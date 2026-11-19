@@ -116,7 +116,7 @@ export const USE_GROUPS = [
     "应用",
     "Apps",
     "アプリ",
-    ["apps/what-are-apps", "apps/create-app", "apps/iterate-versions", "apps/use-install", "apps/app-settings"],
+    ["apps/what-are-apps", "apps/forms", "apps/landing-pages", "apps/create-app", "apps/iterate-versions", "apps/use-install", "apps/app-settings"],
   ],
   [
     "能力：技能、Agent、记忆与界面",

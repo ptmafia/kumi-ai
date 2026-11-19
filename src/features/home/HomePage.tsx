@@ -25,6 +25,9 @@ import { draftKey, loadDraft, saveDraft, usePersistentDraft } from "@/features/c
 import { NoModelBanner } from "@/features/settings/providers/NoModelBanner";
 import { greeting } from "./greeting";
 import { homeSuggestionsFor, routeTarget, suggestionView, type SuggestionView } from "./homeModel";
+import { enabledModuleIds } from "@/features/modules/entries";
+import { useModules } from "@/features/modules/useModules";
+import { followLandingBuild } from "@/features/modules/moduleEvents";
 import { buildChip, buildIntentHint, buildOptionsFor, draftAfterCancel, KUMI_LANDING_EVENT, sessionBuildBody, takeBuildIntent, type BuildIntent } from "./kumiBuild";
 import { useBuildGate } from "./useBuildGate";
 import type { SessionBuildKind } from "../../../shared/types";
@@ -219,6 +222,7 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
     setDraft(draftAfterCancel(draft, intent));
     cancelIntent();
   };
+  const modulesOn = enabledModuleIds(useModules(data.workspace.id));
   const buildGate = useBuildGate(buildOptionsFor(data.workspace.role).some((o) => o.id === "app"));
   /** 「+ → 让 Kumi 搭」选了一种：同一个搭建意图（与入口按钮带来的一样），发第一条时会话带 build；做应用先查前置条件 */
   const chooseBuild = (kind: SessionBuildKind) =>
@@ -227,7 +231,8 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
       setIntent(next);
       focusEnd();
     });
-  const buildOptions = buildOptionsFor(data.workspace.role);
+  // Kumi 自带模块（落地页 / 表单）开着时「+ → 创建」里才有
+  const buildOptions = buildOptionsFor(data.workspace.role, modulesOn);
   // 发送时真正带上的搭建：标签看得见才算（@ 了别的 Agent 时标签收起；没有这个权限的人不带，免得服务端拒绝、会话建不成）
   const sendIntent = intent && !mentioned && buildOptions.some((o) => o.id === intent.kind) ? intent : null;
   const pick = (s: SuggestionView) => {
@@ -282,6 +287,8 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
         ...sessionBuildBody(text === undefined ? sendIntent : null),
       });
       if (intent && text === undefined) cancelIntent();
+      // 「+ → 落地页」新建：写进第一块时从会话页跳进编辑器，看着页面逐块长出来
+      if (text === undefined && sendIntent?.kind === "landing_page" && !sendIntent.target?.id) followLandingBuild(s.id);
       // 首页 @ 了 Agent：第一条以它回答（会话页发送时带上点名，服务端按 assertMentionable 再核一次）
       const mention = mentioned ? { id: mentioned.id, name: mentioned.name } : null;
       setOutbox(s.id, input, references, { ...(command ? { command } : {}), reasoningLevel: reasoning, ...(mention ? { mention } : {}), ...(sent.length ? { attachments: sent } : {}) });

@@ -39,6 +39,13 @@ const POLICY =
   "default-src 'none'; script-src 'unsafe-inline'; " +
   "style-src 'unsafe-inline'; img-src data:;";
 
+/**
+ * 文档以 doctype 开头时，策略放在 doctype 紧后面（进 <head>、仍在一切内容之前），不把 doctype 挤到后面变成 quirks 模式。
+ * 不按调用方放宽 img-src：srcdoc 帧还继承主应用 index.html 的 img-src（'self' data: blob:），这里放宽也挡不住外链图片；
+ * 要显示外链图片的（表单编辑器的预览）先换成 data: 地址再交进来。
+ */
 export function withCsp(html: string): string {
-  return `<meta http-equiv="Content-Security-Policy" content="${POLICY}">\n${html}`;
+  const meta = `<meta http-equiv="Content-Security-Policy" content="${POLICY}">`;
+  const doctype = /^\s*<!doctype[^>]*>/i.exec(html);
+  return doctype ? `${doctype[0]}\n${meta}${html.slice(doctype[0].length)}` : `${meta}\n${html}`;
 }

@@ -67,6 +67,8 @@ export const SOURCE_LABEL: Record<UsageSource, string> = {
   memory: msg("usage::记忆整理"),
   mcp: msg("usage::外部 AI 客户端"),
   intent: msg("usage::意图判断"),
+  form_report: msg("usage::表单 AI 报告"),
+  form_translate: msg("usage::表单 AI 翻译"),
 };
 const SANDBOX_LABEL = msg("执行服务（分钟）");
 const NO_AGENT_LABEL = msg("usage::不属于某个 Agent");

@@ -388,6 +388,32 @@ export type SkillEnvConsentRow = { skillId: string; userId: string; workspaceId:
  */
 export type DecisionReceiptRow = { id: string; workspaceId: string; userId: string; itemId: string; kind: string; actionId: string; title: string; done: string; revert: string | null; revertDelay: number; revertedAt: number | null; result: string | null; until: number | null; link: string | null; createdAt: number };
 /**
+ * Kumi 官方模块（迁移 1758000080000-OfficialModules，设计 docs/superpowers/specs/2026-11-18-official-modules-design.md §5）。
+ * 表单 / 落地页的资产行在 assets（明细为 null），业务数据在下面这些表；id 与资产 id 相同。毫秒列 bigint，JSON 列 text。
+ * forms.code、landing_pages.slug 全局唯一（公开地址）；landing_page_stats.key 没有埋点名时为 ''（唯一键不放 NULL）。
+ */
+export type FormRow = { id: string; workspaceId: string; draft: string; draftRev: number; code: string; status: string; publishedVersion: number | null; settings: string; submitKeyHash: string | null; previewToken: string | null; updatedAt: number };
+export type FormVersionRow = { formId: string; version: number; workspaceId: string; def: string; publishedBy: string; publishedAt: number; note: string | null };
+export type FormResponseRow = { id: string; formId: string; workspaceId: string; version: number; answers: string; locale: string; status: string; endingId: string | null; durationMs: number; source: string; clientId: string; meta: string; objectId: string | null; createdAt: number; updatedAt: number; /** 已走完几步（完成 = 步数；迁移 1758000080100） */ step: number; /** 设备大类 desktop / mobile / tablet / unknown */ device: string };
+/**
+ * 表单「推送到 Shopify」的推送记录（迁移 1758000080200，server/forms/shopify.ts）：一份完整答卷一行。plan 是入队时算好的推送计划（shared/forms/shopifyPush.ts ShopifyPlan，JSON）；
+ * state pending / sent / skipped / failed；nextAt = 最早再试的时刻，也是认领的租约；lastError 是跳过原因码或 Shopify 返回的原文（部分写入以 `partial: ` 开头）。
+ */
+export type FormShopifySyncRow = { id: string; workspaceId: string; formId: string; responseId: string; integrationId: string | null; email: string | null; plan: string; state: string; attempts: number; lastError: string | null; customerId: string | null; createdCustomer: boolean; test: boolean; nextAt: number | null; createdAt: number; updatedAt: number; sentAt: number | null };
+export type FormReportRow = { id: string; formId: string; workspaceId: string; title: string; spec: string; result: string; markdown: string; createdAt: number };
+export type LandingPageRow = { id: string; workspaceId: string; draft: string; draftRev: number; slug: string; publishedVersion: number | null; publishedUrl: string | null; host: string; settings: string; updatedAt: number };
+export type LandingPageVersionRow = { pageId: string; version: number; workspaceId: string; source: string; compiled: string | null; compilerVersion: string; issues: string; /** 信标收的 key 白名单 { click, submit }（迁移 1758000080300） */ trackKeys: string | null; note: string | null; createdBy: string; createdAt: number; published: number };
+export type LandingPageStatRow = { pageId: string; day: string; kind: string; key: string; workspaceId: string; count: number };
+export type ModuleMediaRow = { id: string; workspaceId: string; ownerAssetId: string; sha256: string; mime: string; bytes: number; createdAt: number };
+/**
+ * 落地页组件（迁移 1758000080300-LpComponents，设计 §16）：资产类型 lp_component 的明细表 lp_components（id = 资产 id = locatorId），
+ * 存 v4 库组件的目录项（html / css / js、设置项 JSON、默认设置 JSON）；改组件按资产版本留历史。
+ * landing_page_components 记落地页引用了哪些组件 / 表单（保存草稿、发布时按源里的库组件壳重算）。
+ */
+export type LpComponentDetailRow = { id: string; workspaceId: string; html: string; css: string; js: string; settingsSchema: string; defaultSettings: string; thumbnail: string | null; updatedAt: number };
+export type LandingPageComponentRow = { pageId: string; componentId: string; workspaceId: string };
+export type ModuleRevisionRow = { assetId: string; rev: number; workspaceId: string; label: string; source: string; snapshot: string; sessionId: string | null; createdAt: number };
+/**
  * 学一下（迁移 1758000079200-LearnItems，server/learn/）：学到的一条一行，同一次学一下同一个 batchId；idx 是确认卡上的序号。
  * input 是模型给的那一条（shared/learn.ts LearnItemInput，JSON）；target 是写进了哪（JSON，撤回按它）；personalId 是成员的团队条目先给他自己写的那条个人记忆。
  */
@@ -567,6 +593,18 @@ export let UserMemories: EntitySchema<UserMemoryRow>;
 export let SessionDigests: EntitySchema<SessionDigestRow>;
 export let HomeToday: EntitySchema<HomeTodayRow>;
 export let DecisionReceipts: EntitySchema<DecisionReceiptRow>;
+export let Forms: EntitySchema<FormRow>;
+export let FormVersions: EntitySchema<FormVersionRow>;
+export let FormResponses: EntitySchema<FormResponseRow>;
+export let FormReports: EntitySchema<FormReportRow>;
+export let FormShopifySync: EntitySchema<FormShopifySyncRow>;
+export let LandingPages: EntitySchema<LandingPageRow>;
+export let LandingPageVersions: EntitySchema<LandingPageVersionRow>;
+export let LandingPageStats: EntitySchema<LandingPageStatRow>;
+export let ModuleMedia: EntitySchema<ModuleMediaRow>;
+export let ModuleRevisions: EntitySchema<ModuleRevisionRow>;
+export let LpComponents: EntitySchema<LpComponentDetailRow>;
+export let LandingPageComponents: EntitySchema<LandingPageComponentRow>;
 export let LearnItems: EntitySchema<LearnItemRow>;
 export let Suggestions: EntitySchema<SuggestionRow>;
 export let SuggestionHits: EntitySchema<SuggestionHitRow>;
@@ -2190,6 +2228,207 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     ],
   });
 
+  // Kumi 官方模块（迁移 1758000080000-OfficialModules）
+  Forms = new EntitySchema<FormRow>({
+    name: "forms",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ length: 64 }),
+      draft: text({ nullable: false }),
+      draftRev: int({ nullable: false, default: 0 }),
+      code: key({ length: 64 }),
+      status: key({ length: 16 }),
+      publishedVersion: int({ nullable: true }),
+      settings: text({ nullable: false }),
+      submitKeyHash: text({ nullable: true }),
+      previewToken: key({ nullable: true, length: 64 }),
+      updatedAt: ms({ nullable: false }),
+    },
+    indices: [
+      { name: "uq_forms_code", columns: ["code"], unique: true },
+      { name: "idx_forms_ws", columns: ["workspaceId"] },
+    ],
+  });
+  FormVersions = new EntitySchema<FormVersionRow>({
+    name: "form_versions",
+    columns: {
+      formId: key({ primary: true, length: 64 }),
+      version: int({ primary: true }),
+      workspaceId: key({ length: 64 }),
+      def: text({ nullable: false }),
+      publishedBy: key({ length: 64 }),
+      publishedAt: ms({ nullable: false }),
+      note: text({ nullable: true }),
+    },
+  });
+  FormShopifySync = new EntitySchema<FormShopifySyncRow>({
+    name: "form_shopify_sync",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ length: 64 }),
+      formId: key({ length: 64 }),
+      responseId: key({ length: 64, unique: true }),
+      integrationId: key({ nullable: true, length: 64 }),
+      email: text({ nullable: true }),
+      plan: text({ nullable: false }),
+      state: key({ length: 16 }),
+      attempts: int({ nullable: false, default: 0 }),
+      lastError: text({ nullable: true }),
+      customerId: key({ nullable: true }),
+      createdCustomer: bool({ nullable: false, default: false }),
+      test: bool({ nullable: false, default: false }),
+      nextAt: ms({ nullable: true }),
+      createdAt: ms({ nullable: false }),
+      updatedAt: ms({ nullable: false }),
+      sentAt: ms({ nullable: true }),
+    },
+    indices: [
+      { name: "idx_form_shopify_sync_form", columns: ["formId", "createdAt"] },
+      { name: "idx_form_shopify_sync_due", columns: ["workspaceId", "state", "nextAt"] },
+    ],
+  });
+  FormResponses = new EntitySchema<FormResponseRow>({
+    name: "form_responses",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      formId: key({ length: 64 }),
+      workspaceId: key({ length: 64 }),
+      version: int({ nullable: false }),
+      answers: text({ nullable: false }),
+      locale: key({ length: 16 }),
+      status: key({ length: 16 }),
+      endingId: key({ nullable: true, length: 64 }),
+      durationMs: ms({ nullable: false, default: 0 }),
+      source: key({ length: 16 }),
+      clientId: key({ length: 128 }),
+      meta: text({ nullable: false }),
+      objectId: key({ nullable: true, length: 64 }),
+      createdAt: ms({ nullable: false }),
+      updatedAt: ms({ nullable: false }),
+      step: int({ nullable: false, default: 0 }),
+      device: key({ length: 16, default: "unknown" }),
+    },
+    indices: [
+      { name: "idx_form_responses_form", columns: ["formId", "createdAt"] },
+      { name: "idx_form_responses_updated", columns: ["formId", "updatedAt"] },
+      { name: "idx_form_responses_client", columns: ["formId", "clientId"] },
+    ],
+  });
+  FormReports = new EntitySchema<FormReportRow>({
+    name: "form_reports",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      formId: key({ length: 64 }),
+      workspaceId: key({ length: 64 }),
+      title: text({ nullable: false }),
+      spec: text({ nullable: false }),
+      result: text({ nullable: false }),
+      markdown: text({ nullable: false }),
+      createdAt: ms({ nullable: false }),
+    },
+    indices: [{ name: "idx_form_reports_form", columns: ["formId", "createdAt"] }],
+  });
+  LandingPages = new EntitySchema<LandingPageRow>({
+    name: "landing_pages",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ length: 64 }),
+      draft: text({ nullable: false }),
+      draftRev: int({ nullable: false, default: 0 }),
+      slug: key({ length: 128 }),
+      publishedVersion: int({ nullable: true }),
+      publishedUrl: text({ nullable: true }),
+      host: key({ length: 16 }),
+      settings: text({ nullable: false }),
+      updatedAt: ms({ nullable: false }),
+    },
+    indices: [
+      { name: "uq_landing_pages_slug", columns: ["slug"], unique: true },
+      { name: "idx_landing_pages_ws", columns: ["workspaceId"] },
+    ],
+  });
+  LandingPageVersions = new EntitySchema<LandingPageVersionRow>({
+    name: "landing_page_versions",
+    columns: {
+      pageId: key({ primary: true, length: 64 }),
+      version: int({ primary: true }),
+      workspaceId: key({ length: 64 }),
+      source: text({ nullable: false }),
+      compiled: text({ nullable: true }),
+      compilerVersion: key({ length: 32 }),
+      issues: text({ nullable: false }),
+      trackKeys: text({ nullable: true }),
+      note: text({ nullable: true }),
+      createdBy: key({ length: 64 }),
+      createdAt: ms({ nullable: false }),
+      published: int({ nullable: false, default: 0 }),
+    },
+  });
+  LandingPageStats = new EntitySchema<LandingPageStatRow>({
+    name: "landing_page_stats",
+    columns: {
+      pageId: key({ primary: true, length: 64 }),
+      day: key({ primary: true, length: 10 }),
+      kind: key({ primary: true, length: 16 }),
+      key: key({ primary: true, length: 128 }),
+      workspaceId: key({ length: 64 }),
+      count: int({ nullable: false, default: 0 }),
+    },
+  });
+  ModuleMedia = new EntitySchema<ModuleMediaRow>({
+    name: "module_media",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ length: 64 }),
+      ownerAssetId: key({ length: 64 }),
+      sha256: key({ length: 64 }),
+      mime: key({ length: 128 }),
+      bytes: int({ nullable: false }),
+      createdAt: ms({ nullable: false }),
+    },
+    indices: [
+      { name: "idx_module_media_owner", columns: ["ownerAssetId"] },
+      // 每份页面的每张图只登记一行（迁移 1758000080400；storeMedia 插入冲突时忽略）
+      { name: "uq_module_media_owner_sha", columns: ["ownerAssetId", "sha256"], unique: true },
+    ],
+  });
+  ModuleRevisions = new EntitySchema<ModuleRevisionRow>({
+    name: "module_revisions",
+    columns: {
+      assetId: key({ primary: true, length: 64 }),
+      rev: int({ primary: true }),
+      workspaceId: key({ length: 64 }),
+      label: text({ nullable: false }),
+      source: key({ length: 16 }),
+      snapshot: text({ nullable: false }),
+      sessionId: key({ nullable: true, length: 64 }),
+      createdAt: ms({ nullable: false }),
+    },
+  });
+  LpComponents = new EntitySchema<LpComponentDetailRow>({
+    name: "lp_components",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ length: 64 }),
+      html: text({ nullable: false }),
+      css: text({ nullable: false }),
+      js: text({ nullable: false }),
+      settingsSchema: text({ nullable: false }),
+      defaultSettings: text({ nullable: false }),
+      thumbnail: text({ nullable: true }),
+      updatedAt: ms({ nullable: false }),
+    },
+  });
+  LandingPageComponents = new EntitySchema<LandingPageComponentRow>({
+    name: "landing_page_components",
+    columns: {
+      pageId: key({ primary: true, length: 64 }),
+      componentId: key({ primary: true, length: 64 }),
+      workspaceId: key({ length: 64 }),
+    },
+    indices: [{ name: "idx_landing_page_components_component", columns: ["componentId"] }],
+  });
+
   LearnItems = new EntitySchema<LearnItemRow>({
     name: "learn_items",
     columns: {
@@ -2506,6 +2745,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     AssetOntologies, OntoVersions, OntoObjects, OntoLinks, OntoExtensions, OntoObjectVersions, OntoViolations,
     OntoIdentities, OntoSyncStates, OntoSyncRuns, OntoQuarantine, OntoConsents, OntoSuppressions,
     ScheduledJobs, OntoOwners, OntoRules, OntoRuleStates, OntoRuleRuns, OntoGaps, OntoAliases, Automations, AutomationRuns,
+    Forms, FormVersions, FormResponses, FormReports, FormShopifySync, LandingPages, LandingPageVersions, LandingPageStats, ModuleMedia, ModuleRevisions, LpComponents, LandingPageComponents,
     OAuthClients, OAuthRequests, OAuthCodes, OAuthGrants, OAuthTokens, McpConfirmations,
     BillingSubscriptions, CreditBalances, CreditGrants, CreditLedger, UsageEvents, ModelPrices, BillingInvoices, TrialClaims, BillingCatalog];
 }

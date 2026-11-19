@@ -20,6 +20,8 @@ import type { Route } from "./routes";
 import { t } from "@/lib/i18n";
 import { AppIcon } from "@/features/apps/AppIcon";
 import { promotedActive, promotedItems, promotedRoute, type PromotedItem } from "@/features/ui-config/model";
+import { enabledModuleIds } from "@/features/modules/entries";
+import { useModules } from "@/features/modules/useModules";
 import { useIsNew } from "@/features/ui-config/live";
 import { HatchProgress } from "@/features/hatch/HatchProgress";
 import { useHatchFresh } from "@/features/hatch/live";
@@ -94,7 +96,7 @@ export function Sidebar({
   // 计数只在需要你处理时出现：等你处理的确认与提问数
   const decisions = useDecisionBadge(data);
   const canStart = canRun(data.workspace.role);
-  const promoted = promotedItems(data);
+  const promoted = promotedItems(data, enabledModuleIds(useModules(data.workspace.id)));
   // 孵化你的 Kumi（所有者）：名字与成长进度在顶部；不在孵化里时没有
   const hatchFresh = useHatchFresh(data.workspace.id, data.hatch);
   return (

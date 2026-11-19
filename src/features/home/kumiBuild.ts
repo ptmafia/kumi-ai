@@ -82,6 +82,18 @@ const COPY: Partial<Record<SessionBuildKind, KindCopy>> = {
     existing: (name) => t("完善技能「{name}」", { name }),
     hint: () => t("告诉 Kumi 这套做法用在哪、怎么做，它会一步步问你"),
   },
+  form: {
+    prefill: () => t("帮我做一份表单，用来"),
+    action: () => t("新建表单"),
+    existing: (name) => t("修改表单「{name}」", { name }),
+    hint: () => t("告诉 Kumi 这份表单收集什么、给谁填，它会先出题目给你确认"),
+  },
+  landing_page: {
+    prefill: () => t("帮我做一个落地页，用来"),
+    action: () => t("新建落地页"),
+    existing: (name) => t("修改落地页「{name}」", { name }),
+    hint: () => t("告诉 Kumi 这个落地页推什么、给谁看，它会先出版块给你确认"),
+  },
 };
 const copyOf = (kind: SessionBuildKind) => COPY[kind] ?? GENERIC;
 
@@ -152,13 +164,20 @@ const BUILD_LABEL: Record<SessionBuildKind, () => string> = {
   // 新建 Agent（2026-10-14 用户反馈：说了「创建 Agent」却被引去做了应用）：叫法与 ChatGPT「创建 GPT」、Copilot Studio「Create agent」、
   // 本产品其余各项（新建本体 / 新建应用 / 新建技能）一致；谁能选与「连接与能力 → Agent」的「让 Kumi 新建」一致（编辑者以上）
   agent: () => t("新建 Agent"),
+  // Kumi 自带模块（表单 / 落地页）：模块开着时才在「+」里（buildOptionsFor 的 modules）
+  form: () => t("新建表单"),
+  landing_page: () => t("新建落地页"),
 };
-const BUILD_ORDER: readonly SessionBuildKind[] = ["ontology", "integration", "app", "skill", "agent", "mcp"];
+const BUILD_ORDER: readonly SessionBuildKind[] = ["ontology", "integration", "landing_page", "form", "app", "skill", "agent", "mcp"];
+const MODULE_BUILDS: ReadonlySet<SessionBuildKind> = new Set(["landing_page", "form"]);
 
-/** 这个角色在「+」里能选的搭建（没权限的不放） */
-export function buildOptionsFor(role: Role): { id: SessionBuildKind; label: string }[] {
+/**
+ * 这个角色在「+」里能选的搭建（没权限的不放）。modules：工作空间里开着的 Kumi 自带模块（src/features/modules/entries.ts enabledModuleIds）——
+ * 落地页 / 表单只在开着时出现（静态稿 01：「+ → 新建」组里落地页、表单在应用前面）
+ */
+export function buildOptionsFor(role: Role, modules: readonly SessionBuildKind[] = []): { id: SessionBuildKind; label: string }[] {
   if (role !== "owner" && role !== "editor") return [];
-  return BUILD_ORDER.filter((k) => k !== "mcp" || role === "owner").map((k) => ({ id: k, label: BUILD_LABEL[k]() }));
+  return BUILD_ORDER.filter((k) => (k !== "mcp" || role === "owner") && (!MODULE_BUILDS.has(k) || modules.includes(k))).map((k) => ({ id: k, label: BUILD_LABEL[k]() }));
 }
 
 /** 「+」标签与入口按钮共用的搭建名（标签上显示的） */

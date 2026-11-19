@@ -1,0 +1,309 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
+import { LayoutPanelTop } from "lucide-react";
+import type { ElementInfo } from "@ptengine/lp-editor";
+import type { Bootstrap } from "../../../../shared/types";
+import type { LandingPageTab } from "@/app/routes";
+import { go, replaceRoute } from "@/app/useRoute";
+import { usePageTitle } from "@/app/pageTitle";
+import { EmptyState } from "@/components/EmptyState";
+import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
+import { t } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
+import { AiPanel } from "@/features/modules/AiPanel";
+import { updateLandingSettings } from "../api";
+import { EditorBanner } from "./EditorBanner";
+import { insertMedia, replaceMedia } from "./editorHost";
+import { installKumiFormPreview } from "./kumiFormComponent";
+import { LeftPanel, type LeftTab } from "./left/LeftPanel";
+import { MediaDialog, uploadImage } from "./MediaDialog";
+import type { MediaKind } from "./InsertMenu";
+import { PageCheck } from "./PageCheck";
+import { PreviewPane } from "./PreviewPane";
+import { previewWidths, restorePreviewFrames } from "./PreviewFrames";
+import { SaveComponentDialog } from "./SaveComponentDialog";
+import { CanvasSlots } from "./slots/CanvasSlots";
+import { kindLabel, type HostActions } from "./slots/actions";
+import { TopBar } from "./TopBar";
+import { useLpEditor } from "./useLpEditor";
+import { VersionsDrawer } from "./VersionsDrawer";
+
+/** 宽于 WIDE 时 AI 面板占右边一列，否则盖在画布上（顶栏「AI」开关）；窄于 COMPACT 时顶栏插入组收成菜单、次要按钮只留图标 */
+const WIDE = 1180;
+const COMPACT = 1500;
+/** 停靠的检视面板宽度（src/styles/base.css 里 [data-pt-panel] 按 --lp-inspector-w 取）；右栏（AI 面板）宽度；够摆四栏（左栏 + 画布 + 检视 + AI）的宽度 */
+const INSPECTOR_W = 300;
+const AI_W = 360;
+const FOUR_COLUMNS = 1500;
+
+/** AI 面板（或页面检查）占着右边一列 */
+const showAiColumn = (canEdit: boolean, preview: boolean, checkOpen: boolean) => (canEdit || checkOpen) && !preview;
+
+/** 选中元素的文字（「AI 改文案」引用用）：最多 300 字 */
+function elementText(source: string, ptId: string): string {
+  const doc = new DOMParser().parseFromString(source, "text/html");
+  const el = doc.querySelector(`[data-pt-id="${CSS.escape(ptId)}"]`);
+  return (el?.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
+}
+
+/**
+ * 落地页编辑器（设计 docs/superpowers/specs/2026-11-18-official-modules-design.md §6.4、§8「编辑器宿主」、§16，静态稿 06）：
+ * 顶栏 · 左栏（图层 / 组件 / 字体 / 代码）· 双帧画布（PC 1920 / 手机 375 + 预览帧；浮动工具条、右键菜单、富文本工具条、帧栏、检视面板）· 右侧 AI 面板。
+ * 草稿自动保存、⌘Z 撤销（含 AI 应用的那一步）；AI 一轮进行中画布锁定（只能看、能停止）；别处改过（409）提示重新载入。
+ */
+export function LandingPageEditorPage({ id, tab = "edit", data, refresh }: { id: string; tab?: LandingPageTab; data: Bootstrap; refresh: () => Promise<void> }) {
+  const ed = useLpEditor(id, data.workspace.role);
+  const { handle, session, record, draft } = ed;
+  usePageTitle(record?.name);
+  const root = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(1440);
+  useEffect(() => {
+    const el = root.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => setWidth(el.clientWidth));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [record === null]); // eslint-disable-line react-hooks/exhaustive-deps
+  const wide = width >= WIDE;
+  const compact = width < COMPACT;
+  const preview = tab === "preview";
+  const [leftTab, setLeftTab] = useState<LeftTab>("layers");
+  const [media, setMedia] = useState<{ kind: MediaKind; mode: "insert" | "replace" } | null>(null);
+  const [saveComp, setSaveComp] = useState<string | null>(null);
+  const [componentsKey, setComponentsKey] = useState(0);
+  const [checkOpen, setCheckOpen] = useState(false);
+  const [versionsOpen, setVersionsOpen] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
+
+  // Kumi 表单组件的画布预览：只回答画布里 kumi-form 壳的子帧
+  const handleRef = useRef(handle);
+  handleRef.current = handle;
+  useEffect(() => installKumiFormPreview(() => handleRef.current), []);
+
+  // 预览帧：打开时按设置摆出来；增删后存回设置
+  const savedFrames = useRef<number[] | null>(null);
+  useEffect(() => {
+    if (!handle || !record) return;
+    savedFrames.current = record.settings.previewFrames ?? [];
+    restorePreviewFrames(handle, savedFrames.current);
+  }, [handle]); // eslint-disable-line react-hooks/exhaustive-deps
+  const framesNow = previewWidths(handle);
+  const framesKey = framesNow.join(",");
+  useEffect(() => {
+    if (!handle || savedFrames.current === null || !ed.canEdit) return;
+    if (framesKey === savedFrames.current.join(",")) return;
+    const next = framesKey ? framesKey.split(",").map(Number) : [];
+    savedFrames.current = next;
+    void updateLandingSettings(id, { previewFrames: next }).catch(() => {});
+  }, [framesKey, handle, id, ed.canEdit]);
+
+  // ⌘Z / ⇧⌘Z 在画布外（左栏、顶栏）也撤销编辑器自己的历史；输入框、AI 面板、对话框里照常是它们自己的
+  useEffect(() => {
+    if (!handle || preview) return;
+    const onKey = (e: KeyboardEvent) => {
+      // 编辑器包自己处理了（焦点在画布容器里时它也听这个文档）：不再撤一次
+      if (e.defaultPrevented || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "z" || e.altKey) return;
+      const el = e.target as HTMLElement | null;
+      if (el?.closest("input, textarea, [contenteditable='true'], [data-composer-root], [role='dialog'], [data-pt-panel], [data-lp-canvas-mount]")) return;
+      e.preventDefault();
+      if (e.shiftKey) handle.redo();
+      else handle.undo();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [handle, preview]);
+
+  // 粘贴图片：上传进媒体库，选中的是图片就替换，否则插一张新的
+  useEffect(() => {
+    if (!handle || preview || ed.locked) return;
+    const onPaste = (e: ClipboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (el?.closest("input, textarea, [data-composer-root], [role='dialog']")) return;
+      const file = Array.from(e.clipboardData?.files ?? []).find((f) => f.type.startsWith("image/"));
+      if (!file) return;
+      e.preventDefault();
+      const replacing = handle.describe()[0]?.kind === "image" && handle.selectedIds().length === 1;
+      void toast.promise(
+        uploadImage(id, file).then((url) => (replacing ? replaceMedia(handle, url) : void insertMedia(handle, "image", url))),
+        { loading: t("正在上传图片…"), success: replacing ? t("图片已替换") : t("图片已插入"), error: (err: Error) => err.message },
+      );
+    };
+    document.addEventListener("paste", onPaste);
+    return () => document.removeEventListener("paste", onPaste);
+  }, [handle, preview, ed.locked, id]);
+
+  const askAi = ed.askAi;
+  const host: HostActions = useMemo(
+    () => ({
+      aiCopy: (info: ElementInfo) => {
+        if (!handle) return;
+        const text = elementText(handle.getHtml(), info.ptId);
+        const name = handle.generalSettings(info.ptId)?.name || kindLabel(info.kind);
+        // 检视面板可能正盖在 AI 面板上：先收起，让输入框和停止按钮露出来
+        handle.closeInspector();
+        askAi(t("给「{name}」这段文字三个更好的版本，让我挑一个再改上：「{text}」", { name, text }));
+        setAiOpen(true);
+      },
+      replaceImage: () => setMedia({ kind: "image", mode: "replace" }),
+      saveComponent: (ptId: string) => setSaveComp(ptId),
+    }),
+    [handle, askAi],
+  );
+
+  const onMediaPick = useCallback(
+    (url: string) => {
+      if (!handle || !media) return;
+      if (media.mode === "replace") replaceMedia(handle, url);
+      else insertMedia(handle, media.kind, url);
+    },
+    [handle, media],
+  );
+
+  // 窄时检视面板打开就收起右边的抽屉（AI / 页面检查）
+  const inspectorNow = !!handle?.inspector().open;
+  useEffect(() => {
+    if (inspectorNow && !wide) {
+      setAiOpen(false);
+      setCheckOpen(false);
+    }
+  }, [inspectorNow, wide]);
+
+  if (ed.loadError)
+    return (
+      <div className="flex min-h-0 flex-1 items-center justify-center px-6">
+        <EmptyState
+          icon={LayoutPanelTop}
+          title={ed.loadError.status === 404 || ed.loadError.status === 403 ? t("找不到这个落地页") : t("落地页没打开")}
+          description={ed.loadError.status === 404 || ed.loadError.status === 403 ? t("它可能已被删除，或者没有分享给你。") : ed.loadError.message}
+          action={<Button onClick={() => go({ name: "landingPages" })}>{t("返回落地页列表")}</Button>}
+        />
+      </div>
+    );
+  if (!record)
+    return (
+      <div className="flex min-h-0 flex-1 items-center justify-center">
+        <Spinner label={t("正在加载…")} />
+      </div>
+    );
+
+  const history = handle?.history();
+  const insp = handle?.inspector();
+  const inspectorOpen = !!insp?.open && !insp.hidden && !preview;
+  // 检视面板放哪：很宽时画布右边让出一列；AI 面板停靠在右边（但不够四栏）时盖在 AI 面板上；AI 是抽屉时也在画布右边让出一列
+  const aiDocked = wide && showAiColumn(ed.canEdit, preview, checkOpen);
+  const reserve = inspectorOpen && (width >= FOUR_COLUMNS || !aiDocked || checkOpen);
+  // 窄时右边的 AI / 页面检查是盖在画布上的抽屉：和检视面板互斥（开一个关另一个），免得叠在一起
+  const closeInspector = () => handle?.inspector().open && handle.closeInspector();
+  const showAi = ed.canEdit && !preview;
+  const aiPanel = showAi ? (
+    <AiPanel
+      assetId={id}
+      assetName={record.name}
+      module="landing_page"
+      data={data}
+      refresh={refresh}
+      onBeforeSend={ed.beforeSend}
+      onEdited={ed.onEdited}
+      onRunStateChange={ed.setAiRunning}
+      onSendFailed={ed.sendFailed}
+      onDetached={ed.panelDetached}
+      request={ed.aiRequest}
+    />
+  ) : null;
+  const rightPanel =
+    checkOpen && handle && !preview ? (
+      <PageCheck handle={handle} check={ed.check} source={draft.value ?? ""} onClose={() => setCheckOpen(false)} locked={ed.locked} openInspector={wide} onAskAi={(text) => (handle.closeInspector(), askAi(text, true), setCheckOpen(false), setAiOpen(true))} />
+    ) : null;
+
+  return (
+    <div ref={root} data-lp-editor={id} className="relative flex min-h-0 flex-1 flex-col">
+      <TopBar
+        name={record.name}
+        handle={handle}
+        status={draft.status}
+        saveError={draft.error}
+        showSave={ed.canEdit}
+        blocking={ed.check?.blocking.length ?? 0}
+        canUndo={!!history?.canUndo}
+        canRedo={!!history?.canRedo}
+        editable={!!handle && !ed.locked}
+        preview={preview}
+        compact={compact}
+        previewFrames={framesNow}
+        onMedia={(kind) => setMedia({ kind, mode: "insert" })}
+        onBack={() => go({ name: "landingPages" })}
+        onCheck={() => {
+          if (!checkOpen && !wide) closeInspector();
+          setCheckOpen((v) => !v);
+        }}
+        onPreview={() => (preview ? replaceRoute({ name: "landingPageEdit", id }) : (void draft.flush().catch(() => {}), go({ name: "landingPageEdit", id, tab: "preview" })))}
+        onVersions={() => setVersionsOpen(true)}
+        onPublish={() => void draft.flush().then(() => go({ name: "landingPageEdit", id, tab: "publish" }), () => go({ name: "landingPageEdit", id, tab: "publish" }))}
+        onData={() => (void draft.flush().catch(() => {}), go({ name: "landingPageEdit", id, tab: "data" }))}
+        canPublish={ed.canEdit}
+        aiToggle={
+          showAi && !wide
+            ? {
+                open: aiOpen && !checkOpen,
+                onToggle: () => {
+                  if (!aiOpen || checkOpen) closeInspector();
+                  setCheckOpen(false);
+                  setAiOpen((v) => !v || checkOpen);
+                },
+              }
+            : undefined
+        }
+      />
+      <EditorBanner ed={ed} />
+      <div className="relative flex min-h-0 flex-1">
+        {session && !preview && (
+          <LeftPanel
+            session={session}
+            tab={leftTab}
+            onTab={setLeftTab}
+            locked={ed.locked}
+            busy={ed.aiRunning}
+            componentsKey={componentsKey}
+            onSaveSelection={setSaveComp}
+            onApplySource={ed.applySource}
+            className={compact ? "w-[232px]" : "w-[256px]"}
+          />
+        )}
+        <div className={cn("relative min-h-0 min-w-0 flex-1 bg-canvas", preview && "hidden")} data-lp-canvas>
+          {/* 检视面板停靠在画布容器右缘外侧（src/styles/base.css）：够宽时画布让出一列给它；AI 面板停靠在右边时它盖在 AI 面板上 */}
+          <div className="absolute inset-y-0 left-0" style={{ right: reserve ? INSPECTOR_W : 0 }}>
+            <div ref={ed.setContainer} className="h-full w-full" style={{ "--lp-inspector-w": `${reserve ? INSPECTOR_W : AI_W}px` } as React.CSSProperties} data-lp-canvas-mount />
+          </div>
+          {!session && !ed.rejection && (
+            <div className="absolute inset-0 flex items-center justify-center">
+              <Spinner label={t("正在打开画布…")} />
+            </div>
+          )}
+          {ed.rejection && (
+            <div className="absolute inset-0 flex items-center justify-center px-6">
+              <EmptyState icon={LayoutPanelTop} title={t("这个页面打不开")} description={t("内容不是编辑器能改的格式：{reason}", { reason: ed.rejection.message })} />
+            </div>
+          )}
+        </div>
+        {preview && handle && <PreviewPane handle={handle} pageId={id} />}
+        {(aiPanel || rightPanel) &&
+          (wide ? (
+            <div className={cn("flex min-h-0 shrink-0 border-l border-divider", preview && "hidden")} style={{ width: AI_W }}>
+              {rightPanel}
+              {aiPanel && <div className={cn("flex min-h-0 w-full", rightPanel && "hidden")}>{aiPanel}</div>}
+            </div>
+          ) : (
+            <div className={cn("absolute inset-y-0 right-0 z-40 flex w-[min(360px,100%)] border-l border-divider bg-surface shadow-pop", !aiOpen && !rightPanel && "hidden", preview && "hidden")} data-lp-ai-drawer>
+              {rightPanel}
+              {aiPanel && <div className={cn("flex min-h-0 w-full", rightPanel && "hidden")}>{aiPanel}</div>}
+            </div>
+          ))}
+      </div>
+      {session && <CanvasSlots session={session} host={host} locked={ed.locked} busy={ed.aiRunning} readOnly={ed.readOnly} />}
+      {handle && <SaveComponentDialog handle={handle} pageId={id} ptId={saveComp} onClose={() => setSaveComp(null)} onSaved={() => (setComponentsKey((k) => k + 1), setLeftTab("components"))} />}
+      <MediaDialog pageId={id} kind={media?.kind ?? null} mode={media?.mode ?? "insert"} onClose={() => setMedia(null)} onPick={onMediaPick} />
+      <VersionsDrawer pageId={id} open={versionsOpen} onClose={() => setVersionsOpen(false)} canEdit={ed.canEdit} flush={draft.flush} onRestored={ed.reload} />
+    </div>
+  );
+}

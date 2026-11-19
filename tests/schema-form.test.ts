@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { coerceFormValues, defaultsOf, formFieldKeys, normalizeFormSchema, validateFormValues, type FormSchema } from "../shared/schema-form.ts";
-import { SchemaForm } from "../src/components/SchemaForm.tsx";
+import { helpWidth, SchemaForm } from "../src/components/SchemaForm.tsx";
 
 const schema: FormSchema = {
   type: "object",
@@ -100,6 +100,32 @@ test("SchemaForm：传入错误时控件带 aria-invalid，错误文字（翻译
   const compact = render({ compact: true });
   assert.doesNotMatch(compact, /id="f-budget-help"/);
   assert.match(compact, /title="单位：元"/);
+  // 多行的说明是内容（例如要确认的题目清单），紧凑模式也照常显示
+  const list = renderToStaticMarkup(h(SchemaForm, { schema: { type: "object", properties: { outline: { type: "string", title: "题目大纲", description: "1. NPS\n2. 最喜欢的单品", enum: ["ok", "change"] } } }, value: {}, onChange: () => {}, compact: true, idPrefix: "q" }));
+  assert.match(list, /id="q-outline-help"[^>]*>1\. NPS/);
+  const long = "拟依次展示：首屏优惠与领券、敏感肌护理需求、产品介绍、成分与依据、使用方法、真实评价、优惠规则、常见问题和领券下单；页面中间穿插领券入口。";
+  const one = renderToStaticMarkup(h(SchemaForm, { schema: { type: "object", properties: { s: { type: "string", title: "页面结构", description: long, enum: ["ok", "change"] } } }, value: {}, onChange: () => {}, compact: true, idPrefix: "q" }));
+  assert.match(one, /id="q-s-help"[^>]*>拟依次展示/);
+  // 长说明与普通说明同一字号、颜色（不比普通说明更显眼）
+  const helpTag = one.match(/<p[^>]*id="q-s-help"[^>]*>/)?.[0] ?? "";
+  assert.match(helpTag, /text-caption/);
+  assert.match(helpTag, /text-ink-3/);
+  assert.doesNotMatch(helpTag, /text-ui|text-ink-2/);
+  // 按显示宽度算：31 个汉字（宽 62）照常显示，40 个半角字母只进悬停提示
+  const cjk31 = "一".repeat(31);
+  const zh = renderToStaticMarkup(h(SchemaForm, { schema: { type: "object", properties: { s: { type: "string", title: "a", description: cjk31 } } }, value: {}, onChange: () => {}, compact: true, idPrefix: "w" }));
+  assert.match(zh, /id="w-s-help"/);
+  const en = renderToStaticMarkup(h(SchemaForm, { schema: { type: "object", properties: { s: { type: "string", title: "a", description: "x".repeat(40) } } }, value: {}, onChange: () => {}, compact: true, idPrefix: "w" }));
+  assert.doesNotMatch(en, /id="w-s-help"/);
+});
+
+test("helpWidth：中日韩宽字算 2，半角算 1，组合字素算一个", () => {
+  assert.equal(helpWidth("abc"), 3);
+  assert.equal(helpWidth("页面结构"), 8);
+  assert.equal(helpWidth("テスト A"), 8);
+  assert.equal(helpWidth("e\u0301"), 1);
+  assert.equal(helpWidth("x".repeat(61)) > 60, true);
+  assert.equal(helpWidth("一".repeat(30)) > 60, false);
 });
 
 test("SchemaForm：选项超过 8 个时换成搜索下拉；x-kumi-widget choice 渲染成按钮组", () => {

@@ -1,0 +1,137 @@
+/**
+ * 落地页的导出与数据（设计 docs/superpowers/specs/2026-11-18-official-modules-design.md §8「发布」「数据」）：
+ * - ZIP 自托管（GET …/zip?version=）：index.html（图片相对路径、信标照样注入，自托管的页面数据也回到 Kumi）+ img/*。不给 version 用草稿现编。
+ * - 复制成品到资产库（POST …/copy-to-assets?version=）：成品变成页面资产（图片内联成 data: 地址，合计超过 8MB 时保留原地址），不带信标。
+ * - 数据（GET …/stats?from&to）：按天的打开 / 点击 / 提交（区间里没数据的日子补 0），点击按埋点名、提交按表单，提交率 = 提交 ÷ 打开。
+ */
+import type { ServerResponse } from "node:http";
+import { zipSync } from "fflate";
+import { repo } from "../db/data-source.ts";
+import { Assets, Forms, LandingPageStats } from "../db/entities.ts";
+import { In } from "typeorm";
+import { readStoredBytes } from "../engine/assets.ts";
+import { createAsset } from "../assets/repo.ts";
+import { fail, requireEdit, type Context } from "../store";
+import { MEDIA_MIME, mediaRefsIn } from "../../shared/landing-pages/source.ts";
+import type { LandingPageStats as Stats, LandingPageStatsDay } from "../../shared/landing-pages/api.ts";
+import { compilePage, compileFor, mediaShasOf } from "./compile.ts";
+import { asUser, issuesOf, loadPage, versionRow } from "./service.ts";
+import { todayOf } from "./beacon.ts";
+
+/** 要导出的那一份成品：给了 version 用那一版，否则草稿现编 */
+async function documentOf(ctx: Context, id: string, version: number | null): Promise<{ name: string; pageId: string; source: string; document: string; issues: ReturnType<typeof issuesOf> }> {
+  const { asset, row } = await loadPage(ctx, id);
+  if (version !== null) {
+    // 版本里存下的成品原样用（不重编）
+    const v = await versionRow(ctx, row, version);
+    return { name: asset.name, pageId: row.id, source: v.source, document: v.compiled ?? "", issues: issuesOf(v) };
+  }
+  const c = await compileFor(ctx, row.draft);
+  return { name: asset.name, pageId: row.id, source: row.draft, document: c.document, issues: c.issues };
+}
+
+const notCompiled = (): never => fail(409, "这一版没能生成成品，请在编辑器里检查页面结构", undefined, { code: "lp_not_compiled" });
+
+export async function zipOf(ctx: Context, id: string, version: number | null): Promise<{ name: string; bytes: Uint8Array }> {
+  const d = await documentOf(ctx, id, version);
+  if (!d.document) notCompiled();
+  const page = await compilePage(d.source, d.pageId, { document: d.document, issues: d.issues });
+  const entries: Record<string, Uint8Array> = {};
+  for (const [path, bytes] of Object.entries(page.files)) entries[path.replace(/^\//, "")] = bytes;
+  return { name: d.name, bytes: zipSync(entries, { level: 6 }) };
+}
+
+export function sendDownload(res: ServerResponse, bytes: Uint8Array, contentType: string, title: string, ext: string): void {
+  const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+  const name = `${title}-${stamp}.${ext}`.replace(/[\\/:*?"<>|\r\n]/g, "_");
+  res.writeHead(200, {
+    "Content-Type": contentType,
+    "Content-Length": bytes.byteLength,
+    "Content-Disposition": `attachment; filename="landing-page-${stamp}.${ext}"; filename*=UTF-8''${encodeURIComponent(name)}`,
+    "Cache-Control": "no-store",
+  });
+  res.end(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+}
+
+const INLINE_MAX = 8 * 1024 * 1024;
+
+/** 成品复制成页面资产（编辑者以上） */
+export async function copyToAssets(ctx: Context, id: string, version: number | null): Promise<{ id: string }> {
+  requireEdit(ctx);
+  const d = await documentOf(ctx, id, version);
+  if (!d.document) notCompiled();
+  let html = d.document;
+  const have = await mediaShasOf(ctx.workspaceId, d.pageId);
+  const refs = mediaRefsIn(html, d.pageId).filter((r) => have.has(r.sha));
+  const data = new Map<string, string>();
+  let total = 0;
+  for (const r of refs) {
+    const bytes = await readStoredBytes(ctx, r.sha).catch(() => null);
+    if (!bytes) continue;
+    total += bytes.byteLength;
+    if (total > INLINE_MAX) break;
+    data.set(`${r.sha}.${r.ext}`, `data:${MEDIA_MIME[r.ext]};base64,${bytes.toString("base64")}`);
+  }
+  // i18n-ignore：结构 · 这份页面的媒体地址（与语言无关）；没命中就保留原地址
+  html = html.replace(/(?:https?:\/\/[^\s"'()<>]*?)?\/api\/landing-pages\/[^/"'\s]+\/media\/([a-f0-9]{64}\.(?:png|jpg|gif|webp))/g, (m, file: string) => data.get(file) ?? m);
+  const a = await createAsset(asUser(ctx), "page", d.name.slice(0, 120), { content: html, agentId: "", sessionId: "" });
+  return { id: a.id };
+}
+
+// ── 数据 ───────────────────────────────────────────────────────────────
+
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+/** 统计区间：都不给是最近 30 天（含今天）；最长 366 天 */
+export async function statsRange(workspaceId: string, from?: string | null, to?: string | null, days?: number | null): Promise<{ from: string; to: string }> {
+  if ((from && !DAY_RE.test(from)) || (to && !DAY_RE.test(to))) fail(400, "日期格式是 YYYY-MM-DD", undefined, { code: "invalid_period" });
+  if (days !== null && days !== undefined && (!Number.isInteger(days) || days < 1 || days > 366)) fail(400, "一次最多看 366 天", undefined, { code: "invalid_period" });
+  // 「最近 N 天」按工作空间时区的今天往回数（含今天）
+  const end = to || (await todayOf(workspaceId));
+  const start = from || addDays(end, -((days ?? 30) - 1));
+  if (start > end) fail(400, "开始日期不能晚于结束日期", undefined, { code: "invalid_period" });
+  if (Date.parse(end) - Date.parse(start) > 366 * 86_400_000) fail(400, "一次最多看 366 天", undefined, { code: "invalid_period" });
+  return { from: start, to: end };
+}
+
+export async function pageStats(ctx: Context, id: string, period: { from?: string | null; to?: string | null; days?: number | null } = {}): Promise<Stats> {
+  const { row } = await loadPage(ctx, id);
+  const { from, to } = await statsRange(ctx.workspaceId, period.from, period.to, period.days);
+  const rows = await repo(LandingPageStats)
+    .createQueryBuilder("s")
+    .where(`s."workspaceId" = :ws AND s."pageId" = :p AND s.day >= :from AND s.day <= :to`, { ws: ctx.workspaceId, p: row.id, from, to })
+    .getMany();
+  const byDay = new Map<string, LandingPageStatsDay>();
+  for (let d = from; d <= to; d = addDays(d, 1)) byDay.set(d, { day: d, views: 0, clicks: 0, submits: 0 });
+  const clicks = new Map<string, number>();
+  const submits = new Map<string, number>();
+  for (const r of rows) {
+    const day = byDay.get(r.day);
+    const n = Number(r.count);
+    if (!day) continue;
+    if (r.kind === "view") day.views += n;
+    else if (r.kind === "click") {
+      day.clicks += n;
+      if (r.key) clicks.set(r.key, (clicks.get(r.key) ?? 0) + n);
+    } else if (r.kind === "submit") {
+      day.submits += n;
+      if (r.key) submits.set(r.key, (submits.get(r.key) ?? 0) + n);
+    }
+  }
+  const days = [...byDay.values()];
+  const totals = days.reduce((t, d) => ({ views: t.views + d.views, clicks: t.clicks + d.clicks, submits: t.submits + d.submits }), { views: 0, clicks: 0, submits: 0 });
+  const ranked = (m: Map<string, number>) => [...m].map(([key, count]) => ({ key, count })).sort((a, b) => b.count - a.count || a.key.localeCompare(b.key));
+  // 提交按表单：key 是表单的公开码，换成这个工作空间里那份表单的名字（找不到的——删了、别的空间——只给码）
+  const byCode = new Map<string, string>();
+  if (submits.size) {
+    const forms = await repo(Forms).find({ where: { workspaceId: ctx.workspaceId, code: In([...submits.keys()]) }, select: { id: true, code: true } });
+    const names = forms.length ? await repo(Assets).find({ where: { id: In(forms.map((f) => f.id)) }, select: { id: true, name: true } }) : [];
+    for (const f of forms) {
+      const n = names.find((a) => a.id === f.id)?.name;
+      if (n) byCode.set(f.code, n);
+    }
+  }
+  const submitsByKey = ranked(submits).map((r) => (byCode.has(r.key) ? { ...r, name: byCode.get(r.key)! } : r));
+  return { from, to, days, totals: { ...totals, submitRate: totals.views ? totals.submits / totals.views : null }, clicksByKey: ranked(clicks), submitsByKey };
+}

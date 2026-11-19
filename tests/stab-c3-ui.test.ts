@@ -121,7 +121,7 @@ test("I3 ⌘K 资产结果：类型写在右侧；被截断时「查看全部 n 
   assert.deepEqual(parseHash("#/assets?folder=f1"), { name: "assets", folderId: "f1" });
   assert.equal(toHash({ name: "assets", folderId: "f1" }), "#/assets?folder=f1");
   assert.deepEqual(assetItems("", page, String), []);
-  assert.match(assetSearchPath(" 双11 "), new RegExp(`^/assets\\?q=%E5%8F%8C11&limit=${SEARCH_LIMITS.assets}&kind=folder%2Cpage%2Cfile%2Cmessage%2Ctable$`));
+  assert.match(assetSearchPath(" 双11 "), new RegExp(`^/assets\\?q=%E5%8F%8C11&limit=${SEARCH_LIMITS.assets}&kind=folder%2Cpage%2Cfile%2Cmessage%2Ctable%2Cform%2Clanding_page$`));
 });
 
 test("M6 ⌘K 不叠在模态框上：开着「放弃未保存的更改?」这类确认框 / 对话框时不打开；弹出框、窄屏导航抽屉不拦", async () => {

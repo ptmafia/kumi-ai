@@ -273,6 +273,8 @@ const SOURCE_NAME: Record<string, string> = {
   memory: msg("usage::记忆整理"),
   mcp: msg("usage::外部 AI 客户端"),
   intent: msg("usage::意图判断"),
+  form_report: msg("usage::表单 AI 报告"),
+  form_translate: msg("usage::表单 AI 翻译"),
 };
 export const usageSourceName = (key: string) => (SOURCE_NAME[key] ? t(SOURCE_NAME[key]) : key);
 

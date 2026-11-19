@@ -5,6 +5,7 @@
  * 不认识的工具返回 null：审批卡照旧显示参数键值表。
  */
 import { standardReadOnlyPlatform } from "../../../shared/connect-first.ts";
+import { modulePublishSummary, type ModulePublishPreviewData } from "@/features/modules/ModulePublishPreview";
 import { type IntegrationAction, type IntegrationConfig, type Resource } from "../../../shared/types";
 import { batchVerb } from "../cards/bodies/ontologyActionModel";
 import type { AgentSavePreviewData, AppPublishPreviewData, BenchmarkSavePreviewData, OntologyActionPreviewData, OntologyEnableActionData, PreviewView } from "../../../shared/cards/types";
@@ -313,6 +314,12 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
       ...p.removed.slice(0, 20).map((q) => t("删掉：{question}", { question: q })),
     ].filter(Boolean);
     return { title: t("保存「{name}」的基准问题", { name: p.ontologyName }), facts, code: [], ...(p.removed.length ? { warnings: [t("会删掉 {n} 道已有的基准问题", { n: p.removed.length })] } : {}) };
+  },
+  // 发布 / 暂停 / 恢复表单或落地页（server/modules/tools.ts）：正文是 ModulePublishPreview，标题写名字，主按钮写动作
+  module_publish: (_a, _resources, preview) => {
+    const d = preview?.component === "module_publish" && isObj(preview.data) ? (preview.data as Partial<ModulePublishPreviewData>) : null;
+    const s = modulePublishSummary(d);
+    return { title: s.title, facts: [], code: [], confirm: s.confirm };
   },
   // 在会话里发布本体（server/ontology/checks.ts publish_ontology，效果图 05）：正文是发布检查（OntologyPublishPreview），主按钮「发布」
   publish_ontology: (_a, _resources, preview) => {

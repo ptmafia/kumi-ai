@@ -1,0 +1,201 @@
+/**
+ * 落地页成品（设计 docs/superpowers/specs/2026-11-18-official-modules-design.md §8「发布」、§14-2）：一律在服务端用 core 的 exportDocument + jsdom 编译，
+ * Agent 不开编辑器也能发布。步骤照 frontend-base 的 compileVersion.ts：parse → normalize → validate（同编辑器的口径：已知组件、class 能否编译）→ exportDocument。
+ *
+ * - compileSource：源 → 单文件成品（document，图片仍是 Kumi 同源地址，不含信标）+ core 的校验条目。版本表 compiled 存的就是它。
+ *   引用的组件（components.ts）按调用者可见、现在的内容展开进成品；缺的组件、没发布的 Kumi 表单阻止发布。compileFor = 按 ctx 取好组件再编译。
+ * - finalizeHtml：成品 → 对外的 index.html（图片改成相对路径 img/<sha>.<ext>，</head> 前注入数据信标）。只在发布产物里，不进源。
+ * - pageIssues：Kumi 自己的检查——源里引用的图片在媒体库里找不到（阻止发布）、外链图片没能存进 Kumi（提醒）。
+ * - compilePage：以上合起来，外加 files（/index.html 与 /img/*），边缘发布、Kumi 托管、ZIP 都用它。
+ * 阻止项 = core 的 PUBLISH_BLOCKING_RULES（逐条 blocking）+ MEDIA_MISSING + COMPILE_FAILED。
+ */
+import { COMPILER_VERSION, compile as twCompile, themeOf } from "@ptengine/lp-editor-core";
+import { repo } from "../db/data-source.ts";
+import { LandingPages, ModuleMedia } from "../db/entities.ts";
+import { readStoredBytes } from "../engine/assets.ts";
+import { publicBaseUrl } from "../oauth.ts";
+import type { Context } from "../store";
+import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
+import { mediaRefsIn, rewriteMediaForPublish } from "../../shared/landing-pages/source.ts";
+import type { LandingPageCheck, LandingPageIssue } from "../../shared/landing-pages/api.ts";
+import { core, requireGolden } from "./core.ts";
+import { componentDeps, componentIssues, prepareForms, type ComponentDeps } from "./components.ts";
+
+export { COMPILER_VERSION };
+
+export type CompiledSource = { document: string; issues: LandingPageIssue[] };
+
+const plainIssue = (i: { rule: string; ptId?: string; params?: Readonly<Record<string, string | number>>; blocking: boolean; severity: "error" | "warning" }): LandingPageIssue => ({
+  rule: i.rule,
+  ...(i.ptId ? { ptId: i.ptId } : {}),
+  ...(i.params ? { params: { ...i.params } } : {}),
+  blocking: i.blocking,
+  severity: i.severity,
+});
+
+/** 源 → 成品 + 校验条目。不是 v4 格式、或拼不出成品时 document 为空串、带一条阻止发布的 COMPILE_FAILED */
+export async function compileSource(source: string, deps: ComponentDeps): Promise<CompiledSource> {
+  await requireGolden();
+  const doc = core.parse(source);
+  if (core.validate(doc).issues.some((i) => i.rule === "FORMAT_MISSING")) return { document: "", issues: [{ rule: "COMPILE_FAILED", params: { reason: "FORMAT_MISSING" }, blocking: true, severity: "error" }] };
+  core.normalize(doc);
+  const answers = await core.compile.canCompile([...core.collectClasses(doc)], themeOf(doc));
+  const comp = componentIssues(doc, deps);
+  const issues = [
+    // 缺的库组件由 componentIssues 报成 COMPONENT_MISSING（阻止发布）
+    ...core.validate(doc, { knownComponentsOnly: true, canCompileClass: (c) => answers.get(c) === true, components: { catalog: deps.catalog } }).issues.filter((i) => !(i.rule === "COMPONENT_UNKNOWN" && i.params?.component === "lib")).map(plainIssue),
+    ...comp,
+  ];
+  if (comp.some((i) => i.rule === "COMPONENT_MISSING")) return { document: "", issues };
+  prepareForms(doc, deps.forms);
+  try {
+    const out = await core.exportDocument(doc, { components: { catalog: deps.catalog } });
+    return { document: out.document, issues };
+  } catch (e) {
+    const reason = (e as { code?: unknown })?.code ?? (e instanceof Error ? e.message : String(e));
+    return { document: "", issues: [...issues, { rule: "COMPILE_FAILED", params: { reason: String(reason).slice(0, 200) }, blocking: true, severity: "error" }] };
+  }
+}
+
+/** 按 ctx 的可见性取好引用的组件，再编译 */
+export async function compileFor(ctx: Context, source: string): Promise<CompiledSource> {
+  return compileSource(source, await componentDeps(ctx, source));
+}
+
+/** 这份页面在媒体库里有的图片 sha */
+export async function mediaShasOf(workspaceId: string, pageId: string): Promise<Set<string>> {
+  const rows = await repo(ModuleMedia).find({ where: { workspaceId, ownerAssetId: pageId }, select: { id: true, sha256: true } });
+  return new Set(rows.map((r) => r.sha256));
+}
+
+// i18n-ignore：结构 · 图片地址属性里的 https 外链（与语言无关）；没命中就是没有外链图片
+const EXTERNAL_IMG = /<(?:img|source|video)\b[^>]*?\s(?:src|srcset|poster)="(https:\/\/[^"]+)"/gi;
+
+/** Kumi 自己的检查：引用的图片找不到（阻止发布）、外链图片（提醒：发布后仍从原地址加载） */
+export function pageIssues(source: string, pageId: string, have: Set<string>): LandingPageIssue[] {
+  const out: LandingPageIssue[] = [];
+  for (const r of mediaRefsIn(source, pageId)) if (!have.has(r.sha)) out.push({ rule: "MEDIA_MISSING", params: { file: `${r.sha}.${r.ext}` }, blocking: true, severity: "error" });
+  const seen = new Set<string>();
+  for (const m of source.matchAll(EXTERNAL_IMG)) {
+    const url = m[1]!.split(/\s+/)[0]!;
+    if (seen.has(url)) continue;
+    seen.add(url);
+    out.push({ rule: "IMAGE_EXTERNAL", params: { url: url.slice(0, 300) }, blocking: false, severity: "warning" });
+  }
+  return out;
+}
+
+export const blockingRules = (issues: LandingPageIssue[]) => [...new Set(issues.filter((i) => i.blocking).map((i) => i.rule))];
+
+const BLOCKER_TEXT: Record<string, string> = {
+  PLACEHOLDER_UNRESOLVED: msg("页面里还有未上传的图片占位"),
+  INLINE_STYLE: msg("页面里还有写在元素上的内联样式"),
+  MEDIA_MISSING: msg("页面里有图片文件找不到了，请重新上传"),
+  COMPILE_FAILED: msg("页面没能生成成品，请在编辑器里检查页面结构"),
+  COMPONENT_MISSING: msg("页面用到的组件找不到了（已删除或你没有权限）"),
+  FORM_NOT_PUBLISHED: msg("表单还没发布"),
+};
+
+/** 一条阻止项给人看的说明（按界面语言） */
+export function blockerText(ui: Locale, rule: string): string {
+  const s = BLOCKER_TEXT[rule];
+  return s ? translate(ui, s) : translate(ui, msg("没通过页面检查（{rule}）"), { rule });
+}
+
+export function checkOf(rev: number, issues: LandingPageIssue[], ui: Locale): LandingPageCheck {
+  const counts = new Map<string, number>();
+  for (const i of issues) if (i.blocking) counts.set(i.rule, (counts.get(i.rule) ?? 0) + 1);
+  return { rev, issues, blocking: [...counts].map(([rule, count]) => ({ rule, text: blockerText(ui, rule), count })) };
+}
+
+// ── 发布产物 ───────────────────────────────────────────────────────────
+
+/**
+ * 埋点名：data-pt-track 按编辑器包的契约是 JSON { eventName, properties[] }，取 eventName；老的 / 手写的纯名字原样（去首尾空白）。
+ * 信标白名单（service.trackKeysOf）与信标脚本里的同一个口径（脚本里是 try{JSON.parse(a).eventName}catch{a}）。
+ */
+export function trackName(raw: string | null | undefined): string {
+  const v = (raw ?? "").trim();
+  if (!v) return "";
+  try {
+    const p = JSON.parse(v) as { eventName?: unknown };
+    if (p && typeof p === "object" && typeof p.eventName === "string") return p.eventName.trim();
+  } catch {
+    /* 不是 JSON：就是名字本身 */
+  }
+  return v;
+}
+
+/** 数据信标的地址 */
+export const beaconUrl = (base: string, pageId: string) => `${base.replace(/\/+$/, "")}/api/public/landing-pages/${encodeURIComponent(pageId)}/events`;
+
+/**
+ * 数据信标（只在发布产物里）：打开记一次 view；点到带 data-pt-track 的元素记一次 click（key = 埋点名，取法同 trackName）；
+ * 页面里的 Kumi 表单提交了（表单 iframe 发来不带答案的 { __kumiform: 1, type: "submitted", code }，只认页面里 iframe 发的）记一次 submit（key = 表单公开码）。
+ * 不听 kumi-form:submit：Kumi 托管页带 CSP sandbox（不透明源），表单不会把带答案的事件发给不知道 origin 的宿主。
+ * text/plain 正文、不带凭据：跨域时不触发预检，也不带任何 Cookie。
+ */
+export function beaconScript(endpoint: string): string {
+  const u = JSON.stringify(endpoint).replace(/</g, "\\u003c");
+  return (
+    `(function(){var u=${u};function s(k,key){try{var b={kind:k};if(key)b.key=String(key).slice(0,128);` +
+    `fetch(u,{method:"POST",mode:"cors",credentials:"omit",keepalive:true,headers:{"content-type":"text/plain"},body:JSON.stringify(b)}).catch(function(){})}catch(e){}}` +
+    `s("view");document.addEventListener("click",function(e){var t=e.target&&e.target.closest?e.target.closest("[data-pt-track]"):null;if(!t)return;var a=t.getAttribute("data-pt-track")||"",n=a;try{var p=JSON.parse(a);if(p&&typeof p.eventName==="string")n=p.eventName}catch(x){}n=String(n).trim();if(n)s("click",n)},true);` +
+    `window.addEventListener("message",function(e){var d=e.data;if(!d||d.__kumiform!==1||d.type!=="submitted")return;var f=document.querySelectorAll("iframe");for(var i=0;i<f.length;i++)if(f[i].contentWindow===e.source)return s("submit",d.code||"")})})();`
+  );
+}
+
+/**
+ * 动效的运行时（只在用到动效的成品里）：core 的 exportDocument 只保留 data-pt-anim / -emph / -loop / -hover 属性与 --pt-* 变量，
+ * 不带关键帧与触发脚本（编辑器画布里由包回放）。这里补上 core 的动效样式（ANIMATION_CSS，与画布同一份），
+ * 再用 IntersectionObserver 在元素进入视口时加触发类：入场 pt-anim-in（播完 pt-anim-done）、强调 pt-emph-in（入场之后）、循环 pt-loop-active；
+ * 悬停是纯 CSS。退场在落地页里没有触发时机，编辑器不提供。
+ */
+// i18n-ignore：结构——匹配成品里的动效属性名（不是自然语言）；没命中就不注入动效运行时，页面照常显示、只是不动
+const ANIMATED = /\sdata-pt-(?:anim|emph|loop|hover)=/;
+export function animationRuntime(): string {
+  return (
+    `(function(){var d=document.documentElement;d.classList.add("pt-anim-ready");var q="[data-pt-anim],[data-pt-emph],[data-pt-loop]";` +
+    `function go(el){if(el.hasAttribute("data-pt-anim")){el.classList.add("pt-anim-in");el.addEventListener("animationend",function(){el.classList.add("pt-anim-done")},{once:true})}` +
+    `if(el.hasAttribute("data-pt-emph")){var w=el.hasAttribute("data-pt-anim")?(parseFloat(getComputedStyle(el).getPropertyValue("--pt-d"))||500)+(parseFloat(getComputedStyle(el).getPropertyValue("--pt-dl"))||0):0;setTimeout(function(){el.classList.add("pt-emph-in")},w)}` +
+    `if(el.hasAttribute("data-pt-loop"))el.classList.add("pt-loop-active")}` +
+    `var els=document.querySelectorAll(q);if(!("IntersectionObserver" in window)){els.forEach(go);return}` +
+    `var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){io.unobserve(e.target);go(e.target)}})},{threshold:0.15});els.forEach(function(el){io.observe(el)})})();`
+  );
+}
+
+/** 成品 → 对外的 index.html：图片改成相对路径、用到动效时补动效样式与触发脚本、注入信标 */
+export function finalizeHtml(document: string, pageId: string, base: string): string {
+  const html = rewriteMediaForPublish(document, pageId);
+  const anim = ANIMATED.test(html) ? `<style>${twCompile.ANIMATION_CSS}</style><script>${animationRuntime()}</script>` : "";
+  const tag = `${anim}<script>${beaconScript(beaconUrl(base, pageId))}</script>`;
+  const at = html.search(/<\/head>/i);
+  return at >= 0 ? html.slice(0, at) + tag + html.slice(at) : tag + html;
+}
+
+/** 发布产物要带上的图片文件（/img/<sha>.<ext>），字节从媒体库读；找不到的跳过（发布前已按 MEDIA_MISSING 拦下） */
+export async function mediaFiles(workspaceId: string, pageId: string, document: string): Promise<Record<string, Uint8Array>> {
+  const have = await mediaShasOf(workspaceId, pageId);
+  const files: Record<string, Uint8Array> = {};
+  const ctx = { workspaceId, userId: "", role: "owner" } as Context;
+  for (const r of mediaRefsIn(document, pageId)) {
+    if (!have.has(r.sha)) continue;
+    const bytes = await readStoredBytes(ctx, r.sha).catch(() => null);
+    if (bytes) files[`/img/${r.sha}.${r.ext}`] = new Uint8Array(bytes);
+  }
+  return files;
+}
+
+export type CompiledPage = { html: string; files: Record<string, Uint8Array>; issues: LandingPageIssue[]; blocking: string[]; document: string };
+
+/** 源 → 发布产物（files 含 /index.html 与 /img/*，信标已注入）+ 全部检查结果 + 阻止项（规则去重） */
+export async function compilePage(source: string, pageId: string, o: { base?: string; document: string; issues: LandingPageIssue[] }): Promise<CompiledPage> {
+  const page = await repo(LandingPages).findOne({ where: { id: pageId }, select: { id: true, workspaceId: true } });
+  const workspaceId = page?.workspaceId ?? "";
+  const c = { document: o.document, issues: o.issues };
+  const issues = [...c.issues.filter((i) => i.rule !== "MEDIA_MISSING" && i.rule !== "IMAGE_EXTERNAL"), ...pageIssues(source, pageId, await mediaShasOf(workspaceId, pageId))];
+  const blocking = blockingRules(issues);
+  if (!c.document) return { html: "", files: {}, issues, blocking, document: "" };
+  const html = finalizeHtml(c.document, pageId, o.base ?? publicBaseUrl());
+  return { html, files: { "/index.html": new TextEncoder().encode(html), ...(await mediaFiles(workspaceId, pageId, c.document)) }, issues, blocking, document: c.document };
+}

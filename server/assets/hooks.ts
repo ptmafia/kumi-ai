@@ -2,7 +2,7 @@
 // 由 server/api.ts 在启动时导入一次完成登记；资产层（repo.ts）不直接依赖这些业务模块，避免循环引用。
 import { IsNull, Not } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { Assets, IntegrationCredentials, Sessions, TableRows, Workspaces } from "../db/entities.ts";
+import { Assets, FormReports, FormResponses, FormShopifySync, Forms, FormVersions, IntegrationCredentials, LandingPageComponents, LandingPages, LandingPageStats, LandingPageVersions, ModuleMedia, ModuleRevisions, Sessions, TableRows, Workspaces } from "../db/entities.ts";
 import { fail, now, transaction, type Context } from "../store";
 import { lockTree } from "./paths";
 import { assistantSettingsOf } from "../../shared/assistant.ts";
@@ -123,6 +123,51 @@ onPurge("skill", async (ctx, a) => {
 onPurge("app", async (ctx, a) => {
   if (!a.data?.unpublishedAt) await unpublishApp(sys(ctx), a.id);
   await removeAppEverywhere(ctx.workspaceId, refOf(a.id));
+});
+
+/**
+ * Kumi 官方模块（设计 docs/superpowers/specs/2026-11-18-official-modules-design.md §5）：彻底删除时清掉业务表的全部行、修订与图片登记。
+ * 钩子按登记顺序执行：要先下线已发布内容（落地页站点等）、需要读这些行的模块钩子，必须在本文件之前登记（或在这里调用它）。
+ */
+async function purgeModuleRows(workspaceId: string, assetId: string, own: () => Promise<void>): Promise<void> {
+  await transaction(async () => {
+    await own();
+    await repo(ModuleRevisions).delete({ workspaceId, assetId });
+    await repo(ModuleMedia).delete({ workspaceId, ownerAssetId: assetId });
+  });
+}
+onPurge("form", (ctx, a) =>
+  purgeModuleRows(ctx.workspaceId, a.id, async () => {
+    const ws = ctx.workspaceId;
+    await repo(FormResponses).delete({ workspaceId: ws, formId: a.id });
+    // 推送到 Shopify 的记录里有填写者邮箱和答案换算出的值，跟表单一起删
+    await repo(FormShopifySync).delete({ workspaceId: ws, formId: a.id });
+    await repo(FormReports).delete({ workspaceId: ws, formId: a.id });
+    await repo(FormVersions).delete({ workspaceId: ws, formId: a.id });
+    await repo(Forms).delete({ workspaceId: ws, id: a.id });
+    // 落地页里 Kumi 表单组件对它的引用记录
+    await repo(LandingPageComponents).delete({ workspaceId: ws, componentId: a.id });
+  }),
+);
+/** 落地页进回收站 = 下线（边缘与 Kumi 托管一致）；恢复后保持未发布 */
+onTrash("landing_page", async (ctx, a) => {
+  await (await import("../landing-pages/publish.ts")).takeDownForTrash(ctx, a.id);
+});
+onPurge("landing_page", async (ctx, a) => {
+  // 已发布到边缘的先下线（失败就不删，免得留下没人管的线上页面）；Kumi 托管的随行删除即 404
+  await (await import("../landing-pages/publish.ts")).takeDownForPurge(ctx.workspaceId, a.id);
+  await purgeModuleRows(ctx.workspaceId, a.id, async () => {
+    const ws = ctx.workspaceId;
+    await repo(LandingPageStats).delete({ workspaceId: ws, pageId: a.id });
+    await repo(LandingPageComponents).delete({ workspaceId: ws, pageId: a.id });
+    await repo(LandingPageVersions).delete({ workspaceId: ws, pageId: a.id });
+    await repo(LandingPages).delete({ workspaceId: ws, id: a.id });
+  });
+});
+
+/** 落地页组件（设计 §16）：明细随资产删；引用记录一起删（还引用它的落地页在页面检查里报组件找不到） */
+onPurge("lp_component", async (ctx, a) => {
+  await repo(LandingPageComponents).delete({ workspaceId: ctx.workspaceId, componentId: a.id });
 });
 
 onPurge("table", async (_ctx, a) => {

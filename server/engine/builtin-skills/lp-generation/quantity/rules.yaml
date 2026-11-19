@@ -1,0 +1,315 @@
+# 数量ルール — 業種 × トラフィック温度ごとのブロック数【単一の真実の源 · 重複解消の要】
+#
+# このファイルは、かつて【分裂していた二重の真実の源】を収束させたものです：
+#   - Go orchestrator.go:2519-2560（ハードコードされた数量ルール）
+#   - scene_kb principles/japan_lp_market_depth.md（散文中の数量。しかもファイル内部で 15-22 / 18-22 が矛盾）
+# 数量はこのファイルでのみ定義します。industries/*.md の散文には数字を書かず、すべてこのファイルを参照します。
+#
+# セマンティクスの区別（「15 か 18 か」の分裂を解消）：
+#   min             = 厳格な下限（ハード制約。下回ると under-ship と判定。self-check で必ず補う）
+#   recommended_min = プランニング目標の下限（実戦の高コンバージョン帯）
+#   recommended_max = プランニング目標の上限
+#   mid_cta_min/max = mid_cta ブロックの数の範囲
+#   scroll_px_min/max = 想定スクロール深度（px）。cold のみ提示
+#   must_include    = その業種のコールドトラフィックで必須のブロック（id は blocks/catalog.yaml 由来）
+#
+# ⚠ 重要な背景：日本の LP は北米・中国より 2〜3 倍長い。10 ブロックは日本の美容・健康食品には【著しく不足】。
+#
+# 業種のマッチング：まず aliases で業種 key を特定し、見つからなければ _default を使用。
+
+version: 1.0.0
+
+industries:
+  beauty:
+    aliases:
+      - beauty
+      - skincare
+      - cosmetics
+      - 化粧品
+      - コスメ
+    cold:
+      min: 15
+      recommended_min: 18
+      recommended_max: 22
+      mid_cta_min: 3
+      mid_cta_max: 6
+      scroll_px_min: 5000
+      scroll_px_max: 9000
+    warm:
+      min: 12
+      recommended_min: 12
+      recommended_max: 15
+    returning:
+      min: 7
+      recommended_min: 7
+      recommended_max: 9
+    must_include:
+      - mv
+      - empathy
+      - solution_declaration
+      - mechanism
+      - voices
+      - pricing_offer
+      - final_cta
+    notes: voices は 2〜3 グループに分割。mechanism + ingredient_detail を複数ブロック。safety_assurance（品質安全）を強調。
+
+  supplement:
+    aliases:
+      - supplement
+      - health_food
+      - 健康食品
+      - サプリ
+      - サプリメント
+      - 機能性表示食品
+    cold:
+      min: 18
+      recommended_min: 20
+      recommended_max: 25
+      mid_cta_min: 5
+      mid_cta_max: 7
+      scroll_px_min: 8000
+      scroll_px_max: 12000
+    warm:
+      min: 13
+      recommended_min: 13
+      recommended_max: 17
+    returning:
+      min: 8
+      recommended_min: 8
+      recommended_max: 10
+    must_include:
+      - mv
+      - empathy
+      - solution_declaration
+      - mechanism
+      - ingredient_detail
+      - data_visual
+      - expert_endorsement
+      - safety_assurance
+      - voices
+      - pricing_offer
+      - final_cta
+    notes: 最も長いカテゴリー。臨床データ(data_visual)、複数名の expert_endorsement(医師/教授/管理栄養士)、safety_assurance(国内 GMP/全成分検査)が必須。
+
+  education:
+    aliases:
+      - education
+      - online_course
+      - 教育
+      - オンライン講座
+    cold:
+      min: 14
+      recommended_min: 14
+      recommended_max: 18
+      mid_cta_min: 3
+      mid_cta_max: 4
+      scroll_px_min: 4000
+      scroll_px_max: 7000
+    warm:
+      min: 10
+      recommended_min: 10
+      recommended_max: 13
+    returning:
+      min: 6
+      recommended_min: 6
+      recommended_max: 8
+    must_include:
+      - mv
+      - empathy
+      - solution_declaration
+      - expert_endorsement
+      - mechanism
+      - voices
+      - pricing_offer
+      - final_cta
+    notes: 各講師ごとに独立した expert_endorsement。カリキュラムは mechanism で。受講後の変化は before_after で。
+
+  food:
+    aliases:
+      - food
+      - beverage
+      - 食品
+      - 飲料
+    cold:
+      min: 16
+      recommended_min: 16
+      recommended_max: 22
+      mid_cta_min: 3
+      mid_cta_max: 5
+      scroll_px_min: 5000
+      scroll_px_max: 9000
+    warm:
+      min: 11
+      recommended_min: 11
+      recommended_max: 15
+    returning:
+      min: 7
+      recommended_min: 7
+      recommended_max: 9
+    must_include:
+      - mv
+      - mechanism
+      - how_to_use
+      - voices
+      - safety_assurance
+      - pricing_offer
+      - final_cta
+    notes: mechanism は素材・産地 + 製法を含む。recipe_usage は how_to_use のバリエーション。safety_assurance(食品衛生/アレルゲン)。
+
+  fashion:
+    aliases:
+      - fashion
+      - apparel
+      - clothing
+      - アパレル
+      - 服飾
+    cold:
+      min: 12
+      recommended_min: 12
+      recommended_max: 16
+      mid_cta_min: 2
+      mid_cta_max: 4
+      scroll_px_min: 3500
+      scroll_px_max: 6000
+    warm:
+      min: 8
+      recommended_min: 8
+      recommended_max: 11
+    returning:
+      min: 5
+      recommended_min: 5
+      recommended_max: 7
+    must_include:
+      - mv
+      - mechanism
+      - how_to_use
+      - voices
+      - pricing_offer
+      - final_cta
+    notes: voices は複数グループの着用写真。size_guide は how_to_use のバリエーション。pricing_offer に「無料返品」の保証を含める。
+
+  footwear:
+    aliases:
+      - footwear
+      - shoe
+      - シューズ
+      - 靴
+      - 履物
+    cold:
+      min: 12
+      recommended_min: 12
+      recommended_max: 16
+      mid_cta_min: 2
+      mid_cta_max: 4
+      scroll_px_min: 3500
+      scroll_px_max: 6000
+    warm:
+      min: 8
+      recommended_min: 8
+      recommended_max: 11
+    returning:
+      min: 5
+      recommended_min: 5
+      recommended_max: 7
+    must_include:
+      - mv
+      - mechanism
+      - how_to_use
+      - voices
+      - pricing_offer
+      - final_cta
+    notes: size_guide は how_to_use のバリエーション（シューズでは必須。なければ返品率が高い）。素材のマクロ撮影は mechanism で。usage_scene を最低 3 つ。
+
+  finance:
+    aliases:
+      - finance
+      - insurance
+      - real_estate
+      - b2c_service
+      - 金融
+      - 保険
+      - 不動産
+    cold:
+      min: 12
+      recommended_min: 12
+      recommended_max: 18
+      mid_cta_min: 2
+      mid_cta_max: 4
+      scroll_px_min: 4000
+      scroll_px_max: 7000
+    warm:
+      min: 9
+      recommended_min: 9
+      recommended_max: 12
+    returning:
+      min: 5
+      recommended_min: 5
+      recommended_max: 7
+    must_include:
+      - mv
+      - empathy
+      - solution_declaration
+      - comparison
+      - how_to_use
+      - faq_reassurance
+      - final_cta
+    notes: comparison は詳細に（法定要件の比較を含む）。simulation(保険料/投資の試算)は how_to_use で。主 CTA は多くが資料請求/相談予約。
+
+  saas:
+    aliases:
+      - saas
+      - b2b
+      - app
+      - software
+      - tool
+    cold:
+      min: 10
+      recommended_min: 10
+      recommended_max: 14
+      mid_cta_min: 2
+      mid_cta_max: 3
+      scroll_px_min: 3000
+      scroll_px_max: 5500
+    warm:
+      min: 7
+      recommended_min: 7
+      recommended_max: 10
+    returning:
+      min: 4
+      recommended_min: 4
+      recommended_max: 6
+    must_include:
+      - mv
+      - solution_declaration
+      - value_proposition
+      - voices
+      - pricing_offer
+      - final_cta
+    notes: 北米 SaaS のテンポに近づけてよい。value_proposition(3〜6 の特長) + process_steps(お申込みの流れ)。通常 ingredient_detail/safety_assurance は不要。
+
+# どの業種にもマッチしないときのフォールバック
+_default:
+  cold:
+    min: 12
+    recommended_min: 12
+    recommended_max: 15
+    mid_cta_min: 2
+    mid_cta_max: 4
+    scroll_px_min: 3500
+    scroll_px_max: 6000
+  warm:
+    min: 8
+    recommended_min: 8
+    recommended_max: 11
+  returning:
+    min: 5
+    recommended_min: 5
+    recommended_max: 7
+  must_include:
+    - mv
+    - empathy
+    - mechanism
+    - voices
+    - pricing_offer
+    - final_cta
+  notes: 汎用の D2C / e-commerce フォールバック。

@@ -1,7 +1,7 @@
 // 图表的刻度与路径（自绘 SVG，不引图表库）：线性刻度取整、圆角柱、扇形。纯函数，单测覆盖。
 
-/** 「好看」的刻度：覆盖 [min, max]，大约 count 个间隔，步长取 1 / 2 / 2.5 / 5 × 10^n */
-export function niceTicks(min: number, max: number, count = 4): number[] {
+/** 「好看」的刻度：覆盖 [min, max]，大约 count 个间隔，步长取 1 / 2 / 2.5 / 5 × 10^n；integer（次数这类计数）时步长至少 1、不取 2.5 */
+export function niceTicks(min: number, max: number, count = 4, integer = false): number[] {
   if (!Number.isFinite(min) || !Number.isFinite(max)) return [0, 1];
   if (min === max) {
     if (min === 0) return [0, 1];
@@ -10,7 +10,8 @@ export function niceTicks(min: number, max: number, count = 4): number[] {
   }
   const raw = (max - min) / count;
   const mag = 10 ** Math.floor(Math.log10(raw));
-  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw) ?? 10 * mag;
+  let step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw && (!integer || Number.isInteger(s))) ?? 10 * mag;
+  if (integer) step = Math.max(1, Math.ceil(step));
   const start = Math.floor(min / step) * step;
   const end = Math.ceil(max / step) * step;
   const ticks: number[] = [];

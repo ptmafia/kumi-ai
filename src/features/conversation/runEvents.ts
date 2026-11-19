@@ -233,7 +233,12 @@ export type RunEventEffect =
   /** 评审单的进度变了（review_updated，交互卡片 §9）：卡片下方的状态条重新拉取 */
   | { type: "reviewUpdated" }
   /** 会话里确认了界面修改（update_ui_config，ui_config_updated）：界面当场换、新项高亮、底部「撤回」（src/features/ui-config/live.ts） */
-  | { type: "uiConfigUpdated"; event: UiConfigUpdatedEvent };
+  | { type: "uiConfigUpdated"; event: UiConfigUpdatedEvent }
+  /** 编辑层改了一份表单 / 落地页（module_edit / module_undo，module_edited）：打开着的编辑器应用同一笔改动（src/features/modules） */
+  | { type: "moduleEdited"; event: ModuleEditedEvent };
+
+/** module_edited 的载荷（server/modules/tools.ts）：落地页带 ops、表单带 form（整份新草稿） */
+export type ModuleEditedEvent = { assetId: string; module: "form" | "landing_page"; rev: number; baseRev: number; label: string; ops?: unknown[]; form?: unknown };
 
 /**
  * 一条事件要触发的副作用（toast / refresh / 运行结束后重新拉取），纯函数。
@@ -250,6 +255,7 @@ export function runEventEffect(e: RunEvent, boundary: FreshBoundary): RunEventEf
   // Kumi 新建 / 改了 Agent（save_agent）：刷新资源，@ 选择器里马上就有它（与产出资产同一个安静刷新）
   if (e.type === "agent_saved") return { type: "artifactCreated" };
   if (e.type === "ui_config_updated" && e.data) return { type: "uiConfigUpdated", event: e.data as UiConfigUpdatedEvent };
+  if (e.type === "module_edited" && e.data) return { type: "moduleEdited", event: e.data as ModuleEditedEvent };
   if (e.type === "skill_created") return { type: "skillCreated", name: String(e.data?.name ?? ""), replaced: e.data?.replaced === true };
   return null;
 }

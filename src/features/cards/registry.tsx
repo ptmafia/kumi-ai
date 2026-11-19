@@ -23,6 +23,7 @@ import { t } from "@/lib/i18n";
 import { reopenPreviewMessage } from "@/features/ui-host/PreviewLive";
 import { LearnedCard } from "@/features/learn/LearnCard";
 import { isLearnedDetails } from "../../../shared/learn.ts";
+import { ModuleCreatedCard, parseCreatedModule } from "../modules/ModuleCreatedCard";
 
 /** 渲染工具卡片时需要的这一轮上下文 */
 export type StepCardEnv = {
@@ -144,6 +145,11 @@ export const TOOL_CARDS: Record<string, (s: Step, env: StepCardEnv) => ReactNode
   list_mcp_tools: mcpAccessCard,
   // 学一下：记下之后挂结果卡（每条写进了哪、能撤回；现取状态）
   save_learnings: (s, env) => (s.status === "done" && isLearnedDetails(s.details) ? <LearnedCard key={`${s.id}-learned`} batchId={s.details.batchId} readOnly={!env.canEdit} onAsk={env.ask} /> : null),
+  // 表单 / 落地页搭建：建好后挂资产卡（打开编辑器，编辑器里的 AI 面板接着这段对话）
+  module_create: (s) => {
+    const c = s.status === "done" ? parseCreatedModule(s.result, s.args) : undefined;
+    return c ? <ModuleCreatedCard key={`${s.id}-module`} created={c} /> : null;
+  },
   // Kumi 的「新建 Agent」：保存后挂结果卡（打开 Agent、怎么 @ 它）
   save_agent: (s) => {
     const a = s.status === "done" ? parseSavedAgent(s.result) : undefined;

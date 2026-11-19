@@ -111,6 +111,11 @@ esbuild 打包，glob 在打包后找不到迁移文件）。`synchronize` 在�
 - `1758000037000-AppCreatorSwitch`：「能做应用」改由 `AgentConfig.appCreator` 决定：`sandboxTools = true`、还没有这个键、所在工作空间开着应用发布的 Agent 补 `appCreator = true`。
 - `1758000064000-BlobHolders`：`blob_holders`（主键 `(workspaceId, sha, userId)`）：谁真的把这份内容存进过本空间的文件存储（`storeAssetBytes` 写入时登记，正文被保留期回收时一并删）。登记 / 改写文件资产时新出现的 sha 必须是写入者持有的；读文件时这一版的作者里要有持有人——知道 sha 不等于能读。按已有文件资产的作者回填。
 - `1758000076600-UiConfigs`：`asset_ui_configs`，见 §5。
+- `1758000080000-OfficialModules`：Kumi 自带模块（表单、落地页）的 9 张表，见 §5「官方模块的表」。
+- `1758000080100-FormResponseStep`：`form_responses.step`（走完了几步，漏斗用）、`form_responses.device`（`desktop` / `mobile` / `tablet` / `unknown`，默认 `unknown`）与索引 `idx_form_responses_updated (formId, updatedAt)`。
+- `1758000080200-FormShopifySync`：`form_shopify_sync`（表单推送到 Shopify 的推送记录），见 §5。
+- `1758000080300-LpComponents`：组件资产的明细 `lp_components`、引用关系 `landing_page_components`，`landing_page_versions.trackKeys`（这一版的埋点名白名单，信标按它收 `key`；之前的版本为 NULL）。
+- `1758000080400-ModuleMediaUnique`：`module_media` 先按 `(ownerAssetId, sha256)` 去重，再建唯一索引 `uq_module_media_owner_sha`（同一页面同一张图只登记一次）。
 
 **评估**
 
@@ -373,6 +378,25 @@ npm run test:all  # 依次跑完上面两条
 | `asset_ui_configs` | `workspaceId`；`scope`（`team` 团队默认 / `personal` 个人界面）；`userId`（个人界面的主人，团队默认为空串）；`content`（JSON：团队默认 `{ config, note }`、个人界面 `{ patch, note }`，`note` 是这一版的改动说明）；`noticeAck`（可空：已经提示过的失效项签名，按列更新、不进版本） | `id` | `idx_asset_ui_configs_owner (workspaceId, scope, userId)` |
 
 按 `(workspaceId, scope, userId)` 找明细，再取没进回收站的那份资产（同一个人有几份时取最新建的）。删工作空间、资产彻底删除时随资产的清理一起删（明细表在 `server/assets/codecs.ts` 的 `DETAIL_TABLE` 里）。
+
+### 官方模块的表（迁移 `1758000080000` – `1758000080400`）
+
+表单（`server/forms/`）、落地页与组件（`server/landing-pages/`）、编辑层（`server/modules/`），说明见 [MODULES.md](MODULES.md)。资产主表各一行（`form` / `landing_page` 明细为 null、业务数据在自有表；`lp_component` 的明细是 `lp_components`），所有表都带 `workspaceId`，删除工作空间时按列删；资产彻底删除时由资产钩子清业务表。
+
+| 表 | 用途 | 主键 / 唯一 | 普通索引 |
+|---|---|---|---|
+| `forms` | `id` = 资产 id；`draft`（JSON 表单定义）、`draftRev`（乐观锁）、`code`（公开码，首次发布时生成；之前是占位 `~<id>`）、`status`（draft / collecting / paused / closed）、`publishedVersion`、`settings`（JSON：收集规则、事件、转发、来源域名、本体开关、Shopify 推送，立即生效不进版本）、`submitKeyHash`、`previewToken` | `id`；`uq_forms_code (code)` | `idx_forms_ws` |
+| `form_versions` | 每次发布一行：`def`（JSON 快照）、`publishedBy`、`publishedAt`、`note` | `(formId, version)` | — |
+| `form_responses` | 答卷：`version`、`answers`（JSON）、`locale`、`status`（partial / complete）、`endingId`、`durationMs`、`source`（link / embed / popup / api / import）、`clientId`（浏览器去重）、`meta`（JSON：来源页、utm、ua 摘要）、`objectId`（本体对象，没写时 NULL）、`step`、`device` | `id` | `idx_form_responses_form (formId, createdAt)`、`idx_form_responses_client (formId, clientId)`、`idx_form_responses_updated (formId, updatedAt)` |
+| `form_reports` | AI 报告页签：`title`、`spec`（分析规格）、`result`（程序算好的结果）、`markdown` | `id` | `idx_form_reports_form (formId, createdAt)` |
+| `form_shopify_sync` | 每份完整答卷一条推送记录：`integrationId`、`email`、`plan`（JSON）、`state`、`attempts`、`lastError`、`customerId`、`createdCustomer`、`test`、`nextAt`、`sentAt` | `id`；`responseId` 唯一 | `idx_form_shopify_sync_form (formId, createdAt)`、`idx_form_shopify_sync_due (workspaceId, state, nextAt)` |
+| `landing_pages` | `id` = 资产 id；`draft`（v4 源 HTML）、`draftRev`、`slug`（地址标识）、`publishedVersion`、`publishedUrl`、`host`（edge / kumi）、`settings`（JSON：转化目标等） | `id`；`uq_landing_pages_slug (slug)` | `idx_landing_pages_ws` |
+| `landing_page_versions` | `source`、`compiled`（服务端编译的成品）、`compilerVersion`、`issues`（JSON）、`note`、`createdBy`、`published`、`trackKeys`；留最近 50 个，发布过的不淘汰 | `(pageId, version)` | — |
+| `landing_page_stats` | 按工作空间时区的天聚合：`kind`（view / click / submit）、`key`（埋点名或表单公开码，空串 = 没有）、`count` | `(pageId, day, kind, key)` | — |
+| `landing_page_components` | 落地页引用了哪些组件（保存草稿与发布后按源里的库组件壳重算；Kumi 表单组件引用的表单也记） | `(pageId, componentId)` | `idx_landing_page_components_component` |
+| `lp_components` | 组件资产的明细：`html`、`css`、`js`、`settingsSchema`、`defaultSettings`（JSON）、`thumbnail`；改动经资产版本（`asset_versions`） | `id` | — |
+| `module_media` | 落地页 / 表单用到的图片：`ownerAssetId`、`sha256`（正文在文件存储，保留期回收时算作引用）、`mime`、`bytes` | `id`；`uq_module_media_owner_sha (ownerAssetId, sha256)` | `idx_module_media_owner` |
+| `module_revisions` | 编辑层的修订：一行存这笔改动**之前**的快照，`rev` 是改动之后的修订号；`label`、`source`（user / ai）、`sessionId`；每个资产留最近 50 条 | `(assetId, rev)` | — |
 
 ### 对话式上手的表（迁移 `1758000077300-Onboarding`）
 

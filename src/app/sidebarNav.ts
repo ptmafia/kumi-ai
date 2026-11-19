@@ -1,4 +1,4 @@
-import { AlarmClock, FileCode, Network, Plug, type LucideIcon } from "lucide-react";
+import { AlarmClock, ClipboardList, FileCode, LayoutPanelTop, Network, Plug, type LucideIcon } from "lucide-react";
 import type { PinnedApp } from "../../shared/types";
 import { appRouteRef, pinnedInfo, type AppMenuInfo } from "@/features/apps/appMenu";
 import { t } from "@/lib/i18n";
@@ -10,7 +10,9 @@ import type { Route } from "./routes";
  * 应用另有两条直达路：⌘K 按名字打开、在对话里让 Kumi 打开（它回一个可点的应用链接）。
  * 展开的侧栏、窄屏抽屉、收起后的图标栏共用这里的表与判断。
  */
-export type TeamNavItem = { key: "ontology" | "assets" | "automations" | "connections"; label: string; icon: LucideIcon; route: Route; active: (r: Route) => boolean };
+export type TeamNavItem = { key: "ontology" | "assets" | "automations" | "connections" | ModuleNavKey; label: string; icon: LucideIcon; route: Route; active: (r: Route) => boolean };
+/** Kumi 自带模块的入口键（与 shared/ui-config.ts UI_NAV_KEYS 同名，界面配置能把它们提到侧栏） */
+export type ModuleNavKey = "landingPages" | "forms";
 
 /**
  * 「工作空间」菜单的前四项（单一主助手设计 §4.5）：本体、资产库、自动化、连接与能力。所有角色一样：
@@ -26,6 +28,20 @@ export function teamNav(): TeamNavItem[] {
     { key: "connections", label: t("连接与能力"), icon: Plug, route: { name: "connections", tab: "integrations" }, active: (r) => r.name === "connections" || r.name === "agent" },
   ];
 }
+
+/**
+ * 「工作空间」菜单「Kumi 自带」组的两项（静态稿 01，在「固定的应用」上面）：落地页、表单。菜单里只列开着的（src/features/modules/entries.ts），
+ * 这张表给界面配置（提到侧栏）、页名、当前页判断用。module 是对应的模块 id（关掉的模块提到侧栏的也不显示）。
+ */
+export function moduleNav(): (TeamNavItem & { key: ModuleNavKey; module: "landing_page" | "form" })[] {
+  return [
+    { key: "landingPages", module: "landing_page", label: t("kind::落地页"), icon: LayoutPanelTop, route: { name: "landingPages" }, active: (r) => r.name === "landingPages" || r.name === "landingPageNew" || r.name === "landingPageEdit" },
+    { key: "forms", module: "form", label: t("kind::表单"), icon: ClipboardList, route: { name: "forms" }, active: (r) => r.name === "forms" || r.name === "formNew" || r.name === "formEdit" },
+  ];
+}
+
+/** 所有能提到侧栏的入口（界面配置按键找名字、图标、路由） */
+export const allNavItems = (): TeamNavItem[] => [...teamNav(), ...moduleNav()];
 
 /** 「工作空间」菜单里直接列几个固定的应用（按固定顺序）；其余在「全部应用 → 已安装」 */
 export const WORKSPACE_PINNED_VISIBLE = 3;
@@ -49,7 +65,8 @@ export function workspaceMenuModel(route: Route, pinned: PinnedApp[], openApp: A
   const apps: WorkspaceMenuModel["apps"] = sorted.slice(0, WORKSPACE_PINNED_VISIBLE).map(pinnedInfo);
   const ref = appRouteRef(route);
   let current: WorkspaceMenuModel["current"] = null;
-  const team = teamNav().find((i) => i.active(route));
+  // Kumi 自带模块的页面（列表、新建、编辑器）也属于工作空间：「工作空间 · 表单」
+  const team = allNavItems().find((i) => i.active(route));
   if (team) current = { key: team.key, label: team.label };
   else if (isAppsPage(route)) current = { key: "apps", label: t("全部应用") };
   else if (ref) {

@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, Lock, Plus, RotateCcw, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, post, put } from "@/api";
 import { go } from "@/app/useRoute";
-import { teamNav } from "@/app/sidebarNav";
+import { allNavItems } from "@/app/sidebarNav";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -363,7 +363,7 @@ function AreaList({
   full: boolean;
   onChange: (ids: string[]) => void;
 }) {
-  const navs = teamNav();
+  const navs = allNavItems();
   const rest = options.filter((o) => !ids.includes(o));
   /** 挪完把焦点留在这一项的同一个按钮上（到头了换另一个方向），键盘可以连着挪 */
   const refocus = (id: string, dir: "up" | "down") =>

@@ -30,3 +30,21 @@
   why: 按需同步状态里记的暂停原因（到了套餐的本体对象上限），界面按 message 显示并给「查看套餐」，不是 HTTP 错误码
 - code: site_drop
   why: 首页「今天」广告落地页检测内部记录「网站访问整体一起掉了，这次不判断没到站」的原因码（server/today/site.ts），只在服务端内部流转，界面写成「没取到的数据」
+- code: module_unavailable
+  why: 官方模块的编辑层还没注册这个模块的适配器（server/modules/adapter.ts）时 module_* 工具的兜底，只写进给模型看的工具结果；模块上线后不会出现
+- code: figma_not_connected
+  why: 落地页搭建里 figma_read 工具的结果（server/landing-pages/figma.ts），只给模型看：带连接地址与接入步骤，由 Kumi 用用户的语言引导去连 Figma；不出现在 REST 响应里
+- code: figma_forbidden
+  why: 同上（figma_read 工具结果）：Figma 拒绝了令牌，Kumi 转述给用户换令牌
+- code: figma_not_found
+  why: 同上（figma_read 工具结果）：Figma 里找不到设计稿或节点
+- code: figma_rate_limited
+  why: 同上（figma_read 工具结果）：Figma 限流
+- code: figma_error
+  why: 同上（figma_read 工具结果）：Figma 返回了其他错误
+- code: figma_too_large
+  why: 同上（figma_read 工具结果）：读的范围太大，请用户给具体 Frame 的链接
+- code: figma_bad_url
+  why: 同上（figma_read 工具结果）：不是 Figma 设计稿链接或节点 id 不合法
+- code: preview
+  why: 不是错误码：表单预览页（server/forms/public.ts）交给填写端渲染器的配置里 code 字段的占位值「preview」，扫描器按 code 字面量误认

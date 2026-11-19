@@ -1,0 +1,53 @@
+# ブロックの一意性制約 — 【単一の真実の源】
+#
+# Step1 は blocks 配列を書き終えたら、各「独占型」type の個数をセルフチェックします。違反すると却下・再生成されます。
+# すべての id は blocks/catalog.yaml に存在しなければなりません。
+#
+# 3 つのグループ：
+#   max_one    = 独占型。1 つの LP 内で最大 1 個。
+#   repeatable = 分割可能型。1 つの LP 内で 2〜3 個まで繰り返せる（mid_cta は特殊。max_repeat を参照）。
+#   optional   = 任意型。0〜1 個（出現しなくてもよい）。
+#
+# 誤りの例：1 つの LP に mv が 3 つ —— 1 つ目はファーストビュー。余分なものは mechanism / expert_endorsement など適切な type に変えるべきです。
+
+version: 1.0.0
+
+# 独占型：最大 1 個
+max_one:
+  - mv
+  - solution_declaration
+  - pricing_offer
+  - urgency
+  - faq_reassurance
+  - final_cta
+
+# 分割可能型：2〜3 個まで繰り返し可
+repeatable:
+  - empathy
+  - voices
+  - achievements
+  - before_after
+
+# 任意型：0〜1 個
+optional:
+  - mechanism
+  - how_to_use
+  - media_logos
+  - expert_endorsement
+  - comparison
+  - hero_video
+  - story_band
+  - process_steps
+  - ingredient_detail
+  - usage_scene
+  - value_proposition
+  - data_visual
+  - safety_assurance
+  - free_trial_offer
+  - gift_offer
+  - closing_message
+  - interview_video
+
+# mid_cta は特殊：分布型。スクロール深度に応じて 3〜6 回繰り返す（quantity/mid-cta-distribution.md を参照）。
+mid_cta_max_repeat: 7
+mid_cta_min_repeat: 1

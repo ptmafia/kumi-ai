@@ -1,0 +1,359 @@
+/**
+ * 落地页进本体（设计 docs/superpowers/specs/2026-11-18-official-modules-design.md §8「本体」、§14-4 同一套做法）。
+ *
+ * - 类型：发布时（发布人是登录的编辑者）确保公共本体里有原生类型「落地页」(landing_page) 与「落地页每日数据」(landing_page_daily_stats，
+ *   按页面关联「落地页」)，照 server/forms/ontology.ts：已发布就不动；发布人能发布公共本体就直接发布这一项，否则写进草稿等能发布的人发布。
+ *   本体里已有同键的原生类型就复用（写入时只填它有的属性）。每日数据不用 landing_page_daily 这个键：GA4 数据包已经用它表示「每日落地页访问」（数据源类型，不能写）。
+ * - 写对象：发布 / 下线 / 改地址后写「落地页」（名称、地址、当前版本、发布时间、是否在线、托管方式、转化目标）；
+ *   信标按节流把当天的打开 / 点击 / 提交写成「落地页每日数据」（类型已发布、是原生类型才写；幂等：对象 id 由页面 + 日期定）。
+ * - 广告落地页匹配（adMatchFor）：本体里已存的对象有「链接」属性与已发布地址同主机同路径时，算对上了；没有就不返回（界面不显示这一行）。
+ */
+import { repo } from "../db/data-source.ts";
+import { Assets, LandingPages, LandingPageStats, OntoObjects } from "../db/entities.ts";
+import { log } from "../log";
+import { ExpiringMap } from "../rate-window.ts";
+import type { Context } from "../store";
+import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
+import type { LinkDef, ObjectTypeDef, OntologyDef, PropertyDef } from "../../shared/ontology/types.ts";
+import { keyOf, objectId } from "../../shared/ontology/ids.ts";
+import type { LandingPageAdMatch } from "../../shared/landing-pages/api.ts";
+import { settingsOf } from "./service.ts";
+
+export const PAGE_TYPE = "landing_page";
+export const DAILY_TYPE = "landing_page_daily_stats";
+const DAILY_LINK = "landing_page_daily_stats_page";
+
+const sysCtx = (workspaceId: string): Context => ({ workspaceId, userId: "", role: "owner", system: true });
+
+const p = (locale: Locale, name: string, type: PropertyDef["type"], title: string, description: string, extra: Partial<PropertyDef> = {}): PropertyDef => ({ name, title: translate(locale, title), description: translate(locale, description), type, ...extra });
+
+export function pageType(locale: Locale = "zh"): ObjectTypeDef {
+  const T = (s: string) => translate(locale, s);
+  return {
+    name: PAGE_TYPE,
+    title: T(msg("落地页")),
+    synonyms: [T(msg("落地页")), "landing page", "ランディングページ", "LP"],
+    description: T(msg("用 Kumi 做的落地页：叫什么、发布在哪个地址、线上是第几版、什么时候发布的、转化目标是什么。")),
+    kind: "entity",
+    origin: "native",
+    storage: "stored",
+    primaryKey: ["page_id"],
+    titleProperty: "name",
+    properties: [
+      p(locale, "page_id", "identifier", msg("落地页编号"), msg("落地页在 Kumi 资产库里的编号。"), { required: true }),
+      p(locale, "name", "text", msg("名称"), msg("落地页的名字。"), { required: true, index: true }),
+      p(locale, "url", "link", msg("地址"), msg("落地页发布后的网址。")),
+      p(locale, "version", "number", msg("当前版本"), msg("线上的是第几版。"), { min: 0 }),
+      p(locale, "published_at", "datetime", msg("发布时间"), msg("最近一次发布的时间。")),
+      p(locale, "online", "boolean", msg("是否在线"), msg("页面现在能不能打开（下线后为否）。")),
+      p(locale, "host", "text", msg("托管方式"), msg("页面发在哪：Kumi 托管，或工作空间的应用发布地址。")),
+      p(locale, "goal", "text", msg("转化目标"), msg("这个落地页希望访客做什么（例如领取试用装、预约）。")),
+    ],
+  };
+}
+
+export function dailyType(locale: Locale = "zh"): ObjectTypeDef {
+  const T = (s: string) => translate(locale, s);
+  return {
+    name: DAILY_TYPE,
+    title: T(msg("落地页每日数据")),
+    synonyms: [T(msg("落地页每日数据")), T(msg("落地页数据")), "landing page stats", "LP データ"],
+    description: T(msg("Kumi 落地页每天的打开、CTA 点击与表单提交次数（页面里的数据信标记的数）。")),
+    kind: "event",
+    origin: "native",
+    storage: "stored",
+    primaryKey: ["page_id", "day"],
+    titleProperty: "page_name",
+    timeProperty: "day",
+    properties: [
+      p(locale, "page_id", "identifier", msg("落地页编号"), msg("落地页在 Kumi 资产库里的编号。"), { required: true, index: true }),
+      p(locale, "page_name", "text", msg("落地页"), msg("落地页的名字。"), { required: true, index: true }),
+      p(locale, "day", "date", msg("日期"), msg("哪一天（工作空间时区）。"), { required: true }),
+      p(locale, "views", "number", msg("打开"), msg("这一天页面被打开的次数。"), { min: 0 }),
+      p(locale, "clicks", "number", msg("CTA 点击"), msg("这一天带埋点名的按钮 / 链接被点击的次数。"), { min: 0 }),
+      p(locale, "submits", "number", msg("表单提交"), msg("这一天页面里的 Kumi 表单被提交的次数。"), { min: 0 }),
+    ],
+  };
+}
+
+function dailyLink(locale: Locale): LinkDef {
+  return { name: DAILY_LINK, from: DAILY_TYPE, to: PAGE_TYPE, title: translate(locale, msg("落地页")), inverseTitle: translate(locale, msg("每日数据")), cardinality: "many_to_one", basis: "foreign_key", foreignKey: { from: ["page_id"], to: ["page_id"] } };
+}
+
+const withType = (def: OntologyDef, type: ObjectTypeDef, link?: LinkDef): OntologyDef => ({
+  ...def,
+  types: def.types.some((t) => t.name === type.name) ? def.types : [...def.types, type],
+  links: !link || def.links.some((l) => l.name === link.name) || !def.types.concat(type).some((t) => t.name === link.to) ? def.links : [...def.links, link],
+});
+
+/** 公共本体里确保两个类型；published = 都已发布（能写对象了）。没有编辑权限时什么都不改 */
+export async function ensureLandingPageTypes(ctx: Context, locale: Locale = "zh"): Promise<{ published: boolean; reason?: string }> {
+  const { ensureCore, getOntology, ontologyData, canPublishOf } = await import("../ontology/defs.ts");
+  const { publishDefinition } = await import("../ontology/publish.ts");
+  const { updateDraft } = await import("../ontology/auto-apply.ts");
+  const { ApiError } = await import("../store");
+  let reason: string | undefined;
+  for (const [type, link] of [[pageType(locale)], [dailyType(locale), dailyLink(locale)]] as [ObjectTypeDef, LinkDef?][]) {
+    let a: Awaited<ReturnType<typeof getOntology>>;
+    try {
+      await ensureCore(ctx, locale);
+      a = await getOntology(ctx, "core", { need: "edit" });
+    } catch (e) {
+      if (e instanceof ApiError && (e.status === 403 || e.status === 404)) return { published: false, reason: "cannot_edit" };
+      throw e;
+    }
+    const data = ontologyData(a);
+    if (data.published?.types.some((t) => t.name === type.name && !t.retired)) continue;
+    const toDraft = async (r: string) => {
+      await updateDraft(ctx, a.id, (d) => withType(d, type, link));
+      reason ??= r;
+    };
+    if (!data.published || !data.v) await toDraft("not_published");
+    else if (!canPublishOf("core", a.permission)) await toDraft("cannot_publish");
+    else
+      try {
+        await publishDefinition(ctx, a.id, { definition: { ...withType(data.published, type, link), build: data.draft?.build }, keepDraft: (cur) => withType(cur, type, link), kind: "auto_apply", expectV: data.v });
+      } catch (e) {
+        if (e instanceof ApiError && (e.code === "publish_blocked" || e.code === "conflict")) await toDraft("blocked");
+        else throw e;
+      }
+  }
+  return reason ? { published: false, reason } : { published: true };
+}
+
+// ── 写对象 ─────────────────────────────────────────────────────────────
+
+type Env = { ctx: Context; rt: Awaited<ReturnType<typeof import("../ontology/catalog.ts").loadInstanceRuntime>>; types: Map<string, ObjectTypeDef> };
+
+/** 现在能写的原生类型（已发布）；都没有时 null */
+async function envOf(workspaceId: string): Promise<Env | null> {
+  const { loadInstanceRuntime, catalogOf } = await import("../ontology/catalog.ts");
+  const rt = await loadInstanceRuntime(workspaceId);
+  const cat = catalogOf(rt);
+  const types = new Map<string, ObjectTypeDef>();
+  for (const name of [PAGE_TYPE, DAILY_TYPE]) {
+    const t = cat.types.get(name);
+    if (t && t.def.origin === "native") types.set(name, t.def);
+  }
+  return types.size ? { ctx: sysCtx(workspaceId), rt, types } : null;
+}
+
+function fit(t: ObjectTypeDef, value: Record<string, unknown>): Record<string, unknown> {
+  const names = new Set(t.properties.filter((x) => !x.retired).map((x) => x.name));
+  return Object.fromEntries(Object.entries(value).filter(([k, v]) => names.has(k) && v !== null && v !== undefined && v !== ""));
+}
+
+/** 写一个对象：没有就建，有就只改变了的属性 */
+async function upsert(env: Env, typeName: string, value: Record<string, unknown>): Promise<void> {
+  const def = env.types.get(typeName);
+  if (!def) return;
+  const v = fit(def, value);
+  const key = keyOf(def, v);
+  if (key === null) return;
+  const workspaceId = env.ctx.workspaceId;
+  const oid = objectId(workspaceId, typeName, key);
+  const { insertObject, updateObject } = await import("../ontology/objects.ts");
+  const o = await repo(OntoObjects).findOne({ where: { workspaceId, id: oid }, select: { id: true, value: true, deletedAt: true } });
+  if (!o || (o.deletedAt !== null && o.deletedAt !== undefined)) return void (await insertObject(env.ctx, env.rt, typeName, v));
+  let cur: Record<string, unknown> = {};
+  try {
+    cur = JSON.parse(o.value) as Record<string, unknown>;
+  } catch {
+    /* 坏数据按全改 */
+  }
+  const changed = Object.fromEntries(Object.entries(v).filter(([k, x]) => cur[k] !== x));
+  if (Object.keys(changed).length) await updateObject(env.ctx, env.rt, oid, changed);
+}
+
+/** 「落地页」对象（发布、下线、改地址后） */
+export async function writePageObject(workspaceId: string, pageId: string): Promise<void> {
+  const env = await envOf(workspaceId);
+  if (!env?.types.has(PAGE_TYPE)) return;
+  const row = await repo(LandingPages).findOneBy({ id: pageId, workspaceId });
+  const asset = await repo(Assets).findOne({ where: { id: pageId }, select: { id: true, name: true } });
+  if (!row || !asset) return;
+  await upsert(env, PAGE_TYPE, {
+    page_id: row.id,
+    name: asset.name,
+    url: row.publishedUrl,
+    version: row.publishedVersion,
+    published_at: row.publishedVersion ? new Date(row.updatedAt).toISOString() : null,
+    online: !!row.publishedVersion,
+    host: row.publishedVersion ? (row.host === "edge" ? "edge" : "kumi") : null,
+    goal: settingsOf(row).goal,
+  });
+}
+
+/** 某一天的「落地页每日数据」对象 */
+export async function writeDailyObject(workspaceId: string, pageId: string, day: string): Promise<void> {
+  const env = await envOf(workspaceId);
+  if (!env?.types.has(DAILY_TYPE)) return;
+  const asset = await repo(Assets).findOne({ where: { id: pageId }, select: { id: true, name: true } });
+  if (!asset) return;
+  const rows = await repo(LandingPageStats).find({ where: { workspaceId, pageId, day } });
+  const sum = (k: string) => rows.filter((r) => r.kind === k).reduce((n, r) => n + Number(r.count), 0);
+  await upsert(env, DAILY_TYPE, { page_id: pageId, page_name: asset.name, day, views: sum("view"), clicks: sum("click"), submits: sum("submit") });
+}
+
+/** 发布后：确保类型、写「落地页」，补写最近 30 天的每日数据。失败只记日志 */
+export async function onPagePublished(ctx: Context, pageId: string, locale: Locale): Promise<void> {
+  try {
+    await ensureLandingPageTypes(ctx, locale);
+  } catch (e) {
+    log.warn("[landing-pages] 确保本体类型失败", { err: e instanceof Error ? e.message : String(e) });
+  }
+  await writePageObject(ctx.workspaceId, pageId);
+  await backfillDaily(ctx.workspaceId, pageId);
+}
+
+/** 补写最近 30 天（有数据的日子）的「落地页每日数据」 */
+async function backfillDaily(workspaceId: string, pageId: string): Promise<void> {
+  const days = await repo(LandingPageStats).createQueryBuilder("s").select("DISTINCT s.day", "day").where(`s."workspaceId" = :ws AND s."pageId" = :p`, { ws: workspaceId, p: pageId }).orderBy("day", "DESC").limit(30).getRawMany<{ day: string }>();
+  for (const d of days) await writeDailyObject(workspaceId, pageId, d.day);
+}
+
+// ── 打开时补写（类型发布晚于页面发布） ─────────────────────────────────
+
+/** 已确认对象在的页面：1 分钟内不再查；同一页面同时只跑一次 */
+const present = new ExpiringMap<{ until: number }>((v) => v.until);
+const running = new Map<string, Promise<boolean>>();
+const ensured = new ExpiringMap<{ until: number }>((v) => v.until);
+
+/**
+ * 页面在线、类型现在能写、本体里还没有这页的「落地页」对象时：写对象并补最近 30 天的每日数据（幂等：对象 id 由页面定）。
+ * 打开落地页（GET /api/landing-pages/:id，编辑器、发布页、数据页都会读）时在后台调；类型还在本体草稿里时什么都不做，下次打开再看；
+ * 本体里根本没有类型、打开的是编辑者时先替他确保类型（opener）。
+ * 返回这次有没有补写（测试用）。
+ */
+export function catchUpOntology(workspaceId: string, pageId: string, opener?: Context): Promise<boolean> {
+  const key = `${workspaceId}\n${pageId}`;
+  if (present.get(key)) return Promise.resolve(false);
+  const cur = running.get(key);
+  if (cur) return cur;
+  const job = (async () => {
+    const row = await repo(LandingPages).findOne({ where: { id: pageId, workspaceId }, select: { id: true, publishedVersion: true } });
+    if (!row?.publishedVersion) return false;
+    let env = await envOf(workspaceId);
+    // 类型还不能写、打开的人是编辑者：替他确保类型（能发布本体就直接发布，否则进本体草稿；同一页面 10 分钟内只做一次）
+    if (!env?.types.has(PAGE_TYPE) && opener && !opener.system && (opener.role === "owner" || opener.role === "editor") && !ensured.get(key)) {
+      ensured.set(key, { until: Date.now() + 10 * 60_000 });
+      if ((await ensureLandingPageTypes(opener).catch(() => ({ published: false }))).published) env = await envOf(workspaceId);
+    }
+    const def = env?.types.get(PAGE_TYPE);
+    if (!env || !def) return false;
+    const k = keyOf(def, { page_id: pageId });
+    if (k === null) return false;
+    const o = await repo(OntoObjects).findOne({ where: { workspaceId, id: objectId(workspaceId, PAGE_TYPE, k) }, select: { id: true, deletedAt: true } });
+    if (o && (o.deletedAt === null || o.deletedAt === undefined)) {
+      present.set(key, { until: Date.now() + 60_000 });
+      return false;
+    }
+    await writePageObject(workspaceId, pageId);
+    await backfillDaily(workspaceId, pageId);
+    present.set(key, { until: Date.now() + 60_000 });
+    return true;
+  })().finally(() => running.delete(key));
+  running.set(key, job);
+  return job;
+}
+
+// ── 信标后的节流写入 ───────────────────────────────────────────────────
+
+const DAILY_SYNC_DELAY_MS = 30_000;
+const pending = new Map<string, { workspaceId: string; pageId: string; day: string; timer: ReturnType<typeof setTimeout> }>();
+
+async function runSync(key: string): Promise<void> {
+  const job = pending.get(key);
+  if (!job) return;
+  pending.delete(key);
+  clearTimeout(job.timer);
+  await writeDailyObject(job.workspaceId, job.pageId, job.day).catch((e) => log.warn("[landing-pages] 每日数据写进本体失败", { err: e instanceof Error ? e.message : String(e) }));
+}
+
+/** 信标记了一次：30 秒内同一页面同一天只写一次本体 */
+export function scheduleDailySync(workspaceId: string, pageId: string, day: string): void {
+  const key = `${workspaceId}\n${pageId}\n${day}`;
+  if (pending.has(key)) return;
+  const timer = setTimeout(() => void runSync(key), DAILY_SYNC_DELAY_MS);
+  timer.unref?.();
+  pending.set(key, { workspaceId, pageId, day, timer });
+}
+
+/** 测试用：马上写完所有排着的 */
+export async function flushDailySyncs(): Promise<void> {
+  for (const key of [...pending.keys()]) await runSync(key);
+}
+
+// ── 广告落地页匹配 ─────────────────────────────────────────────────────
+
+/** 主机（去 www.、小写）+ 路径（去掉结尾的 /）；不是网址时 null */
+function hostPath(u: string): string | null {
+  try {
+    const x = new URL(u.trim());
+    if (x.protocol !== "https:" && x.protocol !== "http:") return null;
+    return `${x.hostname.toLowerCase().replace(/^www\./, "")}${x.pathname.replace(/\/+$/, "")}`;
+  } catch {
+    return null;
+  }
+}
+
+/** 广告类型：来源绑定到广告平台数据包（Meta、Google Ads）的已存类型 */
+const AD_PLATFORMS = new Set(["meta", "google_ads"]);
+export function isAdType(def: ObjectTypeDef): boolean {
+  return def.storage === "stored" && (def.sources ?? []).some((b) => !!b.pack && AD_PLATFORMS.has(b.pack.platform));
+}
+
+/** 一个链接属性值和落地页地址是不是同一页（同主机、同路径；大小写、www、结尾斜杠、查询参数不论） */
+export const sameLanding = (a: string, b: string) => {
+  const x = hostPath(a);
+  return !!x && x === hostPath(b);
+};
+
+const adCache = new ExpiringMap<{ v: LandingPageAdMatch | null; until: number }>((v) => v.until);
+
+/** 测试用：清掉广告匹配的缓存 */
+export function resetAdMatchCache(): void {
+  adCache.clear();
+}
+
+/**
+ * 广告对象里有「链接」属性指向这个地址的：几个、哪些类型；没有广告类型或一个都没对上时 null（界面不显示这一行）。
+ * 只看广告平台数据包的已存类型（实时类型不在打开页面时去调平台），结果按工作空间 + 地址缓存 10 分钟（不拖慢 GET）。
+ */
+export async function adMatchFor(workspaceId: string, url: string): Promise<LandingPageAdMatch | null> {
+  const ck = `${workspaceId}\n${url}`;
+  const hit = adCache.get(ck);
+  if (hit) return hit.v;
+  const target = hostPath(url);
+  let result: LandingPageAdMatch | null = null;
+  if (target) {
+    const { loadInstanceRuntime, catalogOf } = await import("../ontology/catalog.ts");
+    const cat = catalogOf(await loadInstanceRuntime(workspaceId));
+    let count = 0;
+    const types: string[] = [];
+    for (const t of cat.types.values()) {
+      if (!isAdType(t.def)) continue;
+      const props = t.def.properties.filter((x) => x.type === "link" && !x.retired).map((x) => x.name);
+      if (!props.length) continue;
+      const rows = await repo(OntoObjects).find({ where: { workspaceId, type: t.name }, select: { id: true, value: true, deletedAt: true }, take: 5000 });
+      let n = 0;
+      for (const r of rows) {
+        if (r.deletedAt !== null && r.deletedAt !== undefined) continue;
+        let v: Record<string, unknown> = {};
+        try {
+          v = JSON.parse(r.value) as Record<string, unknown>;
+        } catch {
+          continue;
+        }
+        if (props.some((k) => typeof v[k] === "string" && hostPath(v[k] as string) === target)) n++;
+      }
+      if (n) {
+        count += n;
+        types.push(t.def.title);
+      }
+    }
+    result = count ? { count, types } : null;
+  }
+  adCache.set(ck, { v: result, until: Date.now() + 10 * 60_000 });
+  return result;
+}

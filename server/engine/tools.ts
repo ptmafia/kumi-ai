@@ -380,6 +380,8 @@ export type ToolContext = {
    * 只在 Kumi 的顶层运行上有意义（有效配置的搭建开关跟着它）。
    */
   build?: import("../../shared/types.ts").SessionBuild | null;
+  /** 工作空间里 Kumi 自带模块开没开（运行开始时读一次，server/modules/settings.ts）：「做个表单 / 落地页」归模块还是归应用（build-modes.ts explicitBuildKind） */
+  modulesOn?: import("./build-modes.ts").ModulesOn | null;
   /** compileTools 上一次编译出的工具名（搭建模式切换时据此算出要撤掉 / 新加的工具，applyBuildTools） */
   coreToolNames?: string[];
   /**
@@ -540,8 +542,10 @@ const IDEMPOTENT_BUILTINS = new Set([
   "forget_memory",
   "show_card",
   "ask_user",
+  "module_read",
+  "module_stats",
 ]);
-const NON_IDEMPOTENT_BUILTINS = new Set(["create_artifact", "run_skill_script", "call_agent", "start_review", "table_insert", "table_update", "update_ui_config"]);
+const NON_IDEMPOTENT_BUILTINS = new Set(["create_artifact", "run_skill_script", "call_agent", "start_review", "table_insert", "table_update", "update_ui_config", "module_create", "module_edit", "module_undo", "module_publish"]);
 
 /**
  * 集成动作的工具名：先用 int_<id 后 8 位>_<动作>；同一个工具集里已经有了（两个集成的 id 后 8 位碰巧相同）就用更长的
@@ -2101,6 +2105,13 @@ export async function compileTools(
     if (t) tools.push(t);
   } catch (e) {
     console.warn(`[tools] 改界面工具编译失败，这次运行不带它：` + (e instanceof Error ? e.message : String(e)));
+  }
+  // 官方模块的 AI 编辑层（server/modules/tools.ts）：表单 / 落地页搭建里、按工作空间的模块开关挂；发布一律要确认（确认卡 module_publish）
+  try {
+    const { compileModuleTools } = await import("../modules/tools.ts");
+    tools.push(...(await compileModuleTools(tc, { check, markIdempotent, textResult })));
+  } catch (e) {
+    console.warn(`[tools] 官方模块工具编译失败，这次运行不带它：` + (e instanceof Error ? e.message : String(e)));
   }
   // 学一下（server/learn/tool.ts）：只给 Kumi 自己的顶层对话；一律要确认（确认卡 learn：学到的 N 条，可逐条勾掉）
   try {

@@ -1445,10 +1445,62 @@
     zh: 打开结果里的 next.connectUrl 连接账号，再查。
     en: Open next.connectUrl from the result to connect the account, then query again.
     ja: 結果の next.connectUrl を開いてアカウントを接続してから、もう一度照会してください。
+- code: stale_rev
+  kind: api
+  status: 409
+  source: server/modules/adapter.ts
+  troubleshoot: null
+  meaning:
+    zh: 表单或落地页在你读取之后被改过（编辑器里手动改了，或 Kumi 改了），这次改动没有生效。details.currentRev 是现在的修订号。
+    en: The form or landing page changed after you read it (someone edited it in the editor, or Kumi did), so this change wasn't applied. details.currentRev is the current revision.
+    ja: 読み込んだ後にフォームまたはランディングページが変更されたため（エディタで手動変更、または Kumi が変更）、今回の変更は反映されていません。details.currentRev が現在のリビジョンです。
+  action:
+    zh: 重新读取最新内容，在它的基础上再改一次。
+    en: Reload the latest content and make the change again on top of it.
+    ja: 最新の内容を読み込み直し、その上でもう一度変更してください。
+- code: form_not_publishable
+  kind: api
+  status: 400
+  source: server/forms/service.ts
+  troubleshoot: null
+  meaning:
+    zh: 表单还有发布前必须处理的问题（没有题目、选项为空、跳转指向不存在的步骤等），这次没有发布。details.issues 列出全部问题。
+    en: The form still has problems that must be fixed before publishing (no questions, empty options, logic pointing to a missing step, and so on), so it wasn't published. details.issues lists them all.
+    ja: 公開前に直す必要のある問題（設問がない、選択肢が空、存在しないステップへの分岐など）が残っているため、公開されませんでした。details.issues にすべての問題が並びます。
+  action:
+    zh: 按 details.issues 逐条改好草稿，再发布。
+    en: Fix the draft for each item in details.issues, then publish again.
+    ja: details.issues の各項目に沿って下書きを直してから、もう一度公開してください。
+- code: form_not_published
+  kind: api
+  status: 400
+  source: server/forms/service.ts
+  troubleshoot: null
+  meaning:
+    zh: 表单还没发布过，不能暂停或恢复收集。
+    en: The form has never been published, so collection can't be paused or resumed.
+    ja: フォームがまだ公開されていないため、回答の受付を一時停止・再開できません。
+  action:
+    zh: 先发布表单。
+    en: Publish the form first.
+    ja: 先にフォームを公開してください。
+- code: module_disabled
+  kind: api
+  status: 403
+  source: [server/modules/tools.ts, server/engine/build-modes.ts]
+  troubleshoot: null
+  meaning:
+    zh: 这个 Kumi 自带模块（表单或落地页）已在工作空间设置里关闭，入口和 Kumi 的相关工具都不可用；已有的资产仍保留。
+    en: This Kumi built-in module (forms or landing pages) is turned off in workspace settings, so its entry points and Kumi's tools for it are unavailable. Existing items are kept.
+    ja: この Kumi 標準モジュール（フォームまたはランディングページ）はワークスペース設定でオフになっているため、入口と Kumi の関連ツールは使えません。既存のものは残っています。
+  action:
+    zh: 请工作空间所有者在「工作空间设置」里打开这个模块后再用。
+    en: Ask the workspace owner to turn the module on in workspace settings, then try again.
+    ja: ワークスペースのオーナーに「ワークスペース設定」でモジュールをオンにしてもらってから使ってください。
 - code: not_found
   kind: api
   status: 404
-  source: server/ontology/defs.ts
+  source: [server/ontology/defs.ts, server/modules/tools.ts]
   troubleshoot: null
   meaning:
     zh: 找不到你指定的本体。error 里列出了现有的本体。
@@ -1877,7 +1929,7 @@
 - code: publish_blocked
   kind: api
   status: [400, 409]
-  source: [server/api.ts, server/ontology/publish.ts]
+  source: [server/api.ts, server/ontology/publish.ts, server/modules/tools.ts]
   troubleshoot: null
   meaning:
     zh: 还不能发布。Agent：缺发布必需的内容（400，error 里列出）。本体：发布前检查有问题要先解决（409，details.problems 与 details.warnings）。
@@ -2706,3 +2758,575 @@
     zh: 重新授权这个连接并「开启写权限」（details.next.connectUrl 是连接地址），确认账号有修改权限后再试。
     en: Reauthorize the connection and "Turn on write access" (details.next.connectUrl is the link), make sure the account can make changes, then try again.
     ja: 接続を再認証して「書き込み権限をオンにする」を行い（details.next.connectUrl が接続先）、アカウントに変更権限があることを確かめてから再試行してください。
+- code: invalid_source
+  kind: api
+  status: 400
+  source: server/landing-pages/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "落地页源不是 v4 格式，或带了脚本、id 重复、结构错误，这次没有保存。details.issues 列出规则。"
+    en: "The landing page source isn't v4, or it has scripts, duplicate ids, or structural errors, so it wasn't saved. details.issues lists the rules."
+    ja: "ランディングページのソースが v4 形式でないか、スクリプト・ID の重複・構造エラーがあるため保存されませんでした。details.issues にルールが並びます。"
+  action:
+    zh: "在编辑器里修好页面结构后再保存。"
+    en: "Fix the page structure in the editor, then save again."
+    ja: "エディタでページ構造を直してから、もう一度保存してください。"
+- code: invalid_ops
+  kind: api
+  status: 400
+  source: server/landing-pages/adapter.ts
+  troubleshoot: null
+  meaning:
+    zh: "AI 交来的一笔落地页改动有一步没通过校验（例如带脚本、引用了不存在的元素），整笔都没有生效。details 有 index、rule、ptId。"
+    en: "One step of the landing page change failed validation (for example a script, or an element that doesn't exist), so the whole change wasn't applied. details has index, rule, and ptId."
+    ja: "ランディングページの変更のうち 1 ステップが検証に通らなかったため（スクリプトを含む、存在しない要素を参照など）、変更全体が反映されていません。details に index・rule・ptId があります。"
+  action:
+    zh: "按 details 改那一步，重新读取页面后再提交整笔改动。"
+    en: "Fix that step per details, re-read the page, and submit the whole change again."
+    ja: "details に沿ってそのステップを直し、ページを読み直してから変更全体をもう一度送ってください。"
+- code: part_not_found
+  kind: api
+  status: 404
+  source: server/landing-pages/adapter.ts
+  troubleshoot: null
+  meaning:
+    zh: "页面里没有这个 data-pt-id 的元素。"
+    en: "The page has no element with that data-pt-id."
+    ja: "ページにその data-pt-id の要素はありません。"
+  action:
+    zh: "先读页面结构摘要，用里面的 id 再取。"
+    en: "Read the page outline first and use an id from it."
+    ja: "まずページの構造の要約を読み、その中の id で取得してください。"
+- code: lp_core_mismatch
+  kind: api
+  status: 503
+  source: server/landing-pages/core.ts
+  troubleshoot: null
+  meaning:
+    zh: "落地页引擎的自检（golden）没通过，服务端的结果可能和编辑器不一致，所以 AI 编辑与生成成品暂停。"
+    en: "The landing page engine's self-check (golden) failed, so server results could differ from the editor; AI editing and building are paused."
+    ja: "ランディングページエンジンのセルフチェック（golden）に失敗し、サーバーの結果がエディタと食い違う可能性があるため、AI 編集とページ生成を停止しています。"
+  action:
+    zh: "联系平台管理员检查部署的依赖版本。"
+    en: "Ask your platform administrator to check the deployed dependency versions."
+    ja: "プラットフォーム管理者にデプロイされた依存バージョンの確認を依頼してください。"
+- code: lp_publish_blocked
+  kind: api
+  status: 409
+  source: server/landing-pages/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "落地页还有阻止发布的问题（未上传的图片占位、内联样式、找不到的图片、生成不了成品），这次没有发布。details.blocking 列出全部。"
+    en: "The landing page still has issues that block publishing (image placeholders, inline styles, missing images, or a build failure), so it wasn't published. details.blocking lists them."
+    ja: "公開を妨げる問題（画像プレースホルダー、インラインスタイル、見つからない画像、生成の失敗）が残っているため、公開されませんでした。details.blocking にすべて並びます。"
+  action:
+    zh: "在编辑器的页面检查里逐条处理，再发布。"
+    en: "Fix each item in the editor's page check, then publish."
+    ja: "エディタのページチェックで各項目を直してから公開してください。"
+- code: lp_not_published
+  kind: api
+  status: 400
+  source: server/landing-pages/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "落地页还没有发布，不能下线或恢复。"
+    en: "The landing page hasn't been published, so it can't be unpublished or resumed."
+    ja: "ランディングページは未公開のため、非公開や再開はできません。"
+  action:
+    zh: "先发布一次。"
+    en: "Publish it first."
+    ja: "先に一度公開してください。"
+- code: lp_not_compiled
+  kind: api
+  status: 409
+  source: server/landing-pages/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "这一版没能生成成品（页面结构有问题），不能预览或导出。"
+    en: "This version couldn't be built (the page structure has problems), so it can't be previewed or exported."
+    ja: "このバージョンは生成できなかったため（ページ構造の問題）、プレビューや書き出しはできません。"
+  action:
+    zh: "在编辑器里修好页面结构，存为新版本后再试。"
+    en: "Fix the page structure in the editor, save a new version, then try again."
+    ja: "エディタでページ構造を直し、新しいバージョンとして保存してから再試行してください。"
+- code: invalid_slug
+  kind: api
+  status: 400
+  source: server/landing-pages/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "地址只能用小写字母、数字和连字符，3–50 位，不能以连字符开头或结尾。"
+    en: "Addresses can only use lowercase letters, digits, and hyphens (3–50 characters), not starting or ending with a hyphen."
+    ja: "アドレスは小文字の英字・数字・ハイフンで 3〜50 文字、ハイフンで始まったり終わったりできません。"
+  action:
+    zh: "换一个符合规则的地址。"
+    en: "Choose an address that follows the rules."
+    ja: "ルールに合うアドレスにしてください。"
+- code: slug_taken
+  kind: api
+  status: 409
+  source: server/landing-pages/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "这个地址已经被别的落地页占用了。"
+    en: "Another landing page already uses this address."
+    ja: "このアドレスは別のランディングページが使っています。"
+  action:
+    zh: "换一个地址。"
+    en: "Choose a different address."
+    ja: "別のアドレスにしてください。"
+- code: media_too_large
+  kind: api
+  status: 413
+  source: server/landing-pages/media.ts
+  troubleshoot: null
+  meaning:
+    zh: "图片超过 10MB。"
+    en: "The image is larger than 10 MB."
+    ja: "画像が 10MB を超えています。"
+  action:
+    zh: "压缩后再上传。"
+    en: "Compress it and upload again."
+    ja: "圧縮してからアップロードしてください。"
+- code: media_invalid
+  kind: api
+  status: 400
+  source: server/landing-pages/media.ts
+  troubleshoot: null
+  meaning:
+    zh: "上传的内容不是有效的图片（空的或格式不对）。"
+    en: "The upload isn't a valid image (empty or malformed)."
+    ja: "アップロードした内容が有効な画像ではありません（空、または形式が不正）。"
+  action:
+    zh: "换一张图片再试。"
+    en: "Try a different image."
+    ja: "別の画像で再試行してください。"
+- code: media_type
+  kind: api
+  status: 415
+  source: server/landing-pages/media.ts
+  troubleshoot: null
+  meaning:
+    zh: "落地页只支持 PNG、JPEG、GIF、WebP、SVG 图片。"
+    en: "Landing pages only support PNG, JPEG, GIF, WebP, and SVG images."
+    ja: "ランディングページで使える画像は PNG・JPEG・GIF・WebP・SVG のみです。"
+  action:
+    zh: "转成支持的格式再上传。"
+    en: "Convert it to a supported format and upload again."
+    ja: "対応形式に変換してからアップロードしてください。"
+- code: invalid_version
+  kind: api
+  status: 400
+  source: server/landing-pages/api.ts
+  troubleshoot: null
+  meaning:
+    zh: "版本号不是正整数。"
+    en: "The version number isn't a positive integer."
+    ja: "バージョン番号が正の整数ではありません。"
+  action:
+    zh: "用版本列表里的版本号。"
+    en: "Use a version number from the version list."
+    ja: "バージョン一覧の番号を使ってください。"
+- code: invalid_period
+  kind: api
+  status: 400
+  source: server/landing-pages/exports.ts
+  troubleshoot: null
+  meaning:
+    zh: "统计区间不对：日期要是 YYYY-MM-DD、开始不晚于结束、最多 366 天。"
+    en: "Invalid period: dates must be YYYY-MM-DD, the start not after the end, at most 366 days."
+    ja: "集計期間が正しくありません：日付は YYYY-MM-DD、開始は終了より前、最大 366 日です。"
+  action:
+    zh: "改好区间再查。"
+    en: "Fix the period and try again."
+    ja: "期間を直してからもう一度取得してください。"
+- code: page_not_found
+  kind: api
+  status: 404
+  source: server/landing-pages/beacon.ts
+  troubleshoot: null
+  meaning:
+    zh: "数据信标指向的落地页不存在、没发布或已删除，这次不计数。"
+    en: "The landing page the beacon points to doesn't exist, isn't published, or was deleted, so nothing was counted."
+    ja: "ビーコンの送信先ランディングページが存在しない・未公開・削除済みのため、カウントされませんでした。"
+  action:
+    zh: "确认页面已发布；自托管的 ZIP 要用发布中的页面重新下载。"
+    en: "Make sure the page is published; for self-hosted ZIPs, download again from a published page."
+    ja: "ページが公開中か確認してください。自前ホストの ZIP は公開中のページからダウンロードし直してください。"
+- code: body_too_large
+  kind: api
+  status: 413
+  source: server/forms/public.ts
+  troubleshoot: null
+  meaning:
+    zh: "匿名请求的正文超过上限（表单提交 256KB、落地页信标 4KB），没有处理。"
+    en: "The anonymous request body is over the limit (256 KB for form submissions, 4 KB for landing page beacons), so it wasn't processed."
+    ja: "匿名リクエストの本文が上限（フォーム送信 256KB、ランディングページのビーコン 4KB）を超えたため、処理されませんでした。"
+  action:
+    zh: "减小正文后再发。"
+    en: "Send a smaller body."
+    ja: "本文を小さくしてから送ってください。"
+- code: invalid_body
+  kind: api
+  status: 400
+  source: server/forms/public.ts
+  troubleshoot: null
+  meaning:
+    zh: "匿名请求的正文不是合法的 JSON 对象，或字段不对。"
+    en: "The anonymous request body isn't a valid JSON object, or a field is wrong."
+    ja: "匿名リクエストの本文が正しい JSON オブジェクトでないか、フィールドが正しくありません。"
+  action:
+    zh: "按接口说明发正文。"
+    en: "Send the body as documented."
+    ja: "仕様どおりの本文を送ってください。"
+- code: invalid_component
+  kind: api
+  status: 400
+  source: server/landing-pages/components.ts
+  troubleshoot: null
+  meaning:
+    zh: "组件没保存：名字为空、HTML / CSS / JS 超过 200KB、HTML 不是单个根元素或带了脚本 / 事件属性、JS 加载外部脚本，或设置项格式不对。"
+    en: "The component wasn't saved: empty name, HTML/CSS/JS over 200 KB, HTML without exactly one root or with scripts/event attributes, JS loading external scripts, or malformed settings."
+    ja: "コンポーネントは保存されませんでした：名前が空、HTML・CSS・JS が 200KB 超、HTML のルートが 1 つでない／スクリプトやイベント属性がある、JS が外部スクリプトを読み込む、または設定項目の形式が不正です。"
+  action:
+    zh: "按说明改好组件再保存；脚本写在 JS 里。"
+    en: "Fix the component as described and save again; put scripts in the JS."
+    ja: "説明に沿って直してから保存してください。スクリプトは JS に書きます。"
+- code: lp_takedown_unavailable
+  kind: api
+  status: 503
+  source: server/landing-pages/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "平台关闭了应用发布，发布在外（边缘）的落地页暂时下不了线；下线、进回收站、彻底删除都不会继续，免得留下没人管的线上页面。"
+    en: "App publishing is turned off on the platform, so an externally (edge) published landing page can't be taken down; unpublishing, trashing, and deleting stop so no unmanaged live page is left behind."
+    ja: "プラットフォームでアプリ公開がオフのため、外部（エッジ）に公開したランディングページを非公開にできません。管理されない公開ページを残さないよう、非公開・ゴミ箱・完全削除は中止されます。"
+  action:
+    zh: "请平台管理员恢复应用发布配置后再试。"
+    en: "Ask your platform administrator to restore the app publishing configuration, then try again."
+    ja: "プラットフォーム管理者にアプリ公開の設定を戻してもらってから再試行してください。"
+- code: export_too_large
+  kind: api
+  status: 400
+  source: server/forms/export.ts
+  troubleshoot: null
+  meaning:
+    zh: "符合筛选条件的答卷超过一次能导出的上限（100,000 份），这次没有导出。"
+    en: "More responses match the filters than one export can hold (100,000), so nothing was exported."
+    ja: "条件に合う回答が 1 回でエクスポートできる上限（100,000 件）を超えたため、エクスポートしませんでした。"
+  action:
+    zh: "缩小日期范围或加筛选条件，分几次导出。"
+    en: "Narrow the date range or add filters and export in several parts."
+    ja: "期間を絞るか条件を足して、何回かに分けてエクスポートしてください。"
+- code: invalid_import
+  kind: api
+  status: 400
+  source: server/forms/import.ts
+  troubleshoot: null
+  meaning:
+    zh: "导入的表单文件不是合法的 JSON，或者某一份答卷的格式不对（error 写着第几份）。整次导入没有生效。"
+    en: "The form file isn't valid JSON, or one of the responses is malformed (the error says which). Nothing was imported."
+    ja: "インポートしたフォームのファイルが正しい JSON ではないか、いずれかの回答の形式が正しくありません（何件目かは error にあります）。インポートは反映されていません。"
+  action:
+    zh: "用 Kumi 表单编辑器「导出」的文件，或照导入格式修好那一份再导入。"
+    en: "Use a file from the form editor's Export, or fix that response to match the import format and import again."
+    ja: "フォームエディタの「エクスポート」で作ったファイルを使うか、その回答をインポート形式に直してから再度インポートしてください。"
+- code: no_responses
+  kind: api
+  status: 400
+  source: server/forms/import.ts
+  troubleshoot: null
+  meaning:
+    zh: "导入的文件里没有答卷，又不是从 Kumi 导出的表单文件，没有可导入的内容。"
+    en: "The import file has no responses and isn't a form exported from Kumi, so there is nothing to import."
+    ja: "インポートするファイルに回答がなく、Kumi からエクスポートしたフォームでもないため、取り込む内容がありません。"
+  action:
+    zh: "确认选对了文件；只想建表单时用 Kumi 导出的文件，或在新建页直接从模板开始。"
+    en: "Check you picked the right file. To create just the form, use a file exported from Kumi or start from a template."
+    ja: "正しいファイルか確認してください。フォームだけ作る場合は Kumi からエクスポートしたファイルを使うか、テンプレートから始めてください。"
+- code: too_many_responses
+  kind: api
+  status: 400
+  source: server/forms/import.ts
+  troubleshoot: null
+  meaning:
+    zh: "一次最多导入 5,000 份答卷，这个文件超过了，整次没有导入。"
+    en: "One import can hold at most 5,000 responses; this file has more, so nothing was imported."
+    ja: "1 回にインポートできる回答は最大 5,000 件です。このファイルは超えているため、何も取り込んでいません。"
+  action:
+    zh: "把答卷拆成几个文件，先导入第一个建好表单，其余的按时间段分批整理后再导入。"
+    en: "Split the responses into several files and import them in batches."
+    ja: "回答を複数のファイルに分け、何回かに分けてインポートしてください。"
+- code: model_unavailable
+  kind: api
+  status: 400
+  source: server/forms/llm.ts
+  troubleshoot: troubleshoot/answers
+  meaning:
+    zh: "工作空间还没有可用的模型，表单的 AI 翻译、AI 报告用不了。"
+    en: "The workspace has no usable model yet, so the form's AI translation and AI reports can't run."
+    ja: "ワークスペースに使えるモデルがまだないため、フォームの AI 翻訳と AI レポートを使えません。"
+  action:
+    zh: "请所有者在「工作空间设置 → 模型」里连上模型，再试一次。"
+    en: "Ask an owner to connect a model in Workspace settings → Models, then try again."
+    ja: "オーナーに「ワークスペース設定 → モデル」でモデルを接続してもらってから、もう一度お試しください。"
+- code: model_failed
+  kind: api
+  status: 502
+  source: server/forms/llm.ts
+  troubleshoot: troubleshoot/answers
+  meaning:
+    zh: "表单的 AI 翻译或 AI 报告这次没有拿到模型的回应（超时或模型服务出错）。没有改动任何内容。"
+    en: "The form's AI translation or AI report got no response from the model this time (timeout or a model error). Nothing was changed."
+    ja: "フォームの AI 翻訳または AI レポートで、今回はモデルから応答がありませんでした（タイムアウトまたはモデルのエラー）。何も変更されていません。"
+  action:
+    zh: "稍后再试一次。"
+    en: "Try again in a moment."
+    ja: "少し時間をおいてもう一度お試しください。"
+- code: form_paused
+  kind: api
+  status: 409
+  source: server/forms/public.ts
+  troubleshoot: null
+  meaning:
+    zh: "这份表单已暂停收集，答卷没有收下。"
+    en: "This form has paused collecting, so the response wasn't accepted."
+    ja: "このフォームは回答の受付を一時停止しているため、回答は受け付けられませんでした。"
+  action:
+    zh: "表单的编辑者在发布页点「恢复收集」后再提交。"
+    en: "Submit again after an editor clicks Resume collecting on the form's publish page."
+    ja: "フォームの編集者が公開ページで「受付を再開」してから送信してください。"
+- code: form_closed
+  kind: api
+  status: 409
+  source: server/forms/public.ts
+  troubleshoot: null
+  meaning:
+    zh: "这份表单已过截止时间，不再接收答卷。"
+    en: "This form is past its deadline and no longer accepts responses."
+    ja: "このフォームは締め切りを過ぎたため、回答を受け付けていません。"
+  action:
+    zh: "需要继续收集时，编辑者在「收集规则」里延后或去掉截止时间。"
+    en: "To keep collecting, an editor extends or removes the deadline in Collection rules."
+    ja: "受付を続ける場合は、編集者が「回答受付ルール」で締め切りを延ばすか外してください。"
+- code: form_full
+  kind: api
+  status: 409
+  source: server/forms/public.ts
+  troubleshoot: null
+  meaning:
+    zh: "这份表单的完整答卷已达到上限，不再接收。"
+    en: "This form has reached its response limit and no longer accepts responses."
+    ja: "このフォームは回答数の上限に達したため、受け付けていません。"
+  action:
+    zh: "需要继续收集时，编辑者在「收集规则」里调高或去掉答卷上限。"
+    en: "To keep collecting, an editor raises or removes the response limit in Collection rules."
+    ja: "受付を続ける場合は、編集者が「回答受付ルール」で上限を上げるか外してください。"
+- code: response_id_taken
+  kind: api
+  status: 409
+  source: server/forms/public.ts
+  troubleshoot: null
+  meaning:
+    zh: "提交时带的 responseId 已被另一份表单的答卷用了。"
+    en: "The responseId you sent is already used by a response to a different form."
+    ja: "送信した responseId は、別のフォームの回答ですでに使われています。"
+  action:
+    zh: "去掉 responseId 让 Kumi 生成，或换一个新的随机编号。"
+    en: "Omit responseId so Kumi generates one, or use a new random ID."
+    ja: "responseId を省いて Kumi に作らせるか、新しいランダムな ID を使ってください。"
+- code: already_submitted
+  kind: api
+  status: 409
+  source: server/forms/public.ts
+  troubleshoot: null
+  meaning:
+    zh: "这份答卷已经完整提交过了，不能再改。"
+    en: "This response has already been fully submitted and can't be changed."
+    ja: "この回答は送信済みのため、変更できません。"
+  action:
+    zh: "要再交一份时不带 responseId（或换一个新的）。"
+    en: "To submit another response, omit responseId (or use a new one)."
+    ja: "もう 1 件送る場合は responseId を付けない（または新しいものにする）でください。"
+- code: invalid_answers
+  kind: api
+  status: 400
+  source: server/forms/public.ts
+  troubleshoot: null
+  meaning:
+    zh: "有必答题没填、答案格式不对，或者按跳转规则走不到结束页。details.fields 写着哪个字段名、什么原因。"
+    en: "A required question is unanswered, an answer has the wrong format, or the logic can't reach an ending. details.fields lists each field key and why."
+    ja: "必須の質問が未回答、回答の形式が違う、または分岐で終了ページにたどり着けません。details.fields にフィールド名と理由があります。"
+  action:
+    zh: "按 details.fields 改好答案再提交；字段名与可填的值见发布页「提交接口」的字段说明。"
+    en: "Fix the answers as details.fields says and submit again. Field keys and allowed values are listed under Submit API on the publish page."
+    ja: "details.fields に沿って回答を直して送信し直してください。フィールド名と使える値は公開ページの「送信 API」にあります。"
+- code: form_not_found
+  kind: api
+  status: 404
+  source: server/forms/public.ts
+  troubleshoot: null
+  meaning:
+    zh: "找不到这份表单：没发布过、已删除，或链接里的编号不对。"
+    en: "The form can't be found: it was never published, was deleted, or the code in the link is wrong."
+    ja: "フォームが見つかりません。未公開・削除済み、またはリンクのコードが違います。"
+  action:
+    zh: "向表单的编辑者要最新的公开链接或提交接口地址。"
+    en: "Ask the form's editor for the current public link or submit API address."
+    ja: "フォームの編集者に最新の公開リンクまたは送信 API のアドレスを確認してください。"
+- code: origin_not_allowed
+  kind: api
+  status: 403
+  source: server/forms/public.ts
+  troubleshoot: null
+  meaning:
+    zh: "浏览器里的提交来自不在表单「允许的来源域名」里的网站，没有收下。"
+    en: "The browser submission came from a site that isn't in the form's allowed origins, so it wasn't accepted."
+    ja: "ブラウザからの送信元サイトがフォームの「許可する送信元ドメイン」に入っていないため、受け付けませんでした。"
+  action:
+    zh: "编辑者在发布页「收集规则 → 允许的来源域名」里加上这个网站（带 https://）。"
+    en: "An editor adds the site (with https://) under Collection rules → Allowed origins on the publish page."
+    ja: "編集者が公開ページの「回答受付ルール → 許可する送信元ドメイン」にそのサイト（https:// 付き）を追加してください。"
+- code: bad_submit_key
+  kind: api
+  status: 401
+  source: server/forms/public.ts
+  troubleshoot: null
+  meaning:
+    zh: "服务器调用（不带 Origin 的请求）没带提交密钥，或密钥不对（可能已经换过）。"
+    en: "A server call (no Origin header) didn't send the submit key, or the key is wrong (it may have been replaced)."
+    ja: "サーバーからの呼び出し（Origin なし）に送信キーがないか、キーが違います（作り直された可能性があります）。"
+  action:
+    zh: "在请求头 x-submit-key 带上发布页「提交接口」里生成的密钥；忘了就换一个新的。"
+    en: "Send the key generated under Submit API on the publish page in the x-submit-key header; if lost, generate a new one."
+    ja: "公開ページの「送信 API」で作ったキーを x-submit-key ヘッダーで送ってください。わからなくなったら作り直します。"
+- code: not_enough_data
+  kind: api
+  status: 400
+  source: server/forms/report.ts
+  troubleshoot: null
+  meaning:
+    zh: "完成的答卷太少（少于 3 份），AI 报告没法做有意义的分析。"
+    en: "There are too few complete responses (fewer than 3) for the AI report to analyze."
+    ja: "完了した回答が少なすぎる（3 件未満）ため、AI レポートで分析できません。"
+  action:
+    zh: "多收几份答卷后再生成报告。"
+    en: "Collect a few more responses, then generate the report."
+    ja: "回答がもう少し集まってからレポートを作ってください。"
+- code: too_many_reports
+  kind: api
+  status: 400
+  source: server/forms/report.ts
+  troubleshoot: null
+  meaning:
+    zh: "这份表单保存的 AI 报告已经到上限。"
+    en: "This form already has the maximum number of saved AI reports."
+    ja: "このフォームに保存できる AI レポートが上限に達しています。"
+  action:
+    zh: "在分析页删掉用不到的报告页签，再生成新的。"
+    en: "Delete reports you no longer need on the analytics page, then create a new one."
+    ja: "分析ページで不要なレポートのタブを削除してから、新しく作ってください。"
+- code: ai_bad_output
+  kind: api
+  status: 502
+  source: server/forms/report.ts
+  troubleshoot: null
+  meaning:
+    zh: "AI 这次没能给出可执行的分析方案，报告没有生成或修改。"
+    en: "The AI couldn't produce a runnable analysis plan this time, so the report wasn't created or changed."
+    ja: "AI が今回は実行できる分析プランを出せなかったため、レポートは作成・変更されていません。"
+  action:
+    zh: "换个更具体的说法再试，例如点名要看哪几道题、按什么分组。"
+    en: "Rephrase more specifically — for example, name the questions to look at and how to group them — and try again."
+    ja: "見たい質問やグループ分けを具体的に書いて、もう一度お試しください。"
+- code: shopify_not_connected
+  kind: api
+  status: 409
+  source: server/forms/shopify.ts
+  troubleshoot: troubleshoot/connections
+  meaning:
+    zh: "工作空间里还没有你能用的 Shopify 集成，表单推送到 Shopify 打不开、店里的顾客字段也读不到。"
+    en: "The workspace has no Shopify integration you can use, so the form can't push to Shopify or read customer fields. (400 when saving settings, 409 when reading.)"
+    ja: "使える Shopify 連携がワークスペースにないため、フォームの Shopify 送信を有効にできず、顧客フィールドも読めません（設定保存時は 400、読み取り時は 409）。"
+  action:
+    zh: "先在「连接」里接上 Shopify，再回到发布页「推送到 Shopify」打开。"
+    en: "Connect Shopify under Connections first, then turn it on under Push to Shopify on the publish page."
+    ja: "先に「接続」で Shopify をつなぎ、公開ページの「Shopify に送信」で有効にしてください。"
+- code: shopify_integration_required
+  kind: api
+  status: 400
+  source: server/forms/shopify.ts
+  troubleshoot: null
+  meaning:
+    zh: "工作空间里有多个你能用的 Shopify 集成，没指定推送到哪一个。"
+    en: "You can use several Shopify integrations in this workspace and didn't choose which one to push to."
+    ja: "使える Shopify 連携が複数あり、どれに送信するか指定されていません。"
+  action:
+    zh: "在「推送到 Shopify」的「用哪个店铺」里选一个再保存。"
+    en: "Pick one under Store in Push to Shopify, then save."
+    ja: "「Shopify に送信」の「使用するストア」で 1 つ選んでから保存してください。"
+- code: shopify_integration_invalid
+  kind: api
+  status: 400
+  source: server/forms/shopify.ts
+  troubleshoot: null
+  meaning:
+    zh: "选的 Shopify 集成不存在，或者你没有权限使用它。"
+    en: "The selected Shopify integration doesn't exist or you aren't allowed to use it."
+    ja: "選んだ Shopify 連携が存在しないか、使う権限がありません。"
+  action:
+    zh: "换成你在「连接」里看得到的 Shopify 集成。"
+    en: "Choose a Shopify integration you can see under Connections."
+    ja: "「接続」で見える Shopify 連携を選び直してください。"
+- code: shopify_integration_forbidden
+  kind: api
+  status: 403
+  source: server/forms/shopify.ts
+  troubleshoot: troubleshoot/access
+  meaning:
+    zh: "这份表单推送用的 Shopify 集成你没有权限使用，读不了店里的顾客字段。"
+    en: "You don't have access to the Shopify integration this form pushes to, so its customer fields can't be read."
+    ja: "このフォームが送信に使う Shopify 連携を使う権限がないため、顧客フィールドを読めません。"
+  action:
+    zh: "请集成的所有者把它分享给你，或换成你能用的集成。"
+    en: "Ask the integration's owner to share it with you, or switch to one you can use."
+    ja: "連携のオーナーに共有してもらうか、使える連携に切り替えてください。"
+- code: shopify_error
+  kind: api
+  status: 502
+  source: server/forms/shopify.ts
+  troubleshoot: troubleshoot/connections
+  meaning:
+    zh: "读店里的顾客字段时 Shopify 返回了错误，error 里带着原因。"
+    en: "Shopify returned an error while reading the store's customer fields; the error includes the reason."
+    ja: "ストアの顧客フィールドを読む際に Shopify がエラーを返しました。理由は error にあります。"
+  action:
+    zh: "在「推送到 Shopify」点「重新检查连接」；权限不够时在 Shopify 里给应用补上权限。"
+    en: "Click Recheck connection in Push to Shopify; if scopes are missing, grant them in Shopify."
+    ja: "「Shopify に送信」で「接続を再確認」してください。権限が足りない場合は Shopify 側で付与します。"
+- code: not_retryable
+  kind: api
+  status: 409
+  source: server/forms/shopify.ts
+  troubleshoot: null
+  meaning:
+    zh: "这条 Shopify 推送记录现在不能重推（已推送、正在推送或已跳过）。"
+    en: "This Shopify push record can't be retried right now (already sent, in progress, or skipped)."
+    ja: "この Shopify 送信記録は今は再送できません（送信済み・送信中・スキップ済み）。"
+  action:
+    zh: "刷新推送记录看最新状态；只有失败的记录能重推。"
+    en: "Refresh the push records to see the latest state; only failed records can be retried."
+    ja: "送信記録を更新して最新の状態を確認してください。再送できるのは失敗した記録だけです。"
+- code: media_fetch_failed
+  kind: api
+  status: 400
+  source: server/landing-pages/media.ts
+  troubleshoot: null
+  meaning:
+    zh: "落地页编辑器里贴的图片地址取不到（地址打不开、不是图片，或超时），图片没有存进媒体库。"
+    en: "The image address pasted in the landing page editor couldn't be fetched (unreachable, not an image, or timed out), so it wasn't saved to the media library."
+    ja: "ランディングページエディタに貼った画像アドレスを取得できませんでした（開けない・画像ではない・タイムアウト）。メディアライブラリには保存されていません。"
+  action:
+    zh: "换一个能公开打开的 https 图片地址，或把图片下载下来再上传。"
+    en: "Use a publicly reachable https image address, or download the image and upload it."
+    ja: "公開で開ける https の画像アドレスに替えるか、画像をダウンロードしてアップロードしてください。"

@@ -1,0 +1,60 @@
+/**
+ * 落地页与落地页组件接口的前端封装（契约 shared/landing-pages/api.ts，服务端 server/landing-pages/api.ts）。
+ * 错误照 api() 的约定抛出 { status, code, message, details }：409 stale_rev 由编辑器的草稿同步处理。
+ */
+import { api, post, put } from "@/api";
+import type { components } from "@ptengine/lp-editor-core";
+import type { LandingPageCheck, LandingPageHost, LandingPageMedia, LandingPageRecord, LandingPageSettings, LandingPageStats, LandingPageSummary, LandingPageVersionInfo } from "../../../shared/landing-pages/api.ts";
+import { landingRow } from "./model";
+
+const enc = encodeURIComponent;
+
+export const listLandingPages = () => api<{ pages: LandingPageSummary[] }>("/landing-pages");
+export const loadLandingRows = async () => (await listLandingPages()).pages.map(landingRow);
+export const getLandingPage = (id: string) => api<LandingPageRecord>(`/landing-pages/${enc(id)}`);
+export const createLandingPage = (body: { name: string; source?: string; lang?: string }) => post<LandingPageRecord>("/landing-pages", body);
+export const saveLandingDraft = (id: string, baseRev: number, source: string) => put<{ rev: number; source?: string }>(`/landing-pages/${enc(id)}/draft`, { baseRev, source });
+export const updateLandingSettings = (id: string, settings: Partial<LandingPageSettings>) => put<LandingPageRecord>(`/landing-pages/${enc(id)}/settings`, { settings });
+export const saveLandingVersion = (id: string, note?: string) => post<LandingPageVersionInfo>(`/landing-pages/${enc(id)}/versions`, note ? { note } : {});
+export const landingVersions = (id: string) => api<{ versions: LandingPageVersionInfo[] }>(`/landing-pages/${enc(id)}/versions`);
+export const landingVersionHtml = (id: string, v: number) => api<{ html: string }>(`/landing-pages/${enc(id)}/versions/${v}/html`);
+export const restoreLandingVersion = (id: string, v: number) => post<{ rev: number }>(`/landing-pages/${enc(id)}/versions/${v}/restore`);
+export const checkLandingPage = (id: string) => api<LandingPageCheck>(`/landing-pages/${enc(id)}/check`);
+// ── 发布与数据（src/features/landing-pages/publish、data） ──
+export const publishLandingPage = (id: string, body: { version?: number; note?: string } = {}) => post<{ version: number; url: string; host: LandingPageHost }>(`/landing-pages/${enc(id)}/publish`, body);
+export const unpublishLandingPage = (id: string) => post<LandingPageRecord>(`/landing-pages/${enc(id)}/unpublish`);
+export const changeLandingAddress = (id: string, slug: string) => post<LandingPageRecord>(`/landing-pages/${enc(id)}/address`, { slug });
+export const copyLandingToAssets = (id: string, version?: number) => post<{ id: string }>(`/landing-pages/${enc(id)}/copy-to-assets${version ? `?version=${version}` : ""}`);
+export const landingZipPath = (id: string, version?: number) => `/landing-pages/${enc(id)}/zip${version ? `?version=${version}` : ""}`;
+/** 最近 N 天（含今天，按工作空间时区，由服务端定首尾） */
+export const landingStats = (id: string, days: number) => api<LandingPageStats>(`/landing-pages/${enc(id)}/stats?days=${days}`);
+
+/** 上传一张图片（原始字节）：返回同源地址 /api/landing-pages/:id/media/<sha>.<ext> */
+export const uploadLandingMedia = (id: string, file: Blob) =>
+  api<LandingPageMedia>(`/landing-pages/${enc(id)}/media`, { method: "POST", body: file, headers: { "Content-Type": file.type || "application/octet-stream" } });
+
+/** 贴图片地址：服务端先下载存进媒体库，回同源地址（编辑器插入的就是它，之后不再改写） */
+export const fetchLandingMediaUrl = (id: string, url: string) => post<LandingPageMedia>(`/landing-pages/${enc(id)}/media`, { url });
+
+// ── 组件（设计 §16） ──
+export type LpCatalogAnswer = { entries: components.Catalog; missing: string[] };
+export const landingComponentsCatalog = (id: string, ids: string[]) => api<LpCatalogAnswer>(`/landing-pages/${enc(id)}/components?${new URLSearchParams({ ids: ids.join(",") })}`);
+
+export type LpComponentSummary = { id: string; name: string; settings: number; hasJs: boolean; ownerName: string; updatedAt: number };
+export type LpComponentRecord = {
+  id: string;
+  name: string;
+  html: string;
+  css: string;
+  js: string;
+  settings: components.ComponentSettingSpec[];
+  defaultSettings: Record<string, unknown>;
+  permission: string;
+  updatedAt: number;
+  usedBy: { id: string; name: string }[];
+};
+export type LpComponentInput = { name: string; html: string; css?: string; js?: string; settings?: unknown; defaultSettings?: unknown };
+export const listLpComponents = (q?: string) => api<{ components: LpComponentSummary[] }>(`/lp-components${q ? `?${new URLSearchParams({ q })}` : ""}`);
+export const getLpComponent = (id: string) => api<LpComponentRecord>(`/lp-components/${enc(id)}`);
+export const createLpComponent = (body: LpComponentInput) => post<{ id: string }>("/lp-components", body);
+export const updateLpComponent = (id: string, body: LpComponentInput) => put<{ id: string; version?: number }>(`/lp-components/${enc(id)}`, body);

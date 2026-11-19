@@ -37,6 +37,11 @@ export type AutomationTab = (typeof AUTOMATION_TABS)[number];
 /** 应用设置页里的锚点 */
 export const APP_SETTINGS_SECTIONS = ["sharing", "versions", "permissions"] as const;
 export type AppSettingsSection = (typeof APP_SETTINGS_SECTIONS)[number];
+/** Kumi 官方模块编辑器的页签（静态稿 03 / 04、06 / 07）：缺省是「编辑」；逻辑 / 外观 / 语言是编辑器左栏的另外三页 */
+export const FORM_TABS = ["edit", "logic", "theme", "languages", "preview", "publish", "analytics"] as const;
+export type FormTab = (typeof FORM_TABS)[number];
+export const LANDING_PAGE_TABS = ["edit", "preview", "publish", "data"] as const;
+export type LandingPageTab = (typeof LANDING_PAGE_TABS)[number];
 
 export type Route =
   /** ask：带着问题打开首页（帮助站「问 Kumi」#/?ask=<问题>）——预填进输入框，不自动发送（src/app/AskPrefillRedirect.tsx） */
@@ -89,6 +94,16 @@ export type Route =
   /** 自动化（按时间的 + 本体自动规则）：列表 #/automations[?tab=]，详情 #/automations/<id>（自动规则的 id 以 rule_ 开头） */
   | { name: "automations"; tab?: AutomationTab }
   | { name: "automation"; id: string }
+  /**
+   * Kumi 官方模块（docs/superpowers/specs/2026-11-18-official-modules-design.md §4）：列表 #/forms、#/landing-pages；新建 #/forms/new、#/landing-pages/new；
+   * 编辑器 #/forms/<id>[/<tab>[/<section>]]、#/landing-pages/<id>[/<tab>]（section 是表单发布 / 分析页签里的分区）
+   */
+  | { name: "forms" }
+  | { name: "formNew" }
+  | { name: "formEdit"; id: string; tab?: FormTab; section?: string }
+  | { name: "landingPages" }
+  | { name: "landingPageNew" }
+  | { name: "landingPageEdit"; id: string; tab?: LandingPageTab }
   | { name: "app"; ref: `res:${string}` | `store:${string}` }
   /** 应用设置 #/apps/<ref>/settings，section 是页内锚点（#/apps/<ref>/settings#sharing）：打开后滚到那一块 */
   | { name: "appSettings"; ref: `res:${string}` | `store:${string}`; section?: AppSettingsSection }
@@ -198,6 +213,18 @@ export function toHash(r: Route): string {
       return r.tab && r.tab !== "all" ? `#/automations?tab=${r.tab}` : "#/automations";
     case "automation":
       return `#/automations/${e(r.id)}`;
+    case "forms":
+      return "#/forms";
+    case "formNew":
+      return "#/forms/new";
+    case "formEdit":
+      return `#/forms/${e(r.id)}${r.tab && r.tab !== "edit" ? `/${r.tab}${r.section ? `/${e(r.section)}` : ""}` : ""}`;
+    case "landingPages":
+      return "#/landing-pages";
+    case "landingPageNew":
+      return "#/landing-pages/new";
+    case "landingPageEdit":
+      return `#/landing-pages/${e(r.id)}${r.tab && r.tab !== "edit" ? `/${r.tab}` : ""}`;
     case "ontology":
       return "#/ontology";
     case "ontologyCore":
@@ -381,6 +408,19 @@ function parse(raw: string): Route {
       if (seg[1]) return { name: "automation", id: seg[1] };
       const tab = new URLSearchParams(query).get("tab") ?? undefined;
       return inList(AUTOMATION_TABS, tab) && tab !== "all" ? { name: "automations", tab } : { name: "automations" };
+    }
+    case "forms": {
+      if (!seg[1]) return { name: "forms" };
+      if (seg[1] === "new") return { name: "formNew" };
+      const tab = inList(FORM_TABS, seg[2]) && seg[2] !== "edit" ? seg[2] : undefined;
+      const section = tab && seg[3] && /^[a-z0-9_-]{1,40}$/.test(seg[3]) ? seg[3] : undefined;
+      return { name: "formEdit", id: seg[1], ...(tab ? { tab } : {}), ...(section ? { section } : {}) };
+    }
+    case "landing-pages": {
+      if (!seg[1]) return { name: "landingPages" };
+      if (seg[1] === "new") return { name: "landingPageNew" };
+      const tab = inList(LANDING_PAGE_TABS, seg[2]) && seg[2] !== "edit" ? seg[2] : undefined;
+      return { name: "landingPageEdit", id: seg[1], ...(tab ? { tab } : {}) };
     }
     case "invite":
       return seg[1] ? { name: "invite", token: seg[1] } : HOME;

@@ -134,6 +134,8 @@ export const FIELD_LABEL: Record<DraftKey, string> = {
   integrationCreator: t("集成构建"),
   mcpCreator: t("MCP 构建"),
   agentCreator: t("Agent 构建"),
+  formEditor: t("表单搭建"),
+  landingPageEditor: t("落地页搭建"),
   ontologyCreator: t("本体构建"),
   workspaceAssets: t("读取工作空间资产"),
   tableWrite: t("数据表写入"),

@@ -27,6 +27,7 @@ import { LoadError, SettingsHeader } from "../SettingsHeader";
 import { assistantModelOptions, draftChanged, draftOf, groupSummary, permissionsValid, savePayload, toggleOff, type AssistantDraft } from "./model";
 import { PermissionsSection } from "./PermissionsSection";
 import { TimezoneSection } from "./TimezoneSection";
+import { ModulesSettings } from "../ModulesSettings";
 
 /**
  * 工作空间设置 → Kumi 助手（设计 §4.7、效果图 10-settings-kumi；计划 S1-5）：团队说明、默认模型、可用的连接与技能、权限与执行（2026-10-13 更正）。
@@ -291,6 +292,9 @@ export function AssistantSettingsForm({
       </Section>
       <Section id="assistant-timezone" title={t("时区")} description={t("自动化、自动规则的时间和报表切日期都按这个时区。新工作空间按创建者浏览器的时区设好。")}>
         <TimezoneSection />
+      </Section>
+      <Section id="assistant-modules" title={t("Kumi 自带模块")} description={t("关掉后，所有入口都不再出现，Kumi 也不再用它；已经做好的表单、落地页仍在资产库里。")}>
+        <ModulesSettings workspaceId={data.workspace.id} canEdit={view.canEdit} />
       </Section>
       <Section id="assistant-sources" title={t("可用的连接与技能")} description={t("默认全开。关掉后 Kumi 不再使用它，专用 Agent 不受影响。每个人仍然只能用到自己有权限的内容。")}>
         <ul aria-labelledby="assistant-sources" className="m-0 list-none divide-y divide-divider overflow-hidden rounded-lg border border-border-soft bg-surface p-0">

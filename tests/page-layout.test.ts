@@ -69,6 +69,21 @@ const ROUTES: Record<string, { layout: Layout; files?: Files; why?: string }> = 
   automations: { layout: "standard", files: { "src/features/automations/AutomationsPage.tsx": "standard" } },
   decisions: { layout: "standard", files: { "src/features/decisions/DecisionsPage.tsx": "standard" } },
   automation: { layout: "standard", files: { "src/features/automations/AutomationDetailPage.tsx": "standard" } },
+  // Kumi 自带模块：列表页是 ModuleListPage；表单的发布 / 分析页在编辑器顶栏下面；落地页的发布 / 数据页在编辑器同一条顶栏下面
+  forms: { layout: "wide", files: { "src/features/modules/ModuleListPage.tsx": "wide" } },
+  formNew: { layout: "standard", files: { "src/features/forms/FormNewPage.tsx": "standard" } },
+  formEdit: {
+    layout: "full",
+    files: { "src/features/forms/editor/EditorTopBar.tsx": "full" },
+    why: "表单编辑器是三栏工作区（左题目与设置、中间填写端预览、右 AI 会话），顶栏管整个工作区；发布 / 分析页在同一个顶栏下面，正文自带居中列（max-w 1040 / 1200）",
+  },
+  landingPages: { layout: "wide", files: { "src/features/modules/ModuleListPage.tsx": "wide" } },
+  landingPageNew: { layout: "standard", files: { "src/features/landing-pages/LandingPageNewPage.tsx": "standard" } },
+  landingPageEdit: {
+    layout: "full",
+    files: { "src/features/landing-pages/editor/TopBar.tsx": "full", "src/features/landing-pages/LandingPageOutside.tsx": "full" },
+    why: "落地页编辑器是工作区（左图层 / 组件 / 字体 / 代码、中间双帧画布、右 AI 会话），顶栏管整个工作区；发布 / 数据页用同一条顶栏，正文自带居中列",
+  },
   link: { layout: "screen", why: "空间内分享链接的中转页：切到资产所在的空间后就地换成资产地址，不停留" },
   invite: { layout: "screen", why: "邀请页不在应用框架里，是整屏居中的卡片" },
   verifyEmail: { layout: "screen", why: "验证邮箱是整屏居中的卡片" },

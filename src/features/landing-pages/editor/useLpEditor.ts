@@ -1,0 +1,386 @@
+/**
+ * 落地页编辑器的状态（设计 docs/superpowers/specs/2026-11-18-official-modules-design.md §6.4、§8）：
+ *   - 草稿：useModuleDraft<string>（服务端草稿是唯一真相；编辑器每改一步读 getHtml() 交给草稿，防抖 800ms PUT /draft { baseRev }；409 进冲突）；
+ *     服务端把外链图片下载进媒体库时带回改写后的源：只改那几个地址（mediaRewriteOps），不整份重载、不丢撤销栈；
+ *   - 撤销栈：编辑器自己的历史（含 AI 应用的那一步），⌘Z 撤完照常自动保存；
+ *   - AI：发送前先存掉没存的改动再 aiStartTurn（controller.beforeSend）；运行真实结束（完成 / 停止 / 出错，controller.aiLockNext）才 aiEndTurn；module_edited 接得上就 aiApplyBlock 同一组 op，
+ *     被拒或跳号整份重载；
+ *   - 只读（查看者、冲突待重载）：用编辑器的 AI 锁定挡住一切编辑（选中、看都照常）。
+ */
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { toast } from "sonner";
+import type { LandingPageCheck, LandingPageRecord } from "../../../../shared/landing-pages/api.ts";
+import { canEdit as canEditRole } from "@/app/permissions";
+import { useModuleDraft } from "@/features/modules/useModuleDraft";
+import type { ModuleEditedEvent } from "@/features/modules/moduleEvents";
+import { t } from "@/lib/i18n";
+import { checkLandingPage, getLandingPage, landingComponentsCatalog, saveLandingDraft } from "../api";
+import { aiLockNext, beforeSend as planBeforeSend, editedAction, type AiLock, type AiLockEvent } from "./controller";
+import { createStore, mediaRewriteOps, openEditor, type EditorSession } from "./editorHost";
+import { FORM_COMPONENT_ID, kumiFormCanvasEntry } from "./kumiFormComponent";
+
+/** 编辑器错误码 → 给人看的提示（只提示用户动作被拒的几类；其余记日志） */
+function errorToast(code: string): string | null {
+  switch (code) {
+    case "IMAGE_URL_INVALID":
+      return t("这个图片地址用不了");
+    case "INSERT_TARGET_INVALID":
+    case "INSERT_FRAGMENT_INVALID":
+    case "DRAW_NO_SECTION":
+      return t("这里放不下这个元素，先选中一个区块或容器");
+    case "MOVE_REJECTED":
+      return t("不能移到那里");
+    case "PANEL_VALUE_INVALID":
+    case "PANEL_VALUE_MISMATCH":
+    case "ATTR_VALUE_INVALID":
+    case "RTE_VALUE_INVALID":
+    case "FLUID_RANGE_INVALID":
+      return t("这个值用不了");
+    case "RTE_LINK_INVALID":
+      return t("链接地址用不了");
+    case "ANCHOR_ID_INVALID":
+      return t("锚点只能用字母、数字、- 和 _，并以字母开头");
+    case "ANCHOR_ID_DUPLICATE":
+      return t("页面上已经有这个锚点了");
+    case "COMPONENT_SETTING_INVALID":
+      return t("组件设置不对");
+    case "FONT_IN_USE":
+      return t("还有元素在用这个字体");
+    case "FONT_INPUT_INVALID":
+      return t("字体设置不对");
+    case "PREVIEW_FRAME_LIMIT":
+      return t("最多 3 个预览画布");
+    case "PREVIEW_FRAME_WIDTH_INVALID":
+      return t("画布宽度不对");
+    default:
+      return null;
+  }
+}
+
+export type AiRequest = { id: number; text: string; send: boolean };
+
+const emptyStore = createStore(0);
+/** 发出去后运行一直没起来时的兜底解锁（正常情况下锁跟着运行的真实开始 / 结束走） */
+const SAFETY_MS = 120_000;
+
+export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0]) {
+  const [record, setRecord] = useState<LandingPageRecord | null>(null);
+  const [loadError, setLoadError] = useState<{ status?: number; message: string } | null>(null);
+  const [session, setSession] = useState<EditorSession | null>(null);
+  const [rejection, setRejection] = useState<{ rule: string; message: string } | null>(null);
+  const sessionRef = useRef<EditorSession | null>(null);
+  sessionRef.current = session;
+  /** 编辑器里此刻的源（最近一次读到的 getHtml）；草稿里的值和它不同 = 外面换了（重载、版本恢复），要载入编辑器 */
+  const editorHtml = useRef<string | null>(null);
+  /** 正在应用 AI 的一笔 / 服务端的地址改写：这期间的文档变化不当成手动改动 */
+  const applying = useRef(false);
+  const rewritten = useRef<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const r = await getLandingPage(id);
+      setRecord(r);
+      setLoadError(null);
+      return { rev: r.draftRev, value: r.draft };
+    } catch (e) {
+      const err = e as { status?: number; message?: string };
+      setLoadError({ status: err.status, message: err.message ?? "" });
+      throw e;
+    }
+  }, [id]);
+  const save = useCallback(
+    async (baseRev: number, source: string) => {
+      const r = await saveLandingDraft(id, baseRev, source);
+      if (r.source && r.source !== source) rewritten.current = r.source;
+      return { rev: r.rev };
+    },
+    [id],
+  );
+  const draft = useModuleDraft<string>(load, save);
+
+  const canEdit = canEditRole(role) && (record?.permission === "edit" || record?.permission === "manage");
+  // AI 锁定：发送 → 等运行开始（pending）→ 运行中（running）→ 运行真实结束才解开（controller.aiLockNext）
+  const [lock, setLock] = useState<AiLock>({ pending: false, running: false });
+  const aiRunning = lock.running || lock.pending;
+  const readOnly = !canEdit || draft.status === "conflict";
+  /** 查看者：编辑器不加锁（照样能选中、看图层和检视面板），画布上直接动了的改动当场撤回，不保存 */
+  const viewer = !canEdit;
+  const viewerRef = useRef(viewer);
+  viewerRef.current = viewer;
+  const reverting = useRef(false);
+
+  // ── 挂编辑器 ──
+  const [container, setContainer] = useState<HTMLDivElement | null>(null);
+  const value = draft.value;
+  const opened = useRef(false);
+  const libraryAsked = useRef(new Set<string>());
+  const [missingComponents, setMissingComponents] = useState<string[]>([]);
+
+  const provideLibrary = useCallback(
+    async (ids: string[]) => {
+      const s = sessionRef.current;
+      const todo = ids.filter((x) => !libraryAsked.current.has(x));
+      if (!s || !todo.length) return;
+      for (const x of todo) libraryAsked.current.add(x);
+      try {
+        const answer = await landingComponentsCatalog(id, todo);
+        const entries = { ...answer.entries };
+        // Kumi 表单：画布里画这份表单的静态预览（kumiFormComponent.ts），不是空容器
+        if (entries[FORM_COMPONENT_ID]) entries[FORM_COMPONENT_ID] = kumiFormCanvasEntry();
+        sessionRef.current?.handle.provideLibraryComponents({ entries, missing: answer.missing });
+        if (answer.missing.length) setMissingComponents((m) => [...new Set([...m, ...answer.missing])]);
+      } catch {
+        for (const x of todo) libraryAsked.current.delete(x);
+        sessionRef.current?.handle.provideLibraryComponents({ entries: {}, missing: todo });
+      }
+    },
+    [id],
+  );
+
+  /** 文档变了：读源交给草稿（AI 应用 / 地址改写期间不算手动改动） */
+  const onDocChange = useCallback(() => {
+    const s = sessionRef.current;
+    if (!s || applying.current || reverting.current) return;
+    if (viewerRef.current) {
+      reverting.current = true;
+      try {
+        s.handle.undo();
+      } finally {
+        reverting.current = false;
+      }
+      toast(t("你只能查看这个落地页，改动没有保留"), { id: "lp-viewer-revert" });
+      return;
+    }
+    const html = s.handle.getHtml();
+    if (html === editorHtml.current) return;
+    editorHtml.current = html;
+    draft.setValue(html);
+  }, [draft]);
+  const docChange = useRef(onDocChange);
+  docChange.current = onDocChange;
+
+  useEffect(() => {
+    if (!container || value === null || opened.current) return;
+    opened.current = true;
+    let alive = true;
+    let made: EditorSession | null = null;
+    void openEditor(container, value, {
+      onDocChange: () => docChange.current(),
+      onLibraryNeeded: (ids) => void provideLibrary(ids),
+      onError: (e) => {
+        const msg = errorToast(e.code);
+        if (msg) toast.error(msg);
+        else console.warn(`[lp-editor] ${e.code}: ${e.message}`);
+      },
+    }).then((r) => {
+      if (!alive) {
+        if ("session" in r) r.session.destroy();
+        return;
+      }
+      if ("rejection" in r) return setRejection(r.rejection);
+      made = r.session;
+      editorHtml.current = r.session.handle.getHtml();
+      sessionRef.current = r.session;
+      setSession(r.session);
+      // 开发环境里留一个把手给走查脚本（生产构建里没有）
+      if (import.meta.env.DEV) (window as unknown as { __lpHandle?: unknown }).__lpHandle = r.session.handle;
+    });
+    return () => {
+      alive = false;
+      made?.destroy();
+      sessionRef.current = null;
+      opened.current = false;
+      libraryAsked.current.clear();
+      setSession(null);
+    };
+    // 只在容器就位、第一次拿到草稿时挂一次；之后草稿变化走下面的同步
+  }, [container, value === null]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 草稿被外面换了（重载、版本恢复、冲突后重新载入）：整份载入编辑器（撤销栈清空）
+  useEffect(() => {
+    const s = session;
+    if (!s || value === null || value === editorHtml.current) return;
+    editorHtml.current = value;
+    libraryAsked.current.clear();
+    setMissingComponents([]);
+    s.handle.load(value);
+  }, [session, value]);
+
+  // 保存后服务端改写了外链图片地址：只改那几个地址
+  useEffect(() => {
+    const s = session;
+    const src = rewritten.current;
+    if (!s || !src || draft.status !== "saved") return;
+    rewritten.current = null;
+    const ops = mediaRewriteOps(s.handle.getHtml(), src);
+    if (ops === null) {
+      editorHtml.current = src;
+      s.handle.load(src);
+      return;
+    }
+    if (!ops.length) return;
+    s.handle.applyOps(ops);
+    // 这一步是服务端已经存下的样子：让它作为新的草稿值（随后的自动保存内容与服务端一致）
+  }, [session, draft.status, draft.rev]);
+
+  // ── 只读 / AI 锁定 ──
+  // locked：界面上会改页面的控件不可用（查看者、冲突待重载、AI 在改）；editorLock：编辑器本身锁住（AI 在改、冲突待重载），查看者不锁，照样能选中、看
+  const locked = readOnly || aiRunning;
+  const editorLock = aiRunning || draft.status === "conflict";
+  useEffect(() => {
+    const h = session?.handle;
+    if (!h) return;
+    if (editorLock && !h.aiLocked()) h.aiStartTurn();
+    if (!editorLock && h.aiLocked()) h.aiEndTurn();
+  }, [session, editorLock]);
+
+  const lockEvent = useCallback((e: AiLockEvent) => setLock((s) => aiLockNext(s, e)), []);
+  // 兜底：发出去之后运行一直没起来（网络断了、会话没取到 outbox）——2 分钟后解开，不打断真在跑的运行
+  useEffect(() => {
+    if (!lock.pending) return;
+    const timer = setTimeout(() => lockEvent("safetyTimeout"), SAFETY_MS);
+    return () => clearTimeout(timer);
+  }, [lock.pending, lockEvent]);
+
+  /** AI 面板发消息前：先存掉没存的改动，再进 AI 锁定（按下发送那一刻起锁住，直到这一轮真的结束） */
+  const beforeSend = useCallback(async () => {
+    await planBeforeSend({
+      status: () => draft.status,
+      flush: draft.flush,
+      startTurn: () => {
+        const h = sessionRef.current?.handle;
+        if (h && !h.aiLocked()) h.aiStartTurn();
+        lockEvent("send");
+      },
+    });
+  }, [draft, lockEvent]);
+
+  /** 面板报这一轮在不在进行（发送中或运行中）：开始 → 锁住；结束（完成 / 停止 / 出错）→ 解开 */
+  const setAiRunning = useCallback(
+    (v: boolean) => {
+      lockEvent(v ? "busy" : "idle");
+      if (v) {
+        const h = sessionRef.current?.handle;
+        if (h && !h.aiLocked()) h.aiStartTurn();
+      }
+    },
+    [lockEvent],
+  );
+  const sendFailed = useCallback(() => lockEvent("sendFailed"), [lockEvent]);
+  const panelDetached = useCallback(() => lockEvent("detached"), [lockEvent]);
+
+  const reload = useCallback(async () => {
+    await draft.reload();
+  }, [draft]);
+
+  /** AI 改好了一笔：接得上就在编辑器里应用同一组 op（进撤销栈，⌘Z 能撤）；被拒或跳号整份重载 */
+  const onEdited = useCallback(
+    (e: ModuleEditedEvent) => {
+      const s = sessionRef.current;
+      const action = editedAction({ localRev: draft.rev, status: draft.status, event: e });
+      if (action === "ignore") return;
+      if (action === "conflict") return draft.adopt(e.rev, draft.value ?? "");
+      if (action === "reload" || !s) return void reload().catch(() => {});
+      const h = s.handle;
+      applying.current = true;
+      let applied = false;
+      try {
+        const base = h.aiRequestContext()?.baseVersion ?? h.history().version;
+        applied = h.aiApplyBlock({ baseVersion: base, ops: e.ops as never }).applied;
+      } finally {
+        applying.current = false;
+      }
+      if (!applied) return void reload().catch(() => {});
+      const html = h.getHtml();
+      editorHtml.current = html;
+      draft.adopt(e.rev, html);
+    },
+    [draft, reload],
+  );
+
+  /** 代码栏「应用」：整份换上新源（先过打开校验，不合格换回原来的并返回原因） */
+  const applySource = useCallback(
+    (src: string): string | null => {
+      const s = sessionRef.current;
+      if (!s) return t("编辑器还没打开");
+      const h = s.handle;
+      const prev = h.getHtml();
+      const before = h.errors().length;
+      h.load(src);
+      const missing = h.errors().slice(before).some((e) => e.code === "FORMAT_MISSING");
+      const issues = missing ? [] : h.validate().issues;
+      const bad = missing ? t("缺少 v4 格式标记（lpx-format）") : issues.some((i) => i.rule === "INLINE_STYLE") ? t("不能写内联样式（style 属性），请改用 class") : issues.some((i) => i.rule === "SCRIPT_FORBIDDEN") ? t("不能写脚本或事件属性") : null;
+      if (bad) {
+        h.load(prev);
+        return bad;
+      }
+      const html = h.getHtml();
+      editorHtml.current = html;
+      libraryAsked.current.clear();
+      draft.setValue(html);
+      return null;
+    },
+    [draft],
+  );
+
+  // ── 页面检查（服务端：阻止发布项，草稿存好后刷新） ──
+  const [check, setCheck] = useState<LandingPageCheck | null>(null);
+  const refreshCheck = useCallback(async () => {
+    try {
+      setCheck(await checkLandingPage(id));
+    } catch {
+      /* 检查失败不挡编辑：下次保存后再取 */
+    }
+  }, [id]);
+  useEffect(() => {
+    if (draft.status !== "saved" || draft.loading) return;
+    const timer = setTimeout(() => void refreshCheck(), 400);
+    return () => clearTimeout(timer);
+  }, [draft.rev, draft.status, draft.loading, refreshCheck]);
+
+  // ── AI 面板的请求（「AI 改文案」预填、「AI 命名埋点」直接发） ──
+  const [aiRequest, setAiRequest] = useState<AiRequest | null>(null);
+  const reqSeq = useRef(0);
+  const askAi = useCallback((text: string, send = false) => {
+    reqSeq.current += 1;
+    setAiRequest({ id: reqSeq.current, text, send });
+  }, []);
+
+  const tick = useSyncExternalStore(session?.tick.subscribe ?? emptyStore.subscribe, session?.tick.get ?? emptyStore.get);
+
+  return useMemo(
+    () => ({
+      id,
+      record,
+      setRecord,
+      loadError,
+      draft,
+      session,
+      handle: session?.handle ?? null,
+      tick,
+      rejection,
+      setContainer,
+      canEdit,
+      readOnly,
+      aiRunning,
+      locked,
+      viewer,
+      beforeSend,
+      setAiRunning,
+      sendFailed,
+      panelDetached,
+      onEdited,
+      reload,
+      check,
+      refreshCheck,
+      missingComponents,
+      provideLibrary,
+      aiRequest,
+      askAi,
+      applySource,
+    }),
+    [id, record, loadError, draft, session, tick, rejection, canEdit, readOnly, aiRunning, locked, viewer, beforeSend, setAiRunning, sendFailed, panelDetached, onEdited, reload, check, refreshCheck, missingComponents, provideLibrary, aiRequest, askAi, applySource],
+  );
+}
+
+export type LpEditor = ReturnType<typeof useLpEditor>;

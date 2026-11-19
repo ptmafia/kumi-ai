@@ -23,6 +23,7 @@ import { CreateAppDialog } from "../apps/CreateAppDialog";
 import { TableGrid } from "./TableGrid";
 import type { TableMeta } from "./tableModel";
 import { t } from "@/lib/i18n";
+import { LpComponentView } from "@/features/landing-pages/components/LpComponentView";
 import { UiConfigAssetView } from "../ui-config/UiConfigAssetView";
 
 const ARTIFACT_KINDS = new Set(["page", "file", "app"]);
@@ -161,6 +162,9 @@ export function OtherAssetPage({ assetId, data: boot, refresh }: { assetId: stri
         ) : asset.kind === "ui_config" ? (
           // 界面配置资产：版本、对比、回退、恢复默认、用这份界面、内容表单（src/features/ui-config/UiConfigAssetView.tsx）
           <UiConfigAssetView assetId={asset.id} onChanged={() => void refresh().catch(() => {})} />
+        ) : asset.kind === "lp_component" ? (
+          // 落地页组件：预览、HTML / CSS / JS、被哪些落地页用着、以前的版本（src/features/landing-pages/components/LpComponentView.tsx）
+          <LpComponentView assetId={asset.id} onChanged={load} />
         ) : asset.kind === "template" ? (
           <TemplateBody data={data} canUse={canEditRole(boot.workspace.role)} onUse={() => setUsingTemplate(true)} />
         ) : (

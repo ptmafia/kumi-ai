@@ -56,6 +56,20 @@
 
 应用 SDK 是 v2（MCP Apps 宿主协议，`kumi-app.json` 只接受 `manifestVersion: 2`），改名前与旧协议发布的应用连不上 Kumi（`ready()` 超时）。上线前用新模板（app-creator 技能里的 `kumi-sdk.js` v2、`kumi-app.json` v2）把要保留的应用重新发布一次；商店里的上架版本也「更新上架版本」。
 
+## 6.5 Kumi 自带模块（表单、落地页）
+
+说明见 [MODULES.md](MODULES.md)。
+
+- **Kumi 落地页的自定义域名**：发布页「其他出口」里标着「晚点」。上线时做：用户在工作空间加自己的域名（DNS 校验 + 证书），落地页可以选发到这个域名下；改域名时旧地址的下线规则与「改地址」一致（`server/landing-pages/publish.ts`）。
+- **套餐额度**（设计 §14-5，这次只做了防滥用）：是否按套餐限制每月答卷数、表单数、落地页数、发布的站点数，上线时定；定了在 `shared/billing/entitlements.ts` 加权益字段、在 `server/forms/public.ts`（提交）与 `server/landing-pages/publish.ts`（发布）检查，帮助站 `help/coverage.yaml` 的 `entitlements` 同步。
+- **Ptengine 原生源**（设计 §1 非目标）：发布页「网站数据（晚点）」与表单的 Ptengine 三项（用户属性写入、体验内嵌、预发布数据）等 Ptengine 档案成为 Kumi 资产后再做；做时把采集代码随落地页发布注入、热图 / 事件 / A/B 回流到「数据」页签与本体里的落地页对象。
+- **测试提交没有单独限流**：`POST /api/forms/:id/test-submit` 只给编辑者以上、不入库，现在只受登录接口的通用限制；上线前按需要加每人每分钟上限（`server/forms/api.ts`）。
+- **`KUMI_PUBLIC_URL` 必须是正式地址**：表单公开链接、提交接口、二维码、预览链接、Kumi 托管的落地页地址都用它拼；第一次发布后用户会把链接印到物料上，上线后再换域名旧链接就失效。
+- **多实例**：表单提交、落地页信标的限流计数、外链图片失败缓存、托管页的成品缓存都在进程内（`ExpiringMap`），多实例时上限变成「每实例 × 实例数」、缓存各管各的；`maxResponses`（答卷上限）在并发提交下可能多收 1–2 份。上多实例前把限流挪到数据库 / Redis，或按表单 / 页面粘到同一实例。
+- **大表单的导出与分析**：导出一次最多 10 万份、全部读进内存；有按答案筛选时只在最新 2 万份上算。真实客户量上来后在 pg 上压测，必要时改成流式导出与后台计算。
+- **落地页进回收站时的下线在事务里同步做**：落地页进回收站时边缘下线在资产事务内同步调用（与应用下线同先例），上线前改为事务外或后台任务（`server/assets/hooks.ts` 的 `onTrash("landing_page")` → `takeDownForTrash`）。
+- **表单公开提交的限流没有按 IP 汇总的上限**：表单公开提交的限流按 IP+公开码；同一 IP 换不存在的公开码探测时没有按 IP 汇总的上限（共享出口 NAT 会被连坐，上线时按流量再定）（`server/forms/public.ts` 的 `handleSubmit`）。
+
 ## 7. Kumi 作为 MCP 服务端
 
 设计：[superpowers/specs/2026-10-16-kumi-mcp-server-design.md](superpowers/specs/2026-10-16-kumi-mcp-server-design.md)。

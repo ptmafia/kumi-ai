@@ -68,6 +68,7 @@ const { handleSandboxProxy } = await import("./engine/ui/proxy");
 // Kumi 作为 MCP 服务端（docs/superpowers/specs/2026-10-16-kumi-mcp-server-design.md）：授权服务与 /mcp 不经 handleApi（那里有 Cookie 鉴权、CSRF、API Key 逻辑）
 const { handleOAuthServer } = await import("./oauth-server/http.ts");
 const { handleMcp, isMcpPath } = await import("./mcp-server/http.ts");
+const { handlePublicModules } = await import("./modules/public-router.ts");
 const server = createServer((req, res) => {
   void (async () => {
     // 外部 MCP 界面的沙箱代理（Host 是 <h>.<MCP_APPS_SANDBOX_DOMAIN>）：只有一个静态页，不带 Cookie，要能被 Kumi 嵌入
@@ -116,6 +117,8 @@ const server = createServer((req, res) => {
       await handleApi(req, res);
       return;
     }
+    // 官方模块的公开页面（表单填写页 /f/…）：匿名、自带 CSP 与 noindex，不经前端（server/modules/public-router.ts）
+    if (await handlePublicModules(req, res, new URL(req.url || "/", "http://localhost"))) return;
     if (vite) return void vite.middlewares(req, res);
     res.setHeader("Content-Security-Policy", PAGE_CSP);
     serveStatic(req, res, clientDir!);
@@ -213,6 +216,8 @@ await import("./ontology/jobs.ts");
 await import("./automations/service.ts");
 // 首页「今天」（server/today/service.ts）：登记定时任务种类 home_today（每天全量 + 整点增量）、成员离开钩子
 await import("./today/service.ts");
+// 表单推送到 Shopify（server/forms/shopify.ts）：登记定时任务种类 form_shopify（到期的推送、失败退避重试）
+await (await import("./forms/shopify.ts")).registerShopifyJob();
 // 计费的每小时检查（server/billing/tick.ts，B5）：登记成通用定时任务的一种（不另起定时器），确保平台级任务在
 (await import("./billing/tick")).startBillingTick();
 // 试用与风控（B10）：登记 billingTick 的 trial / velocity / reconcile 步骤、试用中付费、拒付与绑卡的处理（server/billing/trial.ts、risk.ts）

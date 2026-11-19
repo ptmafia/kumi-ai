@@ -4,7 +4,7 @@ description: 把每周都要做一遍的分析做成团队天天打开的工具�
 type: concept
 audience: both
 assets: [file, app]
-capabilities: [L09, P01, P03, P05, P06, P08, X11]
+capabilities: [L09, P01, P03, P05, P06, P08, P10, P11, X11]
 philosophy: [everything-is-an-asset, say-it, your-permissions]
 roles: [owner, editor, member]
 plans: [free, starter, pro, enterprise]
@@ -65,6 +65,7 @@ verified: 2026-10-25@fff2ba85
 
 - **应用不是「已连接的外部应用」**。后者是你授权给外部客户端（例如你常用的 AI 助手）访问 Kumi 的连接，在「工作空间设置 → 已连接的外部应用」里管理，见 [在你的 AI 助手里接入 Kumi](/zh/dev/mcp-connect/)。
 - **应用不是技能**。技能是写给 Kumi 的一套做法，没有界面；应用是给人用的界面。周报「按什么格式写」是技能，「每周填几条要点就出周报的小工具」是应用。见 [技能：把方法存下来](/zh/skills/what-are-skills/)。
+- **Kumi 自带的表单、落地页不是你做的应用**。它们在「全部应用」最上面的「Kumi 自带」里，随 Kumi 更新、不用安装；有专门的编辑器，右边的 AI 接着同一段对话改，答卷、线索与落地页数据直接进本体。见 [用表单收集调研与线索](/zh/apps/forms/)、[用落地页承接投放](/zh/apps/landing-pages/)。
 - **应用不是一份 HTML 页面**。资产库里的页面只能看；发布成应用后，它才有访问地址、能固定、能分享。从页面直接发布的应用不申请任何权限，是一个纯展示的页面。
 - 反例：「把这周 ROAS 截个图发给我」——这只是一个答案，不需要做成应用。只有你会反复打开、或要给同事用的，才值得做成应用。
 

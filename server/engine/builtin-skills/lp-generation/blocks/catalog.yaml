@@ -1,0 +1,156 @@
+# ブロックカタログ — 28 ブロック語彙の【単一の真実の源】
+#
+# direct-response ランディングページの標準ブロック語彙です。旧来の SaaS 命名
+# (hero / features / pricing / testimonials / faq ...) を置き換えます。
+# Step1 のプランニングは type をこの 28 個の id からのみ選びます。emit 前に reference/self-check で検証してください。
+#
+# tier:
+#   core     = 骨格となる 16 種。ほぼすべての LP で使うため優先的に選びます。
+#   extended = 実戦の拡張 12 種。ユーザーのコンテンツが本当にその場面に合致するときだけ使います（多様性のためだけに使わない）。
+#
+# ⚠ メンテナンスのルール：catalog は必ず 28 件 = core 16 + extended 12 でなければなりません。
+#   変更後は blocks/catalog.md(人が読む長い説明) と blocks/uniqueness.yaml を同期してください。
+
+version: 1.0.0
+
+blocks:
+  - id: mv
+    tier: core
+    name_ja: メインビジュアル
+    title: ファーストビュー（above-the-fold）
+    when_to_use: ファーストビューの大きな画像 + 見出し + 最初の CTA + 信頼バッジ。ページで最も重要な 1 ブロックで、すべての LP に必ず 1 つ。
+  - id: empathy
+    tier: core
+    name_ja: 共感パート / こんなお悩みありませんか?
+    title: 共感ブロック
+    when_to_use: 3〜5 個の具体的な悩みチップで読者の状況を映し出します。多くは吹き出しや手描きアイコンを添えます。2〜3 グループに分割可。
+  - id: solution_declaration
+    tier: core
+    name_ja: だから〇〇 / 解決宣言
+    title: 解決宣言
+    when_to_use: 「だから X」という転換点。ここで初めて製品を主役として登場させます（早すぎてはいけません）。
+  - id: before_after
+    tier: core
+    name_ja: ビフォーアフター
+    title: ビフォーアフター
+    when_to_use: 視覚的な証拠。並列またはスライダーで、可能な限り実ユーザーを使います。肌・体感など複数グループに分割可。
+  - id: mechanism
+    tier: core
+    name_ja: なぜ効くのか / 成分解説
+    title: 仕組み / 成分の解説
+    when_to_use: 理性的な証拠——成分の分解、技術の図解、科学的根拠。信頼は細部から生まれるため密度は高め。
+  - id: how_to_use
+    tier: core
+    name_ja: 使い方 / STEP 1-4
+    title: 使い方のステップ
+    when_to_use: 使用のハードルを下げます。番号付きステップで各ステップに 1 枚の画像。size_guide / simulation などはそのバリエーション。
+  - id: media_logos
+    tier: core
+    name_ja: メディア掲載
+    title: メディア掲載
+    when_to_use: 雑誌・テレビ・ニュースなどの掲載ロゴの壁。ブランドがメディアに取り上げられたことを示します。
+  - id: expert_endorsement
+    tier: core
+    name_ja: 専門家推薦 / 監修
+    title: 専門家の推薦 / 監修
+    when_to_use: 医師・専門家のポートレート + 署名入りの推薦。肩書 + 氏名のカード。健康食品では複数名・多角度が必要なことも。
+  - id: voices
+    tier: core
+    name_ja: お客様の声 / レビュー
+    title: お客様の声
+    when_to_use: 5〜15 件の密なお客様の声（写真 + 年代 + 本文）。年代別 / 関心軸別 / 専門家で 2〜3 グループに分割。
+  - id: achievements
+    tier: core
+    name_ja: 受賞・実績 / 数字バッジ
+    title: 数字の実績バッジ
+    when_to_use: 数字の勲章——「楽天1位」「累計200万本突破」「満足度98%」。勲章・スタンプのグラフィック。
+  - id: comparison
+    tier: core
+    name_ja: 他社比較
+    title: 他社比較表
+    when_to_use: 競合との機能・価格の比較表。○×△ の記号付き。金融・保険では詳細に。
+  - id: pricing_offer
+    tier: core
+    name_ja: 通常価格 vs 定期コース
+    title: 価格・オファー
+    when_to_use: オファー表——通常価格に取り消し線、定期割引、初月特価。
+  - id: urgency
+    tier: core
+    name_ja: 期間限定 / 残り○名
+    title: 緊急性
+    when_to_use: 時間または数量の緊急性バナー。日本市場では事実に基づくソフトな緊急性を使う（例「今月入荷分残り◯◯」）。強い緊急性は慎重に。
+  - id: faq_reassurance
+    tier: core
+    name_ja: よくある質問 / 解約も簡単
+    title: FAQ + 安心
+    when_to_use: 8〜15 件の FAQ。解約 / 返金 / 副作用 / 課金を必ずカバーし、購入の不安を取り除きます。
+  - id: final_cta
+    tier: core
+    name_ja: ラストオファー / 最後のひと押し
+    title: 最終 CTA
+    when_to_use: 繰り返しの CTA + 安心の約束（返金保証 / 強制なし / 安全な決済）。mv と視覚的に呼応させて締めます。
+  - id: mid_cta
+    tier: core
+    name_ja: 中間 CTA
+    title: 中間の独立 CTA
+    when_to_use: ★日本の LP ではデータ上必須。1500〜2500px ごとに 1 つ。ブロック全体が 1 つの CTA + 3〜5 個の安心の約束 bullet で、final_cta より短い。コールドトラフィックの長尺ページで 3〜6 個。
+  - id: hero_video
+    tier: extended
+    name_ja: メイン動画
+    title: メイン動画
+    when_to_use: ファーストビューを mv の代わりに動画で見せたい場合（ブランド映像 / 製品デモ / 実景）。mv とは併用しない。動画素材があるときのみ。
+  - id: story_band
+    tier: extended
+    name_ja: ブランドストーリー / 開発秘話
+    title: ブランドストーリー
+    when_to_use: 創業者の想い / 開発の経緯 / 原料の産地ストーリーなど。情緒がコンバージョンに効くカテゴリー（化粧品 / 食品 / 伝統工芸）。多くは solution_declaration の前後に挿入。
+  - id: process_steps
+    tier: extended
+    name_ja: お申込みの流れ
+    title: お申込みの流れ
+    when_to_use: 注文 / 予約 / 配送 / サブスク登録などサービスフローの可視化（how_to_use の「製品の使い方」とは別）。SaaS / サブスク / 予約サービスで必須級。
+  - id: ingredient_detail
+    tier: extended
+    name_ja: 成分・原料の徹底解説
+    title: 成分の徹底解説
+    when_to_use: mechanism を単一成分レベルまで深掘り。成分訴求が主軸の化粧品 / 健康食品 / サプリで独立化。
+  - id: usage_scene
+    tier: extended
+    name_ja: ご利用シーン
+    title: ご利用シーン
+    when_to_use: 朝夜 / 職場・家 / 四季など複数の生活場面を並列で見せます。ライフスタイル提案型（アパレル / 家電 / 食品）。
+  - id: value_proposition
+    tier: extended
+    name_ja: 選ばれる理由 / 3 つの特長
+    title: 選ばれる理由 / 特長
+    when_to_use: 差別化の売りを 3〜5 個の chip / カードで並列提示（mechanism の原理とは別軸）。SaaS / サービスで頻出。
+  - id: data_visual
+    tier: extended
+    name_ja: データグラフ
+    title: データグラフ
+    when_to_use: 売上推移 / 成分比較 / 効果実証 / 調査結果のグラフ可視化。数字の説得力が強い商材（健康 / 教育 / SaaS / 金融）。
+  - id: safety_assurance
+    tier: extended
+    name_ja: 安心の品質保証
+    title: 品質・安全の保証
+    when_to_use: GMP / オーガニック / 無添加 / 国内製造などの品質安心訴求の独立ブロック。健康食品 / 化粧品 / 子供向け商品でほぼ必須。
+  - id: free_trial_offer
+    tier: extended
+    name_ja: 無料サンプル・体験オファー
+    title: 無料サンプル・体験
+    when_to_use: サブスク前の無料サンプル / 初月無料 / 体験版（pricing_offer とは別軸の「まず試す」）。サブスク / SaaS / サンプル送付型 D2C。
+  - id: gift_offer
+    tier: extended
+    name_ja: 限定特典 / おまけ
+    title: 限定特典
+    when_to_use: 「今だけプレゼント」「セット購入で追加」などの特典の積み上げ。独立ブロックにすると視認性が上がります。
+  - id: closing_message
+    tier: extended
+    name_ja: 代表メッセージ / 創業者の想い
+    title: 結びのメッセージ
+    when_to_use: final_cta の直前に置く、社長・開発者からの一人称メッセージ。情緒で締める日本 LP 特有の終わり方。
+  - id: interview_video
+    tier: extended
+    name_ja: インタビュー動画
+    title: インタビュー動画
+    when_to_use: voices の動画版（実顧客 / 専門家 / 著名人のインタビュー）。動画素材があり、かつ高単価・高関与の商材（美容医療 / 教育 / 不動産）。

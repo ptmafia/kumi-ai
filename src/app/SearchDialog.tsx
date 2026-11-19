@@ -32,6 +32,7 @@ import { canEdit } from "./permissions";
 import { go } from "./useRoute";
 import type { Route } from "./routes";
 import { t } from "@/lib/i18n";
+import { useModules } from "@/features/modules/useModules";
 
 const GROUP_LABEL = (g: SearchItem["group"], q: string) =>
   g === "apps"
@@ -69,8 +70,9 @@ export function SearchDialog({ open, onClose, data }: { open: boolean; onClose: 
   const query = q.trim();
   // 拼音库在第一次输入字母时才加载，加载完重算一次
   const pinyin = usePinyin(q);
+  const modules = useModules(data.workspace.id);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- pinyin 只用来触发重算
-  const local = useMemo(() => searchEverything(data, q, { role }), [data, q, role, pinyin]);
+  const local = useMemo(() => searchEverything(data, q, { role, modules }), [data, q, role, modules, pinyin]);
   useEffect(() => {
     setSessions(null);
     setFailed(false);

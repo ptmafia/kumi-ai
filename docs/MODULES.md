@@ -1,0 +1,106 @@
+# Kumi 自带模块（官方模块）：表单、落地页
+
+设计：[superpowers/specs/2026-11-18-official-modules-design.md](superpowers/specs/2026-11-18-official-modules-design.md)（§14–§16 是施工中补定的事）。
+接口逐条见 [API.md](API.md)「表单」「落地页」「Kumi 自带模块」，表见 [DATABASE.md](DATABASE.md)「官方模块的表」。
+
+## 1. 是什么
+
+官方模块是 Kumi 自带、随 Kumi 版本更新的一类能力，和工作空间自己做的**自定义应用**并列（区别见 [APPS.md](APPS.md)「官方模块与自定义应用」）。
+现在有两个：
+
+| 模块 | 资产类型 | 列表 / 新建 / 编辑 | 搭建类型与技能 |
+|---|---|---|---|
+| 落地页 | `landing_page`（默认私有） | `#/landing-pages`、`#/landing-pages/new`、`#/landing-pages/:id[/preview\|publish\|data]` | `landing_page`；`lp-generation`（照 Figma 还原时另有 `lp-figma`） |
+| 表单 | `form`（默认分享到工作空间、可编辑） | `#/forms`、`#/forms/new`、`#/forms/:id[/logic\|theme\|languages\|preview\|publish/:section\|analytics/:tab]` | `form`；`form-designer` |
+
+另有一种随落地页而来的资产 `lp_component`（组件，见 §4）。
+
+注册表 `shared/modules/registry.ts`（`OFFICIAL_MODULES`）是唯一出处：前端入口与服务端开关都读它。
+
+- **入口**：工作空间菜单「Kumi 自带」一组（带数量）、全部应用「探索」页签最上面的「Kumi 自带」、输入框「+ → 创建 → 新建落地页 / 新建表单」、⌘K（两个列表页与两种资产）、对话里直接说（意图路由进对应搭建）。
+- **开关**：「工作空间设置 → Kumi 助手」里每个模块一个开关（所有者可改，`PUT /api/modules/:id`，审计 `settings.modules`）。关掉后入口全部不出现、Agent 拿不到该模块的工具、进不了它的搭建（403 `module_disabled`）；已有资产保留，资产库里仍可见。默认都开。
+- **权限**：建、改、发布 = 编辑者以上；查看者只读（编辑器能浏览，改页面的控件锁住）；资产本身沿用资产 ACL。
+
+## 2. AI 编辑层契约
+
+编辑器右侧的 AI 面板就是一个绑定到这份资产的 **Kumi 会话**（同一套消息、卡片、模型配置、记忆与计量），不是另一套聊天。
+打开编辑器不建会话；第一次在面板里发送时 `POST /sessions` 带 `build { kind, target: { id } }` 新建，之后接着用（`GET /api/modules/:id/session`）。
+
+Agent 只能经过「读 → 出改动 → 校验 → 应用 → 可撤回」改东西（`server/modules/tools.ts`，适配器接口 `server/modules/adapter.ts`）：
+
+| 工具 | 作用 |
+|---|---|
+| `module_create { module, name, initial? }` | 建资产，会话的 `build.target` 指向它；返回 `id`、`rev`、编辑器地址 `open` |
+| `module_read { id, part? }` | 当前 `rev` 与可编辑内容。表单：整份可编辑表单（不含收集规则、事件、密钥）；落地页：区块 › 容器 › 叶子的结构摘要，可按 id 取局部 HTML |
+| `module_edit { id, baseRev, label, change }` | 一笔事务。表单的 `change` 是改好的整份表单（`repairForm` 补缺省、保住老题 key 与选项 value、清掉坏逻辑）；落地页的 `change` 是 v4 `ops[]`（服务端 lp-editor-core + jsdom 先在克隆文档上补 `data-pt-id`、过护栏与校验，任一条失败整笔不生效）。`baseRev` 过期拒收（`stale_rev`） |
+| `module_undo { id }` | 撤回本会话最近一笔 AI 修订；之后有人手改过就拒绝 |
+| `module_publish { id, action }` | 发布 / 暂停 / 恢复：一律出确认卡（地址、改了什么、阻止项），有阻止项时直接拒绝 |
+| `module_stats { id, period? }` | 程序算好的数（表单：份数、完成率、漏斗、逐题分布；落地页：打开 / 点击 / 提交按天），Agent 只转述 |
+| `figma_read`、`lp_component_save` | 只在落地页搭建里：读 Figma 设计稿（导出的图存进媒体库）；把一段 html / css / js 存成组件资产 |
+
+和打开着的编辑器同步：服务端草稿是唯一真相，`draftRev` 是乐观锁。编辑器手改防抖自动保存（`PUT …/draft { baseRev }`，冲突 409 后重载）；
+每应用一笔服务端发运行事件 `module_edited { assetId, module, rev, baseRev, label, ops? | form? }`，编辑器落地页用同一组 op 应用、表单直接换草稿，
+rev 跳号或应用被拒就整份重载。修订记在 `module_revisions`（每个资产最近 50 条）。AI 一轮进行中编辑器处于 AI 锁定，只能看、能停止；⌘Z 撤编辑器自己的历史（含 AI 应用的那一步）。
+
+新增一个模块：实现 `ModuleAdapter` 并 `registerModuleAdapter`、在注册表加一项、加资产类型与搭建类型（照 `form` / `landing_page` 的提交）。
+
+## 3. 表单
+
+搬自 survey-form（同步到 1.21.2，Ptengine 宿主相关的三项除外，见设计 §15）：15 种题型、多步骤、显示条件与跳转、答案引用与选项继承、多结束页、外观主题、
+7 种语言（含阿拉伯语 RTL）与 AI 翻译、预览链接、版本 / 回滚 / 暂停、公开链接 + 二维码、网页内嵌、弹窗、手动触发、提交接口 + 密钥 + 测试提交、
+答卷转发、自定义事件、收集规则、分析（概览、漏斗、逐题、筛选、单份答卷、导出 CSV / XLSX / JSON）、AI 报告、导入 JSON、推送到 Shopify（用工作空间已有的 Shopify 集成）。
+
+- 填写端 runtime 源码在 `server/forms/runtime/src/`，`npm run build:form-runtime` 打成 `server/forms/runtime.generated.ts`（`npm run build` 会先做这一步）。
+- **答卷进本体**（「答卷去哪」两个开关，默认开）：表单发布时确保原生类型「表单答卷」(`form_response`)、「线索」(`lead`，有邮箱 / 电话题时)。
+  发布人能发布公共本体就直接发布，否则进本体草稿。「线索」含联系方式，要**工作空间所有者在本体页「待处理」里点「同意保存」**后才能发布；
+  非所有者看到的是「请所有者同意」与「撤回」。类型发布前只存答卷，之后下一次提交或打开分析页时补写（最多 500 份，幂等）。
+- 自定义事件只在表单内嵌或弹窗放到用户自己网站上时派发（`kumi-form:*` CustomEvent、`dataLayer`、页面上有 `ptengine.track` 时也调）；Kumi 托管的链接页不派发。
+
+## 4. 落地页与组件
+
+编辑器是 `@ptengine/lp-editor` 1.0.1（v4 格式，源与成品分开）+ Kumi 宿主：双帧画布、图层、插入、浮动工具条、富文本、样式 / 动画 / 动作 / 设置面板、预览帧、页面检查、版本。
+新建三条路进同一个编辑器：一句话（Agent 先出结构确认，再逐块生成）、照 Figma 还原、空白页。
+
+- **成品一律服务端编译**（lp-editor-core + jsdom 的 `exportDocument`，启动后第一次用到时跑包内 golden 自检，不一致 503 `lp_core_mismatch`）；版本只在「存为版本」与发布时生成，留最近 50 个，发布过的不淘汰。
+- **图片**：上传、粘贴、Figma 导出、贴外链图片地址都先存进 `module_media`，编辑器里用同源地址 `/api/landing-pages/:id/media/<sha>.<ext>`（登录可见），发布时改写成 `img/<sha>.<ext>` 随页面发出。主应用 CSP 不放宽（画布是 srcdoc 帧，继承主应用的 img-src）。
+- **组件是资产**（设计 §16）：资产类型 `lp_component`，内容是 v4 库组件目录项（html / css / js / 设置项）。编辑器左栏「组件 → 把选中的保存到组件库」或 Agent 的 `lp_component_save` 存；
+  别的页面从「组件 → 组件库」插入（源里只有壳，渲染时交付目录项）。引用记在 `landing_page_components`，组件详情显示「被哪些落地页使用」；
+  编译成品时组件按当时内容展开（之后改组件不影响已发布页面，重新发布才更新）；引用了看不到或已删除的组件 `COMPONENT_MISSING` 阻止发布。
+  内置组件「Kumi 表单」：设置项是一份表单，发布时换成 `/f/embed.js` 挂载的内嵌表单（表单没发布 `FORM_NOT_PUBLISHED` 阻止发布）。
+- **数据**：成品里注入数据信标（只在发布产物里），打开、带埋点名的点击、Kumi 表单提交 → `POST /api/public/landing-pages/:id/events`，按工作空间时区按天聚合进 `landing_page_stats`，节流写进本体「落地页每日数据」。
+- **本体**：发布后确保原生类型「落地页」(`landing_page`)、「落地页每日数据」(`landing_page_daily_stats`) 并写对象；本体里已有带落地页地址的广告对象时，发布页显示「广告落地页匹配：已对上」。
+- **其他出口**：下载 ZIP 自托管（带信标）、复制成品到资产库（成为页面资产，不带信标）。
+
+## 5. 公开端与安全边界
+
+所有匿名路由集中在 `server/modules/public-router.ts`，白名单路径；`/api/public/*` 在 CSRF 检查（`ensureOrigin`）之前分派，`/f/*`、`/s/*` 由 `server/index.ts` 在交给前端之前分派。
+
+| 路径 | 内容 | 防护 |
+|---|---|---|
+| `GET /f/:code` | 表单填写页（发布版定义） | `noindex`、严格 CSP、`nosniff`，不读不发 Cookie |
+| `GET /f/p/:token` | 预览页（草稿，提交不保存） | 同上；令牌可重置 |
+| `GET /f/embed.js` | 内嵌 / 弹窗脚本 | 静态脚本 |
+| `POST /api/public/forms/:code/responses` | 提交答卷（分步提交同一 `responseId` 覆盖） | 自带 CORS（来源白名单为空时 `*`，永不带凭据）；浏览器请求按「允许的来源域名」放行；没有 Origin 的调用要 `x-submit-key`；按 IP 每分钟 600 个请求 / 60 份提交、每表单每分钟 1,200 份、每 IP 每天 500 次分步更新；正文 ≤ 256KB；答案按定义校验与截断 |
+| `GET /s/:slug/`、`/s/:slug/img/:file` | Kumi 托管的落地页 | 不发 noindex、不设 X-Frame-Options（允许嵌入）；CSP 带 sandbox 与脚本哈希（只放行平台自己的信标与表单嵌入） |
+| `POST /api/public/landing-pages/:id/events` | 落地页数据信标 | CORS `*`、不带凭据；只收已发布页面；按 IP + 页面每分钟 120 次、每页每分钟 20,000 次；正文 ≤ 4KB；`key` 只收线上那一版的埋点白名单 |
+
+匿名请求只能写答卷、读已发布定义与成品；用户内容进 HTML 前转义；落地页成品已过 core 护栏（无脚本、无事件属性），组件脚本只在发布页与画布的组件沙箱里运行。
+答卷转发地址与请求头、Shopify 推送配置都不下发给填写者。
+
+## 6. 托管：边缘还是 Kumi
+
+| | 表单 | 落地页 |
+|---|---|---|
+| 平台配齐应用发布（`CF_ACCOUNT_ID`、`CF_API_TOKEN`、`CF_PUBLISH_NAMESPACE`、`CF_PUBLISH_URL_TEMPLATE`）且工作空间开了「应用发布」 | 仍由 Kumi 提供 `/f/<code>`（填写页要实时读收集状态，提交本来就回 Kumi） | 发到边缘：脚本 `lp-<slug>`，`index.html` + `img/*` |
+| 没开通 | `/f/<code>` | Kumi 托管 `/s/<slug>/` |
+
+发布页写明实际地址与托管方式。改地址 = 发到新地址、旧地址下线；下线、进回收站同样把边缘副本撤掉（平台关了应用发布时撤不掉，503 `lp_takedown_unavailable`，下线 / 回收 / 删除都不继续）。
+
+## 7. 运维要点
+
+- **`KUMI_PUBLIC_URL`**：表单公开链接、提交接口、预览链接、Kumi 托管的落地页地址都用它拼；生产必须设成正式地址（没设时按请求的 Host 拼，只适合本机）。
+- **应用发布的四个变量**（见上表与 [APPS.md](APPS.md)「运维要点」）：配齐后落地页才发到边缘。
+- **限流与计数在进程内**（`ExpiringMap`：提交、信标、外链图片失败缓存、Figma 读取），多实例时实际上限是「每实例 × 实例数」，见 [LAUNCH-CHECKLIST.md](LAUNCH-CHECKLIST.md)。
+- **后台任务**：`form_shopify`（推送到 Shopify，失败按 1 / 4 / 16 / 64 分钟退避、最多 5 次）。
+- 本模块没有新增环境变量。
+- 走查：`npm run build && node --import tsx scripts/modules-walkthrough.mjs`（不接模型，两个模块的首次使用旅程逐屏截图）。一句话新建、编辑器里 AI 改、对话里「发布吧」走确认卡由真实模型复测覆盖。

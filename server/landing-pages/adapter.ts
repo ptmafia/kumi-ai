@@ -1,0 +1,158 @@
+/**
+ * 落地页的 AI 编辑层适配器（server/modules/adapter.ts 的契约；设计 §6.2、§6.3、§14-1）。
+ * - read：源的结构摘要（区块 › 容器 › 叶子：data-pt-id、标签、类型、名字、文字开头、class 开头几个）；part = 某个 data-pt-id 取它的完整 HTML，part = theme 取主题块。
+ * - applyChange：change = EditOp 数组（或 { ops }）。golden 自检不过 503；外链图片先存进媒体库并改写地址；ops.ts 补 id、护栏、校验，任一条不过整笔不生效（400 invalid_ops）。
+ *   推给编辑器的是补好 id、改好图片地址的 ops（编辑器 aiApplyBlock 应用同一组，字节一致）。
+ * - restore（撤回）推整份源，编辑器整份换上。
+ * - publish：publish 发布草稿 / pause 下线 / resume 重新发布最近一次发布的版本。确认卡给将发布的地址、托管方式、版本说明与阻止项。
+ * 模块加载时注册；server/modules/tools.ts 静态 import 这个文件。
+ */
+import { fail } from "../store";
+import { publicBaseUrl } from "../oauth.ts";
+import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
+import { registerModuleAdapter, staleRev, type ModuleAdapter } from "../modules/adapter.ts";
+import { core, requireGolden } from "./core.ts";
+import { applyOps, opCounts } from "./ops.ts";
+import { blockerText, blockingRules, compileFor, mediaShasOf, pageIssues } from "./compile.ts";
+import { createPage, loadPage, plannedHost, writeDraft } from "./service.ts";
+
+const userLocale = async (userId: string): Promise<Locale> => (await import("../forms/service.ts")).userLocale(userId);
+
+type Node = { id: string; tag: string; type?: string; name?: string; text?: string; classes?: string; children?: Node[] };
+const MAX_NODES = 600;
+
+/** 结构摘要：body 下逐层，最多 MAX_NODES 个节点 */
+export function outlineOf(source: string): { lang: string | null; theme: string; sections: Node[]; truncated: boolean } {
+  const doc = core.parse(source);
+  let n = 0;
+  let truncated = false;
+  const walk = (el: Element): Node | null => {
+    const id = el.getAttribute("data-pt-id");
+    if (!id) return null;
+    if (++n > MAX_NODES) {
+      truncated = true;
+      return null;
+    }
+    const node: Node = { id, tag: el.tagName.toLowerCase() };
+    const type = el.getAttribute("data-pt-type");
+    if (type) node.type = type;
+    const name = el.getAttribute("data-pt-name");
+    if (name) node.name = name;
+    const cls = (el.getAttribute("class") ?? "").split(/\s+/).filter(Boolean);
+    if (cls.length) node.classes = cls.slice(0, 8).join(" ") + (cls.length > 8 ? " …" : "");
+    const kids: Node[] = [];
+    for (const c of Array.from(el.querySelectorAll(":scope [data-pt-id]")).filter((x) => x.parentElement?.closest("[data-pt-id]") === el)) {
+      const k = walk(c);
+      if (k) kids.push(k);
+    }
+    if (kids.length) node.children = kids;
+    else {
+      const text = (el.textContent ?? "").replace(/\s+/g, " ").trim();
+      if (text) node.text = text.length > 80 ? text.slice(0, 80) + "…" : text;
+      const src = el.querySelector("img")?.getAttribute("src");
+      if (src) node.text = `${node.text ? node.text + " " : ""}[img ${src.slice(0, 120)}]`;
+    }
+    return node;
+  };
+  const sections: Node[] = [];
+  for (const s of Array.from(doc.body.children)) {
+    const x = walk(s);
+    if (x) sections.push(x);
+  }
+  return { lang: doc.documentElement.getAttribute("lang"), theme: doc.querySelector('style[data-pt-id="theme"]')?.textContent ?? "", sections, truncated };
+}
+
+function opsSummary(ui: Locale, ops: Parameters<typeof opCounts>[0]): string[] {
+  const c = opCounts(ops);
+  const out: string[] = [];
+  if (c.insert) out.push(translate(ui, msg("新增 {n} 处"), { n: c.insert }));
+  if (c.replace) out.push(translate(ui, msg("替换 {n} 处"), { n: c.replace }));
+  if (c.set) out.push(translate(ui, msg("修改 {n} 处"), { n: c.set }));
+  if (c.move) out.push(translate(ui, msg("移动 {n} 处"), { n: c.move }));
+  if (c.delete) out.push(translate(ui, msg("删除 {n} 处"), { n: c.delete }));
+  return out;
+}
+
+export const landingPageAdapter: ModuleAdapter<unknown> = {
+  id: "landing_page",
+
+  async create(ctx, input) {
+    const ui = await userLocale(ctx.userId);
+    return createPage(ctx, { name: input.name, ...(typeof input.initial === "string" && input.initial.trim() ? { source: input.initial } : {}) }, ui);
+  },
+
+  async read(ctx, id, q) {
+    const { row } = await loadPage(ctx, id);
+    const part = q?.part?.trim();
+    if (!part) return { rev: row.draftRev, content: outlineOf(row.draft) };
+    const doc = core.parse(row.draft);
+    if (part === "theme") return { rev: row.draftRev, content: { theme: doc.querySelector('style[data-pt-id="theme"]')?.textContent ?? "" } };
+    const el = core.guards.findById(doc, part);
+    if (!el) fail(404, "页面里没有 data-pt-id 为「{id}」的元素", { id: part.slice(0, 80) }, { code: "part_not_found" });
+    return { rev: row.draftRev, content: { id: part, html: core.serialize(el!) } };
+  },
+
+  async applyChange(ctx, id, baseRev, change) {
+    await requireGolden();
+    const { row } = await loadPage(ctx, id, "edit");
+    if (row.draftRev !== baseRev) staleRev(row.draftRev);
+    const raw = Array.isArray(change) ? change : change && typeof change === "object" ? (change as { ops?: unknown }).ops : undefined;
+    const { localizeOps } = await import("./media.ts");
+    const r = applyOps(row.draft, await localizeOps(ctx, row.id, raw, row.draft));
+    if (!r.ok)
+      fail(400, "这笔改动没有生效：第 {n} 步没通过校验（{code}），整笔都没有改", { n: r.index + 1, code: r.code }, { code: "invalid_ops", details: { index: r.index, rule: r.code, ...(r.ptId ? { ptId: r.ptId } : {}), ...(r.params ? { params: r.params } : {}) } });
+    const rev = await writeDraft(ctx, row.id, baseRev, r.source);
+    const ui = await userLocale(ctx.userId);
+    const summary = opsSummary(ui, r.ops);
+    return { rev, summary: summary.length ? summary : [translate(ui, "没有变化")], event: { ops: r.ops } };
+  },
+
+  async snapshot(ctx, id) {
+    const { row } = await loadPage(ctx, id);
+    return { rev: row.draftRev, snapshot: row.draft };
+  },
+
+  async restore(ctx, id, snapshot, baseRev) {
+    const { row } = await loadPage(ctx, id, "edit");
+    if (row.draftRev !== baseRev) staleRev(row.draftRev);
+    const rev = await writeDraft(ctx, row.id, baseRev, snapshot);
+    return { rev, event: { source: snapshot } };
+  },
+
+  async publish(ctx, id, action, note) {
+    const ui = await userLocale(ctx.userId);
+    const P = await import("./publish.ts");
+    if (action === "pause") {
+      await P.unpublishPage(ctx, id, ui);
+      return { status: "draft" };
+    }
+    const r = action === "resume" ? await P.republishLast(ctx, id, ui) : await P.publishPage(ctx, id, { ...(note ? { note } : {}) }, ui);
+    return { url: r.url, version: r.version, status: "published" };
+  },
+
+  async publishPreview(ctx, id, action) {
+    const { row } = await loadPage(ctx, id, "edit");
+    const ui = await userLocale(ctx.userId);
+    const planned = await plannedHost(ctx, row.slug, publicBaseUrl());
+    const hostLine = translate(ui, planned.host === "edge" ? msg("发布到工作空间的应用发布地址") : msg("由 Kumi 托管"));
+    if (action === "pause") {
+      if (!row.publishedVersion) return { summary: [], blocking: [translate(ui, msg("落地页还没有发布"))] };
+      return { url: row.publishedUrl ?? undefined, summary: [translate(ui, msg("下线后这个地址就打不开了，随时可以重新发布"))], blocking: [] };
+    }
+    if (action === "resume") {
+      if (row.publishedVersion) return { url: row.publishedUrl ?? undefined, summary: [], blocking: [translate(ui, msg("落地页已经在线上了"))] };
+      return { url: planned.url, summary: [hostLine, translate(ui, msg("重新发布最近一次发布的版本"))], blocking: [] };
+    }
+    const c = await compileFor(ctx, row.draft);
+    const rules = blockingRules([...c.issues, ...pageIssues(row.draft, row.id, await mediaShasOf(ctx.workspaceId, row.id))]);
+    const summary = [hostLine, row.publishedVersion ? translate(ui, msg("把现在的草稿存成新版本并替换线上的第 {version} 版"), { version: row.publishedVersion }) : translate(ui, msg("首次发布：把现在的草稿存成第一个线上版本"))];
+    return { url: planned.url, summary, blocking: rules.map((r) => blockerText(ui, r)) };
+  },
+
+  async stats(ctx, id, period) {
+    const { pageStats } = await import("./exports.ts");
+    return pageStats(ctx, id, period ?? {});
+  },
+};
+
+registerModuleAdapter(landingPageAdapter);

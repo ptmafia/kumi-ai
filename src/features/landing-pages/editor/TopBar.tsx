@@ -1,0 +1,141 @@
+import { ArrowLeft, BarChart3, ClipboardCheck, Eye, History, Monitor, PanelRight, PencilLine, Redo2, Send, Smartphone, TriangleAlert, Undo2 } from "lucide-react";
+import type { Device, LpEditorHandle } from "@ptengine/lp-editor";
+import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
+import { t } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
+import type { DraftStatus } from "@/features/modules/draftMachine";
+import { saveText } from "@/features/forms/editor/EditorTopBar";
+import { InsertMenu, type MediaKind } from "./InsertMenu";
+import { PreviewFramesButton } from "./PreviewFrames";
+
+/**
+ * 落地页编辑器顶栏（静态稿 06）：← 落地页、名称、保存状态、阻止发布计数、撤销 / 重做、插入组、PC / 手机（焦点帧）、＋ 画布、
+ * 页面检查、预览、版本、数据、发布…、AI 面板开关（窄时）。宽度不够时（compact）插入组收成一个菜单，次要按钮只留图标。
+ */
+export function TopBar(p: {
+  name: string;
+  handle: LpEditorHandle | null;
+  status: DraftStatus;
+  saveError: string | null;
+  showSave: boolean;
+  blocking: number;
+  canUndo: boolean;
+  canRedo: boolean;
+  editable: boolean;
+  preview: boolean;
+  compact: boolean;
+  previewFrames: number[];
+  onMedia: (kind: MediaKind) => void;
+  onBack: () => void;
+  onCheck: () => void;
+  onPreview: () => void;
+  onVersions: () => void;
+  onPublish: () => void;
+  onData: () => void;
+  canPublish: boolean;
+  aiToggle?: { open: boolean; onToggle: () => void };
+}) {
+  const s = saveText(p.status, p.saveError);
+  const focus: Device | null = p.handle?.focusFrame() ?? null;
+  const icon = p.compact ? "icon-sm" : "sm";
+  return (
+    <header data-slot="page-bar" aria-label={t("落地页编辑器")} className="flex h-12 shrink-0 items-center gap-2 border-b border-divider bg-surface px-3" data-lp-topbar>
+      <Button variant="ghost" size={icon} aria-label={t("返回落地页列表")} onClick={p.onBack}>
+        <ArrowLeft />
+        {!p.compact && t("落地页")}
+      </Button>
+      <h1 className="m-0 max-w-[220px] min-w-0 shrink truncate text-ui font-medium text-ink" title={p.name}>
+        {p.name}
+      </h1>
+      {p.showSave && (
+        <span
+          role="status"
+          data-save-status={p.status}
+          className={cn("flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-micro", s.tone === "warn" ? "bg-warn-bg text-warn-fg" : "bg-surface-2 text-ink-3")}
+        >
+          {s.tone === "busy" && <Spinner className="size-3" />}
+          {p.compact && s.tone === "ok" ? t("已保存") : s.text}
+        </span>
+      )}
+      {p.blocking > 0 && (
+        <button
+          type="button"
+          onClick={p.onCheck}
+          data-lp-blocking={p.blocking}
+          className="relative hit-area flex shrink-0 items-center gap-1 rounded-full bg-warn-bg px-2 py-0.5 text-micro text-warn-fg outline-none transition-colors duration-fast hover:bg-warn-bg/80 focus-visible:shadow-focus"
+        >
+          <TriangleAlert aria-hidden className="size-3" />
+          {t("{n} 项阻止发布", { n: p.blocking })}
+        </button>
+      )}
+      {!p.preview && (
+        <>
+          <div className="ml-1 flex shrink-0 items-center">
+            <Button variant="ghost" size="icon-sm" aria-label={t("撤销（⌘Z）")} title={t("撤销（⌘Z）")} disabled={!p.canUndo} onClick={() => p.handle?.undo()} data-lp-undo>
+              <Undo2 />
+            </Button>
+            <Button variant="ghost" size="icon-sm" aria-label={t("重做（⇧⌘Z）")} title={t("重做（⇧⌘Z）")} disabled={!p.canRedo} onClick={() => p.handle?.redo()} data-lp-redo>
+              <Redo2 />
+            </Button>
+          </div>
+          <InsertMenu handle={p.handle} disabled={!p.editable} compact={p.compact} onMedia={p.onMedia} />
+        </>
+      )}
+      <div className="min-w-0 flex-1" />
+      {!p.preview && p.handle && (
+        <div className="flex shrink-0 items-center gap-1">
+          <div role="radiogroup" aria-label={t("在哪一端改")} className="inline-flex shrink-0 rounded-md bg-surface-2 p-0.5">
+            {(["pc", "mobile"] as const).map((d) => (
+              <button
+                key={d}
+                type="button"
+                role="radio"
+                aria-checked={focus === d}
+                title={d === "pc" ? t("改 PC 端（1920）：两端没分开的样式两端一起变") : t("改手机端（375）：两端没分开的样式两端一起变")}
+                onClick={() => p.handle?.setFocusFrame(d)}
+                data-lp-focus={d}
+                className={cn(
+                  "relative hit-area flex items-center gap-1 rounded-xs px-2 py-0.5 text-caption text-ink-3 outline-none transition-colors duration-fast hover:text-ink focus-visible:shadow-focus",
+                  focus === d && "bg-surface font-medium text-ink",
+                )}
+              >
+                {d === "pc" ? <Monitor aria-hidden className="size-3.5" /> : <Smartphone aria-hidden className="size-3.5" />}
+                {!p.compact && (d === "pc" ? "PC 1920" : t("手机 375"))}
+              </button>
+            ))}
+          </div>
+          <PreviewFramesButton handle={p.handle} widths={p.previewFrames} compact={p.compact} />
+        </div>
+      )}
+      {!p.preview && (
+        <Button variant="secondary" size={icon} aria-label={t("页面检查")} title={t("页面检查")} onClick={p.onCheck} data-lp-check>
+          <ClipboardCheck />
+          {!p.compact && t("页面检查")}
+        </Button>
+      )}
+      <Button variant={p.preview ? "primary" : "secondary"} size={icon} aria-label={p.preview ? t("回到编辑") : t("预览")} onClick={p.onPreview} data-lp-preview>
+        {p.preview ? <PencilLine /> : <Eye />}
+        {!p.compact && (p.preview ? t("回到编辑") : t("预览"))}
+      </Button>
+      <Button variant="secondary" size={icon} aria-label={t("版本")} title={t("版本")} onClick={p.onVersions} data-lp-versions>
+        <History />
+        {!p.compact && t("版本")}
+      </Button>
+      <Button variant="secondary" size={icon} aria-label={t("数据")} title={t("数据")} onClick={p.onData} data-lp-data>
+        <BarChart3 />
+        {!p.compact && t("数据")}
+      </Button>
+      <Button variant={p.canPublish ? "primary" : "secondary"} size="sm" onClick={p.onPublish} data-lp-publish>
+        <Send />
+        {p.canPublish ? t("发布…") : t("发布与分享")}
+      </Button>
+      {p.aiToggle && !p.preview && (
+        <Button variant={p.aiToggle.open ? "primary" : "secondary"} size="sm" aria-pressed={p.aiToggle.open} onClick={p.aiToggle.onToggle} data-lp-ai-toggle>
+          <PanelRight />
+          {t("AI")}
+        </Button>
+      )}
+    </header>
+  );
+}

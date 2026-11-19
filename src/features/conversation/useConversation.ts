@@ -13,6 +13,8 @@ import { toast } from "sonner";
 import { api, apiFetch, del, patch, post, workspaceId } from "@/api";
 import { learnPrefix } from "@/features/learn/model";
 import { buildChip, buildIntentHint, buildOptionsFor } from "@/features/home/kumiBuild";
+import { enabledModuleIds } from "@/features/modules/entries";
+import { useModules } from "@/features/modules/useModules";
 import { useBuildGate } from "@/features/home/useBuildGate";
 import { freshBuild, staleBuild } from "./buildBadge";
 import type { AttachmentRef } from "../../../shared/attachments";
@@ -236,6 +238,8 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   const [learnOn, setLearnOn] = useState(false);
   /** 选「做应用」先查前置条件（与应用页「新建应用」同一个说明对话框） */
   const buildGate = useBuildGate(buildOptionsFor(data.workspace.role).some((o) => o.id === "app"));
+  /** 开着的 Kumi 自带模块：「+ → 创建」里的落地页 / 表单 */
+  const modulesOn = enabledModuleIds(useModules(data.workspace.id));
   /** 刚才的发送被 402 credits_exhausted 拒绝（CreditsBar） */
   const [creditsRejected, setCreditsRejected] = useState(false);
   /** 发一条输入：opts.command 是解析好的 / 技能或模板（与引用、附件可以同用），reasoningLevel 是这一条的推理深度 */
@@ -906,7 +910,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     build:
       kumiSession && !responderAgent && canEdit
         ? {
-            options: buildOptionsFor(data.workspace.role).filter((o) => !(detail?.session.build?.active && detail.session.build.kind === o.id)),
+            options: buildOptionsFor(data.workspace.role, modulesOn).filter((o) => !(detail?.session.build?.active && detail.session.build.kind === o.id)),
             value: buildChoice,
             onChange: (id: string | null) => (id ? buildGate.gate(id as SessionBuildKind, () => setBuildChoice(id as SessionBuildKind)) : setBuildChoice(null)),
             ...(buildChoice ? { chip: buildChip({ kind: buildChoice }) } : {}),

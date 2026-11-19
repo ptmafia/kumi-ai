@@ -42,12 +42,18 @@ const AutomationsPage = page(() => import("@/features/automations/AutomationsPag
 const DecisionsPage = page(() => import("@/features/decisions/DecisionsPage"), "DecisionsPage");
 const AutomationDetailPage = page(() => import("@/features/automations/AutomationDetailPage"), "AutomationDetailPage");
 const LinkLandingPage = page(() => import("./LinkLandingPage"), "LinkLandingPage");
+const FormsListPage = page(() => import("@/features/forms/FormsListPage"), "FormsListPage");
+const FormNewPage = page(() => import("@/features/forms/FormNewPage"), "FormNewPage");
+const FormEditorPage = page(() => import("@/features/forms/editor/FormEditorPage"), "FormEditorPage");
+const LandingPageEditorPage = page(() => import("@/features/landing-pages/editor/LandingPageEditorPage"), "LandingPageEditorPage");
+const LandingPagesListPage = page(() => import("@/features/landing-pages/LandingPagesListPage"), "LandingPagesListPage");
+const LandingPageNewPage = page(() => import("@/features/landing-pages/LandingPageNewPage"), "LandingPageNewPage");
+const LandingPageOutside = page(() => import("@/features/landing-pages/LandingPageOutside"), "LandingPageOutside");
 import type { Route } from "./routes";
 import { canEdit } from "./permissions";
 import { AskKumiCreateRedirect } from "./AskKumiCreateRedirect";
 import { AskPrefillRedirect } from "./AskPrefillRedirect";
 import { isKumiAgentId, KumiSettingsRedirect } from "./KumiSettingsRedirect";
-
 /** 页面分块下载中：居中一个转圈（通常一闪而过） */
 function PageLoading() {
   return (
@@ -102,7 +108,7 @@ function RouteSwitch({
     case "settings":
       return <SettingsPage key={ws} tab={route.tab} add={route.add} quality={route.quality} focus={route.focus} data={data} refresh={refresh} />;
     case "apps":
-      return <ExplorePage key={ws} tab={route.tab} refresh={refresh} role={data.workspace.role} />;
+      return <ExplorePage key={ws} tab={route.tab} refresh={refresh} role={data.workspace.role} workspaceId={ws} />;
     case "app":
       return <AppPage key={`${ws}/${route.ref}`} appRef={route.ref} refresh={refresh} isPlatformAdmin={!!data.isPlatformAdmin} canEditWorkspace={canEdit(data.workspace.role)} />;
     case "appSettings":
@@ -134,6 +140,20 @@ function RouteSwitch({
       return <DecisionsPage key={ws} data={data} />;
     case "automation":
       return <AutomationDetailPage key={route.id} id={route.id} refresh={refresh} />;
+    case "forms":
+      return <FormsListPage key={ws} data={data} />;
+    case "formNew":
+      return <FormNewPage key={ws} data={data} />;
+    case "formEdit":
+      return <FormEditorPage key={`${ws}/${route.id}`} id={route.id} tab={route.tab} section={route.section} data={data} refresh={refresh} />;
+    case "landingPageEdit":
+      // 编辑器与预览；发布与数据是另一组页面（顶栏「发布 | 数据」）
+      if (route.tab === "publish" || route.tab === "data") return <LandingPageOutside key={`${ws}/${route.id}`} id={route.id} tab={route.tab} data={data} />;
+      return <LandingPageEditorPage key={`${ws}/${route.id}`} id={route.id} tab={route.tab} data={data} refresh={refresh} />;
+    case "landingPages":
+      return <LandingPagesListPage key={ws} data={data} />;
+    case "landingPageNew":
+      return <LandingPageNewPage key={ws} data={data} />;
     case "link":
       return <LinkLandingPage key={route.token} token={route.token} data={data} refresh={refresh} />;
   }

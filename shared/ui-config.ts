@@ -11,7 +11,8 @@
 import { z } from "zod";
 import { TODAY_KINDS, type TodayKind } from "./today.ts";
 
-export const UI_NAV_KEYS = ["ontology", "assets", "automations", "connections"] as const;
+// landingPages / forms：Kumi 自带模块的列表页（src/app/sidebarNav.ts moduleNav；模块在工作空间设置里关掉时提到侧栏的也不显示）
+export const UI_NAV_KEYS = ["ontology", "assets", "automations", "connections", "landingPages", "forms"] as const;
 export type UiNavKey = (typeof UI_NAV_KEYS)[number];
 export const UI_PROMOTED_MAX = 6;
 /** 应用引用（shared/types.ts AppRef：本空间的应用 `res:<资产 id>`、商店应用 `store:<id>`） */

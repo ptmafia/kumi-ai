@@ -24,7 +24,7 @@ const ALWAYS_CONFIRM = "界面改动要先看前后对比再确认";
 const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
 const zh = (e: unknown) => (e instanceof ApiError ? translate("zh", e.source, e.params as never) : e instanceof Error ? e.message : String(e));
 
-const NAV_NAME: Record<(typeof UI_NAV_KEYS)[number], string> = { ontology: "本体", assets: "资产库", automations: "自动化", connections: "连接与能力" };
+const NAV_NAME: Record<(typeof UI_NAV_KEYS)[number], string> = { ontology: "本体", assets: "资产库", automations: "自动化", connections: "连接与能力", landingPages: "落地页", forms: "表单" };
 
 const changeSchema = Type.Object({
   op: Type.Union([Type.Literal("add"), Type.Literal("remove"), Type.Literal("move")], { description: "add 加上 / remove 去掉 / move 调位置" }),

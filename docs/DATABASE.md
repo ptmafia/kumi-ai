@@ -173,6 +173,30 @@ esbuild 打包，glob 在打包后找不到迁移文件）。`synchronize` 在�
 备份失败会直接抛错拒绝迁移，不会在没有备份的前提下改库。同一个迁移重试时目标文件相同，按上面的方式原子替换。
 备份文件不会自动清理，确认升级无误后可以自行删除。
 
+### 从 sqlite 迁到本地 pg
+
+`scripts/sqlite-to-pg.mjs` 把一个 sqlite 库整库拷进一个**空的** pg 库：目标库任何业务表有数据就拒绝；先用 Kumi 自己的迁移建表
+（`initDb()`，与正常启动同一条路径），再把两边都有的表逐表拷贝（每表一个事务、加载期间 `session_replication_role = replica` 关掉外键触发器，
+按 pg 列类型转换：`0/1` → boolean，整数按 BigInt 读不丢精度，JSON / 正文原样文本，主键原样保留），然后把自增序列
+（`events.id`、`audit.seq`、`messages.seq`、`onto_object_versions.id`）对齐到 `max + 1`，最后逐表核对行数，不一致或有 pg 里缺的表 / 列就以非零退出。
+源库只读打开。需要超级用户（关外键触发器），本地 Docker 的 `postgres` 用户即可。450 MB、21.7 万行的库约 30 秒。
+
+```bash
+# 1. 停掉正在用这个 sqlite 的服务（停机后再拷，切换期间不会有新写入丢掉）
+# 2. 建一个新的空库（不要用测试库 kumi，测试会清空它）
+docker exec pi-studio-pg psql -U postgres -c "CREATE DATABASE kumi_local"
+# 3. 拷贝
+node --import tsx scripts/sqlite-to-pg.mjs --from data/kumi.sqlite \
+  --to postgres://postgres:postgres@127.0.0.1:5433/kumi_local
+# 4. .env 里加上（DATA_DIR 不变：密钥、文件资产、上传仍在 ./data）
+DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5433/kumi_local
+# 5. 重新启动服务
+```
+
+服务还在运行时只能拷在线备份：`sqlite3 data/kumi.sqlite ".backup /tmp/kumi-copy.sqlite"` 再 `--from /tmp/kumi-copy.sqlite`（备份之后的写入不在里面，适合试跑）。
+
+回滚：把 `.env` 里的 `DATABASE_URL` 注释掉再重启，就回到 `data/kumi.sqlite`——脚本不改 sqlite 文件；但切到 pg 之后产生的数据只在 pg 里，不会回到 sqlite。
+
 ## 3. 并发与锁语义
 
 - **sqlite**：全部数据库访问在进程内串行化（`better-sqlite3` 只有一个连接 / 一个

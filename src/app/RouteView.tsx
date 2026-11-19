@@ -46,26 +46,14 @@ const FormsListPage = page(() => import("@/features/forms/FormsListPage"), "Form
 const FormNewPage = page(() => import("@/features/forms/FormNewPage"), "FormNewPage");
 const FormEditorPage = page(() => import("@/features/forms/editor/FormEditorPage"), "FormEditorPage");
 const LandingPageEditorPage = page(() => import("@/features/landing-pages/editor/LandingPageEditorPage"), "LandingPageEditorPage");
+const LandingPagesListPage = page(() => import("@/features/landing-pages/LandingPagesListPage"), "LandingPagesListPage");
+const LandingPageNewPage = page(() => import("@/features/landing-pages/LandingPageNewPage"), "LandingPageNewPage");
+const LandingPageOutside = page(() => import("@/features/landing-pages/LandingPageOutside"), "LandingPageOutside");
 import type { Route } from "./routes";
 import { canEdit } from "./permissions";
 import { AskKumiCreateRedirect } from "./AskKumiCreateRedirect";
 import { AskPrefillRedirect } from "./AskPrefillRedirect";
 import { isKumiAgentId, KumiSettingsRedirect } from "./KumiSettingsRedirect";
-import { PageHeader } from "@/components/PageHeader";
-import { EmptyState } from "@/components/EmptyState";
-import { ClipboardList, LayoutPanelTop } from "lucide-react";
-
-/** Kumi 官方模块的页面还没接上时的占位（表单的发布 / 分析、落地页各页由各自的模块换掉） */
-function ModuleComingSoon({ module }: { module: "form" | "landing_page" }) {
-  const form = module === "form";
-  return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <PageHeader title={form ? t("kind::表单") : t("kind::落地页")} />
-      <EmptyState icon={form ? ClipboardList : LayoutPanelTop} title={t("即将上线")} />
-    </div>
-  );
-}
-
 /** 页面分块下载中：居中一个转圈（通常一闪而过） */
 function PageLoading() {
   return (
@@ -159,12 +147,13 @@ function RouteSwitch({
     case "formEdit":
       return <FormEditorPage key={`${ws}/${route.id}`} id={route.id} tab={route.tab} section={route.section} data={data} refresh={refresh} />;
     case "landingPageEdit":
-      // 编辑器与预览（发布、数据页随任务 12 接上）
-      if (!route.tab || route.tab === "edit" || route.tab === "preview") return <LandingPageEditorPage key={`${ws}/${route.id}`} id={route.id} tab={route.tab} data={data} refresh={refresh} />;
-      return <ModuleComingSoon module="landing_page" />;
+      // 编辑器与预览；发布与数据是另一组页面（顶栏「发布 | 数据」）
+      if (route.tab === "publish" || route.tab === "data") return <LandingPageOutside key={`${ws}/${route.id}`} id={route.id} tab={route.tab} data={data} />;
+      return <LandingPageEditorPage key={`${ws}/${route.id}`} id={route.id} tab={route.tab} data={data} refresh={refresh} />;
     case "landingPages":
+      return <LandingPagesListPage key={ws} data={data} />;
     case "landingPageNew":
-      return <ModuleComingSoon module="landing_page" />;
+      return <LandingPageNewPage key={ws} data={data} />;
     case "link":
       return <LinkLandingPage key={route.token} token={route.token} data={data} refresh={refresh} />;
   }

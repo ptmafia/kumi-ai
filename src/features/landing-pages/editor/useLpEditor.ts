@@ -3,7 +3,7 @@
  *   - 草稿：useModuleDraft<string>（服务端草稿是唯一真相；编辑器每改一步读 getHtml() 交给草稿，防抖 800ms PUT /draft { baseRev }；409 进冲突）；
  *     服务端把外链图片下载进媒体库时带回改写后的源：只改那几个地址（mediaRewriteOps），不整份重载、不丢撤销栈；
  *   - 撤销栈：编辑器自己的历史（含 AI 应用的那一步），⌘Z 撤完照常自动保存；
- *   - AI：发送前先存掉没存的改动再 aiStartTurn（controller.beforeSend）；运行结束 aiEndTurn；module_edited 接得上就 aiApplyBlock 同一组 op，
+ *   - AI：发送前先存掉没存的改动再 aiStartTurn（controller.beforeSend）；运行真实结束（完成 / 停止 / 出错，controller.aiLockNext）才 aiEndTurn；module_edited 接得上就 aiApplyBlock 同一组 op，
  *     被拒或跳号整份重载；
  *   - 只读（查看者、冲突待重载）：用编辑器的 AI 锁定挡住一切编辑（选中、看都照常）。
  */
@@ -15,7 +15,7 @@ import { useModuleDraft } from "@/features/modules/useModuleDraft";
 import type { ModuleEditedEvent } from "@/features/modules/moduleEvents";
 import { t } from "@/lib/i18n";
 import { checkLandingPage, getLandingPage, landingComponentsCatalog, saveLandingDraft } from "../api";
-import { beforeSend as planBeforeSend, editedAction } from "./controller";
+import { aiLockNext, beforeSend as planBeforeSend, editedAction, type AiLock, type AiLockEvent } from "./controller";
 import { createStore, mediaRewriteOps, openEditor, type EditorSession } from "./editorHost";
 import { FORM_COMPONENT_ID, kumiFormCanvasEntry } from "./kumiFormComponent";
 
@@ -60,6 +60,8 @@ function errorToast(code: string): string | null {
 export type AiRequest = { id: number; text: string; send: boolean };
 
 const emptyStore = createStore(0);
+/** 发出去后运行一直没起来时的兜底解锁（正常情况下锁跟着运行的真实开始 / 结束走） */
+const SAFETY_MS = 120_000;
 
 export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0]) {
   const [record, setRecord] = useState<LandingPageRecord | null>(null);
@@ -97,10 +99,9 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0])
   const draft = useModuleDraft<string>(load, save);
 
   const canEdit = canEditRole(role) && (record?.permission === "edit" || record?.permission === "manage");
-  const [running, setRunning] = useState(false);
-  const [pending, setPending] = useState(false);
-  const pendingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const aiRunning = running || pending;
+  // AI 锁定：发送 → 等运行开始（pending）→ 运行中（running）→ 运行真实结束才解开（controller.aiLockNext）
+  const [lock, setLock] = useState<AiLock>({ pending: false, running: false });
+  const aiRunning = lock.running || lock.pending;
   const readOnly = !canEdit || draft.status === "conflict";
   /** 查看者：编辑器不加锁（照样能选中、看图层和检视面板），画布上直接动了的改动当场撤回，不保存 */
   const viewer = !canEdit;
@@ -233,14 +234,15 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0])
     if (!editorLock && h.aiLocked()) h.aiEndTurn();
   }, [session, editorLock]);
 
-  const clearPending = useCallback(() => {
-    if (pendingTimer.current) clearTimeout(pendingTimer.current);
-    pendingTimer.current = null;
-    setPending(false);
-  }, []);
-  useEffect(() => clearPending, [clearPending]);
+  const lockEvent = useCallback((e: AiLockEvent) => setLock((s) => aiLockNext(s, e)), []);
+  // 兜底：发出去之后运行一直没起来（网络断了、会话没取到 outbox）——2 分钟后解开，不打断真在跑的运行
+  useEffect(() => {
+    if (!lock.pending) return;
+    const timer = setTimeout(() => lockEvent("safetyTimeout"), SAFETY_MS);
+    return () => clearTimeout(timer);
+  }, [lock.pending, lockEvent]);
 
-  /** AI 面板发消息前：先存掉没存的改动，再进 AI 锁定（按下发送那一刻起锁住；运行一直没起来时 20 秒后解锁） */
+  /** AI 面板发消息前：先存掉没存的改动，再进 AI 锁定（按下发送那一刻起锁住，直到这一轮真的结束） */
   const beforeSend = useCallback(async () => {
     await planBeforeSend({
       status: () => draft.status,
@@ -248,28 +250,23 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0])
       startTurn: () => {
         const h = sessionRef.current?.handle;
         if (h && !h.aiLocked()) h.aiStartTurn();
-        if (pendingTimer.current) clearTimeout(pendingTimer.current);
-        pendingTimer.current = setTimeout(clearPending, 20_000);
-        setPending(true);
+        lockEvent("send");
       },
     });
-  }, [draft, clearPending]);
+  }, [draft, lockEvent]);
 
+  /** 面板报这一轮在不在进行（发送中或运行中）：开始 → 锁住；结束（完成 / 停止 / 出错）→ 解开 */
   const setAiRunning = useCallback(
     (v: boolean) => {
-      setRunning(v);
+      lockEvent(v ? "busy" : "idle");
       if (v) {
-        clearPending();
         const h = sessionRef.current?.handle;
         if (h && !h.aiLocked()) h.aiStartTurn();
-      } else if (pendingTimer.current) {
-        // 发出去了但面板报的是「没在跑」：运行很快、在面板接上之前就跑完了，或者还没开始。等一小会儿，没跑起来就解锁（不等满 20 秒）
-        clearTimeout(pendingTimer.current);
-        pendingTimer.current = setTimeout(clearPending, 2500);
       }
     },
-    [clearPending],
+    [lockEvent],
   );
+  const sendFailed = useCallback(() => lockEvent("sendFailed"), [lockEvent]);
 
   const reload = useCallback(async () => {
     await draft.reload();
@@ -369,7 +366,7 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0])
       viewer,
       beforeSend,
       setAiRunning,
-      sendFailed: clearPending,
+      sendFailed,
       onEdited,
       reload,
       check,
@@ -380,7 +377,7 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0])
       askAi,
       applySource,
     }),
-    [id, record, loadError, draft, session, tick, rejection, canEdit, readOnly, aiRunning, locked, viewer, beforeSend, setAiRunning, clearPending, onEdited, reload, check, refreshCheck, missingComponents, provideLibrary, aiRequest, askAi, applySource],
+    [id, record, loadError, draft, session, tick, rejection, canEdit, readOnly, aiRunning, locked, viewer, beforeSend, setAiRunning, sendFailed, onEdited, reload, check, refreshCheck, missingComponents, provideLibrary, aiRequest, askAi, applySource],
   );
 }
 

@@ -1,4 +1,4 @@
-import { ArrowLeft, ClipboardCheck, Eye, History, Monitor, PanelRight, PencilLine, Redo2, Send, Smartphone, TriangleAlert, Undo2 } from "lucide-react";
+import { ArrowLeft, BarChart3, ClipboardCheck, Eye, History, Monitor, PanelRight, PencilLine, Redo2, Send, Smartphone, TriangleAlert, Undo2 } from "lucide-react";
 import type { Device, LpEditorHandle } from "@ptengine/lp-editor";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -11,7 +11,7 @@ import { PreviewFramesButton } from "./PreviewFrames";
 
 /**
  * 落地页编辑器顶栏（静态稿 06）：← 落地页、名称、保存状态、阻止发布计数、撤销 / 重做、插入组、PC / 手机（焦点帧）、＋ 画布、
- * 页面检查、预览、版本、发布…、AI 面板开关（窄时）。宽度不够时（compact）插入组收成一个菜单，次要按钮只留图标。
+ * 页面检查、预览、版本、数据、发布…、AI 面板开关（窄时）。宽度不够时（compact）插入组收成一个菜单，次要按钮只留图标。
  */
 export function TopBar(p: {
   name: string;
@@ -32,6 +32,7 @@ export function TopBar(p: {
   onPreview: () => void;
   onVersions: () => void;
   onPublish: () => void;
+  onData: () => void;
   canPublish: boolean;
   aiToggle?: { open: boolean; onToggle: () => void };
 }) {
@@ -120,6 +121,10 @@ export function TopBar(p: {
       <Button variant="secondary" size={icon} aria-label={t("版本")} title={t("版本")} onClick={p.onVersions} data-lp-versions>
         <History />
         {!p.compact && t("版本")}
+      </Button>
+      <Button variant="secondary" size={icon} aria-label={t("数据")} title={t("数据")} onClick={p.onData} data-lp-data>
+        <BarChart3 />
+        {!p.compact && t("数据")}
       </Button>
       <Button variant={p.canPublish ? "primary" : "secondary"} size="sm" onClick={p.onPublish} data-lp-publish>
         <Send />

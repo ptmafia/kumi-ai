@@ -125,8 +125,8 @@ export interface LandingPageStats {
   totals: { views: number; clicks: number; submits: number; /** 提交 ÷ 打开；没有打开时 null */ submitRate: number | null };
   /** CTA 点击按埋点名 */
   clicksByKey: { key: string; count: number }[];
-  /** 表单提交按表单 */
-  submitsByKey: { key: string; count: number }[];
+  /** 表单提交按表单（key 是表单的公开码；name 是这个工作空间里那份表单的名字，找不到时没有） */
+  submitsByKey: { key: string; count: number; name?: string }[];
 }
 
 export type BeaconKind = "view" | "click" | "submit";

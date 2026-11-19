@@ -6,7 +6,6 @@ const dict: Record<string, string> = {
   "表单": "Form",
   "一句话生成投放落地页，可视化改、一键发布": "Turn one sentence into a campaign landing page, edit it visually, and publish in one click",
   "问卷、线索收集与报名，答卷直接进本体": "Surveys, lead capture, and sign-ups, with responses flowing straight into your ontology",
-  "即将上线": "Coming soon",
   // 服务端
   "没有这个模块": "There's no such module",
   "audit::修改 Kumi 自带模块": "Changed Kumi built-in modules",

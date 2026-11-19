@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { AttrPatch, LpEditorHandle } from "@ptengine/lp-editor";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Select } from "./locked";
 import { Switch } from "@/components/ui/switch";
 import { t } from "@/lib/i18n";
 import { Commit } from "./Commit";

@@ -19,7 +19,7 @@ import { Section, SettingRow, SwitchRow } from "./ui";
 type OntoTypes = { published: string[]; draft: string[] } | null;
 
 /** 公共本体里已发布 / 草稿里的类型名（看不到本体时 null） */
-function useOntologyTypes(key: unknown): OntoTypes | undefined {
+export function useOntologyTypes(key: unknown): OntoTypes | undefined {
   const [v, setV] = useState<OntoTypes | undefined>(undefined);
   useEffect(() => {
     let alive = true;

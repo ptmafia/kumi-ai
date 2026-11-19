@@ -4,10 +4,13 @@
  */
 import { api, post, put } from "@/api";
 import type { components } from "@ptengine/lp-editor-core";
-import type { LandingPageCheck, LandingPageMedia, LandingPageRecord, LandingPageSettings, LandingPageVersionInfo } from "../../../shared/landing-pages/api.ts";
+import type { LandingPageCheck, LandingPageHost, LandingPageMedia, LandingPageRecord, LandingPageSettings, LandingPageStats, LandingPageSummary, LandingPageVersionInfo } from "../../../shared/landing-pages/api.ts";
+import { landingRow } from "./model";
 
 const enc = encodeURIComponent;
 
+export const listLandingPages = () => api<{ pages: LandingPageSummary[] }>("/landing-pages");
+export const loadLandingRows = async () => (await listLandingPages()).pages.map(landingRow);
 export const getLandingPage = (id: string) => api<LandingPageRecord>(`/landing-pages/${enc(id)}`);
 export const createLandingPage = (body: { name: string; source?: string; lang?: string }) => post<LandingPageRecord>("/landing-pages", body);
 export const saveLandingDraft = (id: string, baseRev: number, source: string) => put<{ rev: number; source?: string }>(`/landing-pages/${enc(id)}/draft`, { baseRev, source });
@@ -17,6 +20,14 @@ export const landingVersions = (id: string) => api<{ versions: LandingPageVersio
 export const landingVersionHtml = (id: string, v: number) => api<{ html: string }>(`/landing-pages/${enc(id)}/versions/${v}/html`);
 export const restoreLandingVersion = (id: string, v: number) => post<{ rev: number }>(`/landing-pages/${enc(id)}/versions/${v}/restore`);
 export const checkLandingPage = (id: string) => api<LandingPageCheck>(`/landing-pages/${enc(id)}/check`);
+// ── 发布与数据（src/features/landing-pages/publish、data） ──
+export const publishLandingPage = (id: string, body: { version?: number; note?: string } = {}) => post<{ version: number; url: string; host: LandingPageHost }>(`/landing-pages/${enc(id)}/publish`, body);
+export const unpublishLandingPage = (id: string) => post<LandingPageRecord>(`/landing-pages/${enc(id)}/unpublish`);
+export const changeLandingAddress = (id: string, slug: string) => post<LandingPageRecord>(`/landing-pages/${enc(id)}/address`, { slug });
+export const copyLandingToAssets = (id: string, version?: number) => post<{ id: string }>(`/landing-pages/${enc(id)}/copy-to-assets${version ? `?version=${version}` : ""}`);
+export const landingZipPath = (id: string, version?: number) => `/landing-pages/${enc(id)}/zip${version ? `?version=${version}` : ""}`;
+export const landingStats = (id: string, from: string, to: string) => api<LandingPageStats>(`/landing-pages/${enc(id)}/stats?${new URLSearchParams({ from, to })}`);
+
 /** 上传一张图片（原始字节）：返回同源地址 /api/landing-pages/:id/media/<sha>.<ext> */
 export const uploadLandingMedia = (id: string, file: Blob) =>
   api<LandingPageMedia>(`/landing-pages/${enc(id)}/media`, { method: "POST", body: file, headers: { "Content-Type": file.type || "application/octet-stream" } });

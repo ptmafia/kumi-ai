@@ -33,6 +33,31 @@ export async function beforeSend(d: BeforeSendDeps): Promise<("flush" | "startTu
   return steps;
 }
 
+// ── AI 锁定 ────────────────────────────────────────────────────────────
+
+/**
+ * AI 锁定的两段：pending = 按下发送、运行还没开始；running = 面板报的「这一轮在进行」（发送中或运行中）。
+ * 解锁只看运行的真实结束（面板从「在进行」变回「没在跑」：完成、停止、出错、没发出去都是这样）；
+ * 面板刚挂上时报的那一次「没在跑」不算结束。safetyTimeout 只是兜底（运行一直没起来），不打断真在跑的运行。
+ */
+export type AiLock = { pending: boolean; running: boolean };
+export type AiLockEvent = "send" | "busy" | "idle" | "sendFailed" | "safetyTimeout";
+
+export function aiLockNext(s: AiLock, e: AiLockEvent): AiLock {
+  switch (e) {
+    case "send":
+      // 运行中再发（插话）：锁由运行持有，结束就解开
+      return s.running ? s : { ...s, pending: true };
+    case "busy":
+      return { pending: false, running: true };
+    case "idle":
+      return s.running ? { pending: false, running: false } : s;
+    case "sendFailed":
+    case "safetyTimeout":
+      return { ...s, pending: false };
+  }
+}
+
 // ── AI 改好了一笔 ──────────────────────────────────────────────────────
 
 export type EditedInput = {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CircleAlert, CircleCheck, CircleDashed, Sparkles, X } from "lucide-react";
 import type { InspectKind, InspectRow, LpEditorHandle } from "@ptengine/lp-editor";
 import type { LandingPageCheck } from "../../../../shared/landing-pages/api.ts";
@@ -55,6 +55,18 @@ const STATUS_ICON = { configured: CircleCheck, unconfigured: CircleDashed, misco
 export function PageCheck({ handle, check, source, onClose, onAskAi, locked, openInspector }: { handle: LpEditorHandle; check: LandingPageCheck | null; source: string; onClose: () => void; onAskAi: (text: string) => void; locked: boolean; openInspector: boolean }) {
   const [tab, setTab] = useState<Tab>("cta");
   const [highlight, setHighlight] = useState(handle.ctaHighlight());
+  // 打开时焦点移进抽屉（Esc 能关、键盘接着往下走）；关掉时还给打开它的按钮
+  const root = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    const el = root.current;
+    el?.focus({ preventScroll: true });
+    return () => {
+      // 抽屉拿走时焦点落回了 body（或还在抽屉里）：还给原来的按钮；用户已经点去别处的不抢
+      const now = document.activeElement;
+      if (before?.isConnected && (!now || now === document.body || el?.contains(now))) before.focus({ preventScroll: true });
+    };
+  }, []);
   useEffect(() => {
     // Esc 只在焦点在页面检查里时关（画布、输入框里的 Esc 各有各的用处）
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && !e.defaultPrevented && (e.target as HTMLElement | null)?.closest?.("[data-lp-page-check]") && onClose();
@@ -82,7 +94,7 @@ export function PageCheck({ handle, check, source, onClose, onAskAi, locked, ope
     ["track", t("埋点"), unnamed.length],
   ];
   return (
-    <aside aria-label={t("页面检查")} className="flex min-h-0 w-full flex-1 flex-col bg-surface" data-lp-page-check>
+    <aside ref={root} tabIndex={-1} aria-label={t("页面检查")} className="flex min-h-0 w-full flex-1 flex-col bg-surface outline-none" data-lp-page-check>
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-divider pr-2 pl-4">
         <span className="flex-1 text-ui font-medium text-ink">{t("页面检查")}</span>
         <Button variant="ghost" size="icon-sm" aria-label={t("关闭页面检查")} onClick={onClose}>

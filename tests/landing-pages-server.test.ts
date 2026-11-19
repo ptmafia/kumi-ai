@@ -262,6 +262,8 @@ test("beacon aggregates by day", async () => {
   assert.equal(st.status, 200, st.text);
   assert.deepEqual(st.body.totals, { views: 3, clicks: 1, submits: 1, submitRate: 1 / 3 });
   assert.deepEqual(st.body.clicksByKey, [{ key: "cta_hero", count: 1 }]);
+  // 页面里没有这份表单（码不在这一版的白名单里）：提交照样算，但不按表单记
+  assert.deepEqual(st.body.submitsByKey, []);
   assert.equal(st.body.days.length, 30);
   // 没发布的页面不收
   const draft = await newPage("没发布");

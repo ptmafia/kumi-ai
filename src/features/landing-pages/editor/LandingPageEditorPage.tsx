@@ -238,7 +238,8 @@ export function LandingPageEditorPage({ id, tab = "edit", data, refresh }: { id:
         }}
         onPreview={() => (preview ? replaceRoute({ name: "landingPageEdit", id }) : (void draft.flush().catch(() => {}), go({ name: "landingPageEdit", id, tab: "preview" })))}
         onVersions={() => setVersionsOpen(true)}
-        onPublish={() => (void draft.flush().catch(() => {}), go({ name: "landingPageEdit", id, tab: "publish" }))}
+        onPublish={() => void draft.flush().then(() => go({ name: "landingPageEdit", id, tab: "publish" }), () => go({ name: "landingPageEdit", id, tab: "publish" }))}
+        onData={() => (void draft.flush().catch(() => {}), go({ name: "landingPageEdit", id, tab: "data" }))}
         canPublish={ed.canEdit}
         aiToggle={
           showAi && !wide
@@ -298,7 +299,7 @@ export function LandingPageEditorPage({ id, tab = "edit", data, refresh }: { id:
             </div>
           ))}
       </div>
-      {session && <CanvasSlots session={session} host={host} locked={ed.locked} busy={ed.aiRunning} />}
+      {session && <CanvasSlots session={session} host={host} locked={ed.locked} busy={ed.aiRunning} readOnly={ed.readOnly} />}
       {handle && <SaveComponentDialog handle={handle} pageId={id} ptId={saveComp} onClose={() => setSaveComp(null)} onSaved={() => (setComponentsKey((k) => k + 1), setLeftTab("components"))} />}
       <MediaDialog pageId={id} kind={media?.kind ?? null} mode={media?.mode ?? "insert"} onClose={() => setMedia(null)} onPick={onMediaPick} />
       <VersionsDrawer pageId={id} open={versionsOpen} onClose={() => setVersionsOpen(false)} canEdit={ed.canEdit} flush={draft.flush} onRestored={ed.reload} />

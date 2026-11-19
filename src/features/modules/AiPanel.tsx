@@ -247,7 +247,9 @@ function PanelConversation({
   const [open, setOpen] = useState<OpenArtifact | null>(null);
   const closeArtifact = useCallback(() => setOpen(null), []);
   const { atBottom, scrollToBottom } = useStickToBottom(scrollEl);
-  const running = c.live.running;
+  // 这一轮在进行：发送中（这条已经交出去、还没有结果）或运行中。从「在进行」回到「没在跑」= 这一轮真的结束了
+  // （完成、停止、出错、发送失败、额度拦下都是这样），编辑器据此解锁，不靠计时
+  const running = c.live.running || (!!c.live.pendingUser && !c.live.error);
   const runState = useRef(onRunStateChange);
   runState.current = onRunStateChange;
   useEffect(() => runState.current?.(running), [running]);

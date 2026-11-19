@@ -7,7 +7,8 @@
 import type { ServerResponse } from "node:http";
 import { zipSync } from "fflate";
 import { repo } from "../db/data-source.ts";
-import { LandingPageStats } from "../db/entities.ts";
+import { Assets, Forms, LandingPageStats } from "../db/entities.ts";
+import { In } from "typeorm";
 import { readStoredBytes } from "../engine/assets.ts";
 import { createAsset } from "../assets/repo.ts";
 import { fail, requireEdit, type Context } from "../store";
@@ -119,5 +120,16 @@ export async function pageStats(ctx: Context, id: string, period: { from?: strin
   const days = [...byDay.values()];
   const totals = days.reduce((t, d) => ({ views: t.views + d.views, clicks: t.clicks + d.clicks, submits: t.submits + d.submits }), { views: 0, clicks: 0, submits: 0 });
   const ranked = (m: Map<string, number>) => [...m].map(([key, count]) => ({ key, count })).sort((a, b) => b.count - a.count || a.key.localeCompare(b.key));
-  return { from, to, days, totals: { ...totals, submitRate: totals.views ? totals.submits / totals.views : null }, clicksByKey: ranked(clicks), submitsByKey: ranked(submits) };
+  // 提交按表单：key 是表单的公开码，换成这个工作空间里那份表单的名字（找不到的——删了、别的空间——只给码）
+  const byCode = new Map<string, string>();
+  if (submits.size) {
+    const forms = await repo(Forms).find({ where: { workspaceId: ctx.workspaceId, code: In([...submits.keys()]) }, select: { id: true, code: true } });
+    const names = forms.length ? await repo(Assets).find({ where: { id: In(forms.map((f) => f.id)) }, select: { id: true, name: true } }) : [];
+    for (const f of forms) {
+      const n = names.find((a) => a.id === f.id)?.name;
+      if (n) byCode.set(f.code, n);
+    }
+  }
+  const submitsByKey = ranked(submits).map((r) => (byCode.has(r.key) ? { ...r, name: byCode.get(r.key)! } : r));
+  return { from, to, days, totals: { ...totals, submitRate: totals.views ? totals.submits / totals.views : null }, clicksByKey: ranked(clicks), submitsByKey };
 }

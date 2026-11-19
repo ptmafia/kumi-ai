@@ -3,7 +3,8 @@ import { Palette, Unlink2 } from "lucide-react";
 import type { LpEditorHandle, PanelPropertyView } from "@ptengine/lp-editor";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Select } from "./locked";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { slotLabel } from "../controller";
@@ -15,7 +16,7 @@ const CLEAR = "__clear";
  * 样式页签（inspectorSlot 的 style，静态稿 06 右栏）：按包给的控件组（文字 / 媒体 / 布局 / 填充与边框 / 尺寸 / 区块背景）列属性。
  * 三槽：两端没分开时改的是基线（PC 与手机一起变）；点「分开」后各改各的（改的是顶栏选中的那一端），回显「PC … · 手机 …」，「合并」以当前端的值合回一份。
  */
-export function StylePanel({ handle, tick }: { handle: LpEditorHandle; tick: number }) {
+export function StylePanel({ handle, tick, readOnly }: { handle: LpEditorHandle; tick: number; readOnly: boolean }) {
   const view = handle.inspector();
   const focus = handle.focusFrame();
   // panel() 每读一次包都会把检视面板的内容节点重新挂一次（节点先摘下再放回，焦点会丢）：只在编辑器状态变了时读，打字时不读
@@ -27,7 +28,7 @@ export function StylePanel({ handle, tick }: { handle: LpEditorHandle; tick: num
   return (
     <div className="flex flex-col gap-4 px-3 py-3" data-lp-style-panel>
       <div className="flex items-center gap-2 text-micro text-ink-3">
-        <span className="min-w-0 flex-1">{focus === "pc" ? t("正在改 PC 端") : t("正在改手机端")}</span>
+        <span className="min-w-0 flex-1">{readOnly ? (focus === "pc" ? t("显示的是 PC 端的值") : t("显示的是手机端的值")) : focus === "pc" ? t("正在改 PC 端") : t("正在改手机端")}</span>
         {anySplit && <span className="rounded-full bg-surface-2 px-1.5 py-0.5 text-ink-2">{t("有属性 PC 与手机已分开")}</span>}
       </div>
       {view.sections.map((s) => (

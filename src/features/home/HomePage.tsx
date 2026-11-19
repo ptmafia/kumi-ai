@@ -27,6 +27,7 @@ import { greeting } from "./greeting";
 import { homeSuggestionsFor, routeTarget, suggestionView, type SuggestionView } from "./homeModel";
 import { enabledModuleIds } from "@/features/modules/entries";
 import { useModules } from "@/features/modules/useModules";
+import { followLandingBuild } from "@/features/modules/moduleEvents";
 import { buildChip, buildIntentHint, buildOptionsFor, draftAfterCancel, KUMI_LANDING_EVENT, sessionBuildBody, takeBuildIntent, type BuildIntent } from "./kumiBuild";
 import { useBuildGate } from "./useBuildGate";
 import type { SessionBuildKind } from "../../../shared/types";
@@ -286,6 +287,8 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
         ...sessionBuildBody(text === undefined ? sendIntent : null),
       });
       if (intent && text === undefined) cancelIntent();
+      // 「+ → 落地页」新建：写进第一块时从会话页跳进编辑器，看着页面逐块长出来
+      if (text === undefined && sendIntent?.kind === "landing_page" && !sendIntent.target?.id) followLandingBuild(s.id);
       // 首页 @ 了 Agent：第一条以它回答（会话页发送时带上点名，服务端按 assertMentionable 再核一次）
       const mention = mentioned ? { id: mentioned.id, name: mentioned.name } : null;
       setOutbox(s.id, input, references, { ...(command ? { command } : {}), reasoningLevel: reasoning, ...(mention ? { mention } : {}), ...(sent.length ? { attachments: sent } : {}) });

@@ -56,6 +56,8 @@
 
 应用 SDK 是 v2（MCP Apps 宿主协议，`kumi-app.json` 只接受 `manifestVersion: 2`），改名前与旧协议发布的应用连不上 Kumi（`ready()` 超时）。上线前用新模板（app-creator 技能里的 `kumi-sdk.js` v2、`kumi-app.json` v2）把要保留的应用重新发布一次；商店里的上架版本也「更新上架版本」。
 
+- **Kumi 落地页的自定义域名**：发布页「其他出口」里标着「晚点」。上线时做：用户在工作空间加自己的域名（DNS 校验 + 证书），落地页可以选发到这个域名下；改域名时旧地址的下线规则与「改地址」一致（`server/landing-pages/publish.ts`）。
+
 ## 7. Kumi 作为 MCP 服务端
 
 设计：[superpowers/specs/2026-10-16-kumi-mcp-server-design.md](superpowers/specs/2026-10-16-kumi-mcp-server-design.md)。

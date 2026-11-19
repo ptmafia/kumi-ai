@@ -28,3 +28,21 @@ export function onModuleEdited(assetId: string, fn: (e: ModuleEditedEvent) => vo
   listeners.add(f);
   return () => void listeners.delete(f);
 }
+
+// ── 新建落地页：生成中跳进编辑器 ──
+// 从「新建落地页」（一句话 / 照 Figma 还原）或首页「+ → 落地页」开的搭建会话：Agent 确认结构、建好页面后写进第一块时（第一条新鲜的 module_edited），
+// 会话页跳进这份落地页的编辑器，用户在画布上看着页面逐块长出来；编辑器右侧的 AI 面板接着同一个会话（module_create 已把会话绑到这份资产）。
+// 只跳一次；只在用户还停在这个会话页上时跳（事件流随会话页卸载）。
+const following = new Set<string>();
+
+/** 这个搭建会话写进第一块时跳进编辑器 */
+export function followLandingBuild(sessionId: string): void {
+  following.add(sessionId);
+}
+
+/** 会话页收到新鲜的 module_edited：是要跟的落地页搭建会话就交出要打开的落地页 id（只交一次） */
+export function takeFollow(sessionId: string, e: ModuleEditedEvent): string | null {
+  if (e.module !== "landing_page" || !following.has(sessionId)) return null;
+  following.delete(sessionId);
+  return e.assetId;
+}

@@ -1,6 +1,6 @@
 /**
  * 各模块列表页的数据（GET 列表接口 → ModuleListPage 的行）。表单：GET /api/forms（server/forms/service.ts listForms）。
- * 落地页的列表接口由落地页模块接上（Task 12）之前，#/landing-pages 仍是占位页。
+ * 落地页的行在落地页模块里（src/features/landing-pages/model.ts landingRow，GET /api/landing-pages）。
  */
 import { api } from "@/api";
 import type { Tone } from "@/components/StatusPill";

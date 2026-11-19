@@ -405,6 +405,13 @@ export type LandingPageRow = { id: string; workspaceId: string; draft: string; d
 export type LandingPageVersionRow = { pageId: string; version: number; workspaceId: string; source: string; compiled: string | null; compilerVersion: string; issues: string; note: string | null; createdBy: string; createdAt: number; published: number };
 export type LandingPageStatRow = { pageId: string; day: string; kind: string; key: string; workspaceId: string; count: number };
 export type ModuleMediaRow = { id: string; workspaceId: string; ownerAssetId: string; sha256: string; mime: string; bytes: number; createdAt: number };
+/**
+ * 落地页组件（迁移 1758000080300-LpComponents，设计 §16）：资产类型 lp_component 的明细表 lp_components（id = 资产 id = locatorId），
+ * 存 v4 库组件的目录项（html / css / js、设置项 JSON、默认设置 JSON）；改组件按资产版本留历史。
+ * landing_page_components 记落地页引用了哪些组件 / 表单（保存草稿、发布时按源里的库组件壳重算）。
+ */
+export type LpComponentDetailRow = { id: string; workspaceId: string; html: string; css: string; js: string; settingsSchema: string; defaultSettings: string; thumbnail: string | null; updatedAt: number };
+export type LandingPageComponentRow = { pageId: string; componentId: string; workspaceId: string };
 export type ModuleRevisionRow = { assetId: string; rev: number; workspaceId: string; label: string; source: string; snapshot: string; sessionId: string | null; createdAt: number };
 /**
  * 学一下（迁移 1758000079200-LearnItems，server/learn/）：学到的一条一行，同一次学一下同一个 batchId；idx 是确认卡上的序号。
@@ -596,6 +603,8 @@ export let LandingPageVersions: EntitySchema<LandingPageVersionRow>;
 export let LandingPageStats: EntitySchema<LandingPageStatRow>;
 export let ModuleMedia: EntitySchema<ModuleMediaRow>;
 export let ModuleRevisions: EntitySchema<ModuleRevisionRow>;
+export let LpComponents: EntitySchema<LpComponentDetailRow>;
+export let LandingPageComponents: EntitySchema<LandingPageComponentRow>;
 export let LearnItems: EntitySchema<LearnItemRow>;
 export let Suggestions: EntitySchema<SuggestionRow>;
 export let SuggestionHits: EntitySchema<SuggestionHitRow>;
@@ -2391,6 +2400,29 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       createdAt: ms({ nullable: false }),
     },
   });
+  LpComponents = new EntitySchema<LpComponentDetailRow>({
+    name: "lp_components",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ length: 64 }),
+      html: text({ nullable: false }),
+      css: text({ nullable: false }),
+      js: text({ nullable: false }),
+      settingsSchema: text({ nullable: false }),
+      defaultSettings: text({ nullable: false }),
+      thumbnail: text({ nullable: true }),
+      updatedAt: ms({ nullable: false }),
+    },
+  });
+  LandingPageComponents = new EntitySchema<LandingPageComponentRow>({
+    name: "landing_page_components",
+    columns: {
+      pageId: key({ primary: true, length: 64 }),
+      componentId: key({ primary: true, length: 64 }),
+      workspaceId: key({ length: 64 }),
+    },
+    indices: [{ name: "idx_landing_page_components_component", columns: ["componentId"] }],
+  });
 
   LearnItems = new EntitySchema<LearnItemRow>({
     name: "learn_items",
@@ -2708,7 +2740,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     AssetOntologies, OntoVersions, OntoObjects, OntoLinks, OntoExtensions, OntoObjectVersions, OntoViolations,
     OntoIdentities, OntoSyncStates, OntoSyncRuns, OntoQuarantine, OntoConsents, OntoSuppressions,
     ScheduledJobs, OntoOwners, OntoRules, OntoRuleStates, OntoRuleRuns, OntoGaps, OntoAliases, Automations, AutomationRuns,
-    Forms, FormVersions, FormResponses, FormReports, FormShopifySync, LandingPages, LandingPageVersions, LandingPageStats, ModuleMedia, ModuleRevisions,
+    Forms, FormVersions, FormResponses, FormReports, FormShopifySync, LandingPages, LandingPageVersions, LandingPageStats, ModuleMedia, ModuleRevisions, LpComponents, LandingPageComponents,
     OAuthClients, OAuthRequests, OAuthCodes, OAuthGrants, OAuthTokens, McpConfirmations,
     BillingSubscriptions, CreditBalances, CreditGrants, CreditLedger, UsageEvents, ModelPrices, BillingInvoices, TrialClaims, BillingCatalog];
 }

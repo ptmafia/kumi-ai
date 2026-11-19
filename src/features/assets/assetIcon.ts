@@ -12,6 +12,7 @@ import {
   Bot,
   Brain,
   AlarmClock,
+  Blocks,
   Cable,
   ClipboardCheck,
   ClipboardList,
@@ -66,6 +67,8 @@ export const KIND_ICON: Record<AssetKind, LucideIcon> = {
   // Kumi 官方模块：落地页不用 LayoutTemplate（应用模板已用），换同族的 LayoutPanelTop，保持各类型图标互不相同
   form: ClipboardList,
   landing_page: LayoutPanelTop,
+  // 落地页组件（设计 §16）
+  lp_component: Blocks,
 };
 
 export type FileIconKind = "archive" | "pdf" | "document" | "spreadsheet" | "presentation" | "image" | "code" | "audio" | "video" | "text" | "generic";

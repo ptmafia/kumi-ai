@@ -253,6 +253,8 @@ const TABLE_ENTITY = {
   landing_page_stats: "LandingPageStats",
   module_media: "ModuleMedia",
   module_revisions: "ModuleRevisions",
+  lp_components: "LpComponents",
+  landing_page_components: "LandingPageComponents",
 } as const;
 export type TableName = keyof typeof TABLE_ENTITY;
 

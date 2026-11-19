@@ -97,6 +97,35 @@ export async function handleLandingPagesApi(req: IncomingMessage, res: ServerRes
     return true;
   }
   if (parts.length === 3 && sub === "copy-to-assets" && method === "POST") return send(res, await (await import("./exports.ts")).copyToAssets(ctx, id, versionParam(query.get("version")))), true;
+  if (parts.length === 3 && sub === "components" && method === "GET") {
+    // 编辑器的库组件目录（R1 onLibraryComponentsNeeded → R2 provideLibraryComponents）：按调用者可见性，取不到的记进 missing
+    await loadPage(ctx, id);
+    const ids = (query.get("ids") ?? "").split(",").map((s) => s.trim()).filter(Boolean).slice(0, 200);
+    return send(res, await (await import("./components.ts")).catalogFor(ctx, ids)), true;
+  }
   if (parts.length === 3 && sub === "stats" && method === "GET") return send(res, await (await import("./exports.ts")).pageStats(ctx, id, { from: query.get("from"), to: query.get("to") })), true;
+  return false;
+}
+
+const componentBody = z
+  .object({ name: z.string().max(120), html: z.string().max(220 * 1024), css: z.string().max(220 * 1024).optional(), js: z.string().max(220 * 1024).optional(), settings: z.array(z.unknown()).max(50).optional(), defaultSettings: z.record(z.string(), z.unknown()).optional() })
+  .strict();
+
+/**
+ * 落地页组件（资产 lp_component，设计 §16；server/landing-pages/components.ts）：
+ *   GET /api/lp-components?q=   → { components }（看得到的，按名字 / 说明搜）
+ *   POST /api/lp-components     { name, html, css?, js?, settings?, defaultSettings? } → { id }
+ *   GET /api/lp-components/:id  → 组件详情（含 usedBy：用到它的、你看得到的落地页）
+ *   PUT /api/lp-components/:id  同 POST 的正文 → { id, version? }（改 = 新版本）
+ */
+export async function handleLpComponentsApi(req: IncomingMessage, res: ServerResponse, ctx: Context, parts: string[], method: string, h: Helpers): Promise<boolean> {
+  const { send, json } = h;
+  const C = await import("./components.ts");
+  if (parts.length === 1 && method === "GET") return send(res, { components: await C.listComponents(ctx, new URL(req.url || "/", "http://localhost").searchParams.get("q")) }), true;
+  if (parts.length === 1 && method === "POST") return send(res, await C.saveComponent(ctx, parse(componentBody, await json(req, 800 * 1024)))), true;
+  if (parts.length !== 2) return false;
+  const id = decodeURIComponent(parts[1]!);
+  if (method === "GET") return send(res, await C.getComponent(ctx, id)), true;
+  if (method === "PUT") return send(res, await C.saveComponent(ctx, { ...parse(componentBody, await json(req, 800 * 1024)), id })), true;
   return false;
 }

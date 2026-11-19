@@ -26,7 +26,7 @@ import { blankV4Html, edgeScriptName, kumiHostedUrl } from "../../shared/landing
 import type { LandingPageCheck, LandingPageHost, LandingPageIssue, LandingPageRecord, LandingPageSettings, LandingPageSummary, LandingPageVersionInfo } from "../../shared/landing-pages/api.ts";
 import { core } from "./core.ts";
 import { fatalIssues } from "./ops.ts";
-import { blockingRules, checkOf, COMPILER_VERSION, compileSource, mediaShasOf, pageIssues } from "./compile.ts";
+import { blockingRules, checkOf, COMPILER_VERSION, compileFor, mediaShasOf, pageIssues, type CompiledSource } from "./compile.ts";
 
 export const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
 
@@ -215,6 +215,8 @@ export async function writeDraft(ctx: Context, id: string, baseRev: number, sour
     if (!cur) fail(404, "找不到资产，或资产不属于当前工作空间");
     staleRev(cur.draftRev);
   }
+  // 引用了哪些组件 / 表单（组件详情的「被哪些落地页使用」）；失败只记日志，草稿已经存好
+  await (await import("./components.ts")).recomputeUsage(ctx.workspaceId, id).catch((e) => console.warn("[landing-pages] 重算组件引用失败：" + (e instanceof Error ? e.message : String(e))));
   return baseRev + 1;
 }
 
@@ -244,7 +246,7 @@ export async function updateSettings(ctx: Context, id: string, patch: Partial<La
 /** 草稿的页面检查：core 的校验条目 + Kumi 的图片检查；阻止项按规则去重（说明按界面语言） */
 export async function checkPage(ctx: Context, id: string, ui: Locale): Promise<LandingPageCheck> {
   const { row } = await loadPage(ctx, id);
-  const c = await compileSource(row.draft);
+  const c = await compileFor(ctx, row.draft);
   return checkOf(row.draftRev, [...c.issues, ...pageIssues(row.draft, row.id, await mediaShasOf(ctx.workspaceId, row.id))], ui);
 }
 
@@ -260,8 +262,8 @@ export const issuesOf = (v: Pick<LandingPageVersionRow, "issues">): LandingPageI
 };
 
 /** 把一份源存成新版本（服务端编译成品）；返回版本行。并发时版本号撞上就再取一次 */
-export async function createVersion(ctx: Context, row: LandingPageRow, source: string, note: string | null): Promise<LandingPageVersionRow> {
-  const c = await compileSource(source);
+export async function createVersion(ctx: Context, row: LandingPageRow, source: string, note: string | null, pre?: CompiledSource): Promise<LandingPageVersionRow> {
+  const c = pre ?? (await compileFor(ctx, source));
   const issues = [...c.issues, ...pageIssues(source, row.id, await mediaShasOf(ctx.workspaceId, row.id))];
   for (let attempt = 0; ; attempt++) {
     const last = await repo(LandingPageVersions).findOne({ where: { pageId: row.id }, select: { pageId: true, version: true }, order: { version: "DESC" } });
@@ -332,7 +334,7 @@ export async function versionRow(ctx: Context, row: LandingPageRow, version: num
 /** 编译器版本变了的旧版本：按现在的编译器重新生成成品（源不变） */
 export async function freshCompiled(ctx: Context, v: LandingPageVersionRow): Promise<LandingPageVersionRow> {
   if (v.compilerVersion === COMPILER_VERSION && v.compiled) return v;
-  const c = await compileSource(v.source);
+  const c = await compileFor(ctx, v.source);
   const issues = [...c.issues, ...pageIssues(v.source, v.pageId, await mediaShasOf(ctx.workspaceId, v.pageId))];
   const next = { ...v, compiled: c.document || null, compilerVersion: COMPILER_VERSION, issues: JSON.stringify(issues) };
   await repo(LandingPageVersions).update({ pageId: v.pageId, version: v.version }, { compiled: next.compiled, compilerVersion: next.compilerVersion, issues: next.issues });

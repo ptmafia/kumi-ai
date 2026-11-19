@@ -68,5 +68,14 @@ const dict: Record<string, string> = {
   "页面源有结构问题（{rules}），没有保存": "The page source has structural problems ({rules}) and wasn't saved",
   "未命名落地页": "Untitled landing page",
   "回到第 {version} 版": "Back to version {version}",
+  "kind::组件": "Components",
+  "页面用到的组件找不到了（已删除或你没有权限）": "A component used on the page can't be found (deleted, or you don't have access)",
+  "组件的设置项格式不对": "The component's settings are malformed",
+  "组件的 HTML、CSS、JS 各不能超过 200KB，HTML 不能为空": "The component's HTML, CSS, and JS must each be 200 KB or less, and the HTML can't be empty",
+  "组件的 HTML 要有且只有一个根元素": "The component's HTML must have exactly one root element",
+  "组件的 HTML 里不能有脚本或事件属性，脚本请写在 JS 里": "The component's HTML can't contain scripts or event attributes. Put scripts in the JS.",
+  "组件的脚本不能加载外部脚本": "The component's script can't load external scripts",
+  "组件要有名字": "The component needs a name",
+  "内置组件不能修改": "Built-in components can't be changed",
 };
 export default dict;

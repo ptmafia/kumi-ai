@@ -24,6 +24,7 @@ import {
   AssetIntegrations,
   AssetOntologies,
   AssetUiConfigs,
+  LpComponents,
   AssetVersions,
   Memberships,
   Users,
@@ -84,12 +85,13 @@ function detailRepo(kind: AssetKind) {
     : t === "asset_integrations" ? AssetIntegrations
     : t === "asset_ontologies" ? AssetOntologies
     : t === "asset_ui_configs" ? AssetUiConfigs
+    : t === "lp_components" ? LpComponents
     : null;
   return schema ? repo(schema) : null;
 }
 const hasSecretColumn = (kind: AssetKind) => SECRET_KINDS.has(kind);
 /** 明细行里要带 workspaceId 的类型（数据表、本体、界面配置：按工作空间建索引） */
-const withWorkspace = (ctx: Context, kind: AssetKind, data: any) => (kind === "table" || kind === "ontology" || kind === "ui_config" ? { ...data, workspaceId: ctx.workspaceId } : data);
+const withWorkspace = (ctx: Context, kind: AssetKind, data: any) => (kind === "table" || kind === "ontology" || kind === "ui_config" || kind === "lp_component" ? { ...data, workspaceId: ctx.workspaceId } : data);
 
 export function metaOf(row: AssetRow): AssetMeta {
   let summary: Record<string, unknown> = {};
@@ -621,9 +623,9 @@ export function assertAppAuthor(ctx: Context, a: Pick<AssetMeta, "kind" | "owner
  * 其中 Agent、技能、工具、MCP、系统集成、应用、模板、评估集不能进回收站（删除即彻底删除）：目录里有它们时目录不能删
  * （见 trashAsset），不会被连带删掉、绕过各自的引用检查与清理（资产终审 I2）。
  */
-export const FOLDERABLE = new Set<AssetKind>(["folder", "page", "file", "message", "conversation", "app", "template", "evalset", "agent", "skill", "tool", "mcp", "integration", "form", "landing_page"]);
+export const FOLDERABLE = new Set<AssetKind>(["folder", "page", "file", "message", "conversation", "app", "template", "evalset", "agent", "skill", "tool", "mcp", "integration", "form", "landing_page", "lp_component"]);
 /** 能进回收站的类型（与 server/assets/api.ts 的 TRASHABLE 一致）；本体（场景、公共本体）删除后定义进回收站 30 天（设计 §6.4） */
-const TRASHABLE_KINDS = new Set<AssetKind>(["folder", "page", "file", "message", "conversation", "ontology", "form", "landing_page"]);
+const TRASHABLE_KINDS = new Set<AssetKind>(["folder", "page", "file", "message", "conversation", "ontology", "form", "landing_page", "lp_component"]);
 
 const trashHooks = new Map<AssetKind, ((ctx: Context, a: AssetMeta) => Promise<void>)[]>();
 /** 进回收站前的检查（例如会话在运行时不能删），抛错即中止整次操作 */

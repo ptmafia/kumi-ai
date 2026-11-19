@@ -101,7 +101,8 @@ const issueKey = (i: Pick<Issue, "rule" | "ptId" | "params">) => `${i.rule}\n${i
 
 /** 结构性错误（FATAL_RULES）：AI 改动前后各算一次，只拦新出现的 */
 export function fatalIssues(doc: Document): Issue[] {
-  return core.validate(doc, { knownComponentsOnly: true }).issues.filter((i) => i.severity === "error" && FATAL_RULES.has(i.rule));
+  // 库组件（组件资产）找不到不在这里拦：草稿可以先放壳，页面检查与发布时按调用者可见性报 COMPONENT_MISSING
+  return core.validate(doc, { knownComponentsOnly: true }).issues.filter((i) => i.severity === "error" && FATAL_RULES.has(i.rule) && !(i.rule === "COMPONENT_UNKNOWN" && i.params?.component === "lib"));
 }
 
 /** 被这组 op 直接点名的元素是第几步（定位校验失败的那一步）；找不到时最后一步 */

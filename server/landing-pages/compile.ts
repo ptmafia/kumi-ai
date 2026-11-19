@@ -3,6 +3,7 @@
  * Agent 不开编辑器也能发布。步骤照 frontend-base 的 compileVersion.ts：parse → normalize → validate（同编辑器的口径：已知组件、class 能否编译）→ exportDocument。
  *
  * - compileSource：源 → 单文件成品（document，图片仍是 Kumi 同源地址，不含信标）+ core 的校验条目。版本表 compiled 存的就是它。
+ *   引用的组件（components.ts）按调用者可见、现在的内容展开进成品；缺的组件、没发布的 Kumi 表单阻止发布。compileFor = 按 ctx 取好组件再编译。
  * - finalizeHtml：成品 → 对外的 index.html（图片改成相对路径 img/<sha>.<ext>，</head> 前注入数据信标）。只在发布产物里，不进源。
  * - pageIssues：Kumi 自己的检查——源里引用的图片在媒体库里找不到（阻止发布）、外链图片没能存进 Kumi（提醒）。
  * - compilePage：以上合起来，外加 files（/index.html 与 /img/*），边缘发布、Kumi 托管、ZIP 都用它。
@@ -18,6 +19,7 @@ import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import { mediaRefsIn, rewriteMediaForPublish } from "../../shared/landing-pages/source.ts";
 import type { LandingPageCheck, LandingPageIssue } from "../../shared/landing-pages/api.ts";
 import { core, requireGolden } from "./core.ts";
+import { componentDeps, componentIssues, prepareForms, type ComponentDeps } from "./components.ts";
 
 export { COMPILER_VERSION };
 
@@ -32,20 +34,32 @@ const plainIssue = (i: { rule: string; ptId?: string; params?: Readonly<Record<s
 });
 
 /** 源 → 成品 + 校验条目。不是 v4 格式、或拼不出成品时 document 为空串、带一条阻止发布的 COMPILE_FAILED */
-export async function compileSource(source: string): Promise<CompiledSource> {
+export async function compileSource(source: string, deps: ComponentDeps): Promise<CompiledSource> {
   await requireGolden();
   const doc = core.parse(source);
   if (core.validate(doc).issues.some((i) => i.rule === "FORMAT_MISSING")) return { document: "", issues: [{ rule: "COMPILE_FAILED", params: { reason: "FORMAT_MISSING" }, blocking: true, severity: "error" }] };
   core.normalize(doc);
   const answers = await core.compile.canCompile([...core.collectClasses(doc)], themeOf(doc));
-  const issues = core.validate(doc, { knownComponentsOnly: true, canCompileClass: (c) => answers.get(c) === true }).issues.map(plainIssue);
+  const comp = componentIssues(doc, deps);
+  const issues = [
+    // 缺的库组件由 componentIssues 报成 COMPONENT_MISSING（阻止发布）
+    ...core.validate(doc, { knownComponentsOnly: true, canCompileClass: (c) => answers.get(c) === true, components: { catalog: deps.catalog } }).issues.filter((i) => !(i.rule === "COMPONENT_UNKNOWN" && i.params?.component === "lib")).map(plainIssue),
+    ...comp,
+  ];
+  if (comp.some((i) => i.rule === "COMPONENT_MISSING")) return { document: "", issues };
+  prepareForms(doc, deps.forms);
   try {
-    const out = await core.exportDocument(doc);
+    const out = await core.exportDocument(doc, { components: { catalog: deps.catalog } });
     return { document: out.document, issues };
   } catch (e) {
     const reason = (e as { code?: unknown })?.code ?? (e instanceof Error ? e.message : String(e));
     return { document: "", issues: [...issues, { rule: "COMPILE_FAILED", params: { reason: String(reason).slice(0, 200) }, blocking: true, severity: "error" }] };
   }
+}
+
+/** 按 ctx 的可见性取好引用的组件，再编译 */
+export async function compileFor(ctx: Context, source: string): Promise<CompiledSource> {
+  return compileSource(source, await componentDeps(ctx, source));
 }
 
 /** 这份页面在媒体库里有的图片 sha */
@@ -78,6 +92,8 @@ const BLOCKER_TEXT: Record<string, string> = {
   INLINE_STYLE: msg("页面里还有写在元素上的内联样式"),
   MEDIA_MISSING: msg("页面里有图片文件找不到了，请重新上传"),
   COMPILE_FAILED: msg("页面没能生成成品，请在编辑器里检查页面结构"),
+  COMPONENT_MISSING: msg("页面用到的组件找不到了（已删除或你没有权限）"),
+  FORM_NOT_PUBLISHED: msg("表单还没发布"),
 };
 
 /** 一条阻止项给人看的说明（按界面语言） */
@@ -136,10 +152,10 @@ export async function mediaFiles(workspaceId: string, pageId: string, document: 
 export type CompiledPage = { html: string; files: Record<string, Uint8Array>; issues: LandingPageIssue[]; blocking: string[]; document: string };
 
 /** 源 → 发布产物（files 含 /index.html 与 /img/*，信标已注入）+ 全部检查结果 + 阻止项（规则去重） */
-export async function compilePage(source: string, pageId: string, o: { base?: string; document?: string; issues?: LandingPageIssue[] } = {}): Promise<CompiledPage> {
+export async function compilePage(source: string, pageId: string, o: { base?: string; document: string; issues: LandingPageIssue[] }): Promise<CompiledPage> {
   const page = await repo(LandingPages).findOne({ where: { id: pageId }, select: { id: true, workspaceId: true } });
   const workspaceId = page?.workspaceId ?? "";
-  const c = o.document !== undefined && o.issues ? { document: o.document, issues: o.issues } : await compileSource(source);
+  const c = { document: o.document, issues: o.issues };
   const issues = [...c.issues.filter((i) => i.rule !== "MEDIA_MISSING" && i.rule !== "IMAGE_EXTERNAL"), ...pageIssues(source, pageId, await mediaShasOf(workspaceId, pageId))];
   const blocking = blockingRules(issues);
   if (!c.document) return { html: "", files: {}, issues, blocking, document: "" };

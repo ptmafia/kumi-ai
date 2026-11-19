@@ -13,7 +13,7 @@ import { createAsset } from "../assets/repo.ts";
 import { fail, requireEdit, type Context } from "../store";
 import { MEDIA_MIME, mediaRefsIn } from "../../shared/landing-pages/source.ts";
 import type { LandingPageStats as Stats, LandingPageStatsDay } from "../../shared/landing-pages/api.ts";
-import { compilePage, compileSource, mediaShasOf } from "./compile.ts";
+import { compilePage, compileFor, mediaShasOf } from "./compile.ts";
 import { asUser, freshCompiled, issuesOf, loadPage, versionRow } from "./service.ts";
 import { todayOf } from "./beacon.ts";
 
@@ -24,7 +24,7 @@ async function documentOf(ctx: Context, id: string, version: number | null): Pro
     const v = await freshCompiled(ctx, await versionRow(ctx, row, version));
     return { name: asset.name, pageId: row.id, source: v.source, document: v.compiled ?? "", issues: issuesOf(v) };
   }
-  const c = await compileSource(row.draft);
+  const c = await compileFor(ctx, row.draft);
   return { name: asset.name, pageId: row.id, source: row.draft, document: c.document, issues: c.issues };
 }
 

@@ -898,6 +898,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     if (parts[0] === "forms" && (await (await import("./forms/api.ts")).handleFormsApi(req, res, ctx, parts, method!, { send, json }))) return;
     // 落地页：草稿 / 版本 / 页面检查 / 发布与托管 / 改地址 / 图片 / ZIP / 复制到资产库 / 数据（server/landing-pages/api.ts，契约 shared/landing-pages/api.ts）
     if (parts[0] === "landing-pages" && (await (await import("./landing-pages/api.ts")).handleLandingPagesApi(req, res, ctx, parts, method!, { send, json }))) return;
+    // 落地页组件（资产 lp_component，设计 §16）
+    if (parts[0] === "lp-components" && (await (await import("./landing-pages/api.ts")).handleLpComponentsApi(req, res, ctx, parts, method!, { send, json }))) return;
     // 界面配置资产：侧栏与首页「今天」的生效界面、表单保存、撤回 / 回退 / 恢复团队默认 / 用这份界面（server/ui-config/routes.ts）
     if (parts[0] === "ui-config" && (await (await import("./ui-config/routes.ts")).handleUiConfigApi(req, res, ctx, parts, method!, { send, json }))) return;
     // 平台管理 · 回答质量：质量把关每项检查按天的命中次数（只读；server/engine/quality/telemetry.ts，设计 §3.7）

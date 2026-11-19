@@ -2,7 +2,7 @@
 // 由 server/api.ts 在启动时导入一次完成登记；资产层（repo.ts）不直接依赖这些业务模块，避免循环引用。
 import { IsNull, Not } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { Assets, FormReports, FormResponses, FormShopifySync, Forms, FormVersions, IntegrationCredentials, LandingPages, LandingPageStats, LandingPageVersions, ModuleMedia, ModuleRevisions, Sessions, TableRows, Workspaces } from "../db/entities.ts";
+import { Assets, FormReports, FormResponses, FormShopifySync, Forms, FormVersions, IntegrationCredentials, LandingPageComponents, LandingPages, LandingPageStats, LandingPageVersions, ModuleMedia, ModuleRevisions, Sessions, TableRows, Workspaces } from "../db/entities.ts";
 import { fail, now, transaction, type Context } from "../store";
 import { lockTree } from "./paths";
 import { assistantSettingsOf } from "../../shared/assistant.ts";
@@ -145,6 +145,8 @@ onPurge("form", (ctx, a) =>
     await repo(FormReports).delete({ workspaceId: ws, formId: a.id });
     await repo(FormVersions).delete({ workspaceId: ws, formId: a.id });
     await repo(Forms).delete({ workspaceId: ws, id: a.id });
+    // 落地页里 Kumi 表单组件对它的引用记录
+    await repo(LandingPageComponents).delete({ workspaceId: ws, componentId: a.id });
   }),
 );
 onPurge("landing_page", async (ctx, a) => {
@@ -153,9 +155,15 @@ onPurge("landing_page", async (ctx, a) => {
   await purgeModuleRows(ctx.workspaceId, a.id, async () => {
     const ws = ctx.workspaceId;
     await repo(LandingPageStats).delete({ workspaceId: ws, pageId: a.id });
+    await repo(LandingPageComponents).delete({ workspaceId: ws, pageId: a.id });
     await repo(LandingPageVersions).delete({ workspaceId: ws, pageId: a.id });
     await repo(LandingPages).delete({ workspaceId: ws, id: a.id });
   });
+});
+
+/** 落地页组件（设计 §16）：明细随资产删；引用记录一起删（还引用它的落地页在页面检查里报组件找不到） */
+onPurge("lp_component", async (ctx, a) => {
+  await repo(LandingPageComponents).delete({ workspaceId: ctx.workspaceId, componentId: a.id });
 });
 
 onPurge("table", async (_ctx, a) => {

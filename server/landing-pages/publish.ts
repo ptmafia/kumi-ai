@@ -17,7 +17,7 @@ import { log } from "../log";
 import { type Locale } from "../../shared/i18n/index.ts";
 import { edgeScriptName, kumiHostedUrl, SLUG_RE } from "../../shared/landing-pages/source.ts";
 import type { LandingPageHost } from "../../shared/landing-pages/api.ts";
-import { blockerText, compilePage } from "./compile.ts";
+import { blockerText, COMPILER_VERSION, compileFor, compilePage } from "./compile.ts";
 import { createVersion, freshCompiled, issuesOf, loadPage, versionRow } from "./service.ts";
 
 export type PublishResult = { version: number; url: string; host: LandingPageHost };
@@ -77,7 +77,9 @@ export async function publishPage(ctx: Context, id: string, o: { version?: numbe
   if (o.version !== undefined) v = await versionRow(ctx, row, o.version);
   else {
     const latest = await repo(LandingPageVersions).findOne({ where: { workspaceId: ctx.workspaceId, pageId: row.id }, order: { version: "DESC" } });
-    v = latest && latest.source === row.draft ? latest : await createVersion(ctx, row, row.draft, o.note ?? null);
+    // 源没变、展开出来的成品也没变（引用的组件、表单没改过）时复用最新版本，否则存一个新版本
+    const c = await compileFor(ctx, row.draft);
+    v = latest && latest.source === row.draft && latest.compiled === (c.document || null) && latest.compilerVersion === COMPILER_VERSION ? latest : await createVersion(ctx, row, row.draft, o.note ?? null, c);
   }
   const prev = { host: row.publishedVersion ? row.host : "", slug: row.slug };
   const d = await deploy(ctx, row, v, row.slug, ui);
@@ -86,6 +88,7 @@ export async function publishPage(ctx: Context, id: string, o: { version?: numbe
   if (prev.host === "edge" && d.host !== "edge") await takeDown(prev).catch((e) => log.warn("[landing-pages] 旧的边缘站点没能下线", { err: e instanceof Error ? e.message : String(e) }));
   const { forgetHosted } = await import("./hosting.ts");
   forgetHosted(row.id);
+  await (await import("./components.ts")).recomputeUsage(ctx.workspaceId, row.id).catch(() => undefined);
   await afterChange(ctx, row.id, ui);
   return { version: v.version, url: d.url, host: d.host };
 }

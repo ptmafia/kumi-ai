@@ -2992,3 +2992,16 @@
     zh: "按接口说明发正文。"
     en: "Send the body as documented."
     ja: "仕様どおりの本文を送ってください。"
+- code: invalid_component
+  kind: api
+  status: 400
+  source: server/landing-pages/components.ts
+  troubleshoot: null
+  meaning:
+    zh: "组件没保存：名字为空、HTML / CSS / JS 超过 200KB、HTML 不是单个根元素或带了脚本 / 事件属性、JS 加载外部脚本，或设置项格式不对。"
+    en: "The component wasn't saved: empty name, HTML/CSS/JS over 200 KB, HTML without exactly one root or with scripts/event attributes, JS loading external scripts, or malformed settings."
+    ja: "コンポーネントは保存されませんでした：名前が空、HTML・CSS・JS が 200KB 超、HTML のルートが 1 つでない／スクリプトやイベント属性がある、JS が外部スクリプトを読み込む、または設定項目の形式が不正です。"
+  action:
+    zh: "按说明改好组件再保存；脚本写在 JS 里。"
+    en: "Fix the component as described and save again; put scripts in the JS."
+    ja: "説明に沿って直してから保存してください。スクリプトは JS に書きます。"

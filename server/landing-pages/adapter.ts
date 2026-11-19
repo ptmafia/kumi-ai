@@ -13,7 +13,7 @@ import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import { registerModuleAdapter, staleRev, type ModuleAdapter } from "../modules/adapter.ts";
 import { core, requireGolden } from "./core.ts";
 import { applyOps, opCounts } from "./ops.ts";
-import { blockerText, blockingRules, compileSource, mediaShasOf, pageIssues } from "./compile.ts";
+import { blockerText, blockingRules, compileFor, mediaShasOf, pageIssues } from "./compile.ts";
 import { createPage, loadPage, plannedHost, writeDraft } from "./service.ts";
 
 const userLocale = async (userId: string): Promise<Locale> => (await import("../forms/service.ts")).userLocale(userId);
@@ -143,7 +143,7 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
       if (row.publishedVersion) return { url: row.publishedUrl ?? undefined, summary: [], blocking: [translate(ui, msg("落地页已经在线上了"))] };
       return { url: planned.url, summary: [hostLine, translate(ui, msg("重新发布最近一次发布的版本"))], blocking: [] };
     }
-    const c = await compileSource(row.draft);
+    const c = await compileFor(ctx, row.draft);
     const rules = blockingRules([...c.issues, ...pageIssues(row.draft, row.id, await mediaShasOf(ctx.workspaceId, row.id))]);
     const summary = [hostLine, row.publishedVersion ? translate(ui, msg("把现在的草稿存成新版本并替换线上的第 {version} 版"), { version: row.publishedVersion }) : translate(ui, msg("首次发布：把现在的草稿存成第一个线上版本"))];
     return { url: planned.url, summary, blocking: rules.map((r) => blockerText(ui, r)) };

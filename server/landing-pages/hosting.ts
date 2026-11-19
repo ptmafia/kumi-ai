@@ -119,7 +119,7 @@ export async function handleHostedPage(req: IncomingMessage, res: ServerResponse
     const row = await hostedRow(slug);
     const v = row ? await repo(LandingPageVersions).findOneBy({ pageId: row.id, version: row.publishedVersion! }) : null;
     if (!row || !v) return notFound(req, res);
-    const fresh = await freshCompiled({ workspaceId: row.workspaceId, userId: "", role: "owner" } as Context, v);
+    const fresh = await freshCompiled({ workspaceId: row.workspaceId, userId: "", role: "owner", system: true } as Context, v);
     if (!fresh.compiled) return notFound(req, res);
     const html = finalizeHtml(fresh.compiled, row.id, base);
     hit = { pageId: row.id, workspaceId: row.workspaceId, version: v.version, html, csp: pageCsp(html, new URL(base).origin), until: Date.now() + 5 * 60_000 };

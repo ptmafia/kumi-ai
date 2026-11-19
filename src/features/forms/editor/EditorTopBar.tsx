@@ -42,6 +42,8 @@ export function EditorTopBar(p: {
   onBack: () => void;
   compact: boolean;
   aiToggle?: { open: boolean; onToggle: () => void };
+  /** 能发布（编辑权限）：不能时「发布…」换成次要样式的「发布与分享」（只看链接、状态） */
+  canPublish: boolean;
 }) {
   const s = saveText(p.status, p.saveError);
   const preview = p.tab === "preview";
@@ -135,9 +137,9 @@ export function EditorTopBar(p: {
             {!p.compact && t("数据")}
           </Button>
           {/* 主操作在窄时也留文字 */}
-          <Button size="sm" onClick={() => p.onTab("publish")} data-editor-publish>
+          <Button variant={p.canPublish ? "primary" : "secondary"} size="sm" onClick={() => p.onTab("publish")} data-editor-publish>
             <Send />
-            {t("发布…")}
+            {p.canPublish ? t("发布…") : t("发布与分享")}
           </Button>
         </>
       )}

@@ -3,9 +3,10 @@
  * 错误照 api() 的约定抛出 { status, code, message, details }：409 stale_rev 由编辑器的草稿同步处理。
  */
 import { api, del, post, put } from "@/api";
-import type { EventRule, FormDef, Locale, Settings } from "../../../shared/forms/form.ts";
-import type { FormOntologySettings, FormRecord, FormStats, FormVersionDiff, FormVersionInfo, ImportFile, ResponseDetail, ResponseRow, SavedReport, TranslateResult } from "../../../shared/forms/api.ts";
-import type { ShopifyCustomerField, ShopifyStatus, ShopifySyncRecord } from "../../../shared/forms/shopify.ts";
+import type { Answers, EventRule, FormDef, Locale, Settings } from "../../../shared/forms/form.ts";
+import type { FormOntologySettings, FormRecord, FormStats, FormVersionDiff, FormVersionInfo, ImportFile, ResponseDetail, ResponseRow, SavedReport, TestSubmitResult, TranslateResult } from "../../../shared/forms/api.ts";
+import type { ShopifyCustomerField, ShopifyStatus, ShopifySync, ShopifySyncRecord } from "../../../shared/forms/shopify.ts";
+import type { ShopifyPlan } from "../../../shared/forms/shopifyPush.ts";
 import type { TemplateId } from "../../../shared/forms/templates.ts";
 
 const enc = encodeURIComponent;
@@ -30,9 +31,11 @@ export const setFormStatus = (id: string, status: "collecting" | "paused") => po
 export const versionDiff = (id: string, v: number) => api<FormVersionDiff>(`/forms/${enc(id)}/versions/${v}/diff`);
 export const rollbackForm = (id: string, version: number) => post<{ version: number; url: string }>(`/forms/${enc(id)}/rollback`, { version });
 export const previewLink = (id: string, reset = false) => api<{ url: string }>(`/forms/${enc(id)}/preview-link`, { method: reset ? "DELETE" : "POST" });
+export const testSubmit = (id: string) => post<TestSubmitResult>(`/forms/${enc(id)}/test-submit`);
 export const resetSubmitKey = (id: string) => post<{ key: string }>(`/forms/${enc(id)}/submit-key`);
 export const shopifyStatus = (id: string) => api<ShopifyStatus>(`/forms/${enc(id)}/shopify/status`);
 export const shopifyCustomerFields = (id: string) => api<{ fields: ShopifyCustomerField[] }>(`/forms/${enc(id)}/shopify/customer-fields`);
+export const shopifyPreview = (id: string, settings: ShopifySync, answers: Answers) => post<{ plan: ShopifyPlan | null }>(`/forms/${enc(id)}/shopify/preview`, { settings, answers });
 export const shopifyRecords = (id: string) => api<{ records: ShopifySyncRecord[] }>(`/forms/${enc(id)}/shopify/records?take=50`);
 export const retryShopifyRecord = (id: string, rid: string) => post<{ record: ShopifySyncRecord }>(`/forms/${enc(id)}/shopify/records/${enc(rid)}/retry`);
 

@@ -47,6 +47,7 @@ export function ModulePublishPreview({ data }: { data: ModulePublishPreviewData 
         <div role="alert" className="flex min-w-0 gap-2 rounded-md bg-warn-surface px-2.5 py-2 text-caption text-warn-fg">
           <TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />
           <ul className="m-0 flex min-w-0 list-none flex-col gap-0.5 p-0">
+            {data.action !== "publish" && <li className="font-medium">{t("不影响这次操作；发布新版本前要先处理：")}</li>}
             {data.blocking.map((b, i) => (
               <li key={i} className="break-words">
                 {b}

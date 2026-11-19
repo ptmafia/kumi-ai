@@ -38,9 +38,12 @@ export function VersionsSection({ record, canEdit, onRolledBack }: { record: For
   const rollback = (v: number) =>
     ask({
       title: t("回滚到第 {v} 版？", { v }),
-      description: t("会把第 {v} 版的内容发布成新版本，填写者立刻看到它；编辑器里的草稿也换成这一版，草稿里还没发布的修改会被覆盖。已收到的答卷不受影响。", { v }),
+      description: record.hasUnpublishedChanges
+        ? t("草稿里有还没发布的修改，回滚会把它们覆盖掉、找不回来。第 {v} 版的内容会发布成新版本，填写者立刻看到它；已收到的答卷不受影响。", { v })
+        : t("会把第 {v} 版的内容发布成新版本，填写者立刻看到它；编辑器里的草稿也换成这一版。已收到的答卷不受影响。", { v }),
       confirmLabel: t("回滚并发布"),
-      tone: "primary",
+      // 草稿里有没发布的修改时会被覆盖：按危险操作提示
+      tone: record.hasUnpublishedChanges ? "danger" : "primary",
       successMessage: t("已回滚，发布成了新版本"),
       onConfirm: async () => {
         await rollbackForm(record.id, v);

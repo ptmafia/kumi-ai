@@ -16,6 +16,7 @@
  *   POST   /api/forms/:id/preview-link             → { url }（没有就建，有就返回原来的）
  *   DELETE /api/forms/:id/preview-link             → { url }（重置：旧链接立即失效，换一个新的）
  *   POST   /api/forms/:id/submit-key               → { key }（新密钥明文只返回这一次，旧的立即失效）
+ *   POST   /api/forms/:id/test-submit              → TestSubmitResult（按线上版本用示例答案走一遍公开提交的检查，不入库、不计入分析）
  *   GET    /api/forms/:id/preview-html             → { html, rev }（编辑器预览：草稿用填写端渲染器画好、带选中协议，前端放进 AssetFrame）
  *   GET    /api/forms/:id/preview-image?url=       → { dataUrl }（预览帧画不了外链图片：草稿里写着的 https 图片换成 data: 地址，最多 3MB）
  *   GET    /api/forms/:id/shopify/status           → ShopifyStatus（推送到 Shopify：工作空间里的 Shopify 集成、用哪个、权限够不够；类型在 shopify.ts）
@@ -92,6 +93,14 @@ export interface CreateFormBody {
 export interface SaveDraftBody {
     baseRev: number;
     def: FormDef;
+}
+
+/** 发送测试答卷的结果：status 是同样的答卷走公开提交接口会得到的状态码（200 = 能收下），code / message 是拒收的原因 */
+export interface TestSubmitResult {
+    status: number;
+    ms: number;
+    code: string | null;
+    message: string | null;
 }
 
 export interface FormVersionInfo {

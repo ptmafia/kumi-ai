@@ -21,7 +21,7 @@ import { Responses } from "./Responses";
  * 表单的分析页（设计 §7「分析」，静态稿 04 右下）：页签 = 概览（数字、每天、漏斗、来源、逐题）/ 单份答卷 / 存下的 AI 报告 / AI 报告。
  * 概览和答卷共用一套筛选；导出按当前筛选。页签在地址里（#/forms/:id/analytics/:tab，存下的报告用报告 id）。
  */
-export function AnalyticsPage({ record, def, canEdit, tab }: { record: FormRecord; def: FormDef; canEdit: boolean; tab?: string }) {
+export function AnalyticsPage({ record, def, canEdit, canRun, tab }: { record: FormRecord; def: FormDef; canEdit: boolean; canRun: boolean; tab?: string }) {
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
   const query = useMemo(() => filterQuery(filters), [filters]);
   const [stats, setStats] = useState<FormStats | null>(null);
@@ -30,7 +30,8 @@ export function AnalyticsPage({ record, def, canEdit, tab }: { record: FormRecor
   const [tick, setTick] = useState(0);
   const [reports, setReports] = useState<SavedReport[] | null>(null);
   const published = record.publishedVersion !== null;
-  const view = tab === "responses" || tab === "ai" ? tab : tab && reports?.some((r) => r.id === tab) ? tab : tab?.startsWith("frp_") ? tab : "summary";
+  // 查看者不能生成报告（服务端 requireRun）：没有「AI 报告」页签，只看存下的报告
+  const view = tab === "responses" || (tab === "ai" && canRun) ? tab : tab && reports?.some((r) => r.id === tab) ? tab : tab?.startsWith("frp_") ? tab : "summary";
   const setView = (v: string) => replaceRoute({ name: "formEdit", id: record.id, tab: "analytics", ...(v === "summary" ? {} : { section: v }) });
 
   useEffect(() => {
@@ -90,10 +91,12 @@ export function AnalyticsPage({ record, def, canEdit, tab }: { record: FormRecor
                 <span className="max-w-[12rem] truncate">{r.title}</span>
               </TabsTrigger>
             ))}
-            <TabsTrigger value="ai" data-analytics-ai-tab>
-              <Sparkles aria-hidden className="size-3.5" />
-              {t("AI 报告")}
-            </TabsTrigger>
+            {canRun && (
+              <TabsTrigger value="ai" data-analytics-ai-tab>
+                <Sparkles aria-hidden className="size-3.5" />
+                {t("AI 报告")}
+              </TabsTrigger>
+            )}
           </TabsList>
         </Tabs>
         {(view === "summary" || view === "responses") && <FilterBar formId={record.id} name={record.name} def={def} filters={filters} onChange={setFilters} />}
@@ -113,10 +116,11 @@ export function AnalyticsPage({ record, def, canEdit, tab }: { record: FormRecor
               formId={record.id}
               report={saved}
               canEdit={canEdit}
+              canRun={canRun}
               onUpdated={(r) => setReports((rs) => rs?.map((x) => (x.id === r.id ? r : x)) ?? null)}
               onDeleted={() => {
                 setReports((rs) => rs?.filter((x) => x.id !== saved.id) ?? null);
-                setView("ai");
+                setView(canRun ? "ai" : "summary");
               }}
             />
           ) : reports ? (

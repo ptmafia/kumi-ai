@@ -398,7 +398,7 @@ const closedError = (r: ClosedReason): never => {
 type Stored = { id: string; complete: boolean; answers: Answers; locale: string; meta: Record<string, string> };
 
 /** 校验并入库一份答卷；返回答卷 id。语义照 survey-form processSubmission：路径以服务端按跳转规则推算的为准 */
-async function storeSubmission(req: IncomingMessage, loaded: Loaded, body: Partial<SubmitBody>, browser: boolean, limit: (isNew: boolean, complete: boolean) => void): Promise<Stored> {
+async function storeSubmission(req: Pick<IncomingMessage, "headers">, loaded: Loaded, body: Partial<SubmitBody>, browser: boolean, limit: (isNew: boolean, complete: boolean) => void, dryRun = false): Promise<Stored> {
   const { row, def } = loaded;
   if (body.complete !== undefined && typeof body.complete !== "boolean") fail(400, "请求体必须是 JSON 对象", undefined, { code: "invalid_body" });
   const complete = body.complete !== false;
@@ -453,6 +453,11 @@ async function storeSubmission(req: IncomingMessage, loaded: Loaded, body: Parti
 
   limit(!existing, complete);
   const max = def.settings.maxResponses;
+  // 测试答卷（发布面「发送测试答卷」）：走完同样的校验与收满检查，不入库
+  if (dryRun) {
+    if (complete && max && (await repo(FormResponses).count({ where: { workspaceId: row.workspaceId, formId: row.id, status: "complete" } })) >= max) closedError("limit");
+    return { id, complete, answers, locale: values.locale, meta };
+  }
   // 最多两轮：同一个答卷 id 的并发首次提交撞上主键，第二轮按「已存在」走更新
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
@@ -515,6 +520,26 @@ export async function forwardResponse(loaded: Loaded, code: string, r: Stored): 
     if (!res.ok) console.warn(`[forms] 答卷转发返回 ${res.status}（答卷已保存）`);
   } catch (e) {
     console.warn("[forms] 答卷转发失败（答卷已保存）：" + (e instanceof Error ? e.message : String(e)));
+  }
+}
+
+/**
+ * 发送测试答卷（POST /api/forms/:id/test-submit，编辑者；照 survey-form testSubmission）：按线上版本用一份示例答案（shared/forms/sampleAnswers.ts）
+ * 走一遍公开提交的检查——收集状态（暂停 / 截止 / 收满）、答案校验、跳转路径——但不入库：不计入分析、不进本体、不转发、不推送 Shopify。
+ * survey-form 把测试答卷记进「预览数据」、不计入分析；Kumi 没有预览数据这一路，所以干脆不存。
+ */
+export async function testSubmission(formId: string, workspaceId: string, ui: Parameters<typeof translate>[0]): Promise<{ status: number; ms: number; code: string | null; message: string | null }> {
+  const started = Date.now();
+  const row = await repo(Forms).findOneBy({ id: formId, workspaceId });
+  const loaded = row?.code ? await loadPublished(row.code) : null;
+  if (!loaded) return { status: 409, ms: 0, code: "form_not_published", message: translate(ui, msg("表单还没有发布")) };
+  const { sampleAnswers } = await import("../../shared/forms/sampleAnswers.ts");
+  try {
+    await storeSubmission({ headers: {} }, loaded, { answers: sampleAnswers(loaded.def), complete: true, source: "api", locale: loaded.def.defaultLocale, durationMs: 1000 }, false, () => {}, true);
+    return { status: 200, ms: Date.now() - started, code: null, message: null };
+  } catch (e) {
+    if (e instanceof ApiError && e.status < 500) return { status: e.status, ms: Date.now() - started, code: e.code ?? null, message: e.localized(ui) };
+    throw e;
   }
 }
 

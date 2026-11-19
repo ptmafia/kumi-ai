@@ -541,7 +541,8 @@ const infoOf = (r: Resource<IntegrationConfig>): ShopifyIntegrationInfo => ({ id
  */
 export async function connectionStatus(ctx: Context, sync: ShopifySync | undefined, probe: boolean): Promise<ShopifyStatus> {
   const list = await visibleShopifyIntegrations(ctx);
-  const chosen = sync?.integrationId ? (list.find((r) => r.id === sync.integrationId) ?? null) : null;
+  // 没选时操作人只看得到一个就用它（和保存时的规则一样），连接自检、顾客字段都按它
+  const chosen = sync?.integrationId ? (list.find((r) => r.id === sync.integrationId) ?? null) : list.length === 1 ? list[0]! : null;
   // 配置的集成操作人看不到时不回它的 id（只说「已配置、你看不到」）
   const base = { integrations: list.map(infoOf), integrationId: chosen?.id ?? null, ...(sync?.integrationId && !chosen ? { hiddenIntegration: true } : {}) };
   const idle = { ...base, connected: false, ok: false, granted: [], missing: [...SHOPIFY_REQUIRED_SCOPES], error: null };
@@ -570,7 +571,8 @@ function choicesOf(validations: Array<{ name: string; value: string | null }>): 
 
 /** 店里建好的顾客字段（编辑器下拉用）：集成要是操作人看得到的那个 */
 export async function customerFields(ctx: Context, sync: ShopifySync | undefined): Promise<{ fields: ShopifyCustomerField[] }> {
-  const integ = sync?.integrationId ? (await visibleShopifyIntegrations(ctx)).find((r) => r.id === sync.integrationId) : undefined;
+  const visible = await visibleShopifyIntegrations(ctx);
+  const integ = sync?.integrationId ? visible.find((r) => r.id === sync.integrationId) : visible.length === 1 ? visible[0] : undefined;
   if (!integ && sync?.integrationId) fail(403, "这份表单用的 Shopify 集成你没有权限使用", undefined, { code: "shopify_integration_forbidden" });
   if (!integ) fail(409, "这个工作空间还没有接好 Shopify", undefined, { code: "shopify_not_connected" });
   try {

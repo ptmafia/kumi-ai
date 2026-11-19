@@ -51,7 +51,16 @@ test("api example posts to submit api with key header", () => {
   assert.match(s, /x-submit-key: <KEY>/);
   assert.match(s, /"complete": true/);
   assert.match(s, /"nps": 9/);
-  assert.match(s, /"email": "name@example\.com"/);
+  assert.match(s, /"email": "test@example\.com"/);
+  // 全部题目都列出（不止前几题）
+  for (const k of ["nps", "email"]) assert.match(s, new RegExp(`"${k}":`));
+});
+
+test("snippets escape attribute values", () => {
+  const s = embedSnippet('https://h.example.com/f/a"b<c', 'a"b<c');
+  assert.doesNotMatch(s, /data-form="a"b/);
+  assert.match(s, /data-form="a&quot;b&lt;c"/);
+  assert.match(manualSnippet(PAGE, "x');alert(1);//"), /KumiForm\.open\('xalert1'\)/);
 });
 
 const withContact = () => {

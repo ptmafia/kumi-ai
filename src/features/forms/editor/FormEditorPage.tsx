@@ -4,6 +4,7 @@ import { createNote, createWelcome, type QuestionType } from "../../../../shared
 import type { Bootstrap } from "../../../../shared/types";
 import type { FormTab } from "@/app/routes";
 import { go, replaceRoute } from "@/app/useRoute";
+import { canRun } from "@/app/permissions";
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -161,6 +162,7 @@ export function FormEditorPage({ id, tab = "edit", section, data, refresh }: { i
           onExport={() => setExportOpen(true)}
           onBack={() => go({ name: "forms" })}
           compact={compact}
+          canPublish={editor.canEdit}
         />
         {tab === "publish" ? (
           <PublishPage
@@ -181,7 +183,7 @@ export function FormEditorPage({ id, tab = "edit", section, data, refresh }: { i
               </div>
             }
           >
-            <AnalyticsPage record={record} def={form} canEdit={editor.canEdit} tab={section} />
+            <AnalyticsPage record={record} def={form} canEdit={editor.canEdit} canRun={canRun(data.workspace.role)} tab={section} />
           </Suspense>
         )}
       </div>
@@ -249,6 +251,7 @@ export function FormEditorPage({ id, tab = "edit", section, data, refresh }: { i
         onExport={() => setExportOpen(true)}
         onBack={() => go({ name: "forms" })}
         compact={compact}
+        canPublish={editor.canEdit}
         aiToggle={showAi && !wide ? { open: aiOpen, onToggle: () => setAiOpen((v) => !v) } : undefined}
       />
       <Banner editor={editor} />

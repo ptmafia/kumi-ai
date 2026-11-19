@@ -108,6 +108,10 @@ export async function handleFormsApi(req: IncomingMessage, res: ServerResponse, 
   }
   if (parts.length === 3 && sub === "preview-link" && (method === "POST" || method === "DELETE")) return send(res, await previewLink(ctx, id, base, method === "DELETE")), true;
   if (parts.length === 3 && sub === "submit-key" && method === "POST") return send(res, await resetSubmitKey(ctx, id)), true;
+  if (parts.length === 3 && sub === "test-submit" && method === "POST") {
+    const { row } = await (await import("./service.ts")).loadForm(ctx, id, "edit");
+    return send(res, await (await import("./public.ts")).testSubmission(row.id, row.workspaceId, ui)), true;
+  }
   if (parts.length === 3 && sub === "preview-html" && method === "GET") return send(res, await (await import("./preview.ts")).formPreviewHtml(ctx, id)), true;
   if (sub === "shopify") return handleShopify(req, res, ctx, id, parts, method, h);
   if (parts.length === 3 && sub === "preview-image" && method === "GET") {

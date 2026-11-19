@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { ArrowUpRight, Plus, RefreshCw, X } from "lucide-react";
+import { ArrowUpRight, RefreshCw } from "lucide-react";
 import type { FormRecord } from "../../../../shared/forms/api.ts";
 import { allQuestions, tx, type FormDef } from "../../../../shared/forms/form.ts";
-import { emptyShopifySync, uniqueTags, type ShopifyBinding, type ShopifyCustomerField, type ShopifyStatus, type ShopifySync, type ShopifySyncRecord } from "../../../../shared/forms/shopify.ts";
-import { allowedTargets, bindingIssue, emailQuestions, syncIssues, type SyncIssue } from "../../../../shared/forms/shopifyPush.ts";
+import { emptyShopifySync, uniqueTags, type ShopifyCustomerField, type ShopifyStatus, type ShopifySync, type ShopifySyncRecord } from "../../../../shared/forms/shopify.ts";
+import { emailQuestions, syncIssues, type SyncIssue } from "../../../../shared/forms/shopifyPush.ts";
 import { go } from "@/app/useRoute";
 import { StatusPill, type Tone } from "@/components/StatusPill";
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,8 @@ import { Spinner } from "@/components/ui/spinner";
 import { formatFullTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { retryShopifyRecord, shopifyCustomerFields, shopifyRecords, shopifyStatus, updateFormSettings } from "../api";
+import { Bindings } from "./ShopifyBindings";
+import { SHOPIFY_REASON, ShopifyPreview } from "./ShopifyPreview";
 import { Hint, Section, SettingRow, SwitchRow } from "./ui";
 
 const ISSUE: Record<SyncIssue, () => string> = {
@@ -28,13 +30,6 @@ const STATE: Record<ShopifySyncRecord["state"], { label: () => string; tone: Ton
   sent: { label: () => t("已推送"), tone: "ok" },
   skipped: { label: () => t("已跳过"), tone: "neutral" },
   failed: { label: () => t("失败"), tone: "err" },
-};
-const REASON: Record<string, () => string> = {
-  no_email: () => t("没有填写邮箱"),
-  invalid_email: () => t("邮箱格式不对"),
-  nothing_to_write: () => t("没有要写入的标签或字段"),
-  customer_not_found: () => t("店里没有这个邮箱的顾客"),
-  not_connected: () => t("推送时店铺没有连上"),
 };
 
 /**
@@ -78,12 +73,6 @@ export function ShopifySection({ record, def, canEdit, onRecord }: { record: For
     }
   };
   const emails = emailQuestions(def);
-  const questions = allQuestions(def)
-    .map((x) => x.q)
-    .filter((q) => {
-      const a = allowedTargets(q);
-      return a.tag || a.metafieldTypes.length > 0;
-    });
   const label = (id: string) => {
     const q = allQuestions(def).find((x) => x.q.id === id)?.q;
     return q ? tx(q.title, def.defaultLocale, def.defaultLocale) || q.key : t("（题目已删除）");
@@ -162,7 +151,7 @@ export function ShopifySection({ record, def, canEdit, onRecord }: { record: For
                 onBlur={(e) => setCfg({ ...cfg, constTags: uniqueTags(e.target.value.split(",")) })}
               />
             </SettingRow>
-            <Bindings cfg={cfg} setCfg={setCfg} def={def} questions={questions} fields={fields} canEdit={canEdit} label={label} />
+            <Bindings cfg={cfg} setCfg={setCfg} def={def} fields={fields} canEdit={canEdit} />
             {issues.length > 0 && (
               <ul className="m-0 flex flex-col gap-0.5 rounded-md border border-warn-border bg-warn-surface py-2 pr-3 pl-7 text-caption text-warn-fg">
                 {issues.map((i) => (
@@ -198,97 +187,8 @@ export function ShopifySection({ record, def, canEdit, onRecord }: { record: For
           </>
         )}
       </Section>
+      {!noIntegration && canEdit && <ShopifyPreview formId={record.id} def={def} sync={{ ...cfg, integrationId: cfg.integrationId || st.integrationId || "" }} />}
       {!noIntegration && <Records formId={record.id} canEdit={canEdit} />}
-    </div>
-  );
-}
-
-function Bindings(p: { cfg: ShopifySync; setCfg: (c: ShopifySync) => void; def: FormDef; questions: ReturnType<typeof allQuestions>[number]["q"][]; fields: ShopifyCustomerField[] | null; canEdit: boolean; label: (id: string) => string }) {
-  const { cfg, setCfg } = p;
-  const set = (i: number, b: ShopifyBinding) => setCfg({ ...cfg, bindings: cfg.bindings.map((x, k) => (k === i ? b : x)) });
-  return (
-    <div className="flex flex-col gap-2 border-t border-divider pt-3">
-      <p className="m-0 text-ui text-ink">{t("按答案推送")}</p>
-      <Hint>{t("选择题打成标签（标签 = 前缀 + 选项文字）；数值、文本、日期题可以写进店里建好的顾客自定义字段。")}</Hint>
-      {cfg.bindings.map((b, i) => {
-        const q = p.questions.find((x) => x.id === b.questionId);
-        const allowed = q ? allowedTargets(q) : { tag: false, metafieldTypes: [] };
-        const usable = (p.fields ?? []).filter((f) => (allowed.metafieldTypes as string[]).includes(f.type));
-        const issue = bindingIssue(p.def, b);
-        return (
-          <div key={i} className="flex min-w-0 flex-wrap items-center gap-2 rounded-md border border-border-soft p-2" data-shopify-binding>
-            <Select value={b.questionId} disabled={!p.canEdit} onValueChange={(v) => set(i, { questionId: v, target: { kind: "tag", prefix: "" } })}>
-              <SelectTrigger aria-label={t("题目")} className="w-52">
-                <SelectValue placeholder={t("选一道题")} />
-              </SelectTrigger>
-              <SelectContent>
-                {p.questions.map((x) => (
-                  <SelectItem key={x.id} value={x.id}>
-                    {p.label(x.id)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <span className="text-caption text-ink-3">→</span>
-            <Select
-              value={b.target.kind === "tag" ? "tag" : `${b.target.namespace}.${b.target.key}`}
-              disabled={!p.canEdit || !q}
-              onValueChange={(v) => {
-                if (v === "tag") return set(i, { ...b, target: { kind: "tag", prefix: "" } });
-                const f = usable.find((x) => `${x.namespace}.${x.key}` === v);
-                if (f) set(i, { ...b, target: { kind: "metafield", namespace: f.namespace, key: f.key, type: f.type as never } });
-              }}
-            >
-              <SelectTrigger aria-label={t("写到哪")} className="w-56">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {allowed.tag && <SelectItem value="tag">{t("顾客标签")}</SelectItem>}
-                {usable.map((f) => (
-                  <SelectItem key={`${f.namespace}.${f.key}`} value={`${f.namespace}.${f.key}`}>
-                    {t("字段：{name}", { name: f.name })}
-                  </SelectItem>
-                ))}
-                {b.target.kind === "metafield" && !usable.some((f) => b.target.kind === "metafield" && f.namespace === b.target.namespace && f.key === b.target.key) && (
-                  <SelectItem value={`${b.target.namespace}.${b.target.key}`}>{`${b.target.namespace}.${b.target.key}`}</SelectItem>
-                )}
-              </SelectContent>
-            </Select>
-            {b.target.kind === "tag" && (
-              <Input
-                aria-label={t("标签前缀")}
-                placeholder={t("前缀（可选），如 nps_")}
-                className="w-40 font-mono"
-                disabled={!p.canEdit}
-                value={b.target.prefix ?? ""}
-                onChange={(e) => b.target.kind === "tag" && set(i, { ...b, target: { ...b.target, prefix: e.target.value } })}
-              />
-            )}
-            {issue && <span className="text-micro text-err-fg">{issue === "question_missing" ? t("题目已被删除") : t("题型和推送目标不匹配")}</span>}
-            {p.canEdit && (
-              <Button variant="ghost" size="icon-sm" aria-label={t("删除这一条")} className="ml-auto" onClick={() => setCfg({ ...cfg, bindings: cfg.bindings.filter((_, k) => k !== i) })}>
-                <X />
-              </Button>
-            )}
-          </div>
-        );
-      })}
-      {p.canEdit && p.questions.length > 0 && cfg.bindings.length < 100 && (
-        <div>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              const q = p.questions.find((x) => allowedTargets(x).tag) ?? p.questions[0]!;
-              setCfg({ ...cfg, bindings: [...cfg.bindings, { questionId: q.id, target: { kind: "tag", prefix: "" } }] });
-            }}
-          >
-            <Plus />
-            {t("加一条")}
-          </Button>
-        </div>
-      )}
-      {p.fields !== null && p.fields.length === 0 && <Hint>{t("店里还没有建顾客自定义字段（在 Shopify 后台的「设置 → 自定义数据 → 顾客」里建）。")}</Hint>}
     </div>
   );
 }
@@ -322,7 +222,7 @@ function Records({ formId, canEdit }: { formId: string; canEdit: boolean }) {
         <ul className="m-0 flex list-none flex-col divide-y divide-divider rounded-md border border-border-soft p-0">
           {records.map((r) => {
             const s = STATE[r.state];
-            const reason = r.reason ? (REASON[r.reason]?.() ?? r.reason) : "";
+            const reason = r.reason ? (SHOPIFY_REASON[r.reason]?.() ?? r.reason) : "";
             return (
               <li key={r.id} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
                 <StatusPill tone={s.tone}>{s.label()}</StatusPill>

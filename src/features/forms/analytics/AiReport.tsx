@@ -128,7 +128,7 @@ export function AiReportStart({ formId, def, onCreated }: { formId: string; def:
 }
 
 /** 存下来的报告页签：报告正文 + 追问 / 修改（AI 在原来的分析规格上改，数字重新计算）；下载 HTML、删除 */
-export function SavedReportView({ formId, report, canEdit, onUpdated, onDeleted }: { formId: string; report: SavedReport; canEdit: boolean; onUpdated: (r: SavedReport) => void; onDeleted: () => void }) {
+export function SavedReportView({ formId, report, canEdit, canRun, onUpdated, onDeleted }: { formId: string; report: SavedReport; canEdit: boolean; canRun: boolean; onUpdated: (r: SavedReport) => void; onDeleted: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [confirm, setConfirm] = useState(false);
@@ -174,7 +174,7 @@ export function SavedReportView({ formId, report, canEdit, onUpdated, onDeleted 
       </div>
       <aside className="flex min-w-0 flex-col gap-2 rounded-lg border border-border-soft bg-surface p-3 lg:sticky lg:top-2">
         <p className="m-0 text-ui font-medium text-ink">{t("追问或修改")}</p>
-        <p className="m-0 text-caption text-ink-3">{t("问报告里的结论，或让 AI 改分析（例如再按来源分组）；改动会重新计算并更新这份报告。")}</p>
+        <p className="m-0 text-caption text-ink-3">{canRun ? t("问报告里的结论，或让 AI 改分析（例如再按来源分组）；改动会重新计算并更新这份报告。") : t("你是查看者，可以看报告和之前的追问；追问或修改要成员以上。")}</p>
         {chat.length > 0 && (
           <ol className="m-0 flex max-h-80 list-none flex-col gap-2 overflow-y-auto p-0">
             {chat.map((m, i) => (
@@ -190,7 +190,7 @@ export function SavedReportView({ formId, report, canEdit, onUpdated, onDeleted 
             {error}
           </p>
         )}
-        <Ask placeholder={t("例如：「差异明显」是什么意思？")} busy={busy} onSend={(v) => void ask(v)} />
+        {canRun && <Ask placeholder={t("例如：「差异明显」是什么意思？")} busy={busy} onSend={(v) => void ask(v)} />}
       </aside>
       {confirm && (
         <ConfirmDialog

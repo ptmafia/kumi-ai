@@ -1,22 +1,20 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { ArrowUpRight, KeyRound, Plus, X } from "lucide-react";
+import { ArrowUpRight, Plus, X } from "lucide-react";
 import type { FormRecord } from "../../../../shared/forms/api.ts";
 import type { FormDef, Settings } from "../../../../shared/forms/form.ts";
 import { api } from "@/api";
 import { go } from "@/app/useRoute";
-import { CopyButton } from "@/components/CopyButton";
-import { useConfirm } from "@/components/useConfirm";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { t } from "@/lib/i18n";
-import { resetSubmitKey, updateFormSettings } from "../api";
+import { updateFormSettings } from "../api";
 import { ontologyStatus, type OntologyTypeStatus } from "./ontologyStatus";
 import { useCollectSaver } from "./RulesSection";
-import { apiExample } from "./snippets";
-import { CodeBlock, CopyField, Hint, Section, SettingRow, SwitchRow } from "./ui";
+import { SubmitApiSection } from "./SubmitApiSection";
+import { Section, SettingRow, SwitchRow } from "./ui";
 
 type OntoTypes = { published: string[]; draft: string[] } | null;
 
@@ -94,7 +92,7 @@ function ForwardSection({ record, canEdit, onRecord }: { record: FormRecord; can
   const save = useCollectSaver(record, onRecord);
   useEffect(() => setF(cur), [cur]);
   const dirty = JSON.stringify(f) !== JSON.stringify(cur);
-  const urlOk = !f.url || /^https?:\/\/\S+$/i.test(f.url.trim());
+  const urlOk = !f.url || /^https:\/\/\S+$/i.test(f.url.trim());
   const commit = async (next: Forward, ok: string) => {
     setBusy(true);
     await save({ forward: { ...next, url: next.url.trim() } }, ok);
@@ -121,7 +119,7 @@ function ForwardSection({ record, canEdit, onRecord }: { record: FormRecord; can
         </Select>
         <Input id="forward-url" className="w-[min(26rem,60vw)] font-mono" placeholder="https://example.com/hooks/form" disabled={!canEdit} aria-invalid={!urlOk || undefined} value={f.url} onChange={(e) => setF({ ...f, url: e.target.value })} />
       </SettingRow>
-      {!urlOk && <p className="m-0 text-micro text-err-fg">{t("地址要以 https:// 或 http:// 开头。")}</p>}
+      {!urlOk && <p className="m-0 text-micro text-err-fg">{t("地址要以 https:// 开头。")}</p>}
       <div className="flex flex-col gap-2">
         <p className="m-0 text-caption text-ink-2">{t("请求头（可选，例如鉴权用的 Authorization）")}</p>
         {f.headers.map((h, i) => (
@@ -155,61 +153,6 @@ function ForwardSection({ record, canEdit, onRecord }: { record: FormRecord; can
           </Button>
         </div>
       )}
-    </Section>
-  );
-}
-
-/** 提交接口：给自己的页面或系统用；密钥只用来认出接口调用，不是访问控制 */
-function SubmitApiSection({ record, def, canEdit, onRecord }: { record: FormRecord; def: FormDef; canEdit: boolean; onRecord: (r: FormRecord) => void }) {
-  const [key, setKey] = useState<string | null>(null);
-  const [confirmEl, ask] = useConfirm();
-  const generate = () =>
-    ask({
-      title: record.hasSubmitKey ? t("换一个提交密钥？") : t("生成提交密钥？"),
-      description: record.hasSubmitKey ? t("旧密钥立即失效，用旧密钥的接口调用会被拒绝。新密钥只显示这一次，请马上复制保存。") : t("新密钥只显示这一次，请马上复制保存。"),
-      confirmLabel: record.hasSubmitKey ? t("换新密钥") : t("生成密钥"),
-      tone: "primary",
-      onConfirm: async () => {
-        setKey((await resetSubmitKey(record.id)).key);
-        onRecord({ ...record, hasSubmitKey: true });
-      },
-    });
-  return (
-    <Section
-      title={t("提交接口")}
-      description={t("从你自己的页面、App 或服务器提交答卷，和填写页的答卷一起统计。")}
-      actions={
-        canEdit &&
-        record.links && (
-          <Button variant="secondary" size="sm" onClick={generate}>
-            <KeyRound />
-            {record.hasSubmitKey ? t("换新密钥") : t("生成密钥")}
-          </Button>
-        )
-      }
-    >
-      {record.links ? (
-        <>
-          <CopyField value={record.links.submitApi} label={t("提交接口地址")} />
-          {key ? (
-            <div className="flex min-w-0 flex-col gap-1 rounded-md border border-warn-border bg-warn-surface px-3 py-2">
-              <p className="m-0 text-caption text-warn-fg">{t("新密钥只显示这一次，关掉页面后就看不到了：")}</p>
-              <div className="flex min-w-0 items-center gap-2">
-                <code className="min-w-0 flex-1 truncate font-mono text-caption text-ink">{key}</code>
-                <CopyButton text={key} />
-              </div>
-            </div>
-          ) : (
-            <Hint>{record.hasSubmitKey ? t("已经生成过密钥（不再显示）。忘了就换一个新的。") : t("服务器调用（不带 Origin 的请求）要在请求头 x-submit-key 里带上密钥；还没有密钥时先生成一个。")}</Hint>
-          )}
-          <Hint>{t("提交密钥只用来认出接口调用，不是访问控制：能看到填写页的人都能提交答卷，防滥用靠限流和收集规则。浏览器里的请求按「允许的来源域名」放行，不用密钥。")}</Hint>
-          <CodeBlock code={apiExample(record.links.submitApi, def)} label={t("调用示例")} />
-          <Hint>{t("answers 按题目的字段名填；选择题填选项值。分步提交时用同一个 responseId 覆盖更新，最后一次带 complete: true。")}</Hint>
-        </>
-      ) : (
-        <Hint>{t("第一次发布后，这里给出提交接口的地址和调用示例。")}</Hint>
-      )}
-      {confirmEl}
     </Section>
   );
 }

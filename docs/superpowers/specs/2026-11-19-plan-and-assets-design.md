@@ -1,0 +1,128 @@
+# 企划、图片与设计规范资产、落地页发布与编辑补齐（2026-11-19）
+
+> 状态：**用户已看静态稿并同意**（`~/Downloads/kumi-mockups/plan-and-assets/`，10 屏）。用户原话：「做，但做之前你要给我静态稿」→ 审完「同意，你现在静态稿部分只能说还行，属于简化版本，可以理解，做到时候要足够完善才可以，另外不能因为加入了功能就把产品和架构设计复杂了懂吧」。
+> **两条硬约束**：① 每项功能按 Ptengine 的完整行为实现（下文「完整行为」各节），不按静态稿的简化程度；② 不新增平行概念 / 导航 / 存储 / 编辑机制——新东西都是已有机制的一个实例（§1）。
+> 参照源码（只读）：Ptengine 前端 `~/Documents/Ptmind/Ptengine/frontend-base/apps/x/src`（企划 `views/landing-pages/ai/new/**`、`views/planning/**`；设计规范 `views/landing-pages/assets/DesignSpec*`、`v4/editor-host/designSpecTheme.ts`；图片 `ImageAssetPanel.tsx`、`image-assets/*`；字体 `components/landing-pages/fonts/*`；代码 `views/landing-pages/folder-scripts/*`；导入 `views/landing-pages/import/*`；预检 `views/landing-pages/publish/*`；出图 `components/landing-page-editor-v4/quick-edit/V4QuickImageEdit.tsx`）；Ptengine AI 服务 `~/Documents/Ptmind/Ptengine/mastra-ai-lp-service`（用户已授权读取，企划提示词与 skill 在 `src/mastra/agents/lpx/**`、仓库根目录 `workspace/skills/**`、`src/mastra/api/lpx/**`）。
+
+---
+
+## 0. 要做什么、为什么
+
+对比 Ptengine 落地页后，Kumi 缺的、且不依赖 Ptengine 自家数据的能力按价值排序是：企划；发布前的 SEO 与分享；图片素材库；设计规范；快捷编辑出图；导入网页、代码继承、字体。企划是做落地页之前的策划案（诉求设计 → 构成 → 线框 → 交给页面），在 Ptengine 里是一条「提案」资产，输入来自资产库的画像、商品、渠道等卡片——这与 Kumi「资产组合成场景、回流为 AI 上下文」的理念一致，而 Kumi 的输入可以直接来自本体（结构性优势）。
+
+**不做（留位）**：依赖 Ptengine 数据的埋点采集、热图、A/B 分流、转化看板（等 Ptengine 原生源）；自定义域名（上线清单）；Adobe Fonts（需要第三方嵌入脚本，等有用户要求）；v5 站点包。
+
+## 1. 架构：全部是已有机制的实例
+
+| 新东西 | 落在哪个已有机制上 | 不新增什么 |
+|---|---|---|
+| 企划 | 第三个**官方模块**（`shared/modules/registry.ts` 一条 + 一个 `ModuleAdapter`），资产类型 `plan`；AI 走同一个搭建会话 + `module_*` 工具；修订用 `module_revisions` | 不另做企划专用的 AI 通道、存储或撤回机制 |
+| 图片 | **`file` 资产**（mime 为图片），资产库里给图片网格视图；页面引用表沿用 `module_media`，改为记「页面 → 图片资产」 | 不新增 image 资产类型 |
+| 字体文件 | 同上，**`file` 资产**（mime 为字体） | 不新增 font 资产类型 |
+| 设计规范 | 新资产类型 `design_spec`（明细表 + VERSIONED_KINDS，版本、分享、文件夹白拿） | 不做独立的品牌中心页 |
+| 品牌口吻 | 设计规范的「语气」字段；AI 同时读它和本体里已有的背景记录，**不做双向同步** | 不新增品牌资产、不新增本体模板 |
+| SEO 与分享 | 落地页 `settings` 加字段，随版本快照；发布页一个页签 | 不新增表 |
+| 文件夹代码 | 文件夹资产的 `summary`/data 记代码片段；页面 `settings` 记停用的继承项 | 不新增 scripts 表 |
+| 联网调研 | 两个通用 Agent 工具 `web_search` / `web_fetch`（只在企划搭建会话挂载） | 不新增浏览器服务 |
+| 生图 | 模型连接（provider）加一个能力位「能出图」+ 出图模型名；`generateImages()` 与 `completeOnce` 并列，共用计量与积分闸 | 不新增 provider 类型 |
+| 识图（写替代文字、解析设计规范截图） | `completeOnce` 放宽为接受图片输入 | — |
+| 网页导入 | 落地页搭建会话里的一个工具 `import_page`（读 HTML/ZIP/URL → 精简结构 + 图片入库）+ 现有 `module_edit` 重建 | 不新增导入流水线页面以外的机制 |
+
+**前置的去硬编码**（第一个任务）：工具层、搭建模式、标签、URL、文案里写死「表单 / 落地页」二选一的地方，全部改为从模块注册表派生（注册表条目增加 `editorFlag`、`url(id)`、名称等字段），使第三个模块只是「一条注册 + 一个适配器」。清单见 Kumi 调查（`server/modules/tools.ts:40-45,75-76,115`、`shared/build-tools.ts:56`、`server/engine/build-modes.ts:123-127`、`shared/builtin-skills.ts:47,63`、`shared/types.ts:253`、`shared/assistant.ts:109`、`server/assets/codecs.ts`、`server/assets/repo.ts:626-628`、`server/assets/hooks.ts:132-140`）。
+
+## 2. 发布前的 SEO 与分享（静态稿 01）
+
+**完整行为**（照 Ptengine `publish/*`，去掉 Ptengine 特有部分）：
+- 字段：`seo.title`（必填、≤80 字，阻止发布）、`seo.description`（≤160 字）、`seo.keywords[]`（中英文逗号分隔、原样去重保序）、`faviconAssetId`、`og.{title?,description?,imageAssetId}`、`noIndex`、`canonical?`。存在 `landing_pages.settings`，**保存版本时快照进版本行**（已发布页面的 SEO 随版本走）。
+- 预检计分：title 缺失是阻止项；description / keywords / favicon / 分享图缺失各是可跳过的提醒；分数 = 100 − 未跳过失败项权重（title 20，其余各 5）。
+- 「AI 按页面内容写」：读当前草稿（+ 来源企划的简报），一次写 title / description / keywords，作为一笔可撤回的设置改动；草稿正文不足 100 字时提示内容不够。
+- 「AI 体检」：SEO 与 AI 搜索（GEO）两项分析，结果 `{score, issues[{severity,category,message,suggestion}]}` / `{score, recommendations[...], pageSummary, faq[], jsonLd[]}`；按草稿 HTML 的哈希判断结果是否过时并可只重跑过时项；分数档 ≥80 好 / ≥50 中。「一键优化」= 替代文字修补、JSON-LD、viewport、html lang（发布时注入 head，不改可见内容）+ 可选的「插入 FAQ 区块」（走 `module_edit`，可撤回）。关闭收录时不显示体检。用 `completeOnce`。
+- 页面体检（独立页签）：外部请求按主机分组、引用的脚本、页面体积（精确 / 探测 / 未知并说明原因）、可优化项（阻塞脚本 / 样式、未知大小资源、非 WebP 外部图片、残留占位、可收窄的字重）。纯展示。
+- 预览：搜索结果卡与分享卡实时预览；网站图标默认取设计规范的 Logo 生成 32/180 两档。
+- 注入：`compile.ts` 的 `finalizeHtml` 按版本里的 settings 注入 `<title>`、meta、og:*（绝对地址）、favicon、canonical、robots、JSON-LD。
+
+## 3. 图片资产（静态稿 02）
+
+- **模型**：图片 = `file` 资产且 mime ∈ png/jpeg/gif/webp/avif（svg 继续拒收，安全理由不变）；summary 记宽高、缩略图、替代文字、标签、来源（上传 / 粘贴 / Figma / 外链 / AI 生成）。替代文字是资产属性（Ptengine 没有，Kumi 加：上传后 AI 识图写一版，可改），发布时缺 alt 的 img 用它补。
+- **上传**：浏览器端压缩（照 Ptengine `imageUploadPipeline`：源 ≤100MB；gif 原样且边 ≤8000；jpeg/png/webp/avif → WebP q0.95、长边 ≤4096、保留透明；Worker + OffscreenCanvas，失败回退 DOM canvas；按内容哈希去重——同一工作空间同一张图只存一份）。服务端来源（Figma、外链、AI 生成）也按同一规则在服务端转 WebP（引入纯 wasm 的编码库，不引入原生模块；如无合适的纯 wasm 库，服务端来源保留原格式并记录）。
+- **引用**：`module_media` 改为「拥有资产（落地页 / 表单 / 企划 / 设计规范）→ 图片资产 id」的引用表（新迁移：加 `fileAssetId` 列）；页面里的地址改为与页面无关的 `/api/files/<assetId>/<sha>.<ext>`；读权限 = 能看图片资产，**或**能看引用它的任一资产（避免分享页面却看不到图）。发布改写与托管路由保持 `img/<sha>.<ext>`。
+- **资产库**：「图片」视图——网格、搜索（名、标签、出现在哪）、筛选（未使用 / 广告截图 / 来自 Figma / AI 生成）、按引用分组或平铺；详情抽屉（预览、尺寸与压缩前后、替代文字、标签、可见范围、被谁用着、整体替换、复制地址、移到回收站）；回收站（恢复 / 彻底删除；被已发布页面引用时先提示，已发布页面不受影响）。
+- **选图入口统一**：落地页编辑器「换图」、分享图、网站图标、表单图片题、设计规范 Logo、企划附件都用同一个图片选择器（选现有 / 上传 / 粘贴地址 / 生成）。
+- 迁移：现有 `module_media` 行转成图片资产（迁移脚本 + 测试）。
+
+## 4. 设计规范（静态稿 03）
+
+- **资产类型 `design_spec`**，明细字段照 Ptengine：`brandName`（必填）、`logoText?`、`logoImageAssetId?`、`logoTagline?`、`logoRules{clearSpace?,minSize?,donts[]}`（donts 也做编辑——Ptengine 不渲染，Kumi 补齐）、`colors[{name,hex,usage,percentage}]`（整数、合计 100）、`fonts[{role,family,note?}]`、`imageryStyle?`、`tone`（语气与禁用；AI 写文案时读它，也读本体里已有的背景记录，两者不同步）、`sourceUrl?`；状态 draft / generating / generated / failed；有版本（回滚 = 用旧内容再存一版）。
+- **页面**：四节（标志 / 色彩 / 字体 / 图片风格）+ 语气与禁用；读态空节隐藏、编辑态全显；保存前归一（trim、丢非法 hex、丢空字体行、占比夹紧取整）；名称或品牌名为空、占比合计不为 100 时不能保存；保存冲突（乐观锁）提示重载；保存失败不退出编辑。
+- **解析**：输入官网地址（或上传 PDF / 品牌手册图片）。服务端用 `safeFetch` 取 HTML 与外链 CSS，jsdom 解析：统计 color / background / border 等声明的出现频次（按选择器作用面加权）、h1–h3 与 body 字体、Logo 候选（含 logo 字样的 img、header/nav 内 img、og:image、favicon）；再用 `completeOnce`（有图片输入能力时附上 og:image / Logo 候选图）按 mastra `studio-asset-generator/kinds/design-spec.ts` 的规则生成（hex 只能取自候选列表、占比合计 100、5–8 色、logo 地址逐字取自候选、donts 3–5 条）。PDF：抽文本 + 首页图交给模型。状态与失败重试照 Ptengine（解析中只锁这一条；失败给「重新解析 / 删除」）。**不引入无头浏览器**；对靠脚本渲染的站点会说明「只解析到静态样式，建议核对」。
+- **映射到主题**（照 `designSpecTheme.ts`）：按占比降序、去重 hex → `--color-brand-1..N`（注释「名称 · 用途」），`--color-primary: var(--color-brand-1)`，`--color-accent` 取第一个匹配 CTA 正则的色；同名 token 就地覆盖、新 token 追加；字体：Google 目录有就声明、字体资产有就绑定、都没有提示未命中；重复应用幂等；一次 AI 编辑层事务，可撤回。
+- **用在哪**：新建落地页 / 企划 / 表单外观时选一套（不选则用工作空间最近的一套）；编辑器 AI 面板「套用设计规范」；页面记住所用规范，规范之后改了不自动改已发布页面，页面上提示「套用最新规范」。
+
+## 5. 企划（静态稿 04–08）
+
+### 5.1 模型
+- 资产类型 `plan`、官方模块「企划」（入口：工作空间菜单「Kumi 自带」、全部应用、输入框「+」、⌘K、对话里说「先做个企划」）。业务表 `plans`（id = 资产 id、workspaceId、`draft` JSON、`draftRev`、`stage`、`updatedAt`）；`draft` 结构对应 Ptengine `WizardProposalContent` 去掉 Ptengine 专有部分：
+  - `intake`：`lpType`（site / long-form / article / survey / catalog / 自由文本）、`refs`（本体对象 id 与背景记录 id：商品、活动、受众分群、转化目标、灵感 / 资产 id：广告截图、表单、落地页、图片、文件）+ 逐项备注、`notes`、`attachments`、`language`、`designSpecId`、`methodology`（内置方法预设 id 或团队的「方法」背景记录 id）。
+  - `requirements`：`personas[]`（JTBD 五栏 situation/problems/criteria/worries/habit + 可选关联分群）、`overview[]`（facet：product 5 栏 / channel 5 栏 / goal 4 栏 / data 条目 / competitor 条目带 kind direct·indirect·baseline / benefit 条目带 axis·proof·edge）、`axes[]`（诉求轴）、`zeitgeist[]`（不展示，供下游）、`copies[]`（headline, subhead, reference, use ∈ 8 种用途, status 采用/候选/避免）、`coreCopyId`。每条有 `point`（中日 ≤20 字的结论句）、`bullet`、`details`（含出处 URL）。
+  - `outline`：`storyline`、`preferences`（pageLength / copyDensity / copyLength 五档、approach 五档、headings、cta）、`sections[]`（name 唯一、purpose ∈ 14 种角色、4 个 bullet、copy{eyebrow?,headline,claim?,description,cta?,ctaNote?}）。
+  - `wireframe`：`sections[]`（name 与构成逐字一致、`html` 恰好一个 section，v4 格式：只用 Tailwind 与主题 token、`data-pt-type` 八类、图位占位带 `data-pt-image-prompt`）；公共骨架由服务端生成，不由模型写。
+  - `sim[]`：模拟用户的最近结论（不持久化原文对话，只存「建议改的点」）。
+  - `handoffs[]`：做出的页面 / 表单 id 与当时的企划修订号。
+- **上游变了，下游标「已过时」**：构成记录它基于的诉求摘要（核心文案、采用/避免方向、简报的哈希），线框记录它基于的构成哈希；仅追加未采用候选不触发。向前切到已过时的一步时询问「保留 / 重新生成」。
+
+### 5.2 AI（Kumi Agent + 搬过来的规则）
+- 企划搭建会话（`build.kind = "plan"`），挂载：`module_*`、`web_search`、`web_fetch`、本体与背景查询工具（现有 `find_context` / 对象查询）、`ask_user`。**每一幕一个内置技能**，内容从 mastra 搬并按 Kumi 改写（去掉 Ptengine 专有的 studio asset / pt-context，改为引用本体与 Kumi 资产）：
+  - `plan-requirements`：`lp-appeal-analysis` 全文 + `requirements-analyst` 系统提示的输出规则（JTBD 五栏、各 facet 固定栏位、竞品 ≥2 direct ≥2 indirect + baseline、诉求轴 3–5 从画像侧推导不重叠、选择理由须胜过直接 / 间接 / baseline、先调研再动笔且来源写完整 URL、成品报告不得出现「待补充 / 推测 / TBD」、修改规则：局部重发对象 / 方向变化重发依赖对象 / 根本变化 reset）；文案部分搬 `copywriting-general` 与 `copywriting-ja`（日文含药机法 / 景表法章节）的 catch copy 规则（每批 20 条、8 种用途各 ≥2、≥4 条带 reference、两段式 ≤6、长度、禁用句式、Swap test）。
+  - `plan-outline`：`lp-structure-plan` 全文（四项输入、axis ≠ device、高风险品类必须有 authority 区块且不编造监修、类型与区段、CTA hook、遗漏检查、B2B/B2C、不点名竞品）+ `outline-designer` 输出规则 + `outline-preferences` 对照表 + 方法预设（`methodology.{zh,ja}`，12 个行业，搬成技能参考文件）。
+  - `plan-wireframe`：`structure-to-wireframe-v4` 全文（红线、组件词汇、图位规则、页面宽度、交付前检查）+ `wireframe-designer` 规则（只改 section 内容、不增删重排、确认过的文案逐字摆放、手机单列）。
+  - 与现有 `lp-generation` 的关系：`lp-generation` 保留给「不经企划、一句话建页」；企划的构成 / 线框技能引用同一份块词汇，不维护两套。
+- **输出协议 = AI 编辑层**：`module_edit` 的 change 是「一幕内的对象序列」，对象类型照 mastra（requirements：persona / overview / axes / zeitgeist / copies / reset；outline：storyline / section / replace-section / insert-section / delete-section / reset；wireframe：wf-section / replace-wf-section / reset）。**校验在适配器里**（照 `completeness.ts`：栏位齐全、人数 ≤3、direct/indirect ≥2、baseline ≥1、axes ≥3、benefits ≥2 且四栏齐、占位语正则命中视为空、素材有数据信号却没有 data 卡视为缺项）；不完整时工具结果列出缺项，Agent 补写（最多两轮），仍缺则如实标出。线框 HTML 用 lp-editor-core 校验（同落地页）。
+- **一次性能力**（不进会话，REST + `completeOnce`）：
+  - 文案再来一批（带方向，可留空）、给历史文案补用途分类；
+  - 单卡 / 单栏 AI 修改（1 或 3 个版本，对照后应用）；
+  - 查证来源（explain-source：逐句标 用户资料 / 网络调研 / 前一步 / AI 推断 + 出处与原文引用，按字符计算构成比例；无出处的数字与排名是重点提示）；
+  - 改写（rewrite，可读指定网页）；
+  - 模拟用户（audience-sim：默认与严格两档，规则照 mastra——默认立场是关掉页面、第一句说最强的阻碍、必须引用原文、缺失本身是反应、最多一句夸奖、严格档给结论 + ≤3 阻碍 + 会转而做什么 + 什么能改变主意）。
+- 模型：用工作空间给 Kumi 配的模型；`completeOnce` 的一次性调用同样计量。
+
+### 5.3 界面（三幕 + 新建 + 交接，照 Ptengine 完整行为）
+- 新建：三种起点（想清楚了 / 从在投广告开始〔必须带图〕/ 从已有构思开始〔必须带文件〕）；句子槽位从本体挑（商品、受众分群、渠道 / 活动、转化目标、灵感），挑中的对象把相关背景一起带上；附件、设计规范、语言。
+- 诉求设计：01 前提信息（画像 JTBD 卡永远第一、商品、竞品两栏 + 行业常规、流量渠道、数据洞察〔有数据才显示〕、转化目标）/ 02 策略分析（诉求轴编号块两列、选择理由四列表）/ 03 价值主张（采用 / 候选 / 避免三区，星标核心、对勾采用、叉避免，再点退回；核心默认第一条；按用途筛选；「再来 20 条」先问方向）；行内编辑（点选浮出工具条、双击或回车改字）、单卡与单栏 AI 修改、查证来源（环形图 + 四组来源 + 确信度；用户资料可「修正资料」原地打开对应本体对象 / 资产）；画像引用的分群显示真实指标作依据。
+- 构成：看板（拖拽重排、上下移、删除二次确认、折叠、标题行内编辑、单块重新生成带意见）、整体重新生成（增加 / 精简 / 重新生成 / 自定义）后进入**差异审阅**（插入 / 删除 / 替换 + 人群分析 + 故事线逐项接受或拒绝）；页面偏好（四条五档滑轨 + 标题模式 + CTA 形式，自定义未填不能保存）；受众分析用本体里的真实流量构成（冷 / 热）；少于 3 块不能进入下一步。
+- 线框：逐块线框画布（沙箱帧、自动量高、只读骨架 + 片段），点选 text / image / block，工具条（删除、改字、换图、AI 修改、查证来源、生成配图）；整体重新生成（丰富 / 精简 / 重新生成 / 自定义）；撤销重做；全屏；左栏构成缩略列表联动；右栏「AI / 模拟用户」两页签（多个画像可切换扮演对象，每幕 4 条建议问法，「交给 AI 改」）；导出（线框 HTML、构成 CSV、诉求 CSV）。
+- 版本：企划有「存为版本」与版本记录（回到某版 = 再存一版）；撤销栈在编辑器内。
+- 交接：「做成页面」——落地页（线框 → v4 页，经 `normalize` 补 id，套设计规范主题；没有线框则用构成直接生成）、两个版本（同一构成两套核心文案各一页）、表单（企划类型为问卷或需要留资时，用画像与转化目标出题）。页面记住 `planId + planRev`；发布页与编辑器显示「来自企划」，企划之后变了显示差异并可「带到页面」（作为该页 AI 会话里的一条开场指令，**填进输入框不自动发送**，与 Ptengine 一致）。一份企划可反复做多页，不标「已完成」锁死。
+
+## 6. 快捷编辑出图（静态稿 09）
+
+- **能力**：模型连接加「能出图」能力位与出图模型名（OpenRouter / OpenAI 兼容的 images 接口；参照 mastra `api/image-generation/stream.ts`：主路径 `POST /images`、`n`、`aspect_ratio`、`output_format`、参考图以 `input_references` 传入；备用路径可选）。`generateImages({prompt, count, aspectRatio, referenceAssetIds?, productAssetIds?})` 与 `completeOnce` 并列，计量按调用人。工作空间没有能出图的连接时，出图入口说明「在连接与能力里加一个能出图的模型连接」而不是置灰无说明。
+- **界面**（照 `V4QuickImageEdit`）：选中图片 → 提示词（默认取图位的 image prompt）→ 参考当前图（非占位时）/ 从图片资产另选参考 / 最多 3 张商品图（保真规则照 mastra `product-images.ts`）→ 候选数 1–3 → 比例按元素实测取最近的 1:1/4:3/3:4/16:9/9:16 → 流式出图、每张入图片资产（标「AI 生成」）→ 切换候选画布即时预览（只换 src、去 srcset/sizes）→ 单格重试 → 应用（一笔改动，可撤回）。AI 运行中锁定。人像：只做构图与氛围，不合成真人脸；需要真人照片时提示从图片资产选。
+- 同一能力也用于：线框图位「生成配图」（灰阶线稿风格，规则照 `wireframe-illustration.ts`）、分享图「用首屏生成」、画像头像。
+
+## 7. 导入网页、代码继承、字体（静态稿 10）
+
+- **导入**（照 Ptengine 导入的检查与审阅流程，但产物是 v4 可编辑页）：上传 HTML（预检前 4KB）/ ZIP（≤50MB，防路径穿越与压缩炸弹）/ 网址（`safeFetch`）→ 服务端解包、图片入图片资产、识别第三方脚本（GA / GTM / Meta Pixel / 外部表单 / 其他）→ 审阅页（来源、预览、脚本逐个保留 / 丢弃，默认保留第三方、可选整体压掉页面脚本、警告与还原风险、版权确认）→ 提交后在落地页搭建会话里由 Agent 用 `import_page` 读精简结构、按 v4 三层结构重建（`module_edit` 分块写入），保留的脚本进页面「代码」设置，还原不了的列入页面检查。
+- **代码继承**（照 `folder-scripts`）：文件夹上的代码片段 `{id,name,enabled,type: gtm|custom,position: head|bodyStart|bodyEnd,code?,containerId?}`（GTM 只填容器 ID，校验 `/^GTM-[A-Z0-9]+$/`，服务端展开官方片段 + noscript；自定义原样注入，head 代码不能提前闭合 head）；整份覆盖保存、顺序有语义可拖拽、每个动作立即保存（乐观更新、失败回滚、串行）；沿目录从根到叶累加；页面上只读列出继承项 + 「本页停用」；页面自己的代码在编辑器「代码」分区。**改了即时生效**：Kumi 托管页在出页时注入，不用重新发布；边缘站点自动用已发布版本重新部署（不出新版本），结果按 全部 / 部分 / 截断 / 失败 报告。托管页 CSP 在页面有自定义代码时放开 https 脚本（仍在沙箱内）。
+- **字体**（照 `fonts/*`）：上传 ttf/otf/woff/woff2（≤20MB），浏览器端解析家族名、字重、样式、字形数并预览样张，提示授权责任；字体是 `file` 资产；**发布时服务端子集化**（按页面实际用字 + 语言包，纯 wasm 库）；Google Fonts 目录快照（构建期生成）选择器（虚拟滚动、按可视区加载预览、默认 400/700 就近取）；缺字体检测（三处来源并集、排除 generic）、打开编辑器时自动解析（资产库有就绑、Google 有就写 link、都没有才算缺）；批量替换（落点字重按 CSS Fonts L4 预填、单趟扫描、改三处）。
+
+## 8. 安全与边界
+
+- `web_fetch` / `web_search` / 设计规范解析 / 导入网址 / 出图参考图：一律 `safeFetch`（不连内网、不跟跳转、限时限大小），只在用户发起的会话或操作里调用；搜索用 DuckDuckGo HTML、被限流时回退 Bing（照 mastra `web-search.ts`），结果只给模型摘要与链接。
+- 自定义代码只在发布产物与托管页里运行（沙箱 CSP），不进编辑器画布；导入页面的脚本默认不执行于画布。
+- 图片读权限规则见 §3；SVG 继续拒收。
+- 所有新的用户可见文案中英日三语；不写供应商名（OpenRouter 等只出现在运维文档）。
+
+## 9. 测试与验收
+
+- 每个任务：服务端测试 sqlite 与 pg；前端纯函数测试；浏览器走查两宽度截图（本地默认连 Docker pg 的单独库）。
+- 企划：用真实模型跑完「新建 → 诉求设计（含联网调研）→ 构成 → 线框 → 做成落地页 → 发布」与「做成表单」，按 mastra 的完整性规则检查产物；有问题修了再跑。
+- 出图：有能出图的连接时真实出图一次；没有时验证说明文案。
+- 全量：合并前 `npm test`、`npm run test:pg`、`npm run build`、走查脚本。
+
+## 10. 施工方通读后补定的五件事（均为「我的判断」，按「不变复杂」取简单的一边）
+
+1. **语气不同步**：设计规范的 `tone` 是规范自己的字段；企划与落地页的 AI 同时读所选规范的语气和本体里已有的背景记录（如品牌相关背景），两处不做同步，不新增本体模板。
+2. **图片去重是字节去重**：字节按哈希只存一份（已有机制）；资产按「人」各自一份——同一用户再传同一张图复用他已有的那份，别人传同一张图得到自己的资产。自动入库的图（外链下载、Figma 导出、AI 生成、旧 `module_media` 迁移）也是普通图片资产，归引用它的资产的所有者、可见性跟随该资产，带 `origin` 标记；资产库「图片」视图里能按来源筛，通用「全部」列表默认不显示自动入库的图（只是筛选，不是另一套机制）。
+3. **本体输入按「有什么用什么」**：新建企划的槽位列出本体里已有的对象与背景（商品、活动、转化目标、主推、代言人、季节、竞品等模板；有分群类型就列分群），没有就允许自由输入与挑资产。「真实指标」「冷热流量构成」只在本体里有数据时显示并注明出处；没有数据时不显示，AI 的判断标为「推断」。这次不新增本体类型。
+4. **文件夹代码的权限**：需要对文件夹有编辑权且工作空间角色 ≥ 编辑者；保存会影响到别人已发布的页面时，先弹确认列出受影响页面；每次保存写审计；边缘站点自动重新部署每次最多 200 页，超出按「截断」报告并给「继续」。
+5. **企划支持中英日三语**：英文用 `copywriting-general` 与 mastra 的英文长度规则（结论句 ≤8 词）；12 个行业的方法预设现有中日两版，搬运时补英文版（随技能参考文件一起）；完整性校验按语言计长度。

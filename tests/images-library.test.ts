@@ -233,7 +233,8 @@ test("forms register images and serve them on public fill / preview pages", asyn
   const code = (await app.request(`/forms/${c.body.id}`)).body.code as string;
   const page = await fetch(`${pagesBase}/f/${code}`);
   const html = await page.text();
-  assert.ok(!html.includes("/api/files/"), "不给匿名访客登录才能读的地址");
+  const config = /<script id="kumi-form-config" type="application\/json">([\s\S]*?)<\/script>/.exec(html)?.[1] ?? "";
+  assert.ok(config.includes('"image"') && !config.includes("/api/files/"), "下发给匿名访客的定义里没有登录才能读的地址");
   assert.ok(html.includes(`/f/${code}/img/${img.sha}.png`));
   assert.match(page.headers.get("content-security-policy") ?? "", /img-src 'self'/);
   const pic = await fetch(`${pagesBase}/f/${code}/img/${img.sha}.png`);

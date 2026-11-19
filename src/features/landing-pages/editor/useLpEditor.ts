@@ -267,6 +267,7 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0])
     [lockEvent],
   );
   const sendFailed = useCallback(() => lockEvent("sendFailed"), [lockEvent]);
+  const panelDetached = useCallback(() => lockEvent("detached"), [lockEvent]);
 
   const reload = useCallback(async () => {
     await draft.reload();
@@ -367,6 +368,7 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0])
       beforeSend,
       setAiRunning,
       sendFailed,
+      panelDetached,
       onEdited,
       reload,
       check,
@@ -377,7 +379,7 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0])
       askAi,
       applySource,
     }),
-    [id, record, loadError, draft, session, tick, rejection, canEdit, readOnly, aiRunning, locked, viewer, beforeSend, setAiRunning, sendFailed, onEdited, reload, check, refreshCheck, missingComponents, provideLibrary, aiRequest, askAi, applySource],
+    [id, record, loadError, draft, session, tick, rejection, canEdit, readOnly, aiRunning, locked, viewer, beforeSend, setAiRunning, sendFailed, panelDetached, onEdited, reload, check, refreshCheck, missingComponents, provideLibrary, aiRequest, askAi, applySource],
   );
 }
 

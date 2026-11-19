@@ -5,8 +5,9 @@
 //   - 「照 Figma 还原」的第一条话；AI 锁定按运行的真实开始 / 结束解开。
 import test from "node:test";
 import assert from "node:assert/strict";
-import { adMatchRow, figmaPrompt, hostingLabel, isFigmaUrl, rangeOf, statsSeries, submitRate } from "../src/features/landing-pages/model.ts";
+import { addressPreview, adMatchRow, figmaPrompt, hostingLabel, isFigmaUrl, statsSeries, submitRate } from "../src/features/landing-pages/model.ts";
 import { aiLockNext, type AiLock } from "../src/features/landing-pages/editor/controller.ts";
+import { niceTicks } from "../src/features/cards/charts/scale.ts";
 
 test("hosting label edge vs kumi", () => {
   const edge = hostingLabel("edge");
@@ -34,11 +35,6 @@ test("stats series fills missing days with zero", () => {
   assert.equal(submitRate(10, 0), 0);
   assert.equal(submitRate(10, 4), 0.4);
   assert.equal(submitRate(0, 3), null);
-});
-
-test("rangeOf gives inclusive last-N-days window ending today", () => {
-  assert.deepEqual(rangeOf(7, new Date(2026, 10, 19)), { from: "2026-11-13", to: "2026-11-19" });
-  assert.deepEqual(rangeOf(1, new Date(2026, 0, 1)), { from: "2026-01-01", to: "2026-01-01" });
 });
 
 test("ad match row hidden when no ad landing objects", () => {
@@ -78,4 +74,24 @@ test("AI lock clears on the run's real end, not on the first idle report", () =>
   assert.deepEqual(aiLockNext(sent, "safetyTimeout"), idle);
   // 兜底超时不打断真在跑的运行
   assert.deepEqual(aiLockNext(busy, "safetyTimeout"), busy);
+  // 面板的对话视图卸载了：再也等不到开始 / 结束，全部解开
+  assert.deepEqual(aiLockNext(sent, "detached"), idle);
+  assert.deepEqual(aiLockNext(busy, "detached"), idle);
+});
+
+test("address preview rebuilds the URL by structure, not by string replace", () => {
+  // Kumi 托管：只换 /s/<地址>/ 这一段（域名里碰巧有同样的字也不动）
+  assert.equal(addressPreview({ host: "kumi", url: "https://sale.kumi.app/s/sale/" }, "sale", "spring-2027"), "https://sale.kumi.app/s/spring-2027/");
+  assert.equal(addressPreview({ host: "kumi", url: "http://127.0.0.1:3000/s/abc12/" }, "abc12", ""), "http://127.0.0.1:3000/s/…/");
+  // 独立站点：主机名里的 lp-<地址> 一段
+  assert.equal(addressPreview({ host: "edge", url: "https://lp-sale.sale-apps.example.com/" }, "sale", "spring"), "https://lp-spring.sale-apps.example.com/");
+  // 模板把站点名放在路径里
+  assert.equal(addressPreview({ host: "edge", url: "https://apps.example.com/lp-sale/" }, "sale", "spring"), "https://apps.example.com/lp-spring/");
+});
+
+test("count charts use integer ticks", () => {
+  assert.deepEqual(niceTicks(0, 1, 4, true), [0, 1]);
+  assert.deepEqual(niceTicks(0, 3, 4, true), [0, 1, 2, 3]);
+  assert.ok(niceTicks(0, 10, 4, true).every(Number.isInteger));
+  assert.deepEqual(niceTicks(0, 1, 4), [0, 0.25, 0.5, 0.75, 1], "不要求整数时照旧");
 });

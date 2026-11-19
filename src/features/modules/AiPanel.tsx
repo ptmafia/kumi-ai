@@ -40,6 +40,8 @@ type Props = {
   onRunStateChange?: (running: boolean) => void;
   /** onBeforeSend 之后没能发出去（建会话失败）：编辑器解除发送时上的锁 */
   onSendFailed?: () => void;
+  /** 对话视图卸载了（换对话、关编辑器）：它不会再报这一轮的开始 / 结束，编辑器解开所有 AI 锁（含还在等运行开始的那一段） */
+  onDetached?: () => void;
   /** 编辑器交给面板的一条话（id 变了才算新的一条）：send=false 只放进输入框（例如「AI 改文案」），send=true 直接发（例如「AI 命名埋点」） */
   request?: PanelRequest | null;
 };
@@ -72,7 +74,7 @@ function usePanelRequest(request: PanelRequest | null | undefined, value: string
  * 绑定这份资产的**同一个 Kumi 会话**的紧凑视图——消息流、卡片、输入框、停止都是会话页的同一套部件（useConversation + Transcript + Composer，
  * 与 Agent 编辑器的调试窄栏同一种排法），不是另一套聊天。顶部「历史」切换这个人在这份资产上的其他对话、或新开一段。
  */
-export function AiPanel({ assetId, assetName, module, data, refresh, onBeforeSend, onEdited, onRunStateChange, onSendFailed, request }: Props) {
+export function AiPanel({ assetId, assetName, module, data, refresh, onBeforeSend, onEdited, onRunStateChange, onSendFailed, onDetached, request }: Props) {
   const { state, switchTo, startNew, ensure, reload } = useModuleSession(module, assetId);
   // AI 改好的一笔交给编辑器：只认这份资产（moduleEvents 按 id 过滤）
   const edited = useRef(onEdited);
@@ -108,7 +110,7 @@ export function AiPanel({ assetId, assetName, module, data, refresh, onBeforeSen
           />
         </div>
       ) : state.sessionId ? (
-        <PanelConversation key={state.sessionId} sessionId={state.sessionId} data={data} refresh={refresh} onBeforeSend={onBeforeSend} onRunStateChange={onRunStateChange} module={module} request={request} />
+        <PanelConversation key={state.sessionId} sessionId={state.sessionId} data={data} refresh={refresh} onBeforeSend={onBeforeSend} onRunStateChange={onRunStateChange} onDetached={onDetached} module={module} request={request} />
       ) : (
         <PanelStart module={module} onBeforeSend={onBeforeSend} onSendFailed={onSendFailed} request={request} start={() => ensure(t("改「{name}」", { name: assetName }))} />
       )}
@@ -229,6 +231,7 @@ function PanelConversation({
   module,
   onBeforeSend,
   onRunStateChange,
+  onDetached,
   request,
 }: {
   sessionId: string;
@@ -237,6 +240,7 @@ function PanelConversation({
   module: ModuleId;
   onBeforeSend?: () => Promise<void>;
   onRunStateChange?: (running: boolean) => void;
+  onDetached?: () => void;
   request?: PanelRequest | null;
 }) {
   const c = useConversation({ sessionId, data, refresh });
@@ -253,8 +257,19 @@ function PanelConversation({
   const runState = useRef(onRunStateChange);
   runState.current = onRunStateChange;
   useEffect(() => runState.current?.(running), [running]);
-  // 卸载（换对话、关编辑器）时解除 AI 锁定
-  useEffect(() => () => runState.current?.(false), []);
+  // 卸载（换对话、关编辑器）时解除 AI 锁定：报「没在跑」，再发专门的「卸载了」（还在等运行开始的那一段也一并解开）
+  // （开发环境的 StrictMode 会先卸载再挂一次：等一拍，真的没挂回来才算卸载）
+  const detached = useRef(onDetached);
+  detached.current = onDetached;
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      runState.current?.(false);
+      setTimeout(() => !mounted.current && detached.current?.(), 0);
+    };
+  }, []);
 
   // 发送前先把编辑器里没存的改动存掉；存不了（冲突、网络）就不发，输入留在框里
   const send = useCallback(async () => {

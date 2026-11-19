@@ -203,8 +203,58 @@ export async function onPagePublished(ctx: Context, pageId: string, locale: Loca
     log.warn("[landing-pages] 确保本体类型失败", { err: e instanceof Error ? e.message : String(e) });
   }
   await writePageObject(ctx.workspaceId, pageId);
-  const days = await repo(LandingPageStats).createQueryBuilder("s").select("DISTINCT s.day", "day").where(`s."workspaceId" = :ws AND s."pageId" = :p`, { ws: ctx.workspaceId, p: pageId }).orderBy("day", "DESC").limit(30).getRawMany<{ day: string }>();
-  for (const d of days) await writeDailyObject(ctx.workspaceId, pageId, d.day);
+  await backfillDaily(ctx.workspaceId, pageId);
+}
+
+/** 补写最近 30 天（有数据的日子）的「落地页每日数据」 */
+async function backfillDaily(workspaceId: string, pageId: string): Promise<void> {
+  const days = await repo(LandingPageStats).createQueryBuilder("s").select("DISTINCT s.day", "day").where(`s."workspaceId" = :ws AND s."pageId" = :p`, { ws: workspaceId, p: pageId }).orderBy("day", "DESC").limit(30).getRawMany<{ day: string }>();
+  for (const d of days) await writeDailyObject(workspaceId, pageId, d.day);
+}
+
+// ── 打开时补写（类型发布晚于页面发布） ─────────────────────────────────
+
+/** 已确认对象在的页面：1 分钟内不再查；同一页面同时只跑一次 */
+const present = new ExpiringMap<{ until: number }>((v) => v.until);
+const running = new Map<string, Promise<boolean>>();
+const ensured = new ExpiringMap<{ until: number }>((v) => v.until);
+
+/**
+ * 页面在线、类型现在能写、本体里还没有这页的「落地页」对象时：写对象并补最近 30 天的每日数据（幂等：对象 id 由页面定）。
+ * 打开落地页（GET /api/landing-pages/:id，编辑器、发布页、数据页都会读）时在后台调；类型还在本体草稿里时什么都不做，下次打开再看；
+ * 本体里根本没有类型、打开的是编辑者时先替他确保类型（opener）。
+ * 返回这次有没有补写（测试用）。
+ */
+export function catchUpOntology(workspaceId: string, pageId: string, opener?: Context): Promise<boolean> {
+  const key = `${workspaceId}\n${pageId}`;
+  if (present.get(key)) return Promise.resolve(false);
+  const cur = running.get(key);
+  if (cur) return cur;
+  const job = (async () => {
+    const row = await repo(LandingPages).findOne({ where: { id: pageId, workspaceId }, select: { id: true, publishedVersion: true } });
+    if (!row?.publishedVersion) return false;
+    let env = await envOf(workspaceId);
+    // 类型还不能写、打开的人是编辑者：替他确保类型（能发布本体就直接发布，否则进本体草稿；同一页面 10 分钟内只做一次）
+    if (!env?.types.has(PAGE_TYPE) && opener && !opener.system && (opener.role === "owner" || opener.role === "editor") && !ensured.get(key)) {
+      ensured.set(key, { until: Date.now() + 10 * 60_000 });
+      if ((await ensureLandingPageTypes(opener).catch(() => ({ published: false }))).published) env = await envOf(workspaceId);
+    }
+    const def = env?.types.get(PAGE_TYPE);
+    if (!env || !def) return false;
+    const k = keyOf(def, { page_id: pageId });
+    if (k === null) return false;
+    const o = await repo(OntoObjects).findOne({ where: { workspaceId, id: objectId(workspaceId, PAGE_TYPE, k) }, select: { id: true, deletedAt: true } });
+    if (o && (o.deletedAt === null || o.deletedAt === undefined)) {
+      present.set(key, { until: Date.now() + 60_000 });
+      return false;
+    }
+    await writePageObject(workspaceId, pageId);
+    await backfillDaily(workspaceId, pageId);
+    present.set(key, { until: Date.now() + 60_000 });
+    return true;
+  })().finally(() => running.delete(key));
+  running.set(key, job);
+  return job;
 }
 
 // ── 信标后的节流写入 ───────────────────────────────────────────────────

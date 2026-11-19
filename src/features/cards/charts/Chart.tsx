@@ -31,7 +31,8 @@ export function foldDonut(data: ChartData, other: string): ChartData {
   return { ...data, rows: [...sorted.slice(0, 7), { [data.x.key]: other, [key]: rest }] };
 }
 
-export function Chart({ data: raw, title }: { data: ChartData; title: string }) {
+/** integer：纵轴刻度只取整数（次数、人数这类计数） */
+export function Chart({ data: raw, title, integer = false }: { data: ChartData; title: string; integer?: boolean }) {
   const data = raw.kind === "donut" ? foldDonut(raw, t("chart::其他")) : raw;
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hidden, setHidden] = useState<Set<string>>(new Set());
@@ -48,7 +49,7 @@ export function Chart({ data: raw, title }: { data: ChartData; title: string }) 
           (data.kind === "donut" ? (
             <Donut data={data} width={width} hidden={hidden} hover={hover} setHover={setHover} title={title} />
           ) : (
-            <Cartesian data={data} width={width} visible={visible} right={right} hover={hover} setHover={setHover} title={title} />
+            <Cartesian data={data} width={width} visible={visible} right={right} hover={hover} setHover={setHover} title={title} integer={integer} />
           ))}
       </div>
       {showLegend && (
@@ -112,7 +113,9 @@ export function Cartesian({
   hover,
   setHover,
   title,
+  integer = false,
 }: {
+  integer?: boolean;
   data: ChartData;
   width: number;
   visible: { key: string; label: string; unit?: string; i: number }[];
@@ -158,7 +161,7 @@ export function Cartesian({
   /** 每个系列的单位：自己写了用自己的，否则用图表的 */
   const unitOf = (s: { unit?: string }) => s.unit ?? data.unit;
   const leftExtent = right ? extentOf(rows, leftSeries.map((s) => s.key)) : { min, max };
-  const ticks = niceTicks(leftExtent.min, leftExtent.max, 4);
+  const ticks = niceTicks(leftExtent.min, leftExtent.max, 4, integer);
   const leftUnit = right && leftSeries[0] ? unitOf(leftSeries[0]) : data.unit;
   const tickLabels = ticks.map((v) => formatNumber(v, leftUnit, { compact: true }));
   const rightTicks = right ? (({ min: a, max: b }) => niceTicks(a, b, 4))(extentOf(rows, rightSeries.map((s) => s.key))) : null;

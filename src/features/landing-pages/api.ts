@@ -26,7 +26,8 @@ export const unpublishLandingPage = (id: string) => post<LandingPageRecord>(`/la
 export const changeLandingAddress = (id: string, slug: string) => post<LandingPageRecord>(`/landing-pages/${enc(id)}/address`, { slug });
 export const copyLandingToAssets = (id: string, version?: number) => post<{ id: string }>(`/landing-pages/${enc(id)}/copy-to-assets${version ? `?version=${version}` : ""}`);
 export const landingZipPath = (id: string, version?: number) => `/landing-pages/${enc(id)}/zip${version ? `?version=${version}` : ""}`;
-export const landingStats = (id: string, from: string, to: string) => api<LandingPageStats>(`/landing-pages/${enc(id)}/stats?${new URLSearchParams({ from, to })}`);
+/** 最近 N 天（含今天，按工作空间时区，由服务端定首尾） */
+export const landingStats = (id: string, days: number) => api<LandingPageStats>(`/landing-pages/${enc(id)}/stats?days=${days}`);
 
 /** 上传一张图片（原始字节）：返回同源地址 /api/landing-pages/:id/media/<sha>.<ext> */
 export const uploadLandingMedia = (id: string, file: Blob) =>

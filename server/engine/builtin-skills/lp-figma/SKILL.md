@@ -12,7 +12,7 @@ metadata:
 
 ## 1. 读设计稿
 
-1. `figma_read { url }`（链接里带 `node-id` 就直接读那个 Frame）。还没建页面时先 `module_create`（图片要存进页面）——名字用设计稿的名字。
+1. **先读、后建页面**：直接 `figma_read { url }`（链接里带 `node-id` 就直接读那个 Frame）。还没建页面时它先确认 Figma 连没连上（没连见第 2 步，这时不要建页面）；连上了、要读节点（会导出图片、要存进页面）时它会说先建页面——这时再 `module_create`（名字用设计稿的名字），用同样的参数再调一次 `figma_read`。不带节点读概览不需要页面。
 2. 结果是 `figma_not_connected`：工作空间还没连 Figma。用用户的语言告诉他：打开结果里的 `connectUrl`，按 `steps` 生成个人访问令牌（只读）填进去；`canConnect` 为 false 时请工作空间所有者来填。**不要让用户把令牌贴在对话里。** 用户说填好了再调一次 `figma_read`。
 3. 链接没带节点时结果是概览 `pages`（每页的顶层 Frame 与尺寸）：用 `ask_user` 请用户选要还原的 Frame。宽 ≥ 1024 的多半是 PC 稿、≤ 480 的是手机稿，名字里常有 PC / SP / Desktop / Mobile——同一页的 PC 与手机稿**一起读**（`nodeId` 逗号分隔）。
 4. 其他错误：`figma_forbidden`（令牌失效或这个账号打不开这份稿子，请用户换令牌）、`figma_not_found`（链接不对）、`figma_too_large`（连浅层结构都读不下：先不带节点读概览，再按其中某个 Frame / 区域的 `nodeId` 读，或请用户给更小区域的链接）——照结果里的话告诉用户。

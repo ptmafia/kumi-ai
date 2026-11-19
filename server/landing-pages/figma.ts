@@ -224,6 +224,19 @@ async function createFigma(ctx: Context): Promise<Integ> {
   }
 }
 
+/** 工作空间的 Figma 集成（没有就按内置模板建一个）；没连上时 409 figma_not_connected（带连接地址与步骤） */
+export async function figmaConnection(ctx: Context): Promise<Integ> {
+  const found = await findFigma(ctx);
+  const integ = found?.integ ?? (await createFigma(ctx));
+  if (!found?.connected) await notConnected(ctx, integ);
+  return integ;
+}
+
+/** 这次读要不要读节点（给了 nodeIds，或链接里带 node-id）：要读节点就会导出图片，得先有落地页 */
+export function figmaNodesWanted(input: { url: string; nodeIds?: string[] }): boolean {
+  return !!input.nodeIds?.length || !!parseFigmaUrl(input.url)?.nodeId;
+}
+
 async function notConnected(ctx: Context, integ: Integ): Promise<never> {
   const { integrationConnectUrl } = await import("../engine/tools.ts");
   fail(409, "工作空间还没连上 Figma：请用户打开连接地址，按步骤生成个人访问令牌填进去（只有工作空间所有者能填），填好后回到这个对话说一声，再调 figma_read", undefined, {
@@ -298,17 +311,16 @@ const isFrameLike = (n: FigmaNode) => ["FRAME", "COMPONENT", "COMPONENT_SET", "I
 
 /**
  * 读一份设计稿：url 是 Figma 链接，nodeIds（可选，逗号分隔或数组）覆盖链接里的 node-id；pageId 是图片存到哪份落地页（调用方已核过编辑权限）。
- * 不给节点 → 概览（pages）；给了 → 每个节点一个 Frame（页面 / Section 展开成它下面的顶层 Frame）
+ * 不给节点 → 概览（pages，不需要页面：pageId 可以是 null）；给了 → 每个节点一个 Frame（页面 / Section 展开成它下面的顶层 Frame），
+ * 这时要导出图片，pageId 必须有（调用方在没有页面时先用 figmaNodesWanted 判断、figmaConnection 确认连上了再拒绝）。
  */
-export async function readFigma(ctx: Context, pageId: string, input: { url: string; nodeIds?: string[] }, signal?: AbortSignal): Promise<FigmaReadResult> {
+export async function readFigma(ctx: Context, pageId: string | null, input: { url: string; nodeIds?: string[] }, signal?: AbortSignal): Promise<FigmaReadResult> {
   const parsed = parseFigmaUrl(input.url);
   if (!parsed) fail(400, "这不是 Figma 设计稿的链接（要 figma.com/design/… 或 /file/… 的链接）", undefined, { code: "figma_bad_url" });
   const ids = (input.nodeIds?.length ? input.nodeIds : parsed!.nodeId ? [parsed!.nodeId] : []).map(normalizeNodeId);
   if (ids.some((x) => !x)) fail(400, "节点 id 的格式不对（形如 1:2，或链接里的 node-id=1-2）", undefined, { code: "figma_bad_url" });
   if (ids.length > MAX_NODE_IDS) fail(400, "一次最多读 {n} 个节点", { n: MAX_NODE_IDS }, { code: "figma_bad_url" });
-  const found = await findFigma(ctx);
-  const integ = found?.integ ?? (await createFigma(ctx));
-  if (!found?.connected) await notConnected(ctx, integ);
+  const integ = await figmaConnection(ctx);
   const key = parsed!.key;
 
   if (!ids.length) {
@@ -317,6 +329,7 @@ export async function readFigma(ctx: Context, pageId: string, input: { url: stri
     return { file: { key, name: String(f.name ?? "") }, pages, frames: [], images: [] };
   }
 
+  if (!pageId) throw new Error("readFigma: 读节点要有落地页（导出的图片存进它）");
   // 整棵读不下（响应超过上限）：退一步只读两层，先给出区域的结构与 nodeId，结果标 truncated，Agent 再按区域分段读
   let shallow = false;
   let data: any;

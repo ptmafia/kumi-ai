@@ -352,19 +352,28 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
     execute: guarded<{ url: string; nodeId?: string; pageId?: string }>(async (p, t) => {
       await requireEditor(t.ctx);
       const page = targetPage(t, p.pageId);
-      if (!page) throw new Refusal("先用 module_create 建好落地页（图片要存进它），或在 pageId 里写落地页的 id。");
-      const loc = await locate(t.ctx, page, "edit");
-      if (loc.module !== "landing_page") throw new Refusal("pageId 要是一份落地页。");
-      const { readFigma } = await import("../landing-pages/figma.ts");
+      let pageId: string | null = null;
+      if (page) {
+        const loc = await locate(t.ctx, page, "edit");
+        if (loc.module !== "landing_page") throw new Refusal("pageId 要是一份落地页。");
+        pageId = loc.id;
+      }
+      const { readFigma, figmaConnection, figmaNodesWanted } = await import("../landing-pages/figma.ts");
       const nodeIds = p.nodeId ? p.nodeId.split(",").map((x) => x.trim()).filter(Boolean) : undefined;
-      const r = await readFigma(asUser(t.ctx), loc.id, { url: p.url, ...(nodeIds ? { nodeIds } : {}) });
+      const input = { url: p.url, ...(nodeIds ? { nodeIds } : {}) };
+      // 先确认连上了 Figma（没连就引导去连，不用先建页面）；读概览不需要页面；读节点会导出图片，要先有页面
+      if (!pageId && figmaNodesWanted(input)) {
+        await figmaConnection(asUser(t.ctx));
+        throw new Refusal("Figma 已连上。读节点会导出图片、要存进落地页：先用 module_create 建好落地页（名字用设计稿的名字），再用同样的参数调 figma_read；也可以先不带节点读概览。");
+      }
+      const r = await readFigma(asUser(t.ctx), pageId, input);
       const next = r.pages
         ? "这是概览：和用户确认要还原哪些 Frame（PC / 手机各一个时一起读），再用 nodeId 调 figma_read。"
         : "按 lp-figma 的做法，一个顶层区域一笔 module_edit 生成区块；图片用节点上的 image 地址。" +
           (r.truncated ? "结果太大、没展开完（truncated）：已读到的区域照常还原，没展开的区域用它的 nodeId 再调 figma_read 分段读。" : "") +
           (r.exportLater?.length ? "exportLater 里的节点超过了一次导出的上限：还原到那些区域时用它们（或所在区域）的 nodeId 再调 figma_read，就会导出。" : "") +
           (r.exportFailed?.length ? "exportFailed 里的节点导出失败：用占位图（data-pt-placeholder）并告诉用户。" : "");
-      return ok({ pageId: loc.id, ...r, next });
+      return ok({ ...(pageId ? { pageId } : {}), ...r, next });
     }),
   };
 

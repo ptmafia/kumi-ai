@@ -11,7 +11,7 @@ import { Chart } from "@/features/cards/charts/Chart";
 import { formatNumber } from "@/features/cards/format";
 import { Panel } from "@/features/forms/analytics/Overview";
 import { landingStats } from "../api";
-import { rangeOf, statsSeries, submitRate } from "../model";
+import { statsSeries, submitRate } from "../model";
 
 const RANGES = [7, 30, 90] as const;
 type Range = (typeof RANGES)[number];
@@ -24,17 +24,17 @@ export function LandingPageDataPage({ record }: { record: LandingPageRecord }) {
   const [days, setDays] = useState<Range>(7);
   const [stats, setStats] = useState<LandingPageStats | null>(null);
   const [error, setError] = useState("");
-  const range = useMemo(() => rangeOf(days), [days]);
   const load = useCallback(async () => {
     setError("");
     try {
-      setStats(await landingStats(record.id, range.from, range.to));
+      setStats(await landingStats(record.id, days));
     } catch (e) {
       setError((e as Error).message);
     }
-  }, [record.id, range]);
+  }, [record.id, days]);
   useEffect(() => void load(), [load]);
-  const series = useMemo(() => (stats ? statsSeries(stats.days, stats.from ?? range.from, stats.to ?? range.to) : []), [stats, range]);
+  // 首尾由服务端按工作空间时区定（stats.from / to）
+  const series = useMemo(() => (stats?.from && stats.to ? statsSeries(stats.days, stats.from, stats.to) : []), [stats]);
   const totals = stats?.totals;
   const neverPublished = record.publishedVersion === null && (!totals || totals.views + totals.clicks + totals.submits === 0);
 
@@ -75,6 +75,7 @@ export function LandingPageDataPage({ record }: { record: LandingPageRecord }) {
             <Panel title={t("每天")}>
               <Chart
                 title={t("每天的打开、点击与提交")}
+                integer
                 data={{
                   kind: series.length > 45 ? "line" : "bar",
                   x: { key: "day", label: t("日期"), type: "time" },

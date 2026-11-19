@@ -84,18 +84,20 @@ const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
 /** 统计区间：都不给是最近 30 天（含今天）；最长 366 天 */
-export async function statsRange(workspaceId: string, from?: string | null, to?: string | null): Promise<{ from: string; to: string }> {
+export async function statsRange(workspaceId: string, from?: string | null, to?: string | null, days?: number | null): Promise<{ from: string; to: string }> {
   if ((from && !DAY_RE.test(from)) || (to && !DAY_RE.test(to))) fail(400, "日期格式是 YYYY-MM-DD", undefined, { code: "invalid_period" });
+  if (days !== null && days !== undefined && (!Number.isInteger(days) || days < 1 || days > 366)) fail(400, "一次最多看 366 天", undefined, { code: "invalid_period" });
+  // 「最近 N 天」按工作空间时区的今天往回数（含今天）
   const end = to || (await todayOf(workspaceId));
-  const start = from || addDays(end, -29);
+  const start = from || addDays(end, -((days ?? 30) - 1));
   if (start > end) fail(400, "开始日期不能晚于结束日期", undefined, { code: "invalid_period" });
   if (Date.parse(end) - Date.parse(start) > 366 * 86_400_000) fail(400, "一次最多看 366 天", undefined, { code: "invalid_period" });
   return { from: start, to: end };
 }
 
-export async function pageStats(ctx: Context, id: string, period: { from?: string | null; to?: string | null } = {}): Promise<Stats> {
+export async function pageStats(ctx: Context, id: string, period: { from?: string | null; to?: string | null; days?: number | null } = {}): Promise<Stats> {
   const { row } = await loadPage(ctx, id);
-  const { from, to } = await statsRange(ctx.workspaceId, period.from, period.to);
+  const { from, to } = await statsRange(ctx.workspaceId, period.from, period.to, period.days);
   const rows = await repo(LandingPageStats)
     .createQueryBuilder("s")
     .where(`s."workspaceId" = :ws AND s."pageId" = :p AND s.day >= :from AND s.day <= :to`, { ws: ctx.workspaceId, p: row.id, from, to })

@@ -41,7 +41,8 @@ export async function beforeSend(d: BeforeSendDeps): Promise<("flush" | "startTu
  * 面板刚挂上时报的那一次「没在跑」不算结束。safetyTimeout 只是兜底（运行一直没起来），不打断真在跑的运行。
  */
 export type AiLock = { pending: boolean; running: boolean };
-export type AiLockEvent = "send" | "busy" | "idle" | "sendFailed" | "safetyTimeout";
+/** detached：AI 面板的对话视图卸载了（换对话、关编辑器）——之后不会再有它的开始 / 结束，整个锁解开 */
+export type AiLockEvent = "send" | "busy" | "idle" | "sendFailed" | "safetyTimeout" | "detached";
 
 export function aiLockNext(s: AiLock, e: AiLockEvent): AiLock {
   switch (e) {
@@ -55,6 +56,8 @@ export function aiLockNext(s: AiLock, e: AiLockEvent): AiLock {
     case "sendFailed":
     case "safetyTimeout":
       return { ...s, pending: false };
+    case "detached":
+      return { pending: false, running: false };
   }
 }
 

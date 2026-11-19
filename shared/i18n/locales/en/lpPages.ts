@@ -50,8 +50,6 @@ const dict: Record<string, string> = {
   "照这份 Figma 设计稿还原成落地页：{url}": "Rebuild this Figma design as a landing page: {url}",
   "第一次发布时写进本体：「落地页」对象（名称、地址、线上版本、转化目标），每天的打开、点击、提交写成「落地页每日数据」": "Written to the ontology on first publish: a Landing page object (name, URL, live version, conversion goal), with daily views, clicks and submissions as Landing page daily stats",
   "已写进本体：「今天」、指标和自动规则能直接用这页的数据": "In the ontology: Today, metrics and automation rules can use this page's data directly",
-  "「落地页」类型在本体草稿里：本体发布后再发布一次这页就开始写入，最近 30 天的数据一起补上": "The Landing page type is in the ontology draft. After the ontology is published, publish this page again to start writing; the last 30 days of data are filled in too",
-  "本体里还没有「落地页」类型：有本体编辑权限的人再发布一次这页时会建好": "The ontology has no Landing page type yet. It's created the next time someone with ontology edit access publishes this page",
   "PC 与手机同一个地址，按屏幕宽度切换。": "Desktop and mobile share one address and switch by screen width.",
   "发布后在这个地址打开；PC 与手机同一个地址。": "After publishing, the page opens at this address; desktop and mobile share it.",
   "改地址": "Change address",
@@ -117,5 +115,13 @@ const dict: Record<string, string> = {
   "版本和数据都还在：重新发布，或在「版本」里发布某一版。": "Versions and data are kept: publish again, or publish a specific version under Versions.",
   "重新发布": "Publish again",
   "把草稿发出去（和最近一版一样时直接用那一版），地址恢复可以打开。": "Publishes the draft (reusing the latest version if it's the same) and the address works again.",
+  "「落地页」类型在本体草稿里：本体发布后自动写入（打开这页时补上），最近 30 天的数据一起补上": "The Landing page type is in the ontology draft. Once the ontology is published, it's written automatically (filled in when this page is opened), along with the last 30 days of data",
+  "本体里还没有「落地页」类型：有本体编辑权限的人打开这页时会建好": "The ontology has no Landing page type yet. It's created when someone with ontology edit access opens this page",
+  "发到新地址、旧地址下线？": "Publish to the new address and take the old one offline?",
+  "线上那一版发到 {url}，旧地址 {old} 马上打不开：投放中的广告、发出去的链接要换成新地址。": "The live version is published at {url} and the old address {old} stops working right away. Update running ads and any shared links.",
+  "没能改地址：": "Couldn't change the address: ",
+  "把线上换成第 {v} 版？": "Switch the live page to version {v}?",
+  "访客刷新就看到第 {v} 版，现在线上的第 {live} 版下线（版本还在，随时能再发布回来）。": "Visitors see version {v} on refresh, and the current live version {live} goes offline (it's kept and can be published again anytime).",
+  "换成第 {v} 版": "Switch to version {v}",
 };
 export default dict;

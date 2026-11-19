@@ -20,7 +20,7 @@
  *   GET    /api/landing-pages/:id/media/:file        图片（登录、能查看这份页面）
  *   GET    /api/landing-pages/:id/zip                → application/zip（index.html + img/*，自托管）
  *   POST   /api/landing-pages/:id/copy-to-assets     → { id }（成品复制成页面资产）
- *   GET    /api/landing-pages/:id/stats?from&to      → LandingPageStats（YYYY-MM-DD，含首尾）
+ *   GET    /api/landing-pages/:id/stats?from&to|days → LandingPageStats（YYYY-MM-DD，含首尾；days = 按工作空间时区的最近 N 天，含今天）
  * 公开（匿名）：GET /s/:slug/、/s/:slug/img/:file（Kumi 托管）；OPTIONS|POST /api/public/landing-pages/:id/events { kind, key? }（数据信标）
  */
 

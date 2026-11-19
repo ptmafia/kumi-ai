@@ -257,6 +257,10 @@ let pageId = "";
 
 test("not connected error", async () => {
   const r = await buildRun("landing_page");
+  // 还没建页面：先确认连接，没连就引导去连（不要求先建页面）
+  const first = await r.call("figma_read", { url: `https://www.figma.com/design/${KEY}/x?node-id=1-2` });
+  assert.equal(first.json.error, "figma_not_connected", first.text);
+  assert.equal(await countRows("landing_pages", {}), 0, "没连上时不建页面");
   const c = await r.call("module_create", { module: "landing_page", name: "Figma 还原" });
   assert.equal(c.isError, false, c.text);
   pageId = c.json.id;
@@ -311,6 +315,15 @@ test("figma_read：不给节点时列出页面与顶层 Frame；坏链接、令�
     [["Page 1", ["1:2", "2:1"]]],
   );
   assert.equal(o.json.frames.length, 0);
+  // 还没有页面：概览照样能读；读节点（要导出图片）时说先建页面
+  const bare = await buildRun("landing_page");
+  const ov = await bare.call("figma_read", { url: `https://www.figma.com/design/${KEY}/x` });
+  assert.equal(ov.isError, false, ov.text);
+  assert.equal(ov.json.pages.length, 1);
+  assert.equal(ov.json.pageId, undefined);
+  const nodes = await bare.call("figma_read", { url: `https://www.figma.com/design/${KEY}/x?node-id=1-2` });
+  assert.equal(nodes.isError, true);
+  assert.match(nodes.text, /module_create/);
   const bad = await r.call("figma_read", { url: "https://example.com/x" });
   assert.equal(bad.json.error, "figma_bad_url");
   const fig = (await resources(owner, "integration")).find((i) => isFigmaTemplate(i.data as never))!;

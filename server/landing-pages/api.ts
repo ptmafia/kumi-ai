@@ -4,6 +4,7 @@ import { z } from "zod";
 import { fail, parse, type Context } from "../store";
 import { publicBaseUrl } from "../oauth.ts";
 import { requestLocale } from "../locale.ts";
+import { log } from "../log";
 import { createPage, getPage, listPages, listVersions, loadPage, restoreVersion, saveDraft, saveVersion, updateSettings, versionHtml } from "./service.ts";
 
 type Helpers = { send: (res: ServerResponse, data: unknown, status?: number) => void; json: (req: IncomingMessage, max?: number) => Promise<any> };
@@ -44,7 +45,15 @@ export async function handleLandingPagesApi(req: IncomingMessage, res: ServerRes
   if (!parts[1]) return false;
   const id = decodeURIComponent(parts[1]);
   const sub = parts[2];
-  if (parts.length === 2 && method === "GET") return send(res, await getPage(ctx, id, base)), true;
+  if (parts.length === 2 && method === "GET") {
+    const page = await getPage(ctx, id, base);
+    // 类型在页面发布之后才进本体时：打开这页就在后台补写「落地页」对象与每日数据（失败只记日志，不挡读取）
+    if (page.status === "published")
+      void import("./ontology.ts")
+        .then((O) => O.catchUpOntology(ctx.workspaceId, page.id, ctx))
+        .catch((e) => log.warn("[landing-pages] 补写本体失败", { err: e instanceof Error ? e.message : String(e) }));
+    return send(res, page), true;
+  }
   if (parts.length === 3 && sub === "draft" && method === "PUT") {
     const b = parse(z.object({ baseRev: z.number().int().nonnegative(), source: z.string().max(DRAFT_MAX) }).strict(), await json(req, DRAFT_MAX + 4096));
     return send(res, await saveDraft(ctx, id, b.baseRev, b.source, ui)), true;
@@ -107,7 +116,7 @@ export async function handleLandingPagesApi(req: IncomingMessage, res: ServerRes
     const ids = (query.get("ids") ?? "").split(",").map((s) => s.trim()).filter(Boolean).slice(0, 200);
     return send(res, await (await import("./components.ts")).catalogFor(ctx, ids)), true;
   }
-  if (parts.length === 3 && sub === "stats" && method === "GET") return send(res, await (await import("./exports.ts")).pageStats(ctx, id, { from: query.get("from"), to: query.get("to") })), true;
+  if (parts.length === 3 && sub === "stats" && method === "GET") return send(res, await (await import("./exports.ts")).pageStats(ctx, id, { from: query.get("from"), to: query.get("to"), days: query.has("days") ? Number(query.get("days")) : null })), true;
   return false;
 }
 

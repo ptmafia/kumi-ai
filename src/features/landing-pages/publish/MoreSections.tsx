@@ -4,6 +4,7 @@ import { Copy, Download, History, Send } from "lucide-react";
 import type { LandingPageRecord, LandingPageVersionInfo } from "../../../../shared/landing-pages/api.ts";
 import { download } from "@/api";
 import { go } from "@/app/useRoute";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
@@ -22,6 +23,8 @@ const SHOWN = 5;
 export function VersionsSection({ record, list, error, canEdit, blocked, onChanged }: { record: LandingPageRecord; list: LandingPageVersionInfo[] | null; error: string; canEdit: boolean; blocked: boolean; onChanged: () => Promise<void> }) {
   const [busy, setBusy] = useState<number | null>(null);
   const [drawer, setDrawer] = useState(false);
+  const [rollback, setRollback] = useState<number | null>(null);
+  const live = record.publishedVersion;
   const publish = async (v: number) => {
     setBusy(v);
     try {
@@ -34,6 +37,8 @@ export function VersionsSection({ record, list, error, canEdit, blocked, onChang
       setBusy(null);
     }
   };
+  // 线上换回比它旧的版本 = 回退：先确认（下线状态下重新发布某一版不用）
+  const pick = (v: number) => (live !== null && v < live ? setRollback(v) : void publish(v));
   return (
     <Section
       title={t("版本")}
@@ -74,7 +79,7 @@ export function VersionsSection({ record, list, error, canEdit, blocked, onChang
                 ) : v.blocking.length > 0 ? (
                   <span className="shrink-0 rounded-full bg-warn-bg px-1.5 text-micro text-warn-fg">{t("有阻止发布项")}</span>
                 ) : canEdit ? (
-                  <Button variant="secondary" size="sm" className="shrink-0" disabled={busy !== null} onClick={() => void publish(v.version)} data-lp-publish-version-btn={v.version}>
+                  <Button variant="secondary" size="sm" className="shrink-0" disabled={busy !== null} onClick={() => pick(v.version)} data-lp-publish-version-btn={v.version}>
                     {busy === v.version ? <Spinner className="size-3.5" /> : <Send />}
                     {t("发布这一版")}
                   </Button>
@@ -92,6 +97,21 @@ export function VersionsSection({ record, list, error, canEdit, blocked, onChang
         canEdit={canEdit}
         flush={async () => {}}
         onRestored={onChanged}
+      />
+      <ConfirmDialog
+        open={rollback !== null}
+        onClose={() => setRollback(null)}
+        title={t("把线上换成第 {v} 版？", { v: rollback ?? 0 })}
+        description={t("访客刷新就看到第 {v} 版，现在线上的第 {live} 版下线（版本还在，随时能再发布回来）。", { v: rollback ?? 0, live: live ?? 0 })}
+        confirmLabel={t("换成第 {v} 版", { v: rollback ?? 0 })}
+        tone="danger"
+        errorPrefix={t("没能发布：")}
+        onConfirm={async () => {
+          if (rollback === null) return;
+          const r = await publishLandingPage(record.id, { version: rollback });
+          toast.success(t("已发布第 {v} 版", { v: r.version }), { description: r.url });
+          await onChanged();
+        }}
       />
     </Section>
   );

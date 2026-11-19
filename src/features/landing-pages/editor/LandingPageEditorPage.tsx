@@ -207,6 +207,7 @@ export function LandingPageEditorPage({ id, tab = "edit", data, refresh }: { id:
       onEdited={ed.onEdited}
       onRunStateChange={ed.setAiRunning}
       onSendFailed={ed.sendFailed}
+      onDetached={ed.panelDetached}
       request={ed.aiRequest}
     />
   ) : null;

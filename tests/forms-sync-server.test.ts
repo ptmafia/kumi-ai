@@ -186,9 +186,9 @@ test("填写页：下发的定义不带推送配置；?lang=ar 时外壳是阿�
   def.locales = ["zh-CN", "ar"];
   def.title = { "zh-CN": "鞋", ar: "أحذية" };
   const f = await newForm(def, "阿拉伯语");
-  const s = await app.request(`/forms/${f.id}/settings`, "PUT", { settings: { collect: { shopify: { enabled: true, emailQuestionId: "q_x", constTags: ["secret-tag"], bindings: [] } } } });
+  const s = await app.request(`/forms/${f.id}/settings`, "PUT", { settings: { collect: { shopify: { enabled: false, emailQuestionId: "q_x", constTags: ["secret-tag"], bindings: [] } } } });
   assert.equal(s.status, 200, s.text);
-  assert.equal(s.body.settings.collect.shopify.enabled, true);
+  assert.deepEqual(s.body.settings.collect.shopify.constTags, ["secret-tag"]);
   const html = await (await fetch(`${pagesBase}/f/${f.code}?lang=ar`)).text();
   assert.match(html, /<html lang="ar" dir="rtl">/);
   assert.match(html, /<title>أحذية<\/title>/);
@@ -250,6 +250,7 @@ async function pushForm(sync: Record<string, unknown>): Promise<{ id: string; co
             { questionId: sizeId, target: { kind: "metafield", namespace: "custom", key: "size", type: "single_line_text_field" } },
             { questionId: styleId, target: { kind: "tag", byChoice: { casual: ["style-casual"] } } },
           ],
+          integrationId: integrationId || undefined,
           ...sync,
         },
       },
@@ -261,18 +262,67 @@ async function pushForm(sync: Record<string, unknown>): Promise<{ id: string; co
 
 const syncOf = async (responseId: string) => repo(FormShopifySync).findOneByOrFail({ responseId });
 
-test("推送到 Shopify：没有 Shopify 集成时记「跳过 · 没连接」，可以手动重推", async () => {
-  const f = await pushForm({});
-  const r = await submit(f.code, { answers: { mail: "nobody@example.com", size: "m" } });
+test("推送到 Shopify：没有 Shopify 集成时打不开推送；集成后来被删了，记「跳过 · 没连接」，可以手动重推", async () => {
+  const f = await newForm(pushDef(), "推送");
+  const none = await app.request(`/forms/${f.id}/settings`, "PUT", { settings: { collect: { shopify: { enabled: true, emailQuestionId: "x", constTags: ["t"], bindings: [] } } } });
+  assert.equal(none.status, 400, none.text);
+  assert.equal(none.body.code, "shopify_not_connected");
+  // 单独建一个集成给这份表单用，然后删掉
+  const def = standardIntegration("shopify", { shop: "gone" })!;
+  const { addResource } = await import("../server/store.ts");
+  const gone = await addResource(await owner(), "integration", "Shopify 旧店", { ...def, slug: "shopify-gone", status: "ready" }, JSON.stringify({ clientSecret: "s" }));
+  const g = await pushForm({ integrationId: gone.id });
+  assert.equal((await app.request(`/forms/${g.id}`)).body.settings.collect.shopify.integrationId, gone.id);
+  const { Assets } = await import("../server/db/entities.ts");
+  await repo(Assets).update({ id: gone.id }, { deletedAt: Date.now() });
+  const r = await submit(g.code, { answers: { mail: "nobody@example.com", size: "m" } });
   assert.equal(r.status, 200);
   await shopify.runDue(app.workspace);
   const row = await syncOf(r.body.responseId);
   assert.equal(row.state, "skipped");
   assert.equal(row.lastError, "not_connected");
-  const recs = await app.request(`/forms/${f.id}/shopify/records`);
+  const recs = await app.request(`/forms/${g.id}/shopify/records`);
   assert.equal(recs.status, 200, recs.text);
   assert.equal(recs.body.records[0].canRetry, true);
   assert.equal(recs.body.records[0].email, "n***@example.com");
+});
+
+test("推送到 Shopify：集成按操作人的权限选——看不到的私有集成选不了、状态里不列；只读成员看状态不触发出站调用；打开推送记审计", async () => {
+  const shared = await ensureIntegration();
+  const def = standardIntegration("shopify", { shop: "secret" })!;
+  const { addResource } = await import("../server/store.ts");
+  const priv = await addResource(await owner(), "integration", "老板的私有店", { ...def, slug: "shopify-private", status: "ready" }, JSON.stringify({ clientSecret: "s" }));
+  const { Assets } = await import("../server/db/entities.ts");
+  await repo(Assets).update({ id: priv.id }, { visibility: "private" });
+  const editor = await app.addMember("editor");
+  const f = await newForm(pushDef(), "权限");
+  const body = (integrationId: string) => ({ settings: { collect: { shopify: { enabled: true, integrationId, emailQuestionId: "x", constTags: ["t"], bindings: [] } } } });
+  const denied = await app.request(`/forms/${f.id}/settings`, "PUT", body(priv.id), editor);
+  assert.equal(denied.status, 400, denied.text);
+  assert.equal(denied.body.code, "shopify_integration_invalid");
+  // 编辑者只看得到共享的那一个：不选时就用它并存下 id（所有者看得到两个，不选会被要求先选）
+  const ok = await app.request(`/forms/${f.id}/settings`, "PUT", body(""), editor);
+  assert.equal(ok.status, 200, ok.text);
+  assert.equal(ok.body.settings.collect.shopify.integrationId, shared);
+  const own = await app.request(`/forms/${f.id}/settings`, "PUT", { settings: { collect: { shopify: { ...ok.body.settings.collect.shopify, enabled: false, integrationId: "" } } } });
+  assert.equal(own.status, 200, own.text);
+  const ask = await app.request(`/forms/${f.id}/settings`, "PUT", body(""));
+  assert.equal(ask.status, 400);
+  assert.equal(ask.body.code, "shopify_integration_required");
+  const { countRows } = await import("./helpers/db.ts");
+  assert.ok((await countRows("audit", { action: "form.shopify_push", target: f.id })) >= 1);
+  // 状态：编辑者不列私有集成；只读成员不触发出站调用
+  await app.request(`/forms/${f.id}/settings`, "PUT", body(shared));
+  const st = await app.request(`/forms/${f.id}/shopify/status`, "GET", undefined, editor);
+  assert.deepEqual(st.body.integrations.map((x: any) => x.id), [shared]);
+  assert.equal(st.body.ok, true);
+  const viewer = await app.addMember("viewer");
+  const before = shop.calls.length;
+  const vs = await app.request(`/forms/${f.id}/shopify/status`, "GET", undefined, viewer);
+  assert.equal(vs.status, 200, vs.text);
+  assert.equal(vs.body.connected, false);
+  assert.equal(shop.calls.length, before, "只读成员看状态不去调 Shopify");
+  await repo(Assets).update({ id: priv.id }, { deletedAt: Date.now() });
 });
 
 test("推送到 Shopify：用工作空间的 Shopify 集成，按邮箱找到顾客，加标签、写字段", async () => {
@@ -387,4 +437,30 @@ test("发布前检查的引用问题：位置与原因两段先各自翻译再�
   assert.equal(issue.message, "第 2 步的标题引用的题不是必填，填写者可以跳过——引用会落空。");
   assert.equal(issueText("en", issue), "The title of step 2 references a question that is not required, so respondents can skip it — the reference resolves to nothing.");
   assert.match(issueText("ja", issue), /^ステップ 2 のタイトルが参照している質問に問題があります：必須ではないため/);
+});
+
+test("表单导出 JSON（survey-form 1.11）：带答卷导出再导入能往返；不带答卷导入建成草稿；转发与推送配置不导出", async () => {
+  const f = await newForm(catDef(), "往返");
+  await app.request(`/forms/${f.id}/settings`, "PUT", { settings: { collect: { forward: { enabled: true, url: "https://hook.example.com/x", method: "POST", headers: [{ name: "Authorization", value: "Bearer secret-123" }] } } } });
+  for (const cat of ["flats", "high_heels", "flats"]) assert.equal((await submit(f.code, { answers: { cat }, durationMs: 30_000 })).status, 200);
+  const ex = await app.request(`/forms/${f.id}/export?format=json&responses=1`);
+  assert.equal(ex.status, 200, ex.text);
+  assert.equal(ex.body.kind, "kumi-form-export");
+  assert.equal(ex.body.responses.length, 3);
+  assert.doesNotMatch(ex.text, /secret-123|hook\.example\.com/);
+  assert.equal(ex.body.form.settings.shopify, undefined);
+  // 答卷来自旧版本时和当前题目对不上的答案跳过（不让整次导入失败）
+  ex.body.responses.push({ answers: { cat: "gone_option" }, submittedAt: new Date().toISOString() });
+  const back = await app.request("/forms/import", "POST", { json: ex.body });
+  assert.equal(back.status, 200, back.text);
+  const stats = await app.request(`/forms/${back.body.id}/stats`);
+  assert.equal(stats.body.complete, 4);
+  const cat = stats.body.questions[0].data.options as Array<{ value: string; count: number }>;
+  assert.deepEqual(cat.map((o) => [o.value, o.count]), [["high_heels", 1], ["flats", 2]]);
+  const bare = await app.request(`/forms/${f.id}/export?format=json`);
+  assert.deepEqual(bare.body.responses, []);
+  const draft = await app.request("/forms/import", "POST", { json: JSON.stringify(bare.body) });
+  assert.equal(draft.status, 200, draft.text);
+  assert.equal(draft.body.status, "draft");
+  assert.equal(draft.body.draft.steps[0].items[0].key, "cat");
 });

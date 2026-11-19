@@ -10,7 +10,10 @@ import { fail, type Context } from "../store";
 import { detailValue, hasOptions, resolvedQuestion, tx, type Answers } from "../../shared/forms/form.ts";
 import { asFilledLookup, exportCell, filledLocale } from "../../shared/forms/answerText.ts";
 import type { ResponseFilter } from "../../shared/forms/api.ts";
-import { loadForm } from "./service.ts";
+import { draftOf, loadForm } from "./service.ts";
+import type { ImportFile } from "../../shared/forms/api.ts";
+import { FORM_EXPORT_KIND } from "../../shared/forms/api.ts";
+import { IMPORT_MAX_RESPONSES } from "./import.ts";
 import { loadDefs, rangeOf, selectRows, type Loaded } from "./analytics.ts";
 
 /** 一次最多导出多少份（超过时 400，请缩小日期范围分几次导出；不静默截断） */
@@ -58,6 +61,33 @@ export async function exportTable(ctx: Context, id: string, filter: ResponseFilt
     ...CONTEXT_COLS.map((k) => r.meta[k] ?? ""),
   ]);
   return { title: tx(defs.current.title, defs.current.defaultLocale, defs.current.defaultLocale) || f.asset.name, header, rows: out };
+}
+
+// ── 表单导出（JSON） ───────────────────────────────────────────────────
+
+/**
+ * 整份表单导出成 JSON（照 survey-form 1.11 表单导出）：文件就是 ImportFile 加上标记字段，拿去 POST /forms/import 能原样建回来（往返）。
+ * 定义取当前草稿；答卷转发（地址与请求头可能是对方接口的凭据）和推送到 Shopify 的配置不导出。
+ * responses：带上已完成的答卷（最新的 IMPORT_MAX_RESPONSES 份，按提交时间正序）；答卷按题目 key 存，导入时和题目对不上的答案跳过。
+ */
+export async function exportFormJson(ctx: Context, id: string, withResponses: boolean): Promise<{ name: string; file: ImportFile }> {
+  const f = await loadForm(ctx, id);
+  const def = draftOf(f.row);
+  const { forward: _forward, shopify: _shopify, ...collect } = def.settings;
+  const file: ImportFile = { kind: FORM_EXPORT_KIND, exportedAt: new Date().toISOString(), name: f.asset.name, form: { ...def, settings: collect as typeof def.settings }, responses: [] };
+  if (withResponses) {
+    const defs = await loadDefs(f);
+    const { rows } = await selectRows(f, defs, {}, "complete", null, IMPORT_MAX_RESPONSES);
+    file.responses = [...rows].reverse().map((r) => ({
+      answers: r.answers,
+      startedAt: new Date(r.createdAt).toISOString(),
+      submittedAt: new Date(r.updatedAt).toISOString(),
+      durationMs: r.durationMs,
+      locale: r.locale as ImportFile["responses"][number]["locale"],
+      device: r.device,
+    }));
+  }
+  return { name: f.asset.name, file };
 }
 
 // ── CSV ────────────────────────────────────────────────────────────────

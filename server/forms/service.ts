@@ -291,6 +291,8 @@ export async function updateSettings(ctx: Context, id: string, patch: { collect?
   const cur = settingsOf(row);
   const collect = { ...cur.collect, ...(patch.collect ?? {}), forward: { ...cur.collect.forward, ...((patch.collect?.forward as object) ?? {}) } };
   const next = normalizeSettings({ collect, events: patch.events ?? cur.events, ontology: { ...cur.ontology, ...(patch.ontology ?? {}) } });
+  // 推送到 Shopify：打开或换集成时按操作人的权限校验集成（server/forms/shopify.ts checkShopifySettings），没选时存下唯一能用的那个
+  if (patch.collect && "shopify" in patch.collect) next.collect.shopify = await (await import("./shopify.ts")).checkShopifySettings(ctx, row.id, cur.collect.shopify, next.collect.shopify);
   const issue = lintForm(withSettings(draftOf(row), next)).find((i) => i.code.startsWith("EVENT_") || i.code === "FORWARD_URL_INVALID");
   if (issue) fail(400, "设置有问题：{reason}", { reason: issueText(ui, issue) }, { details: { issue: { code: issue.code, text: issue.text, ...(issue.vars ? { vars: issue.vars } : {}), ...(issue.parts ? { parts: issue.parts } : {}) } } });
   await repo(Forms).update({ id: row.id, workspaceId: ctx.workspaceId }, { settings: JSON.stringify(next), updatedAt: now() });

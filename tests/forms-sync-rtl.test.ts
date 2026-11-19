@@ -1,4 +1,4 @@
-// 照 survey-form tests/shared/rtl.test.ts（画布部分改成 Kumi 的编辑器结构）。
+// 照 survey-form tests/shared/rtl.test.ts（画布部分改成 Kumi 的编辑器结构；AI 新建流水线 shared/ai.ts 在 Kumi 没有调用方，那组不搬）。
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { expect } from './helpers/expect.ts';
@@ -6,7 +6,6 @@ import {
     BLOCK_DEFAULTS, CONSENT_EXAMPLE, createBlankForm, createEnding, createNote, createQuestion, createStep, createWelcome,
     dirOf, isRtlLocale, LOCALES, matchLocale, normalizeForm, OTHER_LABEL, type FormDef, type QuestionType
 } from '../shared/forms/form.ts';
-import { toQuestion } from '../shared/forms/ai.ts';
 import { sys, type SysKey } from '../server/forms/runtime/src/i18n.ts';
 import { CSS } from '../server/forms/runtime/src/style.ts';
 import { form } from './helpers/form-fixtures.ts';
@@ -90,23 +89,5 @@ describe('内置默认文字：每种语言都要有', () => {
     it('阿拉伯语的默认文字数字是 0–9', () => {
         expect(createStep(3).title.ar).toBe('الخطوة 3');
         expect(JSON.stringify(TYPES.map(t => createQuestion(t, 'q1')))).not.toMatch(/[٠-٩]/);
-    });
-});
-
-describe('AI 生成阿拉伯语题目', () => {
-    const base = { id: 'a1', title: 'سؤال', required: true, purpose: '', selected: true };
-    it('最后一项是「أخرى」时设成「其他」选项', () => {
-        for (const other of ['أخرى', 'أخرى (يرجى التحديد)', 'غير ذلك']) {
-            const q = toQuestion({ ...base, type: 'single', options: ['نعم', 'لا', other] }, 'q1', 'ar');
-            const last = q.kind === 'question' && 'options' in q ? q.options[q.options.length - 1] : undefined;
-            expect(last?.isOther, other).toBe(true);
-        }
-        const q = toQuestion({ ...base, type: 'single', options: ['نعم', 'لا'] }, 'q1', 'ar');
-        expect('options' in q && q.options.some(o => o.isOther)).toBe(false);
-    });
-    it('AI 没给 NPS 两端说明时用阿拉伯语默认，不退到中文', () => {
-        const q = toQuestion({ ...base, type: 'nps' }, 'q1', 'ar');
-        expect(q.type === 'nps' && q.lowLabel.ar).toBe('غير محتمل إطلاقًا');
-        expect(q.type === 'nps' && q.highLabel.ar).toBe('محتمل للغاية');
     });
 });

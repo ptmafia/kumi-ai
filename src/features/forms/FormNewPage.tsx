@@ -192,7 +192,7 @@ function ImportDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (v:
       <DialogContent size="lg">
         <DialogHeader>
           <DialogTitle>{t("导入 JSON")}</DialogTitle>
-          <DialogDescription>{t("把别处做过的调研（表单定义和已有答卷）整理成 Kumi 的导入格式，粘贴进来或选文件。导入后默认暂停收集。")}</DialogDescription>
+          <DialogDescription>{t("选从 Kumi 编辑器「导出」下载的文件，或把别处做过的调研（表单定义和已有答卷）整理成 Kumi 的导入格式粘贴进来。带答卷的导入后默认暂停收集，不带答卷的建成草稿。")}</DialogDescription>
         </DialogHeader>
         <DialogBody className="flex flex-col gap-2">
           <Textarea

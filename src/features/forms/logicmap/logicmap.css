@@ -1,0 +1,44 @@
+/* 逻辑图（src/features/forms/logicmap）：节点卡片、连接点、线上的标签。只用设计 token（暗色主题跟着换），颜色与 edges.tsx 的 COLORS 一致 */
+
+.lm-flow {
+  --xy-background-color: var(--canvas);
+  --xy-minimap-background-color: var(--surface);
+  --xy-controls-button-background-color: var(--surface);
+  --xy-controls-button-background-color-hover: var(--hover);
+  --xy-controls-button-color: var(--ink-2);
+  --xy-controls-button-border-color: var(--border-soft);
+  --xy-edge-label-background-color: var(--surface);
+  font-size: 12px;
+}
+.lm-flow .react-flow__node { cursor: grab; }
+
+.lm-node { background: var(--surface); border-radius: 10px; color: var(--ink); border: 1px solid var(--border-soft); }
+.lm-node.is-selected { border-color: var(--ok-fg); box-shadow: 0 0 0 1px var(--ok-fg); }
+.lm-node.is-unreachable { opacity: 0.55; }
+
+.lm-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 10px 12px; font-weight: 500; cursor: pointer; border-radius: 10px 10px 0 0; text-align: start; }
+.lm-head:hover { background: var(--hover); }
+.lm-q { display: flex; align-items: center; gap: 6px; width: 100%; padding: 5px 14px; cursor: pointer; color: var(--ink-2); }
+.lm-q:hover { background: var(--hover); }
+.lm-q.is-selected { background: var(--info-bg); color: var(--ink); }
+
+/* 连接点：步骤的是实心小圆，题目的是更小的空心点；出口悬停时放大，提示可以拖 */
+.lm-flow .lm-h { width: 10px; height: 10px; border: 2px solid var(--surface); background: var(--ink-4); }
+.lm-flow .lm-h-step.lm-h-out { background: var(--ok-fg); width: 12px; height: 12px; cursor: crosshair; }
+.lm-flow .lm-h-q { border-width: 1.5px; background: var(--surface); border-color: var(--info-fg); }
+.lm-flow .lm-h-q.lm-h-out { cursor: crosshair; }
+.lm-flow .lm-h-q:not(.lm-h-out) { opacity: 0; }
+.lm-flow .lm-h-fixed { opacity: 0; }
+/* 拖线过程中：能连的入口亮起来，不能连的标红 */
+.lm-flow .react-flow__handle.connectingto.valid { opacity: 1; background: var(--ok-fg); }
+.lm-flow .react-flow__handle.connectingto:not(.valid) { opacity: 1; background: var(--err-fg); }
+.lm-flow.react-flow .react-flow__connectionline path { stroke: var(--ink-3); stroke-width: 1.6; stroke-dasharray: 4 4; }
+
+.lm-edge-label {
+  position: absolute; max-width: 112px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding: 2px 8px; border: 1px solid; border-radius: 999px; background: var(--surface); font-size: 11px; color: var(--ink-2); cursor: pointer;
+}
+.lm-edge-label.is-muted { color: var(--ink-3); border-style: dashed; }
+.lm-edge-label.is-selected { font-weight: 600; color: var(--ink); }
+.lm-flow .react-flow__minimap { border-radius: 8px; border: 1px solid var(--border-soft); }
+.lm-flow .react-flow__controls { border-radius: 8px; overflow: hidden; border: 1px solid var(--border-soft); box-shadow: none; }

@@ -1,3 +1,4 @@
+import type { RefObject } from "react";
 import { Plus } from "lucide-react";
 import { allQuestions, type Condition, type FormDef, type Locale, type LText, type Question } from "../../../../../shared/forms/form.ts";
 import { opsForQuestion, questionOrder, showIfProblem } from "../../../../../shared/forms/lint.ts";
@@ -109,7 +110,10 @@ export function PipeInsert({
   text,
   onInsert,
   onMakeRequired,
+  inputRef,
 }: {
+  /** 题目输入框：按它的光标 / 选区位置插入（没有焦点过就接在末尾） */
+  inputRef?: RefObject<HTMLTextAreaElement | HTMLInputElement | null>;
   form: FormDef;
   itemId: string;
   locale: Locale;
@@ -133,9 +137,21 @@ export function PipeInsert({
         options={sources.map((s) => ({ value: s.q.id, label: questionLabel(form, s.q) || s.q.key, hint: s.problem ? pipeProblemText(s.problem) : undefined, disabled: !!s.problem }))}
         onChange={(id) => {
           const cur = text?.[locale] ?? "";
+          const el = inputRef?.current;
+          const start = el && el.selectionStart !== null ? Math.min(el.selectionStart, cur.length) : cur.length;
+          const end = el && el.selectionEnd !== null ? Math.min(Math.max(el.selectionEnd, start), cur.length) : start;
+          const before = cur.slice(0, start);
+          const after = cur.slice(end);
           // 拉丁文字的句子里两边留空格（占位符会被整段换成答案原文）；中日韩不加
-          const pad = cur && /[A-Za-z0-9]$/.test(cur) ? " " : "";
-          onInsert(setText(text, locale, `${cur}${pad}${pipeToken(id)}`));
+          const token = `${before && /[A-Za-z0-9]$/.test(before) ? " " : ""}${pipeToken(id)}${after && /^[A-Za-z0-9]/.test(after) ? " " : ""}`;
+          onInsert(setText(text, locale, before + token + after));
+          // 插完把光标放到占位符后面，接着打字
+          if (el)
+            requestAnimationFrame(() => {
+              el.focus();
+              const at = before.length + token.length;
+              el.setSelectionRange(at, at);
+            });
         }}
       />
       {optional.length > 0 && !disabled && (

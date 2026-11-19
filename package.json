@@ -38,6 +38,7 @@
     "@ptengine/lp-editor": "1.0.1",
     "@ptengine/lp-editor-core": "1.0.1",
     "@sentry/node": "file:vendor/sentry-node-noop",
+    "@xyflow/react": "12.12.0",
     "better-sqlite3": "13.0.3",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",

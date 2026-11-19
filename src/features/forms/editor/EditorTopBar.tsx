@@ -1,4 +1,4 @@
-import { ArrowLeft, Eye, History, PanelRight, Redo2, Undo2 } from "lucide-react";
+import { ArrowLeft, Download, Eye, History, PanelRight, Redo2, Undo2 } from "lucide-react";
 import { LOCALE_NAMES, type Locale } from "../../../../shared/forms/form.ts";
 import type { FormTab } from "@/app/routes";
 import { Button } from "@/components/ui/button";
@@ -37,6 +37,7 @@ export function EditorTopBar(p: {
   onUndo: () => void;
   onRedo: () => void;
   onVersions: () => void;
+  onExport: () => void;
   onBack: () => void;
   compact: boolean;
   aiToggle?: { open: boolean; onToggle: () => void };
@@ -101,6 +102,10 @@ export function EditorTopBar(p: {
       <Button variant="secondary" size={p.compact ? "icon-sm" : "sm"} aria-label={t("版本")} onClick={p.onVersions}>
         <History />
         {!p.compact && t("版本")}
+      </Button>
+      <Button variant="secondary" size={p.compact ? "icon-sm" : "sm"} aria-label={t("导出")} onClick={p.onExport} data-form-export>
+        <Download />
+        {!p.compact && t("导出")}
       </Button>
       {p.aiToggle && !preview && (
         <Button variant={p.aiToggle.open ? "primary" : "secondary"} size="sm" aria-pressed={p.aiToggle.open} onClick={p.aiToggle.onToggle} data-editor-ai-toggle>

@@ -17,10 +17,10 @@ const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", 
 const scriptJson = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
 
 /**
- * 预览不需要答卷转发（地址与请求头可能是对方接口的凭据）；外链图片先拿掉（预览帧画不了，编辑器随后推来换成 data: 的版本）
+ * 预览不需要答卷转发（地址与请求头可能是对方接口的凭据）和推送到 Shopify 的配置；外链图片先拿掉（预览帧画不了，编辑器随后推来换成 data: 的版本）
  */
 function previewDef(def: FormDef): FormDef {
-  const { forward: _forward, ...collect } = def.settings;
+  const { forward: _forward, shopify: _shopify, ...collect } = def.settings;
   const d = structuredClone({ ...def, settings: collect as FormDef["settings"] });
   for (const s of d.steps) for (const it of s.items) if (it.kind === "question" && "options" in it) for (const o of it.options) delete o.image;
   if (d.welcome) d.welcome.image = null;

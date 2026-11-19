@@ -128,11 +128,13 @@ async function handleShopify(req: IncomingMessage, res: ServerResponse, ctx: Con
   const query = new URL(req.url || "/", "http://localhost").searchParams;
   if (parts.length === 4 && parts[3] === "status" && method === "GET") {
     const { row } = await loadForm(ctx, id);
-    return send(res, await S.connectionStatus(row, settingsOf(row).collect.shopify)), true;
+    // 真去 Shopify 查权限只给有编辑权限的人
+    const canEdit = await loadForm(ctx, id, "edit").then(() => true, () => false);
+    return send(res, await S.connectionStatus(ctx, settingsOf(row).collect.shopify, canEdit)), true;
   }
   if (parts.length === 4 && parts[3] === "customer-fields" && method === "GET") {
     const { row } = await loadForm(ctx, id, "edit");
-    return send(res, await S.customerFields(row, settingsOf(row).collect.shopify)), true;
+    return send(res, await S.customerFields(ctx, settingsOf(row).collect.shopify)), true;
   }
   if (parts.length === 4 && parts[3] === "preview" && method === "POST") {
     const { row } = await loadForm(ctx, id);
@@ -180,7 +182,11 @@ async function handleAnalytics(req: IncomingMessage, res: ServerResponse, ctx: C
   }
   if (parts.length === 3 && sub === "export" && method === "GET") {
     const format = query.get("format") ?? "csv";
-    if (format !== "csv" && format !== "xlsx") fail(400, "导出格式只支持 CSV 或 XLSX");
+    if (format === "json") {
+      const { exportFormJson } = await import("./export.ts");
+      return send(res, (await exportFormJson(ctx, id, query.get("responses") === "1")).file), true;
+    }
+    if (format !== "csv" && format !== "xlsx") fail(400, "导出格式只支持 CSV、XLSX 或 JSON");
     const { filterFromQuery } = await A();
     const { exportTable, toCsv, toXlsx, sendFile } = await import("./export.ts");
     const t = await exportTable(ctx, id, filterFromQuery(query));

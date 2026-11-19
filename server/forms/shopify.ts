@@ -16,7 +16,7 @@ import { randomBytes } from "node:crypto";
 import { In, LessThan, Not } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { FormShopifySync, FormResponses, type FormRow, type FormShopifySyncRow } from "../db/entities.ts";
-import { ApiError, fail, now, resources, type Context } from "../store";
+import { ApiError, audit, fail, now, resource, resources, type Context } from "../store";
 import type { IntegrationConfig, Resource } from "../../shared/types.ts";
 import type { Answers, FormDef } from "../../shared/forms/form.ts";
 import {
@@ -68,18 +68,55 @@ function shopOf(cfg: IntegrationConfig): string {
   }
 }
 
-/** 工作空间里的 Shopify 集成（按地址 + 动作指纹认，不看名字；同 server/ontology/packs detectPlatform） */
-export async function shopifyIntegrations(workspaceId: string): Promise<Resource<IntegrationConfig>[]> {
+const isShopify = async (r: Resource<IntegrationConfig>) => {
   const { detectPlatform } = await import("../ontology/packs/index.ts");
-  const list = (await resources(systemCtx(workspaceId), "integration")) as Resource<IntegrationConfig>[];
-  return list.filter((r) => r.data && typeof r.data === "object" && detectPlatform(r.data).platform === "shopify");
+  return !!r.data && typeof r.data === "object" && detectPlatform(r.data).platform === "shopify";
+};
+
+/**
+ * 操作人看得到的 Shopify 集成（按地址 + 动作指纹认，不看名字；同 server/ontology/packs detectPlatform）。
+ * 配置推送、看连接状态都按操作人自己的资产权限：别人的私有集成既看不到，也选不了。
+ */
+export async function visibleShopifyIntegrations(ctx: Context): Promise<Resource<IntegrationConfig>[]> {
+  const list = (await resources(ctx, "integration")) as Resource<IntegrationConfig>[];
+  const out: Resource<IntegrationConfig>[] = [];
+  for (const r of list) if (await isShopify(r)) out.push(r);
+  return out;
 }
 
-/** 这份表单推送用哪个集成：配置里选了的（还在）；没选且工作空间里只有一个时用它 */
+/**
+ * 推送时用的集成：只认配置里存下的那一个（配置时已按操作人权限校验过，见 checkShopifySettings）；不再自动挑。
+ * 用系统身份读（匿名提交、定时任务里没有用户）；集成被删或不再是 Shopify 时返回 null（记「没连接」）。
+ */
 export async function pickIntegration(workspaceId: string, sync: Pick<ShopifySync, "integrationId"> | undefined): Promise<Resource<IntegrationConfig> | null> {
-  const list = await shopifyIntegrations(workspaceId);
-  if (sync?.integrationId) return list.find((r) => r.id === sync.integrationId) ?? null;
-  return list.length === 1 ? list[0]! : null;
+  if (!sync?.integrationId) return null;
+  const r = (await resource(systemCtx(workspaceId), sync.integrationId, "integration").catch(() => null)) as Resource<IntegrationConfig> | null;
+  return r && (await isShopify(r)) ? r : null;
+}
+
+/**
+ * 保存推送配置前（PUT /forms/:id/settings）：打开推送或换了集成时，集成必须是操作人看得到的 Shopify 集成；
+ * 没选时，操作人只看得到一个就用它并存下 id，看得到多个要先选、一个都没有要先接。打开推送 / 换集成记一条审计（谁、哪个集成）。
+ * 返回要存的配置。
+ */
+export async function checkShopifySettings(ctx: Context, formId: string, prev: ShopifySync | undefined, next: ShopifySync | undefined): Promise<ShopifySync | undefined> {
+  if (!next) return next;
+  const changed = next.integrationId !== (prev?.integrationId ?? "");
+  const turningOn = next.enabled && !prev?.enabled;
+  if (!next.enabled && !changed) return next;
+  const visible = await visibleShopifyIntegrations(ctx);
+  let chosen: Resource<IntegrationConfig> | undefined;
+  if (next.integrationId) {
+    chosen = visible.find((r) => r.id === next.integrationId);
+    if (!chosen) fail(400, "选的 Shopify 集成不存在，或者你没有权限使用它", undefined, { code: "shopify_integration_invalid" });
+  } else if (next.enabled) {
+    if (!visible.length) fail(400, "这个工作空间还没有接好 Shopify", undefined, { code: "shopify_not_connected" });
+    if (visible.length > 1) fail(400, "工作空间里有多个 Shopify 集成，请先选一个", undefined, { code: "shopify_integration_required" });
+    chosen = visible[0];
+  }
+  const out = { ...next, integrationId: chosen?.id ?? "" };
+  if (chosen && (turningOn || changed)) await audit(ctx, "form.shopify_push", formId, { integrationId: chosen.id, integration: chosen.name, enabled: out.enabled });
+  return out;
 }
 
 // ── GraphQL ────────────────────────────────────────────────────────────
@@ -292,11 +329,10 @@ export async function afterSubmit(row: Pick<FormRow, "id" | "workspaceId">, def:
     const plan = planShopifyPush(def, answers);
     if (!plan) return;
     const t = now();
-    const integ = await pickIntegration(row.workspaceId, sync).catch(() => null);
     const state: ShopifySyncState = plan.skipReason ? "skipped" : "pending";
     try {
       await repo(FormShopifySync).insert({
-        id: newSyncId(), workspaceId: row.workspaceId, formId: row.id, responseId, integrationId: integ?.id ?? (sync.integrationId || null),
+        id: newSyncId(), workspaceId: row.workspaceId, formId: row.id, responseId, integrationId: sync.integrationId || null,
         email: plan.email, plan: JSON.stringify(plan), state, attempts: 0, lastError: plan.skipReason ?? null, customerId: null,
         createdCustomer: false, test, nextAt: null, createdAt: t, updatedAt: t, sentAt: null,
       });
@@ -499,14 +535,18 @@ function hasScope(granted: string[], scope: string): boolean {
 
 const infoOf = (r: Resource<IntegrationConfig>): ShopifyIntegrationInfo => ({ id: r.id, name: r.name, shop: shopOf(r.data) });
 
-/** 连接自检：工作空间里有哪些 Shopify 集成、这份表单用哪个、它连不连得上、有没有顾客读写权限 */
-export async function connectionStatus(row: Pick<FormRow, "workspaceId">, sync: ShopifySync | undefined): Promise<ShopifyStatus> {
-  const list = await shopifyIntegrations(row.workspaceId);
-  const chosen = sync?.integrationId ? (list.find((r) => r.id === sync.integrationId) ?? null) : list.length === 1 ? list[0]! : null;
-  const base = { integrations: list.map(infoOf), integrationId: chosen?.id ?? null };
-  if (!chosen) return { ...base, connected: false, ok: false, granted: [], missing: [...SHOPIFY_REQUIRED_SCOPES], error: null };
+/**
+ * 连接自检：操作人看得到的 Shopify 集成、这份表单用哪个；probe = 真去 Shopify 查权限（只给有编辑权限的人，免得只读成员借它触发出站调用）。
+ * 配置的集成操作人看不到时只回它的 id，不回名字和店铺。
+ */
+export async function connectionStatus(ctx: Context, sync: ShopifySync | undefined, probe: boolean): Promise<ShopifyStatus> {
+  const list = await visibleShopifyIntegrations(ctx);
+  const chosen = sync?.integrationId ? (list.find((r) => r.id === sync.integrationId) ?? null) : null;
+  const base = { integrations: list.map(infoOf), integrationId: sync?.integrationId || null };
+  const idle = { ...base, connected: false, ok: false, granted: [], missing: [...SHOPIFY_REQUIRED_SCOPES], error: null };
+  if (!chosen || !probe) return idle;
   try {
-    const data = await graphql<{ currentAppInstallation: { accessScopes: Array<{ handle: string }> } }>(row.workspaceId, chosen, ACCESS_SCOPES);
+    const data = await graphql<{ currentAppInstallation: { accessScopes: Array<{ handle: string }> } }>(ctx.workspaceId, chosen, ACCESS_SCOPES);
     const granted = data.currentAppInstallation.accessScopes.map((s) => s.handle);
     const missing = SHOPIFY_REQUIRED_SCOPES.filter((s) => !hasScope(granted, s));
     return { ...base, connected: true, ok: missing.length === 0, granted, missing, error: null };
@@ -527,13 +567,13 @@ function choicesOf(validations: Array<{ name: string; value: string | null }>): 
   }
 }
 
-/** 店里建好的顾客字段（编辑器下拉用） */
-export async function customerFields(row: Pick<FormRow, "workspaceId">, sync: ShopifySync | undefined): Promise<{ fields: ShopifyCustomerField[] }> {
-  const integ = await pickIntegration(row.workspaceId, sync);
+/** 店里建好的顾客字段（编辑器下拉用）：集成要是操作人看得到的那个 */
+export async function customerFields(ctx: Context, sync: ShopifySync | undefined): Promise<{ fields: ShopifyCustomerField[] }> {
+  const integ = sync?.integrationId ? (await visibleShopifyIntegrations(ctx)).find((r) => r.id === sync.integrationId) : undefined;
   if (!integ) fail(409, "这个工作空间还没有接好 Shopify", undefined, { code: "shopify_not_connected" });
   try {
     const data = await graphql<{ metafieldDefinitions: { nodes: Array<{ name: string; namespace: string; key: string; type: { name: string }; validations: Array<{ name: string; value: string | null }> }> } }>(
-      row.workspaceId,
+      ctx.workspaceId,
       integ!,
       FIELD_DEFINITIONS,
     );

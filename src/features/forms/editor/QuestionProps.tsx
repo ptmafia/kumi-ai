@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from "react";
+import { useId, useRef, type ReactNode } from "react";
 import { toast } from "sonner";
 import { ArrowDown, ArrowUp, Copy, Trash2 } from "lucide-react";
 import { createWelcome, type FormDef, type Question, type StepItem } from "../../../../shared/forms/form.ts";
@@ -117,6 +117,7 @@ function QuestionFields({ editor, q, actions, set }: { editor: FormEditor; q: Qu
   const form = editor.value!;
   const { locale, translating, readOnly } = editor;
   const nameId = useId();
+  const titleRef = useRef<HTMLTextAreaElement & HTMLInputElement>(null);
   const keyProblem = keyError(form, q.id, q.key);
   const fieldProps: QuestionFieldsProps<never> = {
     q: q as never,
@@ -148,6 +149,7 @@ function QuestionFields({ editor, q, actions, set }: { editor: FormEditor; q: Qu
       )}
       <LTextField
         label={q.type === "consent" ? t("勾选框旁的文字") : t("题目")}
+        inputRef={titleRef}
         multiline
         value={q.title}
         locale={locale}
@@ -163,6 +165,7 @@ function QuestionFields({ editor, q, actions, set }: { editor: FormEditor; q: Qu
           locale={locale}
           disabled={readOnly}
           text={q.title}
+          inputRef={titleRef}
           onInsert={(v) => set((it) => void (it.title = v))}
           onMakeRequired={(id) => editor.update((f) => updateItem<Question>(f, id, (it) => void (it.required = true)))}
         />

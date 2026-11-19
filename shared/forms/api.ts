@@ -123,6 +123,7 @@ export interface FormVersionDiff {
 //   GET    /api/forms/:id/reports                    → { reports: SavedReport[] }
 //   DELETE /api/forms/:id/reports/:rid               → { ok: true }
 //   GET    /api/forms/:id/reports/:rid/html          → 自包含的 HTML 文件（不带脚本）
+//   GET    /api/forms/:id/export?format=json[&responses=1] → ImportFile（整份表单导出，可带已完成的答卷；导入能往返）
 //   POST   /api/forms/import                         { json: ImportFile | string } → FormRecord
 //
 // 筛选（查询参数）：from / to（YYYY-MM-DD，含首尾，按 tz 的本地日）、tz（相对 UTC 的分钟数，东八区 480，默认 0）、
@@ -259,7 +260,13 @@ export interface SavedReport {
 }
 
 /** 导入文件（JSON）：把别处做过的调研整理成这个格式搬进来 */
+/** 表单导出文件的标记（GET /api/forms/:id/export?format=json）：导入时认出它，和当前题目对不上的答案跳过、没有答卷时建成草稿 */
+export const FORM_EXPORT_KIND = 'kumi-form-export';
+
 export interface ImportFile {
+    /** 本应用导出的文件（FORM_EXPORT_KIND）；手写的导入文件不带 */
+    kind?: typeof FORM_EXPORT_KIND;
+    exportedAt?: string;
     form: FormDef;
     responses: Array<{ answers: Record<string, unknown>; startedAt?: string; submittedAt?: string; durationMs?: number; locale?: Locale; device?: string; channel?: Channel }>;
     /** 导入后继续收集（live）还是暂停（paused，默认） */

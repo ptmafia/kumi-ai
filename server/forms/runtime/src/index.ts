@@ -19,7 +19,7 @@ import {
 } from '../../../../shared/forms/form.ts';
 import { resolveAnswers } from '../../../../shared/forms/lint.ts';
 import { answerText, optionText } from '../../../../shared/forms/answerText.ts';
-import { pipeTemplate, pipeToken, questionNumbers as pipeNumbers, txPiped } from '../../../../shared/forms/piping.ts';
+import { pipeTemplate, pipeToken, questionNumbers as pipeNumbers, resolvePipes, txPiped } from '../../../../shared/forms/piping.ts';
 import { dispatchTargets } from './events.ts';
 import { sys, type SysKey } from './i18n.ts';
 import { CSS as STYLE } from './style.ts';
@@ -120,24 +120,27 @@ export function contrastText(hex: string): string {
     return L > 0.45 ? '#101C1F' : '#fff';
 }
 
-/** `[文字](https://…)` → 链接节点（只认 http/https，新窗口打开）；其余原样作为文字。 */
-function linkify(text: string): Array<Node | string> {
+/**
+ * `[文字](https://…)` → 链接节点（只认 http/https，新窗口打开）；其余原样作为文字。
+ * piped：链接只认模板原文里的写法，引用换进来的答案一律当纯文字（填写者在前面填的「[x](https://…)」不会变成链接）。
+ */
+function linkify(text: string, piped: (s: string) => string = s => s): Array<Node | string> {
     const out: Array<Node | string> = [];
     const re = /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g;
     let last = 0;
     for (let m = re.exec(text); m; m = re.exec(text)) {
-        if (m.index > last) out.push(text.slice(last, m.index));
+        if (m.index > last) out.push(piped(text.slice(last, m.index)));
         const a = document.createElement('a');
         a.href = m[2]!;
         a.target = '_blank';
         a.rel = 'noopener noreferrer';
-        a.textContent = m[1]!;
+        a.textContent = piped(m[1]!);
         // 点链接不要顺带勾上勾选框
         a.addEventListener('click', e => e.stopPropagation());
         out.push(a);
         last = m.index + m[0].length;
     }
-    if (last < text.length) out.push(text.slice(last));
+    if (last < text.length) out.push(piped(text.slice(last)));
     return out;
 }
 
@@ -1070,7 +1073,7 @@ export function mountSurvey(container: HTMLElement, opts: MountOptions): SurveyH
                 // 勾选框旁的文字里可以写 [文字](https://…) 链接（隐私政策、利用规约等，一句里可以有多个）。
                 return h('label', { class: 'consent', for: id, id: `t-${q.id}` },
                     h('input', { type: 'checkbox', id, 'data-f': 'cb', checked: v === true, onchange: (e: Event) => setAnswer(q, (e.target as HTMLInputElement).checked || undefined, false) }),
-                    h('span', null, q.required ? reqMark() : '', ...linkify(X(q.title))));
+                    h('span', null, q.required ? reqMark() : '', ...linkify(tx(q.title, locale, def.defaultLocale), t => resolvePipes(t, pipeGet))));
             }
         }
     }

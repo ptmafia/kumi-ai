@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Plus, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Plus, Trash2, Waypoints, X } from "lucide-react";
 import { carryCandidates, carryOf, findQuestion, hasOptions, newId, type ChoiceOption, type Condition, type ConditionOp, type FormDef, type LogicRule, type Question } from "../../../../shared/forms/form.ts";
 import { conditionProblem, opsForQuestion } from "../../../../shared/forms/lint.ts";
 import { Button } from "@/components/ui/button";
@@ -11,7 +11,7 @@ import { SectionTitle } from "./fields";
 import type { FormEditor } from "./useFormEditor";
 
 /** 运算符在这道题上的叫法（照 survey-form LogicPanel） */
-function opLabel(q: Question, op: ConditionOp): string {
+export function opLabel(q: Question, op: ConditionOp): string {
   if (q.type === "consent") return op === "answered" ? t("logic-op::已勾选") : op === "notAnswered" ? t("logic-op::未勾选") : op;
   const choice = hasOptions(q);
   switch (op) {
@@ -65,7 +65,21 @@ const conditionQuestions = (form: FormDef, upto: number): Question[] =>
  * 「逻辑」页（照 survey-form LogicPanel）：选一步，设这一步结束后按答案跳到哪（后面的步骤或某个结束页）。
  * 自上而下匹配，命中第一条即停；都不命中去下一步（最后一步之后去第一个结束页）。引用失效的条件标红写明原因，不悄悄改成别的。
  */
-export function LogicPanel({ editor, stepId, onStepChange }: { editor: FormEditor; stepId: string | null; onStepChange: (id: string) => void }) {
+export function LogicPanel({
+  editor,
+  stepId,
+  onStepChange,
+  highlight,
+  onOpenMap,
+}: {
+  editor: FormEditor;
+  stepId: string | null;
+  onStepChange: (id: string) => void;
+  /** 逻辑图里点了某条线：把对应的规则或「否则去」描边并滚到眼前 */
+  highlight?: { ruleId?: string; fallback?: boolean };
+  /** 打开逻辑图（没打开时在顶上放入口） */
+  onOpenMap?: () => void;
+}) {
   const form = editor.value!;
   const disabled = editor.readOnly || editor.translating;
   const si = Math.max(0, form.steps.findIndex((s) => s.id === stepId));
@@ -98,6 +112,12 @@ export function LogicPanel({ editor, stepId, onStepChange }: { editor: FormEdito
 
   return (
     <div className="flex flex-col gap-4" data-logic-panel>
+      {onOpenMap && (
+        <Button size="sm" variant="secondary" className="self-start" onClick={onOpenMap} data-logic-map-open>
+          <Waypoints />
+          {t("打开逻辑图")}
+        </Button>
+      )}
       <p className="m-0 text-caption text-ink-3">{t("按答案决定填写者下一步去哪。规则自上而下匹配，命中第一条就停。")}</p>
       {form.steps.length > 1 && (
         <Pick
@@ -111,7 +131,13 @@ export function LogicPanel({ editor, stepId, onStepChange }: { editor: FormEdito
         const target = targets.find((x) => x.value === r.goTo);
         const badTarget = !target || target.disabled;
         return (
-          <section key={r.id} aria-label={t("规则 {n}", { n: ri + 1 })} data-logic-rule={r.id} className="flex flex-col gap-2.5 rounded-lg border border-border-soft bg-surface-2 p-3">
+          <section
+            key={r.id}
+            ref={(el) => void (highlight?.ruleId === r.id && el?.scrollIntoView({ block: "nearest" }))}
+            aria-label={t("规则 {n}", { n: ri + 1 })}
+            data-logic-rule={r.id}
+            className={cn("flex flex-col gap-2.5 rounded-lg border border-border-soft bg-surface-2 p-3", highlight?.ruleId === r.id && "border-ok-fg ring-1 ring-ok-fg")}
+          >
             <SectionTitle
               actions={
                 <div className="flex shrink-0 items-center">
@@ -168,7 +194,11 @@ export function LogicPanel({ editor, stepId, onStepChange }: { editor: FormEdito
         );
       })}
       {/* 「否则去 / 总是去」（照 survey-form 1.10 Step.fallback）：规则都不命中时去这里；缺省 = 下一步（最后一步去第一个结束页） */}
-      <div className="flex flex-col gap-1 rounded-lg border border-dashed border-border-soft px-3 py-2" data-logic-fallback>
+      <div
+        ref={(el) => void (highlight?.fallback && el?.scrollIntoView({ block: "nearest" }))}
+        className={cn("flex flex-col gap-1 rounded-lg border border-dashed border-border-soft px-3 py-2", highlight?.fallback && "border-solid border-ok-fg ring-1 ring-ok-fg")}
+        data-logic-fallback
+      >
         <span className="text-caption font-medium text-ink-2">{step.logic.length ? t("否则去") : t("总是去")}</span>
         <Pick
           label={step.logic.length ? t("否则去") : t("总是去")}

@@ -4,7 +4,7 @@
  */
 import { api, post, put } from "@/api";
 import type { FormDef, Locale } from "../../../shared/forms/form.ts";
-import type { FormRecord, FormVersionDiff, FormVersionInfo, TranslateResult } from "../../../shared/forms/api.ts";
+import type { FormRecord, FormVersionDiff, FormVersionInfo, ImportFile, TranslateResult } from "../../../shared/forms/api.ts";
 import type { TemplateId } from "../../../shared/forms/templates.ts";
 
 const enc = encodeURIComponent;
@@ -19,3 +19,4 @@ export const formPreviewHtml = (id: string) => api<{ html: string; rev: number }
 export const formPreviewImage = (id: string, url: string) => api<{ dataUrl: string }>(`/forms/${enc(id)}/preview-image?${new URLSearchParams({ url })}`);
 export const formVersions = (id: string) => api<{ versions: FormVersionInfo[] }>(`/forms/${enc(id)}/versions`);
 export const draftDiff = (id: string) => api<FormVersionDiff>(`/forms/${enc(id)}/versions/draft/diff`);
+export const exportFormJson = (id: string, responses: boolean) => api<ImportFile>(`/forms/${enc(id)}/export?format=json${responses ? "&responses=1" : ""}`);

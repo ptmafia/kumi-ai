@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from "react";
+import { useId, type ReactNode, type Ref } from "react";
 import { dirOf, type LText, type Locale } from "../../../../shared/forms/form.ts";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -27,8 +27,11 @@ export function LTextField({
   placeholder,
   disabled,
   hint,
+  inputRef,
 }: {
   label: ReactNode;
+  /** 多行时是 textarea、单行时是 input（「插入前面题的答案」按光标位置插入时读它的选区） */
+  inputRef?: Ref<HTMLTextAreaElement & HTMLInputElement>;
   value: LText | undefined;
   locale: Locale;
   defaultLocale: Locale;
@@ -42,6 +45,7 @@ export function LTextField({
   const source = locale !== defaultLocale ? (value?.[defaultLocale] ?? "") : "";
   const props = {
     id,
+    ref: inputRef,
     dir: contentDir(locale, value?.[locale]),
     value: value?.[locale] ?? "",
     disabled,

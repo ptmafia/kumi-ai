@@ -12,7 +12,7 @@ import { fail, requireEdit, transaction, type Context } from "../store";
 import type { Locale as UiLocale } from "../../shared/i18n/index.ts";
 import { allQuestions, isEmptyAnswer, isLocale, ptx, resolvedQuestion, validateAnswer, type Answers } from "../../shared/forms/form.ts";
 import { answerFieldsOf } from "../../shared/forms/lint.ts";
-import type { FormRecord } from "../../shared/forms/api.ts";
+import { FORM_EXPORT_KIND, type FormRecord } from "../../shared/forms/api.ts";
 import { assertPublishable, checkDraft, createForm, getForm, publishForm, setFormStatus } from "./service.ts";
 
 export const IMPORT_MAX_RESPONSES = 5000;
@@ -35,10 +35,17 @@ export async function importForm(ctx: Context, raw: unknown, base: string, ui: U
   if (!body || typeof body !== "object" || Array.isArray(body)) fail(400, "导入文件不是合法的 JSON", undefined, { code: "invalid_import" });
   const list: unknown[] = Array.isArray(body.responses) ? body.responses : [];
   const live = body.status === "live";
+  // 本应用导出的文件（照 survey-form fromExport）：答卷来自各个历史版本，和当前题目对不上的答案跳过；不带答卷时建成草稿
+  const fromExport = body.kind === FORM_EXPORT_KIND;
   // 不继续收集、又没有答卷 = 导入了个空壳，多半是文件选错了
-  if (!list.length && !live) fail(400, "文件里没有答卷", undefined, { code: "no_responses" });
+  if (!list.length && !live && !fromExport) fail(400, "文件里没有答卷", undefined, { code: "no_responses" });
   if (list.length > IMPORT_MAX_RESPONSES) fail(400, "一次最多导入 {max} 份答卷", { max: IMPORT_MAX_RESPONSES }, { code: "too_many_responses" });
   const def = checkDraft(body.form);
+  if (fromExport && !list.length && !live) {
+    const title = ptx(def.title, def.defaultLocale, def.defaultLocale);
+    const { id } = await createForm(ctx, { name: (typeof body.name === "string" && body.name.trim()) || title, def }, ui);
+    return getForm(ctx, id, base);
+  }
   assertPublishable(def);
 
   // ── 1. 校验全部答卷（不碰数据库） ──
@@ -57,6 +64,10 @@ export async function importForm(ctx: Context, raw: unknown, base: string, ui: U
       if (isEmptyAnswer(v)) continue;
       // 选项继承的题：合法值是来源题里选中的那几项
       const err = validateAnswer({ ...resolvedQuestion(def, q, answers), required: false }, v, answers);
+      if (err && fromExport) {
+        delete answers[q.key];
+        continue;
+      }
       if (err)
         fail(400, "第 {n} 份答卷的「{title}」（{key}）答案不对：{reason}", { n: i + 1, title: (ptx(q.title, def.defaultLocale, def.defaultLocale) || q.key).slice(0, 80), key: q.key, reason: err }, { code: "invalid_import" });
     }

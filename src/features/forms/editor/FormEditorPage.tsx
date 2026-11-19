@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ClipboardList, Lock, Sparkles, TriangleAlert } from "lucide-react";
 import { createNote, createWelcome, type QuestionType } from "../../../../shared/forms/form.ts";
 import type { Bootstrap } from "../../../../shared/types";
@@ -21,6 +21,12 @@ import { QuestionTree } from "./QuestionTree";
 import { ThemePanel } from "./ThemePanel";
 import { useFormEditor, type Selection } from "./useFormEditor";
 import { VersionsDialog } from "./VersionsDialog";
+import { ExportDialog } from "./ExportDialog";
+import { LogicMapContext, type LogicMapState, type MapSelection } from "../logicmap/selection";
+import { MapSidePanel } from "../logicmap/SidePanel";
+
+/** 逻辑图按需加载：@xyflow/react 只在打开逻辑图时才下载 */
+const LogicMapCanvas = lazy(() => import("../logicmap/LogicMapCanvas"));
 
 /** 编辑器宽度的两个分界：窄于 WIDE 时 AI 面板改成盖在预览上的抽屉；窄于 COMPACT 时顶栏按钮只留图标 */
 const WIDE = 1180;
@@ -50,6 +56,9 @@ export function FormEditorPage({ id, tab = "edit", data, refresh }: { id: string
   const [selection, setSelection] = useState<Selection>(null);
   const [logicStep, setLogicStep] = useState<string | null>(null);
   const [versionsOpen, setVersionsOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [mapOpen, setMapOpen] = useState(false);
+  const [mapSelection, setMapSelection] = useState<MapSelection>({ kind: "none" });
   const root = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(1440);
   const [aiOpen, setAiOpen] = useState(false);
@@ -115,6 +124,19 @@ export function FormEditorPage({ id, tab = "edit", data, refresh }: { id: string
   const record = editor.record;
   const preview = tab === "preview";
   const pane = tab === "logic" || tab === "theme" || tab === "languages" ? tab : "edit";
+  const showMap = mapOpen && pane === "logic" && !preview;
+  const mapState: LogicMapState = {
+    selection: mapSelection,
+    select: setMapSelection,
+    close: () => setMapOpen(false),
+    openInEditor: (to) => {
+      setMapOpen(false);
+      setTab("edit");
+      if (to.questionId) setSelection({ kind: "question", id: to.questionId });
+      else if (to.stepId) setSelection({ kind: "step", id: to.stepId });
+      else if (to.endingId) setSelection({ kind: "ending", id: to.endingId });
+    },
+  };
   const select = (s: Selection) => setSelection(s);
   const canAdd = !editor.readOnly && !editor.translating;
   const at = () => insertPoint(form, selection);
@@ -159,6 +181,7 @@ export function FormEditorPage({ id, tab = "edit", data, refresh }: { id: string
         onUndo={() => void editor.undo()}
         onRedo={() => void editor.redo()}
         onVersions={() => setVersionsOpen(true)}
+        onExport={() => setExportOpen(true)}
         onBack={() => go({ name: "forms" })}
         compact={compact}
         aiToggle={showAi && !wide ? { open: aiOpen, onToggle: () => setAiOpen((v) => !v) } : undefined}
@@ -220,23 +243,49 @@ export function FormEditorPage({ id, tab = "edit", data, refresh }: { id: string
               </>
             ) : (
               <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
-                {pane === "logic" && (
-                  <LogicPanel
-                    editor={editor}
-                    stepId={logicStep ?? (selection?.kind === "step" ? selection.id : selection ? (form.steps.find((s) => s.items.some((i) => i.id === selection.id))?.id ?? null) : null)}
-                    onStepChange={setLogicStep}
-                  />
-                )}
+                {pane === "logic" &&
+                  (showMap ? (
+                    <LogicMapContext.Provider value={mapState}>
+                      <MapSidePanel editor={editor} fallbackStepId={logicStep} />
+                    </LogicMapContext.Provider>
+                  ) : (
+                    <LogicPanel
+                      editor={editor}
+                      stepId={logicStep ?? (selection?.kind === "step" ? selection.id : selection ? (form.steps.find((s) => s.items.some((i) => i.id === selection.id))?.id ?? null) : null)}
+                      onStepChange={setLogicStep}
+                      onOpenMap={() => {
+                        setMapSelection({ kind: "none" });
+                        setMapOpen(true);
+                      }}
+                    />
+                  ))}
                 {pane === "theme" && <ThemePanel editor={editor} />}
                 {pane === "languages" && <LanguagesPanel editor={editor} formId={id} />}
               </div>
             )}
           </div>
         )}
+        {showMap && (
+          <LogicMapContext.Provider value={mapState}>
+            <Suspense
+              fallback={
+                <div className="flex min-w-0 flex-1 items-center justify-center">
+                  <Spinner label={t("正在打开逻辑图…")} />
+                </div>
+              }
+            >
+              <LogicMapCanvas editor={editor} formId={id} />
+            </Suspense>
+          </LogicMapContext.Provider>
+        )}
+        {/* 逻辑图盖住预览时预览照样挂着（不重新加载），只是不显示 */}
+        <div className={cn("flex min-h-0 min-w-0 flex-1", showMap && "hidden")}>
         <FormPreview formId={id} savedRev={editor.draft.status === "saved" ? editor.draft.rev : null} def={form} locale={editor.locale} target={target} onSelect={(qid) => select(qid === "__form" ? { kind: "form", id: "form" } : { kind: "question", id: qid })} onKey={(k) => void (k === "undo" ? editor.undo() : editor.redo())} />
+        </div>
         {aiPanel &&
           (wide ? (
-            <div className="flex min-h-0 w-[380px] shrink-0 border-l border-divider">{aiPanel}</div>
+            // 逻辑图打开时让出宽度给图（AI 面板不卸载：会话、输入、运行状态都留着）
+            <div className={cn("flex min-h-0 w-[380px] shrink-0 border-l border-divider", showMap && "hidden")}>{aiPanel}</div>
           ) : (
             // 窄时盖在预览上（不卸载：会话、输入、运行状态都留着），顶栏「AI」开关
             <div className={cn("absolute inset-y-0 right-0 z-20 flex w-[min(380px,100%)] border-l border-divider shadow-pop", !aiOpen && "hidden")} data-editor-ai-drawer>
@@ -245,6 +294,7 @@ export function FormEditorPage({ id, tab = "edit", data, refresh }: { id: string
           ))}
       </div>
       <VersionsDialog formId={id} open={versionsOpen} onOpenChange={setVersionsOpen} />
+      <ExportDialog formId={id} name={record.name} open={exportOpen} onOpenChange={setExportOpen} />
     </div>
   );
 }

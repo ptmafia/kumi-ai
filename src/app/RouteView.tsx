@@ -49,6 +49,7 @@ const LandingPageEditorPage = page(() => import("@/features/landing-pages/editor
 const LandingPagesListPage = page(() => import("@/features/landing-pages/LandingPagesListPage"), "LandingPagesListPage");
 const LandingPageNewPage = page(() => import("@/features/landing-pages/LandingPageNewPage"), "LandingPageNewPage");
 const LandingPageOutside = page(() => import("@/features/landing-pages/LandingPageOutside"), "LandingPageOutside");
+const PlanPlaceholderPage = page(() => import("@/features/plans/PlanPlaceholderPage"), "PlanPlaceholderPage");
 import type { Route } from "./routes";
 import { canEdit } from "./permissions";
 import { AskKumiCreateRedirect } from "./AskKumiCreateRedirect";
@@ -154,6 +155,11 @@ function RouteSwitch({
       return <LandingPagesListPage key={ws} data={data} />;
     case "landingPageNew":
       return <LandingPageNewPage key={ws} data={data} />;
+    // 企划（第三个官方模块）：界面做好之前三个地址都是占位页
+    case "plans":
+    case "planNew":
+    case "planEdit":
+      return <PlanPlaceholderPage key={ws} />;
     case "link":
       return <LinkLandingPage key={route.token} token={route.token} data={data} refresh={refresh} />;
   }

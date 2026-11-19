@@ -42,7 +42,7 @@ export type LibraryItem = {
 export type Exposure = "public" | "members" | "link" | "folder" | "private";
 
 export type LibraryScope = "all" | "mine" | "shared" | "trash";
-export type LibraryKindFilter = "all" | "page" | "file" | "app" | "message" | "table" | "conversation" | "agent" | "skill" | "mcp" | "integration" | "memory" | "template" | "evalset" | "review" | "ontology" | "automation" | "ui_config" | "form" | "landing_page" | "lp_component";
+export type LibraryKindFilter = "all" | "page" | "file" | "app" | "message" | "table" | "conversation" | "agent" | "skill" | "mcp" | "integration" | "memory" | "template" | "evalset" | "review" | "ontology" | "automation" | "ui_config" | "form" | "landing_page" | "lp_component" | "plan" | "design_spec";
 
 /**
  * 资产库里出现的类型（spec 2026-10-07-asset-governance-design.md §9.2）：外部服务（MCP）、系统集成、记忆也列出来，能按类型筛选，
@@ -50,7 +50,7 @@ export type LibraryKindFilter = "all" | "page" | "file" | "app" | "message" | "t
  * 不列（一致性审查附录 A-1 / A-10 / A-24，服务端 GET /assets 的 hideSystem）：Kumi 系统 Agent（在「Kumi 助手」里配置）、
  * 工具（并进技能，在技能里管）、内置技能。
  */
-export const LIBRARY_KINDS: AssetKind[] = ["folder", "page", "file", "app", "message", "table", "conversation", "agent", "skill", "mcp", "integration", "memory", "template", "evalset", "review", "ontology", "automation", "ui_config", "landing_page", "lp_component", "form"];
+export const LIBRARY_KINDS: AssetKind[] = ["folder", "page", "file", "app", "message", "table", "conversation", "agent", "skill", "mcp", "integration", "memory", "template", "evalset", "review", "ontology", "automation", "ui_config", "plan", "landing_page", "lp_component", "form", "design_spec"];
 
 export const KIND_LABEL: Record<AssetKind, string> = {
   folder: t("目录"),
@@ -76,6 +76,8 @@ export const KIND_LABEL: Record<AssetKind, string> = {
   form: t("kind::表单"),
   landing_page: t("kind::落地页"),
   lp_component: t("kind::组件"),
+  plan: t("kind::企划"),
+  design_spec: t("kind::设计规范"),
 };
 
 export const SCOPE_OPTIONS: { value: LibraryScope; label: string }[] = [
@@ -87,7 +89,7 @@ export const SCOPE_OPTIONS: { value: LibraryScope; label: string }[] = [
 
 export const KIND_OPTIONS: { value: LibraryKindFilter; label: string }[] = [
   { value: "all", label: t("所有类型") },
-  ...(["page", "file", "app", "template", "evalset", "review", "message", "table", "conversation", "agent", "skill", "mcp", "integration", "memory", "ontology", "automation", "ui_config", "landing_page", "lp_component", "form"] as const).map((k) => ({ value: k, label: KIND_LABEL[k] })),
+  ...(["page", "file", "app", "template", "evalset", "review", "message", "table", "conversation", "agent", "skill", "mcp", "integration", "memory", "ontology", "automation", "ui_config", "plan", "landing_page", "lp_component", "form", "design_spec"] as const).map((k) => ({ value: k, label: KIND_LABEL[k] })),
 ];
 
 /**
@@ -146,9 +148,10 @@ export const SCOPE_TITLE: Record<LibraryScope, string> = { all: t("资产库"), 
 export const trashWithoutConfirm = (item: { kind: AssetKind; deletedAt?: number | null }) => TRASHABLE.includes(item.kind) && !item.deletedAt && item.kind !== "folder" && item.kind !== "ontology";
 
 /** 可以放进目录的类型（与服务端 FOLDERABLE 一致，docs/superpowers/specs/2026-10-07-folder-permissions-design.md §2） */
-export const FOLDERABLE: AssetKind[] = ["folder", "page", "file", "message", "conversation", "app", "template", "evalset", "agent", "skill", "tool", "mcp", "integration"];
+export const FOLDERABLE: AssetKind[] = ["folder", "page", "file", "message", "conversation", "app", "template", "evalset", "agent", "skill", "tool", "mcp", "integration", "plan", "design_spec"];
 
-export const TRASHABLE: AssetKind[] = ["folder", "page", "file", "message", "conversation", "ontology"];
+/** 企划、设计规范进回收站没有对外的影响（不像落地页要下线）：与页面、文件一样直接移走、给撤销提示 */
+export const TRASHABLE: AssetKind[] = ["folder", "page", "file", "message", "conversation", "ontology", "plan", "design_spec"];
 
 /**
  * 列表请求：浏览目录时按 parentId 列一层；搜索、「我的 / 共享给我 / 回收站」看全部（不分目录）。

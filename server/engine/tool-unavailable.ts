@@ -5,6 +5,7 @@
 // 直接写这条结果（不经过 beforeTool / afterTool），所以在每次请求前（kumi-run 的 beforeRequest）把它换成说明——只改这次请求，
 // durable 记录不变；说明只看工具名与会话现在的搭建标记，同一条结果每次换出来的一样（前缀稳定、不打掉缓存）。
 import { buildKindsOfTool } from "../../shared/build-tools.ts";
+import { OFFICIAL_MODULES, type ModuleId } from "../../shared/modules/registry.ts";
 import type { SessionBuild, SessionBuildKind } from "../../shared/types.ts";
 
 const UNAVAILABLE = /^\s*<harness>\s*\[error\] Tool (\S+) is not available\s*<\/harness>\s*$/;
@@ -15,7 +16,7 @@ export function unavailableToolOf(text: string): string | null {
 }
 
 // i18n-ignore：给模型看的说明（中文；回复语言由 language-reminder 提醒）
-const KIND_TITLE: Record<SessionBuildKind, string> = { ontology: "本体", integration: "接入数据", app: "应用", mcp: "接入 MCP", skill: "创建技能", agent: "新建 Agent", form: "表单", landing_page: "落地页" };
+const KIND_TITLE: Record<SessionBuildKind, string> = { ontology: "本体", integration: "接入数据", app: "应用", mcp: "接入 MCP", skill: "创建技能", agent: "新建 Agent", ...(Object.fromEntries(OFFICIAL_MODULES.map((m) => [m.buildKind, m.toolLabel])) as Record<ModuleId, string>) };
 
 /** 给模型的说明：这是哪种搭建的工具、现在为什么用不了、该怎么做 */
 // i18n-ignore：给模型看的说明

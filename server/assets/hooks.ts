@@ -2,7 +2,7 @@
 // 由 server/api.ts 在启动时导入一次完成登记；资产层（repo.ts）不直接依赖这些业务模块，避免循环引用。
 import { IsNull, Not } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { Assets, FormReports, FormResponses, FormShopifySync, Forms, FormVersions, IntegrationCredentials, LandingPageComponents, LandingPages, LandingPageStats, LandingPageVersions, ModuleMedia, ModuleRevisions, Sessions, TableRows, Workspaces } from "../db/entities.ts";
+import { Assets, FormReports, FormResponses, FormShopifySync, Forms, FormVersions, IntegrationCredentials, LandingPageComponents, LandingPages, LandingPageStats, LandingPageVersions, ModuleMedia, ModuleRevisions, Plans, PlanVersions, Sessions, TableRows, Workspaces } from "../db/entities.ts";
 import { fail, now, transaction, type Context } from "../store";
 import { lockTree } from "./paths";
 import { assistantSettingsOf } from "../../shared/assistant.ts";
@@ -163,6 +163,18 @@ onPurge("landing_page", async (ctx, a) => {
     await repo(LandingPageVersions).delete({ workspaceId: ws, pageId: a.id });
     await repo(LandingPages).delete({ workspaceId: ws, id: a.id });
   });
+});
+
+/** 企划（docs/superpowers/specs/2026-11-19-plan-and-assets-design.md §5.1）：业务表 plans、版本 plan_versions，连同修订与图片引用 */
+onPurge("plan", (ctx, a) =>
+  purgeModuleRows(ctx.workspaceId, a.id, async () => {
+    await repo(PlanVersions).delete({ workspaceId: ctx.workspaceId, planId: a.id });
+    await repo(Plans).delete({ workspaceId: ctx.workspaceId, id: a.id });
+  }),
+);
+/** 设计规范（同上 §4）：明细与版本随资产删；Logo 等图片的引用登记一起删 */
+onPurge("design_spec", async (ctx, a) => {
+  await repo(ModuleMedia).delete({ workspaceId: ctx.workspaceId, ownerAssetId: a.id });
 });
 
 /** 落地页组件（设计 §16）：明细随资产删；引用记录一起删（还引用它的落地页在页面检查里报组件找不到） */

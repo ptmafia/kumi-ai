@@ -7,11 +7,11 @@ import { isBuiltinSkillRecord } from "../../shared/builtin-skills.ts";
 import { pendingOverview } from "../../shared/ontology/changes.ts";
 import { upgradeDef } from "../../shared/ontology/upgrade.ts";
 
-export const ASSET_KINDS = ["folder", "file", "page", "app", "skill", "agent", "tool", "mcp", "provider", "memory", "conversation", "message", "table", "template", "evalset", "integration", "review", "ontology", "automation", "ui_config", "form", "landing_page", "lp_component"] as const;
+export const ASSET_KINDS = ["folder", "file", "page", "app", "skill", "agent", "tool", "mcp", "provider", "memory", "conversation", "message", "table", "template", "evalset", "integration", "review", "ontology", "automation", "ui_config", "form", "landing_page", "lp_component", "plan", "design_spec"] as const;
 export type AssetKind = (typeof ASSET_KINDS)[number];
 
 /** 对外的资源类型（Resource.kind）：page / file / app 合成 artifact 类型族（data.format 区分），其余与资产类型相同 */
-export type WireKind = "agent" | "skill" | "tool" | "mcp" | "memory" | "provider" | "artifact" | "folder" | "conversation" | "message" | "table" | "template" | "evalset" | "integration" | "review" | "ontology" | "automation" | "ui_config" | "form" | "landing_page" | "lp_component";
+export type WireKind = "agent" | "skill" | "tool" | "mcp" | "memory" | "provider" | "artifact" | "folder" | "conversation" | "message" | "table" | "template" | "evalset" | "integration" | "review" | "ontology" | "automation" | "ui_config" | "form" | "landing_page" | "lp_component" | "plan" | "design_spec";
 
 export const wireKindOf = (kind: AssetKind): WireKind => (kind === "page" || kind === "file" || kind === "app" ? "artifact" : kind);
 
@@ -24,7 +24,7 @@ export function assetKindFor(wire: WireKind, data: any): AssetKind {
 }
 
 /** 哪个明细表；folder 没有明细，conversation 的明细是 sessions 表（由会话模块自己写） */
-export type DetailTable = "asset_agents" | "asset_skills" | "asset_tools" | "asset_mcps" | "asset_providers" | "asset_memories" | "asset_pages" | "asset_files" | "asset_apps" | "asset_messages" | "asset_tables" | "asset_templates" | "asset_evalsets" | "asset_integrations" | "asset_ontologies" | "asset_ui_configs" | "lp_components" | null;
+export type DetailTable = "asset_agents" | "asset_skills" | "asset_tools" | "asset_mcps" | "asset_providers" | "asset_memories" | "asset_pages" | "asset_files" | "asset_apps" | "asset_messages" | "asset_tables" | "asset_templates" | "asset_evalsets" | "asset_integrations" | "asset_ontologies" | "asset_ui_configs" | "lp_components" | "asset_design_specs" | null;
 export const DETAIL_TABLE: Record<AssetKind, DetailTable> = {
   folder: null,
   conversation: null,
@@ -55,14 +55,21 @@ export const DETAIL_TABLE: Record<AssetKind, DetailTable> = {
   landing_page: null,
   // 落地页组件（设计 §16）：v4 库组件目录项（html / css / js、设置项、默认设置）；明细 id 与资产 id 相同
   lp_component: "lp_components",
+  // 企划（docs/superpowers/specs/2026-11-19-plan-and-assets-design.md §5.1）：第三个官方模块，草稿与版本在 plans、plan_versions（server/plans）
+  plan: null,
+  // 设计规范（同上 §4）：品牌名、标志、色彩、字体、图片风格、语气在明细行的 data（JSON），解析状态单独成列
+  design_spec: "asset_design_specs",
 };
 export const CONFIG_KINDS = new Set<AssetKind>(["agent", "skill", "tool", "mcp", "provider", "memory", "integration", "ontology"]);
 /** 明细表带 secret 列的配置类（本体的定义里没有密钥，asset_ontologies 没有 secret 列） */
 export const SECRET_KINDS = new Set<AssetKind>(["agent", "skill", "tool", "mcp", "provider", "memory", "integration"]);
 /** 有版本历史的类型（本体不在内：草稿保存频繁，版本历史是 onto_versions） */
-export const VERSIONED_KINDS = new Set<AssetKind>(["agent", "skill", "tool", "mcp", "provider", "memory", "integration", "page", "file", "ui_config", "lp_component"]);
+export const VERSIONED_KINDS = new Set<AssetKind>(["agent", "skill", "tool", "mcp", "provider", "memory", "integration", "page", "file", "ui_config", "lp_component", "design_spec"]);
 
 export type Visibility = "private" | "view" | "edit";
+
+/** 设计规范的状态（解析中只锁这一条；失败可重新解析或删除） */
+export const DESIGN_SPEC_STATUSES: readonly string[] = ["draft", "generating", "generated", "failed"];
 
 /**
  * 新建资产的默认可见性（对工作空间全体成员）：
@@ -92,6 +99,8 @@ export function defaultVisibility(kind: AssetKind, data: any): Visibility {
       return data?.scope === "shared" ? "edit" : "private";
     // 表单默认分享到工作空间（答卷是团队数据）：编辑者可改，查看者按角色封顶只读；落地页同页面，默认私有（设计 §4）
     case "form":
+    // 设计规范是团队共用的品牌资产（新建落地页 / 企划时不选就用工作空间最近的一套）：默认分享到工作空间；企划同落地页，默认私有
+    case "design_spec":
       return "edit";
     default:
       return "private";
@@ -190,6 +199,11 @@ export function encodeDetail(kind: AssetKind, data: any): Record<string, unknown
         // known（团队默认）：存下时产品有哪些「今天」板块，之后新加的板块读的时候补进来（server/ui-config/service.ts）
         content: json({ ...(data?.scope === "team" ? { config: data?.config ?? null, ...(Array.isArray(data?.known) ? { known: data.known } : {}) } : { patch: data?.patch ?? { ops: [] } }), note: data?.note ?? null }),
       };
+    case "design_spec": {
+      // data：设计规范的字段（brandName、logo*、colors、fonts、imageryStyle、tone、sourceUrl……，shared 里的 schema 随设计规范页一起定）+ status / error
+      const { status, error, description: _d, ...fields } = data ?? {};
+      return { data: json(fields), status: DESIGN_SPEC_STATUSES.includes(status) ? status : "draft", error: error ? str(error).slice(0, 2000) : null, updatedAt: Date.now() };
+    }
     case "template":
       return { prompt: str(data?.prompt).slice(0, 8000), sourceSha: str(data?.sourceSha), sourceAppId: str(data?.sourceAppId), sourceVersion: num(data?.sourceVersion), iconData: str(data?.iconData).slice(0, 60_000) };
     default:
@@ -278,6 +292,8 @@ export function decodeDetail(kind: AssetKind, row: any, asset: { description: st
       const team = row?.scope === "team";
       return { scope: team ? "team" : "personal", ...(team ? { config: c.config ?? null, ...(Array.isArray(c.known) ? { known: c.known } : {}) } : { userId: str(row?.userId), patch: c.patch ?? { ops: [] } }), note: c.note ?? null };
     }
+    case "design_spec":
+      return { ...parse(row?.data, {}), status: str(row?.status) || "draft", error: row?.error ?? null, description: asset.description };
     case "template":
       return { prompt: str(row?.prompt), sourceSha: str(row?.sourceSha), sourceAppId: str(row?.sourceAppId), sourceVersion: num(row?.sourceVersion), iconData: str(row?.iconData), description: asset.description };
     default:
@@ -377,6 +393,13 @@ export function summarize(kind: AssetKind, data: any): Record<string, unknown> {
       return { scope: data?.scope === "team" ? "team" : "personal" };
     case "lp_component":
       return { settings: Array.isArray(data?.settings) ? data.settings.length : 0, hasJs: !!str(data?.js) };
+    case "design_spec":
+      // 列表、选择器不读明细：品牌名、状态、前几个颜色
+      return {
+        brandName: str(data?.brandName),
+        status: DESIGN_SPEC_STATUSES.includes(data?.status) ? data.status : "draft",
+        colors: (Array.isArray(data?.colors) ? data.colors : []).slice(0, 8).map((c: any) => str(c?.hex)).filter(Boolean),
+      };
     case "automation":
       // 列表 / 搜索显示计划（「每周一 10:00」）；状态与最近一次在 automations 表
       return { trigger: "time", schedule: data?.schedule ?? null };

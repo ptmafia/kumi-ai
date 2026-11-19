@@ -5,7 +5,7 @@
  * 数据的取与刷新在 useModules.ts。
  */
 import type { LucideIcon } from "lucide-react";
-import { ClipboardList, LayoutPanelTop } from "lucide-react";
+import { ClipboardList, LayoutPanelTop, Lightbulb } from "lucide-react";
 import type { Route } from "@/app/routes";
 import { t } from "@/lib/i18n";
 import { OFFICIAL_MODULES, type ModuleId } from "../../../shared/modules/registry.ts";
@@ -17,9 +17,10 @@ export type ModuleState = { id: ModuleId; enabled: boolean; count: number };
 export const MODULE_LABEL: Record<ModuleId, () => string> = {
   landing_page: () => t("kind::落地页"),
   form: () => t("kind::表单"),
+  plan: () => t("kind::企划"),
 };
 /** 模块图标：与资产库同一个（src/features/assets/assetIcon.ts KIND_ICON） */
-export const MODULE_ICON: Record<ModuleId, LucideIcon> = { landing_page: LayoutPanelTop, form: ClipboardList };
+export const MODULE_ICON: Record<ModuleId, LucideIcon> = { landing_page: LayoutPanelTop, form: ClipboardList, plan: Lightbulb };
 
 const moduleRoute = (id: ModuleId): Route => ({ name: OFFICIAL_MODULES.find((m) => m.id === id)!.listRoute });
 
@@ -54,6 +55,7 @@ export function moduleSearchPages(modules: readonly ModuleState[] | null | undef
   const keywords: Record<ModuleId, () => string> = {
     landing_page: () => t("search::落地页 LP 活动页 投放页 landing page"),
     form: () => t("search::表单 问卷 调查 报名 留资 线索 答卷"),
+    plan: () => t("search::企划 策划 提案 诉求 构成 线框 brief"),
   };
   return enabledInOrder(modules).map((m) => ({ key: `module:${m.id}`, label: MODULE_LABEL[m.id](), route: moduleRoute(m.id), kind: "page" as const, keywords: keywords[m.id]() }));
 }
@@ -62,5 +64,6 @@ export function moduleSearchPages(modules: readonly ModuleState[] | null | undef
 export function moduleOfRoute(r: Route): ModuleId | null {
   if (r.name === "forms" || r.name === "formNew" || r.name === "formEdit") return "form";
   if (r.name === "landingPages" || r.name === "landingPageNew" || r.name === "landingPageEdit") return "landing_page";
+  if (r.name === "plans" || r.name === "planNew" || r.name === "planEdit") return "plan";
   return null;
 }

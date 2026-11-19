@@ -15,7 +15,7 @@
 
 另有一种随落地页而来的资产 `lp_component`（组件，见 §4）。
 
-注册表 `shared/modules/registry.ts`（`OFFICIAL_MODULES`）是唯一出处：前端入口与服务端开关都读它。
+注册表 `shared/modules/registry.ts`（`OFFICIAL_MODULES`）是唯一出处：前端入口、服务端开关、AI 编辑层工具（module 参数、步骤名、编辑器地址 `url(id)`）、搭建种类与搭建开关（`editorFlag`）、搭建工具表 `BUILD_TOOL_KINDS`、内置技能组都从它派生。第三个模块「企划」（`plan`，`#/plans`）已登记，适配器与界面随后补上；在那之前调 `module_*` 拿到 `module_unavailable`，页面是占位页。
 
 - **入口**：工作空间菜单「Kumi 自带」一组（带数量）、全部应用「探索」页签最上面的「Kumi 自带」、输入框「+ → 创建 → 新建落地页 / 新建表单」、⌘K（两个列表页与两种资产）、对话里直接说（意图路由进对应搭建）。
 - **开关**：「工作空间设置 → Kumi 助手」里每个模块一个开关（所有者可改，`PUT /api/modules/:id`，审计 `settings.modules`）。关掉后入口全部不出现、Agent 拿不到该模块的工具、进不了它的搭建（403 `module_disabled`）；已有资产保留，资产库里仍可见。默认都开。
@@ -42,7 +42,7 @@ Agent 只能经过「读 → 出改动 → 校验 → 应用 → 可撤回」改
 每应用一笔服务端发运行事件 `module_edited { assetId, module, rev, baseRev, label, ops? | form? }`，编辑器落地页用同一组 op 应用、表单直接换草稿，
 rev 跳号或应用被拒就整份重载。修订记在 `module_revisions`（每个资产最近 50 条）。AI 一轮进行中编辑器处于 AI 锁定，只能看、能停止；⌘Z 撤编辑器自己的历史（含 AI 应用的那一步）。
 
-新增一个模块：实现 `ModuleAdapter` 并 `registerModuleAdapter`、在注册表加一项、加资产类型与搭建类型（照 `form` / `landing_page` 的提交）。
+新增一个模块：在注册表加一项（`editorFlag`、`url`、`toolLabel` 等）、实现 `ModuleAdapter` 并 `registerModuleAdapter`；另加资产类型（`server/assets/codecs.ts` 等）、`AgentConfig` 上的开关字段、搭建做法（`server/engine/build-modes.ts` MODULE_MODES）与内置技能组（照 `plan` 的提交）。
 
 ## 3. 表单
 

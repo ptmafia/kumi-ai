@@ -42,6 +42,9 @@ export const FORM_TABS = ["edit", "logic", "theme", "languages", "preview", "pub
 export type FormTab = (typeof FORM_TABS)[number];
 export const LANDING_PAGE_TABS = ["edit", "preview", "publish", "data"] as const;
 export type LandingPageTab = (typeof LANDING_PAGE_TABS)[number];
+/** 企划的三幕（docs/superpowers/specs/2026-11-19-plan-and-assets-design.md §5.3）：诉求设计、构成、线框；缺省是诉求设计 */
+export const PLAN_STEPS = ["requirements", "outline", "wireframe"] as const;
+export type PlanStep = (typeof PLAN_STEPS)[number];
 
 export type Route =
   /** ask：带着问题打开首页（帮助站「问 Kumi」#/?ask=<问题>）——预填进输入框，不自动发送（src/app/AskPrefillRedirect.tsx） */
@@ -104,6 +107,10 @@ export type Route =
   | { name: "landingPages" }
   | { name: "landingPageNew" }
   | { name: "landingPageEdit"; id: string; tab?: LandingPageTab }
+  /** 企划（第三个官方模块）：列表 #/plans、新建 #/plans/new、编辑 #/plans/<id>[/<step>] */
+  | { name: "plans" }
+  | { name: "planNew" }
+  | { name: "planEdit"; id: string; step?: PlanStep }
   | { name: "app"; ref: `res:${string}` | `store:${string}` }
   /** 应用设置 #/apps/<ref>/settings，section 是页内锚点（#/apps/<ref>/settings#sharing）：打开后滚到那一块 */
   | { name: "appSettings"; ref: `res:${string}` | `store:${string}`; section?: AppSettingsSection }
@@ -225,6 +232,12 @@ export function toHash(r: Route): string {
       return "#/landing-pages/new";
     case "landingPageEdit":
       return `#/landing-pages/${e(r.id)}${r.tab && r.tab !== "edit" ? `/${r.tab}` : ""}`;
+    case "plans":
+      return "#/plans";
+    case "planNew":
+      return "#/plans/new";
+    case "planEdit":
+      return `#/plans/${e(r.id)}${r.step && r.step !== "requirements" ? `/${r.step}` : ""}`;
     case "ontology":
       return "#/ontology";
     case "ontologyCore":
@@ -421,6 +434,12 @@ function parse(raw: string): Route {
       if (seg[1] === "new") return { name: "landingPageNew" };
       const tab = inList(LANDING_PAGE_TABS, seg[2]) && seg[2] !== "edit" ? seg[2] : undefined;
       return { name: "landingPageEdit", id: seg[1], ...(tab ? { tab } : {}) };
+    }
+    case "plans": {
+      if (!seg[1]) return { name: "plans" };
+      if (seg[1] === "new") return { name: "planNew" };
+      const step = inList(PLAN_STEPS, seg[2]) && seg[2] !== "requirements" ? seg[2] : undefined;
+      return { name: "planEdit", id: seg[1], ...(step ? { step } : {}) };
     }
     case "invite":
       return seg[1] ? { name: "invite", token: seg[1] } : HOME;

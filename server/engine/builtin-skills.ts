@@ -22,6 +22,7 @@ import type { Context } from "../store";
 import { platformSandbox } from "./sandbox";
 import { publishSettingsFor } from "./cloudflare-publish";
 import type { AgentConfig, Resource, SkillConfig } from "../../shared/types";
+import type { ModuleEditorFlag } from "../../shared/modules/registry.ts";
 
 // 名字、分组与「哪个开关带哪些内置技能」在 shared/builtin-skills.ts（前端编辑页与输入框 `/` 用同一份）
 import { isBuiltinSkillRecord } from "../../shared/builtin-skills.ts";
@@ -42,7 +43,7 @@ export function builtinSkill(ctx: Pick<Context, "workspaceId">, name: string): R
 }
 
 /** 决定带哪些内置技能的 Agent 开关 */
-type BuiltinFlags = Pick<AgentConfig, "skillCreator" | "sandboxTools"> & Partial<Pick<AgentConfig, "appCreator" | "integrationCreator" | "ontologyCreator" | "mcpCreator" | "agentCreator" | "interactiveUi" | "formEditor" | "landingPageEditor">>;
+type BuiltinFlags = Pick<AgentConfig, "skillCreator" | "sandboxTools"> & Partial<Pick<AgentConfig, "appCreator" | "integrationCreator" | "ontologyCreator" | "mcpCreator" | "agentCreator" | "interactiveUi" | ModuleEditorFlag>>;
 
 /** 工作空间条件（执行环境、应用发布）。只有「能做应用」开着时才查——其余内置技能不看它。 */
 export async function builtinEnvFor(ctx: Context): Promise<BuiltinEnv> {

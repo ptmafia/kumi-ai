@@ -404,7 +404,17 @@ export type FormReportRow = { id: string; formId: string; workspaceId: string; t
 export type LandingPageRow = { id: string; workspaceId: string; draft: string; draftRev: number; slug: string; publishedVersion: number | null; publishedUrl: string | null; host: string; settings: string; updatedAt: number };
 export type LandingPageVersionRow = { pageId: string; version: number; workspaceId: string; source: string; compiled: string | null; compilerVersion: string; issues: string; /** 信标收的 key 白名单 { click, submit }（迁移 1758000080300） */ trackKeys: string | null; note: string | null; createdBy: string; createdAt: number; published: number };
 export type LandingPageStatRow = { pageId: string; day: string; kind: string; key: string; workspaceId: string; count: number };
-export type ModuleMediaRow = { id: string; workspaceId: string; ownerAssetId: string; sha256: string; mime: string; bytes: number; createdAt: number };
+/** fileAssetId：这张图对应的图片资产（file 资产，迁移 1758000080500；旧行为空，图片资产化后由迁移脚本补上） */
+export type ModuleMediaRow = { id: string; workspaceId: string; ownerAssetId: string; sha256: string; mime: string; bytes: number; fileAssetId: string | null; createdAt: number };
+/**
+ * 企划（迁移 1758000080500，docs/superpowers/specs/2026-11-19-plan-and-assets-design.md §5.1）：资产类型 plan 的业务表（id = 资产 id）。
+ * draft 是企划草稿（JSON：intake / requirements / outline / wireframe / sim / handoffs），draftRev 是乐观锁修订号，stage 是走到哪一幕。
+ * plan_versions 是「存为版本」的快照（回到某版 = 再存一版）。
+ */
+export type PlanRow = { id: string; workspaceId: string; draft: string; draftRev: number; stage: string; updatedAt: number };
+export type PlanVersionRow = { planId: string; version: number; workspaceId: string; draft: string; note: string | null; createdBy: string; createdAt: number };
+/** 设计规范（同上 §4）：资产类型 design_spec 的明细（id = locatorId）。data 是规范字段（JSON），status：draft / generating / generated / failed */
+export type DesignSpecDetailRow = { id: string; data: string; status: string; error: string | null; updatedAt: number };
 /**
  * 落地页组件（迁移 1758000080300-LpComponents，设计 §16）：资产类型 lp_component 的明细表 lp_components（id = 资产 id = locatorId），
  * 存 v4 库组件的目录项（html / css / js、设置项 JSON、默认设置 JSON）；改组件按资产版本留历史。
@@ -605,6 +615,9 @@ export let ModuleMedia: EntitySchema<ModuleMediaRow>;
 export let ModuleRevisions: EntitySchema<ModuleRevisionRow>;
 export let LpComponents: EntitySchema<LpComponentDetailRow>;
 export let LandingPageComponents: EntitySchema<LandingPageComponentRow>;
+export let Plans: EntitySchema<PlanRow>;
+export let PlanVersions: EntitySchema<PlanVersionRow>;
+export let AssetDesignSpecs: EntitySchema<DesignSpecDetailRow>;
 export let LearnItems: EntitySchema<LearnItemRow>;
 export let Suggestions: EntitySchema<SuggestionRow>;
 export let SuggestionHits: EntitySchema<SuggestionHitRow>;
@@ -2384,10 +2397,12 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       sha256: key({ length: 64 }),
       mime: key({ length: 128 }),
       bytes: int({ nullable: false }),
+      fileAssetId: key({ nullable: true, length: 64 }),
       createdAt: ms({ nullable: false }),
     },
     indices: [
       { name: "idx_module_media_owner", columns: ["ownerAssetId"] },
+      { name: "idx_module_media_file", columns: ["fileAssetId"] },
       // 每份页面的每张图只登记一行（迁移 1758000080400；storeMedia 插入冲突时忽略）
       { name: "uq_module_media_owner_sha", columns: ["ownerAssetId", "sha256"], unique: true },
     ],
@@ -2427,6 +2442,40 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       workspaceId: key({ length: 64 }),
     },
     indices: [{ name: "idx_landing_page_components_component", columns: ["componentId"] }],
+  });
+  Plans = new EntitySchema<PlanRow>({
+    name: "plans",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ length: 64 }),
+      draft: text({ nullable: false }),
+      draftRev: int({ nullable: false, default: 0 }),
+      stage: key({ length: 32 }),
+      updatedAt: ms({ nullable: false }),
+    },
+    indices: [{ name: "idx_plans_ws", columns: ["workspaceId"] }],
+  });
+  PlanVersions = new EntitySchema<PlanVersionRow>({
+    name: "plan_versions",
+    columns: {
+      planId: key({ primary: true, length: 64 }),
+      version: int({ primary: true }),
+      workspaceId: key({ length: 64 }),
+      draft: text({ nullable: false }),
+      note: text({ nullable: true }),
+      createdBy: key({ length: 64 }),
+      createdAt: ms({ nullable: false }),
+    },
+  });
+  AssetDesignSpecs = new EntitySchema<DesignSpecDetailRow>({
+    name: "asset_design_specs",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      data: text({ nullable: false }),
+      status: key({ length: 16 }),
+      error: text({ nullable: true }),
+      updatedAt: ms({ nullable: false }),
+    },
   });
 
   LearnItems = new EntitySchema<LearnItemRow>({
@@ -2745,7 +2794,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     AssetOntologies, OntoVersions, OntoObjects, OntoLinks, OntoExtensions, OntoObjectVersions, OntoViolations,
     OntoIdentities, OntoSyncStates, OntoSyncRuns, OntoQuarantine, OntoConsents, OntoSuppressions,
     ScheduledJobs, OntoOwners, OntoRules, OntoRuleStates, OntoRuleRuns, OntoGaps, OntoAliases, Automations, AutomationRuns,
-    Forms, FormVersions, FormResponses, FormReports, FormShopifySync, LandingPages, LandingPageVersions, LandingPageStats, ModuleMedia, ModuleRevisions, LpComponents, LandingPageComponents,
+    Forms, FormVersions, FormResponses, FormReports, FormShopifySync, LandingPages, LandingPageVersions, LandingPageStats, ModuleMedia, ModuleRevisions, LpComponents, LandingPageComponents, Plans, PlanVersions, AssetDesignSpecs,
     OAuthClients, OAuthRequests, OAuthCodes, OAuthGrants, OAuthTokens, McpConfirmations,
     BillingSubscriptions, CreditBalances, CreditGrants, CreditLedger, UsageEvents, ModelPrices, BillingInvoices, TrialClaims, BillingCatalog];
 }

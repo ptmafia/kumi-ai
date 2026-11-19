@@ -116,6 +116,7 @@ esbuild 打包，glob 在打包后找不到迁移文件）。`synchronize` 在�
 - `1758000080200-FormShopifySync`：`form_shopify_sync`（表单推送到 Shopify 的推送记录），见 §5。
 - `1758000080300-LpComponents`：组件资产的明细 `lp_components`、引用关系 `landing_page_components`，`landing_page_versions.trackKeys`（这一版的埋点名白名单，信标按它收 `key`；之前的版本为 NULL）。
 - `1758000080400-ModuleMediaUnique`：`module_media` 先按 `(ownerAssetId, sha256)` 去重，再建唯一索引 `uq_module_media_owner_sha`（同一页面同一张图只登记一次）。
+- `1758000080500-PlanAndDesignSpec`：企划 `plans`、`plan_versions`，设计规范明细 `asset_design_specs`，`module_media.fileAssetId`（图片对应的图片资产，旧行为空）与索引 `idx_module_media_file`、`idx_plans_ws`。
 
 **评估**
 
@@ -403,7 +404,7 @@ npm run test:all  # 依次跑完上面两条
 
 按 `(workspaceId, scope, userId)` 找明细，再取没进回收站的那份资产（同一个人有几份时取最新建的）。删工作空间、资产彻底删除时随资产的清理一起删（明细表在 `server/assets/codecs.ts` 的 `DETAIL_TABLE` 里）。
 
-### 官方模块的表（迁移 `1758000080000` – `1758000080400`）
+### 官方模块的表（迁移 `1758000080000` – `1758000080500`）
 
 表单（`server/forms/`）、落地页与组件（`server/landing-pages/`）、编辑层（`server/modules/`），说明见 [MODULES.md](MODULES.md)。资产主表各一行（`form` / `landing_page` 明细为 null、业务数据在自有表；`lp_component` 的明细是 `lp_components`），所有表都带 `workspaceId`，删除工作空间时按列删；资产彻底删除时由资产钩子清业务表。
 
@@ -419,7 +420,10 @@ npm run test:all  # 依次跑完上面两条
 | `landing_page_stats` | 按工作空间时区的天聚合：`kind`（view / click / submit）、`key`（埋点名或表单公开码，空串 = 没有）、`count` | `(pageId, day, kind, key)` | — |
 | `landing_page_components` | 落地页引用了哪些组件（保存草稿与发布后按源里的库组件壳重算；Kumi 表单组件引用的表单也记） | `(pageId, componentId)` | `idx_landing_page_components_component` |
 | `lp_components` | 组件资产的明细：`html`、`css`、`js`、`settingsSchema`、`defaultSettings`（JSON）、`thumbnail`；改动经资产版本（`asset_versions`） | `id` | — |
-| `module_media` | 落地页 / 表单用到的图片：`ownerAssetId`、`sha256`（正文在文件存储，保留期回收时算作引用）、`mime`、`bytes` | `id`；`uq_module_media_owner_sha (ownerAssetId, sha256)` | `idx_module_media_owner` |
+| `module_media` | 落地页 / 表单 / 企划 / 设计规范用到的图片：`ownerAssetId`、`sha256`（正文在文件存储，保留期回收时算作引用）、`mime`、`bytes`、`fileAssetId`（对应的图片资产，旧行为空） | `id`；`uq_module_media_owner_sha (ownerAssetId, sha256)` | `idx_module_media_owner`、`idx_module_media_file` |
+| `plans` | 企划（第三个官方模块）：`id` = 资产 id；`draft`（JSON 企划草稿）、`draftRev`（乐观锁）、`stage`（走到哪一幕） | `id` | `idx_plans_ws` |
+| `plan_versions` | 企划「存为版本」：`draft`（JSON 快照）、`note`、`createdBy`、`createdAt` | `(planId, version)` | — |
+| `asset_design_specs` | 设计规范资产（`design_spec`）的明细：`data`（JSON 规范字段）、`status`（draft / generating / generated / failed）、`error`；改动经资产版本（`asset_versions`） | `id` | — |
 | `module_revisions` | 编辑层的修订：一行存这笔改动**之前**的快照，`rev` 是改动之后的修订号；`label`、`source`（user / ai）、`sessionId`；每个资产留最近 50 条 | `(assetId, rev)` | — |
 
 ### 对话式上手的表（迁移 `1758000077300-Onboarding`）

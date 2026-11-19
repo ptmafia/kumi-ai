@@ -221,11 +221,14 @@ test("tools hidden when module disabled", async () => {
   assert.equal(e.isError, true);
   assert.match(e.text, /module_disabled/);
 
+  // 模块全关（企划也关）时一个模块工具都不挂
   await setModuleEnabled(owner, "landing_page", false);
+  await setModuleEnabled(owner, "plan", false);
   const r2 = await moduleRun("landing_page");
   for (const name of MODULE_TOOLS) assert.ok(!r2.tools.some((t) => t.name === name), name + " 不应挂上");
   await setModuleEnabled(owner, "form", true);
   await setModuleEnabled(owner, "landing_page", true);
+  await setModuleEnabled(owner, "plan", true);
 });
 
 test("没注册适配器的模块：工具说清楚，不抛异常", async () => {

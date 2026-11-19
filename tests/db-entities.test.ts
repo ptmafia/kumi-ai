@@ -55,7 +55,8 @@ test("共 123 张表", () => {
   // （迁移 1758000080000，feat/official-modules，111 → 120）
   // 表单推送到 Shopify 的推送记录 form_shopify_sync（迁移 1758000080200，同步 survey-form 1.21.2，120 → 121）
   // 落地页组件是资产：组件明细 lp_components、落地页引用 landing_page_components（迁移 1758000080300，设计 §16，121 → 123）
-  assert.equal(buildEntities("better-sqlite3").length, 123);
+  // 企划与设计规范：plans、plan_versions、asset_design_specs（迁移 1758000080500，企划与资产补齐，123 → 126）
+  assert.equal(buildEntities("better-sqlite3").length, 126);
 });
 
 test("messages 与 audit 以自增 seq 为主键，id 降为唯一列", () => {

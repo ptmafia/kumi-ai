@@ -84,6 +84,10 @@ const ROUTES: Record<string, { layout: Layout; files?: Files; why?: string }> = 
     files: { "src/features/landing-pages/editor/TopBar.tsx": "full", "src/features/landing-pages/LandingPageOutside.tsx": "full" },
     why: "落地页编辑器是工作区（左图层 / 组件 / 字体 / 代码、中间双帧画布、右 AI 会话），顶栏管整个工作区；发布 / 数据页用同一条顶栏，正文自带居中列",
   },
+  // 企划：界面做好之前三个地址都是同一个占位页（页头 + 空状态，宽列同模块列表页）
+  plans: { layout: "wide", files: { "src/features/plans/PlanPlaceholderPage.tsx": "wide" } },
+  planNew: { layout: "wide", files: { "src/features/plans/PlanPlaceholderPage.tsx": "wide" } },
+  planEdit: { layout: "wide", files: { "src/features/plans/PlanPlaceholderPage.tsx": "wide" } },
   link: { layout: "screen", why: "空间内分享链接的中转页：切到资产所在的空间后就地换成资产地址，不停留" },
   invite: { layout: "screen", why: "邀请页不在应用框架里，是整屏居中的卡片" },
   verifyEmail: { layout: "screen", why: "验证邮箱是整屏居中的卡片" },

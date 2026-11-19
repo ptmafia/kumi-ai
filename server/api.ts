@@ -5,7 +5,7 @@ import { timingSafeEqual } from "node:crypto";
 import { claimHomeUploads, deleteHomeUpload, deletePendingUpload, listHomeUploads, peekHomeUploads, readHomeUpload, readUpload, saveHomeUpload, saveUpload, prefetchUploadPii, FILE_MAX_BYTES } from "./engine/uploads";
 import { removeFromScope, scopeView } from "./engine/references";
 import { REFERENCE_MAX_COUNT } from "../shared/references";
-import { hiddenAgentIdsOf, assistantSettingsOf, isKumiConfig, kumiApprovalFlags, kumiPermissionsOf, parseSessionBuild, userAutoApproveOf } from "../shared/assistant.ts";
+import { hiddenAgentIdsOf, assistantSettingsOf, isKumiConfig, kumiApprovalFlags, kumiPermissionsOf, parseSessionBuild, SESSION_BUILD_KINDS, userAutoApproveOf } from "../shared/assistant.ts";
 import { destroySessionSandbox, platformSandbox } from "./engine/sandbox";
 import { readAssetFile } from "./engine/assets";
 import { assetPreviewStatus, startAssetPreview } from "./engine/preview";
@@ -151,7 +151,7 @@ import { mcpCapabilities, platformErrorReason, safeReturnHash, sendOAuthPage, ty
 import { validateUrl, safeHeaders } from "./network";
 import { OAuthIssuerMismatchError } from "@earendil-works/pi-mcp/oauth";
 import { workspaceRedactor } from "./redact";
-import type { AgentConfig, IntegrationConfig, Kind, Resource } from "../shared/types";
+import type { AgentConfig, IntegrationConfig, Kind, Resource, SessionBuildKind } from "../shared/types";
 import { APPROVAL_MODES, APPROVAL_RANK, capApprovalMode, effectiveApprovalMode, type ApprovalMode } from "../shared/approval-mode.ts";
 
 /** API Key 不传有效期时的默认天数（界面上推荐的也是 90 天） */
@@ -1777,7 +1777,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             // 入口按钮（新建本体 / 新建场景本体 / 新建应用 / 接入数据）直接进搭建模式（server/engine/build-modes.ts）：只对 Kumi 会话
             build: z
               .object({
-                kind: z.enum(["ontology", "app", "integration", "mcp", "skill", "agent", "form", "landing_page"]), // 与 shared/assistant.ts SESSION_BUILD_KINDS 一致
+                kind: z.enum(SESSION_BUILD_KINDS as [SessionBuildKind, ...SessionBuildKind[]]), // shared/assistant.ts（Kumi 自带模块按注册表）
                 target: z.object({ id: z.string().max(80).optional(), name: z.string().max(120).optional(), layer: z.enum(["core", "scenario"]).optional() }).optional(),
               })
               .optional(),

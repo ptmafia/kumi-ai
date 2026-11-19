@@ -15,11 +15,11 @@ after(async () => {
   await teardownTestDb();
 });
 
-test("registry lists form and landing_page", async () => {
+test("registry lists landing_page, form and plan", async () => {
   const { OFFICIAL_MODULES, moduleOf } = await import("../shared/modules/registry.ts");
   assert.deepEqual(
     OFFICIAL_MODULES.map((m) => m.id),
-    ["landing_page", "form"],
+    ["landing_page", "form", "plan"],
   );
   assert.equal(moduleOf("form"), "form");
   assert.equal(moduleOf("landing_page"), "landing_page");
@@ -66,6 +66,7 @@ test("module settings default on and owner-only", async () => {
     [
       ["landing_page", true],
       ["form", true],
+      ["plan", true],
     ],
   );
   assert.equal(typeof before.body.modules[0].count, "number");

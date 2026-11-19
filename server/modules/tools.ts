@@ -6,12 +6,13 @@
  *   module_undo    撤回本会话最近一笔 AI 修订（之后有人手改过、或又有别的改动时拒绝）
  *   module_publish 发布 / 暂停 / 恢复：一律走确认卡（Solo、免确认名单都不放行），卡片内容是 adapter.publishPreview；有阻止项时直接拒绝
  *   module_stats   程序算好的数，Agent 只转述
+ * 模块从注册表来（shared/modules/registry.ts：开关 editorFlag、编辑器地址 url、叫法 toolLabel）；还没注册适配器的模块（企划在 Task 8 之前）调到时拒绝 module_unavailable。
  * 落地页搭建（landingPageEditor 开着、落地页模块开着）另有两个：
  *   figma_read        读 Figma 链接的节点树（裁剪成布局要点），图片导出存进这份落地页的 module_media（server/landing-pages/figma.ts）；
  *                     没连 Figma 时按内置模板建好集成、返回 figma_not_connected 与接入指引（缺什么连什么，同一个对话里接）
  *   lp_component_save 把一段 html / css / js 存成组件资产（建或改，server/landing-pages/components.ts saveComponent），返回组件 id 与要插入的壳
  *
- * 什么时候有：Kumi 自己回答的顶层运行、进了表单 / 落地页搭建（有效配置开着 formEditor / landingPageEditor，withBuildFlags 只给编辑者以上），
+ * 什么时候有：Kumi 自己回答的顶层运行、进了某个模块的搭建（有效配置开着它的 editorFlag，withBuildFlags 只给编辑者以上），
  * 且工作空间至少开着一个模块；module 参数只列开着的模块，关掉的模块的已有资产也改不了（module_disabled）。
  * 日常问答里不挂（首轮工具数上限）：用户要做 / 改表单、落地页时先 start_build（kind form / landing_page）进来。
  * 一律以运行用户本人的权限操作（去掉运行内部的 trusted）：读要能看这份资产，改 / 撤回 / 发布要能编辑。
@@ -25,7 +26,7 @@ import { emit } from "../runtime.ts";
 import { ApiError, authorize, fail, requireEdit, type Context } from "../store";
 import { translate } from "../../shared/i18n/index.ts";
 import { isKumiConfig } from "../../shared/assistant.ts";
-import { OFFICIAL_MODULES, moduleOf, type ModuleId } from "../../shared/modules/registry.ts";
+import { OFFICIAL_MODULES, moduleById, moduleOf, type ModuleId } from "../../shared/modules/registry.ts";
 import { getAsset, rowOf } from "../assets/repo.ts";
 import type { Level } from "../assets/acl.ts";
 import { getModuleSettings } from "./settings.ts";
@@ -35,14 +36,16 @@ import { isUndoRevision, lastAiRevision, recordRevision, revisionsAfter, UNDO_LA
 import "../forms/adapter.ts";
 import "../landing-pages/adapter.ts";
 
+/** 模块的叫法连在一起（「落地页 / 表单 / 企划」，注册表顺序） */
+const MODULE_NOUNS = OFFICIAL_MODULES.map((m) => m.toolLabel).join(" / ");
 /** 服务端步骤名（审批、事件用；会话里的步骤名由前端 conversation/labels.ts 生成） */
 export const MODULE_TOOL_LABELS = {
-  module_create: "新建表单 / 落地页",
-  module_read: "读取表单 / 落地页",
-  module_edit: "修改表单 / 落地页",
+  module_create: `新建${MODULE_NOUNS}`,
+  module_read: `读取${MODULE_NOUNS}`,
+  module_edit: `修改${MODULE_NOUNS}`,
   module_undo: "撤回修改",
-  module_publish: "发布表单 / 落地页",
-  module_stats: "查看表单 / 落地页的数据",
+  module_publish: `发布${MODULE_NOUNS}`,
+  module_stats: `查看${MODULE_NOUNS}的数据`,
 } as const;
 export type ModuleToolName = keyof typeof MODULE_TOOL_LABELS;
 export const MODULE_TOOLS = Object.keys(MODULE_TOOL_LABELS) as ModuleToolName[];
@@ -67,8 +70,8 @@ export type ModuleToolKit = {
 const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
 const zh = (e: ApiError) => translate("zh", e.source, e.params as never);
 /** 资产在编辑器里的地址（告诉用户去哪打开） */
-export const moduleUrl = (module: ModuleId, id: string) => (module === "form" ? `#/forms/${encodeURIComponent(id)}` : `#/landing-pages/${encodeURIComponent(id)}`);
-const moduleName = (m: ModuleId) => (m === "form" ? "表单" : "落地页");
+export const moduleUrl = (module: ModuleId, id: string) => moduleById(module).url(id);
+const moduleName = (m: ModuleId) => moduleById(m).toolLabel;
 
 /** 工具结果里的拒绝：不抛异常，模型看到原因与错误码照着改 */
 class Refusal extends Error {
@@ -112,7 +115,7 @@ async function requireEditor(ctx: Context): Promise<void> {
 export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): Promise<KumiTool<ToolContext>[]> {
   const cfg = tc.effectiveCfg;
   if (!cfg || !isKumiConfig(cfg) || tc.ontologyEval) return [];
-  if (cfg.formEditor !== true && cfg.landingPageEditor !== true) return [];
+  if (!OFFICIAL_MODULES.some((m) => cfg[m.editorFlag] === true)) return [];
   if (tc.ctx.role !== "owner" && tc.ctx.role !== "editor") return [];
   const on = await getModuleSettings(tc.ctx.workspaceId);
   const enabled = OFFICIAL_MODULES.filter((m) => on[m.id]);
@@ -125,7 +128,7 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
   }
   // i18n-ignore：给模型看的说明（确认卡上的原因）
   (tc.forced ??= new Map()).set("module_publish", async () => "发布到公网的表单 / 落地页要用户先确认");
-  const lpTools = cfg.landingPageEditor === true && !!on.landing_page;
+  const lpTools = cfg[moduleById("landing_page").editorFlag] === true && !!on.landing_page;
   if (lpTools)
     for (const name of Object.keys(LANDING_PAGE_TOOL_LABELS) as (keyof typeof LANDING_PAGE_TOOL_LABELS)[]) {
       tc.labels.set(name, LANDING_PAGE_TOOL_LABELS[name]);
@@ -154,7 +157,9 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
     ids.length === 1 ? Type.Literal(ids[0]) : Type.Union(ids.map((id) => Type.Literal(id)));
   // i18n-ignore：给模型看的工具说明与参数说明
   const which = enabled.map((m) => `${m.id}（${moduleName(m.id)}）`).join("、");
-  const idParam = Type.String({ maxLength: 80, description: "表单 / 落地页的资产 id（module_create 返回的，或搭建目标里的）" });
+  /** 开着的模块的叫法（「落地页 / 表单」） */
+  const nouns = enabled.map((m) => m.toolLabel).join(" / ");
+  const idParam = Type.String({ maxLength: 80, description: `${nouns}的资产 id（module_create 返回的，或搭建目标里的）` });
 
   const createParams = Type.Object({
     module: moduleParam,
@@ -242,7 +247,7 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
   const read = {
     name: "module_read",
     label: MODULE_TOOL_LABELS.module_read,
-    description: "读一份表单 / 落地页现在的修订号 rev 和可编辑内容。改之前先读；module_edit 报 stale_rev（别处改过）时重读再改。",
+    description: `读一份${nouns}现在的修订号 rev 和可编辑内容。改之前先读；module_edit 报 stale_rev（别处改过）时重读再改。`,
     parameters: readParams,
     executionMode: "sequential",
     execute: guarded<ReadP>(async (p, t) => {
@@ -256,7 +261,7 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
     name: "module_edit",
     label: MODULE_TOOL_LABELS.module_edit,
     description:
-      "改一份表单 / 落地页：一次提交一笔改动 { id, baseRev, label, change }。平台按模块校验，任一条不过整笔不生效；" +
+      `改一份${nouns}：一次提交一笔改动 { id, baseRev, label, change }。平台按模块校验，任一条不过整笔不生效；` +
       "baseRev 不是现在的修订号时拒收（stale_rev，结果里有 currentRev）——先 module_read 重读，在新内容上重做这笔改动。" +
       "通过后返回新的 rev 和改了什么（summary），打开着的编辑器当场跟着变。大的改动分几步提交，每步一句 label。",
     parameters: editParams,

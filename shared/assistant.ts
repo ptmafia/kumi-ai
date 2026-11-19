@@ -9,6 +9,7 @@
  */
 import { RUN_LIMITS, type AgentConfig, type AssistantSettings, type KumiPermissions, type SessionBuild, type SessionBuildKind } from "./types";
 import { SUBTASK_PARALLEL } from "./subtasks.ts";
+import { OFFICIAL_MODULES } from "./modules/registry.ts";
 
 /** 团队说明的字数上限 */
 export const ASSISTANT_TEAM_NOTE_MAX = 4000;
@@ -106,7 +107,8 @@ export function kumiPermissionsOf(raw: unknown): KumiPermissions {
 /** 新建 Kumi 时的默认设置 */
 export const defaultAssistantSettings = (agentId: string): AssistantSettings => ({ agentId, teamNote: "", disabled: { skills: [], mcps: [], integrations: [], tools: [] }, version: 1 });
 
-export const SESSION_BUILD_KINDS: readonly SessionBuildKind[] = ["ontology", "app", "integration", "mcp", "skill", "agent", "form", "landing_page"];
+/** 搭建种类：Kumi 自带模块的搭建按注册表（shared/modules/registry.ts）接在后面 */
+export const SESSION_BUILD_KINDS: readonly SessionBuildKind[] = ["ontology", "app", "integration", "mcp", "skill", "agent", ...OFFICIAL_MODULES.map((m) => m.buildKind)];
 
 /** sessions.build 列（JSON 文本）→ SessionBuild；空或坏了返回 null */
 export function parseSessionBuild(raw: unknown): SessionBuild | null {

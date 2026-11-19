@@ -40,6 +40,9 @@ export function assetRoute(kind: string | undefined, id: string): Route {
       return { name: "formEdit", id };
     case "landing_page":
       return { name: "landingPageEdit", id };
+    case "plan":
+      return { name: "planEdit", id };
+    // 设计规范：先进资产详情（设计规范页随设计规范资产一起做，到时改去它自己的页面）
     // 落地页组件：资产详情页（OtherAssetPage → LpComponentView：预览、代码、被哪些落地页用着、版本）
     case "ontology":
       // 公共本体与场景都是本体资产：场景页按 id 打开；公共本体的 id 也能打开（页面按 id 取详情，发现是公共本体时照常显示）

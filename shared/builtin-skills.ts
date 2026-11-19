@@ -18,6 +18,7 @@
  */
 import { msg } from "./i18n/index.ts";
 import { setAppCreator } from "./agent-sandbox.ts";
+import type { ModuleEditorFlag } from "./modules/registry.ts";
 
 export const SKILL_CREATOR_NAME = "skill-creator";
 export const APP_CREATOR_NAME = "app-creator";
@@ -44,7 +45,7 @@ export function isBuiltinSkillRecord(s: { name?: unknown; data?: unknown } | nul
 }
 
 /** 决定带哪些内置技能的 Agent 开关（缺省：交互卡片按开，其余按关） */
-export type BuiltinFlags = { skillCreator?: boolean; appCreator?: boolean; sandboxTools?: boolean; integrationCreator?: boolean; ontologyCreator?: boolean; mcpCreator?: boolean; agentCreator?: boolean; interactiveUi?: boolean; formEditor?: boolean; landingPageEditor?: boolean };
+export type BuiltinFlags = { skillCreator?: boolean; appCreator?: boolean; sandboxTools?: boolean; integrationCreator?: boolean; ontologyCreator?: boolean; mcpCreator?: boolean; agentCreator?: boolean; interactiveUi?: boolean } & Partial<Record<ModuleEditorFlag, boolean>>;
 /** 工作空间条件：sandbox = 配好了执行环境；publish = 平台配好且本工作空间开通了应用发布 */
 export type BuiltinEnv = { sandbox: boolean; publish: boolean };
 
@@ -59,12 +60,16 @@ export const BUILTIN_GROUPS: readonly BuiltinGroup[] = [
   { id: "interactiveUi", skills: INTERACTIVE_SKILL_NAMES },
 ];
 export const BUILTIN_SKILL_NAMES: readonly string[] = BUILTIN_GROUPS.flatMap((g) => g.skills);
-/** 只有 Kumi 的搭建模式会打开的内置技能组（Agent 没有这些开关，界面上不列）：接入 MCP、新建 Agent、表单、落地页 */
-export const KUMI_BUILTIN_GROUPS: readonly { id: "mcpCreator" | "agentCreator" | "formEditor" | "landingPageEditor"; skills: readonly string[] }[] = [
+/**
+ * 只有 Kumi 的搭建模式会打开的内置技能组（Agent 没有这些开关，界面上不列）：接入 MCP、新建 Agent、每个官方模块一组（开关是注册表的 editorFlag，
+ * tests/plan-assets-foundation.test.ts 核对每个模块都有一组）。企划的三份技能（每一幕一份）随企划服务端一起加。
+ */
+export const KUMI_BUILTIN_GROUPS: readonly { id: "mcpCreator" | "agentCreator" | ModuleEditorFlag; skills: readonly string[] }[] = [
   { id: "mcpCreator", skills: [MCP_CREATOR_NAME] },
   { id: "agentCreator", skills: [AGENT_CREATOR_NAME] },
   { id: "formEditor", skills: [FORM_DESIGNER_NAME] },
   { id: "landingPageEditor", skills: [LP_GENERATION_NAME, LP_FIGMA_NAME] },
+  { id: "planEditor", skills: [] },
 ];
 
 export const builtinGroupOf = (name: string): BuiltinGroup | undefined => BUILTIN_GROUPS.find((g) => g.skills.includes(name));

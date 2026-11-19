@@ -8,6 +8,7 @@ import type { Route } from "@/app/routes";
 import { draftKey } from "@/features/conversation/drafts";
 import { t } from "@/lib/i18n";
 import type { SessionBuild, SessionBuildKind } from "../../../shared/types";
+import { OFFICIAL_MODULES } from "../../../shared/modules/registry.ts";
 
 export type BuildTarget = NonNullable<SessionBuild["target"]>;
 /** 要搭什么（入口按钮给的） */
@@ -167,9 +168,12 @@ const BUILD_LABEL: Record<SessionBuildKind, () => string> = {
   // Kumi 自带模块（表单 / 落地页）：模块开着时才在「+」里（buildOptionsFor 的 modules）
   form: () => t("新建表单"),
   landing_page: () => t("新建落地页"),
+  plan: () => t("新建企划"),
 };
-const BUILD_ORDER: readonly SessionBuildKind[] = ["ontology", "integration", "landing_page", "form", "app", "skill", "agent", "mcp"];
-const MODULE_BUILDS: ReadonlySet<SessionBuildKind> = new Set(["landing_page", "form"]);
+/** Kumi 自带模块的搭建（按注册表顺序，shared/modules/registry.ts），排在应用前面 */
+const MODULE_BUILD_ORDER: readonly SessionBuildKind[] = OFFICIAL_MODULES.map((m) => m.buildKind);
+const BUILD_ORDER: readonly SessionBuildKind[] = ["ontology", "integration", ...MODULE_BUILD_ORDER, "app", "skill", "agent", "mcp"];
+const MODULE_BUILDS: ReadonlySet<SessionBuildKind> = new Set(MODULE_BUILD_ORDER);
 
 /**
  * 这个角色在「+」里能选的搭建（没权限的不放）。modules：工作空间里开着的 Kumi 自带模块（src/features/modules/entries.ts enabledModuleIds）——

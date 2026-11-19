@@ -29,12 +29,14 @@ import {
   LayoutPanelTop,
   LayoutTemplate,
   ListChecks,
+  Lightbulb,
   MessageSquareText,
   MessagesSquare,
   PanelsTopLeft,
   PanelLeftDashed,
   Presentation,
   Network,
+  Palette,
   Server,
   Table2,
   Wrench,
@@ -69,6 +71,9 @@ export const KIND_ICON: Record<AssetKind, LucideIcon> = {
   landing_page: LayoutPanelTop,
   // 落地页组件（设计 §16）
   lp_component: Blocks,
+  // 企划（做页面之前的策划案）、设计规范（品牌的标志、色彩、字体）
+  plan: Lightbulb,
+  design_spec: Palette,
 };
 
 export type FileIconKind = "archive" | "pdf" | "document" | "spreadsheet" | "presentation" | "image" | "code" | "audio" | "video" | "text" | "generic";

@@ -9,6 +9,7 @@
  *   浏览器端用 Web Crypto 异步计算；非安全上下文里没有 crypto.subtle，就退回显示内部名。
  */
 import { plainHumanText } from "../../../shared/human-text.ts";
+import { moduleById, moduleOf } from "../../../shared/modules/registry.ts";
 import { integrationToolName, type IntegrationConfig, type Resource } from "../../../shared/types";
 import { skillTitle } from "../../../shared/skill-title.ts";
 import type { StepKind } from "./types";
@@ -52,10 +53,14 @@ const START_BUILD_NAME: Record<string, () => string> = {
   agent: () => t("开始新建 Agent"),
   form: () => t("开始做表单"),
   landing_page: () => t("开始做落地页"),
+  plan: () => t("开始做企划"),
 };
 
 /** 官方模块步骤的类型：知道是哪个模块时写它的名字 */
-const moduleKind = (m?: unknown): string => (m === "form" ? t("表单") : m === "landing_page" ? t("落地页") : t("表单 / 落地页"));
+const moduleKind = (m?: unknown): string => {
+  const mod = typeof m === "string" ? moduleOf(m) : null;
+  return mod ? t(moduleById(mod).name) : t("表单 / 落地页");
+};
 
 const skillFileStep = (title: string): ToolInfo => ({ kind: "skill", kindLabel: t("kind::技能"), name: title ? t("查看「{name}」的参考说明", { name: title }) : t("查看技能的参考说明") });
 

@@ -22,7 +22,7 @@ const BM = await import("../server/engine/build-modes.ts");
 const net = await import("../server/network.ts");
 const { setCredential } = await import("../server/integrations/credentials.ts");
 const { parseFigmaUrl, figmaIntegration, isFigmaTemplate } = await import("../shared/figma.ts");
-const { trimFigmaNode } = await import("../server/landing-pages/figma.ts");
+const { trimFigmaNode, MAX_TREE_BYTES } = await import("../server/landing-pages/figma.ts");
 const { templatePlatformOf, platformGuide } = await import("../shared/platform-guides.ts");
 const { applyOps } = await import("../server/landing-pages/ops.ts");
 const { checkedSource } = await import("../server/landing-pages/service.ts");
@@ -108,6 +108,16 @@ const frameDoc = {
   ],
 };
 
+/** 45 张图：超过一次导出的上限（40） */
+const manyImages = {
+  id: "9:9",
+  name: "Gallery",
+  type: "FRAME",
+  absoluteBoundingBox: { x: 0, y: 0, width: 1200, height: 4000 },
+  layoutMode: "VERTICAL",
+  children: Array.from({ length: 45 }, (_, i) => ({ id: `9:${100 + i}`, name: `Photo ${i}`, type: "RECTANGLE", absoluteBoundingBox: { x: 0, y: i * 80, width: 1200, height: 80 }, fills: [{ type: "IMAGE", imageRef: `r${i}` }] })),
+};
+
 const seen: { path: string; token?: string }[] = [];
 const figma = createServer((req: IncomingMessage, res) => {
   const u = new URL(req.url ?? "/", "http://x");
@@ -120,7 +130,7 @@ const figma = createServer((req: IncomingMessage, res) => {
     return json({ name: "春キャンペーン", document: { id: "0:0", type: "DOCUMENT", children: [{ id: "0:1", name: "Page 1", type: "CANVAS", children: [{ id: "1:2", name: "LP / PC", type: "FRAME", absoluteBoundingBox: { x: 100, y: 200, width: 1440, height: 2000 } }, { id: "2:1", name: "LP / SP", type: "FRAME", absoluteBoundingBox: { x: 1700, y: 200, width: 375, height: 3000 } }] }] } });
   if (u.pathname === `/v1/files/${KEY}/nodes`) {
     const ids = (u.searchParams.get("ids") ?? "").split(",");
-    return json({ name: "春キャンペーン", nodes: Object.fromEntries(ids.map((id) => [id, id === "1:2" ? { document: frameDoc } : null])) });
+    return json({ name: "春キャンペーン", nodes: Object.fromEntries(ids.map((id) => [id, id === "1:2" ? { document: frameDoc } : id === "9:9" ? { document: manyImages } : null])) });
   }
   if (u.pathname === `/v1/images/${KEY}`) {
     const ids = (u.searchParams.get("ids") ?? "").split(",");
@@ -207,6 +217,23 @@ test("trims node tree", () => {
   assert.equal(title.x, undefined);
   const free = trimFigmaNode({ ...frameDoc, layoutMode: undefined } as never).root.children!.find((k) => k.id === "1:3")!;
   assert.deepEqual([free.x, free.y], [32, 40]);
+});
+
+test("trims node tree：总体积有上限，超了不再展开并标 truncated", () => {
+  const long = "とても長い説明文です。".repeat(200);
+  const big = {
+    id: "5:1",
+    name: "Huge",
+    type: "FRAME",
+    absoluteBoundingBox: { x: 0, y: 0, width: 1200, height: 90000 },
+    layoutMode: "VERTICAL",
+    children: Array.from({ length: 500 }, (_, i) => ({ id: `5:${i + 2}`, name: `Text ${i}`, type: "TEXT", characters: long, absoluteBoundingBox: { x: 0, y: i * 100, width: 1200, height: 100 }, style: { fontFamily: "Noto Sans JP", fontSize: 16 } })),
+  };
+  const r = trimFigmaNode(big as never);
+  assert.equal(r.truncated, true);
+  assert.ok(Buffer.byteLength(JSON.stringify(r.root)) <= MAX_TREE_BYTES + 4096, `${Buffer.byteLength(JSON.stringify(r.root))} 字节`);
+  assert.ok(r.root.children!.length < 500);
+  assert.ok(r.root.children![0]!.text!.length <= 501, "文字截短");
 });
 
 test("Figma 平台模板：个人访问令牌（X-Figma-Token），按模板认得出并有接入步骤", () => {
@@ -296,6 +323,26 @@ test("figma_read：不给节点时列出页面与顶层 Frame；坏链接、令�
   }
 });
 
+test("figma_read：超过一次导出上限的列进 exportLater（再读一次会导出），和导出失败分开", async () => {
+  const r = await buildRun("landing_page", { id: pageId, name: "Figma 还原" });
+  const f = await r.call("figma_read", { url: `https://www.figma.com/design/${KEY}/x?node-id=9-9` });
+  assert.equal(f.isError, false, f.text);
+  assert.equal(f.json.images.length, 40);
+  assert.equal(f.json.exportLater.length, 5);
+  assert.equal(f.json.exportFailed, undefined);
+  assert.match(f.json.next, /exportLater/);
+});
+
+test("module_edit：一笔改动新带进来超过两层的容器嵌套被拒（STRUCTURE），页面不变", async () => {
+  const r = await buildRun("landing_page", { id: pageId, name: "Figma 还原" });
+  const read = await r.call("module_read", { id: pageId });
+  const e = await r.call("module_edit", { id: pageId, baseRev: read.json.rev, label: "太深", change: [{ op: "insert", parentId: "root", index: 0, html: '<section><div><div><div><p data-pt-type="text">x</p></div></div></div></section>' }] });
+  assert.equal(e.isError, true);
+  assert.equal(e.json.rule, "STRUCTURE");
+  const again = await r.call("module_read", { id: pageId });
+  assert.equal(again.json.rev, read.json.rev);
+});
+
 // ── lp_component_save ──────────────────────────────────────────────────
 
 test("lp_component_save：存成组件资产，返回壳，壳能用 module_edit 插进页面；只在落地页搭建里有", async () => {
@@ -324,6 +371,15 @@ test("lp_component_save：存成组件资产，返回壳，壳能用 module_edit
   const bad = await r.call("lp_component_save", { name: "坏的", html: '<div onclick="x()"></div>' });
   assert.equal(bad.isError, true);
   assert.equal(bad.json.error, "invalid_component");
+  // 传别的资产（落地页）的 id：拒绝，那份资产不被改动
+  const before = await r.call("module_read", { id: pageId });
+  const pageAsset = await resource(owner, pageId);
+  const wrong = await r.call("lp_component_save", { id: pageId, name: "改名", html: "<div></div>" });
+  assert.equal(wrong.isError, true);
+  const pageAfter = await resource(owner, pageId);
+  assert.equal(pageAfter.name, pageAsset.name);
+  assert.equal(pageAfter.kind, "landing_page");
+  assert.equal((await r.call("module_read", { id: pageId })).json.rev, before.json.rev);
   const form = await buildRun("form");
   assert.ok(!form.tools.some((t) => t.name === "lp_component_save" || t.name === "figma_read"), "表单搭建里没有");
 });

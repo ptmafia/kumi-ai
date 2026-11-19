@@ -230,8 +230,9 @@ export async function saveComponent(ctx: Context, input: ComponentInput): Promis
   const data = { ...code, settings, defaultSettings: defaults };
   if (input.id) {
     if (input.id === FORM_COMPONENT_ID) fail(400, "内置组件不能修改", undefined, { code: "invalid_component" });
+    // 先核对是组件、且能编辑：updateAsset 只看编辑权限不看类型，传别的资产的 id 会先把它改掉
+    await getAsset(asUser(ctx), input.id, { kinds: ["lp_component"], need: "edit", withData: false });
     const a = await updateAsset(asUser(ctx), input.id, { name, data });
-    if (a.kind !== "lp_component") fail(404, "找不到资产，或资产不属于当前工作空间");
     return { id: a.id, ...(typeof (a as { version?: unknown }).version === "number" ? { version: (a as { version: number }).version } : {}) };
   }
   const id = `lp_component_${randomUUID().replaceAll("-", "")}`;

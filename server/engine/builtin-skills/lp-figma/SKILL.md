@@ -15,9 +15,9 @@ metadata:
 1. `figma_read { url }`（链接里带 `node-id` 就直接读那个 Frame）。还没建页面时先 `module_create`（图片要存进页面）——名字用设计稿的名字。
 2. 结果是 `figma_not_connected`：工作空间还没连 Figma。用用户的语言告诉他：打开结果里的 `connectUrl`，按 `steps` 生成个人访问令牌（只读）填进去；`canConnect` 为 false 时请工作空间所有者来填。**不要让用户把令牌贴在对话里。** 用户说填好了再调一次 `figma_read`。
 3. 链接没带节点时结果是概览 `pages`（每页的顶层 Frame 与尺寸）：用 `ask_user` 请用户选要还原的 Frame。宽 ≥ 1024 的多半是 PC 稿、≤ 480 的是手机稿，名字里常有 PC / SP / Desktop / Mobile——同一页的 PC 与手机稿**一起读**（`nodeId` 逗号分隔）。
-4. 其他错误：`figma_forbidden`（令牌失效或这个账号打不开这份稿子，请用户换令牌）、`figma_not_found`（链接不对）、`figma_too_large`（请用户选具体的 Frame 再给链接）——照结果里的话告诉用户。
+4. 其他错误：`figma_forbidden`（令牌失效或这个账号打不开这份稿子，请用户换令牌）、`figma_not_found`（链接不对）、`figma_too_large`（连浅层结构都读不下：先不带节点读概览，再按其中某个 Frame / 区域的 `nodeId` 读，或请用户给更小区域的链接）——照结果里的话告诉用户。
 
-`figma_read` 返回的每个 Frame 有 `layout`：节点树的布局要点——`type`、`name`、尺寸 `w`/`h`、自动布局 `layout`（`mode` row / column、`gap`、`padding` [上右下左]、`justify`、`align`、`wrap`）、`sizing`（fill / hug / fixed）、`fill`（背景色）、`color` 与 `font`（文字）、`radius`、`stroke`、`shadow`、自由摆放时的相对坐标 `x`/`y`；导出成图片的节点带 `image`（Kumi 媒体地址，直接写进 `src`）。`notExported` 里的节点没导出成功，用占位图并告诉用户。
+`figma_read` 返回的每个 Frame 有 `layout`：节点树的布局要点——`type`、`name`、尺寸 `w`/`h`、自动布局 `layout`（`mode` row / column、`gap`、`padding` [上右下左]、`justify`、`align`、`wrap`）、`sizing`（fill / hug / fixed）、`fill`（背景色）、`color` 与 `font`（文字）、`radius`、`stroke`、`shadow`、自由摆放时的相对坐标 `x`/`y`；导出成图片的节点带 `image`（Kumi 媒体地址，直接写进 `src`）。`exportLater` 里的节点超过了一次导出的上限：还原到那些区域时用它们（或所在区域）的 `nodeId` 再读一次就会导出；`exportFailed` 里的导出失败了，用占位图并告诉用户。结果带 `truncated` 时说明太大没展开完：已展开的照常还原，没展开的区域（只有名字和尺寸、没有 children）用它的 `nodeId` 再读。
 
 ## 2. 定主题
 

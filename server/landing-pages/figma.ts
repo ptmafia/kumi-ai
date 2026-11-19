@@ -19,9 +19,11 @@ import { storeMedia, MEDIA_MAX_BYTES } from "./media.ts";
 export const MAX_NODE_IDS = 10;
 /** 裁剪后的节点树最多多少个节点（多的截掉，truncated；结果整份进模型上下文，不能太大） */
 const MAX_NODES = 600;
+/** 裁剪后的节点树总共最多多少字节（序列化后；所有 Frame 合计）：超出就不再展开、标 truncated，请 Agent 按子区域的 nodeId 分段读 */
+export const MAX_TREE_BYTES = 64 * 1024;
 /** 一次最多导出几张图 */
 const MAX_EXPORTS = 40;
-const TEXT_MAX = 2000;
+const TEXT_MAX = 500;
 
 // ── 裁剪 ───────────────────────────────────────────────────────────────
 
@@ -112,7 +114,7 @@ function allVector(n: FigmaNode): boolean {
 const hasRealVector = (n: FigmaNode): boolean => (n.type !== "ELLIPSE" && VECTORISH.has(n.type)) || (n.children ?? []).some((c) => c.visible !== false && hasRealVector(c));
 
 /** 节点树 → 布局要点；exports 是要导出成图片的节点 id */
-export function trimFigmaNode(root: FigmaNode, budget: { left: number } = { left: MAX_NODES }): { root: LayoutNode; exports: string[]; truncated: boolean } {
+export function trimFigmaNode(root: FigmaNode, budget: { left: number; bytes: number } = { left: MAX_NODES, bytes: MAX_TREE_BYTES }): { root: LayoutNode; exports: string[]; truncated: boolean } {
   const exports: string[] = [];
   let truncated = false;
   const origin = root.absoluteBoundingBox ?? { x: 0, y: 0, width: 0, height: 0 };
@@ -164,9 +166,12 @@ export function trimFigmaNode(root: FigmaNode, budget: { left: number } = { left
     if (n.opacity !== undefined && n.opacity < 1) out.opacity = round(n.opacity);
     const sh = (n.effects ?? []).find((e) => e.visible !== false && e.type === "DROP_SHADOW");
     if (sh) out.shadow = `${round(sh.offset?.x ?? 0)}px ${round(sh.offset?.y ?? 0)}px ${round(sh.radius ?? 0)}px ${round(sh.spread ?? 0)}px ${colorOf(sh.color) ?? ""}`.trim();
+    // 体积预算：这个节点自己的字段（不含子节点）；导出的节点之后还要加一个图片地址，预留 100 字节
+    budget.bytes -= Buffer.byteLength(JSON.stringify(out)) + 16;
     // 图片填充、或整组都是矢量：当一张图导出，不再往下展开（根节点本身不整张导出）
     if (n !== root && (hasImageFill(n) || (allVector(n) && hasRealVector(n)))) {
       out.export = true;
+      budget.bytes -= 100;
       exports.push(n.id);
       return out;
     }
@@ -175,7 +180,7 @@ export function trimFigmaNode(root: FigmaNode, budget: { left: number } = { left
       const free = !out.layout;
       const children: LayoutNode[] = [];
       for (const c of kids) {
-        if (budget.left <= 0) {
+        if (budget.left <= 0 || budget.bytes <= 0) {
           truncated = true;
           break;
         }
@@ -234,7 +239,10 @@ export type FigmaReadResult = {
   pages?: { id: string; name: string; frames: { id: string; name: string; width: number; height: number }[] }[];
   frames: { id: string; name: string; width: number; height: number; layout: LayoutNode }[];
   images: { nodeId: string; name: string; url: string; width: number; height: number }[];
-  notExported?: string[];
+  /** 超过一次导出的上限、这次没导出的节点：用它们（或所在区域）的 nodeId 再读一次就会导出 */
+  exportLater?: string[];
+  /** 导出或下载失败的节点：用占位图 */
+  exportFailed?: string[];
   truncated?: true;
 };
 
@@ -252,7 +260,7 @@ async function call(ctx: Context, integ: Integ, action: string, input: Record<st
   if (r.status === 404) fail(404, "Figma 里找不到这份设计稿或这个节点，请用户确认链接", undefined, { code: "figma_not_found" });
   if (r.status === 429) fail(429, "Figma 限流了，请过一会儿再试", undefined, { code: "figma_rate_limited" });
   if (!r.ok) fail(502, "Figma 返回了错误（{status}）", { status: r.status }, { code: "figma_error" });
-  if (r.truncated || typeof r.data !== "object" || !r.data) fail(413, "这部分设计稿太大了：请用户在 Figma 里选中要还原的那个 Frame，复制它的链接再试", undefined, { code: "figma_too_large" });
+  if (r.truncated || typeof r.data !== "object" || !r.data) fail(413, "这部分设计稿太大了，连浅层结构都读不下：先用 figma_read 不带节点看概览，再按其中某个 Frame 或区域的 nodeId 读；或请用户在 Figma 里选中一个更小的区域，复制它的链接", undefined, { code: "figma_too_large" });
   return r.data;
 }
 
@@ -309,7 +317,16 @@ export async function readFigma(ctx: Context, pageId: string, input: { url: stri
     return { file: { key, name: String(f.name ?? "") }, pages, frames: [], images: [] };
   }
 
-  const data = await call(ctx, integ, "get_file_nodes", { file_key: key, ids: (ids as string[]).join(",") }, signal);
+  // 整棵读不下（响应超过上限）：退一步只读两层，先给出区域的结构与 nodeId，结果标 truncated，Agent 再按区域分段读
+  let shallow = false;
+  let data: any;
+  try {
+    data = await call(ctx, integ, "get_file_nodes", { file_key: key, ids: (ids as string[]).join(",") }, signal);
+  } catch (e) {
+    if (!(e instanceof ApiError && e.code === "figma_too_large")) throw e;
+    shallow = true;
+    data = await call(ctx, integ, "get_file_nodes", { file_key: key, ids: (ids as string[]).join(","), depth: 2 }, signal);
+  }
   const roots: FigmaNode[] = [];
   for (const id of ids as string[]) {
     const doc = data.nodes?.[id]?.document as FigmaNode | undefined;
@@ -318,8 +335,8 @@ export async function readFigma(ctx: Context, pageId: string, input: { url: stri
     if (doc!.type === "CANVAS" || doc!.type === "SECTION") roots.push(...(doc!.children ?? []).filter((c) => c.visible !== false && isFrameLike(c)));
     else roots.push(doc!);
   }
-  const budget = { left: MAX_NODES };
-  let truncated = false;
+  const budget = { left: MAX_NODES, bytes: MAX_TREE_BYTES };
+  let truncated = shallow;
   const exports: string[] = [];
   const frames = roots.map((r) => {
     const t = trimFigmaNode(r, budget);
@@ -357,6 +374,7 @@ export async function readFigma(ctx: Context, pageId: string, input: { url: stri
     n.children?.forEach(attach);
   };
   frames.forEach((f) => attach(f.layout));
-  const notExported = want.filter((id) => !urls.has(id));
-  return { file: { key, name: String(data.name ?? "") }, frames, images, ...(notExported.length ? { notExported } : {}), ...(truncated ? { truncated: true as const } : {}) };
+  const exportLater = want.slice(MAX_EXPORTS);
+  const exportFailed = doNow.filter((id) => !urls.has(id));
+  return { file: { key, name: String(data.name ?? "") }, frames, images, ...(exportLater.length ? { exportLater } : {}), ...(exportFailed.length ? { exportFailed } : {}), ...(truncated ? { truncated: true as const } : {}) };
 }

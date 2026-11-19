@@ -159,7 +159,7 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
   const createParams = Type.Object({
     module: moduleParam,
     name: Type.String({ minLength: 1, maxLength: 120, description: "名字，业务人员一看就懂（例如「双 11 报名表」「新品首发落地页」）" }),
-    initial: Type.Optional(Type.Unknown({ description: "可选的初始内容，格式与这个模块的 module_edit 的 change 相同（见技能说明）；不给就建一份空白的" })),
+    initial: Type.Optional(Type.Unknown({ description: "可选的初始内容（见技能说明）。表单：整份 EditableForm；落地页：一份完整的 v4 页面 HTML 字符串（带 <html lang>、主题块与区块的骨架）。不给就建一份空白的" })),
   });
   const readParams = Type.Object({
     id: idParam,
@@ -361,8 +361,9 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
       const next = r.pages
         ? "这是概览：和用户确认要还原哪些 Frame（PC / 手机各一个时一起读），再用 nodeId 调 figma_read。"
         : "按 lp-figma 的做法，一个顶层区域一笔 module_edit 生成区块；图片用节点上的 image 地址。" +
-          (r.truncated ? "节点太多、后面的被截掉了（truncated）：用 nodeId 分段再读（例如 Frame 下各个区域的 id）。" : "") +
-          (r.notExported?.length ? "notExported 里的节点没导出成图片：用占位图（data-pt-placeholder）并告诉用户。" : "");
+          (r.truncated ? "结果太大、没展开完（truncated）：已读到的区域照常还原，没展开的区域用它的 nodeId 再调 figma_read 分段读。" : "") +
+          (r.exportLater?.length ? "exportLater 里的节点超过了一次导出的上限：还原到那些区域时用它们（或所在区域）的 nodeId 再调 figma_read，就会导出。" : "") +
+          (r.exportFailed?.length ? "exportFailed 里的节点导出失败：用占位图（data-pt-placeholder）并告诉用户。" : "");
       return ok({ pageId: loc.id, ...r, next });
     }),
   };

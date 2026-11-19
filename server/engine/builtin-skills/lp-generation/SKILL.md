@@ -27,6 +27,7 @@ metadata:
 
 1. `reference/output-language-policy.md`——**输出语言**：页面上的一切文案用页面的目标语言（用户指定的，或按目标市场 / 品牌背景定；拿不准就问）。和用户对话用用户的语言。策略文件是用日语写的「维护语言」，**不能漏进页面**。
 2. `references/v4-format.md`——**页面格式**：三层结构、叶子四类、Tailwind 三个槽、`@theme` token、禁止项、编辑操作、完整示例。`module_edit` 写进去的每一段 HTML 都要符合它。
+3. 策略文件是为另一套渲染器写的：里面说的 BlockAsset 设计图、components / layers、viewport / anchor 坐标、image2 / svg 层、JSON 输出格式，**一律按下面「逐块生成」的对照表换成 v4 写法，永远不要输出这些结构**；只取其中的策略（选什么区块、多少、什么顺序、说什么、什么语气与配色）。
 
 ## 做法
 

@@ -122,7 +122,7 @@ Kumi 的落地页源是一份「v4 格式」的 HTML：平台（服务端）与�
 
 - `<script>`、任何 `on*` 事件属性、`javascript:` / `data:text/html` 地址；
 - `style` 属性（`--pt-*` 变量除外）、主题块以外的 `<style>`；
-- 区块不在 body 下、容器嵌超过两层、叶子里放结构、片段有多个根；
+- 区块不在 body 下、容器嵌超过两层（区块 › 容器 › 容器 › 叶子 是最深的；一笔改动新带进来更深的嵌套会被拒，`rule` 为 `STRUCTURE`）、叶子里放结构、片段有多个根；
 - 不认识的 `data-pt-component`、设置项名字或类型对不上。
 
 ## 8. 编辑操作（module_edit 的 change）

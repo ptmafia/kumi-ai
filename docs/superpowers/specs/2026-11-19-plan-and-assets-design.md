@@ -138,3 +138,35 @@
 - **对话引擎数据**（events / session_commits / messages）：只把超过阈值（如 64 KB）的单条载荷转存，库里留引用与摘要；按「稳定性第一」先在同一组稳定性用例上对比改前改后，成功率不降才合并。
 - **迁移**：新迁移把现有大字段搬进对象存储并回填哈希列（sqlite 与 pg，幂等，可重复执行；搬完再删旧列）。
 - 以后的新功能遇到同类内容一律走这一层（已记为长期规则）。
+
+## 12. 全部资产的存储盘点（2026-11-19，按本地 3008 的真实数据 kumi_local 统计）
+
+| 资产类型 | 数量 | 正文存在哪 | 大内容 | 单条最大 | 3B 处理 |
+|---|---|---|---|---|---|
+| 会话 conversation | 741 | sessions + session_commits / events / messages | 会话提交 `writes`、事件 `data`、消息正文 | 1.4 MB / 1.1 MB / 49 KB | ④ 超阈值（64 KB）转存 |
+| Agent | 53 | asset_agents.config | 配置 JSON | 6 KB | 留库（小） |
+| 本体 ontology | 35 | asset_ontologies.draft / published；onto_versions.definition / changes / labels | 定义 JSON | 96 KB / 61 KB | ④ 转存（按已有哈希缓存） |
+| 数据表 table | 29 | asset_tables（schema）+ table_rows | 行数据 | 小 | 留库（结构化行，要查询） |
+| 评测集 evalset | 27 | asset_evalsets + eval_results.data | 评测结果 | 89 KB | ③ 结果超阈值转存 |
+| 集成 integration | 26 | asset_integrations.config | 配置 | 8 KB | 留库 |
+| 工具 tool | 26 | asset_tools | 配置 | 小 | 留库 |
+| 应用 app | 21 | asset_apps.data（清单）+ 打包 / 源码字节（已按哈希，在本地磁盘） | 字节 | — | ① 字节随 blob 层上对象存储 |
+| 消息 message | 19 | asset_messages | 小 | 小 | 留库 |
+| 技能 skill | 16 | asset_skills.config（含正文） | SKILL.md 正文 | 25 KB | ③ 正文转存 |
+| 模型连接 provider | 15 | asset_providers | 配置 | 小 | 留库 |
+| 文件 file（含图片、字体） | 13 | asset_files（哈希）+ 字节在本地磁盘 | 字节 | 本地 7.3 MB | ① 上对象存储 |
+| HTML 资产 page（artifacts） | 13 | asset_pages.content | 整页 HTML | 25 KB | ③ 转存 |
+| MCP | 10 | asset_mcps.config（含工具清单缓存） | 工具清单 | 144 KB | ③ 工具清单转存 |
+| 自动化 automation | 6 | automations / automation_runs | 小 | 小 | 留库 |
+| 界面配置 ui_config | 5 | asset_ui_configs | 小 | 小 | 留库 |
+| 文件夹 folder | 3 | 无明细 | — | — | 留库 |
+| 落地页 landing_page | 2 | landing_pages.draft、landing_page_versions.source / compiled、module_revisions | 整页 HTML 与成品 | 31 KB（成品更大） | ② 转存 |
+| 组件 lp_component | 1 | lp_components.html / css / js | 代码 | 小 | ② 转存 |
+| 表单 form | 1 | forms.draft、form_versions.def、module_revisions | 表单 JSON | 5 KB | ② 转存 |
+| 企划 plan / 设计规范 design_spec | 新 | plans / plan_versions；asset_design_specs.data | 草稿（含线框 HTML）/ 规范 JSON | — | 企划直接用 blob；规范留库（小） |
+| 评审 review、模板 template、记忆 memory | 少 | 各自明细 | 小 | 小 | 留库 |
+| （通用）版本快照 | 164 | asset_versions.snapshot | 整份副本 | 144 KB | ③ 转存 |
+
+**非资产但同类的大内容**：动作结果 `actions.result`（最大 515 KB）、运行追踪 `spans`（条数多、单条小，留库）。`actions.result` 按 ④ 超阈值转存。
+
+**结论**：数据库里体量最大的是对话引擎数据（会话提交约 133 MB、事件约 131 MB，单条可过 1 MB）；资产正文里最大的是通用版本快照、本体定义、MCP 工具清单与页面类内容；文件与应用字节不在库里，但在本地磁盘，需要上对象存储才能多实例部署。小而要被查询的结构化数据（数据表行、本体对象、配置）留在库里。

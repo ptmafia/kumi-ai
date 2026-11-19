@@ -67,7 +67,7 @@
 **Files:** 新建 `server/blobs/{store,fs,s3,cache}.ts`、`server/engine/assets.ts`（storeAssetBytes 改走 blob 层）、`server/engine/retention.ts`、落地页 / 表单 / 组件 / 修订 / HTML 资产 / 通用版本快照 / 技能正文 / 本体定义与版本的读写处、新迁移（加 `…Sha` 列、搬数据、删旧列）、`server/runtime.ts` 与事件写入处（超阈值载荷转存）、`.env.example`、`docs/DATABASE.md`、`docs/DEPLOY.md`
 **Produces:** `putBlob(ws, bytes|string) → {sha, size}`、`getBlob(ws, sha) → Buffer`（缓存）、`hasBlob`；驱动 fs / s3（S3 兼容签名，轻量依赖、钉精确版本）；所有大字段改存哈希；事件载荷超阈值转存（读时透明还原）。
 - [ ] 测试：`blob store fs and s3 (fake s3) roundtrip and dedupe`、`draft and versions stored as blobs not columns`、`migration moves existing content idempotently`（sqlite + pg）、`retention collects unreferenced blobs`、`large event payload offloaded and restored`；稳定性：同一组运行用例改前改后对比
-- [ ] 分步提交：① blob 层 + 文件字节 + 应用包；② 模块内容（落地页、表单、组件、修订）；③ 其余资产（HTML 资产、通用版本快照、技能正文）；④ 核心路径（本体定义与版本、对话引擎超阈值载荷）——④ 先跑稳定性对比
+- [ ] 分步提交：① blob 层 + 文件字节 + 应用包；② 模块内容（落地页、表单、组件、修订）；③ 其余资产（HTML 资产、通用版本快照、技能正文、MCP 工具清单、评测结果超阈值）；④ 核心路径（本体定义与版本、对话引擎与动作结果超阈值载荷）——范围以设计 §12 盘点表为准——④ 先跑稳定性对比
 - [ ] 实现 → 通过 → 提交
 
 ### Task 4: SEO 与分享 + 页面体检

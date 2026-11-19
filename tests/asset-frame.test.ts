@@ -12,7 +12,8 @@ test("AssetFrame：只给 allow-scripts；srcdoc 是自带 frame-src 'none' 的�
   assert.doesNotMatch(html, /allow-same-origin/);
   // 外壳（转义一层）：frame-src 'none' 与内层沙箱 iframe
   assert.match(html, /srcdoc="&lt;!doctype html&gt;.*Content-Security-Policy&quot; content=&quot;frame-src &#x27;none&#x27;&quot;/is);
-  assert.match(html, /&lt;iframe sandbox=&quot;allow-scripts&quot; srcdoc=&quot;&amp;lt;meta http-equiv=&amp;quot;Content-Security-Policy/i);
+  // 资产以 doctype 开头时 CSP 紧跟在 doctype 后面（withCsp 不把 doctype 挤到后面变成 quirks 模式），仍在一切内容之前
+  assert.match(html, /&lt;iframe sandbox=&quot;allow-scripts&quot; srcdoc=&quot;(&amp;lt;!doctype html&amp;gt;\n)?&amp;lt;meta http-equiv=&amp;quot;Content-Security-Policy/i);
   // 外壳本身没有脚本：资产的 <script> 只以两层转义出现
   assert.doesNotMatch(html, /&lt;script/);
 });

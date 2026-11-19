@@ -239,7 +239,7 @@ export function Bindings({ cfg, setCfg, def, fields, canEdit }: { cfg: ShopifySy
           </Button>
         </div>
       )}
-      {fields !== null && fields.length === 0 && <Hint>{t("店里还没有建顾客自定义字段（在 Shopify 后台的「设置 → 自定义数据 → 顾客」里建）。")}</Hint>}
+      {fields !== null && fields.length === 0 && <Hint>{t("店里还没有建顾客自定义字段（在 Shopify 后台的「设置」→「自定义数据」→「顾客」里建）。")}</Hint>}
     </div>
   );
 }

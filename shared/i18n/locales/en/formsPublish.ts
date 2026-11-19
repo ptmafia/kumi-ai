@@ -307,7 +307,7 @@ const dict: Record<string, string> = {
   "题型和推送目标不匹配": "Question type doesn't fit this target",
   "删除这一条": "Remove this row",
   "加一条": "Add a row",
-  "店里还没有建顾客自定义字段（在 Shopify 后台的「设置 → 自定义数据 → 顾客」里建）。": "The store has no customer custom fields yet (create them in Shopify admin under Settings → Custom data → Customers).",
+  "店里还没有建顾客自定义字段（在 Shopify 后台的「设置」→「自定义数据」→「顾客」里建）。": "The store has no customer custom fields yet (create them in Shopify admin under Settings → Custom data → Customers).",
   "推送记录": "Push log",
   "最近 50 条。失败的会按 1、4、16、64 分钟自动重试，最多 5 次；之后可以手动重推。": "Latest 50. Failures retry automatically after 1, 4, 16, and 64 minutes, up to 5 attempts; after that you can retry manually.",
   "还没有推送记录。": "No pushes yet.",

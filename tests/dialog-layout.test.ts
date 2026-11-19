@@ -37,8 +37,8 @@ test("scrollEdges：按滚动位置判断上方 / 下方是否还有内容", () 
 function walk(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : /\.tsx$/.test(e.name) ? [join(dir, e.name)] : []));
 }
-// 不需要 DialogBody 的：搜索（结果区自己限高滚动）、图片预览（只有一张限高的图）
-const EXEMPT = new Set(["src/app/SearchDialog.tsx", "src/features/conversation/Messages.tsx"]);
+// 不需要 DialogBody 的：搜索（结果区自己限高滚动）、图片预览（只有一张限高的图）、落地页版本预览（一个铺满的成品帧，帧里自己滚动）
+const EXEMPT = new Set(["src/app/SearchDialog.tsx", "src/features/conversation/Messages.tsx", "src/features/landing-pages/editor/VersionsDrawer.tsx"]);
 
 test("每个 <DialogContent> 都把正文放进 <DialogBody>（头部与底部按钮栏不随内容滚动）", () => {
   const bad: string[] = [];

@@ -45,6 +45,7 @@ const LinkLandingPage = page(() => import("./LinkLandingPage"), "LinkLandingPage
 const FormsListPage = page(() => import("@/features/forms/FormsListPage"), "FormsListPage");
 const FormNewPage = page(() => import("@/features/forms/FormNewPage"), "FormNewPage");
 const FormEditorPage = page(() => import("@/features/forms/editor/FormEditorPage"), "FormEditorPage");
+const LandingPageEditorPage = page(() => import("@/features/landing-pages/editor/LandingPageEditorPage"), "LandingPageEditorPage");
 import type { Route } from "./routes";
 import { canEdit } from "./permissions";
 import { AskKumiCreateRedirect } from "./AskKumiCreateRedirect";
@@ -157,9 +158,12 @@ function RouteSwitch({
       return <FormNewPage key={ws} data={data} />;
     case "formEdit":
       return <FormEditorPage key={`${ws}/${route.id}`} id={route.id} tab={route.tab} section={route.section} data={data} refresh={refresh} />;
+    case "landingPageEdit":
+      // 编辑器与预览（发布、数据页随任务 12 接上）
+      if (!route.tab || route.tab === "edit" || route.tab === "preview") return <LandingPageEditorPage key={`${ws}/${route.id}`} id={route.id} tab={route.tab} data={data} refresh={refresh} />;
+      return <ModuleComingSoon module="landing_page" />;
     case "landingPages":
     case "landingPageNew":
-    case "landingPageEdit":
       return <ModuleComingSoon module="landing_page" />;
     case "link":
       return <LinkLandingPage key={route.token} token={route.token} data={data} refresh={refresh} />;

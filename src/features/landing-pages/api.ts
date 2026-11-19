@@ -1,0 +1,45 @@
+/**
+ * 落地页与落地页组件接口的前端封装（契约 shared/landing-pages/api.ts，服务端 server/landing-pages/api.ts）。
+ * 错误照 api() 的约定抛出 { status, code, message, details }：409 stale_rev 由编辑器的草稿同步处理。
+ */
+import { api, post, put } from "@/api";
+import type { components } from "@ptengine/lp-editor-core";
+import type { LandingPageCheck, LandingPageMedia, LandingPageRecord, LandingPageSettings, LandingPageVersionInfo } from "../../../shared/landing-pages/api.ts";
+
+const enc = encodeURIComponent;
+
+export const getLandingPage = (id: string) => api<LandingPageRecord>(`/landing-pages/${enc(id)}`);
+export const createLandingPage = (body: { name: string; source?: string; lang?: string }) => post<LandingPageRecord>("/landing-pages", body);
+export const saveLandingDraft = (id: string, baseRev: number, source: string) => put<{ rev: number; source?: string }>(`/landing-pages/${enc(id)}/draft`, { baseRev, source });
+export const updateLandingSettings = (id: string, settings: Partial<LandingPageSettings>) => put<LandingPageRecord>(`/landing-pages/${enc(id)}/settings`, { settings });
+export const saveLandingVersion = (id: string, note?: string) => post<LandingPageVersionInfo>(`/landing-pages/${enc(id)}/versions`, note ? { note } : {});
+export const landingVersions = (id: string) => api<{ versions: LandingPageVersionInfo[] }>(`/landing-pages/${enc(id)}/versions`);
+export const landingVersionHtml = (id: string, v: number) => api<{ html: string }>(`/landing-pages/${enc(id)}/versions/${v}/html`);
+export const restoreLandingVersion = (id: string, v: number) => post<{ rev: number }>(`/landing-pages/${enc(id)}/versions/${v}/restore`);
+export const checkLandingPage = (id: string) => api<LandingPageCheck>(`/landing-pages/${enc(id)}/check`);
+/** 上传一张图片（原始字节）：返回同源地址 /api/landing-pages/:id/media/<sha>.<ext> */
+export const uploadLandingMedia = (id: string, file: Blob) =>
+  api<LandingPageMedia>(`/landing-pages/${enc(id)}/media`, { method: "POST", body: file, headers: { "Content-Type": file.type || "application/octet-stream" } });
+
+// ── 组件（设计 §16） ──
+export type LpCatalogAnswer = { entries: components.Catalog; missing: string[] };
+export const landingComponentsCatalog = (id: string, ids: string[]) => api<LpCatalogAnswer>(`/landing-pages/${enc(id)}/components?${new URLSearchParams({ ids: ids.join(",") })}`);
+
+export type LpComponentSummary = { id: string; name: string; settings: number; hasJs: boolean; ownerName: string; updatedAt: number };
+export type LpComponentRecord = {
+  id: string;
+  name: string;
+  html: string;
+  css: string;
+  js: string;
+  settings: components.ComponentSettingSpec[];
+  defaultSettings: Record<string, unknown>;
+  permission: string;
+  updatedAt: number;
+  usedBy: { id: string; name: string }[];
+};
+export type LpComponentInput = { name: string; html: string; css?: string; js?: string; settings?: unknown; defaultSettings?: unknown };
+export const listLpComponents = (q?: string) => api<{ components: LpComponentSummary[] }>(`/lp-components${q ? `?${new URLSearchParams({ q })}` : ""}`);
+export const getLpComponent = (id: string) => api<LpComponentRecord>(`/lp-components/${enc(id)}`);
+export const createLpComponent = (body: LpComponentInput) => post<{ id: string }>("/lp-components", body);
+export const updateLpComponent = (id: string, body: LpComponentInput) => put<{ id: string; version?: number }>(`/lp-components/${enc(id)}`, body);

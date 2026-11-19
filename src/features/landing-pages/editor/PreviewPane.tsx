@@ -1,0 +1,93 @@
+import { useEffect, useState } from "react";
+import { Monitor, Smartphone, Tablet } from "lucide-react";
+import type { LpEditorHandle } from "@ptengine/lp-editor";
+import { apiFetch } from "@/api";
+import { AssetFrame } from "@/components/AssetFrame";
+import { Segmented } from "@/components/ui/segmented";
+import { Spinner } from "@/components/ui/spinner";
+import { t } from "@/lib/i18n";
+
+/**
+ * 预览里的图片：成品里是 Kumi 同源地址（/api/landing-pages/:id/media/…，登录可见），而预览跑在不透明源的沙箱里（AssetFrame）拿不到登录态，
+ * 这里先用登录态取回来换成 data: 地址（每张最多 6MB，取不到的原样留着）。
+ */
+export async function inlineMedia(html: string, pageId: string): Promise<string> {
+  const re = new RegExp(`/api/landing-pages/${pageId.replace(/[^A-Za-z0-9_-]/g, "")}/media/([A-Za-z0-9._-]+)`, "g"); // i18n-ignore：匹配地址的正则
+  const files = [...new Set([...html.matchAll(re)].map((m) => m[1]!))];
+  const map = new Map<string, string>();
+  await Promise.all(
+    files.map(async (f) => {
+      try {
+        const r = await apiFetch(`/landing-pages/${encodeURIComponent(pageId)}/media/${encodeURIComponent(f)}`);
+        if (!r.ok) return;
+        const blob = await r.blob();
+        if (blob.size > 6 * 1024 * 1024) return;
+        const url = await new Promise<string>((resolve, reject) => {
+          const fr = new FileReader();
+          fr.onload = () => resolve(String(fr.result));
+          fr.onerror = () => reject(fr.error);
+          fr.readAsDataURL(blob);
+        });
+        map.set(f, url);
+      } catch {
+        /* 取不到：原样留着 */
+      }
+    }),
+  );
+  return html.replace(re, (m, f: string) => map.get(f) ?? m);
+}
+
+const WIDTHS = { pc: 1280, tablet: 768, mobile: 375 } as const;
+type Width = keyof typeof WIDTHS;
+
+/**
+ * 预览（顶栏「预览」，路由 #/landing-pages/:id/preview）：编辑器当前内容导出的成品（与发布同一套编译），按 PC / 平板 / 手机宽度看。
+ * 只是看：不带数据信标，Kumi 表单显示占位（发布后才是表单本身）。
+ */
+export function PreviewPane({ handle, pageId }: { handle: LpEditorHandle; pageId: string }) {
+  const [html, setHtml] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const [width, setWidth] = useState<Width>("pc");
+  useEffect(() => {
+    let alive = true;
+    handle
+      .export()
+      .then((r) => inlineMedia(r.document, pageId))
+      .then((h) => alive && setHtml(h))
+      .catch((e) => alive && setError((e as Error).message));
+    return () => {
+      alive = false;
+    };
+  }, [handle, pageId]);
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-canvas" data-lp-preview-pane>
+      <div className="flex h-11 shrink-0 items-center justify-center border-b border-divider bg-surface">
+        <Segmented
+          aria-label={t("预览宽度")}
+          value={width}
+          onChange={setWidth}
+          options={[
+            { value: "pc", label: <span className="flex items-center gap-1"><Monitor className="size-3.5" />PC</span> },
+            { value: "tablet", label: <span className="flex items-center gap-1"><Tablet className="size-3.5" />{t("平板")}</span> },
+            { value: "mobile", label: <span className="flex items-center gap-1"><Smartphone className="size-3.5" />{t("手机")}</span> },
+          ]}
+        />
+      </div>
+      <div className="flex min-h-0 flex-1 justify-center overflow-auto p-4">
+        {error ? (
+          <p role="alert" className="m-auto text-ui text-err-fg">
+            {t("预览没生成：{error}", { error })}
+          </p>
+        ) : html === null ? (
+          <div className="m-auto">
+            <Spinner label={t("正在生成预览…")} />
+          </div>
+        ) : (
+          <div className="h-full max-w-full shrink-0 overflow-hidden rounded-md border border-border-soft bg-paper shadow-pop" style={{ width: WIDTHS[width] }}>
+            <AssetFrame title={t("落地页预览")} content={html} />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

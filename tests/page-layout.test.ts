@@ -79,7 +79,11 @@ const ROUTES: Record<string, { layout: Layout; files?: Files; why?: string }> = 
   },
   landingPages: { layout: "wide", files: { "src/app/RouteView.tsx": "wide" } },
   landingPageNew: { layout: "wide", files: { "src/app/RouteView.tsx": "wide" } },
-  landingPageEdit: { layout: "wide", files: { "src/app/RouteView.tsx": "wide" } },
+  landingPageEdit: {
+    layout: "full",
+    files: { "src/features/landing-pages/editor/TopBar.tsx": "full" },
+    why: "落地页编辑器是工作区（左图层 / 组件 / 字体 / 代码、中间双帧画布、右 AI 会话），顶栏管整个工作区；发布 / 数据页随任务 12 接上",
+  },
   link: { layout: "screen", why: "空间内分享链接的中转页：切到资产所在的空间后就地换成资产地址，不停留" },
   invite: { layout: "screen", why: "邀请页不在应用框架里，是整屏居中的卡片" },
   verifyEmail: { layout: "screen", why: "验证邮箱是整屏居中的卡片" },

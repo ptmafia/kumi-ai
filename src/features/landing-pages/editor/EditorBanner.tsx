@@ -1,0 +1,40 @@
+import { Lock, Puzzle, Sparkles, TriangleAlert } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { t } from "@/lib/i18n";
+import type { LpEditor } from "./useLpEditor";
+
+/** 编辑器顶栏下的一行说明：别处改过（给「重新载入」）、AI 正在改、只能查看、页面里有找不到的组件 */
+export function EditorBanner({ ed }: { ed: LpEditor }) {
+  if (ed.draft.status === "conflict")
+    return (
+      <div role="alert" data-editor-banner="conflict" className="flex shrink-0 items-center gap-2 border-b border-warn-border bg-warn-surface px-4 py-2 text-caption text-warn-fg">
+        <TriangleAlert aria-hidden className="size-4 shrink-0" />
+        <span className="min-w-0 flex-1">{t("这个落地页在别处改过了（另一个窗口、别人或 AI）。重新载入后接着改；这里没存的改动会丢掉。")}</span>
+        <Button size="sm" variant="secondary" onClick={() => void ed.reload()}>
+          {t("重新载入")}
+        </Button>
+      </div>
+    );
+  if (ed.aiRunning)
+    return (
+      <div role="status" data-editor-banner="ai" className="flex shrink-0 items-center gap-2 border-b border-divider bg-surface-2 px-4 py-2 text-caption text-ink-2">
+        <Sparkles aria-hidden className="size-4 shrink-0 text-accent-ink" />
+        <span className="min-w-0 flex-1">{t("AI 正在改这个页面，改完之前只能看。改动当场出现在画布上，⌘Z 能撤回；要停下在右边点停止。")}</span>
+      </div>
+    );
+  if (!ed.canEdit && ed.record)
+    return (
+      <div role="status" data-editor-banner="readonly" className="flex shrink-0 items-center gap-2 border-b border-divider bg-surface-2 px-4 py-2 text-caption text-ink-2">
+        <Lock aria-hidden className="size-4 shrink-0" />
+        <span className="min-w-0 flex-1">{t("你只能查看这个落地页；要改请找它的所有者或工作空间所有者。")}</span>
+      </div>
+    );
+  if (ed.missingComponents.length)
+    return (
+      <div role="status" data-editor-banner="missing" className="flex shrink-0 items-center gap-2 border-b border-divider bg-surface-2 px-4 py-2 text-caption text-ink-2">
+        <Puzzle aria-hidden className="size-4 shrink-0" />
+        <span className="min-w-0 flex-1">{t("页面里有 {n} 个组件找不到了（被删除或没有分享给你），画布上显示为占位，发布前要换掉。", { n: ed.missingComponents.length })}</span>
+      </div>
+    );
+  return null;
+}

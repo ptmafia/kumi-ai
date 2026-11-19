@@ -696,3 +696,30 @@
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
 }
+
+/*
+ * 落地页编辑器（src/features/landing-pages/editor）：编辑器包把检视面板画成画布容器里可拖动的浮层（内联 left/top、白底）。
+ * Kumi 里把它停靠成画布右边的一列（静态稿 06 的右栏，不挡帧）：面板贴在画布容器右缘外侧、占满高度，宽度由容器上的 --lp-inspector-w 给
+ * （宽屏时画布右边让出这一列；AI 面板停靠在右边时盖在 AI 面板上，见 LandingPageEditorPage）；颜色跟主题走。
+ */
+[data-lp-canvas-mount] {
+  overflow: visible !important;
+}
+[data-lp-canvas-mount] > [data-pt-panel] {
+  left: 100% !important;
+  top: 0 !important;
+  width: var(--lp-inspector-w, 300px) !important;
+  height: 100% !important;
+  max-height: none !important;
+  border: 0 !important;
+  border-left: 1px solid var(--color-divider) !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  background: var(--color-surface) !important;
+}
+[data-lp-canvas-mount] > [data-pt-panel] > [data-pt-panel-handle] {
+  display: none !important;
+}
+[data-lp-canvas-mount] > [data-pt-panel] [data-pt-panel-handle] {
+  cursor: default !important;
+}

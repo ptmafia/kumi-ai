@@ -1,0 +1,64 @@
+import { useSyncExternalStore } from "react";
+import { cn } from "@/lib/utils";
+import { t } from "@/lib/i18n";
+import type { EditorSession } from "../editorHost";
+import { CodePanel } from "./CodePanel";
+import { ComponentsPanel } from "./ComponentsPanel";
+import { FontsPanel } from "./FontsPanel";
+import { LayersPanel } from "./LayersPanel";
+
+export type LeftTab = "layers" | "components" | "fonts" | "code";
+
+/** 左栏（静态稿 06）：图层 / 组件 / 字体 / 代码。AI 在改时整列只读（inert）。 */
+export function LeftPanel({
+  session,
+  tab,
+  onTab,
+  locked,
+  componentsKey,
+  onSaveSelection,
+  onApplySource,
+  className,
+}: {
+  session: EditorSession;
+  tab: LeftTab;
+  onTab: (t: LeftTab) => void;
+  locked: boolean;
+  componentsKey: number;
+  onSaveSelection: (ptId: string) => void;
+  onApplySource: (source: string) => string | null;
+  className?: string;
+}) {
+  useSyncExternalStore(session.tick.subscribe, session.tick.get);
+  const tabs: [LeftTab, string][] = [
+    ["layers", t("图层")],
+    ["components", t("组件")],
+    ["fonts", t("字体")],
+    ["code", t("代码")],
+  ];
+  return (
+    <div className={cn("flex min-h-0 shrink-0 flex-col border-r border-divider bg-surface", className)} data-lp-left={tab}>
+      <div role="tablist" aria-label={t("左栏")} className="flex h-10 shrink-0 items-end gap-1 border-b border-divider px-2">
+        {tabs.map(([k, label]) => (
+          <button
+            key={k}
+            type="button"
+            role="tab"
+            aria-selected={tab === k}
+            onClick={() => onTab(k)}
+            data-lp-left-tab={k}
+            className={cn("relative hit-area -mb-px border-b-2 border-transparent px-1.5 pb-2 text-caption text-ink-3 outline-none transition-colors duration-fast hover:text-ink focus-visible:shadow-focus", tab === k && "border-ink font-medium text-ink")}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className={cn("flex min-h-0 flex-1 flex-col overflow-y-auto", locked && "opacity-70")} inert={locked || undefined} aria-disabled={locked || undefined} role="tabpanel">
+        {tab === "layers" && <LayersPanel session={session} locked={locked} componentsKey={componentsKey} />}
+        {tab === "components" && <ComponentsPanel handle={session.handle} locked={locked} refreshKey={componentsKey} onSaveSelection={onSaveSelection} />}
+        {tab === "fonts" && <FontsPanel handle={session.handle} locked={locked} />}
+        {tab === "code" && <CodePanel handle={session.handle} locked={locked} onApply={onApplySource} />}
+      </div>
+    </div>
+  );
+}

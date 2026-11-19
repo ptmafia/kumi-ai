@@ -9,7 +9,7 @@
  * - compilePage：以上合起来，外加 files（/index.html 与 /img/*），边缘发布、Kumi 托管、ZIP 都用它。
  * 阻止项 = core 的 PUBLISH_BLOCKING_RULES（逐条 blocking）+ MEDIA_MISSING + COMPILE_FAILED。
  */
-import { COMPILER_VERSION, themeOf } from "@ptengine/lp-editor-core";
+import { COMPILER_VERSION, compile as twCompile, themeOf } from "@ptengine/lp-editor-core";
 import { repo } from "../db/data-source.ts";
 import { LandingPages, ModuleMedia } from "../db/entities.ts";
 import { readStoredBytes } from "../engine/assets.ts";
@@ -129,10 +129,30 @@ export function beaconScript(endpoint: string): string {
   );
 }
 
-/** 成品 → 对外的 index.html：图片改成相对路径、注入信标 */
+/**
+ * 动效的运行时（只在用到动效的成品里）：core 的 exportDocument 只保留 data-pt-anim / -emph / -loop / -hover 属性与 --pt-* 变量，
+ * 不带关键帧与触发脚本（编辑器画布里由包回放）。这里补上 core 的动效样式（ANIMATION_CSS，与画布同一份），
+ * 再用 IntersectionObserver 在元素进入视口时加触发类：入场 pt-anim-in（播完 pt-anim-done）、强调 pt-emph-in（入场之后）、循环 pt-loop-active；
+ * 悬停是纯 CSS。退场在落地页里没有触发时机，编辑器不提供。
+ */
+// i18n-ignore：结构——匹配成品里的动效属性名（不是自然语言）；没命中就不注入动效运行时，页面照常显示、只是不动
+const ANIMATED = /\sdata-pt-(?:anim|emph|loop|hover)=/;
+export function animationRuntime(): string {
+  return (
+    `(function(){var d=document.documentElement;d.classList.add("pt-anim-ready");var q="[data-pt-anim],[data-pt-emph],[data-pt-loop]";` +
+    `function go(el){if(el.hasAttribute("data-pt-anim")){el.classList.add("pt-anim-in");el.addEventListener("animationend",function(){el.classList.add("pt-anim-done")},{once:true})}` +
+    `if(el.hasAttribute("data-pt-emph")){var w=el.hasAttribute("data-pt-anim")?(parseFloat(getComputedStyle(el).getPropertyValue("--pt-d"))||500)+(parseFloat(getComputedStyle(el).getPropertyValue("--pt-dl"))||0):0;setTimeout(function(){el.classList.add("pt-emph-in")},w)}` +
+    `if(el.hasAttribute("data-pt-loop"))el.classList.add("pt-loop-active")}` +
+    `var els=document.querySelectorAll(q);if(!("IntersectionObserver" in window)){els.forEach(go);return}` +
+    `var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){io.unobserve(e.target);go(e.target)}})},{threshold:0.15});els.forEach(function(el){io.observe(el)})})();`
+  );
+}
+
+/** 成品 → 对外的 index.html：图片改成相对路径、用到动效时补动效样式与触发脚本、注入信标 */
 export function finalizeHtml(document: string, pageId: string, base: string): string {
   const html = rewriteMediaForPublish(document, pageId);
-  const tag = `<script>${beaconScript(beaconUrl(base, pageId))}</script>`;
+  const anim = ANIMATED.test(html) ? `<style>${twCompile.ANIMATION_CSS}</style><script>${animationRuntime()}</script>` : "";
+  const tag = `${anim}<script>${beaconScript(beaconUrl(base, pageId))}</script>`;
   const at = html.search(/<\/head>/i);
   return at >= 0 ? html.slice(0, at) + tag + html.slice(at) : tag + html;
 }

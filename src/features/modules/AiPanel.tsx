@@ -40,14 +40,38 @@ type Props = {
   onRunStateChange?: (running: boolean) => void;
   /** onBeforeSend 之后没能发出去（建会话失败）：编辑器解除发送时上的锁 */
   onSendFailed?: () => void;
+  /** 编辑器交给面板的一条话（id 变了才算新的一条）：send=false 只放进输入框（例如「AI 改文案」），send=true 直接发（例如「AI 命名埋点」） */
+  request?: PanelRequest | null;
 };
+
+export type PanelRequest = { id: number; text: string; send: boolean };
+
+/** 编辑器交来的话：放进输入框、聚焦；要直接发的等输入框里真有了这段话再发一次 */
+/** 已经接过的请求（按对象认）：面板从「还没有会话」换成会话视图时不重复放 / 重复发 */
+const HANDLED = new WeakSet<PanelRequest>();
+
+function usePanelRequest(request: PanelRequest | null | undefined, value: string, setValue: (v: string) => void, send: () => void) {
+  const pendingSend = useRef<string | null>(null);
+  useEffect(() => {
+    if (!request || HANDLED.has(request)) return;
+    HANDLED.add(request);
+    setValue(request.text);
+    pendingSend.current = request.send ? request.text : null;
+    if (!request.send) requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>("[data-ai-panel] [data-composer-root] textarea")?.focus());
+  }, [request, setValue]);
+  useEffect(() => {
+    if (pendingSend.current === null || value !== pendingSend.current) return;
+    pendingSend.current = null;
+    send();
+  }, [value, send]);
+}
 
 /**
  * 编辑器右侧的 AI 面板（设计 docs/superpowers/specs/2026-11-18-official-modules-design.md §6.1、§6.4，静态稿 03 / 06 右栏）：
  * 绑定这份资产的**同一个 Kumi 会话**的紧凑视图——消息流、卡片、输入框、停止都是会话页的同一套部件（useConversation + Transcript + Composer，
  * 与 Agent 编辑器的调试窄栏同一种排法），不是另一套聊天。顶部「历史」切换这个人在这份资产上的其他对话、或新开一段。
  */
-export function AiPanel({ assetId, assetName, module, data, refresh, onBeforeSend, onEdited, onRunStateChange, onSendFailed }: Props) {
+export function AiPanel({ assetId, assetName, module, data, refresh, onBeforeSend, onEdited, onRunStateChange, onSendFailed, request }: Props) {
   const { state, switchTo, startNew, ensure, reload } = useModuleSession(module, assetId);
   // AI 改好的一笔交给编辑器：只认这份资产（moduleEvents 按 id 过滤）
   const edited = useRef(onEdited);
@@ -83,9 +107,9 @@ export function AiPanel({ assetId, assetName, module, data, refresh, onBeforeSen
           />
         </div>
       ) : state.sessionId ? (
-        <PanelConversation key={state.sessionId} sessionId={state.sessionId} data={data} refresh={refresh} onBeforeSend={onBeforeSend} onRunStateChange={onRunStateChange} module={module} />
+        <PanelConversation key={state.sessionId} sessionId={state.sessionId} data={data} refresh={refresh} onBeforeSend={onBeforeSend} onRunStateChange={onRunStateChange} module={module} request={request} />
       ) : (
-        <PanelStart module={module} onBeforeSend={onBeforeSend} onSendFailed={onSendFailed} start={() => ensure(t("改「{name}」", { name: assetName }))} />
+        <PanelStart module={module} onBeforeSend={onBeforeSend} onSendFailed={onSendFailed} request={request} start={() => ensure(t("改「{name}」", { name: assetName }))} />
       )}
     </aside>
   );
@@ -136,7 +160,7 @@ function HistoryMenu({ sessions, current, onPick, onNew }: { sessions: ModuleSes
  * 还没有会话（第一次用、或点了「新开对话」）：只有输入框。发第一条时先存掉编辑器里没存的改动，再建会话（POST /sessions 带 build），
  * 这条交给会话的 outbox，挂上 PanelConversation 后由它发出——和首页发第一条同一条路。建失败时输入留在框里。
  */
-function PanelStart({ module, onBeforeSend, onSendFailed, start }: { module: ModuleId; onBeforeSend?: () => Promise<void>; onSendFailed?: () => void; start: () => Promise<string> }) {
+function PanelStart({ module, onBeforeSend, onSendFailed, start, request }: { module: ModuleId; onBeforeSend?: () => Promise<void>; onSendFailed?: () => void; start: () => Promise<string>; request?: PanelRequest | null }) {
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
   const send = async () => {
@@ -159,6 +183,7 @@ function PanelStart({ module, onBeforeSend, onSendFailed, start }: { module: Mod
       toast.error(t("没能开始对话：{error}", { error: (e as Error).message }));
     }
   };
+  usePanelRequest(request, value, setValue, () => void send());
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex min-h-0 flex-1 items-center justify-center px-5">
@@ -203,6 +228,7 @@ function PanelConversation({
   module,
   onBeforeSend,
   onRunStateChange,
+  request,
 }: {
   sessionId: string;
   data: Bootstrap;
@@ -210,6 +236,7 @@ function PanelConversation({
   module: ModuleId;
   onBeforeSend?: () => Promise<void>;
   onRunStateChange?: (running: boolean) => void;
+  request?: PanelRequest | null;
 }) {
   const c = useConversation({ sessionId, data, refresh });
   const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
@@ -242,6 +269,8 @@ function PanelConversation({
     }
     c.composer.onSend();
   }, [onBeforeSend, c.composer]);
+
+  usePanelRequest(request, c.composer.value, c.composer.onChange, () => void send());
 
   if (c.status === "notFound" || c.status === "forbidden")
     return (

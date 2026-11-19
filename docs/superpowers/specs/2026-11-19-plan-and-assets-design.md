@@ -194,3 +194,32 @@
 - 重计算（落地页编译、图片转换、字体子集化、导入解析）改为写入任务表、由 worker 认领执行，沿用已有的认领 / 租约机制；默认 `all` 时同节点执行，行为与现在一致。
 - 负载均衡按路径分流到不同节点组即可拆开扩容；公开流量以后可整体上边缘。
 - 何时真正分开：某类负载开始影响其他负载时（公开流量被刷、Agent 运行拖慢接口）只改部署配置，不改代码。
+
+## 14. Ptengine 原生接入：代理 Ptengine 后端（2026-11-19 用户追加）
+
+用户：「写一个 proxy 来代理 Ptengine 所有接口，接口都在 backend 中，直接转发用；默认也走登录过程；在没有合适的登录机制之前用测试环境 `https://devxbackend.ptengine.cn`」。Ptengine 是自家产品，不走 MCP 也能原生接入。
+
+**登录（走 Ptengine 自己的登录）**
+- 连接页填 Ptengine 邮箱与密码 → 服务端调 GraphQL `newPtengineLogin`（密码发 md5(明文)，与 Ptengine 前端一致）→ 拿到 JWT、账号 id（aid）、`area`、`onlyPti`、`needSecondVerification`。**密码不落库**，只存加密后的 JWT 与 aid。
+- `needSecondVerification=true`：同一个弹窗里要验证码，调 `googleSecondVerification(code)`，成功才算连上。`onlyPti=true`（老版账号）：直接说明这类账号用不了，不存。
+- 续期：剩余有效期不到一半时用 `POST /renewAuthToken` 换新（7 天有效）；在调用前按需续，不另起定时器。续期用数据库条件更新（`tokenVer` 比对）保证多节点只有一个节点写入，其他节点读到新值。过期或 401 `PTX_UNAUTHORIZED` → 连接标成「需要重新登录」，界面与 Agent 都按已有的 `integration_not_connected` 引导。
+- 归属：一个工作空间一份 Ptengine 登录（与其他系统集成相同的「集成凭据」存储与可见范围），不另起凭据表。
+
+**代理（转发所有接口）**
+- 路由：`/api/ptengine/graphql`（POST）与 `/api/ptengine/rest/*`（任意方法）。服务端补上 `Authorization: Bearer <JWT>`、`uid: <aid>`，以及调用方选的档案 `sid`；只转发白名单里的请求头（`content-type`、`accept`、`ptengine-page-path` 等），**丢掉调用方带来的 Authorization / Cookie / uid / x-internal-* / x-account-id**，防止借代理冒充。
+- `sid` 必须在这个登录能看到的档案列表里（`profilesByPermission` 结果，缓存 10 分钟、经 §13 跨节点失效）——Ptengine 后端对 sid 越权只记日志不拦，Kumi 这一侧必须拦。
+- 请求体上限 50MB，超时 120 秒（与 Ptengine 网关一致）；SSE / 流式响应原样透传、不缓冲；响应头只回传内容类型与缓存相关的几项。
+- GraphQL 返回 200 但 `errors[].extensions.code` 是 `UNAUTHENTICATED` / `PTX_UNAUTHORIZED` 时按登录失效处理；`PTX_PROFILE_2FA_*` 原样交回并提示到 Ptengine 完成档案验证。
+- 基础地址来自环境变量 `PTENGINE_BACKEND_URL`，默认 `https://devxbackend.ptengine.cn`；上线前换正式地址与正式的登录方式（记入上线清单）。
+- 多节点：无进程内正确性状态（凭据在库、档案缓存只加速），限流用 §13 的共享计数。
+- 只给登录用户的服务端与 Agent 用；不开放给公开页面。
+
+**接进已有能力（不另起概念）**
+- 在集成层把它做成一个系统集成（transport = `ptengine`，按已有 `IntegrationCallResult` 形状返回），本体的实时取数、取样、设置候选、发布检查照旧走 `callIntegration`；现在 `ontology/mcp-source.ts` 的 Ptengine 数据包读动作（列档案 / 查数）改成优先走代理，MCP 连接作为没登录时的回退保留。
+- Ptengine 档案 = Kumi 资产（已确认）：登录后列出档案，用户勾选的档案进资产库；用的是已有资产类型与可见范围。
+- Agent 工具：只读的 `ptengine_query`（按 operationName / 路径调代理），写类接口按已有的确认卡走。
+- 安装代码（追踪片段）接口在后端里没找到对外的读法：先问 Ptengine 团队，接到之前落地页 / 表单的 Ptengine 埋点照现在的做法。
+
+**测试**：登录 / 2FA / onlyPti 三种返回、续期并发只写一次、过期转「需要重新登录」、头部白名单（伪造 uid / Authorization 被丢）、sid 不在列表被拒、SSE 透传、50MB 上限；用测试环境真实账号跑一次列档案 + 查一次热图数据。
+
+**已告知用户转给后端的风险**（不在 Kumi 修）：OAuth 授权接口信任 `uid` 头；sid 越权只记日志；RSA 私钥写在代码里。

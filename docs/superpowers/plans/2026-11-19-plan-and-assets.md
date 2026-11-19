@@ -160,3 +160,11 @@
 - [ ] `npm run check`、`npm run lint`、`npm test`、`npm run test:pg`、`npm run build`、帮助站构建
 - [ ] 真实模型：企划全流程（含联网调研）→ 落地页 → 发布；企划 → 表单；设计规范解析一个真实官网；有出图连接时出图一次；导入一个真实网页。有问题修了再跑
 - [ ] 提交
+
+### Task 16: Ptengine 代理与原生接入
+
+**Files:** `server/integrations/ptengine/{auth,proxy,client}.ts`、`server/api.ts` 路由、连接页 Ptengine 登录弹窗、`server/ontology/mcp-source.ts` / `packs/ptengine.ts` 改优先走代理、`.env.example`、`docs/LAUNCH-CHECKLIST.md`
+**Produces:** 设计 §14 全部：Ptengine 账号登录（md5、2FA、onlyPti 拒绝）、JWT 加密存储与过半续期（多节点条件更新）、`/api/ptengine/graphql` 与 `/api/ptengine/rest/*` 代理（头部白名单、sid 校验、50MB、SSE 透传、登录失效识别）、档案进资产、本体读动作优先走代理、只读 Agent 工具。
+- [ ] 测试：`login md5 and 2fa`、`onlyPti rejected`、`renew once under concurrency`、`forged auth headers dropped`、`sid outside profiles rejected`、`sse passthrough`、`graphql unauthenticated marks reconnect`
+- [ ] 测试环境真实账号：列档案、查一次数据（账号由用户提供，不写进文件）
+- [ ] 实现 → 通过 → 走查 → 提交

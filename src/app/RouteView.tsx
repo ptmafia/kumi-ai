@@ -156,9 +156,7 @@ function RouteSwitch({
     case "formNew":
       return <FormNewPage key={ws} data={data} />;
     case "formEdit":
-      // 发布、分析两页由各自的任务接上之前仍是占位
-      if (route.tab === "publish" || route.tab === "analytics") return <ModuleComingSoon module="form" />;
-      return <FormEditorPage key={`${ws}/${route.id}`} id={route.id} tab={route.tab} data={data} refresh={refresh} />;
+      return <FormEditorPage key={`${ws}/${route.id}`} id={route.id} tab={route.tab} section={route.section} data={data} refresh={refresh} />;
     case "landingPages":
     case "landingPageNew":
     case "landingPageEdit":

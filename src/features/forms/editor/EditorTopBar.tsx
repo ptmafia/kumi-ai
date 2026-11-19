@@ -1,4 +1,4 @@
-import { ArrowLeft, Download, Eye, History, PanelRight, Redo2, Undo2 } from "lucide-react";
+import { ArrowLeft, BarChart3, Download, Eye, History, PanelRight, PencilLine, Redo2, Send, Undo2 } from "lucide-react";
 import { LOCALE_NAMES, type Locale } from "../../../../shared/forms/form.ts";
 import type { FormTab } from "@/app/routes";
 import { Button } from "@/components/ui/button";
@@ -19,7 +19,8 @@ export function saveText(status: DraftStatus, error: string | null): { text: str
 }
 
 /**
- * 编辑器顶栏（静态稿 03）：← 表单、名字、保存状态、编辑 / 逻辑 / 外观 / 语言、撤销重做、语言切换（多语言时）、预览、版本、AI 面板开关（窄时）。
+ * 编辑器顶栏（静态稿 03 / 04）：← 表单、名字、保存状态、编辑 / 逻辑 / 外观 / 语言、撤销重做、语言切换（多语言时）、预览、版本、导出、数据、发布…、AI 面板开关（窄时）。
+ * 在发布 / 分析页时：中间换成「发布 | 分析」，右边只留「回到编辑」。
  * 页面宽度不够时（compact）按钮只留图标（悬停与读屏仍有名字）。
  */
 export function EditorTopBar(p: {
@@ -44,6 +45,7 @@ export function EditorTopBar(p: {
 }) {
   const s = saveText(p.status, p.saveError);
   const preview = p.tab === "preview";
+  const outside = p.tab === "publish" || p.tab === "analytics";
   const pane = (["edit", "logic", "theme", "languages"] as const).includes(p.tab as EditorPane) ? (p.tab as EditorPane) : "edit";
   return (
     <header data-slot="page-bar" aria-label={t("表单编辑器")} className="flex h-12 shrink-0 items-center gap-2 border-b border-divider bg-surface px-3">
@@ -54,7 +56,7 @@ export function EditorTopBar(p: {
       <h1 className="m-0 min-w-0 shrink truncate text-ui font-medium text-ink" title={p.name}>
         {p.name}
       </h1>
-      {p.showSave && (
+      {p.showSave && !outside && (
         <span
           role="status"
           data-save-status={p.status}
@@ -64,7 +66,20 @@ export function EditorTopBar(p: {
           {p.compact && s.tone === "ok" ? t("已保存") : s.text}
         </span>
       )}
-      {!preview && (
+      {outside && (
+        <div className="ml-2 shrink-0">
+          <Segmented
+            aria-label={t("发布与分析")}
+            value={p.tab as "publish" | "analytics"}
+            onChange={(v) => p.onTab(v)}
+            options={[
+              { value: "publish", label: t("form-tab::发布") },
+              { value: "analytics", label: t("form-tab::分析") },
+            ]}
+          />
+        </div>
+      )}
+      {!preview && !outside && (
         <div className="ml-2 shrink-0">
           <Segmented
             aria-label={t("编辑器页签")}
@@ -80,7 +95,13 @@ export function EditorTopBar(p: {
         </div>
       )}
       <div className="min-w-0 flex-1" />
-      {!preview && (
+      {outside && (
+        <Button variant="secondary" size="sm" onClick={() => p.onTab("edit")} data-editor-back-edit>
+          <PencilLine />
+          {t("回到编辑")}
+        </Button>
+      )}
+      {!preview && !outside && (
         <div className="flex shrink-0 items-center">
           <Button variant="ghost" size="icon-sm" aria-label={t("撤销（⌘Z）")} title={t("撤销（⌘Z）")} disabled={!p.canUndo} onClick={p.onUndo} data-editor-undo>
             <Undo2 />
@@ -90,11 +111,13 @@ export function EditorTopBar(p: {
           </Button>
         </div>
       )}
-      {p.locales.length > 1 && (
+      {p.locales.length > 1 && !outside && (
         <div className="shrink-0">
           <Segmented aria-label={t("预览与编辑的语言")} value={p.locale} onChange={p.onLocale} options={p.locales.map((l) => ({ value: l, label: p.compact ? l.slice(0, 2) : LOCALE_NAMES[l] }))} />
         </div>
       )}
+      {!outside && (
+        <>
       <Button variant={preview ? "primary" : "secondary"} size={p.compact ? "icon-sm" : "sm"} aria-label={preview ? t("回到编辑") : t("预览")} onClick={() => p.onTab(preview ? "edit" : "preview")} data-editor-preview>
         <Eye />
         {!p.compact && (preview ? t("回到编辑") : t("预览"))}
@@ -107,7 +130,18 @@ export function EditorTopBar(p: {
         <Download />
         {!p.compact && t("导出")}
       </Button>
-      {p.aiToggle && !preview && (
+          <Button variant="secondary" size={p.compact ? "icon-sm" : "sm"} aria-label={t("数据")} onClick={() => p.onTab("analytics")} data-editor-analytics>
+            <BarChart3 />
+            {!p.compact && t("数据")}
+          </Button>
+          {/* 主操作在窄时也留文字 */}
+          <Button size="sm" onClick={() => p.onTab("publish")} data-editor-publish>
+            <Send />
+            {t("发布…")}
+          </Button>
+        </>
+      )}
+      {p.aiToggle && !preview && !outside && (
         <Button variant={p.aiToggle.open ? "primary" : "secondary"} size="sm" aria-pressed={p.aiToggle.open} onClick={p.aiToggle.onToggle} data-editor-ai-toggle>
           <PanelRight />
           {t("AI")}

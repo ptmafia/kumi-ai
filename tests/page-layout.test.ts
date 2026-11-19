@@ -69,13 +69,13 @@ const ROUTES: Record<string, { layout: Layout; files?: Files; why?: string }> = 
   automations: { layout: "standard", files: { "src/features/automations/AutomationsPage.tsx": "standard" } },
   decisions: { layout: "standard", files: { "src/features/decisions/DecisionsPage.tsx": "standard" } },
   automation: { layout: "standard", files: { "src/features/automations/AutomationDetailPage.tsx": "standard" } },
-  // Kumi 自带模块：列表页是 ModuleListPage；表单的发布 / 分析页、落地页各页在接上之前是 RouteView 里的占位页（各模块接上时改成自己的归类）
+  // Kumi 自带模块：列表页是 ModuleListPage；表单的发布 / 分析页在编辑器顶栏下面；落地页各页在接上之前是 RouteView 里的占位页（各模块接上时改成自己的归类）
   forms: { layout: "wide", files: { "src/features/modules/ModuleListPage.tsx": "wide" } },
   formNew: { layout: "standard", files: { "src/features/forms/FormNewPage.tsx": "standard" } },
   formEdit: {
     layout: "full",
     files: { "src/features/forms/editor/EditorTopBar.tsx": "full" },
-    why: "表单编辑器是三栏工作区（左题目与设置、中间填写端预览、右 AI 会话），顶栏管整个工作区；发布 / 分析页接上之前是 RouteView 的占位",
+    why: "表单编辑器是三栏工作区（左题目与设置、中间填写端预览、右 AI 会话），顶栏管整个工作区；发布 / 分析页在同一个顶栏下面，正文自带居中列（max-w 1040 / 1200）",
   },
   landingPages: { layout: "wide", files: { "src/app/RouteView.tsx": "wide" } },
   landingPageNew: { layout: "wide", files: { "src/app/RouteView.tsx": "wide" } },

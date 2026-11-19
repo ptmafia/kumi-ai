@@ -31,6 +31,7 @@ import { SyncCardView } from "./bodies/SyncCard";
 import type { SyncCardData } from "../../../shared/ontology/sync-card";
 import type { UiConfigCardData } from "../../../shared/ui-config.ts";
 import { LearnPreview } from "@/features/learn/LearnCard";
+import { ModulePublishPreview, type ModulePublishPreviewData } from "@/features/modules/ModulePublishPreview";
 import type { LearnCardData } from "../../../shared/learn.ts";
 
 /** 影响面的一项：数量、金额、比例、时间按界面语言格式化；查数失败写「没能取到」 */
@@ -80,6 +81,8 @@ export function PreviewPanel(p: { preview: PreviewView; args: Record<string, unk
   if (p.preview.component === "ontology_sync") return <SyncCardView data={p.preview.data as unknown as SyncCardData} />;
   // 学一下（save_learnings）：学到的 N 条，勾选直接改参数 skip（src/features/learn/LearnCard.tsx）
   if (p.preview.component === "learn") return <LearnPreview data={p.preview.data as unknown as LearnCardData} args={p.args} onArgs={p.editing ? p.onArgs : () => {}} />;
+  // 发布 / 暂停 / 恢复表单或落地页（module_publish，设计 §14-1）：地址、这次的改动、挡着发布的问题
+  if (p.preview.component === "module_publish") return <ModulePublishPreview data={p.preview.data as unknown as ModulePublishPreviewData} />;
   return <ChannelPreview {...p} preview={p.preview as PreviewView & { component: PreviewComponent }} />;
 }
 

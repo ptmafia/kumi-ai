@@ -8,7 +8,7 @@ import { t } from "@/lib/i18n";
 import type { FormStatus, FormSummary } from "../../../shared/forms/api.ts";
 import type { ModuleListRow } from "./ModuleListPage";
 
-const FORM_STATUS: Record<FormStatus, { label: () => string; tone: Tone }> = {
+export const FORM_STATUS: Record<FormStatus, { label: () => string; tone: Tone }> = {
   draft: { label: () => t("form-status::草稿"), tone: "neutral" },
   collecting: { label: () => t("form-status::收集中"), tone: "ok" },
   paused: { label: () => t("form-status::已暂停"), tone: "warn" },

@@ -393,7 +393,10 @@ export async function listVersions(ctx: Context, id: string): Promise<FormVersio
     .groupBy("r.version")
     .getRawMany<{ version: string | number; n: string | number }>();
   const counts = new Map(grouped.map((g) => [Number(g.version), Number(g.n)]));
-  return versions.map((v) => ({ version: v.version, publishedAt: v.publishedAt, publishedBy: v.publishedBy, note: v.note, responses: counts.get(v.version) ?? 0 }));
+  // 发布人写名字（账号已删时为空，界面写「已删除的成员」）
+  const ids = [...new Set(versions.map((v) => v.publishedBy).filter(Boolean))];
+  const names = new Map(ids.length ? (await repo(Users).find({ where: { id: In(ids) }, select: { id: true, name: true } })).map((u) => [u.id, u.name]) : []);
+  return versions.map((v) => ({ version: v.version, publishedAt: v.publishedAt, publishedBy: names.get(v.publishedBy) ?? "", note: v.note, responses: counts.get(v.version) ?? 0 }));
 }
 
 async function versionDef(row: FormRow, version: number): Promise<FormDef> {

@@ -30286,6 +30286,13 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 
 ======================================================================
+qrcode-generator 2.0.4
+License metadata: MIT
+Author: Kazuhiko Arase
+Repository: https://github.com/kazuhikoarase/qrcode-generator.git
+(no license file in the package; see the license metadata above)
+
+======================================================================
 qs 6.16.0
 License metadata: BSD-3-Clause
 LICENSE.md

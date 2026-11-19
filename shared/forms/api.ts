@@ -97,6 +97,7 @@ export interface SaveDraftBody {
 export interface FormVersionInfo {
     version: number;
     publishedAt: number;
+    /** 发布人的名字（账号已删时为空） */
     publishedBy: string;
     note: string | null;
     /** 用这个版本提交的完成答卷数 */

@@ -24,13 +24,18 @@ import { VersionsDialog } from "./VersionsDialog";
 import { ExportDialog } from "./ExportDialog";
 import { LogicMapContext, type LogicMapState, type MapSelection } from "../logicmap/selection";
 import { MapSidePanel } from "../logicmap/SidePanel";
+import { getForm } from "../api";
+import { PublishPage } from "../publish/PublishPage";
+
+/** 分析页按需加载（图表、报告只在打开分析时才下载） */
+const AnalyticsPage = lazy(() => import("../analytics/AnalyticsPage").then((m) => ({ default: m.AnalyticsPage })));
 
 /** 逻辑图按需加载：@xyflow/react 只在打开逻辑图时才下载 */
 const LogicMapCanvas = lazy(() => import("../logicmap/LogicMapCanvas"));
 
 /** 编辑器宽度的两个分界：窄于 WIDE 时 AI 面板改成盖在预览上的抽屉；窄于 COMPACT 时顶栏按钮只留图标 */
 const WIDE = 1180;
-const COMPACT = 900;
+const COMPACT = 1100;
 
 /** 按选中项决定预览跳到哪：题目描边，说明 / 步骤跳到那一步，结束页、开始页直接显示 */
 function previewTarget(form: NonNullable<ReturnType<typeof useFormEditor>["value"]>, sel: Selection): PreviewTarget {
@@ -50,7 +55,7 @@ function previewTarget(form: NonNullable<ReturnType<typeof useFormEditor>["value
  * 左：编辑（题目树 + 选中项属性）/ 逻辑 / 外观 / 语言；中：填写端真实渲染的预览（点题目即选中）；右：这份表单的 AI 会话。
  * 草稿自动保存、⌘Z 撤销（含 AI 应用的那一步）；AI 一轮进行中编辑器只读（面板里能停止）；别处改过（409）提示重新载入。
  */
-export function FormEditorPage({ id, tab = "edit", data, refresh }: { id: string; tab?: FormTab; data: Bootstrap; refresh: () => Promise<void> }) {
+export function FormEditorPage({ id, tab = "edit", section, data, refresh }: { id: string; tab?: FormTab; section?: string; data: Bootstrap; refresh: () => Promise<void> }) {
   const editor = useFormEditor(id, data.workspace.role);
   const form = editor.value;
   const [selection, setSelection] = useState<Selection>(null);
@@ -69,7 +74,7 @@ export function FormEditorPage({ id, tab = "edit", data, refresh }: { id: string
     const ro = new ResizeObserver(() => setWidth(el.clientWidth));
     ro.observe(el);
     return () => ro.disconnect();
-  }, [form === null]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [form === null, tab === "publish" || tab === "analytics"]); // eslint-disable-line react-hooks/exhaustive-deps
   const wide = width >= WIDE;
   const compact = width < COMPACT;
 
@@ -87,11 +92,24 @@ export function FormEditorPage({ id, tab = "edit", data, refresh }: { id: string
 
   const target = useMemo(() => (form ? previewTarget(form, selection) : null), [selection?.kind, selection?.id, form === null]); // eslint-disable-line react-hooks/exhaustive-deps
   const tree = useMemo(() => (form ? questionTree(form, editor.locale) : null), [form, editor.locale]);
-  const setTab = useCallback((next: FormTab) => replaceRoute({ name: "formEdit", id, ...(next === "edit" ? {} : { tab: next }) }), [id]);
+  // 进出发布 / 分析页记进浏览器历史（返回键回到原处）；编辑器里几个页签之间切换只替换地址
+  const setTab = useCallback(
+    (next: FormTab) => {
+      const to = { name: "formEdit" as const, id, ...(next === "edit" ? {} : { tab: next }) };
+      const away = (x: FormTab) => x === "publish" || x === "analytics";
+      if (away(next) !== away(tab)) go(to);
+      else replaceRoute(to);
+    },
+    [id, tab],
+  );
 
   // ⌘Z / ⇧⌘Z：编辑器自己的撤销栈（AI 面板输入框里照常是输入框自己的撤销）
   const { undo, redo } = editor;
+  const away = tab === "publish" || tab === "analytics";
+  const { setRecord } = editor;
+  const reloadRecord = useCallback(async () => setRecord(await getForm(id)), [id, setRecord]);
   useEffect(() => {
+    if (away) return;
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "z" || e.altKey) return;
       const el = e.target as HTMLElement | null;
@@ -101,7 +119,7 @@ export function FormEditorPage({ id, tab = "edit", data, refresh }: { id: string
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [undo, redo]);
+  }, [undo, redo, away]);
 
   if (editor.loadError)
     return (
@@ -122,6 +140,53 @@ export function FormEditorPage({ id, tab = "edit", data, refresh }: { id: string
     );
 
   const record = editor.record;
+  if (away) {
+    return (
+      <div ref={root} data-form-editor={id} className="relative flex min-h-0 flex-1 flex-col">
+        <EditorTopBar
+          name={record.name}
+          tab={tab}
+          onTab={setTab}
+          status={editor.draft.status}
+          saveError={editor.draft.error}
+          showSave={false}
+          locales={form.locales}
+          locale={editor.locale}
+          onLocale={(l) => editor.setEditLocale(l)}
+          canUndo={false}
+          canRedo={false}
+          onUndo={() => {}}
+          onRedo={() => {}}
+          onVersions={() => setVersionsOpen(true)}
+          onExport={() => setExportOpen(true)}
+          onBack={() => go({ name: "forms" })}
+          compact={compact}
+        />
+        {tab === "publish" ? (
+          <PublishPage
+            record={record}
+            def={form}
+            canEdit={editor.canEdit}
+            section={section}
+            flush={editor.draft.flush}
+            refresh={reloadRecord}
+            onRecord={editor.setRecord}
+            onDraftReplaced={editor.reload}
+          />
+        ) : (
+          <Suspense
+            fallback={
+              <div className="flex min-h-0 flex-1 items-center justify-center">
+                <Spinner label={t("正在加载…")} />
+              </div>
+            }
+          >
+            <AnalyticsPage record={record} def={form} canEdit={editor.canEdit} tab={section} />
+          </Suspense>
+        )}
+      </div>
+    );
+  }
   const preview = tab === "preview";
   const pane = tab === "logic" || tab === "theme" || tab === "languages" ? tab : "edit";
   const showMap = mapOpen && pane === "logic" && !preview;

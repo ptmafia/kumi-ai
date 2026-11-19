@@ -83,5 +83,7 @@ export async function clientFileData(ctx: Context, old: { id: string; kind: stri
   const meta = current && sha === current.sha ? current : sha ? (await historyShas(ctx.workspaceId, old!.id)).get(sha) : undefined;
   if (!meta) fail(400, "文件内容只能换成这个资产已有的版本", undefined, { code: "file_sha_not_in_history" });
   const { entries: _drop, ...rest } = input ?? {};
-  return { ...rest, sha, size: meta.size, mimeType: meta.mimeType, ...(Array.isArray(meta.entries) ? { entries: meta.entries } : {}) };
+  // 图片附加属性（宽高、替代文字、来源）：没交就沿用当前的（通用接口改名字、描述时不丢）
+  const image = rest.image === undefined ? current?.image : rest.image;
+  return { ...rest, sha, size: meta.size, mimeType: meta.mimeType, ...(Array.isArray(meta.entries) ? { entries: meta.entries } : {}), ...(image ? { image } : {}) };
 }

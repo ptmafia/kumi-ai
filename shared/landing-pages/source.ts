@@ -2,8 +2,7 @@
  * 落地页 v4 源的共用小件（服务端 server/landing-pages 与编辑器 src/features/landing-pages 共用；设计 docs/superpowers/specs/2026-11-18-official-modules-design.md §8）。
  *
  * - 空白页骨架照 frontend-base apps/x/src/views/landing-pages/v4/source/blankV4Html.ts：lpx-format=4 标记、@theme 块、root 节点，body 里带一个默认区块。
- * - 图片：编辑器与草稿里用 Kumi 同源地址 `/api/landing-pages/<页面>/media/<sha256>.<扩展名>`（登录可见）；
- *   发布时成品里的这些地址改写成相对路径 `img/<sha256>.<扩展名>`，图片随页面一起发出（rewriteMediaForPublish）。
+ * - 图片是 file 资产，地址与页面无关、规则在 shared/images.ts（imageUrl、imageRefsIn、rewriteImagesForPublish）。
  */
 
 /** 与 lp-editor `freshPtId` 同格式：`pt-` + 8 位 `[a-z0-9]`。taken 里是文档里已占的 id，生成的会加进去 */
@@ -42,33 +41,6 @@ export function blankV4Html(lang?: string): string {
 }
 
 export const BLANK_V4_HTML = blankV4Html();
-
-// ── 图片 ───────────────────────────────────────────────────────────────
-
-/** 落地页能用的图片类型 → 扩展名（SVG 不收：能带脚本） */
-export const MEDIA_EXT: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp" };
-export const MEDIA_MIME: Record<string, string> = Object.fromEntries(Object.entries(MEDIA_EXT).map(([m, e]) => [e, m]));
-/** 媒体文件名：<sha256>.<扩展名> */
-// i18n-ignore：结构 · 文件名格式（与语言无关）；没命中就不是媒体文件（404）
-export const MEDIA_FILE_RE = /^([a-f0-9]{64})\.(png|jpg|gif|webp)$/;
-
-export const mediaUrlFor = (pageId: string, sha: string, ext: string) => `/api/landing-pages/${encodeURIComponent(pageId)}/media/${sha}.${ext}`;
-
-const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-/** 源里出现的这份页面的媒体地址（可以带 Kumi 的协议与主机前缀）；去重 */
-export function mediaRefsIn(html: string, pageId: string): { sha: string; ext: string }[] {
-  const re = new RegExp(`(?:https?://[^\\s"'()<>]*?)?/api/landing-pages/${escapeRe(encodeURIComponent(pageId))}/media/([a-f0-9]{64})\\.(png|jpg|gif|webp)`, "g");
-  const seen = new Map<string, { sha: string; ext: string }>();
-  for (const m of html.matchAll(re)) seen.set(`${m[1]}.${m[2]}`, { sha: m[1]!, ext: m[2]! });
-  return [...seen.values()];
-}
-
-/** 发布：成品里这份页面的媒体地址改写成相对路径 img/<sha>.<ext>（与 index.html 同一目录发出） */
-export function rewriteMediaForPublish(html: string, pageId: string): string {
-  const re = new RegExp(`(?:https?://[^\\s"'()<>]*?)?/api/landing-pages/${escapeRe(encodeURIComponent(pageId))}/media/([a-f0-9]{64}\\.(?:png|jpg|gif|webp))`, "g");
-  return html.replace(re, "img/$1");
-}
 
 // ── 地址 ───────────────────────────────────────────────────────────────
 

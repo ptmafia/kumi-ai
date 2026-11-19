@@ -12,7 +12,7 @@ import { In } from "typeorm";
 import { readStoredBytes } from "../engine/assets.ts";
 import { createAsset } from "../assets/repo.ts";
 import { fail, requireEdit, type Context } from "../store";
-import { MEDIA_MIME, mediaRefsIn } from "../../shared/landing-pages/source.ts";
+import { IMAGE_MIME, imageRefsIn } from "../../shared/images.ts";
 import type { LandingPageStats as Stats, LandingPageStatsDay } from "../../shared/landing-pages/api.ts";
 import { compilePage, compileFor, mediaShasOf } from "./compile.ts";
 import { asUser, issuesOf, loadPage, versionRow } from "./service.ts";
@@ -62,7 +62,7 @@ export async function copyToAssets(ctx: Context, id: string, version: number | n
   if (!d.document) notCompiled();
   let html = d.document;
   const have = await mediaShasOf(ctx.workspaceId, d.pageId);
-  const refs = mediaRefsIn(html, d.pageId).filter((r) => have.has(r.sha));
+  const refs = imageRefsIn(html).filter((r) => have.has(r.sha));
   const data = new Map<string, string>();
   let total = 0;
   for (const r of refs) {
@@ -70,10 +70,10 @@ export async function copyToAssets(ctx: Context, id: string, version: number | n
     if (!bytes) continue;
     total += bytes.byteLength;
     if (total > INLINE_MAX) break;
-    data.set(`${r.sha}.${r.ext}`, `data:${MEDIA_MIME[r.ext]};base64,${bytes.toString("base64")}`);
+    data.set(`${r.sha}.${r.ext}`, `data:${IMAGE_MIME[r.ext]};base64,${bytes.toString("base64")}`);
   }
-  // i18n-ignore：结构 · 这份页面的媒体地址（与语言无关）；没命中就保留原地址
-  html = html.replace(/(?:https?:\/\/[^\s"'()<>]*?)?\/api\/landing-pages\/[^/"'\s]+\/media\/([a-f0-9]{64}\.(?:png|jpg|gif|webp))/g, (m, file: string) => data.get(file) ?? m);
+  // i18n-ignore：结构 · 图片资产地址（与语言无关）；没命中就保留原地址
+  html = html.replace(/(?:https?:\/\/[^\s"'()<>]*?)?\/api\/files\/[A-Za-z0-9_-]{1,80}\/([a-f0-9]{64}\.(?:png|jpg|gif|webp|avif))/g, (m, file: string) => data.get(file) ?? m);
   const a = await createAsset(asUser(ctx), "page", d.name.slice(0, 120), { content: html, agentId: "", sessionId: "" });
   return { id: a.id };
 }

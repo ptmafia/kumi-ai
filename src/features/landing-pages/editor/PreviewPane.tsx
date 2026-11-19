@@ -8,18 +8,18 @@ import { Spinner } from "@/components/ui/spinner";
 import { t } from "@/lib/i18n";
 
 /**
- * 预览里的图片：成品里是 Kumi 同源地址（/api/landing-pages/:id/media/…，登录可见），而预览跑在不透明源的沙箱里（AssetFrame）拿不到登录态，
+ * 预览里的图片：成品里是图片资产地址（/api/files/<图片>/<sha>.<ext>，登录可见），而预览跑在不透明源的沙箱里（AssetFrame）拿不到登录态，
  * 这里先用登录态取回来换成 data: 地址（每张最多 6MB，取不到的原样留着）。
  */
-export async function inlineMedia(html: string, pageId: string): Promise<string> {
+export async function inlineMedia(html: string): Promise<string> {
   // 成品里可能是绝对地址（带本站域名），也可能是相对地址：一起换掉
-  const re = new RegExp(`(?:https?://[^\\s"'()<>]*?)?/api/landing-pages/${pageId.replace(/[^A-Za-z0-9_-]/g, "")}/media/([A-Za-z0-9._-]+)`, "g"); // i18n-ignore：结构——匹配媒体地址；没命中就留原地址，预览里那张图显示不出来
+  const re = /(?:https?:\/\/[^\s"'()<>]*?)?\/api\/files\/([A-Za-z0-9_-]{1,80}\/[a-f0-9]{64}\.(?:png|jpg|gif|webp|avif))/g; // i18n-ignore：结构——匹配图片资产地址；没命中就留原地址，预览里那张图显示不出来
   const files = [...new Set([...html.matchAll(re)].map((m) => m[1]!))];
   const map = new Map<string, string>();
   await Promise.all(
     files.map(async (f) => {
       try {
-        const r = await apiFetch(`/landing-pages/${encodeURIComponent(pageId)}/media/${encodeURIComponent(f)}`);
+        const r = await apiFetch(`/files/${f}`);
         if (!r.ok) return;
         const blob = await r.blob();
         if (blob.size > 6 * 1024 * 1024) return;
@@ -53,7 +53,7 @@ export function PreviewPane({ handle, pageId }: { handle: LpEditorHandle; pageId
     let alive = true;
     handle
       .export()
-      .then((r) => inlineMedia(r.document, pageId))
+      .then((r) => inlineMedia(r.document))
       .then((h) => alive && setHtml(h))
       .catch((e) => alive && setError((e as Error).message));
     return () => {

@@ -50,7 +50,7 @@ export type NotificationRow = { id: string; workspaceId: string; userId: string;
 /** 配置类明细（agent / skill / tool / mcp / provider / memory）：config JSON + 加密密钥 */
 export type ConfigDetailRow = { id: string; config: string; secret: string | null };
 export type PageDetailRow = { id: string; content: string; agentId: string; sessionId: string };
-export type FileDetailRow = { id: string; fileName: string; mimeType: string; size: number; sha: string; entries: string | null; agentId: string; sessionId: string };
+export type FileDetailRow = { id: string; fileName: string; mimeType: string; size: number; sha: string; entries: string | null; agentId: string; sessionId: string; /** 图片资产的附加属性 JSON（shared/images.ts ImageMeta；迁移 1758000080600）；不是图片为 null */ image?: string | null };
 export type AppDetailRow = { id: string; nameKey: string; scriptName: string; data: string };
 export type MessageDetailRow = { id: string; content: string; sessionId: string; entryId: string; agentId: string; card?: string | null };
 /** 团队应用模板（docs/superpowers/specs/2026-10-07-app-creation-design.md §5）：起步说明 + 源码快照 */
@@ -850,6 +850,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       entries: text({ nullable: true }),
       agentId: key({ nullable: false, length: 64 }),
       sessionId: key({ nullable: false, length: 64 }),
+      image: text({ nullable: true }),
     },
     indices: [{ name: "idx_asset_files_sha", columns: ["sha"] }],
   });

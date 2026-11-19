@@ -62,7 +62,7 @@ rev 跳号或应用被拒就整份重载。修订记在 `module_revisions`（每
 新建三条路进同一个编辑器：一句话（Agent 先出结构确认，再逐块生成）、照 Figma 还原、空白页。
 
 - **成品一律服务端编译**（lp-editor-core + jsdom 的 `exportDocument`，启动后第一次用到时跑包内 golden 自检，不一致 503 `lp_core_mismatch`）；版本只在「存为版本」与发布时生成，留最近 50 个，发布过的不淘汰。
-- **图片**：上传、粘贴、Figma 导出、贴外链图片地址都先存进 `module_media`，编辑器里用同源地址 `/api/landing-pages/:id/media/<sha>.<ext>`（登录可见），发布时改写成 `img/<sha>.<ext>` 随页面发出。主应用 CSP 不放宽（画布是 srcdoc 帧，继承主应用的 img-src）。
+- **图片**：图片是 `file` 资产（`server/images/`，规则 `shared/images.ts`）。上传、粘贴、Figma 导出、贴外链图片地址都存成图片资产并登记为这份页面的引用（`module_media`：拥有资产 → 图片资产），编辑器里用与页面无关的地址 `/api/files/<图片资产>/<sha>.<ext>`（读权限 = 能看图片资产或任一引用它的资产），发布时缺 alt 的 `<img>` 用图片资产的替代文字补上、地址改写成 `img/<sha>.<ext>` 随页面发出。资产按人各一份：同一用户同一张图复用；用户传的归本人，自动入库的（外链下载、Figma、AI 生成、迁移）归页面所有者、来源记在 `origin`。服务端来源转 WebP（纯 wasm 的 `@jsquash/*`，长边 ≤ 4096；gif / webp / avif 原样）。新图片后台由 AI 看图写替代文字（`completeOnce` 带图片；模型不收图片时不写）。主应用 CSP 不放宽（画布是 srcdoc 帧，继承主应用的 img-src）。
 - **组件是资产**（设计 §16）：资产类型 `lp_component`，内容是 v4 库组件目录项（html / css / js / 设置项）。编辑器左栏「组件 → 把选中的保存到组件库」或 Agent 的 `lp_component_save` 存；
   别的页面从「组件 → 组件库」插入（源里只有壳，渲染时交付目录项）。引用记在 `landing_page_components`，组件详情显示「被哪些落地页使用」；
   编译成品时组件按当时内容展开（之后改组件不影响已发布页面，重新发布才更新）；引用了看不到或已删除的组件 `COMPONENT_MISSING` 阻止发布。

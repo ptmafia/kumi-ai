@@ -63,7 +63,7 @@ ptx 的说法在 Kumi 里对应成：
 |---|---|
 | BlockAsset 设计图、components / layers、viewport / anchor 坐标、JSON schema | 不输出这些：直接写 v4 区块（section › 容器 › 叶子），版式用 flex / grid 与 `md:` / `max-md:` |
 | `svg` / `iconRef` 装饰层（勋章、对话框、箭头、波浪线、星标…） | 内联 `<svg data-pt-type="media">`（颜色用 `currentColor` + `text-brand`），或 `data-pt-type="shape"` 画的色块 / 分隔线 |
-| image2 照片层（商品、场景、人物） | 用户给的图、Figma 导出的图（`/api/landing-pages/…/media/…`）；都没有时用占位：`data-pt-placeholder` + `data-pt-image-prompt`（写清画面）——**占位会阻止发布**，做完列给用户换 |
+| image2 照片层（商品、场景、人物） | 用户给的图、Figma 导出的图（`/api/files/…`）；都没有时用占位：`data-pt-placeholder` + `data-pt-image-prompt`（写清画面）——**占位会阻止发布**，做完列给用户换 |
 | 文字 layer 的 style（fontFamily / fontSize / color…） | `@theme` token + class（`font-serif text-display-1 font-bold text-brand`） |
 | BrandGene、designSpec.primaryColor | 本体里的品牌背景或用户给的；写进 `@theme` |
 | FAQ、倒计时、轮播、悬浮 CTA | 内置组件 `faq` / `countdown` / `carousel` / `sticky-cta`（`references/v4-format.md` §6） |

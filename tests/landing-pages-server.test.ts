@@ -158,8 +158,8 @@ test("publish to kumi hosting serves page and images", async () => {
   resetBeaconRateLimits();
   const p = await newPage("托管页");
   const img = await uploadPng(p.id);
-  assert.match(img.url, new RegExp(`^/api/landing-pages/${p.id}/media/[a-f0-9]{64}\\.png$`));
-  // 登录可见的同源地址
+  // 存成图片资产（上传的不在服务端转格式），地址与页面无关、登录可见
+  assert.match(img.url, /^\/api\/files\/artifact_[a-f0-9]{32}\/[a-f0-9]{64}\.png$/);
   const own = await fetch(app.base + img.url, { headers: { cookie: app.cookie, "x-workspace-id": ws } });
   assert.equal(own.status, 200);
   assert.equal(own.headers.get("content-type"), "image/png");
@@ -176,7 +176,7 @@ test("publish to kumi hosting serves page and images", async () => {
   const html = await page.text();
   assert.equal(page.status, 200, html);
   assert.ok(html.includes(`img/${img.sha}.png`), "图片改写成相对路径");
-  assert.ok(!html.includes("/api/landing-pages/" + p.id + "/media"), "不留登录才能看的地址");
+  assert.ok(!html.includes("/api/files/"), "不留登录才能看的地址");
   assert.ok(html.includes(`/api/public/landing-pages/${p.id}/events`), "注入了信标");
   assert.ok(html.includes("春季新品"));
   assert.equal(page.headers.get("x-robots-tag"), null, "发布的页面要被收录");
@@ -347,7 +347,8 @@ test("external images are stored and rewritten on save", async () => {
   try {
     const p = await newPage("外链图");
     const saved = await withContent(p, "https://img.example.test/a.png");
-    assert.match(saved.source, new RegExp(`/api/landing-pages/${p.id}/media/[a-f0-9]{64}\\.png`));
+    // 外链图存成图片资产（服务端转 WebP）
+    assert.match(saved.source, /\/api\/files\/artifact_[a-f0-9]{32}\/[a-f0-9]{64}\.webp/);
     assert.ok(!saved.source.includes("img.example.test"));
     assert.equal(await countRows("module_media", { ownerAssetId: p.id }), 1);
     // 取不到的保持原样，页面检查里提醒（不阻止发布）
@@ -372,11 +373,11 @@ test("external images are stored and rewritten on save", async () => {
     const s2body = { rev: s4.body.rev };
     // AI 改动里的外链图片：推给编辑器的 op 已经是同源地址
     const ai = await landingPageAdapter.applyChange(owner, p.id, s2body.rev, [{ op: "insert", parentId: p.container, index: 0, html: '<picture data-pt-type="media"><img src="https://img.example.test/a.png" alt=""></picture>' }], "加图");
-    assert.match((ai.event.ops as any[])[0].html, new RegExp(`/api/landing-pages/${p.id}/media/`));
+    assert.match((ai.event.ops as any[])[0].html, /\/api\/files\/artifact_/);
     // 编辑器里贴图片地址：POST …/media { url } 先下载存进媒体库，回同源地址；SVG / 取不到 / 不是 https 拒收
     const byUrl = await app.request(`/landing-pages/${p.id}/media`, "POST", { url: "https://img.example.test/a.png" });
     assert.equal(byUrl.status, 201);
-    assert.match(byUrl.body.url, new RegExp(`^/api/landing-pages/${p.id}/media/[a-f0-9]{64}\\.png$`));
+    assert.match(byUrl.body.url, /^\/api\/files\/artifact_[a-f0-9]{32}\/[a-f0-9]{64}\.webp$/);
     assert.equal((await app.request(`/landing-pages/${p.id}/media`, "POST", { url: "https://img.example.test/b.svg" })).status, 415);
     const miss = await app.request(`/landing-pages/${p.id}/media`, "POST", { url: "https://img.example.test/nope.png" });
     assert.equal(miss.status, 400);
@@ -402,7 +403,7 @@ test("svg uploads are rejected and media is served by stored type", async () => 
   }
   const img = await uploadPng(p.id);
   // 扩展名和存下的类型对不上：404
-  const wrong = await fetch(`${app.base}/api/landing-pages/${p.id}/media/${img.sha}.jpg`, { headers: { cookie: app.cookie, "x-workspace-id": ws } });
+  const wrong = await fetch(app.base + img.url.replace(/\.png$/, ".jpg"), { headers: { cookie: app.cookie, "x-workspace-id": ws } });
   assert.equal(wrong.status, 404);
   // 编辑器保存也拦可执行地址（夹了制表符、换行的也算）
   const r = applyOps(p.draft, [{ op: "insert", parentId: p.container, index: 0, html: '<a data-pt-type="button" href="#">x</a>' }]);

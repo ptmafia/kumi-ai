@@ -19,7 +19,8 @@ import { requestLocale } from "../locale.ts";
 import { pageThemeCss } from "../page-tokens.ts";
 import type { Context } from "../store";
 import { msg, translate } from "../../shared/i18n/index.ts";
-import { MEDIA_EXT, MEDIA_FILE_RE, SLUG_RE } from "../../shared/landing-pages/source.ts";
+import { SLUG_RE } from "../../shared/landing-pages/source.ts";
+import { IMAGE_EXT, IMAGE_FILE_RE } from "../../shared/images.ts";
 import { finalizeHtml } from "./compile.ts";
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -120,7 +121,7 @@ export async function handleHostedPage(req: IncomingMessage, res: ServerResponse
     if (!row || !v) return notFound(req, res);
     // 版本里存下的成品原样出（读的时候从不重编）
     if (!v.compiled) return notFound(req, res);
-    const html = finalizeHtml(v.compiled, row.id, base);
+    const html = finalizeHtml(v.compiled, row.id, base, await (await import("../images/service.ts")).altsOf(row.workspaceId, row.id));
     hit = { pageId: row.id, workspaceId: row.workspaceId, version: v.version, html, csp: pageCsp(html, new URL(base).origin), until: Date.now() + 60_000 };
     remember(key, hit);
   }
@@ -138,11 +139,11 @@ export async function handleHostedPage(req: IncomingMessage, res: ServerResponse
 
 /** GET /s/:slug/img/:file */
 export async function handleHostedImage(req: IncomingMessage, res: ServerResponse, slug: string, file: string): Promise<void> {
-  const m = MEDIA_FILE_RE.exec(file);
+  const m = IMAGE_FILE_RE.exec(file);
   const row = m ? await hostedRow(slug) : null;
   const found = row ? await repo(ModuleMedia).findOne({ where: { workspaceId: row.workspaceId, ownerAssetId: row.id, sha256: m![1]! } }) : null;
   // 扩展名要和存下的类型一致，按存下的类型回
-  const media = found && MEDIA_EXT[found.mime] === m![2] ? found : null;
+  const media = found && IMAGE_EXT[found.mime] === m![2] ? found : null;
   const bytes = media ? await readStoredBytes({ workspaceId: row!.workspaceId } as Context, media.sha256).catch(() => null) : null;
   if (!bytes) return notFound(req, res);
   res.removeHeader("X-Frame-Options");

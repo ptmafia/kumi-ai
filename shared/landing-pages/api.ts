@@ -16,8 +16,8 @@
  *   POST   /api/landing-pages/:id/publish            { version? } → { version, url, host }（不给 version = 把草稿存成新版本再发布）
  *   POST   /api/landing-pages/:id/unpublish          → LandingPageRecord
  *   POST   /api/landing-pages/:id/address            { slug } → LandingPageRecord（已发布时发到新地址、旧地址下线）
- *   POST   /api/landing-pages/:id/media              图片原始字节（Content-Type 是图片类型）、multipart（第一个文件）或 { dataUrl } → LandingPageMedia
- *   GET    /api/landing-pages/:id/media/:file        图片（登录、能查看这份页面）
+ *   POST   /api/landing-pages/:id/media              图片原始字节（Content-Type 是图片类型）、multipart（第一个文件）、{ dataUrl } 或 { url } → LandingPageMedia
+ *                                                    （存成图片资产并登记到这份页面名下；地址 /api/files/<图片资产>/<sha>.<ext>，见 shared/images.ts）
  *   GET    /api/landing-pages/:id/zip                → application/zip（index.html + img/*，自托管）
  *   POST   /api/landing-pages/:id/copy-to-assets     → { id }（成品复制成页面资产）
  *   GET    /api/landing-pages/:id/stats?from&to|days → LandingPageStats（YYYY-MM-DD，含首尾；days = 按工作空间时区的最近 N 天，含今天）
@@ -109,6 +109,8 @@ export interface LandingPageMedia {
   sha: string;
   mime: string;
   bytes: number;
+  /** 图片资产 id */
+  assetId: string;
 }
 
 export interface LandingPageStatsDay {

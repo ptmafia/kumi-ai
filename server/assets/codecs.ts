@@ -141,6 +141,7 @@ export function encodeDetail(kind: AssetKind, data: any): Record<string, unknown
         entries: data?.entries ? json(data.entries) : null,
         agentId: str(data?.agentId),
         sessionId: str(data?.sessionId),
+        image: data?.image && typeof data.image === "object" ? json(data.image) : null,
       };
     case "app": {
       // ownerId / visibility 是资产本身的属性（assets 表），不重复存
@@ -239,6 +240,7 @@ export function decodeDetail(kind: AssetKind, row: any, asset: { description: st
         size: num(row?.size),
         sha: str(row?.sha),
         ...(row?.entries ? { entries: parse(row.entries, []) } : {}),
+        ...(row?.image ? { image: parse(row.image, null) } : {}),
         description: asset.description,
         agentId: str(row?.agentId),
         sessionId: str(row?.sessionId),
@@ -351,7 +353,19 @@ export function summarize(kind: AssetKind, data: any): Record<string, unknown> {
     case "page":
       return { format: "html", agentId: str(data?.agentId), sessionId: str(data?.sessionId) };
     case "file":
-      return { format: "file", fileName: str(data?.fileName), mimeType: str(data?.mimeType), size: num(data?.size), agentId: str(data?.agentId), sessionId: str(data?.sessionId), entryCount: Array.isArray(data?.entries) ? data.entries.length : 0 };
+      return {
+        format: "file",
+        fileName: str(data?.fileName),
+        mimeType: str(data?.mimeType),
+        size: num(data?.size),
+        agentId: str(data?.agentId),
+        sessionId: str(data?.sessionId),
+        entryCount: Array.isArray(data?.entries) ? data.entries.length : 0,
+        // 图片资产（shared/images.ts ImageMeta）：宽高、替代文字、标签、来源进列表冗余（资产库图片视图不读明细）
+        ...(data?.image && typeof data.image === "object"
+          ? { width: num(data.image.width), height: num(data.image.height), alt: str(data.image.alt), tags: Array.isArray(data.image.tags) ? data.image.tags.map(String) : [], origin: str(data.image.origin) }
+          : {}),
+      };
     case "app":
       return {
         format: "app",

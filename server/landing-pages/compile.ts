@@ -4,19 +4,20 @@
  *
  * - compileSource：源 → 单文件成品（document，图片仍是 Kumi 同源地址，不含信标）+ core 的校验条目。版本表 compiled 存的就是它。
  *   引用的组件（components.ts）按调用者可见、现在的内容展开进成品；缺的组件、没发布的 Kumi 表单阻止发布。compileFor = 按 ctx 取好组件再编译。
- * - finalizeHtml：成品 → 对外的 index.html（图片改成相对路径 img/<sha>.<ext>，</head> 前注入数据信标）。只在发布产物里，不进源。
+ * - finalizeHtml：成品 → 对外的 index.html（缺 alt 的图片用图片资产的替代文字补上、图片改成相对路径 img/<sha>.<ext>，</head> 前注入数据信标）。只在发布产物里，不进源。
  * - pageIssues：Kumi 自己的检查——源里引用的图片在媒体库里找不到（阻止发布）、外链图片没能存进 Kumi（提醒）。
  * - compilePage：以上合起来，外加 files（/index.html 与 /img/*），边缘发布、Kumi 托管、ZIP 都用它。
  * 阻止项 = core 的 PUBLISH_BLOCKING_RULES（逐条 blocking）+ MEDIA_MISSING + COMPILE_FAILED。
  */
 import { COMPILER_VERSION, compile as twCompile, themeOf } from "@ptengine/lp-editor-core";
 import { repo } from "../db/data-source.ts";
-import { LandingPages, ModuleMedia } from "../db/entities.ts";
+import { LandingPages, LandingPageVersions } from "../db/entities.ts";
 import { readStoredBytes } from "../engine/assets.ts";
 import { publicBaseUrl } from "../oauth.ts";
 import type { Context } from "../store";
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
-import { mediaRefsIn, rewriteMediaForPublish } from "../../shared/landing-pages/source.ts";
+import { fillImageAlts, imageRefsIn, rewriteImagesForPublish } from "../../shared/images.ts";
+import { altsOf, referencedShas, syncReferences } from "../images/service.ts";
 import type { LandingPageCheck, LandingPageIssue } from "../../shared/landing-pages/api.ts";
 import { core, requireGolden } from "./core.ts";
 import { componentDeps, componentIssues, prepareForms, type ComponentDeps } from "./components.ts";
@@ -62,19 +63,25 @@ export async function compileFor(ctx: Context, source: string): Promise<Compiled
   return compileSource(source, await componentDeps(ctx, source));
 }
 
-/** 这份页面在媒体库里有的图片 sha */
-export async function mediaShasOf(workspaceId: string, pageId: string): Promise<Set<string>> {
-  const rows = await repo(ModuleMedia).find({ where: { workspaceId, ownerAssetId: pageId }, select: { id: true, sha256: true } });
-  return new Set(rows.map((r) => r.sha256));
+/** 这份页面登记引用的图片 sha（module_media） */
+export const mediaShasOf = (workspaceId: string, pageId: string): Promise<Set<string>> => referencedShas(workspaceId, pageId);
+
+/** 这份页面各版本里用到的图片 sha（重算引用时不删：托管、回滚、下载 ZIP 要用） */
+export async function versionImageShas(workspaceId: string, pageId: string): Promise<Set<string>> {
+  const rows = await repo(LandingPageVersions).find({ where: { workspaceId, pageId }, select: { pageId: true, version: true, source: true } });
+  return new Set(rows.flatMap((r) => imageRefsIn(r.source).map((x) => x.sha)));
 }
+
+/** 按源重算这份页面引用的图片（保存草稿、AI 改动、恢复、存版本时） */
+export const syncPageImages = (ctx: Context, pageId: string, source: string) => syncReferences(ctx, pageId, source, { keep: () => versionImageShas(ctx.workspaceId, pageId) });
 
 // i18n-ignore：结构 · 图片地址属性里的 https 外链（与语言无关）；没命中就是没有外链图片
 const EXTERNAL_IMG = /<(?:img|source|video)\b[^>]*?\s(?:src|srcset|poster)="(https:\/\/[^"]+)"/gi;
 
 /** Kumi 自己的检查：引用的图片找不到（阻止发布）、外链图片（提醒：发布后仍从原地址加载） */
-export function pageIssues(source: string, pageId: string, have: Set<string>): LandingPageIssue[] {
+export function pageIssues(source: string, have: Set<string>): LandingPageIssue[] {
   const out: LandingPageIssue[] = [];
-  for (const r of mediaRefsIn(source, pageId)) if (!have.has(r.sha)) out.push({ rule: "MEDIA_MISSING", params: { file: `${r.sha}.${r.ext}` }, blocking: true, severity: "error" });
+  for (const r of imageRefsIn(source)) if (!have.has(r.sha)) out.push({ rule: "MEDIA_MISSING", params: { file: `${r.sha}.${r.ext}` }, blocking: true, severity: "error" });
   const seen = new Set<string>();
   for (const m of source.matchAll(EXTERNAL_IMG)) {
     const url = m[1]!.split(/\s+/)[0]!;
@@ -164,9 +171,9 @@ export function animationRuntime(): string {
   );
 }
 
-/** 成品 → 对外的 index.html：图片改成相对路径、用到动效时补动效样式与触发脚本、注入信标 */
-export function finalizeHtml(document: string, pageId: string, base: string): string {
-  const html = rewriteMediaForPublish(document, pageId);
+/** 成品 → 对外的 index.html：缺 alt 的图片补替代文字（alts 按 sha，altsOf）、图片改成相对路径、用到动效时补动效样式与触发脚本、注入信标 */
+export function finalizeHtml(document: string, pageId: string, base: string, alts: ReadonlyMap<string, string> = new Map()): string {
+  const html = rewriteImagesForPublish(fillImageAlts(document, alts));
   const anim = ANIMATED.test(html) ? `<style>${twCompile.ANIMATION_CSS}</style><script>${animationRuntime()}</script>` : "";
   const tag = `${anim}<script>${beaconScript(beaconUrl(base, pageId))}</script>`;
   const at = html.search(/<\/head>/i);
@@ -178,7 +185,7 @@ export async function mediaFiles(workspaceId: string, pageId: string, document: 
   const have = await mediaShasOf(workspaceId, pageId);
   const files: Record<string, Uint8Array> = {};
   const ctx = { workspaceId, userId: "", role: "owner" } as Context;
-  for (const r of mediaRefsIn(document, pageId)) {
+  for (const r of imageRefsIn(document)) {
     if (!have.has(r.sha)) continue;
     const bytes = await readStoredBytes(ctx, r.sha).catch(() => null);
     if (bytes) files[`/img/${r.sha}.${r.ext}`] = new Uint8Array(bytes);
@@ -193,9 +200,9 @@ export async function compilePage(source: string, pageId: string, o: { base?: st
   const page = await repo(LandingPages).findOne({ where: { id: pageId }, select: { id: true, workspaceId: true } });
   const workspaceId = page?.workspaceId ?? "";
   const c = { document: o.document, issues: o.issues };
-  const issues = [...c.issues.filter((i) => i.rule !== "MEDIA_MISSING" && i.rule !== "IMAGE_EXTERNAL"), ...pageIssues(source, pageId, await mediaShasOf(workspaceId, pageId))];
+  const issues = [...c.issues.filter((i) => i.rule !== "MEDIA_MISSING" && i.rule !== "IMAGE_EXTERNAL"), ...pageIssues(source, await mediaShasOf(workspaceId, pageId))];
   const blocking = blockingRules(issues);
   if (!c.document) return { html: "", files: {}, issues, blocking, document: "" };
-  const html = finalizeHtml(c.document, pageId, o.base ?? publicBaseUrl());
+  const html = finalizeHtml(c.document, pageId, o.base ?? publicBaseUrl(), await altsOf(workspaceId, pageId));
   return { html, files: { "/index.html": new TextEncoder().encode(html), ...(await mediaFiles(workspaceId, pageId, c.document)) }, issues, blocking, document: c.document };
 }

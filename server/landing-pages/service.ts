@@ -26,7 +26,7 @@ import { blankV4Html, edgeScriptName, kumiHostedUrl } from "../../shared/landing
 import type { LandingPageCheck, LandingPageHost, LandingPageIssue, LandingPageRecord, LandingPageSettings, LandingPageSummary, LandingPageVersionInfo } from "../../shared/landing-pages/api.ts";
 import { core } from "./core.ts";
 import { execUrlInTree, fatalIssues } from "./ops.ts";
-import { blockingRules, checkOf, COMPILER_VERSION, compileFor, mediaShasOf, pageIssues, trackName, type CompiledSource } from "./compile.ts";
+import { blockingRules, checkOf, COMPILER_VERSION, compileFor, mediaShasOf, pageIssues, syncPageImages, trackName, type CompiledSource } from "./compile.ts";
 
 export const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
 
@@ -187,11 +187,14 @@ export async function createPage(ctx: Context, input: { name: string; source?: u
   const source = checkedSource(input.source === undefined || input.source === null || input.source === "" ? blankV4Html(input.lang) : input.source);
   for (let attempt = 0; ; attempt++) {
     try {
-      return await transaction(async () => {
+      const r = await transaction(async () => {
         const a = await createAsset(asUser(ctx), "landing_page", name, null);
         await repo(LandingPages).insert({ id: a.id, workspaceId: ctx.workspaceId, draft: source, draftRev: 1, slug: randomSlug(), publishedVersion: null, publishedUrl: null, host: "", settings: JSON.stringify(normalizeSettings({})), updatedAt: now() });
         return { id: a.id, rev: 1 };
       });
+      // 带着源新建（复制、从企划做成页面）：源里的图片资产登记成这份页面的引用
+      if (source.includes("/api/files/")) await syncPageImages(ctx, r.id, source);
+      return r;
     } catch (e) {
       // 随机地址撞上了已有的（概率极低）：换一个再建
       if (attempt < 3 && isUniqueViolation(e)) continue;
@@ -217,6 +220,8 @@ export async function writeDraft(ctx: Context, id: string, baseRev: number, sour
   }
   // 引用了哪些组件 / 表单（组件详情的「被哪些落地页使用」）；失败只记日志，草稿已经存好
   await (await import("./components.ts")).recomputeUsage(ctx.workspaceId, id).catch((e) => console.warn("[landing-pages] 重算组件引用失败：" + (e instanceof Error ? e.message : String(e))));
+  // 引用了哪些图片资产（module_media；图片的读权限、发布带上的图、资产库「被谁用着」）；失败只记日志，页面检查会报找不到的图
+  await syncPageImages(ctx, id, source).catch((e) => console.warn("[landing-pages] 重算图片引用失败：" + (e instanceof Error ? e.message : String(e))));
   return baseRev + 1;
 }
 
@@ -247,7 +252,7 @@ export async function updateSettings(ctx: Context, id: string, patch: Partial<La
 export async function checkPage(ctx: Context, id: string, ui: Locale): Promise<LandingPageCheck> {
   const { row } = await loadPage(ctx, id);
   const c = await compileFor(ctx, row.draft);
-  return checkOf(row.draftRev, [...c.issues, ...pageIssues(row.draft, row.id, await mediaShasOf(ctx.workspaceId, row.id))], ui);
+  return checkOf(row.draftRev, [...c.issues, ...pageIssues(row.draft, await mediaShasOf(ctx.workspaceId, row.id))], ui);
 }
 
 // ── 版本 ───────────────────────────────────────────────────────────────
@@ -264,7 +269,8 @@ export const issuesOf = (v: Pick<LandingPageVersionRow, "issues">): LandingPageI
 /** 把一份源存成新版本（服务端编译成品）；返回版本行。并发时版本号撞上就再取一次 */
 export async function createVersion(ctx: Context, row: LandingPageRow, source: string, note: string | null, pre?: CompiledSource): Promise<LandingPageVersionRow> {
   const c = pre ?? (await compileFor(ctx, source));
-  const issues = [...c.issues, ...pageIssues(source, row.id, await mediaShasOf(ctx.workspaceId, row.id))];
+  await syncPageImages(ctx, row.id, source);
+  const issues = [...c.issues, ...pageIssues(source, await mediaShasOf(ctx.workspaceId, row.id))];
   for (let attempt = 0; ; attempt++) {
     const last = await repo(LandingPageVersions).findOne({ where: { pageId: row.id }, select: { pageId: true, version: true }, order: { version: "DESC" } });
     const v: LandingPageVersionRow = {

@@ -144,7 +144,7 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
       return { url: planned.url, summary: [hostLine, translate(ui, msg("重新发布最近一次发布的版本"))], blocking: [] };
     }
     const c = await compileFor(ctx, row.draft);
-    const rules = blockingRules([...c.issues, ...pageIssues(row.draft, row.id, await mediaShasOf(ctx.workspaceId, row.id))]);
+    const rules = blockingRules([...c.issues, ...pageIssues(row.draft, await mediaShasOf(ctx.workspaceId, row.id))]);
     const summary = [hostLine, row.publishedVersion ? translate(ui, msg("把现在的草稿存成新版本并替换线上的第 {version} 版"), { version: row.publishedVersion }) : translate(ui, msg("首次发布：把现在的草稿存成第一个线上版本"))];
     return { url: planned.url, summary, blocking: rules.map((r) => blockerText(ui, r)) };
   },

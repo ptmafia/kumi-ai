@@ -581,6 +581,7 @@ const dict: Record<string, string> = {
   "usage::意图判断": "Intent detection",
   "usage::表单 AI 报告": "Form AI reports",
   "usage::表单 AI 翻译": "Form AI translation",
+  "usage::图片替代文字": "Image alt text",
   // B11 walkthrough & read-through fixes
   "试用积分 {n}（{date} 失效）": "Trial credits {n} (expire {date})",
   "试用期间用的是试用积分和加购的积分；升级后按套餐每月发放积分（不结转），加购的 12 个月内有效": "During the trial you use trial credits and purchased credits. After upgrading, your plan grants credits every month (no rollover); purchased credits last 12 months",

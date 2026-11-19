@@ -10,20 +10,6 @@ import { createPage, getPage, listPages, listVersions, loadPage, restoreVersion,
 type Helpers = { send: (res: ServerResponse, data: unknown, status?: number) => void; json: (req: IncomingMessage, max?: number) => Promise<any> };
 
 const DRAFT_MAX = 3 * 1024 * 1024;
-const MEDIA_BODY_MAX = 15 * 1024 * 1024;
-
-async function rawBody(req: IncomingMessage, max: number): Promise<Buffer> {
-  if (Number(req.headers["content-length"]) > max) fail(413, "图片不能超过 10MB", undefined, { code: "media_too_large" });
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of req) {
-    size += chunk.length;
-    if (size > max) fail(413, "图片不能超过 10MB", undefined, { code: "media_too_large" });
-    chunks.push(chunk as Buffer);
-  }
-  return Buffer.concat(chunks);
-}
-
 const versionParam = (s: string | null): number | null => {
   if (s === null || s === "") return null;
   const n = Number(s);
@@ -87,21 +73,8 @@ export async function handleLandingPagesApi(req: IncomingMessage, res: ServerRes
   if (parts.length === 3 && sub === "media" && method === "POST") {
     const { row } = await loadPage(ctx, id, "edit");
     const M = await import("./media.ts");
-    const type = String(req.headers["content-type"] ?? "").toLowerCase();
-    let bytes: Uint8Array;
-    if (type.startsWith("application/json")) {
-      const b = parse(z.union([z.object({ dataUrl: z.string() }).strict(), z.object({ url: z.string().max(2048) }).strict()]), await json(req, MEDIA_BODY_MAX));
-      if ("url" in b) return send(res, await M.storeMediaFromUrl(ctx, row.id, b.url), 201), true;
-      bytes = M.bytesOfDataUrl(b.dataUrl);
-    }
-    else if (type.startsWith("multipart/form-data")) bytes = M.firstMultipartFile(await rawBody(req, MEDIA_BODY_MAX), String(req.headers["content-type"]));
-    else bytes = new Uint8Array(await rawBody(req, M.MEDIA_MAX_BYTES));
-    return send(res, await M.storeMedia(ctx, row.id, bytes), 201), true;
-  }
-  if (parts.length === 4 && sub === "media" && method === "GET") {
-    const { row } = await loadPage(ctx, id);
-    await (await import("./media.ts")).sendMedia(res, ctx, row.id, decodeURIComponent(parts[3]!));
-    return true;
+    const body = await (await import("../images/api.ts")).uploadOf(req, json);
+    return send(res, "url" in body ? await M.storeMediaFromUrl(ctx, row.id, body.url) : await M.storeMedia(ctx, row.id, body.bytes), 201), true;
   }
   if (parts.length === 3 && sub === "zip" && method === "GET") {
     const E = await import("./exports.ts");

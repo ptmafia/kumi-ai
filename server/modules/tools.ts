@@ -8,7 +8,7 @@
  *   module_stats   程序算好的数，Agent 只转述
  * 模块从注册表来（shared/modules/registry.ts：开关 editorFlag、编辑器地址 url、叫法 toolLabel）；还没注册适配器的模块（企划在 Task 8 之前）调到时拒绝 module_unavailable。
  * 落地页搭建（landingPageEditor 开着、落地页模块开着）另有两个：
- *   figma_read        读 Figma 链接的节点树（裁剪成布局要点），图片导出存进这份落地页的 module_media（server/landing-pages/figma.ts）；
+ *   figma_read        读 Figma 链接的节点树（裁剪成布局要点），图片导出存成图片资产并登记为这份落地页的引用（server/landing-pages/figma.ts）；
  *                     没连 Figma 时按内置模板建好集成、返回 figma_not_connected 与接入指引（缺什么连什么，同一个对话里接）
  *   lp_component_save 把一段 html / css / js 存成组件资产（建或改，server/landing-pages/components.ts saveComponent），返回组件 id 与要插入的壳
  *

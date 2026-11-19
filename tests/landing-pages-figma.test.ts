@@ -279,7 +279,7 @@ test("not connected error", async () => {
   assert.equal(seen.length, 0, "没连上时不出站");
 });
 
-test("exports images into module media", async () => {
+test("exports images as image assets referenced by the page", async () => {
   const fig = (await resources(owner, "integration")).find((i) => isFigmaTemplate(i.data as never))!;
   await setCredential(owner, fig.id, "workspace", { apiKey: "figd_test" });
   const r = await buildRun("landing_page", { id: pageId, name: "Figma 还原" });
@@ -292,7 +292,8 @@ test("exports images into module media", async () => {
   assert.deepEqual([frame.id, frame.name, frame.width, frame.height], ["1:2", "LP / PC", 1440, 2000]);
   assert.equal(frame.layout.layout.mode, "column");
   assert.equal(f.json.images.length, 2);
-  for (const img of f.json.images) assert.match(img.url, new RegExp(`^/api/landing-pages/${pageId}/media/[a-f0-9]{64}\\.png$`));
+  // Figma 导出的图存成图片资产（服务端转 WebP），地址与页面无关
+  for (const img of f.json.images) assert.match(img.url, /^\/api\/files\/artifact_[a-f0-9]{32}\/[a-f0-9]{64}\.webp$/);
   // 节点树里导出的节点直接带上图片地址
   const photo = frame.layout.children.find((k: { id: string }) => k.id === "1:5");
   assert.equal(photo.image, f.json.images.find((i: { nodeId: string }) => i.nodeId === "1:5").url);

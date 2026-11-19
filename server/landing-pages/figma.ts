@@ -6,8 +6,9 @@
  *   调用者能不能填（全空间凭据只有所有者能填），Agent 引导用户填好后回到同一个对话继续（「缺什么连什么」）。
  * - 读：不给节点 → 文件概览（页面与顶层 Frame）；给节点 → 节点树裁剪成布局要点（trimFigmaNode：类型、名字、尺寸、自动布局、
  *   填充色、文字与字体、圆角、描边、阴影；隐藏的不要；自由摆放的子节点带相对坐标）。
- * - 图片：带图片填充的节点、整组都是矢量的节点（图标、标志）经 images 接口导出 PNG（2 倍），下载存进这份落地页的 module_media
- *   （storeMedia：只收 png / jpeg / gif / webp、≤ 10MB），返回 Kumi 同源地址，节点树里对应节点带上 image。主应用 CSP 不放宽（控制者裁定）。
+ * - 图片：带图片填充的节点、整组都是矢量的节点（图标、标志）经 images 接口导出 PNG（2 倍），下载存成图片资产（origin figma，归这份落地页的所有者，
+ *   服务端转 WebP；storeMedia → server/images/service.ts storeImage：只收 png / jpeg / gif / webp / avif、≤ 10MB）并登记为这份页面的引用，
+ *   返回图片资产地址，节点树里对应节点带上 image。主应用 CSP 不放宽（控制者裁定）。
  */
 import { fail, ApiError, resources, addResource, validateResource, type Context } from "../store";
 import type { IntegrationConfig, Resource } from "../../shared/types.ts";
@@ -299,7 +300,7 @@ async function download(ctx: Context, pageId: string, url: string, signal?: Abor
       }
       chunks.push(value);
     }
-    return (await storeMedia(ctx, pageId, new Uint8Array(Buffer.concat(chunks)))).url;
+    return (await storeMedia(ctx, pageId, new Uint8Array(Buffer.concat(chunks)), "figma")).url;
   } catch (e) {
     if (signal?.aborted) throw e;
     return null;

@@ -177,6 +177,14 @@ onPurge("design_spec", async (ctx, a) => {
   await repo(ModuleMedia).delete({ workspaceId: ctx.workspaceId, ownerAssetId: a.id });
 });
 
+/**
+ * 图片资产（设计 2026-11-19 §3）彻底删除：引用登记留着（字节还要给已发布页面用，保留期回收按 module_media 认），只是不再指向这张图；
+ * 草稿里还用着它的页面在页面检查里报图片找不到（MEDIA_MISSING）。
+ */
+onPurge("file", async (ctx, a) => {
+  await repo(ModuleMedia).update({ workspaceId: ctx.workspaceId, fileAssetId: a.id }, { fileAssetId: null });
+});
+
 /** 落地页组件（设计 §16）：明细随资产删；引用记录一起删（还引用它的落地页在页面检查里报组件找不到） */
 onPurge("lp_component", async (ctx, a) => {
   await repo(LandingPageComponents).delete({ workspaceId: ctx.workspaceId, componentId: a.id });

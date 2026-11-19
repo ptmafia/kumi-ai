@@ -181,7 +181,7 @@ test("report numbers come from program", async () => {
   await seedFive(f);
   const calls: Array<{ system: string; user: string; source: string }> = [];
   _setCompleteOnceForTests(async (_ctx, p, o) => {
-    calls.push({ ...p, source: o.source });
+    calls.push({ system: p.system, user: String(p.user), source: o.source });
     if (calls.length === 1 || p.system.includes('"mode"')) {
       if (p.system.includes('"mode"')) return `<reply>NPS 推荐者多。</reply><json>{"mode":"answer"}</json>`;
       return `<reply>看 NPS 的分布。</reply><json>{"clarify":null,"title":"NPS 分布","analyses":[{"id":"a1","type":"distribution","title":"推荐意愿","var":"nps_score"},{"id":"a2","type":"bogus","title":"x"}]}</json>`;
@@ -257,7 +257,7 @@ test("translate fills missing locales", async () => {
   const sources: string[] = [];
   _setCompleteOnceForTests(async (_ctx, p, o) => {
     sources.push(o.source);
-    const items = JSON.parse(p.user) as Record<string, string>;
+    const items = JSON.parse(p.user as string) as Record<string, string>;
     return JSON.stringify(Object.fromEntries(Object.entries(items).map(([k, v]) => [k, `EN:${v}`])));
   });
   try {

@@ -29,11 +29,11 @@ export const landingZipPath = (id: string, version?: number) => `/landing-pages/
 /** 最近 N 天（含今天，按工作空间时区，由服务端定首尾） */
 export const landingStats = (id: string, days: number) => api<LandingPageStats>(`/landing-pages/${enc(id)}/stats?days=${days}`);
 
-/** 上传一张图片（原始字节）：返回同源地址 /api/landing-pages/:id/media/<sha>.<ext> */
+/** 上传一张图片（原始字节）：存成图片资产并登记到这份页面，返回图片资产地址 /api/files/<图片>/<sha>.<ext> */
 export const uploadLandingMedia = (id: string, file: Blob) =>
   api<LandingPageMedia>(`/landing-pages/${enc(id)}/media`, { method: "POST", body: file, headers: { "Content-Type": file.type || "application/octet-stream" } });
 
-/** 贴图片地址：服务端先下载存进媒体库，回同源地址（编辑器插入的就是它，之后不再改写） */
+/** 贴图片地址：服务端先下载存成图片资产，回图片资产地址（编辑器插入的就是它，之后不再改写） */
 export const fetchLandingMediaUrl = (id: string, url: string) => post<LandingPageMedia>(`/landing-pages/${enc(id)}/media`, { url });
 
 // ── 组件（设计 §16） ──

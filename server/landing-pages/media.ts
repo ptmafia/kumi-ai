@@ -38,6 +38,19 @@ export function sniffImage(b: Uint8Array): string | null {
   return null;
 }
 
+/** 按键串行执行（同一进程内）：前一个跑完再跑下一个，跑完的键自动清掉 */
+const registering = new Map<string, Promise<void>>();
+async function registerOnce(key: string, fn: () => Promise<void>): Promise<void> {
+  const prev = registering.get(key) ?? Promise.resolve();
+  const next = prev.catch(() => undefined).then(fn);
+  registering.set(key, next);
+  try {
+    await next;
+  } finally {
+    if (registering.get(key) === next) registering.delete(key);
+  }
+}
+
 /** 存一张图（已校验大小与类型）并登记到这份页面名下；同一张图只登记一次 */
 export async function storeMedia(ctx: Context, pageId: string, bytes: Uint8Array): Promise<LandingPageMedia> {
   if (bytes.byteLength > MEDIA_MAX_BYTES) fail(413, "图片不能超过 10MB", undefined, { code: "media_too_large" });
@@ -45,8 +58,11 @@ export async function storeMedia(ctx: Context, pageId: string, bytes: Uint8Array
   const mime = sniffImage(bytes);
   if (!mime) fail(415, "只支持 PNG、JPEG、GIF、WebP 图片", undefined, { code: "media_type" });
   const sha = await storeAssetBytes(ctx, bytes);
-  const exists = await repo(ModuleMedia).exists({ where: { workspaceId: ctx.workspaceId, ownerAssetId: pageId, sha256: sha } });
-  if (!exists) await repo(ModuleMedia).insert({ id: `mm_${randomUUID()}`, workspaceId: ctx.workspaceId, ownerAssetId: pageId, sha256: sha, mime: mime!, bytes: bytes.byteLength, createdAt: now() });
+  // 同一份页面的同一张图并发存（Figma 一次导出多张、可能有重复）：查—插按 (页面, sha) 串行，不会登记两行
+  await registerOnce(`${ctx.workspaceId}\n${pageId}\n${sha}`, async () => {
+    const exists = await repo(ModuleMedia).exists({ where: { workspaceId: ctx.workspaceId, ownerAssetId: pageId, sha256: sha } });
+    if (!exists) await repo(ModuleMedia).insert({ id: `mm_${randomUUID()}`, workspaceId: ctx.workspaceId, ownerAssetId: pageId, sha256: sha, mime: mime!, bytes: bytes.byteLength, createdAt: now() });
+  });
   return { url: mediaUrlFor(pageId, sha, MEDIA_EXT[mime!]!), sha, mime: mime!, bytes: bytes.byteLength };
 }
 

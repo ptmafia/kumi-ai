@@ -42,8 +42,9 @@ test("compression decision table: gif side limit 8000, resize long edge to 4096,
   assert.deepEqual(P.constrainedImageSize(1200, 800), { width: 1200, height: 800 }, "不放大");
   assert.deepEqual(P.constrainedImageSize(3000, 9000), { width: 1365, height: 4096 });
   assert.deepEqual(P.constrainedImageSize(1, 100000), { width: 1, height: 4096 }, "至少 1 像素");
-  assert.equal(P.webpFilename("hero.final.PNG"), "hero.final.webp");
-  assert.equal(P.webpFilename(".png"), "image.webp");
+  assert.equal(P.outputFilename("hero.final.PNG", "image/webp"), "hero.final.webp");
+  assert.equal(P.outputFilename(".png", "image/webp"), "image.webp");
+  assert.equal(P.outputFilename("hero.jpg", "image/png"), "hero.png");
   // 没缩、转完更大：用原文件；缩过的、变小的用转出来的
   assert.equal(P.pickSmaller("image/webp", 1000, { bytes: 1200, resized: false }), "source");
   assert.equal(P.pickSmaller("image/png", 1000, { bytes: 1200, resized: false }), "source");
@@ -95,4 +96,16 @@ test("replaceImageRefs swaps every version of one image asset, leaves others alo
   const json = JSON.stringify({ image: imageUrl("img_1", s1, "webp") });
   assert.equal(JSON.parse(replaceImageRefs(json, "img_1", to).source).image, to);
   assert.equal(rewriteImagesForPublish(`<img src="${imageUrl("img_1", s1, "webp")}">`, "/f/CODE/img/"), `<img src="/f/CODE/img/${s1}.webp">`);
+});
+
+test("compression decision table: encoder returns non-WebP (Safari canvas) -> source if not resized, actual output if resized", () => {
+  // 没缩：用原文件（不管画布编出来的 PNG 大还是小）
+  assert.equal(P.chooseOutput("image/jpeg", 2 * MB, { type: "image/png", bytes: 5 * MB, resized: false }), "source");
+  assert.equal(P.chooseOutput("image/png", 2 * MB, { type: "image/png", bytes: 1 * MB, resized: false }), "source");
+  assert.equal(P.chooseOutput("image/avif", 1 * MB, { type: "image/png", bytes: 3 * MB, resized: false }), "source");
+  // 缩过（长边超 4096）：只能用画布编出来的
+  assert.equal(P.chooseOutput("image/png", 30 * MB, { type: "image/png", bytes: 8 * MB, resized: true }), "output");
+  // 是 WebP 时照旧：变大且没缩用原文件
+  assert.equal(P.chooseOutput("image/png", 1000, { type: "image/webp", bytes: 1200, resized: false }), "source");
+  assert.equal(P.chooseOutput("image/png", 1000, { type: "image/webp", bytes: 800, resized: false }), "output");
 });

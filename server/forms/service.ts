@@ -255,7 +255,7 @@ export async function createForm(ctx: Context, input: { name: string; template?:
     });
     return { id: a.id, rev: 1 };
   }).then(async (r) => {
-    await syncFormImages(ctx, r.id, def);
+    await syncFormImages(ctx, r.id, def).catch((e) => console.warn("[forms] 重算图片引用失败：" + (e instanceof Error ? e.message : String(e))));
     return r;
   });
 }
@@ -278,7 +278,8 @@ export async function writeDraft(ctx: Context, id: string, baseRev: number, def:
     if (!cur) fail(404, "找不到资产，或资产不属于当前工作空间");
     staleRev(cur.draftRev);
   }
-  await syncFormImages(ctx, id, def);
+  // 引用了哪些图片资产（匿名填写页读图、资产库「被谁用着」）；失败只记日志，草稿已经存上了（与落地页一致）
+  await syncFormImages(ctx, id, def).catch((e) => console.warn("[forms] 重算图片引用失败：" + (e instanceof Error ? e.message : String(e))));
   return baseRev + 1;
 }
 

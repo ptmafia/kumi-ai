@@ -111,7 +111,6 @@ const dict: Record<string, string> = {
   "动图 {width}×{height} 太大了，每边不能超过 {max} 像素": "The GIF is {width}×{height}, too large: each side must be at most {max} px",
   "压缩后仍有 {size}，超过 10MB，先缩小再传": "Still {size} after compression, over 10 MB. Make it smaller first.",
   "浏览器没法处理这张图片，换个浏览器再试": "Your browser can't process this image. Try another browser.",
-  "浏览器没法把图片转成 WebP，换个浏览器再试": "Your browser can't convert images to WebP. Try another browser.",
   "图片坏了，打不开": "The image is damaged and can't be opened",
   "正在压缩": "Compressing",
   "正在上传": "Uploading",

@@ -3,7 +3,7 @@
  * 每张的状态 queued → optimizing → uploading → registering → done / failed / cancelled；整批可以取消、失败的可以重试。
  * 上传走 POST /api/images（原始字节；?name= 原文件名、?originalBytes= 压缩前大小），同一用户同一张图服务端复用已有的资产（reused）。
  */
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { workspaceId } from "@/api";
 import { locale, t } from "@/lib/i18n";
 import { prepareImage, type PreparedImage } from "./uploadPipeline";
@@ -77,6 +77,14 @@ export function useImageUpload(onBatchDone?: (images: StoredImage[], items: Uplo
   const abortRef = useRef<AbortController | null>(null);
   const doneRef = useRef(onBatchDone);
   doneRef.current = onBatchDone;
+  // 卸载（关掉选图器、离开页面）时取消还在跑的压缩与上传，回调也不再触发
+  useEffect(
+    () => () => {
+      ++runRef.current;
+      abortRef.current?.abort();
+    },
+    [],
+  );
 
   const update = useCallback((id: string, p: Partial<UploadItem>) => {
     ref.current = ref.current.map((it) => (it.id === id ? { ...it, ...p } : it));

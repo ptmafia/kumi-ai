@@ -5,7 +5,8 @@
  * - SVG 不收（能带脚本，服务端也不收）；ICO 服务端不认，同样不收。
  * - JPEG / PNG / WebP / AVIF → WebP（质量 0.95）、长边 ≤ 4096、保留透明。Worker + OffscreenCanvas，失败回退 DOM canvas。
  *   （Kumi 补的一条：不用缩、转完反而更大时用原文件——压缩不该让图变大。）
- * 纯函数（planUpload、constrainedImageSize、webpFilename、keptDimensionError、pickSmaller）有测试（tests/images-ui.test.ts）。
+ *   画布编不了 WebP 的浏览器（Safari 回 PNG）：不用缩就传原文件，要缩就传画布实际编出来的 PNG（chooseOutput）。
+ * 纯函数（planUpload、constrainedImageSize、outputFilename、keptDimensionError、pickSmaller、chooseOutput）有测试（tests/images-ui.test.ts）。
  */
 import { t } from "@/lib/i18n";
 import { formatBytes } from "../../../shared/attachments";
@@ -64,13 +65,25 @@ export function constrainedImageSize(width: number, height: number, maxEdge = IM
   return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
 }
 
-export function webpFilename(filename: string): string {
-  return `${filename.replace(/\.[^.]+$/, "") || "image"}.webp`;
-}
 
 /** 没缩、转完反而更大（已经压得很小的 PNG / JPEG / WebP）：用原文件；缩过的一定用转出来的（长边要 ≤ 4096） */
 export function pickSmaller(_sourceType: string, sourceBytes: number, out: { bytes: number; resized: boolean }): "source" | "output" {
   return !out.resized && out.bytes >= sourceBytes ? "source" : "output";
+}
+
+/**
+ * 用原文件还是画布编出来的：编出来的不是 WebP（Safari 的画布编不了 WebP，回 PNG）时——没缩就用原文件（服务端也收 PNG / JPEG / WebP / AVIF），
+ * 缩过就用画布实际编出来的（类型按它自己的）；是 WebP 时按 pickSmaller。
+ */
+export function chooseOutput(sourceType: string, sourceBytes: number, out: { type: string; bytes: number; resized: boolean }): "source" | "output" {
+  if (out.type !== "image/webp") return out.resized ? "output" : "source";
+  return pickSmaller(sourceType, sourceBytes, out);
+}
+
+const EXT_OF: Record<string, string> = { "image/webp": "webp", "image/png": "png", "image/jpeg": "jpg" };
+/** 换扩展名：编出来是什么类型就用什么扩展名 */
+export function outputFilename(filename: string, type: string): string {
+  return `${filename.replace(/\.[^.]+$/, "") || "image"}.${EXT_OF[type] ?? "webp"}`;
 }
 
 export type PreparedImage = { blob: Blob; filename: string; contentType: string; width?: number; height?: number; sourceBytes: number };
@@ -95,14 +108,15 @@ export async function prepareImage(file: File, signal?: AbortSignal): Promise<Pr
     if (signal?.aborted) throw e;
     out = await optimizeInDom(file, signal);
   }
-  if (pickSmaller(plan.type, file.size, { bytes: out.blob.size, resized: out.resized }) === "source") {
+  const outType = out.blob.type || "image/png";
+  if (chooseOutput(plan.type, file.size, { type: outType, bytes: out.blob.size, resized: out.resized }) === "source") {
     const err = outputSizeError(file.size);
     if (err) throw new Error(err);
     return { blob: file, filename: file.name, contentType: plan.type, width: out.width, height: out.height, sourceBytes: file.size };
   }
   const err = outputSizeError(out.blob.size);
   if (err) throw new Error(err);
-  return { blob: out.blob, filename: webpFilename(file.name), contentType: "image/webp", width: out.width, height: out.height, sourceBytes: file.size };
+  return { blob: out.blob, filename: outputFilename(file.name, outType), contentType: outType, width: out.width, height: out.height, sourceBytes: file.size };
 }
 
 /** Worker 里压缩。executor 必须是同步函数：写成 async 时里面抛的错不会让外层 promise 失败（Ptengine 踩过） */
@@ -147,7 +161,8 @@ async function optimizeInDom(file: File, signal?: AbortSignal) {
     context.clearRect(0, 0, width, height);
     context.drawImage(image, 0, 0, width, height);
     const blob = await new Promise<Blob>((resolve, reject) =>
-      canvas.toBlob((b) => (b && b.type === "image/webp" ? resolve(b) : reject(new Error(t("浏览器没法把图片转成 WebP，换个浏览器再试")))), "image/webp", IMAGE_WEBP_QUALITY),
+      // 不会编 WebP 的浏览器回 PNG：照样用，由 chooseOutput 决定
+      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error(t("浏览器没法处理这张图片，换个浏览器再试")))), "image/webp", IMAGE_WEBP_QUALITY),
     );
     canvas.width = 1;
     canvas.height = 1;

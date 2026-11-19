@@ -61,6 +61,7 @@ export function ImagePicker({
   const [dragging, setDragging] = useState(false);
   const file = useRef<HTMLInputElement>(null);
   const seq = useRef(0);
+  const [reloadKey, setReloadKey] = useState(0);
 
   const done = (img: PickedImage) => {
     onPick(img);
@@ -78,7 +79,7 @@ export function ImagePicker({
     } catch (e) {
       if (mine === seq.current) setLoadError((e as Error).message);
     }
-  }, [q, source]);
+  }, [q, source, reloadKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const upload = useImageUpload((images, batch) => {
     if (!images.length) return;
@@ -90,7 +91,8 @@ export function ImagePicker({
     setSource("all");
     setQuery("");
     setQ("");
-    void load();
+    // 筛选没变时也要重取一次（新传的图要出现）：经 reloadKey 触发同一个加载 effect，不在这里直接调
+    setReloadKey((k) => k + 1);
   });
 
   useEffect(() => {

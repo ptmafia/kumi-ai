@@ -62,9 +62,10 @@ async function filesOf(rows: Pick<AssetRow, "id" | "locatorId">[]): Promise<Map<
 }
 
 /** 每张图被哪些（没进回收站的）资产引用：看得到的给名字，看不到的只计数 */
-async function usesOf(ctx: Context, imageIds: string[]): Promise<Map<string, { uses: ImageOwnerRef[]; hidden: number; owners: AssetRow[] }>> {
-  const out = new Map<string, { uses: ImageOwnerRef[]; hidden: number; owners: AssetRow[] }>();
-  for (const id of imageIds) out.set(id, { uses: [], hidden: 0, owners: [] });
+type Uses = { uses: ImageOwnerRef[]; hidden: number; owners: AssetRow[]; perms: Map<string, string> };
+async function usesOf(ctx: Context, imageIds: string[]): Promise<Map<string, Uses>> {
+  const out = new Map<string, Uses>();
+  for (const id of imageIds) out.set(id, { uses: [], hidden: 0, owners: [], perms: new Map() });
   if (!imageIds.length) return out;
   const refs: { ownerAssetId: string; fileAssetId: string | null }[] = [];
   for (let i = 0; i < imageIds.length; i += 500)
@@ -81,6 +82,7 @@ async function usesOf(ctx: Context, imageIds: string[]): Promise<Map<string, { u
     if (!o || !slot || seen.has(`${r.fileAssetId}\n${o.id}`)) continue;
     seen.add(`${r.fileAssetId}\n${o.id}`);
     slot.owners.push(o);
+    slot.perms.set(o.id, perms.get(o.id) ?? "none");
     if (atLeast(perms.get(o.id) ?? "none", "view")) slot.uses.push({ id: o.id, kind: o.kind, name: o.name });
     else slot.hidden++;
   }
@@ -180,18 +182,22 @@ const draftHas = (draft: string, imageId: string) => draft.includes(`/api/files/
 const loadAdapters = () => import("../modules/tools.ts");
 
 /** 一张图的每处引用（看得到的）+ 看不到的引用数（其中草稿里还用着的有几份） */
-async function imageUses(ctx: Context, imageId: string): Promise<{ uses: ImageUse[]; hidden: number; hiddenInDraft: number }> {
-  await loadAdapters();
+/**
+ * forEdit：要算 canEdit（整体替换、详情）时先确保模块适配器已登记；进回收站的钩子（在事务与目录锁里）不需要，
+ * 也不能在事务里动态 import——它只看「草稿里还有没有」。引用、拥有资产、权限、草稿各一次批量查询。
+ */
+async function imageUses(ctx: Context, imageId: string, o: { forEdit?: boolean } = { forEdit: true }): Promise<{ uses: ImageUse[]; hidden: number; hiddenInDraft: number }> {
+  if (o.forEdit) await loadAdapters();
   const u = (await usesOf(ctx, [imageId])).get(imageId)!;
   const drafts = await draftsOf(u.owners);
-  const perms = await permissionsOf(ctx, u.owners);
+  const perms = u.perms;
   const canWriteRole = ROLE_RANK[ctx.role] >= ROLE_RANK.editor;
   const uses: ImageUse[] = [];
   let hiddenInDraft = 0;
   for (const o of u.owners) {
     const d = drafts.get(o.id);
     const inDraft = d ? draftHas(d.draft, imageId) : true;
-    const perm = perms.get(o.id) ?? "none";
+    const perm = (perms.get(o.id) ?? "none") as Parameters<typeof atLeast>[0];
     if (!atLeast(perm, "view")) {
       if (inDraft) hiddenInDraft++;
       continue;
@@ -308,7 +314,7 @@ export async function undoReplace(ctx: Context, items: { id: string; rev: number
 /** 进回收站前：草稿里还用着的图挡住（列出看得到的引用、看不到的个数） */
 onTrash("file", async (ctx, a) => {
   if (!isImageMime((a.summary as { mimeType?: string } | undefined)?.mimeType)) return;
-  const r = await imageUses(ctx, a.id);
+  const r = await imageUses(ctx, a.id, { forEdit: false });
   const { blocking } = trashImpact(r.uses);
   if (!blocking.length && !r.hiddenInDraft) return;
   fail(409, "「{name}」还在 {count} 份资产的草稿里用着，先在那里换掉或删掉，或者用「整体替换」换成别的图", { name: a.name, count: blocking.length + r.hiddenInDraft }, {

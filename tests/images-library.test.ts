@@ -269,3 +269,54 @@ test("GET /api/files resolves the image's workspace for members of several works
   const stranger = await fetch(`${app.base}${imageUrl(img.assetId, img.sha, "png")}`);
   assert.equal(stranger.status, 401, "没登录");
 });
+
+test("GET /api/files: logged in but not a member of the image's workspace -> 404", async () => {
+  const { seedWorkspace } = await import("./helpers/db.ts");
+  const other = await seedWorkspace({ workspaceId: "ws_img_other", userId: "u_img_other" });
+  const theirs = await S.storeImage(other.ctx, { bytes: Buffer.from(PNG(60).split(",")[1]!, "base64"), origin: "upload", name: "theirs" });
+  const r = await fetch(`${app.base}${theirs.url}`, { headers: { cookie: app.cookie } });
+  assert.equal(r.status, 404, "别的工作空间的图：不是成员就当不存在");
+  const r2 = await fetch(`${app.base}${theirs.url}`, { headers: { cookie: app.cookie, "x-workspace-id": "ws_img_other" } });
+  assert.ok(r2.status === 403 || r2.status === 404, `带别人的工作空间头也读不到（${r2.status}）`);
+});
+
+test("form preview images: only images in the draft; trashed form -> 404", async () => {
+  const img = await upload(70, "preview.png");
+  const other = await upload(71, "not-in-draft.png");
+  const c = await app.request("/forms", "POST", { name: "预览读图", def: formDef("预览读图", img.url) });
+  const link = await app.request(`/forms/${c.body.id}/preview-link`, "POST", {});
+  const token = String(link.body.url).split("/f/p/")[1]!;
+  assert.equal((await fetch(`${pagesBase}/f/p/${token}/img/${img.sha}.png`)).status, 200);
+  assert.equal((await fetch(`${pagesBase}/f/p/${token}/img/${other.sha}.png`)).status, 404, "草稿里没有的图不出");
+  assert.equal((await app.request(`/assets/${c.body.id}`, "DELETE")).status, 200);
+  assert.equal((await fetch(`${pagesBase}/f/p/${token}/img/${img.sha}.png`)).status, 404, "表单进了回收站：预览读不到图");
+});
+
+test("replace: an asset changed concurrently (staleRev) goes to failed and its draft is not overwritten", async () => {
+  const from = await upload(80, "stale-old.png");
+  const to = await upload(81, "stale-new.png");
+  const p1 = await newPage("并发 1", from.url);
+  const p2 = await newPage("并发 2", from.url);
+  const { adapterFor } = await import("../server/modules/adapter.ts");
+  await import("../server/modules/tools.ts");
+  const lp = adapterFor("landing_page")!;
+  const original = lp.restore;
+  // 在替换写回之前，别人把 p2 改了（修订号 +1）
+  lp.restore = async (ctx, id, snapshot, baseRev) => {
+    if (id === p2.id) {
+      const row = await repo(LandingPages).findOneByOrFail({ id });
+      await repo(LandingPages).update({ id }, { draft: row.draft + "<!-- 别人改的 -->", draftRev: row.draftRev + 1 });
+    }
+    return original.call(lp, ctx, id, snapshot, baseRev);
+  };
+  try {
+    const r = await app.request(`/images/${from.assetId}/replace`, "POST", { with: to.assetId });
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual(r.body.changed.map((c: any) => c.id), [p1.id]);
+    assert.deepEqual(r.body.failed.map((f: any) => f.id), [p2.id]);
+    const d2 = (await repo(LandingPages).findOneByOrFail({ id: p2.id })).draft;
+    assert.ok(d2.includes(from.url) && d2.includes("别人改的") && !d2.includes(to.url), "并发改过的草稿原样留着");
+  } finally {
+    lp.restore = original;
+  }
+});

@@ -2386,7 +2386,11 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       bytes: int({ nullable: false }),
       createdAt: ms({ nullable: false }),
     },
-    indices: [{ name: "idx_module_media_owner", columns: ["ownerAssetId"] }],
+    indices: [
+      { name: "idx_module_media_owner", columns: ["ownerAssetId"] },
+      // 每份页面的每张图只登记一行（迁移 1758000080400；storeMedia 插入冲突时忽略）
+      { name: "uq_module_media_owner_sha", columns: ["ownerAssetId", "sha256"], unique: true },
+    ],
   });
   ModuleRevisions = new EntitySchema<ModuleRevisionRow>({
     name: "module_revisions",

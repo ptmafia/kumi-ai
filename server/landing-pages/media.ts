@@ -58,10 +58,19 @@ export async function storeMedia(ctx: Context, pageId: string, bytes: Uint8Array
   const mime = sniffImage(bytes);
   if (!mime) fail(415, "只支持 PNG、JPEG、GIF、WebP 图片", undefined, { code: "media_type" });
   const sha = await storeAssetBytes(ctx, bytes);
-  // 同一份页面的同一张图并发存（Figma 一次导出多张、可能有重复）：查—插按 (页面, sha) 串行，不会登记两行
+  // 同一份页面的同一张图并发存（Figma 一次导出多张、多进程部署）：(ownerAssetId, sha256) 唯一索引兜底，冲突时忽略；
+  // 进程内再按 (页面, sha) 串行，省掉同一进程里注定冲突的插入
   await registerOnce(`${ctx.workspaceId}\n${pageId}\n${sha}`, async () => {
     const exists = await repo(ModuleMedia).exists({ where: { workspaceId: ctx.workspaceId, ownerAssetId: pageId, sha256: sha } });
-    if (!exists) await repo(ModuleMedia).insert({ id: `mm_${randomUUID()}`, workspaceId: ctx.workspaceId, ownerAssetId: pageId, sha256: sha, mime: mime!, bytes: bytes.byteLength, createdAt: now() });
+    if (exists) return;
+    await repo(ModuleMedia)
+      .createQueryBuilder()
+      .insert()
+      .values({ id: `mm_${randomUUID()}`, workspaceId: ctx.workspaceId, ownerAssetId: pageId, sha256: sha, mime: mime!, bytes: bytes.byteLength, createdAt: now() })
+      .orIgnore()
+      .execute();
+    // 别的进程抢先登记了：确认那一行在（唯一索引保证只有一行）
+    if (!(await repo(ModuleMedia).exists({ where: { ownerAssetId: pageId, sha256: sha } }))) fail(500, "图片登记失败，请重试");
   });
   return { url: mediaUrlFor(pageId, sha, MEDIA_EXT[mime!]!), sha, mime: mime!, bytes: bytes.byteLength };
 }

@@ -29,6 +29,7 @@ import { adapterFor, staleRev, type ModuleAdapter, type ModulePublishAction } fr
 import { isUndoRevision, lastAiRevision, recordRevision, revisionsAfter, UNDO_LABEL_PREFIX } from "./revisions.ts";
 // 各模块的适配器在模块加载时注册：编辑层工具编译时一定看得到它们
 import "../forms/adapter.ts";
+import "../landing-pages/adapter.ts";
 
 /** 服务端步骤名（审批、事件用；会话里的步骤名由前端 conversation/labels.ts 生成） */
 export const MODULE_TOOL_LABELS = {

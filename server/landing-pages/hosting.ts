@@ -1,0 +1,161 @@
+/**
+ * Kumi 托管的落地页（设计 docs/superpowers/specs/2026-11-18-official-modules-design.md §8「发布」、§9）：没开通应用发布时，发布的页面由 Kumi 自己出。
+ *
+ *   GET /s/:slug/            线上那一版的成品（图片相对路径、信标已注入）；/s/:slug 跳到带斜杠的地址（相对路径的图片要靠它）
+ *   GET /s/:slug/img/:file   页面用到的图片
+ *
+ * - 只出 host = kumi、已发布、资产没进回收站的页面；别的一律 404。
+ * - 发布的页面要被搜索引擎收录：不发 noindex；不设 X-Frame-Options（可以被嵌入）；有缓存头。
+ * - 和 Kumi 应用同域：CSP 带 sandbox（不给 allow-same-origin）——页面跑在不透明源里，读不到也发不出 Kumi 的 Cookie；
+ *   脚本只认成品里那几段（组件脚本 + 平台信标）的哈希，外加 Kumi 自己的源（表单内嵌）。
+ */
+import { createHash } from "node:crypto";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { repo } from "../db/data-source.ts";
+import { Assets, LandingPages, LandingPageVersions, ModuleMedia } from "../db/entities.ts";
+import { readStoredBytes } from "../engine/assets.ts";
+import { publicBaseUrl } from "../oauth.ts";
+import { requestLocale } from "../locale.ts";
+import { pageThemeCss } from "../page-tokens.ts";
+import type { Context } from "../store";
+import { msg, translate } from "../../shared/i18n/index.ts";
+import { MEDIA_FILE_RE, MEDIA_MIME, SLUG_RE } from "../../shared/landing-pages/source.ts";
+import { finalizeHtml } from "./compile.ts";
+import { freshCompiled } from "./service.ts";
+
+const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+
+type Hosted = { pageId: string; workspaceId: string; version: number; html: string; csp: string; until: number };
+/** 出过的页面（按 slug + 对外地址缓存 5 分钟，最多 500 份）；发布、下线、改地址时清掉 */
+const cache = new Map<string, Hosted>();
+const CACHE_MAX = 500;
+
+export function forgetHosted(pageId: string): void {
+  for (const [k, v] of cache) if (v.pageId === pageId) cache.delete(k);
+}
+
+function cached(key: string): Hosted | undefined {
+  const v = cache.get(key);
+  if (v && v.until <= Date.now()) cache.delete(key);
+  return v && v.until > Date.now() ? v : undefined;
+}
+
+function remember(key: string, v: Hosted): void {
+  cache.delete(key);
+  cache.set(key, v);
+  for (const k of cache.keys()) {
+    if (cache.size <= CACHE_MAX) break;
+    cache.delete(k);
+  }
+}
+
+/** 内联脚本的 sha256（CSP 用） */
+function scriptHashes(html: string): string[] {
+  const out = new Set<string>();
+  // i18n-ignore：结构 · 成品 HTML 里的内联 <script>（没有 src 的），与语言无关；没命中就是没有脚本
+  for (const m of html.matchAll(/<script(?![^>]*\ssrc=)[^>]*>([\s\S]*?)<\/script>/gi)) out.add(`'sha256-${createHash("sha256").update(m[1]!, "utf8").digest("base64")}'`);
+  return [...out];
+}
+
+function pageCsp(html: string, origin: string): string {
+  return [
+    "default-src 'none'",
+    `script-src ${[...scriptHashes(html), origin].join(" ")}`,
+    "style-src 'unsafe-inline' https:",
+    `img-src 'self' ${origin} https: data: blob:`,
+    `font-src 'self' ${origin} https: data:`,
+    `media-src 'self' ${origin} https:`,
+    `connect-src ${origin}`,
+    `frame-src ${origin} https:`,
+    "form-action https:",
+    "base-uri 'none'",
+    "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation",
+  ].join("; ");
+}
+
+/** 线上的那一份（host = kumi、已发布、资产在）；没有时 null */
+async function hostedRow(slug: string) {
+  if (!SLUG_RE.test(slug)) return null;
+  const row = await repo(LandingPages).findOneBy({ slug });
+  if (!row || !row.publishedVersion || row.host !== "kumi") return null;
+  const a = await repo(Assets).findOne({ where: { id: row.id }, select: { id: true, deletedAt: true } });
+  if (!a || (a.deletedAt !== null && a.deletedAt !== undefined)) return null;
+  return row;
+}
+
+function notFound(req: IncomingMessage, res: ServerResponse): void {
+  const ui = requestLocale(req);
+  const title = translate(ui, msg("找不到这个页面"));
+  const text = translate(ui, msg("地址可能已失效，或者页面已经下线。"));
+  res.writeHead(404, {
+    "Content-Type": "text/html; charset=utf-8",
+    "Cache-Control": "no-store",
+    "X-Robots-Tag": "noindex",
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
+  });
+  res.end(
+    req.method === "HEAD"
+      ? undefined
+      : `<!doctype html><html lang="${ui}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${escapeHtml(title)}</title>` +
+          `<style>${pageThemeCss()}body{margin:0;background:var(--canvas);color:var(--ink-2);font-family:system-ui,sans-serif}main{max-width:480px;margin:15vh auto;padding:0 20px;text-align:center}h1{font-size:20px;color:var(--ink)}</style></head>` +
+          `<body><main><h1>${escapeHtml(title)}</h1><p>${escapeHtml(text)}</p></main></body></html>`,
+  );
+}
+
+/** GET /s/:slug（不带斜杠）→ 301 /s/:slug/ */
+export function handleHostedRedirect(req: IncomingMessage, res: ServerResponse, slug: string): void {
+  const q = (req.url ?? "").indexOf("?");
+  res.writeHead(301, { Location: `/s/${encodeURIComponent(slug)}/${q >= 0 ? (req.url ?? "").slice(q) : ""}`, "Cache-Control": "public, max-age=3600" });
+  res.end();
+}
+
+/** GET /s/:slug/ */
+export async function handleHostedPage(req: IncomingMessage, res: ServerResponse, slug: string): Promise<void> {
+  const base = publicBaseUrl(req);
+  const key = `${slug}\n${base}`;
+  let hit = cached(key);
+  if (!hit) {
+    const row = await hostedRow(slug);
+    const v = row ? await repo(LandingPageVersions).findOneBy({ pageId: row.id, version: row.publishedVersion! }) : null;
+    if (!row || !v) return notFound(req, res);
+    const fresh = await freshCompiled({ workspaceId: row.workspaceId, userId: "", role: "owner" } as Context, v);
+    if (!fresh.compiled) return notFound(req, res);
+    const html = finalizeHtml(fresh.compiled, row.id, base);
+    hit = { pageId: row.id, workspaceId: row.workspaceId, version: v.version, html, csp: pageCsp(html, new URL(base).origin), until: Date.now() + 5 * 60_000 };
+    remember(key, hit);
+  }
+  // 可以被嵌进别的网站：去掉全站的 X-Frame-Options
+  res.removeHeader("X-Frame-Options");
+  res.writeHead(200, {
+    "Content-Type": "text/html; charset=utf-8",
+    "Cache-Control": "public, max-age=60",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Content-Security-Policy": hit.csp,
+  });
+  res.end(req.method === "HEAD" ? undefined : hit.html);
+}
+
+/** GET /s/:slug/img/:file */
+export async function handleHostedImage(req: IncomingMessage, res: ServerResponse, slug: string, file: string): Promise<void> {
+  const m = MEDIA_FILE_RE.exec(file);
+  const row = m ? await hostedRow(slug) : null;
+  const media = row ? await repo(ModuleMedia).findOne({ where: { workspaceId: row.workspaceId, ownerAssetId: row.id, sha256: m![1]! } }) : null;
+  const bytes = media ? await readStoredBytes({ workspaceId: row!.workspaceId } as Context, media.sha256).catch(() => null) : null;
+  if (!bytes) return notFound(req, res);
+  res.removeHeader("X-Frame-Options");
+  res.writeHead(200, {
+    "Content-Type": MEDIA_MIME[m![2]!] ?? media!.mime,
+    "Content-Length": String(bytes.byteLength),
+    "Cache-Control": "public, max-age=31536000, immutable",
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+  });
+  res.end(req.method === "HEAD" ? undefined : bytes);
+}
+
+/** /s/ 下别的地址 */
+export function handleHostedNotFound(req: IncomingMessage, res: ServerResponse): void {
+  notFound(req, res);
+}

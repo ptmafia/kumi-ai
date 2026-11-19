@@ -12,7 +12,7 @@ import { readdir, stat, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { In, IsNull, LessThan, MoreThan } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { AppTokens, AssetApps, AssetFiles, AssetTemplates, Assets, AssetVersions, AuthSessions, EmailVerifications, Events, Idempotency, Invites, OAuthStates, OntoSyncRuns, RunCommands, Runs, Spans, SystemMeta } from "../db/entities.ts";
+import { AppTokens, AssetApps, AssetFiles, AssetTemplates, Assets, AssetVersions, AuthSessions, EmailVerifications, Events, Idempotency, Invites, ModuleMedia, OAuthStates, OntoSyncRuns, RunCommands, Runs, Spans, SystemMeta } from "../db/entities.ts";
 import { dataDir, now, type Context } from "../store";
 import { expiredTrash, purgeAsset } from "../assets/repo";
 import { forgetBlob } from "../assets/blobs";
@@ -117,7 +117,8 @@ const BLOB_GRACE_MS = 7 * DAY;
 
 /**
  * 文件正文回收：内容寻址存储，资产删了（或更新出新版本后旧版本也删了）正文不会自动删。
- * 引用 = 本空间文件 / 应用 / 团队模板资产（含回收站里的）当前明细与全部历史版本里出现的 sha（应用的发布历史在明细里，每一版的构建产物与源码快照都算引用）。
+ * 引用 = 本空间文件 / 应用 / 团队模板资产（含回收站里的）当前明细与全部历史版本里出现的 sha（应用的发布历史在明细里，每一版的构建产物与源码快照都算引用），
+ * 以及官方模块登记在用的图片（module_media）。
  * 只删超过 7 天的：storeAssetBytes 先写正文、再登记资产，刚写入的可能还没有引用。商店快照（__store__）不在这里管。
  */
 async function collectBlobs(): Promise<number> {
@@ -179,6 +180,12 @@ async function referencedShas(workspaceId: string): Promise<Set<string>> {
   for (let i = 0; i < apps.length; i += 500) for (const a of await repo(AssetApps).find({ where: { id: In(apps.slice(i, i + 500)) }, select: { id: true, data: true } })) add(a.data);
   const templates = locators("template");
   for (let i = 0; i < templates.length; i += 500) for (const t of await repo(AssetTemplates).find({ where: { id: In(templates.slice(i, i + 500)) }, select: { id: true, sourceSha: true } })) add(t.sourceSha);
+  // 官方模块的图片（落地页 / 表单，module_media）：页面还登记着就是在用；彻底删除资产时登记随之删掉，正文按上面的规则回收
+  for (let skip = 0; ; skip += 1000) {
+    const media = await repo(ModuleMedia).find({ where: { workspaceId }, select: { id: true, sha256: true }, order: { id: "ASC" }, skip, take: 1000 });
+    for (const m of media) out.add(m.sha256);
+    if (media.length < 1000) break;
+  }
   // 本体上传导入：等所有者同意、导入中、中断待续传的，文件转存在这里（server/ontology/import.ts），还要用
   for (const r of await repo(OntoSyncRuns).find({ where: { workspaceId, status: In(LIVE_IMPORT_STATUSES) }, select: { id: true, source: true, counts: true } })) if (r.source.startsWith("import:")) add(r.counts);
   return out;

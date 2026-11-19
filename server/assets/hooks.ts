@@ -147,14 +147,16 @@ onPurge("form", (ctx, a) =>
     await repo(Forms).delete({ workspaceId: ws, id: a.id });
   }),
 );
-onPurge("landing_page", (ctx, a) =>
-  purgeModuleRows(ctx.workspaceId, a.id, async () => {
+onPurge("landing_page", async (ctx, a) => {
+  // 已发布到边缘的先下线（失败就不删，免得留下没人管的线上页面）；Kumi 托管的随行删除即 404
+  await (await import("../landing-pages/publish.ts")).takeDownForPurge(ctx.workspaceId, a.id);
+  await purgeModuleRows(ctx.workspaceId, a.id, async () => {
     const ws = ctx.workspaceId;
     await repo(LandingPageStats).delete({ workspaceId: ws, pageId: a.id });
     await repo(LandingPageVersions).delete({ workspaceId: ws, pageId: a.id });
     await repo(LandingPages).delete({ workspaceId: ws, id: a.id });
-  }),
-);
+  });
+});
 
 onPurge("table", async (_ctx, a) => {
   if (a.locatorId) await repo(TableRows).delete({ tableId: a.locatorId });

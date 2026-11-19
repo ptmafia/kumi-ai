@@ -1,0 +1,147 @@
+/**
+ * 落地页发布（设计 docs/superpowers/specs/2026-11-18-official-modules-design.md §8「发布」）：
+ *
+ * - 发哪一版：给了 version 就发那一版；没给就把草稿存成新版本再发（草稿和最新版本的源相同时直接用那一版，不重复存）。
+ * - 阻止项（core 的 PUBLISH_BLOCKING_RULES + 找不到的图片 + 拼不出成品）不清不能发：409 lp_publish_blocked（details.blocking）。
+ * - 托管：平台配齐且工作空间开了应用发布 → publishStaticSite 发到边缘（脚本名 lp-<slug>，index.html + img/*）；否则 Kumi 托管 GET /s/<slug>/。
+ *   上一次发到边缘、这次换了地址或改用 Kumi 托管时，旧的边缘站点写墓碑下线（失败只记日志，新地址已经生效）。
+ * - 改地址：没发布过只改 slug；已发布的把线上那一版发到新地址、旧地址下线。
+ * - 下线（unpublish）：边缘写墓碑（不看工作空间开关），Kumi 托管的立即 404。彻底删除资产前也走这一步（server/assets/hooks.ts）。
+ * - 发布 / 下线后更新本体里的「落地页」对象（失败只记日志）。
+ */
+import { repo } from "../db/data-source.ts";
+import { LandingPages, LandingPageVersions, type LandingPageRow, type LandingPageVersionRow } from "../db/entities.ts";
+import { fail, now, type Context } from "../store";
+import { publicBaseUrl } from "../oauth.ts";
+import { log } from "../log";
+import { type Locale } from "../../shared/i18n/index.ts";
+import { edgeScriptName, kumiHostedUrl, SLUG_RE } from "../../shared/landing-pages/source.ts";
+import type { LandingPageHost } from "../../shared/landing-pages/api.ts";
+import { blockerText, compilePage } from "./compile.ts";
+import { createVersion, freshCompiled, issuesOf, loadPage, versionRow } from "./service.ts";
+
+export type PublishResult = { version: number; url: string; host: LandingPageHost };
+
+/** 上一次的部署下线：边缘写墓碑；Kumi 托管的不用做什么（按现在的 slug / 状态出页面） */
+async function takeDown(prev: { host: string; slug: string }): Promise<void> {
+  if (prev.host !== "edge") return;
+  const { platformPublishConfig } = await import("../engine/cloudflare-platform.ts");
+  const cfg = platformPublishConfig();
+  if (!cfg) return void log.warn("[landing-pages] 平台已关闭应用发布，旧的边缘站点没能下线", { slug: prev.slug });
+  const { unpublishScript } = await import("../engine/cloudflare-publish.ts");
+  await unpublishScript(cfg, edgeScriptName(prev.slug));
+}
+
+const blocked = (rules: string[], ui: Locale): never =>
+  fail(409, "还有 {count} 项要先处理才能发布：{items}", { count: rules.length, items: rules.map((r) => blockerText(ui, r)).join("；") }, { code: "lp_publish_blocked", details: { blocking: rules.map((rule) => ({ rule, text: blockerText(ui, rule) })) } });
+
+/** 把一版发到 slug 对应的地址（按现在的托管选择），返回地址与托管方式；不改库 */
+async function deploy(ctx: Context, row: LandingPageRow, v: LandingPageVersionRow, slug: string, ui: Locale): Promise<{ url: string; host: LandingPageHost }> {
+  const fresh = await freshCompiled(ctx, v);
+  const page = await compilePage(fresh.source, row.id, { document: fresh.compiled ?? "", issues: issuesOf(fresh) });
+  if (page.blocking.length) blocked(page.blocking, ui);
+  const { publishSettingsFor, publishStaticSite, publishedUrl } = await import("../engine/cloudflare-publish.ts");
+  const cfg = await publishSettingsFor(ctx);
+  if (cfg) {
+    const r = await publishStaticSite(cfg, edgeScriptName(slug), page.files, { spa: false });
+    return { url: r.url ?? publishedUrl(cfg, edgeScriptName(slug)), host: "edge" };
+  }
+  return { url: kumiHostedUrl(publicBaseUrl(), slug), host: "kumi" };
+}
+
+/** 记下新的线上版本：只在线上版本还是读到的那个时写（并发发布时后到的 409 stale_rev） */
+async function markPublished(ctx: Context, row: LandingPageRow, patch: Partial<LandingPageRow>): Promise<void> {
+  const qb = repo(LandingPages).createQueryBuilder().update().set({ ...patch, updatedAt: now() }).where(`id = :id AND "workspaceId" = :ws`, { id: row.id, ws: ctx.workspaceId });
+  if (row.publishedVersion == null) qb.andWhere(`"publishedVersion" IS NULL`);
+  else qb.andWhere(`"publishedVersion" = :pv`, { pv: row.publishedVersion });
+  if (!(await qb.execute()).affected) {
+    const { staleRev } = await import("../modules/adapter.ts");
+    const cur = await repo(LandingPages).findOne({ where: { id: row.id, workspaceId: ctx.workspaceId }, select: { id: true, draftRev: true } });
+    staleRev(cur?.draftRev ?? row.draftRev);
+  }
+}
+
+async function afterChange(ctx: Context, pageId: string, ui: Locale): Promise<void> {
+  try {
+    const { onPagePublished } = await import("./ontology.ts");
+    await onPagePublished(ctx, pageId, ui);
+  } catch (e) {
+    log.warn("[landing-pages] 更新本体里的落地页失败", { err: e instanceof Error ? e.message : String(e) });
+  }
+}
+
+/** 发布：给了 version 发那一版，否则草稿（和最新版本的源相同时复用那一版） */
+export async function publishPage(ctx: Context, id: string, o: { version?: number; note?: string }, ui: Locale): Promise<PublishResult> {
+  const { row } = await loadPage(ctx, id, "edit");
+  let v: LandingPageVersionRow;
+  if (o.version !== undefined) v = await versionRow(ctx, row, o.version);
+  else {
+    const latest = await repo(LandingPageVersions).findOne({ where: { workspaceId: ctx.workspaceId, pageId: row.id }, order: { version: "DESC" } });
+    v = latest && latest.source === row.draft ? latest : await createVersion(ctx, row, row.draft, o.note ?? null);
+  }
+  const prev = { host: row.publishedVersion ? row.host : "", slug: row.slug };
+  const d = await deploy(ctx, row, v, row.slug, ui);
+  await markPublished(ctx, row, { publishedVersion: v.version, publishedUrl: d.url, host: d.host });
+  await repo(LandingPageVersions).update({ pageId: row.id, version: v.version }, { published: 1 });
+  if (prev.host === "edge" && d.host !== "edge") await takeDown(prev).catch((e) => log.warn("[landing-pages] 旧的边缘站点没能下线", { err: e instanceof Error ? e.message : String(e) }));
+  const { forgetHosted } = await import("./hosting.ts");
+  forgetHosted(row.id);
+  await afterChange(ctx, row.id, ui);
+  return { version: v.version, url: d.url, host: d.host };
+}
+
+/** 下线 */
+export async function unpublishPage(ctx: Context, id: string, ui: Locale): Promise<void> {
+  const { row } = await loadPage(ctx, id, "edit");
+  if (!row.publishedVersion) fail(400, "落地页还没有发布", undefined, { code: "lp_not_published" });
+  await takeDown({ host: row.host, slug: row.slug });
+  await markPublished(ctx, row, { publishedVersion: null, publishedUrl: null });
+  const { forgetHosted } = await import("./hosting.ts");
+  forgetHosted(row.id);
+  await afterChange(ctx, row.id, ui);
+}
+
+/** 恢复上线（Agent 的 resume）：重新发布最近一次发布过的版本 */
+export async function republishLast(ctx: Context, id: string, ui: Locale): Promise<PublishResult> {
+  const { row } = await loadPage(ctx, id, "edit");
+  const last = await repo(LandingPageVersions).findOne({ where: { workspaceId: ctx.workspaceId, pageId: row.id, published: 1 }, select: { pageId: true, version: true }, order: { version: "DESC" } });
+  if (!last) fail(400, "落地页还没有发布", undefined, { code: "lp_not_published" });
+  return publishPage(ctx, id, { version: last!.version }, ui);
+}
+
+/** 改地址：没发布过只改 slug；已发布的把线上那一版发到新地址、旧地址下线 */
+export async function changeAddress(ctx: Context, id: string, slug: string, ui: Locale): Promise<void> {
+  const next = String(slug ?? "").trim().toLowerCase();
+  if (!SLUG_RE.test(next)) fail(400, "地址只能用小写字母、数字和连字符，3–50 位，不能以连字符开头或结尾", undefined, { code: "invalid_slug" });
+  const { row } = await loadPage(ctx, id, "edit");
+  if (row.slug === next) return;
+  if (await repo(LandingPages).exists({ where: { slug: next } })) fail(409, "这个地址已经被占用了，换一个试试", undefined, { code: "slug_taken" });
+  if (!row.publishedVersion) {
+    await setSlug(ctx, row, next, {});
+    return;
+  }
+  const v = await versionRow(ctx, row, row.publishedVersion);
+  const d = await deploy(ctx, row, v, next, ui);
+  await setSlug(ctx, row, next, { publishedUrl: d.url, host: d.host });
+  await takeDown({ host: row.host, slug: row.slug }).catch((e) => log.warn("[landing-pages] 旧地址没能下线", { err: e instanceof Error ? e.message : String(e) }));
+  const { forgetHosted } = await import("./hosting.ts");
+  forgetHosted(row.id);
+  await afterChange(ctx, row.id, ui);
+}
+
+async function setSlug(ctx: Context, row: LandingPageRow, slug: string, patch: Partial<LandingPageRow>): Promise<void> {
+  const { isUniqueViolation } = await import("../db/data-source.ts");
+  try {
+    await repo(LandingPages).update({ id: row.id, workspaceId: ctx.workspaceId }, { ...patch, slug, updatedAt: now() });
+  } catch (e) {
+    if (isUniqueViolation(e)) fail(409, "这个地址已经被占用了，换一个试试", undefined, { code: "slug_taken" });
+    throw e;
+  }
+}
+
+/** 彻底删除前：已发布到边缘的先下线（失败就不删，免得留下没人管的线上页面） */
+export async function takeDownForPurge(workspaceId: string, pageId: string): Promise<void> {
+  const row = await repo(LandingPages).findOneBy({ id: pageId, workspaceId });
+  if (!row?.publishedVersion) return;
+  await takeDown({ host: row.host, slug: row.slug });
+}

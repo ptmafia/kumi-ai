@@ -540,8 +540,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     if (parts[0] === "billing" && parts[1] === "stripe" && (await handleStripeWebhookRequest(req, res, parts, method, send))) return;
     // Kumi 托管 Shopify 应用的 webhook 与 App URL（ho）：不登录、读原始请求体验签，同样在鉴权与 CSRF 检查之前（server/integrations/shopify-webhooks.ts）
     if (parts[0] === "integrations" && parts[1] === "shopify" && (await (await import("./integrations/shopify-webhooks.ts")).handleShopifyRequest(req, res, parts, method, send))) return;
-    // 官方模块的匿名提交（表单答卷）：外站跨域、不认 Cookie，自带 CORS，必须在 CSRF 检查之前（server/modules/public-router.ts）
-    if (parts[0] === "public" && parts[1] === "forms" && (await (await import("./modules/public-router.ts")).handlePublicModules(req, res, url))) return;
+    // 官方模块的匿名提交（表单答卷、落地页数据信标）：外站跨域、不认 Cookie，自带 CORS，必须在 CSRF 检查之前（server/modules/public-router.ts）
+    if (parts[0] === "public" && (parts[1] === "forms" || parts[1] === "landing-pages") && (await (await import("./modules/public-router.ts")).handlePublicModules(req, res, url))) return;
     const viaApiKey = !!bearerToken(req);
     // CSRF only applies to ambient cookie auth; a bearer token is never sent automatically.
     if (!viaApiKey && !["GET", "HEAD"].includes(method)) ensureOrigin(req);
@@ -896,6 +896,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     if (parts[0] === "modules" && (await (await import("./modules/settings.ts")).handleModulesApi(req, res, ctx, parts, method!, { send, json }, url))) return;
     // 表单：草稿 / 修订号 / 版本 / 发布 / 回滚 / 状态 / 预览链接 / 提交密钥（server/forms/api.ts，契约 shared/forms/api.ts）
     if (parts[0] === "forms" && (await (await import("./forms/api.ts")).handleFormsApi(req, res, ctx, parts, method!, { send, json }))) return;
+    // 落地页：草稿 / 版本 / 页面检查 / 发布与托管 / 改地址 / 图片 / ZIP / 复制到资产库 / 数据（server/landing-pages/api.ts，契约 shared/landing-pages/api.ts）
+    if (parts[0] === "landing-pages" && (await (await import("./landing-pages/api.ts")).handleLandingPagesApi(req, res, ctx, parts, method!, { send, json }))) return;
     // 界面配置资产：侧栏与首页「今天」的生效界面、表单保存、撤回 / 回退 / 恢复团队默认 / 用这份界面（server/ui-config/routes.ts）
     if (parts[0] === "ui-config" && (await (await import("./ui-config/routes.ts")).handleUiConfigApi(req, res, ctx, parts, method!, { send, json }))) return;
     // 平台管理 · 回答质量：质量把关每项检查按天的命中次数（只读；server/engine/quality/telemetry.ts，设计 §3.7）

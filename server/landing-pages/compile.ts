@@ -11,7 +11,7 @@
  */
 import { COMPILER_VERSION, compile as twCompile, themeOf } from "@ptengine/lp-editor-core";
 import { repo } from "../db/data-source.ts";
-import { LandingPages, LandingPageVersions } from "../db/entities.ts";
+import { LandingPages, LandingPageVersions, ModuleRevisions } from "../db/entities.ts";
 import { readStoredBytes } from "../engine/assets.ts";
 import { publicBaseUrl } from "../oauth.ts";
 import type { Context } from "../store";
@@ -66,10 +66,11 @@ export async function compileFor(ctx: Context, source: string): Promise<Compiled
 /** 这份页面登记引用的图片 sha（module_media） */
 export const mediaShasOf = (workspaceId: string, pageId: string): Promise<Set<string>> => referencedShas(workspaceId, pageId);
 
-/** 这份页面各版本里用到的图片 sha（重算引用时不删：托管、回滚、下载 ZIP 要用） */
+/** 这份页面各版本与修订快照里用到的图片 sha（重算引用时不删：托管、回滚、下载 ZIP、撤销 / 恢复要用） */
 export async function versionImageShas(workspaceId: string, pageId: string): Promise<Set<string>> {
   const rows = await repo(LandingPageVersions).find({ where: { workspaceId, pageId }, select: { pageId: true, version: true, source: true } });
-  return new Set(rows.flatMap((r) => imageRefsIn(r.source).map((x) => x.sha)));
+  const revs = await repo(ModuleRevisions).find({ where: { workspaceId, assetId: pageId }, select: { assetId: true, rev: true, snapshot: true } });
+  return new Set([...rows.map((r) => r.source), ...revs.map((r) => r.snapshot)].flatMap((t) => imageRefsIn(t).map((x) => x.sha)));
 }
 
 /** 按源重算这份页面引用的图片（保存草稿、AI 改动、恢复、存版本时） */

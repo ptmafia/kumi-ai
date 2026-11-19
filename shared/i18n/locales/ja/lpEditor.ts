@@ -36,7 +36,7 @@ const dict: Record<string, string> = {
   "正在打开画布…": "キャンバスを開いています…",
   "这个页面打不开": "このページは開けません",
   "内容不是编辑器能改的格式：{reason}": "エディタで編集できる形式ではありません：{reason}",
-  "只能用 PNG、JPG、GIF、WebP 图片": "使える画像は PNG・JPG・GIF・WebP のみです",
+  "只能用 PNG、JPG、GIF、WebP、AVIF 图片": "使える画像は PNG・JPG・GIF・WebP・AVIF のみです",
   "替换视频": "動画を差し替え",
   "插入视频": "動画を挿入",
   "插入动图": "GIF を挿入",

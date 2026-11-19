@@ -36,7 +36,7 @@ const dict: Record<string, string> = {
   "正在打开画布…": "Opening the canvas…",
   "这个页面打不开": "This page can't be opened",
   "内容不是编辑器能改的格式：{reason}": "The content isn't in a format the editor can edit: {reason}",
-  "只能用 PNG、JPG、GIF、WebP 图片": "Only PNG, JPG, GIF and WebP images are supported",
+  "只能用 PNG、JPG、GIF、WebP、AVIF 图片": "Only PNG, JPG, GIF, WebP and AVIF images are supported",
   "替换视频": "Replace video",
   "插入视频": "Insert video",
   "插入动图": "Insert GIF",

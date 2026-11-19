@@ -23,6 +23,8 @@ export type CompleteOnceOptions = {
   temperature?: number;
   /** 调用方自己的中止信号（与超时一起生效） */
   signal?: AbortSignal;
+  /** 带图片的调用：模型不收图片时不调用模型（不计量），直接回 { text: "", imagesDropped: true } */
+  requireImages?: boolean;
 };
 /** 用户消息的一段：文字，或图片（base64 正文 + mime；识图写替代文字、解析设计规范截图用） */
 export type ContentPart = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
@@ -68,16 +70,18 @@ async function callModel(ctx: Context, p: CompletePrompt, o: CompleteOnceOptions
   const provider = await resource(sys, choice.providerId, "provider");
   const apiKey = await resourceSecret(sys, provider.id);
   if (!apiKey && (provider.data as { protocol?: string })?.protocol !== "kumi") throw new Error("模型连接没有 API Key");
-  await canStartWithProvider(ctx, provider, choice.model);
   const maxTokens = o.maxTokens ?? COMPLETE_DEFAULT_MAX_TOKENS;
-  const timeout = AbortSignal.timeout(o.timeoutMs ?? COMPLETE_DEFAULT_TIMEOUT_MS);
-  const signal = o.signal ? AbortSignal.any([o.signal, timeout]) : timeout;
   const model = modelFor(provider, choice.model || "", maxTokens);
   // 模型不收图片：去掉图片部分，只按文字回答，并在结果里标出来（调用方决定要不要用这个回答）
   const seesImages = (model as { input?: string[] }).input?.includes("image") ?? false;
   const all = typeof p.user === "string" ? null : p.user;
   const kept = all && !seesImages ? all.filter((c) => c.type !== "image") : all;
   const imagesDropped = !!all && kept!.length !== all.length;
+  // 调用方要求必须看图、或去掉图片后没有文字可答：不调用模型（不花积分）
+  if (imagesDropped && (o.requireImages || !kept!.some((c) => c.type === "text" && c.text.trim()))) return { text: "", imagesDropped: true };
+  await canStartWithProvider(ctx, provider, choice.model);
+  const timeout = AbortSignal.timeout(o.timeoutMs ?? COMPLETE_DEFAULT_TIMEOUT_MS);
+  const signal = o.signal ? AbortSignal.any([o.signal, timeout]) : timeout;
   const content = kept ?? (p.user as string);
   const result = await meteredStream(provider, { workspaceId: ctx.workspaceId, userId: ctx.userId, source: o.source, sourceRef: o.sourceRef, agentId: row.id })(
     model as never,

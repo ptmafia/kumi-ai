@@ -63,7 +63,7 @@ export async function describeImage(ctx: Context, assetId: string): Promise<stri
           { type: "image", data: Buffer.from(bytes).toString("base64"), mimeType: f.mimeType },
         ],
       },
-      { source: "image_alt", sourceRef: assetId, maxTokens: 300, timeoutMs: 30_000 },
+      { source: "image_alt", sourceRef: assetId, maxTokens: 300, timeoutMs: 30_000, requireImages: true },
     );
   } catch {
     return null;

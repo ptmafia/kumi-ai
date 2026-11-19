@@ -18,7 +18,7 @@ const { Assets, AssetFiles, Memberships, ModuleMedia, LandingPages, LandingPageV
 const S = await import("../server/images/service.ts");
 const { sendImage } = await import("../server/images/api.ts");
 const { describeImage, setImageMeta } = await import("../server/images/describe.ts");
-const { toWebp, fitLongEdge } = await import("../server/images/convert.ts");
+const { toWebp, fitLongEdge, _setConvertTimeoutForTests } = await import("../server/images/convert.ts");
 const LP = await import("../server/landing-pages/service.ts");
 const { storeMedia } = await import("../server/landing-pages/media.ts");
 const { finalizeHtml, pageIssues, mediaShasOf } = await import("../server/landing-pages/compile.ts");
@@ -117,11 +117,46 @@ test("image readable via referencing asset only", async () => {
   const row = (await LP.loadPage(A, p.id)).row;
   await LP.saveDraft(A, p.id, row.draftRev, p.draft, "zh");
   assert.equal(await repo(ModuleMedia).countBy({ ownerAssetId: p.id }), 1);
+  // 第一次登记早于一天、但最近还在源里出现过：不删（余地按最后一次出现算）
   await repo(ModuleMedia).update({ ownerAssetId: p.id }, { createdAt: Date.now() - 2 * 86_400_000 });
   const row2 = (await LP.loadPage(A, p.id)).row;
   await LP.saveDraft(A, p.id, row2.draftRev, p.draft + " ", "zh");
+  assert.equal(await repo(ModuleMedia).countBy({ ownerAssetId: p.id }), 1);
+  // 修订快照里还用着（撤销 / 恢复要用）：不删
+  await repo(ModuleMedia).update({ ownerAssetId: p.id }, { seenAt: Date.now() - 2 * 86_400_000 });
+  const row3 = (await LP.loadPage(A, p.id)).row;
+  await LP.saveDraft(A, p.id, row3.draftRev, p.draft + "  ", "zh");
+  assert.equal(await repo(ModuleMedia).countBy({ ownerAssetId: p.id }), 1, "修订里还有");
+  // 修订也淘汰了、版本里没有：删
+  await repo(ModuleRevisions).delete({ assetId: p.id });
+  const row4 = (await LP.loadPage(A, p.id)).row;
+  await repo(ModuleRevisions).delete({ assetId: p.id });
+  await LP.saveDraft(A, p.id, row4.draftRev, p.draft + "   ", "zh");
+  await repo(ModuleRevisions).delete({ assetId: p.id });
+  await LP.saveDraft(A, p.id, row4.draftRev + 1, p.draft + "    ", "zh");
   assert.equal(await repo(ModuleMedia).countBy({ ownerAssetId: p.id }), 0, "过了余地期删掉");
   void saved;
+});
+
+test("collaborator undo keeps and re-registers someone else's private image", async () => {
+  const img = await S.storeImage(A, { bytes: new Uint8Array(PNG), origin: "upload", name: "collab" });
+  const p = await page(A, "共同编辑");
+  await setVisibility(p.id, "edit");
+  const r1 = await LP.saveDraft(A, p.id, p.rev, withImg(p.draft, img.url), "zh");
+  assert.equal(await read(B, img.url), 200, "B 经页面能读");
+  // B 删掉图、保存；过了余地期再保存：修订快照里还有，引用留着
+  const r2 = await LP.saveDraft(B, p.id, r1.rev, p.draft, "zh");
+  await repo(ModuleMedia).update({ ownerAssetId: p.id }, { createdAt: 0, seenAt: 0 });
+  const r3 = await LP.saveDraft(B, p.id, r2.rev, p.draft + " ", "zh");
+  assert.equal(await repo(ModuleMedia).countBy({ ownerAssetId: p.id, sha256: img.sha }), 1);
+  // B 撤销回带图的草稿：照常能读、页面检查不报找不到
+  await LP.saveDraft(B, p.id, r3.rev, withImg(p.draft, img.url), "zh");
+  assert.equal(await read(B, img.url), 200);
+  assert.ok(!pageIssues(withImg(p.draft, img.url), await mediaShasOf(WS, p.id)).some((i) => i.rule === "MEDIA_MISSING"));
+  // B 把这张图复制进自己的页面（B 经 A 的页面读得到这份字节）：登记得上
+  const q = await page(B, "B 的副本");
+  await LP.saveDraft(B, q.id, q.rev, withImg(q.draft, img.url), "zh");
+  assert.equal(await repo(ModuleMedia).countBy({ ownerAssetId: q.id, fileAssetId: img.assetId }), 1);
 });
 
 test("external and figma images become image assets with origin", async () => {
@@ -167,6 +202,35 @@ test("server-side conversion keeps gif and shrinks long edge", async () => {
   assert.equal(w.mime, "image/webp");
   assert.deepEqual(imageSize(w.bytes), { width: 2, height: 1 });
   assert.deepEqual(fitLongEdge(8000, 2000), { width: 4096, height: 1024 });
+  // worker 里并发转（池子最多 2 个，其余排队）
+  const many = await Promise.all(Array.from({ length: 5 }, () => toWebp(new Uint8Array(PNG), "image/png")));
+  assert.ok(many.every((m) => m.converted && m.mime === "image/webp"));
+  // 超时：保留原图（一张 1500×1500 的图转不完 5 毫秒）
+  const { deflateSync, crc32 } = await import("node:zlib");
+  const chunk = (t: string, d: Buffer) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(d.length);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(Buffer.concat([Buffer.from(t), d])));
+    return Buffer.concat([len, Buffer.from(t), d, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(1500, 0);
+  ihdr.writeUInt32BE(1500, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  const rows = Buffer.alloc(1500 * (1 + 1500 * 3));
+  for (let i = 0; i < rows.length; i++) rows[i] = (i * 2654435761) >>> 24;
+  for (let y = 0; y < 1500; y++) rows[y * (1 + 1500 * 3)] = 0;
+  const big = Buffer.concat([PNG.subarray(0, 8), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(rows)), chunk("IEND", Buffer.alloc(0))]);
+  _setConvertTimeoutForTests(5);
+  try {
+    const t = await toWebp(new Uint8Array(big), "image/png");
+    assert.deepEqual([t.converted, t.mime, t.width], [false, "image/png", 1500]);
+  } finally {
+    _setConvertTimeoutForTests(null);
+  }
+  assert.equal((await toWebp(new Uint8Array(PNG), "image/png")).converted, true, "超时结束的 worker 之后还能接着转");
   assert.deepEqual(fitLongEdge(100, 50), { width: 100, height: 50 });
 });
 

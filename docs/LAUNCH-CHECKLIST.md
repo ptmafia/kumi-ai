@@ -117,6 +117,8 @@
 - **对账告警**：每小时对账（`server/billing/risk.ts` 的 `reconcile`，只告警不改数）要求设了 `PLATFORM_ADMIN_USER_IDS`（否则只写审计和日志）；规模大了改成每日或按最近有变动的工作空间增量核对。
 - **试用与风控**：`FREE_MAIL_DOMAINS`（`shared/billing/types.ts`）按目标市场补全（中国运营商邮箱、日本手机运营商与 ISP 邮箱），上线后按注册数据每季度复核。试用不要求邮箱已验证，剩余风险是未验证的企业邮箱先占掉 `domain:` 试用名额——上线后看 `trial_claims` 里域名键账号的验证率，被滥用时改成「未验证只占 email 键」。未验证账号占着邮箱时，由平台管理员删除（目前要查库）。速度熔断阈值 `VELOCITY_MIN_CREDITS_PER_HOUR` / `VELOCITY_FACTOR` 按真实用量调。
 
+- **落地页托管图片**（2026-11-19 图片资产化后）：`/s/:slug/img/<sha>.<ext>` 目前按 `module_media`（页面 → 图片）出这份页面登记过的任何图片，包括只在草稿里、还没发布的；上线前收窄为只出已发布版本成品里引用的图片（`server/landing-pages/hosting.ts handleHostedImage`）。
+
 ## 12. 以后再做
 
 上线后按需求再定，不阻塞上线：

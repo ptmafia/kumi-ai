@@ -405,7 +405,7 @@ export type LandingPageRow = { id: string; workspaceId: string; draft: string; d
 export type LandingPageVersionRow = { pageId: string; version: number; workspaceId: string; source: string; compiled: string | null; compilerVersion: string; issues: string; /** 信标收的 key 白名单 { click, submit }（迁移 1758000080300） */ trackKeys: string | null; note: string | null; createdBy: string; createdAt: number; published: number };
 export type LandingPageStatRow = { pageId: string; day: string; kind: string; key: string; workspaceId: string; count: number };
 /** fileAssetId：这张图对应的图片资产（file 资产，迁移 1758000080500；旧行为空，图片资产化后由迁移脚本补上） */
-export type ModuleMediaRow = { id: string; workspaceId: string; ownerAssetId: string; sha256: string; mime: string; bytes: number; fileAssetId: string | null; createdAt: number };
+export type ModuleMediaRow = { id: string; workspaceId: string; ownerAssetId: string; sha256: string; mime: string; bytes: number; fileAssetId: string | null; createdAt: number; /** 源里最后一次出现的时间（迁移 1758000080600；按源重算引用时的删除余地按它算），旧行为空 */ seenAt?: number | null };
 /**
  * 企划（迁移 1758000080500，docs/superpowers/specs/2026-11-19-plan-and-assets-design.md §5.1）：资产类型 plan 的业务表（id = 资产 id）。
  * draft 是企划草稿（JSON：intake / requirements / outline / wireframe / sim / handoffs），draftRev 是乐观锁修订号，stage 是走到哪一幕。
@@ -2400,6 +2400,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       bytes: int({ nullable: false }),
       fileAssetId: key({ nullable: true, length: 64 }),
       createdAt: ms({ nullable: false }),
+      seenAt: ms({ nullable: true }),
     },
     indices: [
       { name: "idx_module_media_owner", columns: ["ownerAssetId"] },

@@ -7,8 +7,9 @@
  *   归引用它的资产（ownerAssetId）的所有者，可见性跟随该资产（经下面的引用规则），summary.origin 标出来源。
  *   服务端来源（paste / url / figma / ai）先转 WebP（server/images/convert.ts，纯 wasm；转不了保留原格式）。新建的图片资产在后台由 AI 写一版替代文字。
  * - 引用（module_media：拥有资产 → 图片，(ownerAssetId, sha256) 唯一，fileAssetId 记图片资产）：
- *   保存草稿 / AI 改动 / 存版本时按源重算（syncReferences）。新出现的引用要求调用人能看到那张图片资产（防止借页面把看不到的图分享出去）；
- *   源里不再出现、也不在任何版本里、登记超过一天的引用删掉（上传后还没插进页面的图有一天的余地）。
+ *   保存草稿 / AI 改动 / 存版本时按源重算（syncReferences）。
+ *   新出现的引用要求调用人能读到这份字节（canReadImage）。源里不再出现、也不在 keep 里（落地页 = 各版本与修订快照用到的）、
+ *   最后一次出现（seenAt）超过一天的引用删掉（上传后还没插进页面的图有一天的余地）。
  * - 读（canReadImage）：能看这张图片资产，或能看任一引用这份字节的资产。
  */
 import { randomUUID } from "node:crypto";
@@ -145,7 +146,7 @@ export async function addReference(workspaceId: string, ownerAssetId: string, r:
   await repo(ModuleMedia)
     .createQueryBuilder()
     .insert()
-    .values({ id: `mm_${randomUUID()}`, workspaceId, ownerAssetId, sha256: r.sha, mime: r.mime, bytes: r.bytes, fileAssetId: r.fileAssetId, createdAt: now() })
+    .values({ id: `mm_${randomUUID()}`, workspaceId, ownerAssetId, sha256: r.sha, mime: r.mime, bytes: r.bytes, fileAssetId: r.fileAssetId, createdAt: now(), seenAt: now() })
     .orIgnore()
     .execute();
   await repo(ModuleMedia).update({ workspaceId, ownerAssetId, sha256: r.sha, fileAssetId: IsNull() }, { fileAssetId: r.fileAssetId });
@@ -169,21 +170,25 @@ export async function syncReferences(ctx: Context, ownerAssetId: string, source:
   const rows = await repo(ModuleMedia).find({ where: { workspaceId: ws, ownerAssetId } });
   const have = new Map(rows.map((r) => [r.sha256, r]));
   const wanted = new Set(refs.map((r) => r.sha));
+  // 源里还在的：记下最后一次出现的时间（删除的余地按它算，不按第一次登记）
+  const seen = rows.filter((r) => wanted.has(r.sha256)).map((r) => r.id);
+  if (seen.length) await repo(ModuleMedia).update({ workspaceId: ws, id: In(seen) }, { seenAt: now() });
   const fresh = refs.filter((r) => !have.get(r.sha)?.fileAssetId);
   if (fresh.length) {
     const assets = await repo(Assets).find({ where: { workspaceId: ws, id: In([...new Set(fresh.map((r) => r.assetId))]), kind: "file", deletedAt: IsNull() } });
     const byId = new Map(assets.map((a) => [a.id, a]));
-    const perms = ctx.system ? null : await permissionsOf(ctx, assets);
     for (const r of fresh) {
       const a = byId.get(r.assetId);
-      if (!a || (perms && !atLeast(perms.get(a.id) ?? "none", "view"))) continue;
+      // 调用人要能读到这份字节（直接看得到图片资产，或经任一引用它的资产）：协作者撤销 / 恢复、复制带别人图片的页面都能重新登记；
+      // 读不到的不登记（防止借页面把看不到的图分享出去）
+      if (!a || !(await canReadImage(ctx, a, r.sha))) continue;
       const mime = await mimeOfImageSha(a, r.sha);
       if (!mime || IMAGE_EXT[mime] !== r.ext) continue;
       const f = a.locatorId ? await repo(AssetFiles).findOne({ where: { id: a.locatorId }, select: { id: true, size: true } }) : null;
       await addReference(ws, ownerAssetId, { sha: r.sha, mime, bytes: Number(f?.size ?? 0), fileAssetId: a.id });
     }
   }
-  const stale = rows.filter((r) => !wanted.has(r.sha256) && r.createdAt < now() - REFERENCE_GRACE_MS);
+  const stale = rows.filter((r) => !wanted.has(r.sha256) && (r.seenAt ?? r.createdAt) < now() - REFERENCE_GRACE_MS);
   if (!stale.length) return;
   const keep = o.keep ? await o.keep() : new Set<string>();
   const drop = stale.filter((r) => !keep.has(r.sha256)).map((r) => r.id);

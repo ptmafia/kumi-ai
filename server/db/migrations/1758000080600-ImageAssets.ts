@@ -6,9 +6,11 @@ import { join } from "node:path";
 /**
  * 图片 = file 资产（docs/superpowers/specs/2026-11-19-plan-and-assets-design.md §3、§10-2）：
  *   - asset_files.image：图片资产的附加属性 JSON（宽高、替代文字、标签、来源；shared/images.ts ImageMeta），不是图片为空；
+ *   - module_media.seenAt：引用在源里最后一次出现的时间（按源重算引用时删除的余地按它算）；
  *   - 旧的页面媒体库（module_media 里 fileAssetId 为空的行）转成图片资产：归引用它的资产的所有者、私有、来源 migrated；
  *     同一所有者同一份字节只建一个资产；字节不动（内容寻址，已经在了），记上所有者为持有人；回填 fileAssetId；
  *   - 草稿、各版本（源与成品）、修订快照里的旧地址 /api/landing-pages/<页面>/media/<sha>.<ext> 改写成 /api/files/<图片资产>/<sha>.<ext>。
+ *     只改写这份页面自己的旧地址（别的页面的媒体地址原本就读不到，保持原样，页面检查报找不到）。
  * 可重复执行（加列前查列；只处理 fileAssetId 为空的行）。只写 sqlite 与 pg。
  */
 export class ImageAssets1758000080600 implements MigrationInterface {
@@ -19,10 +21,13 @@ export class ImageAssets1758000080600 implements MigrationInterface {
     const pg = d === "postgres";
     const cols = pg ? ((await q.getTable("asset_files"))?.columns.map((c) => c.name) ?? []) : ((await q.query(`PRAGMA table_info("asset_files")`)) as { name: string }[]).map((c) => c.name);
     if (!cols.includes("image")) await q.query(`ALTER TABLE "asset_files" ADD COLUMN "image" TEXT NULL`);
+    const mm = pg ? ((await q.getTable("module_media"))?.columns.map((c) => c.name) ?? []) : ((await q.query(`PRAGMA table_info("module_media")`)) as { name: string }[]).map((c) => c.name);
+    if (!mm.includes("seenAt")) await q.query(`ALTER TABLE "module_media" ADD COLUMN "seenAt" ${pg ? "BIGINT" : "INTEGER"} NULL`);
     await migrateLegacyMedia(q);
   }
 
   public async down(q: QueryRunner): Promise<void> {
+    await q.query(`ALTER TABLE "module_media" DROP COLUMN "seenAt"`);
     await q.query(`ALTER TABLE "asset_files" DROP COLUMN "image"`);
   }
 }

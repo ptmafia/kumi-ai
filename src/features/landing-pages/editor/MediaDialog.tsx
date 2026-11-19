@@ -8,12 +8,12 @@ import { t } from "@/lib/i18n";
 import { fetchLandingMediaUrl, uploadLandingMedia } from "../api";
 import type { MediaKind } from "./InsertMenu";
 
-const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif"];
 const MAX_BYTES = 10 * 1024 * 1024;
 
-/** 上传一张图片到这份落地页的媒体库：只收 png / jpeg / gif / webp、≤ 10MB；返回同源地址 */
+/** 上传一张图片存成图片资产并登记到这份落地页：只收 png / jpeg / gif / webp / avif、≤ 10MB；返回图片资产地址 */
 export async function uploadImage(pageId: string, file: File): Promise<string> {
-  if (!IMAGE_TYPES.includes(file.type)) throw new Error(t("只能用 PNG、JPG、GIF、WebP 图片"));
+  if (!IMAGE_TYPES.includes(file.type)) throw new Error(t("只能用 PNG、JPG、GIF、WebP、AVIF 图片"));
   if (file.size > MAX_BYTES) throw new Error(t("图片不能超过 10MB"));
   return (await uploadLandingMedia(pageId, file)).url;
 }

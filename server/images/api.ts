@@ -95,7 +95,14 @@ export async function sendImage(res: ServerResponse, ctx: Context, assetId: stri
 
 export async function handleImagesApi(req: IncomingMessage, res: ServerResponse, ctx: Context, parts: string[], method: string, h: Helpers): Promise<boolean> {
   if (parts[0] === "files" && parts.length === 3 && (method === "GET" || method === "HEAD")) {
-    await sendImage(res, ctx, decodeURIComponent(parts[1]!), decodeURIComponent(parts[2]!));
+    let id = "", file = "";
+    try {
+      id = decodeURIComponent(parts[1]!);
+      file = decodeURIComponent(parts[2]!);
+    } catch {
+      fail(404, "图片不存在");
+    }
+    await sendImage(res, ctx, id, file);
     return true;
   }
   if (parts[0] === "images" && parts.length === 1 && method === "POST") {

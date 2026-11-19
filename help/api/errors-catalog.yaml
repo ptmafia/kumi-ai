@@ -3005,3 +3005,328 @@
     zh: "请平台管理员恢复应用发布配置后再试。"
     en: "Ask your platform administrator to restore the app publishing configuration, then try again."
     ja: "プラットフォーム管理者にアプリ公開の設定を戻してもらってから再試行してください。"
+- code: export_too_large
+  kind: api
+  status: 400
+  source: server/forms/export.ts
+  troubleshoot: null
+  meaning:
+    zh: "符合筛选条件的答卷超过一次能导出的上限（100,000 份），这次没有导出。"
+    en: "More responses match the filters than one export can hold (100,000), so nothing was exported."
+    ja: "条件に合う回答が 1 回でエクスポートできる上限（100,000 件）を超えたため、エクスポートしませんでした。"
+  action:
+    zh: "缩小日期范围或加筛选条件，分几次导出。"
+    en: "Narrow the date range or add filters and export in several parts."
+    ja: "期間を絞るか条件を足して、何回かに分けてエクスポートしてください。"
+- code: invalid_import
+  kind: api
+  status: 400
+  source: server/forms/import.ts
+  troubleshoot: null
+  meaning:
+    zh: "导入的表单文件不是合法的 JSON，或者某一份答卷的格式不对（error 写着第几份）。整次导入没有生效。"
+    en: "The form file isn't valid JSON, or one of the responses is malformed (the error says which). Nothing was imported."
+    ja: "インポートしたフォームのファイルが正しい JSON ではないか、いずれかの回答の形式が正しくありません（何件目かは error にあります）。インポートは反映されていません。"
+  action:
+    zh: "用 Kumi 表单编辑器「导出」的文件，或照导入格式修好那一份再导入。"
+    en: "Use a file from the form editor's Export, or fix that response to match the import format and import again."
+    ja: "フォームエディタの「エクスポート」で作ったファイルを使うか、その回答をインポート形式に直してから再度インポートしてください。"
+- code: no_responses
+  kind: api
+  status: 400
+  source: server/forms/import.ts
+  troubleshoot: null
+  meaning:
+    zh: "导入的文件里没有答卷，又不是从 Kumi 导出的表单文件，没有可导入的内容。"
+    en: "The import file has no responses and isn't a form exported from Kumi, so there is nothing to import."
+    ja: "インポートするファイルに回答がなく、Kumi からエクスポートしたフォームでもないため、取り込む内容がありません。"
+  action:
+    zh: "确认选对了文件；只想建表单时用 Kumi 导出的文件，或在新建页直接从模板开始。"
+    en: "Check you picked the right file. To create just the form, use a file exported from Kumi or start from a template."
+    ja: "正しいファイルか確認してください。フォームだけ作る場合は Kumi からエクスポートしたファイルを使うか、テンプレートから始めてください。"
+- code: too_many_responses
+  kind: api
+  status: 400
+  source: server/forms/import.ts
+  troubleshoot: null
+  meaning:
+    zh: "一次最多导入 5,000 份答卷，这个文件超过了，整次没有导入。"
+    en: "One import can hold at most 5,000 responses; this file has more, so nothing was imported."
+    ja: "1 回にインポートできる回答は最大 5,000 件です。このファイルは超えているため、何も取り込んでいません。"
+  action:
+    zh: "把答卷拆成几个文件，先导入第一个建好表单，其余的按时间段分批整理后再导入。"
+    en: "Split the responses into several files and import them in batches."
+    ja: "回答を複数のファイルに分け、何回かに分けてインポートしてください。"
+- code: model_unavailable
+  kind: api
+  status: 400
+  source: server/forms/llm.ts
+  troubleshoot: troubleshoot/answers
+  meaning:
+    zh: "工作空间还没有可用的模型，表单的 AI 翻译、AI 报告用不了。"
+    en: "The workspace has no usable model yet, so the form's AI translation and AI reports can't run."
+    ja: "ワークスペースに使えるモデルがまだないため、フォームの AI 翻訳と AI レポートを使えません。"
+  action:
+    zh: "请所有者在「工作空间设置 → 模型」里连上模型，再试一次。"
+    en: "Ask an owner to connect a model in Workspace settings → Models, then try again."
+    ja: "オーナーに「ワークスペース設定 → モデル」でモデルを接続してもらってから、もう一度お試しください。"
+- code: model_failed
+  kind: api
+  status: 502
+  source: server/forms/llm.ts
+  troubleshoot: troubleshoot/answers
+  meaning:
+    zh: "表单的 AI 翻译或 AI 报告这次没有拿到模型的回应（超时或模型服务出错）。没有改动任何内容。"
+    en: "The form's AI translation or AI report got no response from the model this time (timeout or a model error). Nothing was changed."
+    ja: "フォームの AI 翻訳または AI レポートで、今回はモデルから応答がありませんでした（タイムアウトまたはモデルのエラー）。何も変更されていません。"
+  action:
+    zh: "稍后再试一次。"
+    en: "Try again in a moment."
+    ja: "少し時間をおいてもう一度お試しください。"
+- code: form_paused
+  kind: api
+  status: 409
+  source: server/forms/public.ts
+  troubleshoot: null
+  meaning:
+    zh: "这份表单已暂停收集，答卷没有收下。"
+    en: "This form has paused collecting, so the response wasn't accepted."
+    ja: "このフォームは回答の受付を一時停止しているため、回答は受け付けられませんでした。"
+  action:
+    zh: "表单的编辑者在发布页点「恢复收集」后再提交。"
+    en: "Submit again after an editor clicks Resume collecting on the form's publish page."
+    ja: "フォームの編集者が公開ページで「受付を再開」してから送信してください。"
+- code: form_closed
+  kind: api
+  status: 409
+  source: server/forms/public.ts
+  troubleshoot: null
+  meaning:
+    zh: "这份表单已过截止时间，不再接收答卷。"
+    en: "This form is past its deadline and no longer accepts responses."
+    ja: "このフォームは締め切りを過ぎたため、回答を受け付けていません。"
+  action:
+    zh: "需要继续收集时，编辑者在「收集规则」里延后或去掉截止时间。"
+    en: "To keep collecting, an editor extends or removes the deadline in Collection rules."
+    ja: "受付を続ける場合は、編集者が「回答受付ルール」で締め切りを延ばすか外してください。"
+- code: form_full
+  kind: api
+  status: 409
+  source: server/forms/public.ts
+  troubleshoot: null
+  meaning:
+    zh: "这份表单的完整答卷已达到上限，不再接收。"
+    en: "This form has reached its response limit and no longer accepts responses."
+    ja: "このフォームは回答数の上限に達したため、受け付けていません。"
+  action:
+    zh: "需要继续收集时，编辑者在「收集规则」里调高或去掉答卷上限。"
+    en: "To keep collecting, an editor raises or removes the response limit in Collection rules."
+    ja: "受付を続ける場合は、編集者が「回答受付ルール」で上限を上げるか外してください。"
+- code: response_id_taken
+  kind: api
+  status: 409
+  source: server/forms/public.ts
+  troubleshoot: null
+  meaning:
+    zh: "提交时带的 responseId 已被另一份表单的答卷用了。"
+    en: "The responseId you sent is already used by a response to a different form."
+    ja: "送信した responseId は、別のフォームの回答ですでに使われています。"
+  action:
+    zh: "去掉 responseId 让 Kumi 生成，或换一个新的随机编号。"
+    en: "Omit responseId so Kumi generates one, or use a new random ID."
+    ja: "responseId を省いて Kumi に作らせるか、新しいランダムな ID を使ってください。"
+- code: already_submitted
+  kind: api
+  status: 409
+  source: server/forms/public.ts
+  troubleshoot: null
+  meaning:
+    zh: "这份答卷已经完整提交过了，不能再改。"
+    en: "This response has already been fully submitted and can't be changed."
+    ja: "この回答は送信済みのため、変更できません。"
+  action:
+    zh: "要再交一份时不带 responseId（或换一个新的）。"
+    en: "To submit another response, omit responseId (or use a new one)."
+    ja: "もう 1 件送る場合は responseId を付けない（または新しいものにする）でください。"
+- code: invalid_answers
+  kind: api
+  status: 400
+  source: server/forms/public.ts
+  troubleshoot: null
+  meaning:
+    zh: "有必答题没填、答案格式不对，或者按跳转规则走不到结束页。details.fields 写着哪个字段名、什么原因。"
+    en: "A required question is unanswered, an answer has the wrong format, or the logic can't reach an ending. details.fields lists each field key and why."
+    ja: "必須の質問が未回答、回答の形式が違う、または分岐で終了ページにたどり着けません。details.fields にフィールド名と理由があります。"
+  action:
+    zh: "按 details.fields 改好答案再提交；字段名与可填的值见发布页「提交接口」的字段说明。"
+    en: "Fix the answers as details.fields says and submit again. Field keys and allowed values are listed under Submit API on the publish page."
+    ja: "details.fields に沿って回答を直して送信し直してください。フィールド名と使える値は公開ページの「送信 API」にあります。"
+- code: form_not_found
+  kind: api
+  status: 404
+  source: server/forms/public.ts
+  troubleshoot: null
+  meaning:
+    zh: "找不到这份表单：没发布过、已删除，或链接里的编号不对。"
+    en: "The form can't be found: it was never published, was deleted, or the code in the link is wrong."
+    ja: "フォームが見つかりません。未公開・削除済み、またはリンクのコードが違います。"
+  action:
+    zh: "向表单的编辑者要最新的公开链接或提交接口地址。"
+    en: "Ask the form's editor for the current public link or submit API address."
+    ja: "フォームの編集者に最新の公開リンクまたは送信 API のアドレスを確認してください。"
+- code: origin_not_allowed
+  kind: api
+  status: 403
+  source: server/forms/public.ts
+  troubleshoot: null
+  meaning:
+    zh: "浏览器里的提交来自不在表单「允许的来源域名」里的网站，没有收下。"
+    en: "The browser submission came from a site that isn't in the form's allowed origins, so it wasn't accepted."
+    ja: "ブラウザからの送信元サイトがフォームの「許可する送信元ドメイン」に入っていないため、受け付けませんでした。"
+  action:
+    zh: "编辑者在发布页「收集规则 → 允许的来源域名」里加上这个网站（带 https://）。"
+    en: "An editor adds the site (with https://) under Collection rules → Allowed origins on the publish page."
+    ja: "編集者が公開ページの「回答受付ルール → 許可する送信元ドメイン」にそのサイト（https:// 付き）を追加してください。"
+- code: bad_submit_key
+  kind: api
+  status: 401
+  source: server/forms/public.ts
+  troubleshoot: null
+  meaning:
+    zh: "服务器调用（不带 Origin 的请求）没带提交密钥，或密钥不对（可能已经换过）。"
+    en: "A server call (no Origin header) didn't send the submit key, or the key is wrong (it may have been replaced)."
+    ja: "サーバーからの呼び出し（Origin なし）に送信キーがないか、キーが違います（作り直された可能性があります）。"
+  action:
+    zh: "在请求头 x-submit-key 带上发布页「提交接口」里生成的密钥；忘了就换一个新的。"
+    en: "Send the key generated under Submit API on the publish page in the x-submit-key header; if lost, generate a new one."
+    ja: "公開ページの「送信 API」で作ったキーを x-submit-key ヘッダーで送ってください。わからなくなったら作り直します。"
+- code: not_enough_data
+  kind: api
+  status: 400
+  source: server/forms/report.ts
+  troubleshoot: null
+  meaning:
+    zh: "完成的答卷太少（少于 3 份），AI 报告没法做有意义的分析。"
+    en: "There are too few complete responses (fewer than 3) for the AI report to analyze."
+    ja: "完了した回答が少なすぎる（3 件未満）ため、AI レポートで分析できません。"
+  action:
+    zh: "多收几份答卷后再生成报告。"
+    en: "Collect a few more responses, then generate the report."
+    ja: "回答がもう少し集まってからレポートを作ってください。"
+- code: too_many_reports
+  kind: api
+  status: 400
+  source: server/forms/report.ts
+  troubleshoot: null
+  meaning:
+    zh: "这份表单保存的 AI 报告已经到上限。"
+    en: "This form already has the maximum number of saved AI reports."
+    ja: "このフォームに保存できる AI レポートが上限に達しています。"
+  action:
+    zh: "在分析页删掉用不到的报告页签，再生成新的。"
+    en: "Delete reports you no longer need on the analytics page, then create a new one."
+    ja: "分析ページで不要なレポートのタブを削除してから、新しく作ってください。"
+- code: ai_bad_output
+  kind: api
+  status: 502
+  source: server/forms/report.ts
+  troubleshoot: null
+  meaning:
+    zh: "AI 这次没能给出可执行的分析方案，报告没有生成或修改。"
+    en: "The AI couldn't produce a runnable analysis plan this time, so the report wasn't created or changed."
+    ja: "AI が今回は実行できる分析プランを出せなかったため、レポートは作成・変更されていません。"
+  action:
+    zh: "换个更具体的说法再试，例如点名要看哪几道题、按什么分组。"
+    en: "Rephrase more specifically — for example, name the questions to look at and how to group them — and try again."
+    ja: "見たい質問やグループ分けを具体的に書いて、もう一度お試しください。"
+- code: shopify_not_connected
+  kind: api
+  status: 409
+  source: server/forms/shopify.ts
+  troubleshoot: troubleshoot/connections
+  meaning:
+    zh: "工作空间里还没有你能用的 Shopify 集成，表单推送到 Shopify 打不开、店里的顾客字段也读不到。"
+    en: "The workspace has no Shopify integration you can use, so the form can't push to Shopify or read customer fields. (400 when saving settings, 409 when reading.)"
+    ja: "使える Shopify 連携がワークスペースにないため、フォームの Shopify 送信を有効にできず、顧客フィールドも読めません（設定保存時は 400、読み取り時は 409）。"
+  action:
+    zh: "先在「连接」里接上 Shopify，再回到发布页「推送到 Shopify」打开。"
+    en: "Connect Shopify under Connections first, then turn it on under Push to Shopify on the publish page."
+    ja: "先に「接続」で Shopify をつなぎ、公開ページの「Shopify に送信」で有効にしてください。"
+- code: shopify_integration_required
+  kind: api
+  status: 400
+  source: server/forms/shopify.ts
+  troubleshoot: null
+  meaning:
+    zh: "工作空间里有多个你能用的 Shopify 集成，没指定推送到哪一个。"
+    en: "You can use several Shopify integrations in this workspace and didn't choose which one to push to."
+    ja: "使える Shopify 連携が複数あり、どれに送信するか指定されていません。"
+  action:
+    zh: "在「推送到 Shopify」的「用哪个店铺」里选一个再保存。"
+    en: "Pick one under Store in Push to Shopify, then save."
+    ja: "「Shopify に送信」の「使用するストア」で 1 つ選んでから保存してください。"
+- code: shopify_integration_invalid
+  kind: api
+  status: 400
+  source: server/forms/shopify.ts
+  troubleshoot: null
+  meaning:
+    zh: "选的 Shopify 集成不存在，或者你没有权限使用它。"
+    en: "The selected Shopify integration doesn't exist or you aren't allowed to use it."
+    ja: "選んだ Shopify 連携が存在しないか、使う権限がありません。"
+  action:
+    zh: "换成你在「连接」里看得到的 Shopify 集成。"
+    en: "Choose a Shopify integration you can see under Connections."
+    ja: "「接続」で見える Shopify 連携を選び直してください。"
+- code: shopify_integration_forbidden
+  kind: api
+  status: 403
+  source: server/forms/shopify.ts
+  troubleshoot: troubleshoot/access
+  meaning:
+    zh: "这份表单推送用的 Shopify 集成你没有权限使用，读不了店里的顾客字段。"
+    en: "You don't have access to the Shopify integration this form pushes to, so its customer fields can't be read."
+    ja: "このフォームが送信に使う Shopify 連携を使う権限がないため、顧客フィールドを読めません。"
+  action:
+    zh: "请集成的所有者把它分享给你，或换成你能用的集成。"
+    en: "Ask the integration's owner to share it with you, or switch to one you can use."
+    ja: "連携のオーナーに共有してもらうか、使える連携に切り替えてください。"
+- code: shopify_error
+  kind: api
+  status: 502
+  source: server/forms/shopify.ts
+  troubleshoot: troubleshoot/connections
+  meaning:
+    zh: "读店里的顾客字段时 Shopify 返回了错误，error 里带着原因。"
+    en: "Shopify returned an error while reading the store's customer fields; the error includes the reason."
+    ja: "ストアの顧客フィールドを読む際に Shopify がエラーを返しました。理由は error にあります。"
+  action:
+    zh: "在「推送到 Shopify」点「重新检查连接」；权限不够时在 Shopify 里给应用补上权限。"
+    en: "Click Recheck connection in Push to Shopify; if scopes are missing, grant them in Shopify."
+    ja: "「Shopify に送信」で「接続を再確認」してください。権限が足りない場合は Shopify 側で付与します。"
+- code: not_retryable
+  kind: api
+  status: 409
+  source: server/forms/shopify.ts
+  troubleshoot: null
+  meaning:
+    zh: "这条 Shopify 推送记录现在不能重推（已推送、正在推送或已跳过）。"
+    en: "This Shopify push record can't be retried right now (already sent, in progress, or skipped)."
+    ja: "この Shopify 送信記録は今は再送できません（送信済み・送信中・スキップ済み）。"
+  action:
+    zh: "刷新推送记录看最新状态；只有失败的记录能重推。"
+    en: "Refresh the push records to see the latest state; only failed records can be retried."
+    ja: "送信記録を更新して最新の状態を確認してください。再送できるのは失敗した記録だけです。"
+- code: media_fetch_failed
+  kind: api
+  status: 400
+  source: server/landing-pages/media.ts
+  troubleshoot: null
+  meaning:
+    zh: "落地页编辑器里贴的图片地址取不到（地址打不开、不是图片，或超时），图片没有存进媒体库。"
+    en: "The image address pasted in the landing page editor couldn't be fetched (unreachable, not an image, or timed out), so it wasn't saved to the media library."
+    ja: "ランディングページエディタに貼った画像アドレスを取得できませんでした（開けない・画像ではない・タイムアウト）。メディアライブラリには保存されていません。"
+  action:
+    zh: "换一个能公开打开的 https 图片地址，或把图片下载下来再上传。"
+    en: "Use a publicly reachable https image address, or download the image and upload it."
+    ja: "公開で開ける https の画像アドレスに替えるか、画像をダウンロードしてアップロードしてください。"

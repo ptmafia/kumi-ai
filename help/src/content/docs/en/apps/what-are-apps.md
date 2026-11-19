@@ -4,7 +4,7 @@ description: Turn the analysis you redo every week into a tool your team opens e
 type: concept
 audience: both
 assets: [file, app]
-capabilities: [L09, P01, P03, P05, P06, P08, X11]
+capabilities: [L09, P01, P03, P05, P06, P08, P10, P11, X11]
 philosophy: [everything-is-an-asset, say-it, your-permissions]
 roles: [owner, editor, member]
 plans: [free, starter, pro, enterprise]
@@ -65,6 +65,7 @@ Apps are the "tool layer" of a scenario. Take [Watch your ads every day](/en/sce
 
 - **An app is not a "Connected app".** The latter is a connection you authorize for an external client (for example the AI assistant you use) to access Kumi, managed in "Workspace settings → Connected apps". See [Connect Kumi in your AI assistant](/en/dev/mcp-connect/).
 - **An app is not a skill.** A skill is a method written for Kumi, with no interface; an app is an interface for people. "Which format to write the weekly report in" is a skill; "a small tool that produces a weekly report from a few bullet points" is an app. See [Skills: save your methods](/en/skills/what-are-skills/).
+- **Kumi's built-in forms and landing pages aren't apps you build.** They sit under "Built into Kumi" at the top of All apps, update with Kumi and need no install; each has its own editor where the AI on the right keeps editing in the same conversation, and responses, leads and landing page numbers go straight into the ontology. See [Collect survey answers and leads with forms](/en/apps/forms/) and [Turn ad clicks into results with landing pages](/en/apps/landing-pages/).
 - **An app is not an HTML page.** A page in the Library can only be viewed; once published as an app, it gets an address, can be pinned and can be shared. An app published directly from a page requests no permissions; it's a display-only page.
 - Counterexample: "Screenshot this week's ROAS and send it to me" is just an answer and doesn't need to become an app. Only things you'll open again and again, or that colleagues will use, are worth making into apps.
 

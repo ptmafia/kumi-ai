@@ -230,3 +230,13 @@ server/engine/builtin-skills/    form-designer、lp-generation（搬 ptx-lp-gene
 **推送到 Shopify**：同步这项能力，但改用 Kumi 工作空间已有的 Shopify 连接（连接与能力里的 Shopify 集成），不另存店铺 Client ID / Secret；表单级配置与逐题映射、推送记录与退避重试、手动重推照 survey-form。用户在发布页显式打开才会推送。
 
 **不同步**：用户属性写入 Ptengine（`ptengine.identify`）、Ptengine 体验内嵌、ptx-preview 预发布数据——这些依赖 Ptengine 宿主，随 Ptengine 原生源一起做。
+
+## 16. 落地页组件是资产（2026-11-19 用户追加）
+
+用户：「落地页是资产啊，落地页中的组件也是资产」。落地页本身已是资产（§5）。补上：**组件也是资产**，对应 v4 的库组件（`data-pt-component="lib"` 壳 + 组件 id，渲染时由宿主经 `onLibraryComponentsNeeded` / `provideLibraryComponents` 交付目录项 `{ id, htmlTemplate, css, js, settings schema, defaultSettings }`）。
+
+- **新资产类型 `lp_component`（界面叫「组件」）**：业务表 `lp_components`（id = 资产 id、workspaceId、html、css、js、settingsSchema、defaultSettings、缩略图可选、updatedAt），进资产库（图标、筛选、搜索、分享、回收站、彻底删除），带版本（VERSIONED_KINDS，改组件可回到旧版）。默认私有，可分享到工作空间，分享后整个工作空间的落地页都能用。
+- **引用关系**：表 `landing_page_components(pageId, componentId)` 在保存草稿 / 发布时按源里的壳重算；组件详情显示「被哪些落地页使用」；落地页里引用了看不到或已删除的组件时画布画占位、页面检查列为阻止项（同 v4）。
+- **交付与编译**：编辑器按需 `GET /api/landing-pages/:id/components?ids=` 拿目录项（按调用者可见性）；服务端编译成品时把引用到的组件按当时版本展开进成品（组件之后再改不影响已发布页面，重新发布才更新）。
+- **AI**：落地页搭建会话里 Agent 可以把一段 html / css / js 存成组件（新工具 `lp_component_save { id?, name, html, css, js, settings? }`，建或改一个组件资产，返回组件 id），再用 `module_edit` 插入引用它的壳；编辑器里的「保存到组件库」= 把页内片段存成组件资产。组件脚本只在发布页与画布的组件沙箱里运行，进源的仍只有壳（v4 源不允许脚本的约束不变）。
+- **Kumi 表单组件**（§8）落成一个内置组件：设置项是一份表单资产，画布显示表单预览，发布时替换为内嵌代码；表单资产被引用也记进引用关系。

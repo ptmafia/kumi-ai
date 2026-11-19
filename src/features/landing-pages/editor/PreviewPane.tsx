@@ -12,7 +12,8 @@ import { t } from "@/lib/i18n";
  * 这里先用登录态取回来换成 data: 地址（每张最多 6MB，取不到的原样留着）。
  */
 export async function inlineMedia(html: string, pageId: string): Promise<string> {
-  const re = new RegExp(`/api/landing-pages/${pageId.replace(/[^A-Za-z0-9_-]/g, "")}/media/([A-Za-z0-9._-]+)`, "g"); // i18n-ignore：匹配地址的正则
+  // 成品里可能是绝对地址（带本站域名），也可能是相对地址：一起换掉
+  const re = new RegExp(`(?:https?://[^\\s"'()<>]*?)?/api/landing-pages/${pageId.replace(/[^A-Za-z0-9_-]/g, "")}/media/([A-Za-z0-9._-]+)`, "g"); // i18n-ignore：结构——匹配媒体地址；没命中就留原地址，预览里那张图显示不出来
   const files = [...new Set([...html.matchAll(re)].map((m) => m[1]!))];
   const map = new Map<string, string>();
   await Promise.all(

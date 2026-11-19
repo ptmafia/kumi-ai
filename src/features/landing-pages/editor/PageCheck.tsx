@@ -52,7 +52,7 @@ const STATUS_ICON = { configured: CircleCheck, unconfigured: CircleDashed, misco
  *   - 表单：Kumi 表单组件选了哪份表单、发布了没有；页内表单不把答卷交给 Kumi（说明）；
  *   - 埋点：每个 CTA 有没有埋点名；「AI 命名埋点」交给 AI 面板一次起好。
  */
-export function PageCheck({ handle, check, source, onClose, onAskAi, locked }: { handle: LpEditorHandle; check: LandingPageCheck | null; source: string; onClose: () => void; onAskAi: (text: string) => void; locked: boolean }) {
+export function PageCheck({ handle, check, source, onClose, onAskAi, locked, openInspector }: { handle: LpEditorHandle; check: LandingPageCheck | null; source: string; onClose: () => void; onAskAi: (text: string) => void; locked: boolean; openInspector: boolean }) {
   const [tab, setTab] = useState<Tab>("cta");
   const [highlight, setHighlight] = useState(handle.ctaHighlight());
   useEffect(() => {
@@ -67,7 +67,8 @@ export function PageCheck({ handle, check, source, onClose, onAskAi, locked }: {
   const goTo = (ptId: string, inspector?: "action" | "settings") => {
     handle.select(ptId);
     handle.reveal(ptId);
-    if (inspector) handle.openInspector(inspector);
+    // 窄时检视面板和页面检查抢同一块地方：只选中、转过去，面板从工具条打开
+    if (inspector && openInspector) handle.openInspector(inspector);
   };
   const shells = kumiFormShells(source);
   const unpublished = new Set((check?.issues ?? []).filter((i) => i.rule === "FORM_NOT_PUBLISHED" && i.ptId).map((i) => i.ptId!));

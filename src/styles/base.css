@@ -699,11 +699,15 @@
 
 /*
  * 落地页编辑器（src/features/landing-pages/editor）：编辑器包把检视面板画成画布容器里可拖动的浮层（内联 left/top、白底）。
- * Kumi 里把它停靠成画布右边的一列（静态稿 06 的右栏，不挡帧）：面板贴在画布容器右缘外侧、占满高度，宽度由容器上的 --lp-inspector-w 给
- * （宽屏时画布右边让出这一列；AI 面板停靠在右边时盖在 AI 面板上，见 LandingPageEditorPage）；颜色跟主题走。
+ * Kumi 里把它停靠成右边的一列（静态稿 06 的右栏，不挡帧）：面板贴在画布容器右缘的外侧、占满高度，宽度是容器上的 --lp-inspector-w
+ * （够宽时画布让出这一列，AI 面板停靠时盖在 AI 面板上，见 LandingPageEditorPage）。容器因此不裁内容；包的视口自己裁帧，
+ * 覆盖层（帧栏、工具条、右键菜单）在这里裁到画布范围内，不会漏到旁边的栏上。颜色跟主题走。
  */
 [data-lp-canvas-mount] {
   overflow: visible !important;
+}
+[data-lp-canvas-mount] > [data-pt-overlay] {
+  overflow: hidden !important;
 }
 [data-lp-canvas-mount] > [data-pt-panel] {
   left: 100% !important;

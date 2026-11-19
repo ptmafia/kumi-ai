@@ -161,6 +161,15 @@ export function LandingPageEditorPage({ id, tab = "edit", data, refresh }: { id:
     [handle, media, draft],
   );
 
+  // 窄时检视面板打开就收起右边的抽屉（AI / 页面检查）
+  const inspectorNow = !!handle?.inspector().open;
+  useEffect(() => {
+    if (inspectorNow && !wide) {
+      setAiOpen(false);
+      setCheckOpen(false);
+    }
+  }, [inspectorNow, wide]);
+
   if (ed.loadError)
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center px-6">
@@ -184,7 +193,9 @@ export function LandingPageEditorPage({ id, tab = "edit", data, refresh }: { id:
   const inspectorOpen = !!insp?.open && !insp.hidden && !preview;
   // 检视面板放哪：很宽时画布右边让出一列；AI 面板停靠在右边（但不够四栏）时盖在 AI 面板上；AI 是抽屉时也在画布右边让出一列
   const aiDocked = wide && showAiColumn(ed.canEdit, preview, checkOpen);
-  const reserve = inspectorOpen && (width >= FOUR_COLUMNS || !aiDocked);
+  const reserve = inspectorOpen && (width >= FOUR_COLUMNS || !aiDocked || checkOpen);
+  // 窄时右边的 AI / 页面检查是盖在画布上的抽屉：和检视面板互斥（开一个关另一个），免得叠在一起
+  const closeInspector = () => handle?.inspector().open && handle.closeInspector();
   const showAi = ed.canEdit && !preview;
   const aiPanel = showAi ? (
     <AiPanel
@@ -202,7 +213,7 @@ export function LandingPageEditorPage({ id, tab = "edit", data, refresh }: { id:
   ) : null;
   const rightPanel =
     checkOpen && handle && !preview ? (
-      <PageCheck handle={handle} check={ed.check} source={draft.value ?? ""} onClose={() => setCheckOpen(false)} locked={ed.locked} onAskAi={(text) => (askAi(text, true), setCheckOpen(false), setAiOpen(true))} />
+      <PageCheck handle={handle} check={ed.check} source={draft.value ?? ""} onClose={() => setCheckOpen(false)} locked={ed.locked} openInspector={wide} onAskAi={(text) => (askAi(text, true), setCheckOpen(false), setAiOpen(true))} />
     ) : null;
 
   return (
@@ -223,12 +234,26 @@ export function LandingPageEditorPage({ id, tab = "edit", data, refresh }: { id:
         onPreviewFramesChange={() => {}}
         onMedia={(kind) => setMedia({ kind, mode: "insert" })}
         onBack={() => go({ name: "landingPages" })}
-        onCheck={() => setCheckOpen((v) => !v)}
+        onCheck={() => {
+          if (!checkOpen && !wide) closeInspector();
+          setCheckOpen((v) => !v);
+        }}
         onPreview={() => (preview ? replaceRoute({ name: "landingPageEdit", id }) : (void draft.flush().catch(() => {}), go({ name: "landingPageEdit", id, tab: "preview" })))}
         onVersions={() => setVersionsOpen(true)}
         onPublish={() => (void draft.flush().catch(() => {}), go({ name: "landingPageEdit", id, tab: "publish" }))}
         canPublish={ed.canEdit}
-        aiToggle={showAi && !wide ? { open: aiOpen, onToggle: () => setAiOpen((v) => !v) } : undefined}
+        aiToggle={
+          showAi && !wide
+            ? {
+                open: aiOpen && !checkOpen,
+                onToggle: () => {
+                  if (!aiOpen || checkOpen) closeInspector();
+                  setCheckOpen(false);
+                  setAiOpen((v) => !v || checkOpen);
+                },
+              }
+            : undefined
+        }
       />
       <EditorBanner ed={ed} />
       <div className="relative flex min-h-0 flex-1">
@@ -245,7 +270,7 @@ export function LandingPageEditorPage({ id, tab = "edit", data, refresh }: { id:
           />
         )}
         <div className={cn("relative min-h-0 min-w-0 flex-1 bg-canvas", preview && "hidden")} data-lp-canvas>
-          {/* 检视面板打开时画布右边让出一列给它（面板停靠在容器右缘外侧，见 src/styles/base.css） */}
+          {/* 检视面板停靠在画布容器右缘外侧（src/styles/base.css）：够宽时画布让出一列给它；AI 面板停靠在右边时它盖在 AI 面板上 */}
           <div className="absolute inset-y-0 left-0" style={{ right: reserve ? INSPECTOR_W : 0 }}>
             <div ref={ed.setContainer} className="h-full w-full" style={{ "--lp-inspector-w": `${reserve ? INSPECTOR_W : AI_W}px` } as React.CSSProperties} data-lp-canvas-mount />
           </div>

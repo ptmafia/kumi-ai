@@ -42,6 +42,9 @@ export function Toolbar({ handle, ctx, host, locked }: { handle: LpEditorHandle;
     el.style.left = `${left - anchor.x}px`;
   });
   const { primary, more, infos } = selectionActions(handle, host);
+  // 画布窄（检视面板、页面检查都开着）时只留图标，整条放得下
+  const overlay = bar.current?.closest("[data-pt-slot]")?.parentElement ?? null;
+  const tight = !!overlay && overlay.clientWidth < 480;
   const info = infos[0];
   if (!info) return null;
   const name = infos.length > 1 ? t("已选 {n} 个", { n: infos.length }) : info.name || kindLabel(info.kind);
@@ -56,9 +59,11 @@ export function Toolbar({ handle, ctx, host, locked }: { handle: LpEditorHandle;
       onPointerDown={(e) => e.stopPropagation()}
       className="absolute flex h-8 items-center gap-0.5 rounded-md border border-border-soft bg-surface px-1 whitespace-nowrap shadow-pop"
     >
-      <span className="max-w-[160px] truncate px-1.5 text-micro text-ink-3" title={name}>
-        {name}
-      </span>
+      {!tight && (
+        <span className="max-w-[160px] truncate px-1.5 text-micro text-ink-3" title={name}>
+          {name}
+        </span>
+      )}
       {primary.map((a) => {
         const Icon = ICONS[a.key] ?? Settings2;
         const ai = a.key === "ai";
@@ -75,7 +80,7 @@ export function Toolbar({ handle, ctx, host, locked }: { handle: LpEditorHandle;
           >
             <Icon className="size-3.5" />
             {/* 窄条：只有 AI 改文案、编辑文字带字，其余只给图标（悬停与读屏有名字） */}
-            {a.key === "ai" || a.key === "edit" ? a.label : <span className="sr-only">{a.label}</span>}
+            {!tight && (a.key === "ai" || a.key === "edit") ? a.label : <span className="sr-only">{a.label}</span>}
           </Button>
         );
       })}

@@ -76,35 +76,56 @@ export function firstMultipartFile(body: Buffer, contentType: string): Uint8Arra
   fail(400, "图片格式不对", undefined, { code: "media_invalid" });
 }
 
+/** 取一张外链图片的字节（只走 safeFetch：不连内网；超过 10MB 中止）；失败抛出 */
+async function fetchImageBytes(url: string, timeoutMs: number): Promise<Uint8Array> {
+  const { safeFetch } = await import("../network.ts");
+  const res = await safeFetch(url, { timeoutMs, headers: { accept: "image/png,image/jpeg,image/gif,image/webp" } });
+  if (!res.ok || !res.body) {
+    await res.body?.cancel().catch(() => undefined);
+    throw new Error(`HTTP ${res.status}`);
+  }
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > MEDIA_MAX_BYTES) {
+      await reader.cancel().catch(() => undefined);
+      fail(413, "图片不能超过 10MB", undefined, { code: "media_too_large" });
+    }
+    chunks.push(value);
+  }
+  return new Uint8Array(Buffer.concat(chunks));
+}
+
 /** 下载一张外链图片存进媒体库；失败（不是图片、太大、连不上、超时）返回 null 并记下 10 分钟内不再试 */
 async function download(ctx: Context, pageId: string, url: string, timeoutMs: number): Promise<string | null> {
   const fkey = `${ctx.workspaceId}\n${url}`;
   if (failed.get(fkey)) return null;
   try {
-    const { safeFetch } = await import("../network.ts");
-    const res = await safeFetch(url, { timeoutMs, headers: { accept: "image/png,image/jpeg,image/gif,image/webp" } });
-    if (!res.ok || !res.body) {
-      await res.body?.cancel().catch(() => undefined);
-      throw new Error(`HTTP ${res.status}`);
-    }
-    const reader = res.body.getReader();
-    const chunks: Uint8Array[] = [];
-    let size = 0;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.length;
-      if (size > MEDIA_MAX_BYTES) {
-        await reader.cancel().catch(() => undefined);
-        throw new Error("too large");
-      }
-      chunks.push(value);
-    }
-    return (await storeMedia(ctx, pageId, new Uint8Array(Buffer.concat(chunks)))).url;
+    return (await storeMedia(ctx, pageId, await fetchImageBytes(url, timeoutMs))).url;
   } catch {
     failed.set(fkey, { until: Date.now() + FAILED_TTL_MS });
     return null;
   }
+}
+
+/**
+ * 编辑器里贴图片地址（POST …/media { url }）：先由服务端下载存进媒体库，编辑器再插入同源地址（插入是一步撤销，之后不再改写）。
+ * 只收 https；类型与大小规则同上传（png / jpeg / gif / webp、≤ 10MB、SVG 不收）；连不上 / 不是图片 → 400 media_fetch_failed。
+ */
+export async function storeMediaFromUrl(ctx: Context, pageId: string, url: string): Promise<LandingPageMedia> {
+  if (!isHttps(url)) fail(400, "图片地址要以 https:// 开头", undefined, { code: "media_invalid" });
+  let bytes: Uint8Array;
+  try {
+    bytes = await fetchImageBytes(url, 8_000);
+  } catch (e) {
+    if ((e as { status?: number })?.status) throw e;
+    fail(400, "没能取到这张图片，换个地址或者下载后上传", undefined, { code: "media_fetch_failed" });
+  }
+  return storeMedia(ctx, pageId, bytes!);
 }
 
 /** 测试用：忘掉下载失败的地址 */

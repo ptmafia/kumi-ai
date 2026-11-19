@@ -110,11 +110,27 @@ export function checkOf(rev: number, issues: LandingPageIssue[], ui: Locale): La
 
 // ── 发布产物 ───────────────────────────────────────────────────────────
 
+/**
+ * 埋点名：data-pt-track 按编辑器包的契约是 JSON { eventName, properties[] }，取 eventName；老的 / 手写的纯名字原样（去首尾空白）。
+ * 信标白名单（service.trackKeysOf）与信标脚本里的同一个口径（脚本里是 try{JSON.parse(a).eventName}catch{a}）。
+ */
+export function trackName(raw: string | null | undefined): string {
+  const v = (raw ?? "").trim();
+  if (!v) return "";
+  try {
+    const p = JSON.parse(v) as { eventName?: unknown };
+    if (p && typeof p === "object" && typeof p.eventName === "string") return p.eventName.trim();
+  } catch {
+    /* 不是 JSON：就是名字本身 */
+  }
+  return v;
+}
+
 /** 数据信标的地址 */
 export const beaconUrl = (base: string, pageId: string) => `${base.replace(/\/+$/, "")}/api/public/landing-pages/${encodeURIComponent(pageId)}/events`;
 
 /**
- * 数据信标（只在发布产物里）：打开记一次 view；点到带 data-pt-track 的元素记一次 click（key = 埋点名）；
+ * 数据信标（只在发布产物里）：打开记一次 view；点到带 data-pt-track 的元素记一次 click（key = 埋点名，取法同 trackName）；
  * 页面里的 Kumi 表单提交了（表单 iframe 发来不带答案的 { __kumiform: 1, type: "submitted", code }，只认页面里 iframe 发的）记一次 submit（key = 表单公开码）。
  * 不听 kumi-form:submit：Kumi 托管页带 CSP sandbox（不透明源），表单不会把带答案的事件发给不知道 origin 的宿主。
  * text/plain 正文、不带凭据：跨域时不触发预检，也不带任何 Cookie。
@@ -124,7 +140,7 @@ export function beaconScript(endpoint: string): string {
   return (
     `(function(){var u=${u};function s(k,key){try{var b={kind:k};if(key)b.key=String(key).slice(0,128);` +
     `fetch(u,{method:"POST",mode:"cors",credentials:"omit",keepalive:true,headers:{"content-type":"text/plain"},body:JSON.stringify(b)}).catch(function(){})}catch(e){}}` +
-    `s("view");document.addEventListener("click",function(e){var t=e.target&&e.target.closest?e.target.closest("[data-pt-track]"):null;if(t)s("click",t.getAttribute("data-pt-track"))},true);` +
+    `s("view");document.addEventListener("click",function(e){var t=e.target&&e.target.closest?e.target.closest("[data-pt-track]"):null;if(!t)return;var a=t.getAttribute("data-pt-track")||"",n=a;try{var p=JSON.parse(a);if(p&&typeof p.eventName==="string")n=p.eventName}catch(x){}n=String(n).trim();if(n)s("click",n)},true);` +
     `window.addEventListener("message",function(e){var d=e.data;if(!d||d.__kumiform!==1||d.type!=="submitted")return;var f=document.querySelectorAll("iframe");for(var i=0;i<f.length;i++)if(f[i].contentWindow===e.source)return s("submit",d.code||"")})})();`
   );
 }

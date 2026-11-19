@@ -16,12 +16,12 @@ const tabName = (tab: InspectorTab) => (tab === "style" ? t("样式") : tab === 
  * 检视面板（inspectorSlot，静态稿 06 右栏的「样式 / 动画 / 动作 / 设置」）：包画面板外壳，Kumi 把它停靠成画布右边一列（src/styles/base.css）；
  * 内容由这里画——标题栏（元素名 · ×；带 data-pt-panel-handle 让包不再画自己的把手）、四个页签（对这个元素不适用的置灰）、页签内容。
  */
-export function Inspector({ handle, locked, tick }: { handle: LpEditorHandle; locked: boolean; tick: number }) {
+export function Inspector({ handle, locked, busy, tick }: { handle: LpEditorHandle; locked: boolean; busy: boolean; tick: number }) {
   const view = handle.inspector();
   if (!view.open || !view.tab || !view.targetId) return null;
   const kind = view.targetKind ?? "";
   return (
-    <div className={cn("flex min-h-0 flex-1 flex-col text-ink", locked && "pointer-events-none opacity-60")} data-lp-inspector={view.tab} aria-label={t("检视面板")} role="region">
+    <div className={cn("flex min-h-0 flex-1 flex-col text-ink", busy && "pointer-events-none opacity-60")} data-lp-inspector={view.tab} aria-label={t("检视面板")} role="region">
       <div data-pt-panel-handle className="flex h-10 shrink-0 items-center gap-1.5 border-b border-divider pr-1.5 pl-3">
         <span className="min-w-0 flex-1 truncate text-caption text-ink-2" title={view.targetName ?? ""}>
           {view.targetName || kindLabel(kind)}
@@ -53,12 +53,13 @@ export function Inspector({ handle, locked, tick }: { handle: LpEditorHandle; lo
           );
         })}
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto" role="tabpanel">
+      {/* 只能查看（查看者、冲突待重载）时页签照样能切、能看，改页面的控件一律不可用 */}
+      <fieldset disabled={locked} className="m-0 min-h-0 min-w-0 flex-1 overflow-y-auto border-0 p-0" role="tabpanel">
         {view.tab === "style" && <StylePanel handle={handle} tick={tick} />}
         {view.tab === "animation" && <AnimationPanel handle={handle} />}
         {view.tab === "action" && <ActionPanel handle={handle} />}
         {view.tab === "settings" && <SettingsPanel handle={handle} />}
-      </div>
+      </fieldset>
     </div>
   );
 }

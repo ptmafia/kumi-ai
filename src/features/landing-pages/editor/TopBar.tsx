@@ -26,7 +26,6 @@ export function TopBar(p: {
   preview: boolean;
   compact: boolean;
   previewFrames: number[];
-  onPreviewFramesChange: (widths: number[]) => void;
   onMedia: (kind: MediaKind) => void;
   onBack: () => void;
   onCheck: () => void;
@@ -105,7 +104,7 @@ export function TopBar(p: {
               </button>
             ))}
           </div>
-          <PreviewFramesButton handle={p.handle} widths={p.previewFrames} onChange={p.onPreviewFramesChange} compact={p.compact} />
+          <PreviewFramesButton handle={p.handle} widths={p.previewFrames} compact={p.compact} />
         </div>
       )}
       {!p.preview && (

@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import type { ContextMenuSlotContext, LpEditorHandle } from "@ptengine/lp-editor";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-import { selectionActions, type Action, type HostActions } from "./actions";
+import { selectionActions, VIEW_ACTIONS, type Action, type HostActions } from "./actions";
 
 /**
  * 右键菜单（uiSlots.contextMenu，只在右键元素时出现）：编辑文字、AI 改文案、各面板入口与结构动作，和工具条同一份清单。
@@ -58,7 +58,7 @@ export function ContextMenu({ handle, ctx, host, locked }: { handle: LpEditorHan
             key={a.key}
             type="button"
             role="menuitem"
-            disabled={a.disabled || (locked && a.key !== "style")}
+            disabled={a.disabled || (locked && !VIEW_ACTIONS.has(a.key))}
             data-lp-menu={a.key}
             onClick={() => {
               a.run();

@@ -43,6 +43,8 @@ export function tabSupports(tab: InspectorTab, kind: ElementKind | string): bool
 }
 
 export const TEXTUAL = new Set<string>(["text", "button", "link"]);
+/** 只是打开面板看的动作：查看者也能用（面板里会改页面的控件另外置灰） */
+export const VIEW_ACTIONS = new Set<string>(["style", "animation", "action", "settings", "select-parent"]);
 
 export type Action = {
   key: string;

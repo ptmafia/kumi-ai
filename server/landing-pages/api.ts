@@ -80,7 +80,11 @@ export async function handleLandingPagesApi(req: IncomingMessage, res: ServerRes
     const M = await import("./media.ts");
     const type = String(req.headers["content-type"] ?? "").toLowerCase();
     let bytes: Uint8Array;
-    if (type.startsWith("application/json")) bytes = M.bytesOfDataUrl(parse(z.object({ dataUrl: z.string() }).strict(), await json(req, MEDIA_BODY_MAX)).dataUrl);
+    if (type.startsWith("application/json")) {
+      const b = parse(z.union([z.object({ dataUrl: z.string() }).strict(), z.object({ url: z.string().max(2048) }).strict()]), await json(req, MEDIA_BODY_MAX));
+      if ("url" in b) return send(res, await M.storeMediaFromUrl(ctx, row.id, b.url), 201), true;
+      bytes = M.bytesOfDataUrl(b.dataUrl);
+    }
     else if (type.startsWith("multipart/form-data")) bytes = M.firstMultipartFile(await rawBody(req, MEDIA_BODY_MAX), String(req.headers["content-type"]));
     else bytes = new Uint8Array(await rawBody(req, M.MEDIA_MAX_BYTES));
     return send(res, await M.storeMedia(ctx, row.id, bytes), 201), true;

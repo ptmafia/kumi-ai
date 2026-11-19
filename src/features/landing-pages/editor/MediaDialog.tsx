@@ -5,7 +5,7 @@ import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, Dia
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { t } from "@/lib/i18n";
-import { uploadLandingMedia } from "../api";
+import { fetchLandingMediaUrl, uploadLandingMedia } from "../api";
 import type { MediaKind } from "./InsertMenu";
 
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
@@ -33,7 +33,7 @@ export function MediaDialog({
   kind: MediaKind | null;
   mode: "insert" | "replace";
   onClose: () => void;
-  onPick: (url: string, external: boolean) => void;
+  onPick: (url: string) => void;
 }) {
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
@@ -46,7 +46,7 @@ export function MediaDialog({
     setBusy(true);
     setError("");
     try {
-      onPick(await uploadImage(pageId, f), false);
+      onPick(await uploadImage(pageId, f));
       onClose();
     } catch (e) {
       setError((e as Error).message);
@@ -55,11 +55,24 @@ export function MediaDialog({
       if (file.current) file.current.value = "";
     }
   };
-  const submitUrl = () => {
+  const submitUrl = async () => {
     const v = url.trim();
     if (!/^https:\/\/\S+$/i.test(v)) return setError(t("请填以 https:// 开头的地址"));
-    onPick(v, true);
-    onClose();
+    // 视频不进媒体库，直接用地址；图片先由服务端存一份，插入的是同源地址（一步插入、一步撤销）
+    if (kind === "video") {
+      onPick(v);
+      return onClose();
+    }
+    setBusy(true);
+    setError("");
+    try {
+      onPick((await fetchLandingMediaUrl(pageId, v)).url);
+      onClose();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
   };
   return (
     <Dialog open={kind !== null} onOpenChange={(v) => !v && !busy && onClose()}>
@@ -67,7 +80,7 @@ export function MediaDialog({
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
-            {canUpload ? t("上传的图片存在这个落地页里，发布时随页面一起发出。也可以贴图片地址，保存时会自动存一份。") : t("贴视频文件的 https 地址（mp4 / webm）。")}
+            {canUpload ? t("图片存在这个落地页里，发布时随页面一起发出。贴图片地址也会先存一份再放进页面。") : t("贴视频文件的 https 地址（mp4 / webm）。")}
           </DialogDescription>
         </DialogHeader>
         <DialogBody>
@@ -93,7 +106,7 @@ export function MediaDialog({
             className="flex items-center gap-2"
             onSubmit={(e) => {
               e.preventDefault();
-              submitUrl();
+              void submitUrl();
             }}
           >
             <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://" aria-label={t("地址")} disabled={busy} data-lp-media-url />

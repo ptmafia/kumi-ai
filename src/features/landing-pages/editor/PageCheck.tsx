@@ -56,7 +56,8 @@ export function PageCheck({ handle, check, source, onClose, onAskAi, locked, ope
   const [tab, setTab] = useState<Tab>("cta");
   const [highlight, setHighlight] = useState(handle.ctaHighlight());
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    // Esc 只在焦点在页面检查里时关（画布、输入框里的 Esc 各有各的用处）
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !e.defaultPrevented && (e.target as HTMLElement | null)?.closest?.("[data-lp-page-check]") && onClose();
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);

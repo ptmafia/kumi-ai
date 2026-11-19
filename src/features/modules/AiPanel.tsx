@@ -55,10 +55,11 @@ function usePanelRequest(request: PanelRequest | null | undefined, value: string
   useEffect(() => {
     if (!request || HANDLED.has(request)) return;
     HANDLED.add(request);
-    setValue(request.text);
+    // 只放进输入框的：接在用户已经写的话后面，不盖掉
+    setValue(!request.send && value.trim() ? `${value.trimEnd()}\n${request.text}` : request.text);
     pendingSend.current = request.send ? request.text : null;
     if (!request.send) requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>("[data-ai-panel] [data-composer-root] textarea")?.focus());
-  }, [request, setValue]);
+  }, [request, setValue]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (pendingSend.current === null || value !== pendingSend.current) return;
     pendingSend.current = null;

@@ -1,9 +1,9 @@
 import { useState } from "react";
 import type { AttrPatch, LpEditorHandle } from "@ptengine/lp-editor";
-import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { t } from "@/lib/i18n";
+import { Commit } from "./Commit";
 
 export type ActionType = "none" | "url" | "anchor" | "tel" | "mailto";
 
@@ -37,10 +37,11 @@ export function trackNameOf(raw: string | undefined): string {
   if (!raw) return "";
   try {
     const v = JSON.parse(raw) as { eventName?: unknown };
-    return typeof v.eventName === "string" ? v.eventName : "";
+    if (v && typeof v === "object" && typeof v.eventName === "string") return v.eventName;
   } catch {
-    return "";
+    /* 老的 / 手写的纯名字：原样显示，改一次就写成 JSON */
   }
+  return raw.trim();
 }
 export const trackAttr = (name: string): string | null => (name.trim() ? JSON.stringify({ eventName: name.trim(), properties: [] }) : null);
 
@@ -104,7 +105,7 @@ export function ActionPanel({ handle }: { handle: LpEditorHandle }) {
               <p className="m-0 text-micro text-ink-3">{t("页面里还没有锚点：选中要跳到的区块，在「设置」里填锚点名。")}</p>
             )
           ) : action.type !== "none" ? (
-            <CommitInput
+            <Commit
               key={`${id}:${action.type}`}
               label={action.type === "url" ? t("网址") : action.type === "tel" ? t("电话号码") : t("邮箱地址")}
               placeholder={action.type === "url" ? "https://" : action.type === "tel" ? "+81 3-1234-5678" : "name@example.com"}
@@ -124,7 +125,7 @@ export function ActionPanel({ handle }: { handle: LpEditorHandle }) {
         <p className="m-0 rounded-md bg-surface-2 px-2.5 py-2 text-micro text-ink-3">{t("只有按钮和链接能设置点击跳转。图片要能点，可以先放一个按钮，再把图片放进按钮所在的容器。")}</p>
       )}
       {isLink && (
-        <CommitInput
+        <Commit
           key={`${id}:desc`}
           label={t("按钮说明")}
           placeholder={t("例如：首屏主按钮，领取试用装")}
@@ -134,7 +135,7 @@ export function ActionPanel({ handle }: { handle: LpEditorHandle }) {
           data="description"
         />
       )}
-      <CommitInput
+      <Commit
         key={`${id}:track`}
         label={t("埋点名")}
         placeholder={t("例如：hero_cta")}
@@ -144,28 +145,5 @@ export function ActionPanel({ handle }: { handle: LpEditorHandle }) {
         data="track"
       />
     </div>
-  );
-}
-
-function CommitInput({ label, value, placeholder, help, onCommit, data }: { label: string; value: string; placeholder?: string; help?: string; onCommit: (v: string) => void; data: string }) {
-  const [draft, setDraft] = useState(value);
-  const commit = () => draft !== value && onCommit(draft);
-  return (
-    <label className="flex flex-col gap-1 text-caption text-ink-2">
-      {label}
-      <Input
-        className="h-7 text-caption"
-        value={draft}
-        placeholder={placeholder}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") commit();
-          if (e.key === "Escape") setDraft(value);
-        }}
-        data-lp-action-input={data}
-      />
-      {help && <span className="text-micro text-ink-3">{help}</span>}
-    </label>
   );
 }

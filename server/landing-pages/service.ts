@@ -26,7 +26,7 @@ import { blankV4Html, edgeScriptName, kumiHostedUrl } from "../../shared/landing
 import type { LandingPageCheck, LandingPageHost, LandingPageIssue, LandingPageRecord, LandingPageSettings, LandingPageSummary, LandingPageVersionInfo } from "../../shared/landing-pages/api.ts";
 import { core } from "./core.ts";
 import { execUrlInTree, fatalIssues } from "./ops.ts";
-import { blockingRules, checkOf, COMPILER_VERSION, compileFor, mediaShasOf, pageIssues, type CompiledSource } from "./compile.ts";
+import { blockingRules, checkOf, COMPILER_VERSION, compileFor, mediaShasOf, pageIssues, trackName, type CompiledSource } from "./compile.ts";
 
 export const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
 
@@ -295,7 +295,7 @@ export async function createVersion(ctx: Context, row: LandingPageRow, source: s
 /** 信标收的 key（这一版的白名单）：埋点名（data-pt-track）与页面里 Kumi 表单的公开码；各最多 200 个 */
 export async function trackKeysOf(workspaceId: string, source: string): Promise<{ click: string[]; submit: string[] }> {
   const doc = core.parse(source);
-  const click = [...new Set(Array.from(doc.querySelectorAll("[data-pt-track]")).map((e) => (e.getAttribute("data-pt-track") ?? "").trim().slice(0, 128)).filter(Boolean))].slice(0, 200);
+  const click = [...new Set(Array.from(doc.querySelectorAll("[data-pt-track]")).map((e) => trackName(e.getAttribute("data-pt-track")).slice(0, 128)).filter(Boolean))].slice(0, 200);
   const { referencesIn } = await import("./components.ts");
   const forms = referencesIn(source).forms.slice(0, 200);
   const rows = forms.length ? await repo(Forms).find({ where: { workspaceId, id: In(forms) }, select: { id: true, code: true, publishedVersion: true } }) : [];

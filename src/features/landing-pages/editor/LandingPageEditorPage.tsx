@@ -24,7 +24,7 @@ import { PreviewPane } from "./PreviewPane";
 import { previewWidths, restorePreviewFrames } from "./PreviewFrames";
 import { SaveComponentDialog } from "./SaveComponentDialog";
 import { CanvasSlots } from "./slots/CanvasSlots";
-import type { HostActions } from "./slots/actions";
+import { kindLabel, type HostActions } from "./slots/actions";
 import { TopBar } from "./TopBar";
 import { useLpEditor } from "./useLpEditor";
 import { VersionsDrawer } from "./VersionsDrawer";
@@ -102,9 +102,10 @@ export function LandingPageEditorPage({ id, tab = "edit", data, refresh }: { id:
   useEffect(() => {
     if (!handle || preview) return;
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "z" || e.altKey) return;
+      // 编辑器包自己处理了（焦点在画布容器里时它也听这个文档）：不再撤一次
+      if (e.defaultPrevented || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "z" || e.altKey) return;
       const el = e.target as HTMLElement | null;
-      if (el?.closest("input, textarea, [contenteditable='true'], [data-composer-root], [role='dialog'], [data-pt-panel]")) return;
+      if (el?.closest("input, textarea, [contenteditable='true'], [data-composer-root], [role='dialog'], [data-pt-panel], [data-lp-canvas-mount]")) return;
       e.preventDefault();
       if (e.shiftKey) handle.redo();
       else handle.undo();
@@ -136,8 +137,12 @@ export function LandingPageEditorPage({ id, tab = "edit", data, refresh }: { id:
   const host: HostActions = useMemo(
     () => ({
       aiCopy: (info: ElementInfo) => {
-        const text = handle ? elementText(handle.getHtml(), info.ptId) : "";
-        askAi(t("给这段文字三个更好的版本，让我挑一个再改上：「{text}」（页面元素 {id}）", { text, id: info.ptId }));
+        if (!handle) return;
+        const text = elementText(handle.getHtml(), info.ptId);
+        const name = handle.generalSettings(info.ptId)?.name || kindLabel(info.kind);
+        // 检视面板可能正盖在 AI 面板上：先收起，让输入框和停止按钮露出来
+        handle.closeInspector();
+        askAi(t("给「{name}」这段文字三个更好的版本，让我挑一个再改上：「{text}」", { name, text }));
         setAiOpen(true);
       },
       replaceImage: () => setMedia({ kind: "image", mode: "replace" }),
@@ -147,18 +152,12 @@ export function LandingPageEditorPage({ id, tab = "edit", data, refresh }: { id:
   );
 
   const onMediaPick = useCallback(
-    (url: string, external: boolean) => {
+    (url: string) => {
       if (!handle || !media) return;
       if (media.mode === "replace") replaceMedia(handle, url);
       else insertMedia(handle, media.kind, url);
-      // 外链图片：马上存一次，服务端下载进媒体库后换成同源地址（画布里外链图片受安全策略限制，存好之前显示不出来）
-      if (external)
-        void toast.promise(
-          new Promise((r) => setTimeout(r, 50)).then(() => draft.flush()),
-          { loading: t("正在把图片存进这个页面…"), success: t("图片已存好"), error: (e: Error) => t("图片没存上：{error}", { error: e.message }) },
-        );
     },
-    [handle, media, draft],
+    [handle, media],
   );
 
   // 窄时检视面板打开就收起右边的抽屉（AI / 页面检查）
@@ -213,7 +212,7 @@ export function LandingPageEditorPage({ id, tab = "edit", data, refresh }: { id:
   ) : null;
   const rightPanel =
     checkOpen && handle && !preview ? (
-      <PageCheck handle={handle} check={ed.check} source={draft.value ?? ""} onClose={() => setCheckOpen(false)} locked={ed.locked} openInspector={wide} onAskAi={(text) => (askAi(text, true), setCheckOpen(false), setAiOpen(true))} />
+      <PageCheck handle={handle} check={ed.check} source={draft.value ?? ""} onClose={() => setCheckOpen(false)} locked={ed.locked} openInspector={wide} onAskAi={(text) => (handle.closeInspector(), askAi(text, true), setCheckOpen(false), setAiOpen(true))} />
     ) : null;
 
   return (
@@ -231,7 +230,6 @@ export function LandingPageEditorPage({ id, tab = "edit", data, refresh }: { id:
         preview={preview}
         compact={compact}
         previewFrames={framesNow}
-        onPreviewFramesChange={() => {}}
         onMedia={(kind) => setMedia({ kind, mode: "insert" })}
         onBack={() => go({ name: "landingPages" })}
         onCheck={() => {
@@ -263,6 +261,7 @@ export function LandingPageEditorPage({ id, tab = "edit", data, refresh }: { id:
             tab={leftTab}
             onTab={setLeftTab}
             locked={ed.locked}
+            busy={ed.aiRunning}
             componentsKey={componentsKey}
             onSaveSelection={setSaveComp}
             onApplySource={ed.applySource}
@@ -299,7 +298,7 @@ export function LandingPageEditorPage({ id, tab = "edit", data, refresh }: { id:
             </div>
           ))}
       </div>
-      {session && <CanvasSlots session={session} host={host} locked={ed.locked} />}
+      {session && <CanvasSlots session={session} host={host} locked={ed.locked} busy={ed.aiRunning} />}
       {handle && <SaveComponentDialog handle={handle} pageId={id} ptId={saveComp} onClose={() => setSaveComp(null)} onSaved={() => (setComponentsKey((k) => k + 1), setLeftTab("components"))} />}
       <MediaDialog pageId={id} kind={media?.kind ?? null} mode={media?.mode ?? "insert"} onClose={() => setMedia(null)} onPick={onMediaPick} />
       <VersionsDrawer pageId={id} open={versionsOpen} onClose={() => setVersionsOpen(false)} canEdit={ed.canEdit} flush={draft.flush} onRestored={ed.reload} />

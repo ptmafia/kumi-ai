@@ -15,6 +15,7 @@ export function LeftPanel({
   tab,
   onTab,
   locked,
+  busy,
   componentsKey,
   onSaveSelection,
   onApplySource,
@@ -24,6 +25,8 @@ export function LeftPanel({
   tab: LeftTab;
   onTab: (t: LeftTab) => void;
   locked: boolean;
+  /** AI 在改：整列只读（inert）；查看者只是改页面的控件不可用，照样能浏览 */
+  busy: boolean;
   componentsKey: number;
   onSaveSelection: (ptId: string) => void;
   onApplySource: (source: string) => string | null;
@@ -53,7 +56,7 @@ export function LeftPanel({
           </button>
         ))}
       </div>
-      <div className={cn("flex min-h-0 flex-1 flex-col overflow-y-auto", locked && "opacity-70")} inert={locked || undefined} aria-disabled={locked || undefined} role="tabpanel">
+      <div className={cn("flex min-h-0 flex-1 flex-col overflow-y-auto", busy && "opacity-70")} inert={busy || undefined} aria-disabled={busy || undefined} role="tabpanel">
         {tab === "layers" && <LayersPanel session={session} locked={locked} componentsKey={componentsKey} />}
         {tab === "components" && <ComponentsPanel handle={session.handle} locked={locked} refreshKey={componentsKey} onSaveSelection={onSaveSelection} />}
         {tab === "fonts" && <FontsPanel handle={session.handle} locked={locked} />}

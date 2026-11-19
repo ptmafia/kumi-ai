@@ -22,15 +22,15 @@ export function restorePreviewFrames(handle: LpEditorHandle, widths: number[]) {
 
 /**
  * 顶栏「＋ 画布」（静态稿 06）：在编辑帧右边追加只读的预览帧，看页面在别的宽度下的样子（最多 3 个；宽度落在 768 以下显示手机版式，
- * 以上显示 PC 版式，由编辑器按文档断点定）。帧上自带 × 可以关；这里也列出来可以关。
+ * 以上显示 PC 版式，由编辑器按文档断点定）。帧上自带 × 可以关；这里也列出来可以关。增删后由编辑器页面存回设置。
  */
-export function PreviewFramesButton({ handle, widths, onChange, compact }: { handle: LpEditorHandle; widths: number[]; onChange: (w: number[]) => void; compact: boolean }) {
+export function PreviewFramesButton({ handle, widths, compact }: { handle: LpEditorHandle; widths: number[]; compact: boolean }) {
   const [open, setOpen] = useState(false);
   const [custom, setCustom] = useState("");
   const view = handle.previewFrames();
   const full = view.frames.length >= view.max;
   const add = (w: number) => {
-    if (handle.addPreviewFrame(w)) onChange(previewWidths(handle));
+    handle.addPreviewFrame(w);
   };
   const customWidth = Number(custom);
   const customOk = Number.isInteger(customWidth) && customWidth >= PREVIEW_MIN && customWidth <= PREVIEW_MAX;
@@ -81,7 +81,6 @@ export function PreviewFramesButton({ handle, widths, onChange, compact }: { han
                   aria-label={t("关掉这块画布")}
                   onClick={() => {
                     handle.removePreviewFrame(f.id);
-                    onChange(previewWidths(handle));
                   }}
                 >
                   <X />

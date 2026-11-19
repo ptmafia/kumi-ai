@@ -371,6 +371,15 @@ test("external images are stored and rewritten on save", async () => {
     // AI 改动里的外链图片：推给编辑器的 op 已经是同源地址
     const ai = await landingPageAdapter.applyChange(owner, p.id, s2body.rev, [{ op: "insert", parentId: p.container, index: 0, html: '<picture data-pt-type="media"><img src="https://img.example.test/a.png" alt=""></picture>' }], "加图");
     assert.match((ai.event.ops as any[])[0].html, new RegExp(`/api/landing-pages/${p.id}/media/`));
+    // 编辑器里贴图片地址：POST …/media { url } 先下载存进媒体库，回同源地址；SVG / 取不到 / 不是 https 拒收
+    const byUrl = await app.request(`/landing-pages/${p.id}/media`, "POST", { url: "https://img.example.test/a.png" });
+    assert.equal(byUrl.status, 201);
+    assert.match(byUrl.body.url, new RegExp(`^/api/landing-pages/${p.id}/media/[a-f0-9]{64}\\.png$`));
+    assert.equal((await app.request(`/landing-pages/${p.id}/media`, "POST", { url: "https://img.example.test/b.svg" })).status, 415);
+    const miss = await app.request(`/landing-pages/${p.id}/media`, "POST", { url: "https://img.example.test/nope.png" });
+    assert.equal(miss.status, 400);
+    assert.equal(miss.body.code, "media_fetch_failed");
+    assert.equal((await app.request(`/landing-pages/${p.id}/media`, "POST", { url: "http://img.example.test/a.png" })).status, 400);
   } finally {
     net._setUrlRewriteForTests(undefined);
     delete process.env.ALLOW_PRIVATE_INTEGRATIONS;

@@ -43,7 +43,7 @@ metadata:
 | `sizing.w = fill` | `w-full` / `flex-1`；`fixed` → `w-[…px]`；`hug` 不写 |
 | 自由摆放（有 `x`/`y`、没有自动布局） | 按位置读出行列关系，改写成 flex / grid；不要整页用绝对定位 |
 | TEXT | 文字叶子：最大的标题 `<h1>`，区块标题 `<h2>`，其余 `<p>` / `<span>`；`font.size` → `text-*` 或主题 token，`weight` → `font-bold` 等，`lineHeight` → `leading-*`，`align` → `text-center` / `text-right`，`color` → 主题颜色 class。文字**逐字照搬**设计稿 |
-| 按钮（名字含 Button / CTA / ボタン，或「带填充的容器 + 一行文字」） | `<a data-pt-type="button" href="…" data-pt-track="cta_…">`；链接目标稿子里没有就写 `#` 并在收尾时问用户 |
+| 按钮（名字含 Button / CTA / ボタン，或「带填充的容器 + 一行文字」） | `<a data-pt-type="button" href="…" data-pt-track='{"eventName":"cta_…","properties":[]}'>`（埋点值是 JSON，eventName 是埋点名）；链接目标稿子里没有就写 `#` 并在收尾时问用户 |
 | 带 `image` 的节点 | `<img data-pt-type="media" src="image 地址" alt="…">`，宽高比写 `aspect-[w/h]`；图标保持原尺寸（`size-6` 等） |
 | 背景是图片的区块（区块底层是一张大图、上面压着文字） | 容器上 `bg-[url(图片地址)] bg-cover bg-center`，文字照常放叶子 |
 | 纯色块、分隔线 | `<div data-pt-type="shape">` |

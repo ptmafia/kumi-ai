@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-import { kindLabel, selectionActions, type HostActions } from "./actions";
+import { kindLabel, selectionActions, VIEW_ACTIONS, type HostActions } from "./actions";
 
 const ICONS: Record<string, typeof Copy> = {
   edit: PencilLine,
@@ -17,7 +17,7 @@ const ICONS: Record<string, typeof Copy> = {
   settings: Settings2,
 };
 
-/** 条高 32 + 间距 8：放在选区上方；贴着画布顶边放不下时放到选区下方 */
+/** 条高 32 + 间距 8：放在选区上方（不盖帧栏）；放不下时放到选区下方 */
 const GAP = 8;
 
 /**
@@ -34,7 +34,11 @@ export function Toolbar({ handle, ctx, host, locked }: { handle: LpEditorHandle;
     const { anchor } = ctx;
     const h = el.offsetHeight;
     const w = el.offsetWidth;
-    const top = anchor.y - h - GAP >= 4 ? -h - GAP : anchor.height + GAP;
+    // 不盖帧栏：放在选区上方但不高过焦点帧的上沿；上方放不下就放到选区下方；下方也放不下（选区很高）就放在选区里靠上
+    const frame = overlay.parentElement?.querySelector<HTMLIFrameElement>(`iframe[data-pt-frame="${handle.focusFrame()}"]`);
+    const frameTop = frame ? frame.getBoundingClientRect().top - overlay.getBoundingClientRect().top : 0;
+    const minTop = Math.max(4, frameTop);
+    const top = anchor.y - h - GAP >= minTop ? -h - GAP : anchor.y + anchor.height + GAP + h <= overlay.clientHeight - 4 ? anchor.height + GAP : Math.max(minTop - anchor.y, GAP);
     // 水平：以选区可见部分的左缘对齐，整条钳在画布内
     const maxLeft = overlay.clientWidth - w - 4;
     const left = Math.min(Math.max(anchor.x, 4), Math.max(4, maxLeft));
@@ -73,7 +77,7 @@ export function Toolbar({ handle, ctx, host, locked }: { handle: LpEditorHandle;
             variant="ghost"
             size="sm"
             className={cn("h-7 px-1.5", ai && "text-accent-ink")}
-            disabled={locked && a.key !== "style"}
+            disabled={locked && !VIEW_ACTIONS.has(a.key)}
             onClick={a.run}
             data-lp-tool={a.key}
             title={a.label}

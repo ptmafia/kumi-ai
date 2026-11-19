@@ -36,7 +36,7 @@ Kumi 的落地页源是一份「v4 格式」的 HTML：平台（服务端）与�
 <div class="flex w-full flex-col items-center gap-4 md:w-1/2 md:items-start">
 <p data-pt-type="text" class="text-sm tracking-widest text-brand">SPRING COLLECTION</p>
 <h1 data-pt-type="text" class="text-center font-serif text-display-1 font-bold leading-tight md:text-left">ゆらぐ季節の肌に、<br>やさしい保湿を。</h1>
-<a data-pt-type="button" data-pt-track="cta_hero" href="#offer" class="flex min-h-12 w-full max-w-[420px] items-center justify-center rounded-card bg-brand text-base font-bold text-surface hover:opacity-90">初回限定セットを見る</a>
+<a data-pt-type="button" data-pt-track='{"eventName":"cta_hero","properties":[]}' href="#offer" class="flex min-h-12 w-full max-w-[420px] items-center justify-center rounded-card bg-brand text-base font-bold text-surface hover:opacity-90">初回限定セットを見る</a>
 </div>
 <img data-pt-type="media" data-pt-placeholder data-pt-image-prompt="洗面台に置かれた化粧水ボトル、柔らかい朝の光" src="" alt="商品イメージ" class="aspect-[4/3] w-full rounded-card object-cover md:w-1/2">
 </div>
@@ -61,7 +61,7 @@ Kumi 的落地页源是一份「v4 格式」的 HTML：平台（服务端）与�
 |---|---|---|
 | `text` | `<h1>`…`<h6>`、`<p>`、`<span>`、`<ul>` / `<ol>` 加 `data-pt-type="text"` | 里面可以有内联标记：`<strong>` `<em>` `<br>` `<span class>` `<a href>`、列表的 `<li>`（这些不带 id） |
 | `media` | `<img>`、`<picture>`（PC / 手机换图）、内联 `<svg>`、`<video>` 加 `data-pt-type="media"` | 图片要写 `alt`；未落图用占位（见下） |
-| `button` | `<a data-pt-type="button" href="…">` | 行动按钮；加 `data-pt-track="cta_hero"` 这类埋点名，数据页按它统计点击 |
+| `button` | `<a data-pt-type="button" href="…">` | 行动按钮；加埋点 `data-pt-track='{"eventName":"cta_hero","properties":[]}'`（值是 JSON，eventName 是埋点名），数据页按它统计点击 |
 | `shape` | `<div data-pt-type="shape" class="…">` | 纯装饰的形状（分隔线、色块、圆点），靠 class 画 |
 
 ## 3. 样式：Tailwind class 与三个槽
@@ -171,7 +171,7 @@ Kumi 的落地页源是一份「v4 格式」的 HTML：平台（服务端）与�
 <h2 data-pt-type="text" class="text-center text-display-2 font-bold md:text-left">7日間トライアルセット</h2>
 <p data-pt-type="text" class="text-lead text-muted"><span class="line-through">通常 3,980円</span> → <strong class="text-display-2 text-accent">1,980円</strong>（税込・送料無料）</p>
 <ul data-pt-type="text" class="list-disc pl-5 text-sm leading-loose"><li>いつでも解約OK</li><li>30日間返金保証</li></ul>
-<a data-pt-type="button" data-pt-track="cta_offer" href="#order" class="flex min-h-14 w-full max-w-[420px] items-center justify-center rounded-card bg-brand text-lg font-bold text-surface hover:opacity-90">今すぐ申し込む</a>
+<a data-pt-type="button" data-pt-track='{"eventName":"cta_offer","properties":[]}' href="#order" class="flex min-h-14 w-full max-w-[420px] items-center justify-center rounded-card bg-brand text-lg font-bold text-surface hover:opacity-90">今すぐ申し込む</a>
 </div>
 </div>
 <div class="mx-auto flex w-full max-w-[1080px] flex-col gap-6">

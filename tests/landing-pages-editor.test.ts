@@ -107,3 +107,26 @@ test("published page carries the animation runtime only when the page uses anima
   assert.ok(animated.indexOf("pt-anim-ready") < animated.indexOf("</head>"));
   assert.ok(animated.includes("/api/public/landing-pages/p1/events"));
 });
+
+test("tracking name: JSON eventName wins, plain names stay; beacon sends the same key", async () => {
+  const { trackName, beaconScript } = await import("../server/landing-pages/compile.ts");
+  const { trackNameOf } = await import("../src/features/landing-pages/editor/inspector/ActionPanel.tsx");
+  assert.equal(trackName('{"eventName":"hero_cta","properties":[]}'), "hero_cta");
+  assert.equal(trackName("  cta_final "), "cta_final");
+  assert.equal(trackName('{"foo":1}'), '{"foo":1}');
+  assert.equal(trackName(null), "");
+  assert.equal(trackNameOf("cta_old"), "cta_old");
+  assert.equal(trackNameOf('{"eventName":"a","properties":[]}'), "a");
+  // 信标脚本：在一个假的 DOM 里点一下，发出去的 key 是 eventName
+  const sent: { kind: string; key?: string }[] = [];
+  const listeners: Record<string, (e: unknown) => void> = {};
+  const el = { getAttribute: () => '{"eventName":"hero_cta","properties":[]}' };
+  const g = {
+    fetch: (_u: string, o: { body: string }) => (sent.push(JSON.parse(o.body)), Promise.resolve()),
+    document: { addEventListener: (t: string, f: (e: unknown) => void) => (listeners[t] = f), querySelectorAll: () => [] },
+    window: { addEventListener: () => {} },
+  };
+  new Function("fetch", "document", "window", beaconScript("https://k.example/e"))(g.fetch, g.document, g.window);
+  listeners.click!({ target: { closest: () => el } });
+  assert.deepEqual(sent, [{ kind: "view" }, { kind: "click", key: "hero_cta" }]);
+});

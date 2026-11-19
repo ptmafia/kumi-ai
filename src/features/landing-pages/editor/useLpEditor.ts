@@ -102,6 +102,11 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0])
   const pendingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const aiRunning = running || pending;
   const readOnly = !canEdit || draft.status === "conflict";
+  /** 查看者：编辑器不加锁（照样能选中、看图层和检视面板），画布上直接动了的改动当场撤回，不保存 */
+  const viewer = !canEdit;
+  const viewerRef = useRef(viewer);
+  viewerRef.current = viewer;
+  const reverting = useRef(false);
 
   // ── 挂编辑器 ──
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
@@ -134,7 +139,17 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0])
   /** 文档变了：读源交给草稿（AI 应用 / 地址改写期间不算手动改动） */
   const onDocChange = useCallback(() => {
     const s = sessionRef.current;
-    if (!s || applying.current) return;
+    if (!s || applying.current || reverting.current) return;
+    if (viewerRef.current) {
+      reverting.current = true;
+      try {
+        s.handle.undo();
+      } finally {
+        reverting.current = false;
+      }
+      toast(t("你只能查看这个落地页，改动没有保留"), { id: "lp-viewer-revert" });
+      return;
+    }
     const html = s.handle.getHtml();
     if (html === editorHtml.current) return;
     editorHtml.current = html;
@@ -208,13 +223,15 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0])
   }, [session, draft.status, draft.rev]);
 
   // ── 只读 / AI 锁定 ──
+  // locked：界面上会改页面的控件不可用（查看者、冲突待重载、AI 在改）；editorLock：编辑器本身锁住（AI 在改、冲突待重载），查看者不锁，照样能选中、看
   const locked = readOnly || aiRunning;
+  const editorLock = aiRunning || draft.status === "conflict";
   useEffect(() => {
     const h = session?.handle;
     if (!h) return;
-    if (locked && !h.aiLocked()) h.aiStartTurn();
-    if (!locked && h.aiLocked()) h.aiEndTurn();
-  }, [session, locked]);
+    if (editorLock && !h.aiLocked()) h.aiStartTurn();
+    if (!editorLock && h.aiLocked()) h.aiEndTurn();
+  }, [session, editorLock]);
 
   const clearPending = useCallback(() => {
     if (pendingTimer.current) clearTimeout(pendingTimer.current);
@@ -245,6 +262,10 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0])
         clearPending();
         const h = sessionRef.current?.handle;
         if (h && !h.aiLocked()) h.aiStartTurn();
+      } else if (pendingTimer.current) {
+        // 发出去了但面板报的是「没在跑」：运行很快、在面板接上之前就跑完了，或者还没开始。等一小会儿，没跑起来就解锁（不等满 20 秒）
+        clearTimeout(pendingTimer.current);
+        pendingTimer.current = setTimeout(clearPending, 2500);
       }
     },
     [clearPending],
@@ -345,6 +366,7 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0])
       readOnly,
       aiRunning,
       locked,
+      viewer,
       beforeSend,
       setAiRunning,
       sendFailed: clearPending,
@@ -358,7 +380,7 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0])
       askAi,
       applySource,
     }),
-    [id, record, loadError, draft, session, tick, rejection, canEdit, readOnly, aiRunning, locked, beforeSend, setAiRunning, clearPending, onEdited, reload, check, refreshCheck, missingComponents, provideLibrary, aiRequest, askAi, applySource],
+    [id, record, loadError, draft, session, tick, rejection, canEdit, readOnly, aiRunning, locked, viewer, beforeSend, setAiRunning, clearPending, onEdited, reload, check, refreshCheck, missingComponents, provideLibrary, aiRequest, askAi, applySource],
   );
 }
 

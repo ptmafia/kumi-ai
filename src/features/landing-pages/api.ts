@@ -21,6 +21,9 @@ export const checkLandingPage = (id: string) => api<LandingPageCheck>(`/landing-
 export const uploadLandingMedia = (id: string, file: Blob) =>
   api<LandingPageMedia>(`/landing-pages/${enc(id)}/media`, { method: "POST", body: file, headers: { "Content-Type": file.type || "application/octet-stream" } });
 
+/** 贴图片地址：服务端先下载存进媒体库，回同源地址（编辑器插入的就是它，之后不再改写） */
+export const fetchLandingMediaUrl = (id: string, url: string) => post<LandingPageMedia>(`/landing-pages/${enc(id)}/media`, { url });
+
 // ── 组件（设计 §16） ──
 export type LpCatalogAnswer = { entries: components.Catalog; missing: string[] };
 export const landingComponentsCatalog = (id: string, ids: string[]) => api<LpCatalogAnswer>(`/landing-pages/${enc(id)}/components?${new URLSearchParams({ ids: ids.join(",") })}`);

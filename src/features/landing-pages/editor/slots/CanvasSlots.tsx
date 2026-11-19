@@ -12,7 +12,7 @@ import { Toolbar } from "./Toolbar";
  * 把四个 uiSlots 与 inspectorSlot 的内容用 portal 画进包挂好的常驻节点里（editorHost.ts）：
  * 与编辑器页面同一棵 React 树（主题、提示、状态共用）；tick 变了（选区、历史、焦点帧……）就按 handle 重读。
  */
-export function CanvasSlots({ session, host, locked }: { session: EditorSession; host: HostActions; locked: boolean }) {
+export function CanvasSlots({ session, host, locked, busy }: { session: EditorSession; host: HostActions; locked: boolean; busy: boolean }) {
   const tick = useSyncExternalStore(session.tick.subscribe, session.tick.get);
   const slots = useSyncExternalStore(session.slots.subscribe, session.slots.get);
   const { handle, nodes } = session;
@@ -27,7 +27,7 @@ export function CanvasSlots({ session, host, locked }: { session: EditorSession;
         const bar = slots.frameBars[d];
         return bar ? <FrameBarPortal key={d} node={nodes.frameBars[d]} bar={bar} zoom={zoom} focused={handle.focusFrame() === d} /> : null;
       })}
-      {createPortal(<Inspector handle={handle} locked={locked} tick={tick} />, nodes.inspector)}
+      {createPortal(<Inspector handle={handle} locked={locked} busy={busy} tick={tick} />, nodes.inspector)}
     </>
   );
 }

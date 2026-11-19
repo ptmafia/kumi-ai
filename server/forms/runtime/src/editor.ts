@@ -47,7 +47,7 @@ function boot(): void {
     if (!cfg || !app) return;
 
     let def = cfg.def;
-    const handle = mountSurvey(app, { def, mode: 'preview', locale: cfg.locale });
+    const handle = mountSurvey(app, { def, mode: 'preview', canvas: true, locale: cfg.locale });
     const root = app.firstElementChild?.shadowRoot ?? null;
     const target = editorWindow();
     const post = (msg: Record<string, unknown>) => { try { target?.postMessage(msg, '*'); } catch { /* 静默 */ } };

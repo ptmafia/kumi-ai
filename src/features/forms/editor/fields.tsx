@@ -1,11 +1,17 @@
 import { useId, type ReactNode } from "react";
-import type { LText, Locale } from "../../../../shared/forms/form.ts";
+import { dirOf, type LText, type Locale } from "../../../../shared/forms/form.ts";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { setText } from "./ops";
+
+/**
+ * 表单内容（填写者看的文字）的书写方向：跟内容语言走，阿拉伯语从右往左（照 survey-form 1.15）。编辑器自己的界面不翻转。
+ * 空着时按占位的原文判断（auto），免得阿拉伯语框里的中文占位贴右。
+ */
+export const contentDir = (locale: Locale, value: string | undefined): "rtl" | "ltr" | "auto" => (value ? dirOf(locale) : dirOf(locale) === "rtl" ? "rtl" : "auto");
 
 /**
  * 编辑器左栏的小部件：多语言文字框（按编辑语言读写，切到别的语言时占位显示默认语言原文，照着译）、一行设置、开关行。
@@ -36,6 +42,7 @@ export function LTextField({
   const source = locale !== defaultLocale ? (value?.[defaultLocale] ?? "") : "";
   const props = {
     id,
+    dir: contentDir(locale, value?.[locale]),
     value: value?.[locale] ?? "",
     disabled,
     placeholder: source || placeholder,

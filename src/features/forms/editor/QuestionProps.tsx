@@ -1,7 +1,7 @@
 import { useId, type ReactNode } from "react";
 import { toast } from "sonner";
 import { ArrowDown, ArrowUp, Copy, Trash2 } from "lucide-react";
-import { createWelcome, ptx, type FormDef, type Question, type StepItem } from "../../../../shared/forms/form.ts";
+import { createWelcome, type FormDef, type Question, type StepItem } from "../../../../shared/forms/form.ts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Pick } from "@/components/Field";
@@ -16,6 +16,8 @@ import { ScaleFields } from "./props/ScaleFields";
 import { MatrixFields } from "./props/MatrixFields";
 import { InputFields } from "./props/InputFields";
 import type { QuestionFieldsProps } from "./props/types";
+import { PipeInsert, ShowIfSection } from "./props/QuestionRefs";
+import { questionLabel } from "../../../../shared/forms/piping.ts";
 
 type Props = { editor: FormEditor; selection: Selection; onSelect: (s: Selection) => void };
 
@@ -91,6 +93,21 @@ function ItemProps({ editor, item, onSelect }: { editor: FormEditor; item: StepI
       <div className="flex flex-col gap-3">
         <SectionTitle actions={actions}>{t("说明文字")}</SectionTitle>
         <LTextField label={t("内容")} multiline value={item.content} locale={locale} defaultLocale={form.defaultLocale} disabled={readOnly} onChange={(v) => set<typeof item>((it) => void (it.content = v), `note:${locale}`)} />
+        {!translating && (
+          <PropRow label={t("字号")}>
+            <Pick
+              label={t("字号")}
+              value={item.size ?? "md"}
+              disabled={readOnly}
+              options={[
+                { value: "lg", label: t("text-size::大字") },
+                { value: "md", label: t("text-size::中字") },
+                { value: "sm", label: t("text-size::小字") },
+              ]}
+              onChange={(v) => set<typeof item>((it) => void (it.size = v === "md" ? undefined : (v as "lg" | "sm")))}
+            />
+          </PropRow>
+        )}
       </div>
     );
   return <QuestionFields editor={editor} q={item} actions={actions} set={set as never} />;
@@ -139,16 +156,28 @@ function QuestionFields({ editor, q, actions, set }: { editor: FormEditor; q: Qu
         hint={q.type === "consent" ? t("用 [文字](https://…) 的写法把文字变成链接") : undefined}
         onChange={(v) => set((it) => void (it.title = v), `title:${locale}`)}
       />
+      {q.type !== "consent" && (
+        <PipeInsert
+          form={form}
+          itemId={q.id}
+          locale={locale}
+          disabled={readOnly}
+          text={q.title}
+          onInsert={(v) => set((it) => void (it.title = v))}
+          onMakeRequired={(id) => editor.update((f) => updateItem<Question>(f, id, (it) => void (it.required = true)))}
+        />
+      )}
       <LTextField label={t("说明（选填）")} value={q.description} locale={locale} defaultLocale={form.defaultLocale} disabled={readOnly} placeholder={t("显示在题目下方的灰色小字")} onChange={(v) => set((it) => void (it.description = v), `desc:${locale}`)} />
       {!translating && (
         <>
           <SwitchField label={t("必答")} checked={q.required} disabled={readOnly} onChange={(v) => set((it) => void (it.required = v))} />
+          <ShowIfSection q={q} form={form} locale={locale} disabled={readOnly} set={(fn) => set(fn)} />
           <PropRow label={t("字段名")} htmlFor={nameId}>
             <Input
               id={nameId}
               value={q.name ?? ""}
               disabled={readOnly}
-              placeholder={ptx(q.title, form.defaultLocale, form.defaultLocale) || q.key}
+              placeholder={questionLabel(form, q) || q.key}
               onChange={(e) => set((it) => void (it.name = e.target.value || undefined), "name")}
             />
           </PropRow>

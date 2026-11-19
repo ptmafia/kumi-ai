@@ -12,6 +12,8 @@ export interface MountOptions {
      * preview：编辑器预览 / 预览链接，不发网络请求，提交后显示结束页，事件只回调 onEvent。
      */
     mode: 'live' | 'preview';
+    /** 编辑器画布（preview 模式下）：每道题都画出来，继承题照候选全集画、没作答的引用显示成占位（server/forms/runtime/src/editor.ts） */
+    canvas?: boolean;
     /** 强制语言；不给则按 def.settings.localeDetection + 链接 ?lang= 决定。 */
     locale?: Locale;
     /** 从某一步开始（预览「跳到步骤」用），Step id 或 Ending id。 */

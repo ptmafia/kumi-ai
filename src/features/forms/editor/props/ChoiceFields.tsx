@@ -5,17 +5,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { t } from "@/lib/i18n";
-import { newOption, renameOptionValue, setText, uniqueValue } from "../ops";
-import { NumberField, PropRow, SectionTitle, SwitchField } from "../fields";
+import { newOption, renameOptionValue, setText, slugify, uniqueValue } from "../ops";
+import { contentDir, NumberField, PropRow, SectionTitle, SwitchField } from "../fields";
 import type { QuestionFieldsProps } from "./types";
+import { CarrySection } from "./CarrySection";
+import { carryOf } from "../../../../../shared/forms/form.ts";
 
 type Q = ChoiceQuestion | MultipleQuestion | ImageQuestion;
 
-/** 选项值：保留 a-z0-9_，非拉丁文字退回 option_n（照 survey-form slugify） */
-const slug = (label: string) => {
-  const s = label.toLowerCase().normalize("NFKD").replace(/[^\w\s-]/g, "").trim().replace(/[\s-]+/g, "_").replace(/^_+|_+$/g, "");
-  return /^[a-z]/.test(s) ? s.slice(0, 40) : "";
-};
 
 /**
  * 单选 / 多选 / 下拉 / 图片选择的选项（照 survey-form QuestionPanel 的选项编辑）：每行一个选项的文字（按编辑语言）、上下移、删除；
@@ -34,7 +31,7 @@ export function ChoiceFields({ q, form, locale, translating, disabled, update, u
       const other = it.options.findIndex((o) => o.isOther);
       const fresh = labels.map((label, i) => {
         const o = newOption(it.options, label ? { [def]: label } : { [def]: t("选项 {n}", { n: it.options.length + i + 1 }) });
-        const s = slug(label);
+        const s = slugify(label);
         if (s) o.value = uniqueValue(it.options.map((x) => x.value), s);
         it.options.splice(other >= 0 ? other : it.options.length, 0, o);
         return o;
@@ -48,15 +45,40 @@ export function ChoiceFields({ q, form, locale, translating, disabled, update, u
       [it.options[i], it.options[to]] = [it.options[to]!, it.options[i]!];
     });
 
+  const carried = !!carryOf(q);
+  const carry = q.type !== "image" && !translating && (
+    <CarrySection q={q} form={form} locale={locale} disabled={structural} onChange={(fn) => updateForm((d) => void Object.assign(d, fn(d)))} />
+  );
+  if (carried)
+    return (
+      <div className="flex flex-col gap-3">
+        <SectionTitle>{t("选项")}</SectionTitle>
+        {carry}
+        {translating && <p className="m-0 text-micro text-ink-3">{t("选项来自前面的题，译文在那道题上填。")}</p>}
+        {!translating && q.type === "multiple" && (
+          <div className="grid grid-cols-2 gap-2">
+            <PropRow label={t("最少选")}>
+              <NumberField label={t("最少选")} value={q.minSelect} min={0} disabled={structural} onChange={(v) => update((it) => void ((it as MultipleQuestion).minSelect = v))} />
+            </PropRow>
+            <PropRow label={t("最多选")}>
+              <NumberField label={t("最多选")} value={q.maxSelect} min={1} disabled={structural} onChange={(v) => update((it) => void ((it as MultipleQuestion).maxSelect = v))} />
+            </PropRow>
+          </div>
+        )}
+      </div>
+    );
+
   return (
     <div className="flex flex-col gap-3">
       <SectionTitle>{t("选项")}</SectionTitle>
+      {carry}
       <ol className="m-0 flex list-none flex-col gap-1.5 p-0">
         {q.options.map((o, i) => (
           <li key={o.id} className="flex flex-col gap-1">
             <div className="flex items-center gap-1">
               <Input
                 aria-label={t("选项 {n} 的文字", { n: i + 1 })}
+                dir={contentDir(locale, o.label[locale])}
                 value={o.label[locale] ?? ""}
                 placeholder={translating ? (o.label[def] ?? "") : t("选项文字")}
                 disabled={disabled}
@@ -109,7 +131,21 @@ export function ChoiceFields({ q, form, locale, translating, disabled, update, u
               />
             )}
             {o.isOther && !translating && (
-              <SwitchField label={t("选中后可以自由填写")} checked={!!o.allowOther} disabled={structural} onChange={(v) => update((it) => void (it.options[i]!.allowOther = v || undefined))} />
+              <>
+                <SwitchField label={t("选中后可以自由填写")} checked={!!o.allowOther} disabled={structural} onChange={(v) => update((it) => void (it.options[i]!.allowOther = v || undefined))} />
+                {o.allowOther && (
+                  <SwitchField label={t("自由填写可以不填")} checked={!!o.detailOptional} disabled={structural} onChange={(v) => update((it) => void (it.options[i]!.detailOptional = v || undefined))} />
+                )}
+                {q.type === "multiple" && (
+                  <SwitchField
+                    label={t("和其他选项互斥")}
+                    hint={t("选了它就不能再选别的，适合「以上都不是」")}
+                    checked={!!o.exclusive}
+                    disabled={structural}
+                    onChange={(v) => update((it) => void (it.options[i]!.exclusive = v || undefined))}
+                  />
+                )}
+              </>
             )}
           </li>
         ))}

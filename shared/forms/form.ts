@@ -1300,8 +1300,10 @@ export function stepHasVisibleItems(form: FormDef, stepIndex: number, answers: A
  * 目标步骤里的题全被显示条件藏起来了（会是一张空白页）就直接穿过它：按它的跳转规则 / 否则去继续往后找。
  * 每一步最多穿过一次：万一旧数据里有往回跳的规则，也不会绕圈（停在那一步，照常显示）。
  */
-export function resolveNext(form: FormDef, stepIndex: number, answers: Answers): NextTarget {
+export function resolveNext(form: FormDef, stepIndex: number, answers: Answers, skipEmpty = true): NextTarget {
     let next = nextFrom(form, stepIndex, answers);
+    // Kumi：编辑器画布（每道题都画出来）不穿过「此刻没有可显示内容」的步骤
+    if (!skipEmpty) return next;
     const passed = new Set<number>([stepIndex]);
     while (next.kind === 'step' && !passed.has(next.index) && !stepHasVisibleItems(form, next.index, answers)) {
         passed.add(next.index);

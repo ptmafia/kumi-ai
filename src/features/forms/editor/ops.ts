@@ -20,6 +20,8 @@ import {
   type Question,
   type QuestionType,
   type StepItem,
+  slugify,
+  uniqueValue,
 } from "../../../../shared/forms/form.ts";
 import { msg } from "../../../../shared/i18n/index.ts";
 
@@ -79,8 +81,19 @@ function dropRefs(d: FormDef, questionId: string): void {
   for (const s of d.steps) {
     for (const r of s.logic) r.conditions = r.conditions.filter((c) => c.questionId !== questionId);
     s.logic = s.logic.filter((r) => r.conditions.length > 0);
+    // 显示条件里引用它的条件一起去掉，一条不剩就去掉整个显示条件（照 survey-form repairAfterChange）
+    for (const it of s.items) {
+      if (it.kind !== "question" || !it.showIf) continue;
+      it.showIf.conditions = it.showIf.conditions.filter((c) => c.questionId !== questionId);
+      if (!it.showIf.conditions.length) it.showIf = null;
+    }
   }
   d.events = d.events.filter((e) => e.condition?.questionId !== questionId);
+}
+
+/** 「否则去」指向被删掉的步骤 / 结束页时回到默认去处（下一步） */
+function dropFallback(d: FormDef, targetId: string): void {
+  for (const s of d.steps) if (s.fallback === targetId) delete s.fallback;
 }
 
 export function removeItem(f: FormDef, id: string): FormDef {
@@ -111,7 +124,10 @@ export function duplicateItem(f: FormDef, id: string): { form: FormDef; id: stri
 
 function conditionsOf(d: FormDef, questionId: string): Condition[] {
   const out: Condition[] = [];
-  for (const s of d.steps) for (const r of s.logic) for (const c of r.conditions) if (c.questionId === questionId) out.push(c);
+  for (const s of d.steps) {
+    for (const r of s.logic) for (const c of r.conditions) if (c.questionId === questionId) out.push(c);
+    for (const it of s.items) if (it.kind === "question") for (const c of it.showIf?.conditions ?? []) if (c.questionId === questionId) out.push(c);
+  }
   for (const e of d.events) if (e.condition?.questionId === questionId) out.push(e.condition);
   return out;
 }
@@ -155,6 +171,7 @@ export function removeStep(f: FormDef, index: number): FormDef {
     for (const it of step.items) dropRefs(d, it.id);
     d.steps.splice(index, 1);
     for (const s of d.steps) s.logic = s.logic.filter((r) => r.goTo !== step.id);
+    dropFallback(d, step.id);
     d.events = d.events.filter((e) => e.stepId !== step.id);
   });
 }
@@ -177,6 +194,7 @@ export function removeEnding(f: FormDef, id: string): FormDef {
   return edit(f, (d) => {
     d.endings = d.endings.filter((e) => e.id !== id);
     for (const s of d.steps) s.logic = s.logic.filter((r) => r.goTo !== id);
+    dropFallback(d, id);
   });
 }
 
@@ -205,11 +223,8 @@ export function renameOptionValue(d: FormDef, questionId: string, from: string, 
   for (const c of conditionsOf(d, questionId)) if (c.value === from) c.value = to;
 }
 
-export function uniqueValue(existing: string[], base: string): string {
-  const b = base || "option";
-  if (!existing.includes(b)) return b;
-  for (let i = 2; ; i++) if (!existing.includes(`${b}_${i}`)) return `${b}_${i}`;
-}
+/** 选项值的生成规则和 AI 新建、AI 改动共用一份（shared/forms/form.ts，照 survey-form 1.16） */
+export { slugify, uniqueValue };
 
 export function newOption(existing: ChoiceOption[], label: LText): ChoiceOption {
   return { id: newId("o"), value: uniqueValue(existing.map((o) => o.value), `option_${existing.length + 1}`), label };

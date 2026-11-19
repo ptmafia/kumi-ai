@@ -21,7 +21,7 @@ import { atLeast, type Level } from "../assets/acl.ts";
 import { staleRev } from "../modules/adapter.ts";
 import { recordRevision } from "../modules/revisions.ts";
 import { allQuestions, createBlankForm, isLocale, KEY_PATTERN, normalizeForm, type FormDef, type Locale } from "../../shared/forms/form.ts";
-import { lintForm, type FormIssue } from "../../shared/forms/lint.ts";
+import { issueMessage, lintForm, type FormIssue } from "../../shared/forms/lint.ts";
 import { buildTemplate, isTemplateId, type TemplateId } from "../../shared/forms/templates.ts";
 import { diffForms, editableOf } from "../../shared/forms/aiEdit.ts";
 import { formDiffSummary } from "../../shared/forms/diff.ts";
@@ -292,7 +292,7 @@ export async function updateSettings(ctx: Context, id: string, patch: { collect?
   const collect = { ...cur.collect, ...(patch.collect ?? {}), forward: { ...cur.collect.forward, ...((patch.collect?.forward as object) ?? {}) } };
   const next = normalizeSettings({ collect, events: patch.events ?? cur.events, ontology: { ...cur.ontology, ...(patch.ontology ?? {}) } });
   const issue = lintForm(withSettings(draftOf(row), next)).find((i) => i.code.startsWith("EVENT_") || i.code === "FORWARD_URL_INVALID");
-  if (issue) fail(400, "设置有问题：{reason}", { reason: issueText(ui, issue) }, { details: { issue: { code: issue.code, text: issue.text, ...(issue.vars ? { vars: issue.vars } : {}) } } });
+  if (issue) fail(400, "设置有问题：{reason}", { reason: issueText(ui, issue) }, { details: { issue: { code: issue.code, text: issue.text, ...(issue.vars ? { vars: issue.vars } : {}), ...(issue.parts ? { parts: issue.parts } : {}) } } });
   await repo(Forms).update({ id: row.id, workspaceId: ctx.workspaceId }, { settings: JSON.stringify(next), updatedAt: now() });
 }
 
@@ -319,14 +319,15 @@ export async function onFormPublished(ctx: Context, formId: string): Promise<voi
 }
 
 /** 发布前的问题按界面语言写成一句话（lint 的模板登记在 officialModules 词表里） */
-export const issueText = (ui: UiLocale, i: FormIssue) => translate(ui, i.text, i.vars);
+/** 一条发布前问题的说明（按界面语言）：parts 里的短语（「第 2 步的标题」「不是必填…」）先翻译再填进去 */
+export const issueText = (ui: UiLocale, i: FormIssue) => issueMessage(i, (p) => translate(ui, p.text, p.vars));
 
 export function assertPublishable(def: FormDef): void {
   const issues = lintForm(def);
   if (issues.length)
     fail(400, "表单还有 {count} 个问题要先处理，处理完才能发布", { count: issues.length }, {
       code: "form_not_publishable",
-      details: { issues: issues.map((i: FormIssue) => ({ code: i.code, text: i.text, ...(i.vars ? { vars: i.vars } : {}), ...(i.questionId ? { questionId: i.questionId } : {}) })) },
+      details: { issues: issues.map((i: FormIssue) => ({ code: i.code, text: i.text, ...(i.vars ? { vars: i.vars } : {}), ...(i.parts ? { parts: i.parts } : {}), ...(i.questionId ? { questionId: i.questionId } : {}) })) },
     });
 }
 

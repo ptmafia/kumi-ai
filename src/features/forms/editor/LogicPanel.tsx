@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp, Plus, Trash2, X } from "lucide-react";
-import { findQuestion, hasOptions, newId, type Condition, type ConditionOp, type FormDef, type LogicRule, type Question } from "../../../../shared/forms/form.ts";
+import { carryCandidates, carryOf, findQuestion, hasOptions, newId, type ChoiceOption, type Condition, type ConditionOp, type FormDef, type LogicRule, type Question } from "../../../../shared/forms/form.ts";
 import { conditionProblem, opsForQuestion } from "../../../../shared/forms/lint.ts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -40,9 +40,15 @@ function opLabel(q: Question, op: ConditionOp): string {
   }
 }
 
-function defaultValue(q: Question, op: ConditionOp): Condition["value"] {
+/** 条件里能选的选项：选项继承的题用来源题的候选全集（它自己没写选项） */
+export function conditionOptions(form: FormDef, q: Question): ChoiceOption[] {
+  if (!hasOptions(q)) return [];
+  return carryOf(q) ? carryCandidates(form, q) : q.options;
+}
+
+export function defaultValue(q: Question, op: ConditionOp, form?: FormDef): Condition["value"] {
   if (op === "answered" || op === "notAnswered") return undefined;
-  if (hasOptions(q)) return q.options[0]?.value ?? "";
+  if (hasOptions(q)) return (form ? conditionOptions(form, q) : q.options)[0]?.value ?? "";
   if (op === "between") return q.type === "nps" ? [0, 6] : [1, 3];
   if (q.type === "nps" || q.type === "rating" || q.type === "scale" || q.type === "number") return q.type === "nps" ? 6 : 3;
   return "";
@@ -78,9 +84,10 @@ export function LogicPanel({ editor, stepId, onStepChange }: { editor: FormEdito
     ...form.steps.map((s, i) => ({ value: s.id, label: t("第 {n} 步 · {title}", { n: i + 1, title: txt(s.title) || t("未命名") }), disabled: i <= si })),
     ...form.endings.map((e, i) => ({ value: e.id, label: i === 0 ? t("结束页（默认）· {title}", { title: txt(e.title) }) : t("结束页 {n} · {title}", { n: i + 1, title: txt(e.title) }), disabled: false })),
   ];
+  const fallbackValid = !!step.fallback && targets.some((x) => x.value === step.fallback && !x.disabled);
   const newCondition = (q: Question): Condition => {
     const op = opsForQuestion(q)[0]!;
-    return { questionId: q.id, op, value: defaultValue(q, op) };
+    return { questionId: q.id, op, value: defaultValue(q, op, form) };
   };
   const addRule = () => {
     const q = questions[questions.length - 1];
@@ -160,9 +167,28 @@ export function LogicPanel({ editor, stepId, onStepChange }: { editor: FormEdito
           </section>
         );
       })}
-      <p className="m-0 rounded-lg border border-dashed border-border-soft px-3 py-2 text-caption text-ink-2">
-        <span className="font-medium">{step.logic.length ? t("否则") : t("默认")}</span> {isLast ? t("去第一个结束页") : t("去下一步（第 {n} 步）", { n: si + 2 })}
-      </p>
+      {/* 「否则去 / 总是去」（照 survey-form 1.10 Step.fallback）：规则都不命中时去这里；缺省 = 下一步（最后一步去第一个结束页） */}
+      <div className="flex flex-col gap-1 rounded-lg border border-dashed border-border-soft px-3 py-2" data-logic-fallback>
+        <span className="text-caption font-medium text-ink-2">{step.logic.length ? t("否则去") : t("总是去")}</span>
+        <Pick
+          label={step.logic.length ? t("否则去") : t("总是去")}
+          value={fallbackValid ? step.fallback! : ""}
+          disabled={disabled}
+          options={[
+            { value: "", label: isLast ? t("默认：第一个结束页") : t("默认：下一步（第 {n} 步）", { n: si + 2 }) },
+            ...targets.filter((x) => !x.disabled),
+          ]}
+          onChange={(v) =>
+            editor.update((f) => {
+              const d = structuredClone(f);
+              if (v) d.steps[si]!.fallback = v;
+              else delete d.steps[si]!.fallback;
+              return d;
+            })
+          }
+        />
+        {step.fallback && !fallbackValid && <p className="m-0 text-micro text-err-fg">{t("原来设的去处已删除或不在后面，填写时改走默认去处。")}</p>}
+      </div>
       {!disabled &&
         (questions.length ? (
           <Button size="sm" variant="secondary" className="self-start" onClick={addRule} data-logic-add>
@@ -177,7 +203,7 @@ export function LogicPanel({ editor, stepId, onStepChange }: { editor: FormEdito
   );
 }
 
-function ConditionRow({
+export function ConditionRow({
   form,
   cond,
   questions,
@@ -216,10 +242,10 @@ function ConditionRow({
       return (
         <Pick
           label={t("选项")}
-          value={q.options.some((o) => o.value === cond.value) ? String(cond.value) : ""}
+          value={conditionOptions(form, q).some((o) => o.value === cond.value) ? String(cond.value) : ""}
           placeholder={t("（选项已不在，请重新选择）")}
           disabled={disabled}
-          options={q.options.map((o) => ({ value: o.value, label: show(o.label, locale, form) || o.value }))}
+          options={conditionOptions(form, q).map((o) => ({ value: o.value, label: show(o.label, locale, form) || o.value }))}
           onChange={(v) => onChange({ ...cond, value: v })}
         />
       );
@@ -258,7 +284,7 @@ function ConditionRow({
               const nq = questions.find((x) => x.id === id);
               if (!nq) return;
               const op = opsForQuestion(nq)[0]!;
-              onChange({ questionId: nq.id, op, value: defaultValue(nq, op) });
+              onChange({ questionId: nq.id, op, value: defaultValue(nq, op, form) });
             }}
           />
         </div>
@@ -271,7 +297,7 @@ function ConditionRow({
       {q && (
         <div className="flex flex-wrap items-center gap-1.5">
           <div className="w-28 shrink-0">
-            <Pick label={t("条件")} value={ops.includes(cond.op) ? cond.op : ""} placeholder={t("（请重新选择）")} disabled={disabled} options={ops.map((op) => ({ value: op, label: opLabel(q, op) }))} onChange={(v) => onChange({ ...cond, op: v as ConditionOp, value: defaultValue(q, v as ConditionOp) })} />
+            <Pick label={t("条件")} value={ops.includes(cond.op) ? cond.op : ""} placeholder={t("（请重新选择）")} disabled={disabled} options={ops.map((op) => ({ value: op, label: opLabel(q, op) }))} onChange={(v) => onChange({ ...cond, op: v as ConditionOp, value: defaultValue(q, v as ConditionOp, form) })} />
           </div>
           <div className="min-w-0 flex-1">{value()}</div>
         </div>

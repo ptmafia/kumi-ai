@@ -368,3 +368,23 @@ test("推送到 Shopify：删答卷时推送记录一起删；没开推送不入
   const r2 = await submit(off.code, { answers: { mail: "dan@example.com" } });
   assert.equal(await repo(FormShopifySync).findOneBy({ responseId: r2.body.responseId }), null);
 });
+
+test("发布前检查的引用问题：位置与原因两段先各自翻译再拼成一句（Kumi 的 parts）", async () => {
+  const { lintForm } = await import("../shared/forms/lint.ts");
+  const { issueText } = await import("../server/forms/service.ts");
+  const def = createBlankForm("zh-CN", "引用");
+  const s1 = createStep(1);
+  const brand = choice("single", "brand");
+  brand.options = [{ id: "o1", value: "a", label: { "zh-CN": "A" } }];
+  s1.items.push(brand);
+  const s2 = createStep(2);
+  s2.title = { "zh-CN": `关于{{a:${brand.id}}}` };
+  s2.items.push(createQuestion("text", "why"));
+  def.steps = [s1, s2];
+  def.endings = [createEnding()];
+  const issue = lintForm(def).find((i) => i.code === "PIPE_SOURCE_INVALID")!;
+  assert.equal(issue.pipeProblem, "optional");
+  assert.equal(issue.message, "第 2 步的标题引用的题不是必填，填写者可以跳过——引用会落空。");
+  assert.equal(issueText("en", issue), "The title of step 2 references a question that is not required, so respondents can skip it — the reference resolves to nothing.");
+  assert.match(issueText("ja", issue), /^ステップ 2 のタイトルが参照している質問に問題があります：必須ではないため/);
+});

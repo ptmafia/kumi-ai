@@ -8,9 +8,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { t } from "@/lib/i18n";
 import { formPreviewHtml, formPreviewImage } from "../api";
 
-/** 推给预览的定义不带答卷转发（地址与请求头可能是对方接口的凭据，预览用不到） */
+/** 推给预览的定义不带答卷转发（地址与请求头可能是对方接口的凭据，预览用不到）和推送到 Shopify 的配置 */
 function withoutForward(def: FormDef): FormDef {
-  const { forward: _forward, ...collect } = def.settings;
+  const { forward: _forward, shopify: _shopify, ...collect } = def.settings;
   return { ...def, settings: collect as FormDef["settings"] };
 }
 

@@ -13,13 +13,13 @@
 import type { ClosedReason, PublicErrorBody, SubmitBody } from '../../../../shared/forms/api.ts';
 import {
     allQuestions, detailKey, detailValue, dirOf, evaluateCondition, fieldNames, findQuestion, hasOptions, isEmptyAnswer, isLocale, isMultiChoice, isShown, progressTtlMs, questionNumbers, showsDescription, type DescriptionKind,
-    LOCALE_NAMES, matchLocale, normalizeForm, pruneCarriedAnswers, resolveNext, resolvedQuestion, toggleMultiValue, tx, validateAnswer,
+    carryCandidates, carryOf, LOCALE_NAMES, matchLocale, normalizeForm, pruneCarriedAnswers, resolveNext, resolvedQuestion, toggleMultiValue, tx, validateAnswer,
     type AnswerError, type Answers, type AnswerValue, type ChoiceOption, type EventRule, type EventTrigger,
-    type FormDef, type Locale, type LText, type PageBlocks, pageTexts, type Question, type Step, type SurveyEventDetail
+    type FormDef, type Locale, type LText, type MatrixQuestion, type PageBlocks, pageTexts, type Question, type Step, type StepItem, type SurveyEventDetail
 } from '../../../../shared/forms/form.ts';
 import { resolveAnswers } from '../../../../shared/forms/lint.ts';
 import { answerText, optionText } from '../../../../shared/forms/answerText.ts';
-import { txPiped } from '../../../../shared/forms/piping.ts';
+import { pipeTemplate, pipeToken, questionNumbers as pipeNumbers, txPiped } from '../../../../shared/forms/piping.ts';
 import { dispatchTargets } from './events.ts';
 import { sys, type SysKey } from './i18n.ts';
 import { CSS as STYLE } from './style.ts';
@@ -235,6 +235,13 @@ export function userTagValues(def: FormDef, a: Answers): Record<string, string> 
 
 export function mountSurvey(container: HTMLElement, opts: MountOptions): SurveyHandle {
     const live = opts.mode === 'live';
+    /**
+     * 编辑器画布（Kumi：编辑器中间就是这个渲染器）：每道题都画出来，不按显示条件、引用落空、继承为空去隐藏；
+     * 选项继承的题没作答时照来源题的候选全集画，引用没作答时显示「〔第 2 题的答案〕」—— 设计者得看得见、点得到每一道题
+     * （照 survey-form 画布：继承题按候选全集画、引用显示成占位）。
+     */
+    const canvas = !live && !!opts.canvas;
+    const shown = (it: StepItem): boolean => canvas || isShown(def, it, answers);
     const code = opts.code ?? 'preview';
     const progressKey = `kumi-form:${code}`;
     const doneKey = `kumi-form:done:${code}`;
@@ -326,7 +333,8 @@ export function mountSurvey(container: HTMLElement, opts: MountOptions): SurveyH
         //
         // otherAsDetail：选了「其他」的人，句子里放他自己填的那个词（「您对模块E的满意度如何？」），
         // 不是「其他（模块E）」—— 那是报表的写法，读起来不像话。
-        return answerText(resolvedQuestion(def, q, answers, locale), answers, { locale, fallback: def.defaultLocale, otherAsDetail: true });
+        const text = answerText(R(q), answers, { locale, fallback: def.defaultLocale, otherAsDetail: true });
+        return text || !canvas ? text : pipeTemplate(pipeToken(id), x => pipeNumbers(def).get(x) ?? null, locale);
     };
     const X = (text: Parameters<typeof tx>[0]) => txPiped(text, locale, def.defaultLocale, pipeGet);
 
@@ -485,7 +493,7 @@ export function mountSurvey(container: HTMLElement, opts: MountOptions): SurveyH
             if (errors[q.key]) { const e = validateAnswer(R(q), answers[q.key], answers); if (e) errors[q.key] = e; else delete errors[q.key]; }
             // 刚被隐藏的题不再报错。
             const step = def.steps[stepIndex];
-            for (const it of step?.items ?? []) if (it.kind === 'question' && !isShown(def, it, answers)) delete errors[it.key];
+            for (const it of step?.items ?? []) if (it.kind === 'question' && !shown(it)) delete errors[it.key];
             render();
             saveProgress();
             if (focusKey) (qNodes.get(q.id)?.querySelector(`[data-f="${CSS.escape(focusKey)}"]`) as HTMLElement | null)?.focus();
@@ -555,13 +563,15 @@ export function mountSurvey(container: HTMLElement, opts: MountOptions): SurveyH
     /** 题号：按显示条件此刻不显示的题不占号，免得题号跳着走。 */
     /** 题号：口径在 shared/form.ts 的 questionNumbers 里（和提交的 path 共用「走过的步骤」）。 */
     function numbering(): Map<string, number> {
+        // 画布：按整份表单的顺序编号（和编辑器左栏一致），不按「走过的步骤」
+        if (canvas) return pipeNumbers(def);
         return questionNumbers(def, visitedSteps(), answers);
     }
 
     /** 当前步骤里此刻显示的题（显示条件随答案变，变了就整步重画）。 */
     function shownSignature(): string {
         const step = view.kind === 'step' ? def.steps[stepIndex] : undefined;
-        return step ? step.items.filter(it => isShown(def, it, answers)).map(it => it.id).join(',') : '';
+        return step ? step.items.filter(it => shown(it)).map(it => it.id).join(',') : '';
     }
 
     /**
@@ -569,7 +579,12 @@ export function mountSurvey(container: HTMLElement, opts: MountOptions): SurveyH
      * 渲染、校验、报错文案都走它 —— 口径只有这一份（`shared/form.ts` 的 resolvedQuestion）。
      */
     function R<T extends Question>(q: T): T {
-        return resolvedQuestion(def, q, answers, locale) as T;
+        const r = resolvedQuestion(def, q, answers, locale) as T;
+        if (!canvas || !carryOf(q)) return r;
+        // 画布：来源题还没作答时照候选全集画（不画成空白）
+        const cands = carryCandidates(def, q);
+        if (q.type === 'matrix') return ((r as MatrixQuestion).rows.length ? r : { ...r, rows: cands.map(o => ({ id: o.id, value: o.value, label: o.label })) }) as T;
+        return 'options' in r && (r as { options: ChoiceOption[] }).options.length ? r : ({ ...r, options: cands } as T);
     }
 
     /** `q` 必须是 `R()` 解析过的（继承来的选项每答一次就可能变，签名跟着变 → 自动重新洗牌）。 */
@@ -656,6 +671,8 @@ export function mountSurvey(container: HTMLElement, opts: MountOptions): SurveyH
 
         const nums = numbering();
         for (const it of step.items) {
+            // 说明块同样按引用落空跳过（survey-form 1.21.0 的口径，填写端原来漏了说明块）
+            if (!shown(it)) continue;
             if (it.kind === 'note') {
                 const c = X(it.content);
                 if (!c) continue;
@@ -663,7 +680,6 @@ export function mountSurvey(container: HTMLElement, opts: MountOptions): SurveyH
                 inner.append(h('p', { class: `note note-${it.size ?? 'md'}`, style: color ? `color:${color}` : undefined }, c));
                 continue;
             }
-            if (!isShown(def, it, answers)) continue;
             const node = renderQuestion(it, nums.get(it.id) ?? 0);
             qNodes.set(it.id, node);
             inner.append(node);
@@ -682,7 +698,7 @@ export function mountSurvey(container: HTMLElement, opts: MountOptions): SurveyH
 
     function refreshActions(): void {
         if (!actionsSlot || view.kind !== 'step') return;
-        const willEnd = resolveNext(def, stepIndex, answers).kind === 'ending';
+        const willEnd = resolveNext(def, stepIndex, answers, !canvas).kind === 'ending';
         const label = submitting ? T('submitting') : willEnd ? T('submit') : T('next');
         actionsSlot.replaceChildren(
             stack.length ? h('button', { class: 'btn btn-s', type: 'button', disabled: submitting, onclick: onBack }, T('back')) : '',
@@ -1068,7 +1084,7 @@ export function mountSurvey(container: HTMLElement, opts: MountOptions): SurveyH
     function validateStep(step: Step): Record<string, AnswerError> {
         const out: Record<string, AnswerError> = {};
         for (const it of step.items) {
-            if (it.kind !== 'question' || !isShown(def, it, answers)) continue;
+            if (it.kind !== 'question' || !shown(it)) continue;
             const e = validateAnswer(R(it), answers[it.key], answers);
             if (e) out[it.key] = e;
         }
@@ -1099,12 +1115,12 @@ export function mountSurvey(container: HTMLElement, opts: MountOptions): SurveyH
             if (!step || view.kind !== 'step') return;
             const idx = step.items.findIndex(it => it.id === q.id);
             if (idx < 0) return;
-            const next = step.items.slice(idx + 1).find(it => it.kind === 'question' && isShown(def, it, answers));
+            const next = step.items.slice(idx + 1).find(it => it.kind === 'question' && shown(it));
             if (next) {
                 qNodes.get(next.id)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
                 return;
             }
-            if (resolveNext(def, stepIndex, answers).kind === 'ending') return;
+            if (resolveNext(def, stepIndex, answers, !canvas).kind === 'ending') return;
             if (Object.keys(validateStep(step)).length) return;
             void onNext();
         }, 350);
@@ -1128,7 +1144,7 @@ export function mountSurvey(container: HTMLElement, opts: MountOptions): SurveyH
             fire('step_complete', step.id);
             checkAnswerMatches(step);
         }
-        const target = resolveNext(def, stepIndex, answers);
+        const target = resolveNext(def, stepIndex, answers, !canvas);
         if (target.kind === 'step') {
             if (live && def.settings.submitMode === 'step') {
                 const body = buildBody(false);

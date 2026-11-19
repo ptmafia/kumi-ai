@@ -1,7 +1,7 @@
 import { useId } from "react";
 import { Check, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import type { Theme } from "../../../../shared/forms/form.ts";
+import { showsDescription, type Theme } from "../../../../shared/forms/form.ts";
 import { ACCENT_PRESETS, HEX_COLOR } from "../../../../shared/forms/themes.ts";
 import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
@@ -79,15 +79,26 @@ export function ThemePanel({ editor }: { editor: FormEditor }) {
           ]}
         />
       </div>
+      {/* 照 survey-form 1.13：分成表单整体 / 步骤通用 / 题目通用三组；表单、步骤、题目的说明分开显示或隐藏（内容保留） */}
       <div className="flex flex-col gap-3">
-        <SectionTitle>{t("显示")}</SectionTitle>
+        <SectionTitle>{t("表单整体")}</SectionTitle>
+        <SwitchField label={t("表单标题")} hint={t("关掉后每一步都不显示表单标题，内容保留")} checked={theme.showFormTitle !== false} disabled={disabled} onChange={(v) => set("showFormTitle", v)} />
+        <SwitchField label={t("表单说明")} hint={t("第 1 步标题下面那段")} checked={showsDescription(theme, "form")} disabled={disabled} onChange={(v) => set("showFormDescription", v)} />
         <SwitchField label={t("进度条")} checked={theme.showProgress} disabled={disabled} onChange={(v) => set("showProgress", v)} />
-        <SwitchField label={t("「第 1 步，共 3 步」")} hint={t("有多个步骤时才显示")} checked={theme.showStepCount !== false} disabled={disabled} onChange={(v) => set("showStepCount", v)} />
-        <SwitchField label={t("说明文字")} hint={t("关掉后表单、步骤、题目下面的说明都不显示，内容保留")} checked={theme.showDescriptions !== false} disabled={disabled} onChange={(v) => set("showDescriptions", v)} />
-        <SwitchField label={t("题号")} checked={theme.showNumbers} disabled={disabled} onChange={(v) => set("showNumbers", v)} />
-        <SwitchField label={t("单选后自动跳到下一题")} hint={t("选了要补充填写的选项时不跳")} checked={theme.autoAdvance !== false} disabled={disabled} onChange={(v) => set("autoAdvance", v)} />
         <SwitchField label={t("表单上的语言切换")} hint={t("启用了多种语言时才显示")} checked={theme.showLanguageSwitcher} disabled={disabled} onChange={(v) => set("showLanguageSwitcher", v)} />
         <SwitchField label={t("底部「由 Kumi 提供」")} checked={theme.showBranding} disabled={disabled} onChange={(v) => set("showBranding", v)} />
+      </div>
+      <div className="flex flex-col gap-3">
+        <SectionTitle>{t("步骤通用")}</SectionTitle>
+        <SwitchField label={t("步骤标题")} checked={theme.showStepTitle !== false} disabled={disabled} onChange={(v) => set("showStepTitle", v)} />
+        <SwitchField label={t("步骤说明")} checked={showsDescription(theme, "step")} disabled={disabled} onChange={(v) => set("showStepDescription", v)} />
+        <SwitchField label={t("「第 1 步，共 3 步」")} hint={t("有多个步骤时才显示")} checked={theme.showStepCount !== false} disabled={disabled} onChange={(v) => set("showStepCount", v)} />
+      </div>
+      <div className="flex flex-col gap-3">
+        <SectionTitle>{t("题目通用")}</SectionTitle>
+        <SwitchField label={t("题目说明")} hint={t("题目下面的灰色小字")} checked={showsDescription(theme, "question")} disabled={disabled} onChange={(v) => set("showQuestionDescription", v)} />
+        <SwitchField label={t("题号")} hint={t("按填写者实际走过的步骤数，被跳过的题不占号")} checked={theme.showNumbers} disabled={disabled} onChange={(v) => set("showNumbers", v)} />
+        <SwitchField label={t("单选后自动跳到下一题")} hint={t("选了要补充填写的选项时不跳")} checked={theme.autoAdvance !== false} disabled={disabled} onChange={(v) => set("autoAdvance", v)} />
       </div>
     </div>
   );

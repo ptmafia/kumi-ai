@@ -6,6 +6,7 @@
  * 题型名、选择编辑语言的显示文字也在这里。
  */
 import { allQuestions, collectTexts, createQuestion, nextKey, pageTexts, ptx, type FormDef, type LText, type Locale, type QuestionType } from "../../../shared/forms/form.ts";
+import { pipeNumbered } from "../../../shared/forms/piping.ts";
 import { t } from "@/lib/i18n";
 import { insertItem } from "./editor/ops.ts";
 
@@ -60,7 +61,8 @@ export function convertibleTypes(type: QuestionType): QuestionType[] {
 }
 
 /** 一段多语言文字在编辑语言下显示什么（缺译文回退默认语言） */
-export const show = (text: LText | undefined, locale: Locale, form: Pick<FormDef, "defaultLocale">): string => ptx(text, locale, form.defaultLocale);
+/** 编辑器里显示一段文字（编辑语言，缺译文用默认语言）：题干里引用别的题时显示成「〔第 2 题的答案〕」，不露 {{a:…}} 原文（照 survey-form useLText） */
+export const show = (text: LText | undefined, locale: Locale, form: FormDef): string => pipeNumbered(form, ptx(text, locale, form.defaultLocale));
 
 export type TreeItem = { kind: "question" | "note"; id: string; number: number | null; title: string; type: QuestionType | null };
 export type TreeStep = { id: string; index: number; title: string; logicCount: number; items: TreeItem[] };

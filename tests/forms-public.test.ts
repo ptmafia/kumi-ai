@@ -120,6 +120,22 @@ test("cross-origin submit passes without csrf and ignores cookies", async () => 
   assert.equal(any.headers.get("access-control-allow-origin"), "*");
 });
 
+test("rate limit by ip + code comes before any form lookup", async () => {
+  resetFormRateLimits();
+  // 不存在的表单码：没被限流时是 404（查过库）；超过每分钟请求数后直接 429，不再查表单
+  const code = "zzzzzzzzzz";
+  for (let i = 0; i < 600; i += 50) {
+    const batch = await Promise.all(Array.from({ length: 50 }, () => submit(code, full(), { origin: "https://shop.example.jp" })));
+    for (const r of batch) assert.equal(r.status, 404, r.text);
+  }
+  const limited = await submit(code, full(), { origin: "https://shop.example.jp" });
+  assert.equal(limited.status, 429, limited.text);
+  assert.equal(limited.body.code, "rate_limited");
+  assert.equal(limited.headers.get("retry-after"), "60");
+  assert.equal(limited.headers.get("access-control-allow-origin"), "https://shop.example.jp");
+  resetFormRateLimits();
+});
+
 test("api submit needs x-submit-key", async () => {
   resetFormRateLimits();
   const f = await newForm();

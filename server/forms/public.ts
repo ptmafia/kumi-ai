@@ -550,6 +550,14 @@ export async function testSubmission(formId: string, workspaceId: string, ui: Pa
 export async function handleSubmit(req: IncomingMessage, res: ServerResponse, code: string): Promise<void> {
   let cors: Record<string, string> = {};
   try {
+    // 每 IP 每分钟请求数按「IP + 表单码」先挡，再查库（不然被刷时每个请求都要查表单、算收满）；预检单独计数。
+    // 这时还不知道表单允许哪些来源：429 回显 Origin，浏览器读得到「太频繁」（回应里没有表单的任何信息）
+    const ip = clientIp(req);
+    if (!hit(`${req.method === "OPTIONS" ? "pre" : "req"}:${code}:${ip}`, 60_000, LIMITS.requestsPerIpMinute)) {
+      const origin = typeof req.headers.origin === "string" ? req.headers.origin : "";
+      if (origin) cors = { "Access-Control-Allow-Origin": origin, Vary: "Origin" };
+      rateLimited();
+    }
     const loaded = await loadPublished(code);
     const o = checkOrigin(req, loaded ? loaded.def.settings.allowedOrigins : []);
     cors = o.cors;
@@ -564,9 +572,7 @@ export async function handleSubmit(req: IncomingMessage, res: ServerResponse, co
     const keyGiven = typeof key === "string" && key.length > 0;
     if ((!o.browser || keyGiven) && !(keyGiven && loaded!.row.submitKeyHash && hashSubmitKey(key as string) === loaded!.row.submitKeyHash))
       fail(401, "提交密钥不对或缺失（请求头 x-submit-key）", undefined, { code: "bad_submit_key" });
-    const ip = clientIp(req);
     const formId = loaded!.row.id;
-    if (!hit(`req:${formId}:${ip}`, 60_000, LIMITS.requestsPerIpMinute)) rateLimited();
     const body = await readBody(req);
     if (!body || typeof body !== "object" || Array.isArray(body)) fail(400, "请求体必须是 JSON 对象", undefined, { code: "invalid_body" });
     const r = await storeSubmission(req, loaded!, body as Partial<SubmitBody>, o.browser, (isNew, complete) => {

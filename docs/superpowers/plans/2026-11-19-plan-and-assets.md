@@ -62,6 +62,13 @@
 - [ ] 测试（纯函数）：压缩决策表（gif 原样、超大拒绝、转 webp 规则）、引用分组、替换影响清单
 - [ ] 实现 → 通过 → 走查（上传、复用、替换、回收站、在编辑器换图）→ 提交
 
+### Task 3B: 大内容放对象存储（用户追加，设计 §11）
+
+**Files:** 新建 `server/blobs/{store,fs,s3,cache}.ts`、`server/engine/assets.ts`（storeAssetBytes 改走 blob 层）、`server/engine/retention.ts`、落地页 / 表单 / 组件 / 修订 / HTML 资产的读写处、新迁移（加 `…Sha` 列、搬数据、删旧列）、`server/runtime.ts` 与事件写入处（超阈值载荷转存）、`.env.example`、`docs/DATABASE.md`、`docs/DEPLOY.md`
+**Produces:** `putBlob(ws, bytes|string) → {sha, size}`、`getBlob(ws, sha) → Buffer`（缓存）、`hasBlob`；驱动 fs / s3（S3 兼容签名，轻量依赖、钉精确版本）；所有大字段改存哈希；事件载荷超阈值转存（读时透明还原）。
+- [ ] 测试：`blob store fs and s3 (fake s3) roundtrip and dedupe`、`draft and versions stored as blobs not columns`、`migration moves existing content idempotently`（sqlite + pg）、`retention collects unreferenced blobs`、`large event payload offloaded and restored`；稳定性：同一组运行用例改前改后对比
+- [ ] 实现 → 通过 → 提交
+
 ### Task 4: SEO 与分享 + 页面体检
 
 **Files:** `shared/landing-pages/api.ts`（settings 字段）、`server/landing-pages/{service,compile,seo,audit}.ts`、`src/features/landing-pages/publish/{SeoSection,ShareCard,SerpPreview,AiCheck,PageAudit}.tsx`

@@ -115,7 +115,8 @@ export const beaconUrl = (base: string, pageId: string) => `${base.replace(/\/+$
 
 /**
  * 数据信标（只在发布产物里）：打开记一次 view；点到带 data-pt-track 的元素记一次 click（key = 埋点名）；
- * 页面里的 Kumi 表单提交（embed.js 在宿主页派发 kumi-form:submit）记一次 submit（key = 表单）。
+ * 页面里的 Kumi 表单提交了（表单 iframe 发来不带答案的 { __kumiform: 1, type: "submitted", code }，只认页面里 iframe 发的）记一次 submit（key = 表单公开码）。
+ * 不听 kumi-form:submit：Kumi 托管页带 CSP sandbox（不透明源），表单不会把带答案的事件发给不知道 origin 的宿主。
  * text/plain 正文、不带凭据：跨域时不触发预检，也不带任何 Cookie。
  */
 export function beaconScript(endpoint: string): string {
@@ -124,7 +125,7 @@ export function beaconScript(endpoint: string): string {
     `(function(){var u=${u};function s(k,key){try{var b={kind:k};if(key)b.key=String(key).slice(0,128);` +
     `fetch(u,{method:"POST",mode:"cors",credentials:"omit",keepalive:true,headers:{"content-type":"text/plain"},body:JSON.stringify(b)}).catch(function(){})}catch(e){}}` +
     `s("view");document.addEventListener("click",function(e){var t=e.target&&e.target.closest?e.target.closest("[data-pt-track]"):null;if(t)s("click",t.getAttribute("data-pt-track"))},true);` +
-    `window.addEventListener("kumi-form:submit",function(e){var d=(e&&e.detail)||{};s("submit",d.formId||"")})})();`
+    `window.addEventListener("message",function(e){var d=e.data;if(!d||d.__kumiform!==1||d.type!=="submitted")return;var f=document.querySelectorAll("iframe");for(var i=0;i<f.length;i++)if(f[i].contentWindow===e.source)return s("submit",d.code||"")})})();`
   );
 }
 

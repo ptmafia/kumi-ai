@@ -19,14 +19,13 @@ import { requestLocale } from "../locale.ts";
 import { pageThemeCss } from "../page-tokens.ts";
 import type { Context } from "../store";
 import { msg, translate } from "../../shared/i18n/index.ts";
-import { MEDIA_FILE_RE, MEDIA_MIME, SLUG_RE } from "../../shared/landing-pages/source.ts";
+import { MEDIA_EXT, MEDIA_FILE_RE, SLUG_RE } from "../../shared/landing-pages/source.ts";
 import { finalizeHtml } from "./compile.ts";
-import { freshCompiled } from "./service.ts";
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
 type Hosted = { pageId: string; workspaceId: string; version: number; html: string; csp: string; until: number };
-/** 出过的页面（按 slug + 对外地址缓存 5 分钟，最多 500 份）；发布、下线、改地址时清掉 */
+/** 出过的页面（按 slug + 对外地址缓存 1 分钟，最多 500 份）；发布、下线、改地址、进回收站时清掉 */
 const cache = new Map<string, Hosted>();
 const CACHE_MAX = 500;
 
@@ -119,10 +118,10 @@ export async function handleHostedPage(req: IncomingMessage, res: ServerResponse
     const row = await hostedRow(slug);
     const v = row ? await repo(LandingPageVersions).findOneBy({ pageId: row.id, version: row.publishedVersion! }) : null;
     if (!row || !v) return notFound(req, res);
-    const fresh = await freshCompiled({ workspaceId: row.workspaceId, userId: "", role: "owner", system: true } as Context, v);
-    if (!fresh.compiled) return notFound(req, res);
-    const html = finalizeHtml(fresh.compiled, row.id, base);
-    hit = { pageId: row.id, workspaceId: row.workspaceId, version: v.version, html, csp: pageCsp(html, new URL(base).origin), until: Date.now() + 5 * 60_000 };
+    // 版本里存下的成品原样出（读的时候从不重编）
+    if (!v.compiled) return notFound(req, res);
+    const html = finalizeHtml(v.compiled, row.id, base);
+    hit = { pageId: row.id, workspaceId: row.workspaceId, version: v.version, html, csp: pageCsp(html, new URL(base).origin), until: Date.now() + 60_000 };
     remember(key, hit);
   }
   // 可以被嵌进别的网站：去掉全站的 X-Frame-Options
@@ -141,12 +140,14 @@ export async function handleHostedPage(req: IncomingMessage, res: ServerResponse
 export async function handleHostedImage(req: IncomingMessage, res: ServerResponse, slug: string, file: string): Promise<void> {
   const m = MEDIA_FILE_RE.exec(file);
   const row = m ? await hostedRow(slug) : null;
-  const media = row ? await repo(ModuleMedia).findOne({ where: { workspaceId: row.workspaceId, ownerAssetId: row.id, sha256: m![1]! } }) : null;
+  const found = row ? await repo(ModuleMedia).findOne({ where: { workspaceId: row.workspaceId, ownerAssetId: row.id, sha256: m![1]! } }) : null;
+  // 扩展名要和存下的类型一致，按存下的类型回
+  const media = found && MEDIA_EXT[found.mime] === m![2] ? found : null;
   const bytes = media ? await readStoredBytes({ workspaceId: row!.workspaceId } as Context, media.sha256).catch(() => null) : null;
   if (!bytes) return notFound(req, res);
   res.removeHeader("X-Frame-Options");
   res.writeHead(200, {
-    "Content-Type": MEDIA_MIME[m![2]!] ?? media!.mime,
+    "Content-Type": media!.mime,
     "Content-Length": String(bytes.byteLength),
     "Cache-Control": "public, max-age=31536000, immutable",
     "X-Content-Type-Options": "nosniff",

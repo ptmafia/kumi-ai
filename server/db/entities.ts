@@ -402,7 +402,7 @@ export type FormResponseRow = { id: string; formId: string; workspaceId: string;
 export type FormShopifySyncRow = { id: string; workspaceId: string; formId: string; responseId: string; integrationId: string | null; email: string | null; plan: string; state: string; attempts: number; lastError: string | null; customerId: string | null; createdCustomer: boolean; test: boolean; nextAt: number | null; createdAt: number; updatedAt: number; sentAt: number | null };
 export type FormReportRow = { id: string; formId: string; workspaceId: string; title: string; spec: string; result: string; markdown: string; createdAt: number };
 export type LandingPageRow = { id: string; workspaceId: string; draft: string; draftRev: number; slug: string; publishedVersion: number | null; publishedUrl: string | null; host: string; settings: string; updatedAt: number };
-export type LandingPageVersionRow = { pageId: string; version: number; workspaceId: string; source: string; compiled: string | null; compilerVersion: string; issues: string; note: string | null; createdBy: string; createdAt: number; published: number };
+export type LandingPageVersionRow = { pageId: string; version: number; workspaceId: string; source: string; compiled: string | null; compilerVersion: string; issues: string; /** 信标收的 key 白名单 { click, submit }（迁移 1758000080300） */ trackKeys: string | null; note: string | null; createdBy: string; createdAt: number; published: number };
 export type LandingPageStatRow = { pageId: string; day: string; kind: string; key: string; workspaceId: string; count: number };
 export type ModuleMediaRow = { id: string; workspaceId: string; ownerAssetId: string; sha256: string; mime: string; bytes: number; createdAt: number };
 /**
@@ -2357,6 +2357,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       compiled: text({ nullable: true }),
       compilerVersion: key({ length: 32 }),
       issues: text({ nullable: false }),
+      trackKeys: text({ nullable: true }),
       note: text({ nullable: true }),
       createdBy: key({ length: 64 }),
       createdAt: ms({ nullable: false }),

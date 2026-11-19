@@ -31,9 +31,7 @@ const dict: Record<string, string> = {
   "开始日期不能晚于结束日期": "The start date can't be after the end date",
   "一次最多看 366 天": "You can view at most 366 days at a time",
   "地址可能已失效，或者页面已经下线。": "The address may have expired, or the page has been unpublished.",
-  "这张 SVG 里有脚本或事件，不能用在落地页上": "This SVG contains scripts or event handlers and can't be used on a landing page",
   "图片是空的": "The image is empty",
-  "只支持 PNG、JPEG、GIF、WebP、SVG 图片": "Only PNG, JPEG, GIF, WebP, and SVG images are supported",
   "图片格式不对": "Invalid image format",
   "图片不存在": "Image not found",
   "用 Kumi 做的落地页：叫什么、发布在哪个地址、线上是第几版、什么时候发布的、转化目标是什么。": "Landing pages made with Kumi: name, published address, live version, when it was published, and the conversion goal.",
@@ -77,5 +75,7 @@ const dict: Record<string, string> = {
   "组件的脚本不能加载外部脚本": "The component's script can't load external scripts",
   "组件要有名字": "The component needs a name",
   "内置组件不能修改": "Built-in components can't be changed",
+  "只支持 PNG、JPEG、GIF、WebP 图片": "Only PNG, JPEG, GIF, and WebP images are supported",
+  "平台已关闭应用发布，暂时没法下线发布在外的落地页，请联系平台管理员": "App publishing is turned off on the platform, so the externally published landing page can't be taken down right now. Contact your platform administrator.",
 };
 export default dict;

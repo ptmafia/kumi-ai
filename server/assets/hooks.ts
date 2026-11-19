@@ -149,6 +149,10 @@ onPurge("form", (ctx, a) =>
     await repo(LandingPageComponents).delete({ workspaceId: ws, componentId: a.id });
   }),
 );
+/** 落地页进回收站 = 下线（边缘与 Kumi 托管一致）；恢复后保持未发布 */
+onTrash("landing_page", async (ctx, a) => {
+  await (await import("../landing-pages/publish.ts")).takeDownForTrash(ctx, a.id);
+});
 onPurge("landing_page", async (ctx, a) => {
   // 已发布到边缘的先下线（失败就不删，免得留下没人管的线上页面）；Kumi 托管的随行删除即 404
   await (await import("../landing-pages/publish.ts")).takeDownForPurge(ctx.workspaceId, a.id);

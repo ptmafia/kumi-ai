@@ -18,9 +18,22 @@ export const MAX_OPS = 200;
 const KINDS = new Set(["set", "insert", "delete", "move", "replace"]);
 /** 这笔改动新带进来就拒收的结构性错误（其余规则是页面检查的事，草稿里可以暂时有） */
 export const FATAL_RULES = new Set(["FORMAT_MISSING", "ID_DUPLICATE", "ID_CONFLICT", "ID_FORMAT", "SCRIPT_FORBIDDEN", "STYLE_FORBIDDEN", "STRUCTURE", "MULTI_ROOT", "COMPONENT_UNKNOWN"]);
-// i18n-ignore：结构 · 可执行地址的 URL 协议（与语言无关）；没命中就按普通地址交给 core 护栏
-const EXEC_URL = /^\s*(?:javascript|vbscript|data\s*:\s*text\/html)\s*:?/i;
-const URL_ATTRS = ["href", "src", "action", "formaction", "xlink:href", "data-pt-href", "poster"];
+// i18n-ignore：结构 · 可执行地址的 URL 协议（与语言无关，先去掉空白与控制字符，同浏览器解析地址的做法）；没命中就按普通地址交给 core 护栏
+const EXEC_URL = /^(?:javascript|vbscript|data:text\/html)/i;
+const URL_ATTRS = ["href", "src", "action", "formaction", "xlink:href", "data-pt-href", "poster", "data"];
+
+/** 一个地址是不是可执行的（javascript: / vbscript: / data:text/html；地址里夹的空白、制表、换行、控制字符都去掉再判断） */
+export const isExecUrl = (v: string) => EXEC_URL.test(v.replace(/[\u0000-\u0020\u007f]+/g, ""));
+
+/** 一棵树里有没有带可执行地址的元素（编辑器保存与 AI 改动共用） */
+export function execUrlInTree(root: ParentNode): boolean {
+  for (const el of Array.from(root.querySelectorAll("*")))
+    for (const a of URL_ATTRS) {
+      const v = el.getAttribute(a);
+      if (v && isExecUrl(v)) return true;
+    }
+  return false;
+}
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => !!v && typeof v === "object" && !Array.isArray(v);
@@ -61,16 +74,9 @@ function cleanOp(raw: unknown): EditOp | null {
 
 /** 片段 / 属性里有没有可执行地址 */
 function execUrlIn(doc: Document, op: EditOp): boolean {
-  if (op.op === "set" && op.attrs) for (const [k, v] of Object.entries(op.attrs)) if (URL_ATTRS.includes(k.toLowerCase()) && typeof v === "string" && EXEC_URL.test(v)) return true;
+  if (op.op === "set" && op.attrs) for (const [k, v] of Object.entries(op.attrs)) if (URL_ATTRS.includes(k.toLowerCase()) && typeof v === "string" && isExecUrl(v)) return true;
   const html = op.op === "insert" || op.op === "replace" ? op.html : op.op === "set" ? op.text : undefined;
-  if (!html) return false;
-  const frag = core.parseFragment(doc, html);
-  for (const el of Array.from(frag.querySelectorAll("*")))
-    for (const a of URL_ATTRS) {
-      const v = el.getAttribute(a);
-      if (v && EXEC_URL.test(v)) return true;
-    }
-  return false;
+  return !!html && execUrlInTree(core.parseFragment(doc, html));
 }
 
 const idsOf = (doc: Document) => new Set(Array.from(doc.querySelectorAll("[data-pt-id]")).map((e) => e.getAttribute("data-pt-id")!));

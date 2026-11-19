@@ -98,7 +98,7 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
     if (row.draftRev !== baseRev) staleRev(row.draftRev);
     const raw = Array.isArray(change) ? change : change && typeof change === "object" ? (change as { ops?: unknown }).ops : undefined;
     const { localizeOps } = await import("./media.ts");
-    const r = applyOps(row.draft, await localizeOps(ctx, row.id, raw));
+    const r = applyOps(row.draft, await localizeOps(ctx, row.id, raw, row.draft));
     if (!r.ok)
       fail(400, "这笔改动没有生效：第 {n} 步没通过校验（{code}），整笔都没有改", { n: r.index + 1, code: r.code }, { code: "invalid_ops", details: { index: r.index, rule: r.code, ...(r.ptId ? { ptId: r.ptId } : {}), ...(r.params ? { params: r.params } : {}) } });
     const rev = await writeDraft(ctx, row.id, baseRev, r.source);

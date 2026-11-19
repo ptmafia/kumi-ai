@@ -14,7 +14,7 @@
 import { randomBytes } from "node:crypto";
 import { In, LessThan } from "typeorm";
 import { isUniqueViolation, repo } from "../db/data-source.ts";
-import { LandingPages, LandingPageStats, LandingPageVersions, Users, type LandingPageRow, type LandingPageVersionRow } from "../db/entities.ts";
+import { Forms, LandingPages, LandingPageStats, LandingPageVersions, Users, type LandingPageRow, type LandingPageVersionRow } from "../db/entities.ts";
 import { fail, now, requireEdit, transaction, type Context } from "../store";
 import { createAsset, getAsset, type LoadedAsset } from "../assets/repo.ts";
 import { findVisible } from "../assets/query.ts";
@@ -25,7 +25,7 @@ import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import { blankV4Html, edgeScriptName, kumiHostedUrl } from "../../shared/landing-pages/source.ts";
 import type { LandingPageCheck, LandingPageHost, LandingPageIssue, LandingPageRecord, LandingPageSettings, LandingPageSummary, LandingPageVersionInfo } from "../../shared/landing-pages/api.ts";
 import { core } from "./core.ts";
-import { fatalIssues } from "./ops.ts";
+import { execUrlInTree, fatalIssues } from "./ops.ts";
 import { blockingRules, checkOf, COMPILER_VERSION, compileFor, mediaShasOf, pageIssues, type CompiledSource } from "./compile.ts";
 
 export const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
@@ -166,7 +166,7 @@ export function checkedSource(raw: unknown): string {
   const doc = core.parse(raw as string);
   if (core.validate(doc).issues.some((i) => i.rule === "FORMAT_MISSING")) fail(400, "页面源不是一份 v4 落地页", undefined, { code: "invalid_source", details: { issues: [{ rule: "FORMAT_MISSING" }] } });
   core.normalize(doc);
-  const exec = core.guards.rejectExecutableContent(doc);
+  const exec = core.guards.rejectExecutableContent(doc) ?? (execUrlInTree(doc) ? { code: "SCRIPT_FORBIDDEN", ptId: undefined, params: { attr: "href" } } : null);
   const issues = [...(exec ? [{ rule: exec.code, ...(exec.ptId ? { ptId: exec.ptId } : {}), ...(exec.params ? { params: exec.params } : {}) }] : []), ...fatalIssues(doc).map((i) => ({ rule: i.rule, ...(i.ptId ? { ptId: i.ptId } : {}), ...(i.params ? { params: i.params } : {}) }))];
   if (issues.length) fail(400, "页面源有结构问题（{rules}），没有保存", { rules: [...new Set(issues.map((i) => i.rule))].join(", ") }, { code: "invalid_source", details: { issues: issues.slice(0, 20) } });
   return core.serialize(doc);
@@ -229,7 +229,7 @@ export async function saveDraft(ctx: Context, id: string, baseRev: number, raw: 
   if (row.draftRev !== baseRev) staleRev(row.draftRev);
   let source = checkedSource(raw);
   const { localizeSource } = await import("./media.ts");
-  source = (await localizeSource(ctx, row.id, source)).source;
+  source = (await localizeSource(ctx, row.id, source, row.draft)).source;
   const rev = await writeDraft(ctx, row.id, baseRev, source);
   await recordRevision(ctx, { assetId: row.id, rev, label: translate(ui, msg("编辑器里的修改")), source: "user", snapshot: row.draft });
   return { rev, ...(source !== raw ? { source } : {}) };
@@ -275,6 +275,7 @@ export async function createVersion(ctx: Context, row: LandingPageRow, source: s
       compiled: c.document || null,
       compilerVersion: COMPILER_VERSION,
       issues: JSON.stringify(issues),
+      trackKeys: JSON.stringify(await trackKeysOf(ctx.workspaceId, source)),
       note: note?.trim().slice(0, 500) || null,
       createdBy: ctx.userId,
       createdAt: now(),
@@ -289,6 +290,16 @@ export async function createVersion(ctx: Context, row: LandingPageRow, source: s
     await pruneVersions(ctx.workspaceId, row.id);
     return v;
   }
+}
+
+/** 信标收的 key（这一版的白名单）：埋点名（data-pt-track）与页面里 Kumi 表单的公开码；各最多 200 个 */
+export async function trackKeysOf(workspaceId: string, source: string): Promise<{ click: string[]; submit: string[] }> {
+  const doc = core.parse(source);
+  const click = [...new Set(Array.from(doc.querySelectorAll("[data-pt-track]")).map((e) => (e.getAttribute("data-pt-track") ?? "").trim().slice(0, 128)).filter(Boolean))].slice(0, 200);
+  const { referencesIn } = await import("./components.ts");
+  const forms = referencesIn(source).forms.slice(0, 200);
+  const rows = forms.length ? await repo(Forms).find({ where: { workspaceId, id: In(forms) }, select: { id: true, code: true, publishedVersion: true } }) : [];
+  return { click, submit: rows.filter((r) => r.publishedVersion && /^[a-z0-9]{10}$/.test(r.code)).map((r) => r.code) };
 }
 
 /** 只留最近 VERSIONS_KEPT 个版本；发布过的不淘汰 */
@@ -331,20 +342,13 @@ export async function versionRow(ctx: Context, row: LandingPageRow, version: num
   return v!;
 }
 
-/** 编译器版本变了的旧版本：按现在的编译器重新生成成品（源不变） */
-export async function freshCompiled(ctx: Context, v: LandingPageVersionRow): Promise<LandingPageVersionRow> {
-  if (v.compilerVersion === COMPILER_VERSION && v.compiled) return v;
-  const c = await compileFor(ctx, v.source);
-  const issues = [...c.issues, ...pageIssues(v.source, v.pageId, await mediaShasOf(ctx.workspaceId, v.pageId))];
-  const next = { ...v, compiled: c.document || null, compilerVersion: COMPILER_VERSION, issues: JSON.stringify(issues) };
-  await repo(LandingPageVersions).update({ pageId: v.pageId, version: v.version }, { compiled: next.compiled, compilerVersion: next.compilerVersion, issues: next.issues });
-  return next;
-}
-
-/** 某一版的成品（预览用）；没有成品时 409 */
+/**
+ * 某一版的成品（预览用）：版本里存下的成品原样给，读的时候从不重编（重编会把组件的新内容、读的人的可见性带进已发布的版本）；
+ * 只有「存为版本」与发布（按操作人）会编出新成品。没有成品时 409
+ */
 export async function versionHtml(ctx: Context, id: string, version: number): Promise<{ html: string }> {
   const { row } = await loadPage(ctx, id);
-  const v = await freshCompiled(ctx, await versionRow(ctx, row, version));
+  const v = await versionRow(ctx, row, version);
   if (!v.compiled) fail(409, "这一版没能生成成品，请在编辑器里检查页面结构", undefined, { code: "lp_not_compiled" });
   return { html: v.compiled! };
 }

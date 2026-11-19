@@ -453,6 +453,8 @@ export function mountSurvey(container: HTMLElement, opts: MountOptions): SurveyH
         if (!opts.embedded) return;
         const resolved = resolveAnswers(def, answers).answers;
         toParent({ type: 'submit', responseId, locale, answers: resolved, fields: readableFields(def, resolved), userTags: userTagValues(def, resolved) }, true);
+        // 不带答案的「提交了」：宿主 origin 未知时（例如 Kumi 托管落地页带 CSP sandbox，是不透明源）也能发，落地页的数据信标靠它数提交
+        toParent({ type: 'submitted' });
     }
 
     function fire(trigger: EventTrigger, stepId?: string): void {

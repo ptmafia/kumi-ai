@@ -14,14 +14,15 @@ import { fail, requireEdit, type Context } from "../store";
 import { MEDIA_MIME, mediaRefsIn } from "../../shared/landing-pages/source.ts";
 import type { LandingPageStats as Stats, LandingPageStatsDay } from "../../shared/landing-pages/api.ts";
 import { compilePage, compileFor, mediaShasOf } from "./compile.ts";
-import { asUser, freshCompiled, issuesOf, loadPage, versionRow } from "./service.ts";
+import { asUser, issuesOf, loadPage, versionRow } from "./service.ts";
 import { todayOf } from "./beacon.ts";
 
 /** 要导出的那一份成品：给了 version 用那一版，否则草稿现编 */
 async function documentOf(ctx: Context, id: string, version: number | null): Promise<{ name: string; pageId: string; source: string; document: string; issues: ReturnType<typeof issuesOf> }> {
   const { asset, row } = await loadPage(ctx, id);
   if (version !== null) {
-    const v = await freshCompiled(ctx, await versionRow(ctx, row, version));
+    // 版本里存下的成品原样用（不重编）
+    const v = await versionRow(ctx, row, version);
     return { name: asset.name, pageId: row.id, source: v.source, document: v.compiled ?? "", issues: issuesOf(v) };
   }
   const c = await compileFor(ctx, row.draft);
@@ -71,7 +72,7 @@ export async function copyToAssets(ctx: Context, id: string, version: number | n
     data.set(`${r.sha}.${r.ext}`, `data:${MEDIA_MIME[r.ext]};base64,${bytes.toString("base64")}`);
   }
   // i18n-ignore：结构 · 这份页面的媒体地址（与语言无关）；没命中就保留原地址
-  html = html.replace(/(?:https?:\/\/[^\s"'()<>]*?)?\/api\/landing-pages\/[^/"'\s]+\/media\/([a-f0-9]{64}\.(?:png|jpg|gif|webp|svg))/g, (m, file: string) => data.get(file) ?? m);
+  html = html.replace(/(?:https?:\/\/[^\s"'()<>]*?)?\/api\/landing-pages\/[^/"'\s]+\/media\/([a-f0-9]{64}\.(?:png|jpg|gif|webp))/g, (m, file: string) => data.get(file) ?? m);
   const a = await createAsset(asUser(ctx), "page", d.name.slice(0, 120), { content: html, agentId: "", sessionId: "" });
   return { id: a.id };
 }

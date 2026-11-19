@@ -268,8 +268,11 @@ type Msg =
         return null;
     }
 
+    // 宿主页面本身是不透明源（例如带 CSP sandbox 的 Kumi 托管落地页）时，sandbox 会传给表单 iframe，它的消息 origin 也是 "null"：
+    // 这时只认来自我们自己建的那个 iframe 窗口的消息（e.source 对得上），回给它的消息也只能用 '*'（init 里没有填写数据）
+    const opaque = (self as { origin?: string }).origin === 'null';
     window.addEventListener('message', (e: MessageEvent) => {
-        if (e.origin !== origin) return;
+        if (e.origin !== origin && !(opaque && e.origin === 'null')) return;
         const d = e.data as Msg | null;
         if (!d || d.__kumiform !== 1) return;
         const f = frameFor(e.source);
@@ -278,7 +281,7 @@ type Msg =
             case 'ready': {
                 const utm: Record<string, string> = {};
                 try { for (const [k, v] of new URLSearchParams(location.search)) if (k.startsWith('utm_') || k === 'src') utm[k] = v; } catch { /* 静默 */ }
-                f.contentWindow?.postMessage({ __kumiform: 1, type: 'init', pageUrl: location.href, referrer: document.referrer, pageLang: document.documentElement.lang, utm }, origin);
+                f.contentWindow?.postMessage({ __kumiform: 1, type: 'init', pageUrl: location.href, referrer: document.referrer, pageLang: document.documentElement.lang, utm }, opaque ? '*' : origin);
                 // 兜底：表单一直不报高度（脚本出错等）时按默认高度显示出来
                 if (unsized.has(f)) setTimeout(() => { if (unsized.has(f)) sized(f, 520); }, 5000);
                 break;

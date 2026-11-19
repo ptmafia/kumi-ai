@@ -2914,19 +2914,6 @@
     zh: "转成支持的格式再上传。"
     en: "Convert it to a supported format and upload again."
     ja: "対応形式に変換してからアップロードしてください。"
-- code: svg_unsafe
-  kind: api
-  status: 400
-  source: server/landing-pages/media.ts
-  troubleshoot: null
-  meaning:
-    zh: "这张 SVG 带脚本、事件属性或外部文档，不能用在落地页上。"
-    en: "This SVG contains scripts, event attributes, or embedded documents and can't be used on a landing page."
-    ja: "この SVG にはスクリプト・イベント属性・外部ドキュメントが含まれているため、ランディングページでは使えません。"
-  action:
-    zh: "去掉脚本后重新导出 SVG，或换成 PNG。"
-    en: "Re-export the SVG without scripts, or use a PNG."
-    ja: "スクリプトを除いて SVG を書き出し直すか、PNG を使ってください。"
 - code: invalid_version
   kind: api
   status: 400
@@ -3005,3 +2992,16 @@
     zh: "按说明改好组件再保存；脚本写在 JS 里。"
     en: "Fix the component as described and save again; put scripts in the JS."
     ja: "説明に沿って直してから保存してください。スクリプトは JS に書きます。"
+- code: lp_takedown_unavailable
+  kind: api
+  status: 503
+  source: server/landing-pages/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "平台关闭了应用发布，发布在外（边缘）的落地页暂时下不了线；下线、进回收站、彻底删除都不会继续，免得留下没人管的线上页面。"
+    en: "App publishing is turned off on the platform, so an externally (edge) published landing page can't be taken down; unpublishing, trashing, and deleting stop so no unmanaged live page is left behind."
+    ja: "プラットフォームでアプリ公開がオフのため、外部（エッジ）に公開したランディングページを非公開にできません。管理されない公開ページを残さないよう、非公開・ゴミ箱・完全削除は中止されます。"
+  action:
+    zh: "请平台管理员恢复应用发布配置后再试。"
+    en: "Ask your platform administrator to restore the app publishing configuration, then try again."
+    ja: "プラットフォーム管理者にアプリ公開の設定を戻してもらってから再試行してください。"

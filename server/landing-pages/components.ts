@@ -199,7 +199,9 @@ function checkSettings(raw: unknown): ComponentSettingSpec[] {
   return out;
 }
 
-// i18n-ignore：结构 · js 里加载外部脚本的写法（import()、importScripts、带 http(s) 地址的 src 赋值、<script 标签）；没命中就照常保存
+// i18n-ignore：结构 · js 里加载外部脚本的写法（import()、importScripts、带 http(s) 地址的 src 赋值、<script 标签）；没命中就照常保存。
+// 只是提示性的拦截（挡住常见写法、给 AI 一个明确的拒收理由），不是安全边界：JS 能拼出任意地址。真正的边界是组件脚本只在
+// 组件沙箱（画布）与发布页（Kumi 托管页的 CSP：script-src 只认成品里的脚本哈希与 Kumi 自己的源）里运行
 const EXTERNAL_SCRIPT = /<script|importScripts\s*\(|\bimport\s*\(\s*["'`]?\s*(?:https?:)?\/\/|\.src\s*=\s*["'`]\s*(?:https?:)?\/\/|setAttribute\s*\(\s*["']src["']\s*,\s*["'`]\s*(?:https?:)?\/\//i;
 
 /** html / css / js 的护栏 */

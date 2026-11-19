@@ -62,15 +62,19 @@ const scriptJson = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c").re
 
 const PAGE_STYLE = 'html,body{margin:0;min-height:100%;background:#fff}body{font-family:system-ui,-apple-system,"Segoe UI","PingFang SC","Hiragino Sans","Noto Sans SC",sans-serif}';
 
-/** 公开页的 CSP：脚本只认这次的 nonce；提交只回 Kumi 自己 */
-function pageCsp(nonce: string, frameAncestors: string): string {
+/**
+ * 公开页的 CSP：脚本只认这次的 nonce；提交只回 Kumi 自己。
+ * frameAncestors 为 null = 谁都能嵌：不写 frame-ancestors（写成 * 时 Chrome 拦下不透明源的父页面——Kumi 托管落地页带 CSP sandbox，
+ * 里面的 Kumi 表单组件就嵌不进来；不写这条与 * 对正常网站的效果相同）
+ */
+function pageCsp(nonce: string, frameAncestors: string | null): string {
   return [
     "default-src 'none'",
     `script-src 'self' 'nonce-${nonce}'`,
     "style-src 'self' 'unsafe-inline'",
     "img-src https: data:",
     "connect-src 'self'",
-    `frame-ancestors ${frameAncestors}`,
+    ...(frameAncestors ? [`frame-ancestors ${frameAncestors}`] : []),
   ].join("; ");
 }
 
@@ -152,7 +156,7 @@ export async function handleFillPage(req: IncomingMessage, res: ServerResponse, 
   const nonce = randomBytes(16).toString("base64");
   const config = { code, apiBase: `/api/public/forms/${code}`, version, def: publicDef(def), closed };
   const shell = shellLocale(req.url, def);
-  sendPage(res, 200, { title: tx(def.title, shell, def.defaultLocale) || "Form", lang: shell, body: runtimeBody(config, nonce), csp: pageCsp(nonce, "*"), framable: true });
+  sendPage(res, 200, { title: tx(def.title, shell, def.defaultLocale) || "Form", lang: shell, body: runtimeBody(config, nonce), csp: pageCsp(nonce, null), framable: true });
 }
 
 /** 预览页顶部的提示（按表单默认语言：填写端文案跟表单内容语言走，不跟 Kumi 界面语言） */

@@ -11,6 +11,7 @@
 import { repo } from "../db/data-source.ts";
 import { Assets, LandingPages, LandingPageStats, OntoObjects } from "../db/entities.ts";
 import { log } from "../log";
+import { ExpiringMap } from "../rate-window.ts";
 import type { Context } from "../store";
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import type { LinkDef, ObjectTypeDef, OntologyDef, PropertyDef } from "../../shared/ontology/types.ts";
@@ -246,34 +247,63 @@ function hostPath(u: string): string | null {
   }
 }
 
-/** 本体里已存的对象，有「链接」属性指向这个地址（同主机同路径）的：几个、哪些类型；一个都没有时 null */
+/** 广告类型：来源绑定到广告平台数据包（Meta、Google Ads）的已存类型 */
+const AD_PLATFORMS = new Set(["meta", "google_ads"]);
+export function isAdType(def: ObjectTypeDef): boolean {
+  return def.storage === "stored" && (def.sources ?? []).some((b) => !!b.pack && AD_PLATFORMS.has(b.pack.platform));
+}
+
+/** 一个链接属性值和落地页地址是不是同一页（同主机、同路径；大小写、www、结尾斜杠、查询参数不论） */
+export const sameLanding = (a: string, b: string) => {
+  const x = hostPath(a);
+  return !!x && x === hostPath(b);
+};
+
+const adCache = new ExpiringMap<{ v: LandingPageAdMatch | null; until: number }>((v) => v.until);
+
+/** 测试用：清掉广告匹配的缓存 */
+export function resetAdMatchCache(): void {
+  adCache.clear();
+}
+
+/**
+ * 广告对象里有「链接」属性指向这个地址的：几个、哪些类型；没有广告类型或一个都没对上时 null（界面不显示这一行）。
+ * 只看广告平台数据包的已存类型（实时类型不在打开页面时去调平台），结果按工作空间 + 地址缓存 10 分钟（不拖慢 GET）。
+ */
 export async function adMatchFor(workspaceId: string, url: string): Promise<LandingPageAdMatch | null> {
+  const ck = `${workspaceId}\n${url}`;
+  const hit = adCache.get(ck);
+  if (hit) return hit.v;
   const target = hostPath(url);
-  if (!target) return null;
-  const { loadInstanceRuntime, catalogOf } = await import("../ontology/catalog.ts");
-  const cat = catalogOf(await loadInstanceRuntime(workspaceId));
-  let count = 0;
-  const types: string[] = [];
-  for (const t of cat.types.values()) {
-    if (t.name === PAGE_TYPE || t.def.storage !== "stored") continue;
-    const props = t.def.properties.filter((x) => x.type === "link" && !x.retired).map((x) => x.name);
-    if (!props.length) continue;
-    const rows = await repo(OntoObjects).find({ where: { workspaceId, type: t.name }, select: { id: true, value: true, deletedAt: true }, take: 5000 });
-    let n = 0;
-    for (const r of rows) {
-      if (r.deletedAt !== null && r.deletedAt !== undefined) continue;
-      let v: Record<string, unknown> = {};
-      try {
-        v = JSON.parse(r.value) as Record<string, unknown>;
-      } catch {
-        continue;
+  let result: LandingPageAdMatch | null = null;
+  if (target) {
+    const { loadInstanceRuntime, catalogOf } = await import("../ontology/catalog.ts");
+    const cat = catalogOf(await loadInstanceRuntime(workspaceId));
+    let count = 0;
+    const types: string[] = [];
+    for (const t of cat.types.values()) {
+      if (!isAdType(t.def)) continue;
+      const props = t.def.properties.filter((x) => x.type === "link" && !x.retired).map((x) => x.name);
+      if (!props.length) continue;
+      const rows = await repo(OntoObjects).find({ where: { workspaceId, type: t.name }, select: { id: true, value: true, deletedAt: true }, take: 5000 });
+      let n = 0;
+      for (const r of rows) {
+        if (r.deletedAt !== null && r.deletedAt !== undefined) continue;
+        let v: Record<string, unknown> = {};
+        try {
+          v = JSON.parse(r.value) as Record<string, unknown>;
+        } catch {
+          continue;
+        }
+        if (props.some((k) => typeof v[k] === "string" && hostPath(v[k] as string) === target)) n++;
       }
-      if (props.some((k) => typeof v[k] === "string" && hostPath(v[k] as string) === target)) n++;
+      if (n) {
+        count += n;
+        types.push(t.def.title);
+      }
     }
-    if (n) {
-      count += n;
-      types.push(t.def.title);
-    }
+    result = count ? { count, types } : null;
   }
-  return count ? { count, types } : null;
+  adCache.set(ck, { v: result, until: Date.now() + 10 * 60_000 });
+  return result;
 }

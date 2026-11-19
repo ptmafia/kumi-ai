@@ -262,7 +262,9 @@ test("fill page renders published version not draft", async () => {
   const csp = r.headers.get("content-security-policy")!;
   const nonce = /'nonce-([^']+)'/.exec(csp)?.[1];
   assert.ok(nonce && html.includes(`<script nonce="${nonce}">`), "runtime 脚本带这次的 nonce");
-  assert.match(csp, /default-src 'none'; script-src 'self' 'nonce-[^']+'; style-src 'self' 'unsafe-inline'; img-src https: data:; connect-src 'self'; frame-ancestors \*/);
+  assert.match(csp, /default-src 'none'; script-src 'self' 'nonce-[^']+'; style-src 'self' 'unsafe-inline'; img-src https: data:; connect-src 'self'$/);
+  // 谁都能嵌：不写 frame-ancestors（写成 * 时 Chrome 拦下不透明源的父页面，例如带 CSP sandbox 的 Kumi 托管落地页）
+  assert.doesNotMatch(csp, /frame-ancestors/);
   assert.equal(r.headers.get("x-frame-options"), null);
   // 没发布过 / 乱写的码：404 页
   assert.equal((await fetch(`${pagesBase}/f/zzzzzzzzzz`)).status, 404);

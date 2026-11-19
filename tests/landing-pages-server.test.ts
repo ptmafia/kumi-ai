@@ -331,8 +331,11 @@ test("publish to edge uses publishStaticSite", async () => {
 });
 
 test("external images are stored and rewritten on save", async () => {
+  const hits = new Map<string, number>();
   const img = createServer((req, res) => {
+    hits.set(req.url!, (hits.get(req.url!) ?? 0) + 1);
     if (req.url === "/a.png") res.writeHead(200, { "content-type": "image/png" }).end(PNG);
+    else if (req.url === "/b.svg") res.writeHead(200, { "content-type": "image/svg+xml" }).end('<svg xmlns="http://www.w3.org/2000/svg"></svg>');
     else res.writeHead(404).end();
   });
   await new Promise<void>((r) => img.listen(0, "127.0.0.1", r));
@@ -353,8 +356,20 @@ test("external images are stored and rewritten on save", async () => {
     const check = await app.request(`/landing-pages/${p.id}/check`);
     assert.ok(check.body.issues.some((i: any) => i.rule === "IMAGE_EXTERNAL" && !i.blocking));
     assert.deepEqual(check.body.blocking, []);
+    // 再存一次（地址没变）：已经在草稿里的不重下，失败的 10 分钟内也不重试
+    assert.equal(hits.get("/missing.png"), 1);
+    const s3 = await app.request(`/landing-pages/${p.id}/draft`, "PUT", { baseRev: s2.body.rev, source: (r as any).source });
+    assert.equal(s3.status, 200);
+    assert.equal(hits.get("/missing.png"), 1, "不重复下载");
+    // 外链 SVG 不收
+    const r4 = applyOps((r as any).source, [{ op: "insert", parentId: p.container, index: 0, html: '<picture data-pt-type="media"><img src="https://img.example.test/b.svg" alt=""></picture>' }]);
+    const s4 = await app.request(`/landing-pages/${p.id}/draft`, "PUT", { baseRev: s3.body.rev, source: (r4 as any).source });
+    assert.equal(s4.status, 200);
+    assert.ok(!s4.body.source, "SVG 没有入库、源没改");
+    assert.equal(await countRows("module_media", { ownerAssetId: p.id }), 1);
+    const s2body = { rev: s4.body.rev };
     // AI 改动里的外链图片：推给编辑器的 op 已经是同源地址
-    const ai = await landingPageAdapter.applyChange(owner, p.id, s2.body.rev, [{ op: "insert", parentId: p.container, index: 0, html: '<picture data-pt-type="media"><img src="https://img.example.test/a.png" alt=""></picture>' }], "加图");
+    const ai = await landingPageAdapter.applyChange(owner, p.id, s2body.rev, [{ op: "insert", parentId: p.container, index: 0, html: '<picture data-pt-type="media"><img src="https://img.example.test/a.png" alt=""></picture>' }], "加图");
     assert.match((ai.event.ops as any[])[0].html, new RegExp(`/api/landing-pages/${p.id}/media/`));
   } finally {
     net._setUrlRewriteForTests(undefined);
@@ -363,21 +378,65 @@ test("external images are stored and rewritten on save", async () => {
   }
 });
 
-test("svg with script is rejected", async () => {
+test("svg uploads are rejected and media is served by stored type", async () => {
   const p = await newPage("svg");
-  const r = await fetch(`${app.base}/api/landing-pages/${p.id}/media`, {
-    method: "POST",
-    headers: { "content-type": "application/json", origin: app.base, cookie: app.cookie, "x-workspace-id": ws },
-    body: JSON.stringify({ dataUrl: "data:image/svg+xml;base64," + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>').toString("base64") }),
-  });
-  assert.equal(r.status, 400);
-  assert.equal((await r.json()).code, "svg_unsafe");
-  const ok = await fetch(`${app.base}/api/landing-pages/${p.id}/media`, {
-    method: "POST",
-    headers: { "content-type": "application/json", origin: app.base, cookie: app.cookie, "x-workspace-id": ws },
-    body: JSON.stringify({ dataUrl: "data:image/svg+xml;base64," + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>').toString("base64") }),
-  });
-  assert.equal(ok.status, 201);
+  for (const svg of ['<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>', '<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>']) {
+    const r = await fetch(`${app.base}/api/landing-pages/${p.id}/media`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: app.base, cookie: app.cookie, "x-workspace-id": ws },
+      body: JSON.stringify({ dataUrl: "data:image/svg+xml;base64," + Buffer.from(svg).toString("base64") }),
+    });
+    assert.equal(r.status, 415);
+    assert.equal((await r.json()).code, "media_type");
+  }
+  const img = await uploadPng(p.id);
+  // 扩展名和存下的类型对不上：404
+  const wrong = await fetch(`${app.base}/api/landing-pages/${p.id}/media/${img.sha}.jpg`, { headers: { cookie: app.cookie, "x-workspace-id": ws } });
+  assert.equal(wrong.status, 404);
+  // 编辑器保存也拦可执行地址（夹了制表符、换行的也算）
+  const r = applyOps(p.draft, [{ op: "insert", parentId: p.container, index: 0, html: '<a data-pt-type="button" href="#">x</a>' }]);
+  const evil = (r as any).source.replace('href="#"', 'href="java&#9;script:alert(1)"');
+  const s = await app.request(`/landing-pages/${p.id}/draft`, "PUT", { baseRev: p.rev, source: evil });
+  assert.equal(s.status, 400);
+  assert.equal(s.body.code, "invalid_source");
+  assert.equal(applyOps(p.draft, [{ op: "insert", parentId: p.container, index: 0, html: '<a data-pt-type="button" href=" jav\nascript:x()">x</a>' }]).ok, false);
+});
+
+test("hosting serves stored output; trash takes the page down; beacon guards", async () => {
+  resetBeaconRateLimits();
+  const p = await newPage("回收站");
+  await withContent(p);
+  assert.equal((await app.request(`/landing-pages/${p.id}/publish`, "POST", {})).status, 200);
+  // 读的时候不重编：编译器版本对不上也照存下的成品出，不写回版本行
+  await updateRows("landing_page_versions", { pageId: p.id, version: 1 }, { compilerVersion: "0", compiled: (await findRow("landing_page_versions", { pageId: p.id, version: 1 })).compiled.replace("春季新品", "存下的成品") });
+  const { forgetHosted } = await import("../server/landing-pages/hosting.ts");
+  forgetHosted(p.id);
+  const page = await fetch(`${pagesBase}/s/${p.slug}/`);
+  assert.match(await page.text(), /存下的成品/);
+  assert.match(page.headers.get("content-security-policy") ?? "", /sandbox allow-scripts allow-forms/);
+  assert.ok(!/allow-same-origin/.test(page.headers.get("content-security-policy") ?? ""));
+  assert.equal((await findRow("landing_page_versions", { pageId: p.id, version: 1 })).compilerVersion, "0");
+  assert.match((await app.request(`/landing-pages/${p.id}/versions/1/html`)).body.html, /存下的成品/);
+  const url = `${app.base}/api/public/landing-pages/${p.id}/events`;
+  const post = (body: string, headers: Record<string, string> = {}) => fetch(url, { method: "POST", headers: { "content-type": "text/plain", ...headers }, body });
+  // 不在白名单里的 key 记成 ''，在的照记
+  assert.equal((await post('{"kind":"click","key":"made_up_key"}')).status, 204);
+  assert.equal((await post('{"kind":"click","key":"cta_hero"}')).status, 204);
+  const clicks = (await findRows("landing_page_stats", { pageId: p.id, kind: "click" })).map((r: any) => r.key).sort();
+  assert.deepEqual(clicks, ["", "cta_hero"]);
+  // 413、坏编码 400、429
+  assert.equal((await post(JSON.stringify({ kind: "view", key: "x".repeat(5000) }))).status, 413);
+  assert.equal((await fetch(`${app.base}/api/public/landing-pages/%E0%A4%A/events`, { method: "POST", headers: { "content-type": "text/plain" }, body: '{"kind":"view"}' })).status, 400);
+  let last = 0;
+  for (let i = 0; i < 125; i++) last = (await post('{"kind":"view"}')).status;
+  assert.equal(last, 429);
+  // 进回收站 = 下线：托管与信标都 404；恢复后保持未发布
+  const del = await app.request(`/assets/${p.id}`, "DELETE");
+  assert.ok(del.status === 200 || del.status === 204, del.text);
+  assert.equal((await fetch(`${pagesBase}/s/${p.slug}/`)).status, 404);
+  resetBeaconRateLimits();
+  assert.equal((await post('{"kind":"view"}')).status, 404);
+  assert.equal((await findRow("landing_pages", { id: p.id })).publishedVersion, null);
 });
 
 test("published page and daily stats land in ontology", async () => {
@@ -404,11 +463,20 @@ test("published page and daily stats land in ontology", async () => {
   // 广告落地页匹配：没有带这个地址的对象时不返回；有广告对象的落地页地址同主机同路径（大小写、www、结尾斜杠、查询参数不论）时对上
   const rec = await app.request(`/landing-pages/${p.id}`);
   assert.equal(rec.body.adMatch, undefined);
+  // 只认广告平台数据包的已存类型：自建的「广告创意」原生类型里有同地址也不算
   const { loadInstanceRuntime } = await import("../server/ontology/catalog.ts");
   const { insertObject } = await import("../server/ontology/objects.ts");
+  const { resetAdMatchCache, isAdType, sameLanding } = await import("../server/landing-pages/ontology.ts");
   const u = new URL(rec.body.url);
-  await insertObject({ ...owner, system: true }, await loadInstanceRuntime(ws), "ad_creative", { code: "ad1", landing_url: `${u.protocol}//${u.host.toUpperCase()}${u.pathname.replace(/\/$/, "")}?utm_source=meta` });
-  assert.deepEqual((await app.request(`/landing-pages/${p.id}`)).body.adMatch, { count: 1, types: ["广告创意"] });
+  await insertObject({ ...owner, system: true }, await loadInstanceRuntime(ws), "ad_creative", { code: "ad1", landing_url: rec.body.url });
+  resetAdMatchCache();
+  assert.equal((await app.request(`/landing-pages/${p.id}`)).body.adMatch, undefined);
+  assert.equal(isAdType({ storage: "stored", sources: [{ pack: { platform: "meta", version: "1" } }] } as any), true);
+  assert.equal(isAdType({ storage: "live", sources: [{ pack: { platform: "meta", version: "1" } }] } as any), false);
+  assert.equal(isAdType({ storage: "stored", origin: "native" } as any), false);
+  assert.ok(sameLanding(rec.body.url, `${u.protocol}//${u.host.toUpperCase()}${u.pathname.replace(/\/$/, "")}?utm_source=meta`));
+  assert.ok(sameLanding("https://shop.example.com/lp/spring/", "https://WWW.shop.example.com/lp/spring?utm_source=meta"));
+  assert.ok(!sameLanding(rec.body.url, `${u.protocol}//${u.host}/other/`));
 });
 
 test("blank page compiles and theme is preserved", async () => {

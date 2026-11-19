@@ -2,6 +2,20 @@
 
 应用是工作空间里用 Kumi 做出来、发布到 Cloudflare Workers for Platforms 的小程序：有自己的页面，可以通过 `kumi` 对象以使用者的身份调 Kumi 的能力（数据表、资产、本体、系统集成、Agent），也可以给 Agent 提供工具和会话里的界面。设计：`docs/superpowers/specs/2026-10-06-apps-as-extensions-design.md`。
 
+## 官方模块与自定义应用
+
+「全部应用」里有两类东西，别混：
+
+| | Kumi 自带（官方模块：表单、落地页） | 自定义应用（本文其余部分） |
+|---|---|---|
+| 谁做的 | Kumi 自带，随 Kumi 版本更新，不用安装、不能卸载（所有者可在「工作空间设置 → Kumi 助手」里关掉） | 工作空间里的人让 Kumi 做、或从商店装 |
+| 跑在哪 | Kumi 主程序里（页面、接口、数据都在 Kumi） | 发布到执行环境的独立页面，经 SDK 调 Kumi |
+| 产物 | 资产 `form` / `landing_page` / `lp_component`，业务数据在 Kumi 自己的表里，答卷、线索、落地页直接进本体原生类型 | 资产 `artifact` / `format: "app"`，数据在应用数据表 |
+| 改它 | 专门的编辑器 + 右侧 AI 面板（同一个 Kumi 会话，经 `module_*` 工具读 / 改 / 撤回） | 「接着改」进搭建会话，Kumi 改代码重新发布 |
+| 对外 | 表单 `/f/<code>`（Kumi 提供）；落地页发到边缘或 Kumi 托管 `/s/<slug>/` | 应用地址（执行环境） |
+
+官方模块的说明见 [MODULES.md](MODULES.md)。
+
 ## 模型
 
 - 应用是资产：`artifact` / `format: "app"`，带 `manifest`（kumi-app.json）、`ownerId`、`visibility`（`private` 默认 / `workspace` 分享到工作空间）、`version`、`iconData`（图标）。

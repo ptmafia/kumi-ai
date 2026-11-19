@@ -343,6 +343,28 @@ test("module_edit：一笔改动新带进来超过两层的容器嵌套被拒（
   assert.equal(again.json.rev, read.json.rev);
 });
 
+test("容器深度只拦新带进来的过深容器：深页面里加叶子、在已有容器子元素旁加同级容器照样能改", async () => {
+  const { blankV4Html } = await import("../shared/landing-pages/source.ts");
+  // 存量 / Figma 还原出来的深页面：c3 已经是第 3 层容器，只装叶子；c2b 下面已有一个容器子元素 c3b
+  const deep = checkedSource(
+    blankV4Html("ja").replace(
+      /<body data-pt-id="root">[\s\S]*<\/body>/,
+      '<body data-pt-id="root"><section data-pt-id="s1"><div data-pt-id="c1"><div data-pt-id="c2"><div data-pt-id="c3"><p data-pt-type="text" data-pt-id="t1">x</p></div></div><div data-pt-id="c2b"><div data-pt-id="c3b"><p data-pt-type="text" data-pt-id="t2">y</p></div></div></div></section></body>',
+    ),
+  );
+  const leaf = applyOps(deep, [{ op: "insert", parentId: "c3", index: 1, html: '<img data-pt-type="media" src="" data-pt-placeholder class="aspect-square w-full" alt="">' }]);
+  assert.ok(leaf.ok, JSON.stringify(leaf));
+  const text = applyOps(deep, [{ op: "set", id: "t1", text: "新しい文字" }]);
+  assert.ok(text.ok, JSON.stringify(text));
+  const nested = applyOps(deep, [{ op: "insert", parentId: "c2", index: 0, html: '<div><div><p data-pt-type="text">z</p></div></div>' }]);
+  assert.equal(nested.ok, false);
+  assert.equal((nested as { code: string }).code, "STRUCTURE");
+  const underLeafOnly = applyOps(deep, [{ op: "insert", parentId: "c3", index: 0, html: '<div><p data-pt-type="text">z</p></div>' }]);
+  assert.equal(underLeafOnly.ok, false, "只装叶子的容器下面不能再加一层容器");
+  const sibling = applyOps(deep, [{ op: "insert", parentId: "c2b", index: 1, html: '<div><p data-pt-type="text">z</p></div>' }]);
+  assert.ok(sibling.ok, `已有容器子元素时同级容器放行：${JSON.stringify(sibling)}`);
+});
+
 // ── lp_component_save ──────────────────────────────────────────────────
 
 test("lp_component_save：存成组件资产，返回壳，壳能用 module_edit 插进页面；只在落地页搭建里有", async () => {

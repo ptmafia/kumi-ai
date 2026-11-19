@@ -8,7 +8,7 @@
  * - 原子：任一步失败整笔不生效，返回 { ok: false, code, index }，源一个字节都不变。
  * - op 里只由 core 生成逆操作时才填的字段（textOffset、nodeIndex、restore、exact）不收：AI 不该用它们。
  */
-import { containerDepth, fragmentElementRoots, MAX_CONTAINER_DEPTH, type EditOp, type Issue } from "@ptengine/lp-editor-core";
+import { containerDepth, fragmentElementRoots, isWrapLayer, layerOf, MAX_CONTAINER_DEPTH, type EditOp, type Issue } from "@ptengine/lp-editor-core";
 import { core } from "./core.ts";
 import { freshPtId } from "../../shared/landing-pages/source.ts";
 
@@ -111,8 +111,31 @@ export function fatalIssues(doc: Document): Issue[] {
   return core.validate(doc, { knownComponentsOnly: true }).issues.filter((i) => i.severity === "error" && FATAL_RULES.has(i.rule) && !(i.rule === "COMPONENT_UNKNOWN" && i.params?.component === "lib"));
 }
 
-/** 容器嵌得超过两层的元素（core 只在逐个放置时查深度，一段片段内部的深度要在这里补查，免得编辑器之后改不动） */
-const tooDeep = (doc: Document) => Array.from(doc.body?.querySelectorAll("*") ?? []).filter((el) => containerDepth(el) > MAX_CONTAINER_DEPTH);
+const isContainer = (el: Element) => layerOf(el) === "container" && !isWrapLayer(el);
+type BeforeState = WeakMap<Element, { deep: boolean; hadContainerChild: boolean }>;
+
+/** 改动前每个元素的状态（同一份文档上按元素身份记，不靠可能缺失的 data-pt-id） */
+function snapshotDepth(doc: Document): BeforeState {
+  const m: BeforeState = new WeakMap();
+  for (const el of Array.from(doc.body?.querySelectorAll("*") ?? [])) m.set(el, { deep: containerDepth(el) > MAX_CONTAINER_DEPTH, hadContainerChild: Array.from(el.children).some(isContainer) });
+  return m;
+}
+
+/**
+ * 这笔改动新带进来、嵌得超过两层的容器（core 的 canContain 只在逐个放置时查深度，insert / replace 的片段内部要在这里补查，免得页面之后在编辑器里改不动）。
+ * 只看容器（叶子的深度不算）；与 canContain 一致：父元素改动前就已经太深、或已经有容器子元素时，新的同级容器放行（存量页面、Figma 还原出来的深页面照样能加东西）。
+ * 只约束 AI 编辑通道（module_edit）；编辑器经 REST 保存草稿时靠编辑器自己的放置规则。
+ */
+function newTooDeep(doc: Document, before: BeforeState): Element | undefined {
+  for (const el of Array.from(doc.body?.querySelectorAll("*") ?? [])) {
+    if (before.has(el) || !isContainer(el) || containerDepth(el) <= MAX_CONTAINER_DEPTH) continue;
+    const parent = el.parentElement;
+    const p = parent ? before.get(parent) : undefined;
+    if (p && (p.deep || p.hadContainerChild)) continue;
+    return el;
+  }
+  return undefined;
+}
 
 /** 被这组 op 直接点名的元素是第几步（定位校验失败的那一步）；找不到时最后一步 */
 function opIndexFor(ops: EditOp[], ptId: string | undefined): number {
@@ -145,12 +168,12 @@ export function applyOps(source: string, raw: unknown): ApplyOpsResult {
   const known = new Set(fatalIssues(before).map(issueKey));
   const hadExec = !!core.guards.rejectExecutableContent(before);
   const doc = core.parse(source);
+  const depthBefore = snapshotDepth(doc);
   const r = core.apply(doc, filled);
   if (!r.ok) return { ok: false, code: r.error.code, index: r.failedIndex, ...(r.error.ptId ? { ptId: r.error.ptId } : {}) };
   const exec = core.guards.rejectExecutableContent(doc);
   if (exec && !hadExec) return { ok: false, code: exec.code, index: opIndexFor(filled, exec.ptId), ...(exec.ptId ? { ptId: exec.ptId } : {}), ...(exec.params ? { params: { ...exec.params } } : {}) };
-  const deepBefore = new Set(tooDeep(before).map((e) => e.getAttribute("data-pt-id")));
-  const deep = tooDeep(doc).find((e) => !deepBefore.has(e.getAttribute("data-pt-id")));
+  const deep = newTooDeep(doc, depthBefore);
   if (deep) {
     const ptId = deep.getAttribute("data-pt-id") ?? undefined;
     const top = ptId ? filled.findIndex((o) => (o.op === "insert" || o.op === "replace") && o.html.includes(`"${ptId}"`)) : -1;

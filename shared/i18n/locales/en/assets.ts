@@ -162,6 +162,7 @@ const dict: Record<string, string> = {
   "彻底删除后无法恢复。": "Permanently deleted items can't be restored.",
   "目录里的内容一起移到回收站。30 天内可以在回收站恢复，之后自动彻底删除。": "Everything in the folder is moved to Trash too. You can restore it from Trash within 30 days; after that, it's permanently deleted.",
   "30 天内可以在回收站恢复，之后自动彻底删除。": "You can restore it from Trash within 30 days; after that, it's permanently deleted.",
+  "已发布的页面会立刻下线，访问者打不开。30 天内可以在回收站恢复（恢复后是未发布状态，要再发布一次），之后自动彻底删除。": "If it's published, it goes offline right away and visitors can no longer open it. You can restore it from Trash within 30 days (it comes back unpublished, so you'll need to publish it again); after that, it's permanently deleted.",
   "删除后无法恢复。": "This can't be undone.",
   "没有来源 Agent": "No source agent",
   "来源 Agent 已删除": "Source agent deleted",

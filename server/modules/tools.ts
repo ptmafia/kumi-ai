@@ -127,7 +127,7 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
     kit.markIdempotent(tc, name, name === "module_read" || name === "module_stats");
   }
   // i18n-ignore：给模型看的说明（确认卡上的原因）
-  (tc.forced ??= new Map()).set("module_publish", async () => "发布到公网的表单 / 落地页要用户先确认");
+  (tc.forced ??= new Map()).set("module_publish", async () => `发布到公网的${enabled.map((m) => m.toolLabel).join(" / ")}要用户先确认`);
   const lpTools = cfg[moduleById("landing_page").editorFlag] === true && !!on.landing_page;
   if (lpTools)
     for (const name of Object.keys(LANDING_PAGE_TOOL_LABELS) as (keyof typeof LANDING_PAGE_TOOL_LABELS)[]) {

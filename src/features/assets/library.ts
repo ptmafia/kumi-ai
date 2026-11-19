@@ -142,16 +142,17 @@ export const SCOPE_TITLE: Record<LibraryScope, string> = { all: t("资产库"), 
 /** 回收站里可以恢复、可以放进目录的类型（与服务端 TRASHABLE / FOLDERABLE 一致）；其余类型删除即彻底删除 */
 /**
  * 直接移到回收站、不弹确认（只给撤销提示）：能恢复的单个资产。目录会连同里面的内容一起移走，仍要确认；
- * 本体（公共本体、场景）进回收站时对象和关系立即进入删除、绑定它的 Agent 不再能用它，也要确认；
+ * 本体（公共本体、场景）进回收站时对象和关系立即进入删除、绑定它的 Agent 不再能用它，也要确认；落地页进回收站即下线（对外的页面打不开），也要确认；
  * 已在回收站里的再删就是彻底删除，也要确认（docs/superpowers/reviews/2026-10-07-confirmations.md）。
  */
-export const trashWithoutConfirm = (item: { kind: AssetKind; deletedAt?: number | null }) => TRASHABLE.includes(item.kind) && !item.deletedAt && item.kind !== "folder" && item.kind !== "ontology";
+export const trashWithoutConfirm = (item: { kind: AssetKind; deletedAt?: number | null }) =>
+  TRASHABLE.includes(item.kind) && !item.deletedAt && item.kind !== "folder" && item.kind !== "ontology" && item.kind !== "landing_page";
 
 /** 可以放进目录的类型（与服务端 FOLDERABLE 一致，docs/superpowers/specs/2026-10-07-folder-permissions-design.md §2） */
-export const FOLDERABLE: AssetKind[] = ["folder", "page", "file", "message", "conversation", "app", "template", "evalset", "agent", "skill", "tool", "mcp", "integration", "plan", "design_spec"];
+export const FOLDERABLE: AssetKind[] = ["folder", "page", "file", "message", "conversation", "app", "template", "evalset", "agent", "skill", "tool", "mcp", "integration", "form", "landing_page", "lp_component", "plan", "design_spec"];
 
-/** 企划、设计规范进回收站没有对外的影响（不像落地页要下线）：与页面、文件一样直接移走、给撤销提示 */
-export const TRASHABLE: AssetKind[] = ["folder", "page", "file", "message", "conversation", "ontology", "plan", "design_spec"];
+/** 与服务端 TRASHABLE 一致（server/assets/api.ts）：Kumi 自带模块的资产、组件、设计规范也进回收站 */
+export const TRASHABLE: AssetKind[] = ["folder", "page", "file", "message", "conversation", "ontology", "form", "landing_page", "lp_component", "plan", "design_spec"];
 
 /**
  * 列表请求：浏览目录时按 parentId 列一层；搜索、「我的 / 共享给我 / 回收站」看全部（不分目录）。
@@ -336,7 +337,9 @@ export function deleteCopy(item: Pick<LibraryItem, "kind" | "name" | "deletedAt"
           ? t("目录里的内容一起移到回收站。30 天内可以在回收站恢复，之后自动彻底删除。")
           : item.kind === "ontology"
             ? t("它的对象和关系一起删除，绑定它的 Agent 不再能用它。30 天内可以在回收站恢复，之后自动彻底删除。")
-            : t("30 天内可以在回收站恢复，之后自动彻底删除。"),
+            : item.kind === "landing_page"
+              ? t("已发布的页面会立刻下线，访问者打不开。30 天内可以在回收站恢复（恢复后是未发布状态，要再发布一次），之后自动彻底删除。")
+              : t("30 天内可以在回收站恢复，之后自动彻底删除。"),
       confirmLabel: t("移到回收站"),
     };
   return { title: t("删除？"), description: item.kind === "app" ? t("已发布的应用会先停用，删除后无法恢复。") : t("删除后无法恢复。"), confirmLabel: t("删除") };

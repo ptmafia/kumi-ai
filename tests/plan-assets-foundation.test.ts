@@ -192,3 +192,18 @@ test("plan routes round-trip and assets open in their pages", async () => {
   // 注册表里的编辑器地址与前端路由一致
   for (const m of OFFICIAL_MODULES) assert.deepEqual(parseHash(m.url("x_1")), assetRoute(m.assetKind, "x_1"), m.id);
 });
+
+test("asset library lists match the server: folderable and trashable kinds", async () => {
+  const lib = await import("../src/features/assets/library.ts");
+  const { FOLDERABLE } = await import("../server/assets/repo.ts");
+  const { TRASHABLE } = await import("../server/assets/api.ts");
+  // 前端「移动到…」「移到回收站」与服务端同一张表（之前漏了表单、落地页、组件：移动菜单不出现，删除说「无法恢复」）
+  assert.deepEqual([...lib.FOLDERABLE].sort(), [...FOLDERABLE].sort());
+  assert.deepEqual([...lib.TRASHABLE].sort(), [...TRASHABLE].sort());
+  for (const kind of ["form", "lp_component", "plan", "design_spec"] as const) assert.equal(lib.trashWithoutConfirm({ kind }), true, kind);
+  // 落地页进回收站即下线：先确认，说清下线与恢复后要再发布
+  assert.equal(lib.trashWithoutConfirm({ kind: "landing_page" }), false);
+  const copy = lib.deleteCopy({ kind: "landing_page", name: "春季", deletedAt: null });
+  assert.equal(copy.confirmLabel, "移到回收站");
+  assert.match(copy.description, /下线/);
+});

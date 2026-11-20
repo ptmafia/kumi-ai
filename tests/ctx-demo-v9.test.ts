@@ -87,8 +87,12 @@ await addResource(ctx, "integration", defs.meta.name, { ...defs.meta.data, slug:
 }
 const coreId = (await getOntology(ctx, "core")).id;
 const rt = await loadRuntime(ctx, { ids: [coreId] });
-// 本月主推的记录（和演示空间的写法一样：名字后面括号里写颜色和链接名）
-await insertObject(ctx, await loadInstanceRuntime(ws), "monthly_featured", { product: `${REGINA}（ブラック、リンク名 boots-reginapro-black）`, reason: "本月主推", start_date: "2026-10-01", end_date: "2026-10-31", source: "对话录入" });
+// 本月主推的记录（和演示空间的写法一样：名字后面括号里写颜色和链接名）。
+// 起止日期跟着当月走（本体时区 Asia/Shanghai 的当月 1 号到最后一天）：写死日期过了那个月，「本月主推」就找不到它了
+const [thisYear, thisMonth] = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit" }).format(new Date()).split("-").map(Number) as [number, number];
+const monthStart = `${thisYear}-${String(thisMonth).padStart(2, "0")}-01`;
+const monthEnd = `${thisYear}-${String(thisMonth).padStart(2, "0")}-${String(new Date(Date.UTC(thisYear, thisMonth, 0)).getUTCDate()).padStart(2, "0")}`;
+await insertObject(ctx, await loadInstanceRuntime(ws), "monthly_featured", { product: `${REGINA}（ブラック、リンク名 boots-reginapro-black）`, reason: "本月主推", start_date: monthStart, end_date: monthEnd, source: "对话录入" });
 
 const variantCalls = () => fake.callsOf("shopify").filter((c) => /productVariants\(/.test(String(c.body?.query ?? "")));
 /** 按商品直接读库存的调用（variables.query） */

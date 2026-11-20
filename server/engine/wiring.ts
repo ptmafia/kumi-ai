@@ -18,6 +18,7 @@
 //
 // 本文件必须逐条处理设计文档「接线必须处理的五个前置项」，每一条在代码里都有对应
 // 注释标注，测试见 tests/engine-wiring.test.ts。
+import { inflateRows } from "../blobs/payload.ts";
 import { sessionPreview } from "../../shared/session-preview.ts";
 import { type Skill, formatPromptTemplateInvocation, formatSkillInvocation } from "./agent-types.ts";
 import { isKumi, resolveKumiConfig } from "./kumi.ts";
@@ -1018,7 +1019,7 @@ export async function resumeKumiRun(
 
 /** 这次运行记下的用户消息（message_saved 事件里第一条 role 为 user 的）：去掉点名块；找不到时空串 */
 async function resumedUserText(workspaceId: string, runId: string): Promise<string> {
-  const rows = await repo(Events).find({ where: { workspaceId, runId, type: "message_saved" }, order: { id: "ASC" }, take: 20, select: { id: true, data: true } });
+  const rows = await inflateRows(workspaceId, await repo(Events).find({ where: { workspaceId, runId, type: "message_saved" }, order: { id: "ASC" }, take: 20, select: { id: true, data: true } }), "data");
   for (const r of rows) {
     let d: { role?: string; content?: unknown };
     try {

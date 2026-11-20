@@ -10,7 +10,7 @@
 // 多个对象同时跑也安全（删除幂等）；默认每 6 小时一次（带抖动），由 server/index.ts 在就绪后启动。
 import { In, IsNull, LessThan, MoreThan } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { AppTokens, AssetApps, AssetFiles, AssetMcps, AssetPages, AssetSkills, AssetTemplates, Assets, AssetVersions, EvalResults, AuthSessions, EmailVerifications, Events, Forms, FormVersions, Idempotency, Invites, LandingPages, LandingPageVersions, LpComponents, ModuleMedia, ModuleRevisions, OAuthStates, OntoSyncRuns, RunCommands, Runs, Spans, SystemMeta } from "../db/entities.ts";
+import { Actions, AssetOntologies, Messages, OntoVersions, SessionCommits, AppTokens, AssetApps, AssetFiles, AssetMcps, AssetPages, AssetSkills, AssetTemplates, Assets, AssetVersions, EvalResults, AuthSessions, EmailVerifications, Events, Forms, FormVersions, Idempotency, Invites, LandingPages, LandingPageVersions, LpComponents, ModuleMedia, ModuleRevisions, OAuthStates, OntoSyncRuns, RunCommands, Runs, Spans, SystemMeta } from "../db/entities.ts";
 import { now, type Context } from "../store";
 import { blobMtime, deleteBlob, deleteBlobKey, listBlobs } from "../blobs/store.ts";
 import { PAYLOAD_PREFIX, payloadSha } from "../blobs/payload.ts";
@@ -119,7 +119,7 @@ const BLOB_GRACE_MS = 7 * DAY;
  * 文件正文回收：内容寻址存储，资产删了（或更新出新版本后旧版本也删了）正文不会自动删。
  * 引用 = 本空间文件 / 应用 / 团队模板资产（含回收站里的）当前明细与全部历史版本里出现的 sha（应用的发布历史在明细里，每一版的构建产物与源码快照都算引用），
  * 以及官方模块登记在用的图片（module_media）、官方模块存在对象存储里的内容（草稿、版本、修订快照、组件代码）、
- * 资产版本快照、HTML 资产正文、技能正文、MCP 工具清单，以及超阈值转存的载荷（评测结果等，PAYLOAD_COLUMNS）。
+ * 资产版本快照、HTML 资产正文、技能正文、MCP 工具清单、本体定义与发布版本，以及超阈值转存的载荷（评测结果、对话引擎的事件 / 会话提交 / 动作结果 / 旧消息，PAYLOAD_COLUMNS）。
  * 只删最后写入超过 7 天的：先写对象存储、再登记引用，刚写入的可能还没有引用（多节点下也以数据库引用为准）。商店快照（__store__）不在这里管。
  */
 async function collectBlobs(): Promise<number> {
@@ -205,7 +205,7 @@ async function referencedShas(workspaceId: string, payloads?: Map<string, Set<st
   return out;
 }
 
-/** 官方模块各表里指向对象存储的 sha 列（迁移 1758000080700）与主键（分页排序用） */
+/** 官方模块与本体各表里指向对象存储的 sha 列（迁移 1758000080700、1758000080900）与主键（分页排序用） */
 const MODULE_CONTENT_SHAS: [unknown, string[]][] = [
   [LandingPages, ["draftSha"]],
   [LandingPageVersions, ["sourceSha", "compiledSha"]],
@@ -213,6 +213,9 @@ const MODULE_CONTENT_SHAS: [unknown, string[]][] = [
   [Forms, ["draftSha"]],
   [FormVersions, ["defSha"]],
   [LpComponents, ["htmlSha", "cssSha", "jsSha"]],
+  // 本体草稿 / 已发布定义、发布版本的定义（迁移 1758000080900）
+  [AssetOntologies, ["draftSha", "publishedSha"]],
+  [OntoVersions, ["definitionSha"]],
 ];
 const PK_OF = new Map<unknown, string[]>([
   [LandingPages, ["id"]],
@@ -221,10 +224,19 @@ const PK_OF = new Map<unknown, string[]>([
   [Forms, ["id"]],
   [FormVersions, ["formId", "version"]],
   [LpComponents, ["id"]],
+  [AssetOntologies, ["id"]],
+  [OntoVersions, ["id"]],
 ]);
 
 /** 单条超过阈值、正文转存进对象存储的载荷列（server/blobs/payload.ts）：库里那一格是 {"$blob":"<sha>",…} */
-const PAYLOAD_COLUMNS: [unknown, string][] = [[EvalResults, "data"]];
+const PAYLOAD_COLUMNS: [unknown, string][] = [
+  [EvalResults, "data"],
+  [Events, "data"],
+  [SessionCommits, "writes"],
+  [Actions, "result"],
+  [Messages, "content"],
+  [Messages, "data"],
+];
 
 /** 载荷引用里的 sha，按工作空间分组（ws 给了就只查这个空间） */
 async function payloadShas(workspaceId?: string): Promise<Map<string, Set<string>>> {
@@ -234,7 +246,8 @@ async function payloadShas(workspaceId?: string): Promise<Map<string, Set<string
       .createQueryBuilder("t")
       .select('"t"."workspaceId"', "ws")
       .addSelect(`"t"."${col}"`, "v")
-      .where(`"t"."${col}" LIKE :p`, { p: PAYLOAD_PREFIX + "%" });
+      // 只比开头几个字（pg 对压缩存放的长文本只解开开头一段，不用整条解压），引用一定以这个前缀开头
+      .where(`SUBSTR("t"."${col}", 1, ${PAYLOAD_PREFIX.length}) = :p`, { p: PAYLOAD_PREFIX });
     if (workspaceId) qb.andWhere('"t"."workspaceId" = :ws', { ws: workspaceId });
     for (const r of (await qb.getRawMany()) as { ws: string; v: string }[]) {
       const sha = payloadSha(r.v);

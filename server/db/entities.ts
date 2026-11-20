@@ -171,15 +171,18 @@ export type OntologyDetailRow = {
   slug: string;
   /** 公共本体 = 1，场景 = null；唯一索引保证每个工作空间一个公共本体 */
   coreMarker: number | null;
-  draft: string;
-  published: string | null;
+  /** 草稿 / 已发布定义的 JSON 在对象存储里（server/blobs/store.ts，迁移 1758000080900）；没发布过时 publishedSha 为 null */
+  draftSha: string;
+  draftSize: number;
+  publishedSha: string | null;
+  publishedSize: number | null;
   v: number;
   draftHash: string;
   publishedHash: string | null;
   settings: string;
   publishedAt: number | null;
 };
-export type OntoVersionRow = { id: string; workspaceId: string; ontologyId: string; v: number; definition: string; definitionHash: string; changes: string; metricVersions: string; kind: string; publishedBy: string; publishedAt: number; /** 多语言叫法（JSON，server/ontology/name-labels.ts；没生成过是 null） */ labels?: string | null };
+export type OntoVersionRow = { id: string; workspaceId: string; ontologyId: string; v: number; /** 定义 JSON 在对象存储里（迁移 1758000080900） */ definitionSha: string; definitionSize: number; definitionHash: string; changes: string; metricVersions: string; kind: string; publishedBy: string; publishedAt: number; /** 多语言叫法（JSON，server/ontology/name-labels.ts；没生成过是 null） */ labels?: string | null };
 export type OntoObjectRow = {
   id: string;
   workspaceId: string;
@@ -1095,8 +1098,10 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       layer: key({ nullable: false, length: 16 }),
       slug: key({ nullable: false, length: 40 }),
       coreMarker: int({ nullable: true }),
-      draft: text({ nullable: false }),
-      published: text({ nullable: true }),
+      draftSha: key({ length: 64, default: "" }),
+      draftSize: int({ nullable: false, default: 0 }),
+      publishedSha: key({ length: 64, nullable: true }),
+      publishedSize: int({ nullable: true }),
       v: int({ nullable: false, default: 0 }),
       draftHash: key({ nullable: false, length: 32 }),
       publishedHash: key({ nullable: true, length: 32 }),
@@ -1115,7 +1120,8 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       workspaceId: key({ nullable: false, length: 64 }),
       ontologyId: key({ nullable: false, length: 64 }),
       v: int({ nullable: false }),
-      definition: text({ nullable: false }),
+      definitionSha: key({ length: 64, default: "" }),
+      definitionSize: int({ nullable: false, default: 0 }),
       definitionHash: key({ nullable: false, length: 32 }),
       changes: text({ nullable: false }),
       metricVersions: text({ nullable: false }),

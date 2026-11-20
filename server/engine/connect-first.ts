@@ -12,6 +12,7 @@
 // 不走的情况：不是 Kumi 的顶层对话、在搭建里、@ 了 Agent、带附件或引用、没有接入权限（成员 / 查看者）、平台已经接好。
 // 只在这句话点名了没接好的标准平台时才等意图判断（宽松写法，含小写的 meta：只决定等不等，结论不看它），别的运行不为它多等。
 // 关掉：KUMI_CONNECT_FIRST=off。
+import { inflateRows } from "../blobs/payload.ts";
 import { createHash } from "node:crypto";
 import { getCurrentTools } from "@earendil-works/pi-ai";
 import type { RunRecord } from "./run-context.ts";
@@ -187,7 +188,7 @@ export async function connectFromOffer(ctx: RunRecord["ctx"], sessionId: string,
   const { Events, Runs } = await import("../db/entities.ts");
   // 最近一轮顶层运行（子运行的 parentRunId 有值；老数据里顶层的是 NULL 或空串）
   const last = (await repo(Runs).find({ where: { workspaceId: ctx.workspaceId, sessionId }, order: { createdAt: "DESC" }, take: 20, select: { id: true, parentRunId: true } })).find((r) => !r.parentRunId);
-  const ev = last ? await repo(Events).find({ where: { workspaceId: ctx.workspaceId, runId: last.id, type: CONNECT_OFFER_EVENT }, order: { id: "DESC" }, take: 1, select: { id: true, data: true } }) : [];
+  const ev = last ? await inflateRows(ctx.workspaceId, await repo(Events).find({ where: { workspaceId: ctx.workspaceId, runId: last.id, type: CONNECT_OFFER_EVENT }, order: { id: "DESC" }, take: 1, select: { id: true, data: true } }), "data") : [];
   let info: ConnectOfferInfo | null = null;
   try {
     info = ev[0] ? parseConnectOffer(JSON.parse(String(ev[0].data))) : null;
@@ -254,7 +255,7 @@ async function offeredPlatform(rec: RunRecord, text: string): Promise<StandardPl
     const { Not } = await import("typeorm");
     const [prev] = await repo(Runs).find({ where: { workspaceId: rec.ctx.workspaceId, sessionId: rec.sessionId, id: Not(rec.runId) }, order: { createdAt: "DESC" }, take: 1, select: { id: true } });
     if (!prev) return null;
-    const ev = await repo(Events).find({ where: { workspaceId: rec.ctx.workspaceId, runId: prev.id, type: CONNECT_OFFER_EVENT }, order: { id: "DESC" }, take: 1, select: { id: true, data: true } });
+    const ev = await inflateRows(rec.ctx.workspaceId, await repo(Events).find({ where: { workspaceId: rec.ctx.workspaceId, runId: prev.id, type: CONNECT_OFFER_EVENT }, order: { id: "DESC" }, take: 1, select: { id: true, data: true } }), "data");
     const info = ev[0] ? parseConnectOffer(JSON.parse(String(ev[0].data))) : null;
     const hit = info?.offers.find((o) => o.canConnect && o.prompt === text.trim());
     const key = hit?.key as StandardPlatform | undefined;

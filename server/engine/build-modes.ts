@@ -220,7 +220,8 @@ export async function defaultOntologyLayer(ctx: Context): Promise<"core" | "scen
     const { AssetOntologies } = await import("../db/entities.ts");
     const row = await coreRow(ctx);
     if (!row || row.deletedAt || !row.locatorId) return "core";
-    const d = await repo(AssetOntologies).findOne({ where: { id: row.locatorId }, select: { id: true, published: true } });
+    const { hydrateDetailRow } = await import("../assets/repo");
+    const d = await hydrateDetailRow("ontology", ctx.workspaceId, await repo(AssetOntologies).findOne({ where: { id: row.locatorId }, select: { id: true, publishedSha: true } }));
     const pub = typeof d?.published === "string" ? JSON.parse(d.published) : d?.published;
     return Array.isArray(pub?.types) && pub.types.length > 0 ? "scenario" : "core";
   } catch {

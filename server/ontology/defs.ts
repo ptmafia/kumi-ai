@@ -6,11 +6,12 @@
  * - 发布、回滚、版本列表在 publish.ts；本体资产不进通用版本历史（VERSIONED_KINDS），版本就是 onto_versions。
  * ontologyId（onto_versions、onto_objects 等表里的列）= 本体资产 id。
  */
+import { getBlobText } from "../blobs/store.ts";
 import { In, IsNull } from "typeorm";
 import { getDataSource, isUniqueViolation, repo } from "../db/data-source.ts";
 import { AssetAgents, AssetOntologies, Assets, OntoExtensions, OntoLinks, OntoObjects, OntoObjectVersions, OntoVersions, OntoViolations } from "../db/entities.ts";
 import { ApiError, audit, authorize, fail, now, requireEdit, transaction, type Context } from "../store";
-import { createAsset, getAsset, listAssets, metaOf, patchAsset, trashAsset, updateAsset, workspaceOwner, type AssetMeta, type LoadedAsset } from "../assets/repo";
+import { createAsset, getAsset, hydrateDetailRow, listAssets, metaOf, patchAsset, trashAsset, updateAsset, workspaceOwner, type AssetMeta, type LoadedAsset } from "../assets/repo";
 import { atLeast, permissionsOf, type Level } from "../assets/acl";
 import { lockTree } from "../assets/paths";
 import { transferAsset } from "../assets/ownership";
@@ -209,7 +210,8 @@ async function scenarioScopeCounts(scenarios: AssetMeta[], coreAsset: AssetMeta 
   if (!need.length) return out;
   const coreLoc = coreAsset?.locatorId;
   const ids = [...need.map((a) => a.locatorId!), ...(coreLoc ? [coreLoc] : [])];
-  const rows = await repo(AssetOntologies).find({ where: { id: In(ids) }, select: { id: true, draft: true, published: true, settings: true } });
+  // 定义在对象存储里（draftSha / publishedSha），按 sha 取回（进程内缓存）
+  const rows = await Promise.all((await repo(AssetOntologies).find({ where: { id: In(ids) }, select: { id: true, workspaceId: true, draftSha: true, publishedSha: true, settings: true } })).map((r) => hydrateDetailRow("ontology", r.workspaceId, r)));
   const byId = new Map(rows.map((r) => [r.id, r]));
   const c = coreLoc ? byId.get(coreLoc) : undefined;
   const corePub = c?.published ? parseStoredDef(c.published, c.settings) : null;
@@ -254,7 +256,7 @@ export async function presentOntology(ctx: Context, a: LoadedAsset): Promise<Ont
   const shared = { links: 0, metrics: 0, objects: 0 };
   if (data.layer === "scenario") {
     const row = await coreRow(ctx);
-    const d = row && !row.deletedAt && row.locatorId ? await repo(AssetOntologies).findOne({ where: { id: row.locatorId }, select: { id: true, v: true, draft: true, published: true, settings: true } }) : null;
+    const d = row && !row.deletedAt && row.locatorId ? await hydrateDetailRow("ontology", ctx.workspaceId, await repo(AssetOntologies).findOne({ where: { id: row.locatorId }, select: { id: true, v: true, draftSha: true, publishedSha: true, settings: true } })) : null;
     if (row && d) {
       core = { id: row.id, v: Number(d.v) || 0 };
       const { consentCoverage } = await import("./consents.ts");
@@ -440,7 +442,7 @@ export async function exportDefinition(ctx: Context, ref: string, v?: number): P
   else {
     const row = await repo(OntoVersions).findOne({ where: { workspaceId: ctx.workspaceId, ontologyId: a.id, v } });
     if (!row) fail(404, "找不到这个版本");
-    def = parseStoredDef(row!.definition);
+    def = parseStoredDef(await getBlobText(row!.workspaceId, row!.definitionSha));
   }
   const { build: _b, profiles: _p, reviewed: _r, ...definition } = def;
   return { format: "kumi.ontology/1", name: a.name, layer: data.layer, slug: data.slug, v: v ?? null, definitionHash: definitionHash(definition), definition };
@@ -542,7 +544,7 @@ export async function checkScenarioInput(ctx: Context, input: ScenarioInput): Pr
   await requireEntitlement(ctx, "ontologyScenarios", () => liveScenarios(ctx.workspaceId));
   if (await repo(AssetOntologies).existsBy({ workspaceId: ctx.workspaceId, slug: input.slug })) fail(409, "已有标识为「{slug}」的场景，请换一个标识", { slug: input.slug });
   const row = await coreRow(ctx);
-  const coreDraft = row?.locatorId && !row.deletedAt ? await repo(AssetOntologies).findOne({ where: { id: row.locatorId }, select: { id: true, draft: true, settings: true } }) : null;
+  const coreDraft = row?.locatorId && !row.deletedAt ? await hydrateDetailRow("ontology", ctx.workspaceId, await repo(AssetOntologies).findOne({ where: { id: row.locatorId }, select: { id: true, draftSha: true, settings: true } })) : null;
   const published = row && !row.deletedAt ? await publishedOf(row.id) : null;
   // 场景标识和公共类型同名时「store_event.store_event」解析不了（走查 10 严重 4）：不许重名
   const clash = [...(published?.types ?? []), ...(coreDraft ? parseStoredDef(coreDraft.draft, coreDraft.settings).types : [])].find((t) => t.name === input.slug);
@@ -584,9 +586,9 @@ export async function createScenario(ctx: Context, input: ScenarioInput, locale:
 
 /** 已发布定义（明细行；没发布过是 null） */
 export async function publishedOf(ontologyId: string): Promise<OntologyDef | null> {
-  const a = await repo(Assets).findOne({ where: { id: ontologyId }, select: { locatorId: true } });
+  const a = await repo(Assets).findOne({ where: { id: ontologyId }, select: { locatorId: true, workspaceId: true } });
   if (!a?.locatorId) return null;
-  const d = await repo(AssetOntologies).findOne({ where: { id: a.locatorId }, select: { id: true, published: true, settings: true } });
+  const d = await hydrateDetailRow("ontology", a.workspaceId, await repo(AssetOntologies).findOne({ where: { id: a.locatorId }, select: { id: true, publishedSha: true, settings: true } }));
   return d?.published ? parseStoredDef(d.published, d.settings) : null;
 }
 

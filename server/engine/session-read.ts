@@ -3,6 +3,7 @@
 // 正文是 durable 会话存储（server/engine/durable/read.ts）：主转录读主分支的 conversation，子 Agent（call_agent 的任务拥有的
 // 子 conversation，runs.lane = conv:<号>；迁来的老会话的子 Agent lane 记在 kumi.legacy 文档里）另行以 subRuns 返回。
 // runs 只返回顶层运行（lane 为空）；子 Agent 的用量各自计量，顶层运行另带 subagents 合计。
+import { inflateRows } from "../blobs/payload.ts";
 import { maskMessage, maskSources, memoryMaskFor } from "./private-memory.ts";
 import type { Locale } from "../../shared/i18n/index.ts";
 import { In, IsNull, Not } from "typeorm";
@@ -198,7 +199,7 @@ async function readSessionDetailRaw(
   if (runs.length) {
     // 同一次查询顺带取任务标题的兜底（task_title 事件，server/engine/durable/kumi-run.ts noteTaskTitle）：runs[].autoTask
     // 快速通道的记录（fast_answer 事件，server/engine/fast-answer.ts）：runs[].fast（首张卡片的时间、回答下面的下一步）
-    const ev = await repo(Events).find({ where: { workspaceId: ctx.workspaceId, runId: In(runs.map((r) => r.id)), type: In(["sources_used", TASK_TITLE_EVENT, FAST_ANSWER_EVENT, CONNECT_OFFER_EVENT]) }, select: { id: true, runId: true, type: true, data: true } });
+    const ev = await inflateRows(ctx.workspaceId, await repo(Events).find({ where: { workspaceId: ctx.workspaceId, runId: In(runs.map((r) => r.id)), type: In(["sources_used", TASK_TITLE_EVENT, FAST_ANSWER_EVENT, CONNECT_OFFER_EVENT]) }, select: { id: true, runId: true, type: true, data: true } }), "data");
     const last = new Map<string, string>();
     const autoTask = new Map<string, string>();
     const fast = new Map<string, string>();

@@ -1,4 +1,5 @@
 import { msg, NEW_SESSION_NAME, NEW_SESSION_NAMES, translate, type Locale } from "../shared/i18n/index.ts";
+import { inflateRows } from "./blobs/payload.ts";
 import { CONFIG_LIST_KINDS, agentRefIds, sessionArtifacts, useOntologyApi, withHiddenRefs, withKumiAccess } from "./store";
 import { requestLocale, requestTimeZone } from "./locale.ts";
 import { timingSafeEqual } from "node:crypto";
@@ -2238,10 +2239,15 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           ...(subagents ? { subagents } : {}),
           snapshot: JSON.parse(r.snapshot),
           actions: (
-            await repo(Actions).find({
-              where: { runId: r.id, workspaceId: ctx.workspaceId },
-              order: { createdAt: "ASC" },
-            })
+            // 工具结果超过 64 KB 的转存在对象存储（server/blobs/payload.ts），取回原文
+            await inflateRows(
+              ctx.workspaceId,
+              await repo(Actions).find({
+                where: { runId: r.id, workspaceId: ctx.workspaceId },
+                order: { createdAt: "ASC" },
+              }),
+              "result",
+            )
           ).map((a) => ({
             ...a,
             args: hide(JSON.parse(a.args)),

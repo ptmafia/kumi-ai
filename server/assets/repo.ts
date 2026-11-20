@@ -114,6 +114,8 @@ export function metaOf(row: AssetRow): AssetMeta {
 const BLOB_FIELDS: Partial<Record<AssetKind, { col: string; nullable?: boolean }[]>> = {
   lp_component: [{ col: "html" }, { col: "css" }, { col: "js" }],
   page: [{ col: "content" }],
+  // 本体草稿 / 已发布定义（迁移 1758000080900）：草稿哈希、已发布哈希仍在库里，定义正文按 sha 读（进程内缓存）
+  ontology: [{ col: "draft" }, { col: "published", nullable: true }],
 };
 /** 配置 JSON（明细的 config 列）里放对象存储的字段：技能正文（SKILL.md 正文）、MCP 工具清单；其余配置留库。config 里改存 <字段>Sha / <字段>Size */
 const CONFIG_BLOB_FIELD: Partial<Record<AssetKind, { key: string; json: boolean }>> = { skill: { key: "body", json: false }, mcp: { key: "tools", json: true } };

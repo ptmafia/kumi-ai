@@ -14,13 +14,15 @@
 //   - 没有写者的缓存做 LRU，按回放过的提交内容（writes 的 JSON）字节数近似计内存——提交大小差别很大（一条流式文字片段几十字节，
 //     一次工具结果可能几百 KB），按条数计会让少数大会话撑爆内存。预算沿用 SESSION_REPLAY_CACHE_COMMITS 这个名字，单位是
 //     「约 4 KB 的提交当量」（REPLAY_CACHE_UNIT_BYTES）：缺省 50000 ≈ 200 MB。宿主开着的会话不计入、不淘汰。
+import { inflatePayload } from "../../blobs/payload.ts";
 import { MemoryStorage, type Seq, type StorageWrite } from "@earendil-works/pi-durable";
 import { MoreThanOrEqual } from "typeorm";
 import { repo } from "../../db/data-source.ts";
 import { SessionCommits } from "../../db/entities.ts";
 import { envNonNegativeInt } from "../../env-number.ts";
 
-export type CommitRow = { seq: number | string; writes: string };
+/** writes 是提交内容原文；raw 是库里那一格（超过 64 KB 转存时是引用，server/blobs/payload.ts），核对「库里还是同一份日志」按它比 */
+export type CommitRow = { seq: number | string; writes: string; raw?: string };
 
 /** MemoryStorage 的内部方法（pi-durable 1.1.0 dist/storage/memory.js）；信任回放用 */
 type MemoryInternals = {
@@ -91,7 +93,7 @@ export class SessionState {
       }
       replayCommit(this.memory, writes, seq);
       this.lastSeq = seq;
-      this.tail = row.writes;
+      this.tail = row.raw ?? row.writes;
       this.bytes += row.writes.length;
     }
   }
@@ -109,7 +111,9 @@ export class SessionState {
       return this.catchUp();
     }
     try {
-      this.applyRows(rows);
+      const full: CommitRow[] = [];
+      for (const r of rows) full.push({ seq: r.seq, writes: String(await inflatePayload(this.workspaceId, r.writes)), raw: r.writes });
+      this.applyRows(full);
     } catch (e) {
       this.reset(); // 回放到一半失败：这份状态不再可信
       throw e;
@@ -124,10 +128,10 @@ export class SessionState {
   }
 
   /** 写者落库了一条提交（storage.ts） */
-  noteCommitted(seq: number, writes: string): void {
+  noteCommitted(seq: number, writes: string, size = writes.length): void {
     this.lastSeq = seq;
     this.tail = writes;
-    this.bytes += writes.length;
+    this.bytes += size;
   }
 
   get commits(): number {

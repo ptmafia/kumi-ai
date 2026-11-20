@@ -6,6 +6,7 @@
 // - 撤回（设计 §6.4「撤回同意 → 删除同意范围内的数据」）：这些属性不再被任何同意覆盖时，立即从这个类型的全部对象里清掉
 //   （值、槽位、版本记录里只写「已清除」）；属性是主键的一部分时，对象整条彻底删除（连带关系与版本记录）。其余业务数据保留。
 //   清掉之后 Agent 与界面都拿不到原值；再导入要重新同意。
+import { hydrateDetailRow } from "../assets/repo";
 import { In, IsNull } from "typeorm";
 import { ApiError, audit, fail, id as newId, now, type Context } from "../store";
 import { isUniqueViolation, repo, tx } from "../db/data-source.ts";
@@ -77,9 +78,9 @@ export async function grantConsent(ctx: Context, scope: ConsentScope, text: Cons
 }
 
 async function publishedDef(ontologyId: string): Promise<OntologyDef | null> {
-  const a = await repo(Assets).findOne({ where: { id: ontologyId }, select: { id: true, locatorId: true } });
+  const a = await repo(Assets).findOne({ where: { id: ontologyId }, select: { id: true, locatorId: true, workspaceId: true } });
   if (!a?.locatorId) return null;
-  const d = await repo(AssetOntologies).findOne({ where: { id: a.locatorId }, select: { id: true, published: true, draft: true } });
+  const d = await hydrateDetailRow("ontology", a.workspaceId, await repo(AssetOntologies).findOne({ where: { id: a.locatorId }, select: { id: true, publishedSha: true } }));
   return parse<OntologyDef | null>(d?.published ?? null, null);
 }
 

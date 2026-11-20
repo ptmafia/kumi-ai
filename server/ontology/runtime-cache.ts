@@ -2,6 +2,7 @@
  * 已发布定义的缓存（计划 M1-4）：按 (工作空间, 本体, v) 缓存 onto_versions 里的定义。已发布版本不可变，所以不用失效；
  * 最近用过的留下（LRU，最多 RUNTIME_CACHE_MAX 个）。运行时（M1-6 loadRuntime）、Agent 摘要（M1-7）读已发布定义都走这里。
  */
+import { getBlobText } from "../blobs/store.ts";
 import { repo } from "../db/data-source.ts";
 import { AssetOntologies, Assets, OntoVersions } from "../db/entities.ts";
 import type { OntologyDef } from "../../shared/ontology/types.ts";
@@ -37,7 +38,8 @@ export async function publishedVersion(workspaceId: string, ontologyId: string, 
   }
   const row = await repo(OntoVersions).findOne({ where: { workspaceId, ontologyId, v } });
   if (!row) return null;
-  const entry: PublishedVersion = { ontologyId, v, def: parseStoredDef(row.definition), definitionHash: row.definitionHash, publishedAt: Number(row.publishedAt), labels: parseLabels(row.labels) };
+  // 定义在对象存储里（迁移 1758000080900）：按 sha 读，进程内两层缓存（这里按版本、对象存储层按 sha）
+  const entry: PublishedVersion = { ontologyId, v, def: parseStoredDef(await getBlobText(workspaceId, row.definitionSha)), definitionHash: row.definitionHash, publishedAt: Number(row.publishedAt), labels: parseLabels(row.labels) };
   cache.set(k, entry);
   while (cache.size > RUNTIME_CACHE_MAX) cache.delete(cache.keys().next().value!);
   return entry;

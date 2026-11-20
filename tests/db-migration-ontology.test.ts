@@ -49,7 +49,8 @@ test("13 张表都建好了", async () => {
 
 test("asset_ontologies：slug 在工作空间内唯一；公共本体每个工作空间只能一行（coreMarker），场景 coreMarker 为空可多行", async () => {
   const r = repo(E.AssetOntologies);
-  const base = { workspaceId: ws, draft: "{}", published: null, v: 0, draftHash: "d", publishedHash: null, settings: "{}", publishedAt: null };
+  // 定义正文在对象存储里（迁移 1758000080900），表里是 sha
+  const base = { workspaceId: ws, draftSha: "", draftSize: 0, publishedSha: null, publishedSize: null, v: 0, draftHash: "d", publishedHash: null, settings: "{}", publishedAt: null };
   await r.insert({ ...base, id: "ontology_core", layer: "core", slug: "core", coreMarker: 1 });
   await r.insert({ ...base, id: "ontology_s1", layer: "scenario", slug: "marketing", coreMarker: null });
   await r.insert({ ...base, id: "ontology_s2", layer: "scenario", slug: "sales", coreMarker: null });
@@ -57,16 +58,17 @@ test("asset_ontologies：slug 在工作空间内唯一；公共本体每个工�
   await rejectsUnique(r.insert({ ...base, id: "ontology_s3", layer: "scenario", slug: "marketing", coreMarker: null }), "重复 slug");
   // 另一个工作空间可以有自己的公共本体与同名 slug
   await r.insert({ ...base, workspaceId: "ws_other", id: "ontology_core_o", layer: "core", slug: "core", coreMarker: 1 });
-  const big = "x".repeat(70_000);
-  await r.update({ id: "ontology_core" }, { draft: JSON.stringify({ pad: big }), published: JSON.stringify({ pad: big }) });
+  const { putBlob, getBlobText } = await import("../server/blobs/store.ts");
+  const big = await putBlob(ws, JSON.stringify({ pad: "x".repeat(70_000) }));
+  await r.update({ id: "ontology_core" }, { draftSha: big.sha, draftSize: big.size, publishedSha: big.sha, publishedSize: big.size });
   const row = await r.findOneByOrFail({ id: "ontology_core" });
-  assert.equal(JSON.parse(row.draft).pad.length, 70_000, "draft 能存超过 64 KB");
+  assert.equal(JSON.parse(await getBlobText(ws, row.draftSha)).pad.length, 70_000, "超过 64 KB 的草稿在对象存储里");
   assert.equal(typeof row.v, "number");
 });
 
 test("onto_versions：同一本体的 v 唯一", async () => {
   const r = repo(E.OntoVersions);
-  const v = { workspaceId: ws, ontologyId: "ontology_core", definition: "{}", definitionHash: "h", changes: "[]", metricVersions: "{}", kind: "publish", publishedBy: "u_om", publishedAt: t0 };
+  const v = { workspaceId: ws, ontologyId: "ontology_core", definitionSha: "", definitionSize: 0, definitionHash: "h", changes: "[]", metricVersions: "{}", kind: "publish", publishedBy: "u_om", publishedAt: t0 };
   await r.insert({ ...v, id: "ov_1", v: 1 });
   await r.insert({ ...v, id: "ov_2", v: 2 });
   await rejectsUnique(r.insert({ ...v, id: "ov_3", v: 2 }), "重复版本号");

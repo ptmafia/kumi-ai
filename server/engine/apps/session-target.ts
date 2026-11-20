@@ -5,6 +5,7 @@
 //   1. 这个对话关联的应用：会话搭建目标的 id、这个对话发布过的应用（应用数据 / 发布历史里记的 sessionId）、「制作中」登记的应用；或
 //   2. 这一轮用户明确点名的应用：这次运行的用户消息（含运行中的插话）里写了它的名字 / 地址标识 / id，或用户在这次运行的提问卡上选了它。
 // 都不是时不打开，退回说明：先用 ask_user 问用户是不是要改它（带候选），用户选了再打开。
+import { inflateRows } from "../../blobs/payload.ts";
 import { In } from "typeorm";
 import { repo } from "../../db/data-source.ts";
 import { Actions, AppBuilds, Events } from "../../db/entities.ts";
@@ -41,7 +42,7 @@ const builtHere = (app: Resource<AppAssetData>, sessionId: string): boolean =>
 /** 这次运行里用户说的话：运行开始的那条（tc.userText）+ 运行中的插话（steered 事件） */
 export async function userTextsOfRun(tc: Pick<ToolContext, "ctx" | "runId" | "userText">): Promise<string[]> {
   const runs = [...new Set([tc.runId, rootRunOf(tc.runId)])];
-  const rows = await repo(Events).find({ where: { workspaceId: tc.ctx.workspaceId, runId: In(runs), type: "steered" }, select: { id: true, data: true } });
+  const rows = await inflateRows(tc.ctx.workspaceId, await repo(Events).find({ where: { workspaceId: tc.ctx.workspaceId, runId: In(runs), type: "steered" }, select: { id: true, data: true } }), "data");
   const texts = tc.userText ? [tc.userText] : [];
   for (const r of rows) {
     try {

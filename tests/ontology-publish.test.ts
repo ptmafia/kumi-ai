@@ -163,7 +163,9 @@ test("回滚：旧版本复制成草稿再发布，v 继续递增，记审计；
   assert.equal(d.v, cur.v + 1);
   const v2 = (await findRows("onto_versions", { workspaceId: ws, v: 2 }))[0];
   const names = (def: OntologyDef) => def.types.map((t) => [t.name, t.properties.filter((p) => !p.retired).map((p) => p.name)]);
-  assert.deepEqual(names(d.published!), names(JSON.parse(v2.definition)));
+  // 版本定义在对象存储里（迁移 1758000080900）
+  const { getBlobText } = await import("../server/blobs/store.ts");
+  assert.deepEqual(names(d.published!), names(JSON.parse(await getBlobText(ws, v2.definitionSha))));
   const list = await versions(owner, "core");
   assert.equal(list[0].kind, "rollback");
   assert.equal(list[0].v, cur.v + 1);

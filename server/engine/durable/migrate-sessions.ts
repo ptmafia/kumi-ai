@@ -23,6 +23,7 @@
 // 再在一个数据库事务里：把旧的 db:// 提交日志与 session_meta 改挂到 `<id>~legacy` 名下（旧数据先不删，收尾批确认后再删）、
 // 插入 storageVersion = 2 的 session_meta 与全部提交、把资产库里「存下的消息」的 entryId 换成新条目号。事务失败什么都不变，
 // 下次启动再试；两个实例同时迁同一个会话时主键冲突让后到的回滚。JSONL 文件与 messages 表原样保留。
+import { inflateRows, offloadPayload } from "../../blobs/payload.ts";
 import { join } from "node:path";
 import { In } from "typeorm";
 import {
@@ -142,11 +143,17 @@ async function readLegacy(row: { id: string; workspaceId: string; storagePath: s
   const tableItems: Item[] = row.migratedAt
     ? []
     : (
-        await repo(Messages).find({
-          where: { workspaceId, sessionId },
-          select: { seq: true, id: true, role: true, content: true, data: true, runId: true, createdAt: true },
-          order: { seq: "ASC" },
-        })
+        // 超过 64 KB 的旧消息由迁移 1758000080900 转存进对象存储，这里取回原文
+        await inflateRows(
+          workspaceId,
+          await repo(Messages).find({
+            where: { workspaceId, sessionId },
+            select: { seq: true, id: true, role: true, content: true, data: true, runId: true, createdAt: true },
+            order: { seq: "ASC" },
+          }),
+          "content",
+          "data",
+        )
       ).map((m) => {
         let message: AnyMessage;
         try {
@@ -394,6 +401,8 @@ async function persistOnce(row: Row, built: Built): Promise<boolean> {
       await repo(SessionMeta).update({ sessionId, workspaceId }, { sessionId: backup });
     }
     await repo(SessionMeta).insert({ sessionId, workspaceId, createdAt: meta ? Number(meta.createdAt) : Number(row.createdAt) || ts, storageVersion: DURABLE_STORAGE_VERSION, updatedAt: ts });
+    // 单条超过 64 KB 的提交内容存进对象存储、库里留引用（与 storage.ts 写入时同一规则）
+    for (const c of built.commits) c.writes = await offloadPayload(workspaceId, c.writes);
     for (let i = 0, n = 1; i < built.commits.length; i += batch, n++) {
       persistHooks?.beforeBatch?.(n);
       await repo(SessionCommits).insert(built.commits.slice(i, i + batch).map((c) => ({ sessionId, seq: c.seq, workspaceId, writes: c.writes, timestamp: ts })));

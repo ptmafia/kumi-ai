@@ -141,7 +141,11 @@ test("走查 8 的已发布内容不再挡发布：读出来就补好，加一�
   (old.constraints as unknown[]).push({ name: "odd_rule", type: "exclusion", on: "collaboration", condition: "按运营的判断", description: "运营觉得奇怪的数据" });
   const draft = structuredClone(old);
   draft.types.push({ name: "store", title: "门店", kind: "entity", origin: "native", primaryKey: ["store_name"], titleProperty: "store_name", properties: [prop("store_name", "门店名", "text", { required: true })], storage: "live" });
-  await repo(AssetOntologies).update({ id: a.locatorId! }, { published: JSON.stringify(old), draft: JSON.stringify(draft), draftHash: definitionHash(draft) });
+  // 定义正文在对象存储里（迁移 1758000080900）：旧形状存进去、表里换 sha
+  const { putBlob } = await import("../server/blobs/store.ts");
+  const pubRef = await putBlob(ws, JSON.stringify(old));
+  const dr = await putBlob(ws, JSON.stringify(draft));
+  await repo(AssetOntologies).update({ id: a.locatorId! }, { publishedSha: pubRef.sha, publishedSize: pubRef.size, draftSha: dr.sha, draftSize: dr.size, draftHash: definitionHash(draft) });
 
   const check = await publishCheck(owner, "core");
   assert.deepEqual(check.problems, [], JSON.stringify(check.problems));

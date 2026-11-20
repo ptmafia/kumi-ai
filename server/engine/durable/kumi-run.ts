@@ -17,6 +17,7 @@
 // 运行之间与 cancel / steer / 排队撤回：给 wiring 一个「lane 外形」的把手（DurableLaneShim），登记进 harnessRunLanes /
 // cascadeLanes——cancelKumiRun、steerKumiRun、cancelQueuedKumiRun、命令轮询、abortRunCascade、运行保护的 requestRunCancel
 // 都不用改就作用在 durable 上（requestAbort → 会话 abort；steer / followUp → inbox；nextRun → 本进程队列，运行结束接力）。
+import { offloadPayload } from "../../blobs/payload.ts";
 import { TASK_TITLE_TOOL, isFetchTool } from "../../../shared/final-answer.ts";
 import { METRIC_CHANGE_TOOLS, isGroupByRefusal, noteModelMoment, type ModelMoment } from "../model-hint.ts";
 import { TASK_TITLE_EVENT, autoTaskTitle } from "../../../shared/auto-task-title.ts";
@@ -330,7 +331,11 @@ function runExtension(sessionId: string): Extension {
           if (!rec) return undefined;
           const hide = liveRedactor(rec.ctx.workspaceId);
           const values = { status: result.isError ? "failed" : "completed", result: JSON.stringify(hide({ content: result.output, details: result.details })), updatedAt: now() };
-          enqueueRunWrite(runId, "actions.tool_end", () => repo(Actions).update({ runId, toolCallId: call.id, status: "approved" }, values));
+          // 结果超过 64 KB 时先存进对象存储、库里留引用（server/blobs/payload.ts；读的地方还原），在同一条写入队列里按序进行
+          enqueueRunWrite(runId, "actions.tool_end", async () => {
+            values.result = await offloadPayload(rec.ctx.workspaceId, values.result);
+            await repo(Actions).update({ runId, toolCallId: call.id, status: "approved" }, values);
+          });
           return undefined;
         },
       }),

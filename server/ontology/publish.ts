@@ -13,6 +13,7 @@
  * 回滚 = 把旧版本复制成草稿再发布，v 继续递增。
  * 注册的检查与发布后钩子在发布事务里执行：只做数据库操作（sqlite 的事务持进程锁，不能 await 网络等）。
  */
+import { getBlobText, putBlob } from "../blobs/store.ts";
 import { randomUUID } from "node:crypto";
 import { In, IsNull } from "typeorm";
 import { repo } from "../db/data-source.ts";
@@ -315,7 +316,7 @@ async function loadFor(ctx: Context, id: string, need: Level, draftOverride?: On
   if (data.layer === "scenario") {
     const row = await coreRow(ctx);
     if (row && !row.deletedAt && row.locatorId) {
-      const d = await repo(AssetOntologies).findOne({ where: { id: row.locatorId }, select: { id: true, published: true, settings: true } });
+      const d = await hydrateDetailRow("ontology", ctx.workspaceId, await repo(AssetOntologies).findOne({ where: { id: row.locatorId }, select: { id: true, publishedSha: true, settings: true } }));
       core = { id: row.id, def: d?.published ? parseStoredDef(d.published, d.settings) : null };
     } else core = { id: "", def: null };
   }
@@ -324,7 +325,9 @@ async function loadFor(ctx: Context, id: string, need: Level, draftOverride?: On
 
 /** 公共本体发布：每个场景的已发布定义对新公共本体再校验，新出现的错误就是被弄坏的引用处 */
 async function scenarioImpact(ctx: Context, published: OntologyDef | null, next: OntologyDef): Promise<{ id: string; name: string; issues: Issue[] }[]> {
-  const ds = await repo(AssetOntologies).find({ where: { workspaceId: ctx.workspaceId, layer: "scenario" }, select: { id: true, slug: true, published: true, settings: true } });
+  const ds = await Promise.all(
+    (await repo(AssetOntologies).find({ where: { workspaceId: ctx.workspaceId, layer: "scenario" }, select: { id: true, slug: true, publishedSha: true, settings: true } })).map((d) => hydrateDetailRow("ontology", ctx.workspaceId, d)),
+  );
   const live = ds.filter((d) => d.published);
   if (!live.length) return [];
   const assets = await repo(Assets).find({ where: { workspaceId: ctx.workspaceId, kind: "ontology", locatorId: In(live.map((d) => d.id)), deletedAt: IsNull() }, select: { id: true, name: true, locatorId: true } });
@@ -572,7 +575,8 @@ async function publishLocked(ctx: Context, id: string, o: { expectedDraftHash?: 
     workspaceId: ctx.workspaceId,
     ontologyId: id,
     v,
-    definition: JSON.stringify(publishedDef),
+    // 定义存进对象存储，库里留 sha（迁移 1758000080900）
+    ...(await putBlob(ctx.workspaceId, JSON.stringify(publishedDef)).then((r) => ({ definitionSha: r.sha, definitionSize: r.size }))),
     definitionHash: hash,
     changes: JSON.stringify(check.plan.changes),
     metricVersions: JSON.stringify(metricVersions),
@@ -661,7 +665,7 @@ export async function rollback(ctx: Context, ref: string, v: number) {
   const id = await resolveOntologyId(ctx, ref);
   const row = await repo(OntoVersions).findOne({ where: { workspaceId: ctx.workspaceId, ontologyId: id, v } });
   if (!row) fail(404, "找不到这个版本");
-  const draft = parseStoredDef(row!.definition);
+  const draft = parseStoredDef(await getBlobText(row!.workspaceId, row!.definitionSha));
   return transaction(() => publishLocked(ctx, id, { kind: "rollback", draft, fromV: v }));
 }
 

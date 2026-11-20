@@ -120,7 +120,7 @@ esbuild 打包，glob 在打包后找不到迁移文件）。`synchronize` 在�
 - `1758000080900-CoreContentBlobs`：核心路径的大内容搬进对象存储——`asset_ontologies.draft` / `published` 换成 `draftSha` / `draftSize`、`publishedSha` / `publishedSize`（`draftHash` / `publishedHash` 不变），`onto_versions.definition` 换成 `definitionSha` / `definitionSize`；对话引擎的 `events.data`、`session_commits.writes`、`actions.result`、旧表 `messages.content` / `data` 单条超过 64 KB 的换成引用 `{"$blob":"<sha>","$size":…,…顶层短字段}`（摘要里留着 `id`、`role`、`type` 之类，按字段查库照常），不超的不动。写入处（`emit`、会话提交、工具结果落 `actions`）同一规则，对象存储暂时写不进去时照旧整条存库；读的地方（事件流、会话回放 / 恢复、运行详情、迁移旧会话等）透明还原。可重复执行；`down` 写回。
 - `1758000081000-ClusterState`：多节点就绪（Task 3C）——新表 `rate_windows`（跨节点共享的限流窗口，`server/cluster/ratelimit.ts`），`forms` 加 `ontoSweep`（答卷补写进本体的进度，原来记在进程内）。可重复执行。
 - `1758000081100-SessionUploads`：会话附件与首页附件进库——新表 `session_uploads`（替代 `DATA_DIR/uploads/` 下的目录、`index.json` 与文件锁，字节在对象存储）。技能包文件同时改存对象存储（配置里每个文件带 `sha`，不再写 `DATA_DIR/skills/`）。可重复执行。
-- `1758000081200-LegacyFilesToBlobs`：把已有的旧文件搬进对象存储——技能配置里缺 `sha` 的文件从 `DATA_DIR/skills/<工作空间>/<技能资产 id>/` 读出、存进对象存储并回填 `sha`；`DATA_DIR/uploads/` 下各会话与 `.pending/<用户>/` 的 `index.json` 记录导入 `session_uploads`（字节存进对象存储）。读不到的文件跳过并记日志，会话已经不在的附件不导入；已有 `sha` / 已在表里的不再处理，可重复执行；旧目录不删，确认无误后可手动清掉。
+- `1758000081200-LegacyFilesToBlobs`：把已有的旧文件搬进对象存储——技能配置里缺 `sha` 的文件从 `DATA_DIR/skills/<工作空间>/<技能资产 id>/` 读出、存进对象存储并回填 `sha`；`DATA_DIR/uploads/` 下各会话与 `.pending/<用户>/` 的 `index.json` 记录导入 `session_uploads`（字节存进对象存储）。读不到的文件跳过并记日志，会话已经不在的附件不导入；已有 `sha` / 已在表里的不再处理，可重复执行；旧目录不删，确认无误后可手动清掉。**升级时这条迁移必须在挂着旧 `DATA_DIR` 的环境里跑**（它只读执行迁移那个节点的磁盘）；日志里「读不到跳过」不为 0 时，在挂着旧目录的节点上手动调用 `moveLegacyFiles` 重跑。
 
 **评估**
 

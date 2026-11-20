@@ -61,7 +61,7 @@ export function PlanEditorPage({ id, step, data, refresh }: { id: string; step?:
     return () => ro.disconnect();
   }, [record === null]); // eslint-disable-line react-hooks/exhaustive-deps
   const wide = width >= WIDE;
-  const compact = width < 1320;
+  const compact = width < 1100;
   const [aiOpen, setAiOpen] = useState(false);
   const [aiRunning, setAiRunning] = useState(false);
   const [request, setRequest] = useState<PanelRequest | null>(null);
@@ -507,7 +507,12 @@ export function PlanEditorPage({ id, step, data, refresh }: { id: string; step?:
       {source && (
         <SourceDialog
           open
-          onClose={() => setSource(null)}
+          onClose={() => {
+            // 看过的查证结果不再留在「AI 结果」里（没看完就关的、还在查的照样留着）
+            const e = source.taskId ? ai.entries.find((x) => x.task.id === source.taskId) : null;
+            if (e && e.task.status !== "running") ai.dismiss(e.task.id);
+            setSource(null);
+          }}
           target={source.target}
           entry={source.taskId ? (ai.entries.find((e) => e.task.id === source.taskId) ?? null) : null}
           notes={record.draft.intake.notes}

@@ -230,6 +230,7 @@ export const CONTEXT_TEMPLATES: ContextTemplate[] = [
       }),
       prop(tx, "subject", "text", msg("对象"), msg("说的是谁或什么：画像名、竞品名、渠道名。")),
       prop(tx, "detail", "long_text", msg("详情"), msg("完整内容与出处。")),
+      prop(tx, "plan_ref", "text", msg("来源企划"), msg("从哪份企划存回来的（企划的编号）；同一份企划再存时改写这几条，不重复记。")),
     ],
   },
   {

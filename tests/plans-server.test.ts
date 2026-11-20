@@ -572,6 +572,15 @@ test("save-to-ontology creates context record", async () => {
   assert.deepEqual(again.body.inserted, []);
   assert.deepEqual(again.body.updated, r.body.inserted);
   assert.equal((await repo(OntoObjects).find({ where: { workspaceId: ws, type: "market_insight" } })).filter((x) => x.deletedAt == null).length, 6);
+  // 按企划 id 认：企划改了名（来源文字变了）再存，仍改写同一条
+  await app.request(`/assets/${p.id}`, "PATCH", { name: "改过名的企划" });
+  const renamed = await app.request(`/plans/${p.id}/save-context`, "POST", { kind: "persona", name: "久站的销售" }, { headers: { "x-locale": "en" } });
+  assert.deepEqual(renamed.body.inserted, []);
+  assert.deepEqual(renamed.body.updated, r.body.inserted);
+  // 别的企划存同一个画像：另记一条
+  const other = await newPlan();
+  await adoptVia(other.id, "messaging", fullMessaging());
+  assert.equal((await app.request(`/plans/${other.id}/save-context`, "POST", { kind: "persona", name: "久站的销售" })).body.inserted.length, 1);
   assert.equal((await app.request(`/plans/${p.id}/save-context`, "POST", { kind: "card", facet: "data" })).body.code, "plan_item_missing");
 });
 
@@ -629,6 +638,9 @@ test("rewrite only touches copy fields", async () => {
   assert.equal(ap.status, 200, ap.text);
   assert.equal(ap.body.draft.outline.sections[0].copy.headline.length, 300, "归一时按上限截断");
   assert.equal(ap.body.draft.outline.inputDigest, d.draft.outline.inputDigest, "过时摘要不受影响");
+  // 区块要点的详情也能改（要点是对象：指到它的 details / point / bullet）
+  assert.equal(O.rewritablePath("/outline/sections/0/bullets/1/details"), true);
+  assert.equal(O.rewritablePath("/outline/sections/0/bullets/1"), false);
   reply = (c) => (c.system.startsWith("You rewrite") ? "```text\n新的假设\n```" : "");
   const s = await runAi(p.id, "rewrite", { act: "outline", path: "/outline/storyline", text: "假设", instruction: "换个说法" });
   assert.equal((await app.request(`/plans/${p.id}/ai/${s.id}/apply`, "POST", {})).body.draft.outline.storyline, "新的假设");
@@ -675,6 +687,32 @@ test("messaging candidate survives copy changes during review", async () => {
   const d2 = await getPlan(p.id);
   await app.request(`/plans/${p.id}/draft`, "PUT", { baseRev: d2.draftRev, messaging: { ...d2.draft.messaging, personas: [{ ...d2.draft.messaging.personas[0], analysis: [pt("situation", "人改的")] }] } });
   assert.equal((await app.request(`/plans/${p.id}/candidates/messaging/adopt`, "POST", { hash: e2.json.candidate.hash })).body.code, "candidate_stale");
+});
+
+test("same-session follow-up builds on the current definitive, not the old candidate", async () => {
+  const p = await newPlan();
+  await adoptVia(p.id, "messaging", fullMessaging());
+  const r = await planRun(p.id);
+  const d0 = await getPlan(p.id);
+  const core = d0.draft.messaging.coreCopyId;
+  const e = await r.call("module_edit", { id: p.id, baseRev: d0.draftRev, label: "改画像", change: { act: "messaging", objects: [{ ...persona("久站的销售"), analysis: [pt("situation", "新的任务"), ...["problems", "criteria", "worries", "habit"].map((k) => pt(k))] }] } });
+  assert.equal(e.isError, false, e.text);
+  // 审阅中：用户把第 3 条文案标成避免
+  const d1 = await getPlan(p.id);
+  const x = d1.draft.messaging.copies[2].id;
+  await app.request(`/plans/${p.id}/draft`, "PUT", { baseRev: d1.draftRev, messaging: { ...d1.draft.messaging, copies: d1.draft.messaging.copies.map((c: any) => (c.id === x ? { ...c, status: "avoided" } : c)) } });
+  // 同一个会话接着交一批文案（叠到同一份候选上）
+  const d2 = await getPlan(p.id);
+  const e2 = await r.call("module_edit", { id: p.id, baseRev: d2.draftRev, label: "加文案", change: { act: "messaging", objects: [copies(3, "追加")] } });
+  assert.equal(e2.isError, false, e2.text);
+  assert.deepEqual(e2.json.candidate.items.map((i: any) => i.id).sort(), ["copies", "persona:久站的销售"]);
+  const a = await app.request(`/plans/${p.id}/candidates/messaging/adopt`, "POST", { hash: e2.json.candidate.hash });
+  assert.equal(a.status, 200, a.text);
+  const m = a.body.draft.messaging;
+  assert.equal(m.copies.find((c: any) => c.id === x).status, "avoided", "审阅中标的避免没被旧候选盖回");
+  assert.equal(m.coreCopyId, core, "核心文案不变");
+  assert.equal(m.copies.length, 23);
+  assert.equal(m.personas[0].analysis[0].details, "新的任务");
 });
 
 test("collaborator without access to a referenced asset: not outdated, can adopt", async () => {

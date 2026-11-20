@@ -15,7 +15,7 @@
 import { fail } from "../store";
 import { msg, translate } from "../../shared/i18n/index.ts";
 import { registerModuleAdapter, staleRev, type ModuleAdapter } from "../modules/adapter.ts";
-import { applyMessagingObjects, applyOutlineObjects, applyWireframeObjects, diffItems } from "../../shared/plans/ops.ts";
+import { applyMessagingObjects, applyOutlineObjects, applyWireframeObjects, mergeItems } from "../../shared/plans/ops.ts";
 import { renderBrief } from "../../shared/plans/brief.ts";
 import { isPlanAct, leaveState, lpTypeSkillOf, MIN_OUTLINE_SECTIONS, normalizeIntake, stageOf, tasteSkillOf, type PlanAct, type PlanDraft } from "../../shared/plans/schema.ts";
 import { baseKeyOf } from "./refs.ts";
@@ -128,7 +128,9 @@ export const planAdapter: ModuleAdapter<PlanChange> = {
     const existing = await candidateRow(ctx, p.row.id, act);
     const prev = existing ? await loadCandidate(ctx, existing) : null;
     const continueOn = !!existing && !!prev && !candidateStale(existing, prev.units, d, pc.digests) && !!meta?.sessionId && existing.sessionId === meta.sessionId;
-    const base = continueOn ? prev!.content : d[act];
+    // 接着叠：诉求设计以**现在的定稿**为底，只带上旧候选动过的单元（审阅期间用户标的文案状态、核心文案不会被旧候选盖回）；
+    // 构成 / 线框整幕判作废，能接着叠就说明定稿没变，旧候选本身就是底
+    const base = continueOn ? (act === "messaging" && prev!.units ? mergeItems("messaging", d.messaging, prev!.content, prev!.units) : prev!.content) : d[act];
     const outlineNames = d.outline.sections.map((s) => s.name);
     const r =
       act === "messaging"

@@ -42,8 +42,11 @@ export async function saveCardToOntology(ctx: Context, planId: string, card: Sav
   if (!rows.length) fail(404, "这张卡还没有内容（或已经不在了）", undefined, { code: "plan_item_missing" });
   const { getOntology, ontologyData } = await import("../ontology/defs.ts");
   let core;
+  let coreId = "";
   try {
-    core = ontologyData(await getOntology(asUser(ctx), "core"));
+    const o = await getOntology(asUser(ctx), "core");
+    coreId = o.id;
+    core = ontologyData(o);
   } catch {
     fail(409, "工作空间还没有公共本体：先搭好本体再存回", undefined, { code: "no_ontology" });
   }
@@ -64,10 +67,10 @@ export async function saveCardToOntology(ctx: Context, planId: string, card: Sav
   const { insertObject, updateObject } = await import("../ontology/objects.ts");
   const irt = await loadInstanceRuntime(ctx.workspaceId);
   const source = translate(ui, msg("企划「{name}」"), { name: p.asset.name });
-  // 已经存过的：同一类里 aspect + subject + 来源（「企划「名字」」）都一样
+  // 已经存过的：公共本体这一类里，同一份企划（plan_ref = 企划资产 id，不靠翻译后的来源文字）、同一方面、同一对象
   const { repo } = await import("../db/data-source.ts");
   const { OntoObjects } = await import("../db/entities.ts");
-  const existing = (await repo(OntoObjects).find({ where: { workspaceId: ctx.workspaceId, type: typeName }, select: { id: true, value: true, deletedAt: true } as never })).filter((o) => (o as { deletedAt?: unknown }).deletedAt == null);
+  const existing = (await repo(OntoObjects).find({ where: { workspaceId: ctx.workspaceId, ontologyId: coreId, type: typeName }, select: { id: true, value: true, deletedAt: true } as never })).filter((o) => (o as { deletedAt?: unknown }).deletedAt == null);
   const valueOf = (o: { value: string }) => {
     try {
       return JSON.parse(o.value) as Record<string, unknown>;
@@ -78,10 +81,10 @@ export async function saveCardToOntology(ctx: Context, planId: string, card: Sav
   const inserted: string[] = [];
   const updated: string[] = [];
   for (const r of rows) {
-    const row = { ...r, [CONTEXT_SOURCE_PROP]: source };
+    const row = { ...r, plan_ref: p.row.id, [CONTEXT_SOURCE_PROP]: source };
     const same = existing.find((o) => {
       const v = valueOf(o);
-      return v.aspect === r.aspect && v.subject === r.subject && v[CONTEXT_SOURCE_PROP] === source;
+      return v.plan_ref === p.row.id && v.aspect === r.aspect && v.subject === r.subject;
     });
     if (same) {
       await updateObject(asUser(ctx), irt, same.id, row);

@@ -11,6 +11,8 @@ const dict: Record<string, string> = {
   "流量渠道": "流入チャネル",
   "数据洞察": "データインサイト",
   "说的是谁或什么：画像名、竞品名、渠道名。": "誰・何についてか：ペルソナ名、競合名、チャネル名。",
+  "来源企划": "元の企画",
+  "从哪份企划存回来的（企划的编号）；同一份企划再存时改写这几条，不重复记。": "どの企画から保存したか（企画の ID）。同じ企画からもう一度保存すると、重複させずにこれらの項目を書き換えます。",
   "完整内容与出处。": "内容の全文と出典。",
   "part 写 candidate:messaging / candidate:outline / candidate:wireframe": "part は candidate:messaging / candidate:outline / candidate:wireframe と書いてください",
   "改了企划的输入": "企画の入力を変更しました",

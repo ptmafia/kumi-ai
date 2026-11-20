@@ -11,6 +11,8 @@ const dict: Record<string, string> = {
   "流量渠道": "Traffic source",
   "数据洞察": "Data insight",
   "说的是谁或什么：画像名、竞品名、渠道名。": "Who or what it is about: the persona, competitor or channel name.",
+  "来源企划": "Source plan",
+  "从哪份企划存回来的（企划的编号）；同一份企划再存时改写这几条，不重复记。": "Which plan it was saved from (the plan's ID); saving from the same plan again updates these entries instead of adding duplicates.",
   "完整内容与出处。": "The full content and its source.",
   "part 写 candidate:messaging / candidate:outline / candidate:wireframe": "Write part as candidate:messaging / candidate:outline / candidate:wireframe",
   "改了企划的输入": "Updated the plan's inputs",

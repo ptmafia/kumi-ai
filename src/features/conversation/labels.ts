@@ -117,6 +117,7 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   module_undo: () => ({ kind: "tool", kindLabel: moduleKind(), name: t("撤回上一笔修改") }),
   module_publish: (a) => ({ kind: "tool", kindLabel: moduleKind(), name: a.action === "pause" ? t("module::暂停") : a.action === "resume" ? t("module::恢复") : t("module::发布") }),
   module_stats: () => ({ kind: "tool", kindLabel: moduleKind(), name: t("查看数据") }),
+  module_adopt: () => ({ kind: "tool", kindLabel: moduleKind("plan"), name: t("采用候选") }),
   // 落地页搭建：读 Figma 设计稿、把片段存成组件
   figma_read: () => ({ kind: "tool", kindLabel: moduleKind("landing_page"), name: t("读取 Figma 设计稿") }),
   lp_component_save: (a) => ({ kind: "tool", kindLabel: moduleKind("landing_page"), name: str(a.name) ? t("保存组件「{name}」", { name: str(a.name) }) : t("保存组件") }),

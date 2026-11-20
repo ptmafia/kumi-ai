@@ -13,7 +13,13 @@
 import { fail, type Context } from "../store";
 import type { ModuleId } from "../../shared/modules/registry.ts";
 
-export type ModuleEditResult = { rev: number; summary: string[]; event: Record<string, unknown> };
+/**
+ * 一笔改动的结果。candidate：这笔改动没有改定稿，而是写成了一份待采用候选（企划，设计 2026-11-19 §5.4-1「提案 → 采用」）——
+ * 修订号不变、不记修订；人或 Agent 采用（adopt）时才成为一笔修订。
+ */
+export type ModuleEditResult = { rev: number; summary: string[]; event: Record<string, unknown>; candidate?: { act: string; hash: string; items: unknown[]; gaps: unknown[] } };
+/** 编辑层传给适配器的调用上下文（哪个会话发起的：企划的候选按会话累积） */
+export type ModuleCallMeta = { sessionId?: string | null };
 export type ModulePublishAction = "publish" | "pause" | "resume";
 
 export interface ModuleAdapter<Change = unknown> {
@@ -24,7 +30,9 @@ export interface ModuleAdapter<Change = unknown> {
   /** 读可编辑部分；part 是模块自己定义的局部（落地页按 data-pt-id 取局部完整 HTML、theme 取主题块） */
   read(ctx: Context, id: string, q?: { part?: string }): Promise<{ rev: number; content: unknown }>;
   /** 应用一笔改动：校验通过才写草稿、修订号 +1 */
-  applyChange(ctx: Context, id: string, baseRev: number, change: Change, label: string): Promise<ModuleEditResult>;
+  applyChange(ctx: Context, id: string, baseRev: number, change: Change, label: string, meta?: ModuleCallMeta): Promise<ModuleEditResult>;
+  /** 采用一份待采用候选（只有产出候选的模块有，企划）：hash 必须是现在的候选；items 不给 = 全部。成为一笔修订（由适配器记） */
+  adopt?(ctx: Context, id: string, input: { act: string; hash: string; items?: string[] }, meta?: ModuleCallMeta): Promise<{ rev: number; summary: string[]; event: Record<string, unknown> }>;
   /** 当前整份草稿的快照；给了 change（module_edit 改之前）时模块可以只快照这笔改动会动到的部分（落地页的 SEO 与分享设置） */
   snapshot(ctx: Context, id: string, change?: unknown): Promise<{ rev: number; snapshot: string }>;
   /** 把草稿换回一份快照（撤回），修订号 +1 */

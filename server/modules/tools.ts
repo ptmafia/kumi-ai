@@ -36,6 +36,7 @@ import { isUndoRevision, lastAiRevision, recordRevision, revisionSnapshot, revis
 // 各模块的适配器在模块加载时注册：编辑层工具编译时一定看得到它们
 import "../forms/adapter.ts";
 import "../landing-pages/adapter.ts";
+import "../plans/adapter.ts";
 
 /** 模块的叫法连在一起（「落地页 / 表单 / 企划」，注册表顺序） */
 const MODULE_NOUNS = OFFICIAL_MODULES.map((m) => m.toolLabel).join(" / ");
@@ -50,6 +51,10 @@ export const MODULE_TOOL_LABELS = {
 } as const;
 export type ModuleToolName = keyof typeof MODULE_TOOL_LABELS;
 export const MODULE_TOOLS = Object.keys(MODULE_TOOL_LABELS) as ModuleToolName[];
+/** 只在企划搭建里有的工具：按候选 hash 采用（设计 2026-11-19 §5.4-1） */
+export const PLAN_TOOL_LABELS = {
+  module_adopt: "采用企划候选",
+} as const;
 /** 只在落地页搭建里有的工具 */
 export const LANDING_PAGE_TOOL_LABELS = {
   figma_read: "读取 Figma 设计稿",
@@ -130,6 +135,12 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
   // i18n-ignore：给模型看的说明（确认卡上的原因）
   (tc.forced ??= new Map()).set("module_publish", async () => `发布到公网的${enabled.map((m) => m.toolLabel).join(" / ")}要用户先确认`);
   const lpTools = cfg[moduleById("landing_page").editorFlag] === true && !!on.landing_page;
+  const planTools = cfg[moduleById("plan").editorFlag] === true && !!on.plan;
+  if (planTools) {
+    tc.labels.set("module_adopt", PLAN_TOOL_LABELS.module_adopt);
+    tc.approvalPolicy.set("module_adopt", () => false);
+    kit.markIdempotent(tc, "module_adopt", false);
+  }
   if (lpTools)
     for (const name of Object.keys(LANDING_PAGE_TOOL_LABELS) as (keyof typeof LANDING_PAGE_TOOL_LABELS)[]) {
       tc.labels.set(name, LANDING_PAGE_TOOL_LABELS[name]);
@@ -169,13 +180,13 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
   });
   const readParams = Type.Object({
     id: idParam,
-    part: Type.Optional(Type.String({ maxLength: 200, description: "只读一部分（模块自己定义：落地页可写某个 data-pt-id 取它的完整 HTML，theme 取主题块，settings 取 SEO 与分享设置和预检）；不写读全部可编辑部分" })),
+    part: Type.Optional(Type.String({ maxLength: 200, description: "只读一部分（模块自己定义：落地页可写某个 data-pt-id 取它的完整 HTML，theme 取主题块，settings 取 SEO 与分享设置和预检；企划可写 messaging / outline / wireframe / intake / brief / brief:wireframe / candidate:<幕>）；不写读全部可编辑部分" })),
   });
   const editParams = Type.Object({
     id: idParam,
     baseRev: Type.Integer({ minimum: 0, description: "这次改动基于的修订号：上一次 module_read / module_edit 返回的 rev" }),
     label: Type.String({ minLength: 1, maxLength: 120, description: "这笔改动的一句话说明（用用户的语言，例如「把标题改短」），显示在修订记录与撤回里" }),
-    change: Type.Unknown({ description: "改动本身。表单：改好的整份 EditableForm；落地页：ops 数组（见技能说明），或 { settings: { title?, description?, keywords?, og?, noIndex?, canonical? } } 改 SEO 与分享（页面标题必填）" }),
+    change: Type.Unknown({ description: "改动本身。表单：改好的整份 EditableForm；落地页：ops 数组（见技能说明），或 { settings: { title?, description?, keywords?, og?, noIndex?, canonical? } } 改 SEO 与分享（页面标题必填）；企划：{ act, objects, request? } 写成一幕的待采用候选（对象协议见企划技能），或 { intake: {...} } 改输入" }),
   });
   const undoParams = Type.Object({ id: idParam });
   const publishParams = Type.Object({
@@ -243,6 +254,12 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
       const r = await adapter.create(asUser(t.ctx), { name: p.name, ...(p.initial !== undefined ? { initial: p.initial } : {}), ...(chosen ? { designSpecId: chosen } : {}) });
       const b = await setBuildTarget(t.ctx, t.sessionId, module, { id: r.id, name: p.name }, t.runId);
       if (b) t.build = b;
+      // 企划：目标定下来了，这次运行就挂上它的类型技能与品味技能（server/plans/skills.ts）
+      if (module === "plan" && t.effectiveCfg && t.build) {
+        t.effectiveCfg = await (await import("../plans/skills.ts")).withPlanSkills(t.ctx, t.effectiveCfg, t.build);
+        const { builtinSkillsFor } = await import("../engine/builtin-skills.ts");
+        for (const s of await builtinSkillsFor(t.ctx, t.effectiveCfg)) if (!t.skills.some((x) => x.id === s.id)) t.skills.push(s);
+      }
       return ok({ id: r.id, module, rev: r.rev, open: moduleUrl(module, r.id), ...(r.designSpec ? { designSpec: r.designSpec } : {}), next: "用 module_edit（baseRev 用这里的 rev）分几步填内容；做完告诉用户在哪打开（open 是编辑器地址）。" });
     }),
   };
@@ -275,10 +292,11 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
       const ctx = asUser(t.ctx);
       const before = await loc.adapter.snapshot(ctx, loc.id, p.change);
       if (before.rev !== p.baseRev) staleRev(before.rev);
-      const r = await loc.adapter.applyChange(ctx, loc.id, p.baseRev, p.change, p.label);
-      await recordRevision(t.ctx, { assetId: loc.id, rev: r.rev, label: p.label, source: "ai", snapshot: before.snapshot, sessionId: t.sessionId });
+      const r = await loc.adapter.applyChange(ctx, loc.id, p.baseRev, p.change, p.label, { sessionId: t.sessionId });
+      // 写成了待采用候选（企划）：定稿没变，不记修订；采用时才是一笔修订
+      if (!r.candidate) await recordRevision(t.ctx, { assetId: loc.id, rev: r.rev, label: p.label, source: "ai", snapshot: before.snapshot, sessionId: t.sessionId });
       emitEdited(t, loc, r.rev, p.baseRev, p.label, r.event);
-      return ok({ id: loc.id, module: loc.module, rev: r.rev, summary: r.summary });
+      return ok({ id: loc.id, module: loc.module, rev: r.rev, summary: r.summary, ...(r.candidate ? { candidate: r.candidate } : {}) });
     }),
   };
 
@@ -338,9 +356,35 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
     }),
   };
 
-  const base = [create, read, edit, undo, publish, stats];
+  const adoptParams = Type.Object({
+    id: idParam,
+    act: Type.Union([Type.Literal("messaging"), Type.Literal("outline"), Type.Literal("wireframe")], { description: "哪一幕的候选：messaging 诉求设计 / outline 构成 / wireframe 线框" }),
+    hash: Type.String({ minLength: 8, maxLength: 128, description: "候选的 hash（module_edit 结果或 module_read 的 candidates 里的）" }),
+    items: Type.Optional(Type.Array(Type.String({ maxLength: 200 }), { maxItems: 60, description: "只采用其中几项（候选 items 里的 id）；不写 = 全部采用" })),
+  });
+  const adopt = {
+    name: "module_adopt",
+    label: PLAN_TOOL_LABELS.module_adopt,
+    description:
+      "采用企划某一幕的待采用候选（AI 产出的只是候选，采用后才成为定稿，可撤回）。只在用户明确说「就用这个 / 采用 / 应用」时调；hash 必须是现在这份候选的（不对时 candidate_hash_mismatch：module_read 重读候选再说）。" +
+      "审阅期间这一幕的定稿或输入被改过时候选作废（candidate_stale）：告诉用户并重新生成。items 写候选 items 里的 id 只采用其中几项。",
+    parameters: adoptParams,
+    executionMode: "sequential",
+    execute: guarded<{ id: string; act: string; hash: string; items?: string[] }>(async (p, t) => {
+      await requireEditor(t.ctx);
+      const loc = await locate(t.ctx, p.id, "edit");
+      if (!loc.adapter.adopt) throw new Refusal(`${moduleName(loc.module)}没有候选可采用：它的改动直接生效。`);
+      const ctx = asUser(t.ctx);
+      const before = await loc.adapter.snapshot(ctx, loc.id);
+      const r = await loc.adapter.adopt(ctx, loc.id, { act: p.act, hash: p.hash, ...(p.items?.length ? { items: p.items } : {}) }, { sessionId: t.sessionId });
+      emitEdited(t, loc, r.rev, before.rev, r.summary[0] ?? p.act, r.event);
+      return ok({ id: loc.id, module: loc.module, rev: r.rev, summary: r.summary });
+    }),
+  };
+
+  const base = [create, read, edit, undo, publish, stats, ...(planTools ? [adopt] : [])];
   // 企划搭建：先调研再动笔（设计 §1「联网调研」只在企划搭建会话挂载）
-  if (cfg[moduleById("plan").editorFlag] === true && on.plan) {
+  if (planTools) {
     const { compileWebTools } = await import("../engine/web-tools.ts");
     base.push(...(compileWebTools(tc, kit) as never[]));
   }

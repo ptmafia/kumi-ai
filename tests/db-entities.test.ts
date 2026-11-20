@@ -56,6 +56,7 @@ test("共 128 张表", () => {
   // 表单推送到 Shopify 的推送记录 form_shopify_sync（迁移 1758000080200，同步 survey-form 1.21.2，120 → 121）
   // 落地页组件是资产：组件明细 lp_components、落地页引用 landing_page_components（迁移 1758000080300，设计 §16，121 → 123）
   // 企划与设计规范：plans、plan_versions、asset_design_specs（迁移 1758000080500，企划与资产补齐，123 → 126）
+  // 企划内容进对象存储、待采用候选 plan_candidates 取代 plan_versions（迁移 1758000081500，数量不变）
   // 多节点就绪：跨节点共享的限流窗口 rate_windows（迁移 1758000081000，126 → 127）、会话附件 session_uploads（迁移 1758000081100，127 → 128）
   assert.equal(buildEntities("better-sqlite3").length, 128);
 });

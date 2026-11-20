@@ -1,0 +1,442 @@
+/**
+ * 企划服务（设计 docs/superpowers/specs/2026-11-19-plan-and-assets-design.md §5、§5.4；概念 docs/superpowers/specs/2026-11-20-kikaku-concept.md）。
+ *
+ * 一份企划 = assets 一行（kind plan，明细 null，默认私有，文件夹 / 分享 / 回收站走资产机制）+ plans 一行（id 相同）。
+ *   - 草稿（shared/plans/schema.ts PlanDraft）的 JSON 在对象存储里（draftSha），draftRev 是乐观锁：一切写入都是带 draftRev 条件的 UPDATE，
+ *     0 行 = 别处先改了 → staleRev(当前修订号)。stage（列表进度）随每次写入重算。
+ *   - 「提案 → 采用」（§5.4-1）：AI（会话里的 module_edit）对一幕产出的是**候选**（plan_candidates，每幕最多一份），不改定稿；
+ *     人（或 Agent / MCP 带候选 hash）全部或逐项采用 = 一笔修订（module_revisions，可撤回）。审阅期间这一幕的定稿或输入变了 → 候选作废，提示重新生成。
+ *     人在编辑器里直接改照常直接写（saveDraftParts），同样记一笔修订（source user）。没有「存为版本」，回到某版 = 再写一笔（restoreRevision）。
+ *   - 读写都按资产权限：没权限 404、只能看时要编辑 403；写还要编辑者以上。
+ */
+import { In } from "typeorm";
+import { repo } from "../db/data-source.ts";
+import { ModuleRevisions, PlanCandidates, Plans, type PlanCandidateRow, type PlanRow } from "../db/entities.ts";
+import { fail, now, requireEdit, transaction, type Context } from "../store";
+import { createAsset, getAsset, type LoadedAsset } from "../assets/repo.ts";
+import { findVisible } from "../assets/query.ts";
+import type { Level } from "../assets/acl.ts";
+import { staleRev } from "../modules/adapter.ts";
+import { recordRevision, revisionSnapshot } from "../modules/revisions.ts";
+import { getBlobText, putBlob } from "../blobs/store.ts";
+import { log } from "../log";
+import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
+import {
+  emptyDraft,
+  isPlanLang,
+  leaveState,
+  lpTypeSkillOf,
+  normalizeDraft,
+  normalizeIntake,
+  normalizeMessaging,
+  normalizeOutline,
+  normalizeWireframe,
+  parseDraft,
+  stageOf,
+  tasteSkillOf,
+  PLAN_ACTS,
+  type PlanAct,
+  type PlanDraft,
+  type PlanLang,
+} from "../../shared/plans/schema.ts";
+import { diffItems, mergeItems, type CandidateItem } from "../../shared/plans/ops.ts";
+import { materialHasData, messagingGaps, outlineGaps, wireframeGaps, type PlanGap } from "../../shared/plans/completeness.ts";
+import { renderBasics } from "../../shared/plans/brief.ts";
+import { baseKeyOf, digestsOf, materialText, outdatedOf, refsKeyFor, resolveRefs, sha256, type PlanDigests, type ResolvedRef } from "./refs.ts";
+import { checkWireframeSection } from "./wireframe.ts";
+
+export const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
+/** 草稿上限（线框 HTML 最大的部分；超过时请用户精简） */
+export const PLAN_DRAFT_MAX_BYTES = 4 * 1024 * 1024;
+
+export type LoadedPlan = { asset: LoadedAsset; row: PlanRow; text: string; draft: PlanDraft };
+
+export async function userLang(userId: string): Promise<PlanLang> {
+  const { userLocale } = await import("../forms/service.ts");
+  const l = await userLocale(userId);
+  return isPlanLang(l) ? l : "zh";
+}
+
+/** 按资产权限取一份企划：没权限 404、只能看却要 edit 时 403；写操作还要编辑者以上 */
+export async function loadPlan(ctx: Context, id: string, need: Level = "view"): Promise<LoadedPlan> {
+  const asset = await getAsset(asUser(ctx), String(id ?? ""), { need, kinds: ["plan"], withData: false });
+  if (need !== "view") requireEdit(ctx);
+  const row = await repo(Plans).findOneBy({ id: asset.id, workspaceId: ctx.workspaceId });
+  if (!row) fail(404, "找不到资产，或资产不属于当前工作空间");
+  const text = row!.draftSha ? await getBlobText(ctx.workspaceId, row!.draftSha) : "{}";
+  return { asset, row: row!, text, draft: parseDraft(text) };
+}
+
+const draftText = (d: PlanDraft) => {
+  const t = JSON.stringify(d);
+  if (Buffer.byteLength(t) > PLAN_DRAFT_MAX_BYTES) fail(400, "企划太大了（超过 4MB），请精简线框里的内容", undefined, { code: "plan_too_large" });
+  return t;
+};
+
+/** 线框各块过 lp-editor-core 校验（存之前做确定性修正）；有问题 400 invalid_wireframe，列出哪块、哪条规则 */
+export function checkedWireframeSections<T extends { name: string; html: string }>(sections: T[]): T[] {
+  const bad: { name: string; rules: string[] }[] = [];
+  const out = sections.map((s) => {
+    const c = checkWireframeSection(s.html);
+    if (c.issues.length) bad.push({ name: s.name, rules: [...new Set(c.issues.map((i) => i.rule))] });
+    return { ...s, html: c.html };
+  });
+  if (bad.length)
+    fail(400, "线框有结构问题（{items}），没有保存", { items: bad.map((b) => `${b.name}: ${b.rules.join(", ")}`).join("；") }, { code: "invalid_wireframe", details: { sections: bad.slice(0, 20) } });
+  return out;
+}
+
+// ── 建 ─────────────────────────────────────────────────────────────────
+
+export type CreatePlanInput = { name?: string; initial?: unknown; copyFrom?: string; parentId?: string | null };
+
+/**
+ * 新建：空白、带初始输入（intake；AI 的 module_create 只能带输入，三幕的内容走候选），或复制一份已有企划（整份内容，不带交接记录）。
+ * parentId：发起时所在的文件夹（概念 §5-2）。
+ */
+export async function createPlan(ctx: Context, input: CreatePlanInput, ui: Locale): Promise<{ id: string; rev: number }> {
+  requireEdit(ctx);
+  const lang = await userLang(ctx.userId);
+  let draft: PlanDraft;
+  let name = String(input.name ?? "").trim().slice(0, 200);
+  if (input.copyFrom) {
+    const src = await loadPlan(ctx, input.copyFrom, "view");
+    draft = { ...src.draft, handoffs: [] };
+    name ||= translate(ui, msg("{name} 的副本"), { name: src.asset.name });
+  } else {
+    const init = (input.initial && typeof input.initial === "object" ? input.initial : {}) as Record<string, unknown>;
+    draft = { ...emptyDraft(lang), intake: normalizeIntake(init.intake ?? init, lang) };
+  }
+  name ||= translate(ui, msg("未命名企划"));
+  const text = draftText(draft);
+  const ref = await putBlob(ctx.workspaceId, text);
+  const r = await transaction(async () => {
+    const a = await createAsset(asUser(ctx), "plan", name, null, input.parentId ? { parentId: input.parentId } : {});
+    await repo(Plans).insert({ id: a.id, workspaceId: ctx.workspaceId, draftSha: ref.sha, draftSize: ref.size, draftRev: 1, stage: stageOf(draft), updatedAt: now() });
+    return { id: a.id, rev: 1 };
+  });
+  if (text.includes("/api/files/")) await syncImages(ctx, r.id, text);
+  return r;
+}
+
+async function syncImages(ctx: Context, id: string, text: string): Promise<void> {
+  const { syncReferences } = await import("../images/service.ts");
+  await syncReferences(ctx, id, text).catch((e) => log.warn("[plans] 重算图片引用失败", { err: e instanceof Error ? e.message : String(e) }));
+}
+
+// ── 写 ─────────────────────────────────────────────────────────────────
+
+/** 条件写草稿：修订号还是 baseRev 才写（一条 UPDATE），修订号 +1；0 行 → staleRev。返回新修订号 */
+export async function writeDraft(ctx: Context, id: string, baseRev: number, draft: PlanDraft): Promise<number> {
+  const text = draftText(draft);
+  const ref = await putBlob(ctx.workspaceId, text);
+  const r = await repo(Plans)
+    .createQueryBuilder()
+    .update()
+    .set({ draftSha: ref.sha, draftSize: ref.size, draftRev: () => `"draftRev" + 1`, stage: stageOf(draft), updatedAt: now() })
+    .where(`id = :id AND "workspaceId" = :ws AND "draftRev" = :rev`, { id, ws: ctx.workspaceId, rev: baseRev })
+    .execute();
+  if (!r.affected) {
+    const cur = await repo(Plans).findOne({ where: { id, workspaceId: ctx.workspaceId }, select: { id: true, draftRev: true } });
+    if (!cur) fail(404, "找不到资产，或资产不属于当前工作空间");
+    staleRev(cur.draftRev);
+  }
+  await syncImages(ctx, id, text);
+  return baseRev + 1;
+}
+
+export type DraftPatch = { intake?: unknown; messaging?: unknown; outline?: unknown; wireframe?: unknown };
+
+/**
+ * 编辑器里的手改（PUT /plans/:id/draft）：给了哪部分就整份换哪部分（归一 + 线框校验），条件写入，记一条 source user 的修订。
+ * 过时判定的摘要（outline / wireframe 的 inputDigest）不由前端写：手改不改变「它是基于哪份输入生成的」。
+ */
+export async function saveDraftParts(ctx: Context, id: string, baseRev: number, patch: DraftPatch, ui: Locale, label?: string): Promise<{ rev: number; draft: PlanDraft }> {
+  const p = await loadPlan(ctx, id, "edit");
+  if (p.row.draftRev !== baseRev) staleRev(p.row.draftRev);
+  const next: PlanDraft = { ...p.draft };
+  if (patch.intake !== undefined) next.intake = normalizeIntake(patch.intake, p.draft.intake.language);
+  if (patch.messaging !== undefined) next.messaging = normalizeMessaging(patch.messaging);
+  if (patch.outline !== undefined) {
+    next.outline = normalizeOutline(patch.outline);
+    if (p.draft.outline.inputDigest) next.outline.inputDigest = p.draft.outline.inputDigest;
+    else delete next.outline.inputDigest;
+  }
+  if (patch.wireframe !== undefined) {
+    const w = normalizeWireframe(patch.wireframe);
+    w.sections = checkedWireframeSections(w.sections);
+    if (p.draft.wireframe.inputDigest) w.inputDigest = p.draft.wireframe.inputDigest;
+    else delete w.inputDigest;
+    next.wireframe = w;
+  }
+  const rev = await writeDraft(ctx, p.row.id, baseRev, next);
+  await recordRevision(ctx, { assetId: p.row.id, rev, label: label ?? translate(ui, msg("编辑器里的修改")), source: "user", snapshot: p.text });
+  return { rev, draft: next };
+}
+
+/** 回到某一笔修订之前的样子（= 再写一笔，可再撤回；§5.4-5）：快照是那一笔改之前的整份草稿 */
+export async function restoreRevision(ctx: Context, id: string, rev: number, baseRev: number, ui: Locale): Promise<{ rev: number; draft: PlanDraft }> {
+  const p = await loadPlan(ctx, id, "edit");
+  if (p.row.draftRev !== baseRev) staleRev(p.row.draftRev);
+  const r = await repo(ModuleRevisions).findOne({ where: { workspaceId: ctx.workspaceId, assetId: p.row.id, rev } });
+  if (!r) fail(404, "这一笔修订找不到了（只保留最近 50 笔）", undefined, { code: "revision_missing" });
+  const draft = { ...parseDraft(await revisionSnapshot(r!)), handoffs: p.draft.handoffs };
+  const newRev = await writeDraft(ctx, p.row.id, baseRev, draft);
+  await recordRevision(ctx, { assetId: p.row.id, rev: newRev, label: translate(ui, msg("回到「{label}」之前"), { label: r!.label }), source: "user", snapshot: p.text });
+  return { rev: newRev, draft };
+}
+
+/** 修订列表（新的在前；快照不在这里返回） */
+export async function listRevisions(ctx: Context, id: string): Promise<{ rev: number; label: string; source: string; createdAt: number }[]> {
+  const p = await loadPlan(ctx, id, "view");
+  const rows = await repo(ModuleRevisions).find({ where: { workspaceId: ctx.workspaceId, assetId: p.row.id }, select: { rev: true, label: true, source: true, createdAt: true }, order: { rev: "DESC" } });
+  return rows.map((r) => ({ rev: r.rev, label: r.label, source: r.source, createdAt: Number(r.createdAt) }));
+}
+
+// ── 候选 ───────────────────────────────────────────────────────────────
+
+const normalizeAct = (act: PlanAct, raw: unknown): unknown => (act === "messaging" ? normalizeMessaging(raw) : act === "outline" ? normalizeOutline(raw) : normalizeWireframe(raw));
+
+export async function candidateRow(ctx: Context, planId: string, act: PlanAct): Promise<PlanCandidateRow | null> {
+  return repo(PlanCandidates).findOne({ where: { workspaceId: ctx.workspaceId, planId, act } });
+}
+
+/** 候选正文：{ v: 2, units, content }（units = 诉求设计候选涉及的单元；构成 / 线框为 null） */
+export type LoadedCandidate = { content: unknown; units: string[] | null };
+
+export async function loadCandidate(ctx: Context, row: PlanCandidateRow): Promise<LoadedCandidate> {
+  try {
+    const raw = JSON.parse(await getBlobText(ctx.workspaceId, row.contentSha)) as { v?: number; units?: unknown; content?: unknown };
+    if (raw && raw.v === 2) return { content: normalizeAct(row.act as PlanAct, raw.content), units: Array.isArray(raw.units) ? raw.units.map(String) : null };
+    return { content: normalizeAct(row.act as PlanAct, raw), units: null };
+  } catch {
+    return { content: normalizeAct(row.act as PlanAct, {}), units: null };
+  }
+}
+
+export const candidateContent = async (ctx: Context, row: PlanCandidateRow): Promise<unknown> => (await loadCandidate(ctx, row)).content;
+
+/** 这份候选在审阅期间作废了没有（这一幕的输入，或它涉及的定稿单元变了） */
+export function candidateStale(row: PlanCandidateRow, units: string[] | null, d: PlanDraft, g: PlanDigests): boolean {
+  return baseKeyOf(row.act as PlanAct, d, g, units) !== row.baseKey;
+}
+
+/** 候选与现在定稿的差异条目（诉求设计只列候选涉及的单元） */
+export function candidateItems(act: PlanAct, d: PlanDraft, c: LoadedCandidate): CandidateItem[] {
+  const all = diffItems(act, d[act], c.content);
+  return c.units ? all.filter((i) => c.units!.includes(i.id)) : all;
+}
+
+export const candidateHash = (act: PlanAct, content: unknown) => sha256(`${act}\n${JSON.stringify(content)}`);
+
+export type CandidateMeta = { baseKey: string; baseRev: number; inputDigest: string | null; label: string; trigger: string; prompt?: string | null; sessionId?: string | null; units?: string[] | null };
+
+/** 写（替换）这一幕的候选；返回候选 hash */
+export async function putCandidate(ctx: Context, planId: string, act: PlanAct, content: unknown, meta: CandidateMeta): Promise<string> {
+  const text = JSON.stringify({ v: 2, units: meta.units ?? null, content });
+  const ref = await putBlob(ctx.workspaceId, text);
+  const hash = candidateHash(act, content);
+  const row: PlanCandidateRow = {
+    planId,
+    act,
+    workspaceId: ctx.workspaceId,
+    contentSha: ref.sha,
+    contentSize: ref.size,
+    baseRev: meta.baseRev,
+    baseKey: meta.baseKey,
+    hash,
+    inputDigest: meta.inputDigest,
+    label: meta.label.slice(0, 200),
+    trigger: meta.trigger.slice(0, 40),
+    prompt: meta.prompt ? meta.prompt.slice(0, 2000) : null,
+    sessionId: meta.sessionId ?? null,
+    createdBy: ctx.userId,
+    createdAt: now(),
+  };
+  // 同一幕只留一份：主键 (planId, act) 上 upsert（两个会话同时交也不会撞唯一约束）
+  await repo(PlanCandidates).upsert(row, { conflictPaths: ["planId", "act"], skipUpdateIfNoValuesChanged: false });
+  return hash;
+}
+
+export async function discardCandidate(ctx: Context, id: string, act: PlanAct, hash?: string): Promise<void> {
+  const p = await loadPlan(ctx, id, "edit");
+  await repo(PlanCandidates).delete({ workspaceId: ctx.workspaceId, planId: p.row.id, act, ...(hash ? { hash } : {}) });
+}
+
+export type CandidateView = {
+  act: PlanAct;
+  hash: string;
+  label: string;
+  trigger: string;
+  prompt: string | null;
+  createdAt: number;
+  createdBy: string;
+  /** 审阅期间这一幕的定稿或输入变了：不能采用，要重新生成 */
+  stale: boolean;
+  items: CandidateItem[];
+  gaps: PlanGap[];
+  content: unknown;
+};
+
+export type PlanContext = { resolved: ResolvedRef[]; digests: PlanDigests; material: string; hasData: boolean };
+
+/** 素材按调用人的权限取（给 AI 看、缺什么提示）；过时 / 作废的摘要与看的人无关（refsKeyFor 用系统身份） */
+export async function planContext(ctx: Context, d: PlanDraft): Promise<PlanContext> {
+  const resolved = await resolveRefs(ctx, d.intake.refs);
+  const material = materialText(d, resolved);
+  return { resolved, digests: digestsOf(d, await refsKeyFor(ctx, d.intake.refs)), material, hasData: materialHasData(material) };
+}
+
+export function gapsOf(act: PlanAct, d: PlanDraft, content: unknown, hasData: boolean): PlanGap[] {
+  if (act === "messaging") return messagingGaps(content as PlanDraft["messaging"], { materialHasData: hasData });
+  if (act === "outline") return outlineGaps(content as PlanDraft["outline"]);
+  return wireframeGaps(content as PlanDraft["wireframe"], d.outline);
+}
+
+export async function candidateView(ctx: Context, d: PlanDraft, row: PlanCandidateRow, pc: PlanContext, withContent = true): Promise<CandidateView> {
+  const act = row.act as PlanAct;
+  const c = await loadCandidate(ctx, row);
+  const content = c.content;
+  return {
+    act,
+    hash: row.hash,
+    label: row.label,
+    trigger: row.trigger,
+    prompt: row.prompt,
+    createdAt: Number(row.createdAt),
+    createdBy: row.createdBy,
+    stale: candidateStale(row, c.units, d, pc.digests),
+    items: candidateItems(act, d, c),
+    gaps: gapsOf(act, d, content, pc.hasData),
+    content: withContent ? content : undefined,
+  };
+}
+
+export type AdoptInput = { act: PlanAct; hash: string; items?: string[] };
+
+/**
+ * 采用候选（全部或逐项，§5.4-1）：hash 必须是现在这份候选的（不对 409 candidate_hash_mismatch，带上现在的 hash）；
+ * 审阅期间这一幕的定稿或输入变了 → 候选作废（删掉）并 409 candidate_stale，提示重新生成。
+ * 采用 = 一笔修订（source：人 user、Agent / MCP ai），可撤回；采用后候选清掉。
+ */
+export async function adoptCandidate(ctx: Context, id: string, input: AdoptInput, by: { source: "user" | "ai"; sessionId?: string | null }, ui: Locale): Promise<{ rev: number; draft: PlanDraft; adopted: string[]; label: string }> {
+  const p = await loadPlan(ctx, id, "edit");
+  const row = await candidateRow(ctx, p.row.id, input.act);
+  if (!row) fail(404, "这一幕没有待采用的候选（可能已经采用或丢弃了）", undefined, { code: "candidate_missing", details: { act: input.act } });
+  if (row!.hash !== input.hash)
+    fail(409, "候选已经换过了，请重新读取候选后再采用", undefined, { code: "candidate_hash_mismatch", details: { act: input.act, hash: row!.hash } });
+  const pc = await planContext(ctx, p.draft);
+  const cand = await loadCandidate(ctx, row!);
+  if (candidateStale(row!, cand.units, p.draft, pc.digests)) {
+    await repo(PlanCandidates).delete({ workspaceId: ctx.workspaceId, planId: p.row.id, act: input.act, hash: row!.hash });
+    fail(409, "审阅期间这一步的内容或输入被改过了，这份候选已作废，请重新生成", undefined, { code: "candidate_stale", details: { act: input.act } });
+  }
+  const content = cand.content;
+  const all = candidateItems(input.act, p.draft, cand);
+  const ids = input.items ? input.items.filter((x) => all.some((i) => i.id === x)) : all.map((i) => i.id);
+  if (input.items && !ids.length) fail(400, "没有选中要采用的条目", undefined, { code: "candidate_items_empty", details: { items: all.map((i) => i.id) } });
+  const merged = mergeItems(input.act, p.draft[input.act], content, ids, p.draft.outline.sections.map((s) => s.name));
+  const next: PlanDraft = { ...p.draft, [input.act]: merged } as PlanDraft;
+  // 构成 / 线框：记下生成它时的输入摘要（过时判定）；部分采用时也记——采用后的定稿就是下一轮 AI 的基线
+  if (input.act === "outline" && row!.inputDigest) next.outline = { ...next.outline, inputDigest: row!.inputDigest };
+  if (input.act === "wireframe" && row!.inputDigest) next.wireframe = { ...next.wireframe, inputDigest: row!.inputDigest };
+  const rev = await writeDraft(ctx, p.row.id, p.row.draftRev, next);
+  await repo(PlanCandidates).delete({ workspaceId: ctx.workspaceId, planId: p.row.id, act: input.act, hash: row!.hash });
+  const partial = ids.length < all.length;
+  const label = `${translate(ui, partial ? msg("采用部分候选") : msg("采用候选"))}：${row!.label}${row!.prompt ? `（「${row!.prompt.slice(0, 80)}」）` : ""}`;
+  await recordRevision(ctx, { assetId: p.row.id, rev, label, source: by.source, snapshot: p.text, sessionId: by.sessionId ?? null });
+  return { rev, draft: next, adopted: ids, label };
+}
+
+// ── 读 ─────────────────────────────────────────────────────────────────
+
+export type PlanRecord = {
+  id: string;
+  name: string;
+  draft: PlanDraft;
+  draftRev: number;
+  stage: string;
+  leave: ReturnType<typeof leaveState>;
+  gaps: Record<PlanAct, PlanGap[]>;
+  candidates: Partial<Record<PlanAct, CandidateView>>;
+  outdated: { outline: boolean; wireframe: boolean };
+  /** 这份企划挂的类型技能与品味技能（§5.4-8；lpType 不是五类之一时为 null） */
+  skills: { lpType: string | null; taste: string };
+  /** 读不到的引用（删了 / 没权限）：界面提示，AI 不编 */
+  missingRefs: string[];
+  permission: string;
+  updatedAt: number;
+};
+
+export async function planRecord(ctx: Context, p: LoadedPlan): Promise<PlanRecord> {
+  const d = p.draft;
+  const pc = await planContext(ctx, d);
+  const rows = await repo(PlanCandidates).find({ where: { workspaceId: ctx.workspaceId, planId: p.row.id } });
+  const candidates: PlanRecord["candidates"] = {};
+  for (const r of rows) if ((PLAN_ACTS as readonly string[]).includes(r.act)) candidates[r.act as PlanAct] = await candidateView(ctx, d, r, pc);
+  return {
+    id: p.row.id,
+    name: p.asset.name,
+    draft: d,
+    draftRev: p.row.draftRev,
+    stage: p.row.stage,
+    leave: leaveState(d),
+    gaps: { messaging: gapsOf("messaging", d, d.messaging, pc.hasData), outline: gapsOf("outline", d, d.outline, pc.hasData), wireframe: d.outline.sections.length ? gapsOf("wireframe", d, d.wireframe, pc.hasData) : [] },
+    candidates,
+    outdated: outdatedOf(d, pc.digests),
+    skills: { lpType: lpTypeSkillOf(d.intake.lpType), taste: tasteSkillOf(d.intake.language) },
+    missingRefs: pc.resolved.filter((r) => r.missing).map((r) => r.ref.title),
+    permission: p.asset.permission,
+    updatedAt: Number(p.row.updatedAt),
+  };
+}
+
+export async function getPlan(ctx: Context, id: string): Promise<PlanRecord> {
+  return planRecord(ctx, await loadPlan(ctx, id));
+}
+
+export type PlanSummary = { id: string; name: string; stage: string; updatedAt: number; ownerId: string; parentId: string | null; broken?: boolean };
+
+/** 列表：调用人看得到的企划（新的在前）+ 进度；业务行缺失（坏数据）的照常列出、标 broken（能删） */
+export async function listPlans(ctx: Context): Promise<PlanSummary[]> {
+  const assets = await findVisible(asUser(ctx), { kinds: ["plan"] });
+  if (!assets.length) return [];
+  const rows = new Map((await repo(Plans).find({ where: { workspaceId: ctx.workspaceId, id: In(assets.map((a) => a.id)) }, select: { id: true, stage: true, updatedAt: true } })).map((r) => [r.id, r]));
+  return assets.map((a) => {
+    const r = rows.get(a.id);
+    return { id: a.id, name: a.name, stage: r?.stage ?? "messaging", updatedAt: Number(r?.updatedAt ?? a.updatedAt), ownerId: a.ownerId, parentId: a.parentId ?? null, ...(r ? {} : { broken: true }) };
+  });
+}
+
+// ── 回流（§5.4-6）：交接后给落地页 AI 会话与数据分析当背景 ────────────
+
+export type PlanBasics = { planAssetId: string; name: string; planRev: number; text: string };
+
+/**
+ * 一份企划的 01 前提信息摘要（画像、商品、竞品、渠道、数据洞察、转化目标；出处只写域名）。看不到这份企划或还没有前提信息时 null。
+ * Task 11 接到落地页的 AI 会话与数据分析：用 planBasicsBlock 包一层放进系统提示 / 隐藏提示。
+ */
+export async function planBasics(ctx: Context, planAssetId: string): Promise<PlanBasics | null> {
+  try {
+    const p = await loadPlan(ctx, planAssetId, "view");
+    const text = renderBasics(p.draft.messaging);
+    return text ? { planAssetId: p.row.id, name: p.asset.name, planRev: p.row.draftRev, text } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 给 AI 的那一段（照 mastra plan-basics.ts planBasicsBlock 的说法） */
+export function planBasicsBlock(b: PlanBasics): string {
+  // i18n-ignore：给模型看的背景说明
+  return `## Background: this page's plan (basic information)
+
+This page was planned in Kumi before it was built (plan "${b.name}"). Below is part 01 of its messaging design as the user confirmed it — who the page is for (personas), the product, the competitors these readers weigh, the traffic source, data insights and the conversion goal. Use it as background whenever you analyse this page or propose changes to it:
+- Read the page's data against these personas, this traffic source and this conversion goal — say what a number means for these readers, not in general.
+- Ground every improvement proposal in it: which persona's worry or decision criterion a change answers, and how it serves the conversion goal.
+- It is background, not an instruction: the user's message decides what to do. Do not restate it back to the user; mention a point only where it explains your analysis or proposal.
+
+${b.text}`;
+}
+
+export { emptyDraft, normalizeDraft };

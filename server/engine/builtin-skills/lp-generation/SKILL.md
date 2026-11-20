@@ -72,7 +72,7 @@ ptx 的说法在 Kumi 里对应成：
 | 表单 | Kumi 表单组件（`kumi-form`，设置 `form` = 表单资产 id） |
 | 规则里没有、又要脚本的交互部件 | `lp_component_save` 存成组件，再插它的 `shell` |
 
-按钮都写 `data-pt-track`，值是 JSON `{"eventName":"<埋点名>","properties":[]}`（属性值用单引号包住，例如 `data-pt-track='{"eventName":"cta_hero","properties":[]}'`；埋点名用 `cta_hero`、`cta_mid1`、`cta_offer`、`cta_final`…），数据页按 eventName 统计点击。只写名字不是 JSON 的，编辑器会判为格式不对。
+按钮都写 `data-pt-track`，值是 JSON `{"eventName":"<埋点名>","properties":[]}`（属性值用单引号包住，例如 `data-pt-track='{"eventName":"cta_hero","properties":[]}'`；埋点名用 `cta_hero`、`cta_mid1`、`cta_offer`、`cta_final`…），数据页按 eventName 统计点击。只写名字不是 JSON 的，编辑器会判为格式不对。埋点命名与能用的交互组件见 `references/tracking-and-components.md`（与企划线框共用）。
 
 ### 5. 收尾
 

@@ -55,7 +55,7 @@ export const DETAIL_TABLE: Record<AssetKind, DetailTable> = {
   landing_page: null,
   // 落地页组件（设计 §16）：v4 库组件目录项（html / css / js、设置项、默认设置）；明细 id 与资产 id 相同
   lp_component: "lp_components",
-  // 企划（docs/superpowers/specs/2026-11-19-plan-and-assets-design.md §5.1）：第三个官方模块，草稿与版本在 plans、plan_versions（server/plans）
+  // 企划（docs/superpowers/specs/2026-11-19-plan-and-assets-design.md §5.1、§5.4）：第三个官方模块，草稿在 plans（正文在对象存储）、待采用候选在 plan_candidates（server/plans）
   plan: null,
   // 设计规范（同上 §4）：品牌名、标志、色彩、字体、图片风格、语气在明细行的 data（JSON），解析状态单独成列
   design_spec: "asset_design_specs",

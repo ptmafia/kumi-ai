@@ -109,17 +109,20 @@ const LANDING_PAGE_PROMPT =
   "- 新建：先用 ask_user 确认版块和卖点，再 module_create，然后分几步 module_edit 填内容；做完告诉用户在哪打开。\n" +
   "- 发布、暂停、恢复只用 module_publish，用户在确认卡上确认后才生效；用户没说要发布时不要发布。\n" +
   "- 打开、点击、提交这些数字只转述 module_stats 的结果，不要自己估算。";
-// i18n-ignore：同上（企划搭建的完整做法随企划服务端一起写，这里先给最小说明）
+// i18n-ignore：同上
 const PLAN_PROMPT =
-  "帮团队用 Kumi 自带的企划模块做落地页之前的策划案（诉求设计 → 构成 → 线框 → 交给页面）。这个对话绑定的企划就是搭建目标（上面写了 id）。\n" +
-  "- 先读后改：改之前用 module_read 读出现在的内容和修订号 rev；只用 module_edit 改（baseRev 填刚读到的 rev）。\n" +
-  "- module_edit 报 stale_rev（用户在编辑器里改过）：重新 module_read，在新内容上重做这笔改动，不要覆盖用户的改动。";
+  "帮团队用 Kumi 自带的企划模块做落地页开工前要逐项确认的企划（诉求设计 → 构成 → 线框），之后也负责改。这个对话绑定的企划就是搭建目标（上面写了 id）。\n" +
+  "- 按内置技能 plan-messaging 做；写构成前读 plan-outline，画线框前读 plan-wireframe。\n" +
+  "- AI 写的都是候选：module_edit 交 { act, objects, request }，不改定稿；用户在企划里对照后采用。只有用户明确说「采用 / 就用这个」时才用 module_adopt（带候选 hash）。\n" +
+  "- 每一轮先 module_read，以读到的当前定稿为基线（用户可能手改过），不靠对话记忆；产物语言用企划的 language，一次请求内不换，商品名与品牌名保持原文。\n" +
+  "- 有 web_search / web_fetch 时先调研再动笔，出处写完整 URL；结果里列出的缺项接着补（最多两轮），仍缺就如实说。\n" +
+  "- 企划不发布；做成落地页在企划里操作。";
 
 /** Kumi 自带模块的搭建做法：技能与提示词按模块写，开关从注册表来（shared/modules/registry.ts editorFlag） */
 const MODULE_MODES: Record<ModuleId, { skill: string; prompt: string }> = {
   form: { skill: "form-designer", prompt: FORM_PROMPT },
   landing_page: { skill: "lp-generation", prompt: LANDING_PAGE_PROMPT },
-  plan: { skill: "plan-requirements", prompt: PLAN_PROMPT },
+  plan: { skill: "plan-messaging", prompt: PLAN_PROMPT },
 };
 
 export const BUILD_MODES: Record<SessionBuildKind, BuildMode> = {
@@ -446,7 +449,7 @@ export async function syncRunBuild(runId: string, b: SessionBuild | null): Promi
   const rec = runOf(runId);
   if (!rec || rec.parentRunId || !rec.tc.effectiveCfg) return;
   rec.tc.build = b;
-  rec.tc.effectiveCfg = withBuildFlags(rec.tc.effectiveCfg, activeBuild(b)?.kind, rec.ctx.role);
+  rec.tc.effectiveCfg = await (await import("../plans/skills.ts")).withPlanSkills(rec.ctx, withBuildFlags(rec.tc.effectiveCfg, activeBuild(b)?.kind, rec.ctx.role), activeBuild(b));
   const { applyBuildTools } = await import("./tools.ts");
   await applyBuildTools(rec.tc).catch((e) => console.warn("[build-modes] 换搭建工具失败：" + (e instanceof Error ? e.message : String(e))));
 }
@@ -516,6 +519,7 @@ function appAndModuleLines(m: ModulesOn | null | undefined): string[] {
         : lp
           ? "- landing_page 落地页（Kumi 自带）：例「做个落地页」「Build a landing page」。"
           : "";
+  // 企划（plan）不在这一节加一行（系统提示词已到预算上限）：start_build 的工具说明里写了 plan 与例句，模型按它进企划搭建
   return mod ? [app, mod] : [app];
 }
 
@@ -736,7 +740,7 @@ export function buildModeSectionText(b: SessionBuild | null | undefined, o: { ku
 
 const startParams = Type.Object({
   kind: Type.Union(SESSION_BUILD_KINDS.map((k) => Type.Literal(k)), {
-    description: "搭建什么：ontology = 本体，app = 应用，integration = 接入外部平台的数据（系统集成），mcp = 接入 MCP 服务，skill = 把一套做法写成技能，agent = 新建或修改一个专用 Agent，form / landing_page = 新建或修改 Kumi 自带模块里的表单 / 落地页（改已有的带 id）",
+    description: "搭建什么：ontology = 本体，app = 应用，integration = 接入外部平台的数据（系统集成），mcp = 接入 MCP 服务，skill = 把一套做法写成技能，agent = 新建或修改一个专用 Agent，form / landing_page / plan = 新建或修改 Kumi 自带模块里的表单 / 落地页 / 企划（改已有的带 id）",
   }),
   name: Type.Optional(Type.String({ description: "搭建对象的名字：本体写业务名（例如「DTC 投放」「双 11 复盘」，不要写「公共本体」这种泛称），应用写应用名，接入写平台名，Agent 写 Agent 名。知道就写，页头、会话名和会话列表显示它" })),
   id: Type.Optional(Type.String({ description: "改已有的本体 / 应用 / 集成 / Agent / 表单 / 落地页时，它的 id" })),
@@ -776,7 +780,9 @@ export function startBuildDescription(modules?: ModulesOn | null): string {
         : lp
           ? "landing_page = Kumi 自带的落地页（「做个落地页」「Build a landing page」）；"
           : "";
-  return START_BUILD_HEAD + app + mods + START_BUILD_TAIL;
+  // i18n-ignore：同上
+  const plan = moduleOn(modules, "plan") ? "plan = Kumi 自带的企划（做落地页之前先想清楚：「先做个企划」「LP の企画を作って」）；" : "";
+  return START_BUILD_HEAD + app + mods + plan + START_BUILD_TAIL;
 }
 
 // i18n-ignore：给模型看的工具说明（例句故意三语）
@@ -806,7 +812,7 @@ export async function enterBuildInRun(t: ToolContext, kind: SessionBuildKind, ta
     b = (await readSessionBuild(t.ctx.workspaceId, t.sessionId)) ?? b;
   }
   const base = t.effectiveCfg;
-  if (base) t.effectiveCfg = withBuildFlags(base, kind, t.ctx.role);
+  if (base) t.effectiveCfg = await (await import("../plans/skills.ts")).withPlanSkills(t.ctx, withBuildFlags(base, kind, t.ctx.role), b);
   t.build = b;
   const applied = await apply(t).catch((e) => {
     console.warn("[build-modes] 换搭建工具失败：" + (e instanceof Error ? e.message : String(e)));

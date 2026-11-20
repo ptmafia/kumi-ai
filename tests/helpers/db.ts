@@ -255,7 +255,7 @@ const TABLE_ENTITY = {
   module_revisions: "ModuleRevisions",
   lp_components: "LpComponents",
   plans: "Plans",
-  plan_versions: "PlanVersions",
+  plan_candidates: "PlanCandidates",
   asset_design_specs: "AssetDesignSpecs",
   landing_page_components: "LandingPageComponents",
 } as const;

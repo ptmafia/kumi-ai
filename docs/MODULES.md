@@ -15,7 +15,7 @@
 
 另有一种随落地页而来的资产 `lp_component`（组件，见 §4）。
 
-注册表 `shared/modules/registry.ts`（`OFFICIAL_MODULES`）是唯一出处：前端入口、服务端开关、AI 编辑层工具（module 参数、步骤名、编辑器地址 `url(id)`）、搭建种类与搭建开关（`editorFlag`）、搭建工具表 `BUILD_TOOL_KINDS`、内置技能组都从它派生。第三个模块「企划」（`plan`，`#/plans`）已登记，适配器与界面随后补上；在那之前调 `module_*` 拿到 `module_unavailable`，页面是占位页。
+注册表 `shared/modules/registry.ts`（`OFFICIAL_MODULES`）是唯一出处：前端入口、服务端开关、AI 编辑层工具（module 参数、步骤名、编辑器地址 `url(id)`）、搭建种类与搭建开关（`editorFlag`）、搭建工具表 `BUILD_TOOL_KINDS`、内置技能组都从它派生。第三个模块「企划」（`plan`，`#/plans`）：服务端见 §5（界面在 Task 9/10 补齐，之前页面是占位页）。
 
 - **入口**：工作空间菜单「Kumi 自带」一组（带数量）、全部应用「探索」页签最上面的「Kumi 自带」、输入框「+ → 创建 → 新建落地页 / 新建表单」、⌘K（两个列表页与两种资产）、对话里直接说（意图路由进对应搭建）。
 - **开关**：「工作空间设置 → Kumi 助手」里每个模块一个开关（所有者可改，`PUT /api/modules/:id`，审计 `settings.modules`）。关掉后入口全部不出现、Agent 拿不到该模块的工具、进不了它的搭建（403 `module_disabled`）；已有资产保留，资产库里仍可见。默认都开。
@@ -38,6 +38,7 @@ Agent 只能经过「读 → 出改动 → 校验 → 应用 → 可撤回」改
 | `module_stats { id, period? }` | 程序算好的数（表单：份数、完成率、漏斗、逐题分布；落地页：打开 / 点击 / 提交按天），Agent 只转述 |
 | `figma_read`、`lp_component_save` | 只在落地页搭建里：读 Figma 设计稿（导出的图存进媒体库）；把一段 html / css / js 存成组件资产 |
 | `web_search { query, lang? }`、`web_fetch { url }` | 只在企划搭建里（联网调研，`server/engine/web-tools.ts`）：搜索返回最多 8 条 `{ title, url, snippet }`；读网页返回标题、描述、可见正文（≤10000 字）与绝对链接（≤100）。只读、平时免确认、按外部内容处理；本轮读过外部内容后，`web_fetch` 只放行出现在用户这次消息、搜索结果或读过的页面链接里的完全相同的网址，别的网址出确认卡（Solo 也不放行）；网页在 worker 线程里解析，嵌套过深 / 解析超时给明确说明；按工作空间跨节点限流（搜索 30 次 / 分钟、读网页 60 次 / 分钟）；失败如实返回原因（没搜到、内网、非网页、HTTP 错误），不编造 |
+| `module_adopt { id, act, hash, items? }` | 只在企划搭建里：按候选 hash 采用一幕的待采用候选（全部或逐项，见 §5） |
 
 和打开着的编辑器同步：服务端草稿是唯一真相，`draftRev` 是乐观锁。编辑器手改防抖自动保存（`PUT …/draft { baseRev }`，冲突 409 后重载）；
 每应用一笔服务端发运行事件 `module_edited { assetId, module, rev, baseRev, label, ops? | form? | settingsOnly? }`，编辑器落地页用同一组 op 应用（只改了 SEO 设置时只接修订号）、表单直接换草稿，
@@ -87,7 +88,23 @@ rev 跳号或应用被拒就整份重载。修订记在 `module_revisions`（每
   **表单外观**「用设计规范」：强调色 = CTA 色、背景 / 文字色、正文字体一步写进外观（⌘Z 撤回）。**AI**：`module_create` 结果与 `module_read` 结构摘要带页面所用规范的摘要（配色、字体、语气与禁用），`search_assets` / `read_reference` 能读设计规范；语气与本体里的品牌背景各自独立、不同步。
 - **页面体检**（`server/landing-pages/audit.ts`，照 Ptengine 的静态分析）：对「下次发布会是什么样」做静态分析——外部请求按主机归组（可能带出数据的第三方 / 只加载资源 / Kumi 自己的）、外链脚本库、阻塞的脚本与样式表、页面体积（随页面发出的图精确、外链经 safeFetch 只取响应头探测、测不到的说明原因）、可优化项。纯展示，不计分、不挡发布。
 
-## 5. 公开端与安全边界
+
+## 5. 企划
+
+设计 `docs/superpowers/specs/2026-11-19-plan-and-assets-design.md` §5、§5.4（与 §5 冲突时以 §5.4 为准）；概念 `docs/superpowers/specs/2026-11-20-kikaku-concept.md`。
+企划 = 视觉设计开工前要逐项确认的那部分：诉求设计（messaging）→ 构成（outline）→ 线框（wireframe）。**AI 出候选、人采用后才成为定稿**；交接后继续当「这页为什么这样做」的背景。
+
+- **存储**：资产 `plan`（默认私有，文件夹 / 分享 / 回收站走资产机制）+ `plans` 一行；草稿（`shared/plans/schema.ts` `PlanDraft`：`intake` / `messaging` / `outline` / `wireframe` / `handoffs`）的 JSON 在对象存储（`draftSha`），`draftRev` 条件写，`stage` 是列表进度（messaging / outline / wireframe / done——交接过即完成，不锁定）。没有「存为版本」：AI 采用与手改都是 `module_revisions` 的自动修订，回到某版 = 再写一笔（`POST /plans/:id/revisions/:rev/restore`）。
+- **提案 → 采用**（`server/plans/service.ts`）：会话里 `module_edit` 交 `{ act, objects, request? }`（对象协议 `shared/plans/ops.ts`，照 mastra 三个 agent：messaging = persona / overview / axes / zeitgeist / copies / reset；outline = storyline / section / replace-section / insert-section / delete-section / reset；wireframe = wf-section / replace-wf-section / reset），**不改定稿**，写成这一幕的待采用候选（`plan_candidates`，每幕最多一份，正文在对象存储；同一个会话接着交会叠到同一份上）。候选带 `hash`（正文哈希）与 `baseKey`（这一幕的输入摘要 + 定稿；诉求设计只算候选涉及的单元，审阅画像时标文案、再来一批文案不会让它作废）。过时与作废的摘要用系统身份取引用内容（与看的人无关），给 AI 的素材按调用人权限取。人（`POST /plans/:id/candidates/:act/adopt`）或 Agent / MCP（`module_adopt`，经 `ask_kumi` 同样可用）带 hash 全部或逐项（`items`：按画像名、卡片 facet、诉求轴、时代气氛、文案池、诉求假设、区块名、顺序、线框块）采用 = 一笔修订；hash 不对 409 `candidate_hash_mismatch`；审阅期间这一幕的定稿或输入变了，候选作废 409 `candidate_stale`。`{ intake }` 改输入直接写。编辑器手改 `PUT /plans/:id/draft` 直接写。
+- **校验在适配器**（`server/plans/adapter.ts`）：对象不合法整笔 400；完整性照 mastra `completeness.ts`（`shared/plans/completeness.ts`：画像五栏、≤3 个、竞品直接 / 间接各 ≥2 + 行业常规、诉求轴 ≥3、选择理由 ≥2 且四栏齐、占位语「待补充 / TBD / 要確認」视为空、素材有实测数据信号却没有数据卡算缺项）不拦，缺项写进工具结果与候选 `gaps`，Agent 补写（技能里写最多两轮）。线框每块用落地页同一份 lp-editor-core 校验（恰好一个顶层 `<section>`、无脚本 / 事件属性 / 内联样式 / 调色板类 / 不允许的前缀；`sm:` 改 `md:`、只有文字的元素补 `data-pt-type="text"`；不写 `data-pt-id`），名字必须与构成逐字一致；公共骨架由服务端生成（`server/plans/wireframe.ts`）。
+- **离开条件**（§5.4-9，`leaveState`）：诉求设计 ≥1 画像；构成 ≥3 块；线框 ≥3 块且每块画完。AI 同样受约束（没有采用过画像不能写构成 409 `plan_step_locked`）。
+- **过时判定**（§5.4-2，`shared/plans/outdated.ts`、`server/plans/refs.ts`）：构成 = 所引用本体对象 / 背景记录 / 资产的现内容 + 企划输入 + 渲染后的简报；线框 = 同上 + 构成（不含诉求假设）。只追加未采用的候选文案不触发。`GET /plans/:id/outdated`。
+- **一次性能力**（`server/plans/oneshot.ts`，后台任务种类 `plan_ai`，completeOnce 计量来源 `plan_ai`、积分闸按发起人、按人共享限流）：文案再来一批（带方向）与补用途、单卡 / 单栏 / 单块 AI 修改（1 或 3 个版本，选一个「应用」才写）、查证来源（逐句四类来源 + 确信度，构成比例由 `shared/plans/sources.ts` 按字符算）、改写（可读用户指定的网页，safeFetch）、模拟用户（默认 / 严格两档，不存）。生成的内容先存进任务再写定稿：换节点重跑不重复调模型、不重复追加。
+- **存回本体**（§5.4-7，`server/plans/context.ts`）：前提信息卡（画像、竞品、渠道、目标、数据洞察）记成背景记录「市场与受众洞察」（内置模板 `market_insight`，第一次存时按模板建这一类，与「学一下」同一条路）。
+- **回流**（§5.4-6）：`planBasics(ctx, planAssetId)` / `planBasicsBlock`（01 前提信息摘要，出处只写域名），`GET /plans/:id/basics`；Task 11 接到落地页 AI 会话与数据分析。
+- **技能**（`server/engine/builtin-skills/`）：`plan-messaging`（总流程 + 诉求设计；`lp-appeal-analysis` 与文案规则 `copywriting-general` / `copywriting-ja` 在 references）、`plan-outline`（`lp-structure-plan`、类型参考、16 个行业方法预设中日两版 + 英文索引）、`plan-wireframe`（`structure-to-wireframe-v4`；v4 格式 `references/v4-format.md` 与埋点 / 交互组件约定 `references/tracking-and-components.md` 都与 `lp-generation` 共用一份，符号链接）。这些规则搬自 Ptengine AI 服务的 `workspace/skills` 与方法预设（2026-11-20 的 e415417a），工具名与契约按 Kumi 改写，技能正文里不写出处。按目标企划另挂：`lp-type-{site,long-form,article,survey,catalog}` 按 lpType 只挂一个、`jp-page-taste`（日文）/ `web-de-slop`（其他）二选一（`server/plans/skills.ts` 写进有效配置 `planSkills`）。产物语言 `intake.language` 一次请求内固定；商品名、品牌名保持原文。`web_search` / `web_fetch`（Task 7）落地后在企划搭建里直接可用，技能已写「先调研再动笔，出处写完整 URL」。
+
+## 6. 公开端与安全边界
 
 所有匿名路由集中在 `server/modules/public-router.ts`，白名单路径；`/api/public/*` 在 CSRF 检查（`ensureOrigin`）之前分派，`/f/*`、`/s/*` 由 `server/index.ts` 在交给前端之前分派。
 
@@ -103,7 +120,7 @@ rev 跳号或应用被拒就整份重载。修订记在 `module_revisions`（每
 匿名请求只能写答卷、读已发布定义与成品；用户内容进 HTML 前转义；落地页成品已过 core 护栏（无脚本、无事件属性），组件脚本只在发布页与画布的组件沙箱里运行。
 答卷转发地址与请求头、Shopify 推送配置都不下发给填写者。
 
-## 6. 托管：边缘还是 Kumi
+## 7. 托管：边缘还是 Kumi
 
 | | 表单 | 落地页 |
 |---|---|---|
@@ -112,7 +129,7 @@ rev 跳号或应用被拒就整份重载。修订记在 `module_revisions`（每
 
 发布页写明实际地址与托管方式。改地址 = 发到新地址、旧地址下线；下线、进回收站同样把边缘副本撤掉（平台关了应用发布时撤不掉，503 `lp_takedown_unavailable`，下线 / 回收 / 删除都不继续）。
 
-## 7. 运维要点
+## 8. 运维要点
 
 - **`KUMI_PUBLIC_URL`**：表单公开链接、提交接口、预览链接、Kumi 托管的落地页地址都用它拼；生产必须设成正式地址（没设时按请求的 Host 拼，只适合本机）。
 - **应用发布的四个变量**（见上表与 [APPS.md](APPS.md)「运维要点」）：配齐后落地页才发到边缘。

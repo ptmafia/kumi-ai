@@ -13,6 +13,9 @@ after(async () => {
 const { getDataSource } = await import("../server/db/data-source.ts");
 const { encrypt, decrypt } = await import("../server/store");
 const { AssetModel1758000019000 } = await import("../server/db/migrations/1758000019000-AssetModel.ts");
+// 页面正文、版本快照后来搬进了对象存储（1758000080800）：重跑这个旧迁移前先回到当时的表结构，跑完再搬回去
+const { AssetContentBlobs1758000080800 } = await import("../server/db/migrations/1758000080800-AssetContentBlobs.ts");
+const { getBlobText } = await import("../server/blobs/store.ts");
 await seedWorkspace({ workspaceId: "ws_mig", userId: "u_owner", name: "M" });
 
 test("旧数据搬进资产模型：类型拆分、密钥、作者与分享、版本、会话、应用数据；旧表删除", async () => {
@@ -38,7 +41,9 @@ test("旧数据搬进资产模型：类型拆分、密钥、作者与分享、�
     await ins("app_data", { appRef: "res:artifact_app1", workspaceId: "ws_mig", userId: "u_author", key: "k1", value: '"v1"', size: 4, updatedAt: t0 });
     await ins("app_data", { appRef: "res:artifact_app1", workspaceId: "ws_mig", userId: "", key: "k2", value: '"v2"', size: 4, updatedAt: t0 });
 
+    await new AssetContentBlobs1758000080800().down(q);
     await new AssetModel1758000019000().up(q);
+    await new AssetContentBlobs1758000080800().up(q);
   } finally {
     await q.release();
   }
@@ -51,7 +56,7 @@ test("旧数据搬进资产模型：类型拆分、密钥、作者与分享、�
   assert.equal(Number(agent.version), 1, "版本号接上旧的版本历史");
   assert.equal(JSON.parse((await findRow("asset_agents", { id: agent.locatorId })).config).prompt, "p");
   const versions = await findRows("asset_versions", { assetId: "agent_old1" });
-  assert.equal(JSON.parse(versions[0].snapshot).data.description, "旧描述");
+  assert.equal(JSON.parse(await getBlobText("ws_mig", versions[0].snapshotSha)).data.description, "旧描述");
 
   const provider = await findRow("assets", { id: "provider_old1" });
   assert.ok(provider.hasSecret);
@@ -61,7 +66,7 @@ test("旧数据搬进资产模型：类型拆分、密钥、作者与分享、�
   const page = await findRow("assets", { id: "artifact_page1" });
   assert.equal(page.kind, "page");
   assert.equal(page.visibility, "view", "以前空间里人人可见的产物保持可见");
-  assert.equal((await findRow("asset_pages", { id: page.locatorId })).content, "<h1>hi</h1>");
+  assert.equal(await getBlobText("ws_mig", (await findRow("asset_pages", { id: page.locatorId })).contentSha), "<h1>hi</h1>");
 
   const app = await findRow("assets", { id: "artifact_app1" });
   assert.equal(app.kind, "app");

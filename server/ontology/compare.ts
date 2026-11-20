@@ -13,6 +13,7 @@
  * - 接口 GET / POST /api/ontology/:id/compare（POST = 现在开始）。
  * 调用点：自动应用把变更写进草稿后（auto-apply.ts）、保存变更集后（change-set.ts，覆盖搭建模式与 Agent 的提交）、PUT 草稿（routes.ts）。
  */
+import { inflateRows } from "../blobs/payload.ts";
 import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { In } from "typeorm";
@@ -202,7 +203,7 @@ function answerableIn(def: OntologyDef | null, scope: NameScope, c: BenchmarkCas
 const draftIsA = (caseId: string, draftHash: string) => (createHash("sha256").update(caseId + draftHash).digest()[0]! & 1) === 0;
 
 async function finish(sys: Context, s: State, rec: CompareRecord): Promise<{ outcomes: CaseOutcome[] }> {
-  const rows = await repo(EvalResults).find({ where: { workspaceId: sys.workspaceId, evalRunId: In([rec.runs!.draft, rec.runs!.published]) } });
+  const rows = await inflateRows(sys.workspaceId, await repo(EvalResults).find({ where: { workspaceId: sys.workspaceId, evalRunId: In([rec.runs!.draft, rec.runs!.published]) } }), "data");
   const by = (run: string) => new Map(rows.filter((r) => r.evalRunId === run && r.caseId).map((r) => [r.caseId!, r]));
   const draftRows = by(rec.runs!.draft);
   const pubRows = by(rec.runs!.published);

@@ -19,7 +19,7 @@ import { repo } from "../db/data-source.ts";
 import { AssetIntegrations, AssetMcps, AssetOntologies, Assets, OntoVersions } from "../db/entities.ts";
 import { mcpPlatformOf, STANDARD_PLATFORMS } from "../../shared/ontology/standard-actions.ts";
 import { audit, fail, now, transaction, type Context } from "../store";
-import { getAsset, type LoadedAsset } from "../assets/repo";
+import { getAsset, hydrateDetailRow, type LoadedAsset } from "../assets/repo";
 import type { Level } from "../assets/acl";
 import { msg } from "../../shared/i18n/index.ts";
 import { classifyChange } from "../../shared/ontology/classify.ts";
@@ -345,7 +345,8 @@ async function mcpSourcesBySlug(workspaceId: string): Promise<Map<string, Set<st
   const rows = await repo(Assets).find({ where: { workspaceId, kind: "mcp", deletedAt: IsNull() }, select: { id: true, locatorId: true } });
   for (const r of rows) {
     if (!r.locatorId) continue;
-    const d = await repo(AssetMcps).findOne({ where: { id: r.locatorId }, select: { id: true, config: true } });
+    // 工具清单在对象存储里（config.toolsSha），按 sha 取回
+    const d = await hydrateDetailRow("mcp", workspaceId, await repo(AssetMcps).findOne({ where: { id: r.locatorId }, select: { id: true, config: true } }));
     try {
       const cfg = JSON.parse(d?.config || "{}");
       const p = mcpPlatformOf(cfg);

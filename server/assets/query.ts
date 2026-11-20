@@ -62,7 +62,7 @@ export function scopedBase(ctx: Context, f: ListFilter): SelectQueryBuilder<Asse
   if (scope === "mine") qb.andWhere("a.ownerId = :me", { me: ctx.userId });
   if (scope === "shared") qb.andWhere("a.ownerId <> :me", { me: ctx.userId });
   const q = f.q?.trim();
-  // 名称、描述，以及文件名、页面正文、存下的消息正文（产品稳定性审查 M4）：明细表按 locatorId 关联，只在有搜索词时比对；
+  // 名称、描述，以及文件名、页面正文（正文在对象存储里，比对库里留的可搜索文字 searchText）、存下的消息正文（产品稳定性审查 M4）：明细表按 locatorId 关联，只在有搜索词时比对；
   // 名称再按「去掉空格」比一次：「双11」找得到「双 11 投放」，「双 11」也找得到「双11复盘」（界面扫描 I3，与 shared/match.ts 的归一化一致）
   if (q) {
     const detail = (table: string, alias: string, col: string) =>
@@ -70,7 +70,7 @@ export function scopedBase(ctx: Context, f: ListFilter): SelectQueryBuilder<Asse
     qb.andWhere(
       `(LOWER(a.name) LIKE :q ESCAPE '!' OR LOWER(a.description) LIKE :q ESCAPE '!' OR REPLACE(LOWER(a.name), ' ', '') LIKE :qc ESCAPE '!'` +
         ` OR (a.kind = 'file' AND EXISTS ${detail("asset_files", "qf", "fileName")})` +
-        ` OR (a.kind = 'page' AND EXISTS ${detail("asset_pages", "qp", "content")})` +
+        ` OR (a.kind = 'page' AND EXISTS ${detail("asset_pages", "qp", "searchText")})` +
         ` OR (a.kind = 'message' AND EXISTS ${detail("asset_messages", "qm", "content")})` +
         // 图片：替代文字、标签（明细 asset_files.image 里的 alt 与 tags 两个字段，不比键名、来源、宽高），以及用着它的资产的名字（「出现在哪」）
         (f.image

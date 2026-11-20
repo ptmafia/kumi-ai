@@ -7,6 +7,7 @@ import { In } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { AssetVersions, Assets, BlobHolders } from "../db/entities.ts";
 import { fail, type Context } from "../store";
+import { getBlobText } from "../blobs/store.ts";
 
 const SHA = /^[a-f0-9]{64}$/;
 /** 持有人按用户记；没有用户的系统写入记为 system（与资产 createdBy 的约定一致） */
@@ -36,10 +37,12 @@ export async function forgetBlob(workspaceId: string, sha: string): Promise<void
 /** 资产历史版本里出现过的文件 sha */
 export async function historyShas(workspaceId: string, assetId: string): Promise<Map<string, any>> {
   const out = new Map<string, any>();
-  const rows = await repo(AssetVersions).find({ where: { assetId, workspaceId }, select: { snapshot: true }, order: { version: "DESC" } });
+  // 快照在对象存储里（迁移 1758000080800）：只读里面出现过 sha 的那几份
+  const rows = await repo(AssetVersions).find({ where: { assetId, workspaceId }, select: { id: true, workspaceId: true, snapshotSha: true, refs: true }, order: { version: "DESC" } });
   for (const r of rows) {
+    if (!r.refs) continue;
     try {
-      const d = JSON.parse(r.snapshot)?.data;
+      const d = JSON.parse(await getBlobText(r.workspaceId, r.snapshotSha))?.data;
       if (d?.format === "file" && typeof d.sha === "string" && !out.has(d.sha)) out.set(d.sha, d);
     } catch {
       // 坏快照跳过

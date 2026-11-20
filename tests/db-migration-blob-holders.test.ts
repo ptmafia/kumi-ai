@@ -4,7 +4,7 @@
  */
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { setupTestDb, teardownTestDb, seedWorkspace, insertRow } from "./helpers/db.ts";
+import { setupTestDb, teardownTestDb, seedWorkspace } from "./helpers/db.ts";
 
 await setupTestDb("blob-holders-migration");
 after(async () => {
@@ -13,6 +13,8 @@ after(async () => {
 const { getDataSource, repo } = await import("../server/db/data-source.ts");
 const E = await import("../server/db/entities.ts");
 const { BlobHolders1758000064000 } = await import("../server/db/migrations/1758000064000-BlobHolders.ts");
+// 版本快照后来搬进了对象存储（1758000080800）：重跑这个旧迁移前先回到当时的表结构，跑完再搬回去
+const { AssetContentBlobs1758000080800 } = await import("../server/db/migrations/1758000080800-AssetContentBlobs.ts");
 const { storeAssetBytes, readAssetFile } = await import("../server/engine/assets");
 const { addResource, updateResource } = await import("../server/store");
 
@@ -27,12 +29,14 @@ const withRunner = async <T>(fn: (q: import("typeorm").QueryRunner) => Promise<T
 
 test("建表；up 可重复执行；down 后再 up", async () => {
   assert.ok(await withRunner((q) => q.hasTable("blob_holders")));
+  await withRunner((q) => new AssetContentBlobs1758000080800().down(q));
   await withRunner((q) => new BlobHolders1758000064000().up(q));
   await withRunner((q) => new BlobHolders1758000064000().down(q));
   assert.equal(await withRunner((q) => q.hasTable("blob_holders")), false);
   await withRunner((q) => new BlobHolders1758000064000().up(q));
   await withRunner((q) => new BlobHolders1758000064000().up(q));
   assert.ok(await withRunner((q) => q.hasTable("blob_holders")));
+  await withRunner((q) => new AssetContentBlobs1758000080800().up(q));
 });
 
 test("回填：迁移前就有的文件资产（当前与历史版本）迁移后照常可读；坏快照跳过", async () => {
@@ -43,10 +47,16 @@ test("回填：迁移前就有的文件资产（当前与历史版本）迁移�
   const v2 = Buffer.from("第二版");
   const s2 = await storeAssetBytes(ctx, v2);
   await updateResource(ctx, a.id, a.name, { ...a.data, sha: s2, size: v2.byteLength });
-  await insertRow("asset_versions", { id: "ver_bad", assetId: a.id, workspaceId: ctx.workspaceId, version: 99, name: "坏", snapshot: "{不是 JSON", createdAt: 1, createdBy: "u_bh_mig" });
+  await withRunner((q) => new AssetContentBlobs1758000080800().down(q));
+  const pg = getDataSource().options.type === "postgres";
+  const ph = [1, 2, 3, 4, 5, 6, 7, 8].map((i) => (pg ? "$" + i : "?")).join(", ");
+  await withRunner((q) =>
+    q.query(`INSERT INTO "asset_versions" ("id", "assetId", "workspaceId", "version", "name", "snapshot", "createdAt", "createdBy") VALUES (${ph})`, ["ver_bad", a.id, ctx.workspaceId, 99, "坏", "{不是 JSON", 1, "u_bh_mig"]),
+  );
   // 模拟迁移前：持有表是空的
   await withRunner((q) => new BlobHolders1758000064000().down(q));
   await withRunner((q) => new BlobHolders1758000064000().up(q));
+  await withRunner((q) => new AssetContentBlobs1758000080800().up(q));
   const holders = await repo(E.BlobHolders).find({ where: { workspaceId: ctx.workspaceId } });
   assert.deepEqual(new Set(holders.map((h) => h.sha)), new Set([s1, s2]));
   assert.ok(holders.every((h) => h.userId === "u_bh_mig" && typeof h.createdAt === "number"));

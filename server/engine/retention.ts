@@ -10,9 +10,10 @@
 // 多个对象同时跑也安全（删除幂等）；默认每 6 小时一次（带抖动），由 server/index.ts 在就绪后启动。
 import { In, IsNull, LessThan, MoreThan } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { AppTokens, AssetApps, AssetFiles, AssetTemplates, Assets, AssetVersions, AuthSessions, EmailVerifications, Events, Forms, FormVersions, Idempotency, Invites, LandingPages, LandingPageVersions, LpComponents, ModuleMedia, ModuleRevisions, OAuthStates, OntoSyncRuns, RunCommands, Runs, Spans, SystemMeta } from "../db/entities.ts";
+import { AppTokens, AssetApps, AssetFiles, AssetMcps, AssetPages, AssetSkills, AssetTemplates, Assets, AssetVersions, EvalResults, AuthSessions, EmailVerifications, Events, Forms, FormVersions, Idempotency, Invites, LandingPages, LandingPageVersions, LpComponents, ModuleMedia, ModuleRevisions, OAuthStates, OntoSyncRuns, RunCommands, Runs, Spans, SystemMeta } from "../db/entities.ts";
 import { now, type Context } from "../store";
 import { blobMtime, deleteBlob, deleteBlobKey, listBlobs } from "../blobs/store.ts";
+import { PAYLOAD_PREFIX, payloadSha } from "../blobs/payload.ts";
 import { expiredTrash, purgeAsset } from "../assets/repo";
 import { forgetBlob } from "../assets/blobs";
 import { pruneNotifications } from "../assets/notifications";
@@ -117,7 +118,8 @@ const BLOB_GRACE_MS = 7 * DAY;
 /**
  * 文件正文回收：内容寻址存储，资产删了（或更新出新版本后旧版本也删了）正文不会自动删。
  * 引用 = 本空间文件 / 应用 / 团队模板资产（含回收站里的）当前明细与全部历史版本里出现的 sha（应用的发布历史在明细里，每一版的构建产物与源码快照都算引用），
- * 以及官方模块登记在用的图片（module_media）、官方模块存在对象存储里的内容（草稿、版本、修订快照、组件代码）。
+ * 以及官方模块登记在用的图片（module_media）、官方模块存在对象存储里的内容（草稿、版本、修订快照、组件代码）、
+ * 资产版本快照、HTML 资产正文、技能正文、MCP 工具清单，以及超阈值转存的载荷（评测结果等，PAYLOAD_COLUMNS）。
  * 只删最后写入超过 7 天的：先写对象存储、再登记引用，刚写入的可能还没有引用（多节点下也以数据库引用为准）。商店快照（__store__）不在这里管。
  */
 async function collectBlobs(): Promise<number> {
@@ -134,8 +136,10 @@ async function collectBlobs(): Promise<number> {
     }
     if (b.mtimeMs < cutoff) old.set(b.workspaceId, [...(old.get(b.workspaceId) ?? []), b.sha]);
   }
+  // 超阈值转存的载荷引用（事件、评测结果等大表，没有按工作空间的索引）：全表按前缀筛一次，各空间共用
+  const payloads = old.size ? await payloadShas() : new Map<string, Set<string>>();
   for (const [ws, shas] of old) {
-    const referenced = await referencedShas(ws);
+    const referenced = await referencedShas(ws, payloads);
     for (const sha of shas) {
       if (referenced.has(sha)) continue;
       // 删之前再看一次最后写入时间：扫描引用期间可能刚有人存了同样的内容（putBlob 会刷新）
@@ -151,19 +155,31 @@ async function collectBlobs(): Promise<number> {
   return removed;
 }
 
-async function referencedShas(workspaceId: string): Promise<Set<string>> {
+async function referencedShas(workspaceId: string, payloads?: Map<string, Set<string>>): Promise<Set<string>> {
   const out = new Set<string>();
   const add = (text: string | null | undefined) => {
     for (const m of String(text ?? "").match(SHA) ?? []) out.add(m);
   };
-  const assets = await repo(Assets).find({ where: { workspaceId, kind: In(["file", "app", "template"]) }, select: { id: true, kind: true, locatorId: true } });
+  const assets = await repo(Assets).find({ where: { workspaceId, kind: In(["file", "app", "template", "page", "skill", "mcp"]) }, select: { id: true, kind: true, locatorId: true } });
   const locators = (kind: string) => assets.filter((a) => a.kind === kind && a.locatorId).map((a) => a.locatorId!);
-  // 历史版本：本空间全部资产的（文件可能后来变成了页面，旧版本里的 sha 仍然可以回滚、下载——资产终审 I4）
+  // 历史版本：本空间全部资产的（文件可能后来变成了页面，旧版本里的 sha 仍然可以回滚、下载——资产终审 I4）。
+  // 快照本身在对象存储里（snapshotSha），快照里出现的 sha 写入时记在 refs，不用逐份读快照
   for (let skip = 0; ; skip += 500) {
-    const versions = await repo(AssetVersions).find({ where: { workspaceId }, select: { id: true, snapshot: true }, order: { id: "ASC" }, skip, take: 500 });
-    for (const v of versions) add(v.snapshot);
+    const versions = await repo(AssetVersions).find({ where: { workspaceId }, select: { id: true, snapshotSha: true, refs: true }, order: { id: "ASC" }, skip, take: 500 });
+    for (const v of versions) {
+      add(v.snapshotSha);
+      add(v.refs);
+    }
     if (versions.length < 500) break;
   }
+  // HTML 资产正文、技能正文（config 里的 bodySha）、MCP 工具清单（config 里的 toolsSha）
+  const pages = locators("page");
+  for (let i = 0; i < pages.length; i += 500) for (const p of await repo(AssetPages).find({ where: { id: In(pages.slice(i, i + 500)) }, select: { id: true, contentSha: true } })) add(p.contentSha);
+  for (const [kind, entity] of [["skill", AssetSkills], ["mcp", AssetMcps]] as const) {
+    const ids = locators(kind);
+    for (let i = 0; i < ids.length; i += 500) for (const c of await repo(entity).find({ where: { id: In(ids.slice(i, i + 500)) }, select: { id: true, config: true } })) add(c.config);
+  }
+  for (const sha of (payloads ?? (await payloadShas(workspaceId))).get(workspaceId) ?? []) out.add(sha);
   const files = locators("file");
   for (let i = 0; i < files.length; i += 500) for (const f of await repo(AssetFiles).find({ where: { id: In(files.slice(i, i + 500)) }, select: { id: true, sha: true } })) add(f.sha);
   const apps = locators("app");
@@ -206,6 +222,29 @@ const PK_OF = new Map<unknown, string[]>([
   [FormVersions, ["formId", "version"]],
   [LpComponents, ["id"]],
 ]);
+
+/** 单条超过阈值、正文转存进对象存储的载荷列（server/blobs/payload.ts）：库里那一格是 {"$blob":"<sha>",…} */
+const PAYLOAD_COLUMNS: [unknown, string][] = [[EvalResults, "data"]];
+
+/** 载荷引用里的 sha，按工作空间分组（ws 给了就只查这个空间） */
+async function payloadShas(workspaceId?: string): Promise<Map<string, Set<string>>> {
+  const out = new Map<string, Set<string>>();
+  for (const [entity, col] of PAYLOAD_COLUMNS) {
+    const qb = repo(entity as never)
+      .createQueryBuilder("t")
+      .select('"t"."workspaceId"', "ws")
+      .addSelect(`"t"."${col}"`, "v")
+      .where(`"t"."${col}" LIKE :p`, { p: PAYLOAD_PREFIX + "%" });
+    if (workspaceId) qb.andWhere('"t"."workspaceId" = :ws', { ws: workspaceId });
+    for (const r of (await qb.getRawMany()) as { ws: string; v: string }[]) {
+      const sha = payloadSha(r.v);
+      if (!sha) continue;
+      if (!out.has(r.ws)) out.set(r.ws, new Set());
+      out.get(r.ws)!.add(sha);
+    }
+  }
+  return out;
+}
 
 /** 还要用转存文件的导入状态 */
 const LIVE_IMPORT_STATUSES = ["pending_consent", "running", "failed"];

@@ -112,9 +112,9 @@ const termsOf = (q: string) => [...new Set(String(q ?? "").toLowerCase().split(/
 async function bodyTextOf(row: AssetRow): Promise<string> {
   if (!row.locatorId) return "";
   if (row.kind === "page") {
-    const { htmlToText } = await import("./references");
-    const d = await repo(AssetPages).findOne({ where: { id: row.locatorId }, select: { id: true, content: true } });
-    return htmlToText(String(d?.content ?? ""));
+    // 正文在对象存储里；片段取库里留的可搜索文字（正文转成的文字，与 read_reference 看到的一致）
+    const d = await repo(AssetPages).findOne({ where: { id: row.locatorId }, select: { id: true, searchText: true } });
+    return String(d?.searchText ?? "");
   }
   if (row.kind === "message") {
     const d = await repo(AssetMessages).findOne({ where: { id: row.locatorId }, select: { id: true, content: true } });
@@ -244,7 +244,7 @@ export async function searchAssets(
             .createQueryBuilder("d")
             .select(["d.id AS \"id\""])
             .where("d.id IN (:...chunk)", { chunk })
-            .andWhere("LOWER(d.content) LIKE :q ESCAPE '!'", { q: likePattern(t) })
+            .andWhere(`LOWER(d.${kind === "page" ? "searchText" : "content"}) LIKE :q ESCAPE '!'`, { q: likePattern(t) })
             .getRawMany<{ id: string }>();
           for (const r of found) {
             const a = byLocator.get(r.id)!;

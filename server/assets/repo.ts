@@ -31,6 +31,7 @@ import {
   Memberships,
   Users,
   type AssetRow,
+  type AssetVersionRow,
 } from "../db/entities.ts";
 import { invalidateWorkspaceSecrets } from "../redact.ts";
 import { decrypt, encrypt, fail, now, transaction, type Context } from "../store";
@@ -108,28 +109,69 @@ export function metaOf(row: AssetRow): AssetMeta {
 
 /**
  * 明细里放对象存储的大字段（设计 §11，server/blobs/store.ts）：写入前把正文存进对象存储、明细只留 …Sha / …Size；读出时按 sha 取回
- * （有进程内缓存），codecs 照旧看到正文。
+ * （有进程内缓存），codecs 照旧看到正文。nullable 的字段为 null 时 sha / 大小也是 null。
  */
-const BLOB_FIELDS: Partial<Record<AssetKind, string[]>> = { lp_component: ["html", "css", "js"] };
+const BLOB_FIELDS: Partial<Record<AssetKind, { col: string; nullable?: boolean }[]>> = {
+  lp_component: [{ col: "html" }, { col: "css" }, { col: "js" }],
+  page: [{ col: "content" }],
+};
+/** 配置 JSON（明细的 config 列）里放对象存储的字段：技能正文（SKILL.md 正文）、MCP 工具清单；其余配置留库。config 里改存 <字段>Sha / <字段>Size */
+const CONFIG_BLOB_FIELD: Partial<Record<AssetKind, { key: string; json: boolean }>> = { skill: { key: "body", json: false }, mcp: { key: "tools", json: true } };
+/** HTML 资产在库里留的可搜索文字（正文转文字后截到这么多字） */
+const PAGE_SEARCH_TEXT_MAX = 32_000;
 
 async function offloadDetail(workspaceId: string, kind: AssetKind, detail: Record<string, unknown> | null): Promise<Record<string, unknown> | null> {
-  const fields = BLOB_FIELDS[kind];
-  if (!fields || !detail) return detail;
+  if (!detail) return detail;
   const out = { ...detail };
-  for (const f of fields) {
-    const ref = await putBlob(workspaceId, String(out[f] ?? ""));
-    delete out[f];
-    out[`${f}Sha`] = ref.sha;
-    out[`${f}Size`] = ref.size;
+  for (const { col, nullable } of BLOB_FIELDS[kind] ?? []) {
+    const v = out[col];
+    delete out[col];
+    if (nullable && v == null) {
+      out[`${col}Sha`] = null;
+      out[`${col}Size`] = null;
+      continue;
+    }
+    const ref = await putBlob(workspaceId, String(v ?? ""));
+    out[`${col}Sha`] = ref.sha;
+    out[`${col}Size`] = ref.size;
+  }
+  if (kind === "page") {
+    const { htmlToText } = await import("../engine/references.ts");
+    out.searchText = htmlToText(String(detail.content ?? "")).slice(0, PAGE_SEARCH_TEXT_MAX);
+  }
+  const cf = CONFIG_BLOB_FIELD[kind];
+  if (cf && typeof out.config === "string") {
+    const cfg = (safeParse(out.config) || {}) as Record<string, unknown>;
+    if (cfg[cf.key] !== undefined) {
+      const ref = await putBlob(workspaceId, cf.json ? JSON.stringify(cfg[cf.key]) : String(cfg[cf.key] ?? ""));
+      delete cfg[cf.key];
+      out.config = JSON.stringify({ ...cfg, [`${cf.key}Sha`]: ref.sha, [`${cf.key}Size`]: ref.size });
+    }
   }
   return out;
 }
 
-async function hydrateDetail(kind: AssetKind, row: any): Promise<any> {
+/** 按 sha 取回明细里放在对象存储的字段（只处理查询里选了 …Sha 的；没选的保持原样）。其他模块直接读明细表时也用它 */
+export async function hydrateDetailRow(kind: AssetKind, workspaceId: string, row: any): Promise<any> {
+  if (!row) return row;
   const fields = BLOB_FIELDS[kind];
-  if (!fields || !row) return row;
+  const cf = CONFIG_BLOB_FIELD[kind];
+  if (!fields && !cf) return row;
   const out = { ...row };
-  for (const f of fields) out[f] = row[`${f}Sha`] ? await getBlobText(row.workspaceId, row[`${f}Sha`]) : "";
+  for (const { col, nullable } of fields ?? []) {
+    if (!(`${col}Sha` in row)) continue;
+    const sha = row[`${col}Sha`];
+    out[col] = sha ? await getBlobText(workspaceId, sha) : nullable ? null : "";
+  }
+  if (cf && typeof row.config === "string" && row.config.includes(`"${cf.key}Sha"`)) {
+    const cfg = (safeParse(row.config) || {}) as Record<string, unknown>;
+    const sha = cfg[`${cf.key}Sha`];
+    if (typeof sha === "string" && sha) {
+      const text = await getBlobText(workspaceId, sha);
+      const { [`${cf.key}Sha`]: _s, [`${cf.key}Size`]: _n, ...rest } = cfg;
+      out.config = JSON.stringify({ ...rest, [cf.key]: cf.json ? JSON.parse(text) : text });
+    }
+  }
   return out;
 }
 
@@ -137,7 +179,7 @@ async function readDetail(kind: AssetKind, row: AssetRow): Promise<any> {
   const r = detailRepo(kind);
   if (!r || !row.locatorId) return kind === "conversation" ? { sessionId: row.locatorId, ...(safeParse(row.summary)) } : {};
   const d = await r.findOneBy({ id: row.locatorId });
-  return decodeDetail(kind, await hydrateDetail(kind, d), row);
+  return decodeDetail(kind, await hydrateDetailRow(kind, row.workspaceId, d), row);
 }
 const safeParse = (s: string) => {
   try {
@@ -251,7 +293,7 @@ async function readDetails(rows: AssetRow[], o: { pageContent: boolean }): Promi
       const select = kind === "page" && !o.pageContent ? { id: true, agentId: true, sessionId: true } : undefined;
       for (const d of await r.find({ where: { id: In(ids) }, ...(select ? { select: select as never } : {}) })) found.set((d as { id: string }).id, d);
     }
-    for (const row of list) out.set(row.id, decodeDetail(kind, row.locatorId ? await hydrateDetail(kind, found.get(row.locatorId)) : null, row));
+    for (const row of list) out.set(row.id, decodeDetail(kind, row.locatorId ? await hydrateDetailRow(kind, row.workspaceId, found.get(row.locatorId)) : null, row));
   }
   return out;
 }
@@ -386,7 +428,7 @@ async function archive(ctx: Context, old: LoadedAsset): Promise<number> {
     workspaceId: ctx.workspaceId,
     version: next,
     name: old.name,
-    snapshot: JSON.stringify({ kind: old.kind, data: old.data }),
+    ...(await storeSnapshot(ctx.workspaceId, JSON.stringify({ kind: old.kind, data: old.data }))),
     createdAt: now(),
     createdBy: ctx.userId || "api-key",
   });
@@ -394,20 +436,31 @@ async function archive(ctx: Context, old: LoadedAsset): Promise<number> {
   return next;
 }
 
+/** 版本快照存进对象存储（迁移 1758000080800）：返回明细列（sha、大小、快照里出现的 sha） */
+export async function storeSnapshot(workspaceId: string, snapshot: string): Promise<{ snapshotSha: string; snapshotSize: number; refs: string }> {
+  const ref = await putBlob(workspaceId, snapshot);
+  return { snapshotSha: ref.sha, snapshotSize: ref.size, refs: [...new Set(snapshot.match(/[a-f0-9]{64}/g) ?? [])].join(" ") };
+}
+
+/** 读一个版本快照（JSON 文本） */
+export const snapshotText = (r: Pick<AssetVersionRow, "workspaceId" | "snapshotSha">): Promise<string> => getBlobText(r.workspaceId, r.snapshotSha);
+
 export async function assetVersions(ctx: Context, id: string) {
   await getAsset(ctx, id, { withData: false });
   const rows = await repo(AssetVersions).find({ where: { assetId: id, workspaceId: ctx.workspaceId }, order: { version: "DESC" } });
-  return rows.map((r) => {
-    const snap = safeParse(r.snapshot);
-    return { id: r.id, version: r.version, name: r.name, data: snap.data ?? {}, kind: snap.kind, createdAt: r.createdAt, createdBy: r.createdBy };
-  });
+  const out = [];
+  for (const r of rows) {
+    const snap = safeParse(await snapshotText(r)) || {};
+    out.push({ id: r.id, version: r.version, name: r.name, data: snap.data ?? {}, kind: snap.kind, createdAt: r.createdAt, createdBy: r.createdBy });
+  }
+  return out;
 }
 
 /** 某个版本的快照（回滚用；调用方负责重新校验 data） */
 export async function assetVersion(ctx: Context, id: string, version: number) {
   const row = await repo(AssetVersions).findOneBy({ assetId: id, workspaceId: ctx.workspaceId, version });
   if (!row) fail(404, "找不到这个版本");
-  const snap = safeParse(row!.snapshot);
+  const snap = safeParse(await snapshotText(row!)) || {};
   return { name: row!.name, kind: snap.kind as AssetKind, data: snap.data ?? {} };
 }
 

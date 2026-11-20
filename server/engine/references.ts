@@ -531,7 +531,7 @@ export async function searchScope(ctx: Context, sessionId: string, query: string
             .createQueryBuilder("d")
             .select(["d.id AS \"id\""])
             .where("d.id IN (:...chunk)", { chunk })
-            .andWhere("LOWER(d.content) LIKE :q ESCAPE '!'", { q: likePattern(t) })
+            .andWhere(`LOWER(d.${kind === "page" ? "searchText" : "content"}) LIKE :q ESCAPE '!'`, { q: likePattern(t) })
             .getRawMany<{ id: string }>();
           for (const r of found) hit(byLocator.get(r.id)!, "正文", 1);
         }

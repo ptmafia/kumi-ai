@@ -49,7 +49,8 @@ export type SessionReadRow = { userId: string; sessionId: string; workspaceId: s
 export type NotificationRow = { id: string; workspaceId: string; userId: string; kind: string; actorId: string; assetId: string | null; data: string; createdAt: number; readAt: number | null };
 /** 配置类明细（agent / skill / tool / mcp / provider / memory）：config JSON + 加密密钥 */
 export type ConfigDetailRow = { id: string; config: string; secret: string | null };
-export type PageDetailRow = { id: string; content: string; agentId: string; sessionId: string };
+/** HTML 资产：正文在对象存储里（server/blobs/store.ts，迁移 1758000080800）；searchText 是正文转成的文字（截到 32k 字，库里按词搜索用） */
+export type PageDetailRow = { id: string; contentSha: string; contentSize: number; searchText: string; agentId: string; sessionId: string };
 export type FileDetailRow = { id: string; fileName: string; mimeType: string; size: number; sha: string; entries: string | null; agentId: string; sessionId: string; /** 图片资产的附加属性 JSON（shared/images.ts ImageMeta；迁移 1758000080600）；不是图片为 null */ image?: string | null };
 export type AppDetailRow = { id: string; nameKey: string; scriptName: string; data: string };
 export type MessageDetailRow = { id: string; content: string; sessionId: string; entryId: string; agentId: string; card?: string | null };
@@ -334,7 +335,8 @@ export type OAuthStateRow = { state: string; workspaceId: string; resourceId: st
 /** 系统集成的每个人凭据（credentialScope=user）：一人一份，secret 是加密后的凭据信封（server/integrations/schema.ts CredentialEnvelope） */
 export type IntegrationCredentialRow = { integrationId: string; userId: string; workspaceId: string; secret: string; updatedAt: number };
 export type AuditRow = { seq: number; id: string; workspaceId: string; userId: string; action: string; target: string; detail: string; createdAt: number };
-export type AssetVersionRow = { id: string; assetId: string; workspaceId: string; version: number; name: string; snapshot: string; createdAt: number; createdBy: string };
+/** 快照在对象存储里（迁移 1758000080800）；refs 是快照里出现的 sha（空格分隔，保留期回收按它算引用，不用逐份读快照） */
+export type AssetVersionRow = { id: string; assetId: string; workspaceId: string; version: number; name: string; snapshotSha: string; snapshotSize: number; refs: string; createdAt: number; createdBy: string };
 /** 文件正文的持有人（迁移 1758000064000-BlobHolders）：谁真的把这份内容存进过本空间的文件存储（storeAssetBytes）。
  * 登记 / 改写文件资产时新出现的 sha 必须是写入者持有的；读文件时这一版的作者里要有持有人（产品稳定性审查 C1） */
 export type BlobHolderRow = { workspaceId: string; sha: string; userId: string; createdAt: number };
@@ -837,7 +839,14 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
   });
   AssetPages = new EntitySchema<PageDetailRow>({
     name: "asset_pages",
-    columns: { id: key({ primary: true, length: 64 }), content: text({ nullable: false }), agentId: key({ nullable: false, length: 64 }), sessionId: key({ nullable: false, length: 64 }) },
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      contentSha: key({ length: 64, default: "" }),
+      contentSize: int({ nullable: false, default: 0 }),
+      searchText: text({ nullable: false, default: "" }),
+      agentId: key({ nullable: false, length: 64 }),
+      sessionId: key({ nullable: false, length: 64 }),
+    },
   });
   AssetFiles = new EntitySchema<FileDetailRow>({
     name: "asset_files",
@@ -1843,7 +1852,9 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       workspaceId: key({ nullable: false, length: 64 }),
       version: int({ nullable: false }),
       name: text({ nullable: false }),
-      snapshot: text({ nullable: false }),
+      snapshotSha: key({ length: 64, default: "" }),
+      snapshotSize: int({ nullable: false, default: 0 }),
+      refs: text({ nullable: false, default: "" }),
       createdAt: ms({ nullable: false }),
       createdBy: key({ nullable: false, length: 64 }),
     },

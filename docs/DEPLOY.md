@@ -10,6 +10,8 @@
 | **生产（推荐）** | PostgreSQL（`DATABASE_URL`）+ 每个实例稳定的 `INSTANCE_ID` | ≥ 2 | 滚动发布，**零停机**：在途运行在旧实例上跑完，跑不完的挂起、由别的实例接着跑，新请求进新实例 |
 | 单机 | sqlite（默认） | 1 | 重启期间不可用；在途运行最多等 `DRAIN_TIMEOUT_MS`，没跑完的挂起，新进程起来后接着跑 |
 
+多节点（≥ 2 个实例）**不需要共享磁盘卷**：字节与大内容在对象存储（`BLOB_STORE=s3`），正确性状态、限流计数、任务都在数据库，进程内缓存经跨节点失效通道一起清。同一个镜像还可以按角色拆开部署（`KUMI_ROLES`），见第 3 节「多节点与按角色部署」。
+
 数据库只支持 sqlite 与 PostgreSQL，由 `DATABASE_URL` 的协议决定（`server/db/config.ts`）：不配是 `DATA_DIR/kumi.sqlite`，`file:…` 是指定的 sqlite 文件，`postgres://` / `postgresql://` 是 PostgreSQL；认不出的协议启动报错，不会回退到 sqlite。会话正文也在数据库里（`session_meta` / `session_commits`，每个会话一个提交日志）。sqlite 只能跑一个实例：不要在同一个 `DATA_DIR` 上同时起两个进程。生产环境不是多实例形态时启动日志会警告。
 
 ## 2. 镜像
@@ -70,7 +72,7 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 | `COOKIE_SECURE` | 生产且 `KUMI_PUBLIC_URL` 是 https 时为 true | 会话 Cookie 加 Secure 并用 `__Host-` 前缀；生产显式设 `false` 会告警 |
 | `ALLOW_SIGNUP` | false | 首个账号之后是否允许自助注册（不开时成员只能经邀请加入） |
 | `ALLOW_PRIVATE_INTEGRATIONS` / `PRIVATE_INTEGRATION_HOSTS` | false / — | 允许系统集成、MCP、执行服务访问本机 / 内网地址，以及允许的主机（逗号分隔）。只给本地开发 |
-| `TRUST_PROXY` | 0 | 前面有几层可信代理；按 `X-Forwarded-For` 取真实客户端 IP（登录限流、公开分享链接限流用）。在负载均衡后面必须设，否则所有人共享一个限流额度 |
+| `TRUST_PROXY` | 0 | 前面有几层可信代理；按 `X-Forwarded-For` 取真实客户端 IP（登录限流、公开分享链接限流、表单匿名提交与落地页信标限流用）。在负载均衡后面必须设，否则所有人共享一个限流额度 |
 | `LOG_FORMAT` / `LOG_LEVEL` | 生产 `json` / `info` | JSON 一行一条，带 `reqId`；密钥自动脱敏 |
 | `METRICS_TOKEN` | — | 设置后开放 `GET /api/metrics`（Prometheus，`Authorization: Bearer <METRICS_TOKEN>`） |
 | `MIGRATE_ON_START` | true | 多实例设 `false`，迁移由发布流程单独执行（见第 5 节） |
@@ -259,7 +261,7 @@ Kumi 只用 Stripe Checkout（收卡）与 Customer Portal（换卡、看 Stripe
 
 ### 定时任务（多实例）
 
-自动规则的检查、本体的每日任务（检查变化、整理改进建议、补基准题、自动规则到期提醒）、变更前后对比、自动规则的每日汇总邮件、按时间的自动化、首页「今天」、后台记忆整理、计费的每小时检查跑在通用定时任务上（`server/engine/scheduler.ts`，表 `scheduled_jobs`，各模块用 `registerJobKind` 登记）。**每个实例都启动定时任务，不用指定「主实例」**：
+自动规则的检查、本体的每日任务（检查变化、整理改进建议、补基准题、自动规则到期提醒）、变更前后对比、自动规则的每日汇总邮件、按时间的自动化、首页「今天」、后台记忆整理、计费的每小时检查、落地页每日数据写进本体（`lp_daily`）、重计算任务（`heavy`）跑在通用定时任务上（`server/engine/scheduler.ts`，表 `scheduled_jobs`，各模块用 `registerJobKind` 登记）。**每个有 worker 角色的实例（缺省 `all` 就是每个实例）都启动定时任务，不用指定「主实例」**：
 
 - 认领是条件更新（`status = 'idle' AND nextRunAt <= now` 才改成 `running` 并写上实例 id），同一个任务同一时刻只会有一个实例在跑；
 - 跑的时候写心跳；实例崩溃 / 被杀后心跳过期（`SCHEDULER_STALE_MS`），别的实例把它放回再跑；连续中断或出错 3 次推迟 1 小时并记 `lastError`；
@@ -270,6 +272,55 @@ Kumi 只用 Stripe Checkout（收卡）与 Customer Portal（换卡、看 Stripe
 |---|---|---|
 | `SCHEDULER_CONCURRENCY` | 4 | 每个实例同时跑几个定时任务 |
 | `SCHEDULER_STALE_MS` | 180000 | 多久没心跳视为实例失联 |
+| `LP_DAILY_SYNC_DELAY_MS` | 30000 | 落地页信标之后多久把这一天的数据写进本体（同一页面同一天在这段时间里只写一次；记在 `scheduled_jobs`，节点重启不丢） |
+
+### 多节点与按角色部署
+
+多节点的前提（`server/cluster/*`，设计 docs/superpowers/specs/2026-11-19-plan-and-assets-design.md §13）：
+
+- **不需要共享卷**：每个节点的 `DATA_DIR` 可以是本机临时盘。文件、图片、模块内容、本体定义等都在对象存储（上一节）；会话正文、任务、限流计数在数据库。
+- **限流跨节点共享**：表单匿名提交、落地页信标、Kumi MCP 服务端的限流计数在表 `rate_windows`（固定窗口，一条 upsert 计数），N 个节点合计受同一个上限约束。登录、API Key 等其余限流仍按节点各算。
+- **缓存跨节点失效**：托管页、信标的埋点白名单与时区、广告落地页匹配、本体实时取数的进程内缓存只做加速；发布 / 下线 / 改地址 / 进回收站、改时区、写动作前后经 PostgreSQL 的 `LISTEN/NOTIFY`（频道 `kumi_invalidate`）通知所有节点立即清，另有短 TTL 兜底。每个节点为此占一条到数据库的长连接（直连 PostgreSQL；PgBouncer 事务池模式不支持 `LISTEN`，这条连接要绕过连接池），断线自动重连、重连后清一遍本节点缓存。
+- **后台写入可恢复**：落地页每日数据写进本体是一条定时任务（`lp_daily`），表单答卷补写进本体的进度记在 `forms.ontoSweep`，节点重启、被杀都不丢、不重复扫。
+
+**多节点模式**（`KUMI_MULTI_NODE=1`，或 `KUMI_ROLES` 不是 `all`）启动时校验，缺了任何一项都**拒绝启动**并说明原因（`server/cluster/roles.ts`）：
+
+| 必须 | 原因 |
+|---|---|
+| `DATABASE_URL=postgres://…` | sqlite 只能单机 |
+| `BLOB_STORE=s3` + `BLOB_S3_*` | `fs` 写在本机 `DATA_DIR`，别的节点读不到 |
+| `KUMI_ENCRYPTION_KEY` | 缺省的密钥文件在本机 `DATA_DIR`，各节点会各生成一把，存下的凭据互相解不开 |
+| `INSTANCE_ID`（每个节点唯一、重启不变） | 缺省值存在本机 `DATA_DIR` |
+
+**按角色部署**：同一个镜像，`KUMI_ROLES`（逗号分隔，缺省 `all`）决定节点做什么，节点只挂自己角色的路由、监听与后台循环。不拆成独立服务：各角色之间不互相调用，只靠同一个数据库与对象存储协作。
+
+| 角色 | 处理的路径 | 跑的后台循环 |
+|---|---|---|
+| `web` | 界面与登录用户的接口：`/api/*`（`/api/public/*` 除外）、`/mcp`、`/oauth/*`、`/.well-known/*`、事件流（SSE）、前端页面 | 无（只有实例心跳与缓存失效监听）。Agent 运行一律排进队列（`runs.status = queued`），经失效通道叫醒 worker 马上开始；事件流照常从数据库跟随，确认、插话、停止跨节点照常 |
+| `worker` | 不对外（只有 `/api/livez`、`/api/readyz`、`/api/metrics`） | Agent 运行（运行队列、启动接管、失联运行回收）、定时任务、评估、保留期清理、搭建模式空闲退出、老会话迁移、重计算任务 |
+| `public` | 匿名公开端：`/f/*`（表单填写页）、`/s/*`（Kumi 托管的落地页）、`/api/public/forms/*`（匿名提交）、`/api/public/landing-pages/*`（信标） | 无 |
+
+- 缺省 `all` = 三种都做，和不分角色时完全一样。节点收到不属于自己角色的路径回 404（`code: not_on_this_node`），说明负载均衡分流配错了。
+- **重计算任务**（`server/cluster/heavy.ts`）：落地页编译（保存检查、存版本、发布）与服务端图片转 WebP 在 worker 上做。有 worker 角色的节点就地算（没有额外开销）；没有的节点把任务写进 `scheduled_jobs`（种类 `heavy`）并通知 worker，等结果回来（`HEAVY_WAIT_MS`，缺省 120000；一个 worker 都没有时到点报错）。入参与结果超过 64 KB 的走对象存储。
+- 健康检查三种角色都有；`readyz` 照常检查前端产物在不在（镜像里都有）。
+
+负载均衡按路径分流到不同节点组即可分开扩容（公开流量以后也可以整体放到边缘）。示例（nginx）：
+
+```nginx
+upstream kumi_web    { server web-1:3008; server web-2:3008; }
+upstream kumi_public { server public-1:3008; server public-2:3008; }
+
+server {
+  # 匿名公开端：表单填写页、托管落地页、匿名提交与信标
+  location ~ ^/(f|s)/            { proxy_pass http://kumi_public; }
+  location ^~ /api/public/       { proxy_pass http://kumi_public; }
+  # 其余（界面、接口、MCP、OAuth、事件流）
+  location /                     { proxy_pass http://kumi_web; proxy_buffering off; proxy_read_timeout 1h; }
+}
+# worker 节点不接流量（只给探针用）：KUMI_ROLES=worker
+```
+
+什么时候拆：某类负载开始影响其他负载时（公开流量被刷、Agent 运行拖慢接口），只改部署配置（`KUMI_ROLES` 与分流规则），不改代码。小规模可以先 `web,public` + `worker` 两组。
 
 ### 其他调优项
 

@@ -1025,7 +1025,7 @@ P1 设计 §12.1。代码：`shared/ontology/gaps.ts`（类型、门槛常量、
 单实例是默认形态（sqlite、一个进程）。sqlite 只支持一个实例：不要在同一个 `DATA_DIR` 上同时起两个进程。要横向扩展成多个应用实例共用一个数据库，需要同时满足：
 
 1. `DATABASE_URL` 指向 PostgreSQL；
-2. 每个**进程**显式设置唯一且重启后不变的 `INSTANCE_ID`（例如 StatefulSet 序号；不设时缺省值持久化在 `DATA_DIR/.instance-id`，共享卷时所有实例会共用一个 id，所以生产多实例不设会拒绝启动）。同一个 id 的两个进程会互相把对方的在途运行当成遗留、争同一批租约：心跳顺带检查本 id 名下、本进程不认识的运行心跳或租约是否还在前进，是就计 `kumi_instance_id_conflicts_total` 并告警一次；新进程也不会抢另一个活进程的东西（见下表「启动收尾」；会话租约同实例号但在本进程启动之后才续上的拿不到；评估遗留条目确认没有同 id 活进程后才接）；`DATA_DIR` 挂同一个共享卷（技能包文件、文件资产、附件与加密主密钥在那里）；
+2. 每个**进程**显式设置唯一且重启后不变的 `INSTANCE_ID`（例如 StatefulSet 序号；不设时缺省值持久化在 `DATA_DIR/.instance-id`，共享卷时所有实例会共用一个 id，所以生产多实例不设会拒绝启动）。同一个 id 的两个进程会互相把对方的在途运行当成遗留、争同一批租约：心跳顺带检查本 id 名下、本进程不认识的运行心跳或租约是否还在前进，是就计 `kumi_instance_id_conflicts_total` 并告警一次；新进程也不会抢另一个活进程的东西（见下表「启动收尾」；会话租约同实例号但在本进程启动之后才续上的拿不到；评估遗留条目确认没有同 id 活进程后才接）。多节点（`KUMI_MULTI_NODE=1` 或按角色部署 `KUMI_ROLES`）**不需要共享 `DATA_DIR` 卷**：字节与大内容放对象存储（`BLOB_STORE=s3`），主密钥由 `KUMI_ENCRYPTION_KEY` 注入，启动时校验，缺了拒绝启动（[DEPLOY.md](DEPLOY.md)「多节点与按角色部署」）；
 3. 执行服务（若启用沙箱工具）对所有实例可达。
 
 各实例之间靠数据库协调：
@@ -1041,9 +1041,12 @@ P1 设计 §12.1。代码：`shared/ontology/gaps.ts`（类型、门槛常量、
 | 插话 / 停止 / 取消排队 | 非驱动实例写 `run_commands`，驱动实例每 `COMMAND_POLL_MS`（默认 500ms）认领执行；API 最多等 `COMMAND_WAIT_MS`（默认 2s），否则返回 `queued:true`（`server/engine/commands.ts`） |
 | 读会话 | 任何实例都能读：只读打开提交日志，不拿租约 |
 | SSE 事件流 | 事件是 `events` 表的行，任一实例都能按序号回放 |
-| 定时任务 | `scheduled_jobs` 条件更新认领（见「定时任务」） |
+| 定时任务 | `scheduled_jobs` 条件更新认领（见「定时任务」）；落地页每日数据写本体（`lp_daily`）、重计算任务（`heavy`）也在这里，节点重启不丢 |
+| 匿名公开端与 MCP 服务端的限流 | `rate_windows` 共享计数（`server/cluster/ratelimit.ts`），所有节点合计受同一个上限约束 |
+| 进程内缓存 | 只做加速；托管页、信标白名单与时区、广告匹配、本体实时取数经 pg `LISTEN/NOTIFY` 跨节点失效（`server/cluster/invalidate.ts`），另有短 TTL 兜底 |
+| 按角色部署 | `KUMI_ROLES`（web / worker / public，缺省 all，`server/cluster/roles.ts`）：节点只挂自己角色的路由与后台循环；没有 worker 角色的节点把 Agent 运行排进队列、把落地页编译与图片转换交给 worker（`server/cluster/heavy.ts`） |
 
-仍按实例计、不跨实例汇总的：并发上限 `MAX_CONCURRENT_RUNS` / `MAX_RUNS_PER_WORKSPACE`、宿主里开着的会话数（`SESSION_MAX_OPEN`）、进程内的限流 / 失败计数表（API Key、登录、改密码、应用调用、Kumi MCP 服务端；统一用 `server/rate-window.ts` 的 `ExpiringMap`：取时过期即删、每分钟清扫、每张表最多 10 万条）。这些是容量与防护参数，按实例数折算即可。多实例（设了 `INSTANCE_ID`）下运行结束、会话空闲就关掉并释放租约（一次性写入也是用完就释放），下一条消息分到哪个实例都能接着跑（还在跑后台子 Agent 的会话除外，见 [known-limitations.md](known-limitations.md)）。单实例保留开着的会话，空闲 `SESSION_IDLE_MS` 后关。
+仍按实例计、不跨实例汇总的：并发上限 `MAX_CONCURRENT_RUNS` / `MAX_RUNS_PER_WORKSPACE`、宿主里开着的会话数（`SESSION_MAX_OPEN`）、进程内的限流 / 失败计数表（API Key、登录、改密码、应用调用；统一用 `server/rate-window.ts` 的 `ExpiringMap`：取时过期即删、每分钟清扫、每张表最多 10 万条）。这些是容量与防护参数，按实例数折算即可。多实例（设了 `INSTANCE_ID`）下运行结束、会话空闲就关掉并释放租约（一次性写入也是用完就释放），下一条消息分到哪个实例都能接着跑（还在跑后台子 Agent 的会话除外，见 [known-limitations.md](known-limitations.md)）。单实例保留开着的会话，空闲 `SESSION_IDLE_MS` 后关。
 
 发布时可以滚动、零停机（完整手册见 [DEPLOY.md](DEPLOY.md)）：新实例启动收尾不会碰旧实例正在驱动的运行；旧实例收到 SIGTERM 后先把 `/api/readyz` 变成 503、不再接新运行：
 

@@ -121,6 +121,7 @@ esbuild 打包，glob 在打包后找不到迁移文件）。`synchronize` 在�
 - `1758000080700-ModuleContentBlobs`：官方模块的大内容搬进对象存储（`server/blobs/store.ts`，[DEPLOY.md](DEPLOY.md)「对象存储」）——`landing_pages.draft`、`landing_page_versions.source` / `compiled`、`module_revisions.snapshot`、`forms.draft`、`form_versions.def`、`lp_components.html` / `css` / `js` 各换成 `…Sha`（内容的 sha256）+ `…Size`（字节数）；逐批把旧列内容存进对象存储并回填，核对没有漏填、每个 sha 都在存储里之后才删旧列。可重复执行；`down` 把内容从对象存储写回旧列。
 - `1758000080800-AssetContentBlobs`：其余资产的大字段搬进对象存储——`asset_pages.content` 换成 `contentSha` / `contentSize`，另加 `searchText`（正文转成的文字，截到 32k 字；资产库搜索、`search_assets` / `search_references` 按词比对它）；`asset_versions.snapshot` 换成 `snapshotSha` / `snapshotSize`，另加 `refs`（快照里出现的 sha，空格分隔；保留期回收按它算引用，不用逐份读快照）；`asset_skills.config` 里的 `body`（SKILL.md 正文）换成 `bodySha` / `bodySize`，`asset_mcps.config` 里的 `tools`（工具清单）换成 `toolsSha` / `toolsSize`（资产层读写时透明换算，对外的 `data` 不变）；`eval_results.data` 单条超过 64 KB 的换成引用 `{"$blob":"<sha>","$size":…,…顶层短字段}`（`server/blobs/payload.ts`，读的地方透明还原）。页面、技能、MCP 的明细没有 `workspaceId`，按 `assets.locatorId` 找工作空间。可重复执行；`down` 写回。
 - `1758000080900-CoreContentBlobs`：核心路径的大内容搬进对象存储——`asset_ontologies.draft` / `published` 换成 `draftSha` / `draftSize`、`publishedSha` / `publishedSize`（`draftHash` / `publishedHash` 不变），`onto_versions.definition` 换成 `definitionSha` / `definitionSize`；对话引擎的 `events.data`、`session_commits.writes`、`actions.result`、旧表 `messages.content` / `data` 单条超过 64 KB 的换成引用 `{"$blob":"<sha>","$size":…,…顶层短字段}`（摘要里留着 `id`、`role`、`type` 之类，按字段查库照常），不超的不动。写入处（`emit`、会话提交、工具结果落 `actions`）同一规则，对象存储暂时写不进去时照旧整条存库；读的地方（事件流、会话回放 / 恢复、运行详情、迁移旧会话等）透明还原。可重复执行；`down` 写回。
+- `1758000081000-ClusterState`：多节点就绪（Task 3C）——新表 `rate_windows`（跨节点共享的限流窗口，`server/cluster/ratelimit.ts`），`forms` 加 `ontoSweep`（答卷补写进本体的进度，原来记在进程内）。可重复执行。
 
 **评估**
 
@@ -235,6 +236,10 @@ sqlite 只能一个进程（单连接）。pg 下可以多个应用实例连同�
   `session_owners` 的租约决定：每次提交在同一个事务里按 `(sessionId, ownerInstance, epoch)` 条件更新租约行，
   影响 0 行就拒绝（fencing），被接管的旧所有者的提交一律被拒；释放只把 `leaseUntil` 清零、不删行，`epoch` 永不回退。
   主键本身也是一道闸，落后的写入撞主键失败、不会破坏日志。
+- **跨节点共享的限流**：表单匿名提交、落地页信标、Kumi MCP 服务端的计数在 `rate_windows`（`server/cluster/ratelimit.ts`）：
+  一个键一行（`id` = 键，`n` = 窗口内次数，`resetAt` = 窗口结束），`INSERT … ON CONFLICT DO UPDATE … RETURNING` 一条语句开窗或 +1，
+  并发安全；过期行由各节点顺手删（按 `idx_rate_windows_reset`）。
+- **跨节点缓存失效**：pg 的 `LISTEN/NOTIFY`（频道 `kumi_invalidate`，`server/cluster/invalidate.ts`），每个节点一条单独的长连接；事务里发起的通知排在事务落定之后。
 - **仍按实例计的**：进程内的运行表 `harnessRuns`（每个实例的运行名额）、按 API Key 限流与登录失败计数（`server/auth.ts`）。
 - **没有目录锁**：sqlite 不要在同一个 `DATA_DIR` 上起两个进程；pg 多实例靠 `INSTANCE_ID` 区分实例
   （不设时缺省值存在 `DATA_DIR/.instance-id`，共享卷时会撞，生产多实例必须设）。
@@ -331,7 +336,8 @@ npm run test:all  # 依次跑完上面两条
 
 | 表 | 内容 | 唯一索引 | 其他索引 |
 |---|---|---|---|
-| `scheduled_jobs` | 通用定时任务（`server/engine/scheduler.ts`）：`kind`（`ontology_rules` / `ontology_daily` / `ontology_mail_digest` / `ontology_compare` / `automation`（`key` = 自动化 id，`payload.slot` = 应到时间））、`key`、`nextRunAt`、`status`（idle / running）、认领的 `instanceId` 与心跳、`attempts`、`lastError`、`payload`。`kind = 'quota'`、`status = 'counter'` 的行是按天的额度计数（`attempts` 当计数，`key` = `<名字>@<UTC 日期>`，例如 `rule_checks@…`、`rule_agent:<规则 id>@…`、`automation_runs@…`），不会被认领，两天后清掉 | `uq_scheduled_jobs_key (workspaceId, kind, key)` | `idx_scheduled_jobs_claim (status, nextRunAt)`：全局认领，不以 `workspaceId` 开头 |
+| `scheduled_jobs` | 通用定时任务（`server/engine/scheduler.ts`）：`kind`（`ontology_rules` / `ontology_daily` / `ontology_mail_digest` / `ontology_compare` / `automation`（`key` = 自动化 id，`payload.slot` = 应到时间）、`lp_daily`（落地页每日数据写进本体，`key` = `<页面 id>:<日期>`）、`heavy`（重计算任务，`key` = 随机 id，`payload` 带入参与结果，超过 64 KB 的转存对象存储））、`key`、`nextRunAt`、`status`（idle / running）、认领的 `instanceId` 与心跳、`attempts`、`lastError`、`payload`。`kind = 'quota'`、`status = 'counter'` 的行是按天的额度计数（`attempts` 当计数，`key` = `<名字>@<UTC 日期>`，例如 `rule_checks@…`、`rule_agent:<规则 id>@…`、`automation_runs@…`），不会被认领，两天后清掉 | `uq_scheduled_jobs_key (workspaceId, kind, key)` | `idx_scheduled_jobs_claim (status, nextRunAt)`：全局认领，不以 `workspaceId` 开头 |
+| `rate_windows` | 跨节点共享的限流窗口（迁移 `1758000081000-ClusterState`，`server/cluster/ratelimit.ts`）：`id` = 键（`form:…` / `lp:…` / `mcp:…`，里面是 IP、表单码、页面、授权 id）、`n`（窗口内次数）、`resetAt`（窗口结束，毫秒）。不属于任何工作空间，过期行顺手删 | `id` | `idx_rate_windows_reset (resetAt)` |
 | `onto_owners` | 平台对象的手动负责人（优先于类型上的 `owner` 规则） | `uq_onto_owners_object (workspaceId, objectId)` | `idx_onto_owners_user` |
 | `onto_rules` | 自动规则：`title`、`when` / `then` / `limits`（JSON）、`check`（`daily@HH:mm` / `hourly`）、`status`（active / paused / snoozed / expired）、静默到期、自动执行到期 `expiresAt`、暂停原因、连续失败次数、`followers` / `muted` / `snoozes`（JSON）、`nextCheckAt` / `lastCheckAt` | — | `idx_onto_rules_status`、`idx_onto_rules_creator`、`idx_onto_rules_next` |
 | `onto_rule_states` | 规则 × 对象的进出状态（进入、离开、上次触发，用来防抖和判断进入 / 离开） | `uq_onto_rule_states_object (workspaceId, ruleId, objectId)` | — |
@@ -414,7 +420,7 @@ npm run test:all  # 依次跑完上面两条
 
 | 表 | 用途 | 主键 / 唯一 | 普通索引 |
 |---|---|---|---|
-| `forms` | `id` = 资产 id；`draftSha` / `draftSize`（JSON 表单定义，在对象存储）、`draftRev`（乐观锁）、`code`（公开码，首次发布时生成；之前是占位 `~<id>`）、`status`（draft / collecting / paused / closed）、`publishedVersion`、`settings`（JSON：收集规则、事件、转发、来源域名、本体开关、Shopify 推送，立即生效不进版本）、`submitKeyHash`、`previewToken` | `id`；`uq_forms_code (code)` | `idx_forms_ws` |
+| `forms` | `id` = 资产 id；`draftSha` / `draftSize`（JSON 表单定义，在对象存储）、`draftRev`（乐观锁）、`code`（公开码，首次发布时生成；之前是占位 `~<id>`）、`status`（draft / collecting / paused / closed）、`publishedVersion`、`settings`（JSON：收集规则、事件、转发、来源域名、本体开关、Shopify 推送，立即生效不进版本）、`submitKeyHash`、`previewToken`、`ontoSweep`（答卷补写进本体的进度 JSON `{ sig, after, at }`，所有节点共用，迁移 `1758000081000`） | `id`；`uq_forms_code (code)` | `idx_forms_ws` |
 | `form_versions` | 每次发布一行：`defSha` / `defSize`（JSON 快照，在对象存储）、`publishedBy`、`publishedAt`、`note` | `(formId, version)` | — |
 | `form_responses` | 答卷：`version`、`answers`（JSON）、`locale`、`status`（partial / complete）、`endingId`、`durationMs`、`source`（link / embed / popup / api / import）、`clientId`（浏览器去重）、`meta`（JSON：来源页、utm、ua 摘要）、`objectId`（本体对象，没写时 NULL）、`step`、`device` | `id` | `idx_form_responses_form (formId, createdAt)`、`idx_form_responses_client (formId, clientId)`、`idx_form_responses_updated (formId, updatedAt)` |
 | `form_reports` | AI 报告页签：`title`、`spec`（分析规格）、`result`（程序算好的结果）、`markdown` | `id` | `idx_form_reports_form (formId, createdAt)` |

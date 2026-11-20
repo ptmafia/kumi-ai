@@ -11,6 +11,7 @@
  * - AI：按页面内容写标题 / 描述 / 关键词（一笔可撤回的设置改动）；AI 体检 SEO 与 GEO（completeOnce，按草稿哈希判过时、只重跑过时的）；
  *   一键优化（替代文字、JSON-LD、viewport、lang 的修补 + 可选插入常见问题区块，各是一笔可撤回的改动）。
  */
+import { In } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { AssetDesignSpecs, AssetFiles, Assets, LandingPages, ModuleRevisions, type LandingPageRow } from "../db/entities.ts";
 import { fail, now, type Context } from "../store";
@@ -514,22 +515,31 @@ export async function optimizeSeo(ctx: Context, id: string, o: { faq?: boolean }
 }
 
 /**
- * 撤回一笔 AI 改动（发布页的「撤回」：AI 写的设置、一键优化、插入的常见问题）。规则同 module_undo：这一笔之后没有别的改动（现在的修订号还是它）才能撤；
- * 撤回本身记一条修订（标签「撤回：…」），撤回过的不再撤。返回新的修订号。
+ * 撤回 AI 改动（发布页提示里的「撤回」：AI 写的设置、一键优化、插入的常见问题）。规则同 module_undo：这几笔之后没有别的改动（现在的修订号就是其中最后一笔）才能撤；
+ * 一次给几笔（一键优化 = 修补 + 常见问题两笔）时从后往前逐笔换回，每撤一笔记一条修订（标签「撤回：…」）；撤回过的不再撤。返回新的修订号。
  */
-export async function undoRevision(ctx: Context, id: string, rev: number): Promise<{ rev: number }> {
+export async function undoRevisions(ctx: Context, id: string, revs: number[]): Promise<{ rev: number }> {
   const { loadPage } = await import("./service.ts");
   const { row } = await loadPage(ctx, id, "edit");
-  const r = await repo(ModuleRevisions).findOneBy({ workspaceId: ctx.workspaceId, assetId: row.id, rev });
-  if (!r || r.source !== "ai" || isUndoRevision(r)) fail(404, "找不到这笔可以撤回的改动", undefined, { code: "revision_not_found" });
-  const later = await revisionsAfter(ctx.workspaceId, row.id, rev);
-  if (later.length || row.draftRev !== rev) fail(409, "撤回不了：这一笔之后又有改动。请直接修改", undefined, { code: "undo_blocked", details: { currentRev: row.draftRev } });
+  const want = [...new Set(revs)].sort((a, b) => b - a);
+  if (!want.length) fail(404, "找不到这笔可以撤回的改动", undefined, { code: "revision_not_found" });
+  const rows = await repo(ModuleRevisions).find({ where: { workspaceId: ctx.workspaceId, assetId: row.id, rev: In(want) } });
+  if (rows.length !== want.length || rows.some((r) => r.source !== "ai" || isUndoRevision(r))) fail(404, "找不到这笔可以撤回的改动", undefined, { code: "revision_not_found" });
+  // 最早那一笔之后的修订必须正好是这几笔（中间没有别人的改动），且现在的修订号是最后一笔
+  const later = await revisionsAfter(ctx.workspaceId, row.id, want[want.length - 1]!);
+  if (later.some((r) => !want.includes(r.rev)) || row.draftRev !== want[0]) fail(409, "撤回不了：这一笔之后又有改动。请直接修改", undefined, { code: "undo_blocked", details: { currentRev: row.draftRev } });
   const { landingPageAdapter } = await import("./adapter.ts");
-  const snap = await revisionSnapshot(r!);
-  const cur = parseSettingsSnapshot(snap) ? { snapshot: settingsSnapshot(settingsOf(row)) } : await landingPageAdapter.snapshot(ctx, row.id);
-  const out = await landingPageAdapter.restore(ctx, row.id, snap, rev);
-  await recordRevision(ctx, { assetId: row.id, rev: out.rev, label: UNDO_LABEL_PREFIX + r!.label, source: "ai", snapshot: cur.snapshot });
-  return { rev: out.rev };
+  let rev = row.draftRev;
+  for (const n of want) {
+    const r = rows.find((x) => x.rev === n)!;
+    const snap = await revisionSnapshot(r);
+    const curRow = await repo(LandingPages).findOneBy({ id: row.id, workspaceId: ctx.workspaceId });
+    const cur = parseSettingsSnapshot(snap) ? { snapshot: settingsSnapshot(settingsOf(curRow!)) } : await landingPageAdapter.snapshot(ctx, row.id);
+    const out = await landingPageAdapter.restore(ctx, row.id, snap, rev);
+    await recordRevision(ctx, { assetId: row.id, rev: out.rev, label: UNDO_LABEL_PREFIX + r.label, source: "ai", snapshot: cur.snapshot });
+    rev = out.rev;
+  }
+  return { rev };
 }
 
 /** 版本行里的 SEO 快照（老版本没有时 null） */

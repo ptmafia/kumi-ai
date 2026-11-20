@@ -391,11 +391,16 @@ test("ai write and optimize are undoable revisions", async () => {
   assert.deepEqual(fixes.jsonLd.map((x: any) => x["@type"]).sort(), ["FAQPage", "Product"], "GEO 的 FAQPage + 主实体，类型不重复");
   assert.equal(fixes.addViewport, false, "成品已有 viewport");
   assert.match(o.body.record.draft, /多久见效？/);
-  assert.equal((await app.request(`/landing-pages/${p.id}/revisions/${o.body.revisions[1].rev}/undo`, "POST", {})).status, 200);
-  const afterFaq = (await app.request(`/landing-pages/${p.id}`)).body;
-  assert.doesNotMatch(afterFaq.draft, /多久见效？/);
-  // 撤了 FAQ 之后又记了一条「撤回」：修补那一笔不再是最近的，撤不了（和 module_undo 同一规则）
+  // 只撤修补那一笔：之后还有插入常见问题那一笔，撤不了
   assert.equal((await app.request(`/landing-pages/${p.id}/revisions/${o.body.revisions[0].rev}/undo`, "POST", {})).status, 409);
+  // 两笔一起撤（提示里的「撤回」）：常见问题没了、修补也没了
+  const both = await app.request(`/landing-pages/${p.id}/revisions/undo`, "POST", { revs: o.body.revisions.map((r: any) => r.rev) });
+  assert.equal(both.status, 200, both.text);
+  assert.doesNotMatch(both.body.draft, /多久见效？/);
+  assert.equal(both.body.settings.seoFixes, null);
+  assert.equal(both.body.draftRev, o.body.record.draftRev + 2, "每撤一笔记一条修订");
+  // 撤回过的不能再撤（之后有撤回那两笔）
+  assert.equal((await app.request(`/landing-pages/${p.id}/revisions/undo`, "POST", { revs: [o.body.revisions[1].rev] })).status, 409);
 });
 
 test("agent reads and writes seo via module settings channel", async () => {

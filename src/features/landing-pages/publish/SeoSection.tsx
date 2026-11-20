@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils";
 import { Section } from "@/features/forms/publish/ui";
 import { ImagePicker } from "@/features/images/ImagePicker";
 import { Thumb } from "@/features/images/ImageTile";
-import { landingSeoAiWrite, undoLandingRevision, updateLandingSettings } from "../api";
+import { landingSeoAiWrite, undoLandingRevisions, updateLandingSettings } from "../api";
 import { AiCheck } from "./AiCheck";
 import { SerpPreview } from "./SerpPreview";
 import { ShareCard } from "./ShareCard";
@@ -25,10 +25,8 @@ import { ShareCard } from "./ShareCard";
 /** 撤回一笔 AI 改动（提示里的「撤回」按钮用）：成功换上新记录 */
 export async function undoAiChange(record: LandingPageRecord, revs: number[], onRecord: (r: LandingPageRecord) => void): Promise<void> {
   try {
-    let r: LandingPageRecord | null = null;
-    // 后做的先撤（插入的常见问题在一键优化的修补之后）
-    for (const rev of [...revs].sort((a, b) => b - a)) r = await undoLandingRevision(record.id, rev);
-    if (r) onRecord(r);
+    // 几笔一起撤（服务端从后往前逐笔换回）
+    onRecord(await undoLandingRevisions(record.id, revs));
     toast.success(t("已撤回"));
   } catch (e) {
     toast.error((e as Error).message);

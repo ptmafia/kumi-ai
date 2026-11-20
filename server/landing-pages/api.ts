@@ -84,7 +84,13 @@ export async function handleLandingPagesApi(req: IncomingMessage, res: ServerRes
   if (parts.length === 5 && sub === "revisions" && parts[4] === "undo" && method === "POST") {
     const rev = Number(parts[3]);
     if (!Number.isInteger(rev) || rev <= 0) fail(400, "修订号不对", undefined, { code: "invalid_rev" });
-    await (await import("./seo.ts")).undoRevision(ctx, id, rev);
+    await (await import("./seo.ts")).undoRevisions(ctx, id, [rev]);
+    return send(res, await getPage(ctx, id, base)), true;
+  }
+  // 一次撤回几笔（一键优化 = 修补 + 插入的常见问题）
+  if (parts.length === 4 && sub === "revisions" && parts[3] === "undo" && method === "POST") {
+    const b = parse(z.object({ revs: z.array(z.number().int().positive()).min(1).max(5) }).strict(), await json(req, 1024));
+    await (await import("./seo.ts")).undoRevisions(ctx, id, b.revs);
     return send(res, await getPage(ctx, id, base)), true;
   }
   if (parts.length === 3 && sub === "audit" && method === "GET") return send(res, await (await import("./audit.ts")).pageAudit(ctx, id)), true;

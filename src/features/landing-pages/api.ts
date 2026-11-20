@@ -23,8 +23,8 @@ export const landingSeoAiWrite = (id: string) => post<{ revision: LandingPageRev
 export const landingAiCheck = (id: string) => api<LandingPageAiCheck>(`/landing-pages/${enc(id)}/ai-check`);
 export const runLandingAiCheck = (id: string, kinds?: AiCheckKind[]) => post<LandingPageAiCheck>(`/landing-pages/${enc(id)}/ai-check`, kinds ? { kinds } : {}, AI_TIMEOUT);
 export const optimizeLandingSeo = (id: string, faq: boolean) => post<{ revisions: LandingPageRevisionRef[]; record: LandingPageRecord }>(`/landing-pages/${enc(id)}/ai-check/optimize`, { faq }, AI_TIMEOUT);
-/** 撤回一笔 AI 改动（AI 写的设置、一键优化、插入的常见问题） */
-export const undoLandingRevision = (id: string, rev: number) => post<LandingPageRecord>(`/landing-pages/${enc(id)}/revisions/${rev}/undo`);
+/** 撤回 AI 改动（AI 写的设置、一键优化的修补与插入的常见问题；一键优化的两笔一起撤） */
+export const undoLandingRevisions = (id: string, revs: number[]) => post<LandingPageRecord>(`/landing-pages/${enc(id)}/revisions/undo`, { revs });
 export const landingPageAudit = (id: string) => api<PageAudit>(`/landing-pages/${enc(id)}/audit`, { timeoutMs: 60_000 });
 export const saveLandingVersion = (id: string, note?: string) => post<LandingPageVersionInfo>(`/landing-pages/${enc(id)}/versions`, note ? { note } : {});
 export const landingVersions = (id: string) => api<{ versions: LandingPageVersionInfo[] }>(`/landing-pages/${enc(id)}/versions`);

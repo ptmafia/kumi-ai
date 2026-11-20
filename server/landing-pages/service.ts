@@ -4,7 +4,7 @@
  *
  * 约定：
  * - 一份落地页 = assets 一行（kind landing_page，明细 null，默认私有）+ landing_pages 一行（id 相同）。读写先 getAsset（没权限 404、只能看时要编辑 403），写再 requireEdit。
- * - 草稿是 v4 源（规范序列化后的 HTML），draftRev 是乐观锁。一切草稿写入（编辑器保存、AI 改动、撤回、回到某一版）都是一条带 draftRev 条件的
+ * - 草稿是 v4 源（规范序列化后的 HTML，存在对象存储里，表里是 draftSha；版本的源与成品同样），draftRev 是乐观锁。一切草稿写入（编辑器保存、AI 改动、撤回、回到某一版）都是一条带 draftRev 条件的
  *   UPDATE，0 行 = 别处先改了 → staleRev(当前修订号)。编辑器保存成功后记一条 source "user" 的修订（快照是改之前的草稿）。
  * - 保存时服务端 normalize（补 id）+ 结构校验：缺格式标记、id 重复 / 不合规、脚本、结构错误 → 400 invalid_source；
  *   其余校验条目（内联样式、占位图、色板……）是页面检查的事，草稿里可以暂时有，发布时才拦。
@@ -21,6 +21,7 @@ import { findVisible } from "../assets/query.ts";
 import { atLeast, type Level } from "../assets/acl.ts";
 import { staleRev } from "../modules/adapter.ts";
 import { recordRevision } from "../modules/revisions.ts";
+import { getBlobText, putBlob } from "../blobs/store.ts";
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import { blankV4Html, edgeScriptName, kumiHostedUrl } from "../../shared/landing-pages/source.ts";
 import type { LandingPageCheck, LandingPageHost, LandingPageIssue, LandingPageRecord, LandingPageSettings, LandingPageSummary, LandingPageVersionInfo } from "../../shared/landing-pages/api.ts";
@@ -35,7 +36,17 @@ export const VERSIONS_KEPT = 50;
 
 // ── 读 ─────────────────────────────────────────────────────────────────
 
-export type LoadedPage = { asset: LoadedAsset; row: LandingPageRow };
+/** 带草稿正文的落地页行：草稿在对象存储里（draftSha），读的时候取回（按 sha 有进程内缓存） */
+export type PageRow = LandingPageRow & { draft: string };
+export type LoadedPage = { asset: LoadedAsset; row: PageRow };
+
+export async function withDraft(row: LandingPageRow): Promise<PageRow> {
+  return { ...row, draft: await getBlobText(row.workspaceId, row.draftSha) };
+}
+
+/** 版本的源 / 成品（对象存储里；按 sha 缓存，托管页读成品不每次打存储） */
+export const versionSource = (v: Pick<LandingPageVersionRow, "workspaceId" | "sourceSha">): Promise<string> => getBlobText(v.workspaceId, v.sourceSha);
+export const versionCompiled = async (v: Pick<LandingPageVersionRow, "workspaceId" | "compiledSha">): Promise<string | null> => (v.compiledSha ? getBlobText(v.workspaceId, v.compiledSha) : null);
 
 /** 按资产权限取一份落地页：没权限 404、只有查看权限却要 edit 时 403；写操作还要编辑者以上 */
 export async function loadPage(ctx: Context, id: string, need: Level = "view"): Promise<LoadedPage> {
@@ -43,7 +54,7 @@ export async function loadPage(ctx: Context, id: string, need: Level = "view"): 
   if (need !== "view") requireEdit(ctx);
   const row = await repo(LandingPages).findOneBy({ id: asset.id, workspaceId: ctx.workspaceId });
   if (!row) fail(404, "找不到资产，或资产不属于当前工作空间");
-  return { asset, row };
+  return { asset, row: await withDraft(row!) };
 }
 
 export function normalizeSettings(raw: unknown): LandingPageSettings {
@@ -71,8 +82,8 @@ export async function plannedHost(ctx: Context, slug: string, base: string): Pro
 
 async function latestPublishedSource(row: LandingPageRow): Promise<string | null> {
   if (!row.publishedVersion) return null;
-  const v = await repo(LandingPageVersions).findOne({ where: { pageId: row.id, version: row.publishedVersion }, select: { pageId: true, version: true, source: true } });
-  return v?.source ?? null;
+  const v = await repo(LandingPageVersions).findOne({ where: { pageId: row.id, version: row.publishedVersion }, select: { pageId: true, version: true, workspaceId: true, sourceSha: true } });
+  return v ? versionSource(v) : null;
 }
 
 export async function pageRecord(ctx: Context, p: LoadedPage, base: string): Promise<LandingPageRecord> {
@@ -187,9 +198,11 @@ export async function createPage(ctx: Context, input: { name: string; source?: u
   const source = checkedSource(input.source === undefined || input.source === null || input.source === "" ? blankV4Html(input.lang) : input.source);
   for (let attempt = 0; ; attempt++) {
     try {
+      // 先存内容、再写库：库里只有 sha（对象存储里多出的无主内容由保留期回收）
+      const ref = await putBlob(ctx.workspaceId, source);
       const r = await transaction(async () => {
         const a = await createAsset(asUser(ctx), "landing_page", name, null);
-        await repo(LandingPages).insert({ id: a.id, workspaceId: ctx.workspaceId, draft: source, draftRev: 1, slug: randomSlug(), publishedVersion: null, publishedUrl: null, host: "", settings: JSON.stringify(normalizeSettings({})), updatedAt: now() });
+        await repo(LandingPages).insert({ id: a.id, workspaceId: ctx.workspaceId, draftSha: ref.sha, draftSize: ref.size, draftRev: 1, slug: randomSlug(), publishedVersion: null, publishedUrl: null, host: "", settings: JSON.stringify(normalizeSettings({})), updatedAt: now() });
         return { id: a.id, rev: 1 };
       });
       // 带着源新建（复制、从企划做成页面）：源里的图片资产登记成这份页面的引用
@@ -207,10 +220,12 @@ export async function createPage(ctx: Context, input: { name: string; source?: u
 
 /** 条件写草稿：修订号还是 baseRev 才写（一条 UPDATE），修订号 +1；0 行 → staleRev(现在的修订号)。返回新修订号 */
 export async function writeDraft(ctx: Context, id: string, baseRev: number, source: string): Promise<number> {
+  // 先把内容存进对象存储，再条件更新 sha（修订号语义不变；没写成的内容由保留期回收）
+  const ref = await putBlob(ctx.workspaceId, source);
   const r = await repo(LandingPages)
     .createQueryBuilder()
     .update()
-    .set({ draft: source, draftRev: () => `"draftRev" + 1`, updatedAt: now() })
+    .set({ draftSha: ref.sha, draftSize: ref.size, draftRev: () => `"draftRev" + 1`, updatedAt: now() })
     .where(`id = :id AND "workspaceId" = :ws AND "draftRev" = :rev`, { id, ws: ctx.workspaceId, rev: baseRev })
     .execute();
   if (!r.affected) {
@@ -267,18 +282,22 @@ export const issuesOf = (v: Pick<LandingPageVersionRow, "issues">): LandingPageI
 };
 
 /** 把一份源存成新版本（服务端编译成品）；返回版本行。并发时版本号撞上就再取一次 */
-export async function createVersion(ctx: Context, row: LandingPageRow, source: string, note: string | null, pre?: CompiledSource): Promise<LandingPageVersionRow> {
+export async function createVersion(ctx: Context, row: Pick<LandingPageRow, "id">, source: string, note: string | null, pre?: CompiledSource): Promise<LandingPageVersionRow> {
   const c = pre ?? (await compileFor(ctx, source));
   await syncPageImages(ctx, row.id, source);
   const issues = [...c.issues, ...pageIssues(source, await mediaShasOf(ctx.workspaceId, row.id))];
+  const src = await putBlob(ctx.workspaceId, source);
+  const out = c.document ? await putBlob(ctx.workspaceId, c.document) : null;
   for (let attempt = 0; ; attempt++) {
     const last = await repo(LandingPageVersions).findOne({ where: { pageId: row.id }, select: { pageId: true, version: true }, order: { version: "DESC" } });
     const v: LandingPageVersionRow = {
       pageId: row.id,
       version: (last?.version ?? 0) + 1,
       workspaceId: ctx.workspaceId,
-      source,
-      compiled: c.document || null,
+      sourceSha: src.sha,
+      sourceSize: src.size,
+      compiledSha: out?.sha ?? null,
+      compiledSize: out?.size ?? null,
       compilerVersion: COMPILER_VERSION,
       issues: JSON.stringify(issues),
       trackKeys: JSON.stringify(await trackKeysOf(ctx.workspaceId, source)),
@@ -355,15 +374,16 @@ export async function versionRow(ctx: Context, row: LandingPageRow, version: num
 export async function versionHtml(ctx: Context, id: string, version: number): Promise<{ html: string }> {
   const { row } = await loadPage(ctx, id);
   const v = await versionRow(ctx, row, version);
-  if (!v.compiled) fail(409, "这一版没能生成成品，请在编辑器里检查页面结构", undefined, { code: "lp_not_compiled" });
-  return { html: v.compiled! };
+  const html = await versionCompiled(v);
+  if (!html) fail(409, "这一版没能生成成品，请在编辑器里检查页面结构", undefined, { code: "lp_not_compiled" });
+  return { html: html! };
 }
 
 /** 回到某一版：把它的源换回草稿（条件写、记一条 user 修订） */
 export async function restoreVersion(ctx: Context, id: string, version: number, ui: Locale): Promise<{ rev: number }> {
   const { row } = await loadPage(ctx, id, "edit");
   const v = await versionRow(ctx, row, version);
-  const rev = await writeDraft(ctx, row.id, row.draftRev, v.source);
+  const rev = await writeDraft(ctx, row.id, row.draftRev, await versionSource(v));
   await recordRevision(ctx, { assetId: row.id, rev, label: translate(ui, msg("回到第 {version} 版"), { version }), source: "user", snapshot: row.draft });
   return { rev };
 }

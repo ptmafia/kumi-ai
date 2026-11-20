@@ -1,7 +1,5 @@
 import type { MigrationInterface, QueryRunner } from "typeorm";
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 
 /**
  * 图片 = file 资产（docs/superpowers/specs/2026-11-19-plan-and-assets-design.md §3、§10-2）：
@@ -48,7 +46,7 @@ export async function migrateLegacyMedia(q: QueryRunner): Promise<number> {
      WHERE m."fileAssetId" IS NULL ORDER BY m."createdAt" ASC`,
   )) as Legacy[];
   if (!rows.length) return 0;
-  const { dataDir } = await import("../../store.ts");
+  const { getBlob } = await import("../../blobs/store.ts");
   const { imageSize } = await import("../../../shared/images.ts");
   const made = new Map<string, string>(); // workspace / 所有者 / sha → 图片资产
   const urlMap = new Map<string, Map<string, string>>(); // 页面 → (sha.ext → 图片资产)
@@ -70,7 +68,7 @@ export async function migrateLegacyMedia(q: QueryRunner): Promise<number> {
       if (!assetId) {
         assetId = `artifact_${randomUUID().replaceAll("-", "")}`;
         const loc = `filed_${randomUUID().replaceAll("-", "")}`;
-        const head = await readFile(join(dataDir, "artifacts", r.workspaceId, r.sha256)).catch(() => null);
+        const head = await getBlob(r.workspaceId, r.sha256).catch(() => null);
         const size = head ? imageSize(new Uint8Array(head)) : null;
         const image = { width: size?.width ?? 0, height: size?.height ?? 0, alt: "", tags: [] as string[], origin: "migrated" };
         const fileName = `image-${r.sha256.slice(0, 8)}.${ext}`;
@@ -94,23 +92,36 @@ export async function migrateLegacyMedia(q: QueryRunner): Promise<number> {
     m.set(`${r.sha256}.${ext}`, assetId);
     urlMap.set(r.ownerAssetId, m);
   }
+  // 内容列可能已经搬进对象存储（迁移 1758000080700 之后单独调用本函数时，比如测试）：按列在不在决定直接改列还是改对象存储里的内容
+  const { putBlob, getBlobText } = await import("../../blobs/store.ts");
+  const inline = async (table: string, col: string) =>
+    (pg ? ((await q.getTable(table))?.columns.map((c) => c.name) ?? []) : ((await q.query(`PRAGMA table_info("${table}")`)) as { name: string }[]).map((c) => c.name)).includes(col);
+  const rewriteColumn = async (table: string, col: string, ownerCol: string, ownerId: string, pk: string[], rewrite: (s: string | null) => string | null) => {
+    const isInline = await inline(table, col);
+    const field = isInline ? `"${col}"` : `"${col}Sha"`;
+    const rows = (await q.query(`SELECT ${pk.map((k) => `"${k}"`).join(", ")}, "workspaceId", ${field} AS "v" FROM "${table}" WHERE "${ownerCol}" = ${p(1)}`, [ownerId])) as Record<string, any>[];
+    for (const r of rows) {
+      if (!r.v) continue;
+      const before = isInline ? String(r.v) : await getBlobText(r.workspaceId, r.v).catch(() => null);
+      if (before === null) continue;
+      const next = rewrite(before)!;
+      if (next === before) continue;
+      const where = pk.map((k, i) => `"${k}" = ${p(i + (isInline ? 2 : 3))}`).join(" AND ");
+      if (isInline) await q.query(`UPDATE "${table}" SET "${col}" = ${p(1)} WHERE ${where}`, [next, ...pk.map((k) => r[k])]);
+      else {
+        const ref = await putBlob(r.workspaceId, next);
+        await q.query(`UPDATE "${table}" SET "${col}Sha" = ${p(1)}, "${col}Size" = ${p(2)} WHERE ${where}`, [ref.sha, ref.size, ...pk.map((k) => r[k])]);
+      }
+    }
+  };
   for (const [pageId, files] of urlMap) {
     // 旧地址（可带协议与主机前缀）→ 图片资产地址；没登记的文件保持原样（页面检查会报找不到）
     const re = new RegExp(`(?:https?://[^\\s"'()<>]*?)?/api/landing-pages/${escapeRe(encodeURIComponent(pageId))}/media/([a-f0-9]{64}\\.(?:png|jpg|gif|webp|avif))`, "g");
     const rewrite = (s: string | null) => (s ? s.replace(re, (all, file: string) => (files.has(file) ? `/api/files/${files.get(file)}/${file}` : all)) : s);
-    for (const row of (await q.query(`SELECT "id", "draft" FROM "landing_pages" WHERE "id" = ${p(1)}`, [pageId])) as { id: string; draft: string }[]) {
-      const next = rewrite(row.draft);
-      if (next !== row.draft) await q.query(`UPDATE "landing_pages" SET "draft" = ${p(1)} WHERE "id" = ${p(2)}`, [next, row.id]);
-    }
-    for (const v of (await q.query(`SELECT "version", "source", "compiled" FROM "landing_page_versions" WHERE "pageId" = ${p(1)}`, [pageId])) as { version: number; source: string; compiled: string | null }[]) {
-      const source = rewrite(v.source);
-      const compiled = rewrite(v.compiled);
-      if (source !== v.source || compiled !== v.compiled) await q.query(`UPDATE "landing_page_versions" SET "source" = ${p(1)}, "compiled" = ${p(2)} WHERE "pageId" = ${p(3)} AND "version" = ${p(4)}`, [source, compiled, pageId, v.version]);
-    }
-    for (const r of (await q.query(`SELECT "rev", "snapshot" FROM "module_revisions" WHERE "assetId" = ${p(1)}`, [pageId])) as { rev: number; snapshot: string }[]) {
-      const next = rewrite(r.snapshot);
-      if (next !== r.snapshot) await q.query(`UPDATE "module_revisions" SET "snapshot" = ${p(1)} WHERE "assetId" = ${p(2)} AND "rev" = ${p(3)}`, [next, pageId, r.rev]);
-    }
+    await rewriteColumn("landing_pages", "draft", "id", pageId, ["id"], rewrite);
+    await rewriteColumn("landing_page_versions", "source", "pageId", pageId, ["pageId", "version"], rewrite);
+    await rewriteColumn("landing_page_versions", "compiled", "pageId", pageId, ["pageId", "version"], rewrite);
+    await rewriteColumn("module_revisions", "snapshot", "assetId", pageId, ["assetId", "rev"], rewrite);
   }
   return count;
 }

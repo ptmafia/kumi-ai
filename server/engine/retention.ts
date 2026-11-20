@@ -10,7 +10,7 @@
 // 多个对象同时跑也安全（删除幂等）；默认每 6 小时一次（带抖动），由 server/index.ts 在就绪后启动。
 import { In, IsNull, LessThan, MoreThan } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { AppTokens, AssetApps, AssetFiles, AssetTemplates, Assets, AssetVersions, AuthSessions, EmailVerifications, Events, Idempotency, Invites, ModuleMedia, OAuthStates, OntoSyncRuns, RunCommands, Runs, Spans, SystemMeta } from "../db/entities.ts";
+import { AppTokens, AssetApps, AssetFiles, AssetTemplates, Assets, AssetVersions, AuthSessions, EmailVerifications, Events, Forms, FormVersions, Idempotency, Invites, LandingPages, LandingPageVersions, LpComponents, ModuleMedia, ModuleRevisions, OAuthStates, OntoSyncRuns, RunCommands, Runs, Spans, SystemMeta } from "../db/entities.ts";
 import { now, type Context } from "../store";
 import { blobMtime, deleteBlob, deleteBlobKey, listBlobs } from "../blobs/store.ts";
 import { expiredTrash, purgeAsset } from "../assets/repo";
@@ -117,7 +117,7 @@ const BLOB_GRACE_MS = 7 * DAY;
 /**
  * 文件正文回收：内容寻址存储，资产删了（或更新出新版本后旧版本也删了）正文不会自动删。
  * 引用 = 本空间文件 / 应用 / 团队模板资产（含回收站里的）当前明细与全部历史版本里出现的 sha（应用的发布历史在明细里，每一版的构建产物与源码快照都算引用），
- * 以及官方模块登记在用的图片（module_media）。
+ * 以及官方模块登记在用的图片（module_media）、官方模块存在对象存储里的内容（草稿、版本、修订快照、组件代码）。
  * 只删最后写入超过 7 天的：先写对象存储、再登记引用，刚写入的可能还没有引用（多节点下也以数据库引用为准）。商店快照（__store__）不在这里管。
  */
 async function collectBlobs(): Promise<number> {
@@ -176,10 +176,36 @@ async function referencedShas(workspaceId: string): Promise<Set<string>> {
     for (const m of media) out.add(m.sha256);
     if (media.length < 1000) break;
   }
+  // 官方模块存在对象存储里的内容（落地页草稿 / 版本源与成品、表单草稿 / 版本定义、修订快照、组件代码）：库里还登记着 sha 就是在用
+  for (const [entity, cols] of MODULE_CONTENT_SHAS) {
+    for (let skip = 0; ; skip += 1000) {
+      const rows = (await repo(entity as never).find({ where: { workspaceId }, select: Object.fromEntries([...cols, ...PK_OF.get(entity)!].map((c) => [c, true])) as never, order: Object.fromEntries(PK_OF.get(entity)!.map((c) => [c, "ASC"])) as never, skip, take: 1000 })) as Record<string, unknown>[];
+      for (const r of rows) for (const c of cols) if (typeof r[c] === "string" && r[c]) out.add(r[c] as string);
+      if (rows.length < 1000) break;
+    }
+  }
   // 本体上传导入：等所有者同意、导入中、中断待续传的，文件转存在这里（server/ontology/import.ts），还要用
   for (const r of await repo(OntoSyncRuns).find({ where: { workspaceId, status: In(LIVE_IMPORT_STATUSES) }, select: { id: true, source: true, counts: true } })) if (r.source.startsWith("import:")) add(r.counts);
   return out;
 }
+
+/** 官方模块各表里指向对象存储的 sha 列（迁移 1758000080700）与主键（分页排序用） */
+const MODULE_CONTENT_SHAS: [unknown, string[]][] = [
+  [LandingPages, ["draftSha"]],
+  [LandingPageVersions, ["sourceSha", "compiledSha"]],
+  [ModuleRevisions, ["snapshotSha"]],
+  [Forms, ["draftSha"]],
+  [FormVersions, ["defSha"]],
+  [LpComponents, ["htmlSha", "cssSha", "jsSha"]],
+];
+const PK_OF = new Map<unknown, string[]>([
+  [LandingPages, ["id"]],
+  [LandingPageVersions, ["pageId", "version"]],
+  [ModuleRevisions, ["assetId", "rev"]],
+  [Forms, ["id"]],
+  [FormVersions, ["formId", "version"]],
+  [LpComponents, ["id"]],
+]);
 
 /** 还要用转存文件的导入状态 */
 const LIVE_IMPORT_STATUSES = ["pending_consent", "running", "failed"];

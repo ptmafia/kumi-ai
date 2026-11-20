@@ -9,6 +9,7 @@
  * - compilePage：以上合起来，外加 files（/index.html 与 /img/*），边缘发布、Kumi 托管、ZIP 都用它。
  * 阻止项 = core 的 PUBLISH_BLOCKING_RULES（逐条 blocking）+ MEDIA_MISSING + COMPILE_FAILED。
  */
+import { getBlobText } from "../blobs/store.ts";
 import { COMPILER_VERSION, compile as twCompile, themeOf } from "@ptengine/lp-editor-core";
 import { repo } from "../db/data-source.ts";
 import { LandingPages, LandingPageVersions, ModuleRevisions } from "../db/entities.ts";
@@ -68,9 +69,12 @@ export const mediaShasOf = (workspaceId: string, pageId: string): Promise<Set<st
 
 /** 这份页面各版本与修订快照里用到的图片 sha（重算引用时不删：托管、回滚、下载 ZIP、撤销 / 恢复要用） */
 export async function versionImageShas(workspaceId: string, pageId: string): Promise<Set<string>> {
-  const rows = await repo(LandingPageVersions).find({ where: { workspaceId, pageId }, select: { pageId: true, version: true, source: true } });
-  const revs = await repo(ModuleRevisions).find({ where: { workspaceId, assetId: pageId }, select: { assetId: true, rev: true, snapshot: true } });
-  return new Set([...rows.map((r) => r.source), ...revs.map((r) => r.snapshot)].flatMap((t) => imageRefsIn(t).map((x) => x.sha)));
+  const rows = await repo(LandingPageVersions).find({ where: { workspaceId, pageId }, select: { pageId: true, version: true, sourceSha: true } });
+  const revs = await repo(ModuleRevisions).find({ where: { workspaceId, assetId: pageId }, select: { assetId: true, rev: true, snapshotSha: true } });
+  // 内容在对象存储里：同一份内容只读一次（按 sha 去重，读有进程内缓存）；读不到的跳过
+  const shas = [...new Set([...rows.map((r) => r.sourceSha), ...revs.map((r) => r.snapshotSha)].filter(Boolean))];
+  const texts = await Promise.all(shas.map((sha) => getBlobText(workspaceId, sha).catch(() => "")));
+  return new Set(texts.flatMap((t) => imageRefsIn(t).map((x) => x.sha)));
 }
 
 /** 按源重算这份页面引用的图片（保存草稿、AI 改动、恢复、存版本时） */

@@ -36,7 +36,7 @@ TLS 只能写在 URL 的查询参数里（如 `?sslmode=require`，由 `pg` 解�
 | `${DATA_DIR}/.encryption-key` | 32 字节主密钥，首次启动自动生成；设了 `KUMI_ENCRYPTION_KEY` 时用环境变量、不读这个文件。配置类资产明细表的 `secret` 列（模型连接、工具、MCP、系统集成的凭据与 OAuth 令牌）、`integration_credentials`、`skill_env_values` 都用它做 AES-256-GCM 加密——数据库备份里只有密文，没有这把密钥就解不开。库里记着密钥指纹（`system_meta`），启动时核对 | `server/store.ts`、`server/key-check.ts` |
 | `${DATA_DIR}/sessions/<workspaceId>/<sessionId>.jsonl` | 旧格式的会话正文，只供启动时迁移老会话读取（`server/engine/durable/legacy-read.ts`），新会话不再写；上线前删除（[LAUNCH-CHECKLIST.md](LAUNCH-CHECKLIST.md)「个人信息与数据」→ 会话存储）。会话正文都在数据库的 `session_meta` / `session_commits` 里 | `server/engine/durable/migrate-sessions.ts` |
 | `${DATA_DIR}/skills/<workspaceId>/<skillId>/…` | 上传的技能包文件。数据库里只有技能的元数据 | `server/skills.ts` |
-| `${DATA_DIR}/artifacts/<workspaceId>/<sha256>` | 文件资产正文（按内容寻址，历史版本不覆盖）；`artifacts/__store__/` 是应用商店的快照 | `server/engine/assets.ts`、`server/engine/apps/store.ts` |
+| `${DATA_DIR}/artifacts/<workspaceId>/<sha256>` | **仅 `BLOB_STORE=fs`（默认）时**：统一对象存储层的内容（文件 / 图片字节、应用包与源码快照、落地页 / 表单的草稿与版本、修订快照、组件代码），按内容寻址、同内容一份；`artifacts/__store__/` 是应用商店的快照。`BLOB_STORE=s3` 时这些在桶里（键同样是 `<workspaceId>/<sha256>`），不在 `DATA_DIR`。没有引用、最后写入超过 7 天的由保留期任务回收 | `server/blobs/*`、`server/engine/assets.ts`、`server/engine/retention.ts` |
 | `${DATA_DIR}/uploads/<workspaceId>/<sessionId>/` | 会话附件与 `index.json` 元数据 | `server/engine/uploads.ts` |
 | `${DATA_DIR}/uploads/<workspaceId>/.pending/<userId>/` | 首页附件（还没有会话时上传、只属于上传人），建会话时搬进会话目录；24 小时没认领由保留期任务删除 | `server/engine/uploads.ts`、`server/engine/retention.ts` |
 
@@ -118,6 +118,7 @@ esbuild 打包，glob 在打包后找不到迁移文件）。`synchronize` 在�
 - `1758000080400-ModuleMediaUnique`：`module_media` 先按 `(ownerAssetId, sha256)` 去重，再建唯一索引 `uq_module_media_owner_sha`（同一页面同一张图只登记一次）。
 - `1758000080500-PlanAndDesignSpec`：企划 `plans`、`plan_versions`，设计规范明细 `asset_design_specs`，`module_media.fileAssetId`（图片对应的图片资产，旧行为空）与索引 `idx_module_media_file`、`idx_plans_ws`。
 - `1758000080600-ImageAssets`：`asset_files.image`（图片资产的附加属性 JSON：宽高、替代文字、标签、来源）；旧 `module_media` 行（`fileAssetId` 为空）转成图片资产——归引用它的资产的所有者、私有、来源 `migrated`，同一所有者同一份字节一个资产，所有者记为字节持有人，回填 `fileAssetId`；草稿、版本（源与成品）、修订快照里的旧地址 `/api/landing-pages/<页面>/media/<sha>.<ext>` 改写成 `/api/files/<图片资产>/<sha>.<ext>`。引用的资产已不在的孤儿行不处理；只改写每份页面自己的旧地址（写着别的页面媒体地址的原本就读不到，保持原样，页面检查报找不到）。同一迁移加 `module_media.seenAt`（引用在源里最后一次出现的时间，按源重算引用时的删除余地按它算）。
+- `1758000080700-ModuleContentBlobs`：官方模块的大内容搬进对象存储（`server/blobs/store.ts`，[DEPLOY.md](DEPLOY.md)「对象存储」）——`landing_pages.draft`、`landing_page_versions.source` / `compiled`、`module_revisions.snapshot`、`forms.draft`、`form_versions.def`、`lp_components.html` / `css` / `js` 各换成 `…Sha`（内容的 sha256）+ `…Size`（字节数）；逐批把旧列内容存进对象存储并回填，核对没有漏填、每个 sha 都在存储里之后才删旧列。可重复执行；`down` 把内容从对象存储写回旧列。
 
 **评估**
 
@@ -405,27 +406,27 @@ npm run test:all  # 依次跑完上面两条
 
 按 `(workspaceId, scope, userId)` 找明细，再取没进回收站的那份资产（同一个人有几份时取最新建的）。删工作空间、资产彻底删除时随资产的清理一起删（明细表在 `server/assets/codecs.ts` 的 `DETAIL_TABLE` 里）。
 
-### 官方模块的表（迁移 `1758000080000` – `1758000080500`）
+### 官方模块的表（迁移 `1758000080000` – `1758000080700`）
 
-表单（`server/forms/`）、落地页与组件（`server/landing-pages/`）、编辑层（`server/modules/`），说明见 [MODULES.md](MODULES.md)。资产主表各一行（`form` / `landing_page` 明细为 null、业务数据在自有表；`lp_component` 的明细是 `lp_components`），所有表都带 `workspaceId`，删除工作空间时按列删；资产彻底删除时由资产钩子清业务表。
+表单（`server/forms/`）、落地页与组件（`server/landing-pages/`）、编辑层（`server/modules/`），说明见 [MODULES.md](MODULES.md)。资产主表各一行（`form` / `landing_page` 明细为 null、业务数据在自有表；`lp_component` 的明细是 `lp_components`），所有表都带 `workspaceId`，删除工作空间时按列删；资产彻底删除时由资产钩子清业务表。大内容（草稿、版本、快照、组件代码）不在表里：存在对象存储（键 `<workspaceId>/<sha>`），表里只有 `…Sha` 与 `…Size`；写入先存内容、再条件更新 sha，读的时候按 sha 取（进程内缓存），没人引用的由保留期回收。
 
 | 表 | 用途 | 主键 / 唯一 | 普通索引 |
 |---|---|---|---|
-| `forms` | `id` = 资产 id；`draft`（JSON 表单定义）、`draftRev`（乐观锁）、`code`（公开码，首次发布时生成；之前是占位 `~<id>`）、`status`（draft / collecting / paused / closed）、`publishedVersion`、`settings`（JSON：收集规则、事件、转发、来源域名、本体开关、Shopify 推送，立即生效不进版本）、`submitKeyHash`、`previewToken` | `id`；`uq_forms_code (code)` | `idx_forms_ws` |
-| `form_versions` | 每次发布一行：`def`（JSON 快照）、`publishedBy`、`publishedAt`、`note` | `(formId, version)` | — |
+| `forms` | `id` = 资产 id；`draftSha` / `draftSize`（JSON 表单定义，在对象存储）、`draftRev`（乐观锁）、`code`（公开码，首次发布时生成；之前是占位 `~<id>`）、`status`（draft / collecting / paused / closed）、`publishedVersion`、`settings`（JSON：收集规则、事件、转发、来源域名、本体开关、Shopify 推送，立即生效不进版本）、`submitKeyHash`、`previewToken` | `id`；`uq_forms_code (code)` | `idx_forms_ws` |
+| `form_versions` | 每次发布一行：`defSha` / `defSize`（JSON 快照，在对象存储）、`publishedBy`、`publishedAt`、`note` | `(formId, version)` | — |
 | `form_responses` | 答卷：`version`、`answers`（JSON）、`locale`、`status`（partial / complete）、`endingId`、`durationMs`、`source`（link / embed / popup / api / import）、`clientId`（浏览器去重）、`meta`（JSON：来源页、utm、ua 摘要）、`objectId`（本体对象，没写时 NULL）、`step`、`device` | `id` | `idx_form_responses_form (formId, createdAt)`、`idx_form_responses_client (formId, clientId)`、`idx_form_responses_updated (formId, updatedAt)` |
 | `form_reports` | AI 报告页签：`title`、`spec`（分析规格）、`result`（程序算好的结果）、`markdown` | `id` | `idx_form_reports_form (formId, createdAt)` |
 | `form_shopify_sync` | 每份完整答卷一条推送记录：`integrationId`、`email`、`plan`（JSON）、`state`、`attempts`、`lastError`、`customerId`、`createdCustomer`、`test`、`nextAt`、`sentAt` | `id`；`responseId` 唯一 | `idx_form_shopify_sync_form (formId, createdAt)`、`idx_form_shopify_sync_due (workspaceId, state, nextAt)` |
-| `landing_pages` | `id` = 资产 id；`draft`（v4 源 HTML）、`draftRev`、`slug`（地址标识）、`publishedVersion`、`publishedUrl`、`host`（edge / kumi）、`settings`（JSON：转化目标等） | `id`；`uq_landing_pages_slug (slug)` | `idx_landing_pages_ws` |
-| `landing_page_versions` | `source`、`compiled`（服务端编译的成品）、`compilerVersion`、`issues`（JSON）、`note`、`createdBy`、`published`、`trackKeys`；留最近 50 个，发布过的不淘汰 | `(pageId, version)` | — |
+| `landing_pages` | `id` = 资产 id；`draftSha` / `draftSize`（v4 源 HTML，在对象存储）、`draftRev`、`slug`（地址标识）、`publishedVersion`、`publishedUrl`、`host`（edge / kumi）、`settings`（JSON：转化目标等） | `id`；`uq_landing_pages_slug (slug)` | `idx_landing_pages_ws` |
+| `landing_page_versions` | `sourceSha` / `sourceSize`、`compiledSha` / `compiledSize`（服务端编译的成品，没编出来时 NULL；都在对象存储）、`compilerVersion`、`issues`（JSON）、`note`、`createdBy`、`published`、`trackKeys`；留最近 50 个，发布过的不淘汰 | `(pageId, version)` | — |
 | `landing_page_stats` | 按工作空间时区的天聚合：`kind`（view / click / submit）、`key`（埋点名或表单公开码，空串 = 没有）、`count` | `(pageId, day, kind, key)` | — |
 | `landing_page_components` | 落地页引用了哪些组件（保存草稿与发布后按源里的库组件壳重算；Kumi 表单组件引用的表单也记） | `(pageId, componentId)` | `idx_landing_page_components_component` |
-| `lp_components` | 组件资产的明细：`html`、`css`、`js`、`settingsSchema`、`defaultSettings`（JSON）、`thumbnail`；改动经资产版本（`asset_versions`） | `id` | — |
+| `lp_components` | 组件资产的明细：`htmlSha`、`cssSha`、`jsSha`（+ 各自 `…Size`；代码在对象存储，资产层读写时透明换算）、`settingsSchema`、`defaultSettings`（JSON）、`thumbnail`；改动经资产版本（`asset_versions`） | `id` | — |
 | `module_media` | 资产 → 图片的引用（落地页 / 表单 / 企划 / 设计规范用到的图片资产；保存草稿、AI 改动、存版本时按源重算，`server/images/service.ts`）：`ownerAssetId`、`sha256`（正文在文件存储，保留期回收时算作引用；托管页按它出 `img/*`）、`mime`、`bytes`、`fileAssetId`（对应的图片资产；图片资产彻底删除后置空，字节仍给已发布页面用）、`seenAt`（源里最后一次出现的时间） | `id`；`uq_module_media_owner_sha (ownerAssetId, sha256)` | `idx_module_media_owner`、`idx_module_media_file` |
 | `plans` | 企划（第三个官方模块）：`id` = 资产 id；`draft`（JSON 企划草稿）、`draftRev`（乐观锁）、`stage`（走到哪一幕） | `id` | `idx_plans_ws` |
 | `plan_versions` | 企划「存为版本」：`draft`（JSON 快照）、`note`、`createdBy`、`createdAt` | `(planId, version)` | — |
 | `asset_design_specs` | 设计规范资产（`design_spec`）的明细：`data`（JSON 规范字段）、`status`（draft / generating / generated / failed）、`error`；改动经资产版本（`asset_versions`） | `id` | — |
-| `module_revisions` | 编辑层的修订：一行存这笔改动**之前**的快照，`rev` 是改动之后的修订号；`label`、`source`（user / ai）、`sessionId`；每个资产留最近 50 条 | `(assetId, rev)` | — |
+| `module_revisions` | 编辑层的修订：一行存这笔改动**之前**的快照（`snapshotSha` / `snapshotSize`，在对象存储），`rev` 是改动之后的修订号；`label`、`source`（user / ai）、`sessionId`；每个资产留最近 50 条 | `(assetId, rev)` | — |
 
 ### 对话式上手的表（迁移 `1758000077300-Onboarding`）
 

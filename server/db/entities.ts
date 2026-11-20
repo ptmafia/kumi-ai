@@ -392,8 +392,8 @@ export type DecisionReceiptRow = { id: string; workspaceId: string; userId: stri
  * 表单 / 落地页的资产行在 assets（明细为 null），业务数据在下面这些表；id 与资产 id 相同。毫秒列 bigint，JSON 列 text。
  * forms.code、landing_pages.slug 全局唯一（公开地址）；landing_page_stats.key 没有埋点名时为 ''（唯一键不放 NULL）。
  */
-export type FormRow = { id: string; workspaceId: string; draft: string; draftRev: number; code: string; status: string; publishedVersion: number | null; settings: string; submitKeyHash: string | null; previewToken: string | null; updatedAt: number };
-export type FormVersionRow = { formId: string; version: number; workspaceId: string; def: string; publishedBy: string; publishedAt: number; note: string | null };
+export type FormRow = { id: string; workspaceId: string; /** 草稿 JSON 在对象存储里（server/blobs/store.ts） */ draftSha: string; draftSize: number; draftRev: number; code: string; status: string; publishedVersion: number | null; settings: string; submitKeyHash: string | null; previewToken: string | null; updatedAt: number };
+export type FormVersionRow = { formId: string; version: number; workspaceId: string; /** 定义 JSON 在对象存储里 */ defSha: string; defSize: number; publishedBy: string; publishedAt: number; note: string | null };
 export type FormResponseRow = { id: string; formId: string; workspaceId: string; version: number; answers: string; locale: string; status: string; endingId: string | null; durationMs: number; source: string; clientId: string; meta: string; objectId: string | null; createdAt: number; updatedAt: number; /** 已走完几步（完成 = 步数；迁移 1758000080100） */ step: number; /** 设备大类 desktop / mobile / tablet / unknown */ device: string };
 /**
  * 表单「推送到 Shopify」的推送记录（迁移 1758000080200，server/forms/shopify.ts）：一份完整答卷一行。plan 是入队时算好的推送计划（shared/forms/shopifyPush.ts ShopifyPlan，JSON）；
@@ -401,8 +401,8 @@ export type FormResponseRow = { id: string; formId: string; workspaceId: string;
  */
 export type FormShopifySyncRow = { id: string; workspaceId: string; formId: string; responseId: string; integrationId: string | null; email: string | null; plan: string; state: string; attempts: number; lastError: string | null; customerId: string | null; createdCustomer: boolean; test: boolean; nextAt: number | null; createdAt: number; updatedAt: number; sentAt: number | null };
 export type FormReportRow = { id: string; formId: string; workspaceId: string; title: string; spec: string; result: string; markdown: string; createdAt: number };
-export type LandingPageRow = { id: string; workspaceId: string; draft: string; draftRev: number; slug: string; publishedVersion: number | null; publishedUrl: string | null; host: string; settings: string; updatedAt: number };
-export type LandingPageVersionRow = { pageId: string; version: number; workspaceId: string; source: string; compiled: string | null; compilerVersion: string; issues: string; /** 信标收的 key 白名单 { click, submit }（迁移 1758000080300） */ trackKeys: string | null; note: string | null; createdBy: string; createdAt: number; published: number };
+export type LandingPageRow = { id: string; workspaceId: string; /** 草稿源在对象存储里 */ draftSha: string; draftSize: number; draftRev: number; slug: string; publishedVersion: number | null; publishedUrl: string | null; host: string; settings: string; updatedAt: number };
+export type LandingPageVersionRow = { pageId: string; version: number; workspaceId: string; /** 源与成品在对象存储里 */ sourceSha: string; sourceSize: number; compiledSha: string | null; compiledSize: number | null; compilerVersion: string; issues: string; /** 信标收的 key 白名单 { click, submit }（迁移 1758000080300） */ trackKeys: string | null; note: string | null; createdBy: string; createdAt: number; published: number };
 export type LandingPageStatRow = { pageId: string; day: string; kind: string; key: string; workspaceId: string; count: number };
 /** fileAssetId：这张图对应的图片资产（file 资产，迁移 1758000080500；旧行为空，图片资产化后由迁移脚本补上） */
 export type ModuleMediaRow = { id: string; workspaceId: string; ownerAssetId: string; sha256: string; mime: string; bytes: number; fileAssetId: string | null; createdAt: number; /** 源里最后一次出现的时间（迁移 1758000080600；按源重算引用时的删除余地按它算），旧行为空 */ seenAt?: number | null };
@@ -420,9 +420,9 @@ export type DesignSpecDetailRow = { id: string; data: string; status: string; er
  * 存 v4 库组件的目录项（html / css / js、设置项 JSON、默认设置 JSON）；改组件按资产版本留历史。
  * landing_page_components 记落地页引用了哪些组件 / 表单（保存草稿、发布时按源里的库组件壳重算）。
  */
-export type LpComponentDetailRow = { id: string; workspaceId: string; html: string; css: string; js: string; settingsSchema: string; defaultSettings: string; thumbnail: string | null; updatedAt: number };
+export type LpComponentDetailRow = { id: string; workspaceId: string; /** 代码在对象存储里 */ htmlSha: string; htmlSize: number; cssSha: string; cssSize: number; jsSha: string; jsSize: number; settingsSchema: string; defaultSettings: string; thumbnail: string | null; updatedAt: number };
 export type LandingPageComponentRow = { pageId: string; componentId: string; workspaceId: string };
-export type ModuleRevisionRow = { assetId: string; rev: number; workspaceId: string; label: string; source: string; snapshot: string; sessionId: string | null; createdAt: number };
+export type ModuleRevisionRow = { assetId: string; rev: number; workspaceId: string; label: string; source: string; /** 快照在对象存储里 */ snapshotSha: string; snapshotSize: number; sessionId: string | null; createdAt: number };
 /**
  * 学一下（迁移 1758000079200-LearnItems，server/learn/）：学到的一条一行，同一次学一下同一个 batchId；idx 是确认卡上的序号。
  * input 是模型给的那一条（shared/learn.ts LearnItemInput，JSON）；target 是写进了哪（JSON，撤回按它）；personalId 是成员的团队条目先给他自己写的那条个人记忆。
@@ -2248,7 +2248,8 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     columns: {
       id: key({ primary: true, length: 64 }),
       workspaceId: key({ length: 64 }),
-      draft: text({ nullable: false }),
+      draftSha: key({ length: 64, default: "" }),
+      draftSize: int({ nullable: false, default: 0 }),
       draftRev: int({ nullable: false, default: 0 }),
       code: key({ length: 64 }),
       status: key({ length: 16 }),
@@ -2269,7 +2270,8 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       formId: key({ primary: true, length: 64 }),
       version: int({ primary: true }),
       workspaceId: key({ length: 64 }),
-      def: text({ nullable: false }),
+      defSha: key({ length: 64, default: "" }),
+      defSize: int({ nullable: false, default: 0 }),
       publishedBy: key({ length: 64 }),
       publishedAt: ms({ nullable: false }),
       note: text({ nullable: true }),
@@ -2347,7 +2349,8 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     columns: {
       id: key({ primary: true, length: 64 }),
       workspaceId: key({ length: 64 }),
-      draft: text({ nullable: false }),
+      draftSha: key({ length: 64, default: "" }),
+      draftSize: int({ nullable: false, default: 0 }),
       draftRev: int({ nullable: false, default: 0 }),
       slug: key({ length: 128 }),
       publishedVersion: int({ nullable: true }),
@@ -2367,8 +2370,10 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       pageId: key({ primary: true, length: 64 }),
       version: int({ primary: true }),
       workspaceId: key({ length: 64 }),
-      source: text({ nullable: false }),
-      compiled: text({ nullable: true }),
+      sourceSha: key({ length: 64, default: "" }),
+      sourceSize: int({ nullable: false, default: 0 }),
+      compiledSha: key({ length: 64, nullable: true }),
+      compiledSize: int({ nullable: true }),
       compilerVersion: key({ length: 32 }),
       issues: text({ nullable: false }),
       trackKeys: text({ nullable: true }),
@@ -2417,7 +2422,8 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       workspaceId: key({ length: 64 }),
       label: text({ nullable: false }),
       source: key({ length: 16 }),
-      snapshot: text({ nullable: false }),
+      snapshotSha: key({ length: 64, default: "" }),
+      snapshotSize: int({ nullable: false, default: 0 }),
       sessionId: key({ nullable: true, length: 64 }),
       createdAt: ms({ nullable: false }),
     },
@@ -2427,9 +2433,12 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     columns: {
       id: key({ primary: true, length: 64 }),
       workspaceId: key({ length: 64 }),
-      html: text({ nullable: false }),
-      css: text({ nullable: false }),
-      js: text({ nullable: false }),
+      htmlSha: key({ length: 64, default: "" }),
+      htmlSize: int({ nullable: false, default: 0 }),
+      cssSha: key({ length: 64, default: "" }),
+      cssSize: int({ nullable: false, default: 0 }),
+      jsSha: key({ length: 64, default: "" }),
+      jsSize: int({ nullable: false, default: 0 }),
       settingsSchema: text({ nullable: false }),
       defaultSettings: text({ nullable: false }),
       thumbnail: text({ nullable: true }),

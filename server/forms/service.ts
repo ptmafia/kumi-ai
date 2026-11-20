@@ -13,7 +13,8 @@
 import { randomBytes } from "node:crypto";
 import { In } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { Forms, FormResponses, FormVersions, ModuleRevisions, Users, type FormRow } from "../db/entities.ts";
+import { Forms, FormResponses, FormVersions, ModuleRevisions, Users, type FormRow, type FormVersionRow } from "../db/entities.ts";
+import { getBlobText, putBlob } from "../blobs/store.ts";
 import { imageRefsIn } from "../../shared/images.ts";
 import { fail, now, requireEdit, sha, transaction, type Context } from "../store";
 import { createAsset, getAsset, type LoadedAsset } from "../assets/repo.ts";
@@ -94,14 +95,24 @@ export function settingsOf(row: Pick<FormRow, "settings">): FormSettings {
 
 const withSettings = (def: FormDef, s: FormSettings): FormDef => normalizeForm({ ...def, settings: s.collect, events: s.events });
 
+/** 带草稿正文的表单行：草稿 JSON 在对象存储里（draftSha），读的时候取回（按 sha 有进程内缓存） */
+export type FormDraftRow = FormRow & { draft: string };
+
+export async function withDraft(row: FormRow): Promise<FormDraftRow> {
+  return { ...row, draft: await getBlobText(row.workspaceId, row.draftSha) };
+}
+
+/** 版本定义（对象存储里） */
+const versionDefText = (v: Pick<FormVersionRow, "workspaceId" | "defSha">): Promise<string> => getBlobText(v.workspaceId, v.defSha);
+
 /** 当前草稿（设置已覆盖进去） */
-export function draftOf(row: Pick<FormRow, "draft" | "settings">): FormDef {
+export function draftOf(row: { draft: string; settings: string }): FormDef {
   return withSettings(JSON.parse(row.draft) as FormDef, settingsOf(row));
 }
 
 // ── 读 ─────────────────────────────────────────────────────────────────
 
-export type LoadedForm = { asset: LoadedAsset; row: FormRow };
+export type LoadedForm = { asset: LoadedAsset; row: FormDraftRow };
 
 /** 按资产权限取一份表单：没权限 404、只有查看权限却要 edit 时 403；写操作（need edit）还要编辑者以上 */
 export async function loadForm(ctx: Context, id: string, need: Level = "view"): Promise<LoadedForm> {
@@ -109,7 +120,7 @@ export async function loadForm(ctx: Context, id: string, need: Level = "view"): 
   if (need !== "view") requireEdit(ctx);
   const row = await repo(Forms).findOneBy({ id: asset.id, workspaceId: ctx.workspaceId });
   if (!row) fail(404, "找不到资产，或资产不属于当前工作空间");
-  return { asset, row };
+  return { asset, row: await withDraft(row!) };
 }
 
 export async function completesOf(workspaceId: string, formId: string): Promise<number> {
@@ -119,7 +130,7 @@ export async function completesOf(workspaceId: string, formId: string): Promise<
 async function latestVersion(row: FormRow): Promise<{ version: number; def: FormDef } | null> {
   if (!row.publishedVersion) return null;
   const v = await repo(FormVersions).findOneBy({ formId: row.id, version: row.publishedVersion });
-  return v ? { version: v.version, def: normalizeForm(JSON.parse(v.def) as FormDef) } : null;
+  return v ? { version: v.version, def: normalizeForm(JSON.parse(await versionDefText(v)) as FormDef) } : null;
 }
 
 /** 对外的定义：最新发布版本 + 当前设置（收集规则、事件立即生效、不进版本）。没发布过 null */
@@ -206,7 +217,7 @@ export async function listForms(ctx: Context): Promise<FormSummary[]> {
     const responses = counts.get(a.id) ?? 0;
     let questionCount = 0;
     try {
-      questionCount = allQuestions(draftOf(row)).length;
+      questionCount = allQuestions(draftOf(await withDraft(row))).length;
     } catch {
       /* 坏数据不挡列表 */
     }
@@ -238,12 +249,15 @@ export async function createForm(ctx: Context, input: { name: string; template?:
   const { forward: _forward, shopify: _shopify, ...collect } = def.settings;
   def = { ...def, settings: collect as FormDef["settings"] };
   const settings = normalizeSettings({ collect, events: def.events });
+  // 先存内容、再写库：库里只有 sha（对象存储里多出的无主内容由保留期回收）
+  const ref = await putBlob(ctx.workspaceId, JSON.stringify(def));
   return transaction(async () => {
     const a = await createAsset(asUser(ctx), "form", name, null);
     await repo(Forms).insert({
       id: a.id,
       workspaceId: ctx.workspaceId,
-      draft: JSON.stringify(def),
+      draftSha: ref.sha,
+      draftSize: ref.size,
       draftRev: 1,
       code: placeholderCode(a.id),
       status: "draft",
@@ -267,10 +281,12 @@ export async function createForm(ctx: Context, input: { name: string; template?:
  * 0 行受影响 → staleRev(现在的修订号)。返回新修订号。
  */
 export async function writeDraft(ctx: Context, id: string, baseRev: number, def: FormDef): Promise<number> {
+  // 先把内容存进对象存储，再条件更新 sha（修订号语义不变；没写成的内容由保留期回收）
+  const ref = await putBlob(ctx.workspaceId, JSON.stringify(def));
   const r = await repo(Forms)
     .createQueryBuilder()
     .update()
-    .set({ draft: JSON.stringify(def), draftRev: () => `"draftRev" + 1`, updatedAt: now() })
+    .set({ draftSha: ref.sha, draftSize: ref.size, draftRev: () => `"draftRev" + 1`, updatedAt: now() })
     .where(`id = :id AND "workspaceId" = :ws AND "draftRev" = :rev`, { id, ws: ctx.workspaceId, rev: baseRev })
     .execute();
   if (!r.affected) {
@@ -285,9 +301,12 @@ export async function writeDraft(ctx: Context, id: string, baseRev: number, def:
 
 /** 各版本与修订快照里用到的图（引用不删：已发布的填写页、回滚、撤回要用） */
 async function formHistoryImageShas(workspaceId: string, formId: string): Promise<Set<string>> {
-  const versions = await repo(FormVersions).find({ where: { workspaceId, formId }, select: { formId: true, version: true, def: true } });
-  const revs = await repo(ModuleRevisions).find({ where: { workspaceId, assetId: formId }, select: { assetId: true, rev: true, snapshot: true } });
-  return new Set([...versions.map((v) => v.def), ...revs.map((r) => r.snapshot)].flatMap((t) => imageRefsIn(t).map((x) => x.sha)));
+  const versions = await repo(FormVersions).find({ where: { workspaceId, formId }, select: { formId: true, version: true, defSha: true } });
+  const revs = await repo(ModuleRevisions).find({ where: { workspaceId, assetId: formId }, select: { assetId: true, rev: true, snapshotSha: true } });
+  // 内容在对象存储里：同一份只读一次（读有进程内缓存）；读不到的跳过
+  const shas = [...new Set([...versions.map((v) => v.defSha), ...revs.map((r) => r.snapshotSha)].filter(Boolean))];
+  const texts = await Promise.all(shas.map((sha) => getBlobText(workspaceId, sha).catch(() => "")));
+  return new Set(texts.flatMap((t) => imageRefsIn(t).map((x) => x.sha)));
 }
 
 /**
@@ -373,6 +392,7 @@ async function publishDef(ctx: Context, row: FormRow, def: FormDef, note: string
   const code = isPublicCode(row.code) ? row.code : await uniqueCode();
   const status = row.status === "paused" ? "paused" : "collecting";
   const t = now();
+  const defRef = await putBlob(ctx.workspaceId, JSON.stringify(def));
   await transaction(async () => {
     // 先按「发布版本还是读到的那个」条件更新：两个人同时发布时后到的那个 0 行 → 409 stale_rev（不让版本主键冲突变成 500）
     const qb = repo(Forms)
@@ -386,7 +406,7 @@ async function publishDef(ctx: Context, row: FormRow, def: FormDef, note: string
       const cur = await repo(Forms).findOne({ where: { id: row.id, workspaceId: ctx.workspaceId }, select: { id: true, draftRev: true } });
       staleRev(cur?.draftRev ?? row.draftRev);
     }
-    await repo(FormVersions).insert({ formId: row.id, version, workspaceId: ctx.workspaceId, def: JSON.stringify(def), publishedBy: ctx.userId, publishedAt: t, note: note?.slice(0, 500) || null });
+    await repo(FormVersions).insert({ formId: row.id, version, workspaceId: ctx.workspaceId, defSha: defRef.sha, defSize: defRef.size, publishedBy: ctx.userId, publishedAt: t, note: note?.slice(0, 500) || null });
   });
   await onFormPublished(ctx, row.id);
   return { version, code };
@@ -424,7 +444,7 @@ export async function listVersions(ctx: Context, id: string): Promise<FormVersio
 async function versionDef(row: FormRow, version: number): Promise<FormDef> {
   const v = Number.isInteger(version) && version > 0 ? await repo(FormVersions).findOneBy({ formId: row.id, version }) : null;
   if (!v) fail(404, "找不到第 {version} 版", { version: String(version).slice(0, 20) });
-  return normalizeForm(JSON.parse(v.def) as FormDef);
+  return normalizeForm(JSON.parse(await versionDefText(v!)) as FormDef);
 }
 
 /** 空表单（第 1 版的对比基准）：没有步骤、结束页的定义，diffForms 会把第 1 版的内容全列成新增 */
@@ -448,7 +468,7 @@ export async function versionDiff(ctx: Context, id: string, v: string, ui: UiLoc
 }
 
 /** 草稿与最新发布版的差异摘要（发布确认卡用）；没发布过时说首次发布 */
-export async function publishSummary(row: FormRow, ui: UiLocale): Promise<string[]> {
+export async function publishSummary(row: FormDraftRow, ui: UiLocale): Promise<string[]> {
   const draft = draftOf(row);
   const latest = await latestVersion(row);
   if (!latest) return [translate(ui, "首次发布，共 {count} 题", { count: allQuestions(draft).length })];

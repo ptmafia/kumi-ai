@@ -14,6 +14,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { repo } from "../db/data-source.ts";
 import { Assets, LandingPages, LandingPageVersions, ModuleMedia } from "../db/entities.ts";
 import { readStoredBytes } from "../engine/assets.ts";
+import { getBlobText } from "../blobs/store.ts";
 import { publicBaseUrl } from "../oauth.ts";
 import { requestLocale } from "../locale.ts";
 import { pageThemeCss } from "../page-tokens.ts";
@@ -120,8 +121,10 @@ export async function handleHostedPage(req: IncomingMessage, res: ServerResponse
     const v = row ? await repo(LandingPageVersions).findOneBy({ pageId: row.id, version: row.publishedVersion! }) : null;
     if (!row || !v) return notFound(req, res);
     // 版本里存下的成品原样出（读的时候从不重编）
-    if (!v.compiled) return notFound(req, res);
-    const html = finalizeHtml(v.compiled, row.id, base, await (await import("../images/service.ts")).altsOf(row.workspaceId, row.id));
+    // 成品在对象存储里（按 sha 有进程内缓存）；这里另有按地址的托管缓存
+    const compiled = v.compiledSha ? await getBlobText(v.workspaceId, v.compiledSha) : null;
+    if (!compiled) return notFound(req, res);
+    const html = finalizeHtml(compiled, row.id, base, await (await import("../images/service.ts")).altsOf(row.workspaceId, row.id));
     hit = { pageId: row.id, workspaceId: row.workspaceId, version: v.version, html, csp: pageCsp(html, new URL(base).origin), until: Date.now() + 60_000 };
     remember(key, hit);
   }

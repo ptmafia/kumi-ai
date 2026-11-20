@@ -24,6 +24,11 @@ const net = await import("../server/network.ts");
 const { saveDraft: saveOntologyDraft, getOntology, ensureCore } = await import("../server/ontology/defs.ts");
 const { publish: publishOntology } = await import("../server/ontology/publish.ts");
 const { blankV4Html } = await import("../shared/landing-pages/source.ts");
+/** 落地页草稿在对象存储里（迁移 1758000080700）：按库里的 sha 取回正文 */
+const lpDraft = async (id: string): Promise<string> => {
+  const row = await findRow("landing_pages", { id });
+  return (await import("../server/blobs/store.ts")).getBlobText(row.workspaceId, row.draftSha);
+};
 import type { Context } from "../server/store";
 
 // /s/* 页面（生产里由 server/index.ts 交给 public-router）
@@ -105,7 +110,7 @@ test("insert without ids gets ids", async () => {
   const doc = core.parse(p.draft);
   assert.ok(core.apply(doc, ops).ok);
   const row = await findRow("landing_pages", { id: p.id });
-  assert.equal(core.serialize(doc), row.draft);
+  assert.equal(core.serialize(doc), await lpDraft(p.id));
   assert.equal(Number(row.draftRev), p.rev + 1);
   // 读：结构摘要带 id 与文字；按 id 取局部
   const read = (await landingPageAdapter.read(owner, p.id)) as any;
@@ -117,7 +122,7 @@ test("insert without ids gets ids", async () => {
 
 test("script fragment rejected atomically", async () => {
   const p = await newPage("护栏");
-  const before = (await findRow("landing_pages", { id: p.id })).draft;
+  const before = (await lpDraft(p.id));
   const cases = [
     [{ op: "insert", parentId: p.container, index: 0, html: '<h1 data-pt-type="text">好</h1>' }, { op: "insert", parentId: p.container, index: 1, html: "<script>alert(1)</script>" }],
     [{ op: "insert", parentId: p.container, index: 0, html: '<h1 data-pt-type="text" onclick="steal()">好</h1>' }],
@@ -127,7 +132,7 @@ test("script fragment rejected atomically", async () => {
   for (const ops of cases) {
     await assert.rejects(landingPageAdapter.applyChange(owner, p.id, p.rev, ops, "坏"), (e: any) => e.status === 400 && e.code === "invalid_ops" && e.details.rule === "SCRIPT_FORBIDDEN", JSON.stringify(ops));
     const row = await findRow("landing_pages", { id: p.id });
-    assert.equal(row.draft, before, "草稿字节不变");
+    assert.equal(await lpDraft(p.id), before, "草稿字节不变");
     assert.equal(Number(row.draftRev), p.rev);
   }
   const r = applyOps(before, cases[0]);
@@ -420,7 +425,10 @@ test("hosting serves stored output; trash takes the page down; beacon guards", a
   await withContent(p);
   assert.equal((await app.request(`/landing-pages/${p.id}/publish`, "POST", {})).status, 200);
   // 读的时候不重编：编译器版本对不上也照存下的成品出，不写回版本行
-  await updateRows("landing_page_versions", { pageId: p.id, version: 1 }, { compilerVersion: "0", compiled: (await findRow("landing_page_versions", { pageId: p.id, version: 1 })).compiled.replace("春季新品", "存下的成品") });
+  const v1 = await findRow("landing_page_versions", { pageId: p.id, version: 1 });
+  const { getBlobText, putBlob } = await import("../server/blobs/store.ts");
+  const edited = await putBlob(v1.workspaceId, (await getBlobText(v1.workspaceId, v1.compiledSha)).replace("春季新品", "存下的成品"));
+  await updateRows("landing_page_versions", { pageId: p.id, version: 1 }, { compilerVersion: "0", compiledSha: edited.sha, compiledSize: edited.size });
   const { forgetHosted } = await import("../server/landing-pages/hosting.ts");
   forgetHosted(p.id);
   const page = await fetch(`${pagesBase}/s/${p.slug}/`);
@@ -502,6 +510,6 @@ test("blank page compiles and theme is preserved", async () => {
   await withContent({ ...p, rev: p.rev });
   const back = await app.request(`/landing-pages/${p.id}/versions/1/restore`, "POST", {});
   assert.equal(back.status, 200, back.text);
-  assert.equal((await findRow("landing_pages", { id: p.id })).draft, p.draft);
+  assert.equal((await lpDraft(p.id)), p.draft);
   assert.ok(blankV4Html().includes('data-pt-id="root"'));
 });

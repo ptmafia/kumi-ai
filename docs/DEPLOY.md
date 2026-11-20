@@ -76,6 +76,23 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 | `MIGRATE_ON_START` | true | 多实例设 `false`，迁移由发布流程单独执行（见第 5 节） |
 | `KUMI_CLIENT_DIR` | `dist/client` | 前端构建产物目录 |
 
+### 对象存储
+
+大内容不放数据库、也不依赖共享磁盘：文件 / 图片字节、应用打包产物与源码快照、落地页草稿与版本（源与成品）、表单草稿与版本定义、官方模块的修订快照、落地页组件代码，都经统一对象存储层（`server/blobs/*`）按内容寻址存（键 `<工作空间>/<sha256>`，同内容一份），数据库里只存 sha 与大小。读有进程内缓存（内容不可变，不需要跨节点失效）；没有引用、最后写入超过 7 天的由保留期任务回收（以数据库引用为准，多节点安全）。
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `BLOB_STORE` | `fs` | `fs`：`DATA_DIR/artifacts` 下的本地磁盘，只适合单机 / 开发；`s3`：S3 兼容存储（R2 / S3 / MinIO），**多节点部署必须用它**。写错启动报错 |
+| `BLOB_S3_ENDPOINT` | — | `s3` 必填：http(s) 端点，例如 `https://<account>.r2.cloudflarestorage.com`、`https://s3.<region>.amazonaws.com`、`http://minio:9000` |
+| `BLOB_S3_BUCKET` | — | `s3` 必填：桶名（私有桶，不要开公开读） |
+| `BLOB_S3_ACCESS_KEY_ID` / `BLOB_S3_SECRET_ACCESS_KEY` | — | `s3` 必填：只需对这个桶的 Get / Put / Head / Delete / List 权限。放密钥管理服务里注入 |
+| `BLOB_S3_REGION` | `us-east-1` | 签名用的区域；R2 用 `auto` 或 `us-east-1` |
+| `BLOB_S3_PATH_STYLE` | `true` | `false` 时用虚拟主机式地址（`<bucket>.<端点主机>`） |
+| `BLOB_S3_TIMEOUT_MS` | 30000 | 单个请求超时；网络错误与 5xx 重试一次 |
+| `BLOB_CACHE_MB` | 64 | 每个实例的读缓存上限；单份超过上限 1/8 的不缓存 |
+
+从 `fs` 切到 `s3`：停服务后把 `DATA_DIR/artifacts/` 下的目录按原样同步进桶（例如 `aws s3 sync DATA_DIR/artifacts s3://<桶>/ --exclude "*.tmp-*"`，键就是 `<工作空间>/<sha256>`），再改环境变量启动。
+
 ### 排空与超时
 
 | 变量 | 默认 | 说明 |
@@ -339,7 +356,7 @@ Kubernetes 示例见 [`deploy/k8s/kumi.yaml`](../deploy/k8s/kumi.yaml)（Statefu
 ## 7. 密钥与备份
 
 - 主密钥：生产用 `KUMI_ENCRYPTION_KEY`。它加密模型连接、工具、MCP、系统集成（工作空间凭据与每个人的凭据）、技能环境变量的值。库里记着主密钥指纹，启动时核对；对不上（卷没挂、换了卷、只恢复了数据库）直接拒绝启动并说明原因。**不要**删掉 `system_meta` 里的指纹来绕过——那只会让密钥再也解不开。
-- 备份：数据库用 PITR；`DATA_DIR`（技能包文件、资产与上传、没用环境变量时的 `.encryption-key`）在数据库快照之后打快照。资产按内容寻址、不会被覆盖，所以这个顺序是安全的。
+- 备份：数据库用 PITR；`DATA_DIR`（技能包文件、上传、没用环境变量时的 `.encryption-key`；`BLOB_STORE=fs` 时还有资产内容）与对象存储的桶（`BLOB_STORE=s3`，建议开版本控制）在数据库快照之后打快照。内容按 sha 寻址、不会被覆盖，所以这个顺序是安全的。
 - 恢复演练：在独立环境用同一个 `KUMI_ENCRYPTION_KEY` 恢复数据库与卷，`/api/readyz` 为 200 且能读出模型连接的密钥即为成功。
 
 ## 8. 安全要点

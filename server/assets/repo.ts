@@ -1,5 +1,6 @@
 // 资产存取（docs/superpowers/specs/2026-10-07-asset-model-design.md §3）：assets 主表 + 各类型明细表，读写都经权限检查。
 // server/store.ts 的 resource() / resources() / addResource() / updateResource() 是它的兼容外观（Resource 形状不变）。
+import { getBlobText, putBlob } from "../blobs/store.ts";
 import { randomUUID } from "node:crypto";
 import { In, IsNull, LessThanOrEqual, Not, type EntitySchema } from "typeorm";
 import { getDataSource, repo } from "../db/data-source.ts";
@@ -105,11 +106,38 @@ export function metaOf(row: AssetRow): AssetMeta {
   return { ...row, kind: row.kind as AssetKind, wireKind: wireKindOf(row.kind as AssetKind), summary, hasSecret: !!row.hasSecret };
 }
 
+/**
+ * 明细里放对象存储的大字段（设计 §11，server/blobs/store.ts）：写入前把正文存进对象存储、明细只留 …Sha / …Size；读出时按 sha 取回
+ * （有进程内缓存），codecs 照旧看到正文。
+ */
+const BLOB_FIELDS: Partial<Record<AssetKind, string[]>> = { lp_component: ["html", "css", "js"] };
+
+async function offloadDetail(workspaceId: string, kind: AssetKind, detail: Record<string, unknown> | null): Promise<Record<string, unknown> | null> {
+  const fields = BLOB_FIELDS[kind];
+  if (!fields || !detail) return detail;
+  const out = { ...detail };
+  for (const f of fields) {
+    const ref = await putBlob(workspaceId, String(out[f] ?? ""));
+    delete out[f];
+    out[`${f}Sha`] = ref.sha;
+    out[`${f}Size`] = ref.size;
+  }
+  return out;
+}
+
+async function hydrateDetail(kind: AssetKind, row: any): Promise<any> {
+  const fields = BLOB_FIELDS[kind];
+  if (!fields || !row) return row;
+  const out = { ...row };
+  for (const f of fields) out[f] = row[`${f}Sha`] ? await getBlobText(row.workspaceId, row[`${f}Sha`]) : "";
+  return out;
+}
+
 async function readDetail(kind: AssetKind, row: AssetRow): Promise<any> {
   const r = detailRepo(kind);
   if (!r || !row.locatorId) return kind === "conversation" ? { sessionId: row.locatorId, ...(safeParse(row.summary)) } : {};
   const d = await r.findOneBy({ id: row.locatorId });
-  return decodeDetail(kind, d, row);
+  return decodeDetail(kind, await hydrateDetail(kind, d), row);
 }
 const safeParse = (s: string) => {
   try {
@@ -223,7 +251,7 @@ async function readDetails(rows: AssetRow[], o: { pageContent: boolean }): Promi
       const select = kind === "page" && !o.pageContent ? { id: true, agentId: true, sessionId: true } : undefined;
       for (const d of await r.find({ where: { id: In(ids) }, ...(select ? { select: select as never } : {}) })) found.set((d as { id: string }).id, d);
     }
-    for (const row of list) out.set(row.id, decodeDetail(kind, row.locatorId ? found.get(row.locatorId) : null, row));
+    for (const row of list) out.set(row.id, decodeDetail(kind, row.locatorId ? await hydrateDetail(kind, found.get(row.locatorId)) : null, row));
   }
   return out;
 }
@@ -245,7 +273,7 @@ export async function createAsset(
   if (kind === "file") await assertBlobWritable(ctx, data);
   const t = now();
   const aid = o.id ?? assetId(kind);
-  const detail = encodeDetail(kind, withWorkspace(ctx, kind, data));
+  const detail = await offloadDetail(ctx.workspaceId, kind, encodeDetail(kind, withWorkspace(ctx, kind, data)));
   const locatorId = o.locatorId ?? (detail ? locatorIdFor(kind) : kind === "conversation" ? aid : null);
   const owner = o.ownerId ?? (ctx.userId || (await workspaceOwner(ctx.workspaceId)));
   await transaction(async () => {
@@ -323,7 +351,7 @@ export async function updateAsset(
       // 文件正文：新出现的 sha 必须是这个资产已有的版本，或写入者自己存过的（产品稳定性审查 C1）
       if (kind === "file") await assertBlobWritable(ctx, patch.data, old.id, old.kind === "file" ? old.data?.sha : undefined);
       if (VERSIONED_KINDS.has(old.kind)) fields.version = (await archive(ctx, old)) as number;
-      const detail = encodeDetail(kind, withWorkspace(ctx, kind, patch.data));
+      const detail = await offloadDetail(ctx.workspaceId, kind, encodeDetail(kind, withWorkspace(ctx, kind, patch.data)));
       if (kind !== old.kind) {
         // page ↔ file：换明细表
         if (old.locatorId && detailRepo(old.kind)) await detailRepo(old.kind)!.delete({ id: old.locatorId });

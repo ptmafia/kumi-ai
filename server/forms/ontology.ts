@@ -8,6 +8,7 @@
  *   类型发布后下一次提交或打开分析页时补写（backfillFormObjects，最多 500 份，幂等：对象 id 由答卷 id / 联系方式确定）。
  * - 写对象失败不影响答卷保存：调用方只记日志（server/forms/public.ts）。
  */
+import { getBlobText } from "../blobs/store.ts";
 import { createHash } from "node:crypto";
 import { repo } from "../db/data-source.ts";
 import { Assets, FormResponses, Forms, FormVersions, OntoObjects, type FormResponseRow } from "../db/entities.ts";
@@ -232,7 +233,7 @@ async function writeRow(env: WriteEnv, row: FormResponseRow): Promise<string | n
   if (row.status !== "complete") return null;
   if (!env.defs.has(row.version)) {
     const v = await repo(FormVersions).findOneBy({ formId: row.formId, version: row.version });
-    env.defs.set(row.version, v ? normalizeForm(JSON.parse(v.def) as FormDef) : null);
+    env.defs.set(row.version, v ? normalizeForm(JSON.parse(await getBlobText(v.workspaceId, v.defSha)) as FormDef) : null);
   }
   const def = env.defs.get(row.version);
   if (!def) return null;

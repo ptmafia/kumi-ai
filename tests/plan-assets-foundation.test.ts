@@ -136,7 +136,7 @@ test("plan and design_spec assets purge clean", async () => {
   assert.equal(plan.visibility, "private");
   await insertRow("plans", { id: plan.id, workspaceId: ws, draft: "{}", draftRev: 1, stage: "requirements", updatedAt: t });
   await insertRow("plan_versions", { planId: plan.id, version: 1, workspaceId: ws, draft: "{}", note: "第一版", createdBy: owner.userId, createdAt: t });
-  await insertRow("module_revisions", { assetId: plan.id, rev: 1, workspaceId: ws, label: "init", source: "user", snapshot: "{}", sessionId: null, createdAt: t });
+  await insertRow("module_revisions", { assetId: plan.id, rev: 1, workspaceId: ws, label: "init", source: "user", snapshotSha: "", snapshotSize: 0, sessionId: null, createdAt: t });
   await insertRow("module_media", { id: "mm_pf_1", workspaceId: ws, ownerAssetId: plan.id, sha256: "b".repeat(64), mime: "image/png", bytes: 10, fileAssetId: null, createdAt: t });
   await trashAsset(owner, plan.id);
   assert.ok((await getAsset(owner, plan.id, { includeDeleted: true, withData: false })).deletedAt);

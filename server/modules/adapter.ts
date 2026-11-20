@@ -6,7 +6,7 @@
  * 约定：
  * - 服务端草稿是唯一真相，rev（draftRev）是乐观锁：applyChange / restore 的 baseRev 不等于当前修订号时调 staleRev(当前修订号) 拒收，什么都不写。
  * - applyChange 自己校验（表单 repairForm + lint、落地页 guards + validate），任一条失败整笔不生效：抛 fail(400, …)。
- * - snapshot 是能原样交回 restore 的整份草稿（字符串，存进 module_revisions.snapshot）。
+ * - snapshot 是能原样交回 restore 的整份草稿（字符串，存进对象存储、module_revisions.snapshotSha 记它的 sha）。
  * - event 是推给打开着的编辑器的载荷（落地页 { ops }，表单 { form }），工具层合进 module_edited 事件。
  * - 权限、模块开关、资产类型由工具层先查过（getAsset need edit / view），适配器只管本模块的业务。
  */

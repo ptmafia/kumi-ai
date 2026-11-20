@@ -15,7 +15,7 @@ import { fail, requireEdit, type Context } from "../store";
 import { IMAGE_MIME, imageRefsIn } from "../../shared/images.ts";
 import type { LandingPageStats as Stats, LandingPageStatsDay } from "../../shared/landing-pages/api.ts";
 import { compilePage, compileFor, mediaShasOf } from "./compile.ts";
-import { asUser, issuesOf, loadPage, versionRow } from "./service.ts";
+import { asUser, issuesOf, loadPage, versionCompiled, versionRow, versionSource } from "./service.ts";
 import { todayOf } from "./beacon.ts";
 
 /** 要导出的那一份成品：给了 version 用那一版，否则草稿现编 */
@@ -24,7 +24,7 @@ async function documentOf(ctx: Context, id: string, version: number | null): Pro
   if (version !== null) {
     // 版本里存下的成品原样用（不重编）
     const v = await versionRow(ctx, row, version);
-    return { name: asset.name, pageId: row.id, source: v.source, document: v.compiled ?? "", issues: issuesOf(v) };
+    return { name: asset.name, pageId: row.id, source: await versionSource(v), document: (await versionCompiled(v)) ?? "", issues: issuesOf(v) };
   }
   const c = await compileFor(ctx, row.draft);
   return { name: asset.name, pageId: row.id, source: row.draft, document: c.document, issues: c.issues };

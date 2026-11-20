@@ -12,6 +12,7 @@
  */
 import { In, IsNull } from "typeorm";
 import { repo } from "../db/data-source.ts";
+import { getBlobText } from "../blobs/store.ts";
 import { AssetFiles, Assets, Forms, LandingPages, ModuleMedia, ModuleRevisions, Plans, type AssetRow } from "../db/entities.ts";
 import { atLeast, permissionsOf } from "../assets/acl.ts";
 import { countVisible, findVisible, type ListFilter, type ListScope, type ListSort } from "../assets/query.ts";
@@ -19,7 +20,7 @@ import { getAsset, onTrash, pageAssets, type AssetMeta } from "../assets/repo.ts
 import { fail, now, ROLE_RANK, type Context } from "../store";
 import { msg, translate } from "../../shared/i18n/index.ts";
 import { adapterFor } from "../modules/adapter.ts";
-import { recordRevision, UNDO_LABEL_PREFIX } from "../modules/revisions.ts";
+import { recordRevision, revisionSnapshot, UNDO_LABEL_PREFIX } from "../modules/revisions.ts";
 import type { ModuleId } from "../../shared/modules/registry.ts";
 import {
   IMAGE_EXT, SOURCE_ORIGINS, groupByReference, imageUrl, isImageMime, replaceImageRefs, replaceImpact, trashImpact,
@@ -167,9 +168,11 @@ async function draftsOf(owners: AssetRow[]): Promise<Map<string, DraftInfo>> {
   const out = new Map<string, DraftInfo>();
   const ids = (kind: string) => owners.filter((o) => o.kind === kind).map((o) => o.id);
   const lp = ids("landing_page");
-  if (lp.length) for (const r of await repo(LandingPages).find({ where: { id: In(lp) }, select: { id: true, draft: true, publishedVersion: true } })) out.set(r.id, { draft: r.draft, published: r.publishedVersion != null });
+  // 落地页 / 表单的草稿在对象存储里（按 sha 有缓存）；读不到当作空草稿
+  const text = (ws: string, sha: string) => getBlobText(ws, sha).catch(() => "");
+  if (lp.length) for (const r of await repo(LandingPages).find({ where: { id: In(lp) }, select: { id: true, workspaceId: true, draftSha: true, publishedVersion: true } })) out.set(r.id, { draft: await text(r.workspaceId, r.draftSha), published: r.publishedVersion != null });
   const fm = ids("form");
-  if (fm.length) for (const r of await repo(Forms).find({ where: { id: In(fm) }, select: { id: true, draft: true, publishedVersion: true } })) out.set(r.id, { draft: r.draft, published: r.publishedVersion != null });
+  if (fm.length) for (const r of await repo(Forms).find({ where: { id: In(fm) }, select: { id: true, workspaceId: true, draftSha: true, publishedVersion: true } })) out.set(r.id, { draft: await text(r.workspaceId, r.draftSha), published: r.publishedVersion != null });
   const pl = ids("plan");
   if (pl.length) for (const r of await repo(Plans).find({ where: { id: In(pl) }, select: { id: true, draft: true } })) out.set(r.id, { draft: r.draft, published: false });
   return out;
@@ -301,7 +304,7 @@ export async function undoReplace(ctx: Context, items: { id: string; rev: number
         skipped.push({ id: it.id, name: asset.name, reason: translate(ui, msg("之后又改过，没有撤回")) });
         continue;
       }
-      const res = await adapter.restore(ctx, it.id, rev.snapshot, cur.rev);
+      const res = await adapter.restore(ctx, it.id, await revisionSnapshot(rev), cur.rev);
       await recordRevision(ctx, { assetId: it.id, rev: res.rev, label: UNDO_LABEL_PREFIX + rev.label, source: "user", snapshot: cur.snapshot });
       undone.push(it.id);
     } catch (e) {

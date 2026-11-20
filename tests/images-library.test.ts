@@ -15,6 +15,21 @@ await import("../server/assets/hooks");
 const app = await startApp();
 const { repo } = await import("../server/db/data-source.ts");
 const { Assets, LandingPages, ModuleMedia, ModuleRevisions, Forms, Memberships, Workspaces } = await import("../server/db/entities.ts");
+
+// 落地页 / 表单的草稿在对象存储里（迁移 1758000080700）：测试读写时经这几个小助手
+const { getBlobText, putBlob } = await import("../server/blobs/store.ts");
+const lpRow = async (where: { id: string }) => {
+  const r = await repo(LandingPages).findOneByOrFail(where);
+  return { ...r, draft: await getBlobText(r.workspaceId, r.draftSha) };
+};
+const contentCols = async (ws: string, col: string, text: string) => {
+  const ref = await putBlob(ws, text);
+  return { [`${col}Sha`]: ref.sha, [`${col}Size`]: ref.size };
+};
+const formRow = async (where: { id: string }) => {
+  const r = await repo(Forms).findOneByOrFail(where);
+  return { ...r, draft: await getBlobText(r.workspaceId, r.draftSha) };
+};
 const S = await import("../server/images/service.ts");
 const { handlePublicModules } = await import("../server/modules/public-router.ts");
 const { createBlankForm, createEnding, createQuestion, createStep } = await import("../shared/forms/form.ts");
@@ -53,7 +68,7 @@ const ctxOwner = async () => {
 async function newPage(name: string, imgUrl?: string) {
   const c = await app.request("/landing-pages", "POST", { name });
   assert.equal(c.status, 200, c.text);
-  const row = await repo(LandingPages).findOneByOrFail({ id: c.body.id });
+  const row = await lpRow({ id: c.body.id });
   if (!imgUrl) return { id: c.body.id as string, rev: row.draftRev };
   const source = row.draft.replace("</section>", `<picture data-pt-type="media"><img src="${imgUrl}" alt="" class="w-full"></picture></section>`);
   const s = await app.request(`/landing-pages/${c.body.id}/draft`, "PUT", { baseRev: row.draftRev, source });
@@ -147,7 +162,7 @@ test("detail lists uses with draft / published state; trash blocked while in a d
   assert.equal((await repo(Assets).findOneByOrFail({ id: img.assetId })).deletedAt, null);
 
   // 草稿里去掉之后：只在已发布版本里用着，可以进回收站；已发布的托管图仍按 module_media 出
-  const row = await repo(LandingPages).findOneByOrFail({ id: p1.id });
+  const row = await lpRow({ id: p1.id });
   const s = await app.request(`/landing-pages/${p1.id}/draft`, "PUT", { baseRev: row.draftRev, source: row.draft.replace(/<picture[\s\S]*?<\/picture>/, "") });
   assert.equal(s.status, 200, s.text);
   assert.equal((await app.request(`/assets/${img.assetId}`, "DELETE")).status, 200);
@@ -179,7 +194,7 @@ test("replace across landing pages and forms: impact list, one undoable revision
   // 别人的页面（看得到、不能改）
   const editor = await app.addMember("editor");
   const pC = await app.request("/landing-pages", "POST", { name: "别人的页" }, editor);
-  const cRow = await repo(LandingPages).findOneByOrFail({ id: pC.body.id });
+  const cRow = await lpRow({ id: pC.body.id });
   await repo(Assets).update({ id: from.assetId }, { visibility: "view" });
   const sc = await app.request(`/landing-pages/${pC.body.id}/draft`, "PUT", { baseRev: cRow.draftRev, source: cRow.draft.replace("</section>", `<img src="${from.url}" alt=""></section>`) }, editor);
   assert.equal(sc.status, 200, sc.text);
@@ -198,7 +213,7 @@ test("replace across landing pages and forms: impact list, one undoable revision
   assert.equal(dry.status, 200, dry.text);
   assert.deepEqual(dry.body.plan.change.map((u: any) => u.id).sort(), [pA.id, pB.id, f.body.id, pC.body.id].sort(), "所有者能改成员可查看的页");
   assert.equal(dry.body.changed.length, 0);
-  assert.ok((await repo(LandingPages).findOneByOrFail({ id: pA.id })).draft.includes(from.url), "试算不改");
+  assert.ok((await lpRow({ id: pA.id })).draft.includes(from.url), "试算不改");
 
   const revsBefore = await repo(ModuleRevisions).countBy({ assetId: pA.id });
   const r = await app.request(`/images/${from.assetId}/replace`, "POST", { with: to.assetId });
@@ -206,24 +221,24 @@ test("replace across landing pages and forms: impact list, one undoable revision
   assert.equal(r.body.changed.length, 4);
   assert.equal(r.body.failed.length, 0);
   for (const id of [pA.id, pB.id, pC.body.id]) {
-    const d = (await repo(LandingPages).findOneByOrFail({ id })).draft;
+    const d = (await lpRow({ id })).draft;
     assert.ok(d.includes(to.url) && !d.includes(from.url), id);
   }
-  const fd = (await repo(Forms).findOneByOrFail({ id: f.body.id })).draft;
+  const fd = (await formRow({ id: f.body.id })).draft;
   assert.ok(fd.includes(to.url) && !fd.includes(from.url));
   assert.equal(await repo(ModuleRevisions).countBy({ assetId: pA.id }), revsBefore + 1, "每份资产一笔修订");
-  assert.ok((await repo(LandingPages).findOneByOrFail({ id: pOther.id })).draft.indexOf("/api/files/") < 0);
+  assert.ok((await lpRow({ id: pOther.id })).draft.indexOf("/api/files/") < 0);
   assert.equal(await repo(ModuleMedia).countBy({ ownerAssetId: pA.id, fileAssetId: to.assetId }), 1, "新图登记了引用");
 
   // 撤回：B 之后又改过的不撤
-  const bRow = await repo(LandingPages).findOneByOrFail({ id: pB.id });
+  const bRow = await lpRow({ id: pB.id });
   await app.request(`/landing-pages/${pB.id}/draft`, "PUT", { baseRev: bRow.draftRev, source: bRow.draft + " " });
   const u = await app.request("/images/replace/undo", "POST", { items: r.body.changed.map((c: any) => ({ id: c.id, rev: c.rev })) });
   assert.equal(u.status, 200, u.text);
   assert.deepEqual(u.body.undone.sort(), [pA.id, f.body.id, pC.body.id].sort());
   assert.deepEqual(u.body.skipped.map((s: any) => s.id), [pB.id]);
-  assert.ok((await repo(LandingPages).findOneByOrFail({ id: pA.id })).draft.includes(from.url));
-  assert.ok((await repo(Forms).findOneByOrFail({ id: f.body.id })).draft.includes(from.url));
+  assert.ok((await lpRow({ id: pA.id })).draft.includes(from.url));
+  assert.ok((await formRow({ id: f.body.id })).draft.includes(from.url));
   assert.equal((await app.request(`/images/${from.assetId}/replace`, "POST", { with: from.assetId })).status, 400);
 });
 
@@ -309,8 +324,8 @@ test("replace: an asset changed concurrently (staleRev) goes to failed and its d
   // 在替换写回之前，别人把 p2 改了（修订号 +1）
   lp.restore = async (ctx, id, snapshot, baseRev) => {
     if (id === p2.id) {
-      const row = await repo(LandingPages).findOneByOrFail({ id });
-      await repo(LandingPages).update({ id }, { draft: row.draft + "<!-- 别人改的 -->", draftRev: row.draftRev + 1 });
+      const row = await lpRow({ id });
+      await repo(LandingPages).update({ id }, { ...(await contentCols(row.workspaceId, "draft", row.draft + "<!-- 别人改的 -->")), draftRev: row.draftRev + 1 });
     }
     return original.call(lp, ctx, id, snapshot, baseRev);
   };
@@ -319,7 +334,7 @@ test("replace: an asset changed concurrently (staleRev) goes to failed and its d
     assert.equal(r.status, 200, r.text);
     assert.deepEqual(r.body.changed.map((c: any) => c.id), [p1.id]);
     assert.deepEqual(r.body.failed.map((f: any) => f.id), [p2.id]);
-    const d2 = (await repo(LandingPages).findOneByOrFail({ id: p2.id })).draft;
+    const d2 = (await lpRow({ id: p2.id })).draft;
     assert.ok(d2.includes(from.url) && d2.includes("别人改的") && !d2.includes(to.url), "并发改过的草稿原样留着");
   } finally {
     lp.restore = original;

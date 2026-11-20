@@ -9,6 +9,7 @@
  * - 下线（unpublish）：边缘写墓碑（不看工作空间开关），Kumi 托管的立即 404。彻底删除资产前也走这一步（server/assets/hooks.ts）。
  * - 发布 / 下线后更新本体里的「落地页」对象（失败只记日志）。
  */
+import { createHash } from "node:crypto";
 import { repo } from "../db/data-source.ts";
 import { LandingPages, LandingPageVersions, type LandingPageRow, type LandingPageVersionRow } from "../db/entities.ts";
 import { fail, now, type Context } from "../store";
@@ -18,7 +19,7 @@ import { type Locale } from "../../shared/i18n/index.ts";
 import { edgeScriptName, kumiHostedUrl, SLUG_RE } from "../../shared/landing-pages/source.ts";
 import type { LandingPageHost } from "../../shared/landing-pages/api.ts";
 import { blockerText, COMPILER_VERSION, compileFor, compilePage } from "./compile.ts";
-import { createVersion, issuesOf, loadPage, versionRow } from "./service.ts";
+import { createVersion, issuesOf, loadPage, versionCompiled, versionRow, versionSource } from "./service.ts";
 
 export type PublishResult = { version: number; url: string; host: LandingPageHost };
 
@@ -39,7 +40,7 @@ const blocked = (rules: string[], ui: Locale): never =>
 /** 把一版发到 slug 对应的地址（按现在的托管选择），返回地址与托管方式；不改库 */
 async function deploy(ctx: Context, row: LandingPageRow, v: LandingPageVersionRow, slug: string, ui: Locale): Promise<{ url: string; host: LandingPageHost }> {
   // 发布这一版存下的成品（重新编译只发生在存版本时：发布草稿会先存一个新版本）
-  const page = await compilePage(v.source, row.id, { document: v.compiled ?? "", issues: issuesOf(v) });
+  const page = await compilePage(await versionSource(v), row.id, { document: (await versionCompiled(v)) ?? "", issues: issuesOf(v) });
   if (page.blocking.length) blocked(page.blocking, ui);
   const { publishSettingsFor, publishStaticSite, publishedUrl } = await import("../engine/cloudflare-publish.ts");
   const cfg = await publishSettingsFor(ctx);
@@ -81,7 +82,9 @@ export async function publishPage(ctx: Context, id: string, o: { version?: numbe
     const latest = await repo(LandingPageVersions).findOne({ where: { workspaceId: ctx.workspaceId, pageId: row.id }, order: { version: "DESC" } });
     // 源没变、展开出来的成品也没变（引用的组件、表单没改过）时复用最新版本，否则存一个新版本
     const c = await compileFor(ctx, row.draft);
-    v = latest && latest.source === row.draft && latest.compiled === (c.document || null) && latest.compilerVersion === COMPILER_VERSION ? latest : await createVersion(ctx, row, row.draft, o.note ?? null, c);
+    // 内容按 sha 存：比 sha 就是比内容
+    const compiledSha = c.document ? createHash("sha256").update(c.document).digest("hex") : null;
+    v = latest && latest.sourceSha === row.draftSha && latest.compiledSha === compiledSha && latest.compilerVersion === COMPILER_VERSION ? latest : await createVersion(ctx, row, row.draft, o.note ?? null, c);
   }
   const prev = { host: row.publishedVersion ? row.host : "", slug: row.slug };
   const d = await deploy(ctx, row, v, row.slug, ui);

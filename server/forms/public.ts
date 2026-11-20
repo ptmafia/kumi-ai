@@ -31,7 +31,7 @@ import { allQuestions, detailKey, dirOf, fieldNames, hasOptions, isEmptyAnswer, 
 import { answerFieldsOf, resolveAnswers } from "../../shared/forms/lint.ts";
 import type { Channel, ClosedReason, SubmitBody } from "../../shared/forms/api.ts";
 import { EMBED_JS, STANDALONE_JS } from "./runtime.generated.ts";
-import { completesOf, draftOf, effectiveStatus, hashSubmitKey, isPublicCode, PREVIEW_TOKEN_RE, publishedDef, settingsOf } from "./service.ts";
+import { completesOf, draftOf, effectiveStatus, hashSubmitKey, isPublicCode, PREVIEW_TOKEN_RE, publishedDef, settingsOf, withDraft } from "./service.ts";
 
 // ── 读表单 ─────────────────────────────────────────────────────────────
 
@@ -185,7 +185,7 @@ const PREVIEW_NOTICE: Record<string, string> = {
 export async function handlePreviewPage(req: IncomingMessage, res: ServerResponse, token: string): Promise<void> {
   const row = PREVIEW_TOKEN_RE.test(token) ? await repo(Forms).findOneBy({ previewToken: token }) : null;
   if (!row || !(await assetAlive(row.id))) return notice(req, res, 404, msg("预览链接已失效"), msg("链接可能已被重置，或者表单已被删除。"));
-  const def = draftOf(row);
+  const def = draftOf(await withDraft(row));
   const nonce = randomBytes(16).toString("base64");
   // 预览：不给提交地址（runtime 预览模式不发任何请求），只许 Kumi 自己嵌入
   const config = { code: "preview", apiBase: "", version: 0, def: imagesForVisitors(publicDef(def), `/f/p/${token}/img/`), closed: null, mode: "preview" };
@@ -206,7 +206,7 @@ export async function handleFormImage(req: IncomingMessage, res: ServerResponse,
     if (loaded) ({ row, def } = loaded);
   } else if (m && "token" in by && PREVIEW_TOKEN_RE.test(by.token)) {
     row = await repo(Forms).findOneBy({ previewToken: by.token });
-    if (row && (await assetAlive(row.id))) def = draftOf(row);
+    if (row && (await assetAlive(row.id))) def = draftOf(await withDraft(row));
   }
   const sha = m?.[1];
   const listed = !!def && imageRefsIn(JSON.stringify(def)).some((r) => r.sha === sha && r.ext === m![2]);

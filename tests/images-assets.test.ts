@@ -15,6 +15,17 @@ await setupTestDb("images-assets");
 await import("../server/assets/hooks");
 const { repo, getDataSource } = await import("../server/db/data-source.ts");
 const { Assets, AssetFiles, Memberships, ModuleMedia, LandingPages, LandingPageVersions, ModuleRevisions } = await import("../server/db/entities.ts");
+
+// 落地页 / 表单的草稿在对象存储里（迁移 1758000080700）：测试读写时经这几个小助手
+const { getBlobText, putBlob } = await import("../server/blobs/store.ts");
+const lpRow = async (where: { id: string }) => {
+  const r = await repo(LandingPages).findOneByOrFail(where);
+  return { ...r, draft: await getBlobText(r.workspaceId, r.draftSha) };
+};
+const contentCols = async (ws: string, col: string, text: string) => {
+  const ref = await putBlob(ws, text);
+  return { [`${col}Sha`]: ref.sha, [`${col}Size`]: ref.size };
+};
 const S = await import("../server/images/service.ts");
 const { sendImage } = await import("../server/images/api.ts");
 const { describeImage, setImageMeta } = await import("../server/images/describe.ts");
@@ -68,7 +79,7 @@ async function read(ctx: Context, url: string): Promise<number> {
 
 async function page(ctx: Context, name: string) {
   const r = await LP.createPage(ctx, { name }, "zh");
-  const row = await repo(LandingPages).findOneByOrFail({ id: r.id });
+  const row = await lpRow({ id: r.id });
   return { id: r.id, draft: row.draft, rev: row.draftRev };
 }
 const withImg = (draft: string, url: string, alt = "") => draft.replace("</section>", `<picture data-pt-type="media"><img src="${url}" alt="${alt}" class="w-full"></picture></section>`);
@@ -241,9 +252,9 @@ test("migration rewrites old media urls", async () => {
   if (!existsSync(join(dataDir, "artifacts", WS, sha))) await writeFile(join(dataDir, "artifacts", WS, sha), PNG);
   const old = `/api/landing-pages/${p.id}/media/${sha}.png`;
   const draft = withImg(p.draft, `http://localhost:3008${old}`);
-  await repo(LandingPages).update({ id: p.id }, { draft });
-  await repo(LandingPageVersions).insert({ pageId: p.id, version: 1, workspaceId: WS, source: draft, compiled: `<img src="${old}">`, compilerVersion: "x", issues: "[]", trackKeys: null, note: null, createdBy: "u_img_a", createdAt: Date.now(), published: 0 });
-  await repo(ModuleRevisions).insert({ assetId: p.id, rev: 1, workspaceId: WS, label: "x", source: "user", snapshot: JSON.stringify({ html: old }), sessionId: null, createdAt: Date.now() });
+  await repo(LandingPages).update({ id: p.id }, await contentCols(WS, "draft", draft));
+  await repo(LandingPageVersions).insert({ pageId: p.id, version: 1, workspaceId: WS, ...(await contentCols(WS, "source", draft)), ...(await contentCols(WS, "compiled", `<img src="${old}">`)), compilerVersion: "x", issues: "[]", trackKeys: null, note: null, createdBy: "u_img_a", createdAt: Date.now(), published: 0 });
+  await repo(ModuleRevisions).insert({ assetId: p.id, rev: 1, workspaceId: WS, label: "x", source: "user", ...(await contentCols(WS, "snapshot", JSON.stringify({ html: old }))), sessionId: null, createdAt: Date.now() });
   await repo(ModuleMedia).insert({ id: "mm_legacy", workspaceId: WS, ownerAssetId: p.id, sha256: sha, mime: "image/png", bytes: PNG.byteLength, fileAssetId: null, createdAt: Date.now() });
   // 引用它的资产已经没了的孤儿行：不建资产
   await repo(ModuleMedia).insert({ id: "mm_orphan", workspaceId: WS, ownerAssetId: "landing_page_gone", sha256: sha, mime: "image/png", bytes: 1, fileAssetId: null, createdAt: Date.now() });
@@ -263,12 +274,12 @@ test("migration rewrites old media urls", async () => {
   // A 之前已经上传过同一张图（第一个测试）：复用那份，不另建；来源保持原样
   assert.ok(["upload", "migrated"].includes(s.origin));
   const url = `/api/files/${a.id}/${sha}.png`;
-  const row = await repo(LandingPages).findOneByOrFail({ id: p.id });
+  const row = await lpRow({ id: p.id });
   assert.ok(row.draft.includes(`src="${url}"`), row.draft);
   assert.ok(!row.draft.includes("/api/landing-pages/"));
   const v = await repo(LandingPageVersions).findOneByOrFail({ pageId: p.id, version: 1 });
-  assert.ok(v.source.includes(url) && v.compiled!.includes(url));
-  assert.ok((await repo(ModuleRevisions).findOneByOrFail({ assetId: p.id, rev: 1 })).snapshot.includes(url));
+  assert.ok((await getBlobText(WS, v.sourceSha)).includes(url) && (await getBlobText(WS, v.compiledSha!)).includes(url));
+  assert.ok((await getBlobText(WS, (await repo(ModuleRevisions).findOneByOrFail({ assetId: p.id, rev: 1 })).snapshotSha)).includes(url));
   assert.equal(await read(A, url), 200);
 });
 
@@ -278,7 +289,7 @@ test("migration creates a migrated asset for a fresh owner", async () => {
   const sha = (await import("node:crypto")).createHash("sha256").update(PNG1).digest("hex");
   await mkdir(join(dataDir, "artifacts", D.workspaceId), { recursive: true });
   await writeFile(join(dataDir, "artifacts", D.workspaceId, sha), PNG1);
-  await repo(LandingPages).update({ id: p.id }, { draft: withImg(p.draft, `/api/landing-pages/${p.id}/media/${sha}.png`) });
+  await repo(LandingPages).update({ id: p.id }, await contentCols(D.workspaceId, "draft", withImg(p.draft, `/api/landing-pages/${p.id}/media/${sha}.png`)));
   await repo(ModuleMedia).insert({ id: "mm_fresh", workspaceId: D.workspaceId, ownerAssetId: p.id, sha256: sha, mime: "image/png", bytes: PNG1.byteLength, fileAssetId: null, createdAt: Date.now() });
   const q = getDataSource().createQueryRunner();
   try {
@@ -294,7 +305,7 @@ test("migration creates a migrated asset for a fresh owner", async () => {
   assert.equal(JSON.parse(f.image!).origin, "migrated");
   assert.equal(await read(D, `/api/files/${a.id}/${sha}.png`), 200);
   // 引用跟着一起来：页面检查不报找不到
-  const row = await repo(LandingPages).findOneByOrFail({ id: p.id });
+  const row = await lpRow({ id: p.id });
   assert.ok(!pageIssues(row.draft, await mediaShasOf(D.workspaceId, p.id)).some((i) => i.rule === "MEDIA_MISSING"));
 });
 

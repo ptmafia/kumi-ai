@@ -31,7 +31,7 @@ import { getAsset, rowOf } from "../assets/repo.ts";
 import type { Level } from "../assets/acl.ts";
 import { getModuleSettings } from "./settings.ts";
 import { adapterFor, staleRev, type ModuleAdapter, type ModulePublishAction } from "./adapter.ts";
-import { isUndoRevision, lastAiRevision, recordRevision, revisionsAfter, UNDO_LABEL_PREFIX } from "./revisions.ts";
+import { isUndoRevision, lastAiRevision, recordRevision, revisionSnapshot, revisionsAfter, UNDO_LABEL_PREFIX } from "./revisions.ts";
 // 各模块的适配器在模块加载时注册：编辑层工具编译时一定看得到它们
 import "../forms/adapter.ts";
 import "../landing-pages/adapter.ts";
@@ -298,7 +298,7 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
         throw new Refusal("撤回不了：AI 改完之后有人在编辑器里手动改过。告诉用户可以在编辑器里用撤销或修订记录回去，或者说清要怎么改、你用 module_edit 改。");
       const cur = await loc.adapter.snapshot(ctx, loc.id);
       if (later.length || cur.rev !== last.rev) throw new Refusal(`撤回不了：这一笔之后又有改动（现在是第 ${cur.rev} 版）。先 module_read 看现在的内容，再用 module_edit 改。`, { currentRev: cur.rev });
-      const r = await loc.adapter.restore(ctx, loc.id, last.snapshot, last.rev);
+      const r = await loc.adapter.restore(ctx, loc.id, await revisionSnapshot(last), last.rev);
       const label = UNDO_LABEL_PREFIX + last.label;
       await recordRevision(t.ctx, { assetId: loc.id, rev: r.rev, label, source: "ai", snapshot: cur.snapshot, sessionId: t.sessionId });
       emitEdited(t, loc, r.rev, last.rev, label, r.event);

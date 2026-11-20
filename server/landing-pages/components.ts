@@ -19,6 +19,7 @@ type Catalog = components.Catalog;
 type CatalogEntry = components.CatalogEntry;
 type ComponentSettingSpec = components.ComponentSettingSpec;
 import { repo } from "../db/data-source.ts";
+import { getBlobText } from "../blobs/store.ts";
 import { Forms, LandingPageComponents, LandingPages, LandingPageVersions, Users } from "../db/entities.ts";
 import { createAsset, getAsset, updateAsset } from "../assets/repo.ts";
 import { findVisible } from "../assets/query.ts";
@@ -157,17 +158,17 @@ export function componentIssues(doc: Document, deps: ComponentDeps) {
 
 /** 按草稿 + 线上版本里的壳重算这份页面引用了哪些组件 / 表单 */
 export async function recomputeUsage(workspaceId: string, pageId: string): Promise<void> {
-  const row = await repo(LandingPages).findOne({ where: { id: pageId, workspaceId }, select: { id: true, draft: true, publishedVersion: true } });
+  const row = await repo(LandingPages).findOne({ where: { id: pageId, workspaceId }, select: { id: true, draftSha: true, publishedVersion: true } });
   if (!row) return;
   const ids = new Set<string>();
   const add = (source: string) => {
     const r = referencesIn(source);
     for (const id of [...r.components, ...r.forms]) if (id.length <= 64) ids.add(id);
   };
-  add(row.draft);
+  add(await getBlobText(workspaceId, row.draftSha));
   if (row.publishedVersion) {
-    const v = await repo(LandingPageVersions).findOne({ where: { pageId, version: row.publishedVersion }, select: { pageId: true, version: true, source: true } });
-    if (v) add(v.source);
+    const v = await repo(LandingPageVersions).findOne({ where: { pageId, version: row.publishedVersion }, select: { pageId: true, version: true, sourceSha: true } });
+    if (v) add(await getBlobText(workspaceId, v.sourceSha));
   }
   await repo(LandingPageComponents).delete({ workspaceId, pageId });
   if (ids.size) await repo(LandingPageComponents).insert([...ids].map((componentId) => ({ pageId, componentId, workspaceId })));

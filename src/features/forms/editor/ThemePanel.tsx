@@ -160,14 +160,14 @@ function DesignSpecRow({ editor }: { editor: FormEditor }) {
   return (
     <div className="flex flex-col gap-2 rounded-md border border-border-soft p-2.5" data-form-design-spec>
       <SectionTitle>{t("设计规范")}</SectionTitle>
-      <div className="flex items-center gap-2">
-        <DesignSpecPicker id={pickId} className="min-w-0 flex-1" value={choice} onChange={setChoice} specs={specs} latestId={options.latestId} />
+      <DesignSpecPicker id={pickId} className="w-full" value={choice} onChange={setChoice} specs={specs} latestId={options.latestId} />
+      <div className="flex items-start gap-2">
+        <p className="m-0 min-w-0 flex-1 text-micro text-ink-3">{t("强调色用规范里的 CTA 色，背景、文字色与正文字体一起换")}</p>
         <Button size="sm" variant="secondary" onClick={() => void use()} disabled={busy} data-form-use-spec>
           <Palette />
           {t("用这套")}
         </Button>
       </div>
-      <p className="m-0 text-micro text-ink-3">{t("强调色用规范里的 CTA 色，背景、文字色与正文字体一起换")}</p>
     </div>
   );
 }

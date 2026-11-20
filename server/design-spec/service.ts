@@ -156,6 +156,11 @@ export function normalizeSiteUrl(raw: string): string {
   return u!.toString();
 }
 
+/** 新建时自动起的名字（没给名字时）：网址的主机名、文件名去扩展名、「未命名设计规范」 */
+function autoNames(source: DesignSpecSource, ui: Locale): string[] {
+  return [source.kind === "url" ? hostOf(source.url) : source.name.replace(/\.[a-z0-9]+$/i, ""), translate(ui, msg("未命名设计规范"))];
+}
+
 /** 新建：空白（草稿，进编辑）、官网解析、品牌手册解析（后两种立即进解析中、建后台任务） */
 export async function createSpec(ctx: Context, input: CreateInput, ui: Locale): Promise<DesignSpecRecord> {
   requireEdit(ctx);
@@ -297,7 +302,10 @@ export async function registerDesignSpecParseJob(): Promise<void> {
         // 解析期间被删了或状态被改了：不写
         const still = await detailOf(row!.locatorId!);
         if (still?.status !== "generating") return { nextRunAt: null };
-        await updateAsset(asUser(ctx), id, { data: { ...out.fields, status: "generated", error: null } });
+        // 名称还是新建时自动起的（网址的主机名 / 文件名）：解析出品牌名后改成品牌名，资产库与选择器里一眼认得出
+        const cur = await repo(Assets).findOne({ where: { id, workspaceId: sys.workspaceId }, select: { id: true, name: true } });
+        const rename = cur && out.fields.brandName && autoNames(p.source, ui).includes(cur.name) ? { name: out.fields.brandName.slice(0, 120) } : {};
+        await updateAsset(asUser(ctx), id, { ...rename, data: { ...out.fields, status: "generated", error: null } });
         await syncLogoRef(ctx, id, out.fields.logoImageAssetId);
       } catch (e) {
         // 业务上的失败（打不开网址、没解析到样式、没有模型、模型回的东西不对）写进状态，不重试；进程崩溃由定时任务的心跳过期接手重跑

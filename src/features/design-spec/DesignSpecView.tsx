@@ -178,69 +178,73 @@ export function DesignSpecView({ assetId, onChanged, onDelete }: { assetId: stri
   return (
     <div className="mx-auto flex max-w-[1056px] flex-col gap-4" data-design-spec-view={rec.status} data-editing={editing || undefined}>
       {/* 操作行：读态「编辑 / 重新解析 / 在落地页里用」，编辑态「取消 / 保存」 */}
-      <div className="sticky top-0 z-10 -mx-1 flex flex-wrap items-center gap-2 bg-paper px-1 py-1.5" data-ds-toolbar>
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          {parsing ? (
-            <StatusPill tone="info" icon={Loader2}>
-              {t("正在解析")}
-            </StatusPill>
-          ) : rec.status === "failed" ? (
-            <StatusPill tone="err">{t("解析失败")}</StatusPill>
-          ) : rec.status === "draft" && !editing ? (
-            <StatusPill tone="neutral">{t("草稿")}</StatusPill>
-          ) : null}
-          {editing && errs.length > 0 && (
-            <span role="alert" className="min-w-0 truncate text-caption text-err-fg" data-ds-errors>
-              {t("还不能保存：{reasons}", { reasons: joinList(errs.map((e) => t(ERROR_TEXT[e]))) })}
-            </span>
+      {/* 滚动区有 py-5：吸顶位置往上提同样多，贴住页头下沿，不在上面漏出一条正文 */}
+      <div className="sticky -top-5 z-10 -mx-1 flex flex-col gap-2 bg-canvas px-1 py-1.5">
+        <div className="flex flex-wrap items-center gap-2" data-ds-toolbar>
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            {parsing ? (
+              <StatusPill tone="info" icon={Loader2}>
+                {t("正在解析")}
+              </StatusPill>
+            ) : rec.status === "failed" ? (
+              <StatusPill tone="err">{t("解析失败")}</StatusPill>
+            ) : rec.status === "draft" && !editing ? (
+              <StatusPill tone="neutral">{t("草稿")}</StatusPill>
+            ) : null}
+            {editing && errs.length > 0 && (
+              <span role="alert" className="min-w-0 truncate text-caption text-err-fg" data-ds-errors>
+                {t("还不能保存：{reasons}", { reasons: joinList(errs.map((e) => t(ERROR_TEXT[e]))) })}
+              </span>
+            )}
+          </div>
+          {editing ? (
+            <>
+              <Button variant="ghost" onClick={guard.requestClose} disabled={saving}>
+                {t("取消")}
+              </Button>
+              <Button onClick={() => void save()} disabled={saving || conflict} data-ds-save>
+                {saving && <Spinner className="size-3.5" />}
+                {t("保存")}
+              </Button>
+            </>
+          ) : (
+            <>
+              {canEdit && !parsing && (
+                <Button variant="secondary" onClick={() => setReparse(true)} data-ds-reparse>
+                  <RefreshCw />
+                  {source?.kind === "file" ? t("重新解析") : source ? t("用官网更新") : t("从官网解析")}
+                </Button>
+              )}
+              {canEdit && !parsing && (
+                <Button variant="secondary" onClick={() => startEdit(rec)} data-ds-edit>
+                  <Pencil />
+                  {t("编辑")}
+                </Button>
+              )}
+              {!parsing && content && (
+                <Button onClick={() => go({ name: "landingPageNew", spec: rec.id })} data-ds-use>
+                  <LayoutPanelTop />
+                  {t("在落地页里用")}
+                </Button>
+              )}
+            </>
           )}
         </div>
-        {editing ? (
-          <>
-            <Button variant="ghost" onClick={guard.requestClose} disabled={saving}>
-              {t("取消")}
-            </Button>
-            <Button onClick={() => void save()} disabled={saving || conflict} data-ds-save>
-              {saving && <Spinner className="size-3.5" />}
-              {t("保存")}
-            </Button>
-          </>
-        ) : (
-          <>
-            {canEdit && !parsing && (
-              <Button variant="secondary" onClick={() => setReparse(true)} data-ds-reparse>
-                <RefreshCw />
-                {source?.kind === "file" ? t("重新解析") : source ? t("用官网更新") : t("从官网解析")}
+        {/* 别处改过：提示放在吸顶的操作行里，滚到哪都看得见 */}
+        {conflict && (
+          <Alert variant="warning" data-ds-conflict>
+            <AlertTriangle />
+            <AlertTitle>{t("这套设计规范在别处改过了")}</AlertTitle>
+            <AlertDescription className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span>{t("你的修改还在这里没有存。重新载入会换成最新的内容，你这次的修改会丢掉。")}</span>
+              <Button variant="secondary" size="sm" onClick={() => void reload()}>
+                {t("重新载入")}
               </Button>
-            )}
-            {canEdit && !parsing && (
-              <Button variant="secondary" onClick={() => startEdit(rec)} data-ds-edit>
-                <Pencil />
-                {t("编辑")}
-              </Button>
-            )}
-            {!parsing && content && (
-              <Button onClick={() => go({ name: "landingPageNew", spec: rec.id })} data-ds-use>
-                <LayoutPanelTop />
-                {t("在落地页里用")}
-              </Button>
-            )}
-          </>
+            </AlertDescription>
+          </Alert>
         )}
       </div>
 
-      {conflict && (
-        <Alert variant="warning" data-ds-conflict>
-          <AlertTriangle />
-          <AlertTitle>{t("这套设计规范在别处改过了")}</AlertTitle>
-          <AlertDescription className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span>{t("你的修改还在这里没有存。重新载入会换成最新的内容，你这次的修改会丢掉。")}</span>
-            <Button variant="secondary" size="sm" onClick={() => void reload()}>
-              {t("重新载入")}
-            </Button>
-          </AlertDescription>
-        </Alert>
-      )}
       {rec.status === "failed" && content && !editing && (
         <Alert variant="destructive" data-ds-failed-banner>
           <AlertTriangle />
@@ -369,9 +373,11 @@ export function DesignSpecView({ assetId, onChanged, onDelete }: { assetId: stri
                   .filter((v) => restorableVersion(v.data))
                   .map((v) => (
                     <li key={v.id} className="flex items-center gap-2 rounded-md border border-border-soft py-1 pr-1 pl-2.5 text-caption text-ink-2">
-                      <span className="tabular-nums">{t("第 {v} 版", { v: v.version })}</span>
-                      <span className="min-w-0 flex-1 truncate text-ink-3" title={formatFullTime(v.createdAt)}>
-                        {formatTime(v.createdAt)}
+                      <span className="flex min-w-0 flex-1 flex-col">
+                        <span className="whitespace-nowrap tabular-nums">{t("第 {v} 版", { v: v.version })}</span>
+                        <span className="truncate text-micro text-ink-3" title={formatFullTime(v.createdAt)}>
+                          {formatTime(v.createdAt)}
+                        </span>
                       </span>
                       {canEdit && !parsing && (
                         <Button variant="ghost" size="sm" onClick={() => setRestoring(v)} data-ds-restore={v.version}>

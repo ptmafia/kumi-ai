@@ -199,7 +199,7 @@ export async function createPage(ctx: Context, input: { name: string; source?: u
   const name = String(input.name ?? "").trim().slice(0, 200) || translate(ui, msg("未命名落地页"));
   let source = checkedSource(input.source === undefined || input.source === null || input.source === "" ? blankV4Html(input.lang) : input.source);
   const DS = await import("../design-spec/landing.ts");
-  const spec = await DS.specForNewPage(ctx, input.designSpecId);
+  const { spec, unavailable } = await DS.specForNewPage(ctx, input.designSpecId);
   if (spec) source = (await DS.sourceWithSpec(source, spec.fields)).source;
   for (let attempt = 0; ; attempt++) {
     try {
@@ -210,7 +210,8 @@ export async function createPage(ctx: Context, input: { name: string; source?: u
         // 页面标题默认用页面名称（没填标题会阻止发布：给默认值，不挡人；AI 按内容写或手改都行）
         const settings = normalizeSettings({ seo: { title: name }, ...(spec ? DS.settingsForSpec(spec) : {}) });
         await repo(LandingPages).insert({ id: a.id, workspaceId: ctx.workspaceId, draftSha: ref.sha, draftSize: ref.size, draftRev: 1, slug: randomSlug(), publishedVersion: null, publishedUrl: null, host: "", settings: JSON.stringify(settings), updatedAt: now() });
-        return { id: a.id, rev: 1, ...(spec ? { designSpec: DS.aiSpec(spec) } : {}) };
+        // i18n-ignore：给模型看的说明（module_create 的结果）
+        return { id: a.id, rev: 1, ...(spec ? { designSpec: DS.aiSpec(spec) } : unavailable ? { designSpec: { unavailable: true, note: "新建时选的设计规范读不到了（可能进了回收站或没有权限），这页没有套用；配色按用户说的或本体里的品牌背景定，可以请用户在编辑器里「套用设计规范」。" } } : {}) };
       });
       // 带着源新建（复制、从企划做成页面）：源里的图片资产登记成这份页面的引用
       if (source.includes("/api/files/")) await syncPageImages(ctx, r.id, source);

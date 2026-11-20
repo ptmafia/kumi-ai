@@ -371,3 +371,55 @@ test("new landing page build session remembers the chosen spec", async () => {
   const out = (await readReference(ctx, s.body.id, chosen.id, 0, { access: "workspace" } as never)) as { text?: string };
   assert.match(String(out.text ?? JSON.stringify(out)), /brandName/);
 });
+
+test("stats stay within budget on big pages (3000 rules x 3000 elements)", () => {
+  const html = `<!doctype html><html><head><style>${Array.from({ length: 200 }, (_, i) => `.in${i} p { color: #10${String(i % 100).padStart(2, "0")}20 }`).join("")}</style></head><body>${Array.from({ length: 3000 }, (_, i) => `<div class="c${i} x"><section><p><span>t</span></p></section></div>`).join("")}</body></html>`;
+  const css = Array.from({ length: 3000 }, (_, i) => `div.c${i} section > p span, .x .c${i} p, body div:not(.c${i}) span { color: #${(i % 4096).toString(16).padStart(3, "0")}; background: #FDF6E3 }`).join("\n");
+  const t0 = Date.now();
+  const c = extractCandidates(html, [css], "https://x.test/");
+  const ms = Date.now() - t0;
+  assert.ok(ms < 2000, `统计用了 ${ms}ms`);
+  assert.ok(c.colors.length > 0);
+  assert.equal(c.colors[0]!.hex, "#FDF6E3", "背景色权重最大");
+});
+
+test("accent re-points to brand-1 when the new spec has no CTA color", () => {
+  const withCta = { colors: [{ name: "主色", hex: "#111111", usage: "", percentage: 60 }, { name: "CTA", hex: "#FF5A1F", usage: "按钮", percentage: 40 }] };
+  const first = themeWithSpec("@theme { }", withCta).theme;
+  assert.match(first, /--color-accent: var\(--color-brand-2\);/);
+  const noCta = { colors: [{ name: "主色", hex: "#222222", usage: "", percentage: 70 }, { name: "辅色", hex: "#333333", usage: "", percentage: 30 }] };
+  const next = themeWithSpec(first, noCta).theme;
+  assert.match(next, /--color-accent: var\(--color-brand-1\);/, "原来指向 brand-N 的 accent 改指 brand-1");
+  // 用户自己写的 accent 不动
+  assert.match(themeWithSpec("@theme {\n  --color-accent: #ABCDEF;\n}", noCta).theme, /--color-accent: #ABCDEF;/);
+  assert.equal(themeWithSpec(next, noCta).changed, false, "幂等");
+});
+
+test("module_create still works when the chosen spec is gone", async () => {
+  const c = await app.request("/design-specs", "POST", { mode: "blank", name: "要删的" });
+  await app.request(`/design-specs/${c.body.id}`, "PUT", { name: "要删的", data: { brandName: "Gone", colors: [{ hex: "#123456", percentage: 100 }], fonts: [], logoRules: { donts: [] } }, expectedVersion: c.body.version });
+  assert.equal((await app.request(`/assets/${c.body.id}`, "DELETE")).status < 300, true);
+  const { landingPageAdapter } = await import("../server/landing-pages/adapter.ts");
+  const boot = (await app.request("/bootstrap")).body;
+  const r = await landingPageAdapter.create({ workspaceId: boot.workspace.id, userId: boot.user.id, role: "owner" }, { name: "规范没了", designSpecId: c.body.id });
+  assert.ok(r.id);
+  assert.equal((r.designSpec as { unavailable?: boolean }).unavailable, true);
+  const rec = (await app.request(`/landing-pages/${r.id}`)).body;
+  assert.equal(rec.settings.designSpecId, null);
+});
+
+test("publish preview reminds when spec fonts are not in the page yet", async () => {
+  const c = await app.request("/design-specs", "POST", { mode: "blank", name: "带字体" });
+  await app.request(`/design-specs/${c.body.id}`, "PUT", { name: "带字体", data: { brandName: "F", colors: [{ hex: "#123456", percentage: 100 }], fonts: [{ role: "正文", family: "Noto Sans JP" }], logoRules: { donts: [] } }, expectedVersion: c.body.version });
+  const page = (await app.request("/landing-pages", "POST", { name: "字体待声明", designSpecId: c.body.id })).body;
+  assert.equal(page.settings.designSpecFontsPending, true);
+  const { landingPageAdapter } = await import("../server/landing-pages/adapter.ts");
+  const boot = (await app.request("/bootstrap")).body;
+  const ctx = { workspaceId: boot.workspace.id, userId: boot.user.id, role: "owner" as const };
+  const pv = await landingPageAdapter.publishPreview(ctx, page.id, "publish");
+  assert.ok(pv.summary.some((s: string) => /字体还没写进页面/.test(s)), JSON.stringify(pv.summary));
+  assert.ok(!pv.blocking.some((s: string) => /字体/.test(s)), "不挡发布");
+  await app.request(`/landing-pages/${page.id}/settings`, "PUT", { settings: { designSpecFontsPending: false } });
+  const pv2 = await landingPageAdapter.publishPreview(ctx, page.id, "publish");
+  assert.ok(!pv2.summary.some((s: string) => /字体还没写进页面/.test(s)));
+});

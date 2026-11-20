@@ -107,6 +107,8 @@ function themeBlockEnd(text: string): number {
 /** 主题块套上规范的颜色：返回新的主题文本与有没有变化（同一套规范再套一次 changed = false） */
 export function themeWithSpec(theme: string, spec: Pick<DesignSpecFields, "colors">): { theme: string; changed: boolean; tokens: ThemeToken[] } {
   const tokens = specToBrandTokens(spec);
+  // 这套规范没有 CTA 色，而主题里的 accent 是上次套规范时指向某个 brand-N 的：brand 编号已经换了，改指 brand-1（用户自己写的 accent 不动）
+  if (tokens.length && !tokens.some((t) => t.name === "accent") && /--color-accent\s*:\s*var\(--color-brand-\d+\)/.test(theme)) tokens.push({ name: "accent", value: "var(--color-brand-1)", comment: "" });
   const next = tokens.length ? mergeThemeTokens(theme, tokens) : theme;
   return { theme: next, changed: next !== theme, tokens };
 }

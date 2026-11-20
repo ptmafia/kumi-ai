@@ -14,6 +14,8 @@ import { declareSpecFonts } from "./designSpecFonts";
 import type { LpEditor } from "./useLpEditor";
 
 type ApiErr = Error & { status?: number; code?: string };
+/** 编辑器空闲多久（没有 AI 在跑）才声明新建时套的规范字体 */
+const PENDING_FONTS_IDLE_MS = 2500;
 
 /**
  * 编辑器 AI 面板顶上的一行「设计规范」（设计 2026-11-19 §4「编辑器 AI 面板『套用设计规范』」「页面上提示『套用最新规范』」）：
@@ -34,23 +36,41 @@ export function DesignSpecStrip({ pageId, ed }: { pageId: string; ed: LpEditor }
 
   useEffect(() => setSpec(record?.designSpec ?? null), [record?.designSpec]);
 
-  // 新建时套了规范：字体等编辑器第一次打开再声明（服务端写不了 Google 字体链接）；只做一次
+  // 新建时套了规范：字体等编辑器第一次打开再声明（服务端写不了 Google 字体链接）；只做一次。
+  // 从一句话建的主路径上，编辑器打开时 AI 还在逐块写页面（编辑器被 AI 锁着，声明会被拦下；AI 面板接上会话、报「在跑」也要一会儿）：
+  // 编辑器空闲一小段时间、确认没在跑之后再声明；AI 一跑就取消，这一轮结束后重新计时
+  const aiBusy = ed.locked || ed.aiRunning;
+  const busyRef = useRef(aiBusy);
+  busyRef.current = aiBusy;
   useEffect(() => {
-    if (!handle || !record || pendingDone.current || !ed.canEdit || !record.settings.designSpecFontsPending || !record.settings.designSpecId) return;
-    pendingDone.current = true;
-    void (async () => {
-      try {
-        const s = await getDesignSpec(record.settings.designSpecId!);
-        const f = await declareSpecFonts(handle, s.fonts.map((x) => x.family));
-        if (f.missed.length) toast.warning(t("设计规范里的这些字体没找到，页面先用默认字体：{names}", { names: joinList(f.missed) }));
-      } catch {
-        /* 读不到规范：不声明，下次打开再试 */
-        pendingDone.current = false;
-        return;
-      }
-      await updateLandingSettings(pageId, { designSpecFontsPending: false }).catch(() => undefined);
-    })();
-  }, [handle, record, ed.canEdit, pageId]);
+    if (!handle || !record || pendingDone.current || aiBusy || !ed.canEdit || !record.settings.designSpecFontsPending || !record.settings.designSpecId) return;
+    const timer = setTimeout(() => {
+      if (busyRef.current || handle.aiLocked() || pendingDone.current) return;
+      pendingDone.current = true;
+      void (async () => {
+        try {
+          const s = await getDesignSpec(record.settings.designSpecId!);
+          if (busyRef.current) {
+            pendingDone.current = false;
+            return;
+          }
+          const f = await declareSpecFonts(handle, s.fonts.map((x) => x.family));
+          // 正好又被 AI 锁上：这次没做，标记留着，解锁后再来
+          if (f.skipped) {
+            pendingDone.current = false;
+            return;
+          }
+          if (f.missed.length) toast.warning(t("设计规范里的这些字体没找到，页面先用默认字体：{names}", { names: joinList(f.missed) }));
+        } catch {
+          /* 读不到规范：不声明，下次打开再试 */
+          pendingDone.current = false;
+          return;
+        }
+        await updateLandingSettings(pageId, { designSpecFontsPending: false }).catch(() => undefined);
+      })();
+    }, PENDING_FONTS_IDLE_MS);
+    return () => clearTimeout(timer);
+  }, [handle, record, ed.canEdit, pageId, aiBusy]);
 
   if (!ed.canEdit || !record) return null;
   const usable = options.specs ?? [];
@@ -75,13 +95,19 @@ export function DesignSpecStrip({ pageId, ed }: { pageId: string; ed: LpEditor }
       if (r.changed) ed.onEdited({ assetId: pageId, module: "landing_page", rev: r.rev, baseRev, label: r.label, ops: r.ops });
       const fonts = await declareSpecFonts(handle, r.fonts);
       const steps = Math.max(0, handle.history().version - before);
+      // 「撤回」只撤这次的步数：之后又有改动（版本号变了）就不给，提示用 ⌘Z
+      const after = handle.history().version;
+      const undo = () => {
+        if (handle.history().version !== after) return void toast.info(t("之后又改过了，用 ⌘Z 一步步撤回"));
+        Array.from({ length: steps }).forEach(() => handle.undo());
+      };
       setSpec(r.designSpec);
       setOpen(false);
       const name = r.designSpec?.name ?? "";
       const nothing = !r.changed && !fonts.declared.length;
       toast.success(nothing ? t("已经是「{name}」的配色和字体，没有要改的", { name }) : t("已套用设计规范「{name}」", { name }), {
         ...(fonts.missed.length ? { description: t("这些字体没找到，页面先用默认字体：{names}", { names: joinList(fonts.missed) }) } : {}),
-        ...(steps > 0 ? { action: { label: t("撤回"), onClick: () => Array.from({ length: steps }).forEach(() => handle.undo()) } } : {}),
+        ...(steps > 0 ? { action: { label: t("撤回"), onClick: undo } } : {}),
       });
     } catch (e) {
       const err = e as ApiErr;

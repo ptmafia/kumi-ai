@@ -10,11 +10,14 @@ import { planFonts } from "../../../../shared/design-spec/theme.ts";
 import { declareWeights, findGoogleFont, loadGoogleFonts } from "../fonts/googleFonts";
 import { declarationOf } from "./left/FontsPanel";
 
-export type FontsOutcome = { declared: string[]; missed: string[] };
+/** skipped：编辑器正被 AI 锁着（这一轮还在写页面），这次没做，不算没找到；解锁后再声明 */
+export type FontsOutcome = { declared: string[]; missed: string[]; skipped?: boolean };
 
 export async function declareSpecFonts(handle: LpEditorHandle, families: string[]): Promise<FontsOutcome> {
   if (!families.length) return { declared: [], missed: [] };
+  if (handle.aiLocked()) return { declared: [], missed: [], skipped: true };
   const catalog = await loadGoogleFonts();
+  if (handle.aiLocked()) return { declared: [], missed: [], skipped: true };
   const views = handle.fontFamilies();
   const plan = planFonts(families, { google: (f) => findGoogleFont(catalog, f)?.family ?? null, library: () => false, declared: views.map((v) => v.family) });
   const missed = [...plan.library, ...plan.missed];

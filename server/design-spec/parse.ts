@@ -35,6 +35,10 @@ const SHEETS_MAX = 8;
 const COLOR_CANDIDATES = 24;
 const FONT_CANDIDATES = 12;
 const LOGO_CANDIDATES = 8;
+/** 作用面统计的预算（见 extractCandidates） */
+const SURFACE_BUDGET_MS = 1500;
+const SURFACE_MAX_SELECTORS = 1500;
+const SURFACE_MAX_ELEMENTS = 5000;
 
 // ── 取页面 ────────────────────────────────────────────────────────────
 
@@ -229,12 +233,29 @@ export function extractCandidates(html: string, cssTexts: string[], pageUrl: str
     if (!fontRoles.has(key)) fontRoles.set(key, new Set());
     fontRoles.get(key)!.add(role);
   };
+  // 作用面（选择器命中的元素数）的预算：规则数 × 元素数会同步爆炸（jsdom 的查询打不断，worker 会被卡死）。
+  // 元素太多直接不按面积加权；查询累计超时或去重选择器太多之后，其余选择器一律按作用面 1 算（只少一点加权精度）
   const countCache = new Map<string, number>();
+  const tooMany = doc.getElementsByTagName("*").length > SURFACE_MAX_ELEMENTS;
+  let spentMs = 0;
   const surfaceOf = (selector: string) => {
-    if (!countCache.has(selector)) countCache.set(selector, matchCount(doc, selector));
-    return countCache.get(selector)!;
+    const hit = countCache.get(selector);
+    if (hit !== undefined) return hit;
+    if (tooMany || spentMs > SURFACE_BUDGET_MS || countCache.size >= SURFACE_MAX_SELECTORS) return 1;
+    const t0 = performance.now();
+    const n = matchCount(doc, selector);
+    spentMs += performance.now() - t0;
+    countCache.set(selector, n);
+    return n;
   };
-  const allCss = [...Array.from(doc.querySelectorAll("style")).map((s) => s.textContent ?? ""), ...cssTexts];
+  // 内联 <style> 与外链样式表一起受总量上限
+  const allCss: string[] = [];
+  let cssTotal = 0;
+  for (const css of [...Array.from(doc.querySelectorAll("style")).map((s) => s.textContent ?? ""), ...cssTexts]) {
+    if (cssTotal + css.length > CSS_TOTAL_MAX) break;
+    cssTotal += css.length;
+    allCss.push(css);
+  }
   const varUses = new Map<string, number>();
   for (const css of allCss) for (const m of css.matchAll(/var\(\s*(--[\w-]+)/g)) varUses.set(m[1]!, (varUses.get(m[1]!) ?? 0) + 1);
 
@@ -518,11 +539,23 @@ async function ask(ctx: Context, specId: string, system: string, parts: Part[], 
 }
 
 /** 取一张图给模型看（失败跳过） */
-async function imagePart(url: string): Promise<Part | null> {
+async function imagePart(url: string, signal?: AbortSignal): Promise<Part | null> {
   try {
-    const { fetchImageBytes } = await import("../images/service.ts");
+    if (signal?.aborted) return null;
+    const { safeFetch } = await import("../network.ts");
     const { sniffImage } = await import("../../shared/images.ts");
-    const bytes = await fetchImageBytes(url, 8_000);
+    // 跟着任务的中止信号走（超时 / 停机时不留挂着的下载）；4MB 以上的图不给模型
+    const res = await safeFetch(url, { timeoutMs: 8_000, headers: { accept: "image/png,image/jpeg,image/gif,image/webp,image/avif" }, ...(signal ? { signal } : {}) });
+    if (!res.ok || !res.body) {
+      await res.body?.cancel().catch(() => undefined);
+      return null;
+    }
+    const len = Number(res.headers.get("content-length") || 0);
+    if (len > 4 * 1024 * 1024) {
+      await res.body.cancel().catch(() => undefined);
+      return null;
+    }
+    const bytes = new Uint8Array(await res.arrayBuffer());
     const mime = sniffImage(bytes);
     if (!mime || bytes.byteLength > 4 * 1024 * 1024) return null;
     return { type: "image", data: Buffer.from(bytes).toString("base64"), mimeType: mime };
@@ -566,7 +599,7 @@ async function parseSite(ctx: Context, specId: string, url: string, ui: Locale, 
   ]
     .filter(Boolean)
     .join("\n");
-  const imgs = (await Promise.all([cand.ogImage, ...cand.logos.filter((l) => l.url !== cand.ogImage).slice(0, 2).map((l) => l.url)].filter((u): u is string => !!u).map(imagePart))).filter((p): p is Part => !!p);
+  const imgs = (await Promise.all([cand.ogImage, ...cand.logos.filter((l) => l.url !== cand.ogImage).slice(0, 2).map((l) => l.url)].filter((u): u is string => !!u).map((u) => imagePart(u, signal)))).filter((p): p is Part => !!p);
   const { json } = await ask(ctx, specId, promptOf(LANG_NAME[ui], true), [{ type: "text", text }, ...imgs], signal);
   const fallback = cand.siteName || cand.title.split(/[|｜\-–—:：]/)[0]!.trim() || hostOf(site!.url);
   const s = sanitizeParsed(json, { colors: cand.colors.map((c) => c.hex), fonts: cand.fonts.map((f) => f.family), logos: cand.logos.map((l) => l.url) }, fallback);

@@ -130,6 +130,10 @@ test("list filters by source, unused, search on alt / tag / owner name; library 
   const lib = await app.request("/assets?flat=1&limit=200");
   const libIds = lib.body.items.map((i: any) => i.id);
   assert.ok(libIds.includes(a.assetId) && !libIds.includes(auto.assetId));
+  // 资产库界面的「所有类型」是把各类型连起来传的：同样不列自动入库的图
+  const allKinds = await app.request("/assets?flat=1&kind=page,file,form,landing_page,design_spec&limit=200");
+  const allIds = allKinds.body.items.map((i: any) => i.id);
+  assert.ok(allIds.includes(a.assetId) && !allIds.includes(auto.assetId), "多选类型时也不列自动入库的图");
   const files = await app.request("/assets?flat=1&kind=file&limit=200");
   assert.ok(files.body.items.some((i: any) => i.id === auto.assetId));
 

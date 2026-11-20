@@ -1,5 +1,7 @@
 // Design guidelines (asset kind design_spec; server/design-spec, src/features/design-spec): page, parsing, applying to landing pages and forms.
 const dict: Record<string, string> = {
+  "设计规范的字体还没写进页面：在编辑器里打开一次这个页面就会写入，现在发布先用默认字体": "The design guidelines' fonts aren't in the page yet — opening the page once in the editor adds them. Publishing now uses the default font",
+  "之后又改过了，用 ⌘Z 一步步撤回": "There have been more changes since. Use ⌘Z to undo step by step",
   "设计规范…": "Design guidelines…",
   "新建设计规范": "New design guidelines",
   "设计规范": "Design guidelines",

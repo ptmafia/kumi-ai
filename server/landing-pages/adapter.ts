@@ -183,6 +183,8 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
     const c = await compileFor(ctx, row.draft);
     const rules = blockingRules([...c.issues, ...pageIssues(row.draft, await mediaShasOf(ctx.workspaceId, row.id)), ...seoIssues(settingsOf(row).seo)]);
     const summary = [hostLine, row.publishedVersion ? translate(ui, msg("把现在的草稿存成新版本并替换线上的第 {version} 版"), { version: row.publishedVersion }) : translate(ui, msg("首次发布：把现在的草稿存成第一个线上版本"))];
+    // 新建时套了设计规范、字体还没声明（编辑器第一次打开时才写进页面）：提醒一句，不挡发布
+    if (settingsOf(row).designSpecFontsPending) summary.push(translate(ui, msg("设计规范的字体还没写进页面：在编辑器里打开一次这个页面就会写入，现在发布先用默认字体")));
     return { url: planned.url, summary, blocking: rules.map((r) => blockerText(ui, r)) };
   },
 

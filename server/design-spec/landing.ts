@@ -17,12 +17,18 @@ import { latestSpecId, specForUse, specSummaries } from "./service.ts";
 
 export type UsedSpec = { id: string; name: string; version: number; fields: DesignSpecFields };
 
-/** 新建页面用哪套规范：给了 id 用它（要看得到、有内容），undefined 用最近的一套，"none" / null 不用；最近的一套读不出来时不用（不挡建页） */
-export async function specForNewPage(ctx: Context, choice: string | null | undefined): Promise<UsedSpec | null> {
-  if (choice === "none" || choice === null) return null;
-  if (choice) return specForUse(ctx, choice);
+/**
+ * 新建页面用哪套规范：给了 id 用它（要看得到、有内容），undefined 用最近的一套，"none" / null 不用。
+ * 都不挡建页：选的那套读不到了（进了回收站、没权限、正在解析）时不套，unavailable 为 true 由调用方说明；最近的一套读不出来时不套。
+ */
+export async function specForNewPage(ctx: Context, choice: string | null | undefined): Promise<{ spec: UsedSpec | null; unavailable?: boolean }> {
+  if (choice === "none" || choice === null) return { spec: null };
+  if (choice) {
+    const spec = await specForUse(ctx, choice).catch(() => null);
+    return spec ? { spec } : { spec: null, unavailable: true };
+  }
   const id = await latestSpecId(ctx).catch(() => null);
-  return id ? specForUse(ctx, id).catch(() => null) : null;
+  return { spec: id ? await specForUse(ctx, id).catch(() => null) : null };
 }
 
 /** 源的主题块合上规范的颜色（没有主题块或颜色没变化时原样返回） */

@@ -21,6 +21,7 @@ import { setOutbox } from "@/features/conversation/outbox";
 import { addReference, type ReferenceRef } from "@/features/conversation/references";
 import { sessionBuildBody } from "@/features/home/kumiBuild";
 import { followLandingBuild } from "@/features/modules/moduleEvents";
+import { DesignSpecPicker, useDesignSpecOptions, type SpecChoice } from "@/features/design-spec/DesignSpecPicker";
 import { createLandingPage } from "./api";
 import { figmaPrompt, isFigmaUrl } from "./model";
 
@@ -34,9 +35,14 @@ type Way = "sentence" | "figma";
  *   - 空白页：直接建一份 v4 空白骨架，进编辑器。
  * 查看者 / 成员不能建（服务端 403）：给一句说明，不放输入框。
  */
-export function LandingPageNewPage({ data }: { data: Bootstrap }) {
+export function LandingPageNewPage({ data, spec: preset }: { data: Bootstrap; spec?: string }) {
   const canEdit = canEditRole(data.workspace.role);
   const [way, setWay] = useState<Way>("sentence");
+  // 设计规范（设计 2026-11-19 §4）：可选、带默认——不动就是工作空间最近的一套；从设计规范页「在落地页里用」进来时预选那一套。
+  // 照 Figma 还原不套规范（按设计稿原样）；工作空间还没有规范时这一行不出现，原流程不变
+  const specs = useDesignSpecOptions(canEdit);
+  const [spec, setSpec] = useState<SpecChoice>(preset ?? null);
+  const specChoice = (): string | undefined => (way === "figma" ? "none" : spec === null ? undefined : spec);
   const [busy, setBusy] = useState(false);
   const [blank, setBlank] = useState(false);
   const files = useComposerAttachments("/uploads");
@@ -46,9 +52,11 @@ export function LandingPageNewPage({ data }: { data: Bootstrap }) {
   const start = async (input: string, references: ReferenceRef[], sent: ComposerAttachment[]): Promise<boolean> => {
     setBusy(true);
     try {
+      const build = sessionBuildBody({ kind: "landing_page", at: Date.now() }).build!;
+      const chosen = specChoice();
       const s = await post<Session>("/sessions", {
         ...(sent.length ? { attachments: sent.map((a) => a.uploadId!) } : {}),
-        ...sessionBuildBody({ kind: "landing_page", at: Date.now() }),
+        build: { ...build, ...(chosen ? { designSpecId: chosen } : {}) },
       });
       setOutbox(s.id, input, references, { reasoningLevel: null, ...(sent.length ? { attachments: sent } : {}) });
       handOff(new Set(sent.map((a) => a.id)));
@@ -67,7 +75,9 @@ export function LandingPageNewPage({ data }: { data: Bootstrap }) {
     if (blank) return;
     setBlank(true);
     try {
-      const p = await createLandingPage({ name: t("未命名落地页") });
+      // 空白页：用这里选的规范（不动就是最近的一套），与怎么开始无关
+      const chosen = spec === null ? undefined : spec;
+      const p = await createLandingPage({ name: t("未命名落地页"), ...(chosen ? { designSpecId: chosen } : {}) });
       go({ name: "landingPageEdit", id: p.id });
     } catch (e) {
       toast.error(t("没能建落地页：{error}", { error: (e as Error).message }));
@@ -124,6 +134,15 @@ export function LandingPageNewPage({ data }: { data: Bootstrap }) {
             </button>
           ))}
         </div>
+        {way === "sentence" && specs.specs && specs.specs.length > 0 && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1" data-lp-new-spec>
+            <Label htmlFor="lp-new-spec" className="text-caption text-ink-2">
+              {t("设计规范")}
+            </Label>
+            <DesignSpecPicker id="lp-new-spec" className="w-72 max-w-full" value={spec} onChange={setSpec} specs={specs.specs} latestId={specs.latestId} allowNone />
+            <span className="min-w-0 flex-1 text-caption text-ink-3">{t("配色、字体写进页面主题，AI 写文案按它的语气与禁用；空白页也用它")}</span>
+          </div>
+        )}
         {way === "sentence" ? (
           <SentenceStart busy={busy} files={files} onStart={start} />
         ) : (

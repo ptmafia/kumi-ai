@@ -1,6 +1,6 @@
 import { useVirtualRows } from "@/lib/useVirtualRows";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronRight, FileCode, Folder, FolderPlus, Images, MoreHorizontal, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, FileCode, Folder, FolderPlus, Images, MoreHorizontal, Palette, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import type { Bootstrap, AssetVisibility } from "../../../shared/types";
 import { api, del, patch, post, workspaceId } from "@/api";
@@ -26,6 +26,7 @@ import { ShareDialog } from "./ShareDialog";
 import { joinList } from "../connections/model";
 import { TransferDialog } from "./TransferDialog";
 import { useDialogGuard } from "@/components/useDialogGuard";
+import { NewDesignSpecDialog } from "@/features/design-spec/NewDesignSpecDialog";
 import {
   folderMissing,
   kindOptions,
@@ -94,6 +95,7 @@ export function AssetsPage({ data, folderId, initialQuery, refresh }: { data: Bo
   const [q, setQ] = useState(initialQuery ?? "");
   const [listing, setListing] = useState<Listing>({ status: "loading" });
   const [pending, setPending] = useState<Pending>(null);
+  const [newSpec, setNewSpec] = useState(false);
   const canWrite = canEditRole(data.workspace.role);
   const agentNames = new Map(data.resources.filter((r) => r.kind === "agent").map((r) => [r.id, r.name]));
   const agentName = (id: string) => agentNames.get(id);
@@ -224,10 +226,26 @@ export function AssetsPage({ data, folderId, initialQuery, refresh }: { data: Bo
               </Button>
             )}
             {canWrite && inFolder && listing.status !== "missing" && (
-              <Button variant="secondary" onClick={() => setPending({ type: "folder" })}>
-                <FolderPlus />
-                {t("新建目录")}
-              </Button>
+              // 「新建」菜单：目录、设计规范（设计 2026-11-19 §4：设计规范的入口在资产库，不另加导航）
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="secondary" data-assets-new>
+                    <Plus />
+                    {t("新建")}
+                    <ChevronDown className="size-3.5 text-ink-3" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-48">
+                  <DropdownMenuItem onSelect={() => setPending({ type: "folder" })} data-assets-new-folder>
+                    <FolderPlus />
+                    {t("目录")}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => setNewSpec(true)} data-assets-new-design-spec>
+                    <Palette />
+                    {t("设计规范…")}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             )}
           </>
         }
@@ -313,6 +331,11 @@ export function AssetsPage({ data, folderId, initialQuery, refresh }: { data: Bo
             q ? (
               <Button variant="secondary" size="sm" onClick={() => setQuery("")}>
                 {t("清空搜索")}
+              </Button>
+            ) : kind === "design_spec" && canWrite ? (
+              <Button variant="secondary" size="sm" onClick={() => setNewSpec(true)}>
+                <Palette />
+                {t("新建设计规范")}
               </Button>
             ) : undefined
           }
@@ -419,6 +442,7 @@ export function AssetsPage({ data, folderId, initialQuery, refresh }: { data: Bo
         </div>
       )}
 
+      <NewDesignSpecDialog open={newSpec} onClose={() => setNewSpec(false)} parentId={folderId ?? null} onCreated={(r) => (setNewSpec(false), go({ name: "asset", assetId: r.id }))} />
       {pending?.type === "folder" && (
         <NameDialog
           title={t("新建目录")}

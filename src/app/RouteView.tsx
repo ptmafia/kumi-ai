@@ -157,7 +157,7 @@ function RouteSwitch({
     case "landingPages":
       return <LandingPagesListPage key={ws} data={data} />;
     case "landingPageNew":
-      return <LandingPageNewPage key={ws} data={data} />;
+      return <LandingPageNewPage key={ws} data={data} spec={route.spec} />;
     // 企划（第三个官方模块）：界面做好之前三个地址都是占位页
     case "plans":
     case "planNew":

@@ -24,6 +24,7 @@ import { PreviewPane } from "./PreviewPane";
 import { previewWidths, restorePreviewFrames } from "./PreviewFrames";
 import { SaveComponentDialog } from "./SaveComponentDialog";
 import { CanvasSlots } from "./slots/CanvasSlots";
+import { DesignSpecStrip } from "./DesignSpecStrip";
 import { kindLabel, type HostActions } from "./slots/actions";
 import { TopBar } from "./TopBar";
 import { useLpEditor } from "./useLpEditor";
@@ -209,6 +210,7 @@ export function LandingPageEditorPage({ id, tab = "edit", data, refresh }: { id:
       onSendFailed={ed.sendFailed}
       onDetached={ed.panelDetached}
       request={ed.aiRequest}
+      extra={<DesignSpecStrip pageId={id} ed={ed} />}
     />
   ) : null;
   const rightPanel =

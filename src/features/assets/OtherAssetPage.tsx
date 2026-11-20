@@ -25,6 +25,7 @@ import type { TableMeta } from "./tableModel";
 import { t } from "@/lib/i18n";
 import { LpComponentView } from "@/features/landing-pages/components/LpComponentView";
 import { UiConfigAssetView } from "../ui-config/UiConfigAssetView";
+import { DesignSpecView } from "@/features/design-spec/DesignSpecView";
 
 const ARTIFACT_KINDS = new Set(["page", "file", "app"]);
 type Detail = { asset: LibraryItem; data: any; ancestors: { id: string; name: string }[] };
@@ -90,7 +91,7 @@ export function OtherAssetPage({ assetId, data: boot, refresh }: { assetId: stri
   const back = () => go(ancestors.length ? { name: "assets", folderId: ancestors[ancestors.length - 1].id } : { name: "assets" });
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header data-slot="page-bar" data-page-width={asset.kind === "table" ? undefined : "reading"} className="flex items-center gap-2 border-b border-divider px-3 py-3 sm:px-6">
+      <header data-slot="page-bar" data-page-width={asset.kind === "table" ? undefined : asset.kind === "design_spec" ? "standard" : "reading"} className="flex items-center gap-2 border-b border-divider px-3 py-3 sm:px-6">
         <Button variant="ghost" size="icon-sm" aria-label={t("返回资产库")} onClick={back}>
           <ArrowLeft />
         </Button>
@@ -165,6 +166,13 @@ export function OtherAssetPage({ assetId, data: boot, refresh }: { assetId: stri
         ) : asset.kind === "lp_component" ? (
           // 落地页组件：预览、HTML / CSS / JS、被哪些落地页用着、以前的版本（src/features/landing-pages/components/LpComponentView.tsx）
           <LpComponentView assetId={asset.id} onChanged={load} />
+        ) : asset.kind === "design_spec" ? (
+          // 设计规范：四节 + 语气与禁用、编辑、解析、版本、用在哪（src/features/design-spec/DesignSpecView.tsx）
+          <DesignSpecView
+            assetId={asset.id}
+            onChanged={load}
+            onDelete={() => (trashWithoutConfirm(asset) ? void removeAsset().catch((e) => toast.error(t("删除失败：{error}", { error: (e as Error).message }))) : setDeleting(true))}
+          />
         ) : asset.kind === "template" ? (
           <TemplateBody data={data} canUse={canEditRole(boot.workspace.role)} onUse={() => setUsingTemplate(true)} />
         ) : (

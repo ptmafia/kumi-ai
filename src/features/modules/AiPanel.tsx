@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Check, CircleAlert, History, Lock, MessageSquareOff, Plus, Sparkles } from "lucide-react";
 import type { Bootstrap } from "../../../shared/types";
@@ -44,6 +44,8 @@ type Props = {
   onDetached?: () => void;
   /** 编辑器交给面板的一条话（id 变了才算新的一条）：send=false 只放进输入框（例如「AI 改文案」），send=true 直接发（例如「AI 命名埋点」） */
   request?: PanelRequest | null;
+  /** 栏头下面多一行（落地页的「设计规范」：套用、套用最新），不影响对话 */
+  extra?: ReactNode;
 };
 
 export type PanelRequest = { id: number; text: string; send: boolean };
@@ -74,7 +76,7 @@ function usePanelRequest(request: PanelRequest | null | undefined, value: string
  * 绑定这份资产的**同一个 Kumi 会话**的紧凑视图——消息流、卡片、输入框、停止都是会话页的同一套部件（useConversation + Transcript + Composer，
  * 与 Agent 编辑器的调试窄栏同一种排法），不是另一套聊天。顶部「历史」切换这个人在这份资产上的其他对话、或新开一段。
  */
-export function AiPanel({ assetId, assetName, module, data, refresh, onBeforeSend, onEdited, onRunStateChange, onSendFailed, onDetached, request }: Props) {
+export function AiPanel({ assetId, assetName, module, data, refresh, onBeforeSend, onEdited, onRunStateChange, onSendFailed, onDetached, request, extra }: Props) {
   const { state, switchTo, startNew, ensure, reload } = useModuleSession(module, assetId);
   // AI 改好的一笔交给编辑器：只认这份资产（moduleEvents 按 id 过滤）
   const edited = useRef(onEdited);
@@ -89,6 +91,7 @@ export function AiPanel({ assetId, assetName, module, data, refresh, onBeforeSen
         <span className="min-w-0 flex-1 truncate text-caption text-ink-3">{subtitle}</span>
         {state.status === "ready" && <HistoryMenu sessions={state.sessions} current={state.sessionId} onPick={switchTo} onNew={startNew} />}
       </div>
+      {extra}
       {state.status === "loading" ? (
         <PanelSkeleton />
       ) : state.status === "forbidden" ? (

@@ -101,6 +101,11 @@ export type SeoSnapshot = {
   seoFixes: SeoFixes | null;
   /** 发布用的网站图标原图（页面自己选的或设计规范 Logo）；没有时 null */
   favicon: string | null;
+  /**
+   * 迁移给这个功能之前发布的版本补的快照（1758000081400）：只用来比较「有没有没发布的修改」，发布时不改这一版原来的 head
+   *（成品里没有 <title> 时只补标题，别的一概不注入）
+   */
+  legacy?: boolean;
 };
 
 export const emptySeo = (): LandingPageSeo => ({ title: "", description: "", keywords: [], faviconUrl: "", og: { title: "", description: "", imageUrl: "" }, noIndex: false, canonical: "" });

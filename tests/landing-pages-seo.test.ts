@@ -598,12 +598,20 @@ test("migration moves version snapshots to blobs and backfills published ones", 
     let v = await findRow("landing_page_versions", { pageId: p.id, version: pub.body.version });
     assert.match(await (await import("../server/blobs/store.ts")).getBlobText(ws, v.settingsSha), /列里的快照/);
     assert.ok(!("settings" in v), "旧列删掉了");
-    // 发布过、没快照：按页面现在的设置补，补完不算「有没发布的修改」
+    // 发布过、没快照：补一份 legacy 快照（标题优先取成品里原有的 <title>，没有用页面标题），补完不算「有没发布的修改」
     await updateRows("landing_page_versions", { pageId: p.id }, { settingsSha: null, settingsSize: null });
     await new LandingPageSeoBlobs1758000081400().up(q);
     v = await findRow("landing_page_versions", { pageId: p.id, version: pub.body.version });
-    assert.ok(v.settingsSha);
+    const legacy = JSON.parse(await (await import("../server/blobs/store.ts")).getBlobText(ws, v.settingsSha));
+    assert.equal(legacy.legacy, true);
+    assert.equal(legacy.seo.title, "老版本");
     assert.equal((await app.request(`/landing-pages/${p.id}`)).body.hasUnpublishedChanges, false);
+    // 线上 head 不变：成品没有标题时只补标题，不注入分享卡片、canonical 等
+    const { forgetHosted } = await import("../server/landing-pages/hosting.ts");
+    await forgetHosted(p.id);
+    const html = await (await fetch(`${pagesBase}/s/${p.slug}/`)).text();
+    assert.match(html, /<title>老版本<\/title>/);
+    assert.doesNotMatch(html, /og:type|rel="canonical"|twitter:card/);
   } finally {
     await q.release();
   }
@@ -650,4 +658,38 @@ test("editor save after settings-only changes is not a conflict", async () => {
   // 期间草稿本身被改过：仍是冲突
   const r2 = applyOps((r as any).source, [{ op: "set", id: doc.querySelector("h1")!.getAttribute("data-pt-id")!, text: "再改" } as never]);
   assert.equal((await app.request(`/landing-pages/${p.id}/draft`, "PUT", { baseRev: c.rev, source: (r2 as any).source })).status, 409);
+});
+
+test("ai task rerun after a crash does not write twice; stuck tasks show as interrupted", async () => {
+  const p = await newPage("重跑");
+  await withContent(p);
+  const first = await runTask(p.id, "/seo/ai-write", {}, "write");
+  const revs = first.tasks.write.revisions;
+  assert.equal(revs.length, 1);
+  // 模拟节点在写完修订、收尾之前挂了：任务还标着进行中，定时任务又被认领
+  const row = await findRow("landing_pages", { id: p.id });
+  const st = JSON.parse(row.settings);
+  st.aiTasks.write.status = "running";
+  delete st.aiTasks.write.finishedAt;
+  const { updateRows } = await import("./helpers/db.ts");
+  await updateRows("landing_pages", { id: p.id }, { settings: JSON.stringify(st) });
+  const { ensureJob, schedulerNow } = await import("../server/engine/scheduler.ts");
+  await ensureJob(ws, "lp_seo_ai", `${p.id}:write`, schedulerNow(), { taskId: st.aiTasks.write.id, op: "write", userId: owner.userId, ui: "zh" });
+  calls.length = 0;
+  await _tickSchedulerOnce();
+  assert.deepEqual(calls, [], "已经写过：不再调模型");
+  const after = await app.request(`/landing-pages/${p.id}/ai-check`);
+  assert.equal(after.body.tasks.write.status, "done");
+  assert.deepEqual(after.body.tasks.write.revisions, revs, "不多记一笔");
+  assert.equal(after.body.draftRev, revs[0].rev, "修订号没再加");
+  // 标着进行中太久（远超一次任务的时限）：报中断，按请求的界面语言
+  const st2 = JSON.parse((await findRow("landing_pages", { id: p.id })).settings);
+  st2.aiTasks.check = { id: "t-old", status: "running", startedAt: Date.now() - 3_600_000 };
+  await updateRows("landing_pages", { id: p.id }, { settings: JSON.stringify(st2) });
+  await ensureJob(ws, "lp_seo_ai", `${p.id}:check`, schedulerNow() + 3_600_000, { taskId: "t-old", op: "check", userId: owner.userId, ui: "zh" });
+  const stuck = await app.request(`/landing-pages/${p.id}/ai-check`, "GET", undefined, { headers: { "x-locale": "en" } });
+  assert.equal(stuck.body.tasks.check.status, "failed");
+  assert.match(stuck.body.tasks.check.error, /interrupted/i);
+  const { removeJob } = await import("../server/engine/scheduler.ts");
+  await removeJob(ws, "lp_seo_ai", `${p.id}:check`);
 });

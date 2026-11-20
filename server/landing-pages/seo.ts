@@ -67,7 +67,13 @@ export function settingsOf(row: Pick<LandingPageRow, "settings">): LandingPageSe
  * 条件更新 settings：按读到的那一格整串比对（并发的另一笔写先到了就重读再合并，最多 5 次）。
  * bumpFrom：同时要求修订号还是它并 +1（SEO 与分享的改动）；修订号变了 → staleRev。返回写入后的设置与修订号。
  */
-export async function casSettings(ctx: Context, id: string, mutate: (cur: LandingPageSettings) => LandingPageSettings, o: { bumpFrom?: number } = {}): Promise<{ settings: LandingPageSettings; rev: number; before: LandingPageSettings }> {
+export async function casSettings(
+  ctx: Context,
+  id: string,
+  mutate: (cur: LandingPageSettings) => LandingPageSettings,
+  /** touch = false：不改 updatedAt（AI 任务状态、体检结果、体检缓存这类不是用户改动的记录，不让页面显得「刚改过」） */
+  o: { bumpFrom?: number; touch?: boolean } = {},
+): Promise<{ settings: LandingPageSettings; rev: number; before: LandingPageSettings }> {
   for (let attempt = 0; ; attempt++) {
     const row = await repo(LandingPages).findOne({ where: { id, workspaceId: ctx.workspaceId }, select: { id: true, settings: true, draftRev: true } });
     if (!row) fail(404, "找不到资产，或资产不属于当前工作空间");
@@ -77,7 +83,7 @@ export async function casSettings(ctx: Context, id: string, mutate: (cur: Landin
     const qb = repo(LandingPages)
       .createQueryBuilder()
       .update()
-      .set({ settings: JSON.stringify(next), updatedAt: now(), ...(o.bumpFrom !== undefined ? { draftRev: () => `"draftRev" + 1` } : {}) })
+      .set({ settings: JSON.stringify(next), ...(o.touch === false ? {} : { updatedAt: now() }), ...(o.bumpFrom !== undefined ? { draftRev: () => `"draftRev" + 1` } : {}) })
       .where(`id = :id AND "workspaceId" = :ws AND settings = :old`, { id, ws: ctx.workspaceId, old: row!.settings });
     if (o.bumpFrom !== undefined) qb.andWhere(`"draftRev" = :rev`, { rev: o.bumpFrom });
     if ((await qb.execute()).affected) return { settings: next, rev: o.bumpFrom !== undefined ? o.bumpFrom + 1 : row!.draftRev, before };
@@ -107,9 +113,17 @@ export async function writeSeoChange(
   id: string,
   baseRev: number,
   patch: { seo?: unknown; seoFixes?: SeoFixes | null },
-  r: { label: string; source: "user" | "ai"; sessionId?: string | null; record?: boolean },
+  r: { label: string; source: "user" | "ai"; sessionId?: string | null; record?: boolean; /** 同一次条件写里顺带改别的（AI 任务把这笔修订号记进 aiTasks；rev 是写成后的修订号） */ also?: (s: LandingPageSettings, rev: number) => LandingPageSettings },
 ): Promise<{ rev: number; settings: LandingPageSettings; before: LandingPageSettings }> {
-  const w = await casSettings(ctx, id, (cur) => ({ ...cur, ...(patch.seo !== undefined ? { seo: patchSeo(cur.seo, patch.seo) } : {}), ...(patch.seoFixes !== undefined ? { seoFixes: patch.seoFixes } : {}) }), { bumpFrom: baseRev });
+  const w = await casSettings(
+    ctx,
+    id,
+    (cur) => {
+      const next = { ...cur, ...(patch.seo !== undefined ? { seo: patchSeo(cur.seo, patch.seo) } : {}), ...(patch.seoFixes !== undefined ? { seoFixes: patch.seoFixes } : {}) };
+      return r.also ? r.also(next, baseRev + 1) : next;
+    },
+    { bumpFrom: baseRev },
+  );
   if (r.record !== false) await recordRevision(ctx, { assetId: id, rev: w.rev, label: r.label, source: r.source, snapshot: settingsSnapshot(w.before), ...(r.sessionId ? { sessionId: r.sessionId } : {}) });
   // 设置里的图片（网站图标、分享图）登记成这份页面的引用（读权限、发布带图）
   const { syncPageImages } = await import("./compile.ts");
@@ -219,6 +233,14 @@ export function applyAltFixes(html: string, fixes: SeoFixes["altFixes"]): string
  */
 export function injectSeo(html: string, snap: SeoSnapshot | null, o: { pageUrl: string | null; icons: IconFiles }): string {
   if (!snap) return html;
+  // 迁移补的快照：线上 head 保持原样，只在成品没有标题时补上
+  if (snap.legacy) {
+    // i18n-ignore：结构 · 成品里有没有 <title>（与语言无关；没命中就补标题）
+    if (!snap.seo.title || /<title\b/i.test(html)) return html;
+    const at = html.search(/<\/head>/i);
+    const tag = `<title>${escText(snap.seo.title)}</title>`;
+    return at >= 0 ? html.slice(0, at) + tag + html.slice(at) : tag + html;
+  }
   const { seo, seoFixes } = snap;
   const at = html.search(/<\/head>/i);
   let head = at >= 0 ? html.slice(0, at) : "";
@@ -330,7 +352,7 @@ async function markUndone(ctx: Context, id: string, revs: number[]): Promise<voi
     const tasks = { ...cur.aiTasks };
     for (const [op, t] of Object.entries(tasks)) if (t?.revisions?.some((r) => revs.includes(r.rev))) tasks[op as keyof typeof tasks] = { ...t, undone: true };
     return { ...cur, aiTasks: tasks };
-  }).catch(() => undefined);
+  }, { touch: false }).catch(() => undefined);
 }
 
 /** 版本行里的 SEO 快照（对象存储里，settingsSha；老版本没有时 null） */
@@ -345,7 +367,7 @@ export function parseVersionSnapshot(raw: string | null | undefined): SeoSnapsho
   if (!raw) return null;
   try {
     const x = JSON.parse(raw) as Record<string, unknown>;
-    return { seo: normalizeSeo(x.seo), seoFixes: normalizeFixes(x.seoFixes), favicon: typeof x.favicon === "string" && x.favicon ? x.favicon : null };
+    return { seo: normalizeSeo(x.seo), seoFixes: normalizeFixes(x.seoFixes), favicon: typeof x.favicon === "string" && x.favicon ? x.favicon : null, ...(x.legacy === true ? { legacy: true } : {}) };
   } catch {
     return null;
   }

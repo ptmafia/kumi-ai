@@ -522,6 +522,6 @@ export async function pageAudit(ctx: import("../store").Context, id: string, o: 
   const localSizes = new Map(media.filter((m) => IMAGE_EXT[m.mime]).map((m) => [`img/${m.sha256}.${IMAGE_EXT[m.mime]}`, Number(m.bytes)]));
   const result = await auditHtml({ html, localSizes, ownHosts: new Set([hostOf(base)].filter(Boolean)), noIndex: snapshot.seo.noIndex, probe: o.probe ?? safeProbe() });
   const ref = await putBlob(ctx.workspaceId, JSON.stringify(result));
-  await S.casSettings(ctx, row.id, (cur) => ({ ...cur, auditCache: { key, sha: ref.sha, at: Date.now() } })).catch(() => undefined);
+  await S.casSettings(ctx, row.id, (cur) => ({ ...cur, auditCache: { key, sha: ref.sha, at: Date.now() } }), { touch: false }).catch(() => undefined);
   return result;
 }

@@ -19,7 +19,7 @@ import {
   AI_CHECK_KINDS, isStale, normalizeAiCheck, normalizeFixes, normalizeSeo, SEO_WRITE_MIN_TEXT,
   type AiCheckKind, type AiCheckRef, type AiCheckResults, type AiTask, type AiTaskOp, type SeoFixes,
 } from "../../shared/landing-pages/seo.ts";
-import type { LandingPageAiCheck } from "../../shared/landing-pages/api.ts";
+import type { LandingPageAiCheck, LandingPageSettings } from "../../shared/landing-pages/api.ts";
 import { recordRevision } from "../modules/revisions.ts";
 import { core } from "./core.ts";
 import { casSettings, escText, settingsOf, writeSeoChange } from "./seo.ts";
@@ -29,6 +29,11 @@ export const SEO_AI_JOB = "lp_seo_ai";
 const JOB_TIMEOUT_MS = 4 * 60_000;
 /** 标成 running 但定时任务已经不在了（不该发生：处理函数出错也会写失败）多久之后当作中断 */
 const ORPHAN_AFTER_MS = 30_000;
+/**
+ * 标成 running 超过这么久一律当作中断：一次最长 JOB_TIMEOUT_MS，节点挂了要等心跳过期（定时任务的失联判定约 3 分钟）才换节点重跑，
+ * 再留 1 分钟余量。过了还在「进行中」多半是反复失败被定时任务推迟了（会推迟一小时），不让界面一直转。
+ */
+const STUCK_AFTER_MS = JOB_TIMEOUT_MS + 4 * 60_000;
 
 const LANG_NAME: Record<Locale, string> = { zh: "Simplified Chinese", en: "English", ja: "Japanese" };
 
@@ -71,11 +76,12 @@ export function parseModelJson(raw: string): Record<string, unknown> | null {
   }
 }
 
-async function askModel(ctx: Context, pageId: string, system: string, user: string, maxTokens = 2500): Promise<Record<string, unknown>> {
+async function askModel(ctx: Context, pageId: string, system: string, user: string, maxTokens = 2500, signal?: AbortSignal): Promise<Record<string, unknown>> {
   const { completeOnce } = await import("../engine/complete.ts");
   let text: string;
   try {
-    text = await completeOnce(ctx, { system, user }, { source: "lp_seo", sourceRef: pageId, maxTokens, timeoutMs: 90_000, temperature: 0 });
+    // signal：定时任务超时或停机时中止，不让模型调用在任务结束后还挂着
+    text = await completeOnce(ctx, { system, user }, { source: "lp_seo", sourceRef: pageId, maxTokens, timeoutMs: 90_000, temperature: 0, ...(signal ? { signal } : {}) });
   } catch (e) {
     if ((e as { skip?: boolean })?.skip) fail(400, "还没有可用的模型：先在设置里接一个模型，再用 AI 写或体检", undefined, { code: "no_model" });
     throw Object.assign(new Error(e instanceof Error ? e.message : String(e)), { status: 502 });
@@ -202,17 +208,21 @@ export async function loadResults(workspaceId: string, refs: { seo?: AiCheckRef;
   return out;
 }
 
-/** GET …/ai-check：结果、哪项过时、任务（running 却已没有定时任务、超过一会儿的当作中断） */
-export async function aiCheckState(ctx: Context, row: { id: string; settings: string; draftSha: string; draftRev: number; workspaceId: string }): Promise<LandingPageAiCheck> {
+/**
+ * GET …/ai-check：结果、哪项过时、任务。running 却已没有定时任务（超过 30 秒）、或 running 已超过 STUCK_AFTER_MS 的当作中断（失败）。
+ * 说明按请求的界面语言（ui）。
+ */
+export async function aiCheckState(row: { id: string; settings: string; draftSha: string; draftRev: number; workspaceId: string }, ui: Locale): Promise<LandingPageAiCheck> {
   const s = settingsOf(row);
   const tasks = { ...s.aiTasks };
   for (const op of Object.keys(tasks) as AiTaskOp[]) {
     const t = tasks[op]!;
-    if (t.status !== "running" || now() - t.startedAt < ORPHAN_AFTER_MS) continue;
-    const job = await repo(ScheduledJobs).findOne({ where: { workspaceId: row.workspaceId, kind: SEO_AI_JOB, key: `${row.id}:${op}` }, select: { id: true } });
-    if (!job) tasks[op] = { ...t, status: "failed", error: translate("zh", msg("任务中断了，请重试")) };
+    const age = now() - t.startedAt;
+    if (t.status !== "running" || age < ORPHAN_AFTER_MS) continue;
+    const stuck = age > STUCK_AFTER_MS;
+    const job = stuck ? null : await repo(ScheduledJobs).findOne({ where: { workspaceId: row.workspaceId, kind: SEO_AI_JOB, key: `${row.id}:${op}` }, select: { id: true } });
+    if (stuck || !job) tasks[op] = { ...t, status: "failed", error: translate(ui, msg("任务中断了，请重试")) };
   }
-  void ctx;
   return {
     draftHash: row.draftSha,
     draftRev: row.draftRev,
@@ -249,7 +259,7 @@ export async function startAiTask(ctx: Context, id: string, op: AiTaskOp, o: { k
     ...(op === "optimize" ? { faq: !!o.faq, baseHash: row.draftSha } : {}),
     ...(op === "write" ? { base: { title: s.seo.title, description: s.seo.description, keywords: s.seo.keywords } } : {}),
   };
-  await casSettings(ctx, row.id, (cur) => ({ ...cur, aiTasks: { ...cur.aiTasks, [op]: task } }));
+  await casSettings(ctx, row.id, (cur) => ({ ...cur, aiTasks: { ...cur.aiTasks, [op]: task } }), { touch: false });
   const { ensureJob, schedulerNow } = await import("../engine/scheduler.ts");
   await ensureJob(ctx.workspaceId, SEO_AI_JOB, `${row.id}:${op}`, schedulerNow(), payload);
   return { op, task };
@@ -257,22 +267,37 @@ export async function startAiTask(ctx: Context, id: string, op: AiTaskOp, o: { k
 
 // ── 执行（worker） ───────────────────────────────────────────────────
 
-/** 写任务状态：只在它还是这一次的任务时写（被新发起的覆盖了就不动） */
+/** 写任务状态：只在它还是这一次的任务时写（被新发起的覆盖了就不动）；已记下的改动（revisions）保留 */
 async function finishTask(ctx: Context, id: string, op: AiTaskOp, taskId: string, patch: Partial<AiTask>): Promise<void> {
-  await casSettings(ctx, id, (cur) => {
-    const t = cur.aiTasks[op];
-    if (!t || t.id !== taskId) return cur;
-    return { ...cur, aiTasks: { ...cur.aiTasks, [op]: { ...t, ...patch, finishedAt: now() } } };
-  });
+  await casSettings(
+    ctx,
+    id,
+    (cur) => {
+      const t = cur.aiTasks[op];
+      if (!t || t.id !== taskId) return cur;
+      return { ...cur, aiTasks: { ...cur.aiTasks, [op]: { ...t, ...patch, revisions: t.revisions ?? [], finishedAt: now() } } };
+    },
+    { touch: false },
+  );
 }
 
-/** 写 SEO 与分享设置的一笔：修订号写时重读，被别处抢先（stale_rev）就重读再写，最多 5 次 */
-async function writeWithRetry(ctx: Context, id: string, patch: Parameters<typeof writeSeoChange>[3], label: string): Promise<number> {
+/** 这次任务做成了一笔改动：记进 aiTasks[op].revisions（重跑时据此知道已经写过、不再写第二遍） */
+const withTaskRev = (s: LandingPageSettings, op: AiTaskOp, taskId: string, ref: { rev: number; label: string }): LandingPageSettings => {
+  const t = s.aiTasks[op];
+  if (!t || t.id !== taskId) return s;
+  return { ...s, aiTasks: { ...s.aiTasks, [op]: { ...t, revisions: [...(t.revisions ?? []), ref] } } };
+};
+
+/** 本次运行的上下文：操作、任务 id（记修订号用）、中止信号（传给模型调用） */
+type Run = { op: AiTaskOp; taskId: string; signal?: AbortSignal };
+
+/** 写 SEO 与分享设置的一笔：修订号写时重读，被别处抢先（stale_rev）就重读再写，最多 5 次；同一次条件写里把修订号记进任务 */
+async function writeWithRetry(ctx: Context, id: string, patch: Parameters<typeof writeSeoChange>[3], label: string, run: Run): Promise<number> {
   for (let attempt = 0; ; attempt++) {
     const cur = await repo(LandingPages).findOne({ where: { id, workspaceId: ctx.workspaceId }, select: { id: true, draftRev: true } });
     if (!cur) fail(404, "找不到资产，或资产不属于当前工作空间");
     try {
-      return (await writeSeoChange(ctx, id, cur!.draftRev, patch, { label, source: "ai" })).rev;
+      return (await writeSeoChange(ctx, id, cur!.draftRev, patch, { label, source: "ai", also: (s, rev) => withTaskRev(s, run.op, run.taskId, { rev, label }) })).rev;
     } catch (e) {
       if (attempt < 4 && (e as { code?: string })?.code === "stale_rev") continue;
       throw e;
@@ -280,10 +305,10 @@ async function writeWithRetry(ctx: Context, id: string, patch: Parameters<typeof
   }
 }
 
-async function runWrite(ctx: Context, id: string, p: JobPayload): Promise<Partial<AiTask>> {
+async function runWrite(ctx: Context, id: string, p: JobPayload, run: Run): Promise<Partial<AiTask>> {
   const { loadPage } = await import("./service.ts");
   const { row } = await loadPage(ctx, id, "edit");
-  const r = await askModel(ctx, row.id, TDK_PROMPT, `## HTML\n${pageForModel(row.draft)}`, 1200);
+  const r = await askModel(ctx, row.id, TDK_PROMPT, `## HTML\n${pageForModel(row.draft)}`, 1200, run.signal);
   const ai = normalizeSeo({ title: r.title, description: r.description, keywords: r.keywords });
   if (!ai.title) fail(502, "AI 没写出标题，请重试", undefined, { code: "ai_bad_output" });
   // 只写发起后没被人改过的字段（AI 跑的这半分钟里用户可能已经手改了）
@@ -298,13 +323,12 @@ async function runWrite(ctx: Context, id: string, p: JobPayload): Promise<Partia
   if (cur.keywords.join("\n") === base.keywords.join("\n")) patch.keywords = ai.keywords;
   else kept.push(translate(p.ui, msg("关键词")));
   const notes = kept.length ? [translate(p.ui, msg("你在 AI 写的时候改过的{fields}保持你改的，没有覆盖"), { fields: kept.join(translate(p.ui, msg("list-sep::、"))) })] : [];
-  if (!Object.keys(patch).length) return { status: "done", revisions: [], notes };
-  const label = translate(p.ui, msg("AI 写了标题、描述和关键词"));
-  const rev = await writeWithRetry(ctx, row.id, { seo: patch }, label);
-  return { status: "done", revisions: [{ rev, label }], notes };
+  if (!Object.keys(patch).length) return { status: "done", notes };
+  await writeWithRetry(ctx, row.id, { seo: patch }, translate(p.ui, msg("AI 写了标题、描述和关键词")), run);
+  return { status: "done", notes };
 }
 
-async function runCheck(ctx: Context, id: string, p: JobPayload): Promise<Partial<AiTask>> {
+async function runCheck(ctx: Context, id: string, p: JobPayload, run: Run): Promise<Partial<AiTask>> {
   const { loadPage } = await import("./service.ts");
   const { row } = await loadPage(ctx, id, "edit");
   const s = settingsOf(row);
@@ -317,16 +341,16 @@ async function runCheck(ctx: Context, id: string, p: JobPayload): Promise<Partia
   const settled = await Promise.allSettled(
     kinds.map(async (k): Promise<[AiCheckKind, AiCheckRef]> => {
       if (k === "seo") {
-        const r = await askModel(ctx, row.id, seoPrompt(lang), head + `## HTML\n${pageForModel(row.draft)}`);
+        const r = await askModel(ctx, row.id, seoPrompt(lang), head + `## HTML\n${pageForModel(row.draft)}`, 2500, run.signal);
         return ["seo", await putResult(ctx.workspaceId, "seo", { ...r, contentHash: hash, generatedAt: now() })];
       }
       const report = geoReport(row.draft, s.seoFixes);
-      const r = await askModel(ctx, row.id, geoPrompt(lang), `## STATIC AUDIT REPORT\n${JSON.stringify(report)}\n\n` + head + `## HTML EXCERPT\n${pageForModel(row.draft).slice(0, 20_000)}`, 3500);
+      const r = await askModel(ctx, row.id, geoPrompt(lang), `## STATIC AUDIT REPORT\n${JSON.stringify(report)}\n\n` + head + `## HTML EXCERPT\n${pageForModel(row.draft).slice(0, 20_000)}`, 3500, run.signal);
       return ["geo", await putResult(ctx.workspaceId, "geo", { ...r, contentHash: hash, generatedAt: now() })];
     }),
   );
   const ok = settled.filter((x): x is PromiseFulfilledResult<[AiCheckKind, AiCheckRef]> => x.status === "fulfilled").map((x) => x.value);
-  if (ok.length) await casSettings(ctx, row.id, (cur) => ({ ...cur, aiCheck: { ...cur.aiCheck, ...Object.fromEntries(ok) } }));
+  if (ok.length) await casSettings(ctx, row.id, (cur) => ({ ...cur, aiCheck: { ...cur.aiCheck, ...Object.fromEntries(ok) } }), { touch: false });
   const bad = settled.find((x): x is PromiseRejectedResult => x.status === "rejected");
   if (bad && !ok.length) throw bad.reason;
   return bad ? { status: "done", notes: [errorText(p.ui, bad.reason)] } : { status: "done" };
@@ -336,13 +360,13 @@ async function runCheck(ctx: Context, id: string, p: JobPayload): Promise<Partia
  * 一键优化：生成发布时注入的修补（替代文字、主实体 JSON-LD、html lang；viewport 按成品有没有判断），并进 GEO 体检产出的 JSON-LD（同类型不重复），
  * 写成一笔可撤回的设置改动；faq = true 且 GEO 有常见问题时，再在页面末尾插入常见问题区块（一笔可撤回的页面改动，走 AI 编辑层的同一条路）。
  */
-async function runOptimize(ctx: Context, id: string, p: JobPayload): Promise<Partial<AiTask>> {
+async function runOptimize(ctx: Context, id: string, p: JobPayload, run: Run): Promise<Partial<AiTask>> {
   const { loadPage } = await import("./service.ts");
   const { row } = await loadPage(ctx, id, "edit");
   const s = settingsOf(row);
   const geoRef = s.aiCheck.geo && !isStale(s.aiCheck.geo, row.draftSha) ? s.aiCheck.geo : null;
   const geo = geoRef ? (await loadResults(ctx.workspaceId, { geo: geoRef })).geo ?? null : null;
-  const r = await askModel(ctx, row.id, FIX_PROMPT, `## HTML\n${pageForModel(row.draft)}`, 3000);
+  const r = await askModel(ctx, row.id, FIX_PROMPT, `## HTML\n${pageForModel(row.draft)}`, 3000, run.signal);
   const doc = core.parse(row.draft);
   const primary = normalizeFixes({ altFixes: r.altFixes, jsonLd: r.jsonLd, htmlLang: doc.documentElement.getAttribute("lang") ? null : r.htmlLang })!;
   const seen = new Set<string>();
@@ -354,8 +378,7 @@ async function runOptimize(ctx: Context, id: string, p: JobPayload): Promise<Par
   });
   const fixes: SeoFixes = { ...primary, jsonLd: normalizeFixes({ jsonLd })!.jsonLd, addViewport: !doc.querySelector('meta[name="viewport"]'), generatedAt: now() };
   const label = translate(p.ui, msg("一键优化：发布时补上替代文字、结构化数据等"));
-  const rev = await writeWithRetry(ctx, row.id, { seoFixes: fixes }, label);
-  const revisions = [{ rev, label }];
+  await writeWithRetry(ctx, row.id, { seoFixes: fixes }, label, run);
   const notes: string[] = [];
   if (p.faq && geo?.faq.length) {
     // 插入常见问题会改页面内容：内容在 AI 跑的时候被改过（草稿哈希变了）就不插，说清楚
@@ -370,14 +393,14 @@ async function runOptimize(ctx: Context, id: string, p: JobPayload): Promise<Par
         const before = await landingPageAdapter.snapshot(ctx, row.id);
         const e = await landingPageAdapter.applyChange(ctx, row.id, now2.draftRev, { ops: [{ op: "insert", parentId: "root", index: doc.body.children.length, html: faqSectionHtml(heading, geo.faq) }] }, faqLabel);
         await recordRevision(ctx, { assetId: row.id, rev: e.rev, label: faqLabel, source: "ai", snapshot: before.snapshot });
-        revisions.push({ rev: e.rev, label: faqLabel });
+        await casSettings(ctx, row.id, (cur) => withTaskRev(cur, run.op, run.taskId, { rev: e.rev, label: faqLabel }), { touch: false });
       } catch (err) {
         if ((err as { code?: string })?.code !== "stale_rev") throw err;
         notes.push(translate(p.ui, msg("页面在优化期间改过了，常见问题区块没有插入；可以重新体检后再优化")));
       }
     }
   }
-  return { status: "done", revisions, notes };
+  return { status: "done", notes };
 }
 
 /** 出错给人看的一句（按发起人的界面语言） */
@@ -393,7 +416,7 @@ export async function registerSeoAiJob(): Promise<void> {
   const { authorize } = await import("../store");
   registerJobKind(SEO_AI_JOB, {
     timeoutMs: JOB_TIMEOUT_MS,
-    async handler(sys, job) {
+    async handler(sys, job, o) {
       let p: JobPayload | null = null;
       try {
         p = JSON.parse(job.payload) as JobPayload;
@@ -408,8 +431,17 @@ export async function registerSeoAiJob(): Promise<void> {
         await finishTask(sys, id, p.op, p.taskId, { status: "failed", error: translate(p.ui, msg("发起的人已经没有这个工作空间的权限")) }).catch(() => undefined);
         return { nextRunAt: null };
       }
+      // 重跑（节点挂了、心跳过期换节点）：这次任务已经做成过改动就直接收尾，不再写第二遍
+      const cur = await repo(LandingPages).findOne({ where: { id, workspaceId: sys.workspaceId }, select: { id: true, settings: true } });
+      const task = cur ? settingsOf(cur).aiTasks[p.op] : undefined;
+      if (!task || task.id !== p.taskId) return { nextRunAt: null };
+      if (task.revisions?.length) {
+        await finishTask(sys, id, p.op, p.taskId, { status: "done" });
+        return { nextRunAt: null };
+      }
+      const run: Run = { op: p.op, taskId: p.taskId, signal: o.signal };
       try {
-        const r = p.op === "write" ? await runWrite(ctx, id, p) : p.op === "check" ? await runCheck(ctx, id, p) : await runOptimize(ctx, id, p);
+        const r = p.op === "write" ? await runWrite(ctx, id, p, run) : p.op === "check" ? await runCheck(ctx, id, p, run) : await runOptimize(ctx, id, p, run);
         await finishTask(ctx, id, p.op, p.taskId, r);
       } catch (e) {
         // 业务上的失败（没有模型、模型回的东西读不了、页面被删）写进任务状态，不重试；进程崩溃由定时任务的心跳过期接手重跑

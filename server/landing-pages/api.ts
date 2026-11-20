@@ -67,7 +67,7 @@ export async function handleLandingPagesApi(req: IncomingMessage, res: ServerRes
   if (parts.length === 4 && sub === "seo" && parts[3] === "ai-write" && method === "POST") return send(res, await (await import("./seo-ai.ts")).startAiTask(ctx, id, "write", {}, ui), 202), true;
   if (parts.length === 3 && sub === "ai-check" && method === "GET") {
     const { row } = await loadPage(ctx, id);
-    return send(res, await (await import("./seo-ai.ts")).aiCheckState(ctx, row)), true;
+    return send(res, await (await import("./seo-ai.ts")).aiCheckState(row, ui)), true;
   }
   if (parts.length === 3 && sub === "ai-check" && method === "POST") {
     const b = parse(z.object({ kinds: z.array(z.enum(["seo", "geo"])).max(2).optional() }).strict(), (await json(req, 1024)) ?? {});

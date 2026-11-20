@@ -75,11 +75,15 @@ export type EditedAction = "ignore" | "apply" | "reload" | "conflict" | "adopt";
 export function editedAction({ localRev, status, event }: EditedInput): EditedAction {
   // 回放到的旧事件、自己已经有的：不管
   if (event.rev <= localRev) return "ignore";
+  // 只改了 SEO 与分享设置（发布页、后台 AI 任务的广播）：草稿没变，不算两边都改了。
+  // 本地有没存的改动时不管它（下次保存由服务端认出期间只有设置改动、接着存）；否则接得上就接修订号，接不上整份重载
+  if (event.settingsOnly) {
+    if (status === "dirty" || status === "saving" || status === "conflict") return "ignore";
+    return event.baseRev === localRev ? "adopt" : "reload";
+  }
   // 本地还有没存的改动：两边都改了，不合并（横幅给「重新载入」）
   if (status === "dirty" || status === "saving") return "conflict";
   if (status === "conflict") return "ignore";
-  // 只改了 SEO 与分享设置：画布不用动，接上修订号（下一次保存用新的修订号）
-  if (event.settingsOnly && event.baseRev === localRev) return "adopt";
   // 中间漏了一笔、或者这笔没带 op（例如 module_undo 换回快照）：整份重载，不尝试修补
   if (event.baseRev !== localRev || !Array.isArray(event.ops) || event.ops.length === 0) return "reload";
   return "apply";

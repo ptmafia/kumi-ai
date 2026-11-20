@@ -276,6 +276,7 @@ const SOURCE_NAME: Record<string, string> = {
   form_report: msg("usage::表单 AI 报告"),
   form_translate: msg("usage::表单 AI 翻译"),
   image_alt: msg("usage::图片替代文字"),
+  lp_seo: msg("usage::落地页 SEO 与体检"),
 };
 export const usageSourceName = (key: string) => (SOURCE_NAME[key] ? t(SOURCE_NAME[key]) : key);
 

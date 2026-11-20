@@ -21,14 +21,15 @@ import { requestLocale } from "../locale.ts";
 import { pageThemeCss } from "../page-tokens.ts";
 import type { Context } from "../store";
 import { msg, translate } from "../../shared/i18n/index.ts";
-import { SLUG_RE } from "../../shared/landing-pages/source.ts";
+import { kumiHostedUrl, SLUG_RE } from "../../shared/landing-pages/source.ts";
 import { IMAGE_EXT, IMAGE_FILE_RE } from "../../shared/images.ts";
 import { finalizeHtml } from "./compile.ts";
+import { ICON_FILES, versionSnapshotOf } from "./seo.ts";
 import { invalidate, onInvalidate } from "../cluster/invalidate.ts";
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
-type Hosted = { pageId: string; workspaceId: string; version: number; html: string; csp: string; until: number };
+type Hosted = { pageId: string; workspaceId: string; version: number; html: string; csp: string; noIndex: boolean; icons: { s32: string; s180: string } | null; until: number };
 /** 出过的页面（按 slug + 对外地址缓存 1 分钟，最多 500 份）；发布、下线、改地址、进回收站时清掉 */
 const cache = new Map<string, Hosted>();
 const CACHE_MAX = 500;
@@ -139,8 +140,10 @@ export async function handleHostedPage(req: IncomingMessage, res: ServerResponse
         })
       : null;
     if (!compiled) return notFound(req, res);
-    const html = finalizeHtml(compiled, row.id, base, await (await import("../images/service.ts")).altsOf(row.workspaceId, row.id));
-    hit = { pageId: row.id, workspaceId: row.workspaceId, version: v.version, html, csp: pageCsp(html, new URL(base).origin), until: Date.now() + 60_000 };
+    const snapshot = versionSnapshotOf(v.settings);
+    const icons = v.icon32Sha && v.icon180Sha ? { s32: v.icon32Sha, s180: v.icon180Sha } : null;
+    const html = finalizeHtml(compiled, row.id, base, await (await import("../images/service.ts")).altsOf(row.workspaceId, row.id), { snapshot, pageUrl: kumiHostedUrl(base, row.slug), icons });
+    hit = { pageId: row.id, workspaceId: row.workspaceId, version: v.version, html, csp: pageCsp(html, new URL(base).origin), noIndex: !!snapshot?.seo.noIndex, icons, until: Date.now() + 60_000 };
     remember(key, hit);
   }
   // 可以被嵌进别的网站：去掉全站的 X-Frame-Options
@@ -151,8 +154,29 @@ export async function handleHostedPage(req: IncomingMessage, res: ServerResponse
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "strict-origin-when-cross-origin",
     "Content-Security-Policy": hit.csp,
+    // 关闭了收录：响应头也带上（与页面里的 robots meta 一致）
+    ...(hit.noIndex ? { "X-Robots-Tag": "noindex, nofollow" } : {}),
   });
   res.end(req.method === "HEAD" ? undefined : hit.html);
+}
+
+/** GET /s/:slug/favicon-32.png、/s/:slug/apple-touch-icon.png：线上那一版的网站图标两档 */
+export async function handleHostedIcon(req: IncomingMessage, res: ServerResponse, slug: string, file: string): Promise<void> {
+  const which = file === ICON_FILES.s32 ? "icon32Sha" : file === ICON_FILES.s180 ? "icon180Sha" : null;
+  const row = which ? await hostedRow(slug) : null;
+  const v = row ? await repo(LandingPageVersions).findOne({ where: { pageId: row.id, version: row.publishedVersion! }, select: { pageId: true, version: true, icon32Sha: true, icon180Sha: true } }) : null;
+  const sha = v ? v[which!] : null;
+  const bytes = sha ? await readStoredBytes({ workspaceId: row!.workspaceId } as Context, sha).catch(() => null) : null;
+  if (!bytes) return notFound(req, res);
+  res.removeHeader("X-Frame-Options");
+  res.writeHead(200, {
+    "Content-Type": "image/png",
+    "Content-Length": String(bytes.byteLength),
+    "Cache-Control": "public, max-age=3600",
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "default-src 'none'; sandbox",
+  });
+  res.end(req.method === "HEAD" ? undefined : bytes);
 }
 
 /** GET /s/:slug/img/:file */

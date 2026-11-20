@@ -16,6 +16,7 @@ type HeavyFn = (workspaceId: string, input: any) => Promise<unknown>;
 const KINDS: Record<string, HeavyFn> = {
   lp_compile: async (_ws, i) => (await import("../landing-pages/compile.ts")).compileWire(i),
   image_webp: async (ws, i) => (await import("../images/convert.ts")).toWebpWire(ws, i),
+  image_icon: async (ws, i) => (await import("../images/convert.ts")).iconsWire(ws, i),
 };
 export type HeavyKind = keyof typeof KINDS;
 

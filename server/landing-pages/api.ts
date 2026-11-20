@@ -10,6 +10,19 @@ import { createPage, getPage, listPages, listVersions, loadPage, restoreVersion,
 type Helpers = { send: (res: ServerResponse, data: unknown, status?: number) => void; json: (req: IncomingMessage, max?: number) => Promise<any> };
 
 const DRAFT_MAX = 3 * 1024 * 1024;
+/** SEO 与分享的一处改动（服务端再按 shared/landing-pages/seo.ts normalizeSeo 归一：长度、去重、只收图片资产地址） */
+const seoPatch = z
+  .object({
+    title: z.string().max(400),
+    description: z.string().max(800),
+    keywords: z.array(z.string().max(200)).max(60),
+    faviconUrl: z.string().max(400),
+    og: z.object({ title: z.string().max(400), description: z.string().max(800), imageUrl: z.string().max(400) }).partial().strict(),
+    noIndex: z.boolean(),
+    canonical: z.string().max(600),
+  })
+  .partial()
+  .strict();
 const versionParam = (s: string | null): number | null => {
   if (s === null || s === "") return null;
   const n = Number(s);
@@ -45,10 +58,36 @@ export async function handleLandingPagesApi(req: IncomingMessage, res: ServerRes
     return send(res, await saveDraft(ctx, id, b.baseRev, b.source, ui)), true;
   }
   if (parts.length === 3 && sub === "settings" && method === "PUT") {
-    const b = parse(z.object({ settings: z.object({ goal: z.string().max(200), previewFrames: z.array(z.number().int()).max(6) }).partial().strict() }).strict(), await json(req, 8 * 1024));
-    await updateSettings(ctx, id, b.settings);
+    const b = parse(z.object({ settings: z.object({ goal: z.string().max(200), previewFrames: z.array(z.number().int()).max(6), seo: seoPatch }).partial().strict() }).strict(), await json(req, 16 * 1024));
+    await updateSettings(ctx, id, b.settings, ui);
     return send(res, await getPage(ctx, id, base)), true;
   }
+  // SEO 与分享（server/landing-pages/seo.ts）、页面体检（audit.ts）
+  if (parts.length === 4 && sub === "seo" && parts[3] === "ai-write" && method === "POST") {
+    const S = await import("./seo.ts");
+    const r = await S.aiWriteSeo(ctx, id, ui);
+    return send(res, { revision: r.revision, record: await getPage(ctx, id, base) }), true;
+  }
+  if (parts.length === 3 && sub === "ai-check" && method === "GET") {
+    const { row } = await loadPage(ctx, id);
+    return send(res, (await import("./seo.ts")).aiCheckState(row)), true;
+  }
+  if (parts.length === 3 && sub === "ai-check" && method === "POST") {
+    const b = parse(z.object({ kinds: z.array(z.enum(["seo", "geo"])).max(2).optional() }).strict(), (await json(req, 1024)) ?? {});
+    return send(res, await (await import("./seo.ts")).runAiCheck(ctx, id, b.kinds, ui)), true;
+  }
+  if (parts.length === 4 && sub === "ai-check" && parts[3] === "optimize" && method === "POST") {
+    const b = parse(z.object({ faq: z.boolean().optional() }).strict(), (await json(req, 1024)) ?? {});
+    const r = await (await import("./seo.ts")).optimizeSeo(ctx, id, b, ui);
+    return send(res, { revisions: r.revisions, record: await getPage(ctx, id, base) }), true;
+  }
+  if (parts.length === 5 && sub === "revisions" && parts[4] === "undo" && method === "POST") {
+    const rev = Number(parts[3]);
+    if (!Number.isInteger(rev) || rev <= 0) fail(400, "修订号不对", undefined, { code: "invalid_rev" });
+    await (await import("./seo.ts")).undoRevision(ctx, id, rev);
+    return send(res, await getPage(ctx, id, base)), true;
+  }
+  if (parts.length === 3 && sub === "audit" && method === "GET") return send(res, await (await import("./audit.ts")).pageAudit(ctx, id)), true;
   if (parts.length === 3 && sub === "versions" && method === "POST") {
     const b = parse(z.object({ note: z.string().max(500).optional() }).strict(), (await json(req, 8 * 1024)) ?? {});
     return send(res, await saveVersion(ctx, id, b.note ?? null)), true;

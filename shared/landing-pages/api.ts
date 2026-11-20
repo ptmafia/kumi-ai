@@ -24,6 +24,8 @@
  * 公开（匿名）：GET /s/:slug/、/s/:slug/img/:file（Kumi 托管）；OPTIONS|POST /api/public/landing-pages/:id/events { kind, key? }（数据信标）
  */
 
+import type { AiCheckResults, LandingPageSeo, SeoFixes } from "./seo.ts";
+
 export type LandingPageHost = "edge" | "kumi";
 export type LandingPageStatus = "draft" | "published";
 
@@ -32,6 +34,12 @@ export interface LandingPageSettings {
   goal: string;
   /** 编辑器的预览帧宽度（按显示顺序） */
   previewFrames: number[];
+  /** SEO 与分享（shared/landing-pages/seo.ts；存版本时快照进版本行） */
+  seo: LandingPageSeo;
+  /** 一键优化的修补（发布时注入 head；随版本快照）；没做过时 null */
+  seoFixes: SeoFixes | null;
+  /** AI 体检（SEO / GEO）的结果（不进版本；按草稿哈希判断过时） */
+  aiCheck: AiCheckResults;
 }
 
 export interface LandingPageSummary {
@@ -67,8 +75,12 @@ export interface LandingPageRecord {
   /** 现在发布会用哪种托管、发到哪个地址（工作空间开了应用发布 → edge，否则 kumi） */
   planned: { host: LandingPageHost; url: string };
   settings: LandingPageSettings;
-  /** 草稿和线上版本的源不同 */
+  /** 草稿和线上版本的源（或 SEO 与分享设置）不同 */
   hasUnpublishedChanges: boolean;
+  /** 草稿内容的哈希（AI 体检结果按它判断过时） */
+  draftHash: string;
+  /** 没选网站图标时默认用的图（设计规范的 Logo，图片资产地址）；没有设计规范 Logo 时 null */
+  defaultFaviconUrl: string | null;
   permission: string;
   updatedAt: number;
   adMatch?: LandingPageAdMatch;
@@ -99,6 +111,8 @@ export interface LandingPageIssue {
 
 export interface LandingPageCheck {
   rev: number;
+  /** 页面标题没填时给的建议（草稿里第一个标题的文字，没有时用页面名称）：发布框里预填、一步就能填上 */
+  suggestedTitle?: string;
   issues: LandingPageIssue[];
   /** 阻止发布项（按规则去重），text 按请求语言 */
   blocking: { rule: string; text: string; count: number }[];
@@ -132,3 +146,75 @@ export interface LandingPageStats {
 }
 
 export type BeaconKind = "view" | "click" | "submit";
+
+// ── SEO 与分享、AI 体检、页面体检（设计 docs/superpowers/specs/2026-11-19-plan-and-assets-design.md §2） ──
+
+/** 一笔可以撤回的改动（AI 写的设置、一键优化、插入 FAQ）：撤回用 POST …/revisions/:rev/undo */
+export interface LandingPageRevisionRef {
+  rev: number;
+  label: string;
+}
+
+/** AI 体检的状态：结果、哪项过时了（草稿改过） */
+export interface LandingPageAiCheck {
+  draftHash: string;
+  results: import("./seo.ts").AiCheckResults;
+  stale: { seo: boolean; geo: boolean };
+  /** 关闭收录时不做体检 */
+  noIndex: boolean;
+}
+
+export interface PageAuditRequest {
+  kind: string;
+  url: string;
+  host: string;
+  /** 页面里在哪（script[src]、img[srcset]、style-block……；noscript 里的带 noscript> 前缀） */
+  where: string;
+}
+export interface PageAuditHostGroup {
+  host: string;
+  count: number;
+  kinds: string[];
+  wheres: string[];
+}
+export interface PageAuditWeightItem {
+  kind: string;
+  /** 随页面发出的文件是空串 */
+  host?: string;
+  bytes: number;
+  precision: "exact" | "probed" | "unknown";
+  /** 为什么测不到：没探测（超出上限或时限）/ 服务器没给长度 / 探测失败 */
+  unknownReason?: "notProbed" | "noContentLength" | "probeFailed";
+  unknownStatus?: number;
+}
+export interface PageAuditDiagnostic {
+  key: "blocking-script" | "blocking-stylesheet" | "unknown-size-resource" | "non-webp-external-image" | "placeholder-remaining" | "font-weight-narrowable";
+  severity: "info" | "suggestion";
+  count?: number;
+  families?: string[];
+}
+/** 页面体检（纯展示）：检测的是「下次发布会是什么样」（草稿现编的发布产物） */
+export interface PageAudit {
+  requests: {
+    verdict: "no-third-party" | "has-third-party";
+    /** Kumi 自己的地址（数据信标、表单内嵌）：数据留在 Kumi */
+    kumi: PageAuditRequest[];
+    /** 可能带出数据的第三方（脚本、表单、iframe、追踪像素） */
+    thirdParty: PageAuditRequest[];
+    /** 只加载资源的外链 */
+    assets: PageAuditRequest[];
+    preconnect: { url: string; host: string; where: string }[];
+    inlineVendors: { vendor: string; id: string }[];
+  };
+  hosts: { kumi: PageAuditHostGroup[]; thirdParty: PageAuditHostGroup[]; assets: PageAuditHostGroup[] };
+  libraries: { external: { url: string; host: string; name?: string; version?: string }[] };
+  scripts: { src?: string; bytes?: number; type?: string; position: "head" | "body-early" | "body-end"; blocking: boolean }[];
+  stylesheets: { href: string; media?: string; position: "head" | "body-early" | "body-end"; blocking: boolean }[];
+  weight: {
+    code: { htmlBytes: number; inlineStyleBlock: number; inlineStyleAttr: number; inlineScript: number };
+    payload: { totalBytes: number; requestCount: number; breakdown: PageAuditWeightItem[] };
+    placeholderImages: number;
+  };
+  noIndex: boolean;
+  diagnostics: PageAuditDiagnostic[];
+}

@@ -16,7 +16,7 @@ export type ModelTier = "economy" | "standard" | "premium" | "flagship";
  * compare = 变更前后对比（草稿与已发布各跑一遍受影响的基准题 + A/B 裁判），gap = 整理 Agent 答不上的叫法（评判模型提改进建议）；
  * intent = 意图判断（多场景时选本体的分类器，server/engine/intent-classifier.ts）
  */
-export type UsageSource = "conversation" | "app" | "api" | "eval" | "builder" | "draft" | "title" | "sandbox" | "rule" | "compare" | "gap" | "memory" | "mcp" | "intent" | "form_report" | "form_translate" | "image_alt";
+export type UsageSource = "conversation" | "app" | "api" | "eval" | "builder" | "draft" | "title" | "sandbox" | "rule" | "compare" | "gap" | "memory" | "mcp" | "intent" | "form_report" | "form_translate" | "image_alt" | "lp_seo";
 export type UsageKind = "model" | "sandbox";
 export type GrantKind = "period" | "purchase" | "trial" | "grant";
 export type LedgerReason = "usage" | "period_reset" | "purchase" | "grant" | "expire" | "upgrade" | "clawback" | "adjust";
@@ -28,7 +28,7 @@ export type DefaultPlanSetting = "trial" | "free" | "internal";
 export const CURRENCIES: readonly Currency[] = ["JPY", "USD"];
 export const PLAN_IDS: readonly PlanId[] = ["free", "starter", "pro", "enterprise", "agency_client", "internal"];
 export const MODEL_TIERS: readonly ModelTier[] = ["economy", "standard", "premium", "flagship"];
-export const USAGE_SOURCES: readonly UsageSource[] = ["conversation", "app", "api", "eval", "builder", "draft", "title", "sandbox", "rule", "compare", "gap", "memory", "mcp", "intent", "form_report", "form_translate", "image_alt"];
+export const USAGE_SOURCES: readonly UsageSource[] = ["conversation", "app", "api", "eval", "builder", "draft", "title", "sandbox", "rule", "compare", "gap", "memory", "mcp", "intent", "form_report", "form_translate", "image_alt", "lp_seo"];
 export const SUBSCRIPTION_STATUSES: readonly SubscriptionStatus[] = ["trialing", "active", "past_due", "canceled"];
 
 /** 1 积分 = 1000 毫积分 */

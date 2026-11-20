@@ -25,9 +25,12 @@ import { getBlobText, putBlob } from "../blobs/store.ts";
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import { blankV4Html, edgeScriptName, kumiHostedUrl } from "../../shared/landing-pages/source.ts";
 import type { LandingPageCheck, LandingPageHost, LandingPageIssue, LandingPageRecord, LandingPageSettings, LandingPageSummary, LandingPageVersionInfo } from "../../shared/landing-pages/api.ts";
+import type { LandingPageSeo, SeoPatch } from "../../shared/landing-pages/seo.ts";
 import { core } from "./core.ts";
 import { execUrlInTree, fatalIssues } from "./ops.ts";
 import { blockingRules, checkOf, COMPILER_VERSION, compileFor, mediaShasOf, pageIssues, syncPageImages, trackName, type CompiledSource } from "./compile.ts";
+import { designSpecLogoUrl, faviconIcons, firstHeading, normalizeSettings, settingsOf, snapshotFor, versionSnapshotOf, writeSeoChange } from "./seo.ts";
+import { snapshotKey, type SeoSnapshot } from "../../shared/landing-pages/seo.ts";
 
 export const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
 
@@ -57,19 +60,7 @@ export async function loadPage(ctx: Context, id: string, need: Level = "view"): 
   return { asset, row: await withDraft(row!) };
 }
 
-export function normalizeSettings(raw: unknown): LandingPageSettings {
-  const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
-  const frames = Array.isArray(r.previewFrames) ? r.previewFrames.filter((n): n is number => typeof n === "number" && Number.isInteger(n) && n >= 240 && n <= 3840).slice(0, 6) : [];
-  return { goal: typeof r.goal === "string" ? r.goal.trim().slice(0, 200) : "", previewFrames: frames };
-}
-
-export function settingsOf(row: Pick<LandingPageRow, "settings">): LandingPageSettings {
-  try {
-    return normalizeSettings(JSON.parse(row.settings || "{}"));
-  } catch {
-    return normalizeSettings({});
-  }
-}
+export { normalizeSettings, settingsOf };
 
 export const hostOf = (row: Pick<LandingPageRow, "host" | "publishedVersion">): LandingPageHost | null => (row.publishedVersion && (row.host === "edge" || row.host === "kumi") ? row.host : null);
 
@@ -80,15 +71,18 @@ export async function plannedHost(ctx: Context, slug: string, base: string): Pro
   return cfg ? { host: "edge", url: publishedUrl(cfg, edgeScriptName(slug)) } : { host: "kumi", url: kumiHostedUrl(base, slug) };
 }
 
-async function latestPublishedSource(row: LandingPageRow): Promise<string | null> {
+async function livePublished(row: LandingPageRow): Promise<{ source: string; snapshot: SeoSnapshot | null } | null> {
   if (!row.publishedVersion) return null;
-  const v = await repo(LandingPageVersions).findOne({ where: { pageId: row.id, version: row.publishedVersion }, select: { pageId: true, version: true, workspaceId: true, sourceSha: true } });
-  return v ? versionSource(v) : null;
+  const v = await repo(LandingPageVersions).findOne({ where: { pageId: row.id, version: row.publishedVersion }, select: { pageId: true, version: true, workspaceId: true, sourceSha: true, settings: true } });
+  return v ? { source: await versionSource(v), snapshot: versionSnapshotOf(v.settings) } : null;
 }
 
 export async function pageRecord(ctx: Context, p: LoadedPage, base: string): Promise<LandingPageRecord> {
   const { asset, row } = p;
-  const live = await latestPublishedSource(row);
+  const live = await livePublished(row);
+  const defaultFaviconUrl = await designSpecLogoUrl(ctx, row.settings).catch(() => null);
+  const settings = settingsOf(row);
+  const seoChanged = live !== null && snapshotKey({ seo: settings.seo, seoFixes: settings.seoFixes, favicon: settings.seo.faviconUrl || defaultFaviconUrl }) !== (live.snapshot ? snapshotKey(live.snapshot) : null);
   const out: LandingPageRecord = {
     id: row.id,
     name: asset.name,
@@ -100,8 +94,10 @@ export async function pageRecord(ctx: Context, p: LoadedPage, base: string): Pro
     url: row.publishedVersion ? row.publishedUrl : null,
     host: hostOf(row),
     planned: await plannedHost(ctx, row.slug, base),
-    settings: settingsOf(row),
-    hasUnpublishedChanges: live !== null && live !== row.draft,
+    settings,
+    hasUnpublishedChanges: live !== null && (live.source !== row.draft || seoChanged),
+    draftHash: row.draftSha,
+    defaultFaviconUrl,
     permission: asset.permission,
     updatedAt: row.updatedAt,
   };
@@ -202,7 +198,9 @@ export async function createPage(ctx: Context, input: { name: string; source?: u
       const ref = await putBlob(ctx.workspaceId, source);
       const r = await transaction(async () => {
         const a = await createAsset(asUser(ctx), "landing_page", name, null);
-        await repo(LandingPages).insert({ id: a.id, workspaceId: ctx.workspaceId, draftSha: ref.sha, draftSize: ref.size, draftRev: 1, slug: randomSlug(), publishedVersion: null, publishedUrl: null, host: "", settings: JSON.stringify(normalizeSettings({})), updatedAt: now() });
+        // 页面标题默认用页面名称（没填标题会阻止发布：给默认值，不挡人；AI 按内容写或手改都行）
+        const settings = normalizeSettings({ seo: { title: name } });
+        await repo(LandingPages).insert({ id: a.id, workspaceId: ctx.workspaceId, draftSha: ref.sha, draftSize: ref.size, draftRev: 1, slug: randomSlug(), publishedVersion: null, publishedUrl: null, host: "", settings: JSON.stringify(settings), updatedAt: now() });
         return { id: a.id, rev: 1 };
       });
       // 带着源新建（复制、从企划做成页面）：源里的图片资产登记成这份页面的引用
@@ -255,20 +253,47 @@ export async function saveDraft(ctx: Context, id: string, baseRev: number, raw: 
   return { rev, ...(source !== raw ? { source } : {}) };
 }
 
-export async function updateSettings(ctx: Context, id: string, patch: Partial<LandingPageSettings>): Promise<void> {
+/**
+ * 改设置（PUT /settings）。转化目标、预览帧直接改（条件更新整格，不动修订号）；SEO 与分享是草稿的一部分：修订号 +1、记一条 user 修订
+ * （编辑器以外的入口没有 baseRev：用现在的修订号，被别处抢先时重读再试一次）。
+ */
+export async function updateSettings(ctx: Context, id: string, patch: Partial<Omit<LandingPageSettings, "seo">> & { seo?: SeoPatch }, ui: Locale = "zh"): Promise<void> {
   const { row } = await loadPage(ctx, id, "edit");
-  const next = normalizeSettings({ ...settingsOf(row), ...patch });
-  await repo(LandingPages).update({ id: row.id, workspaceId: ctx.workspaceId }, { settings: JSON.stringify(next), updatedAt: now() });
+  const { seo, ...rest } = patch;
+  const plain = Object.fromEntries(Object.entries(rest).filter(([k]) => k === "goal" || k === "previewFrames"));
+  if (Object.keys(plain).length) {
+    const { casSettings } = await import("./seo.ts");
+    await casSettings(ctx, row.id, (cur) => ({ ...cur, ...plain }));
+  }
+  if (seo) {
+    const label = translate(ui, msg("修改了 SEO 与分享设置"));
+    for (let attempt = 0; ; attempt++) {
+      const cur = await repo(LandingPages).findOne({ where: { id: row.id, workspaceId: ctx.workspaceId }, select: { id: true, draftRev: true } });
+      try {
+        await writeSeoChange(ctx, row.id, cur!.draftRev, { seo }, { label, source: "user" });
+        break;
+      } catch (e) {
+        if (attempt < 2 && (e as { code?: string })?.code === "stale_rev") continue;
+        throw e;
+      }
+    }
+  }
 }
 
 // ── 页面检查 ───────────────────────────────────────────────────────────
 
 /** 草稿的页面检查：core 的校验条目 + Kumi 的图片检查；阻止项按规则去重（说明按界面语言） */
 export async function checkPage(ctx: Context, id: string, ui: Locale): Promise<LandingPageCheck> {
-  const { row } = await loadPage(ctx, id);
+  const { asset, row } = await loadPage(ctx, id);
   const c = await compileFor(ctx, row.draft);
-  return checkOf(row.draftRev, [...c.issues, ...pageIssues(row.draft, await mediaShasOf(ctx.workspaceId, row.id))], ui);
+  const seo = seoIssues(settingsOf(row).seo);
+  const out = checkOf(row.draftRev, [...c.issues, ...pageIssues(row.draft, await mediaShasOf(ctx.workspaceId, row.id)), ...seo], ui);
+  if (seo.length) out.suggestedTitle = firstHeading(row.draft) || asset.name.slice(0, 80);
+  return out;
 }
+
+/** SEO 与分享的阻止项：页面标题没填（其余缺项只是提醒，在「SEO 与分享」里看） */
+export const seoIssues = (seo: Pick<LandingPageSeo, "title">): LandingPageIssue[] => (seo.title.trim() ? [] : [{ rule: "SEO_TITLE_MISSING", blocking: true, severity: "error" }]);
 
 // ── 版本 ───────────────────────────────────────────────────────────────
 
@@ -282,10 +307,13 @@ export const issuesOf = (v: Pick<LandingPageVersionRow, "issues">): LandingPageI
 };
 
 /** 把一份源存成新版本（服务端编译成品）；返回版本行。并发时版本号撞上就再取一次 */
-export async function createVersion(ctx: Context, row: Pick<LandingPageRow, "id">, source: string, note: string | null, pre?: CompiledSource): Promise<LandingPageVersionRow> {
+export async function createVersion(ctx: Context, row: Pick<LandingPageRow, "id" | "settings">, source: string, note: string | null, pre?: CompiledSource): Promise<LandingPageVersionRow> {
   const c = pre ?? (await compileFor(ctx, source));
   await syncPageImages(ctx, row.id, source);
-  const issues = [...c.issues, ...pageIssues(source, await mediaShasOf(ctx.workspaceId, row.id))];
+  // SEO 与分享随版本走：快照进版本行；网站图标生成 32 / 180 两档（和最近一版同一张原图时沿用那一版的）
+  const snap = await snapshotFor(ctx, row);
+  const icons = await versionIcons(ctx, row.id, snap.favicon);
+  const issues = [...c.issues, ...pageIssues(source, await mediaShasOf(ctx.workspaceId, row.id)), ...seoIssues(snap.seo)];
   const src = await putBlob(ctx.workspaceId, source);
   const out = c.document ? await putBlob(ctx.workspaceId, c.document) : null;
   for (let attempt = 0; ; attempt++) {
@@ -301,6 +329,9 @@ export async function createVersion(ctx: Context, row: Pick<LandingPageRow, "id"
       compilerVersion: COMPILER_VERSION,
       issues: JSON.stringify(issues),
       trackKeys: JSON.stringify(await trackKeysOf(ctx.workspaceId, source)),
+      settings: JSON.stringify(snap),
+      icon32Sha: icons?.s32 ?? null,
+      icon180Sha: icons?.s180 ?? null,
       note: note?.trim().slice(0, 500) || null,
       createdBy: ctx.userId,
       createdAt: now(),
@@ -315,6 +346,14 @@ export async function createVersion(ctx: Context, row: Pick<LandingPageRow, "id"
     await pruneVersions(ctx.workspaceId, row.id);
     return v;
   }
+}
+
+/** 这一版的网站图标两档：最近一版用的是同一张原图时沿用，否则生成 */
+async function versionIcons(ctx: Context, pageId: string, favicon: string | null): Promise<{ s32: string; s180: string } | null> {
+  if (!favicon) return null;
+  const last = await repo(LandingPageVersions).findOne({ where: { workspaceId: ctx.workspaceId, pageId }, select: { pageId: true, version: true, settings: true, icon32Sha: true, icon180Sha: true }, order: { version: "DESC" } });
+  if (last?.icon32Sha && last.icon180Sha && versionSnapshotOf(last.settings)?.favicon === favicon) return { s32: last.icon32Sha, s180: last.icon180Sha };
+  return faviconIcons(ctx, favicon);
 }
 
 /** 信标收的 key（这一版的白名单）：埋点名（data-pt-track）与页面里 Kumi 表单的公开码；各最多 200 个 */

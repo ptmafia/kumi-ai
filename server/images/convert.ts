@@ -34,19 +34,42 @@ const p = workerData;
 let ready = null;
 async function init() {
   if (!globalThis.ImageData) globalThis.ImageData = class ImageData { constructor(data, width, height) { this.data = data; this.width = width; this.height = height; } };
-  const [png, jpeg, webp, resize] = await Promise.all([import(p.png), import(p.jpeg), import(p.webp), import(p.resize)]);
+  const [png, jpeg, webp, resize, pngEnc, webpDec] = await Promise.all([import(p.png), import(p.jpeg), import(p.webp), import(p.resize), import(p.pngEnc), import(p.webpDec)]);
   const wasm = (f) => WebAssembly.compile(readFileSync(f));
-  await png.init(await wasm(p.pngWasm));
+  const pngWasm = await wasm(p.pngWasm);
+  await png.init(pngWasm);
+  await pngEnc.init(pngWasm);
   await jpeg.init(await wasm(p.jpegWasm));
   await webp.init(await wasm(p.webpWasm));
+  await webpDec.init(await wasm(p.webpDecWasm));
   await resize.initResize(await wasm(p.resizeWasm));
-  return { png, jpeg, webp, resize };
+  return { png, jpeg, webp, resize, pngEnc, webpDec };
+}
+// 网站图标：居中裁成正方形，缩到每个尺寸，编码成 PNG
+async function icons(c, img, sizes) {
+  const side = Math.min(img.width, img.height);
+  const x0 = Math.floor((img.width - side) / 2), y0 = Math.floor((img.height - side) / 2);
+  const data = new Uint8ClampedArray(side * side * 4);
+  for (let y = 0; y < side; y++) data.set(img.data.subarray(((y + y0) * img.width + x0) * 4, ((y + y0) * img.width + x0 + side) * 4), y * side * 4);
+  const square = new ImageData(data, side, side);
+  const out = [];
+  for (const n of sizes) {
+    const r = side === n ? square : await c.resize.default(square, { width: n, height: n });
+    out.push(new Uint8Array(await c.pngEnc.default(r)));
+  }
+  return out;
 }
 function fit(w, h) { const long = Math.max(w, h); if (long <= p.longEdge) return null; const k = p.longEdge / long; return { width: Math.max(1, Math.round(w * k)), height: Math.max(1, Math.round(h * k)) }; }
 parentPort.on("message", async (job) => {
   try {
     ready = ready || init();
     const c = await ready;
+    if (job.op === "icon") {
+      const src = job.mime === "image/png" ? await c.png.default(job.bytes) : job.mime === "image/webp" ? await c.webpDec.default(job.bytes) : await c.jpeg.default(job.bytes);
+      const [s32, s180] = await icons(c, src, [32, 180]);
+      parentPort.postMessage({ ok: true, icons: [s32, s180] }, [s32.buffer, s180.buffer]);
+      return;
+    }
     let img = job.mime === "image/png" ? await c.png.default(job.bytes) : await c.jpeg.default(job.bytes);
     const f = fit(img.width, img.height);
     if (f) img = await c.resize.default(img, f);
@@ -69,11 +92,14 @@ function workerData(): Record<string, string | number> {
     png: url(join(root("png"), "decode.js")),
     jpeg: url(join(root("jpeg"), "decode.js")),
     webp: url(join(root("webp"), "encode.js")),
+    webpDec: url(join(root("webp"), "decode.js")),
+    pngEnc: url(join(root("png"), "encode.js")),
     resize: url(join(root("resize"), "index.js")),
     pngWasm: join(root("png"), "codec/pkg/squoosh_png_bg.wasm"),
     jpegWasm: join(root("jpeg"), "codec/dec/mozjpeg_dec.wasm"),
     // Node 都支持 wasm SIMD：编码器按 SIMD 版加载
     webpWasm: join(root("webp"), "codec/enc/webp_enc_simd.wasm"),
+    webpDecWasm: join(root("webp"), "codec/dec/webp_dec.wasm"),
     resizeWasm: join(root("resize"), "lib/resize/pkg/squoosh_resize_bg.wasm"),
     longEdge: LONG_EDGE_MAX,
     quality: QUALITY,
@@ -81,8 +107,8 @@ function workerData(): Record<string, string | number> {
   return paths;
 }
 
-type Result = { ok: true; bytes: Uint8Array; width: number; height: number } | { ok: false; error: string };
-type Job = { bytes: ArrayBuffer; mime: string; resolve: (r: Result) => void };
+type Result = { ok: true; bytes: Uint8Array; width: number; height: number; icons?: undefined } | { ok: true; icons: [Uint8Array, Uint8Array]; bytes?: undefined } | { ok: false; error: string };
+type Job = { op: "webp" | "icon"; bytes: ArrayBuffer; mime: string; resolve: (r: Result) => void };
 
 const idle: Worker[] = [];
 let live = 0;
@@ -134,13 +160,13 @@ function run(w: Worker, job: Job): void {
   w.ref();
   w.on("message", onMessage);
   w.once("exit", onExit);
-  w.postMessage({ bytes: job.bytes, mime: job.mime }, [job.bytes]);
+  w.postMessage({ op: job.op, bytes: job.bytes, mime: job.mime }, [job.bytes]);
 }
 
-function convertInWorker(bytes: Uint8Array, mime: string): Promise<Result> {
+function convertInWorker(bytes: Uint8Array, mime: string, op: Job["op"] = "webp"): Promise<Result> {
   const copy = bytes.slice().buffer as ArrayBuffer;
   return new Promise((resolve) => {
-    queue.push({ bytes: copy, mime, resolve });
+    queue.push({ op, bytes: copy, mime, resolve });
     pump();
   });
 }
@@ -155,7 +181,7 @@ export async function toWebp(bytes: Uint8Array, mime: string): Promise<Converted
   if (!size || size.width * size.height > PIXELS_MAX) return keep;
   try {
     const r = await convertInWorker(bytes, mime);
-    return r.ok ? { bytes: r.bytes, mime: "image/webp", width: r.width, height: r.height, converted: true } : keep;
+    return r.ok && r.bytes ? { bytes: r.bytes, mime: "image/webp", width: r.width, height: r.height, converted: true } : keep;
   } catch {
     return keep;
   }
@@ -183,4 +209,37 @@ export async function toWebpWire(workspaceId: string, i: WebpWireIn): Promise<We
   const r = await toWebp(new Uint8Array(await getBlob(workspaceId, i.sha)), i.mime);
   const sha = r.converted ? (await putBlob(workspaceId, r.bytes)).sha : i.sha;
   return { sha, mime: r.mime, width: r.width, height: r.height, converted: r.converted };
+}
+
+// ── 网站图标两档（落地页 SEO，设计 2026-11-19 §2「网站图标默认取设计规范的 Logo 生成 32/180 两档」） ──
+
+/** png / jpeg / webp → 32 与 180 两档 PNG（居中裁成正方形）；像素太多、类型不支持、失败或超时时 null */
+export async function toIcons(bytes: Uint8Array, mime: string): Promise<[Uint8Array, Uint8Array] | null> {
+  if (!["image/png", "image/jpeg", "image/webp"].includes(mime)) return null;
+  const size = imageSize(bytes);
+  if (size && size.width * size.height > PIXELS_MAX) return null;
+  try {
+    const r = await convertInWorker(bytes, mime, "icon");
+    return r.ok && r.icons ? r.icons : null;
+  } catch {
+    return null;
+  }
+}
+
+type IconsWireIn = { sha: string; mime: string };
+type IconsWireOut = { s32: string; s180: string } | null;
+
+/** worker 节点上生成两档图标（server/cluster/heavy.ts 的 image_icon）：原图与结果都经对象存储 */
+export async function iconsWire(workspaceId: string, i: IconsWireIn): Promise<IconsWireOut> {
+  const { putBlob, getBlob } = await import("../blobs/store.ts");
+  const r = await toIcons(new Uint8Array(await getBlob(workspaceId, i.sha)), i.mime);
+  if (!r) return null;
+  return { s32: (await putBlob(workspaceId, r[0])).sha, s180: (await putBlob(workspaceId, r[1])).sha };
+}
+
+/** 原图（已在对象存储里，按 sha）→ 两档图标的 sha；本节点有 worker 角色时就地做，否则交给 worker 节点 */
+export async function iconsForStore(workspaceId: string, sha: string, mime: string): Promise<IconsWireOut> {
+  const { heavyHere, runHeavy } = await import("../cluster/heavy.ts");
+  if (heavyHere()) return iconsWire(workspaceId, { sha, mime });
+  return runHeavy<IconsWireOut>("image_icon", workspaceId, { sha, mime } satisfies IconsWireIn);
 }

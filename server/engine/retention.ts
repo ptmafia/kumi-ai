@@ -208,7 +208,7 @@ async function referencedShas(workspaceId: string, payloads?: Map<string, Set<st
 /** 官方模块与本体各表里指向对象存储的 sha 列（迁移 1758000080700、1758000080900）与主键（分页排序用） */
 const MODULE_CONTENT_SHAS: [unknown, string[]][] = [
   [LandingPages, ["draftSha"]],
-  [LandingPageVersions, ["sourceSha", "compiledSha"]],
+  [LandingPageVersions, ["sourceSha", "compiledSha", "icon32Sha", "icon180Sha"]],
   [ModuleRevisions, ["snapshotSha"]],
   [Forms, ["draftSha"]],
   [FormVersions, ["defSha"]],

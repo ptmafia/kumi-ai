@@ -270,7 +270,7 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
       await requireEditor(t.ctx);
       const loc = await locate(t.ctx, p.id, "edit");
       const ctx = asUser(t.ctx);
-      const before = await loc.adapter.snapshot(ctx, loc.id);
+      const before = await loc.adapter.snapshot(ctx, loc.id, p.change);
       if (before.rev !== p.baseRev) staleRev(before.rev);
       const r = await loc.adapter.applyChange(ctx, loc.id, p.baseRev, p.change, p.label);
       await recordRevision(t.ctx, { assetId: loc.id, rev: r.rev, label: p.label, source: "ai", snapshot: before.snapshot, sessionId: t.sessionId });

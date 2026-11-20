@@ -20,6 +20,8 @@ import { edgeScriptName, kumiHostedUrl, SLUG_RE } from "../../shared/landing-pag
 import type { LandingPageHost } from "../../shared/landing-pages/api.ts";
 import { blockerText, COMPILER_VERSION, compileFor, compilePage } from "./compile.ts";
 import { createVersion, issuesOf, loadPage, versionCompiled, versionRow, versionSource } from "./service.ts";
+import { snapshotFor, versionSnapshotOf } from "./seo.ts";
+import { snapshotKey } from "../../shared/landing-pages/seo.ts";
 
 export type PublishResult = { version: number; url: string; host: LandingPageHost };
 
@@ -39,16 +41,18 @@ const blocked = (rules: string[], ui: Locale): never =>
 
 /** 把一版发到 slug 对应的地址（按现在的托管选择），返回地址与托管方式；不改库 */
 async function deploy(ctx: Context, row: LandingPageRow, v: LandingPageVersionRow, slug: string, ui: Locale): Promise<{ url: string; host: LandingPageHost }> {
-  // 发布这一版存下的成品（重新编译只发生在存版本时：发布草稿会先存一个新版本）
-  const page = await compilePage(await versionSource(v), row.id, { document: (await versionCompiled(v)) ?? "", issues: issuesOf(v) });
-  if (page.blocking.length) blocked(page.blocking, ui);
   const { publishSettingsFor, publishStaticSite, publishedUrl } = await import("../engine/cloudflare-publish.ts");
   const cfg = await publishSettingsFor(ctx);
+  // 发布这一版存下的成品与 SEO 快照（重新编译只发生在存版本时：发布草稿会先存一个新版本）；对外地址先算好（og:image 绝对地址、canonical 要用）
+  const pageUrl = cfg ? publishedUrl(cfg, edgeScriptName(slug)) : kumiHostedUrl(publicBaseUrl(), slug);
+  const seo = { snapshot: versionSnapshotOf(v.settings), pageUrl, icon32Sha: v.icon32Sha ?? null, icon180Sha: v.icon180Sha ?? null };
+  const page = await compilePage(await versionSource(v), row.id, { document: (await versionCompiled(v)) ?? "", issues: issuesOf(v), seo });
+  if (page.blocking.length) blocked(page.blocking, ui);
   if (cfg) {
     const r = await publishStaticSite(cfg, edgeScriptName(slug), page.files, { spa: false });
-    return { url: r.url ?? publishedUrl(cfg, edgeScriptName(slug)), host: "edge" };
+    return { url: r.url ?? pageUrl, host: "edge" };
   }
-  return { url: kumiHostedUrl(publicBaseUrl(), slug), host: "kumi" };
+  return { url: pageUrl, host: "kumi" };
 }
 
 /** 记下新的线上版本：只在线上版本还是读到的那个时写（并发发布时后到的 409 stale_rev） */
@@ -80,11 +84,13 @@ export async function publishPage(ctx: Context, id: string, o: { version?: numbe
   if (o.version !== undefined) v = await versionRow(ctx, row, o.version);
   else {
     const latest = await repo(LandingPageVersions).findOne({ where: { workspaceId: ctx.workspaceId, pageId: row.id }, order: { version: "DESC" } });
-    // 源没变、展开出来的成品也没变（引用的组件、表单没改过）时复用最新版本，否则存一个新版本
+    // 源没变、展开出来的成品也没变（引用的组件、表单没改过）、SEO 与分享也没变时复用最新版本，否则存一个新版本
     const c = await compileFor(ctx, row.draft);
     // 内容按 sha 存：比 sha 就是比内容
     const compiledSha = c.document ? createHash("sha256").update(c.document).digest("hex") : null;
-    v = latest && latest.sourceSha === row.draftSha && latest.compiledSha === compiledSha && latest.compilerVersion === COMPILER_VERSION ? latest : await createVersion(ctx, row, row.draft, o.note ?? null, c);
+    const latestSnap = latest ? versionSnapshotOf(latest.settings) : null;
+    const sameSeo = !!latestSnap && snapshotKey(latestSnap) === snapshotKey(await snapshotFor(ctx, row));
+    v = latest && latest.sourceSha === row.draftSha && latest.compiledSha === compiledSha && latest.compilerVersion === COMPILER_VERSION && sameSeo ? latest : await createVersion(ctx, row, row.draft, o.note ?? null, c);
   }
   const prev = { host: row.publishedVersion ? row.host : "", slug: row.slug };
   const d = await deploy(ctx, row, v, row.slug, ui);

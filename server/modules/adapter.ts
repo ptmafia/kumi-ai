@@ -24,8 +24,8 @@ export interface ModuleAdapter<Change = unknown> {
   read(ctx: Context, id: string, q?: { part?: string }): Promise<{ rev: number; content: unknown }>;
   /** 应用一笔改动：校验通过才写草稿、修订号 +1 */
   applyChange(ctx: Context, id: string, baseRev: number, change: Change, label: string): Promise<ModuleEditResult>;
-  /** 当前整份草稿的快照 */
-  snapshot(ctx: Context, id: string): Promise<{ rev: number; snapshot: string }>;
+  /** 当前整份草稿的快照；给了 change（module_edit 改之前）时模块可以只快照这笔改动会动到的部分（落地页的 SEO 与分享设置） */
+  snapshot(ctx: Context, id: string, change?: unknown): Promise<{ rev: number; snapshot: string }>;
   /** 把草稿换回一份快照（撤回），修订号 +1 */
   restore(ctx: Context, id: string, snapshot: string, baseRev: number): Promise<{ rev: number; event: Record<string, unknown> }>;
   /** 发布 / 暂停 / 恢复（用户在确认卡上确认后才调） */

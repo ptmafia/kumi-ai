@@ -22,6 +22,8 @@ import { altsOf, referencedShas, syncReferences } from "../images/service.ts";
 import type { LandingPageCheck, LandingPageIssue } from "../../shared/landing-pages/api.ts";
 import { core, requireGolden } from "./core.ts";
 import { componentDeps, componentIssues, prepareForms, type ComponentDeps } from "./components.ts";
+import { ICON_FILES, injectSeo, type IconFiles } from "./seo.ts";
+import type { SeoSnapshot } from "../../shared/landing-pages/seo.ts";
 
 export { COMPILER_VERSION };
 
@@ -82,17 +84,29 @@ export const mediaShasOf = (workspaceId: string, pageId: string): Promise<Set<st
 
 /** 这份页面各版本与修订快照里用到的图片 sha（重算引用时不删：托管、回滚、下载 ZIP、撤销 / 恢复要用） */
 export async function versionImageShas(workspaceId: string, pageId: string): Promise<Set<string>> {
-  const rows = await repo(LandingPageVersions).find({ where: { workspaceId, pageId }, select: { pageId: true, version: true, sourceSha: true } });
+  const rows = await repo(LandingPageVersions).find({ where: { workspaceId, pageId }, select: { pageId: true, version: true, sourceSha: true, settings: true } });
   const revs = await repo(ModuleRevisions).find({ where: { workspaceId, assetId: pageId }, select: { assetId: true, rev: true, snapshotSha: true } });
   // 内容在对象存储里：同一份内容只读一次（按 sha 去重，读有进程内缓存）。读失败直接抛：syncReferences 接住后这次只登记新引用、
   // 不删旧引用（少算了要保留的图会删掉引用、线上页图片 404）
   const shas = [...new Set([...rows.map((r) => r.sourceSha), ...revs.map((r) => r.snapshotSha)].filter(Boolean))];
   const texts = await Promise.all(shas.map((sha) => getBlobText(workspaceId, sha)));
-  return new Set(texts.flatMap((t) => imageRefsIn(t).map((x) => x.sha)));
+  // 各版本 SEO 快照里的网站图标、分享图（托管与回滚要用）
+  return new Set([...texts, ...rows.map((r) => r.settings ?? "")].flatMap((t) => imageRefsIn(t).map((x) => x.sha)));
 }
 
-/** 按源重算这份页面引用的图片（保存草稿、AI 改动、恢复、存版本时） */
-export const syncPageImages = (ctx: Context, pageId: string, source: string) => syncReferences(ctx, pageId, source, { keep: () => versionImageShas(ctx.workspaceId, pageId) });
+/**
+ * 按源重算这份页面引用的图片（保存草稿、AI 改动、恢复、存版本、改 SEO 与分享设置时）：源里的图，加上设置里的网站图标、分享图与默认网站图标（设计规范 Logo）
+ */
+export async function syncPageImages(ctx: Context, pageId: string, source: string): Promise<void> {
+  const row = await repo(LandingPages).findOne({ where: { id: pageId, workspaceId: ctx.workspaceId }, select: { id: true, settings: true } });
+  let extra = "";
+  if (row) {
+    const S = await import("./seo.ts");
+    const s = S.settingsOf(row);
+    extra = S.settingsImageText(s, [s.seo.faviconUrl ? null : await S.designSpecLogoUrl(ctx, row.settings).catch(() => null)]);
+  }
+  return syncReferences(ctx, pageId, extra ? `${source}\n${extra}` : source, { keep: () => versionImageShas(ctx.workspaceId, pageId) });
+}
 
 // i18n-ignore：结构 · 图片地址属性里的 https 外链（与语言无关）；没命中就是没有外链图片
 const EXTERNAL_IMG = /<(?:img|source|video)\b[^>]*?\s(?:src|srcset|poster)="(https:\/\/[^"]+)"/gi;
@@ -120,6 +134,7 @@ const BLOCKER_TEXT: Record<string, string> = {
   COMPILE_FAILED: msg("页面没能生成成品，请在编辑器里检查页面结构"),
   COMPONENT_MISSING: msg("页面用到的组件找不到了（已删除或你没有权限）"),
   FORM_NOT_PUBLISHED: msg("表单还没发布"),
+  SEO_TITLE_MISSING: msg("页面标题没填（在「SEO 与分享」里填，或发布时填上）"),
 };
 
 /** 一条阻止项给人看的说明（按界面语言） */
@@ -190,21 +205,28 @@ export function animationRuntime(): string {
   );
 }
 
-/** 成品 → 对外的 index.html：缺 alt 的图片补替代文字（alts 按 sha，altsOf）、图片改成相对路径、用到动效时补动效样式与触发脚本、注入信标 */
-export function finalizeHtml(document: string, pageId: string, base: string, alts: ReadonlyMap<string, string> = new Map()): string {
-  const html = rewriteImagesForPublish(fillImageAlts(document, alts));
+/** 发布产物的 SEO 部分：版本里的快照、页面对外地址（og:image 绝对化、canonical）、有没有生成两档网站图标 */
+export type FinalizeSeo = { snapshot: SeoSnapshot | null; pageUrl: string | null; icons: IconFiles };
+
+/**
+ * 成品 → 对外的 index.html：按版本的 SEO 快照改 head（标题、描述、分享卡片、网站图标、canonical、robots、JSON-LD、一键优化的修补）、
+ * 缺 alt 的图片补替代文字（alts 按 sha，altsOf）、图片改成相对路径、用到动效时补动效样式与触发脚本、注入信标
+ */
+export function finalizeHtml(document: string, pageId: string, base: string, alts: ReadonlyMap<string, string> = new Map(), seo: FinalizeSeo | null = null): string {
+  const withSeo = seo ? injectSeo(document, seo.snapshot, { pageUrl: seo.pageUrl, icons: seo.icons }) : document;
+  const html = rewriteImagesForPublish(fillImageAlts(withSeo, alts));
   const anim = ANIMATED.test(html) ? `<style>${twCompile.ANIMATION_CSS}</style><script>${animationRuntime()}</script>` : "";
   const tag = `${anim}<script>${beaconScript(beaconUrl(base, pageId))}</script>`;
   const at = html.search(/<\/head>/i);
   return at >= 0 ? html.slice(0, at) + tag + html.slice(at) : tag + html;
 }
 
-/** 发布产物要带上的图片文件（/img/<sha>.<ext>），字节从媒体库读；找不到的跳过（发布前已按 MEDIA_MISSING 拦下） */
-export async function mediaFiles(workspaceId: string, pageId: string, document: string): Promise<Record<string, Uint8Array>> {
+/** 发布产物要带上的图片文件（/img/<sha>.<ext>），字节从媒体库读；找不到的跳过（发布前已按 MEDIA_MISSING 拦下）。extra：SEO 快照里的图（网站图标、分享图） */
+export async function mediaFiles(workspaceId: string, pageId: string, document: string, extra = ""): Promise<Record<string, Uint8Array>> {
   const have = await mediaShasOf(workspaceId, pageId);
   const files: Record<string, Uint8Array> = {};
   const ctx = { workspaceId, userId: "", role: "owner" } as Context;
-  for (const r of imageRefsIn(document)) {
+  for (const r of imageRefsIn(extra ? `${document}\n${extra}` : document)) {
     if (!have.has(r.sha)) continue;
     const bytes = await readStoredBytes(ctx, r.sha).catch(() => null);
     if (bytes) files[`/img/${r.sha}.${r.ext}`] = new Uint8Array(bytes);
@@ -214,14 +236,25 @@ export async function mediaFiles(workspaceId: string, pageId: string, document: 
 
 export type CompiledPage = { html: string; files: Record<string, Uint8Array>; issues: LandingPageIssue[]; blocking: string[]; document: string };
 
-/** 源 → 发布产物（files 含 /index.html 与 /img/*，信标已注入）+ 全部检查结果 + 阻止项（规则去重） */
-export async function compilePage(source: string, pageId: string, o: { base?: string; document: string; issues: LandingPageIssue[] }): Promise<CompiledPage> {
+/** 发布产物的 SEO 输入：版本快照（老版本没有时 null）、两档图标的 sha（对象存储里） */
+export type PageSeoInput = { snapshot: SeoSnapshot | null; pageUrl: string | null; icon32Sha?: string | null; icon180Sha?: string | null };
+
+/** 源 → 发布产物（files 含 /index.html、/img/* 与网站图标两档，信标与 SEO 已注入）+ 全部检查结果 + 阻止项（规则去重） */
+export async function compilePage(source: string, pageId: string, o: { base?: string; document: string; issues: LandingPageIssue[]; seo?: PageSeoInput }): Promise<CompiledPage> {
   const page = await repo(LandingPages).findOne({ where: { id: pageId }, select: { id: true, workspaceId: true } });
   const workspaceId = page?.workspaceId ?? "";
   const c = { document: o.document, issues: o.issues };
   const issues = [...c.issues.filter((i) => i.rule !== "MEDIA_MISSING" && i.rule !== "IMAGE_EXTERNAL"), ...pageIssues(source, await mediaShasOf(workspaceId, pageId))];
   const blocking = blockingRules(issues);
   if (!c.document) return { html: "", files: {}, issues, blocking, document: "" };
-  const html = finalizeHtml(c.document, pageId, o.base ?? publicBaseUrl(), await altsOf(workspaceId, pageId));
-  return { html, files: { "/index.html": new TextEncoder().encode(html), ...(await mediaFiles(workspaceId, pageId, c.document)) }, issues, blocking, document: c.document };
+  const icons: Record<string, Uint8Array> = {};
+  if (o.seo?.icon32Sha && o.seo.icon180Sha) {
+    const ctx = { workspaceId, userId: "", role: "owner" } as Context;
+    const [a, b] = await Promise.all([readStoredBytes(ctx, o.seo.icon32Sha).catch(() => null), readStoredBytes(ctx, o.seo.icon180Sha).catch(() => null)]);
+    if (a && b) Object.assign(icons, { [`/${ICON_FILES.s32}`]: new Uint8Array(a), [`/${ICON_FILES.s180}`]: new Uint8Array(b) });
+  }
+  const seo: FinalizeSeo | null = o.seo ? { snapshot: o.seo.snapshot, pageUrl: o.seo.pageUrl, icons: Object.keys(icons).length ? { s32: o.seo.icon32Sha!, s180: o.seo.icon180Sha! } : null } : null;
+  const html = finalizeHtml(c.document, pageId, o.base ?? publicBaseUrl(), await altsOf(workspaceId, pageId), seo);
+  const extra = o.seo?.snapshot ? [o.seo.snapshot.favicon, o.seo.snapshot.seo.og.imageUrl].filter(Boolean).join("\n") : "";
+  return { html, files: { "/index.html": new TextEncoder().encode(html), ...(await mediaFiles(workspaceId, pageId, c.document, extra)), ...icons }, issues, blocking, document: c.document };
 }

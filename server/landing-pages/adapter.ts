@@ -1,9 +1,12 @@
 /**
  * 落地页的 AI 编辑层适配器（server/modules/adapter.ts 的契约；设计 §6.2、§6.3、§14-1）。
- * - read：源的结构摘要（区块 › 容器 › 叶子：data-pt-id、标签、类型、名字、文字开头、class 开头几个）；part = 某个 data-pt-id 取它的完整 HTML，part = theme 取主题块。
+ * - read：源的结构摘要（区块 › 容器 › 叶子：data-pt-id、标签、类型、名字、文字开头、class 开头几个）；part = 某个 data-pt-id 取它的完整 HTML，part = theme 取主题块，
+ *   part = settings 取 SEO 与分享设置（标题、描述、关键词、网站图标、分享卡片、收录、规范地址）与预检。
  * - applyChange：change = EditOp 数组（或 { ops }）。golden 自检不过 503；外链图片先存进媒体库并改写地址；ops.ts 补 id、护栏、校验，任一条不过整笔不生效（400 invalid_ops）。
  *   推给编辑器的是补好 id、改好图片地址的 ops（编辑器 aiApplyBlock 应用同一组，字节一致）。
- * - restore（撤回）推整份源，编辑器整份换上。
+ *   change = { settings: { title?, description?, keywords?, faviconUrl?, og?, noIndex?, canonical? } }：改 SEO 与分享（server/landing-pages/seo.ts），修订号同样 +1；
+ *   这时快照只记改之前的这两项设置（SETTINGS_SNAPSHOT 前缀），撤回只换回设置；推给编辑器的事件带 settingsOnly（编辑器只接修订号，不重载画布）。
+ * - restore（撤回）推整份源，编辑器整份换上；设置快照换回设置。
  * - publish：publish 发布草稿 / pause 下线 / resume 重新发布最近一次发布的版本。确认卡给将发布的地址、托管方式、版本说明与阻止项。
  * 模块加载时注册；server/modules/tools.ts 静态 import 这个文件。
  */
@@ -13,8 +16,14 @@ import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import { registerModuleAdapter, staleRev, type ModuleAdapter } from "../modules/adapter.ts";
 import { core, requireGolden } from "./core.ts";
 import { applyOps, opCounts } from "./ops.ts";
-import { blockerText, blockingRules, compileFor, mediaShasOf, pageIssues } from "./compile.ts";
-import { createPage, loadPage, plannedHost, writeDraft } from "./service.ts";
+import { blockerText, blockingRules, compileFor, mediaShasOf, pageIssues, syncPageImages } from "./compile.ts";
+import { createPage, loadPage, plannedHost, seoIssues, writeDraft } from "./service.ts";
+import { casSettings, designSpecLogoUrl, parseSettingsSnapshot, seoChangeSummary, settingsOf, settingsSnapshot, writeSeoChange } from "./seo.ts";
+import { preflightOf } from "../../shared/landing-pages/seo.ts";
+
+/** module_edit 的 change 是不是 SEO 与分享设置的改动 */
+const settingsChange = (change: unknown): Record<string, unknown> | null =>
+  change && typeof change === "object" && !Array.isArray(change) && (change as { settings?: unknown }).settings && typeof (change as { settings?: unknown }).settings === "object" ? ((change as { settings: Record<string, unknown> }).settings) : null;
 
 const userLocale = async (userId: string): Promise<Locale> => (await import("../forms/service.ts")).userLocale(userId);
 
@@ -87,12 +96,29 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
     if (!part) return { rev: row.draftRev, content: outlineOf(row.draft) };
     const doc = core.parse(row.draft);
     if (part === "theme") return { rev: row.draftRev, content: { theme: doc.querySelector('style[data-pt-id="theme"]')?.textContent ?? "" } };
+    if (part === "settings") {
+      const s = settingsOf(row);
+      const defaultFavicon = await designSpecLogoUrl(ctx, row.settings).catch(() => null);
+      const pf = preflightOf(s.seo, { defaultFavicon: !!defaultFavicon });
+      return { rev: row.draftRev, content: { settings: s.seo, ...(defaultFavicon ? { defaultFaviconUrl: defaultFavicon } : {}), preflight: { score: pf.score, blocked: pf.blocked, missing: pf.items.filter((i) => !i.ok).map((i) => i.key) } } };
+    }
     const el = core.guards.findById(doc, part);
     if (!el) fail(404, "页面里没有 data-pt-id 为「{id}」的元素", { id: part.slice(0, 80) }, { code: "part_not_found" });
     return { rev: row.draftRev, content: { id: part, html: core.serialize(el!) } };
   },
 
-  async applyChange(ctx, id, baseRev, change) {
+  async applyChange(ctx, id, baseRev, change, label) {
+    const sc = settingsChange(change);
+    if (sc) {
+      const { row } = await loadPage(ctx, id, "edit");
+      if (row.draftRev !== baseRev) staleRev(row.draftRev);
+      // 修订由调用方（module_edit / 发布页）记：这里只写设置、修订号 +1
+      const seo = sc.seo && typeof sc.seo === "object" ? sc.seo : sc;
+      const w = await writeSeoChange(ctx, row.id, baseRev, { seo }, { label: String(label ?? ""), source: "ai", record: false });
+      const ui = await userLocale(ctx.userId);
+      const summary = seoChangeSummary(ui, w.before.seo, w.settings.seo);
+      return { rev: w.rev, summary: summary.length ? summary : [translate(ui, "没有变化")], event: { settingsOnly: true } };
+    }
     await requireGolden();
     const { row } = await loadPage(ctx, id, "edit");
     if (row.draftRev !== baseRev) staleRev(row.draftRev);
@@ -107,14 +133,21 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
     return { rev, summary: summary.length ? summary : [translate(ui, "没有变化")], event: { ops: r.ops } };
   },
 
-  async snapshot(ctx, id) {
+  async snapshot(ctx, id, change) {
     const { row } = await loadPage(ctx, id);
+    if (settingsChange(change)) return { rev: row.draftRev, snapshot: settingsSnapshot(settingsOf(row)) };
     return { rev: row.draftRev, snapshot: row.draft };
   },
 
   async restore(ctx, id, snapshot, baseRev) {
     const { row } = await loadPage(ctx, id, "edit");
     if (row.draftRev !== baseRev) staleRev(row.draftRev);
+    const prev = parseSettingsSnapshot(snapshot);
+    if (prev) {
+      const w = await casSettings(ctx, row.id, (cur) => ({ ...cur, seo: prev.seo, seoFixes: prev.seoFixes }), { bumpFrom: baseRev });
+      await syncPageImages(ctx, row.id, row.draft).catch(() => undefined);
+      return { rev: w.rev, event: { settingsOnly: true } };
+    }
     const rev = await writeDraft(ctx, row.id, baseRev, snapshot);
     return { rev, event: { source: snapshot } };
   },
@@ -144,7 +177,7 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
       return { url: planned.url, summary: [hostLine, translate(ui, msg("重新发布最近一次发布的版本"))], blocking: [] };
     }
     const c = await compileFor(ctx, row.draft);
-    const rules = blockingRules([...c.issues, ...pageIssues(row.draft, await mediaShasOf(ctx.workspaceId, row.id))]);
+    const rules = blockingRules([...c.issues, ...pageIssues(row.draft, await mediaShasOf(ctx.workspaceId, row.id)), ...seoIssues(settingsOf(row).seo)]);
     const summary = [hostLine, row.publishedVersion ? translate(ui, msg("把现在的草稿存成新版本并替换线上的第 {version} 版"), { version: row.publishedVersion }) : translate(ui, msg("首次发布：把现在的草稿存成第一个线上版本"))];
     return { url: planned.url, summary, blocking: rules.map((r) => blockerText(ui, r)) };
   },

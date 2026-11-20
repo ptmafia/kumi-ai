@@ -50,6 +50,20 @@ type Props = {
 
 export type PanelRequest = { id: number; text: string; send: boolean };
 
+/** 面板上随模块变的几句话（栏头、还没有会话时的说明、输入框占位） */
+function panelCopy(module: ModuleId): { subtitle: string; title: string; description: string; placeholder: string } {
+  if (module === "form")
+    return { subtitle: t("这份表单的会话"), title: t("让 AI 改这份表单"), description: t("加题、改措辞、按答案跳转、补译文……说一句就改，改动当场出现在中间的预览里，⌘Z 能撤回。"), placeholder: t("改什么，或者问它…") };
+  if (module === "plan")
+    return {
+      subtitle: t("这份企划的会话"),
+      title: t("和 AI 一起把企划想清楚"),
+      description: t("说一句要改什么：AI 先查资料再写，交来的是候选，中间对照后由你采用；采用过的每一步都能撤回。"),
+      placeholder: t("改什么，或者问它…"),
+    };
+  return { subtitle: t("这个落地页的会话"), title: t("让 AI 改这个落地页"), description: t("改文案、换版块、调样式……说一句就改，改动当场出现在画布上，⌘Z 能撤回。"), placeholder: t("改哪里，或者问它…") };
+}
+
 /** 编辑器交来的话：放进输入框、聚焦；要直接发的等输入框里真有了这段话再发一次 */
 /** 已经接过的请求（按对象认）：面板从「还没有会话」换成会话视图时不重复放 / 重复发 */
 const HANDLED = new WeakSet<PanelRequest>();
@@ -82,7 +96,7 @@ export function AiPanel({ assetId, assetName, module, data, refresh, onBeforeSen
   const edited = useRef(onEdited);
   edited.current = onEdited;
   useEffect(() => onModuleEdited(assetId, (e) => edited.current?.(e)), [assetId]);
-  const subtitle = module === "form" ? t("这份表单的会话") : t("这个落地页的会话");
+  const subtitle = panelCopy(module).subtitle;
   return (
     <aside aria-label={t("AI 面板")} data-ai-panel={module} className="flex min-h-0 w-full flex-1 flex-col bg-surface">
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-divider pr-2 pl-4">
@@ -196,8 +210,8 @@ function PanelStart({ module, onBeforeSend, onSendFailed, start, request }: { mo
         <EmptyState
           compact
           icon={Sparkles}
-          title={module === "form" ? t("让 AI 改这份表单") : t("让 AI 改这个落地页")}
-          description={module === "form" ? t("加题、改措辞、按答案跳转、补译文……说一句就改，改动当场出现在中间的预览里，⌘Z 能撤回。") : t("改文案、换版块、调样式……说一句就改，改动当场出现在画布上，⌘Z 能撤回。")}
+          title={panelCopy(module).title}
+          description={panelCopy(module).description}
         />
       </div>
       <div className="shrink-0 px-3 pb-3">
@@ -205,7 +219,7 @@ function PanelStart({ module, onBeforeSend, onSendFailed, start, request }: { mo
           value={value}
           onChange={setValue}
           mode={busy ? "sending" : "idle"}
-          placeholder={module === "form" ? t("改什么，或者问它…") : t("改哪里，或者问它…")}
+          placeholder={panelCopy(module).placeholder}
           onSend={() => void send()}
           onSteer={() => {}}
           onStop={() => {}}
@@ -337,7 +351,7 @@ function PanelConversation({
           status={canEdit && (live.running || waiting > 0) ? <RunStatusBar running={live.running} counts={runStatusCounts(lastTurnSteps(c.transcript.turns), waiting, live.questions.length)} startedAt={live.runStartedAt} waitedMs={live.waitedMs} waitingSince={live.waitingSince} scrollRoot={scrollEl} task={liveWorkStatus(c.transcript.turns)} /> : null}
           trailing={<JumpToLatest show={!atBottom} onClick={scrollToBottom} />}
           mode={saving && c.composer.mode === "idle" ? "sending" : c.composer.mode}
-          placeholder={live.running ? c.composer.placeholder : module === "form" ? t("改什么，或者问它…") : t("改哪里，或者问它…")}
+          placeholder={live.running ? c.composer.placeholder : panelCopy(module).placeholder}
           onSend={() => void send()}
         />
       </div>

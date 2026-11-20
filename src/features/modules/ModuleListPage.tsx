@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Plus } from "lucide-react";
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
@@ -38,6 +38,11 @@ export function ModuleListPage({
   newRoute,
   rowRoute,
   emptyDescription,
+  newLabel: newLabelProp,
+  emptyTitle,
+  statusHeader,
+  rowMenu,
+  reloadKey,
 }: {
   module: ModuleId;
   load: () => Promise<ModuleListRow[]>;
@@ -45,11 +50,20 @@ export function ModuleListPage({
   newRoute: Route;
   rowRoute: (id: string) => Route;
   emptyDescription: string;
+  /** 新建按钮与空状态标题（不给按表单 / 落地页的说法） */
+  newLabel?: string;
+  emptyTitle?: string;
+  /** 状态列的表头（企划叫「进度」） */
+  statusHeader?: string;
+  /** 每行最右的「更多」菜单（企划：复制、共享、移到回收站）；reload 重新取列表 */
+  rowMenu?: (row: ModuleListRow, reload: () => Promise<void>) => ReactNode;
+  /** 变了就重新取列表（行菜单之外的地方改了数据，例如回收站里撤销） */
+  reloadKey?: number;
 }) {
   const label = MODULE_LABEL[module]();
   const Icon = MODULE_ICON[module];
   const description = t(OFFICIAL_MODULES.find((m) => m.id === module)!.description);
-  const newLabel = module === "form" ? t("新建表单") : t("新建落地页");
+  const newLabel = newLabelProp ?? (module === "form" ? t("新建表单") : t("新建落地页"));
   const [rows, setRows] = useState<ModuleListRow[] | null>(null);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
@@ -62,7 +76,7 @@ export function ModuleListPage({
       setError((e as Error).message);
     }
   }, [load]);
-  useEffect(() => void reload(), [reload]);
+  useEffect(() => void reload(), [reload, reloadKey]);
   const shown = useMemo(() => (rows && query.trim() ? searchItems(rows, query.trim(), (r) => ({ name: r.name, description: r.detail })) : (rows ?? [])), [rows, query]);
   const create = canCreate ? (
     <Button onClick={() => go(newRoute)} data-module-new={module}>
@@ -89,7 +103,7 @@ export function ModuleListPage({
           <Skeleton className="h-12" />
         </div>
       ) : rows.length === 0 ? (
-        <EmptyState icon={Icon} title={module === "form" ? t("还没有表单") : t("还没有落地页")} description={emptyDescription} action={create} />
+        <EmptyState icon={Icon} title={emptyTitle ?? (module === "form" ? t("还没有表单") : t("还没有落地页"))} description={emptyDescription} action={create} />
       ) : shown.length === 0 ? (
         <div className="mx-4 mb-4 rounded-lg border border-border-soft bg-surface px-4 py-6 text-center md:mx-8">
           <p className="m-0 text-ui text-ink-2">{t("没有匹配「{q}」的结果", { q: query.trim() })}</p>
@@ -103,9 +117,10 @@ export function ModuleListPage({
             <TableHeader>
               <TableRow className="hover:bg-transparent">
                 <TableHead>{t("名称")}</TableHead>
-                <TableHead>{t("状态")}</TableHead>
+                <TableHead>{statusHeader ?? t("状态")}</TableHead>
                 <TableHead>{t("更新时间")}</TableHead>
                 <TableHead>{t("所有者")}</TableHead>
+                {rowMenu && <TableHead className="w-10"><span className="sr-only">{t("操作")}</span></TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -125,6 +140,11 @@ export function ModuleListPage({
                     {formatListTime(r.updatedAt)}
                   </TableCell>
                   <TableCell className="max-w-40 truncate text-ink-2">{r.ownerName || "—"}</TableCell>
+                  {rowMenu && (
+                    <TableCell className="w-10 pr-2" onClick={(e) => e.stopPropagation()}>
+                      {rowMenu(r, reload)}
+                    </TableCell>
+                  )}
                 </TableRow>
               ))}
             </TableBody>

@@ -50,7 +50,9 @@ const LandingPageEditorPage = page(() => import("@/features/landing-pages/editor
 const LandingPagesListPage = page(() => import("@/features/landing-pages/LandingPagesListPage"), "LandingPagesListPage");
 const LandingPageNewPage = page(() => import("@/features/landing-pages/LandingPageNewPage"), "LandingPageNewPage");
 const LandingPageOutside = page(() => import("@/features/landing-pages/LandingPageOutside"), "LandingPageOutside");
-const PlanPlaceholderPage = page(() => import("@/features/plans/PlanPlaceholderPage"), "PlanPlaceholderPage");
+const PlansListPage = page(() => import("@/features/plans/PlansListPage"), "PlansListPage");
+const PlanNewPage = page(() => import("@/features/plans/PlanNewPage"), "PlanNewPage");
+const PlanEditorPage = page(() => import("@/features/plans/editor/PlanEditorPage"), "PlanEditorPage");
 import type { Route } from "./routes";
 import { canEdit } from "./permissions";
 import { AskKumiCreateRedirect } from "./AskKumiCreateRedirect";
@@ -158,11 +160,13 @@ function RouteSwitch({
       return <LandingPagesListPage key={ws} data={data} />;
     case "landingPageNew":
       return <LandingPageNewPage key={ws} data={data} spec={route.spec} />;
-    // 企划（第三个官方模块）：界面做好之前三个地址都是占位页
+    // 企划（第三个官方模块）：列表、新建、编辑器（三幕）
     case "plans":
+      return <PlansListPage key={ws} data={data} />;
     case "planNew":
+      return <PlanNewPage key={ws} data={data} />;
     case "planEdit":
-      return <PlanPlaceholderPage key={ws} />;
+      return <PlanEditorPage key={`${ws}/${route.id}`} id={route.id} step={route.step} data={data} refresh={refresh} />;
     case "link":
       return <LinkLandingPage key={route.token} token={route.token} data={data} refresh={refresh} />;
   }

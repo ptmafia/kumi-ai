@@ -11,7 +11,7 @@
  */
 import { In } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { ModuleRevisions, PlanCandidates, Plans, type PlanCandidateRow, type PlanRow } from "../db/entities.ts";
+import { ModuleRevisions, PlanCandidates, Plans, Users, type PlanCandidateRow, type PlanRow } from "../db/entities.ts";
 import { fail, now, requireEdit, transaction, type Context } from "../store";
 import { createAsset, getAsset, type LoadedAsset } from "../assets/repo.ts";
 import { findVisible } from "../assets/query.ts";
@@ -395,17 +395,42 @@ export async function getPlan(ctx: Context, id: string): Promise<PlanRecord> {
   return planRecord(ctx, await loadPlan(ctx, id));
 }
 
-export type PlanSummary = { id: string; name: string; stage: string; updatedAt: number; ownerId: string; parentId: string | null; broken?: boolean };
+export type PlanSummary = { id: string; name: string; stage: string; updatedAt: number; ownerId: string; ownerName: string; parentId: string | null; broken?: boolean };
 
 /** 列表：调用人看得到的企划（新的在前）+ 进度；业务行缺失（坏数据）的照常列出、标 broken（能删） */
 export async function listPlans(ctx: Context): Promise<PlanSummary[]> {
   const assets = await findVisible(asUser(ctx), { kinds: ["plan"] });
   if (!assets.length) return [];
   const rows = new Map((await repo(Plans).find({ where: { workspaceId: ctx.workspaceId, id: In(assets.map((a) => a.id)) }, select: { id: true, stage: true, updatedAt: true } })).map((r) => [r.id, r]));
+  // 列表的「所有者」列（与表单、落地页列表一致）
+  const owners = new Map((await repo(Users).find({ where: { id: In([...new Set(assets.map((a) => a.ownerId))]) }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
   return assets.map((a) => {
     const r = rows.get(a.id);
-    return { id: a.id, name: a.name, stage: r?.stage ?? "messaging", updatedAt: Number(r?.updatedAt ?? a.updatedAt), ownerId: a.ownerId, parentId: a.parentId ?? null, ...(r ? {} : { broken: true }) };
+    return { id: a.id, name: a.name, stage: r?.stage ?? "messaging", updatedAt: Number(r?.updatedAt ?? a.updatedAt), ownerId: a.ownerId, ownerName: owners.get(a.ownerId) ?? "", parentId: a.parentId ?? null, ...(r ? {} : { broken: true }) };
   });
+}
+
+// ── 新建时挑素材（§5.3 新建、§10.3「有什么用什么」）────────────────
+
+export type SourceHit = { oid: string; type: string; typeTitle: string; title: string; mode: "live" | "stored"; detail?: Record<string, unknown> };
+
+/**
+ * 新建企划的槽位里按名字跨类型找本体对象（与 kumi_resolve_entity 同一套匹配：标题、同义词、别名、标识，来自集成的实时查）。
+ * 按类型浏览、背景记录、分群走本体已有的接口；这里只补「不知道在哪个类型里」的搜索。本体还没有或查不到时返回空，不报错。
+ */
+export async function searchSources(ctx: Context, q: string): Promise<SourceHit[]> {
+  const text = q.trim().slice(0, 200);
+  if (!text) return [];
+  try {
+    const { loadInstanceRuntime } = await import("../ontology/catalog.ts");
+    const { resolveEntity } = await import("../ontology/resolve.ts");
+    const rt = await loadInstanceRuntime(ctx.workspaceId);
+    const r = await resolveEntity(asUser(ctx), rt as never, { text, limit: 20 });
+    return r.candidates.map((c) => ({ oid: c._oid, type: c.type, typeTitle: c.typeTitle, title: c.title, mode: c.mode, ...(c.detail ? { detail: c.detail } : {}) }));
+  } catch (e) {
+    log.warn("[plans] 搜素材失败", { err: e instanceof Error ? e.message : String(e) });
+    return [];
+  }
 }
 
 // ── 回流（§5.4-6）：交接后给落地页 AI 会话与数据分析当背景 ────────────

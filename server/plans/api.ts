@@ -30,6 +30,8 @@ export async function handlePlansApi(req: IncomingMessage, res: ServerResponse, 
   // 方法预设（构成幕的选择器）：名字按请求语言
   if (parts.length === 2 && parts[1] === "methodologies" && method === "GET")
     return send(res, { presets: METHODOLOGY_PRESETS.map((m) => ({ id: `preset:${m.slug}`, slug: m.slug, name: translate(ui, m.name) })) }), true;
+  // 新建时按名字跨类型找本体对象（槽位选择器的搜索）
+  if (parts.length === 2 && parts[1] === "sources" && method === "GET") return send(res, { objects: await S.searchSources(ctx, url.searchParams.get("q") ?? "") }), true;
   if (!parts[1]) return false;
   const id = decodeURIComponent(parts[1]);
   const sub = parts[2];
@@ -72,8 +74,9 @@ export async function handlePlansApi(req: IncomingMessage, res: ServerResponse, 
     return send(res, await S.restoreRevision(ctx, id, rev, b.baseRev, ui)), true;
   }
   // 一次性 AI 能力（后台任务）
-  if (sub === "ai" && parts.length >= 4) {
+  if (sub === "ai" && parts.length >= 3) {
     const O = await import("./oneshot.ts");
+    if (parts.length === 3 && method === "GET") return send(res, { tasks: await O.listPlanAi(ctx, id, ui) }), true;
     if (parts.length === 4 && method === "POST" && O.isPlanAiOp(parts[3])) return send(res, await O.startPlanAi(ctx, id, parts[3], (await json(req, 64 * 1024)) ?? {}, ui), 202), true;
     if (parts.length === 4 && method === "GET") return send(res, await O.planAiState(ctx, id, decodeURIComponent(parts[3]), ui)), true;
     if (parts.length === 5 && parts[4] === "apply" && method === "POST") {

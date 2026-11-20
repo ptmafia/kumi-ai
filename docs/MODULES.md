@@ -15,7 +15,7 @@
 
 另有一种随落地页而来的资产 `lp_component`（组件，见 §4）。
 
-注册表 `shared/modules/registry.ts`（`OFFICIAL_MODULES`）是唯一出处：前端入口、服务端开关、AI 编辑层工具（module 参数、步骤名、编辑器地址 `url(id)`）、搭建种类与搭建开关（`editorFlag`）、搭建工具表 `BUILD_TOOL_KINDS`、内置技能组都从它派生。第三个模块「企划」（`plan`，`#/plans`）：服务端见 §5（界面在 Task 9/10 补齐，之前页面是占位页）。
+注册表 `shared/modules/registry.ts`（`OFFICIAL_MODULES`）是唯一出处：前端入口、服务端开关、AI 编辑层工具（module 参数、步骤名、编辑器地址 `url(id)`）、搭建种类与搭建开关（`editorFlag`）、搭建工具表 `BUILD_TOOL_KINDS`、内置技能组都从它派生。第三个模块「企划」（`plan`，`#/plans`）：服务端与界面见 §5（列表、新建、诉求设计已有界面；构成看板、线框画布在后续任务补齐）。
 
 - **入口**：工作空间菜单「Kumi 自带」一组（带数量）、全部应用「探索」页签最上面的「Kumi 自带」、输入框「+ → 创建 → 新建落地页 / 新建表单」、⌘K（两个列表页与两种资产）、对话里直接说（意图路由进对应搭建）。
 - **开关**：「工作空间设置 → Kumi 助手」里每个模块一个开关（所有者可改，`PUT /api/modules/:id`，审计 `settings.modules`）。关掉后入口全部不出现、Agent 拿不到该模块的工具、进不了它的搭建（403 `module_disabled`）；已有资产保留，资产库里仍可见。默认都开。
@@ -103,6 +103,7 @@ rev 跳号或应用被拒就整份重载。修订记在 `module_revisions`（每
 - **存回本体**（§5.4-7，`server/plans/context.ts`）：前提信息卡（画像、竞品、渠道、目标、数据洞察）记成背景记录「市场与受众洞察」（内置模板 `market_insight`，第一次存时按模板建这一类，与「学一下」同一条路）。
 - **回流**（§5.4-6）：`planBasics(ctx, planAssetId)` / `planBasicsBlock`（01 前提信息摘要，出处只写域名），`GET /plans/:id/basics`；Task 11 接到落地页 AI 会话与数据分析。
 - **技能**（`server/engine/builtin-skills/`）：`plan-messaging`（总流程 + 诉求设计；`lp-appeal-analysis` 与文案规则 `copywriting-general` / `copywriting-ja` 在 references）、`plan-outline`（`lp-structure-plan`、类型参考、16 个行业方法预设中日两版 + 英文索引）、`plan-wireframe`（`structure-to-wireframe-v4`；v4 格式 `references/v4-format.md` 与埋点 / 交互组件约定 `references/tracking-and-components.md` 都与 `lp-generation` 共用一份，符号链接）。这些规则搬自 Ptengine AI 服务的 `workspace/skills` 与方法预设（2026-11-20 的 e415417a），工具名与契约按 Kumi 改写，技能正文里不写出处。按目标企划另挂：`lp-type-{site,long-form,article,survey,catalog}` 按 lpType 只挂一个、`jp-page-taste`（日文）/ `web-de-slop`（其他）二选一（`server/plans/skills.ts` 写进有效配置 `planSkills`）。产物语言 `intake.language` 一次请求内固定；商品名、品牌名保持原文。`web_search` / `web_fetch`（Task 7）落地后在企划搭建里直接可用，技能已写「先调研再动笔，出处写完整 URL」。
+- **界面**（`src/features/plans/`）：列表沿用模块列表骨架（进度列，行菜单复制 / 共享 / 移到回收站）；新建页三种起点 + 句子槽位（`SourcePicker`：跨类型搜索 `GET /plans/sources`、按类型浏览背景记录与对象、分群、Kumi 资产、直接写名字，每项可写备注）、LP 类型、产出语言、方法、设计规范、附件（广告起点要图、构思起点要文件）；「开始」= 建企划（intake）→ 开这份企划的搭建会话、第一句交给它 → 进编辑器。编辑器 `editor/PlanEditorPage.tsx`：三幕步骤条（离开条件、往后切到已过时的一步问「保留 / 重新生成」）、候选审阅条（逐项勾、全部采用、丢弃、作废时重新生成）、卡片级对照（新增 / 修改 / 删除、改过的栏、看原来的）、行内编辑（点选工具条：改字 / AI 改写 / 查证来源；回车改、Esc 放弃，每次一笔修订）、单卡 AI 修改（1 / 3 版对照）、查证来源（环形图 + 四类来源 + 确信度、修正资料、补充说明）、存回本体、文案三区；一次性能力的任务经 `GET /plans/:id/ai` 离开再回来接上（顶栏「AI 结果」）；撤回 = 回到最近一笔之前（⌘Z）、修订记录。纯函数 `model.ts`（tests/plans-ui-model.test.ts）。
 
 ## 6. 公开端与安全边界
 

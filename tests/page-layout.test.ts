@@ -86,10 +86,14 @@ const ROUTES: Record<string, { layout: Layout; files?: Files; why?: string }> = 
     files: { "src/features/landing-pages/editor/TopBar.tsx": "full", "src/features/landing-pages/LandingPageOutside.tsx": "full" },
     why: "落地页编辑器是工作区（左图层 / 组件 / 字体 / 代码、中间双帧画布、右 AI 会话），顶栏管整个工作区；发布 / 数据页用同一条顶栏，正文自带居中列",
   },
-  // 企划：界面做好之前三个地址都是同一个占位页（页头 + 空状态，宽列同模块列表页）
-  plans: { layout: "wide", files: { "src/features/plans/PlanPlaceholderPage.tsx": "wide" } },
-  planNew: { layout: "wide", files: { "src/features/plans/PlanPlaceholderPage.tsx": "wide" } },
-  planEdit: { layout: "wide", files: { "src/features/plans/PlanPlaceholderPage.tsx": "wide" } },
+  // 企划：列表用模块列表骨架；新建是标准列；编辑器是工作区（中间一幕、右 AI 会话）
+  plans: { layout: "wide", files: { "src/features/modules/ModuleListPage.tsx": "wide" } },
+  planNew: { layout: "standard", files: { "src/features/plans/PlanNewPage.tsx": "standard" } },
+  planEdit: {
+    layout: "full",
+    files: { "src/features/plans/editor/PlanEditorPage.tsx": "full" },
+    why: "企划编辑器是工作区（中间当前一幕、右边这份企划的 AI 会话），顶栏管整个工作区；正文自带居中列（max-w 1040）",
+  },
   link: { layout: "screen", why: "空间内分享链接的中转页：切到资产所在的空间后就地换成资产地址，不停留" },
   invite: { layout: "screen", why: "邀请页不在应用框架里，是整屏居中的卡片" },
   verifyEmail: { layout: "screen", why: "验证邮箱是整屏居中的卡片" },

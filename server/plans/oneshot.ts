@@ -183,6 +183,24 @@ export async function planAiState(ctx: Context, planId: string, taskId: string, 
 }
 
 /**
+ * GET /plans/:id/ai：这个人在这份企划上最近的 AI 任务（进行中的、结果还在的，新的在前，最多 20 个）。
+ * 离开编辑器再回来（换了标签页、刷新、换了节点）时界面靠它接上：还在跑的继续等，做完的结果可以接着看、应用。
+ */
+export async function listPlanAi(ctx: Context, planId: string, ui: Locale): Promise<{ task: PlanAiTask; input: Record<string, unknown> }[]> {
+  const p = await loadPlan(ctx, planId, "view");
+  const rows = await repo(ScheduledJobs).find({ where: { workspaceId: ctx.workspaceId, kind: PLAN_AI_JOB }, select: { id: true, payload: true } });
+  const out: { task: PlanAiTask; input: Record<string, unknown> }[] = [];
+  for (const r of rows) {
+    const x = parsePayload(r.payload);
+    if (!x || x.userId !== ctx.userId || x.planId !== p.row.id) continue;
+    const t = x.task;
+    const stuck = t.status === "running" && now() - t.startedAt > STUCK_AFTER_MS;
+    out.push({ task: stuck ? { ...t, status: "failed", error: translate(ui, msg("AI 任务中断了，请重试")), code: "plan_ai_interrupted" } : t, input: x.input });
+  }
+  return out.sort((a, b) => b.task.startedAt - a.task.startedAt).slice(0, 20);
+}
+
+/**
  * POST /plans/:id/ai/:taskId/apply { variant }：把单卡修改 / 改写的结果写进定稿（一笔修订，可撤回）。
  * 发起之后那一项被别处改过 → 409 plan_item_changed（不覆盖别人的改动）。同一个结果只能应用一次。
  */

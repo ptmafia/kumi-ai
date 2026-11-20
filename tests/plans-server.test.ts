@@ -465,6 +465,13 @@ test("one-shot jobs resumable and metered", async () => {
   // 只给发起人看
   const other = await app.addMember("editor");
   assert.equal((await app.request(`/plans/${p.id}/ai/${s.body.id}`, "GET", undefined, other)).status, 404);
+  // 离开再回来：GET /plans/:id/ai 列出这个人在这份企划上的任务（新的在前，带发起时的输入）
+  const mine = (await app.request(`/plans/${p.id}/ai`)).body.tasks;
+  assert.ok(mine.length >= 2, JSON.stringify(mine));
+  assert.ok(mine.some((x: any) => x.task.id === s.body.id && x.task.status === "done"));
+  assert.ok(mine.some((x: any) => x.task.op === "copies" && x.input.direction === "更口语"));
+  assert.ok(mine[0].task.startedAt >= mine[mine.length - 1].task.startedAt);
+  assert.equal((await app.request(`/plans/${p.id}/ai`, "GET", undefined, other)).status, 404, "看不到企划的人列不出");
   // 补用途
   d = await getPlan(p.id);
   const untagged = d.draft.messaging.copies.map((c: any, i: number) => (i < 2 ? { id: c.id, text: c.text, status: c.status } : c));
@@ -595,6 +602,10 @@ test("plan basics, list stage and permissions", async () => {
   assert.doesNotMatch(b.text, /Value proposition/, "只有 01 前提信息");
   const list = (await app.request("/plans")).body.plans;
   assert.equal(list.find((x: any) => x.id === p.id).stage, "messaging");
+  assert.ok(list.find((x: any) => x.id === p.id).ownerName, "列表带所有者名字");
+  // 新建页的跨类型搜索：没有本体时返回空（不报错），空搜索词也是空
+  assert.deepEqual((await app.request("/plans/sources?q=")).body.objects, []);
+  assert.ok(Array.isArray((await app.request("/plans/sources?q=CICA")).body.objects));
   // 企划默认私有：别人看不到
   const other = await app.addMember("editor");
   assert.equal((await app.request(`/plans/${p.id}`, "GET", undefined, other)).status, 404);

@@ -1138,7 +1138,8 @@ function ReferenceChip({ r, unavailable, onRemove }: { r: ReferenceRef; unavaila
 }
 
 /** 输入框上方的一个附件标签：缩略图（图片）或类型图标、名字、大小 / 上传进度 / 失败原因；底边是上传进度条 */
-function AttachmentChip({ a, onRemove, onRetry }: { a: ComposerAttachment; onRemove?: (id: string) => void; onRetry?: (id: string) => void }) {
+/** 输入框里的一个附件（新建企划页也用它：同一种样子、进度、重试） */
+export function AttachmentChip({ a, onRemove, onRetry }: { a: ComposerAttachment; onRemove?: (id: string) => void; onRetry?: (id: string) => void }) {
   // 字节发完、等服务端存好的那一下停在 99%，不显示「上传中 100%」
   const pct = a.progress === undefined ? undefined : Math.min(99, Math.round(a.progress * 100));
   const failed = a.status === "error";

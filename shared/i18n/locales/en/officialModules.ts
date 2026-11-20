@@ -677,7 +677,5 @@ const dict: Record<string, string> = {
   "开始做企划": "Start building a plan",
   "新建企划": "New plan",
   "search::企划 策划 提案 诉求 构成 线框 brief": "plan brief proposal appeal structure wireframe strategy",
-  "企划正在准备中": "Plans are almost ready",
-  "很快就能在这里做企划；现在可以先在对话里和 Kumi 聊聊页面要给谁看、卖什么。": "You'll soon be able to build plans here. For now, chat with Kumi about who the page is for and what you're selling.",
 };
 export default dict;

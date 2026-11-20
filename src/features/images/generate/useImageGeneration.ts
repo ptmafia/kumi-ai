@@ -37,15 +37,15 @@ const startTask = (p: GenerateParams, count: number) =>
 const taskOf = (id: string) => api<ImageGenTask>(`/images/generate/${encodeURIComponent(id)}`);
 
 /** 有没有能出图的连接（打开入口时问一次；null = 还在问） */
-export function useImageGenCapability(open = true): { available: boolean | null; error: string } {
-  const [state, setState] = useState<{ available: boolean | null; error: string }>({ available: null, error: "" });
+export function useImageGenCapability(open = true): { available: boolean | null; canConfigure: boolean; error: string } {
+  const [state, setState] = useState<{ available: boolean | null; canConfigure: boolean; error: string }>({ available: null, canConfigure: false, error: "" });
   useEffect(() => {
     if (!open) return;
     let live = true;
-    setState({ available: null, error: "" });
+    setState({ available: null, canConfigure: false, error: "" });
     imageGenCapability().then(
-      (r) => live && setState({ available: r.available, error: "" }),
-      (e: Error) => live && setState({ available: false, error: e.message }),
+      (r) => live && setState({ available: r.available, canConfigure: !!r.canConfigure, error: "" }),
+      (e: Error) => live && setState({ available: false, canConfigure: false, error: e.message }),
     );
     return () => {
       live = false;
@@ -77,6 +77,14 @@ async function follow(id: string, onTask: (t: ImageGenTask) => void, alive: () =
   }
 }
 
+/** 一轮的任务状态合进候选：本轮的格（key 没变）按任务更新；单格重试过的格（key 换了）保留重试的状态 */
+export function mergeRound(list: Candidate[], keys: string[], items: ImageGenItem[]): Candidate[] {
+  return items.map((it, i) => {
+    const cur = list[i];
+    return cur && cur.key !== keys[i] ? cur : { key: keys[i] ?? newKey(), ...it };
+  });
+}
+
 export function useImageGeneration() {
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [busy, setBusy] = useState(false);
@@ -104,10 +112,11 @@ export function useImageGeneration() {
     try {
       const start = await startTask(params, count);
       if (!alive()) return;
-      const done = await follow(start.id, (t) => setCandidates(t.items.map((it, i) => ({ key: keys[i] ?? newKey(), ...it }))), alive);
+      // 已经单格重试过的格（key 换了）归重试那边管，这一轮的结果不再覆盖它
+      const done = await follow(start.id, (t) => setCandidates((list) => mergeRound(list, keys, t.items)), alive);
       if (done && done.status === "failed" && !done.items.some((i) => i.status === "done")) {
         setFailure({ message: done.error ?? "", ...(done.code ? { code: done.code } : {}) });
-        setCandidates([]);
+        setCandidates((list) => list.filter((c, i) => c.key !== keys[i]));
       }
     } catch (e) {
       if (!alive()) return;

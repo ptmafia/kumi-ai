@@ -75,7 +75,7 @@ export function GenerateTab({ open, preset, onChosen, onNavigate }: { open: bool
         <Spinner label={t("正在加载…")} />
       </div>
     );
-  if (!cap.available) return <NoImageGen onNavigate={onNavigate} />;
+  if (!cap.available) return <NoImageGen onNavigate={onNavigate} canConfigure={cap.canConfigure} />;
 
   const fixed = preset?.aspect === "og";
   const run = () => {

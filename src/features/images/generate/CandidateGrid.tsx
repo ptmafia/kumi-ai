@@ -87,14 +87,19 @@ export function CandidateGrid({
   );
 }
 
-/** 没有能出图的模型连接：说清楚怎么开通，带「去设置模型连接」（不是置灰无说明） */
-export function NoImageGen({ onNavigate, compact = true }: { onNavigate?: () => void; compact?: boolean }) {
+/**
+ * 没有能出图的连接：说清楚怎么开通（不是置灰无说明）。能管模型连接的人（所有者）给「去设置模型连接」；
+ * 别人只说请所有者开通，不给走不通的链接
+ */
+export function NoImageGen({ onNavigate, compact = true, canConfigure }: { onNavigate?: () => void; compact?: boolean; canConfigure: boolean }) {
+  if (!canConfigure)
+    return <EmptyState compact={compact} icon={Sparkles} title={t("还不能生成图片")} description={t("这个工作空间还没开通出图。请工作空间所有者在设置里给一条模型连接打开「图像生成」。")} />;
   return (
     <EmptyState
       compact={compact}
       icon={Sparkles}
       title={t("还不能生成图片")}
-      description={t("出图要用一条能出图的模型连接：在「设置 → 模型连接」里打开某条连接的「图像生成」，填上出图模型。没有权限改设置时，请工作空间管理员开通。")}
+      description={t("出图要用一条能出图的模型连接：在「设置 → 模型连接」里打开某条连接的「图像生成」，填上出图模型。")}
       action={
         <Button variant="secondary" size="sm" asChild>
           <a href={toHash({ name: "settings", tab: "models" })} onClick={onNavigate} data-image-gen-settings>

@@ -22,6 +22,15 @@ import type { GenerateImagesInput, ImageRef } from "../engine/images-gen.ts";
 export const IMAGE_GEN_JOB = "image_gen";
 /** 一次任务最长（出图 120 秒 + 读参考图 + 入库的余量） */
 const JOB_TIMEOUT_MS = 4 * 60_000;
+/**
+ * 出图自己的总时限（读参考图、调服务、入库都算在内），比定时任务的超时短 30 秒：到点走处理函数里的失败分支写进任务、不重试；
+ * 要是让定时任务的超时先到，它会当作出错 1 分钟后重跑，重新调服务、重复计量
+ */
+let generateBudgetMs = JOB_TIMEOUT_MS - 30_000;
+/** 测试用：改出图的总时限（null 恢复） */
+export function _setImageGenBudgetForTests(ms: number | null): void {
+  generateBudgetMs = ms ?? JOB_TIMEOUT_MS - 30_000;
+}
 /** 做完的结果留多久（前端离开再回来、切到别的页签再切回来还能拿到） */
 const RESULT_TTL_MS = 60 * 60_000;
 /** 标成 running 超过这么久一律当作中断（节点挂了要等心跳过期约 3 分钟才换节点重跑，再留余量） */
@@ -50,7 +59,8 @@ type Payload = { userId: string; ui: Locale; input: GenerateImagesInput; task: I
 /** GET /images/generate：调用人能不能出图（入口据此显示说明还是出图界面） */
 export async function imageGenCapability(ctx: Context): Promise<ImageGenCapability> {
   const { imageGenConnection } = await import("../engine/images-gen.ts");
-  return { available: ctx.role !== "viewer" && !!(await imageGenConnection(ctx)) };
+  // canConfigure：能不能去「设置 → 模型连接」开通（只有所有者能管模型连接；别人看到的说明是「请管理员开通」）
+  return { available: ctx.role !== "viewer" && !!(await imageGenConnection(ctx)), canConfigure: ctx.role === "owner" };
 }
 
 /** POST /images/generate：发起（202 + 任务） */
@@ -61,8 +71,12 @@ export async function startImageGen(ctx: Context, body: GenerateRequest, ui: Loc
     await getAsset(ctx, body.ownerAssetId, { need: "edit" });
   }
   const { imageGenConnection } = await import("../engine/images-gen.ts");
-  if (!(await imageGenConnection(ctx)))
-    fail(400, "还没有能出图的模型连接：在「设置 → 模型连接」里给一条连接打开「图像生成」并填出图模型", undefined, { code: "image_gen_unavailable" });
+  const conn = await imageGenConnection(ctx);
+  if (!conn) fail(400, "还没有能出图的模型连接：在「设置 → 模型连接」里给一条连接打开「图像生成」并填出图模型", undefined, { code: "image_gen_unavailable" });
+  // 积分闸先过一遍（平台托管时积分用完直接 402，不排一个注定失败的任务）；执行时还会再过
+  const { canStart, canStartWithProvider } = await import("../billing/credits.ts");
+  if (conn!.managed) await canStart(ctx, { managed: true });
+  else await canStartWithProvider(ctx, conn!.provider, conn!.model);
   const { rateLimit } = await import("../cluster/ratelimit.ts");
   const rl = await rateLimit(`image_gen:${ctx.workspaceId}:${ctx.userId}`, RATE_LIMIT.n, RATE_LIMIT.windowMs);
   if (!rl.ok) fail(429, "出图太频繁了，{n} 秒后再试", { n: rl.retryAfter }, { code: "image_gen_rate_limited" });
@@ -144,13 +158,14 @@ export async function registerImageGenJob(): Promise<void> {
       // 重跑（节点挂了换节点）：只为还没出的格出图，已经存好的不再生成
       const pending = task.items.map((it, i) => (it.status === "pending" ? i : -1)).filter((i) => i >= 0);
       if (!pending.length) return finish();
+      const budget = AbortSignal.timeout(generateBudgetMs);
       try {
         const { generateImages } = await import("../engine/images-gen.ts");
         await generateImages(
           ctx,
           { ...p.input, count: pending.length },
           {
-            signal: o.signal,
+            signal: AbortSignal.any([o.signal, budget]),
             sourceRef: p.input.ownerAssetId ?? task.id,
             onImage: async (i, image) => {
               const at = pending[i];
@@ -168,7 +183,9 @@ export async function registerImageGenJob(): Promise<void> {
       } catch (e) {
         // 业务上的失败（没有连接、参考图读不了、服务出错）写进任务，不重试；进程崩溃由心跳过期接手重跑
         log.warn("[images] 出图失败", { err: e instanceof Error ? e.message : String(e), detail: (e as { detail?: string })?.detail });
-        const error = errorText(p.ui, e);
+        // 到了出图自己的总时限（不是停机）：说清楚是超时
+        const timedOut = budget.aborted && !o.signal.aborted;
+        const error = timedOut ? translate(p.ui, msg("出图超时了，请重试")) : errorText(p.ui, e);
         task.items = task.items.map((i) => (i.status === "pending" ? { status: "failed", error } : i));
         if (!task.items.some((i) => i.status === "done")) {
           task.error = error;

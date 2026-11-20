@@ -137,4 +137,4 @@ export type ImageGenTask = {
   finishedAt?: number;
 };
 /** 出图能力：工作空间里有没有调用人能用的、能出图的模型连接 */
-export type ImageGenCapability = { available: boolean };
+export type ImageGenCapability = { available: boolean; /** 调用人能去设置里开通（工作空间所有者） */ canConfigure: boolean };

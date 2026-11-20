@@ -15,8 +15,8 @@ import { PEOPLE_HINT, submitOnEnter } from "@/features/images/generate/GenerateT
 import { useImageGenCapability, useImageGeneration, type ImageRefInput } from "@/features/images/generate/useImageGeneration";
 import { IMAGE_PROMPT_MAX, MAX_PRODUCT_IMAGES, nearestAspect } from "../../../../../shared/images-gen.ts";
 import type { EditorSession } from "../editorHost";
-import { replaceMedia } from "../editorHost";
-import { describeImageTarget, previewFragment } from "./describe";
+import { describeImageTarget } from "./describe";
+import { applyCandidate, canApply, canGenerate, leaveCard, showOnCanvas, undoApplied } from "./controller";
 
 export type QuickImageTarget = { ptId: string; width: number; height: number };
 type Picked = { assetId: string; url: string };
@@ -29,7 +29,12 @@ const GAP = 12;
  * 选区按焦点帧里元素的位置换算到画布容器坐标（帧按缩放比例缩放，帧内不滚动）。
  */
 function placeCard(card: HTMLElement, host: HTMLElement, frameDevice: string, ptId: string): { left: number; top: number } {
-  const hr = host.getBoundingClientRect();
+  const box = host.getBoundingClientRect();
+  // 窄屏时 AI 面板是盖在画布上的抽屉：开着时它占的那一段不能放卡片
+  const drawer = document.querySelector<HTMLElement>("[data-lp-ai-drawer]");
+  const dr = drawer && drawer.getClientRects().length ? drawer.getBoundingClientRect() : null;
+  const usable = dr && dr.width > 0 && dr.left < box.right ? Math.max(0, dr.left - box.left) : box.width;
+  const hr = { left: box.left, top: box.top, width: usable, height: box.height };
   const cw = card.offsetWidth;
   const ch = card.offsetHeight;
   const fallback = { left: Math.max(GAP, hr.width - cw - GAP), top: GAP };
@@ -110,18 +115,15 @@ export function QuickImageGen({
     if (handle.selection() !== target.ptId) onClose();
   }, [tick]); // eslint-disable-line react-hooks/exhaustive-deps
   // 收起时撤掉画布预览
-  useEffect(() => () => handle.clearPreview(), [handle]);
+  useEffect(() => () => leaveCard(handle), [handle]);
 
   const proposed = gen.candidates.length > 0;
   const activeUrl = active >= 0 && gen.candidates[active]?.status === "done" ? (gen.candidates[active] as { image: { url: string } }).image.url : null;
   // 画布上显示哪一张：只走包的瞬态预览（不改文档、不进历史）
   useEffect(() => {
-    if (!activeUrl) return void handle.clearPreview();
-    const fragment = previewFragment(handle.getHtml(), target.ptId, activeUrl);
-    setPreviewOff(!fragment);
-    if (fragment) handle.previewReplace(target.ptId, fragment);
-    else handle.clearPreview();
-  }, [activeUrl, handle, target.ptId]);
+    if (!desc.imageId) return;
+    setPreviewOff(showOnCanvas(handle, desc.imageId, activeUrl) === "unavailable");
+  }, [activeUrl, handle, desc.imageId]);
   // 每一轮第一张出来时选上它（画布 / 底栏直接可用）；之后用户自己切（包括切回原图）不再改
   const autoPicked = useRef(false);
   useEffect(() => {
@@ -135,7 +137,7 @@ export function QuickImageGen({
 
   const effectiveReference: ImageRefInput | null = reference ? { assetId: reference.assetId } : useCurrent ? desc.reference : null;
   const run = () => {
-    if (!prompt.trim() || gen.busy || locked) return;
+    if (!canGenerate({ prompt, busy: gen.busy, locked, imageId: desc.imageId })) return;
     setActive(-1);
     handle.clearPreview();
     void gen.generate(
@@ -151,16 +153,13 @@ export function QuickImageGen({
     );
   };
   const apply = () => {
-    if (!activeUrl || locked) return;
-    handle.clearPreview();
-    replaceMedia(handle, activeUrl, target.ptId);
-    const after = handle.history().version;
+    if (!canApply({ url: activeUrl, locked }) || !desc.imageId || !activeUrl) return;
+    const after = applyCandidate(handle, desc.imageId, activeUrl);
     toast.success(t("已换上新图"), {
       action: {
         label: t("撤回"),
         onClick: () => {
-          if (handle.history().version !== after) return void toast.info(t("之后又改过了，用 ⌘Z 一步步撤回"));
-          handle.undo();
+          if (undoApplied(handle, after) === "changed") toast.info(t("之后又改过了，用 ⌘Z 一步步撤回"));
         },
       },
     });
@@ -214,7 +213,11 @@ export function QuickImageGen({
             <Spinner label={t("正在加载…")} />
           </div>
         ) : !cap.available ? (
-          <NoImageGen />
+          <NoImageGen canConfigure={cap.canConfigure} />
+        ) : !desc.imageId ? (
+          <p role="status" className="m-0 text-caption text-ink-2">
+            {t("选中的元素里没有能直接换的图片（比如用背景图做的图），这里换不了；选中里面的图片再试。")}
+          </p>
         ) : proposed ? (
           <>
             <Segmented
@@ -306,7 +309,7 @@ export function QuickImageGen({
           </>
         )}
       </div>
-      {cap.available && (
+      {cap.available && desc.imageId && (
         <div className="flex items-center gap-2 border-t border-divider px-3 py-2">
           {proposed ? (
             <>
@@ -314,7 +317,7 @@ export function QuickImageGen({
                 {t("改描述重来")}
               </Button>
               <span className="ml-auto text-micro text-ink-3">{gen.busy ? t("正在生成，出来一张显示一张…") : ""}</span>
-              <Button size="sm" onClick={apply} disabled={!activeUrl || locked} data-quick-image-apply>
+              <Button size="sm" onClick={apply} disabled={!canApply({ url: activeUrl, locked })} data-quick-image-apply>
                 {t("用这张")}
               </Button>
             </>
@@ -332,7 +335,7 @@ export function QuickImageGen({
                   { value: "3", label: "3" },
                 ]}
               />
-              <Button size="sm" onClick={run} disabled={!prompt.trim() || gen.busy || locked} data-quick-image-run>
+              <Button size="sm" onClick={run} disabled={!canGenerate({ prompt, busy: gen.busy, locked, imageId: desc.imageId })} data-quick-image-run>
                 {gen.busy ? <Spinner className="size-3.5" /> : <Sparkles />}
                 {t("生成 {n} 张", { n: Number(count) })}
               </Button>

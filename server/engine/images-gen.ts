@@ -10,7 +10,7 @@
  *   大的 PNG / JPEG 先转 WebP；读不了 / 格式不对整次失败（code reference_unusable / product_image_unusable），不降级成纯文生图。
  * - 计量与积分闸按调用人：调用前 canStartWithProvider（与 completeOnce 同一个闸），调用后 meterModelUsage 记一行（来源 image_gen；
  *   服务返回的 usage.cost 当成本，没有时按价目表）。
- * - 结果：每张经 storeImage 存成图片资产（origin ai，资产库标「AI 生成」；给了 ownerAssetId 时归那份资产的所有者并登记引用）；
+ * - 结果：每张经 storeImage 存成图片资产（origin ai，资产库标「AI 生成」；归发起人，不登记为 ownerAssetId 的引用——用上时才登记）；
  *   分享图（og）先居中裁成 1200×630。onImage 每存好一张回调一次（后台任务据此逐张写进度、重跑时不重复入库）。
  */
 import type { Resource } from "../../shared/types.ts";
@@ -30,7 +30,11 @@ const REFERENCE_INLINE_MAX = 4_900_000;
 const RESPONSE_MAX = 64 * 1024 * 1024;
 const DEFAULT_BASE: Record<string, string> = { openai: "https://api.openai.com/v1", openrouter: "https://openrouter.ai/api/v1" };
 
-export type ImageGenConnection = { provider: Resource; model: string; baseUrl: string; openRouter: boolean };
+/**
+ * 出图连接：工作空间自带 Key 的模型连接（provider），或平台托管（managed：工作空间没有自带出图连接、平台配了
+ * KUMI_MODEL_KEY_OPENROUTER 与 KUMI_IMAGE_MODEL 时；按 Kumi 模型的积分闸与积分计量）
+ */
+export type ImageGenConnection = { provider: Resource | null; managed: boolean; model: string; baseUrl: string; openRouter: boolean };
 
 /** 出图错误：code 给前端分辨（参考图 / 商品图用不了、没有能出图的连接、服务出错） */
 export class ImageGenError extends Error {
@@ -56,11 +60,26 @@ export async function connectionOf(p: Resource): Promise<ImageGenConnection | nu
   if (!/^https?:\/\//i.test(baseUrl)) return null;
   // i18n-ignore：结构 · 按主机名认 OpenRouter（与语言无关；没命中就按 OpenAI 兼容走主路径 + 备用路径）
   const openRouter = d.protocol === "openrouter" || d.builtinProvider === "openrouter" || /^https:\/\/openrouter\.ai\//i.test(baseUrl);
-  return { provider: p, model: String(d.imageModel).trim(), baseUrl: baseUrl.replace(/\/+$/, ""), openRouter };
+  return { provider: p, managed: false, model: String(d.imageModel).trim(), baseUrl: baseUrl.replace(/\/+$/, ""), openRouter };
 }
 
-/** 调用人能用的出图连接（没有时 null）：开了出图、有密钥；工作空间默认模型优先，其次 Kumi 助手的，再其次最早建的 */
+/** 平台托管的出图（KUMI_MODEL_KEY_OPENROUTER + KUMI_IMAGE_MODEL 都配了才有）；Key 只在发请求时现取 */
+export function hostedImageConnection(): ImageGenConnection | null {
+  const model = String(process.env.KUMI_IMAGE_MODEL ?? "").trim();
+  if (!model || !String(process.env.KUMI_MODEL_KEY_OPENROUTER ?? "").trim()) return null;
+  const baseUrl = String(process.env.OPENROUTER_BASE_URL || DEFAULT_BASE.openrouter).trim().replace(/\/+$/, "");
+  return { provider: null, managed: true, model, baseUrl, openRouter: true };
+}
+
+/**
+ * 调用人能用的出图连接（没有时 null）：自带 Key 的优先——调用人看得到（别人私有的不算）、开了出图、有密钥、不是沿用来的；
+ * 工作空间默认模型优先，其次 Kumi 助手的，再其次最早建的。都没有时用平台托管的（配了的话）
+ */
 export async function imageGenConnection(ctx: Context): Promise<ImageGenConnection | null> {
+  return (await ownImageConnection(ctx)) ?? hostedImageConnection();
+}
+
+async function ownImageConnection(ctx: Context): Promise<ImageGenConnection | null> {
   const { resources } = await import("../store.ts");
   const { storedDefaultProviderId } = await import("../default-model.ts");
   const list = (await resources(ctx, "provider")).filter((p) => p.hasSecret && !(p.data as { inherited?: unknown })?.inherited);
@@ -69,8 +88,8 @@ export async function imageGenConnection(ctx: Context): Promise<ImageGenConnecti
   const def = await storedDefaultProviderId(ctx.workspaceId);
   const { assistantSettings } = await import("./kumi.ts");
   const kumi = (await assistantSettings(ctx.workspaceId).catch(() => null))?.providerId ?? null;
-  const rank = (c: ImageGenConnection) => (c.provider.id === def ? 0 : c.provider.id === kumi ? 1 : 2);
-  return conns.sort((a, b) => rank(a) - rank(b) || a.provider.createdAt - b.provider.createdAt || a.provider.id.localeCompare(b.provider.id))[0]!;
+  const rank = (c: ImageGenConnection) => (c.provider!.id === def ? 0 : c.provider!.id === kumi ? 1 : 2);
+  return conns.sort((a, b) => rank(a) - rank(b) || a.provider!.createdAt - b.provider!.createdAt || a.provider!.id.localeCompare(b.provider!.id))[0]!;
 }
 
 // ── 参考图 / 商品图 ────────────────────────────────────────────────────
@@ -82,11 +101,17 @@ export type { ImageRef } from "../../shared/images-gen.ts";
 async function readRef(ctx: Context, ref: ImageRef, signal?: AbortSignal): Promise<InputImage> {
   let raw: Uint8Array;
   if ("assetId" in ref) {
-    const { getAsset } = await import("../assets/repo.ts");
+    // 与 GET /api/files 同一条读权限（canReadImage）：能看这张图片资产，或能看任一引用它的资产——
+    // 协作者打开别人的页面，「参考当前图」用的是页面所有者的图
+    const { repo } = await import("../db/data-source.ts");
+    const { Assets, AssetFiles } = await import("../db/entities.ts");
+    const { canReadImage } = await import("../images/service.ts");
     const { readStoredBytes } = await import("./assets.ts");
-    const a = await getAsset(ctx, ref.assetId, { kinds: ["file"] });
-    const sha = String(a.data?.sha ?? "");
-    if (!sha) throw new Error("no bytes");
+    const row = await repo(Assets).findOne({ where: { id: ref.assetId, workspaceId: ctx.workspaceId } });
+    if (!row || row.kind !== "file" || row.deletedAt || !row.locatorId) throw new Error("not found");
+    const f = await repo(AssetFiles).findOne({ where: { id: row.locatorId }, select: { id: true, sha: true } });
+    const sha = String(f?.sha ?? "");
+    if (!sha || !(await canReadImage(ctx, row, sha))) throw new Error("not readable");
     raw = new Uint8Array(await readStoredBytes(ctx, sha));
   } else {
     const { fetchImageBytes } = await import("../images/service.ts");
@@ -194,9 +219,22 @@ export type GenerateImagesInput = {
   wireframeKind?: WireframeKind;
   /** 用这套设计规范的品牌色 */
   designSpecId?: string | null;
-  /** 生成的图归哪份资产（落地页 / 企划…），同时登记引用 */
+  /**
+   * 在哪份资产里用（落地页 / 企划…）：只用于权限校验（发起时要有编辑权）与计量的来源引用。
+   * 生成的图归发起人（与上传同一规则，设计 §10-2）；候选不登记为这份资产的引用——用上（保存草稿 / 设置）时由那边按源登记
+   */
   ownerAssetId?: string | null;
 };
+
+/** 在中止信号下等一个不认信号的操作（读对象存储等）：中止时立即抛出 */
+const underSignal = <T,>(p: Promise<T>, signal: AbortSignal): Promise<T> =>
+  signal.aborted
+    ? Promise.reject(signal.reason)
+    : new Promise<T>((resolve, reject) => {
+        const onAbort = () => reject(signal.reason);
+        signal.addEventListener("abort", onAbort, { once: true });
+        p.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+      });
 
 /** 测试替身：换掉「调服务」这一步（null 恢复）——默认走真实 HTTP（测试里多半起一个假的 images 服务） */
 let callDouble: typeof callImages | null = null;
@@ -220,16 +258,18 @@ export async function generateImages(ctx: Context, input: GenerateImagesInput, o
   let reference: InputImage | undefined;
   if (input.reference) {
     try {
-      reference = await readRef(ctx, input.reference, signal);
-    } catch {
+      reference = await underSignal(readRef(ctx, input.reference, signal), signal);
+    } catch (e) {
+      if (signal.aborted) throw e;
       throw new ImageGenError("reference_unusable", msg("这张图当不了参考图（读不到，或不是 PNG / JPEG / WebP）；换一张，或不用参考图"));
     }
   }
   const products: InputImage[] = [];
   for (const p of input.products ?? []) {
     try {
-      products.push(await readRef(ctx, p, signal));
-    } catch {
+      products.push(await underSignal(readRef(ctx, p, signal), signal));
+    } catch (e) {
+      if (signal.aborted) throw e;
       throw new ImageGenError("product_image_unusable", msg("有一张商品图用不了（读不到，或不是 PNG / JPEG / WebP）；换一张再试"));
     }
   }
@@ -243,9 +283,11 @@ export async function generateImages(ctx: Context, input: GenerateImagesInput, o
   const images = products.length ? orderInputImages(products, reference) : reference ? [reference] : [];
 
   const { resourceSecret } = await import("../store.ts");
-  const { canStartWithProvider } = await import("../billing/credits.ts");
-  await canStartWithProvider(ctx, conn.provider, conn.model);
-  const apiKey = await resourceSecret(ctx, conn.provider.id);
+  const { canStart, canStartWithProvider } = await import("../billing/credits.ts");
+  // 积分闸：平台托管按 Kumi 模型（暂停 / 逾期 / 积分用完 402）；自带 Key 与 completeOnce 同一个闸
+  if (conn.managed) await canStart(ctx, { managed: true });
+  else await canStartWithProvider(ctx, conn.provider, conn.model);
+  const apiKey = conn.managed ? String(process.env.KUMI_MODEL_KEY_OPENROUTER ?? "").trim() : await resourceSecret(ctx, conn.provider!.id);
   const r = await (callDouble ?? callImages)(conn, apiKey, { prompt: full, count, aspect: input.aspect, images, style: input.style }, AbortSignal.any([signal, AbortSignal.timeout(IMAGE_GEN_TIMEOUT_MS + 10_000)]));
   // 计量：服务已经出过图（哪怕少给了）就记一次；记账失败不影响出图结果
   try {
@@ -255,9 +297,10 @@ export async function generateImages(ctx: Context, input: GenerateImagesInput, o
       userId: ctx.userId,
       source: "image_gen",
       sourceRef: o.sourceRef ?? input.ownerAssetId ?? null,
-      providerId: conn.provider.id,
+      providerId: conn.provider?.id ?? null,
       model: conn.model,
-      managed: false,
+      // 平台托管：按服务返回的 usage.cost 换算积分（扣减在同一事务里）
+      managed: conn.managed,
       usage: { input: r.usage.input, output: r.usage.output, cacheRead: 0, cacheWrite: 0 },
       ...(r.usage.costUsd !== undefined ? { costMicros: r.usage.costUsd * 1_000_000 } : {}),
     });
@@ -277,7 +320,7 @@ export async function generateImages(ctx: Context, input: GenerateImagesInput, o
       const mime = sniffImage(bytes);
       if (mime) bytes = (await toCover(bytes, mime, OG_SIZE.width, OG_SIZE.height)) ?? bytes;
     }
-    const s = await storeImage(ctx, { bytes, origin: "ai", name, ...(input.ownerAssetId ? { ownerAssetId: input.ownerAssetId } : {}) });
+    const s = await storeImage(ctx, { bytes, origin: "ai", name });
     const img: GeneratedImage = { assetId: s.assetId, url: s.url, width: s.width, height: s.height };
     out.push(img);
     await o.onImage?.(i, img);

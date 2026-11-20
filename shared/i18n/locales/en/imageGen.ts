@@ -23,7 +23,6 @@ const dict: Record<string, string> = {
   "重新生成第 {n} 张": "Regenerate image {n}",
   "重新生成这一张": "Regenerate this one",
   "还不能生成图片": "Image generation isn't set up yet",
-  "出图要用一条能出图的模型连接：在「设置 → 模型连接」里打开某条连接的「图像生成」，填上出图模型。没有权限改设置时，请工作空间管理员开通。": "Image generation needs a model connection that can generate images: in Settings → Model connections, turn on \"Image generation\" for a connection and fill in the image model. If you can't change settings, ask a workspace admin.",
   "1:1 方图": "1:1 square",
   "4:3 横图": "4:3 landscape",
   "3:4 竖图": "3:4 portrait",
@@ -80,5 +79,9 @@ const dict: Record<string, string> = {
   "图像生成模型": "Image generation model",
   "出图用的模型 ID，和上面的对话模型分开填；要是服务的 images 接口支持的模型。": "Model ID used for images, separate from the chat model above; it must be a model the service's images API supports.",
   "出图模型的 ID": "Image model ID",
+  "出图超时了，请重试": "Image generation timed out. Please try again",
+  "这个工作空间还没开通出图。请工作空间所有者在设置里给一条模型连接打开「图像生成」。": "Image generation isn't enabled in this workspace yet. Ask the workspace owner to turn on \"Image generation\" for a model connection in Settings.",
+  "出图要用一条能出图的模型连接：在「设置 → 模型连接」里打开某条连接的「图像生成」，填上出图模型。": "Image generation needs a model connection that can generate images: in Settings → Model connections, turn on \"Image generation\" for a connection and fill in the image model.",
+  "选中的元素里没有能直接换的图片（比如用背景图做的图），这里换不了；选中里面的图片再试。": "The selected element has no image that can be replaced directly (e.g. a background image). Select the image inside it and try again.",
 };
 export default dict;

@@ -722,11 +722,19 @@ export const providerSchema = z
   supportsReasoning: z.boolean().default(false),
   supportsImages: z.boolean().default(false),
   maxRetries: z.number().int().min(0).max(5).default(2),
+  /** 能出图（设计 2026-11-19 §1「生图」）：经这条连接的 images 接口出图；imageModel 是出图用的模型 ID（与对话模型分开） */
+  imageGeneration: z.boolean().default(false),
+  imageModel: z.string().max(200).default(""),
   })
   .refine((d) => d.protocol !== "builtin" || isBuiltinProvider(d.builtinProvider), {
     message: msg("请从内置列表选择一个服务商"),
     path: ["builtinProvider"],
-  });
+  })
+  .refine((d) => !d.imageGeneration || imageGenProtocol(d), { message: msg("这种接口协议不能出图，只有 OpenAI 兼容与 OpenRouter 的连接可以"), path: ["imageGeneration"] })
+  .refine((d) => !d.imageGeneration || !!d.imageModel.trim(), { message: msg("请填出图用的模型 ID"), path: ["imageModel"] });
+/** 能出图的连接：OpenAI 兼容 / OpenRouter（含内置列表里的这两家）——它们有 images 接口 */
+export const imageGenProtocol = (d: { protocol?: string; builtinProvider?: string }): boolean =>
+  d.protocol === "openai" || d.protocol === "openrouter" || (d.protocol === "builtin" && (d.builtinProvider === "openai" || d.builtinProvider === "openrouter"));
 /** Agent 引用其他配置的几个列表 */
 const AGENT_REF_LISTS = [
   ["skillIds", "skill"],

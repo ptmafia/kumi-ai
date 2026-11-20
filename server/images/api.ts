@@ -11,6 +11,10 @@
  *   PATCH /api/images/:id { alt?, tags? }                              改替代文字、标签
  *   POST  /api/images/:id/replace { with, dryRun? }                    整体替换（dryRun 只回影响清单）
  *   POST  /api/images/replace/undo { items: [{ id, rev }] }            撤回整体替换
+ *   出图（server/images/generate.ts，设计 §6）：
+ *   GET   /api/images/generate                                         { available }：调用人有没有能出图的模型连接
+ *   POST  /api/images/generate { prompt, count, aspect, reference?, products?, style?, designSpecId?, ownerAssetId? }  发起，202 + 任务
+ *   GET   /api/images/generate/:taskId                                 任务状态（每格 pending / done / failed；只给发起人）
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
@@ -158,6 +162,14 @@ export async function handleImagesApi(req: IncomingMessage, res: ServerResponse,
     return h.send(res, out, out.reused ? 200 : 201), true;
   }
   if (parts.length === 1 && method === "GET") return h.send(res, await (await L()).listImages(ctx, listInput(url))), true;
+  // 出图（server/images/generate.ts）：能力、发起（后台任务，202）、任务状态
+  if (parts[1] === "generate") {
+    const G = await import("./generate.ts");
+    if (parts.length === 2 && method === "GET") return h.send(res, await G.imageGenCapability(ctx)), true;
+    if (parts.length === 2 && method === "POST") return h.send(res, await G.startImageGen(ctx, parse(G.generateInput, await h.json(req, 64 * 1024)), requestLocale(req)), 202), true;
+    if (parts.length === 3 && method === "GET") return h.send(res, await G.imageGenState(ctx, decodeURIComponent(parts[2]!).slice(0, 80), requestLocale(req))), true;
+    return false;
+  }
   if (parts.length === 2 && parts[1] === "groups" && method === "GET") return h.send(res, await (await L()).imageGroups(ctx, listInput(url))), true;
   if (parts.length === 3 && parts[1] === "replace" && parts[2] === "undo" && method === "POST") {
     const b = parse(z.object({ items: z.array(z.object({ id: z.string().min(1).max(80), rev: z.number().int().positive() })).min(1).max(200) }), await h.json(req, 64 * 1024));

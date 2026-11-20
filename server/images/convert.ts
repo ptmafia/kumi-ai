@@ -59,11 +59,29 @@ async function icons(c, img, sizes) {
   }
   return out;
 }
+// 分享图等定尺寸的图：居中裁成目标比例，缩放到目标尺寸，编码成 WebP
+async function cover(c, img, w, h) {
+  const target = w / h;
+  const cw = img.width / img.height > target ? Math.floor(img.height * target) : img.width;
+  const ch = img.width / img.height > target ? img.height : Math.floor(img.width / target);
+  const x0 = Math.floor((img.width - cw) / 2), y0 = Math.floor((img.height - ch) / 2);
+  const data = new Uint8ClampedArray(cw * ch * 4);
+  for (let y = 0; y < ch; y++) data.set(img.data.subarray(((y + y0) * img.width + x0) * 4, ((y + y0) * img.width + x0 + cw) * 4), y * cw * 4);
+  const cropped = new ImageData(data, cw, ch);
+  const r = cw === w && ch === h ? cropped : await c.resize.default(cropped, { width: w, height: h });
+  return new Uint8Array(await c.webp.default(r, { quality: p.quality }));
+}
 function fit(w, h) { const long = Math.max(w, h); if (long <= p.longEdge) return null; const k = p.longEdge / long; return { width: Math.max(1, Math.round(w * k)), height: Math.max(1, Math.round(h * k)) }; }
 parentPort.on("message", async (job) => {
   try {
     ready = ready || init();
     const c = await ready;
+    if (job.op === "cover") {
+      const src = job.mime === "image/png" ? await c.png.default(job.bytes) : job.mime === "image/webp" ? await c.webpDec.default(job.bytes) : await c.jpeg.default(job.bytes);
+      const out = await cover(c, src, job.w, job.h);
+      parentPort.postMessage({ ok: true, bytes: out, width: job.w, height: job.h }, [out.buffer]);
+      return;
+    }
     if (job.op === "icon") {
       const src = job.mime === "image/png" ? await c.png.default(job.bytes) : job.mime === "image/webp" ? await c.webpDec.default(job.bytes) : await c.jpeg.default(job.bytes);
       const [s32, s180] = await icons(c, src, [32, 180]);
@@ -108,7 +126,7 @@ function workerData(): Record<string, string | number> {
 }
 
 type Result = { ok: true; bytes: Uint8Array; width: number; height: number; icons?: undefined } | { ok: true; icons: [Uint8Array, Uint8Array]; bytes?: undefined } | { ok: false; error: string };
-type Job = { op: "webp" | "icon"; bytes: ArrayBuffer; mime: string; resolve: (r: Result) => void };
+type Job = { op: "webp" | "icon" | "cover"; bytes: ArrayBuffer; mime: string; size?: { w: number; h: number }; resolve: (r: Result) => void };
 
 const idle: Worker[] = [];
 let live = 0;
@@ -160,13 +178,13 @@ function run(w: Worker, job: Job): void {
   w.ref();
   w.on("message", onMessage);
   w.once("exit", onExit);
-  w.postMessage({ op: job.op, bytes: job.bytes, mime: job.mime }, [job.bytes]);
+  w.postMessage({ op: job.op, bytes: job.bytes, mime: job.mime, ...(job.size ? { w: job.size.w, h: job.size.h } : {}) }, [job.bytes]);
 }
 
-function convertInWorker(bytes: Uint8Array, mime: string, op: Job["op"] = "webp"): Promise<Result> {
+function convertInWorker(bytes: Uint8Array, mime: string, op: Job["op"] = "webp", size?: Job["size"]): Promise<Result> {
   const copy = bytes.slice().buffer as ArrayBuffer;
   return new Promise((resolve) => {
-    queue.push({ op, bytes: copy, mime, resolve });
+    queue.push({ op, bytes: copy, mime, ...(size ? { size } : {}), resolve });
     pump();
   });
 }
@@ -242,4 +260,22 @@ export async function iconsForStore(workspaceId: string, sha: string, mime: stri
   const { heavyHere, runHeavy } = await import("../cluster/heavy.ts");
   if (heavyHere()) return iconsWire(workspaceId, { sha, mime });
   return runHeavy<IconsWireOut>("image_icon", workspaceId, { sha, mime } satisfies IconsWireIn);
+}
+
+// ── 定尺寸裁切（分享图 1200×630，设计 2026-11-19 §6「AI 生成分享图」） ──
+
+/**
+ * png / jpeg / webp → 居中裁成 width:height 再缩放到这个尺寸的 WebP；类型不支持、像素太多、失败或超时时 null（调用方用原图）。
+ * 只在 worker 角色上调用（出图本身是后台任务，已经在 worker 节点上跑），所以不经 heavy 转发。
+ */
+export async function toCover(bytes: Uint8Array, mime: string, width: number, height: number): Promise<Uint8Array | null> {
+  if (!["image/png", "image/jpeg", "image/webp"].includes(mime)) return null;
+  const size = imageSize(bytes);
+  if (!size || size.width * size.height > PIXELS_MAX) return null;
+  try {
+    const r = await convertInWorker(bytes, mime, "cover", { w: width, h: height });
+    return r.ok && r.bytes ? r.bytes : null;
+  } catch {
+    return null;
+  }
 }

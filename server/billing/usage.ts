@@ -72,6 +72,7 @@ export const SOURCE_LABEL: Record<UsageSource, string> = {
   image_alt: msg("usage::图片替代文字"),
   lp_seo: msg("usage::落地页 SEO 与体检"),
   design_spec: msg("usage::解析设计规范"),
+  image_gen: msg("usage::AI 生图"),
 };
 const SANDBOX_LABEL = msg("执行服务（分钟）");
 const NO_AGENT_LABEL = msg("usage::不属于某个 Agent");

@@ -75,6 +75,7 @@ const site = createServer((req: IncomingMessage, res) => {
   }
   if (u.pathname === "/page") return html(PAGE);
   if (u.pathname === "/deep") return html(DEEP);
+  if (u.pathname === "/unclosed") return html("<html><body><p>前</p>" + "<script>a".repeat(100_000));
   if (u.pathname === "/big-meta") return html(BIG_META);
   if (u.pathname === "/gzip") return res.writeHead(200, { "content-type": "text/html; charset=utf-8", "content-encoding": "gzip" }).end(gzipSync(Buffer.from(PAGE)));
   if (u.pathname === "/weird-encoding") return res.writeHead(200, { "content-type": "text/html", "content-encoding": "zstd-x" }).end("??");
@@ -278,6 +279,44 @@ test("deeply nested page gives a clear error without blocking the event loop", a
   assert.equal((await W.webFetchPage("https://shop.example.com/page", opts)).ok, true);
 });
 
+test("main thread stays responsive on unclosed scripts; depth scan, decompress and aborted jobs", async () => {
+  await _resetRateLimitsForTests("web_");
+  // 纯函数：去 script / style 块（大小写、结束标签带空白、没有结束标签时丢掉后面全部）
+  assert.equal(W.slimHtml("a<script>x</script>b<STYLE>y</style >c<script>z"), "abc");
+  assert.equal(W.slimHtml("x".repeat(W.PARSE_CHARS_MAX + 10)).length, W.PARSE_CHARS_MAX);
+  // 大量未闭合的 <script>：线性处理，主线程不停顿
+  const evil = "<html><body><p>前</p>" + "<script>a".repeat(100_000);
+  const t0 = Date.now();
+  assert.equal(W.slimHtml(evil), "<html><body><p>前</p>");
+  assert.ok(Date.now() - t0 < 500, `slimHtml 用了 ${Date.now() - t0}ms`);
+  let last = Date.now();
+  let gap = 0;
+  const tick = setInterval(() => {
+    const now = Date.now();
+    gap = Math.max(gap, now - last);
+    last = now;
+  }, 20);
+  const r = await W.webFetchPage("https://shop.example.com/unclosed", opts);
+  clearInterval(tick);
+  assert.ok(r.ok && r.text === "前", JSON.stringify(r).slice(0, 200));
+  assert.ok(gap < 500, `事件循环最长停了 ${gap}ms`);
+
+  // 深度预扫：注释不算；对不上栈顶的结束标签不减深度；param / frame / keygen 是空元素
+  assert.equal(W.nestingDepth("<!--<div><div><div>--><div></div>"), 1);
+  assert.equal(W.nestingDepth("<div><div></span></span></b><div>"), 3);
+  assert.equal(W.nestingDepth("<object><param><param><frame><keygen></object>"), 1);
+
+  // 解压超过上限：流式截断到上限（与不压缩时一致），不是报错
+  const big = await W.decompress(gzipSync(Buffer.alloc(4 * 1024 * 1024, 97)), "gzip", 1000);
+  assert.ok(big && big.length === 1000 && big.every((b) => b === 97));
+  assert.equal(await W.decompress(Buffer.from("x"), "zstd-x", 1000), null);
+  assert.equal(await W.decompress(Buffer.from("not gzip"), "gzip", 1000), null);
+
+  // 调用方已经放弃的解析任务不占 worker
+  const aborted = await W.extractPage("<p>x</p>", "https://a.example/", AbortSignal.abort());
+  assert.equal(aborted.ok, false);
+});
+
 // ── 限流 ───────────────────────────────────────────────────────────────
 
 test("rate limited shared", async () => {
@@ -324,7 +363,9 @@ test("tools only in plan build", async () => {
   // 工具结果：失败带 isError 与原因
   const inv: ToolInvocation = { invocationId: "i", operationId: plan.tc.runId, turnId: "t", getMemo: async () => undefined, setMemo: async () => {} };
   const fetchTool = plan.tools.find((t) => t.name === "web_fetch")!;
-  const ok = await fetchTool.execute("c", { url: "https://shop.example.com/page" } as never, () => {}, plan.tc, inv, BACKGROUND_CONTEXT);
+  // 生产里 execute 拿到的是 withLane 代理（server/engine/durable/tools.ts）：身份和编译时的 tc 不同，读写落到原对象
+  const lane = new Proxy(plan.tc, { get: (t, prop) => Reflect.get(t, prop, t) });
+  const ok = await fetchTool.execute("c", { url: "https://shop.example.com/page" } as never, () => {}, lane, inv, BACKGROUND_CONTEXT);
   assert.ok(!(ok as { isError?: boolean }).isError);
   assert.ok(JSON.stringify(ok.content).includes("送料無料"));
   const bad = await fetchTool.execute("c", { url: `http://127.0.0.1:${port}/secret` } as never, () => {}, plan.tc, inv, BACKGROUND_CONTEXT);
@@ -347,7 +388,7 @@ test("tools only in plan build", async () => {
   const searchTool = plan.tools.find((t) => t.name === "web_search")!;
   assert.ok(await forced({ url: "https://rival.example.com/" }));
   mode = "ddg";
-  await searchTool.execute("c", { query: "競合" } as never, () => {}, plan.tc, inv, BACKGROUND_CONTEXT);
+  await searchTool.execute("c", { query: "競合" } as never, () => {}, lane, inv, BACKGROUND_CONTEXT);
   assert.equal(await forced({ url: "https://rival.example.com/" }), null, "搜索结果里的网址放行");
 
   for (const kind of ["landing_page", "form", null] as const) {

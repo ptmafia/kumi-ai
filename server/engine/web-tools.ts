@@ -20,7 +20,7 @@
 // web_fetch 也就能读到它们——这是运维的显式决定（本地联调用）；生产不要设。
 import { createRequire } from "node:module";
 import { Worker } from "node:worker_threads";
-import { gunzipSync, inflateSync, brotliDecompressSync, constants as zlibConstants } from "node:zlib";
+import { createGunzip, createInflate, createBrotliDecompress, constants as zlibConstants } from "node:zlib";
 import { Type } from "typebox";
 import { JSDOM } from "jsdom";
 import type { ChordContext, KumiTool, AgentToolResult } from "./agent-types.ts";
@@ -230,7 +230,7 @@ parentPort.on("message", (job) => {
 `;
 
 type ParseResult = { ok: true; page: ExtractedPage } | { ok: false; code: "too_deep" | "timeout" | "crashed" | "error"; error: string };
-type ParseJob = { html: string; url: string; resolve: (r: ParseResult) => void };
+type ParseJob = { html: string; url: string; signal?: AbortSignal; resolve: (r: ParseResult) => void };
 
 let workerInit: { jsdom: string; limits: Record<string, number> } | null = null;
 const initData = () =>
@@ -263,7 +263,15 @@ function spawnWorker(): Worker {
 }
 
 function pump(): void {
-  while (queue.length && (idle.length || live < PARSE_POOL_MAX)) runJob(idle.pop() ?? spawnWorker(), queue.shift()!);
+  while (queue.length && (idle.length || live < PARSE_POOL_MAX)) {
+    const job = queue.shift()!;
+    // 排队时调用方已经放弃（整次时限到了、运行停了）：不占 worker
+    if (job.signal?.aborted) {
+      job.resolve({ ok: false, code: "timeout", error: "aborted" });
+      continue;
+    }
+    runJob(idle.pop() ?? spawnWorker(), job);
+  }
 }
 
 function runJob(w: Worker, job: ParseJob): void {
@@ -292,36 +300,83 @@ function runJob(w: Worker, job: ParseJob): void {
   w.postMessage({ html: job.html, url: job.url });
 }
 
-/** 去掉 <script> / <style> 块（正文用不到，也是大页面的大头），再截到 PARSE_CHARS_MAX */
+/**
+ * 去掉 <script> / <style> 块（正文用不到，也是大页面的大头），结果截到 PARSE_CHARS_MAX。
+ * 线性：找开始标签与对应的结束标签都只往前扫（不用回溯的正则——未闭合的 <script> 曾让正则二次方、卡住主线程）；
+ * 找不到结束标签时丢掉后面全部（浏览器同样把它们当成脚本内容）。
+ */
 export function slimHtml(html: string): string {
-  return html
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, "")
-    .replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, "")
-    .slice(0, PARSE_CHARS_MAX);
+  // i18n-ignore：结构——HTML 标签名（与语言无关）；没命中就是没有脚本 / 样式块，原样保留
+  const open = /<(script|style)\b/gi;
+  const out: string[] = [];
+  let size = 0;
+  let from = 0;
+  while (size < PARSE_CHARS_MAX) {
+    open.lastIndex = from;
+    const m = open.exec(html);
+    const end = m ? m.index : html.length;
+    const piece = html.slice(from, Math.min(end, from + PARSE_CHARS_MAX - size));
+    out.push(piece);
+    size += piece.length;
+    if (!m) break;
+    const close = new RegExp(`</${m[1]}\\s*>`, "gi");
+    close.lastIndex = m.index + m[0].length;
+    const c = close.exec(html);
+    if (!c) break;
+    from = c.index + c[0].length;
+  }
+  return out.join("");
 }
 
 // 不计入嵌套深度的标签：空元素与可省略结束标签的元素（浏览器会自动闭合，不闭合也不算加深）
-const NO_DEPTH = new Set("area base br col embed hr img input link meta source track wbr p li dt dd option optgroup tr td th thead tbody tfoot colgroup rt rp html head body".split(" "));
+const NO_DEPTH = new Set(
+  "area base br col embed hr img input link meta param source track wbr frame keygen p li dt dd option optgroup tr td th thead tbody tfoot colgroup rt rp html head body".split(" "),
+);
 
-/** 解析前粗算标签的最大嵌套深度（线性扫一遍，不建 DOM）：恶意的深嵌套页面在这里就拦下，不用等 jsdom 慢慢建树 */
+/** 去掉 <!-- … -->（线性；没有结束的注释丢掉后面全部） */
+function stripComments(html: string): string {
+  const out: string[] = [];
+  let from = 0;
+  while (true) {
+    const a = html.indexOf("<!--", from);
+    if (a < 0) {
+      out.push(html.slice(from));
+      break;
+    }
+    out.push(html.slice(from, a));
+    const b = html.indexOf("-->", a + 4);
+    if (b < 0) break;
+    from = b + 3;
+  }
+  return out.join("");
+}
+
+/**
+ * 解析前粗算标签的最大嵌套深度（线性扫一遍，不建 DOM）：恶意的深嵌套页面在这里就拦下，不用等 jsdom 慢慢建树。
+ * 简单标签栈：只有结束标签与栈顶同名时才出栈（对不上的结束标签不减深度，防止用一串假的结束标签压低计数）。
+ */
 export function nestingDepth(html: string): number {
-  let depth = 0;
+  const stack: string[] = [];
   let max = 0;
-  for (const m of html.matchAll(/<(\/?)([a-zA-Z][\w-]*)[^<>]*?(\/?)>/g)) {
+  for (const m of stripComments(html).matchAll(/<(\/?)([a-zA-Z][\w-]*)[^<>]*?(\/?)>/g)) {
     const tag = m[2]!.toLowerCase();
     if (NO_DEPTH.has(tag) || m[3]) continue;
-    if (m[1]) depth = Math.max(0, depth - 1);
-    else if ((max = Math.max(max, ++depth)) > DEPTH_MAX) break;
+    if (m[1]) {
+      if (stack[stack.length - 1] === tag) stack.pop();
+    } else {
+      stack.push(tag);
+      if ((max = Math.max(max, stack.length)) > DEPTH_MAX) break;
+    }
   }
   return max;
 }
 
 /** 一页 HTML → 标题、描述、可见正文、链接（在 worker 线程里解析；pageUrl 用来把相对链接补成绝对地址） */
-export function extractPage(html: string, pageUrl: string): Promise<ParseResult> {
+export function extractPage(html: string, pageUrl: string, signal?: AbortSignal): Promise<ParseResult> {
   const slim = slimHtml(html);
   if (nestingDepth(slim) > DEPTH_MAX) return Promise.resolve({ ok: false, code: "too_deep", error: "too deep" });
   return new Promise((resolve) => {
-    queue.push({ html: slim, url: pageUrl, resolve });
+    queue.push({ html: slim, url: pageUrl, ...(signal ? { signal } : {}), resolve });
     pump();
   });
 }
@@ -363,23 +418,41 @@ async function readCapped(res: Response, max: number): Promise<Buffer> {
   return Buffer.concat(chunks).subarray(0, max);
 }
 
-/** 按 Content-Encoding 解压，解压后最多 max 字节（读到上限被截断的压缩流也解出已有部分）；不认得的编码、解压后超过上限返回 null */
-export function decompress(bytes: Buffer, encoding: string, max: number): Buffer | null {
+/**
+ * 按 Content-Encoding 流式解压，解压出 max 字节就截断停下（与不压缩时读到上限截断一致；压缩炸弹也只解到上限）；
+ * 读到上限被截断的压缩流解出已有部分。不认得的编码、一个字节也解不出时返回 null。
+ */
+export function decompress(bytes: Buffer, encoding: string, max: number): Promise<Buffer | null> {
   const enc = encoding.trim().toLowerCase();
-  if (!enc || enc === "identity") return bytes.subarray(0, max);
-  const opts = { maxOutputLength: max, finishFlush: zlibConstants.Z_SYNC_FLUSH };
-  // 解不开、或解压后超过上限（maxOutputLength 抛 RangeError）：返回 null，由调用方给明确的错误
-  const tryRun = (fn: () => Buffer): Buffer | null => {
-    try {
-      return fn();
-    } catch {
-      return null;
-    }
-  };
-  if (enc === "gzip" || enc === "x-gzip") return tryRun(() => gunzipSync(bytes, opts));
-  if (enc === "deflate") return tryRun(() => inflateSync(bytes, opts));
-  if (enc === "br") return tryRun(() => brotliDecompressSync(bytes, { maxOutputLength: max, finishFlush: zlibConstants.BROTLI_OPERATION_FLUSH }));
-  return null;
+  if (!enc || enc === "identity") return Promise.resolve(bytes.subarray(0, max));
+  const z =
+    enc === "gzip" || enc === "x-gzip"
+      ? createGunzip({ finishFlush: zlibConstants.Z_SYNC_FLUSH })
+      : enc === "deflate"
+        ? createInflate({ finishFlush: zlibConstants.Z_SYNC_FLUSH })
+        : enc === "br"
+          ? createBrotliDecompress({ finishFlush: zlibConstants.BROTLI_OPERATION_FLUSH })
+          : null;
+  if (!z) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let settled = false;
+    const done = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      z.destroy();
+      resolve(ok || size ? Buffer.concat(chunks).subarray(0, max) : null);
+    };
+    z.on("data", (c: Buffer) => {
+      chunks.push(c);
+      size += c.length;
+      if (size >= max) done(true);
+    });
+    z.on("end", () => done(true));
+    z.on("error", () => done(false));
+    z.end(bytes);
+  });
 }
 
 // ── 限流与观测 ──────────────────────────────────────────────────────
@@ -406,7 +479,7 @@ async function searchWith(url: string, parse: (html: string) => WebSearchResult[
       await res.body?.cancel().catch(() => undefined);
       return { answered: false, results: [] };
     }
-    const raw = decompress(await readCapped(res, SEARCH_BYTES_MAX), res.headers.get("content-encoding") ?? "", SEARCH_BYTES_MAX);
+    const raw = await decompress(await readCapped(res, SEARCH_BYTES_MAX), res.headers.get("content-encoding") ?? "", SEARCH_BYTES_MAX);
     if (!raw) return { answered: false, results: [] };
     return { answered: true, results: parse(decode(raw, res.headers.get("content-type") ?? "")) };
   } catch {
@@ -522,13 +595,13 @@ async function fetchHops(state: { cur: string }, workspaceId: string, signal: Ab
       return { ok: false, url: state.cur, status: res.status, contentType: type, code: "not_html", error: `这个地址返回的是 ${type}，不是网页：web_fetch 只读 HTML 与纯文本页面，PDF、图片、表格等文件读不了。请用户把要用的内容作为附件上传。` };
     }
     const encoding = res.headers.get("content-encoding") ?? "";
-    const raw = decompress(await readCapped(res, PAGE_BYTES_MAX), encoding, PAGE_BYTES_MAX);
+    const raw = await decompress(await readCapped(res, PAGE_BYTES_MAX), encoding, PAGE_BYTES_MAX);
     // i18n-ignore：给模型看的失败说明
-    if (!raw) return { ok: false, url: state.cur, status: res.status, code: "bad_encoding", error: `网页用了解不开的压缩方式（${encoding}）或解压后太大，没读到内容。告诉用户这个地址读不了，请他贴出要用的内容。` };
+    if (!raw) return { ok: false, url: state.cur, status: res.status, code: "bad_encoding", error: `网页用了解不开的压缩方式（${encoding}）或压缩数据损坏，没读到内容。告诉用户这个地址读不了，请他贴出要用的内容。` };
     const body = decode(raw, res.headers.get("content-type") ?? "");
     let page: ExtractedPage;
     if (html) {
-      const r = await extractPage(body, state.cur);
+      const r = await extractPage(body, state.cur, signal);
       if (!r.ok) {
         log.info("web_fetch", { workspaceId, status: res.status, parse: r.code });
         return {
@@ -568,11 +641,13 @@ function urlKey(raw: string): string | null {
   }
 }
 
-/** 这次运行里「出现过」的网址：web_search 结果、web_fetch 读到的页面与它的 links（按运行的工具上下文记，运行结束随之释放） */
-const seenUrls = new WeakMap<ToolContext, Set<string>>();
+/**
+ * 记下这次运行里「出现过」的网址（web_search 结果、web_fetch 读到的页面与它的 links）：挂在 tc.webUrls 上。
+ * 工具 execute 拿到的是 withLane 代理（server/engine/durable/tools.ts），以 tc 为键的 WeakMap 对不上；字段写到代理上会落到原对象，
+ * 编译时登记的 forced / approvalNotices 读原对象也看得到。
+ */
 const remember = (tc: ToolContext, urls: Iterable<string>) => {
-  let s = seenUrls.get(tc);
-  if (!s) seenUrls.set(tc, (s = new Set()));
+  const s = (tc.webUrls ??= new Set());
   for (const u of urls) {
     const k = urlKey(u);
     if (k) s.add(k);
@@ -586,7 +661,7 @@ const URL_IN_TEXT = /https?:\/\/[^\s<>"'`）」』】、。，]+/g;
 export function urlAllowed(tc: ToolContext, url: string): boolean {
   const k = urlKey(url);
   if (!k) return false;
-  if (seenUrls.get(tc)?.has(k)) return true;
+  if (tc.webUrls?.has(k)) return true;
   for (const m of (tc.userText ?? "").match(URL_IN_TEXT) ?? []) if (urlKey(m.replace(/[.,;:!?)\]]+$/, "")) === k) return true;
   return false;
 }

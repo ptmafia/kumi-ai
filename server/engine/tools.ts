@@ -341,6 +341,8 @@ export type ToolContext = {
   messageBlocks?: boolean;
   /** 这次运行里会带回外部内容的工具名（编译时登记：HTTP 自定义工具；mcp_ / int_ 开头与沙箱工具按名字认） */
   externalTools?: Set<string>;
+  /** 联网调研里这次运行出现过的网址（server/engine/web-tools.ts：web_search 结果、web_fetch 的页面与 links；读过外部内容后 web_fetch 只放行这些与用户消息里的） */
+  webUrls?: Set<string>;
   /** 当前 Agent 嵌套深度，根 Agent 为 0（Task 9 起真正被 call_agent 使用）。 */
   depth: number;
   /** 调用链上的 agentId 列表，根在前、当前 agent 在最后（Task 9 起真正被 call_agent

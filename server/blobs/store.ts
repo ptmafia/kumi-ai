@@ -57,17 +57,13 @@ export function _setBlobDriverForTests(d: BlobDriver | null): void {
 }
 
 /**
- * 本进程最近确认写进存储的键（键 → 时间）：同样的内容几分钟内再存一次（例如事务外先存好、锁内又按同样内容存）直接返回，
- * 不再碰存储，锁里就不会有对象存储的往返。安全：回收只删最后写入超过 7 天的，而 putBlob 保证最后写入不超过 1 天；
- * 本进程删除时一并忘掉（别的节点删除也只会删超过宽限期的）。
+ * 本进程最近确认写进存储的键（键 → 时间）。只有调用方传 trustRecent 时才用：同样的内容刚在事务外存过、锁内又按同样内容存
+ * （资产更新、本体发布），直接返回，锁里不碰存储。其余写入（上传、导入转存等）照常查存储——别的节点可能已经删掉了它
+ * （releaseBlob 立即删、没有宽限期），不能只凭本进程的记忆就当它还在。本进程删除时一并忘掉。
  */
 const recent = new Map<string, number>();
 const RECENT_MS = 10 * 60_000;
 const RECENT_MAX = 5000;
-/** 测试用：忘掉「刚写过」（模拟过了很久：测试直接把存储里的时间改旧时用） */
-export function _forgetRecentPutsForTests(): void {
-  recent.clear();
-}
 const noteRecent = (key: string) => {
   recent.delete(key);
   recent.set(key, Date.now());
@@ -80,12 +76,12 @@ const keyOf = (ws: string, sha: string) => {
 };
 
 /** 存一份内容（字节或 UTF-8 文本），返回 sha 与字节数；同内容只存一份 */
-export async function putBlob(ws: string, data: Uint8Array | string): Promise<BlobRef> {
+export async function putBlob(ws: string, data: Uint8Array | string, o: { trustRecent?: boolean } = {}): Promise<BlobRef> {
   const bytes = typeof data === "string" ? Buffer.from(data, "utf8") : Buffer.from(data.buffer, data.byteOffset, data.byteLength);
   const sha = createHash("sha256").update(bytes).digest("hex");
   const key = keyOf(ws, sha);
   const seen = recent.get(key);
-  if (seen && Date.now() - seen < RECENT_MS) return { sha, size: bytes.byteLength };
+  if (o.trustRecent && seen && Date.now() - seen < RECENT_MS) return { sha, size: bytes.byteLength };
   const d = await blobDriver();
   const st = await d.stat(key);
   if (!st) await d.put(key, bytes);

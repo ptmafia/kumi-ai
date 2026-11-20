@@ -2,7 +2,8 @@
  * 超阈值载荷转存（server/blobs/payload.ts，Task 3B ④ 评审修复）：
  * - 引用恒能被认出（摘要限长：20 个 250 字的顶层字符串、很多短键都不会把引用撑过上限）；
  * - 对象存储写失败、写入超时：这一条照旧整条存库，不报错；
- * - 会话提交被转存时，「结果不明」（落库后连接断开）按库里的引用核对，认作成功；重开从库回放内容一致。
+ * - 会话提交被转存时，「结果不明」（落库后连接断开）按库里的引用核对，认作成功；重开从库回放内容一致；
+ * - 「本进程刚写过」只在锁内重存（trustRecent）时用：别的节点已经删掉的内容（releaseBlob 立即删），普通写入会真正写回。
  * TEST_DB 选 sqlite / pg。
  */
 process.env.BLOB_OFFLOAD_TIMEOUT_MS = "1500";
@@ -15,7 +16,7 @@ after(async () => {
   await teardownTestDb();
 });
 const { offloadPayload, isPayloadRef, payloadSha, PAYLOAD_LIMIT } = await import("../server/blobs/payload.ts");
-const { getBlobText, blobDriver, _setBlobDriverForTests } = await import("../server/blobs/store.ts");
+const { getBlobText, blobDriver, _setBlobDriverForTests, putBlob, hasBlob } = await import("../server/blobs/store.ts");
 const { DurableDbStorage } = await import("../server/engine/durable/storage.ts");
 const RC = await import("../server/engine/durable/replay-cache.ts");
 const { id } = await import("../server/store");
@@ -92,4 +93,19 @@ test("会话提交被转存：结果不明时按库里的引用核对、认作�
   assert.equal(((await b.conversation(1 as never, cc)) as any)?.note, filler, "冷回放取回原文");
   assert.ok(await b.conversation(2 as never, cc));
   await b.close(cc);
+});
+
+test("别的节点删掉（releaseBlob 立即删）后同内容再存：普通写入真正写回，不靠本进程「刚写过」", async () => {
+  const content = "导入转存的上传文件-" + Date.now();
+  const ref = await putBlob(ws, content);
+  // 模拟另一个节点上的 releaseBlob：直接删存储，本进程的「刚写过」记忆还在
+  await (await blobDriver()).delete(`${ws}/${ref.sha}`);
+  assert.equal(await hasBlob(ws, ref.sha), false);
+  await putBlob(ws, content);
+  assert.equal(await hasBlob(ws, ref.sha), true, "普通写入照常查存储、写回");
+  // 本节点的 releaseBlob 删除后同样写得回
+  const { releaseBlob } = await import("../server/engine/retention.ts");
+  assert.equal(await releaseBlob(ws, ref.sha), true);
+  await putBlob(ws, content);
+  assert.equal(await hasBlob(ws, ref.sha), true);
 });

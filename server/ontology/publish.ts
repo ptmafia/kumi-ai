@@ -547,6 +547,9 @@ function assertCanPublish(l: Loaded) {
 
 type LockedOpts = { expectedDraftHash?: string; kind: PublishKind; draft?: OntologyDef; fromV?: number; keepDraft?: OntologyDef; expectV?: number; platforms?: string[]; /** 认证记谁（自动应用里有人确认过时，T 可信与可控） */ certifyBy?: string; /** 事务外面算好的试算（kind = publish） */ trial?: Trial; /** 发布时间（事务外预存与锁内用同一个，算出的定义才一样） */ at?: number };
 
+/** 发布时间：调用方定的时间，但不早于上一版（v 递增时 publishedAt 不倒序）。预存与锁内同一算法；上一版在两者之间变了只是走锁内重存的退路 */
+const publishTime = (o: LockedOpts, data: OntologyAssetData) => Math.max(o.at ?? now(), (Number(data.publishedAt) || 0) + 1);
+
 /** 发布要写的两份定义（发布版本 = 已发布定义；新草稿）。锁内与事务外预存共用，保证同样的输入得到同样的内容 */
 function publishTexts(ctx: Context, l: Loaded, data: OntologyAssetData, checked: OntologyDef, o: LockedOpts, t: number) {
   const human = !!o.certifyBy || ((o.kind === "publish" || o.kind === "rollback") && !!ctx.userId && !ctx.system);
@@ -567,7 +570,7 @@ async function prestorePublish(ctx: Context, id: string, o: LockedOpts & { at: n
     const data = ontologyData(l.a);
     const { check, next: checked } = await runChecks(ctx, l, o.kind, o.trial);
     if (!check.ok) return;
-    const { publishedDef, draft } = publishTexts(ctx, l, data, checked, o, o.at);
+    const { publishedDef, draft } = publishTexts(ctx, l, data, checked, o, publishTime(o, data));
     await putBlob(ctx.workspaceId, JSON.stringify(publishedDef));
     await putBlob(ctx.workspaceId, JSON.stringify(draft));
   } catch {
@@ -592,7 +595,7 @@ async function publishLocked(ctx: Context, id: string, o: LockedOpts) {
   const { check, next: checked } = await runChecks(ctx, l, o.kind, o.trial);
   if (!check.ok) fail(409, "还不能发布：有 {n} 个问题要先解决", { n: check.problems.length }, { code: "publish_blocked", details: { problems: check.problems, warnings: check.warnings } });
   const v = check.v;
-  const t = o.at ?? now();
+  const t = publishTime(o, data);
   // 认证（T 可信与可控）：人发布 / 回滚时口径新增或变了的指标记发布人；默认本体、自动应用不记；没变的沿用上一版
   // certifyBy：系统身份发布、但有人在确认卡上确认过（自动应用 approved）时，按那个人记
   // 草稿 = 发布的定义（带槽位、版本）+ 原草稿的构建元数据；草稿哈希与已发布哈希相同 → 没有未发布的改动
@@ -607,7 +610,7 @@ async function publishLocked(ctx: Context, id: string, o: LockedOpts) {
     ontologyId: id,
     v,
     // 定义存进对象存储，库里留 sha（迁移 1758000080900）；事务外已预存过（prestorePublish），这里命中「刚写过」不碰存储
-    ...(await putBlob(ctx.workspaceId, JSON.stringify(publishedDef)).then((r) => ({ definitionSha: r.sha, definitionSize: r.size }))),
+    ...(await putBlob(ctx.workspaceId, JSON.stringify(publishedDef), { trustRecent: true }).then((r) => ({ definitionSha: r.sha, definitionSize: r.size }))),
     definitionHash: hash,
     changes: JSON.stringify(check.plan.changes),
     metricVersions: JSON.stringify(metricVersions),
@@ -623,7 +626,7 @@ async function publishLocked(ctx: Context, id: string, o: LockedOpts) {
     : o.kind === "default"
       ? { settings: { ...data.settings, defaultBasis: { state: "default" as const, platforms: o.platforms ?? [], at: t, v } } }
       : {};
-  const asset = await writeOntology(ctx, l.a, { draft, draftHash: definitionHash(draft), published: publishedDef, publishedHash: hash, v, publishedAt: t, ...settings }, "edit");
+  const asset = await writeOntology(ctx, l.a, { draft, draftHash: definitionHash(draft), published: publishedDef, publishedHash: hash, v, publishedAt: t, ...settings }, "edit", { trustRecent: true });
   const input: PublishCheckInput & { v: number } = { ctx, ontology: { id, name: l.a.name, layer: l.layer, slug: l.slug }, published: l.published, next: publishedDef, changes: check.plan.changes, core: l.core?.def ?? null, kind: o.kind, v };
   for (const fn of afterPublish) await fn(input);
   const bumped = Object.fromEntries(Object.entries(check.plan.metricVersions).filter(([, x]) => x.from !== null && x.from !== x.to).map(([k, x]) => [k, `${x.from} → ${x.to}`]));

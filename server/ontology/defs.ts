@@ -352,8 +352,8 @@ export async function lockOntology(ctx: Context, id: string): Promise<void> {
 }
 
 /** 写回资产（明细 + 列表摘要）；data 带 description，资产的描述列不被清掉 */
-export async function writeOntology(ctx: Context, a: LoadedAsset, next: Partial<OntologyAssetData>, need: Level = "edit"): Promise<LoadedAsset> {
-  return updateAsset(ctx, a.id, { data: { ...ontologyData(a), description: a.description ?? "", ...next } }, { need });
+export async function writeOntology(ctx: Context, a: LoadedAsset, next: Partial<OntologyAssetData>, need: Level = "edit", o: { trustRecent?: boolean } = {}): Promise<LoadedAsset> {
+  return updateAsset(ctx, a.id, { data: { ...ontologyData(a), description: a.description ?? "", ...next } }, { need, ...o });
 }
 
 export function assertDraftHash(data: OntologyAssetData, expected: string | undefined) {

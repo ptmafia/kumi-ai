@@ -122,7 +122,8 @@ const CONFIG_BLOB_FIELD: Partial<Record<AssetKind, { key: string; json: boolean 
 /** HTML 资产在库里留的可搜索文字（正文转文字后截到这么多字） */
 const PAGE_SEARCH_TEXT_MAX = 32_000;
 
-async function offloadDetail(workspaceId: string, kind: AssetKind, detail: Record<string, unknown> | null): Promise<Record<string, unknown> | null> {
+/** trustRecent：锁内重存（事务外刚存过同样内容），见 server/blobs/store.ts */
+async function offloadDetail(workspaceId: string, kind: AssetKind, detail: Record<string, unknown> | null, put: { trustRecent?: boolean } = {}): Promise<Record<string, unknown> | null> {
   if (!detail) return detail;
   const out = { ...detail };
   for (const { col, nullable } of BLOB_FIELDS[kind] ?? []) {
@@ -133,7 +134,7 @@ async function offloadDetail(workspaceId: string, kind: AssetKind, detail: Recor
       out[`${col}Size`] = null;
       continue;
     }
-    const ref = await putBlob(workspaceId, String(v ?? ""));
+    const ref = await putBlob(workspaceId, String(v ?? ""), put);
     out[`${col}Sha`] = ref.sha;
     out[`${col}Size`] = ref.size;
   }
@@ -145,7 +146,7 @@ async function offloadDetail(workspaceId: string, kind: AssetKind, detail: Recor
   if (cf && typeof out.config === "string") {
     const cfg = (safeParse(out.config) || {}) as Record<string, unknown>;
     if (cfg[cf.key] !== undefined) {
-      const ref = await putBlob(workspaceId, cf.json ? JSON.stringify(cfg[cf.key]) : String(cfg[cf.key] ?? ""));
+      const ref = await putBlob(workspaceId, cf.json ? JSON.stringify(cfg[cf.key]) : String(cfg[cf.key] ?? ""), put);
       delete cfg[cf.key];
       out.config = JSON.stringify({ ...cfg, [`${cf.key}Sha`]: ref.sha, [`${cf.key}Size`]: ref.size });
     }
@@ -379,22 +380,28 @@ export async function updateAsset(
   ctx: Context,
   id: string,
   patch: { name?: string; data?: any; secret?: string; kind?: AssetKind },
-  o: { touch?: boolean; need?: Level } = {},
+  o: { touch?: boolean; need?: Level; /** 调用方已在事务外存过这些内容（本体发布），预存也按「刚写过」处理 */ trustRecent?: boolean } = {},
 ): Promise<LoadedAsset> {
-  // 对象存储的写入放在事务（行锁）外面先做：正文按内容寻址、写入幂等，先存不会错；锁内类型 / 旧内容变了再按锁内的重算
+  // 对象存储的写入放在事务（行锁）外面先做：正文按内容寻址、写入幂等，先存不会错；锁内类型 / 旧内容变了再按锁内的重算。
+  // 先做与锁内同样的权限检查（看得到、能改、不是平台托管），过不了就不预存（不留没人引用的内容），锁内照常报错
   let pre: { kind: AssetKind; detail: Record<string, unknown> | null } | null = null;
   let preSnap: { text: string; cols: Awaited<ReturnType<typeof storeSnapshot>> } | null = null;
+  const put = { trustRecent: !!o.trustRecent };
   if (patch.data !== undefined) {
-    const row = await rowOf(ctx, id);
-    if (row) {
-      const kind = patch.kind ?? (row.kind as AssetKind);
-      pre = { kind, detail: await offloadDetail(ctx.workspaceId, kind, encodeDetail(kind, withWorkspace(ctx, kind, patch.data))) };
-      if (VERSIONED_KINDS.has(row.kind as AssetKind)) {
-        const before = await getAsset(ctx, id, { need: o.need ?? "edit" }).catch(() => null);
-        if (before) {
-          const text = snapshotJson(before);
-          preSnap = { text, cols: await storeSnapshot(ctx.workspaceId, text) };
-        }
+    const before = await getAsset(ctx, id, { need: o.need ?? "edit", withData: false }).catch(() => null);
+    let allowed = !!before;
+    try {
+      if (before) assertNotPlatformManaged(ctx, before);
+    } catch {
+      allowed = false;
+    }
+    if (before && allowed) {
+      const kind = patch.kind ?? before.kind;
+      pre = { kind, detail: await offloadDetail(ctx.workspaceId, kind, encodeDetail(kind, withWorkspace(ctx, kind, patch.data)), put) };
+      const full = VERSIONED_KINDS.has(before.kind) ? await getAsset(ctx, id, { need: o.need ?? "edit" }).catch(() => null) : null;
+      if (full) {
+        const text = snapshotJson(full);
+        preSnap = { text, cols: await storeSnapshot(ctx.workspaceId, text, put) };
       }
     }
   }
@@ -412,7 +419,7 @@ export async function updateAsset(
       // 文件正文：新出现的 sha 必须是这个资产已有的版本，或写入者自己存过的（产品稳定性审查 C1）
       if (kind === "file") await assertBlobWritable(ctx, patch.data, old.id, old.kind === "file" ? old.data?.sha : undefined);
       if (VERSIONED_KINDS.has(old.kind)) fields.version = (await archive(ctx, old, preSnap)) as number;
-      const detail = pre && pre.kind === kind ? pre.detail : await offloadDetail(ctx.workspaceId, kind, encodeDetail(kind, withWorkspace(ctx, kind, patch.data)));
+      const detail = pre && pre.kind === kind ? pre.detail : await offloadDetail(ctx.workspaceId, kind, encodeDetail(kind, withWorkspace(ctx, kind, patch.data)), { trustRecent: true });
       if (kind !== old.kind) {
         // page ↔ file：换明细表
         if (old.locatorId && detailRepo(old.kind)) await detailRepo(old.kind)!.delete({ id: old.locatorId });
@@ -452,7 +459,7 @@ async function archive(ctx: Context, old: LoadedAsset, pre: { text: string; cols
     name: old.name,
     ...(await (async () => {
       const text = snapshotJson(old);
-      return pre && pre.text === text ? pre.cols : storeSnapshot(ctx.workspaceId, text);
+      return pre && pre.text === text ? pre.cols : storeSnapshot(ctx.workspaceId, text, { trustRecent: true });
     })()),
     createdAt: now(),
     createdBy: ctx.userId || "api-key",
@@ -462,8 +469,8 @@ async function archive(ctx: Context, old: LoadedAsset, pre: { text: string; cols
 }
 
 /** 版本快照存进对象存储（迁移 1758000080800）：返回明细列（sha、大小、快照里出现的 sha） */
-export async function storeSnapshot(workspaceId: string, snapshot: string): Promise<{ snapshotSha: string; snapshotSize: number; refs: string }> {
-  const ref = await putBlob(workspaceId, snapshot);
+export async function storeSnapshot(workspaceId: string, snapshot: string, put: { trustRecent?: boolean } = {}): Promise<{ snapshotSha: string; snapshotSize: number; refs: string }> {
+  const ref = await putBlob(workspaceId, snapshot, put);
   return { snapshotSha: ref.sha, snapshotSize: ref.size, refs: [...new Set(snapshot.match(/[a-f0-9]{64}/g) ?? [])].join(" ") };
 }
 

@@ -174,7 +174,7 @@ async function draftsOf(owners: AssetRow[]): Promise<Map<string, DraftInfo>> {
   const fm = ids("form");
   if (fm.length) for (const r of await repo(Forms).find({ where: { id: In(fm) }, select: { id: true, workspaceId: true, draftSha: true, publishedVersion: true } })) out.set(r.id, { draft: await text(r.workspaceId, r.draftSha), published: r.publishedVersion != null });
   const pl = ids("plan");
-  if (pl.length) for (const r of await repo(Plans).find({ where: { id: In(pl) }, select: { id: true, draft: true } })) out.set(r.id, { draft: r.draft, published: false });
+  if (pl.length) for (const r of await repo(Plans).find({ where: { id: In(pl) }, select: { id: true, workspaceId: true, draftSha: true } })) out.set(r.id, { draft: await text(r.workspaceId, r.draftSha), published: false });
   return out;
 }
 

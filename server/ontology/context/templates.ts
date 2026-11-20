@@ -208,6 +208,31 @@ export const CONTEXT_TEMPLATES: ContextTemplate[] = [
     relates: [{ property: "product", type: "product" }],
   },
   {
+    // 企划的前提信息「存回本体」（设计 2026-11-19 §5.4-7）：画像、竞品、渠道、转化目标、数据洞察记成这一类，成为别的企划与 Agent 的上下文
+    id: "market_insight",
+    name: "market_insight",
+    title: msg("市场与受众洞察"),
+    description: msg("用户画像、竞品、流量渠道、转化目标与数据洞察：谁会来、他们拿什么比、从哪来、要他们做什么、数据说明了什么。多来自企划的前提信息。"),
+    usage: msg("做企划、写文案与落地页、解读投放与页面数据时，对照这些画像、竞品、渠道与转化目标；引用时写来源。"),
+    synonyms: ["市场洞察", "受众洞察", "用户画像", "market insight", "audience insight", "市場インサイト", "ペルソナ"],
+    kind: "fact",
+    titleProperty: "insight",
+    properties: (tx) => [
+      prop(tx, "insight", "text", msg("洞察"), msg("一句话的结论，例如「久站的销售在傍晚最在意脚痛」。"), { required: true }),
+      prop(tx, "aspect", "single_select", msg("方面"), msg("属于哪一方面。"), {
+        options: [
+          { value: "persona", label: tx(msg("用户画像")) },
+          { value: "competitor", label: tx(msg("竞品")) },
+          { value: "channel", label: tx(msg("流量渠道")) },
+          { value: "goal", label: tx(msg("转化目标")) },
+          { value: "data", label: tx(msg("数据洞察")) },
+        ],
+      }),
+      prop(tx, "subject", "text", msg("对象"), msg("说的是谁或什么：画像名、竞品名、渠道名。")),
+      prop(tx, "detail", "long_text", msg("详情"), msg("完整内容与出处。")),
+    ],
+  },
+  {
     id: "decision_log",
     name: "decision_log",
     title: msg("决策记录"),

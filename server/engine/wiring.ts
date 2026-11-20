@@ -512,6 +512,8 @@ async function startRun(
       build = idle;
     }
     resolved = { ...resolved, data: withBuildFlags(resolved.data, activeBuild(build)?.kind, ctx.role) };
+    // 企划搭建：按目标企划挂类型技能与品味技能（server/plans/skills.ts）
+    resolved = { ...resolved, data: await (await import("../plans/skills.ts")).withPlanSkills(ctx, resolved.data, activeBuild(build)) };
   }
   // 自动规则建的会话（本体 P1 N6，无人值守）：轮数取 min(Agent, 20)、超时取 min(Agent, 10 分钟)
   const agent = (session as { kind?: string }).kind === "automation" ? automationCapped(resolved) : resolved;
@@ -747,7 +749,8 @@ async function refreshKumiAgent(ctx: Context, session: { id: string; agentId: st
   if (!isKumi(fresh)) return agent;
   if (ctx.apiKeyId && !ctx.agentScope?.includes(fresh.id)) throw new Error("这个 API Key 没有勾选 Kumi");
   const build = await readSessionBuild(ctx.workspaceId, session.id);
-  const out = { ...fresh, data: withBuildFlags(await resolveKumiConfig(ctx, fresh, { ensureDefaultOntology: true }), activeBuild(build)?.kind, ctx.role) };
+  const cfg = withBuildFlags(await resolveKumiConfig(ctx, fresh, { ensureDefaultOntology: true }), activeBuild(build)?.kind, ctx.role);
+  const out = { ...fresh, data: await (await import("../plans/skills.ts")).withPlanSkills(ctx, cfg, activeBuild(build)) };
   return session.kind === "automation" ? automationCapped(out) : out;
 }
 

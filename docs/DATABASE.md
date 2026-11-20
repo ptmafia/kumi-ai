@@ -122,6 +122,7 @@ esbuild 打包，glob 在打包后找不到迁移文件）。`synchronize` 在�
 - `1758000081100-SessionUploads`：会话附件与首页附件进库——新表 `session_uploads`（替代 `DATA_DIR/uploads/` 下的目录、`index.json` 与文件锁，字节在对象存储）。技能包文件同时改存对象存储（配置里每个文件带 `sha`，不再写 `DATA_DIR/skills/`）。可重复执行。
 - `1758000081200-LegacyFilesToBlobs`：把已有的旧文件搬进对象存储——技能配置里缺 `sha` 的文件从 `DATA_DIR/skills/<工作空间>/<技能资产 id>/` 读出、存进对象存储并回填 `sha`；`DATA_DIR/uploads/` 下各会话与 `.pending/<用户>/` 的 `index.json` 记录导入 `session_uploads`（字节存进对象存储）。读不到的文件跳过并记日志，会话已经不在的附件不导入；已有 `sha` / 已在表里的不再处理，可重复执行；旧目录不删，确认无误后可手动清掉。**升级时这条迁移必须在挂着旧 `DATA_DIR` 的环境里跑**（它只读执行迁移那个节点的磁盘）；日志里「读不到跳过」不为 0 时，在挂着旧目录的节点上手动调用 `moveLegacyFiles` 重跑。
 - `1758000081300-LandingPageSeo`：落地页 SEO 与分享——`landing_page_versions` 加 `settings`（快照 JSON，下一个迁移搬走）与 `icon32Sha` / `icon180Sha`；已有页面 `settings.seo.title` 补成页面名称（有标题的不改）。可重复执行。
+- `1758000081500-PlanContent`：企划草稿搬进对象存储（`plans.draft` → `draftSha` + `draftSize`，核对每个 sha 都在存储里才删旧列）；删掉 `plan_versions`（不做「存为版本」，修订在 `module_revisions`）；新表 `plan_candidates`（每份企划每一幕最多一份待采用候选：`contentSha` 正文、`baseRev`、`baseKey`、`hash`、`inputDigest`、`label`、`trigger`、`prompt`、`sessionId`、`createdBy`、`createdAt`；主键 `(planId, act)`，索引 `idx_plan_candidates_ws`）。可重复执行。
 - `1758000081400-LandingPageSeoBlobs`：版本的 SEO 快照搬进对象存储（`settings` → `settingsSha` + `settingsSize`，搬完删旧列）；发布过但没有快照的版本按页面现在的设置补一份（老页面不会一律显示「有没发布的修改」）。可重复执行。
 
 **评估**
@@ -433,8 +434,8 @@ npm run test:all  # 依次跑完上面两条
 | `landing_page_components` | 落地页引用了哪些组件（保存草稿与发布后按源里的库组件壳重算；Kumi 表单组件引用的表单也记） | `(pageId, componentId)` | `idx_landing_page_components_component` |
 | `lp_components` | 组件资产的明细：`htmlSha`、`cssSha`、`jsSha`（+ 各自 `…Size`；代码在对象存储，资产层读写时透明换算）、`settingsSchema`、`defaultSettings`（JSON）、`thumbnail`；改动经资产版本（`asset_versions`） | `id` | — |
 | `module_media` | 资产 → 图片的引用（落地页 / 表单 / 企划 / 设计规范用到的图片资产；保存草稿、AI 改动、存版本时按源重算，`server/images/service.ts`）：`ownerAssetId`、`sha256`（正文在文件存储，保留期回收时算作引用；托管页按它出 `img/*`）、`mime`、`bytes`、`fileAssetId`（对应的图片资产；图片资产彻底删除后置空，字节仍给已发布页面用）、`seenAt`（源里最后一次出现的时间） | `id`；`uq_module_media_owner_sha (ownerAssetId, sha256)` | `idx_module_media_owner`、`idx_module_media_file` |
-| `plans` | 企划（第三个官方模块）：`id` = 资产 id；`draft`（JSON 企划草稿）、`draftRev`（乐观锁）、`stage`（走到哪一幕） | `id` | `idx_plans_ws` |
-| `plan_versions` | 企划「存为版本」：`draft`（JSON 快照）、`note`、`createdBy`、`createdAt` | `(planId, version)` | — |
+| `plans` | 企划（第三个官方模块）：`id` = 资产 id；`draftSha` / `draftSize`（JSON 企划草稿在对象存储）、`draftRev`（乐观锁）、`stage`（列表进度 messaging / outline / wireframe / done） | `id` | `idx_plans_ws` |
+| `plan_candidates` | 企划每一幕的待采用候选（AI 的提案，人采用后才进定稿）：`contentSha` / `contentSize`（正文在对象存储）、`baseRev`、`baseKey`（生成时这一幕定稿 + 输入的摘要，变了即作废）、`hash`（采用要带它）、`inputDigest`（构成 / 线框的过时判定）、`label`、`trigger`、`prompt`（用户原话）、`sessionId`、`createdBy`、`createdAt` | `(planId, act)` | `idx_plan_candidates_ws` |
 | `asset_design_specs` | 设计规范资产（`design_spec`）的明细：`data`（JSON 规范字段：品牌名、Logo 文字 / 附文 / 图片资产 id / 使用规则、颜色（名称、hex、用途、占比合计 100）、字体、图片风格、语气与禁用、解析来源；品牌手册抽出的文字在对象存储，这里只记 `source.textSha`，保留期按它算引用）、`status`（draft / generating / generated / failed；状态变化只改这一行与资产摘要，不存版本）、`error`、`updatedAt`（状态时间：解析中超过时限或任务已不在时读的时候当失败）；内容改动经 `updateAsset` 存资产版本（`asset_versions`），保存的乐观锁按 `assets.version`。落地页的 `settings` 里记 `designSpecId` / `designSpecVersion` / `designSpecFontsPending`（不是新列） | `id` | — |
 | `module_revisions` | 编辑层的修订：一行存这笔改动**之前**的快照（`snapshotSha` / `snapshotSize`，在对象存储），`rev` 是改动之后的修订号；`label`、`source`（user / ai）、`sessionId`；每个资产留最近 50 条 | `(assetId, rev)` | — |
 

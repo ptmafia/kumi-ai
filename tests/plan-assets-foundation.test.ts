@@ -1,7 +1,7 @@
 /**
  * 企划与资产补齐的地基（docs/superpowers/specs/2026-11-19-plan-and-assets-design.md §1「前置的去硬编码」、§4、§5.1）：
  * 第三个官方模块「企划」只是注册表一条——工具、搭建模式开关、BUILD_TOOL_KINDS、编辑器地址都从注册表派生；
- * 新资产类型 plan（业务表 plans / plan_versions）与 design_spec（明细表 asset_design_specs）能建、进回收站、彻底删除时清干净。
+ * 新资产类型 plan（业务表 plans / 待采用候选 plan_candidates）与 design_spec（明细表 asset_design_specs）能建、进回收站、彻底删除时清干净。
  */
 import { type ToolInvocation } from "../server/engine/agent-types.ts";
 import test, { after } from "node:test";
@@ -94,12 +94,13 @@ test("registry drives tools and build modes", async () => {
     assert.equal(r.tools.some((t) => t.name === "figma_read"), m.id === "landing_page", "Figma 只在落地页搭建里");
   }
 
-  // 企划还没有适配器（Task 8 才注册）：module_create 如实拒绝，不抛异常
-  assert.equal(adapterFor("plan"), undefined);
+  // 企划的适配器随编辑层工具注册（Task 8）：module_create 建出企划；只有企划搭建里有 module_adopt
+  assert.ok(adapterFor("plan"));
   const pr = await buildRun("plan");
   const c = await pr.call("module_create", { module: "plan", name: "春季企划" });
-  assert.equal(c.isError, true);
-  assert.match(c.text, /module_unavailable/);
+  assert.equal(c.isError, false, c.text);
+  assert.ok(pr.tools.some((t) => t.name === "module_adopt"));
+  assert.ok(!(await buildRun("form")).tools.some((t) => t.name === "module_adopt"));
 
   // 关掉企划：module 参数不再有 plan，进不了企划搭建；表单 / 落地页照旧
   await setModuleEnabled(owner, "plan", false);
@@ -134,8 +135,8 @@ test("plan and design_spec assets purge clean", async () => {
   const plan = await createAsset(owner, "plan", "春季上新企划", null);
   assert.equal(plan.kind, "plan");
   assert.equal(plan.visibility, "private");
-  await insertRow("plans", { id: plan.id, workspaceId: ws, draft: "{}", draftRev: 1, stage: "requirements", updatedAt: t });
-  await insertRow("plan_versions", { planId: plan.id, version: 1, workspaceId: ws, draft: "{}", note: "第一版", createdBy: owner.userId, createdAt: t });
+  await insertRow("plans", { id: plan.id, workspaceId: ws, draftSha: "", draftSize: 0, draftRev: 1, stage: "messaging", updatedAt: t });
+  await insertRow("plan_candidates", { planId: plan.id, act: "outline", workspaceId: ws, contentSha: "", contentSize: 0, baseRev: 1, baseKey: "k", hash: "h", inputDigest: null, label: "构成", trigger: "chat", prompt: null, sessionId: null, createdBy: owner.userId, createdAt: t });
   await insertRow("module_revisions", { assetId: plan.id, rev: 1, workspaceId: ws, label: "init", source: "user", snapshotSha: "", snapshotSize: 0, sessionId: null, createdAt: t });
   await insertRow("module_media", { id: "mm_pf_1", workspaceId: ws, ownerAssetId: plan.id, sha256: "b".repeat(64), mime: "image/png", bytes: 10, fileAssetId: null, createdAt: t });
   await trashAsset(owner, plan.id);
@@ -143,7 +144,7 @@ test("plan and design_spec assets purge clean", async () => {
   assert.equal(await countRows("plans", { id: plan.id }), 1, "进回收站不删业务数据");
   await purgeAsset(owner, plan.id);
   assert.equal(await countRows("plans", { id: plan.id }), 0);
-  assert.equal(await countRows("plan_versions", { planId: plan.id }), 0);
+  assert.equal(await countRows("plan_candidates", { planId: plan.id }), 0);
   assert.equal(await countRows("module_revisions", { assetId: plan.id }), 0);
   assert.equal(await countRows("module_media", { ownerAssetId: plan.id }), 0);
 

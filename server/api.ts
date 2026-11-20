@@ -899,6 +899,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     if (parts[0] === "forms" && (await (await import("./forms/api.ts")).handleFormsApi(req, res, ctx, parts, method!, { send, json }))) return;
     // 落地页：草稿 / 版本 / 页面检查 / 发布与托管 / 改地址 / 图片 / ZIP / 复制到资产库 / 数据（server/landing-pages/api.ts，契约 shared/landing-pages/api.ts）
     if (parts[0] === "landing-pages" && (await (await import("./landing-pages/api.ts")).handleLandingPagesApi(req, res, ctx, parts, method!, { send, json }))) return;
+    // 企划（资产 plan，设计 2026-11-19 §5、§5.4）：草稿 / 候选与采用 / 修订 / 一次性 AI 能力 / 存回本体 / 前提信息摘要（server/plans/api.ts）
+    if (parts[0] === "plans" && (await (await import("./plans/api.ts")).handlePlansApi(req, res, ctx, parts, method!, { send, json }))) return;
     // 设计规范（资产 design_spec，设计 2026-11-19 §4）：列表、新建（官网 / 手册解析、手填）、保存、重新解析、回到某一版（server/design-spec/api.ts，契约 shared/design-spec/api.ts）
     if (parts[0] === "design-specs" && (await (await import("./design-spec/api.ts")).handleDesignSpecsApi(req, res, ctx, parts, method!, { send, json }))) return;
     // 图片资产：正文 GET /api/files/:assetId/:file（能看图片或任一引用它的资产）、上传 POST /api/images（server/images/api.ts）

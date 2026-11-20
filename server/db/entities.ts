@@ -416,12 +416,29 @@ export type LandingPageStatRow = { pageId: string; day: string; kind: string; ke
 /** fileAssetId：这张图对应的图片资产（file 资产，迁移 1758000080500；旧行为空，图片资产化后由迁移脚本补上） */
 export type ModuleMediaRow = { id: string; workspaceId: string; ownerAssetId: string; sha256: string; mime: string; bytes: number; fileAssetId: string | null; createdAt: number; /** 源里最后一次出现的时间（迁移 1758000080600；按源重算引用时的删除余地按它算），旧行为空 */ seenAt?: number | null };
 /**
- * 企划（迁移 1758000080500，docs/superpowers/specs/2026-11-19-plan-and-assets-design.md §5.1）：资产类型 plan 的业务表（id = 资产 id）。
- * draft 是企划草稿（JSON：intake / requirements / outline / wireframe / sim / handoffs），draftRev 是乐观锁修订号，stage 是走到哪一幕。
- * plan_versions 是「存为版本」的快照（回到某版 = 再存一版）。
+ * 企划（迁移 1758000080500 / 1758000081500，设计 docs/superpowers/specs/2026-11-19-plan-and-assets-design.md §5.1、§5.4）：资产类型 plan 的业务表（id = 资产 id）。
+ * 草稿（shared/plans/schema.ts PlanDraft：intake / messaging / outline / wireframe / handoffs）的 JSON 在对象存储里（draftSha），draftRev 是乐观锁修订号，
+ * stage 是列表的进度（messaging / outline / wireframe / done）。没有「存为版本」：修订都在 module_revisions。
+ * plan_candidates：每一幕最多一份待采用候选（AI 的提案；正文在对象存储，baseKey 是生成时这一幕定稿 + 输入的摘要，hash 是正文哈希，采用要带它）。
  */
-export type PlanRow = { id: string; workspaceId: string; draft: string; draftRev: number; stage: string; updatedAt: number };
-export type PlanVersionRow = { planId: string; version: number; workspaceId: string; draft: string; note: string | null; createdBy: string; createdAt: number };
+export type PlanRow = { id: string; workspaceId: string; draftSha: string; draftSize: number; draftRev: number; stage: string; updatedAt: number };
+export type PlanCandidateRow = {
+  planId: string;
+  act: string;
+  workspaceId: string;
+  contentSha: string;
+  contentSize: number;
+  baseRev: number;
+  baseKey: string;
+  hash: string;
+  inputDigest: string | null;
+  label: string;
+  trigger: string;
+  prompt: string | null;
+  sessionId: string | null;
+  createdBy: string;
+  createdAt: number;
+};
 /** 设计规范（同上 §4）：资产类型 design_spec 的明细（id = locatorId）。data 是规范字段（JSON），status：draft / generating / generated / failed */
 export type DesignSpecDetailRow = { id: string; data: string; status: string; error: string | null; updatedAt: number };
 /**
@@ -627,7 +644,7 @@ export let ModuleRevisions: EntitySchema<ModuleRevisionRow>;
 export let LpComponents: EntitySchema<LpComponentDetailRow>;
 export let LandingPageComponents: EntitySchema<LandingPageComponentRow>;
 export let Plans: EntitySchema<PlanRow>;
-export let PlanVersions: EntitySchema<PlanVersionRow>;
+export let PlanCandidates: EntitySchema<PlanCandidateRow>;
 export let AssetDesignSpecs: EntitySchema<DesignSpecDetailRow>;
 export let LearnItems: EntitySchema<LearnItemRow>;
 export let Suggestions: EntitySchema<SuggestionRow>;
@@ -2521,24 +2538,34 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     columns: {
       id: key({ primary: true, length: 64 }),
       workspaceId: key({ length: 64 }),
-      draft: text({ nullable: false }),
+      draftSha: text({ nullable: false, default: "" }),
+      draftSize: int({ nullable: false, default: 0 }),
       draftRev: int({ nullable: false, default: 0 }),
       stage: key({ length: 32 }),
       updatedAt: ms({ nullable: false }),
     },
     indices: [{ name: "idx_plans_ws", columns: ["workspaceId"] }],
   });
-  PlanVersions = new EntitySchema<PlanVersionRow>({
-    name: "plan_versions",
+  PlanCandidates = new EntitySchema<PlanCandidateRow>({
+    name: "plan_candidates",
     columns: {
       planId: key({ primary: true, length: 64 }),
-      version: int({ primary: true }),
+      act: key({ primary: true, length: 32 }),
       workspaceId: key({ length: 64 }),
-      draft: text({ nullable: false }),
-      note: text({ nullable: true }),
-      createdBy: key({ length: 64 }),
+      contentSha: text({ nullable: false }),
+      contentSize: int({ nullable: false, default: 0 }),
+      baseRev: int({ nullable: false }),
+      baseKey: text({ nullable: false }),
+      hash: text({ nullable: false }),
+      inputDigest: text({ nullable: true }),
+      label: text({ nullable: false }),
+      trigger: text({ nullable: false }),
+      prompt: text({ nullable: true }),
+      sessionId: text({ nullable: true }),
+      createdBy: text({ nullable: false }),
       createdAt: ms({ nullable: false }),
     },
+    indices: [{ name: "idx_plan_candidates_ws", columns: ["workspaceId"] }],
   });
   AssetDesignSpecs = new EntitySchema<DesignSpecDetailRow>({
     name: "asset_design_specs",
@@ -2867,7 +2894,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     AssetOntologies, OntoVersions, OntoObjects, OntoLinks, OntoExtensions, OntoObjectVersions, OntoViolations,
     OntoIdentities, OntoSyncStates, OntoSyncRuns, OntoQuarantine, OntoConsents, OntoSuppressions,
     ScheduledJobs, OntoOwners, OntoRules, OntoRuleStates, OntoRuleRuns, OntoGaps, OntoAliases, Automations, AutomationRuns,
-    Forms, FormVersions, FormResponses, FormReports, FormShopifySync, LandingPages, LandingPageVersions, LandingPageStats, ModuleMedia, ModuleRevisions, LpComponents, LandingPageComponents, Plans, PlanVersions, AssetDesignSpecs,
+    Forms, FormVersions, FormResponses, FormReports, FormShopifySync, LandingPages, LandingPageVersions, LandingPageStats, ModuleMedia, ModuleRevisions, LpComponents, LandingPageComponents, Plans, PlanCandidates, AssetDesignSpecs,
     OAuthClients, OAuthRequests, OAuthCodes, OAuthGrants, OAuthTokens, McpConfirmations,
     BillingSubscriptions, CreditBalances, CreditGrants, CreditLedger, UsageEvents, ModelPrices, BillingInvoices, TrialClaims, BillingCatalog, RateWindows, SessionUploads];
 }

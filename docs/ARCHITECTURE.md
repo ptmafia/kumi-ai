@@ -1025,7 +1025,7 @@ P1 设计 §12.1。代码：`shared/ontology/gaps.ts`（类型、门槛常量、
 单实例是默认形态（sqlite、一个进程）。sqlite 只支持一个实例：不要在同一个 `DATA_DIR` 上同时起两个进程。要横向扩展成多个应用实例共用一个数据库，需要同时满足：
 
 1. `DATABASE_URL` 指向 PostgreSQL；
-2. 每个**进程**显式设置唯一且重启后不变的 `INSTANCE_ID`（例如 StatefulSet 序号；不设时缺省值持久化在 `DATA_DIR/.instance-id`，共享卷时所有实例会共用一个 id，所以生产多实例不设会拒绝启动）。同一个 id 的两个进程会互相把对方的在途运行当成遗留、争同一批租约：心跳顺带检查本 id 名下、本进程不认识的运行心跳或租约是否还在前进，是就计 `kumi_instance_id_conflicts_total` 并告警一次；新进程也不会抢另一个活进程的东西（见下表「启动收尾」；会话租约同实例号但在本进程启动之后才续上的拿不到；评估遗留条目确认没有同 id 活进程后才接）。多节点（`KUMI_MULTI_NODE=1` 或按角色部署 `KUMI_ROLES`）**不需要共享 `DATA_DIR` 卷**：字节与大内容放对象存储（`BLOB_STORE=s3`），主密钥由 `KUMI_ENCRYPTION_KEY` 注入，启动时校验，缺了拒绝启动（[DEPLOY.md](DEPLOY.md)「多节点与按角色部署」）；
+2. 每个**进程**显式设置唯一且重启后不变的 `INSTANCE_ID`（例如 StatefulSet 序号；不设时缺省值持久化在 `DATA_DIR/.instance-id`，共享卷时所有实例会共用一个 id，所以生产多实例不设会拒绝启动）。同一个 id 的两个进程会互相把对方的在途运行当成遗留、争同一批租约：心跳顺带检查本 id 名下、本进程不认识的运行心跳或租约是否还在前进，是就计 `kumi_instance_id_conflicts_total` 并告警一次；新进程也不会抢另一个活进程的东西（见下表「启动收尾」；会话租约同实例号但在本进程启动之后才续上的拿不到；评估遗留条目确认没有同 id 活进程后才接）。多节点（`KUMI_MULTI_NODE=1` 或按角色部署 `KUMI_ROLES`）：字节与大内容放对象存储（`BLOB_STORE=s3`），主密钥由 `KUMI_ENCRYPTION_KEY` 注入，启动时校验，缺了拒绝启动；`DATA_DIR` 里只剩会话附件（`uploads/`）与技能包文件（`skills/`）仍要共享（[DEPLOY.md](DEPLOY.md)「多节点与按角色部署」）；
 3. 执行服务（若启用沙箱工具）对所有实例可达。
 
 各实例之间靠数据库协调：

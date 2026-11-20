@@ -105,7 +105,7 @@ test("取消分享后安装者调用被拒（说明原因）；作者照常", as
 });
 
 test("速率限制 429（只读调用不写审计，见下一条）", async () => {
-  _resetInvokeRateForTests();
+  await _resetInvokeRateForTests();
   const ref = await sharedApp("cap-rate", ["data.user"]);
   await apps.install(b, ref, {});
   for (let i = 0; i < 30; i++) await call(b, ref, "data.get", { scope: "user", key: "k" });
@@ -121,7 +121,7 @@ test("并发：同一个 key 同时首写不报 500；同一个人同时安装�
 });
 
 test("审计只记有副作用的调用与被拒的调用（只读调用不刷审计表）", async () => {
-  _resetInvokeRateForTests();
+  await _resetInvokeRateForTests();
   const ref = await sharedApp("cap-audit", ["data.user"]);
   await apps.install(b, ref as any, {});
   for (let i = 0; i < 5; i++) await call(b, ref, "data.get", { scope: "user", key: "k" });
@@ -143,7 +143,7 @@ test("分享到空间需要编辑权限：作者被降为查看者后不能分�
 });
 
 test("审查 I3：缺权限的调用同样受限流，审计不会被刷爆；令牌造成的拒绝也记审计", async () => {
-  _resetInvokeRateForTests();
+  await _resetInvokeRateForTests();
   const ref = await sharedApp("cap-deny-flood", ["data.user"]);
   await apps.install(b, ref as any, {});
   let limited = 0;
@@ -157,7 +157,7 @@ test("审查 I3：缺权限的调用同样受限流，审计不会被刷爆；�
   assert.ok(limited > 0, "缺权限的调用也会被限流");
   const rows = await findRows("audit", { action: "app.invoke", target: ref });
   assert.ok(rows.length <= 30, `审计 ${rows.length} 行`);
-  _resetInvokeRateForTests();
+  await _resetInvokeRateForTests();
   await assert.rejects(invokeCapability(b, ref as any, "data.set", { scope: "user", key: "k", value: 1 }, () => {}, undefined, { scopes: ["data.user"], readOnly: true }));
   const after = await findRows("audit", { action: "app.invoke", target: ref });
   assert.ok(after.some((r: any) => /只读/.test(JSON.parse(r.detail).error ?? "")), "只读令牌写入被拒也记审计");

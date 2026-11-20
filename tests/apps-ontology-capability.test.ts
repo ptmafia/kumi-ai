@@ -299,10 +299,10 @@ test("做应用的 Agent：工作空间有已发布本体时多一个只读的 d
 });
 
 test("限流沿用每个应用每人每分钟 120 次", async () => {
-  _resetInvokeRateForTests();
+  await _resetInvokeRateForTests();
   for (let i = 0; i < 120; i++) await call(owner, coreApp, "ontology.describe", { action: "rename" });
   await assert.rejects(call(owner, coreApp, "ontology.describe", { action: "rename" }), (e: any) => e.status === 429);
-  _resetInvokeRateForTests();
+  await _resetInvokeRateForTests();
 });
 
 void x12;

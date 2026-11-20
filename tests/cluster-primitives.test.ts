@@ -54,6 +54,52 @@ test("shared rate limit: window, retryAfter, reset, giveBack", async () => {
   }
 });
 
+test("shared rate limit: blocked key skips the database; peek / clear for failure lockouts", async () => {
+  const { peekRate, clearRate } = await import("../server/cluster/ratelimit.ts");
+  const { repo } = await import("../server/db/data-source.ts");
+  const { RateWindows } = await import("../server/db/entities.ts");
+  for (let i = 0; i < 2; i++) assert.equal((await rateLimit("t:blk", 2, 60_000)).ok, true);
+  assert.equal((await rateLimit("t:blk", 2, 60_000)).ok, false);
+  const n = (await repo(RateWindows).findOneBy({ id: "t:blk" }))!.n;
+  // 被拒过一次之后再来：直接拒，不再写库
+  for (let i = 0; i < 5; i++) assert.equal((await rateLimit("t:blk", 2, 60_000)).ok, false);
+  assert.equal((await repo(RateWindows).findOneBy({ id: "t:blk" }))!.n, n);
+  // 失败锁定：peek 不计数，clear 后清零
+  assert.equal((await peekRate("t:fail")).n, 0);
+  await rateLimit("t:fail", 3, 60_000);
+  await rateLimit("t:fail", 3, 60_000);
+  assert.equal((await peekRate("t:fail")).n, 2);
+  assert.equal((await peekRate("t:fail")).n, 2, "peek 不计数");
+  await clearRate("t:fail");
+  assert.equal((await peekRate("t:fail")).n, 0);
+  await _resetRateLimitsForTests("t:");
+});
+
+test("scheduler: a one-shot job asked again while running is not deleted (reruns later)", async () => {
+  const { registerJobKind, ensureJob, getJob, _tickSchedulerOnce } = await import("../server/engine/scheduler.ts");
+  let runs = 0;
+  registerJobKind("t_rerun", {
+    timeoutMs: 10_000,
+    rerunDelayMs: 5_000,
+    async handler(c, job) {
+      runs++;
+      // 跑的过程中又有人要求做一次（例如新的信标）：payload 换了
+      if (runs === 1) await ensureJob(c.workspaceId, "t_rerun", job.key, Date.now(), { seq: "second" });
+      return { nextRunAt: null };
+    },
+  });
+  const t0 = Date.now();
+  await ensureJob(ws, "t_rerun", "k", t0, { seq: "first" });
+  assert.equal(await _tickSchedulerOnce(t0 + 1), 1);
+  const after1 = await getJob(ws, "t_rerun", "k");
+  assert.ok(after1, "跑的过程中被要求再做一次：不删");
+  assert.equal(after1!.status, "idle");
+  assert.ok(after1!.nextRunAt >= t0 + 5_000);
+  assert.equal(await _tickSchedulerOnce(after1!.nextRunAt + 1), 1);
+  assert.equal(runs, 2);
+  assert.equal(await getJob(ws, "t_rerun", "k"), null, "第二次跑的过程中没人再要求：删掉");
+});
+
 test("shared rate limit: concurrent takes never exceed the limit", async () => {
   const results = await Promise.all(Array.from({ length: 20 }, () => rateLimit("t:c", 7, 60_000)));
   assert.equal(results.filter((r) => r.ok).length, 7);
@@ -93,12 +139,22 @@ test("invalidation over pg LISTEN/NOTIFY", { skip: testDialect() !== "pg" ? "需
     await inv.invalidate("t-pg", "page_2");
     await new Promise((r) => setTimeout(r, 200));
     assert.deepEqual(got, ["page_1", "page_2"]);
-    // 事务里调用：本地立即清，不等广播（广播排在事务之后），不会卡住事务
+    // 事务里调用：本地立即清，不等广播（广播排在提交之后），不会卡住事务；提交后本地再清一次
     const { tx } = await import("../server/db/data-source.ts");
     await tx(async () => {
       await inv.invalidate("t-pg", "in_tx");
+      assert.deepEqual(got, ["page_1", "page_2", "in_tx"]);
     });
-    assert.deepEqual(got, ["page_1", "page_2", "in_tx"]);
+    assert.deepEqual(got, ["page_1", "page_2", "in_tx", "in_tx"]);
+    // 回滚：本地清过一次，提交后的那次与广播都没有
+    await assert.rejects(
+      tx(async () => {
+        await inv.invalidate("t-pg", "rolled_back");
+        throw new Error("回滚");
+      }),
+    );
+    await new Promise((r) => setTimeout(r, 100));
+    assert.deepEqual(got.filter((k) => k === "rolled_back"), ["rolled_back"]);
   } finally {
     off();
   }

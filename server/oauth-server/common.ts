@@ -4,7 +4,7 @@
 // - 令牌是不透明随机串（不是 JWT），库里只存 sha256：kat_（访问，1 小时）、krt_（刷新，30 天，每次刷新轮换）。
 import { randomBytes, createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { ExpiringMap } from "../rate-window.ts";
+import { giveBack, rateLimit, _resetRateLimitsForTests } from "../cluster/ratelimit.ts";
 
 export const SCOPES = ["kumi:read", "kumi:run", "kumi:write"] as const;
 export type Scope = (typeof SCOPES)[number];
@@ -109,33 +109,23 @@ export function formOf(req: IncomingMessage, body: Buffer): Record<string, strin
   return Object.fromEntries(new URLSearchParams(text));
 }
 
-/** 按键的计数窗口（进程内，多实例各算各的） */
+/** 按键的计数窗口：计数在数据库里（server/cluster/ratelimit.ts），所有节点合计受同一个上限约束；name 区分各窗口 */
 export class Window {
-  private readonly m: ExpiringMap<{ count: number; resetAt: number }>;
   constructor(
+    private readonly name: string,
     private readonly limit: () => number,
     private readonly windowMs: number,
-  ) {
-    this.m = new ExpiringMap((v) => v.resetAt);
-  }
-  /** 计一次；超过上限返回 false（不计入） */
-  take(key: string, now = Date.now()): boolean {
-    const w = this.m.get(key);
-    if (!w || w.resetAt <= now) {
-      this.m.set(key, { count: 1, resetAt: now + this.windowMs });
-      return true;
-    }
-    if (w.count >= this.limit()) return false;
-    w.count++;
-    return true;
+  ) {}
+  /** 计一次；超过上限返回 false */
+  async take(key: string): Promise<boolean> {
+    return (await rateLimit(`oauth:${this.name}:${key}`, this.limit(), this.windowMs)).ok;
   }
   /** 退回一次（例如运行没起来） */
-  give(key: string): void {
-    const w = this.m.get(key);
-    if (w && w.count > 0) w.count--;
+  give(key: string): Promise<void> {
+    return giveBack(`oauth:${this.name}:${key}`);
   }
-  clear(): void {
-    this.m.clear();
+  clear(): Promise<void> {
+    return _resetRateLimitsForTests(`oauth:${this.name}:`);
   }
 }
 

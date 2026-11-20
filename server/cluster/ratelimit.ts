@@ -5,8 +5,12 @@
 //   - 被拒绝的那次也计入（n 继续涨）：判断只看 n ≤ limit，结果与「拒绝不计」一样，省一次条件更新。
 //   - giveBack：占了名额但没真正用上（例如运行没起来）时退回一次。
 //   - 过期行：每个节点最多每分钟顺手删一次已过期的（按 resetAt 的索引），不另起定时器、不依赖哪个角色的后台循环。
+//   - 被刷时不打库：某个键在本进程被拒过一次，到它的窗口结束前再来直接拒（blocked，进程内、有上限），不碰数据库。
+//   - 失败锁定类（登录失败次数等）：peekRate 只读看一眼、失败时 rateLimit 计一次、成功时 clearRate 删掉这个键。
+import { createHash } from "node:crypto";
 import { getDataSource } from "../db/data-source.ts";
 import { log } from "../log";
+import { ExpiringMap } from "../rate-window.ts";
 
 export type RateResult = { ok: boolean; /** 拒绝时多少秒后窗口重置（至少 1） */ retryAfter: number };
 
@@ -19,13 +23,21 @@ export function _setRateClockForTests(fn: (() => number) | undefined): void {
   clock = fn ?? (() => Date.now());
 }
 
+/** 本进程被拒过的键 → 窗口结束时刻 */
+const blocked = new ExpiringMap<{ until: number }>((v) => v.until, { clock: () => clock() });
+
 const isPg = () => getDataSource().options.type === "postgres";
-/** 键最长 255（列宽）：超长的截断后带上哈希不必要——调用方的键由 IP / id 拼成，远短于上限 */
-const clip = (key: string) => key.slice(0, 255);
+/** 键：pg 的文本里不能有 NUL（换成 U+2400）；超过列宽 255 的截断后带上整键的哈希（不同的键不会撞在一起） */
+const clip = (key: string) => {
+  const k = key.replace(/\u0000/g, "\u2400");
+  return k.length <= 255 ? k : `${k.slice(0, 190)}#${createHash("sha256").update(k).digest("hex")}`;
+};
 
 /** 计一次：窗口内没超过 limit 返回 ok；超过返回 retryAfter（秒） */
 export async function rateLimit(key: string, limit: number, windowMs: number): Promise<RateResult> {
   const now = clock();
+  const b = blocked.get(key);
+  if (b) return { ok: false, retryAfter: Math.max(1, Math.ceil((b.until - now) / 1000)) };
   const reset = now + windowMs;
   const ds = getDataSource();
   const sql = isPg()
@@ -47,16 +59,35 @@ export async function rateLimit(key: string, limit: number, windowMs: number): P
     lastSweep = now;
     void ds.query(isPg() ? `DELETE FROM "rate_windows" WHERE "resetAt" < $1` : `DELETE FROM "rate_windows" WHERE "resetAt" < ?`, [now]).catch((e) => log.warn("清理过期的限流计数失败", { err: e }));
   }
-  return n <= limit ? { ok: true, retryAfter: 0 } : { ok: false, retryAfter: Math.max(1, Math.ceil((resetAt - now) / 1000)) };
+  if (n <= limit) return { ok: true, retryAfter: 0 };
+  blocked.set(key, { until: resetAt });
+  return { ok: false, retryAfter: Math.max(1, Math.ceil((resetAt - now) / 1000)) };
+}
+
+/** 只读看一眼：窗口内已经计了几次（没有 / 已过期 = 0）与多少秒后重置。不计数 */
+export async function peekRate(key: string): Promise<{ n: number; retryAfter: number }> {
+  const now = clock();
+  const rows = (await getDataSource().query(isPg() ? `SELECT "n", "resetAt" FROM "rate_windows" WHERE "id" = $1` : `SELECT "n", "resetAt" FROM "rate_windows" WHERE "id" = ?`, [clip(key)])) as { n: number | string; resetAt: number | string }[];
+  const r = rows[0];
+  if (!r || Number(r.resetAt) <= now) return { n: 0, retryAfter: 0 };
+  return { n: Number(r.n), retryAfter: Math.max(1, Math.ceil((Number(r.resetAt) - now) / 1000)) };
+}
+
+/** 删掉一个键（失败锁定类：成功后清零） */
+export async function clearRate(key: string): Promise<void> {
+  blocked.delete(key);
+  await getDataSource().query(isPg() ? `DELETE FROM "rate_windows" WHERE "id" = $1` : `DELETE FROM "rate_windows" WHERE "id" = ?`, [clip(key)]);
 }
 
 /** 退回一次（窗口还在、计数大于 0 时） */
 export async function giveBack(key: string): Promise<void> {
+  blocked.delete(key);
   await getDataSource().query(isPg() ? `UPDATE "rate_windows" SET "n" = "n" - 1 WHERE "id" = $1 AND "n" > 0` : `UPDATE "rate_windows" SET "n" = "n" - 1 WHERE "id" = ? AND "n" > 0`, [clip(key)]);
 }
 
 /** 测试用：清掉某个前缀的计数（不传 = 全部） */
 export async function _resetRateLimitsForTests(prefix = ""): Promise<void> {
+  blocked.deleteIf((k) => k.startsWith(prefix));
   const ds = getDataSource();
   if (!prefix) await ds.query(`DELETE FROM "rate_windows"`);
   else await ds.query(isPg() ? `DELETE FROM "rate_windows" WHERE substr("id", 1, $2) = $1` : `DELETE FROM "rate_windows" WHERE substr("id", 1, ?) = ?`, isPg() ? [prefix, prefix.length] : [prefix.length, prefix]);

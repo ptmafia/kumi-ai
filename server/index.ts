@@ -103,6 +103,8 @@ const server = createServer((req, res) => {
     const isPublic = isPublicModulePath(new URL(req.url || "/", "http://localhost").pathname);
     if (isPublic ? !servePublic : !serveWeb) return notOnThisNode(req, res);
     if (isPublic && !serveWeb) {
+      // 只有 public 角色：/api/public/* 照样带版本头、记请求日志与指标（与经 handleApi 时一样）
+      if (req.url?.startsWith("/api/")) trackApi(req, res, reqId);
       if (await handlePublicModules(req, res, new URL(req.url || "/", "http://localhost"))) return;
       return notOnThisNode(req, res);
     }
@@ -120,17 +122,7 @@ const server = createServer((req, res) => {
       return;
     }
     if (req.url?.startsWith("/api/")) {
-      res.setHeader("x-app-version", appVersion());
-      const started = Date.now();
-      res.once("finish", () => {
-        // 分享链接、邀请的令牌就在路径里：日志里打码
-        const path = (req.url?.split("?")[0] ?? "").replace(/\/(links|invites)\/[^/]+/, "/$1/***");
-        const fields = { reqId, method: req.method, path, status: res.statusCode, ms: Date.now() - started };
-        countHttp(req.method, res.statusCode, fields.ms);
-        if (res.statusCode >= 500) log.warn("请求失败", fields);
-        else if (req.method === "GET") log.debug("请求", fields);
-        else log.info("请求", fields);
-      });
+      trackApi(req, res, reqId);
       await handleApi(req, res);
       return;
     }
@@ -145,6 +137,20 @@ const server = createServer((req, res) => {
     else res.destroy();
   });
 });
+/** /api/* 的版本头、请求日志与 HTTP 指标 */
+function trackApi(req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse, reqId: string): void {
+  res.setHeader("x-app-version", appVersion());
+  const started = Date.now();
+  res.once("finish", () => {
+    // 分享链接、邀请的令牌就在路径里：日志里打码
+    const path = (req.url?.split("?")[0] ?? "").replace(/\/(links|invites)\/[^/]+/, "/$1/***");
+    const fields = { reqId, method: req.method, path, status: res.statusCode, ms: Date.now() - started };
+    countHttp(req.method, res.statusCode, fields.ms);
+    if (res.statusCode >= 500) log.warn("请求失败", fields);
+    else if (req.method === "GET") log.debug("请求", fields);
+    else log.info("请求", fields);
+  });
+}
 /**
  * 页面的内容安全策略头：只做防点击劫持（frame-ancestors，meta 里表达不了）。
  * 不在这里收紧 script-src 等：资产预览用 srcdoc / blob 文档，它们**继承**页面的 CSP，

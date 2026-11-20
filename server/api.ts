@@ -558,7 +558,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         method === "POST" &&
         ["setup", "login", "signup"].includes(parts[1])
       ) {
-        limitLogin(req);
+        await limitLogin(req);
         const body = await json(req, 10000);
         if (parts[1] === "setup") checkSetupToken((body as { setupToken?: unknown })?.setupToken);
         const user =
@@ -595,13 +595,13 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         return send(res, await updateProfile(me.id, await json(req, 2000)));
       }
       if (method === "POST" && parts[1] === "password" && parts.length === 2) {
-        limitLogin(req);
+        await limitLogin(req);
         const me = await requireUser(req);
         return send(res, { ok: true, ...(await changePassword(req, me.id, await json(req, 2000))) });
       }
       // 邮箱验证：点开链接（不需要登录，令牌即凭据；按 IP 限流）、账号设置里重新发送（限频）、改邮箱（核对当前密码，改后变回未验证）
       if (method === "POST" && parts[1] === "verify-email" && parts.length === 2) {
-        limitLogin(req);
+        await limitLogin(req);
         return send(res, { ok: true, ...(await verifyEmailToken(((await json(req, 2000)) as { token?: unknown })?.token)) });
       }
       if (method === "POST" && parts[1] === "verify-email" && parts[2] === "resend" && parts.length === 3) {
@@ -609,7 +609,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         return send(res, { ok: true, ...(await resendEmailVerification(me.id, publicBaseUrl(req))) });
       }
       if (method === "POST" && parts[1] === "email" && parts.length === 2) {
-        limitLogin(req);
+        await limitLogin(req);
         const me = await requireUser(req);
         return send(res, { ok: true, ...(await changeEmail(me.id, await json(req, 2000), publicBaseUrl(req))) });
       }
@@ -626,7 +626,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       res.setHeader("Referrer-Policy", "no-referrer");
     }
     if (parts[0] === "public" && parts[1] === "links" && parts[2] && method === "GET") {
-      if (!checkRateLimit("public-link:" + clientIp(req))) fail(429, "请求太频繁，请稍后重试");
+      if (!(await checkRateLimit("public-link:" + clientIp(req)))) fail(429, "请求太频繁，请稍后重试");
       const { link, asset } = await openPublicLink(parts[2]);
       if (parts[3] === "file" && parts.length === 4) {
         if (asset.kind !== "file") fail(404, "链接无效或已失效");
@@ -669,7 +669,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     if (parts[0] === "invites" && parts[1]) {
       if (method === "GET" && parts.length === 2) return send(res, await inviteInfo(parts[1]));
       if (method === "POST" && parts[2] === "accept" && parts.length === 3) {
-        limitLogin(req);
+        await limitLogin(req);
         const me = await getUser(req);
         const body = me ? {} : ((await json(req, 10000)) as { name?: string; password?: string });
         const r = await acceptInvite(parts[1], me ? { userId: me.id } : { name: body?.name, password: body?.password, locale: requestLocale(req) });

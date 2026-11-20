@@ -1,7 +1,7 @@
 /**
- * 稳定性审查 M25：进程内的限流 / 失败计数表不能只增不删——过期项定期清掉，条数有上限。
+ * 稳定性审查 M25：进程内的限流 / 失败计数表不能只增不删——过期项定期清掉，条数有上限；auth 的计数在数据库里（server/cluster/ratelimit.ts），过期行顺手删。
  */
-import test, { after, mock } from "node:test";
+import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { setupTestDb, teardownTestDb } from "./helpers/db.ts";
 
@@ -9,7 +9,7 @@ await setupTestDb("rate-window");
 after(async () => {
   await teardownTestDb();
 });
-const { ExpiringMap, sweepRateTables } = await import("../server/rate-window.ts");
+const { ExpiringMap } = await import("../server/rate-window.ts");
 const auth = await import("../server/auth.ts");
 
 test("ExpiringMap：过期的取不到并被删；清扫删掉全部过期项；超过上限丢最老的", () => {
@@ -31,23 +31,27 @@ test("ExpiringMap：过期的取不到并被删；清扫删掉全部过期项；
   assert.ok(m.get("g"));
 });
 
-test("auth 的限流表：时间过去后清扫一遍就清空，不随来访的 IP / 邮箱 / Key 无限增长", async () => {
-  auth._resetLoginLimitsForTests();
-  auth.resetRateLimits();
-  mock.timers.enable({ apis: ["Date"], now: Date.now() });
+test("auth 的限流计数在数据库里（跨节点共享）：窗口过期后顺手清掉，不随来访的 IP / Key 无限增长", async () => {
+  const { _setRateClockForTests } = await import("../server/cluster/ratelimit.ts");
+  const { repo } = await import("../server/db/data-source.ts");
+  const { RateWindows } = await import("../server/db/entities.ts");
+  const countRows = () => repo(RateWindows).count();
+  await auth._resetLoginLimitsForTests();
+  await auth.resetRateLimits();
+  let t = Date.now();
+  _setRateClockForTests(() => t);
   try {
-    for (let i = 0; i < 500; i++) {
-      auth.checkRateLimit("key_" + i);
-      auth.limitLogin({ socket: { remoteAddress: "10.1." + Math.floor(i / 250) + "." + (i % 250) }, headers: {} } as any);
+    for (let i = 0; i < 200; i++) {
+      await auth.checkRateLimit("key_" + i);
+      await auth.limitLogin({ socket: { remoteAddress: "10.1." + Math.floor(i / 250) + "." + (i % 250) }, headers: {} } as any);
     }
-    const before = auth._rateLimitTableSizesForTests();
-    assert.ok(before.apiKeys >= 500 && before.loginIps >= 500, JSON.stringify(before));
-    // 一天后
-    mock.timers.tick(25 * 3600_000);
-    sweepRateTables();
-    const later = auth._rateLimitTableSizesForTests();
-    assert.deepEqual(later, { apiKeys: 0, loginIps: 0, emails: 0, passwords: 0 });
+    assert.ok((await countRows()) >= 400);
+    // 一天后：下一次计数顺手删掉所有过期的
+    t += 25 * 3600_000;
+    await auth.checkRateLimit("key_new");
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(await countRows(), 1);
   } finally {
-    mock.timers.reset();
+    _setRateClockForTests(undefined);
   }
 });

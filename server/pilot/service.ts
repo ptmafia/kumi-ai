@@ -248,7 +248,7 @@ export async function pilotStats(adminUserId: string, days: number, now = Date.n
  */
 export async function sendFeedback(ctx: Context, body: { runId?: unknown; note?: unknown; answer?: unknown }): Promise<{ ok: true }> {
   if (ctx.apiKeyId) fail(403, "界面调用需要登录使用，不接受 API Key");
-  if (!checkRateLimit(`feedback:${ctx.userId}`)) fail(429, "请求太频繁，请稍后重试");
+  if (!(await checkRateLimit(`feedback:${ctx.userId}`))) fail(429, "请求太频繁，请稍后重试");
   const runId = typeof body.runId === "string" ? body.runId : "";
   if (!runId) fail(400, "缺少要反馈的回答");
   const run = await ownRun(ctx, runId, "view");

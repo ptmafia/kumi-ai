@@ -158,7 +158,8 @@ export async function handleBeacon(req: IncomingMessage, res: ServerResponse, ra
     }
     await bump(row!.workspaceId, row!.id, day, kind, key);
     const { scheduleDailySync } = await import("./ontology.ts");
-    await scheduleDailySync(row!.workspaceId, row!.id, day);
+    // 排「写进本体」失败不影响这次计数（已经记上了）：记日志，照常 204
+    await scheduleDailySync(row!.workspaceId, row!.id, day).catch((e) => console.warn("[landing-pages] 排每日数据写本体失败：" + (e instanceof Error ? e.message : String(e))));
     send(req, res, 204);
   } catch (e) {
     const ui = requestLocale(req);

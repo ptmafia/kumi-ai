@@ -23,6 +23,11 @@ export type JobKind = {
   /** ctx 是这个工作空间的系统身份（system: true）；要用某个人的身份时处理函数自己 authorize */
   handler(ctx: Context, job: JobRow, o: JobRunInfo): Promise<JobResult>;
   timeoutMs: number;
+  /**
+   * 一次性任务（返回 nextRunAt = null）跑的过程中被 ensureJob 改过 payload（又有人要求做一次，例如新的信标）：
+   * 不删这一行，放回空闲、这么久之后再跑一次（缺省 1 秒）。payload 里带一个每次都变的序号就能用上这条规则。
+   */
+  rerunDelayMs?: number;
 };
 
 const kinds = new Map<string, JobKind>();
@@ -42,9 +47,17 @@ export function _setSchedulerClock(fn: (() => number) | undefined): void {
 }
 export const schedulerNow = (): number => clock();
 
-/** 同时最多跑几个任务（每个实例） */
+/** 同时最多跑几个任务（每个实例；不含重计算任务） */
 export const SCHEDULER_CONCURRENCY = Math.max(1, Number(process.env.SCHEDULER_CONCURRENCY) || 4);
 const STALE_MS = Math.max(30_000, Number(process.env.SCHEDULER_STALE_MS) || 3 * 60_000);
+/**
+ * 重计算任务（种类 heavy，server/cluster/heavy.ts）：调用方在另一个节点上同步等结果，单独的名额（不占 SCHEDULER_CONCURRENCY、先于其他种类认领），
+ * 心跳更勤、失联判定更短（短于调用方的等待上限 HEAVY_WAIT_MS，worker 挂了能在调用方放弃之前换一个 worker 重跑）
+ */
+export const HEAVY_KIND = "heavy";
+export const HEAVY_CONCURRENCY = Math.max(1, Number(process.env.HEAVY_CONCURRENCY) || 2);
+const HEAVY_STALE_MS = Math.max(5_000, Number(process.env.HEAVY_STALE_MS) || 30_000);
+const HEAVY_HEARTBEAT_MS = Math.max(1_000, Math.floor(HEAVY_STALE_MS / 4));
 const MAX_ATTEMPTS = 3;
 /** 连续失败 3 次后推迟多久 */
 export const SCHEDULER_GIVE_UP_DELAY_MS = 3_600_000;
@@ -94,6 +107,7 @@ export async function getJob(workspaceId: string, kind: string, key: string): Pr
 // ---------------------------------------------------------------- 认领与执行
 
 let active = 0;
+let heavyActive = 0;
 const inflight = new Set<Promise<void>>();
 const controllers = new Set<AbortController>();
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -134,12 +148,14 @@ async function loop(): Promise<void> {
   } finally {
     ticking = false;
   }
-  if (started && !timer) timer = setTimeout(() => void loop(), active ? BUSY_POLL_MS : IDLE_POLL_MS);
+  if (started && !timer) timer = setTimeout(() => void loop(), active || heavyActive ? BUSY_POLL_MS : IDLE_POLL_MS);
 }
 
 /** 一轮：清旧额度计数、回收心跳过期的、认领到点的（不等它们跑完；返回启动的任务） */
 async function tickOnce(t: number, instanceId: string): Promise<Promise<void>[]> {
   await repo(ScheduledJobs).delete({ status: "counter", nextRunAt: LessThan(t) });
+  // 重计算任务失联判定更短：放回去让别的 worker 马上重跑（次数照常计）
+  await repo(ScheduledJobs).update({ kind: HEAVY_KIND, status: "running", heartbeatAt: LessThan(t - HEAVY_STALE_MS), attempts: LessThan(MAX_ATTEMPTS) }, { status: "idle", instanceId: null, heartbeatAt: null });
   const stale = t - STALE_MS;
   // 心跳过期：还有次数的放回；次数用完的记错、推迟 1 小时、归零
   await repo(ScheduledJobs).update({ status: "running", heartbeatAt: LessThan(stale), attempts: LessThan(MAX_ATTEMPTS) }, { status: "idle", instanceId: null, heartbeatAt: null });
@@ -148,35 +164,47 @@ async function tickOnce(t: number, instanceId: string): Promise<Promise<void>[]>
     { status: "idle", instanceId: null, heartbeatAt: null, attempts: 0, lastError: "多次中断，推迟 1 小时再试", nextRunAt: t + SCHEDULER_GIVE_UP_DELAY_MS },
   );
   const started: Promise<void>[] = [];
-  if (isDraining() || active >= SCHEDULER_CONCURRENCY || !kinds.size) return started;
-  const candidates = await repo(ScheduledJobs)
-    .createQueryBuilder("j")
-    .select(["j.id", "j.kind"])
-    .where("j.status = :st", { st: "idle" })
-    .andWhere("j.nextRunAt <= :t", { t })
-    .andWhere("j.kind IN (:...kinds)", { kinds: [...kinds.keys()] })
-    .orderBy("j.nextRunAt", "ASC")
-    .limit(SCHEDULER_CONCURRENCY * 4)
-    .getMany();
-  for (const c of candidates) {
-    if (active >= SCHEDULER_CONCURRENCY || isDraining()) break;
-    const claimed = await repo(ScheduledJobs)
-      .createQueryBuilder()
-      .update()
-      .set({ status: "running", instanceId, heartbeatAt: t, attempts: () => `${quote("attempts")} + 1` })
-      .where(`id = :id AND ${quote("status")} = :idle AND ${quote("nextRunAt")} <= :t`, { id: c.id, idle: "idle", t })
-      .execute();
-    if (!claimed.affected) continue;
-    active++;
-    const p: Promise<void> = runJob(c.id, t, instanceId)
-      .catch((e) => log.warn("定时任务收尾出错", { err: e }))
-      .finally(() => {
-        active--;
-        inflight.delete(p);
-        kick();
-      });
-    inflight.add(p);
-    started.push(p);
+  if (isDraining() || !kinds.size) return started;
+  // 先认领重计算任务（单独名额），再认领其他种类
+  const pools = [
+    { heavy: true, room: () => HEAVY_CONCURRENCY - heavyActive },
+    { heavy: false, room: () => SCHEDULER_CONCURRENCY - active },
+  ];
+  for (const pool of pools) {
+    if (pool.room() <= 0 || isDraining()) continue;
+    const names = [...kinds.keys()].filter((k) => (k === HEAVY_KIND) === pool.heavy);
+    if (!names.length) continue;
+    const candidates = await repo(ScheduledJobs)
+      .createQueryBuilder("j")
+      .select(["j.id", "j.kind"])
+      .where("j.status = :st", { st: "idle" })
+      .andWhere("j.nextRunAt <= :t", { t })
+      .andWhere("j.kind IN (:...kinds)", { kinds: names })
+      .orderBy("j.nextRunAt", "ASC")
+      .limit((pool.heavy ? HEAVY_CONCURRENCY : SCHEDULER_CONCURRENCY) * 4)
+      .getMany();
+    for (const c of candidates) {
+      if (pool.room() <= 0 || isDraining()) break;
+      const claimed = await repo(ScheduledJobs)
+        .createQueryBuilder()
+        .update()
+        .set({ status: "running", instanceId, heartbeatAt: t, attempts: () => `${quote("attempts")} + 1` })
+        .where(`id = :id AND ${quote("status")} = :idle AND ${quote("nextRunAt")} <= :t`, { id: c.id, idle: "idle", t })
+        .execute();
+      if (!claimed.affected) continue;
+      if (pool.heavy) heavyActive++;
+      else active++;
+      const p: Promise<void> = runJob(c.id, t, instanceId)
+        .catch((e) => log.warn("定时任务收尾出错", { err: e }))
+        .finally(() => {
+          if (pool.heavy) heavyActive--;
+          else active--;
+          inflight.delete(p);
+          kick();
+        });
+      inflight.add(p);
+      started.push(p);
+    }
   }
   return started;
 }
@@ -193,7 +221,7 @@ async function runJob(id: string, t: number, instanceId: string): Promise<void> 
   }
   const ac = new AbortController();
   controllers.add(ac);
-  const hb = setInterval(() => void repo(ScheduledJobs).update(mine, { heartbeatAt: clock() }).catch(() => undefined), Math.max(5000, STALE_MS / 4));
+  const hb = setInterval(() => void repo(ScheduledJobs).update(mine, { heartbeatAt: clock() }).catch(() => undefined), job.kind === HEAVY_KIND ? HEAVY_HEARTBEAT_MS : Math.max(5000, STALE_MS / 4));
   let to: ReturnType<typeof setTimeout> | undefined;
   try {
     const timeout = new Promise<never>((_, reject) => {
@@ -206,7 +234,10 @@ async function runJob(id: string, t: number, instanceId: string): Promise<void> 
     });
     const r = await Promise.race([kind.handler(systemCtx(job.workspaceId), job, { now: t, signal: ac.signal }), timeout]);
     if (r.nextRunAt === null) {
-      await repo(ScheduledJobs).delete(mine);
+      // 条件删除：跑的过程中 payload 被 ensureJob 改过（又有人要求做一次）就不删，放回空闲稍后再跑（不丢跑的过程中来的请求）
+      const gone = await repo(ScheduledJobs).delete({ ...mine, payload: job.payload });
+      if (gone.affected) return;
+      await repo(ScheduledJobs).update(mine, { status: "idle", instanceId: null, heartbeatAt: null, attempts: 0, lastRunAt: t, lastError: null, nextRunAt: Math.max(clock(), t) + (kind.rerunDelayMs ?? 1000) });
       return;
     }
     await repo(ScheduledJobs).update(mine, {

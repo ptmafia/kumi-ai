@@ -105,7 +105,7 @@ let initializing: Promise<DataSource> | null = null;
  * active 在事务落定后置 false：事务体里漏出去的 fire-and-forget 回调仍会继承
  * 这个 ctx，不能让它在事务结束后还被当成"事务内"（绕过锁、用已结束的 manager）。
  */
-type TxCtx = { manager: EntityManager | null; holdsSqliteLock: boolean; active: boolean; isTx: boolean; after?: (() => void)[] };
+type TxCtx = { manager: EntityManager | null; holdsSqliteLock: boolean; active: boolean; isTx: boolean; after?: (() => void)[]; afterCommit?: (() => void)[]; committed?: boolean };
 const txContext = new AsyncLocalStorage<TxCtx>();
 
 /**
@@ -420,9 +420,13 @@ export function tx<T>(
     const body = (m: EntityManager) => { ctx.manager = m; return fn(m); };
     return txContext
       .run(ctx, () => (level ? source.transaction(level, body) : source.transaction(body)))
+      .then((v) => {
+        ctx.committed = true;
+        return v;
+      })
       .finally(() => {
         ctx.active = false;
-        for (const f of ctx.after ?? []) {
+        for (const f of [...(ctx.after ?? []), ...(ctx.committed ? (ctx.afterCommit ?? []) : [])]) {
           try { f(); } catch { /* 落定后的回调出错不影响事务结果 */ }
         }
       });
@@ -448,6 +452,13 @@ export function outsideTx<T>(fn: () => T): T {
 export function afterTx(fn: () => void): void {
   const c = liveCtx();
   if (c?.isTx) (c.after ??= []).push(fn);
+  else fn();
+}
+
+/** 当前事务提交之后再执行 fn（回滚就不执行）；不在事务里时立即执行。fn 同步调用、不 await。 */
+export function afterCommit(fn: () => void): void {
+  const c = liveCtx();
+  if (c?.isTx) (c.afterCommit ??= []).push(fn);
   else fn();
 }
 

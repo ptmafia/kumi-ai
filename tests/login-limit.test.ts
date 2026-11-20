@@ -22,24 +22,24 @@ test("clientIp：默认不信任 X-Forwarded-For；TRUST_PROXY=1 时取负载均
   delete process.env.TRUST_PROXY;
 });
 
-test("按 IP 限流：同一负载均衡后的不同客户端互不影响", () => {
-  auth._resetLoginLimitsForTests();
+test("按 IP 限流：同一负载均衡后的不同客户端互不影响", async () => {
+  await auth._resetLoginLimitsForTests();
   process.env.TRUST_PROXY = "1";
-  for (let i = 0; i < 30; i++) auth.limitLogin(fakeReq("10.0.0.1", "1.1.1.1"));
-  assert.throws(() => auth.limitLogin(fakeReq("10.0.0.1", "1.1.1.1")), (e: any) => e.status === 429);
-  assert.doesNotThrow(() => auth.limitLogin(fakeReq("10.0.0.1", "2.2.2.2")), "另一个客户端不受影响");
+  for (let i = 0; i < 30; i++) await auth.limitLogin(fakeReq("10.0.0.1", "1.1.1.1"));
+  await assert.rejects(auth.limitLogin(fakeReq("10.0.0.1", "1.1.1.1")), (e: any) => e.status === 429);
+  await assert.doesNotReject(auth.limitLogin(fakeReq("10.0.0.1", "2.2.2.2")), "另一个客户端不受影响");
   delete process.env.TRUST_PROXY;
 });
 
 test("按邮箱限制失败次数：连续 10 次密码错误后，这个邮箱暂时锁定（换 IP 也一样），别的邮箱不受影响", async () => {
-  auth._resetLoginLimitsForTests();
+  await auth._resetLoginLimitsForTests();
   process.env.ALLOW_SIGNUP = "true";
   await auth.signUp({ email: "victim@example.com", name: "V", password: "correct-password-1" });
   delete process.env.ALLOW_SIGNUP;
   for (let i = 0; i < 10; i++) await assert.rejects(auth.signIn({ email: "victim@example.com", password: "wrong-" + i }), (e: any) => e.status === 401);
   await assert.rejects(auth.signIn({ email: "victim@example.com", password: "correct-password-1" }), (e: any) => e.status === 429);
   await assert.rejects(auth.signIn({ email: "someone@example.com", password: "x" }), (e: any) => e.status === 401);
-  auth._resetLoginLimitsForTests();
+  await auth._resetLoginLimitsForTests();
   assert.ok(await auth.signIn({ email: "victim@example.com", password: "correct-password-1" }));
 });
 
@@ -64,7 +64,7 @@ test("账号不存在时也计算一次同样代价的密码哈希（响应时�
   });
   syncBuiltinESMExports();
   try {
-    auth._resetLoginLimitsForTests();
+    await auth._resetLoginLimitsForTests();
     await assert.rejects(auth.signIn({ email: "nobody@example.com", password: "whatever-pass" }), (e: any) => e.status === 401);
     const missing = calls.splice(0);
     await assert.rejects(auth.signIn({ email: "victim@example.com", password: "wrong-pass-x" }), (e: any) => e.status === 401);
@@ -77,7 +77,7 @@ test("账号不存在时也计算一次同样代价的密码哈希（响应时�
   }
 
   const time = async (email: string) => {
-    auth._resetLoginLimitsForTests();
+    await auth._resetLoginLimitsForTests();
     const t = performance.now();
     await assert.rejects(auth.signIn({ email, password: "wrong-pass-x" }), (e: any) => e.status === 401);
     return performance.now() - t;

@@ -3,7 +3,8 @@
 //   - onInvalidate(channel, fn)：登记处理函数（模块加载时）。fn(null) = 这个通道的全部都要清（通道断过线、可能漏了通知）。
 //   - pg：广播用 NOTIFY（kumi_invalidate 一个频道，载荷 JSON { n: 发送节点, c: 通道, k: 键 }），
 //     每个节点一条单独的长连接 LISTEN（startInvalidationListener，server/index.ts 启动时开）；断线自动重连，重连后按 null 清一遍。
-//     自己发的通知不再处理（本进程已经同步清过）。在事务里调用时，广播推迟到事务落定之后（别的节点不会在提交前重读到旧值）。
+//     自己发的通知不再处理（本进程已经同步清过）。在事务里调用时，广播推迟到事务提交之后（回滚就不广播），
+//     提交时本进程再清一次（事务进行中别的请求可能又把旧值读进了缓存）。
 //   - sqlite：只能单机，只跑本进程的。
 // 各缓存另有短 TTL 兜底，通道短暂不通也只是晚一点看到新值。
 import { randomUUID } from "node:crypto";
@@ -54,11 +55,15 @@ async function broadcast(channel: string, key: string | null): Promise<void> {
 export async function invalidate(channel: string, key: string | null): Promise<void> {
   runLocal(channel, key);
   if (!(await isPg())) return;
-  const { afterTx } = await import("../db/data-source.ts");
+  const { afterCommit } = await import("../db/data-source.ts");
   let sent: Promise<void> | undefined;
-  afterTx(() => {
+  let inline = true;
+  afterCommit(() => {
+    // 在事务里：提交后本进程再清一次（事务进行中可能又把旧值读进了缓存）
+    if (!inline) runLocal(channel, key);
     sent = broadcast(channel, key).catch((e) => log.warn("缓存失效广播失败（别的节点按缓存时限过期）", { channel, err: e }));
   });
+  inline = false;
   // 不在事务里时 afterTx 同步执行，这里等广播发出；在事务里则不等（广播排在事务落定之后）
   if (sent) await sent;
 }
@@ -90,9 +95,16 @@ function clearAll(): void {
 async function connect(url: string, attempt: number): Promise<void> {
   const { default: pg } = await import("pg");
   const c = new pg.Client({ connectionString: url, keepAlive: true });
+  let retried = false;
   const retry = () => {
+    // error 与 end 可能先后都来：每个连接只重连一次
+    if (retried) return;
+    retried = true;
+    // 连不上 / 断过：之后连上时要把缓存清一遍（这段时间的通知可能漏了）
+    connectedOnce = true;
     if (client === c) client = null;
     c.removeAllListeners();
+    c.on("error", () => undefined); // 已经放弃的连接上再来的错误不能变成未捕获异常
     void c.end().catch(() => undefined);
     if (stopped) return;
     const wait = Math.min(30_000, 500 * 2 ** Math.min(attempt, 6));
@@ -146,6 +158,7 @@ export async function stopInvalidationListener(): Promise<void> {
   client = null;
   if (c) {
     c.removeAllListeners();
+    c.on("error", () => undefined);
     await c.end().catch(() => undefined);
   }
 }

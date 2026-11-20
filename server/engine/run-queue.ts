@@ -157,9 +157,17 @@ async function pumpOnce(): Promise<void> {
 }
 
 /** 泵一下但不等（运行结束释放名额时调用） */
+let noWorkerWarnedAt = 0;
 export function pumpRunQueueSoon(): void {
-  // 本节点不跑运行：叫醒 worker 节点
-  if (!hasRole("worker")) return void invalidate("run-queue", null);
+  // 本节点不跑运行：叫醒 worker 节点；最近没有 worker 心跳时记日志（readyz 也带 noWorker 提示）
+  if (!hasRole("worker")) {
+    void import("./instance.ts").then(({ workerAlive }) => {
+      if (workerAlive() || Date.now() - noWorkerWarnedAt < 60_000) return;
+      noWorkerWarnedAt = Date.now();
+      console.warn("[run-queue] 运行已排进队列，但最近一分钟没有 worker 节点的心跳：检查 KUMI_ROLES 含 worker 的节点是否在运行");
+    });
+    return void invalidate("run-queue", null);
+  }
   setImmediate(() => void pumpRunQueue());
 }
 

@@ -230,9 +230,35 @@ export async function detectDuplicateInstance(): Promise<boolean> {
 
 let timer: ReturnType<typeof setInterval> | undefined;
 /** 进程级心跳 + 回收计时器（server/index.ts 启动后调用一次）。unref：不阻止进程退出。 */
+/**
+ * worker 节点在不在（按角色部署时，server/cluster/roles.ts）：worker 每次心跳写 system_meta 的 worker_heartbeat；
+ * 没有 worker 角色的节点每次心跳读一下。超过 WORKER_STALE_MS 没更新 = 一个 worker 都不在（排进队列的运行、重计算任务没人做）。
+ */
+const WORKER_KEY = "worker_heartbeat";
+const WORKER_STALE_MS = 60_000;
+let workerSeenAt: number | null = null;
+export async function workerHeartbeatOnce(): Promise<void> {
+  const { hasRole, isMultiNode } = await import("../cluster/roles.ts");
+  // 单节点（缺省 all，没设 KUMI_MULTI_NODE）不用：行为与原来一样
+  if (!isMultiNode()) return;
+  const { SystemMeta } = await import("../db/entities.ts");
+  const t = now();
+  if (hasRole("worker")) {
+    await repo(SystemMeta).createQueryBuilder().insert().values({ key: WORKER_KEY, value: INSTANCE_ID, updatedAt: t }).orIgnore().execute();
+    await repo(SystemMeta).update({ key: WORKER_KEY }, { value: INSTANCE_ID, updatedAt: t });
+    return;
+  }
+  const row = await repo(SystemMeta).findOne({ where: { key: WORKER_KEY } });
+  workerSeenAt = row ? Number(row.updatedAt) : 0;
+}
+/** 没有 worker 角色的节点上：最近有没有 worker 心跳（本节点就是 worker、或还没读过时为 true） */
+export const workerAlive = (): boolean => workerSeenAt === null || now() - workerSeenAt < WORKER_STALE_MS;
+
 export function startInstanceHeartbeat(): () => void {
   if (!timer) {
+    void workerHeartbeatOnce().catch(() => undefined);
     timer = setInterval(() => {
+      void workerHeartbeatOnce().catch((e) => console.warn("[instance] worker 心跳读写失败：" + (e instanceof Error ? e.message : String(e))));
       void heartbeatOnce()
         .then(() => heartbeatSessionLeases())
         .then(() => detectDuplicateInstance().catch((e) => console.warn("[instance] 检查实例 id 冲突失败：" + (e instanceof Error ? e.message : String(e)))))

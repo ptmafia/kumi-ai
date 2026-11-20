@@ -234,6 +234,8 @@ export type OntoSuppressionRow = { id: string; workspaceId: string; namespace: s
  * scheduled_jobs 是通用定时任务（server/engine/scheduler.ts），status：idle / running。
  */
 /** 跨节点共享的限流窗口（迁移 1758000081000，server/cluster/ratelimit.ts）：n = 窗口内次数，resetAt = 窗口结束（毫秒） */
+/** 会话附件（迁移 1758000081100，server/engine/uploads.ts）：字节在对象存储（sha）；sessionId 为 null = 首页附件；pending 1 = 待发送；seq = 同一组里的上传顺序 */
+export type SessionUploadRow = { id: string; workspaceId: string; sessionId: string | null; userId: string; name: string; sandboxName: string; mimeType: string; size: number; sha: string; pending: number; seq: number; createdAt: number };
 export type RateWindowRow = { id: string; n: number; resetAt: number };
 export type ScheduledJobRow = { id: string; workspaceId: string; kind: string; key: string; nextRunAt: number; status: string; instanceId: string | null; heartbeatAt: number | null; attempts: number; lastRunAt: number | null; lastError: string | null; payload: string };
 export type OntoOwnerRow = { id: string; workspaceId: string; ontologyId: string; objectId: string; userId: string; by: string; at: number };
@@ -612,6 +614,7 @@ export let HomeToday: EntitySchema<HomeTodayRow>;
 export let DecisionReceipts: EntitySchema<DecisionReceiptRow>;
 export let Forms: EntitySchema<FormRow>;
 export let RateWindows: EntitySchema<RateWindowRow>;
+export let SessionUploads: EntitySchema<SessionUploadRow>;
 export let FormVersions: EntitySchema<FormVersionRow>;
 export let FormResponses: EntitySchema<FormResponseRow>;
 export let FormReports: EntitySchema<FormReportRow>;
@@ -2273,6 +2276,29 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     indices: [{ name: "idx_rate_windows_reset", columns: ["resetAt"] }],
   });
 
+  // 会话附件（迁移 1758000081100-SessionUploads）
+  SessionUploads = new EntitySchema<SessionUploadRow>({
+    name: "session_uploads",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ length: 128 }),
+      sessionId: key({ nullable: true, length: 128 }),
+      userId: key(),
+      name: text({ nullable: false }),
+      sandboxName: text({ nullable: false }),
+      mimeType: key(),
+      size: int({ nullable: false }),
+      sha: key({ length: 64 }),
+      pending: int({ nullable: false, default: 0 }),
+      seq: int({ nullable: false, default: 0 }),
+      createdAt: ms({ nullable: false }),
+    },
+    indices: [
+      { name: "idx_session_uploads_session", columns: ["workspaceId", "sessionId", "seq"] },
+      { name: "idx_session_uploads_home", columns: ["workspaceId", "userId", "createdAt"] },
+    ],
+  });
+
   // Kumi 官方模块（迁移 1758000080000-OfficialModules）
   Forms = new EntitySchema<FormRow>({
     name: "forms",
@@ -2839,5 +2865,5 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     ScheduledJobs, OntoOwners, OntoRules, OntoRuleStates, OntoRuleRuns, OntoGaps, OntoAliases, Automations, AutomationRuns,
     Forms, FormVersions, FormResponses, FormReports, FormShopifySync, LandingPages, LandingPageVersions, LandingPageStats, ModuleMedia, ModuleRevisions, LpComponents, LandingPageComponents, Plans, PlanVersions, AssetDesignSpecs,
     OAuthClients, OAuthRequests, OAuthCodes, OAuthGrants, OAuthTokens, McpConfirmations,
-    BillingSubscriptions, CreditBalances, CreditGrants, CreditLedger, UsageEvents, ModelPrices, BillingInvoices, TrialClaims, BillingCatalog, RateWindows];
+    BillingSubscriptions, CreditBalances, CreditGrants, CreditLedger, UsageEvents, ModelPrices, BillingInvoices, TrialClaims, BillingCatalog, RateWindows, SessionUploads];
 }

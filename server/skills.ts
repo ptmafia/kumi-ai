@@ -2,10 +2,7 @@ import { Unzip, UnzipInflate, zipSync } from "fflate";
 import { ALL_BUILTIN_SKILL_NAMES } from "../shared/builtin-skills.ts";
 import { parseDeclaredEnv } from "../shared/skill-env.ts";
 import { parseDocument } from "yaml";
-import { mkdirSync, writeFileSync, readFileSync, rmSync, renameSync } from "node:fs";
-import { join, dirname } from "node:path";
 import {
-  dataDir,
   fail,
   ApiError,
   resource,
@@ -17,7 +14,6 @@ import {
 } from "./store";
 import type { SkillConfig } from "../shared/types";
 import { repo } from "./db/data-source.ts";
-import { purgeAsset } from "./assets/repo";
 import { BUILTIN_SKILL_FILES } from "./engine/builtin-skills.generated";
 
 /**
@@ -227,7 +223,18 @@ const media = (name: string) =>
         : "application/octet-stream";
 /** 由解包结果构造 SkillConfig（导入与 Agent 自建技能共用）。 */
 /** builtin：系统安装内置技能时为真；其余（导入、Agent 建的）剥掉 frontmatter.metadata.builtin，不能自称内置技能（安全复审 M） */
-function skillConfigOf(meta: ReturnType<typeof unpackSkill>["meta"], files: Record<string, Uint8Array>, o: { builtin?: boolean } = {}): SkillConfig {
+/**
+ * 技能包的文件进对象存储（server/blobs/store.ts，按内容寻址，所有节点读得到；不再落 DATA_DIR/skills）：返回 路径 → sha，
+ * 写进配置的 files[i].sha。在建 / 改资源之前存（事务外）；资源没建成时这些内容没人引用，由保留期回收。
+ */
+async function storeSkillBlobs(workspaceId: string, files: Record<string, Uint8Array>): Promise<Record<string, string>> {
+  const { putBlob } = await import("./blobs/store.ts");
+  const out: Record<string, string> = {};
+  for (const [p, b] of Object.entries(files)) out[safePath(p)] = (await putBlob(workspaceId, b)).sha;
+  return out;
+}
+
+function skillConfigOf(meta: ReturnType<typeof unpackSkill>["meta"], files: Record<string, Uint8Array>, o: { builtin?: boolean; shas?: Record<string, string> } = {}): SkillConfig {
   let frontmatter = meta.frontmatter;
   if (!o.builtin && frontmatter?.metadata && "builtin" in frontmatter.metadata) {
     const { builtin: _b, ...metadata } = frontmatter.metadata as Record<string, unknown>;
@@ -241,6 +248,7 @@ function skillConfigOf(meta: ReturnType<typeof unpackSkill>["meta"], files: Reco
       path,
       size: b.length,
       type: media(path),
+      ...(o.shas?.[path] ? { sha: o.shas[path] } : {}),
     })),
     version: String(meta.frontmatter.metadata?.version || "1.0"),
     digest: sha(
@@ -253,42 +261,13 @@ function skillConfigOf(meta: ReturnType<typeof unpackSkill>["meta"], files: Reco
   };
 }
 
-/** 把技能文件写进 dir（先写临时目录再整体替换，写一半失败不留残缺目录）。 */
-function writeSkillDir(dir: string, files: Record<string, Uint8Array>) {
-  const tmp = `${dir}.tmp-${Date.now().toString(36)}`;
-  rmSync(tmp, { recursive: true, force: true });
-  try {
-    for (const [p, b] of Object.entries(files)) {
-      const target = join(tmp, safePath(p));
-      mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
-      writeFileSync(target, b, { mode: 0o600 });
-    }
-    rmSync(dir, { recursive: true, force: true });
-    mkdirSync(dirname(dir), { recursive: true, mode: 0o700 });
-    renameSync(tmp, dir);
-  } catch (e) {
-    rmSync(tmp, { recursive: true, force: true });
-    throw e;
-  }
-}
-
 export async function importSkill(ctx: Context, filename: string, bytes: Uint8Array) {
   const { meta, files } = unpackSkill(filename, bytes);
   if (RESERVED_SKILL_NAMES.has(meta.name)) fail(400, "「{name}」是内置技能名，请换一个名称", { name: meta.name });
   if ((await resources(ctx, "skill")).some((s) => s.name === meta.name))
     fail(409, "已有同名技能。请先移除旧版本，或使用新的技能名称");
-  const r = await addResource(ctx, "skill", meta.name, skillConfigOf(meta, files));
-  try {
-    writeSkillDir(join(dataDir, "skills", ctx.workspaceId, r.id), files);
-  } catch (e) {
-    await purgeAsset({ ...ctx, role: "owner", system: true }, r.id).catch(() => undefined);
-    rmSync(join(dataDir, "skills", ctx.workspaceId, r.id), {
-      recursive: true,
-      force: true,
-    });
-    throw e;
-  }
-  return r;
+  const shas = await storeSkillBlobs(ctx.workspaceId, files);
+  return addResource(ctx, "skill", meta.name, skillConfigOf(meta, files, { shas }));
 }
 
 /** 内置技能名：用户 / Agent 不能新建或覆盖同名技能。 */
@@ -319,18 +298,13 @@ export async function saveSkillFiles(
   const { meta, files } = unpackSkill(`${name!}.zip`, zipSync(zipped));
   const existing = (await resources(ctx, "skill")).find((s) => s.name === meta.name);
   if (!existing) {
-    const r = await addResource(ctx, "skill", meta.name, skillConfigOf(meta, files, { builtin: o.allowReserved }));
-    try {
-      writeSkillDir(join(dataDir, "skills", ctx.workspaceId, r.id), files);
-    } catch (e) {
-      await purgeAsset({ ...ctx, role: "owner", system: true }, r.id).catch(() => undefined);
-      throw e;
-    }
+    const shas = await storeSkillBlobs(ctx.workspaceId, files);
+    const r = await addResource(ctx, "skill", meta.name, skillConfigOf(meta, files, { builtin: o.allowReserved, shas }));
     return { resource: r, replaced: false };
   }
   if (!o.replace) fail(409, "已有同名技能「{name}」。要更新它请带上 replace_existing=true，或换一个名称", { name: meta.name });
-  writeSkillDir(join(dataDir, "skills", ctx.workspaceId, existing.id), files);
-  const r = await updateResource(ctx, existing.id, meta.name, skillConfigOf(meta, files, { builtin: o.allowReserved }));
+  const shas = await storeSkillBlobs(ctx.workspaceId, files);
+  const r = await updateResource(ctx, existing.id, meta.name, skillConfigOf(meta, files, { builtin: o.allowReserved, shas }));
   return { resource: r, replaced: true };
 }
 export async function skillFile(ctx: Context, sid: string, path: string) {
@@ -344,10 +318,15 @@ export async function skillFile(ctx: Context, sid: string, path: string) {
   const p = safePath(path);
   const f = s.data.files.find((x: any) => x.path === p);
   if (!f) fail(404, "技能文件不存在");
-  return {
-    bytes: readFileSync(join(dataDir, "skills", ctx.workspaceId, sid, p)),
-    type: f.type,
-  };
+  // 内容在对象存储里（按 sha）；不见了按文件不存在
+  if (!f.sha) fail(404, "技能文件不存在");
+  const { getBlob, BlobMissingError } = await import("./blobs/store.ts");
+  try {
+    return { bytes: await getBlob(ctx.workspaceId, f.sha), type: f.type };
+  } catch (e) {
+    if (e instanceof BlobMissingError) fail(404, "技能文件不存在");
+    throw e;
+  }
 }
 export async function skillArchive(ctx: Context, sid: string) {
   const s = await resource(ctx, sid, "skill");
@@ -356,9 +335,5 @@ export async function skillArchive(ctx: Context, sid: string) {
     files[`${s.name}/${f.path}`] = (await skillFile(ctx, sid, f.path)).bytes;
   return zipSync(files);
 }
-export function removeSkillFiles(ctx: Context, sid: string) {
-  rmSync(join(dataDir, "skills", ctx.workspaceId, sid), {
-    recursive: true,
-    force: true,
-  });
-}
+/** 技能删除时：文件内容在对象存储里，没人引用后由保留期回收，这里不用做什么（保留这个钩子位置） */
+export function removeSkillFiles(_ctx: Context, _sid: string): void {}

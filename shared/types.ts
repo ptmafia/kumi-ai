@@ -334,7 +334,8 @@ export type SkillConfig = {
   description: string;
   body: string;
   frontmatter: Record<string, any>;
-  files: { path: string; size: number; type: string }[];
+  /** sha：文件内容在对象存储里的哈希（server/skills.ts；内置技能没有，用内嵌的一份） */
+  files: { path: string; size: number; type: string; sha?: string }[];
   version: string;
   digest: string;
 };

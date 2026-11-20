@@ -15,7 +15,7 @@ test("两种方言产出同样的表集合与列集合", () => {
   assert.deepEqual(shape("postgres"), sqlite);
 });
 
-test("共 127 张表", () => {
+test("共 128 张表", () => {
   // A-2 新增 interrupted_effects（15 → 16）；Phase 7 新增 spans（16 → 17）；Phase 10 新增 run_commands（17 → 18）、
   // session_meta / session_commits（18 → 20）；应用即扩展的 app_installs / app_data（20 → 22）；应用商店 store_listings（22 → 23）；应用令牌 app_tokens（23 → 24）；
   // 会话沙箱 session_sandboxes、发布锁 publish_locks（24 → 26）；成员邀请 invites（26 → 27）；系统键值 system_meta（27 → 28）；
@@ -56,8 +56,8 @@ test("共 127 张表", () => {
   // 表单推送到 Shopify 的推送记录 form_shopify_sync（迁移 1758000080200，同步 survey-form 1.21.2，120 → 121）
   // 落地页组件是资产：组件明细 lp_components、落地页引用 landing_page_components（迁移 1758000080300，设计 §16，121 → 123）
   // 企划与设计规范：plans、plan_versions、asset_design_specs（迁移 1758000080500，企划与资产补齐，123 → 126）
-  // 多节点就绪：跨节点共享的限流窗口 rate_windows（迁移 1758000081000，126 → 127）
-  assert.equal(buildEntities("better-sqlite3").length, 127);
+  // 多节点就绪：跨节点共享的限流窗口 rate_windows（迁移 1758000081000，126 → 127）、会话附件 session_uploads（迁移 1758000081100，127 → 128）
+  assert.equal(buildEntities("better-sqlite3").length, 128);
 });
 
 test("messages 与 audit 以自增 seq 为主键，id 降为唯一列", () => {

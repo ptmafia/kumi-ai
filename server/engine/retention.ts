@@ -10,7 +10,7 @@
 // 多个对象同时跑也安全（删除幂等）；默认每 6 小时一次（带抖动），由 server/index.ts 在就绪后启动。
 import { In, IsNull, LessThan, MoreThan } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { Actions, AssetOntologies, Messages, OntoVersions, SessionCommits, AppTokens, AssetApps, AssetFiles, AssetMcps, AssetPages, AssetSkills, AssetTemplates, Assets, AssetVersions, EvalResults, AuthSessions, EmailVerifications, Events, Forms, FormVersions, Idempotency, Invites, LandingPages, LandingPageVersions, LpComponents, ModuleMedia, ModuleRevisions, OAuthStates, OntoSyncRuns, RunCommands, Runs, Spans, SystemMeta } from "../db/entities.ts";
+import { Actions, AssetOntologies, Messages, OntoVersions, SessionCommits, AppTokens, AssetApps, AssetFiles, AssetMcps, AssetPages, AssetSkills, AssetTemplates, Assets, AssetVersions, EvalResults, AuthSessions, EmailVerifications, Events, Forms, FormVersions, Idempotency, Invites, LandingPages, LandingPageVersions, LpComponents, ModuleMedia, ModuleRevisions, OAuthStates, OntoSyncRuns, RunCommands, Runs, SessionUploads, Spans, SystemMeta } from "../db/entities.ts";
 import { now, type Context } from "../store";
 import { blobMtime, deleteBlob, deleteBlobKey, listBlobs } from "../blobs/store.ts";
 import { PAYLOAD_PREFIX, payloadSha } from "../blobs/payload.ts";
@@ -216,6 +216,8 @@ const MODULE_CONTENT_SHAS: [unknown, string[]][] = [
   // 本体草稿 / 已发布定义、发布版本的定义（迁移 1758000080900）
   [AssetOntologies, ["draftSha", "publishedSha"]],
   [OntoVersions, ["definitionSha"]],
+  // 会话附件与首页附件的字节（迁移 1758000081100，server/engine/uploads.ts）
+  [SessionUploads, ["sha"]],
 ];
 const PK_OF = new Map<unknown, string[]>([
   [LandingPages, ["id"]],
@@ -226,6 +228,7 @@ const PK_OF = new Map<unknown, string[]>([
   [LpComponents, ["id"]],
   [AssetOntologies, ["id"]],
   [OntoVersions, ["id"]],
+  [SessionUploads, ["id"]],
 ]);
 
 /** 单条超过阈值、正文转存进对象存储的载荷列（server/blobs/payload.ts）：库里那一格是 {"$blob":"<sha>",…} */

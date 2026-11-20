@@ -260,7 +260,14 @@ test("所有者删除：A 在所有表里的数据清空，B 一行不动；文�
   const providerSecretA = (await repo(E.AssetProviders).find({ where: { id: (await repo(E.Assets).find({ where: { workspaceId: A, kind: "provider" } })).map((a) => a.locatorId!)[0] } }))[0]!.secret!;
   assert.ok(providerSecretA);
   assert.ok(existsSync(join(dataDir, "artifacts", A, realA.shared)));
-  assert.ok(existsSync(join(dataDir, "skills", A)), "A 的示例技能文件在磁盘上");
+  // 技能包文件在对象存储里（按 sha，A 的目录下），随 artifacts/A 一起删
+  const skillFiles: { sha?: string }[] = [];
+  for (const a of await repo(E.Assets).find({ where: { workspaceId: A, kind: "skill" } })) {
+    const row = await repo(E.AssetSkills).findOneBy({ id: a.locatorId! });
+    const cfg = typeof row?.config === "string" ? JSON.parse(row.config) : row?.config;
+    skillFiles.push(...((cfg?.files ?? []) as { sha?: string }[]));
+  }
+  assert.ok(skillFiles.length && skillFiles.every((f) => f.sha && existsSync(join(dataDir, "artifacts", A, f.sha))), "A 的示例技能文件在对象存储里");
   // A 的自动化本来周一会跑
   assert.equal(Number((await sched.getJob(A, S.AUTOMATION_JOB, realA.automationId))!.nextRunAt), Date.parse("2026-10-19T10:00:00Z"));
 

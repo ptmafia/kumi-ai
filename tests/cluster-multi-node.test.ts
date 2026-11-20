@@ -6,7 +6,9 @@
  * - anonymous submit limit shared across nodes：两个节点合计受同一个每 IP 每分钟提交上限；
  * - daily stats survive restart：信标后节点被 kill -9，落地页每日数据照样写进本体（可恢复的定时任务，重启后的节点认领）；
  * - roles start only their routes and loops：web+public 节点不认领定时任务、不跑 Agent，运行排进队列由 worker 节点开始；worker 节点不挂界面与公开端；
- * - heavy job runs on worker node and result visible on web node：web 节点发布落地页，编译在 worker 节点做，页面在 web+public 节点上出。
+ * - heavy job runs on worker node and result visible on web node：web 节点发布落地页，编译在 worker 节点做，页面在 web+public 节点上出；
+ * - attachment uploaded on web node readable by run on worker：会话附件（表 session_uploads + 对象存储）在 web 节点收、worker 节点的运行里读得到；
+ * - skill imported on web node usable by run on worker：技能包文件在对象存储，web 节点导入、worker 节点的运行里 load_skill 读得到。
  * 只在 TEST_DB=pg 时运行。
  */
 import test, { after, before } from "node:test";
@@ -38,15 +40,26 @@ let cookie = "";
 /** 走过一次「发布到 Kumi 托管」的页面（角色测试里复用） */
 let hostedSlug = "";
 
-/** 回得很快的 OpenAI 兼容模型 */
+/** 回得很快的 OpenAI 兼容模型：记下每次请求的正文；提到「用技能」且有 load_skill 工具、还没有工具结果时先调 load_skill */
+const modelBodies: string[] = [];
 const model = http.createServer(async (req, res) => {
-  for await (const _ of req);
+  const chunks: Buffer[] = [];
+  for await (const c of req) chunks.push(c as Buffer);
   if (!req.url?.includes("/chat/completions")) return void res.writeHead(404).end();
+  const text = Buffer.concat(chunks).toString("utf8");
+  modelBodies.push(text);
+  const body = JSON.parse(text || "{}");
   res.writeHead(200, { "Content-Type": "text/event-stream" });
   const chunk = (delta: object, finish: string | null = null) => res.write("data: " + JSON.stringify({ id: "c", object: "chat.completion.chunk", created: 1, model: "m", choices: [{ index: 0, delta, finish_reason: finish }] }) + "\n\n");
   chunk({ role: "assistant", content: "" });
-  chunk({ content: "好的" });
-  chunk({}, "stop");
+  const wantsSkill = text.includes("用技能 cluster-skill") && (body.tools ?? []).some((t: any) => t.function?.name === "load_skill") && !(body.messages ?? []).some((m: any) => m.role === "tool");
+  if (wantsSkill) {
+    chunk({ tool_calls: [{ index: 0, id: "call_skill_1", type: "function", function: { name: "load_skill", arguments: JSON.stringify({ name: "cluster-skill" }) } }] });
+    chunk({}, "tool_calls");
+  } else {
+    chunk({ content: "好的" });
+    chunk({}, "stop");
+  }
   res.write("data: " + JSON.stringify({ id: "c", object: "chat.completion.chunk", created: 1, model: "m", choices: [], usage: { prompt_tokens: 5, completion_tokens: 2, total_tokens: 7 } }) + "\n\n");
   res.end("data: [DONE]\n\n");
 });
@@ -265,4 +278,56 @@ test("heavy job runs on worker node and result visible on web node", T, async ()
   // 页面检查（同样要编译）在 web 节点上照常可用
   const check = await call(P.base, `/landing-pages/${p.id}/check`);
   assert.equal(check.status, 200, check.text);
+});
+
+/** 在 web 节点发起一次运行，等它在 worker 上跑完；返回运行详情 */
+async function runOnWeb(agentId: string, body: Record<string, unknown>) {
+  const run = await call(P.base, `/agents/${agentId}/runs`, "POST", body);
+  assert.equal(run.status, 201, run.text);
+  const done = await until(async () => {
+    const r = await call(P.base, `/runs/${run.body.runId}`);
+    const st = r.body?.status ?? r.body?.run?.status;
+    return st && !["queued", "running", "awaiting_approval"].includes(st) ? r.body : undefined;
+  }, 90_000, "运行跑完");
+  assert.equal(done.status ?? done.run?.status, "completed", JSON.stringify(done).slice(0, 500));
+  const { repo } = await import("../server/db/data-source.ts");
+  const { Runs } = await import("../server/db/entities.ts");
+  assert.equal((await repo(Runs).findOne({ where: { id: run.body.runId }, select: { id: true, instanceId: true } }))!.instanceId, W.instanceId, "运行由 worker 节点驱动");
+  return run.body as { runId: string; sessionId: string };
+}
+
+async function quickAgent(name: string, extra: Record<string, unknown> = {}) {
+  const provider = await call(P.base, "/resources", "POST", { kind: "provider", name: `${name}模型`, data: { protocol: "openai", baseUrl: `http://127.0.0.1:${(model.address() as any).port}/v1`, model: "m", contextWindow: 16000 }, secret: "fixture-key" });
+  assert.equal(provider.status, 201, provider.text);
+  const agent = await call(P.base, "/resources", "POST", { kind: "agent", name, data: { ...defaultAgent, providerId: provider.body.id, model: "m", timeoutSeconds: 60, ...extra } });
+  assert.equal(agent.status, 201, agent.text);
+  return agent.body.id as string;
+}
+
+test("attachment uploaded on web node readable by run on worker", T, async () => {
+  const agentId = await quickAgent("附件助手");
+  const marker = `附件里的暗号-${Date.now()}`;
+  const before = modelBodies.length;
+  const r = await runOnWeb(agentId, { input: "看看附件", files: [{ name: "note.txt", mimeType: "text/plain", data: Buffer.from(marker).toString("base64") }] });
+  // 附件登记在库、字节在对象存储（不在 web 节点的 DATA_DIR）
+  const { repo } = await import("../server/db/data-source.ts");
+  const { SessionUploads } = await import("../server/db/entities.ts");
+  const up = await repo(SessionUploads).findOneByOrFail({ sessionId: r.sessionId });
+  assert.ok(s3.objects.has(`${ws}/${up.sha}`));
+  assert.ok(modelBodies.slice(before).some((b) => b.includes(marker)), "worker 上的运行读到了附件内容（内联进了提示）");
+});
+
+test("skill imported on web node usable by run on worker", T, async () => {
+  const { zipSync, strToU8 } = await import("fflate");
+  const marker = `技能正文暗号-${Date.now()}`;
+  const zip = zipSync({ "cluster-skill/SKILL.md": strToU8(`---\nname: cluster-skill\ndescription: 多节点测试用的技能\n---\n\n${marker}\n`), "cluster-skill/references/a.md": strToU8("参考") });
+  const imp = await call(P.base, "/skills", "POST", { filename: "cluster-skill.zip", base64: Buffer.from(zip).toString("base64") });
+  assert.equal(imp.status, 201, imp.text);
+  const files = imp.body.data.files as { path: string; sha?: string }[];
+  assert.ok(files.length === 2 && files.every((f) => f.sha && s3.objects.has(`${ws}/${f.sha}`)), "技能包文件在对象存储里");
+  const agentId = await quickAgent("技能助手", { skillIds: [imp.body.id] });
+  const before = modelBodies.length;
+  await runOnWeb(agentId, { input: "用技能 cluster-skill 回答" });
+  const after = modelBodies.slice(before);
+  assert.ok(after.some((b) => JSON.parse(b).messages?.some((m: any) => m.role === "tool" && JSON.stringify(m.content).includes(marker))), "worker 上的 load_skill 读到了技能正文");
 });

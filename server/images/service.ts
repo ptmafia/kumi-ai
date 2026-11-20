@@ -196,7 +196,15 @@ export async function syncReferences(ctx: Context, ownerAssetId: string, source:
   }
   const stale = rows.filter((r) => !wanted.has(r.sha256) && (r.seenAt ?? r.createdAt) < now() - REFERENCE_GRACE_MS);
   if (!stale.length) return;
-  const keep = o.keep ? await o.keep() : new Set<string>();
+  // 要保留的（历史版本、修订快照里用到的）算不出来时（对象存储读失败）：这次只登记新引用、不删任何旧引用，下次重算再删。
+  // 少算了会把还在用的图删掉、线上页图片 404；整笔报错又会让保存 / 存版本 / 发布失败
+  let keep: Set<string>;
+  try {
+    keep = o.keep ? await o.keep() : new Set<string>();
+  } catch (e) {
+    console.warn("[images] 读历史内容失败，这次不删旧的图片引用：" + (e instanceof Error ? e.message : String(e)));
+    return;
+  }
   const drop = stale.filter((r) => !keep.has(r.sha256)).map((r) => r.id);
   if (drop.length) await repo(ModuleMedia).delete({ workspaceId: ws, id: In(drop) });
 }

@@ -303,7 +303,7 @@ export async function writeDraft(ctx: Context, id: string, baseRev: number, def:
 async function formHistoryImageShas(workspaceId: string, formId: string): Promise<Set<string>> {
   const versions = await repo(FormVersions).find({ where: { workspaceId, formId }, select: { formId: true, version: true, defSha: true } });
   const revs = await repo(ModuleRevisions).find({ where: { workspaceId, assetId: formId }, select: { assetId: true, rev: true, snapshotSha: true } });
-  // 内容在对象存储里：同一份只读一次（读有进程内缓存）。读失败直接抛（不能少算要保留的图而删掉引用），这次重算放弃、下次再算
+  // 内容在对象存储里：同一份只读一次（读有进程内缓存）。读失败直接抛：syncReferences 接住后这次只登记新引用、不删旧引用
   const shas = [...new Set([...versions.map((v) => v.defSha), ...revs.map((r) => r.snapshotSha)].filter(Boolean))];
   const texts = await Promise.all(shas.map((sha) => getBlobText(workspaceId, sha)));
   return new Set(texts.flatMap((t) => imageRefsIn(t).map((x) => x.sha)));

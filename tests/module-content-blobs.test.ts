@@ -3,7 +3,7 @@
  * - 落地页草稿、版本源与成品、修订快照、表单草稿与版本定义、组件代码都以 sha 存，表里没有大文本列；读写经 API 照旧；
  * - 迁移把现有内容搬进对象存储并回填 sha，可重复执行（先 down 回到旧表结构、写入旧格式的行，再 up 两次）；
  * - 保留期回收不删这些仍被引用的内容；
- * - 历史内容读失败时，图片引用重算整笔放弃，不删引用（少算要保留的图会让线上页图片 404）。
+ * - 历史内容读失败时，图片引用重算只登记新引用、不删旧引用（少算要保留的图会让线上页图片 404），保存 / 存版本照常成功。
  */
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
@@ -152,6 +152,17 @@ test("retention keeps module content blobs that are still referenced", async () 
   assert.equal(await hasBlob(ws, orphan.sha), false, "无引用的删掉");
 });
 
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+const uploadImage = async (name: string) => {
+  const r = await app.request(`/images?name=${encodeURIComponent(name)}&originalBytes=${PNG.byteLength}`, "POST", { dataUrl: `data:image/png;base64,${PNG.toString("base64")}` });
+  assert.ok(r.status === 200 || r.status === 201, r.text);
+  return r.body as { assetId: string; url: string; sha: string };
+};
+const withImg = (draft: string, url: string) => draft.replace("</section>", `<picture data-pt-type="media"><img src="${url}" alt="" class="w-full"></picture></section>`);
+/** 给页面加一条快照在对象存储里读不到的修订（模拟读历史失败） */
+const badRevision = (pageId: string) =>
+  insertRow("module_revisions", { assetId: pageId, rev: 99, workspaceId: ws, label: "坏快照", source: "user", snapshotSha: "f".repeat(64), snapshotSize: 1, sessionId: null, createdAt: Date.now() });
+
 test("history read failure keeps image references", async () => {
   const { syncPageImages } = await import("../server/landing-pages/compile.ts");
   const owner = { workspaceId: ws, userId: boot.user.id, role: "owner" as const };
@@ -159,14 +170,34 @@ test("history read failure keeps image references", async () => {
   assert.equal(p.status, 200, p.text);
   const pageId = p.body.id as string;
   // 一张早已不在草稿里、过了宽限期的图（只在历史里用到时才该保留）
-  const img = "e".repeat(64);
-  await insertRow("module_media", { id: "mm_keep_on_fail", workspaceId: ws, ownerAssetId: pageId, sha256: img, mime: "image/png", bytes: 1, fileAssetId: null, createdAt: 0, seenAt: 0 });
-  // 一条修订的快照在对象存储里读不到
-  await insertRow("module_revisions", { assetId: pageId, rev: 99, workspaceId: ws, label: "坏快照", source: "user", snapshotSha: "f".repeat(64), snapshotSize: 1, sessionId: null, createdAt: Date.now() });
-  await assert.rejects(syncPageImages(owner, pageId, p.body.draft), (e: any) => e.code === "blob_missing", "读失败上抛，这次重算放弃");
-  assert.equal(await countRows("module_media", { id: "mm_keep_on_fail" }), 1, "引用没被删");
-  // 对照：历史都读得到、也没用到这张图时，过了宽限期的引用照常删
+  await insertRow("module_media", { id: "mm_keep_on_fail", workspaceId: ws, ownerAssetId: pageId, sha256: "e".repeat(64), mime: "image/png", bytes: 1, fileAssetId: null, createdAt: 0, seenAt: 0 });
+  await badRevision(pageId);
+  // 读历史失败：调用不报错，新引用照登记，旧引用不删
+  const img = await uploadImage("新图.png");
+  await syncPageImages(owner, pageId, withImg(p.body.draft, img.url));
+  assert.equal(await countRows("module_media", { id: "mm_keep_on_fail" }), 1, "旧引用没被删");
+  assert.equal(await countRows("module_media", { ownerAssetId: pageId, sha256: img.sha }), 1, "新引用照常登记");
+  // 对照：历史都读得到、也没用到那张旧图时，过了宽限期的引用照常删
   await deleteRows("module_revisions", { assetId: pageId, rev: 99 });
-  await syncPageImages(owner, pageId, p.body.draft);
+  await syncPageImages(owner, pageId, withImg(p.body.draft, img.url));
   assert.equal(await countRows("module_media", { id: "mm_keep_on_fail" }), 0);
+});
+
+test("createVersion succeeds and registers new images when history read fails", async () => {
+  const p = await app.request("/landing-pages", "POST", { name: "存版本读历史失败" });
+  assert.equal(p.status, 200, p.text);
+  const pageId = p.body.id as string;
+  const img = await uploadImage("版本里的新图.png");
+  // 草稿里的图直接写进库（不经保存，引用还没登记），再放一条读不到的修订
+  const { putBlob } = await import("../server/blobs/store.ts");
+  const ref = await putBlob(ws, withImg(p.body.draft, img.url));
+  const { updateRows } = await import("./helpers/db.ts");
+  await updateRows("landing_pages", { id: pageId }, { draftSha: ref.sha, draftSize: ref.size });
+  await badRevision(pageId);
+  assert.equal(await countRows("module_media", { ownerAssetId: pageId, sha256: img.sha }), 0);
+  const v = await app.request(`/landing-pages/${pageId}/versions`, "POST", { note: "读历史失败也能存" });
+  assert.equal(v.status, 200, v.text);
+  assert.equal(await countRows("module_media", { ownerAssetId: pageId, sha256: img.sha }), 1, "新版本里的图登记上了（托管页能出图）");
+  const vr = await findRow("landing_page_versions", { pageId, version: 1 });
+  assert.match(await getBlobText(ws, vr.sourceSha), new RegExp(img.sha));
 });

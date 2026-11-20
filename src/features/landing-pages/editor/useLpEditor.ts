@@ -280,6 +280,7 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0])
       const action = editedAction({ localRev: draft.rev, status: draft.status, event: e });
       if (action === "ignore") return;
       if (action === "conflict") return draft.adopt(e.rev, draft.value ?? "");
+      if (action === "adopt") return draft.adopt(e.rev, draft.value ?? "");
       if (action === "reload" || !s) return void reload().catch(() => {});
       const h = s.handle;
       applying.current = true;

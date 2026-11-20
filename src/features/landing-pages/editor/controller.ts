@@ -1,7 +1,8 @@
 /**
  * 落地页编辑器宿主的纯函数（设计 docs/superpowers/specs/2026-11-18-official-modules-design.md §6.4、§8；tests/landing-pages-editor.test.ts）：
  *   beforeSend       AI 面板发消息前：本地有没存的改动先存掉（flush），再进 AI 锁定（aiStartTurn）；冲突时不发
- *   editedAction     收到 module_edited：旧的 / 重复的不管；rev 接得上就用 aiApplyBlock 应用同一组 op；跳号、没有 op 就整份重载
+ *   editedAction     收到 module_edited：旧的 / 重复的不管；rev 接得上就用 aiApplyBlock 应用同一组 op；只改了 SEO 与分享设置（settingsOnly）且接得上就只接修订号；
+ *                    跳号、没有 op 就整份重载
  *   INSERT_ITEMS     顶栏插入组与「+」菜单的项 → lp-editor 的 InsertKind（图形走 startDraw）
  *   slotLabel        样式页签里一个属性的回显：两端一致时一个值；分开时「PC … · 手机 …」
  * React 与编辑器实例的接线在 useLpEditor.ts / editorHost.ts。
@@ -67,9 +68,9 @@ export type EditedInput = {
   /** 编辑器记下的服务端修订号 */
   localRev: number;
   status: DraftStatus;
-  event: { rev: number; baseRev: number; ops?: unknown[] };
+  event: { rev: number; baseRev: number; ops?: unknown[]; settingsOnly?: boolean };
 };
-export type EditedAction = "ignore" | "apply" | "reload" | "conflict";
+export type EditedAction = "ignore" | "apply" | "reload" | "conflict" | "adopt";
 
 export function editedAction({ localRev, status, event }: EditedInput): EditedAction {
   // 回放到的旧事件、自己已经有的：不管
@@ -77,6 +78,8 @@ export function editedAction({ localRev, status, event }: EditedInput): EditedAc
   // 本地还有没存的改动：两边都改了，不合并（横幅给「重新载入」）
   if (status === "dirty" || status === "saving") return "conflict";
   if (status === "conflict") return "ignore";
+  // 只改了 SEO 与分享设置：画布不用动，接上修订号（下一次保存用新的修订号）
+  if (event.settingsOnly && event.baseRev === localRev) return "adopt";
   // 中间漏了一笔、或者这笔没带 op（例如 module_undo 换回快照）：整份重载，不尝试修补
   if (event.baseRev !== localRev || !Array.isArray(event.ops) || event.ops.length === 0) return "reload";
   return "apply";

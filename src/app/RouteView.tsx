@@ -152,7 +152,7 @@ function RouteSwitch({
       return <FormEditorPage key={`${ws}/${route.id}`} id={route.id} tab={route.tab} section={route.section} data={data} refresh={refresh} />;
     case "landingPageEdit":
       // 编辑器与预览；发布与数据是另一组页面（顶栏「发布 | 数据」）
-      if (route.tab === "publish" || route.tab === "data") return <LandingPageOutside key={`${ws}/${route.id}`} id={route.id} tab={route.tab} data={data} />;
+      if (route.tab === "publish" || route.tab === "data") return <LandingPageOutside key={`${ws}/${route.id}`} id={route.id} tab={route.tab} section={route.section} data={data} />;
       return <LandingPageEditorPage key={`${ws}/${route.id}`} id={route.id} tab={route.tab} data={data} refresh={refresh} />;
     case "landingPages":
       return <LandingPagesListPage key={ws} data={data} />;

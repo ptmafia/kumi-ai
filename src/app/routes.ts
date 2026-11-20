@@ -108,7 +108,7 @@ export type Route =
   | { name: "formEdit"; id: string; tab?: FormTab; section?: string }
   | { name: "landingPages" }
   | { name: "landingPageNew" }
-  | { name: "landingPageEdit"; id: string; tab?: LandingPageTab }
+  | { name: "landingPageEdit"; id: string; tab?: LandingPageTab; section?: string }
   /** 企划（第三个官方模块）：列表 #/plans、新建 #/plans/new、编辑 #/plans/<id>[/<step>] */
   | { name: "plans" }
   | { name: "planNew" }
@@ -237,7 +237,7 @@ export function toHash(r: Route): string {
     case "landingPageNew":
       return "#/landing-pages/new";
     case "landingPageEdit":
-      return `#/landing-pages/${e(r.id)}${r.tab && r.tab !== "edit" ? `/${r.tab}` : ""}`;
+      return `#/landing-pages/${e(r.id)}${r.tab && r.tab !== "edit" ? `/${r.tab}${r.section ? `/${e(r.section)}` : ""}` : ""}`;
     case "plans":
       return "#/plans";
     case "planNew":
@@ -444,7 +444,9 @@ function parse(raw: string): Route {
       if (!seg[1]) return { name: "landingPages" };
       if (seg[1] === "new") return { name: "landingPageNew" };
       const tab = inList(LANDING_PAGE_TABS, seg[2]) && seg[2] !== "edit" ? seg[2] : undefined;
-      return { name: "landingPageEdit", id: seg[1], ...(tab ? { tab } : {}) };
+      // 发布页的分区（#/landing-pages/<id>/publish/seo）
+      const section = tab === "publish" && seg[3] && /^[a-z0-9_-]{1,40}$/.test(seg[3]) ? seg[3] : undefined;
+      return { name: "landingPageEdit", id: seg[1], ...(tab ? { tab } : {}), ...(section ? { section } : {}) };
     }
     case "plans": {
       if (!seg[1]) return { name: "plans" };

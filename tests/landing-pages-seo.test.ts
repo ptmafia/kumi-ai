@@ -420,3 +420,30 @@ test("agent reads and writes seo via module settings channel", async () => {
   assert.equal(after.settings.seo.description, "");
   assert.equal(after.draft, p.draft, "撤回设置不动草稿");
 });
+
+test("migration backfills page title from name and is idempotent", async () => {
+  const p = await newPage("老页面");
+  const { updateRows } = await import("./helpers/db.ts");
+  await updateRows("landing_pages", { id: p.id }, { settings: JSON.stringify({ goal: "领取试用装" }) });
+  const { getDataSource } = await import("../server/db/data-source.ts");
+  const { LandingPageSeo1758000081300 } = await import("../server/db/migrations/1758000081300-LandingPageSeo.ts");
+  const q = getDataSource().createQueryRunner();
+  try {
+    await new LandingPageSeo1758000081300().up(q);
+    await new LandingPageSeo1758000081300().up(q);
+  } finally {
+    await q.release();
+  }
+  const s = JSON.parse((await findRow("landing_pages", { id: p.id })).settings);
+  assert.equal(s.seo.title, "老页面");
+  assert.equal(s.goal, "领取试用装", "别的设置不动");
+  // 已有标题的不改
+  assert.equal((await putSeo(p.id, { title: "改过的标题" })).status, 200);
+  const q2 = getDataSource().createQueryRunner();
+  try {
+    await new LandingPageSeo1758000081300().up(q2);
+  } finally {
+    await q2.release();
+  }
+  assert.equal(JSON.parse((await findRow("landing_pages", { id: p.id })).settings).seo.title, "改过的标题");
+});

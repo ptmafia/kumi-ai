@@ -15,8 +15,8 @@ metadata:
 ## 工具
 
 - `module_create { module: "landing_page", name, initial? }`：新建，返回 `id`、`rev`、编辑器地址 `open`；对话随之绑定它。`initial` 传一份完整的 v4 骨架（语言、主题、首屏，见 `references/v4-format.md` §1）。
-- `module_read { id, part? }`：读 `rev` 与结构摘要（区块 › 容器 › 叶子，带 `data-pt-id`）；`part` 写某个 `data-pt-id` 取它的完整 HTML，写 `theme` 取主题块。
-- `module_edit { id, baseRev, label, change }`：提交一笔改动，`change` 是编辑操作数组（`references/v4-format.md` §8）；`label` 用用户的语言写一句改了什么。
+- `module_read { id, part? }`：读 `rev` 与结构摘要（区块 › 容器 › 叶子，带 `data-pt-id`）；`part` 写某个 `data-pt-id` 取它的完整 HTML，写 `theme` 取主题块，写 `settings` 取 SEO 与分享设置（标题、描述、关键词、分享卡片、收录、规范地址）和预检缺项。
+- `module_edit { id, baseRev, label, change }`：提交一笔改动，`change` 是编辑操作数组（`references/v4-format.md` §8）；`label` 用用户的语言写一句改了什么。改 SEO 与分享时 `change` 写 `{ settings: { title?, description?, keywords?, og?: { title?, description? }, noIndex?, canonical? } }`（同样一笔、可撤回）：标题用页面内容的语言、30–60 字符，描述 70–160 字符，关键词 5–10 个，都只用页面里有的事实。
 - `module_undo { id }`：撤回这个对话里最近一笔 AI 改动。
 - `lp_component_save { id?, name, html, css?, js?, settings? }`：把带交互 / 要复用的部件存成组件资产，返回 `shell`，再 `module_edit` 插进去（`references/v4-format.md` §6）。
 - `figma_read { url, nodeId? }`：读 Figma 设计稿（按 `lp-figma` 技能做）。
@@ -74,7 +74,7 @@ ptx 的说法在 Kumi 里对应成：
 
 ### 5. 收尾
 
-逐条过 `reference/self-check.md` 的数量、词汇、意图与语言检查。告诉用户：做好了什么、在哪打开（`open`；用户就在编辑器的 AI 面板里时不用再给）、哪些占位图 / 待确认的文案要换；没发布时提醒一句可以在编辑器里或让你发布。
+逐条过 `reference/self-check.md` 的数量、词汇、意图与语言检查。告诉用户：做好了什么、在哪打开（`open`；用户就在编辑器的 AI 面板里时不用再给）、哪些占位图 / 待确认的文案要换；新建的页面标题默认是页面名称，内容做好后按页面写一版 SEO 标题与描述（`module_edit` 的 `settings`）；没发布时提醒一句可以在编辑器里或让你发布。
 
 ## 改已有的页面
 

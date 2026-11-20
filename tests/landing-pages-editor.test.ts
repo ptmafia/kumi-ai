@@ -53,6 +53,10 @@ test("edited event with mismatched rev triggers reload", () => {
   // 没带 op（撤销换回快照）
   assert.equal(editedAction({ localRev: 3, status: "saved", event: { rev: 4, baseRev: 3 } }), "reload");
   assert.equal(editedAction({ localRev: 3, status: "saved", event: { rev: 4, baseRev: 3, ops: [] } }), "reload");
+  // 只改了 SEO 与分享设置：接上修订号，不重载画布；跳号仍重载；本地有没存的改动仍是冲突
+  assert.equal(editedAction({ localRev: 3, status: "saved", event: { rev: 4, baseRev: 3, settingsOnly: true } }), "adopt");
+  assert.equal(editedAction({ localRev: 3, status: "saved", event: { rev: 6, baseRev: 5, settingsOnly: true } }), "reload");
+  assert.equal(editedAction({ localRev: 3, status: "dirty", event: { rev: 4, baseRev: 3, settingsOnly: true } }), "conflict");
   // 旧的 / 重复的
   assert.equal(editedAction({ localRev: 4, status: "saved", event: { rev: 4, baseRev: 3, ops } }), "ignore");
   // 本地有没存的改动：进冲突

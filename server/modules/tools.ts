@@ -168,13 +168,13 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
   });
   const readParams = Type.Object({
     id: idParam,
-    part: Type.Optional(Type.String({ maxLength: 200, description: "只读一部分（模块自己定义：落地页可写某个 data-pt-id 取它的完整 HTML，或 theme 取主题块）；不写读全部可编辑部分" })),
+    part: Type.Optional(Type.String({ maxLength: 200, description: "只读一部分（模块自己定义：落地页可写某个 data-pt-id 取它的完整 HTML，theme 取主题块，settings 取 SEO 与分享设置和预检）；不写读全部可编辑部分" })),
   });
   const editParams = Type.Object({
     id: idParam,
     baseRev: Type.Integer({ minimum: 0, description: "这次改动基于的修订号：上一次 module_read / module_edit 返回的 rev" }),
     label: Type.String({ minLength: 1, maxLength: 120, description: "这笔改动的一句话说明（用用户的语言，例如「把标题改短」），显示在修订记录与撤回里" }),
-    change: Type.Unknown({ description: "改动本身。表单：改好的整份 EditableForm；落地页：ops 数组（见技能说明）" }),
+    change: Type.Unknown({ description: "改动本身。表单：改好的整份 EditableForm；落地页：ops 数组（见技能说明），或 { settings: { title?, description?, keywords?, og?, noIndex?, canonical? } } 改 SEO 与分享（页面标题必填）" }),
   });
   const undoParams = Type.Object({ id: idParam });
   const publishParams = Type.Object({

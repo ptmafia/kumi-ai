@@ -238,7 +238,7 @@ export type RunEventEffect =
   | { type: "moduleEdited"; event: ModuleEditedEvent };
 
 /** module_edited 的载荷（server/modules/tools.ts）：落地页带 ops、表单带 form（整份新草稿） */
-export type ModuleEditedEvent = { assetId: string; module: "form" | "landing_page"; rev: number; baseRev: number; label: string; ops?: unknown[]; form?: unknown };
+export type ModuleEditedEvent = { assetId: string; module: "form" | "landing_page"; rev: number; baseRev: number; label: string; ops?: unknown[]; form?: unknown; /** 落地页只改了 SEO 与分享设置（草稿没变，只是修订号 +1） */ settingsOnly?: boolean };
 
 /**
  * 一条事件要触发的副作用（toast / refresh / 运行结束后重新拉取），纯函数。

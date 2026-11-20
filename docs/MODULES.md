@@ -31,15 +31,15 @@ Agent 只能经过「读 → 出改动 → 校验 → 应用 → 可撤回」改
 | 工具 | 作用 |
 |---|---|
 | `module_create { module, name, initial? }` | 建资产，会话的 `build.target` 指向它；返回 `id`、`rev`、编辑器地址 `open` |
-| `module_read { id, part? }` | 当前 `rev` 与可编辑内容。表单：整份可编辑表单（不含收集规则、事件、密钥）；落地页：区块 › 容器 › 叶子的结构摘要，可按 id 取局部 HTML |
-| `module_edit { id, baseRev, label, change }` | 一笔事务。表单的 `change` 是改好的整份表单（`repairForm` 补缺省、保住老题 key 与选项 value、清掉坏逻辑）；落地页的 `change` 是 v4 `ops[]`（服务端 lp-editor-core + jsdom 先在克隆文档上补 `data-pt-id`、过护栏与校验，任一条失败整笔不生效）。`baseRev` 过期拒收（`stale_rev`） |
+| `module_read { id, part? }` | 当前 `rev` 与可编辑内容。表单：整份可编辑表单（不含收集规则、事件、密钥）；落地页：区块 › 容器 › 叶子的结构摘要，可按 id 取局部 HTML，`part: "settings"` 取 SEO 与分享设置和预检缺项 |
+| `module_edit { id, baseRev, label, change }` | 一笔事务。表单的 `change` 是改好的整份表单（`repairForm` 补缺省、保住老题 key 与选项 value、清掉坏逻辑）；落地页的 `change` 是 v4 `ops[]`（服务端 lp-editor-core + jsdom 先在克隆文档上补 `data-pt-id`、过护栏与校验，任一条失败整笔不生效），或 `{ settings: {…} }` 改 SEO 与分享（同样修订号 +1、可撤回，快照只记改之前的设置）。`baseRev` 过期拒收（`stale_rev`） |
 | `module_undo { id }` | 撤回本会话最近一笔 AI 修订；之后有人手改过就拒绝 |
 | `module_publish { id, action }` | 发布 / 暂停 / 恢复：一律出确认卡（地址、改了什么、阻止项），有阻止项时直接拒绝 |
 | `module_stats { id, period? }` | 程序算好的数（表单：份数、完成率、漏斗、逐题分布；落地页：打开 / 点击 / 提交按天），Agent 只转述 |
 | `figma_read`、`lp_component_save` | 只在落地页搭建里：读 Figma 设计稿（导出的图存进媒体库）；把一段 html / css / js 存成组件资产 |
 
 和打开着的编辑器同步：服务端草稿是唯一真相，`draftRev` 是乐观锁。编辑器手改防抖自动保存（`PUT …/draft { baseRev }`，冲突 409 后重载）；
-每应用一笔服务端发运行事件 `module_edited { assetId, module, rev, baseRev, label, ops? | form? }`，编辑器落地页用同一组 op 应用、表单直接换草稿，
+每应用一笔服务端发运行事件 `module_edited { assetId, module, rev, baseRev, label, ops? | form? | settingsOnly? }`，编辑器落地页用同一组 op 应用（只改了 SEO 设置时只接修订号）、表单直接换草稿，
 rev 跳号或应用被拒就整份重载。修订记在 `module_revisions`（每个资产最近 50 条）。AI 一轮进行中编辑器处于 AI 锁定，只能看、能停止；⌘Z 撤编辑器自己的历史（含 AI 应用的那一步）。
 
 新增一个模块：在注册表加一项（`editorFlag`、`url`、`toolLabel` 等）、实现 `ModuleAdapter` 并 `registerModuleAdapter`；另加资产类型（`server/assets/codecs.ts` 等）、`AgentConfig` 上的开关字段、搭建做法（`server/engine/build-modes.ts` MODULE_MODES）与内置技能组（照 `plan` 的提交）。
@@ -72,6 +72,13 @@ rev 跳号或应用被拒就整份重载。修订记在 `module_revisions`（每
 - **数据**：成品里注入数据信标（只在发布产物里），打开、带埋点名的点击、Kumi 表单提交 → `POST /api/public/landing-pages/:id/events`，按工作空间时区按天聚合进 `landing_page_stats`，节流写进本体「落地页每日数据」。
 - **本体**：发布后确保原生类型「落地页」(`landing_page`)、「落地页每日数据」(`landing_page_daily_stats`) 并写对象；本体里已有带落地页地址的广告对象时，发布页显示「广告落地页匹配：已对上」。
 - **其他出口**：下载 ZIP 自托管（带信标）、复制成品到资产库（成为页面资产，不带信标）。
+- **SEO 与分享**（设计 2026-11-19 §2；`server/landing-pages/seo.ts`，字段与计分 `shared/landing-pages/seo.ts`）：发布页多两个页签「SEO 与分享」「页面体检」，缺省页签「地址与版本」就是原来的发布页（发布按钮、发布框步数不变）。
+  字段存 `landing_pages.settings.seo`（标题必填、描述、关键词、网站图标、分享卡片、收录、规范地址），改动修订号 +1、记修订；存版本时快照进版本行，已发布页面的 SEO 随版本走（发回老版本 SEO 跟着回来）。
+  预检分 = 100 − 未跳过缺项权重（标题 20、其余各 5）；**标题缺失阻止发布**——新建页面默认用页面名称当标题，标题清空后发布框里预填建议标题（草稿第一个标题或页面名称）、发布前检查里也能就地填，都是一步。
+  网站图标默认取设计规范的 Logo（`designSpecLogoUrl`：页面记着的规范，没有就用最近改过的一套），存版本时生成 32 / 180 两档 PNG（worker 线程图片管线，`heavy` 种类 `image_icon`）。
+  发布产物按快照注入 title / meta / og:*（og:image 绝对地址）/ 网站图标 / canonical / robots / JSON-LD（关闭收录时不注入）与一键优化的修补（`compile.ts finalizeHtml` → `seo.ts injectSeo`，文本与属性 HTML 转义、JSON-LD 的 `<` 写成 `\u003c`）。
+  AI（`completeOnce`，用量来源 `lp_seo`）：「AI 按页面内容写」一次写标题 / 描述 / 关键词；AI 体检 SEO 与 GEO，结果存 `settings.aiCheck`，按草稿哈希（`draftSha`）判过时、只重跑过时项，关闭收录时不显示；「一键优化」= 发布时注入的修补 + 可选插入常见问题区块。这几样都是 `module_revisions` 里的一笔 AI 修订，提示里的「撤回」走 `POST …/revisions/:rev/undo`（规则同 `module_undo`）。
+- **页面体检**（`server/landing-pages/audit.ts`，照 Ptengine 的静态分析）：对「下次发布会是什么样」做静态分析——外部请求按主机归组（可能带出数据的第三方 / 只加载资源 / Kumi 自己的）、外链脚本库、阻塞的脚本与样式表、页面体积（随页面发出的图精确、外链经 safeFetch 只取响应头探测、测不到的说明原因）、可优化项。纯展示，不计分、不挡发布。
 
 ## 5. 公开端与安全边界
 

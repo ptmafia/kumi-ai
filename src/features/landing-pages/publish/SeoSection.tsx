@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { CircleAlert, CircleCheck, Images, Sparkles, X } from "lucide-react";
+import { CircleAlert, CircleCheck, Images, Sparkles, Undo2, X } from "lucide-react";
 import type { LandingPageRecord } from "../../../../shared/landing-pages/api.ts";
 import {
   lengthHint, mergeKeywords, preflightOf, scoreBand, SEO_DESCRIPTION_MAX, SEO_DESCRIPTION_SUGGEST, SEO_TITLE_MAX, SEO_TITLE_SUGGEST,
@@ -17,21 +17,10 @@ import { cn } from "@/lib/utils";
 import { Section } from "@/features/forms/publish/ui";
 import { ImagePicker } from "@/features/images/ImagePicker";
 import { Thumb } from "@/features/images/ImageTile";
-import { landingSeoAiWrite, undoLandingRevisions, updateLandingSettings } from "../api";
-import { AiCheck } from "./AiCheck";
+import { updateLandingSettings } from "../api";
+import { AiCheck, undoableRevs, undoAiChange, useSeoAi, type SeoAi } from "./AiCheck";
 import { SerpPreview } from "./SerpPreview";
 import { ShareCard } from "./ShareCard";
-
-/** 撤回一笔 AI 改动（提示里的「撤回」按钮用）：成功换上新记录 */
-export async function undoAiChange(record: LandingPageRecord, revs: number[], onRecord: (r: LandingPageRecord) => void): Promise<void> {
-  try {
-    // 几笔一起撤（服务端从后往前逐笔换回）
-    onRecord(await undoLandingRevisions(record.id, revs));
-    toast.success(t("已撤回"));
-  } catch (e) {
-    toast.error((e as Error).message);
-  }
-}
 
 const FIELD_ID: Record<PreflightKey, string> = { title: "lp-seo-title", description: "lp-seo-description", keywords: "lp-seo-keywords", favicon: "lp-seo-favicon", ogImage: "lp-seo-og-image" };
 
@@ -46,6 +35,8 @@ export function SeoSection({ record, canEdit, onRecord }: { record: LandingPageR
   const pf = preflightOf(seo, { defaultFavicon: !!record.defaultFaviconUrl, skipped });
   const url = record.url ?? record.planned.url;
   const favicon = seo.faviconUrl || record.defaultFaviconUrl;
+  // AI 写 / AI 体检 / 一键优化的后台任务状态（两块共用一份轮询）
+  const ai = useSeoAi(record, onRecord);
   const save = async (patch: SeoPatch, ok?: string) => {
     try {
       onRecord(await updateLandingSettings(record.id, { seo: patch }));
@@ -60,7 +51,7 @@ export function SeoSection({ record, canEdit, onRecord }: { record: LandingPageR
     <div className="grid min-w-0 grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]" data-lp-seo>
       <div className="flex min-w-0 flex-col gap-4">
         <PreflightCard pf={pf} skipped={skipped} onSkip={(k) => setSkipped((s) => new Set(s.has(k) ? [...s].filter((x) => x !== k) : [...s, k]))} />
-        <SearchCard record={record} canEdit={canEdit} onRecord={onRecord} save={save} />
+        <SearchCard record={record} canEdit={canEdit} onRecord={onRecord} save={save} ai={ai} />
         <ShareSettingsCard record={record} canEdit={canEdit} save={save} />
       </div>
       <div className="flex min-w-0 flex-col gap-3">
@@ -70,7 +61,7 @@ export function SeoSection({ record, canEdit, onRecord }: { record: LandingPageR
           <SerpPreview seo={seo} url={url} favicon={favicon} />
           <ShareCard seo={seo} url={url} />
         </div>
-        {!seo.noIndex && <AiCheck record={record} canEdit={canEdit} onRecord={onRecord} />}
+        {!seo.noIndex && <AiCheck record={record} canEdit={canEdit} onRecord={onRecord} ai={ai} />}
       </div>
     </div>
   );
@@ -165,27 +156,18 @@ function useField(value: string) {
 
 type Save = (patch: SeoPatch, ok?: string) => Promise<boolean>;
 
-function SearchCard({ record, canEdit, onRecord, save }: { record: LandingPageRecord; canEdit: boolean; onRecord: (r: LandingPageRecord) => void; save: Save }) {
+function SearchCard({ record, canEdit, onRecord, save, ai }: { record: LandingPageRecord; canEdit: boolean; onRecord: (r: LandingPageRecord) => void; save: Save; ai: SeoAi }) {
   const seo = record.settings.seo;
   const [title, setTitle] = useField(seo.title);
   const [desc, setDesc] = useField(seo.description);
   const [canonical, setCanonical] = useField(seo.canonical);
   const [kw, setKw] = useState("");
-  const [busy, setBusy] = useState(false);
   const [picker, setPicker] = useState(false);
   const ids = { canonical: useId(), index: useId() };
-  const aiWrite = async () => {
-    setBusy(true);
-    try {
-      const r = await landingSeoAiWrite(record.id);
-      onRecord(r.record);
-      toast.success(t("AI 写好了标题、描述和关键词"), { action: { label: t("撤回"), onClick: () => void undoAiChange(r.record, [r.revision.rev], onRecord) }, duration: 10_000 });
-    } catch (e) {
-      toast.error((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
+  // 在后台跑：发起后按钮显示进行中，离开再回来仍看得到；做完了留一行结果与「撤回」（直到之后有别的改动）
+  const busy = ai.running("write");
+  const writeTask = ai.state?.tasks.write;
+  const writeRevs = undoableRevs(writeTask, record);
   const addKeywords = async (input: string) => {
     const next = mergeKeywords(seo.keywords, input);
     setKw("");
@@ -198,7 +180,7 @@ function SearchCard({ record, canEdit, onRecord, save }: { record: LandingPageRe
       description={t("搜索结果、浏览器标签和收藏夹里显示的内容。")}
       actions={
         canEdit && (
-          <Button variant="secondary" size="sm" disabled={busy} onClick={() => void aiWrite()} data-lp-seo-ai-write title={t("读当前草稿，一次写好标题、描述和关键词；写完可以撤回")}>
+          <Button variant="secondary" size="sm" disabled={busy} onClick={() => void ai.start("write")} data-lp-seo-ai-write title={t("读当前草稿，一次写好标题、描述和关键词；写完可以撤回")}>
             {busy ? <Spinner className="size-3.5" /> : <Sparkles />}
             {busy ? t("AI 正在读页面…") : t("AI 按页面内容写")}
           </Button>
@@ -206,6 +188,20 @@ function SearchCard({ record, canEdit, onRecord, save }: { record: LandingPageRe
       }
     >
       <div className="flex min-w-0 flex-col gap-3">
+        {canEdit && (writeRevs || writeTask?.status === "failed" || (writeTask?.status === "done" && !!writeTask.notes?.length)) && (
+          <div className={cn("flex flex-wrap items-center gap-2 rounded-md px-3 py-1.5 text-caption", writeTask?.status === "failed" ? "bg-err-bg text-err-fg" : "bg-surface-2 text-ink-2")} data-lp-seo-ai-result>
+            <span className="min-w-0 flex-1">
+              {writeTask?.status === "failed" ? t("AI 没写成：{error}", { error: writeTask.error ?? "" }) : writeRevs ? t("AI 写好了标题、描述和关键词") : ""}
+              {writeTask?.status === "done" && !!writeTask.notes?.length && <span className="ml-1 text-warn-fg">{writeTask.notes.join(" ")}</span>}
+            </span>
+            {writeRevs && (
+              <Button variant="ghost" size="sm" onClick={() => void undoAiChange(record, writeRevs, onRecord)} data-lp-seo-ai-undo>
+                <Undo2 />
+                {t("撤回")}
+              </Button>
+            )}
+          </div>
+        )}
         <Row label={t("页面标题")} htmlFor={FIELD_ID.title} hint={<div className="flex flex-wrap justify-between gap-2">{titleEmpty ? <span className="text-micro text-err-fg">{t("必填：没填不能发布")}</span> : <span />}<Counter n={[...title].length} max={SEO_TITLE_MAX} suggest={SEO_TITLE_SUGGEST} /></div>}>
           <Input
             id={FIELD_ID.title}

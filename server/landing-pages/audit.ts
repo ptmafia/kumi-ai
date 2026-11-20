@@ -467,11 +467,18 @@ function libraries(c: Classified): PageAudit["libraries"] {
   return { external };
 }
 
+/** 体检结果缓存多久（内容与设置没变时，几分钟内再打开不重新探测外链） */
+export const AUDIT_CACHE_MS = 5 * 60_000;
+/** 每个工作空间 10 分钟内最多真正做几次体检（每次最多探测 60 个外链；命中缓存不算） */
+export const AUDIT_RATE = { limit: 20, windowMs: 10 * 60_000 };
+
 /**
  * 这份页面的页面体检：草稿现编（与发布同一条编译），按现在的 SEO 与分享设置做成发布产物，再静态分析；随页面发出的图片按登记的字节数精确计。
  * 读权限即可（纯展示）。外链探测经 safeFetch。
+ * 结果按「草稿哈希 + SEO 快照 + 对外地址」缓存 5 分钟（正文在对象存储，settings.auditCache 记指针，多节点共用）；fresh = 不用缓存（「重新检测」）。
+ * 真正做体检按工作空间共享限流（server/cluster/ratelimit.ts），超了 429。
  */
-export async function pageAudit(ctx: import("../store").Context, id: string, o: { probe?: Probe } = {}): Promise<PageAudit> {
+export async function pageAudit(ctx: import("../store").Context, id: string, o: { probe?: Probe; fresh?: boolean } = {}): Promise<PageAudit> {
   const { loadPage } = await import("./service.ts");
   const { compileFor, finalizeHtml } = await import("./compile.ts");
   const { snapshotFor } = await import("./seo.ts");
@@ -488,8 +495,33 @@ export async function pageAudit(ctx: import("../store").Context, id: string, o: 
   }
   const base = publicBaseUrl();
   const snapshot = await snapshotFor(ctx, row);
+  const { createHash } = await import("node:crypto");
+  const { snapshotKey } = await import("../../shared/landing-pages/seo.ts");
+  const S = await import("./seo.ts");
+  const { putBlob, getBlobText } = await import("../blobs/store.ts");
+  const key = createHash("sha256").update([row.draftSha, snapshotKey(snapshot), base, row.publishedUrl ?? ""].join("\n")).digest("hex").slice(0, 32);
+  const cached = S.settingsOf(row).auditCache;
+  if (!o.fresh && cached && cached.key === key && Date.now() - cached.at < AUDIT_CACHE_MS) {
+    const text = await getBlobText(ctx.workspaceId, cached.sha).catch(() => null);
+    if (text) {
+      try {
+        return JSON.parse(text) as PageAudit;
+      } catch {
+        /* 坏的重新做 */
+      }
+    }
+  }
+  const { rateLimit } = await import("../cluster/ratelimit.ts");
+  const rl = await rateLimit(`lp_audit:${ctx.workspaceId}`, AUDIT_RATE.limit, AUDIT_RATE.windowMs);
+  if (!rl.ok) {
+    const { fail } = await import("../store");
+    fail(429, "页面体检做得太频繁了，{s} 秒后再试", { s: rl.retryAfter }, { code: "rate_limited" });
+  }
   const html = finalizeHtml(c.document, row.id, base, await altsOf(ctx.workspaceId, row.id), { snapshot, pageUrl: row.publishedUrl, icons: null });
   const media = await repo(ModuleMedia).find({ where: { workspaceId: ctx.workspaceId, ownerAssetId: row.id }, select: { id: true, sha256: true, mime: true, bytes: true } });
   const localSizes = new Map(media.filter((m) => IMAGE_EXT[m.mime]).map((m) => [`img/${m.sha256}.${IMAGE_EXT[m.mime]}`, Number(m.bytes)]));
-  return auditHtml({ html, localSizes, ownHosts: new Set([hostOf(base)].filter(Boolean)), noIndex: snapshot.seo.noIndex, probe: o.probe ?? safeProbe() });
+  const result = await auditHtml({ html, localSizes, ownHosts: new Set([hostOf(base)].filter(Boolean)), noIndex: snapshot.seo.noIndex, probe: o.probe ?? safeProbe() });
+  const ref = await putBlob(ctx.workspaceId, JSON.stringify(result));
+  await S.casSettings(ctx, row.id, (cur) => ({ ...cur, auditCache: { key, sha: ref.sha, at: Date.now() } })).catch(() => undefined);
+  return result;
 }

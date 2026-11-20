@@ -29,7 +29,8 @@ import type { LandingPageSeo, SeoPatch } from "../../shared/landing-pages/seo.ts
 import { core } from "./core.ts";
 import { execUrlInTree, fatalIssues } from "./ops.ts";
 import { blockingRules, checkOf, COMPILER_VERSION, compileFor, mediaShasOf, pageIssues, syncPageImages, trackName, type CompiledSource } from "./compile.ts";
-import { designSpecLogoUrl, faviconIcons, firstHeading, normalizeSettings, settingsOf, snapshotFor, versionSnapshotOf, writeSeoChange } from "./seo.ts";
+import { designSpecLogoUrl, faviconIcons, normalizeSettings, settingsOf, snapshotFor, versionSnapshot, writeSeoChange } from "./seo.ts";
+import { firstHeading } from "./seo-ai.ts";
 import { snapshotKey, type SeoSnapshot } from "../../shared/landing-pages/seo.ts";
 
 export const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
@@ -73,8 +74,8 @@ export async function plannedHost(ctx: Context, slug: string, base: string): Pro
 
 async function livePublished(row: LandingPageRow): Promise<{ source: string; snapshot: SeoSnapshot | null } | null> {
   if (!row.publishedVersion) return null;
-  const v = await repo(LandingPageVersions).findOne({ where: { pageId: row.id, version: row.publishedVersion }, select: { pageId: true, version: true, workspaceId: true, sourceSha: true, settings: true } });
-  return v ? { source: await versionSource(v), snapshot: versionSnapshotOf(v.settings) } : null;
+  const v = await repo(LandingPageVersions).findOne({ where: { pageId: row.id, version: row.publishedVersion }, select: { pageId: true, version: true, workspaceId: true, sourceSha: true, settingsSha: true } });
+  return v ? { source: await versionSource(v), snapshot: await versionSnapshot(v) } : null;
 }
 
 export async function pageRecord(ctx: Context, p: LoadedPage, base: string): Promise<LandingPageRecord> {
@@ -244,7 +245,11 @@ export async function writeDraft(ctx: Context, id: string, baseRev: number, sour
  */
 export async function saveDraft(ctx: Context, id: string, baseRev: number, raw: unknown, ui: Locale): Promise<{ rev: number; source?: string }> {
   const { row } = await loadPage(ctx, id, "edit");
-  if (row.draftRev !== baseRev) staleRev(row.draftRev);
+  // 期间只有 SEO 与分享设置的改动（发布页、AI 写、别的标签页）：草稿内容没变，接着在新修订号上存，不算冲突
+  if (row.draftRev !== baseRev) {
+    if (!(await settingsOnlySince(ctx, row.id, baseRev, row.draftRev))) staleRev(row.draftRev);
+    baseRev = row.draftRev;
+  }
   let source = checkedSource(raw);
   const { localizeSource } = await import("./media.ts");
   source = (await localizeSource(ctx, row.id, source, row.draft)).source;
@@ -257,6 +262,17 @@ export async function saveDraft(ctx: Context, id: string, baseRev: number, raw: 
  * 改设置（PUT /settings）。转化目标、预览帧直接改（条件更新整格，不动修订号）；SEO 与分享是草稿的一部分：修订号 +1、记一条 user 修订
  * （编辑器以外的入口没有 baseRev：用现在的修订号，被别处抢先时重读再试一次）。
  */
+/** 修订号 from 之后到 to 的每一笔都是 SEO 与分享设置的改动（修订快照是设置快照）；有缺的（被淘汰了）或改过草稿的返回 false */
+async function settingsOnlySince(ctx: Context, id: string, from: number, to: number): Promise<boolean> {
+  if (to <= from || to - from > 20) return false;
+  const { revisionsAfter, revisionSnapshot } = await import("../modules/revisions.ts");
+  const { SETTINGS_SNAPSHOT } = await import("./seo.ts");
+  const revs = (await revisionsAfter(ctx.workspaceId, id, from)).filter((r) => r.rev <= to);
+  if (revs.length !== to - from) return false;
+  for (const r of revs) if (!(await revisionSnapshot(r).catch(() => "")).startsWith(SETTINGS_SNAPSHOT)) return false;
+  return true;
+}
+
 export async function updateSettings(ctx: Context, id: string, patch: Partial<Omit<LandingPageSettings, "seo">> & { seo?: SeoPatch }, ui: Locale = "zh"): Promise<void> {
   const { row } = await loadPage(ctx, id, "edit");
   const { seo, ...rest } = patch;
@@ -315,6 +331,7 @@ export async function createVersion(ctx: Context, row: Pick<LandingPageRow, "id"
   const icons = await versionIcons(ctx, row.id, snap.favicon);
   const issues = [...c.issues, ...pageIssues(source, await mediaShasOf(ctx.workspaceId, row.id)), ...seoIssues(snap.seo)];
   const src = await putBlob(ctx.workspaceId, source);
+  const snapRef = await putBlob(ctx.workspaceId, JSON.stringify(snap));
   const out = c.document ? await putBlob(ctx.workspaceId, c.document) : null;
   for (let attempt = 0; ; attempt++) {
     const last = await repo(LandingPageVersions).findOne({ where: { pageId: row.id }, select: { pageId: true, version: true }, order: { version: "DESC" } });
@@ -329,7 +346,8 @@ export async function createVersion(ctx: Context, row: Pick<LandingPageRow, "id"
       compilerVersion: COMPILER_VERSION,
       issues: JSON.stringify(issues),
       trackKeys: JSON.stringify(await trackKeysOf(ctx.workspaceId, source)),
-      settings: JSON.stringify(snap),
+      settingsSha: snapRef.sha,
+      settingsSize: snapRef.size,
       icon32Sha: icons?.s32 ?? null,
       icon180Sha: icons?.s180 ?? null,
       note: note?.trim().slice(0, 500) || null,
@@ -351,8 +369,8 @@ export async function createVersion(ctx: Context, row: Pick<LandingPageRow, "id"
 /** 这一版的网站图标两档：最近一版用的是同一张原图时沿用，否则生成 */
 async function versionIcons(ctx: Context, pageId: string, favicon: string | null): Promise<{ s32: string; s180: string } | null> {
   if (!favicon) return null;
-  const last = await repo(LandingPageVersions).findOne({ where: { workspaceId: ctx.workspaceId, pageId }, select: { pageId: true, version: true, settings: true, icon32Sha: true, icon180Sha: true }, order: { version: "DESC" } });
-  if (last?.icon32Sha && last.icon180Sha && versionSnapshotOf(last.settings)?.favicon === favicon) return { s32: last.icon32Sha, s180: last.icon180Sha };
+  const last = await repo(LandingPageVersions).findOne({ where: { workspaceId: ctx.workspaceId, pageId }, select: { pageId: true, version: true, workspaceId: true, settingsSha: true, icon32Sha: true, icon180Sha: true }, order: { version: "DESC" } });
+  if (last?.icon32Sha && last.icon180Sha && (await versionSnapshot(last))?.favicon === favicon) return { s32: last.icon32Sha, s180: last.icon180Sha };
   return faviconIcons(ctx, favicon);
 }
 

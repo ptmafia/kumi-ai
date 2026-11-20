@@ -84,14 +84,14 @@ export const mediaShasOf = (workspaceId: string, pageId: string): Promise<Set<st
 
 /** 这份页面各版本与修订快照里用到的图片 sha（重算引用时不删：托管、回滚、下载 ZIP、撤销 / 恢复要用） */
 export async function versionImageShas(workspaceId: string, pageId: string): Promise<Set<string>> {
-  const rows = await repo(LandingPageVersions).find({ where: { workspaceId, pageId }, select: { pageId: true, version: true, sourceSha: true, settings: true } });
+  const rows = await repo(LandingPageVersions).find({ where: { workspaceId, pageId }, select: { pageId: true, version: true, sourceSha: true, settingsSha: true } });
   const revs = await repo(ModuleRevisions).find({ where: { workspaceId, assetId: pageId }, select: { assetId: true, rev: true, snapshotSha: true } });
   // 内容在对象存储里：同一份内容只读一次（按 sha 去重，读有进程内缓存）。读失败直接抛：syncReferences 接住后这次只登记新引用、
   // 不删旧引用（少算了要保留的图会删掉引用、线上页图片 404）
-  const shas = [...new Set([...rows.map((r) => r.sourceSha), ...revs.map((r) => r.snapshotSha)].filter(Boolean))];
+  // 各版本 SEO 快照里的网站图标、分享图也算（托管与回滚要用）
+  const shas = [...new Set([...rows.map((r) => r.sourceSha), ...rows.map((r) => r.settingsSha ?? ""), ...revs.map((r) => r.snapshotSha)].filter(Boolean))];
   const texts = await Promise.all(shas.map((sha) => getBlobText(workspaceId, sha)));
-  // 各版本 SEO 快照里的网站图标、分享图（托管与回滚要用）
-  return new Set([...texts, ...rows.map((r) => r.settings ?? "")].flatMap((t) => imageRefsIn(t).map((x) => x.sha)));
+  return new Set(texts.flatMap((t) => imageRefsIn(t).map((x) => x.sha)));
 }
 
 /**

@@ -47,6 +47,8 @@ const ROUTES: Record<string, { layout: Layout; files?: Files; why?: string }> = 
     files: { "src/features/connections/ConnectionsPage.tsx": "wide" },
   },
   assets: { layout: "wide", files: { "src/features/assets/AssetsPage.tsx": "wide" } },
+  // 资产库「图片」视图（Task 3，#/assets/images）：网格铺开，与资产库同一条宽内容列
+  images: { layout: "wide", files: { "src/features/images/ImageLibraryPage.tsx": "wide" } },
   asset: {
     layout: "reading",
     files: { "src/features/assets/OtherAssetPage.tsx": "reading", "src/features/assets/AssetHeader.tsx": "full" },

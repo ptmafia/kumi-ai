@@ -200,6 +200,20 @@ async function referencedShas(workspaceId: string, payloads?: Map<string, Set<st
       if (rows.length < 1000) break;
     }
   }
+  // 落地页 settings 里指向对象存储的小指针：AI 体检结果（aiCheck.seo / geo.sha）、页面体检缓存（auditCache.sha）
+  for (let skip = 0; ; skip += 1000) {
+    const rows = await repo(LandingPages).find({ where: { workspaceId }, select: { id: true, settings: true }, order: { id: "ASC" }, skip, take: 1000 });
+    for (const r of rows) {
+      try {
+        const st = JSON.parse(r.settings || "{}") as { aiCheck?: Record<string, { sha?: unknown }>; auditCache?: { sha?: unknown } };
+        for (const ref of Object.values(st.aiCheck ?? {})) if (typeof ref?.sha === "string") out.add(ref.sha);
+        if (typeof st.auditCache?.sha === "string") out.add(st.auditCache.sha);
+      } catch {
+        /* 坏数据当没有 */
+      }
+    }
+    if (rows.length < 1000) break;
+  }
   // 本体上传导入：等所有者同意、导入中、中断待续传的，文件转存在这里（server/ontology/import.ts），还要用
   for (const r of await repo(OntoSyncRuns).find({ where: { workspaceId, status: In(LIVE_IMPORT_STATUSES) }, select: { id: true, source: true, counts: true } })) if (r.source.startsWith("import:")) add(r.counts);
   return out;
@@ -208,7 +222,7 @@ async function referencedShas(workspaceId: string, payloads?: Map<string, Set<st
 /** 官方模块与本体各表里指向对象存储的 sha 列（迁移 1758000080700、1758000080900）与主键（分页排序用） */
 const MODULE_CONTENT_SHAS: [unknown, string[]][] = [
   [LandingPages, ["draftSha"]],
-  [LandingPageVersions, ["sourceSha", "compiledSha", "icon32Sha", "icon180Sha"]],
+  [LandingPageVersions, ["sourceSha", "compiledSha", "settingsSha", "icon32Sha", "icon180Sha"]],
   [ModuleRevisions, ["snapshotSha"]],
   [Forms, ["draftSha"]],
   [FormVersions, ["defSha"]],

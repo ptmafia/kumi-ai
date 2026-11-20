@@ -16,7 +16,7 @@ import { IMAGE_MIME, imageRefsIn } from "../../shared/images.ts";
 import type { LandingPageStats as Stats, LandingPageStatsDay } from "../../shared/landing-pages/api.ts";
 import { compilePage, compileFor, mediaShasOf, type PageSeoInput } from "./compile.ts";
 import { asUser, issuesOf, loadPage, plannedHost, versionCompiled, versionRow, versionSource } from "./service.ts";
-import { faviconIcons, snapshotFor, versionSnapshotOf } from "./seo.ts";
+import { faviconIcons, snapshotFor, versionSnapshot } from "./seo.ts";
 import { publicBaseUrl } from "../oauth.ts";
 import { todayOf } from "./beacon.ts";
 
@@ -28,7 +28,7 @@ async function documentOf(ctx: Context, id: string, version: number | null): Pro
   if (version !== null) {
     // 版本里存下的成品原样用（不重编）
     const v = await versionRow(ctx, row, version);
-    const snapshot = versionSnapshotOf(v.settings);
+    const snapshot = await versionSnapshot(v);
     return { name: asset.name, pageId: row.id, source: await versionSource(v), document: (await versionCompiled(v)) ?? "", issues: issuesOf(v), seo: { snapshot, pageUrl: await pageUrlOf(snapshot?.seo.canonical ?? ""), icon32Sha: v.icon32Sha, icon180Sha: v.icon180Sha } };
   }
   const c = await compileFor(ctx, row.draft);

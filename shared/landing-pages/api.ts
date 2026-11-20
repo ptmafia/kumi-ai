@@ -24,7 +24,7 @@
  * 公开（匿名）：GET /s/:slug/、/s/:slug/img/:file（Kumi 托管）；OPTIONS|POST /api/public/landing-pages/:id/events { kind, key? }（数据信标）
  */
 
-import type { AiCheckResults, LandingPageSeo, SeoFixes } from "./seo.ts";
+import type { AiCheckRefs, AiCheckResults, AiTasks, AuditCacheRef, LandingPageSeo, SeoFixes } from "./seo.ts";
 
 export type LandingPageHost = "edge" | "kumi";
 export type LandingPageStatus = "draft" | "published";
@@ -38,8 +38,12 @@ export interface LandingPageSettings {
   seo: LandingPageSeo;
   /** 一键优化的修补（发布时注入 head；随版本快照）；没做过时 null */
   seoFixes: SeoFixes | null;
-  /** AI 体检（SEO / GEO）的结果（不进版本；按草稿哈希判断过时） */
-  aiCheck: AiCheckResults;
+  /** AI 体检（SEO / GEO）的结果指针（正文在对象存储；不进版本；按草稿哈希判断过时），完整结果用 GET …/ai-check 取 */
+  aiCheck: AiCheckRefs;
+  /** AI 后台任务的状态（AI 写、AI 体检、一键优化） */
+  aiTasks: AiTasks;
+  /** 页面体检的缓存指针 */
+  auditCache: AuditCacheRef | null;
 }
 
 export interface LandingPageSummary {
@@ -155,13 +159,21 @@ export interface LandingPageRevisionRef {
   label: string;
 }
 
-/** AI 体检的状态：结果、哪项过时了（草稿改过） */
+/** AI 体检的状态：结果（从对象存储取回的完整内容）、哪项过时了（草稿改过）、后台任务 */
 export interface LandingPageAiCheck {
   draftHash: string;
-  results: import("./seo.ts").AiCheckResults;
+  draftRev: number;
+  results: AiCheckResults;
   stale: { seo: boolean; geo: boolean };
   /** 关闭收录时不做体检 */
   noIndex: boolean;
+  tasks: AiTasks;
+}
+
+/** 发起一个 AI 后台任务的回答（202） */
+export interface LandingPageAiTaskStarted {
+  op: import("./seo.ts").AiTaskOp;
+  task: import("./seo.ts").AiTask;
 }
 
 export interface PageAuditRequest {

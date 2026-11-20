@@ -121,6 +121,8 @@ esbuild 打包，glob 在打包后找不到迁移文件）。`synchronize` 在�
 - `1758000081000-ClusterState`：多节点就绪（Task 3C）——新表 `rate_windows`（跨节点共享的限流窗口，`server/cluster/ratelimit.ts`），`forms` 加 `ontoSweep`（答卷补写进本体的进度，原来记在进程内）。可重复执行。
 - `1758000081100-SessionUploads`：会话附件与首页附件进库——新表 `session_uploads`（替代 `DATA_DIR/uploads/` 下的目录、`index.json` 与文件锁，字节在对象存储）。技能包文件同时改存对象存储（配置里每个文件带 `sha`，不再写 `DATA_DIR/skills/`）。可重复执行。
 - `1758000081200-LegacyFilesToBlobs`：把已有的旧文件搬进对象存储——技能配置里缺 `sha` 的文件从 `DATA_DIR/skills/<工作空间>/<技能资产 id>/` 读出、存进对象存储并回填 `sha`；`DATA_DIR/uploads/` 下各会话与 `.pending/<用户>/` 的 `index.json` 记录导入 `session_uploads`（字节存进对象存储）。读不到的文件跳过并记日志，会话已经不在的附件不导入；已有 `sha` / 已在表里的不再处理，可重复执行；旧目录不删，确认无误后可手动清掉。**升级时这条迁移必须在挂着旧 `DATA_DIR` 的环境里跑**（它只读执行迁移那个节点的磁盘）；日志里「读不到跳过」不为 0 时，在挂着旧目录的节点上手动调用 `moveLegacyFiles` 重跑。
+- `1758000081300-LandingPageSeo`：落地页 SEO 与分享——`landing_page_versions` 加 `settings`（快照 JSON，下一个迁移搬走）与 `icon32Sha` / `icon180Sha`；已有页面 `settings.seo.title` 补成页面名称（有标题的不改）。可重复执行。
+- `1758000081400-LandingPageSeoBlobs`：版本的 SEO 快照搬进对象存储（`settings` → `settingsSha` + `settingsSize`，搬完删旧列）；发布过但没有快照的版本按页面现在的设置补一份（老页面不会一律显示「有没发布的修改」）。可重复执行。
 
 **评估**
 
@@ -426,7 +428,7 @@ npm run test:all  # 依次跑完上面两条
 | `form_reports` | AI 报告页签：`title`、`spec`（分析规格）、`result`（程序算好的结果）、`markdown` | `id` | `idx_form_reports_form (formId, createdAt)` |
 | `form_shopify_sync` | 每份完整答卷一条推送记录：`integrationId`、`email`、`plan`（JSON）、`state`、`attempts`、`lastError`、`customerId`、`createdCustomer`、`test`、`nextAt`、`sentAt` | `id`；`responseId` 唯一 | `idx_form_shopify_sync_form (formId, createdAt)`、`idx_form_shopify_sync_due (workspaceId, state, nextAt)` |
 | `landing_pages` | `id` = 资产 id；`draftSha` / `draftSize`（v4 源 HTML，在对象存储）、`draftRev`、`slug`（地址标识）、`publishedVersion`、`publishedUrl`、`host`（edge / kumi）、`settings`（JSON：转化目标等） | `id`；`uq_landing_pages_slug (slug)` | `idx_landing_pages_ws` |
-| `landing_page_versions` | `sourceSha` / `sourceSize`、`compiledSha` / `compiledSize`（服务端编译的成品，没编出来时 NULL；都在对象存储）、`compilerVersion`、`issues`（JSON）、`note`、`createdBy`、`published`、`trackKeys`；留最近 50 个，发布过的不淘汰 | `(pageId, version)` | — |
+| `landing_page_versions` | `sourceSha` / `sourceSize`、`compiledSha` / `compiledSize`（服务端编译的成品，没编出来时 NULL；都在对象存储）、`compilerVersion`、`issues`（JSON）、`note`、`createdBy`、`published`、`trackKeys`、`settingsSha` / `settingsSize`（这一版的 SEO 与分享快照，在对象存储）、`icon32Sha` / `icon180Sha`（网站图标两档 PNG，在对象存储）；留最近 50 个，发布过的不淘汰 | `(pageId, version)` | — |
 | `landing_page_stats` | 按工作空间时区的天聚合：`kind`（view / click / submit）、`key`（埋点名或表单公开码，空串 = 没有）、`count` | `(pageId, day, kind, key)` | — |
 | `landing_page_components` | 落地页引用了哪些组件（保存草稿与发布后按源里的库组件壳重算；Kumi 表单组件引用的表单也记） | `(pageId, componentId)` | `idx_landing_page_components_component` |
 | `lp_components` | 组件资产的明细：`htmlSha`、`cssSha`、`jsSha`（+ 各自 `…Size`；代码在对象存储，资产层读写时透明换算）、`settingsSchema`、`defaultSettings`（JSON）、`thumbnail`；改动经资产版本（`asset_versions`） | `id` | — |

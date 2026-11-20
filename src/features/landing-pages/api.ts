@@ -4,7 +4,7 @@
  */
 import { api, post, put } from "@/api";
 import type { components } from "@ptengine/lp-editor-core";
-import type { LandingPageAiCheck, LandingPageCheck, LandingPageHost, LandingPageMedia, LandingPageRecord, LandingPageRevisionRef, LandingPageSettings, LandingPageStats, LandingPageSummary, LandingPageVersionInfo, PageAudit } from "../../../shared/landing-pages/api.ts";
+import type { LandingPageAiCheck, LandingPageAiTaskStarted, LandingPageCheck, LandingPageHost, LandingPageMedia, LandingPageRecord, LandingPageSettings, LandingPageStats, LandingPageSummary, LandingPageVersionInfo, PageAudit } from "../../../shared/landing-pages/api.ts";
 import type { AiCheckKind, SeoPatch } from "../../../shared/landing-pages/seo.ts";
 import { landingRow } from "./model";
 
@@ -17,15 +17,14 @@ export const createLandingPage = (body: { name: string; source?: string; lang?: 
 export const saveLandingDraft = (id: string, baseRev: number, source: string) => put<{ rev: number; source?: string }>(`/landing-pages/${enc(id)}/draft`, { baseRev, source });
 export const updateLandingSettings = (id: string, settings: Partial<Pick<LandingPageSettings, "goal" | "previewFrames">> & { seo?: SeoPatch }) => put<LandingPageRecord>(`/landing-pages/${enc(id)}/settings`, { settings });
 // ── SEO 与分享、AI 体检、页面体检（设计 2026-11-19 §2） ──
-/** AI 调用最长约 90 秒（服务端 completeOnce 的时限），前端多等一点 */
-const AI_TIMEOUT = { timeoutMs: 150_000 };
-export const landingSeoAiWrite = (id: string) => post<{ revision: LandingPageRevisionRef; record: LandingPageRecord }>(`/landing-pages/${enc(id)}/seo/ai-write`, {}, AI_TIMEOUT);
+/** AI 写 / AI 体检 / 一键优化是后台任务：发起立即回 202（任务），进度与结果轮询 landingAiCheck */
+export const landingSeoAiWrite = (id: string) => post<LandingPageAiTaskStarted>(`/landing-pages/${enc(id)}/seo/ai-write`);
 export const landingAiCheck = (id: string) => api<LandingPageAiCheck>(`/landing-pages/${enc(id)}/ai-check`);
-export const runLandingAiCheck = (id: string, kinds?: AiCheckKind[]) => post<LandingPageAiCheck>(`/landing-pages/${enc(id)}/ai-check`, kinds ? { kinds } : {}, AI_TIMEOUT);
-export const optimizeLandingSeo = (id: string, faq: boolean) => post<{ revisions: LandingPageRevisionRef[]; record: LandingPageRecord }>(`/landing-pages/${enc(id)}/ai-check/optimize`, { faq }, AI_TIMEOUT);
+export const runLandingAiCheck = (id: string, kinds?: AiCheckKind[]) => post<LandingPageAiTaskStarted>(`/landing-pages/${enc(id)}/ai-check`, kinds ? { kinds } : {});
+export const optimizeLandingSeo = (id: string, faq: boolean) => post<LandingPageAiTaskStarted>(`/landing-pages/${enc(id)}/ai-check/optimize`, { faq });
 /** 撤回 AI 改动（AI 写的设置、一键优化的修补与插入的常见问题；一键优化的两笔一起撤） */
 export const undoLandingRevisions = (id: string, revs: number[]) => post<LandingPageRecord>(`/landing-pages/${enc(id)}/revisions/undo`, { revs });
-export const landingPageAudit = (id: string) => api<PageAudit>(`/landing-pages/${enc(id)}/audit`, { timeoutMs: 60_000 });
+export const landingPageAudit = (id: string, fresh = false) => api<PageAudit>(`/landing-pages/${enc(id)}/audit${fresh ? "?fresh=1" : ""}`, { timeoutMs: 60_000 });
 export const saveLandingVersion = (id: string, note?: string) => post<LandingPageVersionInfo>(`/landing-pages/${enc(id)}/versions`, note ? { note } : {});
 export const landingVersions = (id: string) => api<{ versions: LandingPageVersionInfo[] }>(`/landing-pages/${enc(id)}/versions`);
 export const landingVersionHtml = (id: string, v: number) => api<{ html: string }>(`/landing-pages/${enc(id)}/versions/${v}/html`);

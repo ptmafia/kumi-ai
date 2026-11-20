@@ -26,7 +26,7 @@ import { msg, translate } from "../../shared/i18n/index.ts";
 import { kumiHostedUrl, SLUG_RE } from "../../shared/landing-pages/source.ts";
 import { IMAGE_EXT, IMAGE_FILE_RE } from "../../shared/images.ts";
 import { finalizeHtml } from "./compile.ts";
-import { ICON_FILES, versionSnapshotOf } from "./seo.ts";
+import { ICON_FILES, versionSnapshot } from "./seo.ts";
 import { invalidate, onInvalidate } from "../cluster/invalidate.ts";
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -142,7 +142,7 @@ export async function handleHostedPage(req: IncomingMessage, res: ServerResponse
         })
       : null;
     if (!compiled) return notFound(req, res);
-    const snapshot = versionSnapshotOf(v.settings);
+    const snapshot = await versionSnapshot(v);
     const icons = v.icon32Sha && v.icon180Sha ? { s32: v.icon32Sha, s180: v.icon180Sha } : null;
     const html = finalizeHtml(compiled, row.id, base, await (await import("../images/service.ts")).altsOf(row.workspaceId, row.id), { snapshot, pageUrl: kumiHostedUrl(base, row.slug), icons });
     hit = { pageId: row.id, workspaceId: row.workspaceId, version: v.version, html, csp: pageCsp(html, new URL(base).origin), noIndex: !!snapshot?.seo.noIndex, icons, until: Date.now() + 60_000 };

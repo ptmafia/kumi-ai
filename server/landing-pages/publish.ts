@@ -20,7 +20,7 @@ import { edgeScriptName, kumiHostedUrl, SLUG_RE } from "../../shared/landing-pag
 import type { LandingPageHost } from "../../shared/landing-pages/api.ts";
 import { blockerText, COMPILER_VERSION, compileFor, compilePage } from "./compile.ts";
 import { createVersion, issuesOf, loadPage, versionCompiled, versionRow, versionSource } from "./service.ts";
-import { snapshotFor, versionSnapshotOf } from "./seo.ts";
+import { snapshotFor, versionSnapshot } from "./seo.ts";
 import { snapshotKey } from "../../shared/landing-pages/seo.ts";
 
 export type PublishResult = { version: number; url: string; host: LandingPageHost };
@@ -45,7 +45,7 @@ async function deploy(ctx: Context, row: LandingPageRow, v: LandingPageVersionRo
   const cfg = await publishSettingsFor(ctx);
   // 发布这一版存下的成品与 SEO 快照（重新编译只发生在存版本时：发布草稿会先存一个新版本）；对外地址先算好（og:image 绝对地址、canonical 要用）
   const pageUrl = cfg ? publishedUrl(cfg, edgeScriptName(slug)) : kumiHostedUrl(publicBaseUrl(), slug);
-  const seo = { snapshot: versionSnapshotOf(v.settings), pageUrl, icon32Sha: v.icon32Sha ?? null, icon180Sha: v.icon180Sha ?? null };
+  const seo = { snapshot: await versionSnapshot(v), pageUrl, icon32Sha: v.icon32Sha ?? null, icon180Sha: v.icon180Sha ?? null };
   const page = await compilePage(await versionSource(v), row.id, { document: (await versionCompiled(v)) ?? "", issues: issuesOf(v), seo });
   if (page.blocking.length) blocked(page.blocking, ui);
   if (cfg) {
@@ -88,7 +88,7 @@ export async function publishPage(ctx: Context, id: string, o: { version?: numbe
     const c = await compileFor(ctx, row.draft);
     // 内容按 sha 存：比 sha 就是比内容
     const compiledSha = c.document ? createHash("sha256").update(c.document).digest("hex") : null;
-    const latestSnap = latest ? versionSnapshotOf(latest.settings) : null;
+    const latestSnap = latest ? await versionSnapshot(latest) : null;
     const sameSeo = !!latestSnap && snapshotKey(latestSnap) === snapshotKey(await snapshotFor(ctx, row));
     v = latest && latest.sourceSha === row.draftSha && latest.compiledSha === compiledSha && latest.compilerVersion === COMPILER_VERSION && sameSeo ? latest : await createVersion(ctx, row, row.draft, o.note ?? null, c);
   }

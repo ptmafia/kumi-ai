@@ -73,11 +73,12 @@ rev 跳号或应用被拒就整份重载。修订记在 `module_revisions`（每
 - **本体**：发布后确保原生类型「落地页」(`landing_page`)、「落地页每日数据」(`landing_page_daily_stats`) 并写对象；本体里已有带落地页地址的广告对象时，发布页显示「广告落地页匹配：已对上」。
 - **其他出口**：下载 ZIP 自托管（带信标）、复制成品到资产库（成为页面资产，不带信标）。
 - **SEO 与分享**（设计 2026-11-19 §2；`server/landing-pages/seo.ts`，字段与计分 `shared/landing-pages/seo.ts`）：发布页多两个页签「SEO 与分享」「页面体检」，缺省页签「地址与版本」就是原来的发布页（发布按钮、发布框步数不变）。
-  字段存 `landing_pages.settings.seo`（标题必填、描述、关键词、网站图标、分享卡片、收录、规范地址），改动修订号 +1、记修订；存版本时快照进版本行，已发布页面的 SEO 随版本走（发回老版本 SEO 跟着回来）。
+  字段存 `landing_pages.settings.seo`（标题必填、描述、关键词、网站图标、分享卡片、收录、规范地址），改动修订号 +1、记修订（编辑器保存时期间只有设置改动不算冲突；发布页经 BroadcastChannel 告诉同一浏览器里打开着的编辑器接上修订号）；存版本时快照进对象存储（`settingsSha`），已发布页面的 SEO 随版本走（发回老版本 SEO 跟着回来）。
   预检分 = 100 − 未跳过缺项权重（标题 20、其余各 5）；**标题缺失阻止发布**——新建页面默认用页面名称当标题，标题清空后发布框里预填建议标题（草稿第一个标题或页面名称）、发布前检查里也能就地填，都是一步。
   网站图标默认取设计规范的 Logo（`designSpecLogoUrl`：页面记着的规范，没有就用最近改过的一套），存版本时生成 32 / 180 两档 PNG（worker 线程图片管线，`heavy` 种类 `image_icon`）。
   发布产物按快照注入 title / meta / og:*（og:image 绝对地址）/ 网站图标 / canonical / robots / JSON-LD（关闭收录时不注入）与一键优化的修补（`compile.ts finalizeHtml` → `seo.ts injectSeo`，文本与属性 HTML 转义、JSON-LD 的 `<` 写成 `\u003c`）。
-  AI（`completeOnce`，用量来源 `lp_seo`）：「AI 按页面内容写」一次写标题 / 描述 / 关键词；AI 体检 SEO 与 GEO，结果存 `settings.aiCheck`，按草稿哈希（`draftSha`）判过时、只重跑过时项，关闭收录时不显示；「一键优化」= 发布时注入的修补 + 可选插入常见问题区块。这几样都是 `module_revisions` 里的一笔 AI 修订，提示里的「撤回」走 `POST …/revisions/:rev/undo`（规则同 `module_undo`）。
+  AI（`completeOnce`，用量来源 `lp_seo`；`server/landing-pages/seo-ai.ts`）：「AI 按页面内容写」一次写标题 / 描述 / 关键词；AI 体检 SEO 与 GEO（结果正文在对象存储，`settings.aiCheck` 只记 sha / 分数 / 草稿哈希），按草稿哈希（`draftSha`）判过时、只重跑过时项，关闭收录时不显示；「一键优化」= 发布时注入的修补 + 可选插入常见问题区块。
+  三样都是**后台任务**（定时任务种类 `lp_seo_ai`，worker 认领、可中断重跑；状态在 `settings.aiTasks`）：发起立即 202，发布页轮询进度，离开再回来能看到结果与「撤回」；写入时重读修订号，AI 写不覆盖期间被人改过的字段，插入常见问题前核对草稿没变。做成的改动是 `module_revisions` 里的 AI 修订，「撤回」走 `POST …/revisions/undo`（规则同 `module_undo`，几笔一起撤，中途被打断如实报撤了几笔）。
 - **页面体检**（`server/landing-pages/audit.ts`，照 Ptengine 的静态分析）：对「下次发布会是什么样」做静态分析——外部请求按主机归组（可能带出数据的第三方 / 只加载资源 / Kumi 自己的）、外链脚本库、阻塞的脚本与样式表、页面体积（随页面发出的图精确、外链经 safeFetch 只取响应头探测、测不到的说明原因）、可优化项。纯展示，不计分、不挡发布。
 
 ## 5. 公开端与安全边界

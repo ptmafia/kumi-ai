@@ -54,19 +54,19 @@ function diagnosticText(d: PageAuditDiagnostic): string {
 /**
  * 页面体检（设计 §2，照 Ptengine PageAuditCard；纯展示：不计分、不阻止发布、没有「应用」按钮）：检测的是「下次发布会是什么样」（草稿现编的发布产物）。
  * 外部请求按主机归组（第三方可能带出数据 / 只加载资源 / Kumi 自己的）、引用的脚本、页面体积（精确 / 探测 / 测不到并说明原因）、可优化项。
- * 外链要逐个探测大小，最多十来秒：单独加载、可以刷新；刷新时旧结果先留着。
+ * 外链要逐个探测大小，最多十来秒：单独加载、可以刷新；刷新时旧结果先留着。服务端按草稿缓存几分钟（「重新检测」不用缓存），按工作空间限流。
  */
 export function PageAudit({ record }: { record: LandingPageRecord }) {
   const [data, setData] = useState<Audit | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const gen = useRef(0);
-  const load = useCallback(async () => {
+  const load = useCallback(async (fresh = false) => {
     const mine = ++gen.current;
     setLoading(true);
     setError("");
     try {
-      const r = await landingPageAudit(record.id);
+      const r = await landingPageAudit(record.id, fresh);
       if (mine === gen.current) setData(r);
     } catch (e) {
       if (mine === gen.current) setError((e as Error).message);
@@ -76,7 +76,7 @@ export function PageAudit({ record }: { record: LandingPageRecord }) {
   }, [record.id]);
   useEffect(() => void load(), [load, record.draftHash]);
   const refresh = (
-    <Button variant="ghost" size="sm" disabled={loading} onClick={() => void load()} data-lp-audit-refresh>
+    <Button variant="ghost" size="sm" disabled={loading} onClick={() => void load(true)} data-lp-audit-refresh>
       <RefreshCw className={cn(loading && "animate-spin")} />
       {t("重新检测")}
     </Button>
@@ -108,6 +108,11 @@ export function PageAudit({ record }: { record: LandingPageRecord }) {
         <span className="min-w-0 flex-1">{record.hasUnpublishedChanges || record.status !== "published" ? t("检测的是草稿：下次发布出去会是这个样子。") : t("检测的是现在的草稿（和线上版本一样）。")}</span>
         {refresh}
       </p>
+      {error && (
+        <p role="alert" className="m-0 text-caption text-err-fg">
+          {t("没检测完：{error}", { error })}
+        </p>
+      )}
       <div className="grid min-w-0 grid-cols-1 items-start gap-4 xl:grid-cols-2">
         <Section title={t("外部请求")} description={a.requests.verdict === "no-third-party" ? t("没有可能带出数据的第三方请求。") : t("有 {n} 处第三方请求可能带出访客数据，逐个确认是你要的。", { n: a.requests.thirdParty.length + a.requests.inlineVendors.length })}>
           <div className="flex min-w-0 flex-col gap-3" data-lp-audit-requests>

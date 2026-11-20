@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { CircleAlert, CircleCheck, ExternalLink, PencilLine, PowerOff, Send } from "lucide-react";
 import type { LandingPageCheck, LandingPageRecord, LandingPageVersionInfo } from "../../../../shared/landing-pages/api.ts";
 import { SEO_TITLE_MAX } from "../../../../shared/landing-pages/seo.ts";
 import { go, replaceRoute } from "@/app/useRoute";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { broadcastModuleEdited } from "@/features/modules/moduleEvents";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { StatusPill } from "@/components/StatusPill";
 import { Button } from "@/components/ui/button";
@@ -36,7 +37,19 @@ const TITLE_RULE = "SEO_TITLE_MISSING";
  * SEO 与分享（设计 2026-11-19 §2）、页面体检（纯展示）。
  * 发布 = 把草稿存成新版本（服务端编译成品）再发出去；有阻止发布项时不能发——页面标题没填除外：发布框里预填建议标题，确认即填上并发布（步数不变）。
  */
-export function LandingPagePublishPage({ record, canEdit, section: rawSection, onRecord, reload }: { record: LandingPageRecord; canEdit: boolean; section?: string; onRecord: (r: LandingPageRecord) => void; reload: () => Promise<void> }) {
+export function LandingPagePublishPage({ record, canEdit, section: rawSection, onRecord: setRecord, reload }: { record: LandingPageRecord; canEdit: boolean; section?: string; onRecord: (r: LandingPageRecord) => void; reload: () => Promise<void> }) {
+  // 这里改了修订号（SEO 设置、AI 写、一键优化、撤回）：告诉同一浏览器里打开着这份页面编辑器的标签页，它接上修订号（只改设置时不重载画布）
+  const latest = useRef(record);
+  latest.current = record;
+  const onRecord = useCallback(
+    (r: LandingPageRecord) => {
+      const prev = latest.current;
+      if (r.id === prev.id && r.draftRev !== prev.draftRev) broadcastModuleEdited({ assetId: r.id, module: "landing_page", rev: r.draftRev, baseRev: prev.draftRev, label: "", ...(r.draft === prev.draft ? { settingsOnly: true } : {}) });
+      latest.current = r;
+      setRecord(r);
+    },
+    [setRecord],
+  );
   const section: LpPublishSection = (LP_PUBLISH_SECTIONS as readonly string[]).includes(rawSection ?? "") ? (rawSection as LpPublishSection) : "main";
   const [check, setCheck] = useState<LandingPageCheck | null>(null);
   const [checkError, setCheckError] = useState("");

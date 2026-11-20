@@ -252,6 +252,8 @@ await import("./billing/trial");
 await import("./billing/risk");
 // 落地页每日数据写进本体（server/landing-pages/ontology.ts）：可恢复的定时任务种类 lp_daily
 await (await import("./landing-pages/ontology.ts")).registerDailySyncJob();
+// 落地页 SEO 的 AI 后台任务（server/landing-pages/seo-ai.ts）：AI 写、AI 体检、一键优化，种类 lp_seo_ai
+await (await import("./landing-pages/seo-ai.ts")).registerSeoAiJob();
 // 重计算任务（server/cluster/heavy.ts）：没有 worker 角色的节点把落地页编译、图片转换排成定时任务种类 heavy，由 worker 节点认领
 await (await import("./cluster/heavy.ts")).registerHeavyJob();
 const { startScheduler, schedulerSettled } = await import("./engine/scheduler");

@@ -18,11 +18,8 @@ import { fail, now, type Context } from "../store";
 import { log } from "../log";
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import { IMAGE_EXT, imageRefsIn, imageUrl } from "../../shared/images.ts";
-import {
-  AI_CHECK_KINDS, emptySeo, isStale, normalizeAiCheck, normalizeFixes, normalizeSeo, patchSeo, SEO_WRITE_MIN_TEXT,
-  type AiCheckGeo, type AiCheckKind, type AiCheckResults, type AiCheckSeo, type LandingPageSeo, type SeoFixes, type SeoSnapshot,
-} from "../../shared/landing-pages/seo.ts";
-import type { LandingPageAiCheck, LandingPageRevisionRef, LandingPageSettings } from "../../shared/landing-pages/api.ts";
+import { emptySeo, normalizeAiRefs, normalizeAiTasks, normalizeAuditCache, normalizeFixes, normalizeSeo, patchSeo, type LandingPageSeo, type SeoFixes, type SeoSnapshot } from "../../shared/landing-pages/seo.ts";
+import type { LandingPageSettings } from "../../shared/landing-pages/api.ts";
 import { staleRev } from "../modules/adapter.ts";
 import { isUndoRevision, recordRevision, revisionSnapshot, revisionsAfter, UNDO_LABEL_PREFIX } from "../modules/revisions.ts";
 import { core } from "./core.ts";
@@ -52,7 +49,9 @@ export function normalizeSettings(raw: unknown): LandingPageSettings {
     previewFrames: frames,
     seo: r.seo ? normalizeSeo(r.seo) : emptySeo(),
     seoFixes: normalizeFixes(r.seoFixes),
-    aiCheck: normalizeAiCheck(r.aiCheck),
+    aiCheck: normalizeAiRefs(r.aiCheck),
+    aiTasks: normalizeAiTasks(r.aiTasks),
+    auditCache: normalizeAuditCache(r.auditCache),
   };
 }
 
@@ -165,7 +164,7 @@ export async function imageAssetUrl(workspaceId: string, assetId: string): Promi
 
 // ── 发布注入 ───────────────────────────────────────────────────────────
 
-const escText = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+export const escText = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const escAttr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 /** JSON-LD 脚本：< 一律写成 \u003c，</script> 截不断它 */
 export const jsonLdScript = (o: Record<string, unknown>) => `<script type="application/ld+json">${JSON.stringify(o).replace(/</g, "\\u003c")}</script>`;
@@ -184,6 +183,7 @@ const absolute = (rel: string, pageUrl: string | null): string | null => {
   }
 };
 
+/** 两档图标的 sha（文件名固定，地址带 ?v=<sha 前 8 位>，换图后浏览器不拿旧缓存） */
 export type IconFiles = { s32: string; s180: string } | null;
 /** 发布产物里网站图标两档的文件名 */
 export const ICON_FILES = { s32: "favicon-32.png", s180: "apple-touch-icon.png" } as const;
@@ -207,8 +207,9 @@ export function applyAltFixes(html: string, fixes: SeoFixes["altFixes"]): string
     if (!alt) return tag;
     const cur = /\salt="([^"]*)"/i.exec(tag);
     if (cur && cur[1]!.trim()) return tag;
-    const withoutAlt = cur ? tag.replace(cur[0], "") : tag;
-    return withoutAlt.replace(/^<img\b/i, `<img alt="${escAttr(alt)}"`);
+    const withoutAlt = cur ? tag.replace(cur[0], () => "") : tag;
+    // 函数形式替换：替代文字里的 $&、$' 之类不会被当成替换模式
+    return withoutAlt.replace(/^<img\b/i, () => `<img alt="${escAttr(alt)}"`);
   });
 }
 
@@ -231,8 +232,9 @@ export function injectSeo(html: string, snap: SeoSnapshot | null, o: { pageUrl: 
   const canonical = seo.canonical || o.pageUrl;
   if (canonical) tags.push(`<link rel="canonical" href="${escAttr(canonical)}">`);
   // 网站图标：生成了两档就用两档，否则原图
-  if (o.icons) tags.push(`<link rel="icon" type="image/png" sizes="32x32" href="${ICON_FILES.s32}">`, `<link rel="apple-touch-icon" sizes="180x180" href="${ICON_FILES.s180}">`);
+  if (o.icons) tags.push(`<link rel="icon" type="image/png" sizes="32x32" href="${ICON_FILES.s32}?v=${o.icons.s32.slice(0, 8)}">`, `<link rel="apple-touch-icon" sizes="180x180" href="${ICON_FILES.s180}?v=${o.icons.s180.slice(0, 8)}">`);
   else if (snap.favicon) {
+    // 原图的文件名本身带 sha，不用再加版本参数
     const rel = publishedImage(snap.favicon);
     if (rel) tags.push(`<link rel="icon" href="${escAttr(rel)}">`);
   }
@@ -256,7 +258,7 @@ export function injectSeo(html: string, snap: SeoSnapshot | null, o: { pageUrl: 
     // 结构化数据只给搜索引擎与 AI 搜索用：关闭收录时不注入（数据留着，打开收录后下次发布就回来）
     if (!seo.noIndex) for (const o2 of seoFixes.jsonLd) tags.push(jsonLdScript(o2));
     // i18n-ignore：结构 · <html> 标签有没有 lang（与语言无关）
-    if (seoFixes.htmlLang && !/<html\b[^>]*\slang=/i.test(head)) head = head.replace(/<html\b/i, `<html lang="${escAttr(seoFixes.htmlLang)}"`);
+    if (seoFixes.htmlLang && !/<html\b[^>]*\slang=/i.test(head)) head = head.replace(/<html\b/i, () => `<html lang="${escAttr(seoFixes.htmlLang!)}"`);
     rest = applyAltFixes(rest, seoFixes.altFixes);
   }
   const block = tags.join("");
@@ -284,236 +286,6 @@ export async function faviconIcons(ctx: Context, faviconUrl: string | null): Pro
   }
 }
 
-// ── AI ────────────────────────────────────────────────────────────────
-
-const LANG_NAME: Record<Locale, string> = { zh: "Simplified Chinese", en: "English", ja: "Japanese" };
-
-/** 页面正文（去掉标签与样式脚本的可见文字） */
-export function visibleText(source: string): string {
-  const doc = core.parse(source);
-  for (const el of Array.from(doc.querySelectorAll("script,style,noscript,template"))) el.remove();
-  return (doc.body?.textContent ?? "").replace(/\s+/g, " ").trim();
-}
-
-/** 草稿里第一个标题的文字（页面标题没填时的建议） */
-export function firstHeading(source: string): string {
-  const doc = core.parse(source);
-  const h = doc.querySelector("h1") ?? doc.querySelector("h2");
-  return (h?.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
-}
-
-/** 交给模型的页面：成品去掉样式块（体积大、和内容无关），截到 30000 字 */
-function pageForModel(source: string): string {
-  const html = source.replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, "").replace(/\s+/g, " ");
-  return html.length > 30_000 ? html.slice(0, 30_000) + "\n... (truncated)" : html;
-}
-
-/** 模型回的 JSON：先找代码块，再取第一个 { 到最后一个 } */
-export function parseModelJson(raw: string): Record<string, unknown> | null {
-  let s = raw;
-  // i18n-ignore：结构 · Markdown 代码块（与语言无关）
-  const fence = /```(?:json)?\s*([\s\S]*?)\s*```/.exec(raw);
-  if (fence) s = fence[1]!;
-  else {
-    const a = raw.indexOf("{");
-    const b = raw.lastIndexOf("}");
-    if (a >= 0 && b > a) s = raw.slice(a, b + 1);
-  }
-  try {
-    const x = JSON.parse(s.trim());
-    return x && typeof x === "object" && !Array.isArray(x) ? (x as Record<string, unknown>) : null;
-  } catch {
-    return null;
-  }
-}
-
-async function askModel(ctx: Context, pageId: string, system: string, user: string, maxTokens = 2500): Promise<Record<string, unknown>> {
-  const { completeOnce } = await import("../engine/complete.ts");
-  let text: string;
-  try {
-    text = await completeOnce(ctx, { system, user }, { source: "lp_seo", sourceRef: pageId, maxTokens, timeoutMs: 90_000, temperature: 0 });
-  } catch (e) {
-    if ((e as { skip?: boolean })?.skip) fail(400, "还没有可用的模型：先在设置里接一个模型，再用 AI 写或体检", undefined, { code: "no_model" });
-    throw Object.assign(new Error(e instanceof Error ? e.message : String(e)), { status: 502 });
-  }
-  const json = parseModelJson(text);
-  if (!json) fail(502, "AI 回的内容没法读，请重试", undefined, { code: "ai_bad_output" });
-  return json!;
-}
-
-// i18n-ignore：提示词（给模型看，不是界面文案）
-const TDK_PROMPT = `You are an expert SEO specialist for landing pages. Generate an optimal Title, Description, and Keywords (TDK) based on the HTML content (and the campaign brief when given).
-
-Rules:
-- title: 30-60 characters (max 80), include the primary keyword naturally, compelling for click-through
-- description: 70-160 characters (max 160), include a clear value proposition and a call to action
-- keywords: 5-10 highly relevant keywords as a JSON array
-- Write in the page's content language (the lang of the page content, not the interface language)
-- Ground everything in the page content. Never invent prices, claims or statistics.
-- Output ONLY valid JSON: { "title": "string", "description": "string", "keywords": ["string"] }. No markdown fences. No explanation.`;
-
-// i18n-ignore：提示词（给模型看，不是界面文案）
-const seoPrompt = (lang: string) => `You are a technical SEO auditor for landing pages. Produce a concise audit focusing on the highest-impact issues only.
-
-Focus on these areas (skip if no issues found):
-1. Heading hierarchy: exactly one H1? logical nesting? Is the main headline real text (not inside an image)?
-2. Image alt text: images missing meaningful alt
-3. Title and meta description: present, specific, the right length
-4. Schema.org / structured data opportunities
-5. Mobile-friendliness (viewport meta)
-
-Rules:
-- score: integer 0-100 (healthy pages 80+)
-- issues: MAXIMUM 5 items, only high/medium severity. Each: { "severity": "high"|"medium", "category": "string", "message": "string", "suggestion": "string" }
-- Each message / suggestion is one short sentence
-- Output all text in ${lang}
-- Output ONLY valid JSON: { "score": number, "issues": [...] }.`;
-
-// i18n-ignore：提示词（给模型看，不是界面文案）
-const geoPrompt = (lang: string) => `You are a GEO (Generative Engine Optimization) engineer. GENERATE ready-to-inject artifacts that make this landing page visible and quotable for AI search engines. You are a producer, not a critic. Artifacts are injected into <head> at publish time and never change what visitors see.
-
-You receive a STATIC AUDIT REPORT (ground truth about what the page already has) and an HTML EXCERPT.
-
-GENERATE (grounded STRICTLY in content on the page; never invent prices, claims, statistics or availability):
-1. pageSummary: 2-3 sentence answer-ready summary (who it is for, what it is, why it matters), in the page's content language.
-2. faq: 3-6 Q&A pairs a real prospective customer would ask before converting; answers self-contained and factual from the page. If report.faq.found is true, mirror the existing FAQ first.
-3. jsonLd: array of COMPLETE JSON-LD objects: a FAQPage built from faq (skip if report.schemaTypes has FAQPage) and ONE primary entity (Product / Service / Event / Organization...) with pageSummary as its description. NEVER repeat a @type listed in report.schemaTypes.
-4. score: integer 0-100, the page's AI-visibility baseline BEFORE your artifacts (healthy pages with real text and headings score 70+).
-5. recommendations: 0-2 items ONLY for improvements that require editing visible content (e.g. key selling points trapped inside images). Each { "priority": "high"|"medium", "title": "string", "description": "string" }.
-
-OUTPUT: pageSummary / faq / jsonLd in the page's content language; recommendations in ${lang} (title <= 50 chars, description 1-2 sentences).
-Output ONLY valid JSON: { "score": number, "pageSummary": "string", "faq": [{ "question": "string", "answer": "string" }], "jsonLd": [{}], "recommendations": [] }.`;
-
-// i18n-ignore：提示词（给模型看，不是界面文案）
-const FIX_PROMPT = `You are a technical SEO engineer. Generate concrete, machine-applicable fixes for this landing page. Fixes are applied at publish time and touch ONLY metadata, attributes and JSON-LD; they MUST NOT change anything a visitor sees.
-
-Produce:
-1. altFixes: for every <img> that has a data-pt-id attribute AND is missing alt (or has an empty / meaningless alt like "image" or "img_01"): { "ptId": "<its data-pt-id>", "alt": "<concise descriptive alt in the page's content language, <= 12 words>" }. Max 30; decorative images get "".
-2. jsonLd: ONE complete JSON-LD object for the page's primary entity, every field grounded in the page. null when there is no clear primary entity or the page already has an equivalent ld+json.
-3. htmlLang: BCP-47 code (e.g. "ja", "zh-CN") if the <html> tag has no lang attribute, else null.
-
-Ground everything in the HTML. Never invent product data. Output ONLY valid JSON: { "altFixes": [], "jsonLd": {} | null, "htmlLang": "string" | null }.`;
-
-/** GEO 的静态报告（先盘点再生成，免得建议页面已经有的东西） */
-export function geoReport(source: string, fixes: SeoFixes | null) {
-  const doc = core.parse(source);
-  const text = visibleText(source);
-  const imgs = Array.from(doc.querySelectorAll("img"));
-  const withAlt = imgs.filter((i) => (i.getAttribute("alt") ?? "").trim()).length;
-  const headings = Array.from(doc.querySelectorAll("h1,h2,h3")).map((h) => `${h.tagName.toLowerCase()}: ${(h.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 80)}`).slice(0, 20);
-  const types = new Set<string>();
-  for (const s of [...Array.from(doc.querySelectorAll('script[type="application/ld+json"]')).map((e) => e.textContent ?? ""), ...(fixes?.jsonLd ?? []).map((x) => JSON.stringify(x))]) {
-    try {
-      const x = JSON.parse(s) as { "@type"?: unknown };
-      if (typeof x["@type"] === "string") types.add(x["@type"]);
-    } catch {
-      /* 坏的不算 */
-    }
-  }
-  // 常见问题：details / summary，或 2 组以上「标题以问号结尾」
-  const questions = Array.from(doc.querySelectorAll("h2,h3,h4,summary,dt")).filter((e) => /[?？]\s*$/.test((e.textContent ?? "").trim())).length;
-  return { textCharCount: text.length, headings, images: { total: imgs.length, altCoveragePct: imgs.length ? Math.round((withAlt / imgs.length) * 100) : 100 }, faq: { found: doc.querySelectorAll("details").length > 0 || questions >= 2, questions }, schemaTypes: [...types] };
-}
-
-/** 「AI 按页面内容写」：一次写标题、描述、关键词，一笔可撤回的设置改动。正文不足 100 字时 400 lp_seo_thin */
-export async function aiWriteSeo(ctx: Context, id: string, ui: Locale): Promise<{ revision: LandingPageRevisionRef; settings: LandingPageSettings }> {
-  const { loadPage } = await import("./service.ts");
-  const { row } = await loadPage(ctx, id, "edit");
-  if (visibleText(row.draft).length < SEO_WRITE_MIN_TEXT) fail(400, "页面里的文字还不够（不到 {n} 字），先把内容做出来再让 AI 写", { n: SEO_WRITE_MIN_TEXT }, { code: "lp_seo_thin" });
-  const r = await askModel(ctx, row.id, TDK_PROMPT, `## HTML\n${pageForModel(row.draft)}`, 1200);
-  const next = normalizeSeo({ ...settingsOf(row).seo, title: r.title, description: r.description, keywords: r.keywords });
-  if (!next.title) fail(502, "AI 没写出标题，请重试", undefined, { code: "ai_bad_output" });
-  const label = translate(ui, msg("AI 写了标题、描述和关键词"));
-  const w = await writeSeoChange(ctx, row.id, row.draftRev, { seo: { title: next.title, description: next.description, keywords: next.keywords } }, { label, source: "ai" });
-  return { revision: { rev: w.rev, label }, settings: w.settings };
-}
-
-/** AI 体检的现状（结果、哪项过时） */
-export function aiCheckState(row: Pick<LandingPageRow, "settings" | "draftSha">): LandingPageAiCheck {
-  const s = settingsOf(row);
-  return { draftHash: row.draftSha, results: s.aiCheck, stale: { seo: isStale(s.aiCheck.seo, row.draftSha), geo: isStale(s.aiCheck.geo, row.draftSha) }, noIndex: s.seo.noIndex };
-}
-
-/** 跑 AI 体检：给了 kinds 就跑这几项，否则只跑没跑过或过时的；关闭收录时 400 */
-export async function runAiCheck(ctx: Context, id: string, kinds: AiCheckKind[] | undefined, ui: Locale): Promise<LandingPageAiCheck> {
-  const { loadPage } = await import("./service.ts");
-  const { row } = await loadPage(ctx, id, "edit");
-  const s = settingsOf(row);
-  if (s.seo.noIndex) fail(400, "关闭了搜索引擎收录，不做 SEO 体检", undefined, { code: "lp_noindex" });
-  const hash = row.draftSha;
-  const todo = (kinds?.length ? kinds : AI_CHECK_KINDS.filter((k) => !s.aiCheck[k] || isStale(s.aiCheck[k], hash))).filter((k, i, a) => AI_CHECK_KINDS.includes(k) && a.indexOf(k) === i);
-  const lang = LANG_NAME[ui];
-  const head = `## SETTINGS\n${JSON.stringify({ title: s.seo.title, description: s.seo.description, keywords: s.seo.keywords })}\n\n`;
-  const results = await Promise.all(
-    todo.map(async (k): Promise<[AiCheckKind, AiCheckSeo | AiCheckGeo]> => {
-      if (k === "seo") {
-        const r = await askModel(ctx, row.id, seoPrompt(lang), head + `## HTML\n${pageForModel(row.draft)}`);
-        return ["seo", normalizeAiCheck({ seo: { ...r, contentHash: hash, generatedAt: now() } }).seo!];
-      }
-      const report = geoReport(row.draft, s.seoFixes);
-      const r = await askModel(ctx, row.id, geoPrompt(lang), `## STATIC AUDIT REPORT\n${JSON.stringify(report)}\n\n` + head + `## HTML EXCERPT\n${pageForModel(row.draft).slice(0, 20_000)}`, 3500);
-      return ["geo", normalizeAiCheck({ geo: { ...r, contentHash: hash, generatedAt: now() } }).geo!];
-    }),
-  );
-  const w = await casSettings(ctx, row.id, (cur) => {
-    const next: AiCheckResults = { ...cur.aiCheck };
-    for (const [k, v] of results) (next as Record<string, unknown>)[k] = v;
-    return { ...cur, aiCheck: next };
-  });
-  return { draftHash: hash, results: w.settings.aiCheck, stale: { seo: isStale(w.settings.aiCheck.seo, hash), geo: isStale(w.settings.aiCheck.geo, hash) }, noIndex: w.settings.seo.noIndex };
-}
-
-const T_FAQ: Record<Locale, string> = { zh: "常见问题", en: "FAQ", ja: "よくある質問" };
-
-/** 常见问题区块（v4 源的一段：区块 › 容器 › 标题 + 每问一组） */
-export function faqSectionHtml(heading: string, faq: { question: string; answer: string }[]): string {
-  const items = faq
-    .map(
-      (f) =>
-        `<div data-pt-type="container" class="flex flex-col gap-2 border-b border-gray-200 pb-4"><h3 data-pt-type="text" class="text-lg font-semibold">${escText(f.question)}</h3><p data-pt-type="text" class="text-base leading-relaxed">${escText(f.answer)}</p></div>`,
-    )
-    .join("");
-  return `<section><div data-pt-type="container" class="mx-auto flex w-full max-w-3xl flex-col gap-6 px-6 py-12"><h2 data-pt-type="text" class="text-2xl font-bold">${escText(heading)}</h2>${items}</div></section>`;
-}
-
-/**
- * 一键优化：生成发布时注入的修补（替代文字、主实体 JSON-LD、html lang；viewport 按成品有没有判断），并进 GEO 体检产出的 JSON-LD（同类型不重复），
- * 写成一笔可撤回的设置改动；faq = true 且 GEO 有常见问题时，再在页面末尾插入常见问题区块（一笔可撤回的页面改动，走 AI 编辑层的同一条路）。
- */
-export async function optimizeSeo(ctx: Context, id: string, o: { faq?: boolean }, ui: Locale): Promise<{ revisions: LandingPageRevisionRef[]; settings: LandingPageSettings; rev: number }> {
-  const { loadPage } = await import("./service.ts");
-  const { row } = await loadPage(ctx, id, "edit");
-  const s = settingsOf(row);
-  const geo = s.aiCheck.geo && !isStale(s.aiCheck.geo, row.draftSha) ? s.aiCheck.geo : null;
-  const r = await askModel(ctx, row.id, FIX_PROMPT, `## HTML\n${pageForModel(row.draft)}`, 3000);
-  const doc = core.parse(row.draft);
-  const primary = normalizeFixes({ altFixes: r.altFixes, jsonLd: r.jsonLd, htmlLang: doc.documentElement.getAttribute("lang") ? null : r.htmlLang })!;
-  const seen = new Set<string>();
-  const jsonLd = [...(geo?.jsonLd ?? []), ...primary.jsonLd].filter((x) => {
-    const t = typeof x["@type"] === "string" ? x["@type"] : JSON.stringify(x);
-    if (seen.has(t)) return false;
-    seen.add(t);
-    return true;
-  });
-  const fixes: SeoFixes = { ...primary, jsonLd: normalizeFixes({ jsonLd })!.jsonLd, addViewport: !doc.querySelector('meta[name="viewport"]'), generatedAt: now() };
-  const label = translate(ui, msg("一键优化：发布时补上替代文字、结构化数据等"));
-  const w = await writeSeoChange(ctx, row.id, row.draftRev, { seoFixes: fixes }, { label, source: "ai" });
-  const revisions: LandingPageRevisionRef[] = [{ rev: w.rev, label }];
-  let rev = w.rev;
-  if (o.faq && geo?.faq.length) {
-    const { landingPageAdapter } = await import("./adapter.ts");
-    const lang = (doc.documentElement.getAttribute("lang") ?? "").toLowerCase();
-    const heading = T_FAQ[lang.startsWith("ja") ? "ja" : lang.startsWith("en") ? "en" : lang.startsWith("zh") ? "zh" : ui];
-    const before = await landingPageAdapter.snapshot(ctx, row.id);
-    const faqLabel = translate(ui, msg("插入常见问题区块"));
-    const e = await landingPageAdapter.applyChange(ctx, row.id, rev, { ops: [{ op: "insert", parentId: "root", index: doc.body.children.length, html: faqSectionHtml(heading, geo.faq) }] }, faqLabel);
-    await recordRevision(ctx, { assetId: row.id, rev: e.rev, label: faqLabel, source: "ai", snapshot: before.snapshot });
-    revisions.push({ rev: e.rev, label: faqLabel });
-    rev = e.rev;
-  }
-  return { revisions, settings: w.settings, rev };
-}
-
 /**
  * 撤回 AI 改动（发布页提示里的「撤回」：AI 写的设置、一键优化、插入的常见问题）。规则同 module_undo：这几笔之后没有别的改动（现在的修订号就是其中最后一笔）才能撤；
  * 一次给几笔（一键优化 = 修补 + 常见问题两笔）时从后往前逐笔换回，每撤一笔记一条修订（标签「撤回：…」）；撤回过的不再撤。返回新的修订号。
@@ -530,20 +302,46 @@ export async function undoRevisions(ctx: Context, id: string, revs: number[]): P
   if (later.some((r) => !want.includes(r.rev)) || row.draftRev !== want[0]) fail(409, "撤回不了：这一笔之后又有改动。请直接修改", undefined, { code: "undo_blocked", details: { currentRev: row.draftRev } });
   const { landingPageAdapter } = await import("./adapter.ts");
   let rev = row.draftRev;
+  let undone = 0;
   for (const n of want) {
     const r = rows.find((x) => x.rev === n)!;
-    const snap = await revisionSnapshot(r);
-    const curRow = await repo(LandingPages).findOneBy({ id: row.id, workspaceId: ctx.workspaceId });
-    const cur = parseSettingsSnapshot(snap) ? { snapshot: settingsSnapshot(settingsOf(curRow!)) } : await landingPageAdapter.snapshot(ctx, row.id);
-    const out = await landingPageAdapter.restore(ctx, row.id, snap, rev);
-    await recordRevision(ctx, { assetId: row.id, rev: out.rev, label: UNDO_LABEL_PREFIX + r.label, source: "ai", snapshot: cur.snapshot });
-    rev = out.rev;
+    try {
+      const snap = await revisionSnapshot(r);
+      const curRow = await repo(LandingPages).findOneBy({ id: row.id, workspaceId: ctx.workspaceId });
+      const cur = parseSettingsSnapshot(snap) ? { snapshot: settingsSnapshot(settingsOf(curRow!)) } : await landingPageAdapter.snapshot(ctx, row.id);
+      const out = await landingPageAdapter.restore(ctx, row.id, snap, rev);
+      await recordRevision(ctx, { assetId: row.id, rev: out.rev, label: UNDO_LABEL_PREFIX + r.label, source: "ai", snapshot: cur.snapshot });
+      rev = out.rev;
+      undone++;
+    } catch (e) {
+      // 逐笔换回（每笔各自是一次条件写）：中途被并发的改动抢先时，已撤的不回滚，如实告诉调用方撤了几笔
+      if (!undone) throw e;
+      await markUndone(ctx, row.id, want.slice(0, undone));
+      fail(409, "只撤回了 {done} 笔，剩下 {left} 笔没撤成（页面在别处改过了）。请看一下现在的内容再改", { done: undone, left: want.length - undone }, { code: "undo_partial", details: { undone, currentRev: rev } });
+    }
   }
+  await markUndone(ctx, row.id, want);
   return { rev };
 }
 
-/** 版本行里的 SEO 快照（老版本没有时 null） */
-export function versionSnapshotOf(raw: string | null | undefined): SeoSnapshot | null {
+/** 后台任务里记着的改动被撤回了：标上 undone（发布页不再给「撤回」） */
+async function markUndone(ctx: Context, id: string, revs: number[]): Promise<void> {
+  await casSettings(ctx, id, (cur) => {
+    const tasks = { ...cur.aiTasks };
+    for (const [op, t] of Object.entries(tasks)) if (t?.revisions?.some((r) => revs.includes(r.rev))) tasks[op as keyof typeof tasks] = { ...t, undone: true };
+    return { ...cur, aiTasks: tasks };
+  }).catch(() => undefined);
+}
+
+/** 版本行里的 SEO 快照（对象存储里，settingsSha；老版本没有时 null） */
+export async function versionSnapshot(v: { workspaceId: string; settingsSha?: string | null }): Promise<SeoSnapshot | null> {
+  if (!v.settingsSha) return null;
+  const { getBlobText } = await import("../blobs/store.ts");
+  return parseVersionSnapshot(await getBlobText(v.workspaceId, v.settingsSha));
+}
+
+/** 快照正文 → 快照 */
+export function parseVersionSnapshot(raw: string | null | undefined): SeoSnapshot | null {
   if (!raw) return null;
   try {
     const x = JSON.parse(raw) as Record<string, unknown>;

@@ -63,23 +63,19 @@ export async function handleLandingPagesApi(req: IncomingMessage, res: ServerRes
     return send(res, await getPage(ctx, id, base)), true;
   }
   // SEO 与分享（server/landing-pages/seo.ts）、页面体检（audit.ts）
-  if (parts.length === 4 && sub === "seo" && parts[3] === "ai-write" && method === "POST") {
-    const S = await import("./seo.ts");
-    const r = await S.aiWriteSeo(ctx, id, ui);
-    return send(res, { revision: r.revision, record: await getPage(ctx, id, base) }), true;
-  }
+  // AI 写 / AI 体检 / 一键优化都是后台任务（seo-ai.ts）：发起立即 202，进度与结果看 GET …/ai-check
+  if (parts.length === 4 && sub === "seo" && parts[3] === "ai-write" && method === "POST") return send(res, await (await import("./seo-ai.ts")).startAiTask(ctx, id, "write", {}, ui), 202), true;
   if (parts.length === 3 && sub === "ai-check" && method === "GET") {
     const { row } = await loadPage(ctx, id);
-    return send(res, (await import("./seo.ts")).aiCheckState(row)), true;
+    return send(res, await (await import("./seo-ai.ts")).aiCheckState(ctx, row)), true;
   }
   if (parts.length === 3 && sub === "ai-check" && method === "POST") {
     const b = parse(z.object({ kinds: z.array(z.enum(["seo", "geo"])).max(2).optional() }).strict(), (await json(req, 1024)) ?? {});
-    return send(res, await (await import("./seo.ts")).runAiCheck(ctx, id, b.kinds, ui)), true;
+    return send(res, await (await import("./seo-ai.ts")).startAiTask(ctx, id, "check", { ...(b.kinds ? { kinds: b.kinds } : {}) }, ui), 202), true;
   }
   if (parts.length === 4 && sub === "ai-check" && parts[3] === "optimize" && method === "POST") {
     const b = parse(z.object({ faq: z.boolean().optional() }).strict(), (await json(req, 1024)) ?? {});
-    const r = await (await import("./seo.ts")).optimizeSeo(ctx, id, b, ui);
-    return send(res, { revisions: r.revisions, record: await getPage(ctx, id, base) }), true;
+    return send(res, await (await import("./seo-ai.ts")).startAiTask(ctx, id, "optimize", { faq: !!b.faq }, ui), 202), true;
   }
   if (parts.length === 5 && sub === "revisions" && parts[4] === "undo" && method === "POST") {
     const rev = Number(parts[3]);
@@ -93,7 +89,7 @@ export async function handleLandingPagesApi(req: IncomingMessage, res: ServerRes
     await (await import("./seo.ts")).undoRevisions(ctx, id, b.revs);
     return send(res, await getPage(ctx, id, base)), true;
   }
-  if (parts.length === 3 && sub === "audit" && method === "GET") return send(res, await (await import("./audit.ts")).pageAudit(ctx, id)), true;
+  if (parts.length === 3 && sub === "audit" && method === "GET") return send(res, await (await import("./audit.ts")).pageAudit(ctx, id, { fresh: query.get("fresh") === "1" })), true;
   if (parts.length === 3 && sub === "versions" && method === "POST") {
     const b = parse(z.object({ note: z.string().max(500).optional() }).strict(), (await json(req, 8 * 1024)) ?? {});
     return send(res, await saveVersion(ctx, id, b.note ?? null)), true;

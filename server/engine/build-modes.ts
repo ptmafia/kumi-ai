@@ -416,6 +416,15 @@ export async function resumeBuild(ctx: Context, sessionId: string, runId?: strin
 }
 
 /** 补上进行中搭建的目标（接入了哪个平台、做的是哪个应用、在搭哪套本体）；不在这种搭建里时不动 */
+/** 新建落地页时选的设计规范记在搭建标记上（POST /sessions 的 build.designSpecId；module_create 建页时读） */
+export async function setBuildDesignSpec(ctx: Context, sessionId: string, designSpecId: string): Promise<SessionBuild> {
+  const cur = await readSessionBuild(ctx.workspaceId, sessionId);
+  if (!cur) fail(400, "不支持的搭建类型");
+  const next: SessionBuild = { ...cur!, designSpecId };
+  await writeSessionBuild(ctx.workspaceId, sessionId, next);
+  return next;
+}
+
 export async function setBuildTarget(ctx: Context, sessionId: string, kind: SessionBuildKind, target: BuildTarget, runId?: string): Promise<SessionBuild | null> {
   const cur = await readSessionBuild(ctx.workspaceId, sessionId);
   if (!cur?.active || cur.kind !== kind) return null;

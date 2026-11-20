@@ -19,7 +19,8 @@ export type ModulePublishAction = "publish" | "pause" | "resume";
 export interface ModuleAdapter<Change = unknown> {
   id: ModuleId;
   /** 建一份新的（资产 + 业务表一行）；返回资产 id 与当前修订号 */
-  create(ctx: Context, input: { name: string; initial?: unknown }): Promise<{ id: string; rev: number }>;
+  /** designSpecId：搭建会话里选的设计规范（落地页用；不给 = 工作空间最近的一套，"none" = 不用）；返回里可以带 designSpec（给 AI 看的规范摘要） */
+  create(ctx: Context, input: { name: string; initial?: unknown; designSpecId?: string }): Promise<{ id: string; rev: number; designSpec?: Record<string, unknown> }>;
   /** 读可编辑部分；part 是模块自己定义的局部（落地页按 data-pt-id 取局部完整 HTML、theme 取主题块） */
   read(ctx: Context, id: string, q?: { part?: string }): Promise<{ rev: number; content: unknown }>;
   /** 应用一笔改动：校验通过才写草稿、修订号 +1 */

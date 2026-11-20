@@ -899,6 +899,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     if (parts[0] === "forms" && (await (await import("./forms/api.ts")).handleFormsApi(req, res, ctx, parts, method!, { send, json }))) return;
     // 落地页：草稿 / 版本 / 页面检查 / 发布与托管 / 改地址 / 图片 / ZIP / 复制到资产库 / 数据（server/landing-pages/api.ts，契约 shared/landing-pages/api.ts）
     if (parts[0] === "landing-pages" && (await (await import("./landing-pages/api.ts")).handleLandingPagesApi(req, res, ctx, parts, method!, { send, json }))) return;
+    // 设计规范（资产 design_spec，设计 2026-11-19 §4）：列表、新建（官网 / 手册解析、手填）、保存、重新解析、回到某一版（server/design-spec/api.ts，契约 shared/design-spec/api.ts）
+    if (parts[0] === "design-specs" && (await (await import("./design-spec/api.ts")).handleDesignSpecsApi(req, res, ctx, parts, method!, { send, json }))) return;
     // 图片资产：正文 GET /api/files/:assetId/:file（能看图片或任一引用它的资产）、上传 POST /api/images（server/images/api.ts）
     if ((parts[0] === "files" || parts[0] === "images") && (await (await import("./images/api.ts")).handleImagesApi(req, res, ctx, parts, method!, { send, json }))) return;
     // 落地页组件（资产 lp_component，设计 §16）
@@ -1782,6 +1784,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
               .object({
                 kind: z.enum(SESSION_BUILD_KINDS as [SessionBuildKind, ...SessionBuildKind[]]), // shared/assistant.ts（Kumi 自带模块按注册表）
                 target: z.object({ id: z.string().max(80).optional(), name: z.string().max(120).optional(), layer: z.enum(["core", "scenario"]).optional() }).optional(),
+                // 新建落地页时选的设计规范（"none" = 不用；不给 = 工作空间最近的一套），module_create 建页时用
+                designSpecId: z.union([z.literal("none"), z.string().regex(/^design_spec_[a-z0-9]{1,64}$/)]).optional(),
               })
               .optional(),
           }),
@@ -1811,7 +1815,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         if (b.approvalMode) await audit(ctx, "session.approvalMode", created.id, { from: null, to: b.approvalMode, agentId });
         if (b.build && buildModes) {
           // 进不了搭建模式（例如还不能做应用）：不留空会话（与官方模块 AI 面板新开会话同一条路，server/modules/session.ts）
-          const build = await buildModes.startBuildOrDiscard(ctx, created.id, b.build.kind, b.build.target ?? null);
+          let build = await buildModes.startBuildOrDiscard(ctx, created.id, b.build.kind, b.build.target ?? null);
+          if (b.build.designSpecId) build = await buildModes.setBuildDesignSpec(ctx, created.id, b.build.designSpecId);
           return send(res, { ...((await wireSessionWithMode(ctx, created, agent.data as AgentConfig)) as object), build }, 201);
         }
         return send(res, await wireSessionWithMode(ctx, created, agent.data as AgentConfig), 201);

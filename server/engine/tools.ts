@@ -1007,7 +1007,7 @@ const readAttachmentParams = Type.Object({
 const searchReferencesParams = Type.Object({ query: Type.String({ description: "关键词，多个用空格分隔；留空列出范围里的内容" }) });
 const searchAssetsParams = Type.Object({
   query: Type.String({ description: "关键词，多个用空格分隔（名称、描述、正文里的词）；留空按更新时间列出" }),
-  kind: Type.Optional(Type.Union(WORKSPACE_KINDS.map((k) => Type.Literal(k)), { description: "只看一种类型：page 页面 / file 文件 / message 消息 / table 数据表 / app 应用 / ontology 本体 / conversation 对话 / folder 目录" })),
+  kind: Type.Optional(Type.Union(WORKSPACE_KINDS.map((k) => Type.Literal(k)), { description: "只看一种类型：page 页面 / file 文件 / message 消息 / table 数据表 / app 应用 / ontology 本体 / conversation 对话 / folder 目录 / design_spec 设计规范" })),
   cursor: Type.Optional(Type.String({ description: "翻页：上一次结果里的 nextCursor" })),
 });
 /** search_assets kind=app 的补充：用户装上的商店应用里名字包含任一关键词的（不是资产，id 是应用的 ref，只用来打开） */

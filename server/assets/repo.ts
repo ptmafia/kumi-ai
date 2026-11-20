@@ -380,7 +380,14 @@ export async function updateAsset(
   ctx: Context,
   id: string,
   patch: { name?: string; data?: any; secret?: string; kind?: AssetKind },
-  o: { touch?: boolean; need?: Level; /** 调用方已在事务外存过这些内容（本体发布），预存也按「刚写过」处理 */ trustRecent?: boolean } = {},
+  o: {
+    touch?: boolean;
+    need?: Level;
+    /** 调用方已在事务外存过这些内容（本体发布），预存也按「刚写过」处理 */
+    trustRecent?: boolean;
+    /** 乐观锁：资产的版本号还是它才写（行锁内比对），否则 409 stale_version（设计规范页的保存） */
+    expectVersion?: number;
+  } = {},
 ): Promise<LoadedAsset> {
   // 对象存储的写入放在事务（行锁）外面先做：正文按内容寻址、写入幂等，先存不会错；锁内类型 / 旧内容变了再按锁内的重算。
   // 先做与锁内同样的权限检查（看得到、能改、不是平台托管），过不了就不预存（不留没人引用的内容），锁内照常报错
@@ -410,6 +417,7 @@ export async function updateAsset(
       await repo(Assets).createQueryBuilder("a").setLock("pessimistic_write").where("a.id = :id AND a.workspaceId = :ws", { id, ws: ctx.workspaceId }).getOne();
     const old = await getAsset(ctx, id, { need: o.need ?? "edit" });
     assertNotPlatformManaged(ctx, old);
+    if (o.expectVersion !== undefined && Number(old.version) !== o.expectVersion) fail(409, "内容在别处改过了，请重新载入后再改", undefined, { code: "stale_version", details: { version: Number(old.version) } });
     const kind = patch.kind ?? old.kind;
     const name = patch.name ?? old.name;
     const fields: Partial<AssetRow> = { updatedBy: ctx.userId || "system" };

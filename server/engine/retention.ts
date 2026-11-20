@@ -10,7 +10,7 @@
 // 多个对象同时跑也安全（删除幂等）；默认每 6 小时一次（带抖动），由 server/index.ts 在就绪后启动。
 import { In, IsNull, LessThan, MoreThan } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { Actions, AssetOntologies, Messages, OntoVersions, SessionCommits, AppTokens, AssetApps, AssetFiles, AssetMcps, AssetPages, AssetSkills, AssetTemplates, Assets, AssetVersions, EvalResults, AuthSessions, EmailVerifications, Events, Forms, FormVersions, Idempotency, Invites, LandingPages, LandingPageVersions, LpComponents, ModuleMedia, ModuleRevisions, OAuthStates, OntoSyncRuns, RunCommands, Runs, SessionUploads, Spans, SystemMeta } from "../db/entities.ts";
+import { Actions, AssetDesignSpecs, AssetOntologies, Messages, OntoVersions, SessionCommits, AppTokens, AssetApps, AssetFiles, AssetMcps, AssetPages, AssetSkills, AssetTemplates, Assets, AssetVersions, EvalResults, AuthSessions, EmailVerifications, Events, Forms, FormVersions, Idempotency, Invites, LandingPages, LandingPageVersions, LpComponents, ModuleMedia, ModuleRevisions, OAuthStates, OntoSyncRuns, RunCommands, Runs, SessionUploads, Spans, SystemMeta } from "../db/entities.ts";
 import { now, type Context } from "../store";
 import { blobMtime, deleteBlob, deleteBlobKey, listBlobs } from "../blobs/store.ts";
 import { PAYLOAD_PREFIX, payloadSha } from "../blobs/payload.ts";
@@ -160,7 +160,7 @@ async function referencedShas(workspaceId: string, payloads?: Map<string, Set<st
   const add = (text: string | null | undefined) => {
     for (const m of String(text ?? "").match(SHA) ?? []) out.add(m);
   };
-  const assets = await repo(Assets).find({ where: { workspaceId, kind: In(["file", "app", "template", "page", "skill", "mcp"]) }, select: { id: true, kind: true, locatorId: true } });
+  const assets = await repo(Assets).find({ where: { workspaceId, kind: In(["file", "app", "template", "page", "skill", "mcp", "design_spec"]) }, select: { id: true, kind: true, locatorId: true } });
   const locators = (kind: string) => assets.filter((a) => a.kind === kind && a.locatorId).map((a) => a.locatorId!);
   // 历史版本：本空间全部资产的（文件可能后来变成了页面，旧版本里的 sha 仍然可以回滚、下载——资产终审 I4）。
   // 快照本身在对象存储里（snapshotSha），快照里出现的 sha 写入时记在 refs，不用逐份读快照
@@ -184,6 +184,9 @@ async function referencedShas(workspaceId: string, payloads?: Map<string, Set<st
   for (let i = 0; i < files.length; i += 500) for (const f of await repo(AssetFiles).find({ where: { id: In(files.slice(i, i + 500)) }, select: { id: true, sha: true } })) add(f.sha);
   const apps = locators("app");
   for (let i = 0; i < apps.length; i += 500) for (const a of await repo(AssetApps).find({ where: { id: In(apps.slice(i, i + 500)) }, select: { id: true, data: true } })) add(a.data);
+  // 设计规范：品牌手册解析时抽出的文字（data.source.textSha，重新解析要用）
+  const specs = locators("design_spec");
+  for (let i = 0; i < specs.length; i += 500) for (const d of await repo(AssetDesignSpecs).find({ where: { id: In(specs.slice(i, i + 500)) }, select: { id: true, data: true } })) add(d.data);
   const templates = locators("template");
   for (let i = 0; i < templates.length; i += 500) for (const t of await repo(AssetTemplates).find({ where: { id: In(templates.slice(i, i + 500)) }, select: { id: true, sourceSha: true } })) add(t.sourceSha);
   // 官方模块的图片（落地页 / 表单，module_media）：页面还登记着就是在用；彻底删除资产时登记随之删掉，正文按上面的规则回收

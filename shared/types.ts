@@ -276,6 +276,8 @@ export type SessionBuild = {
   endedBy?: "user";
   /** start_build 已经把这种搭建的技能做法整篇给过模型（重新进入时不再附上） */
   skillGiven?: boolean;
+  /** 新建落地页时选的设计规范（资产 id，或 "none" = 不用，例如照 Figma 还原）；没有 = 工作空间最近的一套（server/design-spec/landing.ts） */
+  designSpecId?: string;
   /**
    * 「这次搭建里不再询问构建命令」（应用搭建，走查 s4b）：谁、什么时候在确认卡上勾的。本次搭建内同一沙箱的构建 / 预览命令与文件读写
    * 不再逐条确认；访问外部、发布仍逐次确认。新的搭建（start_build 新开）不带它。

@@ -33,7 +33,7 @@ metadata:
 
 ### 1. 弄清要什么
 
-推广什么（商品 / 服务、价格、优惠）、给谁看（人群、地域）、流量从哪来（cold 冷流量 = 广告初见 / warm / returning）、希望访客做什么（购买、留资、预约）、行业、有没有真实素材（图片、评价、实绩数字、品牌色与字体）。用户已经说清的不再问；本体里有品牌、商品、设计规范类背景就直接用。
+推广什么（商品 / 服务、价格、优惠）、给谁看（人群、地域）、流量从哪来（cold 冷流量 = 广告初见 / warm / returning）、希望访客做什么（购买、留资、预约）、行业、有没有真实素材（图片、评价、实绩数字、品牌色与字体）。用户已经说清的不再问；本体里有品牌、商品类背景就直接用。工作空间有设计规范（资产，`search_assets` 的 kind `design_spec`）时，用新建时选的那套（搭建目标里写了）或最近的一套：`read_reference` 读它的色彩、字体、语气与禁用，配色与主文案方向按它定。
 
 ### 2. 企划（ptx 的 Step1）
 
@@ -52,6 +52,8 @@ metadata:
 ### 3. 新建
 
 `module_create`：名字业务人员一看就懂；`initial` 传 v4 骨架——`<html lang>` 写目标语言，`@theme` 写好品牌色板（5–8 个颜色 token）、字体、字号与间距 token，body 里放第一个区块（首屏）。
+
+结果里有 `designSpec`（页面用的设计规范）时：平台已把规范色写进主题（`--color-brand-1…N` 按占比、`--color-primary`、`--color-accent` 是 CTA 色），区块里用这些 token（`bg-primary`、`text-accent`…）；字体按 `fonts`；文案遵守 `tone` 与禁用（本体里的品牌背景照旧也读，两者都要守）。
 
 ### 4. 逐块生成（ptx 的 Step2 + Step3）
 
@@ -78,7 +80,7 @@ ptx 的说法在 Kumi 里对应成：
 
 ## 改已有的页面
 
-先 `module_read`（需要细节再 `part` 取局部 HTML），只改用户要改的地方：文字 / 链接 / class 用 `set`，整块重写用 `replace`，调顺序用 `move`。`module_edit` 报 `stale_rev`（用户在编辑器里改过）：重新 `module_read`，在新内容上重做这笔，不覆盖用户的改动。报 `invalid_ops`：按结果里的 `rule`（和 `references/v4-format.md` §7）改了再交。
+先 `module_read`（需要细节再 `part` 取局部 HTML；结果里有 `designSpec` 时配色、字体、语气与禁用按它），只改用户要改的地方：文字 / 链接 / class 用 `set`，整块重写用 `replace`，调顺序用 `move`。`module_edit` 报 `stale_rev`（用户在编辑器里改过）：重新 `module_read`，在新内容上重做这笔，不覆盖用户的改动。报 `invalid_ops`：按结果里的 `rule`（和 `references/v4-format.md` §7）改了再交。
 
 ## 规则
 

@@ -44,6 +44,23 @@ export interface LandingPageSettings {
   aiTasks: AiTasks;
   /** 页面体检的缓存指针 */
   auditCache: AuditCacheRef | null;
+  /** 页面用的设计规范（资产 id；设计 §4）：新建时选的或工作空间最近的一套、编辑器里「套用设计规范」时记下；网站图标默认取它的 Logo */
+  designSpecId: string | null;
+  /** 套用时规范的版本号：规范之后又改过（版本更新）时编辑器提示「套用最新规范」，不自动改页面 */
+  designSpecVersion: number | null;
+  /** 新建时套了规范的颜色、字体还没声明：编辑器第一次打开时按规范声明字体（声明完清掉） */
+  designSpecFontsPending: boolean;
+}
+
+/** 页面用的设计规范的现状（GET 落地页时带上；看不到或已删时 null） */
+export interface LandingPageDesignSpec {
+  id: string;
+  name: string;
+  brandName: string;
+  status: string;
+  version: number;
+  /** 规范比套用时新（改过）：提示「套用最新规范」 */
+  stale: boolean;
 }
 
 export interface LandingPageSummary {
@@ -88,6 +105,8 @@ export interface LandingPageRecord {
   permission: string;
   updatedAt: number;
   adMatch?: LandingPageAdMatch;
+  /** 页面记着的设计规范（settings.designSpecId 指向的那套）；没有或看不到时 null */
+  designSpec: LandingPageDesignSpec | null;
 }
 
 export interface LandingPageVersionInfo {

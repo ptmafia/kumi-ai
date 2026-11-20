@@ -1,6 +1,6 @@
 /**
  * 落地页的 AI 编辑层适配器（server/modules/adapter.ts 的契约；设计 §6.2、§6.3、§14-1）。
- * - read：源的结构摘要（区块 › 容器 › 叶子：data-pt-id、标签、类型、名字、文字开头、class 开头几个）；part = 某个 data-pt-id 取它的完整 HTML，part = theme 取主题块，
+ * - read：源的结构摘要（区块 › 容器 › 叶子：data-pt-id、标签、类型、名字、文字开头、class 开头几个；页面记着设计规范时带 designSpec 摘要）；part = 某个 data-pt-id 取它的完整 HTML，part = theme 取主题块，
  *   part = settings 取 SEO 与分享设置（标题、描述、关键词、网站图标、分享卡片、收录、规范地址）与预检。
  * - applyChange：change = EditOp 数组（或 { ops }）。golden 自检不过 503；外链图片先存进媒体库并改写地址；ops.ts 补 id、护栏、校验，任一条不过整笔不生效（400 invalid_ops）。
  *   推给编辑器的是补好 id、改好图片地址的 ops（编辑器 aiApplyBlock 应用同一组，字节一致）。
@@ -87,13 +87,17 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
 
   async create(ctx, input) {
     const ui = await userLocale(ctx.userId);
-    return createPage(ctx, { name: input.name, ...(typeof input.initial === "string" && input.initial.trim() ? { source: input.initial } : {}) }, ui);
+    return createPage(ctx, { name: input.name, ...(typeof input.initial === "string" && input.initial.trim() ? { source: input.initial } : {}), ...(input.designSpecId ? { designSpecId: input.designSpecId } : {}) }, ui);
   },
 
   async read(ctx, id, q) {
     const { row } = await loadPage(ctx, id);
     const part = q?.part?.trim();
-    if (!part) return { rev: row.draftRev, content: outlineOf(row.draft) };
+    if (!part) {
+      // 页面记着设计规范时带上它的摘要（配色、字体、语气与禁用）：AI 改文案、加区块时遵守（server/design-spec/landing.ts）
+      const spec = await (await import("../design-spec/landing.ts")).pageSpecForAi(ctx, settingsOf(row)).catch(() => null);
+      return { rev: row.draftRev, content: { ...outlineOf(row.draft), ...(spec ? { designSpec: spec } : {}) } };
+    }
     const doc = core.parse(row.draft);
     if (part === "theme") return { rev: row.draftRev, content: { theme: doc.querySelector('style[data-pt-id="theme"]')?.textContent ?? "" } };
     if (part === "settings") {

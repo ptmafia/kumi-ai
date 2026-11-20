@@ -254,6 +254,8 @@ await import("./billing/risk");
 await (await import("./landing-pages/ontology.ts")).registerDailySyncJob();
 // 落地页 SEO 的 AI 后台任务（server/landing-pages/seo-ai.ts）：AI 写、AI 体检、一键优化，种类 lp_seo_ai
 await (await import("./landing-pages/seo-ai.ts")).registerSeoAiJob();
+// 设计规范的解析（server/design-spec/service.ts）：官网 / 品牌手册解析的后台任务，种类 design_spec_parse
+await (await import("./design-spec/service.ts")).registerDesignSpecParseJob();
 // 重计算任务（server/cluster/heavy.ts）：没有 worker 角色的节点把落地页编译、图片转换排成定时任务种类 heavy，由 worker 节点认领
 await (await import("./cluster/heavy.ts")).registerHeavyJob();
 const { startScheduler, schedulerSettled } = await import("./engine/scheduler");

@@ -146,6 +146,7 @@ export function parseSessionBuild(raw: unknown): SessionBuild | null {
     ...(num(b.endedAt) !== undefined ? { endedAt: num(b.endedAt) } : {}),
     ...(b.endedBy === "user" ? { endedBy: "user" as const } : {}),
     ...(b.skillGiven === true ? { skillGiven: true } : {}),
+    ...(typeof b.designSpecId === "string" && (b.designSpecId === "none" || /^design_spec_[a-z0-9]{1,64}$/.test(b.designSpecId)) ? { designSpecId: b.designSpecId } : {}),
     ...(b.pendingProgress && typeof b.pendingProgress === "object" && !Array.isArray(b.pendingProgress) ? { pendingProgress: b.pendingProgress as Record<string, unknown> } : {}),
     ...(b.sandboxGrant && typeof (b.sandboxGrant as { by?: unknown }).by === "string" && num((b.sandboxGrant as { at?: unknown }).at) !== undefined
       ? { sandboxGrant: { by: (b.sandboxGrant as { by: string }).by, at: (b.sandboxGrant as { at: number }).at } }

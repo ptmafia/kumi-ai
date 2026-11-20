@@ -37,8 +37,10 @@ export async function handleLandingPagesApi(req: IncomingMessage, res: ServerRes
   const query = new URL(req.url || "/", "http://localhost").searchParams;
   if (parts.length === 1 && method === "GET") return send(res, { pages: await listPages(ctx) }), true;
   if (parts.length === 1 && method === "POST") {
-    const b = parse(z.object({ name: z.string().max(200), source: z.string().max(DRAFT_MAX).optional(), lang: z.string().max(20).optional() }).strict(), await json(req, DRAFT_MAX + 4096));
-    const r = await createPage(ctx, b, ui);
+    // designSpecId：新建时选的设计规范（不给 = 工作空间最近的一套，"none" = 不用）
+    const b = parse(z.object({ name: z.string().max(200), source: z.string().max(DRAFT_MAX).optional(), lang: z.string().max(20).optional(), designSpecId: z.string().max(80).nullable().optional() }).strict(), await json(req, DRAFT_MAX + 4096));
+    // 带着源新建（复制等）且没指定规范时不套规范；空白页不指定 = 工作空间最近的一套
+    const r = await createPage(ctx, { ...b, designSpecId: b.designSpecId !== undefined ? b.designSpecId : b.source ? "none" : undefined }, ui);
     return send(res, await getPage(ctx, r.id, base)), true;
   }
   if (!parts[1]) return false;
@@ -57,8 +59,14 @@ export async function handleLandingPagesApi(req: IncomingMessage, res: ServerRes
     const b = parse(z.object({ baseRev: z.number().int().nonnegative(), source: z.string().max(DRAFT_MAX) }).strict(), await json(req, DRAFT_MAX + 4096));
     return send(res, await saveDraft(ctx, id, b.baseRev, b.source, ui)), true;
   }
+  // 编辑器「套用设计规范」：一笔 AI 编辑层事务（server/design-spec/landing.ts）；baseRev 过期 409 stale_rev
+  if (parts.length === 3 && sub === "design-spec" && method === "POST") {
+    const b = parse(z.object({ specId: z.string().min(1).max(80), baseRev: z.number().int().nonnegative() }).strict(), await json(req, 4096));
+    const { applySpecToPage } = await import("../design-spec/landing.ts");
+    return send(res, await applySpecToPage(ctx, id, b.specId, b.baseRev, ui)), true;
+  }
   if (parts.length === 3 && sub === "settings" && method === "PUT") {
-    const b = parse(z.object({ settings: z.object({ goal: z.string().max(200), previewFrames: z.array(z.number().int()).max(6), seo: seoPatch }).partial().strict() }).strict(), await json(req, 16 * 1024));
+    const b = parse(z.object({ settings: z.object({ goal: z.string().max(200), previewFrames: z.array(z.number().int()).max(6), seo: seoPatch, designSpecFontsPending: z.literal(false) }).partial().strict() }).strict(), await json(req, 16 * 1024));
     await updateSettings(ctx, id, b.settings, ui);
     return send(res, await getPage(ctx, id, base)), true;
   }

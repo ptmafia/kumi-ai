@@ -435,7 +435,7 @@ npm run test:all  # 依次跑完上面两条
 | `module_media` | 资产 → 图片的引用（落地页 / 表单 / 企划 / 设计规范用到的图片资产；保存草稿、AI 改动、存版本时按源重算，`server/images/service.ts`）：`ownerAssetId`、`sha256`（正文在文件存储，保留期回收时算作引用；托管页按它出 `img/*`）、`mime`、`bytes`、`fileAssetId`（对应的图片资产；图片资产彻底删除后置空，字节仍给已发布页面用）、`seenAt`（源里最后一次出现的时间） | `id`；`uq_module_media_owner_sha (ownerAssetId, sha256)` | `idx_module_media_owner`、`idx_module_media_file` |
 | `plans` | 企划（第三个官方模块）：`id` = 资产 id；`draft`（JSON 企划草稿）、`draftRev`（乐观锁）、`stage`（走到哪一幕） | `id` | `idx_plans_ws` |
 | `plan_versions` | 企划「存为版本」：`draft`（JSON 快照）、`note`、`createdBy`、`createdAt` | `(planId, version)` | — |
-| `asset_design_specs` | 设计规范资产（`design_spec`）的明细：`data`（JSON 规范字段）、`status`（draft / generating / generated / failed）、`error`；改动经资产版本（`asset_versions`） | `id` | — |
+| `asset_design_specs` | 设计规范资产（`design_spec`）的明细：`data`（JSON 规范字段：品牌名、Logo 文字 / 附文 / 图片资产 id / 使用规则、颜色（名称、hex、用途、占比合计 100）、字体、图片风格、语气与禁用、解析来源；品牌手册抽出的文字在对象存储，这里只记 `source.textSha`，保留期按它算引用）、`status`（draft / generating / generated / failed；状态变化只改这一行与资产摘要，不存版本）、`error`、`updatedAt`（状态时间：解析中超过时限或任务已不在时读的时候当失败）；内容改动经 `updateAsset` 存资产版本（`asset_versions`），保存的乐观锁按 `assets.version`。落地页的 `settings` 里记 `designSpecId` / `designSpecVersion` / `designSpecFontsPending`（不是新列） | `id` | — |
 | `module_revisions` | 编辑层的修订：一行存这笔改动**之前**的快照（`snapshotSha` / `snapshotSize`，在对象存储），`rev` 是改动之后的修订号；`label`、`source`（user / ai）、`sessionId`；每个资产留最近 50 条 | `(assetId, rev)` | — |
 
 ### 对话式上手的表（迁移 `1758000077300-Onboarding`）

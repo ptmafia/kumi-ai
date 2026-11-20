@@ -13,7 +13,7 @@
  */
 import { In } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { AssetDesignSpecs, AssetFiles, Assets, LandingPages, ModuleRevisions, type LandingPageRow } from "../db/entities.ts";
+import { AssetFiles, Assets, LandingPages, ModuleRevisions, type LandingPageRow } from "../db/entities.ts";
 import { fail, now, type Context } from "../store";
 import { log } from "../log";
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
@@ -52,6 +52,9 @@ export function normalizeSettings(raw: unknown): LandingPageSettings {
     aiCheck: normalizeAiRefs(r.aiCheck),
     aiTasks: normalizeAiTasks(r.aiTasks),
     auditCache: normalizeAuditCache(r.auditCache),
+    designSpecId: typeof r.designSpecId === "string" && /^design_spec_[a-z0-9]{1,64}$/.test(r.designSpecId) ? r.designSpecId : null,
+    designSpecVersion: typeof r.designSpecVersion === "number" && Number.isInteger(r.designSpecVersion) && r.designSpecVersion >= 0 ? r.designSpecVersion : null,
+    designSpecFontsPending: r.designSpecFontsPending === true,
   };
 }
 
@@ -139,7 +142,7 @@ export const settingsImageText = (s: Pick<LandingPageSettings, "seo">, extra: (s
 // ── 设计规范的 Logo（网站图标的默认） ─────────────────────────────────
 
 /**
- * 网站图标的默认：页面记着的设计规范（settings.designSpecId，设计规范任务接上后写），没有就用工作空间里调用人看得到、最近改过的一套；
+ * 网站图标的默认：页面记着的设计规范（settings.designSpecId，新建时选的 / 套用时记下的），没有就用工作空间里调用人看得到、最近改过的一套能用的；
  * 规范里有 Logo 图片（logoImageAssetId）且图片资产还在时给它的地址，否则 null（不显示默认）。
  */
 export async function designSpecLogoUrl(ctx: Context, settingsRaw?: string): Promise<string | null> {
@@ -150,19 +153,11 @@ export async function designSpecLogoUrl(ctx: Context, settingsRaw?: string): Pro
   } catch {
     /* 没有 */
   }
-  const { findVisible } = await import("../assets/query.ts");
-  const { asUser } = await import("./service.ts");
-  const specs = await findVisible(asUser(ctx), { kinds: ["design_spec"] } as never).catch(() => []);
-  const spec = specId ? specs.find((a) => a.id === specId) : specs[0];
-  if (!spec) return null;
-  const d = await repo(AssetDesignSpecs).findOne({ where: { id: spec.locatorId ?? spec.id }, select: { id: true, data: true } });
-  let logo: string | null = null;
-  try {
-    const x = JSON.parse(d?.data || "{}") as { logoImageAssetId?: unknown };
-    if (typeof x.logoImageAssetId === "string" && x.logoImageAssetId) logo = x.logoImageAssetId;
-  } catch {
-    /* 坏数据当没有 */
-  }
+  const { latestSpecId, loadSpec, fieldsOf } = await import("../design-spec/service.ts");
+  const id = specId ?? (await latestSpecId(ctx).catch(() => null));
+  if (!id) return null;
+  const spec = await loadSpec(ctx, id).catch(() => null);
+  const logo = spec ? fieldsOf(spec).logoImageAssetId : undefined;
   if (!logo) return null;
   return imageAssetUrl(ctx.workspaceId, logo);
 }

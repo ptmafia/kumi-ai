@@ -101,6 +101,7 @@ export async function pageRecord(ctx: Context, p: LoadedPage, base: string): Pro
     defaultFaviconUrl,
     permission: asset.permission,
     updatedAt: row.updatedAt,
+    designSpec: await (await import("../design-spec/landing.ts")).pageSpecState(ctx, settings).catch(() => null),
   };
   if (out.url) {
     const { adMatchFor } = await import("./ontology.ts");
@@ -189,10 +190,17 @@ function randomSlug(): string {
   return s;
 }
 
-export async function createPage(ctx: Context, input: { name: string; source?: unknown; lang?: string }, ui: Locale): Promise<{ id: string; rev: number }> {
+/**
+ * 新建一份落地页。designSpecId：选了的设计规范；不给用工作空间最近的一套，"none" 不用（照 Figma 还原）——
+ * 用了的话规范的颜色合进主题块、settings 记下规范与版本（server/design-spec/landing.ts）。返回里带上用的规范（给 AI 看的摘要）。
+ */
+export async function createPage(ctx: Context, input: { name: string; source?: unknown; lang?: string; designSpecId?: string | null }, ui: Locale): Promise<{ id: string; rev: number; designSpec?: Record<string, unknown> }> {
   requireEdit(ctx);
   const name = String(input.name ?? "").trim().slice(0, 200) || translate(ui, msg("未命名落地页"));
-  const source = checkedSource(input.source === undefined || input.source === null || input.source === "" ? blankV4Html(input.lang) : input.source);
+  let source = checkedSource(input.source === undefined || input.source === null || input.source === "" ? blankV4Html(input.lang) : input.source);
+  const DS = await import("../design-spec/landing.ts");
+  const spec = await DS.specForNewPage(ctx, input.designSpecId);
+  if (spec) source = (await DS.sourceWithSpec(source, spec.fields)).source;
   for (let attempt = 0; ; attempt++) {
     try {
       // 先存内容、再写库：库里只有 sha（对象存储里多出的无主内容由保留期回收）
@@ -200,9 +208,9 @@ export async function createPage(ctx: Context, input: { name: string; source?: u
       const r = await transaction(async () => {
         const a = await createAsset(asUser(ctx), "landing_page", name, null);
         // 页面标题默认用页面名称（没填标题会阻止发布：给默认值，不挡人；AI 按内容写或手改都行）
-        const settings = normalizeSettings({ seo: { title: name } });
+        const settings = normalizeSettings({ seo: { title: name }, ...(spec ? DS.settingsForSpec(spec) : {}) });
         await repo(LandingPages).insert({ id: a.id, workspaceId: ctx.workspaceId, draftSha: ref.sha, draftSize: ref.size, draftRev: 1, slug: randomSlug(), publishedVersion: null, publishedUrl: null, host: "", settings: JSON.stringify(settings), updatedAt: now() });
-        return { id: a.id, rev: 1 };
+        return { id: a.id, rev: 1, ...(spec ? { designSpec: DS.aiSpec(spec) } : {}) };
       });
       // 带着源新建（复制、从企划做成页面）：源里的图片资产登记成这份页面的引用
       if (source.includes("/api/files/")) await syncPageImages(ctx, r.id, source);
@@ -276,7 +284,8 @@ async function settingsOnlySince(ctx: Context, id: string, from: number, to: num
 export async function updateSettings(ctx: Context, id: string, patch: Partial<Omit<LandingPageSettings, "seo">> & { seo?: SeoPatch }, ui: Locale = "zh"): Promise<void> {
   const { row } = await loadPage(ctx, id, "edit");
   const { seo, ...rest } = patch;
-  const plain = Object.fromEntries(Object.entries(rest).filter(([k]) => k === "goal" || k === "previewFrames"));
+  // designSpecFontsPending 只能清掉（编辑器第一次打开、按规范声明完字体后）
+  const plain = Object.fromEntries(Object.entries(rest).filter(([k, v]) => k === "goal" || k === "previewFrames" || (k === "designSpecFontsPending" && v === false)));
   if (Object.keys(plain).length) {
     const { casSettings } = await import("./seo.ts");
     await casSettings(ctx, row.id, (cur) => ({ ...cur, ...plain }));

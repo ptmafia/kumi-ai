@@ -236,11 +236,13 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
       if (!moduleOf(String(module))) throw new Refusal(`module 只能是：${ids.join(" / ")}`);
       if (!(await getModuleSettings(t.ctx.workspaceId))[module]) moduleDisabled(module);
       const adapter = requireAdapter(module);
-      const r = await adapter.create(asUser(t.ctx), { name: p.name, ...(p.initial !== undefined ? { initial: p.initial } : {}) });
-      const { setBuildTarget } = await import("../engine/build-modes.ts");
+      const { setBuildTarget, readSessionBuild } = await import("../engine/build-modes.ts");
+      // 新建落地页时选的设计规范（新建页选的记在会话的搭建标记上；没选 = 工作空间最近的一套）
+      const chosen = (await readSessionBuild(t.ctx.workspaceId, t.sessionId).catch(() => null))?.designSpecId;
+      const r = await adapter.create(asUser(t.ctx), { name: p.name, ...(p.initial !== undefined ? { initial: p.initial } : {}), ...(chosen ? { designSpecId: chosen } : {}) });
       const b = await setBuildTarget(t.ctx, t.sessionId, module, { id: r.id, name: p.name }, t.runId);
       if (b) t.build = b;
-      return ok({ id: r.id, module, rev: r.rev, open: moduleUrl(module, r.id), next: "用 module_edit（baseRev 用这里的 rev）分几步填内容；做完告诉用户在哪打开（open 是编辑器地址）。" });
+      return ok({ id: r.id, module, rev: r.rev, open: moduleUrl(module, r.id), ...(r.designSpec ? { designSpec: r.designSpec } : {}), next: "用 module_edit（baseRev 用这里的 rev）分几步填内容；做完告诉用户在哪打开（open 是编辑器地址）。" });
     }),
   };
 

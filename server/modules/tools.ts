@@ -11,6 +11,7 @@
  *   figma_read        读 Figma 链接的节点树（裁剪成布局要点），图片导出存成图片资产并登记为这份落地页的引用（server/landing-pages/figma.ts）；
  *                     没连 Figma 时按内置模板建好集成、返回 figma_not_connected 与接入指引（缺什么连什么，同一个对话里接）
  *   lp_component_save 把一段 html / css / js 存成组件资产（建或改，server/landing-pages/components.ts saveComponent），返回组件 id 与要插入的壳
+ * 企划搭建（planEditor 开着、企划模块开着）另有联网调研 web_search / web_fetch（server/engine/web-tools.ts；只读、免确认、按外部内容处理）。
  *
  * 什么时候有：Kumi 自己回答的顶层运行、进了某个模块的搭建（有效配置开着它的 editorFlag，withBuildFlags 只给编辑者以上），
  * 且工作空间至少开着一个模块；module 参数只列开着的模块，关掉的模块的已有资产也改不了（module_disabled）。
@@ -338,6 +339,11 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
   };
 
   const base = [create, read, edit, undo, publish, stats];
+  // 企划搭建：先调研再动笔（设计 §1「联网调研」只在企划搭建会话挂载）
+  if (cfg[moduleById("plan").editorFlag] === true && on.plan) {
+    const { compileWebTools } = await import("../engine/web-tools.ts");
+    base.push(...(compileWebTools(tc, kit) as never[]));
+  }
   if (!lpTools) return base as unknown as KumiTool<ToolContext>[];
 
   /** 图片存到哪份落地页：参数给的，或这个对话的搭建目标 */

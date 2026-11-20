@@ -62,6 +62,9 @@ export const BUILD_TOOL_KINDS: Readonly<Record<string, readonly SessionBuildKind
   // 只在落地页搭建里：读 Figma 设计稿、存成组件
   figma_read: ["landing_page"],
   lp_component_save: ["landing_page"],
+  // 只在企划搭建里：联网调研（server/engine/web-tools.ts）
+  web_search: ["plan"],
+  web_fetch: ["plan"],
   // 退出搭建：哪种搭建里都有
   end_build: ["ontology", "integration", "app", "mcp", "skill", "agent", ...MODULE_BUILDS],
 };

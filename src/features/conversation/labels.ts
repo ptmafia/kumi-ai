@@ -36,6 +36,14 @@ export type ToolInfo = { kind: StepKind; kindLabel: string; name: string; integr
 export type Labeler = (toolName: string, args: Record<string, unknown>) => ToolInfo;
 
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : "");
+/** 网址的主机名（步骤名只写站点，不写整串地址）；不是网址时空 */
+const hostOf = (v: unknown) => {
+  try {
+    return new URL(str(v)).hostname.replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+};
 /** 模型写的标题（提问卡、卡片）：步骤名里只要纯文字（shared/human-text.ts，「**上周** 渠道花费」→「上周 渠道花费」） */
 const plain = (v: unknown) => plainHumanText(str(v)).replace(/\s+/g, " ");
 
@@ -112,6 +120,9 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   // 落地页搭建：读 Figma 设计稿、把片段存成组件
   figma_read: () => ({ kind: "tool", kindLabel: moduleKind("landing_page"), name: t("读取 Figma 设计稿") }),
   lp_component_save: (a) => ({ kind: "tool", kindLabel: moduleKind("landing_page"), name: str(a.name) ? t("保存组件「{name}」", { name: str(a.name) }) : t("保存组件") }),
+  // 企划搭建：联网调研（server/engine/web-tools.ts）；不写搜索服务的名字
+  web_search: (a) => ({ kind: "tool", kindLabel: "", name: str(a.query) ? t("联网搜索：{query}", { query: str(a.query) }) : t("联网搜索") }),
+  web_fetch: (a) => ({ kind: "tool", kindLabel: "", name: hostOf(a.url) ? t("读取网页：{host}", { host: hostOf(a.url) }) : t("读取网页") }),
   // 搭建模式（server/engine/build-modes.ts）
   // 与「+」菜单、页面按钮同一组说法（UX 审查 #6）：开始新建本体 / 开始接入数据…，不写「进入搭建模式」
   start_build: (a) => ({ kind: "tool", kindLabel: "", name: (START_BUILD_NAME[str(a.kind)] ?? (() => t("开始搭建")))() }),

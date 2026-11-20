@@ -278,6 +278,7 @@ const SOURCE_NAME: Record<string, string> = {
   image_alt: msg("usage::图片替代文字"),
   lp_seo: msg("usage::落地页 SEO 与体检"),
   design_spec: msg("usage::解析设计规范"),
+  image_gen: msg("usage::AI 生图"),
 };
 export const usageSourceName = (key: string) => (SOURCE_NAME[key] ? t(SOURCE_NAME[key]) : key);
 

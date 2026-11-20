@@ -29,6 +29,7 @@ import { kindLabel, type HostActions } from "./slots/actions";
 import { TopBar } from "./TopBar";
 import { useLpEditor } from "./useLpEditor";
 import { VersionsDrawer } from "./VersionsDrawer";
+import { QuickImageGen, type QuickImageTarget } from "./quick-image/QuickImageGen";
 
 /** 宽于 WIDE 时 AI 面板占右边一列，否则盖在画布上（顶栏「AI」开关）；窄于 COMPACT 时顶栏插入组收成菜单、次要按钮只留图标 */
 const WIDE = 1180;
@@ -46,6 +47,13 @@ function elementText(source: string, ptId: string): string {
   const doc = new DOMParser().parseFromString(source, "text/html");
   const el = doc.querySelector(`[data-pt-id="${CSS.escape(ptId)}"]`);
   return (el?.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
+}
+
+/** 选中元素在焦点帧里的显示尺寸（快捷出图按它取最近的比例）；量不到时 null */
+function measureElement(handle: { focusFrame(): string }, ptId: string): { width: number; height: number } | null {
+  const frame = document.querySelector<HTMLIFrameElement>(`iframe[data-pt-frame="${handle.focusFrame()}"]`);
+  const r = frame?.contentDocument?.querySelector(`[data-pt-id="${CSS.escape(ptId)}"]`)?.getBoundingClientRect();
+  return r && r.width > 0 && r.height > 0 ? { width: r.width, height: r.height } : null;
 }
 
 /**
@@ -76,6 +84,7 @@ export function LandingPageEditorPage({ id, tab = "edit", data, refresh }: { id:
   const [checkOpen, setCheckOpen] = useState(false);
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
+  const [quickImage, setQuickImage] = useState<QuickImageTarget | null>(null);
 
   // Kumi 表单组件的画布预览：只回答画布里 kumi-form 壳的子帧
   const handleRef = useRef(handle);
@@ -147,6 +156,11 @@ export function LandingPageEditorPage({ id, tab = "edit", data, refresh }: { id:
         setAiOpen(true);
       },
       replaceImage: () => setMedia({ kind: "image", mode: "replace" }),
+      aiImage: (info: ElementInfo, size?: { width: number; height: number }) => {
+        if (!handle) return;
+        const s = (size && size.width > 0 && size.height > 0 ? size : null) ?? measureElement(handle, info.ptId) ?? { width: 1, height: 1 };
+        setQuickImage({ ptId: info.ptId, width: s.width, height: s.height });
+      },
       saveComponent: (ptId: string) => setSaveComp(ptId),
     }),
     [handle, askAi],
@@ -276,6 +290,19 @@ export function LandingPageEditorPage({ id, tab = "edit", data, refresh }: { id:
           {/* 检视面板停靠在画布容器右缘外侧（src/styles/base.css）：够宽时画布让出一列给它；AI 面板停靠在右边时它盖在 AI 面板上 */}
           <div className="absolute inset-y-0 left-0" style={{ right: reserve ? INSPECTOR_W : 0 }}>
             <div ref={ed.setContainer} className="h-full w-full" style={{ "--lp-inspector-w": `${reserve ? INSPECTOR_W : AI_W}px` } as React.CSSProperties} data-lp-canvas-mount />
+            {/* 快捷出图卡片：浮在画布右上角（不盖检视面板，它在画布容器外侧） */}
+            {quickImage && session && !preview && (
+              <QuickImageGen
+                key={quickImage.ptId}
+                session={session}
+                target={quickImage}
+                pageId={id}
+                designSpecId={record.settings.designSpecId ?? null}
+                locked={ed.locked}
+                onClose={() => setQuickImage(null)}
+                onPickFromLibrary={() => (setQuickImage(null), setMedia({ kind: "image", mode: "replace" }))}
+              />
+            )}
           </div>
           {!session && !ed.rejection && (
             <div className="absolute inset-0 flex items-center justify-center">
@@ -304,7 +331,7 @@ export function LandingPageEditorPage({ id, tab = "edit", data, refresh }: { id:
       </div>
       {session && <CanvasSlots session={session} host={host} locked={ed.locked} busy={ed.aiRunning} readOnly={ed.readOnly} />}
       {handle && <SaveComponentDialog handle={handle} ptId={saveComp} onClose={() => setSaveComp(null)} onSaved={() => (setComponentsKey((k) => k + 1), setLeftTab("components"))} />}
-      <MediaDialog pageId={id} kind={media?.kind ?? null} mode={media?.mode ?? "insert"} onClose={() => setMedia(null)} onPick={onMediaPick} />
+      <MediaDialog pageId={id} kind={media?.kind ?? null} mode={media?.mode ?? "insert"} onClose={() => setMedia(null)} onPick={onMediaPick} designSpecId={record.settings.designSpecId ?? null} />
       <VersionsDrawer pageId={id} open={versionsOpen} onClose={() => setVersionsOpen(false)} canEdit={ed.canEdit} flush={draft.flush} onRestored={ed.reload} />
     </div>
   );

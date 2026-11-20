@@ -11,6 +11,7 @@ const ICONS: Record<string, typeof Copy> = {
   edit: PencilLine,
   ai: Sparkles,
   "replace-image": Image,
+  "ai-image": Sparkles,
   style: Paintbrush,
   animation: Wand2,
   action: MousePointerClick,
@@ -70,7 +71,7 @@ export function Toolbar({ handle, ctx, host, locked }: { handle: LpEditorHandle;
       )}
       {primary.map((a) => {
         const Icon = ICONS[a.key] ?? Settings2;
-        const ai = a.key === "ai";
+        const ai = a.key === "ai" || a.key === "ai-image";
         return (
           <Button
             key={a.key}
@@ -78,13 +79,14 @@ export function Toolbar({ handle, ctx, host, locked }: { handle: LpEditorHandle;
             size="sm"
             className={cn("h-7 px-1.5", ai && "text-accent-ink")}
             disabled={locked && !VIEW_ACTIONS.has(a.key)}
-            onClick={a.run}
+            // AI 生图带上选区外框的宽高（按图位取最近的比例）
+            onClick={a.key === "ai-image" ? () => host.aiImage(info, { width: ctx.anchor.width, height: ctx.anchor.height }) : a.run}
             data-lp-tool={a.key}
             title={a.label}
           >
             <Icon className="size-3.5" />
-            {/* 窄条：只有 AI 改文案、编辑文字带字，其余只给图标（悬停与读屏有名字） */}
-            {!tight && (a.key === "ai" || a.key === "edit") ? a.label : <span className="sr-only">{a.label}</span>}
+            {/* 窄条：只有 AI 改文案 / AI 生图、编辑文字带字，其余只给图标（悬停与读屏有名字） */}
+            {!tight && (ai || a.key === "edit") ? a.label : <span className="sr-only">{a.label}</span>}
           </Button>
         );
       })}

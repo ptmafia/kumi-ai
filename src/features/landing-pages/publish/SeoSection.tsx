@@ -319,11 +319,23 @@ function SearchCard({ record, canEdit, onRecord, save, ai }: { record: LandingPa
   );
 }
 
+/** AI 生成分享图的预填描述：分享标题 / 描述（留空用页面的标题 / 描述、页面名称）；画面不放文字（卡片下方本来就显示标题） */
+function sharePrompt(record: LandingPageRecord): string {
+  const seo = record.settings.seo;
+  const title = (seo.og.title || seo.title || record.name).trim();
+  // 去掉描述末尾的句号等（预填句里自己再接句号）
+  // i18n-ignore：结构 · 去掉末尾标点（与语言无关；没命中只是多一个句号）
+  const desc = (seo.og.description || seo.description).trim().replace(/[。．.!！?？、,，\s]+$/u, "");
+  return desc
+    ? t("为「{title}」做一张社交分享横图：{description}。主体居中、背景干净，画面里不放文字。", { title, description: desc })
+    : t("为「{title}」做一张社交分享横图。主体居中、背景干净，画面里不放文字。", { title });
+}
+
 function ShareSettingsCard({ record, canEdit, save }: { record: LandingPageRecord; canEdit: boolean; save: Save }) {
   const seo = record.settings.seo;
   const [title, setTitle] = useField(seo.og.title);
   const [desc, setDesc] = useField(seo.og.description);
-  const [picker, setPicker] = useState(false);
+  const [picker, setPicker] = useState<false | "library" | "generate">(false);
   const ids = { title: useId(), desc: useId() };
   return (
     <Section title={t("分享卡片")} description={t("链接发到 LINE、X、微信、Slack 时显示。")}>
@@ -356,9 +368,15 @@ function ShareSettingsCard({ record, canEdit, save }: { record: LandingPageRecor
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             {seo.og.imageUrl && <Thumb src={seo.og.imageUrl} alt={t("分享图")} fit="cover" className="aspect-[1.91/1] w-24 shrink-0 rounded-md border border-border-soft" />}
             {canEdit && (
-              <Button id={FIELD_ID.ogImage} variant="secondary" size="sm" onClick={() => setPicker(true)} data-lp-seo-og-pick>
+              <Button id={FIELD_ID.ogImage} variant="secondary" size="sm" onClick={() => setPicker("library")} data-lp-seo-og-pick>
                 <Images />
                 {seo.og.imageUrl ? t("换一张") : t("从图片资产选")}
+              </Button>
+            )}
+            {canEdit && (
+              <Button variant="secondary" size="sm" onClick={() => setPicker("generate")} data-lp-seo-og-generate>
+                <Sparkles />
+                {t("AI 生成分享图")}
               </Button>
             )}
             {canEdit && seo.og.imageUrl && (
@@ -367,7 +385,15 @@ function ShareSettingsCard({ record, canEdit, save }: { record: LandingPageRecor
               </Button>
             )}
           </div>
-          <ImagePicker open={picker} onClose={() => setPicker(false)} title={t("选分享图")} description={t("建议 1200×630 的横图，主体放在中间。")} onPick={(img) => void save({ og: { imageUrl: img.url } }, t("分享图已更换"))} />
+          <ImagePicker
+            open={!!picker}
+            onClose={() => setPicker(false)}
+            title={picker === "generate" ? t("AI 生成分享图") : t("选分享图")}
+            description={picker === "generate" ? t("按页面的标题和描述出 1200×630 的分享图（不截首屏）；可以先改描述再生成。") : t("建议 1200×630 的横图，主体放在中间。")}
+            initialMode={picker === "generate" ? "generate" : "library"}
+            generate={{ ownerAssetId: record.id, aspect: "og", designSpecId: record.settings.designSpecId ?? null, prompt: sharePrompt(record) }}
+            onPick={(img) => void save({ og: { imageUrl: img.url } }, t("分享图已更换"))}
+          />
         </Row>
       </div>
     </Section>

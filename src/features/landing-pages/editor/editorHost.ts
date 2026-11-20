@@ -9,6 +9,7 @@
  * - 编辑器的各种事件统一折成 tick（任何变化 +1），页面用 useSyncExternalStore 订阅后重读 handle；悬停单独一个仓库（频繁）。
  * - 打开时拒绝不是 v4 格式的内容（缺格式标记、内联样式、脚本），不渲染画布、不改写内容。
  */
+import { replaceAttrs } from "./quick-image/describe";
 import {
   createEditor,
   type ContextMenuSlotContext,
@@ -273,11 +274,13 @@ export function insertMedia(handle: LpEditorHandle, kind: "image" | "gif" | "vid
   return handle.insertFragment(`<img data-pt-type="media" src="${escapeAttr(url)}" alt="" class="${MEDIA_CLASS[kind]}">`);
 }
 
-/** 替换选中图片：https 走 replaceImage；同源地址直接改 src（同样去掉 srcset / sizes，一步撤销） */
-export function replaceMedia(handle: LpEditorHandle, url: string): void {
-  if (/^https:\/\//i.test(url)) return handle.replaceImage(url);
-  const id = handle.selection();
-  if (id) handle.applyOps([{ op: "set", id, attrs: { src: url, srcset: null, sizes: null } }]);
+/**
+ * 替换图片（默认是选中的那张）：https 走 replaceImage；同源地址（资产库的图）直接改 src（同样去掉 srcset / sizes，一步撤销），
+ * 是占位图时一并去掉占位标记（与包的 replaceImage 一致，不然发布检查仍当它是占位）
+ */
+export function replaceMedia(handle: LpEditorHandle, url: string, id: string | undefined = handle.selection()): void {
+  if (/^https:\/\//i.test(url) && id === handle.selection()) return handle.replaceImage(url);
+  if (id) handle.applyOps([{ op: "set", id, attrs: replaceAttrs(handle.getHtml(), id, url) }]);
 }
 
 const escapeAttr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");

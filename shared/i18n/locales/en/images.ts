@@ -78,8 +78,6 @@ const dict: Record<string, string> = {
   "松开就上传": "Drop to upload",
   "从哪里选": "Pick from",
   "生成": "Generate",
-  "还不能在这里生成图片": "Image generation isn't available here yet",
-  "出图要用一个能出图的模型连接。设置好之后，这里可以按描述生成图片，生成的图直接存进资产库。": "Generating images needs a model connection that can create images. Once it's set up, you can generate images from a description here, and they're saved straight to the asset library.",
   "去设置模型连接": "Set up model connections",
   "资产库里还没有图片": "No images in the asset library yet",
   "上传一张，或者把图片拖进来。": "Upload one, or drag an image here.",

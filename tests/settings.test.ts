@@ -132,7 +132,7 @@ test("ProviderFields（只读）：输入框 readOnly，不显示 API Key 输入
   assert.match(html, /API Key 已加密保存。/);
   assert.match(html, /role="combobox"[^>]*aria-disabled="true"|aria-disabled="true"[^>]*role="combobox"/);
   const boxes = html.match(/<button[^>]*role="checkbox"[^>]*>/g) ?? [];
-  assert.equal(boxes.length, 2, "推理、图片两个能力勾选框");
+  assert.equal(boxes.length, 3, "推理、图片两个能力勾选框 + 图像生成（OpenAI 兼容连接能出图）");
   for (const box of boxes) assert.match(box, /aria-disabled="true"/);
 });
 

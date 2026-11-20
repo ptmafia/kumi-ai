@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ImageUp, Images, Sparkles } from "lucide-react";
-import { toHash } from "@/app/routes";
+import { ImageUp, Images } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -17,6 +16,8 @@ import { ImageTile } from "./ImageTile";
 import { UploadProgress } from "./UploadProgress";
 import { IMAGE_ACCEPT } from "./uploadPipeline";
 import { useImageUpload, type StoredImage } from "./useImageUpload";
+import { GenerateTab, type GeneratePreset } from "./generate/GenerateTab";
+import type { GeneratedImage } from "./generate/useImageGeneration";
 
 /** 选出来的图（图片资产地址 /api/files/<id>/<sha>.<ext>） */
 export type PickedImage = { assetId: string; url: string; width: number; height: number; name: string; alt: string };
@@ -27,7 +28,7 @@ const fromItem = (i: ImageItem): PickedImage => ({ assetId: i.id, url: i.url, wi
 /**
  * 统一选图器（设计 §3「选图入口统一」）：落地页换图 / 插图、表单图片题与开始 / 结束页、以后的分享图、网站图标、设计规范 Logo、企划附件都用它。
  * 第一屏就有「上传图片」和「贴图片地址」（与原来的换图对话框同样的步数：选文件 → 自动压缩上传 → 用上），下面是资产库里已有的图（点选 → 使用），
- * 「生成」在出图能力接上之前是一段说明和去设置模型连接的链接（不是做不到的按钮）。
+ * 「生成」按描述出图（src/features/images/generate/GenerateTab.tsx），生成的图存进图片资产后点选、用上；没有能出图的模型连接时是说明和去设置的链接。
  * 上传：多选、拖进对话框任意位置、在对话框里粘贴截图都行；只传了一张时直接用它，传了多张时回到资产库并选中第一张。
  */
 export function ImagePicker({
@@ -37,6 +38,8 @@ export function ImagePicker({
   title = t("选择图片"),
   description,
   exclude,
+  generate,
+  initialMode = "library",
 }: {
   open: boolean;
   onClose: () => void;
@@ -45,8 +48,13 @@ export function ImagePicker({
   description?: string;
   /** 不列出的图（整体替换时不能选它自己） */
   exclude?: string;
+  /** 「生成」页签的预设：归属资产（图登记为它的引用）、预填描述、固定比例、设计规范 */
+  generate?: GeneratePreset;
+  /** 打开时先到哪个页签（「AI 生成分享图」直接到「生成」） */
+  initialMode?: "library" | "generate";
 }) {
-  const [mode, setMode] = useState<"library" | "generate">("library");
+  const [mode, setMode] = useState<"library" | "generate">(initialMode);
+  const [generated, setGenerated] = useState<GeneratedImage | null>(null);
   const [query, setQuery] = useState("");
   const [q, setQ] = useState("");
   const [source, setSource] = useState<ImageSource>("all");
@@ -106,11 +114,11 @@ export function ImagePicker({
   }, [open, load]);
   // 关上再打开：从头开始（上一次的进度、错误、选择不留）
   useEffect(() => {
-    if (open) return;
+    if (open) return setMode(initialMode);
     setSelected(null);
     setUrl("");
     setError("");
-    setMode("library");
+    setGenerated(null);
     upload.clear();
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -242,19 +250,7 @@ export function ImagePicker({
           </div>
 
           {mode === "generate" ? (
-            <EmptyState
-              compact
-              icon={Sparkles}
-              title={t("还不能在这里生成图片")}
-              description={t("出图要用一个能出图的模型连接。设置好之后，这里可以按描述生成图片，生成的图直接存进资产库。")}
-              action={
-                <Button variant="secondary" size="sm" asChild>
-                  <a href={toHash({ name: "settings", tab: "models" })} onClick={onClose}>
-                    {t("去设置模型连接")}
-                  </a>
-                </Button>
-              }
-            />
+            <GenerateTab open={open} preset={generate} onChosen={setGenerated} onNavigate={onClose} />
           ) : loadError ? (
             <EmptyState
               compact
@@ -300,14 +296,21 @@ export function ImagePicker({
             </>
           )}
         </DialogBody>
-        <DialogFooter start={chosen ? <span className="truncate text-caption text-ink-3">{t("已选：{name}", { name: chosen.name })}</span> : undefined}>
+        <DialogFooter start={mode === "library" && chosen ? <span className="truncate text-caption text-ink-3">{t("已选：{name}", { name: chosen.name })}</span> : undefined}>
           <Button variant="ghost" onClick={onClose} disabled={busy}>
             {t("取消")}
           </Button>
-          {mode === "library" && (
+          {mode === "library" ? (
             <Button disabled={!chosen || busy} onClick={() => chosen && done(fromItem(chosen))} data-image-picker-use>
               {t("使用这张图片")}
             </Button>
+          ) : (
+            // 「生成」页签：出了图、选中一张之后才有这个按钮（没有能出图的连接时不放做不了的按钮）
+            generated && (
+              <Button disabled={busy} onClick={() => done({ assetId: generated.assetId, url: generated.url, width: generated.width, height: generated.height, name: t("AI 生成"), alt: "" })} data-image-picker-use>
+                {t("使用这张图片")}
+              </Button>
+            )
           )}
         </DialogFooter>
       </DialogContent>

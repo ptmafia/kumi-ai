@@ -83,5 +83,6 @@ const dict: Record<string, string> = {
   "这个工作空间还没开通出图。请工作空间所有者在设置里给一条模型连接打开「图像生成」。": "Image generation isn't enabled in this workspace yet. Ask the workspace owner to turn on \"Image generation\" for a model connection in Settings.",
   "出图要用一条能出图的模型连接：在「设置 → 模型连接」里打开某条连接的「图像生成」，填上出图模型。": "Image generation needs a model connection that can generate images: in Settings → Model connections, turn on \"Image generation\" for a connection and fill in the image model.",
   "选中的元素里没有能直接换的图片（比如用背景图做的图），这里换不了；选中里面的图片再试。": "The selected element has no image that can be replaced directly (e.g. a background image). Select the image inside it and try again.",
+  "出图的用量没记上，这一轮不交图，请重试": "Image usage couldn't be recorded, so no images were delivered this round. Please try again",
 };
 export default dict;

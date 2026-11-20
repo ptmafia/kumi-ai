@@ -4,7 +4,7 @@
  */
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 // 托管 Key 先不配（平台托管出图的用例里再配）
-for (const k of Object.keys(process.env)) if (k.startsWith("KUMI_MODEL_KEY_") || k === "KUMI_IMAGE_MODEL") delete process.env[k];
+for (const k of Object.keys(process.env)) if (k.startsWith("KUMI_MODEL_KEY_") || k === "KUMI_IMAGE_MODEL" || k === "KUMI_IMAGE_PRICE_MICROS") delete process.env[k];
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -58,7 +58,7 @@ function png(w = 16, h = 12): Buffer {
 // ── 假 images 服务（OpenAI 兼容 / OpenRouter 的 POST /images；/legacy 下只有 /images/generations） ──
 type Seen = { path: string; auth: string; body: any };
 let seen: Seen[] = [];
-let mode: "ok" | "error" | "short" | "url" | "slow" = "ok";
+let mode: "ok" | "error" | "short" | "url" | "slow" | "nocost" = "ok";
 let imageSizeOut = { w: 16, h: 12 };
 const fake = createServer((req, res) => {
   const chunks: Buffer[] = [];
@@ -73,7 +73,7 @@ const fake = createServer((req, res) => {
     if (mode === "slow") return void setTimeout(() => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ data: [{ b64_json: png().toString("base64") }] })), 1500);
     const n = mode === "short" ? 1 : Number(body.n) || 1;
     const data = Array.from({ length: n }, () => ({ b64_json: png(imageSizeOut.w, imageSizeOut.h).toString("base64") }));
-    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ data, usage: { input_tokens: 12, output_tokens: 300, cost: 0.04 } }));
+    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ data, usage: mode === "nocost" ? { input_tokens: 12, output_tokens: 300 } : { input_tokens: 12, output_tokens: 300, cost: 0.04 } }));
   });
 });
 await new Promise<void>((r) => fake.listen(0, "127.0.0.1", r));
@@ -404,11 +404,15 @@ test("hosted image generation meters credits and stops at zero", async () => {
     if (cfg && JSON.parse(cfg.config).imageGeneration) await repo(Assets).delete({ id: a.id });
   }
   assert.equal((await app.request("/images/generate")).body.available, false);
-  // 平台配了托管 Key 与出图模型 → 能出图；Key 不出现在界面 / 接口里
+  // 平台配了托管 Key 与出图模型、但没配单价 → 不开放（服务不返回成本时会变成免费）
+  const { _setUpstreamBaseUrlForTests } = await import("../server/billing/kumi-catalog.ts");
+  const { _setImageMeterForTests } = await import("../server/engine/images-gen.ts");
   process.env.KUMI_MODEL_KEY_OPENROUTER = "or-hosted-key-123456";
   process.env.KUMI_IMAGE_MODEL = "hosted/image-1";
-  process.env.OPENROUTER_BASE_URL = fakeBase + "/v1";
+  _setUpstreamBaseUrlForTests("openrouter", fakeBase + "/v1");
   try {
+    assert.equal((await app.request("/images/generate")).body.available, false);
+    process.env.KUMI_IMAGE_PRICE_MICROS = "30000";
     assert.equal((await app.request("/images/generate")).body.available, true);
     seen = [];
     const { task } = await generate({ prompt: "托管出图", count: 2, aspect: "1:1" });
@@ -419,8 +423,27 @@ test("hosted image generation meters credits and stops at zero", async () => {
     const ev = (await repo(UsageEvents).find({ where: { source: "image_gen", model: "hosted/image-1" } }))[0]!;
     assert.equal(Number(ev.managed), 1);
     assert.equal(ev.providerId, null);
-    assert.equal(Number(ev.costMicros), 40000);
+    assert.equal(Number(ev.costMicros), 60000, "取 max(服务成本 40000, 2 张 × 30000)");
     assert.ok(Number(ev.credits) > 0, "按成本换算积分");
+    assert.ok(ev.meterKey?.startsWith("image_gen:"), "带计量幂等键");
+    // 服务不返回成本：按张数 × 单价计，照样扣积分
+    mode = "nocost";
+    const nc = await generate({ prompt: "不报成本", count: 1, aspect: "1:1" });
+    mode = "ok";
+    assert.equal(nc.task.status, "done");
+    const ev2 = (await repo(UsageEvents).find({ where: { source: "image_gen", model: "hosted/image-1" }, order: { at: "DESC" } }))[0]!;
+    assert.equal(Number(ev2.costMicros), 30000);
+    assert.ok(Number(ev2.credits) > 0);
+    // 托管时计量写不进去：这一轮失败、不交图（不入库）
+    _setImageMeterForTests(async () => {
+      throw new Error("db down");
+    });
+    const filesBefore = await repo(Assets).countBy({ kind: "file" });
+    const mf = await generate({ prompt: "计量失败", count: 1, aspect: "1:1" });
+    _setImageMeterForTests(null);
+    assert.equal(mf.task.status, "failed");
+    assert.match(mf.task.error, /用量没记上/);
+    assert.equal(await repo(Assets).countBy({ kind: "file" }), filesBefore, "没有交图");
     // 积分用完（免费版、余额 0）：发起就 402
     const sub = await findRow("billing_subscriptions", { workspaceId: app.workspace });
     if (sub) await updateRows("billing_subscriptions", { workspaceId: app.workspace }, { plan: "free", interval: "none" });
@@ -438,6 +461,8 @@ test("hosted image generation meters credits and stops at zero", async () => {
   } finally {
     delete process.env.KUMI_MODEL_KEY_OPENROUTER;
     delete process.env.KUMI_IMAGE_MODEL;
-    delete process.env.OPENROUTER_BASE_URL;
+    delete process.env.KUMI_IMAGE_PRICE_MICROS;
+    _setUpstreamBaseUrlForTests("openrouter", undefined);
+    _setImageMeterForTests(null);
   }
 });

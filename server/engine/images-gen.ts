@@ -63,12 +63,21 @@ export async function connectionOf(p: Resource): Promise<ImageGenConnection | nu
   return { provider: p, managed: false, model: String(d.imageModel).trim(), baseUrl: baseUrl.replace(/\/+$/, ""), openRouter };
 }
 
-/** 平台托管的出图（KUMI_MODEL_KEY_OPENROUTER + KUMI_IMAGE_MODEL 都配了才有）；Key 只在发请求时现取 */
-export function hostedImageConnection(): ImageGenConnection | null {
+/** 托管出图的每张单价（微美元，KUMI_IMAGE_PRICE_MICROS）：计量取 max(服务返回的成本, 张数 × 单价)；没配 / 不是正数时 null */
+export function hostedImagePriceMicros(): number | null {
+  const v = Number(process.env.KUMI_IMAGE_PRICE_MICROS);
+  return Number.isFinite(v) && v > 0 ? Math.ceil(v) : null;
+}
+
+/**
+ * 平台托管的出图：KUMI_MODEL_KEY_OPENROUTER、KUMI_IMAGE_MODEL、KUMI_IMAGE_PRICE_MICROS 都配了才有
+ * （没有单价就不开放——服务不返回成本时会变成免费）；Key 只在发请求时经 kumi-catalog 现取
+ */
+export async function hostedImageConnection(): Promise<ImageGenConnection | null> {
   const model = String(process.env.KUMI_IMAGE_MODEL ?? "").trim();
-  if (!model || !String(process.env.KUMI_MODEL_KEY_OPENROUTER ?? "").trim()) return null;
-  const baseUrl = String(process.env.OPENROUTER_BASE_URL || DEFAULT_BASE.openrouter).trim().replace(/\/+$/, "");
-  return { provider: null, managed: true, model, baseUrl, openRouter: true };
+  const { hostedImageKey, hostedImageBaseUrl } = await import("../billing/kumi-catalog.ts");
+  if (!model || !hostedImageKey() || hostedImagePriceMicros() === null) return null;
+  return { provider: null, managed: true, model, baseUrl: hostedImageBaseUrl().replace(/\/+$/, ""), openRouter: true };
 }
 
 /**
@@ -76,7 +85,7 @@ export function hostedImageConnection(): ImageGenConnection | null {
  * 工作空间默认模型优先，其次 Kumi 助手的，再其次最早建的。都没有时用平台托管的（配了的话）
  */
 export async function imageGenConnection(ctx: Context): Promise<ImageGenConnection | null> {
-  return (await ownImageConnection(ctx)) ?? hostedImageConnection();
+  return (await ownImageConnection(ctx)) ?? (await hostedImageConnection());
 }
 
 async function ownImageConnection(ctx: Context): Promise<ImageGenConnection | null> {
@@ -236,6 +245,13 @@ const underSignal = <T,>(p: Promise<T>, signal: AbortSignal): Promise<T> =>
         p.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
       });
 
+/** 测试替身：换掉计量这一步（null 恢复；托管时计量失败不交图的测试用） */
+type MeterFn = (typeof import("../billing/meter.ts"))["meterModelUsage"];
+let meterDouble: MeterFn | null = null;
+export function _setImageMeterForTests(fn: MeterFn | null): void {
+  meterDouble = fn;
+}
+
 /** 测试替身：换掉「调服务」这一步（null 恢复）——默认走真实 HTTP（测试里多半起一个假的 images 服务） */
 let callDouble: typeof callImages | null = null;
 export function _setImagesCallForTests(fn: typeof callImages | null): void {
@@ -246,7 +262,11 @@ export function _setImagesCallForTests(fn: typeof callImages | null): void {
  * 出图：校验 → 读参考图 / 商品图 → 积分闸 → 调服务 → 计量 → 逐张入库（onImage）。返回存好的图（可能少于 count：服务少给了）。
  * 没有能出图的连接抛 ImageGenError(image_gen_unavailable)；参考图 / 商品图读不了抛对应的 code；服务出错抛 image_gen_failed。
  */
-export async function generateImages(ctx: Context, input: GenerateImagesInput, o: { signal?: AbortSignal; sourceRef?: string | null; onImage?: (index: number, image: GeneratedImage) => Promise<void> } = {}): Promise<GeneratedImage[]> {
+export async function generateImages(
+  ctx: Context,
+  input: GenerateImagesInput,
+  o: { signal?: AbortSignal; sourceRef?: string | null; /** 计量幂等键（后台任务：image_gen:<任务>:<第几次尝试>） */ meterKey?: string; onImage?: (index: number, image: GeneratedImage) => Promise<void> } = {},
+): Promise<GeneratedImage[]> {
   const prompt = input.prompt.trim().slice(0, IMAGE_PROMPT_MAX);
   if (!prompt) fail(400, "先写一句想要的画面");
   const count = Math.min(MAX_IMAGE_COUNT, Math.max(1, Math.floor(input.count) || 1));
@@ -287,12 +307,14 @@ export async function generateImages(ctx: Context, input: GenerateImagesInput, o
   // 积分闸：平台托管按 Kumi 模型（暂停 / 逾期 / 积分用完 402）；自带 Key 与 completeOnce 同一个闸
   if (conn.managed) await canStart(ctx, { managed: true });
   else await canStartWithProvider(ctx, conn.provider, conn.model);
-  const apiKey = conn.managed ? String(process.env.KUMI_MODEL_KEY_OPENROUTER ?? "").trim() : await resourceSecret(ctx, conn.provider!.id);
+  const apiKey = conn.managed ? (await import("../billing/kumi-catalog.ts")).hostedImageKey() : await resourceSecret(ctx, conn.provider!.id);
   const r = await (callDouble ?? callImages)(conn, apiKey, { prompt: full, count, aspect: input.aspect, images, style: input.style }, AbortSignal.any([signal, AbortSignal.timeout(IMAGE_GEN_TIMEOUT_MS + 10_000)]));
-  // 计量：服务已经出过图（哪怕少给了）就记一次；记账失败不影响出图结果
+  // 计量：服务已经出过图（哪怕少给了）就记一次。自带 Key：记账失败只记日志（钱是工作空间自己的 Key 付的）；
+  // 平台托管：成本取 max(服务返回的成本, 张数 × 单价)，记账失败这一轮就失败、不交图（不然就是白送）；meterKey 让同一次尝试重放时不重复扣
+  const serviceCost = r.usage.costUsd !== undefined ? r.usage.costUsd * 1_000_000 : undefined;
+  const cost = conn.managed ? Math.max(serviceCost ?? 0, r.images.length * (hostedImagePriceMicros() ?? 0)) : serviceCost;
   try {
-    const { meterModelUsage } = await import("../billing/meter.ts");
-    await meterModelUsage({
+    await (meterDouble ?? (await import("../billing/meter.ts")).meterModelUsage)({
       workspaceId: ctx.workspaceId,
       userId: ctx.userId,
       source: "image_gen",
@@ -302,11 +324,13 @@ export async function generateImages(ctx: Context, input: GenerateImagesInput, o
       // 平台托管：按服务返回的 usage.cost 换算积分（扣减在同一事务里）
       managed: conn.managed,
       usage: { input: r.usage.input, output: r.usage.output, cacheRead: 0, cacheWrite: 0 },
-      ...(r.usage.costUsd !== undefined ? { costMicros: r.usage.costUsd * 1_000_000 } : {}),
+      ...(cost !== undefined ? { costMicros: cost } : {}),
+      ...(o.meterKey ? { meterKey: o.meterKey } : {}),
     });
   } catch (e) {
     const { log } = await import("../log.ts");
-    log.warn("[images] 出图计量失败", { err: e instanceof Error ? e.message : String(e) });
+    log.warn("[images] 出图计量失败", { err: e instanceof Error ? e.message : String(e), managed: conn.managed });
+    if (conn.managed) throw new ImageGenError("image_gen_failed", msg("出图的用量没记上，这一轮不交图，请重试"));
   }
   if (!r.images.length) throw new ImageGenError("image_gen_no_image", msg("出图服务这次没有返回图片，换个说法再试"));
 
@@ -314,6 +338,8 @@ export async function generateImages(ctx: Context, input: GenerateImagesInput, o
   const out: GeneratedImage[] = [];
   const name = `ai-${prompt.replace(/\s+/g, " ").slice(0, 40)}`;
   for (let i = 0; i < r.images.length; i++) {
+    // 到了总时限（或停机）：不再入库，交给调用方写进任务
+    if (signal.aborted) throw signal.reason ?? new Error("aborted");
     let bytes = r.images[i]!;
     if (input.aspect === "og") {
       const { toCover } = await import("../images/convert.ts");

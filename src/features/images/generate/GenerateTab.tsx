@@ -16,7 +16,7 @@ export type GeneratePreset = {
   prompt?: string;
   /** 固定比例（分享图 og = 1200×630）；不给时让用户选 */
   aspect?: ImageAspectInput;
-  /** 生成的图归哪份资产（落地页…），同时登记引用 */
+  /** 在哪份资产里用（落地页…）：只用于权限与计量来源；出的图归发起人，用上时才登记为那份资产的引用 */
   ownerAssetId?: string | null;
   /** 有设计规范时可以用它的品牌色 */
   designSpecId?: string | null;

@@ -37,6 +37,13 @@ export function _setUpstreamBaseUrlForTests(u: Upstream, url: string | undefined
 }
 const upstreamBaseUrl = (u: Upstream) => baseUrlOverride[u] ?? UPSTREAM_BASE_URL[u];
 
+/**
+ * 平台托管出图（server/engine/images-gen.ts，设计 2026-11-19 §6）：与托管分类器同一条例外——Key 只在这里现取 KUMI_MODEL_KEY_OPENROUTER，
+ * 地址同 OpenRouter 上游（测试可经 _setUpstreamBaseUrlForTests 换成假服务）。没配 Key 时空串
+ */
+export const hostedImageKey = (): string => upstreamKey("openrouter");
+export const hostedImageBaseUrl = (): string => upstreamBaseUrl("openrouter");
+
 /** 已配 Key 的上游的模型（目录顺序） */
 export function availableManagedModels(): ManagedModel[] {
   return MANAGED_MODELS.filter((m) => !!upstreamKey(m.upstream));

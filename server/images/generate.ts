@@ -167,6 +167,7 @@ export async function registerImageGenJob(): Promise<void> {
           {
             signal: AbortSignal.any([o.signal, budget]),
             sourceRef: p.input.ownerAssetId ?? task.id,
+            meterKey: `image_gen:${task.id}:${job.attempts}`,
             onImage: async (i, image) => {
               const at = pending[i];
               if (at === undefined) return;

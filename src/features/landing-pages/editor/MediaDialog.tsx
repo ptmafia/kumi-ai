@@ -29,7 +29,7 @@ export function MediaDialog(props: { pageId: string; kind: MediaKind | null; mod
         onClose={onClose}
         onPick={(img) => onPick(img.url)}
         title={kind === "gif" ? t("插入动图") : mode === "replace" ? t("替换图片") : t("插入图片")}
-        // 「生成」页签出的图归这个页面（登记为页面的引用），可用页面的设计规范配色
+        // 「生成」页签：ownerAssetId 只用于权限与计量来源（出的图归发起人，用上时才登记为页面引用）；可用页面的设计规范配色
         generate={{ ownerAssetId: props.pageId, designSpecId: props.designSpecId ?? null }}
       />
     );

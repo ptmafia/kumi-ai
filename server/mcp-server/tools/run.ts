@@ -258,7 +258,7 @@ const askKumi: McpTool = {
     if (c.state?.k === "run") return resumeRun(c, c.state);
     const grantId = c.ctx.mcp!.grantId;
     if ((await activeCount(grantId, c.ctx.workspaceId)) >= LIMITS.runsConcurrent()) fail(429, "这个连接同时最多进行 {n} 个 Kumi 任务：等前面的完成，或用 kumi_cancel_run 停掉一个", { n: LIMITS.runsConcurrent() }, { code: "mcp_rate_limited" });
-    const over = takeRun(grantId);
+    const over = await takeRun(grantId);
     if (over) fail(429, "这个连接每小时最多交给 Kumi {n} 个任务，请稍后再试", { n: over.limit }, { code: "mcp_rate_limited" });
     const agentId = c.ctx.agentScope?.[0] ?? "";
     let sessionId: string;
@@ -273,7 +273,7 @@ const askKumi: McpTool = {
     try {
       runId = (await runWithHarness(runCtx(c.ctx), agentId, sessionId, String(c.args.input))).runId;
     } catch (e) {
-      giveRun(grantId);
+      await giveRun(grantId).catch(() => undefined);
       throw e;
     }
     (active.get(grantId) ?? active.set(grantId, new Set()).get(grantId)!).add(runId);

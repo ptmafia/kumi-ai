@@ -92,7 +92,7 @@ export async function publishPage(ctx: Context, id: string, o: { version?: numbe
   await repo(LandingPageVersions).update({ pageId: row.id, version: v.version }, { published: 1 });
   if (prev.host === "edge" && d.host !== "edge") await takeDown(prev).catch((e) => log.warn("[landing-pages] 旧的边缘站点没能下线", { err: e instanceof Error ? e.message : String(e) }));
   const { forgetHosted } = await import("./hosting.ts");
-  forgetHosted(row.id);
+  await forgetHosted(row.id);
   await (await import("./components.ts")).recomputeUsage(ctx.workspaceId, row.id).catch(() => undefined);
   await afterChange(ctx, row.id, ui);
   return { version: v.version, url: d.url, host: d.host };
@@ -105,7 +105,7 @@ export async function unpublishPage(ctx: Context, id: string, ui: Locale): Promi
   await takeDown({ host: row.host, slug: row.slug });
   await markPublished(ctx, row, { publishedVersion: null, publishedUrl: null });
   const { forgetHosted } = await import("./hosting.ts");
-  forgetHosted(row.id);
+  await forgetHosted(row.id);
   await afterChange(ctx, row.id, ui);
 }
 
@@ -133,7 +133,7 @@ export async function changeAddress(ctx: Context, id: string, slug: string, ui: 
   await setSlug(ctx, row, next, { publishedUrl: d.url, host: d.host });
   await takeDown({ host: row.host, slug: row.slug }).catch((e) => log.warn("[landing-pages] 旧地址没能下线", { err: e instanceof Error ? e.message : String(e) }));
   const { forgetHosted } = await import("./hosting.ts");
-  forgetHosted(row.id);
+  await forgetHosted(row.id);
   await afterChange(ctx, row.id, ui);
 }
 
@@ -154,7 +154,7 @@ export async function takeDownForTrash(ctx: Context, pageId: string): Promise<vo
   await takeDown({ host: row.host, slug: row.slug });
   await repo(LandingPages).update({ id: row.id, workspaceId: ctx.workspaceId }, { publishedVersion: null, publishedUrl: null, updatedAt: now() });
   const { forgetHosted } = await import("./hosting.ts");
-  forgetHosted(row.id);
+  await forgetHosted(row.id);
   try {
     const { writePageObject } = await import("./ontology.ts");
     await writePageObject(ctx.workspaceId, row.id);

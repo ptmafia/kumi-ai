@@ -45,7 +45,7 @@ function writeTool(def: Omit<McpTool, "run" | "scope" | "outputSchema"> & { kind
     outputSchema: WRITE_OUTPUT_SCHEMA,
     async run(c: ToolCall) {
       if (c.state?.k === "confirm") return resumeConfirmation(c, c.state);
-      const over = takeWrite(c.ctx.mcp!.grantId);
+      const over = await takeWrite(c.ctx.mcp!.grantId);
       if (over) fail(429, "这个连接每小时最多提交 {n} 个写操作，请稍后再试", { n: over.limit }, { code: "mcp_rate_limited" });
       const planned = await def.kind.plan(writerCtx(c.ctx), c.args, c.lang);
       const { actionId } = await createConfirmation(c, def.name, planned);

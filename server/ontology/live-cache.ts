@@ -4,6 +4,7 @@
 //   键里有调用者：负责人、可见范围、凭据都按调用者算，结果不跨用户复用。
 // - 同查询合并（single-flight）：同一个键正在取时，后来的调用等同一次取数；某个调用方取消只让它自己退出，全部取消才真正中止取数。
 // - 写操作后失效：任何写动作（集成的 effect: write，包括本体动作）调用前后都清掉这个工作空间的缓存，并让正在取的结果不再写入缓存。
+//   多节点：经跨节点失效通道（server/cluster/invalidate.ts，通道 live）让所有节点一起清；本节点同步清，时序与单节点一样。
 // - 按平台限流：同一工作空间对同一个集成同时在途的调用不超过 livePlatformConcurrency()（默认 6）；平台限流（429 / Meta 限流码）后
 //   这个集成进入退避（1、2、4、8 秒），其余调用等退避结束再发，成功一次后清零。推测 / 预取最多占一半名额、排队时排在正常取数后面。
 // - 取数的来源（边想边取，feat/ux-prefetch，server/engine/prefetch.ts）：user = 工具 / 接口的正常取数；speculative = 模型还在想时按这句话
@@ -14,6 +15,7 @@
 import { createHash } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { LiveProgressSink } from "./live-progress.ts";
+import { invalidate, onInvalidate } from "../cluster/invalidate.ts";
 
 export type LiveOriginKind = "user" | "speculative" | "prefetch";
 /** 这次取数是谁发起的：runId 是发起它的运行（正常取数是工具调用所在的运行；接口、后台任务没有） */
@@ -150,12 +152,19 @@ export function cachePut(ws: string, key: string, value: unknown, o: { at: numbe
   while (store.size > MAX_ENTRIES || storedRows > LIVE_CACHE_MAX_ROWS) drop(store.keys().next().value!);
 }
 
-/** 写操作前后：清掉这个工作空间的缓存与正在合并的取数（之后的调用重新取），正在取的结果不再写入缓存 */
+/** 本节点清掉一个工作空间（null = 全部工作空间：失效通道断过线时）的缓存与正在合并的取数，正在取的结果不再写入缓存 */
+function invalidateLocal(ws: string | null): void {
+  const all = new Set<string>(ws === null ? [...generation.keys(), ...[...store.values()].map((e) => e.ws), ...[...inflight.values()].map((f) => f.ws), ...[...calls.values()].map((c) => c.ws)] : [ws]);
+  for (const w of all) generation.set(w, liveGeneration(w) + 1);
+  for (const [k, e] of [...store]) if (all.has(e.ws)) drop(k);
+  for (const [k, f] of inflight) if (all.has(f.ws)) inflight.delete(k);
+  for (const [k, c] of calls) if (all.has(c.ws)) calls.delete(k);
+}
+onInvalidate("live", invalidateLocal);
+
+/** 写操作前后：清掉这个工作空间的缓存与正在合并的取数（之后的调用重新取），正在取的结果不再写入缓存；别的节点经失效通道一起清 */
 export function invalidateLiveCache(ws: string): void {
-  generation.set(ws, liveGeneration(ws) + 1);
-  for (const [k, e] of [...store]) if (e.ws === ws) drop(k);
-  for (const [k, f] of inflight) if (f.ws === ws) inflight.delete(k);
-  for (const [k, c] of calls) if (c.ws === ws) calls.delete(k);
+  void invalidate("live", ws);
 }
 
 /** 全部清掉（测试、基准用） */

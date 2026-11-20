@@ -233,6 +233,8 @@ export type OntoSuppressionRow = { id: string; workspaceId: string; namespace: s
  * 本体 P1（迁移 1758000040000-OntologyP1，计划 docs/superpowers/plans/2026-10-11-ontology-p1.md §A.9）。JSON 列都是文本。
  * scheduled_jobs 是通用定时任务（server/engine/scheduler.ts），status：idle / running。
  */
+/** 跨节点共享的限流窗口（迁移 1758000081000，server/cluster/ratelimit.ts）：n = 窗口内次数，resetAt = 窗口结束（毫秒） */
+export type RateWindowRow = { id: string; n: number; resetAt: number };
 export type ScheduledJobRow = { id: string; workspaceId: string; kind: string; key: string; nextRunAt: number; status: string; instanceId: string | null; heartbeatAt: number | null; attempts: number; lastRunAt: number | null; lastError: string | null; payload: string };
 export type OntoOwnerRow = { id: string; workspaceId: string; ontologyId: string; objectId: string; userId: string; by: string; at: number };
 /** when / then / limits / pausedReason / followers / muted / snoozes 是 JSON（shared/ontology/rules.ts）；status：active / paused / snoozed / expired */
@@ -397,7 +399,7 @@ export type DecisionReceiptRow = { id: string; workspaceId: string; userId: stri
  * 表单 / 落地页的资产行在 assets（明细为 null），业务数据在下面这些表；id 与资产 id 相同。毫秒列 bigint，JSON 列 text。
  * forms.code、landing_pages.slug 全局唯一（公开地址）；landing_page_stats.key 没有埋点名时为 ''（唯一键不放 NULL）。
  */
-export type FormRow = { id: string; workspaceId: string; /** 草稿 JSON 在对象存储里（server/blobs/store.ts） */ draftSha: string; draftSize: number; draftRev: number; code: string; status: string; publishedVersion: number | null; settings: string; submitKeyHash: string | null; previewToken: string | null; updatedAt: number };
+export type FormRow = { id: string; workspaceId: string; /** 草稿 JSON 在对象存储里（server/blobs/store.ts） */ draftSha: string; draftSize: number; draftRev: number; code: string; status: string; publishedVersion: number | null; settings: string; submitKeyHash: string | null; previewToken: string | null; updatedAt: number; /** 答卷补写进本体的进度 JSON { sig, after, at }（迁移 1758000081000，server/forms/ontology.ts） */ ontoSweep?: string | null };
 export type FormVersionRow = { formId: string; version: number; workspaceId: string; /** 定义 JSON 在对象存储里 */ defSha: string; defSize: number; publishedBy: string; publishedAt: number; note: string | null };
 export type FormResponseRow = { id: string; formId: string; workspaceId: string; version: number; answers: string; locale: string; status: string; endingId: string | null; durationMs: number; source: string; clientId: string; meta: string; objectId: string | null; createdAt: number; updatedAt: number; /** 已走完几步（完成 = 步数；迁移 1758000080100） */ step: number; /** 设备大类 desktop / mobile / tablet / unknown */ device: string };
 /**
@@ -609,6 +611,7 @@ export let SessionDigests: EntitySchema<SessionDigestRow>;
 export let HomeToday: EntitySchema<HomeTodayRow>;
 export let DecisionReceipts: EntitySchema<DecisionReceiptRow>;
 export let Forms: EntitySchema<FormRow>;
+export let RateWindows: EntitySchema<RateWindowRow>;
 export let FormVersions: EntitySchema<FormVersionRow>;
 export let FormResponses: EntitySchema<FormResponseRow>;
 export let FormReports: EntitySchema<FormReportRow>;
@@ -2259,6 +2262,17 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     ],
   });
 
+  // 跨节点共享的限流窗口（迁移 1758000081000-ClusterState）
+  RateWindows = new EntitySchema<RateWindowRow>({
+    name: "rate_windows",
+    columns: {
+      id: key({ primary: true }),
+      n: int({ nullable: false, default: 0 }),
+      resetAt: ms({ nullable: false }),
+    },
+    indices: [{ name: "idx_rate_windows_reset", columns: ["resetAt"] }],
+  });
+
   // Kumi 官方模块（迁移 1758000080000-OfficialModules）
   Forms = new EntitySchema<FormRow>({
     name: "forms",
@@ -2275,6 +2289,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       submitKeyHash: text({ nullable: true }),
       previewToken: key({ nullable: true, length: 64 }),
       updatedAt: ms({ nullable: false }),
+      ontoSweep: text({ nullable: true }),
     },
     indices: [
       { name: "uq_forms_code", columns: ["code"], unique: true },
@@ -2824,5 +2839,5 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     ScheduledJobs, OntoOwners, OntoRules, OntoRuleStates, OntoRuleRuns, OntoGaps, OntoAliases, Automations, AutomationRuns,
     Forms, FormVersions, FormResponses, FormReports, FormShopifySync, LandingPages, LandingPageVersions, LandingPageStats, ModuleMedia, ModuleRevisions, LpComponents, LandingPageComponents, Plans, PlanVersions, AssetDesignSpecs,
     OAuthClients, OAuthRequests, OAuthCodes, OAuthGrants, OAuthTokens, McpConfirmations,
-    BillingSubscriptions, CreditBalances, CreditGrants, CreditLedger, UsageEvents, ModelPrices, BillingInvoices, TrialClaims, BillingCatalog];
+    BillingSubscriptions, CreditBalances, CreditGrants, CreditLedger, UsageEvents, ModelPrices, BillingInvoices, TrialClaims, BillingCatalog, RateWindows];
 }

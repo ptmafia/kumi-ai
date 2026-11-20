@@ -160,3 +160,27 @@ export async function toWebp(bytes: Uint8Array, mime: string): Promise<Converted
     return keep;
   }
 }
+
+/**
+ * 服务端转 WebP，放在 worker 角色上做（server/cluster/heavy.ts）：本节点有 worker 角色（默认 all）时就地转，和 toWebp 完全一样；
+ * 否则原图先存进对象存储，交给 worker 节点转，结果从对象存储取回。
+ */
+export async function convertForStore(workspaceId: string, bytes: Uint8Array, mime: string): Promise<Converted> {
+  const { heavyHere, runHeavy } = await import("../cluster/heavy.ts");
+  if (heavyHere() || (mime !== "image/png" && mime !== "image/jpeg")) return toWebp(bytes, mime);
+  const { putBlob, getBlob } = await import("../blobs/store.ts");
+  const src = await putBlob(workspaceId, bytes);
+  const r = await runHeavy<WebpWireOut>("image_webp", workspaceId, { sha: src.sha, mime } satisfies WebpWireIn);
+  return { bytes: r.converted ? new Uint8Array(await getBlob(workspaceId, r.sha)) : bytes, mime: r.mime, width: r.width, height: r.height, converted: r.converted };
+}
+
+type WebpWireIn = { sha: string; mime: string };
+type WebpWireOut = { sha: string; mime: string; width: number; height: number; converted: boolean };
+
+/** worker 节点上的转换（server/cluster/heavy.ts 的 image_webp）：原图与结果都经对象存储 */
+export async function toWebpWire(workspaceId: string, i: WebpWireIn): Promise<WebpWireOut> {
+  const { putBlob, getBlob } = await import("../blobs/store.ts");
+  const r = await toWebp(new Uint8Array(await getBlob(workspaceId, i.sha)), i.mime);
+  const sha = r.converted ? (await putBlob(workspaceId, r.bytes)).sha : i.sha;
+  return { sha, mime: r.mime, width: r.width, height: r.height, converted: r.converted };
+}

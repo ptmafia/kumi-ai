@@ -98,6 +98,8 @@ export async function heartbeatOnce(): Promise<void> {
  * 多个活实例同时回收也安全——落定用条件更新。本实例自己的心跳在最近一个过期窗口内失败过就先不回收。
  */
 export async function reclaimStaleRuns(): Promise<{ reclaimed: number; resumed?: number }> {
+  // 按角色部署：只有 worker 节点接管 / 回收运行（没有 worker 角色的节点不跑 Agent，server/cluster/roles.ts）
+  if (!(await import("../cluster/roles.ts")).hasRole("worker")) return { reclaimed: 0 };
   if (lastHeartbeatFailAt && now() - lastHeartbeatFailAt < INSTANCE_STALE_MS) return { reclaimed: 0 };
   const staleBefore = now() - INSTANCE_STALE_MS;
   const rows = (

@@ -59,9 +59,22 @@ export async function compileSource(source: string, deps: ComponentDeps): Promis
   }
 }
 
-/** 按 ctx 的可见性取好引用的组件，再编译 */
+/**
+ * 按 ctx 的可见性取好引用的组件，再编译。编译吃 CPU（jsdom + 样式编译）：本节点有 worker 角色（默认 all）时就地编译，
+ * 否则交给 worker 节点（server/cluster/heavy.ts，入参是源与取好的组件，结果与就地编译相同）。
+ */
 export async function compileFor(ctx: Context, source: string): Promise<CompiledSource> {
-  return compileSource(source, await componentDeps(ctx, source));
+  const deps = await componentDeps(ctx, source);
+  const { heavyHere, runHeavy } = await import("../cluster/heavy.ts");
+  if (heavyHere()) return compileSource(source, deps);
+  return runHeavy<CompiledSource>("lp_compile", ctx.workspaceId, { source, deps: { catalog: deps.catalog, missing: deps.missing, forms: [...deps.forms] } } satisfies CompileWire);
+}
+
+type CompileWire = { source: string; deps: { catalog: ComponentDeps["catalog"]; missing: string[]; forms: [string, string | null][] } };
+
+/** worker 节点上的编译（server/cluster/heavy.ts 的 lp_compile） */
+export async function compileWire(i: CompileWire): Promise<CompiledSource> {
+  return compileSource(i.source, { catalog: i.deps.catalog, missing: i.deps.missing, forms: new Map(i.deps.forms) });
 }
 
 /** 这份页面登记引用的图片 sha（module_media） */

@@ -12,7 +12,6 @@ import { getBlobText } from "../blobs/store.ts";
 import { createHash } from "node:crypto";
 import { repo } from "../db/data-source.ts";
 import { Assets, FormResponses, Forms, FormVersions, OntoObjects, type FormResponseRow } from "../db/entities.ts";
-import { ExpiringMap } from "../rate-window.ts";
 import type { Context } from "../store";
 import { msg, translate, type Locale as UiLocale } from "../../shared/i18n/index.ts";
 import type { ObjectTypeDef, OntologyDef, PropertyDef } from "../../shared/ontology/types.ts";
@@ -297,10 +296,21 @@ export async function writeResponseObjects(workspaceId: string, responseId: stri
 }
 
 /**
- * 补写进度（进程内）：每份表单记「上次按哪种可写类型组合扫完了全部答卷」。组合变了（某个类型刚发布、开关刚打开）就不看 objectId 从头扫一轮，
- * 每次最多 limit 份、按答卷 id 续扫；扫完之后只补 objectId 为空的。多实例时各扫各的一轮（写入幂等）
+ * 补写进度（记在 forms.ontoSweep，所有节点共用；原来在进程内，各节点各扫一遍）：每份表单记「上次按哪种可写类型组合扫完了全部答卷」。
+ * 组合变了（某个类型刚发布、开关刚打开）或超过一天就不看 objectId 从头扫一轮，每次最多 limit 份、按答卷 id 续扫；扫完之后只补 objectId 为空的。写入幂等
  */
-const sweeps = new ExpiringMap<{ sig: string; after: string | null; until: number }>((v) => v.until);
+type Sweep = { sig: string; after: string | null; at: number };
+const SWEEP_TTL_MS = 86_400_000;
+
+async function sweepOf(workspaceId: string, formId: string): Promise<Sweep | null> {
+  const row = await repo(Forms).findOne({ where: { id: formId, workspaceId }, select: { id: true, ontoSweep: true } });
+  try {
+    const v = row?.ontoSweep ? (JSON.parse(row.ontoSweep) as Sweep) : null;
+    return v && typeof v.sig === "string" && Date.now() - Number(v.at) < SWEEP_TTL_MS ? v : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * 补写：这份表单还没写进本体的完整答卷，最多 limit 份。一份失败只记日志，不挡后面的。返回写了几份。
@@ -310,8 +320,7 @@ export async function backfillFormObjects(workspaceId: string, formId: string, l
   const env = await writeEnv(workspaceId, formId);
   if (!env) return 0;
   const sig = `${env.rType ? "r" : ""}${env.lType ? "l" : ""}`;
-  const key = `${workspaceId}\n${formId}`;
-  const prev = sweeps.get(key);
+  const prev = await sweepOf(workspaceId, formId);
   const full = !prev || prev.sig !== sig || prev.after !== null;
   const qb = repo(FormResponses).createQueryBuilder("r").where(`r."workspaceId" = :ws AND r."formId" = :f AND r.status = :st`, { ws: workspaceId, f: formId, st: "complete" });
   if (!full) qb.andWhere(`r."objectId" IS NULL`);
@@ -324,13 +333,16 @@ export async function backfillFormObjects(workspaceId: string, formId: string, l
     } catch (e) {
       console.warn(`[forms] 答卷 ${r.id} 写进本体失败：` + (e instanceof Error ? e.message : String(e)));
     }
-  if (full) sweeps.set(key, { sig, after: rows.length === limit ? rows[rows.length - 1]!.id : null, until: Date.now() + 86_400_000 });
+  if (full) {
+    const next: Sweep = { sig, after: rows.length === limit ? rows[rows.length - 1]!.id : null, at: Date.now() };
+    await repo(Forms).update({ id: formId, workspaceId }, { ontoSweep: JSON.stringify(next) });
+  }
   return n;
 }
 
 /** 测试用：忘掉补写进度 */
-export function resetFormBackfill(): void {
-  sweeps.clear();
+export async function resetFormBackfill(): Promise<void> {
+  await repo(Forms).createQueryBuilder().update().set({ ontoSweep: null }).execute();
 }
 
 /** 删答卷时一并删掉它写出的「表单答卷」对象（对象 id 由答卷 id 定；类型不在或不是原生的就不动） */

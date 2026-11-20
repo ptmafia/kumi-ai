@@ -98,6 +98,7 @@ import {
   type RunLane,
 } from "./concurrency";
 import { assertAcceptingRuns, isDraining } from "../lifecycle";
+import { hasRole } from "../cluster/roles.ts";
 import { announceQueued, assertQueueRoom, forgetQueued, limitReached, pumpRunQueueSoon, queuedCount, queuePosition, QUEUE_LOST, QUEUE_MEMBER_GONE, QUEUE_SESSION_GONE, QUEUED_STATUS, type QueuedPayload } from "./run-queue";
 import { inc } from "../metrics";
 import { runMeterFor } from "../billing/meter.ts";
@@ -628,7 +629,10 @@ async function startRun(
     await persistFiles();
     return enqueueRun(ctx, senderCtx, sessionId, agent, request, mainAgentId);
   };
-  // 排队（server/engine/run-queue.ts）：名额满了，或这个工作空间已经有人在排队（先来先开始，新消息不插队）
+  // 排队（server/engine/run-queue.ts）：名额满了，或这个工作空间已经有人在排队（先来先开始，新消息不插队）。
+  // 本节点不跑 Agent（按角色部署时没有 worker 角色，server/cluster/roles.ts）：一律排进队列，由 worker 节点认领开始（事件流照常按库里的事件跟随）
+  const runsHere = hasRole("worker");
+  if (!runsHere) return queueUp();
   if (opts.queue && (limitReached(ctx.workspaceId) || (await queuedCount(ctx.workspaceId)) > 0)) return queueUp();
   // ↓ 从并发检查到预留槽位必须在同一个同步区间内完成（spec §6.3 第三类）：上限是
   // 纯内存聚合判断（harnessRuns.size），数据库约束表达不了。下面的建行事务是让出

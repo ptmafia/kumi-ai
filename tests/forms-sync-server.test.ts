@@ -102,7 +102,7 @@ async function newForm(def: FormDef, name = "同步测试"): Promise<{ id: strin
 }
 
 async function submit(code: string, body: Record<string, unknown>) {
-  resetFormRateLimits();
+  await resetFormRateLimits();
   const r = await fetch(`${app.base}/api/public/forms/${code}/responses`, { method: "POST", headers: { "content-type": "application/json", origin: app.base }, body: JSON.stringify(body) });
   return { status: r.status, body: (await r.json().catch(() => null)) as any };
 }

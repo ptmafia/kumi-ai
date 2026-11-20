@@ -10,7 +10,7 @@
  * - 只靠不可猜的 10 位公开码定位表单（先过 PUBLIC_CODE_RE：没发布过的表单库里存的是占位码）；只读已发布版本，只写这份表单的答卷。
  * - 来源：浏览器请求（带 Origin）要是 Kumi 自己的页面、或在表单的来源白名单里（白名单为空 = 任何网站都行，回 `*`）；
  *   CORS 回显只给放行的来源，永不 Allow-Credentials。没有 Origin 的是接口调用，要 x-submit-key（只存哈希）。
- * - 限流：按 IP + 表单（进程内存，ExpiringMap）；正文 ≤ 256KB；答案按定义清洗、超长报错、不在跳转路径上的丢弃。
+ * - 限流：按 IP + 表单（跨节点共享的数据库计数，server/cluster/ratelimit.ts）；正文 ≤ 256KB；答案按定义清洗、超长报错、不在跳转路径上的丢弃。
  * - 分步提交：同一个答卷 id 覆盖更新（只更新未完成的）；完成后再交同一个 id 回 already_submitted（客户端按成功处理）。
  * - 完整答卷进本体（server/forms/ontology.ts）：失败只记日志，答卷照样保存。
  */
@@ -22,7 +22,7 @@ import { readStoredBytes } from "../engine/assets.ts";
 import { IMAGE_EXT, IMAGE_FILE_RE, imageRefsIn, rewriteImagesForPublish } from "../../shared/images.ts";
 import { ApiError, fail, now, transaction, type Context } from "../store";
 import { clientIp } from "../auth.ts";
-import { ExpiringMap } from "../rate-window.ts";
+import { rateLimit, _resetRateLimitsForTests } from "../cluster/ratelimit.ts";
 import { publicBaseUrl } from "../oauth.ts";
 import { requestLocale } from "../locale.ts";
 import { pageThemeCss } from "../page-tokens.ts";
@@ -316,18 +316,9 @@ function sendError(req: IncomingMessage, res: ServerResponse, e: unknown, cors: 
  * 每个请求过一个宽松的「每 IP 每分钟请求数」。阈值照 survey-form。
  */
 const LIMITS = { requestsPerIpMinute: 600, submitsPerIpMinute: 60, submitsPerFormMinute: 1200, partialsPerIpDay: 500 } as const;
-const windows = new ExpiringMap<{ n: number; until: number }>((v) => v.until);
-
-function hit(key: string, windowMs: number, limit: number): boolean {
-  const t = Date.now();
-  const w = windows.get(key);
-  if (!w) {
-    windows.set(key, { n: 1, until: t + windowMs });
-    return true;
-  }
-  if (w.n >= limit) return false;
-  w.n++;
-  return true;
+// 计数在数据库里（server/cluster/ratelimit.ts）：多个节点合计受同一个上限约束
+async function hit(key: string, windowMs: number, limit: number): Promise<boolean> {
+  return (await rateLimit(`form:${key}`, limit, windowMs)).ok;
 }
 
 const rateLimited = (): never => {
@@ -336,8 +327,8 @@ const rateLimited = (): never => {
 };
 
 /** 测试用：清空限流计数 */
-export function resetFormRateLimits(): void {
-  windows.clear();
+export async function resetFormRateLimits(): Promise<void> {
+  await _resetRateLimitsForTests("form:");
 }
 
 // ── 提交 ───────────────────────────────────────────────────────────────
@@ -447,7 +438,7 @@ const closedError = (r: ClosedReason): never => {
 type Stored = { id: string; complete: boolean; answers: Answers; locale: string; meta: Record<string, string> };
 
 /** 校验并入库一份答卷；返回答卷 id。语义照 survey-form processSubmission：路径以服务端按跳转规则推算的为准 */
-async function storeSubmission(req: Pick<IncomingMessage, "headers">, loaded: Loaded, body: Partial<SubmitBody>, browser: boolean, limit: (isNew: boolean, complete: boolean) => void, dryRun = false): Promise<Stored> {
+async function storeSubmission(req: Pick<IncomingMessage, "headers">, loaded: Loaded, body: Partial<SubmitBody>, browser: boolean, limit: (isNew: boolean, complete: boolean) => void | Promise<void>, dryRun = false): Promise<Stored> {
   const { row, def } = loaded;
   if (body.complete !== undefined && typeof body.complete !== "boolean") fail(400, "请求体必须是 JSON 对象", undefined, { code: "invalid_body" });
   const complete = body.complete !== false;
@@ -500,7 +491,7 @@ async function storeSubmission(req: Pick<IncomingMessage, "headers">, loaded: Lo
     device: deviceOf(req.headers["user-agent"]),
   };
 
-  limit(!existing, complete);
+  await limit(!existing, complete);
   const max = def.settings.maxResponses;
   // 测试答卷（发布面「发送测试答卷」）：走完同样的校验与收满检查，不入库
   if (dryRun) {
@@ -598,7 +589,7 @@ export async function handleSubmit(req: IncomingMessage, res: ServerResponse, co
     // 每 IP 每分钟请求数按「IP + 表单码」先挡，再查库（不然被刷时每个请求都要查表单、算收满）；预检单独计数。
     // 这时还不知道表单允许哪些来源：429 回显 Origin，浏览器读得到「太频繁」（回应里没有表单的任何信息）
     const ip = clientIp(req);
-    if (!hit(`${req.method === "OPTIONS" ? "pre" : "req"}:${code}:${ip}`, 60_000, LIMITS.requestsPerIpMinute)) {
+    if (!(await hit(`${req.method === "OPTIONS" ? "pre" : "req"}:${code}:${ip}`, 60_000, LIMITS.requestsPerIpMinute))) {
       const origin = typeof req.headers.origin === "string" ? req.headers.origin : "";
       if (origin) cors = { "Access-Control-Allow-Origin": origin, Vary: "Origin" };
       rateLimited();
@@ -620,10 +611,10 @@ export async function handleSubmit(req: IncomingMessage, res: ServerResponse, co
     const formId = loaded!.row.id;
     const body = await readBody(req);
     if (!body || typeof body !== "object" || Array.isArray(body)) fail(400, "请求体必须是 JSON 对象", undefined, { code: "invalid_body" });
-    const r = await storeSubmission(req, loaded!, body as Partial<SubmitBody>, o.browser, (isNew, complete) => {
+    const r = await storeSubmission(req, loaded!, body as Partial<SubmitBody>, o.browser, async (isNew, complete) => {
       if (!isNew && !complete) return;
-      if (!hit(`sub:${formId}:${ip}`, 60_000, LIMITS.submitsPerIpMinute) || !hit(`subform:${formId}`, 60_000, LIMITS.submitsPerFormMinute)) rateLimited();
-      if (isNew && !complete && !hit(`partial:${formId}:${ip}`, 86_400_000, LIMITS.partialsPerIpDay)) rateLimited();
+      if (!(await hit(`sub:${formId}:${ip}`, 60_000, LIMITS.submitsPerIpMinute)) || !(await hit(`subform:${formId}`, 60_000, LIMITS.submitsPerFormMinute))) rateLimited();
+      if (isNew && !complete && !(await hit(`partial:${formId}:${ip}`, 86_400_000, LIMITS.partialsPerIpDay))) rateLimited();
     });
     if (r.complete) {
       await toOntology(loaded!.row.workspaceId, r.id);

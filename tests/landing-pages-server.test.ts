@@ -160,7 +160,7 @@ test("stale draft save 409", async () => {
 });
 
 test("publish to kumi hosting serves page and images", async () => {
-  resetBeaconRateLimits();
+  await resetBeaconRateLimits();
   const p = await newPage("托管页");
   const img = await uploadPng(p.id);
   // 存成图片资产（上传的不在服务端转格式），地址与页面无关、登录可见
@@ -239,7 +239,7 @@ test("publish blocked by issues", async () => {
 });
 
 test("beacon aggregates by day", async () => {
-  resetBeaconRateLimits();
+  await resetBeaconRateLimits();
   const p = await newPage("信标");
   await withContent(p);
   assert.equal((await app.request(`/landing-pages/${p.id}/publish`, "POST", {})).status, 200);
@@ -420,7 +420,7 @@ test("svg uploads are rejected and media is served by stored type", async () => 
 });
 
 test("hosting serves stored output; trash takes the page down; beacon guards", async () => {
-  resetBeaconRateLimits();
+  await resetBeaconRateLimits();
   const p = await newPage("回收站");
   await withContent(p);
   assert.equal((await app.request(`/landing-pages/${p.id}/publish`, "POST", {})).status, 200);
@@ -454,13 +454,13 @@ test("hosting serves stored output; trash takes the page down; beacon guards", a
   const del = await app.request(`/assets/${p.id}`, "DELETE");
   assert.ok(del.status === 200 || del.status === 204, del.text);
   assert.equal((await fetch(`${pagesBase}/s/${p.slug}/`)).status, 404);
-  resetBeaconRateLimits();
+  await resetBeaconRateLimits();
   assert.equal((await post('{"kind":"view"}')).status, 404);
   assert.equal((await findRow("landing_pages", { id: p.id })).publishedVersion, null);
 });
 
 test("published page and daily stats land in ontology", async () => {
-  resetBeaconRateLimits();
+  await resetBeaconRateLimits();
   await ensureCore(owner);
   const def0 = { types: [{ name: "store_note", title: "门店备注", description: "备注", kind: "entity", origin: "native", storage: "stored", primaryKey: ["code"], titleProperty: "code", properties: [{ name: "code", title: "编号", type: "identifier", required: true, description: "编号" }] }, { name: "ad_creative", title: "广告创意", description: "广告", kind: "entity", origin: "native", storage: "stored", primaryKey: ["code"], titleProperty: "code", properties: [{ name: "code", title: "编号", type: "identifier", required: true, description: "编号" }, { name: "landing_url", title: "落地页", type: "link", description: "落地页地址" }] }], links: [], constraints: [], guidance: [], measures: [], metrics: [], actions: [] };
   await saveOntologyDraft(owner, "core", { definition: def0 as never, expectedDraftHash: (await getOntology(owner, "core")).data.draftHash });

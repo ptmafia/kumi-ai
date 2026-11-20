@@ -68,11 +68,21 @@ const { handleSandboxProxy } = await import("./engine/ui/proxy");
 // Kumi 作为 MCP 服务端（docs/superpowers/specs/2026-10-16-kumi-mcp-server-design.md）：授权服务与 /mcp 不经 handleApi（那里有 Cookie 鉴权、CSRF、API Key 逻辑）
 const { handleOAuthServer } = await import("./oauth-server/http.ts");
 const { handleMcp, isMcpPath } = await import("./mcp-server/http.ts");
-const { handlePublicModules } = await import("./modules/public-router.ts");
+const { handlePublicModules, isPublicModulePath } = await import("./modules/public-router.ts");
+// 按角色部署（server/cluster/roles.ts，KUMI_ROLES）：public = 匿名公开端（/f/*、/s/*、/api/public/*），web = 其余界面与接口；缺省 all 都挂
+const { hasRole, nodeRoles } = await import("./cluster/roles.ts");
+const serveWeb = hasRole("web");
+const servePublic = hasRole("public");
+const worker = hasRole("worker");
+/** 这个节点不挂这条路由（负载均衡按路径分流配错了）：404，不交给别的处理 */
+function notOnThisNode(req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse): void {
+  res.writeHead(404, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+  res.end(JSON.stringify({ error: translate(requestLocale(req), "找不到这个页面"), code: "not_on_this_node" }));
+}
 const server = createServer((req, res) => {
   void (async () => {
     // 外部 MCP 界面的沙箱代理（Host 是 <h>.<MCP_APPS_SANDBOX_DOMAIN>）：只有一个静态页，不带 Cookie，要能被 Kumi 嵌入
-    if (handleSandboxProxy(req, res)) return;
+    if (serveWeb && handleSandboxProxy(req, res)) return;
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "same-origin");
     // 安全头（安全审查 C5）：不允许别的站点嵌入 Kumi（防点击劫持审批按钮）；https 部署加 HSTS
@@ -88,6 +98,13 @@ const server = createServer((req, res) => {
       res.writeHead(503, { "Content-Type": "application/json; charset=utf-8", "Retry-After": "2" });
       res.end(JSON.stringify({ error: translate(requestLocale(req), "服务正在启动，请稍后重试") }));
       return;
+    }
+    // 角色分流：公开端路径只在有 public 角色的节点上处理，其余只在有 web 角色的节点上处理（缺省 all 两边都有，与原来一致）
+    const isPublic = isPublicModulePath(new URL(req.url || "/", "http://localhost").pathname);
+    if (isPublic ? !servePublic : !serveWeb) return notOnThisNode(req, res);
+    if (isPublic && !serveWeb) {
+      if (await handlePublicModules(req, res, new URL(req.url || "/", "http://localhost"))) return;
+      return notOnThisNode(req, res);
     }
     if (await handleOAuthServer(req, res)) return;
     if (isMcpPath(req.url)) {
@@ -175,11 +192,14 @@ try {
 // （JSONL / db:// 旧提交日志 / messages 表）的会话迁成 durable 条目（幂等，迁过的跳过；旧数据原样保留）。服务就绪后在后台逐个迁、
 // 不等它（性能报告 2026-10-13 §3.5，见下面 markReady 之后）；从这里起还没轮到的会话被访问（启动接管、读详情、发消息）时由读写路径按需先迁
 (await import("./engine/durable/migrate-sessions.ts")).markLegacyMigrationPending();
+// 跨节点的缓存失效通道（server/cluster/invalidate.ts）：pg 上开一条 LISTEN 长连接，别的节点的「某键失效」到这里清本节点的缓存；sqlite 什么都不做
+await (await import("./cluster/invalidate.ts")).startInvalidationListener();
 // 启动接管（恢复批 V1）：上次退出时还在跑的本实例运行（以及心跳过期的失联实例的运行）先拿到会话所有权，
 // 再 resume 接着跑——等审批的确认卡继续有效。接不上的（发起人已不是成员、Key 吊销、会话已删等）→ interrupted、清 activeRun。
 // 见 server/engine/recovery.ts。
+// 只有 worker 节点跑 Agent：没有 worker 角色的节点没有自己的运行，也不接管别人的
 const { settleInterruptedRunsAtStartup } = await import("./engine/recovery");
-const settled = await settleInterruptedRunsAtStartup();
+const settled = worker ? await settleInterruptedRunsAtStartup() : { resumed: 0, interrupted: 0, observing: 0, observed: Promise.resolve({ resumed: 0, interrupted: 0 }) };
 // 实例心跳：本实例在途运行的心跳（多实例部署下别的实例据此判断谁死了）
 const { startInstanceHeartbeat } = await import("./engine/instance");
 startInstanceHeartbeat();
@@ -204,12 +224,13 @@ await (await import("./engine/kumi-migrate")).ensureKumiAgents().catch((e) => lo
 await (await import("./engine/tools-to-skills")).migrateToolsIntoSkills().catch((e) => log.error("工具并进技能失败", { err: e }));
 // 内置技能不落库（server/engine/builtin-skills-cleanup.ts）：删掉旧版装进工作空间、没被人动过的内置技能副本（幂等）
 await (await import("./engine/builtin-skills-cleanup")).cleanupInstalledBuiltinSkills().catch((e) => log.error("清理内置技能旧副本失败", { err: e }));
+// 以下后台循环只在 worker 节点上跑（缺省 all 就是）：
 // 数据保留期清理（server/engine/retention.ts）：过期运行的事件 / 追踪等明细、过期令牌
-(await import("./engine/retention")).startRetention();
+if (worker) (await import("./engine/retention")).startRetention();
 // 搭建模式空闲 24 小时自动退出（server/engine/build-modes.ts）
-(await import("./engine/build-modes")).startBuildIdleSweep();
+if (worker) (await import("./engine/build-modes")).startBuildIdleSweep();
 // Agent 评估的队列运行器（排空时停下：不再认领新的评估，进行中的照常收尾）
-const stopEvalRunner = (await import("./evals/service")).startEvalRunner();
+const stopEvalRunner = worker ? (await import("./evals/service")).startEvalRunner() : () => {};
 // 定时任务（server/engine/scheduler.ts）：本体的自动规则检查、每日任务、汇总邮件；多实例安全（条件更新认领 + 心跳），排空时停止认领
 await import("./ontology/jobs.ts");
 // 按时间的自动化（server/automations/service.ts）：登记定时任务种类 automation、运行结束钩子、成员离开钩子
@@ -223,19 +244,23 @@ await (await import("./forms/shopify.ts")).registerShopifyJob();
 // 试用与风控（B10）：登记 billingTick 的 trial / velocity / reconcile 步骤、试用中付费、拒付与绑卡的处理（server/billing/trial.ts、risk.ts）
 await import("./billing/trial");
 await import("./billing/risk");
+// 落地页每日数据写进本体（server/landing-pages/ontology.ts）：可恢复的定时任务种类 lp_daily
+await (await import("./landing-pages/ontology.ts")).registerDailySyncJob();
+// 重计算任务（server/cluster/heavy.ts）：没有 worker 角色的节点把落地页编译、图片转换排成定时任务种类 heavy，由 worker 节点认领
+await (await import("./cluster/heavy.ts")).registerHeavyJob();
 const { startScheduler, schedulerSettled } = await import("./engine/scheduler");
-const stopScheduler = startScheduler();
+const stopScheduler = worker ? startScheduler() : () => {};
 lifecycle.markReady();
 // 运行排队（server/engine/run-queue.ts）：名额满时排进来的运行，有空位就按先后开始；重启前排着的接着开始（就绪后再泵，排空中不开始新的）
-(await import("./engine/run-queue")).startRunQueue();
+if (worker) (await import("./engine/run-queue")).startRunQueue();
 // 老会话的后台迁移：服务就绪后再等一会儿（LEGACY_MIGRATION_DELAY_MS，缺省 1 秒）才开始，不和启动收尾、就绪探活抢事件循环；
 // 这期间被访问的旧会话照样按需迁
 {
   const { startLegacyMigration } = await import("./engine/durable/migrate-sessions.ts");
   const { envNonNegativeInt } = await import("./env-number.ts");
-  setTimeout(() => void startLegacyMigration(), envNonNegativeInt("LEGACY_MIGRATION_DELAY_MS", 1000)).unref();
+  if (worker) setTimeout(() => void startLegacyMigration(), envNonNegativeInt("LEGACY_MIGRATION_DELAY_MS", 1000)).unref();
 }
-log.info("Kumi 已就绪", { url: `http://${host}:${port}`, dataDir, version: appVersion(), production });
+log.info("Kumi 已就绪", { url: `http://${host}:${port}`, dataDir, version: appVersion(), production, roles: [...nodeRoles()].sort().join(",") });
 if (!production) console.log(`\n  Kumi\n  http://${host}:${port}\n  数据保存在 ${dataDir}\n  按 Ctrl+C 停止服务\n`);
 if (process.env.KUMI_PUBLIC_TUNNEL === "cloudflared" && !process.env.KUMI_PUBLIC_URL) {
   // 临时隧道偶尔会被 Cloudflare 限流（429）：退避重试，恢复后自动连上，不用重启服务
@@ -328,6 +353,7 @@ async function stop(reason: string, exitCode = 0, drainMs = DRAIN_TIMEOUT_MS) {
   // 关掉开着的会话（Harness 落盘、释放所有权租约，别的实例马上能接手）
   await withTimeout(import("./engine/durable/kumi-run.ts").then((m) => m.closeKumiHost()), 10_000, "关闭会话");
   await withTimeout(allEventsFlushed(), 5_000, "写完事件");
+  await withTimeout(import("./cluster/invalidate.ts").then((m) => m.stopInvalidationListener()), 2_000, "关闭缓存失效通道");
   await withTimeout(closeDb(), 5_000, "关闭数据库");
   server.closeAllConnections();
   log.info("已停机");

@@ -5,11 +5,12 @@
  *
  * - 由 server/api.ts 在 ensureOrigin（CSRF 检查）之前经 server/modules/public-router.ts 分派：边缘站点、自托管的 ZIP、Kumi 托管页都往这里发。
  *   CORS 回 `*`、永不带凭据；不读也不发 Cookie。正文按 JSON 解析（信标发 text/plain，跨域不触发预检）。
- * - 只收已发布、资产还在的页面；按 IP + 页面、按页面限流；正文 ≤ 4KB；打开不带 key。
+ * - 只收已发布、资产还在的页面；按 IP + 页面、按页面限流（跨节点共享的数据库计数，server/cluster/ratelimit.ts）；正文 ≤ 4KB；打开不带 key。
  * - key 只收线上那一版的白名单（版本行 trackKeys：页面里的埋点名、Kumi 表单的公开码，发布时由版本源算出），别的 key 记成 ''（照样计数，不按 key 分开）：
  *   匿名访客造不出无数个 key 把统计表撑大。
  * - 按天聚合进 landing_page_stats（day 是工作空间时区的本地日期，key 没有时为 ''），先插一行 0 再 +1（两条语句，计数不会丢）；
- *   之后按节流把这一天写进本体「落地页日数据」对象（ontology.ts，类型已发布才写）。
+ *   之后按节流把这一天写进本体「落地页日数据」对象（ontology.ts 的可恢复定时任务，类型已发布才写）。
+ * - 时区与白名单只在进程内缓存加速：改时区、发布 / 下线时经跨节点失效通道（server/cluster/invalidate.ts）清掉各节点的，另有短 TTL 兜底。
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { repo } from "../db/data-source.ts";
@@ -17,6 +18,8 @@ import { Assets, LandingPages, LandingPageStats, LandingPageVersions } from "../
 import { ApiError, fail } from "../store";
 import { clientIp } from "../auth.ts";
 import { ExpiringMap } from "../rate-window.ts";
+import { rateLimit, _resetRateLimitsForTests } from "../cluster/ratelimit.ts";
+import { onInvalidate } from "../cluster/invalidate.ts";
 import { requestLocale } from "../locale.ts";
 import { msg, translate } from "../../shared/i18n/index.ts";
 import { dateInZone } from "../../shared/ontology/expr.ts";
@@ -36,6 +39,8 @@ const CORS = {
 // ── 工作空间时区（按天聚合用） ─────────────────────────────────────────
 
 const zones = new ExpiringMap<{ tz: string; until: number }>((v) => v.until);
+// 改了工作空间时区（server/workspace-timezone.ts）：各节点清掉这个工作空间的
+onInvalidate("ws-tz", (ws) => (ws ? zones.delete(ws) : zones.clear()));
 
 async function zoneOf(workspaceId: string): Promise<string> {
   const hit = zones.get(workspaceId);
@@ -90,22 +95,17 @@ async function allowedKeys(pageId: string, version: number): Promise<{ click: Se
   return out;
 }
 
-const windows = new ExpiringMap<{ n: number; until: number }>((v) => v.until);
-function hit(key: string, limit: number): boolean {
-  const t = Date.now();
-  const w = windows.get(key);
-  if (!w) {
-    windows.set(key, { n: 1, until: t + 60_000 });
-    return true;
-  }
-  if (w.n >= limit) return false;
-  w.n++;
-  return true;
+// 发布 / 下线 / 改地址 / 进回收站（server/landing-pages/hosting.ts forgetHosted 广播）：各节点清掉白名单缓存（按页面 + 版本，1 分钟 TTL 兜底）
+onInvalidate("lp", () => allow.clear());
+
+/** 计数在数据库里（server/cluster/ratelimit.ts）：多个节点合计受同一个上限约束 */
+async function hit(key: string, limit: number): Promise<boolean> {
+  return (await rateLimit(`lp:${key}`, limit, 60_000)).ok;
 }
 
 /** 测试用：清空限流计数 */
-export function resetBeaconRateLimits(): void {
-  windows.clear();
+export async function resetBeaconRateLimits(): Promise<void> {
+  await _resetRateLimitsForTests("lp:");
   allow.clear();
 }
 
@@ -144,7 +144,7 @@ export async function handleBeacon(req: IncomingMessage, res: ServerResponse, ra
     const asset = row?.publishedVersion ? await repo(Assets).findOne({ where: { id: row.id }, select: { id: true, deletedAt: true } }) : null;
     if (!row || !asset || (asset.deletedAt !== null && asset.deletedAt !== undefined)) fail(404, "找不到这个页面", undefined, { code: "page_not_found" });
     const ip = clientIp(req);
-    if (!hit(`ip:${row!.id}:${ip}`, LIMITS.perIpPageMinute) || !hit(`page:${row!.id}`, LIMITS.perPageMinute))
+    if (!(await hit(`ip:${row!.id}:${ip}`, LIMITS.perIpPageMinute)) || !(await hit(`page:${row!.id}`, LIMITS.perPageMinute)))
       throw new ApiError(429, msg("请求太频繁了，请一分钟后再试"), { code: "rate_limited", retryAfter: 60 });
     const body = await readBody(req);
     if (!body || typeof body !== "object" || Array.isArray(body)) fail(400, "请求体必须是 JSON 对象", undefined, { code: "invalid_body" });
@@ -158,7 +158,7 @@ export async function handleBeacon(req: IncomingMessage, res: ServerResponse, ra
     }
     await bump(row!.workspaceId, row!.id, day, kind, key);
     const { scheduleDailySync } = await import("./ontology.ts");
-    scheduleDailySync(row!.workspaceId, row!.id, day);
+    await scheduleDailySync(row!.workspaceId, row!.id, day);
     send(req, res, 204);
   } catch (e) {
     const ui = requestLocale(req);

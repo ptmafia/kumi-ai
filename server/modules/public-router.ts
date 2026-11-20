@@ -34,6 +34,11 @@ const ROUTES: Route[] = [
   { methods: ["POST", "OPTIONS"], path: /^\/api\/public\/landing-pages\/([^/]+)\/events$/, handle: async (req, res, m) => (await import("../landing-pages/beacon.ts")).handleBeacon(req, res, m[1]!) },
 ];
 
+/** 是不是公开端的路径（不看方法）：按角色部署时只有 public 角色的节点处理（server/index.ts） */
+export function isPublicModulePath(pathname: string): boolean {
+  return ROUTES.some((r) => r.path.test(pathname));
+}
+
 /** 是官方模块的匿名路由就处理并返回 true；否则 false（交给后面的处理） */
 export async function handlePublicModules(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
   const method = req.method || "GET";

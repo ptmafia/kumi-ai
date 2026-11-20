@@ -90,6 +90,7 @@ export const NOT_WORKSPACE_DATA: Record<string, string> = {
   quality_daily: "平台级的质量把关计数（不含原文、不分工作空间）",
   billing_catalog: "平台套餐目录",
   publish_locks: "应用发布的短期锁（带过期时间）",
+  rate_windows: "跨节点共享的限流计数（带过期时间，键里是 IP / 表单 / 连接，不按工作空间分）",
   store_listings: "应用商店的上架快照：平台级，源应用删了照常可用（server/engine/apps/store.ts）",
   oauth_clients: "外部 AI 客户端的登记（动态注册 / 客户端元数据地址）：平台级，不属于哪个工作空间",
   oauth_requests: "外部 AI 客户端的授权请求（同意之前还没选工作空间，10 分钟过期）",

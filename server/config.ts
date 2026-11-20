@@ -3,6 +3,7 @@
 import { mailConfigErrors } from "./mail";
 import { stripeConfigErrors } from "./billing/stripe-config";
 import { blobConfigErrors } from "./blobs/s3";
+import { multiNodeConfigErrors } from "./cluster/roles";
 
 type Env = Record<string, string | undefined>;
 
@@ -103,6 +104,8 @@ export function validateConfig(env: Env = process.env): ConfigReport {
   errors.push(...stripeConfigErrors(env));
   // 对象存储（server/blobs/store.ts）：BLOB_STORE 只能是 fs / s3，选 s3 时端点、桶、密钥要齐
   errors.push(...blobConfigErrors(env));
+  // 多节点 / 按角色部署（server/cluster/roles.ts）：不共享磁盘，对象存储、主密钥、实例号都要来自环境，否则拒绝启动
+  errors.push(...multiNodeConfigErrors(env));
   if (env.COOKIE_SECURE === "false" && production && https) warnings.push("生产环境关闭了 COOKIE_SECURE，会话 Cookie 会经明文 http 发送");
 
   return {

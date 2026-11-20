@@ -21,7 +21,7 @@ import { atLeast, permissionOf, permissionsOf } from "../assets/acl.ts";
 import { historyShas } from "../assets/blobs.ts";
 import { fail, now, type Context } from "../store";
 import { AUTO_ORIGINS, IMAGE_EXT, imageRefsIn, imageSize, imageUrl, isImageMime, sniffImage, type ImageMeta, type ImageOrigin } from "../../shared/images.ts";
-import { toWebp } from "./convert.ts";
+import { convertForStore } from "./convert.ts";
 
 export const IMAGE_MAX_BYTES = 10 * 1024 * 1024;
 /** 源里不再出现的引用登记多久之后才删（上传了还没插进页面、Figma 读了还没写进页面） */
@@ -122,7 +122,7 @@ export async function storeImage(ctx: Context, input: StoreImageInput): Promise<
   if (!raw!.byteLength) fail(400, "图片是空的", undefined, { code: "media_invalid" });
   const sniffed = sniffImage(raw!);
   if (!sniffed) fail(415, "只支持 PNG、JPEG、GIF、WebP、AVIF 图片", undefined, { code: "media_type" });
-  const conv = SERVER_ORIGINS.has(input.origin) ? await toWebp(raw!, sniffed!) : { bytes: raw!, mime: sniffed!, ...(imageSize(raw!) ?? { width: 0, height: 0 }), converted: false };
+  const conv = SERVER_ORIGINS.has(input.origin) ? await convertForStore(ctx.workspaceId, raw!, sniffed!) : { bytes: raw!, mime: sniffed!, ...(imageSize(raw!) ?? { width: 0, height: 0 }), converted: false };
   const ext = IMAGE_EXT[conv.mime]!;
   const sha = await storeAssetBytes(ctx, conv.bytes);
   const ownerRow = input.ownerAssetId ? await repo(Assets).findOne({ where: { id: input.ownerAssetId, workspaceId: ctx.workspaceId }, select: { id: true, ownerId: true } }) : null;

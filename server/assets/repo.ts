@@ -381,6 +381,23 @@ export async function updateAsset(
   patch: { name?: string; data?: any; secret?: string; kind?: AssetKind },
   o: { touch?: boolean; need?: Level } = {},
 ): Promise<LoadedAsset> {
+  // 对象存储的写入放在事务（行锁）外面先做：正文按内容寻址、写入幂等，先存不会错；锁内类型 / 旧内容变了再按锁内的重算
+  let pre: { kind: AssetKind; detail: Record<string, unknown> | null } | null = null;
+  let preSnap: { text: string; cols: Awaited<ReturnType<typeof storeSnapshot>> } | null = null;
+  if (patch.data !== undefined) {
+    const row = await rowOf(ctx, id);
+    if (row) {
+      const kind = patch.kind ?? (row.kind as AssetKind);
+      pre = { kind, detail: await offloadDetail(ctx.workspaceId, kind, encodeDetail(kind, withWorkspace(ctx, kind, patch.data))) };
+      if (VERSIONED_KINDS.has(row.kind as AssetKind)) {
+        const before = await getAsset(ctx, id, { need: o.need ?? "edit" }).catch(() => null);
+        if (before) {
+          const text = snapshotJson(before);
+          preSnap = { text, cols: await storeSnapshot(ctx.workspaceId, text) };
+        }
+      }
+    }
+  }
   const out = await transaction(async () => {
     if (getDataSource().options.type !== "better-sqlite3")
       await repo(Assets).createQueryBuilder("a").setLock("pessimistic_write").where("a.id = :id AND a.workspaceId = :ws", { id, ws: ctx.workspaceId }).getOne();
@@ -394,8 +411,8 @@ export async function updateAsset(
     if (patch.data !== undefined) {
       // 文件正文：新出现的 sha 必须是这个资产已有的版本，或写入者自己存过的（产品稳定性审查 C1）
       if (kind === "file") await assertBlobWritable(ctx, patch.data, old.id, old.kind === "file" ? old.data?.sha : undefined);
-      if (VERSIONED_KINDS.has(old.kind)) fields.version = (await archive(ctx, old)) as number;
-      const detail = await offloadDetail(ctx.workspaceId, kind, encodeDetail(kind, withWorkspace(ctx, kind, patch.data)));
+      if (VERSIONED_KINDS.has(old.kind)) fields.version = (await archive(ctx, old, preSnap)) as number;
+      const detail = pre && pre.kind === kind ? pre.detail : await offloadDetail(ctx.workspaceId, kind, encodeDetail(kind, withWorkspace(ctx, kind, patch.data)));
       if (kind !== old.kind) {
         // page ↔ file：换明细表
         if (old.locatorId && detailRepo(old.kind)) await detailRepo(old.kind)!.delete({ id: old.locatorId });
@@ -421,7 +438,10 @@ export async function updateAsset(
 }
 
 /** 修改前的快照进版本历史（最近 VERSION_HISTORY_LIMIT 个），返回新的版本号 */
-async function archive(ctx: Context, old: LoadedAsset): Promise<number> {
+const snapshotJson = (a: LoadedAsset) => JSON.stringify({ kind: a.kind, data: a.data });
+
+/** pre：事务外先存好的快照（锁内读到的旧内容与它一样就直接用，不在锁内写对象存储） */
+async function archive(ctx: Context, old: LoadedAsset, pre: { text: string; cols: Awaited<ReturnType<typeof storeSnapshot>> } | null = null): Promise<number> {
   const maxRow = await repo(AssetVersions).createQueryBuilder("v").select("MAX(v.version)", "v").where("v.assetId = :id", { id: old.id }).getRawOne();
   const next = Number(maxRow?.v) + 1 || 1;
   await repo(AssetVersions).insert({
@@ -430,7 +450,10 @@ async function archive(ctx: Context, old: LoadedAsset): Promise<number> {
     workspaceId: ctx.workspaceId,
     version: next,
     name: old.name,
-    ...(await storeSnapshot(ctx.workspaceId, JSON.stringify({ kind: old.kind, data: old.data }))),
+    ...(await (async () => {
+      const text = snapshotJson(old);
+      return pre && pre.text === text ? pre.cols : storeSnapshot(ctx.workspaceId, text);
+    })()),
     createdAt: now(),
     createdBy: ctx.userId || "api-key",
   });

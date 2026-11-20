@@ -53,7 +53,26 @@ export async function blobDriver(): Promise<BlobDriver> {
 /** 测试用：换驱动（传 null = 下次按环境变量重建） */
 export function _setBlobDriverForTests(d: BlobDriver | null): void {
   driver = d;
+  recent.clear();
 }
+
+/**
+ * 本进程最近确认写进存储的键（键 → 时间）：同样的内容几分钟内再存一次（例如事务外先存好、锁内又按同样内容存）直接返回，
+ * 不再碰存储，锁里就不会有对象存储的往返。安全：回收只删最后写入超过 7 天的，而 putBlob 保证最后写入不超过 1 天；
+ * 本进程删除时一并忘掉（别的节点删除也只会删超过宽限期的）。
+ */
+const recent = new Map<string, number>();
+const RECENT_MS = 10 * 60_000;
+const RECENT_MAX = 5000;
+/** 测试用：忘掉「刚写过」（模拟过了很久：测试直接把存储里的时间改旧时用） */
+export function _forgetRecentPutsForTests(): void {
+  recent.clear();
+}
+const noteRecent = (key: string) => {
+  recent.delete(key);
+  recent.set(key, Date.now());
+  if (recent.size > RECENT_MAX) recent.delete(recent.keys().next().value!);
+};
 
 const keyOf = (ws: string, sha: string) => {
   if (!WS.test(ws)) throw new Error(`对象存储：工作空间标识不合法（${ws.slice(0, 40)}）`);
@@ -65,10 +84,13 @@ export async function putBlob(ws: string, data: Uint8Array | string): Promise<Bl
   const bytes = typeof data === "string" ? Buffer.from(data, "utf8") : Buffer.from(data.buffer, data.byteOffset, data.byteLength);
   const sha = createHash("sha256").update(bytes).digest("hex");
   const key = keyOf(ws, sha);
+  const seen = recent.get(key);
+  if (seen && Date.now() - seen < RECENT_MS) return { sha, size: bytes.byteLength };
   const d = await blobDriver();
   const st = await d.stat(key);
   if (!st) await d.put(key, bytes);
   else if (Date.now() - st.mtimeMs > REFRESH_AFTER_MS) await d.touch(key, bytes);
+  noteRecent(key);
   // 缓存存一份副本：不留调用方内存的视图（调用方之后改了它的缓冲区也不影响缓存）
   cachePut(key, Buffer.from(bytes));
   return { sha, size: bytes.byteLength };
@@ -123,6 +145,7 @@ export async function blobMtime(ws: string, sha: string): Promise<number | null>
 
 export async function deleteBlobKey(key: string): Promise<void> {
   cacheDrop(key);
+  recent.delete(key);
   await (await blobDriver()).delete(key);
 }
 
@@ -133,5 +156,6 @@ export async function deleteBlob(ws: string, sha: string): Promise<void> {
 export async function deleteWorkspaceBlobs(ws: string): Promise<void> {
   const prefix = keyOf(ws, "x").slice(0, -1);
   cacheDropPrefix(prefix);
+  for (const k of [...recent.keys()]) if (k.startsWith(prefix)) recent.delete(k);
   await (await blobDriver()).deletePrefix(prefix);
 }

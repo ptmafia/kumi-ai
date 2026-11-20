@@ -91,6 +91,8 @@ test("I3：存同样内容的正文时刷新修改时间（保留期回收不会
   const file = join(dataDir, "artifacts", ws, hash);
   const old = new Date(Date.now() - 30 * 86_400_000);
   await utimes(file, old, old);
+  // 测试直接把时间改旧：先忘掉本进程「刚写过」（真实情况下几分钟内不会老过 1 天）
+  (await import("../server/blobs/store.ts"))._forgetRecentPutsForTests();
   await storeAssetBytes(alice, bytes);
   assert.ok((await stat(file)).mtimeMs > Date.now() - 60_000);
 });

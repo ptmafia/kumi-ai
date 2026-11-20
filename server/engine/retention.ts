@@ -267,7 +267,8 @@ const LIVE_IMPORT_STATUSES = ["pending_consent", "running", "failed"];
  */
 export async function releaseBlob(workspaceId: string, sha: string): Promise<boolean> {
   if (!/^[a-f0-9]{64}$/.test(sha)) return false;
-  if ((await referencedShas(workspaceId)).has(sha)) return false;
+  // 用户请求路径上：不做载荷引用的全表扫描（传空表）。要放掉的是导入转存的上传文件，和引擎载荷（JSON 正文）按内容寻址不会是同一份
+  if ((await referencedShas(workspaceId, new Map())).has(sha)) return false;
   return deleteBlob(workspaceId, sha).then(
     () => true,
     () => false,

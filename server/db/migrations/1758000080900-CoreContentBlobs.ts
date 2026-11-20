@@ -49,7 +49,7 @@ export async function moveCoreContent(q: QueryRunner): Promise<number> {
     }
   }
 
-  // 对话引擎的载荷：字符数超过 64 KB / 3 才可能超过 64 KB，先按它粗筛，按主键往后翻
+  // 对话引擎的载荷：pg 按字节数（octet_length）筛；sqlite 的 LENGTH 是字符数，超过 64 KB / 3 才可能超过 64 KB，先按它粗筛。按主键往后翻
   for (const t of CORE_PAYLOAD_COLUMNS) {
     const have = await columnsOf(q, t.table);
     if (!t.keys.every((k) => have.includes(k))) continue;
@@ -64,7 +64,7 @@ export async function moveCoreContent(q: QueryRunner): Promise<number> {
         const ph = (v: unknown) => (params.push(v), p(params.length));
         const cond = after ? `(${t.keys.map((k, i) => `(${t.keys.slice(0, i).map((kk, j) => `"${kk}" = ${ph(after![j])}`).concat(`"${k}" > ${ph(after![i])}`).join(" AND ")})`).join(" OR ")}) AND ` : "";
         const rows = (await q.query(
-          `SELECT ${keyCols}, ${ws} AS "ws", "${col}" AS "v" FROM "${t.table}" WHERE ${cond}"${col}" IS NOT NULL AND LENGTH("${col}") > ${Math.floor(PAYLOAD_LIMIT / 3)} ORDER BY ${keyCols} LIMIT ${BATCH}`,
+          `SELECT ${keyCols}, ${ws} AS "ws", "${col}" AS "v" FROM "${t.table}" WHERE ${cond}"${col}" IS NOT NULL AND ${pg ? `octet_length("${col}") > ${PAYLOAD_LIMIT}` : `LENGTH("${col}") > ${Math.floor(PAYLOAD_LIMIT / 3)}`} ORDER BY ${keyCols} LIMIT ${BATCH}`,
           params,
         )) as Record<string, unknown>[];
         if (!rows.length) break;

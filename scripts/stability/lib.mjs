@@ -87,6 +87,16 @@ export function setModel(model) {
   } finally { db.close(); }
 }
 
+/** 对象存储（fs 驱动，DATA/artifacts）里的一份内容 */
+export function blobText(ws, sha) {
+  return readFileSync(join(DATA, "artifacts", ws, sha), "utf8");
+}
+/** 库里一格：超过 64 KB 转存成引用（{"$blob":"<sha>",…}，server/blobs/payload.ts）的取回原文，否则原样 */
+export function payloadText(ws, text) {
+  const m = typeof text === "string" && text.length < 4096 ? /^\{"\$blob":"([a-f0-9]{64})"/.exec(text) : null;
+  return m ? blobText(ws, m[1]) : text;
+}
+
 export function dbAll(sql, ...args) {
   const db = new DatabaseSync(DB, { readOnly: true });
   try { return db.prepare(sql).all(...args); } finally { db.close(); }

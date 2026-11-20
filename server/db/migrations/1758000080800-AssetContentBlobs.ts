@@ -102,7 +102,7 @@ export async function moveAssetContent(q: QueryRunner): Promise<number> {
   {
     let after = "";
     for (;;) {
-      const rows = (await q.query(`SELECT "id", "workspaceId", "data" FROM "eval_results" WHERE "id" > ${p(1)} AND LENGTH("data") > ${Math.floor(PAYLOAD_LIMIT / 3)} ORDER BY "id" LIMIT ${BATCH}`, [after])) as {
+      const rows = (await q.query(`SELECT "id", "workspaceId", "data" FROM "eval_results" WHERE "id" > ${p(1)} AND ${pg ? `octet_length("data") > ${PAYLOAD_LIMIT}` : `LENGTH("data") > ${Math.floor(PAYLOAD_LIMIT / 3)}`} ORDER BY "id" LIMIT ${BATCH}`, [after])) as {
         id: string;
         workspaceId: string;
         data: string;

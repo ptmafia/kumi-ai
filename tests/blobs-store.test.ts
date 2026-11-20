@@ -148,7 +148,10 @@ test("blob store s3：读缓存——读过的内容再读不打存储；去重�
   const r = await blobs.putBlob(ws, "热页面成品");
   calls.length = 0;
   await blobs.putBlob(ws, "热页面成品");
-  assert.deepEqual(calls, [`HEAD ${ws}/${r.sha}`], "已存在且刚写过：只查一次、不再上传");
+  assert.deepEqual(calls, [], "本进程几分钟内刚写过：不查也不上传（锁里重复存同样内容不碰存储）");
+  blobs._forgetRecentPutsForTests();
+  await blobs.putBlob(ws, "热页面成品");
+  assert.deepEqual(calls, [`HEAD ${ws}/${r.sha}`], "已存在（不是本进程刚写的）：只查一次、不再上传");
   calls.length = 0;
   _resetBlobCacheForTests();
   for (let i = 0; i < 5; i++) assert.equal(await blobs.getBlobText(ws, r.sha), "热页面成品");
@@ -180,7 +183,8 @@ test("retention collects unreferenced blobs（s3）：无引用且超过 7 天�
   age(kept, 30);
   age(orphan, 30);
   age(reput, 30);
-  // 再写同样内容：超过 1 天的会刷新最后写入时间，回收按新时间算
+  // 再写同样内容：超过 1 天的会刷新最后写入时间，回收按新时间算（测试里直接把时间改旧，先忘掉本进程「刚写过」）
+  blobs._forgetRecentPutsForTests();
   await storeAssetBytes(ctx, Buffer.from("旧的但又被写了一次"));
   assert.ok(objects.get(`${ws}/${reput}`)!.mtime > Date.now() - 60_000, "重复写入刷新了最后写入时间");
   const r = await runRetention({ days: 90 });

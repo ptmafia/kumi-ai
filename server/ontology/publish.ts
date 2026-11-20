@@ -32,7 +32,7 @@ import { issue, type Issue } from "../../shared/ontology/issues.ts";
 import { scopedLint } from "../../shared/ontology/lint.ts";
 import { findType, resolveName, type NameScope } from "../../shared/ontology/names.ts";
 import { assignSlots } from "../../shared/ontology/slots.ts";
-import { emptyDef, isMetricReuse, type ChangeClass, type ChangeOp, type Layer, type MeasureDef, type MetricDef, type ObjectTypeDef, type OntologyDef } from "../../shared/ontology/types.ts";
+import { emptyDef, isMetricReuse, type ChangeClass, type ChangeOp, type Layer, type MeasureDef, type MetricDef, type ObjectTypeDef, type OntologyAssetData, type OntologyDef } from "../../shared/ontology/types.ts";
 import { validateDef, type ExprCheck } from "../../shared/ontology/validate.ts";
 import { shapeIssues } from "../../shared/ontology/structure-check.ts";
 import { bumpMetricVersions, certifyMetrics, definitionHash, referencedMetrics } from "../../shared/ontology/version.ts";
@@ -545,7 +545,37 @@ function assertCanPublish(l: Loaded) {
   if (!canPublishOf(l.layer, l.a.permission)) fail(403, "只有公共本体的管理者可以发布公共本体变更");
 }
 
-async function publishLocked(ctx: Context, id: string, o: { expectedDraftHash?: string; kind: PublishKind; draft?: OntologyDef; fromV?: number; keepDraft?: OntologyDef; expectV?: number; platforms?: string[]; /** 认证记谁（自动应用里有人确认过时，T 可信与可控） */ certifyBy?: string; /** 事务外面算好的试算（kind = publish） */ trial?: Trial }) {
+type LockedOpts = { expectedDraftHash?: string; kind: PublishKind; draft?: OntologyDef; fromV?: number; keepDraft?: OntologyDef; expectV?: number; platforms?: string[]; /** 认证记谁（自动应用里有人确认过时，T 可信与可控） */ certifyBy?: string; /** 事务外面算好的试算（kind = publish） */ trial?: Trial; /** 发布时间（事务外预存与锁内用同一个，算出的定义才一样） */ at?: number };
+
+/** 发布要写的两份定义（发布版本 = 已发布定义；新草稿）。锁内与事务外预存共用，保证同样的输入得到同样的内容 */
+function publishTexts(ctx: Context, l: Loaded, data: OntologyAssetData, checked: OntologyDef, o: LockedOpts, t: number) {
+  const human = !!o.certifyBy || ((o.kind === "publish" || o.kind === "rollback") && !!ctx.userId && !ctx.system);
+  const next = certifyMetrics(l.published, checked, { by: o.certifyBy || ctx.userId || "system", at: t, human, unattended: o.kind === "auto_apply" });
+  const { profiles: _p, reviewed: _r, ...publishedDef } = next;
+  const draft: OntologyDef =
+    o.keepDraft && diffDefs(next, o.keepDraft).length ? o.keepDraft : { ...next, ...((o.keepDraft ?? data.draft)?.build !== undefined ? { build: (o.keepDraft ?? data.draft)!.build } : {}) };
+  return { next, publishedDef, draft };
+}
+
+/**
+ * 事务外先把这次发布要写的定义存进对象存储（不加锁、只读）：锁内算出同样的内容时 putBlob 命中「刚写过」直接返回，
+ * 锁里不碰对象存储。算不出来（会被拦下、或者这期间有人改了）就跳过，锁内照常处理（结果不变，只是在锁里写）。
+ */
+async function prestorePublish(ctx: Context, id: string, o: LockedOpts & { at: number }): Promise<void> {
+  try {
+    const l = await loadFor(ctx, id, "edit", o.draft);
+    const data = ontologyData(l.a);
+    const { check, next: checked } = await runChecks(ctx, l, o.kind, o.trial);
+    if (!check.ok) return;
+    const { publishedDef, draft } = publishTexts(ctx, l, data, checked, o, o.at);
+    await putBlob(ctx.workspaceId, JSON.stringify(publishedDef));
+    await putBlob(ctx.workspaceId, JSON.stringify(draft));
+  } catch {
+    /* 锁内会给出真正的结果 */
+  }
+}
+
+async function publishLocked(ctx: Context, id: string, o: LockedOpts) {
   await lockOntology(ctx, id);
   const l = await loadFor(ctx, id, "edit", o.draft);
   assertCanPublish(l);
@@ -562,20 +592,21 @@ async function publishLocked(ctx: Context, id: string, o: { expectedDraftHash?: 
   const { check, next: checked } = await runChecks(ctx, l, o.kind, o.trial);
   if (!check.ok) fail(409, "还不能发布：有 {n} 个问题要先解决", { n: check.problems.length }, { code: "publish_blocked", details: { problems: check.problems, warnings: check.warnings } });
   const v = check.v;
-  const t = now();
+  const t = o.at ?? now();
   // 认证（T 可信与可控）：人发布 / 回滚时口径新增或变了的指标记发布人；默认本体、自动应用不记；没变的沿用上一版
   // certifyBy：系统身份发布、但有人在确认卡上确认过（自动应用 approved）时，按那个人记
-  const human = !!o.certifyBy || ((o.kind === "publish" || o.kind === "rollback") && !!ctx.userId && !ctx.system);
-  const next = certifyMetrics(l.published, checked, { by: o.certifyBy || ctx.userId || "system", at: t, human, unattended: o.kind === "auto_apply" });
+  // 草稿 = 发布的定义（带槽位、版本）+ 原草稿的构建元数据；草稿哈希与已发布哈希相同 → 没有未发布的改动
+  // keepDraft（自动应用、撤销自动应用）：发布的不是草稿，草稿里别的未发布修改要留着；和发布的定义没差别时照常对齐
+  const { next, publishedDef, draft } = publishTexts(ctx, l, data, checked, o, t);
+  const reviewed = next.reviewed;
   const hash = definitionHash(next);
-  const { profiles: _p, reviewed, ...publishedDef } = next;
   const metricVersions = Object.fromEntries(Object.entries(check.plan.metricVersions).map(([k, x]) => [k, x.to]));
   await repo(OntoVersions).insert({
     id: `ontov_${randomUUID().replaceAll("-", "")}`,
     workspaceId: ctx.workspaceId,
     ontologyId: id,
     v,
-    // 定义存进对象存储，库里留 sha（迁移 1758000080900）
+    // 定义存进对象存储，库里留 sha（迁移 1758000080900）；事务外已预存过（prestorePublish），这里命中「刚写过」不碰存储
     ...(await putBlob(ctx.workspaceId, JSON.stringify(publishedDef)).then((r) => ({ definitionSha: r.sha, definitionSize: r.size }))),
     definitionHash: hash,
     changes: JSON.stringify(check.plan.changes),
@@ -584,10 +615,6 @@ async function publishLocked(ctx: Context, id: string, o: { expectedDraftHash?: 
     publishedBy: ctx.userId || "system",
     publishedAt: t,
   });
-  // 草稿 = 发布的定义（带槽位、版本）+ 原草稿的构建元数据；草稿哈希与已发布哈希相同 → 没有未发布的改动
-  // keepDraft（自动应用、撤销自动应用）：发布的不是草稿，草稿里别的未发布修改要留着；和发布的定义没差别时照常对齐
-  const draft: OntologyDef =
-    o.keepDraft && diffDefs(next, o.keepDraft).length ? o.keepDraft : { ...next, ...((o.keepDraft ?? data.draft)?.build !== undefined ? { build: (o.keepDraft ?? data.draft)!.build } : {}) };
   // 默认本体正常发布了一版（能发布公共本体的人过了发布检查与评审）：口径算确认过了，卡片不再写「默认口径」
   const basis = data.settings?.defaultBasis;
   const confirmBasis = o.kind === "publish" && l.layer === "core" && basis?.state === "default";
@@ -628,7 +655,9 @@ export async function publish(ctx: Context, ref: string, o: { expectedDraftHash?
           return trialFor(ctx, l);
         })
       : undefined;
-  const r = await transaction(() => publishLocked(ctx, id, { expectedDraftHash: o.expectedDraftHash, kind, ...(trial ? { trial } : {}) }));
+  const lo = { expectedDraftHash: o.expectedDraftHash, kind, ...(trial ? { trial } : {}), at: now() };
+  await prestorePublish(ctx, id, lo);
+  const r = await transaction(() => publishLocked(ctx, id, lo));
   // 这次发布改了分组规则：马上按已发布的规则把已有的成员（广告活动）归进营销活动，不等下一次检查变化（走查：会话里提的规则不归类已有数据）
   if (r.check.plan.changes.some((c) => c.kind === "groupingRule") && ontologyData(r.asset).layer === "core") await applyPublishedGrouping(ctx);
   // 发布收尾：还在搭这套本体的 Kumi 会话退出搭建模式（页头「本体已发布 · 5/5」）；失败不影响发布
@@ -647,7 +676,9 @@ export async function publish(ctx: Context, ref: string, o: { expectedDraftHash?
  */
 export async function publishDefault(ctx: Context, definition: OntologyDef, o: { platforms: string[]; expectV: number }) {
   const id = await resolveOntologyId(ctx, "core");
-  return transaction(() => publishLocked(ctx, id, { kind: "default", draft: definition, expectV: o.expectV, platforms: o.platforms }));
+  const lo = { kind: "default" as const, draft: definition, expectV: o.expectV, platforms: o.platforms, at: now() };
+  await prestorePublish(ctx, id, lo);
+  return transaction(() => publishLocked(ctx, id, lo));
 }
 
 /** 按公共本体已发布的分组规则归类（drift.ts 检查变化时也跑同一个）；归不了（来源没连上、没有编辑权限）只记日志，不影响发布、导入 */
@@ -666,7 +697,9 @@ export async function rollback(ctx: Context, ref: string, v: number) {
   const row = await repo(OntoVersions).findOne({ where: { workspaceId: ctx.workspaceId, ontologyId: id, v } });
   if (!row) fail(404, "找不到这个版本");
   const draft = parseStoredDef(await getBlobText(row!.workspaceId, row!.definitionSha));
-  return transaction(() => publishLocked(ctx, id, { kind: "rollback", draft, fromV: v }));
+  const lo = { kind: "rollback" as const, draft, fromV: v, at: now() };
+  await prestorePublish(ctx, id, lo);
+  return transaction(() => publishLocked(ctx, id, lo));
 }
 
 /** reviews：这一版里的改动由谁评审 / 确认（没有要评审的改动时没有） */
@@ -703,11 +736,16 @@ export async function versions(ctx: Context, ref: string): Promise<VersionEntry[
  */
 export async function publishDefinition(ctx: Context, ref: string, o: { definition: OntologyDef; keepDraft: (current: OntologyDef) => OntologyDef; kind: PublishKind; fromV?: number; expectV?: number; certifyBy?: string }) {
   const id = await resolveOntologyId(ctx, ref);
+  const at = now();
+  const base = { kind: o.kind, draft: o.definition, fromV: o.fromV, ...(o.certifyBy ? { certifyBy: o.certifyBy } : {}), at };
+  // 事务外按当时的草稿预存（锁内草稿变了就算出不同内容，照常在锁内写）
+  const cur = await getAsset(ctx, id, { need: "edit", kinds: ["ontology"] }).catch(() => null);
+  if (cur) await prestorePublish(ctx, id, { ...base, keepDraft: o.keepDraft(ontologyData(cur).draft ?? emptyDef()) });
   return transaction(async () => {
     await lockOntology(ctx, id);
     const a = await getAsset(ctx, id, { need: "edit", kinds: ["ontology"] });
     const data = ontologyData(a);
     if (o.expectV !== undefined && (data.v ?? 0) !== o.expectV) fail(409, "已发布的版本变了，请刷新后再试", undefined, { code: "conflict" });
-    return publishLocked(ctx, id, { kind: o.kind, draft: o.definition, fromV: o.fromV, keepDraft: o.keepDraft(data.draft ?? emptyDef()), ...(o.certifyBy ? { certifyBy: o.certifyBy } : {}) });
+    return publishLocked(ctx, id, { ...base, keepDraft: o.keepDraft(data.draft ?? emptyDef()) });
   });
 }

@@ -90,6 +90,7 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 | `BLOB_S3_PATH_STYLE` | `true` | `false` 时用虚拟主机式地址（`<bucket>.<端点主机>`） |
 | `BLOB_S3_TIMEOUT_MS` | 30000 | 单个请求超时；网络错误与 5xx 重试一次 |
 | `BLOB_CACHE_MB` | 64 | 每个实例的读缓存上限；单份超过上限 1/8 的不缓存 |
+| `BLOB_OFFLOAD_TIMEOUT_MS` | 5000 | 超过 64 KB 的单条载荷（事件、会话提交、工具结果、评测结果）转存时等对象存储的上限；写不进或超时，这一条照旧整条存库 |
 
 从 `fs` 切到 `s3`：停服务后把 `DATA_DIR/artifacts/` 下的目录按原样同步进桶（例如 `aws s3 sync DATA_DIR/artifacts s3://<桶>/ --exclude "*.tmp-*"`，键就是 `<工作空间>/<sha256>`），再改环境变量启动。
 

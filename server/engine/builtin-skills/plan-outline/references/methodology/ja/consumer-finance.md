@@ -1,5 +1,3 @@
-<!-- 搬自 mastra-ai-lp-service presets/data/methodology.ja.ts（e415417a），内容原文 -->
-
 # 消費者金融系（金融・カードローン）LP方法論
 
 - slug: `consumer-finance`

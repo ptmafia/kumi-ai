@@ -61,6 +61,7 @@ const dict: Record<string, string> = {
   "回到「{label}」之前": "Back to before \"{label}\"",
   "候选已经换过了，请重新读取候选后再采用": "The proposal has changed. Reload it, then adopt",
   "审阅期间这一步的内容或输入被改过了，这份候选已作废，请重新生成": "This step's content or inputs changed during review, so the proposal was discarded. Please regenerate",
+  "这个位置不能改写（只能改诉求设计与构成里的文案）": "This field can't be rewritten (only copy in Messaging and Outline can)",
   "没有选中要采用的条目": "No items selected to adopt",
   "plan-method::机能性商品": "Functional goods",
   "plan-method::时尚服饰": "Fashion & apparel",

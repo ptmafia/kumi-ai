@@ -1,5 +1,3 @@
-<!-- 搬自 mastra-ai-lp-service presets/data/methodology.zh.ts（e415417a），内容原文 -->
-
 # 旅行娱乐类LP方法论
 
 - slug: `travel-entertainment`

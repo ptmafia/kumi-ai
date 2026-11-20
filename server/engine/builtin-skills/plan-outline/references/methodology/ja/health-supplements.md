@@ -1,5 +1,3 @@
-<!-- 搬自 mastra-ai-lp-service presets/data/methodology.ja.ts（e415417a），内容原文 -->
-
 # 健康食品・サプリメントLP方法論
 
 - slug: `health-supplements`

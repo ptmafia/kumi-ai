@@ -23,7 +23,7 @@ import { renderBrief } from "../../shared/plans/brief.ts";
 import { copyBatchGaps, type PlanGap } from "../../shared/plans/completeness.ts";
 import { renderPreferences } from "../../shared/plans/preferences.ts";
 import { levelOf, measureComposition, pickSourceExplanation, type SourceComposition, type SourceExplanation, type SourceLevel } from "../../shared/plans/sources.ts";
-import { FACETS, isPlanAct, normalizeFacet, normalizePersona, normalizePoint, normalizeSection, PLAN_ACTS, type PlanAct, type PlanDraft, type PlanLang } from "../../shared/plans/schema.ts";
+import { FACETS, isPlanAct, normalizeFacet, normalizeMessaging, normalizeOutline, normalizePersona, normalizePoint, normalizeSection, PLAN_ACTS, type PlanAct, type PlanDraft, type PlanLang } from "../../shared/plans/schema.ts";
 import { recordRevision } from "../modules/revisions.ts";
 import { sha256 } from "./refs.ts";
 import { loadPlan, planContext, writeDraft } from "./service.ts";
@@ -51,7 +51,7 @@ export const PLAN_AI_INPUT = {
   classify: z.object({}).strict(),
   refine: z.object({ target: refineTarget, instruction: z.string().trim().max(2000).default(""), versions: z.union([z.literal(1), z.literal(3)]).default(1) }).strict(),
   explain: z.object({ act: z.enum(PLAN_ACTS), ...textTarget }).strict(),
-  rewrite: z.object({ act: z.enum(PLAN_ACTS), path: z.string().min(2).max(300), instruction: z.string().trim().min(1).max(2000), url: z.string().max(2048).regex(/^https?:\/\/\S+$/i).optional(), ...textTarget }).strict(),
+  rewrite: z.object({ act: z.enum(["messaging", "outline"]), path: z.string().min(2).max(300), instruction: z.string().trim().min(1).max(2000), url: z.string().max(2048).regex(/^https?:\/\/\S+$/i).optional(), ...textTarget }).strict(),
   sim: z.object({ act: z.enum(PLAN_ACTS), persona: z.string().max(120).optional(), stance: z.enum(["default", "strict"]).default("default"), question: z.string().trim().min(1).max(2000) }).strict(),
 } as const;
 
@@ -64,7 +64,7 @@ export type PlanAiResult =
   | { op: "sim"; persona: string | null; stance: "default" | "strict"; answer: string };
 
 export type PlanAiTask = { id: string; op: PlanAiOp; status: "running" | "done" | "failed"; startedAt: number; finishedAt?: number; result?: PlanAiResult; error?: string; code?: string; applied?: boolean };
-type Payload = { userId: string; ui: Locale; planId: string; input: Record<string, unknown>; task: PlanAiTask; /** 生成好、还没写进定稿的内容（重跑时直接用） */ stash?: { items?: { id: string; headline: string; subhead?: string; reference?: string; use?: string }[]; uses?: Record<string, string> }; /** refine / rewrite：发起时那一项的哈希（应用时核对没被别处改过） */ origin?: string };
+type Payload = { userId: string; ui: Locale; planId: string; input: Record<string, unknown>; task: PlanAiTask; /** 生成好、还没写进定稿的内容（重跑时直接用） */ stash?: { items?: { id: string; headline: string; subhead?: string; reference?: string; use?: string }[]; uses?: Record<string, string>; /** 模型的原始回复（按用途），重跑时直接用 */ raw?: Record<string, string> }; /** refine / rewrite：发起时那一项的哈希（应用时核对没被别处改过） */ origin?: string };
 
 const parsePayload = (raw: string): Payload | null => {
   try {
@@ -95,21 +95,41 @@ function replaceItem(d: PlanDraft, t: RefineTarget, v: unknown): PlanDraft {
 }
 const targetLabel = (t: RefineTarget) => (t.kind === "persona" || t.kind === "section" ? t.name : t.kind === "card" ? t.facet : t.kind);
 
-/** 定稿里某个文字字段（JSON 指针，从草稿根起，只能指向 intake 以外的字符串） */
+/**
+ * 改写能指向的字段（JSON 指针，从草稿根起）：只有诉求设计与构成里的**文案字段**——要点的标签 / 结论 / 详情、卡片标题与概要、
+ * 选择理由的依据与胜出点、文案的标题 / 副标 / 参照、诉求假设、区块的完稿文案。名字、id、状态、栏位 key、类别、角色、摘要等结构字段一律不行；
+ * 线框的整块 HTML 不走改写（改线框在会话里交候选，过 lp-editor-core 校验）。
+ */
+const REWRITE_LEAVES = new Set(["point", "details", "bullet", "summary", "title", "proof", "edge", "text", "subhead", "reference"]);
+const COPY_LEAVES = new Set(["eyebrow", "headline", "claim", "description", "cta", "ctaNote"]);
+const REWRITE_CONTAINERS = new Set(["personas", "analysis", "overview", "points", "axes", "zeitgeist", "copies", "sections", "bullets"]);
+const keysOf = (path: string) => path.split("/").slice(1).map((k) => k.replace(/~1/g, "/").replace(/~0/g, "~"));
+export function rewritablePath(path: string): boolean {
+  const keys = keysOf(path);
+  if (keys.length < 2 || (keys[0] !== "messaging" && keys[0] !== "outline")) return false;
+  if (keys.length === 2) return keys[0] === "outline" && keys[1] === "storyline";
+  const leaf = keys[keys.length - 1]!;
+  const mid = keys.slice(1, -1);
+  if (mid[mid.length - 1] === "copy") return COPY_LEAVES.has(leaf) && mid.slice(0, -1).every((k) => /^\d+$/.test(k) || REWRITE_CONTAINERS.has(k));
+  return REWRITE_LEAVES.has(leaf) && mid.every((k) => /^\d+$/.test(k) || REWRITE_CONTAINERS.has(k));
+}
+
+/** 定稿里某个文字字段（只认 rewritablePath） */
 function pointerGet(d: PlanDraft, path: string): unknown {
-  const keys = path.split("/").slice(1).map((k) => k.replace(/~1/g, "/").replace(/~0/g, "~"));
-  if (!keys.length || !(PLAN_ACTS as readonly string[]).includes(keys[0]!)) return undefined;
+  if (!rewritablePath(path)) return undefined;
+  const keys = keysOf(path);
   let cur: unknown = d;
   for (const k of keys) cur = cur && typeof cur === "object" ? (cur as Record<string, unknown>)[k] : undefined;
   return cur;
 }
+/** 写一个文案字段，再把那一幕整份归一（长度、结构都回到合法形状） */
 function pointerSet(d: PlanDraft, path: string, value: string): PlanDraft {
   const out = JSON.parse(JSON.stringify(d)) as PlanDraft;
-  const keys = path.split("/").slice(1).map((k) => k.replace(/~1/g, "/").replace(/~0/g, "~"));
+  const keys = keysOf(path);
   let cur = out as unknown as Record<string, unknown>;
   for (const k of keys.slice(0, -1)) cur = cur[k] as Record<string, unknown>;
   cur[keys[keys.length - 1]!] = value;
-  return out;
+  return keys[0] === "messaging" ? { ...out, messaging: normalizeMessaging(out.messaging) } : { ...out, outline: normalizeOutline(out.outline) };
 }
 
 // ── 发起、查状态、应用 ─────────────────────────────────────────────
@@ -130,6 +150,7 @@ export async function startPlanAi(ctx: Context, planId: string, op: string, body
     origin = sha256(JSON.stringify(item));
   }
   if (op === "rewrite") {
+    if (!rewritablePath(String(input.path))) fail(400, "这个位置不能改写（只能改诉求设计与构成里的文案）", undefined, { code: "plan_path_not_editable" });
     const cur = pointerGet(p.draft, String(input.path));
     if (typeof cur !== "string" || cur !== input.text) fail(409, "这段文字在别处改过了，请重新选中再改写", undefined, { code: "plan_item_changed" });
     origin = sha256(cur as string);
@@ -271,6 +292,15 @@ async function runOp(ctx: Context, p: Payload, signal: AbortSignal, save: () => 
   const lang: PlanLang = d.intake.language;
   const input = p.input;
   const op = p.task.op;
+  /** 模型回复先存进任务再处理：节点挂了换节点重跑时不再调模型 */
+  const cached = async (key: string, fn: () => Promise<string>): Promise<string> => {
+    const hit = p.stash?.raw?.[key];
+    if (hit !== undefined) return hit;
+    const v = await fn();
+    p.stash = { ...(p.stash ?? {}), raw: { ...(p.stash?.raw ?? {}), [key]: v } };
+    await save();
+    return v;
+  };
   if (op === "copies") {
     if (!p.stash?.items) {
       const existing = d.messaging.copies.map((c) => c.text);
@@ -307,12 +337,15 @@ async function runOp(ctx: Context, p: Payload, signal: AbortSignal, save: () => 
         const ids = stash.map((s) => s.id);
         let k = 0;
         const r = addCopies(draft.messaging, stash as never, "append", () => ids[k++] ?? randomUUID());
+        // 去重 / 超长都丢掉了：不写空修订
+        if (!r.added.length) return null;
         added = r.added.map((c) => c.id);
         return { ...draft, messaging: r.next };
       },
       label,
     );
-    if (!added.length) added = stash.map((s) => s.id);
+    // 重跑时已写过：按存的 id 认哪些进了文案池
+    if (!added.length) added = stash.map((s) => s.id).filter((id) => d.messaging.copies.some((c) => c.id === id));
     return { op: "copies", added, gaps: copyBatchGaps(stash.map((s) => ({ text: s.headline, use: s.use as never, reference: s.reference }))) };
   }
   if (op === "classify") {
@@ -348,7 +381,7 @@ async function runOp(ctx: Context, p: Payload, signal: AbortSignal, save: () => 
       : [...d.messaging.personas.map((x) => JSON.stringify({ type: "persona", ...x })), ...d.messaging.overview.map((f) => JSON.stringify({ type: "overview", ...f })), JSON.stringify({ type: "axes", items: d.messaging.axes })].join("\n");
     const shown = target.kind === "persona" ? { type: "persona", ...(item as object) } : target.kind === "card" ? { type: "overview", ...(item as object) } : target.kind === "axes" ? { type: "axes", items: item } : target.kind === "zeitgeist" ? { type: "zeitgeist", points: item } : { type: "section", ...(item as object) };
     const pr = P.refinePrompt({ kind: target.kind, lang, instruction: String(input.instruction ?? ""), item: shown, context, versions, rules: P.copywritingRules(lang, isSection ? "sectionCopy" : "brief") });
-    const raw = await ask(ctx, p.planId, pr.system, pr.user, { maxTokens: 3500 * versions, signal });
+    const raw = await cached("refine", () => ask(ctx, p.planId, pr.system, pr.user, { maxTokens: 3500 * versions, signal }));
     const variants = P.fencedObjects(raw)
       .map((o): unknown => {
         if (target.kind === "persona") return normalizePersona({ ...o, name: o.name ?? target.name });
@@ -378,23 +411,26 @@ async function runOp(ctx: Context, p: Payload, signal: AbortSignal, save: () => 
     const act = input.act as PlanAct;
     const upstream = act === "messaging" ? "" : `\n\n## Storyline and section outline\n${actText(d, "outline")}`;
     const user = `Output language: ${p.ui}\nPlan step: ${act}\n\n## The user's material\n${material || "(none)"}\n\n### Additional notes (ref: notes)\n${d.intake.notes || "(none)"}\n\n## The plan's brief\n${renderBrief(d.messaging, "outline")}${upstream}\n\n${P.targetBlock(input as never)}\n\nExplain where this text came from.`;
-    const raw = await ask(ctx, p.planId, P.EXPLAIN_SYSTEM, user, { maxTokens: 3000, signal });
+    const raw = await cached("explain", () => ask(ctx, p.planId, P.EXPLAIN_SYSTEM, user, { maxTokens: 3000, signal }));
     const ex = pickSourceExplanation(raw, new Set(Object.keys(refs)));
     if (!ex) throw new JobError(msg("AI 这次没给出来源说明，再试一次"), "plan_ai_empty");
     const composition = measureComposition(String(input.text), ex.claims);
     return { op: "explain", reason: ex.reason, claims: ex.claims, composition, level: levelOf(composition), refs };
   }
   if (op === "rewrite") {
-    const pc = await planContext(ctx, d);
-    let pageBlock = "";
-    let pageRead: boolean | undefined;
-    if (typeof input.url === "string") {
-      const page = await readPage(input.url, signal);
-      pageRead = !!page;
-      pageBlock = page ? `\n\n## Page the user named\nURL: ${input.url}\nTitle: ${page.title}\n\`\`\`text\n${page.text}\n\`\`\`` : `\n\n## Page the user named\nURL: ${input.url}\n(could not be read — do not cite it)`;
-    }
-    const user = `Output language: ${lang}\n\n## The user's material\n${pc.material || "(none)"}\n\n## The plan's brief\n${renderBrief(d.messaging, "outline")}${pageBlock}\n\n${P.targetBlock(input as never)}\n\nInstruction: ${String(input.instruction)}`;
-    const raw = await ask(ctx, p.planId, P.REWRITE_SYSTEM, user, { maxTokens: 2000, signal });
+    let pageRead: boolean | undefined = p.stash?.raw?.pageRead === undefined ? undefined : p.stash.raw.pageRead === "1";
+    const raw = await cached("rewrite", async () => {
+      const pc = await planContext(ctx, d);
+      let pageBlock = "";
+      if (typeof input.url === "string") {
+        const page = await readPage(input.url, signal);
+        pageRead = !!page;
+        p.stash = { ...(p.stash ?? {}), raw: { ...(p.stash?.raw ?? {}), pageRead: page ? "1" : "0" } };
+        pageBlock = page ? `\n\n## Page the user named\nURL: ${input.url}\nTitle: ${page.title}\n\`\`\`text\n${page.text}\n\`\`\`` : `\n\n## Page the user named\nURL: ${input.url}\n(could not be read — do not cite it)`;
+      }
+      const user = `Output language: ${lang}\n\n## The user's material\n${pc.material || "(none)"}\n\n## The plan's brief\n${renderBrief(d.messaging, "outline")}${pageBlock}\n\n${P.targetBlock(input as never)}\n\nInstruction: ${String(input.instruction)}`;
+      return ask(ctx, p.planId, P.REWRITE_SYSTEM, user, { maxTokens: 2000, signal });
+    });
     const text = P.pickRewrittenText(raw);
     if (!text) throw new JobError(msg("AI 这次没写出改写，再试一次"), "plan_ai_empty");
     return { op: "rewrite", path: String(input.path), original: String(input.text), text, ...(pageRead !== undefined ? { pageRead } : {}) };
@@ -407,7 +443,7 @@ async function runOp(ctx: Context, p: Payload, signal: AbortSignal, save: () => 
   const personaBlock = `<persona-context>\n${who ? `<you-are>${who.name}</you-are>\n` : ""}<audience-analysis>\n${personas.map((x) => JSON.stringify(x)).join("\n") || "(none — be a plausible everyday member of the page's apparent target audience)"}\n</audience-analysis>\n</persona-context>`;
   const artifact = `<artifact act="${act}">\n${actText(d, act).slice(0, 12_000)}\n</artifact>`;
   const user = `Output language: ${p.ui}\n\n${personaBlock}\n\n${artifact}\n\n${String(input.question)}`;
-  const answer = (await ask(ctx, p.planId, P.SIM_SYSTEM + (strict ? `\n\n${P.SIM_STRICT}` : ""), user, { maxTokens: 1200, timeoutMs: 90_000, signal })).trim();
+  const answer = (await cached("sim", () => ask(ctx, p.planId, P.SIM_SYSTEM + (strict ? `\n\n${P.SIM_STRICT}` : ""), user, { maxTokens: 1200, timeoutMs: 90_000, signal }))).trim();
   if (!answer) throw new JobError(msg("模拟用户这次没有回答，再问一次"), "plan_ai_empty");
   return { op: "sim", persona: who?.name ?? null, stance: strict ? "strict" : "default", answer };
 }

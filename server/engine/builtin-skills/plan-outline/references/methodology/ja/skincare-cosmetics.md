@@ -1,5 +1,3 @@
-<!-- 搬自 mastra-ai-lp-service presets/data/methodology.ja.ts（e415417a），内容原文 -->
-
 # スキンケア・化粧品LP方法論
 
 - slug: `skincare-cosmetics`

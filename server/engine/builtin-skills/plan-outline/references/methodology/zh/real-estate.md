@@ -1,5 +1,3 @@
-<!-- 搬自 mastra-ai-lp-service presets/data/methodology.zh.ts（e415417a），内容原文 -->
-
 # 不动产类LP方法论
 
 - slug: `real-estate`

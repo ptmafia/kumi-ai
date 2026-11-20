@@ -6,8 +6,6 @@ metadata:
   version: "1.0"
 ---
 
-<!-- 搬自 mastra-ai-lp-service workspace/skills/lp-type-long-form（e415417a），按 Kumi 改写：工具名、去掉 Ptengine 专有部分。规则正文保持原文。 -->
-
 # 縦長型（一枚完結の販売LP）
 
 各節に段階の印がある。**【両方】** は線框でも頁面でも守る。**【頁面】** は頁面設計段階だけ。
@@ -70,8 +68,7 @@ Structure it as one linear persuasion flow in a single column. The section order
 図位は `data-pt-placeholder` の画像要素、inline style は無し）。
 中身は A. FV 三点、B. 章の切れ目、C. 全幅の一枚、D. 引用の大組み、E. 証拠、
 F. 補足文言つきのクローズ。各セクションの内側の容器は `max-w-[750px] mx-auto`。
-頁面設計段階では、v2 は同じ構図を inline style で組み直し、v4 はユーティリティのまま運ぶ
-—— v4 の編集器は inline style を受け付けない。
+頁面設計段階でもユーティリティのまま運ぶ —— 編集器は inline style を受け付けない。
 
 ## 2. 寸法と比率 【両方】
 

@@ -1,5 +1,3 @@
-<!-- 搬自 mastra-ai-lp-service workspace/skills/lp-appeal-analysis（e415417a），按 Kumi 改写：工具名、去掉 Ptengine 专有部分。规则正文保持原文。 -->
-
 # LP Messaging Design (诉求设计 / 訴求設計)
 
 The first step of planning a landing page. Write it the way a strategy lead at a top agency presents

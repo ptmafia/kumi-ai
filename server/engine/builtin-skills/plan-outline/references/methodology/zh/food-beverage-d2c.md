@@ -1,5 +1,3 @@
-<!-- 搬自 mastra-ai-lp-service presets/data/methodology.zh.ts（e415417a），内容原文 -->
-
 # 食品饮料D2C类LP方法论
 
 - slug: `food-beverage-d2c`

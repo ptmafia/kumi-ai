@@ -19,7 +19,7 @@ import { applyMessagingObjects, applyOutlineObjects, applyWireframeObjects, diff
 import { renderBrief } from "../../shared/plans/brief.ts";
 import { isPlanAct, leaveState, lpTypeSkillOf, MIN_OUTLINE_SECTIONS, normalizeIntake, stageOf, tasteSkillOf, type PlanAct, type PlanDraft } from "../../shared/plans/schema.ts";
 import { baseKeyOf } from "./refs.ts";
-import { adoptCandidate, candidateContent, candidateRow, candidateView, checkedWireframeSections, createPlan, gapsOf, loadPlan, planContext, putCandidate, writeDraft } from "./service.ts";
+import { adoptCandidate, candidateItems, candidateRow, candidateStale, candidateView, checkedWireframeSections, createPlan, gapsOf, loadCandidate, loadPlan, planContext, putCandidate, writeDraft } from "./service.ts";
 import { randomUUID } from "node:crypto";
 
 type PlanChange = { act?: unknown; objects?: unknown; request?: unknown; intake?: unknown };
@@ -64,7 +64,9 @@ export const planAdapter: ModuleAdapter<PlanChange> = {
       return { rev: p.row.draftRev, content: await candidateView(ctx, d, row, pc) };
     }
     const pc = await planContext(ctx, d);
+    // 构成读带已采用文案的简报；线框读不带已采用文案的（构成里的文案可能被人改过，以构成为准）
     if (part === "brief") return { rev: p.row.draftRev, content: { brief: renderBrief(d.messaging, "outline") } };
+    if (part === "brief:wireframe") return { rev: p.row.draftRev, content: { brief: renderBrief(d.messaging, "wireframe") } };
     if (part === "intake") return { rev: p.row.draftRev, content: { intake: d.intake, materials: pc.material } };
     if (isPlanAct(part)) return { rev: p.row.draftRev, content: { [part]: d[part], gaps: gapsOf(part, d, d[part], pc.hasData).map((g) => g.text), candidate: (await candidateSummaries(ctx, p, pc))[part] ?? null } };
     const { outdatedOf, resolveRefs } = await import("./refs.ts");
@@ -122,11 +124,11 @@ export const planAdapter: ModuleAdapter<PlanChange> = {
     if (act === "outline" && !leaveState(d).messaging) fail(409, "诉求设计里还没有采用过画像：先让用户采用诉求设计的候选，再写构成", undefined, { code: "plan_step_locked", details: { need: "messaging" } });
     if (act === "wireframe" && !leaveState(d).outline) fail(409, "构成还不到 {n} 块（以采用过的为准）：先让用户采用构成，再画线框", { n: MIN_OUTLINE_SECTIONS }, { code: "plan_step_locked", details: { need: "outline" } });
     const pc = await planContext(ctx, d);
-    const baseKey = baseKeyOf(act, d, pc.digests);
     // 基线：同一个会话、还没作废的候选接着叠；否则从定稿开始
     const existing = await candidateRow(ctx, p.row.id, act);
-    const continueOn = existing && existing.baseKey === baseKey && !!meta?.sessionId && existing.sessionId === meta.sessionId;
-    const base = continueOn ? await candidateContent(ctx, existing!) : d[act];
+    const prev = existing ? await loadCandidate(ctx, existing) : null;
+    const continueOn = !!existing && !!prev && !candidateStale(existing, prev.units, d, pc.digests) && !!meta?.sessionId && existing.sessionId === meta.sessionId;
+    const base = continueOn ? prev!.content : d[act];
     const outlineNames = d.outline.sections.map((s) => s.name);
     const r =
       act === "messaging"
@@ -142,8 +144,25 @@ export const planAdapter: ModuleAdapter<PlanChange> = {
       const checked = checkedWireframeSections(w.sections.filter((s) => touched.has(s.name)));
       next = { ...w, sections: w.sections.map((s) => checked.find((x) => x.name === s.name) ?? s) };
     }
+    // 诉求设计按条目：这份候选涉及哪些单元（之前累积的 + 这一笔动到的；reset 动到全部画像、卡片、诉求轴、时代气氛）
+    let units: string[] | null = null;
+    if (act === "messaging") {
+      const m = next as PlanDraft["messaging"];
+      const touched = new Set(continueOn ? (prev!.units ?? []) : []);
+      for (const t of r.touched) {
+        if (t === "reset") {
+          for (const x of [...d.messaging.personas, ...m.personas]) touched.add(`persona:${x.name}`);
+          for (const x of [...d.messaging.overview, ...m.overview]) touched.add(`card:${x.facet}`);
+          touched.add("axes");
+          touched.add("zeitgeist");
+        } else touched.add(t);
+      }
+      units = [...touched];
+    }
+    const baseKey = baseKeyOf(act, d, pc.digests, units);
     const request = typeof c.request === "string" ? c.request.trim().slice(0, 2000) : "";
     const hash = await putCandidate(ctx, p.row.id, act, next, {
+      units,
       baseKey,
       baseRev,
       inputDigest: act === "messaging" ? null : pc.digests[act],
@@ -152,7 +171,7 @@ export const planAdapter: ModuleAdapter<PlanChange> = {
       prompt: request || (continueOn ? existing!.prompt : null),
       sessionId: meta?.sessionId ?? null,
     });
-    const items = diffItems(act, d[act], next);
+    const items = candidateItems(act, d, { content: next, units });
     const gaps = gapsOf(act, d, next, pc.hasData);
     // i18n-ignore：给模型看的结果说明
     const summary = [

@@ -108,6 +108,15 @@ export function wireframeGaps(w: Wireframe, outline: Outline): PlanGap[] {
   const have = new Set(w.sections.map((s) => s.name));
   const missing = names.filter((n) => !have.has(n));
   if (missing.length) gaps.push({ code: "wf_missing", slots: missing, text: `Wireframe sections missing for: ${missing.map((n) => `"${n}"`).join(", ")}.` });
+  // 构成里确认过的标题与按钮文案要逐字出现在对应的线框块里（不拦，写进缺项让 AI 补）
+  const plain = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, "");
+  for (const s of outline.sections) {
+    const wf = w.sections.find((x) => x.name === s.name);
+    if (!wf) continue;
+    const text = plain(wf.html);
+    const lost = (["headline", "cta"] as const).filter((k) => s.copy[k] && !text.includes(s.copy[k]!.replace(/\s+/g, "")));
+    if (lost.length) gaps.push({ code: "wf_copy_missing", target: s.name, slots: lost, text: `Wireframe section "${s.name}": the confirmed ${lost.join(" and ")} from the outline (${lost.map((k) => JSON.stringify(s.copy[k])).join(", ")}) must appear verbatim — re-emit it with replace-wf-section.` });
+  }
   const extra = w.sections.map((s) => s.name).filter((n) => !names.includes(n));
   if (extra.length) gaps.push({ code: "wf_extra", slots: extra, text: `Wireframe sections not in the outline (names must match the outline verbatim): ${extra.map((n) => `"${n}"`).join(", ")}.` });
   return gaps;

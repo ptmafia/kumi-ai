@@ -225,12 +225,16 @@ test("candidate adopt all / partial / stale-invalidated", async () => {
   assert.equal(rev.source, "user");
   assert.match(rev.label, /采用部分候选：写诉求设计（「给久站的销售做」）/);
   assert.equal((await app.request(`/plans/${p.id}/candidates/messaging`)).status, 404, "采用后候选清掉");
-  // 审阅期间定稿被改：候选作废
+  // 审阅期间候选涉及的单元被改了：候选作废（改的是它不涉及的画像时不作废）
   const r2 = await planRun(p.id);
   const e3 = await r2.call("module_edit", { id: p.id, baseRev: 2, label: "写卡片", change: { act: "messaging", objects: fullMessaging().slice(1) } });
   assert.equal(e3.isError, false, e3.text);
-  const plan = await getPlan(p.id);
-  const put = await app.request(`/plans/${p.id}/draft`, "PUT", { baseRev: plan.draftRev, messaging: { ...plan.draft.messaging, personas: [{ name: "改过的", analysis: [] }] } });
+  let plan = await getPlan(p.id);
+  let put = await app.request(`/plans/${p.id}/draft`, "PUT", { baseRev: plan.draftRev, messaging: { ...plan.draft.messaging, personas: [{ name: "改过的", analysis: [] }] } });
+  assert.equal(put.status, 200, put.text);
+  assert.equal((await getPlan(p.id)).candidates.messaging.stale, false, "画像不在这份候选里");
+  plan = await getPlan(p.id);
+  put = await app.request(`/plans/${p.id}/draft`, "PUT", { baseRev: plan.draftRev, messaging: { ...plan.draft.messaging, overview: [{ facet: "product", title: "人写的商品卡", summary: "s", points: [] }] } });
   assert.equal(put.status, 200, put.text);
   assert.equal((await getPlan(p.id)).candidates.messaging.stale, true);
   const stale = await app.request(`/plans/${p.id}/candidates/messaging/adopt`, "POST", { hash: e3.json.candidate.hash });
@@ -334,6 +338,10 @@ test("wireframe section validated by core", async () => {
   assert.equal(a.status, 200, a.text);
   const done = await getPlan(p.id);
   assert.deepEqual(done.leave, { messaging: true, outline: true, wireframe: true });
+  // 构成里确认过的标题没逐字出现在线框块里：不拦，记成缺项让 AI 补
+  const lost = done.gaps.wireframe.filter((g: any) => g.code === "wf_copy_missing");
+  assert.deepEqual(lost.map((g: any) => g.target), ["首屏", "痛点", "收尾"]);
+  assert.deepEqual(lost[0].slots, ["headline"]);
   assert.equal(done.stage, "wireframe");
   // 编辑器手改同样校验
   const put = await app.request(`/plans/${p.id}/draft`, "PUT", { baseRev: done.draftRev, wireframe: { sections: [{ name: "首屏", html: `<section style="color:red"></section>` }] } });
@@ -558,6 +566,12 @@ test("save-to-ontology creates context record", async () => {
   const c = await app.request(`/plans/${p.id}/save-context`, "POST", { kind: "card", facet: "competitor" });
   assert.equal(c.status, 200, c.text);
   assert.equal(c.body.inserted.length, 5, "竞品每个一条（含行业常规）");
+  // 同一份企划再存一次：改写已有的那几条，不重复记
+  const again = await app.request(`/plans/${p.id}/save-context`, "POST", { kind: "persona", name: "久站的销售" });
+  assert.equal(again.status, 200, again.text);
+  assert.deepEqual(again.body.inserted, []);
+  assert.deepEqual(again.body.updated, r.body.inserted);
+  assert.equal((await repo(OntoObjects).find({ where: { workspaceId: ws, type: "market_insight" } })).filter((x) => x.deletedAt == null).length, 6);
   assert.equal((await app.request(`/plans/${p.id}/save-context`, "POST", { kind: "card", facet: "data" })).body.code, "plan_item_missing");
 });
 
@@ -591,6 +605,99 @@ test("plan basics, list stage and permissions", async () => {
   const en = await app.request("/plans/methodologies", "GET", undefined, { headers: { "x-locale": "en" } });
   assert.equal(en.body.presets.length, 16);
   assert.equal(en.body.presets.find((x: any) => x.slug === "btob-saas").id, "preset:btob-saas");
+});
+
+test("rewrite only touches copy fields", async () => {
+  const p = await newPlan();
+  await adoptVia(p.id, "messaging", fullMessaging());
+  await adoptVia(p.id, "outline", [{ type: "storyline", summary: "假设" }, section("首屏", "first-view"), section("痛点", "empathy"), section("收尾", "cta")]);
+  const d = await getPlan(p.id);
+  const bad = async (body: Record<string, unknown>) => (await app.request(`/plans/${p.id}/ai/rewrite`, "POST", { instruction: "改", ...body })).body.code;
+  // 结构字段一律不行：名字、摘要、状态、id、栏位 key
+  assert.equal(await bad({ act: "messaging", path: "/messaging/personas/0/name", text: "久站的销售" }), "plan_path_not_editable");
+  assert.equal(await bad({ act: "outline", path: "/outline/inputDigest", text: d.draft.outline.inputDigest }), "plan_path_not_editable");
+  assert.equal(await bad({ act: "messaging", path: "/messaging/copies/0/status", text: "adopted" }), "plan_path_not_editable");
+  assert.equal(await bad({ act: "messaging", path: "/messaging/personas/0/analysis/0/key", text: "situation" }), "plan_path_not_editable");
+  assert.equal(await bad({ act: "outline", path: "/outline/sections/0/name", text: "首屏" }), "plan_path_not_editable");
+  // 线框整块 HTML 不走改写
+  assert.equal(await bad({ act: "wireframe", path: "/wireframe/sections/0/html", text: "x" }), "invalid_input");
+  // 文案字段可以：区块完稿文案、诉求假设；写完那一幕整份归一
+  reply = (c) => (c.system.startsWith("You rewrite") ? "```text\n" + "很长".repeat(400) + "\n```" : "");
+  const t = await runAi(p.id, "rewrite", { act: "outline", path: "/outline/sections/0/copy/headline", text: "首屏 标题", instruction: "写长一点" });
+  assert.equal(t.status, "done", JSON.stringify(t));
+  const ap = await app.request(`/plans/${p.id}/ai/${t.id}/apply`, "POST", {});
+  assert.equal(ap.status, 200, ap.text);
+  assert.equal(ap.body.draft.outline.sections[0].copy.headline.length, 300, "归一时按上限截断");
+  assert.equal(ap.body.draft.outline.inputDigest, d.draft.outline.inputDigest, "过时摘要不受影响");
+  reply = (c) => (c.system.startsWith("You rewrite") ? "```text\n新的假设\n```" : "");
+  const s = await runAi(p.id, "rewrite", { act: "outline", path: "/outline/storyline", text: "假设", instruction: "换个说法" });
+  assert.equal((await app.request(`/plans/${p.id}/ai/${s.id}/apply`, "POST", {})).body.draft.outline.storyline, "新的假设");
+});
+
+test("re-run reuses the stored model reply", async () => {
+  const p = await newPlan();
+  await adoptVia(p.id, "messaging", fullMessaging());
+  calls = [];
+  const s = await app.request(`/plans/${p.id}/ai/sim`, "POST", { act: "messaging", question: "你会买吗？" });
+  const job = await repo(ScheduledJobs).findOneByOrFail({ kind: O.PLAN_AI_JOB, key: s.body.id });
+  const payload = JSON.parse(job.payload);
+  payload.stash = { raw: { sim: "上一个节点已经拿到的回答" } };
+  await repo(ScheduledJobs).update({ id: job.id }, { payload: JSON.stringify(payload) });
+  await tick();
+  assert.equal(calls.length, 0, "重跑不再调模型");
+  assert.equal((await app.request(`/plans/${p.id}/ai/${s.body.id}`)).body.result.answer, "上一个节点已经拿到的回答");
+});
+
+test("messaging candidate survives copy changes during review", async () => {
+  const p = await newPlan();
+  await adoptVia(p.id, "messaging", fullMessaging());
+  const r = await planRun(p.id);
+  const d0 = await getPlan(p.id);
+  const e = await r.call("module_edit", { id: p.id, baseRev: d0.draftRev, label: "改画像", change: { act: "messaging", objects: [{ ...persona("久站的销售"), analysis: [pt("situation", "新的任务"), ...["problems", "criteria", "worries", "habit"].map((k) => pt(k))] }] } });
+  assert.equal(e.isError, false, e.text);
+  assert.deepEqual(e.json.candidate.items.map((i: any) => i.id), ["persona:久站的销售"]);
+  // 审阅期间：用户标了文案（避免第 3 条），又让 AI 再写了一批
+  const d1 = await getPlan(p.id);
+  await app.request(`/plans/${p.id}/draft`, "PUT", { baseRev: d1.draftRev, messaging: { ...d1.draft.messaging, copies: d1.draft.messaging.copies.map((c: any, i: number) => (i === 2 ? { ...c, status: "avoided" } : c)) } });
+  reply = () => copyReply("审阅中");
+  const job = await runAi(p.id, "copies", {});
+  assert.equal(job.status, "done", JSON.stringify(job));
+  const mid = await getPlan(p.id);
+  assert.equal(mid.candidates.messaging.stale, false, "画像候选没作废");
+  assert.deepEqual(mid.candidates.messaging.items.map((i: any) => i.id), ["persona:久站的销售"], "只列它涉及的单元");
+  const a = await app.request(`/plans/${p.id}/candidates/messaging/adopt`, "POST", { hash: e.json.candidate.hash });
+  assert.equal(a.status, 200, a.text);
+  assert.equal(a.body.draft.messaging.personas[0].analysis[0].details, "新的任务");
+  assert.equal(a.body.draft.messaging.copies.length, 40, "审阅期间新写的文案还在");
+  assert.equal(a.body.draft.messaging.copies[2].status, "avoided", "用户标的状态还在");
+  // 但候选涉及的画像在审阅期间被改了：作废
+  const e2 = await r.call("module_edit", { id: p.id, baseRev: a.body.rev, label: "再改画像", change: { act: "messaging", objects: [persona("久站的销售")] } });
+  const d2 = await getPlan(p.id);
+  await app.request(`/plans/${p.id}/draft`, "PUT", { baseRev: d2.draftRev, messaging: { ...d2.draft.messaging, personas: [{ ...d2.draft.messaging.personas[0], analysis: [pt("situation", "人改的")] }] } });
+  assert.equal((await app.request(`/plans/${p.id}/candidates/messaging/adopt`, "POST", { hash: e2.json.candidate.hash })).body.code, "candidate_stale");
+});
+
+test("collaborator without access to a referenced asset: not outdated, can adopt", async () => {
+  const { createAsset } = await import("../server/assets/repo.ts");
+  const secret = await createAsset({ ...owner, trusted: false }, "page", "所有者的私密资料", { content: "<p>只有所有者能看</p>", description: "", agentId: "", sessionId: "" });
+  const p = await newPlan({ refs: [{ kind: "asset", id: secret.id, type: "page", title: "所有者的私密资料", slot: "reference" }] });
+  await adoptVia(p.id, "messaging", fullMessaging());
+  await adoptVia(p.id, "outline", [{ type: "storyline", summary: "假设" }, section("首屏", "first-view"), section("痛点", "empathy"), section("收尾", "cta")]);
+  // 所有者交一份构成候选，把企划分享给同事（可编辑）
+  const r = await planRun(p.id);
+  const d = await getPlan(p.id);
+  const e = await r.call("module_edit", { id: p.id, baseRev: d.draftRev, label: "加一块", change: { act: "outline", objects: [{ ...section("价格", "offer"), type: "insert-section", index: 2 }] } });
+  assert.equal(e.isError, false, e.text);
+  assert.equal((await app.request(`/assets/${p.id}/sharing`, "PUT", { visibility: "edit" })).status, 200);
+  const colleague = await app.addMember("editor");
+  const view = await app.request(`/plans/${p.id}`, "GET", undefined, colleague);
+  assert.equal(view.status, 200, view.text);
+  assert.deepEqual(view.body.missingRefs, ["所有者的私密资料"], "给同事的素材按他的权限：看不到就标出来");
+  assert.deepEqual(view.body.outdated, { outline: false, wireframe: false }, "看不到引用不等于内容变了");
+  assert.equal(view.body.candidates.outline.stale, false);
+  const a = await app.request(`/plans/${p.id}/candidates/outline/adopt`, "POST", { hash: e.json.candidate.hash }, colleague);
+  assert.equal(a.status, 200, a.text);
+  assert.deepEqual(a.body.draft.outline.sections.map((s: any) => s.name), ["首屏", "痛点", "价格", "收尾"]);
 });
 
 test("lp-type skill exclusive mount", async () => {
@@ -634,10 +741,13 @@ test("skill list contains three plan skills + types + presets", () => {
   assert.ok(BUILTIN_SKILLS["plan-messaging"]["references/copywriting-ja.md"].includes("## Japanese claims"));
   // 线框与落地页共用一份 v4 格式说明（不维护两套）
   assert.equal(BUILTIN_SKILLS["plan-wireframe"]["references/v4-format.md"], BUILTIN_SKILLS["lp-generation"]["references/v4-format.md"]);
-  for (const f of ["references/structure-to-wireframe-v4.md", "references/event-tracking.md", "references/interactive-components.md"]) assert.ok(BUILTIN_SKILLS["plan-wireframe"][f], f);
-  // 搬过来的规则里不留 Ptengine 专有的工具名
+  // 埋点与交互组件的约定也与落地页共用一份
+  assert.equal(BUILTIN_SKILLS["plan-wireframe"]["references/tracking-and-components.md"], BUILTIN_SKILLS["lp-generation"]["references/tracking-and-components.md"]);
+  assert.ok(BUILTIN_SKILLS["plan-wireframe"]["references/structure-to-wireframe-v4.md"]);
+  for (const f of ["references/event-tracking.md", "references/interactive-components.md"]) assert.equal(BUILTIN_SKILLS["plan-wireframe"][f], undefined, `${f} 已换成共用的一份`);
+  // 搬过来的规则里不留别家的工具名、契约与供应商名
   const all = Object.entries(BUILTIN_SKILLS).filter(([k]) => k.startsWith("plan-") || k.startsWith("lp-type-") || k === "jp-page-taste" || k === "web-de-slop").flatMap(([, files]) => Object.values(files));
-  for (const t of all) assert.doesNotMatch(t, /read-studio-asset|page-fetcher|`web-search`|pt-context-data/);
+  for (const t of all) assert.doesNotMatch(t, /read-studio-asset|page-fetcher|`web-search`|pt-context-data|interactive-components|event-tracking|Ptengine|mastra/i);
 });
 
 test("migration moves old plan drafts into blobs and drops plan_versions", async () => {

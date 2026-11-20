@@ -42,7 +42,7 @@ import {
 import { diffItems, mergeItems, type CandidateItem } from "../../shared/plans/ops.ts";
 import { materialHasData, messagingGaps, outlineGaps, wireframeGaps, type PlanGap } from "../../shared/plans/completeness.ts";
 import { renderBasics } from "../../shared/plans/brief.ts";
-import { baseKeyOf, digestsOf, materialText, outdatedOf, refsKeyOf, resolveRefs, sha256, type PlanDigests, type ResolvedRef } from "./refs.ts";
+import { baseKeyOf, digestsOf, materialText, outdatedOf, refsKeyFor, resolveRefs, sha256, type PlanDigests, type ResolvedRef } from "./refs.ts";
 import { checkWireframeSection } from "./wireframe.ts";
 
 export const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
@@ -201,21 +201,39 @@ export async function candidateRow(ctx: Context, planId: string, act: PlanAct): 
   return repo(PlanCandidates).findOne({ where: { workspaceId: ctx.workspaceId, planId, act } });
 }
 
-export async function candidateContent(ctx: Context, row: PlanCandidateRow): Promise<unknown> {
+/** 候选正文：{ v: 2, units, content }（units = 诉求设计候选涉及的单元；构成 / 线框为 null） */
+export type LoadedCandidate = { content: unknown; units: string[] | null };
+
+export async function loadCandidate(ctx: Context, row: PlanCandidateRow): Promise<LoadedCandidate> {
   try {
-    return normalizeAct(row.act as PlanAct, JSON.parse(await getBlobText(ctx.workspaceId, row.contentSha)));
+    const raw = JSON.parse(await getBlobText(ctx.workspaceId, row.contentSha)) as { v?: number; units?: unknown; content?: unknown };
+    if (raw && raw.v === 2) return { content: normalizeAct(row.act as PlanAct, raw.content), units: Array.isArray(raw.units) ? raw.units.map(String) : null };
+    return { content: normalizeAct(row.act as PlanAct, raw), units: null };
   } catch {
-    return normalizeAct(row.act as PlanAct, {});
+    return { content: normalizeAct(row.act as PlanAct, {}), units: null };
   }
+}
+
+export const candidateContent = async (ctx: Context, row: PlanCandidateRow): Promise<unknown> => (await loadCandidate(ctx, row)).content;
+
+/** 这份候选在审阅期间作废了没有（这一幕的输入，或它涉及的定稿单元变了） */
+export function candidateStale(row: PlanCandidateRow, units: string[] | null, d: PlanDraft, g: PlanDigests): boolean {
+  return baseKeyOf(row.act as PlanAct, d, g, units) !== row.baseKey;
+}
+
+/** 候选与现在定稿的差异条目（诉求设计只列候选涉及的单元） */
+export function candidateItems(act: PlanAct, d: PlanDraft, c: LoadedCandidate): CandidateItem[] {
+  const all = diffItems(act, d[act], c.content);
+  return c.units ? all.filter((i) => c.units!.includes(i.id)) : all;
 }
 
 export const candidateHash = (act: PlanAct, content: unknown) => sha256(`${act}\n${JSON.stringify(content)}`);
 
-export type CandidateMeta = { baseKey: string; baseRev: number; inputDigest: string | null; label: string; trigger: string; prompt?: string | null; sessionId?: string | null };
+export type CandidateMeta = { baseKey: string; baseRev: number; inputDigest: string | null; label: string; trigger: string; prompt?: string | null; sessionId?: string | null; units?: string[] | null };
 
 /** 写（替换）这一幕的候选；返回候选 hash */
 export async function putCandidate(ctx: Context, planId: string, act: PlanAct, content: unknown, meta: CandidateMeta): Promise<string> {
-  const text = JSON.stringify(content);
+  const text = JSON.stringify({ v: 2, units: meta.units ?? null, content });
   const ref = await putBlob(ctx.workspaceId, text);
   const hash = candidateHash(act, content);
   const row: PlanCandidateRow = {
@@ -235,10 +253,8 @@ export async function putCandidate(ctx: Context, planId: string, act: PlanAct, c
     createdBy: ctx.userId,
     createdAt: now(),
   };
-  await transaction(async () => {
-    await repo(PlanCandidates).delete({ workspaceId: ctx.workspaceId, planId, act });
-    await repo(PlanCandidates).insert(row);
-  });
+  // 同一幕只留一份：主键 (planId, act) 上 upsert（两个会话同时交也不会撞唯一约束）
+  await repo(PlanCandidates).upsert(row, { conflictPaths: ["planId", "act"], skipUpdateIfNoValuesChanged: false });
   return hash;
 }
 
@@ -264,10 +280,11 @@ export type CandidateView = {
 
 export type PlanContext = { resolved: ResolvedRef[]; digests: PlanDigests; material: string; hasData: boolean };
 
+/** 素材按调用人的权限取（给 AI 看、缺什么提示）；过时 / 作废的摘要与看的人无关（refsKeyFor 用系统身份） */
 export async function planContext(ctx: Context, d: PlanDraft): Promise<PlanContext> {
   const resolved = await resolveRefs(ctx, d.intake.refs);
   const material = materialText(d, resolved);
-  return { resolved, digests: digestsOf(d, refsKeyOf(resolved)), material, hasData: materialHasData(material) };
+  return { resolved, digests: digestsOf(d, await refsKeyFor(ctx, d.intake.refs)), material, hasData: materialHasData(material) };
 }
 
 export function gapsOf(act: PlanAct, d: PlanDraft, content: unknown, hasData: boolean): PlanGap[] {
@@ -278,7 +295,8 @@ export function gapsOf(act: PlanAct, d: PlanDraft, content: unknown, hasData: bo
 
 export async function candidateView(ctx: Context, d: PlanDraft, row: PlanCandidateRow, pc: PlanContext, withContent = true): Promise<CandidateView> {
   const act = row.act as PlanAct;
-  const content = await candidateContent(ctx, row);
+  const c = await loadCandidate(ctx, row);
+  const content = c.content;
   return {
     act,
     hash: row.hash,
@@ -287,8 +305,8 @@ export async function candidateView(ctx: Context, d: PlanDraft, row: PlanCandida
     prompt: row.prompt,
     createdAt: Number(row.createdAt),
     createdBy: row.createdBy,
-    stale: baseKeyOf(act, d, pc.digests) !== row.baseKey,
-    items: diffItems(act, d[act], content),
+    stale: candidateStale(row, c.units, d, pc.digests),
+    items: candidateItems(act, d, c),
     gaps: gapsOf(act, d, content, pc.hasData),
     content: withContent ? content : undefined,
   };
@@ -308,12 +326,13 @@ export async function adoptCandidate(ctx: Context, id: string, input: AdoptInput
   if (row!.hash !== input.hash)
     fail(409, "候选已经换过了，请重新读取候选后再采用", undefined, { code: "candidate_hash_mismatch", details: { act: input.act, hash: row!.hash } });
   const pc = await planContext(ctx, p.draft);
-  if (baseKeyOf(input.act, p.draft, pc.digests) !== row!.baseKey) {
+  const cand = await loadCandidate(ctx, row!);
+  if (candidateStale(row!, cand.units, p.draft, pc.digests)) {
     await repo(PlanCandidates).delete({ workspaceId: ctx.workspaceId, planId: p.row.id, act: input.act, hash: row!.hash });
     fail(409, "审阅期间这一步的内容或输入被改过了，这份候选已作废，请重新生成", undefined, { code: "candidate_stale", details: { act: input.act } });
   }
-  const content = await candidateContent(ctx, row!);
-  const all = diffItems(input.act, p.draft[input.act], content);
+  const content = cand.content;
+  const all = candidateItems(input.act, p.draft, cand);
   const ids = input.items ? input.items.filter((x) => all.some((i) => i.id === x)) : all.map((i) => i.id);
   if (input.items && !ids.length) fail(400, "没有选中要采用的条目", undefined, { code: "candidate_items_empty", details: { items: all.map((i) => i.id) } });
   const merged = mergeItems(input.act, p.draft[input.act], content, ids, p.draft.outline.sections.map((s) => s.name));

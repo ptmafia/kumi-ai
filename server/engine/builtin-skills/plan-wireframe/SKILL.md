@@ -12,10 +12,10 @@ metadata:
 
 ## 先读什么
 
-1. `module_read`（不写 part）：以**当前定稿**为基线；`part: "wireframe"` 读已有线框全文（用户可能手改过文字，重画时要保住还活着的区块里人改过的文案）。构成（`outline`）是这一轮的结构依据；简报用 `part: "brief"`（线框读不带已采用文案的版本：构成里的文案可能被人改过，以构成为准；被避免的方向仍然不写）。
+1. `module_read`（不写 part）：以**当前定稿**为基线；`part: "wireframe"` 读已有线框全文（用户可能手改过文字，重画时要保住还活着的区块里人改过的文案）。构成（`outline`）是这一轮的结构依据；简报用 `part: "brief:wireframe"`（线框读不带已采用文案的版本：构成里的文案可能被人改过，以构成为准；被避免的方向仍然不写）。
 2. `references/structure-to-wireframe-v4.md` 全文：红线、组件词汇、图位规则、页面宽度、交付前检查。
 3. `references/v4-format.md`：v4 页面格式（与落地页模块同一份——三层结构、`data-pt-type` 八类、Tailwind 与主题 token、禁止项）。线框写的每段 HTML 都要符合它，但**不写 `data-pt-id`**（编辑器打开时分配）。
-4. `references/event-tracking.md`：每个按钮 / CTA 叶子带 `data-pt-track='{"eventName":"<英文业务名>","properties":[]}'`；`references/interactive-components.md`：轮播、页签、FAQ、表单、倒计时这类交互块怎么写。
+4. `references/tracking-and-components.md`（与落地页共用一份）：每个按钮叶子带埋点 `data-pt-track='{"eventName":"<英文业务名>","properties":[]}'`；交互块只用 Kumi 落地页实际渲染的组件（FAQ、倒计时、轮播、页签、悬浮按钮；留线索画成表单区块的样子）。
 5. 品味技能二选一（`module_read` 的 `skills.taste`）：日文页 `jp-page-taste`、其他语言 `web-de-slop`，**只用其中线框阶段（结构）的规则**——密度节奏、比较表优于整齐的卡片行、卡片数量跟真实内容走、CTA 位置与节奏、信任线索；视觉、字体、配色、动效的规则留给页面阶段。
 6. `skills.lpType` 不为空时 `load_skill` 那一个类型技能；文章型、长页的专用块见 `references/blocks-article.html` / `references/blocks-long-form.html`。
 7. 文案规则：`plan-messaging` 的 `references/copywriting-general.md` /「copywriting-ja.md」里的「Draft copy in the wireframe」。
@@ -28,7 +28,7 @@ metadata:
 
 `html` 是**恰好一个**顶层 `<section>`（不包一层 div、不放多个），里面每个元素恰好一个 `data-pt-type`（行内的 `<strong>` `<span>` `<br>` 除外）；只用标准 Tailwind 工具类与主题色 token（`ink` / `ink-soft` / `muted` / `muted-soft` / `line` / `line-soft` / `surface` / `surface-soft` / `white`），不用 `text-gray-500` 这类调色板类、不写内联 `style`、响应式前缀只有 `md:` 与 `max-md:`；没有 `<script>`、事件属性、`javascript:`。站内锚点写 `href="#"` 或指向真实存在的 `id`。平台用落地页同一个引擎校验每一块，不合格整笔被拒（结果里有区块名与规则，改了再交）。
 
-## 规则（照 Ptengine 线框设计）
+## 规则
 
 - **线框不能增删、重排区块，也不能改颜色**：这些在构成里做。用户要求时一句话说明「区块的增删与排序在构成里操作，这里调整每块的内容」，再做能做的部分。没改就说没改，不要说改了。
 - **确认过的文案逐字摆放**：构成里每块的 `copy`（eyebrow / headline / claim / description / cta / ctaNote）原样放进对应位置；只给 `copy` 没覆盖的位置（图注、微文案）写新字。没有 eyebrow 的块不加。

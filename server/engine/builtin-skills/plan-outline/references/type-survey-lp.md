@@ -1,5 +1,3 @@
-<!-- 搬自 mastra-ai-lp-service workspace/skills/lp-structure-plan/references/type-survey-lp.md（e415417a），按 Kumi 改写：工具名、去掉 Ptengine 专有部分。规则正文保持原文。 -->
-
 # Type 4 — Survey / quiz LP
 
 Read this when Stage 2 selects the **survey / quiz LP** — the reader answers questions before the offer.

@@ -29,7 +29,10 @@ export function insightRows(card: SaveCard, persona?: Persona, facet?: FacetCard
   return [{ insight: cut(`${facet.title}：${facet.summary}`, 200), aspect: facet.facet, subject: cut(facet.title, 120), detail: cut(`${facet.summary}\n${lines(facet.points)}`, 8000) }];
 }
 
-export async function saveCardToOntology(ctx: Context, planId: string, card: SaveCard, ui: Locale): Promise<{ type: string; inserted: string[] }> {
+/**
+ * 存回。同一份企划同一方面同一对象（aspect + subject + 来源企划）已经存过：改写那一条，不另记一条（updated 里是改写的条目）。
+ */
+export async function saveCardToOntology(ctx: Context, planId: string, card: SaveCard, ui: Locale): Promise<{ type: string; inserted: string[]; updated: string[] }> {
   requireEdit(ctx);
   const p = await loadPlan(ctx, planId, "view");
   const m = p.draft.messaging;
@@ -58,10 +61,32 @@ export async function saveCardToOntology(ctx: Context, planId: string, card: Sav
     typeTitle = r!.type.title;
   }
   const { loadInstanceRuntime } = await import("../ontology/catalog.ts");
-  const { insertObject } = await import("../ontology/objects.ts");
+  const { insertObject, updateObject } = await import("../ontology/objects.ts");
   const irt = await loadInstanceRuntime(ctx.workspaceId);
   const source = translate(ui, msg("企划「{name}」"), { name: p.asset.name });
+  // 已经存过的：同一类里 aspect + subject + 来源（「企划「名字」」）都一样
+  const { repo } = await import("../db/data-source.ts");
+  const { OntoObjects } = await import("../db/entities.ts");
+  const existing = (await repo(OntoObjects).find({ where: { workspaceId: ctx.workspaceId, type: typeName }, select: { id: true, value: true, deletedAt: true } as never })).filter((o) => (o as { deletedAt?: unknown }).deletedAt == null);
+  const valueOf = (o: { value: string }) => {
+    try {
+      return JSON.parse(o.value) as Record<string, unknown>;
+    } catch {
+      return {};
+    }
+  };
   const inserted: string[] = [];
-  for (const r of rows) inserted.push(String((await insertObject(asUser(ctx), irt, typeName, { ...r, [CONTEXT_SOURCE_PROP]: source })).object._oid));
-  return { type: typeTitle ?? typeName, inserted };
+  const updated: string[] = [];
+  for (const r of rows) {
+    const row = { ...r, [CONTEXT_SOURCE_PROP]: source };
+    const same = existing.find((o) => {
+      const v = valueOf(o);
+      return v.aspect === r.aspect && v.subject === r.subject && v[CONTEXT_SOURCE_PROP] === source;
+    });
+    if (same) {
+      await updateObject(asUser(ctx), irt, same.id, row);
+      updated.push(same.id);
+    } else inserted.push(String((await insertObject(asUser(ctx), irt, typeName, row)).object._oid));
+  }
+  return { type: typeTitle ?? typeName, inserted, updated };
 }

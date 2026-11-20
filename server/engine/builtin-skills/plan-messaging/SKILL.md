@@ -15,7 +15,7 @@ metadata:
 ## 工具
 
 - `module_create { module: "plan", name, initial? }`：新建企划，`initial` 只能带输入 `{ intake: { lpType?, refs?, notes?, language?, methodology?, designSpecId? } }`（见下「输入」）。三幕的内容一律之后用 `module_edit` 交候选。
-- `module_read { id, part? }`：读当前修订号 `rev` 和内容。不写 `part` = 概览：阶段、能否进下一幕（canLeave）、过时（outdated）、语言、要读的类型 / 品味技能（skills）、输入与**素材全文（materials）**、诉求设计与构成的定稿、线框块名、各幕缺项（gaps）、待采用候选的摘要（candidates：hash、items、是否作废）。`part` 可写 `messaging` / `outline` / `wireframe`（含线框全文）/ `intake` / `brief`（构成读的简报文字）/ `candidate:messaging` 等（候选全文）。
+- `module_read { id, part? }`：读当前修订号 `rev` 和内容。不写 `part` = 概览：阶段、能否进下一幕（canLeave）、过时（outdated）、语言、要读的类型 / 品味技能（skills）、输入与**素材全文（materials）**、诉求设计与构成的定稿、线框块名、各幕缺项（gaps）、待采用候选的摘要（candidates：hash、items、是否作废）。`part` 可写 `messaging` / `outline` / `wireframe`（含线框全文）/ `intake` / `brief`（构成读的简报文字）/ `brief:wireframe`（线框读的简报）/ `candidate:messaging` 等（候选全文）。
 - `module_edit { id, baseRev, label, change }`：`change = { act: "messaging" | "outline" | "wireframe", objects: [...], request: "用户这次的原话" }` 把对象叠成这一幕的候选（同一个对话里接着交会叠到同一份候选上）；`change = { intake: {...} }` 改输入（直接生效）。对象不合法整笔不生效；内容不完整不会拦，结果里列出缺项（`summary`、`candidate.gaps`）。
 - `module_adopt { id, act, hash, items? }`：按候选 hash 采用（全部，或 `items` 里列的几项）。hash 对不上、或审阅期间那一幕被改过（候选作废）时会被拒，照结果说明告诉用户。
 - `module_undo { id }`：撤回这个对话里最近一笔 AI 修订（包括你帮用户的采用）。

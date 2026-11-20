@@ -1,5 +1,3 @@
-<!-- 搬自 mastra-ai-lp-service workspace/skills/copywriting-ja/references/copy-principles-ja.md（e415417a），按 Kumi 改写：工具名、去掉 Ptengine 专有部分。规则正文保持原文。 -->
-
 # コピーを書くときの原則（日本語）
 
 構成案・線框・頁面生成のどの段階でも、**画面に出るものを書く前にこれを読む**。

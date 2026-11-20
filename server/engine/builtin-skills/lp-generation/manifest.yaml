@@ -238,6 +238,13 @@ resources:
     tags: stage:block-content, region:jp, kind:markdown, visual
     kind: markdown
 
+  - id: references-tracking-and-components
+    path: references/tracking-and-components.md
+    title: 埋点と交互コンポーネント（ランディングページと企画ワイヤーフレーム共用）
+    summary: data-pt-track の書き方とイベント名の付け方 / 使えるコンポーネント（faq・countdown・carousel・tabs・sticky-cta・kumi-form・ライブラリ）
+    tags: stage:block-content, stage:page, kind:markdown, format
+    kind: markdown
+
   - id: references-v4-format
     path: references/v4-format.md
     title: v4 ランディングページ形式（Kumi）

@@ -6,8 +6,6 @@ metadata:
   version: "1.0"
 ---
 
-<!-- 搬自 mastra-ai-lp-service workspace/skills/lp-type-article（e415417a），按 Kumi 改写：工具名、去掉 Ptengine 专有部分。规则正文保持原文。 -->
-
 # 記事型（啓蒙訴求LP）
 
 線框を描くときにも、線框を飛ばして頁面を 0 から作るときにも、同じように使う。
@@ -91,8 +89,7 @@ Structure it as editorial reading, not a brochure: an article header (media name
 セクションごとの実例は `structure-to-wireframe-v4` の `assets/types/blocks-article.html`
 （線框ではプロンプトの `## Page-type blocks` として渡される。色は `@theme` の
 トークン、図位は `data-pt-placeholder` の画像要素、inline style は無し）。
-クラスは素の Tailwind。頁面設計段階では、v2 は同じ構図を inline style で組み直し、
-v4 はユーティリティのまま運ぶ —— v4 の編集器は inline style を受け付けない。
+クラスは素の Tailwind。頁面設計段階でもユーティリティのまま運ぶ —— 編集器は inline style を受け付けない。
 
 | ブロック | 用途 |
 |---|---|

@@ -1,5 +1,3 @@
-<!-- 搬自 mastra-ai-lp-service workspace/skills/lp-structure-plan/references/type-article-lp.md（e415417a），按 Kumi 改写：工具名、去掉 Ptengine 专有部分。规则正文保持原文。 -->
-
 # Type 3 — Article-type LP (advertorial)
 
 Read this when Stage 2 selects the **article-type LP**. ⚠ This type carries the heaviest Japan compliance load — read the notes at the bottom before finalizing.

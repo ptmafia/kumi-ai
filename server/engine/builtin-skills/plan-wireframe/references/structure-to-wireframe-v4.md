@@ -1,5 +1,3 @@
-<!-- 搬自 mastra-ai-lp-service workspace/skills/structure-to-wireframe-v4（e415417a），按 Kumi 改写：工具名、去掉 Ptengine 专有部分。规则正文保持原文。 -->
-
 # LP Wireframe Production
 
 ## 1. The job, and the one red line
@@ -77,7 +75,7 @@ The wireframe is **editor-ready**: its sections feed straight into the LP editor
 - **In-page anchors must resolve.** An `<a href="#something">` whose target does not exist is flagged by the editor's page check as 「配置有误：锚点目标不存在」. So either write `href="#"` (no destination yet — the normal choice in a wireframe), or put a matching plain `id="something"` on the `<section>` you are pointing at. Never invent an `href="#sec-form"` and leave it to someone else to create the target.
 - **CTAs are real `<a>`/`<button>`**, never a styled `<span>`, and the arrow goes in the text.
 - **`data-pt-name`** on sections and major containers; **`data-pt-description`** (one sentence) on sections, components and CTAs only; **`data-pt-track`** `{"eventName":"…"}` on conversion elements. **Never write `data-pt-id`** — the parser assigns it, and hardcoded ids collide the moment a block is duplicated.
-- **Interactive components are settings-driven empty nodes** — `<div data-pt-type="component" data-pt-component="faq" data-pt-component-settings='{…}'>`. Never hand-write their inner markup or scripts; the editor renders them. See `interactive-components/SKILL.md`.
+- **Interactive components are settings-driven empty nodes** — `<div data-pt-type="component" data-pt-component="faq" data-pt-component-settings='{…}'>`. Never hand-write their inner markup or scripts; the editor renders them. Only the component types listed in `references/tracking-and-components.md` exist.
 - **Section = full-bleed band; content column = a container at `max-w-300 mx-auto`** (1200px) — except for the single-column formats (article, long-form, survey), whose column is `max-w-[750px] mx-auto` (§3.6). Never put a `max-w-*` on the section itself (it kills the full-bleed background), and never use the 600px preview-card width as a content width — see §11.
 - **Color comes only from the skeleton's theme tokens**: `surface` / `surface-soft` fills, `line-soft` / `line` borders, `muted-soft` / `muted` secondary text, `ink-soft` / `ink` / `ink-strong` primary text and the primary CTA fill, `white` bands. Never a Tailwind palette class (`gray-*`, `slate-*`, `red-*` …): it compiles, but it does not follow the theme and the editor flags it (`NATIVE_PALETTE`). No other hue unless the brand supplied one (§1) — and then as a token in the theme, never a palette class.
 - **Text stays legible on its background.** Pick text and background tokens with enough contrast to read at a glance: dark text (`ink` / `ink-soft`) on `white` / `surface` / `surface-soft`, `white` text only on an `ink` / `ink-strong` fill. Secondary `muted` / `muted-soft` text never sits on a tinted or dark band. **Text placed on an image** always gets an overlay between the image and the text, in the color opposite to the text: a dark overlay under white text, a white overlay under dark text. It is a solid-colored layer over the whole image area the text sits on, opaque enough that the text reads whatever the picture turns out to be, translucent enough that the picture still shows. In a wireframe that overlay is a `container` laid over the frame (`absolute inset-0 bg-ink/60` under `white` text, `bg-white/70` under `ink` text), with the text above it.
@@ -108,7 +106,7 @@ Translate the structure plan's "elements to place" with this table rather than r
 | Price / fee | price `<p data-pt-type="text" class="text-3xl font-extrabold whitespace-nowrap text-ink">` beside a struck `<p data-pt-type="text" class="text-sm text-muted-soft line-through">` |
 | Problem empathy band | a `<section data-pt-type="section" class="… bg-surface">` with a check list of the reader's own lines, each line a `<p data-pt-type="text" …>` |
 | Product / feature with image | `<div data-pt-type="container" class="flex flex-col gap-4 md:flex-row md:items-center">` (`md:flex-row-reverse` to alternate), frame and text each `min-w-0 flex-1` |
-| FAQ | an `interactive-components` faq component (empty settings node) |
+| FAQ | a `faq` component (empty settings node; see `references/tracking-and-components.md`) |
 | Nav / footer | nav `<div data-pt-type="container" class="flex flex-wrap items-center justify-between gap-2 py-2 px-4">`; footer `<section data-pt-type="section" class="py-6 px-4 text-xs text-muted-soft bg-surface">` |
 
 If a content type isn't covered, do not force-fit. Ask "what is this content's essence, how does the reader scan it," then compose a low-fidelity representation from the same tokens, radii and type scale — no new colors, no decoration.

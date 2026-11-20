@@ -1,5 +1,3 @@
-<!-- 搬自 mastra-ai-lp-service presets/data/methodology.zh.ts（e415417a），内容原文 -->
-
 # BtoB SaaS类LP方法论
 
 - slug: `btob-saas`

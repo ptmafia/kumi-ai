@@ -6,8 +6,6 @@ metadata:
   version: "1.0"
 ---
 
-<!-- 搬自 mastra-ai-lp-service workspace/skills/jp-page-taste（e415417a），按 Kumi 改写：工具名、去掉 Ptengine 专有部分。规则正文保持原文。 -->
-
 # JP Page Taste — Anti-AI-Slop Design, Copy & Imagery for Japan
 
 > Design, copy, and imagery are **one decision** for a Japan-facing page, not

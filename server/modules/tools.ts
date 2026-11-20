@@ -179,7 +179,7 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
   });
   const readParams = Type.Object({
     id: idParam,
-    part: Type.Optional(Type.String({ maxLength: 200, description: "只读一部分（模块自己定义：落地页可写某个 data-pt-id 取它的完整 HTML，theme 取主题块，settings 取 SEO 与分享设置和预检；企划可写 messaging / outline / wireframe / intake / brief / candidate:<幕>）；不写读全部可编辑部分" })),
+    part: Type.Optional(Type.String({ maxLength: 200, description: "只读一部分（模块自己定义：落地页可写某个 data-pt-id 取它的完整 HTML，theme 取主题块，settings 取 SEO 与分享设置和预检；企划可写 messaging / outline / wireframe / intake / brief / brief:wireframe / candidate:<幕>）；不写读全部可编辑部分" })),
   });
   const editParams = Type.Object({
     id: idParam,

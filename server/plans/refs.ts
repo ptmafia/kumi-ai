@@ -53,9 +53,17 @@ export async function resolveRefs(ctx: Context, refs: PlanRef[]): Promise<Resolv
   return out;
 }
 
-/** 引用内容的摘要（顺序与内容都算） */
+/**
+ * 引用内容的摘要（顺序与内容都算）。用来判断过时与候选作废，**与看的人是谁无关**：内容用系统身份现取（refsKeyFor），
+ * 协作者看不到某个引用的资产也不会因此被判过时、候选被删；给 AI 的素材另按调用人的权限取（resolveRefs(ctx, …)）。
+ */
 export function refsKeyOf(resolved: ResolvedRef[]): string {
   return sha256(JSON.stringify(resolved.map((r) => ({ kind: r.ref.kind, id: r.ref.id ?? null, note: r.ref.note ?? null, slot: r.ref.slot ?? null, content: r.missing ? null : r.content }))));
+}
+
+/** 与权限无关的引用摘要：系统身份取内容（删掉的照样算 missing） */
+export async function refsKeyFor(ctx: Context, refs: PlanRef[]): Promise<string> {
+  return refsKeyOf(await resolveRefs({ workspaceId: ctx.workspaceId, userId: ctx.userId, role: "owner", system: true }, refs));
 }
 
 export type PlanDigests = { refsKey: string; messaging: string; outline: string; wireframe: string };
@@ -64,12 +72,27 @@ export function digestsOf(d: PlanDraft, refsKey: string): PlanDigests {
   return { refsKey, messaging: sha256(messagingDigestInput(d, refsKey)), outline: sha256(outlineDigestInput(d, refsKey)), wireframe: sha256(wireframeDigestInput(d, refsKey)) };
 }
 
-export async function planDigests(ctx: Context, d: PlanDraft, resolved?: ResolvedRef[]): Promise<PlanDigests> {
-  return digestsOf(d, refsKeyOf(resolved ?? (await resolveRefs(ctx, d.intake.refs))));
+export async function planDigests(ctx: Context, d: PlanDraft): Promise<PlanDigests> {
+  return digestsOf(d, await refsKeyFor(ctx, d.intake.refs));
 }
 
-/** 候选的作废判定基准：这一幕现在的定稿 + 这一幕的输入摘要；审阅期间任一变了，候选作废 */
-export function baseKeyOf(act: PlanAct, d: PlanDraft, g: PlanDigests): string {
+/** 诉求设计里一个单元在定稿里的样子（逐项审阅的单位，与 shared/plans/ops.ts diffItems 的 id 一致） */
+export function messagingUnitValue(m: PlanDraft["messaging"], unit: string): unknown {
+  if (unit.startsWith("persona:")) return m.personas.find((p) => p.name === unit.slice(8)) ?? null;
+  if (unit.startsWith("card:")) return m.overview.find((f) => f.facet === unit.slice(5)) ?? null;
+  if (unit === "axes") return m.axes;
+  if (unit === "zeitgeist") return m.zeitgeist;
+  if (unit === "copies") return { copies: m.copies, coreCopyId: m.coreCopyId ?? null };
+  return null;
+}
+
+/**
+ * 候选的作废判定基准：这一幕的输入摘要 + 定稿。
+ * 诉求设计按条目判（units = 候选涉及的单元）：只看这些单元在审阅期间变没变——审阅画像候选时用户标文案、再来一批文案，候选照样能采用。
+ * 构成与线框整幕判（差异审阅期间别处改了构成 / 线框就作废）。
+ */
+export function baseKeyOf(act: PlanAct, d: PlanDraft, g: PlanDigests, units?: string[] | null): string {
+  if (act === "messaging" && units) return sha256(JSON.stringify({ act, units: units.map((u) => [u, messagingUnitValue(d.messaging, u)]), input: g.messaging }));
   return sha256(JSON.stringify({ act, def: d[act], input: g[act] }));
 }
 

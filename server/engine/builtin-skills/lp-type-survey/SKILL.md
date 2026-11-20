@@ -6,8 +6,6 @@ metadata:
   version: "1.0"
 ---
 
-<!-- 搬自 mastra-ai-lp-service workspace/skills/lp-type-survey（e415417a），按 Kumi 改写：工具名、去掉 Ptengine 专有部分。规则正文保持原文。 -->
-
 # 調査型（アンケート・診断LP）
 
 線框を描くときにも、線框を飛ばして頁面を 0 から作るときにも使う。ただし**この型だけは二つの段階で

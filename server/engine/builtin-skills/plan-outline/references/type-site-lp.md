@@ -1,5 +1,3 @@
-<!-- 搬自 mastra-ai-lp-service workspace/skills/lp-structure-plan/references/type-site-lp.md（e415417a），按 Kumi 改写：工具名、去掉 Ptengine 专有部分。规则正文保持原文。 -->
-
 # Type 1 — Site-type LP (default)
 
 Read this when Stage 2 selects the **site-type LP**. It is the default type when the input doesn't clearly indicate another.

@@ -1,5 +1,3 @@
-<!-- 搬自 mastra-ai-lp-service presets/data/methodology.zh.ts（e415417a），内容原文 -->
-
 # 机能性商品LP方法论
 
 - slug: `functional-goods`

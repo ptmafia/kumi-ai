@@ -211,7 +211,7 @@ export type MemoryConfig = {
  *   - mcpServers：这个 Agent 绑定的 MCP 服务器资源列表；Task 7-10 阶段恒为空数组。
  */
 /** 确认卡上说明的代码（src/features/conversation/ApprovalCard.tsx 出文案） */
-export type ApprovalNotice = "team_memory" | "external_content" | { code: "skill_env"; vars: string[] };
+export type ApprovalNotice = "team_memory" | "external_content" | /** 读过外部内容后 web_fetch 要打开没出现过的网址（server/engine/web-tools.ts） */ "web_unlisted_url" | { code: "skill_env"; vars: string[] };
 
 export type ToolContext = {
   ctx: KumiContext;

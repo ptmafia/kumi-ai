@@ -831,6 +831,7 @@ const dict: Record<string, string> = {
   "{verb}「{name}」": "{verb} “{name}”",
   "看今天的提醒": "Check today’s alerts",
   "查帮助中心": "Check the Help Center",
+  "这次对话读到了网上的内容，现在要打开的网址没有出现在你的消息或搜索结果里。为防止网页里夹带的指令把资料带到外面，打开前请看一眼地址。": "This conversation has read content from the web, and the address about to be opened did not appear in your messages or the search results. To keep instructions hidden in a page from sending your information elsewhere, please check the address before opening it.",
   "联网搜索": "Search the web",
   "联网搜索：{query}": "Search the web: {query}",
   "读取网页": "Read a web page",

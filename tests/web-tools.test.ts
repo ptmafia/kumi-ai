@@ -8,6 +8,7 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type IncomingMessage } from "node:http";
+import { gzipSync } from "node:zlib";
 import { setupTestDb, teardownTestDb, seedWorkspace, insertRow } from "./helpers/db.ts";
 import type { ToolInvocation } from "../server/engine/agent-types.ts";
 import type { Context } from "../server/store";
@@ -33,11 +34,12 @@ const DDG_HTML = `<html><body>
 <div class="result results_links"><h2><a class="result__a" href="//duckduckgo.com/l/?uddg=${enc("https://brand.example.jp/about?x=1")}&rut=abc">ブランド <b>公式</b></a></h2>
   <a class="result__snippet" href="#">ブランドの  公式サイト。</a></div>
 <div class="result result--ad"><a class="result__a" href="https://duckduckgo.com/y.js?ad_domain=ads.example&u3=x">広告</a><a class="result__snippet">ad</a></div>
+<div class="result result--ad"><a class="result__a" href="//duckduckgo.com/l/?uddg=${enc("https://sponsor.example.com/")}">広告2</a></div>
 <div class="result"><a class="result__a" href="//duckduckgo.com/l/?uddg=${enc("https://rival.example.com/")}">競合</a><div class="result__snippet">競合の説明</div></div>
 <div class="result"><a class="result__a" href="//duckduckgo.com/l/?uddg=${enc("https://brand.example.jp/about?x=1")}">重複</a></div>
 </body></html>`;
 const BING_HTML = `<html><body><ol id="b_results">
-<li class="b_algo"><h2><a href="https://www.bing.com/ck/a?!&amp;&amp;p=1&amp;u=${b64("https://review.example.net/item/1")}&amp;ntb=1">口コミ</a></h2><div class="b_caption"><p>口コミまとめ</p></div></li>
+<li class="b_algo"><h2><a href="https://www.bing.com/ck/a?!&amp;&amp;p=1&amp;u=${b64("https://review.example.net/item/1")}&amp;ntb=1">口コミ</a></h2><p class="b_attribution">review.example.net</p><div class="b_caption"><p>口コミまとめ</p></div></li>
 <li class="b_algo"><h2><a href="https://direct.example.org/page">直接リンク</a></h2><p>direct</p></li>
 <li class="b_ad"><h2><a href="https://www.bing.com/aclick?ld=x">広告</a></h2></li>
 </ol></body></html>`;
@@ -50,7 +52,11 @@ const PAGE = `<!doctype html><html><head><title> 春の新作 | Brand </title><m
 <div hidden>隠しテキスト</div><div style="display: none">非表示</div><noscript>noscript-text</noscript><svg><text>svg-text</text></svg>
 <img src="/a.png" alt="商品写真"><template><p>template-text</p></template></main></body></html>`;
 
-let mode: "ddg" | "ddg-limited" | "both-down" | "both-empty" = "ddg";
+let mode: "ddg" | "ddg-limited" | "ddg-limited-bing-down" | "both-down" | "both-empty" = "ddg";
+// 2 万层嵌套的 div（恶意页面：递归遍历会爆栈、同步解析会卡住主线程）
+const DEEP = `<html><body>${"<div>".repeat(20_000)}深い${"</div>".repeat(20_000)}</body></html>`;
+const BIG_META = `<html><head><title>${"T".repeat(5000)}</title><meta name="description" content="${"D".repeat(5000)}"></head><body><p>x</p>
+<a href="/ok">ok</a><a href="/${"q".repeat(600)}">long</a>${Array.from({ length: 150 }, (_, i) => `<a href="/p/${i}/${"z".repeat(300)}">${i}</a>`).join("")}</body></html>`;
 const hits: string[] = [];
 const site = createServer((req: IncomingMessage, res) => {
   const u = new URL(req.url ?? "/", "http://x");
@@ -58,16 +64,20 @@ const site = createServer((req: IncomingMessage, res) => {
   const html = (body: string | Buffer, status = 200, type = "text/html; charset=utf-8") => res.writeHead(status, { "content-type": type }).end(body);
   if (u.pathname === "/ddg/html/") {
     if (mode === "both-down") return res.destroy();
-    if (mode === "ddg-limited") return html("<html><body>slow down</body></html>", 202);
+    if (mode === "ddg-limited" || mode === "ddg-limited-bing-down") return html("<html><body>slow down</body></html>", 202);
     if (mode === "both-empty") return html("<html><body>no results</body></html>");
     return html(DDG_HTML);
   }
   if (u.pathname === "/bing/search") {
-    if (mode === "both-down") return res.destroy();
+    if (mode === "both-down" || mode === "ddg-limited-bing-down") return res.destroy();
     if (mode === "both-empty") return html("<html><body></body></html>");
     return html(BING_HTML);
   }
   if (u.pathname === "/page") return html(PAGE);
+  if (u.pathname === "/deep") return html(DEEP);
+  if (u.pathname === "/big-meta") return html(BIG_META);
+  if (u.pathname === "/gzip") return res.writeHead(200, { "content-type": "text/html; charset=utf-8", "content-encoding": "gzip" }).end(gzipSync(Buffer.from(PAGE)));
+  if (u.pathname === "/weird-encoding") return res.writeHead(200, { "content-type": "text/html", "content-encoding": "zstd-x" }).end("??");
   if (u.pathname === "/long") return html(`<html><body><p>${LONG}</p></body></html>`);
   // 「日本」的 Shift_JIS 字节（93 FA 96 7B）
   if (u.pathname === "/sjis") return html(Buffer.concat([Buffer.from("<html><head><title>"), Buffer.from([0x93, 0xfa, 0x96, 0x7b]), Buffer.from("</title></head><body>ok</body></html>")]), 200, "text/html; charset=Shift_JIS");
@@ -138,9 +148,11 @@ test("search parses ddg and falls back", async () => {
     b.results.map((x) => x.url),
     ["https://review.example.net/item/1", "https://direct.example.org/page"],
   );
-  assert.equal(b.results[0]!.snippet, "口コミまとめ");
+  assert.equal(b.results[0]!.snippet, "口コミまとめ", "摘要优先 .b_caption p");
   assert.ok(hits.some((h) => h.startsWith("/bing/search") && h.includes("mkt=ja-JP")), hits.join(","));
 
+  // 广告条目（.result--ad）即使链接像普通结果也跳过
+  assert.ok(!r.results.some((x) => x.url.includes("sponsor")));
   // 两家都回了空页：没搜到；两家都出错：服务用不了。都不编造
   mode = "both-empty";
   const none = await W.webSearch("xyz", opts);
@@ -150,6 +162,10 @@ test("search parses ddg and falls back", async () => {
   mode = "both-down";
   const down = await W.webSearch("xyz", opts);
   assert.equal(!down.ok && down.code, "search_unavailable");
+  // DDG 限流（202）也算没答上：再加上 Bing 出错 = 服务用不了，不是「没搜到」
+  mode = "ddg-limited-bing-down";
+  const limited = await W.webSearch("xyz", opts);
+  assert.equal(!limited.ok && limited.code, "search_unavailable");
   mode = "ddg";
 });
 
@@ -175,6 +191,22 @@ test("fetch extracts visible text and blocks private", async () => {
   assert.equal(sjis.ok && sjis.title, "日本");
   const plain = await W.webFetchPage("https://shop.example.com/plain", opts);
   assert.ok(plain.ok && plain.text === "第一行\n\n第二行", JSON.stringify(plain));
+  // 压缩的响应在上限内解压；不认得的压缩方式明确报错
+  const gz = await W.webFetchPage("https://shop.example.com/gzip", opts);
+  assert.ok(gz.ok && gz.text.includes("送料無料"), JSON.stringify(gz));
+  const weird = await W.webFetchPage("https://shop.example.com/weird-encoding", opts);
+  assert.equal(!weird.ok && weird.code, "bad_encoding");
+  // 标题、描述、链接都有上限：单条过长的链接丢掉，总字数有预算
+  const big = await W.webFetchPage("https://shop.example.com/big-meta", opts);
+  assert.ok(big.ok, JSON.stringify(big).slice(0, 300));
+  if (big.ok) {
+    assert.equal(big.title.length, W.TITLE_MAX);
+    assert.equal(big.description.length, W.DESCRIPTION_MAX);
+    assert.ok(big.links.every((l) => l.length <= W.LINK_MAX_CHARS));
+    assert.ok(!big.links.some((l) => l.includes("q".repeat(600))), "超长链接丢掉");
+    assert.ok(big.links.reduce((n, l) => n + l.length, 0) <= W.LINKS_TOTAL_CHARS);
+    assert.ok(big.links.length < 100 && big.links.length > 10, String(big.links.length));
+  }
   const hop = await W.webFetchPage("https://shop.example.com/hop", opts);
   assert.ok(hop.ok && hop.url === "https://shop.example.com/page" && hop.title === "春の新作 | Brand", "站内跳转照常跟");
 
@@ -210,6 +242,40 @@ test("non-html explained", async () => {
   const miss = await W.webFetchPage("https://shop.example.com/missing", opts);
   assert.ok(!miss.ok && miss.code === "http_error" && miss.status === 404);
   assert.ok(!JSON.stringify(miss).includes("ページが見つかりません"));
+});
+
+test("deeply nested page gives a clear error without blocking the event loop", async () => {
+  await _resetRateLimitsForTests("web_");
+  // 主线程每 20ms 跳一次：记录最大间隔（解析在 worker 里，主线程不该被卡住）
+  let last = Date.now();
+  let gap = 0;
+  const tick = setInterval(() => {
+    const now = Date.now();
+    gap = Math.max(gap, now - last);
+    last = now;
+  }, 20);
+  const started = Date.now();
+  const r = await W.webFetchPage("https://shop.example.com/deep", opts);
+  clearInterval(tick);
+  assert.ok(Date.now() - started < W.FETCH_TIMEOUT_MS, "在时限内返回");
+  assert.equal(!r.ok && r.code, "too_complex", JSON.stringify(r).slice(0, 300));
+  assert.ok(!r.ok && r.error.includes("不是地址打不开") && r.error.includes("嵌套超过"), !r.ok ? r.error : "");
+  assert.ok(Date.now() - started < 3000, "深嵌套在解析前就拦下");
+  // 深但没超上限的页面：worker 里的遍历不递归，照常取到正文
+  const okDeep = await W.extractPage(`<html><body>${"<div>".repeat(W.DEPTH_MAX - 100)}深い${"</div>".repeat(W.DEPTH_MAX - 100)}</body></html>`, "https://a.example/");
+  assert.ok(okDeep.ok && okDeep.page.text === "深い", JSON.stringify(okDeep).slice(0, 200));
+  assert.ok(W.nestingDepth("<div><p>a<p>b<br><img src=x><div/></div>") === 1, "空元素、可省略结束标签的元素不算加深");
+  assert.ok(gap < 500, `事件循环最长停了 ${gap}ms`);
+  // 解析超时：结束 worker、给清楚的说明；之后的页面照常读
+  W._setParseTimeoutForTests(1);
+  try {
+    const t = await W.webFetchPage("https://shop.example.com/page", opts);
+    assert.equal(!t.ok && t.code, "too_complex");
+    assert.ok(!t.ok && t.error.includes("解析不完"), !t.ok ? t.error : "");
+  } finally {
+    W._setParseTimeoutForTests(null);
+  }
+  assert.equal((await W.webFetchPage("https://shop.example.com/page", opts)).ok, true);
 });
 
 // ── 限流 ───────────────────────────────────────────────────────────────
@@ -263,6 +329,26 @@ test("tools only in plan build", async () => {
   assert.ok(JSON.stringify(ok.content).includes("送料無料"));
   const bad = await fetchTool.execute("c", { url: `http://127.0.0.1:${port}/secret` } as never, () => {}, plan.tc, inv, BACKGROUND_CONTEXT);
   assert.equal((bad as { isError?: boolean }).isError, true);
+
+  // 外发防护：没读过外部内容时任何网址都不拦；读过之后只放行用户消息、搜索结果、读过的页面与它的 links 里出现过的网址
+  const forced = plan.tc.forced!.get("web_fetch")!;
+  const notice = plan.tc.approvalNotices!.get("web_fetch")!;
+  plan.tc.userText = "参考一下 https://user.example.com/brief?id=1。还有别的吗";
+  assert.equal(await forced({ url: "https://evil.example.com/?d=secret" }), null, "没读过外部内容时不拦");
+  plan.tc.externalSeen = true;
+  assert.ok(await forced({ url: "https://evil.example.com/?d=secret" }), "读过之后，没出现过的网址要确认");
+  assert.equal(await notice({ url: "https://evil.example.com/?d=secret" }), "web_unlisted_url");
+  assert.equal(await forced({ url: "https://user.example.com/brief?id=1" }), null, "用户消息里的网址放行");
+  assert.ok(await forced({ url: "https://user.example.com/brief?id=2" }), "要完全相同");
+  // 之前 web_fetch 读过的页面与它的 links 放行
+  assert.equal(await forced({ url: "https://other.example.com/x" }), null, "上面读过的 /page 里的链接");
+  assert.equal(await forced({ url: "https://shop.example.com/about#team" }), null, "只差 # 也算同一个");
+  // web_search 的结果放行
+  const searchTool = plan.tools.find((t) => t.name === "web_search")!;
+  assert.ok(await forced({ url: "https://rival.example.com/" }));
+  mode = "ddg";
+  await searchTool.execute("c", { query: "競合" } as never, () => {}, plan.tc, inv, BACKGROUND_CONTEXT);
+  assert.equal(await forced({ url: "https://rival.example.com/" }), null, "搜索结果里的网址放行");
 
   for (const kind of ["landing_page", "form", null] as const) {
     const other = (await compiled(kind)).tools.map((t) => t.name);

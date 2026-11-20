@@ -37,7 +37,7 @@ Agent 只能经过「读 → 出改动 → 校验 → 应用 → 可撤回」改
 | `module_publish { id, action }` | 发布 / 暂停 / 恢复：一律出确认卡（地址、改了什么、阻止项），有阻止项时直接拒绝 |
 | `module_stats { id, period? }` | 程序算好的数（表单：份数、完成率、漏斗、逐题分布；落地页：打开 / 点击 / 提交按天），Agent 只转述 |
 | `figma_read`、`lp_component_save` | 只在落地页搭建里：读 Figma 设计稿（导出的图存进媒体库）；把一段 html / css / js 存成组件资产 |
-| `web_search { query, lang? }`、`web_fetch { url }` | 只在企划搭建里（联网调研，`server/engine/web-tools.ts`）：搜索返回最多 8 条 `{ title, url, snippet }`；读网页返回标题、描述、可见正文（≤10000 字）与绝对链接（≤100）。只读、免确认、按外部内容处理；按工作空间跨节点限流（搜索 30 次 / 分钟、读网页 60 次 / 分钟）；失败如实返回原因（没搜到、内网、非网页、HTTP 错误），不编造 |
+| `web_search { query, lang? }`、`web_fetch { url }` | 只在企划搭建里（联网调研，`server/engine/web-tools.ts`）：搜索返回最多 8 条 `{ title, url, snippet }`；读网页返回标题、描述、可见正文（≤10000 字）与绝对链接（≤100）。只读、平时免确认、按外部内容处理；本轮读过外部内容后，`web_fetch` 只放行出现在用户这次消息、搜索结果或读过的页面链接里的完全相同的网址，别的网址出确认卡（Solo 也不放行）；网页在 worker 线程里解析，嵌套过深 / 解析超时给明确说明；按工作空间跨节点限流（搜索 30 次 / 分钟、读网页 60 次 / 分钟）；失败如实返回原因（没搜到、内网、非网页、HTTP 错误），不编造 |
 
 和打开着的编辑器同步：服务端草稿是唯一真相，`draftRev` 是乐观锁。编辑器手改防抖自动保存（`PUT …/draft { baseRev }`，冲突 409 后重载）；
 每应用一笔服务端发运行事件 `module_edited { assetId, module, rev, baseRev, label, ops? | form? | settingsOnly? }`，编辑器落地页用同一组 op 应用（只改了 SEO 设置时只接修订号）、表单直接换草稿，

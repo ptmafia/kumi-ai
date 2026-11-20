@@ -169,6 +169,8 @@ export const LIBRARY_SORTS: { value: LibrarySort; label: string }[] = [
 export function listPath(o: { folderId?: string; scope: LibraryScope; kind: LibraryKindFilter; q: string; cursor?: string | null; sort?: LibrarySort }): string {
   const p = new URLSearchParams();
   p.set("kind", o.kind === "all" ? (hidesConversations(o) ? LIBRARY_KINDS.filter((k) => k !== "conversation") : LIBRARY_KINDS).join(",") : o.kind);
+  // 「所有类型」不列自动入库的图片（在「图片」视图里看）；单选「文件」时照常列
+  if (o.kind === "all") p.set("hideAuto", "1");
   if (o.scope !== "all") p.set("scope", o.scope);
   if (o.q.trim()) p.set("q", o.q.trim());
   else if (o.scope === "all" && o.folderId) p.set("parentId", o.folderId);

@@ -41,9 +41,11 @@ export type StoreImageInput = ({ bytes: Uint8Array; url?: undefined } | { url: s
 const tooLarge = () => fail(413, "图片不能超过 10MB", undefined, { code: "media_too_large" });
 
 /** 取一张外链图片的字节（只走 safeFetch：不连内网、不跟随跳转；超过 10MB 中止）；失败抛出 */
-export async function fetchImageBytes(url: string, timeoutMs: number): Promise<Uint8Array> {
+/** max：字节上限（默认 10MB，超了中止连接、报图片太大）；signal：调用方的中止信号 */
+export async function fetchImageBytes(url: string, timeoutMs: number, o: { max?: number; signal?: AbortSignal } = {}): Promise<Uint8Array> {
   const { safeFetch } = await import("../network.ts");
-  const res = await safeFetch(url, { timeoutMs, headers: { accept: "image/png,image/jpeg,image/gif,image/webp,image/avif" } });
+  const max = o.max ?? IMAGE_MAX_BYTES;
+  const res = await safeFetch(url, { timeoutMs, headers: { accept: "image/png,image/jpeg,image/gif,image/webp,image/avif" }, ...(o.signal ? { signal: o.signal } : {}) });
   if (!res.ok || !res.body) {
     await res.body?.cancel().catch(() => undefined);
     throw new Error(`HTTP ${res.status}`);
@@ -55,7 +57,7 @@ export async function fetchImageBytes(url: string, timeoutMs: number): Promise<U
     const { done, value } = await reader.read();
     if (done) break;
     size += value.length;
-    if (size > IMAGE_MAX_BYTES) {
+    if (size > max) {
       await reader.cancel().catch(() => undefined);
       tooLarge();
     }

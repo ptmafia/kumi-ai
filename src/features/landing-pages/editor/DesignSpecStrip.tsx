@@ -42,34 +42,38 @@ export function DesignSpecStrip({ pageId, ed }: { pageId: string; ed: LpEditor }
   const aiBusy = ed.locked || ed.aiRunning;
   const busyRef = useRef(aiBusy);
   busyRef.current = aiBusy;
+  const draftRef = useRef(ed.draft);
+  draftRef.current = ed.draft;
   useEffect(() => {
     if (!handle || !record || pendingDone.current || aiBusy || !ed.canEdit || !record.settings.designSpecFontsPending || !record.settings.designSpecId) return;
+    // 卸载 / 依赖变了：在途的这次作废（不提示、不清标记），下次重来
+    let cancelled = false;
+    const abandon = () => void (pendingDone.current = false);
     const timer = setTimeout(() => {
       if (busyRef.current || handle.aiLocked() || pendingDone.current) return;
       pendingDone.current = true;
       void (async () => {
         try {
           const s = await getDesignSpec(record.settings.designSpecId!);
-          if (busyRef.current) {
-            pendingDone.current = false;
-            return;
-          }
+          if (cancelled || busyRef.current) return abandon();
           const f = await declareSpecFonts(handle, s.fonts.map((x) => x.family));
           // 正好又被 AI 锁上：这次没做，标记留着，解锁后再来
-          if (f.skipped) {
-            pendingDone.current = false;
-            return;
-          }
+          if (cancelled || f.skipped) return abandon();
           if (f.missed.length) toast.warning(t("设计规范里的这些字体没找到，页面先用默认字体：{names}", { names: joinList(f.missed) }));
+          // 字体声明先存进草稿，存好了再清标记（冲突 / 没存上时标记留着，下次打开还会声明）
+          await draftRef.current.flush();
+          if (cancelled) return abandon();
+          await updateLandingSettings(pageId, { designSpecFontsPending: false });
         } catch {
-          /* 读不到规范：不声明，下次打开再试 */
-          pendingDone.current = false;
-          return;
+          /* 读不到规范、草稿没存上或设置没写上：标记留着，下次再试 */
+          abandon();
         }
-        await updateLandingSettings(pageId, { designSpecFontsPending: false }).catch(() => undefined);
       })();
     }, PENDING_FONTS_IDLE_MS);
-    return () => clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [handle, record, ed.canEdit, pageId, aiBusy]);
 
   if (!ed.canEdit || !record) return null;

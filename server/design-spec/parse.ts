@@ -538,26 +538,18 @@ async function ask(ctx: Context, specId: string, system: string, parts: Part[], 
   return { json: json!, imagesDropped: r.imagesDropped };
 }
 
-/** 取一张图给模型看（失败跳过） */
-async function imagePart(url: string, signal?: AbortSignal): Promise<Part | null> {
+/** 给模型看的图最大多少（边读边计数，超了中止连接） */
+export const MODEL_IMAGE_MAX = 4 * 1024 * 1024;
+
+/** 取一张图给模型看（失败、太大、不是图都跳过）；跟着任务的中止信号走 */
+export async function imagePart(url: string, signal?: AbortSignal): Promise<Part | null> {
   try {
     if (signal?.aborted) return null;
-    const { safeFetch } = await import("../network.ts");
+    const { fetchImageBytes } = await import("../images/service.ts");
     const { sniffImage } = await import("../../shared/images.ts");
-    // 跟着任务的中止信号走（超时 / 停机时不留挂着的下载）；4MB 以上的图不给模型
-    const res = await safeFetch(url, { timeoutMs: 8_000, headers: { accept: "image/png,image/jpeg,image/gif,image/webp,image/avif" }, ...(signal ? { signal } : {}) });
-    if (!res.ok || !res.body) {
-      await res.body?.cancel().catch(() => undefined);
-      return null;
-    }
-    const len = Number(res.headers.get("content-length") || 0);
-    if (len > 4 * 1024 * 1024) {
-      await res.body.cancel().catch(() => undefined);
-      return null;
-    }
-    const bytes = new Uint8Array(await res.arrayBuffer());
+    const bytes = await fetchImageBytes(url, 8_000, { max: MODEL_IMAGE_MAX, ...(signal ? { signal } : {}) });
     const mime = sniffImage(bytes);
-    if (!mime || bytes.byteLength > 4 * 1024 * 1024) return null;
+    if (!mime) return null;
     return { type: "image", data: Buffer.from(bytes).toString("base64"), mimeType: mime };
   } catch {
     return null;

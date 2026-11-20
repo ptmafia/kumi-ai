@@ -40,6 +40,8 @@ test("listPath：浏览目录按 parentId；搜索与「我的 / 共享 / 回收
   const inFolder = new URLSearchParams(listPath({ folderId: "f1", scope: "all", kind: "file", q: "" }).split("?")[1]);
   assert.equal(inFolder.get("parentId"), "f1");
   assert.equal(inFolder.get("kind"), "file");
+  assert.equal(all.get("hideAuto"), "1", "「所有类型」不列自动入库的图片");
+  assert.equal(inFolder.get("hideAuto"), null, "单选「文件」照常列");
   const search = new URLSearchParams(listPath({ folderId: "f1", scope: "all", kind: "all", q: " 报告 " }).split("?")[1]);
   assert.equal(search.get("q"), "报告");
   assert.equal(search.get("parentId"), null, "搜索看全部");

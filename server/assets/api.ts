@@ -225,8 +225,8 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
       ...(ids.length ? { ids } : {}),
       ...(hideSystem ? { hideSystem } : {}),
       // 「所有类型」默认不列自动入库的图片（页面外链、Figma、AI 生成、迁移；设计 2026-11-19 §10-2），在「图片」视图里看；回收站照常列。
-      // 资产库的「所有类型」是把各类型连起来传的（kind=page,file,…）：只有单选「文件」时才列自动入库的图
-      ...(!(kinds.length === 1 && kinds[0] === "file") && !ids.length && scope !== "trash" ? { hideAutoImages: true } : {}),
+      // 资产库界面的「所有类型」是把各类型连起来传的（kind=page,file,…），它显式带 hideAuto=1（src/features/assets/library.ts listPath）
+      ...((!kinds.length || url.searchParams.get("hideAuto") === "1") && !ids.length && scope !== "trash" ? { hideAutoImages: true } : {}),
       sort: sortParam as ListSort,
       ...(kinds.length ? { kinds } : {}),
       ...(flat ? {} : { parentId: parentParam || null }),

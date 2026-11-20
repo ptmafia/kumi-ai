@@ -423,3 +423,46 @@ test("publish preview reminds when spec fonts are not in the page yet", async ()
   const pv2 = await landingPageAdapter.publishPreview(ctx, page.id, "publish");
   assert.ok(!pv2.summary.some((s: string) => /字体还没写进页面/.test(s)));
 });
+
+test("stats budget branch: 4000 elements x 15000 rules", () => {
+  const html = `<!doctype html><html><body>${Array.from({ length: 4000 }, (_, i) => `<div class="d${i}"><p>t</p></div>`).join("")}</body></html>`;
+  const css = Array.from({ length: 15000 }, (_, i) => `body div.d${i % 4000} p:not(.q${i}), section .s${i} span { color: #${(i % 4096).toString(16).padStart(3, "0")}; background: #FDF6E3 }`).join("\n");
+  const t0 = Date.now();
+  const c = extractCandidates(html, [css.slice(0, 1_400_000)], "https://x.test/");
+  const ms = Date.now() - t0;
+  assert.ok(ms < 2500, `统计用了 ${ms}ms`);
+  assert.equal(c.colors[0]!.hex, "#FDF6E3");
+});
+
+test("model images are read with a byte cap even without content-length", async () => {
+  const { imagePart, MODEL_IMAGE_MAX } = await import("../server/design-spec/parse.ts");
+  let sent = 0;
+  const big = createServer((_req, res) => {
+    // 分块传输、不给长度：一直灌到超过上限
+    res.writeHead(200, { "content-type": "image/png", "transfer-encoding": "chunked" });
+    res.write(PNG);
+    const chunk = Buffer.alloc(256 * 1024, 1);
+    const pump = () => {
+      while (sent < MODEL_IMAGE_MAX * 3) {
+        sent += chunk.length;
+        if (!res.write(chunk)) return void res.once("drain", pump);
+      }
+      res.end();
+    };
+    pump();
+  });
+  await new Promise<void>((r) => big.listen(0, "127.0.0.1", r));
+  try {
+    const out = await imagePart(`http://127.0.0.1:${(big.address() as any).port}/huge.png`);
+    assert.equal(out, null, "超过上限的图不给模型");
+    assert.ok(sent < MODEL_IMAGE_MAX * 3, `读到上限就中止连接（已发 ${sent}）`);
+    const small = createServer((_req, res) => void res.writeHead(200, { "content-type": "image/png" }).end(PNG));
+    await new Promise<void>((r) => small.listen(0, "127.0.0.1", r));
+    const ok = await imagePart(`http://127.0.0.1:${(small.address() as any).port}/ok.png`);
+    assert.equal(ok?.type, "image");
+    await new Promise<void>((r) => small.close(() => r()));
+  } finally {
+    big.closeAllConnections?.();
+    await new Promise<void>((r) => big.close(() => r()));
+  }
+});

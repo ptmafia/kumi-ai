@@ -1013,10 +1013,9 @@ P1 设计 §12.1。代码：`shared/ontology/gaps.ts`（类型、门槛常量、
 | app_installs / app_tokens / app_builds / asset_templates / store_listings | 应用安装、应用令牌、制作中的应用、团队模板、商店上架 |
 | messages | 迁移前旧格式的消息，只供启动时迁移老会话读取，上线前删除（[LAUNCH-CHECKLIST.md](LAUNCH-CHECKLIST.md)「个人信息与数据」） |
 | workspaces.settings | 应用发布开关、公开链接开关、默认模型（`defaultProviderId`）、评判模型（`eval`）、Kumi 主助手（`assistant`）、个人记忆总开关（`personalMemory`）。执行服务与发布的平台凭据来自服务端环境变量（`server/engine/cloudflare-platform.ts`） |
-| data/artifacts | 文件资产正文（按工作空间、按 sha256 内容寻址；没有任何引用且超过 7 天的由保留期任务回收） |
-| data/uploads | 消息附件（按工作空间 / 会话分目录，`index.json` 记元数据；`.pending/<用户>/` 是首页还没发出的附件）；`index.json` 的读改写进程内排队、再拿 `<目录>.lock` 跨进程锁（崩溃留下的锁 30 秒后拆掉），待发送上限 32 在同一把锁里数 |
+| data/artifacts | 对象存储的本地驱动（`BLOB_STORE=fs`）：文件资产正文、技能包文件（技能配置里每个文件的 sha）、附件字节等，按工作空间、按 sha256 内容寻址；没有任何引用且超过 7 天的由保留期任务回收。`BLOB_STORE=s3` 时在桶里 |
+| session_uploads | 消息附件与首页还没发出的附件（`sessionId` 为空）：一行一个，字节在对象存储（`server/engine/uploads.ts`，迁移 `1758000081100`）；待发送上限 32 与写入在同一个事务里数，pg 另加事务级 advisory lock，多实例不越过上限 |
 | data/sessions | 迁移前旧格式的会话正文 JSONL，只供启动时迁移读取；上线前删除 |
-| data/skills | 原始技能包文件 |
 
 默认所有持久化数据在本地 SQLite 文件里；持久层基于 TypeORM（`server/db/`），设置 `DATABASE_URL` 指向 PostgreSQL 即可切换而不改代码。只支持 SQLite 与 PostgreSQL（`DATABASE_URL` 配成 mysql / mariadb 会拒绝启动，`server/db/config.ts`）；方言差异见 [DATABASE.md](DATABASE.md)。
 
@@ -1025,7 +1024,7 @@ P1 设计 §12.1。代码：`shared/ontology/gaps.ts`（类型、门槛常量、
 单实例是默认形态（sqlite、一个进程）。sqlite 只支持一个实例：不要在同一个 `DATA_DIR` 上同时起两个进程。要横向扩展成多个应用实例共用一个数据库，需要同时满足：
 
 1. `DATABASE_URL` 指向 PostgreSQL；
-2. 每个**进程**显式设置唯一且重启后不变的 `INSTANCE_ID`（例如 StatefulSet 序号；不设时缺省值持久化在 `DATA_DIR/.instance-id`，共享卷时所有实例会共用一个 id，所以生产多实例不设会拒绝启动）。同一个 id 的两个进程会互相把对方的在途运行当成遗留、争同一批租约：心跳顺带检查本 id 名下、本进程不认识的运行心跳或租约是否还在前进，是就计 `kumi_instance_id_conflicts_total` 并告警一次；新进程也不会抢另一个活进程的东西（见下表「启动收尾」；会话租约同实例号但在本进程启动之后才续上的拿不到；评估遗留条目确认没有同 id 活进程后才接）。多节点（`KUMI_MULTI_NODE=1` 或按角色部署 `KUMI_ROLES`）：字节与大内容放对象存储（`BLOB_STORE=s3`），主密钥由 `KUMI_ENCRYPTION_KEY` 注入，启动时校验，缺了拒绝启动；`DATA_DIR` 里只剩会话附件（`uploads/`）与技能包文件（`skills/`）仍要共享（[DEPLOY.md](DEPLOY.md)「多节点与按角色部署」）；
+2. 每个**进程**显式设置唯一且重启后不变的 `INSTANCE_ID`（例如 StatefulSet 序号；不设时缺省值持久化在 `DATA_DIR/.instance-id`，共享卷时所有实例会共用一个 id，所以生产多实例不设会拒绝启动）。同一个 id 的两个进程会互相把对方的在途运行当成遗留、争同一批租约：心跳顺带检查本 id 名下、本进程不认识的运行心跳或租约是否还在前进，是就计 `kumi_instance_id_conflicts_total` 并告警一次；新进程也不会抢另一个活进程的东西（见下表「启动收尾」；会话租约同实例号但在本进程启动之后才续上的拿不到；评估遗留条目确认没有同 id 活进程后才接）。多节点（`KUMI_MULTI_NODE=1` 或按角色部署 `KUMI_ROLES`）：字节与大内容放对象存储（`BLOB_STORE=s3`），主密钥由 `KUMI_ENCRYPTION_KEY` 注入，启动时校验，缺了拒绝启动；会话附件（表 `session_uploads`）与技能包文件也在对象存储，**不需要共享 `DATA_DIR` 卷**（[DEPLOY.md](DEPLOY.md)「多节点与按角色部署」）；
 3. 执行服务（若启用沙箱工具）对所有实例可达。
 
 各实例之间靠数据库协调：
@@ -1046,7 +1045,7 @@ P1 设计 §12.1。代码：`shared/ontology/gaps.ts`（类型、门槛常量、
 | 进程内缓存 | 只做加速；托管页、信标白名单与时区、广告匹配、本体实时取数经 pg `LISTEN/NOTIFY` 跨节点失效（`server/cluster/invalidate.ts`），另有短 TTL 兜底 |
 | 按角色部署 | `KUMI_ROLES`（web / worker / public，缺省 all，`server/cluster/roles.ts`）：节点只挂自己角色的路由与后台循环；没有 worker 角色的节点把 Agent 运行排进队列、把落地页编译与图片转换交给 worker（`server/cluster/heavy.ts`） |
 
-仍按实例计、不跨实例汇总的：并发上限 `MAX_CONCURRENT_RUNS` / `MAX_RUNS_PER_WORKSPACE`、宿主里开着的会话数（`SESSION_MAX_OPEN`）、进程内的限流 / 失败计数表（API Key、登录、改密码、应用调用；统一用 `server/rate-window.ts` 的 `ExpiringMap`：取时过期即删、每分钟清扫、每张表最多 10 万条）。这些是容量与防护参数，按实例数折算即可。多实例（设了 `INSTANCE_ID`）下运行结束、会话空闲就关掉并释放租约（一次性写入也是用完就释放），下一条消息分到哪个实例都能接着跑（还在跑后台子 Agent 的会话除外，见 [known-limitations.md](known-limitations.md)）。单实例保留开着的会话，空闲 `SESSION_IDLE_MS` 后关。
+仍按实例计、不跨实例汇总的：并发上限 `MAX_CONCURRENT_RUNS` / `MAX_RUNS_PER_WORKSPACE`、宿主里开着的会话数（`SESSION_MAX_OPEN`）、进程内的缓存表（统一用 `server/rate-window.ts` 的 `ExpiringMap`：取时过期即删、每分钟清扫、每张表最多 10 万条）。限流与失败计数（API Key、登录、改密码、OAuth、应用调用、公开端、MCP 服务端）已经跨实例共享（`rate_windows`）。这些是容量与防护参数，按实例数折算即可。多实例（设了 `INSTANCE_ID`）下运行结束、会话空闲就关掉并释放租约（一次性写入也是用完就释放），下一条消息分到哪个实例都能接着跑（还在跑后台子 Agent 的会话除外，见 [known-limitations.md](known-limitations.md)）。单实例保留开着的会话，空闲 `SESSION_IDLE_MS` 后关。
 
 发布时可以滚动、零停机（完整手册见 [DEPLOY.md](DEPLOY.md)）：新实例启动收尾不会碰旧实例正在驱动的运行；旧实例收到 SIGTERM 后先把 `/api/readyz` 变成 503、不再接新运行：
 

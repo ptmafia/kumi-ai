@@ -35,10 +35,7 @@ TLS 只能写在 URL 的查询参数里（如 `?sslmode=require`，由 `pg` 解�
 | --- | --- | --- |
 | `${DATA_DIR}/.encryption-key` | 32 字节主密钥，首次启动自动生成；设了 `KUMI_ENCRYPTION_KEY` 时用环境变量、不读这个文件。配置类资产明细表的 `secret` 列（模型连接、工具、MCP、系统集成的凭据与 OAuth 令牌）、`integration_credentials`、`skill_env_values` 都用它做 AES-256-GCM 加密——数据库备份里只有密文，没有这把密钥就解不开。库里记着密钥指纹（`system_meta`），启动时核对 | `server/store.ts`、`server/key-check.ts` |
 | `${DATA_DIR}/sessions/<workspaceId>/<sessionId>.jsonl` | 旧格式的会话正文，只供启动时迁移老会话读取（`server/engine/durable/legacy-read.ts`），新会话不再写；上线前删除（[LAUNCH-CHECKLIST.md](LAUNCH-CHECKLIST.md)「个人信息与数据」→ 会话存储）。会话正文都在数据库的 `session_meta` / `session_commits` 里 | `server/engine/durable/migrate-sessions.ts` |
-| `${DATA_DIR}/skills/<workspaceId>/<skillId>/…` | 上传的技能包文件。数据库里只有技能的元数据 | `server/skills.ts` |
-| `${DATA_DIR}/artifacts/<workspaceId>/<sha256>` | **仅 `BLOB_STORE=fs`（默认）时**：统一对象存储层的内容（文件 / 图片字节、应用包与源码快照、落地页 / 表单的草稿与版本、修订快照、组件代码、HTML 资产正文、资产版本快照、技能正文、MCP 工具清单、单条超过 64 KB 的载荷），按内容寻址、同内容一份；`artifacts/__store__/` 是应用商店的快照。`BLOB_STORE=s3` 时这些在桶里（键同样是 `<workspaceId>/<sha256>`），不在 `DATA_DIR`。没有引用、最后写入超过 7 天的由保留期任务回收 | `server/blobs/*`、`server/engine/assets.ts`、`server/engine/retention.ts` |
-| `${DATA_DIR}/uploads/<workspaceId>/<sessionId>/` | 会话附件与 `index.json` 元数据 | `server/engine/uploads.ts` |
-| `${DATA_DIR}/uploads/<workspaceId>/.pending/<userId>/` | 首页附件（还没有会话时上传、只属于上传人），建会话时搬进会话目录；24 小时没认领由保留期任务删除 | `server/engine/uploads.ts`、`server/engine/retention.ts` |
+| `${DATA_DIR}/artifacts/<workspaceId>/<sha256>` | **仅 `BLOB_STORE=fs`（默认）时**：统一对象存储层的内容（文件 / 图片字节、应用包与源码快照、落地页 / 表单的草稿与版本、修订快照、组件代码、HTML 资产正文、资产版本快照、技能正文、MCP 工具清单、单条超过 64 KB 的载荷），技能包文件（技能配置 `files[i].sha`）、会话附件与首页附件（`session_uploads.sha`），按内容寻址、同内容一份；`artifacts/__store__/` 是应用商店的快照。`BLOB_STORE=s3` 时这些在桶里（键同样是 `<workspaceId>/<sha256>`），不在 `DATA_DIR`。没有引用、最后写入超过 7 天的由保留期任务回收 | `server/blobs/*`、`server/engine/assets.ts`、`server/engine/retention.ts` |
 
 此外还有缺省实例 id 文件 `${DATA_DIR}/.instance-id`（没设 `INSTANCE_ID` 时用，见 §3「多实例的前提」）。因此：
 
@@ -122,6 +119,7 @@ esbuild 打包，glob 在打包后找不到迁移文件）。`synchronize` 在�
 - `1758000080800-AssetContentBlobs`：其余资产的大字段搬进对象存储——`asset_pages.content` 换成 `contentSha` / `contentSize`，另加 `searchText`（正文转成的文字，截到 32k 字；资产库搜索、`search_assets` / `search_references` 按词比对它）；`asset_versions.snapshot` 换成 `snapshotSha` / `snapshotSize`，另加 `refs`（快照里出现的 sha，空格分隔；保留期回收按它算引用，不用逐份读快照）；`asset_skills.config` 里的 `body`（SKILL.md 正文）换成 `bodySha` / `bodySize`，`asset_mcps.config` 里的 `tools`（工具清单）换成 `toolsSha` / `toolsSize`（资产层读写时透明换算，对外的 `data` 不变）；`eval_results.data` 单条超过 64 KB 的换成引用 `{"$blob":"<sha>","$size":…,…顶层短字段}`（`server/blobs/payload.ts`，读的地方透明还原）。页面、技能、MCP 的明细没有 `workspaceId`，按 `assets.locatorId` 找工作空间。可重复执行；`down` 写回。
 - `1758000080900-CoreContentBlobs`：核心路径的大内容搬进对象存储——`asset_ontologies.draft` / `published` 换成 `draftSha` / `draftSize`、`publishedSha` / `publishedSize`（`draftHash` / `publishedHash` 不变），`onto_versions.definition` 换成 `definitionSha` / `definitionSize`；对话引擎的 `events.data`、`session_commits.writes`、`actions.result`、旧表 `messages.content` / `data` 单条超过 64 KB 的换成引用 `{"$blob":"<sha>","$size":…,…顶层短字段}`（摘要里留着 `id`、`role`、`type` 之类，按字段查库照常），不超的不动。写入处（`emit`、会话提交、工具结果落 `actions`）同一规则，对象存储暂时写不进去时照旧整条存库；读的地方（事件流、会话回放 / 恢复、运行详情、迁移旧会话等）透明还原。可重复执行；`down` 写回。
 - `1758000081000-ClusterState`：多节点就绪（Task 3C）——新表 `rate_windows`（跨节点共享的限流窗口，`server/cluster/ratelimit.ts`），`forms` 加 `ontoSweep`（答卷补写进本体的进度，原来记在进程内）。可重复执行。
+- `1758000081100-SessionUploads`：会话附件与首页附件进库——新表 `session_uploads`（替代 `DATA_DIR/uploads/` 下的目录、`index.json` 与文件锁，字节在对象存储）。系统未上线，不迁移旧目录里的文件；技能包文件同时改存对象存储（配置里每个文件带 `sha`，不再写 `DATA_DIR/skills/`）。可重复执行。
 
 **评估**
 
@@ -240,7 +238,7 @@ sqlite 只能一个进程（单连接）。pg 下可以多个应用实例连同�
   一个键一行（`id` = 键，`n` = 窗口内次数，`resetAt` = 窗口结束），`INSERT … ON CONFLICT DO UPDATE … RETURNING` 一条语句开窗或 +1，
   并发安全；过期行由各节点顺手删（按 `idx_rate_windows_reset`）。
 - **跨节点缓存失效**：pg 的 `LISTEN/NOTIFY`（频道 `kumi_invalidate`，`server/cluster/invalidate.ts`），每个节点一条单独的长连接；事务里发起的通知排在事务落定之后。
-- **仍按实例计的**：进程内的运行表 `harnessRuns`（每个实例的运行名额）、按 API Key 限流与登录失败计数（`server/auth.ts`）。
+- **仍按实例计的**：进程内的运行表 `harnessRuns`（每个实例的运行名额）。API Key、登录、改密码、OAuth、应用能力调用等的限流与失败计数也在 `rate_windows`（`peekRate` 只读看一眼、失败计一次、成功 `clearRate` 清零）。
 - **没有目录锁**：sqlite 不要在同一个 `DATA_DIR` 上起两个进程；pg 多实例靠 `INSTANCE_ID` 区分实例
   （不设时缺省值存在 `DATA_DIR/.instance-id`，共享卷时会撞，生产多实例必须设）。
 
@@ -337,7 +335,8 @@ npm run test:all  # 依次跑完上面两条
 | 表 | 内容 | 唯一索引 | 其他索引 |
 |---|---|---|---|
 | `scheduled_jobs` | 通用定时任务（`server/engine/scheduler.ts`）：`kind`（`ontology_rules` / `ontology_daily` / `ontology_mail_digest` / `ontology_compare` / `automation`（`key` = 自动化 id，`payload.slot` = 应到时间）、`lp_daily`（落地页每日数据写进本体，`key` = `<页面 id>:<日期>`）、`heavy`（重计算任务，`key` = 随机 id，`payload` 带入参与结果，超过 64 KB 的转存对象存储））、`key`、`nextRunAt`、`status`（idle / running）、认领的 `instanceId` 与心跳、`attempts`、`lastError`、`payload`。`kind = 'quota'`、`status = 'counter'` 的行是按天的额度计数（`attempts` 当计数，`key` = `<名字>@<UTC 日期>`，例如 `rule_checks@…`、`rule_agent:<规则 id>@…`、`automation_runs@…`），不会被认领，两天后清掉 | `uq_scheduled_jobs_key (workspaceId, kind, key)` | `idx_scheduled_jobs_claim (status, nextRunAt)`：全局认领，不以 `workspaceId` 开头 |
-| `rate_windows` | 跨节点共享的限流窗口（迁移 `1758000081000-ClusterState`，`server/cluster/ratelimit.ts`）：`id` = 键（`form:…` / `lp:…` / `mcp:…`，里面是 IP、表单码、页面、授权 id）、`n`（窗口内次数）、`resetAt`（窗口结束，毫秒）。不属于任何工作空间，过期行顺手删 | `id` | `idx_rate_windows_reset (resetAt)` |
+| `session_uploads` | 会话附件与首页附件（迁移 `1758000081100-SessionUploads`，`server/engine/uploads.ts`）：`sessionId`（NULL = 首页附件，只属于 `userId`、24 小时没认领由保留期删掉）、`name`、`sandboxName`（沙箱里的文件名，同一会话去重）、`mimeType`、`size`、`sha`（字节在对象存储；保留期回收时算作引用）、`pending`（1 = 待发送）、`seq`（同一组里的上传顺序）、`createdAt`。同一组的「数待发送 + 写入」在一个事务里，pg 另加事务级 advisory lock（多节点不越过 32 个上限） | `id` | `idx_session_uploads_session (workspaceId, sessionId, seq)`、`idx_session_uploads_home (workspaceId, userId, createdAt)` |
+| `rate_windows` | 跨节点共享的限流窗口（迁移 `1758000081000-ClusterState`，`server/cluster/ratelimit.ts`）：`id` = 键（`form:…` / `lp:…` / `mcp:…` / `key:…` / `login:…` / `pwd:…` / `oauth:…` / `app:…`，里面是 IP、表单码、页面、授权 id 等）、`n`（窗口内次数）、`resetAt`（窗口结束，毫秒）。不属于任何工作空间，过期行顺手删 | `id` | `idx_rate_windows_reset (resetAt)` |
 | `onto_owners` | 平台对象的手动负责人（优先于类型上的 `owner` 规则） | `uq_onto_owners_object (workspaceId, objectId)` | `idx_onto_owners_user` |
 | `onto_rules` | 自动规则：`title`、`when` / `then` / `limits`（JSON）、`check`（`daily@HH:mm` / `hourly`）、`status`（active / paused / snoozed / expired）、静默到期、自动执行到期 `expiresAt`、暂停原因、连续失败次数、`followers` / `muted` / `snoozes`（JSON）、`nextCheckAt` / `lastCheckAt` | — | `idx_onto_rules_status`、`idx_onto_rules_creator`、`idx_onto_rules_next` |
 | `onto_rule_states` | 规则 × 对象的进出状态（进入、离开、上次触发，用来防抖和判断进入 / 离开） | `uq_onto_rule_states_object (workspaceId, ruleId, objectId)` | — |

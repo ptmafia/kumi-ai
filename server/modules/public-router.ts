@@ -25,7 +25,7 @@ const ROUTES: Route[] = [
   // /f/ 下别的地址都不是 Kumi 应用的页面
   { methods: PAGE, path: /^\/f\//, handle: (req, res) => handleNotFoundPage(req, res) },
   { methods: ["POST", "OPTIONS"], path: /^\/api\/public\/forms\/([^/]+)\/responses$/, handle: (req, res, m) => handleSubmit(req, res, m[1]!) },
-  // Kumi 托管的落地页（server/landing-pages/hosting.ts）：要被收录，不发 noindex
+  // Kumi 托管的落地页（server/landing-pages/hosting.ts）：默认要被收录，不发 noindex（SEO 设置里关了收录的除外）
   { methods: PAGE, path: /^\/s\/([a-z0-9-]+)$/, handle: async (req, res, m) => (await hosting()).handleHostedRedirect(req, res, m[1]!) },
   { methods: PAGE, path: /^\/s\/([a-z0-9-]+)\/(?:index\.html)?$/, handle: async (req, res, m) => (await hosting()).handleHostedPage(req, res, m[1]!) },
   { methods: PAGE, path: /^\/s\/([a-z0-9-]+)\/img\/([^/]+)$/, handle: async (req, res, m) => (await hosting()).handleHostedImage(req, res, m[1]!, m[2]!) },

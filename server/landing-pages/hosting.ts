@@ -3,10 +3,12 @@
  *
  *   GET /s/:slug/            线上那一版的成品（图片相对路径、信标已注入）；/s/:slug 跳到带斜杠的地址（相对路径的图片要靠它）
  *   GET /s/:slug/img/:file   页面用到的图片
+ *   GET /s/:slug/favicon-32.png、/s/:slug/apple-touch-icon.png   线上那一版的网站图标两档（版本里生成的 PNG）
  *
  * - 只出 host = kumi、已发布、资产没进回收站的页面；别的一律 404。
  * - 出过的页面按地址在进程内缓存 1 分钟：发布 / 下线 / 改地址 / 进回收站经跨节点失效通道（server/cluster/invalidate.ts，通道 lp）让所有节点立刻丢掉。
- * - 发布的页面要被搜索引擎收录：不发 noindex；不设 X-Frame-Options（可以被嵌入）；有缓存头。
+ * - 发布的页面默认要被搜索引擎收录：不发 noindex（SEO 设置里关闭了收录的那一版带 X-Robots-Tag: noindex）；不设 X-Frame-Options（可以被嵌入）；有缓存头。
+ * - head 按版本里的 SEO 快照注入（compile.ts finalizeHtml → seo.ts injectSeo；og:image、canonical 按这个托管地址绝对化）。
  * - 和 Kumi 应用同域：CSP 带 sandbox（不给 allow-same-origin）——页面跑在不透明源里，读不到也发不出 Kumi 的 Cookie；
  *   脚本只认成品里那几段（组件脚本 + 平台信标）的哈希，外加 Kumi 自己的源（表单内嵌）。
  */

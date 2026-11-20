@@ -7,7 +7,7 @@ import type { BlobDriver, BlobListItem } from "./store.ts";
 
 export function fsDriver(root: string): BlobDriver {
   const path = (key: string) => join(root, ...key.split("/"));
-  return {
+  const driver: BlobDriver = {
     name: "fs",
     async put(key, bytes) {
       const target = path(key);
@@ -27,9 +27,13 @@ export function fsDriver(root: string): BlobDriver {
       const st = await stat(path(key)).catch(() => null);
       return st?.isFile() ? { mtimeMs: st.mtimeMs } : null;
     },
-    async touch(key) {
+    async touch(key, bytes) {
       const t = new Date();
-      await utimes(path(key), t, t).catch(() => undefined);
+      // 查过之后刚被回收删掉（竞态）：重新写一份，免得提交一个已经不存在的 sha
+      await utimes(path(key), t, t).catch(async (e) => {
+        if (e?.code === "ENOENT") await driver.put(key, bytes);
+        else throw e;
+      });
     },
     async delete(key) {
       await unlink(path(key)).catch((e) => {
@@ -53,4 +57,5 @@ export function fsDriver(root: string): BlobDriver {
       await rm(path(prefix.replace(/\/$/, "")), { recursive: true, force: true });
     },
   };
+  return driver;
 }

@@ -14,7 +14,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { repo } from "../db/data-source.ts";
 import { Assets, LandingPages, LandingPageVersions, ModuleMedia } from "../db/entities.ts";
 import { readStoredBytes } from "../engine/assets.ts";
-import { getBlobText } from "../blobs/store.ts";
+import { BlobMissingError, getBlobText } from "../blobs/store.ts";
 import { publicBaseUrl } from "../oauth.ts";
 import { requestLocale } from "../locale.ts";
 import { pageThemeCss } from "../page-tokens.ts";
@@ -122,7 +122,13 @@ export async function handleHostedPage(req: IncomingMessage, res: ServerResponse
     if (!row || !v) return notFound(req, res);
     // 版本里存下的成品原样出（读的时候从不重编）
     // 成品在对象存储里（按 sha 有进程内缓存）；这里另有按地址的托管缓存
-    const compiled = v.compiledSha ? await getBlobText(v.workspaceId, v.compiledSha) : null;
+    // 成品在存储里丢了（不该发生）：按找不到页面出 404，不是 500
+    const compiled = v.compiledSha
+      ? await getBlobText(v.workspaceId, v.compiledSha).catch((e) => {
+          if (e instanceof BlobMissingError) return null;
+          throw e;
+        })
+      : null;
     if (!compiled) return notFound(req, res);
     const html = finalizeHtml(compiled, row.id, base, await (await import("../images/service.ts")).altsOf(row.workspaceId, row.id));
     hit = { pageId: row.id, workspaceId: row.workspaceId, version: v.version, html, csp: pageCsp(html, new URL(base).origin), until: Date.now() + 60_000 };

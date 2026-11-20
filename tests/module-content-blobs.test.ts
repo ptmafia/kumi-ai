@@ -2,11 +2,12 @@
  * 官方模块的大内容放对象存储（设计 §11，迁移 1758000080700-ModuleContentBlobs）：
  * - 落地页草稿、版本源与成品、修订快照、表单草稿与版本定义、组件代码都以 sha 存，表里没有大文本列；读写经 API 照旧；
  * - 迁移把现有内容搬进对象存储并回填 sha，可重复执行（先 down 回到旧表结构、写入旧格式的行，再 up 两次）；
- * - 保留期回收不删这些仍被引用的内容。
+ * - 保留期回收不删这些仍被引用的内容；
+ * - 历史内容读失败时，图片引用重算整笔放弃，不删引用（少算要保留的图会让线上页图片 404）。
  */
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { setupTestDb, teardownTestDb, findRow } from "./helpers/db.ts";
+import { setupTestDb, teardownTestDb, findRow, insertRow, countRows, deleteRows } from "./helpers/db.ts";
 import { startApp } from "./helpers/scripted-model.ts";
 
 await setupTestDb("module-blobs");
@@ -149,4 +150,23 @@ test("retention keeps module content blobs that are still referenced", async () 
   await runRetention({ days: 90 });
   for (const sha of [row.draftSha, comp.htmlSha, fv.defSha]) assert.ok(await hasBlob(ws, sha), `仍被引用的 ${sha.slice(0, 8)} 保留`);
   assert.equal(await hasBlob(ws, orphan.sha), false, "无引用的删掉");
+});
+
+test("history read failure keeps image references", async () => {
+  const { syncPageImages } = await import("../server/landing-pages/compile.ts");
+  const owner = { workspaceId: ws, userId: boot.user.id, role: "owner" as const };
+  const p = await app.request("/landing-pages", "POST", { name: "引用保留" });
+  assert.equal(p.status, 200, p.text);
+  const pageId = p.body.id as string;
+  // 一张早已不在草稿里、过了宽限期的图（只在历史里用到时才该保留）
+  const img = "e".repeat(64);
+  await insertRow("module_media", { id: "mm_keep_on_fail", workspaceId: ws, ownerAssetId: pageId, sha256: img, mime: "image/png", bytes: 1, fileAssetId: null, createdAt: 0, seenAt: 0 });
+  // 一条修订的快照在对象存储里读不到
+  await insertRow("module_revisions", { assetId: pageId, rev: 99, workspaceId: ws, label: "坏快照", source: "user", snapshotSha: "f".repeat(64), snapshotSize: 1, sessionId: null, createdAt: Date.now() });
+  await assert.rejects(syncPageImages(owner, pageId, p.body.draft), (e: any) => e.code === "blob_missing", "读失败上抛，这次重算放弃");
+  assert.equal(await countRows("module_media", { id: "mm_keep_on_fail" }), 1, "引用没被删");
+  // 对照：历史都读得到、也没用到这张图时，过了宽限期的引用照常删
+  await deleteRows("module_revisions", { assetId: pageId, rev: 99 });
+  await syncPageImages(owner, pageId, p.body.draft);
+  assert.equal(await countRows("module_media", { id: "mm_keep_on_fail" }), 0);
 });

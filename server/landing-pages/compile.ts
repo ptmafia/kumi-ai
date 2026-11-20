@@ -71,9 +71,10 @@ export const mediaShasOf = (workspaceId: string, pageId: string): Promise<Set<st
 export async function versionImageShas(workspaceId: string, pageId: string): Promise<Set<string>> {
   const rows = await repo(LandingPageVersions).find({ where: { workspaceId, pageId }, select: { pageId: true, version: true, sourceSha: true } });
   const revs = await repo(ModuleRevisions).find({ where: { workspaceId, assetId: pageId }, select: { assetId: true, rev: true, snapshotSha: true } });
-  // 内容在对象存储里：同一份内容只读一次（按 sha 去重，读有进程内缓存）；读不到的跳过
+  // 内容在对象存储里：同一份内容只读一次（按 sha 去重，读有进程内缓存）。读失败直接抛：少算了要保留的图会删掉引用、线上页图片 404，
+  // 宁可这次重算放弃（调用方只记日志），下次保存再算
   const shas = [...new Set([...rows.map((r) => r.sourceSha), ...revs.map((r) => r.snapshotSha)].filter(Boolean))];
-  const texts = await Promise.all(shas.map((sha) => getBlobText(workspaceId, sha).catch(() => "")));
+  const texts = await Promise.all(shas.map((sha) => getBlobText(workspaceId, sha)));
   return new Set(texts.flatMap((t) => imageRefsIn(t).map((x) => x.sha)));
 }
 

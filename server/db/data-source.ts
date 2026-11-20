@@ -344,6 +344,8 @@ export async function runMigrationsLocked(source: DataSource): Promise<void> {
   try {
     await qr.query("SET statement_timeout = 0");
     await qr.query("SET lock_timeout = '15s'");
+    // 迁移事务里会等对象存储（1758000080700 把内容搬进去）：别让空闲事务超时把迁移连接断掉
+    await qr.query("SET idle_in_transaction_session_timeout = 0");
     // 用 try 版轮询而不是阻塞等锁：阻塞中的 pg_advisory_lock 是一条一直开着的语句，
     // 拿到锁的一方执行 CREATE INDEX CONCURRENTLY 时要等所有进行中的事务结束——两边互等，死锁（实测）
     const deadline = Date.now() + 10 * 60_000;
@@ -361,6 +363,7 @@ export async function runMigrationsLocked(source: DataSource): Promise<void> {
       await qr.query("SELECT pg_advisory_unlock(77310001)");
       await qr.query("RESET statement_timeout");
       await qr.query("RESET lock_timeout");
+      await qr.query("RESET idle_in_transaction_session_timeout");
     } catch {
       /* 连接坏了：锁随会话结束自动释放 */
     }

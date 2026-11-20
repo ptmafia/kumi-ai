@@ -69,7 +69,8 @@ export async function putBlob(ws: string, data: Uint8Array | string): Promise<Bl
   const st = await d.stat(key);
   if (!st) await d.put(key, bytes);
   else if (Date.now() - st.mtimeMs > REFRESH_AFTER_MS) await d.touch(key, bytes);
-  cachePut(key, bytes);
+  // 缓存存一份副本：不留调用方内存的视图（调用方之后改了它的缓冲区也不影响缓存）
+  cachePut(key, Buffer.from(bytes));
   return { sha, size: bytes.byteLength };
 }
 
@@ -88,7 +89,7 @@ export async function getBlob(ws: string, sha: string): Promise<Buffer> {
   if (hit) return hit;
   const b = await (await blobDriver()).get(key);
   if (!b) throw new BlobMissingError(ws, sha);
-  cachePut(key, b);
+  cachePut(key, Buffer.from(b));
   return b;
 }
 

@@ -72,6 +72,7 @@ export const VIA_PARENT: Record<string, string> = {
   asset_templates: "assets.locatorId → id",
   asset_evalsets: "assets.locatorId → id",
   asset_integrations: "assets.locatorId → id",
+  asset_design_specs: "assets.locatorId → id（kind = design_spec 的明细）",
   table_rows: "asset_tables.id → tableId（应用数据表的行）",
   review_reviewers: "asset_reviews.id → reviewId",
   review_responses: "asset_reviews.id → reviewId",

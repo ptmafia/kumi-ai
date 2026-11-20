@@ -168,8 +168,8 @@ async function draftsOf(owners: AssetRow[]): Promise<Map<string, DraftInfo>> {
   const out = new Map<string, DraftInfo>();
   const ids = (kind: string) => owners.filter((o) => o.kind === kind).map((o) => o.id);
   const lp = ids("landing_page");
-  // 落地页 / 表单的草稿在对象存储里（按 sha 有缓存）；读不到当作空草稿
-  const text = (ws: string, sha: string) => getBlobText(ws, sha).catch(() => "");
+  // 落地页 / 表单的草稿在对象存储里（按 sha 有缓存）；读失败直接抛，不能当作空草稿而漏报「草稿在用」
+  const text = (ws: string, sha: string) => getBlobText(ws, sha);
   if (lp.length) for (const r of await repo(LandingPages).find({ where: { id: In(lp) }, select: { id: true, workspaceId: true, draftSha: true, publishedVersion: true } })) out.set(r.id, { draft: await text(r.workspaceId, r.draftSha), published: r.publishedVersion != null });
   const fm = ids("form");
   if (fm.length) for (const r of await repo(Forms).find({ where: { id: In(fm) }, select: { id: true, workspaceId: true, draftSha: true, publishedVersion: true } })) out.set(r.id, { draft: await text(r.workspaceId, r.draftSha), published: r.publishedVersion != null });

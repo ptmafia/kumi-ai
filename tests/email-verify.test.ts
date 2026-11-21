@@ -51,7 +51,7 @@ const call = async (cookie: string | null, path: string, method = "GET", body?: 
 const cookieOf = (h: Headers) => /^([^;]+)/.exec(h.get("set-cookie") ?? "")?.[1] ?? "";
 const signup = async (email: string, lang = "zh") => {
   process.env.ALLOW_SIGNUP = "true";
-  _resetLoginLimitsForTests();
+  await _resetLoginLimitsForTests();
   const r = await call(null, "/auth/signup", "POST", { email, name: "测试", password: "first-password-1" }, { "accept-language": lang });
   delete process.env.ALLOW_SIGNUP;
   assert.equal(r.status, 200, r.text);
@@ -236,7 +236,7 @@ test("接受邀请时新建的账号同样发验证邮件（邀请链接是所�
   const inv = await call(owner.cookie, "/members", "POST", { email: "newbie@example.com", role: "editor" });
   assert.equal(inv.status, 200, inv.text);
   const token = String(inv.body.inviteUrl).split("#/invite/")[1];
-  _resetLoginLimitsForTests();
+  await _resetLoginLimitsForTests();
   const r = await call(null, `/invites/${token}/accept`, "POST", { name: "新人", password: "password-123456" });
   assert.equal(r.status, 200, r.text);
   const u = await repo(Users).findOneByOrFail({ email: "newbie@example.com" });

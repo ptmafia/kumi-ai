@@ -1,6 +1,7 @@
 // 「以后自动执行」名单只收存在的工具（稳定性反馈 2026-10-14 M17：以前接受任意字符串，乱写的名字也写进名单，界面显示成「已删除的工具」）。
 // 认得的：内置工具（shared/tool-names.ts）、调用者看得到的自定义工具 tool_<id 后 12 位>、系统集成动作 int_…、MCP 服务 mcp_<id 后 8 位>_…、
 // 调用者看得到的已发布本体里的动作 onto_…；或者这个 Agent 最近的运行里确认卡上真出现过的工具（兜底：新加的内置工具、同名冲突加了后缀的集成工具）。
+import { inflateRows } from "../blobs/payload.ts";
 import { In } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { Events, Runs } from "../db/entities.ts";
@@ -39,7 +40,7 @@ async function knownByResource(ctx: Context, tool: string): Promise<boolean> {
 async function seenOnApprovalCard(ctx: Context, agentId: string, tool: string): Promise<boolean> {
   const runs = await repo(Runs).find({ where: { workspaceId: ctx.workspaceId, agentId }, select: { id: true }, order: { createdAt: "DESC" }, take: RECENT_RUNS });
   if (!runs.length) return false;
-  const events = await repo(Events).find({ where: { workspaceId: ctx.workspaceId, runId: In(runs.map((r) => r.id)), type: "approval_required" }, select: { id: true, data: true } });
+  const events = await inflateRows(ctx.workspaceId, await repo(Events).find({ where: { workspaceId: ctx.workspaceId, runId: In(runs.map((r) => r.id)), type: "approval_required" }, select: { id: true, data: true } }), "data");
   return events.some((e) => {
     try {
       return (JSON.parse(e.data) as { tool?: unknown }).tool === tool;

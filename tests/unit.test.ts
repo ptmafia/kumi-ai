@@ -92,18 +92,18 @@ test("modelFor 在未配置单价时回落为 0，不会产生 NaN", () => {
 });
 
 
-test("checkRateLimit 在配额内放行，超出后拒绝", () => {
-  resetRateLimits();
+test("checkRateLimit 在配额内放行，超出后拒绝", async () => {
+  await resetRateLimits();
   for (let i = 0; i < RATE_LIMIT_PER_MINUTE; i++)
-    assert.equal(checkRateLimit("key_a"), true, `第 ${i + 1} 次应放行`);
-  assert.equal(checkRateLimit("key_a"), false, "超出配额应拒绝");
+    assert.equal(await checkRateLimit("key_a"), true, `第 ${i + 1} 次应放行`);
+  assert.equal(await checkRateLimit("key_a"), false, "超出配额应拒绝");
 });
 
-test("checkRateLimit 的配额按 key 独立计算", () => {
-  resetRateLimits();
-  for (let i = 0; i < RATE_LIMIT_PER_MINUTE; i++) checkRateLimit("key_a");
-  assert.equal(checkRateLimit("key_a"), false);
-  assert.equal(checkRateLimit("key_b"), true, "另一个 key 不受影响");
+test("checkRateLimit 的配额按 key 独立计算", async () => {
+  await resetRateLimits();
+  for (let i = 0; i < RATE_LIMIT_PER_MINUTE; i++) await checkRateLimit("key_a");
+  assert.equal(await checkRateLimit("key_a"), false);
+  assert.equal(await checkRateLimit("key_b"), true, "另一个 key 不受影响");
 });
 
 

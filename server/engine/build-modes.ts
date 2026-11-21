@@ -21,6 +21,7 @@ import type { AgentConfig, SessionBuild, SessionBuildKind } from "../../shared/t
 import { SKILL_RESULT_LIMITS, type KumiTool } from "./agent-types.ts";
 import type { ToolContext } from "./tools";
 import { isDefaultCoreName } from "../../shared/ontology/core-titles.ts";
+import { MODULE_EDITOR_FLAGS, OFFICIAL_MODULES, moduleById, moduleOf, type ModuleId } from "../../shared/modules/registry.ts";
 
 /** 空闲多久自动退出搭建模式 */
 export const BUILD_IDLE_MS = 24 * 60 * 60 * 1000;
@@ -108,6 +109,21 @@ const LANDING_PAGE_PROMPT =
   "- 新建：先用 ask_user 确认版块和卖点，再 module_create，然后分几步 module_edit 填内容；做完告诉用户在哪打开。\n" +
   "- 发布、暂停、恢复只用 module_publish，用户在确认卡上确认后才生效；用户没说要发布时不要发布。\n" +
   "- 打开、点击、提交这些数字只转述 module_stats 的结果，不要自己估算。";
+// i18n-ignore：同上
+const PLAN_PROMPT =
+  "帮团队用 Kumi 自带的企划模块做落地页开工前要逐项确认的企划（诉求设计 → 构成 → 线框），之后也负责改。这个对话绑定的企划就是搭建目标（上面写了 id）。\n" +
+  "- 按内置技能 plan-messaging 做；写构成前读 plan-outline，画线框前读 plan-wireframe。\n" +
+  "- AI 写的都是候选：module_edit 交 { act, objects, request }，不改定稿；用户在企划里对照后采用。只有用户明确说「采用 / 就用这个」时才用 module_adopt（带候选 hash）。\n" +
+  "- 每一轮先 module_read，以读到的当前定稿为基线（用户可能手改过），不靠对话记忆；产物语言用企划的 language，一次请求内不换，商品名与品牌名保持原文。\n" +
+  "- 有 web_search / web_fetch 时先调研再动笔，出处写完整 URL；结果里列出的缺项接着补（最多两轮），仍缺就如实说。\n" +
+  "- 企划不发布；做成落地页在企划里操作。";
+
+/** Kumi 自带模块的搭建做法：技能与提示词按模块写，开关从注册表来（shared/modules/registry.ts editorFlag） */
+const MODULE_MODES: Record<ModuleId, { skill: string; prompt: string }> = {
+  form: { skill: "form-designer", prompt: FORM_PROMPT },
+  landing_page: { skill: "lp-generation", prompt: LANDING_PAGE_PROMPT },
+  plan: { skill: "plan-messaging", prompt: PLAN_PROMPT },
+};
 
 export const BUILD_MODES: Record<SessionBuildKind, BuildMode> = {
   mcp: { skill: "mcp-creator", title: "接入 MCP", prompt: MCP_PROMPT, flags: { mcpCreator: true } },
@@ -120,11 +136,13 @@ export const BUILD_MODES: Record<SessionBuildKind, BuildMode> = {
   app: { skill: "app-creator", title: "应用", prompt: APP_PROMPT, flags: { appCreator: true } },
   agent: { skill: "agent-creator", title: "新建 Agent", prompt: AGENT_PROMPT, flags: { agentCreator: true } },
   // 官方模块（docs/superpowers/specs/2026-11-18-official-modules-design.md §6.1）：build.target.id = 资产 id；模块工具还要工作空间开着这个模块（server/modules/tools.ts）
-  form: { skill: "form-designer", title: "表单", prompt: FORM_PROMPT, flags: { formEditor: true } },
-  landing_page: { skill: "lp-generation", title: "落地页", prompt: LANDING_PAGE_PROMPT, flags: { landingPageEditor: true } },
+  ...(Object.fromEntries(OFFICIAL_MODULES.map((m): [ModuleId, BuildMode] => [m.buildKind, { ...MODULE_MODES[m.id], title: m.toolLabel, flags: { [m.editorFlag]: true } }])) as Record<ModuleId, BuildMode>),
 };
 
-const ALL_FLAGS = { ontologyCreator: false, integrationCreator: false, appCreator: false, mcpCreator: false, skillCreator: false, agentCreator: false, formEditor: false, landingPageEditor: false } as const;
+const ALL_FLAGS: Partial<AgentConfig> = {
+  ...{ ontologyCreator: false, integrationCreator: false, appCreator: false, mcpCreator: false, skillCreator: false, agentCreator: false },
+  ...Object.fromEntries(MODULE_EDITOR_FLAGS.map((f) => [f, false])),
+};
 
 /**
  * 有效配置按搭建模式开关：kind 为空 = 日常问答（开关都关）。
@@ -173,13 +191,14 @@ async function requireBuildable(ctx: Context, kind: SessionBuildKind, target?: B
     if ((r.data as { system?: unknown } | undefined)?.system === "kumi") fail(400, "Kumi 自己的设置在「工作空间设置 → Kumi 助手」里改，不能当普通 Agent 改");
     if (r.permission !== "edit" && r.permission !== "manage") fail(403, "你没有这个 Agent 的编辑权限，请联系它的所有者");
   }
-  // 表单 / 落地页：模块要开着；改已有的要对它有编辑权限（资产库同一套规则）
-  if (kind === "form" || kind === "landing_page") {
+  // Kumi 自带模块（表单 / 落地页 / 企划）：模块要开着；改已有的要对它有编辑权限（资产库同一套规则）
+  const mod = moduleOf(kind);
+  if (mod) {
     const { getModuleSettings } = await import("../modules/settings.ts");
-    if (!(await getModuleSettings(ctx.workspaceId))[kind]) fail(403, "这个模块已在工作空间设置里关闭，请所有者打开后再用", undefined, { code: "module_disabled", details: { module: kind } });
+    if (!(await getModuleSettings(ctx.workspaceId))[mod]) fail(403, "这个模块已在工作空间设置里关闭，请所有者打开后再用", undefined, { code: "module_disabled", details: { module: kind } });
     if (target?.id) {
       const { getAsset } = await import("../assets/repo.ts");
-      await getAsset({ ...ctx, trusted: false }, target.id, { need: "edit", kinds: [kind], withData: false });
+      await getAsset({ ...ctx, trusted: false }, target.id, { need: "edit", kinds: [mod], withData: false });
     }
   }
   if (kind === "app" && !target?.id) {
@@ -204,7 +223,8 @@ export async function defaultOntologyLayer(ctx: Context): Promise<"core" | "scen
     const { AssetOntologies } = await import("../db/entities.ts");
     const row = await coreRow(ctx);
     if (!row || row.deletedAt || !row.locatorId) return "core";
-    const d = await repo(AssetOntologies).findOne({ where: { id: row.locatorId }, select: { id: true, published: true } });
+    const { hydrateDetailRow } = await import("../assets/repo");
+    const d = await hydrateDetailRow("ontology", ctx.workspaceId, await repo(AssetOntologies).findOne({ where: { id: row.locatorId }, select: { id: true, publishedSha: true } }));
     const pub = typeof d?.published === "string" ? JSON.parse(d.published) : d?.published;
     return Array.isArray(pub?.types) && pub.types.length > 0 ? "scenario" : "core";
   } catch {
@@ -399,6 +419,15 @@ export async function resumeBuild(ctx: Context, sessionId: string, runId?: strin
 }
 
 /** 补上进行中搭建的目标（接入了哪个平台、做的是哪个应用、在搭哪套本体）；不在这种搭建里时不动 */
+/** 新建落地页时选的设计规范记在搭建标记上（POST /sessions 的 build.designSpecId；module_create 建页时读） */
+export async function setBuildDesignSpec(ctx: Context, sessionId: string, designSpecId: string): Promise<SessionBuild> {
+  const cur = await readSessionBuild(ctx.workspaceId, sessionId);
+  if (!cur) fail(400, "不支持的搭建类型");
+  const next: SessionBuild = { ...cur!, designSpecId };
+  await writeSessionBuild(ctx.workspaceId, sessionId, next);
+  return next;
+}
+
 export async function setBuildTarget(ctx: Context, sessionId: string, kind: SessionBuildKind, target: BuildTarget, runId?: string): Promise<SessionBuild | null> {
   const cur = await readSessionBuild(ctx.workspaceId, sessionId);
   if (!cur?.active || cur.kind !== kind) return null;
@@ -420,7 +449,7 @@ export async function syncRunBuild(runId: string, b: SessionBuild | null): Promi
   const rec = runOf(runId);
   if (!rec || rec.parentRunId || !rec.tc.effectiveCfg) return;
   rec.tc.build = b;
-  rec.tc.effectiveCfg = withBuildFlags(rec.tc.effectiveCfg, activeBuild(b)?.kind, rec.ctx.role);
+  rec.tc.effectiveCfg = await (await import("../plans/skills.ts")).withPlanSkills(rec.ctx, withBuildFlags(rec.tc.effectiveCfg, activeBuild(b)?.kind, rec.ctx.role), activeBuild(b));
   const { applyBuildTools } = await import("./tools.ts");
   await applyBuildTools(rec.tc).catch((e) => console.warn("[build-modes] 换搭建工具失败：" + (e instanceof Error ? e.message : String(e))));
 }
@@ -455,7 +484,8 @@ const targetText = (b: SessionBuild): string => {
   if (b.kind === "mcp") return `MCP 服务${name}`;
   if (b.kind === "skill") return `技能${name}`;
   if (b.kind === "agent") return `Agent${name}`;
-  if (b.kind === "form" || b.kind === "landing_page") return `${b.kind === "form" ? "表单" : "落地页"}${name}${b.target?.id ? `（id: ${b.target.id}）` : "（还没建，用 module_create 建）"}`;
+  const mod = moduleOf(b.kind);
+  if (mod) return `${moduleById(mod).toolLabel}${name}${b.target?.id ? `（id: ${b.target.id}）` : "（还没建，用 module_create 建）"}`;
   return name ? `${name}的数据` : "数据";
 };
 
@@ -466,8 +496,8 @@ const targetText = (b: SessionBuild): string => {
  * 显式说法直接进入，愿望 / 抱怨先问一次（选项写搭建种类），不是搭建的照常回答。
  */
 /** 工作空间里 Kumi 自带模块开没开（server/modules/settings.ts getModuleSettings；不给 = 都开着，与默认一致） */
-export type ModulesOn = Partial<Record<"form" | "landing_page", boolean>>;
-const moduleOn = (m: ModulesOn | null | undefined, id: "form" | "landing_page"): boolean => m?.[id] !== false;
+export type ModulesOn = Partial<Record<ModuleId, boolean>>;
+const moduleOn = (m: ModulesOn | null | undefined, id: ModuleId): boolean => m?.[id] !== false;
 
 /**
  * 应用与 Kumi 自带模块的两行：表单模块开着时「表单 / 问卷 / 留资」归 form（应用那行不再举表单的例子），关着时照旧归应用；
@@ -489,6 +519,7 @@ function appAndModuleLines(m: ModulesOn | null | undefined): string[] {
         : lp
           ? "- landing_page 落地页（Kumi 自带）：例「做个落地页」「Build a landing page」。"
           : "";
+  // 企划（plan）不在这一节加一行（系统提示词已到预算上限）：start_build 的工具说明里写了 plan 与例句，模型按它进企划搭建
   return mod ? [app, mod] : [app];
 }
 
@@ -581,7 +612,7 @@ const BUILD_CUES: [SessionBuildKind, RegExp][] = [
  */
 export function explicitBuildKind(text: string, modules?: ModulesOn | null): SessionBuildKind | null {
   const t = String(text ?? "").slice(0, 600);
-  const found = BUILD_CUES.filter(([k]) => (k !== "form" && k !== "landing_page") || moduleOn(modules, k))
+  const found = BUILD_CUES.filter(([k]) => { const mod = moduleOf(k); return !mod || moduleOn(modules, mod); })
     .map(([k, re]) => [k, re.exec(t)] as const)
     .filter((x): x is readonly [SessionBuildKind, RegExpExecArray] => !!x[1]);
   let hits = found.map(([k]) => k);
@@ -601,7 +632,7 @@ export function explicitBuildKind(text: string, modules?: ModulesOn | null): Ses
   return hits.length === 1 ? hits[0] : null;
 }
 
-const KIND_TITLES: Record<SessionBuildKind, string> = { ontology: "本体", app: "应用", integration: "接入数据", mcp: "接入 MCP", skill: "技能", agent: "新建 Agent", form: "表单", landing_page: "落地页" };
+const KIND_TITLES: Record<SessionBuildKind, string> = { ontology: "本体", app: "应用", integration: "接入数据", mcp: "接入 MCP", skill: "技能", agent: "新建 Agent", ...(Object.fromEntries(OFFICIAL_MODULES.map((m) => [m.buildKind, m.toolLabel])) as Record<ModuleId, string>) };
 
 /**
  * 只说了愿望或抱怨、没说要做什么（「我想以后每周不用手动拉数了」「Kumi 看不到我们的订单」「From now on, always do it this way」）：
@@ -617,9 +648,9 @@ const GUESS: [SessionBuildKind, RegExp][] = [
   ["ontology", /分组|分不清|懂|理解|关系|结构|structure|roll up|mixing up|mix up|分け方|関係|わかって|覚えさせ/i],
 ];
 const KIND_OPTIONS: Record<"zh" | "en" | "ja", Record<SessionBuildKind, string>> = {
-  zh: { app: "应用（看板、表单、给别人点的页面）", integration: "接入数据（把平台的数据接进来）", mcp: "接入 MCP（在对话里用 Notion、Slack 这类服务）", ontology: "本体（让 Kumi 懂业务的分类、关系和口径）", skill: "技能（把这套步骤存下来以后照做）", agent: "Agent（有固定指令和范围的专用助手，以后 @ 它就能用）", form: "表单（问卷、报名、线索收集）", landing_page: "落地页（投放用的活动页）" },
-  en: { app: "App (a dashboard, form or page others can click)", integration: "Connect data (bring a platform's data in as a data source)", mcp: "Connect an MCP server (use Notion, Slack and similar in chat)", ontology: "Ontology (teach Kumi how your business is structured)", skill: "Skill (save these steps to reuse)", agent: "Agent (a dedicated assistant with fixed instructions you can @ later)", form: "Form (surveys, sign-ups, lead capture)", landing_page: "Landing page (a page for your ad campaigns)" },
-  ja: { app: "アプリ（ダッシュボード・フォーム・ページ）", integration: "データ接続（プラットフォームのデータを連携）", mcp: "MCP 接続（Notion や Slack を会話で使う）", ontology: "オントロジー（業務の構造を Kumi に教える）", skill: "スキル（この手順を保存して次回も使う）", agent: "エージェント（指示と範囲が決まった専用アシスタント。@ で呼び出せる）", form: "フォーム（アンケート・申込・リード獲得）", landing_page: "ランディングページ（広告用のページ）" },
+  zh: { app: "应用（看板、表单、给别人点的页面）", integration: "接入数据（把平台的数据接进来）", mcp: "接入 MCP（在对话里用 Notion、Slack 这类服务）", ontology: "本体（让 Kumi 懂业务的分类、关系和口径）", skill: "技能（把这套步骤存下来以后照做）", agent: "Agent（有固定指令和范围的专用助手，以后 @ 它就能用）", form: "表单（问卷、报名、线索收集）", landing_page: "落地页（投放用的活动页）", plan: "企划（做页面之前的策划案）" },
+  en: { app: "App (a dashboard, form or page others can click)", integration: "Connect data (bring a platform's data in as a data source)", mcp: "Connect an MCP server (use Notion, Slack and similar in chat)", ontology: "Ontology (teach Kumi how your business is structured)", skill: "Skill (save these steps to reuse)", agent: "Agent (a dedicated assistant with fixed instructions you can @ later)", form: "Form (surveys, sign-ups, lead capture)", landing_page: "Landing page (a page for your ad campaigns)", plan: "Plan (the strategy brief before building a page)" },
+  ja: { app: "アプリ（ダッシュボード・フォーム・ページ）", integration: "データ接続（プラットフォームのデータを連携）", mcp: "MCP 接続（Notion や Slack を会話で使う）", ontology: "オントロジー（業務の構造を Kumi に教える）", skill: "スキル（この手順を保存して次回も使う）", agent: "エージェント（指示と範囲が決まった専用アシスタント。@ で呼び出せる）", form: "フォーム（アンケート・申込・リード獲得）", landing_page: "ランディングページ（広告用のページ）", plan: "企画（ページを作る前の企画書）" },
 };
 const KIND_Q: Record<"zh" | "en" | "ja", string> = { zh: "想把它做成哪一种？", en: "What should I set up for this?", ja: "どの形で用意しますか？" };
 
@@ -708,8 +739,8 @@ export function buildModeSectionText(b: SessionBuild | null | undefined, o: { ku
 // ---------------------------------------------------------------- 工具（只给 Kumi）
 
 const startParams = Type.Object({
-  kind: Type.Union([Type.Literal("ontology"), Type.Literal("app"), Type.Literal("integration"), Type.Literal("mcp"), Type.Literal("skill"), Type.Literal("agent"), Type.Literal("form"), Type.Literal("landing_page")], {
-    description: "搭建什么：ontology = 本体，app = 应用，integration = 接入外部平台的数据（系统集成），mcp = 接入 MCP 服务，skill = 把一套做法写成技能，agent = 新建或修改一个专用 Agent，form / landing_page = 新建或修改 Kumi 自带模块里的表单 / 落地页（改已有的带 id）",
+  kind: Type.Union(SESSION_BUILD_KINDS.map((k) => Type.Literal(k)), {
+    description: "搭建什么：ontology = 本体，app = 应用，integration = 接入外部平台的数据（系统集成），mcp = 接入 MCP 服务，skill = 把一套做法写成技能，agent = 新建或修改一个专用 Agent，form / landing_page / plan = 新建或修改 Kumi 自带模块里的表单 / 落地页 / 企划（改已有的带 id）",
   }),
   name: Type.Optional(Type.String({ description: "搭建对象的名字：本体写业务名（例如「DTC 投放」「双 11 复盘」，不要写「公共本体」这种泛称），应用写应用名，接入写平台名，Agent 写 Agent 名。知道就写，页头、会话名和会话列表显示它" })),
   id: Type.Optional(Type.String({ description: "改已有的本体 / 应用 / 集成 / Agent / 表单 / 落地页时，它的 id" })),
@@ -749,7 +780,9 @@ export function startBuildDescription(modules?: ModulesOn | null): string {
         : lp
           ? "landing_page = Kumi 自带的落地页（「做个落地页」「Build a landing page」）；"
           : "";
-  return START_BUILD_HEAD + app + mods + START_BUILD_TAIL;
+  // i18n-ignore：同上
+  const plan = moduleOn(modules, "plan") ? "plan = Kumi 自带的企划（做落地页之前先想清楚：「先做个企划」「LP の企画を作って」）；" : "";
+  return START_BUILD_HEAD + app + mods + plan + START_BUILD_TAIL;
 }
 
 // i18n-ignore：给模型看的工具说明（例句故意三语）
@@ -779,7 +812,7 @@ export async function enterBuildInRun(t: ToolContext, kind: SessionBuildKind, ta
     b = (await readSessionBuild(t.ctx.workspaceId, t.sessionId)) ?? b;
   }
   const base = t.effectiveCfg;
-  if (base) t.effectiveCfg = withBuildFlags(base, kind, t.ctx.role);
+  if (base) t.effectiveCfg = await (await import("../plans/skills.ts")).withPlanSkills(t.ctx, withBuildFlags(base, kind, t.ctx.role), b);
   t.build = b;
   const applied = await apply(t).catch((e) => {
     console.warn("[build-modes] 换搭建工具失败：" + (e instanceof Error ? e.message : String(e)));

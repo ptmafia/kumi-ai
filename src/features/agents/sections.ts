@@ -47,6 +47,7 @@ export const FIELD_PLACE: Record<DraftKey, { tab: TabId; group?: AdvancedGroup }
   agentCreator: { tab: "advanced", group: "permissions" },
   formEditor: { tab: "advanced", group: "permissions" },
   landingPageEditor: { tab: "advanced", group: "permissions" },
+  planEditor: { tab: "advanced", group: "permissions" },
   ontologyCreator: { tab: "advanced", group: "permissions" },
   workspaceAssets: { tab: "advanced", group: "permissions" },
   tableWrite: { tab: "advanced", group: "permissions" },

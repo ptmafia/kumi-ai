@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { CircleAlert, CircleCheck, ExternalLink, PencilLine, PowerOff, Send } from "lucide-react";
 import type { LandingPageCheck, LandingPageRecord, LandingPageVersionInfo } from "../../../../shared/landing-pages/api.ts";
-import { go } from "@/app/useRoute";
+import { SEO_TITLE_MAX } from "../../../../shared/landing-pages/seo.ts";
+import { go, replaceRoute } from "@/app/useRoute";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { broadcastModuleEdited } from "@/features/modules/moduleEvents";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { StatusPill } from "@/components/StatusPill";
 import { Button } from "@/components/ui/button";
@@ -13,18 +16,42 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { t } from "@/lib/i18n";
 import { Section } from "@/features/forms/publish/ui";
-import { checkLandingPage, landingVersions, publishLandingPage, unpublishLandingPage } from "../api";
+import { checkLandingPage, landingVersions, publishLandingPage, unpublishLandingPage, updateLandingSettings } from "../api";
 import { hostingLabel, LP_STATUS } from "../model";
 import { AddressSection } from "./AddressSection";
 import { ExportsSection, VersionsSection } from "./MoreSections";
 import { OntologySection, SiteDataLater } from "./OntologySection";
+import { PlanSection } from "./PlanSection";
+import { PageAudit } from "./PageAudit";
+import { SeoSection } from "./SeoSection";
+
+/** 发布页的分区（#/landing-pages/:id/publish[/seo|/audit]）：缺省「地址与版本」就是原来的发布页 */
+export const LP_PUBLISH_SECTIONS = ["main", "seo", "audit"] as const;
+export type LpPublishSection = (typeof LP_PUBLISH_SECTIONS)[number];
+const SECTION_LABEL: Record<LpPublishSection, () => string> = { main: () => t("地址与版本"), seo: () => t("SEO 与分享"), audit: () => t("页面体检") };
+/** 页面标题没填：唯一一条可以在发布框里当场补上的阻止项 */
+const TITLE_RULE = "SEO_TITLE_MISSING";
 
 /**
  * 落地页的发布页（设计 docs/superpowers/specs/2026-11-18-official-modules-design.md §8「发布」、§14，静态稿 07）：
- * 顶部状态与「发布 / 下线」；左栏 地址（与托管方式）· 发布前检查 · 版本；右栏 这页在本体里 · 网站数据（晚点）· 其他出口。
- * 发布 = 把草稿存成新版本（服务端编译成品）再发出去；有阻止发布项时不能发。
+ * 顶部状态与「发布 / 下线」；下面三个分区：地址与版本（缺省，原来的发布页：左栏 地址 · 发布前检查 · 版本；右栏 这页在本体里 · 网站数据 · 其他出口）、
+ * SEO 与分享（设计 2026-11-19 §2）、页面体检（纯展示）。
+ * 发布 = 把草稿存成新版本（服务端编译成品）再发出去；有阻止发布项时不能发——页面标题没填除外：发布框里预填建议标题，确认即填上并发布（步数不变）。
  */
-export function LandingPagePublishPage({ record, canEdit, onRecord, reload }: { record: LandingPageRecord; canEdit: boolean; onRecord: (r: LandingPageRecord) => void; reload: () => Promise<void> }) {
+export function LandingPagePublishPage({ record, canEdit, section: rawSection, onRecord: setRecord, reload }: { record: LandingPageRecord; canEdit: boolean; section?: string; onRecord: (r: LandingPageRecord) => void; reload: () => Promise<void> }) {
+  // 这里改了修订号（SEO 设置、AI 写、一键优化、撤回）：告诉同一浏览器里打开着这份页面编辑器的标签页，它接上修订号（只改设置时不重载画布）
+  const latest = useRef(record);
+  latest.current = record;
+  const onRecord = useCallback(
+    (r: LandingPageRecord) => {
+      const prev = latest.current;
+      if (r.id === prev.id && r.draftRev !== prev.draftRev) broadcastModuleEdited({ assetId: r.id, module: "landing_page", rev: r.draftRev, baseRev: prev.draftRev, label: "", ...(r.draft === prev.draft ? { settingsOnly: true } : {}) });
+      latest.current = r;
+      setRecord(r);
+    },
+    [setRecord],
+  );
+  const section: LpPublishSection = (LP_PUBLISH_SECTIONS as readonly string[]).includes(rawSection ?? "") ? (rawSection as LpPublishSection) : "main";
   const [check, setCheck] = useState<LandingPageCheck | null>(null);
   const [checkError, setCheckError] = useState("");
   const [versions, setVersions] = useState<LandingPageVersionInfo[] | null>(null);
@@ -52,30 +79,48 @@ export function LandingPagePublishPage({ record, canEdit, onRecord, reload }: { 
   };
   // 发布过、现在下线了：和「从没发布过」说法不同
   const everPublished = !!versions?.some((v) => v.published);
+  const titleMissing = !record.settings.seo.title.trim();
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto" data-lp-publish-page>
+    <div className="min-h-0 flex-1 overflow-y-auto" data-lp-publish-page={section}>
       <div className="mx-auto flex w-full max-w-[1120px] min-w-0 flex-col gap-4 px-4 pt-5 pb-16 md:px-6">
-        <PublishBar record={record} canEdit={canEdit} blocking={check?.blocking.length ?? null} everPublished={everPublished} onChanged={changed} />
-        <div className="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-2">
-          <div className="flex min-w-0 flex-col gap-4">
-            <AddressSection record={record} canEdit={canEdit} onRecord={onRecord} />
-            <CheckSection pageId={record.id} check={check} error={checkError} onRetry={() => void loadCheck()} />
-            <VersionsSection record={record} list={versions} error={versionsError} canEdit={canEdit} blocked={(check?.blocking.length ?? 0) > 0} onChanged={changed} />
+        <PublishBar record={record} canEdit={canEdit} check={check} everPublished={everPublished} onRecord={onRecord} onChanged={changed} />
+        <Tabs value={section} onValueChange={(v) => replaceRoute({ name: "landingPageEdit", id: record.id, tab: "publish", ...(v === "main" ? {} : { section: v }) })}>
+          <TabsList aria-label={t("发布设置")}>
+            {LP_PUBLISH_SECTIONS.map((s) => (
+              <TabsTrigger key={s} value={s} data-lp-publish-section={s}>
+                {SECTION_LABEL[s]()}
+                {s === "seo" && titleMissing && <span className="size-1.5 rounded-full bg-err-fg" aria-label={t("页面标题没填")} />}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
+        {section === "main" && (
+          <div className="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-2">
+            <div className="flex min-w-0 flex-col gap-4">
+              <AddressSection record={record} canEdit={canEdit} onRecord={onRecord} />
+              <CheckSection record={record} canEdit={canEdit} check={check} error={checkError} onRetry={() => void loadCheck()} onRecord={onRecord} />
+              <VersionsSection record={record} list={versions} error={versionsError} canEdit={canEdit} blocked={(check?.blocking.length ?? 0) > 0} onChanged={changed} />
+            </div>
+            <div className="flex min-w-0 flex-col gap-4">
+              <PlanSection record={record} />
+              <OntologySection record={record} canEdit={canEdit} onRecord={onRecord} />
+              <SiteDataLater />
+              <ExportsSection record={record} canEdit={canEdit} />
+            </div>
           </div>
-          <div className="flex min-w-0 flex-col gap-4">
-            <OntologySection record={record} canEdit={canEdit} onRecord={onRecord} />
-            <SiteDataLater />
-            <ExportsSection record={record} canEdit={canEdit} />
-          </div>
-        </div>
+        )}
+        {section === "seo" && <SeoSection record={record} canEdit={canEdit} onRecord={onRecord} />}
+        {section === "audit" && <PageAudit record={record} />}
       </div>
     </div>
   );
 }
 
 /** 顶部：状态、线上第几版、草稿有没有没发布的修改；打开页面、下线、发布 */
-function PublishBar({ record, canEdit, blocking, everPublished, onChanged }: { record: LandingPageRecord; canEdit: boolean; blocking: number | null; everPublished: boolean; onChanged: () => Promise<void> }) {
+function PublishBar({ record, canEdit, check, everPublished, onRecord, onChanged }: { record: LandingPageRecord; canEdit: boolean; check: LandingPageCheck | null; everPublished: boolean; onRecord: (r: LandingPageRecord) => void; onChanged: () => Promise<void> }) {
   const [open, setOpen] = useState(false);
+  // 页面标题没填不算挡住发布按钮：发布框里当场补上
+  const blocking = check ? check.blocking.filter((b) => b.rule !== TITLE_RULE).length : null;
   const [offline, setOffline] = useState(false);
   const published = record.status === "published" && record.publishedVersion !== null;
   const s = LP_STATUS[record.status] ?? LP_STATUS.draft;
@@ -109,7 +154,7 @@ function PublishBar({ record, canEdit, blocking, everPublished, onChanged }: { r
           {published ? t("发布新版本") : offlineNow ? t("重新发布") : t("发布")}
         </Button>
       )}
-      {canEdit && <PublishDialog open={open} onOpenChange={setOpen} record={record} again={offlineNow} onDone={onChanged} />}
+      {canEdit && <PublishDialog open={open} onOpenChange={setOpen} record={record} again={offlineNow} suggestedTitle={check?.suggestedTitle ?? record.name} onRecord={onRecord} onDone={onChanged} />}
       <ConfirmDialog
         open={offline}
         onClose={() => setOffline(false)}
@@ -128,18 +173,26 @@ function PublishBar({ record, canEdit, blocking, everPublished, onChanged }: { r
   );
 }
 
-function PublishDialog({ open, onOpenChange, record, again, onDone }: { open: boolean; onOpenChange: (v: boolean) => void; record: LandingPageRecord; again: boolean; onDone: () => Promise<void> }) {
+function PublishDialog({ open, onOpenChange, record, again, suggestedTitle, onRecord, onDone }: { open: boolean; onOpenChange: (v: boolean) => void; record: LandingPageRecord; again: boolean; suggestedTitle: string; onRecord: (r: LandingPageRecord) => void; onDone: () => Promise<void> }) {
   const [note, setNote] = useState("");
+  const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
   const published = record.publishedVersion !== null;
   const host = hostingLabel(record.planned.host);
+  // 页面标题没填：发布框里多一行，预填建议标题（草稿里第一个标题或页面名称），确认时一起填上
+  const [needTitle, setNeedTitle] = useState(false);
   useEffect(() => {
-    if (open) setNote("");
-  }, [open]);
+    if (!open) return;
+    setNote("");
+    const missing = !record.settings.seo.title.trim();
+    setNeedTitle(missing);
+    if (missing) setTitle(suggestedTitle.slice(0, SEO_TITLE_MAX));
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   const submit = async () => {
-    if (busy) return;
+    if (busy || (needTitle && !title.trim())) return;
     setBusy(true);
     try {
+      if (needTitle) onRecord(await updateLandingSettings(record.id, { seo: { title: title.trim() } }));
       const r = await publishLandingPage(record.id, note.trim() ? { note: note.trim() } : {});
       toast.success(t("已发布第 {v} 版", { v: r.version }), { description: r.url });
       onOpenChange(false);
@@ -158,6 +211,15 @@ function PublishDialog({ open, onOpenChange, record, again, onDone }: { open: bo
           <DialogDescription>{published ? t("草稿存成新版本后发出去，地址不变，访客刷新就看到新版。") : again ? t("把草稿发出去（和最近一版一样时直接用那一版），地址恢复可以打开。") : t("草稿存成第一个版本发出去，之后在这个地址打开。")}</DialogDescription>
         </DialogHeader>
         <DialogBody className="flex flex-col gap-3">
+          {needTitle && (
+            <div className="flex flex-col gap-1" data-lp-publish-title>
+              <Label htmlFor="lp-publish-title" className="text-caption text-ink-2">
+                {t("页面标题（搜索结果和浏览器标签里显示）")}
+              </Label>
+              <Input id="lp-publish-title" value={title} maxLength={SEO_TITLE_MAX} autoFocus aria-invalid={!title.trim() || undefined} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void submit()} />
+              <span className="text-micro text-ink-3">{t("还没填页面标题，先用这个；之后在「SEO 与分享」里随时改。")}</span>
+            </div>
+          )}
           <div className="flex min-w-0 flex-col gap-0.5 rounded-md bg-surface-2 px-3 py-2">
             <span className="truncate font-mono text-caption text-ink" title={record.planned.url}>
               {record.planned.url}
@@ -175,7 +237,7 @@ function PublishDialog({ open, onOpenChange, record, again, onDone }: { open: bo
           <Button variant="secondary" disabled={busy} onClick={() => onOpenChange(false)}>
             {t("取消")}
           </Button>
-          <Button disabled={busy} onClick={() => void submit()} data-lp-publish-confirm>
+          <Button disabled={busy || (needTitle && !title.trim())} onClick={() => void submit()} data-lp-publish-confirm>
             {busy && <Spinner className="size-3.5" />}
             {published ? t("发布新版本") : again ? t("重新发布") : t("发布")}
           </Button>
@@ -185,8 +247,9 @@ function PublishDialog({ open, onOpenChange, record, again, onDone }: { open: bo
   );
 }
 
-/** 发布前检查：服务端对草稿的检查（阻止发布项）；修要回编辑器（页面检查里能定位到元素） */
-function CheckSection({ pageId, check, error, onRetry }: { pageId: string; check: LandingPageCheck | null; error: string; onRetry: () => void }) {
+/** 发布前检查：服务端对草稿的检查（阻止发布项）；修要回编辑器（页面检查里能定位到元素）。页面标题没填这一条当场就能填上 */
+function CheckSection({ record, canEdit, check, error, onRetry, onRecord }: { record: LandingPageRecord; canEdit: boolean; check: LandingPageCheck | null; error: string; onRetry: () => void; onRecord: (r: LandingPageRecord) => void }) {
+  const pageId = record.id;
   const others = check ? check.issues.filter((i) => !i.blocking).length : 0;
   return (
     <Section
@@ -211,13 +274,17 @@ function CheckSection({ pageId, check, error, onRetry }: { pageId: string; check
           <Skeleton className="h-10" />
         ) : (
           <ul className="m-0 flex list-none flex-col p-0">
-            {check.blocking.map((b) => (
-              <li key={b.rule} className="flex items-start gap-2 border-t border-divider py-2 first:border-t-0 first:pt-0" data-lp-blocking-rule={b.rule}>
-                <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-warn-fg" />
-                <span className="min-w-0 flex-1 text-ui text-ink">{b.text}</span>
-                {b.count > 1 && <span className="shrink-0 text-caption text-ink-3 tabular-nums">×{b.count}</span>}
-              </li>
-            ))}
+            {check.blocking.map((b) =>
+              b.rule === TITLE_RULE ? (
+                <TitleFix key={b.rule} record={record} canEdit={canEdit} text={b.text} suggested={check.suggestedTitle ?? record.name} onRecord={onRecord} />
+              ) : (
+                <li key={b.rule} className="flex items-start gap-2 border-t border-divider py-2 first:border-t-0 first:pt-0" data-lp-blocking-rule={b.rule}>
+                  <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-warn-fg" />
+                  <span className="min-w-0 flex-1 text-ui text-ink">{b.text}</span>
+                  {b.count > 1 && <span className="shrink-0 text-caption text-ink-3 tabular-nums">×{b.count}</span>}
+                </li>
+              ),
+            )}
             {check.blocking.length === 0 && (
               <li className="flex items-start gap-2 py-0.5">
                 <CircleCheck aria-hidden className="mt-0.5 size-4 shrink-0 text-ok-fg" />
@@ -234,5 +301,43 @@ function CheckSection({ pageId, check, error, onRetry }: { pageId: string; check
         )}
       </div>
     </Section>
+  );
+}
+
+/** 阻止项「页面标题没填」：就地填上（预填建议标题），一步完成；也可以去「SEO 与分享」写完整 */
+function TitleFix({ record, canEdit, text, suggested, onRecord }: { record: LandingPageRecord; canEdit: boolean; text: string; suggested: string; onRecord: (r: LandingPageRecord) => void }) {
+  const [title, setTitle] = useState(suggested.slice(0, SEO_TITLE_MAX));
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    if (!title.trim() || busy) return;
+    setBusy(true);
+    try {
+      onRecord(await updateLandingSettings(record.id, { seo: { title: title.trim() } }));
+      toast.success(t("页面标题已填上"));
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <li className="flex flex-col gap-2 border-t border-divider py-2 first:border-t-0 first:pt-0" data-lp-blocking-rule={TITLE_RULE}>
+      <div className="flex items-start gap-2">
+        <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-warn-fg" />
+        <span className="min-w-0 flex-1 text-ui text-ink">{text}</span>
+      </div>
+      {canEdit && (
+        <div className="flex min-w-0 flex-wrap items-center gap-2 pl-6">
+          <Input aria-label={t("页面标题")} className="h-7 min-w-[12rem] flex-1 text-caption" value={title} maxLength={SEO_TITLE_MAX} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void save()} data-lp-title-fix />
+          <Button size="sm" disabled={busy || !title.trim()} onClick={() => void save()}>
+            {busy && <Spinner className="size-3.5" />}
+            {t("用这个标题")}
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => replaceRoute({ name: "landingPageEdit", id: record.id, tab: "publish", section: "seo" })}>
+            {t("去 SEO 与分享")}
+          </Button>
+        </div>
+      )}
+    </li>
   );
 }

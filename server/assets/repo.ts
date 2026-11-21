@@ -1,5 +1,6 @@
 // 资产存取（docs/superpowers/specs/2026-10-07-asset-model-design.md §3）：assets 主表 + 各类型明细表，读写都经权限检查。
 // server/store.ts 的 resource() / resources() / addResource() / updateResource() 是它的兼容外观（Resource 形状不变）。
+import { getBlobText, putBlob } from "../blobs/store.ts";
 import { randomUUID } from "node:crypto";
 import { In, IsNull, LessThanOrEqual, Not, type EntitySchema } from "typeorm";
 import { getDataSource, repo } from "../db/data-source.ts";
@@ -25,10 +26,12 @@ import {
   AssetOntologies,
   AssetUiConfigs,
   LpComponents,
+  AssetDesignSpecs,
   AssetVersions,
   Memberships,
   Users,
   type AssetRow,
+  type AssetVersionRow,
 } from "../db/entities.ts";
 import { invalidateWorkspaceSecrets } from "../redact.ts";
 import { decrypt, encrypt, fail, now, transaction, type Context } from "../store";
@@ -86,6 +89,7 @@ function detailRepo(kind: AssetKind) {
     : t === "asset_ontologies" ? AssetOntologies
     : t === "asset_ui_configs" ? AssetUiConfigs
     : t === "lp_components" ? LpComponents
+    : t === "asset_design_specs" ? AssetDesignSpecs
     : null;
   return schema ? repo(schema) : null;
 }
@@ -103,11 +107,82 @@ export function metaOf(row: AssetRow): AssetMeta {
   return { ...row, kind: row.kind as AssetKind, wireKind: wireKindOf(row.kind as AssetKind), summary, hasSecret: !!row.hasSecret };
 }
 
+/**
+ * 明细里放对象存储的大字段（设计 §11，server/blobs/store.ts）：写入前把正文存进对象存储、明细只留 …Sha / …Size；读出时按 sha 取回
+ * （有进程内缓存），codecs 照旧看到正文。nullable 的字段为 null 时 sha / 大小也是 null。
+ */
+const BLOB_FIELDS: Partial<Record<AssetKind, { col: string; nullable?: boolean }[]>> = {
+  lp_component: [{ col: "html" }, { col: "css" }, { col: "js" }],
+  page: [{ col: "content" }],
+  // 本体草稿 / 已发布定义（迁移 1758000080900）：草稿哈希、已发布哈希仍在库里，定义正文按 sha 读（进程内缓存）
+  ontology: [{ col: "draft" }, { col: "published", nullable: true }],
+};
+/** 配置 JSON（明细的 config 列）里放对象存储的字段：技能正文（SKILL.md 正文）、MCP 工具清单；其余配置留库。config 里改存 <字段>Sha / <字段>Size */
+const CONFIG_BLOB_FIELD: Partial<Record<AssetKind, { key: string; json: boolean }>> = { skill: { key: "body", json: false }, mcp: { key: "tools", json: true } };
+/** HTML 资产在库里留的可搜索文字（正文转文字后截到这么多字） */
+const PAGE_SEARCH_TEXT_MAX = 32_000;
+
+/** trustRecent：锁内重存（事务外刚存过同样内容），见 server/blobs/store.ts */
+async function offloadDetail(workspaceId: string, kind: AssetKind, detail: Record<string, unknown> | null, put: { trustRecent?: boolean } = {}): Promise<Record<string, unknown> | null> {
+  if (!detail) return detail;
+  const out = { ...detail };
+  for (const { col, nullable } of BLOB_FIELDS[kind] ?? []) {
+    const v = out[col];
+    delete out[col];
+    if (nullable && v == null) {
+      out[`${col}Sha`] = null;
+      out[`${col}Size`] = null;
+      continue;
+    }
+    const ref = await putBlob(workspaceId, String(v ?? ""), put);
+    out[`${col}Sha`] = ref.sha;
+    out[`${col}Size`] = ref.size;
+  }
+  if (kind === "page") {
+    const { htmlToText } = await import("../engine/references.ts");
+    out.searchText = htmlToText(String(detail.content ?? "")).slice(0, PAGE_SEARCH_TEXT_MAX);
+  }
+  const cf = CONFIG_BLOB_FIELD[kind];
+  if (cf && typeof out.config === "string") {
+    const cfg = (safeParse(out.config) || {}) as Record<string, unknown>;
+    if (cfg[cf.key] !== undefined) {
+      const ref = await putBlob(workspaceId, cf.json ? JSON.stringify(cfg[cf.key]) : String(cfg[cf.key] ?? ""), put);
+      delete cfg[cf.key];
+      out.config = JSON.stringify({ ...cfg, [`${cf.key}Sha`]: ref.sha, [`${cf.key}Size`]: ref.size });
+    }
+  }
+  return out;
+}
+
+/** 按 sha 取回明细里放在对象存储的字段（只处理查询里选了 …Sha 的；没选的保持原样）。其他模块直接读明细表时也用它 */
+export async function hydrateDetailRow(kind: AssetKind, workspaceId: string, row: any): Promise<any> {
+  if (!row) return row;
+  const fields = BLOB_FIELDS[kind];
+  const cf = CONFIG_BLOB_FIELD[kind];
+  if (!fields && !cf) return row;
+  const out = { ...row };
+  for (const { col, nullable } of fields ?? []) {
+    if (!(`${col}Sha` in row)) continue;
+    const sha = row[`${col}Sha`];
+    out[col] = sha ? await getBlobText(workspaceId, sha) : nullable ? null : "";
+  }
+  if (cf && typeof row.config === "string" && row.config.includes(`"${cf.key}Sha"`)) {
+    const cfg = (safeParse(row.config) || {}) as Record<string, unknown>;
+    const sha = cfg[`${cf.key}Sha`];
+    if (typeof sha === "string" && sha) {
+      const text = await getBlobText(workspaceId, sha);
+      const { [`${cf.key}Sha`]: _s, [`${cf.key}Size`]: _n, ...rest } = cfg;
+      out.config = JSON.stringify({ ...rest, [cf.key]: cf.json ? JSON.parse(text) : text });
+    }
+  }
+  return out;
+}
+
 async function readDetail(kind: AssetKind, row: AssetRow): Promise<any> {
   const r = detailRepo(kind);
   if (!r || !row.locatorId) return kind === "conversation" ? { sessionId: row.locatorId, ...(safeParse(row.summary)) } : {};
   const d = await r.findOneBy({ id: row.locatorId });
-  return decodeDetail(kind, d, row);
+  return decodeDetail(kind, await hydrateDetailRow(kind, row.workspaceId, d), row);
 }
 const safeParse = (s: string) => {
   try {
@@ -221,7 +296,7 @@ async function readDetails(rows: AssetRow[], o: { pageContent: boolean }): Promi
       const select = kind === "page" && !o.pageContent ? { id: true, agentId: true, sessionId: true } : undefined;
       for (const d of await r.find({ where: { id: In(ids) }, ...(select ? { select: select as never } : {}) })) found.set((d as { id: string }).id, d);
     }
-    for (const row of list) out.set(row.id, decodeDetail(kind, row.locatorId ? found.get(row.locatorId) : null, row));
+    for (const row of list) out.set(row.id, decodeDetail(kind, row.locatorId ? await hydrateDetailRow(kind, row.workspaceId, found.get(row.locatorId)) : null, row));
   }
   return out;
 }
@@ -243,7 +318,7 @@ export async function createAsset(
   if (kind === "file") await assertBlobWritable(ctx, data);
   const t = now();
   const aid = o.id ?? assetId(kind);
-  const detail = encodeDetail(kind, withWorkspace(ctx, kind, data));
+  const detail = await offloadDetail(ctx.workspaceId, kind, encodeDetail(kind, withWorkspace(ctx, kind, data)));
   const locatorId = o.locatorId ?? (detail ? locatorIdFor(kind) : kind === "conversation" ? aid : null);
   const owner = o.ownerId ?? (ctx.userId || (await workspaceOwner(ctx.workspaceId)));
   await transaction(async () => {
@@ -305,13 +380,44 @@ export async function updateAsset(
   ctx: Context,
   id: string,
   patch: { name?: string; data?: any; secret?: string; kind?: AssetKind },
-  o: { touch?: boolean; need?: Level } = {},
+  o: {
+    touch?: boolean;
+    need?: Level;
+    /** 调用方已在事务外存过这些内容（本体发布），预存也按「刚写过」处理 */
+    trustRecent?: boolean;
+    /** 乐观锁：资产的版本号还是它才写（行锁内比对），否则 409 stale_version（设计规范页的保存） */
+    expectVersion?: number;
+  } = {},
 ): Promise<LoadedAsset> {
+  // 对象存储的写入放在事务（行锁）外面先做：正文按内容寻址、写入幂等，先存不会错；锁内类型 / 旧内容变了再按锁内的重算。
+  // 先做与锁内同样的权限检查（看得到、能改、不是平台托管），过不了就不预存（不留没人引用的内容），锁内照常报错
+  let pre: { kind: AssetKind; detail: Record<string, unknown> | null } | null = null;
+  let preSnap: { text: string; cols: Awaited<ReturnType<typeof storeSnapshot>> } | null = null;
+  const put = { trustRecent: !!o.trustRecent };
+  if (patch.data !== undefined) {
+    const before = await getAsset(ctx, id, { need: o.need ?? "edit", withData: false }).catch(() => null);
+    let allowed = !!before;
+    try {
+      if (before) assertNotPlatformManaged(ctx, before);
+    } catch {
+      allowed = false;
+    }
+    if (before && allowed) {
+      const kind = patch.kind ?? before.kind;
+      pre = { kind, detail: await offloadDetail(ctx.workspaceId, kind, encodeDetail(kind, withWorkspace(ctx, kind, patch.data)), put) };
+      const full = VERSIONED_KINDS.has(before.kind) ? await getAsset(ctx, id, { need: o.need ?? "edit" }).catch(() => null) : null;
+      if (full) {
+        const text = snapshotJson(full);
+        preSnap = { text, cols: await storeSnapshot(ctx.workspaceId, text, put) };
+      }
+    }
+  }
   const out = await transaction(async () => {
     if (getDataSource().options.type !== "better-sqlite3")
       await repo(Assets).createQueryBuilder("a").setLock("pessimistic_write").where("a.id = :id AND a.workspaceId = :ws", { id, ws: ctx.workspaceId }).getOne();
     const old = await getAsset(ctx, id, { need: o.need ?? "edit" });
     assertNotPlatformManaged(ctx, old);
+    if (o.expectVersion !== undefined && Number(old.version) !== o.expectVersion) fail(409, "内容在别处改过了，请重新载入后再改", undefined, { code: "stale_version", details: { version: Number(old.version) } });
     const kind = patch.kind ?? old.kind;
     const name = patch.name ?? old.name;
     const fields: Partial<AssetRow> = { updatedBy: ctx.userId || "system" };
@@ -320,8 +426,8 @@ export async function updateAsset(
     if (patch.data !== undefined) {
       // 文件正文：新出现的 sha 必须是这个资产已有的版本，或写入者自己存过的（产品稳定性审查 C1）
       if (kind === "file") await assertBlobWritable(ctx, patch.data, old.id, old.kind === "file" ? old.data?.sha : undefined);
-      if (VERSIONED_KINDS.has(old.kind)) fields.version = (await archive(ctx, old)) as number;
-      const detail = encodeDetail(kind, withWorkspace(ctx, kind, patch.data));
+      if (VERSIONED_KINDS.has(old.kind)) fields.version = (await archive(ctx, old, preSnap)) as number;
+      const detail = pre && pre.kind === kind ? pre.detail : await offloadDetail(ctx.workspaceId, kind, encodeDetail(kind, withWorkspace(ctx, kind, patch.data)), { trustRecent: true });
       if (kind !== old.kind) {
         // page ↔ file：换明细表
         if (old.locatorId && detailRepo(old.kind)) await detailRepo(old.kind)!.delete({ id: old.locatorId });
@@ -347,7 +453,10 @@ export async function updateAsset(
 }
 
 /** 修改前的快照进版本历史（最近 VERSION_HISTORY_LIMIT 个），返回新的版本号 */
-async function archive(ctx: Context, old: LoadedAsset): Promise<number> {
+const snapshotJson = (a: LoadedAsset) => JSON.stringify({ kind: a.kind, data: a.data });
+
+/** pre：事务外先存好的快照（锁内读到的旧内容与它一样就直接用，不在锁内写对象存储） */
+async function archive(ctx: Context, old: LoadedAsset, pre: { text: string; cols: Awaited<ReturnType<typeof storeSnapshot>> } | null = null): Promise<number> {
   const maxRow = await repo(AssetVersions).createQueryBuilder("v").select("MAX(v.version)", "v").where("v.assetId = :id", { id: old.id }).getRawOne();
   const next = Number(maxRow?.v) + 1 || 1;
   await repo(AssetVersions).insert({
@@ -356,7 +465,10 @@ async function archive(ctx: Context, old: LoadedAsset): Promise<number> {
     workspaceId: ctx.workspaceId,
     version: next,
     name: old.name,
-    snapshot: JSON.stringify({ kind: old.kind, data: old.data }),
+    ...(await (async () => {
+      const text = snapshotJson(old);
+      return pre && pre.text === text ? pre.cols : storeSnapshot(ctx.workspaceId, text, { trustRecent: true });
+    })()),
     createdAt: now(),
     createdBy: ctx.userId || "api-key",
   });
@@ -364,20 +476,31 @@ async function archive(ctx: Context, old: LoadedAsset): Promise<number> {
   return next;
 }
 
+/** 版本快照存进对象存储（迁移 1758000080800）：返回明细列（sha、大小、快照里出现的 sha） */
+export async function storeSnapshot(workspaceId: string, snapshot: string, put: { trustRecent?: boolean } = {}): Promise<{ snapshotSha: string; snapshotSize: number; refs: string }> {
+  const ref = await putBlob(workspaceId, snapshot, put);
+  return { snapshotSha: ref.sha, snapshotSize: ref.size, refs: [...new Set(snapshot.match(/[a-f0-9]{64}/g) ?? [])].join(" ") };
+}
+
+/** 读一个版本快照（JSON 文本） */
+export const snapshotText = (r: Pick<AssetVersionRow, "workspaceId" | "snapshotSha">): Promise<string> => getBlobText(r.workspaceId, r.snapshotSha);
+
 export async function assetVersions(ctx: Context, id: string) {
   await getAsset(ctx, id, { withData: false });
   const rows = await repo(AssetVersions).find({ where: { assetId: id, workspaceId: ctx.workspaceId }, order: { version: "DESC" } });
-  return rows.map((r) => {
-    const snap = safeParse(r.snapshot);
-    return { id: r.id, version: r.version, name: r.name, data: snap.data ?? {}, kind: snap.kind, createdAt: r.createdAt, createdBy: r.createdBy };
-  });
+  const out = [];
+  for (const r of rows) {
+    const snap = safeParse(await snapshotText(r)) || {};
+    out.push({ id: r.id, version: r.version, name: r.name, data: snap.data ?? {}, kind: snap.kind, createdAt: r.createdAt, createdBy: r.createdBy });
+  }
+  return out;
 }
 
 /** 某个版本的快照（回滚用；调用方负责重新校验 data） */
 export async function assetVersion(ctx: Context, id: string, version: number) {
   const row = await repo(AssetVersions).findOneBy({ assetId: id, workspaceId: ctx.workspaceId, version });
   if (!row) fail(404, "找不到这个版本");
-  const snap = safeParse(row!.snapshot);
+  const snap = safeParse(await snapshotText(row!)) || {};
   return { name: row!.name, kind: snap.kind as AssetKind, data: snap.data ?? {} };
 }
 
@@ -515,6 +638,8 @@ export async function patchAsset(ctx: Context, id: string, p: { name?: string; d
     if (move) await moveSubtree(ctx.workspaceId, id, p.parentId ?? null);
     await repo(Assets).update({ id, workspaceId: ctx.workspaceId }, fields);
   });
+  // 继承链变了：挪动的子树里已发布的落地页按新位置的代码标签更新线上（server/landing-pages/code.ts；失败只记日志，不挡移动）
+  if (move) await afterMoved(ctx, [id]);
   return getAsset(ctx, id);
 }
 
@@ -623,9 +748,9 @@ export function assertAppAuthor(ctx: Context, a: Pick<AssetMeta, "kind" | "owner
  * 其中 Agent、技能、工具、MCP、系统集成、应用、模板、评估集不能进回收站（删除即彻底删除）：目录里有它们时目录不能删
  * （见 trashAsset），不会被连带删掉、绕过各自的引用检查与清理（资产终审 I2）。
  */
-export const FOLDERABLE = new Set<AssetKind>(["folder", "page", "file", "message", "conversation", "app", "template", "evalset", "agent", "skill", "tool", "mcp", "integration", "form", "landing_page", "lp_component"]);
+export const FOLDERABLE = new Set<AssetKind>(["folder", "page", "file", "message", "conversation", "app", "template", "evalset", "agent", "skill", "tool", "mcp", "integration", "form", "landing_page", "lp_component", "plan", "design_spec", "ptengine_profile"]);
 /** 能进回收站的类型（与 server/assets/api.ts 的 TRASHABLE 一致）；本体（场景、公共本体）删除后定义进回收站 30 天（设计 §6.4） */
-const TRASHABLE_KINDS = new Set<AssetKind>(["folder", "page", "file", "message", "conversation", "ontology", "form", "landing_page", "lp_component"]);
+const TRASHABLE_KINDS = new Set<AssetKind>(["folder", "page", "file", "message", "conversation", "ontology", "form", "landing_page", "lp_component", "plan", "design_spec", "ptengine_profile"]);
 
 const trashHooks = new Map<AssetKind, ((ctx: Context, a: AssetMeta) => Promise<void>)[]>();
 /** 进回收站前的检查（例如会话在运行时不能删），抛错即中止整次操作 */
@@ -644,6 +769,7 @@ export async function trashAsset(ctx: Context, id: string): Promise<void> {
   assertAppAuthor(ctx, a);
   assertNotPlatformManaged(ctx, a, { removing: true });
   // 目录结构锁内算「目录里有什么、谁能删」：期间不会有内容被移进 / 移出这个目录
+  let movedOut: string[] = [];
   await transaction(async () => {
     await lockTree(ctx.workspaceId);
     const inside = a.kind === "folder" ? await descendantRows(ctx, a.id) : [];
@@ -664,8 +790,24 @@ export async function trashAsset(ctx: Context, id: string): Promise<void> {
     const doomedIds = new Set(doomed.map((d) => d.id));
     const orphaned = keep.filter((r) => r.parentId && doomedIds.has(r.parentId)).map((r) => r.id);
     for (const oid of orphaned) await moveSubtree(ctx.workspaceId, oid, null);
+    movedOut = orphaned;
     await repo(Assets).update({ id: In([...doomedIds]), workspaceId: ctx.workspaceId, deletedAt: IsNull() }, { deletedAt: t, updatedAt: t });
   });
+  await afterMoved(ctx, movedOut);
+}
+
+/**
+ * 挪动之后（事务外）：继承链变了，挪动的子树里已发布的落地页按新位置的代码标签更新线上（server/landing-pages/code.ts）。
+ * 移动、删目录时留下来移回根目录的、恢复时上级不在了放回根目录的、彻底删除时留下的，都走这里；失败只记日志，不挡原操作。
+ */
+async function afterMoved(ctx: Context, ids: string[]): Promise<void> {
+  if (!ids.length) return;
+  try {
+    const C = await import("../landing-pages/code.ts");
+    for (const id of ids) await C.onSubtreeMoved(ctx, id);
+  } catch (e) {
+    console.warn("[assets] 移动后更新落地页代码失败", e instanceof Error ? e.message : String(e));
+  }
 }
 
 const restoreHooks = new Map<AssetKind, ((ctx: Context, a: AssetMeta) => Promise<void>)[]>();
@@ -678,6 +820,7 @@ export function onRestore(kind: AssetKind, hook: (ctx: Context, a: AssetMeta) =>
 export async function restoreAsset(ctx: Context, id: string): Promise<LoadedAsset> {
   const a = await getAsset(ctx, id, { need: "manage", includeDeleted: true, withData: false });
   if (!a.deletedAt) return a;
+  let rooted = false;
   await transaction(async () => {
     await lockTree(ctx.workspaceId);
     for (const hook of restoreHooks.get(a.kind) ?? []) await hook(ctx, a);
@@ -685,8 +828,12 @@ export async function restoreAsset(ctx: Context, id: string): Promise<LoadedAsse
     // 上级目录已经不在了（被删或在回收站）：放回根目录
     const parent = a.parentId ? await rowOf(ctx, a.parentId) : null;
     await repo(Assets).update({ id: In([a.id, ...together]), workspaceId: ctx.workspaceId }, { deletedAt: null, updatedAt: now() });
-    if (a.parentId && !parent) await moveSubtree(ctx.workspaceId, a.id, null);
+    if (a.parentId && !parent) {
+      await moveSubtree(ctx.workspaceId, a.id, null);
+      rooted = true;
+    }
   });
+  if (rooted) await afterMoved(ctx, [a.id]);
   return reload(ctx, id);
 }
 
@@ -733,10 +880,13 @@ export async function purgeAsset(ctx: Context, id: string): Promise<void> {
     return false;
   };
   const inside: AssetRow[] = [];
+  const rooted: string[] = [];
   for (const r of all) {
     if (underSeparate(r)) continue;
-    if (separate.has(r.id)) await transaction(() => moveSubtree(ctx.workspaceId, r.id, null));
-    else inside.push(r);
+    if (separate.has(r.id)) {
+      await transaction(() => moveSubtree(ctx.workspaceId, r.id, null));
+      rooted.push(r.id);
+    } else inside.push(r);
   }
   const perms = ctx.system ? null : await permissionsOf(ctx, inside);
   if (!ctx.system) assertNoStuck(ctx, inside, perms);
@@ -747,11 +897,13 @@ export async function purgeAsset(ctx: Context, id: string): Promise<void> {
         await moveSubtree(ctx.workspaceId, r.id, null);
         if (!spared) await repo(Assets).update({ id: r.id, workspaceId: ctx.workspaceId }, { deletedAt: null });
       });
+      rooted.push(r.id);
       continue;
     }
     await purgeOne(ctx, await getAsset({ ...ctx, system: true }, r.id, { includeDeleted: true }));
   }
   await purgeOne(ctx, a);
+  await afterMoved(ctx, rooted);
 }
 
 async function purgeOne(ctx: Context, a: LoadedAsset) {

@@ -21,9 +21,12 @@ export type Kind =
   | "ui_config"
   | "form"
   | "landing_page"
-  | "lp_component";
+  | "lp_component"
+  | "plan"
+  | "design_spec"
+  | "ptengine_profile";
 /** 资产类型（docs/superpowers/specs/2026-10-07-asset-model-design.md）：artifact 类型族细分为 page / file / app */
-export type AssetKind = "folder" | "file" | "page" | "app" | "skill" | "agent" | "tool" | "mcp" | "provider" | "memory" | "conversation" | "message" | "table" | "template" | "evalset" | "integration" | "review" | "ontology" | "automation" | "ui_config" | "form" | "landing_page" | "lp_component";
+export type AssetKind = "folder" | "file" | "page" | "app" | "skill" | "agent" | "tool" | "mcp" | "provider" | "memory" | "conversation" | "message" | "table" | "template" | "evalset" | "integration" | "review" | "ontology" | "automation" | "ui_config" | "form" | "landing_page" | "lp_component" | "plan" | "design_spec" | "ptengine_profile";
 export type AssetPermission = "none" | "view" | "edit" | "manage";
 export type AssetVisibility = "private" | "view" | "edit";
 export type Resource<T = any> = {
@@ -191,6 +194,8 @@ export type AgentConfig = {
   formEditor?: boolean;
   /** 改官方模块的落地页（Kumi 的「落地页」搭建模式打开）：带上内置 lp-generation 技能；模块工具同上。默认关。 */
   landingPageEditor?: boolean;
+  /** 改官方模块的企划（Kumi 的「企划」搭建模式打开）：带上企划的内置技能；模块工具同上。默认关。 */
+  planEditor?: boolean;
   /** 本体构建（计划 2026-10-10-ontology-p0 M2-4）：带上内置 ontology-builder 技能与构建用的只读分析工具（盘点来源、取样画像、套数据包、
    * 对字段、覆盖率、试算、对账、读周报、构建进度）。原本体搭建 Agent默认开着，同时开着 integrationCreator（缺平台数据在同一个对话里接）。默认关。 */
   ontologyCreator?: boolean;
@@ -250,7 +255,7 @@ export type AgentOrigin = { kind: "rule" | "app" | "conversation" | "migrated"; 
 export type AgentReviewLine = { action: string; field: string; op: ">" | ">=" | "<" | "<=" | "=" | "!="; value: number | string; reviewer: string };
 export type AgentScope = { assets?: string[]; reviewLines?: AgentReviewLine[] };
 /** 搭建模式（设计 §3.3）：会话级标记 sessions.build（JSON）。active=false 后保留，会话列表显示「搭建 · X」 */
-export type SessionBuildKind = "ontology" | "app" | "integration" | "mcp" | "skill" | "agent" | "form" | "landing_page";
+export type SessionBuildKind = "ontology" | "app" | "integration" | "mcp" | "skill" | "agent" | "form" | "landing_page" | "plan";
 export type SessionBuild = {
   kind: SessionBuildKind;
   /** 搭建的对象（本体、应用、集成、Agent）；layer 只对本体有意义（新建场景本体时是 scenario） */
@@ -272,6 +277,8 @@ export type SessionBuild = {
   endedBy?: "user";
   /** start_build 已经把这种搭建的技能做法整篇给过模型（重新进入时不再附上） */
   skillGiven?: boolean;
+  /** 新建落地页时选的设计规范（资产 id，或 "none" = 不用，例如照 Figma 还原）；没有 = 工作空间最近的一套（server/design-spec/landing.ts） */
+  designSpecId?: string;
   /**
    * 「这次搭建里不再询问构建命令」（应用搭建，走查 s4b）：谁、什么时候在确认卡上勾的。本次搭建内同一沙箱的构建 / 预览命令与文件读写
    * 不再逐条确认；访问外部、发布仍逐次确认。新的搭建（start_build 新开）不带它。
@@ -330,7 +337,8 @@ export type SkillConfig = {
   description: string;
   body: string;
   frontmatter: Record<string, any>;
-  files: { path: string; size: number; type: string }[];
+  /** sha：文件内容在对象存储里的哈希（server/skills.ts；内置技能没有，用内嵌的一份） */
+  files: { path: string; size: number; type: string; sha?: string }[];
   version: string;
   digest: string;
 };

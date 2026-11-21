@@ -72,6 +72,37 @@ function cleanOp(raw: unknown): EditOp | null {
   return null;
 }
 
+// i18n-ignore：给模型看的一笔改动的形状说明（INVALID_OPS / INVALID_OP 时随错误一起返回，让模型照着改对）
+export const OPS_SHAPE =
+  "change 是 op 数组（JSON 数组本身，不要包成字符串），1–200 步，按顺序生效：" +
+  "set { op:\"set\", id, attrs?: { 属性: 值|null }, classes?: { add?: string[], remove?: string[] }, text? }；" +
+  "insert { op:\"insert\", parentId, index: 整数, html: 只有一个根元素的片段 }（区块插进 body 的 parentId 是 \"root\"）；" +
+  "delete { op:\"delete\", id }；move { op:\"move\", id, parentId, index: 整数 }；replace { op:\"replace\", id, html }。id / parentId 是 module_read 结构摘要里的 data-pt-id。";
+// i18n-ignore：同上，一条示例
+export const OPS_EXAMPLE = '[{"op":"insert","parentId":"root","index":1,"html":"<section data-pt-name=\\"痛点\\"><div class=\\"mx-auto max-w-5xl px-6\\"><h2 data-pt-type=\\"text\\">…</h2></div></section>"},{"op":"set","id":"e12","text":"新标题"}]';
+
+/** 一步 op 哪里不对（给模型看：缺哪个字段、类型不对）；合格返回 null */
+export function opProblem(raw: unknown): string | null {
+  // i18n-ignore：给模型看的说明
+  if (typeof raw === "string") return "这一步是字符串，要的是对象（不要把 op 写成 JSON 字符串）";
+  if (!isObj(raw)) return "这一步不是对象";
+  if (!str(raw.op) || !KINDS.has(raw.op as string)) return `op 要是 set / insert / delete / move / replace 之一（现在是 ${JSON.stringify(raw.op ?? null).slice(0, 40)}）`;
+  const need = (k: string, kind: "string" | "integer") => (kind === "string" ? !str(raw[k]) : !Number.isInteger(raw[k])) ? `${raw.op} 缺 ${k}（要${kind === "string" ? "字符串" : "整数"}）` : null;
+  switch (raw.op) {
+    case "set":
+      return need("id", "string") ?? (raw.attrs !== undefined && !isObj(raw.attrs) ? "set 的 attrs 要是对象" : raw.classes !== undefined && !isObj(raw.classes) ? "set 的 classes 要是 { add?, remove? }" : raw.text !== undefined && !str(raw.text) ? "set 的 text 要是字符串" : null);
+    case "insert":
+      return need("parentId", "string") ?? need("index", "integer") ?? need("html", "string");
+    case "delete":
+      return need("id", "string");
+    case "move":
+      return need("id", "string") ?? need("parentId", "string") ?? need("index", "integer");
+    case "replace":
+      return need("id", "string") ?? need("html", "string");
+  }
+  return null;
+}
+
 /** 片段 / 属性里有没有可执行地址 */
 function execUrlIn(doc: Document, op: EditOp): boolean {
   if (op.op === "set" && op.attrs) for (const [k, v] of Object.entries(op.attrs)) if (URL_ATTRS.includes(k.toLowerCase()) && typeof v === "string" && isExecUrl(v)) return true;
@@ -151,13 +182,14 @@ function opIndexFor(ops: EditOp[], ptId: string | undefined): number {
 
 /** 应用一笔 AI 改动：补 id → 逐条在工作副本上试 → 在原文档上一次应用（拿逆操作）→ 校验。失败整笔不生效 */
 export function applyOps(source: string, raw: unknown): ApplyOpsResult {
-  if (!Array.isArray(raw) || !raw.length) return { ok: false, code: "INVALID_OPS", index: 0 };
+  // i18n-ignore：给模型看的说明
+  if (!Array.isArray(raw) || !raw.length) return { ok: false, code: "INVALID_OPS", index: 0, params: { problem: typeof raw === "string" ? "change 是字符串：要的是 op 数组本身" : Array.isArray(raw) ? "op 数组是空的" : "change 不是 op 数组" } };
   if (raw.length > MAX_OPS) return { ok: false, code: "TOO_MANY_OPS", index: MAX_OPS };
   const work = core.parse(source);
   const filled: EditOp[] = [];
   for (let i = 0; i < raw.length; i++) {
     let op = cleanOp(raw[i]);
-    if (!op) return { ok: false, code: "INVALID_OP", index: i };
+    if (!op) return { ok: false, code: "INVALID_OP", index: i, params: { problem: opProblem(raw[i]) ?? "这一步的形状不对" } };
     if (execUrlIn(work, op)) return { ok: false, code: "SCRIPT_FORBIDDEN", index: i, params: { attr: "href" } };
     if (op.op === "insert" || op.op === "replace") op = { ...op, html: fillIds(work, op) };
     const r = core.apply(work, [op]);

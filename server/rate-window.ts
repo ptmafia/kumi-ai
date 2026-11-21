@@ -53,6 +53,10 @@ export class ExpiringMap<V> {
   clear(): void {
     this.m.clear();
   }
+  /** 删掉键满足条件的记录（跨节点失效按前缀清一部分时用） */
+  deleteIf(pred: (key: string) => boolean): void {
+    for (const k of [...this.m.keys()]) if (pred(k)) this.m.delete(k);
+  }
   get size(): number {
     return this.m.size;
   }

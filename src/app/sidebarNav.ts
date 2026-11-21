@@ -1,8 +1,9 @@
-import { AlarmClock, ClipboardList, FileCode, LayoutPanelTop, Network, Plug, type LucideIcon } from "lucide-react";
+import { AlarmClock, ClipboardList, FileCode, LayoutPanelTop, Lightbulb, Network, Plug, type LucideIcon } from "lucide-react";
 import type { PinnedApp } from "../../shared/types";
 import { appRouteRef, pinnedInfo, type AppMenuInfo } from "@/features/apps/appMenu";
 import { t } from "@/lib/i18n";
 import type { Route } from "./routes";
+import type { ModuleId } from "../../shared/modules/registry.ts";
 
 /**
  * 侧栏（方案 D，2026-10-24）：侧栏只放每天要用的——新会话 + 搜索、「等你处理」（有事时才出现）、对话列表；
@@ -12,7 +13,7 @@ import type { Route } from "./routes";
  */
 export type TeamNavItem = { key: "ontology" | "assets" | "automations" | "connections" | ModuleNavKey; label: string; icon: LucideIcon; route: Route; active: (r: Route) => boolean };
 /** Kumi 自带模块的入口键（与 shared/ui-config.ts UI_NAV_KEYS 同名，界面配置能把它们提到侧栏） */
-export type ModuleNavKey = "landingPages" | "forms";
+export type ModuleNavKey = "landingPages" | "forms" | "plans";
 
 /**
  * 「工作空间」菜单的前四项（单一主助手设计 §4.5）：本体、资产库、自动化、连接与能力。所有角色一样：
@@ -23,20 +24,21 @@ export type ModuleNavKey = "landingPages" | "forms";
 export function teamNav(): TeamNavItem[] {
   return [
     { key: "ontology", label: t("本体"), icon: Network, route: { name: "ontology" }, active: (r) => r.name === "ontology" || r.name === "ontologyCore" || r.name === "ontologyScene" },
-    { key: "assets", label: t("资产库"), icon: FileCode, route: { name: "assets" }, active: (r) => r.name === "assets" || r.name === "asset" },
+    { key: "assets", label: t("资产库"), icon: FileCode, route: { name: "assets" }, active: (r) => r.name === "assets" || r.name === "asset" || r.name === "images" },
     { key: "automations", label: t("kind::自动化"), icon: AlarmClock, route: { name: "automations" }, active: (r) => r.name === "automations" || r.name === "automation" },
     { key: "connections", label: t("连接与能力"), icon: Plug, route: { name: "connections", tab: "integrations" }, active: (r) => r.name === "connections" || r.name === "agent" },
   ];
 }
 
 /**
- * 「工作空间」菜单「Kumi 自带」组的两项（静态稿 01，在「固定的应用」上面）：落地页、表单。菜单里只列开着的（src/features/modules/entries.ts），
+ * 「工作空间」菜单「Kumi 自带」组的各项（静态稿 01，在「固定的应用」上面）：落地页、表单、企划（顺序同 shared/modules/registry.ts）。菜单里只列开着的（src/features/modules/entries.ts），
  * 这张表给界面配置（提到侧栏）、页名、当前页判断用。module 是对应的模块 id（关掉的模块提到侧栏的也不显示）。
  */
-export function moduleNav(): (TeamNavItem & { key: ModuleNavKey; module: "landing_page" | "form" })[] {
+export function moduleNav(): (TeamNavItem & { key: ModuleNavKey; module: ModuleId })[] {
   return [
     { key: "landingPages", module: "landing_page", label: t("kind::落地页"), icon: LayoutPanelTop, route: { name: "landingPages" }, active: (r) => r.name === "landingPages" || r.name === "landingPageNew" || r.name === "landingPageEdit" },
     { key: "forms", module: "form", label: t("kind::表单"), icon: ClipboardList, route: { name: "forms" }, active: (r) => r.name === "forms" || r.name === "formNew" || r.name === "formEdit" },
+    { key: "plans", module: "plan", label: t("kind::企划"), icon: Lightbulb, route: { name: "plans" }, active: (r) => r.name === "plans" || r.name === "planNew" || r.name === "planEdit" },
   ];
 }
 

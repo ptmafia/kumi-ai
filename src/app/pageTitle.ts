@@ -49,6 +49,8 @@ export function routeTitleName(route: Route, data: Pick<Bootstrap, "recentSessio
     case "assets":
     case "asset":
       return t("资产库");
+    case "images":
+      return route.trash ? t("图片回收站") : t("图片");
     case "settings":
       return SETTINGS_LABEL[route.tab];
     case "apps":
@@ -89,6 +91,10 @@ export function routeTitleName(route: Route, data: Pick<Bootstrap, "recentSessio
     case "landingPageNew":
     case "landingPageEdit":
       return t("kind::落地页");
+    case "plans":
+    case "planNew":
+    case "planEdit":
+      return t("kind::企划");
   }
 }
 

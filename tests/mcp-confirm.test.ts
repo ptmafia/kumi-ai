@@ -255,7 +255,7 @@ test("MCP Apps：白名单宿主 + UI 扩展 → 凭据只在 _meta；view 不�
 });
 
 test("防模型自批（端到端）：模型想办法拿到凭据或调批准工具，一律被拒", async () => {
-  _resetMcpLimitsForTests();
+  await _resetMcpLimitsForTests();
   const before = await automations();
   // 1. 非白名单客户端：模型直接调 kumi_confirm_decide → 工具不存在
   const r = await call(tok.access_token, "kumi_create_automation", autoArgs());
@@ -343,7 +343,7 @@ const decideKey = (actionId: string, key: string, approved = true) =>
   fetch(`${base}/api/actions/${actionId}/decision`, { method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, body: JSON.stringify({ approved, reason: "" }) });
 
 test("G0：同一人的编辑者 API Key 经 REST 决定接口批不了 MCP 提交的高风险确认（允许、拒绝都不行），审计不记成「在 Kumi 页面确认」；登录后在 Kumi 页面照常能确认", async () => {
-  _resetMcpLimitsForTests();
+  await _resetMcpLimitsForTests();
   const key = await ownerKey();
   const r = await call(tok.access_token, "kumi_create_automation", autoArgs({ writes: true }));
   const id = r.result.structuredContent.actionId;
@@ -366,7 +366,7 @@ test("G0：同一人的编辑者 API Key 经 REST 决定接口批不了 MCP 提�
 });
 
 test("G0：中低风险的 MCP 确认也不收 API Key（只认本人：Kumi 里或客户端里的卡片 / 表单），确认还在；登录后在 Kumi 里照常确认", async () => {
-  _resetMcpLimitsForTests();
+  await _resetMcpLimitsForTests();
   const key = await ownerKey();
   const r = await call(tok.access_token, "kumi_create_automation", autoArgs());
   const id = r.result.structuredContent.actionId;
@@ -393,7 +393,7 @@ test("G0：运行里建自动规则——带自动执行的动作（或确认时
 });
 
 test("G0：决策台（等你处理）的拍板、恢复原样、重新做不收 API Key；MCP 提交的确认不进决策台，按编号硬拍也拍不了", async () => {
-  _resetMcpLimitsForTests();
+  await _resetMcpLimitsForTests();
   const key = await ownerKey();
   const r = await call(tok.access_token, "kumi_create_automation", autoArgs({ writes: true }));
   const id = r.result.structuredContent.actionId;

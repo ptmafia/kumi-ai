@@ -1,6 +1,9 @@
 // Ptengine 数据包（营销起步模板的「网站分析」平台，取代 GA4；GA4 数据包保留，套用 / 从零搭建仍可用）。
-// 来源是 Ptengine 官方的 MCP 服务（https://mcp.ptengine.com/open-api/v1/mcp，OAuth 2.0 + PKCE，scope query:read），不是系统集成：
-// 工作空间里地址对得上的 MCP 连接在内存里当成集成用（server/ontology/mcp-source.ts），实时取数照旧走 live.ts（分块 / 缓存 / 限流 / 进度 / 截断标记）。
+// 来源优先是资产库里导入的 Ptengine 档案（设计 2026-11-19 §14、§15：经 Kumi 的 Ptengine 代理、用档案连接凭证，server/integrations/ptengine/source.ts）；
+// 没导入档案时用 Ptengine 官方的 MCP 服务（https://mcp.ptengine.com/open-api/v1/mcp，OAuth 2.0 + PKCE，scope query:read）——两者在内存里都当成集成用
+// （server/ontology/mcp-source.ts），动作名与参数相同（Run-Query 背后就是 Ptengine 的 /api/v1/data-query 场景），实时取数照旧走 live.ts（分块 / 缓存 / 限流 / 进度 / 截断标记）。
+// 时间参数：Ptengine 11 月起所有入口（/api/v1、MCP、custom-app）只认 timeRange 对象（CalendarTimeRange：{ key: "custom", startTime, endTime } 含两端、
+// { key: "lastDays", days }），旧的 customStart / customEnd / 预设串一律 INVALID_PARAMS（backend scenario-registry/param-normalize.ts），2026-11-22 按测试环境核对。
 // 官方文档：https://helps.ptengine.com/en/ai/mcp ；工具与返回结构按 2026-10 真实调用核对（Run-Query traffic_insight：
 // { title, columns, rows: [[…]], row_count, time_range: { start, endExclusive }, metadata }，一次只能按一个维度分组）。
 // 写类能力（站内弹窗、A/B、个性化）Ptengine MCP 现在还没开放：数据包不预设动作；平台在 MCP 里加了写类工具后，
@@ -10,7 +13,7 @@ import type { MapExpr, ObjectTypeDef, OntologyDef, PropertyDef, SourceBinding } 
 import { metric, prop, txOf, type Tx } from "./build.ts";
 import type { PlatformPack } from "./types.ts";
 
-export const PTENGINE_PACK_VERSION = "1";
+export const PTENGINE_PACK_VERSION = "2";
 const pack = { platform: "ptengine" as const, version: PTENGINE_PACK_VERSION };
 const NONE = { style: "none" as const, param: "" };
 
@@ -32,7 +35,9 @@ const visitMap: Record<string, MapExpr> = {
 };
 
 const query = (params: Record<string, unknown>) => ({ queryType: "traffic_insight", profileId: "{{setting.ptengine_profile_id}}", params });
-const byDay = (dimension: string, extra: Record<string, unknown> = {}) => query({ dimension, customStart: "{{range.from}}", customEnd: "{{range.to}}", limit: TOP_N, ...extra });
+/** 本体取数的日期范围（含两端，按站点时区） */
+const RANGE = { key: "custom", startTime: "{{range.from}}", endTime: "{{range.to}}" };
+const byDay = (dimension: string, extra: Record<string, unknown> = {}) => query({ dimension, timeRange: RANGE, limit: TOP_N, ...extra });
 
 function visitProps(tx: Tx): PropertyDef[] {
   return [
@@ -48,8 +53,8 @@ function visitProps(tx: Tx): PropertyDef[] {
 export const ptenginePack: PlatformPack = {
   platform: "ptengine",
   version: PTENGINE_PACK_VERSION,
-  apiVersion: "open-api v1 (MCP)",
-  verifiedAt: "2026-10-16",
+  apiVersion: "data-query scenarios (Kumi proxy / MCP)",
+  verifiedAt: "2026-11-22",
   detect: () => 0,
   requiredActions: [],
   scopes: ["query:read"],
@@ -95,7 +100,7 @@ export const ptenginePack: PlatformPack = {
         primaryKey: ["visit_date"],
         titleProperty: "visit_date",
         properties: [date, ...visits],
-        sources: [s({ id: "ptengine_site_daily", input: query({ dimension: "date", customStart: "{{range.from}}", customEnd: "{{range.to}}" }), map: { visit_date: { path: "/date", parseDate: "ymd" }, ...visitMap } })],
+        sources: [s({ id: "ptengine_site_daily", input: query({ dimension: "date", timeRange: RANGE }), map: { visit_date: { path: "/date", parseDate: "ymd" }, ...visitMap } })],
       }),
       daily({
         name: "channel_visit_daily",
@@ -190,7 +195,7 @@ export const ptenginePack: PlatformPack = {
         primaryKey: ["utm_campaign"],
         titleProperty: "utm_campaign",
         properties: [utm(), prop(tx, "sessions_90d", "number", msg("近 90 天访问次数"), msg("最近 90 天带这个活动参数的访问次数。"))],
-        sources: [s({ id: "ptengine_utm_campaigns", input: query({ dimension: "campaign", timeRange: "last_90_days", limit: 1000 }), map: { utm_campaign: dimValue("/campaign"), sessions_90d: "/sessions" } })],
+        sources: [s({ id: "ptengine_utm_campaigns", input: query({ dimension: "campaign", timeRange: { key: "lastDays", days: 90 }, limit: 1000 }), map: { utm_campaign: dimValue("/campaign"), sessions_90d: "/sessions" } })],
       },
     ];
     const daily_dims = (...xs: string[]) => [...xs, "date"];
@@ -289,6 +294,7 @@ export const ptenginePack: PlatformPack = {
     { id: "profile_access", text: msg("Ptengine 的查询权限按站点逐个开通：没开通的站点连上、授权都成功，查出来也没有数，要请 Ptengine 客户经理开通。") },
     { id: "rates", text: msg("跳出率、平均访问时长按访问次数折算成次数再加总；Ptengine 返回的比例保留 4 位小数，合计和后台可能差 1% 左右。") },
     { id: "read_only", text: msg("Ptengine MCP 现在只开放读取（scope query:read），站内弹窗、A/B 测试、个性化这些还改不了；平台开放写类工具后在 MCP 连接里刷新工具清单就能绑成本体动作。") },
+    { id: "profile_v5", text: msg("经导入的档案取数要求这个档案在 Ptengine 开通了新版数据（ptengineV5）：没开通时 Ptengine 回 PROFILE_NOT_AUTHORIZED，到 Ptengine 开通后再查。") },
   ],
   decisions: ["ptengine_goal"],
 };

@@ -92,7 +92,7 @@ test("/mcp 没令牌：401 + WWW-Authenticate（resource_metadata、scope）；�
 });
 
 test("DCR：缺 application_type 400；只收 none；web 只收 https（回环 http 例外）；native 收回环任意端口与自定义 scheme；拒 javascript / data / file；按 IP 限流", async () => {
-  _resetRegisterLimitForTests();
+  await _resetRegisterLimitForTests();
   const ok = await registerClient(base);
   assert.equal(ok.status, 201);
   assert.match(ok.json.client_id, /^kc_/);
@@ -106,11 +106,11 @@ test("DCR：缺 application_type 400；只收 none；web 只收 https（回环 h
   assert.equal((await registerClient(base, { application_type: "web", redirect_uris: ["cursor://anysphere/cb"] })).status, 400, "自定义 scheme 只给 native");
   assert.equal((await registerClient(base, { application_type: "native", redirect_uris: ["cursor://anysphere.cursor-retrieval/oauth/callback"] })).status, 201);
   for (const bad of ["javascript:alert(1)", "data:text/html,x", "file:///etc/passwd", "https://x.example.com/cb#frag"]) assert.equal((await registerClient(base, { redirect_uris: [bad] })).status, 400, bad);
-  _resetRegisterLimitForTests();
+  await _resetRegisterLimitForTests();
   let last = 0;
   for (let i = 0; i < 21; i++) last = (await registerClient(base)).status;
   assert.equal(last, 429);
-  _resetRegisterLimitForTests();
+  await _resetRegisterLimitForTests();
 });
 
 test("CIMD：client_id 与地址不一致拒绝；内网地址拒绝；文档过大拒绝；合格的按名称 + 域名显示（已知域名为已验证）", async () => {
@@ -148,7 +148,7 @@ test("CIMD：client_id 与地址不一致拒绝；内网地址拒绝；文档过
 });
 
 test("授权请求：不可信 redirect 不跳转；缺 PKCE / plain / resource 不对 → 带 error + state + iss 跳回；同意请求绑定浏览器、一次性", async () => {
-  _resetRegisterLimitForTests();
+  await _resetRegisterLimitForTests();
   const cid = (await registerClient(base)).json.client_id;
   const { challenge } = pkce();
   const q = (over: Record<string, string | null>) => {
@@ -202,8 +202,8 @@ test("授权请求：不可信 redirect 不跳转；缺 PKCE / plain / resource 
 });
 
 test("令牌：授权码一次性（重放撤销 grant、审计 oauth.code.reuse）；verifier 错拒绝；刷新轮换、旧刷新令牌重放撤销 grant；只存哈希", async () => {
-  _resetTokenLimitForTests();
-  _resetRegisterLimitForTests();
+  await _resetTokenLimitForTests();
+  await _resetRegisterLimitForTests();
   // verifier 错
   {
     const cid = (await registerClient(base)).json.client_id;
@@ -251,7 +251,7 @@ test("令牌：授权码一次性（重放撤销 grant、审计 oauth.code.reuse
   // 授权码重放：撤销 grant
   const again = await authorizeAndToken(base, OWNER, { workspaceId: ws });
   void again;
-  _resetRegisterLimitForTests();
+  await _resetRegisterLimitForTests();
   const cid2 = (await registerClient(base)).json.client_id;
   const p2 = pkce();
   const c2 = await consent(`${base}/oauth/authorize?` + new URLSearchParams({ response_type: "code", client_id: cid2, redirect_uri: "http://127.0.0.1:9999/callback", code_challenge: p2.challenge, code_challenge_method: "S256" }), OWNER, { workspaceId: ws });
@@ -264,8 +264,8 @@ test("令牌：授权码一次性（重放撤销 grant、审计 oauth.code.reuse
 });
 
 test("授权码 60 秒过期；redirect_uri 必须与授权请求一致；撤销（RFC 7009）：访问令牌只撤它，刷新令牌连带 grant；认不得的也 200", async () => {
-  _resetTokenLimitForTests();
-  _resetRegisterLimitForTests();
+  await _resetTokenLimitForTests();
+  await _resetRegisterLimitForTests();
   const cid = (await registerClient(base)).json.client_id;
   const p = pkce();
   const c = await consent(`${base}/oauth/authorize?` + new URLSearchParams({ response_type: "code", client_id: cid, redirect_uri: "http://127.0.0.1:9999/callback", code_challenge: p.challenge, code_challenge_method: "S256" }), OWNER, { workspaceId: ws });
@@ -287,7 +287,7 @@ test("授权码 60 秒过期；redirect_uri 必须与授权请求一致；撤销
 });
 
 test("同一用户 + 客户端 + 工作空间再次授权：更新同一个 grant、旧令牌作废；grant 180 天", async () => {
-  _resetRegisterLimitForTests();
+  await _resetRegisterLimitForTests();
   const cid = (await registerClient(base)).json.client_id;
   const a = await authorizeAndToken(base, OWNER, { workspaceId: ws, clientId: cid, scopes: ["kumi:read"] });
   const b = await authorizeAndToken(base, OWNER, { workspaceId: ws, clientId: cid });

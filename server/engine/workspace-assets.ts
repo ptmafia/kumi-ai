@@ -1,6 +1,6 @@
 // Agent 按用户意图读取有权限的工作空间资产（docs/ARCHITECTURE.md「工作空间资产：按意图检索与读取」）。
 //
-//   - 范围：运行用户有查看权限的页面、文件、消息、数据表（含应用的数据）、应用、本体（只给元信息）、对话、目录。
+//   - 范围：运行用户有查看权限的页面、文件、消息、数据表（含应用的数据）、应用、本体（只给元信息）、对话、目录、设计规范（色彩、字体、语气与禁用）。
 //     模型连接、集成、工具、MCP、技能、Agent、记忆不在范围里（配置与密钥有各自的通道；记忆有 search_memory）。
 //   - 权限：和资产库列表同一套（server/assets/query.ts 的 scopedBase 在数据库里筛，当前页再用 permissionsOf 精确确认）。
 //     一律按运行用户本人的权限（去掉运行内部的 trusted / system），每次调用都重新查；子 Agent 以同一个用户运行，权限相同。
@@ -25,7 +25,7 @@ import { splitUserContent } from "../../shared/references";
 import { runOf } from "./run-context";
 
 /** Agent 能读的资产类型（与资产库同名）；其余（配置、连接、记忆、模板、评估集、评审单）不在范围里 */
-export const WORKSPACE_KINDS = ["page", "file", "message", "table", "app", "ontology", "conversation", "folder"] as const;
+export const WORKSPACE_KINDS = ["page", "file", "message", "table", "app", "ontology", "conversation", "folder", "design_spec"] as const;
 export type WorkspaceKind = (typeof WORKSPACE_KINDS)[number];
 export const isWorkspaceKind = (k: unknown): k is WorkspaceKind => (WORKSPACE_KINDS as readonly unknown[]).includes(k);
 
@@ -53,7 +53,7 @@ const oneLine = (s: string, max: number) => {
 /** 搜索词转 LIKE 模式：转义 ! % _（转义符用 !，两种数据库写法一致） */
 const likePattern = (q: string) => `%${q.toLowerCase().replace(/[!%_]/g, (c) => "!" + c)}%`;
 
-export const KIND_NAME: Record<WorkspaceKind, string> = { page: "页面", file: "文件", message: "消息", table: "数据表", app: "应用", ontology: "本体", conversation: "对话", folder: "目录" };
+export const KIND_NAME: Record<WorkspaceKind, string> = { page: "页面", file: "文件", message: "消息", table: "数据表", app: "应用", ontology: "本体", conversation: "对话", folder: "目录", design_spec: "设计规范" };
 
 // ---------------------------------------------------------------- 读取的访问检查
 
@@ -112,9 +112,9 @@ const termsOf = (q: string) => [...new Set(String(q ?? "").toLowerCase().split(/
 async function bodyTextOf(row: AssetRow): Promise<string> {
   if (!row.locatorId) return "";
   if (row.kind === "page") {
-    const { htmlToText } = await import("./references");
-    const d = await repo(AssetPages).findOne({ where: { id: row.locatorId }, select: { id: true, content: true } });
-    return htmlToText(String(d?.content ?? ""));
+    // 正文在对象存储里；片段取库里留的可搜索文字（正文转成的文字，与 read_reference 看到的一致）
+    const d = await repo(AssetPages).findOne({ where: { id: row.locatorId }, select: { id: true, searchText: true } });
+    return String(d?.searchText ?? "");
   }
   if (row.kind === "message") {
     const d = await repo(AssetMessages).findOne({ where: { id: row.locatorId }, select: { id: true, content: true } });
@@ -244,7 +244,7 @@ export async function searchAssets(
             .createQueryBuilder("d")
             .select(["d.id AS \"id\""])
             .where("d.id IN (:...chunk)", { chunk })
-            .andWhere("LOWER(d.content) LIKE :q ESCAPE '!'", { q: likePattern(t) })
+            .andWhere(`LOWER(d.${kind === "page" ? "searchText" : "content"}) LIKE :q ESCAPE '!'`, { q: likePattern(t) })
             .getRawMany<{ id: string }>();
           for (const r of found) {
             const a = byLocator.get(r.id)!;

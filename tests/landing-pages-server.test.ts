@@ -24,6 +24,11 @@ const net = await import("../server/network.ts");
 const { saveDraft: saveOntologyDraft, getOntology, ensureCore } = await import("../server/ontology/defs.ts");
 const { publish: publishOntology } = await import("../server/ontology/publish.ts");
 const { blankV4Html } = await import("../shared/landing-pages/source.ts");
+/** 落地页草稿在对象存储里（迁移 1758000080700）：按库里的 sha 取回正文 */
+const lpDraft = async (id: string): Promise<string> => {
+  const row = await findRow("landing_pages", { id });
+  return (await import("../server/blobs/store.ts")).getBlobText(row.workspaceId, row.draftSha);
+};
 import type { Context } from "../server/store";
 
 // /s/* 页面（生产里由 server/index.ts 交给 public-router）
@@ -105,7 +110,7 @@ test("insert without ids gets ids", async () => {
   const doc = core.parse(p.draft);
   assert.ok(core.apply(doc, ops).ok);
   const row = await findRow("landing_pages", { id: p.id });
-  assert.equal(core.serialize(doc), row.draft);
+  assert.equal(core.serialize(doc), await lpDraft(p.id));
   assert.equal(Number(row.draftRev), p.rev + 1);
   // 读：结构摘要带 id 与文字；按 id 取局部
   const read = (await landingPageAdapter.read(owner, p.id)) as any;
@@ -117,7 +122,7 @@ test("insert without ids gets ids", async () => {
 
 test("script fragment rejected atomically", async () => {
   const p = await newPage("护栏");
-  const before = (await findRow("landing_pages", { id: p.id })).draft;
+  const before = (await lpDraft(p.id));
   const cases = [
     [{ op: "insert", parentId: p.container, index: 0, html: '<h1 data-pt-type="text">好</h1>' }, { op: "insert", parentId: p.container, index: 1, html: "<script>alert(1)</script>" }],
     [{ op: "insert", parentId: p.container, index: 0, html: '<h1 data-pt-type="text" onclick="steal()">好</h1>' }],
@@ -127,7 +132,7 @@ test("script fragment rejected atomically", async () => {
   for (const ops of cases) {
     await assert.rejects(landingPageAdapter.applyChange(owner, p.id, p.rev, ops, "坏"), (e: any) => e.status === 400 && e.code === "invalid_ops" && e.details.rule === "SCRIPT_FORBIDDEN", JSON.stringify(ops));
     const row = await findRow("landing_pages", { id: p.id });
-    assert.equal(row.draft, before, "草稿字节不变");
+    assert.equal(await lpDraft(p.id), before, "草稿字节不变");
     assert.equal(Number(row.draftRev), p.rev);
   }
   const r = applyOps(before, cases[0]);
@@ -155,11 +160,11 @@ test("stale draft save 409", async () => {
 });
 
 test("publish to kumi hosting serves page and images", async () => {
-  resetBeaconRateLimits();
+  await resetBeaconRateLimits();
   const p = await newPage("托管页");
   const img = await uploadPng(p.id);
-  assert.match(img.url, new RegExp(`^/api/landing-pages/${p.id}/media/[a-f0-9]{64}\\.png$`));
-  // 登录可见的同源地址
+  // 存成图片资产（上传的不在服务端转格式），地址与页面无关、登录可见
+  assert.match(img.url, /^\/api\/files\/artifact_[a-f0-9]{32}\/[a-f0-9]{64}\.png$/);
   const own = await fetch(app.base + img.url, { headers: { cookie: app.cookie, "x-workspace-id": ws } });
   assert.equal(own.status, 200);
   assert.equal(own.headers.get("content-type"), "image/png");
@@ -176,7 +181,7 @@ test("publish to kumi hosting serves page and images", async () => {
   const html = await page.text();
   assert.equal(page.status, 200, html);
   assert.ok(html.includes(`img/${img.sha}.png`), "图片改写成相对路径");
-  assert.ok(!html.includes("/api/landing-pages/" + p.id + "/media"), "不留登录才能看的地址");
+  assert.ok(!html.includes("/api/files/"), "不留登录才能看的地址");
   assert.ok(html.includes(`/api/public/landing-pages/${p.id}/events`), "注入了信标");
   assert.ok(html.includes("春季新品"));
   assert.equal(page.headers.get("x-robots-tag"), null, "发布的页面要被收录");
@@ -234,7 +239,7 @@ test("publish blocked by issues", async () => {
 });
 
 test("beacon aggregates by day", async () => {
-  resetBeaconRateLimits();
+  await resetBeaconRateLimits();
   const p = await newPage("信标");
   await withContent(p);
   assert.equal((await app.request(`/landing-pages/${p.id}/publish`, "POST", {})).status, 200);
@@ -347,7 +352,8 @@ test("external images are stored and rewritten on save", async () => {
   try {
     const p = await newPage("外链图");
     const saved = await withContent(p, "https://img.example.test/a.png");
-    assert.match(saved.source, new RegExp(`/api/landing-pages/${p.id}/media/[a-f0-9]{64}\\.png`));
+    // 外链图存成图片资产（服务端转 WebP）
+    assert.match(saved.source, /\/api\/files\/artifact_[a-f0-9]{32}\/[a-f0-9]{64}\.webp/);
     assert.ok(!saved.source.includes("img.example.test"));
     assert.equal(await countRows("module_media", { ownerAssetId: p.id }), 1);
     // 取不到的保持原样，页面检查里提醒（不阻止发布）
@@ -372,11 +378,11 @@ test("external images are stored and rewritten on save", async () => {
     const s2body = { rev: s4.body.rev };
     // AI 改动里的外链图片：推给编辑器的 op 已经是同源地址
     const ai = await landingPageAdapter.applyChange(owner, p.id, s2body.rev, [{ op: "insert", parentId: p.container, index: 0, html: '<picture data-pt-type="media"><img src="https://img.example.test/a.png" alt=""></picture>' }], "加图");
-    assert.match((ai.event.ops as any[])[0].html, new RegExp(`/api/landing-pages/${p.id}/media/`));
+    assert.match((ai.event.ops as any[])[0].html, /\/api\/files\/artifact_/);
     // 编辑器里贴图片地址：POST …/media { url } 先下载存进媒体库，回同源地址；SVG / 取不到 / 不是 https 拒收
     const byUrl = await app.request(`/landing-pages/${p.id}/media`, "POST", { url: "https://img.example.test/a.png" });
     assert.equal(byUrl.status, 201);
-    assert.match(byUrl.body.url, new RegExp(`^/api/landing-pages/${p.id}/media/[a-f0-9]{64}\\.png$`));
+    assert.match(byUrl.body.url, /^\/api\/files\/artifact_[a-f0-9]{32}\/[a-f0-9]{64}\.webp$/);
     assert.equal((await app.request(`/landing-pages/${p.id}/media`, "POST", { url: "https://img.example.test/b.svg" })).status, 415);
     const miss = await app.request(`/landing-pages/${p.id}/media`, "POST", { url: "https://img.example.test/nope.png" });
     assert.equal(miss.status, 400);
@@ -402,7 +408,7 @@ test("svg uploads are rejected and media is served by stored type", async () => 
   }
   const img = await uploadPng(p.id);
   // 扩展名和存下的类型对不上：404
-  const wrong = await fetch(`${app.base}/api/landing-pages/${p.id}/media/${img.sha}.jpg`, { headers: { cookie: app.cookie, "x-workspace-id": ws } });
+  const wrong = await fetch(app.base + img.url.replace(/\.png$/, ".jpg"), { headers: { cookie: app.cookie, "x-workspace-id": ws } });
   assert.equal(wrong.status, 404);
   // 编辑器保存也拦可执行地址（夹了制表符、换行的也算）
   const r = applyOps(p.draft, [{ op: "insert", parentId: p.container, index: 0, html: '<a data-pt-type="button" href="#">x</a>' }]);
@@ -414,12 +420,15 @@ test("svg uploads are rejected and media is served by stored type", async () => 
 });
 
 test("hosting serves stored output; trash takes the page down; beacon guards", async () => {
-  resetBeaconRateLimits();
+  await resetBeaconRateLimits();
   const p = await newPage("回收站");
   await withContent(p);
   assert.equal((await app.request(`/landing-pages/${p.id}/publish`, "POST", {})).status, 200);
   // 读的时候不重编：编译器版本对不上也照存下的成品出，不写回版本行
-  await updateRows("landing_page_versions", { pageId: p.id, version: 1 }, { compilerVersion: "0", compiled: (await findRow("landing_page_versions", { pageId: p.id, version: 1 })).compiled.replace("春季新品", "存下的成品") });
+  const v1 = await findRow("landing_page_versions", { pageId: p.id, version: 1 });
+  const { getBlobText, putBlob } = await import("../server/blobs/store.ts");
+  const edited = await putBlob(v1.workspaceId, (await getBlobText(v1.workspaceId, v1.compiledSha)).replace("春季新品", "存下的成品"));
+  await updateRows("landing_page_versions", { pageId: p.id, version: 1 }, { compilerVersion: "0", compiledSha: edited.sha, compiledSize: edited.size });
   const { forgetHosted } = await import("../server/landing-pages/hosting.ts");
   forgetHosted(p.id);
   const page = await fetch(`${pagesBase}/s/${p.slug}/`);
@@ -445,13 +454,13 @@ test("hosting serves stored output; trash takes the page down; beacon guards", a
   const del = await app.request(`/assets/${p.id}`, "DELETE");
   assert.ok(del.status === 200 || del.status === 204, del.text);
   assert.equal((await fetch(`${pagesBase}/s/${p.slug}/`)).status, 404);
-  resetBeaconRateLimits();
+  await resetBeaconRateLimits();
   assert.equal((await post('{"kind":"view"}')).status, 404);
   assert.equal((await findRow("landing_pages", { id: p.id })).publishedVersion, null);
 });
 
 test("published page and daily stats land in ontology", async () => {
-  resetBeaconRateLimits();
+  await resetBeaconRateLimits();
   await ensureCore(owner);
   const def0 = { types: [{ name: "store_note", title: "门店备注", description: "备注", kind: "entity", origin: "native", storage: "stored", primaryKey: ["code"], titleProperty: "code", properties: [{ name: "code", title: "编号", type: "identifier", required: true, description: "编号" }] }, { name: "ad_creative", title: "广告创意", description: "广告", kind: "entity", origin: "native", storage: "stored", primaryKey: ["code"], titleProperty: "code", properties: [{ name: "code", title: "编号", type: "identifier", required: true, description: "编号" }, { name: "landing_url", title: "落地页", type: "link", description: "落地页地址" }] }], links: [], constraints: [], guidance: [], measures: [], metrics: [], actions: [] };
   await saveOntologyDraft(owner, "core", { definition: def0 as never, expectedDraftHash: (await getOntology(owner, "core")).data.draftHash });
@@ -501,6 +510,6 @@ test("blank page compiles and theme is preserved", async () => {
   await withContent({ ...p, rev: p.rev });
   const back = await app.request(`/landing-pages/${p.id}/versions/1/restore`, "POST", {});
   assert.equal(back.status, 200, back.text);
-  assert.equal((await findRow("landing_pages", { id: p.id })).draft, p.draft);
+  assert.equal((await lpDraft(p.id)), p.draft);
   assert.ok(blankV4Html().includes('data-pt-id="root"'));
 });

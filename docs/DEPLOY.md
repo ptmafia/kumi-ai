@@ -10,6 +10,8 @@
 | **生产（推荐）** | PostgreSQL（`DATABASE_URL`）+ 每个实例稳定的 `INSTANCE_ID` | ≥ 2 | 滚动发布，**零停机**：在途运行在旧实例上跑完，跑不完的挂起、由别的实例接着跑，新请求进新实例 |
 | 单机 | sqlite（默认） | 1 | 重启期间不可用；在途运行最多等 `DRAIN_TIMEOUT_MS`，没跑完的挂起，新进程起来后接着跑 |
 
+多节点（≥ 2 个实例）：字节与大内容在对象存储（`BLOB_STORE=s3`），正确性状态、限流计数、任务都在数据库，进程内缓存经跨节点失效通道一起清。同一个镜像还可以按角色拆开部署（`KUMI_ROLES`），见第 3 节「多节点与按角色部署」。**不需要共享磁盘卷**：每个节点的 `DATA_DIR` 可以是本机临时盘。
+
 数据库只支持 sqlite 与 PostgreSQL，由 `DATABASE_URL` 的协议决定（`server/db/config.ts`）：不配是 `DATA_DIR/kumi.sqlite`，`file:…` 是指定的 sqlite 文件，`postgres://` / `postgresql://` 是 PostgreSQL；认不出的协议启动报错，不会回退到 sqlite。会话正文也在数据库里（`session_meta` / `session_commits`，每个会话一个提交日志）。sqlite 只能跑一个实例：不要在同一个 `DATA_DIR` 上同时起两个进程。生产环境不是多实例形态时启动日志会警告。
 
 ## 2. 镜像
@@ -66,15 +68,33 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 | 变量 | 默认 | 说明 |
 |---|---|---|
 | `HOST` / `PORT` | 生产 `0.0.0.0`、其余 `127.0.0.1` / 3008 | 监听地址与端口 |
-| `DATA_DIR` | `./data`（镜像里 `/data`） | 技能包文件、资产与上传、sqlite 文件、缺省主密钥与实例 id |
+| `DATA_DIR` | `./data`（镜像里 `/data`） | sqlite 文件、`BLOB_STORE=fs` 时的对象存储内容（资产、附件、技能包文件）、缺省主密钥与实例 id |
 | `COOKIE_SECURE` | 生产且 `KUMI_PUBLIC_URL` 是 https 时为 true | 会话 Cookie 加 Secure 并用 `__Host-` 前缀；生产显式设 `false` 会告警 |
 | `ALLOW_SIGNUP` | false | 首个账号之后是否允许自助注册（不开时成员只能经邀请加入） |
 | `ALLOW_PRIVATE_INTEGRATIONS` / `PRIVATE_INTEGRATION_HOSTS` | false / — | 允许系统集成、MCP、执行服务访问本机 / 内网地址，以及允许的主机（逗号分隔）。只给本地开发 |
-| `TRUST_PROXY` | 0 | 前面有几层可信代理；按 `X-Forwarded-For` 取真实客户端 IP（登录限流、公开分享链接限流用）。在负载均衡后面必须设，否则所有人共享一个限流额度 |
+| `TRUST_PROXY` | 0 | 前面有几层可信代理；按 `X-Forwarded-For` 取真实客户端 IP（登录限流、公开分享链接限流、表单匿名提交与落地页信标限流用）。在负载均衡后面必须设，否则所有人共享一个限流额度 |
 | `LOG_FORMAT` / `LOG_LEVEL` | 生产 `json` / `info` | JSON 一行一条，带 `reqId`；密钥自动脱敏 |
 | `METRICS_TOKEN` | — | 设置后开放 `GET /api/metrics`（Prometheus，`Authorization: Bearer <METRICS_TOKEN>`） |
 | `MIGRATE_ON_START` | true | 多实例设 `false`，迁移由发布流程单独执行（见第 5 节） |
 | `KUMI_CLIENT_DIR` | `dist/client` | 前端构建产物目录 |
+
+### 对象存储
+
+大内容不放数据库、也不依赖共享磁盘：文件 / 图片字节、应用打包产物与源码快照、落地页草稿与版本（源与成品）、表单草稿与版本定义、官方模块的修订快照、落地页组件代码、HTML 资产正文、资产版本快照、技能正文、MCP 工具清单、本体定义与发布版本，以及对话引擎里单条超过 64 KB 的事件 / 会话提交 / 工具结果（库里留引用与摘要），都经统一对象存储层（`server/blobs/*`）按内容寻址存（键 `<工作空间>/<sha256>`，同内容一份），数据库里只存 sha 与大小。读有进程内缓存（内容不可变，不需要跨节点失效）；没有引用、最后写入超过 7 天的由保留期任务回收（以数据库引用为准，多节点安全）。
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `BLOB_STORE` | `fs` | `fs`：`DATA_DIR/artifacts` 下的本地磁盘，只适合单机 / 开发；`s3`：S3 兼容存储（R2 / S3 / MinIO），**多节点部署必须用它**。写错启动报错 |
+| `BLOB_S3_ENDPOINT` | — | `s3` 必填：http(s) 端点，例如 `https://<account>.r2.cloudflarestorage.com`、`https://s3.<region>.amazonaws.com`、`http://minio:9000` |
+| `BLOB_S3_BUCKET` | — | `s3` 必填：桶名（私有桶，不要开公开读） |
+| `BLOB_S3_ACCESS_KEY_ID` / `BLOB_S3_SECRET_ACCESS_KEY` | — | `s3` 必填：只需对这个桶的 Get / Put / Head / Delete / List 权限。放密钥管理服务里注入 |
+| `BLOB_S3_REGION` | `us-east-1` | 签名用的区域；R2 用 `auto` 或 `us-east-1` |
+| `BLOB_S3_PATH_STYLE` | `true` | `false` 时用虚拟主机式地址（`<bucket>.<端点主机>`） |
+| `BLOB_S3_TIMEOUT_MS` | 30000 | 单个请求超时；网络错误与 5xx 重试一次 |
+| `BLOB_CACHE_MB` | 64 | 每个实例的读缓存上限；单份超过上限 1/8 的不缓存 |
+| `BLOB_OFFLOAD_TIMEOUT_MS` | 5000 | 超过 64 KB 的单条载荷（事件、会话提交、工具结果、评测结果）转存时等对象存储的上限；写不进或超时，这一条照旧整条存库 |
+
+从 `fs` 切到 `s3`：停服务后把 `DATA_DIR/artifacts/` 下的目录按原样同步进桶（例如 `aws s3 sync DATA_DIR/artifacts s3://<桶>/ --exclude "*.tmp-*"`，键就是 `<工作空间>/<sha256>`），再改环境变量启动。
 
 ### 排空与超时
 
@@ -145,6 +165,7 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 |---|---|
 | `KUMI_MODEL_KEY_DEEPSEEK` / `_OPENROUTER` / `_ANTHROPIC` / `_OPENAI` | 「Kumi 模型」（平台托管模型）的上游 Key：配了哪家，那家的模型才出现在每个工作空间的「Kumi 模型」连接里；一个都不配时不建这条连接，新工作空间用演示模型。各家对应的模型见 `.env.example` |
 | `KUMI_DECIDE` / `KUMI_DECIDE_<题目>` | 意图判断（决策服务 `server/engine/decide/`，见 ARCHITECTURE「决策服务」）：`KUMI_DECIDE=off` 全关；每道题 `on` / `shadow`（照常问、只记录）/ `off`，题目有 `ONTOLOGY_PICK`、`INTENT`、`ROUTE`、`LEAK`、`PII_COLUMNS`、`COPY_ABSOLUTE`，默认值见 `.env.example`。配了 `KUMI_MODEL_KEY_OPENROUTER` 时由平台托管（按积分计），否则用这次运行或工作空间里的 OpenRouter 连接；拿不准、超时、没有 Key 时交给主模型判断 |
+| `KUMI_IMAGE_MODEL` / `KUMI_IMAGE_PRICE_MICROS` | 平台托管出图（编辑器「AI 生图」、选图器「生成」、「AI 生成分享图」、企划线框配图）：工作空间没有自带的出图连接时，经 `KUMI_MODEL_KEY_OPENROUTER` 的 images 接口用 `KUMI_IMAGE_MODEL` 出图，按 Kumi 模型的积分闸扣积分；`KUMI_IMAGE_PRICE_MICROS` 是每张单价（微美元，计量取 max(服务返回的成本, 张数 × 单价)）。三个变量（含 `KUMI_MODEL_KEY_OPENROUTER`）都配了才开放托管出图，少一个就只能用工作空间自带的出图连接；单价按所选模型的真实价格定（见 LAUNCH-CHECKLIST「出图超时的成本」） |
 | `KUMI_JEV_MODEL` | 意图判断用的分类模型，默认 `typesafe/jev-1.14`；换版本前先重跑 `server/evals/multilingual` 的 E-decide 全量 |
 | `OPENROUTER_BASE_URL` | OpenRouter 模型列表地址，默认 `https://openrouter.ai/api/v1` |
 
@@ -239,9 +260,22 @@ Kumi 只用 Stripe Checkout（收卡）与 Customer Portal（换卡、看 Stripe
 | `HOME_TODAY_FULL_PER_DAY` | 100 | 首页「今天」：每个工作空间每天最多几人次全量检测（要取平台数据），用完了当天只做增量 |
 | `SIGNALS_OPEN_METEO_URL` / `SIGNALS_OPEN_METEO_ARCHIVE_URL` / `SIGNALS_GEOCODING_URL` / `SIGNALS_HOLIDAYS_URL` / `SIGNALS_NEWS_URL` | 公开接口 | 外部信号（天气、节假日、新闻热点，`server/ontology/signals/providers.ts`）的接口地址，一般不改（测试指向假平台） |
 
+### Ptengine
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `PTENGINE_BACKEND_URL` | `https://devxbackend.ptengine.cn` | Ptengine 后端地址（导入档案时的登录、列档案、续期、代理、本体的 Ptengine 数据源，`server/integrations/ptengine`）。默认是 Ptengine 测试环境；**上线前换成正式地址**（`https://xbackend.ptengine.com`），与正式的服务间调用方式一起换（docs/LAUNCH-CHECKLIST.md）。出站走 safeFetch：地址解析到内网时要 `ALLOW_PRIVATE_INTEGRATIONS` 放行 |
+| `PTENGINE_APP_URL` | 按后端推 | 档案详情「在 Ptengine 打开」的界面地址（测试 `devx.ptengine.cn`、正式 `x.ptengine.com` / `.jp`） |
+| `PTENGINE_TRACKING_JS_HOST` | 按后端与区域推 | 档案追踪代码的 JS 主机：测试环境 `devjs.ptengine.com`，正式按登录账号区域 `js.ptengine.com`（EN）/ `js.ptengine.jp`（JP），与 Ptengine 自己发布落地页的规则一致 |
+| `PTENGINE_LOGIN_PER_10MIN` | 10 | 在 Kumi 里登录 Ptengine：每人、每个邮箱 10 分钟内最多几次（失败也计，跨节点共享） |
+| `PTENGINE_PROXY_WORKSPACE_PER_MIN` / `PTENGINE_PROXY_PROFILE_PER_MIN` | 600 / 300 | 经 Kumi 调 Ptengine（代理、本体取数、Agent 的 `ptengine_query`）每分钟上限：每个工作空间合计 / 每个档案（跨节点共享） |
+| `PTENGINE_PROXY_WORKSPACE_INFLIGHT` | 20 | 每个工作空间同时在途的 Ptengine 请求数（跨节点共享，超了 429 `ptengine_busy`） |
+
+档案连接凭证（Ptengine JWT）用主密钥加密存在 `ptengine_profiles.secret`，多节点时各节点的 `KUMI_ENCRYPTION_KEY` 必须一致（登录票据也用它加解密）。续期是定时任务 `ptengine_renew`（worker 认领，剩余有效期过半就续），不依赖成员是否在用。
+
 ### 定时任务（多实例）
 
-自动规则的检查、本体的每日任务（检查变化、整理改进建议、补基准题、自动规则到期提醒）、变更前后对比、自动规则的每日汇总邮件、按时间的自动化、首页「今天」、后台记忆整理、计费的每小时检查跑在通用定时任务上（`server/engine/scheduler.ts`，表 `scheduled_jobs`，各模块用 `registerJobKind` 登记）。**每个实例都启动定时任务，不用指定「主实例」**：
+自动规则的检查、本体的每日任务（检查变化、整理改进建议、补基准题、自动规则到期提醒）、变更前后对比、自动规则的每日汇总邮件、按时间的自动化、首页「今天」、后台记忆整理、计费的每小时检查、落地页每日数据写进本体（`lp_daily`）、重计算任务（`heavy`）跑在通用定时任务上（`server/engine/scheduler.ts`，表 `scheduled_jobs`，各模块用 `registerJobKind` 登记）。**每个有 worker 角色的实例（缺省 `all` 就是每个实例）都启动定时任务，不用指定「主实例」**：
 
 - 认领是条件更新（`status = 'idle' AND nextRunAt <= now` 才改成 `running` 并写上实例 id），同一个任务同一时刻只会有一个实例在跑；
 - 跑的时候写心跳；实例崩溃 / 被杀后心跳过期（`SCHEDULER_STALE_MS`），别的实例把它放回再跑；连续中断或出错 3 次推迟 1 小时并记 `lastError`；
@@ -252,6 +286,55 @@ Kumi 只用 Stripe Checkout（收卡）与 Customer Portal（换卡、看 Stripe
 |---|---|---|
 | `SCHEDULER_CONCURRENCY` | 4 | 每个实例同时跑几个定时任务 |
 | `SCHEDULER_STALE_MS` | 180000 | 多久没心跳视为实例失联 |
+| `LP_DAILY_SYNC_DELAY_MS` | 30000 | 落地页信标之后多久把这一天的数据写进本体（同一页面同一天在这段时间里只写一次；记在 `scheduled_jobs`，节点重启不丢） |
+
+### 多节点与按角色部署
+
+多节点的前提（`server/cluster/*`，设计 docs/superpowers/specs/2026-11-19-plan-and-assets-design.md §13）：
+
+- **不需要共享卷**：文件、图片、会话附件与首页附件（表 `session_uploads`）、技能包文件（技能配置里每个文件的 sha）、模块内容、本体定义等都在对象存储（上一节）；会话正文、任务、限流计数在数据库；主密钥与实例号来自环境变量。每个节点的 `DATA_DIR` 可以是本机临时盘（sqlite 单机形态才需要它持久）。web 节点收的附件、导入的技能，worker 节点上的运行照样读得到。
+- **限流跨节点共享**：表单匿名提交、落地页信标、Kumi MCP 服务端、登录（按 IP、按邮箱的失败锁定）、改密码失败锁定、API Key、公开分享链接、试点反馈、OAuth 的 token 与动态注册、应用能力调用的计数都在表 `rate_windows`（固定窗口，一条 upsert 计数），N 个节点合计受同一个上限约束。某个键在本节点被拒过一次后，到它的窗口结束前直接拒、不再打库（被刷时不拖垮数据库）。
+- **缓存跨节点失效**：托管页、信标的埋点白名单与时区、广告落地页匹配、本体实时取数的进程内缓存只做加速；发布 / 下线 / 改地址 / 进回收站、改时区、写动作前后经 PostgreSQL 的 `LISTEN/NOTIFY`（频道 `kumi_invalidate`）通知所有节点立即清，另有短 TTL 兜底。每个节点为此占一条到数据库的长连接（直连 PostgreSQL；PgBouncer 事务池模式不支持 `LISTEN`，这条连接要绕过连接池），断线自动重连、重连后清一遍本节点缓存。
+- **后台写入可恢复**：落地页每日数据写进本体是一条定时任务（`lp_daily`，执行过程中又来的信标会让它稍后再跑一次，不漏），节点重启、被杀都不丢。表单答卷补写进本体的进度记在 `forms.ontoSweep`，所有节点共用：一个节点扫完之后别的节点只补没写的；两个节点**同时**打开同一份表单时可能各扫一轮（写入幂等，结果不会重复）。
+
+**多节点模式**（`KUMI_MULTI_NODE=1`，或 `KUMI_ROLES` 不是 `all`）启动时校验，缺了任何一项都**拒绝启动**并说明原因（`server/cluster/roles.ts`）：
+
+| 必须 | 原因 |
+|---|---|
+| `DATABASE_URL=postgres://…` | sqlite 只能单机 |
+| `BLOB_STORE=s3` + `BLOB_S3_*` | `fs` 写在本机 `DATA_DIR`，别的节点读不到 |
+| `KUMI_ENCRYPTION_KEY` | 缺省的密钥文件在本机 `DATA_DIR`，各节点会各生成一把，存下的凭据互相解不开 |
+| `INSTANCE_ID`（每个节点唯一、重启不变） | 缺省值存在本机 `DATA_DIR` |
+
+**按角色部署**：同一个镜像，`KUMI_ROLES`（逗号分隔，缺省 `all`）决定节点做什么，节点只挂自己角色的路由、监听与后台循环。不拆成独立服务：各角色之间不互相调用，只靠同一个数据库与对象存储协作。
+
+| 角色 | 处理的路径 | 跑的后台循环 |
+|---|---|---|
+| `web` | 界面与登录用户的接口：`/api/*`（`/api/public/forms/*`、`/api/public/landing-pages/*` 除外；公开分享链接 `/api/public/links/*` 属于 web）、`/mcp`、`/oauth/*`、`/.well-known/*`、事件流（SSE）、前端页面 | 无（只有实例心跳与缓存失效监听）。Agent 运行一律排进队列（`runs.status = queued`），经失效通道叫醒 worker 马上开始；事件流照常从数据库跟随，确认、插话、停止跨节点照常。最近一分钟没有任何 worker 心跳时，入队记一条日志、`/api/readyz` 返回里带 `noWorker: true`（只是提示，不改就绪状态） |
+| `worker` | 不对外（只有 `/api/livez`、`/api/readyz`、`/api/metrics`） | Agent 运行（运行队列、启动接管、失联运行回收）、定时任务、评估、保留期清理、搭建模式空闲退出、老会话迁移、重计算任务 |
+| `public` | 匿名公开端：`/f/*`（表单填写页）、`/s/*`（Kumi 托管的落地页）、`/api/public/forms/*`（匿名提交）、`/api/public/landing-pages/*`（信标） | 无 |
+
+- 缺省 `all` = 三种都做，和不分角色时完全一样。节点收到不属于自己角色的路径回 404（`code: not_on_this_node`），说明负载均衡分流配错了。
+- **重计算任务**（`server/cluster/heavy.ts`）：落地页编译（保存检查、存版本、发布）与服务端图片转 WebP 在 worker 上做。有 worker 角色的节点就地算（没有额外开销）；没有的节点把任务写进 `scheduled_jobs`（种类 `heavy`）并通知 worker，等结果回来（`HEAVY_WAIT_MS`，缺省 120000；一个 worker 都没有时到点报错）。入参与结果超过 64 KB 的走对象存储。worker 上重计算有单独的名额（`HEAVY_CONCURRENCY`，缺省 2，不占 `SCHEDULER_CONCURRENCY`、先于其他定时任务认领），心跳更勤，`HEAVY_STALE_MS`（缺省 30000，要短于 `HEAVY_WAIT_MS`）没心跳就换一个 worker 重跑。
+- 健康检查三种角色都有；`readyz` 照常检查前端产物在不在（镜像里都有）。
+
+负载均衡按路径分流到不同节点组即可分开扩容（公开流量以后也可以整体放到边缘）。示例（nginx）：
+
+```nginx
+upstream kumi_web    { server web-1:3008; server web-2:3008; }
+upstream kumi_public { server public-1:3008; server public-2:3008; }
+
+server {
+  # 匿名公开端：表单填写页、托管落地页、匿名提交与信标
+  location ~ ^/(f|s)/            { proxy_pass http://kumi_public; }
+  location ~ ^/api/public/(forms|landing-pages)/ { proxy_pass http://kumi_public; }
+  # 其余（界面、接口、MCP、OAuth、事件流）
+  location /                     { proxy_pass http://kumi_web; proxy_buffering off; proxy_read_timeout 1h; }
+}
+# worker 节点不接流量（只给探针用）：KUMI_ROLES=worker
+```
+
+什么时候拆：某类负载开始影响其他负载时（公开流量被刷、Agent 运行拖慢接口），只改部署配置（`KUMI_ROLES` 与分流规则），不改代码。小规模可以先 `web,public` + `worker` 两组。
 
 ### 其他调优项
 
@@ -290,6 +373,7 @@ Kumi 只用 Stripe Checkout（收卡）与 Customer Portal（换卡、看 Stripe
 | `LOCAL_SANDBOX_ALLOWED_DOMAINS` / `LOCAL_SANDBOX_DENY_READ` / `LOCAL_EXECUTOR_UNSAFE` / `LOCAL_CLOUD_*_PORT` | 本地执行器与本地云，见 [SANDBOX.md](SANDBOX.md)「本机开发」 |
 | `KUMI_TELEMETRY_STDOUT=1` / `KUMI_RUN_TIMING=1` / `KUMI_DEBUG_TITLE` / `DB_LOGGING=true` | 运行追踪打到标准输出 / 运行启动耗时打一行日志 / 会话标题调试日志 / 打印 SQL（带参数） |
 | `STRIPE_TEST_SECRET_KEY` | 只给 `tests/billing-stripe-live.test.ts` 用；不设时这个测试跳过 |
+| `GOOGLE_FONTS_API_KEY` | 只给 `npm run gen:google-fonts`（`scripts/gen-google-fonts-catalog.mjs`）用：重新生成编辑器「添加字体 → Google 字体」的目录快照 `shared/fonts/googleFontsCatalog.json`（构建期生成、提交进仓库，运行时不读这个变量、不访问 Google 字体接口） |
 
 ## 4. 探针与负载均衡
 
@@ -339,7 +423,7 @@ Kubernetes 示例见 [`deploy/k8s/kumi.yaml`](../deploy/k8s/kumi.yaml)（Statefu
 ## 7. 密钥与备份
 
 - 主密钥：生产用 `KUMI_ENCRYPTION_KEY`。它加密模型连接、工具、MCP、系统集成（工作空间凭据与每个人的凭据）、技能环境变量的值。库里记着主密钥指纹，启动时核对；对不上（卷没挂、换了卷、只恢复了数据库）直接拒绝启动并说明原因。**不要**删掉 `system_meta` 里的指纹来绕过——那只会让密钥再也解不开。
-- 备份：数据库用 PITR；`DATA_DIR`（技能包文件、资产与上传、没用环境变量时的 `.encryption-key`）在数据库快照之后打快照。资产按内容寻址、不会被覆盖，所以这个顺序是安全的。
+- 备份：数据库用 PITR；`DATA_DIR`（没用环境变量时的 `.encryption-key`；`BLOB_STORE=fs` 时还有资产、附件、技能包文件的内容）与对象存储的桶（`BLOB_STORE=s3`，建议开版本控制）在数据库快照之后打快照。内容按 sha 寻址、不会被覆盖，所以这个顺序是安全的。
 - 恢复演练：在独立环境用同一个 `KUMI_ENCRYPTION_KEY` 恢复数据库与卷，`/api/readyz` 为 200 且能读出模型连接的密钥即为成功。
 
 ## 8. 安全要点
@@ -374,3 +458,16 @@ Kubernetes 示例见 [`deploy/k8s/kumi.yaml`](../deploy/k8s/kumi.yaml)（Statefu
 | `kumi_http_requests_total{method,status}` / `kumi_http_request_duration_seconds` | 请求量、错误率、耗时 |
 | `kumi_sse_streams_open` | 打开着的事件流 |
 | `process_resident_memory_bytes` / `nodejs_heap_used_bytes` / `nodejs_eventloop_lag_p99_1m_seconds` / `process_uptime_seconds` | 内存、堆、最近 1 分钟的事件循环延迟 P99（10 秒一段，取各段 P99 的最大值）、运行时长 |
+
+## 10. 本地 https（开发用）
+
+落地页编辑器的包只收 https 的字体地址：本地从 `http://127.0.0.1:3008` 打开时，编辑器里加不了上传的字体（面板会提示）。要在本地试上传字体，给同一个服务多开一个 https 监听（`server/index.ts`，同一个处理函数；生产由反向代理终结 TLS，不用它）：
+
+```bash
+brew install mkcert && mkcert -install          # 本机信任的根证书（Linux 见 mkcert 文档）
+mkdir -p .certs && mkcert -cert-file .certs/dev.pem -key-file .certs/dev-key.pem localhost 127.0.0.1
+KUMI_DEV_HTTPS_PORT=3443 KUMI_DEV_TLS_CERT=.certs/dev.pem KUMI_DEV_TLS_KEY=.certs/dev-key.pem npm run dev
+# 打开 https://localhost:3443
+```
+
+没配 `KUMI_PUBLIC_URL` 时，字体地址按当前请求的来源生成（从 https 入口进来就是 https）；编辑器拿到的草稿、Agent 读到的主题里，字体地址的主机部分一律换成当前访问地址（库里不改），所以在 http / https 两个入口之间切换、或者换了 `KUMI_PUBLIC_URL`，画布都按当前地址加载字体。

@@ -136,7 +136,7 @@ export async function handleMcp(req: IncomingMessage, res: ServerResponse): Prom
       }
     }
   }
-  const limited = method === "POST" ? takeRequest(ctx.mcp!.grantId, ctx.userId) : null;
+  const limited = method === "POST" ? await takeRequest(ctx.mcp!.grantId, ctx.userId) : null;
   const info: McpRequestInfo = { ctx, base, lang: await userLocale(ctx.userId), settings: await workspaceMcpSettings(ctx.workspaceId), ...(limited ? { limited: { limit: limited.limit } } : {}) };
   const authInfo = { token, clientId: ctx.mcp!.clientId, scopes: ctx.mcp!.scopes, resource: new URL(resourceOf(base)), extra: { kumi: info } };
 

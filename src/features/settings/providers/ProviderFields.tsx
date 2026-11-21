@@ -7,7 +7,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { locale, t } from "@/lib/i18n";
 import { LOCALE_TAG } from "../../../../shared/i18n/index.ts";
-import { PROTOCOL_OPTIONS, withBuiltinModel, withModel, withProtocol, type Protocol, type ProviderDraft, type ProviderErrors } from "./providerForm";
+import { canGenerateImages, PROTOCOL_OPTIONS, withBuiltinModel, withModel, withProtocol, type Protocol, type ProviderDraft, type ProviderErrors } from "./providerForm";
 
 /**
  * 模型连接表单的字段（字段、帮助文字、联动与基线 §6 一致）。只负责显示和改 draft。
@@ -138,6 +138,20 @@ export function ProviderFields({
             <Input {...a} type="password" autoComplete="new-password" value={d.secret} onChange={(e) => set("secret", e.target.value)} placeholder={hasSecret ? t("密钥已保存") : t("输入 API Key")} />
           )}
         </FormRow>
+      )}
+      {canGenerateImages(d) && (
+        <fieldset className="m-0 flex flex-col gap-2 border-0 p-0" data-provider-image-gen>
+          <legend className="mb-1.5 p-0 text-ui font-medium text-ink">{t("图像生成")}</legend>
+          <label className="flex items-center gap-2 text-ui text-ink-2">
+            <Checkbox {...guard} checked={d.imageGeneration} onCheckedChange={(v) => set("imageGeneration", !!v)} data-provider-image-gen-toggle />
+            {t("也用这条连接出图（编辑器里的 AI 生图、选图器的「生成」、AI 生成分享图）")}
+          </label>
+          {d.imageGeneration && (
+            <FormRow id="provider-image-model" label={t("图像生成模型")} help={t("出图用的模型 ID，和上面的对话模型分开填；要是服务的 images 接口支持的模型。")} error={errors.imageModel}>
+              {(a) => <Input {...a} className="font-mono" value={d.imageModel} readOnly={readOnly} onChange={(e) => set("imageModel", e.target.value)} placeholder={t("出图模型的 ID")} />}
+            </FormRow>
+          )}
+        </fieldset>
       )}
       <details open={advancedError || undefined} className="group rounded-lg border border-border-soft bg-surface px-3 py-2 [&[open]]:pb-3">
         <summary className="cursor-pointer rounded-md py-1 text-ui font-medium text-ink outline-none select-none focus-visible:shadow-focus">{t("高级设置")}</summary>

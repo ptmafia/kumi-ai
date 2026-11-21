@@ -2,7 +2,7 @@
 // 「看得到」「能管理」翻译成 SQL：与 acl.ts 的内存规则等价（tests/assets-scale.test.ts 用随机目录树逐条对照），
 // 当前页再用 permissionsOf 精确计算权限级别——SQL 负责把范围缩到一页，内存规则负责最终结论，两道保险。
 import type { SelectQueryBuilder } from "typeorm";
-import { repo } from "../db/data-source.ts";
+import { getDataSource, repo } from "../db/data-source.ts";
 import { Assets, type AssetRow } from "../db/entities.ts";
 import { fail, type Context } from "../store";
 import { CONFIG_LIKE, OWNER_MANAGED, roleCap } from "./acl";
@@ -22,7 +22,26 @@ export type ListFilter = {
   publishable?: boolean;
   /** 资产库列表不列的：Kumi 系统 Agent 行、工具（在技能里管）、内置技能（一致性审查附录 A-1 / A-10 / A-24） */
   hideSystem?: { agentIds: string[] };
+  /**
+   * 只列图片（mime 为图片的 file 资产，资产库「图片」视图，设计 2026-11-19 §3）：origins 按来源（summary.origin；没记来源的旧文件算上传）、
+   * unused 没被任何资产引用、usedBy 被这份资产引用。搜索词另外比对替代文字 / 标签与用着它的资产的名字。
+   */
+  image?: { origins?: string[]; unused?: boolean; usedBy?: string };
+  /** 「全部」默认不列自动入库的图片（外链下载、Figma、AI 生成、迁移；设计 §10-2：只是筛选，在「图片」视图里能看到） */
+  hideAutoImages?: boolean;
 };
+
+/** asset_files.image（JSON）里的一个字段的文本：alt 是字符串，tags 是数组的 JSON 文本 */
+const imageField = (key: "alt" | "tags") =>
+  getDataSource().options.type === "postgres" ? (key === "alt" ? `("qi"."image"::json->>'alt')` : `("qi"."image"::json->'tags')::text`) : `json_extract("qi"."image", '$.${key}')`;
+
+/** 图片 mime（与 shared/images.ts IMAGE_EXT 一致）在列表冗余 summary 里的写法 */
+const IMAGE_MIME_LIKE = ["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif"].map((m) => `%"mimeType":"${m}"%`);
+const AUTO_ORIGIN_LIKE = ["figma", "url", "ai", "migrated", "import"].map((o) => `%"origin":"${o}"%`);
+const likeAny = (col: string, prefix: string, patterns: string[]) => ({
+  sql: `(${patterns.map((_, i) => `${col} LIKE :${prefix}${i}`).join(" OR ")})`,
+  params: Object.fromEntries(patterns.map((p, i) => [`${prefix}${i}`, p])),
+});
 
 const VISIBLE = ["view", "edit"];
 
@@ -43,7 +62,7 @@ export function scopedBase(ctx: Context, f: ListFilter): SelectQueryBuilder<Asse
   if (scope === "mine") qb.andWhere("a.ownerId = :me", { me: ctx.userId });
   if (scope === "shared") qb.andWhere("a.ownerId <> :me", { me: ctx.userId });
   const q = f.q?.trim();
-  // 名称、描述，以及文件名、页面正文、存下的消息正文（产品稳定性审查 M4）：明细表按 locatorId 关联，只在有搜索词时比对；
+  // 名称、描述，以及文件名、页面正文（正文在对象存储里，比对库里留的可搜索文字 searchText）、存下的消息正文（产品稳定性审查 M4）：明细表按 locatorId 关联，只在有搜索词时比对；
   // 名称再按「去掉空格」比一次：「双11」找得到「双 11 投放」，「双 11」也找得到「双11复盘」（界面扫描 I3，与 shared/match.ts 的归一化一致）
   if (q) {
     const detail = (table: string, alias: string, col: string) =>
@@ -51,10 +70,33 @@ export function scopedBase(ctx: Context, f: ListFilter): SelectQueryBuilder<Asse
     qb.andWhere(
       `(LOWER(a.name) LIKE :q ESCAPE '!' OR LOWER(a.description) LIKE :q ESCAPE '!' OR REPLACE(LOWER(a.name), ' ', '') LIKE :qc ESCAPE '!'` +
         ` OR (a.kind = 'file' AND EXISTS ${detail("asset_files", "qf", "fileName")})` +
-        ` OR (a.kind = 'page' AND EXISTS ${detail("asset_pages", "qp", "content")})` +
-        ` OR (a.kind = 'message' AND EXISTS ${detail("asset_messages", "qm", "content")}))`,
+        ` OR (a.kind = 'page' AND EXISTS ${detail("asset_pages", "qp", "searchText")})` +
+        ` OR (a.kind = 'message' AND EXISTS ${detail("asset_messages", "qm", "content")})` +
+        // 图片：替代文字、标签（明细 asset_files.image 里的 alt 与 tags 两个字段，不比键名、来源、宽高），以及用着它的资产的名字（「出现在哪」）
+        (f.image
+          ? ` OR EXISTS ${qb.subQuery().select("1").from("asset_files", "qi").where("qi.id = a.locatorId").andWhere(`(LOWER(${imageField("alt")}) LIKE :q ESCAPE '!' OR LOWER(${imageField("tags")}) LIKE :q ESCAPE '!')`).getQuery()}` +
+            ` OR EXISTS ${qb.subQuery().select("1").from("module_media", "qmm").innerJoin("assets", "qo", "qo.id = qmm.ownerAssetId").where("qmm.fileAssetId = a.id").andWhere("qo.deletedAt IS NULL").andWhere("LOWER(qo.name) LIKE :q ESCAPE '!'").getQuery()}`
+          : "") +
+        `)`,
       { q: likePattern(q), qc: likePattern(q.replace(/\s+/g, "")) },
     );
+  }
+  if (f.image) {
+    const mime = likeAny("a.summary", "imime", IMAGE_MIME_LIKE);
+    qb.andWhere(`a.kind = 'file' AND ${mime.sql}`, mime.params);
+    if (f.image.origins?.length) {
+      // i18n-ignore：结构 · 来源标识只留小写字母（与语言无关）
+      const o = likeAny("a.summary", "iorig", f.image.origins.map((x) => `%"origin":"${x.replace(/[^a-z]/g, "")}"%`));
+      // 没记来源的旧图片文件（会话附件、以前上传的文件）算「上传」
+      qb.andWhere(f.image.origins.includes("upload") ? `(${o.sql} OR a.summary NOT LIKE :anyOrigin)` : o.sql, { ...o.params, anyOrigin: '%"origin":"%' });
+    }
+    // 未使用：没有没进回收站的资产引用它（与 server/images/library.ts usesOf 同一口径）
+    if (f.image.unused) qb.andWhere(`NOT EXISTS ${qb.subQuery().select("1").from("module_media", "um").innerJoin("assets", "uo", "uo.id = um.ownerAssetId").where("um.fileAssetId = a.id").andWhere("uo.deletedAt IS NULL").getQuery()}`);
+    if (f.image.usedBy) qb.andWhere(`EXISTS ${qb.subQuery().select("1").from("module_media", "ub").where("ub.fileAssetId = a.id").andWhere("ub.ownerAssetId = :usedBy").getQuery()}`, { usedBy: f.image.usedBy });
+  }
+  if (f.hideAutoImages) {
+    const auto = likeAny("a.summary", "hauto", AUTO_ORIGIN_LIKE);
+    qb.andWhere(`NOT (a.kind = 'file' AND ${auto.sql})`, auto.params);
   }
   if (f.publishable) qb.andWhere(`(a.kind = 'page' OR (a.kind = 'file' AND a.summary LIKE :zip))`, { zip: '%"mimeType":"application/zip"%' });
   if (f.hideSystem) {

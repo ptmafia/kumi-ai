@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="ja">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <meta name="lpx-format" content="4" />
+        <meta name="wf-block-scope" content="縦長型（一枚完結の販売LP）専用ブロック・v4 版。FV三点・章の切れ目・全幅の一枚・引用の大組み・証拠・補足文言つきCTA。他のセクションも同じ語彙で組み、芯幅は max-w-[750px]。" />
+        <title>縦長型 ブロック集（v4）</title>
+        <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+        <style type="text/tailwindcss" data-pt-id="theme">
+            @theme {
+                --color-ink-strong: oklch(13% 0.028 261.692);
+                --color-ink: oklch(21% 0.034 264.665);
+                --color-ink-soft: oklch(37.3% 0.034 259.733);
+                --color-muted: oklch(55.1% 0.027 264.364);
+                --color-muted-soft: oklch(70.7% 0.022 261.325);
+                --color-line: oklch(87.2% 0.01 258.338);
+                --color-line-soft: oklch(92.8% 0.006 264.531);
+                --color-surface: oklch(96.7% 0.003 264.542);
+                --color-surface-soft: oklch(98.5% 0.002 247.839);
+                --font-sans: -apple-system, BlinkMacSystemFont, 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', 'PingFang SC', 'Yu Gothic Medium', Meiryo, 'Noto Sans JP', sans-serif;
+            }
+        </style>
+    </head>
+    <body class="font-sans leading-[normal] antialiased">
+        <!-- ══ A. ファーストビュー ══
+     ⚠ 名称・説明・CTA の三点が同一画面内に同居していること。一つでも欠けたら失格。
+     ⚠ CTA はヘッダーではなく画面の中央に置く。 -->
+        <section data-pt-type="section" data-pt-name="Long-form: first view" data-pt-description="約束・説明・主視覚・CTA・補足を一画面に。" class="relative w-full py-10 px-4 bg-white md:py-14 md:px-8.5">
+            <div data-pt-type="container" data-pt-name="First view content" class="flex flex-col w-full max-w-[750px] mx-auto gap-4">
+                <h1 data-pt-type="text" class="text-2xl font-bold leading-snug tracking-tight text-ink">ここに約束。何が手に入るのかを一行で</h1>
+                <p data-pt-type="text" class="text-base leading-relaxed text-ink-soft">何のサービス／商品かを説明する一〜二行。読者が自分に関係あるか判断できる具体性で。</p>
+                <img
+                    data-pt-type="media"
+                    data-pt-placeholder
+                    data-pt-name="Hero visual slot"
+                    data-pt-image-prompt="主題：主役の商品・サービスが使われている場面／画面：寄り引き・角度・主体の位置・背景を書く。写してはいけないものも書く"
+                    src=""
+                    alt="主題：主役の商品・サービスが使われている場面／画面：寄り引き・角度・主体の位置・背景を書く。写してはいけないものも書く"
+                    class="w-full max-h-[92vw] aspect-4/3 rounded-md bg-surface object-cover"
+                />
+                <a data-pt-type="button" href="#" data-pt-track='{"eventName":"cta_click"}' class="inline-flex items-center justify-center w-full py-4 px-8 rounded-xl text-base font-bold no-underline text-white bg-ink">いますぐ試す</a>
+                <p data-pt-type="text" class="text-[11px] text-center text-muted">30日返品保証つき・最短2分で完了</p>
+            </div>
+        </section>
+
+        <!-- ══ B. 章の切れ目 ══ 残り章数が見える＝終わりが見える＝読み続けられる。
+     ⚠ 1 頁で 4 枚まで。背景の濃淡を変えて、見出しだけの画面にする。 -->
+        <section data-pt-type="section" data-pt-name="Long-form: chapter break" data-pt-description="章の名前だけの画面。1頁に4枚まで。" class="relative w-full py-10 px-4 bg-surface md:py-14 md:px-8.5">
+            <div data-pt-type="container" data-pt-name="Chapter content" class="flex flex-col w-full max-w-[750px] mx-auto gap-4">
+                <h2 data-pt-type="text" class="text-xl font-bold leading-snug tracking-tight text-center text-ink">章の名前は短く</h2>
+            </div>
+        </section>
+
+        <!-- ══ C. 落差：全幅の一枚 ══ 画像で画面を占有させる。頁面設計では文字を重ねる。
+     ⚠ 1 頁で 2 箇所まで。線框では重ねない（図位の注文書が読めなくなる）。
+     ⚠ 横いっぱいの図位は横長（3/2・16/9）。縦長にしない。 -->
+        <section data-pt-type="section" data-pt-name="Long-form: full-width image" data-pt-description="読者の生活側の情景を一枚。頁面設計で一行を重ねる。" class="relative w-full py-10 px-4 bg-white md:py-14 md:px-8.5">
+            <div data-pt-type="container" data-pt-name="Image content" class="flex flex-col w-full max-w-[750px] mx-auto gap-4">
+                <img
+                    data-pt-type="media"
+                    data-pt-placeholder
+                    data-pt-name="Scene slot"
+                    data-pt-image-prompt="主題：情景。商品の説明ではなく、読者の生活の側の画／画面：左側に文字が乗るので主体は右寄り、左は余白にする"
+                    src=""
+                    alt="主題：情景。商品の説明ではなく、読者の生活の側の画／画面：左側に文字が乗るので主体は右寄り、左は余白にする"
+                    class="w-full max-h-[92vw] aspect-3/2 rounded-md bg-surface object-cover"
+                />
+                <p data-pt-type="text" class="text-sm leading-[1.9] text-ink-soft">頁面設計で画像に重ねる一行（線框では下に置く）</p>
+            </div>
+        </section>
+
+        <!-- ══ D. 落差：引用の大組み ══ 説明を引用に変換すると読者の姿勢が変わる。
+     ⚠ 1 頁で 2 箇所まで。引用の主が誰かを必ず添える。 -->
+        <section data-pt-type="section" data-pt-name="Long-form: big quote" data-pt-description="読者の反論を先に言う大きな引用。引用の主を添える。" class="relative w-full py-10 px-4 bg-surface md:py-14 md:px-8.5">
+            <div data-pt-type="container" data-pt-name="Quote content" class="flex flex-col w-full max-w-[630px] mx-auto gap-3">
+                <div data-pt-type="container" data-pt-name="Quote" class="relative pt-9 pl-12">
+                    <span data-pt-type="text" class="absolute top-0 left-0 font-serif text-7xl leading-none text-line">“</span>
+                    <p data-pt-type="text" class="text-lg leading-[1.9] text-ink">読者の反論を先に言う。「高いと思われるかもしれません」と書かれた瞬間に、読む姿勢が前傾する。</p>
+                </div>
+                <p data-pt-type="text" class="text-[11px] leading-relaxed text-muted">引用の主は誰か（購入者・開発者・第三者）を必ず添える。</p>
+            </div>
+        </section>
+
+        <!-- ══ E. 証拠 ══ 約束（変化）・過程・数字・証言 を組で出す。
+     ⚠ 数字だけを積むと疑いが増える。証言は多すぎると逆効果。
+     ⚠ 出典と調査条件は数字の近くに置く。頁末だけでは足りない。 -->
+        <section data-pt-type="section" data-pt-name="Long-form: proof" data-pt-description="変化・過程・数字を組にした証拠。数字の直下に調査条件。" class="relative w-full py-10 px-4 bg-white md:py-14 md:px-8.5">
+            <div data-pt-type="container" data-pt-name="Proof content" class="flex flex-col w-full max-w-[750px] mx-auto gap-4">
+                <h2 data-pt-type="text" class="text-xl font-bold leading-snug tracking-tight text-ink">約束したことが、どう起きるのか</h2>
+                <p data-pt-type="text" class="text-sm leading-[1.9] text-ink-soft">まず変化を書く。次にその過程を書く。数字はそのあと。</p>
+            </div>
+            <!-- 容器は二層まで：数字のグリッドを本文カラムの外（区块直下）に出し、グリッド自身に幅を持たせる。カードが二層目 -->
+            <div data-pt-type="container" data-pt-name="Figures" class="grid grid-cols-2 w-full max-w-[750px] mx-auto mt-4 gap-4">
+                    <div data-pt-type="container" class="flex flex-col items-center gap-1 text-center">
+                        <b data-pt-type="text" class="text-4xl font-extrabold leading-tight tabular-nums text-ink">00.0<span class="text-lg">%</span></b>
+                        <span data-pt-type="text" class="text-[11px] leading-relaxed text-muted">何の割合か。調査対象と時点</span>
+                    </div>
+                    <div data-pt-type="container" class="flex flex-col items-center gap-1 text-center">
+                        <b data-pt-type="text" class="text-4xl font-extrabold leading-tight tabular-nums text-ink">000<span class="text-lg">件</span></b>
+                        <span data-pt-type="text" class="text-[11px] leading-relaxed text-muted">何の件数か。集計期間</span>
+                    </div>
+            </div>
+        </section>
+
+        <!-- ══ F. クローズ ══ ボタンの文言は FV と同一（転換行動は一つ）。地点ごとに変えるのは直下の補足文言だけ。
+     ⚠ 同じ CTA を一画面に二度置かない。 -->
+        <section data-pt-type="section" data-pt-name="Long-form: close" data-pt-description="判断に必要なことだけの要約と、補足文言つきの CTA。" class="relative w-full py-10 px-4 bg-surface md:py-14 md:px-8.5">
+            <div data-pt-type="container" data-pt-name="Close content" class="flex flex-col w-full max-w-[750px] mx-auto gap-4">
+                <h2 data-pt-type="text" class="text-xl font-bold leading-snug tracking-tight text-ink">最後にもう一度、判断に必要なことだけ</h2>
+                <ul data-pt-type="container" data-pt-name="Summary" class="flex flex-col gap-2 text-sm leading-[1.9] text-ink-soft">
+                    <li data-pt-type="text">価格と何が含まれるか</li>
+                    <li data-pt-type="text">届くまでの日数</li>
+                    <li data-pt-type="text">合わなかったときにどうなるか</li>
+                </ul>
+                <a data-pt-type="button" href="#" data-pt-track='{"eventName":"cta_click"}' class="inline-flex items-center justify-center w-full py-4 px-8 rounded-xl text-base font-bold no-underline text-white bg-ink">いますぐ試す</a>
+                <p data-pt-type="text" class="text-[11px] text-center text-muted">合わなかったときの扱いは上のとおり・サイズの相談は無料</p>
+            </div>
+        </section>
+    </body>
+</html>

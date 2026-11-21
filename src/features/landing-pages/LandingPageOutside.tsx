@@ -25,7 +25,7 @@ const Loading = () => (
  * 落地页的发布 / 数据页（#/landing-pages/:id/publish、/data；静态稿 07）：顶栏 ← 落地页、名称、「发布 | 数据」、回到编辑；
  * 记录从服务端重新取（编辑器在跳过来之前已经把没存的改动存掉了），发布、下线、改地址后换成新记录。
  */
-export function LandingPageOutside({ id, tab, data }: { id: string; tab: "publish" | "data"; data: Bootstrap }) {
+export function LandingPageOutside({ id, tab, section, data }: { id: string; tab: "publish" | "data"; section?: string; data: Bootstrap }) {
   const [record, setRecord] = useState<LandingPageRecord | null>(null);
   const [error, setError] = useState<{ status?: number; message: string } | null>(null);
   usePageTitle(record?.name);
@@ -82,7 +82,7 @@ export function LandingPageOutside({ id, tab, data }: { id: string; tab: "publis
         </Button>
       </header>
       {tab === "publish" ? (
-        <LandingPagePublishPage record={record} canEdit={canEdit} onRecord={setRecord} reload={reload} />
+        <LandingPagePublishPage record={record} canEdit={canEdit} section={section} onRecord={setRecord} reload={reload} />
       ) : (
         <Suspense fallback={<Loading />}>
           <LandingPageDataPage record={record} />

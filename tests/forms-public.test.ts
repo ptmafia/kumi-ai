@@ -93,7 +93,7 @@ function submitNoOrigin(code: string, body: unknown, headers: Record<string, str
 const full = (extra: Record<string, unknown> = {}) => ({ answers: { name: "王小明", email: "wang@example.com", nps_score: 9, comment: "很好" }, complete: true, locale: "zh-CN", ...extra });
 
 test("cross-origin submit passes without csrf and ignores cookies", async () => {
-  resetFormRateLimits();
+  await resetFormRateLimits();
   const f = await newForm();
   assert.equal((await settings(f.id, { allowedOrigins: ["https://shop.example.jp"] })).status, 200);
   // 预检
@@ -121,7 +121,7 @@ test("cross-origin submit passes without csrf and ignores cookies", async () => 
 });
 
 test("rate limit by ip + code comes before any form lookup", async () => {
-  resetFormRateLimits();
+  await resetFormRateLimits();
   // 不存在的表单码：没被限流时是 404（查过库）；超过每分钟请求数后直接 429，不再查表单
   const code = "zzzzzzzzzz";
   for (let i = 0; i < 600; i += 50) {
@@ -133,11 +133,11 @@ test("rate limit by ip + code comes before any form lookup", async () => {
   assert.equal(limited.body.code, "rate_limited");
   assert.equal(limited.headers.get("retry-after"), "60");
   assert.equal(limited.headers.get("access-control-allow-origin"), "https://shop.example.jp");
-  resetFormRateLimits();
+  await resetFormRateLimits();
 });
 
 test("api submit needs x-submit-key", async () => {
-  resetFormRateLimits();
+  await resetFormRateLimits();
   const f = await newForm();
   const none = await submitNoOrigin(f.code, full());
   assert.equal(none.status, 401);
@@ -151,7 +151,7 @@ test("api submit needs x-submit-key", async () => {
 });
 
 test("forward is sent by the server, never to the browser", async () => {
-  resetFormRateLimits();
+  await resetFormRateLimits();
   const got: { headers: Record<string, unknown>; body: any }[] = [];
   const hook = createServer((req, res) => {
     let s = "";
@@ -191,7 +191,7 @@ test("forward is sent by the server, never to the browser", async () => {
 });
 
 test("oversized body is rejected by content-length", async () => {
-  resetFormRateLimits();
+  await resetFormRateLimits();
   const f = await newForm();
   const r = await submit(f.code, { answers: { comment: "x".repeat(300 * 1024) }, complete: false });
   assert.equal(r.status, 413);
@@ -200,7 +200,7 @@ test("oversized body is rejected by content-length", async () => {
 });
 
 test("submit rejected when paused/closed/full/origin", async () => {
-  resetFormRateLimits();
+  await resetFormRateLimits();
   const f = await newForm();
   const count = () => countRows("form_responses", { formId: f.id });
   // 暂停
@@ -241,7 +241,7 @@ test("submit rejected when paused/closed/full/origin", async () => {
 });
 
 test("partial then complete updates same response", async () => {
-  resetFormRateLimits();
+  await resetFormRateLimits();
   const f = await newForm();
   const id = "r_partialthen01";
   let r = await submit(f.code, { responseId: id, complete: false, stepIndex: 0, answers: { name: "李", nps_score: 7 }, source: "link", clientId: "c_browser0001" });
@@ -278,7 +278,7 @@ test("fill page renders published version not draft", async () => {
   const csp = r.headers.get("content-security-policy")!;
   const nonce = /'nonce-([^']+)'/.exec(csp)?.[1];
   assert.ok(nonce && html.includes(`<script nonce="${nonce}">`), "runtime 脚本带这次的 nonce");
-  assert.match(csp, /default-src 'none'; script-src 'self' 'nonce-[^']+'; style-src 'self' 'unsafe-inline'; img-src https: data:; connect-src 'self'$/);
+  assert.match(csp, /default-src 'none'; script-src 'self' 'nonce-[^']+'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; connect-src 'self'$/);
   // 谁都能嵌：不写 frame-ancestors（写成 * 时 Chrome 拦下不透明源的父页面，例如带 CSP sandbox 的 Kumi 托管落地页）
   assert.doesNotMatch(csp, /frame-ancestors/);
   assert.equal(r.headers.get("x-frame-options"), null);
@@ -346,7 +346,7 @@ async function publishedFormIn(ctx: Awaited<ReturnType<typeof ontologyWorkspace>
 const objects = (workspaceId: string, type: string) => countRows("onto_objects", { workspaceId, type });
 
 test("response becomes ontology object when type published", async () => {
-  resetFormRateLimits();
+  await resetFormRateLimits();
   // 所有者还没同意保存个人信息：「表单答卷」照常发布，「线索」留在草稿
   const ctx = await ontologyWorkspace("ws_fp_onto", true, false);
   const f = await publishedFormIn(ctx, "满意度");
@@ -371,7 +371,7 @@ test("response becomes ontology object when type published", async () => {
 });
 
 test("backfill writes pending after publish", async () => {
-  resetFormRateLimits();
+  await resetFormRateLimits();
   const ctx = await ontologyWorkspace("ws_fp_backfill", false);
   const f = await publishedFormIn(ctx, "待补写");
   // 公共本体还没发布过：类型进了草稿，答卷只存不写
@@ -392,7 +392,7 @@ test("backfill writes pending after publish", async () => {
 });
 
 test("leads backfilled after owner consents later", async () => {
-  resetFormRateLimits();
+  await resetFormRateLimits();
   const ctx = await ontologyWorkspace("ws_fp_consent_later", true, false);
   const f = await publishedFormIn(ctx, "后同意");
   assert.equal((await submit(f.code, full({ responseId: "r_consentlate1" }))).status, 200);
@@ -407,7 +407,7 @@ test("leads backfilled after owner consents later", async () => {
 });
 
 test("lead deduped by email", async () => {
-  resetFormRateLimits();
+  await resetFormRateLimits();
   const ctx = await ontologyWorkspace("ws_fp_lead", true);
   const f = await publishedFormIn(ctx, "留资");
   assert.ok(((await getOntology(ctx, "core")).data as any).published.types.some((t: any) => t.name === "lead"), "所有者同意过：「线索」直接发布");

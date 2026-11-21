@@ -437,7 +437,6 @@ const dict: Record<string, string> = {
   "images / files 只能配合 input 使用": "images / files can only be used with input",
   "用户 ID 无效": "Invalid user ID",
   "附件不存在或已过期，请重新添加": "The attachment doesn't exist or has expired. Please add it again",
-  "附件已经在这个会话里了": "The attachment is already in this conversation",
   "待发送的附件太多了，请先发送或移除一些": "Too many attachments waiting to be sent. Send or remove some first",
   "附件重复了": "The same attachment was included twice",
   "附件不存在或已经发送过，请重新添加": "The attachment doesn't exist or was already sent. Add it again",

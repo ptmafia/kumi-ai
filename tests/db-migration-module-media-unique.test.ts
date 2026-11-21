@@ -48,6 +48,8 @@ test("迁移：有重复行的库也能建唯一索引（同一页面同一张�
 test("storeMedia：并发存同一张图只登记一行", async () => {
   const { ctx } = await seedWorkspace({ workspaceId: "ws_mmu2", userId: "u_mmu2" });
   const { storeMedia } = await import("../server/landing-pages/media.ts");
+  // 图片登记在一份真的资产名下（2026-11-19 起图片是资产，引用它的资产要存在）
+  await (await import("../server/assets/repo.ts")).createAsset(ctx, "landing_page", "并发", null, { id: "lp_concurrent" });
   const PNG = new Uint8Array(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64"));
   const out = await Promise.all(Array.from({ length: 6 }, () => storeMedia(ctx, "lp_concurrent", PNG)));
   assert.equal(new Set(out.map((o) => o.url)).size, 1);

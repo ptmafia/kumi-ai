@@ -19,6 +19,8 @@ export type ModuleDraft<T> = {
   flush: () => Promise<void>;
   reload: () => Promise<void>;
   adopt: (rev: number, value: T) => void;
+  /** 现在的修订号（flush 之后马上读：不等重新渲染） */
+  currentRev: () => number;
 };
 
 export function useModuleDraft<T>(
@@ -96,5 +98,6 @@ export function useModuleDraft<T>(
 
   const setValue = useCallback((value: T) => dispatch({ type: "edit", value }), [dispatch]);
   const adopt = useCallback((rev: number, value: T) => dispatch({ type: "remote", rev, value }), [dispatch]);
-  return { value: state.value, rev: state.rev, status: state.status, loading: state.loading, error: state.error, setValue, flush, reload, adopt };
+  const currentRev = useCallback(() => latest.current.rev, []);
+  return { value: state.value, rev: state.rev, status: state.status, loading: state.loading, error: state.error, setValue, flush, reload, adopt, currentRev };
 }

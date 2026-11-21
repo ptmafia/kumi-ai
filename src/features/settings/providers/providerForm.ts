@@ -37,6 +37,9 @@ export type ProviderDraft = {
   maxRetries: string;
   supportsReasoning: boolean;
   supportsImages: boolean;
+  /** 能出图（图像生成）与出图用的模型 ID（设计 2026-11-19 §1「生图」） */
+  imageGeneration: boolean;
+  imageModel: string;
 };
 export type ProviderField = keyof ProviderDraft;
 export type ProviderErrors = Partial<Record<ProviderField, string>>;
@@ -51,6 +54,7 @@ export const PROVIDER_FIELD_DOM: [ProviderField, string][] = [
   ["inputCost", "provider-input-cost"],
   ["outputCost", "provider-output-cost"],
   ["maxRetries", "provider-max-retries"],
+  ["imageModel", "provider-image-model"],
 ];
 
 /**
@@ -81,8 +85,14 @@ export function providerDraftFrom(r: Resource | null): ProviderDraft {
     maxRetries: String(d.maxRetries ?? 2),
     supportsReasoning: !!d.supportsReasoning,
     supportsImages: !!d.supportsImages,
+    imageGeneration: !!d.imageGeneration,
+    imageModel: typeof d.imageModel === "string" ? d.imageModel : "",
   };
 }
+
+/** 这种连接能不能出图（与服务端 imageGenProtocol 一致）：OpenAI 兼容、OpenRouter，以及内置列表里的这两家 */
+export const canGenerateImages = (d: Pick<ProviderDraft, "protocol" | "builtinProvider">): boolean =>
+  d.protocol === "openai" || d.protocol === "openrouter" || (d.protocol === "builtin" && (d.builtinProvider === "openai" || d.builtinProvider === "openrouter"));
 
 /**
  * 新建连接的初始表单（走查 K-29）：默认用常用服务商（内置列表）——选服务商和模型、填 API Key 就行，
@@ -167,6 +177,10 @@ export function validateProvider(d: ProviderDraft, { hasSecret }: { hasSecret: b
   else if (!/^https?:\/\//i.test(d.baseUrl.trim())) e.baseUrl = t("Base URL 要以 http:// 或 https:// 开头");
   if (!d.model.trim()) e.model = d.protocol === "builtin" ? t("请选择模型") : t("请输入模型 ID");
   else if (d.model.trim().length > 200) e.model = t("模型 ID 最多 200 个字符");
+  if (d.imageGeneration && canGenerateImages(d)) {
+    if (!d.imageModel.trim()) e.imageModel = t("请填出图用的模型 ID");
+    else if (d.imageModel.trim().length > 200) e.imageModel = t("模型 ID 最多 200 个字符");
+  }
   if (!hasSecret && !d.secret.trim()) e.secret = t("请填写 API Key；无密钥的本地兼容服务可以填 local");
   for (const k of Object.keys(RANGE) as (keyof typeof RANGE)[]) if (num(d[k], RANGE[k]) === null) e[k] = RANGE_TEXT[k];
   return e;
@@ -188,6 +202,9 @@ export function toProviderPayload(d: ProviderDraft) {
       supportsReasoning: d.supportsReasoning,
       supportsImages: d.supportsImages,
       maxRetries: Number(d.maxRetries),
+      // 换成不能出图的协议时一并关掉（服务端不收这种组合）
+      imageGeneration: d.imageGeneration && canGenerateImages(d),
+      imageModel: d.imageGeneration && canGenerateImages(d) ? d.imageModel.trim() : "",
     },
     // 留空表示保持原密钥（基线 §6）
     ...(d.secret.trim() ? { secret: d.secret.trim() } : {}),
@@ -205,6 +222,7 @@ export function providerPills(r: Resource, { withProtocol = true }: { withProtoc
     r.hasSecret ? { tone: "ok", icon: "shield", label: t("API Key 已保存") } : { tone: "warn", icon: "alert", label: t("还没填 API Key") },
     ...(d.supportsReasoning ? [{ tone: "neutral" as const, icon: null, label: t("推理模型"), title: t("回答前会先思考；思考等级在「Kumi 助手 → 权限与执行」里设") }] : []),
     ...(d.supportsImages ? [{ tone: "neutral" as const, icon: null, label: t("能看图片"), title: t("会话里发的图片它能看懂") }] : []),
+    ...(d.imageGeneration ? [{ tone: "neutral" as const, icon: null, label: t("能出图"), title: t("编辑器、选图器里的 AI 生图用这条连接，出图模型：{model}", { model: String(d.imageModel ?? "") }) }] : []),
     { tone: "neutral", icon: null, label: contextLabel(d.contextWindow ?? 128000), title: t("一次能读进的内容上限（按 token 计，1 个 token 约 1 个汉字）。会话越长、附件越大，越需要它大") },
   ];
 }

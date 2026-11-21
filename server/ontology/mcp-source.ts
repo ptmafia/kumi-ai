@@ -12,6 +12,10 @@
  * - 表格形状的返回（{ columns, rows: [[…]] }）摊成 records（按列名取值，另带 _cells 与 _top：给 find 按列名找、给按天切块的来源取日期）；
  * - 返回超过单次上限（engineMaxResponseBytes）按 truncated 交回（与系统集成同一条降级）；
  * - 一次来源取数里连接只建一次（sourceCaller），用完关掉；连不上、要重新授权 → integration_not_connected（409，引导去 MCP 连接页授权）。
+ *
+ * Ptengine 优先走代理（设计 2026-11-19 §14、§15）：资产库里导入的 Ptengine 档案同样在内存里当成 Ptengine 集成
+ * （server/integrations/ptengine/source.ts），排在 MCP 连接前面；调用按档案 id 分派到代理（用档案连接凭证），
+ * 站点没导入成档案时交给工作空间里的 Ptengine MCP 连接（回退保留）。
  */
 import { ApiError, resources, type Context } from "../store";
 import { callIntegration, type IntegrationCallResult } from "../integrations/engine.ts";
@@ -27,6 +31,8 @@ type McpData = { url?: string; auth?: string; tools?: McpTool[]; enabledTools?: 
 /** MCP 连接的「去连接」地址（与 live.ts connectUrlOf 同一个规则：按 id 前缀分） */
 export const mcpConnectUrl = (id: string) => `#/connections/mcp?id=${encodeURIComponent(id)}`;
 export const isMcpId = (id: string | undefined | null) => typeof id === "string" && id.startsWith("mcp_");
+/** 当成来源的 Ptengine 档案（资产 id 前缀 ptengine_profile_）：「去连接」是档案详情（重新连接） */
+export const isProfileSourceId = (id: string | undefined | null) => typeof id === "string" && id.startsWith("ptengine_profile_");
 
 export const isMcpSource = (r: { data?: { transport?: string } } | null | undefined): boolean => r?.data?.transport === "mcp";
 
@@ -69,10 +75,11 @@ async function mcpConnected(r: Resource<McpData>): Promise<boolean> {
   return true;
 }
 
-/** 调用者看得到、认得出平台的 MCP 连接（当成集成） */
+/** 调用者看得到、认得出平台的 MCP 连接（当成集成）；导入的 Ptengine 档案排在最前（优先走代理） */
 export async function mcpSourceIntegrations(ctx: Context): Promise<(Resource<IntegrationConfig> & { connected: boolean })[]> {
+  const { profileSourceIntegrations } = await import("../integrations/ptengine/source.ts");
+  const out: (Resource<IntegrationConfig> & { connected: boolean })[] = await profileSourceIntegrations(ctx);
   const list = (await resources(ctx, "mcp")) as Resource<McpData>[];
-  const out: (Resource<IntegrationConfig> & { connected: boolean })[] = [];
   for (const r of list) {
     if (!mcpPlatformOf(r.data ?? {})) continue;
     const x = mcpAsIntegration(r, await mcpConnected(r));
@@ -81,9 +88,9 @@ export async function mcpSourceIntegrations(ctx: Context): Promise<(Resource<Int
   return out;
 }
 
-/** 按 id 找一个当成来源的 MCP 连接（看不到 / 认不出平台时 null） */
+/** 按 id 找一个当成来源的 MCP 连接或 Ptengine 档案（看不到 / 认不出平台时 null） */
 export async function mcpSourceById(ctx: Context, id: string): Promise<(Resource<IntegrationConfig> & { connected: boolean }) | null> {
-  if (!isMcpId(id)) return null;
+  if (!isMcpId(id) && !isProfileSourceId(id)) return null;
   return (await mcpSourceIntegrations(ctx)).find((x) => x.id === id) ?? null;
 }
 
@@ -174,6 +181,31 @@ const notConnected = (integ: Resource<IntegrationConfig>, reauth = false): never
  */
 export function sourceCaller(ctx: Context, integ: Resource<IntegrationConfig>): SourceCaller {
   if (!isMcpSource(integ)) return { call: (action, input, o) => callIntegration(ctx, integ, action, input, o), close: async () => {} };
+  if (isProfileSourceId(integ.id)) {
+    // 导入的 Ptengine 档案：走代理；站点没导入时回退到工作空间里的 Ptengine MCP 连接（有的话）
+    let fallback: Resource<IntegrationConfig> | null | undefined;
+    const fb = () => (fallback ? sourceCaller(ctx, fallback) : null);
+    const pending = (async () => {
+      const list = (await resources(ctx, "mcp")) as Resource<McpData>[];
+      for (const r of list) {
+        if (mcpPlatformOf(r.data ?? {}) !== "ptengine") continue;
+        const x = mcpAsIntegration(r, await mcpConnected(r));
+        if (x) return x;
+      }
+      return null;
+    })();
+    let inner: ReturnType<typeof import("../integrations/ptengine/source.ts").profileSourceCaller> | null = null;
+    return {
+      async call(action, input, o) {
+        fallback ??= await pending;
+        if (!inner) inner = (await import("../integrations/ptengine/source.ts")).profileSourceCaller(ctx, integ, fb);
+        return inner.call(action, input, o);
+      },
+      async close() {
+        await inner?.close();
+      },
+    };
+  }
   type Conn = Awaited<ReturnType<typeof import("../mcp.ts").connectMcp>>;
   let pending: Promise<Conn> | null = null;
   let conn: Conn | null = null;

@@ -147,14 +147,14 @@ test("实时取数：整站按天一次取完；按来源分开的每天一块�
     ],
   );
   assert.equal(runQueries().length, 1);
-  assert.deepEqual(runQueries()[0].arguments, { queryType: "traffic_insight", profileId: "pt_demo01", params: { dimension: "date", customStart: "2026-11-01", customEnd: "2026-11-03" } });
+  assert.deepEqual(runQueries()[0].arguments, { queryType: "traffic_insight", profileId: "pt_demo01", params: { dimension: "date", timeRange: { key: "custom", startTime: "2026-11-01", endTime: "2026-11-03" } } });
   assert.deepEqual(r.platforms, ["Ptengine"]);
 
   pt.calls.length = 0;
   const ch = await fetchLive(ctx, await rt(), "channel_visit_daily", { range: { from: "2026-11-01", to: "2026-11-03" } });
   const calls = runQueries();
   assert.equal(calls.length, 3, "每天一块");
-  assert.deepEqual(calls.map((c) => [c.arguments.params.customStart, c.arguments.params.customEnd]).sort(), [["2026-11-01", "2026-11-01"], ["2026-11-02", "2026-11-02"], ["2026-11-03", "2026-11-03"]]);
+  assert.deepEqual(calls.map((c) => [c.arguments.params.timeRange.startTime, c.arguments.params.timeRange.endTime]).sort(), [["2026-11-01", "2026-11-01"], ["2026-11-02", "2026-11-02"], ["2026-11-03", "2026-11-03"]]);
   const fb = ch.rows.filter((x) => x.source === "facebook").map((x) => [x.visit_date, x.channel_type, x.sessions]).sort();
   assert.deepEqual(fb, [["2026-11-01", "Campaign", 100], ["2026-11-02", "Campaign", 200], ["2026-11-03", "Campaign", 300]]);
   assert.equal(ch.rows.length, 9);

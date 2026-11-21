@@ -138,7 +138,7 @@ export function buildServer(era: "modern" | "legacy"): Server {
     if (raw && !state) throw new ProtocolError(ProtocolErrorCode.InvalidParams, "Invalid or expired requestState");
     if (state && !stateMatches(state, name, args)) throw new ProtocolError(ProtocolErrorCode.InvalidParams, "requestState does not match this call");
     if (tool.data && !state) {
-      const over = takeData(grantId);
+      const over = await takeData(grantId);
       if (over) return limitedResult(info.lang, over.limit) as never;
     }
     const token = (req.params._meta as { progressToken?: string | number } | undefined)?.progressToken;

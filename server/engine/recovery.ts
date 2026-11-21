@@ -11,6 +11,7 @@
 // 会话里提示一句「已由另一个实例接着运行」。拿不到发起人身份（成员已移出）、会话已删等接不上的，才落 interrupted，
 // 并中止 durable 会话里剩下的任务（不执行、不再发请求）。
 //
+import { inflateRows } from "../blobs/payload.ts";
 import { In, LessThan } from "typeorm";
 import { afterTx, repo } from "../db/data-source.ts";
 import { signalRun } from "./run-signal.ts";
@@ -265,6 +266,7 @@ export const TAKEOVER_NOTICE = "原来处理这次运行的服务实例失联，
  */
 export async function initiatorContext(run: { id: string; workspaceId: string; sessionId: string }): Promise<Context | null> {
   const ev = await repo(Events).findOne({ where: { runId: run.id, type: "run_started" }, select: { id: true, data: true } });
+  if (ev) await inflateRows(run.workspaceId, [ev], "data");
   let by: { startedBy?: string; apiKeyId?: string } = {};
   try {
     by = ev ? (JSON.parse(ev.data) as typeof by) : {};

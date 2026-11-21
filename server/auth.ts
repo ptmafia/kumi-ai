@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { LessThan, Not } from "typeorm";
 import { repo, isUniqueViolation, isSerializationFailure } from "./db/data-source.ts";
-import { ExpiringMap } from "./rate-window.ts";
+import { clearRate, peekRate, rateLimit, _resetRateLimitsForTests } from "./cluster/ratelimit.ts";
 import { normalizeThemePref, type ThemePref } from "../shared/theme.ts";
 import { Users, AuthSessions } from "./db/entities.ts";
 import {
@@ -64,22 +64,13 @@ export async function requireUser(req: IncomingMessage) {
   return u!;
 }
 export const RATE_LIMIT_PER_MINUTE = 60;
-// 限流 / 失败计数表：过期项定期清扫、条数有上限（server/rate-window.ts，稳定性审查 M25）
-const rateWindows = new ExpiringMap<{ count: number; resetAt: number }>((v) => v.resetAt);
+// 限流 / 失败计数：在数据库里（server/cluster/ratelimit.ts），所有节点合计受同一个上限约束
 /** Returns false once a key exceeds its per-minute request budget. */
-export function checkRateLimit(keyId: string) {
-  const at = now();
-  const window = rateWindows.get(keyId);
-  if (!window || window.resetAt <= at) {
-    rateWindows.set(keyId, { count: 1, resetAt: at + 60_000 });
-    return true;
-  }
-  if (window.count >= RATE_LIMIT_PER_MINUTE) return false;
-  window.count++;
-  return true;
+export async function checkRateLimit(keyId: string): Promise<boolean> {
+  return (await rateLimit(`key:${keyId}`, RATE_LIMIT_PER_MINUTE, 60_000)).ok;
 }
-export function resetRateLimits() {
-  rateWindows.clear();
+export function resetRateLimits(): Promise<void> {
+  return _resetRateLimitsForTests("key:");
 }
 export function bearerToken(req: IncomingMessage) {
   const raw = req.headers.authorization;
@@ -92,7 +83,7 @@ export async function requestContext(req: IncomingMessage): Promise<Context> {
   if (token) {
     const ctx = await contextForApiKey(token);
     if (!ctx) fail(401, "API Key 无效、已过期或已吊销");
-    if (!checkRateLimit(ctx.apiKeyId!))
+    if (!(await checkRateLimit(ctx.apiKeyId!)))
       fail(
         429,
         "这个 API Key 每分钟最多 {n} 次请求，请稍后重试",
@@ -147,36 +138,21 @@ export function clientIp(req: Pick<IncomingMessage, "headers" | "socket">): stri
 const LOGIN_PER_IP_PER_MINUTE = 30;
 const EMAIL_FAILURES_MAX = 10;
 const EMAIL_WINDOW_MS = 15 * 60_000;
-const attempts = new ExpiringMap<{ count: number; since: number }>((v) => v.since + 60_000 + 1);
-const emailFailures = new ExpiringMap<{ count: number; since: number }>((v) => v.since + EMAIL_WINDOW_MS + 1);
-export function _resetLoginLimitsForTests() {
-  attempts.clear();
-  emailFailures.clear();
-}
-/** 测试用：各限流表现在的条数 */
-export function _rateLimitTableSizesForTests() {
-  return { apiKeys: rateWindows.size, loginIps: attempts.size, emails: emailFailures.size, passwords: passwordFailures.size };
+export async function _resetLoginLimitsForTests(): Promise<void> {
+  await _resetRateLimitsForTests("login:");
+  await _resetRateLimitsForTests("pwd:");
 }
 
 /** 登录 / 注册 / 接受邀请的入口限流：按真实客户端 IP，每分钟 30 次。 */
-export function limitLogin(req: Pick<IncomingMessage, "headers" | "socket">) {
-  const key = clientIp(req);
-  const a = attempts.get(key);
-  if (!a || now() - a.since > 60_000) {
-    attempts.set(key, { count: 1, since: now() });
-    return;
-  }
-  if (++a.count > LOGIN_PER_IP_PER_MINUTE) fail(429, "登录尝试过于频繁，请稍后重试");
+export async function limitLogin(req: Pick<IncomingMessage, "headers" | "socket">): Promise<void> {
+  if (!(await rateLimit(`login:ip:${clientIp(req)}`, LOGIN_PER_IP_PER_MINUTE, 60_000)).ok) fail(429, "登录尝试过于频繁，请稍后重试");
 }
-/** 按邮箱限制失败次数：分布式撞库换 IP 也绕不过去 */
-function emailLocked(email: string): boolean {
-  const f = emailFailures.get(email);
-  return !!f && now() - f.since <= EMAIL_WINDOW_MS && f.count >= EMAIL_FAILURES_MAX;
+/** 按邮箱限制失败次数：分布式撞库换 IP 也绕不过去（只读看一眼，不计数） */
+async function emailLocked(email: string): Promise<boolean> {
+  return (await peekRate(`login:email:${email}`)).n >= EMAIL_FAILURES_MAX;
 }
-function noteEmailFailure(email: string) {
-  const f = emailFailures.get(email);
-  if (!f || now() - f.since > EMAIL_WINDOW_MS) emailFailures.set(email, { count: 1, since: now() });
-  else f.count++;
+async function noteEmailFailure(email: string): Promise<void> {
+  await rateLimit(`login:email:${email}`, EMAIL_FAILURES_MAX, EMAIL_WINDOW_MS);
 }
 /** 账号不存在时用来比对的固定哈希：让「邮箱没注册」和「密码不对」耗时一样，不能靠响应时间探测邮箱 */
 const DUMMY_HASH = hashPassword("kumi-dummy-password");
@@ -232,14 +208,14 @@ export async function signIn(input: any) {
     }),
     input,
   );
-  if (emailLocked(x.email)) fail(429, "这个账号的密码错误次数过多，请 15 分钟后再试");
+  if (await emailLocked(x.email)) fail(429, "这个账号的密码错误次数过多，请 15 分钟后再试");
   const u = await repo(Users).findOneBy({ email: x.email });
   const ok = checkPassword(x.password, u ? u.password : DUMMY_HASH);
   if (!u || !ok) {
-    noteEmailFailure(x.email);
+    await noteEmailFailure(x.email);
     fail(401, "邮箱或密码不正确");
   }
-  emailFailures.delete(x.email);
+  await clearRate(`login:email:${x.email}`);
   return { id: u!.id, email: u!.email, name: u!.name };
 }
 
@@ -257,7 +233,6 @@ export async function updateProfile(userId: string, input: unknown): Promise<{ n
  */
 const PASSWORD_WINDOW_MS = 15 * 60_000;
 const PASSWORD_MAX_FAILURES = 10;
-const passwordFailures = new ExpiringMap<{ count: number; since: number }>((v) => v.since + PASSWORD_WINDOW_MS);
 
 /**
  * 核对当前密码（改密码、改邮箱共用）。按账号计失败次数（会话被盗时换 IP 猜当前密码也会被挡住）：15 分钟内 10 次失败就暂停。
@@ -266,15 +241,13 @@ const passwordFailures = new ExpiringMap<{ count: number; since: number }>((v) =
 export async function checkCurrentPassword(userId: string, current: string): Promise<void> {
   const u = await repo(Users).findOne({ where: { id: userId }, select: { id: true, password: true } });
   if (!u) fail(401, "请先登录");
-  const t = now();
-  const f = passwordFailures.get(userId);
-  if (f && t - f.since < PASSWORD_WINDOW_MS && f.count >= PASSWORD_MAX_FAILURES) fail(429, "当前密码输错次数过多，请 15 分钟后再试");
+  const key = `pwd:${userId}`;
+  if ((await peekRate(key)).n >= PASSWORD_MAX_FAILURES) fail(429, "当前密码输错次数过多，请 15 分钟后再试");
   if (!checkPassword(current, u!.password)) {
-    const cur = f && t - f.since < PASSWORD_WINDOW_MS ? f : { count: 0, since: t };
-    passwordFailures.set(userId, { count: cur.count + 1, since: cur.since });
+    await rateLimit(key, PASSWORD_MAX_FAILURES, PASSWORD_WINDOW_MS);
     fail(400, "当前密码不正确");
   }
-  passwordFailures.delete(userId);
+  await clearRate(key);
 }
 
 export async function changePassword(

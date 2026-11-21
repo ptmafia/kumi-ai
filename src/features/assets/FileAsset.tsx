@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { formatBytes } from "../../../shared/attachments";
 import { isVendorHostedUrl } from "../../../shared/hosted-url";
 import { PreviewFrame } from "@/components/PreviewFrame";
@@ -28,7 +29,63 @@ export function FileAssetThumb({ asset }: { asset: Asset }) {
   );
 }
 
-/** 预览主体（纯展示，可静态渲染测试）。url = blob: 地址；text = 文本内容；entries = zip 清单。 */
+/** 字体资产的元信息（上传时解析，server/fonts/service.ts） */
+export type FontInfo = { family: string; weight: number; style: "normal" | "italic"; glyphs: number; kind: string };
+
+// i18n-ignore：字体样张（固定的多语言样字，不翻译）
+const SPECIMEN = ["あいうえお アイウエオ 永和春秋", "The quick brown fox jumps over the lazy dog. 0123456789", "ゆらぐ季節の肌に、やさしい保湿を。敏感肌のために作られたスキンケア。"];
+
+/** 字体样张：用 FontFace 在本页加载（别名，不影响别处），几种字号 + 日文 / 拉丁 / 数字 */
+function FontSpecimen({ url, font, name }: { url: string; font?: FontInfo; name: string }) {
+  const [alias, setAlias] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    const a = `kumi-font-asset-${Math.random().toString(36).slice(2, 8)}`;
+    const face = new FontFace(a, `url(${JSON.stringify(url)})`, { weight: String(font?.weight ?? 400), style: font?.style ?? "normal" });
+    face
+      .load()
+      .then(() => {
+        if (!alive) return;
+        document.fonts.add(face);
+        setAlias(a);
+      })
+      .catch(() => alive && setFailed(true));
+    return () => {
+      alive = false;
+      document.fonts.delete(face);
+    };
+  }, [url, font?.weight, font?.style]);
+  if (failed) return <p role="alert" className="m-0 p-6 text-ui text-err-fg">{t("这个字体文件在浏览器里加载不出来")}</p>;
+  const style = alias ? { fontFamily: `'${alias}'`, fontWeight: font?.weight ?? 400, fontStyle: font?.style ?? "normal" } : undefined;
+  return (
+    <div className="flex size-full flex-col gap-4 overflow-auto p-6" data-font-specimen>
+      <p className="m-0 text-caption text-ink-3">
+        {font ? [font.family, String(font.weight), font.style === "italic" ? t("斜体") : t("正体"), t("{n} 个字形", { n: font.glyphs.toLocaleString() })].join(" · ") : name}
+      </p>
+      {alias ? (
+        <>
+          <p className="m-0 text-display leading-tight text-ink" style={style}>
+            {font?.family ?? name}
+          </p>
+          <p className="m-0 text-title leading-snug text-ink" style={style}>
+            {SPECIMEN[0]}
+          </p>
+          <p className="m-0 text-heading leading-normal text-ink-2" style={style}>
+            {SPECIMEN[1]}
+          </p>
+          <p className="m-0 text-ui leading-relaxed text-ink-2" style={style}>
+            {SPECIMEN[2]}
+          </p>
+        </>
+      ) : (
+        <p className="m-0 text-ui text-ink-3">{t("正在载入…")}</p>
+      )}
+    </div>
+  );
+}
+
+/** 预览主体（纯展示，可静态渲染测试）。url = blob: 地址；text = 文本内容；entries = zip 清单；font = 字体资产的元信息。 */
 export function FilePreviewBody({
   kind,
   name,
@@ -37,6 +94,7 @@ export function FilePreviewBody({
   entries,
   loading,
   error,
+  font,
 }: {
   kind: AssetKind;
   name: string;
@@ -45,6 +103,7 @@ export function FilePreviewBody({
   entries?: { path: string; size: number }[];
   loading?: boolean;
   error?: string | null;
+  font?: FontInfo;
 }) {
   if (error) return <p role="alert" className="m-0 p-6 text-ui text-err-fg">{error}</p>;
   if (kind === "zip")
@@ -75,6 +134,7 @@ export function FilePreviewBody({
         <p className="m-0 p-6 text-ui text-ink-2">{t("浏览器无法内嵌显示这个 PDF，请点右上角「下载」或「新窗口打开」。")}</p>
       </object>
     );
+  if (kind === "font") return <FontSpecimen url={url!} font={font} name={name} />;
   if (kind === "image")
     return (
       <div className="flex size-full items-center justify-center overflow-auto bg-surface-2 p-4">

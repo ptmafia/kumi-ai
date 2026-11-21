@@ -336,12 +336,12 @@ export async function completeMcpAuthorization(
 
 /**
  * OAuth 回调等对外地址的基准：生产用配置的 KUMI_PUBLIC_URL（https，与在授权服务器上登记的一致）；
- * 没配时（本地开发）退回请求的 Host，再退回本机监听地址。
+ * 没配时（本地开发）退回请求的 Host（从本地 https 入口 KUMI_DEV_HTTPS_PORT 进来的是 https），再退回本机监听地址。
  */
-export function publicBaseUrl(req?: { headers: { host?: string } }): string {
+export function publicBaseUrl(req?: { headers: { host?: string }; socket?: unknown }): string {
   const pub = String(process.env.KUMI_PUBLIC_URL || "").trim().replace(/\/+$/, "");
   if (pub) return pub;
-  if (req?.headers.host) return `http://${req.headers.host}`;
+  if (req?.headers.host) return `${(req.socket as { encrypted?: boolean } | undefined)?.encrypted ? "https" : "http"}://${req.headers.host}`;
   return `http://${process.env.HOST || "127.0.0.1"}:${process.env.PORT || DEFAULT_PORT}`;
 }
 

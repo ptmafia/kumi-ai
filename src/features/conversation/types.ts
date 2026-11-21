@@ -79,8 +79,8 @@ export type PendingApproval = {
   preview?: import("../../../shared/cards/types").PreviewView;
   /** 挂起的确认（自动规则准备好的动作，本体 P1 N6）：过期时间；没有运行在等，处理后重新读会话 */
   expiresAt?: number;
-  /** 为什么要你确认（服务端给代码，卡片出文案）：team_memory 改团队共享的记忆；external_content 这次对话读到过外部内容后写记忆 */
-  notice?: "team_memory" | "external_content" | "skill_env";
+  /** 为什么要你确认（服务端给代码，卡片出文案）：team_memory 改团队共享的记忆；external_content 这次对话读到过外部内容后写记忆；web_unlisted_url 读过外部内容后要打开没出现过的网址 */
+  notice?: "team_memory" | "external_content" | "web_unlisted_url" | "skill_env";
   /** notice 为 skill_env 时：这个技能的脚本将拿到的环境变量名（第一次带着环境变量执行，feat/skill-env） */
   noticeVars?: string[];
   /** 这次调用永远要人确认（强制确认、自动规则会话、团队记忆等）：不给「以后自动执行」 */

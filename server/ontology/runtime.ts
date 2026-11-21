@@ -5,6 +5,7 @@
 // - 指标：公共本体的（绑了公共本体时）、场景的（全名「slug.name」）、场景 reuse 的公共指标、度量全落在场景 uses 类型上的公共指标（scope = core）。
 // - draft: true 给评估与试算用：用草稿（按发布规则补上槽位、指标版本与可算性），v 仍是已发布的版本号。
 //   drafts 可以按本体 id 换掉库里的草稿（试算还没保存的口径选项；M2-3 previewMetric）。
+import { hydrateDetailRow } from "../assets/repo";
 import { getOntology, ontologyData, coreRow } from "./defs.ts";
 import { publishedVersion, type PublishedVersion } from "./runtime-cache.ts";
 import { scheduleLabels } from "./name-labels.ts";
@@ -120,7 +121,7 @@ async function loadUnit(ctx: Context, id: string, draft: boolean, coreDef: Ontol
 async function coreForScenarios(ctx: Context, draft: boolean, drafts?: DraftOverrides, settingOverrides?: SettingOverrides): Promise<Loaded | null> {
   const row = await coreRow(ctx);
   if (!row?.locatorId || row.deletedAt) return null;
-  const d = await repo(AssetOntologies).findOne({ where: { id: row.locatorId } });
+  const d = await hydrateDetailRow("ontology", ctx.workspaceId, await repo(AssetOntologies).findOne({ where: { id: row.locatorId } }));
   if (!d) return null;
   const settings = withSettings({ ...DEFAULT_SETTINGS, ...(JSON.parse(d.settings || "{}") as Partial<OntologySettings>) }, settingOverrides, row.id, "core");
   const v = Number(d.v) || 0;

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Check, CircleAlert, History, Lock, MessageSquareOff, Plus, Sparkles } from "lucide-react";
 import type { Bootstrap } from "../../../shared/types";
@@ -44,9 +44,27 @@ type Props = {
   onDetached?: () => void;
   /** 编辑器交给面板的一条话（id 变了才算新的一条）：send=false 只放进输入框（例如「AI 改文案」），send=true 直接发（例如「AI 命名埋点」） */
   request?: PanelRequest | null;
+  /** 栏头下面多一行（落地页的「设计规范」：套用、套用最新），不影响对话 */
+  extra?: ReactNode;
+  /** 这段对话要人看一眼：AI 在等回答 / 确认（waiting）、这一轮出错（error）；没事时 null。窄屏把面板收在抽屉里的编辑器据此打开抽屉 */
+  onAttention?: (reason: "waiting" | "error" | null) => void;
 };
 
 export type PanelRequest = { id: number; text: string; send: boolean };
+
+/** 面板上随模块变的几句话（栏头、还没有会话时的说明、输入框占位） */
+function panelCopy(module: ModuleId): { subtitle: string; title: string; description: string; placeholder: string } {
+  if (module === "form")
+    return { subtitle: t("这份表单的会话"), title: t("让 AI 改这份表单"), description: t("加题、改措辞、按答案跳转、补译文……说一句就改，改动当场出现在中间的预览里，⌘Z 能撤回。"), placeholder: t("改什么，或者问它…") };
+  if (module === "plan")
+    return {
+      subtitle: t("这份企划的会话"),
+      title: t("和 AI 一起把企划想清楚"),
+      description: t("说一句要改什么：AI 先查资料再写，交来的是提案，中间对照后由你采用；采用过的每一步都能撤回。"),
+      placeholder: t("改什么，或者问它…"),
+    };
+  return { subtitle: t("这个落地页的会话"), title: t("让 AI 改这个落地页"), description: t("改文案、换版块、调样式……说一句就改，改动当场出现在画布上，⌘Z 能撤回。"), placeholder: t("改哪里，或者问它…") };
+}
 
 /** 编辑器交来的话：放进输入框、聚焦；要直接发的等输入框里真有了这段话再发一次 */
 /** 已经接过的请求（按对象认）：面板从「还没有会话」换成会话视图时不重复放 / 重复发 */
@@ -74,13 +92,13 @@ function usePanelRequest(request: PanelRequest | null | undefined, value: string
  * 绑定这份资产的**同一个 Kumi 会话**的紧凑视图——消息流、卡片、输入框、停止都是会话页的同一套部件（useConversation + Transcript + Composer，
  * 与 Agent 编辑器的调试窄栏同一种排法），不是另一套聊天。顶部「历史」切换这个人在这份资产上的其他对话、或新开一段。
  */
-export function AiPanel({ assetId, assetName, module, data, refresh, onBeforeSend, onEdited, onRunStateChange, onSendFailed, onDetached, request }: Props) {
+export function AiPanel({ assetId, assetName, module, data, refresh, onBeforeSend, onEdited, onRunStateChange, onSendFailed, onDetached, request, extra, onAttention }: Props) {
   const { state, switchTo, startNew, ensure, reload } = useModuleSession(module, assetId);
   // AI 改好的一笔交给编辑器：只认这份资产（moduleEvents 按 id 过滤）
   const edited = useRef(onEdited);
   edited.current = onEdited;
   useEffect(() => onModuleEdited(assetId, (e) => edited.current?.(e)), [assetId]);
-  const subtitle = module === "form" ? t("这份表单的会话") : t("这个落地页的会话");
+  const subtitle = panelCopy(module).subtitle;
   return (
     <aside aria-label={t("AI 面板")} data-ai-panel={module} className="flex min-h-0 w-full flex-1 flex-col bg-surface">
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-divider pr-2 pl-4">
@@ -89,6 +107,7 @@ export function AiPanel({ assetId, assetName, module, data, refresh, onBeforeSen
         <span className="min-w-0 flex-1 truncate text-caption text-ink-3">{subtitle}</span>
         {state.status === "ready" && <HistoryMenu sessions={state.sessions} current={state.sessionId} onPick={switchTo} onNew={startNew} />}
       </div>
+      {extra}
       {state.status === "loading" ? (
         <PanelSkeleton />
       ) : state.status === "forbidden" ? (
@@ -110,9 +129,9 @@ export function AiPanel({ assetId, assetName, module, data, refresh, onBeforeSen
           />
         </div>
       ) : state.sessionId ? (
-        <PanelConversation key={state.sessionId} sessionId={state.sessionId} data={data} refresh={refresh} onBeforeSend={onBeforeSend} onRunStateChange={onRunStateChange} onDetached={onDetached} module={module} request={request} />
+        <PanelConversation key={state.sessionId} sessionId={state.sessionId} data={data} refresh={refresh} onBeforeSend={onBeforeSend} onRunStateChange={onRunStateChange} onDetached={onDetached} module={module} request={request} onAttention={onAttention} />
       ) : (
-        <PanelStart module={module} onBeforeSend={onBeforeSend} onSendFailed={onSendFailed} request={request} start={() => ensure(t("改「{name}」", { name: assetName }))} />
+        <PanelStart module={module} onBeforeSend={onBeforeSend} onSendFailed={onSendFailed} request={request} start={() => ensure(module === "landing_page" ? t("改落地页「{name}」", { name: assetName }) : t("改「{name}」", { name: assetName }))} />
       )}
     </aside>
   );
@@ -193,8 +212,8 @@ function PanelStart({ module, onBeforeSend, onSendFailed, start, request }: { mo
         <EmptyState
           compact
           icon={Sparkles}
-          title={module === "form" ? t("让 AI 改这份表单") : t("让 AI 改这个落地页")}
-          description={module === "form" ? t("加题、改措辞、按答案跳转、补译文……说一句就改，改动当场出现在中间的预览里，⌘Z 能撤回。") : t("改文案、换版块、调样式……说一句就改，改动当场出现在画布上，⌘Z 能撤回。")}
+          title={panelCopy(module).title}
+          description={panelCopy(module).description}
         />
       </div>
       <div className="shrink-0 px-3 pb-3">
@@ -202,7 +221,7 @@ function PanelStart({ module, onBeforeSend, onSendFailed, start, request }: { mo
           value={value}
           onChange={setValue}
           mode={busy ? "sending" : "idle"}
-          placeholder={module === "form" ? t("改什么，或者问它…") : t("改哪里，或者问它…")}
+          placeholder={panelCopy(module).placeholder}
           onSend={() => void send()}
           onSteer={() => {}}
           onStop={() => {}}
@@ -233,7 +252,9 @@ function PanelConversation({
   onRunStateChange,
   onDetached,
   request,
+  onAttention,
 }: {
+  onAttention?: (reason: "waiting" | "error" | null) => void;
   sessionId: string;
   data: Bootstrap;
   refresh: () => Promise<void>;
@@ -257,6 +278,11 @@ function PanelConversation({
   const runState = useRef(onRunStateChange);
   runState.current = onRunStateChange;
   useEffect(() => runState.current?.(running), [running]);
+  // 要人看一眼：等回答 / 确认、这一轮出错（只有传了 onAttention 的编辑器关心）
+  const attention: "waiting" | "error" | null = c.live.approvals.length + c.live.questions.length > 0 ? "waiting" : c.live.error ? "error" : null;
+  const attend = useRef(onAttention);
+  attend.current = onAttention;
+  useEffect(() => attend.current?.(attention), [attention]);
   // 卸载（换对话、关编辑器）时解除 AI 锁定：报「没在跑」，再发专门的「卸载了」（还在等运行开始的那一段也一并解开）
   // （开发环境的 StrictMode 会先卸载再挂一次：等一拍，真的没挂回来才算卸载）
   const detached = useRef(onDetached);
@@ -317,7 +343,9 @@ function PanelConversation({
   const waiting = live.approvals.length + live.questions.length;
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
-      <div ref={setScrollEl} className="relative min-h-0 flex-1 overflow-y-auto">
+      {/* overflow-anchor: none —— 与会话页同一条：内容变高时浏览器的滚动锚定会挪动视口、发出 scroll，贴底跟随（useStickToBottom）
+          以为人往上翻了就不再跟，新出的确认卡停在可视区下面 */}
+      <div ref={setScrollEl} data-ai-panel-scroll className="relative min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]">
         <LiveAnnounceContext.Provider value={stripShown}>
           <Transcript variant="panel" {...c.transcript} onRequestReview={undefined} activeArtifact={open?.url ?? open?.content} onOpenArtifact={setOpen} />
         </LiveAnnounceContext.Provider>
@@ -334,7 +362,7 @@ function PanelConversation({
           status={canEdit && (live.running || waiting > 0) ? <RunStatusBar running={live.running} counts={runStatusCounts(lastTurnSteps(c.transcript.turns), waiting, live.questions.length)} startedAt={live.runStartedAt} waitedMs={live.waitedMs} waitingSince={live.waitingSince} scrollRoot={scrollEl} task={liveWorkStatus(c.transcript.turns)} /> : null}
           trailing={<JumpToLatest show={!atBottom} onClick={scrollToBottom} />}
           mode={saving && c.composer.mode === "idle" ? "sending" : c.composer.mode}
-          placeholder={live.running ? c.composer.placeholder : module === "form" ? t("改什么，或者问它…") : t("改哪里，或者问它…")}
+          placeholder={live.running ? c.composer.placeholder : panelCopy(module).placeholder}
           onSend={() => void send()}
         />
       </div>

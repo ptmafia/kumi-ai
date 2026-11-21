@@ -4,11 +4,11 @@ description: Every workspace comes with "Kumi models", billed in credits with no
 type: how-to
 audience: human
 assets: [model]
-capabilities: [T05]
+capabilities: [T05, L11]
 philosophy: [everything-is-an-asset, your-permissions]
 roles: [owner]
 plans: [free, starter, pro, enterprise]
-verified: 2026-10-25@fff2ba85
+verified: 2026-11-22@c198fe24
 ---
 
 Model connections decide which model Kumi and each agent use to think and answer. Every workspace comes with a "Kumi models" connection: provided by Kumi, billed in credits, with no API key to fill in, in four tiers: Economy, Standard, Premium and Flagship. You can also fill in the address and key of your company's own model account (bring your own API key), and those calls don't use Kumi credits. For example, Economy is plenty for everyday questions like "How much did each channel spend yesterday?"; for a quarterly review where Kumi compares several platforms, looks for causes and proposes plans, switching to Premium makes it think things through more thoroughly.
@@ -82,6 +82,16 @@ To switch Kumi back to Kumi models: on the "Kumi models" row, click **⋯ → Se
 | **Retries on failure** | Retries automatically on rate limits or server errors, 0–5; 0 fails immediately | 2 | — |
 | **Reasoning model** | When ticked, a thinking level can be set | By model | When unticked, the thinking level has no effect |
 | **Supports image input** | It can understand images sent in conversations | By model | When unticked, images are treated as ordinary files |
+
+## Let a connection generate images too
+
+**AI image** in the landing page editor, **Generate** in the image picker, **Generate share image with AI** and **Generate illustration** in plan wireframes all use a model connection that "Generates images":
+
+1. Create or edit a bring-your-own-key connection (its API protocol must support image generation; with one that doesn't, saving warns "This API protocol can't generate images" and turns it off).
+2. In the **Image generation** group under the API key, tick "Also use this connection to generate images (AI image in the editor, "Generate" in the image picker, AI share images)".
+3. Fill in **Image generation model** (the image model's ID) and save. The connection gets a **Generates images** tag in the list.
+
+When the workspace has no image connection of its own and the Kumi platform has hosted image generation enabled, the hosted service is used and billed per image in credits; your own image connection always comes first. With several image-capable connections, Kumi uses the workspace default model's connection first, then the one the Kumi assistant uses, then the earliest created; a private image connection can only be used by its owner. Image generation counts toward the requester's usage (source "AI image generation"). See [Generate images with AI](/en/assets/generate-images/).
 
 ## Other actions
 

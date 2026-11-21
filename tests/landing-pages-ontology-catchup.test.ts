@@ -31,7 +31,7 @@ const pageObjects = async (id: string) => (await findRows("onto_objects", { work
 const dailyObjects = async (id: string) => (await findRows("onto_objects", { workspaceId: ws, type: DAILY_TYPE })).filter((o: any) => !o.deletedAt && JSON.parse(o.value).page_id === id);
 
 test("types published after the page: opening the page writes the object", async () => {
-  resetBeaconRateLimits();
+  await resetBeaconRateLimits();
   const r = await app.request("/landing-pages", "POST", { name: "先发布的页" });
   assert.equal(r.status, 200, r.text);
   const doc = core.parse(r.body.draft);

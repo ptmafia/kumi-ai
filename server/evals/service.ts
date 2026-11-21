@@ -9,6 +9,7 @@ import { getDataSource, isSerializationFailure, isUniqueViolation, repo } from "
 import { Actions, Assets, EvalPolicies, EvalResults, EvalRuns, Runs, Sessions, Workspaces, type EvalResultRow, type EvalRunRow } from "../db/entities.ts";
 import { authorize, evalMetricsSchema, fail, now, parse, requireEdit, resource, resources, transaction, type Context } from "../store";
 import { createAsset, onPurge, purgeAsset, updateAsset } from "../assets/repo";
+import { inflateRows, offloadPayload } from "../blobs/payload.ts";
 import { lockTree } from "../assets/paths";
 import { atLeast, permissionsOf, type Level } from "../assets/acl";
 import { msg } from "../../shared/i18n/index.ts";
@@ -527,6 +528,8 @@ export async function createEvalRun(
   config.metrics = metrics;
   run.config = JSON.stringify(config);
   run.total = rows.length;
+  // 单条超过 64 KB 的 data 转存进对象存储（server/blobs/payload.ts），库里留引用
+  for (const r of rows) r.data = await offloadPayload(ctx.workspaceId, r.data);
   await transaction(async () => {
     await repo(EvalRuns).insert(run);
     for (let i = 0; i < rows.length; i += 100) await repo(EvalResults).insert(rows.slice(i, i + 100));
@@ -732,6 +735,8 @@ export async function listEvalRuns(
  * - 输入、期望输出：真实记录同上；评估集重跑要能看到那个评估集。
  */
 async function resultViews(ctx: Context, run: { kind: string; setId: string | null }, rows: EvalResultRow[]): Promise<EvalResultView[]> {
+  // data 超阈值转存过的取回原文（就地还原：调用方之后再读 rows[i].data 也是原文）
+  await inflateRows(ctx.workspaceId, rows, "data");
   const visible = await visibleSessionIds(ctx, rows.map((r) => r.sessionId ?? ""));
   const setVisible = run.kind === "dataset" && run.setId ? (await visibleSessionIds(ctx, [run.setId])).has(run.setId) : false;
   return rows.map((r) => {
@@ -982,7 +987,7 @@ export async function maybeAutoEval(e: { workspaceId: string; userId: string; ru
     }
   }
   await repo(EvalResults).insert(
-    blankResult({ evalRunId: run.id, workspaceId: e.workspaceId, agentId: e.agentId, sourceRunId: e.runId, sessionId: e.sessionId, data: JSON.stringify({ actor: e.userId, metrics, judge }) }),
+    blankResult({ evalRunId: run.id, workspaceId: e.workspaceId, agentId: e.agentId, sourceRunId: e.runId, sessionId: e.sessionId, data: await offloadPayload(e.workspaceId, JSON.stringify({ actor: e.userId, metrics, judge })) }),
   );
   kick();
   return true;
@@ -1278,6 +1283,7 @@ const CREDITS_SKIPPED_ERROR = msg("积分已用完，剩下的用例没有评估
 async function processRow(id: string): Promise<void> {
   const row = await repo(EvalResults).findOne({ where: { id } });
   if (!row) return;
+  await inflateRows(row.workspaceId, [row], "data");
   const hb = setInterval(() => void heartbeat(id).catch(() => undefined), Math.max(5000, STALE_MS / 4));
   try {
     const run = await repo(EvalRuns).findOne({ where: { id: row.evalRunId } });
@@ -1317,6 +1323,7 @@ async function processRow(id: string): Promise<void> {
     // 评判出错（模型不可用、回复不合格式）不是 Agent 的质量问题：这一行记为出错，不进通过率
     const judgeError = scores.find((m) => m.error)?.error;
     const latest = await repo(EvalRuns).findOne({ where: { id: run.id }, select: { id: true, status: true } });
+    const resultData = await offloadPayload(row.workspaceId, JSON.stringify({ ...d, toolsCalled: c.toolsCalled, retrievalContext: c.retrievalContext }));
     await retryConflict(() => repo(EvalResults).update(
       { id, status: "running" },
       {
@@ -1325,7 +1332,7 @@ async function processRow(id: string): Promise<void> {
         sessionId: rec.sessionId,
         input: c.input,
         actualOutput: c.actualOutput,
-        data: JSON.stringify({ ...d, toolsCalled: c.toolsCalled, retrievalContext: c.retrievalContext }),
+        data: resultData,
         scores: JSON.stringify(scores),
         // 实际出的界面：结果里展示，质量页按天统计卡片数字有出处的比例
         uiStats: c.ui ? JSON.stringify(c.ui) : null,

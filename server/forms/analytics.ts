@@ -7,6 +7,7 @@
  *   - 漏斗：有答卷的人 → 走完第 1..n-1 步 → 提交。form_responses.step 是「已走完几步」（完成的是步数），见 server/forms/public.ts。
  * 数字只由这里算：分析页、module_stats（Agent 只转述）、AI 报告（report.ts）都用它。
  */
+import { getBlobText } from "../blobs/store.ts";
 import { repo } from "../db/data-source.ts";
 import { FormResponses, FormVersions, type FormResponseRow } from "../db/entities.ts";
 import { fail, type Context } from "../store";
@@ -50,11 +51,11 @@ export async function loadDefs(f: LoadedForm): Promise<Defs> {
   const ids = new Set(questions.map((x) => x.q.id));
   const keys = new Set(questions.map((x) => x.q.key));
   const byVersion = new Map<number, FormDef>();
-  const versions = await repo(FormVersions).find({ where: { formId: f.row.id, workspaceId: f.row.workspaceId }, order: { version: "DESC" }, select: { formId: true, version: true, def: true } });
+  const versions = await repo(FormVersions).find({ where: { formId: f.row.id, workspaceId: f.row.workspaceId }, order: { version: "DESC" }, select: { formId: true, version: true, workspaceId: true, defSha: true } });
   for (const v of versions) {
     let def: FormDef;
     try {
-      def = normalizeForm(JSON.parse(v.def) as FormDef);
+      def = normalizeForm(JSON.parse(await getBlobText(v.workspaceId, v.defSha)) as FormDef);
     } catch {
       continue;
     }

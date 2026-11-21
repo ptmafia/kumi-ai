@@ -12,6 +12,7 @@
 //   6. 条件更新 session_digests.version（多实例下只有一个能提交）+ 同一事务里写记忆变更；声明缺了 / 标了不该记的 / 格式规则不过的丢掉；
 //   7. 改了记忆就在摘要行上记「已更新记忆」的提示（用户下次打开这段对话时看到）。
 // 失败（模型报错、超时）抛出：调度器 1 分钟后重试，连续 3 次推迟 1 小时（scheduler.ts 的退避）。
+import { inflateRows } from "../blobs/payload.ts";
 import { finalAnswerByMessage } from "../../shared/final-answer.ts";
 import { humanText } from "../../shared/human-text.ts";
 import { In, IsNull } from "typeorm";
@@ -258,7 +259,7 @@ export type ConsolidateOutcome =
 async function runsStartedBy(owner: MemoryOwner, runIds: string[]): Promise<Set<string>> {
   const out = new Set<string>();
   if (!runIds.length) return out;
-  const evs = (await repo(Events).find({ where: { workspaceId: owner.workspaceId, runId: In(runIds), type: "run_started" }, select: { id: true, runId: true, data: true } })) as { runId: string; data: string }[];
+  const evs = (await inflateRows(owner.workspaceId, await repo(Events).find({ where: { workspaceId: owner.workspaceId, runId: In(runIds), type: "run_started" }, select: { id: true, runId: true, data: true } }), "data")) as { runId: string; data: string }[];
   const by = new Map<string, string | undefined>();
   for (const e of evs) {
     try {

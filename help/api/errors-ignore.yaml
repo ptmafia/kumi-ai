@@ -48,3 +48,280 @@
   why: 同上（figma_read 工具结果）：不是 Figma 设计稿链接或节点 id 不合法
 - code: preview
   why: 不是错误码：表单预览页（server/forms/public.ts）交给填写端渲染器的配置里 code 字段的占位值「preview」，扫描器按 code 字面量误认
+# —— 企划、图片、设计规范、字体、代码标签、导入网页、SEO、Ptengine 档案（feat/plan-and-assets，2026-11-22）——
+# 下面这些都出自产品界面专用的接口（/api/plans、/api/images、/api/design-specs、/api/fonts、落地页的 SEO / 代码 / 导入接口、/api/ptengine/*）
+# 或只给模型看的工具结果，不在对外 REST 参考（help/api/openapi.yaml）与 Kumi MCP 工具里；界面按 error 文案显示，帮助文章写的是界面上看到的原文。
+- code: axes
+  why: 企划完整性校验的缺项码（shared/plans/completeness.ts，诉求轴不足 3 条），写进候选的 gaps 与工具结果给模型补写，界面按缺项文案显示「AI 补写后仍缺：…」
+- code: benefits
+  why: 同上（企划完整性缺项码）：选择我们的理由不足 2 条或四栏不全
+- code: card_missing
+  why: 同上（企划完整性缺项码）：前提信息缺某张卡（商品 / 渠道 / 目标 / 竞品）
+- code: card_slots
+  why: 同上（企划完整性缺项码）：卡片的固定栏位没写全
+- code: competitor_baseline
+  why: 同上（企划完整性缺项码）：竞品卡缺行业常规那一条
+- code: competitor_direct
+  why: 同上（企划完整性缺项码）：直接竞品不足 2 个
+- code: competitor_indirect
+  why: 同上（企划完整性缺项码）：间接竞品不足 2 个
+- code: copies_all_avoided
+  why: 同上（企划完整性缺项码）：文案全部被标成避免
+- code: copies_count
+  why: 同上（企划完整性缺项码）：一批文案不足 20 条
+- code: copies_missing
+  why: 同上（企划完整性缺项码）：还没有价值主张文案
+- code: copies_placeholder
+  why: 同上（企划完整性缺项码）：文案里有占位语
+- code: copies_reference
+  why: 同上（企划完整性缺项码）：带 reference 的文案不足 4 条
+- code: copies_uses
+  why: 同上（企划完整性缺项码）：8 种用途有的不足 2 条
+- code: data_card_missing
+  why: 同上（企划完整性缺项码）：素材里有实测数据却没有数据洞察卡
+- code: no_persona
+  why: 同上（企划完整性缺项码）：没有用户画像
+- code: persona_slots
+  why: 同上（企划完整性缺项码）：画像的五栏没写全
+- code: section_slots
+  why: 同上（企划完整性缺项码）：构成区块的要点或文案栏没写全
+- code: sections_count
+  why: 同上（企划完整性缺项码）：构成不足 3 块
+- code: storyline
+  why: 同上（企划完整性缺项码）：构成缺诉求假设
+- code: too_many_personas
+  why: 同上（企划完整性缺项码）：画像超过 3 个
+- code: wf_copy_missing
+  why: 同上（企划完整性缺项码）：线框里没放构成确认过的文案
+- code: wf_extra
+  why: 同上（企划完整性缺项码）：线框里有构成里没有的块
+- code: wf_missing
+  why: 同上（企划完整性缺项码）：构成里的块还没画线框
+- code: zeitgeist_missing
+  why: 同上（企划完整性缺项码）：缺时代气氛（不展示，给文案与构成用）
+- code: bad_encoding
+  why: web_fetch / web_search 工具结果的出错种类（server/engine/web-tools.ts），只写进给模型看的工具结果：网页编码读不了
+- code: bad_type
+  why: 同上（联网调研工具结果）：网页不是文本类内容
+- code: crashed
+  why: 同上（联网调研工具结果）：解析网页的工作线程出错
+- code: http_error
+  why: 同上（联网调研工具结果）：网页返回了错误状态码
+- code: no_results
+  why: 同上（联网调研工具结果）：搜索没有结果
+- code: refused
+  why: 同上（联网调研工具结果）：地址指向内网或被安全规则拒绝
+- code: search_unavailable
+  why: 同上（联网调研工具结果）：搜索服务暂时用不了
+- code: timeout
+  why: 同上（联网调研工具结果）：读网页超时
+- code: too_complex
+  why: 同上（联网调研工具结果）：网页结构太复杂，解析放弃
+- code: too_deep
+  why: 同上（联网调研工具结果）：网页嵌套太深，解析放弃
+- code: too_many_redirects
+  why: 同上（联网调研工具结果）：跳转次数太多
+- code: not_html
+  why: 联网调研工具结果与导入网页的解析状态（server/engine/web-tools.ts、server/landing-pages/import.ts）：取到的不是 HTML；导入界面写「不是有效的 HTML 文件，请确认文件完整后重试」
+- code: code
+  why: 不是错误码：导入网页的内联标记对照表里 code 标签的映射（server/landing-pages/import-core.ts INLINE_KEEP），扫描器按 code 字面量误认
+- code: not_on_this_node
+  why: 按角色部署时请求落到不提供这个路由的节点（server/index.ts），负载均衡配置正确时不会出现；只回「找不到这个页面」
+- code: stale
+  why: 重新连接 Ptengine 档案时与续期撞车、重试仍冲突（server/integrations/ptengine/auth.ts），界面写「档案刚被别人更新过，请再试一次」
+- code: stale_version
+  why: 设计规范保存的乐观锁冲突（server/assets/repo.ts expectVersion），界面提示「这套设计规范在别处改过了」并给「重新载入」
+- code: lp_no_theme
+  why: 落地页源里没有主题块、套用设计规范写不进去（server/design-spec/landing.ts），编辑器按 message 提示
+- code: spec_fetch_failed
+  why: 设计规范解析取官网失败（server/design-spec/parse.ts），写进规范的失败原因，界面给「重新解析 / 手动填写 / 删除」
+- code: spec_needs_vision
+  why: 同上（设计规范解析）：品牌手册只有图片、模型不能看图
+- code: spec_no_styles
+  why: 同上（设计规范解析）：官网没解析到样式，不调模型直接失败
+- code: spec_not_html
+  why: 同上（设计规范解析）：地址返回的不是网页
+- code: spec_empty_file
+  why: 同上（设计规范新建 / 解析）：上传的品牌手册是空文件或读不出文字
+- code: no_model
+  why: 设计规范解析、落地页 AI 写 SEO / 体检、企划交接首轮正式设计时没有可用模型（server/design-spec/parse.ts 等），界面写原因并给「去配模型」
+- code: invalid_spec
+  why: 设计规范内容不合规则（名称或品牌名为空、占比合计不是 100），界面就地标出「还不能保存：…」
+- code: spec_bad_file
+  why: 新建设计规范时文件类型不对，界面写「只支持 PDF 或图片（PNG、JPG、WebP）」
+- code: spec_bad_logo
+  why: 设计规范的 Logo 不是可用的图片资产
+- code: spec_bad_url
+  why: 官网地址不合法，界面写「请输入有效的网址」
+- code: spec_empty
+  why: 新建设计规范时既没给地址也没给文件
+- code: spec_no_source
+  why: 重新解析时这套规范没有记录来源
+- code: spec_parsing
+  why: 设计规范正在解析中，保存与再次解析要等它完成（解析中只锁这一条）
+- code: image_gen_unavailable
+  why: 没有能出图的模型连接（server/engine/images-gen.ts、server/images/generate.ts），出图入口显示「还不能生成图片」与「去设置模型连接」
+- code: image_gen_rate_limited
+  why: 出图按人共享限流（10 分钟 30 次），界面按 message 显示
+- code: image_in_use
+  why: 图片还被草稿用着、不能移到回收站（server/images/library.ts），界面列出用在哪并给「整体替换…」
+- code: font_too_large
+  why: 字体文件超过 20MB，界面写「超过 20MB，不能上传」
+- code: font_invalid
+  why: 字体文件读不出来，界面写「这个字体文件读不出来（可能已损坏），换一个文件试试」
+- code: font_type
+  why: 不是 TTF / OTF / WOFF / WOFF2，界面写「只支持 TTF、OTF、WOFF、WOFF2 字体文件」
+- code: fonts_unchanged
+  why: module_edit 的字体改动没有变化（server/landing-pages/adapter.ts），工具结果写清没找到哪些字体给模型转述
+- code: ptengine_account_inactive
+  why: 导入 / 重新连接 Ptengine 档案时登录被拒（server/integrations/ptengine/auth.ts），界面写「这个 Ptengine 账号已停用或还没激活」
+- code: ptengine_account_mismatch
+  why: 重新连接用了别的 Ptengine 账号，界面写「这个档案是用 Ptengine 账号 X 连接的：请用 X 登录来重新连接」
+- code: ptengine_code_invalid
+  why: 二次验证码不对或过期，界面写「验证码不对或已过期，请看验证器里最新的 6 位数字」
+- code: ptengine_ip_blocked
+  why: Ptengine 账号限制了登录 IP，界面写明去 Ptengine 的 IP 白名单放行
+- code: ptengine_login_expired
+  why: 登录票据过期（15 分钟）或验证码错太多次，界面让重新登录
+- code: ptengine_login_failed
+  why: 邮箱或密码不对（不区分账号是否存在），界面写「邮箱或密码不对，请重新输入」
+- code: ptengine_login_rate
+  why: 登录 Ptengine 太频繁（按人与邮箱共享限流），界面写「登录 Ptengine 的次数太多了，N 秒后再试」
+- code: ptengine_only_pti
+  why: 旧版 Ptengine Insight 账号，界面写「这是 Ptengine 旧版（Ptengine Insight）账号，还不能在 Kumi 里使用」
+- code: ptengine_profile_not_visible
+  why: 重新连接时这个 Ptengine 账号已经看不到档案，界面写明先在 Ptengine 里恢复访问权限
+- code: ptengine_unavailable
+  why: Ptengine 暂时出错，界面写「Ptengine 暂时出错了，稍后再试」
+- code: ptengine_verify_required
+  why: 二次验证没完成就用登录票据，界面写「还没有完成 Ptengine 的二次验证」
+- code: ptengine_timeout
+  why: Ptengine 没有在时限内返回（server/integrations/ptengine/client.ts、proxy.ts），界面与取数结果按 message 显示
+- code: ptengine_too_large
+  why: Ptengine 返回的内容太大
+- code: ptengine_unreachable
+  why: 连不上 Ptengine，界面写「连不上 Ptengine，稍后再试」
+- code: profile_in_use
+  why: Ptengine 档案还被本体用作数据来源、不能进回收站（server/integrations/ptengine/profiles.ts），界面列出依赖
+- code: ptengine_reconnect
+  why: 档案连接凭证失效（server/integrations/ptengine/proxy.ts），代理回 409；取数层改用 integration_not_connected 引导「重新连接」（见帮助站 troubleshoot/connections）
+- code: ptengine_body_unsupported
+  why: Ptengine 代理（只收登录、不收 API Key）只转发 JSON 正文
+- code: ptengine_busy
+  why: 同一工作空间同时在查 Ptengine 的请求太多（共享在途上限）
+- code: ptengine_denied
+  why: 请求的 Ptengine 接口不在 Kumi 开放的只读白名单里
+- code: ptengine_graphql_unsupported
+  why: GraphQL 写法经 Kumi 不支持（只能是一个 query 操作，不能用块字符串、变量默认值和片段）
+- code: ptengine_rate_limited
+  why: 经 Kumi 调 Ptengine 太频繁（按工作空间与档案共享限流）
+- code: ptengine_sid_mismatch
+  why: 请求里带了不属于这个档案的站点编号，经 Kumi 只能查档案自己的数据
+- code: ptengine_profile_missing
+  why: 本体的 Ptengine 站点没导入成档案、也没有 MCP 连接（server/integrations/ptengine/source.ts），取数结果写明去导入或换站点
+- code: invalid_rev
+  why: 落地页 / 企划修订接口的修订号参数不合法（server/landing-pages/api.ts、server/plans/api.ts），只给产品界面用
+- code: code_invalid
+  why: 页面或文件夹的代码标签没通过校验（server/landing-pages/code.ts），界面就地标出「内容为空 / 放错了地方」
+- code: code_stale
+  why: 页面代码的乐观锁冲突，编辑器提示并重新载入
+- code: code_unchanged
+  why: module_edit 的页面代码改动没有变化，工具结果告诉模型
+- code: folder_code_confirm
+  why: 文件夹代码改动会影响别人已发布的页面，没带确认时回 409 并列出页面，界面弹「会改动别人已发布的页面」
+- code: folder_code_stale
+  why: 文件夹代码的乐观锁冲突，界面带回现在的列表并重新载入
+- code: redeploy_nothing
+  why: 「继续更新」时没有要重新部署的页面
+- code: copyright_required
+  why: 导入网页没勾版权确认（server/landing-pages/import.ts），界面按钮旁写「勾选版权确认后才能转换」
+- code: import_bad_url
+  why: 导入的网址不合法，界面写「填一个网页地址」
+- code: import_busy
+  why: 这次导入正在处理或正在提交
+- code: import_committed
+  why: 这次导入已经转成页面，重复提交返回同一页
+- code: import_invalid
+  why: 上传的文件不是有效的 HTML / ZIP，界面写具体原因（大小、格式）
+- code: import_missing
+  why: 找不到这次导入（可能已过期，24 小时后清掉）
+- code: import_not_ready
+  why: 导入还没解析完就提交
+- code: import_page_none
+  why: import_page 工具在不是导入来的页面上调用，只写进给模型看的工具结果
+- code: import_section_missing
+  why: import_page 工具要的区块序号不存在，只写进给模型看的工具结果
+- code: zip_unsupported
+  why: ZIP 不安全或不支持（路径穿越、加密、ZIP64、压缩比过高、条目过多），界面写「这不是有效的 ZIP 文件」或具体原因
+- code: lp_redeploy_unavailable
+  why: 工作空间关了应用发布，独立站点上的页面没法重新部署（server/landing-pages/publish.ts），代码标签对话框报失败并写原因
+- code: lp_noindex
+  why: 关闭收录的页面不做 AI 体检（server/landing-pages/seo-ai.ts），界面整块不显示
+- code: lp_seo_thin
+  why: 草稿正文不到 100 字，「AI 按页面内容写」不写并提示内容不够
+- code: revision_not_found
+  why: 撤回落地页设置改动时找不到那一笔修订（server/landing-pages/seo.ts）
+- code: undo_blocked
+  why: 之后又有改动、不能撤回这一笔（与 module_undo 同一规则）
+- code: undo_partial
+  why: 一键优化的两笔撤回中途被打断，界面如实提示已撤笔数
+- code: settings_conflict
+  why: 落地页设置并发写冲突重试仍失败（server/landing-pages/seo.ts、server/plans/handoff.ts），界面提示再试
+- code: invalid_objects
+  why: 企划 module_edit 的对象不合法（server/plans/adapter.ts），工具结果附期望形状与示例给模型
+- code: invalid_part
+  why: module_read 企划时 part 参数不认识，只写进工具结果
+- code: plan_not_publishable
+  why: 企划不发布（module_publish 对企划的兜底），工具结果告诉模型在企划里「做成页面」
+- code: plan_step_locked
+  why: 企划的上一步没满足离开条件（画像 ≥1、构成 ≥3 块），界面置灰并写原因
+- code: invalid_act
+  why: 企划接口的步骤参数不是 messaging / outline / wireframe
+- code: plan_ai_unknown
+  why: 企划一次性 AI 任务的种类不认识
+- code: candidate_missing
+  why: 要采用的企划提案已经不在了
+- code: no_ontology
+  why: 「存回本体」时工作空间还没有本体（server/plans/context.ts）
+- code: ontology_pending
+  why: 「存回本体」时本体有待处理的变更，先处理再存
+- code: plan_item_missing
+  why: 企划里要改 / 存的那一项已经不在了
+- code: candidate_pending
+  why: 线框还有待采用的提案，做成页面前先对照采用（界面弹「线框还有没采用的提案」）
+- code: handoff_page_mismatch
+  why: 「更新已做的那页」指定的页面不是这份企划做的
+- code: handoff_page_missing
+  why: 之前做的那页删了或看不到了，界面只给「再做一页」
+- code: no_credits
+  why: 积分不够，首轮正式设计没有开始，界面给「看积分」
+- code: invalid_input
+  why: 企划一次性 AI 任务的输入不合法（server/plans/oneshot.ts）
+- code: invalid_variant
+  why: 单卡 AI 修改要的版本数不是 1 或 3
+- code: plan_ai_applied
+  why: 这次 AI 结果已经用过了
+- code: plan_ai_interrupted
+  why: 企划 AI 任务中断（节点重启或超时），界面给「重试」
+- code: plan_ai_missing
+  why: 找不到这次企划 AI 任务（只给发起人看，过期会清掉）
+- code: plan_ai_not_applicable
+  why: 这种 AI 结果不能写进企划（例如查证来源）
+- code: plan_ai_rate_limited
+  why: 企划一次性 AI 任务按人共享限流
+- code: plan_item_changed
+  why: AI 改写期间那一项被人改过，结果不再应用
+- code: plan_path_not_editable
+  why: 这一栏不能直接改（不是文字字段）
+- code: candidate_hash_mismatch
+  why: 采用时候选 hash 对不上（提案已换过），界面载入最新的让用户再看一遍
+- code: candidate_items_empty
+  why: 勾选采用时一项都没勾
+- code: candidate_stale
+  why: 审阅期间这一幕被改过，提案作废，界面给「重新生成 / 丢弃」
+- code: invalid_wireframe
+  why: 线框块没通过与落地页同一套结构校验（容器最多两层、只能一个 section 等），工具结果附原因给模型
+- code: plan_too_large
+  why: 企划草稿超过大小上限
+- code: revision_missing
+  why: 「回到这一笔之前」的那笔修订已经不在了（只留最近 50 笔）

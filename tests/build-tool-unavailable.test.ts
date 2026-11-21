@@ -181,3 +181,39 @@ test("接入数据：运行中结束搭建后调 save_integration，提示说的
   assert.doesNotMatch(res, RAW, res);
   assert.match(res, /接入数据/, res);
 });
+
+test("Kumi 自带模块的工具（module_*）：没进搭建时列出开着的模块搭建、按用户要做的东西选，不替模型挑第一个；关掉的模块不列", async () => {
+  const { unavailableToolText } = await import("../server/engine/tool-unavailable.ts");
+  const all = unavailableToolText("module_create", null);
+  assert.match(all, /start_build/);
+  for (const k of ["landing_page = 落地页", "form = 表单", "plan = 企划"]) assert.ok(all.includes(k), all);
+  assert.match(all, /按用户要做的东西选/);
+  // 企划关着：不列 plan
+  const noPlan = unavailableToolText("module_edit", null, undefined, { plan: false });
+  assert.ok(!noPlan.includes("plan"), noPlan);
+  assert.ok(noPlan.includes("form = 表单") && noPlan.includes("landing_page = 落地页"), noPlan);
+  // 只开表单：就是表单搭建
+  const onlyForm = unavailableToolText("module_read", null, undefined, { plan: false, landing_page: false });
+  assert.match(onlyForm, /start_build（kind: "form"）/, onlyForm);
+  // 模块全关：不引去任何搭建
+  assert.match(unavailableToolText("module_read", null, undefined, { plan: false, landing_page: false, form: false }), /不要编造/);
+  // 别的跨搭建工具照旧指向它本来属于的那种
+  assert.match(unavailableToolText("save_integration", null), /start_build（kind: "integration"）/);
+
+  // 运行里：日常问答调 module_create，结果里列着各模块，模型按用户要做的（表单）进 form
+  const turns: ScriptInput[] = [];
+  model.setScript("kumi-unavail", (i) => {
+    if (!kumiTurn(i)) return { text: "标题" };
+    turns.push(i);
+    const done = i.toolResults.map((r) => r.id);
+    if (!done.includes("m1")) return { calls: [{ id: "m1", name: "module_create", args: { module: "form", name: "满意度问卷" } }] };
+    if (!done.includes("s1")) return { calls: [{ id: "s1", name: "start_build", args: { kind: "form", name: "满意度问卷" } }] };
+    return { text: "已进入表单搭建。" };
+  });
+  const sid = (await app.request("/sessions", "POST", {})).body.id as string;
+  await send(sid, "做个满意度问卷");
+  const res = turns[1].toolResults.find((x) => x.id === "m1")!.content;
+  assert.doesNotMatch(res, RAW, res);
+  assert.ok(res.includes("form = 表单") && res.includes("landing_page = 落地页"), res);
+  assert.ok(turns[2].tools.includes("module_create"), "进入表单搭建后同一次运行就有：" + turns[2].tools.join(","));
+});

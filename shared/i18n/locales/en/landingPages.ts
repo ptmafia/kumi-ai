@@ -75,7 +75,8 @@ const dict: Record<string, string> = {
   "组件的脚本不能加载外部脚本": "The component's script can't load external scripts",
   "组件要有名字": "The component needs a name",
   "内置组件不能修改": "Built-in components can't be changed",
-  "只支持 PNG、JPEG、GIF、WebP 图片": "Only PNG, JPEG, GIF, and WebP images are supported",
+  "只支持 PNG、JPEG、GIF、WebP、AVIF 图片": "Only PNG, JPEG, GIF, WebP, and AVIF images are supported",
+  "查看者不能上传图片": "Viewers can't upload images",
   "平台已关闭应用发布，暂时没法下线发布在外的落地页，请联系平台管理员": "App publishing is turned off on the platform, so the externally published landing page can't be taken down right now. Contact your platform administrator.",
 };
 export default dict;

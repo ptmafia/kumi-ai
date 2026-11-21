@@ -237,8 +237,24 @@ export type RunEventEffect =
   /** 编辑层改了一份表单 / 落地页（module_edit / module_undo，module_edited）：打开着的编辑器应用同一笔改动（src/features/modules） */
   | { type: "moduleEdited"; event: ModuleEditedEvent };
 
-/** module_edited 的载荷（server/modules/tools.ts）：落地页带 ops、表单带 form（整份新草稿） */
-export type ModuleEditedEvent = { assetId: string; module: "form" | "landing_page"; rev: number; baseRev: number; label: string; ops?: unknown[]; form?: unknown };
+/** module_edited 的载荷（server/modules/tools.ts）：落地页带 ops、表单带 form（整份新草稿）；企划带 draft（定稿变了）或 candidate（交了一份待采用候选，定稿没变） */
+export type ModuleEditedEvent = {
+  assetId: string;
+  module: "form" | "landing_page" | "plan";
+  rev: number;
+  baseRev: number;
+  label: string;
+  ops?: unknown[];
+  form?: unknown;
+  /** 落地页只改了 SEO 与分享设置或代码标签（草稿没变，只是修订号 +1） */
+  settingsOnly?: boolean;
+  /** 落地页改的是代码标签（编辑器「代码」分区重新读） */
+  code?: boolean;
+  draft?: unknown;
+  candidate?: { act: string; hash: string };
+  /** 企划「做成页面」建出 / 更新了这份落地页（module_handoff）：会话所在的界面跳进它的编辑器，和其它建页入口一致 */
+  handoff?: { planAssetId: string; kind?: "created" | "updated" | "same" | "kickoff"; created: boolean; changed?: boolean; revision?: number | null };
+};
 
 /**
  * 一条事件要触发的副作用（toast / refresh / 运行结束后重新拉取），纯函数。

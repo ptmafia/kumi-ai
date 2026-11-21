@@ -42,7 +42,7 @@ export type LibraryItem = {
 export type Exposure = "public" | "members" | "link" | "folder" | "private";
 
 export type LibraryScope = "all" | "mine" | "shared" | "trash";
-export type LibraryKindFilter = "all" | "page" | "file" | "app" | "message" | "table" | "conversation" | "agent" | "skill" | "mcp" | "integration" | "memory" | "template" | "evalset" | "review" | "ontology" | "automation" | "ui_config" | "form" | "landing_page" | "lp_component";
+export type LibraryKindFilter = "all" | "page" | "file" | "app" | "message" | "table" | "conversation" | "agent" | "skill" | "mcp" | "integration" | "memory" | "template" | "evalset" | "review" | "ontology" | "automation" | "ui_config" | "form" | "landing_page" | "lp_component" | "plan" | "design_spec" | "ptengine_profile";
 
 /**
  * 资产库里出现的类型（spec 2026-10-07-asset-governance-design.md §9.2）：外部服务（MCP）、系统集成、记忆也列出来，能按类型筛选，
@@ -50,7 +50,7 @@ export type LibraryKindFilter = "all" | "page" | "file" | "app" | "message" | "t
  * 不列（一致性审查附录 A-1 / A-10 / A-24，服务端 GET /assets 的 hideSystem）：Kumi 系统 Agent（在「Kumi 助手」里配置）、
  * 工具（并进技能，在技能里管）、内置技能。
  */
-export const LIBRARY_KINDS: AssetKind[] = ["folder", "page", "file", "app", "message", "table", "conversation", "agent", "skill", "mcp", "integration", "memory", "template", "evalset", "review", "ontology", "automation", "ui_config", "landing_page", "lp_component", "form"];
+export const LIBRARY_KINDS: AssetKind[] = ["folder", "page", "file", "app", "message", "table", "conversation", "agent", "skill", "mcp", "integration", "memory", "template", "evalset", "review", "ontology", "automation", "ui_config", "plan", "landing_page", "lp_component", "form", "design_spec", "ptengine_profile"];
 
 export const KIND_LABEL: Record<AssetKind, string> = {
   folder: t("目录"),
@@ -76,6 +76,9 @@ export const KIND_LABEL: Record<AssetKind, string> = {
   form: t("kind::表单"),
   landing_page: t("kind::落地页"),
   lp_component: t("kind::组件"),
+  plan: t("kind::企划"),
+  design_spec: t("kind::设计规范"),
+  ptengine_profile: t("kind::档案"),
 };
 
 export const SCOPE_OPTIONS: { value: LibraryScope; label: string }[] = [
@@ -87,7 +90,7 @@ export const SCOPE_OPTIONS: { value: LibraryScope; label: string }[] = [
 
 export const KIND_OPTIONS: { value: LibraryKindFilter; label: string }[] = [
   { value: "all", label: t("所有类型") },
-  ...(["page", "file", "app", "template", "evalset", "review", "message", "table", "conversation", "agent", "skill", "mcp", "integration", "memory", "ontology", "automation", "ui_config", "landing_page", "lp_component", "form"] as const).map((k) => ({ value: k, label: KIND_LABEL[k] })),
+  ...(["page", "file", "app", "template", "evalset", "review", "message", "table", "conversation", "agent", "skill", "mcp", "integration", "memory", "ontology", "automation", "ui_config", "plan", "landing_page", "lp_component", "form", "design_spec", "ptengine_profile"] as const).map((k) => ({ value: k, label: KIND_LABEL[k] })),
 ];
 
 /**
@@ -140,15 +143,17 @@ export const SCOPE_TITLE: Record<LibraryScope, string> = { all: t("资产库"), 
 /** 回收站里可以恢复、可以放进目录的类型（与服务端 TRASHABLE / FOLDERABLE 一致）；其余类型删除即彻底删除 */
 /**
  * 直接移到回收站、不弹确认（只给撤销提示）：能恢复的单个资产。目录会连同里面的内容一起移走，仍要确认；
- * 本体（公共本体、场景）进回收站时对象和关系立即进入删除、绑定它的 Agent 不再能用它，也要确认；
+ * 本体（公共本体、场景）进回收站时对象和关系立即进入删除、绑定它的 Agent 不再能用它，也要确认；落地页进回收站即下线（对外的页面打不开），也要确认；
  * 已在回收站里的再删就是彻底删除，也要确认（docs/superpowers/reviews/2026-10-07-confirmations.md）。
  */
-export const trashWithoutConfirm = (item: { kind: AssetKind; deletedAt?: number | null }) => TRASHABLE.includes(item.kind) && !item.deletedAt && item.kind !== "folder" && item.kind !== "ontology";
+export const trashWithoutConfirm = (item: { kind: AssetKind; deletedAt?: number | null }) =>
+  TRASHABLE.includes(item.kind) && !item.deletedAt && item.kind !== "folder" && item.kind !== "ontology" && item.kind !== "landing_page";
 
 /** 可以放进目录的类型（与服务端 FOLDERABLE 一致，docs/superpowers/specs/2026-10-07-folder-permissions-design.md §2） */
-export const FOLDERABLE: AssetKind[] = ["folder", "page", "file", "message", "conversation", "app", "template", "evalset", "agent", "skill", "tool", "mcp", "integration"];
+export const FOLDERABLE: AssetKind[] = ["folder", "page", "file", "message", "conversation", "app", "template", "evalset", "agent", "skill", "tool", "mcp", "integration", "form", "landing_page", "lp_component", "plan", "design_spec", "ptengine_profile"];
 
-export const TRASHABLE: AssetKind[] = ["folder", "page", "file", "message", "conversation", "ontology"];
+/** 与服务端 TRASHABLE 一致（server/assets/api.ts）：Kumi 自带模块的资产、组件、设计规范也进回收站 */
+export const TRASHABLE: AssetKind[] = ["folder", "page", "file", "message", "conversation", "ontology", "form", "landing_page", "lp_component", "plan", "design_spec", "ptengine_profile"];
 
 /**
  * 列表请求：浏览目录时按 parentId 列一层；搜索、「我的 / 共享给我 / 回收站」看全部（不分目录）。
@@ -165,6 +170,8 @@ export const LIBRARY_SORTS: { value: LibrarySort; label: string }[] = [
 export function listPath(o: { folderId?: string; scope: LibraryScope; kind: LibraryKindFilter; q: string; cursor?: string | null; sort?: LibrarySort }): string {
   const p = new URLSearchParams();
   p.set("kind", o.kind === "all" ? (hidesConversations(o) ? LIBRARY_KINDS.filter((k) => k !== "conversation") : LIBRARY_KINDS).join(",") : o.kind);
+  // 「所有类型」不列自动入库的图片（在「图片」视图里看）；单选「文件」时照常列
+  if (o.kind === "all") p.set("hideAuto", "1");
   if (o.scope !== "all") p.set("scope", o.scope);
   if (o.q.trim()) p.set("q", o.q.trim());
   else if (o.scope === "all" && o.folderId) p.set("parentId", o.folderId);
@@ -268,7 +275,21 @@ export const openRoute = (item: Pick<LibraryItem, "id" | "kind">): Route => asse
 export function itemMeta(item: LibraryItem): string {
   const s = item.summary ?? {};
   const extra =
-    item.kind === "file" ? s.fileName || "" : item.kind === "table" ? (Number(s.rows) === 1 ? t("1 行") : t("{n} 行", { n: Number(s.rows) || 0 })) : item.kind === "app" && s.unpublishedAt ? t("已停用") : "";
+    item.kind === "file"
+      ? s.fileName || ""
+      : item.kind === "table"
+        ? Number(s.rows) === 1
+          ? t("1 行")
+          : t("{n} 行", { n: Number(s.rows) || 0 })
+        : item.kind === "app" && s.unpublishedAt
+          ? t("已停用")
+          : // 文件夹上有代码标签（server/landing-pages/code.ts，summary.code.n）：里面的落地页都会带上
+            item.kind === "folder" && Number(s.code?.n) > 0
+            ? t("{n} 个代码标签", { n: Number(s.code.n) })
+            : // Ptengine 档案：主域名（没有时写 sid）；连接失效时写明
+              item.kind === "ptengine_profile"
+              ? [String(s.domain || s.sid || ""), s.status === "reconnect" ? t("需要重新连接") : ""].filter(Boolean).join(" · ")
+              : "";
   return [KIND_LABEL[item.kind] ?? item.kind, extra].filter(Boolean).join(" · ");
 }
 
@@ -333,7 +354,9 @@ export function deleteCopy(item: Pick<LibraryItem, "kind" | "name" | "deletedAt"
           ? t("目录里的内容一起移到回收站。30 天内可以在回收站恢复，之后自动彻底删除。")
           : item.kind === "ontology"
             ? t("它的对象和关系一起删除，绑定它的 Agent 不再能用它。30 天内可以在回收站恢复，之后自动彻底删除。")
-            : t("30 天内可以在回收站恢复，之后自动彻底删除。"),
+            : item.kind === "landing_page"
+              ? t("已发布的页面会立刻下线，访问者打不开。30 天内可以在回收站恢复（恢复后是未发布状态，要再发布一次），之后自动彻底删除。")
+              : t("30 天内可以在回收站恢复，之后自动彻底删除。"),
       confirmLabel: t("移到回收站"),
     };
   return { title: t("删除？"), description: item.kind === "app" ? t("已发布的应用会先停用，删除后无法恢复。") : t("删除后无法恢复。"), confirmLabel: t("删除") };

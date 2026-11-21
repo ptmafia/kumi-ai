@@ -212,7 +212,7 @@ test("返回格式：围栏转义；64 KB 截断带提示", async () => {
 });
 
 test("限流：超限返回工具错误（不是 HTTP 429）", async () => {
-  _resetMcpLimitsForTests();
+  await _resetMcpLimitsForTests();
   process.env.KUMI_MCP_DATA_RPM = "2";
   try {
     for (let i = 0; i < 2; i++) assert.notEqual((await call(full.access_token, "search", { query: "a" })).result.isError, true);
@@ -222,7 +222,7 @@ test("限流：超限返回工具错误（不是 HTTP 429）", async () => {
     assert.match(textOf(r.json.result), /每分钟最多/);
   } finally {
     delete process.env.KUMI_MCP_DATA_RPM;
-    _resetMcpLimitsForTests();
+    await _resetMcpLimitsForTests();
   }
   // 每次调用都记审计
   const a = await findRows("audit", { workspaceId: ws, action: "mcp.tool.call" });

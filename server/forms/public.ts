@@ -10,17 +10,19 @@
  * - 只靠不可猜的 10 位公开码定位表单（先过 PUBLIC_CODE_RE：没发布过的表单库里存的是占位码）；只读已发布版本，只写这份表单的答卷。
  * - 来源：浏览器请求（带 Origin）要是 Kumi 自己的页面、或在表单的来源白名单里（白名单为空 = 任何网站都行，回 `*`）；
  *   CORS 回显只给放行的来源，永不 Allow-Credentials。没有 Origin 的是接口调用，要 x-submit-key（只存哈希）。
- * - 限流：按 IP + 表单（进程内存，ExpiringMap）；正文 ≤ 256KB；答案按定义清洗、超长报错、不在跳转路径上的丢弃。
+ * - 限流：按 IP + 表单（跨节点共享的数据库计数，server/cluster/ratelimit.ts）；正文 ≤ 256KB；答案按定义清洗、超长报错、不在跳转路径上的丢弃。
  * - 分步提交：同一个答卷 id 覆盖更新（只更新未完成的）；完成后再交同一个 id 回 already_submitted（客户端按成功处理）。
  * - 完整答卷进本体（server/forms/ontology.ts）：失败只记日志，答卷照样保存。
  */
 import { randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isUniqueViolation, repo } from "../db/data-source.ts";
-import { Assets, FormResponses, Forms, type FormRow } from "../db/entities.ts";
-import { ApiError, fail, now, transaction } from "../store";
+import { Assets, FormResponses, Forms, ModuleMedia, type FormRow } from "../db/entities.ts";
+import { readStoredBytes } from "../engine/assets.ts";
+import { IMAGE_EXT, IMAGE_FILE_RE, imageRefsIn, rewriteImagesForPublish } from "../../shared/images.ts";
+import { ApiError, fail, now, transaction, type Context } from "../store";
 import { clientIp } from "../auth.ts";
-import { ExpiringMap } from "../rate-window.ts";
+import { rateLimit, _resetRateLimitsForTests } from "../cluster/ratelimit.ts";
 import { publicBaseUrl } from "../oauth.ts";
 import { requestLocale } from "../locale.ts";
 import { pageThemeCss } from "../page-tokens.ts";
@@ -29,7 +31,7 @@ import { allQuestions, detailKey, dirOf, fieldNames, hasOptions, isEmptyAnswer, 
 import { answerFieldsOf, resolveAnswers } from "../../shared/forms/lint.ts";
 import type { Channel, ClosedReason, SubmitBody } from "../../shared/forms/api.ts";
 import { EMBED_JS, STANDALONE_JS } from "./runtime.generated.ts";
-import { completesOf, draftOf, effectiveStatus, hashSubmitKey, isPublicCode, PREVIEW_TOKEN_RE, publishedDef, settingsOf } from "./service.ts";
+import { completesOf, draftOf, effectiveStatus, hashSubmitKey, isPublicCode, PREVIEW_TOKEN_RE, publishedDef, settingsOf, withDraft } from "./service.ts";
 
 // ── 读表单 ─────────────────────────────────────────────────────────────
 
@@ -72,7 +74,8 @@ function pageCsp(nonce: string, frameAncestors: string | null): string {
     "default-src 'none'",
     `script-src 'self' 'nonce-${nonce}'`,
     "style-src 'self' 'unsafe-inline'",
-    "img-src https: data:",
+    // 'self'：资产库里的图片经 /f/<公开码>/img/… 同源发出（imagesForVisitors）
+    "img-src 'self' https: data:",
     "connect-src 'self'",
     ...(frameAncestors ? [`frame-ancestors ${frameAncestors}`] : []),
   ].join("; ");
@@ -136,6 +139,15 @@ export function publicDef(def: FormDef): FormDef {
 }
 
 /**
+ * 资产库里的图片（/api/files/<图片>/<sha>.<ext>，要登录才能读）改写成匿名访客能读的同源地址 `<base><sha>.<ext>`：
+ * 填写页 /f/<公开码>/img/、预览页 /f/p/<预览码>/img/（handleFormImage 按表单认图：只出这份定义里写着、且登记在这份表单名下的图）
+ */
+export function imagesForVisitors(def: FormDef, base: string): FormDef {
+  const json = JSON.stringify(def);
+  return json.includes("/api/files/") ? (JSON.parse(rewriteImagesForPublish(json, base)) as FormDef) : def;
+}
+
+/**
  * 页面外壳（<title>、<html lang dir>）用哪种语言：链接带 ?lang= 且表单启用了那种语言时跟它走（正文由 runtime 按同一个参数挑语言），
  * 否则用表单的默认语言。照 survey-form shellLocale：日本填写者打开 ?lang=ja-JP 时标签页标题和读屏语言也是日文。
  */
@@ -154,7 +166,7 @@ export async function handleFillPage(req: IncomingMessage, res: ServerResponse, 
   if (!loaded) return notice(req, res, 404, msg("找不到这份表单"), msg("链接可能已失效，或者表单还没有发布。"));
   const { def, version, closed } = loaded;
   const nonce = randomBytes(16).toString("base64");
-  const config = { code, apiBase: `/api/public/forms/${code}`, version, def: publicDef(def), closed };
+  const config = { code, apiBase: `/api/public/forms/${code}`, version, def: imagesForVisitors(publicDef(def), `/f/${code}/img/`), closed };
   const shell = shellLocale(req.url, def);
   sendPage(res, 200, { title: tx(def.title, shell, def.defaultLocale) || "Form", lang: shell, body: runtimeBody(config, nonce), csp: pageCsp(nonce, null), framable: true });
 }
@@ -173,12 +185,45 @@ const PREVIEW_NOTICE: Record<string, string> = {
 export async function handlePreviewPage(req: IncomingMessage, res: ServerResponse, token: string): Promise<void> {
   const row = PREVIEW_TOKEN_RE.test(token) ? await repo(Forms).findOneBy({ previewToken: token }) : null;
   if (!row || !(await assetAlive(row.id))) return notice(req, res, 404, msg("预览链接已失效"), msg("链接可能已被重置，或者表单已被删除。"));
-  const def = draftOf(row);
+  const def = draftOf(await withDraft(row));
   const nonce = randomBytes(16).toString("base64");
   // 预览：不给提交地址（runtime 预览模式不发任何请求），只许 Kumi 自己嵌入
-  const config = { code: "preview", apiBase: "", version: 0, def: publicDef(def), closed: null, mode: "preview" };
+  const config = { code: "preview", apiBase: "", version: 0, def: imagesForVisitors(publicDef(def), `/f/p/${token}/img/`), closed: null, mode: "preview" };
   const banner = `<div role="status" class="kumi-preview">${escapeHtml(PREVIEW_NOTICE[def.defaultLocale] ?? PREVIEW_NOTICE["en-US"]!)}</div>\n`;
   sendPage(res, 200, { title: formTitle(def), lang: def.defaultLocale, body: runtimeBody(config, nonce, banner), csp: pageCsp(nonce, "'self'"), framable: false, kumiStyle: true });
+}
+
+/**
+ * GET /f/:code/img/<sha>.<ext>（已发布版本）、/f/p/:token/img/<sha>.<ext>（预览：最新草稿）：表单里用到的资产库图片。
+ * 只出这份定义里写着的、登记在这份表单名下（module_media）的图；扩展名要和存下的类型一致。图片资产后来进了回收站或被彻底删除不影响已发布的填写页。
+ */
+export async function handleFormImage(req: IncomingMessage, res: ServerResponse, by: { code: string } | { token: string }, file: string): Promise<void> {
+  const m = IMAGE_FILE_RE.exec(file);
+  let row: FormRow | null = null;
+  let def: FormDef | null = null;
+  if (m && "code" in by) {
+    const loaded = await loadPublished(by.code);
+    if (loaded) ({ row, def } = loaded);
+  } else if (m && "token" in by && PREVIEW_TOKEN_RE.test(by.token)) {
+    row = await repo(Forms).findOneBy({ previewToken: by.token });
+    if (row && (await assetAlive(row.id))) def = draftOf(await withDraft(row));
+  }
+  const sha = m?.[1];
+  const listed = !!def && imageRefsIn(JSON.stringify(def)).some((r) => r.sha === sha && r.ext === m![2]);
+  const media = listed ? await repo(ModuleMedia).findOne({ where: { workspaceId: row!.workspaceId, ownerAssetId: row!.id, sha256: sha! } }) : null;
+  const bytes = media && IMAGE_EXT[media.mime] === m![2] ? await readStoredBytes({ workspaceId: row!.workspaceId } as Context, media.sha256).catch(() => null) : null;
+  if (!bytes) return handleNotFoundPage(req, res);
+  res.removeHeader("X-Frame-Options");
+  res.writeHead(200, {
+    "Content-Type": media!.mime,
+    "Content-Length": String(bytes.byteLength),
+    "Cache-Control": "public, max-age=31536000, immutable",
+    "X-Content-Type-Options": "nosniff",
+    "X-Robots-Tag": "noindex",
+    "Cross-Origin-Resource-Policy": "cross-origin",
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+  });
+  res.end(req.method === "HEAD" ? undefined : bytes);
 }
 
 export function handleEmbedJs(_req: IncomingMessage, res: ServerResponse): void {
@@ -271,18 +316,9 @@ function sendError(req: IncomingMessage, res: ServerResponse, e: unknown, cors: 
  * 每个请求过一个宽松的「每 IP 每分钟请求数」。阈值照 survey-form。
  */
 const LIMITS = { requestsPerIpMinute: 600, submitsPerIpMinute: 60, submitsPerFormMinute: 1200, partialsPerIpDay: 500 } as const;
-const windows = new ExpiringMap<{ n: number; until: number }>((v) => v.until);
-
-function hit(key: string, windowMs: number, limit: number): boolean {
-  const t = Date.now();
-  const w = windows.get(key);
-  if (!w) {
-    windows.set(key, { n: 1, until: t + windowMs });
-    return true;
-  }
-  if (w.n >= limit) return false;
-  w.n++;
-  return true;
+// 计数在数据库里（server/cluster/ratelimit.ts）：多个节点合计受同一个上限约束
+async function hit(key: string, windowMs: number, limit: number): Promise<boolean> {
+  return (await rateLimit(`form:${key}`, limit, windowMs)).ok;
 }
 
 const rateLimited = (): never => {
@@ -291,8 +327,8 @@ const rateLimited = (): never => {
 };
 
 /** 测试用：清空限流计数 */
-export function resetFormRateLimits(): void {
-  windows.clear();
+export async function resetFormRateLimits(): Promise<void> {
+  await _resetRateLimitsForTests("form:");
 }
 
 // ── 提交 ───────────────────────────────────────────────────────────────
@@ -402,7 +438,7 @@ const closedError = (r: ClosedReason): never => {
 type Stored = { id: string; complete: boolean; answers: Answers; locale: string; meta: Record<string, string> };
 
 /** 校验并入库一份答卷；返回答卷 id。语义照 survey-form processSubmission：路径以服务端按跳转规则推算的为准 */
-async function storeSubmission(req: Pick<IncomingMessage, "headers">, loaded: Loaded, body: Partial<SubmitBody>, browser: boolean, limit: (isNew: boolean, complete: boolean) => void, dryRun = false): Promise<Stored> {
+async function storeSubmission(req: Pick<IncomingMessage, "headers">, loaded: Loaded, body: Partial<SubmitBody>, browser: boolean, limit: (isNew: boolean, complete: boolean) => void | Promise<void>, dryRun = false): Promise<Stored> {
   const { row, def } = loaded;
   if (body.complete !== undefined && typeof body.complete !== "boolean") fail(400, "请求体必须是 JSON 对象", undefined, { code: "invalid_body" });
   const complete = body.complete !== false;
@@ -455,7 +491,7 @@ async function storeSubmission(req: Pick<IncomingMessage, "headers">, loaded: Lo
     device: deviceOf(req.headers["user-agent"]),
   };
 
-  limit(!existing, complete);
+  await limit(!existing, complete);
   const max = def.settings.maxResponses;
   // 测试答卷（发布面「发送测试答卷」）：走完同样的校验与收满检查，不入库
   if (dryRun) {
@@ -553,7 +589,7 @@ export async function handleSubmit(req: IncomingMessage, res: ServerResponse, co
     // 每 IP 每分钟请求数按「IP + 表单码」先挡，再查库（不然被刷时每个请求都要查表单、算收满）；预检单独计数。
     // 这时还不知道表单允许哪些来源：429 回显 Origin，浏览器读得到「太频繁」（回应里没有表单的任何信息）
     const ip = clientIp(req);
-    if (!hit(`${req.method === "OPTIONS" ? "pre" : "req"}:${code}:${ip}`, 60_000, LIMITS.requestsPerIpMinute)) {
+    if (!(await hit(`${req.method === "OPTIONS" ? "pre" : "req"}:${code}:${ip}`, 60_000, LIMITS.requestsPerIpMinute))) {
       const origin = typeof req.headers.origin === "string" ? req.headers.origin : "";
       if (origin) cors = { "Access-Control-Allow-Origin": origin, Vary: "Origin" };
       rateLimited();
@@ -575,10 +611,10 @@ export async function handleSubmit(req: IncomingMessage, res: ServerResponse, co
     const formId = loaded!.row.id;
     const body = await readBody(req);
     if (!body || typeof body !== "object" || Array.isArray(body)) fail(400, "请求体必须是 JSON 对象", undefined, { code: "invalid_body" });
-    const r = await storeSubmission(req, loaded!, body as Partial<SubmitBody>, o.browser, (isNew, complete) => {
+    const r = await storeSubmission(req, loaded!, body as Partial<SubmitBody>, o.browser, async (isNew, complete) => {
       if (!isNew && !complete) return;
-      if (!hit(`sub:${formId}:${ip}`, 60_000, LIMITS.submitsPerIpMinute) || !hit(`subform:${formId}`, 60_000, LIMITS.submitsPerFormMinute)) rateLimited();
-      if (isNew && !complete && !hit(`partial:${formId}:${ip}`, 86_400_000, LIMITS.partialsPerIpDay)) rateLimited();
+      if (!(await hit(`sub:${formId}:${ip}`, 60_000, LIMITS.submitsPerIpMinute)) || !(await hit(`subform:${formId}`, 60_000, LIMITS.submitsPerFormMinute))) rateLimited();
+      if (isNew && !complete && !(await hit(`partial:${formId}:${ip}`, 86_400_000, LIMITS.partialsPerIpDay))) rateLimited();
     });
     if (r.complete) {
       await toOntology(loaded!.row.workspaceId, r.id);

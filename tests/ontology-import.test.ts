@@ -433,6 +433,8 @@ test("个人信息：成员发起 → 等待同意、通知所有者；所有者
 
   const file2 = await csv("达人3.csv", "账号,昵称,LINE 账号\n790,小绿,lv_line\n", editor);
   const r2 = await doImport({ file: file2, type: "influencer" }, editor);
+  // 首页附件本身也引用这份字节（会话附件在对象存储里，表 session_uploads）：先删掉附件，拒绝后这份字节才没人引用
+  assert.equal((await fetch(app.base + `/api/uploads/${file2.id}`, { method: "DELETE", headers: { cookie: editor.cookie, "x-workspace-id": ws, origin: app.base } })).status, 200);
   const rj = await app.request(`/ontology/imports/${r2.body.run.id}/reject`, "POST", {});
   assert.equal(rj.body.status, "rejected");
   assert.equal((await objects("influencer")).some((x) => x.handle === "790"), false);

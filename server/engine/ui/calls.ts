@@ -52,7 +52,7 @@ export async function uiToolCall(ctx: Context, raw: unknown, signal?: AbortSigna
     const s = await ownSession(ctx, b.sessionId, "edit");
     if (!(await appsWithToolsFor(ctx, s.agentId)).some((x) => x.app.ref === ref)) fail(403, "这个会话的 Agent 已经不能用这个应用的工具");
   }
-  takeRate(`${ref}\0${ctx.workspaceId}\0${ctx.userId}`);
+  await takeRate(`${ref}\0${ctx.workspaceId}\0${ctx.userId}`);
   const args = (b.params.arguments ?? {}) as Record<string, unknown>;
   try {
     validateToolArguments({ name: tool!.name, description: "", parameters: Type.Unsafe(tool!.parameters as any) } as any, { type: "toolCall", id: "ui", name: tool!.name, arguments: args } as any);

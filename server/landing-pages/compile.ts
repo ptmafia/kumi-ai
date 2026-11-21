@@ -4,22 +4,28 @@
  *
  * - compileSource：源 → 单文件成品（document，图片仍是 Kumi 同源地址，不含信标）+ core 的校验条目。版本表 compiled 存的就是它。
  *   引用的组件（components.ts）按调用者可见、现在的内容展开进成品；缺的组件、没发布的 Kumi 表单阻止发布。compileFor = 按 ctx 取好组件再编译。
- * - finalizeHtml：成品 → 对外的 index.html（图片改成相对路径 img/<sha>.<ext>，</head> 前注入数据信标）。只在发布产物里，不进源。
+ * - finalizeHtml：成品 → 对外的 index.html（缺 alt 的图片用图片资产的替代文字补上、图片改成相对路径 img/<sha>.<ext>，</head> 前注入数据信标）。只在发布产物里，不进源。
  * - pageIssues：Kumi 自己的检查——源里引用的图片在媒体库里找不到（阻止发布）、外链图片没能存进 Kumi（提醒）。
- * - compilePage：以上合起来，外加 files（/index.html 与 /img/*），边缘发布、Kumi 托管、ZIP 都用它。
+ * - compilePage：以上合起来，外加 files（/index.html 与 /img/*），边缘发布、Kumi 托管、ZIP 都用它。给了 code（代码标签，code.ts）就注入，预览不给。
  * 阻止项 = core 的 PUBLISH_BLOCKING_RULES（逐条 blocking）+ MEDIA_MISSING + COMPILE_FAILED。
  */
+import { getBlobText } from "../blobs/store.ts";
 import { COMPILER_VERSION, compile as twCompile, themeOf } from "@ptengine/lp-editor-core";
 import { repo } from "../db/data-source.ts";
-import { LandingPages, ModuleMedia } from "../db/entities.ts";
+import { LandingPages, LandingPageVersions, ModuleRevisions } from "../db/entities.ts";
 import { readStoredBytes } from "../engine/assets.ts";
 import { publicBaseUrl } from "../oauth.ts";
 import type { Context } from "../store";
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
-import { mediaRefsIn, rewriteMediaForPublish } from "../../shared/landing-pages/source.ts";
+import { fillImageAlts, imageRefsIn, rewriteImagesForPublish } from "../../shared/images.ts";
+import { altsOf, referencedShas, syncReferences } from "../images/service.ts";
 import type { LandingPageCheck, LandingPageIssue } from "../../shared/landing-pages/api.ts";
 import { core, requireGolden } from "./core.ts";
 import { componentDeps, componentIssues, prepareForms, type ComponentDeps } from "./components.ts";
+import { ICON_FILES, injectSeo, type IconFiles } from "./seo.ts";
+import type { SeoSnapshot } from "../../shared/landing-pages/seo.ts";
+import { fontFileRefsIn, rewriteFontsForPublish, type PublishedFont } from "../../shared/fonts/files.ts";
+import { injectCode, type CodeParts } from "../../shared/landing-pages/code.ts";
 
 export { COMPILER_VERSION };
 
@@ -57,24 +63,63 @@ export async function compileSource(source: string, deps: ComponentDeps): Promis
   }
 }
 
-/** 按 ctx 的可见性取好引用的组件，再编译 */
+/**
+ * 按 ctx 的可见性取好引用的组件，再编译。编译吃 CPU（jsdom + 样式编译）：本节点有 worker 角色（默认 all）时就地编译，
+ * 否则交给 worker 节点（server/cluster/heavy.ts，入参是源与取好的组件，结果与就地编译相同）。
+ */
 export async function compileFor(ctx: Context, source: string): Promise<CompiledSource> {
-  return compileSource(source, await componentDeps(ctx, source));
+  const deps = await componentDeps(ctx, source);
+  const { heavyHere, runHeavy } = await import("../cluster/heavy.ts");
+  if (heavyHere()) return compileSource(source, deps);
+  return runHeavy<CompiledSource>("lp_compile", ctx.workspaceId, { source, deps: { catalog: deps.catalog, missing: deps.missing, forms: [...deps.forms] } } satisfies CompileWire);
 }
 
-/** 这份页面在媒体库里有的图片 sha */
-export async function mediaShasOf(workspaceId: string, pageId: string): Promise<Set<string>> {
-  const rows = await repo(ModuleMedia).find({ where: { workspaceId, ownerAssetId: pageId }, select: { id: true, sha256: true } });
-  return new Set(rows.map((r) => r.sha256));
+type CompileWire = { source: string; deps: { catalog: ComponentDeps["catalog"]; missing: string[]; forms: [string, string | null][] } };
+
+/** worker 节点上的编译（server/cluster/heavy.ts 的 lp_compile） */
+export async function compileWire(i: CompileWire): Promise<CompiledSource> {
+  return compileSource(i.source, { catalog: i.deps.catalog, missing: i.deps.missing, forms: new Map(i.deps.forms) });
+}
+
+/** 这份页面登记引用的图片 sha（module_media） */
+export const mediaShasOf = (workspaceId: string, pageId: string): Promise<Set<string>> => referencedShas(workspaceId, pageId);
+
+/** 这份页面各版本与修订快照里用到的图片 sha（重算引用时不删：托管、回滚、下载 ZIP、撤销 / 恢复要用） */
+export async function versionImageShas(workspaceId: string, pageId: string): Promise<Set<string>> {
+  const rows = await repo(LandingPageVersions).find({ where: { workspaceId, pageId }, select: { pageId: true, version: true, sourceSha: true, settingsSha: true } });
+  const revs = await repo(ModuleRevisions).find({ where: { workspaceId, assetId: pageId }, select: { assetId: true, rev: true, snapshotSha: true } });
+  // 内容在对象存储里：同一份内容只读一次（按 sha 去重，读有进程内缓存）。读失败直接抛：syncReferences 接住后这次只登记新引用、
+  // 不删旧引用（少算了要保留的图会删掉引用、线上页图片 404）
+  // 各版本 SEO 快照里的网站图标、分享图也算（托管与回滚要用）
+  const shas = [...new Set([...rows.map((r) => r.sourceSha), ...rows.map((r) => r.settingsSha ?? ""), ...revs.map((r) => r.snapshotSha)].filter(Boolean))];
+  const texts = await Promise.all(shas.map((sha) => getBlobText(workspaceId, sha)));
+  // 字体文件（同一套 file 资产与引用）也算
+  return new Set(texts.flatMap((t) => [...imageRefsIn(t).map((x) => x.sha), ...fontFileRefsIn(t).map((x) => x.sha)]));
+}
+
+/**
+ * 按源重算这份页面引用的图片（保存草稿、AI 改动、恢复、存版本、改 SEO 与分享设置时）：源里的图，加上设置里的网站图标、分享图与默认网站图标（设计规范 Logo）
+ */
+export async function syncPageImages(ctx: Context, pageId: string, source: string): Promise<void> {
+  const row = await repo(LandingPages).findOne({ where: { id: pageId, workspaceId: ctx.workspaceId }, select: { id: true, settings: true } });
+  let extra = "";
+  if (row) {
+    const S = await import("./seo.ts");
+    const s = S.settingsOf(row);
+    extra = S.settingsImageText(s, [s.seo.faviconUrl ? null : await S.designSpecLogoUrl(ctx, row.settings).catch(() => null)]);
+  }
+  return syncReferences(ctx, pageId, extra ? `${source}\n${extra}` : source, { keep: () => versionImageShas(ctx.workspaceId, pageId) });
 }
 
 // i18n-ignore：结构 · 图片地址属性里的 https 外链（与语言无关）；没命中就是没有外链图片
 const EXTERNAL_IMG = /<(?:img|source|video)\b[^>]*?\s(?:src|srcset|poster)="(https:\/\/[^"]+)"/gi;
 
-/** Kumi 自己的检查：引用的图片找不到（阻止发布）、外链图片（提醒：发布后仍从原地址加载） */
-export function pageIssues(source: string, pageId: string, have: Set<string>): LandingPageIssue[] {
+/** Kumi 自己的检查：引用的图片找不到（阻止发布）、外链图片（提醒：发布后仍从原地址加载）、字体文件找不到（提醒：线上按回退字体显示） */
+export function pageIssues(source: string, have: Set<string>): LandingPageIssue[] {
   const out: LandingPageIssue[] = [];
-  for (const r of mediaRefsIn(source, pageId)) if (!have.has(r.sha)) out.push({ rule: "MEDIA_MISSING", params: { file: `${r.sha}.${r.ext}` }, blocking: true, severity: "error" });
+  for (const r of imageRefsIn(source)) if (!have.has(r.sha)) out.push({ rule: "MEDIA_MISSING", params: { file: `${r.sha}.${r.ext}` }, blocking: true, severity: "error" });
+  // 字体文件没登记成这份页面的引用（字体资产彻底删了、或拿不到读权限）：发布时不带它——提醒，不挡发布
+  for (const r of fontFileRefsIn(source)) if (!have.has(r.sha)) out.push({ rule: "FONT_FILE_MISSING", params: { file: `${r.sha}.${r.ext}` }, blocking: false, severity: "warning" });
   const seen = new Set<string>();
   for (const m of source.matchAll(EXTERNAL_IMG)) {
     const url = m[1]!.split(/\s+/)[0]!;
@@ -94,6 +139,7 @@ const BLOCKER_TEXT: Record<string, string> = {
   COMPILE_FAILED: msg("页面没能生成成品，请在编辑器里检查页面结构"),
   COMPONENT_MISSING: msg("页面用到的组件找不到了（已删除或你没有权限）"),
   FORM_NOT_PUBLISHED: msg("表单还没发布"),
+  SEO_TITLE_MISSING: msg("页面标题没填（在「SEO 与分享」里填，或发布时填上）"),
 };
 
 /** 一条阻止项给人看的说明（按界面语言） */
@@ -164,21 +210,31 @@ export function animationRuntime(): string {
   );
 }
 
-/** 成品 → 对外的 index.html：图片改成相对路径、用到动效时补动效样式与触发脚本、注入信标 */
-export function finalizeHtml(document: string, pageId: string, base: string): string {
-  const html = rewriteMediaForPublish(document, pageId);
+/** 发布产物的 SEO 部分：版本里的快照、页面对外地址（og:image 绝对化、canonical）、有没有生成两档网站图标 */
+export type FinalizeSeo = { snapshot: SeoSnapshot | null; pageUrl: string | null; icons: IconFiles };
+
+/**
+ * 成品 → 对外的 index.html：按版本的 SEO 快照改 head（标题、描述、分享卡片、网站图标、canonical、robots、JSON-LD、一键优化的修补）、
+ * 缺 alt 的图片补替代文字（alts 按 sha，altsOf）、图片与字体改成相对路径（字体按 fonts 清单换成子集）、用到动效时补动效样式与触发脚本、注入信标
+ */
+export function finalizeHtml(document: string, pageId: string, base: string, alts: ReadonlyMap<string, string> = new Map(), seo: FinalizeSeo | null = null, fonts: PublishedFont[] = [], code: CodeParts | null = null): string {
+  const withSeo = seo ? injectSeo(document, seo.snapshot, { pageUrl: seo.pageUrl, icons: seo.icons }) : document;
+  // 字体资产地址 → fonts/<子集或整字体>（server/fonts/publish.ts 算好的清单）
+  const html = rewriteImagesForPublish(fillImageAlts(rewriteFontsForPublish(withSeo, fonts), alts));
   const anim = ANIMATED.test(html) ? `<style>${twCompile.ANIMATION_CSS}</style><script>${animationRuntime()}</script>` : "";
   const tag = `${anim}<script>${beaconScript(beaconUrl(base, pageId))}</script>`;
   const at = html.search(/<\/head>/i);
-  return at >= 0 ? html.slice(0, at) + tag + html.slice(at) : tag + html;
+  const out = at >= 0 ? html.slice(0, at) + tag + html.slice(at) : tag + html;
+  // 文件夹与页面的代码标签（server/landing-pages/code.ts effectiveCodeFor）：只在发布产物、托管页与导出里注入，预览与编辑器画布不带
+  return code ? injectCode(out, code) : out;
 }
 
-/** 发布产物要带上的图片文件（/img/<sha>.<ext>），字节从媒体库读；找不到的跳过（发布前已按 MEDIA_MISSING 拦下） */
-export async function mediaFiles(workspaceId: string, pageId: string, document: string): Promise<Record<string, Uint8Array>> {
+/** 发布产物要带上的图片文件（/img/<sha>.<ext>），字节从媒体库读；找不到的跳过（发布前已按 MEDIA_MISSING 拦下）。extra：SEO 快照里的图（网站图标、分享图） */
+export async function mediaFiles(workspaceId: string, pageId: string, document: string, extra = ""): Promise<Record<string, Uint8Array>> {
   const have = await mediaShasOf(workspaceId, pageId);
   const files: Record<string, Uint8Array> = {};
   const ctx = { workspaceId, userId: "", role: "owner" } as Context;
-  for (const r of mediaRefsIn(document, pageId)) {
+  for (const r of imageRefsIn(extra ? `${document}\n${extra}` : document)) {
     if (!have.has(r.sha)) continue;
     const bytes = await readStoredBytes(ctx, r.sha).catch(() => null);
     if (bytes) files[`/img/${r.sha}.${r.ext}`] = new Uint8Array(bytes);
@@ -188,14 +244,27 @@ export async function mediaFiles(workspaceId: string, pageId: string, document: 
 
 export type CompiledPage = { html: string; files: Record<string, Uint8Array>; issues: LandingPageIssue[]; blocking: string[]; document: string };
 
-/** 源 → 发布产物（files 含 /index.html 与 /img/*，信标已注入）+ 全部检查结果 + 阻止项（规则去重） */
-export async function compilePage(source: string, pageId: string, o: { base?: string; document: string; issues: LandingPageIssue[] }): Promise<CompiledPage> {
+/** 发布产物的 SEO 输入：版本快照（老版本没有时 null）、两档图标的 sha（对象存储里） */
+export type PageSeoInput = { snapshot: SeoSnapshot | null; pageUrl: string | null; icon32Sha?: string | null; icon180Sha?: string | null };
+
+/** 源 → 发布产物（files 含 /index.html、/img/*、网站图标两档与 /fonts/*，信标与 SEO 已注入）+ 全部检查结果 + 阻止项（规则去重）。fonts：server/fonts/publish.ts 算好的字体清单 */
+export async function compilePage(source: string, pageId: string, o: { base?: string; document: string; issues: LandingPageIssue[]; seo?: PageSeoInput; fonts?: PublishedFont[]; code?: CodeParts | null }): Promise<CompiledPage> {
   const page = await repo(LandingPages).findOne({ where: { id: pageId }, select: { id: true, workspaceId: true } });
   const workspaceId = page?.workspaceId ?? "";
   const c = { document: o.document, issues: o.issues };
-  const issues = [...c.issues.filter((i) => i.rule !== "MEDIA_MISSING" && i.rule !== "IMAGE_EXTERNAL"), ...pageIssues(source, pageId, await mediaShasOf(workspaceId, pageId))];
+  const issues = [...c.issues.filter((i) => i.rule !== "MEDIA_MISSING" && i.rule !== "IMAGE_EXTERNAL" && i.rule !== "FONT_FILE_MISSING"), ...pageIssues(source, await mediaShasOf(workspaceId, pageId))];
   const blocking = blockingRules(issues);
   if (!c.document) return { html: "", files: {}, issues, blocking, document: "" };
-  const html = finalizeHtml(c.document, pageId, o.base ?? publicBaseUrl());
-  return { html, files: { "/index.html": new TextEncoder().encode(html), ...(await mediaFiles(workspaceId, pageId, c.document)) }, issues, blocking, document: c.document };
+  const icons: Record<string, Uint8Array> = {};
+  if (o.seo?.icon32Sha && o.seo.icon180Sha) {
+    const ctx = { workspaceId, userId: "", role: "owner" } as Context;
+    const [a, b] = await Promise.all([readStoredBytes(ctx, o.seo.icon32Sha).catch(() => null), readStoredBytes(ctx, o.seo.icon180Sha).catch(() => null)]);
+    if (a && b) Object.assign(icons, { [`/${ICON_FILES.s32}`]: new Uint8Array(a), [`/${ICON_FILES.s180}`]: new Uint8Array(b) });
+  }
+  const seo: FinalizeSeo | null = o.seo ? { snapshot: o.seo.snapshot, pageUrl: o.seo.pageUrl, icons: Object.keys(icons).length ? { s32: o.seo.icon32Sha!, s180: o.seo.icon180Sha! } : null } : null;
+  const fonts = o.fonts ?? [];
+  const html = finalizeHtml(c.document, pageId, o.base ?? publicBaseUrl(), await altsOf(workspaceId, pageId), seo, fonts, o.code ?? null);
+  const extra = o.seo?.snapshot ? [o.seo.snapshot.favicon, o.seo.snapshot.seo.og.imageUrl].filter(Boolean).join("\n") : "";
+  const { fontFiles } = await import("../fonts/publish.ts");
+  return { html, files: { "/index.html": new TextEncoder().encode(html), ...(await mediaFiles(workspaceId, pageId, c.document, extra)), ...icons, ...(await fontFiles(workspaceId, fonts)) }, issues, blocking, document: c.document };
 }

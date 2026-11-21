@@ -87,7 +87,7 @@ Kumi 的落地页源是一份「v4 格式」的 HTML：平台（服务端）与�
 
 ## 5. 图片
 
-- 用户上传的、Figma 导出的图片地址形如 `/api/landing-pages/<页面 id>/media/<sha>.png`，直接写进 `src`。
+- 用户上传的、Figma 导出的图片是图片资产，地址形如 `/api/files/<图片 id>/<sha>.webp`，直接写进 `src`。
 - 写进去的外部 `https://` 图片，平台会下载进这份页面的媒体库并改成上面那种地址（下不了的保持原样，页面检查里提醒）。
 - 没有真实图片时用占位（上表），不要编造图片地址。
 
@@ -163,8 +163,8 @@ Kumi 的落地页源是一份「v4 格式」的 HTML：平台（服务端）与�
 <section data-pt-name="初回限定オファー" class="flex flex-col gap-8 bg-tint px-4 py-section-y">
 <div class="mx-auto flex w-full max-w-[1080px] flex-col items-center gap-6 md:flex-row">
 <picture data-pt-type="media" class="w-full md:w-1/2">
-<source media="(min-width:768px)" srcset="/api/landing-pages/PAGE/media/0000000000000000000000000000000000000000000000000000000000000000.png">
-<img src="/api/landing-pages/PAGE/media/1111111111111111111111111111111111111111111111111111111111111111.png" alt="トライアルセット" class="aspect-square w-full rounded-card object-cover md:aspect-[4/3]">
+<source media="(min-width:768px)" srcset="/api/files/IMAGE_A/0000000000000000000000000000000000000000000000000000000000000000.webp">
+<img src="/api/files/IMAGE_B/1111111111111111111111111111111111111111111111111111111111111111.webp" alt="トライアルセット" class="aspect-square w-full rounded-card object-cover md:aspect-[4/3]">
 </picture>
 <div class="flex w-full flex-col items-center gap-3 md:w-1/2 md:items-start">
 <p data-pt-type="text" class="rounded-full bg-accent px-3 py-1 text-xs font-bold text-surface">初回限定</p>

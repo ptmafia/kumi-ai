@@ -9,6 +9,8 @@ export type HostActions = {
   /** 「AI 改文案」：选中的文字作为引用放进 AI 面板，预填「给这段文字三个更好的版本」 */
   aiCopy: (info: ElementInfo) => void;
   replaceImage: () => void;
+  /** 「AI 生图」：选中图片的快捷出图卡片（设计 2026-11-19 §6）；size 是选区外框（取最近的比例） */
+  aiImage: (info: ElementInfo, size?: { width: number; height: number }) => void;
   saveComponent: (ptId: string) => void;
 };
 
@@ -69,6 +71,7 @@ export function selectionActions(handle: LpEditorHandle, host: HostActions): { p
     if (TEXTUAL.has(kind)) primary.push({ key: "edit", label: t("编辑文字"), run: () => handle.rteEnter(info.ptId) });
     if (TEXTUAL.has(kind)) primary.push({ key: "ai", label: t("AI 改文案"), run: () => host.aiCopy(info) });
     if (kind === "image") primary.push({ key: "replace-image", label: t("替换图片"), run: host.replaceImage });
+    if (kind === "image") primary.push({ key: "ai-image", label: t("AI 生图"), run: () => host.aiImage(info) });
     primary.push({ key: "style", label: kind === "section" ? t("背景与布局") : t("样式"), run: open("style") });
     if (tabSupports("animation", kind)) primary.push({ key: "animation", label: t("动画"), run: open("animation") });
     if (tabSupports("action", kind)) primary.push({ key: "action", label: t("点击动作"), run: open("action") });

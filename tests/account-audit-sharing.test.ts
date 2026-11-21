@@ -49,7 +49,7 @@ const setCookie = (h: Headers) => /^([^;]+)/.exec(h.get("set-cookie") ?? "")?.[1
 
 test("注册：默认工作空间名按语言带上名字（日文「{name}さんのワークスペース」）；改显示名；改密码要核对当前密码，成功后只保留当前登录", async () => {
   process.env.ALLOW_SIGNUP = "true";
-  _resetLoginLimitsForTests();
+  await _resetLoginLimitsForTests();
   const signup = await call(null, "/auth/signup", "POST", { email: "yamada@example.com", name: "山田", password: "first-password-1" }, { "accept-language": "ja" });
   delete process.env.ALLOW_SIGNUP;
   assert.equal(signup.status, 200, signup.text);
@@ -82,7 +82,7 @@ test("注册：默认工作空间名按语言带上名字（日文「{name}さ�
   assert.equal(ok.body.signedOutSessions, 1);
   assert.equal((await call(first, "/auth/status")).body.user?.id, userId, "发起修改的登录保留");
   assert.equal((await call(second, "/auth/status")).body.user, null, "其他设备的登录失效");
-  _resetLoginLimitsForTests();
+  await _resetLoginLimitsForTests();
   assert.equal((await call(null, "/auth/login", "POST", { email: "yamada@example.com", password: "first-password-1" })).status, 401);
   assert.equal((await call(null, "/auth/login", "POST", { email: "yamada@example.com", password: "second-password-2" })).status, 200);
 });

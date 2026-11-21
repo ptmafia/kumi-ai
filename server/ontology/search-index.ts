@@ -10,7 +10,7 @@ import { In } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { AssetOntologies } from "../db/entities.ts";
 import type { Context } from "../store";
-import { listAssets } from "../assets/repo";
+import { hydrateDetailRow, listAssets } from "../assets/repo";
 import { atLeast } from "../assets/acl";
 import { parseStoredDef } from "../../shared/ontology/upgrade.ts";
 import { isMetricReuse } from "../../shared/ontology/types.ts";
@@ -30,7 +30,9 @@ export async function ontologySearchIndex(ctx: Context, locale: Locale): Promise
   const visible = await listAssets(ctx, { kinds: ["ontology"] });
   const out: OntologySearchIndex = { ontologies: [], types: [], metrics: [] };
   const locators = visible.map((a) => a.locatorId).filter((x): x is string => !!x);
-  const rows = locators.length ? await repo(AssetOntologies).find({ where: { id: In(locators) }, select: { id: true, layer: true, draft: true, published: true, settings: true, v: true } }) : [];
+  const rows = locators.length
+    ? await Promise.all((await repo(AssetOntologies).find({ where: { id: In(locators) }, select: { id: true, layer: true, draftSha: true, publishedSha: true, settings: true, v: true } })).map((d) => hydrateDetailRow("ontology", ctx.workspaceId, d)))
+    : [];
   const byLocator = new Map(rows.map((r) => [r.id, r]));
   for (const a of visible) {
     const row = a.locatorId ? byLocator.get(a.locatorId) : undefined;

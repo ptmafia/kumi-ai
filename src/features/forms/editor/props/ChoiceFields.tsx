@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ArrowDown, ArrowUp, Plus, X } from "lucide-react";
+import { ImageUrlInput } from "@/features/images/ImageUrlInput";
 import { OTHER_LABEL, type ChoiceQuestion, type ImageQuestion, type MultipleQuestion } from "../../../../../shared/forms/form.ts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -121,13 +122,11 @@ export function ChoiceFields({ q, form, locale, translating, disabled, update, u
               </div>
             )}
             {q.type === "image" && !translating && (
-              <Input
+              <ImageUrlInput
                 aria-label={t("选项 {n} 的图片地址", { n: i + 1 })}
-                className="h-7 text-caption"
-                placeholder="https://"
                 value={o.image ?? ""}
                 disabled={structural}
-                onChange={(e) => update((it) => void (it.options[i]!.image = e.target.value.trim() || undefined), `img:${o.id}`)}
+                onChange={(v) => update((it) => void (it.options[i]!.image = v || undefined), `img:${o.id}`)}
               />
             )}
             {o.isOther && !translating && (

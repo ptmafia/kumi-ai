@@ -8,10 +8,12 @@
  *   信标按节流把当天的打开 / 点击 / 提交写成「落地页每日数据」（类型已发布、是原生类型才写；幂等：对象 id 由页面 + 日期定）。
  * - 广告落地页匹配（adMatchFor）：本体里已存的对象有「链接」属性与已发布地址同主机同路径时，算对上了；没有就不返回（界面不显示这一行）。
  */
+import { randomUUID } from "node:crypto";
 import { repo } from "../db/data-source.ts";
 import { Assets, LandingPages, LandingPageStats, OntoObjects } from "../db/entities.ts";
 import { log } from "../log";
 import { ExpiringMap } from "../rate-window.ts";
+import { onInvalidate } from "../cluster/invalidate.ts";
 import type { Context } from "../store";
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import type { LinkDef, ObjectTypeDef, OntologyDef, PropertyDef } from "../../shared/ontology/types.ts";
@@ -258,30 +260,65 @@ export function catchUpOntology(workspaceId: string, pageId: string, opener?: Co
 }
 
 // ── 信标后的节流写入 ───────────────────────────────────────────────────
+// 可恢复（设计 §13 原则 ⑤）：不再用进程内定时器，而是一条定时任务（scheduled_jobs，种类 lp_daily，键 = 页面 + 日期）：
+// 第一次信标排在 30 秒后，之后的信标不再改时间（ensureJob 只会提前不会推后）；节点重启、被杀都不丢，由任意 worker 节点认领执行。
+// 每次排都带一个新的随机序号（payload.seq）：执行过程中又来了信标，定时任务收尾时按 payload 条件删除删不掉，
+// 就放回空闲、30 秒后再跑一次（server/engine/scheduler.ts 的 rerunDelayMs），不漏最后几次信标。
 
-const DAILY_SYNC_DELAY_MS = 30_000;
-const pending = new Map<string, { workspaceId: string; pageId: string; day: string; timer: ReturnType<typeof setTimeout> }>();
-
-async function runSync(key: string): Promise<void> {
-  const job = pending.get(key);
-  if (!job) return;
-  pending.delete(key);
-  clearTimeout(job.timer);
-  await writeDailyObject(job.workspaceId, job.pageId, job.day).catch((e) => log.warn("[landing-pages] 每日数据写进本体失败", { err: e instanceof Error ? e.message : String(e) }));
-}
+const DAILY_SYNC_DELAY_MS = (() => {
+  const v = Number(process.env.LP_DAILY_SYNC_DELAY_MS);
+  return Number.isFinite(v) && v >= 0 ? v : 30_000;
+})();
+const DAILY_JOB = "lp_daily";
+/** 本节点排过、还没到点的（键 → 到点时刻）：没到点前再来的信标不用再写库，到点后的那次执行会读到它们 */
+const scheduled = new ExpiringMap<{ until: number }>((v) => v.until);
+/** 认领方的时钟可能比本节点快一点：离到点不到这么久就照常写库再排一次 */
+const CLOCK_MARGIN_MS = 5_000;
 
 /** 信标记了一次：30 秒内同一页面同一天只写一次本体 */
-export function scheduleDailySync(workspaceId: string, pageId: string, day: string): void {
-  const key = `${workspaceId}\n${pageId}\n${day}`;
-  if (pending.has(key)) return;
-  const timer = setTimeout(() => void runSync(key), DAILY_SYNC_DELAY_MS);
-  timer.unref?.();
-  pending.set(key, { workspaceId, pageId, day, timer });
+export async function scheduleDailySync(workspaceId: string, pageId: string, day: string): Promise<void> {
+  const key = `${pageId}:${day}`;
+  const now = Date.now();
+  if (scheduled.get(`${workspaceId}\n${key}`)) return;
+  const { ensureJob, getJob } = await import("../engine/scheduler.ts");
+  await ensureJob(workspaceId, DAILY_JOB, key, now + DAILY_SYNC_DELAY_MS, { pageId, day, seq: randomUUID() });
+  // 记下实际的到点时刻（别的节点可能排得更早；正在跑的不记——它可能已经读过计数）
+  const job = await getJob(workspaceId, DAILY_JOB, key);
+  if (job?.status === "idle" && job.nextRunAt - CLOCK_MARGIN_MS > now) scheduled.set(`${workspaceId}\n${key}`, { until: job.nextRunAt - CLOCK_MARGIN_MS });
 }
 
-/** 测试用：马上写完所有排着的 */
+/** 登记定时任务种类 lp_daily（server/index.ts 启动时调用；只有 worker 节点认领） */
+export async function registerDailySyncJob(): Promise<void> {
+  const { registerJobKind } = await import("../engine/scheduler.ts");
+  registerJobKind(DAILY_JOB, {
+    timeoutMs: 60_000,
+    rerunDelayMs: DAILY_SYNC_DELAY_MS,
+    async handler(ctx, job) {
+      let p: { pageId?: string; day?: string } = {};
+      try {
+        p = JSON.parse(job.payload) as typeof p;
+      } catch {
+        /* 坏数据：丢掉 */
+      }
+      if (!p.pageId || !p.day) return { nextRunAt: null };
+      await writeDailyObject(ctx.workspaceId, p.pageId, p.day).catch((e) => {
+        log.warn("[landing-pages] 每日数据写进本体失败", { err: e instanceof Error ? e.message : String(e) });
+        throw e;
+      });
+      return { nextRunAt: null };
+    },
+  });
+}
+
+/** 测试用：马上写完所有排着的（不等到点、不经认领） */
 export async function flushDailySyncs(): Promise<void> {
-  for (const key of [...pending.keys()]) await runSync(key);
+  const { ScheduledJobs } = await import("../db/entities.ts");
+  for (const j of await repo(ScheduledJobs).find({ where: { kind: DAILY_JOB } })) {
+    const p = JSON.parse(j.payload) as { pageId: string; day: string };
+    await writeDailyObject(j.workspaceId, p.pageId, p.day).catch((e) => log.warn("[landing-pages] 每日数据写进本体失败", { err: e instanceof Error ? e.message : String(e) }));
+    await repo(ScheduledJobs).delete({ id: j.id });
+  }
+  scheduled.clear();
 }
 
 // ── 广告落地页匹配 ─────────────────────────────────────────────────────
@@ -310,6 +347,8 @@ export const sameLanding = (a: string, b: string) => {
 };
 
 const adCache = new ExpiringMap<{ v: LandingPageAdMatch | null; until: number }>((v) => v.until);
+// 工作空间的数据变了（写动作前后、平台推送，与实时取数缓存同一个通道）：各节点清掉这个工作空间的匹配结果；另有 10 分钟 TTL 兜底
+onInvalidate("live", (ws) => (ws === null ? adCache.clear() : adCache.deleteIf((k) => k.startsWith(`${ws}\n`))));
 
 /** 测试用：清掉广告匹配的缓存 */
 export function resetAdMatchCache(): void {

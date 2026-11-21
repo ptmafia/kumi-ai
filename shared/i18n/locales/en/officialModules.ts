@@ -668,5 +668,14 @@ const dict: Record<string, string> = {
   "且": "and",
   "或": "or",
   "这份表单用的 Shopify 集成你没有权限使用": "You don't have access to the Shopify integration this form uses",
+  // 企划与设计规范（docs/superpowers/specs/2026-11-19-plan-and-assets-design.md）：「企划」译作 Plan，「设计规范」译作 Design guidelines
+  "企划": "Plan",
+  "kind::企划": "Plans",
+  "kind::设计规范": "Design guidelines",
+  "先想清楚给谁、卖什么、凭什么，再交给落地页或表单": "Work out who it's for, what you're selling, and why they should care, then hand it to a landing page or form",
+  "企划搭建": "Plan building",
+  "开始做企划": "Start building a plan",
+  "新建企划": "New plan",
+  "search::企划 策划 提案 诉求 构成 线框 brief": "plan brief proposal appeal structure wireframe strategy",
 };
 export default dict;

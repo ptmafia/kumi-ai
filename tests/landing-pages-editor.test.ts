@@ -53,6 +53,14 @@ test("edited event with mismatched rev triggers reload", () => {
   // 没带 op（撤销换回快照）
   assert.equal(editedAction({ localRev: 3, status: "saved", event: { rev: 4, baseRev: 3 } }), "reload");
   assert.equal(editedAction({ localRev: 3, status: "saved", event: { rev: 4, baseRev: 3, ops: [] } }), "reload");
+  // 只改了 SEO 与分享设置：接上修订号，不重载画布；跳号仍重载；本地有没存的改动仍是冲突
+  assert.equal(editedAction({ localRev: 3, status: "saved", event: { rev: 4, baseRev: 3, settingsOnly: true } }), "adopt");
+  assert.equal(editedAction({ localRev: 3, status: "saved", event: { rev: 6, baseRev: 5, settingsOnly: true } }), "reload");
+  assert.equal(editedAction({ localRev: 3, status: "dirty", event: { rev: 4, baseRev: 3, settingsOnly: true } }), "ignore", "有没存的改动：不进冲突，下次保存由服务端接住");
+  assert.equal(editedAction({ localRev: 3, status: "saving", event: { rev: 5, baseRev: 4, settingsOnly: true } }), "ignore");
+  assert.equal(editedAction({ localRev: 3, status: "conflict", event: { rev: 4, baseRev: 3, settingsOnly: true } }), "ignore");
+  // 改了页面内容的（没带 settingsOnly）在本地有改动时仍是冲突
+  assert.equal(editedAction({ localRev: 3, status: "dirty", event: { rev: 4, baseRev: 3, ops: [{ op: "set", id: "a", text: "x" }] } }), "conflict");
   // 旧的 / 重复的
   assert.equal(editedAction({ localRev: 4, status: "saved", event: { rev: 4, baseRev: 3, ops } }), "ignore");
   // 本地有没存的改动：进冲突

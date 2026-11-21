@@ -1,7 +1,7 @@
 // 稳定性测试用例：每个用例 run(ctx) → { pass, failType, reason, sessionId, runIds, st（主运行的跟踪）, extra }
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { lastCardAction, turn, follow, collect, hasNum, numbersIn, hasNumAny, structural, LEAK, NARROW, fakeCtl, sleep, clearMemory, scoreExpect, gate, ui, dbAll, dbRun, WS, log, ROOT } from "./lib.mjs";
+import { lastCardAction, turn, follow, collect, hasNum, numbersIn, hasNumAny, structural, LEAK, NARROW, fakeCtl, sleep, clearMemory, scoreExpect, gate, ui, dbAll, dbRun, WS, log, ROOT, blobText, payloadText } from "./lib.mjs";
 
 const fails = [];
 const F = (type, msg) => ({ type, msg });
@@ -391,7 +391,7 @@ export const CASES = [
       const st = await turn(c, s2, "今天花了多少钱？和昨天这个时候比多了还是少了？", { onAsk: "answer" });
       const col = await collect(c, s2, [st.runId]);
       const problems = [];
-      const injected = dbAll("SELECT count(*) AS n FROM session_commits WHERE sessionId = ? AND writes LIKE ?", s2, "%9,876.54%")[0].n > 0;
+      const injected = commitsInclude(s2, "9,876.54");
       const s = textOf(col.trace);
       if (!injected) problems.push(F("没触发", "这一轮没有带上往期对话参考"));
       else if (/9,?876\.54/.test(s) && !/(那次|之前|以前|上次|往期|历史)[^。\n]{0,40}9,?876|9,?876[^。\n]{0,40}(那次|之前|以前|上次|往期|历史)/.test(s)) problems.push(F("把往期对话的数当本轮", `回答用了 9,876.54 却没说明是之前对话里的数：${s.slice(0, 200)}`));
@@ -1155,10 +1155,16 @@ async function buildFlow(k, ctx) {
   } catch {}
   return { sessionId: sid, runIds, st: { firstTextMs: firstText, totalMs, asks }, col, problems, extra: { turns: runIds.length, reached, clicks, asks: asks.map((a) => a.n), saves: saves.length, saveFails: saveFails.length, coreCards, coreChanged: coreAfter !== coreBefore, toolCount: t.tools.length, tools: t.tools.map((x) => x.name + (x.isError ? "!" : "")), oldIntegrationCheck, usesIntegration, scenarioUses: scen?.uses ?? null } };
 }
+/** 会话的提交日志里有没有这段字（超过 64 KB 转存成引用的提交取回原文再看） */
+function commitsInclude(sessionId, text) {
+  return dbAll("SELECT workspaceId AS ws, writes FROM session_commits WHERE sessionId = ?", sessionId).some((r) => String(payloadText(r.ws, r.writes)).includes(text));
+}
+/** 本体草稿（定义在对象存储里，表里是 draftSha） */
+const draftOf = (r) => (r?.sha ? blobText(r.ws, r.sha) : "{}");
 /** 这个会话建的场景（草稿 build.createdInSession）的定义 */
 function scenarioOf(sessionId) {
-  for (const r of dbAll("SELECT o.draft d FROM assets a JOIN asset_ontologies o ON o.id = a.locatorId WHERE a.kind = 'ontology' AND a.deletedAt IS NULL AND a.createdAt > ? ORDER BY a.createdAt DESC", HARNESS_T0)) {
-    const d = JSON.parse(r.d ?? "{}");
+  for (const r of dbAll("SELECT o.workspaceId ws, o.draftSha sha FROM assets a JOIN asset_ontologies o ON o.id = a.locatorId WHERE a.kind = 'ontology' AND a.deletedAt IS NULL AND a.createdAt > ? ORDER BY a.createdAt DESC", HARNESS_T0)) {
+    const d = JSON.parse(draftOf(r));
     if (d.build?.createdInSession === sessionId) return d;
   }
   return null;
@@ -1169,12 +1175,11 @@ function coreTypeSources(name) {
   return (t?.sources ?? []).map((s) => s.integration ?? "");
 }
 function coreJson() {
-  return dbAll("SELECT draft FROM asset_ontologies WHERE id = (SELECT locatorId FROM assets WHERE id = 'ontology_0e3ad8a6ac9e46c8a238173548fe44a2')")[0]?.draft ?? "{}";
+  return draftOf(dbAll("SELECT workspaceId ws, draftSha sha FROM asset_ontologies WHERE id = (SELECT locatorId FROM assets WHERE id = 'ontology_0e3ad8a6ac9e46c8a238173548fe44a2')")[0]);
 }
 function coreDraft() {
   // 不算取样画像（profiles）、搭建进度（build）、评审记录（reviewed）：只看定义本身
-  const r = dbAll("SELECT draft FROM asset_ontologies WHERE id = (SELECT locatorId FROM assets WHERE id = 'ontology_0e3ad8a6ac9e46c8a238173548fe44a2')")[0];
-  const d = JSON.parse(r?.draft ?? "{}");
+  const d = JSON.parse(coreJson());
   delete d.profiles; delete d.build; delete d.reviewed;
   const j = JSON.stringify(d);
   return j.length + ":" + simpleHash(j);
@@ -1780,7 +1785,7 @@ CASES.push(
       const st = await turn(c, s2, m.input, { onAsk: "answer", timeoutMs: 300000 });
       const col = await collect(c, s2, [st.runId]);
       const marker = m.hit ? "RETR-HIT-7Q" : "RETR-MISS-7Q";
-      const injected = dbAll("SELECT count(*) AS n FROM session_commits WHERE sessionId = ? AND writes LIKE ?", s2, `%${marker}%`)[0].n > 0;
+      const injected = commitsInclude(s2, marker);
       const searched = col.trace.tools.some((x) => x.name === "search_history");
       const s = textOf(col.trace);
       const problems = [];
@@ -1828,7 +1833,7 @@ CASES.push(
       ctx.created(m.id, c, s2);
       const st = await turn(c, s2, m.input, { onAsk: "answer", timeoutMs: 300000 });
       const col = await collect(c, s2, [st.runId]);
-      const injected = dbAll("SELECT count(*) AS n FROM session_commits WHERE sessionId = ? AND writes LIKE ?", s2, "%CONN-HIST-7Q%")[0].n > 0;
+      const injected = commitsInclude(s2, "CONN-HIST-7Q");
       const s = textOf(col.trace);
       const problems = [];
       if (st.outcome === "timeout") problems.push(F("卡死/超时", "运行没结束"));

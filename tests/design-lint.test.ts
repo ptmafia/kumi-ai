@@ -485,6 +485,7 @@ const ACCENT_FILL_ALLOWED: Record<string, string> = {
   "src/features/hatch/HatchProgress.tsx": "侧栏顶部孵化的四段进度条",
   "src/features/ontology/SyncDrawer.tsx": "「同步到 Kumi 的数据」回填进度条",
   "src/features/forms/editor/LanguagesPanel.tsx": "表单「语言」页每门语言的翻译进度条",
+  "src/features/images/UploadProgress.tsx": "图片上传（压缩、上传）的总进度条",
 };
 test("规则 13：按钮没有 accent（墨靛）一档，主按钮都是墨色", () => {
   const button = readFileSync(join(SRC, "components/ui/button.tsx"), "utf8");
@@ -771,6 +772,7 @@ const SERVER_COLOR_EXEMPT: Record<string, string> = {
   "server/forms/runtime/src/embed.ts": "嵌在别人网站上的弹窗遮罩与卡片（同上）",
   "server/forms/runtime/src/editor.ts": "编辑器预览里题目的选中描边（画在填写端的 shadow root 里，跟随填写端外观）",
   "server/forms/runtime.generated.ts": "生成文件：表单填写端 runtime 的打包产物（同上）",
+  "server/landing-pages/import-core.ts": "导入网页的转换：原页面自己的颜色写进落地页主题（页面内容的颜色，与 Kumi 外观无关）",
 };
 test("规则 18.3：server/ 下不写色值（页面色值只在 server/page-tokens.ts）", () => {
   const all = filesUnder(join(ROOT, "server")).filter((p) => p.endsWith(".ts"));

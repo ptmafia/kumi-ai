@@ -6,26 +6,35 @@
  * 约定：
  * - 服务端草稿是唯一真相，rev（draftRev）是乐观锁：applyChange / restore 的 baseRev 不等于当前修订号时调 staleRev(当前修订号) 拒收，什么都不写。
  * - applyChange 自己校验（表单 repairForm + lint、落地页 guards + validate），任一条失败整笔不生效：抛 fail(400, …)。
- * - snapshot 是能原样交回 restore 的整份草稿（字符串，存进 module_revisions.snapshot）。
+ * - snapshot 是能原样交回 restore 的整份草稿（字符串，存进对象存储、module_revisions.snapshotSha 记它的 sha）。
  * - event 是推给打开着的编辑器的载荷（落地页 { ops }，表单 { form }），工具层合进 module_edited 事件。
  * - 权限、模块开关、资产类型由工具层先查过（getAsset need edit / view），适配器只管本模块的业务。
  */
 import { fail, type Context } from "../store";
 import type { ModuleId } from "../../shared/modules/registry.ts";
 
-export type ModuleEditResult = { rev: number; summary: string[]; event: Record<string, unknown> };
+/**
+ * 一笔改动的结果。candidate：这笔改动没有改定稿，而是写成了一份待采用候选（企划，设计 2026-11-19 §5.4-1「提案 → 采用」）——
+ * 修订号不变、不记修订；人或 Agent 采用（adopt）时才成为一笔修订。
+ */
+export type ModuleEditResult = { rev: number; summary: string[]; event: Record<string, unknown>; candidate?: { act: string; hash: string; items: unknown[]; gaps: unknown[] } };
+/** 编辑层传给适配器的调用上下文（哪个会话发起的：企划的候选按会话累积） */
+export type ModuleCallMeta = { sessionId?: string | null };
 export type ModulePublishAction = "publish" | "pause" | "resume";
 
 export interface ModuleAdapter<Change = unknown> {
   id: ModuleId;
   /** 建一份新的（资产 + 业务表一行）；返回资产 id 与当前修订号 */
-  create(ctx: Context, input: { name: string; initial?: unknown }): Promise<{ id: string; rev: number }>;
+  /** designSpecId：搭建会话里选的设计规范（落地页用；不给 = 工作空间最近的一套，"none" = 不用）；返回里可以带 designSpec（给 AI 看的规范摘要） */
+  create(ctx: Context, input: { name: string; initial?: unknown; designSpecId?: string }): Promise<{ id: string; rev: number; designSpec?: Record<string, unknown> }>;
   /** 读可编辑部分；part 是模块自己定义的局部（落地页按 data-pt-id 取局部完整 HTML、theme 取主题块） */
   read(ctx: Context, id: string, q?: { part?: string }): Promise<{ rev: number; content: unknown }>;
   /** 应用一笔改动：校验通过才写草稿、修订号 +1 */
-  applyChange(ctx: Context, id: string, baseRev: number, change: Change, label: string): Promise<ModuleEditResult>;
-  /** 当前整份草稿的快照 */
-  snapshot(ctx: Context, id: string): Promise<{ rev: number; snapshot: string }>;
+  applyChange(ctx: Context, id: string, baseRev: number, change: Change, label: string, meta?: ModuleCallMeta): Promise<ModuleEditResult>;
+  /** 采用一份待采用候选（只有产出候选的模块有，企划）：hash 必须是现在的候选；items 不给 = 全部。成为一笔修订（由适配器记） */
+  adopt?(ctx: Context, id: string, input: { act: string; hash: string; items?: string[] }, meta?: ModuleCallMeta): Promise<{ rev: number; summary: string[]; event: Record<string, unknown> }>;
+  /** 当前整份草稿的快照；给了 change（module_edit 改之前）时模块可以只快照这笔改动会动到的部分（落地页的 SEO 与分享设置） */
+  snapshot(ctx: Context, id: string, change?: unknown): Promise<{ rev: number; snapshot: string }>;
   /** 把草稿换回一份快照（撤回），修订号 +1 */
   restore(ctx: Context, id: string, snapshot: string, baseRev: number): Promise<{ rev: number; event: Record<string, unknown> }>;
   /** 发布 / 暂停 / 恢复（用户在确认卡上确认后才调） */

@@ -49,8 +49,9 @@ export type SessionReadRow = { userId: string; sessionId: string; workspaceId: s
 export type NotificationRow = { id: string; workspaceId: string; userId: string; kind: string; actorId: string; assetId: string | null; data: string; createdAt: number; readAt: number | null };
 /** 配置类明细（agent / skill / tool / mcp / provider / memory）：config JSON + 加密密钥 */
 export type ConfigDetailRow = { id: string; config: string; secret: string | null };
-export type PageDetailRow = { id: string; content: string; agentId: string; sessionId: string };
-export type FileDetailRow = { id: string; fileName: string; mimeType: string; size: number; sha: string; entries: string | null; agentId: string; sessionId: string };
+/** HTML 资产：正文在对象存储里（server/blobs/store.ts，迁移 1758000080800）；searchText 是正文转成的文字（截到 32k 字，库里按词搜索用） */
+export type PageDetailRow = { id: string; contentSha: string; contentSize: number; searchText: string; agentId: string; sessionId: string };
+export type FileDetailRow = { id: string; fileName: string; mimeType: string; size: number; sha: string; entries: string | null; agentId: string; sessionId: string; /** 图片资产的附加属性 JSON（shared/images.ts ImageMeta；迁移 1758000080600）；不是图片为 null */ image?: string | null; /** 字体资产的元信息 JSON { family, weight, style, glyphs, kind }（迁移 1758000081800）；不是字体为 null */ font?: string | null };
 export type AppDetailRow = { id: string; nameKey: string; scriptName: string; data: string };
 export type MessageDetailRow = { id: string; content: string; sessionId: string; entryId: string; agentId: string; card?: string | null };
 /** 团队应用模板（docs/superpowers/specs/2026-10-07-app-creation-design.md §5）：起步说明 + 源码快照 */
@@ -170,15 +171,18 @@ export type OntologyDetailRow = {
   slug: string;
   /** 公共本体 = 1，场景 = null；唯一索引保证每个工作空间一个公共本体 */
   coreMarker: number | null;
-  draft: string;
-  published: string | null;
+  /** 草稿 / 已发布定义的 JSON 在对象存储里（server/blobs/store.ts，迁移 1758000080900）；没发布过时 publishedSha 为 null */
+  draftSha: string;
+  draftSize: number;
+  publishedSha: string | null;
+  publishedSize: number | null;
   v: number;
   draftHash: string;
   publishedHash: string | null;
   settings: string;
   publishedAt: number | null;
 };
-export type OntoVersionRow = { id: string; workspaceId: string; ontologyId: string; v: number; definition: string; definitionHash: string; changes: string; metricVersions: string; kind: string; publishedBy: string; publishedAt: number; /** 多语言叫法（JSON，server/ontology/name-labels.ts；没生成过是 null） */ labels?: string | null };
+export type OntoVersionRow = { id: string; workspaceId: string; ontologyId: string; v: number; /** 定义 JSON 在对象存储里（迁移 1758000080900） */ definitionSha: string; definitionSize: number; definitionHash: string; changes: string; metricVersions: string; kind: string; publishedBy: string; publishedAt: number; /** 多语言叫法（JSON，server/ontology/name-labels.ts；没生成过是 null） */ labels?: string | null };
 export type OntoObjectRow = {
   id: string;
   workspaceId: string;
@@ -229,6 +233,10 @@ export type OntoSuppressionRow = { id: string; workspaceId: string; namespace: s
  * 本体 P1（迁移 1758000040000-OntologyP1，计划 docs/superpowers/plans/2026-10-11-ontology-p1.md §A.9）。JSON 列都是文本。
  * scheduled_jobs 是通用定时任务（server/engine/scheduler.ts），status：idle / running。
  */
+/** 跨节点共享的限流窗口（迁移 1758000081000，server/cluster/ratelimit.ts）：n = 窗口内次数，resetAt = 窗口结束（毫秒） */
+/** 会话附件（迁移 1758000081100，server/engine/uploads.ts）：字节在对象存储（sha）；sessionId 为 null = 首页附件；pending 1 = 待发送；seq = 同一组里的上传顺序 */
+export type SessionUploadRow = { id: string; workspaceId: string; sessionId: string | null; userId: string; name: string; sandboxName: string; mimeType: string; size: number; sha: string; pending: number; seq: number; createdAt: number };
+export type RateWindowRow = { id: string; n: number; resetAt: number };
 export type ScheduledJobRow = { id: string; workspaceId: string; kind: string; key: string; nextRunAt: number; status: string; instanceId: string | null; heartbeatAt: number | null; attempts: number; lastRunAt: number | null; lastError: string | null; payload: string };
 export type OntoOwnerRow = { id: string; workspaceId: string; ontologyId: string; objectId: string; userId: string; by: string; at: number };
 /** when / then / limits / pausedReason / followers / muted / snoozes 是 JSON（shared/ontology/rules.ts）；status：active / paused / snoozed / expired */
@@ -334,7 +342,8 @@ export type OAuthStateRow = { state: string; workspaceId: string; resourceId: st
 /** 系统集成的每个人凭据（credentialScope=user）：一人一份，secret 是加密后的凭据信封（server/integrations/schema.ts CredentialEnvelope） */
 export type IntegrationCredentialRow = { integrationId: string; userId: string; workspaceId: string; secret: string; updatedAt: number };
 export type AuditRow = { seq: number; id: string; workspaceId: string; userId: string; action: string; target: string; detail: string; createdAt: number };
-export type AssetVersionRow = { id: string; assetId: string; workspaceId: string; version: number; name: string; snapshot: string; createdAt: number; createdBy: string };
+/** 快照在对象存储里（迁移 1758000080800）；refs 是快照里出现的 sha（空格分隔，保留期回收按它算引用，不用逐份读快照） */
+export type AssetVersionRow = { id: string; assetId: string; workspaceId: string; version: number; name: string; snapshotSha: string; snapshotSize: number; refs: string; createdAt: number; createdBy: string };
 /** 文件正文的持有人（迁移 1758000064000-BlobHolders）：谁真的把这份内容存进过本空间的文件存储（storeAssetBytes）。
  * 登记 / 改写文件资产时新出现的 sha 必须是写入者持有的；读文件时这一版的作者里要有持有人（产品稳定性审查 C1） */
 export type BlobHolderRow = { workspaceId: string; sha: string; userId: string; createdAt: number };
@@ -392,8 +401,8 @@ export type DecisionReceiptRow = { id: string; workspaceId: string; userId: stri
  * 表单 / 落地页的资产行在 assets（明细为 null），业务数据在下面这些表；id 与资产 id 相同。毫秒列 bigint，JSON 列 text。
  * forms.code、landing_pages.slug 全局唯一（公开地址）；landing_page_stats.key 没有埋点名时为 ''（唯一键不放 NULL）。
  */
-export type FormRow = { id: string; workspaceId: string; draft: string; draftRev: number; code: string; status: string; publishedVersion: number | null; settings: string; submitKeyHash: string | null; previewToken: string | null; updatedAt: number };
-export type FormVersionRow = { formId: string; version: number; workspaceId: string; def: string; publishedBy: string; publishedAt: number; note: string | null };
+export type FormRow = { id: string; workspaceId: string; /** 草稿 JSON 在对象存储里（server/blobs/store.ts） */ draftSha: string; draftSize: number; draftRev: number; code: string; status: string; publishedVersion: number | null; settings: string; submitKeyHash: string | null; previewToken: string | null; updatedAt: number; /** 答卷补写进本体的进度 JSON { sig, after, at }（迁移 1758000081000，server/forms/ontology.ts） */ ontoSweep?: string | null };
+export type FormVersionRow = { formId: string; version: number; workspaceId: string; /** 定义 JSON 在对象存储里 */ defSha: string; defSize: number; publishedBy: string; publishedAt: number; note: string | null };
 export type FormResponseRow = { id: string; formId: string; workspaceId: string; version: number; answers: string; locale: string; status: string; endingId: string | null; durationMs: number; source: string; clientId: string; meta: string; objectId: string | null; createdAt: number; updatedAt: number; /** 已走完几步（完成 = 步数；迁移 1758000080100） */ step: number; /** 设备大类 desktop / mobile / tablet / unknown */ device: string };
 /**
  * 表单「推送到 Shopify」的推送记录（迁移 1758000080200，server/forms/shopify.ts）：一份完整答卷一行。plan 是入队时算好的推送计划（shared/forms/shopifyPush.ts ShopifyPlan，JSON）；
@@ -401,18 +410,74 @@ export type FormResponseRow = { id: string; formId: string; workspaceId: string;
  */
 export type FormShopifySyncRow = { id: string; workspaceId: string; formId: string; responseId: string; integrationId: string | null; email: string | null; plan: string; state: string; attempts: number; lastError: string | null; customerId: string | null; createdCustomer: boolean; test: boolean; nextAt: number | null; createdAt: number; updatedAt: number; sentAt: number | null };
 export type FormReportRow = { id: string; formId: string; workspaceId: string; title: string; spec: string; result: string; markdown: string; createdAt: number };
-export type LandingPageRow = { id: string; workspaceId: string; draft: string; draftRev: number; slug: string; publishedVersion: number | null; publishedUrl: string | null; host: string; settings: string; updatedAt: number };
-export type LandingPageVersionRow = { pageId: string; version: number; workspaceId: string; source: string; compiled: string | null; compilerVersion: string; issues: string; /** 信标收的 key 白名单 { click, submit }（迁移 1758000080300） */ trackKeys: string | null; note: string | null; createdBy: string; createdAt: number; published: number };
+export type LandingPageRow = { id: string; workspaceId: string; /** 草稿源在对象存储里 */ draftSha: string; draftSize: number; draftRev: number; slug: string; publishedVersion: number | null; publishedUrl: string | null; host: string; settings: string; updatedAt: number };
+export type LandingPageVersionRow = { pageId: string; version: number; workspaceId: string; /** 源与成品在对象存储里 */ sourceSha: string; sourceSize: number; compiledSha: string | null; compiledSize: number | null; compilerVersion: string; issues: string; /** 信标收的 key 白名单 { click, submit }（迁移 1758000080300） */ trackKeys: string | null; /** SEO 与分享的快照（shared/landing-pages/seo.ts SeoSnapshot，JSON 在对象存储里；迁移 1758000081400）与网站图标两档（对象存储 sha） */ settingsSha?: string | null; settingsSize?: number | null; icon32Sha?: string | null; icon180Sha?: string | null; /** 发布产物带的字体清单 JSON（shared/fonts/files.ts PublishedFont[]；迁移 1758000081800）；没有字体或还没发布过为 null */ fonts?: string | null; note: string | null; createdBy: string; createdAt: number; published: number };
 export type LandingPageStatRow = { pageId: string; day: string; kind: string; key: string; workspaceId: string; count: number };
-export type ModuleMediaRow = { id: string; workspaceId: string; ownerAssetId: string; sha256: string; mime: string; bytes: number; createdAt: number };
+/** fileAssetId：这张图对应的图片资产（file 资产，迁移 1758000080500；旧行为空，图片资产化后由迁移脚本补上） */
+export type ModuleMediaRow = { id: string; workspaceId: string; ownerAssetId: string; sha256: string; mime: string; bytes: number; fileAssetId: string | null; createdAt: number; /** 源里最后一次出现的时间（迁移 1758000080600；按源重算引用时的删除余地按它算），旧行为空 */ seenAt?: number | null };
+/**
+ * 企划（迁移 1758000080500 / 1758000081500，设计 docs/superpowers/specs/2026-11-19-plan-and-assets-design.md §5.1、§5.4）：资产类型 plan 的业务表（id = 资产 id）。
+ * 草稿（shared/plans/schema.ts PlanDraft：intake / messaging / outline / wireframe / handoffs）的 JSON 在对象存储里（draftSha），draftRev 是乐观锁修订号，
+ * stage 是列表的进度（messaging / outline / wireframe / done）。没有「存为版本」：修订都在 module_revisions。
+ * plan_candidates：每一幕最多一份待采用候选（AI 的提案；正文在对象存储，baseKey 是生成时这一幕定稿 + 输入的摘要，hash 是正文哈希，采用要带它）。
+ */
+export type PlanRow = { id: string; workspaceId: string; draftSha: string; draftSize: number; draftRev: number; stage: string; updatedAt: number; handoffs?: string };
+export type PlanCandidateRow = {
+  planId: string;
+  act: string;
+  workspaceId: string;
+  contentSha: string;
+  contentSize: number;
+  baseRev: number;
+  baseKey: string;
+  hash: string;
+  inputDigest: string | null;
+  label: string;
+  trigger: string;
+  prompt: string | null;
+  sessionId: string | null;
+  createdBy: string;
+  createdAt: number;
+};
+/** 设计规范（同上 §4）：资产类型 design_spec 的明细（id = locatorId）。data 是规范字段（JSON），status：draft / generating / generated / failed */
+export type DesignSpecDetailRow = { id: string; data: string; status: string; error: string | null; updatedAt: number };
+/**
+ * Ptengine 档案（迁移 1758000081900-PtengineProfiles，设计 2026-11-19 §14、§15）：资产类型 ptengine_profile 的明细（id = 资产 id），
+ * 一个工作空间同一个 sid 只一行（唯一索引）。secret 是导入 / 重新连接时登录得到的档案连接凭证（JWT，主密钥加密），密码从不落库；
+ * tokenVer 每换一次凭证加 1（续期、重新连接都按它条件更新，多节点只一个写进去）；renewingUntil 是续期认领的租约（同一时刻只一个节点去换）。
+ * status：connected / reconnect（需要重新连接，statusReason 写原因代码）。domains 是 Ptengine 那边登记的采集域名（只读，导入 / 重新连接时刷新）。
+ */
+export type PtengineProfileRow = {
+  id: string;
+  workspaceId: string;
+  sid: string;
+  area: string;
+  accountId: string;
+  accountUid: string;
+  accountEmail: string;
+  timeZone: string;
+  domains: string;
+  status: string;
+  statusReason: string | null;
+  secret: string | null;
+  tokenVer: number;
+  tokenIssuedAt: number;
+  tokenExpiresAt: number;
+  renewingUntil: number | null;
+  importedBy: string;
+  importedAt: number;
+  connectedBy: string;
+  connectedAt: number;
+  updatedAt: number;
+};
 /**
  * 落地页组件（迁移 1758000080300-LpComponents，设计 §16）：资产类型 lp_component 的明细表 lp_components（id = 资产 id = locatorId），
  * 存 v4 库组件的目录项（html / css / js、设置项 JSON、默认设置 JSON）；改组件按资产版本留历史。
  * landing_page_components 记落地页引用了哪些组件 / 表单（保存草稿、发布时按源里的库组件壳重算）。
  */
-export type LpComponentDetailRow = { id: string; workspaceId: string; html: string; css: string; js: string; settingsSchema: string; defaultSettings: string; thumbnail: string | null; updatedAt: number };
+export type LpComponentDetailRow = { id: string; workspaceId: string; /** 代码在对象存储里 */ htmlSha: string; htmlSize: number; cssSha: string; cssSize: number; jsSha: string; jsSize: number; settingsSchema: string; defaultSettings: string; thumbnail: string | null; updatedAt: number };
 export type LandingPageComponentRow = { pageId: string; componentId: string; workspaceId: string };
-export type ModuleRevisionRow = { assetId: string; rev: number; workspaceId: string; label: string; source: string; snapshot: string; sessionId: string | null; createdAt: number };
+export type ModuleRevisionRow = { assetId: string; rev: number; workspaceId: string; label: string; source: string; /** 快照在对象存储里 */ snapshotSha: string; snapshotSize: number; sessionId: string | null; createdAt: number; /** 这一笔是「回到第 N 笔之前」写出来的（撤回 / 重做；迁移 1758000081600） */ restoredFrom?: number | null };
 /**
  * 学一下（迁移 1758000079200-LearnItems，server/learn/）：学到的一条一行，同一次学一下同一个 batchId；idx 是确认卡上的序号。
  * input 是模型给的那一条（shared/learn.ts LearnItemInput，JSON）；target 是写进了哪（JSON，撤回按它）；personalId 是成员的团队条目先给他自己写的那条个人记忆。
@@ -594,6 +659,8 @@ export let SessionDigests: EntitySchema<SessionDigestRow>;
 export let HomeToday: EntitySchema<HomeTodayRow>;
 export let DecisionReceipts: EntitySchema<DecisionReceiptRow>;
 export let Forms: EntitySchema<FormRow>;
+export let RateWindows: EntitySchema<RateWindowRow>;
+export let SessionUploads: EntitySchema<SessionUploadRow>;
 export let FormVersions: EntitySchema<FormVersionRow>;
 export let FormResponses: EntitySchema<FormResponseRow>;
 export let FormReports: EntitySchema<FormReportRow>;
@@ -605,6 +672,10 @@ export let ModuleMedia: EntitySchema<ModuleMediaRow>;
 export let ModuleRevisions: EntitySchema<ModuleRevisionRow>;
 export let LpComponents: EntitySchema<LpComponentDetailRow>;
 export let LandingPageComponents: EntitySchema<LandingPageComponentRow>;
+export let Plans: EntitySchema<PlanRow>;
+export let PlanCandidates: EntitySchema<PlanCandidateRow>;
+export let AssetDesignSpecs: EntitySchema<DesignSpecDetailRow>;
+export let PtengineProfiles: EntitySchema<PtengineProfileRow>;
 export let LearnItems: EntitySchema<LearnItemRow>;
 export let Suggestions: EntitySchema<SuggestionRow>;
 export let SuggestionHits: EntitySchema<SuggestionHitRow>;
@@ -824,7 +895,14 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
   });
   AssetPages = new EntitySchema<PageDetailRow>({
     name: "asset_pages",
-    columns: { id: key({ primary: true, length: 64 }), content: text({ nullable: false }), agentId: key({ nullable: false, length: 64 }), sessionId: key({ nullable: false, length: 64 }) },
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      contentSha: key({ length: 64, default: "" }),
+      contentSize: int({ nullable: false, default: 0 }),
+      searchText: text({ nullable: false, default: "" }),
+      agentId: key({ nullable: false, length: 64 }),
+      sessionId: key({ nullable: false, length: 64 }),
+    },
   });
   AssetFiles = new EntitySchema<FileDetailRow>({
     name: "asset_files",
@@ -837,6 +915,8 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       entries: text({ nullable: true }),
       agentId: key({ nullable: false, length: 64 }),
       sessionId: key({ nullable: false, length: 64 }),
+      image: text({ nullable: true }),
+      font: text({ nullable: true }),
     },
     indices: [{ name: "idx_asset_files_sha", columns: ["sha"] }],
   });
@@ -1072,8 +1152,10 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       layer: key({ nullable: false, length: 16 }),
       slug: key({ nullable: false, length: 40 }),
       coreMarker: int({ nullable: true }),
-      draft: text({ nullable: false }),
-      published: text({ nullable: true }),
+      draftSha: key({ length: 64, default: "" }),
+      draftSize: int({ nullable: false, default: 0 }),
+      publishedSha: key({ length: 64, nullable: true }),
+      publishedSize: int({ nullable: true }),
       v: int({ nullable: false, default: 0 }),
       draftHash: key({ nullable: false, length: 32 }),
       publishedHash: key({ nullable: true, length: 32 }),
@@ -1092,7 +1174,8 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       workspaceId: key({ nullable: false, length: 64 }),
       ontologyId: key({ nullable: false, length: 64 }),
       v: int({ nullable: false }),
-      definition: text({ nullable: false }),
+      definitionSha: key({ length: 64, default: "" }),
+      definitionSize: int({ nullable: false, default: 0 }),
       definitionHash: key({ nullable: false, length: 32 }),
       changes: text({ nullable: false }),
       metricVersions: text({ nullable: false }),
@@ -1829,7 +1912,9 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       workspaceId: key({ nullable: false, length: 64 }),
       version: int({ nullable: false }),
       name: text({ nullable: false }),
-      snapshot: text({ nullable: false }),
+      snapshotSha: key({ length: 64, default: "" }),
+      snapshotSize: int({ nullable: false, default: 0 }),
+      refs: text({ nullable: false, default: "" }),
       createdAt: ms({ nullable: false }),
       createdBy: key({ nullable: false, length: 64 }),
     },
@@ -2228,13 +2313,48 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     ],
   });
 
+  // 跨节点共享的限流窗口（迁移 1758000081000-ClusterState）
+  RateWindows = new EntitySchema<RateWindowRow>({
+    name: "rate_windows",
+    columns: {
+      id: key({ primary: true }),
+      n: int({ nullable: false, default: 0 }),
+      resetAt: ms({ nullable: false }),
+    },
+    indices: [{ name: "idx_rate_windows_reset", columns: ["resetAt"] }],
+  });
+
+  // 会话附件（迁移 1758000081100-SessionUploads）
+  SessionUploads = new EntitySchema<SessionUploadRow>({
+    name: "session_uploads",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ length: 128 }),
+      sessionId: key({ nullable: true, length: 128 }),
+      userId: key(),
+      name: text({ nullable: false }),
+      sandboxName: text({ nullable: false }),
+      mimeType: key(),
+      size: int({ nullable: false }),
+      sha: key({ length: 64 }),
+      pending: int({ nullable: false, default: 0 }),
+      seq: int({ nullable: false, default: 0 }),
+      createdAt: ms({ nullable: false }),
+    },
+    indices: [
+      { name: "idx_session_uploads_session", columns: ["workspaceId", "sessionId", "seq"] },
+      { name: "idx_session_uploads_home", columns: ["workspaceId", "userId", "createdAt"] },
+    ],
+  });
+
   // Kumi 官方模块（迁移 1758000080000-OfficialModules）
   Forms = new EntitySchema<FormRow>({
     name: "forms",
     columns: {
       id: key({ primary: true, length: 64 }),
       workspaceId: key({ length: 64 }),
-      draft: text({ nullable: false }),
+      draftSha: key({ length: 64, default: "" }),
+      draftSize: int({ nullable: false, default: 0 }),
       draftRev: int({ nullable: false, default: 0 }),
       code: key({ length: 64 }),
       status: key({ length: 16 }),
@@ -2243,6 +2363,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       submitKeyHash: text({ nullable: true }),
       previewToken: key({ nullable: true, length: 64 }),
       updatedAt: ms({ nullable: false }),
+      ontoSweep: text({ nullable: true }),
     },
     indices: [
       { name: "uq_forms_code", columns: ["code"], unique: true },
@@ -2255,7 +2376,8 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       formId: key({ primary: true, length: 64 }),
       version: int({ primary: true }),
       workspaceId: key({ length: 64 }),
-      def: text({ nullable: false }),
+      defSha: key({ length: 64, default: "" }),
+      defSize: int({ nullable: false, default: 0 }),
       publishedBy: key({ length: 64 }),
       publishedAt: ms({ nullable: false }),
       note: text({ nullable: true }),
@@ -2333,7 +2455,8 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     columns: {
       id: key({ primary: true, length: 64 }),
       workspaceId: key({ length: 64 }),
-      draft: text({ nullable: false }),
+      draftSha: key({ length: 64, default: "" }),
+      draftSize: int({ nullable: false, default: 0 }),
       draftRev: int({ nullable: false, default: 0 }),
       slug: key({ length: 128 }),
       publishedVersion: int({ nullable: true }),
@@ -2353,11 +2476,18 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       pageId: key({ primary: true, length: 64 }),
       version: int({ primary: true }),
       workspaceId: key({ length: 64 }),
-      source: text({ nullable: false }),
-      compiled: text({ nullable: true }),
+      sourceSha: key({ length: 64, default: "" }),
+      sourceSize: int({ nullable: false, default: 0 }),
+      compiledSha: key({ length: 64, nullable: true }),
+      compiledSize: int({ nullable: true }),
       compilerVersion: key({ length: 32 }),
       issues: text({ nullable: false }),
       trackKeys: text({ nullable: true }),
+      settingsSha: key({ length: 64, nullable: true }),
+      settingsSize: int({ nullable: true }),
+      icon32Sha: key({ length: 64, nullable: true }),
+      icon180Sha: key({ length: 64, nullable: true }),
+      fonts: text({ nullable: true }),
       note: text({ nullable: true }),
       createdBy: key({ length: 64 }),
       createdAt: ms({ nullable: false }),
@@ -2384,10 +2514,13 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       sha256: key({ length: 64 }),
       mime: key({ length: 128 }),
       bytes: int({ nullable: false }),
+      fileAssetId: key({ nullable: true, length: 64 }),
       createdAt: ms({ nullable: false }),
+      seenAt: ms({ nullable: true }),
     },
     indices: [
       { name: "idx_module_media_owner", columns: ["ownerAssetId"] },
+      { name: "idx_module_media_file", columns: ["fileAssetId"] },
       // 每份页面的每张图只登记一行（迁移 1758000080400；storeMedia 插入冲突时忽略）
       { name: "uq_module_media_owner_sha", columns: ["ownerAssetId", "sha256"], unique: true },
     ],
@@ -2400,9 +2533,11 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       workspaceId: key({ length: 64 }),
       label: text({ nullable: false }),
       source: key({ length: 16 }),
-      snapshot: text({ nullable: false }),
+      snapshotSha: key({ length: 64, default: "" }),
+      snapshotSize: int({ nullable: false, default: 0 }),
       sessionId: key({ nullable: true, length: 64 }),
       createdAt: ms({ nullable: false }),
+      restoredFrom: int({ nullable: true }),
     },
   });
   LpComponents = new EntitySchema<LpComponentDetailRow>({
@@ -2410,9 +2545,12 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     columns: {
       id: key({ primary: true, length: 64 }),
       workspaceId: key({ length: 64 }),
-      html: text({ nullable: false }),
-      css: text({ nullable: false }),
-      js: text({ nullable: false }),
+      htmlSha: key({ length: 64, default: "" }),
+      htmlSize: int({ nullable: false, default: 0 }),
+      cssSha: key({ length: 64, default: "" }),
+      cssSize: int({ nullable: false, default: 0 }),
+      jsSha: key({ length: 64, default: "" }),
+      jsSize: int({ nullable: false, default: 0 }),
       settingsSchema: text({ nullable: false }),
       defaultSettings: text({ nullable: false }),
       thumbnail: text({ nullable: true }),
@@ -2427,6 +2565,82 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       workspaceId: key({ length: 64 }),
     },
     indices: [{ name: "idx_landing_page_components_component", columns: ["componentId"] }],
+  });
+  Plans = new EntitySchema<PlanRow>({
+    name: "plans",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ length: 64 }),
+      draftSha: text({ nullable: false, default: "" }),
+      draftSize: int({ nullable: false, default: 0 }),
+      draftRev: int({ nullable: false, default: 0 }),
+      stage: key({ length: 32 }),
+      updatedAt: ms({ nullable: false }),
+      // 做过的页面（迁移 1758000081700）：小 JSON，单独条件更新，不动 draftRev
+      handoffs: text({ nullable: false, default: "[]" }),
+    },
+    indices: [{ name: "idx_plans_ws", columns: ["workspaceId"] }],
+  });
+  PlanCandidates = new EntitySchema<PlanCandidateRow>({
+    name: "plan_candidates",
+    columns: {
+      planId: key({ primary: true, length: 64 }),
+      act: key({ primary: true, length: 32 }),
+      workspaceId: key({ length: 64 }),
+      contentSha: text({ nullable: false }),
+      contentSize: int({ nullable: false, default: 0 }),
+      baseRev: int({ nullable: false }),
+      baseKey: text({ nullable: false }),
+      hash: text({ nullable: false }),
+      inputDigest: text({ nullable: true }),
+      label: text({ nullable: false }),
+      trigger: text({ nullable: false }),
+      prompt: text({ nullable: true }),
+      sessionId: text({ nullable: true }),
+      createdBy: text({ nullable: false }),
+      createdAt: ms({ nullable: false }),
+    },
+    indices: [{ name: "idx_plan_candidates_ws", columns: ["workspaceId"] }],
+  });
+  AssetDesignSpecs = new EntitySchema<DesignSpecDetailRow>({
+    name: "asset_design_specs",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      data: text({ nullable: false }),
+      status: key({ length: 16 }),
+      error: text({ nullable: true }),
+      updatedAt: ms({ nullable: false }),
+    },
+  });
+  PtengineProfiles = new EntitySchema<PtengineProfileRow>({
+    name: "ptengine_profiles",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ length: 64 }),
+      sid: key({ length: 32 }),
+      area: key({ length: 8 }),
+      accountId: key({ length: 64 }),
+      accountUid: key({ length: 64 }),
+      accountEmail: text({ nullable: false }),
+      timeZone: key({ length: 64 }),
+      domains: text({ nullable: false }),
+      status: key({ length: 16 }),
+      statusReason: key({ nullable: true, length: 64 }),
+      secret: text({ nullable: true }),
+      tokenVer: int({ nullable: false, default: 0 }),
+      tokenIssuedAt: ms({ nullable: false }),
+      tokenExpiresAt: ms({ nullable: false }),
+      renewingUntil: ms({ nullable: true }),
+      importedBy: key({ length: 64 }),
+      importedAt: ms({ nullable: false }),
+      connectedBy: key({ length: 64 }),
+      connectedAt: ms({ nullable: false }),
+      updatedAt: ms({ nullable: false }),
+    },
+    indices: [
+      { name: "uq_ptengine_profiles_sid", columns: ["workspaceId", "sid"], unique: true },
+      { name: "idx_ptengine_profiles_renew", columns: ["status", "tokenExpiresAt"] },
+    ],
   });
 
   LearnItems = new EntitySchema<LearnItemRow>({
@@ -2745,7 +2959,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     AssetOntologies, OntoVersions, OntoObjects, OntoLinks, OntoExtensions, OntoObjectVersions, OntoViolations,
     OntoIdentities, OntoSyncStates, OntoSyncRuns, OntoQuarantine, OntoConsents, OntoSuppressions,
     ScheduledJobs, OntoOwners, OntoRules, OntoRuleStates, OntoRuleRuns, OntoGaps, OntoAliases, Automations, AutomationRuns,
-    Forms, FormVersions, FormResponses, FormReports, FormShopifySync, LandingPages, LandingPageVersions, LandingPageStats, ModuleMedia, ModuleRevisions, LpComponents, LandingPageComponents,
+    Forms, FormVersions, FormResponses, FormReports, FormShopifySync, LandingPages, LandingPageVersions, LandingPageStats, ModuleMedia, ModuleRevisions, LpComponents, LandingPageComponents, Plans, PlanCandidates, AssetDesignSpecs, PtengineProfiles,
     OAuthClients, OAuthRequests, OAuthCodes, OAuthGrants, OAuthTokens, McpConfirmations,
-    BillingSubscriptions, CreditBalances, CreditGrants, CreditLedger, UsageEvents, ModelPrices, BillingInvoices, TrialClaims, BillingCatalog];
+    BillingSubscriptions, CreditBalances, CreditGrants, CreditLedger, UsageEvents, ModelPrices, BillingInvoices, TrialClaims, BillingCatalog, RateWindows, SessionUploads];
 }

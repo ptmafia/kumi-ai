@@ -15,8 +15,8 @@ metadata:
 ## 工具
 
 - `module_create { module: "landing_page", name, initial? }`：新建，返回 `id`、`rev`、编辑器地址 `open`；对话随之绑定它。`initial` 传一份完整的 v4 骨架（语言、主题、首屏，见 `references/v4-format.md` §1）。
-- `module_read { id, part? }`：读 `rev` 与结构摘要（区块 › 容器 › 叶子，带 `data-pt-id`）；`part` 写某个 `data-pt-id` 取它的完整 HTML，写 `theme` 取主题块。
-- `module_edit { id, baseRev, label, change }`：提交一笔改动，`change` 是编辑操作数组（`references/v4-format.md` §8）；`label` 用用户的语言写一句改了什么。
+- `module_read { id, part? }`：读 `rev` 与结构摘要（区块 › 容器 › 叶子，带 `data-pt-id`）；`part` 写某个 `data-pt-id` 取它的完整 HTML，写 `theme` 取主题块，写 `settings` 取 SEO 与分享设置（标题、描述、关键词、分享卡片、收录、规范地址）和预检缺项。
+- `module_edit { id, baseRev, label, change }`：提交一笔改动，`change` 是编辑操作数组（`references/v4-format.md` §8）；`label` 用用户的语言写一句改了什么。改 SEO 与分享时 `change` 写 `{ settings: { title?, description?, keywords?, og?: { title?, description? }, noIndex?, canonical? } }`（同样一笔、可撤回）：标题用页面内容的语言、30–60 字符，描述 70–160 字符，关键词 5–10 个，都只用页面里有的事实。
 - `module_undo { id }`：撤回这个对话里最近一笔 AI 改动。
 - `lp_component_save { id?, name, html, css?, js?, settings? }`：把带交互 / 要复用的部件存成组件资产，返回 `shell`，再 `module_edit` 插进去（`references/v4-format.md` §6）。
 - `figma_read { url, nodeId? }`：读 Figma 设计稿（按 `lp-figma` 技能做）。
@@ -33,7 +33,7 @@ metadata:
 
 ### 1. 弄清要什么
 
-推广什么（商品 / 服务、价格、优惠）、给谁看（人群、地域）、流量从哪来（cold 冷流量 = 广告初见 / warm / returning）、希望访客做什么（购买、留资、预约）、行业、有没有真实素材（图片、评价、实绩数字、品牌色与字体）。用户已经说清的不再问；本体里有品牌、商品、设计规范类背景就直接用。
+推广什么（商品 / 服务、价格、优惠）、给谁看（人群、地域）、流量从哪来（cold 冷流量 = 广告初见 / warm / returning）、希望访客做什么（购买、留资、预约）、行业、有没有真实素材（图片、评价、实绩数字、品牌色与字体）。用户已经说清的不再问；本体里有品牌、商品类背景就直接用。工作空间有设计规范（资产，`search_assets` 的 kind `design_spec`）时，用新建时选的那套（搭建目标里写了）或最近的一套：`read_reference` 读它的色彩、字体、语气与禁用，配色与主文案方向按它定。
 
 ### 2. 企划（ptx 的 Step1）
 
@@ -53,6 +53,8 @@ metadata:
 
 `module_create`：名字业务人员一看就懂；`initial` 传 v4 骨架——`<html lang>` 写目标语言，`@theme` 写好品牌色板（5–8 个颜色 token）、字体、字号与间距 token，body 里放第一个区块（首屏）。
 
+结果里有 `designSpec`（页面用的设计规范）时：平台已把规范色写进主题（`--color-brand-1…N` 按占比、`--color-primary`、`--color-accent` 是 CTA 色），区块里用这些 token（`bg-primary`、`text-accent`…）；字体按 `fonts`；文案遵守 `tone` 与禁用（本体里的品牌背景照旧也读，两者都要守）。
+
 ### 4. 逐块生成（ptx 的 Step2 + Step3）
 
 一个区块一笔 `module_edit`（`insert` 到 `root`，`index` 按顺序），基于上一笔返回的 `rev`；用户在编辑器里看着页面一块块长出来。每块写之前读 `reference/block-content-rules.md`（文案要求、各类区块的条目数量），并严格按这一块的 messageIntent / layoutIntent 写。
@@ -63,22 +65,22 @@ ptx 的说法在 Kumi 里对应成：
 |---|---|
 | BlockAsset 设计图、components / layers、viewport / anchor 坐标、JSON schema | 不输出这些：直接写 v4 区块（section › 容器 › 叶子），版式用 flex / grid 与 `md:` / `max-md:` |
 | `svg` / `iconRef` 装饰层（勋章、对话框、箭头、波浪线、星标…） | 内联 `<svg data-pt-type="media">`（颜色用 `currentColor` + `text-brand`），或 `data-pt-type="shape"` 画的色块 / 分隔线 |
-| image2 照片层（商品、场景、人物） | 用户给的图、Figma 导出的图（`/api/landing-pages/…/media/…`）；都没有时用占位：`data-pt-placeholder` + `data-pt-image-prompt`（写清画面）——**占位会阻止发布**，做完列给用户换 |
+| image2 照片层（商品、场景、人物） | 用户给的图、Figma 导出的图（`/api/files/…`）；都没有时用占位：`data-pt-placeholder` + `data-pt-image-prompt`（写清画面）——**占位会阻止发布**，做完列给用户换 |
 | 文字 layer 的 style（fontFamily / fontSize / color…） | `@theme` token + class（`font-serif text-display-1 font-bold text-brand`） |
 | BrandGene、designSpec.primaryColor | 本体里的品牌背景或用户给的；写进 `@theme` |
 | FAQ、倒计时、轮播、悬浮 CTA | 内置组件 `faq` / `countdown` / `carousel` / `sticky-cta`（`references/v4-format.md` §6） |
 | 表单 | Kumi 表单组件（`kumi-form`，设置 `form` = 表单资产 id） |
 | 规则里没有、又要脚本的交互部件 | `lp_component_save` 存成组件，再插它的 `shell` |
 
-按钮都写 `data-pt-track`，值是 JSON `{"eventName":"<埋点名>","properties":[]}`（属性值用单引号包住，例如 `data-pt-track='{"eventName":"cta_hero","properties":[]}'`；埋点名用 `cta_hero`、`cta_mid1`、`cta_offer`、`cta_final`…），数据页按 eventName 统计点击。只写名字不是 JSON 的，编辑器会判为格式不对。
+按钮都写 `data-pt-track`，值是 JSON `{"eventName":"<埋点名>","properties":[]}`（属性值用单引号包住，例如 `data-pt-track='{"eventName":"cta_hero","properties":[]}'`；埋点名用 `cta_hero`、`cta_mid1`、`cta_offer`、`cta_final`…），数据页按 eventName 统计点击。只写名字不是 JSON 的，编辑器会判为格式不对。埋点命名与能用的交互组件见 `references/tracking-and-components.md`（与企划线框共用）。
 
 ### 5. 收尾
 
-逐条过 `reference/self-check.md` 的数量、词汇、意图与语言检查。告诉用户：做好了什么、在哪打开（`open`；用户就在编辑器的 AI 面板里时不用再给）、哪些占位图 / 待确认的文案要换；没发布时提醒一句可以在编辑器里或让你发布。
+逐条过 `reference/self-check.md` 的数量、词汇、意图与语言检查。告诉用户：做好了什么、在哪打开（`open`；用户就在编辑器的 AI 面板里时不用再给）、哪些占位图 / 待确认的文案要换；新建的页面标题默认是页面名称，内容做好后按页面写一版 SEO 标题与描述（`module_edit` 的 `settings`）；没发布时提醒一句可以在编辑器里或让你发布。
 
 ## 改已有的页面
 
-先 `module_read`（需要细节再 `part` 取局部 HTML），只改用户要改的地方：文字 / 链接 / class 用 `set`，整块重写用 `replace`，调顺序用 `move`。`module_edit` 报 `stale_rev`（用户在编辑器里改过）：重新 `module_read`，在新内容上重做这笔，不覆盖用户的改动。报 `invalid_ops`：按结果里的 `rule`（和 `references/v4-format.md` §7）改了再交。
+先 `module_read`（需要细节再 `part` 取局部 HTML；结果里有 `designSpec` 时配色、字体、语气与禁用按它），只改用户要改的地方：文字 / 链接 / class 用 `set`，整块重写用 `replace`，调顺序用 `move`。换 / 加字体：`module_read` 的 `part: "fonts"` 看本页字体、没加载的字体和字体库（用户上传的品牌字体），`module_edit` 的 change 写 `{ "fonts": { "add": [{ "family": "…" }] } }`（字体库或 Google 字体，平台负责加载与发布时子集化），元素用返回的 `font-<token>` class；`{ "fonts": { "resolveMissing": true } }` 补上页面引用了却没加载的字体。跟踪 / 第三方代码（GTM、像素、聊天插件）不写进页面源：`module_read` 的 `part: "code"` 看文件夹继承来的（只读）与本页的代码标签，`module_edit` 的 change 写 `{ "code": { "snippets": [...] } }`（整份；GTM 只填 `{ "type": "gtm", "containerId": "GTM-…" }`，自定义写 `{ "type": "custom", "position": "head" | "bodyStart" | "bodyEnd", "code": "…" }`，每条带 `id`、`name`、`enabled`）或 `{ "code": { "disabledInherited": [id…] } }` 本页停用继承来的；已发布的页面改了立即生效，会出确认卡（`module_undo` 撤回代码改动同样出确认卡）。文件夹上的代码请用户在资产库文件夹菜单「代码标签设置」里改。`module_edit` 报 `stale_rev`（用户在编辑器里改过）：重新 `module_read`，在新内容上重做这笔，不覆盖用户的改动。报 `invalid_ops`：按结果里的 `rule`（和 `references/v4-format.md` §7）改了再交。
 
 ## 规则
 

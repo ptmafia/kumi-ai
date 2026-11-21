@@ -30,6 +30,8 @@ verifyDepsBeforeRun: false
 optimisticRepeatInstall: false
 overrides:
   miniflare>sharp: 0.35.4
+  # pdf.js 只在浏览器里用（设计规范读品牌手册 PDF，src/features/design-spec/pdf.ts）：不装它给 Node 用的原生画布（也免得 jsdom 因此换成原生画布）
+  pdfjs-dist>@napi-rs/canvas: '-'
   # 安全审计 2026-10-16 §4.10：传递依赖的已知漏洞，提升到同一大版本内已修的版本（都在上游声明的范围内）
   undici@>=8.0.0 <8.10.2: 8.11.2
   proxy-addr@<2.0.8: 2.0.8

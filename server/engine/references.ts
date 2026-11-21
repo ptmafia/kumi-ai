@@ -175,6 +175,13 @@ export async function referenceContent(ctx: Context, a: LoadedAsset): Promise<Re
     return { type: "text", text: a.kind === "app" ? await w.appText(asUser(ctx), a) : a.kind === "ontology" ? w.ontologyText(a) : await w.conversationText(asUser(ctx), a) };
   }
   if (a.kind === "table") return { type: "text", text: await tableReferenceText(a) };
+  // 设计规范（设计 2026-11-19 §4）：品牌、色彩占比、字体、Logo 规则、图片风格、语气与禁用（AI 写文案与做页面时按它）
+  if (a.kind === "design_spec") {
+    const { fieldsOf } = await import("../design-spec/service.ts");
+    const { specDigest } = await import("../../shared/design-spec/schema.ts");
+    const f = fieldsOf(a);
+    return { type: "text", text: JSON.stringify({ ...specDigest({ ...f, name: a.name }), ...(f.logoText ? { logoText: f.logoText } : {}), ...(f.logoTagline ? { logoTagline: f.logoTagline } : {}), ...(f.logoRules.clearSpace ? { clearSpace: f.logoRules.clearSpace } : {}), ...(f.logoRules.minSize ? { minSize: f.logoRules.minSize } : {}), ...(f.sourceUrl ? { sourceUrl: f.sourceUrl } : {}) }, null, 1) };
+  }
   if (a.kind === "page") return { type: "text", text: htmlToText(String(a.data?.content ?? "")) };
   if (a.kind === "message") return { type: "text", text: String(a.data?.content ?? "") };
   const f = fileMeta(a);
@@ -531,7 +538,7 @@ export async function searchScope(ctx: Context, sessionId: string, query: string
             .createQueryBuilder("d")
             .select(["d.id AS \"id\""])
             .where("d.id IN (:...chunk)", { chunk })
-            .andWhere("LOWER(d.content) LIKE :q ESCAPE '!'", { q: likePattern(t) })
+            .andWhere(`LOWER(d.${kind === "page" ? "searchText" : "content"}) LIKE :q ESCAPE '!'`, { q: likePattern(t) })
             .getRawMany<{ id: string }>();
           for (const r of found) hit(byLocator.get(r.id)!, "正文", 1);
         }

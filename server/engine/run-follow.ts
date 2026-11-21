@@ -1,5 +1,6 @@
 // 跟随一次运行的事件：按 id 递增轮询 events 表，直到运行进入终态且事件读完（或调用方中止）。
 // 会话页的 SSE（server/api.ts 的 streamRunEvents）与应用的 agents.chat 能力共用这一份。
+import { inflatePayload } from "../blobs/payload.ts";
 import { MoreThan } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { Events, Runs } from "../db/entities.ts";
@@ -63,7 +64,8 @@ export async function followRunEvents(
         if (recent.has(e.id)) continue;
         recent.set(e.id, t);
         fresh++;
-        onEvent({ id: e.id, type: e.type, data: hide(JSON.parse(e.data)), createdAt: e.createdAt });
+        // 超过 64 KB 转存进对象存储的事件按引用取回原文（server/blobs/payload.ts）
+        onEvent({ id: e.id, type: e.type, data: hide(JSON.parse(await inflatePayload(ctx.workspaceId, e.data))), createdAt: e.createdAt });
       }
       // 早于回看窗口的 id 移出 recent，游标推进到它们之中最大的那个
       for (const [id, at] of recent)

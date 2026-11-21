@@ -15,11 +15,11 @@ after(async () => {
   await teardownTestDb();
 });
 
-test("registry lists form and landing_page", async () => {
+test("registry lists landing_page, form and plan", async () => {
   const { OFFICIAL_MODULES, moduleOf } = await import("../shared/modules/registry.ts");
   assert.deepEqual(
     OFFICIAL_MODULES.map((m) => m.id),
-    ["landing_page", "form"],
+    ["landing_page", "form", "plan"],
   );
   assert.equal(moduleOf("form"), "form");
   assert.equal(moduleOf("landing_page"), "landing_page");
@@ -35,10 +35,10 @@ test("asset kinds create, trash and purge clean business rows", async () => {
   const page = await createAsset(ctx, "landing_page", "春季上新", {});
   assert.equal(page.visibility, "private", "落地页默认私有");
   const now = Date.now();
-  await insertRow("forms", { id: form.id, workspaceId: ctx.workspaceId, draft: "{}", draftRev: 1, code: "abc123", status: "draft", publishedVersion: null, settings: "{}", submitKeyHash: null, previewToken: null, updatedAt: now });
+  await insertRow("forms", { id: form.id, workspaceId: ctx.workspaceId, draftSha: "", draftSize: 0, draftRev: 1, code: "abc123", status: "draft", publishedVersion: null, settings: "{}", submitKeyHash: null, previewToken: null, updatedAt: now });
   await insertRow("form_responses", { id: "fr_1", formId: form.id, workspaceId: ctx.workspaceId, version: 1, answers: "{}", locale: "zh", status: "complete", endingId: null, durationMs: 1000, source: "link", clientId: "c1", meta: "{}", objectId: null, createdAt: now, updatedAt: now });
   await insertRow("module_media", { id: "mm_1", workspaceId: ctx.workspaceId, ownerAssetId: form.id, sha256: "a".repeat(64), mime: "image/png", bytes: 10, createdAt: now });
-  await insertRow("module_revisions", { assetId: form.id, rev: 1, workspaceId: ctx.workspaceId, label: "init", source: "user", snapshot: "{}", sessionId: null, createdAt: now });
+  await insertRow("module_revisions", { assetId: form.id, rev: 1, workspaceId: ctx.workspaceId, label: "init", source: "user", snapshotSha: "", snapshotSize: 0, sessionId: null, createdAt: now });
   // 可进回收站
   await trashAsset(ctx, form.id);
   assert.ok((await getAsset(ctx, form.id, { includeDeleted: true, withData: false })).deletedAt);
@@ -49,9 +49,9 @@ test("asset kinds create, trash and purge clean business rows", async () => {
   assert.equal(await countRows("module_media", { ownerAssetId: form.id }), 0);
   assert.equal(await countRows("module_revisions", { assetId: form.id }), 0);
 
-  await insertRow("landing_pages", { id: page.id, workspaceId: ctx.workspaceId, draft: "<html></html>", draftRev: 1, slug: "spring", publishedVersion: null, publishedUrl: null, host: "kumi", settings: "{}", updatedAt: now });
+  await insertRow("landing_pages", { id: page.id, workspaceId: ctx.workspaceId, draftSha: "", draftSize: 0, draftRev: 1, slug: "spring", publishedVersion: null, publishedUrl: null, host: "kumi", settings: "{}", updatedAt: now });
   await insertRow("landing_page_stats", { pageId: page.id, day: "2026-11-18", kind: "view", key: "", workspaceId: ctx.workspaceId, count: 3 });
-  await insertRow("landing_page_versions", { pageId: page.id, version: 1, workspaceId: ctx.workspaceId, source: "<html></html>", compiled: null, compilerVersion: "1.0.1", issues: "[]", note: null, createdBy: ctx.userId, createdAt: now, published: 0 });
+  await insertRow("landing_page_versions", { pageId: page.id, version: 1, workspaceId: ctx.workspaceId, sourceSha: "", sourceSize: 0, compiledSha: null, compiledSize: null, compilerVersion: "1.0.1", issues: "[]", note: null, createdBy: ctx.userId, createdAt: now, published: 0 });
   await purgeAsset(ctx, page.id);
   assert.equal(await countRows("landing_pages", { id: page.id }), 0);
   assert.equal(await countRows("landing_page_stats", { pageId: page.id }), 0);
@@ -66,6 +66,7 @@ test("module settings default on and owner-only", async () => {
     [
       ["landing_page", true],
       ["form", true],
+      ["plan", true],
     ],
   );
   assert.equal(typeof before.body.modules[0].count, "number");
@@ -104,6 +105,8 @@ test("module routes round-trip through hash", async () => {
     ["#/landing-pages", { name: "landingPages" }],
     ["#/landing-pages/new", { name: "landingPageNew" }],
     ["#/landing-pages/lp_1/data", { name: "landingPageEdit", id: "lp_1", tab: "data" }],
+    // 发布页的分区（SEO 与分享、页面体检）
+    ["#/landing-pages/lp_1/publish/seo", { name: "landingPageEdit", id: "lp_1", tab: "publish", section: "seo" }],
   ];
   for (const [hash, route] of cases) {
     assert.deepEqual(parseHash(hash), route, hash);

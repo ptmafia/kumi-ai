@@ -4,9 +4,9 @@ description: How to troubleshoot connection problems - an expired authorization 
 type: troubleshooting
 audience: both
 assets: [connection]
-capabilities: [D02, D03, D04, D05, D06, D07, D08, D09, D10, D13, T10, X01, X02]
+capabilities: [D02, D03, D04, D05, D06, D07, D08, D09, D10, D13, D15, T10, X01, X02]
 philosophy: [answer-first, same-kumi-everywhere]
-verified: 2026-10-25@c-connect
+verified: 2026-11-22@c198fe24
 ---
 
 This page covers the kind of problem where "Kumi can't get the data": the authorization for an ad platform, store or analytics tool expired, a setting needs changing on the platform side, your own account isn't connected yet, a platform's data hasn't been connected, it can read but not change things, an MCP server's connection test failed, or you can't connect to Kumi from the AI client you use. Connections are the channel Kumi uses to fetch data and take action; when the channel breaks, Kumi says plainly in the answer which one wasn't used and where to fix it, rather than making up a number for you (see [Answer first, build second](/en/philosophy/answer-first/)).
@@ -68,6 +68,22 @@ One line for agents: data status `auth_failed` (credentials failed), `setup_requ
 **If it still doesn't work**: make sure the account you use to sign in to the platform has access to this ad account; for shared credentials, ask the owner to reauthorize. The "Connections to re-authorize" section in "Today" on Home can only be reordered, not removed (see [Layout configuration](/en/ui/ui-config/)); this item only disappears once it's dealt with.
 
 One line for agents: integration connection status `reauth`; "Today" item `kind: "connection"` on Home.
+
+## The Ptengine profile "X" lost its connection
+
+The answer says "The Ptengine profile "X" lost its connection. Ask the profile's manager to click "Reconnect" on the profile page and sign in to Ptengine again"; the profile's status is **Needs reconnecting**; the profile's managers get the notification "The Ptengine profile "X" lost its connection, so the ontology and agents can't get its data for now…".
+
+**Why this happens**: at import, Kumi exchanged the importer's Ptengine sign-in for the profile's connection credentials, which then renew automatically. During renewal or a data request, Ptengine stopped accepting them — the importer changed their password, the account was deactivated, or it lost access to the profile — or they couldn't be renewed for a while and expired.
+
+**What to do**:
+
+1. The profile's manager (whoever imported it, or someone it's shared with as "Can manage") opens the profile in the Library and clicks **Reconnect…**.
+2. Sign in with the Ptengine account used for the import (enter the code if two-factor is on). Another account is refused: "This profile is connected with the Ptengine account X. Sign in with X to reconnect it".
+3. Once you see ""X" is reconnected", ask the question again.
+
+**Still not working**: if it says the Ptengine account can no longer see the profile, restore that account's access in Ptengine first; if the profile has profile-level two-factor turned on in Ptengine, complete that profile's verification in Ptengine first. See [Import Ptengine profiles](/en/data/ptengine-profiles/).
+
+For agents: the data result is `integration_not_connected`; requests through the proxy return 409 `ptengine_reconnect`.
 
 ## Token-based connection stopped working (Meta system user tokens, Shopify access tokens)
 

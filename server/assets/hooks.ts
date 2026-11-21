@@ -2,7 +2,7 @@
 // 由 server/api.ts 在启动时导入一次完成登记；资产层（repo.ts）不直接依赖这些业务模块，避免循环引用。
 import { IsNull, Not } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { Assets, FormReports, FormResponses, FormShopifySync, Forms, FormVersions, IntegrationCredentials, LandingPageComponents, LandingPages, LandingPageStats, LandingPageVersions, ModuleMedia, ModuleRevisions, Sessions, TableRows, Workspaces } from "../db/entities.ts";
+import { Assets, FormReports, FormResponses, FormShopifySync, Forms, FormVersions, IntegrationCredentials, LandingPageComponents, LandingPages, LandingPageStats, LandingPageVersions, ModuleMedia, ModuleRevisions, Plans, PlanCandidates, Sessions, TableRows, Workspaces } from "../db/entities.ts";
 import { fail, now, transaction, type Context } from "../store";
 import { lockTree } from "./paths";
 import { assistantSettingsOf } from "../../shared/assistant.ts";
@@ -17,6 +17,8 @@ import { deleteSessionReads } from "../engine/session-reads";
 import { destroySessionSandbox } from "../engine/sandbox";
 import { onPurge, onRestore, onTrash, purgeAsset } from "./repo";
 import { onPurgeOntology, onRestoreOntology, onTrashOntology } from "../ontology/defs.ts";
+// 图片（file 资产里的图片）：草稿里还用着时不能进回收站——钩子在 server/images/library.ts 里登记（设计 2026-11-19 §3）
+import "../images/library.ts";
 
 const sys = (ctx: Context): Context => ({ ...ctx, role: "owner", system: true });
 
@@ -163,6 +165,39 @@ onPurge("landing_page", async (ctx, a) => {
     await repo(LandingPageVersions).delete({ workspaceId: ws, pageId: a.id });
     await repo(LandingPages).delete({ workspaceId: ws, id: a.id });
   });
+});
+
+/** 企划（docs/superpowers/specs/2026-11-19-plan-and-assets-design.md §5.1、§5.4）：业务表 plans、待采用候选 plan_candidates，连同修订与图片引用 */
+onPurge("plan", (ctx, a) =>
+  purgeModuleRows(ctx.workspaceId, a.id, async () => {
+    await repo(PlanCandidates).delete({ workspaceId: ctx.workspaceId, planId: a.id });
+    await repo(Plans).delete({ workspaceId: ctx.workspaceId, id: a.id });
+  }),
+);
+/** 设计规范（同上 §4）：明细与版本随资产删；Logo 等图片的引用登记一起删 */
+onPurge("design_spec", async (ctx, a) => {
+  await repo(ModuleMedia).delete({ workspaceId: ctx.workspaceId, ownerAssetId: a.id });
+});
+
+/**
+ * 图片资产（设计 2026-11-19 §3）彻底删除：引用登记留着（字节还要给已发布页面用，保留期回收按 module_media 认），只是不再指向这张图；
+ * 草稿里还用着它的页面在页面检查里报图片找不到（MEDIA_MISSING）。
+ */
+onPurge("file", async (ctx, a) => {
+  await repo(ModuleMedia).update({ workspaceId: ctx.workspaceId, fileAssetId: a.id }, { fileAssetId: null });
+});
+
+/**
+ * Ptengine 档案（设计 2026-11-19 §15.1、§15.2）：被本体用作 Ptengine 数据源时不能直接进回收站（409 profile_in_use，列出依赖）；
+ * 彻底删除时连接凭证与续期任务一起删。回收站里的档案代理与取数一律当作不存在，续期照常（恢复后不用重新连接）。
+ */
+onTrash("ptengine_profile", async (ctx, a) => {
+  const { assertProfileUnused } = await import("../integrations/ptengine/profiles.ts");
+  await assertProfileUnused(ctx, a.id, a.name);
+});
+onPurge("ptengine_profile", async (ctx, a) => {
+  const { purgeProfileRows } = await import("../integrations/ptengine/profiles.ts");
+  await purgeProfileRows(ctx.workspaceId, a.id);
 });
 
 /** 落地页组件（设计 §16）：明细随资产删；引用记录一起删（还引用它的落地页在页面检查里报组件找不到） */

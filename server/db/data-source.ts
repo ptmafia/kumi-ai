@@ -85,6 +85,21 @@ import { UserTheme1758000079700 } from "./migrations/1758000079700-UserTheme.ts"
 import { OfficialModules1758000080000 } from "./migrations/1758000080000-OfficialModules.ts";
 import { LpComponents1758000080300 } from "./migrations/1758000080300-LpComponents.ts";
 import { ModuleMediaUnique1758000080400 } from "./migrations/1758000080400-ModuleMediaUnique.ts";
+import { PlanAndDesignSpec1758000080500 } from "./migrations/1758000080500-PlanAndDesignSpec.ts";
+import { ImageAssets1758000080600 } from "./migrations/1758000080600-ImageAssets.ts";
+import { ModuleContentBlobs1758000080700 } from "./migrations/1758000080700-ModuleContentBlobs.ts";
+import { AssetContentBlobs1758000080800 } from "./migrations/1758000080800-AssetContentBlobs.ts";
+import { CoreContentBlobs1758000080900 } from "./migrations/1758000080900-CoreContentBlobs.ts";
+import { ClusterState1758000081000 } from "./migrations/1758000081000-ClusterState.ts";
+import { SessionUploads1758000081100 } from "./migrations/1758000081100-SessionUploads.ts";
+import { LegacyFilesToBlobs1758000081200 } from "./migrations/1758000081200-LegacyFilesToBlobs.ts";
+import { LandingPageSeo1758000081300 } from "./migrations/1758000081300-LandingPageSeo.ts";
+import { LandingPageSeoBlobs1758000081400 } from "./migrations/1758000081400-LandingPageSeoBlobs.ts";
+import { PlanContent1758000081500 } from "./migrations/1758000081500-PlanContent.ts";
+import { RevisionRestoredFrom1758000081600 } from "./migrations/1758000081600-RevisionRestoredFrom.ts";
+import { PlanHandoffs1758000081700 } from "./migrations/1758000081700-PlanHandoffs.ts";
+import { FontAssets1758000081800 } from "./migrations/1758000081800-FontAssets.ts";
+import { PtengineProfiles1758000081900 } from "./migrations/1758000081900-PtengineProfiles.ts";
 import { FormResponseStep1758000080100 } from "./migrations/1758000080100-FormResponseStep.ts";
 import { FormShopifySync1758000080200 } from "./migrations/1758000080200-FormShopifySync.ts";
 import { RunQueue1758000062000 } from "./migrations/1758000062000-RunQueue.ts";
@@ -99,7 +114,7 @@ let initializing: Promise<DataSource> | null = null;
  * active 在事务落定后置 false：事务体里漏出去的 fire-and-forget 回调仍会继承
  * 这个 ctx，不能让它在事务结束后还被当成"事务内"（绕过锁、用已结束的 manager）。
  */
-type TxCtx = { manager: EntityManager | null; holdsSqliteLock: boolean; active: boolean; isTx: boolean; after?: (() => void)[] };
+type TxCtx = { manager: EntityManager | null; holdsSqliteLock: boolean; active: boolean; isTx: boolean; after?: (() => void)[]; afterCommit?: (() => void)[]; committed?: boolean };
 const txContext = new AsyncLocalStorage<TxCtx>();
 
 /**
@@ -228,7 +243,7 @@ export async function initDb(opts: { dropSchema?: boolean } = {}): Promise<DataS
     // --packages=external）看不到 glob 指向哪些文件，迁移类不会被打进
     // dist/server.js；生产环境 node dist/server.js 时该路径相对 cwd 也不存在，
     // 结果是开发环境迁移正常、生产环境一张表都不建，且不报错。
-    migrations: [Baseline1758000000000, MessageAuditSeq1758000001000, InterruptedEffects1758000002000, RunLanes1758000003000, RunCost1758000004000, Spans1758000005000, RunCommands1758000006000, SessionStore1758000007000, RunInstance1758000008000, Apps1758000009000, StoreListings1758000010000, AppTokens1758000011000, AppToolGuards1758000012000, AppsHardening1758000013000, HotIndexes1758000014000, SessionSandboxes1758000015000, PublishLocks1758000015100, Invites1758000016000, SystemMeta1758000017000, IdempotencyScope1758000018000, AssetModel1758000019000, UserLocale1758000020000, AssetPaths1758000021000, LinksAndNotifications1758000022000, AgentMemoryPerUser1758000023000, AppCreation1758000024000, AgentEval1758000025000, Integrations1758000026000, KumiRename1758000027000, SessionReferences1758000028000, SessionKind1758000028500, EvalRunsList1758000028600, SessionApprovalMode1758000028700, InteractiveUi1758000029000, RunAgent1758000029100, Reviews1758000030000, EvalUiStats1758000031000, UiHost1758000032000, RunStatus1758000033000, RunWait1758000034500, RunLimitDefaults1758000034600, RunGuard1758000034700, AppTables1758000036000, AppCreatorSwitch1758000037000, EvalDefaultSet1758000038000, Ontology1758000039000, OntologyP11758000040000, Billing1758000050000, EmailVerifications1758000051000, SandboxPlatformOnly1758000052000, PersonalMemory1758000056000, SingleAssistant1758000057000, SessionOwners1758000058000, UsageMeterKey1758000059050, Automations1758000060000, RunQueue1758000062000, BlobHolders1758000064000, RuleTitleRepair1758000064500, McpServer1758000070000, HomeToday1758000071500, HomeTodayGaps1758000072500, IntegrationUsage1758000073200, McpHealth1758000073600, MemoryStructure1758000074400, ReasoningAuto1758000075100, QualityDaily1758000075200, OntologyLabels1758000075700, SkillEnv1758000076000, UiConfigs1758000076600, Onboarding1758000077300, BillingGlobalOnly1758000077500, HomeTodayPulse1758000078300, DecisionReceipts1758000079000, LearnItems1758000079200, Suggestions1758000079400, SeatsNext1758000079650, UserTheme1758000079700, OfficialModules1758000080000, FormResponseStep1758000080100, FormShopifySync1758000080200, LpComponents1758000080300, ModuleMediaUnique1758000080400],
+    migrations: [Baseline1758000000000, MessageAuditSeq1758000001000, InterruptedEffects1758000002000, RunLanes1758000003000, RunCost1758000004000, Spans1758000005000, RunCommands1758000006000, SessionStore1758000007000, RunInstance1758000008000, Apps1758000009000, StoreListings1758000010000, AppTokens1758000011000, AppToolGuards1758000012000, AppsHardening1758000013000, HotIndexes1758000014000, SessionSandboxes1758000015000, PublishLocks1758000015100, Invites1758000016000, SystemMeta1758000017000, IdempotencyScope1758000018000, AssetModel1758000019000, UserLocale1758000020000, AssetPaths1758000021000, LinksAndNotifications1758000022000, AgentMemoryPerUser1758000023000, AppCreation1758000024000, AgentEval1758000025000, Integrations1758000026000, KumiRename1758000027000, SessionReferences1758000028000, SessionKind1758000028500, EvalRunsList1758000028600, SessionApprovalMode1758000028700, InteractiveUi1758000029000, RunAgent1758000029100, Reviews1758000030000, EvalUiStats1758000031000, UiHost1758000032000, RunStatus1758000033000, RunWait1758000034500, RunLimitDefaults1758000034600, RunGuard1758000034700, AppTables1758000036000, AppCreatorSwitch1758000037000, EvalDefaultSet1758000038000, Ontology1758000039000, OntologyP11758000040000, Billing1758000050000, EmailVerifications1758000051000, SandboxPlatformOnly1758000052000, PersonalMemory1758000056000, SingleAssistant1758000057000, SessionOwners1758000058000, UsageMeterKey1758000059050, Automations1758000060000, RunQueue1758000062000, BlobHolders1758000064000, RuleTitleRepair1758000064500, McpServer1758000070000, HomeToday1758000071500, HomeTodayGaps1758000072500, IntegrationUsage1758000073200, McpHealth1758000073600, MemoryStructure1758000074400, ReasoningAuto1758000075100, QualityDaily1758000075200, OntologyLabels1758000075700, SkillEnv1758000076000, UiConfigs1758000076600, Onboarding1758000077300, BillingGlobalOnly1758000077500, HomeTodayPulse1758000078300, DecisionReceipts1758000079000, LearnItems1758000079200, Suggestions1758000079400, SeatsNext1758000079650, UserTheme1758000079700, OfficialModules1758000080000, FormResponseStep1758000080100, FormShopifySync1758000080200, LpComponents1758000080300, ModuleMediaUnique1758000080400, PlanAndDesignSpec1758000080500, ImageAssets1758000080600, ModuleContentBlobs1758000080700, AssetContentBlobs1758000080800, CoreContentBlobs1758000080900, ClusterState1758000081000, SessionUploads1758000081100, LegacyFilesToBlobs1758000081200, LandingPageSeo1758000081300, LandingPageSeoBlobs1758000081400, PlanContent1758000081500, RevisionRestoredFrom1758000081600, PlanHandoffs1758000081700, FontAssets1758000081800, PtengineProfiles1758000081900],
     // 每个迁移各自一个事务：个别迁移（如 pg 的 CREATE INDEX CONCURRENTLY）必须在事务外执行
     migrationsTransactionMode: "each",
     logging: process.env.DB_LOGGING === "true",
@@ -341,6 +356,8 @@ export async function runMigrationsLocked(source: DataSource): Promise<void> {
   try {
     await qr.query("SET statement_timeout = 0");
     await qr.query("SET lock_timeout = '15s'");
+    // 迁移事务里会等对象存储（1758000080700 把内容搬进去）：别让空闲事务超时把迁移连接断掉
+    await qr.query("SET idle_in_transaction_session_timeout = 0");
     // 用 try 版轮询而不是阻塞等锁：阻塞中的 pg_advisory_lock 是一条一直开着的语句，
     // 拿到锁的一方执行 CREATE INDEX CONCURRENTLY 时要等所有进行中的事务结束——两边互等，死锁（实测）
     const deadline = Date.now() + 10 * 60_000;
@@ -358,6 +375,7 @@ export async function runMigrationsLocked(source: DataSource): Promise<void> {
       await qr.query("SELECT pg_advisory_unlock(77310001)");
       await qr.query("RESET statement_timeout");
       await qr.query("RESET lock_timeout");
+      await qr.query("RESET idle_in_transaction_session_timeout");
     } catch {
       /* 连接坏了：锁随会话结束自动释放 */
     }
@@ -411,9 +429,13 @@ export function tx<T>(
     const body = (m: EntityManager) => { ctx.manager = m; return fn(m); };
     return txContext
       .run(ctx, () => (level ? source.transaction(level, body) : source.transaction(body)))
+      .then((v) => {
+        ctx.committed = true;
+        return v;
+      })
       .finally(() => {
         ctx.active = false;
-        for (const f of ctx.after ?? []) {
+        for (const f of [...(ctx.after ?? []), ...(ctx.committed ? (ctx.afterCommit ?? []) : [])]) {
           try { f(); } catch { /* 落定后的回调出错不影响事务结果 */ }
         }
       });
@@ -439,6 +461,13 @@ export function outsideTx<T>(fn: () => T): T {
 export function afterTx(fn: () => void): void {
   const c = liveCtx();
   if (c?.isTx) (c.after ??= []).push(fn);
+  else fn();
+}
+
+/** 当前事务提交之后再执行 fn（回滚就不执行）；不在事务里时立即执行。fn 同步调用、不 await。 */
+export function afterCommit(fn: () => void): void {
+  const c = liveCtx();
+  if (c?.isTx) (c.afterCommit ??= []).push(fn);
   else fn();
 }
 

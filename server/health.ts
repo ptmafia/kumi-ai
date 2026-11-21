@@ -7,7 +7,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 import { getDataSource } from "./db/data-source.ts";
 import { phase } from "./lifecycle";
-import { INSTANCE_ID } from "./engine/instance";
+import { INSTANCE_ID, workerAlive } from "./engine/instance";
 import { MAX_CONCURRENT_RUNS, totalRunCount } from "./engine/concurrency";
 
 let clientDir: string | undefined;
@@ -73,7 +73,8 @@ export function handleHealth(req: IncomingMessage, res: ServerResponse): boolean
   }
   if (path === "/api/readyz") {
     void readiness().then(
-      (r) => json(res, r.ok ? 200 : 503, { status: r.status, instanceId: INSTANCE_ID, version: appVersion(), runsInFlight: totalRunCount(), maxRuns: MAX_CONCURRENT_RUNS }),
+      // noWorker：按角色部署时这个节点没有 worker 角色、最近一分钟没有任何 worker 心跳（排进队列的运行、重计算任务没人做）。只是提示，不改就绪状态
+      (r) => json(res, r.ok ? 200 : 503, { status: r.status, instanceId: INSTANCE_ID, version: appVersion(), runsInFlight: totalRunCount(), maxRuns: MAX_CONCURRENT_RUNS, ...(workerAlive() ? {} : { noWorker: true }) }),
       () => json(res, 503, { status: "error" }),
     );
     return true;

@@ -55,6 +55,8 @@ const isPlainObject = (v: unknown): v is Record<string, unknown> => !!v && typeo
 export function approvalNoticeText(notice: NonNullable<PendingApproval["notice"]>, vars: readonly string[] = []): string {
   if (notice === "skill_env")
     return t("这个技能的脚本将拿到环境变量 {names}，脚本可以访问外网。确认后，这个技能用同一组变量时不再提示。", { names: vars.join(t("、")) });
+  if (notice === "web_unlisted_url")
+    return t("这次对话读到了网上的内容，现在要打开的网址没有出现在你的消息或搜索结果里。为防止网页里夹带的指令把资料带到外面，打开前请看一眼地址。");
   return notice === "team_memory"
     ? t("这是团队共享的记忆：工作空间里每个人用 Kumi 时都会用到，所以每次改动都要确认。")
     : t("这次对话读到了外部内容（连接的服务、上传的文件或代码执行的结果）。为防止里面夹带的指令悄悄改动记忆，保存前请看一眼内容。");

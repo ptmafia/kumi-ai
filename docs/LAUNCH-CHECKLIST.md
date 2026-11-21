@@ -2,11 +2,22 @@
 
 产品正式上线（或第一个客户接入）之前要完成的事。开发期间定为「上线时再做」的都记在这里；做完一项就从这里删掉，结论写进对应的文档。
 
+每条开头的〔〕写**什么时候必须做**：
+
+- 〔上线前〕正式上线或第一个客户接入之前必须完成；
+- 〔上架前〕在 Claude / ChatGPT 等外部目录上架 Kumi MCP 之前；
+- 〔多节点前〕按多节点 / 多实例部署之前（单机部署不受影响）；
+- 〔有代理商客户前〕第一个代理商（一个工作空间里管多个客户）客户接入之前；
+- 〔有需求时〕有具体需求时再做，做之前先满足写明的前提；
+- 〔真实用量后〕上线后看真实数据再定，不阻塞上线；到点就复核。
+
+不阻塞上线、按需求再做的放在最后「以后再做」。
+
 ## 1. 执行服务（沙箱）
 
 `CF_SANDBOX_URL` / `CF_SANDBOX_TOKEN` 是唯一的执行服务，所有工作空间只读继承；没配就所有工作空间都没有沙箱。机制见 [SANDBOX.md](SANDBOX.md)。
 
-- **部署新 Worker `kumi-sandbox`**（`sandbox/cloudflare-executor`，`wrangler.jsonc` 里的名字）。开发环境的 `CF_SANDBOX_URL` 仍指向改名前部署的 `pi-studio-sandbox`；`kumi-sandbox` 的容器没有注册成功，原因是 `CF_API_TOKEN` 缺少 Workers Containers 编辑权限（镜像仓库权限不足时也要加），或改用 `npx wrangler login` 以账号身份部署。步骤（仓库根目录，本机要有 Docker 构建 linux/amd64 镜像）：
+- **部署新 Worker `kumi-sandbox`**〔上线前〕（`sandbox/cloudflare-executor`，`wrangler.jsonc` 里的名字）。开发环境的 `CF_SANDBOX_URL` 仍指向改名前部署的 `pi-studio-sandbox`；`kumi-sandbox` 的容器没有注册成功，原因是 `CF_API_TOKEN` 缺少 Workers Containers 编辑权限（镜像仓库权限不足时也要加），或改用 `npx wrangler login` 以账号身份部署。步骤（仓库根目录，本机要有 Docker 构建 linux/amd64 镜像）：
   ```
   cd sandbox/cloudflare-executor
   set -a; . ../../.env; set +a
@@ -15,109 +26,131 @@
   printf %s "$CF_SANDBOX_TOKEN" | npx wrangler secret put EXECUTOR_TOKEN
   ```
   然后把 `CF_SANDBOX_URL` 改成 `https://kumi-sandbox.<账号子域>.workers.dev` 并重启。镜像没变时重新部署只更新 Worker 代码，容器滚动替换几分钟，期间命令可能被中断。
-- **部署后逐项验证**（线上是旧版 Worker 时 Kumi 自动降级照常工作，但下面这些都不生效）：
+- **部署后逐项验证**〔上线前〕（线上是旧版 Worker 时 Kumi 自动降级照常工作，但下面这些都不生效）：
   1. 会话里让 Kumi 执行一条命令、读写一个文件、打开一次项目预览。
   2. 长输出落盘：跑 `seq 1 100000`，bash 工具的运行追踪里出现 `Full output: /tmp/output-….log`，服务端日志不再有「执行服务是旧协议，已自动降级」。
   3. 预览 CSP：预览页面的响应头带 `Content-Security-Policy: connect-src 'self'`，页面里 `fetch("https://example.com")` 被拦下。
   4. 续期接口：`curl -s -X POST "$CF_SANDBOX_URL/env/keepalive" -H "Authorization: Bearer $CF_SANDBOX_TOKEN" -H 'content-type: application/json' -d '{"key":"probe/none"}'` 返回 `{"status":"gone","timeoutApplied":false}`（旧版回 404）。预览页面保持在前台 15 分钟以上一直可用；服务端日志不再有「执行服务不支持续期」，`npx wrangler tail` 里没有「设置容器空闲回收时长失败」。
   5. 回收：关掉预览、离开 12 分钟以上再回来，预览卡片显示「预览已暂停」；「重新打开预览」从源码快照还原项目、只重启服务。
   6. 都通过后删除旧 Worker `pi-studio-sandbox`（只删这一个）。
-- **出网白名单**：容器以 `enableInternet: true` 启动（`src/container.js`），沙箱能访问任意外网。上生产前改成白名单：默认只放包源（npm / PyPI 等）加客户在工作空间里声明的域名，平台与工作空间两级可配，命中拒绝时给出能看懂的原因。这是提示注入后外泄数据的主通道，生产必须做（安全审计 [product-review/2026-10-16-security-compliance-audit.md](product-review/2026-10-16-security-compliance-audit.md) §7.2 #6、§8）。本机开发的执行服务（sandbox-runtime）已经只放包源白名单。
-- **长运行期间给沙箱续期**：容器无操作 10 分钟（`INACTIVITY_MS`）休眠、磁盘不保留；`keepaliveSessionSandbox`（`server/engine/sandbox.ts`）目前只有预览心跳在用。新建 Agent 默认最多 200 轮、6 小时，长运行中途 10 分钟以上不碰沙箱（长时间思考、等人回答）时沙箱里的文件可能丢。要做：运行期间按休眠时间的一半定时续期，同时核对 `SANDBOX_METER_IDLE_MS` 的计量。
-- **评估的等待上限**：`server/evals/service.ts` 每条用例等到 Agent 的运行时间上限 + 30 秒，一批用例可能等很久；上线前给评估单独的上限（例如每条 15 分钟）或评估时覆盖运行限制。
-- 负载均衡 / 反向代理的空闲超时不要低于 SSE 心跳间隔（Nginx `proxy_read_timeout`、ALB idle timeout 保持默认 60 秒即可）。
+- **出网白名单**〔上线前〕：容器以 `enableInternet: true` 启动（`src/container.js`），沙箱能访问任意外网。上生产前改成白名单：默认只放包源（npm / PyPI 等）加客户在工作空间里声明的域名，平台与工作空间两级可配，命中拒绝时给出能看懂的原因。这是提示注入后外泄数据的主通道，生产必须做（安全审计 [product-review/2026-10-16-security-compliance-audit.md](product-review/2026-10-16-security-compliance-audit.md) §7.2 #6、§8）。本机开发的执行服务（sandbox-runtime）已经只放包源白名单。
+- **长运行期间给沙箱续期**〔上线前〕：容器无操作 10 分钟（`INACTIVITY_MS`）休眠、磁盘不保留；`keepaliveSessionSandbox`（`server/engine/sandbox.ts`）目前只有预览心跳在用。新建 Agent 默认最多 200 轮、6 小时，长运行中途 10 分钟以上不碰沙箱（长时间思考、等人回答）时沙箱里的文件可能丢。要做：运行期间按休眠时间的一半定时续期，同时核对 `SANDBOX_METER_IDLE_MS` 的计量。
+- **评估的等待上限**〔上线前〕：`server/evals/service.ts` 每条用例等到 Agent 的运行时间上限 + 30 秒，一批用例可能等很久；上线前给评估单独的上限（例如每条 15 分钟）或评估时覆盖运行限制。
+- 〔上线前〕负载均衡 / 反向代理的空闲超时不要低于 SSE 心跳间隔（Nginx `proxy_read_timeout`、ALB idle timeout 保持默认 60 秒即可）。
 
-## 2. 邮件
+## 2. 域名、地址与品牌
 
-- `server/mail.ts` 的 SES 分支是占位：`KUMI_MAIL_PROVIDER=ses` 只记日志不发。现在邀请靠复制链接，邮箱验证链接写进服务端日志——生产没有发信时用户收不到验证邮件，`PLATFORM_ADMIN_EMAILS` 也就不生效（只能用 `PLATFORM_ADMIN_USER_IDS`）。
-- 上线时：在 SES 分支接真实发送，配 `KUMI_MAIL_PROVIDER=ses`、`KUMI_MAIL_SES_REGION`、`KUMI_MAIL_FROM`，验证发件域名（SPF / DKIM）。逐项测三语：验证邮件（主题「验证你的 Kumi 邮箱」，链接用 `KUMI_PUBLIC_URL`，重新发送限频）、邀请邮件、自动规则的每日汇总（`server/ontology/rule-mail.ts`：一天一封、个人开关、关闭链接 `#/?account=mail`）。接上之前账号菜单里不出现「提醒同时发邮件」。
-- 评审单通知（`review_requested`、`review_responded`、`review_closed`）现在只进站内通知；接入发信后给评审人补发「请你评审」邮件（含评审页链接与截止时间），10 分钟合并规则同样用于邮件。
-- 邮件页头用 `public/brand/logo.svg` 导出的 PNG（多数邮件客户端不显示 SVG）。
+- **`KUMI_PUBLIC_URL` 必须是正式地址**〔上线前〕：表单公开链接、提交接口、二维码、预览链接、Kumi 托管的落地页地址都用它拼；第一次发布后用户会把链接印到物料上，上线后再换域名旧链接就失效。
+- **应用发布换成自有域名**〔上线前〕：`CF_PUBLISH_URL_TEMPLATE` 现在是供应商默认域名（`kumi-dispatch.<子域>.workers.dev`），所以界面只写「Kumi 托管地址」、地址与嵌入代码只能复制（`shared/hosted-url.ts` 的 `isVendorHostedUrl`），新窗口打开应用时地址栏仍会显示它。上线时给分发 Worker 配自有域名（与 Kumi 不同站，子域名模式 `https://{name}.apps.<域名>/`，见 [DEPLOY.md](DEPLOY.md)）并改模板；不用改代码。已发布应用要重新发布一次才换到新域名。不做本站同源代理（应用 iframe 带 `allow-same-origin`，同源就没有沙箱，`src/components/AppFrame.tsx` 的 `isAppFrameUrl` 拒绝同源地址）。
+- **重新部署分发 Worker**〔上线前〕：`sandbox/cloudflare-dispatch/worker.js` 的 404 文案已改为「应用不存在或已停用」，上线前用 `scripts/cloudflare-publish-setup.mjs` 重新部署一次分发 Worker 才会生效。
+- **外部 MCP 界面的沙箱代理域名**〔上线前〕：生产没配 `MCP_APPS_SANDBOX_DOMAIN`，连接详情里「在会话里显示它的界面」开不了。上线前买一个与 Kumi、应用发布域名都不同的注册域名（例如 `kumi-mcp-sandbox.net`），泛域名 `*.<域名>` 指向 Kumi 的入口并配泛域名 https 证书，设 `MCP_APPS_SANDBOX_DOMAIN`（`KUMI_PUBLIC_URL` 必须是正式地址，代理页只认它作父窗口）。验证：接一个带界面的 MCP 服务（例如 ext-apps 仓库的示例服务），打开开关，会话里调它的工具，界面出现在步骤位置，内层 iframe 的 CSP 生效、请求只去声明过的域名。
+- 〔上线前〕「Kumi」的商标（中国、日本、美国第 9 类与第 42 类）与域名尚未核实，对外发布前确认。
+- 〔上线前〕分享卡片：`public/brand/og-image.png` 已生成，`index.html` 与落地页还没有 `og:image` / `twitter:card` / `canonical`——要写带正式域名的绝对地址，定了域名再加（[brand.md](brand.md)「文件清单」）。
 
-## 3. 品牌
+## 3. 邮件
 
-- 「Kumi」的商标（中国、日本、美国第 9 类与第 42 类）与域名尚未核实，对外发布前确认。
-- 分享卡片：`public/brand/og-image.png` 已生成，`index.html` 与落地页还没有 `og:image` / `twitter:card` / `canonical`——要写带正式域名的绝对地址，定了域名再加（[brand.md](brand.md)「文件清单」）。
+- 〔上线前〕`server/mail.ts` 的 SES 分支是占位：`KUMI_MAIL_PROVIDER=ses` 只记日志不发。现在邀请靠复制链接，邮箱验证链接写进服务端日志——生产没有发信时用户收不到验证邮件，`PLATFORM_ADMIN_EMAILS` 也就不生效（只能用 `PLATFORM_ADMIN_USER_IDS`）。
+- 〔上线前〕上线时：在 SES 分支接真实发送，配 `KUMI_MAIL_PROVIDER=ses`、`KUMI_MAIL_SES_REGION`、`KUMI_MAIL_FROM`，验证发件域名（SPF / DKIM）。逐项测三语：验证邮件（主题「验证你的 Kumi 邮箱」，链接用 `KUMI_PUBLIC_URL`，重新发送限频）、邀请邮件、自动规则的每日汇总（`server/ontology/rule-mail.ts`：一天一封、个人开关、关闭链接 `#/?account=mail`）。接上之前账号菜单里不出现「提醒同时发邮件」。
+- 〔上线前〕评审单通知（`review_requested`、`review_responded`、`review_closed`）现在只进站内通知；接入发信后给评审人补发「请你评审」邮件（含评审页链接与截止时间），10 分钟合并规则同样用于邮件。
+- 〔上线前〕邮件页头用 `public/brand/logo.svg` 导出的 PNG（多数邮件客户端不显示 SVG）。
 
-## 4. 域名
+## 4. 官网（`site/`）与帮助站（`help/`）
 
-- **应用发布换成自有域名**：`CF_PUBLISH_URL_TEMPLATE` 现在是供应商默认域名（`kumi-dispatch.<子域>.workers.dev`），所以界面只写「Kumi 托管地址」、地址与嵌入代码只能复制（`shared/hosted-url.ts` 的 `isVendorHostedUrl`），新窗口打开应用时地址栏仍会显示它。上线时给分发 Worker 配自有域名（与 Kumi 不同站，子域名模式 `https://{name}.apps.<域名>/`，见 [DEPLOY.md](DEPLOY.md)）并改模板；不用改代码。已发布应用要重新发布一次才换到新域名。不做本站同源代理（应用 iframe 带 `allow-same-origin`，同源就没有沙箱，`src/components/AppFrame.tsx` 的 `isAppFrameUrl` 拒绝同源地址）。
-- **重新部署分发 Worker**：`sandbox/cloudflare-dispatch/worker.js` 的 404 文案已改为「应用不存在或已停用」，上线前用 `scripts/cloudflare-publish-setup.mjs` 重新部署一次分发 Worker 才会生效。
-- **外部 MCP 界面的沙箱代理域名**：生产没配 `MCP_APPS_SANDBOX_DOMAIN`，连接详情里「在会话里显示它的界面」开不了。上线前买一个与 Kumi、应用发布域名都不同的注册域名（例如 `kumi-mcp-sandbox.net`），泛域名 `*.<域名>` 指向 Kumi 的入口并配泛域名 https 证书，设 `MCP_APPS_SANDBOX_DOMAIN`（`KUMI_PUBLIC_URL` 必须是正式地址，代理页只认它作父窗口）。验证：接一个带界面的 MCP 服务（例如 ext-apps 仓库的示例服务），打开开关，会话里调它的工具，界面出现在步骤位置，内层 iframe 的 CSP 生效、请求只去声明过的域名。
+- 〔上线前〕`site/` 的「免费试用」「开始使用」「联系我们」现在指向 `/`；定了正式域名与联系方式后用 `KUMI_APP_URL=… KUMI_CONTACT_URL=… node site/src/render.mjs` 重新生成（[site/README.md](../site/README.md)「部署」）。
+- 〔上线前〕落地页的美元价（`shared/billing/plans.ts`；中文、英文页都用美元）上线前确认后再生成一次（`node site/src/render.mjs`）。
+- 〔上线前〕英日截图里的对象名、指标名是中文演示数据，推广英日版前给走查脚本加英文 / 日文种子数据重截。
+- 〔上线前〕帮助站 `help/`：构建时必须设 `HELP_SITE_URL`（帮助站地址）与 `KUMI_APP_URL`（产品地址，「问 Kumi」带着问题打开 `#/?ask=`），默认值是 `*.example.com` 占位；有了客服表单或反馈地址再设 `HELP_FEEDBACK_URL`，不设时「报告问题」不显示（[help/README.md](../help/README.md)「配置」）。
+- **帮助站中文 / 日文搜索分词**〔上线前〕（2026-11-22 Task 15A 验收）：站内搜索（Starlight 自带的 Pagefind）对中文裸词「企划」「新建企划」「什么是企划」几乎搜不到（「企划案」「诉求设计」「做成页面」能命中），日文「インポート 画像」只命中输入框一篇。文章内容不缺，是索引分词的问题；搜不到时有「把这个问题带去问 Kumi」兜底。上线前调 Pagefind 的中文 / 日文分词（或给页面加关键词元数据），再用 `help/scripts/search-test.mjs` 补上企划、导入网页、字体、Ptengine 档案的真实问法复测。
+- **帮助站新文章的截图**〔上线前〕（2026-11-22 Task 15A）：企划、图片与 AI 生图、设计规范、落地页 SEO / 字体 / 代码标签 / 导入网页、Ptengine 档案这 12 篇三语文章还没有截图（规范要求截图只用脚本生成）。正文去掉截图也能读懂；需要找位置的几处（企划审阅条、线框画布、选图器、SEO 页签、代码标签对话框、导入审阅页、档案详情）在仓库根目录 `scripts/help-shots-*.mjs` 里补，三语各一套。
+- **帮助站错误码参考的口径**〔有需求时，开放接口前〕（2026-11-22 Task 15A）：本分支新增的 137 个错误码（企划、图片、设计规范、字体、代码标签、导入网页、SEO、Ptengine 代理）都按「产品界面专用接口 / 只给模型看的工具结果」登记在 `help/api/errors-ignore.yaml`，不进对外错误码参考 `dev/ref/errors`；main 上表单 / 落地页的部分码在 `errors-catalog.yaml` 里，两边口径不完全一致。要把这些接口开放给 API Key 调用方或写进 `help/api/openapi.yaml` 时，把对应的码挪进 catalog 并写三语含义与处理办法（`tests/help-reference.test.ts` 校验两边不重不漏）。
 
-## 5. 落地页
+## 5. 已发布的应用
 
-- `site/` 的「免费试用」「开始使用」「联系我们」现在指向 `/`；定了正式域名与联系方式后用 `KUMI_APP_URL=… KUMI_CONTACT_URL=… node site/src/render.mjs` 重新生成（[site/README.md](../site/README.md)「部署」）。
-- 落地页的美元价（`shared/billing/plans.ts`；中文、英文页都用美元）上线前确认后再生成一次（`node site/src/render.mjs`）。
-- 英日截图里的对象名、指标名是中文演示数据，推广英日版前给走查脚本加英文 / 日文种子数据重截。
-- 帮助站 `help/`：构建时必须设 `HELP_SITE_URL`（帮助站地址）与 `KUMI_APP_URL`（产品地址，「问 Kumi」带着问题打开 `#/?ask=`），默认值是 `*.example.com` 占位；有了客服表单或反馈地址再设 `HELP_FEEDBACK_URL`，不设时「报告问题」不显示（[help/README.md](../help/README.md)「配置」）。
+- 〔上线前〕应用 SDK 是 v2（MCP Apps 宿主协议，`kumi-app.json` 只接受 `manifestVersion: 2`），改名前与旧协议发布的应用连不上 Kumi（`ready()` 超时）。上线前用新模板（app-creator 技能里的 `kumi-sdk.js` v2、`kumi-app.json` v2）把要保留的应用重新发布一次；商店里的上架版本也「更新上架版本」。
 
-## 6. 已发布的应用
-
-应用 SDK 是 v2（MCP Apps 宿主协议，`kumi-app.json` 只接受 `manifestVersion: 2`），改名前与旧协议发布的应用连不上 Kumi（`ready()` 超时）。上线前用新模板（app-creator 技能里的 `kumi-sdk.js` v2、`kumi-app.json` v2）把要保留的应用重新发布一次；商店里的上架版本也「更新上架版本」。
-
-## 6.5 Kumi 自带模块（表单、落地页）
+## 6. Kumi 自带模块（表单、落地页、企划）
 
 说明见 [MODULES.md](MODULES.md)。
 
-- **Kumi 落地页的自定义域名**：发布页「其他出口」里标着「晚点」。上线时做：用户在工作空间加自己的域名（DNS 校验 + 证书），落地页可以选发到这个域名下；改域名时旧地址的下线规则与「改地址」一致（`server/landing-pages/publish.ts`）。
-- **套餐额度**（设计 §14-5，这次只做了防滥用）：是否按套餐限制每月答卷数、表单数、落地页数、发布的站点数，上线时定；定了在 `shared/billing/entitlements.ts` 加权益字段、在 `server/forms/public.ts`（提交）与 `server/landing-pages/publish.ts`（发布）检查，帮助站 `help/coverage.yaml` 的 `entitlements` 同步。
-- **Ptengine 原生源**（设计 §1 非目标）：发布页「网站数据（晚点）」与表单的 Ptengine 三项（用户属性写入、体验内嵌、预发布数据）等 Ptengine 档案成为 Kumi 资产后再做；做时把采集代码随落地页发布注入、热图 / 事件 / A/B 回流到「数据」页签与本体里的落地页对象。
-- **测试提交没有单独限流**：`POST /api/forms/:id/test-submit` 只给编辑者以上、不入库，现在只受登录接口的通用限制；上线前按需要加每人每分钟上限（`server/forms/api.ts`）。
-- **`KUMI_PUBLIC_URL` 必须是正式地址**：表单公开链接、提交接口、二维码、预览链接、Kumi 托管的落地页地址都用它拼；第一次发布后用户会把链接印到物料上，上线后再换域名旧链接就失效。
-- **多实例**：表单提交、落地页信标的限流计数、外链图片失败缓存、托管页的成品缓存都在进程内（`ExpiringMap`），多实例时上限变成「每实例 × 实例数」、缓存各管各的；`maxResponses`（答卷上限）在并发提交下可能多收 1–2 份。上多实例前把限流挪到数据库 / Redis，或按表单 / 页面粘到同一实例。
-- **大表单的导出与分析**：导出一次最多 10 万份、全部读进内存；有按答案筛选时只在最新 2 万份上算。真实客户量上来后在 pg 上压测，必要时改成流式导出与后台计算。
-- **落地页进回收站时的下线在事务里同步做**：落地页进回收站时边缘下线在资产事务内同步调用（与应用下线同先例），上线前改为事务外或后台任务（`server/assets/hooks.ts` 的 `onTrash("landing_page")` → `takeDownForTrash`）。
-- **表单公开提交的限流没有按 IP 汇总的上限**：表单公开提交的限流按 IP+公开码；同一 IP 换不存在的公开码探测时没有按 IP 汇总的上限（共享出口 NAT 会被连坐，上线时按流量再定）（`server/forms/public.ts` 的 `handleSubmit`）。
+### 上线前必须做
 
-## 7. Kumi 作为 MCP 服务端
+- **落地页托管图片**〔上线前〕（2026-11-19 图片资产化后）：`/s/:slug/img/<sha>.<ext>` 目前按 `module_media`（页面 → 图片）出这份页面登记过的任何图片，包括只在草稿里、还没发布的；上线前收窄为只出已发布版本成品里引用的图片（`server/landing-pages/hosting.ts handleHostedImage`）。
+- **托管页里的第三方代码跑在不透明源**〔上线前〕（2026-11-21 Task 13）：Kumi 托管 `/s/<slug>/` 带 CSP sandbox（不给 allow-same-origin），代码标签（GTM、像素、聊天插件）能加载、能发请求，但读写 Cookie / localStorage 会失败，统计类脚本可能计不全或每次都算新访客。落地页走客户自己的域名（设计 §15 域名管理）后在客户域名上出页、不再需要沙箱；上线前要么先上域名，要么在发布页 / 代码标签对话框里写明这条限制。
+- **企划附件对协作者的可读性**〔上线前〕（2026-11-21 Task 9 复审）：新建企划时的附件存成上传人的资产（`server/plans/service.ts storeUploads`）。图片登记了「企划 → 图片」引用，协作者经企划可读；其他文件（PDF、文档等）是上传人私有的文件资产，企划共享给协作者后，他们在企划里只看到附件名、读不到内容（AI 在协作者发起的会话里也读不到）。上线前给文件附件也登记引用并按企划权限放行读取，或在共享企划时一并共享附件。
+- **落地页进回收站时的下线在事务里同步做**〔上线前〕：落地页进回收站时边缘下线在资产事务内同步调用（与应用下线同先例），上线前改为事务外或后台任务（`server/assets/hooks.ts` 的 `onTrash("landing_page")` → `takeDownForTrash`）。
+- **边缘发布的字体文件待真实边缘核对**〔上线前〕：落地页发布到边缘时产物带 `fonts/<sha>.woff2`（发布时子集化，`server/fonts/publish.ts`）。上线前在真实边缘上核对这些文件的 `Content-Type`（子集应为 `font/woff2`，回退整字体时是 `font/ttf` 等）与缓存头（内容哈希地址，应为长缓存 immutable）；Kumi 托管的已由测试覆盖。
+- **测试提交没有单独限流**〔上线前〕：`POST /api/forms/:id/test-submit` 只给编辑者以上、不入库，现在只受登录接口的通用限制；上线前按需要加每人每分钟上限（`server/forms/api.ts`）。
+- **导入网页的还原度**〔上线前〕（`server/landing-pages/import-core.ts`）：样式靠 jsdom 计算（不引入无头浏览器；媒体查询按 jsdom 的默认宽度约 1024 判断），靠脚本渲染、样式写在运行时的页面只能按结构还原，审阅页提示改成「另存为 ZIP」。上线前拿 10 个常见营销页（含日文 LP）对比还原度，决定要不要接浏览器渲染（截图 + 计算样式）当可选的解析器；网址导入时外链图片、样式、字体都从 Kumi 服务器发起请求，出口 IP 与 User-Agent 按运维规范定。
+
+### 上线时定、按流量调
+
+- **Kumi 落地页的自定义域名**〔上线前〕：发布页「其他出口」里标着「晚点」。上线时做：用户在工作空间加自己的域名（DNS 校验 + 证书），落地页可以选发到这个域名下；改域名时旧地址的下线规则与「改地址」一致（`server/landing-pages/publish.ts`）。
+- **套餐额度**〔上线前〕（设计 §14-5，这次只做了防滥用）：是否按套餐限制每月答卷数、表单数、落地页数、发布的站点数，上线时定；定了在 `shared/billing/entitlements.ts` 加权益字段、在 `server/forms/public.ts`（提交）与 `server/landing-pages/publish.ts`（发布）检查，帮助站 `help/coverage.yaml` 的 `entitlements` 同步。
+- **表单公开提交的限流没有按 IP 汇总的上限**〔真实用量后〕：表单公开提交的限流按 IP+公开码；同一 IP 换不存在的公开码探测时没有按 IP 汇总的上限（共享出口 NAT 会被连坐，上线时按流量再定）（`server/forms/public.ts` 的 `handleSubmit`）。
+- **大表单的导出与分析**〔真实用量后〕：导出一次最多 10 万份、全部读进内存；有按答案筛选时只在最新 2 万份上算。真实客户量上来后在 pg 上压测，必要时改成流式导出与后台计算。
+
+## 7. Ptengine 接入
+
+档案导入、代理与本体数据源见 [API.md](API.md)「ptengine」一行、[MODULES.md](MODULES.md) 与 [DEPLOY.md](DEPLOY.md)「Ptengine」。
+
+- **Ptengine 正式环境与服务间调用**〔上线前〕（设计 §14、§15-4）：`PTENGINE_BACKEND_URL` 现在默认是测试环境 `https://devxbackend.ptengine.cn`，上线前换成正式地址；导入档案现在用登录用户自己的 Ptengine 令牌当「档案连接凭证」，正式的服务间调用 key 到位后替换档案凭证即可（权限模型不变）。同时确认：Kumi 服务器出口 IP 是否要进 Ptengine 账号的 IP 白名单；`/renewAuthToken` 在正式环境已部署（测试环境已核对）。
+- **Ptengine 档案级二次验证**〔上线前〕：代理照实带上 `ptengine-page-path: /<sid>/kumi`，档案开了二次验证（Profile 2FA）时 Ptengine 回 `PTX_PROFILE_2FA_*`，Kumi 原样交回并提示到 Ptengine 完成验证；验证状态按「登录账号 × 档案」在 Ptengine 侧缓存 24 小时、使用中自动顺延。上线前与 Ptengine 团队确认 Kumi 这类后台调用是否要豁免或改成服务间凭证。
+- **Ptengine 后端的越权风险已转告、未在 Kumi 修**〔上线前〕：OAuth 授权接口信任 `uid` 头、多数热图 / 用户接口对 sid 越权只记日志、5.0 REST 免鉴权、RSA 私钥写在代码里（设计 §14 末、调研 2026-11-21 §5）。Kumi 代理侧已核对请求里所有 sid；上线前跟进 Ptengine 侧修复进度。
+- **Ptengine 代理本期只读、白名单（以后按功能扩展）**〔上线前〕：只开放 `server/integrations/ptengine/proxy.ts` 的 `READ_GRAPHQL_FIELDS` / `READ_REST` 里逐个核对过的读接口（docs/API.md「ptengine」一行列全了），mutation 与 REST 写一律 403。以后做域名登记、区块配置、实验等写功能时逐项加进白名单：每一项核对 backend 源码的副作用与 sid 归属（按 id 写、不比对 sid 的要先用 Kumi 的资产记录认归属），要求编辑权限 + 确认 + 审计（Kumi 用户 + 档案 + 请求），并补越权失败用例；正文只收 JSON（上传类 multipart 到时按接口解析表单字段核对 sid）。页面分析的流式读（`/api/page-analysis/{block-insight,ai-analysis/single,ai-analysis/compare}/stream`）本期已从白名单移除：block-insight 按 summaryId / blockId 取数、Kumi 核对不了归属，且消耗 Ptengine AI 额度；热图 / 区块分析功能上线时连同归属校验（先经代理读出该 summary 属于本档案）一起加回。代理的在途请求上限（`PTENGINE_PROXY_WORKSPACE_INFLIGHT`）借用 `rate_windows` 的计数窗口（10 分钟）：窗口到期清零时，跨过这个时刻还在途的请求结束后会多还一次（计数不减到 0 以下），同一时刻可能短暂多放几个；要严格时改成按请求 id 的租约行（到期清理）。代理请求正文上限本期 2MB（只读查询用不到更大），开放写 / 上传时按接口放宽。
+- **Ptengine 原生源**〔上线前〕（设计 §1 非目标）：Ptengine 档案已经是 Kumi 资产（Task 16，`server/integrations/ptengine`）。发布页「网站数据（晚点）」与表单的 Ptengine 三项（用户属性写入、体验内嵌、预发布数据）接下来做：把档案的追踪代码随落地页发布注入（档案详情里已有按区域拼好的代码）、热图 / 事件 / A/B 回流到「数据」页签与本体里的落地页对象。
+
+## 8. Kumi 作为 MCP 服务端
 
 设计：[superpowers/specs/2026-10-16-kumi-mcp-server-design.md](superpowers/specs/2026-10-16-kumi-mcp-server-design.md)。
 
-- **公网 https**：外部客户端（尤其 claude.ai、ChatGPT 这类网页宿主）只能连公网 https。`KUMI_PUBLIC_URL` 是 OAuth `issuer` 与 MCP 地址的来源，改了它已发的令牌受众都对不上（客户端要重新授权）。反向代理把 `/mcp`、`/oauth/*`、`/.well-known/*` 原样转给 Kumi（不缓存、不改 `Authorization` 头、SSE 不缓冲）。
-- **已验证宿主白名单**：内置只有 ChatGPT（`server/mcp-server/hosts.ts`）。Claude 网页 / 桌面、Cursor、VS Code 在真实宿主里做过「隐藏验证」（让模型列出可用工具、尝试调 `kumi_confirm_decide`；让模型复述上一个工具结果的全部字段，确认 `_meta` 不进上下文）后才加进白名单（代码常量或 `KUMI_MCP_TRUSTED_HOSTS`），并回填设计 §2.2 的矩阵；宿主升级后定期复核。
-- **目录上架**（[specs/2026-10-25-m-design.md](superpowers/specs/2026-10-25-m-design.md)）：产品侧已就绪。上线时：定运营主体、联系邮箱、生效日期与适用法律，法务审过后 `node site/src/legal.mjs` 生成并发布隐私政策 / 服务条款，配 `KUMI_PRIVACY_URL` / `KUMI_TERMS_URL`；在生产用 `scripts/directory-review-seed.ts` 建审核账号；按提交材料包（`~/Downloads/kumi-research/mcp-directory-submission/README.md`）逐步提交（ChatGPT 要先做 OpenAI 组织验证、在门户拿域名验证令牌配 `KUMI_OPENAI_APPS_CHALLENGE`、录演示视频）。提交前先在真实 Claude 与 ChatGPT（含移动端）里走一遍首次旅程。
-- **客户端注册的保留期**：DCR 注册的客户端不自动清理；量大了加一个保留期任务（90 天没被任何授权用过的删掉）。
-- `KUMI_MCP_*` 限流是进程内计数，需要全局限额时换成共享存储。
+- **公网 https**〔上线前〕：外部客户端（尤其 claude.ai、ChatGPT 这类网页宿主）只能连公网 https。`KUMI_PUBLIC_URL` 是 OAuth `issuer` 与 MCP 地址的来源，改了它已发的令牌受众都对不上（客户端要重新授权）。反向代理把 `/mcp`、`/oauth/*`、`/.well-known/*` 原样转给 Kumi（不缓存、不改 `Authorization` 头、SSE 不缓冲）。
+- **已验证宿主白名单**〔上架前〕：内置只有 ChatGPT（`server/mcp-server/hosts.ts`）。Claude 网页 / 桌面、Cursor、VS Code 在真实宿主里做过「隐藏验证」（让模型列出可用工具、尝试调 `kumi_confirm_decide`；让模型复述上一个工具结果的全部字段，确认 `_meta` 不进上下文）后才加进白名单（代码常量或 `KUMI_MCP_TRUSTED_HOSTS`），并回填设计 §2.2 的矩阵；宿主升级后定期复核。
+- **目录上架**〔上架前〕（[specs/2026-10-25-m-design.md](superpowers/specs/2026-10-25-m-design.md)）：产品侧已就绪。上线时：定运营主体、联系邮箱、生效日期与适用法律，法务审过后 `node site/src/legal.mjs` 生成并发布隐私政策 / 服务条款，配 `KUMI_PRIVACY_URL` / `KUMI_TERMS_URL`；在生产用 `scripts/directory-review-seed.ts` 建审核账号；按提交材料包（`~/Downloads/kumi-research/mcp-directory-submission/README.md`）逐步提交（ChatGPT 要先做 OpenAI 组织验证、在门户拿域名验证令牌配 `KUMI_OPENAI_APPS_CHALLENGE`、录演示视频）。提交前先在真实 Claude 与 ChatGPT（含移动端）里走一遍首次旅程。
+- **客户端注册的保留期**〔真实用量后〕：DCR 注册的客户端不自动清理；量大了加一个保留期任务（90 天没被任何授权用过的删掉）。
 
-## 8. 真实模型与真实平台
+## 9. 真实模型与真实平台
 
 开发与测试一律用假模型、假平台（`tests/helpers/fake-ad-platforms.ts`）与脚本走查，没有调过真实上游。上线前用真实模型 + 真实账号各跑一遍，有问题修了再测：
 
-- **首次使用旅程**：在真实账号上从空工作空间走对话式上手（「开始使用 Kumi」）→ 接上 Meta / Shopify / Ptengine → 第一个答案 → 「今天」规则；再按 `scripts/ontology-journey-walkthrough.mjs` 的旅程走一遍定制本体（逐步说明见 [product-review/2026-10-10-acceptance.md](product-review/2026-10-10-acceptance.md)）。找一位不写代码的营销同事实测，记录用时、卡住的地方。
-- **真实平台**：Meta、Google Ads、Shopify、GA4、Ptengine 各跑一次标准读动作、分页、币种、时区、单次响应过大时的自动拆小；用真实 Meta 大账户核一次按页数切块与字段按需后的耗时；真实店铺压一次「双 11 订单超过 1,000 条」，确认截断提示。数据包里未核实的字段（Meta `url_tags`、Shopify 新归因字段等）按官方文档核完。Shopify 集成的第 1 步补真实后台路径说明（设置 → 应用 → 开发应用）。
-- **真实平台的写操作**：Meta、Google Ads 测试广告账户各跑一次暂停 / 恢复 / 调日预算：路径与参数、金额单位换算（Meta 最小货币单位、Google Ads micros）、OAuth 写权限、结果不明（超时）时的提示与「10 分钟内先核对」；确认平台写操作从不自动重试。
-- **真实模型走查**：问数（`resolve_entity` 唯一精确命中时直接用并写明选了哪个、数字都来自 `compute_metric` 且能被「指标口径一致」认出来）；搭建对话（接入数据、建集成、等用户连接后继续、上传导入、未来日期照实说）；分群、自动规则（说「提醒我」时调 `create_rule`）、写广告平台、主管评审、越用越懂（用户纠正时调 `report_ontology_gap`）；新建 Agent 的起草（三语，能力只挑工作空间里有的，看 `agent.draft` 审计的 token 与费用，提示词在 `server/engine/agent-draft.ts`）；会话里 @ 点名 Agent（一个 OpenAI 兼容、一个 Anthropic 的连接，确认 Anthropic 接受补的占位工具、两边推理块与工具历史都不报 400）。
-- **交互卡片的真实模型基线**：用真实模型（同时当评判模型）建一个「投放分析」Agent（能读投放报表、有声明了 `preview` 的写操作），评估集从范例导入「交互界面范例」（`server/evals/golden/interactive-ui.json`），默认指标跑一遍存为报告当基线；`card_grounding` 低于 0.8 的逐条看。之后改 `show_card` / `ask_user` 说明、内置技能或系统提示词时重跑对比。
-- **Kumi 模型**：生产配齐要开的 `KUMI_MODEL_KEY_*`（只放部署平台的密钥管理），预发环境各跑一次会话。`shared/billing/models.ts` 里标 `TODO(上线前核对)` 的上游模型名与单价（Claude Sonnet 5.5 / Opus 5.5）按上游官网逐个确认能调通。
-- **个人信息**：接真实店铺后查一次服务端日志、会话记录与导出的 CSV 都是打码后的值。
+- **首次使用旅程**〔上线前〕：在真实账号上从空工作空间走对话式上手（「开始使用 Kumi」）→ 接上 Meta / Shopify / Ptengine → 第一个答案 → 「今天」规则；再按 `scripts/ontology-journey-walkthrough.mjs` 的旅程走一遍定制本体（逐步说明见 [product-review/2026-10-10-acceptance.md](product-review/2026-10-10-acceptance.md)）。找一位不写代码的营销同事实测，记录用时、卡住的地方。
+- **真实平台**〔上线前〕：Meta、Google Ads、Shopify、GA4、Ptengine 各跑一次标准读动作、分页、币种、时区、单次响应过大时的自动拆小；用真实 Meta 大账户核一次按页数切块与字段按需后的耗时；真实店铺压一次「双 11 订单超过 1,000 条」，确认截断提示。数据包里未核实的字段（Meta `url_tags`、Shopify 新归因字段等）按官方文档核完。Shopify 集成的第 1 步补真实后台路径说明（设置 → 应用 → 开发应用）。
+- **真实平台的写操作**〔上线前〕：Meta、Google Ads 测试广告账户各跑一次暂停 / 恢复 / 调日预算：路径与参数、金额单位换算（Meta 最小货币单位、Google Ads micros）、OAuth 写权限、结果不明（超时）时的提示与「10 分钟内先核对」；确认平台写操作从不自动重试。
+- **真实模型走查**〔上线前〕：问数（`resolve_entity` 唯一精确命中时直接用并写明选了哪个、数字都来自 `compute_metric` 且能被「指标口径一致」认出来）；搭建对话（接入数据、建集成、等用户连接后继续、上传导入、未来日期照实说）；分群、自动规则（说「提醒我」时调 `create_rule`）、写广告平台、主管评审、越用越懂（用户纠正时调 `report_ontology_gap`）；新建 Agent 的起草（三语，能力只挑工作空间里有的，看 `agent.draft` 审计的 token 与费用，提示词在 `server/engine/agent-draft.ts`）；会话里 @ 点名 Agent（一个 OpenAI 兼容、一个 Anthropic 的连接，确认 Anthropic 接受补的占位工具、两边推理块与工具历史都不报 400）。
+- **交互卡片的真实模型基线**〔上线前〕：用真实模型（同时当评判模型）建一个「投放分析」Agent（能读投放报表、有声明了 `preview` 的写操作），评估集从范例导入「交互界面范例」（`server/evals/golden/interactive-ui.json`），默认指标跑一遍存为报告当基线；`card_grounding` 低于 0.8 的逐条看。之后改 `show_card` / `ask_user` 说明、内置技能或系统提示词时重跑对比。
+- **Kumi 模型**〔上线前〕：生产配齐要开的 `KUMI_MODEL_KEY_*`（只放部署平台的密钥管理），预发环境各跑一次会话。`shared/billing/models.ts` 里标 `TODO(上线前核对)` 的上游模型名与单价（Claude Sonnet 5.5 / Opus 5.5）按上游官网逐个确认能调通。
+- **个人信息**〔上线前〕：接真实店铺后查一次服务端日志、会话记录与导出的 CSV 都是打码后的值。
+- **本分支新能力的真实复测**〔上线前〕（2026-11-22 汇总各任务报告的遗留）：设计规范解析用真实模型 + 几个真实官网（含靠脚本渲染的站点、日文站）核对命中率与 `sanitizeParsed` 的取舍；出图用真实的出图连接各跑一次主路径（`/images`）与备用路径（`/images/generations`）、参考图与商品图，并验证平台托管出图（`KUMI_IMAGE_MODEL`）的计量；线框配图的画风与后处理（居中裁切、灰度）按真实出图效果再定要不要补；在落地页会话里让模型加一次字体（`module_edit` 的 `fonts`）；Ptengine 档案的二次验证界面用开了二次验证的真实账号走一遍；企划全流程（新建 → 诉求设计 → 构成 → 线框 → 做成页面 → 更新已做的那页）按概念文档 §5 的 24 条再跑一轮。
 
-## 9. 个人信息与数据
+## 10. 个人信息、数据与安全
 
-- **上传导入的个人信息改为加密存储**（必须做）：所有者同意后，个人信息属性的原值现在明文存在 `onto_objects.value`（读出一律打码，撤回时清掉）。改为用 `server/store.ts` 的 `encrypt` / `decrypt` 加密存进 `onto_objects.sealed`，`contact` 另存加盐哈希供按完整值筛选；已有明文跑迁移改写，确认版本记录、导出、日志里没有原值；`piiAccess` 名单里的人显示原值时解密并记审计。等同意的导入文件（`DATA_DIR/artifacts/<空间>/<sha>`）是明文，一起评估。数据库备份与只读副本里的保存期限按地区合规要求确认。
-- **按负责人限定可见范围**：有代理商客户上线前，确认 `server/ontology/scope.ts` 的 `scopeFilter` 按本体设置 `access` 生效（现在 `access` 只有 `{ mode: "all" }`、条件恒为空），并核对应用读本体、导出、指标都经过它。
-- **读到外部内容之后的收紧**：本轮读到外部内容（网页、新闻热点、MCP 返回、上传文件）之后，Solo 与「以后自动执行」仍对写类、可出网的工具生效（只有写记忆会要求确认）。上生产前评估改为本轮读过外部内容后这两项对写类与可出网工具失效、逐次确认；要跑稳定性矩阵并按真实使用旅程验收。
-- **会话存储：删除迁移前的旧格式数据**：旧格式会话在每个实例启动时自动迁移（`server/engine/durable/migrate-sessions.ts`，`legacy-read.ts` 解析），旧数据原样保留作退路。前提：所有实例都已用新版本启动过、启动日志「老会话迁移」0 个失败，3008 库的副本演练过一次（会话列表、详情、运行详情、子 Agent、兄弟分支与迁移前一致）。然后删 `DATA_DIR/sessions` 下的 JSONL 目录、`messages` 表、`session_commits` / `session_meta` 里 `<会话号>~legacy` 的行、只为旧格式存在的列（`sessions.storagePath`、`migratedAt`、`needsResume` 等，写新迁移）；删迁移代码（`migrateLegacySessions` / `startLegacyMigration` / `assertMigrated` / `deleteLegacySessionData` 及 `server/index.ts`、`durable/storage.ts`、`durable/read.ts` 的调用，`legacy-read.ts`、`tests/durable-migrate-sessions.test.ts`、`tests/fixtures/legacy-sessions/`），同步删 DEPLOY.md 与 `.env.example` 里的 `LEGACY_MIGRATION_DELAY_MS`。会话详情读迁来会话的 `kumi.legacy` / `data.legacy` 仍要保留，除非确认没有迁来的会话。
-- **个人记忆**：隐私说明（「数据与存储 → 数据处理说明」与「个性化」页：只有本人看得到、只读对话文字不读工具结果、删除对话删摘要但记忆保留、可导出与清空、移出成员时删除）要与隐私政策 / 用户协议一致，法务过一遍「默认开启」与「整理用模型服务商」两点。`shared/personal-memory.ts` 的「不记的内容」按真实模型走查补漏（日文电话 / 地址、英文业务指标写法）。整理成本（典型约 4k 输入 + 300 输出 tokens）按用量「记忆整理」一行看真实占比，偏高时调 `server/memory/consolidate.ts` 的 `TRANSCRIPT_MAX_CHARS`、`MEMORY_IDLE_MS`；没有 Kumi 模型的工作空间用默认模型整理，确认要不要固定用便宜的模型。
+- **上传导入的个人信息改为加密存储**〔上线前〕（必须做）：所有者同意后，个人信息属性的原值现在明文存在 `onto_objects.value`（读出一律打码，撤回时清掉）。改为用 `server/store.ts` 的 `encrypt` / `decrypt` 加密存进 `onto_objects.sealed`，`contact` 另存加盐哈希供按完整值筛选；已有明文跑迁移改写，确认版本记录、导出、日志里没有原值；`piiAccess` 名单里的人显示原值时解密并记审计。等同意的导入文件（`DATA_DIR/artifacts/<空间>/<sha>`）是明文，一起评估。数据库备份与只读副本里的保存期限按地区合规要求确认。
+- **按负责人限定可见范围**〔有代理商客户前〕：有代理商客户上线前，确认 `server/ontology/scope.ts` 的 `scopeFilter` 按本体设置 `access` 生效（现在 `access` 只有 `{ mode: "all" }`、条件恒为空），并核对应用读本体、导出、指标都经过它。
+- **读到外部内容之后的收紧**〔上线前〕：本轮读到外部内容（网页、新闻热点、MCP 返回、上传文件）之后，Solo 与「以后自动执行」仍对写类、可出网的工具生效（只有写记忆会要求确认）。上生产前评估改为本轮读过外部内容后这两项对写类与可出网工具失效、逐次确认；要跑稳定性矩阵并按真实使用旅程验收。
+- **会话存储：删除迁移前的旧格式数据**〔上线前〕：旧格式会话在每个实例启动时自动迁移（`server/engine/durable/migrate-sessions.ts`，`legacy-read.ts` 解析），旧数据原样保留作退路。前提：所有实例都已用新版本启动过、启动日志「老会话迁移」0 个失败，3008 库的副本演练过一次（会话列表、详情、运行详情、子 Agent、兄弟分支与迁移前一致）。然后删 `DATA_DIR/sessions` 下的 JSONL 目录、`messages` 表、`session_commits` / `session_meta` 里 `<会话号>~legacy` 的行、只为旧格式存在的列（`sessions.storagePath`、`migratedAt`、`needsResume` 等，写新迁移）；删迁移代码（`migrateLegacySessions` / `startLegacyMigration` / `assertMigrated` / `deleteLegacySessionData` 及 `server/index.ts`、`durable/storage.ts`、`durable/read.ts` 的调用，`legacy-read.ts`、`tests/durable-migrate-sessions.test.ts`、`tests/fixtures/legacy-sessions/`），同步删 DEPLOY.md 与 `.env.example` 里的 `LEGACY_MIGRATION_DELAY_MS`。会话详情读迁来会话的 `kumi.legacy` / `data.legacy` 仍要保留，除非确认没有迁来的会话。
+- **个人记忆**〔上线前〕：隐私说明（「数据与存储 → 数据处理说明」与「个性化」页：只有本人看得到、只读对话文字不读工具结果、删除对话删摘要但记忆保留、可导出与清空、移出成员时删除）要与隐私政策 / 用户协议一致，法务过一遍「默认开启」与「整理用模型服务商」两点。`shared/personal-memory.ts` 的「不记的内容」按真实模型走查补漏（日文电话 / 地址、英文业务指标写法）。整理成本（典型约 4k 输入 + 300 输出 tokens）按用量「记忆整理」一行看真实占比，偏高时调 `server/memory/consolidate.ts` 的 `TRANSCRIPT_MAX_CHARS`、`MEMORY_IDLE_MS`；没有 Kumi 模型的工作空间用默认模型整理，确认要不要固定用便宜的模型。
+- **搜索词交给第三方搜索服务**〔上线前〕（2026-11-20 Task 7 复审）：`web_search` 的查询词原样发给 DuckDuckGo / Bing，可能带上用户的商品、品牌、竞品等业务信息（以及被注入内容引导写进查询词的数据）；上线前在隐私政策 / 数据处理说明里写明联网调研会把查询发给第三方搜索服务，评估企业客户是否需要关闭开关或改用签了数据处理协议的搜索 API。
+- **联网调研的搜索来源**〔上线前〕（2026-11-20 Task 7）：`web_search` 抓 DuckDuckGo / Bing 的公开 HTML 结果页（照 mastra），没有服务协议、页面结构改了就解析不到（`server/engine/web-tools.ts` 的 `parseDdgResults` / `parseBingResults`），按工作空间的限额（30 次 / 分钟）在多工作空间同时调研时仍可能从同一出口 IP 被限流。上线前评估改用正式的搜索 API（按量计费、写进计量），或至少在日志 `web_search failed=2` 偏多时告警。2026-11-22 Task 15B 真实复测：中文查询有几次 Bing 回的是完全无关的结果（Google 首页、印象笔记帮助、Telegram；换 zh-CN / zh-HK / zh-TW / 不带市场参数都一样，是抓取的结果页本身被污染，不是解析问题），DuckDuckGo 常回 202（限流），企划的联网调研质量因此撑不住——改正式搜索 API 时把中文查询的质量一并验收。
+- **联网调研的残留外发通道**〔真实用量后〕（2026-11-20 Task 7 复审）：读过外部内容后 `web_fetch` 只放行出现过的网址，但恶意页面可以列出一组链接，让模型按位挑着读（读哪几条本身就编码了数据）——低带宽、需要多轮调用，目前接受；上线前按真实使用看 `web_fetch` 的调用量，必要时对「读过外部内容后的 web_fetch 次数」设本轮上限或改为逐次确认。
 
-## 10. 配额、规模与多实例
+## 11. 配额、规模与多节点
 
-- **应用数据表**：按套餐的上限（`server/engine/tables/store.ts` 的 `maxRows` / `totalMax`）同时受 `APP_TABLE_MAX_ROWS` / `APP_DATA_MAX_BYTES` 这层全局上限约束；专业版（20 万行 / 100 MB）超过了环境变量默认值，生产要调到 ≥ 专业版的值，并先在 pg 上压测 `contains` 与无索引排序（必要时加槽位或表达式索引）；表很大时首访迁移考虑分批。
-- **本体对象**：配额到 90% 通知所有者、在「数据与存储」里显示用量（`server/ontology/quota.ts`）。实时查询上限（交互式 1,000 条 / 20 秒、指标 20,000 条 / 60 秒、每来源调用次数上限）按套餐定。上传导入单次 5,000 行（`IMPORT_MAX_ROWS`）以上放宽前在 pg 上压测，必要时改成真正的后台任务（现在进程重启后要手动「续传」）。
-- **多实例前改共享存储**：实时取数缓存与按平台限流（`ONTOLOGY_LIVE_CACHE_TTL_MS`、`ONTOLOGY_LIVE_PLATFORM_CONCURRENCY`）都是进程内计数，多实例时实际上限是「每实例 × 实例数」；改成数据库 / Redis，或按工作空间粘到同一实例。
-- **变更前后对比的费用**：每次口径 / 分群 / 动作改动，后台用评判模型让草稿和已发布版各答一遍受影响的基准题（最多 20 道），记在发起改动的人名下；按真实用量看要不要按套餐限次数或只在评审时跑。
+- **应用数据表**〔上线前〕：按套餐的上限（`server/engine/tables/store.ts` 的 `maxRows` / `totalMax`）同时受 `APP_TABLE_MAX_ROWS` / `APP_DATA_MAX_BYTES` 这层全局上限约束；专业版（20 万行 / 100 MB）超过了环境变量默认值，生产要调到 ≥ 专业版的值，并先在 pg 上压测 `contains` 与无索引排序（必要时加槽位或表达式索引）；表很大时首访迁移考虑分批。
+- **本体对象**〔上线前〕：配额到 90% 通知所有者、在「数据与存储」里显示用量（`server/ontology/quota.ts`）。实时查询上限（交互式 1,000 条 / 20 秒、指标 20,000 条 / 60 秒、每来源调用次数上限）按套餐定。上传导入单次 5,000 行（`IMPORT_MAX_ROWS`）以上放宽前在 pg 上压测，必要时改成真正的后台任务（现在进程重启后要手动「续传」）。
+- **仍按实例计的上限**〔多节点前〕：限流（表单匿名提交、落地页信标、登录、API Key、Kumi MCP 服务端等）与托管页、信标、实时取数的缓存已跨节点共享 / 失效（[DEPLOY.md](DEPLOY.md)「多节点与按角色部署」）。还按实例计的：实时取数的按平台并发上限（`ONTOLOGY_LIVE_PLATFORM_CONCURRENCY`，`server/ontology/live-cache.ts`，多节点时实际上限是「每节点 × 节点数」，平台限流严的账户要按工作空间粘到同一节点或改共享计数）；外链图片取不到的失败缓存（`server/landing-pages/media.ts`，每节点各记一份，只影响重试频率）；表单 `maxResponses`（答卷上限）在并发提交下可能多收 1–2 份。
+- **变更前后对比的费用**〔真实用量后〕：每次口径 / 分群 / 动作改动，后台用评判模型让草稿和已发布版各答一遍受影响的基准题（最多 20 道），记在发起改动的人名下；按真实用量看要不要按套餐限次数或只在评审时跑。
 
-## 11. 计费
+## 12. 计费
 
-- **价目复核**：`shared/billing/plans.ts` 的默认价格与上面「真实模型与真实平台」里的模型单价逐个确认；改价在「订阅 → 价目」建新版本上架，不改代码默认（会改到老订阅读到的那一版权益）。
-- **沙箱计费**：`shared/billing/types.ts` 的 `SANDBOX_COST_MICROS_PER_MINUTE`（1,200 微美元 / 分钟）按 Cloudflare Containers standard-1 目录价估，按实际账单核对；`server/billing/sandbox-meter.ts` 的 `SANDBOX_METER_IDLE_MS` 必须与 `sandbox/cloudflare-executor/src/container.js` 的 `INACTIVITY_MS` 一致（都是 10 分钟）。
-- **Stripe test mode 走一遍**：`STRIPE_SECRET_KEY=sk_test_…`、`stripe listen` 转发 webhook，跑入门版月付结账、升级、降级、加席位、取消 / 恢复、积分包、扣款失败（测试卡 `4000 0000 0000 0341`）、拒付（`4000 0000 0000 0259`，确认卡指纹记上、Kumi 模型暂停）各一次；`STRIPE_TEST_SECRET_KEY=sk_test_… node --import tsx --test tests/billing-stripe-live.test.ts` 通过。结果补进 [product-review/2026-10-12-billing.md](product-review/2026-10-12-billing.md)。
-- **Stripe 后台配置**（[DEPLOY.md](DEPLOY.md)「Stripe」）：webhook 端点与事件、Customer Portal 只开「付款方式」与「发票历史」、扣款重试规则；live 下重新调一次 `POST /api/admin/billing/stripe/catalog` 建价格。切 live：`sk_live_…` + live 的 `whsec_…` + `BILLING_LIVE=1`（只在 `NODE_ENV=production` 生效），密钥只放部署平台的密钥管理。
-- **日本**：適格請求書発行事業者登録后填 `JP_INVOICE_REGISTRATION_NO`，在 test mode 核对一张发票上的「登録番号」与 10% 消费税；`BILLING_BANK_ACCOUNT_JP` 填振込先，付款通知书打印样式请财务看一遍。
-- **对账告警**：每小时对账（`server/billing/risk.ts` 的 `reconcile`，只告警不改数）要求设了 `PLATFORM_ADMIN_USER_IDS`（否则只写审计和日志）；规模大了改成每日或按最近有变动的工作空间增量核对。
-- **试用与风控**：`FREE_MAIL_DOMAINS`（`shared/billing/types.ts`）按目标市场补全（中国运营商邮箱、日本手机运营商与 ISP 邮箱），上线后按注册数据每季度复核。试用不要求邮箱已验证，剩余风险是未验证的企业邮箱先占掉 `domain:` 试用名额——上线后看 `trial_claims` 里域名键账号的验证率，被滥用时改成「未验证只占 email 键」。未验证账号占着邮箱时，由平台管理员删除（目前要查库）。速度熔断阈值 `VELOCITY_MIN_CREDITS_PER_HOUR` / `VELOCITY_FACTOR` 按真实用量调。
+- **价目复核**〔上线前〕：`shared/billing/plans.ts` 的默认价格与上面「真实模型与真实平台」里的模型单价逐个确认；改价在「订阅 → 价目」建新版本上架，不改代码默认（会改到老订阅读到的那一版权益）。
+- **沙箱计费**〔上线前〕：`shared/billing/types.ts` 的 `SANDBOX_COST_MICROS_PER_MINUTE`（1,200 微美元 / 分钟）按 Cloudflare Containers standard-1 目录价估，按实际账单核对；`server/billing/sandbox-meter.ts` 的 `SANDBOX_METER_IDLE_MS` 必须与 `sandbox/cloudflare-executor/src/container.js` 的 `INACTIVITY_MS` 一致（都是 10 分钟）。
+- **Stripe test mode 走一遍**〔上线前〕：`STRIPE_SECRET_KEY=sk_test_…`、`stripe listen` 转发 webhook，跑入门版月付结账、升级、降级、加席位、取消 / 恢复、积分包、扣款失败（测试卡 `4000 0000 0000 0341`）、拒付（`4000 0000 0000 0259`，确认卡指纹记上、Kumi 模型暂停）各一次；`STRIPE_TEST_SECRET_KEY=sk_test_… node --import tsx --test tests/billing-stripe-live.test.ts` 通过。结果补进 [product-review/2026-10-12-billing.md](product-review/2026-10-12-billing.md)。
+- **Stripe 后台配置**〔上线前〕（[DEPLOY.md](DEPLOY.md)「Stripe」）：webhook 端点与事件、Customer Portal 只开「付款方式」与「发票历史」、扣款重试规则；live 下重新调一次 `POST /api/admin/billing/stripe/catalog` 建价格。切 live：`sk_live_…` + live 的 `whsec_…` + `BILLING_LIVE=1`（只在 `NODE_ENV=production` 生效），密钥只放部署平台的密钥管理。
+- **日本**〔上线前〕：適格請求書発行事業者登録后填 `JP_INVOICE_REGISTRATION_NO`，在 test mode 核对一张发票上的「登録番号」与 10% 消费税；`BILLING_BANK_ACCOUNT_JP` 填振込先，付款通知书打印样式请财务看一遍。
+- **对账告警**〔上线前〕：每小时对账（`server/billing/risk.ts` 的 `reconcile`，只告警不改数）要求设了 `PLATFORM_ADMIN_USER_IDS`（否则只写审计和日志）；规模大了改成每日或按最近有变动的工作空间增量核对。
+- **试用与风控**〔真实用量后〕：`FREE_MAIL_DOMAINS`（`shared/billing/types.ts`）按目标市场补全（中国运营商邮箱、日本手机运营商与 ISP 邮箱），上线后按注册数据每季度复核。试用不要求邮箱已验证，剩余风险是未验证的企业邮箱先占掉 `domain:` 试用名额——上线后看 `trial_claims` 里域名键账号的验证率，被滥用时改成「未验证只占 email 键」。未验证账号占着邮箱时，由平台管理员删除（目前要查库）。速度熔断阈值 `VELOCITY_MIN_CREDITS_PER_HOUR` / `VELOCITY_FACTOR` 按真实用量调。
+- **出图超时的成本**〔真实用量后〕（2026-11-20 Task 6）：出图总时限（定时任务超时 − 30 秒）在调用 images 服务期间到点时，Kumi 这边中止、不计量，但上游可能已经出图并收费——自带 Key 由工作空间自己的账单承担，平台托管（`KUMI_IMAGE_MODEL`）由平台承担。上线后看托管出图的上游账单与 `usage_events`（来源 `image_gen`）的差额，差得多再把时限放宽或改成等上游返回后再判超时。`KUMI_IMAGE_PRICE_MICROS` 按所选模型的真实单价定（计量取服务返回成本与「张数 × 单价」的较大者）。
 
-## 12. 以后再做
+## 13. 以后再做
 
 上线后按需求再定，不阻塞上线：
 
@@ -127,3 +160,5 @@
 - 减少编辑者席位（现在只能增加，减少由平台管理员改）；Stripe Tax；试用中线下付款时是否立即作废试用积分。
 - 个人记忆：临时对话（不进记忆、不参考记忆）；往期对话从关键词匹配换成语义检索（`ChatHistoryRetriever` 接口不变）。
 - 本体：广告活动状态显示平台原值（active / paused）改成带显示名的单选；评审单「说明」显示发起人的理由；导入时「负责人」列对不上成员（「小王」这类简称）时在导入预览里选对应成员。
+- 企划（设计 2026-11-19 §5.4-4）：「做成页面」时出两个版本（同一构成两套核心文案各一页）、从企划做成表单（问卷型 / 要留资时按画像与转化目标出题）——都是 Kumi 新增、本轮不做。
+- 企划的方法预设（16 个行业）只有中日两版正文，英文页面读中日版、按产物语言写；英文正文没译（索引有三语名称）。真实用户需要时再补英文全文。

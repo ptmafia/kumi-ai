@@ -10,6 +10,7 @@
 //   - 本体动作工具按需激活：编译照旧，但只有用到那一套时才 setActiveTools 加进来（与 load_mcp_tools 同一机制），首轮工具数不随本体数增长；
 //   - before_run 钩子按触发词插一行隐藏提示（createOntologyIntentHint）：一个场景命中时提示它；多个命中时提示先 ask_user 让用户选。
 // 每次用到一套本体，记进 tc.ontologyInUse 并记出处（server/engine/sources.ts）。
+import { inflateRows } from "../blobs/payload.ts";
 import { type AgentMessage, type ChordContext, type HookHandler } from "../engine/agent-types.ts";
 import { In, IsNull } from "typeorm";
 import { repo } from "../db/data-source.ts";
@@ -56,7 +57,7 @@ export async function recentOntologyIds(ctx: Context, sessionId: string): Promis
   if (!runs.length) return [];
   // 本会话的运行排在前面
   const order = [...runs].sort((a, b) => Number(b.sessionId === sessionId) - Number(a.sessionId === sessionId) || b.createdAt - a.createdAt).map((r) => r.id);
-  const events = await repo(Events).find({ where: { workspaceId: ctx.workspaceId, runId: In(order), type: "sources_used" }, select: { id: true, runId: true, data: true } });
+  const events = await inflateRows(ctx.workspaceId, await repo(Events).find({ where: { workspaceId: ctx.workspaceId, runId: In(order), type: "sources_used" }, select: { id: true, runId: true, data: true } }), "data");
   const lastOf = new Map<string, string>();
   for (const e of [...events].sort((a, b) => a.id - b.id)) lastOf.set(e.runId, e.data);
   const out: string[] = [];
@@ -104,7 +105,7 @@ async function sessionUsed(tc: ToolContext, ontologyId: string): Promise<boolean
   const runs = await repo(Runs).find({ where: { workspaceId: tc.ctx.workspaceId, sessionId: tc.sessionId, lane: IsNull() }, select: { id: true, createdAt: true }, order: { createdAt: "DESC" }, take: 3 });
   const prev = runs.filter((r) => r.id !== tc.runId)[0];
   if (!prev) return false;
-  const ev = await repo(Events).find({ where: { workspaceId: tc.ctx.workspaceId, runId: prev.id, type: "sources_used" }, select: { id: true, data: true }, order: { id: "DESC" }, take: 1 });
+  const ev = await inflateRows(tc.ctx.workspaceId, await repo(Events).find({ where: { workspaceId: tc.ctx.workspaceId, runId: prev.id, type: "sources_used" }, select: { id: true, data: true }, order: { id: "DESC" }, take: 1 }), "data");
   if (!ev.length) return false;
   try {
     const used = parseSources(JSON.parse(ev[0].data)).filter((s) => s.kind === "ontology" && s.layer === "scenario");

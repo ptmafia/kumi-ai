@@ -4,15 +4,19 @@ description: 连接后，Kumi 能回答网站访问从哪来、哪个落地页�
 type: how-to
 audience: human
 assets: [connection, ontology]
-capabilities: [D07]
+capabilities: [D07, D15]
 philosophy: [answer-first]
 roles: [owner]
-verified: 2026-10-25@fff2ba85
+verified: 2026-11-22@c198fe24
 ---
 
 连接 Ptengine，就是让 Kumi 通过 Ptengine 官方的 MCP 服务，用你授权的 Ptengine 账号读取站点每天的访问、来源、活动参数（UTM）、落地页和留资。连好之后，「Kumi 演示」的投放负责人问「双十一那周 Meta 广告带来的访问里，哪个落地页跳出最多」，Kumi 从 Ptengine 取按活动参数和落地页分开的访问与跳出，再和 Meta 的花费对上，指出「银灰跑鞋 · 新品」这个落地页跳出率 71%，比站点平均高 18 个百分点。
 
 Ptengine 不走系统集成，而是走 MCP：服务方已经提供好一整组工具和标准授权，Kumi 知道它的官方地址和授权方式，你不用填任何地址或密钥，只要登录 Ptengine 点一次同意——这是[先答后建](/zh/philosophy/answer-first/)里最短的一条路。授权范围只有读取，Kumi 不会改你的站点、弹窗或实验。接好后 Ptengine 的数据并进团队的本体：访问、跳出、留资和广告花费用同一套口径放在一起看。广告平台也接好时，首页「今天」每天按广告活动把两边对起来——广告还在花钱、落地页却接不住（跳出率飙升，或点了广告却没到网站）就提醒你，见 [首页「今天」](/zh/today/today/)。
+
+:::tip[更直接的接法：导入 Ptengine 档案]
+在资产库 **新建 → 导入 Ptengine 档案…** 登录一次 Ptengine，把要用的档案导入成 Kumi 资产：本体当场接上档案的数据，谁能用由档案在 Kumi 里的分享范围决定，不依赖某个人的授权；同时有 MCP 连接时，导入的档案优先。见 [导入 Ptengine 档案](/zh/data/ptengine-profiles/)。下面讲的是经 MCP 授权的接法，没导入档案时它照常可用。
+:::
 
 :::note[开始前]
 - **谁能操作**：工作空间所有者。MCP 服务只有所有者能接入；授权一次，整个工作空间共用这一份授权。
@@ -167,6 +171,7 @@ MCP 服务只有工作空间所有者能接入。请所有者在对话里说「�
 
 ## 相关文章
 
+- [导入 Ptengine 档案](/zh/data/ptengine-profiles/)
 - [在对话里连接数据：缺什么连什么](/zh/data/connect-in-conversation/)
 - [接入 MCP 服务：认证、工具、确认方式与界面](/zh/data/mcp-connections/)
 - [连接 GA4](/zh/data/ga4/)

@@ -129,14 +129,14 @@ function infoOf(row: OAuthClientRow): ClientInfo {
 
 /** 动态注册每个 IP 每小时最多几次（帮助站 OAuth 参考取这个值） */
 export const REGISTER_RATE_PER_HOUR = 20;
-const registerWindow = new Window(() => REGISTER_RATE_PER_HOUR, 3_600_000);
+const registerWindow = new Window("register", () => REGISTER_RATE_PER_HOUR, 3_600_000);
 export const _resetRegisterLimitForTests = () => registerWindow.clear();
 
 export type RegistrationResponse = Record<string, unknown>;
 
 /** POST /oauth/register：成功返回登记结果（201） */
 export async function registerClient(body: Record<string, unknown>, ip: string): Promise<RegistrationResponse> {
-  if (!registerWindow.take(ip)) throw new ClientError("too_many_requests", "Too many client registrations from this address, try again later", 429);
+  if (!(await registerWindow.take(ip))) throw new ClientError("too_many_requests", "Too many client registrations from this address, try again later", 429);
   const type = body.application_type;
   if (type !== "web" && type !== "native") throw new ClientError("invalid_client_metadata", 'application_type is required and must be "web" or "native"');
   const auth = body.token_endpoint_auth_method ?? "none";

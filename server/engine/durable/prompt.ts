@@ -178,7 +178,30 @@ export function buildModeSection(rec: RunRecord): string | undefined {
   return buildModeSectionText(rec.tc.build, { kumi, role: rec.ctx.role, runStartedAt: rec.startedAt, modules: rec.tc.modulesOn });
 }
 
+/**
+ * 搭建模式一节 + 落地页搭建（改页面、看数据都在这里）时来源企划的前提信息：这页是从企划做成的，带上它当背景
+ * （server/plans/handoff.ts pagePlanBackground，概念 §5 第 23 条）。不是从企划来的页面、别的搭建与原来一样。
+ */
+export async function buildModeSectionWithPlan(rec: RunRecord): Promise<string | undefined> {
+  const text = buildModeSection(rec);
+  const bg = text ? await planBackgroundFor(rec) : null;
+  return bg ? `${text}\n\n${bg}` : text;
+}
+
 const clean = (t: string | undefined | null): string | undefined => t?.trim() || undefined;
+
+/** 每次运行查一次（同一次运行的多次请求复用；企划在运行中途改了下一次运行再带新的） */
+const planBackgrounds = new WeakMap<RunRecord, { pageId: string; text: Promise<string | null> }>();
+function planBackgroundFor(rec: RunRecord): Promise<string | null> {
+  const b = rec.tc.build;
+  const pageId = b?.active && b.kind === "landing_page" ? b.target?.id : undefined;
+  if (!pageId) return Promise.resolve(null);
+  const hit = planBackgrounds.get(rec);
+  if (hit?.pageId === pageId) return hit.text;
+  const text = import("../../plans/handoff.ts").then((H) => H.pagePlanBackground(rec.ctx, pageId)).catch((e) => (warn("来源企划的背景没取到", e), null));
+  planBackgrounds.set(rec, { pageId, text });
+  return text;
+}
 
 /**
  * Kumi 的系统提示词 section。同一次请求准备里 section 依次渲染：第一节（agent-instructions）重新收集一次输入，
@@ -231,7 +254,7 @@ export function kumiPromptSections(sessionId: string): PromptSection[] {
       const inputs = await inputsFor(rec, false);
       return !inputs.ontologyEval && needsNoOneToAnswer(inputs) ? NO_ONE_TO_ANSWER_PROMPT : undefined;
     }),
-    guarded("build-mode", async (rec) => ((await inputsFor(rec, false)).ontologyEval ? undefined : buildModeSection(rec))),
+    guarded("build-mode", async (rec) => ((await inputsFor(rec, false)).ontologyEval ? undefined : buildModeSectionWithPlan(rec))),
   ];
 }
 

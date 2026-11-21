@@ -4,7 +4,7 @@
  *   - List-Profiles → { profiles: [{ id, name, domain }] }
  *   - List-Catalog(kind=goals) → { goals: [{ goal_id, name, … }] }
  *   - Run-Query(traffic_insight) → { title, columns, rows: [[…]], row_count, time_range: { start, endExclusive }, metadata, sql }
- *     按 params.dimension 分组（只能一个）、customStart / customEnd（含两端）或 timeRange；conversions 给目标时多出
+ *     按 params.dimension 分组（只能一个）、timeRange 对象（{ key: "custom", startTime, endTime } 含两端 / { key: "lastDays", days }，旧写法 INVALID_PARAMS）；conversions 给目标时多出
  *     conversion_base、goal_<id>_count、goal_<id>_rate 三列。metadata.column_meta 照真实返回：比率列 fieldType ratio、平均会话时长 unit ms。
  * 数据由 rows（最细的一行：日期 × 来源渠道 × 活动参数 × 落地页）合计出来，比例按访问次数加权。
  * 可选：token（要求 Authorization: Bearer <token>，不对回 401）、writeTools（多出一个写类工具，模拟 Ptengine 以后开放的 Action）、
@@ -65,7 +65,6 @@ export const PTENGINE_WRITE_TOOL = {
 };
 
 const METRICS = ["sessions", "new_user_rate", "bounce_rate", "avg_session_duration", "avg_session_pageview", "avg_sessions_per_user", "user_count", "page_view_count", "page_click_count", "page_click_rate", "first_screen_churn_rate", "exit_rate"];
-const PRESET: Record<string, number> = { last_7_days: 7, last_14_days: 14, last_30_days: 30, last_60_days: 60, last_90_days: 90, today: 1, yesterday: 1 };
 const addDays = (d: string, n: number) => new Date(Date.parse(d + "T00:00:00Z") + n * 86_400_000).toISOString().slice(0, 10);
 
 export type FakePtengine = {
@@ -103,59 +102,11 @@ export async function startFakePtengine(o: { token?: string | null; today?: stri
   };
 
   const runQuery = (args: Record<string, any>) => {
-    const p = (args.params ?? {}) as Record<string, any>;
     if (args.queryType !== "traffic_insight") return { isError: true, content: [{ type: "text", text: `INVALID_QUERY_TYPE ${args.queryType}` }] };
     if (!args.profileId) return { isError: true, content: [{ type: "text", text: "profileId is required for OAuth callers" }] };
-    let from: string;
-    let to: string;
-    if (p.customStart && p.customEnd) {
-      from = p.customStart;
-      to = p.customEnd;
-    } else {
-      const preset = p.timeRange ?? "last_7_days";
-      const n = PRESET[preset] ?? 7;
-      to = preset === "yesterday" ? addDays(state.today, -1) : state.today;
-      from = addDays(to, -(n - 1));
-    }
-    const dim: string = p.dimension ?? "";
-    const goals: string[] = Array.isArray(p.conversions) ? p.conversions : [];
-    const groups = new Map<string, PtRow[]>();
-    for (const r of state.rows) {
-      if (r.date < from || r.date > to) continue;
-      const k = dim ? String((r as Record<string, unknown>)[dim] ?? "") : "";
-      groups.set(k, [...(groups.get(k) ?? []), r]);
-    }
-    let entries = [...groups.entries()].sort((a, b) => b[1].reduce((s, x) => s + x.sessions, 0) - a[1].reduce((s, x) => s + x.sessions, 0));
-    if (dim && p.limit) entries = entries.slice(0, Number(p.limit));
-    const rows = entries.map(([k, list]) => {
-      const sessions = list.reduce((s, x) => s + x.sessions, 0);
-      const users = list.reduce((s, x) => s + x.users, 0);
-      const bounced = list.reduce((s, x) => s + x.bounced, 0);
-      const dur = list.reduce((s, x) => s + x.durationMs * x.sessions, 0);
-      const cells: unknown[] = [sessions, "0.5000", (sessions ? bounced / sessions : 0).toFixed(4), (sessions ? dur / sessions : 0).toFixed(4), "3.0000", "1.2000", users, sessions * 3, sessions * 3, "1.0000", "0.2000", "0.3000"];
-      if (goals.length) {
-        const base = list.reduce((s, x) => s + (x.base ?? x.users), 0);
-        cells.push(base);
-        for (const g of goals) {
-          const c = list.reduce((s, x) => s + (x.goals?.[g] ?? 0), 0);
-          cells.push(c, base ? Math.round((c / base) * 10_000) / 10_000 : 0);
-        }
-      }
-      return dim ? [k, ...cells] : cells;
-    });
-    const columns = [...(dim ? [dim] : []), ...METRICS, ...(goals.length ? ["conversion_base", ...goals.flatMap((g) => [`goal_${g}_count`, `goal_${g}_rate`])] : [])];
-    const body = {
-      title: dim ? `网站表现 · by ${dim}` : "网站表现（全站）",
-      source: "traffic",
-      columns,
-      rows,
-      row_count: rows.length,
-      sql: "SELECT …",
-      sql_description: "Visit/user/page metrics (traffic_insight no-window dedup SQL)",
-      time_range: { start: `${from} 00:00:00`, endExclusive: `${addDays(to, 1)} 00:00:00` },
-      metadata: { scenario: "traffic_insight", dimension: dim || "none", limit: Number(p.limit ?? 10000), column_meta: Object.fromEntries(columns.map((c) => [c, /_rate$/.test(c) ? { fieldType: "ratio", unit: "ratio", label: c } : c === "avg_session_duration" ? { fieldType: "number", unit: "ms", label: c } : { fieldType: "number", unit: "count", label: c }])) },
-    };
-    return { content: [{ type: "text", text: JSON.stringify(body) }], structuredContent: body };
+    const r = trafficInsight(state as FakePtengine, (args.params ?? {}) as Record<string, any>);
+    if ("error" in r) return { isError: true, content: [{ type: "text", text: JSON.stringify({ code: "INVALID_PARAMS", message: r.error }) }] };
+    return { content: [{ type: "text", text: JSON.stringify(r) }], structuredContent: r };
   };
 
   const call = (name: string, args: Record<string, any>) => {
@@ -214,6 +165,68 @@ export async function startFakePtengine(o: { token?: string | null; today?: stri
     await new Promise<void>((r) => server.close(() => r()));
   };
   return out;
+}
+
+/**
+ * traffic_insight 的假实现（MCP 的 Run-Query 与 Ptengine 后端 /api/v1/data-query 共用，形状照真实返回 results[0]）。
+ * 时间只认 timeRange 对象（与 Ptengine 11 月起的 scenario 校验一致）：{ key: "custom", startTime, endTime } 含两端、{ key: "lastDays", days }、
+ * { key: "yesterday" }；旧写法 customStart / customEnd、预设串一律 INVALID_PARAMS。
+ */
+export function trafficInsight(state: Pick<FakePtengine, "rows" | "today">, p: Record<string, any>): Record<string, any> | { error: string } {
+  if (p.customStart !== undefined || p.customEnd !== undefined) return { error: "unexpected key(s): customStart, customEnd — not a valid param for this queryType; timeRange is a JSON object" };
+  if (p.timeRange !== undefined && (typeof p.timeRange !== "object" || !p.timeRange?.key)) return { error: 'params.timeRange: expected a CalendarTimeRange object like { key: "lastDays", days: 30 }.' };
+  const tr = (p.timeRange ?? { key: "lastDays", days: 7 }) as { key: string; startTime?: string; endTime?: string; days?: number };
+  let from: string;
+  let to: string;
+  if (tr.key === "custom") {
+    if (!tr.startTime || !tr.endTime) return { error: 'key="custom" requires startTime and endTime' };
+    from = tr.startTime;
+    to = tr.endTime;
+  } else if (tr.key === "lastDays") {
+    to = state.today;
+    from = addDays(to, -((Number(tr.days) || 7) - 1));
+  } else if (tr.key === "yesterday") {
+    to = addDays(state.today, -1);
+    from = to;
+  } else return { error: `params.timeRange.key unsupported: ${tr.key}` };
+  const dim: string = p.dimension ?? "";
+  const goals: string[] = Array.isArray(p.conversions) ? p.conversions : [];
+  const groups = new Map<string, PtRow[]>();
+  for (const r of state.rows) {
+    if (r.date < from || r.date > to) continue;
+    const k = dim ? String((r as Record<string, unknown>)[dim] ?? "") : "";
+    groups.set(k, [...(groups.get(k) ?? []), r]);
+  }
+  let entries = [...groups.entries()].sort((a, b) => b[1].reduce((s, x) => s + x.sessions, 0) - a[1].reduce((s, x) => s + x.sessions, 0));
+  if (dim && p.limit) entries = entries.slice(0, Number(p.limit));
+  const rows = entries.map(([k, list]) => {
+    const sessions = list.reduce((s, x) => s + x.sessions, 0);
+    const users = list.reduce((s, x) => s + x.users, 0);
+    const bounced = list.reduce((s, x) => s + x.bounced, 0);
+    const dur = list.reduce((s, x) => s + x.durationMs * x.sessions, 0);
+    const cells: unknown[] = [sessions, "0.5000", (sessions ? bounced / sessions : 0).toFixed(4), (sessions ? dur / sessions : 0).toFixed(4), "3.0000", "1.2000", users, sessions * 3, sessions * 3, "1.0000", "0.2000", "0.3000"];
+    if (goals.length) {
+      const base = list.reduce((s, x) => s + (x.base ?? x.users), 0);
+      cells.push(base);
+      for (const g of goals) {
+        const c = list.reduce((s, x) => s + (x.goals?.[g] ?? 0), 0);
+        cells.push(c, base ? Math.round((c / base) * 10_000) / 10_000 : 0);
+      }
+    }
+    return dim ? [k, ...cells] : cells;
+  });
+  const columns = [...(dim ? [dim] : []), ...METRICS, ...(goals.length ? ["conversion_base", ...goals.flatMap((g) => [`goal_${g}_count`, `goal_${g}_rate`])] : [])];
+  return {
+    title: dim ? `网站表现 · by ${dim}` : "网站表现（全站）",
+    source: "traffic",
+    columns,
+    rows,
+    row_count: rows.length,
+    sql: "SELECT …",
+    sql_description: "Visit/user/page metrics (traffic_insight no-window dedup SQL)",
+    time_range: { start: `${from} 00:00:00`, endExclusive: `${addDays(to, 1)} 00:00:00` },
+    metadata: { scenario: "traffic_insight", dimension: dim || "none", limit: Number(p.limit ?? 10000), column_meta: Object.fromEntries(columns.map((c) => [c, /_rate$/.test(c) ? { fieldType: "ratio", unit: "ratio", label: c } : c === "avg_session_duration" ? { fieldType: "number", unit: "ms", label: c } : { fieldType: "number", unit: "count", label: c }])) },
+  };
 }
 
 /** 按天造数：days 天，每天 3 个来源渠道 × 2 个活动参数 × 2 个落地页的几条最细行（确定性，测试可以手算） */

@@ -35,10 +35,7 @@ TLS 只能写在 URL 的查询参数里（如 `?sslmode=require`，由 `pg` 解�
 | --- | --- | --- |
 | `${DATA_DIR}/.encryption-key` | 32 字节主密钥，首次启动自动生成；设了 `KUMI_ENCRYPTION_KEY` 时用环境变量、不读这个文件。配置类资产明细表的 `secret` 列（模型连接、工具、MCP、系统集成的凭据与 OAuth 令牌）、`integration_credentials`、`skill_env_values` 都用它做 AES-256-GCM 加密——数据库备份里只有密文，没有这把密钥就解不开。库里记着密钥指纹（`system_meta`），启动时核对 | `server/store.ts`、`server/key-check.ts` |
 | `${DATA_DIR}/sessions/<workspaceId>/<sessionId>.jsonl` | 旧格式的会话正文，只供启动时迁移老会话读取（`server/engine/durable/legacy-read.ts`），新会话不再写；上线前删除（[LAUNCH-CHECKLIST.md](LAUNCH-CHECKLIST.md)「个人信息与数据」→ 会话存储）。会话正文都在数据库的 `session_meta` / `session_commits` 里 | `server/engine/durable/migrate-sessions.ts` |
-| `${DATA_DIR}/skills/<workspaceId>/<skillId>/…` | 上传的技能包文件。数据库里只有技能的元数据 | `server/skills.ts` |
-| `${DATA_DIR}/artifacts/<workspaceId>/<sha256>` | 文件资产正文（按内容寻址，历史版本不覆盖）；`artifacts/__store__/` 是应用商店的快照 | `server/engine/assets.ts`、`server/engine/apps/store.ts` |
-| `${DATA_DIR}/uploads/<workspaceId>/<sessionId>/` | 会话附件与 `index.json` 元数据 | `server/engine/uploads.ts` |
-| `${DATA_DIR}/uploads/<workspaceId>/.pending/<userId>/` | 首页附件（还没有会话时上传、只属于上传人），建会话时搬进会话目录；24 小时没认领由保留期任务删除 | `server/engine/uploads.ts`、`server/engine/retention.ts` |
+| `${DATA_DIR}/artifacts/<workspaceId>/<sha256>` | **仅 `BLOB_STORE=fs`（默认）时**：统一对象存储层的内容（文件 / 图片字节、应用包与源码快照、落地页 / 表单的草稿与版本、修订快照、组件代码、HTML 资产正文、资产版本快照、技能正文、MCP 工具清单、单条超过 64 KB 的载荷），技能包文件（技能配置 `files[i].sha`）、会话附件与首页附件（`session_uploads.sha`），按内容寻址、同内容一份；`artifacts/__store__/` 是应用商店的快照。`BLOB_STORE=s3` 时这些在桶里（键同样是 `<workspaceId>/<sha256>`），不在 `DATA_DIR`。没有引用、最后写入超过 7 天的由保留期任务回收 | `server/blobs/*`、`server/engine/assets.ts`、`server/engine/retention.ts` |
 
 此外还有缺省实例 id 文件 `${DATA_DIR}/.instance-id`（没设 `INSTANCE_ID` 时用，见 §3「多实例的前提」）。因此：
 
@@ -116,6 +113,21 @@ esbuild 打包，glob 在打包后找不到迁移文件）。`synchronize` 在�
 - `1758000080200-FormShopifySync`：`form_shopify_sync`（表单推送到 Shopify 的推送记录），见 §5。
 - `1758000080300-LpComponents`：组件资产的明细 `lp_components`、引用关系 `landing_page_components`，`landing_page_versions.trackKeys`（这一版的埋点名白名单，信标按它收 `key`；之前的版本为 NULL）。
 - `1758000080400-ModuleMediaUnique`：`module_media` 先按 `(ownerAssetId, sha256)` 去重，再建唯一索引 `uq_module_media_owner_sha`（同一页面同一张图只登记一次）。
+- `1758000080500-PlanAndDesignSpec`：企划 `plans`、`plan_versions`，设计规范明细 `asset_design_specs`，`module_media.fileAssetId`（图片对应的图片资产，旧行为空）与索引 `idx_module_media_file`、`idx_plans_ws`。
+- `1758000080600-ImageAssets`：`asset_files.image`（图片资产的附加属性 JSON：宽高、替代文字、标签、来源）；旧 `module_media` 行（`fileAssetId` 为空）转成图片资产——归引用它的资产的所有者、私有、来源 `migrated`，同一所有者同一份字节一个资产，所有者记为字节持有人，回填 `fileAssetId`；草稿、版本（源与成品）、修订快照里的旧地址 `/api/landing-pages/<页面>/media/<sha>.<ext>` 改写成 `/api/files/<图片资产>/<sha>.<ext>`。引用的资产已不在的孤儿行不处理；只改写每份页面自己的旧地址（写着别的页面媒体地址的原本就读不到，保持原样，页面检查报找不到）。同一迁移加 `module_media.seenAt`（引用在源里最后一次出现的时间，按源重算引用时的删除余地按它算）。
+- `1758000080700-ModuleContentBlobs`：官方模块的大内容搬进对象存储（`server/blobs/store.ts`，[DEPLOY.md](DEPLOY.md)「对象存储」）——`landing_pages.draft`、`landing_page_versions.source` / `compiled`、`module_revisions.snapshot`、`forms.draft`、`form_versions.def`、`lp_components.html` / `css` / `js` 各换成 `…Sha`（内容的 sha256）+ `…Size`（字节数）；逐批把旧列内容存进对象存储并回填，核对没有漏填、每个 sha 都在存储里之后才删旧列。可重复执行；`down` 把内容从对象存储写回旧列。
+- `1758000080800-AssetContentBlobs`：其余资产的大字段搬进对象存储——`asset_pages.content` 换成 `contentSha` / `contentSize`，另加 `searchText`（正文转成的文字，截到 32k 字；资产库搜索、`search_assets` / `search_references` 按词比对它）；`asset_versions.snapshot` 换成 `snapshotSha` / `snapshotSize`，另加 `refs`（快照里出现的 sha，空格分隔；保留期回收按它算引用，不用逐份读快照）；`asset_skills.config` 里的 `body`（SKILL.md 正文）换成 `bodySha` / `bodySize`，`asset_mcps.config` 里的 `tools`（工具清单）换成 `toolsSha` / `toolsSize`（资产层读写时透明换算，对外的 `data` 不变）；`eval_results.data` 单条超过 64 KB 的换成引用 `{"$blob":"<sha>","$size":…,…顶层短字段}`（`server/blobs/payload.ts`，读的地方透明还原）。页面、技能、MCP 的明细没有 `workspaceId`，按 `assets.locatorId` 找工作空间。可重复执行；`down` 写回。
+- `1758000080900-CoreContentBlobs`：核心路径的大内容搬进对象存储——`asset_ontologies.draft` / `published` 换成 `draftSha` / `draftSize`、`publishedSha` / `publishedSize`（`draftHash` / `publishedHash` 不变），`onto_versions.definition` 换成 `definitionSha` / `definitionSize`；对话引擎的 `events.data`、`session_commits.writes`、`actions.result`、旧表 `messages.content` / `data` 单条超过 64 KB 的换成引用 `{"$blob":"<sha>","$size":…,…顶层短字段}`（摘要里留着 `id`、`role`、`type` 之类，按字段查库照常），不超的不动。写入处（`emit`、会话提交、工具结果落 `actions`）同一规则，对象存储暂时写不进去时照旧整条存库；读的地方（事件流、会话回放 / 恢复、运行详情、迁移旧会话等）透明还原。可重复执行；`down` 写回。
+- `1758000081000-ClusterState`：多节点就绪（Task 3C）——新表 `rate_windows`（跨节点共享的限流窗口，`server/cluster/ratelimit.ts`），`forms` 加 `ontoSweep`（答卷补写进本体的进度，原来记在进程内）。可重复执行。
+- `1758000081100-SessionUploads`：会话附件与首页附件进库——新表 `session_uploads`（替代 `DATA_DIR/uploads/` 下的目录、`index.json` 与文件锁，字节在对象存储）。技能包文件同时改存对象存储（配置里每个文件带 `sha`，不再写 `DATA_DIR/skills/`）。可重复执行。
+- `1758000081200-LegacyFilesToBlobs`：把已有的旧文件搬进对象存储——技能配置里缺 `sha` 的文件从 `DATA_DIR/skills/<工作空间>/<技能资产 id>/` 读出、存进对象存储并回填 `sha`；`DATA_DIR/uploads/` 下各会话与 `.pending/<用户>/` 的 `index.json` 记录导入 `session_uploads`（字节存进对象存储）。读不到的文件跳过并记日志，会话已经不在的附件不导入；已有 `sha` / 已在表里的不再处理，可重复执行；旧目录不删，确认无误后可手动清掉。**升级时这条迁移必须在挂着旧 `DATA_DIR` 的环境里跑**（它只读执行迁移那个节点的磁盘）；日志里「读不到跳过」不为 0 时，在挂着旧目录的节点上手动调用 `moveLegacyFiles` 重跑。
+- `1758000081300-LandingPageSeo`：落地页 SEO 与分享——`landing_page_versions` 加 `settings`（快照 JSON，下一个迁移搬走）与 `icon32Sha` / `icon180Sha`；已有页面 `settings.seo.title` 补成页面名称（有标题的不改）。可重复执行。
+- `1758000081500-PlanContent`：企划草稿搬进对象存储（`plans.draft` → `draftSha` + `draftSize`，核对每个 sha 都在存储里才删旧列）；删掉 `plan_versions`（不做「存为版本」，修订在 `module_revisions`）；新表 `plan_candidates`（每份企划每一幕最多一份待采用候选：`contentSha` 正文、`baseRev`、`baseKey`、`hash`、`inputDigest`、`label`、`trigger`、`prompt`、`sessionId`、`createdBy`、`createdAt`；主键 `(planId, act)`，索引 `idx_plan_candidates_ws`）。可重复执行。
+- `1758000081600-RevisionRestoredFrom`：`module_revisions` 加 `restoredFrom`（可空整数）：这一笔是「回到第 N 笔之前」写出来的（撤回 / 重做），企划编辑器沿这条链找撤回与重做的目标。可重复执行。
+- `1758000081700-PlanHandoffs`：`plans` 加 `handoffs`（文本，默认 `[]`）：企划做过的页面 `[{ pageId, planRev, at, act }]`。「做成页面」按整格条件更新这一列、进度记成 done，不动 `draftRev`（打开着的企划编辑器不会因此撞 409）；读企划时合进 `draft.handoffs`，草稿正文里不再存。可重复执行。
+- `1758000081800-FontAssets`：字体（设计 2026-11-19 §7）——`asset_files` 加 `font`（字体资产的元信息 JSON：家族名、字重、样式、字形数、格式；上传时解析）；`landing_page_versions` 加 `fonts`（这一版发布产物带的字体清单 JSON `[{ src, file, subset, bytes }]`：发布时子集化的 WOFF2 或回退的整字体，字节在对象存储，保留期按这一列认引用；只在为空时条件写）。可重复执行。
+- `1758000081900-PtengineProfiles`：Ptengine 档案（设计 2026-11-19 §14、§15）——新表 `ptengine_profiles`（资产类型 `ptengine_profile` 的明细，`id` = 资产 id）：`sid`、`area`（登录账号的区域，决定追踪代码域）、连接账号（`accountId` / `accountUid` / `accountEmail`）、`timeZone`、`domains`（Ptengine 那边登记的采集域名 JSON，只读）、`status`（connected / reconnect）与 `statusReason`、`secret`（档案连接凭证：主密钥加密的 Ptengine JWT；密码从不落库）、`tokenVer`（每换一次凭证 +1，续期与重新连接按它条件更新）、`tokenIssuedAt` / `tokenExpiresAt`、`renewingUntil`（续期认领租约，多节点只一个节点去换）、导入与最近连接的人和时间；唯一索引 `uq_ptengine_profiles_sid (workspaceId, sid)`（同一工作空间同一档案只导入一次），索引 `idx_ptengine_profiles_renew`。可重复执行。
+- `1758000081400-LandingPageSeoBlobs`：版本的 SEO 快照搬进对象存储（`settings` → `settingsSha` + `settingsSize`，搬完删旧列）；发布过但没有快照的版本按页面现在的设置补一份（老页面不会一律显示「有没发布的修改」）。可重复执行。
 
 **评估**
 
@@ -230,7 +242,11 @@ sqlite 只能一个进程（单连接）。pg 下可以多个应用实例连同�
   `session_owners` 的租约决定：每次提交在同一个事务里按 `(sessionId, ownerInstance, epoch)` 条件更新租约行，
   影响 0 行就拒绝（fencing），被接管的旧所有者的提交一律被拒；释放只把 `leaseUntil` 清零、不删行，`epoch` 永不回退。
   主键本身也是一道闸，落后的写入撞主键失败、不会破坏日志。
-- **仍按实例计的**：进程内的运行表 `harnessRuns`（每个实例的运行名额）、按 API Key 限流与登录失败计数（`server/auth.ts`）。
+- **跨节点共享的限流**：表单匿名提交、落地页信标、Kumi MCP 服务端的计数在 `rate_windows`（`server/cluster/ratelimit.ts`）：
+  一个键一行（`id` = 键，`n` = 窗口内次数，`resetAt` = 窗口结束），`INSERT … ON CONFLICT DO UPDATE … RETURNING` 一条语句开窗或 +1，
+  并发安全；过期行由各节点顺手删（按 `idx_rate_windows_reset`）。
+- **跨节点缓存失效**：pg 的 `LISTEN/NOTIFY`（频道 `kumi_invalidate`，`server/cluster/invalidate.ts`），每个节点一条单独的长连接；事务里发起的通知排在事务落定之后。
+- **仍按实例计的**：进程内的运行表 `harnessRuns`（每个实例的运行名额）。API Key、登录、改密码、OAuth、应用能力调用等的限流与失败计数也在 `rate_windows`（`peekRate` 只读看一眼、失败计一次、成功 `clearRate` 清零）。
 - **没有目录锁**：sqlite 不要在同一个 `DATA_DIR` 上起两个进程；pg 多实例靠 `INSTANCE_ID` 区分实例
   （不设时缺省值存在 `DATA_DIR/.instance-id`，共享卷时会撞，生产多实例必须设）。
 
@@ -298,8 +314,8 @@ npm run test:all  # 依次跑完上面两条
 
 | 表 | 用途 | 唯一索引 | 普通索引 |
 |---|---|---|---|
-| `asset_ontologies` | 本体资产明细（id = 资产 locator）：`layer`（core / scenario）、`slug`、`draft` / `published`（定义 JSON）、`v`（0 = 没发布过）、`draftHash` / `publishedHash`、`settings`、`publishedAt` | `uq_asset_ontologies_slug (workspaceId, slug)`；`uq_asset_ontologies_core (workspaceId, coreMarker)`——公共本体行 `coreMarker = 1`、场景为 NULL，每个工作空间只有一个公共本体 | — |
-| `onto_versions` | 每次发布 / 自动应用 / 回滚 / 默认口径（`kind`）的不可变快照：定义、哈希、变更清单、各指标口径版本、多语言叫法 `labels` | `uq_onto_versions_v (workspaceId, ontologyId, v)` | — |
+| `asset_ontologies` | 本体资产明细（id = 资产 locator）：`layer`（core / scenario）、`slug`、`draftSha` / `draftSize` 与 `publishedSha` / `publishedSize`（定义 JSON 在对象存储里，资产层读写时透明换算；没发布过时 `publishedSha` 为 NULL）、`v`（0 = 没发布过）、`draftHash` / `publishedHash`、`settings`、`publishedAt` | `uq_asset_ontologies_slug (workspaceId, slug)`；`uq_asset_ontologies_core (workspaceId, coreMarker)`——公共本体行 `coreMarker = 1`、场景为 NULL，每个工作空间只有一个公共本体 | — |
+| `onto_versions` | 每次发布 / 自动应用 / 回滚 / 默认口径（`kind`）的不可变快照：定义（`definitionSha` / `definitionSize`，在对象存储，运行时按版本缓存）、哈希、变更清单、各指标口径版本、多语言叫法 `labels` | `uq_onto_versions_v (workspaceId, ontologyId, v)` | — |
 | `onto_objects` | 对象。`id` 是确定性的 `_oid`（`VARCHAR(24)`）；`value` 非个人信息属性 JSON、`sealed` 加密原值、`sources` 出处；槽位 `t1..t6`（文本）、`n1..n4`（数值）、`d1` / `d2`（毫秒）、`u1` / `u2`（唯一） | `uq_onto_objects_key (workspaceId, type, key)`、`uq_onto_objects_u1` / `u2 (workspaceId, type, u1 / u2)` | `idx_onto_objects_t1..d2 (workspaceId, type, 槽位)` 共 12 个、`idx_onto_objects_updated`、`idx_onto_objects_expires`、`idx_onto_objects_ontology` |
 | `onto_links` | 关系对象：`link`、`fromId`、`toId`、`basis`、`evidence`、软删 `deletedAt` | `uq_onto_links_pair (workspaceId, link, fromId, toId)` | `idx_onto_links_to (workspaceId, link, toId)` |
 | `onto_extensions` | 场景对公共本体对象的扩展值，槽位 `t1..t3`、`n1..n2` | `uq_onto_extensions_object (workspaceId, ontologyId, objectId)` | `idx_onto_extensions_t1..n2` |
@@ -326,7 +342,9 @@ npm run test:all  # 依次跑完上面两条
 
 | 表 | 内容 | 唯一索引 | 其他索引 |
 |---|---|---|---|
-| `scheduled_jobs` | 通用定时任务（`server/engine/scheduler.ts`）：`kind`（`ontology_rules` / `ontology_daily` / `ontology_mail_digest` / `ontology_compare` / `automation`（`key` = 自动化 id，`payload.slot` = 应到时间））、`key`、`nextRunAt`、`status`（idle / running）、认领的 `instanceId` 与心跳、`attempts`、`lastError`、`payload`。`kind = 'quota'`、`status = 'counter'` 的行是按天的额度计数（`attempts` 当计数，`key` = `<名字>@<UTC 日期>`，例如 `rule_checks@…`、`rule_agent:<规则 id>@…`、`automation_runs@…`），不会被认领，两天后清掉 | `uq_scheduled_jobs_key (workspaceId, kind, key)` | `idx_scheduled_jobs_claim (status, nextRunAt)`：全局认领，不以 `workspaceId` 开头 |
+| `scheduled_jobs` | 通用定时任务（`server/engine/scheduler.ts`）：`kind`（`ontology_rules` / `ontology_daily` / `ontology_mail_digest` / `ontology_compare` / `automation`（`key` = 自动化 id，`payload.slot` = 应到时间）、`lp_daily`（落地页每日数据写进本体，`key` = `<页面 id>:<日期>`）、`heavy`（重计算任务，`key` = 随机 id，`payload` 带入参与结果，超过 64 KB 的转存对象存储））、`key`、`nextRunAt`、`status`（idle / running）、认领的 `instanceId` 与心跳、`attempts`、`lastError`、`payload`。`kind = 'quota'`、`status = 'counter'` 的行是按天的额度计数（`attempts` 当计数，`key` = `<名字>@<UTC 日期>`，例如 `rule_checks@…`、`rule_agent:<规则 id>@…`、`automation_runs@…`），不会被认领，两天后清掉 | `uq_scheduled_jobs_key (workspaceId, kind, key)` | `idx_scheduled_jobs_claim (status, nextRunAt)`：全局认领，不以 `workspaceId` 开头 |
+| `session_uploads` | 会话附件与首页附件（迁移 `1758000081100-SessionUploads`，`server/engine/uploads.ts`）：`sessionId`（NULL = 首页附件，只属于 `userId`、24 小时没认领由保留期删掉）、`name`、`sandboxName`（沙箱里的文件名，同一会话去重）、`mimeType`、`size`、`sha`（字节在对象存储；保留期回收时算作引用）、`pending`（1 = 待发送）、`seq`（同一组里的上传顺序）、`createdAt`。同一组的「数待发送 + 写入」在一个事务里，pg 另加事务级 advisory lock（多节点不越过 32 个上限） | `id` | `idx_session_uploads_session (workspaceId, sessionId, seq)`、`idx_session_uploads_home (workspaceId, userId, createdAt)` |
+| `rate_windows` | 跨节点共享的限流窗口（迁移 `1758000081000-ClusterState`，`server/cluster/ratelimit.ts`）：`id` = 键（`form:…` / `lp:…` / `mcp:…` / `key:…` / `login:…` / `pwd:…` / `oauth:…` / `app:…`，里面是 IP、表单码、页面、授权 id 等）、`n`（窗口内次数）、`resetAt`（窗口结束，毫秒）。不属于任何工作空间，过期行顺手删 | `id` | `idx_rate_windows_reset (resetAt)` |
 | `onto_owners` | 平台对象的手动负责人（优先于类型上的 `owner` 规则） | `uq_onto_owners_object (workspaceId, objectId)` | `idx_onto_owners_user` |
 | `onto_rules` | 自动规则：`title`、`when` / `then` / `limits`（JSON）、`check`（`daily@HH:mm` / `hourly`）、`status`（active / paused / snoozed / expired）、静默到期、自动执行到期 `expiresAt`、暂停原因、连续失败次数、`followers` / `muted` / `snoozes`（JSON）、`nextCheckAt` / `lastCheckAt` | — | `idx_onto_rules_status`、`idx_onto_rules_creator`、`idx_onto_rules_next` |
 | `onto_rule_states` | 规则 × 对象的进出状态（进入、离开、上次触发，用来防抖和判断进入 / 离开） | `uq_onto_rule_states_object (workspaceId, ruleId, objectId)` | — |
@@ -403,24 +421,28 @@ npm run test:all  # 依次跑完上面两条
 
 按 `(workspaceId, scope, userId)` 找明细，再取没进回收站的那份资产（同一个人有几份时取最新建的）。删工作空间、资产彻底删除时随资产的清理一起删（明细表在 `server/assets/codecs.ts` 的 `DETAIL_TABLE` 里）。
 
-### 官方模块的表（迁移 `1758000080000` – `1758000080400`）
+### 官方模块的表（迁移 `1758000080000` – `1758000080700`）
 
-表单（`server/forms/`）、落地页与组件（`server/landing-pages/`）、编辑层（`server/modules/`），说明见 [MODULES.md](MODULES.md)。资产主表各一行（`form` / `landing_page` 明细为 null、业务数据在自有表；`lp_component` 的明细是 `lp_components`），所有表都带 `workspaceId`，删除工作空间时按列删；资产彻底删除时由资产钩子清业务表。
+表单（`server/forms/`）、落地页与组件（`server/landing-pages/`）、编辑层（`server/modules/`），说明见 [MODULES.md](MODULES.md)。资产主表各一行（`form` / `landing_page` 明细为 null、业务数据在自有表；`lp_component` 的明细是 `lp_components`），所有表都带 `workspaceId`，删除工作空间时按列删；资产彻底删除时由资产钩子清业务表。大内容（草稿、版本、快照、组件代码）不在表里：存在对象存储（键 `<workspaceId>/<sha>`），表里只有 `…Sha` 与 `…Size`；写入先存内容、再条件更新 sha，读的时候按 sha 取（进程内缓存），没人引用的由保留期回收。
 
 | 表 | 用途 | 主键 / 唯一 | 普通索引 |
 |---|---|---|---|
-| `forms` | `id` = 资产 id；`draft`（JSON 表单定义）、`draftRev`（乐观锁）、`code`（公开码，首次发布时生成；之前是占位 `~<id>`）、`status`（draft / collecting / paused / closed）、`publishedVersion`、`settings`（JSON：收集规则、事件、转发、来源域名、本体开关、Shopify 推送，立即生效不进版本）、`submitKeyHash`、`previewToken` | `id`；`uq_forms_code (code)` | `idx_forms_ws` |
-| `form_versions` | 每次发布一行：`def`（JSON 快照）、`publishedBy`、`publishedAt`、`note` | `(formId, version)` | — |
+| `forms` | `id` = 资产 id；`draftSha` / `draftSize`（JSON 表单定义，在对象存储）、`draftRev`（乐观锁）、`code`（公开码，首次发布时生成；之前是占位 `~<id>`）、`status`（draft / collecting / paused / closed）、`publishedVersion`、`settings`（JSON：收集规则、事件、转发、来源域名、本体开关、Shopify 推送，立即生效不进版本）、`submitKeyHash`、`previewToken`、`ontoSweep`（答卷补写进本体的进度 JSON `{ sig, after, at }`，所有节点共用，迁移 `1758000081000`） | `id`；`uq_forms_code (code)` | `idx_forms_ws` |
+| `form_versions` | 每次发布一行：`defSha` / `defSize`（JSON 快照，在对象存储）、`publishedBy`、`publishedAt`、`note` | `(formId, version)` | — |
 | `form_responses` | 答卷：`version`、`answers`（JSON）、`locale`、`status`（partial / complete）、`endingId`、`durationMs`、`source`（link / embed / popup / api / import）、`clientId`（浏览器去重）、`meta`（JSON：来源页、utm、ua 摘要）、`objectId`（本体对象，没写时 NULL）、`step`、`device` | `id` | `idx_form_responses_form (formId, createdAt)`、`idx_form_responses_client (formId, clientId)`、`idx_form_responses_updated (formId, updatedAt)` |
 | `form_reports` | AI 报告页签：`title`、`spec`（分析规格）、`result`（程序算好的结果）、`markdown` | `id` | `idx_form_reports_form (formId, createdAt)` |
 | `form_shopify_sync` | 每份完整答卷一条推送记录：`integrationId`、`email`、`plan`（JSON）、`state`、`attempts`、`lastError`、`customerId`、`createdCustomer`、`test`、`nextAt`、`sentAt` | `id`；`responseId` 唯一 | `idx_form_shopify_sync_form (formId, createdAt)`、`idx_form_shopify_sync_due (workspaceId, state, nextAt)` |
-| `landing_pages` | `id` = 资产 id；`draft`（v4 源 HTML）、`draftRev`、`slug`（地址标识）、`publishedVersion`、`publishedUrl`、`host`（edge / kumi）、`settings`（JSON：转化目标等） | `id`；`uq_landing_pages_slug (slug)` | `idx_landing_pages_ws` |
-| `landing_page_versions` | `source`、`compiled`（服务端编译的成品）、`compilerVersion`、`issues`（JSON）、`note`、`createdBy`、`published`、`trackKeys`；留最近 50 个，发布过的不淘汰 | `(pageId, version)` | — |
+| `landing_pages` | `id` = 资产 id；`draftSha` / `draftSize`（v4 源 HTML，在对象存储）、`draftRev`、`slug`（地址标识）、`publishedVersion`、`publishedUrl`、`host`（edge / kumi）、`settings`（JSON：转化目标、SEO 与分享、页面自己的代码标签与本页停用的继承项 `code`（≤ 64KB，`shared/landing-pages/code.ts`）等；文件夹上的代码标签整份在对象存储，文件夹资产的 `assets.summary.code` 只记 `{ sha, size, n }`，回收按它算在用） | `id`；`uq_landing_pages_slug (slug)` | `idx_landing_pages_ws` |
+| `landing_page_versions` | `sourceSha` / `sourceSize`、`compiledSha` / `compiledSize`（服务端编译的成品，没编出来时 NULL；都在对象存储）、`compilerVersion`、`issues`（JSON）、`note`、`createdBy`、`published`、`trackKeys`、`settingsSha` / `settingsSize`（这一版的 SEO 与分享快照，在对象存储）、`icon32Sha` / `icon180Sha`（网站图标两档 PNG，在对象存储）、`fonts`（发布时子集化的字体清单，server/fonts/publish.ts）；留最近 50 个，发布过的不淘汰 | `(pageId, version)` | — |
 | `landing_page_stats` | 按工作空间时区的天聚合：`kind`（view / click / submit）、`key`（埋点名或表单公开码，空串 = 没有）、`count` | `(pageId, day, kind, key)` | — |
 | `landing_page_components` | 落地页引用了哪些组件（保存草稿与发布后按源里的库组件壳重算；Kumi 表单组件引用的表单也记） | `(pageId, componentId)` | `idx_landing_page_components_component` |
-| `lp_components` | 组件资产的明细：`html`、`css`、`js`、`settingsSchema`、`defaultSettings`（JSON）、`thumbnail`；改动经资产版本（`asset_versions`） | `id` | — |
-| `module_media` | 落地页 / 表单用到的图片：`ownerAssetId`、`sha256`（正文在文件存储，保留期回收时算作引用）、`mime`、`bytes` | `id`；`uq_module_media_owner_sha (ownerAssetId, sha256)` | `idx_module_media_owner` |
-| `module_revisions` | 编辑层的修订：一行存这笔改动**之前**的快照，`rev` 是改动之后的修订号；`label`、`source`（user / ai）、`sessionId`；每个资产留最近 50 条 | `(assetId, rev)` | — |
+| `lp_components` | 组件资产的明细：`htmlSha`、`cssSha`、`jsSha`（+ 各自 `…Size`；代码在对象存储，资产层读写时透明换算）、`settingsSchema`、`defaultSettings`（JSON）、`thumbnail`；改动经资产版本（`asset_versions`） | `id` | — |
+| `module_media` | 资产 → 图片的引用（落地页 / 表单 / 企划 / 设计规范用到的图片资产；保存草稿、AI 改动、存版本时按源重算，`server/images/service.ts`）：`ownerAssetId`、`sha256`（正文在文件存储，保留期回收时算作引用；托管页按它出 `img/*`）、`mime`、`bytes`、`fileAssetId`（对应的图片资产；图片资产彻底删除后置空，字节仍给已发布页面用）、`seenAt`（源里最后一次出现的时间） | `id`；`uq_module_media_owner_sha (ownerAssetId, sha256)` | `idx_module_media_owner`、`idx_module_media_file` |
+| `plans` | 企划（第三个官方模块）：`id` = 资产 id；`draftSha` / `draftSize`（JSON 企划草稿在对象存储）、`draftRev`（乐观锁）、`stage`（列表进度 messaging / outline / wireframe / done） | `id` | `idx_plans_ws` |
+| `plan_candidates` | 企划每一幕的待采用候选（AI 的提案，人采用后才进定稿）：`contentSha` / `contentSize`（正文在对象存储）、`baseRev`、`baseKey`（生成时这一幕定稿 + 输入的摘要，变了即作废）、`hash`（采用要带它）、`inputDigest`（构成 / 线框的过时判定）、`label`、`trigger`、`prompt`（用户原话）、`sessionId`、`createdBy`、`createdAt` | `(planId, act)` | `idx_plan_candidates_ws` |
+| `asset_design_specs` | 设计规范资产（`design_spec`）的明细：`data`（JSON 规范字段：品牌名、Logo 文字 / 附文 / 图片资产 id / 使用规则、颜色（名称、hex、用途、占比合计 100）、字体、图片风格、语气与禁用、解析来源；品牌手册抽出的文字在对象存储，这里只记 `source.textSha`，保留期按它算引用）、`status`（draft / generating / generated / failed；状态变化只改这一行与资产摘要，不存版本）、`error`、`updatedAt`（状态时间：解析中超过时限或任务已不在时读的时候当失败）；内容改动经 `updateAsset` 存资产版本（`asset_versions`），保存的乐观锁按 `assets.version`。落地页的 `settings` 里记 `designSpecId` / `designSpecVersion`（不是新列；规范字体在建页时由服务端直接写进页面，原来的 `designSpecFontsPending` 已随 Task 12 删除） | `id` | — |
+| `ptengine_profiles` | Ptengine 档案资产（`ptengine_profile`）的明细（server/integrations/ptengine）：`sid`、`area`、连接账号、`timeZone`、`domains`、`status` / `statusReason`、加密的档案连接凭证 `secret`、`tokenVer` / `tokenIssuedAt` / `tokenExpiresAt` / `renewingUntil`（续期定时任务 `ptengine_renew` 按剩余有效期过半续，认领 + 条件更新）、`importedBy` / `importedAt` / `connectedBy` / `connectedAt`。彻底删除档案时连同续期任务一起删 | `id` | `uq_ptengine_profiles_sid`、`idx_ptengine_profiles_renew` |
+| `module_revisions` | 编辑层的修订：一行存这笔改动**之前**的快照（`snapshotSha` / `snapshotSize`，在对象存储），`rev` 是改动之后的修订号；`label`、`source`（user / ai）、`sessionId`；每个资产留最近 50 条 | `(assetId, rev)` | — |
 
 ### 对话式上手的表（迁移 `1758000077300-Onboarding`）
 

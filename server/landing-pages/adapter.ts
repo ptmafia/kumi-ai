@@ -1,9 +1,18 @@
 /**
  * 落地页的 AI 编辑层适配器（server/modules/adapter.ts 的契约；设计 §6.2、§6.3、§14-1）。
- * - read：源的结构摘要（区块 › 容器 › 叶子：data-pt-id、标签、类型、名字、文字开头、class 开头几个）；part = 某个 data-pt-id 取它的完整 HTML，part = theme 取主题块。
+ * - read：源的结构摘要（区块 › 容器 › 叶子：data-pt-id、标签、类型、名字、文字开头、class 开头几个；页面记着设计规范时带 designSpec 摘要）；part = 某个 data-pt-id 取它的完整 HTML，part = theme 取主题块，
+ *   part = settings 取 SEO 与分享设置（标题、描述、关键词、网站图标、分享卡片、收录、规范地址）与预检。
  * - applyChange：change = EditOp 数组（或 { ops }）。golden 自检不过 503；外链图片先存进媒体库并改写地址；ops.ts 补 id、护栏、校验，任一条不过整笔不生效（400 invalid_ops）。
  *   推给编辑器的是补好 id、改好图片地址的 ops（编辑器 aiApplyBlock 应用同一组，字节一致）。
- * - restore（撤回）推整份源，编辑器整份换上。
+ *   change = { settings: { title?, description?, keywords?, faviconUrl?, og?, noIndex?, canonical? } }：改 SEO 与分享（server/landing-pages/seo.ts），修订号同样 +1；
+ *   这时快照只记改之前的这两项设置（SETTINGS_SNAPSHOT 前缀），撤回只换回设置；推给编辑器的事件带 settingsOnly（编辑器只接修订号，不重载画布）。
+ *   change = { fonts: { add?: [{ family, source?: "google" | "library", weights? }], resolveMissing?: true } }：声明本页字体（server/fonts/declare.ts，
+ *   与编辑器字体面板同一格式：字体库有就绑、Google 目录有就声明、都没有报没找到；resolveMissing 把页面引用了却没加载的字体按同一级联补上），
+ *   修订号 +1；Google 链接在 <head> 里、op 表达不了，推给编辑器的事件带整份源（编辑器整份换上）。part = fonts 读本页字体、缺的字体与字体库。
+ *   change = { code: { snippets?, disabledInherited? } }：改页面自己的代码标签 / 本页停用继承来的（server/landing-pages/code.ts，整份覆盖），修订号 +1，
+ *   快照记改之前的代码（CODE_SNAPSHOT 前缀），撤回换回代码；改了即时对线上生效（托管页清缓存、边缘页重新部署），已发布的页面要先过确认卡（server/modules/tools.ts）。
+ *   part = code 读继承来的（来自哪个文件夹、本页停用了没有）与页面自己的。文件夹上的代码不经 Agent 改（用户在资产库文件夹的「代码标签设置」里改）。
+ * - restore（撤回）推整份源，编辑器整份换上；设置快照换回设置；代码快照换回代码。
  * - publish：publish 发布草稿 / pause 下线 / resume 重新发布最近一次发布的版本。确认卡给将发布的地址、托管方式、版本说明与阻止项。
  * 模块加载时注册；server/modules/tools.ts 静态 import 这个文件。
  */
@@ -12,9 +21,80 @@ import { publicBaseUrl } from "../oauth.ts";
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import { registerModuleAdapter, staleRev, type ModuleAdapter } from "../modules/adapter.ts";
 import { core, requireGolden } from "./core.ts";
-import { applyOps, opCounts } from "./ops.ts";
-import { blockerText, blockingRules, compileFor, mediaShasOf, pageIssues } from "./compile.ts";
-import { createPage, loadPage, plannedHost, writeDraft } from "./service.ts";
+import { applyOps, opCounts, OPS_EXAMPLE, OPS_SHAPE } from "./ops.ts";
+import { blockerText, blockingRules, compileFor, mediaShasOf, pageIssues, syncPageImages } from "./compile.ts";
+import { createPage, loadPage, plannedHost, seoIssues, writeDraft } from "./service.ts";
+import { casSettings, designSpecLogoUrl, parseSettingsSnapshot, seoChangeSummary, settingsOf, settingsSnapshot, writeSeoChange } from "./seo.ts";
+import { preflightOf } from "../../shared/landing-pages/seo.ts";
+
+/**
+ * 一笔改动里的 op 数组：数组本身、{ ops }、或单独一个 op 对象（当成一步）；ops 被写成 JSON 字符串时先解析
+ * （模型常把数组再包一层字符串；解析不了就原样交给 applyOps，按形状不对报错并给出期望形状）。
+ */
+export function opsOf(change: unknown): unknown {
+  const parsed = (v: unknown): unknown => {
+    if (typeof v !== "string") return v;
+    try {
+      return JSON.parse(v);
+    } catch {
+      return v;
+    }
+  };
+  const c = parsed(change);
+  if (Array.isArray(c)) return c;
+  if (c && typeof c === "object") {
+    const o = c as { ops?: unknown; op?: unknown };
+    if (o.ops !== undefined) return parsed(o.ops);
+    if (typeof o.op === "string") return [c];
+  }
+  return c;
+}
+
+/** module_edit 的 change 是不是字体改动 */
+type FontsChange = { add?: { family: string; source?: "google" | "library"; weights?: number[] }[]; resolveMissing?: boolean };
+const fontsChange = (change: unknown): FontsChange | null => {
+  const c = change && typeof change === "object" && !Array.isArray(change) ? (change as { fonts?: unknown }).fonts : undefined;
+  if (!c || typeof c !== "object" || Array.isArray(c)) return null;
+  const f = c as { add?: unknown; resolveMissing?: unknown };
+  const add = Array.isArray(f.add)
+    ? f.add.flatMap((x) => {
+        const o = typeof x === "string" ? { family: x } : (x as Record<string, unknown> | null);
+        if (!o || typeof o.family !== "string" || !o.family.trim()) return [];
+        return [{ family: o.family.trim().slice(0, 100), ...(o.source === "google" || o.source === "library" ? { source: o.source as "google" | "library" } : {}), ...(Array.isArray(o.weights) ? { weights: o.weights.filter((w): w is number => typeof w === "number").slice(0, 9) } : {}) }];
+      }).slice(0, 20)
+    : [];
+  return { add, resolveMissing: f.resolveMissing === true };
+};
+
+/** 本页字体给 AI 看（part = fonts）：已声明的（用哪个 class）、页面引用了却没加载的、字体库里有的 */
+async function fontsForAi(ctx: Parameters<ModuleAdapter<unknown>["read"]>[0], draft: string): Promise<Record<string, unknown>> {
+  const { declaredOf } = await import("../../shared/fonts/declaration.ts");
+  const { missingFontsOf } = await import("../../shared/fonts/usage.ts");
+  const { listFonts, libraryFamilies } = await import("../fonts/service.ts");
+  const doc = core.parse(draft);
+  const declared = (declaredOf(doc) ?? []).map((d) => ({ family: d.family, source: d.source, weights: d.weights, class: `font-${d.token}` }));
+  const missing = missingFontsOf(doc).map((m) => ({ family: m.family, weights: m.weights, elements: m.elements }));
+  const library = libraryFamilies(await listFonts(ctx)).map((f) => ({ family: f.family, weights: [...new Set(f.faces.map((x) => x.weight))] }));
+  return {
+    declared,
+    missing,
+    library,
+    // i18n-ignore：给模型看的说明
+    note: "元素用 declared 里的 class（如 font-noto-sans-jp）设字体，字重用 font-bold 等；要新字体用 module_edit { fonts: { add: [{ family }] } }（字体库里有就绑定，Google 字体目录里有就声明），不要在 @theme 里自己写 --font-*（不会加载）。missing 是页面引用了却没加载的字体，{ fonts: { resolveMissing: true } } 按同一规则补上。",
+  };
+}
+
+/** module_edit 的 change 是不是 SEO 与分享设置的改动 */
+const settingsChange = (change: unknown): Record<string, unknown> | null =>
+  change && typeof change === "object" && !Array.isArray(change) && (change as { settings?: unknown }).settings && typeof (change as { settings?: unknown }).settings === "object" ? ((change as { settings: Record<string, unknown> }).settings) : null;
+
+/** module_edit 的 change 是不是代码标签的改动（{ code: { snippets?, disabledInherited? } }） */
+export const codeChange = (change: unknown): { snippets?: unknown; disabledInherited?: unknown } | null => {
+  const c = change && typeof change === "object" && !Array.isArray(change) ? (change as { code?: unknown }).code : undefined;
+  if (!c || typeof c !== "object" || Array.isArray(c)) return null;
+  const o = c as { snippets?: unknown; disabledInherited?: unknown };
+  return o.snippets === undefined && o.disabledInherited === undefined ? null : { ...(o.snippets !== undefined ? { snippets: o.snippets } : {}), ...(o.disabledInherited !== undefined ? { disabledInherited: o.disabledInherited } : {}) };
+};
 
 const userLocale = async (userId: string): Promise<Locale> => (await import("../forms/service.ts")).userLocale(userId);
 
@@ -78,45 +158,142 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
 
   async create(ctx, input) {
     const ui = await userLocale(ctx.userId);
-    return createPage(ctx, { name: input.name, ...(typeof input.initial === "string" && input.initial.trim() ? { source: input.initial } : {}) }, ui);
+    return createPage(ctx, { name: input.name, ...(typeof input.initial === "string" && input.initial.trim() ? { source: input.initial } : {}), ...(input.designSpecId ? { designSpecId: input.designSpecId } : {}) }, ui);
   },
 
   async read(ctx, id, q) {
     const { row } = await loadPage(ctx, id);
     const part = q?.part?.trim();
-    if (!part) return { rev: row.draftRev, content: outlineOf(row.draft) };
-    const doc = core.parse(row.draft);
+    if (!part) {
+      // 页面记着设计规范时带上它的摘要（配色、字体、语气与禁用）：AI 改文案、加区块时遵守（server/design-spec/landing.ts）
+      const spec = await (await import("../design-spec/landing.ts")).pageSpecForAi(ctx, settingsOf(row)).catch(() => null);
+      const { rebaseFontUrls } = await import("../../shared/fonts/files.ts");
+      return { rev: row.draftRev, content: { ...outlineOf(rebaseFontUrls(row.draft, publicBaseUrl())), ...(spec ? { designSpec: spec } : {}) } };
+    }
+    // 字体资产地址按当前访问地址下发（库里不改；AI 把主题 / 片段原样写回时也是这个地址）
+    const { rebaseFontUrls } = await import("../../shared/fonts/files.ts");
+    const doc = core.parse(rebaseFontUrls(row.draft, publicBaseUrl()));
     if (part === "theme") return { rev: row.draftRev, content: { theme: doc.querySelector('style[data-pt-id="theme"]')?.textContent ?? "" } };
+    if (part === "fonts") return { rev: row.draftRev, content: { fonts: await fontsForAi(ctx, row.draft) } };
+    if (part === "code") {
+      const v = await (await import("./code.ts")).pageCodeView(ctx, row.id);
+      // i18n-ignore：给模型看的说明
+      const note = "inherited 是文件夹继承来的（只读；disabledOnPage 为真表示本页停用了），snippets 是本页自己的。改本页用 module_edit { code: { snippets?, disabledInherited? } }（整份覆盖）；文件夹上的代码请用户在资产库文件夹的「代码标签设置」里改。";
+      return { rev: row.draftRev, content: { code: { inherited: v.inherited, snippets: v.snippets, disabledInherited: v.disabledInherited, published: v.published }, note } };
+    }
+    if (part === "settings") {
+      const s = settingsOf(row);
+      const defaultFavicon = await designSpecLogoUrl(ctx, row.settings).catch(() => null);
+      const pf = preflightOf(s.seo, { defaultFavicon: !!defaultFavicon });
+      return { rev: row.draftRev, content: { settings: s.seo, ...(defaultFavicon ? { defaultFaviconUrl: defaultFavicon } : {}), preflight: { score: pf.score, blocked: pf.blocked, missing: pf.items.filter((i) => !i.ok).map((i) => i.key) } } };
+    }
     const el = core.guards.findById(doc, part);
     if (!el) fail(404, "页面里没有 data-pt-id 为「{id}」的元素", { id: part.slice(0, 80) }, { code: "part_not_found" });
     return { rev: row.draftRev, content: { id: part, html: core.serialize(el!) } };
   },
 
-  async applyChange(ctx, id, baseRev, change) {
+  async applyChange(ctx, id, baseRev, change, label) {
+    const cc = codeChange(change);
+    if (cc) {
+      const { row } = await loadPage(ctx, id, "edit");
+      if (row.draftRev !== baseRev) staleRev(row.draftRev);
+      const C = await import("./code.ts");
+      const ui = await userLocale(ctx.userId);
+      const w = await C.writePageCode(ctx, row.id, cc, { bumpFrom: baseRev, unchangedFails: true, via: "ai" });
+      const apply = await C.applyToPage(ctx, row.id, ui);
+      return { rev: w.rev, summary: C.codeChangeSummary(ui, w.before, w.code, apply), event: { settingsOnly: true, code: true } };
+    }
+    const sc = settingsChange(change);
+    if (sc) {
+      const { row } = await loadPage(ctx, id, "edit");
+      if (row.draftRev !== baseRev) staleRev(row.draftRev);
+      // 修订由调用方（module_edit / 发布页）记：这里只写设置、修订号 +1
+      const seo = sc.seo && typeof sc.seo === "object" ? sc.seo : sc;
+      const w = await writeSeoChange(ctx, row.id, baseRev, { seo }, { label: String(label ?? ""), source: "ai", record: false });
+      const ui = await userLocale(ctx.userId);
+      const summary = seoChangeSummary(ui, w.before.seo, w.settings.seo);
+      return { rev: w.rev, summary: summary.length ? summary : [translate(ui, "没有变化")], event: { settingsOnly: true } };
+    }
+    const fc = fontsChange(change);
+    if (fc) {
+      await requireGolden();
+      const { row } = await loadPage(ctx, id, "edit");
+      if (row.draftRev !== baseRev) staleRev(row.draftRev);
+      const D = await import("../fonts/declare.ts");
+      const doc = core.parse(row.draft);
+      const added = fc.add?.length ? await D.declareFamiliesOn(ctx, doc, fc.add) : { changed: false, declared: [], library: [], missed: [] };
+      const resolved = fc.resolveMissing ? await D.resolveMissingOn(ctx, doc) : { changed: false, declared: [], library: [], missed: [] };
+      const ui = await userLocale(ctx.userId);
+      const summary: string[] = [];
+      const google = [...added.declared, ...resolved.declared];
+      const lib = [...added.library, ...resolved.library];
+      const missed = [...new Set([...added.missed, ...resolved.missed])];
+      if (google.length) summary.push(translate(ui, msg("声明了 Google 字体：{list}"), { list: google.join("、") }));
+      if (lib.length) summary.push(translate(ui, msg("用上了字体库里的字体：{list}"), { list: lib.join("、") }));
+      if (missed.length) summary.push(translate(ui, msg("没找到这些字体（字体库和 Google 字体里都没有）：{list}"), { list: missed.join("、") }));
+      // 没有要写的（都已声明，或一个都没找到）：不记修订，把情况说清
+      if (!added.changed && !resolved.changed) fail(400, "字体没有变化：{detail}", { detail: summary.join("；") || translate(ui, msg("要的字体本页都已经声明过了")) }, { code: "fonts_unchanged", details: { missed } });
+      const source = core.serialize(doc);
+      const rev = await writeDraft(ctx, row.id, baseRev, source);
+      // <head> 里的 Google 链接 op 表达不了：编辑器整份换上
+      return { rev, summary, event: { source: (await import("../../shared/fonts/files.ts")).rebaseFontUrls(source, publicBaseUrl()) } };
+    }
     await requireGolden();
     const { row } = await loadPage(ctx, id, "edit");
     if (row.draftRev !== baseRev) staleRev(row.draftRev);
-    const raw = Array.isArray(change) ? change : change && typeof change === "object" ? (change as { ops?: unknown }).ops : undefined;
+    const raw = opsOf(change);
     const { localizeOps } = await import("./media.ts");
     const r = applyOps(row.draft, await localizeOps(ctx, row.id, raw, row.draft));
-    if (!r.ok)
-      fail(400, "这笔改动没有生效：第 {n} 步没通过校验（{code}），整笔都没有改", { n: r.index + 1, code: r.code }, { code: "invalid_ops", details: { index: r.index, rule: r.code, ...(r.ptId ? { ptId: r.ptId } : {}), ...(r.params ? { params: r.params } : {}) } });
+    if (!r.ok) {
+      // 形状不对（不是数组、某一步缺字段）：带上期望的形状与一条示例，模型照着改对再交
+      const shape = r.code === "INVALID_OPS" || r.code === "INVALID_OP" ? { expected: OPS_SHAPE, example: OPS_EXAMPLE } : {};
+      fail(400, "这笔改动没有生效：第 {n} 步没通过校验（{code}），整笔都没有改", { n: r.index + 1, code: r.code }, { code: "invalid_ops", details: { index: r.index, rule: r.code, ...(r.ptId ? { ptId: r.ptId } : {}), ...(r.params ? { params: r.params } : {}), ...shape } });
+    }
     const rev = await writeDraft(ctx, row.id, baseRev, r.source);
     const ui = await userLocale(ctx.userId);
     const summary = opsSummary(ui, r.ops);
+    // 这笔改动引用了没加载的字体（例如在主题里自己写了 --font-*）：提示用 fonts.resolveMissing 补上（op 里不自动补：推给编辑器的 op 要与库里一致）
+    const { missingFontsOf } = await import("../../shared/fonts/usage.ts");
+    const had = new Set(missingFontsOf(core.parse(row.draft)).map((m) => m.family.toLowerCase()));
+    const fresh = missingFontsOf(core.parse(r.source)).filter((m) => !had.has(m.family.toLowerCase())).map((m) => m.family);
+    if (fresh.length) summary.push(translate(ui, msg("这些字体还没加载：{list}。用 module_edit 的 { fonts: { resolveMissing: true } } 补上（字体库或 Google 字体里有的会自动声明）"), { list: fresh.join("、") }));
     return { rev, summary: summary.length ? summary : [translate(ui, "没有变化")], event: { ops: r.ops } };
   },
 
-  async snapshot(ctx, id) {
+  async snapshot(ctx, id, change) {
     const { row } = await loadPage(ctx, id);
+    // 撤回前（module_undo 传 { $undoOf: 被撤那一笔的快照 }）：记和它同一种快照
+    const undoOf = change && typeof change === "object" && typeof (change as { $undoOf?: unknown }).$undoOf === "string" ? (change as { $undoOf: string }).$undoOf : null;
+    const C = await import("./code.ts");
+    if (codeChange(change) || (undoOf !== null && undoOf.startsWith(C.CODE_SNAPSHOT))) return { rev: row.draftRev, snapshot: C.codeSnapshot(settingsOf(row).code) };
+    if (settingsChange(change) || (undoOf !== null && parseSettingsSnapshot(undoOf))) return { rev: row.draftRev, snapshot: settingsSnapshot(settingsOf(row)) };
+    // 字体改动与 op 改动一样记整份源（撤回换回源）
     return { rev: row.draftRev, snapshot: row.draft };
   },
 
   async restore(ctx, id, snapshot, baseRev) {
     const { row } = await loadPage(ctx, id, "edit");
     if (row.draftRev !== baseRev) staleRev(row.draftRev);
+    const C = await import("./code.ts");
+    const prevCode = C.parseCodeSnapshot(snapshot);
+    if (prevCode) {
+      const w = await C.writePageCode(ctx, row.id, { snippets: prevCode.snippets, disabledInherited: prevCode.disabledInherited }, { bumpFrom: baseRev, restoring: true, via: "undo" });
+      if (w.changed) await C.applyToPage(ctx, row.id, await userLocale(ctx.userId));
+      return { rev: w.rev, event: { settingsOnly: true, code: true } };
+    }
+    const prev = parseSettingsSnapshot(snapshot);
+    if (prev) {
+      const w = await casSettings(ctx, row.id, (cur) => ({ ...cur, seo: prev.seo, seoFixes: prev.seoFixes }), { bumpFrom: baseRev });
+      await syncPageImages(ctx, row.id, row.draft).catch(() => undefined);
+      return { rev: w.rev, event: { settingsOnly: true } };
+    }
     const rev = await writeDraft(ctx, row.id, baseRev, snapshot);
-    return { rev, event: { source: snapshot } };
+    // 撤回的是「从企划更新」那一笔（页面撤回、module_undo 都走这里，baseRev 就是被撤的那笔）：来源企划的摘要与写入源换回更新前的
+    const link = settingsOf(row).plan;
+    if (link?.updateRev === baseRev && link.prevDigest)
+      await casSettings(ctx, row.id, (cur) => (cur.plan?.updateRev === baseRev && cur.plan.prevDigest ? { ...cur, plan: { ...cur.plan, digest: cur.plan.prevDigest, sourceSha: cur.plan.prevSourceSha ?? null, copySha: cur.plan.prevCopySha ?? null, updateRev: null, prevDigest: null, prevSourceSha: null, prevCopySha: null } } : cur), { touch: false }).catch(() => undefined);
+    // 推给编辑器的整份源：字体地址按当前访问地址（库里不改）
+    return { rev, event: { source: (await import("../../shared/fonts/files.ts")).rebaseFontUrls(snapshot, publicBaseUrl()) } };
   },
 
   async publish(ctx, id, action, note) {
@@ -144,8 +321,12 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
       return { url: planned.url, summary: [hostLine, translate(ui, msg("重新发布最近一次发布的版本"))], blocking: [] };
     }
     const c = await compileFor(ctx, row.draft);
-    const rules = blockingRules([...c.issues, ...pageIssues(row.draft, row.id, await mediaShasOf(ctx.workspaceId, row.id))]);
+    const rules = blockingRules([...c.issues, ...pageIssues(row.draft, await mediaShasOf(ctx.workspaceId, row.id)), ...seoIssues(settingsOf(row).seo)]);
     const summary = [hostLine, row.publishedVersion ? translate(ui, msg("把现在的草稿存成新版本并替换线上的第 {version} 版"), { version: row.publishedVersion }) : translate(ui, msg("首次发布：把现在的草稿存成第一个线上版本"))];
+    // 页面引用了却没加载的字体：提醒一句，不挡发布（编辑器打开时会按字体库 → Google 字体自动补，Agent 可以 module_edit { fonts: { resolveMissing: true } }）
+    const { missingFontsOf } = await import("../../shared/fonts/usage.ts");
+    const missing = missingFontsOf(core.parse(row.draft)).map((m) => m.family);
+    if (missing.length) summary.push(translate(ui, msg("这些字体没有加载，访客会看到默认字体：{list}"), { list: missing.slice(0, 6).join("、") }));
     return { url: planned.url, summary, blocking: rules.map((r) => blockerText(ui, r)) };
   },
 

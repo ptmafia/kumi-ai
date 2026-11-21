@@ -68,6 +68,15 @@ test("商店快照的脚本名 s-<12 位 hex> 同样按路径分发（含 Refere
   assert.deepEqual(seen, [`${STORE} ${STORE}.apps.internal/`, `${STORE} ${STORE}.apps.internal/assets/x.js`]);
 });
 
+test("落地页的脚本名 lp-<slug> 同样按路径分发（含 Referer 兜底）；不合 slug 规则的 lp- 名 404", async () => {
+  const LP = "lp-rpn8x7hd8u";
+  const { env, seen } = envWith({ [LP]: ok });
+  assert.equal((await worker.fetch(new Request(`${BASE}/${LP}/`), env)).status, 200);
+  assert.equal((await worker.fetch(new Request(`${BASE}/img/a.webp`, { headers: { referer: `${BASE}/${LP}/` } }), env)).status, 200);
+  assert.deepEqual(seen, [`${LP} ${LP}.apps.internal/`, `${LP} ${LP}.apps.internal/img/a.webp`]);
+  assert.equal((await worker.fetch(new Request(`${BASE}/lp-a/`), env)).status, 404);
+});
+
 // ---- 应用工具调用（spec 2026-10-06 §8.3）：分发 Worker 验 Kumi 的签名，把出网白名单作为 outbound 参数传下去 ----
 const { signToolRequest } = await import("../server/engine/apps/tool-sign.ts");
 const SECRET = "dispatch-secret-for-tests";

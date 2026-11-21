@@ -18,7 +18,7 @@ import type { PreviewView } from "../../../shared/cards/types.ts";
 import { ACTION_NAME, INTEGRATION_SLUG } from "../../integrations/schema";
 import type { ArtifactConfig, IntegrationConfig, Resource } from "../../../shared/types";
 import { interpolate, msg, type Locale, type Params } from "../../../shared/i18n/index.ts";
-import { ExpiringMap } from "../../rate-window.ts";
+import { rateLimit, _resetRateLimitsForTests } from "../../cluster/ratelimit.ts";
 
 export type InvokeContext = {
   ctx: Context;
@@ -57,23 +57,14 @@ export function registerCapability<A>(c: Capability<A>): void {
 export const capabilityNames = () => [...registry.keys()];
 export const isStreamingCapability = (name: string) => !!registry.get(name)?.stream;
 
-// ---- 速率：每应用每用户每分钟 APP_INVOKE_PER_MINUTE 次（默认 120），进程内计数 ----
-// 过期项定期清扫、条数有上限（server/rate-window.ts，稳定性审查 M25）
-const windows = new ExpiringMap<{ count: number; resetAt: number }>((v) => v.resetAt);
-export function _resetInvokeRateForTests() {
-  windows.clear();
+// ---- 速率：每应用每用户每分钟 APP_INVOKE_PER_MINUTE 次（默认 120），计数在数据库里（server/cluster/ratelimit.ts，跨节点共享） ----
+export function _resetInvokeRateForTests(): Promise<void> {
+  return _resetRateLimitsForTests("app:");
 }
 /** 每应用每用户每分钟的调用计数：能力调用与界面的 tools/call（交互卡片 §5.6）共用 */
-export function takeRate(key: string) {
+export async function takeRate(key: string): Promise<void> {
   const limit = Math.max(1, Number(process.env.APP_INVOKE_PER_MINUTE) || 120);
-  const t = Date.now();
-  const w = windows.get(key);
-  if (!w || w.resetAt <= t) {
-    windows.set(key, { count: 1, resetAt: t + 60_000 });
-    return;
-  }
-  if (w.count >= limit) fail(429, "应用调用太频繁（每分钟最多 {n} 次），请稍后重试", { n: limit });
-  w.count++;
+  if (!(await rateLimit(`app:${key}`, limit, 60_000)).ok) fail(429, "应用调用太频繁（每分钟最多 {n} 次），请稍后重试", { n: limit });
 }
 
 export async function invokeCapability(
@@ -117,7 +108,7 @@ export async function invokeLoaded(
   const parsed = cap!.schema.safeParse(rawArgs ?? {});
   if (!parsed.success) fail(400, "参数不合法：{details}", { details: parsed.error.issues.map((i) => `${i.path.join(".") || "args"} ${i.message}`).join("；") });
   // 限流放在所有拒绝之前：缺权限的调用同样计数，坏掉或恶意的应用刷不爆审计表
-  takeRate(`${ref}\0${ctx.workspaceId}\0${ctx.userId}`);
+  await takeRate(`${ref}\0${ctx.workspaceId}\0${ctx.userId}`);
   // shown：给使用者看的参数（按请求语言）；审计里照旧记中文（params）
   const deny = async (status: number, message: string, params?: Params, code?: string, details?: Record<string, unknown>, shown?: Params): Promise<never> => {
     await audit(ctx, "app.invoke", ref, { capability: name, ok: false, error: interpolate(message, params).slice(0, 200) });

@@ -10,20 +10,21 @@ import { createPage, getPage, listPages, listVersions, loadPage, restoreVersion,
 type Helpers = { send: (res: ServerResponse, data: unknown, status?: number) => void; json: (req: IncomingMessage, max?: number) => Promise<any> };
 
 const DRAFT_MAX = 3 * 1024 * 1024;
-const MEDIA_BODY_MAX = 15 * 1024 * 1024;
-
-async function rawBody(req: IncomingMessage, max: number): Promise<Buffer> {
-  if (Number(req.headers["content-length"]) > max) fail(413, "图片不能超过 10MB", undefined, { code: "media_too_large" });
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of req) {
-    size += chunk.length;
-    if (size > max) fail(413, "图片不能超过 10MB", undefined, { code: "media_too_large" });
-    chunks.push(chunk as Buffer);
-  }
-  return Buffer.concat(chunks);
-}
-
+/** 代码标签整份（合计 64KB 上限，JSON 转义后会变大） */
+const CODE_BODY_MAX = 256 * 1024;
+/** SEO 与分享的一处改动（服务端再按 shared/landing-pages/seo.ts normalizeSeo 归一：长度、去重、只收图片资产地址） */
+const seoPatch = z
+  .object({
+    title: z.string().max(400),
+    description: z.string().max(800),
+    keywords: z.array(z.string().max(200)).max(60),
+    faviconUrl: z.string().max(400),
+    og: z.object({ title: z.string().max(400), description: z.string().max(800), imageUrl: z.string().max(400) }).partial().strict(),
+    noIndex: z.boolean(),
+    canonical: z.string().max(600),
+  })
+  .partial()
+  .strict();
 const versionParam = (s: string | null): number | null => {
   if (s === null || s === "") return null;
   const n = Number(s);
@@ -38,11 +39,30 @@ export async function handleLandingPagesApi(req: IncomingMessage, res: ServerRes
   const query = new URL(req.url || "/", "http://localhost").searchParams;
   if (parts.length === 1 && method === "GET") return send(res, { pages: await listPages(ctx) }), true;
   if (parts.length === 1 && method === "POST") {
-    const b = parse(z.object({ name: z.string().max(200), source: z.string().max(DRAFT_MAX).optional(), lang: z.string().max(20).optional() }).strict(), await json(req, DRAFT_MAX + 4096));
-    const r = await createPage(ctx, b, ui);
+    // designSpecId：新建时选的设计规范（不给 = 工作空间最近的一套，"none" = 不用）
+    const b = parse(z.object({ name: z.string().max(200), source: z.string().max(DRAFT_MAX).optional(), lang: z.string().max(20).optional(), designSpecId: z.string().max(80).nullable().optional() }).strict(), await json(req, DRAFT_MAX + 4096));
+    // 带着源新建（复制等）且没指定规范时不套规范；空白页不指定 = 工作空间最近的一套
+    const r = await createPage(ctx, { ...b, designSpecId: b.designSpecId !== undefined ? b.designSpecId : b.source ? "none" : undefined }, ui);
     return send(res, await getPage(ctx, r.id, base)), true;
   }
   if (!parts[1]) return false;
+  // 导入网页（server/landing-pages/import.ts；设计 §7「导入」）：发起 / 查看 / 预览 / 重试 / 提交 / 删除，只给发起的人
+  if (parts[1] === "imports") return handleImports(req, res, ctx, parts, method, h, ui, base);
+  // 文件夹的代码标签（server/landing-pages/code.ts；设计 §7「代码继承」、§10-4）
+  if (parts[1] === "folder-code" && parts[2]) {
+    const folderId = decodeURIComponent(parts[2]);
+    const C = await import("./code.ts");
+    if (parts.length === 3 && method === "GET") return send(res, await C.folderCodeView(ctx, folderId)), true;
+    if (parts.length === 3 && method === "PUT") {
+      const b = parse(z.object({ snippets: z.array(z.unknown()).max(60), baseSha: z.string().max(64), confirmed: z.boolean().optional() }).strict(), await json(req, CODE_BODY_MAX));
+      return send(res, await C.saveFolderCode(ctx, folderId, b, ui)), true;
+    }
+    if (parts.length === 4 && parts[3] === "redeploy" && method === "POST") {
+      const b = parse(z.object({ mode: z.enum(["retry", "continue"]) }).strict(), await json(req, 1024));
+      return send(res, await C.retryRedeploy(ctx, folderId, b.mode, ui)), true;
+    }
+    return false;
+  }
   const id = decodeURIComponent(parts[1]);
   const sub = parts[2];
   if (parts.length === 2 && method === "GET") {
@@ -56,13 +76,63 @@ export async function handleLandingPagesApi(req: IncomingMessage, res: ServerRes
   }
   if (parts.length === 3 && sub === "draft" && method === "PUT") {
     const b = parse(z.object({ baseRev: z.number().int().nonnegative(), source: z.string().max(DRAFT_MAX) }).strict(), await json(req, DRAFT_MAX + 4096));
-    return send(res, await saveDraft(ctx, id, b.baseRev, b.source, ui)), true;
+    // 服务端改写过的源（外链图片入库）推回编辑器：字体地址按当前访问地址（shared/fonts/files.ts rebaseFontUrls）
+    const saved = await saveDraft(ctx, id, b.baseRev, b.source, ui);
+    const { rebaseFontUrls } = await import("../../shared/fonts/files.ts");
+    return send(res, saved.source !== undefined ? { ...saved, source: rebaseFontUrls(saved.source, base) } : saved), true;
+  }
+  // 编辑器「套用设计规范」：一笔 AI 编辑层事务（server/design-spec/landing.ts）；baseRev 过期 409 stale_rev
+  if (parts.length === 3 && sub === "design-spec" && method === "POST") {
+    const b = parse(z.object({ specId: z.string().min(1).max(80), baseRev: z.number().int().nonnegative() }).strict(), await json(req, 4096));
+    const { applySpecToPage } = await import("../design-spec/landing.ts");
+    return send(res, await applySpecToPage(ctx, id, b.specId, b.baseRev, ui)), true;
   }
   if (parts.length === 3 && sub === "settings" && method === "PUT") {
-    const b = parse(z.object({ settings: z.object({ goal: z.string().max(200), previewFrames: z.array(z.number().int()).max(6) }).partial().strict() }).strict(), await json(req, 8 * 1024));
-    await updateSettings(ctx, id, b.settings);
+    const b = parse(z.object({ settings: z.object({ goal: z.string().max(200), previewFrames: z.array(z.number().int()).max(6), seo: seoPatch }).partial().strict() }).strict(), await json(req, 16 * 1024));
+    await updateSettings(ctx, id, b.settings, ui);
     return send(res, await getPage(ctx, id, base)), true;
   }
+  // 页面的代码标签：继承来的 + 自己的、本页停用（code.ts）；改了即时对线上生效
+  if (parts.length === 3 && sub === "code" && method === "GET") return send(res, await (await import("./code.ts")).pageCodeView(ctx, id)), true;
+  if (parts.length === 3 && sub === "code" && method === "PUT") {
+    const b = parse(z.object({ snippets: z.array(z.unknown()).max(60).optional(), disabledInherited: z.array(z.string().max(64)).max(200).optional(), baseHash: z.string().max(64).optional() }).strict(), await json(req, CODE_BODY_MAX));
+    return send(res, await (await import("./code.ts")).savePageCode(ctx, id, b, ui)), true;
+  }
+  // 从企划做成的页面：编辑器第一次打开时读走开场指令（预填进 AI 输入框，不自动发送；读一次即清）
+  if (parts.length === 3 && sub === "plan-kickoff" && method === "POST") return send(res, await (await import("../plans/handoff.ts")).takeKickoff(ctx, id, ui)), true;
+  // 导入网页建的页：页面检查里的还原风险「知道了」
+  if (parts.length === 4 && sub === "import-risks" && parts[3] === "dismiss" && method === "POST") {
+    await (await import("./import.ts")).dismissImportRisks(ctx, id);
+    return send(res, await getPage(ctx, id, base)), true;
+  }
+  // SEO 与分享（server/landing-pages/seo.ts）、页面体检（audit.ts）
+  // AI 写 / AI 体检 / 一键优化都是后台任务（seo-ai.ts）：发起立即 202，进度与结果看 GET …/ai-check
+  if (parts.length === 4 && sub === "seo" && parts[3] === "ai-write" && method === "POST") return send(res, await (await import("./seo-ai.ts")).startAiTask(ctx, id, "write", {}, ui), 202), true;
+  if (parts.length === 3 && sub === "ai-check" && method === "GET") {
+    const { row } = await loadPage(ctx, id);
+    return send(res, await (await import("./seo-ai.ts")).aiCheckState(row, ui)), true;
+  }
+  if (parts.length === 3 && sub === "ai-check" && method === "POST") {
+    const b = parse(z.object({ kinds: z.array(z.enum(["seo", "geo"])).max(2).optional() }).strict(), (await json(req, 1024)) ?? {});
+    return send(res, await (await import("./seo-ai.ts")).startAiTask(ctx, id, "check", { ...(b.kinds ? { kinds: b.kinds } : {}) }, ui), 202), true;
+  }
+  if (parts.length === 4 && sub === "ai-check" && parts[3] === "optimize" && method === "POST") {
+    const b = parse(z.object({ faq: z.boolean().optional() }).strict(), (await json(req, 1024)) ?? {});
+    return send(res, await (await import("./seo-ai.ts")).startAiTask(ctx, id, "optimize", { faq: !!b.faq }, ui), 202), true;
+  }
+  if (parts.length === 5 && sub === "revisions" && parts[4] === "undo" && method === "POST") {
+    const rev = Number(parts[3]);
+    if (!Number.isInteger(rev) || rev <= 0) fail(400, "修订号不对", undefined, { code: "invalid_rev" });
+    await (await import("./seo.ts")).undoRevisions(ctx, id, [rev]);
+    return send(res, await getPage(ctx, id, base)), true;
+  }
+  // 一次撤回几笔（一键优化 = 修补 + 插入的常见问题）
+  if (parts.length === 4 && sub === "revisions" && parts[3] === "undo" && method === "POST") {
+    const b = parse(z.object({ revs: z.array(z.number().int().positive()).min(1).max(5) }).strict(), await json(req, 1024));
+    await (await import("./seo.ts")).undoRevisions(ctx, id, b.revs);
+    return send(res, await getPage(ctx, id, base)), true;
+  }
+  if (parts.length === 3 && sub === "audit" && method === "GET") return send(res, await (await import("./audit.ts")).pageAudit(ctx, id, { fresh: query.get("fresh") === "1" })), true;
   if (parts.length === 3 && sub === "versions" && method === "POST") {
     const b = parse(z.object({ note: z.string().max(500).optional() }).strict(), (await json(req, 8 * 1024)) ?? {});
     return send(res, await saveVersion(ctx, id, b.note ?? null)), true;
@@ -87,21 +157,8 @@ export async function handleLandingPagesApi(req: IncomingMessage, res: ServerRes
   if (parts.length === 3 && sub === "media" && method === "POST") {
     const { row } = await loadPage(ctx, id, "edit");
     const M = await import("./media.ts");
-    const type = String(req.headers["content-type"] ?? "").toLowerCase();
-    let bytes: Uint8Array;
-    if (type.startsWith("application/json")) {
-      const b = parse(z.union([z.object({ dataUrl: z.string() }).strict(), z.object({ url: z.string().max(2048) }).strict()]), await json(req, MEDIA_BODY_MAX));
-      if ("url" in b) return send(res, await M.storeMediaFromUrl(ctx, row.id, b.url), 201), true;
-      bytes = M.bytesOfDataUrl(b.dataUrl);
-    }
-    else if (type.startsWith("multipart/form-data")) bytes = M.firstMultipartFile(await rawBody(req, MEDIA_BODY_MAX), String(req.headers["content-type"]));
-    else bytes = new Uint8Array(await rawBody(req, M.MEDIA_MAX_BYTES));
-    return send(res, await M.storeMedia(ctx, row.id, bytes), 201), true;
-  }
-  if (parts.length === 4 && sub === "media" && method === "GET") {
-    const { row } = await loadPage(ctx, id);
-    await (await import("./media.ts")).sendMedia(res, ctx, row.id, decodeURIComponent(parts[3]!));
-    return true;
+    const body = await (await import("../images/api.ts")).uploadOf(req, json);
+    return send(res, "url" in body ? await M.storeMediaFromUrl(ctx, row.id, body.url) : await M.storeMedia(ctx, row.id, body.bytes), 201), true;
   }
   if (parts.length === 3 && sub === "zip" && method === "GET") {
     const E = await import("./exports.ts");
@@ -140,5 +197,56 @@ export async function handleLpComponentsApi(req: IncomingMessage, res: ServerRes
   const id = decodeURIComponent(parts[1]!);
   if (method === "GET") return send(res, await C.getComponent(ctx, id)), true;
   if (method === "PUT") return send(res, await C.saveComponent(ctx, { ...parse(componentBody, await json(req, 800 * 1024)), id })), true;
+  return false;
+}
+
+/** 读上传的原始字节（超过 max 立即 413，不读完） */
+async function rawBody(req: IncomingMessage, max: number, tooLarge: () => never): Promise<Uint8Array> {
+  if (Number(req.headers["content-length"]) > max) tooLarge();
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += (chunk as Buffer).length;
+    if (size > max) tooLarge();
+    chunks.push(chunk as Buffer);
+  }
+  return new Uint8Array(Buffer.concat(chunks));
+}
+
+const commitBody = z.object({ name: z.string().max(200), decisions: z.record(z.string().max(20), z.boolean()).optional(), keepPageScripts: z.boolean().optional(), copyright: z.boolean() }).strict();
+
+/**
+ * 导入网页：
+ *   GET    /api/landing-pages/imports                     → { imports }（我最近的、没转成页面的）
+ *   POST   /api/landing-pages/imports?kind=html|zip&name= 正文是文件原始字节（HTML ≤ 10MB / ZIP ≤ 50MB）；或 JSON { url } → ImportView（立即返回，后台解析）
+ *   GET    /api/landing-pages/imports/:id                 → ImportView（状态、进度、结果摘要）
+ *   GET    /api/landing-pages/imports/:id/preview         → { html }（原页去掉脚本，图片内联成 data:）
+ *   POST   /api/landing-pages/imports/:id/retry           → ImportView
+ *   POST   /api/landing-pages/imports/:id/commit          { name, decisions?, keepPageScripts?, copyright } → { pageId }
+ *   DELETE /api/landing-pages/imports/:id
+ */
+async function handleImports(req: IncomingMessage, res: ServerResponse, ctx: Context, parts: string[], method: string, h: Helpers, ui: ReturnType<typeof requestLocale>, base: string): Promise<boolean> {
+  const { send, json } = h;
+  const I = await import("./import.ts");
+  if (parts.length === 2 && method === "GET") return send(res, { imports: await I.listImports(ctx, ui) }), true;
+  if (parts.length === 2 && method === "POST") {
+    const type = String(req.headers["content-type"] ?? "").split(";")[0]!.trim().toLowerCase();
+    if (type === "application/json") {
+      const b = parse(z.object({ url: z.string().min(1).max(2000) }).strict(), await json(req, 4096));
+      return send(res, await I.startImport(ctx, { kind: "url", url: b.url }, ui), 202), true;
+    }
+    if (ctx.role === "viewer") fail(403, "查看者不能导入网页");
+    const q = new URL(req.url || "/", "http://localhost").searchParams;
+    const kind = q.get("kind") === "zip" ? "zip" : "html";
+    const { IMPORT_LIMITS } = await import("../../shared/landing-pages/import.ts");
+    const bytes = await rawBody(req, kind === "zip" ? IMPORT_LIMITS.zipBytes : IMPORT_LIMITS.htmlBytes, () => (kind === "zip" ? fail(413, "ZIP 不能超过 50MB", undefined, { code: "too_large" }) : fail(413, "HTML 文件不能超过 10MB", undefined, { code: "too_large" })));
+    return send(res, await I.startImport(ctx, { kind, bytes, name: (q.get("name") ?? "").slice(0, 200) }, ui), 202), true;
+  }
+  const id = decodeURIComponent(parts[2] ?? "");
+  if (parts.length === 3 && method === "GET") return send(res, await I.getImport(ctx, id, ui)), true;
+  if (parts.length === 3 && method === "DELETE") return await I.deleteImport(ctx, id), send(res, { ok: true }), true;
+  if (parts.length === 4 && parts[3] === "preview" && method === "GET") return send(res, await I.importPreview(ctx, id)), true;
+  if (parts.length === 4 && parts[3] === "retry" && method === "POST") return send(res, await I.retryImport(ctx, id, ui), 202), true;
+  if (parts.length === 4 && parts[3] === "commit" && method === "POST") return send(res, await I.commitImport(ctx, id, parse(commitBody, await json(req, 16 * 1024)), ui, base)), true;
   return false;
 }

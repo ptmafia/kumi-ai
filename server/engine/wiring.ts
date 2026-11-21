@@ -18,6 +18,7 @@
 //
 // 本文件必须逐条处理设计文档「接线必须处理的五个前置项」，每一条在代码里都有对应
 // 注释标注，测试见 tests/engine-wiring.test.ts。
+import { inflateRows } from "../blobs/payload.ts";
 import { sessionPreview } from "../../shared/session-preview.ts";
 import { type Skill, formatPromptTemplateInvocation, formatSkillInvocation } from "./agent-types.ts";
 import { isKumi, resolveKumiConfig } from "./kumi.ts";
@@ -97,6 +98,7 @@ import {
   type RunLane,
 } from "./concurrency";
 import { assertAcceptingRuns, isDraining } from "../lifecycle";
+import { hasRole } from "../cluster/roles.ts";
 import { announceQueued, assertQueueRoom, forgetQueued, limitReached, pumpRunQueueSoon, queuedCount, queuePosition, QUEUE_LOST, QUEUE_MEMBER_GONE, QUEUE_SESSION_GONE, QUEUED_STATUS, type QueuedPayload } from "./run-queue";
 import { inc } from "../metrics";
 import { runMeterFor } from "../billing/meter.ts";
@@ -510,6 +512,8 @@ async function startRun(
       build = idle;
     }
     resolved = { ...resolved, data: withBuildFlags(resolved.data, activeBuild(build)?.kind, ctx.role) };
+    // 企划搭建：按目标企划挂类型技能与品味技能（server/plans/skills.ts）
+    resolved = { ...resolved, data: await (await import("../plans/skills.ts")).withPlanSkills(ctx, resolved.data, activeBuild(build)) };
   }
   // 自动规则建的会话（本体 P1 N6，无人值守）：轮数取 min(Agent, 20)、超时取 min(Agent, 10 分钟)
   const agent = (session as { kind?: string }).kind === "automation" ? automationCapped(resolved) : resolved;
@@ -627,7 +631,10 @@ async function startRun(
     await persistFiles();
     return enqueueRun(ctx, senderCtx, sessionId, agent, request, mainAgentId);
   };
-  // 排队（server/engine/run-queue.ts）：名额满了，或这个工作空间已经有人在排队（先来先开始，新消息不插队）
+  // 排队（server/engine/run-queue.ts）：名额满了，或这个工作空间已经有人在排队（先来先开始，新消息不插队）。
+  // 本节点不跑 Agent（按角色部署时没有 worker 角色，server/cluster/roles.ts）：一律排进队列，由 worker 节点认领开始（事件流照常按库里的事件跟随）
+  const runsHere = hasRole("worker");
+  if (!runsHere) return queueUp();
   if (opts.queue && (limitReached(ctx.workspaceId) || (await queuedCount(ctx.workspaceId)) > 0)) return queueUp();
   // ↓ 从并发检查到预留槽位必须在同一个同步区间内完成（spec §6.3 第三类）：上限是
   // 纯内存聚合判断（harnessRuns.size），数据库约束表达不了。下面的建行事务是让出
@@ -742,7 +749,8 @@ async function refreshKumiAgent(ctx: Context, session: { id: string; agentId: st
   if (!isKumi(fresh)) return agent;
   if (ctx.apiKeyId && !ctx.agentScope?.includes(fresh.id)) throw new Error("这个 API Key 没有勾选 Kumi");
   const build = await readSessionBuild(ctx.workspaceId, session.id);
-  const out = { ...fresh, data: withBuildFlags(await resolveKumiConfig(ctx, fresh, { ensureDefaultOntology: true }), activeBuild(build)?.kind, ctx.role) };
+  const cfg = withBuildFlags(await resolveKumiConfig(ctx, fresh, { ensureDefaultOntology: true }), activeBuild(build)?.kind, ctx.role);
+  const out = { ...fresh, data: await (await import("../plans/skills.ts")).withPlanSkills(ctx, cfg, activeBuild(build)) };
   return session.kind === "automation" ? automationCapped(out) : out;
 }
 
@@ -1018,7 +1026,7 @@ export async function resumeKumiRun(
 
 /** 这次运行记下的用户消息（message_saved 事件里第一条 role 为 user 的）：去掉点名块；找不到时空串 */
 async function resumedUserText(workspaceId: string, runId: string): Promise<string> {
-  const rows = await repo(Events).find({ where: { workspaceId, runId, type: "message_saved" }, order: { id: "ASC" }, take: 20, select: { id: true, data: true } });
+  const rows = await inflateRows(workspaceId, await repo(Events).find({ where: { workspaceId, runId, type: "message_saved" }, order: { id: "ASC" }, take: 20, select: { id: true, data: true } }), "data");
   for (const r of rows) {
     let d: { role?: string; content?: unknown };
     try {

@@ -14,7 +14,7 @@ import { spawn } from "node:child_process";
 import { createServer as createHttp } from "node:http";
 import { createServer } from "node:net";
 import { createCipheriv, createHash, randomBytes } from "node:crypto";
-import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -117,6 +117,9 @@ function encrypt(key, value) {
 function prepareCopy(dir, fakeModel, fakeMcpBase) {
   const file = join(dir, "kumi.sqlite");
   copyFileSync(opt.db, file);
+  // 大内容在对象存储（fs 驱动：数据目录下的 artifacts），副本一并带上
+  const srcArtifacts = join(dirname(opt.db), "artifacts");
+  if (existsSync(srcArtifacts)) cpSync(srcArtifacts, join(dir, "artifacts"), { recursive: true });
   const key = randomBytes(32);
   writeFileSync(join(dir, ".encryption-key"), key, { mode: 0o600 });
   const db = new Database(file);
@@ -139,7 +142,8 @@ function prepareCopy(dir, fakeModel, fakeMcpBase) {
   const mcps = db.prepare("select m.id as did, m.config, a.id as aid from asset_mcps m join assets a on a.locatorId=m.id where a.workspaceId=? and a.kind='mcp'").all(ws);
   for (const m of mcps) {
     const c = JSON.parse(m.config);
-    toolsById.set(m.aid, c.tools ?? []);
+    // 工具清单在对象存储里（config.toolsSha，迁移 1758000080800）
+    toolsById.set(m.aid, c.tools ?? (c.toolsSha ? JSON.parse(readFileSync(join(dir, "artifacts", ws, c.toolsSha), "utf8")) : []));
     Object.assign(c, { url: `${fakeMcpBase}/${m.aid}`, auth: "none", headers: {} });
     db.prepare("update asset_mcps set config=?, secret=null where id=?").run(JSON.stringify(c), m.did);
   }

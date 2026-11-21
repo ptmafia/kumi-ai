@@ -69,6 +69,11 @@ export const SOURCE_LABEL: Record<UsageSource, string> = {
   intent: msg("usage::意图判断"),
   form_report: msg("usage::表单 AI 报告"),
   form_translate: msg("usage::表单 AI 翻译"),
+  image_alt: msg("usage::图片替代文字"),
+  lp_seo: msg("usage::落地页 SEO 与体检"),
+  design_spec: msg("usage::解析设计规范"),
+  image_gen: msg("usage::AI 生图"),
+  plan_ai: msg("usage::企划 AI"),
 };
 const SANDBOX_LABEL = msg("执行服务（分钟）");
 const NO_AGENT_LABEL = msg("usage::不属于某个 Agent");

@@ -116,7 +116,13 @@ export class AssetModel1758000019000 implements MigrationInterface {
     ]);
 
     // ---------- 搬数据 ----------
-    const insert = (t: string, values: Record<string, unknown>) => q.manager.createQueryBuilder().insert().into(t).values(values).execute();
+    // 按列名直接写（不经实体元数据）：之后的迁移改过这些表的列（例如 1758000080800 把页面正文、版本快照搬进对象存储），
+    // 经实体写会和当时的表结构对不上；sqlite 的布尔按 1 / 0 写
+    const insert = async (t: string, values: Record<string, unknown>) => {
+      const keys = Object.keys(values).filter((k) => values[k] !== undefined);
+      const params = keys.map((k) => (typeof values[k] === "boolean" && d === "better-sqlite3" ? (values[k] ? 1 : 0) : values[k]));
+      await q.query(`INSERT INTO ${Q(t)} (${keys.map(Q).join(", ")}) VALUES (${keys.map((_, i) => (d === "postgres" ? "$" + (i + 1) : "?")).join(", ")})`, params);
+    };
     const n = (v: unknown) => Number(v ?? 0);
     const owners = new Map<string, string>();
     for (const m of (await q.query(`SELECT ${Q("workspaceId")}, ${Q("userId")} FROM ${Q("memberships")} WHERE ${Q("role")} = 'owner'`)) as any[])

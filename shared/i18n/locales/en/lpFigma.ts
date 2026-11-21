@@ -19,6 +19,5 @@ const dict: Record<string, string> = {
   "复制生成的令牌（以 figd_ 开头，只显示一次），填到下面。": "Copy the generated token (it starts with figd_ and is shown only once) and paste it below.",
   "打开 Figma 设置": "Open Figma settings",
   "Figma 官方说明": "Figma's official guide",
-  "图片登记失败，请重试": "Couldn't register the image. Please try again.",
 };
 export default dict;

@@ -12,6 +12,7 @@
 //
 // 历史坑：INSERT INTO actions(...) 必须写显式列名（曾经省略列名，给表加列后导致全部工具执行中断）。
 
+import { inflateRows } from "../blobs/payload.ts";
 import { type HookHandler, type ChordContext } from "./agent-types.ts";
 import { In, IsNull } from "typeorm";
 import { repo } from "../db/data-source.ts";
@@ -719,6 +720,7 @@ export async function runInitiator(workspaceId: string, runId: string): Promise<
   if (!found) return null;
   const row: Row = found;
   const ev = await repo(Events).findOne({ where: { runId: row.id, type: "run_started" }, select: { id: true, data: true } });
+  if (ev) await inflateRows(workspaceId, [ev], "data");
   try {
     const by = ev ? (JSON.parse(ev.data) as { startedBy?: string }).startedBy : undefined;
     if (by) return by;

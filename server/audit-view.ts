@@ -1,6 +1,7 @@
 // 操作审计的读取视图（docs/superpowers/reviews/2026-10-07-ja-design-review.md 第 5 条）：
 //   - 给条目补上人能看懂的名字：操作人（成员 / API Key）、操作对象（资产、成员、邀请、API Key、商店上架），按批查，一页最多几条查询；
 //   - CSV 导出：与列表同样的筛选，UTF-8 带 BOM（Excel 直接打开不乱码），最多 50,000 行。
+import { hydrateDetailRow } from "./assets/repo";
 import { In } from "typeorm";
 import { repo } from "./db/data-source.ts";
 import { ApiKeys, AssetOntologies, Assets, Invites, OntoObjects, OntoRules, StoreListings, Users } from "./db/entities.ts";
@@ -171,7 +172,10 @@ async function describeOntologyTargets(
   const typeInfo = new Map<string, { titleProperty: string; title: string; properties: PropertyDef[]; primaryKey?: string[] }>();
   if (objects.length) {
     const locators = ontologies.filter((a) => objects.some((o) => o.ontologyId === a.id) && a.locatorId).map((a) => a.locatorId!);
-    const defs = locators.length ? await repo(AssetOntologies).find({ where: { id: In(locators) }, select: { id: true, draft: true, published: true, settings: true } }) : [];
+    // 定义在对象存储里（draftSha / publishedSha），按 sha 取回
+    const defs = locators.length
+      ? await Promise.all((await repo(AssetOntologies).find({ where: { id: In(locators) }, select: { id: true, draftSha: true, publishedSha: true, settings: true } })).map((d) => hydrateDetailRow("ontology", ctx.workspaceId, d)))
+      : [];
     for (const a of ontologies) {
       const row = defs.find((d) => d.id === a.locatorId);
       if (!row) continue;

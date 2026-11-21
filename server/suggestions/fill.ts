@@ -12,6 +12,7 @@
  * 新看板不改已有应用；新技能不覆盖已有的），别的写操作照常问。补上 / 没建成时补写决策台回执（noteDecisionResult）。
  * 卡住的：搭建停在半路 3 天、报告的第一次运行一小时没发起，记成没建成（回到清单，能再试）。
  */
+import { inflateRows } from "../blobs/payload.ts";
 import { In, MoreThan } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { AutomationRuns, DecisionReceipts, Events, Runs, Sessions, Suggestions, Users, type SuggestionRow } from "../db/entities.ts";
@@ -402,7 +403,7 @@ async function checkOne(s: SuggestionRow, now: number): Promise<void> {
     if (appId && (await resource(asUser(actor), appId).catch(() => null))) done = { ...r, appId };
   } else if (s.kind === "skill" && s.fillSessionId) {
     const runIds = (await repo(Runs).find({ where: { workspaceId: s.workspaceId, sessionId: s.fillSessionId }, select: { id: true } })).map((x) => x.id);
-    const ev = runIds.length ? await repo(Events).find({ where: { workspaceId: s.workspaceId, runId: In(runIds), type: "skill_created" }, order: { id: "DESC" }, take: 1 }) : [];
+    const ev = runIds.length ? await inflateRows(s.workspaceId, await repo(Events).find({ where: { workspaceId: s.workspaceId, runId: In(runIds), type: "skill_created" }, order: { id: "DESC" }, take: 1 }), "data") : [];
     const skillId = ev[0] ? parseJson<{ skillId?: string }>(ev[0].data, {}).skillId : undefined;
     if (skillId) done = { ...r, skillId };
   }

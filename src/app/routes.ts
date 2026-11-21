@@ -42,6 +42,9 @@ export const FORM_TABS = ["edit", "logic", "theme", "languages", "preview", "pub
 export type FormTab = (typeof FORM_TABS)[number];
 export const LANDING_PAGE_TABS = ["edit", "preview", "publish", "data"] as const;
 export type LandingPageTab = (typeof LANDING_PAGE_TABS)[number];
+/** 企划的三幕（docs/superpowers/specs/2026-11-19-plan-and-assets-design.md §5.3）：诉求设计、构成、线框；缺省是诉求设计 */
+export const PLAN_STEPS = ["requirements", "outline", "wireframe"] as const;
+export type PlanStep = (typeof PLAN_STEPS)[number];
 
 export type Route =
   /** ask：带着问题打开首页（帮助站「问 Kumi」#/?ask=<问题>）——预填进输入框，不自动发送（src/app/AskPrefillRedirect.tsx） */
@@ -58,6 +61,8 @@ export type Route =
   | { name: "connections"; tab: ConnectionTab; id?: string; q?: string; back?: string }
   | { name: "assets"; folderId?: string; /** 打开时带上的搜索词（⌘K 的「查看全部资产」） */ q?: string }
   | { name: "asset"; assetId: string }
+  /** 资产库的「图片」视图（设计 2026-11-19 §3）：trash = 图片回收站；id = 打开这张图的详情 */
+  | { name: "images"; trash?: true; id?: string }
   /** add：模型连接页打开时直接打开「添加模型连接」表单（首页「添加模型连接」） */
   | {
       name: "settings";
@@ -102,8 +107,13 @@ export type Route =
   | { name: "formNew" }
   | { name: "formEdit"; id: string; tab?: FormTab; section?: string }
   | { name: "landingPages" }
-  | { name: "landingPageNew" }
-  | { name: "landingPageEdit"; id: string; tab?: LandingPageTab }
+  /** spec：从设计规范页「在落地页里用」进来时预选的那套 */
+  | { name: "landingPageNew"; spec?: string; /** 「导入网页」：way=import 选中导入；import=<导入 id> 看这次导入的进度 / 审阅 */ way?: "import"; import?: string }
+  | { name: "landingPageEdit"; id: string; tab?: LandingPageTab; section?: string }
+  /** 企划（第三个官方模块）：列表 #/plans、新建 #/plans/new、编辑 #/plans/<id>[/<step>] */
+  | { name: "plans" }
+  | { name: "planNew" }
+  | { name: "planEdit"; id: string; step?: PlanStep }
   | { name: "app"; ref: `res:${string}` | `store:${string}` }
   /** 应用设置 #/apps/<ref>/settings，section 是页内锚点（#/apps/<ref>/settings#sharing）：打开后滚到那一块 */
   | { name: "appSettings"; ref: `res:${string}` | `store:${string}`; section?: AppSettingsSection }
@@ -188,6 +198,10 @@ export function toHash(r: Route): string {
       return r.folderId || r.q ? `#/assets?${new URLSearchParams({ ...(r.folderId ? { folder: r.folderId } : {}), ...(r.q ? { q: r.q } : {}) })}` : "#/assets";
     case "asset":
       return `#/assets/${e(r.assetId)}`;
+    case "images": {
+      const p = new URLSearchParams({ ...(r.trash ? { trash: "1" } : {}), ...(r.id ? { id: r.id } : {}) }).toString();
+      return `#/assets/images${p ? `?${p}` : ""}`;
+    }
     case "settings":
       if (r.tab === "assistant" && r.quality) return `#/settings/assistant/quality${r.quality.tab === "overview" ? "" : `/${r.quality.tab}`}${r.quality.agentId ? `?agent=${e(r.quality.agentId)}` : ""}`;
       return `#/settings/${r.tab}${r.add ? "?add=1" : r.checkout ? `?checkout=${r.checkout}` : r.tab === "assistant" && r.focus ? `?focus=${r.focus}` : ""}`;
@@ -221,10 +235,18 @@ export function toHash(r: Route): string {
       return `#/forms/${e(r.id)}${r.tab && r.tab !== "edit" ? `/${r.tab}${r.section ? `/${e(r.section)}` : ""}` : ""}`;
     case "landingPages":
       return "#/landing-pages";
-    case "landingPageNew":
-      return "#/landing-pages/new";
+    case "landingPageNew": {
+      const q = new URLSearchParams({ ...(r.spec ? { spec: r.spec } : {}), ...(r.import ? { import: r.import } : r.way ? { way: r.way } : {}) }).toString();
+      return q ? `#/landing-pages/new?${q}` : "#/landing-pages/new";
+    }
     case "landingPageEdit":
-      return `#/landing-pages/${e(r.id)}${r.tab && r.tab !== "edit" ? `/${r.tab}` : ""}`;
+      return `#/landing-pages/${e(r.id)}${r.tab && r.tab !== "edit" ? `/${r.tab}${r.section ? `/${e(r.section)}` : ""}` : ""}`;
+    case "plans":
+      return "#/plans";
+    case "planNew":
+      return "#/plans/new";
+    case "planEdit":
+      return `#/plans/${e(r.id)}${r.step && r.step !== "requirements" ? `/${r.step}` : ""}`;
     case "ontology":
       return "#/ontology";
     case "ontologyCore":
@@ -347,6 +369,11 @@ function parse(raw: string): Route {
       return { name: "connections", tab, ...(id ? { id } : q ? { q } : {}), ...(back ? { back } : {}) };
     }
     case "assets":
+      if (seg[1] === "images") {
+        const qs = new URLSearchParams(query);
+        const id = qs.get("id");
+        return { name: "images", ...(qs.get("trash") === "1" ? { trash: true as const } : {}), ...(id ? { id } : {}) };
+      }
       if (seg[1]) return { name: "asset", assetId: seg[1] };
       {
         const qs = new URLSearchParams(query);
@@ -418,9 +445,26 @@ function parse(raw: string): Route {
     }
     case "landing-pages": {
       if (!seg[1]) return { name: "landingPages" };
-      if (seg[1] === "new") return { name: "landingPageNew" };
+      if (seg[1] === "new") {
+        const q = new URLSearchParams(query);
+        const spec = q.get("spec");
+        const imp = q.get("import");
+        return {
+          name: "landingPageNew",
+          ...(spec && /^design_spec_[a-z0-9]{1,64}$/.test(spec) ? { spec } : {}),
+          ...(imp && /^imp_[a-f0-9]{24}$/.test(imp) ? { import: imp } : q.get("way") === "import" ? { way: "import" as const } : {}),
+        };
+      }
       const tab = inList(LANDING_PAGE_TABS, seg[2]) && seg[2] !== "edit" ? seg[2] : undefined;
-      return { name: "landingPageEdit", id: seg[1], ...(tab ? { tab } : {}) };
+      // 发布页的分区（#/landing-pages/<id>/publish/seo）
+      const section = tab === "publish" && seg[3] && /^[a-z0-9_-]{1,40}$/.test(seg[3]) ? seg[3] : undefined;
+      return { name: "landingPageEdit", id: seg[1], ...(tab ? { tab } : {}), ...(section ? { section } : {}) };
+    }
+    case "plans": {
+      if (!seg[1]) return { name: "plans" };
+      if (seg[1] === "new") return { name: "planNew" };
+      const step = inList(PLAN_STEPS, seg[2]) && seg[2] !== "requirements" ? seg[2] : undefined;
+      return { name: "planEdit", id: seg[1], ...(step ? { step } : {}) };
     }
     case "invite":
       return seg[1] ? { name: "invite", token: seg[1] } : HOME;

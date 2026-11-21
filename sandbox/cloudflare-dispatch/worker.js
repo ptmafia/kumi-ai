@@ -13,8 +13,11 @@
  * 绑定：DISPATCHER（dispatch_namespaces，outbound → kumi-dispatch-outbound，参数 allow）；KUMI_DISPATCH_SECRET（secret，应用工具调用验签）；
  * 可选变量 APPS_DOMAIN。普通访问的出网白名单为空，工具调用的白名单来自 Kumi 签名的 x-kumi-allow。
  */
-/** Kumi 发布的脚本名：a-<工作空间短哈希>-<应用名>（publishScriptName），以及应用商店快照 s-<12 位 hex>（server/engine/apps/store.ts） */
-const APP_NAME = /^(?:a-[0-9a-f]{8}(?:-[a-z0-9-]{0,52})?|s-[0-9a-f]{12})$/;
+/**
+ * Kumi 发布的脚本名：a-<工作空间短哈希>-<应用名>（publishScriptName）、应用商店快照 s-<12 位 hex>（server/engine/apps/store.ts）、
+ * 落地页 lp-<slug>（shared/landing-pages/source.ts edgeScriptName，slug 规则同 SLUG_RE）
+ */
+const APP_NAME = /^(?:a-[0-9a-f]{8}(?:-[a-z0-9-]{0,52})?|s-[0-9a-f]{12}|lp-[a-z0-9](?:[a-z0-9-]{1,48}[a-z0-9]))$/;
 
 /**
  * 路径形式：/<应用>/x → {name, path:"/x"}（path 为 null 表示要补斜杠重定向）。以 / 开头的绝对路径

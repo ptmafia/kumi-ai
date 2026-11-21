@@ -56,7 +56,7 @@ export function VersionsDrawer({ pageId, open, onClose, canEdit, flush, onRestor
     setPreview({ v, html: null });
     try {
       const { html } = await landingVersionHtml(pageId, v);
-      const inlined = await inlineMedia(html, pageId);
+      const inlined = await inlineMedia(html);
       setPreview((p) => (p?.v === v ? { v, html: inlined } : p));
     } catch (e) {
       setPreview(null);

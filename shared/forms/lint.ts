@@ -8,6 +8,7 @@
  *   lintForm      列出发布前必须解决的问题
  */
 
+import { isImageAssetUrl } from '../images.ts';
 import {
     allQuestions, carryOf, detailKey, findQuestion, hasOptions, isMultiChoice, isShown, KEY_PATTERN, EVENT_NAME_PATTERN, ptx,
     resolveNext, type Answers, type Condition, type ConditionOp, type DisplayCondition, type FormDef, type LogicRule, type Question
@@ -417,7 +418,7 @@ export function lintForm(def: FormDef): FormIssue[] {
     }
     for (const e of def.endings) {
         if (e.redirectUrl && !/^https:\/\//i.test(e.redirectUrl)) add({ code: 'REDIRECT_INVALID', text: msg('结束页的跳转地址必须以 https:// 开头。') });
-        if (e.image && !/^https:\/\//i.test(e.image)) add({ code: 'ENDING_IMAGE_INVALID', text: msg('结束页的图片地址必须以 https:// 开头。') });
+        if (e.image && !/^https:\/\//i.test(e.image) && !isImageAssetUrl(e.image)) add({ code: 'ENDING_IMAGE_INVALID', text: msg('结束页的图片地址必须以 https:// 开头。') });
     }
     if (def.settings.forward.enabled && !/^https:\/\//i.test(def.settings.forward.url)) add({ code: 'FORWARD_URL_INVALID', text: msg('转发地址必须以 https:// 开头。') });
     return issues;

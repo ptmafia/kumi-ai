@@ -4,7 +4,7 @@
  *
  * 约定：
  * - 一份落地页 = assets 一行（kind landing_page，明细 null，默认私有）+ landing_pages 一行（id 相同）。读写先 getAsset（没权限 404、只能看时要编辑 403），写再 requireEdit。
- * - 草稿是 v4 源（规范序列化后的 HTML），draftRev 是乐观锁。一切草稿写入（编辑器保存、AI 改动、撤回、回到某一版）都是一条带 draftRev 条件的
+ * - 草稿是 v4 源（规范序列化后的 HTML，存在对象存储里，表里是 draftSha；版本的源与成品同样），draftRev 是乐观锁。一切草稿写入（编辑器保存、AI 改动、撤回、回到某一版）都是一条带 draftRev 条件的
  *   UPDATE，0 行 = 别处先改了 → staleRev(当前修订号)。编辑器保存成功后记一条 source "user" 的修订（快照是改之前的草稿）。
  * - 保存时服务端 normalize（补 id）+ 结构校验：缺格式标记、id 重复 / 不合规、脚本、结构错误 → 400 invalid_source；
  *   其余校验条目（内联样式、占位图、色板……）是页面检查的事，草稿里可以暂时有，发布时才拦。
@@ -21,12 +21,18 @@ import { findVisible } from "../assets/query.ts";
 import { atLeast, type Level } from "../assets/acl.ts";
 import { staleRev } from "../modules/adapter.ts";
 import { recordRevision } from "../modules/revisions.ts";
+import { getBlobText, putBlob } from "../blobs/store.ts";
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import { blankV4Html, edgeScriptName, kumiHostedUrl } from "../../shared/landing-pages/source.ts";
 import type { LandingPageCheck, LandingPageHost, LandingPageIssue, LandingPageRecord, LandingPageSettings, LandingPageSummary, LandingPageVersionInfo } from "../../shared/landing-pages/api.ts";
+import type { LandingPageSeo, SeoPatch } from "../../shared/landing-pages/seo.ts";
 import { core } from "./core.ts";
 import { execUrlInTree, fatalIssues } from "./ops.ts";
-import { blockingRules, checkOf, COMPILER_VERSION, compileFor, mediaShasOf, pageIssues, trackName, type CompiledSource } from "./compile.ts";
+import { blockingRules, checkOf, COMPILER_VERSION, compileFor, mediaShasOf, pageIssues, syncPageImages, trackName, type CompiledSource } from "./compile.ts";
+import { designSpecLogoUrl, faviconIcons, normalizeSettings, settingsOf, snapshotFor, versionSnapshot, writeSeoChange } from "./seo.ts";
+import { firstHeading } from "./seo-ai.ts";
+import { snapshotKey, type SeoSnapshot } from "../../shared/landing-pages/seo.ts";
+import { rebaseFontUrls } from "../../shared/fonts/files.ts";
 
 export const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
 
@@ -35,7 +41,17 @@ export const VERSIONS_KEPT = 50;
 
 // ── 读 ─────────────────────────────────────────────────────────────────
 
-export type LoadedPage = { asset: LoadedAsset; row: LandingPageRow };
+/** 带草稿正文的落地页行：草稿在对象存储里（draftSha），读的时候取回（按 sha 有进程内缓存） */
+export type PageRow = LandingPageRow & { draft: string };
+export type LoadedPage = { asset: LoadedAsset; row: PageRow };
+
+export async function withDraft(row: LandingPageRow): Promise<PageRow> {
+  return { ...row, draft: await getBlobText(row.workspaceId, row.draftSha) };
+}
+
+/** 版本的源 / 成品（对象存储里；按 sha 缓存，托管页读成品不每次打存储） */
+export const versionSource = (v: Pick<LandingPageVersionRow, "workspaceId" | "sourceSha">): Promise<string> => getBlobText(v.workspaceId, v.sourceSha);
+export const versionCompiled = async (v: Pick<LandingPageVersionRow, "workspaceId" | "compiledSha">): Promise<string | null> => (v.compiledSha ? getBlobText(v.workspaceId, v.compiledSha) : null);
 
 /** 按资产权限取一份落地页：没权限 404、只有查看权限却要 edit 时 403；写操作还要编辑者以上 */
 export async function loadPage(ctx: Context, id: string, need: Level = "view"): Promise<LoadedPage> {
@@ -43,22 +59,10 @@ export async function loadPage(ctx: Context, id: string, need: Level = "view"): 
   if (need !== "view") requireEdit(ctx);
   const row = await repo(LandingPages).findOneBy({ id: asset.id, workspaceId: ctx.workspaceId });
   if (!row) fail(404, "找不到资产，或资产不属于当前工作空间");
-  return { asset, row };
+  return { asset, row: await withDraft(row!) };
 }
 
-export function normalizeSettings(raw: unknown): LandingPageSettings {
-  const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
-  const frames = Array.isArray(r.previewFrames) ? r.previewFrames.filter((n): n is number => typeof n === "number" && Number.isInteger(n) && n >= 240 && n <= 3840).slice(0, 6) : [];
-  return { goal: typeof r.goal === "string" ? r.goal.trim().slice(0, 200) : "", previewFrames: frames };
-}
-
-export function settingsOf(row: Pick<LandingPageRow, "settings">): LandingPageSettings {
-  try {
-    return normalizeSettings(JSON.parse(row.settings || "{}"));
-  } catch {
-    return normalizeSettings({});
-  }
-}
+export { normalizeSettings, settingsOf };
 
 export const hostOf = (row: Pick<LandingPageRow, "host" | "publishedVersion">): LandingPageHost | null => (row.publishedVersion && (row.host === "edge" || row.host === "kumi") ? row.host : null);
 
@@ -69,19 +73,23 @@ export async function plannedHost(ctx: Context, slug: string, base: string): Pro
   return cfg ? { host: "edge", url: publishedUrl(cfg, edgeScriptName(slug)) } : { host: "kumi", url: kumiHostedUrl(base, slug) };
 }
 
-async function latestPublishedSource(row: LandingPageRow): Promise<string | null> {
+async function livePublished(row: LandingPageRow): Promise<{ source: string; snapshot: SeoSnapshot | null } | null> {
   if (!row.publishedVersion) return null;
-  const v = await repo(LandingPageVersions).findOne({ where: { pageId: row.id, version: row.publishedVersion }, select: { pageId: true, version: true, source: true } });
-  return v?.source ?? null;
+  const v = await repo(LandingPageVersions).findOne({ where: { pageId: row.id, version: row.publishedVersion }, select: { pageId: true, version: true, workspaceId: true, sourceSha: true, settingsSha: true } });
+  return v ? { source: await versionSource(v), snapshot: await versionSnapshot(v) } : null;
 }
 
 export async function pageRecord(ctx: Context, p: LoadedPage, base: string): Promise<LandingPageRecord> {
   const { asset, row } = p;
-  const live = await latestPublishedSource(row);
+  const live = await livePublished(row);
+  const defaultFaviconUrl = await designSpecLogoUrl(ctx, row.settings).catch(() => null);
+  const settings = settingsOf(row);
+  const seoChanged = live !== null && snapshotKey({ seo: settings.seo, seoFixes: settings.seoFixes, favicon: settings.seo.faviconUrl || defaultFaviconUrl }) !== (live.snapshot ? snapshotKey(live.snapshot) : null);
   const out: LandingPageRecord = {
     id: row.id,
     name: asset.name,
-    draft: row.draft,
+    // 字体资产地址按当前访问地址下发（库里不改；shared/fonts/files.ts rebaseFontUrls）
+    draft: rebaseFontUrls(row.draft, base),
     draftRev: row.draftRev,
     slug: row.slug,
     status: row.publishedVersion ? "published" : "draft",
@@ -89,10 +97,15 @@ export async function pageRecord(ctx: Context, p: LoadedPage, base: string): Pro
     url: row.publishedVersion ? row.publishedUrl : null,
     host: hostOf(row),
     planned: await plannedHost(ctx, row.slug, base),
-    settings: settingsOf(row),
-    hasUnpublishedChanges: live !== null && live !== row.draft,
+    settings,
+    hasUnpublishedChanges: live !== null && (live.source !== row.draft || seoChanged),
+    draftHash: row.draftSha,
+    defaultFaviconUrl,
     permission: asset.permission,
     updatedAt: row.updatedAt,
+    designSpec: await (await import("../design-spec/landing.ts")).pageSpecState(ctx, settings).catch(() => null),
+    plan: await (await import("../plans/handoff.ts")).pagePlanView(ctx, settings.plan, row.draftSha).catch(() => null),
+    import: (await import("./import.ts")).pageImportView(ctx, settings.import),
   };
   if (out.url) {
     const { adMatchFor } = await import("./ontology.ts");
@@ -181,17 +194,37 @@ function randomSlug(): string {
   return s;
 }
 
-export async function createPage(ctx: Context, input: { name: string; source?: unknown; lang?: string }, ui: Locale): Promise<{ id: string; rev: number }> {
+/**
+ * 新建一份落地页。designSpecId：选了的设计规范；不给用工作空间最近的一套，"none" 不用（照 Figma 还原）——
+ * 用了的话规范的颜色合进主题块、字体写进页面（字体段 + Google 链接，server/fonts/declare.ts）、settings 记下规范与版本（server/design-spec/landing.ts）。
+ * 返回里带上用的规范（给 AI 看的摘要；字体没找到的列在 fontsMissed）。
+ */
+export async function createPage(ctx: Context, input: { name: string; source?: unknown; lang?: string; designSpecId?: string | null }, ui: Locale): Promise<{ id: string; rev: number; designSpec?: Record<string, unknown> }> {
   requireEdit(ctx);
   const name = String(input.name ?? "").trim().slice(0, 200) || translate(ui, msg("未命名落地页"));
-  const source = checkedSource(input.source === undefined || input.source === null || input.source === "" ? blankV4Html(input.lang) : input.source);
+  let source = checkedSource(input.source === undefined || input.source === null || input.source === "" ? blankV4Html(input.lang) : input.source);
+  const DS = await import("../design-spec/landing.ts");
+  const { spec, unavailable } = await DS.specForNewPage(ctx, input.designSpecId);
+  // 规范的颜色与字体都在服务端写进页面（字体：调用人的字体库 + Google 目录，没找到的在结果里说明）
+  const merged = spec ? await DS.sourceWithSpec(source, spec.fields, { fontsFor: ctx }) : null;
+  if (merged) source = merged.source;
+  // 带着源新建（AI 搭建的首屏、企划交接、复制）：源里引用了却没加载的字体按字体库 → Google 字体补上（与编辑器打开时同一条规则，server/fonts/declare.ts）
+  if (input.source !== undefined && input.source !== null && input.source !== "") source = await resolveFontsInSource(ctx, source);
   for (let attempt = 0; ; attempt++) {
     try {
-      return await transaction(async () => {
+      // 先存内容、再写库：库里只有 sha（对象存储里多出的无主内容由保留期回收）
+      const ref = await putBlob(ctx.workspaceId, source);
+      const r = await transaction(async () => {
         const a = await createAsset(asUser(ctx), "landing_page", name, null);
-        await repo(LandingPages).insert({ id: a.id, workspaceId: ctx.workspaceId, draft: source, draftRev: 1, slug: randomSlug(), publishedVersion: null, publishedUrl: null, host: "", settings: JSON.stringify(normalizeSettings({})), updatedAt: now() });
-        return { id: a.id, rev: 1 };
+        // 页面标题默认用页面名称（没填标题会阻止发布：给默认值，不挡人；AI 按内容写或手改都行）
+        const settings = normalizeSettings({ seo: { title: name }, ...(spec ? DS.settingsForSpec(spec) : {}) });
+        await repo(LandingPages).insert({ id: a.id, workspaceId: ctx.workspaceId, draftSha: ref.sha, draftSize: ref.size, draftRev: 1, slug: randomSlug(), publishedVersion: null, publishedUrl: null, host: "", settings: JSON.stringify(settings), updatedAt: now() });
+        // i18n-ignore：给模型看的说明（module_create 的结果）
+        return { id: a.id, rev: 1, ...(spec ? { designSpec: { ...DS.aiSpec(spec), ...(merged?.fonts?.missed.length ? { fontsMissed: merged.fonts.missed } : {}) } } : unavailable ? { designSpec: { unavailable: true, note: "新建时选的设计规范读不到了（可能进了回收站或没有权限），这页没有套用；配色按用户说的或本体里的品牌背景定，可以请用户在编辑器里「套用设计规范」。" } } : {}) };
       });
+      // 带着源新建（复制、从企划做成页面）：源里的图片资产登记成这份页面的引用
+      if (source.includes("/api/files/")) await syncPageImages(ctx, r.id, source);
+      return r;
     } catch (e) {
       // 随机地址撞上了已有的（概率极低）：换一个再建
       if (attempt < 3 && isUniqueViolation(e)) continue;
@@ -200,14 +233,27 @@ export async function createPage(ctx: Context, input: { name: string; source?: u
   }
 }
 
+/** 源里缺的字体按级联补上；出错原样（不挡建页） */
+async function resolveFontsInSource(ctx: Context, source: string): Promise<string> {
+  try {
+    const doc = core.parse(source);
+    const r = await (await import("../fonts/declare.ts")).resolveMissingOn(ctx, doc);
+    return r.changed ? core.serialize(doc) : source;
+  } catch {
+    return source;
+  }
+}
+
 // ── 草稿 ───────────────────────────────────────────────────────────────
 
 /** 条件写草稿：修订号还是 baseRev 才写（一条 UPDATE），修订号 +1；0 行 → staleRev(现在的修订号)。返回新修订号 */
 export async function writeDraft(ctx: Context, id: string, baseRev: number, source: string): Promise<number> {
+  // 先把内容存进对象存储，再条件更新 sha（修订号语义不变；没写成的内容由保留期回收）
+  const ref = await putBlob(ctx.workspaceId, source);
   const r = await repo(LandingPages)
     .createQueryBuilder()
     .update()
-    .set({ draft: source, draftRev: () => `"draftRev" + 1`, updatedAt: now() })
+    .set({ draftSha: ref.sha, draftSize: ref.size, draftRev: () => `"draftRev" + 1`, updatedAt: now() })
     .where(`id = :id AND "workspaceId" = :ws AND "draftRev" = :rev`, { id, ws: ctx.workspaceId, rev: baseRev })
     .execute();
   if (!r.affected) {
@@ -217,6 +263,8 @@ export async function writeDraft(ctx: Context, id: string, baseRev: number, sour
   }
   // 引用了哪些组件 / 表单（组件详情的「被哪些落地页使用」）；失败只记日志，草稿已经存好
   await (await import("./components.ts")).recomputeUsage(ctx.workspaceId, id).catch((e) => console.warn("[landing-pages] 重算组件引用失败：" + (e instanceof Error ? e.message : String(e))));
+  // 引用了哪些图片资产（module_media；图片的读权限、发布带上的图、资产库「被谁用着」）；失败只记日志，页面检查会报找不到的图
+  await syncPageImages(ctx, id, source).catch((e) => console.warn("[landing-pages] 重算图片引用失败：" + (e instanceof Error ? e.message : String(e))));
   return baseRev + 1;
 }
 
@@ -226,7 +274,11 @@ export async function writeDraft(ctx: Context, id: string, baseRev: number, sour
  */
 export async function saveDraft(ctx: Context, id: string, baseRev: number, raw: unknown, ui: Locale): Promise<{ rev: number; source?: string }> {
   const { row } = await loadPage(ctx, id, "edit");
-  if (row.draftRev !== baseRev) staleRev(row.draftRev);
+  // 期间只有 SEO 与分享设置的改动（发布页、AI 写、别的标签页）：草稿内容没变，接着在新修订号上存，不算冲突
+  if (row.draftRev !== baseRev) {
+    if (!(await settingsOnlySince(ctx, row.id, baseRev, row.draftRev))) staleRev(row.draftRev);
+    baseRev = row.draftRev;
+  }
   let source = checkedSource(raw);
   const { localizeSource } = await import("./media.ts");
   source = (await localizeSource(ctx, row.id, source, row.draft)).source;
@@ -235,20 +287,64 @@ export async function saveDraft(ctx: Context, id: string, baseRev: number, raw: 
   return { rev, ...(source !== raw ? { source } : {}) };
 }
 
-export async function updateSettings(ctx: Context, id: string, patch: Partial<LandingPageSettings>): Promise<void> {
+/**
+ * 改设置（PUT /settings）。转化目标、预览帧直接改（条件更新整格，不动修订号）；SEO 与分享是草稿的一部分：修订号 +1、记一条 user 修订
+ * （编辑器以外的入口没有 baseRev：用现在的修订号，被别处抢先时重读再试一次）。
+ */
+/** 修订号 from 之后到 to 的每一笔都是 SEO 与分享设置或代码标签的改动（修订快照是设置 / 代码快照）；有缺的（被淘汰了）或改过草稿的返回 false */
+async function settingsOnlySince(ctx: Context, id: string, from: number, to: number): Promise<boolean> {
+  if (to <= from || to - from > 20) return false;
+  const { revisionsAfter, revisionSnapshot } = await import("../modules/revisions.ts");
+  const { SETTINGS_SNAPSHOT } = await import("./seo.ts");
+  const revs = (await revisionsAfter(ctx.workspaceId, id, from)).filter((r) => r.rev <= to);
+  if (revs.length !== to - from) return false;
+  const { CODE_SNAPSHOT } = await import("./code.ts");
+  for (const r of revs) {
+    const snap = await revisionSnapshot(r).catch(() => "");
+    if (!snap.startsWith(SETTINGS_SNAPSHOT) && !snap.startsWith(CODE_SNAPSHOT)) return false;
+  }
+  return true;
+}
+
+export async function updateSettings(ctx: Context, id: string, patch: Partial<Omit<LandingPageSettings, "seo">> & { seo?: SeoPatch }, ui: Locale = "zh"): Promise<void> {
   const { row } = await loadPage(ctx, id, "edit");
-  const next = normalizeSettings({ ...settingsOf(row), ...patch });
-  await repo(LandingPages).update({ id: row.id, workspaceId: ctx.workspaceId }, { settings: JSON.stringify(next), updatedAt: now() });
+  const { seo, ...rest } = patch;
+  const plain = Object.fromEntries(Object.entries(rest).filter(([k]) => k === "goal" || k === "previewFrames"));
+  if (Object.keys(plain).length) {
+    const { casSettings } = await import("./seo.ts");
+    await casSettings(ctx, row.id, (cur) => ({ ...cur, ...plain }));
+  }
+  if (seo) {
+    const label = translate(ui, msg("修改了 SEO 与分享设置"));
+    for (let attempt = 0; ; attempt++) {
+      const cur = await repo(LandingPages).findOne({ where: { id: row.id, workspaceId: ctx.workspaceId }, select: { id: true, draftRev: true } });
+      try {
+        await writeSeoChange(ctx, row.id, cur!.draftRev, { seo }, { label, source: "user" });
+        break;
+      } catch (e) {
+        if (attempt < 2 && (e as { code?: string })?.code === "stale_rev") continue;
+        throw e;
+      }
+    }
+  }
 }
 
 // ── 页面检查 ───────────────────────────────────────────────────────────
 
 /** 草稿的页面检查：core 的校验条目 + Kumi 的图片检查；阻止项按规则去重（说明按界面语言） */
 export async function checkPage(ctx: Context, id: string, ui: Locale): Promise<LandingPageCheck> {
-  const { row } = await loadPage(ctx, id);
+  const { asset, row } = await loadPage(ctx, id);
   const c = await compileFor(ctx, row.draft);
-  return checkOf(row.draftRev, [...c.issues, ...pageIssues(row.draft, row.id, await mediaShasOf(ctx.workspaceId, row.id))], ui);
+  const seo = seoIssues(settingsOf(row).seo);
+  // 导入时没还原的地方（非阻止，页面检查里列出；区块删掉了的不再列）
+  const imported = (await import("./import.ts")).importIssues(settingsOf(row).import, row.draft);
+  const out = checkOf(row.draftRev, [...c.issues, ...pageIssues(row.draft, await mediaShasOf(ctx.workspaceId, row.id)), ...seo, ...imported], ui);
+  if (seo.length) out.suggestedTitle = firstHeading(row.draft) || asset.name.slice(0, 80);
+  return out;
 }
+
+/** SEO 与分享的阻止项：页面标题没填（其余缺项只是提醒，在「SEO 与分享」里看） */
+export const seoIssues = (seo: Pick<LandingPageSeo, "title">): LandingPageIssue[] => (seo.title.trim() ? [] : [{ rule: "SEO_TITLE_MISSING", blocking: true, severity: "error" }]);
 
 // ── 版本 ───────────────────────────────────────────────────────────────
 
@@ -262,20 +358,33 @@ export const issuesOf = (v: Pick<LandingPageVersionRow, "issues">): LandingPageI
 };
 
 /** 把一份源存成新版本（服务端编译成品）；返回版本行。并发时版本号撞上就再取一次 */
-export async function createVersion(ctx: Context, row: LandingPageRow, source: string, note: string | null, pre?: CompiledSource): Promise<LandingPageVersionRow> {
+export async function createVersion(ctx: Context, row: Pick<LandingPageRow, "id" | "settings">, source: string, note: string | null, pre?: CompiledSource): Promise<LandingPageVersionRow> {
   const c = pre ?? (await compileFor(ctx, source));
-  const issues = [...c.issues, ...pageIssues(source, row.id, await mediaShasOf(ctx.workspaceId, row.id))];
+  await syncPageImages(ctx, row.id, source);
+  // SEO 与分享随版本走：快照进版本行；网站图标生成 32 / 180 两档（和最近一版同一张原图时沿用那一版的）
+  const snap = await snapshotFor(ctx, row);
+  const icons = await versionIcons(ctx, row.id, snap.favicon);
+  const issues = [...c.issues, ...pageIssues(source, await mediaShasOf(ctx.workspaceId, row.id)), ...seoIssues(snap.seo)];
+  const src = await putBlob(ctx.workspaceId, source);
+  const snapRef = await putBlob(ctx.workspaceId, JSON.stringify(snap));
+  const out = c.document ? await putBlob(ctx.workspaceId, c.document) : null;
   for (let attempt = 0; ; attempt++) {
     const last = await repo(LandingPageVersions).findOne({ where: { pageId: row.id }, select: { pageId: true, version: true }, order: { version: "DESC" } });
     const v: LandingPageVersionRow = {
       pageId: row.id,
       version: (last?.version ?? 0) + 1,
       workspaceId: ctx.workspaceId,
-      source,
-      compiled: c.document || null,
+      sourceSha: src.sha,
+      sourceSize: src.size,
+      compiledSha: out?.sha ?? null,
+      compiledSize: out?.size ?? null,
       compilerVersion: COMPILER_VERSION,
       issues: JSON.stringify(issues),
       trackKeys: JSON.stringify(await trackKeysOf(ctx.workspaceId, source)),
+      settingsSha: snapRef.sha,
+      settingsSize: snapRef.size,
+      icon32Sha: icons?.s32 ?? null,
+      icon180Sha: icons?.s180 ?? null,
       note: note?.trim().slice(0, 500) || null,
       createdBy: ctx.userId,
       createdAt: now(),
@@ -290,6 +399,14 @@ export async function createVersion(ctx: Context, row: LandingPageRow, source: s
     await pruneVersions(ctx.workspaceId, row.id);
     return v;
   }
+}
+
+/** 这一版的网站图标两档：最近一版用的是同一张原图时沿用，否则生成 */
+async function versionIcons(ctx: Context, pageId: string, favicon: string | null): Promise<{ s32: string; s180: string } | null> {
+  if (!favicon) return null;
+  const last = await repo(LandingPageVersions).findOne({ where: { workspaceId: ctx.workspaceId, pageId }, select: { pageId: true, version: true, workspaceId: true, settingsSha: true, icon32Sha: true, icon180Sha: true }, order: { version: "DESC" } });
+  if (last?.icon32Sha && last.icon180Sha && (await versionSnapshot(last))?.favicon === favicon) return { s32: last.icon32Sha, s180: last.icon180Sha };
+  return faviconIcons(ctx, favicon);
 }
 
 /** 信标收的 key（这一版的白名单）：埋点名（data-pt-track）与页面里 Kumi 表单的公开码；各最多 200 个 */
@@ -349,15 +466,16 @@ export async function versionRow(ctx: Context, row: LandingPageRow, version: num
 export async function versionHtml(ctx: Context, id: string, version: number): Promise<{ html: string }> {
   const { row } = await loadPage(ctx, id);
   const v = await versionRow(ctx, row, version);
-  if (!v.compiled) fail(409, "这一版没能生成成品，请在编辑器里检查页面结构", undefined, { code: "lp_not_compiled" });
-  return { html: v.compiled! };
+  const html = await versionCompiled(v);
+  if (!html) fail(409, "这一版没能生成成品，请在编辑器里检查页面结构", undefined, { code: "lp_not_compiled" });
+  return { html: html! };
 }
 
 /** 回到某一版：把它的源换回草稿（条件写、记一条 user 修订） */
 export async function restoreVersion(ctx: Context, id: string, version: number, ui: Locale): Promise<{ rev: number }> {
   const { row } = await loadPage(ctx, id, "edit");
   const v = await versionRow(ctx, row, version);
-  const rev = await writeDraft(ctx, row.id, row.draftRev, v.source);
+  const rev = await writeDraft(ctx, row.id, row.draftRev, await versionSource(v));
   await recordRevision(ctx, { assetId: row.id, rev, label: translate(ui, msg("回到第 {version} 版"), { version }), source: "user", snapshot: row.draft });
   return { rev };
 }

@@ -23,6 +23,10 @@
 // ## 什么时候开始
 //   顶层运行结束释放名额时立即泵一次，另有定时泵（startRunQueue，默认每 2 秒）兜住子运行释放名额、别的实例的运行结束等情况。
 //   排空中（服务升级）不开始新的，留给新实例。
+//
+// ## 按角色部署（server/cluster/roles.ts）
+//   只有 worker 角色的节点开始运行：没有 worker 角色的节点（web）把所有运行排进队列（wiring.ts runWithHarness），
+//   并经跨节点失效通道（通道 run-queue）叫醒 worker 节点马上泵一次；默认 all 时和原来一样。
 import { repo } from "../db/data-source.ts";
 import { Runs } from "../db/entities.ts";
 import { emit } from "../runtime";
@@ -31,6 +35,8 @@ import { ApiError, type Context } from "../store";
 import { msg } from "../../shared/i18n/index.ts";
 import { envNonNegativeInt } from "../env-number.ts";
 import { MAX_CONCURRENT_RUNS, MAX_RUNS_PER_WORKSPACE, totalRunCount, workspaceRunCount } from "./concurrency";
+import { hasRole } from "../cluster/roles.ts";
+import { invalidate, onInvalidate } from "../cluster/invalidate.ts";
 
 /** 排队的运行没能开始时落进 runs.error 的原因（前端 serverText 按语言翻译） */
 export const QUEUE_LOST = msg("排队的请求已丢失，请重新发送");
@@ -134,7 +140,7 @@ export function pumpRunQueue(): Promise<void> {
 }
 
 async function pumpOnce(): Promise<void> {
-  if (isDraining()) return;
+  if (isDraining() || !hasRole("worker")) return;
   const rows = await repo(Runs).find({ where: { status: QUEUED_STATUS }, order: { createdAt: "ASC", id: "ASC" }, select: { id: true, workspaceId: true }, take: 200 });
   if (!rows.length) return;
   const { startQueuedRun } = await import("./wiring.ts");
@@ -151,7 +157,17 @@ async function pumpOnce(): Promise<void> {
 }
 
 /** 泵一下但不等（运行结束释放名额时调用） */
+let noWorkerWarnedAt = 0;
 export function pumpRunQueueSoon(): void {
+  // 本节点不跑运行：叫醒 worker 节点；最近没有 worker 心跳时记日志（readyz 也带 noWorker 提示）
+  if (!hasRole("worker")) {
+    void import("./instance.ts").then(({ workerAlive }) => {
+      if (workerAlive() || Date.now() - noWorkerWarnedAt < 60_000) return;
+      noWorkerWarnedAt = Date.now();
+      console.warn("[run-queue] 运行已排进队列，但最近一分钟没有 worker 节点的心跳：检查 KUMI_ROLES 含 worker 的节点是否在运行");
+    });
+    return void invalidate("run-queue", null);
+  }
   setImmediate(() => void pumpRunQueue());
 }
 
@@ -160,7 +176,12 @@ export function startRunQueue(intervalMs = envNonNegativeInt("RUN_QUEUE_POLL_MS"
   void pumpRunQueue();
   const timer = setInterval(() => void pumpRunQueue(), Math.max(20, intervalMs));
   timer.unref?.();
-  return () => clearInterval(timer);
+  // 别的节点（没有 worker 角色的 web 节点）排了运行：马上泵一次
+  const off = onInvalidate("run-queue", () => void pumpRunQueue());
+  return () => {
+    clearInterval(timer);
+    off();
+  };
 }
 
 export function _resetRunQueueForTests(): void {

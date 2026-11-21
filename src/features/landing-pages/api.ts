@@ -4,7 +4,8 @@
  */
 import { api, post, put } from "@/api";
 import type { components } from "@ptengine/lp-editor-core";
-import type { LandingPageCheck, LandingPageHost, LandingPageMedia, LandingPageRecord, LandingPageSettings, LandingPageStats, LandingPageSummary, LandingPageVersionInfo } from "../../../shared/landing-pages/api.ts";
+import type { LandingPageAiCheck, LandingPageAiTaskStarted, LandingPageCheck, LandingPageHost, LandingPageMedia, LandingPageRecord, LandingPageSettings, LandingPageStats, LandingPageSummary, LandingPageVersionInfo, PageAudit } from "../../../shared/landing-pages/api.ts";
+import type { AiCheckKind, SeoPatch } from "../../../shared/landing-pages/seo.ts";
 import { landingRow } from "./model";
 
 const enc = encodeURIComponent;
@@ -12,9 +13,19 @@ const enc = encodeURIComponent;
 export const listLandingPages = () => api<{ pages: LandingPageSummary[] }>("/landing-pages");
 export const loadLandingRows = async () => (await listLandingPages()).pages.map(landingRow);
 export const getLandingPage = (id: string) => api<LandingPageRecord>(`/landing-pages/${enc(id)}`);
-export const createLandingPage = (body: { name: string; source?: string; lang?: string }) => post<LandingPageRecord>("/landing-pages", body);
+/** designSpecId：新建时选的设计规范（不给 = 工作空间最近的一套，"none" = 不用） */
+export const createLandingPage = (body: { name: string; source?: string; lang?: string; designSpecId?: string | null }) => post<LandingPageRecord>("/landing-pages", body);
 export const saveLandingDraft = (id: string, baseRev: number, source: string) => put<{ rev: number; source?: string }>(`/landing-pages/${enc(id)}/draft`, { baseRev, source });
-export const updateLandingSettings = (id: string, settings: Partial<LandingPageSettings>) => put<LandingPageRecord>(`/landing-pages/${enc(id)}/settings`, { settings });
+export const updateLandingSettings = (id: string, settings: Partial<Pick<LandingPageSettings, "goal" | "previewFrames">> & { seo?: SeoPatch }) => put<LandingPageRecord>(`/landing-pages/${enc(id)}/settings`, { settings });
+// ── SEO 与分享、AI 体检、页面体检（设计 2026-11-19 §2） ──
+/** AI 写 / AI 体检 / 一键优化是后台任务：发起立即回 202（任务），进度与结果轮询 landingAiCheck */
+export const landingSeoAiWrite = (id: string) => post<LandingPageAiTaskStarted>(`/landing-pages/${enc(id)}/seo/ai-write`);
+export const landingAiCheck = (id: string) => api<LandingPageAiCheck>(`/landing-pages/${enc(id)}/ai-check`);
+export const runLandingAiCheck = (id: string, kinds?: AiCheckKind[]) => post<LandingPageAiTaskStarted>(`/landing-pages/${enc(id)}/ai-check`, kinds ? { kinds } : {});
+export const optimizeLandingSeo = (id: string, faq: boolean) => post<LandingPageAiTaskStarted>(`/landing-pages/${enc(id)}/ai-check/optimize`, { faq });
+/** 撤回 AI 改动（AI 写的设置、一键优化的修补与插入的常见问题；一键优化的两笔一起撤） */
+export const undoLandingRevisions = (id: string, revs: number[]) => post<LandingPageRecord>(`/landing-pages/${enc(id)}/revisions/undo`, { revs });
+export const landingPageAudit = (id: string, fresh = false) => api<PageAudit>(`/landing-pages/${enc(id)}/audit${fresh ? "?fresh=1" : ""}`, { timeoutMs: 60_000 });
 export const saveLandingVersion = (id: string, note?: string) => post<LandingPageVersionInfo>(`/landing-pages/${enc(id)}/versions`, note ? { note } : {});
 export const landingVersions = (id: string) => api<{ versions: LandingPageVersionInfo[] }>(`/landing-pages/${enc(id)}/versions`);
 export const landingVersionHtml = (id: string, v: number) => api<{ html: string }>(`/landing-pages/${enc(id)}/versions/${v}/html`);
@@ -29,11 +40,11 @@ export const landingZipPath = (id: string, version?: number) => `/landing-pages/
 /** 最近 N 天（含今天，按工作空间时区，由服务端定首尾） */
 export const landingStats = (id: string, days: number) => api<LandingPageStats>(`/landing-pages/${enc(id)}/stats?days=${days}`);
 
-/** 上传一张图片（原始字节）：返回同源地址 /api/landing-pages/:id/media/<sha>.<ext> */
+/** 上传一张图片（原始字节）：存成图片资产并登记到这份页面，返回图片资产地址 /api/files/<图片>/<sha>.<ext> */
 export const uploadLandingMedia = (id: string, file: Blob) =>
   api<LandingPageMedia>(`/landing-pages/${enc(id)}/media`, { method: "POST", body: file, headers: { "Content-Type": file.type || "application/octet-stream" } });
 
-/** 贴图片地址：服务端先下载存进媒体库，回同源地址（编辑器插入的就是它，之后不再改写） */
+/** 贴图片地址：服务端先下载存成图片资产，回图片资产地址（编辑器插入的就是它，之后不再改写） */
 export const fetchLandingMediaUrl = (id: string, url: string) => post<LandingPageMedia>(`/landing-pages/${enc(id)}/media`, { url });
 
 // ── 组件（设计 §16） ──

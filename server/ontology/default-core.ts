@@ -20,7 +20,7 @@ import { mergeDefs } from "../../shared/ontology/merge.ts";
 import { applyMap, getPointer } from "../../shared/ontology/map-expr.ts";
 import type { StandardPlatform } from "../../shared/ontology/standard-actions.ts";
 import { emptyDef, type DefaultBasis, type OntologyDef } from "../../shared/ontology/types.ts";
-import type { AnswerFirstBlock, AnswerFirstChoice, AnswerFirstState, BasisDecision, FirstAnswer } from "../../shared/ontology/answer-first.ts";
+import { moduleOnlyDef, modulePart, type AnswerFirstBlock, type AnswerFirstChoice, type AnswerFirstState, type BasisDecision, type FirstAnswer } from "../../shared/ontology/answer-first.ts";
 import { canPublishOf, getOntology, lockOntology, ontologyData, patchOntology, writeOntology } from "./defs.ts";
 import { PACKS, packOf } from "./packs/index.ts";
 import { applyPackFor, platformCandidates, platformSources, type PlatformSource } from "./packs/sources.ts";
@@ -34,7 +34,12 @@ export type { AnswerFirstChoice, AnswerFirstState, AnswerFirstStateName, BasisDe
 /** KUMI_ANSWER_FIRST=off：关掉先答后建（只在老的「先搭后答」走查、演示里用；默认开） */
 export const answerFirstEnabled = (): boolean => (process.env.KUMI_ANSWER_FIRST ?? "").trim().toLowerCase() !== "off";
 
-type CoreSnapshot = { id: string; v: number; draftEmpty: boolean; synced: boolean; basis: DefaultBasis | null; values: Record<string, string>; timezone: string; currency: string; weekStart?: string; canPublish: boolean };
+/**
+ * draftEmpty：草稿里没有人搭的东西（空的，或只有官方模块自动加的落地页 / 表单类型）；
+ * moduleOnly：发布过、但发布的和草稿里都只有官方模块的类型、没有口径状态——仍按「还没人搭过」处理（可以按默认口径生成）；
+ * modules：官方模块的类型（生成默认本体时原样带上，不丢）
+ */
+type CoreSnapshot = { id: string; v: number; draftEmpty: boolean; moduleOnly: boolean; modules: OntologyDef | null; synced: boolean; basis: DefaultBasis | null; values: Record<string, string>; timezone: string; currency: string; weekStart?: string; canPublish: boolean };
 
 async function snapshot(ctx: Context): Promise<CoreSnapshot | null> {
   let a;
@@ -44,10 +49,14 @@ async function snapshot(ctx: Context): Promise<CoreSnapshot | null> {
     return null;
   }
   const d = ontologyData(a);
+  const draftEmpty = moduleOnlyDef(d.draft);
+  const parts = [modulePart(d.published), modulePart(d.draft)].filter((x) => !!x);
   return {
     id: a.id,
     v: d.v ?? 0,
-    draftEmpty: !(d.draft?.types?.length ?? 0),
+    draftEmpty,
+    moduleOnly: (d.v ?? 0) > 0 && !d.settings?.defaultBasis && draftEmpty && moduleOnlyDef(d.published),
+    modules: parts.length ? parts.reduce<OntologyDef>((acc, x) => mergeDefs(acc, { ...emptyDef(), ...x }), emptyDef()) : null,
     synced: !!d.publishedHash && d.draftHash === d.publishedHash,
     basis: d.settings?.defaultBasis ?? null,
     values: { ...(d.settings?.values ?? {}) },
@@ -58,8 +67,8 @@ async function snapshot(ctx: Context): Promise<CoreSnapshot | null> {
   };
 }
 
-/** 可以按默认口径（重新）生成：从没发布过、草稿是空的；或仍是没确认的默认本体、草稿没有未发布的改动 */
-const eligible = (c: CoreSnapshot) => (c.v === 0 && c.draftEmpty) || (c.basis?.state === "default" && c.synced);
+/** 可以按默认口径（重新）生成：从没发布过、草稿是空的；只有官方模块的类型；或仍是没确认的默认本体、草稿没有未发布的改动 */
+const eligible = (c: CoreSnapshot) => (c.v === 0 && c.draftEmpty) || c.moduleOnly || (c.basis?.state === "default" && c.synced);
 
 /** 接好了、能直接取数的平台：数据包能用（集成存在、已发布、动作齐）而且连上了 */
 const connectedUsable = (s: PlatformSource) => platformUsable(s) && !s.problems.some((p) => p.code === "not_connected");
@@ -348,7 +357,7 @@ export async function answerFirst(ctx: Context, locale: Locale, o: { ensure?: bo
     const a = await firstAnswer(ctx, locale, o.platform);
     return { ...s, answer: a.answer, ...(a.error ? { answerError: a.error } : {}) };
   }
-  if (c.v > 0 && !c.basis) return { state: "custom", canConfirm: c.canPublish, platforms: [], ontologyId: c.id };
+  if (c.v > 0 && !c.basis && !c.moduleOnly) return { state: "custom", canConfirm: c.canPublish, platforms: [], ontologyId: c.id };
   if (c.v === 0 && !c.draftEmpty) return { state: "building", canConfirm: c.canPublish, platforms: [], ontologyId: c.id };
 
   let created: AnswerFirstState["published"];
@@ -400,15 +409,25 @@ async function ensureDefault(ctx: Context, c: CoreSnapshot, picks: Record<string
   // 时区取创建者的（建工作空间时记下的浏览器时区）；公共本体已经改过时区就用它
   const tz0 = c.timezone !== "UTC" ? c.timezone : ((await storedWorkspaceTimezone(ctx.workspaceId)) ?? "UTC");
   const timezone = validTimeZone(tz0) ? tz0 : "UTC";
-  let def = await defaultDefinition(ctx, platforms, values, locale, timezone, c.currency);
+  // 官方模块的类型（落地页、表单答卷、线索）原样带上：先建落地页 / 表单、再接平台的空间不丢它们
+  const withModules = (d: OntologyDef) => (c.modules ? mergeDefs(d, c.modules) : d);
+  let def = withModules(await defaultDefinition(ctx, platforms, values, locale, timezone, c.currency));
   // 币种取平台返回的：广告账户的币种 → Shopify 店铺的币种 → 原来的
   const currency = values.meta_account_currency?.trim().toUpperCase() || (platforms.includes("shopify") ? await shopCurrency(ctx, def) : null) || c.currency;
-  if (currency !== c.currency) def = await defaultDefinition(ctx, platforms, values, locale, timezone, currency);
+  if (currency !== c.currency) def = withModules(await defaultDefinition(ctx, platforms, values, locale, timezone, currency));
   const settingsChanged = JSON.stringify(values) !== JSON.stringify(c.values) || timezone !== c.timezone || currency !== c.currency;
   try {
     if (settingsChanged) await patchOntology(ctx, "core", { settings: { values, timezone, currency } });
     const { publishDefault } = await import("./publish.ts");
-    const r = await publishDefault(ctx, def, { platforms, expectV: c.v });
+    let r;
+    try {
+      r = await publishDefault(ctx, def, { platforms, expectV: c.v });
+    } catch (e) {
+      // 只卡在官方模块的类型上（线索有个人信息属性，要工作空间所有者先同意）：这几个类型留在草稿里照原来的确认走，平台的数据包先发
+      const held = heldModuleTypes(e, def);
+      if (!held.length) throw e;
+      r = await publishDefault(ctx, withoutTypes(def, held), { platforms, expectV: c.v, keepDraft: def });
+    }
     return { choices, blocked, published: { v: r.v, created: c.v === 0 } };
   } catch (e) {
     // 并发的另一次已经发了（conflict）：按库里的状态给；发布检查拦下：写明卡在哪里，不悄悄吞掉
@@ -421,6 +440,17 @@ async function ensureDefault(ctx: Context, c: CoreSnapshot, picks: Record<string
     return { choices, blocked };
   }
 }
+
+/** 发布检查只拦在官方模块的类型上时，是哪几个（别的问题一律不算，照常失败）；不是这种情况返回 [] */
+function heldModuleTypes(e: unknown, def: OntologyDef): string[] {
+  if ((e as { code?: string }).code !== "publish_blocked") return [];
+  const problems = (e as { details?: { problems?: { path?: string }[] } }).details?.problems ?? [];
+  const mods = new Set(modulePart(def)?.types.map((t) => t.name) ?? []);
+  const names = problems.map((p) => /^types\.([^.]+)/.exec(p.path ?? "")?.[1]);
+  return problems.length && names.every((n) => !!n && mods.has(n)) ? [...new Set(names as string[])] : [];
+}
+
+const withoutTypes = (def: OntologyDef, names: string[]): OntologyDef => ({ ...def, types: def.types.filter((t) => !names.includes(t.name)), links: def.links.filter((l) => !names.includes(l.from) && !names.includes(l.to)) });
 
 /** 接了但还不能用的平台（没连上、集成是草稿、缺动作）：写成给人看的一句话和下一步 */
 function sourceBlocks(sources: PlatformSource[], locale: Locale): AnswerFirstBlock[] {
@@ -481,5 +511,50 @@ export async function ensureDefaultQuietly(ctx: Context, locale: Locale = "zh"):
     await answerFirst(ctx, locale, { ensure: true, answer: false });
   } catch (e) {
     log.warn("先答后建：后台生成默认本体失败", { err: e instanceof Error ? e.message : String(e) });
+  }
+}
+
+/** 待发布的改动有几项：和本体页、发布对话框的摘要同一个数法（同一批里有指标时，计算方式并进指标不另计，src/features/ontology/model.ts changeSummary） */
+const reviewCount = (ops: { kind: string }[]) => {
+  const withMetrics = ops.some((c) => c.kind === "metric");
+  return ops.filter((c) => !(c.kind === "measure" && withMetrics)).length;
+};
+
+export type PlatformPackResult = { status: "ready" } | { status: "review"; changes: number } | { status: "skipped" } | { status: "failed" };
+
+/**
+ * 接好一个有数据包的平台之后（导入 Ptengine 档案）：公共本体里还没有这个平台的类型时补上数据包，用户不用再回对话里说一次。
+ * - 还没人搭过（只有官方模块自动加的落地页 / 表单类型）或仍是没确认的默认本体，调用者能发布：按默认口径生成并发布（同首页「接上就答」，
+ *   之后首页照常显示「接好了」、口径照常等人确认）→ ready；
+ * - 人搭过 / 确认过、调用者不能发布、或生成没通过检查：把数据包片段合并进公共本体草稿（只增不删、不发布），
+ *   由能发布的人在本体里评审后发布 → review（changes = 草稿里待发布的改动数，与本体页的说法一致）；
+ * - 本体里已经有这个平台的类型：已发布 ready，只在草稿里 review；
+ * - 公共本体完全是空的：不在这里生成（首页打开、对话开始前照旧按默认口径生成）→ skipped。
+ */
+export async function ensurePlatformPack(ctx: Context, platform: StandardPlatform, locale: Locale): Promise<PlatformPackResult> {
+  try {
+    const c = await snapshot(ctx);
+    if (!c) return { status: "skipped" };
+    const { sourcePlatform } = await import("../../shared/ontology/standard-actions.ts");
+    const { diffDefs } = await import("../../shared/ontology/diff.ts");
+    const has = (d: OntologyDef | null | undefined) => (d?.types ?? []).some((t) => !t.retired && (t.sources ?? []).some((x) => sourcePlatform(x) === platform));
+    const d0 = ontologyData(await getOntology(ctx, "core", { need: "view" }));
+    if (has(d0.published)) return { status: "ready" };
+    if (has(d0.draft)) return { status: "review", changes: reviewCount(diffDefs(d0.published, d0.draft ?? emptyDef())) };
+    if (c.v === 0 && !(d0.draft?.types?.length ?? 0)) return { status: "skipped" };
+    if (answerFirstEnabled() && c.canPublish && eligible(c)) {
+      const s = await answerFirst(ctx, locale, { ensure: true, answer: false });
+      if ((s.state === "default" || s.state === "confirmed") && s.platforms.some((p) => p.platform === platform)) return { status: "ready" };
+    }
+    const d = ontologyData(await getOntology(ctx, "core", { need: "edit" }));
+    if (has(d.published)) return { status: "ready" };
+    const r = await applyPackFor(ctx, platform, { settings: { ...(d.settings?.values ?? {}) }, locale, timezone: d.settings?.timezone || "UTC", currency: d.settings?.currency || "USD" });
+    const { updateDraft } = await import("./auto-apply.ts");
+    const { mergeIntoExisting } = await import("../../shared/ontology/merge.ts");
+    const next = await updateDraft(ctx, c.id, (cur) => (has(cur) ? cur : mergeIntoExisting(cur, r.fragment)));
+    return { status: "review", changes: reviewCount(diffDefs(d.published, next)) };
+  } catch (e) {
+    log.warn("接好平台后没能把数据包补进公共本体", { platform, err: e instanceof ApiError ? (e.code ?? e.message) : e instanceof Error ? e.message : String(e) });
+    return { status: "failed" };
   }
 }

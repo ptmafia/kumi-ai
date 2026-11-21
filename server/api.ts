@@ -1,11 +1,12 @@
 import { msg, NEW_SESSION_NAME, NEW_SESSION_NAMES, translate, type Locale } from "../shared/i18n/index.ts";
+import { inflateRows } from "./blobs/payload.ts";
 import { CONFIG_LIST_KINDS, agentRefIds, sessionArtifacts, useOntologyApi, withHiddenRefs, withKumiAccess } from "./store";
 import { requestLocale, requestTimeZone } from "./locale.ts";
 import { timingSafeEqual } from "node:crypto";
 import { claimHomeUploads, deleteHomeUpload, deletePendingUpload, listHomeUploads, peekHomeUploads, readHomeUpload, readUpload, saveHomeUpload, saveUpload, prefetchUploadPii, FILE_MAX_BYTES } from "./engine/uploads";
 import { removeFromScope, scopeView } from "./engine/references";
 import { REFERENCE_MAX_COUNT } from "../shared/references";
-import { hiddenAgentIdsOf, assistantSettingsOf, isKumiConfig, kumiApprovalFlags, kumiPermissionsOf, parseSessionBuild, userAutoApproveOf } from "../shared/assistant.ts";
+import { hiddenAgentIdsOf, assistantSettingsOf, isKumiConfig, kumiApprovalFlags, kumiPermissionsOf, parseSessionBuild, SESSION_BUILD_KINDS, userAutoApproveOf } from "../shared/assistant.ts";
 import { destroySessionSandbox, platformSandbox } from "./engine/sandbox";
 import { readAssetFile } from "./engine/assets";
 import { assetPreviewStatus, startAssetPreview } from "./engine/preview";
@@ -151,7 +152,7 @@ import { mcpCapabilities, platformErrorReason, safeReturnHash, sendOAuthPage, ty
 import { validateUrl, safeHeaders } from "./network";
 import { OAuthIssuerMismatchError } from "@earendil-works/pi-mcp/oauth";
 import { workspaceRedactor } from "./redact";
-import type { AgentConfig, IntegrationConfig, Kind, Resource } from "../shared/types";
+import type { AgentConfig, IntegrationConfig, Kind, Resource, SessionBuildKind } from "../shared/types";
 import { APPROVAL_MODES, APPROVAL_RANK, capApprovalMode, effectiveApprovalMode, type ApprovalMode } from "../shared/approval-mode.ts";
 
 /** API Key 不传有效期时的默认天数（界面上推荐的也是 90 天） */
@@ -557,7 +558,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         method === "POST" &&
         ["setup", "login", "signup"].includes(parts[1])
       ) {
-        limitLogin(req);
+        await limitLogin(req);
         const body = await json(req, 10000);
         if (parts[1] === "setup") checkSetupToken((body as { setupToken?: unknown })?.setupToken);
         const user =
@@ -594,13 +595,13 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         return send(res, await updateProfile(me.id, await json(req, 2000)));
       }
       if (method === "POST" && parts[1] === "password" && parts.length === 2) {
-        limitLogin(req);
+        await limitLogin(req);
         const me = await requireUser(req);
         return send(res, { ok: true, ...(await changePassword(req, me.id, await json(req, 2000))) });
       }
       // 邮箱验证：点开链接（不需要登录，令牌即凭据；按 IP 限流）、账号设置里重新发送（限频）、改邮箱（核对当前密码，改后变回未验证）
       if (method === "POST" && parts[1] === "verify-email" && parts.length === 2) {
-        limitLogin(req);
+        await limitLogin(req);
         return send(res, { ok: true, ...(await verifyEmailToken(((await json(req, 2000)) as { token?: unknown })?.token)) });
       }
       if (method === "POST" && parts[1] === "verify-email" && parts[2] === "resend" && parts.length === 3) {
@@ -608,7 +609,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         return send(res, { ok: true, ...(await resendEmailVerification(me.id, publicBaseUrl(req))) });
       }
       if (method === "POST" && parts[1] === "email" && parts.length === 2) {
-        limitLogin(req);
+        await limitLogin(req);
         const me = await requireUser(req);
         return send(res, { ok: true, ...(await changeEmail(me.id, await json(req, 2000), publicBaseUrl(req))) });
       }
@@ -625,7 +626,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       res.setHeader("Referrer-Policy", "no-referrer");
     }
     if (parts[0] === "public" && parts[1] === "links" && parts[2] && method === "GET") {
-      if (!checkRateLimit("public-link:" + clientIp(req))) fail(429, "请求太频繁，请稍后重试");
+      if (!(await checkRateLimit("public-link:" + clientIp(req)))) fail(429, "请求太频繁，请稍后重试");
       const { link, asset } = await openPublicLink(parts[2]);
       if (parts[3] === "file" && parts.length === 4) {
         if (asset.kind !== "file") fail(404, "链接无效或已失效");
@@ -668,7 +669,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     if (parts[0] === "invites" && parts[1]) {
       if (method === "GET" && parts.length === 2) return send(res, await inviteInfo(parts[1]));
       if (method === "POST" && parts[2] === "accept" && parts.length === 3) {
-        limitLogin(req);
+        await limitLogin(req);
         const me = await getUser(req);
         const body = me ? {} : ((await json(req, 10000)) as { name?: string; password?: string });
         const r = await acceptInvite(parts[1], me ? { userId: me.id } : { name: body?.name, password: body?.password, locale: requestLocale(req) });
@@ -898,6 +899,16 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     if (parts[0] === "forms" && (await (await import("./forms/api.ts")).handleFormsApi(req, res, ctx, parts, method!, { send, json }))) return;
     // 落地页：草稿 / 版本 / 页面检查 / 发布与托管 / 改地址 / 图片 / ZIP / 复制到资产库 / 数据（server/landing-pages/api.ts，契约 shared/landing-pages/api.ts）
     if (parts[0] === "landing-pages" && (await (await import("./landing-pages/api.ts")).handleLandingPagesApi(req, res, ctx, parts, method!, { send, json }))) return;
+    // 企划（资产 plan，设计 2026-11-19 §5、§5.4）：草稿 / 候选与采用 / 修订 / 一次性 AI 能力 / 存回本体 / 前提信息摘要（server/plans/api.ts）
+    if (parts[0] === "plans" && (await (await import("./plans/api.ts")).handlePlansApi(req, res, ctx, parts, method!, { send, json }))) return;
+    // 设计规范（资产 design_spec，设计 2026-11-19 §4）：列表、新建（官网 / 手册解析、手填）、保存、重新解析、回到某一版（server/design-spec/api.ts，契约 shared/design-spec/api.ts）
+    if (parts[0] === "design-specs" && (await (await import("./design-spec/api.ts")).handleDesignSpecsApi(req, res, ctx, parts, method!, { send, json }))) return;
+    // Ptengine（设计 2026-11-19 §14、§15）：登录 Ptengine 导入档案、档案详情与重新连接、经档案连接凭证的代理（server/integrations/ptengine/api.ts）
+    if (parts[0] === "ptengine" && (await (await import("./integrations/ptengine/api.ts")).handlePtengineApi(req, res, ctx, parts, method!, url, { send, json }))) return;
+    // 图片资产：正文 GET /api/files/:assetId/:file（能看图片或任一引用它的资产）、上传 POST /api/images（server/images/api.ts）
+    if ((parts[0] === "files" || parts[0] === "images") && (await (await import("./images/api.ts")).handleImagesApi(req, res, ctx, parts, method!, { send, json }))) return;
+    // 字体资产（file，mime font/*，设计 2026-11-19 §7）：上传、字体库列表（server/fonts/api.ts）；正文与图片同一个 /api/files 接口
+    if (parts[0] === "fonts" && (await (await import("./fonts/api.ts")).handleFontsApi(req, res, ctx, parts, method!, { send }))) return;
     // 落地页组件（资产 lp_component，设计 §16）
     if (parts[0] === "lp-components" && (await (await import("./landing-pages/api.ts")).handleLpComponentsApi(req, res, ctx, parts, method!, { send, json }))) return;
     // 界面配置资产：侧栏与首页「今天」的生效界面、表单保存、撤回 / 回退 / 恢复团队默认 / 用这份界面（server/ui-config/routes.ts）
@@ -1777,8 +1788,10 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             // 入口按钮（新建本体 / 新建场景本体 / 新建应用 / 接入数据）直接进搭建模式（server/engine/build-modes.ts）：只对 Kumi 会话
             build: z
               .object({
-                kind: z.enum(["ontology", "app", "integration", "mcp", "skill", "agent", "form", "landing_page"]), // 与 shared/assistant.ts SESSION_BUILD_KINDS 一致
+                kind: z.enum(SESSION_BUILD_KINDS as [SessionBuildKind, ...SessionBuildKind[]]), // shared/assistant.ts（Kumi 自带模块按注册表）
                 target: z.object({ id: z.string().max(80).optional(), name: z.string().max(120).optional(), layer: z.enum(["core", "scenario"]).optional() }).optional(),
+                // 新建落地页时选的设计规范（"none" = 不用；不给 = 工作空间最近的一套），module_create 建页时用
+                designSpecId: z.union([z.literal("none"), z.string().regex(/^design_spec_[a-z0-9]{1,64}$/)]).optional(),
               })
               .optional(),
           }),
@@ -1808,7 +1821,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         if (b.approvalMode) await audit(ctx, "session.approvalMode", created.id, { from: null, to: b.approvalMode, agentId });
         if (b.build && buildModes) {
           // 进不了搭建模式（例如还不能做应用）：不留空会话（与官方模块 AI 面板新开会话同一条路，server/modules/session.ts）
-          const build = await buildModes.startBuildOrDiscard(ctx, created.id, b.build.kind, b.build.target ?? null);
+          let build = await buildModes.startBuildOrDiscard(ctx, created.id, b.build.kind, b.build.target ?? null);
+          if (b.build.designSpecId) build = await buildModes.setBuildDesignSpec(ctx, created.id, b.build.designSpecId);
           return send(res, { ...((await wireSessionWithMode(ctx, created, agent.data as AgentConfig)) as object), build }, 201);
         }
         return send(res, await wireSessionWithMode(ctx, created, agent.data as AgentConfig), 201);
@@ -2236,10 +2250,15 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           ...(subagents ? { subagents } : {}),
           snapshot: JSON.parse(r.snapshot),
           actions: (
-            await repo(Actions).find({
-              where: { runId: r.id, workspaceId: ctx.workspaceId },
-              order: { createdAt: "ASC" },
-            })
+            // 工具结果超过 64 KB 的转存在对象存储（server/blobs/payload.ts），取回原文
+            await inflateRows(
+              ctx.workspaceId,
+              await repo(Actions).find({
+                where: { runId: r.id, workspaceId: ctx.workspaceId },
+                order: { createdAt: "ASC" },
+              }),
+              "result",
+            )
           ).map((a) => ({
             ...a,
             args: hide(JSON.parse(a.args)),

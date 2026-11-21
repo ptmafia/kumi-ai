@@ -37,8 +37,9 @@ test("scrollEdges：按滚动位置判断上方 / 下方是否还有内容", () 
 function walk(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : /\.tsx$/.test(e.name) ? [join(dir, e.name)] : []));
 }
-// 不需要 DialogBody 的：搜索（结果区自己限高滚动）、图片预览（只有一张限高的图）、落地页版本预览（一个铺满的成品帧，帧里自己滚动）
-const EXEMPT = new Set(["src/app/SearchDialog.tsx", "src/features/conversation/Messages.tsx", "src/features/landing-pages/editor/VersionsDrawer.tsx"]);
+// 不需要 DialogBody 的：搜索（结果区自己限高滚动）、图片预览（只有一张限高的图；图片库的大图预览同理）、落地页版本预览（一个铺满的成品帧，帧里自己滚动）、
+// 企划里只有标题 + 一句说明 + 几个选项按钮的选择框（没有正文可滚：「前一步改过了」、做成页面前的「线框还有没采用的提案 / 还没画完」）
+const EXEMPT = new Set(["src/app/SearchDialog.tsx", "src/features/conversation/Messages.tsx", "src/features/landing-pages/editor/VersionsDrawer.tsx", "src/features/images/ImageLightbox.tsx", "src/features/plans/editor/PlanEditorPage.tsx", "src/features/plans/editor/Handoff.tsx"]);
 
 test("每个 <DialogContent> 都把正文放进 <DialogBody>（头部与底部按钮栏不随内容滚动）", () => {
   const bad: string[] = [];

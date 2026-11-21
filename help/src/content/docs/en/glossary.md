@@ -4,7 +4,7 @@ description: Kumi terms in English, Chinese and Japanese, with a one-line explan
 type: reference
 audience: both
 philosophy: [everything-is-an-asset]
-verified: 2026-10-26@11ca0463
+verified: 2026-11-22@c198fe24
 ---
 
 This page lists the terms used in the Kumi interface and the Help Center. Each term gets a one-line explanation of what it is, plus what it's called in the Chinese and Japanese interface. The product interface, help articles and Kumi's answers all use the same terms, so a word you look up here is the word you'll see on screen. Please use the terms in this table when you translate help articles, write skills or instructions for Kumi, or call Kumi from an external AI tool.
@@ -125,6 +125,24 @@ Terms are grouped by [asset](/en/philosophy/everything-is-an-asset/) type: first
 | About you | Your personal memory list; only you can see it | 关于你 | 保存されたメモリ |
 | Team instructions / Team memory | Team conventions the Owner writes for Kumi / memory shared by the team, where changes need confirmation | 团队说明 / 团队记忆 | チームへの指示 / チームのメモリ |
 | execution service | The service that lets Kumi run code and skill scripts and build apps in an isolated environment | 执行服务 | 実行サービス |
+| Plans / Plan | The proposal you confirm step by step before building a landing page (Messaging → Outline → Wireframe); AI drafts candidates and only what you adopt becomes final | 企划 / 企划案 | 企画 / 企画案 |
+| Messaging / Outline / Wireframe | The three steps of a plan: who it's for, what to say and why they'll believe it / section order and final copy / a low-fidelity layout for each section | 诉求设计 / 构成 / 线框 | 訴求設計 / 構成 / ワイヤーフレーム |
+| Brief / Strategy / Value proposition | The three parts of Messaging: personas and cards / appeal axes and reasons to choose / batches of copy | 前提信息 / 策略分析 / 价值主张 | 前提情報 / 戦略分析 / 価値提案 |
+| Persona / Appeal axes / Reasons to choose | Who the reader is (five fields) / the 3–5 needs the page answers / why you beat competitors and the category norm | 用户画像 / 诉求轴 / 选择我们的理由 | ペルソナ / 訴求軸 / 選ばれる理由 |
+| Core value proposition | The starred copy: it goes in the first view and anchors all the page copy | 核心价值主张 | コア価値提案 |
+| Use / Candidate / Avoid | The three states of a copy line | 采用 / 候选 / 避免 | 採用 / 候補 / 避ける |
+| AI proposal · pending | Changes AI handed back that aren't adopted yet: adopt all, adopt selected, or discard | AI 提案 · 待采用 | AI の提案 · 採用待ち |
+| Simulated user | Reads the page as one of your personas and says where they'd leave | 模拟用户 | 想定ユーザー |
+| Playbook | How the outline is written: let AI decide, your team's playbook, or an industry preset | 方法 | ノウハウ |
+| Make a page / Update the page made earlier | Build a landing page from the plan / bring later plan changes to the same page | 做成页面 / 更新已做的那页 | ページにする / 作成済みのページを更新 |
+| Design guidelines | Your brand's logo, color shares, fonts, imagery style and tone, applied to new pages, form appearance and plans | 设计规范 | デザインガイドライン |
+| Image (Library) / Replace everywhere | The Library view of every image asset / swap one image in every draft at once | 图片（资产库）/ 整体替换 | 画像（ライブラリ）/ まとめて置き換え |
+| AI image / Image generation | Generate images with AI in the editor or image picker / the model connection setting that enables it | AI 生图 / 图像生成 | AI 画像生成 / 画像生成 |
+| SEO & sharing / AI check / Page audit | Landing page publish tabs: search results and share card / issues from both search engines and AI search / where the page sends requests and how heavy it is | SEO 与分享 / AI 体检 / 页面体检 | SEO とシェア / AI チェック / ページ診断 |
+| Code tags / Off on this page | GTM or custom code on a folder or page, inherited down the folder tree / turn off one inherited tag for a single page | 代码标签 / 本页停用 | コードタグ / このページでオフ |
+| Font library | Fonts uploaded to the workspace, usable in pages and design guidelines | 字体库 | フォントライブラリ |
+| Import an existing page | Turn HTML, a ZIP or a URL into an editable landing page | 导入已有网页 | 既存のページをインポート |
+| Profile (Ptengine profile) / Needs reconnecting | A tracked site imported from Ptengine as an asset / the state when its connection credentials stop working | 档案（Ptengine 档案）/ 需要重新连接 | プロファイル（Ptengine プロファイル）/ 再接続が必要 |
 
 ## Team and account
 

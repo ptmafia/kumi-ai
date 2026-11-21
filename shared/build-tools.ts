@@ -3,6 +3,10 @@
 // 服务端按这张表告诉模型这是哪种搭建的工具、该怎么做（server/engine/tool-unavailable.ts），界面的步骤行也按它写人话。
 // 每种搭建比日常问答多出来的工具都要登记在这里（tests/build-tool-unavailable.test.ts 逐种核对）。
 import type { SessionBuildKind } from "./types";
+import { OFFICIAL_MODULES } from "./modules/registry.ts";
+
+/** Kumi 自带模块的搭建（按注册表，shared/modules/registry.ts） */
+const MODULE_BUILDS: readonly SessionBuildKind[] = OFFICIAL_MODULES.map((m) => m.buildKind);
 
 const ONTOLOGY_ONLY = [
   // 本体构建（server/ontology/builder-tools.ts）
@@ -53,13 +57,22 @@ export const BUILD_TOOL_KINDS: Readonly<Record<string, readonly SessionBuildKind
   // 应用（要执行服务）
   publish_app: ["app"],
   open_app_project: ["app"],
-  // 官方模块的 AI 编辑层（server/modules/tools.ts）：表单 / 落地页搭建里都有（module 参数只列工作空间开着的模块）
-  ...Object.fromEntries(["module_create", "module_read", "module_edit", "module_undo", "module_publish", "module_stats"].map((n) => [n, ["form", "landing_page"] as const])),
+  // 官方模块的 AI 编辑层（server/modules/tools.ts）：每个模块的搭建里都有（module 参数只列工作空间开着的模块）
+  ...Object.fromEntries(["module_create", "module_read", "module_edit", "module_undo", "module_publish", "module_stats"].map((n) => [n, MODULE_BUILDS])),
+  // 只在企划搭建里：按候选 hash 采用（设计 2026-11-19 §5.4-1）
+  module_adopt: ["plan"],
+  // 只在企划搭建里：把企划做成落地页（服务端整页交接，Task 11）
+  module_handoff: ["plan"],
   // 只在落地页搭建里：读 Figma 设计稿、存成组件
   figma_read: ["landing_page"],
   lp_component_save: ["landing_page"],
+  // 只在落地页搭建里：读导入网页时的原页精简结构（server/landing-pages/import.ts）
+  import_page: ["landing_page"],
+  // 只在企划搭建里：联网调研（server/engine/web-tools.ts）
+  web_search: ["plan"],
+  web_fetch: ["plan"],
   // 退出搭建：哪种搭建里都有
-  end_build: ["ontology", "integration", "app", "mcp", "skill", "agent", "form", "landing_page"],
+  end_build: ["ontology", "integration", "app", "mcp", "skill", "agent", ...MODULE_BUILDS],
 };
 
 /** 这个工具属于哪些搭建；不是搭建工具时返回空数组 */

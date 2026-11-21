@@ -2,18 +2,18 @@
 //   - 结束了且早于 RETENTION_DAYS（默认 90 天）的运行：删它的 events、spans、run_commands、idempotency；runs 行保留作历史统计；
 //   - 过期的登录会话、OAuth state、应用令牌、过期 30 天以上的邀请；
 //   - 回收站里超过 30 天的资产彻底删除（走各类型的清理钩子；在跑的会话跳过，下次再试）；
-//   - 文件正文（DATA_DIR/artifacts/<空间>/<sha>）没有任何资产引用（当前、历史版本、回收站都算）且超过 7 天的删除；
+//   - 对象存储里的内容（server/blobs/store.ts：文件正文、应用包）没有任何引用（当前、历史版本、回收站都算）且超过 7 天的删除；
 //   - 首页附件（还没有会话时上传的）超过 24 小时没认领的删除；
 //   - 本体对象：软删 30 天、到期的对象及其关系 / 扩展 / 历史 / 违反（server/ontology/retention.ts）；
 //   - 审计日志不删。
 // 按批次删（每批 500 个运行），游标记在 system_meta，下次从上次停下的地方继续，不会每次重扫全表。
 // 多个对象同时跑也安全（删除幂等）；默认每 6 小时一次（带抖动），由 server/index.ts 在就绪后启动。
-import { readdir, stat, unlink } from "node:fs/promises";
-import { join } from "node:path";
-import { In, IsNull, LessThan, MoreThan } from "typeorm";
+import { In, IsNull, LessThan, Like, MoreThan, Not } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { AppTokens, AssetApps, AssetFiles, AssetTemplates, Assets, AssetVersions, AuthSessions, EmailVerifications, Events, Idempotency, Invites, ModuleMedia, OAuthStates, OntoSyncRuns, RunCommands, Runs, Spans, SystemMeta } from "../db/entities.ts";
-import { dataDir, now, type Context } from "../store";
+import { Actions, AssetDesignSpecs, AssetOntologies, Messages, OntoVersions, SessionCommits, AppTokens, AssetApps, AssetFiles, AssetMcps, AssetPages, AssetSkills, AssetTemplates, Assets, AssetVersions, EvalResults, AuthSessions, EmailVerifications, Events, Forms, FormVersions, Idempotency, Invites, LandingPages, LandingPageVersions, LpComponents, ModuleMedia, ModuleRevisions, OAuthStates, PlanCandidates, Plans, OntoSyncRuns, RunCommands, Runs, SessionUploads, Spans, SystemMeta } from "../db/entities.ts";
+import { now, type Context } from "../store";
+import { blobMtime, deleteBlob, deleteBlobKey, listBlobs } from "../blobs/store.ts";
+import { PAYLOAD_PREFIX, payloadSha } from "../blobs/payload.ts";
 import { expiredTrash, purgeAsset } from "../assets/repo";
 import { forgetBlob } from "../assets/blobs";
 import { pruneNotifications } from "../assets/notifications";
@@ -118,66 +118,75 @@ const BLOB_GRACE_MS = 7 * DAY;
 /**
  * 文件正文回收：内容寻址存储，资产删了（或更新出新版本后旧版本也删了）正文不会自动删。
  * 引用 = 本空间文件 / 应用 / 团队模板资产（含回收站里的）当前明细与全部历史版本里出现的 sha（应用的发布历史在明细里，每一版的构建产物与源码快照都算引用），
- * 以及官方模块登记在用的图片（module_media）。
- * 只删超过 7 天的：storeAssetBytes 先写正文、再登记资产，刚写入的可能还没有引用。商店快照（__store__）不在这里管。
+ * 以及官方模块登记在用的图片（module_media）、官方模块存在对象存储里的内容（草稿、版本、修订快照、组件代码）、
+ * 资产版本快照、HTML 资产正文、技能正文、MCP 工具清单、本体定义与发布版本，以及超阈值转存的载荷（评测结果、对话引擎的事件 / 会话提交 / 动作结果 / 旧消息，payloadColumns）。
+ * 只删最后写入超过 7 天的：先写对象存储、再登记引用，刚写入的可能还没有引用（多节点下也以数据库引用为准）。商店快照（__store__）不在这里管。
  */
 async function collectBlobs(): Promise<number> {
-  const root = join(dataDir, "artifacts");
-  let spaces: string[];
-  try {
-    spaces = (await readdir(root, { withFileTypes: true })).filter((d) => d.isDirectory() && !d.name.startsWith("__")).map((d) => d.name);
-  } catch {
-    return 0;
-  }
   let removed = 0;
   const cutoff = Date.now() - BLOB_GRACE_MS;
-  for (const ws of spaces) {
-    const dir = join(root, ws);
-    const old: string[] = [];
-    for (const name of await readdir(dir).catch(() => [] as string[])) {
-      const st = await stat(join(dir, name)).catch(() => null);
-      if (!st?.isFile()) continue;
-      // 写到一半中断留下的临时文件：超过一天就删
-      if (name.includes(".tmp-")) {
-        if (st.mtimeMs < Date.now() - DAY && (await unlink(join(dir, name)).then(() => true, () => false))) removed++;
-        continue;
-      }
-      if (/^[a-f0-9]{64}$/.test(name) && st.mtimeMs < cutoff) old.push(name);
+  // 先按工作空间收集「最后写入超过宽限期」的内容，再逐个空间对照数据库里的引用
+  const old = new Map<string, string[]>();
+  for await (const b of listBlobs()) {
+    if (b.workspaceId.startsWith("__")) continue;
+    // 写到一半中断留下的临时文件（fs 驱动）：超过一天就删
+    if (b.temp) {
+      if (b.mtimeMs < Date.now() - DAY && (await deleteBlobKey(b.key).then(() => true, () => false))) removed++;
+      continue;
     }
-    if (!old.length) continue;
-    const referenced = await referencedShas(ws);
-    for (const name of old) {
-      if (referenced.has(name)) continue;
-      // 删之前再看一次修改时间：扫描引用期间可能刚有人存了同样的内容（storeAssetBytes 会刷新修改时间）
-      const again = await stat(join(dir, name)).catch(() => null);
-      if (!again || again.mtimeMs >= cutoff) continue;
-      if (await unlink(join(dir, name)).then(() => true, () => false)) {
+    if (b.mtimeMs < cutoff) old.set(b.workspaceId, [...(old.get(b.workspaceId) ?? []), b.sha]);
+  }
+  // 超阈值转存的载荷引用（事件、评测结果等大表，没有按工作空间的索引）：全表按前缀筛一次，各空间共用
+  const payloads = old.size ? await payloadShas() : new Map<string, Set<string>>();
+  for (const [ws, shas] of old) {
+    const referenced = await referencedShas(ws, payloads);
+    for (const sha of shas) {
+      if (referenced.has(sha)) continue;
+      // 删之前再看一次最后写入时间：扫描引用期间可能刚有人存了同样的内容（putBlob 会刷新）
+      const again = await blobMtime(ws, sha).catch(() => null);
+      if (again === null || again >= cutoff) continue;
+      if (await deleteBlob(ws, sha).then(() => true, () => false)) {
         removed++;
         // 正文没了，持有记录一并删（server/assets/blobs.ts）；之后再存同样内容会重新登记
-        await forgetBlob(ws, name).catch(() => undefined);
+        await forgetBlob(ws, sha).catch(() => undefined);
       }
     }
   }
   return removed;
 }
 
-async function referencedShas(workspaceId: string): Promise<Set<string>> {
+async function referencedShas(workspaceId: string, payloads?: Map<string, Set<string>>): Promise<Set<string>> {
   const out = new Set<string>();
   const add = (text: string | null | undefined) => {
     for (const m of String(text ?? "").match(SHA) ?? []) out.add(m);
   };
-  const assets = await repo(Assets).find({ where: { workspaceId, kind: In(["file", "app", "template"]) }, select: { id: true, kind: true, locatorId: true } });
+  const assets = await repo(Assets).find({ where: { workspaceId, kind: In(["file", "app", "template", "page", "skill", "mcp", "design_spec"]) }, select: { id: true, kind: true, locatorId: true } });
   const locators = (kind: string) => assets.filter((a) => a.kind === kind && a.locatorId).map((a) => a.locatorId!);
-  // 历史版本：本空间全部资产的（文件可能后来变成了页面，旧版本里的 sha 仍然可以回滚、下载——资产终审 I4）
+  // 历史版本：本空间全部资产的（文件可能后来变成了页面，旧版本里的 sha 仍然可以回滚、下载——资产终审 I4）。
+  // 快照本身在对象存储里（snapshotSha），快照里出现的 sha 写入时记在 refs，不用逐份读快照
   for (let skip = 0; ; skip += 500) {
-    const versions = await repo(AssetVersions).find({ where: { workspaceId }, select: { id: true, snapshot: true }, order: { id: "ASC" }, skip, take: 500 });
-    for (const v of versions) add(v.snapshot);
+    const versions = await repo(AssetVersions).find({ where: { workspaceId }, select: { id: true, snapshotSha: true, refs: true }, order: { id: "ASC" }, skip, take: 500 });
+    for (const v of versions) {
+      add(v.snapshotSha);
+      add(v.refs);
+    }
     if (versions.length < 500) break;
   }
+  // HTML 资产正文、技能正文（config 里的 bodySha）、MCP 工具清单（config 里的 toolsSha）
+  const pages = locators("page");
+  for (let i = 0; i < pages.length; i += 500) for (const p of await repo(AssetPages).find({ where: { id: In(pages.slice(i, i + 500)) }, select: { id: true, contentSha: true } })) add(p.contentSha);
+  for (const [kind, entity] of [["skill", AssetSkills], ["mcp", AssetMcps]] as const) {
+    const ids = locators(kind);
+    for (let i = 0; i < ids.length; i += 500) for (const c of await repo(entity).find({ where: { id: In(ids.slice(i, i + 500)) }, select: { id: true, config: true } })) add(c.config);
+  }
+  for (const sha of (payloads ?? (await payloadShas(workspaceId))).get(workspaceId) ?? []) out.add(sha);
   const files = locators("file");
   for (let i = 0; i < files.length; i += 500) for (const f of await repo(AssetFiles).find({ where: { id: In(files.slice(i, i + 500)) }, select: { id: true, sha: true } })) add(f.sha);
   const apps = locators("app");
   for (let i = 0; i < apps.length; i += 500) for (const a of await repo(AssetApps).find({ where: { id: In(apps.slice(i, i + 500)) }, select: { id: true, data: true } })) add(a.data);
+  // 设计规范：品牌手册解析时抽出的文字（data.source.textSha，重新解析要用）
+  const specs = locators("design_spec");
+  for (let i = 0; i < specs.length; i += 500) for (const d of await repo(AssetDesignSpecs).find({ where: { id: In(specs.slice(i, i + 500)) }, select: { id: true, data: true } })) add(d.data);
   const templates = locators("template");
   for (let i = 0; i < templates.length; i += 500) for (const t of await repo(AssetTemplates).find({ where: { id: In(templates.slice(i, i + 500)) }, select: { id: true, sourceSha: true } })) add(t.sourceSha);
   // 官方模块的图片（落地页 / 表单，module_media）：页面还登记着就是在用；彻底删除资产时登记随之删掉，正文按上面的规则回收
@@ -186,8 +195,99 @@ async function referencedShas(workspaceId: string): Promise<Set<string>> {
     for (const m of media) out.add(m.sha256);
     if (media.length < 1000) break;
   }
+  // 官方模块存在对象存储里的内容（落地页草稿 / 版本源与成品、表单草稿 / 版本定义、修订快照、组件代码）：库里还登记着 sha 就是在用
+  for (const [entity, cols, pk] of moduleContentShas()) {
+    for (let skip = 0; ; skip += 1000) {
+      const rows = (await repo(entity as never).find({ where: { workspaceId }, select: Object.fromEntries([...cols, ...pk].map((c) => [c, true])) as never, order: Object.fromEntries(pk.map((c) => [c, "ASC"])) as never, skip, take: 1000 })) as Record<string, unknown>[];
+      for (const r of rows) for (const c of cols) if (typeof r[c] === "string" && r[c]) out.add(r[c] as string);
+      if (rows.length < 1000) break;
+    }
+  }
+  // 落地页版本发布时子集化的字体（landing_page_versions.fonts，迁移 1758000081800）：清单里的子集与回退的整字体
+  for (let skip = 0; ; skip += 1000) {
+    const rows = await repo(LandingPageVersions).find({ where: { workspaceId, fonts: Not(IsNull()) }, select: { pageId: true, version: true, fonts: true }, order: { pageId: "ASC", version: "ASC" }, skip, take: 1000 });
+    for (const r of rows) add(r.fonts);
+    if (rows.length < 1000) break;
+  }
+  // 落地页 settings 里指向对象存储的小指针：AI 体检结果（aiCheck.seo / geo.sha）、页面体检缓存（auditCache.sha）、待兑付的开场指令（plan.kickoffSha、import.kickoffSha）、导入的原页结构（import.structureSha）
+  for (let skip = 0; ; skip += 1000) {
+    const rows = await repo(LandingPages).find({ where: { workspaceId }, select: { id: true, settings: true }, order: { id: "ASC" }, skip, take: 1000 });
+    for (const r of rows) {
+      try {
+        const st = JSON.parse(r.settings || "{}") as { aiCheck?: Record<string, { sha?: unknown }>; auditCache?: { sha?: unknown }; plan?: { kickoffSha?: unknown; copySha?: unknown; prevCopySha?: unknown; pendingCopySha?: unknown }; import?: { structureSha?: unknown; kickoffSha?: unknown } };
+        for (const ref of Object.values(st.aiCheck ?? {})) if (typeof ref?.sha === "string") out.add(ref.sha);
+        if (typeof st.auditCache?.sha === "string") out.add(st.auditCache.sha);
+        // 从企划做成的页面还没兑付的开场指令（server/plans/handoff.ts）
+        for (const v of [st.plan?.kickoffSha, st.plan?.copySha, st.plan?.prevCopySha, st.plan?.pendingCopySha]) if (typeof v === "string") out.add(v);
+        // 导入网页建的页（server/landing-pages/import.ts）：原页精简结构（import_page 读）、还没兑付的开场指令
+        for (const v of [st.import?.structureSha, st.import?.kickoffSha]) if (typeof v === "string") out.add(v);
+      } catch {
+        /* 坏数据当没有 */
+      }
+    }
+    if (rows.length < 1000) break;
+  }
+  // 文件夹上的代码标签（server/landing-pages/code.ts）：整份列表在对象存储里，文件夹 summary.code.sha 指着（回收站里的文件夹也算）
+  const { folderCodeSha } = await import("../landing-pages/code.ts");
+  for (const r of await repo(Assets).find({ where: { workspaceId, kind: "folder", summary: Like('%"code":%') }, select: { id: true, summary: true } })) {
+    const sha = folderCodeSha(r.summary);
+    if (sha) out.add(sha);
+  }
   // 本体上传导入：等所有者同意、导入中、中断待续传的，文件转存在这里（server/ontology/import.ts），还要用
   for (const r of await repo(OntoSyncRuns).find({ where: { workspaceId, status: In(LIVE_IMPORT_STATUSES) }, select: { id: true, source: true, counts: true } })) if (r.source.startsWith("import:")) add(r.counts);
+  return out;
+}
+
+/**
+ * 官方模块与本体各表里指向对象存储的 sha 列（迁移 1758000080700、1758000080900）与主键（分页排序用）。
+ * 写成函数：实体是 entities.ts 里 initDb() 时才赋值的 `export let`，模块顶层就取会拿到 undefined
+ *（本模块会被 ontology/import.ts 等在 initDb 之前静态 import）。
+ */
+const moduleContentShas = (): [unknown, string[], string[]][] => [
+  [LandingPages, ["draftSha"], ["id"]],
+  [LandingPageVersions, ["sourceSha", "compiledSha", "settingsSha", "icon32Sha", "icon180Sha"], ["pageId", "version"]],
+  [ModuleRevisions, ["snapshotSha"], ["assetId", "rev"]],
+  [Forms, ["draftSha"], ["id"]],
+  [FormVersions, ["defSha"], ["formId", "version"]],
+  [LpComponents, ["htmlSha", "cssSha", "jsSha"], ["id"]],
+  // 本体草稿 / 已发布定义、发布版本的定义（迁移 1758000080900）
+  [AssetOntologies, ["draftSha", "publishedSha"], ["id"]],
+  [OntoVersions, ["definitionSha"], ["id"]],
+  // 会话附件与首页附件的字节（迁移 1758000081100，server/engine/uploads.ts）
+  [SessionUploads, ["sha"], ["id"]],
+  // 企划草稿与待采用候选（迁移 1758000081500，server/plans/service.ts）
+  [Plans, ["draftSha"], ["id"]],
+  [PlanCandidates, ["contentSha"], ["planId", "act"]],
+];
+
+/** 单条超过阈值、正文转存进对象存储的载荷列（server/blobs/payload.ts）：库里那一格是 {"$blob":"<sha>",…} */
+const payloadColumns = (): [unknown, string][] => [
+  [EvalResults, "data"],
+  [Events, "data"],
+  [SessionCommits, "writes"],
+  [Actions, "result"],
+  [Messages, "content"],
+  [Messages, "data"],
+];
+
+/** 载荷引用里的 sha，按工作空间分组（ws 给了就只查这个空间） */
+async function payloadShas(workspaceId?: string): Promise<Map<string, Set<string>>> {
+  const out = new Map<string, Set<string>>();
+  for (const [entity, col] of payloadColumns()) {
+    const qb = repo(entity as never)
+      .createQueryBuilder("t")
+      .select('"t"."workspaceId"', "ws")
+      .addSelect(`"t"."${col}"`, "v")
+      // 只比开头几个字（pg 对压缩存放的长文本只解开开头一段，不用整条解压），引用一定以这个前缀开头
+      .where(`SUBSTR("t"."${col}", 1, ${PAYLOAD_PREFIX.length}) = :p`, { p: PAYLOAD_PREFIX });
+    if (workspaceId) qb.andWhere('"t"."workspaceId" = :ws', { ws: workspaceId });
+    for (const r of (await qb.getRawMany()) as { ws: string; v: string }[]) {
+      const sha = payloadSha(r.v);
+      if (!sha) continue;
+      if (!out.has(r.ws)) out.set(r.ws, new Set());
+      out.get(r.ws)!.add(sha);
+    }
+  }
   return out;
 }
 
@@ -199,8 +299,9 @@ const LIVE_IMPORT_STATUSES = ["pending_consent", "running", "failed"];
  */
 export async function releaseBlob(workspaceId: string, sha: string): Promise<boolean> {
   if (!/^[a-f0-9]{64}$/.test(sha)) return false;
-  if ((await referencedShas(workspaceId)).has(sha)) return false;
-  return unlink(join(dataDir, "artifacts", workspaceId, sha)).then(
+  // 用户请求路径上：不做载荷引用的全表扫描（传空表）。要放掉的是导入转存的上传文件，和引擎载荷（JSON 正文）按内容寻址不会是同一份
+  if ((await referencedShas(workspaceId, new Map())).has(sha)) return false;
+  return deleteBlob(workspaceId, sha).then(
     () => true,
     () => false,
   );

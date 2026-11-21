@@ -20,6 +20,7 @@
 //
 // 提交日志的写入显式走 getDataSource().manager，不经 ALS 并进调用方所在的外层事务：外层回滚不能带走已经 apply 进内存的提交。
 // pg 上它是独立连接、独立提交；sqlite 只有一个连接，在事务体里发出的语句必然在那个事务里（做不到独立），这一点只在 pg 上成立。
+import { inflateRows, offloadPayload } from "../../blobs/payload.ts";
 import {
   MemoryStorage,
   type ConversationId,
@@ -179,11 +180,16 @@ export class DurableDbStorage implements Storage {
 
   /** 私有内存态：按 seq 整段回放 */
   private async replayPrivate(): Promise<void> {
-    const rows = await repo(SessionCommits).find({
-      where: { sessionId: this.address.sessionId, workspaceId: this.address.workspaceId },
-      select: { seq: true, writes: true },
-      order: { seq: "ASC" },
-    });
+    // 超过 64 KB 转存进对象存储的提交按引用取回原文（server/blobs/payload.ts）
+    const rows = await inflateRows(
+      this.address.workspaceId,
+      await repo(SessionCommits).find({
+        where: { sessionId: this.address.sessionId, workspaceId: this.address.workspaceId },
+        select: { seq: true, writes: true },
+        order: { seq: "ASC" },
+      }),
+      "writes",
+    );
     for (const row of rows) {
       const seq = Number(row.seq);
       let writes: StorageWrite[];
@@ -238,11 +244,13 @@ export class DurableDbStorage implements Storage {
   private async insertCommit(writes: readonly StorageWrite[], onAttempt: (a: { seq: number; json: string }) => void): Promise<Seq> {
     const prepared = this.memory.prepareCommit(writes);
     const ts = clockNow();
+    const json = JSON.stringify(prepared.writes);
     const row = {
       sessionId: this.address.sessionId,
       seq: prepared.seq,
       workspaceId: this.address.workspaceId,
-      writes: JSON.stringify(prepared.writes),
+      // 单条提交超过 64 KB：内容先存进对象存储、库里这一格是引用（读的地方还原）；结果不明时按库里的原样（引用）核对
+      writes: await offloadPayload(this.address.workspaceId, json),
       timestamp: ts,
     };
     onAttempt({ seq: Number(prepared.seq), json: row.writes });
@@ -255,7 +263,7 @@ export class DurableDbStorage implements Storage {
     }
     const seq = prepared.apply();
     this.lastSeq = seq;
-    this.shared?.noteCommitted(seq, row.writes);
+    this.shared?.noteCommitted(seq, row.writes, json.length);
     return seq;
   }
 
@@ -268,13 +276,17 @@ export class DurableDbStorage implements Storage {
       this.lastSeq = st.lastSeq;
       return;
     }
-    const rows = await commitManager()
-      .getRepository(SessionCommits)
-      .find({
-        where: { sessionId: this.address.sessionId, workspaceId: this.address.workspaceId, seq: MoreThan(this.lastSeq) },
-        select: { seq: true, writes: true },
-        order: { seq: "ASC" },
-      });
+    const rows = await inflateRows(
+      this.address.workspaceId,
+      await commitManager()
+        .getRepository(SessionCommits)
+        .find({
+          where: { sessionId: this.address.sessionId, workspaceId: this.address.workspaceId, seq: MoreThan(this.lastSeq) },
+          select: { seq: true, writes: true },
+          order: { seq: "ASC" },
+        }),
+      "writes",
+    );
     for (const row of rows) {
       replayCommit(this.memory, JSON.parse(row.writes) as StorageWrite[], Number(row.seq));
       this.lastSeq = Number(row.seq);

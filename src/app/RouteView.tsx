@@ -1,3 +1,4 @@
+import { ImageLibraryPage } from "@/features/images/ImageLibraryPage";
 import { lazy, Suspense, type ComponentType } from "react";
 import type { Bootstrap } from "../../shared/types";
 import { HomePage } from "@/features/home/HomePage";
@@ -49,6 +50,9 @@ const LandingPageEditorPage = page(() => import("@/features/landing-pages/editor
 const LandingPagesListPage = page(() => import("@/features/landing-pages/LandingPagesListPage"), "LandingPagesListPage");
 const LandingPageNewPage = page(() => import("@/features/landing-pages/LandingPageNewPage"), "LandingPageNewPage");
 const LandingPageOutside = page(() => import("@/features/landing-pages/LandingPageOutside"), "LandingPageOutside");
+const PlansListPage = page(() => import("@/features/plans/PlansListPage"), "PlansListPage");
+const PlanNewPage = page(() => import("@/features/plans/PlanNewPage"), "PlanNewPage");
+const PlanEditorPage = page(() => import("@/features/plans/editor/PlanEditorPage"), "PlanEditorPage");
 import type { Route } from "./routes";
 import { canEdit } from "./permissions";
 import { AskKumiCreateRedirect } from "./AskKumiCreateRedirect";
@@ -103,6 +107,8 @@ function RouteSwitch({
       return <ConnectionsPage key={`${ws}/${route.q ?? ""}`} tab={route.tab} id={route.id} q={route.q} back={route.back} data={data} refresh={refresh} />;
     case "assets":
       return <AssetsPage key={`${route.folderId ?? "root"}:${route.q ?? ""}`} data={data} folderId={route.folderId} initialQuery={route.q} refresh={refresh} />;
+    case "images":
+      return <ImageLibraryPage key={`${ws}:${route.trash ? "trash" : "all"}`} data={data} trash={!!route.trash} openId={route.id} />;
     case "asset":
       return <AssetDetailPage key={route.assetId} assetId={route.assetId} data={data} refresh={refresh} />;
     case "settings":
@@ -148,12 +154,19 @@ function RouteSwitch({
       return <FormEditorPage key={`${ws}/${route.id}`} id={route.id} tab={route.tab} section={route.section} data={data} refresh={refresh} />;
     case "landingPageEdit":
       // 编辑器与预览；发布与数据是另一组页面（顶栏「发布 | 数据」）
-      if (route.tab === "publish" || route.tab === "data") return <LandingPageOutside key={`${ws}/${route.id}`} id={route.id} tab={route.tab} data={data} />;
+      if (route.tab === "publish" || route.tab === "data") return <LandingPageOutside key={`${ws}/${route.id}`} id={route.id} tab={route.tab} section={route.section} data={data} />;
       return <LandingPageEditorPage key={`${ws}/${route.id}`} id={route.id} tab={route.tab} data={data} refresh={refresh} />;
     case "landingPages":
       return <LandingPagesListPage key={ws} data={data} />;
     case "landingPageNew":
-      return <LandingPageNewPage key={ws} data={data} />;
+      return <LandingPageNewPage key={ws} data={data} spec={route.spec} way={route.way} importId={route.import} />;
+    // 企划（第三个官方模块）：列表、新建、编辑器（三幕）
+    case "plans":
+      return <PlansListPage key={ws} data={data} />;
+    case "planNew":
+      return <PlanNewPage key={ws} data={data} />;
+    case "planEdit":
+      return <PlanEditorPage key={`${ws}/${route.id}`} id={route.id} step={route.step} data={data} refresh={refresh} />;
     case "link":
       return <LinkLandingPage key={route.token} token={route.token} data={data} refresh={refresh} />;
   }

@@ -9,6 +9,7 @@
  *   浏览器端用 Web Crypto 异步计算；非安全上下文里没有 crypto.subtle，就退回显示内部名。
  */
 import { plainHumanText } from "../../../shared/human-text.ts";
+import { moduleById, moduleOf } from "../../../shared/modules/registry.ts";
 import { integrationToolName, type IntegrationConfig, type Resource } from "../../../shared/types";
 import { skillTitle } from "../../../shared/skill-title.ts";
 import type { StepKind } from "./types";
@@ -35,6 +36,14 @@ export type ToolInfo = { kind: StepKind; kindLabel: string; name: string; integr
 export type Labeler = (toolName: string, args: Record<string, unknown>) => ToolInfo;
 
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : "");
+/** 网址的主机名（步骤名只写站点，不写整串地址）；不是网址时空 */
+const hostOf = (v: unknown) => {
+  try {
+    return new URL(str(v)).hostname.replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+};
 /** 模型写的标题（提问卡、卡片）：步骤名里只要纯文字（shared/human-text.ts，「**上周** 渠道花费」→「上周 渠道花费」） */
 const plain = (v: unknown) => plainHumanText(str(v)).replace(/\s+/g, " ");
 
@@ -52,10 +61,14 @@ const START_BUILD_NAME: Record<string, () => string> = {
   agent: () => t("开始新建 Agent"),
   form: () => t("开始做表单"),
   landing_page: () => t("开始做落地页"),
+  plan: () => t("开始做企划"),
 };
 
 /** 官方模块步骤的类型：知道是哪个模块时写它的名字 */
-const moduleKind = (m?: unknown): string => (m === "form" ? t("表单") : m === "landing_page" ? t("落地页") : t("表单 / 落地页"));
+const moduleKind = (m?: unknown): string => {
+  const mod = typeof m === "string" ? moduleOf(m) : null;
+  return mod ? t(moduleById(mod).name) : t("表单 / 落地页");
+};
 
 const skillFileStep = (title: string): ToolInfo => ({ kind: "skill", kindLabel: t("kind::技能"), name: title ? t("查看「{name}」的参考说明", { name: title }) : t("查看技能的参考说明") });
 
@@ -104,9 +117,15 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   module_undo: () => ({ kind: "tool", kindLabel: moduleKind(), name: t("撤回上一笔修改") }),
   module_publish: (a) => ({ kind: "tool", kindLabel: moduleKind(), name: a.action === "pause" ? t("module::暂停") : a.action === "resume" ? t("module::恢复") : t("module::发布") }),
   module_stats: () => ({ kind: "tool", kindLabel: moduleKind(), name: t("查看数据") }),
+  module_adopt: () => ({ kind: "tool", kindLabel: moduleKind("plan"), name: t("采用候选") }),
+  module_handoff: (a) => ({ kind: "tool", kindLabel: moduleKind("plan"), name: a.mode === "update" ? t("更新已做的那页") : t("做成页面") }),
   // 落地页搭建：读 Figma 设计稿、把片段存成组件
   figma_read: () => ({ kind: "tool", kindLabel: moduleKind("landing_page"), name: t("读取 Figma 设计稿") }),
+  import_page: (a) => ({ kind: "tool", kindLabel: moduleKind("landing_page"), name: typeof a.section === "number" ? t("对照原页第 {n} 个区块", { n: a.section + 1 }) : t("读取导入的原页") }),
   lp_component_save: (a) => ({ kind: "tool", kindLabel: moduleKind("landing_page"), name: str(a.name) ? t("保存组件「{name}」", { name: str(a.name) }) : t("保存组件") }),
+  // 企划搭建：联网调研（server/engine/web-tools.ts）；不写搜索服务的名字
+  web_search: (a) => ({ kind: "tool", kindLabel: "", name: str(a.query) ? t("联网搜索：{query}", { query: str(a.query) }) : t("联网搜索") }),
+  web_fetch: (a) => ({ kind: "tool", kindLabel: "", name: hostOf(a.url) ? t("读取网页：{host}", { host: hostOf(a.url) }) : t("读取网页") }),
   // 搭建模式（server/engine/build-modes.ts）
   // 与「+」菜单、页面按钮同一组说法（UX 审查 #6）：开始新建本体 / 开始接入数据…，不写「进入搭建模式」
   start_build: (a) => ({ kind: "tool", kindLabel: "", name: (START_BUILD_NAME[str(a.kind)] ?? (() => t("开始搭建")))() }),
@@ -123,6 +142,7 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   today_brief: () => ({ kind: "tool", kindLabel: "", name: t("看今天的提醒") }),
   // Kumi 查自己的帮助中心（server/engine/read-help.ts）
   read_help: () => ({ kind: "tool", kindLabel: "", name: t("查帮助中心") }),
+  ptengine_query: () => ({ kind: "tool", kindLabel: "", name: t("查 Ptengine") }),
   // 会话里 @ 的资产：结果回来后 model.ts 再按结果换成「读取「名字」」「…：n 个结果」
   // 读取资产：@ 的内容，或（Agent 开着「读取工作空间资产」时）当前用户有权查看的任何资产
   read_reference: (a) => ({ kind: "reference", kindLabel: t("kind::资产"), name: referenceStepName("read_reference", a, undefined)! }),

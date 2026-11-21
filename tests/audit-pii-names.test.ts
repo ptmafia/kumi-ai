@@ -45,7 +45,10 @@ test("审计页的本体对象名：标题属性 / 主键是个人信息时打�
   const ontologyId = "onto_audit_pii";
   const def = { ...CORE, types: [...CORE.types, SUBSCRIBER, NAMED] };
   const t = Date.now();
-  await insertRow("asset_ontologies", { id: "aod_audit_pii", workspaceId, layer: "core", slug: "core", coreMarker: 1, draft: JSON.stringify(def), published: JSON.stringify(def), v: 1, draftHash: "h", publishedHash: "h", settings: "{}", publishedAt: t });
+  // 定义正文在对象存储里（迁移 1758000080900），表里是 sha
+  const { putBlob } = await import("../server/blobs/store.ts");
+  const ref = await putBlob(workspaceId, JSON.stringify(def));
+  await insertRow("asset_ontologies", { id: "aod_audit_pii", workspaceId, layer: "core", slug: "core", coreMarker: 1, draftSha: ref.sha, draftSize: ref.size, publishedSha: ref.sha, publishedSize: ref.size, v: 1, draftHash: "h", publishedHash: "h", settings: "{}", publishedAt: t });
   await insertRow("assets", {
     id: ontologyId, workspaceId, kind: "ontology", locatorId: "aod_audit_pii", parentId: null, name: "公共本体", description: "", ownerId: ctx.userId,
     visibility: "view", summary: JSON.stringify({ layer: "core" }), size: 0, hasSecret: false, version: 0, createdBy: ctx.userId, updatedBy: ctx.userId, createdAt: t, updatedAt: t, deletedAt: null,

@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="ja">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <meta name="lpx-format" content="4" />
+        <meta name="wf-block-scope" content="記事型（啓蒙訴求LP）専用ブロック・v4 版。報頭・本文・吹き出し・自己診断・対比の図版・文中リンク・末尾CTA。他のセクションも同じ語彙で組み、芯幅は max-w-[750px]。" />
+        <title>記事型 ブロック集（v4）</title>
+        <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+        <style type="text/tailwindcss" data-pt-id="theme">
+            @theme {
+                --color-ink-strong: oklch(13% 0.028 261.692);
+                --color-ink: oklch(21% 0.034 264.665);
+                --color-ink-soft: oklch(37.3% 0.034 259.733);
+                --color-muted: oklch(55.1% 0.027 264.364);
+                --color-muted-soft: oklch(70.7% 0.022 261.325);
+                --color-line: oklch(87.2% 0.01 258.338);
+                --color-line-soft: oklch(92.8% 0.006 264.531);
+                --color-surface: oklch(96.7% 0.003 264.542);
+                --color-surface-soft: oklch(98.5% 0.002 247.839);
+                --font-sans: -apple-system, BlinkMacSystemFont, 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', 'PingFang SC', 'Yu Gothic Medium', Meiryo, 'Noto Sans JP', sans-serif;
+            }
+        </style>
+    </head>
+    <body class="font-sans leading-[normal] antialiased">
+        <!-- ══ A. 記事ヘッダー（記事型は必ずここから始まる） ══
+     媒体名・広告表記・日付・署名。広告表記は法令上必須なので省略しない。
+     アイキャッチは v4 の図位（`data-pt-placeholder` を持つ画像要素）。src は空のまま、aspect-* は必須。 -->
+        <section data-pt-type="section" data-pt-name="Article: masthead" data-pt-description="媒体名・PR表記・刊載日・署名・見出し・リード・アイキャッチ。記事型の第一セクション。" class="relative w-full py-10 px-4 bg-white md:py-14 md:px-8.5">
+            <div data-pt-type="container" data-pt-name="Masthead content" class="flex flex-col w-full max-w-[750px] mx-auto gap-4">
+                <span data-pt-type="text" class="text-xs font-bold tracking-widest text-muted">〇〇マガジン</span>
+                <div data-pt-type="container" data-pt-name="Meta" class="flex flex-wrap items-center gap-3 pb-4 border-b border-line-soft text-[11px] text-muted">
+                    <span data-pt-type="text" class="inline-block px-2 py-1 border border-line rounded text-ink-soft">PR</span>
+                    <!-- 刊載日は「## Today」で渡される生成日を入れる。覚えている日付を書かない -->
+                    <span data-pt-type="text">（生成日）</span>
+                    <span data-pt-type="text">取材・文／〇〇</span>
+                </div>
+                <h1 data-pt-type="text" class="text-2xl font-bold leading-snug tracking-tight text-ink">見出しは「読むと何が分かるか」を約束する。商品名は出さない</h1>
+                <p data-pt-type="text" class="text-base leading-relaxed text-ink-soft">リード文。読者の状況を一人称で言い当て、この記事が何を解くのかを二〜三行で示す。</p>
+                <img
+                    data-pt-type="media"
+                    data-pt-placeholder
+                    data-pt-name="Article eyecatch slot"
+                    data-pt-image-prompt="主題：記事の入口になる情景。商品の説明ではなく読者の生活の側の画／画面：引きで、主体は中央。文字が入る余白を上下に残す"
+                    src=""
+                    alt="主題：記事の入口になる情景。商品の説明ではなく読者の生活の側の画／画面：引きで、主体は中央。文字が入る余白を上下に残す"
+                    class="w-full max-h-[92vw] aspect-3/2 rounded-md bg-surface object-cover"
+                />
+            </div>
+        </section>
+
+        <!-- ══ B. 悩みの提示（一人称の失敗談＋心の声＋自己診断） ══
+     読者に「これは自分の話だ」と思わせる入口。吹き出しは 1 頁に 1〜2 箇所まで。 -->
+        <section data-pt-type="section" data-pt-name="Article: worry" data-pt-description="一人称の体験談、心の声の吹き出し、YES/NO の自己診断。ここで商品を出さない。" class="relative w-full py-10 px-4 bg-surface-soft md:py-14 md:px-8.5">
+            <div data-pt-type="container" data-pt-name="Worry content" class="flex flex-col w-full max-w-[750px] mx-auto gap-4">
+                <p data-pt-type="text" class="text-sm leading-[1.9] text-ink-soft">本文段落。体験談は必ず一人称で、時系列で書く。ここで商品を出さない。</p>
+                <!-- 容器は二層まで（区块 › 容器 › 容器 › 叶子）：吹き出しは本文カラム直下の二層目、自己診断の行は文字の葉にして YES/NO を行内に置く -->
+                <p data-pt-type="text" data-pt-name="Bubble" class="px-5 py-4 border border-line rounded-3xl text-sm leading-[1.9] text-ink bg-white">心の声はこの形で。口に出していない言葉と、地の文の役割を分ける。</p>
+                <div data-pt-type="container" data-pt-name="Bubble tail" class="flex items-end gap-1 -mt-2.5 pl-7">
+                    <span data-pt-type="shape" class="size-3.5 border border-line rounded-full bg-white"></span>
+                    <span data-pt-type="shape" class="size-2 border border-line rounded-full bg-white"></span>
+                </div>
+                <span data-pt-type="text" class="-mt-2.5 text-[11px] text-muted">40代・〇〇さん</span>
+                <ul data-pt-type="container" data-pt-name="Self check" class="flex flex-col gap-2">
+                    <li data-pt-type="text" class="flex items-center justify-between gap-3 px-4 py-3 border border-line-soft rounded-md text-sm text-ink bg-white">当てはまる項目その一 <span class="text-[11px] font-bold text-muted">YES ／ NO</span></li>
+                    <li data-pt-type="text" class="flex items-center justify-between gap-3 px-4 py-3 border border-line-soft rounded-md text-sm text-ink bg-white">当てはまる項目その二 <span class="text-[11px] font-bold text-muted">YES ／ NO</span></li>
+                </ul>
+            </div>
+        </section>
+
+        <!-- ══ C. 意外な原因（記事型の心臓部） ══
+     「知らなかった」を作る。図版は枠（図位）ではなく、トークン色の箱と矢印で組む
+     —— 生成器は文字を描かないので、ラベルの要る図を図位に置いてはいけない。
+     図版には必ずキャプション、数字には出典。 -->
+        <section data-pt-type="section" data-pt-name="Article: cause" data-pt-description="意外な原因を言い切る見出し、根拠、対比の図版＋キャプション、出典。" class="relative w-full py-10 px-4 bg-white md:py-14 md:px-8.5">
+            <div data-pt-type="container" data-pt-name="Cause content" class="flex flex-col w-full max-w-[750px] mx-auto gap-4">
+                <h2 data-pt-type="text" class="text-xl font-bold leading-snug tracking-tight text-ink">意外な原因を一行で言い切る見出し</h2>
+                <p data-pt-type="text" class="text-sm leading-[1.9] text-ink-soft">根拠を伴って説明する。数字・出典があるならここに置く。</p>
+                <div data-pt-type="container" data-pt-name="Cause diagram" class="flex flex-wrap items-center justify-center gap-3 p-5 border border-line-soft rounded-xl bg-surface-soft">
+                    <p data-pt-type="text" data-pt-name="Before" class="flex items-center justify-center flex-auto min-h-24 px-4 border border-line rounded-lg text-sm text-ink-soft bg-white">これまで</p>
+                    <span data-pt-type="text" class="flex-none text-xl text-muted-soft">→</span>
+                    <p data-pt-type="text" data-pt-name="After" class="flex items-center justify-center flex-auto min-h-24 px-4 border-2 border-ink-soft rounded-lg text-sm font-bold text-ink bg-white">実は</p>
+                </div>
+                <p data-pt-type="text" class="text-[11px] leading-relaxed text-muted">図版には必ず説明文を付ける。記事は図だけ置いて済ませない。</p>
+                <p data-pt-type="text" class="text-[11px] leading-relaxed text-muted">※出典：〇〇（20XX）。記事型は根拠の出所を明示する。</p>
+            </div>
+        </section>
+
+        <!-- ══ D. 選ぶべき基準 ══
+     読者が選ぶときの「判断軸」を立てる。商品はその軸を満たす一例として紹介する。 -->
+        <section data-pt-type="section" data-pt-name="Article: criteria" data-pt-description="読者が選ぶときの判断基準。小見出しの連続。" class="relative w-full py-10 px-4 bg-surface-soft md:py-14 md:px-8.5">
+            <div data-pt-type="container" data-pt-name="Criteria content" class="flex flex-col w-full max-w-[750px] mx-auto gap-4">
+                <h2 data-pt-type="text" class="text-xl font-bold leading-snug tracking-tight text-ink">選ぶときに見るべき三つの基準</h2>
+                <h3 data-pt-type="text" class="text-base font-bold leading-snug text-ink">基準①</h3>
+                <p data-pt-type="text" class="text-sm leading-[1.9] text-ink-soft">説明。</p>
+                <h3 data-pt-type="text" class="text-base font-bold leading-snug text-ink">基準②</h3>
+                <p data-pt-type="text" class="text-sm leading-[1.9] text-ink-soft">説明。</p>
+            </div>
+        </section>
+
+        <!-- ══ E. 記事内の導線＝本文中のテキストリンク（これが既定） ══
+     ⚠ ファーストビューには絶対に置かない。
+     ⚠ 問いが立った地点ごとに置く。ただし毎回違う問いに答える（適合・証拠・価格の納得・失敗の回避・容易さ）。 -->
+        <section data-pt-type="section" data-pt-name="Article: inline link" data-pt-description="地の文の一部として置く文中リンク。記事型の既定の導線。" class="relative w-full py-10 px-4 bg-white md:py-14 md:px-8.5">
+            <div data-pt-type="container" data-pt-name="Inline link content" class="flex flex-col w-full max-w-[750px] mx-auto gap-4">
+                <p data-pt-type="text" class="text-sm leading-[1.9] text-ink-soft">ここまでの三つの基準に照らすと、実際の製品がどう作られているかが気になってくる。<a href="#" data-pt-track='{"eventName":"cta_click"}' class="font-bold underline text-ink">幅広・甲高の足で試した人が何と言っているか</a>を先に見ておくと、自分の足に当てはまるかどうかの判断がつきやすい。</p>
+            </div>
+        </section>
+
+        <!-- ══ F. 記事末尾の控えめな CTA ══
+     ⚠ ボタン形式は記事の締めの 1 回だけ。本文の途中で使うと記事が広告に見える。 -->
+        <section data-pt-type="section" data-pt-name="Article: closing CTA" data-pt-description="記事の締めにだけ置く箱＋ボタンの CTA。煽らない。" class="relative w-full py-10 px-4 bg-white md:py-14 md:px-8.5">
+            <div data-pt-type="container" data-pt-name="Closing content" class="flex flex-col w-full max-w-[750px] mx-auto gap-4">
+                <div data-pt-type="container" data-pt-name="CTA box" class="flex flex-col gap-3 p-5 border border-line-soft rounded-xl">
+                    <p data-pt-type="text" class="text-sm leading-[1.9] text-ink">本文の流れを止めない一行。煽らない。</p>
+                    <a data-pt-type="button" href="#" data-pt-track='{"eventName":"cta_click"}' class="inline-flex items-center justify-center py-3 px-6 rounded-xl text-sm font-bold no-underline text-white bg-ink">詳しく見る</a>
+                    <p data-pt-type="text" class="text-[11px] text-muted">押した先で何が起きるか</p>
+                </div>
+            </div>
+        </section>
+    </body>
+</html>

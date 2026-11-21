@@ -211,7 +211,7 @@ export type MemoryConfig = {
  *   - mcpServers：这个 Agent 绑定的 MCP 服务器资源列表；Task 7-10 阶段恒为空数组。
  */
 /** 确认卡上说明的代码（src/features/conversation/ApprovalCard.tsx 出文案） */
-export type ApprovalNotice = "team_memory" | "external_content" | { code: "skill_env"; vars: string[] };
+export type ApprovalNotice = "team_memory" | "external_content" | /** 读过外部内容后 web_fetch 要打开没出现过的网址（server/engine/web-tools.ts） */ "web_unlisted_url" | { code: "skill_env"; vars: string[] };
 
 export type ToolContext = {
   ctx: KumiContext;
@@ -341,6 +341,8 @@ export type ToolContext = {
   messageBlocks?: boolean;
   /** 这次运行里会带回外部内容的工具名（编译时登记：HTTP 自定义工具；mcp_ / int_ 开头与沙箱工具按名字认） */
   externalTools?: Set<string>;
+  /** 联网调研里这次运行出现过的网址（server/engine/web-tools.ts：web_search 结果、web_fetch 的页面与 links；读过外部内容后 web_fetch 只放行这些与用户消息里的） */
+  webUrls?: Set<string>;
   /** 当前 Agent 嵌套深度，根 Agent 为 0（Task 9 起真正被 call_agent 使用）。 */
   depth: number;
   /** 调用链上的 agentId 列表，根在前、当前 agent 在最后（Task 9 起真正被 call_agent
@@ -1007,7 +1009,7 @@ const readAttachmentParams = Type.Object({
 const searchReferencesParams = Type.Object({ query: Type.String({ description: "关键词，多个用空格分隔；留空列出范围里的内容" }) });
 const searchAssetsParams = Type.Object({
   query: Type.String({ description: "关键词，多个用空格分隔（名称、描述、正文里的词）；留空按更新时间列出" }),
-  kind: Type.Optional(Type.Union(WORKSPACE_KINDS.map((k) => Type.Literal(k)), { description: "只看一种类型：page 页面 / file 文件 / message 消息 / table 数据表 / app 应用 / ontology 本体 / conversation 对话 / folder 目录" })),
+  kind: Type.Optional(Type.Union(WORKSPACE_KINDS.map((k) => Type.Literal(k)), { description: "只看一种类型：page 页面 / file 文件 / message 消息 / table 数据表 / app 应用 / ontology 本体 / conversation 对话 / folder 目录 / design_spec 设计规范" })),
   cursor: Type.Optional(Type.String({ description: "翻页：上一次结果里的 nextCursor" })),
 });
 /** search_assets kind=app 的补充：用户装上的商店应用里名字包含任一关键词的（不是资产，id 是应用的 ref，只用来打开） */
@@ -2035,6 +2037,14 @@ export async function compileTools(
     const t = compileHelpTool(tc, { check, markReadOnly, markIdempotent, textResult });
     if (t) tools.push(t);
   }
+  // 只读查 Ptengine 档案的原始数据（server/integrations/ptengine/tool.ts）：Kumi 自己的对话、运行者看得到至少一个导入的档案才有
+  try {
+    const { compilePtengineTool } = await import("../integrations/ptengine/tool.ts");
+    const t = await compilePtengineTool(tc, { check, markReadOnly, markIdempotent, textResult });
+    if (t) tools.push(t);
+  } catch (e) {
+    console.warn(`[tools] Ptengine 查询工具编译失败，这次运行不带它：` + (e instanceof Error ? e.message : String(e)));
+  }
   // 应用构建（P1 N8）：能做应用、没绑定本体的 Agent，工作空间有已发布本体时多一个只读的 describe_ontology（全部已发布本体，按运行者的权限裁剪）
   if (!tc.ontology && !tc.ontologyEval && switchOn(memoryCfg as AgentConfig, "appCreator")) {
     try {
@@ -2596,7 +2606,10 @@ export async function compileTools(
     tc.approvalPolicy.set("test_integration", async (args) => {
       try {
         const a = (args ?? {}) as { id?: unknown; action?: unknown };
-        const r = await findIntegration(asUser(tc), String(a.id ?? ""));
+        // 当成来源的 MCP 连接 / Ptengine 档案：动作按它自己的定义判（档案的三个动作都是读）
+        const { mcpSourceById } = await import("../ontology/mcp-source.ts");
+        const src = await mcpSourceById(asUser(tc), String(a.id ?? "")).catch(() => null);
+        const r = src ?? (await findIntegration(asUser(tc), String(a.id ?? "")));
         const action = r.data.actions?.find((x) => x.name === a.action);
         return action ? (action.approval ?? action.effect === "write") : true;
       } catch {
@@ -2616,6 +2629,22 @@ export async function compileTools(
         await check(toolContext, context);
         await creatorOn(toolContext);
         const ctx = asUser(toolContext);
+        // 当成来源的 MCP 连接 / 导入的 Ptengine 档案（apply_platform_pack、list_sources 给的 integration.id）：不是集成资源，按来源同一条路试调（都是读动作）
+        const { mcpSourceById, sourceCaller } = await import("../ontology/mcp-source.ts");
+        const src = await mcpSourceById(ctx, params.id).catch(() => null);
+        if (src) {
+          if (!src.data.actions?.some((a) => a.name === params.action))
+            fail(404, "系统集成「{name}」没有动作「{action}」，现有动作：{list}", { name: src.name, action: params.action, list: src.data.actions.map((a) => a.name).join(", ") || "—" });
+          const caller = sourceCaller(ctx, src);
+          try {
+            const out = await caller.call(params.action, params.input && typeof params.input === "object" ? (params.input as Record<string, unknown>) : {}, { signal: context.abortSignal });
+            const text = typeof out.data === "string" ? out.data : JSON.stringify(out.data ?? null, null, 2);
+            const cut = out.truncated || text.length > INTEGRATION_SAMPLE_CHARS;
+            return textResult({ tested: true, integration: { id: src.id, name: src.name, slug: src.data.slug }, action: params.action, ok: out.ok, status: out.status, truncated: cut, sample: cut ? text.slice(0, INTEGRATION_SAMPLE_CHARS) : out.data });
+          } finally {
+            await caller.close();
+          }
+        }
         const r = await findIntegration(ctx, params.id);
         if (!r.data.actions?.some((a) => a.name === params.action))
           fail(404, "系统集成「{name}」没有动作「{action}」，现有动作：{list}", { name: r.name, action: params.action, list: r.data.actions.map((a) => a.name).join(", ") || "—" });

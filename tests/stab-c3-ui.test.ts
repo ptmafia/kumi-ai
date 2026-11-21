@@ -121,7 +121,13 @@ test("I3 ⌘K 资产结果：类型写在右侧；被截断时「查看全部 n 
   assert.deepEqual(parseHash("#/assets?folder=f1"), { name: "assets", folderId: "f1" });
   assert.equal(toHash({ name: "assets", folderId: "f1" }), "#/assets?folder=f1");
   assert.deepEqual(assetItems("", page, String), []);
-  assert.match(assetSearchPath(" 双11 "), new RegExp(`^/assets\\?q=%E5%8F%8C11&limit=${SEARCH_LIMITS.assets}&kind=folder%2Cpage%2Cfile%2Cmessage%2Ctable%2Cform%2Clanding_page$`));
+  assert.match(assetSearchPath(" 双11 "), new RegExp(`^/assets\\?q=%E5%8F%8C11&limit=${SEARCH_LIMITS.assets}&kind=folder%2Cpage%2Cfile%2Cmessage%2Ctable%2Cform%2Clanding_page%2Cplan%2Cdesign_spec%2Cptengine_profile$`));
+  // 企划、设计规范和落地页、表单一样搜得到：企划进企划编辑页，设计规范进资产详情
+  const specs = assetItems("春季", { items: [{ id: "plan_1", kind: "plan", name: "春季企划" }, { id: "design_spec_1", kind: "design_spec", name: "春季品牌规范" }] }, (k) => (k === "plan" ? "企划" : "设计规范"));
+  assert.deepEqual(specs.map((x) => [x.label, x.meta, x.route]), [
+    ["春季企划", "企划", { name: "planEdit", id: "plan_1" }],
+    ["春季品牌规范", "设计规范", { name: "asset", assetId: "design_spec_1" }],
+  ]);
 });
 
 test("M6 ⌘K 不叠在模态框上：开着「放弃未保存的更改?」这类确认框 / 对话框时不打开；弹出框、窄屏导航抽屉不拦", async () => {
@@ -195,4 +201,14 @@ test("M4 截断判断：line-clamp 与宽屏 truncate 同时写着时横向被�
   assert.equal(truncatedText(box(394, 388), { textOverflow: "ellipsis", overflowX: "hidden", webkitLineClamp: "2" }), true, "自动化列表的描述：宽屏是单行省略");
   assert.equal(truncatedText(box(100, 100, 20, 20), { textOverflow: "ellipsis", overflowX: "hidden", webkitLineClamp: "2" }), false);
   for (const sel of [".truncate", '[class*="line-clamp-"]', '[data-slot="select-value"]']) assert.ok(TRUNCATING.includes(sel), sel);
+});
+
+test("贴底跟随的滚动容器关掉滚动锚定：编辑器 AI 面板与会话页同一条（内容变高时锚定发出的 scroll 会让跟随停下，新出的确认卡停在可视区下面）", async () => {
+  const { readFileSync } = await import("node:fs");
+  for (const file of ["src/features/conversation/ConversationPage.tsx", "src/features/modules/AiPanel.tsx"]) {
+    const src = readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
+    assert.match(src, /useStickToBottom\(scrollEl\)/, file);
+    const el = /<div ref=\{setScrollEl\}[^>]*>/.exec(src)?.[0] ?? "";
+    assert.match(el, /\[overflow-anchor:none\]/, `${file}：${el}`);
+  }
 });

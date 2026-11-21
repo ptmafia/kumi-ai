@@ -1,5 +1,6 @@
-import { useId } from "react";
-import { Check, X } from "lucide-react";
+import { useId, useState } from "react";
+import { toast } from "sonner";
+import { Check, Palette, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { showsDescription, type Theme } from "../../../../shared/forms/form.ts";
 import { ACCENT_PRESETS, HEX_COLOR } from "../../../../shared/forms/themes.ts";
@@ -10,6 +11,9 @@ import { cn } from "@/lib/utils";
 import { updateForm } from "./ops";
 import { PropRow, SectionTitle, SwitchField } from "./fields";
 import type { FormEditor } from "./useFormEditor";
+import { getDesignSpec } from "@/features/design-spec/api";
+import { DesignSpecPicker, useDesignSpecOptions, type SpecChoice } from "@/features/design-spec/DesignSpecPicker";
+import { specToFormTheme } from "../../../../shared/design-spec/theme.ts";
 
 /**
  * 「外观」页（照 survey-form ThemePanel）：作用于整份表单。强调色（预设 + 自定义 #RRGGBB）、圆角、进度条 / 步数 / 说明 / 题号、
@@ -25,6 +29,7 @@ export function ThemePanel({ editor }: { editor: FormEditor }) {
   return (
     <div className="flex flex-col gap-4" data-theme-panel>
       <p className="m-0 text-caption text-ink-3">{t("外观作用于整份表单，预览当场跟着变。")}</p>
+      <DesignSpecRow editor={editor} />
       <div className="flex flex-col gap-2">
         <SectionTitle>{t("强调色")}</SectionTitle>
         <div role="radiogroup" aria-label={t("强调色")} className="flex flex-wrap gap-1.5">
@@ -122,6 +127,47 @@ function ColorField({ label, hint, value, disabled, onChange }: { label: string;
         </div>
       </PropRow>
       <p className={cn("m-0 text-micro", ok ? "text-ink-3" : "text-err-fg")}>{ok ? hint : t("请填 #RRGGBB 格式的颜色值")}</p>
+    </div>
+  );
+}
+
+/**
+ * 「用设计规范」（设计 2026-11-19 §4）：选一套（默认工作空间最近的一套），把它的 CTA 色设成强调色、背景 / 文字色、正文字体写进外观——
+ * 一步改动（⌘Z 撤回）。工作空间还没有能用的规范时不出现。
+ */
+function DesignSpecRow({ editor }: { editor: FormEditor }) {
+  const options = useDesignSpecOptions(!editor.readOnly);
+  const [choice, setChoice] = useState<SpecChoice>(null);
+  const [busy, setBusy] = useState(false);
+  const pickId = useId();
+  const specs = options.specs ?? [];
+  if (editor.readOnly || !specs.length) return null;
+  const use = async () => {
+    const id = choice && choice !== "none" ? choice : options.latestId && specs.some((s) => s.id === options.latestId) ? options.latestId : specs[0]!.id;
+    setBusy(true);
+    try {
+      const spec = await getDesignSpec(id);
+      const p = specToFormTheme(spec);
+      if (!Object.keys(p).length) return void toast.info(t("这套设计规范里没有能用在表单上的颜色或字体"));
+      editor.update((f) => updateForm(f, (d) => void Object.assign(d.theme, p)));
+      toast.success(t("已用「{name}」的颜色和字体，⌘Z 能撤回", { name: spec.name }));
+    } catch (e) {
+      toast.error(t("没能用设计规范：{error}", { error: (e as Error).message }));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex flex-col gap-2 rounded-md border border-border-soft p-2.5" data-form-design-spec>
+      <SectionTitle>{t("设计规范")}</SectionTitle>
+      <DesignSpecPicker id={pickId} className="w-full" value={choice} onChange={setChoice} specs={specs} latestId={options.latestId} />
+      <div className="flex items-start gap-2">
+        <p className="m-0 min-w-0 flex-1 text-micro text-ink-3">{t("强调色用规范里的 CTA 色，背景、文字色与正文字体一起换")}</p>
+        <Button size="sm" variant="secondary" onClick={() => void use()} disabled={busy} data-form-use-spec>
+          <Palette />
+          {t("用这套")}
+        </Button>
+      </div>
     </div>
   );
 }

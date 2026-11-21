@@ -461,7 +461,8 @@ test("规模：1 万个资产时，search_assets 与按意图提示单次都在�
     const loc = `paged_wb_${i}`;
     const w = words[i % words.length];
     rows.push({ id: aid, workspaceId: w2, kind: "page", locatorId: loc, parentId: i % 4 === 0 ? null : parent, name: `${w} ${i}`, description: i % 7 === 0 ? `关于${words[(i + 3) % words.length]}的说明 ${i}` : "", ownerId: i % 3 ? o2.userId : m2.userId, visibility: i % 3 === 0 ? "view" : "private", summary: "{}", size: 100, hasSecret: false, version: 0, createdBy: o2.userId, updatedBy: o2.userId, createdAt: t, updatedAt: t + 100 + i, deletedAt: null });
-    pages.push({ id: loc, content: `<h1>${w} ${i}</h1><p>${"正文内容，".repeat(40)}${i % 50 === 0 ? "预算 900 万" : ""}</p>`, agentId: "", sessionId: "" });
+    // 正文在对象存储里（迁移 1758000080800）；库里按词搜的是 searchText（正文转成的文字）
+    pages.push({ id: loc, contentSha: "", contentSize: 0, searchText: `${w} ${i}\n\n${"正文内容，".repeat(40)}${i % 50 === 0 ? "预算 900 万" : ""}`, agentId: "", sessionId: "" });
     paths.push({ ancestorId: aid, assetId: aid, depth: 0 });
     if (i % 4 !== 0) paths.push({ ancestorId: parent, assetId: aid, depth: 1 });
   }
@@ -472,6 +473,10 @@ test("规模：1 万个资产时，search_assets 与按意图提示单次都在�
   // 单次预算（sqlite 300ms / pg 1500ms）只在 PERF=1 时严格断言；平时放宽 10 倍（perfBudget）。每项跑 5 次取中位数。
   // 理由：满载机器上单次查询被调度拖慢几倍是常态（实测整条用例从 0.8 秒拖到 6 秒），绝对 300ms 只会误报；
   // 这条用例要抓的是规模退化——全表扫描正文、逐行查权限（N+1）在 1 万个资产时是秒级到十秒级，放宽 10 倍后的上限照样拦得住。
+  // 正文命中：「万」只出现在正文里（每 50 篇一篇写着「预算 900 万」），名字、说明里都没有
+  const bodyHit = (await wa.searchAssets(o2, { query: "万" })) as any;
+  const hits = (bodyHit.results ?? bodyHit) as { id: string; matched: string[] }[];
+  assert.ok(hits.length > 0 && hits.every((h) => h.matched.includes("正文")), "按正文搜得到（库里比对 searchText）");
   const budget = perfBudget(process.env.TEST_DB ? 1500 : 300);
   const timings: Record<string, number> = {};
   for (const [who, ctx] of [["owner", o2], ["member", m2]] as const) {

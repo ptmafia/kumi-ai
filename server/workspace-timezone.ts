@@ -38,6 +38,9 @@ export async function setStoredWorkspaceTimezone(workspaceId: string, tz: string
   if (!validTimeZone(tz)) return;
   const prev = await settingsOf(workspaceId);
   await repo(Workspaces).update({ id: workspaceId }, { settings: JSON.stringify({ ...prev, timezone: tz }) });
+  // 各节点按工作空间缓存的时区（落地页信标按天聚合用）：经跨节点失效通道清掉
+  const { invalidate } = await import("./cluster/invalidate.ts");
+  void invalidate("ws-tz", workspaceId);
 }
 
 /** 工作空间时区：公共本体的时区 → 工作空间记下的 → UTC */

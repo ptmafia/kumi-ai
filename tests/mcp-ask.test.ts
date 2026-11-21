@@ -149,7 +149,7 @@ test("运行里的确认：不支持 elicitation 的客户端 → needs_confirma
 });
 
 test("G0：ask_kumi 运行里的高风险确认（会改投放的自动化）：同一人的编辑者 API Key 批不了（允许、拒绝都不行）；本人登录在 Kumi 页面确认后接着跑完", async () => {
-  _resetMcpLimitsForTests();
+  await _resetMcpLimitsForTests();
   reply = (i) => (i.toolResults.length ? { text: "好了" } : { calls: [{ id: "ca3", name: "create_automation", args: { title: "周三调价", instruction: "按上周 ROAS 调整预算", schedule: { freq: "weekly", days: [3], time: "09:00" }, writes: true } }] });
   const r = await rawModern(base, tok.access_token, "tools/call", { name: "ask_kumi", arguments: { input: "每周三 9 点按 ROAS 调预算" } });
   const sc = r.json.result.structuredContent;
@@ -177,7 +177,7 @@ test("G0：ask_kumi 运行里的高风险确认（会改投放的自动化）：
 });
 
 test("G0：ask_kumi 只能接着外部客户端交给 Kumi 的会话；在 Kumi 里开的会话不行（否则运行里的确认不按外部来的处理）", async () => {
-  _resetMcpLimitsForTests();
+  await _resetMcpLimitsForTests();
   const kumi = (await app.request("/bootstrap")).body.assistant.agentId;
   const s = await app.request("/sessions", "POST", { agentId: kumi });
   assert.ok([200, 201].includes(s.status), s.text);
@@ -188,7 +188,7 @@ test("G0：ask_kumi 只能接着外部客户端交给 Kumi 的会话；在 Kumi 
 });
 
 test("G0：在 Kumi 里发起的运行，MCP 看不到、等不了、停不了，里面的确认也不能经客户端处理；经 MCP 通道的决定一律按外部来的判风险", async () => {
-  _resetMcpLimitsForTests();
+  await _resetMcpLimitsForTests();
   reply = (i) => (i.toolResults.length ? { text: "好了" } : { calls: [{ id: "ca4", name: "create_automation", args: { title: "周四复盘", instruction: "取上周花费写结论", schedule: { freq: "weekly", days: [4], time: "09:00" } } }] });
   const kumi = (await app.request("/bootstrap")).body.assistant.agentId;
   const s = await app.request("/sessions", "POST", { agentId: kumi });
@@ -242,7 +242,7 @@ test("运行里的提问：扁平表单走 form elicitation，回答后接着跑
 });
 
 test("上限：同时进行的运行、每小时运行数 → 工具错误（不是 429）", async () => {
-  _resetMcpLimitsForTests();
+  await _resetMcpLimitsForTests();
   reply = () => ({ text: "慢", delayMs: 3000 });
   const a = await rawModern(base, tok.access_token, "tools/call", { name: "ask_kumi", arguments: { input: "一", waitSeconds: 1 } });
   const b = await rawModern(base, tok.access_token, "tools/call", { name: "ask_kumi", arguments: { input: "二", waitSeconds: 1 } });

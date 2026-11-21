@@ -209,13 +209,15 @@ export async function appHistory(ctx: Context, appAssetId: string): Promise<{ ve
   const history = [...(app.data.history ?? [])].reverse();
   const ids = [...new Set(history.map((h) => h.publishedBy))];
   const names = new Map(ids.length ? (await repo(Users).find({ where: { id: In(ids) }, select: { id: true, name: true } })).map((u) => [u.id, u.name]) : []);
-  return history.map((h) => ({
+  // 构建产物还在不在：每版查一次对象存储（并发；历史一般只有几十版）
+  const restorable = await Promise.all(history.map((h) => storedBytesExist(ctx, h.bundleSha)));
+  return history.map((h, i) => ({
     version: h.version,
     publishedAt: h.publishedAt,
     publishedBy: h.publishedBy,
     publishedByName: names.get(h.publishedBy) ?? "",
     hasSource: !!h.sourceSha,
-    restorable: storedBytesExist(ctx, h.bundleSha),
+    restorable: restorable[i]!,
     ...(h.note ? { note: h.note } : {}),
     ...(h.changes ? { changes: h.changes } : {}),
     current: h.version === app.data.version,

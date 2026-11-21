@@ -4,10 +4,10 @@ description: Describe the product, the hook and the audience; Kumi proposes a st
 type: how-to
 audience: human
 assets: [app, ontology]
-capabilities: [P11]
+capabilities: [P11, P13, P14, P15, P16]
 philosophy: [say-it, you-decide, everything-is-an-asset, assets-as-context]
 roles: [owner, editor]
-verified: 2026-11-19@73241b6f
+verified: 2026-11-22@c198fe24
 ---
 
 By the end of this article you'll have a live landing page for your ads — say, a "CICA Repair Serum Singles' Day coupon page". Clicks from social and Meta ads land on it, the hero makes the ¥50-off-first-order offer clear, every button carries a tracking name, and a Kumi form on the page collects leads. From then on, daily opens, CTA clicks and form submissions are recorded under Data and in the ontology — so Today can tell you "this page's submit rate yesterday was 30% lower than last week".
@@ -17,7 +17,8 @@ Why not pick a template and fill in boxes? Because what you know is what you're 
 :::note[Before you start]
 - **Who can do this**: Owners and editors can create, edit and publish; everyone else can only view.
 - **You need**: Landing pages turned on for the workspace (the built-in modules under **Workspace settings → Kumi assistant**; on by default). Creating from a sentence and AI edits need a model Kumi can use. Rebuilding from Figma needs a Figma personal access token (read-only); Kumi walks you through connecting it in the conversation.
-- If the ontology holds context such as your brand, products or design guidelines, Kumi uses it for colors, fonts and selling points.
+- If the workspace has [design guidelines](/en/assets/design-specs/), new pages use the most recent set by default (colors, fonts, logo); if the ontology holds context such as your brand and products, Kumi uses it for selling points and tone.
+- To settle who it's for, what to say and why first, start with a [plan](/en/apps/what-are-plans/) — making a page from it builds the whole page from the wireframe.
 :::
 
 ## The fastest way: say it in a conversation
@@ -55,12 +56,13 @@ A typical exchange:
 Click **Open editor** (or go to **Workspace → Built into Kumi → Landing pages** and click a row).
 
 - **Canvas**: desktop (1920) and mobile (375) frames side by side; a change applies to both unless that style is split per device, and the editor tells you which one you're editing. Clicking an element shows a floating toolbar (text, style, animation, click action, settings, and under "⋯" move up/down, group, save to component library, duplicate, delete); you can edit text right on the canvas.
-- **Left panel**: **Layers** (block › container › element tree), **Components** (below), **Font**, **Code**.
+- **Left panel**: **Layers** (block › container › element tree), **Components** (below), **Font** (upload brand fonts, pick Google fonts, fix missing fonts — see [Add fonts](/en/apps/landing-page-fonts/)), **Code** (code tags inherited from folders, this page's code, page source — see [Add code tags](/en/apps/landing-page-code/)).
 - **Top bar**: undo / redo, **Insert** (heading, text, button, image, container, block, shape, component), desktop / mobile, **Page check**, preview, **Version** (**Save version**, preview any version, go back to one), data, **Publish…**. Changes save automatically.
 - **Inspector**: for the selected element — style, animation (entrance, emphasis, loop, hover), click action (link, a spot on the page, email, phone) and settings.
-- **Images**: upload, paste, or paste an image address (Kumi first saves it to this page's media library).
+- **Images**: select an image and click **Replace image**; the picker's first screen is upload and paste-an-address, with Library images below. Uploads are compressed and saved as image assets (see [Manage images](/en/assets/images/)). No suitable image? Click **AI image** to generate one (see [Generate images with AI](/en/assets/generate-images/)).
+- **Design guidelines**: a row at the top of the AI panel shows the guidelines this page uses; **Apply design guidelines…** writes their colors and fonts into the page, and if the guidelines change later you'll see **Apply latest** (see [Create design guidelines](/en/assets/design-specs/)).
 
-**Page check** covers three things: CTAs (where each button goes; mark them all on the canvas at once), forms, and tracking (tracking names decide how clicks are counted under Data; **Name tracking with AI** names them all at once). Issues that block publishing (placeholder images, missing images, unpublished forms, missing components and so on) appear in the top bar as a count such as "2 blocking publish".
+**Page check** covers three things: CTAs (where each button goes; mark them all on the canvas at once), forms, and tracking (tracking names decide how clicks are counted under Data; **Name tracking with AI** names them all at once). Issues that block publishing (placeholder images, missing images, unpublished forms, missing components and so on) appear in the top bar as a count such as "2 blocking publish". Imported pages also get a "Not restored on import" section, which doesn't block publishing.
 
 ## Let the AI edit in the editor
 
@@ -88,10 +90,17 @@ Click **Publish…** in the editor, or say "publish it" in the conversation — 
 
 The publish page has:
 
-- **Publish status**: which version is live, whether the draft differs, **Open page**, **Take offline**, **Publish a new version**.
+The top of the publish page shows publishing status (which version is live, whether the draft differs, **Open page**, **Take offline**, **Publish a new version**), with three tabs below:
+
+- **Address & versions** (the items below);
+- **SEO & sharing**: the title, description, keywords, favicon and share card for search results, plus the AI check and one-click fix — see [Set up landing page SEO and sharing](/en/apps/landing-page-seo/);
+- **Page audit**: where the page sends requests, which scripts it references, and how heavy it is.
+
+**Address & versions** has:
 - **Address**: one address for desktop and mobile. When app publishing is set up for the workspace the page goes to its own site; otherwise Kumi hosts it. **Change address** publishes to the new address and takes the old one offline.
 - **Pre-publish check**: the same checks as Page check in the editor.
 - **Versions**: recent versions; you can switch the live page to any of them.
+- **Plan information**: only on pages made from a plan — persona, product, channel, goal and core value proposition, with **Open plan** (see [Turn a plan into a landing page](/en/apps/plan-to-page/)).
 - **This page in the ontology**: after publishing, the page and its daily numbers go into the ontology; add a **Conversion goal** (for example "claim a trial = submit the form"). When the ontology already has ads pointing at this address, an **Ad landing page match** row appears.
 - **Other outputs**: **Download ZIP to self-host** (put it on your own server; opens, clicks and submissions are still recorded under Data) and **Copy the built page to assets** (a page asset you can @-mention in conversations and share). **Custom domain** and **Website data (later)** are marked as coming later.
 
@@ -103,9 +112,11 @@ Open the **Data** tab next to Publish, or ask "what's this landing page's submit
 
 Under **Workspace → Built into Kumi → Landing pages**, click **New landing page** to open **Make a landing page**:
 
-- **Start from a sentence**: describe the product, selling points and audience, then click **Propose structure**. You can attach product images or screenshots of old pages, and @-mention brands or products from the ontology.
+- **Start from a sentence**: describe the product, selling points and audience, then click **Propose structure**. You can attach product images or screenshots of old pages, and @-mention brands or products from the ontology. If the workspace has design guidelines, a **Design guidelines** row appears below (default **Most recent**, or **Don't use design guidelines**).
 - **Rebuild from Figma**: paste the **Design link** (in Figma, select the whole page's Frame and right-click "Copy link"; keep the mobile design on the same page if you have one), optionally add **Extra instructions**, then **Start rebuilding**. If Figma isn't connected yet, Kumi walks you through connecting it in the conversation and then carries on.
-- **Blank page**: go straight to the editor.
+- **Import an existing page**: upload HTML / a ZIP or enter a URL and turn it into an editable page — see [Import an existing page](/en/apps/import-page/).
+- **Blank page**: **Blank page** in the header goes straight to the editor.
+- **From a plan**: click **Make a page…** in a plan to build the whole page from its wireframe — see [Turn a plan into a landing page](/en/apps/plan-to-page/).
 
 ## FAQ
 
@@ -124,13 +135,24 @@ Only buttons and links with a tracking name are counted. Under **Page check → 
 A live page uses the component as it was when the page was published. Republish the pages that use it to update them.
 </details>
 
+<details><summary>Publishing shows an extra "Page title" row?</summary>
+
+The page title is the line shown in search results and browser tabs; you can't publish without it. The publish dialog has a suggested title prefilled (the draft's first heading or the page name) — just confirm, and change it later under **SEO & sharing**.
+</details>
+
+<details><summary>I want to replace the hero placeholder but have no image?</summary>
+
+Select the placeholder and click **AI image**; the description is prefilled from the slot and you can include the real product photo. Using it is one undoable change. The workspace needs a model connection that can generate images — see [Generate images with AI](/en/assets/generate-images/).
+</details>
+
 <details><summary>Rebuilding from Figma says Figma isn't connected?</summary>
 
 Follow the steps in the conversation to create a read-only personal access token in Figma, enter it in the connection Kumi gives you, then say "done" in the same conversation and Kumi continues.
 </details>
 
 ## Related articles
+- [What is a plan](/en/apps/what-are-plans/)
 - [Collect survey answers and leads with forms](/en/apps/forms/)
-- [What are assets](/en/assets/what-are-assets/)
+- [Set up landing page SEO and sharing](/en/apps/landing-page-seo/)
 - [Confirmation cards](/en/ask/confirm-cards/)
 - [Today](/en/today/today/)

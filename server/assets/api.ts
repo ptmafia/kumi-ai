@@ -100,7 +100,7 @@ export async function emptyTrash(ctx: Context, before: number): Promise<{ purged
 type Helpers = { send: (res: ServerResponse, body: unknown, status?: number) => void; json: (req: IncomingMessage, max: number) => Promise<unknown> };
 
 /** 回收站里可以恢复的类型；其余类型删除即彻底删除（有引用或外部副作用：发布的应用、Agent 的会话……） */
-export const TRASHABLE = new Set<AssetKind>(["folder", "page", "file", "message", "conversation", "ontology", "form", "landing_page", "lp_component"]);
+export const TRASHABLE = new Set<AssetKind>(["folder", "page", "file", "message", "conversation", "ontology", "form", "landing_page", "lp_component", "plan", "design_spec", "ptengine_profile"]);
 
 async function ownerNames(ids: string[]): Promise<Map<string, string>> {
   const uniq = [...new Set(ids.filter(Boolean))];
@@ -148,7 +148,7 @@ function item(a: AssetMeta & { permission: string }, names: Map<string, string>,
 }
 
 /** 一批资产 → 对外形状：所有者名字与链接暴露程度各一次批量查询 */
-async function present(ctx: Context, list: (AssetMeta & { permission: string })[]) {
+export async function present(ctx: Context, list: (AssetMeta & { permission: string })[]) {
   const [names, exposure, grants] = await Promise.all([ownerNames(list.map((a) => a.ownerId)), exposureOf(ctx.workspaceId, list), grantCounts(list)]);
   return list.map((a) => item(a, names, exposure, grants));
 }
@@ -224,6 +224,9 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
     const page = await pageAssets(ctx, {
       ...(ids.length ? { ids } : {}),
       ...(hideSystem ? { hideSystem } : {}),
+      // 「所有类型」默认不列自动入库的图片（页面外链、Figma、AI 生成、迁移；设计 2026-11-19 §10-2），在「图片」视图里看；回收站照常列。
+      // 资产库界面的「所有类型」是把各类型连起来传的（kind=page,file,…），它显式带 hideAuto=1（src/features/assets/library.ts listPath）
+      ...((!kinds.length || url.searchParams.get("hideAuto") === "1") && !ids.length && scope !== "trash" ? { hideAutoImages: true } : {}),
       sort: sortParam as ListSort,
       ...(kinds.length ? { kinds } : {}),
       ...(flat ? {} : { parentId: parentParam || null }),

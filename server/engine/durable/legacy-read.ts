@@ -11,6 +11,7 @@
 // 只解析迁移用得到的部分：条目、各分支 tip、条目标签；认不出的写入跳过。日志本身坏了（JSON 解析不了、条目号重复、父条目不存在）
 // 照旧存储的做法拒绝打开——迁移报错、这个会话留着旧数据下次再试，而不是迁出一段残缺的历史。
 // messages 表（最早的正文格式）由 migrate-sessions.ts 直接读，这里不涉及。
+import { inflateRows } from "../../blobs/payload.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { repo } from "../../db/data-source.ts";
 import { SessionCommits, SessionMeta } from "../../db/entities.ts";
@@ -132,7 +133,7 @@ export function readJsonlLog(file: string): LegacyLog | undefined {
 export async function readDbLog(workspaceId: string, sessionId: string, storageVersion = 1): Promise<LegacyLog | undefined> {
   const meta = await repo(SessionMeta).findOne({ where: { sessionId, workspaceId }, select: { sessionId: true, storageVersion: true } });
   if (!meta || Number(meta.storageVersion) !== storageVersion) return undefined;
-  const rows = await repo(SessionCommits).find({ where: { sessionId, workspaceId }, select: { seq: true, writes: true }, order: { seq: "ASC" } });
+  const rows = await inflateRows(workspaceId, await repo(SessionCommits).find({ where: { sessionId, workspaceId }, select: { seq: true, writes: true }, order: { seq: "ASC" } }), "writes");
   const log = emptyLog();
   for (const row of rows) {
     let writes: unknown;

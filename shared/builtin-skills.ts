@@ -18,6 +18,7 @@
  */
 import { msg } from "./i18n/index.ts";
 import { setAppCreator } from "./agent-sandbox.ts";
+import type { ModuleEditorFlag } from "./modules/registry.ts";
 
 export const SKILL_CREATOR_NAME = "skill-creator";
 export const APP_CREATOR_NAME = "app-creator";
@@ -30,10 +31,17 @@ export const FORM_DESIGNER_NAME = "form-designer";
 export const LP_GENERATION_NAME = "lp-generation";
 /** 照 Figma 还原落地页（与 lp-generation 一起，落地页搭建打开） */
 export const LP_FIGMA_NAME = "lp-figma";
+/** 企划的三份内置技能（每一幕一份，设计 2026-11-19 §5.2；企划搭建模式打开）：总流程与诉求设计在 plan-messaging */
+export const PLAN_SKILL_NAMES = ["plan-messaging", "plan-outline", "plan-wireframe"] as const;
+/**
+ * 企划按目标企划挂的技能（§5.4-8）：LP 类型技能按 lpType 只挂一个、品味技能按产物语言二选一。
+ * 不是开关决定的：企划搭建时由 cfg.planSkills（运行时按搭建目标的企划算，server/plans/skills.ts）给出，只认这份名单里的。
+ */
+export const PLAN_VARIANT_SKILLS = ["lp-type-site", "lp-type-long-form", "lp-type-article", "lp-type-survey", "lp-type-catalog", "jp-page-taste", "web-de-slop"] as const;
 /** 交互卡片的五个内置技能（docs/superpowers/specs/2026-10-08-interactive-ui-design.md §4） */
 export const INTERACTIVE_SKILL_NAMES = ["kumi-cards", "marketing-dashboard", "channel-preview", "creative-review", "campaign-brief"] as const;
 /** 全部内置技能的名字，含只在 Kumi 搭建里出现的 mcp-creator（用户 / Agent 不能新建或导入同名技能，server/skills.ts） */
-export const ALL_BUILTIN_SKILL_NAMES: readonly string[] = [SKILL_CREATOR_NAME, APP_CREATOR_NAME, INTEGRATION_CREATOR_NAME, MCP_CREATOR_NAME, AGENT_CREATOR_NAME, ONTOLOGY_BUILDER_NAME, ...INTERACTIVE_SKILL_NAMES, FORM_DESIGNER_NAME, LP_GENERATION_NAME, LP_FIGMA_NAME];
+export const ALL_BUILTIN_SKILL_NAMES: readonly string[] = [SKILL_CREATOR_NAME, APP_CREATOR_NAME, INTEGRATION_CREATOR_NAME, MCP_CREATOR_NAME, AGENT_CREATOR_NAME, ONTOLOGY_BUILDER_NAME, ...INTERACTIVE_SKILL_NAMES, FORM_DESIGNER_NAME, LP_GENERATION_NAME, LP_FIGMA_NAME, ...PLAN_SKILL_NAMES, ...PLAN_VARIANT_SKILLS];
 /**
  * 是不是平台内置技能（安全复审 M）：名字在内置清单里、且由系统安装（frontmatter.metadata.builtin = "true"）。
  * 只看 metadata 不够——导入的技能可以自己写这个标记（导入时会剥掉，server/skills.ts）。前后端、Kumi 有效配置都用这一个判定。
@@ -44,7 +52,7 @@ export function isBuiltinSkillRecord(s: { name?: unknown; data?: unknown } | nul
 }
 
 /** 决定带哪些内置技能的 Agent 开关（缺省：交互卡片按开，其余按关） */
-export type BuiltinFlags = { skillCreator?: boolean; appCreator?: boolean; sandboxTools?: boolean; integrationCreator?: boolean; ontologyCreator?: boolean; mcpCreator?: boolean; agentCreator?: boolean; interactiveUi?: boolean; formEditor?: boolean; landingPageEditor?: boolean };
+export type BuiltinFlags = { skillCreator?: boolean; appCreator?: boolean; sandboxTools?: boolean; integrationCreator?: boolean; ontologyCreator?: boolean; mcpCreator?: boolean; agentCreator?: boolean; interactiveUi?: boolean; planSkills?: readonly string[] } & Partial<Record<ModuleEditorFlag, boolean>>;
 /** 工作空间条件：sandbox = 配好了执行环境；publish = 平台配好且本工作空间开通了应用发布 */
 export type BuiltinEnv = { sandbox: boolean; publish: boolean };
 
@@ -59,12 +67,16 @@ export const BUILTIN_GROUPS: readonly BuiltinGroup[] = [
   { id: "interactiveUi", skills: INTERACTIVE_SKILL_NAMES },
 ];
 export const BUILTIN_SKILL_NAMES: readonly string[] = BUILTIN_GROUPS.flatMap((g) => g.skills);
-/** 只有 Kumi 的搭建模式会打开的内置技能组（Agent 没有这些开关，界面上不列）：接入 MCP、新建 Agent、表单、落地页 */
-export const KUMI_BUILTIN_GROUPS: readonly { id: "mcpCreator" | "agentCreator" | "formEditor" | "landingPageEditor"; skills: readonly string[] }[] = [
+/**
+ * 只有 Kumi 的搭建模式会打开的内置技能组（Agent 没有这些开关，界面上不列）：接入 MCP、新建 Agent、每个官方模块一组（开关是注册表的 editorFlag，
+ * tests/plan-assets-foundation.test.ts 核对每个模块都有一组）。企划的三份技能每一幕一份；类型与品味技能按目标企划另挂（PLAN_VARIANT_SKILLS）。
+ */
+export const KUMI_BUILTIN_GROUPS: readonly { id: "mcpCreator" | "agentCreator" | ModuleEditorFlag; skills: readonly string[] }[] = [
   { id: "mcpCreator", skills: [MCP_CREATOR_NAME] },
   { id: "agentCreator", skills: [AGENT_CREATOR_NAME] },
   { id: "formEditor", skills: [FORM_DESIGNER_NAME] },
   { id: "landingPageEditor", skills: [LP_GENERATION_NAME, LP_FIGMA_NAME] },
+  { id: "planEditor", skills: PLAN_SKILL_NAMES },
 ];
 
 export const builtinGroupOf = (name: string): BuiltinGroup | undefined => BUILTIN_GROUPS.find((g) => g.skills.includes(name));
@@ -82,7 +94,8 @@ export const groupActive = (cfg: BuiltinFlags, id: BuiltinGroupId, env: BuiltinE
 
 /** 这个 Agent 现在带哪些内置技能（顺序固定：技能构建、应用构建、集成构建、本体构建、交互卡片五个；Kumi 接入 MCP 时最后加 mcp-creator） */
 export function builtinNamesFor(cfg: BuiltinFlags, env: BuiltinEnv): string[] {
-  return [...BUILTIN_GROUPS.filter((g) => groupActive(cfg, g.id, env)).flatMap((g) => g.skills), ...KUMI_BUILTIN_GROUPS.filter((g) => cfg[g.id] === true).flatMap((g) => g.skills)];
+  const variants = cfg.planEditor === true ? PLAN_VARIANT_SKILLS.filter((n) => cfg.planSkills?.includes(n)) : [];
+  return [...BUILTIN_GROUPS.filter((g) => groupActive(cfg, g.id, env)).flatMap((g) => g.skills), ...KUMI_BUILTIN_GROUPS.filter((g) => cfg[g.id] === true).flatMap((g) => g.skills), ...variants];
 }
 
 /** 勾 / 取消一组内置技能 = 改它的开关（勾应用构建 = 打开能做应用，一并打开沙箱） */

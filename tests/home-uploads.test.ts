@@ -6,8 +6,6 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
-import { readFileSync, writeFileSync, existsSync } from "node:fs";
-import { join } from "node:path";
 import { zipSync, strToU8 } from "fflate";
 import { setupTestDb, teardownTestDb, seedWorkspace, insertRow, countRows } from "./helpers/db.ts";
 
@@ -15,7 +13,7 @@ await setupTestDb("home-uploads");
 await import("../server/assets/hooks");
 const { addMember, addAgent } = await import("./helpers/apps.ts");
 const { handleApi } = await import("../server/api.ts");
-const { sha, resource, updateResource, dataDir } = await import("../server/store");
+const { sha, resource, updateResource } = await import("../server/store");
 const { whenRunSettles } = await import("../server/engine/wiring");
 const { listUploads, listHomeUploads, pruneHomeUploads, HOME_UPLOAD_TTL_MS, FILE_MAX_BYTES } = await import("../server/engine/uploads");
 const { readAttachment } = await import("../server/engine/attachments-read");
@@ -184,24 +182,25 @@ test("首页附件超限：单个超过 20 MB 413、一次认领超过 8 个 400
 test("首页附件 24 小时过期：过期的不能认领；保留期任务清掉过期的文件与清单，没过期的留着", async () => {
   const old = await upload(ALICE, "old.txt", "text/plain", "old");
   const fresh = await upload(ALICE, "fresh.txt", "text/plain", "fresh");
-  // 把 old 的上传时间改到 25 小时前
-  const dir = join(dataDir, "uploads", ws, ".pending", "u_hu_alice");
-  const index = JSON.parse(readFileSync(join(dir, "index.json"), "utf8"));
-  for (const u of index) if (u.id === old.body.id) u.createdAt = Date.now() - HOME_UPLOAD_TTL_MS - 3600_000;
-  writeFileSync(join(dir, "index.json"), JSON.stringify(index));
+  // 把 old 的上传时间改到 25 小时前（附件登记在表 session_uploads，字节在对象存储）
+  const { repo } = await import("../server/db/data-source.ts");
+  const { SessionUploads } = await import("../server/db/entities.ts");
+  await repo(SessionUploads).update({ id: old.body.id }, { createdAt: Date.now() - HOME_UPLOAD_TTL_MS - 3600_000 });
+  const has = async (id: string) => (await repo(SessionUploads).countBy({ id })) === 1;
   assert.deepEqual((await call(ALICE, "/uploads")).body.map((u: any) => u.id), [fresh.body.id], "过期的不再列出");
   const claim = await call(ALICE, "/sessions", "POST", { agentId, attachments: [old.body.id] });
   assert.equal(claim.status, 400);
   assert.match(claim.body.error, /附件不存在或已过期/);
-  assert.ok(existsSync(join(dir, old.body.id)));
+  assert.ok(await has(old.body.id));
   const r = await runRetention();
   assert.ok(r.expired >= 1);
-  assert.ok(!existsSync(join(dir, old.body.id)), "过期的文件删掉");
-  assert.ok(existsSync(join(dir, fresh.body.id)), "没过期的留着");
+  assert.ok(!(await has(old.body.id)), "过期的删掉");
+  assert.ok(await has(fresh.body.id), "没过期的留着");
   assert.deepEqual((await listHomeUploads(alice)).map((u) => u.id), [fresh.body.id]);
-  // 全部过期后整个目录删掉
+  // 全部过期后都删掉
   assert.equal(await pruneHomeUploads(Date.now() + HOME_UPLOAD_TTL_MS + 1000), 1);
-  assert.ok(!existsSync(dir));
+  const { IsNull } = await import("typeorm");
+  assert.equal(await repo(SessionUploads).countBy({ userId: "u_hu_alice", workspaceId: ws, sessionId: IsNull() }), 0);
 });
 
 test("首页附件随第一条输入放进 outbox：只带附件也会记下，会话页取一次就没了", async () => {

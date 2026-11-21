@@ -6,8 +6,6 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import { deflateSync, crc32 } from "node:zlib";
-import { unlinkSync } from "node:fs";
-import { join } from "node:path";
 import { setupTestDb, teardownTestDb, seedWorkspace, insertRow, updateRows } from "./helpers/db.ts";
 
 await setupTestDb("app-settings");
@@ -357,8 +355,8 @@ test("版本：列表带改动说明与能否回到；回到某一版 = 用那�
   assert.equal((await call(OTHER, `/apps/${ref}/rollback`, "POST", { version: 1 })).status, 403, "只能使用的人不能回到旧版本");
   // 构建产物被清掉
   const v1 = a.data.history!.find((h: any) => h.version === 1)!;
-  const { dataDir } = await import("../server/store");
-  unlinkSync(join(dataDir, "artifacts", ws, v1.bundleSha));
+  // 经对象存储层删（server/blobs/store.ts：同时清掉本进程的读缓存）
+  await (await import("../server/blobs/store.ts")).deleteBlob(ws, v1.bundleSha);
   const after = (await call(OWNER, `/apps/${ref}/versions`)).body;
   assert.equal(after.find((v: any) => v.version === 1).restorable, false);
   const gone = await call(OWNER, `/apps/${ref}/rollback`, "POST", { version: 1, from: cur + 1 });

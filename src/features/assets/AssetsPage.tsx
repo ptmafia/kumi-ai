@@ -1,7 +1,8 @@
 import { useVirtualRows } from "@/lib/useVirtualRows";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronRight, FileCode, Folder, FolderPlus, MoreHorizontal, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, FileCode, Folder, FolderPlus, Images, MoreHorizontal, Palette, Plus, Radar, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { FolderCodeDialog } from "@/features/landing-pages/code/FolderCodeDialog";
 import type { Bootstrap, AssetVisibility } from "../../../shared/types";
 import { api, del, patch, post, workspaceId } from "@/api";
 import { toHash } from "@/app/routes";
@@ -26,6 +27,8 @@ import { ShareDialog } from "./ShareDialog";
 import { joinList } from "../connections/model";
 import { TransferDialog } from "./TransferDialog";
 import { useDialogGuard } from "@/components/useDialogGuard";
+import { NewDesignSpecDialog } from "@/features/design-spec/NewDesignSpecDialog";
+import { PtengineLoginDialog } from "@/features/ptengine/PtengineLoginDialog";
 import {
   folderMissing,
   kindOptions,
@@ -77,7 +80,7 @@ type Listing =
   /** 要打开的目录不存在（或进了回收站、没有分享给你） */
   | { status: "missing" }
   | { status: "ready"; items: LibraryItem[]; ancestors: { id: string; name: string }[]; nextCursor: string | null; append: Append; total: number | null };
-type RowAction = "rename" | "share" | "delete" | "move" | "transfer";
+type RowAction = "rename" | "share" | "delete" | "move" | "transfer" | "code";
 type Pending = { type: RowAction; item: LibraryItem } | { type: "folder" } | { type: "empty-trash"; before: number; count: number | null } | null;
 type Person = { id: string; name: string; email: string; role: string };
 
@@ -94,6 +97,11 @@ export function AssetsPage({ data, folderId, initialQuery, refresh }: { data: Bo
   const [q, setQ] = useState(initialQuery ?? "");
   const [listing, setListing] = useState<Listing>({ status: "loading" });
   const [pending, setPending] = useState<Pending>(null);
+  // 代码标签设置的对象（同一个文件夹时引用不变：对话框按 id 换内容，不因为别的重渲染重新加载）
+  const codeItem = pending?.type === "code" ? pending.item : null;
+  const codeFolder = useMemo(() => (codeItem ? { id: codeItem.id, name: codeItem.name } : null), [codeItem]);
+  const [newSpec, setNewSpec] = useState(false);
+  const [importPt, setImportPt] = useState(false);
   const canWrite = canEditRole(data.workspace.role);
   const agentNames = new Map(data.resources.filter((r) => r.kind === "agent").map((r) => [r.id, r.name]));
   const agentName = (id: string) => agentNames.get(id);
@@ -199,10 +207,17 @@ export function AssetsPage({ data, folderId, initialQuery, refresh }: { data: Bo
             </p>
           ) : undefined
         }
-        description={scope === "all" ? t("团队的资产都在这里，可以用目录整理、分享给成员。") : undefined}
+        description={scope === "all" ? t("团队的资产都在这里，可以用目录整理、分享给成员。页面外链、Figma、AI 生成自动存下的图片在「图片」里看。") : undefined}
         actions={
           <>
             <SearchInput value={query} onChange={setQuery} placeholder={t("搜索资产")} className="w-56" />
+            {/* 资产库的「图片」视图（设计 2026-11-19 §3）：网格、来源筛选、按引用分组、整体替换 */}
+            <Button variant="secondary" asChild>
+              <a href={toHash({ name: "images" })} data-assets-images>
+                <Images />
+                {t("图片")}
+              </a>
+            </Button>
             {trash && items.some(canManage) && (
               <Button variant="secondary" onClick={() => {
                   // 范围定在打开确认框这一刻：之后才进回收站的不会被一起删掉；先显示「全部」，数量取回后再写明
@@ -217,10 +232,30 @@ export function AssetsPage({ data, folderId, initialQuery, refresh }: { data: Bo
               </Button>
             )}
             {canWrite && inFolder && listing.status !== "missing" && (
-              <Button variant="secondary" onClick={() => setPending({ type: "folder" })}>
-                <FolderPlus />
-                {t("新建目录")}
-              </Button>
+              // 「新建」菜单：目录、设计规范（设计 2026-11-19 §4：设计规范的入口在资产库，不另加导航）、档案（§15：新建档案目前只能从 Ptengine 导入）
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="secondary" data-assets-new>
+                    <Plus />
+                    {t("新建")}
+                    <ChevronDown className="size-3.5 text-ink-3" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="min-w-48">
+                  <DropdownMenuItem onSelect={() => setPending({ type: "folder" })} data-assets-new-folder>
+                    <FolderPlus />
+                    {t("目录")}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => setNewSpec(true)} data-assets-new-design-spec>
+                    <Palette />
+                    {t("设计规范…")}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => setImportPt(true)} data-assets-new-ptengine>
+                    <Radar />
+                    {t("导入 Ptengine 档案…")}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             )}
           </>
         }
@@ -307,6 +342,16 @@ export function AssetsPage({ data, folderId, initialQuery, refresh }: { data: Bo
               <Button variant="secondary" size="sm" onClick={() => setQuery("")}>
                 {t("清空搜索")}
               </Button>
+            ) : kind === "design_spec" && canWrite ? (
+              <Button variant="secondary" size="sm" onClick={() => setNewSpec(true)}>
+                <Palette />
+                {t("新建设计规范")}
+              </Button>
+            ) : kind === "ptengine_profile" && canWrite ? (
+              <Button variant="secondary" size="sm" onClick={() => setImportPt(true)}>
+                <Radar />
+                {t("导入 Ptengine 档案")}
+              </Button>
             ) : undefined
           }
         />
@@ -371,6 +416,7 @@ export function AssetsPage({ data, folderId, initialQuery, refresh }: { data: Bo
                 ) : (
                   <RowMenu
                     item={item}
+                    codeTags={canWrite && item.kind === "folder"}
                     transferable={canWrite && canTransfer(item, me)}
                     transferBlocked={noCandidates ? noTransferCandidatesReason() : null}
                     onPick={(type) => (type === "delete" && trashWithoutConfirm(item) ? void trashNow(item) : setPending({ type, item }))}
@@ -412,6 +458,8 @@ export function AssetsPage({ data, folderId, initialQuery, refresh }: { data: Bo
         </div>
       )}
 
+      <PtengineLoginDialog open={importPt} mode={{ kind: "import", parentId: folderId ?? null }} onClose={() => setImportPt(false)} onDone={(r) => (r?.imported.length ? void load() : undefined)} />
+      <NewDesignSpecDialog open={newSpec} onClose={() => setNewSpec(false)} parentId={folderId ?? null} onCreated={(r) => (setNewSpec(false), go({ name: "asset", assetId: r.id }))} />
       {pending?.type === "folder" && (
         <NameDialog
           title={t("新建目录")}
@@ -438,6 +486,7 @@ export function AssetsPage({ data, folderId, initialQuery, refresh }: { data: Bo
           }}
         />
       )}
+      <FolderCodeDialog folder={codeFolder} onClose={(changed) => (setPending(null), changed && void reload())} />
       {pending?.type === "move" && <MoveDialog item={pending.item} onClose={() => setPending(null)} onMoved={reload} />}
       {pending?.type === "share" && (
         <ShareDialog
@@ -536,7 +585,7 @@ function TrashActions({ item, onRestore, onPurge }: { item: LibraryItem; onResto
   );
 }
 
-function RowMenu({ item, transferable, transferBlocked, onPick }: { item: LibraryItem; transferable: boolean; transferBlocked: string | null; onPick: (t: RowAction) => void }) {
+function RowMenu({ item, codeTags, transferable, transferBlocked, onPick }: { item: LibraryItem; codeTags: boolean; transferable: boolean; transferBlocked: string | null; onPick: (t: RowAction) => void }) {
   const manage = canManage(item);
   const edit = canEditItem(item);
   return (
@@ -549,6 +598,12 @@ function RowMenu({ item, transferable, transferBlocked, onPick }: { item: Librar
       <DropdownMenuContent align="end" className="min-w-[200px]">
         <DropdownMenuItem onSelect={() => go(openRoute(item))}>{t("打开")}</DropdownMenuItem>
         {edit && <DropdownMenuItem onSelect={() => onPick("rename")}>{t("重命名")}</DropdownMenuItem>}
+        {/* 文件夹上的代码标签（GTM、自定义代码，里面所有落地页自动带上；server/landing-pages/code.ts）：对文件夹有编辑权、工作空间编辑者以上 */}
+        {edit && codeTags && (
+          <DropdownMenuItem onSelect={() => onPick("code")} data-folder-code-menu>
+            {t("代码标签设置…")}
+          </DropdownMenuItem>
+        )}
         {/* 能放进目录的类型（与服务端 FOLDERABLE 一致）：模型连接、记忆、应用数据表不行 */}
         {manage && FOLDERABLE.includes(item.kind) && <DropdownMenuItem onSelect={() => onPick("move")}>{t("移动到…")}</DropdownMenuItem>}
         {manage && <DropdownMenuItem onSelect={() => onPick("share")}>{t("分享…")}</DropdownMenuItem>}

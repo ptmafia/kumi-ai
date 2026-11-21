@@ -32,7 +32,7 @@ export async function componentFromElement(source: string, ptId: string): Promis
  * 「保存到组件库」（设计 §16）：把选中的区块 / 容器存成一个组件资产（默认只有自己看得到，分享到工作空间后整个空间的落地页都能用）。
  * 存的是一份拷贝：页面里这一块不变；别的页面从左栏「组件」插入它。
  */
-export function SaveComponentDialog({ handle, pageId, ptId, onClose, onSaved }: { handle: LpEditorHandle; pageId: string; ptId: string | null; onClose: () => void; onSaved: () => void }) {
+export function SaveComponentDialog({ handle, ptId, onClose, onSaved }: { handle: LpEditorHandle; ptId: string | null; onClose: () => void; onSaved: () => void }) {
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -49,7 +49,7 @@ export function SaveComponentDialog({ handle, pageId, ptId, onClose, onSaved }: 
       const content = await componentFromElement(handle.getHtml(), ptId);
       if (!content) throw new Error(t("选中的元素不在页面里了"));
       // 页面里上传的图片只属于这个页面（登录才看得到）：存进组件时换成内联图片，别的页面、发布出去都能显示
-      const html = await inlineMedia(content.html, pageId);
+      const html = await inlineMedia(content.html);
       if (new Blob([html]).size > HTML_LIMIT) throw new Error(t("这一块里的图片太大，组件放不下（上限 200KB）。换小一点的图片，或者不带图片再存。"));
       const r = await createLpComponent({ name: name.trim(), html, css: content.css });
       onSaved();

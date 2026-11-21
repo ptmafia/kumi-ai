@@ -4,7 +4,7 @@
 //   3. 所有者在副本里换成一次性密码（只写进副本库与 $STAB_ROOT/.onetime-pw，结束后连同副本一起删掉）。
 // 不读 .env、不碰 3008 进程。用法（cwd = worktree）：STAB_ROOT=/tmp/stab node --import tsx scripts/stability/setup.mjs
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { randomBytes, scryptSync } from "node:crypto";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -33,6 +33,8 @@ try {
   execFileSync("sqlite3", ["-readonly", join(SRC, "kumi.sqlite"), `.backup '${join(DATA, "kumi.sqlite")}'`]);
 }
 if (existsSync(join(SRC, ".encryption-key"))) copyFileSync(join(SRC, ".encryption-key"), join(DATA, ".encryption-key"));
+// 大内容（页面正文、版本快照、本体定义、超过 64 KB 的事件 / 提交等）在对象存储里，fs 驱动是 DATA_DIR/artifacts：一并复制
+if (existsSync(join(SRC, "artifacts"))) cpSync(join(SRC, "artifacts"), join(DATA, "artifacts"), { recursive: true });
 console.error("副本：", DATA);
 
 const SYSTEM = ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "TZ", "TERM"];

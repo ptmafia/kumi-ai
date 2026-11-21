@@ -8,6 +8,7 @@
  *   草稿里撤出这些改动。之后又发布过就 409（去版本历史回滚）。
  * 调用方在发布事务外准备好变更（取样、比较都在事务外）。
  */
+import { getBlobText } from "../blobs/store.ts";
 import { In } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { Memberships, OntoVersions } from "../db/entities.ts";
@@ -128,8 +129,8 @@ export async function undoAutoApply(ctx: Context, ref: string, v: number) {
   const cur = rows.find((r) => Number(r.v) === v);
   const prev = rows.find((r) => Number(r.v) === v - 1);
   if (!cur || cur.kind !== "auto_apply" || !prev) fail(400, "v{v} 不是自动应用出来的版本", { v }, { code: "not_auto_apply" });
-  const before = JSON.parse(prev!.definition) as OntologyDef;
-  const after = JSON.parse(cur!.definition) as OntologyDef;
+  const before = JSON.parse(await getBlobText(prev!.workspaceId, prev!.definitionSha)) as OntologyDef;
+  const after = JSON.parse(await getBlobText(cur!.workspaceId, cur!.definitionSha)) as OntologyDef;
   const changes = diffDefs(before, after);
   const r = await publishDefinition(systemOf(ctx), id, {
     kind: "rollback",

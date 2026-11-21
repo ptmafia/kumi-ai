@@ -136,7 +136,10 @@ const trashed: string[] = [];
     const { mcpPlatformOf } = await import("../../shared/ontology/standard-actions.ts");
     const mcps = await repo(E.Assets).find({ where: { workspaceId: WS, kind: "mcp", deletedAt: IsNull() } });
     const cfgs = mcps.length ? await repo(E.AssetMcps).find({ where: { id: In(mcps.map((a) => a.locatorId!).filter(Boolean)) } }) : [];
-    const platformOf = new Map(cfgs.map((r) => [r.id, mcpPlatformOf(JSON.parse(r.config || "{}"))]));
+    // 工具清单在对象存储里（config.toolsSha），按资产层同样的方式还原后再判断
+    const { hydrateDetailRow } = await import("../../server/assets/repo");
+    const full = await Promise.all(cfgs.map((r) => hydrateDetailRow("mcp", WS, r)));
+    const platformOf = new Map(full.map((r) => [r.id, mcpPlatformOf(JSON.parse(r.config || "{}"))]));
     for (const a of mcps) {
       if (!platformOf.get(a.locatorId!)) continue;
       await trashAsset(owner, a.id);

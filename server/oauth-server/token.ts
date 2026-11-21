@@ -15,7 +15,7 @@ import { issueTokens, revokeGrantRow, workspaceMcpSettings } from "./grants.ts";
 
 /** 令牌端点每个 IP 每分钟最多几次（帮助站 OAuth 参考取这个值） */
 export const TOKEN_RATE_PER_MINUTE = 60;
-const tokenWindow = new Window(() => TOKEN_RATE_PER_MINUTE, 60_000);
+const tokenWindow = new Window("token", () => TOKEN_RATE_PER_MINUTE, 60_000);
 export const _resetTokenLimitForTests = () => tokenWindow.clear();
 
 /** 客户端传的 client_id → 库里的 id（CIMD 地址换成哈希 id） */
@@ -25,7 +25,7 @@ const sysCtx = (workspaceId: string, userId: string): Context => ({ workspaceId,
 
 export async function handleToken(req: IncomingMessage, res: ServerResponse, base: string): Promise<void> {
   const h = CORS_HEADERS;
-  if (!tokenWindow.take(clientIp(req))) return oauthError(res, 429, "too_many_requests", "Too many token requests, try again later", { ...h, "Retry-After": "60" });
+  if (!(await tokenWindow.take(clientIp(req)))) return oauthError(res, 429, "too_many_requests", "Too many token requests, try again later", { ...h, "Retry-After": "60" });
   const body = await readBody(req, 16 * 1024);
   if (!body) return oauthError(res, 413, "invalid_request", "Request body too large", h);
   const f = formOf(req, body);
@@ -95,7 +95,7 @@ export async function handleToken(req: IncomingMessage, res: ServerResponse, bas
 /** POST /oauth/revoke（RFC 7009） */
 export async function handleRevoke(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const h = CORS_HEADERS;
-  if (!tokenWindow.take(clientIp(req))) return oauthError(res, 429, "too_many_requests", "Too many requests, try again later", { ...h, "Retry-After": "60" });
+  if (!(await tokenWindow.take(clientIp(req)))) return oauthError(res, 429, "too_many_requests", "Too many requests, try again later", { ...h, "Retry-After": "60" });
   const body = await readBody(req, 16 * 1024);
   if (!body) return oauthError(res, 413, "invalid_request", "Request body too large", h);
   const f = formOf(req, body);

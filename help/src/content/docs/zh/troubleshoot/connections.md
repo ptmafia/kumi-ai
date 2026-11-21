@@ -4,9 +4,9 @@ description: 连接出问题时怎么排查：授权过期要重新授权、平�
 type: troubleshooting
 audience: both
 assets: [connection]
-capabilities: [D02, D03, D04, D05, D06, D07, D08, D09, D10, D13, T10, X01, X02]
+capabilities: [D02, D03, D04, D05, D06, D07, D08, D09, D10, D13, D15, T10, X01, X02]
 philosophy: [answer-first, same-kumi-everywhere]
-verified: 2026-10-25@c-connect
+verified: 2026-11-22@c198fe24
 ---
 
 这一页覆盖「Kumi 取不到数」这一类问题：广告平台、店铺、分析工具的授权过期了，平台那边有设置要改，你自己的账号还没连，某个平台的数据还没接进来，能读但不能改，MCP 服务连接测试没通过，以及你在常用的 AI 客户端里连不上 Kumi。连接是 Kumi 取数和动手的通道，通道断了，Kumi 会在回答里直说哪个没用上、该去哪改，而不是编一个数给你（见 [先答后建](/zh/philosophy/answer-first/)）。
@@ -68,6 +68,22 @@ verified: 2026-10-25@c-connect
 **还是不行**：确认你登录平台用的账号对这个广告账户有权限；共用凭据的请所有者重新授权。首页「今天」里的「连接需要重新授权」板块只能调顺序、不能去掉（见 [界面配置](/zh/ui/ui-config/)），处理好后这一条才会消失。
 
 给 Agent 的一行：集成连接状态 `reauth`；首页「今天」条目 `kind: "connection"`。
+
+## Ptengine 档案「X」的连接已失效
+
+回答里写「Ptengine 档案「X」的连接已失效：请档案的管理者在档案详情里点「重新连接」，重新登录一次 Ptengine」；档案详情的状态是 **需要重新连接**；档案的管理者收到通知「Ptengine 档案「X」的连接失效了，本体和 Agent 暂时取不到它的数据……」。
+
+**为什么会这样**：导入档案时 Kumi 用导入人的 Ptengine 登录换了一份档案连接凭证，之后自动续期。续期或取数时 Ptengine 不再接受这份凭证——导入人改了密码、账号被停用，或这个账号不再能访问这个档案——或者一段时间没能续上、凭证过期了。
+
+**怎么办**：
+
+1. 档案的管理者（导入的人，或被分享「可管理」的人）在资产库打开这个档案，点 **重新连接…**。
+2. 用导入时的那个 Ptengine 账号登录（有二次验证就填验证码）。换别的账号会被拒：「这个档案是用 Ptengine 账号 X 连接的：请用 X 登录来重新连接」。
+3. 看到「「X」已重新连接」后，把刚才的问题重新问一次。
+
+**还是不行**：提示「这个 Ptengine 账号（…）已经看不到档案「X」」时，先在 Ptengine 里恢复这个账号对档案的访问权限；档案在 Ptengine 里开了档案级二次验证时，要先在 Ptengine 里完成那个档案的验证。见 [导入 Ptengine 档案](/zh/data/ptengine-profiles/)。
+
+给 Agent 的一行：取数结果 `integration_not_connected`；经代理的请求返回 409 `ptengine_reconnect`。
 
 ## 令牌类连接失效（Meta 系统用户令牌、Shopify 访问令牌）
 

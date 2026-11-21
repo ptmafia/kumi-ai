@@ -14,8 +14,8 @@
 //
 // 凭据：删行之前先把密钥列清空；sqlite 在事务里打开 secure_delete（删掉 / 改掉的内容在库文件页里清零），提交后做一次 WAL 截断检查点，
 // 库文件与 WAL 里都不留密文；pg 删除后对带密钥的表做一次 VACUUM（尽力而为）。
-// 文件正文按工作空间分目录存（DATA_DIR/artifacts/<工作空间>/<sha>），别的工作空间持有同样内容时是它自己目录里的一份——
-// 删掉这个工作空间的目录不影响别人；技能文件、上传、旧版会话正文同理。
+// 文件正文在对象存储里按工作空间分前缀存（<工作空间>/<sha>，server/blobs/store.ts），别的工作空间持有同样内容时是它自己前缀下的一份——
+// 删掉这个工作空间的前缀不影响别人；技能文件、上传、旧版会话正文（DATA_DIR 下按工作空间分目录）同理。
 // 工作空间自己的审计跟着删，所以在平台级审计（workspaceId = "_platform"）记一条：谁、何时、删了哪个工作空间。
 // 删完后自己或别的成员没有任何工作空间了：按注册时的逻辑给他建一个（server/api.ts 登录 / 注册分支）。
 import { rm } from "node:fs/promises";
@@ -72,6 +72,7 @@ export const VIA_PARENT: Record<string, string> = {
   asset_templates: "assets.locatorId → id",
   asset_evalsets: "assets.locatorId → id",
   asset_integrations: "assets.locatorId → id",
+  asset_design_specs: "assets.locatorId → id（kind = design_spec 的明细）",
   table_rows: "asset_tables.id → tableId（应用数据表的行）",
   review_reviewers: "asset_reviews.id → reviewId",
   review_responses: "asset_reviews.id → reviewId",
@@ -89,13 +90,14 @@ export const NOT_WORKSPACE_DATA: Record<string, string> = {
   quality_daily: "平台级的质量把关计数（不含原文、不分工作空间）",
   billing_catalog: "平台套餐目录",
   publish_locks: "应用发布的短期锁（带过期时间）",
+  rate_windows: "跨节点共享的限流计数（带过期时间，键里是 IP / 表单 / 连接，不按工作空间分）",
   store_listings: "应用商店的上架快照：平台级，源应用删了照常可用（server/engine/apps/store.ts）",
   oauth_clients: "外部 AI 客户端的登记（动态注册 / 客户端元数据地址）：平台级，不属于哪个工作空间",
   oauth_requests: "外部 AI 客户端的授权请求（同意之前还没选工作空间，10 分钟过期）",
 };
 
-/** 按工作空间分目录存的文件 */
-const WORKSPACE_DIRS = ["artifacts", "uploads", "skills", "sessions"];
+/** 按工作空间分目录存的文件（资产正文在对象存储里，另删：server/blobs/store.ts） */
+const WORKSPACE_DIRS = ["uploads", "skills", "sessions"];
 /** 有运行在跑的状态（与 server/engine/instance.ts 的 RUNNING_STATUSES、run-queue 的 queued 一致） */
 const ACTIVE_RUN_STATUSES = ["running", "awaiting_approval", "queued"];
 /** 后台任务心跳多久内算还在跑（与 scheduler 的认领过期一致） */
@@ -258,6 +260,7 @@ async function deleteRows(ws: { id: string; name: string }, actor: string, meta:
 
 /** 提交之后：删目录、清进程里的缓存、把密钥的物理痕迹清掉 */
 async function afterDelete(workspaceId: string, sessionIds: string[]): Promise<void> {
+  await (await import("./blobs/store.ts")).deleteWorkspaceBlobs(workspaceId).catch((e) => log.warn("删除工作空间：删对象存储内容失败", { workspaceId, err: e }));
   for (const d of WORKSPACE_DIRS) await rm(join(dataDir, d, workspaceId), { recursive: true, force: true }).catch((e) => log.warn("删除工作空间：删目录失败", { workspaceId, dir: d, err: e }));
   const { forgetSessionState } = await import("./engine/durable/replay-cache.ts");
   for (const sessionId of sessionIds) forgetSessionState({ workspaceId, sessionId });

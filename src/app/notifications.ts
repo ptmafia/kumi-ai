@@ -13,7 +13,7 @@ import { noteText } from "@/features/automations/model";
 
 export type NotificationItem = {
   id: string;
-  kind: "share" | "transfer" | "handover" | "role" | "setup_request" | "approval_pending" | "question_pending" | "review_requested" | "review_responded" | "review_closed" | "ontology_auto_apply" | "ontology_rule" | "ontology_rule_paused" | "automation" | "automation_paused" | "automation_takeover" | "run_as_changed" | "billing" | "integration_copied" | "provider_copied" | "ontology_sync" | "shopify_privacy";
+  kind: "share" | "transfer" | "handover" | "role" | "setup_request" | "approval_pending" | "question_pending" | "review_requested" | "review_responded" | "review_closed" | "ontology_auto_apply" | "ontology_rule" | "ontology_rule_paused" | "automation" | "automation_paused" | "automation_takeover" | "run_as_changed" | "billing" | "integration_copied" | "provider_copied" | "ontology_sync" | "shopify_privacy" | "ptengine_reconnect";
   actorName: string;
   assetId: string | null;
   assetAvailable: boolean;
@@ -180,6 +180,9 @@ export function notificationText(n: Pick<NotificationItem, "kind" | "actorName" 
         return t("Shopify 店铺 {shop} 转来客户 {customer} 的数据查阅请求：Kumi 只存了这个客户的编号和订单汇总（{count} 条），没有邮箱和电话。请按你们的隐私流程回复客户", { shop, customer: n.data.customer ?? "", count: n.data.count ?? 0 });
       return t("Shopify 店铺 {shop} 卸载了 Kumi：「{name}」暂时取不到数，重新安装后恢复", { shop, name });
     }
+    case "ptengine_reconnect":
+      // Ptengine 档案的连接失效了（server/integrations/ptengine/profiles.ts）：点开去档案详情重新连接
+      return t("Ptengine 档案「{name}」的连接失效了，本体和 Agent 暂时取不到它的数据：打开档案点「重新连接」，登录一次 Ptengine 就能恢复", { name });
     case "provider_copied": {
       // 另一位所有者把模型连接复制到了自己管理的工作空间（server/provider-copy.ts）：点开回到模型连接
       const workspace = n.data.wsName ?? "";

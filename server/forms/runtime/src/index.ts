@@ -713,8 +713,11 @@ export function mountSurvey(container: HTMLElement, opts: MountOptions): SurveyH
 
     // 编辑器预览（mode = preview）里外链图片已被换成 data:image 地址（预览帧画不了外链图片，见 editor.ts）：预览里也认它
     const DATA_IMAGE = /^data:image\/[a-z0-9.+-]+;base64,[a-z0-9+/=]+$/i;
+    // i18n-ignore：结构 · 同源图片地址（与语言无关）；没命中就当不是能用的图片地址、不显示
+    // Kumi 资产库里的图片：填写页 / 预览页把它们改写成同源的 /f/<公开码>/img/<sha>.<ext>、/f/p/<预览码>/img/…（server/forms/public.ts）
+    const KUMI_IMAGE = /^\/f\/(?:p\/)?[A-Za-z0-9_-]+\/img\/[a-f0-9]{64}\.(?:png|jpg|gif|webp|avif)$/;
     function httpsUrl(v: string | null | undefined): string | null {
-        return v && (/^https:\/\//i.test(v) || (!live && DATA_IMAGE.test(v))) ? v : null;
+        return v && (/^https:\/\//i.test(v) || KUMI_IMAGE.test(v) || (!live && DATA_IMAGE.test(v))) ? v : null;
     }
 
     /** 开始页 / 结束页上的文字列表（大 / 中 / 小，可单独设颜色）。 */

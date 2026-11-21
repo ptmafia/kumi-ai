@@ -20,14 +20,19 @@ import { LeftPanel, type LeftTab } from "./left/LeftPanel";
 import { MediaDialog, uploadImage } from "./MediaDialog";
 import type { MediaKind } from "./InsertMenu";
 import { PageCheck } from "./PageCheck";
+import { dismissImportRisks } from "../import/api";
 import { PreviewPane } from "./PreviewPane";
 import { previewWidths, restorePreviewFrames } from "./PreviewFrames";
 import { SaveComponentDialog } from "./SaveComponentDialog";
 import { CanvasSlots } from "./slots/CanvasSlots";
+import { DesignSpecStrip } from "./DesignSpecStrip";
+import { PlanStrip, usePlanArrival } from "./PlanStrip";
 import { kindLabel, type HostActions } from "./slots/actions";
 import { TopBar } from "./TopBar";
 import { useLpEditor } from "./useLpEditor";
+import { useFontAutoResolve } from "./fonts/useFontAutoResolve";
 import { VersionsDrawer } from "./VersionsDrawer";
+import { QuickImageGen, type QuickImageTarget } from "./quick-image/QuickImageGen";
 
 /** 宽于 WIDE 时 AI 面板占右边一列，否则盖在画布上（顶栏「AI」开关）；窄于 COMPACT 时顶栏插入组收成菜单、次要按钮只留图标 */
 const WIDE = 1180;
@@ -47,6 +52,13 @@ function elementText(source: string, ptId: string): string {
   return (el?.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
 }
 
+/** 选中元素在焦点帧里的显示尺寸（快捷出图按它取最近的比例）；量不到时 null */
+function measureElement(handle: { focusFrame(): string }, ptId: string): { width: number; height: number } | null {
+  const frame = document.querySelector<HTMLIFrameElement>(`iframe[data-pt-frame="${handle.focusFrame()}"]`);
+  const r = frame?.contentDocument?.querySelector(`[data-pt-id="${CSS.escape(ptId)}"]`)?.getBoundingClientRect();
+  return r && r.width > 0 && r.height > 0 ? { width: r.width, height: r.height } : null;
+}
+
 /**
  * 落地页编辑器（设计 docs/superpowers/specs/2026-11-18-official-modules-design.md §6.4、§8「编辑器宿主」、§16，静态稿 06）：
  * 顶栏 · 左栏（图层 / 组件 / 字体 / 代码）· 双帧画布（PC 1920 / 手机 375 + 预览帧；浮动工具条、右键菜单、富文本工具条、帧栏、检视面板）· 右侧 AI 面板。
@@ -56,6 +68,8 @@ export function LandingPageEditorPage({ id, tab = "edit", data, refresh }: { id:
   const ed = useLpEditor(id, data.workspace.role);
   const { handle, session, record, draft } = ed;
   usePageTitle(record?.name);
+  // 页面引用了却没加载的字体：打开时、AI 改完一轮后按字体库 → Google 字体自动补上（编辑页签、能编辑时；fonts/useFontAutoResolve.ts）
+  useFontAutoResolve({ handle: tab === "edit" ? handle : null, canEdit: ed.canEdit && !ed.readOnly, busy: ed.locked || ed.aiRunning || draft.status === "conflict", rev: draft.rev });
   const root = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(1440);
   useEffect(() => {
@@ -75,6 +89,7 @@ export function LandingPageEditorPage({ id, tab = "edit", data, refresh }: { id:
   const [checkOpen, setCheckOpen] = useState(false);
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
+  const [quickImage, setQuickImage] = useState<QuickImageTarget | null>(null);
 
   // Kumi 表单组件的画布预览：只回答画布里 kumi-form 壳的子帧
   const handleRef = useRef(handle);
@@ -134,6 +149,8 @@ export function LandingPageEditorPage({ id, tab = "edit", data, refresh }: { id:
   }, [handle, preview, ed.locked, id]);
 
   const askAi = ed.askAi;
+  // 从企划做成的页面：开场指令预填进 AI 输入框（窄屏同时打开抽屉）、「刚做成 / 刚更新」的提示
+  usePlanArrival(id, ed, (text, send) => (askAi(text, send), setAiOpen(true)), ed.canEdit && tab !== "preview", () => setCheckOpen(true));
   const host: HostActions = useMemo(
     () => ({
       aiCopy: (info: ElementInfo) => {
@@ -146,6 +163,11 @@ export function LandingPageEditorPage({ id, tab = "edit", data, refresh }: { id:
         setAiOpen(true);
       },
       replaceImage: () => setMedia({ kind: "image", mode: "replace" }),
+      aiImage: (info: ElementInfo, size?: { width: number; height: number }) => {
+        if (!handle) return;
+        const s = (size && size.width > 0 && size.height > 0 ? size : null) ?? measureElement(handle, info.ptId) ?? { width: 1, height: 1 };
+        setQuickImage({ ptId: info.ptId, width: s.width, height: s.height });
+      },
       saveComponent: (ptId: string) => setSaveComp(ptId),
     }),
     [handle, askAi],
@@ -209,11 +231,17 @@ export function LandingPageEditorPage({ id, tab = "edit", data, refresh }: { id:
       onSendFailed={ed.sendFailed}
       onDetached={ed.panelDetached}
       request={ed.aiRequest}
+      extra={
+        <>
+          {wide && <PlanStrip ed={ed} />}
+          <DesignSpecStrip pageId={id} ed={ed} />
+        </>
+      }
     />
   ) : null;
   const rightPanel =
     checkOpen && handle && !preview ? (
-      <PageCheck handle={handle} check={ed.check} source={draft.value ?? ""} onClose={() => setCheckOpen(false)} locked={ed.locked} openInspector={wide} onAskAi={(text) => (handle.closeInspector(), askAi(text, true), setCheckOpen(false), setAiOpen(true))} />
+      <PageCheck handle={handle} check={ed.check} source={draft.value ?? ""} onClose={() => setCheckOpen(false)} locked={ed.locked} openInspector={wide} onAskAi={(text) => (handle.closeInspector(), askAi(text, true), setCheckOpen(false), setAiOpen(true))} onDismissImport={() => dismissImportRisks(id).then(() => ed.refreshCheck(), (e: Error) => void toast.error(e.message))} />
     ) : null;
 
   return (
@@ -256,9 +284,12 @@ export function LandingPageEditorPage({ id, tab = "edit", data, refresh }: { id:
         }
       />
       <EditorBanner ed={ed} />
+      {/* 来自企划：AI 面板停靠时在面板顶上，抽屉 / 只读时放在这里，始终看得到、能回企划 */}
+      {!(wide && showAi) && !preview && <PlanStrip ed={ed} />}
       <div className="relative flex min-h-0 flex-1">
         {session && !preview && (
           <LeftPanel
+            pageId={id}
             session={session}
             tab={leftTab}
             onTab={setLeftTab}
@@ -274,6 +305,19 @@ export function LandingPageEditorPage({ id, tab = "edit", data, refresh }: { id:
           {/* 检视面板停靠在画布容器右缘外侧（src/styles/base.css）：够宽时画布让出一列给它；AI 面板停靠在右边时它盖在 AI 面板上 */}
           <div className="absolute inset-y-0 left-0" style={{ right: reserve ? INSPECTOR_W : 0 }}>
             <div ref={ed.setContainer} className="h-full w-full" style={{ "--lp-inspector-w": `${reserve ? INSPECTOR_W : AI_W}px` } as React.CSSProperties} data-lp-canvas-mount />
+            {/* 快捷出图卡片：浮在画布右上角（不盖检视面板，它在画布容器外侧） */}
+            {quickImage && session && !preview && (
+              <QuickImageGen
+                key={quickImage.ptId}
+                session={session}
+                target={quickImage}
+                pageId={id}
+                designSpecId={record.settings.designSpecId ?? null}
+                locked={ed.locked}
+                onClose={() => setQuickImage(null)}
+                onPickFromLibrary={() => (setQuickImage(null), setMedia({ kind: "image", mode: "replace" }))}
+              />
+            )}
           </div>
           {!session && !ed.rejection && (
             <div className="absolute inset-0 flex items-center justify-center">
@@ -301,8 +345,8 @@ export function LandingPageEditorPage({ id, tab = "edit", data, refresh }: { id:
           ))}
       </div>
       {session && <CanvasSlots session={session} host={host} locked={ed.locked} busy={ed.aiRunning} readOnly={ed.readOnly} />}
-      {handle && <SaveComponentDialog handle={handle} pageId={id} ptId={saveComp} onClose={() => setSaveComp(null)} onSaved={() => (setComponentsKey((k) => k + 1), setLeftTab("components"))} />}
-      <MediaDialog pageId={id} kind={media?.kind ?? null} mode={media?.mode ?? "insert"} onClose={() => setMedia(null)} onPick={onMediaPick} />
+      {handle && <SaveComponentDialog handle={handle} ptId={saveComp} onClose={() => setSaveComp(null)} onSaved={() => (setComponentsKey((k) => k + 1), setLeftTab("components"))} />}
+      <MediaDialog pageId={id} kind={media?.kind ?? null} mode={media?.mode ?? "insert"} onClose={() => setMedia(null)} onPick={onMediaPick} designSpecId={record.settings.designSpecId ?? null} />
       <VersionsDrawer pageId={id} open={versionsOpen} onClose={() => setVersionsOpen(false)} canEdit={ed.canEdit} flush={draft.flush} onRestored={ed.reload} />
     </div>
   );

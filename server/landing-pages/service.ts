@@ -105,6 +105,7 @@ export async function pageRecord(ctx: Context, p: LoadedPage, base: string): Pro
     updatedAt: row.updatedAt,
     designSpec: await (await import("../design-spec/landing.ts")).pageSpecState(ctx, settings).catch(() => null),
     plan: await (await import("../plans/handoff.ts")).pagePlanView(ctx, settings.plan, row.draftSha).catch(() => null),
+    import: (await import("./import.ts")).pageImportView(ctx, settings.import),
   };
   if (out.url) {
     const { adMatchFor } = await import("./ontology.ts");
@@ -335,7 +336,9 @@ export async function checkPage(ctx: Context, id: string, ui: Locale): Promise<L
   const { asset, row } = await loadPage(ctx, id);
   const c = await compileFor(ctx, row.draft);
   const seo = seoIssues(settingsOf(row).seo);
-  const out = checkOf(row.draftRev, [...c.issues, ...pageIssues(row.draft, await mediaShasOf(ctx.workspaceId, row.id)), ...seo], ui);
+  // 导入时没还原的地方（非阻止，页面检查里列出；区块删掉了的不再列）
+  const imported = (await import("./import.ts")).importIssues(settingsOf(row).import, row.draft);
+  const out = checkOf(row.draftRev, [...c.issues, ...pageIssues(row.draft, await mediaShasOf(ctx.workspaceId, row.id)), ...seo, ...imported], ui);
   if (seo.length) out.suggestedTitle = firstHeading(row.draft) || asset.name.slice(0, 80);
   return out;
 }

@@ -7,7 +7,6 @@ const dict: Record<string, string> = {
   "说产品、卖点、投给谁。Kumi 先出结构给你确认，再逐块生成。": "Describe the product, selling points and audience. Kumi proposes a structure for you to confirm, then builds it block by block.",
   "照 Figma 还原": "Rebuild from Figma",
   "贴设计稿链接。按设计稿还原成可编辑的页面，不改设计。": "Paste a design link. Kumi rebuilds it as an editable page without changing the design.",
-  "从一句话开始，或者给一份 Figma 设计稿。两条路都进同一个编辑器。": "Start from a sentence or a Figma design. Both lead to the same editor.",
   "空白页": "Blank page",
   "例：给 CICA 修护精华做一个落地页，投 Meta 冷流量，主打敏感肌 7 天见效，CTA 是领取试用装，PC 和手机都要": "e.g. A landing page for our CICA repair serum for cold Meta traffic: results for sensitive skin in 7 days, CTA is claiming a free sample, desktop and mobile",
   "先出结构": "Propose structure",

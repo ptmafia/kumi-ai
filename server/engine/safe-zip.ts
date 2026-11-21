@@ -126,3 +126,64 @@ export function safeUnzipFiles(bytes: Uint8Array, o: SafeUnzipOptions = {}): Rec
   for (const [p, b] of Object.entries(safeUnzip(bytes, o))) if (!p.endsWith("/")) out[`/${p}`] = b;
   return out;
 }
+
+// ── 中央目录逐条核对（导入网页的 ZIP，server/landing-pages/import.ts）────────────────
+// fflate 的过滤回调只给名字与大小，看不到加密位、ZIP64、外部属性（符号链接）：这里自己读中央目录（不解压任何字节）。
+
+export type ZipDirEntry = {
+  name: string;
+  /** 压缩后 / 解压后的大小（目录里写的，可能造假：真解压时 safeUnzip 再按实际字节核对） */
+  compressedSize: number;
+  size: number;
+  compression: number;
+  encrypted: boolean;
+  /** Unix 外部属性里标的是符号链接 */
+  symlink: boolean;
+  directory: boolean;
+};
+
+/** 读中央目录（不解压）。读不懂（不是 ZIP、截断、ZIP64）抛 ZipLimitError("format") */
+export function zipDirectory(bytes: Uint8Array, maxEntries = ZIP_MAX_ENTRIES): ZipDirEntry[] {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const fmt = () => new ZipLimitError("format");
+  // 目录结束记录：从尾部往前找签名 0x06054b50（注释最长 65535）
+  let eocd = -1;
+  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 22 - 65535); i--) {
+    if (view.getUint32(i, true) === 0x06054b50) {
+      eocd = i;
+      break;
+    }
+  }
+  if (eocd < 0) throw fmt();
+  const total = view.getUint16(eocd + 10, true);
+  const dirSize = view.getUint32(eocd + 12, true);
+  const dirOffset = view.getUint32(eocd + 16, true);
+  // ZIP64（条目数或偏移用了 0xFFFF / 0xFFFFFFFF 占位）：不支持
+  if (total === 0xffff || dirOffset === 0xffffffff || dirSize === 0xffffffff) throw fmt();
+  if (total > maxEntries) throw new ZipLimitError("entries");
+  if (dirOffset + dirSize > bytes.length) throw fmt();
+  const out: ZipDirEntry[] = [];
+  const decoder = new TextDecoder("utf-8", { fatal: false });
+  let p = dirOffset;
+  for (let i = 0; i < total; i++) {
+    if (p + 46 > bytes.length || view.getUint32(p, true) !== 0x02014b50) throw fmt();
+    const madeBy = view.getUint16(p + 4, true);
+    const flags = view.getUint16(p + 8, true);
+    const compression = view.getUint16(p + 10, true);
+    const compressedSize = view.getUint32(p + 20, true);
+    const size = view.getUint32(p + 24, true);
+    const nameLen = view.getUint16(p + 28, true);
+    const extraLen = view.getUint16(p + 30, true);
+    const commentLen = view.getUint16(p + 32, true);
+    const external = view.getUint32(p + 38, true);
+    if (p + 46 + nameLen > bytes.length) throw fmt();
+    const name = decoder.decode(bytes.subarray(p + 46, p + 46 + nameLen));
+    if (compressedSize === 0xffffffff || size === 0xffffffff) throw fmt();
+    // 高字节 3 = Unix：外部属性高 16 位是文件模式，S_IFLNK = 0o120000
+    const unix = madeBy >> 8 === 3;
+    const mode = (external >>> 16) & 0o170000;
+    out.push({ name, compressedSize, size, compression, encrypted: (flags & 1) === 1, symlink: unix && mode === 0o120000, directory: name.endsWith("/") || (unix && mode === 0o040000) });
+    p += 46 + nameLen + extraLen + commentLen;
+  }
+  return out;
+}

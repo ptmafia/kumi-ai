@@ -566,20 +566,82 @@ export async function webFetchPage(url: string, o: { workspaceId: string; signal
   }
 }
 
-async function fetchHops(state: { cur: string }, workspaceId: string, signal: AbortSignal, startedAt: number): Promise<WebFetchOutcome> {
+/**
+ * 跟跳转取一个地址（最多 REDIRECTS_MAX 跳）：safeFetch 每次都重新解析并检查地址（内网、带账号密码的地址拒绝），本身不跟跳转。
+ * 返回最后一跳的响应（body 没读）；跳转太多返回 null。state.cur 跟着更新成当前地址。
+ */
+async function followHops(state: { cur: string }, accept: string, signal: AbortSignal, timeLeft: () => number): Promise<Response | null> {
   for (let hop = 0; hop <= REDIRECTS_MAX; hop++) {
-    // safeFetch 每次都重新解析并检查地址（内网、带账号密码的地址拒绝），本身不跟跳转
-    const res = await safeFetch(state.cur, {
-      timeoutMs: Math.max(1000, FETCH_TIMEOUT_MS - (Date.now() - startedAt)),
-      headers: { "user-agent": USER_AGENT, accept: "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.1", "accept-encoding": "identity" },
-      signal,
-    });
+    const res = await safeFetch(state.cur, { timeoutMs: Math.max(1000, timeLeft()), headers: { "user-agent": USER_AGENT, accept, "accept-encoding": "identity" }, signal });
     const location = res.headers.get("location");
     if (res.status >= 300 && res.status < 400 && location) {
       await res.body?.cancel().catch(() => undefined);
       state.cur = new URL(location, state.cur).href;
       continue;
     }
+    return res;
+  }
+  return null;
+}
+
+export type FetchedResource = { ok: true; url: string; status: number; contentType: string; bytes: Buffer; truncated: boolean } | { ok: false; url: string; code: "refused" | "http_error" | "unreachable" | "timeout" | "too_many_redirects" | "bad_type" | "bad_encoding"; status?: number; contentType?: string; error: string };
+
+/**
+ * 取一份外部资源的原始字节（导入网页的页面、样式表、图片、字体：server/landing-pages/import.ts），与 web_fetch 同一条安全链路：
+ * 每一跳都过 safeFetch（不连内网）、整次一个截止时间、最多读 max 字节（超出 truncated）、按 Content-Encoding 在上限内解压。
+ * accepts：内容类型（去掉参数、小写）收不收；不收返回 bad_type。不计 web_fetch 的限流（调用方自己限）。
+ */
+export async function fetchResource(url: string, o: { accept: string; max: number; timeoutMs: number; accepts?: (type: string) => boolean; signal?: AbortSignal }): Promise<FetchedResource> {
+  const ctl = new AbortController();
+  const signal = o.signal ? AbortSignal.any([o.signal, ctl.signal]) : ctl.signal;
+  const startedAt = Date.now();
+  const state = { cur: String(url ?? "").trim() };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      ctl.abort(new DOMException("deadline", "TimeoutError"));
+      reject(new Deadline());
+    }, o.timeoutMs);
+  });
+  const run = async (): Promise<FetchedResource> => {
+    const res = await followHops(state, o.accept, signal, () => o.timeoutMs - (Date.now() - startedAt));
+    if (!res) return { ok: false, url: state.cur, code: "too_many_redirects", error: "too many redirects" };
+    const type = (res.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
+    if (res.status >= 400 || res.status < 200) {
+      await res.body?.cancel().catch(() => undefined);
+      return { ok: false, url: state.cur, status: res.status, code: "http_error", error: `HTTP ${res.status}` };
+    }
+    if (o.accepts && !o.accepts(type)) {
+      await res.body?.cancel().catch(() => undefined);
+      return { ok: false, url: state.cur, status: res.status, contentType: type, code: "bad_type", error: type || "unknown type" };
+    }
+    const encoding = res.headers.get("content-encoding") ?? "";
+    // 多读 1 字节判断有没有超（截断不报错，交给调用方决定）
+    const read = await readCapped(res, o.max + 1);
+    const raw = await decompress(read, encoding, o.max + 1);
+    if (!raw) return { ok: false, url: state.cur, status: res.status, code: "bad_encoding", error: encoding };
+    return { ok: true, url: state.cur, status: res.status, contentType: type, bytes: raw.subarray(0, o.max), truncated: raw.length > o.max };
+  };
+  try {
+    return await Promise.race([run(), deadline]);
+  } catch (e) {
+    if (e instanceof Deadline || ctl.signal.aborted) return { ok: false, url: state.cur, code: "timeout", error: "timeout" };
+    if (e instanceof ApiError) return { ok: false, url: state.cur, code: "refused", error: e.message };
+    return { ok: false, url: state.cur, code: "unreachable", error: errText(e) };
+  } finally {
+    clearTimeout(timer);
+    deadline.catch(() => undefined);
+  }
+}
+
+/** 按响应头或 <meta charset> 把网页字节解码成文本（导入网页与 web_fetch 共用） */
+export const decodeHtml = (bytes: Buffer, contentType: string): string => decode(bytes, contentType);
+
+async function fetchHops(state: { cur: string }, workspaceId: string, signal: AbortSignal, startedAt: number): Promise<WebFetchOutcome> {
+  {
+    const res = await followHops(state, "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.1", signal, () => FETCH_TIMEOUT_MS - (Date.now() - startedAt));
+    // i18n-ignore：给模型看的失败说明
+    if (!res) return { ok: false, url: state.cur, code: "too_many_redirects", error: `跳转超过 ${REDIRECTS_MAX} 次，没有读到网页。` };
     if (res.status >= 400 || res.status < 200) {
       await res.body?.cancel().catch(() => undefined);
       log.info("web_fetch", { workspaceId, status: res.status });
@@ -623,8 +685,6 @@ async function fetchHops(state: { cur: string }, workspaceId: string, signal: Ab
     const { truncated, ...rest } = page;
     return { ok: true, url: state.cur, status: res.status, ...rest, ...(truncated ? { truncated: true as const } : {}), untrusted: UNTRUSTED };
   }
-  // i18n-ignore：给模型看的失败说明
-  return { ok: false, url: state.cur, code: "too_many_redirects", error: `跳转超过 ${REDIRECTS_MAX} 次，没有读到网页。` };
 }
 
 // ── 外发防护：读过外部内容后只放行出现过的网址 ───────────────────────────

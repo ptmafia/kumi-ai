@@ -57,6 +57,37 @@ export function normalizeSettings(raw: unknown): LandingPageSettings {
     designSpecVersion: typeof r.designSpecVersion === "number" && Number.isInteger(r.designSpecVersion) && r.designSpecVersion >= 0 ? r.designSpecVersion : null,
     plan: normalizePlanLink(r.plan),
     code: readPageCode(r.code),
+    import: normalizeImportLink(r.import),
+  };
+}
+
+/** 导入来源（提交导入时写；用户改不了，风险可「知道了」清掉） */
+function normalizeImportLink(raw: unknown): LandingPageSettings["import"] {
+  if (!raw || typeof raw !== "object") return null;
+  const p = raw as Record<string, unknown>;
+  if (typeof p.importId !== "string" || !p.source || typeof p.source !== "object") return null;
+  const sha = (v: unknown) => (typeof v === "string" && /^[a-f0-9]{16,128}$/.test(v) ? v : null);
+  const src = p.source as Record<string, unknown>;
+  const kind = src.kind === "zip" || src.kind === "url" ? src.kind : "html";
+  const risks = Array.isArray(p.risks) ? p.risks : [];
+  return {
+    importId: p.importId.slice(0, 80),
+    source: { kind, name: String(src.name ?? "").slice(0, 200), ...(typeof src.url === "string" ? { url: src.url.slice(0, 2000) } : {}), ...(typeof src.bytes === "number" ? { bytes: src.bytes } : {}) },
+    at: typeof p.at === "number" ? p.at : 0,
+    structureSha: sha(p.structureSha),
+    kickoffSha: sha(p.kickoffSha),
+    kickoffFor: sha(p.kickoffSha) && typeof p.kickoffFor === "string" ? p.kickoffFor.slice(0, 80) : null,
+    ...(sha(p.kickoffSha) && p.kickoffMode === "send" ? { kickoffMode: "send" as const } : {}),
+    risks: risks
+      .filter((r): r is Record<string, unknown> => !!r && typeof r === "object" && typeof (r as Record<string, unknown>).kind === "string")
+      .slice(0, 50)
+      .map((r) => ({
+        kind: String(r.kind).slice(0, 30) as never,
+        count: typeof r.count === "number" && r.count > 0 ? Math.floor(r.count) : 1,
+        ...(typeof r.detail === "string" ? { detail: r.detail.slice(0, 300) } : {}),
+        ...(typeof r.ptId === "string" ? { ptId: r.ptId.slice(0, 40) } : {}),
+        ...(typeof r.section === "string" ? { section: r.section.slice(0, 80) } : {}),
+      })),
   };
 }
 

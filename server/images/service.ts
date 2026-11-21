@@ -30,7 +30,7 @@ export const IMAGE_MAX_BYTES = 10 * 1024 * 1024;
 /** 源里不再出现的引用登记多久之后才删（上传了还没插进页面、Figma 读了还没写进页面） */
 const REFERENCE_GRACE_MS = 24 * 60 * 60_000;
 /** 服务端来源：先转 WebP */
-const SERVER_ORIGINS: ReadonlySet<ImageOrigin> = new Set(["paste", "url", "figma", "ai"]);
+const SERVER_ORIGINS: ReadonlySet<ImageOrigin> = new Set(["paste", "url", "figma", "ai", "import"]);
 
 export type StoredImage = { assetId: string; url: string; sha: string; ext: string; mime: string; width: number; height: number; bytes: number; reused: boolean };
 export type StoreImageInput = ({ bytes: Uint8Array; url?: undefined } | { url: string; bytes?: undefined }) & {

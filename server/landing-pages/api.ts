@@ -46,6 +46,8 @@ export async function handleLandingPagesApi(req: IncomingMessage, res: ServerRes
     return send(res, await getPage(ctx, r.id, base)), true;
   }
   if (!parts[1]) return false;
+  // 导入网页（server/landing-pages/import.ts；设计 §7「导入」）：发起 / 查看 / 预览 / 重试 / 提交 / 删除，只给发起的人
+  if (parts[1] === "imports") return handleImports(req, res, ctx, parts, method, h, ui, base);
   // 文件夹的代码标签（server/landing-pages/code.ts；设计 §7「代码继承」、§10-4）
   if (parts[1] === "folder-code" && parts[2]) {
     const folderId = decodeURIComponent(parts[2]);
@@ -98,6 +100,11 @@ export async function handleLandingPagesApi(req: IncomingMessage, res: ServerRes
   }
   // 从企划做成的页面：编辑器第一次打开时读走开场指令（预填进 AI 输入框，不自动发送；读一次即清）
   if (parts.length === 3 && sub === "plan-kickoff" && method === "POST") return send(res, await (await import("../plans/handoff.ts")).takeKickoff(ctx, id, ui)), true;
+  // 导入网页建的页：页面检查里的还原风险「知道了」
+  if (parts.length === 4 && sub === "import-risks" && parts[3] === "dismiss" && method === "POST") {
+    await (await import("./import.ts")).dismissImportRisks(ctx, id);
+    return send(res, await getPage(ctx, id, base)), true;
+  }
   // SEO 与分享（server/landing-pages/seo.ts）、页面体检（audit.ts）
   // AI 写 / AI 体检 / 一键优化都是后台任务（seo-ai.ts）：发起立即 202，进度与结果看 GET …/ai-check
   if (parts.length === 4 && sub === "seo" && parts[3] === "ai-write" && method === "POST") return send(res, await (await import("./seo-ai.ts")).startAiTask(ctx, id, "write", {}, ui), 202), true;
@@ -190,5 +197,56 @@ export async function handleLpComponentsApi(req: IncomingMessage, res: ServerRes
   const id = decodeURIComponent(parts[1]!);
   if (method === "GET") return send(res, await C.getComponent(ctx, id)), true;
   if (method === "PUT") return send(res, await C.saveComponent(ctx, { ...parse(componentBody, await json(req, 800 * 1024)), id })), true;
+  return false;
+}
+
+/** 读上传的原始字节（超过 max 立即 413，不读完） */
+async function rawBody(req: IncomingMessage, max: number, tooLarge: () => never): Promise<Uint8Array> {
+  if (Number(req.headers["content-length"]) > max) tooLarge();
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += (chunk as Buffer).length;
+    if (size > max) tooLarge();
+    chunks.push(chunk as Buffer);
+  }
+  return new Uint8Array(Buffer.concat(chunks));
+}
+
+const commitBody = z.object({ name: z.string().max(200), decisions: z.record(z.string().max(20), z.boolean()).optional(), keepPageScripts: z.boolean().optional(), copyright: z.boolean() }).strict();
+
+/**
+ * 导入网页：
+ *   GET    /api/landing-pages/imports                     → { imports }（我最近的、没转成页面的）
+ *   POST   /api/landing-pages/imports?kind=html|zip&name= 正文是文件原始字节（HTML ≤ 10MB / ZIP ≤ 50MB）；或 JSON { url } → ImportView（立即返回，后台解析）
+ *   GET    /api/landing-pages/imports/:id                 → ImportView（状态、进度、结果摘要）
+ *   GET    /api/landing-pages/imports/:id/preview         → { html }（原页去掉脚本，图片内联成 data:）
+ *   POST   /api/landing-pages/imports/:id/retry           → ImportView
+ *   POST   /api/landing-pages/imports/:id/commit          { name, decisions?, keepPageScripts?, copyright } → { pageId }
+ *   DELETE /api/landing-pages/imports/:id
+ */
+async function handleImports(req: IncomingMessage, res: ServerResponse, ctx: Context, parts: string[], method: string, h: Helpers, ui: ReturnType<typeof requestLocale>, base: string): Promise<boolean> {
+  const { send, json } = h;
+  const I = await import("./import.ts");
+  if (parts.length === 2 && method === "GET") return send(res, { imports: await I.listImports(ctx, ui) }), true;
+  if (parts.length === 2 && method === "POST") {
+    const type = String(req.headers["content-type"] ?? "").split(";")[0]!.trim().toLowerCase();
+    if (type === "application/json") {
+      const b = parse(z.object({ url: z.string().min(1).max(2000) }).strict(), await json(req, 4096));
+      return send(res, await I.startImport(ctx, { kind: "url", url: b.url }, ui), 202), true;
+    }
+    if (ctx.role === "viewer") fail(403, "查看者不能导入网页");
+    const q = new URL(req.url || "/", "http://localhost").searchParams;
+    const kind = q.get("kind") === "zip" ? "zip" : "html";
+    const { IMPORT_LIMITS } = await import("../../shared/landing-pages/import.ts");
+    const bytes = await rawBody(req, kind === "zip" ? IMPORT_LIMITS.zipBytes : IMPORT_LIMITS.htmlBytes, () => (kind === "zip" ? fail(413, "ZIP 不能超过 50MB", undefined, { code: "too_large" }) : fail(413, "HTML 文件不能超过 10MB", undefined, { code: "too_large" })));
+    return send(res, await I.startImport(ctx, { kind, bytes, name: (q.get("name") ?? "").slice(0, 200) }, ui), 202), true;
+  }
+  const id = decodeURIComponent(parts[2] ?? "");
+  if (parts.length === 3 && method === "GET") return send(res, await I.getImport(ctx, id, ui)), true;
+  if (parts.length === 3 && method === "DELETE") return await I.deleteImport(ctx, id), send(res, { ok: true }), true;
+  if (parts.length === 4 && parts[3] === "preview" && method === "GET") return send(res, await I.importPreview(ctx, id)), true;
+  if (parts.length === 4 && parts[3] === "retry" && method === "POST") return send(res, await I.retryImport(ctx, id, ui), 202), true;
+  if (parts.length === 4 && parts[3] === "commit" && method === "POST") return send(res, await I.commitImport(ctx, id, parse(commitBody, await json(req, 16 * 1024)), ui, base)), true;
   return false;
 }

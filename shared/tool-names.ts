@@ -33,6 +33,7 @@ export const BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
   "module_handoff",
   "figma_read",
   "lp_component_save",
+  "import_page",
   "web_search",
   "web_fetch",
   "ask_user",

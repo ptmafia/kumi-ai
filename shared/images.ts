@@ -15,11 +15,11 @@ export const isImageMime = (mime: string | null | undefined) => !!mime && mime i
 // i18n-ignore：结构 · 文件名格式（与语言无关）；没命中就不是图片文件（404）
 export const IMAGE_FILE_RE = /^([a-f0-9]{64})\.(png|jpg|gif|webp|avif)$/;
 
-/** 图片从哪来：上传 / 粘贴地址 / Figma 导出 / 外链下载 / AI 生成 / 旧的页面媒体库迁移 */
-export const IMAGE_ORIGINS = ["upload", "paste", "figma", "url", "ai", "migrated"] as const;
+/** 图片从哪来：上传 / 粘贴地址 / Figma 导出 / 外链下载 / AI 生成 / 旧的页面媒体库迁移 / 导入网页 */
+export const IMAGE_ORIGINS = ["upload", "paste", "figma", "url", "ai", "migrated", "import"] as const;
 export type ImageOrigin = (typeof IMAGE_ORIGINS)[number];
 /** 自动入库的来源（不是用户自己传的）：归引用它的资产的所有者，资产库「全部」默认不显示 */
-export const AUTO_ORIGINS: ReadonlySet<ImageOrigin> = new Set(["figma", "url", "ai", "migrated"]);
+export const AUTO_ORIGINS: ReadonlySet<ImageOrigin> = new Set(["figma", "url", "ai", "migrated", "import"]);
 
 /** 图片资产的附加属性（存在文件明细 asset_files.image，资产 summary 里冗余一份） */
 export type ImageMeta = { width: number; height: number; alt: string; tags: string[]; origin: ImageOrigin; /** 服务端转成 WebP 之前的大小（没转时不写） */ originalBytes?: number };
@@ -137,7 +137,7 @@ export function imageSize(b: Uint8Array): { width: number; height: number } | nu
 /** 来源筛选：全部 / 未使用 / 上传的（含粘贴地址）/ 来自页面（页面里贴的外链图、以前存在页面里的图）/ 来自 Figma / AI 生成 */
 export const IMAGE_SOURCES = ["all", "unused", "upload", "page", "figma", "ai"] as const;
 export type ImageSource = (typeof IMAGE_SOURCES)[number];
-export const SOURCE_ORIGINS: Record<Exclude<ImageSource, "all" | "unused">, ImageOrigin[]> = { upload: ["upload", "paste"], page: ["url", "migrated"], figma: ["figma"], ai: ["ai"] };
+export const SOURCE_ORIGINS: Record<Exclude<ImageSource, "all" | "unused">, ImageOrigin[]> = { upload: ["upload", "paste"], page: ["url", "migrated", "import"], figma: ["figma"], ai: ["ai"] };
 
 /** 一处引用：哪份资产用着这张图；inDraft = 当前草稿里还有（没有 = 只在已发布版本或历史里）；canEdit = 当前用户能改那份资产 */
 export type ImageUse = { id: string; kind: string; name: string; inDraft: boolean; published: boolean; canEdit: boolean };

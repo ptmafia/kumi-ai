@@ -37,7 +37,7 @@ const imageField = (key: "alt" | "tags") =>
 
 /** 图片 mime（与 shared/images.ts IMAGE_EXT 一致）在列表冗余 summary 里的写法 */
 const IMAGE_MIME_LIKE = ["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif"].map((m) => `%"mimeType":"${m}"%`);
-const AUTO_ORIGIN_LIKE = ["figma", "url", "ai", "migrated"].map((o) => `%"origin":"${o}"%`);
+const AUTO_ORIGIN_LIKE = ["figma", "url", "ai", "migrated", "import"].map((o) => `%"origin":"${o}"%`);
 const likeAny = (col: string, prefix: string, patterns: string[]) => ({
   sql: `(${patterns.map((_, i) => `${col} LIKE :${prefix}${i}`).join(" OR ")})`,
   params: Object.fromEntries(patterns.map((p, i) => [`${prefix}${i}`, p])),

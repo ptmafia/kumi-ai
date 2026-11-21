@@ -31,6 +31,7 @@
  * 公开（匿名）：GET /s/:slug/、/s/:slug/img/:file（Kumi 托管）；OPTIONS|POST /api/public/landing-pages/:id/events { kind, key? }（数据信标）
  */
 
+import type { LandingPageImportLink, LandingPageImportView } from "./import.ts";
 import type { AiCheckRefs, AiCheckResults, AiTasks, AuditCacheRef, LandingPageSeo, SeoFixes } from "./seo.ts";
 import type { CodeSnippet, InheritedSnippet, PageCode, RedeployState } from "./code.ts";
 
@@ -60,6 +61,8 @@ export interface LandingPageSettings {
   plan: LandingPagePlanLink | null;
   /** 页面自己的代码标签与「本页停用」的继承项（shared/landing-pages/code.ts；不随版本，改了即时对线上生效） */
   code: PageCode;
+  /** 这页是从哪导入的（导入网页，server/landing-pages/import.ts）：来源、原页精简结构、开场指令、还原风险；不是导入的为 null */
+  import: LandingPageImportLink | null;
 }
 
 /** 受影响的已发布页面（文件夹代码保存前的确认、对话框里的说明）：别人的页面看得到的给名字（最多 50 个，多的计数），看不到的只给个数 */
@@ -202,6 +205,8 @@ export interface LandingPageRecord {
   designSpec: LandingPageDesignSpec | null;
   /** 来自企划（做成页面）；不是从企划来的为 null */
   plan: LandingPagePlanView | null;
+  /** 导入来源（导入网页）；不是导入的为 null */
+  import?: LandingPageImportView | null;
 }
 
 export interface LandingPageVersionInfo {

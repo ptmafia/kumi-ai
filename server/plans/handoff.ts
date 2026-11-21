@@ -312,7 +312,11 @@ export async function takeKickoff(ctx: Context, pageId: string, ui: Locale = "zh
   const { settingsOf, casSettings } = await import("../landing-pages/seo.ts");
   const { row } = await loadPage(ctx, pageId, "edit");
   const link = settingsOf(row).plan;
-  if (!link?.kickoffSha || link.kickoffFor !== ctx.userId) return { text: null, send: false, blocked: null };
+  if (!link?.kickoffSha || link.kickoffFor !== ctx.userId) {
+    // 导入网页建的页：开场指令在 settings.import 上（server/landing-pages/import.ts），同一个接口兑付
+    const imp = await (await import("../landing-pages/import.ts")).takeImportKickoff(ctx, pageId);
+    return imp.text ? { text: imp.text, send: imp.send, blocked: imp.send ? await aiReadiness(ctx, ui) : null } : { text: null, send: false, blocked: null };
+  }
   const want = link.kickoffSha;
   const text = await getBlobText(ctx.workspaceId, want).catch(() => null);
   let won = false;

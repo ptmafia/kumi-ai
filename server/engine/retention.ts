@@ -209,16 +209,18 @@ async function referencedShas(workspaceId: string, payloads?: Map<string, Set<st
     for (const r of rows) add(r.fonts);
     if (rows.length < 1000) break;
   }
-  // 落地页 settings 里指向对象存储的小指针：AI 体检结果（aiCheck.seo / geo.sha）、页面体检缓存（auditCache.sha）、待兑付的开场指令（plan.kickoffSha）
+  // 落地页 settings 里指向对象存储的小指针：AI 体检结果（aiCheck.seo / geo.sha）、页面体检缓存（auditCache.sha）、待兑付的开场指令（plan.kickoffSha、import.kickoffSha）、导入的原页结构（import.structureSha）
   for (let skip = 0; ; skip += 1000) {
     const rows = await repo(LandingPages).find({ where: { workspaceId }, select: { id: true, settings: true }, order: { id: "ASC" }, skip, take: 1000 });
     for (const r of rows) {
       try {
-        const st = JSON.parse(r.settings || "{}") as { aiCheck?: Record<string, { sha?: unknown }>; auditCache?: { sha?: unknown }; plan?: { kickoffSha?: unknown; copySha?: unknown; prevCopySha?: unknown; pendingCopySha?: unknown } };
+        const st = JSON.parse(r.settings || "{}") as { aiCheck?: Record<string, { sha?: unknown }>; auditCache?: { sha?: unknown }; plan?: { kickoffSha?: unknown; copySha?: unknown; prevCopySha?: unknown; pendingCopySha?: unknown }; import?: { structureSha?: unknown; kickoffSha?: unknown } };
         for (const ref of Object.values(st.aiCheck ?? {})) if (typeof ref?.sha === "string") out.add(ref.sha);
         if (typeof st.auditCache?.sha === "string") out.add(st.auditCache.sha);
         // 从企划做成的页面还没兑付的开场指令（server/plans/handoff.ts）
         for (const v of [st.plan?.kickoffSha, st.plan?.copySha, st.plan?.prevCopySha, st.plan?.pendingCopySha]) if (typeof v === "string") out.add(v);
+        // 导入网页建的页（server/landing-pages/import.ts）：原页精简结构（import_page 读）、还没兑付的开场指令
+        for (const v of [st.import?.structureSha, st.import?.kickoffSha]) if (typeof v === "string") out.add(v);
       } catch {
         /* 坏数据当没有 */
       }

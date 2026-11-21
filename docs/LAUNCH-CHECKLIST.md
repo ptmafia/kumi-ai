@@ -71,6 +71,8 @@
 - **边缘发布的字体文件待真实边缘核对**：落地页发布到边缘时产物带 `fonts/<sha>.woff2`（发布时子集化，`server/fonts/publish.ts`）。上线前在真实边缘上核对这些文件的 `Content-Type`（子集应为 `font/woff2`，回退整字体时是 `font/ttf` 等）与缓存头（内容哈希地址，应为长缓存 immutable）；Kumi 托管的已由测试覆盖。
 - **表单公开提交的限流没有按 IP 汇总的上限**：表单公开提交的限流按 IP+公开码；同一 IP 换不存在的公开码探测时没有按 IP 汇总的上限（共享出口 NAT 会被连坐，上线时按流量再定）（`server/forms/public.ts` 的 `handleSubmit`）。
 
+- **导入网页的还原度**（`server/landing-pages/import-core.ts`）：样式靠 jsdom 计算（不引入无头浏览器；媒体查询按 jsdom 的默认宽度约 1024 判断），靠脚本渲染、样式写在运行时的页面只能按结构还原，审阅页提示改成「另存为 ZIP」。上线前拿 10 个常见营销页（含日文 LP）对比还原度，决定要不要接浏览器渲染（截图 + 计算样式）当可选的解析器；网址导入时外链图片、样式、字体都从 Kumi 服务器发起请求，出口 IP 与 User-Agent 按运维规范定。
+
 ## 7. Kumi 作为 MCP 服务端
 
 设计：[superpowers/specs/2026-10-16-kumi-mcp-server-design.md](superpowers/specs/2026-10-16-kumi-mcp-server-design.md)。

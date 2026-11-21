@@ -28,16 +28,27 @@ export function versionFonts(v: Pick<LandingPageVersionRow, "fonts">): Published
   }
 }
 
-/** 源 → 发布要带的字体（子集化，规则见文件头）。have：这份页面登记引用着的字节（module_media；没登记的字体不带，与图片同一条规则） */
-export async function computeFonts(workspaceId: string, source: string, have: Set<string>): Promise<PublishedFont[]> {
+/** 一次发布子集化的总时限：到点还没出来的字体回退整字体（并行受 worker 池限，server/fonts/subset.ts） */
+let totalMs = 60_000;
+/** 测试用：改总时限（null 恢复） */
+export function _setPublishFontsDeadlineForTests(ms: number | null): void {
+  totalMs = ms ?? 60_000;
+}
+
+/**
+ * 源 → 发布要带的字体（子集化，规则见文件头）。have：这份页面登记引用着的字节（module_media；没登记的字体不带，与图片同一条规则）。
+ * compiled：成品文档（库组件已展开）——从它收字，别名 / 样式从源的主题块看；不给就用源。
+ */
+export async function computeFonts(workspaceId: string, source: string, have: Set<string>, compiled?: string | null): Promise<PublishedFont[]> {
   const { core } = await import("../landing-pages/core.ts");
   const doc = core.parse(source);
   const declared = (declaredOf(doc) ?? []).filter((d) => d.source !== "google" && d.faces.length);
   if (!declared.length) return [];
+  const textDoc = compiled ? new (await import("jsdom")).JSDOM(compiled).window.document : doc;
   // 字体字节 → 覆盖的文字（几款声明共用一份字节时取并集）
   const bySha = new Map<string, { ext: string; text: string }>();
   for (const d of declared) {
-    const text = textForFont(doc, d.token, d.family);
+    const text = textForFont(doc, d.token, d.family, textDoc);
     for (const f of d.faces) {
       const ref = fontFileRefsIn(f.url)[0];
       if (!ref) continue;
@@ -47,24 +58,32 @@ export async function computeFonts(workspaceId: string, source: string, have: Se
   }
   const { subsetForPublish } = await import("./subset.ts");
   const { hasBlob, getBlob } = await import("../blobs/store.ts");
-  const out: PublishedFont[] = [];
-  for (const [sha, { ext, text }] of bySha) {
-    if (!have.has(sha) || !(await hasBlob(workspaceId, sha).catch(() => false))) {
-      log.warn("发布时字体文件找不到，这款字体在线上用回退字体显示", { workspaceId, sha });
-      continue;
-    }
-    const r = await subsetForPublish(workspaceId, sha, subsetCodepoints(text));
-    if (r) out.push({ src: sha, file: `${r.sha}.woff2`, subset: true, bytes: r.bytes });
-    else out.push({ src: sha, file: `${sha}.${ext}`, subset: false, bytes: (await getBlob(workspaceId, sha)).byteLength });
-  }
-  return out;
+  const whole = async (sha: string, ext: string): Promise<PublishedFont> => ({ src: sha, file: `${sha}.${ext}`, subset: false, bytes: (await getBlob(workspaceId, sha)).byteLength });
+  const deadline = new Promise<"timeout">((r) => {
+    const t = setTimeout(() => r("timeout"), totalMs);
+    t.unref?.();
+  });
+  // 各字体并行（worker 池限并发），整次有总时限：到点还没好的用整字体
+  const results = await Promise.all(
+    [...bySha].map(async ([sha, { ext, text }]): Promise<PublishedFont | null> => {
+      if (!have.has(sha) || !(await hasBlob(workspaceId, sha).catch(() => false))) {
+        log.warn("发布时字体文件找不到，这款字体在线上用回退字体显示", { workspaceId, sha });
+        return null;
+      }
+      const r = await Promise.race([subsetForPublish(workspaceId, sha, subsetCodepoints(text)), deadline]);
+      if (r === "timeout") log.warn("字体子集化超过发布总时限，改用整个字体", { workspaceId, sha });
+      return r && r !== "timeout" ? { src: sha, file: `${r.sha}.woff2`, subset: true, bytes: r.bytes } : whole(sha, ext);
+    }),
+  );
+  return results.filter((x): x is PublishedFont => !!x);
 }
 
 /** 这一版发布要带的字体：版本行里记过就用，没有就算一次并记下（条件写：已经有人记了就用他的） */
 export async function fontsForVersion(workspaceId: string, v: LandingPageVersionRow, source: string, have: Set<string>): Promise<PublishedFont[]> {
   const known = versionFonts(v);
   if (known) return known;
-  const fonts = await computeFonts(workspaceId, source, have);
+  const { versionCompiled } = await import("../landing-pages/service.ts");
+  const fonts = await computeFonts(workspaceId, source, have, await versionCompiled(v).catch(() => null));
   const text = JSON.stringify(fonts);
   const r = await repo(LandingPageVersions).update({ pageId: v.pageId, version: v.version, workspaceId, fonts: IsNull() }, { fonts: text });
   if (!r.affected) {

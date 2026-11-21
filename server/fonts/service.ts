@@ -15,7 +15,7 @@ import { storeAssetBytes } from "../engine/assets.ts";
 import { atLeast, permissionsOf } from "../assets/acl.ts";
 import { fail, type Context } from "../store";
 import { publicBaseUrl } from "../oauth.ts";
-import { FONT_MAX_BYTES, FONT_MIME, fontMeta, isFontMime, safeFamilyName, sniffFont, type FontKind } from "../../shared/fonts/sfnt.ts";
+import { FONT_MAX_BYTES, FONT_MIME, isFontMime, safeFamilyName, sfntMeta, sniffFont, type FontKind } from "../../shared/fonts/sfnt.ts";
 import { FONT_EXT_OF_MIME, fontUrl } from "../../shared/fonts/files.ts";
 import { FONT_WEIGHTS, sameFamilyName } from "../../shared/fonts/declaration.ts";
 import { libraryFamiliesOf, type LibraryFamily } from "../../shared/fonts/usage.ts";
@@ -23,8 +23,6 @@ import { libraryFamiliesOf, type LibraryFamily } from "../../shared/fonts/usage.
 export type FontMetaStored = { family: string; weight: number; style: "normal" | "italic"; glyphs: number; kind: FontKind };
 export type StoredFont = FontMetaStored & { assetId: string; name: string; url: string; sha: string; bytes: number; reused: boolean };
 export type FontItem = FontMetaStored & { assetId: string; name: string; url: string; sha: string; bytes: number; ownerId: string; updatedAt: number; mine: boolean };
-
-const decompressWoff2 = async (b: Uint8Array) => (await import("woff2-encoder")).decompress(b);
 
 const tooLarge = () => fail(413, "字体文件不能超过 20MB", undefined, { code: "font_too_large" });
 
@@ -38,15 +36,20 @@ const fileNameOf = (name: string | undefined, sha: string, ext: string) => {
 export type FontOverride = { family?: string; weight?: number; style?: "normal" | "italic" };
 
 /** 存一个字体文件成字体资产（规则见文件头） */
-export async function storeFont(ctx: Context, input: { bytes: Uint8Array; name?: string; override?: FontOverride }): Promise<StoredFont> {
+export async function storeFont(ctx: Context, input: { bytes: Uint8Array; name?: string; override?: FontOverride; base?: string }): Promise<StoredFont> {
   if (ctx.role === "viewer") fail(403, "查看者不能上传字体");
+  // 地址与当前请求同源（publicBaseUrl(req)；配了 KUMI_PUBLIC_URL 时就是它）
+  const base = input.base ?? publicBaseUrl();
   const bytes = input.bytes;
   if (bytes.byteLength > FONT_MAX_BYTES) tooLarge();
   const kind = sniffFont(bytes);
   if (!kind) fail(415, "只支持 TTF、OTF、WOFF、WOFF2 字体文件", undefined, { code: "font_type" });
-  let meta: Awaited<ReturnType<typeof fontMeta>>;
+  let meta: ReturnType<typeof sfntMeta>;
   try {
-    meta = await fontMeta(bytes, decompressWoff2);
+    // WOFF / WOFF2 在 worker 里解开（有上限与超时，server/fonts/subset.ts）；主线程只读解开后的几张表
+    const sf = await (await import("./subset.ts")).sfntInWorker(bytes);
+    if (!sf) throw new Error("not decodable");
+    meta = sfntMeta(sf.sfnt, sf.kind);
   } catch {
     fail(400, "这个字体文件读不出来（可能已损坏），换一个文件试试", undefined, { code: "font_invalid" });
   }
@@ -67,10 +70,10 @@ export async function storeFont(ctx: Context, input: { bytes: Uint8Array; name?:
   if (found) {
     const same = found.font && found.font.family === family && found.font.weight === weight && found.font.style === style;
     if (!same) await updateAsset(ctx, found.id, { data: { format: "file", fileName: found.fileName, mimeType: mime, size: bytes.byteLength, sha, agentId: "", sessionId: "", font } });
-    return { assetId: found.id, name: found.fileName, url: fontUrl(publicBaseUrl(), found.id, sha, kind!), sha, bytes: bytes.byteLength, reused: true, ...font };
+    return { assetId: found.id, name: found.fileName, url: fontUrl(base, found.id, sha, kind!), sha, bytes: bytes.byteLength, reused: true, ...font };
   }
   const a = await createAsset(ctx, "file", fileName, { format: "file", fileName, mimeType: mime, size: bytes.byteLength, sha, agentId: "", sessionId: "", font }, { ownerId });
-  return { assetId: a.id, name: fileName, url: fontUrl(publicBaseUrl(), a.id, sha, kind!), sha, bytes: bytes.byteLength, reused: false, ...font };
+  return { assetId: a.id, name: fileName, url: fontUrl(base, a.id, sha, kind!), sha, bytes: bytes.byteLength, reused: false, ...font };
 }
 
 async function ownFont(workspaceId: string, ownerId: string, sha: string): Promise<{ id: string; fileName: string; font: FontMetaStored | null } | null> {

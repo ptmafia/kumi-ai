@@ -129,8 +129,8 @@ test("missing detection union excludes generic", () => {
   // generic（system-ui、sans-serif、var()）、已声明（Old Brand）、页面自带 @font-face（Own Face）、纯数字字重 class 都不算
   for (const n of ["system-ui", "sans-serif", "Old Brand", "Own Face", "600", "500"]) assert.ok(!names.includes(n), n);
   const serif = missing.find((m) => m.family === "Noto Serif JP")!;
-  assert.deepEqual(serif.sources, ["theme"]);
-  assert.deepEqual(serif.weights, [700]);
+  assert.deepEqual(serif.sources, ["theme", "css"], "h2 的 font-family: var(--font-heading) 解到同一款");
+  assert.deepEqual(serif.weights, [400, 700], "css 引用按 400 计");
   assert.equal(serif.elements, 1);
   assert.deepEqual(missing.find((m) => m.family === "Figma Font")!.weights, [300]);
 
@@ -213,6 +213,7 @@ function woffFromSfnt(sfnt: Uint8Array): Uint8Array {
   w.setUint32(4, v.getUint32(0));
   w.setUint32(8, size);
   w.setUint16(12, num);
+  w.setUint32(16, 12 + num * 16 + tables.reduce((n, t) => n + ((t.orig + 3) & ~3), 0));
   let off = 44 + num * 20;
   tables.forEach((t, i) => {
     const o = 44 + i * 20;
@@ -304,6 +305,62 @@ test("subset keeps used glyphs", async () => {
   assert.equal(await subsetFont(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]), [65]), null);
 });
 
+/** 手拼一个 WOFF 1：tables = [{ tag, data（已压缩或原样）, orig }]，total = 头部 totalSfntSize */
+function rawWoff(tables: { data: Uint8Array; orig: number; off?: number }[], o: { total?: number; num?: number } = {}): Uint8Array {
+  const num = o.num ?? tables.length;
+  let size = 44 + tables.length * 20;
+  for (const t of tables) size += (t.data.length + 3) & ~3;
+  const out = new Uint8Array(size);
+  const w = new DataView(out.buffer);
+  w.setUint32(0, 0x774f4646);
+  w.setUint32(4, 0x00010000);
+  w.setUint32(8, size);
+  w.setUint16(12, num);
+  w.setUint32(16, o.total ?? 12 + tables.length * 16 + tables.reduce((n, t) => n + ((t.orig + 3) & ~3), 0));
+  let off = 44 + tables.length * 20;
+  tables.forEach((t, i) => {
+    const at = 44 + i * 20;
+    w.setUint32(at, 0x6e616d65 + i);
+    w.setUint32(at + 4, t.off ?? off);
+    w.setUint32(at + 8, t.data.length);
+    w.setUint32(at + 12, t.orig);
+    out.set(t.data, off);
+    off += (t.data.length + 3) & ~3;
+  });
+  return out;
+}
+
+test("malicious woff is rejected without inflating (zlib bomb, table count, offsets)", async () => {
+  const { woffToSfnt, checkWoff2, SFNT_MAX_BYTES } = await import("../shared/fonts/sfnt.ts");
+  // zlib 炸弹：1MB 的零压成 ~1KB，声明解开 1GB → 按头部 / 上限直接拒，不解
+  const bomb = zlibSync(new Uint8Array(1024 * 1024));
+  const t0 = Date.now();
+  assert.throws(() => woffToSfnt(rawWoff([{ data: bomb, orig: 1024 * 1024 * 1024 }])), /too large/);
+  // 声明的解开大小骗人（头部说 1KB，表说 1MB）：也拒
+  assert.throws(() => woffToSfnt(rawWoff([{ data: bomb, orig: 1024 * 1024 }], { total: 1024 })), /too large/);
+  // 声明 2KB 但真实能解出 1MB：只解到 2KB（截断，不分配更多）
+  const small = rawWoff([{ data: bomb, orig: 2048 }]);
+  assert.equal(woffToSfnt(small).byteLength, 12 + 16 + 2048);
+  assert.ok(Date.now() - t0 < 500);
+  // 表数、偏移越界
+  assert.throws(() => woffToSfnt(rawWoff([{ data: new Uint8Array(8), orig: 8 }], { num: 5000 })), /out of range/);
+  assert.throws(() => woffToSfnt(rawWoff([{ data: new Uint8Array(8), orig: 8, off: 10_000 }])), /out of range/);
+  // WOFF2：头部声明的解开大小超过上限 → 解压前就拒
+  const w2 = new Uint8Array(64);
+  new DataView(w2.buffer).setUint32(0, 0x774f4632);
+  new DataView(w2.buffer).setUint32(16, SFNT_MAX_BYTES + 1);
+  assert.throws(() => checkWoff2(w2), /too large/);
+  // 服务端：解开在 worker 里，同样拒（不是字体 → null），子集化也拒
+  const { sfntInWorker, subsetFont } = await import("../server/fonts/subset.ts");
+  assert.equal(await sfntInWorker(rawWoff([{ data: bomb, orig: 1024 * 1024 * 1024 }])), null);
+  assert.equal(await sfntInWorker(w2), null);
+  assert.equal(await subsetFont(rawWoff([{ data: bomb, orig: 1024 * 1024 * 1024 }]), [65]), null);
+  // 正常 WOFF 在 worker 里照常解开
+  const ok = await sfntInWorker(woffFromSfnt(ttf));
+  assert.equal(ok?.kind, "woff");
+  assert.equal(ok?.sfnt.byteLength, ttf.byteLength);
+});
+
 test("text for font picks elements using the token or whole page when default", () => {
   const d = doc(PAGE("", "@theme { }", `<h1 data-pt-id="pt-a" class="font-cica">見出し<span>中</span></h1><p data-pt-id="pt-b">本文</p><input data-pt-id="pt-c" class="md:font-cica" placeholder="メール">`));
   const t = U.textForFont(d, "cica", "CICA");
@@ -317,4 +374,18 @@ test("text for font picks elements using the token or whole page when default", 
   // 页面样式里 font-family 指向它：选择器对不上元素，取全页
   const d4 = doc(PAGE("", "@theme { } h2 { font-family: 'CICA'; }", `<p data-pt-id="pt-b">全页</p>`));
   assert.ok(U.textForFont(d4, "cica", "CICA").includes("全页"));
+  // var 别名（两层）：--font-title: var(--font-brand2)、--font-brand2: var(--font-cica)；字体段里的 token 也认
+  const seg = `${D.SEGMENT_START}\n@theme {\n--font-cica: 'CICA', sans-serif; /* library */\n}\n${D.SEGMENT_END}\n`;
+  const d5 = doc(PAGE("", `${seg}@theme { --font-brand2: var(--font-cica); --font-title: var(--font-brand2); }`, `<h1 data-pt-id="pt-b" class="font-title">别名两层</h1><p data-pt-id="pt-c">别的</p>`));
+  const t5 = U.textForFont(d5, "cica", "CICA");
+  assert.ok(t5.includes("别名两层") && !t5.includes("别的"));
+  assert.deepEqual(U.missingFontsOf(d5), [], "别名指向已声明的字体，不算缺");
+  // @layer base 里的 font-family: var(--font-cica)：选择器对不上元素，取全页
+  const d6 = doc(PAGE("", `${seg}@layer base { h3 { font-family: var(--font-cica); } }`, `<p data-pt-id="pt-b">基础层</p>`));
+  assert.ok(U.textForFont(d6, "cica", "CICA").includes("基础层"));
+  // 成品文档（库组件已展开）里的字也收；伪元素 content 任意值也收
+  const src = doc(PAGE("", "@theme { }", `<div data-pt-id="pt-b" class="font-cica"></div>`));
+  const compiled = doc(PAGE("", "@theme { }", `<div data-pt-id="pt-b" class="font-cica"><span class="before:content-['★新品_限定'] after:content-[&quot;終&quot;]">组件展开后的字</span></div>`));
+  const t7 = U.textForFont(src, "cica", "CICA", compiled);
+  assert.ok(t7.includes("组件展开后的字") && t7.includes("★新品 限定") && t7.includes("終"));
 });

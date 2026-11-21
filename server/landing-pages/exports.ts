@@ -39,7 +39,7 @@ async function documentOf(ctx: Context, id: string, version: number | null, with
   const snapshot = await snapshotFor(ctx, row);
   const icons = await faviconIcons(ctx, snapshot.favicon);
   // 草稿现编：字体现算（不落库）
-  const fonts = !withFonts ? [] : await (await import("../fonts/publish.ts")).computeFonts(ctx.workspaceId, row.draft, await mediaShasOf(ctx.workspaceId, row.id));
+  const fonts = !withFonts ? [] : await (await import("../fonts/publish.ts")).computeFonts(ctx.workspaceId, row.draft, await mediaShasOf(ctx.workspaceId, row.id), c.document);
   return { name: asset.name, pageId: row.id, source: row.draft, document: c.document, issues: c.issues, seo: { snapshot, pageUrl: await pageUrlOf(snapshot.seo.canonical), icon32Sha: icons?.s32 ?? null, icon180Sha: icons?.s180 ?? null }, fonts };
 }
 

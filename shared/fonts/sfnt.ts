@@ -29,11 +29,37 @@ export function sniffFont(b: Uint8Array): FontKind | null {
 const u16 = (v: DataView, o: number) => v.getUint16(o);
 const u32 = (v: DataView, o: number) => v.getUint32(o);
 
-/** WOFF 1 → sfnt（表按 zlib 解开、重排目录） */
+/** 解开后的 sfnt 最大多少（防解压炸弹：WOFF 的表按 zlib 压、WOFF2 整体 brotli 压，小文件能解出几个 GB） */
+export const SFNT_MAX_BYTES = 64 * 1024 * 1024;
+/** WOFF 头部声明的表数上限（真实字体几十张表） */
+const WOFF_TABLES_MAX = 256;
+
+/** WOFF2 解压前的检查：头部声明的解开大小（totalSfntSize）不超过上限；不合格抛错 */
+export function checkWoff2(b: Uint8Array): void {
+  if (b.length < 48) throw new Error("woff2 header too short");
+  const total = new DataView(b.buffer, b.byteOffset, b.byteLength).getUint32(16);
+  if (!total || total > SFNT_MAX_BYTES) throw new Error("woff2 sfnt too large");
+}
+
+/** WOFF 1 → sfnt（表按 zlib 解开、重排目录）。先按目录校验：表数、偏移越界、各表解开大小之和 ≤ 头部 totalSfntSize 且 ≤ 64MB；每张表只解到声明的大小 */
 export function woffToSfnt(b: Uint8Array): Uint8Array {
+  if (b.length < 44) throw new Error("woff header too short");
   const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
   const flavor = u32(v, 4);
   const num = u16(v, 12);
+  const total = u32(v, 16);
+  if (!num || num > WOFF_TABLES_MAX || 44 + num * 20 > b.length) throw new Error("woff table directory out of range");
+  if (!total || total > SFNT_MAX_BYTES) throw new Error("woff sfnt too large");
+  let sum = 12 + num * 16;
+  for (let i = 0; i < num; i++) {
+    const o = 44 + i * 20;
+    const off = u32(v, o + 4);
+    const comp = u32(v, o + 8);
+    const orig = u32(v, o + 12);
+    if (off < 44 + num * 20 || off + comp > b.length || comp > orig) throw new Error("woff table out of range");
+    sum += (orig + 3) & ~3;
+    if (sum > total + 4 * num || sum > SFNT_MAX_BYTES) throw new Error("woff sfnt too large");
+  }
   const tables: { tag: number; checksum: number; data: Uint8Array }[] = [];
   for (let i = 0; i < num; i++) {
     const o = 44 + i * 20;
@@ -42,9 +68,9 @@ export function woffToSfnt(b: Uint8Array): Uint8Array {
     const comp = u32(v, o + 8);
     const orig = u32(v, o + 12);
     const checksum = u32(v, o + 16);
-    if (off + comp > b.length) throw new Error("woff table out of range");
     const raw = b.subarray(off, off + comp);
-    const data = comp < orig ? unzlibSync(raw) : raw;
+    // 只解到声明的大小（多出来的直接截断，不会再分配）
+    const data = comp < orig ? unzlibSync(raw, { out: new Uint8Array(orig) }) : raw;
     if (data.length !== orig) throw new Error("woff table size mismatch");
     tables.push({ tag, checksum, data });
   }
@@ -162,7 +188,12 @@ export async function toSfnt(bytes: Uint8Array, decompressWoff2: (b: Uint8Array)
   const kind = sniffFont(bytes);
   if (!kind) throw new Error("not a font");
   if (kind === "woff") return { kind, sfnt: woffToSfnt(bytes) };
-  if (kind === "woff2") return { kind, sfnt: await decompressWoff2(bytes) };
+  if (kind === "woff2") {
+    checkWoff2(bytes);
+    const sfnt = await decompressWoff2(bytes);
+    if (sfnt.byteLength > SFNT_MAX_BYTES) throw new Error("woff2 sfnt too large");
+    return { kind, sfnt };
+  }
   return { kind, sfnt: bytes };
 }
 

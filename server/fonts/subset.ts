@@ -2,7 +2,8 @@
  * 发布时的字体子集化（设计 docs/superpowers/specs/2026-11-19-plan-and-assets-design.md §7「发布时服务端子集化（按页面实际用字 + 语言包，纯 wasm 库）」）。
  *
  * - 子集：HarfBuzz 的 hb-subset（harfbuzzjs 1.6.4 自带的 harfbuzz-subset.wasm，独立 wasm、没有导入，直接实例化调 C 接口）；
- *   出来的 sfnt 再用 woff2-encoder 2.0.0（Google woff2 的 wasm）压成 WOFF2。WOFF2 输入先解压；WOFF 1 在主线程用 fflate 解开（shared/fonts/sfnt.ts）。
+ *   出来的 sfnt 再用 woff2-encoder 2.0.0（Google woff2 的 wasm）压成 WOFF2。WOFF2 / WOFF 1 输入在 worker 里先解开（解开大小按头部声明设上限，防解压炸弹）。
+ * - 上传解析元信息时的 WOFF / WOFF2 解开也走这里（sfntInWorker）。
  * - 在 worker 线程里跑（不占主线程）：最多 2 个 worker、多的排队，每个字体最多 30 秒，超时结束那个 worker。
  *   worker 代码以字符串内联（eval worker）：生产构建只打包 server/index.ts 一个文件（与 server/images/convert.ts 同一做法）。
  * - 失败（坏字体、超时、子集出错）返回 null：调用方回退为整字体并记日志，不挡发布。
@@ -12,7 +13,7 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
-import { sniffFont, woffToSfnt } from "../../shared/fonts/sfnt.ts";
+import { SFNT_MAX_BYTES, sniffFont, type FontKind } from "../../shared/fonts/sfnt.ts";
 
 const POOL_MAX = 2;
 const JOB_TIMEOUT_MS = 30_000;
@@ -22,6 +23,52 @@ const { parentPort, workerData } = require("node:worker_threads");
 const { readFileSync } = require("node:fs");
 const p = workerData;
 let ready = null;
+const SFNT_MAX = p.sfntMax;
+// WOFF 1 → sfnt：先按目录校验（表数、偏移越界、解开大小之和 ≤ 头部 totalSfntSize 且 ≤ 上限），每张表只解到声明的大小（与 shared/fonts/sfnt.ts woffToSfnt 同一规则）
+function woff1(b) {
+  const { unzlibSync } = require(p.fflate);
+  if (b.length < 44) throw new Error("woff header too short");
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  const num = v.getUint16(12), total = v.getUint32(16);
+  if (!num || num > 256 || 44 + num * 20 > b.length) throw new Error("woff table directory out of range");
+  if (!total || total > SFNT_MAX) throw new Error("woff sfnt too large");
+  let sum = 12 + num * 16;
+  const ts = [];
+  for (let i = 0; i < num; i++) {
+    const o = 44 + i * 20, off = v.getUint32(o + 4), comp = v.getUint32(o + 8), orig = v.getUint32(o + 12);
+    if (off < 44 + num * 20 || off + comp > b.length || comp > orig) throw new Error("woff table out of range");
+    sum += (orig + 3) & ~3;
+    if (sum > total + 4 * num || sum > SFNT_MAX) throw new Error("woff sfnt too large");
+    ts.push({ tag: v.getUint32(o), sum: v.getUint32(o + 16), off, comp, orig });
+  }
+  const out = new Uint8Array(sum), w = new DataView(out.buffer);
+  let es = 0; while (1 << (es + 1) <= num) es++;
+  const sr = (1 << es) * 16;
+  w.setUint32(0, v.getUint32(4)); w.setUint16(4, num); w.setUint16(6, sr); w.setUint16(8, es); w.setUint16(10, num * 16 - sr);
+  let at = 12 + num * 16;
+  ts.forEach((t, i) => {
+    const raw = b.subarray(t.off, t.off + t.comp);
+    const data = t.comp < t.orig ? unzlibSync(raw, { out: new Uint8Array(t.orig) }) : raw;
+    if (data.length !== t.orig) throw new Error("woff table size mismatch");
+    const o = 12 + i * 16;
+    w.setUint32(o, t.tag); w.setUint32(o + 4, t.sum); w.setUint32(o + 8, at); w.setUint32(o + 12, t.orig);
+    out.set(data, at);
+    at += (t.orig + 3) & ~3;
+  });
+  return out;
+}
+async function toSfnt(c, b, kind) {
+  if (kind === "woff") return woff1(b);
+  if (kind === "woff2") {
+    if (b.length < 48) throw new Error("woff2 header too short");
+    const total = new DataView(b.buffer, b.byteOffset, b.byteLength).getUint32(16);
+    if (!total || total > SFNT_MAX) throw new Error("woff2 sfnt too large");
+    const out = (await c.woff2.decompress(b)).slice();
+    if (out.byteLength > SFNT_MAX) throw new Error("woff2 sfnt too large");
+    return out;
+  }
+  return b;
+}
 async function init() {
   const woff2 = await import(p.woff2);
   const mod = await WebAssembly.instantiate(readFileSync(p.hb));
@@ -57,8 +104,13 @@ parentPort.on("message", async (job) => {
   try {
     ready = ready || init();
     const c = await ready;
-    let sfnt = new Uint8Array(job.bytes);
-    if (job.woff2) sfnt = (await c.woff2.decompress(sfnt)).slice();
+    const sfnt = await toSfnt(c, new Uint8Array(job.bytes), job.kind);
+    // 只要解成 sfnt（上传时解析元信息）：不子集
+    if (job.op === "sfnt") {
+      const bytes = sfnt === job.bytes ? sfnt.slice() : sfnt;
+      parentPort.postMessage({ ok: true, bytes }, [bytes.buffer]);
+      return;
+    }
     const out = await c.woff2.compress(subset(c.hb, sfnt, job.cps));
     const bytes = out.slice();
     parentPort.postMessage({ ok: true, bytes }, [bytes.buffer]);
@@ -69,19 +121,21 @@ parentPort.on("message", async (job) => {
 });
 `;
 
-let paths: { hb: string; woff2: string } | null = null;
+let paths: { hb: string; woff2: string; fflate: string; sfntMax: number } | null = null;
 function workerData() {
   if (paths) return paths;
   const require = createRequire(import.meta.url);
   paths = {
     hb: join(dirname(require.resolve("harfbuzzjs")), "harfbuzz-subset.wasm"),
     woff2: pathToFileURL(require.resolve("woff2-encoder")).href,
+    fflate: require.resolve("fflate"),
+    sfntMax: SFNT_MAX_BYTES,
   };
   return paths;
 }
 
 type Result = { ok: true; bytes: Uint8Array } | { ok: false; error: string };
-type Job = { bytes: ArrayBuffer; woff2: boolean; cps: number[]; resolve: (r: Result) => void };
+type Job = { op: "subset" | "sfnt"; bytes: ArrayBuffer; kind: FontKind; cps: number[]; resolve: (r: Result) => void };
 const idle: Worker[] = [];
 let live = 0;
 const queue: Job[] = [];
@@ -129,26 +183,36 @@ function run(w: Worker, job: Job): void {
   w.ref();
   w.on("message", onMessage);
   w.once("exit", onExit);
-  w.postMessage({ bytes: job.bytes, woff2: job.woff2, cps: job.cps }, [job.bytes]);
+  w.postMessage({ op: job.op, bytes: job.bytes, kind: job.kind, cps: job.cps }, [job.bytes]);
+}
+
+function inWorker(op: Job["op"], bytes: Uint8Array, kind: FontKind, cps: number[] = []): Promise<Result> {
+  const copy = bytes.slice().buffer as ArrayBuffer;
+  return new Promise<Result>((resolve) => {
+    queue.push({ op, bytes: copy, kind, cps, resolve });
+    pump();
+  });
 }
 
 /**
- * 字体字节（ttf / otf / woff / woff2）→ 只含 codepoints 的 WOFF2 子集；失败 null（原因进日志）。
+ * 字体字节 → sfnt（WOFF / WOFF2 在 worker 里解开：有上限、有超时，解压炸弹只会让那个 worker 被结束）；不是字体或解不开 null。
+ * 上传时解析元信息用（server/fonts/service.ts），主线程只读解开后的 sfnt 的几张表。
+ */
+export async function sfntInWorker(bytes: Uint8Array): Promise<{ kind: FontKind; sfnt: Uint8Array } | null> {
+  const kind = sniffFont(bytes);
+  if (!kind) return null;
+  if (kind === "ttf" || kind === "otf") return { kind, sfnt: bytes };
+  const r = await inWorker("sfnt", bytes, kind);
+  return r.ok ? { kind, sfnt: r.bytes } : null;
+}
+
+/**
+ * 字体字节（ttf / otf / woff / woff2）→ 只含 codepoints 的 WOFF2 子集；失败 null（原因进日志）。解开与子集都在 worker 里。
  */
 export async function subsetFont(bytes: Uint8Array, codepoints: number[]): Promise<Uint8Array | null> {
   const kind = sniffFont(bytes);
   if (!kind || !codepoints.length) return null;
-  let input: Uint8Array;
-  try {
-    input = kind === "woff" ? woffToSfnt(bytes) : bytes;
-  } catch {
-    return null;
-  }
-  const copy = input.slice().buffer as ArrayBuffer;
-  const r = await new Promise<Result>((resolve) => {
-    queue.push({ bytes: copy, woff2: kind === "woff2", cps: codepoints, resolve });
-    pump();
-  });
+  const r = await inWorker("subset", bytes, kind, codepoints);
   if (!r.ok) {
     const { log } = await import("../log");
     log.warn("字体子集化失败，改用整个字体", { error: r.error });

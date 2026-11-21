@@ -104,17 +104,40 @@ export function arbitraryFamilyOf(cls: string): string | null {
   return primaryFamilyOf(raw) || null;
 }
 
-/** 主题文本里字体段之外的 `--font-<token>: <值>;`（token → 第一个家族） */
-function themeTokenFamilies(rest: string): Map<string, string> {
+const stripCss = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/@font-face\s*\{[^}]*\}/g, "");
+
+/** 主题文本里全部 `--font-<token>: <值>`（含字体段；token → 原值），解析别名用 */
+function tokenValues(theme: string): Map<string, string> {
   const out = new Map<string, string>();
-  // 去掉注释与 @font-face 块再看
-  const text = rest.replace(/\/\*[\s\S]*?\*\//g, "").replace(/@font-face\s*\{[^}]*\}/g, "");
-  for (const m of text.matchAll(/--font-([a-z0-9-]+)\s*:\s*([^;{}]+);/gi)) {
+  for (const m of stripCss(theme).matchAll(/--font-([a-z0-9-]+)\s*:\s*([^;{}]+);/gi)) {
     const token = m[1]!.toLowerCase();
     // i18n-ignore：结构 · 不是字体的 --font-* token（字重、字号；没命中就当字体 token 看）
     if (token.includes("--") || /^(?:weight|size)/.test(token)) continue;
-    const fam = primaryFamilyOf(m[2]!);
-    if (fam && !isGenericFamily(fam)) out.set(token, fam);
+    out.set(token, m[2]!.trim());
+  }
+  return out;
+}
+
+/** 一个 font-family 值的第一个家族；是 `var(--font-x)` 时沿主题 token 解（最多 4 层），解不出空串 */
+function resolveFamily(value: string, values: Map<string, string>, depth = 0): string {
+  const first = (value.replace(/\s*!\s*important\s*$/i, "").split(",")[0] ?? "").trim();
+  // i18n-ignore：结构 · CSS 变量引用 var(--font-x)（没命中就按字面家族名）
+  const v = /^var\(\s*--font-([a-z0-9-]+)\s*(?:,[^)]*)?\)$/i.exec(first);
+  if (v) {
+    const next = values.get(v[1]!.toLowerCase());
+    return next !== undefined && depth < 4 ? resolveFamily(next, values, depth + 1) : "";
+  }
+  const fam = primaryFamilyOf(value);
+  return fam && !isGenericFamily(fam) ? fam : "";
+}
+
+/** 主题文本里字体段之外的 `--font-<token>: <值>;`（token → 第一个家族；`var(--font-x)` 别名沿整个主题解到家族） */
+function themeTokenFamilies(rest: string, theme: string = rest): Map<string, string> {
+  const values = tokenValues(theme);
+  const out = new Map<string, string>();
+  for (const [token, raw] of tokenValues(rest)) {
+    const fam = resolveFamily(raw, values);
+    if (fam) out.set(token, fam);
   }
   return out;
 }
@@ -129,13 +152,13 @@ function ownFaceFamilies(rest: string): string[] {
   return out;
 }
 
-/** 页面样式里的 font-family 声明（不在 @font-face 里） */
-function cssDeclFamilies(rest: string): string[] {
-  const text = rest.replace(/\/\*[\s\S]*?\*\//g, "").replace(/@font-face\s*\{[^}]*\}/g, "");
+/** 页面样式里的 font-family 声明（不在 @font-face 里；含 @layer base 等；`var(--font-x)` 沿主题解到家族） */
+function cssDeclFamilies(rest: string, theme: string = rest): string[] {
+  const values = tokenValues(theme);
   const out: string[] = [];
-  for (const m of text.matchAll(/(?:^|[;{\s])font-family\s*:\s*([^;}]+)/gi)) {
-    const fam = primaryFamilyOf(m[1]!);
-    if (fam && !isGenericFamily(fam)) out.push(fam);
+  for (const m of stripCss(rest).matchAll(/(?:^|[;{\s])font-family\s*:\s*([^;}]+)/gi)) {
+    const fam = resolveFamily(m[1]!, values);
+    if (fam) out.push(fam);
   }
   return out;
 }
@@ -174,7 +197,7 @@ export function fontRefsOf(doc: Document): FontRef[] {
     if (token && !cur.token) cur.token = token;
     refs.set(key, cur);
   };
-  const tokens = themeTokenFamilies(rest);
+  const tokens = themeTokenFamilies(rest, themeText(doc));
   const body = doc.body;
   const all = body ? Array.from(body.querySelectorAll("[class]")) : [];
   for (const [token, family] of tokens) {
@@ -186,7 +209,7 @@ export function fontRefsOf(doc: Document): FontRef[] {
       const fam = arbitraryFamilyOf(c);
       if (fam) add(fam, "class", weightOf(el), 1);
     }
-  for (const fam of cssDeclFamilies(rest)) add(fam, "css", [400], 0);
+  for (const fam of cssDeclFamilies(rest, themeText(doc))) add(fam, "css", [400], 0);
   for (const e of manifestOf(doc)) add(e.family, "css", [(FONT_WEIGHTS as number[]).includes(Number(e.weight)) ? (Number(e.weight) as FontWeight) : 400], 0);
   return [...refs.values()];
 }
@@ -298,7 +321,7 @@ export function replaceFonts(doc: Document, plans: ReplacePlan[]): number {
   let count = 0;
   // 采集
   const tokenHits: { token: string; plan: ReplacePlan }[] = [];
-  for (const [token, fam] of themeTokenFamilies(seg.rest)) {
+  for (const [token, fam] of themeTokenFamilies(seg.rest, theme?.textContent ?? "")) {
     const p = planOf(fam);
     if (p) tokenHits.push({ token, plan: p });
   }
@@ -403,46 +426,61 @@ export function subsetCodepoints(text: string): number[] {
   return [...set].sort((a, b) => a - b);
 }
 
-/** 用到这款字体的元素（class 里有它的 `font-<token>`、主题块里第一个家族是它的别的 token、任意值 `font-['X']`；任何槽） */
+/** 这款字体在页面上的别名 token：自己的 token + 主题块里（解完别名）第一个家族是它的别的 token */
+function aliasTokens(sourceDoc: Document, token: string, family: string): Set<string> {
+  const theme = themeText(sourceDoc);
+  const rest = splitSegment(theme).rest;
+  return new Set([token, ...[...themeTokenFamilies(rest, theme)].filter(([, f]) => sameFamilyName(f, family)).map(([t]) => t)]);
+}
+
+const usesFont = (tokens: Set<string>, family: string) => (el: Element) =>
+  classesOf(el).some((c) => {
+    const bare = bareOf(c);
+    if (bare.startsWith("font-") && tokens.has(bare.slice(5))) return true;
+    const fam = arbitraryFamilyOf(c);
+    return !!fam && sameFamilyName(fam, family);
+  });
+
+/** 用到这款字体的元素（class 里有它的 `font-<token>`、主题块里第一个家族是它的别的 token（含 var 别名）、任意值 `font-['X']`；任何槽） */
 export function elementsUsingFont(doc: Document, token: string, family: string): Element[] {
-  const rest = splitSegment(themeText(doc)).rest;
-  const tokens = new Set([token, ...[...themeTokenFamilies(rest)].filter(([, f]) => sameFamilyName(f, family)).map(([t]) => t)]);
   const body = doc.body;
   if (!body) return [];
-  return Array.from(body.querySelectorAll("[class]")).filter((el) =>
-    classesOf(el).some((c) => {
-      const bare = bareOf(c);
-      if (bare.startsWith("font-") && tokens.has(bare.slice(5))) return true;
-      const fam = arbitraryFamilyOf(c);
-      return !!fam && sameFamilyName(fam, family);
-    }),
-  );
+  return Array.from(body.querySelectorAll("[class]")).filter(usesFont(aliasTokens(doc, token, family), family));
+}
+
+/** 伪元素的任意值文字：`before:content-['★新品']`、`after:content-["…"]`（下划线是空格，`\_` 是下划线） */
+function pseudoContent(el: Element): string {
+  const out: string[] = [];
+  for (const c of classesOf(el)) {
+    // i18n-ignore：结构 · Tailwind content 任意值 class（没命中就是没有伪元素文字）
+    const m = /(?:^|:)content-\[(?:'([^']*)'|"([^"]*)")\]$/.exec(c);
+    if (m) out.push((m[1] ?? m[2] ?? "").replace(/(?<!\\)_/g, " ").replace(/\\_/g, "_"));
+  }
+  return out.join(" ");
 }
 
 /**
- * 某款字体在页面上覆盖的文字（子集化用）：用到这款字体的元素及其子孙的文字、属性里的可见文字（placeholder、alt、value、title）。
- * 「用到」= class 里有它的 `font-<token>`（任何槽），或主题块里别的 token 的第一个家族就是它（`--font-brand: 'X'` 的 `font-brand`，批量替换后常见），
- * 或任意值 `font-['X']`。页面样式里有 `font-family` 指向它（选择器对不上元素）、或它被设成全页默认（--font-sans 指向它、html / body 用了它）时取全页文字。
+ * 某款字体在页面上覆盖的文字（子集化用）：用到这款字体的元素及其子孙的文字、属性里的可见文字（placeholder、alt、value、title）、
+ * 伪元素的 content 任意值。「用到」= `font-<token>`、别名 token（`--font-brand: 'X'`、`--font-brand: var(--font-x)`，批量替换后常见）、任意值 `font-['X']`。
+ * 页面样式里有 `font-family` 指向它（含 @layer base、var 别名；选择器对不上元素）、或它被设成全页默认（--font-sans 指向它、html / body 用了它）时取全页文字。
+ * sourceDoc 看主题（别名、样式）；textDoc 是取字的文档（发布时用成品文档：库组件已展开），不给就是 sourceDoc。
+ * Kumi 表单是独立页面嵌在 iframe 里（用表单自己的外观字体），页面的 @font-face 不作用到表单里，不收表单文案。
  */
-export function textForFont(doc: Document, token: string, family: string): string {
-  const rest = splitSegment(themeText(doc)).rest;
-  const tokens = new Set([token, ...[...themeTokenFamilies(rest)].filter(([, f]) => sameFamilyName(f, family)).map(([t]) => t)]);
+export function textForFont(sourceDoc: Document, token: string, family: string, textDoc: Document = sourceDoc): string {
+  const theme = themeText(sourceDoc);
+  const rest = splitSegment(theme).rest;
+  const tokens = aliasTokens(sourceDoc, token, family);
   const isDefault = tokens.has("sans") || new RegExp(`--font-sans\\s*:\\s*var\\(--font-(?:${[...tokens].map((t) => t.replace(/[^a-z0-9-]/g, "")).join("|")})\\)`, "i").test(rest);
-  const inCss = cssDeclFamilies(rest).some((f) => sameFamilyName(f, family)) || manifestOf(doc).some((e) => sameFamilyName(e.family, family));
-  const body = doc.body;
+  const inCss = cssDeclFamilies(rest, theme).some((f) => sameFamilyName(f, family)) || manifestOf(sourceDoc).some((e) => sameFamilyName(e.family, family));
+  const body = textDoc.body;
   if (!body) return "";
-  const attrsText = (root: Element) =>
-    [root, ...Array.from(root.querySelectorAll("[placeholder],[alt],[value],[title]"))]
-      .flatMap((el) => ["placeholder", "alt", "value", "title"].map((a) => el.getAttribute(a) ?? ""))
+  const extra = (root: Element) =>
+    [root, ...Array.from(root.querySelectorAll("*"))]
+      .flatMap((el) => [...["placeholder", "alt", "value", "title"].map((a) => el.getAttribute(a) ?? ""), pseudoContent(el)])
+      .filter(Boolean)
       .join(" ");
-  const uses = (el: Element) =>
-    classesOf(el).some((c) => {
-      const bare = bareOf(c);
-      if (bare.startsWith("font-") && tokens.has(bare.slice(5))) return true;
-      const fam = arbitraryFamilyOf(c);
-      return !!fam && sameFamilyName(fam, family);
-    });
-  if (isDefault || inCss || uses(doc.documentElement) || uses(body)) return `${doc.title ?? ""} ${body.textContent ?? ""} ${attrsText(body)}`;
+  const uses = usesFont(tokens, family);
+  if (isDefault || inCss || uses(textDoc.documentElement) || uses(body)) return `${textDoc.title ?? ""} ${body.textContent ?? ""} ${extra(body)}`;
   const roots = Array.from(body.querySelectorAll("[class]")).filter(uses);
-  return roots.map((el) => `${el.textContent ?? ""} ${attrsText(el)}`).join(" ");
+  return roots.map((el) => `${el.textContent ?? ""} ${extra(el)}`).join(" ");
 }

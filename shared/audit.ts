@@ -75,6 +75,11 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "landing_page.code": msg("audit::修改落地页的代码标签"),
   // 导入网页转成页面（server/landing-pages/import.ts）：detail 是来源（类型、名字 / 网址）、版权确认、图片数、保留的代码条数
   "landing_page.import": msg("audit::导入网页建成落地页"),
+  // Ptengine 档案（server/integrations/ptengine）：导入、重新连接、连接失效（系统记）、经代理改了 Ptengine 里的东西（记 Kumi 用户 + 档案 + 请求）
+  "ptengine.profile.import": msg("audit::导入 Ptengine 档案"),
+  "ptengine.profile.reconnect": msg("audit::重新连接 Ptengine 档案"),
+  "ptengine.profile.disconnected": msg("audit::Ptengine 档案连接失效"),
+  "ptengine.proxy.write": msg("audit::经 Kumi 改动 Ptengine 数据"),
   "asset.message.save": msg("audit::把消息存到资产库"),
   "asset.share": msg("audit::修改资产的分享设置"),
   "asset.link.create": msg("audit::创建分享链接"),

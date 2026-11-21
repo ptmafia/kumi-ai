@@ -2037,6 +2037,14 @@ export async function compileTools(
     const t = compileHelpTool(tc, { check, markReadOnly, markIdempotent, textResult });
     if (t) tools.push(t);
   }
+  // 只读查 Ptengine 档案的原始数据（server/integrations/ptengine/tool.ts）：Kumi 自己的对话、运行者看得到至少一个导入的档案才有
+  try {
+    const { compilePtengineTool } = await import("../integrations/ptengine/tool.ts");
+    const t = await compilePtengineTool(tc, { check, markReadOnly, markIdempotent, textResult });
+    if (t) tools.push(t);
+  } catch (e) {
+    console.warn(`[tools] Ptengine 查询工具编译失败，这次运行不带它：` + (e instanceof Error ? e.message : String(e)));
+  }
   // 应用构建（P1 N8）：能做应用、没绑定本体的 Agent，工作空间有已发布本体时多一个只读的 describe_ontology（全部已发布本体，按运行者的权限裁剪）
   if (!tc.ontology && !tc.ontologyEval && switchOn(memoryCfg as AgentConfig, "appCreator")) {
     try {

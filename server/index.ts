@@ -292,6 +292,8 @@ await (await import("./images/generate.ts")).registerImageGenJob();
 await (await import("./landing-pages/code.ts")).registerCodeRedeployJob();
 // 导入网页（server/landing-pages/import.ts）：解包、取样式与图片、转成 v4 初稿的后台任务，种类 lp_import（任务行的 payload 就是导入的状态，24 小时后删）
 await (await import("./landing-pages/import.ts")).registerImportJob();
+// Ptengine 档案连接凭证的续期（ptengine_renew，设计 2026-11-19 §15.2：服务端定时做，剩余有效期过半就续，多节点只一个节点写）
+await (await import("./integrations/ptengine/profiles.ts")).registerRenewJob();
 // 重计算任务（server/cluster/heavy.ts）：没有 worker 角色的节点把落地页编译、图片转换排成定时任务种类 heavy，由 worker 节点认领
 await (await import("./cluster/heavy.ts")).registerHeavyJob();
 const { startScheduler, schedulerSettled } = await import("./engine/scheduler");

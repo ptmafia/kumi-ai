@@ -1,0 +1,209 @@
+// Ptengine 后端的最底层调用（设计 docs/superpowers/specs/2026-11-19-plan-and-assets-design.md §14、§15）：登录、二次验证、列档案、续期、
+// 按场景取数（/api/v1/data-query）与目录（/api/v1/data-query/catalog）。这里不管 Kumi 的权限，只负责「拿着一份凭证去 Ptengine 问」，
+// 出站一律 safeFetch（server/network.ts：不跟随跳转、私网按 ALLOW_PRIVATE_INTEGRATIONS 放行）。
+//
+// 与 Ptengine 前端（frontend-base apps/x/src/api/account.ts、http.interceptor.ts、services/tokenRenewal.ts）一致的约定：
+// - 登录 GraphQL newPtengineLogin，密码发 md5(明文)；data.remeberMe 必填（Ptengine 接口里就是这个拼写）；
+// - 登录返回 needSecondVerification 时再调 googleSecondVerification(code)，返回 "success" 才算通过——Ptengine 后端在第一步就签出了令牌，
+//   二次验证只在前端挡，所以 Kumi 在验证通过之前绝不保存、绝不使用这个令牌（server/integrations/ptengine/auth.ts 的登录票据）；
+// - 列档案 profilesByPermission(permissionName: "PGA")，与前端 VITE_PROFILE_PERMISSION_NAME 同口径；
+// - 续期 POST /renewAuthToken（Bearer 旧令牌）→ { token }，有效期重新计满（7 天）；已过期 / 账号停用 → 401 PTX_UNAUTHORIZED；
+// - 出错时 Ptengine 回 { code, message, status: "error", httpStatus }（GraphQL 也是这个形状，不是 errors 数组），
+//   经 acl 代理的 GraphQL 是 200 + errors[0].extensions.code（UNAUTHENTICATED / PTX_UNAUTHORIZED / PTX_PROFILE_2FA_*）。
+// 任何返回值、日志、错误信息都不带令牌与密码。
+import { createHash } from "node:crypto";
+import { ApiError } from "../../store";
+import { readLimited, safeFetch } from "../../network.ts";
+import { msg } from "../../../shared/i18n/index.ts";
+
+/** 默认地址：Ptengine 测试环境（用户 11-19：在有正式的服务间调用方式之前先用测试环境）；上线前换正式地址（docs/LAUNCH-CHECKLIST.md） */
+export const DEFAULT_PTENGINE_BACKEND_URL = "https://devxbackend.ptengine.cn";
+export const ptengineBackendUrl = (env: NodeJS.ProcessEnv = process.env): string => String(env.PTENGINE_BACKEND_URL || DEFAULT_PTENGINE_BACKEND_URL).trim().replace(/\/+$/, "");
+/** 列档案的权限名（与 Ptengine 前端 VITE_PROFILE_PERMISSION_NAME 一致） */
+const PROFILE_PERMISSION = "PGA";
+/** 登录、列档案、续期这类小请求的时限 */
+const SMALL_TIMEOUT_MS = 20_000;
+/** 取数的时限（与 Ptengine 网关一致） */
+export const PTENGINE_TIMEOUT_MS = 120_000;
+/** 小请求的响应上限 */
+const SMALL_MAX = 4 * 1024 * 1024;
+
+export const md5 = (s: string): string => createHash("md5").update(s, "utf8").digest("hex");
+
+/**
+ * 追踪代码的 JS 主机（照 Ptengine iam 的 resolveTrackingJsHost）：PTENGINE_TRACKING_JS_HOST 覆盖；
+ * 测试环境（地址以 dev / test / staging 开头）用 devjs.ptengine.com；正式环境按账号区域，EN → js.ptengine.com，其余 → js.ptengine.jp。
+ */
+export function trackingJsHost(area: string, env: NodeJS.ProcessEnv = process.env): string {
+  const override = String(env.PTENGINE_TRACKING_JS_HOST ?? "").trim().replace(/\/+$/, "");
+  if (override) return override;
+  let host = "";
+  try {
+    host = new URL(ptengineBackendUrl(env)).hostname;
+  } catch {
+    host = "";
+  }
+  // i18n-ignore：结构 · 按后端主机名认测试环境（不是自然语言）；没命中按正式环境的区域拼主机
+  if (/^(dev|test|staging)/i.test(host)) return "https://devjs.ptengine.com";
+  return area === "EN" ? "https://js.ptengine.com" : "https://js.ptengine.jp";
+}
+
+/** 档案的追踪代码（Ptengine iam trackingScriptTag 同一个写法）：落地页以后按档案注入 */
+export const trackingSnippet = (sid: string, area: string, env: NodeJS.ProcessEnv = process.env): string =>
+  `<!-- Ptengine Tag -->\n<script src="${trackingJsHost(area, env)}/${sid}.js"></script>\n<!-- End Ptengine Tag -->`;
+
+/** JWT 的签发与到期（毫秒）；解析不了时 null */
+export function jwtTimes(token: string): { iat: number; exp: number } | null {
+  try {
+    const p = JSON.parse(Buffer.from(String(token).split(".")[1] ?? "", "base64url").toString("utf8")) as { iat?: unknown; exp?: unknown };
+    const iat = Number(p.iat);
+    const exp = Number(p.exp);
+    if (!Number.isFinite(iat) || !Number.isFinite(exp) || exp <= iat) return null;
+    return { iat: iat * 1000, exp: exp * 1000 };
+  } catch {
+    return null;
+  }
+}
+
+/** Ptengine 回来的错误：status 是 HTTP 状态，code 是 Ptengine 的错误码（ACCOUNT_PASSWORD_NOT_MATCHED、PTX_UNAUTHORIZED……） */
+export class PtengineError extends Error {
+  constructor(
+    public status: number,
+    public code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/** 这个错误说明凭证失效了（令牌过期、被吊销、账号停用、全局踢出）：档案要重新连接 */
+export function isAuthFailure(status: number, code: string): boolean {
+  return status === 401 || code === "PTX_UNAUTHORIZED" || code === "UNAUTHENTICATED";
+}
+
+/** 响应体里的 Ptengine 错误码（{ code } 或 GraphQL errors[0].extensions.code） */
+export function errorCodeOf(body: unknown): string {
+  const b = body as { code?: unknown; errors?: { extensions?: { code?: unknown } }[]; error?: { code?: unknown } } | null;
+  if (!b || typeof b !== "object") return "";
+  if (typeof b.code === "string" && b.code) return b.code;
+  const g = Array.isArray(b.errors) ? b.errors[0]?.extensions?.code : undefined;
+  if (typeof g === "string") return g;
+  if (b.error && typeof b.error === "object" && typeof b.error.code === "string") return b.error.code;
+  return "";
+}
+
+type Call = { method?: string; path: string; token?: string; uid?: string; sid?: string; body?: unknown; signal?: AbortSignal; timeoutMs?: number; maxBytes?: number };
+
+/** 调一次 Ptengine 后端，读 JSON。网络不通 → 502；超时 → 504；其余按原状态交回（不抛），由调用方判断 */
+export async function ptengineJson(c: Call): Promise<{ status: number; body: any }> {
+  const headers: Record<string, string> = { accept: "application/json" };
+  if (c.body !== undefined) headers["content-type"] = "application/json";
+  if (c.token) headers.authorization = `Bearer ${c.token}`;
+  if (c.uid) headers.uid = c.uid;
+  if (c.sid) {
+    headers.sid = c.sid;
+    headers["ptengine-page-path"] = `/${c.sid}/kumi`;
+  }
+  headers.ts = String(Date.now());
+  let res: Response;
+  try {
+    res = await safeFetch(`${ptengineBackendUrl()}${c.path}`, {
+      method: c.method ?? (c.body !== undefined ? "POST" : "GET"),
+      headers,
+      ...(c.body !== undefined ? { body: JSON.stringify(c.body) } : {}),
+      timeoutMs: c.timeoutMs ?? SMALL_TIMEOUT_MS,
+      maxBodyBytes: 1024 * 1024,
+      ...(c.signal ? { signal: c.signal } : {}),
+    });
+  } catch (e) {
+    if (c.signal?.aborted) throw e;
+    if (e instanceof ApiError && e.status === 400) throw e;
+    // i18n-ignore：结构 · 认 safeFetch 自己的超时报错文字（server/network.ts 固定写法）；没命中按连不上（502）报
+    const timeout = (e as { name?: string })?.name === "TimeoutError" || /超过|timeout/i.test(String((e as Error)?.message ?? ""));
+    throw timeout ? new ApiError(504, msg("Ptengine 这次没有在时限内返回，稍后再试"), { code: "ptengine_timeout" }) : new ApiError(502, msg("连不上 Ptengine，稍后再试"), { code: "ptengine_unreachable" });
+  }
+  let text = "";
+  try {
+    text = await readLimited(res, c.maxBytes ?? SMALL_MAX);
+  } catch {
+    throw new ApiError(502, msg("Ptengine 返回的内容太大"), { code: "ptengine_too_large" });
+  }
+  let body: any = null;
+  try {
+    body = text ? JSON.parse(text) : null;
+  } catch {
+    body = null;
+  }
+  return { status: res.status, body };
+}
+
+const LOGIN_QUERY =
+  "query newPtengineLogin($data:AccountLoginInput!, $where: AccountUnionWhereUniqueInput!) { newPtengineLogin(data:$data, where:$where) { id ptiUid email token onlyPti needSecondVerification area } }";
+const VERIFY_QUERY = "query googleSecondVerification($code:String!){ googleSecondVerification(code:$code) }";
+const PROFILES_QUERY =
+  "query profilesByPermission($input: ProfilesByPermissionInput!) { profilesByPermission(input: $input) { sid name area domain primaryDomain timeZone userRole } }";
+
+export type PtengineLogin = { token: string; accountId: string; uid: string; email: string; area: "JP" | "EN"; onlyPti: boolean; needSecondVerification: boolean };
+export type PtengineProfileInfo = { sid: string; name: string; area: string; domains: string[]; primaryDomain: string; timeZone: string; role: string };
+
+const gqlError = (status: number, body: any): PtengineError => {
+  const code = errorCodeOf(body) || (status >= 500 ? "PTX_SERVICE_ERROR" : "UNKNOWN");
+  const message = String(body?.message ?? body?.errors?.[0]?.message ?? "").slice(0, 300);
+  return new PtengineError(status, code, message);
+};
+
+/** 账号登录（密码由调用方先 md5） */
+export async function ptengineLogin(email: string, passwordMd5: string, signal?: AbortSignal): Promise<PtengineLogin> {
+  const r = await ptengineJson({ path: "/graphql", body: { operationName: "newPtengineLogin", query: LOGIN_QUERY, variables: { data: { remeberMe: false }, where: { email, password: passwordMd5 } } }, ...(signal ? { signal } : {}) });
+  const a = r.body?.data?.newPtengineLogin;
+  if (r.status >= 300 || !a || r.body?.errors?.length) throw gqlError(r.status, r.body);
+  if (typeof a.token !== "string" || !a.token) throw new PtengineError(502, "NO_TOKEN", "");
+  return {
+    token: a.token,
+    accountId: String(a.id ?? ""),
+    uid: String(a.ptiUid ?? ""),
+    email: String(a.email ?? email),
+    area: a.area === "EN" ? "EN" : "JP",
+    onlyPti: a.onlyPti === true,
+    needSecondVerification: a.needSecondVerification === true,
+  };
+}
+
+/** 二次验证：验证码对 → true */
+export async function ptengineVerifyCode(token: string, code: string, signal?: AbortSignal): Promise<boolean> {
+  const r = await ptengineJson({ path: "/graphql", token, body: { operationName: "googleSecondVerification", query: VERIFY_QUERY, variables: { code } }, ...(signal ? { signal } : {}) });
+  if (r.status >= 300 || r.body?.errors?.length) throw gqlError(r.status, r.body);
+  return r.body?.data?.googleSecondVerification === "success";
+}
+
+const splitDomains = (s: unknown): string[] =>
+  String(s ?? "")
+    .split(",")
+    .map((x) => x.trim())
+    .filter(Boolean)
+    .slice(0, 200);
+
+/** 这份凭证能看到的档案 */
+export async function ptengineProfiles(token: string, accountId: string, signal?: AbortSignal): Promise<PtengineProfileInfo[]> {
+  const r = await ptengineJson({ path: "/graphql", token, uid: accountId, body: { operationName: "profilesByPermission", query: PROFILES_QUERY, variables: { input: { permissionName: PROFILE_PERMISSION } } }, ...(signal ? { signal } : {}) });
+  const list = r.body?.data?.profilesByPermission;
+  if (r.status >= 300 || !Array.isArray(list) || r.body?.errors?.length) throw gqlError(r.status, r.body);
+  return list
+    .filter((p: any) => p && typeof p.sid === "string" && /^[a-z0-9]{1,32}$/i.test(p.sid))
+    .map((p: any) => ({
+      sid: String(p.sid),
+      name: String(p.name ?? p.sid).slice(0, 200) || String(p.sid),
+      area: p.area === "EN" ? "EN" : "JP",
+      domains: splitDomains(p.domain),
+      primaryDomain: splitDomains(p.primaryDomain)[0] ?? splitDomains(p.domain)[0] ?? "",
+      timeZone: String(p.timeZone ?? "").slice(0, 64),
+      role: String(p.userRole ?? "").slice(0, 32),
+    }));
+}
+
+/** 续期：换一枚有效期计满的新令牌 */
+export async function ptengineRenew(token: string, signal?: AbortSignal): Promise<string> {
+  const r = await ptengineJson({ method: "POST", path: "/renewAuthToken", token, ...(signal ? { signal } : {}) });
+  if (r.status >= 300 || typeof r.body?.token !== "string" || !r.body.token) throw gqlError(r.status, r.body);
+  return r.body.token;
+}

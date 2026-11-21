@@ -187,6 +187,19 @@ onPurge("file", async (ctx, a) => {
   await repo(ModuleMedia).update({ workspaceId: ctx.workspaceId, fileAssetId: a.id }, { fileAssetId: null });
 });
 
+/**
+ * Ptengine 档案（设计 2026-11-19 §15.1、§15.2）：被本体用作 Ptengine 数据源时不能直接进回收站（409 profile_in_use，列出依赖）；
+ * 彻底删除时连接凭证与续期任务一起删。回收站里的档案代理与取数一律当作不存在，续期照常（恢复后不用重新连接）。
+ */
+onTrash("ptengine_profile", async (ctx, a) => {
+  const { assertProfileUnused } = await import("../integrations/ptengine/profiles.ts");
+  await assertProfileUnused(ctx, a.id, a.name);
+});
+onPurge("ptengine_profile", async (ctx, a) => {
+  const { purgeProfileRows } = await import("../integrations/ptengine/profiles.ts");
+  await purgeProfileRows(ctx.workspaceId, a.id);
+});
+
 /** 落地页组件（设计 §16）：明细随资产删；引用记录一起删（还引用它的落地页在页面检查里报组件找不到） */
 onPurge("lp_component", async (ctx, a) => {
   await repo(LandingPageComponents).delete({ workspaceId: ctx.workspaceId, componentId: a.id });

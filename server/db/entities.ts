@@ -442,6 +442,35 @@ export type PlanCandidateRow = {
 /** 设计规范（同上 §4）：资产类型 design_spec 的明细（id = locatorId）。data 是规范字段（JSON），status：draft / generating / generated / failed */
 export type DesignSpecDetailRow = { id: string; data: string; status: string; error: string | null; updatedAt: number };
 /**
+ * Ptengine 档案（迁移 1758000081900-PtengineProfiles，设计 2026-11-19 §14、§15）：资产类型 ptengine_profile 的明细（id = 资产 id），
+ * 一个工作空间同一个 sid 只一行（唯一索引）。secret 是导入 / 重新连接时登录得到的档案连接凭证（JWT，主密钥加密），密码从不落库；
+ * tokenVer 每换一次凭证加 1（续期、重新连接都按它条件更新，多节点只一个写进去）；renewingUntil 是续期认领的租约（同一时刻只一个节点去换）。
+ * status：connected / reconnect（需要重新连接，statusReason 写原因代码）。domains 是 Ptengine 那边登记的采集域名（只读，导入 / 重新连接时刷新）。
+ */
+export type PtengineProfileRow = {
+  id: string;
+  workspaceId: string;
+  sid: string;
+  area: string;
+  accountId: string;
+  accountUid: string;
+  accountEmail: string;
+  timeZone: string;
+  domains: string;
+  status: string;
+  statusReason: string | null;
+  secret: string | null;
+  tokenVer: number;
+  tokenIssuedAt: number;
+  tokenExpiresAt: number;
+  renewingUntil: number | null;
+  importedBy: string;
+  importedAt: number;
+  connectedBy: string;
+  connectedAt: number;
+  updatedAt: number;
+};
+/**
  * 落地页组件（迁移 1758000080300-LpComponents，设计 §16）：资产类型 lp_component 的明细表 lp_components（id = 资产 id = locatorId），
  * 存 v4 库组件的目录项（html / css / js、设置项 JSON、默认设置 JSON）；改组件按资产版本留历史。
  * landing_page_components 记落地页引用了哪些组件 / 表单（保存草稿、发布时按源里的库组件壳重算）。
@@ -646,6 +675,7 @@ export let LandingPageComponents: EntitySchema<LandingPageComponentRow>;
 export let Plans: EntitySchema<PlanRow>;
 export let PlanCandidates: EntitySchema<PlanCandidateRow>;
 export let AssetDesignSpecs: EntitySchema<DesignSpecDetailRow>;
+export let PtengineProfiles: EntitySchema<PtengineProfileRow>;
 export let LearnItems: EntitySchema<LearnItemRow>;
 export let Suggestions: EntitySchema<SuggestionRow>;
 export let SuggestionHits: EntitySchema<SuggestionHitRow>;
@@ -2582,6 +2612,36 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       updatedAt: ms({ nullable: false }),
     },
   });
+  PtengineProfiles = new EntitySchema<PtengineProfileRow>({
+    name: "ptengine_profiles",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ length: 64 }),
+      sid: key({ length: 32 }),
+      area: key({ length: 8 }),
+      accountId: key({ length: 64 }),
+      accountUid: key({ length: 64 }),
+      accountEmail: text({ nullable: false }),
+      timeZone: key({ length: 64 }),
+      domains: text({ nullable: false }),
+      status: key({ length: 16 }),
+      statusReason: key({ nullable: true, length: 64 }),
+      secret: text({ nullable: true }),
+      tokenVer: int({ nullable: false, default: 0 }),
+      tokenIssuedAt: ms({ nullable: false }),
+      tokenExpiresAt: ms({ nullable: false }),
+      renewingUntil: ms({ nullable: true }),
+      importedBy: key({ length: 64 }),
+      importedAt: ms({ nullable: false }),
+      connectedBy: key({ length: 64 }),
+      connectedAt: ms({ nullable: false }),
+      updatedAt: ms({ nullable: false }),
+    },
+    indices: [
+      { name: "uq_ptengine_profiles_sid", columns: ["workspaceId", "sid"], unique: true },
+      { name: "idx_ptengine_profiles_renew", columns: ["status", "tokenExpiresAt"] },
+    ],
+  });
 
   LearnItems = new EntitySchema<LearnItemRow>({
     name: "learn_items",
@@ -2899,7 +2959,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     AssetOntologies, OntoVersions, OntoObjects, OntoLinks, OntoExtensions, OntoObjectVersions, OntoViolations,
     OntoIdentities, OntoSyncStates, OntoSyncRuns, OntoQuarantine, OntoConsents, OntoSuppressions,
     ScheduledJobs, OntoOwners, OntoRules, OntoRuleStates, OntoRuleRuns, OntoGaps, OntoAliases, Automations, AutomationRuns,
-    Forms, FormVersions, FormResponses, FormReports, FormShopifySync, LandingPages, LandingPageVersions, LandingPageStats, ModuleMedia, ModuleRevisions, LpComponents, LandingPageComponents, Plans, PlanCandidates, AssetDesignSpecs,
+    Forms, FormVersions, FormResponses, FormReports, FormShopifySync, LandingPages, LandingPageVersions, LandingPageStats, ModuleMedia, ModuleRevisions, LpComponents, LandingPageComponents, Plans, PlanCandidates, AssetDesignSpecs, PtengineProfiles,
     OAuthClients, OAuthRequests, OAuthCodes, OAuthGrants, OAuthTokens, McpConfirmations,
     BillingSubscriptions, CreditBalances, CreditGrants, CreditLedger, UsageEvents, ModelPrices, BillingInvoices, TrialClaims, BillingCatalog, RateWindows, SessionUploads];
 }

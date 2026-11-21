@@ -903,6 +903,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     if (parts[0] === "plans" && (await (await import("./plans/api.ts")).handlePlansApi(req, res, ctx, parts, method!, { send, json }))) return;
     // 设计规范（资产 design_spec，设计 2026-11-19 §4）：列表、新建（官网 / 手册解析、手填）、保存、重新解析、回到某一版（server/design-spec/api.ts，契约 shared/design-spec/api.ts）
     if (parts[0] === "design-specs" && (await (await import("./design-spec/api.ts")).handleDesignSpecsApi(req, res, ctx, parts, method!, { send, json }))) return;
+    // Ptengine（设计 2026-11-19 §14、§15）：登录 Ptengine 导入档案、档案详情与重新连接、经档案连接凭证的代理（server/integrations/ptengine/api.ts）
+    if (parts[0] === "ptengine" && (await (await import("./integrations/ptengine/api.ts")).handlePtengineApi(req, res, ctx, parts, method!, url, { send, json }))) return;
     // 图片资产：正文 GET /api/files/:assetId/:file（能看图片或任一引用它的资产）、上传 POST /api/images（server/images/api.ts）
     if ((parts[0] === "files" || parts[0] === "images") && (await (await import("./images/api.ts")).handleImagesApi(req, res, ctx, parts, method!, { send, json }))) return;
     // 字体资产（file，mime font/*，设计 2026-11-19 §7）：上传、字体库列表（server/fonts/api.ts）；正文与图片同一个 /api/files 接口

@@ -266,7 +266,12 @@ export function applyPack(platform: StandardPlatform, integration: PackIntegrati
         next: fix(missing[0]),
       });
     if (opts.connected === false)
-      problems.push({ code: "not_connected", message: msg("还没有授权 MCP 连接「{name}」：在 MCP 连接页点「授权」登录一次，之后就能实时查询"), params: { name }, next: { kind: "connect", integrationId: integration.id, connectUrl: connectUrlOf(integration.id) } });
+      problems.push(
+        integration.id.startsWith("ptengine_profile_")
+          ? // 导入的 Ptengine 档案（server/integrations/ptengine/source.ts）：连接失效了，在档案详情里重新连接
+            { code: "not_connected", message: msg("Ptengine 档案「{name}」的连接已失效：请档案的管理者在档案详情里点「重新连接」，重新登录一次 Ptengine"), params: { name }, next: { kind: "connect", integrationId: integration.id, connectUrl: connectUrlOf(integration.id) } }
+          : { code: "not_connected", message: msg("还没有授权 MCP 连接「{name}」：在 MCP 连接页点「授权」登录一次，之后就能实时查询"), params: { name }, next: { kind: "connect", integrationId: integration.id, connectUrl: connectUrlOf(integration.id) } },
+      );
   } else {
     const chk = checkStandardActions(platform, integration.data.actions ?? []);
     // 可选动作缺了或写法不对：不挡套用，片段里不带用到它们的类型

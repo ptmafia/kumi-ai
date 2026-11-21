@@ -48,7 +48,7 @@ import { platformLabel } from "../../shared/ontology/labels.ts";
 import type { IntegrationConfig, Resource } from "../../shared/types";
 import type { ObjectTypeDef, Platform, PropertyDef, PushDown, SourceBinding } from "../../shared/ontology/types.ts";
 import type { OntologyRuntime } from "./runtime.ts";
-import { isMcpId, mcpConnectUrl, mcpSourceIntegrations, sourceCaller, type SourceCaller } from "./mcp-source.ts";
+import { isMcpId, isProfileSourceId, mcpConnectUrl, mcpSourceIntegrations, sourceCaller, type SourceCaller } from "./mcp-source.ts";
 import { isMcpPlatform } from "../../shared/ontology/standard-actions.ts";
 import {
   acquirePlatform,
@@ -283,7 +283,8 @@ export type LiveQuery = {
 };
 
 /** 集成的「去连接」地址（与 server/engine/tools.ts 的 integrationConnectUrl 同一个形状）；MCP 连接（Ptengine 这类走 MCP 的来源）去 MCP 连接页 */
-export const connectUrlOf = (id: string) => (isMcpId(id) ? mcpConnectUrl(id) : `#/connections/integrations?id=${encodeURIComponent(id)}`);
+// 导入的 Ptengine 档案：「去连接」是档案详情（重新连接，server/integrations/ptengine）
+export const connectUrlOf = (id: string) => (isMcpId(id) ? mcpConnectUrl(id) : isProfileSourceId(id) ? `#/assets/${encodeURIComponent(id)}` : `#/connections/integrations?id=${encodeURIComponent(id)}`);
 
 export const platformOf = (s: SourceBinding): Platform => sourcePlatform(s);
 
@@ -372,8 +373,11 @@ async function integrationsBySlug(ctx: Context): Promise<Integrations> {
 
 /** 调用失败（ApiError）→ 来源错误 */
 function errorOfApi(e: ApiError, integ: Resource<IntegrationConfig>): LiveSourceError {
-  if (e.code === "integration_not_connected")
-    return { code: "not_connected", message: e.source, params: e.params, status: e.status, next: { kind: "connect", integrationId: integ.id, connectUrl: connectUrlOf(integ.id) } };
+  if (e.code === "integration_not_connected") {
+    // 多个 Ptengine 档案时实际失效的那个档案（params.connectId）不一定是这个来源选中的集成：「去连接」指向失效的那个
+    const target = typeof e.params?.connectId === "string" && isProfileSourceId(e.params.connectId) ? e.params.connectId : integ.id;
+    return { code: "not_connected", message: e.source, params: e.params, status: e.status, next: { kind: "connect", integrationId: target, connectUrl: connectUrlOf(target) } };
+  }
   if (e.status === 504 || e.status === 502) return { code: "unreachable", message: e.source, params: e.params, status: e.status, next: { kind: "retry" } };
   return { code: "platform_error", message: e.source, params: e.params, status: e.status };
 }

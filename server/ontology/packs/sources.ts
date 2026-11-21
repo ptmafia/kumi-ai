@@ -5,7 +5,7 @@
  */
 import { resources, type Context } from "../../store";
 import { connectionsOf } from "../../integrations/credentials.ts";
-import { mcpSourceIntegrations } from "../mcp-source.ts";
+import { isProfileSourceId, mcpSourceIntegrations } from "../mcp-source.ts";
 import { translate, type Locale } from "../../../shared/i18n/index.ts";
 import { platformLabel } from "../../../shared/ontology/labels.ts";
 import { checkStandardActions, hasStandardWriteAction, STANDARD_WRITE_ACTIONS, writeScopeGranted, type StandardMismatch, type StandardPlatform } from "../../../shared/ontology/standard-actions.ts";
@@ -60,7 +60,8 @@ async function coreSettingValues(ctx: Context): Promise<Record<string, string>> 
   }
 }
 
-const rank = (c: PlatformCandidate) => [c.ready ? 0 : 1, c.missing.length + c.mismatched.length, c.connected ? 0 : 1, -c.confidence];
+// 同样可用时导入的 Ptengine 档案（走代理）排在 Ptengine MCP 连接前面（设计 §14：优先走代理，MCP 作回退）
+const rank = (c: PlatformCandidate) => [c.ready ? 0 : 1, c.missing.length + c.mismatched.length, c.connected ? 0 : 1, isProfileSourceId(c.id) ? 0 : 1, -c.confidence];
 const better = (a: PlatformCandidate, b: PlatformCandidate) => {
   const ra = rank(a);
   const rb = rank(b);

@@ -1,0 +1,164 @@
+/**
+ * 假的 Ptengine 后端（Kumi 的 Ptengine 代理与档案导入测试用；接口形状按 backend 源码与 2026-11-22 测试环境实测）：
+ *   POST /graphql：newPtengineLogin（密码收 md5，错了 404 { code: ACCOUNT_PASSWORD_NOT_MATCHED }）、googleSecondVerification（"123456" → success）、
+ *                 profilesByPermission（要 Bearer 有效令牌）；其余查询原样回显（收到的头、正文），可脚本化成 200 + errors[0].extensions.code；
+ *   POST /renewAuthToken：有效令牌 → 新令牌（计数、可加延迟）；无效 → 401 PTX_UNAUTHORIZED；
+ *   POST /api/v1/data-query：traffic_insight（与假 MCP 同一份数据，tests/helpers/fake-ptengine-mcp.ts trafficInsight）；
+ *   POST /api/v1/data-query/catalog：goals；
+ *   GET  /stream/sse：text/event-stream，分几块、每块之间停一下（测透传不缓冲）；
+ *   其余路径：回显 { method, path, headers, body }。
+ * 令牌是三段式（中间段是 { iat, exp, aid } 的 base64url），valid 集合里的才认。
+ */
+import { createServer, type Server } from "node:http";
+import { createHash, randomUUID } from "node:crypto";
+import { trafficInsight, type FakePtengine } from "./fake-ptengine-mcp.ts";
+
+export type FakeAccount = { email: string; password: string; aid: string; uid: string; area: "JP" | "EN"; onlyPti?: boolean; twoFactor?: boolean; profiles: string[] };
+export type FakeProfile = { sid: string; name: string; area: "JP" | "EN"; domain: string; primaryDomain: string; timeZone: string };
+export type BackendCall = { method: string; path: string; headers: Record<string, string | string[] | undefined>; body: any; raw: string };
+
+export type FakeBackend = {
+  url: string;
+  accounts: FakeAccount[];
+  profiles: FakeProfile[];
+  valid: Map<string, { aid: string; iat: number; exp: number }>;
+  calls: BackendCall[];
+  renewCount: number;
+  renewDelayMs: number;
+  /** 下一次（或几次）GraphQL 普通查询回这个错误码（200 + errors） */
+  gqlError: { code: string; times: number } | null;
+  /** 数据（traffic_insight） */
+  data: Pick<FakePtengine, "rows" | "today">;
+  goals: { goal_id: string; name: string }[];
+  /** 签一个令牌（测试用：直接造过期 / 快过半的） */
+  sign: (aid: string, iatSec: number, expSec: number) => string;
+  close: () => Promise<void>;
+};
+
+export const md5 = (s: string) => createHash("md5").update(s).digest("hex");
+
+export async function startFakeBackend(o: { today?: string } = {}): Promise<FakeBackend> {
+  const state: Omit<FakeBackend, "url" | "close" | "sign"> = {
+    accounts: [
+      { email: "ops@kumi.example", password: "pw-ops-1", aid: "aid-ops", uid: "uid-ops", area: "JP", profiles: ["site0001", "site0002", "site0003"] },
+      { email: "twofa@kumi.example", password: "pw-2fa-1", aid: "aid-2fa", uid: "uid-2fa", area: "EN", twoFactor: true, profiles: ["site0001"] },
+      { email: "old@kumi.example", password: "pw-old-1", aid: "", uid: "uid-old", area: "JP", onlyPti: true, profiles: [] },
+      { email: "other@kumi.example", password: "pw-other-1", aid: "aid-other", uid: "uid-other", area: "JP", profiles: ["site0009"] },
+    ],
+    profiles: [
+      { sid: "site0001", name: "英国站", area: "EN", domain: "uk.kumi.example,shop.kumi.example", primaryDomain: "kumi.example", timeZone: "Europe/London" },
+      { sid: "site0002", name: "日本站", area: "JP", domain: "jp.kumi.example", primaryDomain: "kumi.example", timeZone: "Asia/Tokyo" },
+      { sid: "site0003", name: "测试站", area: "JP", domain: "", primaryDomain: "", timeZone: "Asia/Tokyo" },
+      { sid: "site0009", name: "别人的站", area: "JP", domain: "other.example", primaryDomain: "other.example", timeZone: "Asia/Tokyo" },
+    ],
+    valid: new Map(),
+    calls: [],
+    renewCount: 0,
+    renewDelayMs: 0,
+    gqlError: null,
+    data: { rows: [], today: o.today ?? "2026-11-10" },
+    goals: [
+      { goal_id: "goal-lead-1", name: "表单提交" },
+      { goal_id: "goal-buy-1", name: "checkout_completed" },
+    ],
+  };
+  const sign = (aid: string, iat: number, exp: number) => {
+    const t = `h.${Buffer.from(JSON.stringify({ aid, iat, exp, n: randomUUID() })).toString("base64url")}.s`;
+    state.valid.set(t, { aid, iat, exp });
+    return t;
+  };
+  const tokenOf = (h: unknown) => {
+    const m = /^Bearer (.+)$/.exec(String(h ?? ""));
+    if (!m) return null;
+    const v = state.valid.get(m[1]);
+    return v && v.exp * 1000 > Date.now() ? { token: m[1], ...v } : null;
+  };
+  const json = (res: any, status: number, body: unknown, headers: Record<string, string> = {}) => {
+    res.writeHead(status, { "content-type": "application/json; charset=utf-8", ...headers });
+    res.end(JSON.stringify(body));
+  };
+  const err = (res: any, status: number, code: string, message = code) => json(res, status, { code, message, status: "error", httpStatus: status });
+
+  const server: Server = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c as Buffer);
+    const raw = Buffer.concat(chunks).toString("utf8");
+    let body: any = null;
+    try {
+      body = raw ? JSON.parse(raw) : null;
+    } catch {
+      body = raw;
+    }
+    const url = new URL(req.url ?? "/", "http://x");
+    state.calls.push({ method: req.method ?? "GET", path: url.pathname + url.search, headers: req.headers, body, raw });
+    const auth = tokenOf(req.headers.authorization);
+
+    if (url.pathname === "/graphql" && req.method === "POST") {
+      const q = String(body?.query ?? "");
+      if (/newPtengineLogin/.test(q)) {
+        const w = body?.variables?.where ?? {};
+        if (!body?.variables?.data || typeof body.variables.data.remeberMe !== "boolean") return json(res, 400, { errors: [{ message: "Field remeberMe of required type Boolean! was not provided." }] });
+        if (!w.email || !w.password) return err(res, 404, "EMAIL_PASSWORD_MISSING");
+        const a = state.accounts.find((x) => x.email === w.email);
+        if (!a) return err(res, 404, "ACCOUNT_NOT_FOUND", `Not found this account from ptengine, email: ${w.email}`);
+        if (md5(a.password) !== w.password) return err(res, 404, "ACCOUNT_PASSWORD_NOT_MATCHED");
+        const now = Math.floor(Date.now() / 1000);
+        return json(res, 200, { data: { newPtengineLogin: { id: a.aid || null, ptiUid: a.uid, email: a.email, token: sign(a.aid, now, now + 7 * 86400), onlyPti: !!a.onlyPti, needSecondVerification: !!a.twoFactor, area: a.area } } });
+      }
+      if (/googleSecondVerification/.test(q)) return json(res, 200, { data: { googleSecondVerification: auth && body?.variables?.code === "123456" ? "success" : "failed" } });
+      if (!auth) return err(res, 403, "PTX_FORBIDDEN", "This resource forbidden your access");
+      if (/profilesByPermission/.test(q)) {
+        const a = state.accounts.find((x) => x.aid === auth.aid);
+        const list = state.profiles.filter((p) => a?.profiles.includes(p.sid)).map((p) => ({ ...p, userRole: "OWNER" }));
+        return json(res, 200, { data: { profilesByPermission: list } });
+      }
+      if (state.gqlError) {
+        const code = state.gqlError.code;
+        if (--state.gqlError.times <= 0) state.gqlError = null;
+        return json(res, 200, { data: null, errors: [{ message: code, extensions: { code, sid: req.headers.sid } }] });
+      }
+      return json(res, 200, { data: { echo: { headers: req.headers, variables: body?.variables ?? null } } });
+    }
+    if (url.pathname === "/renewAuthToken" && req.method === "POST") {
+      state.renewCount++;
+      if (state.renewDelayMs) await new Promise((r) => setTimeout(r, state.renewDelayMs));
+      if (!auth) return err(res, 401, "PTX_UNAUTHORIZED", "The account you accessed is not authorized");
+      const now = Math.floor(Date.now() / 1000);
+      return json(res, 201, { token: sign(auth.aid, now, now + 7 * 86400) });
+    }
+    if (!auth) return err(res, 403, "PTX_FORBIDDEN", "This resource forbidden your access");
+    if (url.pathname === "/api/v1/data-query" && req.method === "POST") {
+      const a = state.accounts.find((x) => x.aid === auth.aid);
+      if (!a?.profiles.includes(String(body?.profile_id))) return err(res, 403, "PROFILE_NOT_AUTHORIZED", `No permission to query profile "${body?.profile_id}"`);
+      if (body?.scenario !== "traffic_insight") return json(res, 201, { status: "error", error: { code: "UNKNOWN_QUERY_TYPE", message: `unknown ${body?.scenario}` }, results: [] });
+      const r = trafficInsight(state.data, body?.params ?? {});
+      if ("error" in r) return json(res, 201, { status: "error", error: { code: "INVALID_PARAMS", message: r.error }, results: [] });
+      return json(res, 201, { status: "success", trace_id: "tq_1", intent: { type: "scenario" }, results: [r] });
+    }
+    if (url.pathname === "/api/v1/data-query/catalog" && req.method === "POST") {
+      if (body?.kind === "goals") return json(res, 200, { status: "success", kind: "goals", goals: state.goals.map((g) => ({ ...g, source: "ptx", description: null })) });
+      return json(res, 200, { status: "success", kind: body?.kind, rows: [] });
+    }
+    if (url.pathname === "/stream/sse") {
+      res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+      for (let i = 1; i <= 3; i++) {
+        res.write(`data: {"n":${i}}\n\n`);
+        await new Promise((r) => setTimeout(r, 300));
+      }
+      res.end("data: [DONE]\n\n");
+      return;
+    }
+    if (url.pathname === "/status/401") return err(res, 401, "PTX_UNAUTHORIZED");
+    if (url.pathname === "/status/2fa") return err(res, 403, "PTX_PROFILE_2FA_VERIFY_REQUIRED", "Profile requires 2FA verification");
+    return json(res, 200, { method: req.method, path: url.pathname + url.search, headers: req.headers, body });
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const out = state as FakeBackend;
+  out.url = `http://localhost:${(server.address() as { port: number }).port}`;
+  out.sign = sign;
+  out.close = async () => {
+    server.closeAllConnections();
+    await new Promise<void>((r) => server.close(() => r()));
+  };
+  return out;
+}

@@ -208,11 +208,11 @@ async function referencedShas(workspaceId: string, payloads?: Map<string, Set<st
     const rows = await repo(LandingPages).find({ where: { workspaceId }, select: { id: true, settings: true }, order: { id: "ASC" }, skip, take: 1000 });
     for (const r of rows) {
       try {
-        const st = JSON.parse(r.settings || "{}") as { aiCheck?: Record<string, { sha?: unknown }>; auditCache?: { sha?: unknown }; plan?: { kickoffSha?: unknown } };
+        const st = JSON.parse(r.settings || "{}") as { aiCheck?: Record<string, { sha?: unknown }>; auditCache?: { sha?: unknown }; plan?: { kickoffSha?: unknown; copySha?: unknown; prevCopySha?: unknown } };
         for (const ref of Object.values(st.aiCheck ?? {})) if (typeof ref?.sha === "string") out.add(ref.sha);
         if (typeof st.auditCache?.sha === "string") out.add(st.auditCache.sha);
         // 从企划做成的页面还没兑付的开场指令（server/plans/handoff.ts）
-        if (typeof st.plan?.kickoffSha === "string") out.add(st.plan.kickoffSha);
+        for (const v of [st.plan?.kickoffSha, st.plan?.copySha, st.plan?.prevCopySha]) if (typeof v === "string") out.add(v);
       } catch {
         /* 坏数据当没有 */
       }

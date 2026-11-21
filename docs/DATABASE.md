@@ -124,6 +124,7 @@ esbuild 打包，glob 在打包后找不到迁移文件）。`synchronize` 在�
 - `1758000081300-LandingPageSeo`：落地页 SEO 与分享——`landing_page_versions` 加 `settings`（快照 JSON，下一个迁移搬走）与 `icon32Sha` / `icon180Sha`；已有页面 `settings.seo.title` 补成页面名称（有标题的不改）。可重复执行。
 - `1758000081500-PlanContent`：企划草稿搬进对象存储（`plans.draft` → `draftSha` + `draftSize`，核对每个 sha 都在存储里才删旧列）；删掉 `plan_versions`（不做「存为版本」，修订在 `module_revisions`）；新表 `plan_candidates`（每份企划每一幕最多一份待采用候选：`contentSha` 正文、`baseRev`、`baseKey`、`hash`、`inputDigest`、`label`、`trigger`、`prompt`、`sessionId`、`createdBy`、`createdAt`；主键 `(planId, act)`，索引 `idx_plan_candidates_ws`）。可重复执行。
 - `1758000081600-RevisionRestoredFrom`：`module_revisions` 加 `restoredFrom`（可空整数）：这一笔是「回到第 N 笔之前」写出来的（撤回 / 重做），企划编辑器沿这条链找撤回与重做的目标。可重复执行。
+- `1758000081700-PlanHandoffs`：`plans` 加 `handoffs`（文本，默认 `[]`）：企划做过的页面 `[{ pageId, planRev, at, act }]`。「做成页面」按整格条件更新这一列、进度记成 done，不动 `draftRev`（打开着的企划编辑器不会因此撞 409）；读企划时合进 `draft.handoffs`，草稿正文里不再存。可重复执行。
 - `1758000081400-LandingPageSeoBlobs`：版本的 SEO 快照搬进对象存储（`settings` → `settingsSha` + `settingsSize`，搬完删旧列）；发布过但没有快照的版本按页面现在的设置补一份（老页面不会一律显示「有没发布的修改」）。可重复执行。
 
 **评估**

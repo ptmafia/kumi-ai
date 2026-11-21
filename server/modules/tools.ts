@@ -423,9 +423,10 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
     name: "module_handoff",
     label: PLAN_TOOL_LABELS.module_handoff,
     description:
-      "把企划做成落地页（服务端一次写好，不要用 module_create / module_edit 逐块搬）：线框画完了就把定稿线框整页转成可编辑的落地页并套用企划的设计规范（图位提示词保留）；没有线框就建空白页，" +
-      "页面 AI 面板的输入框里预填一段开场指令（构成全文与确认过的文案，不自动发送）。用户说「做成页面 / 生成落地页 / 继续生成」时调。" +
-      "企划已经做过页面（module_read 的 stats.handoffs > 0）时先问用户「更新已做的那页」还是「再做一页」：更新传 mode update。结果里 open 是编辑器地址，界面会自动打开它。",
+      "把企划做成落地页（服务端一次写好，不要用 module_create / module_edit 逐块搬）：线框画完了就把定稿线框整页转成可编辑的落地页并套用企划的设计规范；没有线框就建空白页。" +
+      "新建的页在界面里自动打开编辑器、接着跑一轮正式设计（换规范配色、按图位描述补配图、润色版式，文案与区块不动）。用户说「做成页面 / 生成落地页 / 继续生成」时调。" +
+      "线框还有没采用的提案时会被拒（candidate_pending）：先请用户采用，或用户已明确说采用时用 module_adopt 带 hash 采用后再调。" +
+      "企划已经做过页面时先问用户「更新已做的那页」还是「再做一页」：更新传 mode update（那页没人改过就写一笔可撤回的修订；改过就不覆盖，把企划的改动放进那页 AI 输入框）。结果里 open 是编辑器地址。",
     parameters: handoffParams,
     executionMode: "sequential",
     execute: guarded<{ id: string; mode?: "new" | "update"; pageId?: string }>(async (p, t) => {
@@ -437,15 +438,18 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
       const { userLocale } = await import("../forms/service.ts");
       const r = await handoffPlan(asUser(t.ctx), loc.id, { ...(p.mode ? { mode: p.mode } : {}), ...(p.pageId ? { pageId: p.pageId } : {}) }, await userLocale(t.ctx.userId), { sessionId: t.sessionId });
       // 企划的交接记录变了：打开着的企划编辑器重新载入；建出 / 更新了页面：会话所在的界面（企划编辑器的 AI 面板、会话页）跳进这页的编辑器（handoff 标记，src/features/conversation/useRunStream.ts）
-      emitEdited(t, loc, r.planRev, r.planRev - 1, PLAN_TOOL_LABELS.module_handoff, { handoffRecorded: true });
-      emit(t.ctx, t.runId, "module_edited", { assetId: r.pageId, module: "landing_page", rev: r.rev, baseRev: 0, label: PLAN_TOOL_LABELS.module_handoff, handoff: { planAssetId: loc.id, created: r.created, changed: r.changed, revision: r.revision } });
+      emitEdited(t, loc, r.planRev, r.planRev, PLAN_TOOL_LABELS.module_handoff, { handoffRecorded: true });
+      emit(t.ctx, t.runId, "module_edited", { assetId: r.pageId, module: "landing_page", rev: r.rev, baseRev: 0, label: PLAN_TOOL_LABELS.module_handoff, handoff: { planAssetId: loc.id, kind: r.kind, created: r.created, changed: r.changed, revision: r.revision } });
       // i18n-ignore：给模型看的结果说明
-      const next = !r.changed
-        ? "企划和上次做成页面时一样，页面没有改。告诉用户已经是最新的，给出页面地址 open。"
-        : r.created
-          ? `建好了落地页「${r.name}」（${r.act === "wireframe" ? "按线框整页转成" : "空白页，开场指令带构成全文"}${r.specUnavailable ? "；企划选的设计规范读不到了，没套用" : ""}）。界面会自动打开它的编辑器；页面 AI 面板里已预填开场指令，用户确认后自己发送。不要再用 module_create / module_edit 改这页。`
-          : `已往「${r.name}」写了一笔新修订（第 ${r.rev} 版，可在页面里撤回）。`;
-      return ok({ pageId: r.pageId, name: r.name, open: moduleUrl("landing_page", r.pageId), created: r.created, changed: r.changed, act: r.act, flattened: r.flattened, next });
+      const next =
+        r.kind === "same"
+          ? "企划和上次做成页面时一样，页面没有改。告诉用户已经是最新的，给出页面地址 open。"
+          : r.kind === "created"
+            ? `建好了落地页「${r.name}」（${r.act === "wireframe" ? "按线框整页转成" : "空白页"}${r.specUnavailable ? "；企划选的设计规范读不到了，没套用" : ""}）。界面会打开它的编辑器，并在那页的会话里接着跑一轮正式设计（换规范配色、补配图、润色版式，文案与区块不动）；在 Kumi 外调用时把 open 给用户，打开后可以在页面的 AI 面板里继续。不要再用 module_create / module_edit 改这页。`
+            : r.kind === "updated"
+              ? `那页没人改过：已往「${r.name}」写了一笔新修订（第 ${r.rev} 版，可在页面里撤回）。`
+              : `「${r.name}」在交接之后被改过（或企划只有构成），这次没有覆盖页面：企划的改动已整理好放进那页 AI 面板的输入框，用户打开页面确认后发送。如实告诉用户。`;
+      return ok({ pageId: r.pageId, name: r.name, open: moduleUrl("landing_page", r.pageId), kind: r.kind, created: r.created, changed: r.changed, act: r.act, flattened: r.flattened, next });
     }),
   };
 

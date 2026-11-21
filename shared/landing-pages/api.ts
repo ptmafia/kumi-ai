@@ -67,9 +67,16 @@ export interface LandingPagePlanLink {
   digest: string;
   kickoffSha: string | null;
   kickoffFor: string | null;
-  /** 最近一次「更新已做的那页」写的那笔修订与更新前的摘要：在页面里撤回这笔时摘要换回去（又提示「企划之后改过」） */
-  updateRev?: number | null;
+  /** 开场指令怎么兑付：send = 新建的页，刚做成时编辑器直接发出、自动跑首轮正式设计（用户 11-21 确认）；fill = 只预填（更新已做的那页、之后才打开） */
+  kickoffMode?: "send" | "fill";
+  /** 交接 / 更新时写进页面的那份草稿的 sha：页面草稿仍是它 = 没人改过（更新时可以整页换；改过就只预填改动指令） */
+  sourceSha?: string | null;
+  /** 交接时各块文案的快照（对象存储）：企划之后改了能说清「哪块从什么改成了什么」 */
+  copySha?: string | null;
+  /** 最近一次「更新已做的那页」之前的摘要 / 页面草稿 sha / 文案快照：页面撤回到更新前时按它们算（又提示「企划之后改过」、能再更新） */
   prevDigest?: string | null;
+  prevSourceSha?: string | null;
+  prevCopySha?: string | null;
 }
 
 /** GET 落地页时带的「来自企划」（编辑器的「来自企划」一行、发布页的「企划案信息」卡） */

@@ -64,6 +64,26 @@ export function renderBasics(m: Messaging): string {
   return sourceUrlsToDomains(basicsParts(m).join("\n\n"));
 }
 
+/**
+ * 交接后给落地页 AI 当背景的 01 前提信息，截到 max 个字符以内（落地页搭建会话的系统提示里，不让一份塞满的企划撑爆）：
+ * 按画像 → 转化目标 → 流量渠道 → 商品 → 竞品 → 数据洞察的优先级放，放不下的部分截断并标出。
+ */
+export function renderBasicsCapped(m: Messaging, max = 5000): string {
+  const byName = basicsParts(m);
+  const pick = (head: string) => byName.find((p) => p.startsWith(`#### ${head}`)) ?? "";
+  const ordered = ["Personas", "Conversion goal", "Traffic source", "Product", "Competitors", "Data insights"].map(pick).filter(Boolean).map(sourceUrlsToDomains);
+  const out: string[] = [];
+  let used = 0;
+  for (const part of ordered) {
+    const room = max - used - (out.length ? 2 : 0);
+    if (room <= 80) break;
+    const piece = part.length <= room ? part : `${part.slice(0, room - 2)}…`;
+    out.push(piece);
+    used += piece.length + (out.length > 1 ? 2 : 0);
+  }
+  return out.join("\n\n");
+}
+
 export type BriefReader = "outline" | "wireframe";
 
 /** 整份简报；reader 决定带不带已采用文案（见文件头） */

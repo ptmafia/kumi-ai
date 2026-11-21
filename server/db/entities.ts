@@ -421,7 +421,7 @@ export type ModuleMediaRow = { id: string; workspaceId: string; ownerAssetId: st
  * stage 是列表的进度（messaging / outline / wireframe / done）。没有「存为版本」：修订都在 module_revisions。
  * plan_candidates：每一幕最多一份待采用候选（AI 的提案；正文在对象存储，baseKey 是生成时这一幕定稿 + 输入的摘要，hash 是正文哈希，采用要带它）。
  */
-export type PlanRow = { id: string; workspaceId: string; draftSha: string; draftSize: number; draftRev: number; stage: string; updatedAt: number };
+export type PlanRow = { id: string; workspaceId: string; draftSha: string; draftSize: number; draftRev: number; stage: string; updatedAt: number; handoffs?: string };
 export type PlanCandidateRow = {
   planId: string;
   act: string;
@@ -2544,6 +2544,8 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       draftRev: int({ nullable: false, default: 0 }),
       stage: key({ length: 32 }),
       updatedAt: ms({ nullable: false }),
+      // 做过的页面（迁移 1758000081700）：小 JSON，单独条件更新，不动 draftRev
+      handoffs: text({ nullable: false, default: "[]" }),
     },
     indices: [{ name: "idx_plans_ws", columns: ["workspaceId"] }],
   });

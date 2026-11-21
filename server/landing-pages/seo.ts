@@ -74,7 +74,10 @@ function normalizePlanLink(raw: unknown): LandingPageSettings["plan"] {
     digest: p.digest.slice(0, 128),
     kickoffSha: sha(p.kickoffSha),
     kickoffFor: sha(p.kickoffSha) && typeof p.kickoffFor === "string" ? p.kickoffFor.slice(0, 80) : null,
-    ...(int(p.updateRev) && typeof p.prevDigest === "string" ? { updateRev: int(p.updateRev), prevDigest: p.prevDigest.slice(0, 128) } : {}),
+    ...(sha(p.kickoffSha) && p.kickoffMode === "send" ? { kickoffMode: "send" as const } : {}),
+    ...(sha(p.sourceSha) ? { sourceSha: sha(p.sourceSha) } : {}),
+    ...(sha(p.copySha) ? { copySha: sha(p.copySha) } : {}),
+    ...(typeof p.prevDigest === "string" && sha(p.prevSourceSha) ? { prevDigest: p.prevDigest.slice(0, 128), prevSourceSha: sha(p.prevSourceSha), prevCopySha: sha(p.prevCopySha) } : {}),
   };
 }
 
@@ -364,11 +367,9 @@ export async function undoRevisions(ctx: Context, id: string, revs: number[]): P
 /** 后台任务里记着的改动被撤回了：标上 undone（发布页不再给「撤回」） */
 async function markUndone(ctx: Context, id: string, revs: number[]): Promise<void> {
   await casSettings(ctx, id, (cur) => {
-    // 撤回的是「从企划更新」那一笔：来源企划的摘要换回更新前的（页面又会提示「企划之后改过」）
-    const plan = cur.plan?.updateRev && revs.includes(cur.plan.updateRev) && cur.plan.prevDigest ? { ...cur.plan, digest: cur.plan.prevDigest, updateRev: null, prevDigest: null } : cur.plan;
     const tasks = { ...cur.aiTasks };
     for (const [op, t] of Object.entries(tasks)) if (t?.revisions?.some((r) => revs.includes(r.rev))) tasks[op as keyof typeof tasks] = { ...t, undone: true };
-    return { ...cur, plan, aiTasks: tasks };
+    return { ...cur, aiTasks: tasks };
   }, { touch: false }).catch(() => undefined);
 }
 

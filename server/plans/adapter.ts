@@ -27,16 +27,18 @@ type PlanChange = { act?: unknown; objects?: unknown; request?: unknown; intake?
 const MAX_OBJECTS = 60;
 // i18n-ignore：给模型看的一条示例（change 形状不对时随错误返回）
 const CHANGE_EXAMPLE = '{"act":"outline","objects":[{"type":"storyline","summary":"…"},{"type":"section","name":"首屏","purpose":"first-view","bullets":[…],"copy":{"headline":"…","description":"…"}}],"request":"用户原话"}';
-/** objects 被写成 JSON 字符串时先解析（模型常再包一层字符串）；解析不了或不是数组按空处理（报 objects 是空的） */
+/** objects 被写成 JSON 字符串时先解析（模型常再包一层字符串）；字符串解析不了 / 不是数组时如实说（带示例），不当成空数组 */
 function objectsOf(v: unknown): unknown[] {
   if (Array.isArray(v)) return v;
-  if (typeof v === "string") {
+  if (typeof v === "string" && v.trim()) {
+    let x: unknown;
     try {
-      const x = JSON.parse(v);
-      return Array.isArray(x) ? x : [];
+      x = JSON.parse(v);
     } catch {
-      return [];
+      fail(400, "objects 是一段字符串，按 JSON 解析不了：直接传对象数组本身，不要包成字符串", undefined, { code: "invalid_change", details: { example: CHANGE_EXAMPLE } });
     }
+    if (Array.isArray(x)) return x;
+    fail(400, "objects 要是对象数组", undefined, { code: "invalid_change", details: { example: CHANGE_EXAMPLE } });
   }
   return [];
 }

@@ -71,7 +71,7 @@ export async function handleLandingPagesApi(req: IncomingMessage, res: ServerRes
     return send(res, await getPage(ctx, id, base)), true;
   }
   // 从企划做成的页面：编辑器第一次打开时读走开场指令（预填进 AI 输入框，不自动发送；读一次即清）
-  if (parts.length === 3 && sub === "plan-kickoff" && method === "POST") return send(res, await (await import("../plans/handoff.ts")).takeKickoff(ctx, id)), true;
+  if (parts.length === 3 && sub === "plan-kickoff" && method === "POST") return send(res, await (await import("../plans/handoff.ts")).takeKickoff(ctx, id, ui)), true;
   // SEO 与分享（server/landing-pages/seo.ts）、页面体检（audit.ts）
   // AI 写 / AI 体检 / 一键优化都是后台任务（seo-ai.ts）：发起立即 202，进度与结果看 GET …/ai-check
   if (parts.length === 4 && sub === "seo" && parts[3] === "ai-write" && method === "POST") return send(res, await (await import("./seo-ai.ts")).startAiTask(ctx, id, "write", {}, ui), 202), true;

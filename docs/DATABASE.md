@@ -126,6 +126,7 @@ esbuild 打包，glob 在打包后找不到迁移文件）。`synchronize` 在�
 - `1758000081600-RevisionRestoredFrom`：`module_revisions` 加 `restoredFrom`（可空整数）：这一笔是「回到第 N 笔之前」写出来的（撤回 / 重做），企划编辑器沿这条链找撤回与重做的目标。可重复执行。
 - `1758000081700-PlanHandoffs`：`plans` 加 `handoffs`（文本，默认 `[]`）：企划做过的页面 `[{ pageId, planRev, at, act }]`。「做成页面」按整格条件更新这一列、进度记成 done，不动 `draftRev`（打开着的企划编辑器不会因此撞 409）；读企划时合进 `draft.handoffs`，草稿正文里不再存。可重复执行。
 - `1758000081800-FontAssets`：字体（设计 2026-11-19 §7）——`asset_files` 加 `font`（字体资产的元信息 JSON：家族名、字重、样式、字形数、格式；上传时解析）；`landing_page_versions` 加 `fonts`（这一版发布产物带的字体清单 JSON `[{ src, file, subset, bytes }]`：发布时子集化的 WOFF2 或回退的整字体，字节在对象存储，保留期按这一列认引用；只在为空时条件写）。可重复执行。
+- `1758000081900-PtengineProfiles`：Ptengine 档案（设计 2026-11-19 §14、§15）——新表 `ptengine_profiles`（资产类型 `ptengine_profile` 的明细，`id` = 资产 id）：`sid`、`area`（登录账号的区域，决定追踪代码域）、连接账号（`accountId` / `accountUid` / `accountEmail`）、`timeZone`、`domains`（Ptengine 那边登记的采集域名 JSON，只读）、`status`（connected / reconnect）与 `statusReason`、`secret`（档案连接凭证：主密钥加密的 Ptengine JWT；密码从不落库）、`tokenVer`（每换一次凭证 +1，续期与重新连接按它条件更新）、`tokenIssuedAt` / `tokenExpiresAt`、`renewingUntil`（续期认领租约，多节点只一个节点去换）、导入与最近连接的人和时间；唯一索引 `uq_ptengine_profiles_sid (workspaceId, sid)`（同一工作空间同一档案只导入一次），索引 `idx_ptengine_profiles_renew`。可重复执行。
 - `1758000081400-LandingPageSeoBlobs`：版本的 SEO 快照搬进对象存储（`settings` → `settingsSha` + `settingsSize`，搬完删旧列）；发布过但没有快照的版本按页面现在的设置补一份（老页面不会一律显示「有没发布的修改」）。可重复执行。
 
 **评估**
@@ -440,6 +441,7 @@ npm run test:all  # 依次跑完上面两条
 | `plans` | 企划（第三个官方模块）：`id` = 资产 id；`draftSha` / `draftSize`（JSON 企划草稿在对象存储）、`draftRev`（乐观锁）、`stage`（列表进度 messaging / outline / wireframe / done） | `id` | `idx_plans_ws` |
 | `plan_candidates` | 企划每一幕的待采用候选（AI 的提案，人采用后才进定稿）：`contentSha` / `contentSize`（正文在对象存储）、`baseRev`、`baseKey`（生成时这一幕定稿 + 输入的摘要，变了即作废）、`hash`（采用要带它）、`inputDigest`（构成 / 线框的过时判定）、`label`、`trigger`、`prompt`（用户原话）、`sessionId`、`createdBy`、`createdAt` | `(planId, act)` | `idx_plan_candidates_ws` |
 | `asset_design_specs` | 设计规范资产（`design_spec`）的明细：`data`（JSON 规范字段：品牌名、Logo 文字 / 附文 / 图片资产 id / 使用规则、颜色（名称、hex、用途、占比合计 100）、字体、图片风格、语气与禁用、解析来源；品牌手册抽出的文字在对象存储，这里只记 `source.textSha`，保留期按它算引用）、`status`（draft / generating / generated / failed；状态变化只改这一行与资产摘要，不存版本）、`error`、`updatedAt`（状态时间：解析中超过时限或任务已不在时读的时候当失败）；内容改动经 `updateAsset` 存资产版本（`asset_versions`），保存的乐观锁按 `assets.version`。落地页的 `settings` 里记 `designSpecId` / `designSpecVersion` / `designSpecFontsPending`（不是新列） | `id` | — |
+| `ptengine_profiles` | Ptengine 档案资产（`ptengine_profile`）的明细（server/integrations/ptengine）：`sid`、`area`、连接账号、`timeZone`、`domains`、`status` / `statusReason`、加密的档案连接凭证 `secret`、`tokenVer` / `tokenIssuedAt` / `tokenExpiresAt` / `renewingUntil`（续期定时任务 `ptengine_renew` 按剩余有效期过半续，认领 + 条件更新）、`importedBy` / `importedAt` / `connectedBy` / `connectedAt`。彻底删除档案时连同续期任务一起删 | `id` | `uq_ptengine_profiles_sid`、`idx_ptengine_profiles_renew` |
 | `module_revisions` | 编辑层的修订：一行存这笔改动**之前**的快照（`snapshotSha` / `snapshotSize`，在对象存储），`rev` 是改动之后的修订号；`label`、`source`（user / ai）、`sessionId`；每个资产留最近 50 条 | `(assetId, rev)` | — |
 
 ### 对话式上手的表（迁移 `1758000077300-Onboarding`）

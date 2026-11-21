@@ -259,6 +259,18 @@ Kumi 只用 Stripe Checkout（收卡）与 Customer Portal（换卡、看 Stripe
 | `HOME_TODAY_FULL_PER_DAY` | 100 | 首页「今天」：每个工作空间每天最多几人次全量检测（要取平台数据），用完了当天只做增量 |
 | `SIGNALS_OPEN_METEO_URL` / `SIGNALS_OPEN_METEO_ARCHIVE_URL` / `SIGNALS_GEOCODING_URL` / `SIGNALS_HOLIDAYS_URL` / `SIGNALS_NEWS_URL` | 公开接口 | 外部信号（天气、节假日、新闻热点，`server/ontology/signals/providers.ts`）的接口地址，一般不改（测试指向假平台） |
 
+### Ptengine
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `PTENGINE_BACKEND_URL` | `https://devxbackend.ptengine.cn` | Ptengine 后端地址（导入档案时的登录、列档案、续期、代理、本体的 Ptengine 数据源，`server/integrations/ptengine`）。默认是 Ptengine 测试环境；**上线前换成正式地址**（`https://xbackend.ptengine.com`），与正式的服务间调用方式一起换（docs/LAUNCH-CHECKLIST.md）。出站走 safeFetch：地址解析到内网时要 `ALLOW_PRIVATE_INTEGRATIONS` 放行 |
+| `PTENGINE_APP_URL` | 按后端推 | 档案详情「在 Ptengine 打开」的界面地址（测试 `devx.ptengine.cn`、正式 `x.ptengine.com` / `.jp`） |
+| `PTENGINE_TRACKING_JS_HOST` | 按后端与区域推 | 档案追踪代码的 JS 主机：测试环境 `devjs.ptengine.com`，正式按登录账号区域 `js.ptengine.com`（EN）/ `js.ptengine.jp`（JP），与 Ptengine 自己发布落地页的规则一致 |
+| `PTENGINE_LOGIN_PER_10MIN` | 10 | 在 Kumi 里登录 Ptengine：每人、每个邮箱 10 分钟内最多几次（失败也计，跨节点共享） |
+| `PTENGINE_PROXY_WORKSPACE_PER_MIN` / `PTENGINE_PROXY_PROFILE_PER_MIN` | 600 / 300 | 经 Kumi 调 Ptengine（代理、本体取数、Agent 的 `ptengine_query`）每分钟上限：每个工作空间合计 / 每个档案（跨节点共享） |
+
+档案连接凭证（Ptengine JWT）用主密钥加密存在 `ptengine_profiles.secret`，多节点时各节点的 `KUMI_ENCRYPTION_KEY` 必须一致（登录票据也用它加解密）。续期是定时任务 `ptengine_renew`（worker 认领，剩余有效期过半就续），不依赖成员是否在用。
+
 ### 定时任务（多实例）
 
 自动规则的检查、本体的每日任务（检查变化、整理改进建议、补基准题、自动规则到期提醒）、变更前后对比、自动规则的每日汇总邮件、按时间的自动化、首页「今天」、后台记忆整理、计费的每小时检查、落地页每日数据写进本体（`lp_daily`）、重计算任务（`heavy`）跑在通用定时任务上（`server/engine/scheduler.ts`，表 `scheduled_jobs`，各模块用 `registerJobKind` 登记）。**每个有 worker 角色的实例（缺省 `all` 就是每个实例）都启动定时任务，不用指定「主实例」**：

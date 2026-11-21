@@ -28,9 +28,15 @@ after(async () => {
 
 const M = 1000;
 const DAY = 86_400_000;
-/** 测试时钟的起点：订阅 / 积分周期从这一刻开始 */
-const T0 = Date.UTC(2026, 9, 11, 3, 0, 0);
-const NEXT = Date.UTC(2026, 10, 11, 3, 0, 0);
+/**
+ * 测试时钟的起点：订阅 / 积分周期从这一刻开始。按当前时间取「最近一个已过去的每月 11 日 03:00（UTC）」，
+ * 保证现在落在 [T0, NEXT) 这一期里——没传时间的调用（grantCredits、balanceView）用的是真实时钟，写死日期过了这一期就会跨期
+ */
+const NOW0 = new Date();
+const M0 = NOW0.getUTCMonth() - (NOW0.getTime() < Date.UTC(NOW0.getUTCFullYear(), NOW0.getUTCMonth(), 11, 3) ? 1 : 0);
+const monthAt = (k: number, day = 11, hour = 3) => Date.UTC(NOW0.getUTCFullYear(), M0 + k, day, hour);
+const T0 = monthAt(0);
+const NEXT = monthAt(1);
 
 let seq = 0;
 async function ws(plan: PlanId, o: { status?: string; channel?: string; pastDueSince?: number | null } = {}): Promise<Context> {
@@ -78,7 +84,7 @@ test("周期：31 日开始的在小月取月末；跨几个月没用直接落�
   assert.equal(C.addMonths(jan31, 1), Date.UTC(2027, 1, 28, 8));
   assert.equal(C.addMonths(jan31, 2), Date.UTC(2027, 2, 31, 8));
   assert.deepEqual(C.periodAt(jan31, Date.UTC(2027, 2, 1)), { start: Date.UTC(2027, 1, 28, 8), end: Date.UTC(2027, 2, 31, 8) });
-  assert.deepEqual(C.periodAt(T0, Date.UTC(2027, 3, 20)), { start: Date.UTC(2027, 3, 11, 3), end: Date.UTC(2027, 4, 11, 3) });
+  assert.deepEqual(C.periodAt(T0, monthAt(6, 20, 0)), { start: monthAt(6), end: monthAt(7) });
 });
 
 test("扣减顺序：套餐包含 → 加购（先到期先扣）→ 透支；balanceAfter 与流水一致", async () => {
@@ -153,7 +159,7 @@ test("结转：跨月第一次调用推进周期，上期透支清零、过期�
   assert.equal(b.used, 0);
   assert.deepEqual(b.notified, {});
   assert.equal(b.periodStart, NEXT);
-  assert.equal(b.periodEnd, Date.UTC(2026, 11, 11, 3));
+  assert.equal(b.periodEnd, monthAt(2));
   const rows = await ledgerOf(w);
   assert.equal(rows.filter((x) => x.reason === "period_reset" && x.note !== "open").length, 1, "只结转一次");
   assert.equal(rows.filter((x) => x.reason === "expire").length, 1);

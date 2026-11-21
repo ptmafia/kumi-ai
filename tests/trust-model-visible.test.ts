@@ -794,6 +794,8 @@ test("懂你：ROAS 最差的 3 个——没有转化的活动不比，结果写
 test("r14 P0-2：用户没要求时 sample: \"all\" 不生效——默认口径固定；用户原话要求（sampleQuote 核对得上）才全比，两种口径「我做的选择」都有「比哪些」", async () => {
   const saved = { campaigns: [...fake.meta.campaigns], insights: [...fake.meta.insights] };
   try {
+    // 上周只有下面这 6 个广告活动的数：双 11 的种子数据写死在 2026-11-01…11，今天往前推的「上周」碰上它们时会多出 9 个没有转化价值的活动（finally 里还原）
+    fake.meta.insights.splice(0, Infinity);
     // 「上周」里的一天（今天往前 7 天总落在上一个自然周里），按本体时区
     const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(Date.now() - 7 * 86_400_000));
     const add = (id: string, name: string, spend: number, value: number) => {
@@ -874,6 +876,8 @@ test("懂你：排除了没有转化的活动——不按回答的字眼强制�
 test("r15-5：sample: \"all\" 从高到低取、没有转化价值的被 limit 截掉 → 说明写明还差几个、按升序 limit N 取；升序取到它们时花费是每行的分母", async () => {
   const saved = { campaigns: [...fake.meta.campaigns], insights: [...fake.meta.insights] };
   try {
+    // 上周只有下面这 6 个广告活动的数（同 r14 P0-2：双 11 种子数据的日期写死，碰上「上周」会多出没有转化价值的活动；finally 里还原）
+    fake.meta.insights.splice(0, Infinity);
     const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(Date.now() - 7 * 86_400_000));
     const add = (id: string, name: string, spend: number, value: number) => {
       fake.meta.campaigns.push({ id, name, status: "ACTIVE" } as never);

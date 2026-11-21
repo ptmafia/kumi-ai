@@ -112,6 +112,8 @@ Focus on these areas (skip if no issues found):
 4. Schema.org / structured data opportunities
 5. Mobile-friendliness (viewport meta)
 
+The HTML is the editor source; the published <head> is generated at publish time: <title>, meta description and keywords are injected from SETTINGS, together with the viewport meta and Open Graph tags. Judge title and description by SETTINGS (empty, vague or the wrong length is an issue); never report them, or the viewport meta, as missing from the HTML.
+
 Rules:
 - score: integer 0-100 (healthy pages 80+)
 - issues: MAXIMUM 5 items, only high/medium severity. Each: { "severity": "high"|"medium", "category": "string", "message": "string", "suggestion": "string" }

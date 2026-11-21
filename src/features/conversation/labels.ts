@@ -142,6 +142,7 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   today_brief: () => ({ kind: "tool", kindLabel: "", name: t("看今天的提醒") }),
   // Kumi 查自己的帮助中心（server/engine/read-help.ts）
   read_help: () => ({ kind: "tool", kindLabel: "", name: t("查帮助中心") }),
+  ptengine_query: () => ({ kind: "tool", kindLabel: "", name: t("查 Ptengine") }),
   // 会话里 @ 的资产：结果回来后 model.ts 再按结果换成「读取「名字」」「…：n 个结果」
   // 读取资产：@ 的内容，或（Agent 开着「读取工作空间资产」时）当前用户有权查看的任何资产
   read_reference: (a) => ({ kind: "reference", kindLabel: t("kind::资产"), name: referenceStepName("read_reference", a, undefined)! }),

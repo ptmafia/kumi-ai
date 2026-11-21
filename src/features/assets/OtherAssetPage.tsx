@@ -26,6 +26,7 @@ import { t } from "@/lib/i18n";
 import { LpComponentView } from "@/features/landing-pages/components/LpComponentView";
 import { UiConfigAssetView } from "../ui-config/UiConfigAssetView";
 import { DesignSpecView } from "@/features/design-spec/DesignSpecView";
+import { ProfileView } from "@/features/ptengine/ProfileView";
 
 const ARTIFACT_KINDS = new Set(["page", "file", "app"]);
 type Detail = { asset: LibraryItem; data: any; ancestors: { id: string; name: string }[] };
@@ -173,6 +174,9 @@ export function OtherAssetPage({ assetId, data: boot, refresh }: { assetId: stri
             onChanged={load}
             onDelete={() => (trashWithoutConfirm(asset) ? void removeAsset().catch((e) => toast.error(t("删除失败：{error}", { error: (e as Error).message }))) : setDeleting(true))}
           />
+        ) : asset.kind === "ptengine_profile" ? (
+          // Ptengine 档案：连接状态与重新连接、采集域名、追踪代码、用在哪（src/features/ptengine/ProfileView.tsx）
+          <ProfileView assetId={asset.id} onChanged={load} />
         ) : asset.kind === "template" ? (
           <TemplateBody data={data} canUse={canEditRole(boot.workspace.role)} onUse={() => setUsingTemplate(true)} />
         ) : (

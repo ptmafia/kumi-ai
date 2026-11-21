@@ -20,7 +20,7 @@ export type SearchResult = { agents: Resource[]; agentsTotal: number; pages: Pag
 export const SEARCH_LIMITS = { sessions: 8, agents: 6, pages: 8, integrations: 5, recent: 5, automations: 5, ontology: 6, assets: 6, apps: 5 } as const;
 
 /** ⌘K 里搜的资产类型（内容类，含官方模块的表单 / 落地页）：会话、Agent、应用各有自己的组（应用含装上的商店应用，见 openAppItems），本体走本体索引，配置类在「连接与能力」 */
-export const SEARCH_ASSET_KINDS = ["folder", "page", "file", "message", "table", "form", "landing_page"] as const;
+export const SEARCH_ASSET_KINDS = ["folder", "page", "file", "message", "table", "form", "landing_page", "ptengine_profile"] as const;
 /** ⌘K 的资产检索：服务端按名称 / 说明匹配（去空格再比一次）、按权限过滤，最多 SEARCH_LIMITS.assets 个 */
 export const assetSearchPath = (q: string) =>
   `/assets?${new URLSearchParams({ q: q.trim(), limit: String(SEARCH_LIMITS.assets), kind: SEARCH_ASSET_KINDS.join(",") })}`;

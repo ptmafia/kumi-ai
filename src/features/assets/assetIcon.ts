@@ -36,6 +36,7 @@ import {
   PanelLeftDashed,
   Presentation,
   Network,
+  Radar,
   Palette,
   Server,
   Table2,
@@ -74,6 +75,8 @@ export const KIND_ICON: Record<AssetKind, LucideIcon> = {
   // 企划（做页面之前的策划案）、设计规范（品牌的标志、色彩、字体）
   plan: Lightbulb,
   design_spec: Palette,
+  // Ptengine 档案（被采集的站点：热图、访问、转化的数据来源）
+  ptengine_profile: Radar,
 };
 
 export type FileIconKind = "archive" | "pdf" | "document" | "spreadsheet" | "presentation" | "image" | "code" | "audio" | "video" | "text" | "generic";

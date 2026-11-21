@@ -42,7 +42,7 @@ export type LibraryItem = {
 export type Exposure = "public" | "members" | "link" | "folder" | "private";
 
 export type LibraryScope = "all" | "mine" | "shared" | "trash";
-export type LibraryKindFilter = "all" | "page" | "file" | "app" | "message" | "table" | "conversation" | "agent" | "skill" | "mcp" | "integration" | "memory" | "template" | "evalset" | "review" | "ontology" | "automation" | "ui_config" | "form" | "landing_page" | "lp_component" | "plan" | "design_spec";
+export type LibraryKindFilter = "all" | "page" | "file" | "app" | "message" | "table" | "conversation" | "agent" | "skill" | "mcp" | "integration" | "memory" | "template" | "evalset" | "review" | "ontology" | "automation" | "ui_config" | "form" | "landing_page" | "lp_component" | "plan" | "design_spec" | "ptengine_profile";
 
 /**
  * 资产库里出现的类型（spec 2026-10-07-asset-governance-design.md §9.2）：外部服务（MCP）、系统集成、记忆也列出来，能按类型筛选，
@@ -50,7 +50,7 @@ export type LibraryKindFilter = "all" | "page" | "file" | "app" | "message" | "t
  * 不列（一致性审查附录 A-1 / A-10 / A-24，服务端 GET /assets 的 hideSystem）：Kumi 系统 Agent（在「Kumi 助手」里配置）、
  * 工具（并进技能，在技能里管）、内置技能。
  */
-export const LIBRARY_KINDS: AssetKind[] = ["folder", "page", "file", "app", "message", "table", "conversation", "agent", "skill", "mcp", "integration", "memory", "template", "evalset", "review", "ontology", "automation", "ui_config", "plan", "landing_page", "lp_component", "form", "design_spec"];
+export const LIBRARY_KINDS: AssetKind[] = ["folder", "page", "file", "app", "message", "table", "conversation", "agent", "skill", "mcp", "integration", "memory", "template", "evalset", "review", "ontology", "automation", "ui_config", "plan", "landing_page", "lp_component", "form", "design_spec", "ptengine_profile"];
 
 export const KIND_LABEL: Record<AssetKind, string> = {
   folder: t("目录"),
@@ -78,6 +78,7 @@ export const KIND_LABEL: Record<AssetKind, string> = {
   lp_component: t("kind::组件"),
   plan: t("kind::企划"),
   design_spec: t("kind::设计规范"),
+  ptengine_profile: t("kind::档案"),
 };
 
 export const SCOPE_OPTIONS: { value: LibraryScope; label: string }[] = [
@@ -89,7 +90,7 @@ export const SCOPE_OPTIONS: { value: LibraryScope; label: string }[] = [
 
 export const KIND_OPTIONS: { value: LibraryKindFilter; label: string }[] = [
   { value: "all", label: t("所有类型") },
-  ...(["page", "file", "app", "template", "evalset", "review", "message", "table", "conversation", "agent", "skill", "mcp", "integration", "memory", "ontology", "automation", "ui_config", "plan", "landing_page", "lp_component", "form", "design_spec"] as const).map((k) => ({ value: k, label: KIND_LABEL[k] })),
+  ...(["page", "file", "app", "template", "evalset", "review", "message", "table", "conversation", "agent", "skill", "mcp", "integration", "memory", "ontology", "automation", "ui_config", "plan", "landing_page", "lp_component", "form", "design_spec", "ptengine_profile"] as const).map((k) => ({ value: k, label: KIND_LABEL[k] })),
 ];
 
 /**
@@ -149,10 +150,10 @@ export const trashWithoutConfirm = (item: { kind: AssetKind; deletedAt?: number 
   TRASHABLE.includes(item.kind) && !item.deletedAt && item.kind !== "folder" && item.kind !== "ontology" && item.kind !== "landing_page";
 
 /** 可以放进目录的类型（与服务端 FOLDERABLE 一致，docs/superpowers/specs/2026-10-07-folder-permissions-design.md §2） */
-export const FOLDERABLE: AssetKind[] = ["folder", "page", "file", "message", "conversation", "app", "template", "evalset", "agent", "skill", "tool", "mcp", "integration", "form", "landing_page", "lp_component", "plan", "design_spec"];
+export const FOLDERABLE: AssetKind[] = ["folder", "page", "file", "message", "conversation", "app", "template", "evalset", "agent", "skill", "tool", "mcp", "integration", "form", "landing_page", "lp_component", "plan", "design_spec", "ptengine_profile"];
 
 /** 与服务端 TRASHABLE 一致（server/assets/api.ts）：Kumi 自带模块的资产、组件、设计规范也进回收站 */
-export const TRASHABLE: AssetKind[] = ["folder", "page", "file", "message", "conversation", "ontology", "form", "landing_page", "lp_component", "plan", "design_spec"];
+export const TRASHABLE: AssetKind[] = ["folder", "page", "file", "message", "conversation", "ontology", "form", "landing_page", "lp_component", "plan", "design_spec", "ptengine_profile"];
 
 /**
  * 列表请求：浏览目录时按 parentId 列一层；搜索、「我的 / 共享给我 / 回收站」看全部（不分目录）。
@@ -285,7 +286,10 @@ export function itemMeta(item: LibraryItem): string {
           : // 文件夹上有代码标签（server/landing-pages/code.ts，summary.code.n）：里面的落地页都会带上
             item.kind === "folder" && Number(s.code?.n) > 0
             ? t("{n} 个代码标签", { n: Number(s.code.n) })
-            : "";
+            : // Ptengine 档案：主域名（没有时写 sid）；连接失效时写明
+              item.kind === "ptengine_profile"
+              ? [String(s.domain || s.sid || ""), s.status === "reconnect" ? t("需要重新连接") : ""].filter(Boolean).join(" · ")
+              : "";
   return [KIND_LABEL[item.kind] ?? item.kind, extra].filter(Boolean).join(" · ");
 }
 

@@ -1,6 +1,6 @@
 import { useVirtualRows } from "@/lib/useVirtualRows";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, FileCode, Folder, FolderPlus, Images, MoreHorizontal, Palette, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, FileCode, Folder, FolderPlus, Images, MoreHorizontal, Palette, Plus, Radar, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { FolderCodeDialog } from "@/features/landing-pages/code/FolderCodeDialog";
 import type { Bootstrap, AssetVisibility } from "../../../shared/types";
@@ -28,6 +28,7 @@ import { joinList } from "../connections/model";
 import { TransferDialog } from "./TransferDialog";
 import { useDialogGuard } from "@/components/useDialogGuard";
 import { NewDesignSpecDialog } from "@/features/design-spec/NewDesignSpecDialog";
+import { PtengineLoginDialog } from "@/features/ptengine/PtengineLoginDialog";
 import {
   folderMissing,
   kindOptions,
@@ -100,6 +101,7 @@ export function AssetsPage({ data, folderId, initialQuery, refresh }: { data: Bo
   const codeItem = pending?.type === "code" ? pending.item : null;
   const codeFolder = useMemo(() => (codeItem ? { id: codeItem.id, name: codeItem.name } : null), [codeItem]);
   const [newSpec, setNewSpec] = useState(false);
+  const [importPt, setImportPt] = useState(false);
   const canWrite = canEditRole(data.workspace.role);
   const agentNames = new Map(data.resources.filter((r) => r.kind === "agent").map((r) => [r.id, r.name]));
   const agentName = (id: string) => agentNames.get(id);
@@ -230,7 +232,7 @@ export function AssetsPage({ data, folderId, initialQuery, refresh }: { data: Bo
               </Button>
             )}
             {canWrite && inFolder && listing.status !== "missing" && (
-              // 「新建」菜单：目录、设计规范（设计 2026-11-19 §4：设计规范的入口在资产库，不另加导航）
+              // 「新建」菜单：目录、设计规范（设计 2026-11-19 §4：设计规范的入口在资产库，不另加导航）、档案（§15：新建档案目前只能从 Ptengine 导入）
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button variant="secondary" data-assets-new>
@@ -239,7 +241,7 @@ export function AssetsPage({ data, folderId, initialQuery, refresh }: { data: Bo
                     <ChevronDown className="size-3.5 text-ink-3" />
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-48">
+                <DropdownMenuContent align="end" className="min-w-48">
                   <DropdownMenuItem onSelect={() => setPending({ type: "folder" })} data-assets-new-folder>
                     <FolderPlus />
                     {t("目录")}
@@ -247,6 +249,10 @@ export function AssetsPage({ data, folderId, initialQuery, refresh }: { data: Bo
                   <DropdownMenuItem onSelect={() => setNewSpec(true)} data-assets-new-design-spec>
                     <Palette />
                     {t("设计规范…")}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => setImportPt(true)} data-assets-new-ptengine>
+                    <Radar />
+                    {t("导入 Ptengine 档案…")}
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -340,6 +346,11 @@ export function AssetsPage({ data, folderId, initialQuery, refresh }: { data: Bo
               <Button variant="secondary" size="sm" onClick={() => setNewSpec(true)}>
                 <Palette />
                 {t("新建设计规范")}
+              </Button>
+            ) : kind === "ptengine_profile" && canWrite ? (
+              <Button variant="secondary" size="sm" onClick={() => setImportPt(true)}>
+                <Radar />
+                {t("导入 Ptengine 档案")}
               </Button>
             ) : undefined
           }
@@ -447,6 +458,7 @@ export function AssetsPage({ data, folderId, initialQuery, refresh }: { data: Bo
         </div>
       )}
 
+      <PtengineLoginDialog open={importPt} mode={{ kind: "import", parentId: folderId ?? null }} onClose={() => setImportPt(false)} onDone={(r) => (r?.imported.length ? void load() : undefined)} />
       <NewDesignSpecDialog open={newSpec} onClose={() => setNewSpec(false)} parentId={folderId ?? null} onCreated={(r) => (setNewSpec(false), go({ name: "asset", assetId: r.id }))} />
       {pending?.type === "folder" && (
         <NameDialog

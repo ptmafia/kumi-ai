@@ -288,6 +288,7 @@ export function LandingPageEditorPage({ id, tab = "edit", data, refresh }: { id:
       <div className="relative flex min-h-0 flex-1">
         {session && !preview && (
           <LeftPanel
+            pageId={id}
             session={session}
             tab={leftTab}
             onTab={setLeftTab}

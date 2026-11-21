@@ -9,8 +9,9 @@ import { LayersPanel } from "./LayersPanel";
 
 export type LeftTab = "layers" | "components" | "fonts" | "code";
 
-/** 左栏（静态稿 06）：图层 / 组件 / 字体 / 代码。AI 在改时整列只读（inert）。 */
+/** 左栏（静态稿 06）：图层 / 组件 / 字体 / 代码（代码标签 + 页面源码）。AI 在改时整列只读（inert）。 */
 export function LeftPanel({
+  pageId,
   session,
   tab,
   onTab,
@@ -21,6 +22,7 @@ export function LeftPanel({
   onApplySource,
   className,
 }: {
+  pageId: string;
   session: EditorSession;
   tab: LeftTab;
   onTab: (t: LeftTab) => void;
@@ -60,7 +62,7 @@ export function LeftPanel({
         {tab === "layers" && <LayersPanel session={session} locked={locked} componentsKey={componentsKey} />}
         {tab === "components" && <ComponentsPanel handle={session.handle} locked={locked} refreshKey={componentsKey} onSaveSelection={onSaveSelection} />}
         {tab === "fonts" && <FontsPanel handle={session.handle} locked={locked} onApplySource={onApplySource} />}
-        {tab === "code" && <CodePanel handle={session.handle} locked={locked} onApply={onApplySource} />}
+        {tab === "code" && <CodePanel pageId={pageId} handle={session.handle} locked={locked} onApply={onApplySource} />}
       </div>
     </div>
   );

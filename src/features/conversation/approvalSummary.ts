@@ -321,6 +321,12 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
     const s = modulePublishSummary(d);
     return { title: s.title, facts: [], code: [], confirm: s.confirm };
   },
+  // 改已发布落地页的代码标签（module_edit { code }，server/modules/tools.ts）：同一种确认卡（ModulePublishPreview，action code）；别的 module_edit 不用确认
+  module_edit: (_a, _resources, preview) => {
+    const d = preview?.component === "module_publish" && isObj(preview.data) ? (preview.data as Partial<ModulePublishPreviewData>) : null;
+    const s = modulePublishSummary(d ? { ...d, action: "code" } : { action: "code" });
+    return { title: s.title, facts: [], code: [], confirm: s.confirm };
+  },
   // 在会话里发布本体（server/ontology/checks.ts publish_ontology，效果图 05）：正文是发布检查（OntologyPublishPreview），主按钮「发布」
   publish_ontology: (_a, _resources, preview) => {
     const p = preview?.component === "ontology_publish" && isObj(preview.data) ? (preview.data as { name?: string; v?: number; withCore?: { name?: string; v?: number } }) : null;

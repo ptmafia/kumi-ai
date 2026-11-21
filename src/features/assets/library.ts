@@ -274,7 +274,18 @@ export const openRoute = (item: Pick<LibraryItem, "id" | "kind">): Route => asse
 export function itemMeta(item: LibraryItem): string {
   const s = item.summary ?? {};
   const extra =
-    item.kind === "file" ? s.fileName || "" : item.kind === "table" ? (Number(s.rows) === 1 ? t("1 行") : t("{n} 行", { n: Number(s.rows) || 0 })) : item.kind === "app" && s.unpublishedAt ? t("已停用") : "";
+    item.kind === "file"
+      ? s.fileName || ""
+      : item.kind === "table"
+        ? Number(s.rows) === 1
+          ? t("1 行")
+          : t("{n} 行", { n: Number(s.rows) || 0 })
+        : item.kind === "app" && s.unpublishedAt
+          ? t("已停用")
+          : // 文件夹上有代码标签（server/landing-pages/code.ts，summary.code.n）：里面的落地页都会带上
+            item.kind === "folder" && Number(s.code?.n) > 0
+            ? t("{n} 个代码标签", { n: Number(s.code.n) })
+            : "";
   return [KIND_LABEL[item.kind] ?? item.kind, extra].filter(Boolean).join(" · ");
 }
 

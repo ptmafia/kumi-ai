@@ -2,6 +2,7 @@ import { useVirtualRows } from "@/lib/useVirtualRows";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, FileCode, Folder, FolderPlus, Images, MoreHorizontal, Palette, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { FolderCodeDialog } from "@/features/landing-pages/code/FolderCodeDialog";
 import type { Bootstrap, AssetVisibility } from "../../../shared/types";
 import { api, del, patch, post, workspaceId } from "@/api";
 import { toHash } from "@/app/routes";
@@ -78,7 +79,7 @@ type Listing =
   /** 要打开的目录不存在（或进了回收站、没有分享给你） */
   | { status: "missing" }
   | { status: "ready"; items: LibraryItem[]; ancestors: { id: string; name: string }[]; nextCursor: string | null; append: Append; total: number | null };
-type RowAction = "rename" | "share" | "delete" | "move" | "transfer";
+type RowAction = "rename" | "share" | "delete" | "move" | "transfer" | "code";
 type Pending = { type: RowAction; item: LibraryItem } | { type: "folder" } | { type: "empty-trash"; before: number; count: number | null } | null;
 type Person = { id: string; name: string; email: string; role: string };
 
@@ -95,6 +96,9 @@ export function AssetsPage({ data, folderId, initialQuery, refresh }: { data: Bo
   const [q, setQ] = useState(initialQuery ?? "");
   const [listing, setListing] = useState<Listing>({ status: "loading" });
   const [pending, setPending] = useState<Pending>(null);
+  // 代码标签设置的对象（同一个文件夹时引用不变：对话框按 id 换内容，不因为别的重渲染重新加载）
+  const codeItem = pending?.type === "code" ? pending.item : null;
+  const codeFolder = useMemo(() => (codeItem ? { id: codeItem.id, name: codeItem.name } : null), [codeItem]);
   const [newSpec, setNewSpec] = useState(false);
   const canWrite = canEditRole(data.workspace.role);
   const agentNames = new Map(data.resources.filter((r) => r.kind === "agent").map((r) => [r.id, r.name]));
@@ -401,6 +405,7 @@ export function AssetsPage({ data, folderId, initialQuery, refresh }: { data: Bo
                 ) : (
                   <RowMenu
                     item={item}
+                    codeTags={canWrite && item.kind === "folder"}
                     transferable={canWrite && canTransfer(item, me)}
                     transferBlocked={noCandidates ? noTransferCandidatesReason() : null}
                     onPick={(type) => (type === "delete" && trashWithoutConfirm(item) ? void trashNow(item) : setPending({ type, item }))}
@@ -469,6 +474,7 @@ export function AssetsPage({ data, folderId, initialQuery, refresh }: { data: Bo
           }}
         />
       )}
+      <FolderCodeDialog folder={codeFolder} onClose={(changed) => (setPending(null), changed && void reload())} />
       {pending?.type === "move" && <MoveDialog item={pending.item} onClose={() => setPending(null)} onMoved={reload} />}
       {pending?.type === "share" && (
         <ShareDialog
@@ -567,7 +573,7 @@ function TrashActions({ item, onRestore, onPurge }: { item: LibraryItem; onResto
   );
 }
 
-function RowMenu({ item, transferable, transferBlocked, onPick }: { item: LibraryItem; transferable: boolean; transferBlocked: string | null; onPick: (t: RowAction) => void }) {
+function RowMenu({ item, codeTags, transferable, transferBlocked, onPick }: { item: LibraryItem; codeTags: boolean; transferable: boolean; transferBlocked: string | null; onPick: (t: RowAction) => void }) {
   const manage = canManage(item);
   const edit = canEditItem(item);
   return (
@@ -580,6 +586,12 @@ function RowMenu({ item, transferable, transferBlocked, onPick }: { item: Librar
       <DropdownMenuContent align="end" className="min-w-[200px]">
         <DropdownMenuItem onSelect={() => go(openRoute(item))}>{t("打开")}</DropdownMenuItem>
         {edit && <DropdownMenuItem onSelect={() => onPick("rename")}>{t("重命名")}</DropdownMenuItem>}
+        {/* 文件夹上的代码标签（GTM、自定义代码，里面所有落地页自动带上；server/landing-pages/code.ts）：对文件夹有编辑权、工作空间编辑者以上 */}
+        {edit && codeTags && (
+          <DropdownMenuItem onSelect={() => onPick("code")} data-folder-code-menu>
+            {t("代码标签设置…")}
+          </DropdownMenuItem>
+        )}
         {/* 能放进目录的类型（与服务端 FOLDERABLE 一致）：模型连接、记忆、应用数据表不行 */}
         {manage && FOLDERABLE.includes(item.kind) && <DropdownMenuItem onSelect={() => onPick("move")}>{t("移动到…")}</DropdownMenuItem>}
         {manage && <DropdownMenuItem onSelect={() => onPick("share")}>{t("分享…")}</DropdownMenuItem>}

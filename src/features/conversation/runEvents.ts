@@ -246,8 +246,10 @@ export type ModuleEditedEvent = {
   label: string;
   ops?: unknown[];
   form?: unknown;
-  /** 落地页只改了 SEO 与分享设置（草稿没变，只是修订号 +1） */
+  /** 落地页只改了 SEO 与分享设置或代码标签（草稿没变，只是修订号 +1） */
   settingsOnly?: boolean;
+  /** 落地页改的是代码标签（编辑器「代码」分区重新读） */
+  code?: boolean;
   draft?: unknown;
   candidate?: { act: string; hash: string };
   /** 企划「做成页面」建出 / 更新了这份落地页（module_handoff）：会话所在的界面跳进它的编辑器，和其它建页入口一致 */

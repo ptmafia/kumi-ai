@@ -343,7 +343,9 @@ function PanelConversation({
   const waiting = live.approvals.length + live.questions.length;
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
-      <div ref={setScrollEl} className="relative min-h-0 flex-1 overflow-y-auto">
+      {/* overflow-anchor: none —— 与会话页同一条：内容变高时浏览器的滚动锚定会挪动视口、发出 scroll，贴底跟随（useStickToBottom）
+          以为人往上翻了就不再跟，新出的确认卡停在可视区下面 */}
+      <div ref={setScrollEl} data-ai-panel-scroll className="relative min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]">
         <LiveAnnounceContext.Provider value={stripShown}>
           <Transcript variant="panel" {...c.transcript} onRequestReview={undefined} activeArtifact={open?.url ?? open?.content} onOpenArtifact={setOpen} />
         </LiveAnnounceContext.Provider>

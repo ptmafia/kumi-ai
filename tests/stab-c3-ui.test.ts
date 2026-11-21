@@ -202,3 +202,13 @@ test("M4 截断判断：line-clamp 与宽屏 truncate 同时写着时横向被�
   assert.equal(truncatedText(box(100, 100, 20, 20), { textOverflow: "ellipsis", overflowX: "hidden", webkitLineClamp: "2" }), false);
   for (const sel of [".truncate", '[class*="line-clamp-"]', '[data-slot="select-value"]']) assert.ok(TRUNCATING.includes(sel), sel);
 });
+
+test("贴底跟随的滚动容器关掉滚动锚定：编辑器 AI 面板与会话页同一条（内容变高时锚定发出的 scroll 会让跟随停下，新出的确认卡停在可视区下面）", async () => {
+  const { readFileSync } = await import("node:fs");
+  for (const file of ["src/features/conversation/ConversationPage.tsx", "src/features/modules/AiPanel.tsx"]) {
+    const src = readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
+    assert.match(src, /useStickToBottom\(scrollEl\)/, file);
+    const el = /<div ref=\{setScrollEl\}[^>]*>/.exec(src)?.[0] ?? "";
+    assert.match(el, /\[overflow-anchor:none\]/, `${file}：${el}`);
+  }
+});

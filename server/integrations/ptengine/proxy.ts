@@ -81,10 +81,12 @@ export const READ_GRAPHQL_FIELDS = new Set([
 ]);
 /**
  * REST 读接口白名单（只收 POST）：backend 的 data-query（ProfileAccessGuard：正文 profile_id 归属 + ptengineV5）、目录、流式、分派；
- * schema-query 的 user-list（SchemaQueryScopeGuard）；insight（请求里的 scope.sid）；页面分析的流式读（调研 §5 列为读，会消耗 Ptengine AI 额度）。
+ * schema-query 的 user-list（SchemaQueryScopeGuard）；insight（请求里的 scope.sid）。
+ * 页面分析的流式读（/api/page-analysis/ 下的三个 stream 接口）本期不收：block-insight 按 summaryId / blockId 取数、Kumi 核对不了归属，且消耗 Ptengine AI 额度；
+ * 热图 / 区块分析功能上线时连同归属校验（先经代理读出该 summary 属于本档案）一起加回。
  */
 // i18n-ignore：结构 · 接口路径（不是自然语言）；没命中就不在白名单里，一律拒绝
-export const READ_REST: RegExp[] = [/^\/api\/v1\/data-query$/, /^\/api\/v1\/data-query\/(catalog|stream|dispatch)$/, /^\/schema-query\/user-list$/, /^\/insight$/, /^\/api\/page-analysis\/(block-insight|ai-analysis\/single|ai-analysis\/compare)\/stream$/];
+export const READ_REST: RegExp[] = [/^\/api\/v1\/data-query$/, /^\/api\/v1\/data-query\/(catalog|stream|dispatch)$/, /^\/schema-query\/user-list$/, /^\/insight$/];
 
 // ---------------------------------------------------------------- GraphQL 粗解析（不引入 graphql 包；只收最朴素的写法）
 

@@ -248,6 +248,8 @@ test("allowlist only：白名单外的 REST、GET、mutation、Query 型危险�
   assert.equal(await code("/rest/api/v1/experience/experience/1", "POST", {}, { "x-kumi-confirm": "write" }), "ptengine_denied", "确认头不再能打开写");
   assert.equal(await code("/rest/api/v1/data-query", "GET"), "ptengine_denied");
   assert.equal(await code("/rest/api/v1/data-query/../../renewAuthToken", "POST", {}), "ptengine_denied");
+  // 页面分析的流式读本期不开放（按 summaryId / blockId 取数核对不了归属、消耗 Ptengine AI 额度）
+  for (const sub of ["block-insight", "ai-analysis/single", "ai-analysis/compare"]) assert.equal(await code(`/rest/api/page-analysis/${sub}/stream`, "POST", { input: { summaryId: "s1", blockId: ["b1"] } }), "ptengine_denied", sub);
   // GraphQL：登录、账号、密钥、降级、超级登录这类 Query 型字段与别名；不在白名单的 mutation
   for (const q of [
     'query { newPtengineLogin(data:{remeberMe:true}, where:{email:"a"}) { token } }',

@@ -146,7 +146,7 @@ rev 跳号或应用被拒就整份重载。修订记在 `module_revisions`（每
 匿名请求只能写答卷、读已发布定义与成品；用户内容进 HTML 前转义；落地页成品已过 core 护栏（无脚本、无事件属性），组件脚本只在发布页与画布的组件沙箱里运行。
 答卷转发地址与请求头、Shopify 推送配置都不下发给填写者。
 
-**Ptengine 代理（登录用户，不是公开端；`server/integrations/ptengine/proxy.ts`）**：模块以后要读 Ptengine 数据（热图区块、页面洞察、用户列表）一律经 `/api/ptengine/:profileId/{graphql,rest/*}`，用档案连接凭证、按 Kumi 资产权限放行。本期**只读白名单**：GraphQL 一个 `query` 操作、根字段限 `READ_GRAPHQL_FIELDS`（热图数据 / 曲线 / 页面列表 / 页面 · 区块 · 元素报表 / 选区指标 / 细分目录 / 区块与转化配置读 / 历史热图配置读 / 热图权限 / AI 额度 / 事件与属性目录 / 档案列表），REST 限 `READ_REST`（`/api/v1/data-query` 及 catalog / stream / dispatch、`/schema-query/user-list`、`/insight`、页面分析的流式读）；请求里所有站点编号必须是这个档案的。mutation 与 REST 写一律拒绝——模块要写 Ptengine（例如发布时写热图区块配置、登记域名）时逐项加白名单，并走编辑权限 + 确认 + 审计（docs/LAUNCH-CHECKLIST.md）。完整清单见 docs/API.md。
+**Ptengine 代理（登录用户，不是公开端；`server/integrations/ptengine/proxy.ts`）**：模块以后要读 Ptengine 数据（热图区块、页面洞察、用户列表）一律经 `/api/ptengine/:profileId/{graphql,rest/*}`，用档案连接凭证、按 Kumi 资产权限放行。本期**只读白名单**：GraphQL 一个 `query` 操作、根字段限 `READ_GRAPHQL_FIELDS`（热图数据 / 曲线 / 页面列表 / 页面 · 区块 · 元素报表 / 选区指标 / 细分目录 / 区块与转化配置读 / 历史热图配置读 / 热图权限 / AI 额度 / 事件与属性目录 / 档案列表），REST 限 `READ_REST`（`/api/v1/data-query` 及 catalog / stream / dispatch、`/schema-query/user-list`、`/insight`；页面分析的流式读本期不开放）；请求里所有站点编号必须是这个档案的。mutation 与 REST 写一律拒绝——模块要写 Ptengine（例如发布时写热图区块配置、登记域名）时逐项加白名单，并走编辑权限 + 确认 + 审计（docs/LAUNCH-CHECKLIST.md）。完整清单见 docs/API.md。
 
 ## 7. 托管：边缘还是 Kumi
 

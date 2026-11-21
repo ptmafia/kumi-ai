@@ -428,9 +428,9 @@ test("Ptengine：表格（columns + rows）摊成按列名取值的记录；按�
   assert.deepEqual(rows("ptengine_landing_daily").map((r) => [r.landing_page, r.product_handle]), [["/products/Kumi-Tee", "kumi-tee"], ["/", null]]);
   assert.deepEqual(rows("ptengine_goal_daily").map((r) => [r.utm_campaign, r.converters, r.active_visitors]), [["2611_retarget", 17, 340], ["(not set)", 4, 440]]);
   assert.deepEqual(rows("ptengine_utm_campaigns").map((r) => [r.utm_campaign, r.sessions_90d]), [["2611_retarget", 8000], ["2611_prospecting", 5000]]);
-  // 来源的入参：站点来自设置、按天的来源一块一天，日期写进 customStart / customEnd；留资带上目标
+  // 来源的入参：站点来自设置、按天的来源一块一天，日期写进 timeRange（{ key: "custom", startTime, endTime }，含两端）；留资带上目标
   const src = (id: string) => d.types.flatMap((t) => t.sources ?? []).find((x) => x.id === id)!;
-  assert.deepEqual(src("ptengine_channel_daily").input, { queryType: "traffic_insight", profileId: "{{setting.ptengine_profile_id}}", params: { dimension: "source_channel", customStart: "{{range.from}}", customEnd: "{{range.to}}", limit: 500 } });
+  assert.deepEqual(src("ptengine_channel_daily").input, { queryType: "traffic_insight", profileId: "{{setting.ptengine_profile_id}}", params: { dimension: "source_channel", timeRange: { key: "custom", startTime: "{{range.from}}", endTime: "{{range.to}}" }, limit: 500 } });
   assert.equal(src("ptengine_channel_daily").rangeChunkDays, 1);
   assert.deepEqual((src("ptengine_goal_daily").input.params as { conversions: string[] }).conversions, ["{{setting.ptengine_goal_id}}"]);
   assert.equal(src("ptengine_site_daily").rangeChunkDays, undefined, "按日期分组的整段取（标准动作 31 天一块）");

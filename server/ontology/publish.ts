@@ -33,6 +33,7 @@ import { scopedLint } from "../../shared/ontology/lint.ts";
 import { findType, resolveName, type NameScope } from "../../shared/ontology/names.ts";
 import { assignSlots } from "../../shared/ontology/slots.ts";
 import { emptyDef, isMetricReuse, type ChangeClass, type ChangeOp, type Layer, type MeasureDef, type MetricDef, type ObjectTypeDef, type OntologyAssetData, type OntologyDef } from "../../shared/ontology/types.ts";
+import { moduleOnlyDef } from "../../shared/ontology/answer-first.ts";
 import { validateDef, type ExprCheck } from "../../shared/ontology/validate.ts";
 import { shapeIssues } from "../../shared/ontology/structure-check.ts";
 import { bumpMetricVersions, certifyMetrics, definitionHash, referencedMetrics } from "../../shared/ontology/version.ts";
@@ -588,8 +589,9 @@ async function publishLocked(ctx: Context, id: string, o: LockedOpts) {
   if (o.expectV !== undefined && (data.v ?? 0) !== o.expectV) fail(409, "已发布的版本变了，请刷新后再试", undefined, { code: "conflict" });
   if (o.expectedDraftHash !== undefined && o.expectedDraftHash !== data.draftHash)
     fail(409, "草稿已被别人改过，请刷新后再改", undefined, { code: "conflict", details: { draftHash: data.draftHash } });
-  // 默认本体只能落在公共本体上，而且只在还没发布过、或仍是没确认的默认本体时（确认过之后改口径走正常的草稿 → 评审 → 发布）
-  if (o.kind === "default" && (l.layer !== "core" || (l.published && data.settings?.defaultBasis?.state !== "default")))
+  // 默认本体只能落在公共本体上，而且只在还没发布过、只发布过官方模块的类型（落地页 / 表单自动加的）、或仍是没确认的默认本体时
+  // （确认过、人搭过之后改口径走正常的草稿 → 评审 → 发布）
+  if (o.kind === "default" && (l.layer !== "core" || (l.published && data.settings?.defaultBasis?.state !== "default" && (!!data.settings?.defaultBasis || !moduleOnlyDef(l.published)))))
     fail(409, "公共本体已经有人确认或发布过，不能再按默认口径自动发布", undefined, { code: "default_not_allowed" });
   if (o.kind === "publish" && l.published && data.draftHash === data.publishedHash) fail(400, "已经是最新版本：草稿和已发布的一样，没有要发布的改动（基准问题、导入的数据保存后就生效，不用发布）", undefined, { code: "nothing_to_publish" });
   // 试算是事务外面按当时的草稿算的：这期间草稿又被改过就请再发布一次（不在事务里取数）
@@ -679,9 +681,9 @@ export async function publish(ctx: Context, ref: string, o: { expectedDraftHash?
  * 发布默认本体（先答后建，server/ontology/default-core.ts）：定义由服务端按数据包生成，草稿跟着对齐；同一事务里把口径状态记成 default。
  * expectV：调用方判断「可以按默认口径发」时看到的版本（并发的两次只有一次落库）
  */
-export async function publishDefault(ctx: Context, definition: OntologyDef, o: { platforms: string[]; expectV: number }) {
+export async function publishDefault(ctx: Context, definition: OntologyDef, o: { platforms: string[]; expectV: number; /** 草稿里留着、这次不发布的（官方模块里要人先同意的类型） */ keepDraft?: OntologyDef }) {
   const id = await resolveOntologyId(ctx, "core");
-  const lo = { kind: "default" as const, draft: definition, expectV: o.expectV, platforms: o.platforms, at: now() };
+  const lo = { kind: "default" as const, draft: definition, expectV: o.expectV, platforms: o.platforms, at: now(), ...(o.keepDraft ? { keepDraft: o.keepDraft } : {}) };
   await prestorePublish(ctx, id, lo);
   return transaction(() => publishLocked(ctx, id, lo));
 }

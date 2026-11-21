@@ -25,6 +25,9 @@ const DEFAULT_PICK_MAX = 3;
 /** 本体初始化结果的一句话 */
 function ontologyLine(r: PtengineImportResult, names: Map<string, string>): string {
   const name = names.get(r.ontology.sid ?? "") ?? r.ontology.sid ?? "";
+  // 先建了落地页 / 表单的空间：导入时补套 Ptengine 数据包，按实际结果说（已接上 / 要在本体里确认 / 没套上）
+  if (r.pack?.status === "review") return t("站点已选好，Ptengine 数据包已放进本体草稿：需要你在本体里确认 {n} 项改动并发布，之后就能从 Ptengine 取数", { n: r.pack.changes });
+  if (r.pack?.status === "failed") return t("站点已选好，但没能自动把 Ptengine 数据包套进本体：在对话里说「把 Ptengine 的数据接进本体」，Kumi 会接着完成");
   if (r.ontology.status === "set") return t("本体的 Ptengine 数据源已接上，用「{name}」的数据：问访问、来源、落地页、留资时直接从 Ptengine 取", { name });
   if (r.ontology.status === "kept") return t("本体继续用原来选的 Ptengine 站点「{name}」；要换成新导入的，在本体设置里改「Ptengine 站点」", { name });
   if (r.ontology.status === "failed") return t("没能自动接到本体：在本体设置里把「Ptengine 站点」选成导入的档案");
@@ -299,7 +302,7 @@ export function PtengineLoginDialog({ open, mode, onClose, onDone }: { open: boo
               )}
             </div>
           )}
-          {step.s === "done" && <DoneBody result={step.result} names={step.names} onOpen={(id) => (close(), go({ name: "asset", assetId: id }))} />}
+          {step.s === "done" && <DoneBody result={step.result} names={step.names} onOpen={(id) => (close(), go({ name: "asset", assetId: id }))} onOntology={() => (close(), go({ name: "ontologyCore", open: "publish" }))} />}
           {error && (
             <p role="alert" className="m-0 text-caption text-err-fg" data-pt-error>
               {error}
@@ -352,7 +355,7 @@ export function PtengineLoginDialog({ open, mode, onClose, onDone }: { open: boo
   );
 }
 
-function DoneBody({ result, names, onOpen }: { result: PtengineImportResult; names: Map<string, string>; onOpen: (id: string) => void }) {
+function DoneBody({ result, names, onOpen, onOntology }: { result: PtengineImportResult; names: Map<string, string>; onOpen: (id: string) => void; onOntology: () => void }) {
   const skipped = result.skipped.filter((s) => s.reason !== "not_visible");
   const lost = result.skipped.filter((s) => s.reason === "not_visible");
   return (
@@ -374,7 +377,16 @@ function DoneBody({ result, names, onOpen }: { result: PtengineImportResult; nam
       )}
       {skipped.length > 0 && <p className="m-0 text-caption text-ink-3">{t("{n} 个之前已经导入过，没有重复导入：{list}", { n: skipped.length, list: skipped.map((s) => names.get(s.sid) ?? s.sid).join("、") })}</p>}
       {lost.length > 0 && <p className="m-0 text-caption text-warn-fg">{t("{n} 个这个账号已经看不到了，没有导入：{list}", { n: lost.length, list: lost.map((s) => names.get(s.sid) ?? s.sid).join("、") })}</p>}
-      {result.imported.length > 0 && <p className="m-0 rounded-lg bg-surface-2 px-3 py-2.5 text-ui text-ink-2" data-pt-ontology>{ontologyLine(result, names)}</p>}
+      {result.imported.length > 0 && (
+        <div className="flex flex-col items-start gap-1.5 rounded-lg bg-surface-2 px-3 py-2.5" data-pt-ontology>
+          <p className="m-0 text-ui text-ink-2">{ontologyLine(result, names)}</p>
+          {result.pack?.status === "review" && (
+            <Button variant="link" size="sm" className="h-auto p-0 text-ui" onClick={onOntology}>
+              {t("去本体确认")}
+            </Button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

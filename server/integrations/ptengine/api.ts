@@ -10,6 +10,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { parse, type Context } from "../../store";
+import { requestLocale } from "../../locale.ts";
 import { importProfiles, listImportable, reconnectProfile, startLogin, verifyLogin } from "./auth.ts";
 import { isProfileId, profileDetail } from "./profiles.ts";
 
@@ -36,7 +37,7 @@ export async function handlePtengineApi(req: IncomingMessage, res: ServerRespons
   }
   if (parts[1] === "import" && parts.length === 2 && method === "POST") {
     const b = parse(z.object({ ticket, sids: z.array(z.string().trim().min(1).max(32)).min(1).max(200), parentId: z.string().max(80).nullable().optional() }).strict(), await json(req, 64 * 1024));
-    return send(res, await importProfiles(ctx, b)), true;
+    return send(res, await importProfiles(ctx, { ...b, locale: requestLocale(req) })), true;
   }
   if (parts[1] === "profiles" && parts[2] && isProfileId(parts[2])) {
     const id = parts[2];

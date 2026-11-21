@@ -17,7 +17,7 @@ import { ApiError, audit, decrypt, encrypt, fail, now, transaction, type Context
 import { createAsset, getAsset } from "../../assets/repo.ts";
 import { rateLimit } from "../../cluster/ratelimit.ts";
 import { log } from "../../log";
-import { msg } from "../../../shared/i18n/index.ts";
+import { msg, type Locale } from "../../../shared/i18n/index.ts";
 import type * as Shared from "../../../shared/ptengine.ts";
 import { jwtTimes, md5, PtengineError, ptengineLogin, ptengineProfiles, ptengineVerifyCode, type PtengineProfileInfo } from "./client.ts";
 import { domainsOf, loadProfile, PROFILE_KIND, profileSummary, scheduleRenew } from "./profiles.ts";
@@ -168,7 +168,7 @@ export async function listImportable(ctx: Context, ticket: string): Promise<Logi
 export type ImportResult = Shared.PtengineImportResult;
 
 /** 第三步：导入勾选的档案（sid 必须在这个账号能看到的列表里——以服务端重新取的为准，不信浏览器给的名字） */
-export async function importProfiles(ctx: Context, input: { ticket: string; sids: string[]; parentId?: string | null }): Promise<ImportResult> {
+export async function importProfiles(ctx: Context, input: { ticket: string; sids: string[]; parentId?: string | null; locale?: Locale }): Promise<ImportResult> {
   requireImporter(ctx);
   const t = openTicket(ctx, input.ticket, { verified: true });
   const want = [...new Set(input.sids.map((s) => s.trim()).filter(Boolean))];
@@ -237,6 +237,12 @@ export async function importProfiles(ctx: Context, input: { ticket: string; sids
     out.imported.push({ assetId: created.id, sid, name: info.name });
   }
   if (out.imported.length) out.ontology = await connectOntologySource(ctx, out.imported[0].sid, visible.get(out.imported[0].sid)!);
+  // 公共本体里还没有 Ptengine 的类型（先建了落地页 / 表单的空间）：补套数据包，导入完成的提示按结果说
+  if (out.ontology.status === "set" || out.ontology.status === "kept") {
+    const { ensurePlatformPack } = await import("../../ontology/default-core.ts");
+    const pack = await ensurePlatformPack(ctx, "ptengine", input.locale ?? "zh");
+    if (pack.status !== "skipped") out.pack = pack;
+  }
   return out;
 }
 

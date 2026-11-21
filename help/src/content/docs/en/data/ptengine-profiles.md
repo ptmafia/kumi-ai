@@ -31,6 +31,8 @@ Compared with [Connect Ptengine](/en/data/ptengine/) (via MCP, authorized per ac
    - "The ontology's Ptengine data source is connected and uses "X": questions about visits, sources, landing pages, and leads now pull straight from Ptengine" — if the shared ontology had no Ptengine site yet, the first imported profile is chosen automatically;
    - "The ontology keeps using the Ptengine site it already had ("X"). To switch to a newly imported one, change "Ptengine site" in the ontology settings";
    - "Couldn't connect it to the ontology automatically. Choose the imported profile as "Ptengine site" in the ontology settings".
+
+   If the shared ontology has no Ptengine data yet (for example you made landing pages or forms first, so it only has the types they added), the import also applies the Ptengine data pack: if nobody has built the ontology yet, it's connected with default definitions right away, and the home page shows "Ptengine connected — ask away", just like a new workspace; if the ontology was built by someone, the pack goes into the ontology draft with "The site is selected and the Ptengine data pack has been added to the ontology draft: review and publish N changes in the ontology, then data can come from Ptengine" — click **Review in ontology** and publish.
    When you imported just one, there's **Open profile**.
 
 ## What Kumi does, what you do
@@ -40,6 +42,7 @@ Compared with [Connect Ptengine](/en/data/ptengine/) (via MCP, authorized per ac
 | Exchanges your email and password for connection credentials, stores them encrypted, never stores the password | Sign in once; enter the code if you use two-factor |
 | Imports based on the server's own fresh list; each profile is imported only once per workspace | Tick the profiles to import |
 | Connects the first imported profile if the shared ontology has no site yet | Change it in ontology settings if needed |
+| Applies the data pack if the ontology has no Ptengine data yet: connected directly if nobody built it, into the draft if someone did | For a built ontology: review and publish it |
 | Renews credentials automatically when half their lifetime has passed, regardless of who's online | — |
 | Marks "Needs reconnecting" if renewal is refused and notifies the profile's managers | Sign in again once with the same Ptengine account |
 | Checks every data request: only this profile's own data can be queried | Decide who can use it through sharing |

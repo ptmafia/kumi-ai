@@ -4,6 +4,7 @@
 import type { MetricProvenance } from "./labels.ts";
 import type { StandardPlatform } from "./standard-actions.ts";
 import type { DateRange } from "./time.ts";
+import type { OntologyDef } from "./types.ts";
 
 /** 从平台里选设置的一个候选（同 server/ontology/templates/apply.ts SettingOption） */
 export type AnswerFirstOption = { value: string; label: string; also?: Record<string, string> };
@@ -75,3 +76,27 @@ export type AnswerFirstState = {
   ontologyId?: string;
 };
 
+
+/**
+ * Kumi 官方模块发布时自动加进公共本体的原生类型（server/landing-pages/ontology.ts、server/forms/ontology.ts）。
+ * 公共本体里只有它们时仍算「还没人搭过」：可以按默认口径生成，生成时把它们原样带上（先建落地页 / 表单、再接平台的空间）
+ */
+export const MODULE_TYPE_NAMES: readonly string[] = ["landing_page", "landing_page_daily_stats", "form_response", "lead"];
+const moduleType = (t: OntologyDef["types"][number]) => MODULE_TYPE_NAMES.includes(t.name) && t.origin === "native";
+
+/** 定义里只有官方模块的类型（和它们之间的关系），没有别的（空定义也算） */
+export function moduleOnlyDef(def: OntologyDef | null | undefined): boolean {
+  if (!def) return true;
+  if (!def.types.every(moduleType)) return false;
+  const names = new Set(def.types.map((t) => t.name));
+  if (!def.links.every((l) => names.has(l.from) && names.has(l.to))) return false;
+  return !def.constraints.length && !def.guidance.length && !def.measures.length && !def.metrics.length && !def.actions.length && !def.segments?.length && !def.groupingRules?.length && !def.identityRules?.length && !def.uses?.length;
+}
+
+/** 定义里官方模块的那部分（类型 + 它们之间的关系）；没有时 null */
+export function modulePart(def: OntologyDef | null | undefined): Pick<OntologyDef, "types" | "links"> | null {
+  const types = (def?.types ?? []).filter(moduleType);
+  if (!types.length) return null;
+  const names = new Set(types.map((t) => t.name));
+  return { types, links: (def?.links ?? []).filter((l) => names.has(l.from) && names.has(l.to)) };
+}

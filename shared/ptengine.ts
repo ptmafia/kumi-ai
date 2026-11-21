@@ -20,6 +20,11 @@ export type PtengineImportResult = {
   skipped: { sid: string; reason: "exists" | "trashed" | "not_visible"; assetId?: string }[];
   /** 本体的 Ptengine 数据源：set = 这次选上了导入的档案；kept = 已经选了别的已导入档案，没动；none = 还没有公共本体；failed = 没写进去 */
   ontology: { status: "set" | "kept" | "none" | "failed"; sid?: string };
+  /**
+   * 公共本体里的 Ptengine 数据包（先建了落地页 / 表单的空间，导入时补套）：ready = 已接上、能取数；review = 已放进本体草稿，
+   * 要能发布的人在本体里确认 changes 项改动后发布；failed = 没套上。没有 = 公共本体还是空的（之后按默认口径生成时带上）
+   */
+  pack?: { status: "ready" } | { status: "review"; changes: number } | { status: "failed" };
 };
 
 export type PtengineProfileDependent = { id: string; name: string; kind: "ontology" };

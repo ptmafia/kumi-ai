@@ -846,12 +846,12 @@ export const importRiskText = (ui: Locale, r: Pick<ImportRisk, "kind" | "count">
 export function importKickoff(ui: Locale, o: { source: ImportSourceInfo; sections: number; images: number; risks: ImportRisk[]; code: number }): string {
   const lines = [
     translate(ui, msg("这页是从「{source}」导入的：已经按原页转成了可编辑的初稿（{sections} 个区块、{images} 张图片），文字与图片都在。"), { source: o.source.url ?? o.source.name, sections: o.sections, images: o.images }),
-    translate(ui, msg("请先用 import_page 看原页的结构，再用 module_read 对照现在的页面，在初稿上补齐与润色（不要整页重做，文字逐字保留）：")),
+    translate(ui, msg("先用 import_page 看原页概览、module_read 看现在的页面，找出需要补的区块（缺内容、排版明显不对、手机上不好看、图片过大）；只对这些区块用 import_page { section } 看原页细节，改动合并成少数几笔 module_edit（一笔可以改好几个区块），已经和原页一致的区块不用动（不要整页重做，文字逐字保留）：")),
     translate(ui, msg("1. 每个区块对照原页：漏掉的文字、图片、按钮补上，排版明显不对的改过来，手机宽度下也要好看；")),
     translate(ui, msg("2. 区块名改成看得懂的名字，按钮的埋点名改成能看懂的（例如 cta_hero）；")),
   ];
   const rest = o.risks.filter((r) => r.kind !== "page_scripts" && r.kind !== "code_budget");
-  if (rest.length) lines.push(translate(ui, msg("3. 还原不了的地方：{list}。表单换成 Kumi 表单组件前先问我用哪份表单。"), { list: rest.map((r) => importRiskText(ui, r) + (r.section ? translate(ui, msg("（{section}）"), { section: r.section }) : "")).join("；") }));
+  if (rest.length) lines.push(translate(ui, msg("3. 还原不了的地方：{list}。这些放到最后：所有区块都改完之后，再问我表单用哪份（换成 Kumi 表单组件），不要先停下来问。"), { list: rest.map((r) => importRiskText(ui, r) + (r.section ? translate(ui, msg("（{section}）"), { section: r.section }) : "")).join("；") }));
   if (o.code) lines.push(translate(ui, msg("原页面的 {n} 段追踪代码已放进页面的「代码」，不用再加。"), { n: o.code }));
   return lines.join("\n");
 }

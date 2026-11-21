@@ -390,7 +390,7 @@ export function importCore(JSDOM: any) {
           usedAssets.add(a.key);
           out.push(`bg-[url(kumi-asset:${a.key})]`, /contain/.test(s.backgroundSize ?? "") ? "bg-contain" : "bg-cover", "bg-center", "bg-no-repeat");
           visual = true;
-        } else if (input.keepRemote && /^https:\/\//.test(url) && !/[\s()'"]/.test(url)) {
+        } else if (input.keepRemote && /^https:\/\//.test(url) && !/[\s()'"]/.test(url) && !/\.svg(?:$|\?)/i.test(url)) {
           out.push(`bg-[url(${url})]`, "bg-cover", "bg-center", "bg-no-repeat");
           missingImages.add(url);
           visual = true;
@@ -627,7 +627,8 @@ export function importCore(JSDOM: any) {
         return { t: "leaf", kind: "media", el, html: `<img data-pt-type="media" src="kumi-asset:${a.key}" alt="${escA(alt)}" class="${cls.join(" ")}">` };
       }
       if (url) missingImages.add(url);
-      if (url && input.keepRemote && /^https:\/\//.test(url)) return { t: "leaf", kind: "media", el, html: `<img data-pt-type="media" src="${escA(url)}" alt="${escA(alt)}" class="${cls.join(" ")}">` };
+      // 取不到的外链图保留原地址（保存时会再取一次）；SVG 不行（不收成图片资产，编辑器也加载不了外链），写占位
+      if (url && input.keepRemote && /^https:\/\//.test(url) && !/\.svg(?:$|\?)/i.test(url)) return { t: "leaf", kind: "media", el, html: `<img data-pt-type="media" src="${escA(url)}" alt="${escA(alt)}" class="${cls.join(" ")}">` };
       if (url || raw) risk("image_missing", sec, (url ?? raw ?? "").split("/").pop()?.slice(0, 60));
       const aspect = w > 0 && h > 0 ? `aspect-[${Math.round(w)}/${Math.round(h)}]` : "aspect-[4/3]";
       const prompt = alt || input.labels.imageFrom.replace("{name}", (url ?? raw ?? "").split("/").pop()?.slice(0, 60) ?? "");

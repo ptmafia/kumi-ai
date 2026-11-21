@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
 import { t } from "@/lib/i18n";
+import { inlineMedia } from "@/features/landing-pages/editor/PreviewPane";
 import { wireframeRender } from "../api";
 import { csvFile, downloadText, exportFileName, messagingCsvRows, outlineCsvRows } from "../exportModel";
 import { usePlanEditor } from "./context";
@@ -27,7 +28,8 @@ export function useExport() {
     try {
       if (kind === "html") {
         const r = await wireframeRender(record.id);
-        downloadText(r.html, exportFileName(record.name, t("线框"), "html"), "text/html;charset=utf-8");
+        // 图片资产地址要登录才能取：导出的文件里换成 data: 地址，离线打开也看得到图
+        downloadText(await inlineMedia(r.html), exportFileName(record.name, t("线框"), "html"), "text/html;charset=utf-8");
       } else if (kind === "outline") downloadText(csvFile(outlineCsvRows(d, record.name)), exportFileName(record.name, t("plan-act::构成"), "csv"), "text/csv;charset=utf-8");
       else downloadText(csvFile(messagingCsvRows(d, record.name)), exportFileName(record.name, t("plan-act::诉求设计"), "csv"), "text/csv;charset=utf-8");
     } catch (e) {

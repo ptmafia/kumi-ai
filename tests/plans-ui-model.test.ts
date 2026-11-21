@@ -241,3 +241,68 @@ test("线框画布：按路径改字 / 换图 / 删除，块根不能删；点�
   assert.match(doc, /"f1"/);
   assert.doesNotMatch(doc, /allow-same-origin/);
 });
+
+// ── Task 10 评审修复 ──────────────────────────────────────────────────
+
+test("线框帧：编译样式里的任意值不能提前结束 <style>（core 校验能过的 content-['</style><script>…']）", async () => {
+  const W = await import("../server/plans/wireframe.ts");
+  const evil = `<section data-pt-type="section" class="py-4"><p data-pt-type="text" class="content-['</style><script>parent.postMessage(1,'*')</script>']">x</p></section>`;
+  const c = W.checkWireframeSection(evil);
+  assert.deepEqual(c.issues, [], "这个 class 本身能过 core 校验，所以只能在拼帧时转义");
+  const r = await W.renderWireframe([{ html: c.html }], []);
+  assert.match(r.css, /<\/style><script>/, "编译样式里原样带着它");
+  const doc = WM.frameDocument({ html: c.html, css: r.css, canvasCss: W.WF_CANVAS_CSS + "</style><script>x()</script>", frame: "f", lang: "zh", bodyClass: W.WF_BODY_CLASS });
+  // 浏览器怎么解析就怎么数：只有两段样式、一段桥接脚本（class 属性里的那串只是属性值）
+  const parsed = new JSDOM(doc).window.document;
+  assert.equal(parsed.querySelectorAll("style").length, 2);
+  assert.equal(parsed.querySelectorAll("script").length, 1, "只有桥接脚本一段");
+  assert.match(parsed.querySelectorAll("style")[0]!.textContent ?? "", /<\\\/style><script>/, "转义后留在样式里");
+  assert.doesNotMatch(r.document, /<\/style><script>parent/i, "导出的单文件由 core 转义");
+});
+
+test("线框改字：<br> 读成换行；图标等不带字的子元素保留；带字的强调会去掉并标 lossy", () => {
+  const br = `<section data-pt-type="section"><p data-pt-type="text">第一行<br>第二行</p></section>`;
+  const a = WM.inspect(br, [0], parser)!;
+  assert.equal(a.text, "第一行\n第二行");
+  assert.equal(a.lossy, false);
+  assert.match(WM.setText(br, [0], "新一\n新二", parser)!, /<p data-pt-type="text">新一<br>新二<\/p>/);
+  const span = `<section data-pt-type="section"><p data-pt-type="text">先<strong>加粗</strong>后</p></section>`;
+  const b = WM.inspect(span, [0], parser)!;
+  assert.equal(b.text, "先加粗后");
+  assert.equal(b.lossy, true, "带字的 <strong> 改字后会去掉：要提示");
+  assert.match(WM.setText(span, [0], "全新", parser)!, /<p data-pt-type="text">全新<\/p>/);
+  const svg = `<section data-pt-type="section"><a data-pt-type="button" href="#"><svg viewBox="0 0 1 1"><path d="M0 0"></path></svg>立即购买</a></section>`;
+  const c = WM.inspect(svg, [0], parser)!;
+  assert.equal(c.text, "立即购买");
+  assert.equal(c.lossy, false);
+  const out = WM.setText(svg, [0], "先试试", parser)!;
+  assert.match(out, /<svg viewBox="0 0 1 1"><path d="M0 0"><\/path><\/svg>先试试<\/a>/, "图标留在原位，只换文字");
+});
+
+test("区块改名 / 删块：线框同名块跟着改名 / 一起删；空名、重名拦住", () => {
+  const d = { outline: normalizeOutline({ sections: [sec("首屏"), sec("痛点"), sec("收尾")] }), wireframe: { sections: [{ name: "首屏", html: "<section></section>" }, { name: "痛点", html: "<section>p</section>" }] } };
+  const r = OM.renameSectionPatch(d, 1, " 烦恼 ");
+  assert.ok(!("error" in r));
+  assert.deepEqual((r as any).outline.sections.map((s: any) => s.name), ["首屏", "烦恼", "收尾"]);
+  assert.deepEqual((r as any).wireframe.sections.map((s: any) => s.name), ["首屏", "烦恼"]);
+  assert.equal((OM.renameSectionPatch(d, 2, "终") as any).wireframe, undefined, "线框里没有这一块就不写线框");
+  assert.deepEqual(OM.renameSectionPatch(d, 1, "  "), { error: "empty" });
+  assert.deepEqual(OM.renameSectionPatch(d, 1, "收尾"), { error: "duplicate" });
+  const del = OM.removeSectionPatch(d, "痛点");
+  assert.deepEqual(del.outline.sections.map((s) => s.name), ["首屏", "收尾"]);
+  assert.deepEqual(del.wireframe!.sections.map((s) => s.name), ["首屏"]);
+  assert.equal(OM.removeSectionPatch(d, "收尾").wireframe, undefined);
+});
+
+test("滑轨：可访问名称与读出的值在 role=slider 上（不在外框）", async () => {
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { Slider } = await import("../src/components/ui/slider.tsx");
+  const html = renderToStaticMarkup(createElement(Slider, { min: 0, max: 4, step: 1, steps: 5, value: [2], "aria-labelledby": "lbl", "aria-valuetext": "6–8 块" }));
+  const thumb = /<span role="slider"[^>]*>/.exec(html)?.[0] ?? "";
+  assert.match(thumb, /aria-labelledby="lbl"/);
+  assert.match(thumb, /aria-valuetext="6–8 块"/);
+  assert.equal((html.match(/aria-labelledby=/g) ?? []).length, 1, "外框不带");
+  const named = renderToStaticMarkup(createElement(Slider, { min: 0, max: 4, value: [1], "aria-label": "页面长度" }));
+  assert.match(/<span role="slider"[^>]*>/.exec(named)?.[0] ?? "", /aria-label="页面长度"/);
+});

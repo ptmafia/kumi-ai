@@ -406,6 +406,11 @@ test("outline audience object: traffic only with measured data; compiled wirefra
   const put = await app.request(`/plans/${q.id}/draft`, "PUT", { baseRev: (await getPlan(q.id)).draftRev, intake: { ...(await getPlan(q.id)).draft.intake, methodology: "object:not_there" } });
   assert.equal(put.status, 200, put.text);
   assert.deepEqual((await getPlan(q.id)).teamMethod, { title: "", missing: true });
+  // 编辑器手改同样：素材里没有实测数据时 PUT 进来的冷热比例不收
+  const pd = await getPlan(p.id);
+  const put2 = await app.request(`/plans/${p.id}/draft`, "PUT", { baseRev: pd.draftRev, outline: { ...pd.draft.outline, audience: [{ name: "新客", analysis: [], traffic: { cold: 60, warm: 40, source: "编的" } }] } });
+  assert.equal(put2.status, 200, put2.text);
+  assert.equal(put2.body.draft.outline.audience[0].traffic, undefined);
   assert.equal((await getPlan(p.id)).teamMethod, null);
 });
 

@@ -109,6 +109,8 @@ export const WF_CANVAS_CSS = [
   `img[data-pt-placeholder],img[data-kumi-empty],img:not([src]),img[src=""]{background:${NEUTRAL_TOKENS["line-soft"]} url("${PLACEHOLDER_ICON}") center/48px no-repeat;outline:1px dashed ${NEUTRAL_TOKENS["muted-soft"]};outline-offset:-1px;min-height:64px;object-fit:cover;color:transparent;font-size:0}`,
   `[data-pt-type]:not([data-pt-type="section"]){cursor:pointer}`,
   `[data-pt-type]:not([data-pt-type="section"]):hover{outline:1px dashed ${NEUTRAL_TOKENS.muted};outline-offset:2px}`,
+  `[tabindex]:focus{outline:none}`,
+  `[tabindex]:focus-visible{outline:2px solid ${NEUTRAL_TOKENS["ink-strong"]};outline-offset:2px}`,
 ].join("\n");
 
 /**

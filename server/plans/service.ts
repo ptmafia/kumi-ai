@@ -212,6 +212,8 @@ export async function saveDraftParts(ctx: Context, id: string, baseRev: number, 
   if (patch.messaging !== undefined) next.messaging = normalizeMessaging(patch.messaging);
   if (patch.outline !== undefined) {
     next.outline = normalizeOutline(patch.outline);
+    // 受众分析的冷 / 热流量构成：素材里没有实测数据时不收（与 AI 交的同一条规则）
+    if (next.outline.audience.some((a) => a.traffic) && !(await planContext(ctx, p.draft)).hasData) next.outline = { ...next.outline, audience: next.outline.audience.map(({ traffic: _t, ...a }) => a) };
     if (p.draft.outline.inputDigest) next.outline.inputDigest = p.draft.outline.inputDigest;
     else delete next.outline.inputDigest;
   }

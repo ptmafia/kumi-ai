@@ -1,3 +1,4 @@
+import type { Ref } from "react";
 import { localeTag } from "@/lib/i18n";
 import { withCsp } from "@/lib/artifact";
 import { cn } from "@/lib/utils";
@@ -13,7 +14,11 @@ import { cn } from "@/lib/utils";
  * 资产在外壳里那层 iframe，自我导航按外壳的 frame-src 检查，任何外部地址（含预览域名）都去不了。
  * 两处都由 tests/artifact-sandbox.test.ts 在真实 Chrome 里守着。
  */
-export function AssetFrame({ title, content, className, scripts = true }: { title: string; content: string; className?: string; scripts?: boolean }) {
+/**
+ * frameRef：外层 iframe 元素（可选）。资产内容在它里面那层（`frameRef.current.contentWindow.frames[0]`），
+ * 需要认 postMessage 来源的调用方（企划线框画布）用它比对 event.source；不开放任何访问权限。
+ */
+export function AssetFrame({ title, content, className, scripts = true, frameRef }: { title: string; content: string; className?: string; scripts?: boolean; frameRef?: Ref<HTMLIFrameElement> }) {
   // iframe 元素用纸色（两种外观都是白）：资产与邮件是文档，作者没写底色时靠浏览器默认的白底黑字，暗色界面里也要是白底
   // 无脚本模式（交互卡片里的邮件 HTML，spec 2026-10-08-interactive-ui-design §3.4.3）：sandbox 不带 allow-scripts，
   // 邮件里的脚本不执行、表单不能提交、不能导航顶层；CSP 只放行内联样式与 data: 图片（外部图片由调用方换成 data: 后才显示）。
@@ -21,7 +26,7 @@ export function AssetFrame({ title, content, className, scripts = true }: { titl
   // 外壳：srcdoc 是 assetWindowHtml（自带 frame-src 'none'、零脚本），资产在它里面那层 iframe。
   // 主应用的 frame-src 放行了 https:（项目预览要内嵌），资产的自我导航因此改由外壳的 frame-src 挡；
   // 外层也只给 allow-scripts（沙箱标志会传给内层，不给的话内层脚本也跑不了）。
-  return <iframe title={title} sandbox="allow-scripts" srcDoc={assetWindowHtml(title, content)} className={cn("block size-full border-0 bg-paper", className)} />;
+  return <iframe ref={frameRef} title={title} sandbox="allow-scripts" srcDoc={assetWindowHtml(title, content)} className={cn("block size-full border-0 bg-paper", className)} />;
 }
 
 /** 无脚本模式的文档：最前面插一条 CSP（不加载任何外部资源、不执行脚本、不提交表单） */

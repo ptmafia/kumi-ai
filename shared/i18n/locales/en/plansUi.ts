@@ -496,9 +496,6 @@ const dict: Record<string, string> = {
   "页面文案（完稿，线框原样使用）": "Page copy (final — used as is in the wireframe)",
   "「{name}」的{field}": "{field} of “{name}”",
   "这是 AI 的构成提案：{n} 处改动，已勾上 {m} 处。勾上 = 接受，取消勾 = 拒绝；接受一部分时，以现在的构成为底只换上勾上的。": "This is AI's outline proposal: {n} changes, {m} checked. Checked = accept, unchecked = reject; when you accept only some, the current outline stays as the base and only the checked ones are applied.",
-  "全部接受": "Accept all",
-  "全部拒绝": "Reject all",
-  "全部拒绝等于不要这份提案：在顶上点「丢弃」。": "Rejecting everything means you don't want this proposal: select “Discard” at the top.",
   "plan-sentence::：": ": ",
   "没变": "Unchanged",
   "现在": "Now",
@@ -684,6 +681,11 @@ const dict: Record<string, string> = {
   "自己写按钮的形式": "Describe the button format",
   "自定义标题": "Custom headings",
   "自定义按钮": "Custom buttons",
+  "已删掉「{name}」": "Deleted “{name}”",
+  "全部勾上": "Check all",
+  "全部取消": "Uncheck all",
+  "一项都不勾等于不要这份提案：在顶上点「丢弃」。": "Leaving everything unchecked means you don't want this proposal: select “Discard” at the top.",
+  "保存后这段的加粗 / 强调会去掉": "Saving removes the bold / emphasis in this text",
 };
 
 export default dict;

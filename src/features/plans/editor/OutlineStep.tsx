@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
+import { toast } from "sonner";
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, GripVertical, LayoutList, MoreHorizontal, Pencil, Plus, RotateCw, Sparkles, Star, Trash2, X } from "lucide-react";
 import { go } from "@/app/useRoute";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -10,7 +11,7 @@ import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { resolveCoreCopyId, SECTION_PURPOSES, type AudienceGroup, type Outline, type OutlineSection, type SectionPurpose } from "../../../../shared/plans/schema.ts";
 import { gapText } from "../model";
-import { BULLET_HINT, COPY_FIELD_LABEL, COPY_FIELDS, moveSection, PURPOSE_LABEL, reviewRows, uniqueSectionName, type CopyField, type ReviewRow } from "../outlineModel";
+import { BULLET_HINT, COPY_FIELD_LABEL, COPY_FIELDS, moveSection, PURPOSE_LABEL, removeSectionPatch, reviewRows, uniqueSectionName, type CopyField, type ReviewRow } from "../outlineModel";
 import { CardFrame, type CardReview } from "./Cards";
 import { usePlanEditor } from "./context";
 import { InlineText } from "./InlineText";
@@ -255,8 +256,10 @@ function Board({ sections }: { sections: OutlineSection[] }) {
   };
   const remove = async (name: string) => {
     // 线框里同名的那块一起删（线框与构成逐块对应）
-    await ed.edit((d) => ({ outline: { ...d.outline, sections: d.outline.sections.filter((s) => s.name !== name) }, ...(d.wireframe.sections.some((s) => s.name === name) ? { wireframe: { ...d.wireframe, sections: d.wireframe.sections.filter((s) => s.name !== name) } } : {}) }));
+    const ok = await ed.edit((d) => removeSectionPatch(d, name));
+    if (ok) toast.success(t("已删掉「{name}」", { name }), { action: { label: t("撤回"), onClick: () => void ed.undo() } });
   };
+  const deletingHasWf = !!deleting && ed.record.draft.wireframe.sections.some((w) => w.name === deleting);
   const add = () => {
     const name = uniqueSectionName(sections, t("新区块"));
     focusName.current = name;
@@ -397,7 +400,7 @@ function Board({ sections }: { sections: OutlineSection[] }) {
         open={!!deleting}
         onClose={() => setDeleting(null)}
         title={t("删掉这一块？")}
-        description={t("删掉「{name}」（线框里对应的那块也一起删）。删了可以撤回（⌘Z）。", { name: deleting ?? "" })}
+        description={deletingHasWf ? t("删掉「{name}」（线框里对应的那块也一起删）。删了可以撤回（⌘Z）。", { name: deleting ?? "" }) : t("删掉「{name}」。删了可以撤回（⌘Z）。", { name: deleting ?? "" })}
         onConfirm={async () => {
           const n = deleting!;
           await remove(n);
@@ -568,15 +571,15 @@ function ReviewBoard({ rows, picked, onPick, editable, review }: { rows: ReviewR
         {editable && (
           <span className="flex shrink-0 gap-1">
             <Button variant="ghost" size="sm" onClick={() => setAll(true)} disabled={accepted === changed.length} data-review-accept-all>
-              {t("全部接受")}
+              {t("全部勾上")}
             </Button>
             <Button variant="ghost" size="sm" onClick={() => setAll(false)} disabled={accepted === 0} data-review-reject-all>
-              {t("全部拒绝")}
+              {t("全部取消")}
             </Button>
           </span>
         )}
       </div>
-      {accepted === 0 && editable && <p className="m-0 text-caption text-warn-fg">{t("全部拒绝等于不要这份提案：在顶上点「丢弃」。")}</p>}
+      {accepted === 0 && editable && <p className="m-0 text-caption text-warn-fg">{t("一项都不勾等于不要这份提案：在顶上点「丢弃」。")}</p>}
       <ol className="m-0 flex list-none flex-col gap-2 p-0">
         {rows
           .filter((r) => r.kind !== "storyline" && r.kind !== "audience")

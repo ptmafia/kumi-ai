@@ -26,6 +26,7 @@ import { toastTrashed } from "@/features/assets/assetUi";
 import { PLAN_ACTS, type Messaging, type PlanAct } from "../../../../shared/plans/schema.ts";
 import { adoptCandidate, discardCandidate, listRevisions, outdatedOf, saveToOntology, type PlanRevision, type RefineTarget } from "../api";
 import { ACT_LABEL, pointerKeys, reduceCopy, setAt, type CopyAction } from "../model";
+import { renameSectionPatch } from "../outlineModel";
 import { usePlan } from "../usePlan";
 import { usePlanAi, type AiEntry } from "../usePlanAi";
 import { RefineDialog, RewriteDialog, SourceDialog } from "./AiDialogs";
@@ -66,9 +67,12 @@ export function PlanEditorPage({ id, step, data, refresh }: { id: string; step?:
     return () => ro.disconnect();
   }, [record === null]); // eslint-disable-line react-hooks/exhaustive-deps
   const wide = width >= WIDE;
+  /** 不够宽放常驻一列、但 ≥ PUSH 时，打开的 AI 抽屉推开正文 */
+  const PUSH = 900;
   const compact = width < 1100;
   // 刚从新建页过来（第一句等着发出）：窄屏也先把 AI 抽屉打开，看得到 AI 在调研
   const [aiOpen, setAiOpen] = useState(() => takeKickoff(id));
+  const pushAi = !wide && aiOpen && width >= PUSH;
   const [aiRunning, setAiRunning] = useState(false);
   const [attention, setAttention] = useState<"waiting" | "error" | null>(null);
   // AI 在等回答 / 确认、或这一轮出错：自动打开抽屉（宽屏面板本来就在）
@@ -117,17 +121,20 @@ export function PlanEditorPage({ id, step, data, refresh }: { id: string; step?:
       if (keys[0] !== "messaging" && keys[0] !== "outline") return Promise.resolve(false);
       // 名字（区块名、人群名）：不能空、不能和别的重（重名的在归一时会被并掉）；改区块名时线框里同名的那块一起改名（逐块对应不断）
       const nameOf = /^\/outline\/(sections|audience)\/(\d+)\/name$/.exec(path); // i18n-ignore：结构——认 JSON 指针里的名字字段；没命中就当普通文字存
+      if (nameOf && nameOf[1] === "sections") {
+        const cur = plan.current()?.draft;
+        const check = cur ? renameSectionPatch(cur, Number(nameOf[2]), value) : null;
+        if (check && "error" in check) return check.error === "empty" ? toast.warning(t("名字不能空着")) : toast.warning(t("已经有叫「{name}」的了，换一个名字", { name: value.trim() })), Promise.resolve(false);
+        return plan.edit((d) => {
+          const r = renameSectionPatch(d, Number(nameOf[2]), value);
+          return "error" in r ? null : r;
+        });
+      }
       if (nameOf) {
-        const list = nameOf[1] === "sections" ? (plan.current()?.draft.outline.sections ?? []) : (plan.current()?.draft.outline.audience ?? []);
+        const list = plan.current()?.draft.outline.audience ?? [];
         const i = Number(nameOf[2]);
         if (!value.trim()) return toast.warning(t("名字不能空着")), Promise.resolve(false);
         if (list.some((x, k) => k !== i && x.name === value.trim())) return toast.warning(t("已经有叫「{name}」的了，换一个名字", { name: value.trim() })), Promise.resolve(false);
-        if (nameOf[1] === "sections")
-          return plan.edit((d) => {
-            const old = d.outline.sections[i]?.name;
-            const outline = setAt(d.outline, keys.slice(1), value.trim());
-            return d.wireframe.sections.some((w) => w.name === old) ? { outline, wireframe: { ...d.wireframe, sections: d.wireframe.sections.map((w) => (w.name === old ? { ...w, name: value.trim() } : w)) } } : { outline };
-          });
       }
       return plan.edit((d) => (keys[0] === "messaging" ? { messaging: setAt(d.messaging, keys.slice(1), value) } : { outline: setAt(d.outline, keys.slice(1), value) }));
     },
@@ -606,7 +613,8 @@ export function PlanEditorPage({ id, step, data, refresh }: { id: string; step?:
         )}
         <div className="relative flex min-h-0 flex-1">
           <main className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-canvas" data-plan-main>
-            <div className="mx-auto flex max-w-[1040px] flex-col gap-6 px-4 py-6 md:px-8">
+            {/* 底部留白：最后一块能滚出左下角提示条的区域 */}
+            <div className="mx-auto flex max-w-[1040px] flex-col gap-6 px-4 pt-6 pb-24 md:px-8">
               <header className="flex flex-col gap-1">
                 <h2 className="m-0 text-title text-ink">{ACT_LABEL[act]()}</h2>
                 <p className="m-0 max-w-[72ch] text-caption text-ink-3">
@@ -646,7 +654,13 @@ export function PlanEditorPage({ id, step, data, refresh }: { id: string; step?:
                 {aiPanel}
               </div>
             ) : (
-              <div className={cn("absolute inset-y-0 right-0 z-40 flex w-[min(360px,100%)] border-l border-divider bg-surface shadow-pop", !aiOpen && "hidden")} data-plan-ai-drawer data-sticky-actions>
+              // 编辑器 ≥900 宽时打开的抽屉推开正文（作为一列，不盖住审阅条与线框工具条）；更窄才叠在正文上
+              <div
+                className={cn(pushAi ? "flex min-h-0 shrink-0 border-l border-divider bg-surface" : "absolute inset-y-0 right-0 z-40 flex w-[min(360px,100%)] border-l border-divider bg-surface shadow-pop", !aiOpen && "hidden")}
+                style={pushAi ? { width: AI_W } : undefined}
+                data-plan-ai-drawer={pushAi ? "pushed" : "overlay"}
+                data-sticky-actions
+              >
                 {aiPanel}
               </div>
             ))}

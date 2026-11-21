@@ -8,7 +8,7 @@
  * 都不碰网络与 DOM，tests/plans-ui-model.test.ts 覆盖。
  */
 import { t } from "@/lib/i18n";
-import { DEFAULT_PREFERENCES, PREF_APPROACHES, PREF_LEVELS, type HeadingSlot, type Outline, type OutlinePreferences, type OutlineSection, type SectionPurpose } from "../../../shared/plans/schema.ts";
+import { DEFAULT_PREFERENCES, PREF_APPROACHES, PREF_LEVELS, type HeadingSlot, type Outline, type PlanDraft, type OutlinePreferences, type OutlineSection, type SectionPurpose } from "../../../shared/plans/schema.ts";
 import { mergeItems, type CandidateItem } from "../../../shared/plans/ops.ts";
 
 // ── 角色 ──────────────────────────────────────────────────────────────
@@ -167,6 +167,27 @@ export function uniqueSectionName(sections: readonly { name: string }[], base: s
   const taken = new Set(sections.map((s) => s.name));
   if (!taken.has(base)) return base;
   for (let i = 2; ; i++) if (!taken.has(`${base} ${i}`)) return `${base} ${i}`;
+}
+
+/**
+ * 区块改名（看板上改标题）：不能空、不能和别的区块重名（重名在归一时会被并掉）；线框里同名的那块一起改名，逐块对应不断。
+ * 返回要写的部分，或不能改的原因。
+ */
+export function renameSectionPatch(d: Pick<PlanDraft, "outline" | "wireframe">, index: number, raw: string): { outline: Outline; wireframe?: PlanDraft["wireframe"] } | { error: "empty" | "duplicate" | "missing" } {
+  const name = raw.trim();
+  const old = d.outline.sections[index];
+  if (!old) return { error: "missing" };
+  if (!name) return { error: "empty" };
+  if (d.outline.sections.some((s, i) => i !== index && s.name === name)) return { error: "duplicate" };
+  const outline = { ...d.outline, sections: d.outline.sections.map((s, i) => (i === index ? { ...s, name } : s)) };
+  if (old.name === name || !d.wireframe.sections.some((w) => w.name === old.name)) return { outline };
+  return { outline, wireframe: { ...d.wireframe, sections: d.wireframe.sections.map((w) => (w.name === old.name ? { ...w, name } : w)) } };
+}
+
+/** 删一块：线框里同名的那块一起删（线框不能多出构成里没有的块） */
+export function removeSectionPatch(d: Pick<PlanDraft, "outline" | "wireframe">, name: string): { outline: Outline; wireframe?: PlanDraft["wireframe"] } {
+  const outline = { ...d.outline, sections: d.outline.sections.filter((s) => s.name !== name) };
+  return d.wireframe.sections.some((w) => w.name === name) ? { outline, wireframe: { ...d.wireframe, sections: d.wireframe.sections.filter((w) => w.name !== name) } } : { outline };
 }
 
 // ── 差异审阅 ─────────────────────────────────────────────────────────

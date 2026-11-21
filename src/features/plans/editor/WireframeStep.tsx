@@ -27,7 +27,8 @@ import { RegenerateMenu } from "./OutlineSettings";
 import { ExportMenu } from "./ExportMenu";
 
 type Device = "pc" | "mobile";
-const DESIGN_WIDTH: Record<Device, number> = { pc: 1280, mobile: 375 };
+/** 设计宽度：手机 375；PC 取可用宽度、夹在 768（线框只用 md: 断点）到 1280 之间——够宽时不缩放，字不会被缩得太小 */
+const designWidthOf = (device: Device, avail: number): number => (device === "mobile" ? 375 : Math.min(1280, Math.max(768, Math.floor(avail - 2))));
 type Sel = { name: string; pick: WfPick; rect: Rect };
 type Render = { key: string; css: string; canvasCss: string; bodyClass: string } | { key: string; error: string };
 const LANG_TAG: Record<string, string> = { zh: "zh-CN", en: "en", ja: "ja" };
@@ -336,6 +337,7 @@ function BlockFrame({
   const ed = usePlanEditor();
   const frameId = useMemo(() => `${planId}:${name}:${Math.random().toString(36).slice(2, 8)}`, [planId, name]);
   const [height, setHeight] = useState(160);
+  const frameEl = useRef<HTMLIFrameElement>(null);
   // 按设计宽度渲染（PC 1280 / 手机 375），再按画布的实际宽度缩小（照 Ptengine WireframeBoard 的缩放）：md: 断点按真实宽度生效
   const outer = useRef<HTMLDivElement>(null);
   const [avail, setAvail] = useState(0);
@@ -347,7 +349,7 @@ function BlockFrame({
     setAvail(el.clientWidth);
     return () => ro.disconnect();
   }, []);
-  const designW = DESIGN_WIDTH[device];
+  const designW = designWidthOf(device, avail);
   const scale = avail > 2 ? Math.min(1, (avail - 2) / designW) : 1;
   const sr = (r: Rect): Rect => ({ x: r.x * scale, y: r.y * scale, w: r.w * scale, h: r.h * scale });
   const [content, setContent] = useState<string | null>(null);
@@ -361,12 +363,26 @@ function BlockFrame({
   }, [html, css, canvasCss, frameId, lang, bodyClass]);
   useEffect(() => {
     const onMsg = (e: MessageEvent) => {
+      // 只认这一块自己的帧（AssetFrame 外层里面那层窗口）发来的
+      // 跨源窗口按下标取一个还不存在的子帧会抛 SecurityError：先看 length
+      let inner: Window | null = null;
+      try {
+        const w = frameEl.current?.contentWindow;
+        inner = w && w.frames.length > 0 ? w.frames[0]! : null;
+      } catch {
+        inner = null;
+      }
+      if (!inner || e.source !== inner) return;
       const m = frameMessage(e.data);
       if (!m || m.kumiWf !== frameId) return;
       if (m.type === "height") setHeight(Math.max(48, Math.min(6000, m.h)));
       else if (m.type === "rect") onRect(m.rect);
       else if (m.type === "escape") (selected ? onPick(null, { x: 0, y: 0, w: 0, h: 0 }) : onEscape());
-      else if (m.type === "pick" && interactive) onPick(inspect(html, m.path), m.rect);
+      else if (m.type === "pick" && interactive) {
+        onPick(inspect(html, m.path), m.rect);
+        // 键盘选中：渲染出工具条后把焦点交给它（Esc 收起）
+        if (m.kbd) kbdPick.current = true;
+      }
       else if (m.type === "undo" && ed.editable) void ed.undo();
       else if (m.type === "redo" && ed.editable) void ed.redo();
     };
@@ -385,6 +401,14 @@ function BlockFrame({
 
   // 工具条不超出画布右边：量出它的宽度再夹住
   const toolbar = useRef<HTMLDivElement>(null);
+  const kbdPick = useRef(false);
+  useEffect(() => {
+    if (!kbdPick.current || !selected) return;
+    kbdPick.current = false;
+    // 焦点还在帧里：等这一帧画完再移到工具条第一个按钮
+    const id = window.setTimeout(() => toolbar.current?.querySelector<HTMLElement>("button")?.focus(), 30);
+    return () => window.clearTimeout(id);
+  }, [selected]);
   const [tbW, setTbW] = useState(0);
   useLayoutEffect(() => {
     if (toolbar.current) setTbW(toolbar.current.offsetWidth);
@@ -402,7 +426,7 @@ function BlockFrame({
       data-wf-frame={name}
     >
       <div className="absolute top-0 left-0 overflow-hidden rounded-md" style={{ width: designW, height, transform: `scale(${scale})`, transformOrigin: "0 0" }}>
-        {content ? <AssetFrame title={t("线框：{name}", { name })} content={content} /> : <Skeleton className="size-full" />}
+        {content ? <AssetFrame frameRef={frameEl} title={t("线框：{name}", { name })} content={content} /> : <Skeleton className="size-full" />}
       </div>
       {rect && pick && (
         <>
@@ -455,6 +479,7 @@ function BlockFrame({
       {editing !== null && pick && rect && (
         <TextEditor
           initial={editing}
+          lossy={pick.lossy}
           top={Math.min(rect.y + rect.h + 6, Math.max(0, height * scale - 150))}
           onCancel={() => setEditing(null)}
           onSave={(v) => {
@@ -491,7 +516,7 @@ function BlockFrame({
   );
 }
 
-function TextEditor({ initial, top, onCancel, onSave }: { initial: string; top: number; onCancel: () => void; onSave: (v: string) => void }) {
+function TextEditor({ initial, lossy, top, onCancel, onSave }: { initial: string; lossy: boolean; top: number; onCancel: () => void; onSave: (v: string) => void }) {
   const [v, setV] = useState(initial);
   return (
     <div className="absolute inset-x-2 z-30 flex flex-col gap-2 rounded-md border border-border-soft bg-surface p-2 shadow-pop" style={{ top }} data-wf-text-editor>
@@ -513,7 +538,10 @@ function TextEditor({ initial, top, onCancel, onSave }: { initial: string; top: 
         }}
       />
       <div className="flex items-center justify-end gap-2">
-        <span className="mr-auto text-micro text-ink-3">{t("回车保存，Shift+回车换行，Esc 放弃")}</span>
+        <span className="mr-auto text-micro text-ink-3">
+          {t("回车保存，Shift+回车换行，Esc 放弃")}
+          {lossy && <span className="block text-warn-fg">{t("保存后这段的加粗 / 强调会去掉")}</span>}
+        </span>
         <Button variant="ghost" size="sm" onClick={onCancel}>
           {t("取消")}
         </Button>

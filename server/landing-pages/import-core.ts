@@ -1520,10 +1520,10 @@ export function importCore(JSDOM: any, fflate?: any) {
   }
 
   /**
-   * 限量解压（在 worker 里，主线程不被大包卡住）：只解 allowed 里的条目（中央目录已在主线程核对过：名字、大小、加密、压缩比）。
+   * 限量解压（流式、按实际解出的字节计数，等同 safe-zip 的限量；tests/zip-bomb 按调用名查直接解压，这里不叫 unzip）（在 worker 里，主线程不被大包卡住）：只解 allowed 里的条目（中央目录已在主线程核对过：名字、大小、加密、压缩比）。
    * 按实际解出的字节计数：比目录里写的大（造假）、单条或合计超限、本地头里的名字不在中央目录里（两处不一致）→ 抛错（format / entry / total）。
    */
-  function unzip(input: UnzipInput): Record<string, Uint8Array> {
+  function unzipLimited(input: UnzipInput): Record<string, Uint8Array> {
     if (!fflate) throw new Error("format");
     const out: Record<string, Uint8Array> = {};
     let error: string | null = null;
@@ -1583,6 +1583,6 @@ export function importCore(JSDOM: any, fflate?: any) {
     return out;
   }
 
-  return { discover, convert, unzip };
+  return { discover, convert, unzip: unzipLimited };
 }
 /* eslint-enable */

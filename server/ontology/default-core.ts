@@ -514,6 +514,12 @@ export async function ensureDefaultQuietly(ctx: Context, locale: Locale = "zh"):
   }
 }
 
+/** 待发布的改动有几项：和本体页、发布对话框的摘要同一个数法（同一批里有指标时，计算方式并进指标不另计，src/features/ontology/model.ts changeSummary） */
+const reviewCount = (ops: { kind: string }[]) => {
+  const withMetrics = ops.some((c) => c.kind === "metric");
+  return ops.filter((c) => !(c.kind === "measure" && withMetrics)).length;
+};
+
 export type PlatformPackResult = { status: "ready" } | { status: "review"; changes: number } | { status: "skipped" } | { status: "failed" };
 
 /**
@@ -534,7 +540,7 @@ export async function ensurePlatformPack(ctx: Context, platform: StandardPlatfor
     const has = (d: OntologyDef | null | undefined) => (d?.types ?? []).some((t) => !t.retired && (t.sources ?? []).some((x) => sourcePlatform(x) === platform));
     const d0 = ontologyData(await getOntology(ctx, "core", { need: "view" }));
     if (has(d0.published)) return { status: "ready" };
-    if (has(d0.draft)) return { status: "review", changes: diffDefs(d0.published, d0.draft ?? emptyDef()).length };
+    if (has(d0.draft)) return { status: "review", changes: reviewCount(diffDefs(d0.published, d0.draft ?? emptyDef())) };
     if (c.v === 0 && !(d0.draft?.types?.length ?? 0)) return { status: "skipped" };
     if (answerFirstEnabled() && c.canPublish && eligible(c)) {
       const s = await answerFirst(ctx, locale, { ensure: true, answer: false });
@@ -546,7 +552,7 @@ export async function ensurePlatformPack(ctx: Context, platform: StandardPlatfor
     const { updateDraft } = await import("./auto-apply.ts");
     const { mergeIntoExisting } = await import("../../shared/ontology/merge.ts");
     const next = await updateDraft(ctx, c.id, (cur) => (has(cur) ? cur : mergeIntoExisting(cur, r.fragment)));
-    return { status: "review", changes: diffDefs(d.published, next).length };
+    return { status: "review", changes: reviewCount(diffDefs(d.published, next)) };
   } catch (e) {
     log.warn("接好平台后没能把数据包补进公共本体", { platform, err: e instanceof ApiError ? (e.code ?? e.message) : e instanceof Error ? e.message : String(e) });
     return { status: "failed" };

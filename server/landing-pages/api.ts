@@ -57,7 +57,10 @@ export async function handleLandingPagesApi(req: IncomingMessage, res: ServerRes
   }
   if (parts.length === 3 && sub === "draft" && method === "PUT") {
     const b = parse(z.object({ baseRev: z.number().int().nonnegative(), source: z.string().max(DRAFT_MAX) }).strict(), await json(req, DRAFT_MAX + 4096));
-    return send(res, await saveDraft(ctx, id, b.baseRev, b.source, ui)), true;
+    // 服务端改写过的源（外链图片入库）推回编辑器：字体地址按当前访问地址（shared/fonts/files.ts rebaseFontUrls）
+    const saved = await saveDraft(ctx, id, b.baseRev, b.source, ui);
+    const { rebaseFontUrls } = await import("../../shared/fonts/files.ts");
+    return send(res, saved.source !== undefined ? { ...saved, source: rebaseFontUrls(saved.source, base) } : saved), true;
   }
   // 编辑器「套用设计规范」：一笔 AI 编辑层事务（server/design-spec/landing.ts）；baseRev 过期 409 stale_rev
   if (parts.length === 3 && sub === "design-spec" && method === "POST") {

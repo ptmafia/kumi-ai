@@ -34,11 +34,54 @@ export const SFNT_MAX_BYTES = 64 * 1024 * 1024;
 /** WOFF 头部声明的表数上限（真实字体几十张表） */
 const WOFF_TABLES_MAX = 256;
 
-/** WOFF2 解压前的检查：头部声明的解开大小（totalSfntSize）不超过上限；不合格抛错 */
+/**
+ * WOFF2 解压前的检查（不分配内存，只读表目录）：头部 totalSfntSize ≤ 上限、totalCompressedSize ≤ 文件长度；
+ * 再按规范逐项解析表目录（flags 低 6 位是已知表序号、63 时后跟 4 字节 tag；高 2 位是变换版本；origLength 是 UIntBase128；
+ * glyf / loca 变换版本 0、其余表变换版本非 0 时后跟 transformLength），各表原始长度之和、解压流长度之和（有 transformLength 取它）
+ * 都不能超过上限——头部可以填小，解压器按表目录分配内存，所以必须按表目录算。不合格抛错。
+ */
 export function checkWoff2(b: Uint8Array): void {
   if (b.length < 48) throw new Error("woff2 header too short");
-  const total = new DataView(b.buffer, b.byteOffset, b.byteLength).getUint32(16);
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  const num = v.getUint16(12);
+  const total = v.getUint32(16);
+  const compressed = v.getUint32(20);
   if (!total || total > SFNT_MAX_BYTES) throw new Error("woff2 sfnt too large");
+  if (!num || num > WOFF_TABLES_MAX) throw new Error("woff2 table directory out of range");
+  if (compressed > b.length) throw new Error("woff2 compressed size out of range");
+  let at = 48;
+  const base128 = (): number => {
+    let n = 0;
+    for (let i = 0; i < 5; i++) {
+      if (at >= b.length) throw new Error("woff2 table directory out of range");
+      const byte = b[at++]!;
+      if (i === 0 && byte === 0x80) throw new Error("woff2 bad UIntBase128");
+      if (n > 0x1ffffff) throw new Error("woff2 bad UIntBase128");
+      n = n * 128 + (byte & 0x7f);
+      if (!(byte & 0x80)) return n;
+    }
+    throw new Error("woff2 bad UIntBase128");
+  };
+  let origSum = 0;
+  let streamSum = 0;
+  for (let i = 0; i < num; i++) {
+    if (at >= b.length) throw new Error("woff2 table directory out of range");
+    const flags = b[at++]!;
+    const tagIndex = flags & 0x3f;
+    const transform = flags >> 6;
+    if (tagIndex === 63) {
+      if (at + 4 > b.length) throw new Error("woff2 table directory out of range");
+      at += 4;
+    }
+    const orig = base128();
+    // 已知表序号：10 = glyf、11 = loca（规范 Table 1）
+    const glyfLoca = tagIndex === 10 || tagIndex === 11;
+    const hasTransform = glyfLoca ? transform === 0 : transform !== 0;
+    const stream = hasTransform ? base128() : orig;
+    origSum += orig;
+    streamSum += stream;
+    if (origSum > SFNT_MAX_BYTES || streamSum > SFNT_MAX_BYTES) throw new Error("woff2 sfnt too large");
+  }
 }
 
 /** WOFF 1 → sfnt（表按 zlib 解开、重排目录）。先按目录校验：表数、偏移越界、各表解开大小之和 ≤ 头部 totalSfntSize 且 ≤ 64MB；每张表只解到声明的大小 */

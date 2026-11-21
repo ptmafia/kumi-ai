@@ -13,7 +13,7 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
-import { SFNT_MAX_BYTES, sniffFont, type FontKind } from "../../shared/fonts/sfnt.ts";
+import { SFNT_MAX_BYTES, checkWoff2, sniffFont, type FontKind } from "../../shared/fonts/sfnt.ts";
 
 const POOL_MAX = 2;
 const JOB_TIMEOUT_MS = 30_000;
@@ -187,6 +187,14 @@ function run(w: Worker, job: Job): void {
 }
 
 function inWorker(op: Job["op"], bytes: Uint8Array, kind: FontKind, cps: number[] = []): Promise<Result> {
+  // WOFF2：解压器按表目录分配内存（wasm 里，worker 的 resourceLimits 管不到），先按表目录算解开大小，超了不进 worker
+  if (kind === "woff2") {
+    try {
+      checkWoff2(bytes);
+    } catch (e) {
+      return Promise.resolve({ ok: false, error: e instanceof Error ? e.message : String(e) });
+    }
+  }
   const copy = bytes.slice().buffer as ArrayBuffer;
   return new Promise<Result>((resolve) => {
     queue.push({ op, bytes: copy, kind, cps, resolve });

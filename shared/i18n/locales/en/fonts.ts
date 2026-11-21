@@ -94,6 +94,7 @@ const dict: Record<string, string> = {
   "页面用到的这些字体没有加载，访客会看到默认字体：{names}": "These fonts used on the page aren't loaded, so visitors will see the default font: {names}",
   "这个环境不是从 https 地址打开的，编辑器写不进上传的字体。从 https 地址打开 Kumi 再试（本地开发：配 KUMI_DEV_HTTPS_PORT 与证书后从 https 入口打开，见部署文档「本地 https」）": "Kumi isn't open over https here, so the editor can't add uploaded fonts. Open Kumi from an https address and try again (local development: set KUMI_DEV_HTTPS_PORT and a certificate, then use the https entry — see “Local https” in the deployment docs)",
   "这些字体还没加载：{list}。用 module_edit 的 { fonts: { resolveMissing: true } } 补上（字体库或 Google 字体里有的会自动声明）": "These fonts aren't loaded yet: {list}. Add them with module_edit { fonts: { resolveMissing: true } } (fonts in the font library or Google fonts are declared automatically)",
+  "预览里有 {n} 个字体文件太大没有加载，页面先用默认字体显示；发布后按子集加载": "{n} font files are too large to load in the preview, so it uses the default font for now. Published pages load them as subsets",
 };
 
 export default dict;

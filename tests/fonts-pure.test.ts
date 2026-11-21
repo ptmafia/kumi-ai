@@ -350,6 +350,32 @@ test("malicious woff is rejected without inflating (zlib bomb, table count, offs
   new DataView(w2.buffer).setUint32(0, 0x774f4632);
   new DataView(w2.buffer).setUint32(16, SFNT_MAX_BYTES + 1);
   assert.throws(() => checkWoff2(w2), /too large/);
+  // WOFF2 头部填小、表目录填大（解压器按表目录分配）：按表目录算，拒
+  const liar = new Uint8Array(64);
+  const lv = new DataView(liar.buffer);
+  lv.setUint32(0, 0x774f4632);
+  lv.setUint16(12, 2);
+  lv.setUint32(16, 1000);
+  lv.setUint32(20, 10);
+  const b128 = (n: number) => { const out: number[] = []; do { out.unshift(n & 0x7f); n = Math.floor(n / 128); } while (n); return out.map((x, i, arr) => (i < arr.length - 1 ? x | 0x80 : x)); };
+  liar.set([0x00, ...b128(80 * 1024 * 1024), 0x0a, ...b128(100), ...b128(100)], 48);
+  assert.throws(() => checkWoff2(liar), /too large/);
+  // glyf 带 transformLength 填大：也拒
+  const liar2 = new Uint8Array(64);
+  liar2.set(liar.subarray(0, 48));
+  new DataView(liar2.buffer).setUint16(12, 1);
+  liar2.set([0x0a, ...b128(100), ...b128(80 * 1024 * 1024)], 48);
+  assert.throws(() => checkWoff2(liar2), /too large/);
+  // totalCompressedSize 比文件还长：拒
+  const liar3 = liar2.slice();
+  new DataView(liar3.buffer).setUint32(20, 1_000_000);
+  assert.throws(() => checkWoff2(liar3), /out of range/);
+  // 表目录被截断：拒
+  assert.throws(() => checkWoff2(liar.subarray(0, 50)), /out of range|too short/);
+  // 真实 WOFF2 照常通过
+  const { compress } = await woff2Lib();
+  checkWoff2(await compress(ttf));
+  assert.equal(await (await import("../server/fonts/subset.ts")).sfntInWorker(liar), null, "服务端不进 worker 就拒");
   // 服务端：解开在 worker 里，同样拒（不是字体 → null），子集化也拒
   const { sfntInWorker, subsetFont } = await import("../server/fonts/subset.ts");
   assert.equal(await sfntInWorker(rawWoff([{ data: bomb, orig: 1024 * 1024 * 1024 }])), null);

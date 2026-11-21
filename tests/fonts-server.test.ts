@@ -270,6 +270,13 @@ test("draft outlets rebase font urls to the current address; missing font files 
   const th = (await landingPageAdapter.read(owner, r.id, { part: "theme" })).content as any;
   assert.ok(!th.theme.includes("old-kumi.example") && th.theme.includes(`${publicBaseUrl()}/api/files/`));
   assert.ok(!JSON.stringify((await landingPageAdapter.read(owner, r.id)).content).includes("old-kumi.example"));
+  // 推给编辑器的整份源（module_edit 字体改动、撤回）也按当前地址
+  const rr = (await app.request(`/landing-pages/${r.id}`)).body;
+  const ev = await landingPageAdapter.applyChange(owner, r.id, rr.draftRev, { fonts: { add: [{ family: "Inter" }] } }, "加 Inter");
+  assert.ok(!String((ev.event as any).source).includes("old-kumi.example") && String((ev.event as any).source).includes(`${publicBaseUrl()}/api/files/`));
+  const oldSrc = await (await import("../server/blobs/store.ts")).getBlobText(ws, row.draftSha);
+  const rs = await landingPageAdapter.restore(owner, r.id, oldSrc, ev.rev);
+  assert.ok(!String((rs.event as any).source).includes("old-kumi.example"));
   // 页面检查：没登记成引用的字体文件 → 提醒（不挡发布）
   const bogus = `https://x.example/api/files/${f.assetId}/${"b".repeat(64)}.woff2`;
   const d2 = core.parse(got);

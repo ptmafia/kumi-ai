@@ -209,7 +209,7 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
       const source = core.serialize(doc);
       const rev = await writeDraft(ctx, row.id, baseRev, source);
       // <head> 里的 Google 链接 op 表达不了：编辑器整份换上
-      return { rev, summary, event: { source } };
+      return { rev, summary, event: { source: (await import("../../shared/fonts/files.ts")).rebaseFontUrls(source, publicBaseUrl()) } };
     }
     await requireGolden();
     const { row } = await loadPage(ctx, id, "edit");
@@ -254,7 +254,8 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
     const link = settingsOf(row).plan;
     if (link?.updateRev === baseRev && link.prevDigest)
       await casSettings(ctx, row.id, (cur) => (cur.plan?.updateRev === baseRev && cur.plan.prevDigest ? { ...cur, plan: { ...cur.plan, digest: cur.plan.prevDigest, sourceSha: cur.plan.prevSourceSha ?? null, copySha: cur.plan.prevCopySha ?? null, updateRev: null, prevDigest: null, prevSourceSha: null, prevCopySha: null } } : cur), { touch: false }).catch(() => undefined);
-    return { rev, event: { source: snapshot } };
+    // 推给编辑器的整份源：字体地址按当前访问地址（库里不改）
+    return { rev, event: { source: (await import("../../shared/fonts/files.ts")).rebaseFontUrls(snapshot, publicBaseUrl()) } };
   },
 
   async publish(ctx, id, action, note) {

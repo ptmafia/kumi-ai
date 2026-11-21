@@ -98,7 +98,8 @@ export function ProfileView({ assetId, onChanged }: { assetId: string; onChanged
           <dd className="m-0 text-ink" title={formatFullTime(d.importedAt)}>
             {[formatTime(d.importedAt), d.importedBy].filter(Boolean).join(" · ")}
           </dd>
-          {d.connectedAt !== d.importedAt && (
+          {/* 重新连接过（不是导入时的那一次）才写「最近连接」 */}
+          {d.connectedAt - d.importedAt > 60_000 && (
             <>
               <dt className="text-ink-3">{t("最近连接")}</dt>
               <dd className="m-0 text-ink" title={formatFullTime(d.connectedAt)}>

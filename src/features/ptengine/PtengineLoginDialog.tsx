@@ -19,6 +19,8 @@ type Step = { s: "login" } | { s: "verify"; ticket: string; email: string } | { 
 
 /** 档案多于这么多个时给搜索框 */
 const SEARCH_FROM = 8;
+/** 还没导入的不超过这么多个时默认全勾上 */
+const DEFAULT_PICK_MAX = 3;
 
 /** 本体初始化结果的一句话 */
 function ontologyLine(r: PtengineImportResult, names: Map<string, string>): string {
@@ -46,6 +48,12 @@ export function PtengineLoginDialog({ open, mode, onClose, onDone }: { open: boo
   const [error, setError] = useState("");
   const emailRef = useRef<HTMLInputElement>(null);
   const codeRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
+  // 登录失败后把光标放回密码框（等这一轮渲染把输入框解除禁用之后）
+  const [refocus, setRefocus] = useState(0);
+  useEffect(() => {
+    if (refocus) passwordRef.current?.focus();
+  }, [refocus]);
 
   useEffect(() => {
     if (!open) return;
@@ -82,8 +90,9 @@ export function PtengineLoginDialog({ open, mode, onClose, onDone }: { open: boo
       onClose();
       return;
     }
-    // 默认勾上还没导入的；只有一个可导入时就是它
-    setPicked(new Set(next.profiles.filter((p) => !p.imported).map((p) => p.sid)));
+    // 默认勾选：还没导入的不多（≤ 3 个，例如英国站 + 日本站）时全勾上；多了（代理商管着一批）不替人选，让人自己挑
+    const fresh = next.profiles.filter((p) => !p.imported);
+    setPicked(new Set(fresh.length <= DEFAULT_PICK_MAX ? fresh.map((p) => p.sid) : []));
     setStep({ s: "pick", ticket: next.ticket, email: next.email, profiles: next.profiles });
   };
 
@@ -98,6 +107,11 @@ export function PtengineLoginDialog({ open, mode, onClose, onDone }: { open: boo
     } catch (e) {
       setBusy(null);
       setError((e as Error).message);
+      // 邮箱或密码不对：清掉密码、光标回到密码框，直接重输
+      if ((e as { code?: string }).code === "ptengine_login_failed") {
+        setPassword("");
+        setRefocus((n) => n + 1);
+      }
     }
   };
 
@@ -179,7 +193,7 @@ export function PtengineLoginDialog({ open, mode, onClose, onDone }: { open: boo
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="pt-password">{t("密码")}</Label>
                 <div className="relative">
-                  <Input id="pt-password" type={reveal ? "text" : "password"} autoComplete="current-password" value={password} disabled={!!busy} className="pr-9" onChange={(e) => setPassword(e.target.value)} data-pt-password />
+                  <Input id="pt-password" ref={passwordRef} type={reveal ? "text" : "password"} autoComplete="current-password" value={password} disabled={!!busy} className="pr-9" onChange={(e) => setPassword(e.target.value)} data-pt-password />
                   <Button type="button" variant="ghost" size="icon-sm" className="absolute top-1/2 right-1 -translate-y-1/2" aria-label={reveal ? t("隐藏密码") : t("显示密码")} aria-pressed={reveal} onClick={() => setReveal(!reveal)}>
                     {reveal ? <EyeOff /> : <Eye />}
                   </Button>

@@ -158,11 +158,11 @@ export function Sidebar({
       </RecentArea>
 
       {/* 本体、资产库、自动化、连接与能力、应用：收进一行「工作空间」，点开向上弹出 */}
-      <div className="pt-1 pb-1">
+      <div className="pt-1 pb-1" data-toast-avoid>
         <WorkspaceRow data={data} route={route} refresh={refresh} />
       </div>
       {/* 底部一行账号（像 ChatGPT）：头像、显示名、第二行当前工作空间；工作空间切换、设置、账号、语言、退出都在它的菜单里 */}
-      <div className="border-t border-border-strong pt-2">
+      <div className="border-t border-border-strong pt-2" data-toast-avoid>
         <AccountMenu data={data} refresh={refresh} onSignedOut={onSignedOut} />
       </div>
     </aside>

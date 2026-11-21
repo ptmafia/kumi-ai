@@ -10,8 +10,8 @@ const LAYERS = '[role="dialog"], [role="alertdialog"], [data-approval]';
 /** 模态层：开着时页面上的输入框、吸底栏都在遮罩下面 */
 const MODAL = '[role="dialog"], [role="alertdialog"]';
 const CONTROLS = 'button, a[href], input, select, textarea, [role="button"], [role="combobox"], [role="checkbox"], [role="switch"], [role="tab"]';
-/** 页面上吸底的操作区：输入框与标了 data-sticky-actions 的保存栏 / 浮条 / 按钮行 */
-const BARS = "[data-composer-root], [data-sticky-actions]";
+/** 页面上吸底的操作区：输入框与标了 data-sticky-actions 的保存栏 / 浮条 / 按钮行；data-toast-avoid 标的区域（编辑器左栏、侧栏底部的工作空间与账号）同样不挡 */
+const BARS = "[data-composer-root], [data-sticky-actions], [data-toast-avoid]";
 /** 最好也别挡：表单标签、小节标题（找不到空档时可以挡） */
 const SOFT = "label, legend, h2, h3, h4";
 /** 还没有提示时按一条的高度估 */

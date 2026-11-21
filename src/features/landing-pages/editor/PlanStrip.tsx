@@ -38,6 +38,8 @@ export function usePlanArrival(pageId: string, ed: LpEditor, onKickoff: (text: s
     mounted.current = true;
     return () => void (mounted.current = false);
   }, []);
+  // 「AI 现在用不了」的提示一直留着直到处理；离开这页的编辑器时收起（不跟着去别的页面）
+  useEffect(() => () => void toast.dismiss(`kickoff-blocked-${pageId}`), [pageId]);
   // 画布接上之后再取（打开编辑器那一下可能重新挂载一次；取到时已卸载就先存着）
   const pending = !!(plan?.kickoffPending || imported?.kickoffPending) && ed.canEdit && ready && !!ed.handle;
   useEffect(() => {
@@ -64,6 +66,7 @@ export function usePlanArrival(pageId: string, ed: LpEditor, onKickoff: (text: s
           toast.warning(r.blocked.code === "no_model" ? (fromImport ? t("AI 现在用不了，还没开始对照原页补齐") : t("AI 现在用不了，正式设计没有开始")) : fromImport ? t("积分不够，还没开始对照原页补齐") : t("积分不够，正式设计没有开始"), {
             description: fromImport ? t("开场指令留在 AI 输入框里，配好后按发送就行。") : t("{reason} 开场指令留在 AI 输入框里，配好后按发送就行。", { reason: r.blocked.message }),
             duration: Infinity,
+            id: `kickoff-blocked-${pageId}`,
             action: { label: r.blocked.code === "no_model" ? t("去配模型") : t("看积分"), onClick: () => go({ name: "settings", tab: r.blocked!.code === "no_model" ? "models" : "billing" }) },
           });
       })

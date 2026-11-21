@@ -42,7 +42,7 @@ export function LeftPanel({
     ["code", t("代码")],
   ];
   return (
-    <div className={cn("flex min-h-0 shrink-0 flex-col border-r border-divider bg-surface", className)} data-lp-left={tab}>
+    <div className={cn("flex min-h-0 shrink-0 flex-col border-r border-divider bg-surface", className)} data-lp-left={tab} data-toast-avoid>
       <div role="tablist" aria-label={t("左栏")} className="flex h-10 shrink-0 items-end gap-1 border-b border-divider px-2">
         {tabs.map(([k, label]) => (
           <button

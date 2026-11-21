@@ -106,7 +106,7 @@ test("吸底保存栏（界面扫描 I1）：420 宽保存后的提示放在保�
 test("吸底保存栏的 data-sticky-actions：吸底（sticky / fixed + bottom-*）的元素都标了，提示的量法认它（design-lint 规则 17 的另一半）", async () => {
   const { readFileSync } = await import("node:fs");
   const sonner = readFileSync(new URL("../src/components/ui/sonner.tsx", import.meta.url), "utf8");
-  assert.match(sonner, /const BARS = "\[data-composer-root\], \[data-sticky-actions\]"/);
+  assert.match(sonner, /const BARS = "\[data-composer-root\], \[data-sticky-actions\](?:, \[data-toast-avoid\])?"/);
   for (const p of ["src/features/settings/assistant/AssistantPage.tsx", "src/features/agents/editor/UnsavedBar.tsx", "src/features/cards/QuestionCard.tsx", "src/features/cards/CardView.tsx", "src/features/conversation/ApprovalCard.tsx"])
     assert.match(readFileSync(new URL("../" + p, import.meta.url), "utf8"), /data-sticky-actions/, p);
 });

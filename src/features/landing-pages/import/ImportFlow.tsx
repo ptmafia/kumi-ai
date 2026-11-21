@@ -315,21 +315,24 @@ export function ImportFlow({ id }: { id: string }) {
           </AlertDescription>
         </Alert>
         <div className="flex flex-wrap gap-2">
-          <Button
-            onClick={() => {
-              setBusy(true);
-              void retryImport(id)
-                .then((v) => (setView(v), (startedAt.current = Date.now())))
-                .catch((e: Error) => toast.error(e.message))
-                .finally(() => setBusy(false));
-            }}
-            disabled={busy}
-            data-lp-import-retry
-          >
-            <RotateCcw />
-            {t("重试")}
-          </Button>
-          <Button variant="secondary" onClick={() => void drop()} disabled={busy}>
+          {/* 换个时间再试也不会好的失败（内网地址、不安全的包、不是网页）：只给「换一个来源」，不给重试 */}
+          {retryable(view) && (
+            <Button
+              onClick={() => {
+                setBusy(true);
+                void retryImport(id)
+                  .then((v) => (setView(v), (startedAt.current = Date.now())))
+                  .catch((e: Error) => toast.error(e.message))
+                  .finally(() => setBusy(false));
+              }}
+              disabled={busy}
+              data-lp-import-retry
+            >
+              <RotateCcw />
+              {t("重试")}
+            </Button>
+          )}
+          <Button variant={retryable(view) ? "secondary" : "primary"} onClick={() => void drop()} disabled={busy} data-lp-import-other>
             {t("换一个来源")}
           </Button>
         </div>
@@ -338,6 +341,9 @@ export function ImportFlow({ id }: { id: string }) {
   if (view.status === "ready" && view.result) return <ImportReview view={view} onCancel={() => void drop()} />;
   return <Skeleton className="h-40 w-full rounded-lg" />;
 }
+
+const FINAL_ERRORS = new Set(["fetch_refused", "zip_path", "not_html", "no_html_entry", "zip_unsupported", "zip_too_large", "too_large"]);
+const retryable = (v: ImportView) => !v.error || !FINAL_ERRORS.has(v.error.code);
 
 const progressPct = (v: ImportView) => {
   const base = { fetch: 8, unpack: 8, assets: 15, convert: 88 } as const;
@@ -401,7 +407,7 @@ function ImportReview({ view, onCancel }: { view: ImportView; onCancel: () => vo
           <SourceLine v={view} />
           {r.entry && <p className="m-0 text-caption text-ink-3">{t("入口文件：{entry} · 包里 {n} 个文件", { entry: r.entry, n: r.files ?? 0 })}</p>}
           <p className="m-0 text-caption text-ink-2" data-lp-import-summary>
-            {t("识别出 {sections} 个区块，图片 {images} 张已存进图片资产", { sections: r.sections, images: r.images.stored })}
+            {t("识别出 {sections} 个区块；图片 {images} 张，转换后存进图片资产", { sections: r.sections, images: r.images.stored })}
             {r.fonts.families.length ? t("；字体：{list}", { list: r.fonts.families.slice(0, 4).join("、") }) : ""}
           </p>
         </section>

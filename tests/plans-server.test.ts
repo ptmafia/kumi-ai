@@ -605,7 +605,13 @@ test("plan basics, list stage and permissions", async () => {
   assert.ok(list.find((x: any) => x.id === p.id).ownerName, "列表带所有者名字");
   // 新建页的跨类型搜索：没有本体时返回空（不报错），空搜索词也是空
   assert.deepEqual((await app.request("/plans/sources?q=")).body.objects, []);
-  assert.ok(Array.isArray((await app.request("/plans/sources?q=CICA")).body.objects));
+  // 发布过的本体里的对象（背景记录）按名字搜得到；一个字不搜；别人看不到的本体搜不到
+  const { insertObject } = await import("../server/ontology/objects.ts");
+  const irt = await loadInstanceRuntime(ws);
+  const rec = await insertObject({ ...owner, trusted: false }, irt, "strategy", { principle: "新品首发只投老客", area: "budget", source: "对话录入" });
+  const found = (await app.request(`/plans/sources?q=${encodeURIComponent("新品首发只投老客")}`)).body.objects;
+  assert.ok(found.some((o: any) => o.oid === String(rec.object._oid) && o.type === "strategy" && o.mode === "stored"), JSON.stringify(found));
+  assert.deepEqual((await app.request(`/plans/sources?q=${encodeURIComponent("新")}`)).body.objects, [], "一个字不搜");
   // 企划默认私有：别人看不到
   const other = await app.addMember("editor");
   assert.equal((await app.request(`/plans/${p.id}`, "GET", undefined, other)).status, 404);
@@ -621,6 +627,10 @@ test("plan basics, list stage and permissions", async () => {
   const back = await app.request(`/plans/${p.id}/revisions/${revs[0].rev}/restore`, "POST", { baseRev: d.draftRev });
   assert.equal(back.status, 200, back.text);
   assert.equal(back.body.draft.messaging.personas.length, 0);
+  // 回到某一笔之前写出的修订记下 restoredFrom（撤回 / 重做链），普通改动是 null
+  const revs2 = (await app.request(`/plans/${p.id}/revisions`)).body.revisions;
+  assert.equal(revs2[0].restoredFrom, revs[0].rev);
+  assert.equal(revs2[1].restoredFrom, null);
   // 方法预设按语言
   const en = await app.request("/plans/methodologies", "GET", undefined, { headers: { "x-locale": "en" } });
   assert.equal(en.body.presets.length, 16);
@@ -747,6 +757,27 @@ test("collaborator without access to a referenced asset: not outdated, can adopt
   const a = await app.request(`/plans/${p.id}/candidates/outline/adopt`, "POST", { hash: e.json.candidate.hash }, colleague);
   assert.equal(a.status, 200, a.text);
   assert.deepEqual(a.body.draft.outline.sections.map((s: any) => s.name), ["首屏", "痛点", "价格", "收尾"]);
+});
+
+test("new plan keeps its attachments as assets in the intake; the session still claims the same uploads", async () => {
+  const { saveHomeUpload } = await import("../server/engine/uploads.ts");
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+  const img = await saveHomeUpload({ ...owner, trusted: false }, { name: "ad.png", mimeType: "image/png", bytes: png });
+  const doc = await saveHomeUpload({ ...owner, trusted: false }, { name: "旧构思.pdf", mimeType: "application/pdf", bytes: Buffer.from("%PDF-1.4 plan notes") });
+  const r = await app.request("/plans", "POST", { initial: { intake: { start: "ad", notes: "看广告" } }, uploads: [img.id, doc.id] });
+  assert.equal(r.status, 201, r.text);
+  const att = r.body.draft.intake.attachments;
+  assert.deepEqual(att.map((a: any) => a.name), ["ad.png", "旧构思.pdf"]);
+  assert.equal(r.body.draftRev, 1, "新建时补附件不多出一版");
+  for (const a of att) {
+    const asset = await app.request(`/assets/${a.assetId}`);
+    assert.equal(asset.status, 200, asset.text);
+  }
+  // 会话照旧认领同一批上传（随第一句发给模型）
+  const s = await app.request("/sessions", "POST", { build: { kind: "plan", target: { id: r.body.id } }, attachments: [img.id, doc.id] });
+  assert.equal(s.status, 201, s.text);
+  // 不存在的上传：整笔拒收
+  assert.equal((await app.request("/plans", "POST", { uploads: ["up_00000000000000000000"] })).status, 404);
 });
 
 test("lp-type skill exclusive mount", async () => {

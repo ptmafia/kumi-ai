@@ -88,7 +88,7 @@ export function checkedWireframeSections<T extends { name: string; html: string 
 
 // ── 建 ─────────────────────────────────────────────────────────────────
 
-export type CreatePlanInput = { name?: string; initial?: unknown; copyFrom?: string; parentId?: string | null };
+export type CreatePlanInput = { name?: string; initial?: unknown; copyFrom?: string; parentId?: string | null; /** 新建页上传的附件（首页附件 up_…）：存成这个人的图片 / 文件资产，写进 intake.attachments */ uploads?: string[] };
 
 /**
  * 新建：空白、带初始输入（intake；AI 的 module_create 只能带输入，三幕的内容走候选），或复制一份已有企划（整份内容，不带交接记录）。
@@ -115,8 +115,40 @@ export async function createPlan(ctx: Context, input: CreatePlanInput, ui: Local
     await repo(Plans).insert({ id: a.id, workspaceId: ctx.workspaceId, draftSha: ref.sha, draftSize: ref.size, draftRev: 1, stage: stageOf(draft), updatedAt: now() });
     return { id: a.id, rev: 1 };
   });
+  if (input.uploads?.length && !input.copyFrom) {
+    // 附件持久化进企划输入（之后的会话、一次性能力都能按资产读到），不只随第一句发给模型；会话照旧认领同一批上传
+    const attachments = await storeUploads(ctx, r.id, input.uploads);
+    if (attachments.length) {
+      const next: PlanDraft = { ...draft, intake: normalizeIntake({ ...draft.intake, attachments: [...draft.intake.attachments, ...attachments] }, draft.intake.language) };
+      const t2 = draftText(next);
+      const ref2 = await putBlob(ctx.workspaceId, t2);
+      // 新建的同一个请求里补上附件（还是第 1 版，没有别人见过这份企划）
+      await repo(Plans).update({ id: r.id, workspaceId: ctx.workspaceId }, { draftSha: ref2.sha, draftSize: ref2.size });
+    }
+  }
   if (text.includes("/api/files/")) await syncImages(ctx, r.id, text);
   return r;
+}
+
+/** 首页附件 → 这个人的资产：PNG / JPEG / GIF / WebP / AVIF 存成图片资产（引用记在这份企划上），其余存成文件资产 */
+async function storeUploads(ctx: Context, planId: string, ids: string[]): Promise<{ assetId: string; name: string }[]> {
+  const { readHomeUpload } = await import("../engine/uploads.ts");
+  const { storeImage } = await import("../images/service.ts");
+  const { storeAssetBytes } = await import("../engine/assets.ts");
+  const user = asUser(ctx);
+  const out: { assetId: string; name: string }[] = [];
+  for (const id of [...new Set(ids)].slice(0, 20)) {
+    const { meta, bytes } = await readHomeUpload(ctx, id);
+    if (["image/png", "image/jpeg", "image/jpg", "image/gif", "image/webp", "image/avif"].includes(meta.mimeType.toLowerCase())) {
+      const img = await storeImage(user, { bytes: new Uint8Array(bytes), origin: "upload", ownerAssetId: planId, name: meta.name });
+      out.push({ assetId: img.assetId, name: meta.name });
+      continue;
+    }
+    const sha = await storeAssetBytes(user, new Uint8Array(bytes));
+    const a = await createAsset(user, "file", meta.name, { format: "file", content: "", fileName: meta.name, mimeType: meta.mimeType, size: bytes.byteLength, sha, agentId: "", sessionId: "" } as never);
+    out.push({ assetId: a.id, name: meta.name });
+  }
+  return out;
 }
 
 async function syncImages(ctx: Context, id: string, text: string): Promise<void> {
@@ -182,15 +214,15 @@ export async function restoreRevision(ctx: Context, id: string, rev: number, bas
   if (!r) fail(404, "这一笔修订找不到了（只保留最近 50 笔）", undefined, { code: "revision_missing" });
   const draft = { ...parseDraft(await revisionSnapshot(r!)), handoffs: p.draft.handoffs };
   const newRev = await writeDraft(ctx, p.row.id, baseRev, draft);
-  await recordRevision(ctx, { assetId: p.row.id, rev: newRev, label: translate(ui, msg("回到「{label}」之前"), { label: r!.label }), source: "user", snapshot: p.text });
+  await recordRevision(ctx, { assetId: p.row.id, rev: newRev, label: translate(ui, msg("回到「{label}」之前"), { label: r!.label }), source: "user", snapshot: p.text, restoredFrom: rev });
   return { rev: newRev, draft };
 }
 
 /** 修订列表（新的在前；快照不在这里返回） */
-export async function listRevisions(ctx: Context, id: string): Promise<{ rev: number; label: string; source: string; createdAt: number }[]> {
+export async function listRevisions(ctx: Context, id: string): Promise<{ rev: number; label: string; source: string; createdAt: number; restoredFrom: number | null }[]> {
   const p = await loadPlan(ctx, id, "view");
-  const rows = await repo(ModuleRevisions).find({ where: { workspaceId: ctx.workspaceId, assetId: p.row.id }, select: { rev: true, label: true, source: true, createdAt: true }, order: { rev: "DESC" } });
-  return rows.map((r) => ({ rev: r.rev, label: r.label, source: r.source, createdAt: Number(r.createdAt) }));
+  const rows = await repo(ModuleRevisions).find({ where: { workspaceId: ctx.workspaceId, assetId: p.row.id }, select: { rev: true, label: true, source: true, createdAt: true, restoredFrom: true }, order: { rev: "DESC" } });
+  return rows.map((r) => ({ rev: r.rev, label: r.label, source: r.source, createdAt: Number(r.createdAt), restoredFrom: r.restoredFrom == null ? null : Number(r.restoredFrom) }));
 }
 
 // ── 候选 ───────────────────────────────────────────────────────────────
@@ -415,20 +447,61 @@ export async function listPlans(ctx: Context): Promise<PlanSummary[]> {
 export type SourceHit = { oid: string; type: string; typeTitle: string; title: string; mode: "live" | "stored"; detail?: Record<string, unknown> };
 
 /**
- * 新建企划的槽位里按名字跨类型找本体对象（与 kumi_resolve_entity 同一套匹配：标题、同义词、别名、标识，来自集成的实时查）。
- * 按类型浏览、背景记录、分群走本体已有的接口；这里只补「不知道在哪个类型里」的搜索。本体还没有或查不到时返回空，不报错。
+ * 新建企划的槽位里按名字跨类型找本体对象（与 kumi_resolve_entity 同一套匹配：标题、同义词、别名、标识、分群）。
+ * 运行时与对外工具同一种装法（server/mcp-server/ontology.ts loadCatalog）：调用人看得到的已发布本体。
+ * 只在团队维护的类型（含背景记录）里找：来自集成的实时类型要整页拉取，打一个字就拉一遍太重，它们在选择器里按类型浏览时再查。
+ * 请求断开（换了搜索词）时 signal 中止。本体还没有或查不到时返回空，不报错。
  */
-export async function searchSources(ctx: Context, q: string): Promise<SourceHit[]> {
+export async function searchSources(ctx: Context, q: string, signal?: AbortSignal): Promise<SourceHit[]> {
   const text = q.trim().slice(0, 200);
-  if (!text) return [];
+  if (Array.from(text).length < 2) return [];
   try {
-    const { loadInstanceRuntime } = await import("../ontology/catalog.ts");
+    const { loadCatalog } = await import("../mcp-server/ontology.ts");
     const { resolveEntity } = await import("../ontology/resolve.ts");
-    const rt = await loadInstanceRuntime(ctx.workspaceId);
-    const r = await resolveEntity(asUser(ctx), rt as never, { text, limit: 20 });
+    const cat = await loadCatalog(ctx);
+    if (!cat.rt || signal?.aborted) return [];
+    const rt = { ...cat.rt, types: new Map([...cat.rt.types].filter(([, t]) => t.origin === "native")) };
+    if (!rt.types.size) return [];
+    const r = await resolveEntity(asUser(ctx), rt, { text, limit: 20, ...(signal ? { signal } : {}) });
     return r.candidates.map((c) => ({ oid: c._oid, type: c.type, typeTitle: c.typeTitle, title: c.title, mode: c.mode, ...(c.detail ? { detail: c.detail } : {}) }));
   } catch (e) {
-    log.warn("[plans] 搜素材失败", { err: e instanceof Error ? e.message : String(e) });
+    if (!signal?.aborted) log.warn("[plans] 搜素材失败", { err: e instanceof Error ? e.message : String(e) });
+    return [];
+  }
+}
+
+/**
+ * 选择器没写搜索词时列的「最近的背景记录」：调用人看得到的已发布本体里全部背景类型（不限前几类，40+ 类型也覆盖），
+ * 按最近修改排在前，最多 limit 条。只读团队维护的行（背景都是 native），不碰实时来源。
+ */
+export async function recentContext(ctx: Context, limit = 30): Promise<SourceHit[]> {
+  try {
+    const { loadCatalog } = await import("../mcp-server/ontology.ts");
+    const cat = await loadCatalog(ctx);
+    if (!cat.rt) return [];
+    const types = new Map([...cat.rt.types.values()].filter((t) => t.origin === "native" && t.context && t.kind === "entity").map((t) => [t.name, t]));
+    if (!types.size) return [];
+    const { OntoObjects } = await import("../db/entities.ts");
+    const { IsNull } = await import("typeorm");
+    const rows = await repo(OntoObjects).find({
+      where: { workspaceId: ctx.workspaceId, type: In([...types.keys()]), deletedAt: IsNull() },
+      select: { id: true, type: true, value: true, updatedAt: true },
+      order: { updatedAt: "DESC" },
+      take: Math.min(60, limit),
+    });
+    return rows.map((r) => {
+      const t = types.get(r.type)!;
+      let title = r.id;
+      try {
+        const v = JSON.parse(r.value) as Record<string, unknown>;
+        if (v[t.titleProperty] != null && v[t.titleProperty] !== "") title = String(v[t.titleProperty]);
+      } catch {
+        /* 坏的行用编号 */
+      }
+      return { oid: r.id, type: r.type, typeTitle: t.title, title: title.slice(0, 200), mode: "stored" as const };
+    });
+  } catch (e) {
+    log.warn("[plans] 取最近的背景记录失败", { err: e instanceof Error ? e.message : String(e) });
     return [];
   }
 }

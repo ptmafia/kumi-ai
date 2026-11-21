@@ -23,7 +23,7 @@ export async function handlePlansApi(req: IncomingMessage, res: ServerResponse, 
   const url = new URL(req.url || "/", "http://localhost");
   if (parts.length === 1 && method === "GET") return send(res, { plans: await S.listPlans(ctx) }), true;
   if (parts.length === 1 && method === "POST") {
-    const b = parse(z.object({ name: z.string().max(200).optional(), initial: z.unknown().optional(), copyFrom: z.string().max(80).optional(), parentId: z.string().max(80).nullable().optional() }).strict(), (await json(req, 256 * 1024)) ?? {});
+    const b = parse(z.object({ name: z.string().max(200).optional(), initial: z.unknown().optional(), copyFrom: z.string().max(80).optional(), parentId: z.string().max(80).nullable().optional(), uploads: z.array(z.string().regex(/^up_[a-f0-9]{20}$/)).max(8).optional() }).strict(), (await json(req, 256 * 1024)) ?? {});
     const r = await S.createPlan(ctx, b, ui);
     return send(res, await S.getPlan(ctx, r.id), 201), true;
   }
@@ -31,7 +31,14 @@ export async function handlePlansApi(req: IncomingMessage, res: ServerResponse, 
   if (parts.length === 2 && parts[1] === "methodologies" && method === "GET")
     return send(res, { presets: METHODOLOGY_PRESETS.map((m) => ({ id: `preset:${m.slug}`, slug: m.slug, name: translate(ui, m.name) })) }), true;
   // 新建时按名字跨类型找本体对象（槽位选择器的搜索）
-  if (parts.length === 2 && parts[1] === "sources" && method === "GET") return send(res, { objects: await S.searchSources(ctx, url.searchParams.get("q") ?? "") }), true;
+  if (parts.length === 2 && parts[1] === "sources" && method === "GET") {
+    // 换了搜索词（前端取消旧请求）就不再查
+    const ac = new AbortController();
+    res.on("close", () => !res.writableEnded && ac.abort());
+    const objects = url.searchParams.get("recent") === "1" ? await S.recentContext(ctx) : await S.searchSources(ctx, url.searchParams.get("q") ?? "", ac.signal);
+    if (!ac.signal.aborted) send(res, { objects });
+    return true;
+  }
   if (!parts[1]) return false;
   const id = decodeURIComponent(parts[1]);
   const sub = parts[2];

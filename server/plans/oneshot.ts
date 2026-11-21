@@ -188,7 +188,15 @@ export async function planAiState(ctx: Context, planId: string, taskId: string, 
  */
 export async function listPlanAi(ctx: Context, planId: string, ui: Locale): Promise<{ task: PlanAiTask; input: Record<string, unknown> }[]> {
   const p = await loadPlan(ctx, planId, "view");
-  const rows = await repo(ScheduledJobs).find({ where: { workspaceId: ctx.workspaceId, kind: PLAN_AI_JOB }, select: { id: true, payload: true } });
+  // 在库里按发起人与企划筛（载荷是 JSON.stringify 的 Payload，两个字段的写法固定），不把整个工作空间的任务拉回来
+  const like = (k: string, v: string) => `%${JSON.stringify({ [k]: v }).slice(1, -1).replace(/[%_\\]/g, "\\$&")}%`;
+  const rows = await repo(ScheduledJobs)
+    .createQueryBuilder("j")
+    .select(["j.id", "j.payload"])
+    .where(`j."workspaceId" = :ws AND j.kind = :kind`, { ws: ctx.workspaceId, kind: PLAN_AI_JOB })
+    .andWhere(`j.payload LIKE :u ESCAPE '\\'`, { u: like("userId", ctx.userId) })
+    .andWhere(`j.payload LIKE :p ESCAPE '\\'`, { p: like("planId", p.row.id) })
+    .getMany();
   const out: { task: PlanAiTask; input: Record<string, unknown> }[] = [];
   for (const r of rows) {
     const x = parsePayload(r.payload);

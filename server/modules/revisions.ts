@@ -14,7 +14,7 @@ export const REVISIONS_KEPT = 50;
 /** 撤回那一笔的标签前缀（「撤回：加一题」）：撤回过的不再撤回 */
 export const UNDO_LABEL_PREFIX = "撤回：";
 
-export type RevisionInput = { assetId: string; rev: number; label: string; source: "user" | "ai"; snapshot: string; sessionId?: string | null };
+export type RevisionInput = { assetId: string; rev: number; label: string; source: "user" | "ai"; snapshot: string; sessionId?: string | null; /** 回到第 N 笔之前写出的这一笔（撤回 / 重做） */ restoredFrom?: number | null };
 
 export async function recordRevision(ctx: Context, r: RevisionInput): Promise<void> {
   // 快照（整份草稿）存对象存储，表里只留 sha 与大小
@@ -29,6 +29,7 @@ export async function recordRevision(ctx: Context, r: RevisionInput): Promise<vo
     snapshotSize: snap.size,
     sessionId: r.sessionId ?? null,
     createdAt: now(),
+    ...(r.restoredFrom ? { restoredFrom: r.restoredFrom } : {}),
   });
   // 只留最近 REVISIONS_KEPT 条：第 50 新那条之前的删掉
   const keep = await repo(ModuleRevisions).find({ where: { workspaceId: ctx.workspaceId, assetId: r.assetId }, select: { rev: true }, order: { rev: "DESC" }, skip: REVISIONS_KEPT - 1, take: 1 });

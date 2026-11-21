@@ -2606,7 +2606,10 @@ export async function compileTools(
     tc.approvalPolicy.set("test_integration", async (args) => {
       try {
         const a = (args ?? {}) as { id?: unknown; action?: unknown };
-        const r = await findIntegration(asUser(tc), String(a.id ?? ""));
+        // 当成来源的 MCP 连接 / Ptengine 档案：动作按它自己的定义判（档案的三个动作都是读）
+        const { mcpSourceById } = await import("../ontology/mcp-source.ts");
+        const src = await mcpSourceById(asUser(tc), String(a.id ?? "")).catch(() => null);
+        const r = src ?? (await findIntegration(asUser(tc), String(a.id ?? "")));
         const action = r.data.actions?.find((x) => x.name === a.action);
         return action ? (action.approval ?? action.effect === "write") : true;
       } catch {
@@ -2626,6 +2629,22 @@ export async function compileTools(
         await check(toolContext, context);
         await creatorOn(toolContext);
         const ctx = asUser(toolContext);
+        // 当成来源的 MCP 连接 / 导入的 Ptengine 档案（apply_platform_pack、list_sources 给的 integration.id）：不是集成资源，按来源同一条路试调（都是读动作）
+        const { mcpSourceById, sourceCaller } = await import("../ontology/mcp-source.ts");
+        const src = await mcpSourceById(ctx, params.id).catch(() => null);
+        if (src) {
+          if (!src.data.actions?.some((a) => a.name === params.action))
+            fail(404, "系统集成「{name}」没有动作「{action}」，现有动作：{list}", { name: src.name, action: params.action, list: src.data.actions.map((a) => a.name).join(", ") || "—" });
+          const caller = sourceCaller(ctx, src);
+          try {
+            const out = await caller.call(params.action, params.input && typeof params.input === "object" ? (params.input as Record<string, unknown>) : {}, { signal: context.abortSignal });
+            const text = typeof out.data === "string" ? out.data : JSON.stringify(out.data ?? null, null, 2);
+            const cut = out.truncated || text.length > INTEGRATION_SAMPLE_CHARS;
+            return textResult({ tested: true, integration: { id: src.id, name: src.name, slug: src.data.slug }, action: params.action, ok: out.ok, status: out.status, truncated: cut, sample: cut ? text.slice(0, INTEGRATION_SAMPLE_CHARS) : out.data });
+          } finally {
+            await caller.close();
+          }
+        }
         const r = await findIntegration(ctx, params.id);
         if (!r.data.actions?.some((a) => a.name === params.action))
           fail(404, "系统集成「{name}」没有动作「{action}」，现有动作：{list}", { name: r.name, action: params.action, list: r.data.actions.map((a) => a.name).join(", ") || "—" });

@@ -501,6 +501,30 @@ test("Agent 只读工具 ptengine_query：按档案读得到（profile_id 自动
   assert.equal(await repo(Notifications).countBy({ workspaceId: ws, kind: "ptengine_reconnect", readAt: IsNull() }), 0);
 });
 
+test("test_integration 认导入的档案（apply_platform_pack / list_sources 给的 integration.id）：读动作不出确认卡、经代理试调拿到样本", async () => {
+  const { compileTools, toolNeedsApproval } = await import("../server/engine/tools");
+  const { BACKGROUND_CONTEXT } = await import("../server/engine/agent-types.ts");
+  const { defaultAgent } = await import("../shared/types");
+  const { insertRow } = await import("./helpers/db.ts");
+  const profile = (await repo(PtengineProfiles).findOneByOrFail({ workspaceId: ws, sid: "site0001" })).id;
+  const a = await app.request("/resources", "POST", { kind: "agent", name: "建本体", data: { ...defaultAgent, prompt: "p", memoryEnabled: false, artifactEnabled: false, integrationCreator: true } });
+  assert.equal(a.status, 201, a.text);
+  await insertRow("sessions", { id: "sess_pt_ti", workspaceId: ws, agentId: a.body.id, name: "s", createdAt: Date.now(), updatedAt: Date.now() });
+  const tc = { ctx: { ...ctx, trusted: true }, agentId: a.body.id, runId: "", sessionId: "sess_pt_ti", skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [a.body.id], mcpServers: [] } as never;
+  const tool = (await compileTools(tc)).find((t) => t.name === "test_integration")!;
+  assert.ok(tool, "有 test_integration");
+  const input = { queryType: "traffic_insight", profileId: "site0001", params: { dimension: "date", timeRange: { key: "custom", startTime: "2026-11-01", endTime: "2026-11-01" } } };
+  assert.equal(await toolNeedsApproval(tc, "test_integration", { id: profile, action: "Run-Query", input }), false, "档案的动作都是读");
+  backend.calls.length = 0;
+  const r = await (tool as any).execute("tc-1", { id: profile, action: "Run-Query", input }, () => {}, tc, { invocationId: "i", operationId: "o", turnId: "t", getMemo: async () => undefined, setMemo: async () => {} }, BACKGROUND_CONTEXT);
+  const out = JSON.parse(r.content[0].text);
+  assert.equal(out.tested, true);
+  assert.equal(out.ok, true, JSON.stringify(out));
+  assert.equal(out.integration.id, profile);
+  assert.equal(lastCall("/api/v1/data-query").body.profile_id, "site0001", "经代理取数");
+  await assert.rejects(() => (tool as any).execute("tc-2", { id: profile, action: "Delete-Profile", input: {} }, () => {}, tc, { invocationId: "i", operationId: "o", turnId: "t", getMemo: async () => undefined, setMemo: async () => {} }, BACKGROUND_CONTEXT), (e: { status?: number }) => e.status === 404);
+});
+
 test("数据包 v1 存下的 Ptengine 来源读出时改写成 timeRange 对象（已建好的本体不用重套）", async () => {
   const { upgradeDef } = await import("../shared/ontology/upgrade.ts");
   const legacy = {

@@ -342,10 +342,12 @@ async function scenarioImpact(ctx: Context, published: OntologyDef | null, next:
   return out.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** 走 MCP 的平台（Ptengine）：地址对得上的 MCP 连接按平台标识登记，动作 = 发现到的工具名（mcp-source.ts） */
+/** 走 MCP 的平台（Ptengine）：地址对得上的 MCP 连接按平台标识登记，动作 = 发现到的工具名（mcp-source.ts）；导入了 Ptengine 档案时 ptengine 直接算有 */
 async function mcpSourcesBySlug(workspaceId: string): Promise<Map<string, Set<string>>> {
   const out = new Map<string, Set<string>>();
   const rows = await repo(Assets).find({ where: { workspaceId, kind: "mcp", deletedAt: IsNull() }, select: { id: true, locatorId: true } });
+  // 导入的 Ptengine 档案（server/integrations/ptengine/source.ts）：在内存里当成 Ptengine 集成，三个读动作固定
+  if (await repo(Assets).exists({ where: { workspaceId, kind: "ptengine_profile", deletedAt: IsNull() } })) out.set(STANDARD_PLATFORMS.ptengine.slug, new Set(["Run-Query", "List-Profiles", "List-Catalog"]));
   for (const r of rows) {
     if (!r.locatorId) continue;
     // 工具清单在对象存储里（config.toolsSha），按 sha 取回

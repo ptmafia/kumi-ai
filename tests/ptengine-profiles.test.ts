@@ -353,6 +353,10 @@ test("profile in use cannot be trashed：本体用它当 Ptengine 站点时 409 
   const { templatesOverview, applyTemplate } = await import("../server/ontology/templates/apply.ts");
   await templatesOverview(ctx, "zh");
   await applyTemplate(ctx, "b2b", { timezone: "Asia/Tokyo", currency: "JPY", settings: { ptengine_profile_id: "site0001" } }, "zh");
+  // 只有导入的档案、没有 Ptengine 的 MCP 连接：发布检查认得档案（不报「系统集成 ptengine 不存在」）
+  const { publishCheck } = await import("../server/ontology/publish.ts");
+  const check = await publishCheck(ctx, "core");
+  assert.ok(!check.problems.some((p: { code: string }) => p.code === "integration_missing" || p.code === "integration_action"), JSON.stringify(check.problems.slice(0, 3)));
   const r = await app.request(`/assets/${ukId}`, "DELETE");
   assert.equal(r.status, 409, r.text);
   assert.equal(r.body.code, "profile_in_use");

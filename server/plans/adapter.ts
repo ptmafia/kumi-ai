@@ -140,6 +140,11 @@ export const planAdapter: ModuleAdapter<PlanChange> = {
           : applyWireframeObjects(base as PlanDraft["wireframe"], objects, outlineNames);
     if (r.errors.length) fail(400, "这笔改动有不合法的对象，没有生效：{errors}", { errors: r.errors.slice(0, 8).join(" ") }, { code: "invalid_objects", details: { errors: r.errors.slice(0, 20) } });
     let next = r.next;
+    // 受众分析的冷 / 热流量构成只在素材里有实测数据时才留（§10.3：有数据才显示；素材里没有数据时比例只能是编的）
+    if (act === "outline" && !pc.hasData) {
+      const o = next as PlanDraft["outline"];
+      next = { ...o, audience: o.audience.map(({ traffic: _t, ...a }) => a) };
+    }
     if (act === "wireframe") {
       const w = next as PlanDraft["wireframe"];
       const touched = new Set(r.touched.filter((t) => t.startsWith("wf:")).map((t) => t.slice(3)));

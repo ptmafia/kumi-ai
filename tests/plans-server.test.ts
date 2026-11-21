@@ -147,7 +147,7 @@ test("placeholder text counts as missing", () => {
 });
 
 test("outline insert replace delete", () => {
-  const base = applyOutlineObjects({ storyline: "", sections: [] }, [{ type: "storyline", summary: "假设" }, section("首屏", "first-view"), section("痛点", "empathy"), section("证明", "authority")]).next;
+  const base = applyOutlineObjects({ storyline: "", audience: [], sections: [] }, [{ type: "storyline", summary: "假设" }, section("首屏", "first-view"), section("痛点", "empathy"), section("证明", "authority")]).next;
   const r = applyOutlineObjects(base, [
     { ...section("新痛点", "empathy"), type: "replace-section", originalName: "痛点" },
     { ...section("价格", "offer"), type: "insert-section", index: 3 },
@@ -355,6 +355,58 @@ test("wireframe section validated by core", async () => {
   assert.match(html, /<meta name="lpx-format" content="4">/);
   assert.match(html, /--color-ink:/);
   assert.match(html, /<html lang="zh-CN">/);
+});
+
+test("outline audience object: traffic only with measured data; compiled wireframe render; team method title", async () => {
+  // 素材里没有实测数据：冷 / 热比例丢掉
+  const p = await newPlan();
+  await adoptVia(p.id, "messaging", fullMessaging());
+  const aud = { type: "audience", items: [{ name: "冷流量新客", analysis: [{ bullet: "从哪来", details: "信息流" }], traffic: { cold: 70, warm: 30, source: "编的" } }] };
+  const r = await planRun(p.id);
+  const e = await r.call("module_edit", { id: p.id, baseRev: (await getPlan(p.id)).draftRev, label: "构成", change: { act: "outline", objects: [{ type: "storyline", summary: "假设" }, aud, section("首屏", "first-view"), section("痛点", "empathy"), section("收尾", "cta")] } });
+  assert.equal(e.isError, false, e.text);
+  const cand = (await app.request(`/plans/${p.id}/candidates/outline`)).body;
+  assert.equal(cand.content.audience[0].name, "冷流量新客");
+  assert.equal(cand.content.audience[0].traffic, undefined);
+  assert.ok(cand.items.some((i: any) => i.id === "audience" && i.op === "add"));
+  // 逐项：拒绝受众分析，其余采用
+  const a = await app.request(`/plans/${p.id}/candidates/outline/adopt`, "POST", { hash: cand.hash, items: cand.items.map((i: any) => i.id).filter((x: string) => x !== "audience") });
+  assert.equal(a.status, 200, a.text);
+  assert.deepEqual(a.body.draft.outline.audience, []);
+  assert.equal(a.body.draft.outline.sections.length, 3);
+  // reset 不清受众分析（人改过的是下一轮的基线）
+  const { applyOutlineObjects: ap } = await import("../shared/plans/ops.ts");
+  const kept = ap({ storyline: "x", audience: [{ name: "A", analysis: [] }], sections: [] }, [{ type: "reset" }]).next;
+  assert.deepEqual(kept.audience.map((g) => g.name), ["A"]);
+  // 素材里有实测数据：比例留下（合计 100）
+  const q = await newPlan({ notes: "上月 CVR 3.2%，n=1200 的问卷：72% 是冷流量" });
+  await adoptVia(q.id, "messaging", [...fullMessaging(), card("data", ["d1"])]);
+  const r2 = await planRun(q.id);
+  const e2 = await r2.call("module_edit", { id: q.id, baseRev: (await getPlan(q.id)).draftRev, label: "构成", change: { act: "outline", objects: [{ ...aud, items: [{ ...aud.items[0], traffic: { cold: 72, warm: 28, source: "问卷 n=1200" } }] }, section("首屏", "first-view"), section("痛点", "empathy"), section("收尾", "cta")] } });
+  assert.equal(e2.isError, false, e2.text);
+  const c2 = (await app.request(`/plans/${q.id}/candidates/outline`)).body;
+  assert.deepEqual(c2.content.audience[0].traffic, { cold: 72, warm: 28, source: "问卷 n=1200" });
+  // 线框编译：导出用的单文件（Tailwind 已编译、没有 text/tailwindcss）+ 画布样式（含提案里的块）+ 画布附加样式
+  await app.request(`/plans/${q.id}/candidates/outline/adopt`, "POST", { hash: c2.hash });
+  await adoptVia(q.id, "wireframe", ["首屏", "痛点", "收尾"].map((x) => ({ type: "wf-section", name: x, html: wfHtml(x) })));
+  const r3 = await planRun(q.id);
+  const extraHtml = `<section data-pt-type="section" class="py-24"><h2 class="text-ink-soft">痛点</h2></section>`;
+  const e3 = await r3.call("module_edit", { id: q.id, baseRev: (await getPlan(q.id)).draftRev, label: "线框", change: { act: "wireframe", objects: [{ type: "replace-wf-section", name: "痛点", html: extraHtml }] } });
+  assert.equal(e3.isError, false, e3.text);
+  const comp = (await app.request(`/plans/${q.id}/wireframe-html?compiled=1`)).body;
+  assert.doesNotMatch(comp.html, /text\/tailwindcss/);
+  assert.match(comp.html, /<style>/);
+  assert.match(comp.html, /首屏/);
+  assert.doesNotMatch(comp.html, /py-24/, "导出的是定稿，不含提案");
+  assert.match(comp.css, /\.py-10/);
+  assert.match(comp.css, /\.py-24/, "画布样式也覆盖提案里的块");
+  assert.match(comp.canvasCss, /data-pt-placeholder/);
+  assert.match(comp.bodyClass, /font-sans/);
+  // 团队的方法读不到时标 missing
+  const put = await app.request(`/plans/${q.id}/draft`, "PUT", { baseRev: (await getPlan(q.id)).draftRev, intake: { ...(await getPlan(q.id)).draft.intake, methodology: "object:not_there" } });
+  assert.equal(put.status, 200, put.text);
+  assert.deepEqual((await getPlan(q.id)).teamMethod, { title: "", missing: true });
+  assert.equal((await getPlan(p.id)).teamMethod, null);
 });
 
 test("outdated digest includes referenced object content and brief", async () => {

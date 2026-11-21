@@ -4,8 +4,9 @@
  *
  *   messaging：persona（按名字整份替换，超过 3 个的新画像丢弃）/ overview（按 facet 整卡替换）/ axes / zeitgeist /
  *              copies（action append 追加一批、replace 换掉文案池只留避免的）/ reset（清掉画像、卡片、诉求轴、时代气氛；文案池保留）
- *   outline：  storyline / section（同名替换、新名追加）/ replace-section（按 originalName）/ insert-section（index 从 0 起）/
- *              delete-section（index）/ reset（清掉区块与诉求假设）；编辑按顺序生效，后一个的 index 指前面改完之后的结构
+ *   outline：  storyline / audience（受众分析整组替换）/ section（同名替换、新名追加）/ replace-section（按 originalName）/ insert-section（index 从 0 起）/
+ *              delete-section（index）/ reset（清掉区块与诉求假设；受众分析保留——人改过的是下一轮的基线，AI 要换就再交 audience）；
+ *              编辑按顺序生效，后一个的 index 指前面改完之后的结构
  *   wireframe：wf-section（同名替换、新名追加）/ replace-wf-section（必须已有）/ reset；结果按构成的顺序排
  * 任何一个对象不合法（类型不认识、目标找不到、index 越界、名字与构成对不上）整笔不生效：返回 errors，适配器 400。
  * 纯函数，前后端共用（界面的差异审阅用 diffItems / mergeItems 预览）。
@@ -14,6 +15,8 @@ import {
   COPIES_MAX,
   MAX_PERSONAS,
   MAX_SECTIONS,
+  MAX_AUDIENCE,
+  normalizeAudience,
   normalizeCopy,
   normalizeFacet,
   normalizePersona,
@@ -24,6 +27,7 @@ import {
   normalizeWireframe,
   COPY_USES,
   type CopyUse,
+  type AudienceGroup,
   type Messaging,
   type Outline,
   type OutlineSection,
@@ -133,6 +137,7 @@ export function applyOutlineObjects(base: Outline, objects: unknown[]): ApplyRes
   const o2 = clone(base);
   let sections = o2.sections;
   let storyline = o2.storyline;
+  let audience = o2.audience;
   const errors: string[] = [];
   const touched: string[] = [];
   const unique = (s: OutlineSection, except?: number) => !sections.some((x, i) => i !== except && x.name === s.name);
@@ -150,6 +155,13 @@ export function applyOutlineObjects(base: Outline, objects: unknown[]): ApplyRes
         if (!s) return void errors.push(`${at}: "storyline" needs "summary".`);
         storyline = s.slice(0, 3000);
         touched.push("storyline");
+        return;
+      }
+      case "audience": {
+        const items = (Array.isArray(o.items) ? o.items : []).map(normalizeAudience).filter((a: AudienceGroup | null): a is AudienceGroup => !!a);
+        if (!items.length) return void errors.push(`${at}: "audience" needs "items" [{ name, analysis: [{ bullet, details }] }] (1–${MAX_AUDIENCE} groups).`);
+        audience = items.slice(0, MAX_AUDIENCE);
+        touched.push("audience");
         return;
       }
       case "section": {
@@ -192,10 +204,10 @@ export function applyOutlineObjects(base: Outline, objects: unknown[]): ApplyRes
         return;
       }
       default:
-        errors.push(`${at}: unknown type ${JSON.stringify(o.type)} — outline objects are storyline / section / replace-section / insert-section / delete-section / reset.`);
+        errors.push(`${at}: unknown type ${JSON.stringify(o.type)} — outline objects are storyline / audience / section / replace-section / insert-section / delete-section / reset.`);
     }
   });
-  return { next: normalizeOutline({ ...o2, storyline, sections }), errors, touched };
+  return { next: normalizeOutline({ ...o2, storyline, audience, sections }), errors, touched };
 }
 
 // ── wireframe ─────────────────────────────────────────────────────────
@@ -264,6 +276,7 @@ export function diffItems(act: PlanAct, def: unknown, cand: unknown): CandidateI
     const c = cand as Outline;
     const items: CandidateItem[] = [];
     if (d.storyline !== c.storyline) items.push({ id: "storyline", op: d.storyline ? (c.storyline ? "replace" : "remove") : "add", unit: "storyline", key: "storyline", label: "storyline" });
+    if (!same(d.audience, c.audience)) items.push({ id: "audience", op: d.audience.length ? (c.audience.length ? "replace" : "remove") : "add", unit: "audience", key: "audience", label: "audience" });
     items.push(...keyedDiff("section", d.sections, c.sections, (s) => s.name, (s) => s.name));
     // 顺序：两边都有的区块，相对顺序变了
     const both = c.sections.map((s) => s.name).filter((n) => d.sections.some((x) => x.name === n));
@@ -315,6 +328,7 @@ export function mergeItems(act: PlanAct, def: unknown, cand: unknown, ids: strin
     let secs = d.sections;
     for (const it of chosen) {
       if (it.unit === "storyline") d.storyline = c.storyline;
+      else if (it.unit === "audience") d.audience = clone(c.audience);
       else if (it.unit === "section") {
         if (it.op === "remove") secs = secs.filter((s) => s.name !== it.key);
         else if (it.op === "replace") secs = secs.map((s) => (s.name === it.key ? clone(c.sections.find((x) => x.name === it.key)!) : s));

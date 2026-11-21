@@ -129,7 +129,14 @@ export type Messaging = { personas: Persona[]; overview: FacetCard[]; axes: Plan
 
 export type SectionCopy = { eyebrow?: string; headline: string; claim?: string; description: string; cta?: string; ctaNote?: string };
 export type OutlineSection = { name: string; purpose: SectionPurpose; bullets: PlanPoint[]; copy: SectionCopy };
-export type Outline = { storyline: string; preferences?: OutlinePreferences; sections: OutlineSection[]; /** 生成这一版构成时输入的摘要（过时判定，§5.4-2） */ inputDigest?: string };
+/**
+ * 受众分析（构成幕顶上的人群卡，照 Ptengine AudienceAnalysisCard）：AI 产出、人可以改；下一轮构成以改过的为准。
+ * traffic：这群人的冷 / 热流量构成（百分比）与出处——只在企划素材里有实测数据时才留（服务端在 AI 交的时候核对，没有数据就丢掉），界面有它才显示。
+ */
+export type AudienceTraffic = { cold: number; warm: number; source: string };
+export type AudienceGroup = { name: string; analysis: PlanPoint[]; traffic?: AudienceTraffic };
+export const MAX_AUDIENCE = 4;
+export type Outline = { storyline: string; preferences?: OutlinePreferences; audience: AudienceGroup[]; sections: OutlineSection[]; /** 生成这一版构成时输入的摘要（过时判定，§5.4-2） */ inputDigest?: string };
 
 export type WireframeSection = { name: string; html: string };
 export type Wireframe = { sections: WireframeSection[]; inputDigest?: string };
@@ -247,9 +254,28 @@ export function normalizeSection(raw: unknown): OutlineSection | null {
   if (!name) return null;
   return { name, purpose: oneOf(SECTION_PURPOSES, s.purpose) ?? "product", bullets: points(s.bullets, 8), copy: normalizeSectionCopy(s.copy) };
 }
+export function normalizeTraffic(raw: unknown): AudienceTraffic | undefined {
+  const t = obj(raw);
+  const cold = Number(t.cold);
+  const warm = Number(t.warm);
+  const source = str(t.source, LIM.title);
+  if (!Number.isFinite(cold) || !Number.isFinite(warm) || cold < 0 || warm < 0 || cold + warm <= 0 || !source) return undefined;
+  // 统一成合计 100 的整数百分比
+  const c = Math.round((cold / (cold + warm)) * 100);
+  return { cold: c, warm: 100 - c, source };
+}
+export function normalizeAudience(raw: unknown): AudienceGroup | null {
+  const a = obj(raw);
+  const name = str(a.name, LIM.name);
+  if (!name) return null;
+  const out: AudienceGroup = { name, analysis: points(a.analysis, 12) };
+  const traffic = normalizeTraffic(a.traffic);
+  if (traffic) out.traffic = traffic;
+  return out;
+}
 export function normalizeOutline(raw: unknown): Outline {
   const o = obj(raw);
-  const out: Outline = { storyline: str(o.storyline, LIM.story), sections: uniqueBy(arr(o.sections).map(normalizeSection).filter((s): s is OutlineSection => !!s), (s) => s.name).slice(0, MAX_SECTIONS) };
+  const out: Outline = { storyline: str(o.storyline, LIM.story), audience: uniqueBy(arr(o.audience).map(normalizeAudience).filter((a): a is AudienceGroup => !!a), (a) => a.name).slice(0, MAX_AUDIENCE), sections: uniqueBy(arr(o.sections).map(normalizeSection).filter((s): s is OutlineSection => !!s), (s) => s.name).slice(0, MAX_SECTIONS) };
   const prefs = normalizePreferences(o.preferences);
   if (prefs) out.preferences = prefs;
   const d = opt(o.inputDigest, 128);

@@ -421,6 +421,8 @@ export type PlanRecord = {
   skills: { lpType: string | null; taste: string };
   /** 读不到的引用（删了 / 没权限）：界面提示，AI 不编 */
   missingRefs: string[];
+  /** 团队自建的方法（methodology = object:<oid>）现在的名字；读不到时 missing（预设的名字界面按 /plans/methodologies 显示） */
+  teamMethod: { title: string; missing?: boolean } | null;
   permission: string;
   updatedAt: number;
 };
@@ -443,9 +445,21 @@ export async function planRecord(ctx: Context, p: LoadedPlan): Promise<PlanRecor
     outdated: outdatedOf(d, pc.digests),
     skills: { lpType: lpTypeSkillOf(d.intake.lpType), taste: tasteSkillOf(d.intake.language) },
     missingRefs: pc.resolved.filter((r) => r.missing).map((r) => r.ref.title),
+    teamMethod: await teamMethodOf(ctx, d),
     permission: p.asset.permission,
     updatedAt: Number(p.row.updatedAt),
   };
+}
+
+/** 团队的方法（背景记录）现在叫什么：取记录里的标题 / 名字类字段 */
+async function teamMethodOf(ctx: Context, d: PlanDraft): Promise<PlanRecord["teamMethod"]> {
+  const m = /^object:(.+)$/.exec(d.intake.methodology ?? "");
+  if (!m) return null;
+  const [r] = await resolveRefs(ctx, [{ kind: "object", id: m[1]!, title: "" }]);
+  if (!r || r.missing || !r.content || typeof r.content !== "object") return { title: "", missing: true };
+  const c = r.content as Record<string, unknown>;
+  const title = [c.title, c.name, c._title, ...Object.values(c)].find((v) => typeof v === "string" && v.trim());
+  return { title: String(title ?? "").slice(0, 120) };
 }
 
 export async function getPlan(ctx: Context, id: string): Promise<PlanRecord> {

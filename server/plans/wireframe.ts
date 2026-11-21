@@ -95,3 +95,34 @@ export function checkWireframeSection(raw: string): SectionCheck {
   for (const i of core.validate(probe).issues) if (i.severity === "error" && !IGNORED.has(i.rule) && !issues.some((x) => x.rule === i.rule)) issues.push({ rule: i.rule, ...(i.params ? { params: i.params as Record<string, unknown> } : {}) });
   return { html, issues };
 }
+
+/**
+ * 线框画布的附加样式（只在 Kumi 的画布里，不进导出）：占位图位画成灰底虚线框并写出图位提示词（线框本来就是占位），
+ * 可点的元素悬停时描一圈虚线。颜色取线框自己的中性 token 值（画布帧是沙箱文档，拿不到 Kumi 界面的变量）。
+ */
+/** 占位图位中间的图片图标（线框中性色，data: 地址——画布帧只放行 data: 图片） */
+const PLACEHOLDER_ICON = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="${NEUTRAL_TOKENS["muted-soft"]}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/></svg>`)}`;
+
+export const WF_CANVAS_CSS = [
+  `html,body{margin:0;background:${NEUTRAL_TOKENS["surface-soft"]}}`,
+  `body{overflow:hidden}`,
+  `img[data-pt-placeholder],img[data-kumi-empty],img:not([src]),img[src=""]{background:${NEUTRAL_TOKENS["line-soft"]} url("${PLACEHOLDER_ICON}") center/48px no-repeat;outline:1px dashed ${NEUTRAL_TOKENS["muted-soft"]};outline-offset:-1px;min-height:64px;object-fit:cover;color:transparent;font-size:0}`,
+  `[data-pt-type]:not([data-pt-type="section"]){cursor:pointer}`,
+  `[data-pt-type]:not([data-pt-type="section"]):hover{outline:1px dashed ${NEUTRAL_TOKENS.muted};outline-offset:2px}`,
+].join("\n");
+
+/**
+ * 编译线框（与落地页发布同一套 core：parse → normalize → exportDocument）：
+ *   document：草稿各块拼成的自包含单文件（Tailwind 已编译、主题块已去掉）——「导出 HTML」直接下载它；
+ *   css：草稿与提案各块合起来编译的样式——画布逐块渲染（沙箱帧里只放这一块 + 这份样式），逐块对照提案时也够用。
+ */
+export async function renderWireframe(sections: { html: string }[], extra: { html: string }[], o: { lang?: string; title?: string } = {}): Promise<{ document: string; css: string }> {
+  const build = async (list: { html: string }[]) => {
+    const doc = core.parse(wireframeDocument(list, o));
+    core.normalize(doc);
+    return core.exportDocument(doc);
+  };
+  const main = await build(sections);
+  const css = extra.length ? (await build([...sections, ...extra])).css : main.css;
+  return { document: main.document, css };
+}

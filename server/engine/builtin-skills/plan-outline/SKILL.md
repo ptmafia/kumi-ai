@@ -21,6 +21,7 @@ metadata:
 ## 对象协议
 
 - `{ "type": "storyline", "summary": "<一段 2–4 句>" }`：核心价值主张为什么能打动这位读者——写成关于读者的假设（他们是谁、试过什么、真正放弃或犹豫的原因、为什么用这个具体的差别开头比泛泛的主张更有效，对应哪个诉求轴和选择理由）；不写步骤、不点名竞品品牌。每次完整生成在第一个区块前交一次；改动影响页面开头说什么时再交。
+- `{ "type": "audience", "items": [{ "name": "<人群名>", "analysis": [{ "bullet": "<要点名>", "details": "<内容>" }], "traffic?": { "cold": <百分比>, "warm": <百分比>, "source": "<出处>" } }] }`：受众分析（1–4 组，整组替换），写这页要面对的几群人各自从哪来、知道多少、卡在哪里，以及这对区块排序的影响——它决定下面区块的先后与轻重。`module_read` 里已有的受众分析是用户可能改过的版本，**以它为基线**，只在需要时整组重交。`traffic`（冷 / 热流量占比）只在素材里有实测的流量数据时写，并写明出处；没有数据就不写（服务端也会丢掉）。每次完整生成在 storyline 之后交一次。
 - `{ "type": "section", "name": "<页面内唯一>", "purpose": "<角色>", "bullets": [{ "bullet", "point", "details" }], "copy": { "eyebrow?", "headline", "claim?", "description", "cta?", "ctaNote?" } }`
   - `purpose` 取 14 种之一：first-view、empathy、education、solution、product、scenario、comparison、authority（只在简报有这类背书时）、testimonial、offer、guarantee、flow、faq、cta。不必用全。
   - `bullets` 恰好 4 条，标签依次是：要传达的内容 / 想放置的元素 / 为什么需要 / 读完的心情（用产物语言写标签），每条带 `point`（结论短句）。

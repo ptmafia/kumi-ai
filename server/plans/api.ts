@@ -101,10 +101,16 @@ export async function handlePlansApi(req: IncomingMessage, res: ServerResponse, 
   // 前提信息摘要（交接后的回流：落地页详情的「企划案信息」卡、落地页 AI 与数据分析）
   if (parts.length === 3 && sub === "basics" && method === "GET") return send(res, { basics: await S.planBasics(ctx, id) }), true;
   // 线框整页（公共骨架 + 各块）：导出 HTML、预览
+  // compiled=1：编译好的单文件（导出 HTML）+ 画布用的样式（草稿与线框提案各块合起来编译）+ 画布附加样式
   if (parts.length === 3 && sub === "wireframe-html" && method === "GET") {
     const p = await S.loadPlan(ctx, id);
-    const { wireframeDocument } = await import("./wireframe.ts");
-    return send(res, { html: wireframeDocument(p.draft.wireframe.sections, { lang: p.draft.intake.language, title: p.asset.name }) }), true;
+    const W = await import("./wireframe.ts");
+    const o = { lang: p.draft.intake.language, title: p.asset.name };
+    if (url.searchParams.get("compiled") !== "1") return send(res, { html: W.wireframeDocument(p.draft.wireframe.sections, o) }), true;
+    const row = await S.candidateRow(ctx, p.row.id, "wireframe");
+    const extra = row ? ((await S.loadCandidate(ctx, row)).content as { sections?: { html: string }[] }).sections ?? [] : [];
+    const r = await W.renderWireframe(p.draft.wireframe.sections, extra, o);
+    return send(res, { html: r.document, css: r.css, canvasCss: W.WF_CANVAS_CSS, bodyClass: W.WF_BODY_CLASS }), true;
   }
   return false;
 }

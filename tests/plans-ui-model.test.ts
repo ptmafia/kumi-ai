@@ -121,3 +121,123 @@ test("有画像却没有文案：完整性校验报 copies_missing（真实模�
   assert.equal(M.gapText({ code: "copies_missing" }), "还没有价值主张文案");
   assert.equal(M.gapText({ code: "something_new" }), "还有内容没写全");
 });
+
+// ── Task 10：构成、线框、导出 ──────────────────────────────────────────
+
+const OM = await import("../src/features/plans/outlineModel.ts");
+const EM = await import("../src/features/plans/exportModel.ts");
+const WM = await import("../src/features/plans/wireframeModel.ts");
+const { normalizeOutline, normalizeDraft } = await import("../shared/plans/schema.ts");
+const { diffItems } = await import("../shared/plans/ops.ts");
+const { JSDOM } = await import("jsdom");
+const parser = new new JSDOM("").window.DOMParser();
+const sec = (name: string, extra: Record<string, unknown> = {}) => ({ name, purpose: "product", bullets: [{ bullet: "b", details: "d" }], copy: { headline: `${name}标题`, description: `${name}正文` }, ...extra });
+
+test("差异审阅：对照带按提案顺序排、删掉的留在原位；逐项接受 / 拒绝的结果以现在的定稿为基线", () => {
+  const def = normalizeOutline({ storyline: "旧假设", audience: [{ name: "新客", analysis: [{ bullet: "来源", details: "信息流" }] }], sections: [sec("首屏"), sec("痛点"), sec("价格"), sec("收尾")] });
+  const cand = normalizeOutline({ storyline: "新假设", audience: [{ name: "新客", analysis: [{ bullet: "来源", details: "搜索" }] }], sections: [sec("首屏"), sec("证据"), sec("痛点", { copy: { headline: "新痛点", description: "x" } }), sec("收尾")] });
+  const items = diffItems("outline", def, cand);
+  const rows = OM.reviewRows(def, cand, items);
+  assert.deepEqual(
+    rows.map((r) => (r.kind === "same" ? `=${r.section.name}` : r.kind === "insert" ? `+${r.after.name}` : r.kind === "delete" ? `-${r.before.name}` : r.kind === "replace" ? `~${r.after.name}` : r.kind)),
+    ["storyline", "audience", "=首屏", "+证据", "~痛点", "-价格", "=收尾"],
+  );
+  // 全部接受 = 提案本身
+  assert.deepEqual(OM.reviewResult(def, cand, items.map((i) => i.id)), cand);
+  // 只接受「新增证据」与「删掉价格」：诉求假设、受众分析、痛点保持定稿
+  const part = OM.reviewResult(def, cand, ["section:证据", "section:价格"]);
+  assert.equal(part.storyline, "旧假设");
+  assert.equal(part.audience[0]!.analysis[0]!.details, "信息流");
+  assert.deepEqual(part.sections.map((s) => s.name), ["首屏", "证据", "痛点", "收尾"]);
+  assert.equal(part.sections[2]!.copy.headline, "痛点标题", "拒绝的修改不换上");
+  // 全部拒绝 = 定稿不动
+  assert.deepEqual(OM.reviewResult(def, cand, []), def);
+});
+
+test("页面偏好：自定义没写不能保存；旧组合归到三种标题 / 按钮形式；摘要一行", () => {
+  const p = OM.withPrefDefaults({ headings: ["eyebrow", "theme"], cta: "short" });
+  assert.deepEqual(p.headings, ["theme"]);
+  assert.equal(p.cta, "shortWithNote", "界面不再列的「只有短按钮」归到短按钮 + 说明");
+  assert.equal(OM.headingModeOf(p), "theme");
+  assert.equal(OM.prefsMissingCustom({ ...p, cta: "custom" }, "theme"), "cta");
+  assert.equal(OM.prefsMissingCustom({ ...p, cta: "custom", ctaCustom: "  " }, "theme"), "cta");
+  assert.equal(OM.prefsMissingCustom(p, "custom"), "headings");
+  assert.equal(OM.prefsMissingCustom({ ...p, headingsCustom: "上方一行讲好处" }, "custom"), null);
+  const saved = OM.finalizePrefs({ ...p, headingsCustom: "上方一行讲好处", cta: "sentence", ctaCustom: "残留" }, "custom");
+  assert.equal(saved.headingsCustom, "上方一行讲好处");
+  assert.equal(saved.ctaCustom, undefined, "没选自定义按钮时不留它的文字");
+  assert.equal(OM.headingModeOf(saved), "custom");
+  assert.equal(OM.summarizePreferences(OM.withPrefDefaults(null)), "标准长度的页、文案偏少、句子偏短、培育与销售均衡、区块主题、短按钮 + 下方说明");
+});
+
+test("看板重排：拖拽、上下移、键盘都用同一个挪位置；越界不动；新区块名字唯一", () => {
+  assert.deepEqual(OM.moveSection(["a", "b", "c", "d"], 0, 2), ["b", "c", "a", "d"]);
+  assert.deepEqual(OM.moveSection(["a", "b", "c", "d"], 3, 0), ["d", "a", "b", "c"]);
+  assert.deepEqual(OM.moveSection(["a", "b"], 0, 5), ["a", "b"]);
+  assert.deepEqual(OM.moveSection(["a", "b"], 1, 1), ["a", "b"]);
+  assert.equal(OM.uniqueSectionName([{ name: "新区块" }, { name: "新区块 2" }], "新区块"), "新区块 3");
+  assert.equal(OM.uniqueSectionName([], "新区块"), "新区块");
+});
+
+test("CSV 导出：带 BOM、CRLF；逗号 / 引号 / 换行加引号，公式前缀变字面量；构成与诉求两份的版式", () => {
+  assert.equal(EM.csvCell('他说"好",然后\n走了'), '"他说""好"",然后\n走了"');
+  assert.equal(EM.csvCell("=SUM(A1)"), "'=SUM(A1)");
+  assert.equal(EM.csvCell("-10%"), "'-10%");
+  assert.equal(EM.csvCell("普通"), "普通");
+  const file = EM.csvFile([["a", "b"], ["c"]]);
+  assert.ok(file.startsWith("﻿"), "带 BOM，Excel 才按 UTF-8 打开中日文");
+  assert.equal(file.slice(1), "a,b\r\nc");
+  assert.equal(EM.exportFileName('企划/秋季:投放?', "构成", "csv"), "企划 秋季 投放 构成.csv");
+  const d = normalizeDraft({
+    messaging: { personas: [{ name: "敏感肌", analysis: [{ key: "situation", bullet: "x", details: "通勤" }] }], copies: [{ id: "c1", text: "核心句", subhead: "副标", status: "adopted", use: "hook" }, { id: "c2", text: "避开", status: "avoided" }], coreCopyId: "c1", axes: [{ bullet: "不刺激", details: "d" }] },
+    outline: { storyline: "假设", audience: [{ name: "新客", analysis: [{ bullet: "来源", details: "信息流" }] }], sections: [{ name: "首屏", purpose: "first-view", bullets: [{ bullet: "要传达的内容", point: "结论", details: "细节" }], copy: { headline: "7 日で", description: "正文, 带逗号", cta: "まずは" } }] },
+  });
+  const o = EM.outlineCsvRows(d, "秋季");
+  assert.deepEqual(o[0], ["页面构成", "秋季"]);
+  assert.ok(o.some((r) => r[0] === "核心价值主张" && r[1] === "核心句"));
+  assert.ok(o.some((r) => r[0] === "诉求假设" && r[1] === "假设"));
+  const head = o.find((r) => r[0] === "序号")!;
+  assert.deepEqual(head.slice(0, 9), ["序号", "区块名", "角色", "眉标", "标题", "主张句", "正文", "按钮", "按钮下方说明"]);
+  assert.equal(head[9], "要传达的内容");
+  const row = o[o.length - 1]!;
+  assert.deepEqual(row.slice(0, 3), ["1", "首屏", "首屏"]);
+  assert.equal(row[9], "结论\n细节");
+  const m = EM.messagingCsvRows(d, "秋季");
+  assert.deepEqual(m[0], ["诉求设计", "秋季"]);
+  const parts = m.filter((r) => /^0[123] /.test(r[0] ?? "")).map((r) => r[0]);
+  assert.deepEqual(parts, ["01 前提信息", "02 策略分析", "03 价值主张"]);
+  const copies = m.filter((r) => r[1] === "核心" || r[1] === "避免");
+  assert.deepEqual(copies.map((r) => r[3]), ["核心句", "避开"], "采用（核心第一）→ 候选 → 避免");
+});
+
+test("线框画布：按路径改字 / 换图 / 删除，块根不能删；点到的元素归类；图位比例；帧消息只认对的形状", () => {
+  const html = `<section data-pt-type="section" class="py-10"><div data-pt-type="container"><h2 data-pt-type="text" class="text-ink">旧<strong>标题</strong></h2><img data-pt-type="media" data-pt-placeholder data-pt-image-prompt="角色：实拍" src="" alt="图" class="w-full aspect-4/3"><button data-pt-type="button">买</button></div></section>`;
+  assert.equal(WM.inspect(html, [0, 0], parser)!.kind, "text");
+  assert.equal(WM.inspect(html, [0, 0], parser)!.text, "旧标题");
+  const img = WM.inspect(html, [0, 1], parser)!;
+  assert.deepEqual([img.kind, img.prompt, img.aspect, img.placeholder], ["image", "角色：实拍", "4:3", true]);
+  assert.equal(WM.inspect(html, [0], parser)!.kind, "block");
+  assert.equal(WM.inspect(html, [], parser)!.kind, "block");
+  assert.equal(WM.inspect(html, [9], parser), null);
+  const t1 = WM.setText(html, [0, 0], "新标题\n第二行", parser)!;
+  assert.match(t1, /<h2 data-pt-type="text" class="text-ink">新标题<br>第二行<\/h2>/);
+  assert.equal(WM.setText(html, [0, 1], "x", parser), null, "图片不能改字");
+  const i1 = WM.setImage(html, [0, 1], { url: "/api/files/img_1/" + "a".repeat(64) + ".png", alt: "新图" }, parser)!;
+  assert.doesNotMatch(i1, /data-pt-placeholder/);
+  assert.match(i1, /data-pt-image-prompt="角色：实拍"/, "图位提示词留着");
+  assert.match(i1, /alt="新图"/);
+  const r1 = WM.removeAt(html, [0, 2], parser)!;
+  assert.doesNotMatch(r1, /<button/);
+  assert.equal(WM.removeAt(html, [], parser), null, "块根不能删（区块的增删在构成里）");
+  assert.equal(WM.aspectOfClass("w-full aspect-video"), "16:9");
+  assert.equal(WM.aspectOfClass("aspect-3/4"), "3:4");
+  assert.equal(WM.aspectOfClass("w-full"), null);
+  assert.ok(WM.frameMessage({ kumiWf: "f", type: "pick", path: [0, 1], rect: { x: 1, y: 2, w: 3, h: 4 } }));
+  assert.equal(WM.frameMessage({ kumiWf: "f", type: "pick", path: [-1], rect: { x: 1, y: 2, w: 3, h: 4 } }), null);
+  assert.equal(WM.frameMessage({ type: "height", h: 10 }), null);
+  assert.ok(WM.frameMessage({ kumiWf: "f", type: "undo" }));
+  const doc = WM.frameDocument({ html, css: ".x{}", canvasCss: ".y{}", frame: "f1", lang: "ja", bodyClass: "font-sans" });
+  assert.match(doc, /<html lang="ja">/);
+  assert.match(doc, /"f1"/);
+  assert.doesNotMatch(doc, /allow-same-origin/);
+});

@@ -32,7 +32,10 @@ import { RefineDialog, RewriteDialog, SourceDialog } from "./AiDialogs";
 import { CandidateBar } from "./CandidateBar";
 import { PlanEditorContext, type PlanEditor, type TextTarget } from "./context";
 import { MessagingStep } from "./MessagingStep";
-import { LaterStep } from "./LaterStep";
+import { OutlineStep } from "./OutlineStep";
+import { WireframeStep } from "./WireframeStep";
+import { SimPanel } from "./SimPanel";
+import { ExportSection } from "./ExportMenu";
 import { takeKickoff } from "../kickoff";
 import { TaskFailure } from "./AiDialogs";
 
@@ -73,9 +76,11 @@ export function PlanEditorPage({ id, step, data, refresh }: { id: string; step?:
     if (attention) setAiOpen(true);
   }, [attention]);
   const [request, setRequest] = useState<PanelRequest | null>(null);
+  const [sideTab, setSideTab] = useState<"ai" | "sim">("ai");
   const reqSeq = useRef(0);
   const askAi = useCallback((text: string, send: boolean) => {
     setRequest({ id: ++reqSeq.current, text, send });
+    setSideTab("ai");
     setAiOpen(true);
   }, []);
 
@@ -110,6 +115,20 @@ export function PlanEditorPage({ id, step, data, refresh }: { id: string; step?:
     (path: string, value: string) => {
       const keys = pointerKeys(path);
       if (keys[0] !== "messaging" && keys[0] !== "outline") return Promise.resolve(false);
+      // 名字（区块名、人群名）：不能空、不能和别的重（重名的在归一时会被并掉）；改区块名时线框里同名的那块一起改名（逐块对应不断）
+      const nameOf = /^\/outline\/(sections|audience)\/(\d+)\/name$/.exec(path); // i18n-ignore：结构——认 JSON 指针里的名字字段；没命中就当普通文字存
+      if (nameOf) {
+        const list = nameOf[1] === "sections" ? (plan.current()?.draft.outline.sections ?? []) : (plan.current()?.draft.outline.audience ?? []);
+        const i = Number(nameOf[2]);
+        if (!value.trim()) return toast.warning(t("名字不能空着")), Promise.resolve(false);
+        if (list.some((x, k) => k !== i && x.name === value.trim())) return toast.warning(t("已经有叫「{name}」的了，换一个名字", { name: value.trim() })), Promise.resolve(false);
+        if (nameOf[1] === "sections")
+          return plan.edit((d) => {
+            const old = d.outline.sections[i]?.name;
+            const outline = setAt(d.outline, keys.slice(1), value.trim());
+            return d.wireframe.sections.some((w) => w.name === old) ? { outline, wireframe: { ...d.wireframe, sections: d.wireframe.sections.map((w) => (w.name === old ? { ...w, name: value.trim() } : w)) } } : { outline };
+          });
+      }
       return plan.edit((d) => (keys[0] === "messaging" ? { messaging: setAt(d.messaging, keys.slice(1), value) } : { outline: setAt(d.outline, keys.slice(1), value) }));
     },
     [plan],
@@ -138,6 +157,10 @@ export function PlanEditorPage({ id, step, data, refresh }: { id: string; step?:
         editable,
         ai,
         saveText,
+        edit: plan.edit,
+        askAi,
+        undo: plan.undo,
+        redo: plan.redo,
         openRefine: (target, title) => setRefine({ target, title, taskId: null }),
         openSource: (target) => {
           setSource({ target, taskId: null });
@@ -163,7 +186,7 @@ export function PlanEditorPage({ id, step, data, refresh }: { id: string; step?:
         selected,
         select: setSelected,
       },
-    [record, editable, ai, saveText, selected, id, startExplain],
+    [record, editable, ai, saveText, selected, id, startExplain, plan.edit, plan.undo, plan.redo, askAi],
   );
 
   // 候选逐项勾选：换了一份候选就默认全勾
@@ -318,7 +341,8 @@ export function PlanEditorPage({ id, step, data, refresh }: { id: string; step?:
       </div>
     );
 
-  const aiTray = ai.entries.filter((e) => e.task.status === "running" || (e.task.status === "done" && !e.task.applied && (e.task.op === "refine" || e.task.op === "rewrite" || e.task.op === "explain")));
+  // 模拟用户的问答在右栏「模拟用户」页签里，不进「AI 结果」
+  const aiTray = ai.entries.filter((e) => e.task.op !== "sim" && (e.task.status === "running" || (e.task.status === "done" && !e.task.applied && (e.task.op === "refine" || e.task.op === "rewrite" || e.task.op === "explain"))));
   const openEntry = (e: AiEntry) => {
     const input = e.input as Record<string, unknown>;
     if (e.task.op === "refine")
@@ -362,8 +386,32 @@ export function PlanEditorPage({ id, step, data, refresh }: { id: string; step?:
     return what ? `${op} · ${what}` : op;
   };
   const showAi = editable;
+  // 右栏：AI（这份企划的搭建会话）/ 模拟用户 两个页签；切页签不卸载 AI 面板（会话、输入框里的字都留着）
   const aiPanel = showAi ? (
-    <AiPanel assetId={id} assetName={record.name} module="plan" data={data} refresh={refresh} request={request} onRunStateChange={setAiRunning} onDetached={() => (setAiRunning(false), setAttention(null))} onAttention={setAttention} />
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-plan-side>
+      <div role="tablist" aria-label={t("右栏")} className="flex shrink-0 items-center gap-1 border-b border-divider px-2">
+        {(["ai", "sim"] as const).map((k) => (
+          <button
+            key={k}
+            type="button"
+            role="tab"
+            aria-selected={sideTab === k}
+            onClick={() => setSideTab(k)}
+            className={cn(
+              "relative hit-area px-2.5 py-2 text-ui outline-none transition-colors duration-fast focus-visible:shadow-focus after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full",
+              sideTab === k ? "font-semibold text-ink after:bg-ink" : "text-ink-3 hover:text-ink",
+            )}
+            data-plan-side-tab={k}
+          >
+            {k === "ai" ? t("AI") : t("模拟用户")}
+          </button>
+        ))}
+      </div>
+      <div className={cn("flex min-h-0 flex-1 flex-col", sideTab !== "ai" && "hidden")}>
+        <AiPanel assetId={id} assetName={record.name} module="plan" data={data} refresh={refresh} request={request} onRunStateChange={setAiRunning} onDetached={() => (setAiRunning(false), setAttention(null))} onAttention={setAttention} />
+      </div>
+      {sideTab === "sim" && <SimPanel act={act} ai={ai} personas={record.draft.messaging.personas.map((p) => p.name)} editable={editable} onHandOff={(text) => (setSideTab("ai"), askAi(text, false))} />}
+    </div>
   ) : null;
   const refineCurrent = refine
     ? refine.target.kind === "persona"
@@ -506,11 +554,13 @@ export function PlanEditorPage({ id, step, data, refresh }: { id: string; step?:
                 <MoreHorizontal />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-44">
+            <DropdownMenuContent align="end" className="w-56">
               <DropdownMenuItem onSelect={() => setSharing(true)}>
                 <Share2 />
                 {t("共享…")}
               </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <ExportSection />
               {editable && (
                 <>
                   <DropdownMenuSeparator />
@@ -580,7 +630,13 @@ export function PlanEditorPage({ id, step, data, refresh }: { id: string; step?:
                 </div>
               )}
               {cand && <CandidateBar cand={cand} picked={picked} onPick={onPick} editable={editable} onAdopt={adopt} onDiscard={discard} onRegenerate={regenerate} />}
-              {act === "messaging" ? <MessagingStep picked={picked} onPick={onPick} aiRunning={aiRunning} onAskAi={askAi} copies={copies} onCopyAction={onCopyAction} /> : <LaterStep act={act} aiRunning={aiRunning} onAskAi={askAi} />}
+              {act === "messaging" ? (
+                <MessagingStep picked={picked} onPick={onPick} aiRunning={aiRunning} onAskAi={askAi} copies={copies} onCopyAction={onCopyAction} />
+              ) : act === "outline" ? (
+                <OutlineStep aiRunning={aiRunning} picked={picked} onPick={onPick} />
+              ) : (
+                <WireframeStep aiRunning={aiRunning} picked={picked} onPick={onPick} />
+              )}
             </div>
           </main>
           {aiPanel &&

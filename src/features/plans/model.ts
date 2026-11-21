@@ -335,6 +335,7 @@ export function candidateItemLabel(item: { unit: string; key: string; label: str
   if (item.unit === "zeitgeist") return t("时代气氛（只给后续步骤用）");
   if (item.unit === "copies") return t("价值主张文案");
   if (item.unit === "storyline") return t("诉求假设");
+  if (item.unit === "audience") return t("受众分析");
   if (item.unit === "order") return t("区块顺序");
   if (item.unit === "section" || item.unit === "wf") return t("区块「{name}」", { name: item.label });
   return item.label;

@@ -16,7 +16,7 @@ import { undoTargets } from "./model";
 
 export type PlanLoad = { status: "loading" } | { status: "ready" } | { status: "error"; message: string; notFound: boolean };
 export type SaveState = "idle" | "saving" | "saved" | "failed";
-type Patch = { intake?: PlanDraft["intake"]; messaging?: PlanDraft["messaging"]; outline?: PlanDraft["outline"] };
+type Patch = { intake?: PlanDraft["intake"]; messaging?: PlanDraft["messaging"]; outline?: PlanDraft["outline"]; wireframe?: PlanDraft["wireframe"] };
 
 export function usePlan(id: string) {
   const [record, setRecordState] = useState<PlanRecord | null>(null);

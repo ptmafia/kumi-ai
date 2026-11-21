@@ -37,6 +37,8 @@ export type PlanRecord = {
   outdated: { outline: boolean; wireframe: boolean };
   skills: { lpType: string | null; taste: string };
   missingRefs: string[];
+  /** 团队自建的方法现在叫什么（预设的名字按 methodologies() 显示） */
+  teamMethod: { title: string; missing?: boolean } | null;
   permission: string;
   updatedAt: number;
 };
@@ -56,6 +58,8 @@ export const listRevisions = (id: string) => api<{ revisions: PlanRevision[] }>(
 export const restoreRevision = (id: string, rev: number, baseRev: number, chain = false) => post<{ rev: number; draft: PlanDraft }>(`/plans/${enc(id)}/revisions/${rev}/restore`, { baseRev, ...(chain ? { chain: true } : {}) });
 export const saveToOntology = (id: string, b: { kind: "persona"; name: string } | { kind: "card"; facet: "competitor" | "channel" | "goal" | "data" }) =>
   post<{ type: string; inserted: string[]; updated: string[] }>(`/plans/${enc(id)}/save-context`, b);
+/** 线框编译：导出用的单文件 + 画布逐块渲染用的样式（草稿与线框提案合起来编译）+ 画布附加样式 */
+export const wireframeRender = (id: string) => api<{ html: string; css: string; canvasCss: string; bodyClass: string }>(`/plans/${enc(id)}/wireframe-html?compiled=1`);
 export const outdatedOf = (id: string) => api<{ outline: boolean; wireframe: boolean }>(`/plans/${enc(id)}/outdated`);
 export const methodologies = () => api<{ presets: { id: string; slug: string; name: string }[] }>("/plans/methodologies").then((r) => r.presets);
 /** 按名字跨类型找本体对象（新建页的槽位） */

@@ -14,6 +14,8 @@ export type GenerateParams = {
   reference?: ImageRefInput | null;
   products?: ImageRefInput[];
   style?: ImageStyle;
+  /** 线框配图的画法（style wireframe 时）：场景示意 draw / 界面示意 ui，由调用方声明 */
+  wireframeKind?: "ui" | "draw";
   designSpecId?: string | null;
   ownerAssetId?: string | null;
 };
@@ -31,6 +33,7 @@ const startTask = (p: GenerateParams, count: number) =>
     ...(p.reference ? { reference: p.reference } : {}),
     ...(p.products?.length ? { products: p.products } : {}),
     ...(p.style ? { style: p.style } : {}),
+    ...(p.wireframeKind ? { wireframeKind: p.wireframeKind } : {}),
     ...(p.designSpecId ? { designSpecId: p.designSpecId } : {}),
     ...(p.ownerAssetId ? { ownerAssetId: p.ownerAssetId } : {}),
   });

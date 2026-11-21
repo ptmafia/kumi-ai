@@ -16,7 +16,7 @@ import type { PlanAiTask } from "../api";
 /** 01 里前提信息卡的顺序（画像永远第一，数据洞察只在有时出现） */
 const BRIEF_FACETS: FacetCard["facet"][] = ["product", "competitor", "channel", "data", "goal"];
 
-function Part({ no, title, desc, children, id }: { no: string; title: string; desc: string; children: ReactNode; id: string }) {
+export function Part({ no, title, desc, children, id }: { no: string; title: string; desc: string; children: ReactNode; id: string }) {
   return (
     <section aria-labelledby={id} className="flex flex-col gap-4" data-plan-part={no}>
       <header className="flex flex-col gap-1">
@@ -31,7 +31,7 @@ function Part({ no, title, desc, children, id }: { no: string; title: string; de
   );
 }
 
-function Group({ title, desc, children }: { title: string; desc?: string; children: ReactNode }) {
+export function Group({ title, desc, children }: { title: string; desc?: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-2">
       <div>

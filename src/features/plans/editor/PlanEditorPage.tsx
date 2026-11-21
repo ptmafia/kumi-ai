@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { ArrowLeft, Check, ChevronRight, CircleAlert, History, Lightbulb, MoreHorizontal, PanelRight, Redo2, Share2, Sparkles, Trash2, Undo2 } from "lucide-react";
+import { ArrowLeft, Check, ChevronRight, CircleAlert, History, LayoutPanelTop, Lightbulb, MoreHorizontal, PanelRight, Redo2, Share2, Sparkles, Trash2, Undo2 } from "lucide-react";
 import { del, patch } from "@/api";
 import type { Bootstrap } from "../../../../shared/types";
 import { canEdit as canEditRole } from "@/app/permissions";
@@ -39,6 +39,7 @@ import { SimPanel } from "./SimPanel";
 import { ExportSection } from "./ExportMenu";
 import { takeKickoff } from "../kickoff";
 import { TaskFailure } from "./AiDialogs";
+import { HandoffDialog, useHandoff } from "./Handoff";
 
 /** 宽于 WIDE 时 AI 面板占右边一列，否则收进顶栏「AI」开关的抽屉（与落地页编辑器一致） */
 const WIDE = 1180;
@@ -96,6 +97,7 @@ export function PlanEditorPage({ id, step, data, refresh }: { id: string; step?:
   });
 
   const editable = !!record && canEditRole(data.workspace.role) && record.permission !== "view";
+  const handoff = useHandoff(id, record, plan.run, plan.setRecord);
   const [selected, setSelected] = useState<string | null>(null);
   const [refine, setRefine] = useState<{
     target: RefineTarget;
@@ -567,6 +569,12 @@ export function PlanEditorPage({ id, step, data, refresh }: { id: string; step?:
                 <Share2 />
                 {t("共享…")}
               </DropdownMenuItem>
+              {editable && nextAct && (
+                <DropdownMenuItem disabled={!record.leave.outline || !!handoff.busy} onSelect={handoff.open} data-plan-handoff-menu>
+                  <LayoutPanelTop />
+                  {t("做成页面…")}
+                </DropdownMenuItem>
+              )}
               <DropdownMenuSeparator />
               <ExportSection />
               {editable && (
@@ -598,6 +606,13 @@ export function PlanEditorPage({ id, step, data, refresh }: { id: string; step?:
           {nextAct && (
             <Button size="sm" disabled={!reachable(nextAct)} title={!reachable(nextAct) ? blockedWhy(nextAct) : undefined} onClick={() => void goAct(nextAct)} data-plan-next>
               {compact ? t("下一步") : t("下一步：{act}", { act: ACT_LABEL[nextAct]() })}
+            </Button>
+          )}
+          {/* 最后一幕的主操作：做成页面（服务端整页交接，做好直接进落地页编辑器） */}
+          {!nextAct && editable && (
+            <Button size="sm" disabled={!record.leave.outline || !!handoff.busy || aiRunning} title={!record.leave.outline ? t("构成还不到 3 块：先把构成写好、采用，再做成页面") : aiRunning ? t("AI 正在写，写完再做成页面") : undefined} onClick={handoff.open} data-plan-handoff>
+              {handoff.busy ? <Spinner className="size-3.5" /> : <LayoutPanelTop />}
+              {handoff.busy ? t("正在做成页面…") : record.handoffPages.length ? t("做成页面…") : t("做成页面")}
             </Button>
           )}
           {showAi && !wide && (
@@ -669,6 +684,14 @@ export function PlanEditorPage({ id, step, data, refresh }: { id: string; step?:
             ))}
         </div>
       </div>
+      <HandoffDialog
+        record={record}
+        h={handoff}
+        onDrawWireframe={() => {
+          if (act !== "wireframe") go({ name: "planEdit", id, step: "wireframe" });
+          askAi(t("把线框里还没画的块补画完"), false);
+        }}
+      />
       {refine && (
         <RefineDialog
           open

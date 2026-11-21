@@ -25,6 +25,7 @@ import { previewWidths, restorePreviewFrames } from "./PreviewFrames";
 import { SaveComponentDialog } from "./SaveComponentDialog";
 import { CanvasSlots } from "./slots/CanvasSlots";
 import { DesignSpecStrip } from "./DesignSpecStrip";
+import { PlanStrip, usePlanArrival } from "./PlanStrip";
 import { kindLabel, type HostActions } from "./slots/actions";
 import { TopBar } from "./TopBar";
 import { useLpEditor } from "./useLpEditor";
@@ -144,6 +145,8 @@ export function LandingPageEditorPage({ id, tab = "edit", data, refresh }: { id:
   }, [handle, preview, ed.locked, id]);
 
   const askAi = ed.askAi;
+  // 从企划做成的页面：开场指令预填进 AI 输入框（窄屏同时打开抽屉）、「刚做成 / 刚更新」的提示
+  usePlanArrival(id, ed, (text) => (askAi(text, false), setAiOpen(true)));
   const host: HostActions = useMemo(
     () => ({
       aiCopy: (info: ElementInfo) => {
@@ -224,7 +227,12 @@ export function LandingPageEditorPage({ id, tab = "edit", data, refresh }: { id:
       onSendFailed={ed.sendFailed}
       onDetached={ed.panelDetached}
       request={ed.aiRequest}
-      extra={<DesignSpecStrip pageId={id} ed={ed} />}
+      extra={
+        <>
+          {wide && <PlanStrip ed={ed} />}
+          <DesignSpecStrip pageId={id} ed={ed} />
+        </>
+      }
     />
   ) : null;
   const rightPanel =
@@ -272,6 +280,8 @@ export function LandingPageEditorPage({ id, tab = "edit", data, refresh }: { id:
         }
       />
       <EditorBanner ed={ed} />
+      {/* 来自企划：AI 面板停靠时在面板顶上，抽屉 / 只读时放在这里，始终看得到、能回企划 */}
+      {!(wide && showAi) && !preview && <PlanStrip ed={ed} />}
       <div className="relative flex min-h-0 flex-1">
         {session && !preview && (
           <LeftPanel

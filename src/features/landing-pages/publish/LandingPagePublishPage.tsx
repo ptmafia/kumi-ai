@@ -21,6 +21,7 @@ import { hostingLabel, LP_STATUS } from "../model";
 import { AddressSection } from "./AddressSection";
 import { ExportsSection, VersionsSection } from "./MoreSections";
 import { OntologySection, SiteDataLater } from "./OntologySection";
+import { PlanSection } from "./PlanSection";
 import { PageAudit } from "./PageAudit";
 import { SeoSection } from "./SeoSection";
 
@@ -101,6 +102,7 @@ export function LandingPagePublishPage({ record, canEdit, section: rawSection, o
               <VersionsSection record={record} list={versions} error={versionsError} canEdit={canEdit} blocked={(check?.blocking.length ?? 0) > 0} onChanged={changed} />
             </div>
             <div className="flex min-w-0 flex-col gap-4">
+              <PlanSection record={record} />
               <OntologySection record={record} canEdit={canEdit} onRecord={onRecord} />
               <SiteDataLater />
               <ExportsSection record={record} canEdit={canEdit} />

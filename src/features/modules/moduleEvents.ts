@@ -55,6 +55,20 @@ export function onModuleEdited(assetId: string, fn: (e: ModuleEditedEvent) => vo
 // 只跳一次；只在用户还停在这个会话页上时跳（事件流随会话页卸载）。
 const following = new Set<string>();
 
+/**
+ * 企划「做成页面」刚建出 / 更新了这页（企划外壳的按钮、AI 面板或会话里的 module_handoff）：编辑器打开时据此提示一句「已按企划做成」（只认一次、一分钟内有效）。
+ */
+export type HandoffArrival = { kind: "created" } | { kind: "updated"; revision: number | null } | { kind: "same" };
+const handoffArrivals = new Map<string, { a: HandoffArrival; at: number }>();
+export function markHandoffArrival(pageId: string, a: HandoffArrival): void {
+  handoffArrivals.set(pageId, { a, at: Date.now() });
+}
+export function takeHandoffArrival(pageId: string, now = Date.now()): HandoffArrival | null {
+  const x = handoffArrivals.get(pageId);
+  handoffArrivals.delete(pageId);
+  return x && now - x.at < 60_000 ? x.a : null;
+}
+
 /** 这个搭建会话写进第一块时跳进编辑器 */
 export function followLandingBuild(sessionId: string): void {
   following.add(sessionId);

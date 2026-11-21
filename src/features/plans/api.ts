@@ -39,6 +39,8 @@ export type PlanRecord = {
   missingRefs: string[];
   /** 团队自建的方法现在叫什么（预设的名字按 methodologies() 显示） */
   teamMethod: { title: string; missing?: boolean } | null;
+  /** 做过的页面（新的在前）：名字、还在不在、企划之后变了没有 */
+  handoffPages: { pageId: string; name: string; missing: boolean; changed: boolean; at: number; act: PlanAct }[];
   permission: string;
   updatedAt: number;
 };

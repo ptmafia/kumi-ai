@@ -313,6 +313,7 @@ test("re-handoff writes one revision and skips when unchanged", async () => {
   const undo = await app.request(`/landing-pages/${pageId}/revisions/${up.body.revision}/undo`, "POST", {});
   assert.equal(undo.status, 200, undo.text);
   assert.match(await lpDraft(pageId), /首屏 手改/);
+  assert.equal((await getPage(pageId)).plan.changed, true, "撤回了从企划的更新：又提示企划之后改过");
   // 那页删了：更新如实报错（界面给再做一页）
   await app.request(`/assets/${pageId}`, "DELETE");
   const missing = await app.request(`/plans/${planId}/handoff`, "POST", { mode: "update" });

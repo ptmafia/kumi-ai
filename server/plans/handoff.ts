@@ -47,6 +47,24 @@ export type HandoffResult = {
   planRev: number;
 };
 
+/** 区块角色的叫法（与构成看板同一套译文，src/features/plans/outlineModel.ts PURPOSE_LABEL） */
+const PURPOSE_NAME: Record<string, string> = {
+  "first-view": msg("plan-role::首屏"),
+  empathy: msg("plan-role::共鸣"),
+  education: msg("plan-role::科普"),
+  solution: msg("plan-role::解决方案"),
+  product: msg("plan-role::商品"),
+  scenario: msg("plan-role::使用场景"),
+  comparison: msg("plan-role::比较"),
+  authority: msg("plan-role::权威背书"),
+  testimonial: msg("plan-role::用户之声"),
+  offer: msg("plan-role::优惠"),
+  guarantee: msg("plan-role::保障"),
+  flow: msg("plan-role::流程"),
+  faq: msg("plan-role::常见问题"),
+  cta: msg("plan-role::行动号召"),
+};
+
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 
 /** 交接用哪一幕：线框画完了用线框，否则只用构成（空白页 + 开场指令） */
@@ -91,7 +109,7 @@ export function kickoffText(d: PlanDraft, name: string, act: PlanAct, ui: Locale
     }
     lines.push("", translate(ui, msg("构成（{n} 块）："), { n: d.outline.sections.length }));
     d.outline.sections.forEach((s, i) => {
-      lines.push("", `### ${i + 1}. ${s.name}`, translate(ui, msg("角色：{purpose}"), { purpose: s.purpose }));
+      lines.push("", `### ${i + 1}. ${s.name}`, translate(ui, msg("角色：{purpose}"), { purpose: PURPOSE_NAME[s.purpose] ? translate(ui, PURPOSE_NAME[s.purpose]!) : s.purpose }));
       const c = s.copy;
       for (const [k, v] of [
         [msg("眉标"), c.eyebrow],
@@ -177,7 +195,9 @@ export async function handoffPlan(ctx: Context, planId: string, input: HandoffIn
       await recordRevision(ctx, { assetId: page!.row.id, rev, label: translate(ui, msg("从企划「{name}」更新"), { name }), source: "ai", snapshot: page!.row.draft, sessionId: by.sessionId ?? null });
     } else kickoff = kickoffText(d, name, act, ui, spec?.name ?? null);
     const next = await linkFor(ctx, p, act, digest, kickoff);
-    await casSettings(ctx, page!.row.id, (cur) => ({ ...cur, plan: kickoff ? next : { ...next, kickoffSha: cur.plan?.kickoffSha ?? null, kickoffFor: cur.plan?.kickoffFor ?? null } }), { touch: false });
+    // 记下这笔修订与更新前的摘要：在页面里撤回它时摘要换回去（server/landing-pages/seo.ts markUndone）
+    const undoInfo = revision ? { updateRev: revision, prevDigest: link!.digest } : {};
+    await casSettings(ctx, page!.row.id, (cur) => ({ ...cur, plan: { ...(kickoff ? next : { ...next, kickoffSha: cur.plan?.kickoffSha ?? null, kickoffFor: cur.plan?.kickoffFor ?? null }), ...undoInfo } }), { touch: false });
     const planRev = await recordHandoff(ctx, p.row.id, { pageId: page!.row.id, planRev: p.row.draftRev, at: now(), act });
     return { pageId: page!.row.id, name: page!.asset.name, created: false, changed: true, act, rev, revision, flattened: wf?.flattened ?? 0, specUnavailable: !!unavailable, planRev };
   }

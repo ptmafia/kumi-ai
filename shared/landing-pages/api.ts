@@ -67,6 +67,9 @@ export interface LandingPagePlanLink {
   digest: string;
   kickoffSha: string | null;
   kickoffFor: string | null;
+  /** 最近一次「更新已做的那页」写的那笔修订与更新前的摘要：在页面里撤回这笔时摘要换回去（又提示「企划之后改过」） */
+  updateRev?: number | null;
+  prevDigest?: string | null;
 }
 
 /** GET 落地页时带的「来自企划」（编辑器的「来自企划」一行、发布页的「企划案信息」卡） */

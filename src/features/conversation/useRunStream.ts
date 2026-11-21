@@ -9,7 +9,7 @@
  * 即使 activeRun 没变也会重新以 after=0 订阅一次，回放期间的审批与流式文本才能被重建。
  */
 import { uiConfigApplied } from "@/features/ui-config/live";
-import { emitModuleEdited, takeFollow } from "@/features/modules/moduleEvents";
+import { emitModuleEdited, markHandoffArrival, takeFollow } from "@/features/modules/moduleEvents";
 import { go } from "@/app/useRoute";
 import { detailPath } from "./history";
 import type { AttachmentRef } from "../../../shared/attachments";
@@ -147,6 +147,12 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
           // 从「新建落地页」来的搭建会话写进第一块：跳进编辑器看页面逐块长出来
           const follow = takeFollow(sessionId, fx.event);
           if (follow) go({ name: "landingPageEdit", id: follow });
+          // 企划做成了页面（module_handoff，服务端一次写好）：和其它建页入口一样立即进这页的编辑器（企划留在原处，编辑器上「来自企划」能回去）
+          else if (fx.event.handoff && fx.event.module === "landing_page") {
+            const h = fx.event.handoff;
+            markHandoffArrival(fx.event.assetId, h.created ? { kind: "created" } : h.changed ? { kind: "updated", revision: h.revision ?? null } : { kind: "same" });
+            go({ name: "landingPageEdit", id: fx.event.assetId });
+          }
         }
         // 搭建模式的标记（页头「正在搭建本体 · 第 N/5 步」）：回放时也按顺序应用，最后一条就是现在的状态
         if (e.type === "build_mode") cbs.current.onBuild?.((e.data as { build?: Session["build"] } | null)?.build ?? null);

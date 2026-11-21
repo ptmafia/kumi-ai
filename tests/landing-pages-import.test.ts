@@ -423,7 +423,8 @@ test("kickoff taken once and permissions", async () => {
   assert.equal(k1.status, 200);
   // 以用户名义发出：只有人话，不写工具名；有表单风险才提表单
   assert.ok(!/import_page|module_read|module_edit/.test(k1.body.text), k1.body.text);
-  assert.match(k1.body.text, /Kumi 表单/);
+  assert.match(k1.body.text, /需要处理的区块：第 [\d, ]+ 个/);
+  assert.ok(!/表单用哪份|问我/.test(k1.body.text), "表单不在运行中问");
   assert.equal(k1.body.send, true);
   const k2 = await app.request(`/landing-pages/${committedPage}/plan-kickoff`, "POST");
   assert.equal(k2.body.text, null);
@@ -576,4 +577,67 @@ test("commit validates before creating assets, audits, retry respects committing
   const d = JSON.parse((audits[0] as any).detail);
   assert.equal(d.copyright, true);
   assert.ok(d.source.kind);
+});
+
+
+// ── 复审修复 ─────────────────────────────────────────────────────────
+
+test("centered overlays are kept, off-screen translate hidden", () => {
+  const html = `<!doctype html><html><head><style>.hero{position:relative} .badge{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)} .cta{position:absolute;left:50%;transform:translateX(-50%)} .drawer{position:fixed;transform:translateX(-100%)} .far{position:absolute;transform:translate(calc(-100% - 10px), 0)}</style></head><body><main><section class="hero"><h1>見出し</h1><p class="badge">期間限定</p><a class="cta" style="background:#c00;padding:12px 24px" href="#buy">今すぐ購入</a><div class="drawer"><p>ドロワーメニュー</p></div><div class="far"><p>画面外</p></div></section></main></body></html>`;
+  const out = conv(html);
+  assert.ok(out.draft.includes("期間限定") && out.draft.includes("今すぐ購入"), "居中叠层保留");
+  assert.ok(!out.draft.includes("ドロワーメニュー") && !out.draft.includes("画面外"), "移出视野的藏起来");
+});
+
+test("zip names without utf-8 flag decode like fflate", async () => {
+  const html = `<!doctype html><html><body><section><h1>写真</h1><img src="img/写真.png" alt="写真"></section></body></html>`;
+  const z = Buffer.from(zipSync({ "site/index.html": strToU8(html), "site/img/写真.png": new Uint8Array(PNG) }, { level: 0 }));
+  // 去掉 UTF-8 标志（第 11 位），模仿 macOS / 旧工具打的包
+  for (let i = 0; i + 4 <= z.length; i++) {
+    const sig = z.readUInt32LE(i);
+    if (sig === 0x04034b50) z.writeUInt16LE(z.readUInt16LE(i + 6) & ~0x800, i + 6);
+    else if (sig === 0x02014b50) z.writeUInt16LE(z.readUInt16LE(i + 8) & ~0x800, i + 8);
+  }
+  const r = await I.unpackZip(new Uint8Array(z));
+  assert.ok(r.files.has("site/img/写真.png"), [...r.files.keys()].join(","));
+  await _resetRateLimitsForTests("lp_import");
+  const up = await upload(new Uint8Array(z), "zip", "jp.zip");
+  const v = await settle(up.body.id);
+  assert.equal(v.status, "ready", JSON.stringify(v));
+  assert.equal(v.result.images.stored, 1);
+});
+
+test("thumbnail grid does not override existing multi-column layouts", () => {
+  const card = (i: number) => `<div class="card"><img src="https://upload.kumi-import.invalid/p${i}.png" alt="p${i}"><h3>商品${i}</h3><a class="btn" style="background:#000;padding:12px" href="/p/${i}">買う</a></div>`;
+  const team = (i: number) => `<div class="m"><img src="https://upload.kumi-import.invalid/t${i}.png" alt="t${i}"><p>名前${i}</p></div>`;
+  const html = `<!doctype html><html><head><style>.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:24px} .team{display:flex;gap:16px}</style></head><body><section><div class="grid">${[1, 2, 3, 4, 5, 6].map(card).join("")}</div></section><section><div class="team">${[1, 2, 3, 4].map(team).join("")}</div></section></body></html>`;
+  const out = conv(html);
+  assert.ok(out.draft.includes("md:grid-cols-3"), "原来的三列保留");
+  assert.ok(!out.draft.includes("md:grid-cols-4"), "不套缩略网格");
+  assert.ok(/md:flex-row|flex-row/.test(out.draft), "横排的团队卡保持横排");
+});
+
+test("stylesheet cap reported, horizontal lists, form block, svg fills", () => {
+  const links = Array.from({ length: 90 }, (_, i) => `<link rel="stylesheet" href="https://cdn.example.com/s${i}.css">`).join("");
+  const d = C.discover({ html: `<!doctype html><html><head>${links}</head><body><p>x</p></body></html>`, baseUrl: "https://shop.example.com/" });
+  assert.equal(d.stylesheets.length, SI.IMPORT_LIMITS.stylesheets);
+  assert.equal(d.stylesheetCount, 90);
+  const out = conv(`<!doctype html><html><head><style>ul.nav{display:flex;gap:12px;justify-content:center;list-style:none} ul.inl li{display:inline-block;margin-right:20px}</style></head><body><section><ul class="nav"><li>メニュー</li><li>料金</li></ul><ul class="inl"><li>A</li><li>B</li></ul><form><h2>お問い合わせ</h2><input name=a><button>送信</button></form><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><style>.cls-1{fill:#e60012}</style><path class="cls-1" d="M0 0h10v10z"/><circle style="fill:#00f;stroke:#0f0" r="2"/></svg></section></body></html>`);
+  const doc = core.parse(out.draft);
+  const uls = Array.from(doc.querySelectorAll('ul[data-pt-type="text"]'));
+  assert.ok(uls.every((u) => /flex-row/.test(u.getAttribute("class") ?? "")), uls.map((u) => u.getAttribute("class")).join(" | "));
+  assert.match(uls[0]!.getAttribute("class")!, /gap-3/);
+  assert.match(uls[0]!.getAttribute("class")!, /justify-center/);
+  assert.ok(doc.querySelector('[data-pt-component="lib"][data-pt-component-id="kumi-form"]'), "表单位置留了 Kumi 表单区块");
+  assert.ok(out.draft.includes("お問い合わせ"));
+  assert.match(out.draft, /<path[^>]*fill="#e60012"/);
+  assert.match(out.draft, /<circle[^>]*fill="#00f"/);
+  assert.ok(!/<style>\.cls-1|class="cls-1"/.test(out.draft.split("</head>")[1]!));
+  core.normalize(doc);
+  assert.deepEqual(fatalIssues(doc), []);
+  // 区块与里面的元素不会同 id
+  const ids = conv(`<!doctype html><html><body><a href="#a">a</a><section id="a"><div id="a2"><p id="a3">x</p></div></section><section><div id="b"><h2>b</h2></div></section><p><a href="#a2">x</a><a href="#a3">y</a><a href="#b">z</a></p></body></html>`).draft;
+  const all = [...ids.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(new Set(all).size, all.length);
+  assert.ok(all.includes("a") && all.includes("b"));
 });

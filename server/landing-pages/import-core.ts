@@ -22,6 +22,8 @@ export type DiscoverOutput = {
   lang: string;
   description: string;
   stylesheets: { href: string; media: string }[];
+  /** 页面里一共几个外链样式表（超过上限的没取，算「样式不全」） */
+  stylesheetCount: number;
   inlineCss: string;
   images: string[];
   googleFonts: string[];
@@ -67,6 +69,8 @@ export type ConvertOutput = {
   missingImages: string[];
   /** 每个区块里原页面的脚本（内联代码开头 80 字或外链地址），页面脚本没保留时风险能挂到区块上 */
   sectionScripts: { ptId: string; name: string; keys: string[] }[];
+  /** 服务端降级处理过的区块 ptId */
+  degraded: string[];
   fonts: string[];
   stats: { sections: number; texts: number; images: number; buttons: number; elements: number; truncated: boolean; styles: boolean };
 };
@@ -190,7 +194,7 @@ export function importCore(JSDOM: any, fflate?: any) {
     const description = clean(doc.querySelector('meta[name="description"]')?.getAttribute("content") || "").slice(0, 500);
     const elements = doc.getElementsByTagName("*").length;
     dom.window.close();
-    return { title, lang, description, stylesheets: stylesheets.slice(0, 40), inlineCss: inlineCss.slice(0, 2 * 1024 * 1024), images: [...images].slice(0, 400), googleFonts: [...new Set(googleFonts)], scripts: scripts.slice(0, 120), noscripts: noscripts.slice(0, 40), elements };
+    return { title, lang, description, stylesheets: stylesheets.slice(0, 80), stylesheetCount: stylesheets.length, inlineCss: inlineCss.slice(0, 2 * 1024 * 1024), images: [...images].slice(0, 400), googleFonts: [...new Set(googleFonts)], scripts: scripts.slice(0, 120), noscripts: noscripts.slice(0, 40), elements };
   }
 
   // ── convert ──────────────────────────────────────────────────────────
@@ -345,14 +349,34 @@ export function importCore(JSDOM: any, fflate?: any) {
     let ctaN = 0;
     const counts = { texts: 0, images: 0, buttons: 0 };
 
-    /** transform 是向负方向平移（translate(-…) / matrix 的平移分量为负） */
-    const negTranslate = (t: string | undefined) => {
-      const v = (t ?? "").trim();
-      if (/translate[XY]?\(\s*-/.test(v)) return true;
-      const m = /^matrix\(([^)]+)\)$/.exec(v);
-      if (!m) return false;
-      const n = m[1]!.split(",").map((x) => parseFloat(x));
-      return (n[4] ?? 0) < -1 || (n[5] ?? 0) < -1;
+    /**
+     * transform 把元素整个平移出视野（读屏专用的藏法）：平移 ≤ -100%（含 calc(-100% …)）或 ≤ -999px，matrix 平移绝对值 ≥ 自身宽 / 高；
+     * 居中叠层（left / top 50% + translate(-50%, -50%)、translateX(-50%)）不算——left / top 是正的百分比或像素时一律不算
+     */
+    const offscreenTranslate = (s: St) => {
+      const v = (s.transform ?? "").trim();
+      if (!v || v === "none") return false;
+      const positive = (x: string | undefined) => /^\d*\.?\d+(?:px|%)$/.test((x ?? "").trim()) && parseFloat(x!) > 0;
+      if (positive(s.left) || positive(s.top)) return false;
+      const far = (arg: string) => {
+        const a = arg.trim();
+        if (/^calc\(\s*-100%/.test(a)) return true;
+        const n = parseFloat(a);
+        if (a.endsWith("%")) return n <= -100;
+        return n <= -999;
+      };
+      for (const m of v.matchAll(/translate(X|Y|3d)?\(([^)]*)\)/g)) if (m[2]!.split(",").some(far)) return true;
+      const mm = /^matrix\(([^)]+)\)$/.exec(v);
+      if (mm) {
+        const n = mm[1]!.split(",").map((x) => parseFloat(x));
+        const w = px(s.width);
+        const h = px(s.height);
+        const tx = n[4] ?? 0;
+        const ty = n[5] ?? 0;
+        if (tx <= -999 || ty <= -999) return true;
+        if ((w > 0 && tx < 0 && Math.abs(tx) >= w) || (h > 0 && ty < 0 && Math.abs(ty) >= h)) return true;
+      }
+      return false;
     };
     const hidden = (el: Element, s: St) => {
       if (el.hasAttribute("hidden")) return true;
@@ -368,11 +392,14 @@ export function importCore(JSDOM: any, fflate?: any) {
       // i18n-ignore：结构 · HTML / CSS 的标签名、属性、关键字与地址格式（与语言无关；没命中按普通内容处理）
       if (el.getAttribute("aria-hidden") === "true" && (/^(?:nav|aside|dialog)$/.test(el.localName) || el.getAttribute("role") === "dialog")) return true;
       // 跳到正文的链接：body 开头几个元素里、指向页内 id、悬浮定位或类名含 skip
-      if (el.localName === "a" && /^#[\w-]+$/.test(el.getAttribute("href") ?? "") && earlyEls.has(el) && (s.position === "fixed" || s.position === "absolute" || /skip/i.test(el.getAttribute("class") ?? ""))) return true;
+      if (el.localName === "a" && earlyEls.has(el) && /^#[\w-]+$/.test(el.getAttribute("href") ?? "") && doc.getElementById((el.getAttribute("href") ?? "").slice(1))) {
+        const tucked = (s.position === "fixed" || s.position === "absolute") && (px(s.top) < 0 || px(s.left) < 0 || /translate[XY]?\(\s*(?:calc\(\s*)?-/.test(s.transform ?? ""));
+        if (tucked || /skip/i.test(el.getAttribute("class") ?? "")) return true;
+      }
       // 只给读屏的（移出屏幕、裁成 1px、平移出去）：跳到正文之类的链接
       if (s.position === "absolute" || s.position === "fixed") {
         if (px(s.left) <= -999 || px(s.top) <= -999) return true;
-        if (negTranslate(s.transform)) return true;
+        if (offscreenTranslate(s)) return true;
         if (/rect\(\s*0/.test(s.clip ?? "") || /inset\(\s*50%/.test(s.clipPath ?? "")) return true;
         if (px(s.width) <= 1 && px(s.height) <= 1 && s.overflow === "hidden") return true;
       }
@@ -579,10 +606,8 @@ export function importCore(JSDOM: any, fflate?: any) {
       }
       return out;
     };
-    const idAttr = (el: Element) => {
-      const id = el.getAttribute("id");
-      return id && anchorTargets.has(id) ? ` id="${escA(id)}"` : "";
-    };
+    /** id 只写在区块上（区块与里面的元素同 id 会重复）：叶子不带 */
+    const idAttr = (_el: Element) => "";
     /** 文字叶子：样式按 el 算；nodes 给了就只取这些子节点的内容（块里散落的文字） */
     const textLeaf = (el: Element, tagWanted?: string, sec?: Sec | null, nodes?: Node[]): Leaf | null => {
       const html = (nodes ? inlineNodes(nodes) : inlineHtml(el)).replace(/^(?:\s|<br>)+|(?:\s|<br>)+$/g, "");
@@ -613,6 +638,16 @@ export function importCore(JSDOM: any, fflate?: any) {
       const none = /none/.test(s.listStyleType ?? "") || /none/.test(ls.listStyleType ?? "");
       if (none) cls.push("list-none");
       else cls.push(tag === "ol" ? "list-decimal" : "list-disc", "pl-5");
+      // 横排的列表（ul 是 flex / grid 横排，或 li 是 inline）：带上横排、换行、间距与对齐
+      const rowList = (/flex/.test(s.display || "") && !/column/.test(s.flexDirection || "row")) || /grid/.test(s.display || "") || /^inline/.test(ls.display || "");
+      if (rowList) {
+        cls.push("flex", "flex-row", "flex-wrap");
+        const g = px(s.columnGap) || px(s.gap) || px(ls.marginRight) || px(ls.paddingRight) || 0;
+        if (g > 0) cls.push(sp("gap", g));
+        if (/center/.test(s.justifyContent ?? "") || s.textAlign === "center") cls.push("justify-center");
+        else if (/space-between/.test(s.justifyContent ?? "")) cls.push("justify-between");
+        if (/center/.test(s.alignItems ?? "")) cls.push("items-center");
+      }
       counts.texts++;
       return { t: "leaf", kind: "text", el, html: `<${tag} data-pt-type="text"${idAttr(el)}${cls.length ? ` class="${cls.filter(Boolean).join(" ")}"` : ""}>${lis.map((x) => `<li>${x}</li>`).join("")}</${tag}>` };
     };
@@ -622,6 +657,23 @@ export function importCore(JSDOM: any, fflate?: any) {
     const SVG_ATTRS = new Set(["xmlns", "viewbox", "width", "height", "x", "y", "x1", "y1", "x2", "y2", "cx", "cy", "r", "rx", "ry", "fx", "fy", "d", "points", "transform", "fill", "fill-rule", "fill-opacity", "clip-rule", "clip-path", "mask", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stroke-dasharray", "stroke-dashoffset", "stroke-opacity", "opacity", "offset", "stop-color", "stop-opacity", "gradientunits", "gradienttransform", "spreadmethod", "patternunits", "patterncontentunits", "patterntransform", "maskunits", "maskcontentunits", "clippathunits", "preserveaspectratio", "version", "id", "role", "aria-hidden", "aria-label", "focusable", "font-size", "font-family", "font-weight", "text-anchor", "dominant-baseline", "dx", "dy", "vector-effect", "paint-order", "visibility", "shape-rendering", "overflow", "href", "xlink:href", "xmlns:xlink"]);
     const sanitizeSvg = (svg: Element): string | null => {
       const clone = svg.cloneNode(true) as Element;
+      // 颜色常写在 style 属性或 SVG 里的 <style>（.cls-1{fill:…}）：白名单里的表现属性先转成属性，再删 style（不然 logo 变黑）
+      const decls = (text: string) =>
+        text
+          .split(";")
+          .map((d) => d.split(":"))
+          .filter((d) => d.length === 2)
+          .map(([k, v]) => [k!.trim().toLowerCase(), v!.trim().replace(/\s*!important$/i, "")] as [string, string])
+          .filter(([k, v]) => SVG_ATTRS.has(k) && k !== "href" && v && !/javascript:|expression\(|[<>"]/i.test(v) && (!/url\(/i.test(v) || /^url\(\s*['"]?#[\w-]+['"]?\s*\)$/i.test(v)));
+      const byClass = new Map<string, [string, string][]>();
+      for (const st of Array.from(clone.querySelectorAll("style")))
+        for (const m of (st.textContent ?? "").replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^}]*)\}/g))
+          for (const sel of m[1]!.split(",").map((x) => x.trim()))
+            if (/^\.[\w-]+$/.test(sel)) byClass.set(sel.slice(1), [...(byClass.get(sel.slice(1)) ?? []), ...decls(m[2]!)]);
+      for (const e of [clone, ...Array.from(clone.querySelectorAll("*"))]) {
+        const fromClass = (e.getAttribute("class") ?? "").split(/\s+/).flatMap((c) => byClass.get(c) ?? []);
+        for (const [k, v] of [...fromClass, ...decls(e.getAttribute("style") ?? "")]) e.setAttribute(k, v);
+      }
       const walkSvg = (e: Element) => {
         for (const c of Array.from(e.children)) {
           const n = c.localName.toLowerCase();
@@ -875,8 +927,11 @@ export function importCore(JSDOM: any, fflate?: any) {
       }
       if (tag === "form") {
         risk("form", sec);
-        // 表单里的标题、说明照常转（输入框、按钮不转：换成 Kumi 表单）
-        return childrenOf(el, sec, depth, false, true);
+        if (sec) degraded.add(sec.id);
+        // 表单里的标题、说明照常转；输入框、按钮不转，原位置留一个 Kumi 表单区块（还没选表单，页面检查里提示选一份）
+        const inner = childrenOf(el, sec, depth, false, true);
+        const shell: Leaf = { t: "leaf", kind: "media", el, html: `<div data-pt-component="lib" data-pt-component-id="kumi-form" data-pt-component-settings='{"form":""}'></div>` };
+        return [...inner, shell];
       }
       if (FIELD.has(tag)) {
         if (tag === "button" && !el.closest("form")) {
@@ -888,7 +943,10 @@ export function importCore(JSDOM: any, fflate?: any) {
       if (s.position === "fixed") risk("fixed", sec);
       // 横向画廊 / 轮播 → 内置轮播组件；同类图块很多 → 缩略网格
       const g = galleryOf(el, sec);
-      if (g) return [g];
+      if (g) {
+        if (sec) degraded.add(sec.id);
+        return [g];
+      }
       if (tag === "img" || tag === "picture" || (tag === "input" && el.getAttribute("type") === "image")) {
         const m = mediaLeaf(el, sec);
         return m ? [m] : [];
@@ -1003,6 +1061,11 @@ export function importCore(JSDOM: any, fflate?: any) {
         return { t: "leaf", kind: "media", el, html: `<div data-pt-component="carousel" data-pt-component-settings='${json}'></div>` };
       }
       if (items.length < 4) return null;
+      // 缩略网格只给「原本竖排、子项基本只是图」的情况（文字很少、没有按钮）；原本就是多列 / 横排的照常按它的排版转
+      const holderSt = css(holder);
+      const vertical = !/grid/.test(holderSt.display || "") && !(/flex/.test(holderSt.display || "") && !/column/.test(holderSt.flexDirection || "row"));
+      const mostlyImages = items.every((it) => clean(it.textContent ?? "").length <= 40 && !it.querySelector("button, a[class*=btn], a[class*=button]"));
+      if (!vertical || !mostlyImages) return null;
       const boxKids = items.slice(0, 24).flatMap((it) => walk(it, sec, 1, true));
       if (!boxKids.length) return null;
       return { t: "box", cls: ["grid", "grid-cols-2", "md:grid-cols-4", "gap-4", "w-full"], kids: boxKids, el, visual: false, layout: true };
@@ -1147,10 +1210,16 @@ export function importCore(JSDOM: any, fflate?: any) {
     };
     const depthOf = (n: Node2): number => (n.t === "leaf" ? 0 : 1 + Math.max(0, ...n.kids.map(depthOf)));
     /** 第三层以下的容器拆掉，子元素提上来 */
+    /** 当前在整理哪个区块（拆掉超深容器时记成「降级处理过」） */
+    let curSec: Sec | null = null;
     const dissolve = (kids: Node2[], level: number): Node2[] =>
       kids.flatMap((k) => {
         if (k.t === "leaf") return [k];
-        if (level >= 2) return dissolve(k.kids, level);
+        if (level >= 2) {
+          // i18n-ignore：结构 · HTML / CSS 的标签名、属性、关键字与地址格式（与语言无关；没命中按普通内容处理）
+          if (curSec && k.cls.some((c) => /^(?:md:)?(?:grid|flex-row|bg-|border|rounded)/.test(c))) degraded.add(curSec.id);
+          return dissolve(k.kids, level);
+        }
         return [{ ...k, kids: dissolve(k.kids, level + 1) }];
       });
     const flexCol = (wrap: string[], extra: string[] = []) => [...new Set([...wrap, "flex", "flex-col", ...extra])];
@@ -1177,11 +1246,14 @@ export function importCore(JSDOM: any, fflate?: any) {
       flushLeaves();
       return out.map((b) => ({ ...b, kids: dissolve(b.kids, 1) }));
     };
-    const emit = (n: Node2): string => (n.t === "leaf" ? n.html : `<div${n.el.getAttribute("id") && anchorTargets.has(n.el.getAttribute("id")!) ? ` id="${escA(n.el.getAttribute("id")!)}"` : ""}${n.cls.length ? ` class="${[...new Set(n.cls.filter(Boolean))].join(" ")}"` : ""}>${n.kids.map(emit).join("")}</div>`);
+    const emit = (n: Node2): string => (n.t === "leaf" ? n.html : `<div${n.cls.length ? ` class="${[...new Set(n.cls.filter(Boolean))].join(" ")}"` : ""}>${n.kids.map(emit).join("")}</div>`);
 
     const sections: string[] = [];
     const structure: StructureSection[] = [];
     const sectionScripts: { ptId: string; name: string; keys: string[] }[] = [];
+    const usedIds = new Set<string>();
+    /** 服务端降级处理过的区块（画廊改成轮播 / 网格、拆掉了带排版的深层容器、表单换成表单区块）：开场指令列给 AI 逐个看 */
+    const degraded = new Set<string>();
     const secObjs: Sec[] = [];
     sectionEls.forEach((el, i) => {
       if (truncated && visited > maxElements) return;
@@ -1217,13 +1289,17 @@ export function importCore(JSDOM: any, fflate?: any) {
       }
       inner = inner.map(simplify);
       // 只有一个容器、而且它只是排版（没有宽度）：直接当第一层
+      curSec = sec;
       const l1 = level1(inner, []);
       if (!l1.length) return;
       // 区块里有好几个第一层容器：区块竖排、容器之间留一点间距
       if (l1.length > 1 && !secCls.some((c) => /^gap-/.test(c))) secCls.push("flex", "flex-col", "gap-6");
       // 第一层都没有左右留白：区块给手机上的左右留白
       if (!l1.some((b) => b.cls.some((c) => /^px-|^pl-|^pr-/.test(c))) && !secCls.some((c) => /^px-/.test(c))) secCls.push("px-4");
-      const html = `<section data-pt-id="${sec.id}" data-pt-name="${escA(sec.name)}"${el.getAttribute("id") && anchorTargets.has(el.getAttribute("id")!) ? ` id="${escA(el.getAttribute("id")!)}"` : ""}${secCls.length ? ` class="${[...new Set(secCls)].join(" ")}"` : ""}>${l1.map(emit).join("")}</section>`;
+      // 页内锚点：区块自己或里面第一个被链接指着的 id 写在区块上（只写一处，不会重复）
+      const anchorId = [el, ...Array.from(el.querySelectorAll("[id]"))].map((x) => x.getAttribute("id") ?? "").find((x) => x && anchorTargets.has(x) && !usedIds.has(x));
+      if (anchorId) usedIds.add(anchorId);
+      const html = `<section data-pt-id="${sec.id}" data-pt-name="${escA(sec.name)}"${anchorId ? ` id="${escA(anchorId)}"` : ""}${secCls.length ? ` class="${[...new Set(secCls)].join(" ")}"` : ""}>${l1.map(emit).join("")}</section>`;
       sections.push(html);
       secObjs.push(sec);
       const keys = Array.from(el.querySelectorAll("script"))
@@ -1434,6 +1510,7 @@ export function importCore(JSDOM: any, fflate?: any) {
       usedAssets: [...usedAssets],
       missingImages: [...missingImages].slice(0, 100),
       sectionScripts,
+      degraded: [...degraded],
       fonts: [...fontTokens.keys()],
       stats: { sections: sections.length, ...counts, elements: visited, truncated, styles: styled },
     };
@@ -1456,10 +1533,10 @@ export function importCore(JSDOM: any, fflate?: any) {
         return;
       }
       seen.add(file.name);
-      const limit = input.allowed[file.name];
-      if (limit === undefined) {
-        // 不要的条目（目录、别的类型）：不解；但本地头里的名字必须是中央目录里有的（核对时只给了要的，其余名字由主线程传 0 表示「有但不要」）
-        if (!(file.name in input.allowed)) error = "format";
+      // 本地头里的名字必须是中央目录里有的（只认自有属性，名字可能是 __proto__ 之类）；-1 = 有但不要
+      const limit = Object.prototype.hasOwnProperty.call(input.allowed, file.name) ? input.allowed[file.name] : undefined;
+      if (typeof limit !== "number") {
+        error = "format";
         return;
       }
       if (limit < 0) return;

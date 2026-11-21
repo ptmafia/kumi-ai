@@ -131,7 +131,10 @@ export function safeUnzipFiles(bytes: Uint8Array, o: SafeUnzipOptions = {}): Rec
 // fflate 的过滤回调只给名字与大小，看不到加密位、ZIP64、外部属性（符号链接）：这里自己读中央目录（不解压任何字节）。
 
 export type ZipDirEntry = {
+  /** 与 fflate 解压时一样的名字：标志位 11（UTF-8）有就按 UTF-8，没有按 latin1（解压结果按这个名字对上） */
   name: string;
+  /** 给人用的名字：没有 UTF-8 标志时先试 UTF-8、再试 Shift_JIS（macOS、日文 Windows 打的包），都不行用 name */
+  displayName: string;
   /** 压缩后 / 解压后的大小（目录里写的，可能造假：真解压时 safeUnzip 再按实际字节核对） */
   compressedSize: number;
   size: number;
@@ -163,7 +166,24 @@ export function zipDirectory(bytes: Uint8Array, maxEntries = ZIP_MAX_ENTRIES): Z
   if (total > maxEntries) throw new ZipLimitError("entries");
   if (dirOffset + dirSize > bytes.length) throw fmt();
   const out: ZipDirEntry[] = [];
-  const decoder = new TextDecoder("utf-8", { fatal: false });
+  const utf8 = new TextDecoder("utf-8", { fatal: false });
+  const strictUtf8 = new TextDecoder("utf-8", { fatal: true });
+  const latin1 = (b: Uint8Array) => {
+    let out = "";
+    for (const c of b) out += String.fromCharCode(c);
+    return out;
+  };
+  const guess = (b: Uint8Array): string | null => {
+    for (const d of [strictUtf8, (() => { try { return new TextDecoder("shift_jis", { fatal: true }); } catch { return null; } })()]) {
+      if (!d) continue;
+      try {
+        return d.decode(b);
+      } catch {
+        /* 下一种 */
+      }
+    }
+    return null;
+  };
   let p = dirOffset;
   for (let i = 0; i < total; i++) {
     if (p + 46 > bytes.length || view.getUint32(p, true) !== 0x02014b50) throw fmt();
@@ -177,12 +197,15 @@ export function zipDirectory(bytes: Uint8Array, maxEntries = ZIP_MAX_ENTRIES): Z
     const commentLen = view.getUint16(p + 32, true);
     const external = view.getUint32(p + 38, true);
     if (p + 46 + nameLen > bytes.length) throw fmt();
-    const name = decoder.decode(bytes.subarray(p + 46, p + 46 + nameLen));
+    const rawName = bytes.subarray(p + 46, p + 46 + nameLen);
+    const flagged = (flags & 0x800) !== 0;
+    const name = flagged ? utf8.decode(rawName) : latin1(rawName);
+    const displayName = flagged ? name : (guess(rawName) ?? name);
     if (compressedSize === 0xffffffff || size === 0xffffffff) throw fmt();
     // 高字节 3 = Unix：外部属性高 16 位是文件模式，S_IFLNK = 0o120000
     const unix = madeBy >> 8 === 3;
     const mode = (external >>> 16) & 0o170000;
-    out.push({ name, compressedSize, size, compression, encrypted: (flags & 1) === 1, symlink: unix && mode === 0o120000, directory: name.endsWith("/") || (unix && mode === 0o040000) });
+    out.push({ name, displayName, compressedSize, size, compression, encrypted: (flags & 1) === 1, symlink: unix && mode === 0o120000, directory: name.endsWith("/") || (unix && mode === 0o040000) });
     p += 46 + nameLen + extraLen + commentLen;
   }
   return out;

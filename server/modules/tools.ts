@@ -586,7 +586,7 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
     description:
       "读这页导入时的原页精简结构（导入网页建的页才有；页面初稿已按原页转好）。不写 section 给概览：页面信息、主题颜色与字体、每个区块一行（index、ptId、名字、排版、文字开头、图片 / 按钮、还原风险，inPage = 这个区块还在页面里）；" +
       "写 section 给那个区块的全部文字、图片（已是图片资产地址）、按钮。太大时带 truncated。" +
-      "做法：先看概览、module_read 看现在的页面，找出需要补的区块（缺内容、排版不对、手机上不好看、图片过大），只对这些读 section 细节；改动合并成少数几笔 module_edit（一笔可以改好几个区块），和原页一致的不动，不要整页重做，文字逐字保留。原页有表单时，其它都改完后再用 ask_user 问用哪份 Kumi 表单。",
+      "做法：先看概览、module_read 看现在的页面，找出需要补的区块（缺内容、排版不对、手机上不好看、图片过大），只对这些读 section 细节；改动合并成少数几笔 module_edit（一笔可以改好几个区块），和原页一致的不动，不要整页重做，文字逐字保留。原页的表单已留成 Kumi 表单区块（还没选表单，页面检查会提示用户选），运行中不用问。",
     parameters: importParams,
     executionMode: "sequential",
     execute: guarded<{ section?: number; pageId?: string }>(async (p, t) => {

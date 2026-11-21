@@ -67,7 +67,6 @@ const dict: Record<string, string> = {
   "嵌入内容（{hosts}）{n} 处没有还原": "{n} embeds ({hosts}) weren't restored",
   "嵌入内容（视频、地图等）{n} 处没有还原": "{n} embeds (videos, maps, etc.) weren't restored",
   "画布动画 {n} 处没有还原": "{n} canvas animations weren't restored",
-  "表单 {n} 个没有还原：换成 Kumi 表单组件": "{n} forms weren't restored: replace them with the Kumi form component",
   "压缩包里的视频 {n} 个没有带过来": "{n} videos in the ZIP weren't brought over",
   "轮播 {n} 处按静态排列还原：可以换成内置轮播组件": "{n} carousels were restored as static layouts: you can replace them with the built-in carousel",
   "页面的动画效果没有还原": "The page's animations weren't restored",
@@ -137,7 +136,8 @@ const dict: Record<string, string> = {
   "请对照原页把这页补齐、润色：先看整页，找出需要补的区块（内容缺了、排版明显不对、手机上不好看、图片太大），只改这些，改动尽量合并；不要整页重做，文字逐字保留。区块名和按钮的埋点名也改成看得懂的。": "Please fill in and polish this page against the original: look over the whole page, find the sections that need work (missing content, clearly wrong layout, poor on mobile, oversized images), change only those and combine the changes where you can. Don't redo the whole page and keep the text word for word. Also give sections and button tracking names readable names.",
   "还原不了的地方：{list}。": "Parts that couldn't be restored: {list}.",
   "（第 {n} 个区块）": " (sections {n})",
-  "原页上的表单没有还原：其它都改完之后，再问我用哪份 Kumi 表单替换。": "The original page's forms weren't restored: after everything else is done, ask me which Kumi form to use instead.",
   "导入的页面结构有问题，没能转成页面：请重新导入或换一个来源": "The imported page's structure has a problem, so it couldn't be converted. Import again or use another source",
+  "表单 {n} 个已留成 Kumi 表单区块：在页面检查里选一份表单": "{n} forms were left as Kumi form blocks: pick a form in Page check",
+  "需要处理的区块：第 {list} 个。这些都处理完再结束；结束时用一句话说改了哪些、还剩哪些。": "Sections to work on: {list}. Finish all of them before stopping; when you're done, say in one sentence what you changed and what's left.",
 };
 export default dict;

@@ -13,7 +13,7 @@ export function riskText(r: Pick<ImportRisk, "kind" | "count" | "detail">): stri
     case "canvas":
       return t("画布动画 {n} 处没有还原", { n });
     case "form":
-      return t("表单 {n} 个没有还原：换成 Kumi 表单组件", { n });
+      return t("表单 {n} 个已留成 Kumi 表单区块：在页面检查里选一份表单", { n });
     case "video":
       return t("压缩包里的视频 {n} 个没有带过来", { n });
     case "carousel":

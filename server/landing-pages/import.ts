@@ -174,6 +174,8 @@ type Manifest = {
   scripts: { item: ImportScript; parts: RawScript[]; noscripts: string[] }[];
   /** 每个区块里原页面脚本的标识（内联开头 80 字 / 外链地址）：页面脚本没保留时风险挂到区块上 */
   sectionScripts?: { ptId: string; name: string; keys: string[] }[];
+  /** 服务端降级处理过的区块（开场指令列出来让 AI 逐个看） */
+  degraded?: string[];
   risks: ImportRisk[];
   pageHost: string | null;
 };
@@ -420,19 +422,24 @@ export async function unpackZip(bytes: Uint8Array): Promise<{ files: Map<string,
   const WANTED = /\.(?:html?|css|png|jpe?g|gif|webp|avif|svg|woff2?|ttf|otf|js)$/i;
   let total = 0;
   /** 中央目录里的每个名字：要解的给目录里写的大小，不要的给 -1（本地头里出现目录里没有的名字 = 两处不一致，拒） */
-  const allowed: Record<string, number> = {};
+  // 键是 fflate 解压时用的名字（没有 UTF-8 标志按 latin1），不用普通对象（名字可能是 __proto__ 之类）
+  const allowed: Record<string, number> = Object.create(null);
   const names = new Set<string>();
+  /** fflate 的名字 → 给页面用的名字（没标志的包里的 UTF-8 / Shift_JIS 名字，HTML 里引用的是它） */
+  const display = new Map<string, string>();
   for (const e of dir) {
-    if (zipPathProblem(e.name)) throw new ImportFailure("zip_path", e.name.slice(0, 120));
+    if (zipPathProblem(e.name) || zipPathProblem(e.displayName)) throw new ImportFailure("zip_path", e.displayName.slice(0, 120));
     // 重复的文件名（解压时后一个会悄悄盖掉前一个）
-    if (names.has(e.name)) throw new ImportFailure("zip_path", e.name.slice(0, 120));
+    if (names.has(e.name) || names.has(`\u0000${e.displayName}`)) throw new ImportFailure("zip_path", e.displayName.slice(0, 120));
     names.add(e.name);
+    names.add(`\u0000${e.displayName}`);
+    display.set(e.name, e.displayName);
     allowed[e.name] = -1;
     if (e.symlink) throw new ImportFailure("zip_path", e.name.slice(0, 120));
     if (e.directory) continue;
     if (e.encrypted) throw new ImportFailure("zip_unsupported");
     if (e.compression !== 0 && e.compression !== 8) throw new ImportFailure("zip_unsupported");
-    if (!WANTED.test(e.name) || e.name.startsWith("__MACOSX/") || /(?:^|\/)\._/.test(e.name)) continue;
+    if (!WANTED.test(e.displayName) || e.displayName.startsWith("__MACOSX/") || /(?:^|\/)\._/.test(e.displayName)) continue;
     if (e.size > IMPORT_LIMITS.zipEntryBytes) throw new ImportFailure("zip_too_large");
     // 压缩比：解压后超过 1MB 的条目，比压缩后大 100 倍以上按压缩炸弹拒
     if (e.size > 1024 * 1024 && e.size > Math.max(1, e.compressedSize) * IMPORT_LIMITS.zipRatio) throw new ImportFailure("zip_too_large");
@@ -445,7 +452,7 @@ export async function unpackZip(bytes: Uint8Array): Promise<{ files: Map<string,
   if (!r.ok) throw new ImportFailure(r.error === "format" ? "zip_unsupported" : r.error === "timeout" ? "timeout" : "zip_too_large");
   const raw = r.out;
   const files = new Map<string, Uint8Array>();
-  for (const [name, b] of Object.entries(raw)) files.set(name, b);
+  for (const [name, b] of Object.entries(raw)) files.set(display.get(name) ?? name, b);
   // 入口：最浅一层的 index.html，没有就最浅一层里最大的 .html
   const htmls = [...files.keys()].filter((n) => /\.html?$/i.test(n));
   if (!htmls.length) throw new ImportFailure("no_html_entry");
@@ -480,7 +487,8 @@ export function cssRefs(text: string): { images: string[]; fonts: FontFaceRef[];
   const faces = text.match(/@font-face\s*\{[^}]*\}/gi) ?? [];
   const faceUrls = new Set<string>();
   for (const f of faces) {
-    const family = /font-family\s*:\s*(['"]?)([^;'"}]+)\1/i.exec(f)?.[2]?.trim();
+    // 家族名与转换里同一规则：只留字母、数字、空格、点、下划线、连字符
+    const family = (/font-family\s*:\s*(['"]?)([^;'"}]+)\1/i.exec(f)?.[2] ?? "").replace(/[^\p{L}\p{N} _.-]+/gu, " ").replace(/\s+/g, " ").trim();
     const urls = [...f.matchAll(/url\(\s*(['"]?)([^'")]+)\1\s*\)(?:\s*format\(\s*['"]?([\w-]+)['"]?\s*\))?/gi)].map((m) => ({ url: m[2]!.trim(), format: (m[3] ?? "").toLowerCase() }));
     for (const u of urls) faceUrls.add(u.url);
     if (!family || !urls.length) continue;
@@ -636,7 +644,7 @@ export async function runImport(workspaceId: string, p: Payload, progress: Progr
     return pr;
   };
   const sheets = d.stylesheets.slice(0, IMPORT_LIMITS.stylesheets);
-  if (d.stylesheets.length > sheets.length) addRisk("styles_partial");
+  if (Math.max(d.stylesheetCount ?? 0, d.stylesheets.length) > sheets.length) addRisk("styles_partial");
   void pool(sheets, 6, async (s) => void (await loadCss(s.href)));
   const takeCss = async (href: string, media: string, depth: number) => {
     if (css.length >= IMPORT_LIMITS.stylesheets || cssTotal >= IMPORT_LIMITS.cssBytes) return;
@@ -765,6 +773,7 @@ export async function runImport(workspaceId: string, p: Payload, progress: Progr
     fonts,
     scripts: [...cls.groups.values()],
     sectionScripts: out.sectionScripts,
+    degraded: out.degraded,
     risks,
     pageHost,
   };
@@ -835,7 +844,7 @@ class Superseded extends Error {}
 const RISK_TEXT: Record<ImportRiskKind, string> = {
   iframe: msg("嵌入内容（视频、地图等）{n} 处没有还原"),
   canvas: msg("画布动画 {n} 处没有还原"),
-  form: msg("表单 {n} 个没有还原：换成 Kumi 表单组件"),
+  form: msg("表单 {n} 个已留成 Kumi 表单区块：在页面检查里选一份表单"),
   video: msg("压缩包里的视频 {n} 个没有带过来"),
   carousel: msg("轮播 {n} 处按静态排列还原：可以换成内置轮播组件"),
   animation: msg("页面的动画效果没有还原"),
@@ -850,12 +859,14 @@ const RISK_TEXT: Record<ImportRiskKind, string> = {
 export const importRiskText = (ui: Locale, r: Pick<ImportRisk, "kind" | "count">): string => translate(ui, RISK_TEXT[r.kind] ?? RISK_TEXT.animation, { n: r.count });
 
 /** 开场指令（新建的页：编辑器直接发出，Agent 补齐与润色） */
-export function importKickoff(ui: Locale, o: { source: ImportSourceInfo; sections: number; images: number; risks: ImportRisk[]; code: number; sectionNo: (ptId: string | undefined) => number | null }): string {
+export function importKickoff(ui: Locale, o: { source: ImportSourceInfo; sections: number; images: number; risks: ImportRisk[]; code: number; sectionNo: (ptId: string | undefined) => number | null; todo: number[] }): string {
   // 以用户的名义发出：只写人话，不写工具名，也不把原页面上的外部文字（区块名、图片文件名、主机）写进来，区块用序号
   const lines = [
     translate(ui, msg("这页是从「{source}」导入的：已经按原页转成了可编辑的初稿（{sections} 个区块、{images} 张图片），文字与图片都在。"), { source: o.source.url ?? o.source.name, sections: o.sections, images: o.images }),
     translate(ui, msg("请对照原页把这页补齐、润色：先看整页，找出需要补的区块（内容缺了、排版明显不对、手机上不好看、图片太大），只改这些，改动尽量合并；不要整页重做，文字逐字保留。区块名和按钮的埋点名也改成看得懂的。")),
   ];
+  // 服务端算出的待处理清单：有还原风险或被降级处理过的区块
+  if (o.todo.length) lines.push(translate(ui, msg("需要处理的区块：第 {list} 个。这些都处理完再结束；结束时用一句话说改了哪些、还剩哪些。"), { list: o.todo.join(", ") }));
   const rest = o.risks.filter((r) => r.kind !== "page_scripts" && r.kind !== "code_budget" && r.kind !== "form");
   if (rest.length)
     lines.push(
@@ -871,7 +882,7 @@ export function importKickoff(ui: Locale, o: { source: ImportSourceInfo; section
           .join("；"),
       }),
     );
-  if (o.risks.some((r) => r.kind === "form")) lines.push(translate(ui, msg("原页上的表单没有还原：其它都改完之后，再问我用哪份 Kumi 表单替换。")));
+  // 表单：原位置已经留了 Kumi 表单区块，页面检查里会提示选一份，不在这一轮里问
   if (o.code) lines.push(translate(ui, msg("原页面的 {n} 段追踪代码已放进页面的「代码」，不用再加。"), { n: o.code }));
   return lines.join("\n");
 }
@@ -985,7 +996,8 @@ export async function commitImport(ctx: Context, id: string, body: ImportCommitB
     const structure = { ...m.structure, source: p.source, sections: m.structure.sections.map((s) => ({ ...s, images: s.images.map((im) => ({ ...im, src: im.src.startsWith("kumi-asset:") ? (urls[im.src.slice(11)] ?? "") : im.src })) })) };
     const sref = await putBlob(ctx.workspaceId, JSON.stringify(structure));
     const noOf = new Map(m.structure.sections.map((x) => [x.ptId, x.index + 1]));
-    const kick = await putBlob(ctx.workspaceId, importKickoff(ui, { source: p.source, sections: m.structure.sections.length, images: Object.keys(urls).length, risks, code: code.snippets.length, sectionNo: (ptId) => (ptId ? (noOf.get(ptId) ?? null) : null) }));
+    const todo = [...new Set([...risks.map((r) => r.ptId), ...(m.degraded ?? [])].map((x) => (x ? noOf.get(x) : undefined)).filter((n): n is number => !!n))].sort((a, b) => a - b);
+    const kick = await putBlob(ctx.workspaceId, importKickoff(ui, { source: p.source, sections: m.structure.sections.length, images: Object.keys(urls).length, risks, code: code.snippets.length, sectionNo: (ptId) => (ptId ? (noOf.get(ptId) ?? null) : null), todo }));
     const link: LandingPageImportLink = { importId: id, source: p.source, at: now(), structureSha: sref.sha, kickoffSha: kick.sha, kickoffFor: ctx.userId, kickoffMode: "send", risks: risks.slice(0, 50) };
     const { casSettings } = await import("./seo.ts");
     await casSettings(ctx, pageId, (cur) => ({ ...cur, import: link }), { touch: false });

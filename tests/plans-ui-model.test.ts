@@ -107,3 +107,14 @@ test("撤回 / 重做沿修订链：连按撤回一笔一笔往回，不会撤�
   assert.deepEqual(M.undoTargets(revs), { undo: 9, redo: null });
   assert.deepEqual(M.undoTargets([]), { undo: null, redo: null });
 });
+
+test("有画像却没有文案：完整性校验报 copies_missing（真实模型首轮漏写 03 价值主张）", async () => {
+  const { messagingGaps } = await import("../shared/plans/completeness.ts");
+  const m = normalizeMessaging({ personas: [{ name: "A", analysis: [{ key: "situation", bullet: "x", details: "y" }] }] });
+  assert.ok(messagingGaps(m).some((g) => g.code === "copies_missing"));
+  const withCopy = normalizeMessaging({ ...m, copies: [{ id: "c1", text: "文案", status: "candidate" }] });
+  assert.ok(!messagingGaps(withCopy).some((g) => g.code === "copies_missing"));
+  assert.ok(!messagingGaps(normalizeMessaging({})).some((g) => g.code === "copies_missing"), "还没有画像时只报没有画像");
+  assert.equal(M.gapText({ code: "copies_missing" }), "还没有价值主张文案");
+  assert.equal(M.gapText({ code: "something_new" }), "还有内容没写全");
+});

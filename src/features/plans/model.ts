@@ -371,6 +371,8 @@ export function gapText(g: { code: string; target?: string; n?: number }): strin
       return t("诉求轴不到 3 条");
     case "benefits":
       return t("选择理由不到 2 条或栏没写全");
+    case "copies_missing":
+      return t("还没有价值主张文案");
     case "copies_count":
     case "copies_uses":
     case "copies_reference":
@@ -382,8 +384,12 @@ export function gapText(g: { code: string; target?: string; n?: number }): strin
       return t("构成不到 3 块");
     case "section_slots":
       return t("区块「{name}」还有内容没写", { name: target });
-    default:
+    case "wf_missing":
+    case "wf_extra":
+    case "wf_copy_missing":
       return t("线框和构成还没对上");
+    default:
+      return t("还有内容没写全");
   }
 }
 

@@ -36,6 +36,9 @@ export function messagingGaps(m: Messaging, o: { materialHasData?: boolean } = {
   if (!m.personas.length) gaps.push({ code: "no_persona", text: "No persona at all — write at least one persona." });
   if (m.personas.length > MAX_PERSONAS) gaps.push({ code: "too_many_personas", n: MAX_PERSONAS, text: `At most ${MAX_PERSONAS} personas.` });
   if (!m.zeitgeist.some((p) => filled(p.details))) gaps.push({ code: "zeitgeist_missing", text: 'The "zeitgeist" object is missing — research what is in the air now for this audience and write it.' });
+  // 真实模型复测（Task 9）：首轮写完画像、卡片、诉求轴就停了，03 价值主张是空的——第一批文案也是诉求设计的一部分
+  if (m.personas.length && !m.copies.some((c) => c.status !== "avoided"))
+    gaps.push({ code: "copies_missing", n: 20, text: 'Part 03 (value proposition) is empty — write the first batch of 20 catch copies as a "copies" object (action "append") in this same proposal.' });
   for (const p of m.personas) {
     const missing = missingSlots(p.analysis, PERSONA_SLOTS);
     if (missing.length) gaps.push({ code: "persona_slots", target: p.name, slots: missing, text: `Persona "${p.name}": missing ${missing.join(", ")}.` });

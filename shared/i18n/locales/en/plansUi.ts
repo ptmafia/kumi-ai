@@ -394,6 +394,8 @@ const dict: Record<string, string> = {
   "已重做「{label}」": "Redid “{label}”",
   "还缺：{items}。": "Still missing: {items}.",
   "从用户画像出发，整理商品、竞品、流量渠道和转化目标，再定页面要回应的诉求与选择我们的理由。构成和线框都以它为依据。": "Start from the personas, set out the product, competitors, traffic sources and conversion goal, then decide what the page must answer and why customers choose you. The outline and wireframe build on this.",
+  "还没有价值主张文案": "No value-proposition copy yet",
+  "还有内容没写全": "Some content is still incomplete",
 };
 
 export default dict;

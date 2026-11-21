@@ -20,6 +20,7 @@ import { LeftPanel, type LeftTab } from "./left/LeftPanel";
 import { MediaDialog, uploadImage } from "./MediaDialog";
 import type { MediaKind } from "./InsertMenu";
 import { PageCheck } from "./PageCheck";
+import { dismissImportRisks } from "../import/api";
 import { PreviewPane } from "./PreviewPane";
 import { previewWidths, restorePreviewFrames } from "./PreviewFrames";
 import { SaveComponentDialog } from "./SaveComponentDialog";
@@ -149,7 +150,7 @@ export function LandingPageEditorPage({ id, tab = "edit", data, refresh }: { id:
 
   const askAi = ed.askAi;
   // 从企划做成的页面：开场指令预填进 AI 输入框（窄屏同时打开抽屉）、「刚做成 / 刚更新」的提示
-  usePlanArrival(id, ed, (text, send) => (askAi(text, send), setAiOpen(true)), ed.canEdit && tab !== "preview");
+  usePlanArrival(id, ed, (text, send) => (askAi(text, send), setAiOpen(true)), ed.canEdit && tab !== "preview", () => setCheckOpen(true));
   const host: HostActions = useMemo(
     () => ({
       aiCopy: (info: ElementInfo) => {
@@ -240,7 +241,7 @@ export function LandingPageEditorPage({ id, tab = "edit", data, refresh }: { id:
   ) : null;
   const rightPanel =
     checkOpen && handle && !preview ? (
-      <PageCheck handle={handle} check={ed.check} source={draft.value ?? ""} onClose={() => setCheckOpen(false)} locked={ed.locked} openInspector={wide} onAskAi={(text) => (handle.closeInspector(), askAi(text, true), setCheckOpen(false), setAiOpen(true))} />
+      <PageCheck handle={handle} check={ed.check} source={draft.value ?? ""} onClose={() => setCheckOpen(false)} locked={ed.locked} openInspector={wide} onAskAi={(text) => (handle.closeInspector(), askAi(text, true), setCheckOpen(false), setAiOpen(true))} onDismissImport={() => dismissImportRisks(id).then(() => ed.refreshCheck(), (e: Error) => void toast.error(e.message))} />
     ) : null;
 
   return (

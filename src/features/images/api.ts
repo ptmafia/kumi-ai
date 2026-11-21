@@ -40,6 +40,7 @@ export const ORIGIN_LABEL: Record<ImageOrigin, string> = {
   migrated: t("页面里的图"),
   figma: t("来自 Figma"),
   ai: t("AI 生成"),
+  import: t("导入的网页"),
 };
 
 export const SOURCE_LABEL: Record<ImageSource, string> = {

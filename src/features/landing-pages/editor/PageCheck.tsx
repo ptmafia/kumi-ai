@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { CircleAlert, CircleCheck, CircleDashed, Sparkles, X } from "lucide-react";
+import { AlertTriangle, CircleAlert, CircleCheck, CircleDashed, Sparkles, X } from "lucide-react";
 import type { InspectKind, InspectRow, LpEditorHandle } from "@ptengine/lp-editor";
 import type { LandingPageCheck } from "../../../../shared/landing-pages/api.ts";
 import { Button } from "@/components/ui/button";
@@ -8,6 +8,8 @@ import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { trackNameOf } from "./inspector/ActionPanel";
 import { FORM_COMPONENT_ID } from "./kumiFormComponent";
+import { riskText } from "../import/importText";
+import type { ImportRiskKind } from "../../../../shared/landing-pages/import.ts";
 
 type Tab = InspectKind;
 
@@ -52,7 +54,7 @@ const STATUS_ICON = { configured: CircleCheck, unconfigured: CircleDashed, misco
  *   - 表单：Kumi 表单组件选了哪份表单、发布了没有；页内表单不把答卷交给 Kumi（说明）；
  *   - 埋点：每个 CTA 有没有埋点名；「AI 命名埋点」交给 AI 面板一次起好。
  */
-export function PageCheck({ handle, check, source, onClose, onAskAi, locked, openInspector }: { handle: LpEditorHandle; check: LandingPageCheck | null; source: string; onClose: () => void; onAskAi: (text: string) => void; locked: boolean; openInspector: boolean }) {
+export function PageCheck({ handle, check, source, onClose, onAskAi, locked, openInspector, onDismissImport }: { handle: LpEditorHandle; check: LandingPageCheck | null; source: string; onClose: () => void; onAskAi: (text: string) => void; locked: boolean; openInspector: boolean; onDismissImport?: () => Promise<void> }) {
   const [tab, setTab] = useState<Tab>("cta");
   const [highlight, setHighlight] = useState(handle.ctaHighlight());
   // 打开时焦点移进抽屉（Esc 能关、键盘接着往下走）；关掉时还给打开它的按钮
@@ -86,6 +88,9 @@ export function PageCheck({ handle, check, source, onClose, onAskAi, locked, ope
   const shells = kumiFormShells(source);
   const unpublished = new Set((check?.issues ?? []).filter((i) => i.rule === "FORM_NOT_PUBLISHED" && i.ptId).map((i) => i.ptId!));
   const blocking = check?.blocking ?? [];
+  // 导入网页时没还原的地方（非阻止；区块删掉了的服务端已经不列）
+  const importRisks = (check?.issues ?? []).filter((i) => i.rule === "IMPORT_RISK");
+  const [dismissing, setDismissing] = useState(false);
   const issueAt = (rule: string) => check?.issues.find((i) => i.rule === rule && i.ptId)?.ptId;
   const unnamed = reports.track.rows.filter((r) => r.status !== "configured");
   const tabs: [Tab, string, number][] = [
@@ -128,6 +133,38 @@ export function PageCheck({ handle, check, source, onClose, onAskAi, locked, ope
             </>
           )}
         </section>
+        {importRisks.length > 0 && (
+          <section aria-labelledby="lp-check-import" className="border-b border-divider px-4 py-3" data-lp-check-import>
+            <div className="mb-1.5 flex items-center gap-2">
+              <p id="lp-check-import" className="m-0 flex-1 text-caption font-medium text-ink-2">
+                {t("导入时没还原的（{n}）", { n: importRisks.length })}
+              </p>
+              {onDismissImport && !locked && (
+                <Button size="sm" variant="ghost" disabled={dismissing} onClick={() => (setDismissing(true), void onDismissImport().finally(() => setDismissing(false)))} data-lp-check-import-dismiss>
+                  {t("知道了")}
+                </Button>
+              )}
+            </div>
+            <ul className="m-0 flex list-none flex-col gap-1 p-0">
+              {importRisks.map((r, i) => {
+                const p = r.params ?? {};
+                const text = riskText({ kind: String(p.kind) as ImportRiskKind, count: Number(p.count) || 1, ...(p.detail ? { detail: String(p.detail) } : {}) });
+                return (
+                  <li key={i}>
+                    <button type="button" disabled={!r.ptId} onClick={() => r.ptId && goTo(r.ptId)} className="relative hit-area flex w-full items-start gap-1.5 rounded-md px-1.5 py-1 text-left text-caption text-ink-2 hover:bg-hover disabled:hover:bg-transparent">
+                      <AlertTriangle aria-hidden className="mt-0.5 size-3.5 shrink-0 text-warn-fg" />
+                      <span className="flex-1">
+                        {text}
+                        {p.section ? <span className="text-ink-3">{t("（{section}）", { section: String(p.section) })}</span> : null}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="m-0 mt-1.5 text-caption text-ink-3">{t("不挡发布。可以请 AI 换成内置组件或 Kumi 表单。")}</p>
+          </section>
+        )}
         <div role="tablist" aria-label={t("检查项")} className="flex gap-1 border-b border-divider px-3">
           {tabs.map(([k, label, n]) => (
             <button

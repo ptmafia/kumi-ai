@@ -159,7 +159,7 @@ function RouteSwitch({
     case "landingPages":
       return <LandingPagesListPage key={ws} data={data} />;
     case "landingPageNew":
-      return <LandingPageNewPage key={ws} data={data} spec={route.spec} />;
+      return <LandingPageNewPage key={ws} data={data} spec={route.spec} way={route.way} importId={route.import} />;
     // 企划（第三个官方模块）：列表、新建、编辑器（三幕）
     case "plans":
       return <PlansListPage key={ws} data={data} />;

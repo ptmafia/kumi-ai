@@ -108,7 +108,7 @@ export type Route =
   | { name: "formEdit"; id: string; tab?: FormTab; section?: string }
   | { name: "landingPages" }
   /** spec：从设计规范页「在落地页里用」进来时预选的那套 */
-  | { name: "landingPageNew"; spec?: string }
+  | { name: "landingPageNew"; spec?: string; /** 「导入网页」：way=import 选中导入；import=<导入 id> 看这次导入的进度 / 审阅 */ way?: "import"; import?: string }
   | { name: "landingPageEdit"; id: string; tab?: LandingPageTab; section?: string }
   /** 企划（第三个官方模块）：列表 #/plans、新建 #/plans/new、编辑 #/plans/<id>[/<step>] */
   | { name: "plans" }
@@ -235,8 +235,10 @@ export function toHash(r: Route): string {
       return `#/forms/${e(r.id)}${r.tab && r.tab !== "edit" ? `/${r.tab}${r.section ? `/${e(r.section)}` : ""}` : ""}`;
     case "landingPages":
       return "#/landing-pages";
-    case "landingPageNew":
-      return r.spec ? `#/landing-pages/new?${new URLSearchParams({ spec: r.spec })}` : "#/landing-pages/new";
+    case "landingPageNew": {
+      const q = new URLSearchParams({ ...(r.spec ? { spec: r.spec } : {}), ...(r.import ? { import: r.import } : r.way ? { way: r.way } : {}) }).toString();
+      return q ? `#/landing-pages/new?${q}` : "#/landing-pages/new";
+    }
     case "landingPageEdit":
       return `#/landing-pages/${e(r.id)}${r.tab && r.tab !== "edit" ? `/${r.tab}${r.section ? `/${e(r.section)}` : ""}` : ""}`;
     case "plans":
@@ -444,8 +446,14 @@ function parse(raw: string): Route {
     case "landing-pages": {
       if (!seg[1]) return { name: "landingPages" };
       if (seg[1] === "new") {
-        const spec = new URLSearchParams(query).get("spec");
-        return spec && /^design_spec_[a-z0-9]{1,64}$/.test(spec) ? { name: "landingPageNew", spec } : { name: "landingPageNew" };
+        const q = new URLSearchParams(query);
+        const spec = q.get("spec");
+        const imp = q.get("import");
+        return {
+          name: "landingPageNew",
+          ...(spec && /^design_spec_[a-z0-9]{1,64}$/.test(spec) ? { spec } : {}),
+          ...(imp && /^imp_[a-f0-9]{24}$/.test(imp) ? { import: imp } : q.get("way") === "import" ? { way: "import" as const } : {}),
+        };
       }
       const tab = inList(LANDING_PAGE_TABS, seg[2]) && seg[2] !== "edit" ? seg[2] : undefined;
       // 发布页的分区（#/landing-pages/<id>/publish/seo）

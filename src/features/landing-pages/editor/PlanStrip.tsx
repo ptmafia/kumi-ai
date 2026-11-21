@@ -23,8 +23,10 @@ const toastedArrivals = new WeakSet<HandoffArrival>();
  * 不是从企划来的页面这一行不出现（AI 面板原样）。AI 面板停靠在右边时这一行在面板顶上；面板收在抽屉里（窄）或没有 AI 面板（只读）时在顶栏下面。
  * 开场指令与「刚做成」的提示在 usePlanArrival（编辑器页挂一次，不随这一行换位置重复执行）。
  */
-export function usePlanArrival(pageId: string, ed: LpEditor, onKickoff: (text: string, send: boolean) => void, ready: boolean): void {
+export function usePlanArrival(pageId: string, ed: LpEditor, onKickoff: (text: string, send: boolean) => void, ready: boolean, onOpenCheck?: () => void): void {
   const plan = ed.record?.plan ?? null;
+  // 导入网页建的页（server/landing-pages/import.ts）：开场指令同一个接口兑付，刚导入过来时直接发出
+  const imported = ed.record?.import ?? null;
   // 刚从企划做成 / 更新过来（本标签页）：只认一次，先记下——开场指令是否直接发出要看它
   const arrival = useRef<HandoffArrival | null | undefined>(undefined);
   if (arrival.current === undefined) arrival.current = peekHandoffArrival(pageId);
@@ -37,7 +39,7 @@ export function usePlanArrival(pageId: string, ed: LpEditor, onKickoff: (text: s
     return () => void (mounted.current = false);
   }, []);
   // 画布接上之后再取（打开编辑器那一下可能重新挂载一次；取到时已卸载就先存着）
-  const pending = !!plan?.kickoffPending && ed.canEdit && ready && !!ed.handle;
+  const pending = !!(plan?.kickoffPending || imported?.kickoffPending) && ed.canEdit && ready && !!ed.handle;
   useEffect(() => {
     const s = stashed.get(pageId);
     if (!s || !ready || !ed.handle) return;
@@ -47,6 +49,8 @@ export function usePlanArrival(pageId: string, ed: LpEditor, onKickoff: (text: s
   useEffect(() => {
     if (!pending || taken.current) return;
     taken.current = true;
+    // 开场指令来自导入（不是企划）：提示换成导入的说法
+    const fromImport = !plan?.kickoffPending && !!imported?.kickoffPending;
     void post<{ text: string | null; send: boolean; blocked: { code: "no_model" | "no_credits"; message: string } | null }>(`/landing-pages/${enc(pageId)}/plan-kickoff`)
       .then((r) => {
         if (!r.text) return;
@@ -57,8 +61,8 @@ export function usePlanArrival(pageId: string, ed: LpEditor, onKickoff: (text: s
         if (mounted.current) kick.current(r.text, send);
         else stashed.set(pageId, { text: r.text, send });
         if (r.blocked)
-          toast.warning(r.blocked.code === "no_model" ? t("AI 现在用不了，正式设计没有开始") : t("积分不够，正式设计没有开始"), {
-            description: t("{reason} 开场指令留在 AI 输入框里，配好后按发送就行。", { reason: r.blocked.message }),
+          toast.warning(r.blocked.code === "no_model" ? (fromImport ? t("AI 现在用不了，还没开始对照原页补齐") : t("AI 现在用不了，正式设计没有开始")) : fromImport ? t("积分不够，还没开始对照原页补齐") : t("积分不够，正式设计没有开始"), {
+            description: fromImport ? t("开场指令留在 AI 输入框里，配好后按发送就行。") : t("{reason} 开场指令留在 AI 输入框里，配好后按发送就行。", { reason: r.blocked.message }),
             duration: Infinity,
             action: { label: r.blocked.code === "no_model" ? t("去配模型") : t("看积分"), onClick: () => go({ name: "settings", tab: r.blocked!.code === "no_model" ? "models" : "billing" }) },
           });
@@ -70,6 +74,16 @@ export function usePlanArrival(pageId: string, ed: LpEditor, onKickoff: (text: s
   }, [pending, pageId]);
   useEffect(() => {
     const a = arrival.current;
+    if (!plan && imported && a && !toastedArrivals.has(a)) {
+      toastedArrivals.add(a);
+      if (!imported.kickoffPending) clearHandoffArrival(pageId);
+      const n = imported.risks.length;
+      toast.success(t("已导入「{source}」", { source: imported.source.url ?? imported.source.name }), {
+        description: n ? t("有 {n} 处没能还原，列在「页面检查」里", { n }) : t("AI 正在对照原页补齐细节"),
+        ...(n && onOpenCheck ? { action: { label: t("页面检查"), onClick: onOpenCheck }, duration: 10_000 } : {}),
+      });
+      return;
+    }
     if (!plan || plan.missing || !a || toastedArrivals.has(a)) return;
     toastedArrivals.add(a);
     // 没有开场指令要兑付（更新、已经一致）：提示弹过就清；有的话等读走开场指令后再清
@@ -97,7 +111,7 @@ export function usePlanArrival(pageId: string, ed: LpEditor, onKickoff: (text: s
           : {}),
       });
     }
-  }, [pageId, plan]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [pageId, plan, imported]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 export function PlanStrip({ ed }: { ed: LpEditor }) {

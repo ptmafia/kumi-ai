@@ -121,6 +121,7 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   module_handoff: (a) => ({ kind: "tool", kindLabel: moduleKind("plan"), name: a.mode === "update" ? t("更新已做的那页") : t("做成页面") }),
   // 落地页搭建：读 Figma 设计稿、把片段存成组件
   figma_read: () => ({ kind: "tool", kindLabel: moduleKind("landing_page"), name: t("读取 Figma 设计稿") }),
+  import_page: (a) => ({ kind: "tool", kindLabel: moduleKind("landing_page"), name: typeof a.section === "number" ? t("对照原页第 {n} 个区块", { n: a.section + 1 }) : t("读取导入的原页") }),
   lp_component_save: (a) => ({ kind: "tool", kindLabel: moduleKind("landing_page"), name: str(a.name) ? t("保存组件「{name}」", { name: str(a.name) }) : t("保存组件") }),
   // 企划搭建：联网调研（server/engine/web-tools.ts）；不写搜索服务的名字
   web_search: (a) => ({ kind: "tool", kindLabel: "", name: str(a.query) ? t("联网搜索：{query}", { query: str(a.query) }) : t("联网搜索") }),

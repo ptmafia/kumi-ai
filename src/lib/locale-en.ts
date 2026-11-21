@@ -44,5 +44,6 @@ import lpFigma from "../../shared/i18n/locales/en/lpFigma.ts";
 import lpEditor from "../../shared/i18n/locales/en/lpEditor.ts";
 import fonts from "../../shared/i18n/locales/en/fonts.ts";
 import lpCode from "../../shared/i18n/locales/en/lpCode.ts";
+import lpImport from "../../shared/i18n/locales/en/lpImport.ts";
 import lpPages from "../../shared/i18n/locales/en/lpPages.ts";
-export default Object.assign({}, common, app, components, auth, home, sessions, conversation, agents, connections, assets, apps, settings, server, evals, cards, reviews, mention, agentCreate, tables, ontology, billing, memory, assistant, automations, mcp, mcpUi, today, fastAnswer, uiConfig, onboarding, decisions, learn, suggestions, officialModules, formsPublish, landingPages, lpFigma, lpEditor, lpPages, images, designSpec, imageGen, plans, plansUi, fonts, lpCode) as Record<string, string>;
+export default Object.assign({}, common, app, components, auth, home, sessions, conversation, agents, connections, assets, apps, settings, server, evals, cards, reviews, mention, agentCreate, tables, ontology, billing, memory, assistant, automations, mcp, mcpUi, today, fastAnswer, uiConfig, onboarding, decisions, learn, suggestions, officialModules, formsPublish, landingPages, lpFigma, lpEditor, lpPages, images, designSpec, imageGen, plans, plansUi, fonts, lpCode, lpImport) as Record<string, string>;

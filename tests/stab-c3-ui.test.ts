@@ -121,7 +121,13 @@ test("I3 ⌘K 资产结果：类型写在右侧；被截断时「查看全部 n 
   assert.deepEqual(parseHash("#/assets?folder=f1"), { name: "assets", folderId: "f1" });
   assert.equal(toHash({ name: "assets", folderId: "f1" }), "#/assets?folder=f1");
   assert.deepEqual(assetItems("", page, String), []);
-  assert.match(assetSearchPath(" 双11 "), new RegExp(`^/assets\\?q=%E5%8F%8C11&limit=${SEARCH_LIMITS.assets}&kind=folder%2Cpage%2Cfile%2Cmessage%2Ctable%2Cform%2Clanding_page%2Cptengine_profile$`));
+  assert.match(assetSearchPath(" 双11 "), new RegExp(`^/assets\\?q=%E5%8F%8C11&limit=${SEARCH_LIMITS.assets}&kind=folder%2Cpage%2Cfile%2Cmessage%2Ctable%2Cform%2Clanding_page%2Cplan%2Cdesign_spec%2Cptengine_profile$`));
+  // 企划、设计规范和落地页、表单一样搜得到：企划进企划编辑页，设计规范进资产详情
+  const specs = assetItems("春季", { items: [{ id: "plan_1", kind: "plan", name: "春季企划" }, { id: "design_spec_1", kind: "design_spec", name: "春季品牌规范" }] }, (k) => (k === "plan" ? "企划" : "设计规范"));
+  assert.deepEqual(specs.map((x) => [x.label, x.meta, x.route]), [
+    ["春季企划", "企划", { name: "planEdit", id: "plan_1" }],
+    ["春季品牌规范", "设计规范", { name: "asset", assetId: "design_spec_1" }],
+  ]);
 });
 
 test("M6 ⌘K 不叠在模态框上：开着「放弃未保存的更改?」这类确认框 / 对话框时不打开；弹出框、窄屏导航抽屉不拦", async () => {

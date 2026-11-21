@@ -6,6 +6,7 @@ import { AssetFrame } from "@/components/AssetFrame";
 import { Segmented } from "@/components/ui/segmented";
 import { Spinner } from "@/components/ui/spinner";
 import { t } from "@/lib/i18n";
+import { exportErrorText } from "./libraryRequests";
 
 /**
  * 预览里的图片：成品里是 Kumi 同源地址（/api/landing-pages/:id/media/…，登录可见），而预览跑在不透明源的沙箱里（AssetFrame）拿不到登录态，
@@ -55,7 +56,7 @@ export function PreviewPane({ handle, pageId }: { handle: LpEditorHandle; pageId
       .export()
       .then((r) => inlineMedia(r.document, pageId))
       .then((h) => alive && setHtml(h))
-      .catch((e) => alive && setError((e as Error).message));
+      .catch((e) => alive && setError(exportErrorText(e)));
     return () => {
       alive = false;
     };

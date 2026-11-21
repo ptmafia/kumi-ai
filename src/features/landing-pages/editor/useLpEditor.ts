@@ -18,6 +18,7 @@ import { checkLandingPage, getLandingPage, landingComponentsCatalog, saveLanding
 import { aiLockNext, beforeSend as planBeforeSend, editedAction, type AiLock, type AiLockEvent } from "./controller";
 import { createStore, mediaRewriteOps, openEditor, type EditorSession } from "./editorHost";
 import { FORM_COMPONENT_ID, kumiFormCanvasEntry } from "./kumiFormComponent";
+import { createLibraryRequests } from "./libraryRequests";
 
 /** 编辑器错误码 → 给人看的提示（只提示用户动作被拒的几类；其余记日志） */
 function errorToast(code: string): string | null {
@@ -113,15 +114,14 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0])
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
   const value = draft.value;
   const opened = useRef(false);
-  const libraryAsked = useRef(new Set<string>());
+  // 库组件目录的请求：会话就位前编辑器就会问，先记着、就位后补上（libraryRequests.ts）
+  const libraryAsked = useRef(createLibraryRequests());
   const [missingComponents, setMissingComponents] = useState<string[]>([]);
 
   const provideLibrary = useCallback(
     async (ids: string[]) => {
-      const s = sessionRef.current;
-      const todo = ids.filter((x) => !libraryAsked.current.has(x));
-      if (!s || !todo.length) return;
-      for (const x of todo) libraryAsked.current.add(x);
+      const todo = libraryAsked.current.want(ids, !!sessionRef.current);
+      if (!todo.length) return;
       try {
         const answer = await landingComponentsCatalog(id, todo);
         const entries = { ...answer.entries };
@@ -130,7 +130,7 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0])
         sessionRef.current?.handle.provideLibraryComponents({ entries, missing: answer.missing });
         if (answer.missing.length) setMissingComponents((m) => [...new Set([...m, ...answer.missing])]);
       } catch {
-        for (const x of todo) libraryAsked.current.delete(x);
+        libraryAsked.current.forget(todo);
         sessionRef.current?.handle.provideLibraryComponents({ entries: {}, missing: todo });
       }
     },
@@ -182,6 +182,9 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0])
       editorHtml.current = r.session.handle.getHtml();
       sessionRef.current = r.session;
       setSession(r.session);
+      // 打开过程中编辑器问过的库组件（那时会话还没就位）：现在补上
+      const waiting = libraryAsked.current.takeWaiting();
+      if (waiting.length) void provideLibrary(waiting);
       // 开发环境里留一个把手给走查脚本（生产构建里没有）
       if (import.meta.env.DEV) (window as unknown as { __lpHandle?: unknown }).__lpHandle = r.session.handle;
     });
@@ -190,7 +193,7 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0])
       made?.destroy();
       sessionRef.current = null;
       opened.current = false;
-      libraryAsked.current.clear();
+      libraryAsked.current.reset();
       setSession(null);
     };
     // 只在容器就位、第一次拿到草稿时挂一次；之后草稿变化走下面的同步
@@ -201,7 +204,7 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0])
     const s = session;
     if (!s || value === null || value === editorHtml.current) return;
     editorHtml.current = value;
-    libraryAsked.current.clear();
+    libraryAsked.current.reset();
     setMissingComponents([]);
     s.handle.load(value);
   }, [session, value]);
@@ -316,7 +319,7 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0])
       }
       const html = h.getHtml();
       editorHtml.current = html;
-      libraryAsked.current.clear();
+      libraryAsked.current.reset();
       draft.setValue(html);
       return null;
     },

@@ -4,15 +4,19 @@ description: Once connected, Kumi can answer where your website traffic comes fr
 type: how-to
 audience: human
 assets: [connection, ontology]
-capabilities: [D07]
+capabilities: [D07, D15]
 philosophy: [answer-first]
 roles: [owner]
-verified: 2026-10-25@fff2ba85
+verified: 2026-11-22@c198fe24
 ---
 
 Connecting Ptengine lets Kumi use Ptengine's official MCP server, with the Ptengine account you authorize, to read your site's daily sessions, sources, campaign parameters (UTM), landing pages and leads. Once it's connected, when the ad lead at "Kumi Demo" asks "Of the sessions Meta ads brought in during Singles' Day week, which landing page had the most bounces?", Kumi fetches sessions and bounces from Ptengine split by campaign parameter and landing page, matches them against Meta spend, and points out that the "Silver-Gray Runner · New arrival" landing page had a 71% bounce rate, 18 percentage points above the site average.
 
 Ptengine doesn't use an integration. It uses MCP: the provider already offers a complete set of tools and standard authorization, and Kumi knows its official address and authorization method. You don't fill in any address or key; you just sign in to Ptengine and click consent once. It's the shortest path in [answer first, build second](/en/philosophy/answer-first/). The authorization scope is read-only, and Kumi won't change your site, pop-ups or experiments. Once connected, Ptengine data joins the team's ontology: sessions, bounces, leads and ad spend are read side by side with the same definitions. With an ad platform connected too, Home "Today" lines the two up by campaign every day and alerts you when ads keep spending but the landing page can't hold the traffic (bounce rate jumps, or ad clicks don't reach the site). See [Home "Today"](/en/today/today/).
+
+:::tip[A more direct route: import Ptengine profiles]
+In the Library, **New → Import Ptengine profiles…** lets you sign in to Ptengine once and import the profiles you need as Kumi assets: the ontology connects to the profile's data on the spot, who can use it follows the profile's sharing in Kumi rather than one person's authorization, and with an MCP connection too, imported profiles take priority. See [Import Ptengine profiles](/en/data/ptengine-profiles/). What follows is the MCP route, which still works when no profiles are imported.
+:::
 
 :::note[Before you start]
 - **Who can do this**: the workspace owner. Only the owner can add MCP servers. You authorize once and the whole workspace shares that authorization.
@@ -167,6 +171,7 @@ Site visits and leads are matched to campaigns by the campaign parameter actuall
 
 ## Related articles
 
+- [Import Ptengine profiles](/en/data/ptengine-profiles/)
 - [Connect data in a conversation: connect what's missing](/en/data/connect-in-conversation/)
 - [Connect MCP servers: authentication, tools, confirmation modes and UI](/en/data/mcp-connections/)
 - [Connect GA4](/en/data/ga4/)

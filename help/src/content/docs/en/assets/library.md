@@ -4,10 +4,10 @@ description: "The Library holds the team's pages, files, saved answers, data tab
 type: how-to
 audience: human
 assets: [file, conversation, app]
-capabilities: [L01, L03, L04, L05]
+capabilities: [L01, L03, L04, L05, L10, L12]
 philosophy: [everything-is-an-asset, assets-as-context]
 roles: [owner, editor, member, viewer]
-verified: 2026-10-25@fff2ba85
+verified: 2026-11-22@c198fe24
 ---
 
 The Library is where the team's work comes together: saved answers and cards, pages and reports Kumi made, uploaded files, data tables apps write to, published apps, plus configuration such as ontologies, automations and skills. Here you can find them by type, organize them in folders, and search for a sentence in their content. For example, Zhou wants to find the conclusions of last month's Singles' Day review and searches the Library for "Singles' Day." The results include not just pages with "Singles' Day" in their name, but also saved messages that mention Singles' Day in their content. Zhou moves them into a "Promotion review" folder, then shares the whole folder with the brand team.
@@ -16,7 +16,7 @@ The Library is the "keeping" part of the loop: what Kumi makes settles here, get
 
 :::note[Before you start]
 - **Where it is**: the "Workspace" menu at the bottom of the sidebar → **Library**. You can also press ⌘K (Ctrl+K on Windows) to search directly.
-- **Who can do what**: Owners, Editors and Members can save assets and organize assets they can edit; **New folder** is only available to Owners and Editors; Viewers can view and download assets shared with them but can't change or delete them.
+- **Who can do what**: Owners, Editors and Members can save assets and organize assets they can edit; **New** in the header (folder, design guidelines, import Ptengine profiles) is only available to Owners and Editors; Viewers can view and download assets shared with them but can't change or delete them.
 - **Plans**: the Library itself isn't limited by plan; the number of rows in app data tables is capped by plan.
 :::
 
@@ -49,22 +49,26 @@ For the second one, Kumi searches the Library, with steps such as "Search assets
    | Filter | Options | Notes |
    |---|---|---|
    | Scope | All, Mine, Shared with me, Trash | "Mine" is what you own; "Shared with me" is what others own and you can see (shared with you individually, open to workspace members, or in a folder shared with you) |
-   | Type | All types, Page, File, App, App template, Eval set, Review, Message, Data table, Conversation, Agent, Skill, MCP, Integration, Memory, Ontology, Automation, Layout | At the top level, in "Mine" and when searching, "All types" excludes conversations (it reads "All types (excluding conversations)"); to see conversations, choose "Conversation" |
+   | Type | All types, Page, File, App, App template, Eval set, Review, Message, Data table, Conversation, Agent, Skill, MCP, Integration, Memory, Ontology, Automation, Layout, Plans, Landing pages, Components, Forms, Design guidelines, Profile | At the top level, in "Mine" and when searching, "All types" excludes conversations (it reads "All types (excluding conversations)"); to see conversations, choose "Conversation" |
    | Sort | Recently updated, Name, Size | Folders always come first |
 
 3. Type keywords in "Search assets." Search matches names, descriptions, file names, and the body text of pages and saved messages; spaces in names can be left out (searching "Singles'Day" also finds "Singles' Day ads").
 4. The list columns are "Name," "Owner," "Sharing," "My access" and "Updated." "Sharing" says how open the asset is to others, for example "Private," "Members can view," "Follows folder" or "Public link (anyone can view)"; "My access" says what you yourself can do (Can view, Can edit, Can manage), and hovering that cell shows "My access: Can edit." When the window is narrower than 1100 pixels, the Owner, Sharing and My access columns collapse.
 5. Click a row to open it. Pages, files, messages and data tables open on the asset detail page; configuration such as agents, skills, ontologies and automations goes to its own management page.
 
+## Images
+
+**Image** in the header opens the image view ("Library › Image"): a grid, source filters (Uploaded, From pages, From Figma, AI generated, Not used), grouping by use, where each image is used, replace everywhere and the image trash. Images auto-saved from external links, Figma and AI generation don't appear in the "All types" list by default — only here. See [Manage images: upload, pick and replace everywhere](/en/assets/images/).
+
 ## Organize with folders
 
-1. Click **New folder** (only Owners and Editors have this button) and enter a name. Folders can be nested.
+1. Click **New → Folder** in the header (only Owners and Editors have this menu) and enter a name. Folders can be nested. The same menu has **Design guidelines…** (see [Create design guidelines](/en/assets/design-specs/)) and **Import Ptengine profiles…** (see [Import Ptengine profiles](/en/data/ptengine-profiles/)).
 2. In the row menu for the asset ("Actions for name"), choose **Move to…**.
 3. In the "Move to" dialog, choose the target folder: at the top is "All assets (top level)," then "Recently moved to," then all folders; you can search by name, path or pinyin.
 4. Below, choose "Sharing after the move": **Follows folder** (when moving out to the top level, **Restore default sharing**) or **Keep current sharing**. The dialog spells out the effect, for example "After the move it follows the folder "Promotion review". Everyone in the workspace: Can view." When access would narrow, it says so in a warning color, "This narrows access: …," listing who would lose access, and the button becomes **Move (narrows access)**; when access would widen, that's stated too.
 5. Click **Move**.
 
-Folders, pages, files, messages, conversations, apps, app templates, eval sets, agents, skills, MCP and integrations can go into folders. Ontologies, automations, memory and layouts can't.
+Folders, pages, files, messages, conversations, apps, app templates, eval sets, agents, skills, MCP, integrations, plans, landing pages, components, forms, design guidelines and profiles can go into folders. Landing pages in a folder inherit the folder's code tags (**⋯ → Code tag settings…** on the folder's row; see [Add code tags to landing pages](/en/apps/landing-page-code/)). Ontologies, automations, memory and layouts can't.
 
 The folder you most recently moved something into becomes the default location for saving answers and cards from conversations. This default is remembered in your browser on this device, so on a different computer or browser you'll need to move something once again.
 

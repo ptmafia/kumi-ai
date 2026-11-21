@@ -7,7 +7,7 @@ assets: [app, ontology]
 capabilities: [P10]
 philosophy: [say-it, you-decide, everything-is-an-asset]
 roles: [owner, editor]
-verified: 2026-11-19@73241b6f
+verified: 2026-11-22@c198fe24
 ---
 
 By the end of this article you'll have a form that is already collecting responses — say, a "CICA Repair Set post-purchase survey". Customers fill it in from a link, a QR code or a popup on your site, and each response shows up in analytics seconds later. Every response becomes a "Form response" in the ontology, and people who left an email become "Leads". The next morning Today can tell you "NPS is 8 points lower than last week", and you can set a rule such as "notify me when a new lead hasn't been followed up within 10 minutes".
@@ -57,11 +57,13 @@ Click **Open editor** (or go to **Workspace → Built into Kumi → Forms** and 
 
 - **Left**: four tabs at the top — **Edit / Logic / Design / Languages**. Edit has the question tree (steps, questions, start and ending pages) and the selected question's properties: type, question, description, required, show on condition, and field name (used for export columns and the Submit API; changing it doesn't affect responses you already have). **Add question / text / step** adds content.
 - **Logic**: jump to a later step or an ending based on answers; there's also a logic map showing where everyone goes.
-- **Design**: accent color, background color, text color, font, corner radius, and whether to show the form title and description, progress bar, step count, question numbers and the "Powered by Kumi" footer, plus auto-advance after a single choice.
+- **Design**: accent color, background color, text color, font, corner radius, and whether to show the form title and description, progress bar, step count, question numbers and the "Powered by Kumi" footer, plus auto-advance after a single choice. When the workspace has design guidelines, **Design guidelines** sits at the top of Design: choose a set and click **Use these** — the accent becomes the guidelines' CTA color, and background, text color and body font change too; ⌘Z undoes it (see [Create design guidelines](/en/assets/design-specs/)).
 - **Languages**: add a language and choose **Add and translate with AI** to fill in every missing translation at once, or add it and translate yourself. Respondents see the version that matches their browser; add `?lang=en-US` to a link to force one. Chinese, English, Japanese, Korean, German, French and Arabic (right-to-left) are supported.
 - **Middle**: the real form page — click a question to select it.
 - **Right**: the AI panel, see the next section.
 - **Top bar**: undo / redo (⌘Z), **Preview**, **Version**, **Export**, **Data** (analytics), **Publish…**. Changes save automatically.
+
+For image choices and start / ending page images, click the picker button next to the image address field to choose from the Library, upload or paste an address; uploads are compressed into image assets (see [Manage images](/en/assets/images/)). In a published form, moving an image to Trash doesn't affect the form page.
 
 There are 15 question types: single choice, multiple choice, dropdown, image choice, NPS, rating, scale, matrix, short text, long text, email, phone, number, date and consent. A later question can quote an earlier answer ("Why do you like {Repair Serum}?") or list only the options picked in an earlier multiple-choice question.
 

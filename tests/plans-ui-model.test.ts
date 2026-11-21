@@ -115,6 +115,9 @@ test("有画像却没有文案：完整性校验报 copies_missing（真实模�
   const withCopy = normalizeMessaging({ ...m, copies: [{ id: "c1", text: "文案", status: "candidate" }] });
   assert.ok(!messagingGaps(withCopy).some((g) => g.code === "copies_missing"));
   assert.ok(!messagingGaps(normalizeMessaging({})).some((g) => g.code === "copies_missing"), "还没有画像时只报没有画像");
+  const allAvoided = normalizeMessaging({ ...m, copies: [{ id: "c1", text: "文案", status: "avoided" }] });
+  assert.deepEqual(messagingGaps(allAvoided).filter((g) => g.code.startsWith("copies_")).map((g) => g.code), ["copies_all_avoided"], "全部避免时说清是没有可用的");
+  assert.equal(M.gapText({ code: "copies_all_avoided" }), "没有可用的文案（全部标了避免）");
   assert.equal(M.gapText({ code: "copies_missing" }), "还没有价值主张文案");
   assert.equal(M.gapText({ code: "something_new" }), "还有内容没写全");
 });

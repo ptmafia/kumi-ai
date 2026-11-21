@@ -108,6 +108,8 @@ export async function createPlan(ctx: Context, input: CreatePlanInput, ui: Local
     draft = { ...emptyDraft(lang), intake: normalizeIntake(init.intake ?? init, lang) };
   }
   name ||= translate(ui, msg("未命名企划"));
+  // 附件先全部读出来校验（过期、不是自己的、不存在 → 直接拒收，不建企划），再建
+  const files = input.uploads?.length && !input.copyFrom ? await readUploads(ctx, input.uploads) : [];
   const text = draftText(draft);
   const ref = await putBlob(ctx.workspaceId, text);
   const r = await transaction(async () => {
@@ -115,9 +117,18 @@ export async function createPlan(ctx: Context, input: CreatePlanInput, ui: Local
     await repo(Plans).insert({ id: a.id, workspaceId: ctx.workspaceId, draftSha: ref.sha, draftSize: ref.size, draftRev: 1, stage: stageOf(draft), updatedAt: now() });
     return { id: a.id, rev: 1 };
   });
-  if (input.uploads?.length && !input.copyFrom) {
-    // 附件持久化进企划输入（之后的会话、一次性能力都能按资产读到），不只随第一句发给模型；会话照旧认领同一批上传
-    const attachments = await storeUploads(ctx, r.id, input.uploads);
+  if (files.length) {
+    // 附件持久化进企划输入（之后的会话、一次性能力都能按资产读到），不只随第一句发给模型；会话照旧认领同一批上传。
+    // 存不进去（例如图片坏了）：刚建的企划连同已存的附件资产一起彻底删掉再报错，重试不会留下一份空企划
+    let attachments: { assetId: string; name: string }[] = [];
+    const stored: string[] = [];
+    try {
+      attachments = await storeUploads(ctx, r.id, files, stored);
+    } catch (e) {
+      const { purgeAsset } = await import("../assets/repo.ts");
+      for (const id of [...stored, r.id]) await purgeAsset(asUser(ctx), id).catch((err) => log.warn("[plans] 回滚新建企划失败", { id, err: err instanceof Error ? err.message : String(err) }));
+      throw e;
+    }
     if (attachments.length) {
       const next: PlanDraft = { ...draft, intake: normalizeIntake({ ...draft.intake, attachments: [...draft.intake.attachments, ...attachments] }, draft.intake.language) };
       const t2 = draftText(next);
@@ -130,22 +141,32 @@ export async function createPlan(ctx: Context, input: CreatePlanInput, ui: Local
   return r;
 }
 
-/** 首页附件 → 这个人的资产：PNG / JPEG / GIF / WebP / AVIF 存成图片资产（引用记在这份企划上），其余存成文件资产 */
-async function storeUploads(ctx: Context, planId: string, ids: string[]): Promise<{ assetId: string; name: string }[]> {
+type UploadFile = Awaited<ReturnType<(typeof import("../engine/uploads.ts"))["readHomeUpload"]>>;
+/** 读出并校验全部首页附件（只属于上传人、24 小时内、没被认领；任一不对 → 404，什么都不建） */
+async function readUploads(ctx: Context, ids: string[]): Promise<UploadFile[]> {
   const { readHomeUpload } = await import("../engine/uploads.ts");
+  const out: UploadFile[] = [];
+  for (const id of [...new Set(ids)].slice(0, 20)) out.push(await readHomeUpload(ctx, id));
+  return out;
+}
+
+/** 首页附件 → 这个人的资产：PNG / JPEG / GIF / WebP / AVIF 存成图片资产（引用记在这份企划上），其余存成文件资产；stored 收集已建的资产 id（失败时回滚用） */
+async function storeUploads(ctx: Context, planId: string, files: UploadFile[], stored: string[]): Promise<{ assetId: string; name: string }[]> {
   const { storeImage } = await import("../images/service.ts");
   const { storeAssetBytes } = await import("../engine/assets.ts");
   const user = asUser(ctx);
   const out: { assetId: string; name: string }[] = [];
-  for (const id of [...new Set(ids)].slice(0, 20)) {
-    const { meta, bytes } = await readHomeUpload(ctx, id);
+  for (const { meta, bytes } of files) {
     if (["image/png", "image/jpeg", "image/jpg", "image/gif", "image/webp", "image/avif"].includes(meta.mimeType.toLowerCase())) {
       const img = await storeImage(user, { bytes: new Uint8Array(bytes), origin: "upload", ownerAssetId: planId, name: meta.name });
+      // 复用了这个人原有的同一张图：不是这次建的，回滚时不删
+      if (!img.reused) stored.push(img.assetId);
       out.push({ assetId: img.assetId, name: meta.name });
       continue;
     }
     const sha = await storeAssetBytes(user, new Uint8Array(bytes));
     const a = await createAsset(user, "file", meta.name, { format: "file", content: "", fileName: meta.name, mimeType: meta.mimeType, size: bytes.byteLength, sha, agentId: "", sessionId: "" } as never);
+    stored.push(a.id);
     out.push({ assetId: a.id, name: meta.name });
   }
   return out;
@@ -207,14 +228,18 @@ export async function saveDraftParts(ctx: Context, id: string, baseRev: number, 
 }
 
 /** 回到某一笔修订之前的样子（= 再写一笔，可再撤回；§5.4-5）：快照是那一笔改之前的整份草稿 */
-export async function restoreRevision(ctx: Context, id: string, rev: number, baseRev: number, ui: Locale): Promise<{ rev: number; draft: PlanDraft }> {
+/**
+ * chain：这是编辑器 ⌘Z / ⌘⇧Z 发起的撤回 / 重做，记 restoredFrom 进撤回链；修订记录里点「回到这一笔之前」当普通改动记
+ * （之后 ⌘Z 撤的是这次回退本身，而不是沿链跳到别处）。
+ */
+export async function restoreRevision(ctx: Context, id: string, rev: number, baseRev: number, ui: Locale, chain = false): Promise<{ rev: number; draft: PlanDraft }> {
   const p = await loadPlan(ctx, id, "edit");
   if (p.row.draftRev !== baseRev) staleRev(p.row.draftRev);
   const r = await repo(ModuleRevisions).findOne({ where: { workspaceId: ctx.workspaceId, assetId: p.row.id, rev } });
   if (!r) fail(404, "这一笔修订找不到了（只保留最近 50 笔）", undefined, { code: "revision_missing" });
   const draft = { ...parseDraft(await revisionSnapshot(r!)), handoffs: p.draft.handoffs };
   const newRev = await writeDraft(ctx, p.row.id, baseRev, draft);
-  await recordRevision(ctx, { assetId: p.row.id, rev: newRev, label: translate(ui, msg("回到「{label}」之前"), { label: r!.label }), source: "user", snapshot: p.text, restoredFrom: rev });
+  await recordRevision(ctx, { assetId: p.row.id, rev: newRev, label: translate(ui, msg("回到「{label}」之前"), { label: r!.label }), source: "user", snapshot: p.text, ...(chain ? { restoredFrom: rev } : {}) });
   return { rev: newRev, draft };
 }
 
@@ -462,7 +487,8 @@ export async function searchSources(ctx: Context, q: string, signal?: AbortSigna
     if (!cat.rt || signal?.aborted) return [];
     const rt = { ...cat.rt, types: new Map([...cat.rt.types].filter(([, t]) => t.origin === "native")) };
     if (!rt.types.size) return [];
-    const r = await resolveEntity(asUser(ctx), rt, { text, limit: 20, ...(signal ? { signal } : {}) });
+    // 边打字边搜：每类最多扫 300 行（团队维护的背景、商品清单通常远小于它；更多的按类型浏览时再翻）
+    const r = await resolveEntity(asUser(ctx), rt, { text, limit: 20, scanMax: 300, ...(signal ? { signal } : {}) });
     return r.candidates.map((c) => ({ oid: c._oid, type: c.type, typeTitle: c.typeTitle, title: c.title, mode: c.mode, ...(c.detail ? { detail: c.detail } : {}) }));
   } catch (e) {
     if (!signal?.aborted) log.warn("[plans] 搜素材失败", { err: e instanceof Error ? e.message : String(e) });
@@ -484,7 +510,8 @@ export async function recentContext(ctx: Context, limit = 30): Promise<SourceHit
     const { OntoObjects } = await import("../db/entities.ts");
     const { IsNull } = await import("typeorm");
     const rows = await repo(OntoObjects).find({
-      where: { workspaceId: ctx.workspaceId, type: In([...types.keys()]), deletedAt: IsNull() },
+      // 只读调用人看得到的本体里的行（同名类型在别的本体里的不算）
+      where: { workspaceId: ctx.workspaceId, ontologyId: In([...new Set([...types.values()].map((t) => t.ontologyId))]), type: In([...types.keys()]), deletedAt: IsNull() },
       select: { id: true, type: true, value: true, updatedAt: true },
       order: { updatedAt: "DESC" },
       take: Math.min(60, limit),

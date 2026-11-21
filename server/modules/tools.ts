@@ -321,7 +321,8 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
       if (later.length || cur.rev !== last.rev) throw new Refusal(`撤回不了：这一笔之后又有改动（现在是第 ${cur.rev} 版）。先 module_read 看现在的内容，再用 module_edit 改。`, { currentRev: cur.rev });
       const r = await loc.adapter.restore(ctx, loc.id, await revisionSnapshot(last), last.rev);
       const label = UNDO_LABEL_PREFIX + last.label;
-      await recordRevision(t.ctx, { assetId: loc.id, rev: r.rev, label, source: "ai", snapshot: cur.snapshot, sessionId: t.sessionId });
+      // 企划：这一笔是撤回，记 restoredFrom（编辑器的 ⌘Z / ⌘⇧Z 沿这条链走，不会把 Agent 的撤回又撤掉）
+      await recordRevision(t.ctx, { assetId: loc.id, rev: r.rev, label, source: "ai", snapshot: cur.snapshot, sessionId: t.sessionId, ...(loc.module === "plan" ? { restoredFrom: last.rev } : {}) });
       emitEdited(t, loc, r.rev, last.rev, label, r.event);
       return ok({ id: loc.id, module: loc.module, rev: r.rev, undone: last.label });
     }),

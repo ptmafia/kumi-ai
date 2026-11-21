@@ -127,7 +127,7 @@ export function usePlan(id: string) {
             toast.info(dir === "undo" ? t("还没有可以撤回的改动") : t("没有可以重做的改动"));
             return false;
           }
-          const r = await restoreRevision(id, target, cur.draftRev);
+          const r = await restoreRevision(id, target, cur.draftRev, true);
           adoptServer(r.rev, r.draft);
           // 重做的那一笔是「回到「X」之前」：提示里说被恢复的那一笔
           const redone = dir === "redo" ? revs.find((x) => x.rev === row.restoredFrom) : null;

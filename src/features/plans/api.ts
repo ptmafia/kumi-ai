@@ -52,7 +52,8 @@ export const adoptCandidate = (id: string, act: PlanAct, hash: string, items?: s
 export const discardCandidate = (id: string, act: PlanAct, hash: string) => del(`/plans/${enc(id)}/candidates/${act}?hash=${enc(hash)}`);
 export type PlanRevision = { rev: number; label: string; source: string; createdAt: number; restoredFrom: number | null };
 export const listRevisions = (id: string) => api<{ revisions: PlanRevision[] }>(`/plans/${enc(id)}/revisions`).then((r) => r.revisions);
-export const restoreRevision = (id: string, rev: number, baseRev: number) => post<{ rev: number; draft: PlanDraft }>(`/plans/${enc(id)}/revisions/${rev}/restore`, { baseRev });
+/** chain：⌘Z / ⌘⇧Z 发起的撤回 / 重做（进撤回链）；修订记录里的回退不带 */
+export const restoreRevision = (id: string, rev: number, baseRev: number, chain = false) => post<{ rev: number; draft: PlanDraft }>(`/plans/${enc(id)}/revisions/${rev}/restore`, { baseRev, ...(chain ? { chain: true } : {}) });
 export const saveToOntology = (id: string, b: { kind: "persona"; name: string } | { kind: "card"; facet: "competitor" | "channel" | "goal" | "data" }) =>
   post<{ type: string; inserted: string[]; updated: string[] }>(`/plans/${enc(id)}/save-context`, b);
 export const outdatedOf = (id: string) => api<{ outline: boolean; wireframe: boolean }>(`/plans/${enc(id)}/outdated`);

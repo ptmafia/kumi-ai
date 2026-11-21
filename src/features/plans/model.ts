@@ -373,6 +373,8 @@ export function gapText(g: { code: string; target?: string; n?: number }): strin
       return t("选择理由不到 2 条或栏没写全");
     case "copies_missing":
       return t("还没有价值主张文案");
+    case "copies_all_avoided":
+      return t("没有可用的文案（全部标了避免）");
     case "copies_count":
     case "copies_uses":
     case "copies_reference":

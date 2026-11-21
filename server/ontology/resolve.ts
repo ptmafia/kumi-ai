@@ -147,7 +147,8 @@ const typeWords = (t: RuntimeType) => [t.title, t.name, ...(t.synonyms ?? [])].m
 /** 来源调用要不要日期（要的话不拿来做名称搜索） */
 const needsRange = (t: RuntimeType) => (t.sources ?? []).some((s) => templateVars(s.input ?? {}).some((v) => v.startsWith("range.")));
 
-export async function resolveEntity(ctx: Context, rt: OntologyRuntime, q: { text: string; type?: string; limit?: number; context?: string; signal?: AbortSignal }): Promise<ResolveResult> {
+/** scanMax：每个团队维护的类型最多扫多少行（默认 RESOLVE_SCAN_MAX；企划新建页边打字边搜时传得小一些） */
+export async function resolveEntity(ctx: Context, rt: OntologyRuntime, q: { text: string; type?: string; limit?: number; context?: string; signal?: AbortSignal; scanMax?: number }): Promise<ResolveResult> {
   const raw = String(q.text ?? "").trim().slice(0, 200);
   if (!raw) throw new ApiError(400, msg("要查找的文字是空的"), { code: "bad_query" });
   const limit = Math.max(1, Math.min(20, Math.floor(q.limit ?? 5)));
@@ -235,7 +236,10 @@ export async function resolveEntity(ctx: Context, rt: OntologyRuntime, q: { text
   // 像编号 / 链接名：主键能下推的实时类型先查（商品按链接名一次就取到）；主键精确命中以后，别的实时类型不再按名称翻页（不限类型时省下十几秒）
   const pkPushable = (t: RuntimeType) => t.origin !== "native" && t.primaryKey.some((p) => (t.sources ?? []).some((s) => (s.filters ?? []).some((f) => f.property === p && (f.ops.includes("eq") || f.ops.includes("in")))));
   const ordered0 = idText ? [...types].sort((a, b) => Number(pkPushable(b)) - Number(pkPushable(a))) : types;
+  const scanMax = Math.max(1, Math.min(RESOLVE_SCAN_MAX, Math.floor(q.scanMax ?? RESOLVE_SCAN_MAX)));
   for (const t of ordered0) {
+    // 调用方不要了（换了搜索词、请求断开）：不再往下扫
+    if (q.signal?.aborted) break;
     if (idText && t.origin !== "native" && !pkPushable(t) && [...out.values()].some((c) => c.exact && c.matchedBy === "identifier")) continue;
     const titleOf = (r: Record<string, unknown>) => String(r[t.titleProperty] ?? r._key ?? "");
     const fkProps = new Set([...rt.links.values()].flatMap((l) => (l.fromType === t.name && l.basis === "foreign_key" ? (l.foreignKey?.from ?? []) : [])));
@@ -259,7 +263,10 @@ export async function resolveEntity(ctx: Context, rt: OntologyRuntime, q: { text
       } else if (title && misses.length < RESOLVE_SCAN_MAX * 4) misses.push({ t, r, title, mode });
     };
     if (t.origin === "native") {
-      for await (const r of scanRaw(storedTarget(ctx, rt, t.name), {}, RESOLVE_SCAN_MAX)) consider(r, "stored");
+      for await (const r of scanRaw(storedTarget(ctx, rt, t.name), {}, scanMax)) {
+        if (q.signal?.aborted) break;
+        consider(r, "stored");
+      }
       continue;
     }
     // live：标识能下推 eq 的下推（订单号）；名称能下推 contains 的下推；否则实体类型取一页

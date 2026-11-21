@@ -77,8 +77,8 @@ export async function handlePlansApi(req: IncomingMessage, res: ServerResponse, 
   if (parts.length === 5 && sub === "revisions" && parts[4] === "restore" && method === "POST") {
     const rev = Number(parts[3]);
     if (!Number.isInteger(rev) || rev <= 0) fail(400, "修订号不对", undefined, { code: "invalid_rev" });
-    const b = parse(z.object({ baseRev: z.number().int().nonnegative() }).strict(), await json(req, 1024));
-    return send(res, await S.restoreRevision(ctx, id, rev, b.baseRev, ui)), true;
+    const b = parse(z.object({ baseRev: z.number().int().nonnegative(), chain: z.boolean().optional() }).strict(), await json(req, 1024));
+    return send(res, await S.restoreRevision(ctx, id, rev, b.baseRev, ui, b.chain === true)), true;
   }
   // 一次性 AI 能力（后台任务）
   if (sub === "ai" && parts.length >= 3) {

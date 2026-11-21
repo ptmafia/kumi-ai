@@ -38,7 +38,11 @@ export function messagingGaps(m: Messaging, o: { materialHasData?: boolean } = {
   if (!m.zeitgeist.some((p) => filled(p.details))) gaps.push({ code: "zeitgeist_missing", text: 'The "zeitgeist" object is missing — research what is in the air now for this audience and write it.' });
   // 真实模型复测（Task 9）：首轮写完画像、卡片、诉求轴就停了，03 价值主张是空的——第一批文案也是诉求设计的一部分
   if (m.personas.length && !m.copies.some((c) => c.status !== "avoided"))
-    gaps.push({ code: "copies_missing", n: 20, text: 'Part 03 (value proposition) is empty — write the first batch of 20 catch copies as a "copies" object (action "append") in this same proposal.' });
+    gaps.push(
+      m.copies.length
+        ? { code: "copies_all_avoided", n: 20, text: 'Every copy in part 03 is marked "avoid" — none is usable. Write a new batch of 20 catch copies in other directions as a "copies" object (action "append"); keep away from the avoided ones.' }
+        : { code: "copies_missing", n: 20, text: 'Part 03 (value proposition) is empty — write the first batch of 20 catch copies as a "copies" object (action "append") in this same proposal.' },
+    );
   for (const p of m.personas) {
     const missing = missingSlots(p.analysis, PERSONA_SLOTS);
     if (missing.length) gaps.push({ code: "persona_slots", target: p.name, slots: missing, text: `Persona "${p.name}": missing ${missing.join(", ")}.` });

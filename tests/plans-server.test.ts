@@ -277,6 +277,9 @@ test("module_adopt hash mismatch rejected", async () => {
   const u = await r.call("module_undo", { id: p.id });
   assert.equal(u.isError, false, u.text);
   assert.equal((await getPlan(p.id)).draft.messaging.personas.length, 0);
+  // Agent 的撤回进撤回链：restoredFrom 是它撤掉的那一笔
+  const undoRow = await repo(ModuleRevisions).findOneOrFail({ where: { assetId: p.id }, order: { rev: "DESC" } });
+  assert.equal(Number(undoRow.restoredFrom), 2);
   // 没有候选时
   const none = await r.call("module_adopt", { id: p.id, act: "outline", hash: "1234567890abcdef" });
   assert.match(none.text, /candidate_missing/);
@@ -627,10 +630,15 @@ test("plan basics, list stage and permissions", async () => {
   const back = await app.request(`/plans/${p.id}/revisions/${revs[0].rev}/restore`, "POST", { baseRev: d.draftRev });
   assert.equal(back.status, 200, back.text);
   assert.equal(back.body.draft.messaging.personas.length, 0);
-  // 回到某一笔之前写出的修订记下 restoredFrom（撤回 / 重做链），普通改动是 null
+  // 修订记录里的「回到这一笔之前」当普通改动记（不进撤回链）；⌘Z / ⌘⇧Z（chain）发起的才记 restoredFrom
   const revs2 = (await app.request(`/plans/${p.id}/revisions`)).body.revisions;
-  assert.equal(revs2[0].restoredFrom, revs[0].rev);
-  assert.equal(revs2[1].restoredFrom, null);
+  assert.equal(revs2[0].restoredFrom, null);
+  const d2 = await getPlan(p.id);
+  const undo = await app.request(`/plans/${p.id}/revisions/${revs2[0].rev}/restore`, "POST", { baseRev: d2.draftRev, chain: true });
+  assert.equal(undo.status, 200, undo.text);
+  assert.equal(undo.body.draft.messaging.personas.length, 1, "撤掉了那次回退");
+  const revs3 = (await app.request(`/plans/${p.id}/revisions`)).body.revisions;
+  assert.equal(revs3[0].restoredFrom, revs2[0].rev);
   // 方法预设按语言
   const en = await app.request("/plans/methodologies", "GET", undefined, { headers: { "x-locale": "en" } });
   assert.equal(en.body.presets.length, 16);
@@ -776,8 +784,15 @@ test("new plan keeps its attachments as assets in the intake; the session still 
   // 会话照旧认领同一批上传（随第一句发给模型）
   const s = await app.request("/sessions", "POST", { build: { kind: "plan", target: { id: r.body.id } }, attachments: [img.id, doc.id] });
   assert.equal(s.status, 201, s.text);
-  // 不存在的上传：整笔拒收
+  // 不存在的上传：建企划之前就拒收，企划数不变
+  const before = (await app.request("/plans")).body.plans.length;
   assert.equal((await app.request("/plans", "POST", { uploads: ["up_00000000000000000000"] })).status, 404);
+  assert.equal((await app.request("/plans")).body.plans.length, before, "拒收时不留企划");
+  // 读得出来、却存不进去（标成 PNG 的坏图）：刚建的企划回滚掉，企划数不变，重试不会多一份
+  const bad = await saveHomeUpload({ ...owner, trusted: false }, { name: "坏图.png", mimeType: "image/png", bytes: Buffer.from("not really a png") });
+  const br = await app.request("/plans", "POST", { uploads: [bad.id] });
+  assert.ok(br.status >= 400, br.text);
+  assert.equal((await app.request("/plans")).body.plans.length, before, "存附件失败时新建的企划已回滚");
 });
 
 test("lp-type skill exclusive mount", async () => {

@@ -384,6 +384,40 @@
       ]
     },
     {
+      "id": "L10",
+      "name": "图片资产：资产库「图片」视图（来源筛选、按引用分组、详情、替代文字、标签、用在哪）、统一选图器、浏览器端压缩与去重、整体替换与撤销、图片回收站",
+      "audience": "human",
+      "concept": [
+        "assets/library"
+      ],
+      "how_to": [
+        "assets/images"
+      ]
+    },
+    {
+      "id": "L11",
+      "name": "AI 生图：编辑器快捷出图（参考图、商品图、候选与单格重试）、选图器「生成」、AI 生成分享图、线框配图；模型连接的「图像生成」能力位；Kumi 模型不提供出图",
+      "audience": "human",
+      "concept": [
+        "assets/images"
+      ],
+      "how_to": [
+        "assets/generate-images",
+        "team/model-connections"
+      ]
+    },
+    {
+      "id": "L12",
+      "name": "设计规范：新建（官网 / 品牌手册 / 空白）、解析与重新解析、编辑与校验、版本、套用到落地页 / 表单外观 / 企划、套用最新、网站图标默认 Logo",
+      "audience": "both",
+      "concept": [
+        "assets/library"
+      ],
+      "how_to": [
+        "assets/design-specs"
+      ]
+    },
+    {
       "id": "O01",
       "name": "本体总概念",
       "audience": "both",
@@ -1039,6 +1073,20 @@
       ]
     },
     {
+      "id": "D15",
+      "name": "Ptengine 档案：导入（登录、二次验证、选档案）、档案详情（连接状态、采集域名、追踪代码）、权限在 Kumi 里设、本体数据源优先走档案、续期与重新连接",
+      "audience": "human",
+      "concept": [
+        "data/ptengine"
+      ],
+      "how_to": [
+        "data/ptengine-profiles"
+      ],
+      "troubleshooting": [
+        "troubleshoot/connections"
+      ]
+    },
+    {
       "id": "P01",
       "name": "应用是什么、全部应用页（探索 / 我的 / 已安装）",
       "audience": "both",
@@ -1169,7 +1217,65 @@
         "apps/what-are-apps"
       ],
       "how_to": [
+        "apps/landing-pages",
+        "apps/plan-to-page"
+      ]
+    },
+    {
+      "id": "P12",
+      "name": "企划：新建（三种起点、本体槽位、方法、设计规范、语言）、诉求设计、AI 提案审阅与采用、查证来源、存回本体、构成看板与页面偏好、线框画布、模拟用户、导出、做成页面与更新已做的那页、企划案信息与回流",
+      "audience": "both",
+      "concept": [
+        "apps/what-are-plans"
+      ],
+      "how_to": [
+        "apps/plans",
+        "apps/plan-outline-wireframe",
+        "apps/plan-to-page"
+      ]
+    },
+    {
+      "id": "P13",
+      "name": "落地页 SEO 与分享：预检计分、标题必填、AI 按页面内容写、网站图标、收录与规范地址、分享卡、AI 体检（SEO / GEO）与一键优化、页面体检",
+      "audience": "human",
+      "concept": [
         "apps/landing-pages"
+      ],
+      "how_to": [
+        "apps/landing-page-seo"
+      ]
+    },
+    {
+      "id": "P14",
+      "name": "落地页字体：上传字体（字体资产）、Google 字体、本页字体与字重、缺字体检测与自动解析、批量替换、发布时子集化",
+      "audience": "human",
+      "concept": [
+        "apps/landing-pages"
+      ],
+      "how_to": [
+        "apps/landing-page-fonts"
+      ]
+    },
+    {
+      "id": "P15",
+      "name": "代码标签：文件夹上的 GTM / 自定义代码按目录继承、本页停用、本页代码、即时生效与独立站点重新部署、影响别人页面时确认、审计",
+      "audience": "human",
+      "concept": [
+        "apps/landing-pages"
+      ],
+      "how_to": [
+        "apps/landing-page-code"
+      ]
+    },
+    {
+      "id": "P16",
+      "name": "导入已有网页：HTML / ZIP / 网址、审阅（第三方代码、页面脚本、还原风险、版权确认）、转成可编辑页面与 AI 对照补齐",
+      "audience": "human",
+      "concept": [
+        "apps/landing-pages"
+      ],
+      "how_to": [
+        "apps/import-page"
       ]
     },
     {
@@ -1828,7 +1934,11 @@
       "formEdit": "P10",
       "landingPages": "P11",
       "landingPageNew": "P11",
-      "landingPageEdit": "P11"
+      "landingPageEdit": "P11",
+      "images": "L10",
+      "plans": "P12",
+      "planNew": "P12",
+      "planEdit": "P12"
     },
     "settings": {
       "assistant": "T04",

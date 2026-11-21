@@ -4,7 +4,7 @@ description: Kumi 的中文、English、日本語术语对照，每个词一句�
 type: reference
 audience: both
 philosophy: [everything-is-an-asset]
-verified: 2026-10-26@11ca0463
+verified: 2026-11-22@c198fe24
 ---
 
 这一页收录 Kumi 界面和帮助中心里用到的术语：每个词一句话说明它是什么，并给出英文、日文界面上的叫法。产品界面、帮助文章和 Kumi 的回答都用同一套叫法，所以你在这里查到的词，就是你在界面上会看到的词。翻译帮助文章、给 Kumi 写技能或指令、在外部 AI 工具里调用 Kumi 时，也请按这张表用词。
@@ -125,6 +125,24 @@ verified: 2026-10-26@11ca0463
 | 关于你 | 你的个人记忆列表，只有你本人看得到 | About you | 保存されたメモリ |
 | 团队说明 / 团队记忆 | 所有者写给 Kumi 的团队约定 / 团队共享、改动要确认的记忆 | Team instructions / Team memory | チームへの指示 / チームのメモリ |
 | 执行服务 | 让 Kumi 在隔离环境里运行代码、技能脚本、做应用的服务 | execution service | 実行サービス |
+| 企划 / 企划案 | 做落地页之前逐项确认的提案（诉求设计 → 构成 → 线框）；AI 出候选，人采用后才定稿 | Plans / Plan | 企画 / 企画案 |
+| 诉求设计 / 构成 / 线框 | 企划的三步：写给谁、说什么、凭什么 / 区块顺序与完稿文案 / 每块的低保真页面 | Messaging / Outline / Wireframe | 訴求設計 / 構成 / ワイヤーフレーム |
+| 前提信息 / 策略分析 / 价值主张 | 诉求设计的三部分：画像与卡片 / 诉求轴与选择理由 / 一批批文案 | Brief / Strategy / Value proposition | 前提情報 / 戦略分析 / 価値提案 |
+| 用户画像 / 诉求轴 / 选择我们的理由 | 读者是谁（五栏）/ 页面要回应的 3–5 条诉求 / 胜过竞品与行业常规的理由 | Persona / Appeal axes / Reasons to choose | ペルソナ / 訴求軸 / 選ばれる理由 |
+| 核心价值主张 | 星标的那条文案：放在首屏，也是全页文案的主轴 | Core value proposition | コア価値提案 |
+| 采用 / 候选 / 避免 | 文案的三种状态 | Use / Candidate / Avoid | 採用 / 候補 / 避ける |
+| AI 提案 · 待采用 | AI 交来、还没采用的改动；全部采用、勾选采用或丢弃 | AI proposal · pending | AI の提案 · 採用待ち |
+| 模拟用户 | 扮演你的画像读页面，说出会在哪里关掉 | Simulated user | 想定ユーザー |
+| 方法 | 构成照哪一套写法：交给 AI、团队的方法或行业预设 | Playbook | ノウハウ |
+| 做成页面 / 更新已做的那页 | 把企划建成落地页 / 企划改了之后把改动带到同一页 | Make a page / Update the page made earlier | ページにする / 作成済みのページを更新 |
+| 设计规范 | 品牌的 Logo、色彩占比、字体、图片风格与语气，新建页面、表单外观、企划都能套用 | Design guidelines | デザインガイドライン |
+| 图片（资产库）/ 整体替换 | 资产库里所有图片资产的视图 / 一次换掉所有草稿里的同一张图 | Image (Library) / Replace everywhere | 画像（ライブラリ）/ まとめて置き換え |
+| AI 生图 / 图像生成 | 在编辑器、选图器里用 AI 出图 / 模型连接上让它能出图的设置 | AI image / Image generation | AI 画像生成 / 画像生成 |
+| SEO 与分享 / AI 体检 / 页面体检 | 落地页发布页的页签：搜索结果与分享卡 / 从搜索引擎与 AI 搜索两头看问题 / 页面向哪些地址发请求、多重 | SEO & sharing / AI check / Page audit | SEO とシェア / AI チェック / ページ診断 |
+| 代码标签 / 本页停用 | 文件夹或页面上的 GTM、自定义代码，按目录继承 / 单页关掉某条继承来的标签 | Code tags / Off on this page | コードタグ / このページでオフ |
+| 字体库 | 工作空间上传的字体，页面和设计规范都能用 | Font library | フォントライブラリ |
+| 导入已有网页 | 把 HTML、ZIP 或网址转成可编辑的落地页 | Import an existing page | 既存のページをインポート |
+| 档案（Ptengine 档案）/ 需要重新连接 | 从 Ptengine 导入、成为资产的被采集网站 / 档案的连接凭证失效时的状态 | Profile (Ptengine profile) / Needs reconnecting | プロファイル（Ptengine プロファイル）/ 再接続が必要 |
 
 ## 团队与账户
 

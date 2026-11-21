@@ -98,6 +98,7 @@
         "ja": "会話で Kumi に、この連携へ足りない読み取りアクションを追加するよう頼んでください。MCP 接続の場合は接続ページで「接続テスト」を押してツール一覧を更新します。"
       },
       "foundIn": [
+        "server/integrations/ptengine/source.ts",
         "server/ontology/build/sample.ts",
         "server/ontology/drift.ts",
         "server/ontology/live.ts",
@@ -284,7 +285,9 @@
         "ja": "見たい質問やグループ分けを具体的に書いて、もう一度お試しください。"
       },
       "foundIn": [
-        "server/forms/report.ts"
+        "server/design-spec/parse.ts",
+        "server/forms/report.ts",
+        "server/landing-pages/seo-ai.ts"
       ]
     },
     {
@@ -1715,6 +1718,7 @@
       },
       "foundIn": [
         "server/integrations/engine.ts",
+        "server/integrations/ptengine/source.ts",
         "server/ontology/build/sample.ts",
         "server/ontology/mcp-source.ts",
         "server/ontology/templates/apply.ts"
@@ -1850,7 +1854,9 @@
         "ja": "その変更をオントロジーの変更形式に合わせて直し、再送してください。"
       },
       "foundIn": [
-        "server/ontology/defs.ts"
+        "server/forms/adapter.ts",
+        "server/ontology/defs.ts",
+        "server/plans/adapter.ts"
       ]
     },
     {
@@ -2486,6 +2492,7 @@
         "ja": "エディタでページ構造を直し、新しいバージョンとして保存してから再試行してください。"
       },
       "foundIn": [
+        "server/landing-pages/audit.ts",
         "server/landing-pages/exports.ts",
         "server/landing-pages/service.ts"
       ]
@@ -2689,7 +2696,7 @@
         "ja": "公開で開ける https の画像アドレスに替えるか、画像をダウンロードしてアップロードしてください。"
       },
       "foundIn": [
-        "server/landing-pages/media.ts"
+        "server/images/service.ts"
       ]
     },
     {
@@ -2711,7 +2718,8 @@
         "ja": "別の画像で再試行してください。"
       },
       "foundIn": [
-        "server/landing-pages/media.ts"
+        "server/images/api.ts",
+        "server/images/service.ts"
       ]
     },
     {
@@ -2733,8 +2741,8 @@
         "ja": "圧縮してからアップロードしてください。"
       },
       "foundIn": [
-        "server/landing-pages/api.ts",
-        "server/landing-pages/media.ts"
+        "server/images/api.ts",
+        "server/images/service.ts"
       ]
     },
     {
@@ -2756,7 +2764,7 @@
         "ja": "対応形式に変換してからアップロードしてください。"
       },
       "foundIn": [
-        "server/landing-pages/media.ts"
+        "server/images/service.ts"
       ]
     },
     {
@@ -2962,6 +2970,7 @@
       },
       "foundIn": [
         "server/engine/build-modes.ts",
+        "server/landing-pages/import.ts",
         "server/modules/session.ts",
         "server/modules/tools.ts"
       ]
@@ -3620,7 +3629,8 @@
         "ja": "このオントロジーの担当者に共有を頼んでください。"
       },
       "foundIn": [
-        "server/engine/apps/ontology-capability.ts"
+        "server/engine/apps/ontology-capability.ts",
+        "server/plans/context.ts"
       ]
     },
     {
@@ -4231,8 +4241,11 @@
         "ja": "数分おいてから再試行してください。"
       },
       "foundIn": [
+        "server/engine/web-tools.ts",
         "server/forms/public.ts",
+        "server/landing-pages/audit.ts",
         "server/landing-pages/beacon.ts",
+        "server/landing-pages/import.ts",
         "server/ontology/action-integration.ts",
         "server/ontology/live.ts"
       ]
@@ -5167,6 +5180,8 @@
         "ja": "期間を短くして再試行してください。続く場合は会話で Kumi に連携アクションへのページング追加を頼みます（結果の next が対象のアクションを指します）。"
       },
       "foundIn": [
+        "server/landing-pages/api.ts",
+        "server/landing-pages/import.ts",
         "server/ontology/build/sample.ts",
         "server/ontology/live.ts"
       ]
@@ -5604,6 +5619,7 @@
         "ja": "時間をおいて再試行してください。"
       },
       "foundIn": [
+        "server/engine/web-tools.ts",
         "server/ontology/drift.ts",
         "server/ontology/live.ts"
       ]

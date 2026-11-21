@@ -4,10 +4,26 @@ description: New things Kumi can do, newest first. Each entry marks which kind o
 type: reference
 audience: both
 philosophy: [everything-is-an-asset]
-verified: 2026-10-26@11ca0463
+verified: 2026-11-22@c198fe24
 ---
 
 This page records new things Kumi can do, newest first. Each entry starts by marking which kind of [asset](/en/philosophy/everything-is-an-asset/) it involves (conversations and answers, pages and data tables, ontology, automations, connections, apps, skills, or agents / memory / layout) so you can read only what matters to you. Then it says what you can do now and where to find the details. The "Recently updated" section on the Help Center home page shows the three newest entries.
+
+## 2026-11-22 · Import Ptengine profiles so the ontology reads site data directly
+
+**Assets: connections, ontology.** You can now go to **New → Import Ptengine profiles…** in the Library, sign in to Ptengine once, and import the profiles (tracked sites) you need as Kumi assets. The ontology connects to the profile's data right away, so questions about visits, sources, landing pages and leads go straight to Ptengine. Who can use the data follows the profile's sharing in Kumi; the connection credentials renew automatically, and if they stop working, the profile's manager reconnects once. See [Import Ptengine profiles](/en/data/ptengine-profiles/).
+
+## 2026-11-22 · Landing pages: SEO & sharing, fonts, code tags, page import
+
+**Assets: apps, pages and files.** You can now fill in search results and the share card under **SEO & sharing** on the landing page publish page (Kumi can write them from the page in one go), run an AI check and apply the fixes, and see in **Page audit** where the page sends requests and how heavy it is. Upload brand fonts or pick Google fonts in the editor's **Font** panel — only the characters you use ship when you publish. Add GTM and ad pixels to a Library folder and every landing page inside picks them up, live, without republishing. And import an old page's HTML, ZIP or URL as an editable landing page. See [Set up SEO & sharing](/en/apps/landing-page-seo/), [Add fonts](/en/apps/landing-page-fonts/), [Add code tags](/en/apps/landing-page-code/) and [Import an existing page](/en/apps/import-page/).
+
+## 2026-11-22 · Image assets, AI images and design guidelines
+
+**Assets: pages and files, apps.** You can now see every image your landing pages, forms and design guidelines use under **Image** in the Library: where it's used, alt text, replace everywhere, trash. Swapping an image in the editor takes the same steps as before; the picker now also offers the Library and **Generate**. Select an image and click **AI image** to generate one (you can include the real product photo) — this needs a model connection with "Image generation" turned on. Use **New → Design guidelines…** in the Library with your website or brand book, and Kumi extracts the logo, colors, fonts and tone; new landing pages use it by default and form appearance takes it in one step. See [Manage images](/en/assets/images/), [Generate images with AI](/en/assets/generate-images/) and [Create design guidelines](/en/assets/design-specs/).
+
+## 2026-11-22 · Plans: think it through before you build the page
+
+**Assets: apps, ontology.** You can now create a plan under **Workspace → Built into Kumi → Plans**. Kumi researches online and reads your ontology, drafts personas, competitors, appeal axes and 20 copy lines, and you compare and adopt them. Then outline the sections, draw the wireframe, let a simulated user read it, and **Make a page** — the landing page is built from the wireframe in one go and Kumi runs a first design pass automatically. If the plan changes later, update the same page (undoable); save good brief cards back to the ontology. See [What is a plan](/en/apps/what-are-plans/), [Create a plan](/en/apps/plans/) and [Turn a plan into a landing page](/en/apps/plan-to-page/).
 
 ## 2026-10-27 · Follow-ups without waiting again, and new workspaces start on the recommended model
 

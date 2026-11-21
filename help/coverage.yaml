@@ -179,7 +179,7 @@ capabilities:
     concept: [assets/library]
     how_to: [assets/images]
   - id: L11
-    name: "AI 生图：编辑器快捷出图（参考图、商品图、候选与单格重试）、选图器「生成」、AI 生成分享图、线框配图；模型连接的「图像生成」能力位；Kumi 模型不提供出图"
+    name: "AI 生图：编辑器快捷出图（参考图、商品图、候选与单格重试）、选图器「生成」、AI 生成分享图、线框配图；模型连接的「图像生成」能力位；平台托管出图（没有自带出图连接时按张扣积分）"
     audience: human
     concept: [assets/images]
     how_to: [assets/generate-images, team/model-connections]

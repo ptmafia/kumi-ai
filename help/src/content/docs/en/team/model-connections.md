@@ -91,7 +91,7 @@ To switch Kumi back to Kumi models: on the "Kumi models" row, click **⋯ → Se
 2. In the **Image generation** group under the API key, tick "Also use this connection to generate images (AI image in the editor, "Generate" in the image picker, AI share images)".
 3. Fill in **Image generation model** (the image model's ID) and save. The connection gets a **Generates images** tag in the list.
 
-Kumi models don't generate images yet. With several image-capable connections, Kumi uses the workspace default model's connection first, then the one the Kumi assistant uses, then the earliest created; a private image connection can only be used by its owner. Image generation counts toward the requester's usage (source "AI image generation"). See [Generate images with AI](/en/assets/generate-images/).
+When the workspace has no image connection of its own and the Kumi platform has hosted image generation enabled, the hosted service is used and billed per image in credits; your own image connection always comes first. With several image-capable connections, Kumi uses the workspace default model's connection first, then the one the Kumi assistant uses, then the earliest created; a private image connection can only be used by its owner. Image generation counts toward the requester's usage (source "AI image generation"). See [Generate images with AI](/en/assets/generate-images/).
 
 ## Other actions
 

@@ -16,7 +16,7 @@ Getting an image for a page used to mean briefing a designer, waiting for a draf
 
 :::note[Before you start]
 - **Who can do this**: **Editors** and above; generating for a page also needs edit access to that page. Viewers have no generate entry.
-- **You need**: a model connection in the workspace that can generate images — in **Workspace settings → Model connections**, tick "Also use this connection to generate images" on a bring-your-own-key connection and fill in **Image generation model** (see below). Kumi models (the credit-billed ones) don't generate images yet. A private image connection can only be used by its owner.
+- **You need**: a model connection that can generate images — either your workspace's own: in **Workspace settings → Model connections**, tick "Also use this connection to generate images" on a bring-your-own-key connection and fill in **Image generation model** (see below); or Kumi-hosted image generation: when the Kumi platform has it enabled, workspaces without their own image connection can still generate, billed per image in credits (the same credit balance as Kumi models; when credits run out, generation stops). If both exist, your own connection is used first. A private image connection can only be used by its owner.
 - Image generation counts toward the requester's usage (source "AI image generation"), up to 30 times per person per 10 minutes.
 :::
 
@@ -84,9 +84,9 @@ With several image-capable connections, Kumi uses the workspace default model's 
 
 ## FAQ
 
-<details><summary>Why can't Kumi models generate images?</summary>
+<details><summary>Can I generate images without my own image connection?</summary>
 
-The models Kumi provides are currently for conversation and analysis only; image generation needs a bring-your-own-key model connection that supports it. When Kumi offers image generation, it will be billed in credits.
+It depends on whether the Kumi platform has hosted image generation enabled. If it does, you can generate right away, billed per image in credits (each image has a set price; generation is blocked when credits run out). If not, the entry shows "Image generation isn't set up yet" and you need a bring-your-own-key model connection that supports it. Images from your own connection don't use Kumi credits; the cost goes to your own model bill.
 </details>
 
 <details><summary>Who owns generated images? Can others see them?</summary>

@@ -78,6 +78,8 @@ function normalizePlanLink(raw: unknown): LandingPageSettings["plan"] {
     ...(sha(p.sourceSha) ? { sourceSha: sha(p.sourceSha) } : {}),
     ...(sha(p.copySha) ? { copySha: sha(p.copySha) } : {}),
     ...(typeof p.prevDigest === "string" && sha(p.prevSourceSha) ? { prevDigest: p.prevDigest.slice(0, 128), prevSourceSha: sha(p.prevSourceSha), prevCopySha: sha(p.prevCopySha) } : {}),
+    ...(int(p.updateRev) ? { updateRev: int(p.updateRev) } : {}),
+    ...(typeof p.pendingDigest === "string" && p.pendingDigest ? { pendingDigest: p.pendingDigest.slice(0, 128), pendingCopySha: sha(p.pendingCopySha) } : {}),
   };
 }
 

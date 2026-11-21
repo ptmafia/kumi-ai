@@ -12,6 +12,8 @@ import type { LpEditor } from "./useLpEditor";
 const enc = encodeURIComponent;
 /** 读到开场指令时编辑器正好卸载了（重新挂载）：先放这里，下一次挂载接着用（服务端已经清掉，不能再读一次） */
 const stashed = new Map<string, { text: string; send: boolean }>();
+/** 这次到达已经提示过（按标记对象认，编辑器重新挂载不重复弹） */
+const toastedArrivals = new WeakSet<HandoffArrival>();
 
 /**
  * 编辑器 AI 面板顶上的「来自企划」一行（设计 2026-11-19 §5.4-3、§5.4-6；概念 §5 第 21–23 条）：
@@ -50,6 +52,8 @@ export function usePlanArrival(pageId: string, ed: LpEditor, onKickoff: (text: s
         if (!r.text) return;
         // 新建的页、本标签页刚做成过来：直接发出，跑首轮正式设计（用户 11-21 确认）；之后才打开、或更新已做的那页：只预填
         const send = r.send && arrival.current?.kind === "created" && !r.blocked;
+        // 开场指令兑付了：到达标记用完（重新挂载期间要靠它判断「刚做成过来」，所以在这里才清）
+        clearHandoffArrival(pageId);
         if (mounted.current) kick.current(r.text, send);
         else stashed.set(pageId, { text: r.text, send });
         if (r.blocked)
@@ -64,12 +68,12 @@ export function usePlanArrival(pageId: string, ed: LpEditor, onKickoff: (text: s
         taken.current = false;
       });
   }, [pending, pageId]);
-  const toasted = useRef(false);
   useEffect(() => {
     const a = arrival.current;
-    if (!plan || plan.missing || !a || toasted.current) return;
-    toasted.current = true;
-    clearHandoffArrival(pageId);
+    if (!plan || plan.missing || !a || toastedArrivals.has(a)) return;
+    toastedArrivals.add(a);
+    // 没有开场指令要兑付（更新、已经一致）：提示弹过就清；有的话等读走开场指令后再清
+    if (!plan.kickoffPending) clearHandoffArrival(pageId);
     if (a.kind === "created") toast.success(t("已按企划「{name}」做成页面", { name: plan.name }));
     else if (a.kind === "same") toast.info(t("这页已经和企划「{name}」一致，没有要更新的", { name: plan.name }));
     else if (a.kind === "kickoff") toast.info(t("这页在做成之后改过，没有整页覆盖：已把企划的改动放进 AI 输入框，看过再发送"));

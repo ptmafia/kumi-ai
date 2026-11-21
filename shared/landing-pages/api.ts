@@ -77,6 +77,11 @@ export interface LandingPagePlanLink {
   prevDigest?: string | null;
   prevSourceSha?: string | null;
   prevCopySha?: string | null;
+  /** 最近一次「从企划更新」写的那笔修订：撤回这笔时（页面撤回 / module_undo）摘要与写入源换回更新前的 */
+  updateRev?: number | null;
+  /** 只预填的更新：改动指令被读走后才转正的摘要与文案快照（读走之前页面仍提示「企划之后改过」） */
+  pendingDigest?: string | null;
+  pendingCopySha?: string | null;
 }
 
 /** GET 落地页时带的「来自企划」（编辑器的「来自企划」一行、发布页的「企划案信息」卡） */

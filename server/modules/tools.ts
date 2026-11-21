@@ -426,7 +426,7 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
       "把企划做成落地页（服务端一次写好，不要用 module_create / module_edit 逐块搬）：线框画完了就把定稿线框整页转成可编辑的落地页并套用企划的设计规范；没有线框就建空白页。" +
       "新建的页在界面里自动打开编辑器、接着跑一轮正式设计（换规范配色、按图位描述补配图、润色版式，文案与区块不动）。用户说「做成页面 / 生成落地页 / 继续生成」时调。" +
       "线框还有没采用的提案时会被拒（candidate_pending）：先请用户采用，或用户已明确说采用时用 module_adopt 带 hash 采用后再调。" +
-      "企划已经做过页面时先问用户「更新已做的那页」还是「再做一页」：更新传 mode update（那页没人改过就写一笔可撤回的修订；改过就不覆盖，把企划的改动放进那页 AI 输入框）。结果里 open 是编辑器地址。",
+      "企划已经做过页面时：用户说要把改动更新到做好的那页，就直接 mode update（那页没人改过就写一笔可撤回的修订；改过就不覆盖，把企划的改动放进那页 AI 输入框），不用先问线框——只有用户没说清是更新还是再做一页时才问。结果里 open 是编辑器地址。",
     parameters: handoffParams,
     executionMode: "sequential",
     execute: guarded<{ id: string; mode?: "new" | "update"; pageId?: string }>(async (p, t) => {

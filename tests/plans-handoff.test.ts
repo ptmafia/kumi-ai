@@ -327,6 +327,13 @@ test("re-handoff writes one revision and skips when unchanged", async () => {
     const outline = { ...p.draft.outline, sections: p.draft.outline.sections.map((s: any) => (s.name === "痛点" ? { ...s, copy: { ...s.copy, headline: to } } : s)) };
     assert.equal((await app.request(`/plans/${planId}/draft`, "PUT", { baseRev: p.draftRev, outline, wireframe: { sections } })).status, 200);
   };
+  // 只改构成里的标题（线框没动）也算企划变了，不会被当成「已经一致」
+  {
+    const p = (await app.request(`/plans/${planId}`)).body;
+    const outline = { ...p.draft.outline, sections: p.draft.outline.sections.map((s: any) => (s.name === "收尾" ? { ...s, copy: { ...s.copy, description: "收尾 只改了构成正文。" } } : s)) };
+    assert.equal((await app.request(`/plans/${planId}/draft`, "PUT", { baseRev: p.draftRev, outline })).status, 200);
+    assert.equal((await getPage(pageId)).plan.changed, true, "只改构成文案：页面提示企划之后改过");
+  }
   // 企划改了一块；页面没人改过 → 更新 = 一笔可撤回的修订（source ai），整页换成新线框
   await editPlan("痛点 标题", "痛点 新标题");
   assert.equal((await getPage(pageId)).plan.changed, true);
@@ -352,7 +359,16 @@ test("re-handoff writes one revision and skips when unchanged", async () => {
   const u2 = await app.request(`/landing-pages/${pageId}/revisions/${again.body.revision}/undo`, "POST", {});
   assert.equal(u2.status, 200, u2.text);
   assert.equal((await getPage(pageId)).plan.changed, true);
-  await app.request(`/plans/${planId}/handoff`, "POST", { mode: "update" });
+  // 撤回之后又在页面里改了一处：仍提示企划改过（不会因为草稿变了就当成已同步），能再更新（页面改过 → 预填改动）
+  {
+    const pg0 = await getPage(pageId);
+    assert.equal((await app.request(`/landing-pages/${pageId}/draft`, "PUT", { baseRev: pg0.draftRev, source: pg0.draft.replace("收尾 标题", "收尾 页面里改的") })).status, 200);
+    assert.equal((await getPage(pageId)).plan.changed, true, "撤回后再改页面：仍提示企划改过");
+    const re = await app.request(`/plans/${planId}/handoff`, "POST", { mode: "update" });
+    assert.equal(re.body.kind, "kickoff");
+    await app.request(`/landing-pages/${pageId}/plan-kickoff`, "POST", {});
+    assert.equal((await getPage(pageId)).plan.changed, false);
+  }
   // 页面上有了别的改动（手改 / 正式设计）再改企划 → 不覆盖，改动整理成指令预填（不自动发）
   const pg = await getPage(pageId);
   const hand = pg.draft.replace("首屏 标题", "首屏 手改");
@@ -365,7 +381,9 @@ test("re-handoff writes one revision and skips when unchanged", async () => {
   const src = await lpDraft(pageId);
   assert.match(src, /首屏 手改/, "页面上的改动保住");
   assert.doesNotMatch(src, /痛点 第三版/);
+  assert.equal((await getPage(pageId)).plan.changed, true, "改动指令还没被读走：仍提示企划之后改过");
   const kick = await app.request(`/landing-pages/${pageId}/plan-kickoff`, "POST", {});
+  assert.equal((await getPage(pageId)).plan.changed, false, "读走改动指令后才算交给了页面");
   assert.equal(kick.body.send, false);
   assert.match(kick.body.text, /「痛点」的文案/);
   assert.match(kick.body.text, /痛点 新标题 → 痛点 第三版/);

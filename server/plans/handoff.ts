@@ -83,7 +83,8 @@ export function handoffDigest(d: PlanDraft): string {
   const act = actOf(d);
   const body =
     act === "wireframe"
-      ? d.wireframe.sections.map((s) => `${s.name}\n${s.html}`).join("\n\n")
+      ? // 线框整页加构成里确认的文案（只改了构成标题也算企划变了）
+        d.wireframe.sections.map((s) => `${s.name}\n${s.html}`).join("\n\n") + "\n" + JSON.stringify(d.outline.sections.map((s) => [s.name, s.copy]))
       : JSON.stringify({ sections: d.outline.sections, storyline: d.outline.storyline, audience: d.outline.audience, core: resolveCoreCopyId(d.messaging), copies: d.messaging.copies.filter((c) => c.status === "adopted").map((c) => c.text) });
   return sha(`${act}\n${d.intake.designSpecId ?? ""}\n${body}`);
 }
@@ -244,7 +245,7 @@ export async function handoffPlan(ctx: Context, planId: string, input: HandoffIn
       const rev = await writePage(ctx, row.id, row.draftRev, source);
       await recordRevision(ctx, { assetId: row.id, rev, label: translate(ui, msg("从企划「{name}」更新"), { name }), source: "ai", snapshot: row.draft, sessionId: by.sessionId ?? null });
       const written = await pageSha(ctx, row.id);
-      await casSettings(ctx, row.id, (cur) => ({ ...cur, plan: { ...base, sourceSha: written, prevDigest: eff.digest, prevSourceSha: row.draftSha, prevCopySha: eff.copySha, kickoffSha: cur.plan?.kickoffSha ?? null, kickoffFor: cur.plan?.kickoffFor ?? null, ...(cur.plan?.kickoffMode ? { kickoffMode: cur.plan.kickoffMode } : {}) } }), { touch: false });
+      await casSettings(ctx, row.id, (cur) => ({ ...cur, plan: { ...base, sourceSha: written, updateRev: rev, prevDigest: eff.digest, prevSourceSha: row.draftSha, prevCopySha: eff.copySha, kickoffSha: cur.plan?.kickoffSha ?? null, kickoffFor: cur.plan?.kickoffFor ?? null, ...(cur.plan?.kickoffMode ? { kickoffMode: cur.plan.kickoffMode } : {}) } }), { touch: false });
       const planRev = await recordHandoff(ctx, p.row.id, { pageId: row.id, planRev: p.row.draftRev, at: now(), act });
       return { ...out, kind: "updated", created: false, changed: true, rev, revision: rev, specUnavailable: !!unavailable, planRev };
     }
@@ -252,7 +253,8 @@ export async function handoffPlan(ctx: Context, planId: string, input: HandoffIn
     const before = eff.copySha ? ((await getBlobText(ctx.workspaceId, eff.copySha).then((t) => JSON.parse(t) as CopySnapshot).catch(() => null)) ?? null) : null;
     const text = untouched ? kickoffText(d, name, act, ui, (await planSpec(ctx, d)).spec?.name ?? null) : changeText(before, d, name, ui);
     const k = await putBlob(ctx.workspaceId, text);
-    await casSettings(ctx, row.id, (cur) => ({ ...cur, plan: { ...base, sourceSha: cur.plan?.sourceSha ?? null, kickoffSha: k.sha, kickoffFor: ctx.userId } }), { touch: false });
+    // 摘要先不推进：改动还在输入框里没带到页面——开场指令被读走时才转正（takeKickoff），在那之前页面仍提示「企划之后改过」
+    await casSettings(ctx, row.id, (cur) => ({ ...cur, plan: { ...cur.plan!, digest: eff.digest, copySha: eff.copySha, kickoffSha: k.sha, kickoffFor: ctx.userId, pendingDigest: digest, pendingCopySha: copyRef.sha, planRev: p.row.draftRev, at: now() } }), { touch: false });
     const planRev = await recordHandoff(ctx, p.row.id, { pageId: row.id, planRev: p.row.draftRev, at: now(), act });
     return { ...out, kind: "kickoff", created: false, changed: true, rev: row.draftRev, revision: null, specUnavailable: false, planRev };
   }
@@ -319,7 +321,10 @@ export async function takeKickoff(ctx: Context, pageId: string, ui: Locale = "zh
     row.id,
     (cur) => {
       won = cur.plan?.kickoffSha === want;
-      return won && cur.plan ? { ...cur, plan: { ...cur.plan, kickoffSha: null, kickoffFor: null } } : cur;
+      if (!won || !cur.plan) return cur;
+      // 读走了「企划改动」指令：这时才算把企划的改动交给了页面，摘要转正
+      const { pendingDigest, pendingCopySha, ...rest } = cur.plan;
+      return { ...cur, plan: { ...rest, kickoffSha: null, kickoffFor: null, ...(pendingDigest ? { digest: pendingDigest, copySha: pendingCopySha ?? rest.copySha ?? null } : {}) } };
     },
     { touch: false },
   );

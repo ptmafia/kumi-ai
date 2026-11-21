@@ -179,6 +179,10 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
       return { rev: w.rev, event: { settingsOnly: true } };
     }
     const rev = await writeDraft(ctx, row.id, baseRev, snapshot);
+    // 撤回的是「从企划更新」那一笔（页面撤回、module_undo 都走这里，baseRev 就是被撤的那笔）：来源企划的摘要与写入源换回更新前的
+    const link = settingsOf(row).plan;
+    if (link?.updateRev === baseRev && link.prevDigest)
+      await casSettings(ctx, row.id, (cur) => (cur.plan?.updateRev === baseRev && cur.plan.prevDigest ? { ...cur, plan: { ...cur.plan, digest: cur.plan.prevDigest, sourceSha: cur.plan.prevSourceSha ?? null, copySha: cur.plan.prevCopySha ?? null, updateRev: null, prevDigest: null, prevSourceSha: null, prevCopySha: null } } : cur), { touch: false }).catch(() => undefined);
     return { rev, event: { source: snapshot } };
   },
 

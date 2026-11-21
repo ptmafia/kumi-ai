@@ -73,7 +73,9 @@ export function useHandoff(planId: string, record: PlanRecord | null, run: <T>(f
       setBusy(null);
     }
     if (!fresh) return;
-    if (fresh.handoffPages.length) setAsk("again");
+    // 采用后再判断一次（做过页面 → 问更新还是再做一页；线框仍没画完 → 问；都不是才直接做）
+    const next = handoffAsk(fresh);
+    if (next && next !== "candidate") setAsk(next);
     else {
       setAsk(null);
       await start("new");

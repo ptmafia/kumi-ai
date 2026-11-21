@@ -94,7 +94,7 @@ const dict: Record<string, string> = {
   "GraphQL 请求要带 query（不支持批量）": "GraphQL requests need a query (batching isn't supported)",
   "接口路径不对": "Invalid endpoint path",
   "经 Kumi 调 Ptengine 太频繁了，{n} 秒后再试": "Too many Ptengine requests through Kumi. Try again in {n} seconds",
-  "请求正文超过 50MB": "The request body is over 50MB",
+  "请求正文超过 2MB": "The request body is over 2MB",
   "Ptengine 代理需要登录使用，不接受 API Key": "The Ptengine proxy requires signing in; API keys aren't accepted",
   "Ptengine 站点 {sid} 还没有导入成 Kumi 的档案（或你看不到它）：在资产库「新建 → 导入 Ptengine 档案」导入，或在本体设置里换成已导入的站点": "The Ptengine site {sid} hasn't been imported as a Kumi profile (or you can't see it). Import it from the asset library (New → Import Ptengine profiles), or switch to an imported site in the ontology settings",
   "有 {n} 个档案，请在 profile 里写明用哪个：{list}": "There are {n} profiles; specify which one in profile: {list}",

@@ -9,7 +9,7 @@
 // Ptengine 后端对 sid 越权大多只记日志不拦（调研 §5），所以请求里出现的所有站点编号（请求头、按 qs 语义的查询串含数组 / 嵌套写法、JSON 正文任意深度、
 // GraphQL 变量与字面量）都要是这个档案的 sid。GraphQL 文档按最严的写法收：只能有一个 query 操作；不收块字符串、变量默认值、片段——
 // 粗解析器和 Ptengine 的解析器在这些写法上一旦理解不一致，就可能把 mutation 或别的字段藏过去（安全评审 C1 / C2）。
-// 请求正文上限 50MB、到响应头 120 秒（与 Ptengine 网关一致）；SSE 与非 JSON 原样边收边转，JSON 响应只缓冲前几 MB 看错误码，更大的照样边收边转。
+// 请求正文上限 2MB（本期只读）、到响应头 120 秒（与 Ptengine 网关一致）；SSE 与非 JSON 原样边收边转，JSON 响应只缓冲前几 MB 看错误码，更大的照样边收边转。
 // 凭证失效：正文错误码 PTX_UNAUTHORIZED / UNAUTHENTICATED 直接算；只回 401（或 PTX_FORBIDDEN）没有明确错误码时先用这份凭证探一下 profilesByPermission，
 // 探也失败才算（安全评审 I1）→ 档案标「需要重新连接」并通知管理者，回 409 ptengine_reconnect。PTX_PROFILE_2FA_* 原样交回并加提示头。
 // 多节点：没有进程内的正确性状态（凭证在库）；限流与在途请求数都是共享计数（server/cluster/ratelimit.ts，按工作空间与档案）。
@@ -17,13 +17,13 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { Readable } from "node:stream";
 import { ApiError, fail, type Context } from "../../store";
 import { safeFetch } from "../../network.ts";
-import { giveBack, rateLimit } from "../../cluster/ratelimit.ts";
+import { giveBack, rateLimit, tryAcquire } from "../../cluster/ratelimit.ts";
 import { msg } from "../../../shared/i18n/index.ts";
 import { errorCodeOf, isAuthFailure, PTENGINE_TIMEOUT_MS, ptengineBackendUrl, PtengineError, ptengineProfiles } from "./client.ts";
 import { loadProfile, onCredentialRejected, profileToken, type LoadedProfile } from "./profiles.ts";
 
-/** 请求正文上限（与 Ptengine 网关一致） */
-export const PROXY_MAX_BODY = 50 * 1024 * 1024;
+/** 请求正文上限：本期只读，查询正文用不到更大（安全评审 N-M2） */
+export const PROXY_MAX_BODY = 2 * 1024 * 1024;
 /** JSON 响应只缓冲这么多来判断错误码；更大的边收边转（HTTP 代理）/ 拒绝（服务端自己取数，见 INTERNAL_MAX） */
 const JSON_BUFFER_MAX = 4 * 1024 * 1024;
 /** 服务端自己取数（本体、Agent）一次最多读多少 */
@@ -49,7 +49,8 @@ const SID_KEYS = new Set(["sid", "sids", "profileid", "profile_id", "profileids"
 /**
  * GraphQL 读字段白名单（根字段）。每一项都在 backend 源码里核对过：在 type Query 下、只读、按入参里的 sid / profileId 取这个档案的数（入参的站点编号由 classifyRequest 核对）。
  * 出处：heat-map/heat-map.graphql（热图数据、曲线、页面列表、页面 / 区块 / 元素报表、选区指标、细分目录、转化配置读）、home/home.graphql（设备分布）、
- * lp-optimize / page-analysis（区块配置读、AI 额度）、pte/pte.graphql（历史热图配置读）、np-package（热图权限）、usergroup（事件与属性目录）、profile（档案列表）。
+ * lp-optimize / page-analysis（区块配置读、AI 额度）、pte/pte.graphql（历史热图配置读）、np-package（热图权限）、usergroup（事件与属性目录）。
+ * profilesByPermission 不收：它列的是导入账号下的全部档案（含没导入的名称与域名），只给服务端导入 / 凭证探测内部用（安全评审）。
  * 不收：会消耗 AI 额度或写缓存的 AI 总结 / 分析、user-summary 系列（读写混合、只查 sid 非空）、账号 / 密钥 / 降级 / 超级登录这类账号级接口、一切 mutation。
  */
 export const READ_GRAPHQL_FIELDS = new Set([
@@ -76,7 +77,6 @@ export const READ_GRAPHQL_FIELDS = new Set([
   "getAiPackageInfo",
   "getEventsWithProperties",
   "dictData",
-  "profilesByPermission",
   "__typename",
 ]);
 /**
@@ -90,7 +90,8 @@ export const READ_REST: RegExp[] = [/^\/api\/v1\/data-query$/, /^\/api\/v1\/data
 
 // ---------------------------------------------------------------- GraphQL 粗解析（不引入 graphql 包；只收最朴素的写法）
 
-export type GraphqlShape = { operations: ("query" | "mutation" | "subscription")[]; fields: string[]; literalSids: string[] };
+/** sidVars：站点编号类的键后面直接跟变量（sid: $x、sid: [$x]）时的变量名——classifyRequest 取 variables[名字] 核对，没给也拒绝（安全评审 N-C1） */
+export type GraphqlShape = { operations: ("query" | "mutation" | "subscription")[]; fields: string[]; literalSids: string[]; sidVars: string[] };
 
 const unsupported = (): never => {
   throw new ApiError(400, msg("这段 GraphQL 的写法经 Kumi 不支持：只能是一个 query 操作，不能用块字符串、变量默认值和片段"), { code: "ptengine_graphql_unsupported" });
@@ -103,7 +104,7 @@ const unsupported = (): never => {
 export function analyzeGraphql(query: string): GraphqlShape {
   const src = String(query ?? "");
   if (src.includes('"""')) unsupported();
-  const tokens: { t: string; v: string }[] = [];
+  const tokens: { t: string; v: string; esc?: boolean }[] = [];
   for (let i = 0; i < src.length; ) {
     const c = src[i];
     if (c === "#") {
@@ -118,6 +119,7 @@ export function analyzeGraphql(query: string): GraphqlShape {
       let j = i + 1;
       let v = "";
       let closed = false;
+      let esc = false;
       while (j < src.length) {
         const ch = src[j];
         if (ch === '"') {
@@ -126,6 +128,7 @@ export function analyzeGraphql(query: string): GraphqlShape {
         }
         if (ch === "\n" || ch === "\r") break;
         if (ch === "\\") {
+          esc = true;
           v += src[j + 1] ?? "";
           j += 2;
           continue;
@@ -134,7 +137,7 @@ export function analyzeGraphql(query: string): GraphqlShape {
         j++;
       }
       if (!closed) unsupported();
-      tokens.push({ t: "str", v });
+      tokens.push({ t: "str", v, ...(esc ? { esc: true } : {}) });
       i = j + 1;
       continue;
     }
@@ -158,16 +161,25 @@ export function analyzeGraphql(query: string): GraphqlShape {
   const operations: GraphqlShape["operations"] = [];
   const fields: string[] = [];
   const literalSids: string[] = [];
+  const sidVars: string[] = [];
   let depth = 0;
   let paren = 0;
   let bracket = 0;
   let inOp = false;
   for (let k = 0; k < tokens.length; k++) {
     const tok = tokens[k];
-    // 字面量参数：sid: "…" / profileId: ["…"]
+    // 站点编号类的参数：字面量 sid: "…" / profileId: ["…"]，或变量 sid: $x / sid: [$x]（变量值由 classifyRequest 核对）；
+    // 字面量里带反斜杠转义的一律不收（解析器之间对转义的理解可能不一致，安全评审 N-M3）
     if (tok.t === "name" && SID_KEYS.has(tok.v.toLowerCase()) && tokens[k + 1]?.v === ":") {
-      if (tokens[k + 2]?.t === "str" || tokens[k + 2]?.t === "num") literalSids.push(tokens[k + 2].v);
-      if (tokens[k + 2]?.v === "[") for (let j = k + 3; j < tokens.length && tokens[j].v !== "]"; j++) if (tokens[j].t === "str" || tokens[j].t === "num") literalSids.push(tokens[j].v);
+      const take = (x: { t: string; v: string; esc?: boolean } | undefined, next: { t: string; v: string } | undefined) => {
+        if (!x) return;
+        if (x.t === "str" || x.t === "num") {
+          if (x.esc) unsupported();
+          literalSids.push(x.v);
+        } else if (x.v === "$" && next?.t === "name") sidVars.push(next.v);
+      };
+      if (tokens[k + 2]?.v === "[") for (let j = k + 3; j < tokens.length && tokens[j].v !== "]"; j++) take(tokens[j], tokens[j + 1]);
+      else take(tokens[k + 2], tokens[k + 3]);
     }
     if (depth === 0 && paren === 0) {
       if (tok.t === "name" && (tok.v === "query" || tok.v === "mutation" || tok.v === "subscription")) {
@@ -201,7 +213,7 @@ export function analyzeGraphql(query: string): GraphqlShape {
     }
   }
   if (!operations.length || operations.length > 1 || depth !== 0 || paren !== 0 || bracket !== 0) unsupported();
-  return { operations, fields, literalSids };
+  return { operations, fields, literalSids, sidVars };
 }
 
 /** JSON 正文 / 变量里所有站点编号类的值 */
@@ -274,7 +286,17 @@ export function classifyRequest(p: LoadedProfile, r: ForwardRequest): { label: s
     if (shape.operations[0] !== "query") denied(shape.operations[0]);
     const bad = shape.fields.find((f) => !READ_GRAPHQL_FIELDS.has(f));
     if (bad || !shape.fields.length) denied(bad ?? "graphql");
-    if (sidMismatch([...shape.literalSids, ...sidValues(b.variables)], sid) !== undefined) rejectSid(p);
+    // 站点编号类参数里引用的变量：变量叫什么都要核对（listFilter(sid: $x) + { x: "别的站点" }），没给值也拒绝
+    const vars = (b.variables && typeof b.variables === "object" && !Array.isArray(b.variables) ? b.variables : {}) as Record<string, unknown>;
+    const fromVars: string[] = [];
+    for (const name of shape.sidVars) {
+      const v = vars[name];
+      if (v === undefined || v === null) rejectSid(p);
+      if (typeof v === "string" || typeof v === "number") fromVars.push(String(v));
+      else if (Array.isArray(v) && v.every((x) => typeof x === "string" || typeof x === "number")) fromVars.push(...v.map(String));
+      else rejectSid(p);
+    }
+    if (sidMismatch([...shape.literalSids, ...fromVars, ...sidValues(b.variables)], sid) !== undefined) rejectSid(p);
     return { label: `graphql query ${[...new Set(shape.fields)].slice(0, 8).join(",")}` };
   }
   let url: URL;
@@ -323,9 +345,9 @@ async function limit(ctx: Context, id: string): Promise<void> {
 /** 占一个在途名额（跨节点共享）；返回归还函数 */
 async function acquireSlot(ctx: Context): Promise<() => Promise<void>> {
   const key = `ptengine-inflight:${ctx.workspaceId}`;
-  const r = await rateLimit(key, WORKSPACE_INFLIGHT(), INFLIGHT_WINDOW_MS);
-  if (!r.ok) {
-    await giveBack(key);
+  // tryAcquire：不经本节点的「被拒过」缓存、超了当场退回自己加的那一次（安全评审 N-M1：rateLimit 被本节点缓存拒绝时并没有加一，不能再 giveBack）。
+  // 残留：计数窗口（10 分钟）到期时清零，窗口跨过时还在途的请求结束时会多还一次（giveBack 不减到 0 以下）、同一时刻可能短暂多放几个——见上线清单
+  if (!(await tryAcquire(key, WORKSPACE_INFLIGHT(), INFLIGHT_WINDOW_MS))) {
     throw new ApiError(429, msg("这个工作空间同时在查 Ptengine 的请求太多了，稍等几秒再试"), { retryAfter: 2, code: "ptengine_busy" });
   }
   let done = false;
@@ -436,16 +458,16 @@ export async function forward(p: LoadedProfile, r: ForwardRequest, o: { signal?:
   return { status: res.status, headers: res.headers, body: null, json, text };
 }
 
-/** 读请求正文（≤ 50MB） */
+/** 读请求正文（≤ 2MB） */
 async function readBody(req: IncomingMessage): Promise<Buffer | null> {
   const declared = Number(req.headers["content-length"] ?? 0);
-  if (declared > PROXY_MAX_BODY) fail(413, "请求正文超过 50MB");
+  if (declared > PROXY_MAX_BODY) fail(413, "请求正文超过 2MB");
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const c of req) {
     const b = Buffer.isBuffer(c) ? c : Buffer.from(c);
     size += b.length;
-    if (size > PROXY_MAX_BODY) fail(413, "请求正文超过 50MB");
+    if (size > PROXY_MAX_BODY) fail(413, "请求正文超过 2MB");
     chunks.push(b);
   }
   return size ? Buffer.concat(chunks) : null;

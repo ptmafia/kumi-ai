@@ -277,6 +277,20 @@ test("sid in header or body outside profile rejected：头、查询串（qs 写�
   assert.equal(await bad("/graphql", { query: "query Q($input: In!) { getHeatMapData(input: $input) { baseData { pv } } }", variables: { input: { sid: "site0009" } } }), "ptengine_sid_mismatch");
   assert.equal(await bad("/graphql", { query: 'query { getHeatMapData(input: { sid: "site0009" }) { baseData { pv } } }' }), "ptengine_sid_mismatch");
   assert.equal(await bad("/graphql", { query: 'query { getPtiHeatMapUrlList(input: { profileId: "site0009" }) { url } }' }), "ptengine_sid_mismatch");
+  // 非 sid 名的变量传站点编号（安全评审 N-C1）：参数直接是变量、对象里、数组里，以及变量没给
+  assert.equal(await bad("/graphql", { query: "query Q($x: String!) { listFilter(sid: $x) { name } }", variables: { x: "site0009" } }), "ptengine_sid_mismatch");
+  assert.equal(await bad("/graphql", { query: "query Q($x: String!) { getHeatMapData(input: { sid: $x }) { baseData { pv } } }", variables: { x: "site0009" } }), "ptengine_sid_mismatch");
+  assert.equal(await bad("/graphql", { query: "query Q($x: String!) { getHeatMapPageMetricsReport(input: [{ sid: $x }]) { pv } }", variables: { x: "site0009" } }), "ptengine_sid_mismatch");
+  assert.equal(await bad("/graphql", { query: "query Q($x: [String!]) { getLpoConfigs(where: [{ profileId: $x }]) { name } }", variables: { x: ["site0001", "site0009"] } }), "ptengine_sid_mismatch");
+  assert.equal(await bad("/graphql", { query: "query Q($x: String) { listFilter(sid: $x) { name } }" }), "ptengine_sid_mismatch", "变量没给也拒绝");
+  assert.equal(await bad("/graphql", { query: "query Q($x: String) { listFilter(sid: $x) { name } }", variables: { x: { a: 1 } } }), "ptengine_sid_mismatch");
+  // 站点编号字面量里带反斜杠转义（安全评审 N-M3）
+  assert.equal(await bad("/graphql", { query: 'query { listFilter(sid: "site\\u0030001") { name } }' }), "ptengine_graphql_unsupported");
+  // profilesByPermission 不经代理（会列出导入账号下没导入的档案）
+  assert.equal(await bad("/graphql", { query: 'query { profilesByPermission(input: { permissionName: "PGA" }) { sid name domain } }' }), "ptengine_denied");
+  // 正文超过 2MB（安全评审 N-M2）
+  const huge = await app.request(`/ptengine/${ukId}/rest/api/v1/data-query`, "POST", DQ({ pad: "x".repeat(2 * 1024 * 1024 + 10) }));
+  assert.equal(huge.status, 413);
   // 写法：块字符串（含转义错位的经典写法）、任何变量默认值（不只叫 sid 的）、片段、多个操作、没闭合
   for (const q of [
     'query { getHeatMapData(input: { urlParam: """ \\""" } mutation { saveLpoConfig { ok } } """ }) { baseData { pv } } }',
@@ -297,6 +311,8 @@ test("sid in header or body outside profile rejected：头、查询串（qs 写�
   assert.equal(ok.body.results[0].rows.length, 2);
   const gql = await app.request(`/ptengine/${ukId}/graphql`, "POST", { query: 'query Q($s: String!) { a: getHeatMapData(input: { sid: $s }) { baseData { pv } } }', variables: { s: "site0001" } });
   assert.equal(gql.status, 200, gql.text);
+  const viaVar = await app.request(`/ptengine/${ukId}/graphql`, "POST", { query: "query Q($x: String!) { listFilter(sid: $x) { name } }", variables: { x: "site0001" } });
+  assert.equal(viaVar.status, 200, viaVar.text);
   // 粗解析
   assert.deepEqual(analyzeGraphql('mutation M { a: saveLpoConfig(sid: "x") { ok } b }').fields, ["saveLpoConfig", "b"]);
   assert.deepEqual(analyzeGraphql('# c\n{ x(y: "}") { z } }').fields, ["x"]);

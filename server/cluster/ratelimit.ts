@@ -33,11 +33,9 @@ const clip = (key: string) => {
   return k.length <= 255 ? k : `${k.slice(0, 190)}#${createHash("sha256").update(k).digest("hex")}`;
 };
 
-/** 计一次：窗口内没超过 limit 返回 ok；超过返回 retryAfter（秒） */
-export async function rateLimit(key: string, limit: number, windowMs: number): Promise<RateResult> {
+/** 开窗或 +1，返回窗口里的计数与重置时刻（不看本节点的「被拒过」缓存） */
+async function bump(key: string, windowMs: number): Promise<{ n: number; resetAt: number }> {
   const now = clock();
-  const b = blocked.get(key);
-  if (b) return { ok: false, retryAfter: Math.max(1, Math.ceil((b.until - now) / 1000)) };
   const reset = now + windowMs;
   const ds = getDataSource();
   const sql = isPg()
@@ -53,12 +51,19 @@ export async function rateLimit(key: string, limit: number, windowMs: number): P
        RETURNING "n", "resetAt"`;
   const rows = (await ds.query(sql, isPg() ? [clip(key), reset, now] : [clip(key), reset, now, now, reset])) as { n: number | string; resetAt: number | string }[];
   const row = rows[0];
-  const n = Number(row?.n ?? 1);
-  const resetAt = Number(row?.resetAt ?? reset);
   if (now - lastSweep >= SWEEP_EVERY_MS) {
     lastSweep = now;
     void ds.query(isPg() ? `DELETE FROM "rate_windows" WHERE "resetAt" < $1` : `DELETE FROM "rate_windows" WHERE "resetAt" < ?`, [now]).catch((e) => log.warn("清理过期的限流计数失败", { err: e }));
   }
+  return { n: Number(row?.n ?? 1), resetAt: Number(row?.resetAt ?? reset) };
+}
+
+/** 计一次：窗口内没超过 limit 返回 ok；超过返回 retryAfter（秒） */
+export async function rateLimit(key: string, limit: number, windowMs: number): Promise<RateResult> {
+  const now = clock();
+  const b = blocked.get(key);
+  if (b) return { ok: false, retryAfter: Math.max(1, Math.ceil((b.until - now) / 1000)) };
+  const { n, resetAt } = await bump(key, windowMs);
   if (n <= limit) return { ok: true, retryAfter: 0 };
   blocked.set(key, { until: resetAt });
   return { ok: false, retryAfter: Math.max(1, Math.ceil((resetAt - now) / 1000)) };
@@ -80,6 +85,17 @@ export async function clearRate(key: string): Promise<void> {
 }
 
 /** 退回一次（窗口还在、计数大于 0 时） */
+/**
+ * 占一个名额（在途请求数这类「用完要还」的计数）：+1 后没超过 limit 就占上；超了当场退回自己加的那一次、返回 false。
+ * 不用本节点的「被拒过」缓存（那样被拒时没有加一，调用方无从判断该不该还）。用完调 giveBack 还。
+ */
+export async function tryAcquire(key: string, limit: number, windowMs: number): Promise<boolean> {
+  const { n } = await bump(key, windowMs);
+  if (n <= limit) return true;
+  await giveBack(key);
+  return false;
+}
+
 export async function giveBack(key: string): Promise<void> {
   blocked.delete(key);
   await getDataSource().query(isPg() ? `UPDATE "rate_windows" SET "n" = "n" - 1 WHERE "id" = $1 AND "n" > 0` : `UPDATE "rate_windows" SET "n" = "n" - 1 WHERE "id" = ? AND "n" > 0`, [clip(key)]);

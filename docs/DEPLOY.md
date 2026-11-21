@@ -165,6 +165,7 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 |---|---|
 | `KUMI_MODEL_KEY_DEEPSEEK` / `_OPENROUTER` / `_ANTHROPIC` / `_OPENAI` | 「Kumi 模型」（平台托管模型）的上游 Key：配了哪家，那家的模型才出现在每个工作空间的「Kumi 模型」连接里；一个都不配时不建这条连接，新工作空间用演示模型。各家对应的模型见 `.env.example` |
 | `KUMI_DECIDE` / `KUMI_DECIDE_<题目>` | 意图判断（决策服务 `server/engine/decide/`，见 ARCHITECTURE「决策服务」）：`KUMI_DECIDE=off` 全关；每道题 `on` / `shadow`（照常问、只记录）/ `off`，题目有 `ONTOLOGY_PICK`、`INTENT`、`ROUTE`、`LEAK`、`PII_COLUMNS`、`COPY_ABSOLUTE`，默认值见 `.env.example`。配了 `KUMI_MODEL_KEY_OPENROUTER` 时由平台托管（按积分计），否则用这次运行或工作空间里的 OpenRouter 连接；拿不准、超时、没有 Key 时交给主模型判断 |
+| `KUMI_IMAGE_MODEL` / `KUMI_IMAGE_PRICE_MICROS` | 平台托管出图（编辑器「AI 生图」、选图器「生成」、「AI 生成分享图」、企划线框配图）：工作空间没有自带的出图连接时，经 `KUMI_MODEL_KEY_OPENROUTER` 的 images 接口用 `KUMI_IMAGE_MODEL` 出图，按 Kumi 模型的积分闸扣积分；`KUMI_IMAGE_PRICE_MICROS` 是每张单价（微美元，计量取 max(服务返回的成本, 张数 × 单价)）。三个变量（含 `KUMI_MODEL_KEY_OPENROUTER`）都配了才开放托管出图，少一个就只能用工作空间自带的出图连接；单价按所选模型的真实价格定（见 LAUNCH-CHECKLIST「出图超时的成本」） |
 | `KUMI_JEV_MODEL` | 意图判断用的分类模型，默认 `typesafe/jev-1.14`；换版本前先重跑 `server/evals/multilingual` 的 E-decide 全量 |
 | `OPENROUTER_BASE_URL` | OpenRouter 模型列表地址，默认 `https://openrouter.ai/api/v1` |
 
@@ -372,6 +373,7 @@ server {
 | `LOCAL_SANDBOX_ALLOWED_DOMAINS` / `LOCAL_SANDBOX_DENY_READ` / `LOCAL_EXECUTOR_UNSAFE` / `LOCAL_CLOUD_*_PORT` | 本地执行器与本地云，见 [SANDBOX.md](SANDBOX.md)「本机开发」 |
 | `KUMI_TELEMETRY_STDOUT=1` / `KUMI_RUN_TIMING=1` / `KUMI_DEBUG_TITLE` / `DB_LOGGING=true` | 运行追踪打到标准输出 / 运行启动耗时打一行日志 / 会话标题调试日志 / 打印 SQL（带参数） |
 | `STRIPE_TEST_SECRET_KEY` | 只给 `tests/billing-stripe-live.test.ts` 用；不设时这个测试跳过 |
+| `GOOGLE_FONTS_API_KEY` | 只给 `npm run gen:google-fonts`（`scripts/gen-google-fonts-catalog.mjs`）用：重新生成编辑器「添加字体 → Google 字体」的目录快照 `shared/fonts/googleFontsCatalog.json`（构建期生成、提交进仓库，运行时不读这个变量、不访问 Google 字体接口） |
 
 ## 4. 探针与负载均衡
 

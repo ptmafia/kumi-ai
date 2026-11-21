@@ -6,18 +6,19 @@
 ## 1. 是什么
 
 官方模块是 Kumi 自带、随 Kumi 版本更新的一类能力，和工作空间自己做的**自定义应用**并列（区别见 [APPS.md](APPS.md)「官方模块与自定义应用」）。
-现在有两个：
+现在有三个：落地页、表单、企划。
 
 | 模块 | 资产类型 | 列表 / 新建 / 编辑 | 搭建类型与技能 |
 |---|---|---|---|
 | 落地页 | `landing_page`（默认私有） | `#/landing-pages`、`#/landing-pages/new`、`#/landing-pages/:id[/preview\|publish\|data]` | `landing_page`；`lp-generation`（照 Figma 还原时另有 `lp-figma`） |
 | 表单 | `form`（默认分享到工作空间、可编辑） | `#/forms`、`#/forms/new`、`#/forms/:id[/logic\|theme\|languages\|preview\|publish/:section\|analytics/:tab]` | `form`；`form-designer` |
+| 企划 | `plan`（默认私有） | `#/plans`、`#/plans/new`、`#/plans/:id[/:step]` | `plan`；`plan-messaging` / `plan-outline` / `plan-wireframe`（按页面类型另挂 `lp-type-*`，线框阶段挂品味技能），见 §5 |
 
 另有一种随落地页而来的资产 `lp_component`（组件，见 §4）。
 
-注册表 `shared/modules/registry.ts`（`OFFICIAL_MODULES`）是唯一出处：前端入口、服务端开关、AI 编辑层工具（module 参数、步骤名、编辑器地址 `url(id)`）、搭建种类与搭建开关（`editorFlag`）、搭建工具表 `BUILD_TOOL_KINDS`、内置技能组都从它派生。第三个模块「企划」（`plan`，`#/plans`）：服务端与界面见 §5（列表、新建、诉求设计、构成看板、线框画布、模拟用户、导出）。
+注册表 `shared/modules/registry.ts`（`OFFICIAL_MODULES`）是唯一出处：前端入口、服务端开关、AI 编辑层工具（module 参数、步骤名、编辑器地址 `url(id)`）、搭建种类与搭建开关（`editorFlag`）、搭建工具表 `BUILD_TOOL_KINDS`、内置技能组都从它派生。企划的服务端与界面见 §5（列表、新建、诉求设计、构成看板、线框画布、模拟用户、导出、做成页面与回流）。另外两种与模块配套、但不是模块的资产：设计规范 `design_spec` 与图片 / 字体（`file` 资产），都在 §4 里各有一条。
 
-- **入口**：工作空间菜单「Kumi 自带」一组（带数量）、全部应用「探索」页签最上面的「Kumi 自带」、输入框「+ → 创建 → 新建落地页 / 新建表单」、⌘K（两个列表页与两种资产）、对话里直接说（意图路由进对应搭建）。
+- **入口**：工作空间菜单「Kumi 自带」一组（带数量）、全部应用「探索」页签最上面的「Kumi 自带」、输入框「+ → 创建 → 新建落地页 / 新建表单 / 新建企划」、⌘K（三个列表页与对应资产）、对话里直接说（意图路由进对应搭建）。
 - **开关**：「工作空间设置 → Kumi 助手」里每个模块一个开关（所有者可改，`PUT /api/modules/:id`，审计 `settings.modules`）。关掉后入口全部不出现、Agent 拿不到该模块的工具、进不了它的搭建（403 `module_disabled`）；已有资产保留，资产库里仍可见。默认都开。
 - **权限**：建、改、发布 = 编辑者以上；查看者只读（编辑器能浏览，改页面的控件锁住）；资产本身沿用资产 ACL。
 
@@ -36,7 +37,7 @@ Agent 只能经过「读 → 出改动 → 校验 → 应用 → 可撤回」改
 | `module_undo { id }` | 撤回本会话最近一笔 AI 修订；之后有人手改过就拒绝 |
 | `module_publish { id, action }` | 发布 / 暂停 / 恢复：一律出确认卡（地址、改了什么、阻止项），有阻止项时直接拒绝 |
 | `module_stats { id, period? }` | 程序算好的数（表单：份数、完成率、漏斗、逐题分布；落地页：打开 / 点击 / 提交按天），Agent 只转述 |
-| `figma_read`、`lp_component_save` | 只在落地页搭建里：读 Figma 设计稿（导出的图存进媒体库）；把一段 html / css / js 存成组件资产 |
+| `figma_read`、`lp_component_save` | 只在落地页搭建里：读 Figma 设计稿（导出的图存成图片资产，来源「来自 Figma」）；把一段 html / css / js 存成组件资产 |
 | `web_search { query, lang? }`、`web_fetch { url }` | 只在企划搭建里（联网调研，`server/engine/web-tools.ts`）：搜索返回最多 8 条 `{ title, url, snippet }`；读网页返回标题、描述、可见正文（≤10000 字）与绝对链接（≤100）。只读、平时免确认、按外部内容处理；本轮读过外部内容后，`web_fetch` 只放行出现在用户这次消息、搜索结果或读过的页面链接里的完全相同的网址，别的网址出确认卡（Solo 也不放行）；网页在 worker 线程里解析，嵌套过深 / 解析超时给明确说明；按工作空间跨节点限流（搜索 30 次 / 分钟、读网页 60 次 / 分钟）；失败如实返回原因（没搜到、内网、非网页、HTTP 错误），不编造 |
 | `module_adopt { id, act, hash, items? }` | 只在企划搭建里：按候选 hash 采用一幕的待采用候选（全部或逐项，见 §5） |
 
@@ -161,7 +162,7 @@ rev 跳号或应用被拒就整份重载。修订记在 `module_revisions`（每
 
 - **`KUMI_PUBLIC_URL`**：表单公开链接、提交接口、预览链接、Kumi 托管的落地页地址都用它拼；生产必须设成正式地址（没设时按请求的 Host 拼，只适合本机）。
 - **应用发布的四个变量**（见上表与 [APPS.md](APPS.md)「运维要点」）：配齐后落地页才发到边缘。
-- **限流与计数在进程内**（`ExpiringMap`：提交、信标、外链图片失败缓存、Figma 读取），多实例时实际上限是「每实例 × 实例数」，见 [LAUNCH-CHECKLIST.md](LAUNCH-CHECKLIST.md)。
+- **限流与缓存**：表单匿名提交、落地页信标的限流是跨节点共享计数（表 `rate_windows`，`server/cluster/ratelimit.ts`）；托管页成品、信标的埋点白名单与时区缓存经跨节点失效通道清（[DEPLOY.md](DEPLOY.md)「多节点与按角色部署」）。仍按节点各记一份的：外链图片取不到的失败缓存（只影响重试频率）；`maxResponses` 并发提交下可能多收 1–2 份，见 [LAUNCH-CHECKLIST.md](LAUNCH-CHECKLIST.md)「配额、规模与多节点」。
 - **后台任务**：`form_shopify`（推送到 Shopify，失败按 1 / 4 / 16 / 64 分钟退避、最多 5 次）。
-- 本模块没有新增环境变量。
+- 本模块的环境变量：对象存储（`BLOB_STORE` / `BLOB_S3_*`，模块草稿、版本、修订快照与图片字节都在这里）、平台托管出图（`KUMI_IMAGE_MODEL` / `KUMI_IMAGE_PRICE_MICROS`）、Ptengine 档案（`PTENGINE_*`）、本地 https（`KUMI_DEV_HTTPS_PORT` / `KUMI_DEV_TLS_*`，只给开发），说明都在 [DEPLOY.md](DEPLOY.md)。
 - 走查：`npm run build && node --import tsx scripts/modules-walkthrough.mjs`（不接模型，两个模块的首次使用旅程逐屏截图）。一句话新建、编辑器里 AI 改、对话里「发布吧」走确认卡由真实模型复测覆盖。

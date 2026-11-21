@@ -104,10 +104,13 @@ npm run dev:local-cloud                            # 同上，并在本机带上
 - **应用设置**（`#/apps/<ref>/settings`）：图标、名称与介绍、谁能用、权限允许与撤回、版本回滚与嵌入、停用与删除、存为团队模板、上架到商店。
 - **SDK**：应用通过 `kumi` 对象调用当前用户、数据表、资产、本体（与 Kumi 同一口径）、系统集成、与 Agent 对话；每项要使用者授权，写操作弹同一张确认卡。详见 [docs/APPS.md](docs/APPS.md)。
 
-### 2.7 投放用的落地页与留资表单：Kumi 自带
+### 2.7 企划、投放用的落地页与留资表单：Kumi 自带
 
-- **落地页**：「+ → 创建 → 新建落地页」或说「推 CICA 修护精华的双 11 活动，首单立减 50，目标领券下单」，Kumi 先给出页面结构让你确认，再在编辑器里一块一块生成；也可以照 Figma 设计稿还原，或从空白页开始。编辑器右边的 AI 接着这段对话改文案、换版块；左边能手改。发布到一个地址（开通了应用发布时发到独立站点，否则由 Kumi 托管），打开、CTA 点击、表单提交按天记下并进本体。页面里的一块可以「保存到组件库」，成为团队共用的组件资产。
+- **企划**：做页面之前先把「写给谁、说什么、凭什么」定下来（日本 LP 制作里的企画：诉求设计 → 构成 → 线框）。「工作空间 → Kumi 自带 → 企划 → 新建企划」选一种起点、从本体里挑商品 / 受众 / 渠道，Kumi 先联网调研再写画像、竞品、诉求轴和 20 条文案；AI 交来的都是提案，你对照后采用才成为定稿，每次采用与手改都能撤回。再排构成（看板、页面偏好、方法预设）、画线框（逐块画布、点选改、线稿配图）、让模拟用户读一遍，最后「做成页面」：落地页按线框一次建好、套设计规范，进编辑器自动跑首轮正式设计；企划之后改了可以「更新已做的那页」。前提信息卡能「存回本体」，做成的落地页的 AI 会话与发布页都读来源企划。
+
+- **落地页**：「+ → 创建 → 新建落地页」或说「推 CICA 修护精华的双 11 活动，首单立减 50，目标领券下单」，Kumi 先给出页面结构让你确认，再在编辑器里一块一块生成；也可以照 Figma 设计稿还原，或从空白页开始。编辑器右边的 AI 接着这段对话改文案、换版块；左边能手改。发布到一个地址（开通了应用发布时发到独立站点，否则由 Kumi 托管），打开、CTA 点击、表单提交按天记下并进本体。页面里的一块可以「保存到组件库」，成为团队共用的组件资产。也能「导入已有网页」（HTML / ZIP / 网址，图片进图片资产、第三方代码逐条保留或丢弃，进编辑器后 AI 对照原页补齐）。发布页有「SEO 与分享」（标题必填但有默认值、AI 按页面内容写、网站图标、分享卡、AI 体检与一键优化）和「页面体检」（外部请求、脚本、体积）。编辑器左栏「字体」能上传品牌字体或选 Google 字体，发布时按页面用字子集化；资产库文件夹上的「代码标签设置…」（GTM、自定义代码）让里面的落地页自动继承、改了即时生效。
 - **表单**：「+ → 创建 → 新建表单」或说「给买过 CICA 套装的客户做一份购后满意度调研」，Kumi 先出题目给你确认，再生成分步、结束页与外观；也可以从 8 个模板或导入 JSON 开始。发布后有公开链接、二维码、网页内嵌、弹窗与提交接口；答卷写成本体里的「表单答卷」，留了邮箱或电话的写成「线索」（含联系方式，要所有者同意保存），「今天」、指标与自动规则直接能用。分析页有漏斗、逐题统计、筛选、导出与 AI 报告。
+- **图片与设计规范**：落地页、表单、设计规范、企划用到的图都是资产库「图片」里的图片资产（上传时浏览器端压缩成 WebP、按内容去重、写替代文字、看用在哪、整体替换）；选中图片点「AI 生图」或在选图器「生成」页签出图（参考图、商品原图、设计规范配色），要一条开了「图像生成」的模型连接，或平台托管出图（`KUMI_IMAGE_MODEL`，按积分）。资产库「新建 → 设计规范…」贴官网或传品牌手册，Kumi 解析出 Logo、色彩占比、字体、图片风格与语气，新建落地页默认套用、表单外观一步换上，AI 写文案时守语气与禁用。
 - 在对话里说「发布吧」会出确认卡，确认后才发布。工作空间设置「Kumi 助手」里可以按模块关掉。详见 [docs/MODULES.md](docs/MODULES.md)。
 
 ### 2.8 接上平台与工具：连接与能力
@@ -115,7 +118,7 @@ npm run dev:local-cloud                            # 同上，并在本机带上
 「工作空间 → 连接与能力」四个页签：系统集成、技能、MCP、Agent。建好后 Kumi 按发起人的权限就能用（所有者可在「Kumi 助手」里逐个关掉）。
 
 - **系统集成**：把业务系统的 HTTP API 接进来（API Key、Bearer、Basic、OAuth 2.0、客户端凭据、AWS SigV4），工作空间共用一份凭据或每人连自己的账号；「接入数据」让 Kumi 读文档起草、试调用、发布。部署配了 Kumi 自己的 Google / Shopify 应用时（`KUMI_GOOGLE_CLIENT_*`、`KUMI_SHOPIFY_CLIENT_*`），说「接上 Google Ads」后卡片上点「授权 Google Ads」、在 Google 点「允许」就接好（GA4、Shopify 同理），不用建 OAuth 客户端；企业仍可改用自己的应用。
-- **MCP**：远程 Streamable HTTP（无认证 / Bearer / OAuth 2.1），选允许的工具，只读工具免确认，MCP 自带的界面（MCP Apps）可以显示在会话里。说「接上 Ptengine」即可，官方地址与授权 Kumi 都知道；走 MCP 的平台同时是本体的数据来源。一个 Ptengine 账号能看几个站点时，和你广告落地页同一个域名的那个直接选好（不对随时在本体设置里换）。授权过期时只在真的要用它的回答里提醒，带「重新授权」。
+- **MCP**：远程 Streamable HTTP（无认证 / Bearer / OAuth 2.1），选允许的工具，只读工具免确认，MCP 自带的界面（MCP Apps）可以显示在会话里。说「接上 Ptengine」即可，官方地址与授权 Kumi 都知道；走 MCP 的平台同时是本体的数据来源。一个 Ptengine 账号能看几个站点时，和你广告落地页同一个域名的那个直接选好（不对随时在本体设置里换）。更直接的接法是在资产库「新建 → 导入 Ptengine 档案…」登录一次 Ptengine，把档案导入成资产：本体当场改走档案取数（排在 MCP 前），谁能用由档案的分享范围决定，凭证自动续期，失效时档案管理者重新连接一次（测试环境地址 `PTENGINE_BACKEND_URL`，见 docs/DEPLOY.md「Ptengine」）。授权过期时只在真的要用它的回答里提醒，带「重新授权」。
 - **技能**：上传 `SKILL.md` 或 ZIP，或让 Kumi「新建技能」。可执行脚本放在技能包的 `scripts/` 下（按 Agent Skills 规范，只执行这里的脚本），在执行环境里跑；技能文本不能自行授予工具权限。脚本要用自己的 Key 时，在 `SKILL.md` 的 `metadata.env` 声明变量名，值在技能详情「环境变量」里填（工作空间共用由所有者填，每个人也可以填自己的），只在执行这个技能的脚本时交给脚本；缺了的话回答下面直接给「填写」。见 [docs/SANDBOX.md](docs/SANDBOX.md)「沙箱里没有哪些凭据」。
 - **Agent**：要一个固定范围、固定指令的助手（给自动规则、应用或团队流程用）时，对 Kumi 说「帮我建一个 Agent，专门分析……」：Kumi 起草名字、指令、模型、能力（只从你有权限的里挑）和确认方式，你在确认卡上「保存并发布」。
 - **模型连接**：平台托管的 Kumi 模型（按积分计费，分经济 / 标准 / 高级 / 旗舰）或自带 API Key（OpenAI / Anthropic 协议兼容、OpenRouter、内置模型目录）。系统集成和模型连接可以「复制到其他工作空间」（只能复制到你管理的工作空间）。
@@ -183,7 +186,9 @@ codex mcp login kumi
 | 变量 | 默认 | 说明 |
 |---|---|---|
 | `HOST` / `PORT` | `127.0.0.1` / `3008` | 生产默认 `0.0.0.0` |
-| `DATA_DIR` | `./data` | 数据目录（主密钥、文件资产、技能包、附件） |
+| `DATA_DIR` | `./data` | 数据目录（sqlite 库、未设 `KUMI_ENCRYPTION_KEY` 时的主密钥、`BLOB_STORE=fs` 时的对象存储 `artifacts/`）；多节点时每个节点可以是本机临时盘 |
+| `BLOB_STORE` / `BLOB_S3_*` | `fs` | 对象存储：文件与图片字节、落地页 / 表单 / 企划的草稿与版本、修订快照、组件代码、本体定义等大内容按内容哈希存这里，库里只存哈希。`fs` 只适合单机与开发；多节点必须 `s3`（R2 / S3 / MinIO），见 docs/DEPLOY.md「对象存储」 |
+| `KUMI_ROLES` / `KUMI_MULTI_NODE` | `all` / — | 按角色部署（`web`、`worker`、`public`）与多节点模式；多节点启动时校验对象存储、主密钥、实例号等，缺了拒绝启动，见 docs/DEPLOY.md「多节点与按角色部署」 |
 | `DATABASE_URL` | 不设 = sqlite | `postgres://…`；只支持 sqlite 与 PostgreSQL |
 | `ALLOW_SIGNUP` | `false` | 首个账号之后是否开放注册 |
 | `ALLOW_PRIVATE_INTEGRATIONS` / `PRIVATE_INTEGRATION_HOSTS` | `false` / — | 允许连内网的确切主机（本地模型、本地 MCP），如 `localhost,127.0.0.1` |
@@ -197,6 +202,8 @@ codex mcp login kumi
 | `CF_SANDBOX_URL` / `CF_SANDBOX_TOKEN` | — | 执行服务（唯一一种，平台托管）；不配时不能执行命令、做应用。`npm run dev:local-cloud` 自动注入 |
 | `CF_ACCOUNT_ID` / `CF_API_TOKEN` / `CF_PUBLISH_*` / `CF_DISPATCH_SECRET` | — | 应用发布，见 [docs/APPS.md](docs/APPS.md) |
 | `KUMI_MODEL_KEY_*` | — | 平台托管 Kumi 模型的上游 Key；都不配时用演示模型 |
+| `KUMI_IMAGE_MODEL` / `KUMI_IMAGE_PRICE_MICROS` | — | 平台托管出图（工作空间没有自带出图连接时用，按积分）；连同 `KUMI_MODEL_KEY_OPENROUTER` 三个都配了才开放 |
+| `PTENGINE_BACKEND_URL` | Ptengine 测试环境 | 导入 Ptengine 档案、代理与本体 Ptengine 数据源用的后端地址；上线前换正式地址，见 docs/DEPLOY.md「Ptengine」 |
 | `KUMI_GOOGLE_CLIENT_ID` / `_SECRET`、`KUMI_SHOPIFY_CLIENT_ID` / `_SECRET` | — | Kumi 托管的平台授权应用（Google Ads、GA4、Shopify 一点授权）；不配时客户自带凭据，见 docs/DEPLOY.md「平台授权应用」 |
 | `KUMI_BILLING_DEFAULT_PLAN` | 生产 `trial` | 新工作空间默认套餐 |
 | `PLATFORM_ADMIN_USER_IDS` / `PLATFORM_ADMIN_EMAILS` | — | 平台管理员 |
@@ -211,14 +218,14 @@ codex mcp login kumi
 ## 5. 数据库与数据
 
 - **只支持 sqlite 与 PostgreSQL**。默认 `DATA_DIR/kumi.sqlite`；`DATABASE_URL=postgres://…` 切到 PostgreSQL。启动时自动迁移（多实例设 `MIGRATE_ON_START=false`，发布前单独 `npm run migrate`）。见 [docs/DATABASE.md](docs/DATABASE.md)。
-- `DATA_DIR` 里有主密钥 `.encryption-key`（或用 `KUMI_ENCRYPTION_KEY`），加密所有连接密钥——**丢了已存的密钥无法解密**；还有技能包、文件资产、会话附件。备份要同时覆盖数据库与整个 `DATA_DIR`。
+- 主密钥（`KUMI_ENCRYPTION_KEY`，不设时是 `DATA_DIR/.encryption-key`）加密所有连接密钥与 Ptengine 档案凭证——**丢了已存的密钥无法解密**；多节点时各节点必须一致。文件、图片、技能包、附件、模块内容等大内容在对象存储（`BLOB_STORE`，默认 `DATA_DIR/artifacts`）。备份要同时覆盖数据库、对象存储（`fs` 时就是 `DATA_DIR/artifacts`）与主密钥。
 - sqlite 下同一数据目录只跑一个实例。
 
 ## 6. 部署要点
 
 - 生产形态、Docker 镜像、Kubernetes 示例、必填变量、探针、零停机发布、指标与运维见 [docs/DEPLOY.md](docs/DEPLOY.md)。`NODE_ENV=production` 时缺 `KUMI_PUBLIC_URL`（多实例形态下还有 `INSTANCE_ID`）会拒绝启动；`SETUP_TOKEN`、`KUMI_ENCRYPTION_KEY` 缺了只告警，但正式部署都要设。
 - 上线前待办（部署新的执行服务 Worker 与出网白名单、真实发信、品牌与域名、旧应用重新发布、真实模型与真实平台验证、个人信息加密存储、计费收款）统一记在 [docs/LAUNCH-CHECKLIST.md](docs/LAUNCH-CHECKLIST.md)。
-- 正式 SaaS 仍需按业务补齐：SSO、密钥托管、每租户配额与熔断（并发与限流目前按实例计）、审计与数据保留策略。工作空间是应用层隔离。
+- 正式 SaaS 仍需按业务补齐：SSO、密钥托管、每租户配额与熔断（运行并发目前按实例计；匿名提交、信标、登录、API Key、MCP 等限流已跨节点共享）、审计与数据保留策略。工作空间是应用层隔离。
 
 ## 7. 开发与验证
 

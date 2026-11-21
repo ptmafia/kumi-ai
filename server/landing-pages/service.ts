@@ -290,14 +290,18 @@ export async function saveDraft(ctx: Context, id: string, baseRev: number, raw: 
  * 改设置（PUT /settings）。转化目标、预览帧直接改（条件更新整格，不动修订号）；SEO 与分享是草稿的一部分：修订号 +1、记一条 user 修订
  * （编辑器以外的入口没有 baseRev：用现在的修订号，被别处抢先时重读再试一次）。
  */
-/** 修订号 from 之后到 to 的每一笔都是 SEO 与分享设置的改动（修订快照是设置快照）；有缺的（被淘汰了）或改过草稿的返回 false */
+/** 修订号 from 之后到 to 的每一笔都是 SEO 与分享设置或代码标签的改动（修订快照是设置 / 代码快照）；有缺的（被淘汰了）或改过草稿的返回 false */
 async function settingsOnlySince(ctx: Context, id: string, from: number, to: number): Promise<boolean> {
   if (to <= from || to - from > 20) return false;
   const { revisionsAfter, revisionSnapshot } = await import("../modules/revisions.ts");
   const { SETTINGS_SNAPSHOT } = await import("./seo.ts");
   const revs = (await revisionsAfter(ctx.workspaceId, id, from)).filter((r) => r.rev <= to);
   if (revs.length !== to - from) return false;
-  for (const r of revs) if (!(await revisionSnapshot(r).catch(() => "")).startsWith(SETTINGS_SNAPSHOT)) return false;
+  const { CODE_SNAPSHOT } = await import("./code.ts");
+  for (const r of revs) {
+    const snap = await revisionSnapshot(r).catch(() => "");
+    if (!snap.startsWith(SETTINGS_SNAPSHOT) && !snap.startsWith(CODE_SNAPSHOT)) return false;
+  }
   return true;
 }
 

@@ -1,13 +1,13 @@
 /**
  * 落地页的导出与数据（设计 docs/superpowers/specs/2026-11-18-official-modules-design.md §8「发布」「数据」）：
- * - ZIP 自托管（GET …/zip?version=）：index.html（图片与字体相对路径、信标照样注入，自托管的页面数据也回到 Kumi）+ img/* + fonts/*（子集）。不给 version 用草稿现编。
+ * - ZIP 自托管（GET …/zip?version=）：index.html（图片与字体相对路径、信标照样注入，自托管的页面数据也回到 Kumi；代码标签按现在的设置合并注入）+ img/* + fonts/*（子集）。不给 version 用草稿现编。
  * - 复制成品到资产库（POST …/copy-to-assets?version=）：成品变成页面资产（图片内联成 data: 地址，合计超过 8MB 时保留原地址），不带信标。
  * - 数据（GET …/stats?from&to）：按天的打开 / 点击 / 提交（区间里没数据的日子补 0），点击按埋点名、提交按表单，提交率 = 提交 ÷ 打开。
  */
 import type { ServerResponse } from "node:http";
 import { zipSync } from "fflate";
 import { repo } from "../db/data-source.ts";
-import { Assets, Forms, LandingPageStats } from "../db/entities.ts";
+import { Assets, Forms, LandingPages, LandingPageStats } from "../db/entities.ts";
 import { In } from "typeorm";
 import { readStoredBytes } from "../engine/assets.ts";
 import { createAsset } from "../assets/repo.ts";
@@ -48,7 +48,10 @@ const notCompiled = (): never => fail(409, "这一版没能生成成品，请在
 export async function zipOf(ctx: Context, id: string, version: number | null): Promise<{ name: string; bytes: Uint8Array }> {
   const d = await documentOf(ctx, id, version, true);
   if (!d.document) notCompiled();
-  const page = await compilePage(d.source, d.pageId, { document: d.document, issues: d.issues, seo: d.seo, fonts: d.fonts });
+  // 自托管的 ZIP 带上合并后的代码标签（文件夹继承 + 页面自己的，按现在的设置）；复制成页面资产不带（资产预览在沙箱里，不执行第三方代码）
+  const row = await repo(LandingPages).findOne({ where: { id: d.pageId, workspaceId: ctx.workspaceId }, select: { id: true, settings: true } });
+  const code = row ? (await (await import("./code.ts")).effectiveCodeFor(ctx.workspaceId, row)).parts : null;
+  const page = await compilePage(d.source, d.pageId, { document: d.document, issues: d.issues, seo: d.seo, fonts: d.fonts, code });
   const entries: Record<string, Uint8Array> = {};
   for (const [path, bytes] of Object.entries(page.files)) entries[path.replace(/^\//, "")] = bytes;
   return { name: d.name, bytes: zipSync(entries, { level: 6 }) };

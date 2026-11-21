@@ -22,10 +22,17 @@
  *   GET    /api/landing-pages/:id/zip                → application/zip（index.html + img/*，自托管）
  *   POST   /api/landing-pages/:id/copy-to-assets     → { id }（成品复制成页面资产）
  *   GET    /api/landing-pages/:id/stats?from&to|days → LandingPageStats（YYYY-MM-DD，含首尾；days = 按工作空间时区的最近 N 天，含今天）
+ *   GET    /api/landing-pages/:id/code               → PageCodeView（继承来的代码标签 + 页面自己的，shared/landing-pages/code.ts）
+ *   PUT    /api/landing-pages/:id/code               { snippets?, disabledInherited? } → PageCodeView & { apply }（整份覆盖；即时对线上生效，apply 是线上更新的结果）
+ *   GET    /api/landing-pages/folder-code/:folderId  → FolderCodeView（文件夹的代码标签、受影响的已发布页面、最近一次线上更新）
+ *   PUT    /api/landing-pages/folder-code/:folderId  { snippets, baseSha, confirmed? } → FolderCodeView & { changed }（整份覆盖；别处改过 409 folder_code_stale；
+ *                                                    影响别人已发布的页面又没确认 409 folder_code_confirm，details.affected）
+ *   POST   /api/landing-pages/folder-code/:folderId/redeploy { mode: "retry" | "continue" } → RedeployState（重试 / 截断后继续）
  * 公开（匿名）：GET /s/:slug/、/s/:slug/img/:file（Kumi 托管）；OPTIONS|POST /api/public/landing-pages/:id/events { kind, key? }（数据信标）
  */
 
 import type { AiCheckRefs, AiCheckResults, AiTasks, AuditCacheRef, LandingPageSeo, SeoFixes } from "./seo.ts";
+import type { CodeSnippet, InheritedSnippet, PageCode, RedeployState } from "./code.ts";
 
 export type LandingPageHost = "edge" | "kumi";
 export type LandingPageStatus = "draft" | "published";
@@ -51,6 +58,43 @@ export interface LandingPageSettings {
   designSpecVersion: number | null;
   /** 这页是从哪份企划「做成页面」的（server/plans/handoff.ts）；不是从企划来的为 null */
   plan: LandingPagePlanLink | null;
+  /** 页面自己的代码标签与「本页停用」的继承项（shared/landing-pages/code.ts；不随版本，改了即时对线上生效） */
+  code: PageCode;
+}
+
+/** 受影响的已发布页面（文件夹代码保存前的确认、对话框里的说明）：别人的页面看得到的给名字（最多 50 个，多的计数），看不到的只给个数 */
+export interface AffectedPages {
+  total: number;
+  /** Kumi 托管（出页时注入，当场生效） */
+  hosted: number;
+  /** 发布在边缘（要重新部署） */
+  edge: number;
+  others: { id: string; name: string; ownerName: string }[];
+  othersMore: number;
+  othersHidden: number;
+}
+
+/** GET /api/landing-pages/folder-code/:folderId（文件夹的「代码标签设置」） */
+export interface FolderCodeView {
+  folder: { id: string; name: string };
+  snippets: CodeSnippet[];
+  /** 读到的那份的哈希（保存时作 baseSha；没有代码时 ""） */
+  sha: string;
+  canEdit: boolean;
+  affected: AffectedPages;
+  /** 最近一次线上更新（边缘站点重新部署）的结果；没有过 null */
+  redeploy: RedeployState | null;
+}
+
+/** GET /api/landing-pages/:id/code（编辑器「代码」分区） */
+export interface PageCodeView {
+  /** 继承来的（从根到叶，含本页停用的，disabledOnPage 标出来——过滤掉会让停用变成单向门） */
+  inherited: InheritedSnippet[];
+  snippets: CodeSnippet[];
+  disabledInherited: string[];
+  canEdit: boolean;
+  published: boolean;
+  host: LandingPageHost | null;
 }
 
 /**

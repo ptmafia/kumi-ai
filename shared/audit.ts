@@ -70,6 +70,9 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "integration.authorize.start": msg("audit::发起系统集成授权"),
   "integration.authorize.complete": msg("audit::完成系统集成授权"),
   "asset.folder.create": msg("audit::新建目录"),
+  // 代码标签（server/landing-pages/code.ts）：文件夹上的、页面自己的（含本页停用）；detail 只有条数、GTM 容器 ID、受影响的页面数
+  "landing_page.folder_code": msg("audit::修改文件夹的代码标签"),
+  "landing_page.code": msg("audit::修改落地页的代码标签"),
   "asset.message.save": msg("audit::把消息存到资产库"),
   "asset.share": msg("audit::修改资产的分享设置"),
   "asset.link.create": msg("audit::创建分享链接"),

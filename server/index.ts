@@ -288,6 +288,8 @@ await (await import("./design-spec/service.ts")).registerDesignSpecParseJob();
 await (await import("./plans/oneshot.ts")).registerPlanAiJob();
 // 出图（server/images/generate.ts）：快捷编辑出图、选图器「生成」、AI 生成分享图的后台任务，种类 image_gen
 await (await import("./images/generate.ts")).registerImageGenJob();
+// 代码标签改了以后边缘站点的重新部署（server/landing-pages/code.ts）：每次最多 200 页、结果留在任务行里，种类 lp_code_redeploy
+await (await import("./landing-pages/code.ts")).registerCodeRedeployJob();
 // 重计算任务（server/cluster/heavy.ts）：没有 worker 角色的节点把落地页编译、图片转换排成定时任务种类 heavy，由 worker 节点认领
 await (await import("./cluster/heavy.ts")).registerHeavyJob();
 const { startScheduler, schedulerSettled } = await import("./engine/scheduler");

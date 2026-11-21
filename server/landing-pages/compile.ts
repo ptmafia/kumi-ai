@@ -6,7 +6,7 @@
  *   引用的组件（components.ts）按调用者可见、现在的内容展开进成品；缺的组件、没发布的 Kumi 表单阻止发布。compileFor = 按 ctx 取好组件再编译。
  * - finalizeHtml：成品 → 对外的 index.html（缺 alt 的图片用图片资产的替代文字补上、图片改成相对路径 img/<sha>.<ext>，</head> 前注入数据信标）。只在发布产物里，不进源。
  * - pageIssues：Kumi 自己的检查——源里引用的图片在媒体库里找不到（阻止发布）、外链图片没能存进 Kumi（提醒）。
- * - compilePage：以上合起来，外加 files（/index.html 与 /img/*），边缘发布、Kumi 托管、ZIP 都用它。
+ * - compilePage：以上合起来，外加 files（/index.html 与 /img/*），边缘发布、Kumi 托管、ZIP 都用它。给了 code（代码标签，code.ts）就注入，预览不给。
  * 阻止项 = core 的 PUBLISH_BLOCKING_RULES（逐条 blocking）+ MEDIA_MISSING + COMPILE_FAILED。
  */
 import { getBlobText } from "../blobs/store.ts";
@@ -25,6 +25,7 @@ import { componentDeps, componentIssues, prepareForms, type ComponentDeps } from
 import { ICON_FILES, injectSeo, type IconFiles } from "./seo.ts";
 import type { SeoSnapshot } from "../../shared/landing-pages/seo.ts";
 import { fontFileRefsIn, rewriteFontsForPublish, type PublishedFont } from "../../shared/fonts/files.ts";
+import { injectCode, type CodeParts } from "../../shared/landing-pages/code.ts";
 
 export { COMPILER_VERSION };
 
@@ -216,14 +217,16 @@ export type FinalizeSeo = { snapshot: SeoSnapshot | null; pageUrl: string | null
  * 成品 → 对外的 index.html：按版本的 SEO 快照改 head（标题、描述、分享卡片、网站图标、canonical、robots、JSON-LD、一键优化的修补）、
  * 缺 alt 的图片补替代文字（alts 按 sha，altsOf）、图片与字体改成相对路径（字体按 fonts 清单换成子集）、用到动效时补动效样式与触发脚本、注入信标
  */
-export function finalizeHtml(document: string, pageId: string, base: string, alts: ReadonlyMap<string, string> = new Map(), seo: FinalizeSeo | null = null, fonts: PublishedFont[] = []): string {
+export function finalizeHtml(document: string, pageId: string, base: string, alts: ReadonlyMap<string, string> = new Map(), seo: FinalizeSeo | null = null, fonts: PublishedFont[] = [], code: CodeParts | null = null): string {
   const withSeo = seo ? injectSeo(document, seo.snapshot, { pageUrl: seo.pageUrl, icons: seo.icons }) : document;
   // 字体资产地址 → fonts/<子集或整字体>（server/fonts/publish.ts 算好的清单）
   const html = rewriteImagesForPublish(fillImageAlts(rewriteFontsForPublish(withSeo, fonts), alts));
   const anim = ANIMATED.test(html) ? `<style>${twCompile.ANIMATION_CSS}</style><script>${animationRuntime()}</script>` : "";
   const tag = `${anim}<script>${beaconScript(beaconUrl(base, pageId))}</script>`;
   const at = html.search(/<\/head>/i);
-  return at >= 0 ? html.slice(0, at) + tag + html.slice(at) : tag + html;
+  const out = at >= 0 ? html.slice(0, at) + tag + html.slice(at) : tag + html;
+  // 文件夹与页面的代码标签（server/landing-pages/code.ts effectiveCodeFor）：只在发布产物、托管页与导出里注入，预览与编辑器画布不带
+  return code ? injectCode(out, code) : out;
 }
 
 /** 发布产物要带上的图片文件（/img/<sha>.<ext>），字节从媒体库读；找不到的跳过（发布前已按 MEDIA_MISSING 拦下）。extra：SEO 快照里的图（网站图标、分享图） */
@@ -245,7 +248,7 @@ export type CompiledPage = { html: string; files: Record<string, Uint8Array>; is
 export type PageSeoInput = { snapshot: SeoSnapshot | null; pageUrl: string | null; icon32Sha?: string | null; icon180Sha?: string | null };
 
 /** 源 → 发布产物（files 含 /index.html、/img/*、网站图标两档与 /fonts/*，信标与 SEO 已注入）+ 全部检查结果 + 阻止项（规则去重）。fonts：server/fonts/publish.ts 算好的字体清单 */
-export async function compilePage(source: string, pageId: string, o: { base?: string; document: string; issues: LandingPageIssue[]; seo?: PageSeoInput; fonts?: PublishedFont[] }): Promise<CompiledPage> {
+export async function compilePage(source: string, pageId: string, o: { base?: string; document: string; issues: LandingPageIssue[]; seo?: PageSeoInput; fonts?: PublishedFont[]; code?: CodeParts | null }): Promise<CompiledPage> {
   const page = await repo(LandingPages).findOne({ where: { id: pageId }, select: { id: true, workspaceId: true } });
   const workspaceId = page?.workspaceId ?? "";
   const c = { document: o.document, issues: o.issues };
@@ -260,7 +263,7 @@ export async function compilePage(source: string, pageId: string, o: { base?: st
   }
   const seo: FinalizeSeo | null = o.seo ? { snapshot: o.seo.snapshot, pageUrl: o.seo.pageUrl, icons: Object.keys(icons).length ? { s32: o.seo.icon32Sha!, s180: o.seo.icon180Sha! } : null } : null;
   const fonts = o.fonts ?? [];
-  const html = finalizeHtml(c.document, pageId, o.base ?? publicBaseUrl(), await altsOf(workspaceId, pageId), seo, fonts);
+  const html = finalizeHtml(c.document, pageId, o.base ?? publicBaseUrl(), await altsOf(workspaceId, pageId), seo, fonts, o.code ?? null);
   const extra = o.seo?.snapshot ? [o.seo.snapshot.favicon, o.seo.snapshot.seo.og.imageUrl].filter(Boolean).join("\n") : "";
   const { fontFiles } = await import("../fonts/publish.ts");
   return { html, files: { "/index.html": new TextEncoder().encode(html), ...(await mediaFiles(workspaceId, pageId, c.document, extra)), ...icons, ...(await fontFiles(workspaceId, fonts)) }, issues, blocking, document: c.document };

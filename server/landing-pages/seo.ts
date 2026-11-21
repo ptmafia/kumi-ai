@@ -20,6 +20,7 @@ import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import { IMAGE_EXT, imageRefsIn, imageUrl } from "../../shared/images.ts";
 import { emptySeo, normalizeAiRefs, normalizeAiTasks, normalizeAuditCache, normalizeFixes, normalizeSeo, patchSeo, type LandingPageSeo, type SeoFixes, type SeoSnapshot } from "../../shared/landing-pages/seo.ts";
 import type { LandingPageSettings } from "../../shared/landing-pages/api.ts";
+import { readPageCode } from "../../shared/landing-pages/code.ts";
 import { staleRev } from "../modules/adapter.ts";
 import { isUndoRevision, recordRevision, revisionSnapshot, revisionsAfter, UNDO_LABEL_PREFIX } from "../modules/revisions.ts";
 import { core } from "./core.ts";
@@ -55,6 +56,7 @@ export function normalizeSettings(raw: unknown): LandingPageSettings {
     designSpecId: typeof r.designSpecId === "string" && /^design_spec_[a-z0-9]{1,64}$/.test(r.designSpecId) ? r.designSpecId : null,
     designSpecVersion: typeof r.designSpecVersion === "number" && Number.isInteger(r.designSpecVersion) && r.designSpecVersion >= 0 ? r.designSpecVersion : null,
     plan: normalizePlanLink(r.plan),
+    code: readPageCode(r.code),
   };
 }
 
@@ -349,7 +351,8 @@ export async function undoRevisions(ctx: Context, id: string, revs: number[]): P
     try {
       const snap = await revisionSnapshot(r);
       const curRow = await repo(LandingPages).findOneBy({ id: row.id, workspaceId: ctx.workspaceId });
-      const cur = parseSettingsSnapshot(snap) ? { snapshot: settingsSnapshot(settingsOf(curRow!)) } : await landingPageAdapter.snapshot(ctx, row.id);
+      const C = await import("./code.ts");
+      const cur = C.parseCodeSnapshot(snap) ? { snapshot: C.codeSnapshot(settingsOf(curRow!).code) } : parseSettingsSnapshot(snap) ? { snapshot: settingsSnapshot(settingsOf(curRow!)) } : await landingPageAdapter.snapshot(ctx, row.id);
       const out = await landingPageAdapter.restore(ctx, row.id, snap, rev);
       await recordRevision(ctx, { assetId: row.id, rev: out.rev, label: UNDO_LABEL_PREFIX + r.label, source: "ai", snapshot: cur.snapshot });
       rev = out.rev;

@@ -10,6 +10,8 @@ import { createPage, getPage, listPages, listVersions, loadPage, restoreVersion,
 type Helpers = { send: (res: ServerResponse, data: unknown, status?: number) => void; json: (req: IncomingMessage, max?: number) => Promise<any> };
 
 const DRAFT_MAX = 3 * 1024 * 1024;
+/** 代码标签整份（合计 64KB 上限，JSON 转义后会变大） */
+const CODE_BODY_MAX = 256 * 1024;
 /** SEO 与分享的一处改动（服务端再按 shared/landing-pages/seo.ts normalizeSeo 归一：长度、去重、只收图片资产地址） */
 const seoPatch = z
   .object({
@@ -44,6 +46,21 @@ export async function handleLandingPagesApi(req: IncomingMessage, res: ServerRes
     return send(res, await getPage(ctx, r.id, base)), true;
   }
   if (!parts[1]) return false;
+  // 文件夹的代码标签（server/landing-pages/code.ts；设计 §7「代码继承」、§10-4）
+  if (parts[1] === "folder-code" && parts[2]) {
+    const folderId = decodeURIComponent(parts[2]);
+    const C = await import("./code.ts");
+    if (parts.length === 3 && method === "GET") return send(res, await C.folderCodeView(ctx, folderId)), true;
+    if (parts.length === 3 && method === "PUT") {
+      const b = parse(z.object({ snippets: z.array(z.unknown()).max(60), baseSha: z.string().max(64), confirmed: z.boolean().optional() }).strict(), await json(req, CODE_BODY_MAX));
+      return send(res, await C.saveFolderCode(ctx, folderId, b, ui)), true;
+    }
+    if (parts.length === 4 && parts[3] === "redeploy" && method === "POST") {
+      const b = parse(z.object({ mode: z.enum(["retry", "continue"]) }).strict(), await json(req, 1024));
+      return send(res, await C.retryRedeploy(ctx, folderId, b.mode, ui)), true;
+    }
+    return false;
+  }
   const id = decodeURIComponent(parts[1]);
   const sub = parts[2];
   if (parts.length === 2 && method === "GET") {
@@ -72,6 +89,12 @@ export async function handleLandingPagesApi(req: IncomingMessage, res: ServerRes
     const b = parse(z.object({ settings: z.object({ goal: z.string().max(200), previewFrames: z.array(z.number().int()).max(6), seo: seoPatch }).partial().strict() }).strict(), await json(req, 16 * 1024));
     await updateSettings(ctx, id, b.settings, ui);
     return send(res, await getPage(ctx, id, base)), true;
+  }
+  // 页面的代码标签：继承来的 + 自己的、本页停用（code.ts）；改了即时对线上生效
+  if (parts.length === 3 && sub === "code" && method === "GET") return send(res, await (await import("./code.ts")).pageCodeView(ctx, id)), true;
+  if (parts.length === 3 && sub === "code" && method === "PUT") {
+    const b = parse(z.object({ snippets: z.array(z.unknown()).max(60).optional(), disabledInherited: z.array(z.string().max(64)).max(200).optional() }).strict(), await json(req, CODE_BODY_MAX));
+    return send(res, await (await import("./code.ts")).savePageCode(ctx, id, b, ui)), true;
   }
   // 从企划做成的页面：编辑器第一次打开时读走开场指令（预填进 AI 输入框，不自动发送；读一次即清）
   if (parts.length === 3 && sub === "plan-kickoff" && method === "POST") return send(res, await (await import("../plans/handoff.ts")).takeKickoff(ctx, id, ui)), true;

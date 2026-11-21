@@ -638,6 +638,11 @@ export async function patchAsset(ctx: Context, id: string, p: { name?: string; d
     if (move) await moveSubtree(ctx.workspaceId, id, p.parentId ?? null);
     await repo(Assets).update({ id, workspaceId: ctx.workspaceId }, fields);
   });
+  // 继承链变了：挪动的子树里已发布的落地页按新位置的代码标签更新线上（server/landing-pages/code.ts；失败只记日志，不挡移动）
+  if (move)
+    await import("../landing-pages/code.ts")
+      .then((C) => C.onSubtreeMoved(ctx, id))
+      .catch((e) => console.warn("[assets] 移动后更新落地页代码失败", e instanceof Error ? e.message : String(e)));
   return getAsset(ctx, id);
 }
 

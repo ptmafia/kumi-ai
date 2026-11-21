@@ -12,6 +12,8 @@
  * - head 按版本里的 SEO 快照注入（compile.ts finalizeHtml → seo.ts injectSeo；og:image、canonical 按这个托管地址绝对化）。
  * - 和 Kumi 应用同域：CSP 带 sandbox（不给 allow-same-origin）——页面跑在不透明源里，读不到也发不出 Kumi 的 Cookie；
  *   脚本只认成品里那几段（组件脚本 + 平台信标）的哈希，外加 Kumi 自己的源（表单内嵌）。
+ * - 代码标签（文件夹继承 + 页面自己的，code.ts）在出页时注入，改了即时生效、不用重新发布；有代码标签的页面 CSP 放开 https 脚本（pageCsp relaxed，仍在沙箱里）。
+ *   第三方代码跑在不透明源里，读写 Cookie / localStorage 会失败（统计类脚本可能计不全）；以后落地页走客户自己的域名（设计 §15）就没有这个限制。
  */
 import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -72,15 +74,20 @@ function scriptHashes(html: string): string[] {
   return [...out];
 }
 
-function pageCsp(html: string, origin: string): string {
+/**
+ * 托管页的 CSP。relaxed：页面有代码标签（GTM / 自定义代码，code.ts）时第三方脚本要能跑——放开 https 脚本与它们动态插入的内联脚本
+ * （'unsafe-inline' 与哈希不能并存，有哈希时浏览器忽略它）、上报请求（connect-src https:）；仍带 sandbox（不透明源，读不到也发不出 Kumi 的 Cookie）。
+ * 没有代码标签时照旧只认成品里那几段脚本的哈希。
+ */
+export function pageCsp(html: string, origin: string, relaxed = false): string {
   return [
     "default-src 'none'",
-    `script-src ${[...scriptHashes(html), origin].join(" ")}`,
+    relaxed ? `script-src 'unsafe-inline' 'unsafe-eval' https: ${origin}` : `script-src ${[...scriptHashes(html), origin].join(" ")}`,
     "style-src 'unsafe-inline' https:",
     `img-src 'self' ${origin} https: data: blob:`,
     `font-src 'self' ${origin} https: data:`,
     `media-src 'self' ${origin} https:`,
-    `connect-src ${origin}`,
+    relaxed ? `connect-src ${origin} https:` : `connect-src ${origin}`,
     `frame-src ${origin} https:`,
     "form-action https:",
     "base-uri 'none'",
@@ -148,8 +155,10 @@ export async function handleHostedPage(req: IncomingMessage, res: ServerResponse
     const icons = v.icon32Sha && v.icon180Sha ? { s32: v.icon32Sha, s180: v.icon180Sha } : null;
     // 字体按版本行里记下的清单（发布时算好的子集）改写；老版本没记过就不改（发布时会算）
     const fonts = (await import("../fonts/publish.ts")).versionFonts(v) ?? [];
-    const html = finalizeHtml(compiled, row.id, base, await (await import("../images/service.ts")).altsOf(row.workspaceId, row.id), { snapshot, pageUrl: kumiHostedUrl(base, row.slug), icons }, fonts);
-    hit = { pageId: row.id, workspaceId: row.workspaceId, version: v.version, html, csp: pageCsp(html, new URL(base).origin), noIndex: !!snapshot?.seo.noIndex, icons, until: Date.now() + 60_000 };
+    // 代码标签（文件夹继承 + 页面自己的）按现在的设置在出页时注入：改了不用重新发布（改动经失效通道清掉这里的缓存）
+    const code = await (await import("./code.ts")).effectiveCodeFor(row.workspaceId, row);
+    const html = finalizeHtml(compiled, row.id, base, await (await import("../images/service.ts")).altsOf(row.workspaceId, row.id), { snapshot, pageUrl: kumiHostedUrl(base, row.slug), icons }, fonts, code.any ? code.parts : null);
+    hit = { pageId: row.id, workspaceId: row.workspaceId, version: v.version, html, csp: pageCsp(html, new URL(base).origin, code.any), noIndex: !!snapshot?.seo.noIndex, icons, until: Date.now() + 60_000 };
     remember(key, hit);
   }
   // 可以被嵌进别的网站：去掉全站的 X-Frame-Options

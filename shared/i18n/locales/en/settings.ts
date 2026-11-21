@@ -312,6 +312,8 @@ const dict: Record<string, string> = {
   "audit::清空回收站": "Emptied Trash",
   "audit::彻底删除": "Deleted permanently",
   "audit::新建目录": "Created folder",
+  "audit::修改文件夹的代码标签": "Changed folder code tags",
+  "audit::修改落地页的代码标签": "Changed landing page code tags",
   "audit::发布应用": "Published app",
   "audit::安装应用": "Installed app",
   "audit::卸载应用": "Uninstalled app",

@@ -8,7 +8,7 @@
 //   - 审计日志不删。
 // 按批次删（每批 500 个运行），游标记在 system_meta，下次从上次停下的地方继续，不会每次重扫全表。
 // 多个对象同时跑也安全（删除幂等）；默认每 6 小时一次（带抖动），由 server/index.ts 在就绪后启动。
-import { In, IsNull, LessThan, MoreThan, Not } from "typeorm";
+import { In, IsNull, LessThan, Like, MoreThan, Not } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { Actions, AssetDesignSpecs, AssetOntologies, Messages, OntoVersions, SessionCommits, AppTokens, AssetApps, AssetFiles, AssetMcps, AssetPages, AssetSkills, AssetTemplates, Assets, AssetVersions, EvalResults, AuthSessions, EmailVerifications, Events, Forms, FormVersions, Idempotency, Invites, LandingPages, LandingPageVersions, LpComponents, ModuleMedia, ModuleRevisions, OAuthStates, PlanCandidates, Plans, OntoSyncRuns, RunCommands, Runs, SessionUploads, Spans, SystemMeta } from "../db/entities.ts";
 import { now, type Context } from "../store";
@@ -224,6 +224,12 @@ async function referencedShas(workspaceId: string, payloads?: Map<string, Set<st
       }
     }
     if (rows.length < 1000) break;
+  }
+  // 文件夹上的代码标签（server/landing-pages/code.ts）：整份列表在对象存储里，文件夹 summary.code.sha 指着（回收站里的文件夹也算）
+  const { folderCodeSha } = await import("../landing-pages/code.ts");
+  for (const r of await repo(Assets).find({ where: { workspaceId, kind: "folder", summary: Like('%"code":%') }, select: { id: true, summary: true } })) {
+    const sha = folderCodeSha(r.summary);
+    if (sha) out.add(sha);
   }
   // 本体上传导入：等所有者同意、导入中、中断待续传的，文件转存在这里（server/ontology/import.ts），还要用
   for (const r of await repo(OntoSyncRuns).find({ where: { workspaceId, status: In(LIVE_IMPORT_STATUSES) }, select: { id: true, source: true, counts: true } })) if (r.source.startsWith("import:")) add(r.counts);

@@ -9,7 +9,10 @@
  *   change = { fonts: { add?: [{ family, source?: "google" | "library", weights? }], resolveMissing?: true } }：声明本页字体（server/fonts/declare.ts，
  *   与编辑器字体面板同一格式：字体库有就绑、Google 目录有就声明、都没有报没找到；resolveMissing 把页面引用了却没加载的字体按同一级联补上），
  *   修订号 +1；Google 链接在 <head> 里、op 表达不了，推给编辑器的事件带整份源（编辑器整份换上）。part = fonts 读本页字体、缺的字体与字体库。
- * - restore（撤回）推整份源，编辑器整份换上；设置快照换回设置。
+ *   change = { code: { snippets?, disabledInherited? } }：改页面自己的代码标签 / 本页停用继承来的（server/landing-pages/code.ts，整份覆盖），修订号 +1，
+ *   快照记改之前的代码（CODE_SNAPSHOT 前缀），撤回换回代码；改了即时对线上生效（托管页清缓存、边缘页重新部署），已发布的页面要先过确认卡（server/modules/tools.ts）。
+ *   part = code 读继承来的（来自哪个文件夹、本页停用了没有）与页面自己的。文件夹上的代码不经 Agent 改（用户在资产库文件夹的「代码标签设置」里改）。
+ * - restore（撤回）推整份源，编辑器整份换上；设置快照换回设置；代码快照换回代码。
  * - publish：publish 发布草稿 / pause 下线 / resume 重新发布最近一次发布的版本。确认卡给将发布的地址、托管方式、版本说明与阻止项。
  * 模块加载时注册；server/modules/tools.ts 静态 import 这个文件。
  */
@@ -84,6 +87,14 @@ async function fontsForAi(ctx: Parameters<ModuleAdapter<unknown>["read"]>[0], dr
 /** module_edit 的 change 是不是 SEO 与分享设置的改动 */
 const settingsChange = (change: unknown): Record<string, unknown> | null =>
   change && typeof change === "object" && !Array.isArray(change) && (change as { settings?: unknown }).settings && typeof (change as { settings?: unknown }).settings === "object" ? ((change as { settings: Record<string, unknown> }).settings) : null;
+
+/** module_edit 的 change 是不是代码标签的改动（{ code: { snippets?, disabledInherited? } }） */
+export const codeChange = (change: unknown): { snippets?: unknown; disabledInherited?: unknown } | null => {
+  const c = change && typeof change === "object" && !Array.isArray(change) ? (change as { code?: unknown }).code : undefined;
+  if (!c || typeof c !== "object" || Array.isArray(c)) return null;
+  const o = c as { snippets?: unknown; disabledInherited?: unknown };
+  return o.snippets === undefined && o.disabledInherited === undefined ? null : { ...(o.snippets !== undefined ? { snippets: o.snippets } : {}), ...(o.disabledInherited !== undefined ? { disabledInherited: o.disabledInherited } : {}) };
+};
 
 const userLocale = async (userId: string): Promise<Locale> => (await import("../forms/service.ts")).userLocale(userId);
 
@@ -164,6 +175,12 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
     const doc = core.parse(rebaseFontUrls(row.draft, publicBaseUrl()));
     if (part === "theme") return { rev: row.draftRev, content: { theme: doc.querySelector('style[data-pt-id="theme"]')?.textContent ?? "" } };
     if (part === "fonts") return { rev: row.draftRev, content: { fonts: await fontsForAi(ctx, row.draft) } };
+    if (part === "code") {
+      const v = await (await import("./code.ts")).pageCodeView(ctx, row.id);
+      // i18n-ignore：给模型看的说明
+      const note = "inherited 是文件夹继承来的（只读；disabledOnPage 为真表示本页停用了），snippets 是本页自己的。改本页用 module_edit { code: { snippets?, disabledInherited? } }（整份覆盖）；文件夹上的代码请用户在资产库文件夹的「代码标签设置」里改。";
+      return { rev: row.draftRev, content: { code: { inherited: v.inherited, snippets: v.snippets, disabledInherited: v.disabledInherited, published: v.published }, note } };
+    }
     if (part === "settings") {
       const s = settingsOf(row);
       const defaultFavicon = await designSpecLogoUrl(ctx, row.settings).catch(() => null);
@@ -176,6 +193,16 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
   },
 
   async applyChange(ctx, id, baseRev, change, label) {
+    const cc = codeChange(change);
+    if (cc) {
+      const { row } = await loadPage(ctx, id, "edit");
+      if (row.draftRev !== baseRev) staleRev(row.draftRev);
+      const C = await import("./code.ts");
+      const ui = await userLocale(ctx.userId);
+      const w = await C.writePageCode(ctx, row.id, cc, { bumpFrom: baseRev, unchangedFails: true });
+      const apply = await C.applyToPage(ctx, row.id, ui);
+      return { rev: w.rev, summary: C.codeChangeSummary(ui, w.before, w.code, apply), event: { settingsOnly: true, code: true } };
+    }
     const sc = settingsChange(change);
     if (sc) {
       const { row } = await loadPage(ctx, id, "edit");
@@ -235,7 +262,11 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
 
   async snapshot(ctx, id, change) {
     const { row } = await loadPage(ctx, id);
-    if (settingsChange(change)) return { rev: row.draftRev, snapshot: settingsSnapshot(settingsOf(row)) };
+    // 撤回前（module_undo 传 { $undoOf: 被撤那一笔的快照 }）：记和它同一种快照
+    const undoOf = change && typeof change === "object" && typeof (change as { $undoOf?: unknown }).$undoOf === "string" ? (change as { $undoOf: string }).$undoOf : null;
+    const C = await import("./code.ts");
+    if (codeChange(change) || (undoOf !== null && undoOf.startsWith(C.CODE_SNAPSHOT))) return { rev: row.draftRev, snapshot: C.codeSnapshot(settingsOf(row).code) };
+    if (settingsChange(change) || (undoOf !== null && parseSettingsSnapshot(undoOf))) return { rev: row.draftRev, snapshot: settingsSnapshot(settingsOf(row)) };
     // 字体改动与 op 改动一样记整份源（撤回换回源）
     return { rev: row.draftRev, snapshot: row.draft };
   },
@@ -243,6 +274,13 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
   async restore(ctx, id, snapshot, baseRev) {
     const { row } = await loadPage(ctx, id, "edit");
     if (row.draftRev !== baseRev) staleRev(row.draftRev);
+    const C = await import("./code.ts");
+    const prevCode = C.parseCodeSnapshot(snapshot);
+    if (prevCode) {
+      const w = await C.writePageCode(ctx, row.id, { snippets: prevCode.snippets, disabledInherited: prevCode.disabledInherited }, { bumpFrom: baseRev, restoring: true });
+      if (w.changed) await C.applyToPage(ctx, row.id, await userLocale(ctx.userId));
+      return { rev: w.rev, event: { settingsOnly: true, code: true } };
+    }
     const prev = parseSettingsSnapshot(snapshot);
     if (prev) {
       const w = await casSettings(ctx, row.id, (cur) => ({ ...cur, seo: prev.seo, seoFixes: prev.seoFixes }), { bumpFrom: baseRev });

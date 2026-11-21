@@ -9,6 +9,7 @@
  * - 改地址：没发布过只改 slug；已发布的把线上那一版发到新地址、旧地址下线。
  * - 下线（unpublish）：边缘写墓碑（不看工作空间开关），Kumi 托管的立即 404。彻底删除资产前也走这一步（server/assets/hooks.ts）。
  * - 发布 / 下线后更新本体里的「落地页」对象（失败只记日志）。
+ * - 代码标签（code.ts）：边缘产物在部署时注入；改了代码时 redeployLive 用已发布的那一版重新部署（不出新版本）。
  */
 import { createHash } from "node:crypto";
 import { repo } from "../db/data-source.ts";
@@ -52,13 +53,45 @@ async function deploy(ctx: Context, row: LandingPageRow, v: LandingPageVersionRo
   const { fontsForVersion } = await import("../fonts/publish.ts");
   const { mediaShasOf } = await import("./compile.ts");
   const fonts = await fontsForVersion(ctx.workspaceId, v, source, await mediaShasOf(ctx.workspaceId, row.id));
-  const page = await compilePage(source, row.id, { document: (await versionCompiled(v)) ?? "", issues: issuesOf(v), seo, fonts });
+  // 代码标签（文件夹继承 + 页面自己的，code.ts）：边缘产物里注入；Kumi 托管的在出页时注入（hosting.ts），这里不用
+  const code = cfg ? (await (await import("./code.ts")).effectiveCodeFor(ctx.workspaceId, row)).parts : null;
+  const page = await compilePage(source, row.id, { document: (await versionCompiled(v)) ?? "", issues: issuesOf(v), seo, fonts, code });
   if (page.blocking.length) blocked(page.blocking, ui);
   if (cfg) {
     const r = await publishStaticSite(cfg, edgeScriptName(slug), page.files, { spa: false });
     return { url: r.url ?? pageUrl, host: "edge" };
   }
   return { url: pageUrl, host: "kumi" };
+}
+
+/**
+ * 代码标签改了（code.ts）：发布在边缘的页面用已发布的那一版重新部署（不出新版本、不改线上版本号、草稿不会被顺手推上线）。
+ * 平台或工作空间关了应用发布时报错（不悄悄改成 Kumi 托管）。部署期间页面被重新发布 / 改了地址 / 下线：按最新的状态再部署一次（不把旧版本盖回去）。
+ */
+export async function redeployLive(ctx: Context, pageId: string): Promise<void> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const row = await repo(LandingPages).findOneBy({ id: pageId, workspaceId: ctx.workspaceId });
+    if (!row?.publishedVersion || row.host !== "edge") return;
+    const { publishSettingsFor, publishStaticSite, publishedUrl } = await import("../engine/cloudflare-publish.ts");
+    const cfg = await publishSettingsFor(ctx);
+    if (!cfg) fail(503, "工作空间的应用发布已关闭，发布在外的页面暂时没法更新代码", undefined, { code: "lp_redeploy_unavailable" });
+    const v = await repo(LandingPageVersions).findOneBy({ pageId: row.id, version: row.publishedVersion });
+    if (!v) fail(404, "找不到线上的那一版");
+    const pageUrl = publishedUrl(cfg!, edgeScriptName(row.slug));
+    const seo = { snapshot: await versionSnapshot(v!), pageUrl, icon32Sha: v!.icon32Sha ?? null, icon180Sha: v!.icon180Sha ?? null };
+    const source = await versionSource(v!);
+    const { fontsForVersion } = await import("../fonts/publish.ts");
+    const { mediaShasOf } = await import("./compile.ts");
+    const fonts = await fontsForVersion(ctx.workspaceId, v!, source, await mediaShasOf(ctx.workspaceId, row.id));
+    const code = (await (await import("./code.ts")).effectiveCodeFor(ctx.workspaceId, row)).parts;
+    const page = await compilePage(source, row.id, { document: (await versionCompiled(v!)) ?? "", issues: issuesOf(v!), seo, fonts, code });
+    if (!page.html) fail(409, "线上的那一版没有成品，没法重新部署");
+    await publishStaticSite(cfg!, edgeScriptName(row.slug), page.files, { spa: false });
+    const after = await repo(LandingPages).findOne({ where: { id: row.id }, select: { id: true, publishedVersion: true, slug: true, host: true } });
+    if (after && after.publishedVersion === row.publishedVersion && after.slug === row.slug && after.host === row.host) return;
+    // 期间改了地址 / 下线 / 换了托管：刚传上去的旧地址站点不能留着（写墓碑），再按最新状态来一遍
+    if (!after || after.slug !== row.slug || !after.publishedVersion || after.host !== "edge") await takeDown({ host: "edge", slug: row.slug }).catch((e) => log.warn("[landing-pages] 重新部署期间地址变了，旧地址没能下线", { err: e instanceof Error ? e.message : String(e) }));
+  }
 }
 
 /** 记下新的线上版本：只在线上版本还是读到的那个时写（并发发布时后到的 409 stale_rev） */

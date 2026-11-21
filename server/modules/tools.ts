@@ -160,6 +160,46 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
   }
   // i18n-ignore：给模型看的说明（确认卡上的原因）
   (tc.forced ??= new Map()).set("module_publish", async () => `发布到公网的${enabled.map((m) => m.toolLabel).join(" / ")}要用户先确认`);
+  // 改已发布落地页的代码标签（module_edit { code }）：改了当场对线上生效，与发布一样一律走确认卡（Solo、免确认名单都不放行）；没发布的照常免确认
+  const liveCodeEdit = async (raw: unknown): Promise<{ id: string; name: string; url: string | null; change: { snippets?: unknown; disabledInherited?: unknown } } | null> => {
+    const p = (raw ?? {}) as Partial<EditP>;
+    let change: unknown = p.change;
+    if (typeof change === "string") {
+      try {
+        change = JSON.parse(change);
+      } catch {
+        return null;
+      }
+    }
+    const { codeChange } = await import("../landing-pages/adapter.ts");
+    const cc = codeChange(change);
+    if (!cc || typeof p.id !== "string") return null;
+    const row = await rowOf(tc.ctx, p.id);
+    if (!row || row.kind !== "landing_page") return null;
+    const { repo } = await import("../db/data-source.ts");
+    const { LandingPages } = await import("../db/entities.ts");
+    const lp = await repo(LandingPages).findOne({ where: { id: row.id, workspaceId: tc.ctx.workspaceId }, select: { id: true, publishedVersion: true, publishedUrl: true } });
+    return lp?.publishedVersion ? { id: row.id, name: row.name, url: lp.publishedUrl, change: cc } : null;
+  };
+  tc.approvalPolicy.set("module_edit", async (args) => !!(await liveCodeEdit(args).catch(() => null)));
+  // i18n-ignore：给模型看的说明（确认卡上的原因）
+  tc.forced.set("module_edit", async (args) => ((await liveCodeEdit(args).catch(() => null)) ? "改已发布落地页的代码标签会立即在线上生效，要用户先确认" : null));
+  (tc.previews ??= new Map()).set("module_edit", async (raw: unknown): Promise<PreviewView | undefined> => {
+    const live = await liveCodeEdit(raw);
+    if (!live) return undefined;
+    let summary: string[];
+    try {
+      await locate(tc.ctx, live.id, "edit");
+      const C = await import("../landing-pages/code.ts");
+      const plan = await C.planPageCode(asUser(tc.ctx), live.id, live.change);
+      summary = C.codeChangeSummary(await (await import("../forms/service.ts")).userLocale(tc.ctx.userId), plan.before, plan.after, "preview");
+    } catch (e) {
+      if (e instanceof ApiError) throw new CallRefused(JSON.stringify({ ok: false, ...(e.code ? { error: e.code } : {}), ...(e.details ?? {}), message: zh(e) }));
+      throw e;
+    }
+    const data = { assetId: live.id, module: "landing_page", name: live.name, action: "code", ...(live.url ? { url: live.url } : {}), summary, blocking: [] };
+    return { component: "module_publish", data, impact: [], editable: [], schema: {}, fields: {}, warnings: [] };
+  });
   const lpTools = cfg[moduleById("landing_page").editorFlag] === true && !!on.landing_page;
   const planTools = cfg[moduleById("plan").editorFlag] === true && !!on.plan;
   if (planTools)
@@ -207,13 +247,13 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
   });
   const readParams = Type.Object({
     id: idParam,
-    part: Type.Optional(Type.String({ maxLength: 200, description: "只读一部分（模块自己定义：落地页可写某个 data-pt-id 取它的完整 HTML，theme 取主题块，settings 取 SEO 与分享设置和预检，fonts 取本页字体、没加载的字体与字体库；企划可写 messaging / outline / wireframe / intake / brief / brief:wireframe / candidate:<幕>）；不写读全部可编辑部分" })),
+    part: Type.Optional(Type.String({ maxLength: 200, description: "只读一部分（模块自己定义：落地页可写某个 data-pt-id 取它的完整 HTML，theme 取主题块，settings 取 SEO 与分享设置和预检，fonts 取本页字体、没加载的字体与字体库，code 取继承来的与本页的代码标签；企划可写 messaging / outline / wireframe / intake / brief / brief:wireframe / candidate:<幕>）；不写读全部可编辑部分" })),
   });
   const editParams = Type.Object({
     id: idParam,
     baseRev: Type.Integer({ minimum: 0, description: "这次改动基于的修订号：上一次 module_read / module_edit 返回的 rev" }),
     label: Type.String({ minLength: 1, maxLength: 120, description: "这笔改动的一句话说明（用用户的语言，例如「把标题改短」），显示在修订记录与撤回里" }),
-    change: Type.Unknown({ description: "改动本身。表单：改好的整份 EditableForm；落地页：ops 数组（见技能说明），或 { settings: { title?, description?, keywords?, og?, noIndex?, canonical? } } 改 SEO 与分享（页面标题必填），或 { fonts: { add?: [{ family, source?, weights? }], resolveMissing? } } 声明字体；企划：{ act, objects, request? } 写成一幕的待采用候选（对象协议见企划技能），或 { intake: {...} } 改输入" }),
+    change: Type.Unknown({ description: "改动本身。表单：改好的整份 EditableForm；落地页：ops 数组（见技能说明），或 { settings: { title?, description?, keywords?, og?, noIndex?, canonical? } } 改 SEO 与分享（页面标题必填），或 { fonts: { add?: [{ family, source?, weights? }], resolveMissing? } } 声明字体，或 { code: { snippets?, disabledInherited? } } 整份改本页代码标签（已发布的页面会出确认卡）；企划：{ act, objects, request? } 写成一幕的待采用候选（对象协议见企划技能），或 { intake: {...} } 改输入" }),
   });
   const undoParams = Type.Object({ id: idParam });
   const publishParams = Type.Object({
@@ -348,9 +388,11 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
       const later = await revisionsAfter(t.ctx.workspaceId, loc.id, last.rev);
       if (later.some((r) => r.source === "user"))
         throw new Refusal("撤回不了：AI 改完之后有人在编辑器里手动改过。告诉用户可以在编辑器里用撤销或修订记录回去，或者说清要怎么改、你用 module_edit 改。");
-      const cur = await loc.adapter.snapshot(ctx, loc.id);
+      // 撤回的这一笔快照是什么形状（落地页：整份源 / SEO 设置 / 代码标签），撤回前的快照就记同一种（这样「期间只有设置改动」的判断仍然成立）
+      const lastSnap = await revisionSnapshot(last);
+      const cur = await loc.adapter.snapshot(ctx, loc.id, { $undoOf: lastSnap });
       if (later.length || cur.rev !== last.rev) throw new Refusal(`撤回不了：这一笔之后又有改动（现在是第 ${cur.rev} 版）。先 module_read 看现在的内容，再用 module_edit 改。`, { currentRev: cur.rev });
-      const r = await loc.adapter.restore(ctx, loc.id, await revisionSnapshot(last), last.rev);
+      const r = await loc.adapter.restore(ctx, loc.id, lastSnap, last.rev);
       const label = UNDO_LABEL_PREFIX + last.label;
       // 企划：这一笔是撤回，记 restoredFrom（编辑器的 ⌘Z / ⌘⇧Z 沿这条链走，不会把 Agent 的撤回又撤掉）
       await recordRevision(t.ctx, { assetId: loc.id, rev: r.rev, label, source: "ai", snapshot: cur.snapshot, sessionId: t.sessionId, ...(loc.module === "plan" ? { restoredFrom: last.rev } : {}) });

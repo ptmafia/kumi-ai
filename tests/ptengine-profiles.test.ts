@@ -213,20 +213,23 @@ test("renew once under concurrency (two nodes)：两路同时续期只换一次�
   assert.equal(row3.status, "connected");
   assert.equal(row3.statusReason, null);
   assert.ok((await repo(Notifications).findOneBy({ workspaceId: ws, kind: "ptengine_reconnect", assetId: jpId }))!.readAt);
-  // 看不到这个档案的账号不能拿来重新连接
+  // 换一个 Ptengine 账号不能拿来重新连接（安全评审 I4）
   const otherPick = await loginPick("other@kumi.example", "pw-other-1");
-  assert.equal((await app.request(`/ptengine/profiles/${jpId}/reconnect`, "POST", { ticket: otherPick.ticket })).body.code, "ptengine_profile_not_visible");
+  const other = await app.request(`/ptengine/profiles/${jpId}/reconnect`, "POST", { ticket: otherPick.ticket });
+  assert.equal(other.status, 409);
+  assert.equal(other.body.code, "ptengine_account_mismatch");
+  assert.match(other.body.error, /ops@kumi\.example/);
 });
 
+const DQ = (extra: Record<string, unknown> = {}) => ({ profile_id: "site0001", scenario: "traffic_insight", params: { dimension: "date", timeRange: { key: "custom", startTime: "2026-11-01", endTime: "2026-11-02" } }, ...extra });
+
 test("forged auth headers dropped：调用方的身份头一律不转发，服务端补档案凭证与 sid", async () => {
-  const r = await app.request(`/ptengine/${ukId}/rest/insight-like/echo?x=1`, "GET", undefined, {
+  const r = await app.request(`/ptengine/${ukId}/rest/api/v1/data-query`, "POST", DQ(), {
     headers: { authorization: "Bearer forged", uid: "uid-evil", "x-internal-call": "1", "x-account-id": "aid-evil", "x-forwarded-for": "1.2.3.4", "ptengine-page-path": "/evil0001/x" },
   });
-  assert.equal(r.status, 200, r.text);
-  const h = lastCall("/insight-like/echo").headers;
-  const row = await rowOf("site0001");
+  assert.equal(r.status, 201, r.text);
+  const h = lastCall("/api/v1/data-query").headers;
   assert.match(String(h.authorization), /^Bearer h\./);
-  assert.notEqual(h.authorization, "Bearer forged");
   assert.equal(h.uid, "aid-ops");
   assert.equal(h.sid, "site0001");
   assert.equal(h["ptengine-page-path"], "/site0001/kumi");
@@ -234,41 +237,73 @@ test("forged auth headers dropped：调用方的身份头一律不转发，服�
   assert.equal(h["x-internal-call"], undefined);
   assert.equal(h["x-account-id"], undefined);
   assert.equal(h["x-forwarded-for"], undefined);
-  assert.ok(row.secret);
-  // 响应头只回传几项
-  assert.equal(r.body.path, "/insight-like/echo?x=1");
-  // 不经代理的：续期、登录、Open API
-  assert.equal((await app.request(`/ptengine/${ukId}/rest/renewAuthToken`, "POST", {}, { headers: { "x-kumi-confirm": "write" } })).body.code, "ptengine_denied");
-  const login = await app.request(`/ptengine/${ukId}/graphql`, "POST", { query: "query { newPtengineLogin(data:{remeberMe:true}, where:{email:\"a\"}) { token } }" });
-  assert.equal(login.body.code, "ptengine_denied");
-  const acct = await app.request(`/ptengine/${ukId}/graphql`, "POST", { query: "query A { me: getNewPtengineAccount { ptiPwd } }" });
-  assert.equal(acct.body.code, "ptengine_denied", "别名也认得出");
 });
 
-test("sid in header or body outside profile rejected：头、查询串、正文任意深度、GraphQL 变量 / 字面量 / 默认值", async () => {
-  const bad = async (path: string, method: string, body?: unknown, headers: Record<string, string> = {}) => (await app.request(`/ptengine/${ukId}${path}`, method, body, { headers })).body?.code;
-  assert.equal(await bad("/rest/api/v1/data-query", "POST", { profile_id: "site0009", scenario: "traffic_insight", params: {} }), "ptengine_sid_mismatch");
-  assert.equal(await bad("/rest/whatever", "POST", { input: { deep: [{ sid: "site0009" }] } }, { "x-kumi-confirm": "write" }), "ptengine_sid_mismatch");
-  assert.equal(await bad("/rest/whatever?profileId=site0009", "GET"), "ptengine_sid_mismatch");
-  assert.equal(await bad("/rest/whatever", "GET", undefined, { sid: "site0009" }), "ptengine_sid_mismatch");
-  assert.equal(await bad("/graphql", "POST", { query: "query Q($input: In!) { getHeatMapData(input: $input) { baseData { pv } } }", variables: { input: { sid: "site0009" } } }), "ptengine_sid_mismatch");
-  assert.equal(await bad("/graphql", "POST", { query: 'query { getHeatMapData(input: { sid: "site0009" }) { baseData { pv } } }' }), "ptengine_sid_mismatch");
-  assert.equal(await bad("/graphql", "POST", { query: 'query Q($sid: String = "site0009") { getHeatMapData(input: { sid: $sid }) { baseData { pv } } }' }), "ptengine_sid_mismatch");
-  assert.equal(await bad("/graphql", "POST", { query: "query { ...F } fragment F on Query { getNewPtengineAccount { ptiPwd } }" }), "ptengine_graphql_unsupported");
+test("allowlist only：白名单外的 REST、GET、mutation、Query 型危险字段一律 403；本期没有写", async () => {
+  const code = async (path: string, method: string, body?: unknown, headers: Record<string, string> = {}) => (await app.request(`/ptengine/${ukId}${path}`, method, body, { headers })).body?.code;
+  const n = backend.calls.length;
+  // REST：续期、Open API、任意写、GET
+  assert.equal(await code("/rest/renewAuthToken", "POST", {}), "ptengine_denied");
+  assert.equal(await code("/rest/open-api/v1/heatmap/query", "POST", {}), "ptengine_denied");
+  assert.equal(await code("/rest/api/v1/experience/experience/1", "POST", {}, { "x-kumi-confirm": "write" }), "ptengine_denied", "确认头不再能打开写");
+  assert.equal(await code("/rest/api/v1/data-query", "GET"), "ptengine_denied");
+  assert.equal(await code("/rest/api/v1/data-query/../../renewAuthToken", "POST", {}), "ptengine_denied");
+  // GraphQL：登录、账号、密钥、降级、超级登录这类 Query 型字段与别名；不在白名单的 mutation
+  for (const q of [
+    'query { newPtengineLogin(data:{remeberMe:true}, where:{email:"a"}) { token } }',
+    "query A { me: getNewPtengineAccount { ptiPwd } }",
+    "query { accounts { id email } }",
+    'query { getEcProfileApiKey(sid: "site0001") }',
+    'query { runDowngrade(sid: "site0001") }',
+    'query { superLogin(email: "a") { token } }',
+    'query { getHeatMapData(input: { sid: "site0001" }) { baseData { pv } } accounts { id } }',
+    'mutation { saveLpoConfig(sid: "site0001", data: {}) { ok } }',
+    'mutation { getHeatmapPrivilege(profileId: "site0001") { __typename } }',
+  ])
+    assert.equal(await code("/graphql", "POST", { query: q }), "ptengine_denied", q);
+  assert.equal(backend.calls.length, n, "一个都没到 Ptengine");
+});
+
+test("sid in header or body outside profile rejected：头、查询串（qs 写法）、正文任意深度与别名键、GraphQL 变量 / 字面量；不收块字符串、变量默认值、片段、多个操作", async () => {
+  const bad = async (path: string, body: unknown, headers: Record<string, string> = {}) => (await app.request(`/ptengine/${ukId}${path}`, "POST", body, { headers })).body?.code;
+  const n = backend.calls.length;
+  assert.equal(await bad("/rest/api/v1/data-query", DQ({ profile_id: "site0009" })), "ptengine_sid_mismatch");
+  assert.equal(await bad("/rest/api/v1/data-query", DQ({ params: { filters: [{ deep: { sid: "site0009" } }] } })), "ptengine_sid_mismatch");
+  for (const k of ["siteId", "sourceProfileId", "targetProfileId", "masterProfileId", "virtualProfileId"]) assert.equal(await bad("/rest/api/v1/data-query", DQ({ params: { [k]: "site0009" } })), "ptengine_sid_mismatch", k);
+  for (const q of ["sid=site0009", "sid[0]=site0009", "sid[]=site0009", "a[b][profileId]=site0009", "a.siteId=site0009", "profile_id[x]=site0009"]) assert.equal(await bad(`/rest/api/v1/data-query?${q}`, DQ()), "ptengine_sid_mismatch", q);
+  assert.equal(await bad("/rest/api/v1/data-query", DQ(), { sid: "site0009" }), "ptengine_sid_mismatch");
+  assert.equal(await bad("/graphql", { query: "query Q($input: In!) { getHeatMapData(input: $input) { baseData { pv } } }", variables: { input: { sid: "site0009" } } }), "ptengine_sid_mismatch");
+  assert.equal(await bad("/graphql", { query: 'query { getHeatMapData(input: { sid: "site0009" }) { baseData { pv } } }' }), "ptengine_sid_mismatch");
+  assert.equal(await bad("/graphql", { query: 'query { getPtiHeatMapUrlList(input: { profileId: "site0009" }) { url } }' }), "ptengine_sid_mismatch");
+  // 写法：块字符串（含转义错位的经典写法）、任何变量默认值（不只叫 sid 的）、片段、多个操作、没闭合
+  for (const q of [
+    'query { getHeatMapData(input: { urlParam: """ \\""" } mutation { saveLpoConfig { ok } } """ }) { baseData { pv } } }',
+    'query Q($x: String = "site0009") { getHeatMapData(input: { sid: $x }) { baseData { pv } } }',
+    'query Q($sid: String = "site0001") { getHeatMapData(input: { sid: $sid }) { baseData { pv } } }',
+    "query { ...F } fragment F on Query { getHeatMapData { baseData { pv } } }",
+    "query { getHeatMapData { ... on X { a } } }",
+    "query A { getHeatmapPrivilege { __typename } } query B { getHeatmapPrivilege { __typename } }",
+    "query A { getHeatmapPrivilege { __typename } } mutation B { saveLpoConfig { ok } }",
+    'query { getHeatmapPrivilege(profileId: "site0001) { __typename } }',
+    "query { getHeatmapPrivilege { __typename }",
+  ])
+    assert.equal(await bad("/graphql", { query: q }), "ptengine_graphql_unsupported", q);
+  assert.equal(backend.calls.length, n, "一个都没到 Ptengine");
   // 自己的 sid：照常
-  const ok = await app.request(`/ptengine/${ukId}/rest/api/v1/data-query`, "POST", { profile_id: "site0001", scenario: "traffic_insight", params: { dimension: "date", timeRange: { key: "custom", startTime: "2026-11-01", endTime: "2026-11-02" } } });
+  const ok = await app.request(`/ptengine/${ukId}/rest/api/v1/data-query?sid=site0001`, "POST", DQ());
   assert.equal(ok.status, 201, ok.text);
   assert.equal(ok.body.results[0].rows.length, 2);
-  const gql = await app.request(`/ptengine/${ukId}/graphql`, "POST", { query: 'query Q($sid: String = "site0001") { getHeatMapData(input: { sid: $sid }) { baseData { pv } } }' });
+  const gql = await app.request(`/ptengine/${ukId}/graphql`, "POST", { query: 'query Q($s: String!) { a: getHeatMapData(input: { sid: $s }) { baseData { pv } } }', variables: { s: "site0001" } });
   assert.equal(gql.status, 200, gql.text);
   // 粗解析
-  assert.deepEqual(analyzeGraphql("mutation M { a: saveLpoConfig(sid: \"x\") { ok } b }").fields, ["saveLpoConfig", "b"]);
-  assert.deepEqual(analyzeGraphql("# c\n{ x(y: \"}\") { z } }").fields, ["x"]);
+  assert.deepEqual(analyzeGraphql('mutation M { a: saveLpoConfig(sid: "x") { ok } b }').fields, ["saveLpoConfig", "b"]);
+  assert.deepEqual(analyzeGraphql('# c\n{ x(y: "}") { z } }').fields, ["x"]);
 });
 
-test("sse passthrough：SSE 原样边收边转，第一块不等整段", async () => {
+test("sse passthrough：SSE 原样边收边转，第一块不等整段；非 JSON 的响应加沙箱与下载头、不回传缓存头；超过缓冲上限的大 JSON 照样转发", async () => {
+  const post = (body: unknown) => fetch(`${app.base}/api/ptengine/${ukId}/rest/api/v1/data-query/stream`, { method: "POST", headers: { cookie: app.cookie, "x-workspace-id": ws, accept: "text/event-stream", "content-type": "application/json", origin: app.base }, body: JSON.stringify(body) });
   const t0 = Date.now();
-  const r = await fetch(`${app.base}/api/ptengine/${ukId}/rest/stream/sse`, { headers: { cookie: app.cookie, "x-workspace-id": ws, accept: "text/event-stream" } });
+  const r = await post(DQ());
   assert.equal(r.status, 200);
   assert.match(r.headers.get("content-type") ?? "", /event-stream/);
   const reader = r.body!.getReader();
@@ -284,68 +319,88 @@ test("sse passthrough：SSE 原样边收边转，第一块不等整段", async (
   const total = Date.now() - t0;
   assert.ok(firstAt < total - 400, `第一块 ${firstAt}ms 就到，整段 ${total}ms`);
   assert.match(all, /\[DONE\]/);
+  const dq = (scenario: string) => fetch(`${app.base}/api/ptengine/${ukId}/rest/api/v1/data-query`, { method: "POST", headers: { cookie: app.cookie, "x-workspace-id": ws, "content-type": "application/json", origin: app.base }, body: JSON.stringify(DQ({ scenario })) });
+  const html = await dq("csv");
+  assert.equal(html.headers.get("content-security-policy"), "sandbox");
+  assert.equal(html.headers.get("content-disposition"), "attachment");
+  assert.equal(html.headers.get("cache-control"), "no-store");
+  await html.text();
+  const big = await dq("big");
+  assert.equal(big.status, 201);
+  assert.equal(big.headers.get("cache-control"), "no-store");
+  const text = await big.text();
+  assert.ok(text.length > 5 * 1024 * 1024 && JSON.parse(text).status === "success", "大 JSON 原样转发");
 });
 
-test("graphql unauthenticated marks reconnect：200 + UNAUTHENTICATED → 409、档案需要重新连接、通知；之后不再打 Ptengine；2FA 错误原样交回并提示", async () => {
+test("in-flight limit：同一工作空间同时在途的代理请求有上限（共享计数），完了就还", async () => {
+  process.env.PTENGINE_PROXY_WORKSPACE_INFLIGHT = "1";
+  try {
+    const slow = fetch(`${app.base}/api/ptengine/${ukId}/rest/api/v1/data-query/stream`, { method: "POST", headers: { cookie: app.cookie, "x-workspace-id": ws, "content-type": "application/json", origin: app.base }, body: JSON.stringify(DQ()) });
+    const r1 = await slow;
+    await new Promise((r) => setTimeout(r, 50));
+    const busy = await app.request(`/ptengine/${ukId}/rest/api/v1/data-query`, "POST", DQ());
+    assert.equal(busy.status, 429);
+    assert.equal(busy.body.code, "ptengine_busy");
+    await r1.text();
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal((await app.request(`/ptengine/${ukId}/rest/api/v1/data-query`, "POST", DQ())).status, 201, "名额还回来了");
+  } finally {
+    delete process.env.PTENGINE_PROXY_WORKSPACE_INFLIGHT;
+  }
+});
+
+test("graphql unauthenticated marks reconnect：明确错误码才算失效；只回 401 时先探一下凭证；2FA 错误原样交回并提示", async () => {
   // 2FA：原样
-  const tfa = await app.request(`/ptengine/${ukId}/rest/status/2fa`, "GET");
+  const tfa = await app.request(`/ptengine/${ukId}/rest/api/v1/data-query`, "POST", DQ({ scenario: "tfa" }));
   assert.equal(tfa.status, 403);
   assert.equal(tfa.body.code, "PTX_PROFILE_2FA_VERIFY_REQUIRED");
   backend.gqlError = { code: "PTX_PROFILE_2FA_BIND_REQUIRED", times: 1 };
-  const tfa2 = await fetch(`${app.base}/api/ptengine/${ukId}/graphql`, { method: "POST", headers: { cookie: app.cookie, "x-workspace-id": ws, "content-type": "application/json", origin: app.base }, body: JSON.stringify({ query: "{ getHeatmapPrivilege(profileId: \"site0001\") { heatMapDay } }" }) });
+  const tfa2 = await fetch(`${app.base}/api/ptengine/${ukId}/graphql`, { method: "POST", headers: { cookie: app.cookie, "x-workspace-id": ws, "content-type": "application/json", origin: app.base }, body: JSON.stringify({ query: '{ getHeatmapPrivilege(profileId: "site0001") { __typename } }' }) });
   assert.equal(tfa2.status, 200);
   assert.equal(tfa2.headers.get("x-kumi-ptengine-notice"), "profile_2fa");
   assert.equal((await rowOf("site0001")).status, "connected", "2FA 不是凭证失效");
-  // 凭证失效
+  // 只回 401、没错误码，凭证本身还有效（探得通）：原样交回，不标失效
+  const bare = await app.request(`/ptengine/${ukId}/rest/api/v1/data-query`, "POST", DQ({ scenario: "bare401" }));
+  assert.equal(bare.status, 401);
+  assert.equal((await rowOf("site0001")).status, "connected", "某个接口自己的 401 不等于凭证失效");
+  // 明确的 UNAUTHENTICATED：失效
   backend.gqlError = { code: "UNAUTHENTICATED", times: 1 };
-  const r = await app.request(`/ptengine/${ukId}/graphql`, "POST", { query: "{ getHeatmapPrivilege(profileId: \"site0001\") { heatMapDay } }" });
+  const r = await app.request(`/ptengine/${ukId}/graphql`, "POST", { query: '{ getHeatmapPrivilege(profileId: "site0001") { __typename } }' });
   assert.equal(r.status, 409);
   assert.equal(r.body.code, "ptengine_reconnect");
   assert.equal((await rowOf("site0001")).status, "reconnect");
   assert.equal(await repo(Notifications).countBy({ workspaceId: ws, kind: "ptengine_reconnect", assetId: ukId }), 1);
   const n = backend.calls.length;
-  assert.equal((await app.request(`/ptengine/${ukId}/rest/anything`, "GET")).body.code, "ptengine_reconnect");
+  assert.equal((await app.request(`/ptengine/${ukId}/rest/api/v1/data-query`, "POST", DQ())).body.code, "ptengine_reconnect");
   assert.equal(backend.calls.length, n, "失效后不再拿旧凭证去打 Ptengine");
-  // 详情
   const d = await app.request(`/ptengine/profiles/${ukId}`);
   assert.equal(d.body.status, "reconnect");
   assert.equal(d.body.statusReason, "rejected");
   assert.equal(d.body.canReconnect, true);
-  // 401 同样算
+  // 只回 401 且凭证确实被吊销（探也被拒）：失效
   const pick = await loginPick("ops@kumi.example", "pw-ops-1");
   assert.equal((await app.request(`/ptengine/profiles/${ukId}/reconnect`, "POST", { ticket: pick.ticket })).status, 200);
-  assert.equal((await app.request(`/ptengine/${ukId}/rest/status/401`, "GET")).body.code, "ptengine_reconnect");
+  const { decrypt } = await import("../server/store");
+  backend.valid.delete(decrypt((await rowOf("site0001")).secret));
+  assert.equal((await app.request(`/ptengine/${ukId}/rest/api/v1/data-query`, "POST", DQ({ scenario: "bare401" }))).body.code, "ptengine_reconnect");
   const pick2 = await loginPick("ops@kumi.example", "pw-ops-1");
   assert.equal((await app.request(`/ptengine/profiles/${ukId}/reconnect`, "POST", { ticket: pick2.ticket })).status, 200);
   assert.equal((await rowOf("site0001")).status, "connected");
 });
 
-test("permission by Kumi asset visibility：看得到才能读（看不到 404）；只读不能写；写要确认头并记审计；不收 API Key", async () => {
+test("permission by Kumi asset visibility：看得到才能读（看不到 404）；查看者也只能读；不收 API Key", async () => {
   const member = await app.addMember("member");
-  // 成员可查看（默认分享到工作空间：查看）
-  assert.equal((await app.request(`/ptengine/${ukId}/rest/read/echo`, "GET", undefined, member)).status, 200);
-  assert.equal((await app.request(`/ptengine/${ukId}/rest/write/echo`, "POST", { a: 1 }, { ...member, headers: { "x-kumi-confirm": "write" } })).body.code, "ptengine_write_forbidden");
-  // 读类 POST（data-query）照常
-  assert.equal((await app.request(`/ptengine/${ukId}/rest/api/v1/data-query`, "POST", { profile_id: "site0001", scenario: "traffic_insight", params: {} }, member)).status, 201);
+  assert.equal((await app.request(`/ptengine/${ukId}/rest/api/v1/data-query`, "POST", DQ(), member)).status, 201);
+  assert.equal((await app.request(`/ptengine/${ukId}/graphql`, "POST", { query: 'mutation { saveLpoConfig(sid: "site0001") { ok } }' }, member)).body.code, "ptengine_denied");
   // 改成私有：成员看不到 → 404
   await repo(Assets).update({ id: ukId }, { visibility: "private" });
-  assert.equal((await app.request(`/ptengine/${ukId}/rest/read/echo`, "GET", undefined, member)).status, 404);
+  assert.equal((await app.request(`/ptengine/${ukId}/rest/api/v1/data-query`, "POST", DQ(), member)).status, 404);
   assert.equal((await app.request(`/ptengine/profiles/${ukId}`, "GET", undefined, member)).status, 404);
   await repo(Assets).update({ id: ukId }, { visibility: "view" });
-  // 所有者写：没确认头 428；有就转发、记审计（Kumi 用户 + 档案 + 请求）
-  assert.equal((await app.request(`/ptengine/${ukId}/rest/write/echo`, "POST", { a: 1 })).status, 428);
-  const mut = await app.request(`/ptengine/${ukId}/graphql`, "POST", { query: 'mutation { saveLpoConfig(sid: "site0001", data: {}) { ok } }' });
-  assert.equal(mut.body.code, "ptengine_write_confirm");
-  const w = await app.request(`/ptengine/${ukId}/rest/write/echo`, "POST", { a: 1 }, { headers: { "x-kumi-confirm": "write" } });
-  assert.equal(w.status, 200, w.text);
-  const audit = (await repo(Audit).find({ where: { workspaceId: ws, action: "ptengine.proxy.write" } })).at(-1)!;
-  assert.equal(audit.userId, ctx.userId);
-  assert.equal(audit.target, ukId);
-  assert.match(JSON.stringify(audit.detail), /POST \/write\/echo/);
   // API Key：不收
   const key = await app.request("/api-keys", "POST", { name: "k" });
   assert.equal(key.status, 201, key.text);
-  const viaKey = await fetch(`${app.base}/api/ptengine/${ukId}/rest/read/echo`, { headers: { authorization: `Bearer ${key.body.key}`, "x-workspace-id": ws } });
+  const viaKey = await fetch(`${app.base}/api/ptengine/${ukId}/rest/api/v1/data-query`, { method: "POST", headers: { authorization: `Bearer ${key.body.key}`, "x-workspace-id": ws, "content-type": "application/json" }, body: JSON.stringify(DQ()) });
   assert.equal(viaKey.status, 403);
 });
 
@@ -421,9 +476,38 @@ test("Agent 只读工具 ptengine_query：按档案读得到（profile_id 自动
   assert.equal(r.data.results[0].rows.length, 1);
   assert.ok(!JSON.stringify(r.data).includes("SELECT"), "sql 去掉");
   assert.equal(lastCall("/api/v1/data-query").body.profile_id, "site0001");
-  await assert.rejects(() => runPtengineQuery(tc, { profile: "site0001", query: 'mutation { saveLpoConfig(sid: "site0001") { ok } }' }), (e: { code?: string }) => e.code === "ptengine_read_only");
+  await assert.rejects(() => runPtengineQuery(tc, { profile: "site0001", query: 'mutation { saveLpoConfig(sid: "site0001") { ok } }' }), (e: { code?: string }) => e.code === "ptengine_denied");
   await assert.rejects(() => runPtengineQuery(tc, { path: "/x" }), (e: { status?: number }) => e.status === 400, "两个档案时要写明哪个");
   await assert.rejects(() => runPtengineQuery(tc, { profile: "site0009", path: "/x" }), (e: { status?: number }) => e.status === 404);
   // 本体里能用的：重新连接后清掉通知（之前的已读）
   assert.equal(await repo(Notifications).countBy({ workspaceId: ws, kind: "ptengine_reconnect", readAt: IsNull() }), 0);
+});
+
+test("数据包 v1 存下的 Ptengine 来源读出时改写成 timeRange 对象（已建好的本体不用重套）", async () => {
+  const { upgradeDef } = await import("../shared/ontology/upgrade.ts");
+  const legacy = {
+    types: [
+      {
+        name: "site_visit_daily",
+        sources: [
+          { id: "a", integration: "ptengine", action: "Run-Query", pack: { platform: "ptengine", version: "1" }, input: { queryType: "traffic_insight", profileId: "{{setting.ptengine_profile_id}}", params: { dimension: "date", customStart: "{{range.from}}", customEnd: "{{range.to}}" } } },
+          { id: "b", integration: "ptengine", action: "Run-Query", input: { queryType: "traffic_insight", params: { dimension: "campaign", timeRange: "last_90_days", limit: 1000 } } },
+          { id: "c", integration: "meta", action: "Run-Query", input: { params: { customStart: "x" } } },
+        ],
+      },
+    ],
+    links: [],
+    constraints: [],
+    guidance: [],
+    measures: [],
+    metrics: [],
+    actions: [],
+  };
+  const up = upgradeDef(legacy as never) as typeof legacy;
+  assert.deepEqual(up.types[0].sources[0].input.params, { dimension: "date", timeRange: { key: "custom", startTime: "{{range.from}}", endTime: "{{range.to}}" } });
+  assert.deepEqual(up.types[0].sources[1].input.params, { dimension: "campaign", timeRange: { key: "lastDays", days: 90 }, limit: 1000 });
+  assert.deepEqual(up.types[0].sources[2].input.params, { customStart: "x" }, "别的平台不动");
+  // 已经是 v2 的不动（同一个对象）
+  const v2 = upgradeDef(up as never);
+  assert.equal((v2 as typeof up).types, up.types);
 });

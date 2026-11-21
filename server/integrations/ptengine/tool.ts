@@ -23,13 +23,12 @@ const TRUNCATED_NOTE = "结果太长已截断，缩小时间范围、维度或 l
 
 const params = Type.Object({
   profile: Type.Optional(Type.String({ maxLength: 80, description: "档案的资产 id 或 sid；只有一个档案时可不填" })),
-  path: Type.Optional(Type.String({ maxLength: 300, description: "REST 路径，如 /api/v1/data-query（与 query 二选一）" })),
-  method: Type.Optional(Type.Union([Type.Literal("GET"), Type.Literal("POST")])),
+  path: Type.Optional(Type.String({ maxLength: 300, description: "REST 路径（POST），如 /api/v1/data-query（与 query 二选一）" })),
   body: Type.Optional(Type.Record(Type.String(), Type.Unknown(), { description: "REST 的 JSON 正文；profile_id 不填会补上" })),
   query: Type.Optional(Type.String({ maxLength: 20000, description: "GraphQL 查询（只读）" })),
   variables: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
 });
-type Params = { profile?: string; path?: string; method?: "GET" | "POST"; body?: Record<string, unknown>; query?: string; variables?: Record<string, unknown> };
+type Params = { profile?: string; path?: string; body?: Record<string, unknown>; query?: string; variables?: Record<string, unknown> };
 
 /** 去掉结果里的 sql / sql_description（Ptengine 内部的查询语句，给模型没用、还占地方） */
 function slim(v: unknown, depth = 0): unknown {
@@ -59,11 +58,12 @@ export async function runPtengineQuery(tc: Pick<ToolContext, "ctx">, p: Params, 
   const prof = pick(list, p.profile);
   const graphql = typeof p.query === "string" && p.query.trim().length > 0;
   if (!graphql && !p.path) fail(400, "path（REST）和 query（GraphQL）要给一个");
-  const method = graphql ? "POST" : (p.method ?? (p.body ? "POST" : "GET"));
+  // 代理只开放读接口，全是 POST（server/integrations/ptengine/proxy.ts 的白名单）
+  const method = "POST";
   let body: unknown = graphql ? { query: p.query, variables: p.variables ?? {} } : p.body;
   // data-query 一类接口按正文里的 profile_id 认档案：没写就补上这个档案的 sid
   if (!graphql && body && typeof body === "object" && !Array.isArray(body) && (body as Record<string, unknown>).profile_id === undefined && /^\/api\/v1\/data-query/.test(String(p.path))) body = { ...(body as Record<string, unknown>), profile_id: prof.row.sid };
-  const r = await callProfileJson(tc.ctx, prof, { kind: graphql ? "graphql" : "rest", method, path: graphql ? "/graphql" : String(p.path), ...(method === "POST" ? { body: body ?? {} } : {}) }, signal ? { signal } : {});
+  const r = await callProfileJson(tc.ctx, prof, { kind: graphql ? "graphql" : "rest", method, path: graphql ? "/graphql" : String(p.path), body: body ?? {} }, signal ? { signal } : {});
   const text = JSON.stringify(slim(r.json));
   const buf = Buffer.from(text, "utf8");
   const truncated = buf.length > PTENGINE_RESULT_MAX;

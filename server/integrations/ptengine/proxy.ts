@@ -1,29 +1,33 @@
 // Ptengine 代理（设计 docs/superpowers/specs/2026-11-19-plan-and-assets-design.md §14「代理」、§15.2、调研 2026-11-21-ptengine-heatmap-experience-insight.md §5）：
 //   POST /api/ptengine/:profileAssetId/graphql      → Ptengine 后端 /graphql
-//   *    /api/ptengine/:profileAssetId/rest/<path>  → Ptengine 后端 /<path>
-// 权限全部在 Kumi：读 = 能看到这个档案资产；写 = 能编辑 + 请求带 X-Kumi-Confirm: write（界面上人点了确认才带）+ 审计。只给登录用户（不收 API Key）。
-// 服务端用档案连接凭证补上 Authorization / uid / sid / ts / ptengine-page-path；调用方带来的身份头（Authorization、Cookie、uid、sid、
-// x-internal-*、x-account-id……）一律丢掉，只转发白名单里的几个头。Ptengine 后端对 sid 越权大多只记日志不拦（调研 §5），
-// 所以 Kumi 这一侧把请求里出现的所有 sid / profileId / profile_id（请求头、查询串、JSON 正文任意深度、GraphQL 查询里的字面量）都核对一遍，
-// 必须是这个档案的 sid。登录、二次验证、续期、取账号密码摘要、免鉴权的写接口一律不经代理。
-// 请求正文上限 50MB、到响应头 120 秒（与 Ptengine 网关一致）；SSE / 非 JSON 的响应原样边收边转、不缓冲；
-// JSON 响应读完后看错误码：凭证不认了（401、PTX_UNAUTHORIZED、UNAUTHENTICATED，或过期后的 PTX_FORBIDDEN）→ 档案标「需要重新连接」并通知管理者，
-// 回 409 ptengine_reconnect；PTX_PROFILE_2FA_* 原样交回，另加 X-Kumi-Ptengine-Notice 头提示到 Ptengine 完成档案验证。
-// 多节点：没有进程内的正确性状态（凭证在库），限流用共享计数（server/cluster/ratelimit.ts，按工作空间与档案）。
+//   POST /api/ptengine/:profileAssetId/rest/<path>  → Ptengine 后端 /<path>
+//
+// 本期只读、白名单（安全评审 C3）：只有下面 READ_GRAPHQL_FIELDS / READ_REST 里逐个核对过后端源码（只读、按请求里的 sid 取数）的接口能经代理，
+// 其余（含全部 mutation 与 REST 写）一律 403 ptengine_denied。写功能以后按功能逐项加进白名单，届时要求编辑权限 + 确认 + 审计（docs/LAUNCH-CHECKLIST.md）。
+// 权限全部在 Kumi：能看到这个档案资产才能读；只给登录用户（不收 API Key）。
+// 服务端用档案连接凭证补上 Authorization / uid / sid / ts / ptengine-page-path；调用方带来的身份头一律丢掉，只转发白名单里的几个头。
+// Ptengine 后端对 sid 越权大多只记日志不拦（调研 §5），所以请求里出现的所有站点编号（请求头、按 qs 语义的查询串含数组 / 嵌套写法、JSON 正文任意深度、
+// GraphQL 变量与字面量）都要是这个档案的 sid。GraphQL 文档按最严的写法收：只能有一个 query 操作；不收块字符串、变量默认值、片段——
+// 粗解析器和 Ptengine 的解析器在这些写法上一旦理解不一致，就可能把 mutation 或别的字段藏过去（安全评审 C1 / C2）。
+// 请求正文上限 50MB、到响应头 120 秒（与 Ptengine 网关一致）；SSE 与非 JSON 原样边收边转，JSON 响应只缓冲前几 MB 看错误码，更大的照样边收边转。
+// 凭证失效：正文错误码 PTX_UNAUTHORIZED / UNAUTHENTICATED 直接算；只回 401（或 PTX_FORBIDDEN）没有明确错误码时先用这份凭证探一下 profilesByPermission，
+// 探也失败才算（安全评审 I1）→ 档案标「需要重新连接」并通知管理者，回 409 ptengine_reconnect。PTX_PROFILE_2FA_* 原样交回并加提示头。
+// 多节点：没有进程内的正确性状态（凭证在库）；限流与在途请求数都是共享计数（server/cluster/ratelimit.ts，按工作空间与档案）。
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Readable } from "node:stream";
-import { ApiError, audit, fail, type Context } from "../../store";
+import { ApiError, fail, type Context } from "../../store";
 import { safeFetch } from "../../network.ts";
-import { rateLimit } from "../../cluster/ratelimit.ts";
-import { log } from "../../log";
+import { giveBack, rateLimit } from "../../cluster/ratelimit.ts";
 import { msg } from "../../../shared/i18n/index.ts";
-import { errorCodeOf, isAuthFailure, PTENGINE_TIMEOUT_MS, ptengineBackendUrl } from "./client.ts";
+import { errorCodeOf, isAuthFailure, PTENGINE_TIMEOUT_MS, ptengineBackendUrl, PtengineError, ptengineProfiles } from "./client.ts";
 import { loadProfile, onCredentialRejected, profileToken, type LoadedProfile } from "./profiles.ts";
 
 /** 请求正文上限（与 Ptengine 网关一致） */
 export const PROXY_MAX_BODY = 50 * 1024 * 1024;
-/** 缓冲读的 JSON 响应上限 */
-const PROXY_MAX_RESPONSE = 50 * 1024 * 1024;
+/** JSON 响应只缓冲这么多来判断错误码；更大的边收边转（HTTP 代理）/ 拒绝（服务端自己取数，见 INTERNAL_MAX） */
+const JSON_BUFFER_MAX = 4 * 1024 * 1024;
+/** 服务端自己取数（本体、Agent）一次最多读多少 */
+const INTERNAL_MAX = 16 * 1024 * 1024;
 const envInt = (name: string, fallback: number) => {
   const v = Number(process.env[name]);
   return Number.isFinite(v) && v > 0 ? Math.floor(v) : fallback;
@@ -31,90 +35,108 @@ const envInt = (name: string, fallback: number) => {
 /** 每分钟：每个工作空间合计、每个档案 */
 const WORKSPACE_PER_MIN = () => envInt("PTENGINE_PROXY_WORKSPACE_PER_MIN", 600);
 const PROFILE_PER_MIN = () => envInt("PTENGINE_PROXY_PROFILE_PER_MIN", 300);
+/** 每个工作空间同时在途的代理请求数（跨节点共享；计数窗口比单次请求的最长时限长，节点崩了漏还的名额到窗口结束自动清掉） */
+const WORKSPACE_INFLIGHT = () => envInt("PTENGINE_PROXY_WORKSPACE_INFLIGHT", 20);
+const INFLIGHT_WINDOW_MS = 10 * 60_000;
 
 /** 调用方能带过去的请求头（其余一律丢掉；身份相关的由服务端补） */
 const FORWARD_HEADERS = new Set(["content-type", "accept", "accept-language", "traceid", "x-request-id"]);
-/** 回给调用方的响应头 */
-const RETURN_HEADERS = ["content-type", "cache-control", "etag", "last-modified", "content-disposition", "x-request-id"];
-/** 请求里代表档案的键（正文任意深度、查询串、GraphQL 字面量） */
-const SID_KEYS = new Set(["sid", "profileid", "profile_id", "profileids", "profile_ids", "sids"]);
+/** 回给调用方的响应头（缓存头不回传：一律 no-store） */
+const RETURN_HEADERS = ["content-type", "etag", "last-modified", "content-disposition", "x-request-id"];
+/** 请求里代表档案的键（小写；正文任意深度、查询串、GraphQL 字面量） */
+const SID_KEYS = new Set(["sid", "sids", "profileid", "profile_id", "profileids", "profile_ids", "siteid", "sourceprofileid", "targetprofileid", "masterprofileid", "virtualprofileid"]);
 
-/** 不经代理的 GraphQL 字段：登录 / 二次验证 / 账号密码与密钥 / 免鉴权的写 / 浮层令牌（只给 Ptengine 自己的浮层页）/ 内省 */
-const DENIED_FIELDS = new Set([
-  "newPtengineLogin",
-  "googleSecondVerification",
-  "logout",
-  "getNewPtengineAccount",
-  "getIntercomMessengerJwt",
-  "updatePasswordFromNewPtengine",
-  "updateAccountFromNewPtengine",
-  "verifyPassword",
-  "getQRCode",
-  "verifyQRCode",
-  "addSecondVerification",
-  "deleteSecondVerification",
-  "getSecondVerificationAuthStatus",
-  "saveHeatMapPageConversionConfig",
-  "getHeatMapConfigWithToken",
-  "getHeatMapDataWithToken",
-  "__schema",
-  "__type",
+/**
+ * GraphQL 读字段白名单（根字段）。每一项都在 backend 源码里核对过：在 type Query 下、只读、按入参里的 sid / profileId 取这个档案的数（入参的站点编号由 classifyRequest 核对）。
+ * 出处：heat-map/heat-map.graphql（热图数据、曲线、页面列表、页面 / 区块 / 元素报表、选区指标、细分目录、转化配置读）、home/home.graphql（设备分布）、
+ * lp-optimize / page-analysis（区块配置读、AI 额度）、pte/pte.graphql（历史热图配置读）、np-package（热图权限）、usergroup（事件与属性目录）、profile（档案列表）。
+ * 不收：会消耗 AI 额度或写缓存的 AI 总结 / 分析、user-summary 系列（读写混合、只查 sid 非空）、账号 / 密钥 / 降级 / 超级登录这类账号级接口、一切 mutation。
+ */
+export const READ_GRAPHQL_FIELDS = new Set([
+  "getHeatMapData",
+  "getHeatMapBaseDetail",
+  "getCurveData",
+  "getPtiHeatMapUrlList",
+  "getPtiHeatMapUrlListByPageGroupId",
+  "getHomeUrlTerminalDetail",
+  "getHeatMapPageMetricsReport",
+  "getHeatMapPageInsightReport",
+  "listBlockMetricsReport",
+  "listElementMetricsReport",
+  "getBaseMetricsBySelectors",
+  "getDetailByClickSelectors",
+  "getDetailByAttentionTime",
+  "listFilter",
+  "getFilterDictDetail",
+  "getLpoConfigs",
+  "getSlpoConfigs",
+  "getHeatMapPageConversionConfig",
+  "getHistoryHeatMapConfigs",
+  "getHeatmapPrivilege",
+  "getAiPackageInfo",
+  "getEventsWithProperties",
+  "dictData",
+  "profilesByPermission",
+  "__typename",
 ]);
-/** 不经代理的 REST 路径（前缀）：凭证由 Kumi 管（续期）、GraphQL 走专门的入口、Open API / OAuth / MCP 是别的鉴权方式 */
-// i18n-ignore：结构 · 接口路径（不是自然语言）；没命中就不算禁止的路径，照常按读 / 写规则转发
-const DENIED_REST = [/^\/renewauthtoken\b/i, /^\/graphql\b/i, /^\/logout\b/i, /^\/open-api\//i, /^\/oauth/i, /^\/\.well-known\//i, /^\/mcp\b/i, /^\/api\/custom-app\//i];
-/** 用 POST 但只读的 REST 路径（其余 POST / PUT / PATCH / DELETE 都按写算） */
-// i18n-ignore：结构 · 接口路径（不是自然语言）；没命中的 POST 按写算（要编辑权限与确认），只会更严
-const READ_POSTS = [/^\/api\/v1\/data-query(\/(catalog|stream|dispatch))?$/i, /^\/insight$/i, /^\/schema-query\/(user-list|sql-query|process)$/i, /^\/api\/page-analysis\/[a-z0-9/-]+\/stream$/i];
+/**
+ * REST 读接口白名单（只收 POST）：backend 的 data-query（ProfileAccessGuard：正文 profile_id 归属 + ptengineV5）、目录、流式、分派；
+ * schema-query 的 user-list（SchemaQueryScopeGuard）；insight（请求里的 scope.sid）；页面分析的流式读（调研 §5 列为读，会消耗 Ptengine AI 额度）。
+ */
+// i18n-ignore：结构 · 接口路径（不是自然语言）；没命中就不在白名单里，一律拒绝
+export const READ_REST: RegExp[] = [/^\/api\/v1\/data-query$/, /^\/api\/v1\/data-query\/(catalog|stream|dispatch)$/, /^\/schema-query\/user-list$/, /^\/insight$/, /^\/api\/page-analysis\/(block-insight|ai-analysis\/single|ai-analysis\/compare)\/stream$/];
 
-// ---------------------------------------------------------------- GraphQL 粗解析（不引入 graphql 包：只认操作类型与根字段）
+// ---------------------------------------------------------------- GraphQL 粗解析（不引入 graphql 包；只收最朴素的写法）
 
 export type GraphqlShape = { operations: ("query" | "mutation" | "subscription")[]; fields: string[]; literalSids: string[] };
 
+const unsupported = (): never => {
+  throw new ApiError(400, msg("这段 GraphQL 的写法经 Kumi 不支持：只能是一个 query 操作，不能用块字符串、变量默认值和片段"), { code: "ptengine_graphql_unsupported" });
+};
+
 /**
- * 读出文档里的操作类型、每个操作的根字段名、查询文本里写死的 sid / profileId 字面量。
- * 跳过字符串、块字符串与注释；根层的片段展开（...）不认（展开里可能藏着不让调用的字段）→ 拒绝。
+ * 读出操作类型、根字段名、查询文本里写死的站点编号。只收：注释、普通字符串（标准转义）、名字、数字、标点；
+ * 块字符串、变量默认值（=）、片段（... / fragment）、没闭合的字符串或括号、多个操作定义 → 400（安全评审 C1 / C2）。
  */
 export function analyzeGraphql(query: string): GraphqlShape {
   const src = String(query ?? "");
+  if (src.includes('"""')) unsupported();
   const tokens: { t: string; v: string }[] = [];
   for (let i = 0; i < src.length; ) {
     const c = src[i];
     if (c === "#") {
-      while (i < src.length && src[i] !== "\n") i++;
+      while (i < src.length && src[i] !== "\n" && src[i] !== "\r") i++;
       continue;
     }
     if (/\s|,/.test(c)) {
       i++;
       continue;
     }
-    if (src.startsWith('"""', i)) {
-      const end = src.indexOf('"""', i + 3);
-      const v = src.slice(i + 3, end < 0 ? src.length : end);
-      tokens.push({ t: "str", v });
-      i = end < 0 ? src.length : end + 3;
-      continue;
-    }
     if (c === '"') {
       let j = i + 1;
       let v = "";
-      while (j < src.length && src[j] !== '"') {
-        if (src[j] === "\\") {
+      let closed = false;
+      while (j < src.length) {
+        const ch = src[j];
+        if (ch === '"') {
+          closed = true;
+          break;
+        }
+        if (ch === "\n" || ch === "\r") break;
+        if (ch === "\\") {
           v += src[j + 1] ?? "";
           j += 2;
           continue;
         }
-        v += src[j++];
+        v += ch;
+        j++;
       }
+      if (!closed) unsupported();
       tokens.push({ t: "str", v });
       i = j + 1;
       continue;
     }
-    if (src.startsWith("...", i)) {
-      tokens.push({ t: "spread", v: "..." });
-      i += 3;
-      continue;
-    }
+    if (src.startsWith("...", i)) unsupported();
     const m = /^[_A-Za-z][_0-9A-Za-z]*/.exec(src.slice(i, i + 200));
     if (m) {
       tokens.push({ t: "name", v: m[0] });
@@ -127,6 +149,7 @@ export function analyzeGraphql(query: string): GraphqlShape {
       i += n[0].length;
       continue;
     }
+    if (c === "=") unsupported();
     tokens.push({ t: "punct", v: c });
     i++;
   }
@@ -135,59 +158,51 @@ export function analyzeGraphql(query: string): GraphqlShape {
   const literalSids: string[] = [];
   let depth = 0;
   let paren = 0;
-  let def: "op" | "fragment" | null = null;
+  let bracket = 0;
+  let inOp = false;
   for (let k = 0; k < tokens.length; k++) {
     const tok = tokens[k];
-    // 字面量参数：sid: "…" / profileId: "…"
-    if (tok.t === "name" && SID_KEYS.has(tok.v.toLowerCase()) && tokens[k + 1]?.v === ":" && tokens[k + 2]?.t === "str") literalSids.push(tokens[k + 2].v);
-    if (tok.t === "name" && SID_KEYS.has(tok.v.toLowerCase()) && tokens[k + 1]?.v === ":" && tokens[k + 2]?.v === "[") {
-      for (let j = k + 3; j < tokens.length && tokens[j].v !== "]"; j++) if (tokens[j].t === "str") literalSids.push(tokens[j].v);
-    }
-    // 变量的默认值：($sid: String = "…")——不传变量时 Ptengine 用默认值，同样要核对
-    if (tok.v === "$" && tokens[k + 1]?.t === "name" && SID_KEYS.has(tokens[k + 1].v.toLowerCase())) {
-      for (let j = k + 2; j < tokens.length && tokens[j].v !== "$" && tokens[j].v !== ")"; j++)
-        if (tokens[j].v === "=") {
-          for (let m = j + 1; m < tokens.length && tokens[m].v !== "$" && tokens[m].v !== ")"; m++) if (tokens[m].t === "str") literalSids.push(tokens[m].v);
-          break;
-        }
+    // 字面量参数：sid: "…" / profileId: ["…"]
+    if (tok.t === "name" && SID_KEYS.has(tok.v.toLowerCase()) && tokens[k + 1]?.v === ":") {
+      if (tokens[k + 2]?.t === "str" || tokens[k + 2]?.t === "num") literalSids.push(tokens[k + 2].v);
+      if (tokens[k + 2]?.v === "[") for (let j = k + 3; j < tokens.length && tokens[j].v !== "]"; j++) if (tokens[j].t === "str" || tokens[j].t === "num") literalSids.push(tokens[j].v);
     }
     if (depth === 0 && paren === 0) {
       if (tok.t === "name" && (tok.v === "query" || tok.v === "mutation" || tok.v === "subscription")) {
+        if (inOp) unsupported();
         operations.push(tok.v);
-        def = "op";
+        inOp = true;
         continue;
       }
-      if (tok.t === "name" && tok.v === "fragment") {
-        def = "fragment";
-        continue;
-      }
-      if (tok.v === "{" && def === null) {
+      if (tok.t === "name" && tok.v === "fragment") unsupported();
+      if (tok.v === "{" && !inOp) {
         operations.push("query");
-        def = "op";
+        inOp = true;
       }
     }
     if (tok.v === "(") paren++;
-    else if (tok.v === ")") paren = Math.max(0, paren - 1);
+    else if (tok.v === ")") {
+      paren--;
+      if (paren < 0) unsupported();
+    } else if (tok.v === "[") bracket++;
+    else if (tok.v === "]") bracket--;
     else if (tok.v === "{" && paren === 0) depth++;
     else if (tok.v === "}" && paren === 0) {
-      depth = Math.max(0, depth - 1);
-      if (depth === 0) def = null;
-    } else if (depth === 1 && paren === 0 && def === "op") {
-      if (tok.t === "spread") throw new ApiError(400, msg("GraphQL 根层不能用片段展开，请直接写字段"), { code: "ptengine_graphql_unsupported" });
-      if (tok.t === "name" && tokens[k - 1]?.v !== "@" && tokens[k - 1]?.v !== ":") {
-        // 别名：alias: field —— 取冒号后面的真名
-        if (tokens[k + 1]?.v === ":" && tokens[k + 2]?.t === "name") {
-          fields.push(tokens[k + 2].v);
-          k += 2;
-        } else fields.push(tok.v);
-      }
+      depth--;
+      if (depth < 0) unsupported();
+    } else if (depth === 1 && paren === 0 && tok.t === "name" && tokens[k - 1]?.v !== "@" && tokens[k - 1]?.v !== ":") {
+      // 别名：alias: field —— 取冒号后面的真名
+      if (tokens[k + 1]?.v === ":" && tokens[k + 2]?.t === "name") {
+        fields.push(tokens[k + 2].v);
+        k += 2;
+      } else fields.push(tok.v);
     }
   }
-  if (!operations.length) throw new ApiError(400, msg("看不懂这段 GraphQL"), { code: "ptengine_graphql_unsupported" });
+  if (!operations.length || operations.length > 1 || depth !== 0 || paren !== 0 || bracket !== 0) unsupported();
   return { operations, fields, literalSids };
 }
 
-/** JSON 正文 / 变量里所有 sid 类的值 */
+/** JSON 正文 / 变量里所有站点编号类的值 */
 export function sidValues(v: unknown, out: string[] = [], depth = 0): string[] {
   if (depth > 40 || out.length > 1000) return out;
   if (Array.isArray(v)) for (const x of v) sidValues(x, out, depth + 1);
@@ -203,11 +218,25 @@ export function sidValues(v: unknown, out: string[] = [], depth = 0): string[] {
   return out;
 }
 
+/**
+ * 查询串里的站点编号，按 Ptengine（Nest / express 的 qs）同样的理解：`sid=`、`sid[]=`、`sid[0]=`、`a[sid]=`、`a[b][profileId]=`、`a.sid=`——
+ * 键里任何一段是站点编号类的名字，这个值就要核对（比 qs 更严：点号写法也查）。
+ */
+export function querySids(search: string): string[] {
+  const out: string[] = [];
+  for (const [k, v] of new URLSearchParams(search)) {
+    const parts = k.split(/[[\].]+/).filter(Boolean);
+    if (parts.some((x) => SID_KEYS.has(x.toLowerCase()))) out.push(v);
+  }
+  return out;
+}
+
 const sidMismatch = (values: string[], sid: string) => values.find((x) => x.trim() !== sid);
 
 function rejectSid(p: LoadedProfile): never {
   fail(403, "这次请求里带了不属于档案「{name}」的站点编号：经 Kumi 只能查这个档案自己的数据", { name: p.asset.name }, { code: "ptengine_sid_mismatch" });
 }
+const denied = (what: string): never => fail(403, "「{path}」不在 Kumi 开放的 Ptengine 读接口里", { path: what.slice(0, 120) }, { code: "ptengine_denied" });
 
 export type ForwardRequest = {
   kind: "graphql" | "rest";
@@ -219,67 +248,44 @@ export type ForwardRequest = {
   body: Buffer | null;
 };
 
-export type Classified = { write: boolean; label: string };
-
-/** 校验并分类：不让调用的拒绝；sid 不对拒绝；返回读 / 写与审计里写的标签 */
-export function classifyRequest(p: LoadedProfile, r: ForwardRequest): Classified {
+/** 校验：不在白名单里的拒绝、站点编号不对的拒绝；返回日志 / 审计用的标签 */
+export function classifyRequest(p: LoadedProfile, r: ForwardRequest): { label: string } {
   const sid = p.row.sid;
   const ct = String(r.headers["content-type"] ?? "").toLowerCase();
-  // 头里的 sid（会被丢掉，但带错了说明调用方以为在查别的档案）
-  for (const h of ["sid", "profile-id", "profileid"]) {
+  // 头里的站点编号（会被丢掉，但带错了说明调用方以为在查别的档案）
+  for (const h of ["sid", "profile-id", "profileid", "siteid"]) {
     const v = r.headers[h];
     if (typeof v === "string" && v.trim() && v.trim() !== sid) rejectSid(p);
   }
-  if (r.kind === "graphql") {
-    if (r.method !== "POST") fail(405, "GraphQL 只接受 POST");
-    if (!ct.includes("application/json")) fail(415, "GraphQL 请求要用 JSON 正文");
-    let body: { query?: unknown; variables?: unknown; operationName?: unknown };
-    try {
-      body = JSON.parse((r.body ?? Buffer.alloc(0)).toString("utf8"));
-    } catch {
-      fail(400, "请求正文不是合法的 JSON");
-    }
-    if (Array.isArray(body!) || !body! || typeof body!.query !== "string") fail(400, "GraphQL 请求要带 query（不支持批量）");
-    const shape = analyzeGraphql(body!.query as string);
-    if (shape.operations.includes("subscription")) fail(400, "不支持 GraphQL 订阅");
-    const denied = shape.fields.find((f) => DENIED_FIELDS.has(f));
-    if (denied) fail(403, "「{field}」不能经 Kumi 调用", { field: denied }, { code: "ptengine_denied" });
-    if (sidMismatch([...shape.literalSids, ...sidValues(body!.variables)], sid) !== undefined) rejectSid(p);
-    const write = shape.operations.includes("mutation");
-    return { write, label: `graphql ${write ? "mutation" : "query"} ${[...new Set(shape.fields)].slice(0, 8).join(",")}` };
+  if (r.method !== "POST") denied(`${r.method} ${r.kind === "rest" ? r.path : "/graphql"}`);
+  if (!ct.includes("application/json")) fail(415, "经 Kumi 转发的请求正文只支持 JSON", undefined, { code: "ptengine_body_unsupported" });
+  let body: unknown;
+  try {
+    body = JSON.parse((r.body ?? Buffer.from("{}")).toString("utf8"));
+  } catch {
+    fail(400, "请求正文不是合法的 JSON");
   }
-  // REST
+  if (r.kind === "graphql") {
+    const b = body as { query?: unknown; variables?: unknown };
+    if (Array.isArray(body) || !b || typeof b.query !== "string") fail(400, "GraphQL 请求要带 query（不支持批量）");
+    const shape = analyzeGraphql(b.query as string);
+    if (shape.operations[0] !== "query") denied(shape.operations[0]);
+    const bad = shape.fields.find((f) => !READ_GRAPHQL_FIELDS.has(f));
+    if (bad || !shape.fields.length) denied(bad ?? "graphql");
+    if (sidMismatch([...shape.literalSids, ...sidValues(b.variables)], sid) !== undefined) rejectSid(p);
+    return { label: `graphql query ${[...new Set(shape.fields)].slice(0, 8).join(",")}` };
+  }
   let url: URL;
   try {
     url = new URL(r.path, "http://ptengine.invalid");
   } catch {
     fail(400, "接口路径不对");
   }
-  const path = url!.pathname.replace(/\/{2,}/g, "/");
-  if (path.split("/").some((seg) => seg === ".." || seg === ".")) fail(400, "接口路径不对");
-  if (DENIED_REST.some((re) => re.test(path))) fail(403, "「{path}」不能经 Kumi 调用", { path }, { code: "ptengine_denied" });
-  const qs: string[] = [];
-  for (const [k, v] of url!.searchParams) if (SID_KEYS.has(k.toLowerCase())) qs.push(v);
-  if (sidMismatch(qs, sid) !== undefined) rejectSid(p);
-  if (r.body?.length) {
-    if (ct.includes("application/json")) {
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(r.body.toString("utf8"));
-      } catch {
-        fail(400, "请求正文不是合法的 JSON");
-      }
-      if (sidMismatch(sidValues(parsed), sid) !== undefined) rejectSid(p);
-    } else if (ct.includes("application/x-www-form-urlencoded")) {
-      const form = new URLSearchParams(r.body.toString("utf8"));
-      const vals: string[] = [];
-      for (const [k, v] of form) if (SID_KEYS.has(k.toLowerCase())) vals.push(v);
-      if (sidMismatch(vals, sid) !== undefined) rejectSid(p);
-    } else fail(415, "经 Kumi 转发的请求正文只支持 JSON 或表单编码", undefined, { code: "ptengine_body_unsupported" });
-  }
-  const m = r.method.toUpperCase();
-  const write = !(m === "GET" || m === "HEAD" || (m === "POST" && READ_POSTS.some((re) => re.test(path))));
-  return { write, label: `${m} ${path}`.slice(0, 200) };
+  const path = url!.pathname;
+  if (!READ_REST.some((re) => re.test(path))) denied(`POST ${path}`);
+  // 白名单路径本身不带站点编号；查询串与正文里的都核对
+  if (sidMismatch([...querySids(url!.search), ...sidValues(body)], sid) !== undefined) rejectSid(p);
+  return { label: `POST ${path}`.slice(0, 200) };
 }
 
 /** 要转发的请求头：白名单 + 服务端补的身份 */
@@ -291,7 +297,7 @@ function outgoingHeaders(p: LoadedProfile, token: string, r: ForwardRequest): Re
     if (/[\r\n]/.test(v)) continue;
     out[key] = v.slice(0, 500);
   }
-  if (r.kind === "graphql") out["content-type"] = "application/json";
+  out["content-type"] = "application/json";
   out.authorization = `Bearer ${token}`;
   out.uid = p.row.accountId;
   out.sid = p.row.sid;
@@ -312,22 +318,75 @@ async function limit(ctx: Context, id: string): Promise<void> {
   }
 }
 
-export type Forwarded = { status: number; headers: Headers; body: ReadableStream<Uint8Array> | null; json?: unknown; text?: string };
-
-/** 凭证失效的判断：401 / PTX_UNAUTHORIZED / UNAUTHENTICATED；PTX_FORBIDDEN 只在令牌已过期时算（别的 PTX_FORBIDDEN 是权限问题） */
-function credentialRejected(p: LoadedProfile, status: number, code: string): boolean {
-  if (isAuthFailure(status, code)) return true;
-  return code === "PTX_FORBIDDEN" && Number(p.row.tokenExpiresAt) <= Date.now();
+/** 占一个在途名额（跨节点共享）；返回归还函数 */
+async function acquireSlot(ctx: Context): Promise<() => Promise<void>> {
+  const key = `ptengine-inflight:${ctx.workspaceId}`;
+  const r = await rateLimit(key, WORKSPACE_INFLIGHT(), INFLIGHT_WINDOW_MS);
+  if (!r.ok) {
+    await giveBack(key);
+    throw new ApiError(429, msg("这个工作空间同时在查 Ptengine 的请求太多了，稍等几秒再试"), { retryAfter: 2, code: "ptengine_busy" });
+  }
+  let done = false;
+  return async () => {
+    if (done) return;
+    done = true;
+    await giveBack(key).catch(() => undefined);
+  };
 }
+
+export type Forwarded = { status: number; headers: Headers; body: ReadableStream<Uint8Array> | null; json?: unknown; text?: string };
 
 const reconnectError = (p: LoadedProfile) =>
   new ApiError(409, msg("Ptengine 档案「{name}」的连接已失效：请档案的管理者在档案详情里点「重新连接」，重新登录一次 Ptengine"), { params: { name: p.asset.name }, code: "ptengine_reconnect", details: { profileId: p.asset.id } });
 
 /**
- * 转发一次（HTTP 代理与服务端取数共用）：校验与分类在调用方做完（classifyRequest）。
- * JSON 响应读完（≤ 50MB）再判断错误码；SSE 与其他类型原样交回流。
+ * 凭证到底失没失效：正文错误码 PTX_UNAUTHORIZED / UNAUTHENTICATED 直接算；只回 401 或 PTX_FORBIDDEN、没有明确错误码时，
+ * 用这份凭证探一次 profilesByPermission（只要令牌有效就能列），探也被拒才算（不把某个接口自己的 401 / 权限问题当成整份凭证失效）。
  */
-export async function forward(p: LoadedProfile, r: ForwardRequest, o: { signal?: AbortSignal; readJson?: boolean } = {}): Promise<Forwarded> {
+async function credentialRejected(p: LoadedProfile, token: string, status: number, code: string): Promise<boolean> {
+  if (isAuthFailure(code)) return true;
+  if (status !== 401 && code !== "PTX_FORBIDDEN") return false;
+  try {
+    await ptengineProfiles(token, p.row.accountId);
+    return false;
+  } catch (e) {
+    return e instanceof PtengineError && (e.status === 401 || e.status === 403 || isAuthFailure(e.code) || e.code === "PTX_FORBIDDEN");
+  }
+}
+
+/** 先读最多 max 字节：读完了给整段，没读完给「已读的 + 剩下的」拼成的流 */
+async function readHead(res: Response, max: number): Promise<{ whole: Buffer } | { stream: ReadableStream<Uint8Array> }> {
+  if (!res.body) return { whole: Buffer.alloc(0) };
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return { whole: Buffer.concat(chunks) };
+    chunks.push(value);
+    size += value.length;
+    if (size > max) break;
+  }
+  const head = [...chunks];
+  return {
+    stream: new ReadableStream<Uint8Array>({
+      pull(controller) {
+        const next = head.shift();
+        if (next) return void controller.enqueue(next);
+        return reader.read().then(({ done, value }) => (done ? controller.close() : controller.enqueue(value)));
+      },
+      cancel(reason) {
+        return reader.cancel(reason);
+      },
+    }),
+  };
+}
+
+/**
+ * 转发一次（HTTP 代理与服务端取数共用）：校验在调用方做完（classifyRequest）。
+ * JSON 响应缓冲前 jsonMax 字节判断错误码（更大的交回流）；SSE 与其他类型原样交回流。
+ */
+export async function forward(p: LoadedProfile, r: ForwardRequest, o: { signal?: AbortSignal; jsonMax?: number } = {}): Promise<Forwarded> {
   const token = profileToken(p);
   const target = r.kind === "graphql" ? "/graphql" : r.path.startsWith("/") ? r.path : `/${r.path}`;
   let res: Response;
@@ -351,49 +410,28 @@ export async function forward(p: LoadedProfile, r: ForwardRequest, o: { signal?:
   const ct = (res.headers.get("content-type") ?? "").toLowerCase();
   const isJson = ct.includes("json") || (!ct && res.status >= 400);
   if (!isJson || ct.includes("event-stream")) {
-    if (res.status === 401) {
+    if (res.status === 401 && (await credentialRejected(p, token, 401, ""))) {
       await res.body?.cancel().catch(() => {});
       await onCredentialRejected(p.row.workspaceId, p.row);
       throw reconnectError(p);
     }
     return { status: res.status, headers: res.headers, body: res.body };
   }
-  const buf = await readCapped(res, PROXY_MAX_RESPONSE);
-  const text = buf.toString("utf8");
+  const head = await readHead(res, o.jsonMax ?? JSON_BUFFER_MAX);
+  // 超过缓冲上限的大响应（热图点阵之类）：不是错误信封，照样边收边转
+  if ("stream" in head) return { status: res.status, headers: res.headers, body: head.stream };
+  const text = head.whole.toString("utf8");
   let json: unknown = undefined;
   try {
     json = text ? JSON.parse(text) : null;
   } catch {
     json = undefined;
   }
-  const code = errorCodeOf(json);
-  if (credentialRejected(p, res.status, code)) {
+  if (await credentialRejected(p, token, res.status, errorCodeOf(json))) {
     await onCredentialRejected(p.row.workspaceId, p.row);
     throw reconnectError(p);
   }
   return { status: res.status, headers: res.headers, body: null, json, text };
-}
-
-async function readCapped(res: Response, max: number): Promise<Buffer> {
-  if (!res.body) return Buffer.alloc(0);
-  const reader = res.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.length;
-      if (size > max) {
-        await reader.cancel().catch(() => {});
-        throw new ApiError(502, msg("Ptengine 返回的内容超过 50MB，请缩小查询范围"), { code: "ptengine_too_large" });
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  return Buffer.concat(chunks);
 }
 
 /** 读请求正文（≤ 50MB） */
@@ -412,67 +450,60 @@ async function readBody(req: IncomingMessage): Promise<Buffer | null> {
 }
 
 /**
- * HTTP 入口：/api/ptengine/:id/graphql 与 /api/ptengine/:id/rest/<path>。
- * 返回 true 表示已经写完响应。
+ * HTTP 入口：/api/ptengine/:id/graphql 与 /api/ptengine/:id/rest/<path>。返回 true 表示已经写完响应。
+ * 顺序：身份与档案权限 → 限流与在途名额（读正文之前，挡住大正文刷量）→ 读正文 → 白名单与站点编号校验 → 转发。
  */
 export async function handleProxy(req: IncomingMessage, res: ServerResponse, ctx: Context, id: string, kind: "graphql" | "rest", restPath: string, search: string): Promise<boolean> {
   if (ctx.apiKeyId) fail(403, "Ptengine 代理需要登录使用，不接受 API Key");
   const method = (req.method || "GET").toUpperCase();
   const p = await loadProfile(ctx, id, "view");
-  const fr: ForwardRequest = { kind, method, path: kind === "rest" ? `/${restPath.replace(/^\/+/, "")}${search}` : "/graphql", headers: req.headers as Record<string, string | string[] | undefined>, body: method === "GET" || method === "HEAD" ? null : await readBody(req) };
-  const cls = classifyRequest(p, fr);
-  if (cls.write) {
-    if (p.asset.permission !== "edit" && p.asset.permission !== "manage") fail(403, "你对档案「{name}」只有查看权限，不能经它改 Ptengine 里的东西", { name: p.asset.name }, { code: "ptengine_write_forbidden" });
-    if (String(req.headers["x-kumi-confirm"] ?? "").toLowerCase() !== "write")
-      fail(428, "这是会改动 Ptengine 数据的请求，需要先确认（请求头 X-Kumi-Confirm: write）", undefined, { code: "ptengine_write_confirm" });
-  }
   await limit(ctx, id);
-  const ac = new AbortController();
-  res.on("close", () => {
-    if (!res.writableFinished) ac.abort();
-  });
-  let out: Forwarded;
+  const release = await acquireSlot(ctx);
+  res.on("close", () => void release());
   try {
-    out = await forward(p, fr, { signal: ac.signal });
+    const fr: ForwardRequest = { kind, method, path: kind === "rest" ? `/${restPath.replace(/^\/+/, "")}${search}` : "/graphql", headers: req.headers as Record<string, string | string[] | undefined>, body: method === "GET" || method === "HEAD" ? null : await readBody(req) };
+    classifyRequest(p, fr);
+    const ac = new AbortController();
+    res.on("close", () => {
+      if (!res.writableFinished) ac.abort();
+    });
+    const out = await forward(p, fr, { signal: ac.signal });
+    const headers: Record<string, string> = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
+    for (const h of RETURN_HEADERS) {
+      const v = out.headers.get(h);
+      if (v) headers[h] = v;
+    }
+    const type = (headers["content-type"] ?? "").toLowerCase();
+    const code = out.json !== undefined ? errorCodeOf(out.json) : "";
+    if (code.startsWith("PTX_PROFILE_2FA_")) headers["X-Kumi-Ptengine-Notice"] = "profile_2fa";
+    if (out.body) {
+      const sse = type.includes("event-stream");
+      // 既不是 JSON 也不是 SSE（文件、HTML……）：不让浏览器在 Kumi 的源下渲染它
+      if (!sse && !type.includes("json")) {
+        headers["Content-Security-Policy"] = "sandbox";
+        headers["Content-Disposition"] = "attachment";
+      }
+      if (sse) headers["X-Accel-Buffering"] = "no";
+      res.writeHead(out.status, headers);
+      res.flushHeaders?.();
+      const stream = Readable.fromWeb(out.body as never);
+      stream.on("error", () => res.destroy());
+      stream.on("end", () => void release());
+      stream.pipe(res);
+      return true;
+    }
+    res.writeHead(out.status, headers);
+    res.end(out.text ?? "");
+    await release();
+    return true;
   } catch (e) {
-    if (cls.write) await audit(ctx, "ptengine.proxy.write", id, { name: p.asset.name, sid: p.row.sid, request: cls.label, ok: false, error: e instanceof ApiError ? e.code ?? e.status : "error" });
+    await release();
     throw e;
   }
-  if (cls.write) await audit(ctx, "ptengine.proxy.write", id, { name: p.asset.name, sid: p.row.sid, request: cls.label, status: out.status });
-  const headers: Record<string, string> = { "Cache-Control": "no-store" };
-  for (const h of RETURN_HEADERS) {
-    const v = out.headers.get(h);
-    if (v) headers[h] = v;
-  }
-  const code = out.json !== undefined ? errorCodeOf(out.json) : "";
-  if (code.startsWith("PTX_PROFILE_2FA_")) headers["X-Kumi-Ptengine-Notice"] = "profile_2fa";
-  if (out.body) {
-    // 原样边收边转：SSE 立刻刷出去（不缓冲、不压缩）
-    if ((headers["content-type"] ?? "").includes("event-stream")) headers["X-Accel-Buffering"] = "no";
-    res.writeHead(out.status, headers);
-    res.flushHeaders?.();
-    const stream = Readable.fromWeb(out.body as never);
-    let sent = 0;
-    const sse = (headers["content-type"] ?? "").includes("event-stream");
-    stream.on("data", (c: Buffer) => {
-      sent += c.length;
-      if (!sse && sent > PROXY_MAX_RESPONSE) {
-        log.warn("[ptengine] 代理响应超过 50MB，截断", { profileId: id });
-        stream.destroy();
-        res.destroy();
-      }
-    });
-    stream.on("error", () => res.destroy());
-    stream.pipe(res);
-    return true;
-  }
-  res.writeHead(out.status, headers);
-  res.end(out.text ?? "");
-  return true;
 }
 
 /**
- * 服务端自己调（本体取数、Agent 的只读工具）：同一套校验，只许读；返回解析好的 JSON。
+ * 服务端自己调（本体取数、Agent 的只读工具）：同一套白名单与校验；返回解析好的 JSON（超过 16MB 拒绝）。
  * system 上下文（定时任务）按系统身份放行，普通调用按调用者对档案的查看权限。
  */
 export async function callProfileJson(ctx: Context, p: LoadedProfile, r: { kind: "graphql" | "rest"; method: string; path: string; body?: unknown }, o: { signal?: AbortSignal } = {}): Promise<{ status: number; json: unknown }> {
@@ -481,15 +512,20 @@ export async function callProfileJson(ctx: Context, p: LoadedProfile, r: { kind:
     method: r.method.toUpperCase(),
     path: r.path,
     headers: { "content-type": "application/json", accept: "application/json" },
-    body: r.body === undefined ? null : Buffer.from(JSON.stringify(r.body)),
+    body: Buffer.from(JSON.stringify(r.body ?? {})),
   };
-  const cls = classifyRequest(p, fr);
-  if (cls.write) fail(403, "这里只能读 Ptengine 的数据，改动要在界面里确认后做", undefined, { code: "ptengine_read_only" });
+  classifyRequest(p, fr);
   await limit(ctx, p.asset.id);
-  const out = await forward(p, fr, o);
-  if (out.body) {
-    await out.body.cancel().catch(() => {});
-    return { status: out.status, json: null };
+  const release = await acquireSlot(ctx);
+  try {
+    const out = await forward(p, fr, { ...o, jsonMax: INTERNAL_MAX });
+    if (out.body) {
+      await out.body.cancel().catch(() => {});
+      if ((out.headers.get("content-type") ?? "").includes("json")) throw new ApiError(502, msg("Ptengine 返回的内容太大"), { code: "ptengine_too_large" });
+      return { status: out.status, json: null };
+    }
+    return { status: out.status, json: out.json ?? null };
+  } finally {
+    await release();
   }
-  return { status: out.status, json: out.json ?? null };
 }

@@ -166,7 +166,7 @@ export function ProfileView({ assetId, onChanged }: { assetId: string; onChanged
 
       <PtengineLoginDialog
         open={reconnecting}
-        mode={{ kind: "reconnect", profileId: d.id, name: d.name, sid: d.sid }}
+        mode={{ kind: "reconnect", profileId: d.id, name: d.name, sid: d.sid, email: d.account.email }}
         onClose={() => setReconnecting(false)}
         onDone={() => {
           load();

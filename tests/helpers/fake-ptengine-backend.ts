@@ -127,7 +127,21 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
       return json(res, 201, { token: sign(auth.aid, now, now + 7 * 86400) });
     }
     if (!auth) return err(res, 403, "PTX_FORBIDDEN", "This resource forbidden your access");
+    if (url.pathname === "/api/v1/data-query/stream" && req.method === "POST") {
+      res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+      for (let i = 1; i <= 3; i++) {
+        res.write(`data: {"n":${i}}\n\n`);
+        await new Promise((r) => setTimeout(r, 300));
+      }
+      res.end("data: [DONE]\n\n");
+      return;
+    }
     if (url.pathname === "/api/v1/data-query" && req.method === "POST") {
+      // 脚本化的几种回答（按 scenario）：只回 401 不带错误码、档案级二次验证、非 JSON 文件、超过缓冲上限的大 JSON
+      if (body?.scenario === "bare401") return void res.writeHead(401, { "content-type": "application/json" }).end("{}");
+      if (body?.scenario === "tfa") return err(res, 403, "PTX_PROFILE_2FA_VERIFY_REQUIRED", "Profile requires 2FA verification");
+      if (body?.scenario === "csv") return void res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=3600" }).end("<script>alert(1)</script>");
+      if (body?.scenario === "big") return json(res, 201, { status: "success", results: [{ rows: [["x".repeat(5 * 1024 * 1024)]] }] }, { "cache-control": "public, max-age=3600" });
       const a = state.accounts.find((x) => x.aid === auth.aid);
       if (!a?.profiles.includes(String(body?.profile_id))) return err(res, 403, "PROFILE_NOT_AUTHORIZED", `No permission to query profile "${body?.profile_id}"`);
       if (body?.scenario !== "traffic_insight") return json(res, 201, { status: "error", error: { code: "UNKNOWN_QUERY_TYPE", message: `unknown ${body?.scenario}` }, results: [] });

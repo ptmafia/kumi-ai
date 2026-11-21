@@ -14,7 +14,7 @@ import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { ptengineImport, ptengineLogin, ptengineReconnect, ptengineVerify, type ImportableProfile, type PtengineImportResult, type PtengineLoginStep } from "./api";
 
-type Mode = { kind: "import"; parentId: string | null } | { kind: "reconnect"; profileId: string; name: string; sid: string };
+type Mode = { kind: "import"; parentId: string | null } | { kind: "reconnect"; profileId: string; name: string; sid: string; email: string };
 type Step = { s: "login" } | { s: "verify"; ticket: string; email: string } | { s: "pick"; ticket: string; email: string; profiles: ImportableProfile[] } | { s: "done"; result: PtengineImportResult; names: Map<string, string> };
 
 /** 档案多于这么多个时给搜索框 */
@@ -58,6 +58,8 @@ export function PtengineLoginDialog({ open, mode, onClose, onDone }: { open: boo
   useEffect(() => {
     if (!open) return;
     setStep({ s: "login" });
+    // 重新连接只能用导入时的同一个账号：邮箱预先填好
+    if (mode.kind === "reconnect") setEmail(mode.email);
     setPassword("");
     setCode("");
     setPicked(new Set());
@@ -163,7 +165,7 @@ export function PtengineLoginDialog({ open, mode, onClose, onDone }: { open: boo
   const title = mode.kind === "reconnect" ? t("重新连接 Ptengine 档案") : step.s === "done" ? t("导入完成") : step.s === "pick" ? t("选择要导入的档案") : t("导入 Ptengine 档案");
   const description =
     mode.kind === "reconnect"
-      ? t("用能访问「{name}」（{sid}）的 Ptengine 账号登录一次，就换上新的连接凭证；本体、Agent 立即恢复取数。", { name: mode.name, sid: mode.sid })
+      ? t("用导入「{name}」（{sid}）时的 Ptengine 账号 {email} 登录一次，就换上新的连接凭证；本体、Agent 立即恢复取数。", { name: mode.name, sid: mode.sid, email: mode.email })
       : step.s === "pick"
         ? t("登录的账号：{email}。导入后档案出现在资产库，工作空间成员按档案的分享范围使用它的数据；密码不保存，Kumi 只保存档案的连接凭证并自动续期。", { email: step.email })
         : step.s === "done"
@@ -188,12 +190,12 @@ export function PtengineLoginDialog({ open, mode, onClose, onDone }: { open: boo
             >
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="pt-email">{t("Ptengine 邮箱")}</Label>
-                <Input id="pt-email" ref={emailRef} type="email" autoComplete="username" autoFocus value={email} disabled={!!busy} onChange={(e) => setEmail(e.target.value)} data-pt-email />
+                <Input id="pt-email" ref={emailRef} type="email" autoComplete="username" autoFocus={mode.kind !== "reconnect"} value={email} disabled={!!busy} onChange={(e) => setEmail(e.target.value)} data-pt-email />
               </div>
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="pt-password">{t("密码")}</Label>
                 <div className="relative">
-                  <Input id="pt-password" ref={passwordRef} type={reveal ? "text" : "password"} autoComplete="current-password" value={password} disabled={!!busy} className="pr-9" onChange={(e) => setPassword(e.target.value)} data-pt-password />
+                  <Input id="pt-password" ref={passwordRef} autoFocus={mode.kind === "reconnect"} type={reveal ? "text" : "password"} autoComplete="current-password" value={password} disabled={!!busy} className="pr-9" onChange={(e) => setPassword(e.target.value)} data-pt-password />
                   <Button type="button" variant="ghost" size="icon-sm" className="absolute top-1/2 right-1 -translate-y-1/2" aria-label={reveal ? t("隐藏密码") : t("显示密码")} aria-pressed={reveal} onClick={() => setReveal(!reveal)}>
                     {reveal ? <EyeOff /> : <Eye />}
                   </Button>

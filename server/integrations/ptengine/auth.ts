@@ -8,7 +8,7 @@
 // - onlyPti（Ptengine 旧版账号）直接说明用不了，不发票据；
 // - 导入：每个档案建一个资产（ptengine_profile），凭证加密存进 ptengine_profiles；同一工作空间同一 sid 只导入一次（唯一索引兜底并发）；
 //   之后初始化：排续期任务；公共本体还没选 Ptengine 站点时选上这个档案（本体的 Ptengine 数据源就此接通，经代理取数）。
-// - 重新连接：同一个账号（或任何还能看到这个档案的账号）登录一次即恢复，换上新凭证（tokenVer 条件更新）。
+// - 重新连接：导入时的同一个 Ptengine 账号登录一次即恢复，换上新凭证（tokenVer 条件更新）；换账号 409。
 import { createHash } from "node:crypto";
 import { IsNull } from "typeorm";
 import { repo, isUniqueViolation } from "../../db/data-source.ts";
@@ -270,11 +270,14 @@ async function connectOntologySource(ctx: Context, sid: string, info: PtenginePr
   }
 }
 
-/** 重新连接：档案的管理者重新登录一次 Ptengine（同一个账号，或另一个还能看到这个档案的账号） */
+/** 重新连接：档案的管理者用导入时的同一个 Ptengine 账号重新登录一次（这个账号还要能看到这个档案） */
 export async function reconnectProfile(ctx: Context, id: string, input: { ticket: string }): Promise<{ ok: true }> {
   requireImporter(ctx);
   const t = openTicket(ctx, input.ticket, { verified: true });
   const p = await loadProfile(ctx, id, "manage");
+  // 只能用同一个 Ptengine 账号重新连接（安全评审 I4）：换账号等于换了数据的授权人，要删掉档案重新导入
+  if (t.accountId !== p.row.accountId)
+    fail(409, "这个档案是用 Ptengine 账号 {email} 连接的：请用 {email} 登录来重新连接", { email: p.row.accountEmail }, { code: "ptengine_account_mismatch" });
   let list: PtengineProfileInfo[];
   try {
     list = await ptengineProfiles(t.token, t.accountId);
@@ -282,7 +285,7 @@ export async function reconnectProfile(ctx: Context, id: string, input: { ticket
     loginError(e);
   }
   const info = list!.find((x) => x.sid === p.row.sid);
-  if (!info) fail(409, "这个 Ptengine 账号（{email}）看不到档案「{name}」（{sid}）：请用能访问这个档案的账号登录", { email: t.email, name: p.asset.name, sid: p.row.sid }, { code: "ptengine_profile_not_visible" });
+  if (!info) fail(409, "这个 Ptengine 账号（{email}）已经看不到档案「{name}」（{sid}）：请先在 Ptengine 里恢复这个账号对档案的访问权限，再重新连接", { email: t.email, name: p.asset.name, sid: p.row.sid }, { code: "ptengine_profile_not_visible" });
   const times = jwtTimes(t.token) ?? { iat: Date.now(), exp: Date.now() + 7 * 86_400_000 };
   const at = now();
   const next = {
@@ -315,7 +318,7 @@ export async function reconnectProfile(ctx: Context, id: string, input: { ticket
   await scheduleRenew(ctx.workspaceId, { id, tokenIssuedAt: times.iat, tokenExpiresAt: times.exp });
   // 「需要重新连接」的提醒处理过了：大家的都标已读
   await repo(Notifications).update({ workspaceId: ctx.workspaceId, kind: "ptengine_reconnect", assetId: id, readAt: IsNull() }, { readAt: at });
-  await audit(ctx, "ptengine.profile.reconnect", id, { name: p.asset.name, sid: p.row.sid, account: t.email, accountChanged: t.accountId !== p.row.accountId });
+  await audit(ctx, "ptengine.profile.reconnect", id, { name: p.asset.name, sid: p.row.sid, account: t.email });
   return { ok: true };
 }
 

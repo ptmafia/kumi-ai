@@ -167,7 +167,7 @@ export async function renewProfile(workspaceId: string, id: string, o: { force?:
   try {
     token = await ptengineRenew(decrypt(row.secret), o.signal);
   } catch (e) {
-    if (e instanceof PtengineError && isAuthFailure(e.status, e.code)) {
+    if (e instanceof PtengineError && isAuthFailure(e.code)) {
       await markReconnect(workspaceId, id, "renew_failed", { tokenVer: row.tokenVer });
       return { result: "reconnect", nextRunAt: null };
     }

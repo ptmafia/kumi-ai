@@ -76,9 +76,12 @@ export class PtengineError extends Error {
   }
 }
 
-/** 这个错误说明凭证失效了（令牌过期、被吊销、账号停用、全局踢出）：档案要重新连接 */
-export function isAuthFailure(status: number, code: string): boolean {
-  return status === 401 || code === "PTX_UNAUTHORIZED" || code === "UNAUTHENTICATED";
+/**
+ * 这个错误码说明凭证失效了（令牌过期、被吊销、账号停用、全局踢出）：档案要重新连接。只认明确的错误码——只有 401、没有错误码的，
+ * 由调用方先用这份凭证探一次再定（server/integrations/ptengine/proxy.ts credentialRejected，安全评审 I1）。
+ */
+export function isAuthFailure(code: string): boolean {
+  return code === "PTX_UNAUTHORIZED" || code === "UNAUTHENTICATED";
 }
 
 /** 响应体里的 Ptengine 错误码（{ code } 或 GraphQL errors[0].extensions.code） */

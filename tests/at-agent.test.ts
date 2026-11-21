@@ -35,7 +35,7 @@ const created = async (kind: string, name: string, data: unknown, secret?: strin
 };
 const publish = async (id: string) => assert.equal((await app.request(`/agents/${id}/publish`, "POST", {})).status, 200);
 const pX = await created("provider", "OpenAI 兼容", { protocol: "openai", baseUrl: model.base, model: "x-model", contextWindow: 16000, maxRetries: 0 }, "k");
-const pY = await created("provider", "Anthropic", { protocol: "anthropic", baseUrl: model.anthropicBase, model: "y-model", contextWindow: 4096, maxRetries: 0 }, "k");
+const pY = await created("provider", "Anthropic", { protocol: "anthropic", baseUrl: model.anthropicBase, model: "y-model", contextWindow: 6144, maxRetries: 0 }, "k");
 const metrics = await created("tool", "示例营销指标", { description: "示例指标", type: "builtin", builtin: "metrics_demo", url: "", method: "POST", schema: { type: "object", properties: {} }, headers: {}, approval: false, enabled: true });
 const slow = await created("tool", "要确认的工具", { description: "要确认的工具", type: "builtin", builtin: "current_time", url: "", method: "POST", schema: { type: "object", properties: {} }, headers: {}, approval: true, enabled: true });
 const agent = async (name: string, data: Record<string, unknown>) => {
@@ -162,11 +162,11 @@ test("会话宿主：X / Y 交替始终是同一个会话 Harness，不重建；
   await ask(sid, { input: "四", agentId: Y.id });
   await ask(sid, { input: "五" });
   assert.equal(kumiHost().get(sid), h, "之后交替也不重建");
-  // X 的运行（16000 窗口）也按 Y（4096 窗口、1000 输出上限）的阈值压缩：参与者里最小的
-  const want = compactionForRun(16000, { window: 4096, maxTokens: 1000 });
+  // X 的运行（16000 窗口）也按 Y（6144 窗口、1000 输出上限）的阈值压缩：参与者里最小的
+  const want = compactionForRun(16000, { window: 6144, maxTokens: 1000 });
   const got = h!.settings.current.compaction!;
   assert.deepEqual({ enabled: got.enabled, reserveTokens: got.reserveTokens, keepRecentTokens: got.keepRecentTokens }, want);
-  assert.equal(16000 - got.reserveTokens!, 4096 - 2048, "阈值 = 最小窗口 − 按它算的预留");
+  assert.equal(16000 - got.reserveTokens!, 6144 - 2048, "阈值 = 最小窗口 − 按它算的预留");
 });
 
 test("compaction：长历史交给小窗口的 Y 时先压缩，Y 的请求里是摘要而不是原文", async () => {

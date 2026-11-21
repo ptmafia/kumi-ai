@@ -571,6 +571,8 @@ async function parseSite(ctx: Context, specId: string, url: string, ui: Locale, 
     site = await fetchSite(url, signal);
   } catch (e) {
     if ((e as { status?: number })?.status) throw e;
+    // 给用户的只是「连不上或超时」，原始原因（DNS、TLS、连接被重置…）记日志，偶发失败才查得到
+    log.warn("[design-spec] 官网取不到", { host: hostOf(url), err: e instanceof Error ? `${e.message}${(e as { cause?: unknown }).cause ? ` (${String((e as { cause?: unknown }).cause)})` : ""}` : String(e) });
     if ((e as { notHtml?: boolean })?.notHtml) fail(400, "这个网址打开的不是网页，换成官网首页的地址再试", undefined, { code: "spec_not_html" });
     const code = (e as { httpStatus?: number })?.httpStatus;
     fail(400, "没能打开这个网址（{reason}），确认能公开访问后再试", { reason: code ? `HTTP ${code}` : translate(ui, msg("连不上或超时")) }, { code: "spec_fetch_failed" });

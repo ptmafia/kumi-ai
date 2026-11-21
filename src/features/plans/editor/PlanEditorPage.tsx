@@ -1,20 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import {
-  ArrowLeft,
-  Check,
-  ChevronRight,
-  CircleAlert,
-  History,
-  Lightbulb,
-  MoreHorizontal,
-  PanelRight,
-  Redo2,
-  Share2,
-  Sparkles,
-  Trash2,
-  Undo2,
-} from "lucide-react";
+import { ArrowLeft, Check, ChevronRight, CircleAlert, History, Lightbulb, MoreHorizontal, PanelRight, Redo2, Share2, Sparkles, Trash2, Undo2 } from "lucide-react";
 import { del, patch } from "@/api";
 import type { Bootstrap } from "../../../../shared/types";
 import { canEdit as canEditRole } from "@/app/permissions";
@@ -24,27 +10,10 @@ import { usePageTitle } from "@/app/pageTitle";
 import { EmptyState } from "@/components/EmptyState";
 import { Drawer } from "@/components/Drawer";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { formatListTime } from "@/lib/format";
@@ -54,27 +23,9 @@ import { AiPanel, type PanelRequest } from "@/features/modules/AiPanel";
 import { ShareDialog } from "@/features/assets/ShareDialog";
 import { publicLinksEnabled } from "@/features/assets/library";
 import { toastTrashed } from "@/features/assets/assetUi";
-import {
-  PLAN_ACTS,
-  type Messaging,
-  type PlanAct,
-} from "../../../../shared/plans/schema.ts";
-import {
-  adoptCandidate,
-  discardCandidate,
-  listRevisions,
-  outdatedOf,
-  saveToOntology,
-  type PlanRevision,
-  type RefineTarget,
-} from "../api";
-import {
-  ACT_LABEL,
-  pointerKeys,
-  reduceCopy,
-  setAt,
-  type CopyAction,
-} from "../model";
+import { PLAN_ACTS, type Messaging, type PlanAct } from "../../../../shared/plans/schema.ts";
+import { adoptCandidate, discardCandidate, listRevisions, outdatedOf, saveToOntology, type PlanRevision, type RefineTarget } from "../api";
+import { ACT_LABEL, pointerKeys, reduceCopy, setAt, type CopyAction } from "../model";
 import { usePlan } from "../usePlan";
 import { usePlanAi, type AiEntry } from "../usePlanAi";
 import { RefineDialog, RewriteDialog, SourceDialog } from "./AiDialogs";
@@ -88,10 +39,8 @@ import { TaskFailure } from "./AiDialogs";
 /** 宽于 WIDE 时 AI 面板占右边一列，否则收进顶栏「AI」开关的抽屉（与落地页编辑器一致） */
 const WIDE = 1180;
 const AI_W = 360;
-const actOfStep = (s: PlanStep | undefined): PlanAct =>
-  s === "outline" ? "outline" : s === "wireframe" ? "wireframe" : "messaging";
-const stepOfAct = (a: PlanAct): PlanStep | undefined =>
-  a === "messaging" ? undefined : a;
+const actOfStep = (s: PlanStep | undefined): PlanAct => (s === "outline" ? "outline" : s === "wireframe" ? "wireframe" : "messaging");
+const stepOfAct = (a: PlanAct): PlanStep | undefined => (a === "messaging" ? undefined : a);
 
 /**
  * 企划编辑器（#/plans/<id>[/outline|wireframe]；设计 §5.3、§5.4，照 Ptengine WizardLayout）：
@@ -99,17 +48,7 @@ const stepOfAct = (a: PlanAct): PlanStep | undefined =>
  *   中间：当前一幕（候选审阅条浮在顶上）；右边：这份企划的搭建会话（AiPanel，Agent 与人同屏）。
  *   离开条件：诉求设计至少 1 个画像才能往后；往后切到已过时的一步时问「保留 / 重新生成」。只读者能看不能改，没有 AI 面板。
  */
-export function PlanEditorPage({
-  id,
-  step,
-  data,
-  refresh,
-}: {
-  id: string;
-  step?: PlanStep;
-  data: Bootstrap;
-  refresh: () => Promise<void>;
-}) {
+export function PlanEditorPage({ id, step, data, refresh }: { id: string; step?: PlanStep; data: Bootstrap; refresh: () => Promise<void> }) {
   const plan = usePlan(id);
   const { record } = plan;
   usePageTitle(record?.name);
@@ -143,17 +82,11 @@ export function PlanEditorPage({
   const ai = usePlanAi(id, (e: AiEntry) => {
     if (e.task.op === "copies" || e.task.op === "classify") {
       void plan.reload().catch(() => {});
-      if (e.task.status === "done" && e.task.result?.op === "copies")
-        toast.success(
-          t("新写了 {n} 条文案，放在候选区", { n: e.task.result.added.length }),
-        );
+      if (e.task.status === "done" && e.task.result?.op === "copies") toast.success(t("新写了 {n} 条文案，放在候选区", { n: e.task.result.added.length }));
     }
   });
 
-  const editable =
-    !!record &&
-    canEditRole(data.workspace.role) &&
-    record.permission !== "view";
+  const editable = !!record && canEditRole(data.workspace.role) && record.permission !== "view";
   const [selected, setSelected] = useState<string | null>(null);
   const [refine, setRefine] = useState<{
     target: RefineTarget;
@@ -176,13 +109,8 @@ export function PlanEditorPage({
   const saveText = useCallback(
     (path: string, value: string) => {
       const keys = pointerKeys(path);
-      if (keys[0] !== "messaging" && keys[0] !== "outline")
-        return Promise.resolve(false);
-      return plan.edit((d) =>
-        keys[0] === "messaging"
-          ? { messaging: setAt(d.messaging, keys.slice(1), value) }
-          : { outline: setAt(d.outline, keys.slice(1), value) },
-      );
+      if (keys[0] !== "messaging" && keys[0] !== "outline") return Promise.resolve(false);
+      return plan.edit((d) => (keys[0] === "messaging" ? { messaging: setAt(d.messaging, keys.slice(1), value) } : { outline: setAt(d.outline, keys.slice(1), value) }));
     },
     [plan],
   );
@@ -197,9 +125,7 @@ export function PlanEditorPage({
         });
         setSource({ target, taskId: e.task.id });
       } catch (err) {
-        toast.error(
-          t("没能开始查证：{error}", { error: (err as Error).message }),
-        );
+        toast.error(t("没能开始查证：{error}", { error: (err as Error).message }));
         setSource(null);
       }
     },
@@ -212,8 +138,7 @@ export function PlanEditorPage({
         editable,
         ai,
         saveText,
-        openRefine: (target, title) =>
-          setRefine({ target, title, taskId: null }),
+        openRefine: (target, title) => setRefine({ target, title, taskId: null }),
         openSource: (target) => {
           setSource({ target, taskId: null });
           void startExplain(target);
@@ -232,9 +157,7 @@ export function PlanEditorPage({
               },
             );
           } catch (e) {
-            toast.error(
-              t("没能存回本体：{error}", { error: (e as Error).message }),
-            );
+            toast.error(t("没能存回本体：{error}", { error: (e as Error).message }));
           }
         },
         selected,
@@ -246,10 +169,7 @@ export function PlanEditorPage({
   // 候选逐项勾选：换了一份候选就默认全勾
   const cand = record?.candidates[act];
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  useEffect(
-    () => setPicked(new Set(cand?.items.map((i) => i.id) ?? [])),
-    [cand?.hash],
-  ); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => setPicked(new Set(cand?.items.map((i) => i.id) ?? [])), [cand?.hash]); // eslint-disable-line react-hooks/exhaustive-deps
   const onPick = (itemId: string, on: boolean) =>
     setPicked((cur) => {
       const next = new Set(cur);
@@ -276,15 +196,8 @@ export function PlanEditorPage({
         );
       } catch (e) {
         const err = e as { code?: string; message?: string };
-        if (err.code === "candidate_stale")
-          toast.warning(
-            t("审阅期间内容在别处被改过，这份提案已作废，请重新生成"),
-          );
-        else if (
-          err.code === "candidate_hash_mismatch" ||
-          err.code === "candidate_missing"
-        )
-          toast.warning(t("提案已经换过了，已载入最新的，请再看一遍"));
+        if (err.code === "candidate_stale") toast.warning(t("审阅期间内容在别处被改过，这份提案已作废，请重新生成"));
+        else if (err.code === "candidate_hash_mismatch" || err.code === "candidate_missing") toast.warning(t("提案已经换过了，已载入最新的，请再看一遍"));
         else toast.error(t("没能采用：{error}", { error: err.message ?? "" }));
         await plan.reload().catch(() => {});
       }
@@ -316,38 +229,27 @@ export function PlanEditorPage({
   const onCopyAction = (a: CopyAction) =>
     void plan.edit((d) => {
       const r = reduceCopy(d.messaging, a);
-      return r === d.messaging
-        ? null
-        : { messaging: { ...d.messaging, ...r } as Messaging };
+      return r === d.messaging ? null : { messaging: { ...d.messaging, ...r } as Messaging };
     });
   const copiesEntry = ai.entries.find((e) => e.task.op === "copies");
   const classifyEntry = ai.entries.find((e) => e.task.op === "classify");
   const copies = {
     adding: copiesEntry?.task.status === "running",
     addFailed: copiesEntry?.task.status === "failed" ? copiesEntry.task : null,
-    classifyFailed:
-      classifyEntry?.task.status === "failed" ? classifyEntry.task : null,
+    classifyFailed: classifyEntry?.task.status === "failed" ? classifyEntry.task : null,
     classifying: classifyEntry?.task.status === "running",
     onAdd: async (direction: string) => {
-      if (copiesEntry?.task.status === "failed")
-        ai.dismiss(copiesEntry.task.id);
+      if (copiesEntry?.task.status === "failed") ai.dismiss(copiesEntry.task.id);
       try {
         await ai.start("copies", direction ? { direction } : {});
       } catch (e) {
-        toast.error(
-          t("没能开始写文案：{error}", { error: (e as Error).message }),
-        );
+        toast.error(t("没能开始写文案：{error}", { error: (e as Error).message }));
         throw e;
       }
     },
     onClassify: () => {
-      if (classifyEntry?.task.status === "failed")
-        ai.dismiss(classifyEntry.task.id);
-      void ai
-        .start("classify", {})
-        .catch((e) =>
-          toast.error(t("没能开始：{error}", { error: (e as Error).message })),
-        );
+      if (classifyEntry?.task.status === "failed") ai.dismiss(classifyEntry.task.id);
+      void ai.start("classify", {}).catch((e) => toast.error(t("没能开始：{error}", { error: (e as Error).message })));
     },
   };
 
@@ -357,11 +259,7 @@ export function PlanEditorPage({
     const forward = PLAN_ACTS.indexOf(to) > PLAN_ACTS.indexOf(act);
     if (forward && to !== "messaging") {
       const o = await outdatedOf(id).catch(() => record.outdated);
-      if (
-        (to === "outline" && o.outline) ||
-        (to === "wireframe" && o.wireframe)
-      )
-        return setOutdatedAsk(to);
+      if ((to === "outline" && o.outline) || (to === "wireframe" && o.wireframe)) return setOutdatedAsk(to);
     }
     go({
       name: "planEdit",
@@ -369,33 +267,17 @@ export function PlanEditorPage({
       ...(stepOfAct(to) ? { step: stepOfAct(to) } : {}),
     });
   };
-  const reachable = (a: PlanAct) =>
-    !record ||
-    a === "messaging" ||
-    (a === "outline"
-      ? record.leave.messaging
-      : record.leave.messaging && record.leave.outline);
-  const blockedWhy = (a: PlanAct) =>
-    a === "outline" ? t("先采用至少 1 个用户画像") : t("构成至少要有 3 块");
+  const reachable = (a: PlanAct) => !record || a === "messaging" || (a === "outline" ? record.leave.messaging : record.leave.messaging && record.leave.outline);
+  const blockedWhy = (a: PlanAct) => (a === "outline" ? t("先采用至少 1 个用户画像") : t("构成至少要有 3 块"));
   const nextAct = PLAN_ACTS[PLAN_ACTS.indexOf(act) + 1];
 
   // ⌘Z 撤回、⌘⇧Z 重做（与表单编辑器一致；输入框、对话框、AI 面板里不拦）
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!editable || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "z")
-        return;
+      if (!editable || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "z") return;
       const el = e.target as HTMLElement | null;
-      if (
-        el &&
-        (el.isContentEditable ||
-          ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName))
-      )
-        return;
-      if (
-        el?.closest("[data-ai-panel], [role='dialog'], [role='alertdialog']") ||
-        document.querySelector("[role='dialog'], [role='alertdialog']")
-      )
-        return;
+      if (el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName))) return;
+      if (el?.closest("[data-ai-panel], [role='dialog'], [role='alertdialog']") || document.querySelector("[role='dialog'], [role='alertdialog']")) return;
       e.preventDefault();
       void (e.shiftKey ? plan.redo() : plan.undo());
     };
@@ -409,21 +291,14 @@ export function PlanEditorPage({
         <EmptyState
           icon={plan.load.notFound ? Lightbulb : CircleAlert}
           title={plan.load.notFound ? t("这份企划打不开了") : t("企划没打开")}
-          description={
-            plan.load.notFound
-              ? t("可能已经移到回收站，或者你没有查看权限。")
-              : plan.load.message
-          }
+          description={plan.load.notFound ? t("可能已经移到回收站，或者你没有查看权限。") : plan.load.message}
           action={
             plan.load.notFound ? (
               <Button variant="secondary" onClick={() => go({ name: "plans" })}>
                 {t("回到企划列表")}
               </Button>
             ) : (
-              <Button
-                variant="secondary"
-                onClick={() => void plan.reload().catch(() => {})}
-              >
+              <Button variant="secondary" onClick={() => void plan.reload().catch(() => {})}>
                 {t("重试")}
               </Button>
             )
@@ -443,15 +318,7 @@ export function PlanEditorPage({
       </div>
     );
 
-  const aiTray = ai.entries.filter(
-    (e) =>
-      e.task.status === "running" ||
-      (e.task.status === "done" &&
-        !e.task.applied &&
-        (e.task.op === "refine" ||
-          e.task.op === "rewrite" ||
-          e.task.op === "explain")),
-  );
+  const aiTray = ai.entries.filter((e) => e.task.status === "running" || (e.task.status === "done" && !e.task.applied && (e.task.op === "refine" || e.task.op === "rewrite" || e.task.op === "explain")));
   const openEntry = (e: AiEntry) => {
     const input = e.input as Record<string, unknown>;
     if (e.task.op === "refine")
@@ -483,12 +350,7 @@ export function PlanEditorPage({
   };
   const entryLabel = (e: AiEntry) => {
     const input = e.input as Record<string, unknown>;
-    const what = String(
-      input.label ??
-        (input.target as { name?: string; facet?: string } | undefined)?.name ??
-        (input.target as { facet?: string } | undefined)?.facet ??
-        "",
-    );
+    const what = String(input.label ?? (input.target as { name?: string; facet?: string } | undefined)?.name ?? (input.target as { facet?: string } | undefined)?.facet ?? "");
     const op = {
       copies: t("再写一批文案"),
       classify: t("补文案用途"),
@@ -501,60 +363,26 @@ export function PlanEditorPage({
   };
   const showAi = editable;
   const aiPanel = showAi ? (
-    <AiPanel
-      assetId={id}
-      assetName={record.name}
-      module="plan"
-      data={data}
-      refresh={refresh}
-      request={request}
-      onRunStateChange={setAiRunning}
-      onDetached={() => (setAiRunning(false), setAttention(null))}
-      onAttention={setAttention}
-    />
+    <AiPanel assetId={id} assetName={record.name} module="plan" data={data} refresh={refresh} request={request} onRunStateChange={setAiRunning} onDetached={() => (setAiRunning(false), setAttention(null))} onAttention={setAttention} />
   ) : null;
   const refineCurrent = refine
     ? refine.target.kind === "persona"
-      ? record.draft.messaging.personas.find(
-          (p) => p.name === (refine.target as { name: string }).name,
-        )
+      ? record.draft.messaging.personas.find((p) => p.name === (refine.target as { name: string }).name)
       : refine.target.kind === "card"
-        ? record.draft.messaging.overview.find(
-            (f) => f.facet === (refine.target as { facet: string }).facet,
-          )
+        ? record.draft.messaging.overview.find((f) => f.facet === (refine.target as { facet: string }).facet)
         : refine.target.kind === "axes"
           ? record.draft.messaging.axes
           : refine.target.kind === "zeitgeist"
             ? record.draft.messaging.zeitgeist
-            : record.draft.outline.sections.find(
-                (s) => s.name === (refine.target as { name: string }).name,
-              )
+            : record.draft.outline.sections.find((s) => s.name === (refine.target as { name: string }).name)
     : null;
-  const saveLabel =
-    plan.save === "saving"
-      ? t("正在保存…")
-      : plan.save === "failed"
-        ? t("没存上")
-        : t("已自动保存");
+  const saveLabel = plan.save === "saving" ? t("正在保存…") : plan.save === "failed" ? t("没存上") : t("已自动保存");
 
   return (
     <PlanEditorContext.Provider value={editor}>
-      <div
-        ref={root}
-        data-plan-editor={id}
-        className="relative flex min-h-0 flex-1 flex-col"
-      >
-        <header
-          data-slot="page-bar"
-          aria-label={t("企划编辑器")}
-          className="flex h-12 shrink-0 items-center gap-2 border-b border-divider bg-surface px-3"
-        >
-          <Button
-            variant="ghost"
-            size={compact ? "icon-sm" : "sm"}
-            aria-label={t("返回企划列表")}
-            onClick={() => go({ name: "plans" })}
-          >
+      <div ref={root} data-plan-editor={id} className="relative flex min-h-0 flex-1 flex-col">
+        <header data-slot="page-bar" aria-label={t("企划编辑器")} className="flex h-12 shrink-0 items-center gap-2 border-b border-divider bg-surface px-3">
+          <Button variant="ghost" size={compact ? "icon-sm" : "sm"} aria-label={t("返回企划列表")} onClick={() => go({ name: "plans" })}>
             <ArrowLeft />
             {!compact && t("kind::企划")}
           </Button>
@@ -568,24 +396,14 @@ export function PlanEditorPage({
                   await patch(`/assets/${encodeURIComponent(id)}`, { name });
                   await plan.reload();
                 } catch (e) {
-                  toast.error(
-                    t("没能改名：{error}", { error: (e as Error).message }),
-                  );
+                  toast.error(t("没能改名：{error}", { error: (e as Error).message }));
                 }
               }}
             />
           ) : (
-            <h1
-              className="m-0 max-w-[220px] min-w-0 shrink truncate text-ui font-medium text-ink"
-              title={record.name}
-            >
+            <h1 className="m-0 max-w-[220px] min-w-0 shrink truncate text-ui font-medium text-ink" title={record.name}>
               {editable ? (
-                <button
-                  type="button"
-                  className="relative hit-area flex max-w-full rounded-xs outline-none hover:bg-hover focus-visible:shadow-focus"
-                  onClick={() => setRenaming(true)}
-                  aria-label={t("改名：{name}", { name: record.name })}
-                >
+                <button type="button" className="relative hit-area flex max-w-full rounded-xs outline-none hover:bg-hover focus-visible:shadow-focus" onClick={() => setRenaming(true)} aria-label={t("改名：{name}", { name: record.name })}>
                   <span className="truncate">{record.name}</span>
                 </button>
               ) : (
@@ -594,38 +412,19 @@ export function PlanEditorPage({
             </h1>
           )}
           {editable && (
-            <span
-              role="status"
-              className={cn(
-                "flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-micro",
-                plan.save === "failed"
-                  ? "bg-warn-bg text-warn-fg"
-                  : "bg-surface-2 text-ink-3",
-              )}
-              data-plan-save={plan.save}
-            >
+            <span role="status" className={cn("flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-micro", plan.save === "failed" ? "bg-warn-bg text-warn-fg" : "bg-surface-2 text-ink-3")} data-plan-save={plan.save}>
               {plan.save === "saving" && <Spinner className="size-3" />}
-              {compact && plan.save !== "saving" && plan.save !== "failed" ? (
-                <Check className="size-3" aria-label={saveLabel} />
-              ) : (
-                saveLabel
-              )}
+              {compact && plan.save !== "saving" && plan.save !== "failed" ? <Check className="size-3" aria-label={saveLabel} /> : saveLabel}
             </span>
           )}
           <div className="min-w-0 flex-1" />
-          <nav
-            aria-label={t("企划的三步")}
-            className="flex shrink-0 items-center gap-1"
-            data-plan-steps
-          >
+          <nav aria-label={t("企划的三步")} className="flex shrink-0 items-center gap-1" data-plan-steps>
             {PLAN_ACTS.map((a, i) => {
               const on = a === act;
               const ok = reachable(a);
               return (
                 <span key={a} className="flex items-center gap-1">
-                  {i > 0 && (
-                    <ChevronRight aria-hidden className="size-3.5 text-ink-4" />
-                  )}
+                  {i > 0 && <ChevronRight aria-hidden className="size-3.5 text-ink-4" />}
                   <button
                     type="button"
                     aria-current={on ? "step" : undefined}
@@ -647,27 +446,12 @@ export function PlanEditorPage({
                     data-plan-step={a}
                     className={cn(
                       "relative hit-area flex items-center gap-1.5 rounded-full px-2.5 py-1 text-caption outline-none transition-colors duration-fast focus-visible:shadow-focus disabled:cursor-not-allowed disabled:text-ink-4",
-                      on
-                        ? "bg-ink text-ink-inverse"
-                        : "text-ink-2 hover:bg-hover",
+                      on ? "bg-ink text-ink-inverse" : "text-ink-2 hover:bg-hover",
                     )}
                   >
-                    <span
-                      className={cn(
-                        "flex size-4 items-center justify-center rounded-full text-micro tabular-nums",
-                        on ? "bg-surface text-ink" : "bg-surface-2",
-                      )}
-                    >
-                      {i + 1}
-                    </span>
+                    <span className={cn("flex size-4 items-center justify-center rounded-full text-micro tabular-nums", on ? "bg-surface text-ink" : "bg-surface-2")}>{i + 1}</span>
                     {!compact || on ? ACT_LABEL[a]() : null}
-                    {a !== "messaging" &&
-                      record.outdated[a as "outline" | "wireframe"] && (
-                        <span
-                          className="size-1.5 rounded-full bg-warn-fg"
-                          aria-label={t("已过时")}
-                        />
-                      )}
+                    {a !== "messaging" && record.outdated[a as "outline" | "wireframe"] && <span className="size-1.5 rounded-full bg-warn-fg" aria-label={t("已过时")} />}
                   </button>
                 </span>
               );
@@ -678,11 +462,7 @@ export function PlanEditorPage({
             <Popover>
               <PopoverTrigger asChild>
                 <Button variant="secondary" size="sm" data-plan-ai-tray>
-                  {aiTray.some((e) => e.task.status === "running") ? (
-                    <Spinner className="size-3.5" />
-                  ) : (
-                    <Sparkles />
-                  )}
+                  {aiTray.some((e) => e.task.status === "running") ? <Spinner className="size-3.5" /> : <Sparkles />}
                   {!compact && t("AI 结果")}
                   <span className="tabular-nums">{aiTray.length}</span>
                 </Button>
@@ -693,25 +473,13 @@ export function PlanEditorPage({
                     <li key={e.task.id}>
                       <button
                         type="button"
-                        disabled={
-                          e.task.op === "copies" || e.task.op === "classify"
-                        }
+                        disabled={e.task.op === "copies" || e.task.op === "classify"}
                         onClick={() => openEntry(e)}
                         className="relative hit-area flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-ui outline-none hover:bg-hover focus-visible:shadow-focus disabled:cursor-default disabled:hover:bg-transparent"
                       >
-                        {e.task.status === "running" ? (
-                          <Spinner className="size-3.5" />
-                        ) : (
-                          <Check className="size-3.5 text-ok-fg" />
-                        )}
-                        <span className="min-w-0 flex-1 truncate">
-                          {entryLabel(e)}
-                        </span>
-                        <span className="shrink-0 text-micro text-ink-3">
-                          {e.task.status === "running"
-                            ? t("进行中")
-                            : t("看结果")}
-                        </span>
+                        {e.task.status === "running" ? <Spinner className="size-3.5" /> : <Check className="size-3.5 text-ok-fg" />}
+                        <span className="min-w-0 flex-1 truncate">{entryLabel(e)}</span>
+                        <span className="shrink-0 text-micro text-ink-3">{e.task.status === "running" ? t("进行中") : t("看结果")}</span>
                       </button>
                     </li>
                   ))}
@@ -721,36 +489,15 @@ export function PlanEditorPage({
           )}
           {editable && (
             <>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label={t("撤回最近一笔（⌘Z）")}
-                title={t("撤回最近一笔（⌘Z）")}
-                onClick={() => void plan.undo()}
-                data-plan-undo
-              >
+              <Button variant="ghost" size="icon-sm" aria-label={t("撤回最近一笔（⌘Z）")} title={t("撤回最近一笔（⌘Z）")} onClick={() => void plan.undo()} data-plan-undo>
                 <Undo2 />
               </Button>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label={t("重做（⇧⌘Z）")}
-                title={t("重做（⇧⌘Z）")}
-                onClick={() => void plan.redo()}
-                data-plan-redo
-              >
+              <Button variant="ghost" size="icon-sm" aria-label={t("重做（⇧⌘Z）")} title={t("重做（⇧⌘Z）")} onClick={() => void plan.redo()} data-plan-redo>
                 <Redo2 />
               </Button>
             </>
           )}
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={t("修订记录")}
-            title={t("修订记录")}
-            onClick={() => setRevisionsOpen(true)}
-            data-plan-revisions
-          >
+          <Button variant="ghost" size="icon-sm" aria-label={t("修订记录")} title={t("修订记录")} onClick={() => setRevisionsOpen(true)} data-plan-revisions>
             <History />
           </Button>
           <DropdownMenu>
@@ -791,141 +538,59 @@ export function PlanEditorPage({
             </DropdownMenuContent>
           </DropdownMenu>
           {nextAct && (
-            <Button
-              size="sm"
-              disabled={!reachable(nextAct)}
-              title={!reachable(nextAct) ? blockedWhy(nextAct) : undefined}
-              onClick={() => void goAct(nextAct)}
-              data-plan-next
-            >
-              {compact
-                ? t("下一步")
-                : t("下一步：{act}", { act: ACT_LABEL[nextAct]() })}
+            <Button size="sm" disabled={!reachable(nextAct)} title={!reachable(nextAct) ? blockedWhy(nextAct) : undefined} onClick={() => void goAct(nextAct)} data-plan-next>
+              {compact ? t("下一步") : t("下一步：{act}", { act: ACT_LABEL[nextAct]() })}
             </Button>
           )}
           {showAi && !wide && (
-            <Button
-              variant={aiOpen ? "primary" : "secondary"}
-              size="sm"
-              aria-pressed={aiOpen}
-              onClick={() => setAiOpen((v) => !v)}
-              data-plan-ai-toggle
-            >
+            <Button variant={aiOpen ? "primary" : "secondary"} size="sm" aria-pressed={aiOpen} onClick={() => setAiOpen((v) => !v)} data-plan-ai-toggle>
               <PanelRight />
               {t("AI")}
             </Button>
           )}
         </header>
         {!editable && (
-          <p
-            role="status"
-            className="m-0 border-b border-divider bg-surface-2 px-4 py-1.5 text-caption text-ink-2"
-          >
+          <p role="status" className="m-0 border-b border-divider bg-surface-2 px-4 py-1.5 text-caption text-ink-2">
             {t("你只能查看这份企划。要改的话，请它的所有者给你编辑权限。")}
           </p>
         )}
         <div className="relative flex min-h-0 flex-1">
-          <main
-            className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-canvas"
-            data-plan-main
-          >
+          <main className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-canvas" data-plan-main>
             <div className="mx-auto flex max-w-[1040px] flex-col gap-6 px-4 py-6 md:px-8">
               <header className="flex flex-col gap-1">
                 <h2 className="m-0 text-title text-ink">{ACT_LABEL[act]()}</h2>
                 <p className="m-0 max-w-[72ch] text-caption text-ink-3">
                   {act === "messaging" && !editable
-                    ? t(
-                        "从用户画像出发，整理商品、竞品、流量渠道和转化目标，再定页面要回应的诉求与选择我们的理由。构成和线框都以它为依据。",
-                      )
+                    ? t("从用户画像出发，整理商品、竞品、流量渠道和转化目标，再定页面要回应的诉求与选择我们的理由。构成和线框都以它为依据。")
                     : act === "messaging"
-                      ? t(
-                          "从用户画像出发，整理商品、竞品、流量渠道和转化目标，再定页面要回应的诉求与选择我们的理由。构成和线框都以它为依据。点一段文字可以改，或在右边让 AI 改。",
-                        )
+                      ? t("从用户画像出发，整理商品、竞品、流量渠道和转化目标，再定页面要回应的诉求与选择我们的理由。构成和线框都以它为依据。点一段文字可以改，或在右边让 AI 改。")
                       : act === "outline"
                         ? t("页面结构：放哪些区块、按什么顺序、每块写什么。")
-                        : t(
-                            "把构成画成低保真的页面骨架，文案是能直接用的完稿。",
-                          )}
+                        : t("把构成画成低保真的页面骨架，文案是能直接用的完稿。")}
                 </p>
               </header>
               {showAi && !wide && !aiOpen && (aiRunning || attention) && (
-                <div
-                  role="status"
-                  className="flex flex-wrap items-center gap-2 rounded-md bg-surface px-3 py-2 text-caption text-ink-2 shadow-pop"
-                  data-plan-ai-status
-                >
-                  {attention === "error" ? (
-                    <CircleAlert aria-hidden className="size-3.5 text-err-fg" />
-                  ) : attention === "waiting" ? (
-                    <Sparkles
-                      aria-hidden
-                      className="size-3.5 text-accent-ink"
-                    />
-                  ) : (
-                    <Spinner className="size-3.5" />
-                  )}
-                  <span className="min-w-0 flex-1">
-                    {attention === "error"
-                      ? t("AI 这一轮出错了")
-                      : attention === "waiting"
-                        ? t("AI 在等你回答或确认")
-                        : t("AI 正在写…")}
-                  </span>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => setAiOpen(true)}
-                    data-plan-open-ai
-                  >
+                <div role="status" className="flex flex-wrap items-center gap-2 rounded-md bg-surface px-3 py-2 text-caption text-ink-2 shadow-pop" data-plan-ai-status>
+                  {attention === "error" ? <CircleAlert aria-hidden className="size-3.5 text-err-fg" /> : attention === "waiting" ? <Sparkles aria-hidden className="size-3.5 text-accent-ink" /> : <Spinner className="size-3.5" />}
+                  <span className="min-w-0 flex-1">{attention === "error" ? t("AI 这一轮出错了") : attention === "waiting" ? t("AI 在等你回答或确认") : t("AI 正在写…")}</span>
+                  <Button size="sm" variant="secondary" onClick={() => setAiOpen(true)} data-plan-open-ai>
                     <PanelRight />
                     {t("打开 AI 面板")}
                   </Button>
                 </div>
               )}
-              {cand && (
-                <CandidateBar
-                  cand={cand}
-                  picked={picked}
-                  onPick={onPick}
-                  editable={editable}
-                  onAdopt={adopt}
-                  onDiscard={discard}
-                  onRegenerate={regenerate}
-                />
-              )}
-              {act === "messaging" ? (
-                <MessagingStep
-                  picked={picked}
-                  onPick={onPick}
-                  aiRunning={aiRunning}
-                  onAskAi={askAi}
-                  copies={copies}
-                  onCopyAction={onCopyAction}
-                />
-              ) : (
-                <LaterStep act={act} aiRunning={aiRunning} onAskAi={askAi} />
-              )}
+              {cand && <CandidateBar cand={cand} picked={picked} onPick={onPick} editable={editable} onAdopt={adopt} onDiscard={discard} onRegenerate={regenerate} />}
+              {act === "messaging" ? <MessagingStep picked={picked} onPick={onPick} aiRunning={aiRunning} onAskAi={askAi} copies={copies} onCopyAction={onCopyAction} /> : <LaterStep act={act} aiRunning={aiRunning} onAskAi={askAi} />}
             </div>
           </main>
           {aiPanel &&
             (wide ? (
               // 提示避开整列 AI 面板（输入框在它底部；src/components/ui/sonner.tsx 把 data-sticky-actions 当不能挡的区域）
-              <div
-                className="flex min-h-0 shrink-0 border-l border-divider"
-                style={{ width: AI_W }}
-                data-sticky-actions
-              >
+              <div className="flex min-h-0 shrink-0 border-l border-divider" style={{ width: AI_W }} data-sticky-actions>
                 {aiPanel}
               </div>
             ) : (
-              <div
-                className={cn(
-                  "absolute inset-y-0 right-0 z-40 flex w-[min(360px,100%)] border-l border-divider bg-surface shadow-pop",
-                  !aiOpen && "hidden",
-                )}
-                data-plan-ai-drawer
-                data-sticky-actions
-              >
+              <div className={cn("absolute inset-y-0 right-0 z-40 flex w-[min(360px,100%)] border-l border-divider bg-surface shadow-pop", !aiOpen && "hidden")} data-plan-ai-drawer data-sticky-actions>
                 {aiPanel}
               </div>
             ))}
@@ -939,11 +604,7 @@ export function PlanEditorPage({
           title={refine.title}
           target={refine.target}
           current={refineCurrent}
-          entry={
-            refine.taskId
-              ? (ai.entries.find((e) => e.task.id === refine.taskId) ?? null)
-              : null
-          }
+          entry={refine.taskId ? (ai.entries.find((e) => e.task.id === refine.taskId) ?? null) : null}
           onStart={async (input) => {
             const e = await ai.start("refine", input);
             setRefine((r) => (r ? { ...r, taskId: e.task.id } : r));
@@ -963,11 +624,7 @@ export function PlanEditorPage({
           planId={id}
           onClose={() => setRewrite(null)}
           target={rewrite.target}
-          entry={
-            rewrite.taskId
-              ? (ai.entries.find((e) => e.task.id === rewrite.taskId) ?? null)
-              : null
-          }
+          entry={rewrite.taskId ? (ai.entries.find((e) => e.task.id === rewrite.taskId) ?? null) : null}
           onStart={async (input) => {
             const e = await ai.start("rewrite", input);
             setRewrite((r) => (r ? { ...r, taskId: e.task.id } : r));
@@ -986,33 +643,17 @@ export function PlanEditorPage({
           open
           onClose={() => {
             // 看过的查证结果不再留在「AI 结果」里（没看完就关的、还在查的照样留着）
-            const e = source.taskId
-              ? ai.entries.find((x) => x.task.id === source.taskId)
-              : null;
+            const e = source.taskId ? ai.entries.find((x) => x.task.id === source.taskId) : null;
             if (e && e.task.status !== "running") ai.dismiss(e.task.id);
             setSource(null);
           }}
           target={source.target}
-          entry={
-            source.taskId
-              ? (ai.entries.find((e) => e.task.id === source.taskId) ?? null)
-              : null
-          }
+          entry={source.taskId ? (ai.entries.find((e) => e.task.id === source.taskId) ?? null) : null}
           notes={record.draft.intake.notes}
           editable={editable}
           onStart={() => startExplain(source.target)}
-          onSaveNotes={(notes) =>
-            plan.edit((d) => ({ intake: { ...d.intake, notes } }))
-          }
-          onRegenerate={() =>
-            askAi(
-              t(
-                "按现在的资料与补充说明，重新写「{label}」这一段（交提案给我对照）",
-                { label: source.target.label },
-              ),
-              false,
-            )
-          }
+          onSaveNotes={(notes) => plan.edit((d) => ({ intake: { ...d.intake, notes } }))}
+          onRegenerate={() => askAi(t("按现在的资料与补充说明，重新写「{label}」这一段（交提案给我对照）", { label: source.target.label }), false)}
           onOpenMaterial={(m) => {
             const ref = record.draft.intake.refs.find((r) => r.id === m.id);
             const route =
@@ -1028,19 +669,11 @@ export function PlanEditorPage({
           }}
         />
       )}
-      <Dialog
-        open={!!outdatedAsk}
-        onOpenChange={(v) => !v && setOutdatedAsk(null)}
-      >
+      <Dialog open={!!outdatedAsk} onOpenChange={(v) => !v && setOutdatedAsk(null)}>
         <DialogContent size="sm" data-plan-outdated>
           <DialogHeader>
             <DialogTitle>{t("前一步改过了")}</DialogTitle>
-            <DialogDescription>
-              {t(
-                "「{act}」是按改之前的内容写的。可以先保留现在的，也可以让 AI 按新的内容重新生成（生成后逐项对照再采用）。",
-                { act: outdatedAsk ? ACT_LABEL[outdatedAsk]() : "" },
-              )}
-            </DialogDescription>
+            <DialogDescription>{t("「{act}」是按改之前的内容写的。可以先保留现在的，也可以让 AI 按新的内容重新生成（生成后逐项对照再采用）。", { act: outdatedAsk ? ACT_LABEL[outdatedAsk]() : "" })}</DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button
@@ -1068,13 +701,7 @@ export function PlanEditorPage({
                     id,
                     ...(stepOfAct(to) ? { step: stepOfAct(to) } : {}),
                   });
-                  askAi(
-                    t(
-                      "前一步改过了，按现在的内容重新生成{act}（交提案给我逐项对照）",
-                      { act: ACT_LABEL[to]() },
-                    ),
-                    true,
-                  );
+                  askAi(t("前一步改过了，按现在的内容重新生成{act}（交提案给我逐项对照）", { act: ACT_LABEL[to]() }), true);
                 }}
                 data-outdated-regenerate
               >
@@ -1084,35 +711,13 @@ export function PlanEditorPage({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      <RevisionsDrawer
-        open={revisionsOpen}
-        onClose={() => setRevisionsOpen(false)}
-        planId={id}
-        rev={record.draftRev}
-        editable={editable}
-        onRestore={plan.restore}
-      />
-      {sharing && (
-        <ShareDialog
-          assetId={id}
-          name={record.name}
-          kind="plan"
-          publicLinksEnabled={publicLinksEnabled(data.settings)}
-          isWorkspaceOwner={data.workspace.role === "owner"}
-          onClose={() => setSharing(false)}
-        />
-      )}
+      <RevisionsDrawer open={revisionsOpen} onClose={() => setRevisionsOpen(false)} planId={id} rev={record.draftRev} editable={editable} onRestore={plan.restore} />
+      {sharing && <ShareDialog assetId={id} name={record.name} kind="plan" publicLinksEnabled={publicLinksEnabled(data.settings)} isWorkspaceOwner={data.workspace.role === "owner"} onClose={() => setSharing(false)} />}
     </PlanEditorContext.Provider>
   );
 }
 
-function RenameInput({
-  name,
-  onDone,
-}: {
-  name: string;
-  onDone: (name: string) => void;
-}) {
+function RenameInput({ name, onDone }: { name: string; onDone: (name: string) => void }) {
   const [v, setV] = useState(name);
   return (
     <Input
@@ -1132,21 +737,7 @@ function RenameInput({
 }
 
 /** 修订记录：AI 采用与人改的每一笔（新的在前）；「回到这一笔之前」= 再写一笔，还能再撤回（设计 §5.4-5，没有「存为版本」） */
-function RevisionsDrawer({
-  open,
-  onClose,
-  planId,
-  rev,
-  editable,
-  onRestore,
-}: {
-  open: boolean;
-  onClose: () => void;
-  planId: string;
-  rev: number;
-  editable: boolean;
-  onRestore: (rev: number, label: string) => Promise<boolean>;
-}) {
+function RevisionsDrawer({ open, onClose, planId, rev, editable, onRestore }: { open: boolean; onClose: () => void; planId: string; rev: number; editable: boolean; onRestore: (rev: number, label: string) => Promise<boolean> }) {
   const [list, setList] = useState<PlanRevision[] | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<number | null>(null);
@@ -1156,13 +747,7 @@ function RevisionsDrawer({
     listRevisions(planId).then(setList, (e) => setError((e as Error).message));
   }, [open, planId, rev]);
   return (
-    <Drawer
-      open={open}
-      onClose={onClose}
-      title={t("修订记录")}
-      description={t("AI 采用的与你改的每一笔都在这里，最多保留 50 笔。")}
-      width={420}
-    >
+    <Drawer open={open} onClose={onClose} title={t("修订记录")} description={t("AI 采用的与你改的每一笔都在这里，最多保留 50 笔。")} width={420}>
       {error ? (
         <p role="alert" className="m-0 text-caption text-err-fg">
           {t("没取到：{error}", { error })}
@@ -1175,30 +760,13 @@ function RevisionsDrawer({
       ) : list.length === 0 ? (
         <p className="m-0 text-caption text-ink-3">{t("还没有改动。")}</p>
       ) : (
-        <ul
-          className="m-0 flex list-none flex-col gap-1 p-0"
-          data-plan-revision-list
-        >
+        <ul className="m-0 flex list-none flex-col gap-1 p-0" data-plan-revision-list>
           {list.map((r) => (
-            <li
-              key={r.rev}
-              className="flex items-start gap-2 rounded-md px-2 py-2 hover:bg-hover"
-            >
-              <span
-                className={cn(
-                  "mt-0.5 shrink-0 rounded-full px-1.5 text-micro",
-                  r.source === "ai"
-                    ? "bg-accent-soft text-accent-ink"
-                    : "bg-surface-2 text-ink-3",
-                )}
-              >
-                {r.source === "ai" ? "AI" : t("plan-rev::人")}
-              </span>
+            <li key={r.rev} className="flex items-start gap-2 rounded-md px-2 py-2 hover:bg-hover">
+              <span className={cn("mt-0.5 shrink-0 rounded-full px-1.5 text-micro", r.source === "ai" ? "bg-accent-soft text-accent-ink" : "bg-surface-2 text-ink-3")}>{r.source === "ai" ? "AI" : t("plan-rev::人")}</span>
               <div className="min-w-0 flex-1">
                 <p className="m-0 text-ui break-words text-ink">{r.label}</p>
-                <p className="m-0 text-micro text-ink-3 tabular-nums">
-                  {formatListTime(r.createdAt)}
-                </p>
+                <p className="m-0 text-micro text-ink-3 tabular-nums">{formatListTime(r.createdAt)}</p>
               </div>
               {editable && (
                 <Button

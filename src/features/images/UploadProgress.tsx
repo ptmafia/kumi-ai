@@ -30,7 +30,7 @@ export function UploadProgress({ upload, className }: { upload: ImageUploadState
             <span className="shrink-0 text-caption text-ink-3">{t("{done}/{total} 完成", { done: summary.completed, total: summary.total })}</span>
           </div>
           <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-divider" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={summary.percent} aria-label={t("上传进度")}>
-            <div className="h-full rounded-full bg-accent-ink transition-[width] duration-fast" style={{ width: `${summary.active ? summary.percent : summary.completed ? 100 : 0}%` }} />
+            <div className="h-full w-full origin-left rounded-full bg-accent-ink transition-transform duration-fast motion-reduce:transition-none" style={{ transform: `scaleX(${(summary.active ? summary.percent : summary.completed ? 100 : 0) / 100})` }} />
           </div>
         </div>
         {summary.failed > 0 && !summary.active && (

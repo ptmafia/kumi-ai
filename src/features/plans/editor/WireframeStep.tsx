@@ -25,6 +25,7 @@ import { ReviewMark, type CardReview } from "./Cards";
 import { usePlanEditor } from "./context";
 import { RegenerateMenu } from "./OutlineSettings";
 import { ExportMenu } from "./ExportMenu";
+import { scrollMotion } from "@/lib/motion";
 
 type Device = "pc" | "mobile";
 /** 设计宽度：手机 375；PC 取可用宽度、夹在 768（线框只用 md: 断点）到 1280 之间——够宽时不缩放，字不会被缩得太小 */
@@ -106,7 +107,7 @@ export function WireframeStep({ aiRunning, picked, onPick }: { aiRunning: boolea
   const exitFull = useCallback(() => setFull(false), []);
   const jump = (name: string) => {
     setActive(name);
-    document.getElementById(blockDomId(name))?.scrollIntoView({ behavior: "smooth", block: "start" });
+    document.getElementById(blockDomId(name))?.scrollIntoView({ behavior: scrollMotion(), block: "start" });
   };
 
   // 全屏：Esc 退出（选中时先取消选中）

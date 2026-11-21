@@ -109,7 +109,7 @@ export function ImportStart() {
               </Button>
             </div>
             <div className="h-1 overflow-hidden rounded-full bg-border-soft" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={t("上传进度")}>
-              <div className="h-full bg-ink transition-[width] duration-fast ease-standard" style={{ width: `${pct}%` }} />
+              <div className="h-full w-full origin-left bg-ink transition-transform duration-fast ease-standard motion-reduce:transition-none" style={{ transform: `scaleX(${pct / 100})` }} />
             </div>
           </div>
         ) : (
@@ -298,7 +298,7 @@ export function ImportFlow({ id }: { id: string }) {
           </Button>
         </div>
         <div className="h-1 overflow-hidden rounded-full bg-border-soft" role="progressbar" aria-label={t("处理进度")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progressPct(view)}>
-          <div className="h-full bg-ink transition-[width] duration-base ease-standard" style={{ width: `${progressPct(view)}%` }} />
+          <div className="h-full w-full origin-left bg-ink transition-transform duration-base ease-standard motion-reduce:transition-none" style={{ transform: `scaleX(${progressPct(view) / 100})` }} />
         </div>
         <p className="m-0 text-caption text-ink-3">{t("大页面要一两分钟。可以先离开，回到「新建落地页 → 导入已有网页」接着看。")}</p>
       </section>

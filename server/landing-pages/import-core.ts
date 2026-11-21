@@ -65,12 +65,15 @@ export type ConvertOutput = {
   risks: CoreRisk[];
   usedAssets: string[];
   missingImages: string[];
+  /** 每个区块里原页面的脚本（内联代码开头 80 字或外链地址），页面脚本没保留时风险能挂到区块上 */
+  sectionScripts: { ptId: string; name: string; keys: string[] }[];
   fonts: string[];
   stats: { sections: number; texts: number; images: number; buttons: number; elements: number; truncated: boolean; styles: boolean };
 };
 
 /* eslint-disable */
-export function importCore(JSDOM: any) {
+export type UnzipInput = { bytes: Uint8Array; allowed: Record<string, number>; maxEntry: number; maxTotal: number };
+export function importCore(JSDOM: any, fflate?: any) {
   // ── 小工具 ───────────────────────────────────────────────────────────
   const INLINE = new Set(["a", "abbr", "b", "bdi", "bdo", "br", "cite", "code", "data", "dfn", "em", "i", "kbd", "mark", "q", "s", "samp", "small", "span", "strong", "sub", "sup", "time", "u", "var", "wbr", "font", "label", "del", "ins", "big", "tt", "nobr"]);
   const SKIP = new Set(["script", "style", "noscript", "template", "link", "meta", "title", "base", "head", "object", "embed", "audio", "map", "area", "dialog", "slot", "param", "source", "track", "option", "datalist", "optgroup"]);
@@ -127,6 +130,8 @@ export function importCore(JSDOM: any) {
     return set ?? src;
   };
   const CSS_URL = /url\(\s*(['"]?)([^'")]+)\1\s*\)/gi;
+  /** 写进 <style> 的文本不能提前闭合 style（序列化时 style 里的文字原样输出） */
+  const styleSafe = (css: string) => css.replace(/<\/(style)/gi, "\\3c/$1");
 
   // ── discover ─────────────────────────────────────────────────────────
   function discover(input: DiscoverInput): DiscoverOutput {
@@ -222,7 +227,7 @@ export function importCore(JSDOM: any) {
         const st = doc.createElement("style");
         st.setAttribute("data-kumi-href", href!);
         if (c.media) st.setAttribute("media", c.media);
-        st.textContent = c.text;
+        st.textContent = styleSafe(c.text);
         l.replaceWith(st);
       } else l.remove();
     }
@@ -235,7 +240,7 @@ export function importCore(JSDOM: any) {
 
     // ── 计算样式（缓存；出错按没有样式） ──
     type St = Record<string, string>;
-    const PROPS = ["display", "visibility", "position", "flexDirection", "flexWrap", "justifyContent", "alignItems", "gap", "rowGap", "columnGap", "gridTemplateColumns", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "marginTop", "marginBottom", "marginLeft", "marginRight", "maxWidth", "width", "minHeight", "height", "backgroundColor", "backgroundImage", "backgroundSize", "backgroundPosition", "color", "fontSize", "fontWeight", "fontFamily", "fontStyle", "textAlign", "lineHeight", "letterSpacing", "textTransform", "textDecorationLine", "borderTopWidth", "borderTopStyle", "borderTopColor", "borderRadius", "boxShadow", "objectFit", "opacity", "animationName", "aspectRatio", "listStyleType", "left", "top", "clip", "clipPath", "overflow"];
+    const PROPS = ["display", "visibility", "position", "flexDirection", "flexWrap", "justifyContent", "alignItems", "gap", "rowGap", "columnGap", "gridTemplateColumns", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "marginTop", "marginBottom", "marginLeft", "marginRight", "maxWidth", "width", "minHeight", "height", "backgroundColor", "backgroundImage", "backgroundSize", "backgroundPosition", "color", "fontSize", "fontWeight", "fontFamily", "fontStyle", "textAlign", "lineHeight", "letterSpacing", "textTransform", "textDecorationLine", "borderTopWidth", "borderTopStyle", "borderTopColor", "borderRadius", "boxShadow", "objectFit", "opacity", "animationName", "aspectRatio", "listStyleType", "left", "top", "clip", "clipPath", "overflow", "transform", "overflowX", "scrollSnapType"];
     const EMPTY: St = {};
     const cache = new Map<Element, St>();
     const css = (el: Element): St => {
@@ -274,6 +279,32 @@ export function importCore(JSDOM: any) {
         const h = m[1]!.toLowerCase();
         return h.length === 3 ? `#${h[0]}${h[0]}${h[1]}${h[1]}${h[2]}${h[2]}` : `#${h}`;
       }
+      // oklch() / oklab()（现代站点的写法；var() 已由样式计算解开）→ sRGB
+      // i18n-ignore：结构 · HTML / CSS 的标签名、属性、关键字与地址格式（与语言无关；没命中按普通内容处理）
+      m = /^(oklch|oklab)\(\s*([\d.]+%?)\s+(-?[\d.]+%?)\s+(-?[\d.]+(?:deg)?%?)\s*(?:\/\s*([\d.]+%?))?\s*\)$/i.exec(s);
+      if (m) {
+        const num = (v: string, pctOf = 1) => (v.endsWith("%") ? (parseFloat(v) / 100) * pctOf : parseFloat(v));
+        const L = num(m[2]!);
+        let A: number;
+        let B: number;
+        if (m[1]!.toLowerCase() === "oklch") {
+          const C = num(m[3]!, 0.4);
+          const h = (parseFloat(m[4]!) * Math.PI) / 180;
+          A = C * Math.cos(h);
+          B = C * Math.sin(h);
+        } else {
+          A = num(m[3]!, 0.4);
+          B = num(m[4]!, 0.4);
+        }
+        const alpha = m[5] === undefined ? 1 : num(m[5]);
+        if (!(alpha > 0.02)) return null;
+        const l = (L + 0.3963377774 * A + 0.2158037573 * B) ** 3;
+        const mm = (L - 0.1055613458 * A - 0.0638541728 * B) ** 3;
+        const sx = (L - 0.0894841775 * A - 1.291485548 * B) ** 3;
+        const lin = [4.0767416621 * l - 3.3077115913 * mm + 0.2309699292 * sx, -1.2684380046 * l + 2.6097574011 * mm - 0.3413193965 * sx, -0.0041960863 * l - 0.7034186147 * mm + 1.707614701 * sx];
+        const gam = (c: number) => 255 * (c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(Math.max(0, c), 1 / 2.4) - 0.055);
+        return `#${lin.map((c) => hex2(gam(Math.max(0, Math.min(1, c))))).join("")}${alpha < 0.99 ? hex2(alpha * 255) : ""}`;
+      }
       return null;
     };
     const noteColor = (hex: string | null, role: Use["role"]) => {
@@ -284,8 +315,10 @@ export function importCore(JSDOM: any) {
       else list.push({ n: 1, role });
       colorUse.set(hex, list);
     };
+    /** 字体家族名只留字母、数字、空格、点、下划线、连字符（会写进主题的 <style> 与 class，不能带出引号、尖括号、斜杠） */
+    const safeFamily = (v: string) => v.replace(/[^\p{L}\p{N} _.-]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, 80);
     const familyOf = (v: string | undefined): string => {
-      const first = (v ?? "").split(",")[0]?.trim().replace(/^['"]|['"]$/g, "") ?? "";
+      const first = safeFamily((v ?? "").split(",")[0]?.trim().replace(/^['"]|['"]$/g, "") ?? "");
       // i18n-ignore：结构 · HTML / CSS 的标签名、属性、关键字与地址格式（与语言无关；没命中按普通内容处理）
       return /^(?:serif|sans-serif|monospace|cursive|fantasy|system-ui|-apple-system|BlinkMacSystemFont|inherit|initial)$/i.test(first) ? "" : first;
     };
@@ -302,6 +335,8 @@ export function importCore(JSDOM: any) {
     let truncated = false;
     const usedAssets = new Set<string>();
     const missingImages = new Set<string>();
+    /** body 开头的几个元素（跳到正文的链接只在这里找） */
+    const earlyEls = new Set<Element>(Array.from(doc.body?.querySelectorAll("*") ?? []).slice(0, 12));
     const anchorTargets = new Set<string>();
     for (const a of Array.from(doc.querySelectorAll('a[href^="#"]'))) {
       const id = (a.getAttribute("href") ?? "").slice(1);
@@ -310,6 +345,15 @@ export function importCore(JSDOM: any) {
     let ctaN = 0;
     const counts = { texts: 0, images: 0, buttons: 0 };
 
+    /** transform 是向负方向平移（translate(-…) / matrix 的平移分量为负） */
+    const negTranslate = (t: string | undefined) => {
+      const v = (t ?? "").trim();
+      if (/translate[XY]?\(\s*-/.test(v)) return true;
+      const m = /^matrix\(([^)]+)\)$/.exec(v);
+      if (!m) return false;
+      const n = m[1]!.split(",").map((x) => parseFloat(x));
+      return (n[4] ?? 0) < -1 || (n[5] ?? 0) < -1;
+    };
     const hidden = (el: Element, s: St) => {
       if (el.hasAttribute("hidden")) return true;
       if (s.display === "none" || s.visibility === "hidden") return true;
@@ -319,9 +363,16 @@ export function importCore(JSDOM: any) {
       if (el.getAttribute("aria-hidden") === "true" && !el.querySelector("img,svg,picture") && !clean(el.textContent ?? "")) return true;
       // 跑马灯 / 无限轮播复制出来给视觉用的那一份（读屏隐藏、和前一个同类）
       if (el.getAttribute("aria-hidden") === "true" && el.previousElementSibling && el.previousElementSibling.getAttribute("class") === el.getAttribute("class")) return true;
-      // 只给读屏的（移出屏幕、裁成 1px）：跳到正文之类的链接
+      if (el.hasAttribute("inert")) return true;
+      if (el.localName === "dialog" && !el.hasAttribute("open")) return true;
+      // i18n-ignore：结构 · HTML / CSS 的标签名、属性、关键字与地址格式（与语言无关；没命中按普通内容处理）
+      if (el.getAttribute("aria-hidden") === "true" && (/^(?:nav|aside|dialog)$/.test(el.localName) || el.getAttribute("role") === "dialog")) return true;
+      // 跳到正文的链接：body 开头几个元素里、指向页内 id、悬浮定位或类名含 skip
+      if (el.localName === "a" && /^#[\w-]+$/.test(el.getAttribute("href") ?? "") && earlyEls.has(el) && (s.position === "fixed" || s.position === "absolute" || /skip/i.test(el.getAttribute("class") ?? ""))) return true;
+      // 只给读屏的（移出屏幕、裁成 1px、平移出去）：跳到正文之类的链接
       if (s.position === "absolute" || s.position === "fixed") {
         if (px(s.left) <= -999 || px(s.top) <= -999) return true;
+        if (negTranslate(s.transform)) return true;
         if (/rect\(\s*0/.test(s.clip ?? "") || /inset\(\s*50%/.test(s.clipPath ?? "")) return true;
         if (px(s.width) <= 1 && px(s.height) <= 1 && s.overflow === "hidden") return true;
       }
@@ -565,14 +616,39 @@ export function importCore(JSDOM: any) {
       counts.texts++;
       return { t: "leaf", kind: "text", el, html: `<${tag} data-pt-type="text"${idAttr(el)}${cls.length ? ` class="${cls.filter(Boolean).join(" ")}"` : ""}>${lis.map((x) => `<li>${x}</li>`).join("")}</${tag}>` };
     };
-    const SVG_DROP = new Set(["script", "foreignobject", "style", "iframe", "image", "a", "animate", "set", "animatemotion", "animatetransform"]);
+    // SVG 白名单：只留 SVG 命名空间里的图形元素与属性；<use> 只能指向本 SVG 里的 #id；desc / title 里只留文字
+    const SVG_NS = "http://www.w3.org/2000/svg";
+    const SVG_TAGS = new Set(["svg", "g", "path", "circle", "ellipse", "line", "polyline", "polygon", "rect", "defs", "lineargradient", "radialgradient", "stop", "clippath", "mask", "pattern", "symbol", "use", "title", "desc", "text", "tspan"]);
+    const SVG_ATTRS = new Set(["xmlns", "viewbox", "width", "height", "x", "y", "x1", "y1", "x2", "y2", "cx", "cy", "r", "rx", "ry", "fx", "fy", "d", "points", "transform", "fill", "fill-rule", "fill-opacity", "clip-rule", "clip-path", "mask", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stroke-dasharray", "stroke-dashoffset", "stroke-opacity", "opacity", "offset", "stop-color", "stop-opacity", "gradientunits", "gradienttransform", "spreadmethod", "patternunits", "patterncontentunits", "patterntransform", "maskunits", "maskcontentunits", "clippathunits", "preserveaspectratio", "version", "id", "role", "aria-hidden", "aria-label", "focusable", "font-size", "font-family", "font-weight", "text-anchor", "dominant-baseline", "dx", "dy", "vector-effect", "paint-order", "visibility", "shape-rendering", "overflow", "href", "xlink:href", "xmlns:xlink"]);
     const sanitizeSvg = (svg: Element): string | null => {
       const clone = svg.cloneNode(true) as Element;
-      for (const e of Array.from(clone.querySelectorAll("*"))) if (SVG_DROP.has(e.localName.toLowerCase())) e.remove();
+      const walkSvg = (e: Element) => {
+        for (const c of Array.from(e.children)) {
+          const n = c.localName.toLowerCase();
+          if (c.namespaceURI !== SVG_NS || !SVG_TAGS.has(n)) {
+            c.remove();
+            continue;
+          }
+          // desc / title：只留文字
+          if (n === "desc" || n === "title") {
+            c.textContent = c.textContent ?? "";
+            continue;
+          }
+          walkSvg(c);
+        }
+      };
+      if (clone.namespaceURI !== SVG_NS) return null;
+      walkSvg(clone);
       for (const e of [clone, ...Array.from(clone.querySelectorAll("*"))]) {
         for (const a of Array.from(e.attributes)) {
           const n = a.name.toLowerCase();
-          if (n.startsWith("on") || n === "style" || n === "class" || ((n === "href" || n === "xlink:href") && !a.value.startsWith("#")) || n.startsWith("data-")) e.removeAttribute(a.name);
+          const v = a.value;
+          const bad =
+            !SVG_ATTRS.has(n) ||
+            ((n === "href" || n === "xlink:href") && (e.localName.toLowerCase() !== "use" || !/^#[\w-]+$/.test(v))) ||
+            (/url\(/i.test(v) && !/^url\(\s*['"]?#[\w-]+['"]?\s*\)$/i.test(v.trim())) ||
+            /javascript:|data:|&#|expression\(/i.test(v);
+          if (bad) e.removeAttribute(a.name);
         }
       }
       const html = clone.outerHTML;
@@ -810,7 +886,9 @@ export function importCore(JSDOM: any) {
         return [];
       }
       if (s.position === "fixed") risk("fixed", sec);
-      if (sec && CAROUSEL.test(el.getAttribute("class") ?? "") && !el.parentElement?.closest("[class]")?.getAttribute("class")?.match(CAROUSEL)) risk("carousel", sec);
+      // 横向画廊 / 轮播 → 内置轮播组件；同类图块很多 → 缩略网格
+      const g = galleryOf(el, sec);
+      if (g) return [g];
       if (tag === "img" || tag === "picture" || (tag === "input" && el.getAttribute("type") === "image")) {
         const m = mediaLeaf(el, sec);
         return m ? [m] : [];
@@ -845,6 +923,12 @@ export function importCore(JSDOM: any) {
         const t = tableLeaf(el);
         return t ? [t] : [];
       }
+      // 没有可见文字的覆盖链接（整块卡片可点的透明层）：有图就当图，没图丢掉，不出空按钮
+      if (tag === "a" && !clean(el.textContent ?? "") && (el.getAttribute("tabindex") === "-1" || s.position === "absolute" || s.position === "fixed")) {
+        const im = el.querySelector("picture") ?? el.querySelector("img");
+        const m = im ? mediaLeaf(im, sec) : null;
+        return m ? [m] : [];
+      }
       if ((tag === "a" || el.getAttribute("role") === "button") && isButtonish(el, s) && inlineOrIcon(el)) {
         const b = buttonLeaf(el, sec);
         return b ? [b] : [];
@@ -866,6 +950,62 @@ export function importCore(JSDOM: any) {
         return t ? [t] : [];
       }
       return childrenOf(el, sec, depth, parentRow, false);
+    }
+
+    /**
+     * 画廊识别：直接子元素（或唯一包裹层的子元素）里有 ≥ 3 个同类、带图的子项。
+     *   - 自己或包裹层像轮播（类名、scroll-snap、overflow-x auto / scroll）→ 内置轮播组件（每项一张 slide：图、标题、说明、按钮）；
+     *   - 不像轮播但同类图块 ≥ 4 → 两列 / 四列的缩略网格（每项照常转）。
+     */
+    function galleryOf(el: Element, sec: Sec | null): Node2 | null {
+      if (!sec) return null;
+      const visibleKids = (e: Element) => Array.from(e.children).filter((c) => !SKIP.has(c.localName) && !hidden(c, css(c)));
+      let holder = el;
+      let kids = visibleKids(el);
+      if (kids.length === 1 && visibleKids(kids[0]!).length >= 3) {
+        holder = kids[0]!;
+        kids = visibleKids(holder);
+      }
+      if (kids.length < 3) return null;
+      const groups = new Map<string, Element[]>();
+      for (const k of kids) {
+        if (!k.querySelector("img,picture") && !/url\(/.test(css(k).backgroundImage ?? "")) continue;
+        const key = `${k.localName}.${(k.getAttribute("class") ?? "").trim().split(/\s+/)[0] ?? ""}`;
+        groups.set(key, [...(groups.get(key) ?? []), k]);
+      }
+      const items = [...groups.values()].sort((a, b) => b.length - a.length)[0] ?? [];
+      if (items.length < 3) return null;
+      const scrolls = (e: Element) => {
+        const st = css(e);
+        // i18n-ignore：结构 · HTML / CSS 的标签名、属性、关键字与地址格式（与语言无关；没命中按普通内容处理）
+        return (!!st.scrollSnapType && st.scrollSnapType !== "none") || /auto|scroll/.test(st.overflowX ?? "");
+      };
+      const carousel = [el, holder, items[0]!].some((e) => CAROUSEL.test(e.getAttribute("class") ?? "")) || scrolls(el) || scrolls(holder);
+      if (carousel) {
+        const slides = items.slice(0, 12).map((it) => {
+          const img = it.querySelector("img") as Element | null;
+          const raw = img ? imgSrcOf(img) : (/url\(\s*["']?([^"')]+)/.exec(css(it).backgroundImage ?? "")?.[1] ?? null);
+          const url = abs(raw, base);
+          const a = url ? input.assets[url] : undefined;
+          if (a?.kind === "image") usedAssets.add(a.key);
+          const image = a?.kind === "image" ? `kumi-asset:${a.key}` : url && input.keepRemote && /^https:\/\//.test(url) && !/\.svg(?:$|\?)/i.test(url) ? url : "";
+          if (!image && url) missingImages.add(url);
+          const title = clean(it.querySelector("h1,h2,h3,h4,h5,h6,strong")?.textContent ?? "").slice(0, 120);
+          const subtitle = clean(it.querySelector("p")?.textContent ?? "").slice(0, 200);
+          const link = it.localName === "a" ? it : it.querySelector("a[href]");
+          const buttonUrl = link ? safeHref(link.getAttribute("href")) : "";
+          const buttonText = link ? clean(link.textContent ?? "").slice(0, 40) : "";
+          counts.images++;
+          return { type: "slide", settings: { image, title, subtitle, buttonText: buttonUrl && buttonUrl !== "#" ? buttonText || title : "", buttonUrl: buttonUrl === "#" ? "" : buttonUrl } };
+        });
+        const settings = { layout: "image", autoplay: false, showDots: true, showArrows: true, _blocks: slides };
+        const json = JSON.stringify(settings).replace(/&/g, "&amp;").replace(/'/g, "&#39;");
+        return { t: "leaf", kind: "media", el, html: `<div data-pt-component="carousel" data-pt-component-settings='${json}'></div>` };
+      }
+      if (items.length < 4) return null;
+      const boxKids = items.slice(0, 24).flatMap((it) => walk(it, sec, 1, true));
+      if (!boxKids.length) return null;
+      return { t: "box", cls: ["grid", "grid-cols-2", "md:grid-cols-4", "gap-4", "w-full"], kids: boxKids, el, visual: false, layout: true };
     }
     // i18n-ignore：结构 · HTML / CSS 的标签名、属性、关键字与地址格式（与语言无关；没命中按普通内容处理）
     const isLayout = (s: St) => /flex|grid/.test(s.display || "");
@@ -1041,6 +1181,7 @@ export function importCore(JSDOM: any) {
 
     const sections: string[] = [];
     const structure: StructureSection[] = [];
+    const sectionScripts: { ptId: string; name: string; keys: string[] }[] = [];
     const secObjs: Sec[] = [];
     sectionEls.forEach((el, i) => {
       if (truncated && visited > maxElements) return;
@@ -1085,6 +1226,10 @@ export function importCore(JSDOM: any) {
       const html = `<section data-pt-id="${sec.id}" data-pt-name="${escA(sec.name)}"${el.getAttribute("id") && anchorTargets.has(el.getAttribute("id")!) ? ` id="${escA(el.getAttribute("id")!)}"` : ""}${secCls.length ? ` class="${[...new Set(secCls)].join(" ")}"` : ""}>${l1.map(emit).join("")}</section>`;
       sections.push(html);
       secObjs.push(sec);
+      const keys = Array.from(el.querySelectorAll("script"))
+        .map((sc) => (sc.getAttribute("src") ? (abs(sc.getAttribute("src"), base) ?? "") : (sc.textContent ?? "").trim().slice(0, 80)))
+        .filter(Boolean);
+      if (keys.length) sectionScripts.push({ ptId: sec.id, name: sec.name, keys });
       // 精简结构
       const texts: { tag: string; text: string }[] = [];
       const images: StructureSection["images"] = [];
@@ -1180,9 +1325,9 @@ export function importCore(JSDOM: any) {
     const fontTokens = new Map<string, string>();
     const fonts: Record<string, string> = {};
     const stackText = (fam: string) => {
-      const stack = (stackOf.get(fam) ?? `"${fam}"`).split(",").map((x) => x.trim()).filter(Boolean).slice(0, 6);
+      const stack = (stackOf.get(fam) ?? fam).split(",").map((x) => safeFamily(x.replace(/['"]/g, ""))).filter(Boolean).slice(0, 6);
       // i18n-ignore：结构 · HTML / CSS 的标签名、属性、关键字与地址格式（与语言无关；没命中按普通内容处理）
-      const q = (f: string) => (/^(?:serif|sans-serif|monospace|cursive|system-ui)$/.test(f.replace(/['"]/g, "")) ? f.replace(/['"]/g, "") : `'${f.replace(/['"]/g, "")}'`);
+      const q = (f: string) => (/^(?:serif|sans-serif|monospace|cursive|system-ui)$/.test(f) ? f : `'${f}'`);
       const out = stack.map(q);
       // i18n-ignore：结构 · HTML / CSS 的标签名、属性、关键字与地址格式（与语言无关；没命中按普通内容处理）
       if (!out.some((f) => /^(?:serif|sans-serif|monospace|cursive|system-ui)$/.test(f))) out.push("sans-serif");
@@ -1229,7 +1374,7 @@ export function importCore(JSDOM: any) {
     const draft =
       `<!DOCTYPE html><html${langAttr}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="lpx-format" content="4">` +
       (deps.length ? `<meta name="lpx-font-dependencies" content="${escA(JSON.stringify(deps))}">` : "") +
-      `<style type="text/tailwindcss" data-pt-id="theme">@theme {\n${theme}\n}</style></head>` +
+      `<style type="text/tailwindcss" data-pt-id="theme">@theme {\n${styleSafe(theme)}\n}</style></head>` +
       `<body data-pt-id="root" class="${bodyCls.join(" ")}">${tokenize(sections.join(""))}</body></html>`;
 
     // ── 预览：原页去掉脚本、事件、外链；图片与背景写 kumi-asset:<键>（出预览时换成 data:） ──
@@ -1248,7 +1393,7 @@ export function importCore(JSDOM: any) {
         e.replaceWith(ph);
       } else e.remove();
     }
-    for (const st of Array.from(doc.querySelectorAll("style"))) st.textContent = mapCss(st.textContent ?? "");
+    for (const st of Array.from(doc.querySelectorAll("style"))) st.textContent = styleSafe(mapCss(st.textContent ?? ""));
     for (const e of Array.from(doc.querySelectorAll("*"))) {
       for (const a of Array.from(e.attributes)) {
         const n = a.name.toLowerCase();
@@ -1288,11 +1433,76 @@ export function importCore(JSDOM: any) {
       risks,
       usedAssets: [...usedAssets],
       missingImages: [...missingImages].slice(0, 100),
+      sectionScripts,
       fonts: [...fontTokens.keys()],
       stats: { sections: sections.length, ...counts, elements: visited, truncated, styles: styled },
     };
   }
 
-  return { discover, convert };
+  /**
+   * 限量解压（在 worker 里，主线程不被大包卡住）：只解 allowed 里的条目（中央目录已在主线程核对过：名字、大小、加密、压缩比）。
+   * 按实际解出的字节计数：比目录里写的大（造假）、单条或合计超限、本地头里的名字不在中央目录里（两处不一致）→ 抛错（format / entry / total）。
+   */
+  function unzip(input: UnzipInput): Record<string, Uint8Array> {
+    if (!fflate) throw new Error("format");
+    const out: Record<string, Uint8Array> = {};
+    let error: string | null = null;
+    let total = 0;
+    const seen = new Set<string>();
+    const unz = new fflate.Unzip((file: any) => {
+      if (error) return;
+      if (seen.has(file.name)) {
+        error = "format";
+        return;
+      }
+      seen.add(file.name);
+      const limit = input.allowed[file.name];
+      if (limit === undefined) {
+        // 不要的条目（目录、别的类型）：不解；但本地头里的名字必须是中央目录里有的（核对时只给了要的，其余名字由主线程传 0 表示「有但不要」）
+        if (!(file.name in input.allowed)) error = "format";
+        return;
+      }
+      if (limit < 0) return;
+      const chunks: Uint8Array[] = [];
+      let size = 0;
+      file.ondata = (err: unknown, chunk: Uint8Array, final: boolean) => {
+        if (error) return;
+        if (err) {
+          error = "format";
+          return;
+        }
+        size += chunk.length;
+        total += chunk.length;
+        if (size > limit || size > input.maxEntry || total > input.maxTotal) {
+          error = size > limit ? "format" : size > input.maxEntry ? "entry" : "total";
+          file.terminate();
+          return;
+        }
+        chunks.push(chunk);
+        if (final) {
+          const buf = new Uint8Array(size);
+          let at = 0;
+          for (const c of chunks) {
+            buf.set(c, at);
+            at += c.length;
+          }
+          out[file.name] = buf;
+        }
+      };
+      file.start();
+    });
+    unz.register(fflate.UnzipInflate);
+    const CHUNK = 16 * 1024;
+    const b = input.bytes;
+    try {
+      for (let off = 0; off < b.length && !error; off += CHUNK) unz.push(b.subarray(off, off + CHUNK), off + CHUNK >= b.length);
+    } catch {
+      error ??= "format";
+    }
+    if (error) throw new Error(error);
+    return out;
+  }
+
+  return { discover, convert, unzip };
 }
 /* eslint-enable */

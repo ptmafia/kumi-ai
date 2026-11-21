@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { zipSync, strToU8 } from "fflate";
-import { setupTestDb, teardownTestDb, findRows } from "./helpers/db.ts";
+import { setupTestDb, teardownTestDb, findRows, updateRows } from "./helpers/db.ts";
 import { startApp } from "./helpers/scripted-model.ts";
 import type { Context } from "../server/store";
 
@@ -246,7 +246,7 @@ test("server-side v4 draft is editable and passes structure rules", async () => 
   assert.ok(r.fonts.families.includes("CICA Display") && r.fonts.files === 1, JSON.stringify(r.fonts));
   assert.equal(r.pageScripts.count, 2);
   const kinds = new Set(r.risks.map((x: any) => x.kind));
-  for (const k of ["iframe", "form", "carousel", "animation", "image_missing"]) assert.ok(kinds.has(k), `缺风险 ${k}：${[...kinds].join(",")}`);
+  for (const k of ["iframe", "form", "animation", "image_missing"]) assert.ok(kinds.has(k), `缺风险 ${k}：${[...kinds].join(",")}`);
   // 预览：脚本没了，图片内联成 data:
   const pv = await app.request(`/landing-pages/imports/${importId}/preview`);
   assert.equal(pv.status, 200);
@@ -421,7 +421,9 @@ test("url import blocks private and redirects", async () => {
 test("kickoff taken once and permissions", async () => {
   const k1 = await app.request(`/landing-pages/${committedPage}/plan-kickoff`, "POST");
   assert.equal(k1.status, 200);
-  assert.match(k1.body.text, /import_page/);
+  // 以用户名义发出：只有人话，不写工具名；有表单风险才提表单
+  assert.ok(!/import_page|module_read|module_edit/.test(k1.body.text), k1.body.text);
+  assert.match(k1.body.text, /Kumi 表单/);
   assert.equal(k1.body.send, true);
   const k2 = await app.request(`/landing-pages/${committedPage}/plan-kickoff`, "POST");
   assert.equal(k2.body.text, null);
@@ -444,4 +446,134 @@ test("kickoff taken once and permissions", async () => {
   I._setConvertTimeoutForTests(null);
   assert.equal(sv.status, "failed");
   assert.equal(sv.error.code, "timeout");
+});
+
+
+// ── 评审修复 ─────────────────────────────────────────────────────────
+
+const { JSDOM } = await import("jsdom");
+const fflate = await import("fflate");
+const { importCore } = await import("../server/landing-pages/import-core.ts");
+const C = importCore(JSDOM, fflate);
+const LABELS = { header: "页头", footer: "页脚", nav: "导航", section: "区块 {n}", hero: "首屏", imageFrom: "原图：{name}" };
+const conv = (html: string, o: Partial<Parameters<typeof C.convert>[0]> = {}) => C.convert({ html, baseUrl: "https://upload.kumi-import.invalid/x.html", css: [], assets: {}, keepRemote: false, labels: LABELS, ...o });
+
+test("font name and css cannot break out of style", async () => {
+  const evil = `<!doctype html><html><head><style>body{font-family:"Evil</style><script>alert(1)</script>",sans-serif} h1{font-family:'A"><img src=x onerror=alert(2)>'}</style></head><body><h1>見出し</h1><p>本文</p></body></html>`;
+  const out = conv(evil, { css: [{ href: "https://upload.kumi-import.invalid/a.css", text: "p{color:red}</style><script>alert(3)</script>", media: "" }] });
+  assert.ok(!/<script|onerror|<img src=x/i.test(out.draft), out.draft.slice(0, 600));
+  assert.equal((out.draft.match(/<style/g) ?? []).length, 1);
+  const doc = core.parse(out.draft);
+  core.normalize(doc);
+  assert.deepEqual(fatalIssues(doc), []);
+  assert.ok(!/<script/i.test(out.preview));
+  // 经接口整条走一遍：能提交（不会因为字体名卡在结构校验）
+  await _resetRateLimitsForTests("lp_import");
+  const up = await upload(strToU8(evil), "html", "evil.html");
+  assert.equal((await settle(up.body.id)).status, "ready");
+  const c = await app.request(`/landing-pages/imports/${up.body.id}/commit`, "POST", { name: "evil", copyright: true });
+  assert.equal(c.status, 200, c.text);
+});
+
+test("svg sanitized by whitelist", () => {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" onload="alert(1)"><desc><img src=x onerror=alert(2)>説明</desc><title>t</title><foreignObject><div>x</div></foreignObject><use href="https://evil.example/x.svg#a"/><use href="#ok"/><a href="javascript:alert(3)"><circle r="1"/></a><circle cx="5" cy="5" r="4" fill="url(https://evil.example/p)" style="x" class="c"/><rect width="2" height="2" fill="url(#g)"/><animate attributeName="href" to="javascript:alert(4)"/><script>alert(5)</script></svg>`;
+  const out = conv(`<!doctype html><html><body><section>${svg}<p>x</p></section></body></html>`);
+  const m = /<svg data-pt-type="media"[\s\S]*?<\/svg>/.exec(out.draft)![0];
+  assert.ok(!/onload|onerror|<img|foreignObject|<a\b|javascript|<script|<animate|evil\.example|style=|class="c"/i.test(m), m);
+  assert.match(m, /<desc>説明<\/desc>/);
+  assert.match(m, /<use href="#ok"/);
+  assert.match(m, /fill="url\(#g\)"/);
+});
+
+test("oklch and oklab colors map to theme", () => {
+  const out = conv(`<!doctype html><html><head><style>body{color:oklch(62.8% 0.2577 29.23)} .b{background:oklab(0.452 -0.032 -0.312);padding:12px 20px}</style></head><body><section><p>赤い文字</p><a class="b" href="#x">ボタン</a></section></body></html>`);
+  const ink = /--color-ink: (#[0-9a-f]{6});/.exec(out.draft)![1]!;
+  const near = (hex: string, r: number, g: number, b: number) => Math.abs(parseInt(hex.slice(1, 3), 16) - r) <= 3 && Math.abs(parseInt(hex.slice(3, 5), 16) - g) <= 3 && Math.abs(parseInt(hex.slice(5, 7), 16) - b) <= 3;
+  assert.ok(near(ink, 255, 0, 0), ink);
+  const brand = /--color-brand: (#[0-9a-f]{6});/.exec(out.draft)?.[1];
+  assert.ok(brand && near(brand, 0, 0, 255), String(brand));
+});
+
+test("overlay links, hidden helpers, skip links", () => {
+  const html = `<!doctype html><html><head><style>.skip{position:absolute;transform:translateY(-120%)} .ov{position:absolute;inset:0} .off{position:fixed;transform:translateX(-100%)}</style></head><body>
+<a class="skip" href="#main">本文へスキップ</a>
+<nav aria-hidden="true"><a href="/m">隠しメニュー</a></nav>
+<div inert><p>inert の中</p></div>
+<div class="off"><p>画面外のドロワー</p></div>
+<dialog><p>閉じたダイアログ</p></dialog>
+<main id="main"><section><div class="card"><h3>カード</h3><p>説明</p><a class="ov" href="/detail" tabindex="-1" aria-label="詳細"></a></div></section></main></body></html>`;
+  const out = conv(html);
+  for (const t of ["本文へスキップ", "隠しメニュー", "inert の中", "画面外のドロワー", "閉じたダイアログ"]) assert.ok(!out.draft.includes(t), t);
+  assert.ok(out.draft.includes("カード"));
+  assert.ok(!/data-pt-type="button"/.test(out.draft), "覆盖链接不出空按钮");
+});
+
+test("galleries become carousel component or thumbnail grid", async () => {
+  const slide = (i: number) => `<div class="swiper-slide"><img src="img/s${i}.png" alt="s${i}"><h3>スライド${i}</h3><p>説明${i}</p><a href="https://shop.example.com/p/${i}">見る</a></div>`;
+  const thumb = (i: number) => `<figure class="thumb"><img src="img/t${i}.png" alt="t${i}"><figcaption>写真${i}</figcaption></figure>`;
+  const html = `<!doctype html><html><body><section><div class="swiper"><div class="swiper-wrapper">${[1, 2, 3].map(slide).join("")}</div></div></section>
+<section><h2>ギャラリー</h2><div class="photos">${[1, 2, 3, 4, 5].map(thumb).join("")}</div></section>
+<section><div class="row" style="overflow-x:auto;display:flex">${[1, 2, 3].map((i) => `<div class="item"><img src="img/r${i}.png" alt="r${i}"></div>`).join("")}</div></section></body></html>`;
+  const files: Record<string, Uint8Array> = { "site/index.html": strToU8(html) };
+  for (const n of ["s1", "s2", "s3", "t1", "t2", "t3", "t4", "t5", "r1", "r2", "r3"]) files[`site/img/${n}.png`] = new Uint8Array(PNG);
+  await _resetRateLimitsForTests("lp_import");
+  const up = await upload(zipSync(files), "zip", "gallery.zip");
+  assert.equal((await settle(up.body.id)).status, "ready");
+  const c = await app.request(`/landing-pages/imports/${up.body.id}/commit`, "POST", { name: "gallery", copyright: true });
+  assert.equal(c.status, 200, c.text);
+  const page = (await app.request(`/landing-pages/${c.body.pageId}`)).body;
+  const doc = core.parse(page.draft);
+  const carousels = Array.from(doc.querySelectorAll('[data-pt-component="carousel"]'));
+  assert.equal(carousels.length, 2, "类名轮播与横向滚动各一个");
+  const st = JSON.parse(carousels[0]!.getAttribute("data-pt-component-settings")!);
+  assert.equal(st._blocks.length, 3);
+  assert.match(st._blocks[0].settings.image, /^\/api\/files\//);
+  assert.equal(st._blocks[0].settings.title, "スライド1");
+  assert.equal(st._blocks[0].settings.buttonUrl, "https://shop.example.com/p/1");
+  assert.ok(doc.querySelector('[class~="md:grid-cols-4"]'), "同类图块排成缩略网格");
+  core.normalize(doc);
+  assert.deepEqual(fatalIssues(doc), []);
+  const ck = (await app.request(`/landing-pages/${c.body.pageId}/check`)).body;
+  assert.ok(!ck.issues.some((i: any) => /COMPONENT/.test(i.rule)), JSON.stringify(ck.issues.filter((i: any) => /COMPONENT/.test(i.rule))));
+});
+
+test("zip central directory must match local headers and names are unique", async () => {
+  // 本地头里的名字改掉（中央目录不变）：两处不一致
+  const z = zipSync({ "index.html": strToU8("<html><body>x</body></html>"), "a.css": strToU8("a{}") }, { level: 0 });
+  const local = Buffer.from(z);
+  const at = local.indexOf(Buffer.from("a.css"));
+  local.write("b", at); // 第一次出现在本地头
+  await assert.rejects(I.unpackZip(new Uint8Array(local)), (e: any) => e.code === "zip_unsupported");
+  // 中央目录里两个同名条目
+  const z2 = Buffer.from(zipSync({ "index.html": strToU8("<html></html>"), "a.css": strToU8("a{}"), "b.css": strToU8("b{}") }, { level: 0 }));
+  let i = -1;
+  while ((i = z2.indexOf(Buffer.from("b.css"), i + 1)) >= 0) z2.write("a", i);
+  await assert.rejects(I.unpackZip(new Uint8Array(z2)), (e: any) => e.code === "zip_path");
+});
+
+test("commit validates before creating assets, audits, retry respects committing", async () => {
+  await _resetRateLimitsForTests("lp_import");
+  const up = await upload(siteZip(), "zip", "check.zip");
+  assert.equal((await settle(up.body.id)).status, "ready");
+  // 把结果里的初稿改坏（混进脚本）：结构校验不过，一个图片资产都不建
+  const job = (await findRows("scheduled_jobs", { key: up.body.id }))[0] as any;
+  const p = JSON.parse(job.payload);
+  const { getBlobText, putBlob } = await import("../server/blobs/store.ts");
+  const m = JSON.parse(await getBlobText(ws, p.resultSha));
+  const bad = await putBlob(ws, JSON.stringify({ ...m, draft: m.draft.replace("</body>", "<section><script>x()</script></section></body>") }));
+  await updateRows("scheduled_jobs", { id: job.id }, { payload: JSON.stringify({ ...p, resultSha: bad.sha }) });
+  const before = (await findRows("asset_files", {})).length;
+  const c = await app.request(`/landing-pages/imports/${up.body.id}/commit`, "POST", { name: "x", copyright: true });
+  assert.equal(c.status, 409);
+  assert.equal(c.body.code, "import_invalid");
+  assert.equal((await findRows("asset_files", {})).length, before);
+  // 正在提交（2 分钟内）：不让重试
+  await updateRows("scheduled_jobs", { id: job.id }, { payload: JSON.stringify({ ...p, status: "failed", error: { code: "internal" }, committing: Date.now() }) });
+  assert.equal((await app.request(`/landing-pages/imports/${up.body.id}/retry`, "POST")).status, 409);
+  // 提交写审计
+  const audits = await findRows("audit", { action: "landing_page.import" });
+  assert.ok(audits.length >= 1);
+  const d = JSON.parse((audits[0] as any).detail);
+  assert.equal(d.copyright, true);
+  assert.ok(d.source.kind);
 });

@@ -17,7 +17,7 @@
 import { randomBytes } from "node:crypto";
 import { createRequire } from "node:module";
 import { Worker } from "node:worker_threads";
-import { In } from "typeorm";
+import { In, Like } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { ScheduledJobs } from "../db/entities.ts";
 import { fail, now, requireEdit, type Context } from "../store";
@@ -46,7 +46,7 @@ import {
   type LandingPageImportLink,
   type RawScript,
 } from "../../shared/landing-pages/import.ts";
-import { importCore, type ConvertInput, type ConvertOutput, type CoreAsset, type DiscoverInput, type DiscoverOutput, type StructureSection } from "./import-core.ts";
+import { importCore, type UnzipInput, type ConvertInput, type ConvertOutput, type CoreAsset, type DiscoverInput, type DiscoverOutput, type StructureSection } from "./import-core.ts";
 
 export const IMPORT_JOB = "lp_import";
 /** 导入留多久（过期删掉；已经转成页面的也一样，页面自己记着来源） */
@@ -63,7 +63,7 @@ const UPLOAD_HOST = "upload.kumi-import.invalid";
 
 // ── worker：jsdom 解析与转换（超时整个结束） ─────────────────────────────
 
-type CoreJob = { op: "discover" | "convert"; input: DiscoverInput | ConvertInput; resolve: (r: { ok: true; out: unknown } | { ok: false; error: string }) => void };
+type CoreJob = { op: "discover" | "convert" | "unzip"; input: DiscoverInput | ConvertInput | UnzipInput; resolve: (r: { ok: true; out: unknown } | { ok: false; error: string }) => void };
 const WORKER_POOL = 2;
 const DISCOVER_TIMEOUT_MS = 20_000;
 let convertTimeoutMs = 60_000;
@@ -76,7 +76,8 @@ const coreWorkerSource = () =>
   (workerSource ??= `var __name = (f) => f;
 const { parentPort, workerData } = require("node:worker_threads");
 const { JSDOM } = require(workerData.jsdom);
-const core = (${importCore.toString()})(JSDOM);
+const fflate = require(workerData.fflate);
+const core = (${importCore.toString()})(JSDOM, fflate);
 parentPort.on("message", (m) => {
   try { parentPort.postMessage({ ok: true, out: core[m.op](m.input) }); }
   catch (e) { parentPort.postMessage({ ok: false, error: String(e && e.message || e) }); }
@@ -86,7 +87,7 @@ let live = 0;
 const queue: CoreJob[] = [];
 function spawn(): Worker {
   live++;
-  const w = new Worker(coreWorkerSource(), { eval: true, workerData: { jsdom: createRequire(import.meta.url).resolve("jsdom") }, resourceLimits: { maxOldGenerationSizeMb: 768, maxYoungGenerationSizeMb: 64, stackSizeMb: 8 } });
+  const w = new Worker(coreWorkerSource(), { eval: true, workerData: { jsdom: createRequire(import.meta.url).resolve("jsdom"), fflate: createRequire(import.meta.url).resolve("fflate") }, resourceLimits: { maxOldGenerationSizeMb: 768, maxYoungGenerationSizeMb: 64, stackSizeMb: 8 } });
   w.once("exit", () => {
     live--;
     const i = idle.indexOf(w);
@@ -118,13 +119,13 @@ function runCore(w: Worker, job: CoreJob): void {
   const timer = setTimeout(() => {
     finish({ ok: false, error: "timeout" }, false);
     void w.terminate();
-  }, job.op === "discover" ? DISCOVER_TIMEOUT_MS : convertTimeoutMs);
+  }, job.op === "convert" ? convertTimeoutMs : DISCOVER_TIMEOUT_MS);
   w.ref();
   w.on("message", onMessage);
   w.once("exit", onExit);
   w.postMessage({ op: job.op, input: job.input });
 }
-function inWorker<O>(op: CoreJob["op"], input: DiscoverInput | ConvertInput): Promise<{ ok: true; out: O } | { ok: false; error: string }> {
+function inWorker<O>(op: CoreJob["op"], input: DiscoverInput | ConvertInput | UnzipInput): Promise<{ ok: true; out: O } | { ok: false; error: string }> {
   return new Promise((resolve) => {
     queue.push({ op, input, resolve: resolve as CoreJob["resolve"] });
     pump();
@@ -171,6 +172,8 @@ type Manifest = {
   svgs?: Record<string, string>;
   fonts: { family: string; weight: number; style: "normal" | "italic"; sha: string; name: string }[];
   scripts: { item: ImportScript; parts: RawScript[]; noscripts: string[] }[];
+  /** 每个区块里原页面脚本的标识（内联开头 80 字 / 外链地址）：页面脚本没保留时风险挂到区块上 */
+  sectionScripts?: { ptId: string; name: string; keys: string[] }[];
   risks: ImportRisk[];
   pageHost: string | null;
 };
@@ -309,7 +312,8 @@ export async function getImport(ctx: Context, id: string, ui: Locale): Promise<I
 
 /** 我最近的导入（没转成页面、没过期的；最多 10 条） */
 export async function listImports(ctx: Context, ui: Locale): Promise<ImportView[]> {
-  const rows = await repo(ScheduledJobs).find({ where: { workspaceId: ctx.workspaceId, kind: IMPORT_JOB }, select: { id: true, key: true, payload: true }, take: 200 });
+  // 只取我的（payload 里的 userId；JSON 写法固定），再按导入自己的更新时间排
+  const rows = await repo(ScheduledJobs).find({ where: { workspaceId: ctx.workspaceId, kind: IMPORT_JOB, payload: Like(`%"userId":${JSON.stringify(ctx.userId)}%`) }, select: { id: true, key: true, payload: true } });
   const t = now();
   return rows
     .map((r) => ({ id: r.key, p: parsePayload(r.payload) }))
@@ -325,6 +329,7 @@ export async function retryImport(ctx: Context, id: string, ui: Locale): Promise
   const { p, text, jobId } = await loadOwn(ctx, id);
   if (p.status === "committed") fail(409, "这次导入已经转成页面了", undefined, { code: "import_committed" });
   if (p.status === "queued" || p.status === "running") return viewOf(id, p, ui);
+  if (p.committing && now() - p.committing < 120_000) fail(409, "正在转成页面，请稍候", undefined, { code: "import_busy" });
   const t = now();
   const { error: _e, result: _r, resultSha: _s, phase: _ph, progress: _pr, committing: _c, ...rest } = p;
   const next: Payload = { ...rest, status: "queued", updatedAt: t, expiresAt: Math.max(p.expiresAt, t + IMPORT_TTL_MS), run: p.run + 1 };
@@ -403,7 +408,7 @@ const decodeUtf16 = (b: Uint8Array): string | null => (b[0] === 0xff && b[1] ===
 
 /** 压缩包：先读中央目录核对（不解压任何字节），再限量解压要用的条目 */
 export async function unpackZip(bytes: Uint8Array): Promise<{ files: Map<string, Uint8Array>; entry: string; count: number }> {
-  const { zipDirectory, safeUnzip, ZipLimitError } = await import("../engine/safe-zip.ts");
+  const { zipDirectory, ZipLimitError } = await import("../engine/safe-zip.ts");
   let dir;
   try {
     dir = zipDirectory(bytes, IMPORT_LIMITS.zipEntries);
@@ -414,8 +419,15 @@ export async function unpackZip(bytes: Uint8Array): Promise<{ files: Map<string,
   // i18n-ignore：结构 · HTML / CSS 的标签名、属性、关键字与地址格式（与语言无关；没命中按普通内容处理）
   const WANTED = /\.(?:html?|css|png|jpe?g|gif|webp|avif|svg|woff2?|ttf|otf|js)$/i;
   let total = 0;
+  /** 中央目录里的每个名字：要解的给目录里写的大小，不要的给 -1（本地头里出现目录里没有的名字 = 两处不一致，拒） */
+  const allowed: Record<string, number> = {};
+  const names = new Set<string>();
   for (const e of dir) {
     if (zipPathProblem(e.name)) throw new ImportFailure("zip_path", e.name.slice(0, 120));
+    // 重复的文件名（解压时后一个会悄悄盖掉前一个）
+    if (names.has(e.name)) throw new ImportFailure("zip_path", e.name.slice(0, 120));
+    names.add(e.name);
+    allowed[e.name] = -1;
     if (e.symlink) throw new ImportFailure("zip_path", e.name.slice(0, 120));
     if (e.directory) continue;
     if (e.encrypted) throw new ImportFailure("zip_unsupported");
@@ -426,18 +438,12 @@ export async function unpackZip(bytes: Uint8Array): Promise<{ files: Map<string,
     if (e.size > 1024 * 1024 && e.size > Math.max(1, e.compressedSize) * IMPORT_LIMITS.zipRatio) throw new ImportFailure("zip_too_large");
     total += e.size;
     if (total > IMPORT_LIMITS.zipTotalBytes) throw new ImportFailure("zip_too_large");
+    allowed[e.name] = e.size;
   }
-  let raw: Record<string, Uint8Array>;
-  try {
-    raw = safeUnzip(bytes, {
-      filter: (f) => WANTED.test(f.name) && !f.name.endsWith("/") && !f.name.startsWith("__MACOSX/") && !/(?:^|\/)\._/.test(f.name),
-      maxEntries: IMPORT_LIMITS.zipEntries,
-      maxEntryBytes: IMPORT_LIMITS.zipEntryBytes,
-      maxTotalBytes: IMPORT_LIMITS.zipTotalBytes,
-    });
-  } catch (e) {
-    throw new ImportFailure(e instanceof ZipLimitError && e.reason === "format" ? "zip_unsupported" : "zip_too_large");
-  }
+  // 解压在 worker 线程里（有超时，可整体结束）
+  const r = await inWorker<Record<string, Uint8Array>>("unzip", { bytes, allowed, maxEntry: IMPORT_LIMITS.zipEntryBytes, maxTotal: IMPORT_LIMITS.zipTotalBytes });
+  if (!r.ok) throw new ImportFailure(r.error === "format" ? "zip_unsupported" : r.error === "timeout" ? "timeout" : "zip_too_large");
+  const raw = r.out;
   const files = new Map<string, Uint8Array>();
   for (const [name, b] of Object.entries(raw)) files.set(name, b);
   // 入口：最浅一层的 index.html，没有就最浅一层里最大的 .html
@@ -758,6 +764,7 @@ export async function runImport(workspaceId: string, p: Payload, progress: Progr
     svgs: Object.fromEntries(Object.values(coreAssets).filter((a) => a.kind === "svg" && a.svg).map((a) => [a.key, a.svg!])),
     fonts,
     scripts: [...cls.groups.values()],
+    sectionScripts: out.sectionScripts,
     risks,
     pageHost,
   };
@@ -843,15 +850,25 @@ const RISK_TEXT: Record<ImportRiskKind, string> = {
 export const importRiskText = (ui: Locale, r: Pick<ImportRisk, "kind" | "count">): string => translate(ui, RISK_TEXT[r.kind] ?? RISK_TEXT.animation, { n: r.count });
 
 /** 开场指令（新建的页：编辑器直接发出，Agent 补齐与润色） */
-export function importKickoff(ui: Locale, o: { source: ImportSourceInfo; sections: number; images: number; risks: ImportRisk[]; code: number }): string {
+export function importKickoff(ui: Locale, o: { source: ImportSourceInfo; sections: number; images: number; risks: ImportRisk[]; code: number; sectionNo: (ptId: string | undefined) => number | null }): string {
+  // 以用户的名义发出：只写人话，不写工具名，也不把原页面上的外部文字（区块名、图片文件名、主机）写进来，区块用序号
   const lines = [
     translate(ui, msg("这页是从「{source}」导入的：已经按原页转成了可编辑的初稿（{sections} 个区块、{images} 张图片），文字与图片都在。"), { source: o.source.url ?? o.source.name, sections: o.sections, images: o.images }),
-    translate(ui, msg("先用 import_page 看原页概览、module_read 看现在的页面，找出需要补的区块（缺内容、排版明显不对、手机上不好看、图片过大）；只对这些区块用 import_page { section } 看原页细节，改动合并成少数几笔 module_edit（一笔可以改好几个区块），已经和原页一致的区块不用动（不要整页重做，文字逐字保留）：")),
-    translate(ui, msg("1. 每个区块对照原页：漏掉的文字、图片、按钮补上，排版明显不对的改过来，手机宽度下也要好看；")),
-    translate(ui, msg("2. 区块名改成看得懂的名字，按钮的埋点名改成能看懂的（例如 cta_hero）；")),
+    translate(ui, msg("请对照原页把这页补齐、润色：先看整页，找出需要补的区块（内容缺了、排版明显不对、手机上不好看、图片太大），只改这些，改动尽量合并；不要整页重做，文字逐字保留。区块名和按钮的埋点名也改成看得懂的。")),
   ];
-  const rest = o.risks.filter((r) => r.kind !== "page_scripts" && r.kind !== "code_budget");
-  if (rest.length) lines.push(translate(ui, msg("3. 还原不了的地方：{list}。这些放到最后：所有区块都改完之后，再问我表单用哪份（换成 Kumi 表单组件），不要先停下来问。"), { list: rest.map((r) => importRiskText(ui, r) + (r.section ? translate(ui, msg("（{section}）"), { section: r.section }) : "")).join("；") }));
+  const rest = o.risks.filter((r) => r.kind !== "page_scripts" && r.kind !== "code_budget" && r.kind !== "form");
+  if (rest.length)
+    lines.push(
+      translate(ui, msg("还原不了的地方：{list}。"), {
+        list: rest
+          .map((r) => {
+            const n = o.sectionNo(r.ptId);
+            return importRiskText(ui, r) + (n ? translate(ui, msg("（第 {n} 个区块）"), { n }) : "");
+          })
+          .join("；"),
+      }),
+    );
+  if (o.risks.some((r) => r.kind === "form")) lines.push(translate(ui, msg("原页上的表单没有还原：其它都改完之后，再问我用哪份 Kumi 表单替换。")));
   if (o.code) lines.push(translate(ui, msg("原页面的 {n} 段追踪代码已放进页面的「代码」，不用再加。"), { n: o.code }));
   return lines.join("\n");
 }
@@ -899,9 +916,18 @@ export async function commitImport(ctx: Context, id: string, body: ImportCommitB
     if (cur) await casPayload(jobId, locked, { ...cur, committing: undefined } as Payload).catch(() => null);
   };
   let pageId: string | null = null;
+  /** 这次新建的图片 / 字体资产（失败时一起删掉，不留孤儿；复用已有的不删） */
+  const createdAssets: string[] = [];
   try {
     const m = await manifestOf(ctx.workspaceId, p.resultSha!);
     const { getBlob, putBlob } = await import("../blobs/store.ts");
+    const { createPage, checkedSource } = await import("./service.ts");
+    // 先在占位地址上过一遍结构校验：不合格就不建任何资产
+    try {
+      checkedSource(m.draft.replace(/kumi-asset:\w+/g, `/api/files/import_check/${"0".repeat(64)}.webp`));
+    } catch {
+      fail(409, "导入的页面结构有问题，没能转成页面：请重新导入或换一个来源", undefined, { code: "import_invalid" });
+    }
     // 图片：存成图片资产（origin import，归导入的人；建页时按源登记成这页的引用）
     const { storeImage } = await import("../images/service.ts");
     const urls: Record<string, string> = {};
@@ -911,6 +937,7 @@ export async function commitImport(ctx: Context, id: string, body: ImportCommitB
       try {
         const s = await storeImage(ctx, { bytes: new Uint8Array(bytes), origin: "import", name: a.name });
         urls[key] = s.url;
+        if (!s.reused) createdAssets.push(s.assetId);
       } catch (e) {
         log.warn("[lp-import] 图片存成资产失败", { key, err: e instanceof Error ? e.message : String(e) });
       }
@@ -920,14 +947,14 @@ export async function commitImport(ctx: Context, id: string, body: ImportCommitB
     for (const f of m.fonts) {
       const bytes = await getBlob(ctx.workspaceId, f.sha).catch(() => null);
       if (!bytes) continue;
-      await storeFont(ctx, { bytes: new Uint8Array(bytes), name: f.name, override: { family: f.family, weight: f.weight, style: f.style }, ...(base ? { base } : {}) }).catch((e) => log.warn("[lp-import] 字体存成资产失败", { family: f.family, err: e instanceof Error ? e.message : String(e) }));
+      const st = await storeFont(ctx, { bytes: new Uint8Array(bytes), name: f.name, override: { family: f.family, weight: f.weight, style: f.style }, ...(base ? { base } : {}) }).catch((e) => void log.warn("[lp-import] 字体存成资产失败", { family: f.family, err: e instanceof Error ? e.message : String(e) }));
+      if (st && !st.reused) createdAssets.push(st.assetId);
     }
     const swap = (s: string) => s.replace(/kumi-asset:(\w+)/g, (_m, k: string) => urls[k] ?? "");
     // 没存成的图（极少）：换成占位，不留 kumi-asset 地址
     // i18n-ignore：结构 · HTML / CSS 的标签名、属性、关键字与地址格式（与语言无关；没命中按普通内容处理）
     const draft = swap(m.draft).replace(/<img data-pt-type="media" src="" alt="([^"]*)"/g, '<img data-pt-type="media" data-pt-placeholder data-pt-image-prompt="$1" src="" alt="$1"').replace(/bg-\[url\(\)\]/g, "");
     const name = String(body.name ?? "").trim().slice(0, 200) || m.title || translate(ui, msg("导入的页面"));
-    const { createPage } = await import("./service.ts");
     const lang = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(m.lang) ? m.lang : undefined;
     const created = await createPage(ctx, { name, source: draft, ...(lang ? { lang } : {}), designSpecId: "none" }, ui);
     pageId = created.id;
@@ -936,13 +963,26 @@ export async function commitImport(ctx: Context, id: string, body: ImportCommitB
     const code = snippetsFor(m, body, headCloses);
     const risks = [...m.risks];
     const pageScripts = m.scripts.filter((g) => g.item.kind === "page");
-    if (pageScripts.length && !body.keepPageScripts) risks.push({ kind: "page_scripts", count: pageScripts.length });
+    if (pageScripts.length && !body.keepPageScripts) {
+      // 能对上区块的挂到区块上（编辑器里点一下定位），其余记在整页
+      let loose = 0;
+      const bySection = new Map<string, { name: string; n: number }>();
+      for (const g of pageScripts) {
+        const keys = g.parts.map((x) => (x.src && !x.src.startsWith("zip:") ? x.src : (x.code ?? "").trim().slice(0, 80)));
+        const hit = (m.sectionScripts ?? []).find((sc) => keys.some((k) => k && sc.keys.includes(k)));
+        if (!hit) loose++;
+        else bySection.set(hit.ptId, { name: hit.name, n: (bySection.get(hit.ptId)?.n ?? 0) + 1 });
+      }
+      for (const [ptId, v] of bySection) risks.push({ kind: "page_scripts", count: v.n, ptId, section: v.name });
+      if (loose) risks.push({ kind: "page_scripts", count: loose });
+    }
     if (code.dropped) risks.push({ kind: "code_budget", count: code.dropped });
     if (code.snippets.length) await writePageCode(ctx, pageId, { snippets: code.snippets }, { via: "user" });
     // 精简结构（import_page 读）：图片键换成资产地址
     const structure = { ...m.structure, source: p.source, sections: m.structure.sections.map((s) => ({ ...s, images: s.images.map((im) => ({ ...im, src: im.src.startsWith("kumi-asset:") ? (urls[im.src.slice(11)] ?? "") : im.src })) })) };
     const sref = await putBlob(ctx.workspaceId, JSON.stringify(structure));
-    const kick = await putBlob(ctx.workspaceId, importKickoff(ui, { source: p.source, sections: m.structure.sections.length, images: Object.keys(urls).length, risks, code: code.snippets.length }));
+    const noOf = new Map(m.structure.sections.map((x) => [x.ptId, x.index + 1]));
+    const kick = await putBlob(ctx.workspaceId, importKickoff(ui, { source: p.source, sections: m.structure.sections.length, images: Object.keys(urls).length, risks, code: code.snippets.length, sectionNo: (ptId) => (ptId ? (noOf.get(ptId) ?? null) : null) }));
     const link: LandingPageImportLink = { importId: id, source: p.source, at: now(), structureSha: sref.sha, kickoffSha: kick.sha, kickoffFor: ctx.userId, kickoffMode: "send", risks: risks.slice(0, 50) };
     const { casSettings } = await import("./seo.ts");
     await casSettings(ctx, pageId, (cur) => ({ ...cur, import: link }), { touch: false });
@@ -950,6 +990,8 @@ export async function commitImport(ctx: Context, id: string, body: ImportCommitB
     const { committing: _c, ...rest } = cur;
     const written = await casPayload(jobId, locked, { ...rest, status: "committed", pageId, updatedAt: now() });
     if (written) locked = written;
+    const { audit } = await import("../store");
+    await audit(ctx, "landing_page.import", pageId, { source: { kind: p.source.kind, name: p.source.name, ...(p.source.url ? { url: p.source.url } : {}) }, copyright: true, images: Object.keys(urls).length, code: code.snippets.length, keepPageScripts: !!body.keepPageScripts });
     log.info("[lp-import] 转成页面", { id, pageId, images: Object.keys(urls).length, code: code.snippets.length, risks: risks.length });
     return { pageId };
   } catch (e) {
@@ -957,6 +999,11 @@ export async function commitImport(ctx: Context, id: string, body: ImportCommitB
       const { purgeAsset } = await import("../assets/repo.ts");
       const { asUser } = await import("./service.ts");
       await purgeAsset(asUser(ctx), pageId).catch((err) => log.warn("[lp-import] 回滚建页失败", { pageId, err: err instanceof Error ? err.message : String(err) }));
+    }
+    if (createdAssets.length) {
+      const { purgeAsset } = await import("../assets/repo.ts");
+      const { asUser } = await import("./service.ts");
+      for (const a of createdAssets) await purgeAsset(asUser(ctx), a).catch((err) => log.warn("[lp-import] 回滚图片 / 字体资产失败", { a, err: err instanceof Error ? err.message : String(err) }));
     }
     await release();
     throw e;

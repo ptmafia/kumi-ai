@@ -73,6 +73,8 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   // 代码标签（server/landing-pages/code.ts）：文件夹上的、页面自己的（含本页停用）；detail 只有条数、GTM 容器 ID、受影响的页面数
   "landing_page.folder_code": msg("audit::修改文件夹的代码标签"),
   "landing_page.code": msg("audit::修改落地页的代码标签"),
+  // 导入网页转成页面（server/landing-pages/import.ts）：detail 是来源（类型、名字 / 网址）、版权确认、图片数、保留的代码条数
+  "landing_page.import": msg("audit::导入网页建成落地页"),
   "asset.message.save": msg("audit::把消息存到资产库"),
   "asset.share": msg("audit::修改资产的分享设置"),
   "asset.link.create": msg("audit::创建分享链接"),

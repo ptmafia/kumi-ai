@@ -119,7 +119,7 @@ const BLOB_GRACE_MS = 7 * DAY;
  * 文件正文回收：内容寻址存储，资产删了（或更新出新版本后旧版本也删了）正文不会自动删。
  * 引用 = 本空间文件 / 应用 / 团队模板资产（含回收站里的）当前明细与全部历史版本里出现的 sha（应用的发布历史在明细里，每一版的构建产物与源码快照都算引用），
  * 以及官方模块登记在用的图片（module_media）、官方模块存在对象存储里的内容（草稿、版本、修订快照、组件代码）、
- * 资产版本快照、HTML 资产正文、技能正文、MCP 工具清单、本体定义与发布版本，以及超阈值转存的载荷（评测结果、对话引擎的事件 / 会话提交 / 动作结果 / 旧消息，PAYLOAD_COLUMNS）。
+ * 资产版本快照、HTML 资产正文、技能正文、MCP 工具清单、本体定义与发布版本，以及超阈值转存的载荷（评测结果、对话引擎的事件 / 会话提交 / 动作结果 / 旧消息，payloadColumns）。
  * 只删最后写入超过 7 天的：先写对象存储、再登记引用，刚写入的可能还没有引用（多节点下也以数据库引用为准）。商店快照（__store__）不在这里管。
  */
 async function collectBlobs(): Promise<number> {
@@ -196,9 +196,9 @@ async function referencedShas(workspaceId: string, payloads?: Map<string, Set<st
     if (media.length < 1000) break;
   }
   // 官方模块存在对象存储里的内容（落地页草稿 / 版本源与成品、表单草稿 / 版本定义、修订快照、组件代码）：库里还登记着 sha 就是在用
-  for (const [entity, cols] of MODULE_CONTENT_SHAS) {
+  for (const [entity, cols, pk] of moduleContentShas()) {
     for (let skip = 0; ; skip += 1000) {
-      const rows = (await repo(entity as never).find({ where: { workspaceId }, select: Object.fromEntries([...cols, ...PK_OF.get(entity)!].map((c) => [c, true])) as never, order: Object.fromEntries(PK_OF.get(entity)!.map((c) => [c, "ASC"])) as never, skip, take: 1000 })) as Record<string, unknown>[];
+      const rows = (await repo(entity as never).find({ where: { workspaceId }, select: Object.fromEntries([...cols, ...pk].map((c) => [c, true])) as never, order: Object.fromEntries(pk.map((c) => [c, "ASC"])) as never, skip, take: 1000 })) as Record<string, unknown>[];
       for (const r of rows) for (const c of cols) if (typeof r[c] === "string" && r[c]) out.add(r[c] as string);
       if (rows.length < 1000) break;
     }
@@ -238,39 +238,30 @@ async function referencedShas(workspaceId: string, payloads?: Map<string, Set<st
   return out;
 }
 
-/** 官方模块与本体各表里指向对象存储的 sha 列（迁移 1758000080700、1758000080900）与主键（分页排序用） */
-const MODULE_CONTENT_SHAS: [unknown, string[]][] = [
-  [LandingPages, ["draftSha"]],
-  [LandingPageVersions, ["sourceSha", "compiledSha", "settingsSha", "icon32Sha", "icon180Sha"]],
-  [ModuleRevisions, ["snapshotSha"]],
-  [Forms, ["draftSha"]],
-  [FormVersions, ["defSha"]],
-  [LpComponents, ["htmlSha", "cssSha", "jsSha"]],
+/**
+ * 官方模块与本体各表里指向对象存储的 sha 列（迁移 1758000080700、1758000080900）与主键（分页排序用）。
+ * 写成函数：实体是 entities.ts 里 initDb() 时才赋值的 `export let`，模块顶层就取会拿到 undefined
+ *（本模块会被 ontology/import.ts 等在 initDb 之前静态 import）。
+ */
+const moduleContentShas = (): [unknown, string[], string[]][] => [
+  [LandingPages, ["draftSha"], ["id"]],
+  [LandingPageVersions, ["sourceSha", "compiledSha", "settingsSha", "icon32Sha", "icon180Sha"], ["pageId", "version"]],
+  [ModuleRevisions, ["snapshotSha"], ["assetId", "rev"]],
+  [Forms, ["draftSha"], ["id"]],
+  [FormVersions, ["defSha"], ["formId", "version"]],
+  [LpComponents, ["htmlSha", "cssSha", "jsSha"], ["id"]],
   // 本体草稿 / 已发布定义、发布版本的定义（迁移 1758000080900）
-  [AssetOntologies, ["draftSha", "publishedSha"]],
-  [OntoVersions, ["definitionSha"]],
+  [AssetOntologies, ["draftSha", "publishedSha"], ["id"]],
+  [OntoVersions, ["definitionSha"], ["id"]],
   // 会话附件与首页附件的字节（迁移 1758000081100，server/engine/uploads.ts）
-  [SessionUploads, ["sha"]],
+  [SessionUploads, ["sha"], ["id"]],
   // 企划草稿与待采用候选（迁移 1758000081500，server/plans/service.ts）
-  [Plans, ["draftSha"]],
-  [PlanCandidates, ["contentSha"]],
+  [Plans, ["draftSha"], ["id"]],
+  [PlanCandidates, ["contentSha"], ["planId", "act"]],
 ];
-const PK_OF = new Map<unknown, string[]>([
-  [LandingPages, ["id"]],
-  [LandingPageVersions, ["pageId", "version"]],
-  [ModuleRevisions, ["assetId", "rev"]],
-  [Forms, ["id"]],
-  [FormVersions, ["formId", "version"]],
-  [LpComponents, ["id"]],
-  [AssetOntologies, ["id"]],
-  [OntoVersions, ["id"]],
-  [SessionUploads, ["id"]],
-  [Plans, ["id"]],
-  [PlanCandidates, ["planId", "act"]],
-]);
 
 /** 单条超过阈值、正文转存进对象存储的载荷列（server/blobs/payload.ts）：库里那一格是 {"$blob":"<sha>",…} */
-const PAYLOAD_COLUMNS: [unknown, string][] = [
+const payloadColumns = (): [unknown, string][] => [
   [EvalResults, "data"],
   [Events, "data"],
   [SessionCommits, "writes"],
@@ -282,7 +273,7 @@ const PAYLOAD_COLUMNS: [unknown, string][] = [
 /** 载荷引用里的 sha，按工作空间分组（ws 给了就只查这个空间） */
 async function payloadShas(workspaceId?: string): Promise<Map<string, Set<string>>> {
   const out = new Map<string, Set<string>>();
-  for (const [entity, col] of PAYLOAD_COLUMNS) {
+  for (const [entity, col] of payloadColumns()) {
     const qb = repo(entity as never)
       .createQueryBuilder("t")
       .select('"t"."workspaceId"', "ws")

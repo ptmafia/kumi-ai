@@ -52,7 +52,7 @@ The fear when migrating old pages is "it looks the same but you can't change it"
 
 - **Images**: under **Image** in the Library, filter **From pages**; images that couldn't be fetched are listed in the page check.
 - **Code**: in the editor's left panel, **Code → Code tags → This page's code**. A recognized GTM container ID becomes a GTM tag, the rest custom code; code that can't go in the head moves to the end of body.
-- **Fonts**: those uploaded as font assets are in the font library; Google and system fonts follow the page font rules, and anything unfetchable shows up as a missing font — see [Add fonts to a landing page](/en/apps/landing-page-fonts/).
+- **Fonts**: those uploaded as font assets are in the font library (like automatically saved images, they stay out of the library's "All types" list — choose "Files" to see them); Google and system fonts follow the page font rules, and anything unfetchable shows up as a missing font — see [Add fonts to a landing page](/en/apps/landing-page-fonts/).
 - **What wasn't restored**: the editor's **Page check** gains a "Not restored on import" section; each item jumps to its section, and **Got it** clears it once handled; items for deleted sections disappear.
 
 ## Things to know

@@ -373,7 +373,7 @@ export function summarize(kind: AssetKind, data: any): Record<string, unknown> {
           ? { width: num(data.image.width), height: num(data.image.height), alt: str(data.image.alt), tags: Array.isArray(data.image.tags) ? data.image.tags.map(String) : [], origin: str(data.image.origin) }
           : {}),
         // 字体资产（shared/fonts/sfnt.ts）：家族名、字重、样式、字形数进列表冗余（字体选择器、资产库不读明细）
-        ...(data?.font && typeof data.font === "object" ? { font: { family: str(data.font.family), weight: num(data.font.weight), style: str(data.font.style), glyphs: num(data.font.glyphs), kind: str(data.font.kind) } } : {}),
+        ...(data?.font && typeof data.font === "object" ? { font: { family: str(data.font.family), weight: num(data.font.weight), style: str(data.font.style), glyphs: num(data.font.glyphs), kind: str(data.font.kind), ...(data.font.origin === "import" ? { origin: "import" } : {}) } } : {}),
       };
     case "app":
       return {

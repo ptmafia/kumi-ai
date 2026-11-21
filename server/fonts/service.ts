@@ -20,7 +20,8 @@ import { FONT_EXT_OF_MIME, fontUrl } from "../../shared/fonts/files.ts";
 import { FONT_WEIGHTS, sameFamilyName } from "../../shared/fonts/declaration.ts";
 import { libraryFamiliesOf, type LibraryFamily } from "../../shared/fonts/usage.ts";
 
-export type FontMetaStored = { family: string; weight: number; style: "normal" | "italic"; glyphs: number; kind: FontKind };
+/** origin：import = 导入网页时自动入库（资产库「所有类型」不列，同自动入库的图片；按「文件」筛、字体选择器照常有）；人传的不记 */
+export type FontMetaStored = { family: string; weight: number; style: "normal" | "italic"; glyphs: number; kind: FontKind; origin?: "import" };
 export type StoredFont = FontMetaStored & { assetId: string; name: string; url: string; sha: string; bytes: number; reused: boolean };
 export type FontItem = FontMetaStored & { assetId: string; name: string; url: string; sha: string; bytes: number; ownerId: string; updatedAt: number; mine: boolean };
 
@@ -36,7 +37,7 @@ const fileNameOf = (name: string | undefined, sha: string, ext: string) => {
 export type FontOverride = { family?: string; weight?: number; style?: "normal" | "italic" };
 
 /** 存一个字体文件成字体资产（规则见文件头） */
-export async function storeFont(ctx: Context, input: { bytes: Uint8Array; name?: string; override?: FontOverride; base?: string }): Promise<StoredFont> {
+export async function storeFont(ctx: Context, input: { bytes: Uint8Array; name?: string; override?: FontOverride; base?: string; origin?: "import" }): Promise<StoredFont> {
   if (ctx.role === "viewer") fail(403, "查看者不能上传字体");
   // 地址与当前请求同源（publicBaseUrl(req)；配了 KUMI_PUBLIC_URL 时就是它）
   const base = input.base ?? publicBaseUrl();
@@ -59,7 +60,7 @@ export async function storeFont(ctx: Context, input: { bytes: Uint8Array; name?:
   const weight = o.weight !== undefined ? o.weight : meta!.weight;
   if (!(FONT_WEIGHTS as number[]).includes(weight)) fail(400, "字重要是 100–900 之间的整百", undefined, { code: "font_invalid" });
   const style = o.style ?? meta!.style;
-  const font: FontMetaStored = { family, weight, style, glyphs: meta!.glyphs, kind: kind! };
+  const font: FontMetaStored = { family, weight, style, glyphs: meta!.glyphs, kind: kind!, ...(input.origin ? { origin: input.origin } : {}) };
   const mime = FONT_MIME[kind!];
   const sha = await storeAssetBytes(ctx, bytes);
   const { createAsset, updateAsset } = await import("../assets/repo.ts");
@@ -68,9 +69,12 @@ export async function storeFont(ctx: Context, input: { bytes: Uint8Array; name?:
   const found = await ownFont(ctx.workspaceId, ownerId, sha);
   const fileName = fileNameOf(input.name, sha, kind!);
   if (found) {
-    const same = found.font && found.font.family === family && found.font.weight === weight && found.font.style === style;
-    if (!same) await updateAsset(ctx, found.id, { data: { format: "file", fileName: found.fileName, mimeType: mime, size: bytes.byteLength, sha, agentId: "", sessionId: "", font } });
-    return { assetId: found.id, name: found.fileName, url: fontUrl(base, found.id, sha, kind!), sha, bytes: bytes.byteLength, reused: true, ...font };
+    // 来源：人自己再传一次导入来的字体 → 算人传的（在「所有类型」里列出来）；导入碰上人传过的 → 不改成自动入库
+    const origin = found.font?.origin === "import" && input.origin === "import" ? "import" : undefined;
+    const next: FontMetaStored = { family, weight, style, glyphs: meta!.glyphs, kind: kind!, ...(origin ? { origin } : {}) };
+    const same = found.font && found.font.family === family && found.font.weight === weight && found.font.style === style && found.font.origin === next.origin;
+    if (!same) await updateAsset(ctx, found.id, { data: { format: "file", fileName: found.fileName, mimeType: mime, size: bytes.byteLength, sha, agentId: "", sessionId: "", font: next } });
+    return { assetId: found.id, name: found.fileName, url: fontUrl(base, found.id, sha, kind!), sha, bytes: bytes.byteLength, reused: true, ...next };
   }
   const a = await createAsset(ctx, "file", fileName, { format: "file", fileName, mimeType: mime, size: bytes.byteLength, sha, agentId: "", sessionId: "", font }, { ownerId });
   return { assetId: a.id, name: fileName, url: fontUrl(base, a.id, sha, kind!), sha, bytes: bytes.byteLength, reused: false, ...font };

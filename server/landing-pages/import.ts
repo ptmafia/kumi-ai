@@ -961,7 +961,7 @@ export async function commitImport(ctx: Context, id: string, body: ImportCommitB
     for (const f of m.fonts) {
       const bytes = await getBlob(ctx.workspaceId, f.sha).catch(() => null);
       if (!bytes) continue;
-      const st = await storeFont(ctx, { bytes: new Uint8Array(bytes), name: f.name, override: { family: f.family, weight: f.weight, style: f.style }, ...(base ? { base } : {}) }).catch((e) => void log.warn("[lp-import] 字体存成资产失败", { family: f.family, err: e instanceof Error ? e.message : String(e) }));
+      const st = await storeFont(ctx, { bytes: new Uint8Array(bytes), name: f.name, override: { family: f.family, weight: f.weight, style: f.style }, origin: "import", ...(base ? { base } : {}) }).catch((e) => void log.warn("[lp-import] 字体存成资产失败", { family: f.family, err: e instanceof Error ? e.message : String(e) }));
       if (st && !st.reused) createdAssets.push(st.assetId);
     }
     const swap = (s: string) => s.replace(/kumi-asset:(\w+)/g, (_m, k: string) => urls[k] ?? "");

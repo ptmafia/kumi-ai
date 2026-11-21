@@ -305,3 +305,28 @@ test("font migration can run twice", async () => {
   const fonts = (await app.request("/fonts")).body.items as any[];
   assert.ok(fonts.length >= 1);
 });
+
+test("导入网页带来的字体不挤占资产库「所有类型」：同自动入库的图片，按「文件」筛、字体库照常有；人再传一次同一份字节就列出来", async () => {
+  const { storeFont } = await import("../server/fonts/service.ts");
+  const ITALIC = new Uint8Array(readFileSync(join(LIB, "LiberationSans-BoldItalic.ttf")));
+  const st = await storeFont(owner, { bytes: ITALIC, name: "Imported-BoldItalic.ttf", origin: "import" });
+  assert.equal(st.reused, false);
+  assert.equal(JSON.parse((await findRow("assets", { id: st.assetId })).summary).font.origin, "import");
+  const ids = async (path: string) => ((await app.request(path)).body.items as any[]).map((i) => i.id);
+  // 资产库界面的「所有类型」（各类型连起来传 + hideAuto=1）与不带类型的列表：不列
+  assert.ok(!(await ids("/assets?flat=1&kind=page,file,form,landing_page,design_spec&hideAuto=1&limit=200")).includes(st.assetId));
+  assert.ok(!(await ids("/assets?flat=1&limit=200")).includes(st.assetId));
+  // 人传的字体照常列
+  const mine = ((await app.request("/fonts")).body.items as any[]).find((f) => f.weight === 400 && f.style === "normal")!;
+  assert.ok((await ids("/assets?flat=1&kind=page,file,form,landing_page,design_spec&hideAuto=1&limit=200")).includes(mine.assetId));
+  // 按「文件」筛、字体库：照常有
+  assert.ok((await ids("/assets?flat=1&kind=file&limit=200")).includes(st.assetId));
+  assert.ok(((await app.request("/fonts")).body.items as any[]).some((f) => f.assetId === st.assetId));
+  // 导入再碰上同一份：还是自动入库；人自己再传一次：算人传的，列出来
+  assert.equal((await storeFont(owner, { bytes: ITALIC, origin: "import" })).assetId, st.assetId);
+  assert.ok(!(await ids("/assets?flat=1&limit=200")).includes(st.assetId));
+  const again = await upload(ITALIC);
+  assert.equal(again.body.assetId, st.assetId);
+  assert.ok((await ids("/assets?flat=1&limit=200")).includes(st.assetId));
+  assert.equal(JSON.parse((await findRow("assets", { id: st.assetId })).summary).font.origin, undefined);
+});

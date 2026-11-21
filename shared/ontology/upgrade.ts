@@ -170,8 +170,45 @@ export function upgradeDef<T extends OntologyDef | null | undefined>(def: T, set
         });
     }
   }
+  const types = Array.isArray(d.types) ? d.types.map(upgradePtengineSources) : d.types;
+  if (Array.isArray(d.types) && types.some((t, i) => t !== d.types[i])) changed = true;
   if (!changed) return def;
-  return { ...d, metrics, constraints, guidance, measures } as T;
+  return { ...d, types, metrics, constraints, guidance, measures } as T;
+}
+
+/** Ptengine 旧时间预设串 → CalendarTimeRange（last_N_days → lastDays；today / yesterday 原样） */
+function ptengineRange(v: string): Record<string, unknown> | null {
+  const m = /^last_(\d+)_days$/.exec(v);
+  if (m) return { key: "lastDays", days: Number(m[1]) };
+  if (v === "today" || v === "yesterday") return { key: v };
+  return null;
+}
+
+/**
+ * Ptengine 数据包 v1 存下的来源参数（customStart / customEnd、预设串 timeRange）→ v2 的 timeRange 对象。
+ * Ptengine 11 月起所有入口只认 timeRange 对象（server/ontology/packs/ptengine.ts 文件头），已建好的本体读出来时就改写，不用重套数据包（安全评审 I3）。
+ */
+function upgradePtengineSources<T>(t: T): T {
+  const type = t as unknown as { sources?: unknown[] };
+  if (!isObj(type) || !Array.isArray(type.sources)) return t;
+  let touched = false;
+  const sources = type.sources.map((src) => {
+    const x = src as { action?: unknown; integration?: unknown; pack?: { platform?: unknown }; input?: { params?: Record<string, unknown> } };
+    if (!isObj(x) || x.action !== "Run-Query" || (x.integration !== "ptengine" && x.pack?.platform !== "ptengine") || !isObj(x.input) || !isObj(x.input.params)) return src;
+    const p = x.input.params;
+    let next: Record<string, unknown> | null = null;
+    if (p.customStart !== undefined || p.customEnd !== undefined) {
+      const { customStart, customEnd, ...rest } = p;
+      next = { ...rest, timeRange: { key: "custom", startTime: customStart, endTime: customEnd } };
+    } else if (typeof p.timeRange === "string") {
+      const r = ptengineRange(p.timeRange);
+      if (r) next = { ...p, timeRange: r };
+    }
+    if (!next) return src;
+    touched = true;
+    return { ...x, input: { ...x.input, params: next } };
+  });
+  return touched ? ({ ...type, sources } as unknown as T) : t;
 }
 
 /** 标了 legacy 的说明（旧写法的验证规则，待处理） */

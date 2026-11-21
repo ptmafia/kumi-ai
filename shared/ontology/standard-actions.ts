@@ -159,7 +159,7 @@ export const STANDARD_ACTIONS: StandardActionSpec[] = [
   { ...shopify("get_product_inventory", null), inputs: ["query (const)", "variables"], note: "variables: { first（≤ 5）, query（handle:a,b 或 (id:1 OR id:2)）}；每件商品最多 100 个款式" },
   shopify("get_shop", null),
   shopify("count_orders", null),
-  // Ptengine（MCP，只读，scope query:read；https://helps.ptengine.com/en/ai/mcp）：Run-Query 按 queryType 分派，一次只能按一个维度分组；
+  // Ptengine（导入的档案经 Kumi 代理，或官方 MCP；只读）：Run-Query 按 queryType 分派，一次只能按一个维度分组；
   // 返回 { title, columns, rows: [[…]], time_range, metadata }，取数时由 server/ontology/mcp-source.ts 把 rows 摊成 records（按列名取值）。
   // 不翻页（一次最多 limit 行，默认 10,000）；按一个维度分组又要按天时，来源按单日切块（rangeChunkDays: 1，每块一天），日期取自 time_range
   {
@@ -173,7 +173,7 @@ export const STANDARD_ACTIONS: StandardActionSpec[] = [
     wholeRange: true,
     // 平台限流没有公开：同一来源最多同时 2 块
     concurrency: 2,
-    note: "params.customStart / customEnd（YYYY-MM-DD，含两端）覆盖 timeRange；dimension 只能一个",
+    note: "params.timeRange 写对象：{ key: \"custom\", startTime, endTime }（YYYY-MM-DD，含两端）或 { key: \"lastDays\", days }（旧的 customStart / customEnd、预设串已不收）；dimension 只能一个",
   },
   { platform: "ptengine", name: "List-Profiles", method: "MCP", path: "", inputs: [], page: NONE, note: "返回 { profiles: [{ id, name, domain }] }" },
   { platform: "ptengine", name: "List-Catalog", method: "MCP", path: "", inputs: ["kind", "profileId", "params?"], page: NONE, note: "kind: pages / events / goals / experiences …；返回形状随 kind 不同（goals → { goals: [{ goal_id, name, … }] }）" },

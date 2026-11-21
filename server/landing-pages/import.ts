@@ -860,10 +860,13 @@ export function importKickoff(ui: Locale, o: { source: ImportSourceInfo; section
   if (rest.length)
     lines.push(
       translate(ui, msg("还原不了的地方：{list}。"), {
-        list: rest
-          .map((r) => {
-            const n = o.sectionNo(r.ptId);
-            return importRiskText(ui, r) + (n ? translate(ui, msg("（第 {n} 个区块）"), { n }) : "");
+        // 同一类合成一句（计数相加、区块序号列在一起）
+        list: [...new Set(rest.map((r) => r.kind))]
+          .map((kind) => {
+            const same = rest.filter((r) => r.kind === kind);
+            const nos = [...new Set(same.map((r) => o.sectionNo(r.ptId)).filter((n): n is number => !!n))].sort((x, y) => x - y);
+            const text = importRiskText(ui, { kind, count: same.reduce((sum, r) => sum + r.count, 0) });
+            return text + (nos.length ? translate(ui, msg("（第 {n} 个区块）"), { n: nos.join(", ") }) : "");
           })
           .join("；"),
       }),

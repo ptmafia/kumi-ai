@@ -136,7 +136,7 @@ const dict: Record<string, string> = {
   "识别出 {sections} 个区块；图片 {images} 张，转换后存进图片资产": "Found {sections} sections; {images} images will be saved to image assets when converted",
   "请对照原页把这页补齐、润色：先看整页，找出需要补的区块（内容缺了、排版明显不对、手机上不好看、图片太大），只改这些，改动尽量合并；不要整页重做，文字逐字保留。区块名和按钮的埋点名也改成看得懂的。": "Please fill in and polish this page against the original: look over the whole page, find the sections that need work (missing content, clearly wrong layout, poor on mobile, oversized images), change only those and combine the changes where you can. Don't redo the whole page and keep the text word for word. Also give sections and button tracking names readable names.",
   "还原不了的地方：{list}。": "Parts that couldn't be restored: {list}.",
-  "（第 {n} 个区块）": " (section {n})",
+  "（第 {n} 个区块）": " (sections {n})",
   "原页上的表单没有还原：其它都改完之后，再问我用哪份 Kumi 表单替换。": "The original page's forms weren't restored: after everything else is done, ask me which Kumi form to use instead.",
   "导入的页面结构有问题，没能转成页面：请重新导入或换一个来源": "The imported page's structure has a problem, so it couldn't be converted. Import again or use another source",
 };

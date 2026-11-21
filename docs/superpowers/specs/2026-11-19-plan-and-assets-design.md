@@ -241,3 +241,13 @@
 10. **语言**：产物语言一次请求内固定；商品名、品牌名保留原文。每轮以当前已存定稿为基线（module_read），不靠会话记忆。
 11. **命名**：界面中「企划 / 企划案」（不用策划）、三幕「诉求设计 / 构成 / 线框」；日「企画 / 企画案」「訴求設計 / 構成 / ワイヤーフレーム」；英「Plans / Plan」「Messaging / Outline / Wireframe」；子项照概念文档 §4.1。代码保留 `plan`，企划字段一律写全（planAssetId、fromPlanId、planRev）避开计费的 plan；三幕 key 统一 `messaging | outline | wireframe`。
 12. 「生产可用」验收以概念文档 §5 的 24 条为准。
+
+## 15. Ptengine 原生接入的用户裁定（2026-11-21，回答三份调研的关键问题）
+
+依据：`2026-11-21-ptengine-experience.md`、`2026-11-21-ptengine-heatmap-experience-insight.md`、`2026-11-21-custom-app-vs-ptengine.md`。
+
+1. **不走灰度名单，直接导入 Ptengine 档案完成初始化**：用户在 Kumi 里接上 Ptengine 后，Kumi 导入其可见的 Ptengine 档案（成为资产），据此完成工作空间初始化（本体 Ptengine 数据源、追踪代码、域名等），不依赖 Ptengine 侧把 Kumi 加进灰度名单。
+2. **新增域名管理（与 Ptengine 一致）**：域名是一种资产；用户把自己的域名 CNAME 到 Kumi，落地页发布到用户自己的域名上（也解决托管页 `/s/` 装不上 Ptengine 追踪代码的问题——落地页走客户域名，按档案登记域名即可采集）。实现前先调研 Ptengine 的域名管理（界面、校验、证书、与档案域名登记的关系）。
+3. **Experience 直接接 5.0**（不等新一代 iam V2）。
+4. **凭据：服务间调用**。Kumi 调 Ptengine 接口走服务间凭据（用户会提供调用 key，存本机 / 部署环境变量，不进仓库），替代 §14 的「用 Ptengine 账号密码登录、存 JWT」主路径。仍需把 Kumi 用户 / 工作空间对应到 Ptengine 账号与档案（身份绑定方式在 §14 修订里定：服务间调用带账号标识时，必须由 Kumi 侧校验该用户确实拥有该 Ptengine 账号 / 档案，不能只凭用户自填）。§14 里 sid 归属校验、头部白名单等防护保留。
+5. **Ptengine 应用后端不能调用 Kumi**：自定义应用迁移方案 (c) 中「应用后端带 App Token 调 Kumi 能力」这一步不成立，需改为只经前端宿主桥（Kumi 作为 PtApp 宿主时提供 `kumi.*`）或其它方式，迁移方案待按此修订后再定。

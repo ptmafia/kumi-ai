@@ -473,8 +473,9 @@ export function importCore(JSDOM: any, fflate?: any) {
           missingImages.add(url);
           visual = true;
         } else {
+          // 同一张图用在几处只算一张
+          if (!missingImages.has(url)) risk("image_missing", sec, url.split("/").pop()?.slice(0, 60));
           missingImages.add(url);
-          risk("image_missing", sec, url.split("/").pop()?.slice(0, 60));
         }
       } else if (/gradient\(/.test(bi)) {
         // 渐变：颜色换成十六进制、空格换下划线，写成任意值背景
@@ -754,10 +755,11 @@ export function importCore(JSDOM: any, fflate?: any) {
         usedAssets.add(a.key);
         return { t: "leaf", kind: "media", el, html: `<img data-pt-type="media" src="kumi-asset:${a.key}" alt="${escA(alt)}" class="${cls.join(" ")}">` };
       }
+      const firstMiss = !url || !missingImages.has(url);
       if (url) missingImages.add(url);
       // 取不到的外链图保留原地址（保存时会再取一次）；SVG 不行（不收成图片资产，编辑器也加载不了外链），写占位
       if (url && input.keepRemote && /^https:\/\//.test(url) && !/\.svg(?:$|\?)/i.test(url)) return { t: "leaf", kind: "media", el, html: `<img data-pt-type="media" src="${escA(url)}" alt="${escA(alt)}" class="${cls.join(" ")}">` };
-      if (url || raw) risk("image_missing", sec, (url ?? raw ?? "").split("/").pop()?.slice(0, 60));
+      if ((url || raw) && firstMiss) risk("image_missing", sec, (url ?? raw ?? "").split("/").pop()?.slice(0, 60));
       const aspect = w > 0 && h > 0 ? `aspect-[${Math.round(w)}/${Math.round(h)}]` : "aspect-[4/3]";
       const prompt = alt || input.labels.imageFrom.replace("{name}", (url ?? raw ?? "").split("/").pop()?.slice(0, 60) ?? "");
       return { t: "leaf", kind: "media", el, html: `<img data-pt-type="media" data-pt-placeholder data-pt-image-prompt="${escA(prompt)}" src="" alt="${escA(alt)}" class="${["w-full", aspect, "object-cover"].join(" ")}">` };
@@ -1064,7 +1066,8 @@ export function importCore(JSDOM: any, fflate?: any) {
       // 缩略网格只给「原本竖排、子项基本只是图」的情况（文字很少、没有按钮）；原本就是多列 / 横排的照常按它的排版转
       const holderSt = css(holder);
       const vertical = !/grid/.test(holderSt.display || "") && !(/flex/.test(holderSt.display || "") && !/column/.test(holderSt.flexDirection || "row"));
-      const mostlyImages = items.every((it) => clean(it.textContent ?? "").length <= 40 && !it.querySelector("button, a[class*=btn], a[class*=button]"));
+      // 有文字的按钮才算按钮（没文字的覆盖链接不算）
+      const mostlyImages = items.every((it) => clean(it.textContent ?? "").length <= 40 && !Array.from(it.querySelectorAll("button, a[class*=btn], a[class*=button]")).some((b) => clean(b.textContent ?? "")));
       if (!vertical || !mostlyImages) return null;
       const boxKids = items.slice(0, 24).flatMap((it) => walk(it, sec, 1, true));
       if (!boxKids.length) return null;

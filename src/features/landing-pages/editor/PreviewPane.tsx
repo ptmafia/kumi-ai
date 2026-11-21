@@ -6,6 +6,7 @@ import { AssetFrame } from "@/components/AssetFrame";
 import { Segmented } from "@/components/ui/segmented";
 import { Spinner } from "@/components/ui/spinner";
 import { t } from "@/lib/i18n";
+import { exportErrorText } from "./libraryRequests";
 
 /** 预览里内联的字体：单个最多 12MB、合计最多 24MB（data: 地址进沙箱 srcdoc，太大会拖垮预览）；超出的不内联 */
 const FONT_FILE_MAX = 12 * 1024 * 1024;
@@ -88,7 +89,7 @@ export function PreviewPane({ handle, pageId }: { handle: LpEditorHandle; pageId
         setHtml(r.html);
         setSkippedFonts(r.skippedFonts);
       })
-      .catch((e) => alive && setError((e as Error).message));
+      .catch((e) => alive && setError(exportErrorText(e)));
     return () => {
       alive = false;
     };

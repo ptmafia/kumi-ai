@@ -5,6 +5,7 @@ import { LONG_TIMEOUT_MS, isTransientError } from "@/lib/apiClient";
 import { nextPollDelay } from "./previewPoll";
 import { FilePreviewBody, ProjectPreviewPanel, type ProjectPreviewState } from "./FileAsset";
 import { TEXT_PREVIEW_MAX_BYTES, assetKind, type Asset, type AssetKind } from "./model";
+import type { FontInfo } from "./FileAsset";
 import { t } from "@/lib/i18n";
 
 /**
@@ -51,7 +52,7 @@ export function openFileAssetWindow(id: string, sha?: string) {
 /** 详情页的预览：按类型拉 blob（文本读成字符串），卸载时回收 blob: 地址。 */
 export function FileAssetPreview({ asset, sha }: { asset: Asset; sha?: string }) {
   const kind = assetKind(asset);
-  const needsBlob = kind === "pdf" || kind === "image" || (kind === "text" && (asset.data.size ?? 0) <= TEXT_PREVIEW_MAX_BYTES);
+  const needsBlob = kind === "pdf" || kind === "image" || kind === "font" || (kind === "text" && (asset.data.size ?? 0) <= TEXT_PREVIEW_MAX_BYTES);
   const [state, setState] = useState<{ url?: string; text?: string; error?: string | null }>({});
   useEffect(() => {
     if (!needsBlob) return;
@@ -74,7 +75,7 @@ export function FileAssetPreview({ asset, sha }: { asset: Asset; sha?: string })
     };
   }, [asset.id, sha, kind, needsBlob]);
   const effectiveKind: AssetKind = kind === "text" && !needsBlob ? "other" : kind;
-  return <FilePreviewBody kind={effectiveKind} name={asset.data.fileName ?? asset.name} url={state.url} text={state.text} entries={asset.data.entries} error={state.error} />;
+  return <FilePreviewBody kind={effectiveKind} name={asset.data.fileName ?? asset.name} url={state.url} text={state.text} entries={asset.data.entries} error={state.error} font={(asset.data as { font?: FontInfo }).font} />;
 }
 
 /**

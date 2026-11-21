@@ -905,6 +905,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     if (parts[0] === "design-specs" && (await (await import("./design-spec/api.ts")).handleDesignSpecsApi(req, res, ctx, parts, method!, { send, json }))) return;
     // 图片资产：正文 GET /api/files/:assetId/:file（能看图片或任一引用它的资产）、上传 POST /api/images（server/images/api.ts）
     if ((parts[0] === "files" || parts[0] === "images") && (await (await import("./images/api.ts")).handleImagesApi(req, res, ctx, parts, method!, { send, json }))) return;
+    // 字体资产（file，mime font/*，设计 2026-11-19 §7）：上传、字体库列表（server/fonts/api.ts）；正文与图片同一个 /api/files 接口
+    if (parts[0] === "fonts" && (await (await import("./fonts/api.ts")).handleFontsApi(req, res, ctx, parts, method!, { send }))) return;
     // 落地页组件（资产 lp_component，设计 §16）
     if (parts[0] === "lp-components" && (await (await import("./landing-pages/api.ts")).handleLpComponentsApi(req, res, ctx, parts, method!, { send, json }))) return;
     // 界面配置资产：侧栏与首页「今天」的生效界面、表单保存、撤回 / 回退 / 恢复团队默认 / 用这份界面（server/ui-config/routes.ts）

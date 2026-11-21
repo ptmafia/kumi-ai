@@ -240,7 +240,7 @@ export async function handoffPlan(ctx: Context, planId: string, input: HandoffIn
       // 页面没人改过：整页换成新线框，写一笔可撤回的修订
       const { DS, spec, unavailable } = await planSpec(ctx, d);
       let source = wf.source;
-      if (spec) source = (await DS.sourceWithSpec(source, spec.fields)).source;
+      if (spec) source = (await DS.sourceWithSpec(source, spec.fields, { fontsFor: ctx })).source;
       source = checkedSource(source);
       const rev = await writePage(ctx, row.id, row.draftRev, source);
       await recordRevision(ctx, { assetId: row.id, rev, label: translate(ui, msg("从企划「{name}」更新"), { name }), source: "ai", snapshot: row.draft, sessionId: by.sessionId ?? null });

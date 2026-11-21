@@ -66,7 +66,7 @@ export async function handleLandingPagesApi(req: IncomingMessage, res: ServerRes
     return send(res, await applySpecToPage(ctx, id, b.specId, b.baseRev, ui)), true;
   }
   if (parts.length === 3 && sub === "settings" && method === "PUT") {
-    const b = parse(z.object({ settings: z.object({ goal: z.string().max(200), previewFrames: z.array(z.number().int()).max(6), seo: seoPatch, designSpecFontsPending: z.literal(false) }).partial().strict() }).strict(), await json(req, 16 * 1024));
+    const b = parse(z.object({ settings: z.object({ goal: z.string().max(200), previewFrames: z.array(z.number().int()).max(6), seo: seoPatch }).partial().strict() }).strict(), await json(req, 16 * 1024));
     await updateSettings(ctx, id, b.settings, ui);
     return send(res, await getPage(ctx, id, base)), true;
   }

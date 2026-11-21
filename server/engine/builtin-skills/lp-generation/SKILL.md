@@ -80,7 +80,7 @@ ptx 的说法在 Kumi 里对应成：
 
 ## 改已有的页面
 
-先 `module_read`（需要细节再 `part` 取局部 HTML；结果里有 `designSpec` 时配色、字体、语气与禁用按它），只改用户要改的地方：文字 / 链接 / class 用 `set`，整块重写用 `replace`，调顺序用 `move`。`module_edit` 报 `stale_rev`（用户在编辑器里改过）：重新 `module_read`，在新内容上重做这笔，不覆盖用户的改动。报 `invalid_ops`：按结果里的 `rule`（和 `references/v4-format.md` §7）改了再交。
+先 `module_read`（需要细节再 `part` 取局部 HTML；结果里有 `designSpec` 时配色、字体、语气与禁用按它），只改用户要改的地方：文字 / 链接 / class 用 `set`，整块重写用 `replace`，调顺序用 `move`。换 / 加字体：`module_read` 的 `part: "fonts"` 看本页字体、没加载的字体和字体库（用户上传的品牌字体），`module_edit` 的 change 写 `{ "fonts": { "add": [{ "family": "…" }] } }`（字体库或 Google 字体，平台负责加载与发布时子集化），元素用返回的 `font-<token>` class；`{ "fonts": { "resolveMissing": true } }` 补上页面引用了却没加载的字体。`module_edit` 报 `stale_rev`（用户在编辑器里改过）：重新 `module_read`，在新内容上重做这笔，不覆盖用户的改动。报 `invalid_ops`：按结果里的 `rule`（和 `references/v4-format.md` §7）改了再交。
 
 ## 规则
 

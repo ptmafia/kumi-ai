@@ -3,7 +3,7 @@
 //   - 没有（web / public 节点）：写一条任务（沿用通用定时任务表 scheduled_jobs 的认领 / 心跳 / 中断重试，种类 heavy），
 //     经跨节点失效通道叫醒 worker 节点的定时任务循环；worker 算完把结果写回这一行并通知，调用方轮询这一行（收到通知立即再看），拿到后删掉。
 //   - 入参 / 结果是 JSON；超过 64 KB 的转存对象存储（server/blobs/payload.ts，与事件载荷同一套）。字节类的（图片）调用方先自己存进对象存储、只传 sha。
-//   - 种类在下面的 KINDS 里登记（字体子集化、导入解析以后加在这里）。
+//   - 种类在下面的 KINDS 里登记（导入解析以后加在这里）。
 // 调用方等待上限 HEAVY_WAIT_MS（缺省 120 秒）：worker 都不在时报错，不无限挂着。
 import { randomUUID } from "node:crypto";
 import { log } from "../log";
@@ -17,6 +17,7 @@ const KINDS: Record<string, HeavyFn> = {
   lp_compile: async (_ws, i) => (await import("../landing-pages/compile.ts")).compileWire(i),
   image_webp: async (ws, i) => (await import("../images/convert.ts")).toWebpWire(ws, i),
   image_icon: async (ws, i) => (await import("../images/convert.ts")).iconsWire(ws, i),
+  font_subset: async (ws, i) => (await import("../fonts/subset.ts")).subsetWire(ws, i),
 };
 export type HeavyKind = keyof typeof KINDS;
 

@@ -29,6 +29,7 @@ import { PlanStrip, usePlanArrival } from "./PlanStrip";
 import { kindLabel, type HostActions } from "./slots/actions";
 import { TopBar } from "./TopBar";
 import { useLpEditor } from "./useLpEditor";
+import { useFontAutoResolve } from "./fonts/useFontAutoResolve";
 import { VersionsDrawer } from "./VersionsDrawer";
 import { QuickImageGen, type QuickImageTarget } from "./quick-image/QuickImageGen";
 
@@ -66,6 +67,8 @@ export function LandingPageEditorPage({ id, tab = "edit", data, refresh }: { id:
   const ed = useLpEditor(id, data.workspace.role);
   const { handle, session, record, draft } = ed;
   usePageTitle(record?.name);
+  // 页面引用了却没加载的字体：打开时、AI 改完一轮后按字体库 → Google 字体自动补上（编辑页签、能编辑时；fonts/useFontAutoResolve.ts）
+  useFontAutoResolve({ handle: tab === "edit" ? handle : null, canEdit: ed.canEdit && !ed.readOnly, busy: ed.locked || ed.aiRunning || draft.status === "conflict", rev: draft.rev });
   const root = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(1440);
   useEffect(() => {

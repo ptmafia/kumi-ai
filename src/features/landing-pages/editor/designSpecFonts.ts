@@ -1,31 +1,32 @@
 /**
- * 设计规范的字体声明到落地页（设计 2026-11-19 §4「字体：Google 目录有就声明、字体资产有就绑定、都没有提示未命中」，
- * 照 frontend-base v4/editor-host/designSpecTheme.ts 的 declareSpecFonts）：
- *   - Google 目录里有的：在本页字体里声明（常规 + 粗体两档，目录里没有的取最接近的字重）——编辑器一个事务，进撤销栈；
- *   - 字体库（上传的字体资产）里有的：绑定——字体资产随字体任务（Task 12）接上，这里先留接口（library 恒为否），按未命中报；
- *   - 已经声明过的不重复；本页有上传 / 字体库字体时 Kumi 改不了整份声明（FontsPanel 同一条规则），全部按未命中报，不动页面。
+ * 编辑器里「套用设计规范」时声明规范的字体（设计 2026-11-19 §4、§7）：与服务端建页时同一条级联（server/fonts/declare.ts）——
+ *   - 字体库（工作空间里上传的字体，按家族名）里有：绑定整族；
+ *   - Google 目录里有：声明（常规 + 粗体两档，目录里没有的取最接近的字重）；
+ *   - 都没有：未命中，提示。
+ * 已经声明过的不重复；一个编辑器事务（进撤销栈）。编辑器被 AI 锁着时这次不做（skipped）。
+ * 新建页面套规范时字体已经在服务端写进页面，不用编辑器第一次打开时再声明。
  */
-import type { FontFamilyInput, LpEditorHandle } from "@ptengine/lp-editor";
+import type { LpEditorHandle } from "@ptengine/lp-editor";
 import { planFonts } from "../../../../shared/design-spec/theme.ts";
+import { libraryFamiliesOf } from "../../../../shared/fonts/usage.ts";
+import type { FontFamilyInput } from "../../../../shared/fonts/declaration.ts";
 import { declareWeights, findGoogleFont, loadGoogleFonts } from "../fonts/googleFonts";
-import { declarationOf } from "./left/FontsPanel";
+import { addFonts, inputForLibrary, libraryLookup } from "./fonts/declare";
+import { loadFontLibrary } from "./fonts/useFontLibrary";
 
-/** skipped：编辑器正被 AI 锁着（这一轮还在写页面），这次没做，不算没找到；解锁后再声明 */
-export type FontsOutcome = { declared: string[]; missed: string[]; skipped?: boolean };
+/** skipped：编辑器正被 AI 锁着（这一轮还在写页面），这次没做，不算没找到 */
+export type FontsOutcome = { declared: string[]; missed: string[]; skipped?: boolean; error?: string };
 
 export async function declareSpecFonts(handle: LpEditorHandle, families: string[]): Promise<FontsOutcome> {
   if (!families.length) return { declared: [], missed: [] };
   if (handle.aiLocked()) return { declared: [], missed: [], skipped: true };
-  const catalog = await loadGoogleFonts();
+  const [catalog, items] = await Promise.all([loadGoogleFonts(), loadFontLibrary().catch(() => [])]);
   if (handle.aiLocked()) return { declared: [], missed: [], skipped: true };
-  const views = handle.fontFamilies();
-  const plan = planFonts(families, { google: (f) => findGoogleFont(catalog, f)?.family ?? null, library: () => false, declared: views.map((v) => v.family) });
-  const missed = [...plan.library, ...plan.missed];
-  if (!plan.google.length) return { declared: [], missed };
-  const decl = declarationOf(views);
-  if (!decl) return { declared: [], missed: [...plan.google, ...missed] };
-  const add: FontFamilyInput[] = plan.google.map((family) => ({ source: "google", family, weights: declareWeights(findGoogleFont(catalog, family)!) }));
-  const out = handle.setFontFamilies([...decl, ...add]);
-  const ok = plan.google.filter((f) => out.some((v) => v.family === f));
-  return { declared: ok, missed: [...plan.google.filter((f) => !ok.includes(f)), ...missed] };
+  const lib = libraryLookup(libraryFamiliesOf(items));
+  const plan = planFonts(families, { google: (f) => (lib(f) ? null : (findGoogleFont(catalog, f)?.family ?? null)), library: (f) => !!lib(f), declared: handle.fontFamilies().map((v) => v.family) });
+  const add: FontFamilyInput[] = [...plan.library.map((f) => inputForLibrary(lib(f)!)), ...plan.google.map((family) => ({ source: "google" as const, family, weights: declareWeights(findGoogleFont(catalog, family)!) }))];
+  if (!add.length) return { declared: [], missed: plan.missed };
+  const r = addFonts(handle, add);
+  if (!r.ok) return { declared: [], missed: [...add.map((a) => a.family), ...plan.missed], ...(r.reason === "insecure" ? { error: "insecure" } : {}) };
+  return { declared: add.map((a) => a.family), missed: plan.missed };
 }

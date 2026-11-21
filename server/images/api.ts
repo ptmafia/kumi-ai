@@ -1,6 +1,6 @@
 /**
  * 图片资产的接口（设计 docs/superpowers/specs/2026-11-19-plan-and-assets-design.md §3）：
- *   GET  /api/files/:assetId/<sha>.<ext>  图片正文。读权限 = 能看这张图片资产，或能看任一引用这份字节的资产（server/images/service.ts canReadImage）；
+ *   GET  /api/files/:assetId/<sha>.<ext>  图片正文（字体文件同一个接口：<sha>.<woff2|woff|ttf|otf>，server/fonts/service.ts）。读权限 = 能看这张图片资产，或能看任一引用这份字节的资产（server/images/service.ts canReadImage）；
  *                                         sha 要是这张图当前或历史版本的、扩展名要和存下的类型一致；按存下的类型回、nosniff、长缓存（地址带内容哈希）。
  *   POST /api/images                      上传一张图成图片资产（编辑者以上）：图片原始字节、multipart（第一个文件）、{ dataUrl } 或 { url }（服务端下载）
  *                                         → StoredImage（同一用户同一张图复用已有的资产，reused: true）。?name= 原文件名、?originalBytes= 浏览器压缩前的大小
@@ -25,6 +25,8 @@ import { assertBlobReadable } from "../assets/blobs.ts";
 import { fail, parse, type Context } from "../store";
 import { msg } from "../../shared/i18n/index.ts";
 import { IMAGE_EXT, IMAGE_FILE_RE } from "../../shared/images.ts";
+import { FONT_EXT_OF_MIME, FONT_FILE_RE } from "../../shared/fonts/files.ts";
+import { mimeOfFontSha } from "../fonts/service.ts";
 import { IMAGE_MAX_BYTES, canReadImage, mimeOfImageSha, storeImage } from "./service.ts";
 import { requestLocale } from "../locale.ts";
 import { authorize } from "../store";
@@ -85,19 +87,20 @@ export async function uploadOf(req: IncomingMessage, json: Helpers["json"]): Pro
   return { bytes: new Uint8Array(await rawBody(req, IMAGE_MAX_BYTES)) };
 }
 
-/** GET /api/files/:assetId/:file */
+/** GET /api/files/:assetId/:file：图片，或字体文件（字体资产与图片同一套读权限，server/fonts/service.ts） */
 export async function sendImage(res: ServerResponse, ctx: Context, assetId: string, file: string): Promise<void> {
-  const m = IMAGE_FILE_RE.exec(file);
-  const gone = () => fail(404, "图片不存在");
+  const fm = FONT_FILE_RE.exec(file);
+  const m = fm ?? IMAGE_FILE_RE.exec(file);
+  const gone = () => (fm ? fail(404, "字体不存在") : fail(404, "图片不存在"));
   if (!m) gone();
   const row = await repo(Assets).findOne({ where: { id: assetId, workspaceId: ctx.workspaceId } });
   if (!row || row.kind !== "file") gone();
   const sha = m![1]!;
-  const mime = await mimeOfImageSha(row!, sha);
+  const mime = fm ? await mimeOfFontSha(row!, sha) : await mimeOfImageSha(row!, sha);
   // 扩展名要和存下的类型一致（不按扩展名猜类型）；没权限与不存在一样回 404（不暴露存在性）
-  if (!mime || IMAGE_EXT[mime] !== m![2] || !(await canReadImage(ctx, row!, sha))) gone();
+  if (!mime || (fm ? FONT_EXT_OF_MIME[mime] : IMAGE_EXT[mime]) !== m![2] || !(await canReadImage(ctx, row!, sha))) gone();
   await assertBlobReadable(ctx.workspaceId, row!.id, sha);
-  const bytes = await readStoredBytes(ctx, sha, msg("图片不存在"));
+  const bytes = await readStoredBytes(ctx, sha, fm ? msg("字体不存在") : msg("图片不存在"));
   res.writeHead(200, {
     "Content-Type": mime!,
     "Content-Length": String(bytes.byteLength),

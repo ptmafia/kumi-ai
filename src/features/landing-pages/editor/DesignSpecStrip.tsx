@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Palette } from "lucide-react";
 import type { LandingPageDesignSpec } from "../../../../shared/landing-pages/api.ts";
@@ -7,22 +7,19 @@ import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, Dia
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
 import { joinList, t } from "@/lib/i18n";
-import { applyDesignSpecToPage, getDesignSpec } from "@/features/design-spec/api";
+import { applyDesignSpecToPage } from "@/features/design-spec/api";
 import { DesignSpecPicker, useDesignSpecOptions, type SpecChoice } from "@/features/design-spec/DesignSpecPicker";
-import { updateLandingSettings } from "../api";
 import { declareSpecFonts } from "./designSpecFonts";
 import type { LpEditor } from "./useLpEditor";
 
 type ApiErr = Error & { status?: number; code?: string };
-/** 编辑器空闲多久（没有 AI 在跑）才声明新建时套的规范字体 */
-const PENDING_FONTS_IDLE_MS = 2500;
 
 /**
  * 编辑器 AI 面板顶上的一行「设计规范」（设计 2026-11-19 §4「编辑器 AI 面板『套用设计规范』」「页面上提示『套用最新规范』」）：
  *   - 页面记着的规范改过了（版本更新）：「「X」改过了 · 套用最新」——不自动改页面；
  *   - 「套用设计规范…」：选一套（默认页面记着的那套，没有就最近的一套）→ 一笔改动：颜色写进主题（服务端 AI 编辑层事务，记一条可撤回的修订，
- *     编辑器应用同一组 op 进撤销栈）+ 字体声明（Google 目录里有的；没找到的提示）；提示里的「撤回」把这两步一起撤掉，⌘Z 也行。
- *   - 新建时套了规范、字体还没声明的页面（designSpecFontsPending）：编辑器第一次打开时声明字体，声明完清掉标记。
+ *     编辑器应用同一组 op 进撤销栈）+ 字体声明（字体库有就绑、Google 目录有就声明；没找到的提示）；提示里的「撤回」把这两步一起撤掉，⌘Z 也行。
+ *   - 新建时套的规范：颜色与字体都已在服务端写进页面（server/fonts/declare.ts），这里不用再做。
  * 工作空间还没有能用的规范、页面也没记着规范时这一行不出现（AI 面板原样）。
  */
 export function DesignSpecStrip({ pageId, ed }: { pageId: string; ed: LpEditor }) {
@@ -32,49 +29,8 @@ export function DesignSpecStrip({ pageId, ed }: { pageId: string; ed: LpEditor }
   const [open, setOpen] = useState(false);
   const [choice, setChoice] = useState<SpecChoice>(null);
   const [busy, setBusy] = useState(false);
-  const pendingDone = useRef(false);
 
   useEffect(() => setSpec(record?.designSpec ?? null), [record?.designSpec]);
-
-  // 新建时套了规范：字体等编辑器第一次打开再声明（服务端写不了 Google 字体链接）；只做一次。
-  // 从一句话建的主路径上，编辑器打开时 AI 还在逐块写页面（编辑器被 AI 锁着，声明会被拦下；AI 面板接上会话、报「在跑」也要一会儿）：
-  // 编辑器空闲一小段时间、确认没在跑之后再声明；AI 一跑就取消，这一轮结束后重新计时
-  const aiBusy = ed.locked || ed.aiRunning;
-  const busyRef = useRef(aiBusy);
-  busyRef.current = aiBusy;
-  const draftRef = useRef(ed.draft);
-  draftRef.current = ed.draft;
-  useEffect(() => {
-    if (!handle || !record || pendingDone.current || aiBusy || !ed.canEdit || !record.settings.designSpecFontsPending || !record.settings.designSpecId) return;
-    // 卸载 / 依赖变了：在途的这次作废（不提示、不清标记），下次重来
-    let cancelled = false;
-    const abandon = () => void (pendingDone.current = false);
-    const timer = setTimeout(() => {
-      if (busyRef.current || handle.aiLocked() || pendingDone.current) return;
-      pendingDone.current = true;
-      void (async () => {
-        try {
-          const s = await getDesignSpec(record.settings.designSpecId!);
-          if (cancelled || busyRef.current) return abandon();
-          const f = await declareSpecFonts(handle, s.fonts.map((x) => x.family));
-          // 正好又被 AI 锁上：这次没做，标记留着，解锁后再来
-          if (cancelled || f.skipped) return abandon();
-          if (f.missed.length) toast.warning(t("设计规范里的这些字体没找到，页面先用默认字体：{names}", { names: joinList(f.missed) }));
-          // 字体声明先存进草稿，存好了再清标记（冲突 / 没存上时标记留着，下次打开还会声明）
-          await draftRef.current.flush();
-          if (cancelled) return abandon();
-          await updateLandingSettings(pageId, { designSpecFontsPending: false });
-        } catch {
-          /* 读不到规范、草稿没存上或设置没写上：标记留着，下次再试 */
-          abandon();
-        }
-      })();
-    }, PENDING_FONTS_IDLE_MS);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [handle, record, ed.canEdit, pageId, aiBusy]);
 
   if (!ed.canEdit || !record) return null;
   const usable = options.specs ?? [];

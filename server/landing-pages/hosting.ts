@@ -3,6 +3,7 @@
  *
  *   GET /s/:slug/            线上那一版的成品（图片相对路径、信标已注入）；/s/:slug 跳到带斜杠的地址（相对路径的图片要靠它）
  *   GET /s/:slug/img/:file   页面用到的图片
+ *   GET /s/:slug/fonts/:file 页面用到的字体（线上那一版发布时子集化的 WOFF2，或回退的整字体；server/fonts/publish.ts 记在版本行的清单里才出）
  *   GET /s/:slug/favicon-32.png、/s/:slug/apple-touch-icon.png   线上那一版的网站图标两档（版本里生成的 PNG）
  *
  * - 只出 host = kumi、已发布、资产没进回收站的页面；别的一律 404。
@@ -25,6 +26,7 @@ import type { Context } from "../store";
 import { msg, translate } from "../../shared/i18n/index.ts";
 import { kumiHostedUrl, SLUG_RE } from "../../shared/landing-pages/source.ts";
 import { IMAGE_EXT, IMAGE_FILE_RE } from "../../shared/images.ts";
+import { FONT_FILE_RE, FONT_MIME_OF_EXT } from "../../shared/fonts/files.ts";
 import { finalizeHtml } from "./compile.ts";
 import { ICON_FILES, versionSnapshot } from "./seo.ts";
 import { invalidate, onInvalidate } from "../cluster/invalidate.ts";
@@ -144,7 +146,9 @@ export async function handleHostedPage(req: IncomingMessage, res: ServerResponse
     if (!compiled) return notFound(req, res);
     const snapshot = await versionSnapshot(v);
     const icons = v.icon32Sha && v.icon180Sha ? { s32: v.icon32Sha, s180: v.icon180Sha } : null;
-    const html = finalizeHtml(compiled, row.id, base, await (await import("../images/service.ts")).altsOf(row.workspaceId, row.id), { snapshot, pageUrl: kumiHostedUrl(base, row.slug), icons });
+    // 字体按版本行里记下的清单（发布时算好的子集）改写；老版本没记过就不改（发布时会算）
+    const fonts = (await import("../fonts/publish.ts")).versionFonts(v) ?? [];
+    const html = finalizeHtml(compiled, row.id, base, await (await import("../images/service.ts")).altsOf(row.workspaceId, row.id), { snapshot, pageUrl: kumiHostedUrl(base, row.slug), icons }, fonts);
     hit = { pageId: row.id, workspaceId: row.workspaceId, version: v.version, html, csp: pageCsp(html, new URL(base).origin), noIndex: !!snapshot?.seo.noIndex, icons, until: Date.now() + 60_000 };
     remember(key, hit);
   }
@@ -197,6 +201,29 @@ export async function handleHostedImage(req: IncomingMessage, res: ServerRespons
     "Cache-Control": "public, max-age=31536000, immutable",
     "X-Content-Type-Options": "nosniff",
     "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+  });
+  res.end(req.method === "HEAD" ? undefined : bytes);
+}
+
+/**
+ * GET /s/:slug/fonts/:file：线上那一版字体清单里的文件。页面跑在不透明源里（CSP sandbox），字体请求是跨源的 CORS 请求：带 Access-Control-Allow-Origin *
+ * （字体是公开发布物，不带凭据）。地址带内容哈希，长缓存。
+ */
+export async function handleHostedFont(req: IncomingMessage, res: ServerResponse, slug: string, file: string): Promise<void> {
+  const m = FONT_FILE_RE.exec(file);
+  const row = m ? await hostedRow(slug) : null;
+  const v = row ? await repo(LandingPageVersions).findOne({ where: { pageId: row.id, version: row.publishedVersion! }, select: { pageId: true, version: true, fonts: true } }) : null;
+  const listed = v ? ((await import("../fonts/publish.ts")).versionFonts(v) ?? []).some((f) => f.file === file) : false;
+  const bytes = listed ? await readStoredBytes({ workspaceId: row!.workspaceId } as Context, m![1]!).catch(() => null) : null;
+  if (!bytes) return notFound(req, res);
+  res.removeHeader("X-Frame-Options");
+  res.writeHead(200, {
+    "Content-Type": FONT_MIME_OF_EXT[m![2]!]!,
+    "Content-Length": String(bytes.byteLength),
+    "Cache-Control": "public, max-age=31536000, immutable",
+    "Access-Control-Allow-Origin": "*",
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "default-src 'none'; sandbox",
   });
   res.end(req.method === "HEAD" ? undefined : bytes);
 }

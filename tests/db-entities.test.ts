@@ -59,6 +59,7 @@ test("共 128 张表", () => {
   // 企划内容进对象存储、待采用候选 plan_candidates 取代 plan_versions（迁移 1758000081500，数量不变）
   // module_revisions 加 restoredFrom（迁移 1758000081600，撤回 / 重做链，数量不变）
   // plans 加 handoffs（迁移 1758000081700，做过的页面单独一列，数量不变）
+  // asset_files 加 font、landing_page_versions 加 fonts（迁移 1758000081800，字体资产与发布的字体清单，数量不变）
   // 多节点就绪：跨节点共享的限流窗口 rate_windows（迁移 1758000081000，126 → 127）、会话附件 session_uploads（迁移 1758000081100，127 → 128）
   assert.equal(buildEntities("better-sqlite3").length, 128);
 });

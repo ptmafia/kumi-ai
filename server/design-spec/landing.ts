@@ -2,9 +2,11 @@
  * 设计规范用在落地页上（设计 docs/superpowers/specs/2026-11-19-plan-and-assets-design.md §4「映射到主题」「用在哪」）：
  *
  * - 新建落地页（空白页、搭建会话里 module_create）：选了规范用它，没选（undefined）用工作空间最近的一套，"none" 不用（照 Figma 还原）；
- *   规范的颜色合进初始源的主题块（shared/design-spec/theme.ts），页面 settings 记下规范 id 与版本，字体等编辑器第一次打开时声明（designSpecFontsPending）。
+ *   规范的颜色合进初始源的主题块（shared/design-spec/theme.ts），字体在服务端直接写进页面（server/fonts/declare.ts：字体库有就绑、Google 目录有就声明，
+ *   与编辑器字体面板同一格式），页面 settings 记下规范 id 与版本。
  * - 编辑器「套用设计规范」：一笔 AI 编辑层事务——module_revisions 记一条修订（快照 = 套用前的源），草稿条件写（修订号 +1），
- *   返回同一组 op 给编辑器应用（进撤销栈，⌘Z 能撤）；颜色没变化时不写草稿、只更新记着的规范与版本（幂等）。字体由编辑器按规范声明（Google 目录 / 字体库 / 未命中）。
+ *   返回同一组 op 给编辑器应用（进撤销栈，⌘Z 能撤）；颜色没变化时不写草稿、只更新记着的规范与版本（幂等）。字体由打开着的编辑器按规范声明
+ *   （Google 字体的 <head> 链接只能经编辑器的字体事务写，op 写不了；级联同服务端：字体库 / Google 目录 / 未命中）。
  * - 页面记着规范与套用时的版本：规范之后改了（版本更新）不自动改页面，GET 落地页时带 designSpec.stale，编辑器提示「套用最新规范」。
  * - 给 AI 的摘要（specDigest）：module_create 的结果、module_read 的结构摘要里带上（配色、字体、语气与禁用），AI 写文案时遵守。
  */
@@ -31,23 +33,33 @@ export async function specForNewPage(ctx: Context, choice: string | null | undef
   return { spec: id ? await specForUse(ctx, id).catch(() => null) : null };
 }
 
-/** 源的主题块合上规范的颜色（没有主题块或颜色没变化时原样返回） */
-export async function sourceWithSpec(source: string, fields: DesignSpecFields): Promise<{ source: string; changed: boolean; theme: string | null }> {
+/**
+ * 源的主题块合上规范的颜色（没有主题块或颜色没变化时原样返回）。fontsFor：新建页面时同时在服务端写规范的字体（调用人的字体库 + Google 目录），
+ * fonts 报写了哪些、哪些没找到；不给时只合颜色（编辑器里套用：字体由编辑器写）。
+ */
+export async function sourceWithSpec(source: string, fields: DesignSpecFields, o: { fontsFor?: Context } = {}): Promise<{ source: string; changed: boolean; theme: string | null; fonts?: { declared: string[]; missed: string[] } }> {
   const { core } = await import("../landing-pages/core.ts");
   const doc = core.parse(source);
   const el = doc.querySelector('style[data-pt-id="theme"]');
   if (!el) return { source, changed: false, theme: null };
   const r = themeWithSpec(el.textContent ?? "", fields);
-  if (!r.changed) return { source, changed: false, theme: r.theme };
-  el.textContent = r.theme;
-  return { source: core.serialize(doc), changed: true, theme: r.theme };
+  if (r.changed) el.textContent = r.theme;
+  let fonts: { declared: string[]; missed: string[] } | undefined;
+  let fontsChanged = false;
+  const families = specFamilies(fields);
+  if (o.fontsFor && families.length) {
+    const f = await (await import("../fonts/declare.ts")).declareFamiliesOn(o.fontsFor, doc, families);
+    fonts = { declared: [...f.library, ...f.declared], missed: f.missed };
+    fontsChanged = f.changed;
+  }
+  const changed = r.changed || fontsChanged;
+  return { source: changed ? core.serialize(doc) : source, changed, theme: el.textContent ?? r.theme, ...(fonts ? { fonts } : {}) };
 }
 
 /** 新建页面时 settings 里记的规范 */
-export const settingsForSpec = (spec: UsedSpec): Pick<LandingPageSettings, "designSpecId" | "designSpecVersion" | "designSpecFontsPending"> => ({
+export const settingsForSpec = (spec: UsedSpec): Pick<LandingPageSettings, "designSpecId" | "designSpecVersion"> => ({
   designSpecId: spec.id,
   designSpecVersion: spec.version,
-  designSpecFontsPending: specFamilies(spec.fields).length > 0,
 });
 
 /** 给 AI 看的规范（module_create 结果、module_read 结构摘要） */
@@ -88,7 +100,7 @@ export type ApplyResult = {
 
 /**
  * 编辑器「套用设计规范」：一笔 AI 编辑层事务（见文件头）。baseRev 不是现在的修订号 409 stale_rev（编辑器先存掉没存的改动再调）。
- * 套用后页面记着这套规范与它现在的版本（「套用最新」提示随之消失）、字体待声明的标记清掉（编辑器这次就声明）。
+ * 套用后页面记着这套规范与它现在的版本（「套用最新」提示随之消失）；字体由编辑器这次声明。
  */
 export async function applySpecToPage(ctx: Context, pageId: string, specId: string, baseRev: number, ui: Locale): Promise<ApplyResult> {
   const { loadPage } = await import("../landing-pages/service.ts");
@@ -111,6 +123,6 @@ export async function applySpecToPage(ctx: Context, pageId: string, specId: stri
     rev = r.rev;
     ops = ((r.event as { ops?: unknown[] } | undefined)?.ops ?? []) as unknown[];
   }
-  const w = await casSettings(ctx, row.id, (cur) => ({ ...cur, designSpecId: spec.id, designSpecVersion: spec.version, designSpecFontsPending: false }));
+  const w = await casSettings(ctx, row.id, (cur) => ({ ...cur, designSpecId: spec.id, designSpecVersion: spec.version }));
   return { rev, ops, label, changed: merged.changed, fonts: specFamilies(spec.fields), designSpec: await pageSpecState(ctx, w.settings) };
 }

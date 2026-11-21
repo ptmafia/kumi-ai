@@ -125,6 +125,7 @@ esbuild 打包，glob 在打包后找不到迁移文件）。`synchronize` 在�
 - `1758000081500-PlanContent`：企划草稿搬进对象存储（`plans.draft` → `draftSha` + `draftSize`，核对每个 sha 都在存储里才删旧列）；删掉 `plan_versions`（不做「存为版本」，修订在 `module_revisions`）；新表 `plan_candidates`（每份企划每一幕最多一份待采用候选：`contentSha` 正文、`baseRev`、`baseKey`、`hash`、`inputDigest`、`label`、`trigger`、`prompt`、`sessionId`、`createdBy`、`createdAt`；主键 `(planId, act)`，索引 `idx_plan_candidates_ws`）。可重复执行。
 - `1758000081600-RevisionRestoredFrom`：`module_revisions` 加 `restoredFrom`（可空整数）：这一笔是「回到第 N 笔之前」写出来的（撤回 / 重做），企划编辑器沿这条链找撤回与重做的目标。可重复执行。
 - `1758000081700-PlanHandoffs`：`plans` 加 `handoffs`（文本，默认 `[]`）：企划做过的页面 `[{ pageId, planRev, at, act }]`。「做成页面」按整格条件更新这一列、进度记成 done，不动 `draftRev`（打开着的企划编辑器不会因此撞 409）；读企划时合进 `draft.handoffs`，草稿正文里不再存。可重复执行。
+- `1758000081800-FontAssets`：字体（设计 2026-11-19 §7）——`asset_files` 加 `font`（字体资产的元信息 JSON：家族名、字重、样式、字形数、格式；上传时解析）；`landing_page_versions` 加 `fonts`（这一版发布产物带的字体清单 JSON `[{ src, file, subset, bytes }]`：发布时子集化的 WOFF2 或回退的整字体，字节在对象存储，保留期按这一列认引用；只在为空时条件写）。可重复执行。
 - `1758000081400-LandingPageSeoBlobs`：版本的 SEO 快照搬进对象存储（`settings` → `settingsSha` + `settingsSize`，搬完删旧列）；发布过但没有快照的版本按页面现在的设置补一份（老页面不会一律显示「有没发布的修改」）。可重复执行。
 
 **评估**
@@ -431,7 +432,7 @@ npm run test:all  # 依次跑完上面两条
 | `form_reports` | AI 报告页签：`title`、`spec`（分析规格）、`result`（程序算好的结果）、`markdown` | `id` | `idx_form_reports_form (formId, createdAt)` |
 | `form_shopify_sync` | 每份完整答卷一条推送记录：`integrationId`、`email`、`plan`（JSON）、`state`、`attempts`、`lastError`、`customerId`、`createdCustomer`、`test`、`nextAt`、`sentAt` | `id`；`responseId` 唯一 | `idx_form_shopify_sync_form (formId, createdAt)`、`idx_form_shopify_sync_due (workspaceId, state, nextAt)` |
 | `landing_pages` | `id` = 资产 id；`draftSha` / `draftSize`（v4 源 HTML，在对象存储）、`draftRev`、`slug`（地址标识）、`publishedVersion`、`publishedUrl`、`host`（edge / kumi）、`settings`（JSON：转化目标等） | `id`；`uq_landing_pages_slug (slug)` | `idx_landing_pages_ws` |
-| `landing_page_versions` | `sourceSha` / `sourceSize`、`compiledSha` / `compiledSize`（服务端编译的成品，没编出来时 NULL；都在对象存储）、`compilerVersion`、`issues`（JSON）、`note`、`createdBy`、`published`、`trackKeys`、`settingsSha` / `settingsSize`（这一版的 SEO 与分享快照，在对象存储）、`icon32Sha` / `icon180Sha`（网站图标两档 PNG，在对象存储）；留最近 50 个，发布过的不淘汰 | `(pageId, version)` | — |
+| `landing_page_versions` | `sourceSha` / `sourceSize`、`compiledSha` / `compiledSize`（服务端编译的成品，没编出来时 NULL；都在对象存储）、`compilerVersion`、`issues`（JSON）、`note`、`createdBy`、`published`、`trackKeys`、`settingsSha` / `settingsSize`（这一版的 SEO 与分享快照，在对象存储）、`icon32Sha` / `icon180Sha`（网站图标两档 PNG，在对象存储）、`fonts`（发布时子集化的字体清单，server/fonts/publish.ts）；留最近 50 个，发布过的不淘汰 | `(pageId, version)` | — |
 | `landing_page_stats` | 按工作空间时区的天聚合：`kind`（view / click / submit）、`key`（埋点名或表单公开码，空串 = 没有）、`count` | `(pageId, day, kind, key)` | — |
 | `landing_page_components` | 落地页引用了哪些组件（保存草稿与发布后按源里的库组件壳重算；Kumi 表单组件引用的表单也记） | `(pageId, componentId)` | `idx_landing_page_components_component` |
 | `lp_components` | 组件资产的明细：`htmlSha`、`cssSha`、`jsSha`（+ 各自 `…Size`；代码在对象存储，资产层读写时透明换算）、`settingsSchema`、`defaultSettings`（JSON）、`thumbnail`；改动经资产版本（`asset_versions`） | `id` | — |

@@ -193,7 +193,8 @@ function randomSlug(): string {
 
 /**
  * 新建一份落地页。designSpecId：选了的设计规范；不给用工作空间最近的一套，"none" 不用（照 Figma 还原）——
- * 用了的话规范的颜色合进主题块、settings 记下规范与版本（server/design-spec/landing.ts）。返回里带上用的规范（给 AI 看的摘要）。
+ * 用了的话规范的颜色合进主题块、字体写进页面（字体段 + Google 链接，server/fonts/declare.ts）、settings 记下规范与版本（server/design-spec/landing.ts）。
+ * 返回里带上用的规范（给 AI 看的摘要；字体没找到的列在 fontsMissed）。
  */
 export async function createPage(ctx: Context, input: { name: string; source?: unknown; lang?: string; designSpecId?: string | null }, ui: Locale): Promise<{ id: string; rev: number; designSpec?: Record<string, unknown> }> {
   requireEdit(ctx);
@@ -201,7 +202,11 @@ export async function createPage(ctx: Context, input: { name: string; source?: u
   let source = checkedSource(input.source === undefined || input.source === null || input.source === "" ? blankV4Html(input.lang) : input.source);
   const DS = await import("../design-spec/landing.ts");
   const { spec, unavailable } = await DS.specForNewPage(ctx, input.designSpecId);
-  if (spec) source = (await DS.sourceWithSpec(source, spec.fields)).source;
+  // 规范的颜色与字体都在服务端写进页面（字体：调用人的字体库 + Google 目录，没找到的在结果里说明）
+  const merged = spec ? await DS.sourceWithSpec(source, spec.fields, { fontsFor: ctx }) : null;
+  if (merged) source = merged.source;
+  // 带着源新建（AI 搭建的首屏、企划交接、复制）：源里引用了却没加载的字体按字体库 → Google 字体补上（与编辑器打开时同一条规则，server/fonts/declare.ts）
+  if (input.source !== undefined && input.source !== null && input.source !== "") source = await resolveFontsInSource(ctx, source);
   for (let attempt = 0; ; attempt++) {
     try {
       // 先存内容、再写库：库里只有 sha（对象存储里多出的无主内容由保留期回收）
@@ -212,7 +217,7 @@ export async function createPage(ctx: Context, input: { name: string; source?: u
         const settings = normalizeSettings({ seo: { title: name }, ...(spec ? DS.settingsForSpec(spec) : {}) });
         await repo(LandingPages).insert({ id: a.id, workspaceId: ctx.workspaceId, draftSha: ref.sha, draftSize: ref.size, draftRev: 1, slug: randomSlug(), publishedVersion: null, publishedUrl: null, host: "", settings: JSON.stringify(settings), updatedAt: now() });
         // i18n-ignore：给模型看的说明（module_create 的结果）
-        return { id: a.id, rev: 1, ...(spec ? { designSpec: DS.aiSpec(spec) } : unavailable ? { designSpec: { unavailable: true, note: "新建时选的设计规范读不到了（可能进了回收站或没有权限），这页没有套用；配色按用户说的或本体里的品牌背景定，可以请用户在编辑器里「套用设计规范」。" } } : {}) };
+        return { id: a.id, rev: 1, ...(spec ? { designSpec: { ...DS.aiSpec(spec), ...(merged?.fonts?.missed.length ? { fontsMissed: merged.fonts.missed } : {}) } } : unavailable ? { designSpec: { unavailable: true, note: "新建时选的设计规范读不到了（可能进了回收站或没有权限），这页没有套用；配色按用户说的或本体里的品牌背景定，可以请用户在编辑器里「套用设计规范」。" } } : {}) };
       });
       // 带着源新建（复制、从企划做成页面）：源里的图片资产登记成这份页面的引用
       if (source.includes("/api/files/")) await syncPageImages(ctx, r.id, source);
@@ -222,6 +227,17 @@ export async function createPage(ctx: Context, input: { name: string; source?: u
       if (attempt < 3 && isUniqueViolation(e)) continue;
       throw e;
     }
+  }
+}
+
+/** 源里缺的字体按级联补上；出错原样（不挡建页） */
+async function resolveFontsInSource(ctx: Context, source: string): Promise<string> {
+  try {
+    const doc = core.parse(source);
+    const r = await (await import("../fonts/declare.ts")).resolveMissingOn(ctx, doc);
+    return r.changed ? core.serialize(doc) : source;
+  } catch {
+    return source;
   }
 }
 
@@ -286,8 +302,7 @@ async function settingsOnlySince(ctx: Context, id: string, from: number, to: num
 export async function updateSettings(ctx: Context, id: string, patch: Partial<Omit<LandingPageSettings, "seo">> & { seo?: SeoPatch }, ui: Locale = "zh"): Promise<void> {
   const { row } = await loadPage(ctx, id, "edit");
   const { seo, ...rest } = patch;
-  // designSpecFontsPending 只能清掉（编辑器第一次打开、按规范声明完字体后）
-  const plain = Object.fromEntries(Object.entries(rest).filter(([k, v]) => k === "goal" || k === "previewFrames" || (k === "designSpecFontsPending" && v === false)));
+  const plain = Object.fromEntries(Object.entries(rest).filter(([k]) => k === "goal" || k === "previewFrames"));
   if (Object.keys(plain).length) {
     const { casSettings } = await import("./seo.ts");
     await casSettings(ctx, row.id, (cur) => ({ ...cur, ...plain }));

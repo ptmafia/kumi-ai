@@ -29,6 +29,8 @@ const ROUTES: Route[] = [
   { methods: PAGE, path: /^\/s\/([a-z0-9-]+)$/, handle: async (req, res, m) => (await hosting()).handleHostedRedirect(req, res, m[1]!) },
   { methods: PAGE, path: /^\/s\/([a-z0-9-]+)\/(?:index\.html)?$/, handle: async (req, res, m) => (await hosting()).handleHostedPage(req, res, m[1]!) },
   { methods: PAGE, path: /^\/s\/([a-z0-9-]+)\/img\/([^/]+)$/, handle: async (req, res, m) => (await hosting()).handleHostedImage(req, res, m[1]!, m[2]!) },
+  // 发布时子集化的字体（server/fonts/publish.ts）
+  { methods: PAGE, path: /^\/s\/([a-z0-9-]+)\/fonts\/([^/]+)$/, handle: async (req, res, m) => (await hosting()).handleHostedFont(req, res, m[1]!, m[2]!) },
   // 网站图标两档（版本里生成的 32 / 180 PNG）
   { methods: PAGE, path: /^\/s\/([a-z0-9-]+)\/(favicon-32\.png|apple-touch-icon\.png)$/, handle: async (req, res, m) => (await hosting()).handleHostedIcon(req, res, m[1]!, m[2]!) },
   { methods: PAGE, path: /^\/s\//, handle: async (req, res) => (await hosting()).handleHostedNotFound(req, res) },

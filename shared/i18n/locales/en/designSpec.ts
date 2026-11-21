@@ -1,6 +1,5 @@
 // Design guidelines (asset kind design_spec; server/design-spec, src/features/design-spec): page, parsing, applying to landing pages and forms.
 const dict: Record<string, string> = {
-  "设计规范的字体还没写进页面：在编辑器里打开一次这个页面就会写入，现在发布先用默认字体": "The design guidelines' fonts aren't in the page yet — opening the page once in the editor adds them. Publishing now uses the default font",
   "之后又改过了，用 ⌘Z 一步步撤回": "There have been more changes since. Use ⌘Z to undo step by step",
   "设计规范…": "Design guidelines…",
   "新建设计规范": "New design guidelines",
@@ -129,7 +128,6 @@ const dict: Record<string, string> = {
   "用这套": "Use these",
   "强调色用规范里的 CTA 色，背景、文字色与正文字体一起换": "The accent becomes the guidelines' CTA color; background, text color and body font change too",
   "配色、字体写进页面主题，AI 写文案按它的语气与禁用；空白页也用它": "Colors and fonts go into the page theme, and AI writes copy in its tone and don'ts. Blank pages use it too",
-  "设计规范里的这些字体没找到，页面先用默认字体：{names}": "These fonts from the design guidelines weren't found, so the page uses the default font for now: {names}",
   "内容在别处改过了，重新载入后再套用": "The content was changed elsewhere. Reload, then apply again",
   "你的修改还没存好，没有套用：{error}": "Your edits aren't saved yet, so nothing was applied: {error}",
   "已经是「{name}」的配色和字体，没有要改的": "Already using the colors and fonts of “{name}” — nothing to change",

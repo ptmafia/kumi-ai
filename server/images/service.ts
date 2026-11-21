@@ -11,6 +11,7 @@
  *   新出现的引用要求调用人能读到这份字节（canReadImage）。源里不再出现、也不在 keep 里（落地页 = 各版本与修订快照用到的）、
  *   最后一次出现（seenAt）超过一天的引用删掉（上传后还没插进页面的图有一天的余地）。
  * - 读（canReadImage）：能看这张图片资产，或能看任一引用这份字节的资产。
+ * - 字体文件（server/fonts/service.ts）是同一套 file 资产：页面引用、读权限都走这里（syncReferences 同时认字体地址）。
  */
 import { randomUUID } from "node:crypto";
 import { In, IsNull, Not } from "typeorm";
@@ -22,6 +23,8 @@ import { historyShas } from "../assets/blobs.ts";
 import { fail, now, type Context } from "../store";
 import { AUTO_ORIGINS, IMAGE_EXT, imageRefsIn, imageSize, imageUrl, isImageMime, sniffImage, type ImageMeta, type ImageOrigin } from "../../shared/images.ts";
 import { convertForStore } from "./convert.ts";
+import { FONT_EXT_OF_MIME, fontFileRefsIn } from "../../shared/fonts/files.ts";
+import { mimeOfFontSha } from "../fonts/service.ts";
 
 export const IMAGE_MAX_BYTES = 10 * 1024 * 1024;
 /** 源里不再出现的引用登记多久之后才删（上传了还没插进页面、Figma 读了还没写进页面） */
@@ -174,7 +177,8 @@ async function mimeOfImageSha(row: AssetRow, sha: string): Promise<string | null
  */
 export async function syncReferences(ctx: Context, ownerAssetId: string, source: string, o: { keep?: () => Promise<Set<string>> } = {}): Promise<void> {
   const ws = ctx.workspaceId;
-  const refs = imageRefsIn(source);
+  // 图片与字体文件（字体是同一套 file 资产与引用，shared/fonts/files.ts）
+  const refs = [...imageRefsIn(source).map((r) => ({ ...r, font: false })), ...fontFileRefsIn(source).map((r) => ({ ...r, font: true }))];
   const rows = await repo(ModuleMedia).find({ where: { workspaceId: ws, ownerAssetId } });
   const have = new Map(rows.map((r) => [r.sha256, r]));
   const wanted = new Set(refs.map((r) => r.sha));
@@ -190,8 +194,8 @@ export async function syncReferences(ctx: Context, ownerAssetId: string, source:
       // 调用人要能读到这份字节（直接看得到图片资产，或经任一引用它的资产）：协作者撤销 / 恢复、复制带别人图片的页面都能重新登记；
       // 读不到的不登记（防止借页面把看不到的图分享出去）
       if (!a || !(await canReadImage(ctx, a, r.sha))) continue;
-      const mime = await mimeOfImageSha(a, r.sha);
-      if (!mime || IMAGE_EXT[mime] !== r.ext) continue;
+      const mime = r.font ? await mimeOfFontSha(a, r.sha) : await mimeOfImageSha(a, r.sha);
+      if (!mime || (r.font ? FONT_EXT_OF_MIME[mime] : IMAGE_EXT[mime]) !== r.ext) continue;
       const f = a.locatorId ? await repo(AssetFiles).findOne({ where: { id: a.locatorId }, select: { id: true, size: true } }) : null;
       await addReference(ws, ownerAssetId, { sha: r.sha, mime, bytes: Number(f?.size ?? 0), fileAssetId: a.id });
     }

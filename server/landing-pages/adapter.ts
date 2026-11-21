@@ -6,6 +6,9 @@
  *   推给编辑器的是补好 id、改好图片地址的 ops（编辑器 aiApplyBlock 应用同一组，字节一致）。
  *   change = { settings: { title?, description?, keywords?, faviconUrl?, og?, noIndex?, canonical? } }：改 SEO 与分享（server/landing-pages/seo.ts），修订号同样 +1；
  *   这时快照只记改之前的这两项设置（SETTINGS_SNAPSHOT 前缀），撤回只换回设置；推给编辑器的事件带 settingsOnly（编辑器只接修订号，不重载画布）。
+ *   change = { fonts: { add?: [{ family, source?: "google" | "library", weights? }], resolveMissing?: true } }：声明本页字体（server/fonts/declare.ts，
+ *   与编辑器字体面板同一格式：字体库有就绑、Google 目录有就声明、都没有报没找到；resolveMissing 把页面引用了却没加载的字体按同一级联补上），
+ *   修订号 +1；Google 链接在 <head> 里、op 表达不了，推给编辑器的事件带整份源（编辑器整份换上）。part = fonts 读本页字体、缺的字体与字体库。
  * - restore（撤回）推整份源，编辑器整份换上；设置快照换回设置。
  * - publish：publish 发布草稿 / pause 下线 / resume 重新发布最近一次发布的版本。确认卡给将发布的地址、托管方式、版本说明与阻止项。
  * 模块加载时注册；server/modules/tools.ts 静态 import 这个文件。
@@ -42,6 +45,40 @@ export function opsOf(change: unknown): unknown {
     if (typeof o.op === "string") return [c];
   }
   return c;
+}
+
+/** module_edit 的 change 是不是字体改动 */
+type FontsChange = { add?: { family: string; source?: "google" | "library"; weights?: number[] }[]; resolveMissing?: boolean };
+const fontsChange = (change: unknown): FontsChange | null => {
+  const c = change && typeof change === "object" && !Array.isArray(change) ? (change as { fonts?: unknown }).fonts : undefined;
+  if (!c || typeof c !== "object" || Array.isArray(c)) return null;
+  const f = c as { add?: unknown; resolveMissing?: unknown };
+  const add = Array.isArray(f.add)
+    ? f.add.flatMap((x) => {
+        const o = typeof x === "string" ? { family: x } : (x as Record<string, unknown> | null);
+        if (!o || typeof o.family !== "string" || !o.family.trim()) return [];
+        return [{ family: o.family.trim().slice(0, 100), ...(o.source === "google" || o.source === "library" ? { source: o.source as "google" | "library" } : {}), ...(Array.isArray(o.weights) ? { weights: o.weights.filter((w): w is number => typeof w === "number").slice(0, 9) } : {}) }];
+      }).slice(0, 20)
+    : [];
+  return { add, resolveMissing: f.resolveMissing === true };
+};
+
+/** 本页字体给 AI 看（part = fonts）：已声明的（用哪个 class）、页面引用了却没加载的、字体库里有的 */
+async function fontsForAi(ctx: Parameters<ModuleAdapter<unknown>["read"]>[0], draft: string): Promise<Record<string, unknown>> {
+  const { declaredOf } = await import("../../shared/fonts/declaration.ts");
+  const { missingFontsOf } = await import("../../shared/fonts/usage.ts");
+  const { listFonts, libraryFamilies } = await import("../fonts/service.ts");
+  const doc = core.parse(draft);
+  const declared = (declaredOf(doc) ?? []).map((d) => ({ family: d.family, source: d.source, weights: d.weights, class: `font-${d.token}` }));
+  const missing = missingFontsOf(doc).map((m) => ({ family: m.family, weights: m.weights, elements: m.elements }));
+  const library = libraryFamilies(await listFonts(ctx)).map((f) => ({ family: f.family, weights: [...new Set(f.faces.map((x) => x.weight))] }));
+  return {
+    declared,
+    missing,
+    library,
+    // i18n-ignore：给模型看的说明
+    note: "元素用 declared 里的 class（如 font-noto-sans-jp）设字体，字重用 font-bold 等；要新字体用 module_edit { fonts: { add: [{ family }] } }（字体库里有就绑定，Google 字体目录里有就声明），不要在 @theme 里自己写 --font-*（不会加载）。missing 是页面引用了却没加载的字体，{ fonts: { resolveMissing: true } } 按同一规则补上。",
+  };
 }
 
 /** module_edit 的 change 是不是 SEO 与分享设置的改动 */
@@ -123,6 +160,7 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
     }
     const doc = core.parse(row.draft);
     if (part === "theme") return { rev: row.draftRev, content: { theme: doc.querySelector('style[data-pt-id="theme"]')?.textContent ?? "" } };
+    if (part === "fonts") return { rev: row.draftRev, content: { fonts: await fontsForAi(ctx, row.draft) } };
     if (part === "settings") {
       const s = settingsOf(row);
       const defaultFavicon = await designSpecLogoUrl(ctx, row.settings).catch(() => null);
@@ -146,6 +184,30 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
       const summary = seoChangeSummary(ui, w.before.seo, w.settings.seo);
       return { rev: w.rev, summary: summary.length ? summary : [translate(ui, "没有变化")], event: { settingsOnly: true } };
     }
+    const fc = fontsChange(change);
+    if (fc) {
+      await requireGolden();
+      const { row } = await loadPage(ctx, id, "edit");
+      if (row.draftRev !== baseRev) staleRev(row.draftRev);
+      const D = await import("../fonts/declare.ts");
+      const doc = core.parse(row.draft);
+      const added = fc.add?.length ? await D.declareFamiliesOn(ctx, doc, fc.add) : { changed: false, declared: [], library: [], missed: [] };
+      const resolved = fc.resolveMissing ? await D.resolveMissingOn(ctx, doc) : { changed: false, declared: [], library: [], missed: [] };
+      const ui = await userLocale(ctx.userId);
+      const summary: string[] = [];
+      const google = [...added.declared, ...resolved.declared];
+      const lib = [...added.library, ...resolved.library];
+      const missed = [...new Set([...added.missed, ...resolved.missed])];
+      if (google.length) summary.push(translate(ui, msg("声明了 Google 字体：{list}"), { list: google.join("、") }));
+      if (lib.length) summary.push(translate(ui, msg("用上了字体库里的字体：{list}"), { list: lib.join("、") }));
+      if (missed.length) summary.push(translate(ui, msg("没找到这些字体（字体库和 Google 字体里都没有）：{list}"), { list: missed.join("、") }));
+      // 没有要写的（都已声明，或一个都没找到）：不记修订，把情况说清
+      if (!added.changed && !resolved.changed) fail(400, "字体没有变化：{detail}", { detail: summary.join("；") || translate(ui, msg("要的字体本页都已经声明过了")) }, { code: "fonts_unchanged", details: { missed } });
+      const source = core.serialize(doc);
+      const rev = await writeDraft(ctx, row.id, baseRev, source);
+      // <head> 里的 Google 链接 op 表达不了：编辑器整份换上
+      return { rev, summary, event: { source } };
+    }
     await requireGolden();
     const { row } = await loadPage(ctx, id, "edit");
     if (row.draftRev !== baseRev) staleRev(row.draftRev);
@@ -166,6 +228,7 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
   async snapshot(ctx, id, change) {
     const { row } = await loadPage(ctx, id);
     if (settingsChange(change)) return { rev: row.draftRev, snapshot: settingsSnapshot(settingsOf(row)) };
+    // 字体改动与 op 改动一样记整份源（撤回换回源）
     return { rev: row.draftRev, snapshot: row.draft };
   },
 
@@ -213,8 +276,10 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
     const c = await compileFor(ctx, row.draft);
     const rules = blockingRules([...c.issues, ...pageIssues(row.draft, await mediaShasOf(ctx.workspaceId, row.id)), ...seoIssues(settingsOf(row).seo)]);
     const summary = [hostLine, row.publishedVersion ? translate(ui, msg("把现在的草稿存成新版本并替换线上的第 {version} 版"), { version: row.publishedVersion }) : translate(ui, msg("首次发布：把现在的草稿存成第一个线上版本"))];
-    // 新建时套了设计规范、字体还没声明（编辑器第一次打开时才写进页面）：提醒一句，不挡发布
-    if (settingsOf(row).designSpecFontsPending) summary.push(translate(ui, msg("设计规范的字体还没写进页面：在编辑器里打开一次这个页面就会写入，现在发布先用默认字体")));
+    // 页面引用了却没加载的字体：提醒一句，不挡发布（编辑器打开时会按字体库 → Google 字体自动补，Agent 可以 module_edit { fonts: { resolveMissing: true } }）
+    const { missingFontsOf } = await import("../../shared/fonts/usage.ts");
+    const missing = missingFontsOf(core.parse(row.draft)).map((m) => m.family);
+    if (missing.length) summary.push(translate(ui, msg("这些字体没有加载，访客会看到默认字体：{list}"), { list: missing.slice(0, 6).join("、") }));
     return { url: planned.url, summary, blocking: rules.map((r) => blockerText(ui, r)) };
   },
 

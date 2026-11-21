@@ -54,7 +54,6 @@ export function normalizeSettings(raw: unknown): LandingPageSettings {
     auditCache: normalizeAuditCache(r.auditCache),
     designSpecId: typeof r.designSpecId === "string" && /^design_spec_[a-z0-9]{1,64}$/.test(r.designSpecId) ? r.designSpecId : null,
     designSpecVersion: typeof r.designSpecVersion === "number" && Number.isInteger(r.designSpecVersion) && r.designSpecVersion >= 0 ? r.designSpecVersion : null,
-    designSpecFontsPending: r.designSpecFontsPending === true,
     plan: normalizePlanLink(r.plan),
   };
 }

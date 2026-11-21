@@ -1,6 +1,6 @@
 /**
  * 落地页的导出与数据（设计 docs/superpowers/specs/2026-11-18-official-modules-design.md §8「发布」「数据」）：
- * - ZIP 自托管（GET …/zip?version=）：index.html（图片相对路径、信标照样注入，自托管的页面数据也回到 Kumi）+ img/*。不给 version 用草稿现编。
+ * - ZIP 自托管（GET …/zip?version=）：index.html（图片与字体相对路径、信标照样注入，自托管的页面数据也回到 Kumi）+ img/* + fonts/*（子集）。不给 version 用草稿现编。
  * - 复制成品到资产库（POST …/copy-to-assets?version=）：成品变成页面资产（图片内联成 data: 地址，合计超过 8MB 时保留原地址），不带信标。
  * - 数据（GET …/stats?from&to）：按天的打开 / 点击 / 提交（区间里没数据的日子补 0），点击按埋点名、提交按表单，提交率 = 提交 ÷ 打开。
  */
@@ -19,9 +19,10 @@ import { asUser, issuesOf, loadPage, plannedHost, versionCompiled, versionRow, v
 import { faviconIcons, snapshotFor, versionSnapshot } from "./seo.ts";
 import { publicBaseUrl } from "../oauth.ts";
 import { todayOf } from "./beacon.ts";
+import type { PublishedFont } from "../../shared/fonts/files.ts";
 
 /** 要导出的那一份成品：给了 version 用那一版（连同它的 SEO 快照），否则草稿现编（SEO 用现在的设置） */
-async function documentOf(ctx: Context, id: string, version: number | null): Promise<{ name: string; pageId: string; source: string; document: string; issues: ReturnType<typeof issuesOf>; seo: PageSeoInput }> {
+async function documentOf(ctx: Context, id: string, version: number | null, withFonts = false): Promise<{ name: string; pageId: string; source: string; document: string; issues: ReturnType<typeof issuesOf>; seo: PageSeoInput; fonts: PublishedFont[] }> {
   const { asset, row } = await loadPage(ctx, id);
   // 自托管的页面地址不知道：og:image 的绝对地址按规范地址，没有就按发布地址（还没发布按将要发布的地址）
   const pageUrlOf = async (canonical: string) => canonical || row.publishedUrl || (await plannedHost(ctx, row.slug, publicBaseUrl())).url;
@@ -29,20 +30,25 @@ async function documentOf(ctx: Context, id: string, version: number | null): Pro
     // 版本里存下的成品原样用（不重编）
     const v = await versionRow(ctx, row, version);
     const snapshot = await versionSnapshot(v);
-    return { name: asset.name, pageId: row.id, source: await versionSource(v), document: (await versionCompiled(v)) ?? "", issues: issuesOf(v), seo: { snapshot, pageUrl: await pageUrlOf(snapshot?.seo.canonical ?? ""), icon32Sha: v.icon32Sha, icon180Sha: v.icon180Sha } };
+    const source = await versionSource(v);
+    // 字体（下载 ZIP 时）：与发布同一份清单（这一版没算过就算一次并记下）
+    const fonts = !withFonts ? [] : await (await import("../fonts/publish.ts")).fontsForVersion(ctx.workspaceId, v, source, await mediaShasOf(ctx.workspaceId, row.id));
+    return { name: asset.name, pageId: row.id, source, document: (await versionCompiled(v)) ?? "", issues: issuesOf(v), seo: { snapshot, pageUrl: await pageUrlOf(snapshot?.seo.canonical ?? ""), icon32Sha: v.icon32Sha, icon180Sha: v.icon180Sha }, fonts };
   }
   const c = await compileFor(ctx, row.draft);
   const snapshot = await snapshotFor(ctx, row);
   const icons = await faviconIcons(ctx, snapshot.favicon);
-  return { name: asset.name, pageId: row.id, source: row.draft, document: c.document, issues: c.issues, seo: { snapshot, pageUrl: await pageUrlOf(snapshot.seo.canonical), icon32Sha: icons?.s32 ?? null, icon180Sha: icons?.s180 ?? null } };
+  // 草稿现编：字体现算（不落库）
+  const fonts = !withFonts ? [] : await (await import("../fonts/publish.ts")).computeFonts(ctx.workspaceId, row.draft, await mediaShasOf(ctx.workspaceId, row.id));
+  return { name: asset.name, pageId: row.id, source: row.draft, document: c.document, issues: c.issues, seo: { snapshot, pageUrl: await pageUrlOf(snapshot.seo.canonical), icon32Sha: icons?.s32 ?? null, icon180Sha: icons?.s180 ?? null }, fonts };
 }
 
 const notCompiled = (): never => fail(409, "这一版没能生成成品，请在编辑器里检查页面结构", undefined, { code: "lp_not_compiled" });
 
 export async function zipOf(ctx: Context, id: string, version: number | null): Promise<{ name: string; bytes: Uint8Array }> {
-  const d = await documentOf(ctx, id, version);
+  const d = await documentOf(ctx, id, version, true);
   if (!d.document) notCompiled();
-  const page = await compilePage(d.source, d.pageId, { document: d.document, issues: d.issues, seo: d.seo });
+  const page = await compilePage(d.source, d.pageId, { document: d.document, issues: d.issues, seo: d.seo, fonts: d.fonts });
   const entries: Record<string, Uint8Array> = {};
   for (const [path, bytes] of Object.entries(page.files)) entries[path.replace(/^\//, "")] = bytes;
   return { name: d.name, bytes: zipSync(entries, { level: 6 }) };

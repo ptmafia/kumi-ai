@@ -16,7 +16,7 @@ export const getLandingPage = (id: string) => api<LandingPageRecord>(`/landing-p
 /** designSpecId：新建时选的设计规范（不给 = 工作空间最近的一套，"none" = 不用） */
 export const createLandingPage = (body: { name: string; source?: string; lang?: string; designSpecId?: string | null }) => post<LandingPageRecord>("/landing-pages", body);
 export const saveLandingDraft = (id: string, baseRev: number, source: string) => put<{ rev: number; source?: string }>(`/landing-pages/${enc(id)}/draft`, { baseRev, source });
-export const updateLandingSettings = (id: string, settings: Partial<Pick<LandingPageSettings, "goal" | "previewFrames">> & { seo?: SeoPatch; designSpecFontsPending?: false }) => put<LandingPageRecord>(`/landing-pages/${enc(id)}/settings`, { settings });
+export const updateLandingSettings = (id: string, settings: Partial<Pick<LandingPageSettings, "goal" | "previewFrames">> & { seo?: SeoPatch }) => put<LandingPageRecord>(`/landing-pages/${enc(id)}/settings`, { settings });
 // ── SEO 与分享、AI 体检、页面体检（设计 2026-11-19 §2） ──
 /** AI 写 / AI 体检 / 一键优化是后台任务：发起立即回 202（任务），进度与结果轮询 landingAiCheck */
 export const landingSeoAiWrite = (id: string) => post<LandingPageAiTaskStarted>(`/landing-pages/${enc(id)}/seo/ai-write`);

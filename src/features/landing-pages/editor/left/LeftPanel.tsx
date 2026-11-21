@@ -59,7 +59,7 @@ export function LeftPanel({
       <div className={cn("flex min-h-0 flex-1 flex-col overflow-y-auto", busy && "opacity-70")} inert={busy || undefined} aria-disabled={busy || undefined} role="tabpanel">
         {tab === "layers" && <LayersPanel session={session} locked={locked} componentsKey={componentsKey} />}
         {tab === "components" && <ComponentsPanel handle={session.handle} locked={locked} refreshKey={componentsKey} onSaveSelection={onSaveSelection} />}
-        {tab === "fonts" && <FontsPanel handle={session.handle} locked={locked} />}
+        {tab === "fonts" && <FontsPanel handle={session.handle} locked={locked} onApplySource={onApplySource} />}
         {tab === "code" && <CodePanel handle={session.handle} locked={locked} onApply={onApplySource} />}
       </div>
     </div>

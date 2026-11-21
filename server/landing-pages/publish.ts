@@ -3,7 +3,8 @@
  *
  * - 发哪一版：给了 version 就发那一版；没给就把草稿存成新版本再发（草稿和最新版本的源相同时直接用那一版，不重复存）。
  * - 阻止项（core 的 PUBLISH_BLOCKING_RULES + 找不到的图片 + 拼不出成品）不清不能发：409 lp_publish_blocked（details.blocking）。
- * - 托管：平台配齐且工作空间开了应用发布 → publishStaticSite 发到边缘（脚本名 lp-<slug>，index.html + img/*）；否则 Kumi 托管 GET /s/<slug>/。
+ * - 托管：平台配齐且工作空间开了应用发布 → publishStaticSite 发到边缘（脚本名 lp-<slug>，index.html + img/* + fonts/*）；否则 Kumi 托管 GET /s/<slug>/。
+ * - 字体：上传 / 字体库字体在发布时子集化（server/fonts/publish.ts），结果记在版本行，产物带 fonts/<子集>.woff2。
  *   上一次发到边缘、这次换了地址或改用 Kumi 托管时，旧的边缘站点写墓碑下线（失败只记日志，新地址已经生效）。
  * - 改地址：没发布过只改 slug；已发布的把线上那一版发到新地址、旧地址下线。
  * - 下线（unpublish）：边缘写墓碑（不看工作空间开关），Kumi 托管的立即 404。彻底删除资产前也走这一步（server/assets/hooks.ts）。
@@ -46,7 +47,12 @@ async function deploy(ctx: Context, row: LandingPageRow, v: LandingPageVersionRo
   // 发布这一版存下的成品与 SEO 快照（重新编译只发生在存版本时：发布草稿会先存一个新版本）；对外地址先算好（og:image 绝对地址、canonical 要用）
   const pageUrl = cfg ? publishedUrl(cfg, edgeScriptName(slug)) : kumiHostedUrl(publicBaseUrl(), slug);
   const seo = { snapshot: await versionSnapshot(v), pageUrl, icon32Sha: v.icon32Sha ?? null, icon180Sha: v.icon180Sha ?? null };
-  const page = await compilePage(await versionSource(v), row.id, { document: (await versionCompiled(v)) ?? "", issues: issuesOf(v), seo });
+  const source = await versionSource(v);
+  // 字体：这一版没算过就子集化一次并记在版本行（server/fonts/publish.ts）；托管页出页、回滚、重新发布都用记下的
+  const { fontsForVersion } = await import("../fonts/publish.ts");
+  const { mediaShasOf } = await import("./compile.ts");
+  const fonts = await fontsForVersion(ctx.workspaceId, v, source, await mediaShasOf(ctx.workspaceId, row.id));
+  const page = await compilePage(source, row.id, { document: (await versionCompiled(v)) ?? "", issues: issuesOf(v), seo, fonts });
   if (page.blocking.length) blocked(page.blocking, ui);
   if (cfg) {
     const r = await publishStaticSite(cfg, edgeScriptName(slug), page.files, { spa: false });

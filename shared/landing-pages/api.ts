@@ -49,8 +49,6 @@ export interface LandingPageSettings {
   designSpecId: string | null;
   /** 套用时规范的版本号：规范之后又改过（版本更新）时编辑器提示「套用最新规范」，不自动改页面 */
   designSpecVersion: number | null;
-  /** 新建时套了规范的颜色、字体还没声明：编辑器第一次打开时按规范声明字体（声明完清掉） */
-  designSpecFontsPending: boolean;
   /** 这页是从哪份企划「做成页面」的（server/plans/handoff.ts）；不是从企划来的为 null */
   plan: LandingPagePlanLink | null;
 }

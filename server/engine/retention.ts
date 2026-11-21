@@ -8,7 +8,7 @@
 //   - 审计日志不删。
 // 按批次删（每批 500 个运行），游标记在 system_meta，下次从上次停下的地方继续，不会每次重扫全表。
 // 多个对象同时跑也安全（删除幂等）；默认每 6 小时一次（带抖动），由 server/index.ts 在就绪后启动。
-import { In, IsNull, LessThan, MoreThan } from "typeorm";
+import { In, IsNull, LessThan, MoreThan, Not } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { Actions, AssetDesignSpecs, AssetOntologies, Messages, OntoVersions, SessionCommits, AppTokens, AssetApps, AssetFiles, AssetMcps, AssetPages, AssetSkills, AssetTemplates, Assets, AssetVersions, EvalResults, AuthSessions, EmailVerifications, Events, Forms, FormVersions, Idempotency, Invites, LandingPages, LandingPageVersions, LpComponents, ModuleMedia, ModuleRevisions, OAuthStates, PlanCandidates, Plans, OntoSyncRuns, RunCommands, Runs, SessionUploads, Spans, SystemMeta } from "../db/entities.ts";
 import { now, type Context } from "../store";
@@ -202,6 +202,12 @@ async function referencedShas(workspaceId: string, payloads?: Map<string, Set<st
       for (const r of rows) for (const c of cols) if (typeof r[c] === "string" && r[c]) out.add(r[c] as string);
       if (rows.length < 1000) break;
     }
+  }
+  // 落地页版本发布时子集化的字体（landing_page_versions.fonts，迁移 1758000081800）：清单里的子集与回退的整字体
+  for (let skip = 0; ; skip += 1000) {
+    const rows = await repo(LandingPageVersions).find({ where: { workspaceId, fonts: Not(IsNull()) }, select: { pageId: true, version: true, fonts: true }, order: { pageId: "ASC", version: "ASC" }, skip, take: 1000 });
+    for (const r of rows) add(r.fonts);
+    if (rows.length < 1000) break;
   }
   // 落地页 settings 里指向对象存储的小指针：AI 体检结果（aiCheck.seo / geo.sha）、页面体检缓存（auditCache.sha）、待兑付的开场指令（plan.kickoffSha）
   for (let skip = 0; ; skip += 1000) {

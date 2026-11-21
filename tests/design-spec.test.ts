@@ -192,19 +192,21 @@ test("reapply idempotent", async () => {
   assert.match(page.draft, /--color-accent: var\(--color-brand-2\);/);
   assert.equal(page.settings.designSpecId, c.body.id);
   assert.equal(page.settings.designSpecVersion, saved.body.version);
-  assert.equal(page.settings.designSpecFontsPending, true, "字体等编辑器第一次打开时声明");
+  // 字体在服务端直接写进页面（Google 字体的链接 + 主题块字体段，格式与编辑器一致；server/fonts/declare.ts）
+  assert.match(page.draft, /fonts\.googleapis\.com\/css2\?family=Noto\+Sans\+JP:wght@400;700&amp;display=swap/);
+  assert.match(page.draft, /--font-noto-sans-jp: 'Noto Sans JP', [^;]+; \/\* google \*\//);
+  assert.equal(page.settings.designSpecFontsPending, undefined, "不再有「字体待声明」");
   assert.equal(page.designSpec.stale, false);
   // 指定不用（照 Figma 还原）、带着源复制：不套
   const none = (await app.request("/landing-pages", "POST", { name: "不用", designSpecId: "none" })).body;
   assert.doesNotMatch(none.draft, /--color-brand-1/);
   assert.equal(none.settings.designSpecId, null);
-  // 第一次套用：颜色已经一样，不写草稿、修订号不变（幂等），清掉字体待声明
+  // 第一次套用：颜色已经一样，不写草稿、修订号不变（幂等）
   const a1 = await app.request(`/landing-pages/${page.id}/design-spec`, "POST", { specId: c.body.id, baseRev: page.draftRev });
   assert.equal(a1.status, 200, JSON.stringify(a1.body));
   assert.equal(a1.body.changed, false);
   assert.equal(a1.body.rev, page.draftRev);
   assert.deepEqual(a1.body.fonts, ["Noto Sans JP"]);
-  assert.equal((await app.request(`/landing-pages/${page.id}`)).body.settings.designSpecFontsPending, false);
 
   // 规范改了：页面不自动改，提示「套用最新」
   const edited = await app.request(`/design-specs/${c.body.id}`, "PUT", { name: "CICA", data: { brandName: "CICA Lab", colors: [{ name: "主色", hex: "#112233", usage: "", percentage: 60 }, { name: "CTA", hex: "#FF5A1F", usage: "按钮", percentage: 40 }], fonts: [], logoRules: { donts: [] } }, expectedVersion: saved.body.version });
@@ -408,20 +410,25 @@ test("module_create still works when the chosen spec is gone", async () => {
   assert.equal(rec.settings.designSpecId, null);
 });
 
-test("publish preview reminds when spec fonts are not in the page yet", async () => {
+test("new page with spec writes fonts server side; publish preview reminds unresolved fonts", async () => {
   const c = await app.request("/design-specs", "POST", { mode: "blank", name: "带字体" });
-  await app.request(`/design-specs/${c.body.id}`, "PUT", { name: "带字体", data: { brandName: "F", colors: [{ hex: "#123456", percentage: 100 }], fonts: [{ role: "正文", family: "Noto Sans JP" }], logoRules: { donts: [] } }, expectedVersion: c.body.version });
-  const page = (await app.request("/landing-pages", "POST", { name: "字体待声明", designSpecId: c.body.id })).body;
-  assert.equal(page.settings.designSpecFontsPending, true);
+  await app.request(`/design-specs/${c.body.id}`, "PUT", { name: "带字体", data: { brandName: "F", colors: [{ hex: "#123456", percentage: 100 }], fonts: [{ role: "正文", family: "Noto Sans JP" }, { role: "标题", family: "No Such Font 123" }], logoRules: { donts: [] } }, expectedVersion: c.body.version });
+  const page = (await app.request("/landing-pages", "POST", { name: "字体", designSpecId: c.body.id })).body;
+  assert.match(page.draft, /family=Noto\+Sans\+JP/);
+  assert.doesNotMatch(page.draft, /No Such Font/);
   const { landingPageAdapter } = await import("../server/landing-pages/adapter.ts");
   const boot = (await app.request("/bootstrap")).body;
   const ctx = { workspaceId: boot.workspace.id, userId: boot.user.id, role: "owner" as const };
+  // 规范字体都写进去了：发布确认卡不提醒
   const pv = await landingPageAdapter.publishPreview(ctx, page.id, "publish");
-  assert.ok(pv.summary.some((s: string) => /字体还没写进页面/.test(s)), JSON.stringify(pv.summary));
-  assert.ok(!pv.blocking.some((s: string) => /字体/.test(s)), "不挡发布");
-  await app.request(`/landing-pages/${page.id}/settings`, "PUT", { settings: { designSpecFontsPending: false } });
+  assert.ok(!pv.summary.some((s: string) => /字体没有加载/.test(s)), JSON.stringify(pv.summary));
+  // 页面里引用了却没加载的字体：提醒一句，不挡发布
+  // 主题块字体段之外加一个没加载的字体 token（AI 自己写的那种）
+  const body = page.draft.replace("</style>", "@theme { --font-heading: 'No Such Font 123', serif; }</style>").replace('class="min-h-[120px]"', 'class="min-h-[120px] font-heading"');
+  assert.equal((await app.request(`/landing-pages/${page.id}/draft`, "PUT", { baseRev: page.draftRev, source: body })).status, 200);
   const pv2 = await landingPageAdapter.publishPreview(ctx, page.id, "publish");
-  assert.ok(!pv2.summary.some((s: string) => /字体还没写进页面/.test(s)));
+  assert.ok(pv2.summary.some((s: string) => /字体没有加载.*No Such Font 123/.test(s)), JSON.stringify(pv2.summary));
+  assert.ok(!pv2.blocking.some((s: string) => /字体/.test(s)), "不挡发布");
 });
 
 test("stats budget branch: 4000 elements x 15000 rules", () => {

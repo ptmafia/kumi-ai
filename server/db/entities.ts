@@ -51,7 +51,7 @@ export type NotificationRow = { id: string; workspaceId: string; userId: string;
 export type ConfigDetailRow = { id: string; config: string; secret: string | null };
 /** HTML 资产：正文在对象存储里（server/blobs/store.ts，迁移 1758000080800）；searchText 是正文转成的文字（截到 32k 字，库里按词搜索用） */
 export type PageDetailRow = { id: string; contentSha: string; contentSize: number; searchText: string; agentId: string; sessionId: string };
-export type FileDetailRow = { id: string; fileName: string; mimeType: string; size: number; sha: string; entries: string | null; agentId: string; sessionId: string; /** 图片资产的附加属性 JSON（shared/images.ts ImageMeta；迁移 1758000080600）；不是图片为 null */ image?: string | null };
+export type FileDetailRow = { id: string; fileName: string; mimeType: string; size: number; sha: string; entries: string | null; agentId: string; sessionId: string; /** 图片资产的附加属性 JSON（shared/images.ts ImageMeta；迁移 1758000080600）；不是图片为 null */ image?: string | null; /** 字体资产的元信息 JSON { family, weight, style, glyphs, kind }（迁移 1758000081800）；不是字体为 null */ font?: string | null };
 export type AppDetailRow = { id: string; nameKey: string; scriptName: string; data: string };
 export type MessageDetailRow = { id: string; content: string; sessionId: string; entryId: string; agentId: string; card?: string | null };
 /** 团队应用模板（docs/superpowers/specs/2026-10-07-app-creation-design.md §5）：起步说明 + 源码快照 */
@@ -411,7 +411,7 @@ export type FormResponseRow = { id: string; formId: string; workspaceId: string;
 export type FormShopifySyncRow = { id: string; workspaceId: string; formId: string; responseId: string; integrationId: string | null; email: string | null; plan: string; state: string; attempts: number; lastError: string | null; customerId: string | null; createdCustomer: boolean; test: boolean; nextAt: number | null; createdAt: number; updatedAt: number; sentAt: number | null };
 export type FormReportRow = { id: string; formId: string; workspaceId: string; title: string; spec: string; result: string; markdown: string; createdAt: number };
 export type LandingPageRow = { id: string; workspaceId: string; /** 草稿源在对象存储里 */ draftSha: string; draftSize: number; draftRev: number; slug: string; publishedVersion: number | null; publishedUrl: string | null; host: string; settings: string; updatedAt: number };
-export type LandingPageVersionRow = { pageId: string; version: number; workspaceId: string; /** 源与成品在对象存储里 */ sourceSha: string; sourceSize: number; compiledSha: string | null; compiledSize: number | null; compilerVersion: string; issues: string; /** 信标收的 key 白名单 { click, submit }（迁移 1758000080300） */ trackKeys: string | null; /** SEO 与分享的快照（shared/landing-pages/seo.ts SeoSnapshot，JSON 在对象存储里；迁移 1758000081400）与网站图标两档（对象存储 sha） */ settingsSha?: string | null; settingsSize?: number | null; icon32Sha?: string | null; icon180Sha?: string | null; note: string | null; createdBy: string; createdAt: number; published: number };
+export type LandingPageVersionRow = { pageId: string; version: number; workspaceId: string; /** 源与成品在对象存储里 */ sourceSha: string; sourceSize: number; compiledSha: string | null; compiledSize: number | null; compilerVersion: string; issues: string; /** 信标收的 key 白名单 { click, submit }（迁移 1758000080300） */ trackKeys: string | null; /** SEO 与分享的快照（shared/landing-pages/seo.ts SeoSnapshot，JSON 在对象存储里；迁移 1758000081400）与网站图标两档（对象存储 sha） */ settingsSha?: string | null; settingsSize?: number | null; icon32Sha?: string | null; icon180Sha?: string | null; /** 发布产物带的字体清单 JSON（shared/fonts/files.ts PublishedFont[]；迁移 1758000081800）；没有字体或还没发布过为 null */ fonts?: string | null; note: string | null; createdBy: string; createdAt: number; published: number };
 export type LandingPageStatRow = { pageId: string; day: string; kind: string; key: string; workspaceId: string; count: number };
 /** fileAssetId：这张图对应的图片资产（file 资产，迁移 1758000080500；旧行为空，图片资产化后由迁移脚本补上） */
 export type ModuleMediaRow = { id: string; workspaceId: string; ownerAssetId: string; sha256: string; mime: string; bytes: number; fileAssetId: string | null; createdAt: number; /** 源里最后一次出现的时间（迁移 1758000080600；按源重算引用时的删除余地按它算），旧行为空 */ seenAt?: number | null };
@@ -886,6 +886,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       agentId: key({ nullable: false, length: 64 }),
       sessionId: key({ nullable: false, length: 64 }),
       image: text({ nullable: true }),
+      font: text({ nullable: true }),
     },
     indices: [{ name: "idx_asset_files_sha", columns: ["sha"] }],
   });
@@ -2456,6 +2457,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       settingsSize: int({ nullable: true }),
       icon32Sha: key({ length: 64, nullable: true }),
       icon180Sha: key({ length: 64, nullable: true }),
+      fonts: text({ nullable: true }),
       note: text({ nullable: true }),
       createdBy: key({ length: 64 }),
       createdAt: ms({ nullable: false }),

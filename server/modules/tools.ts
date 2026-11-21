@@ -122,7 +122,7 @@ async function requireEditor(ctx: Context): Promise<void> {
 // i18n-ignore：给模型看的 change 形状说明（change 传成了解析不了的字符串时随拒绝一起返回）
 const CHANGE_SHAPES: Record<ModuleId, string> = {
   form: "表单的 change 是改好的整份 EditableForm 对象（module_read 读到的 content 改好原样交回）。",
-  landing_page: "落地页的 change 是 op 数组，例如 [{\"op\":\"set\",\"id\":\"e12\",\"text\":\"新标题\"}]；或 { \"settings\": { \"title\": \"…\" } } 改 SEO 与分享。",
+  landing_page: "落地页的 change 是 op 数组，例如 [{\"op\":\"set\",\"id\":\"e12\",\"text\":\"新标题\"}]；或 { \"settings\": { \"title\": \"…\" } } 改 SEO 与分享；或 { \"fonts\": { \"add\": [{ \"family\": \"…\" }] } } 加字体。",
   plan: "企划的 change 是 { \"act\": \"messaging\" | \"outline\" | \"wireframe\", \"objects\": [ … ], \"request\"?: \"用户原话\" }，或 { \"intake\": { … } } 改输入。",
 };
 
@@ -207,13 +207,13 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
   });
   const readParams = Type.Object({
     id: idParam,
-    part: Type.Optional(Type.String({ maxLength: 200, description: "只读一部分（模块自己定义：落地页可写某个 data-pt-id 取它的完整 HTML，theme 取主题块，settings 取 SEO 与分享设置和预检；企划可写 messaging / outline / wireframe / intake / brief / brief:wireframe / candidate:<幕>）；不写读全部可编辑部分" })),
+    part: Type.Optional(Type.String({ maxLength: 200, description: "只读一部分（模块自己定义：落地页可写某个 data-pt-id 取它的完整 HTML，theme 取主题块，settings 取 SEO 与分享设置和预检，fonts 取本页字体、没加载的字体与字体库；企划可写 messaging / outline / wireframe / intake / brief / brief:wireframe / candidate:<幕>）；不写读全部可编辑部分" })),
   });
   const editParams = Type.Object({
     id: idParam,
     baseRev: Type.Integer({ minimum: 0, description: "这次改动基于的修订号：上一次 module_read / module_edit 返回的 rev" }),
     label: Type.String({ minLength: 1, maxLength: 120, description: "这笔改动的一句话说明（用用户的语言，例如「把标题改短」），显示在修订记录与撤回里" }),
-    change: Type.Unknown({ description: "改动本身。表单：改好的整份 EditableForm；落地页：ops 数组（见技能说明），或 { settings: { title?, description?, keywords?, og?, noIndex?, canonical? } } 改 SEO 与分享（页面标题必填）；企划：{ act, objects, request? } 写成一幕的待采用候选（对象协议见企划技能），或 { intake: {...} } 改输入" }),
+    change: Type.Unknown({ description: "改动本身。表单：改好的整份 EditableForm；落地页：ops 数组（见技能说明），或 { settings: { title?, description?, keywords?, og?, noIndex?, canonical? } } 改 SEO 与分享（页面标题必填），或 { fonts: { add?: [{ family, source?, weights? }], resolveMissing? } } 声明字体；企划：{ act, objects, request? } 写成一幕的待采用候选（对象协议见企划技能），或 { intake: {...} } 改输入" }),
   });
   const undoParams = Type.Object({ id: idParam });
   const publishParams = Type.Object({

@@ -61,6 +61,8 @@ export const BUILD_TOOL_KINDS: Readonly<Record<string, readonly SessionBuildKind
   ...Object.fromEntries(["module_create", "module_read", "module_edit", "module_undo", "module_publish", "module_stats"].map((n) => [n, MODULE_BUILDS])),
   // 只在企划搭建里：按候选 hash 采用（设计 2026-11-19 §5.4-1）
   module_adopt: ["plan"],
+  // 只在企划搭建里：把企划做成落地页（服务端整页交接，Task 11）
+  module_handoff: ["plan"],
   // 只在落地页搭建里：读 Figma 设计稿、存成组件
   figma_read: ["landing_page"],
   lp_component_save: ["landing_page"],

@@ -26,7 +26,7 @@ metadata:
 - `{ "type": "replace-wf-section", "name", "html" }`：只改某几块时用（同名替换，其余不动）。
 - `{ "type": "reset" }`：整体重画（用户要「丰富 / 精简 / 重新生成 / 自定义」）时先交它，再交每一块的 `wf-section`。
 
-`html` 是**恰好一个**顶层 `<section>`（不包一层 div、不放多个），里面每个元素恰好一个 `data-pt-type`（行内的 `<strong>` `<span>` `<br>` 除外）；只用标准 Tailwind 工具类与主题色 token（`ink` / `ink-soft` / `muted` / `muted-soft` / `line` / `line-soft` / `surface` / `surface-soft` / `white`），不用 `text-gray-500` 这类调色板类、不写内联 `style`、响应式前缀只有 `md:` 与 `max-md:`；没有 `<script>`、事件属性、`javascript:`。站内锚点写 `href="#"` 或指向真实存在的 `id`。平台用落地页同一个引擎校验每一块，不合格整笔被拒（结果里有区块名与规则，改了再交）。
+`html` 是**恰好一个**顶层 `<section>`（不包一层 div、不放多个），里面每个元素恰好一个 `data-pt-type`（行内的 `<strong>` `<span>` `<br>` 除外）；容器最多嵌两层（区块 › 容器 › 容器 › 叶子；「内容列 › 网格 › 卡片」三层会被拒：把 `w-full max-w-300 mx-auto` 写在网格容器上、直接放进区块，标题另起一个容器放在它上面；只放文字的框写成带样式的文字叶子）；只用标准 Tailwind 工具类与主题色 token（`ink` / `ink-soft` / `muted` / `muted-soft` / `line` / `line-soft` / `surface` / `surface-soft` / `white`），不用 `text-gray-500` 这类调色板类、不写内联 `style`、响应式前缀只有 `md:` 与 `max-md:`；没有 `<script>`、事件属性、`javascript:`。站内锚点写 `href="#"` 或指向真实存在的 `id`。平台用落地页同一个引擎校验每一块，不合格整笔被拒（结果里有区块名与规则，改了再交）。
 
 ## 规则
 
@@ -40,3 +40,7 @@ metadata:
 - 每一轮以构成为准：构成在线框之下变了（`outdated.wireframe` 为 true）时，问用户保留还是按新构成重画；重画时保住还在的区块里用户手改过的文案。
 
 每笔 `module_edit` 交几块（一次 3–5 块为宜，HTML 很长），`change.request` 带上用户原话。写完告诉用户：线框候选已在企划里，可以逐块对照后采用；采用后至少 3 块且每块都画完，才能「做成页面」。
+
+## 做成页面
+
+用户要「做成页面 / 生成落地页 / 继续生成」：调 `module_handoff { id }`——服务端把定稿线框整页转成可编辑的落地页、套用企划的设计规范，一次写好，界面自动打开那页的编辑器（AI 输入框里预填开场指令，不自动发送）。**不要**用 `module_create` 建落地页再用 `module_edit` 逐块搬（会被拒）。线框还没画完时先告诉用户：现在做成页面是空白页加开场指令，问要不要先画完。企划做过页面时先问「更新已做的那页」（`mode: "update"`，往那页写一笔可撤回的修订，企划没变时不写）还是「再做一页」。

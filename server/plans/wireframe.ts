@@ -5,8 +5,9 @@
  *     不允许的响应式前缀等结构错误；存之前做两处确定性修正（sm: → md:；只有文字的元素没写 data-pt-type 时补 text、裸 <button> 补 button）。
  *     不写 data-pt-id（那是编辑器分配的；存进去复制区块时会撞）。占位图（data-pt-placeholder）在线框里是正常的，不算问题。
  */
+import { containerDepth, isWrapLayer, layerOf, MAX_CONTAINER_DEPTH } from "@ptengine/lp-editor-core";
 import { core } from "../landing-pages/core.ts";
-import { execUrlInTree } from "../landing-pages/ops.ts";
+import { applyOps, execUrlInTree } from "../landing-pages/ops.ts";
 
 /** 九个中性色 token（值与 mastra NEUTRAL_TOKENS 逐字一致，编辑器的 migrateNativePalette 用同一套名字） */
 export const NEUTRAL_TOKENS: Record<string, string> = {
@@ -93,7 +94,83 @@ export function checkWireframeSection(raw: string): SectionCheck {
   const probe = core.parse(wireframeDocument([{ html }]));
   core.normalize(probe);
   for (const i of core.validate(probe).issues) if (i.severity === "error" && !IGNORED.has(i.rule) && !issues.some((x) => x.rule === i.rule)) issues.push({ rule: i.rule, ...(i.params ? { params: i.params as Record<string, unknown> } : {}) });
+  // 与落地页同一套结构规则：把这一块当成一笔 AI 改动插进一份页面（落地页 module_edit 同一个 applyOps：补 id、容器嵌套深度、结构放置、可执行内容）。
+  // 线框过了这一关，交给落地页时（不论服务端整页交接，还是对话里逐块插）就不会再被拒（例如 STRUCTURE container-too-deep）
+  if (root && roots.length === 1) {
+    const ins = applyOps(skeletonSource(), [{ op: "insert", parentId: "root", index: 0, html }]);
+    if (!ins.ok && !issues.some((x) => x.rule === ins.code)) issues.push({ rule: ins.code, ...(ins.params ? { params: ins.params as Record<string, unknown> } : {}) });
+  }
   return { html, issues };
+}
+
+/** 线框的公共骨架（规范化、补过 id）：结构校验时把一块插进它，和插进落地页走同一个 applyOps */
+let skeleton: string | null = null;
+function skeletonSource(): string {
+  if (skeleton === null) {
+    const d = core.parse(wireframeDocument([]));
+    core.normalize(d);
+    skeleton = core.serialize(d);
+  }
+  return skeleton;
+}
+
+const isContainer = (el: Element) => layerOf(el) === "container" && !isWrapLayer(el);
+/** 管排版的工具类（显示方式、弹性 / 网格、对齐、间距）：合并两层包裹时外层的这些只是在摆那唯一一个子元素，以内层的为准 */
+// i18n-ignore：结构——Tailwind 工具类名（与语言无关）；没命中就当非排版类保留在合并后的那一层上
+const LAYOUT_CLASS = /^(?:(?:md|max-md):)?(?:block|inline-block|inline|flex|inline-flex|grid|inline-grid|contents|hidden|flex-(?:row|col|wrap|nowrap|row-reverse|col-reverse)|items-\S+|justify-\S+|content-\S+|self-\S+|place-\S+|gap(?:-[xy])?-\S+|space-[xy]-\S+|grid-cols-\S+|grid-rows-\S+|grid-flow-\S+|auto-cols-\S+|auto-rows-\S+|divide-\S+)$/;
+
+/** 把只有一个容器子元素的外层 outer 和这个子元素 inner 合成一层（留在 outer 的位置；class 取外层的非排版类 + 内层的全部） */
+function mergeIntoParent(outer: Element, inner: Element): void {
+  const keep = (outer.getAttribute("class") ?? "").split(/\s+/).filter((c) => c && !LAYOUT_CLASS.test(c));
+  const cls = [...new Set([...keep, ...(inner.getAttribute("class") ?? "").split(/\s+/).filter(Boolean)])].join(" ");
+  if (cls) outer.setAttribute("class", cls);
+  else outer.removeAttribute("class");
+  for (const a of Array.from(inner.attributes)) if (a.name !== "class" && a.name !== "data-pt-id" && !outer.hasAttribute(a.name)) outer.setAttribute(a.name, a.value);
+  while (inner.firstChild) outer.insertBefore(inner.firstChild, inner);
+  inner.remove();
+}
+
+/**
+ * 展平嵌得太深的容器（落地页规则：区块 › 容器 › 容器 › 叶子 最深，lp-editor-core MAX_CONTAINER_DEPTH）。交接时给存量线框用
+ * （以前的线框校验没查深度）：在规范化过（有 data-pt-id）的整页上，逐个找最浅的超深容器——
+ *   路径上有「只包着一个容器」的多余包裹层：和它唯一的子容器合成一层（排版以内层为准，外层的留白、宽度、底色保留）；
+ *   没有：把这个超深容器本身拆掉，子元素提到上一层（排版改动最小的退路）。
+ * 返回动了几处。
+ */
+export function flattenDeepContainers(doc: Document): number {
+  let changed = 0;
+  for (let guard = 0; guard < 2000; guard++) {
+    const deep = Array.from(doc.body?.querySelectorAll("[data-pt-id]") ?? []).find((el) => isContainer(el) && containerDepth(el) > MAX_CONTAINER_DEPTH);
+    if (!deep) break;
+    let wrapper: Element | null = null;
+    for (let cur = deep.parentElement; cur && cur !== doc.body; cur = cur.parentElement) {
+      if (!isContainer(cur)) continue;
+      const kids = Array.from(cur.children);
+      const loneText = Array.from(cur.childNodes).some((n) => n.nodeType === 3 && (n.textContent ?? "").trim());
+      if (kids.length === 1 && isContainer(kids[0]!) && !loneText) {
+        wrapper = cur;
+        break;
+      }
+    }
+    if (wrapper) mergeIntoParent(wrapper, wrapper.firstElementChild!);
+    else {
+      while (deep.firstChild) deep.parentNode!.insertBefore(deep.firstChild, deep);
+      deep.remove();
+    }
+    changed++;
+  }
+  return changed;
+}
+
+/**
+ * 交接给落地页的整页源（「做成页面」，Task 11）：公共骨架 + 各块 → 规范化（补 id）→ 展平超深容器。
+ * 图位占位（data-pt-placeholder、data-pt-image-prompt）原样保留；设计规范由建页时套用（server/design-spec/landing.ts）。
+ */
+export function handoffSource(sections: { html: string }[], o: { lang?: string; title?: string } = {}): { source: string; flattened: number } {
+  const doc = core.parse(wireframeDocument(sections, o));
+  core.normalize(doc);
+  const flattened = flattenDeepContainers(doc);
+  return { source: core.serialize(doc), flattened };
 }
 
 /**

@@ -54,6 +54,7 @@ export const MODULE_TOOLS = Object.keys(MODULE_TOOL_LABELS) as ModuleToolName[];
 /** 只在企划搭建里有的工具：按候选 hash 采用（设计 2026-11-19 §5.4-1） */
 export const PLAN_TOOL_LABELS = {
   module_adopt: "采用企划候选",
+  module_handoff: "把企划做成落地页",
 } as const;
 /** 只在落地页搭建里有的工具 */
 export const LANDING_PAGE_TOOL_LABELS = {
@@ -118,6 +119,31 @@ async function requireEditor(ctx: Context): Promise<void> {
   requireEdit(ctx.apiKeyId ? ctx : await authorize(ctx.userId, ctx.workspaceId));
 }
 
+// i18n-ignore：给模型看的 change 形状说明（change 传成了解析不了的字符串时随拒绝一起返回）
+const CHANGE_SHAPES: Record<ModuleId, string> = {
+  form: "表单的 change 是改好的整份 EditableForm 对象（module_read 读到的 content 改好原样交回）。",
+  landing_page: "落地页的 change 是 op 数组，例如 [{\"op\":\"set\",\"id\":\"e12\",\"text\":\"新标题\"}]；或 { \"settings\": { \"title\": \"…\" } } 改 SEO 与分享。",
+  plan: "企划的 change 是 { \"act\": \"messaging\" | \"outline\" | \"wireframe\", \"objects\": [ … ], \"request\"?: \"用户原话\" }，或 { \"intake\": { … } } 改输入。",
+};
+
+/**
+ * module_edit 的 change：模型常把对象 / 数组再包一层 JSON 字符串交来——看起来是 JSON（{ 或 [ 开头）就先解析，解析失败时拒绝并说清期望的形状，
+ * 模型照着改对再交，不让它只看到一个「格式不对」。别的字符串原样交给适配器（各模块按自己的形状报错，同样带期望形状）。
+ */
+export function changeOf(raw: unknown, module: ModuleId): unknown {
+  if (typeof raw !== "string") return raw;
+  const s = raw.trim();
+  if (s.startsWith("{") || s.startsWith("[")) {
+    try {
+      return JSON.parse(s);
+    } catch (e) {
+      // i18n-ignore：给模型看的拒绝原因
+      throw new Refusal(`change 是一段字符串，按 JSON 解析失败（${(e as Error).message.slice(0, 120)}）。直接传对象 / 数组本身，不要包成字符串。${CHANGE_SHAPES[module]}`, { error: "invalid_change", expected: CHANGE_SHAPES[module] });
+    }
+  }
+  return raw;
+}
+
 export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): Promise<KumiTool<ToolContext>[]> {
   const cfg = tc.effectiveCfg;
   if (!cfg || !isKumiConfig(cfg) || tc.ontologyEval) return [];
@@ -136,11 +162,12 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
   (tc.forced ??= new Map()).set("module_publish", async () => `发布到公网的${enabled.map((m) => m.toolLabel).join(" / ")}要用户先确认`);
   const lpTools = cfg[moduleById("landing_page").editorFlag] === true && !!on.landing_page;
   const planTools = cfg[moduleById("plan").editorFlag] === true && !!on.plan;
-  if (planTools) {
-    tc.labels.set("module_adopt", PLAN_TOOL_LABELS.module_adopt);
-    tc.approvalPolicy.set("module_adopt", () => false);
-    kit.markIdempotent(tc, "module_adopt", false);
-  }
+  if (planTools)
+    for (const name of Object.keys(PLAN_TOOL_LABELS) as (keyof typeof PLAN_TOOL_LABELS)[]) {
+      tc.labels.set(name, PLAN_TOOL_LABELS[name]);
+      tc.approvalPolicy.set(name, () => false);
+      kit.markIdempotent(tc, name, false);
+    }
   if (lpTools)
     for (const name of Object.keys(LANDING_PAGE_TOOL_LABELS) as (keyof typeof LANDING_PAGE_TOOL_LABELS)[]) {
       tc.labels.set(name, LANDING_PAGE_TOOL_LABELS[name]);
@@ -247,6 +274,9 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
       const module = p.module;
       if (!moduleOf(String(module))) throw new Refusal(`module 只能是：${ids.join(" / ")}`);
       if (!(await getModuleSettings(t.ctx.workspaceId))[module]) moduleDisabled(module);
+      // 企划搭建里要落地页：走服务端整页交接（module_handoff），不另建一份再逐块搬（逐块搬会撞落地页的结构规则、也丢了「来自企划」的回流）
+      // i18n-ignore：给模型看的拒绝原因
+      if (module === "landing_page" && t.build?.kind === "plan" && t.build.target?.id) throw new Refusal(`在企划里做成落地页用 module_handoff（id: "${t.build.target.id}"）：服务端按定稿线框整页建页、套设计规范，一次写好；不要用 module_create 另建再逐块搬。`);
       const adapter = requireAdapter(module);
       const { setBuildTarget, readSessionBuild } = await import("../engine/build-modes.ts");
       // 新建落地页时选的设计规范（新建页选的记在会话的搭建标记上；没选 = 工作空间最近的一套）
@@ -290,9 +320,10 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
       await requireEditor(t.ctx);
       const loc = await locate(t.ctx, p.id, "edit");
       const ctx = asUser(t.ctx);
-      const before = await loc.adapter.snapshot(ctx, loc.id, p.change);
+      const change = changeOf(p.change, loc.module);
+      const before = await loc.adapter.snapshot(ctx, loc.id, change);
       if (before.rev !== p.baseRev) staleRev(before.rev);
-      const r = await loc.adapter.applyChange(ctx, loc.id, p.baseRev, p.change, p.label, { sessionId: t.sessionId });
+      const r = await loc.adapter.applyChange(ctx, loc.id, p.baseRev, change, p.label, { sessionId: t.sessionId });
       // 写成了待采用候选（企划）：定稿没变，不记修订；采用时才是一笔修订
       if (!r.candidate) await recordRevision(t.ctx, { assetId: loc.id, rev: r.rev, label: p.label, source: "ai", snapshot: before.snapshot, sessionId: t.sessionId });
       emitEdited(t, loc, r.rev, p.baseRev, p.label, r.event);
@@ -383,7 +414,42 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
     }),
   };
 
-  const base = [create, read, edit, undo, publish, stats, ...(planTools ? [adopt] : [])];
+  const handoffParams = Type.Object({
+    id: Type.String({ maxLength: 80, description: "企划的资产 id（搭建目标里的）" }),
+    mode: Type.Optional(Type.Union([Type.Literal("new"), Type.Literal("update")], { description: "new（默认）再做一页；update 往之前做的那页写一笔新修订（企划没变时不写，可在页面里撤回）" })),
+    pageId: Type.Optional(Type.String({ maxLength: 80, description: "mode update 时更新哪一页；不写 = 最近做的那页" })),
+  });
+  const handoff = {
+    name: "module_handoff",
+    label: PLAN_TOOL_LABELS.module_handoff,
+    description:
+      "把企划做成落地页（服务端一次写好，不要用 module_create / module_edit 逐块搬）：线框画完了就把定稿线框整页转成可编辑的落地页并套用企划的设计规范（图位提示词保留）；没有线框就建空白页，" +
+      "页面 AI 面板的输入框里预填一段开场指令（构成全文与确认过的文案，不自动发送）。用户说「做成页面 / 生成落地页 / 继续生成」时调。" +
+      "企划已经做过页面（module_read 的 stats.handoffs > 0）时先问用户「更新已做的那页」还是「再做一页」：更新传 mode update。结果里 open 是编辑器地址，界面会自动打开它。",
+    parameters: handoffParams,
+    executionMode: "sequential",
+    execute: guarded<{ id: string; mode?: "new" | "update"; pageId?: string }>(async (p, t) => {
+      await requireEditor(t.ctx);
+      const loc = await locate(t.ctx, p.id, "edit");
+      if (loc.module !== "plan") throw new Refusal("module_handoff 的 id 要是一份企划。");
+      if (!(await getModuleSettings(t.ctx.workspaceId)).landing_page) moduleDisabled("landing_page");
+      const { handoffPlan } = await import("../plans/handoff.ts");
+      const { userLocale } = await import("../forms/service.ts");
+      const r = await handoffPlan(asUser(t.ctx), loc.id, { ...(p.mode ? { mode: p.mode } : {}), ...(p.pageId ? { pageId: p.pageId } : {}) }, await userLocale(t.ctx.userId), { sessionId: t.sessionId });
+      // 企划的交接记录变了：打开着的企划编辑器重新载入；建出 / 更新了页面：会话所在的界面（企划编辑器的 AI 面板、会话页）跳进这页的编辑器（handoff 标记，src/features/conversation/useRunStream.ts）
+      emitEdited(t, loc, r.planRev, r.planRev - 1, PLAN_TOOL_LABELS.module_handoff, { handoffRecorded: true });
+      emit(t.ctx, t.runId, "module_edited", { assetId: r.pageId, module: "landing_page", rev: r.rev, baseRev: 0, label: PLAN_TOOL_LABELS.module_handoff, handoff: { planAssetId: loc.id, created: r.created, changed: r.changed, revision: r.revision } });
+      // i18n-ignore：给模型看的结果说明
+      const next = !r.changed
+        ? "企划和上次做成页面时一样，页面没有改。告诉用户已经是最新的，给出页面地址 open。"
+        : r.created
+          ? `建好了落地页「${r.name}」（${r.act === "wireframe" ? "按线框整页转成" : "空白页，开场指令带构成全文"}${r.specUnavailable ? "；企划选的设计规范读不到了，没套用" : ""}）。界面会自动打开它的编辑器；页面 AI 面板里已预填开场指令，用户确认后自己发送。不要再用 module_create / module_edit 改这页。`
+          : `已往「${r.name}」写了一笔新修订（第 ${r.rev} 版，可在页面里撤回）。`;
+      return ok({ pageId: r.pageId, name: r.name, open: moduleUrl("landing_page", r.pageId), created: r.created, changed: r.changed, act: r.act, flattened: r.flattened, next });
+    }),
+  };
+
+  const base = [create, read, edit, undo, publish, stats, ...(planTools ? [adopt, handoff] : [])];
   // 企划搭建：先调研再动笔（设计 §1「联网调研」只在企划搭建会话挂载）
   if (planTools) {
     const { compileWebTools } = await import("../engine/web-tools.ts");

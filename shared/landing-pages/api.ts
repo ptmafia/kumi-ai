@@ -8,6 +8,7 @@
  *   PUT    /api/landing-pages/:id/draft              { baseRev, source } → { rev, source? }（服务端 normalize + validate；不合规 400 invalid_source；
  *                                                    外链图片存进媒体库并改写地址时带回改写后的 source，编辑器整份换上）；修订号过期 409 stale_rev
  *   PUT    /api/landing-pages/:id/settings           { settings: Partial<LandingPageSettings> } → LandingPageRecord
+ *   POST   /api/landing-pages/:id/plan-kickoff       → { text: string | null }（从企划做成的页面：读走开场指令，读一次即清；只给做成页面的那个人）
  *   POST   /api/landing-pages/:id/versions           { note? } → LandingPageVersionInfo（存为版本：服务端编译成品）
  *   GET    /api/landing-pages/:id/versions           → { versions: LandingPageVersionInfo[] }（新的在前）
  *   GET    /api/landing-pages/:id/versions/:v/html   → { html }（这一版的成品，预览用；前端放进 AssetFrame）
@@ -50,6 +51,39 @@ export interface LandingPageSettings {
   designSpecVersion: number | null;
   /** 新建时套了规范的颜色、字体还没声明：编辑器第一次打开时按规范声明字体（声明完清掉） */
   designSpecFontsPending: boolean;
+  /** 这页是从哪份企划「做成页面」的（server/plans/handoff.ts）；不是从企划来的为 null */
+  plan: LandingPagePlanLink | null;
+}
+
+/**
+ * 页面记着的来源企划：企划资产 id、做成页面时企划的修订号、首版来自哪一幕、什么时候、交给页面的内容摘要（企划之后变了没有按它判断）；
+ * kickoffSha：还没兑付的开场指令（对象存储；只给做成页面的那个人 kickoffFor，编辑器第一次打开时读走即清）。
+ */
+export interface LandingPagePlanLink {
+  planAssetId: string;
+  planRev: number;
+  act: "messaging" | "outline" | "wireframe";
+  at: number;
+  digest: string;
+  kickoffSha: string | null;
+  kickoffFor: string | null;
+}
+
+/** GET 落地页时带的「来自企划」（编辑器的「来自企划」一行、发布页的「企划案信息」卡） */
+export interface LandingPagePlanView {
+  planAssetId: string;
+  /** 企划现在的名字；missing 时为空 */
+  name: string;
+  /** 企划删了或你看不到了 */
+  missing: boolean;
+  /** 企划在做成页面之后又改过（可以从企划「更新已做的那页」） */
+  changed: boolean;
+  act: LandingPagePlanLink["act"];
+  at: number;
+  /** 有一段开场指令等着预填进你的 AI 输入框 */
+  kickoffPending: boolean;
+  /** 01 前提信息的摘要（画像、商品、渠道、转化目标、核心价值主张）；missing 时 null */
+  summary: { personas: { name: string; text: string }[]; product: string; channel: string; goal: string; core: string } | null;
 }
 
 /** 页面用的设计规范的现状（GET 落地页时带上；看不到或已删时 null） */
@@ -107,6 +141,8 @@ export interface LandingPageRecord {
   adMatch?: LandingPageAdMatch;
   /** 页面记着的设计规范（settings.designSpecId 指向的那套）；没有或看不到时 null */
   designSpec: LandingPageDesignSpec | null;
+  /** 来自企划（做成页面）；不是从企划来的为 null */
+  plan: LandingPagePlanView | null;
 }
 
 export interface LandingPageVersionInfo {

@@ -55,6 +55,25 @@ export function normalizeSettings(raw: unknown): LandingPageSettings {
     designSpecId: typeof r.designSpecId === "string" && /^design_spec_[a-z0-9]{1,64}$/.test(r.designSpecId) ? r.designSpecId : null,
     designSpecVersion: typeof r.designSpecVersion === "number" && Number.isInteger(r.designSpecVersion) && r.designSpecVersion >= 0 ? r.designSpecVersion : null,
     designSpecFontsPending: r.designSpecFontsPending === true,
+    plan: normalizePlanLink(r.plan),
+  };
+}
+
+/** 来源企划（做成页面时写；用户改不了） */
+function normalizePlanLink(raw: unknown): LandingPageSettings["plan"] {
+  if (!raw || typeof raw !== "object") return null;
+  const p = raw as Record<string, unknown>;
+  if (typeof p.planAssetId !== "string" || !p.planAssetId || typeof p.digest !== "string") return null;
+  const int = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
+  const sha = (v: unknown) => (typeof v === "string" && /^[a-f0-9]{16,128}$/.test(v) ? v : null);
+  return {
+    planAssetId: p.planAssetId.slice(0, 80),
+    planRev: int(p.planRev),
+    act: p.act === "messaging" || p.act === "outline" || p.act === "wireframe" ? p.act : "wireframe",
+    at: int(p.at),
+    digest: p.digest.slice(0, 128),
+    kickoffSha: sha(p.kickoffSha),
+    kickoffFor: sha(p.kickoffSha) && typeof p.kickoffFor === "string" ? p.kickoffFor.slice(0, 80) : null,
   };
 }
 

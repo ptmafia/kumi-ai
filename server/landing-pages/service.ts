@@ -102,6 +102,7 @@ export async function pageRecord(ctx: Context, p: LoadedPage, base: string): Pro
     permission: asset.permission,
     updatedAt: row.updatedAt,
     designSpec: await (await import("../design-spec/landing.ts")).pageSpecState(ctx, settings).catch(() => null),
+    plan: await (await import("../plans/handoff.ts")).pagePlanView(ctx, settings.plan).catch(() => null),
   };
   if (out.url) {
     const { adMatchFor } = await import("./ontology.ts");

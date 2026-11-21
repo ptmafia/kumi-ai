@@ -98,6 +98,13 @@ export async function handlePlansApi(req: IncomingMessage, res: ServerResponse, 
     const { saveCardToOntology } = await import("./context.ts");
     return send(res, await saveCardToOntology(ctx, id, b, ui)), true;
   }
+  // 做成页面（§5.4-3）：mode new 建一份新落地页（有线框 = 线框整页转 v4 套设计规范；没有 = 空白页 + 开场指令）；mode update 往之前做的那页写一笔新修订（企划没变时不写）
+  if (parts.length === 3 && sub === "handoff" && method === "POST") {
+    const b = parse(z.object({ mode: z.enum(["new", "update"]).optional(), pageId: z.string().max(80).optional() }).strict(), (await json(req, 1024)) ?? {});
+    const { handoffPlan } = await import("./handoff.ts");
+    const r = await handoffPlan(ctx, id, b, ui);
+    return send(res, { ...r, plan: await S.getPlan(ctx, id) }), true;
+  }
   // 前提信息摘要（交接后的回流：落地页详情的「企划案信息」卡、落地页 AI 与数据分析）
   if (parts.length === 3 && sub === "basics" && method === "GET") return send(res, { basics: await S.planBasics(ctx, id) }), true;
   // 线框整页（公共骨架 + 各块）：导出 HTML、预览

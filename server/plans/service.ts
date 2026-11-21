@@ -425,6 +425,8 @@ export type PlanRecord = {
   missingRefs: string[];
   /** 团队自建的方法（methodology = object:<oid>）现在的名字；读不到时 missing（预设的名字界面按 /plans/methodologies 显示） */
   teamMethod: { title: string; missing?: boolean } | null;
+  /** 做过的页面（新的在前）：名字、还在不在、企划之后变了没有（「做成页面」里「更新已做的那页」用） */
+  handoffPages: { pageId: string; name: string; missing: boolean; changed: boolean; at: number; act: PlanAct }[];
   permission: string;
   updatedAt: number;
 };
@@ -448,6 +450,7 @@ export async function planRecord(ctx: Context, p: LoadedPlan): Promise<PlanRecor
     skills: { lpType: lpTypeSkillOf(d.intake.lpType), taste: tasteSkillOf(d.intake.language) },
     missingRefs: pc.resolved.filter((r) => r.missing).map((r) => r.ref.title),
     teamMethod: await teamMethodOf(ctx, d),
+    handoffPages: d.handoffs.length ? await (await import("./handoff.ts")).handoffPagesOf(ctx, d) : [],
     permission: p.asset.permission,
     updatedAt: Number(p.row.updatedAt),
   };

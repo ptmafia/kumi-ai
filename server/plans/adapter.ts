@@ -25,6 +25,21 @@ import { randomUUID } from "node:crypto";
 type PlanChange = { act?: unknown; objects?: unknown; request?: unknown; intake?: unknown };
 
 const MAX_OBJECTS = 60;
+// i18n-ignore：给模型看的一条示例（change 形状不对时随错误返回）
+const CHANGE_EXAMPLE = '{"act":"outline","objects":[{"type":"storyline","summary":"…"},{"type":"section","name":"首屏","purpose":"first-view","bullets":[…],"copy":{"headline":"…","description":"…"}}],"request":"用户原话"}';
+/** objects 被写成 JSON 字符串时先解析（模型常再包一层字符串）；解析不了或不是数组按空处理（报 objects 是空的） */
+function objectsOf(v: unknown): unknown[] {
+  if (Array.isArray(v)) return v;
+  if (typeof v === "string") {
+    try {
+      const x = JSON.parse(v);
+      return Array.isArray(x) ? x : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
 const uiOf = async (userId: string) => (await import("../forms/service.ts")).userLocale(userId);
 
 /** 读的时候给 AI 的候选摘要（不带正文；正文用 part "candidate:<act>" 读） */
@@ -114,10 +129,10 @@ export const planAdapter: ModuleAdapter<PlanChange> = {
       return { rev, summary: [translate(ui, msg("改了企划的输入"))], event: { draft: next } };
     }
     // ── 一幕的对象序列：写成候选
-    if (!isPlanAct(c.act)) fail(400, "change 要写 { act: messaging / outline / wireframe, objects: [...] }，或 { intake: {...} } 改输入", undefined, { code: "invalid_change" });
+    if (!isPlanAct(c.act)) fail(400, "change 要写 { act: messaging / outline / wireframe, objects: [...] }，或 { intake: {...} } 改输入", undefined, { code: "invalid_change", details: { example: CHANGE_EXAMPLE } });
     const act = c.act as PlanAct;
-    const objects = Array.isArray(c.objects) ? c.objects : [];
-    if (!objects.length) fail(400, "objects 是空的：一笔改动至少一个对象", undefined, { code: "invalid_change" });
+    const objects = objectsOf(c.objects);
+    if (!objects.length) fail(400, "objects 是空的：一笔改动至少一个对象", undefined, { code: "invalid_change", details: { example: CHANGE_EXAMPLE } });
     if (objects.length > MAX_OBJECTS) fail(400, "一笔最多 {n} 个对象，分几笔交", { n: MAX_OBJECTS }, { code: "invalid_change" });
     const d = p.draft;
     // 离开条件也约束 AI（§5.4-9）：构成基于采用过的诉求设计、线框基于至少 3 块的构成

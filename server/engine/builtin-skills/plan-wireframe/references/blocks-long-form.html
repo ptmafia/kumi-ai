@@ -89,7 +89,9 @@
             <div data-pt-type="container" data-pt-name="Proof content" class="flex flex-col w-full max-w-[750px] mx-auto gap-4">
                 <h2 data-pt-type="text" class="text-xl font-bold leading-snug tracking-tight text-ink">約束したことが、どう起きるのか</h2>
                 <p data-pt-type="text" class="text-sm leading-[1.9] text-ink-soft">まず変化を書く。次にその過程を書く。数字はそのあと。</p>
-                <div data-pt-type="container" data-pt-name="Figures" class="grid grid-cols-2 gap-4">
+            </div>
+            <!-- 容器は二層まで：数字のグリッドを本文カラムの外（区块直下）に出し、グリッド自身に幅を持たせる。カードが二層目 -->
+            <div data-pt-type="container" data-pt-name="Figures" class="grid grid-cols-2 w-full max-w-[750px] mx-auto mt-4 gap-4">
                     <div data-pt-type="container" class="flex flex-col items-center gap-1 text-center">
                         <b data-pt-type="text" class="text-4xl font-extrabold leading-tight tabular-nums text-ink">00.0<span class="text-lg">%</span></b>
                         <span data-pt-type="text" class="text-[11px] leading-relaxed text-muted">何の割合か。調査対象と時点</span>
@@ -98,7 +100,6 @@
                         <b data-pt-type="text" class="text-4xl font-extrabold leading-tight tabular-nums text-ink">000<span class="text-lg">件</span></b>
                         <span data-pt-type="text" class="text-[11px] leading-relaxed text-muted">何の件数か。集計期間</span>
                     </div>
-                </div>
             </div>
         </section>
 

@@ -22,7 +22,8 @@ function repaired(before: ReturnType<typeof draftOf>, change: unknown) {
     return checkDraft(repairForm(before, change));
   } catch (e) {
     if ((e as { status?: number })?.status) throw e;
-    fail(400, "改动不是一份完整的表单（至少要有一个步骤），这次没有生效");
+    // i18n-ignore：details 给模型看（期望的形状）
+    fail(400, "改动不是一份完整的表单（至少要有一个步骤），这次没有生效", undefined, { code: "invalid_change", details: { expected: "change 是改好的整份 EditableForm 对象（module_read 读到的 content 改好原样交回，至少一个步骤），不要包成字符串" } });
   }
 }
 

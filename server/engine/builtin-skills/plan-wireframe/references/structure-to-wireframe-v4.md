@@ -71,6 +71,7 @@ The wireframe is **editor-ready**: its sections feed straight into the LP editor
 - **`class` and `style` are the only styling channels.** No `@container` / `cqi` / `cqw`, no pseudo-elements. Wide-screen behaviour is intrinsic (`flex-wrap` + `basis-*`, `grid-cols-[repeat(auto-fit,minmax(N,1fr))]`, `md:` variants); checkmarks and symbols are real text nodes.
 - **Each block is one top-level `<section>`**, never wrapped in a presentational `<div>`.
 - **EVERY element inside a section carries exactly one `data-pt-type`** — not just the ones you think of as structure. An element you leave untyped gets no editor id, so it is missing from the layer tree and cannot be clicked on the canvas: the text renders and is then un-editable, with no error anywhere to tell anyone. The one exception is an inline run INSIDE a text node (`<strong>`, `<span>`, `<br>`, `<em>` …) — that is part of its text, not a node beside it, and stays untyped. `data-pt-type` is one of 8: `section` / `container` / `text` / `button` / `media` / `shape` / `component` / `web-component`. Hierarchy: `page > section > (leaf | container)` — sections live only at the second level and never nest; a leaf's parent is a section or a container.
+- **Containers nest at most TWO deep: `section › container › container › leaf` is the deepest a block may go.** The page this wireframe is handed to enforces it (a third level is rejected as `STRUCTURE` / `container-too-deep`), and the platform checks every block against the same rule before saving it. When a design wants column › grid › card, drop a level: give the grid itself the column width (`w-full max-w-300 mx-auto`) and put it directly in the section, with the heading in its own column container above it as a sibling; a card then holds its leaves directly. A box that only holds text is a text leaf with classes (`<p data-pt-type="text" class="px-5 py-4 border rounded-3xl …">`), not a container wrapping a `<p>`.
 - **Responsive variants: `md:` and `max-md:` ONLY.** Those two are the whole device vocabulary, optionally followed by a state (`md:hover:`, never `hover:md:`); state variants on their own are `hover:` / `focus-visible:` / `active:` / `disabled:`. Never `sm:`, `lg:`, `xl:`, `2xl:`, `group-*:` or `peer-*:` — they all COMPILE, so nothing you can see will complain, but the editor refuses them: every later AI edit to a block carrying one is rejected once before it lands. A layout you would have written with `sm:` is written with `md:`.
 - **In-page anchors must resolve.** An `<a href="#something">` whose target does not exist is flagged by the editor's page check as 「配置有误：锚点目标不存在」. So either write `href="#"` (no destination yet — the normal choice in a wireframe), or put a matching plain `id="something"` on the `<section>` you are pointing at. Never invent an `href="#sec-form"` and leave it to someone else to create the target.
 - **CTAs are real `<a>`/`<button>`**, never a styled `<span>`, and the arrow goes in the text.
@@ -93,13 +94,13 @@ Translate the structure plan's "elements to place" with this table rather than r
 | Section heading | `<h2 data-pt-type="text" class="text-xl font-extrabold leading-snug text-ink md:text-2xl">` (hero: `<h1 data-pt-type="text" class="text-2xl … md:text-4xl">`) |
 | Body copy | `<p data-pt-type="text" class="text-sm leading-relaxed text-muted">`; captions `<p data-pt-type="text" class="text-xs leading-relaxed text-muted-soft">` |
 | Real image / video / product photo | The v4 placeholder element (§6), its requirement in `data-pt-image-prompt` |
-| Numeric / data proof | figure `<p data-pt-type="text" class="text-4xl font-extrabold leading-none whitespace-nowrap text-ink">` + a caption `<p data-pt-type="text" …>`; several in a `<div data-pt-type="container" class="grid grid-cols-2 gap-2.5 md:grid-cols-4">`, each card a `<div data-pt-type="container" class="p-3 border border-line-soft rounded-md text-center bg-surface">` |
-| User voice / review / case quote | card `<div data-pt-type="container" class="relative p-3 border border-line-soft rounded-lg bg-white">` holding stars / attribute / quote as `<p data-pt-type="text" …>` each, laid out in a `<div data-pt-type="container" class="grid grid-cols-1 gap-3 md:grid-cols-3">` |
+| Numeric / data proof | figure `<p data-pt-type="text" class="text-4xl font-extrabold leading-none whitespace-nowrap text-ink">` + a caption `<p data-pt-type="text" …>`; several in a `<div data-pt-type="container" class="grid grid-cols-2 w-full max-w-300 mx-auto gap-2.5 md:grid-cols-4">` placed directly in the section (the grid is the column — two levels max), each card a `<div data-pt-type="container" class="p-3 border border-line-soft rounded-md text-center bg-surface">` |
+| User voice / review / case quote | card `<div data-pt-type="container" class="relative p-3 border border-line-soft rounded-lg bg-white">` holding stars / attribute / quote as `<p data-pt-type="text" …>` each, laid out in a `<div data-pt-type="container" class="grid grid-cols-1 w-full max-w-300 mx-auto gap-3 md:grid-cols-3">` directly in the section |
 | Step flow / how-to | row `<div data-pt-type="container" class="flex items-start mb-3.5 gap-3.5">` with a number badge `<p data-pt-type="text" class="flex items-center justify-center size-9 flex-none rounded-full text-sm font-extrabold text-white bg-ink">` |
 | Before/after comparison | two equal placeholders (§6, each `data-pt-type="media"`) in a `<div data-pt-type="container" class="grid grid-cols-2 gap-2">`, both at the same `aspect-*` |
 | Keyword summary / tags | chip `<p data-pt-type="text" class="inline-flex items-center py-1.75 px-2.75 gap-1.5 border border-line-soft rounded-md text-xs font-bold text-ink bg-surface">` in a `<div data-pt-type="container" class="flex flex-wrap gap-2">` row |
 | Guarantees / reassurance list | row `<div data-pt-type="container" class="flex items-start py-2.5 px-3 gap-2.25 border border-line-soft rounded-lg bg-surface">` whose `✓` and copy are each a `<p data-pt-type="text" …>` |
-| Options / variants / plans | cards `<div data-pt-type="container" class="flex flex-col p-4 gap-2 border border-line-soft rounded-lg bg-white">` in a `<div data-pt-type="container" class="grid grid-cols-1 gap-3 md:grid-cols-3">`; the recommended one `border-2 border-ink` |
+| Options / variants / plans | cards `<div data-pt-type="container" class="flex flex-col p-4 gap-2 border border-line-soft rounded-lg bg-white">` in a `<div data-pt-type="container" class="grid grid-cols-1 w-full max-w-300 mx-auto gap-3 md:grid-cols-3">` directly in the section; the recommended one `border-2 border-ink` |
 | Many-item, many-attribute comparison | `<table data-pt-type="shape" data-pt-opaque class="w-full min-w-0 border-collapse table-auto text-xs text-ink">` (opaque — its cells are edited as text, and stay untyped), cells `py-2.25 px-0.75 border border-line-soft text-center md:px-2`, header cells `bg-surface font-extrabold text-muted`, our column `bg-line-soft` |
 | Call to action — primary | `<a data-pt-type="button" href="#" class="inline-flex items-center justify-center w-full py-4 px-8 rounded-xl text-base font-bold whitespace-nowrap no-underline text-white bg-ink md:w-auto">`. `href` is `#` unless the target `<section>` carries a matching `id` (§4) |
 | Call to action — secondary | the SAME string with `border-2 border-ink text-ink bg-white` instead of the dark fill |
@@ -113,7 +114,7 @@ If a content type isn't covered, do not force-fit. Ask "what is this content's e
 
 ### 5.1 One section, end to end
 
-What the vocabulary above looks like assembled — a feature split with a primary and a secondary CTA. Adapt slots and counts to the outline; keep the class strings.
+What the vocabulary above looks like assembled — a feature split with a primary and a secondary CTA, two container levels deep (the limit). Adapt slots and counts to the outline; keep the class strings.
 
 ```html
 <section data-pt-type="section" data-pt-name="特長" data-pt-description="主力機能を一つ、画面と説明で伝える" class="relative w-full py-7 px-4 bg-white md:py-11 md:px-8.5">
@@ -122,13 +123,11 @@ What the vocabulary above looks like assembled — a feature split with a primar
     <h2 data-pt-type="text" class="text-xl font-extrabold leading-snug text-ink md:text-2xl">申し込みから利用開始まで、その日のうちに</h2>
     <div data-pt-type="container" class="flex flex-col gap-4 md:flex-row md:items-center">
       <img data-pt-type="media" data-pt-placeholder data-pt-image-prompt="スマートフォンで申し込み画面を操作している手元" src="" alt="スマートフォンで申し込み画面を操作している手元" class="w-full min-w-0 flex-1 aspect-4/3 max-h-[92vw] rounded-md bg-surface">
-      <div data-pt-type="container" class="flex flex-col min-w-0 flex-1 gap-3">
-        <p data-pt-type="text" class="text-sm leading-relaxed text-muted">入力は3項目だけ。審査結果はその場で表示され、書類の郵送はありません。</p>
-        <div data-pt-type="container" class="flex flex-col gap-2 md:flex-row">
-          <a data-pt-type="button" data-pt-track='{"eventName":"cta_apply"}' href="#" class="inline-flex items-center justify-center w-full py-4 px-8 rounded-xl text-base font-bold whitespace-nowrap no-underline text-white bg-ink md:w-auto md:flex-1">今すぐ申し込む →</a>
-          <a data-pt-type="button" href="#" class="inline-flex items-center justify-center w-full py-4 px-8 rounded-xl text-base font-bold whitespace-nowrap no-underline border-2 border-ink text-ink bg-white md:w-auto md:flex-1">資料を見る</a>
-        </div>
-      </div>
+      <p data-pt-type="text" class="min-w-0 flex-1 text-sm leading-relaxed text-muted">入力は3項目だけ。審査結果はその場で表示され、書類の郵送はありません。</p>
+    </div>
+    <div data-pt-type="container" class="flex flex-col gap-2 md:flex-row">
+      <a data-pt-type="button" data-pt-track='{"eventName":"cta_apply"}' href="#" class="inline-flex items-center justify-center w-full py-4 px-8 rounded-xl text-base font-bold whitespace-nowrap no-underline text-white bg-ink md:w-auto md:flex-1">今すぐ申し込む →</a>
+      <a data-pt-type="button" href="#" class="inline-flex items-center justify-center w-full py-4 px-8 rounded-xl text-base font-bold whitespace-nowrap no-underline border-2 border-ink text-ink bg-white md:w-auto md:flex-1">資料を見る</a>
     </div>
   </div>
 </section>

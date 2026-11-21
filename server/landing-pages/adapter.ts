@@ -15,11 +15,34 @@ import { publicBaseUrl } from "../oauth.ts";
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import { registerModuleAdapter, staleRev, type ModuleAdapter } from "../modules/adapter.ts";
 import { core, requireGolden } from "./core.ts";
-import { applyOps, opCounts } from "./ops.ts";
+import { applyOps, opCounts, OPS_EXAMPLE, OPS_SHAPE } from "./ops.ts";
 import { blockerText, blockingRules, compileFor, mediaShasOf, pageIssues, syncPageImages } from "./compile.ts";
 import { createPage, loadPage, plannedHost, seoIssues, writeDraft } from "./service.ts";
 import { casSettings, designSpecLogoUrl, parseSettingsSnapshot, seoChangeSummary, settingsOf, settingsSnapshot, writeSeoChange } from "./seo.ts";
 import { preflightOf } from "../../shared/landing-pages/seo.ts";
+
+/**
+ * 一笔改动里的 op 数组：数组本身、{ ops }、或单独一个 op 对象（当成一步）；ops 被写成 JSON 字符串时先解析
+ * （模型常把数组再包一层字符串；解析不了就原样交给 applyOps，按形状不对报错并给出期望形状）。
+ */
+export function opsOf(change: unknown): unknown {
+  const parsed = (v: unknown): unknown => {
+    if (typeof v !== "string") return v;
+    try {
+      return JSON.parse(v);
+    } catch {
+      return v;
+    }
+  };
+  const c = parsed(change);
+  if (Array.isArray(c)) return c;
+  if (c && typeof c === "object") {
+    const o = c as { ops?: unknown; op?: unknown };
+    if (o.ops !== undefined) return parsed(o.ops);
+    if (typeof o.op === "string") return [c];
+  }
+  return c;
+}
 
 /** module_edit 的 change 是不是 SEO 与分享设置的改动 */
 const settingsChange = (change: unknown): Record<string, unknown> | null =>
@@ -126,11 +149,14 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
     await requireGolden();
     const { row } = await loadPage(ctx, id, "edit");
     if (row.draftRev !== baseRev) staleRev(row.draftRev);
-    const raw = Array.isArray(change) ? change : change && typeof change === "object" ? (change as { ops?: unknown }).ops : undefined;
+    const raw = opsOf(change);
     const { localizeOps } = await import("./media.ts");
     const r = applyOps(row.draft, await localizeOps(ctx, row.id, raw, row.draft));
-    if (!r.ok)
-      fail(400, "这笔改动没有生效：第 {n} 步没通过校验（{code}），整笔都没有改", { n: r.index + 1, code: r.code }, { code: "invalid_ops", details: { index: r.index, rule: r.code, ...(r.ptId ? { ptId: r.ptId } : {}), ...(r.params ? { params: r.params } : {}) } });
+    if (!r.ok) {
+      // 形状不对（不是数组、某一步缺字段）：带上期望的形状与一条示例，模型照着改对再交
+      const shape = r.code === "INVALID_OPS" || r.code === "INVALID_OP" ? { expected: OPS_SHAPE, example: OPS_EXAMPLE } : {};
+      fail(400, "这笔改动没有生效：第 {n} 步没通过校验（{code}），整笔都没有改", { n: r.index + 1, code: r.code }, { code: "invalid_ops", details: { index: r.index, rule: r.code, ...(r.ptId ? { ptId: r.ptId } : {}), ...(r.params ? { params: r.params } : {}), ...shape } });
+    }
     const rev = await writeDraft(ctx, row.id, baseRev, r.source);
     const ui = await userLocale(ctx.userId);
     const summary = opsSummary(ui, r.ops);

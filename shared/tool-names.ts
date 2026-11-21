@@ -36,6 +36,7 @@ export const BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
   "import_page",
   "web_search",
   "web_fetch",
+  "ptengine_query",
   "ask_user",
   "show_card",
   "search_memory",

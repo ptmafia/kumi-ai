@@ -4,7 +4,7 @@ const dict: Record<string, string> = {
   "出图没成功：{error}": "Image generation didn't succeed: {error}",
   "出图服务这次少给了 {n} 张": "The image service returned {n} fewer this time",
   "查看者不能生成图片": "Viewers can't generate images",
-  "还没有能出图的模型连接：在「设置 → 模型连接」里给一条连接打开「图像生成」并填出图模型": "No model connection can generate images yet. In Settings → Model connections, turn on \"Image generation\" for a connection and fill in the image model",
+  "还没有能出图的模型连接：在「工作空间设置 → 模型连接」里给一条连接打开「图像生成」并填出图模型": "No model connection can generate images yet. In \"Workspace settings → Model connections\", turn on \"Image generation\" for a connection and fill in the image model",
   "出图太频繁了，{n} 秒后再试": "Too many image requests. Try again in {n} seconds",
   "这次出图找不到了（可能已经过期），重新生成就好": "This generation can't be found (it may have expired). Just generate again",
   "这个模型连接的出图接口不收参考图，去掉参考图和商品图再试": "This connection's image API doesn't accept reference images. Remove the reference and product images and try again",
@@ -81,7 +81,7 @@ const dict: Record<string, string> = {
   "出图模型的 ID": "Image model ID",
   "出图超时了，请重试": "Image generation timed out. Please try again",
   "这个工作空间还没开通出图。请工作空间所有者在设置里给一条模型连接打开「图像生成」。": "Image generation isn't enabled in this workspace yet. Ask the workspace owner to turn on \"Image generation\" for a model connection in Settings.",
-  "出图要用一条能出图的模型连接：在「设置 → 模型连接」里打开某条连接的「图像生成」，填上出图模型。": "Image generation needs a model connection that can generate images: in Settings → Model connections, turn on \"Image generation\" for a connection and fill in the image model.",
+  "出图要用一条能出图的模型连接：在「工作空间设置 → 模型连接」里打开某条连接的「图像生成」，填上出图模型。": "Image generation needs a model connection that can generate images: in \"Workspace settings → Model connections\", turn on \"Image generation\" for a connection and fill in the image model.",
   "选中的元素里没有能直接换的图片（比如用背景图做的图），这里换不了；选中里面的图片再试。": "The selected element has no image that can be replaced directly (e.g. a background image). Select the image inside it and try again.",
   "出图的用量没记上，这一轮不交图，请重试": "Image usage couldn't be recorded, so no images were delivered this round. Please try again",
 };

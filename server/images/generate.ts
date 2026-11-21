@@ -59,7 +59,7 @@ type Payload = { userId: string; ui: Locale; input: GenerateImagesInput; task: I
 /** GET /images/generate：调用人能不能出图（入口据此显示说明还是出图界面） */
 export async function imageGenCapability(ctx: Context): Promise<ImageGenCapability> {
   const { imageGenConnection } = await import("../engine/images-gen.ts");
-  // canConfigure：能不能去「设置 → 模型连接」开通（只有所有者能管模型连接；别人看到的说明是「请管理员开通」）
+  // canConfigure：能不能去「工作空间设置 → 模型连接」开通（只有所有者能管模型连接；别人看到的说明是「请管理员开通」）
   return { available: ctx.role !== "viewer" && !!(await imageGenConnection(ctx)), canConfigure: ctx.role === "owner" };
 }
 
@@ -72,7 +72,7 @@ export async function startImageGen(ctx: Context, body: GenerateRequest, ui: Loc
   }
   const { imageGenConnection } = await import("../engine/images-gen.ts");
   const conn = await imageGenConnection(ctx);
-  if (!conn) fail(400, "还没有能出图的模型连接：在「设置 → 模型连接」里给一条连接打开「图像生成」并填出图模型", undefined, { code: "image_gen_unavailable" });
+  if (!conn) fail(400, "还没有能出图的模型连接：在「工作空间设置 → 模型连接」里给一条连接打开「图像生成」并填出图模型", undefined, { code: "image_gen_unavailable" });
   // 积分闸先过一遍（平台托管时积分用完直接 402，不排一个注定失败的任务）；执行时还会再过
   const { canStart, canStartWithProvider } = await import("../billing/credits.ts");
   if (conn!.managed) await canStart(ctx, { managed: true });

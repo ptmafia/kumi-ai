@@ -259,7 +259,7 @@ async function ask(ctx: Context, planId: string, system: string, user: string, o
   try {
     return await completeOnce(ctx, { system, user }, { source: "plan_ai", sourceRef: planId, maxTokens: o.maxTokens, timeoutMs: o.timeoutMs ?? 120_000, temperature: 0.7, signal: o.signal });
   } catch (e) {
-    if ((e as { skip?: boolean })?.skip) throw new JobError(msg("还没有能用的模型：在「设置 → 模型连接」里给 Kumi 选一个模型"), "no_model");
+    if ((e as { skip?: boolean })?.skip) throw new JobError(msg("还没有能用的模型：在「工作空间设置 → 模型连接」里给 Kumi 选一个模型"), "no_model");
     if (e instanceof ApiError) throw e;
     throw new JobError(msg("AI 没有完成：{error}"), "plan_ai_failed", { error: (e instanceof Error ? e.message : String(e)).slice(0, 200) });
   }

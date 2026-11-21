@@ -99,7 +99,7 @@ export function NoImageGen({ onNavigate, compact = true, canConfigure }: { onNav
       compact={compact}
       icon={Sparkles}
       title={t("还不能生成图片")}
-      description={t("出图要用一条能出图的模型连接：在「设置 → 模型连接」里打开某条连接的「图像生成」，填上出图模型。")}
+      description={t("出图要用一条能出图的模型连接：在「工作空间设置 → 模型连接」里打开某条连接的「图像生成」，填上出图模型。")}
       action={
         <Button variant="secondary" size="sm" asChild>
           <a href={toHash({ name: "settings", tab: "models" })} onClick={onNavigate} data-image-gen-settings>

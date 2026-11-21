@@ -45,7 +45,7 @@ const dict: Record<string, string> = {
   "AI 修改：{target}": "AI edit: {target}",
   "这段文字在别处改过了，改写没有应用；请重新发起": "This text was changed elsewhere, so the rewrite wasn't applied. Please start it again",
   "AI 改写": "AI rewrite",
-  "还没有能用的模型：在「设置 → 模型连接」里给 Kumi 选一个模型": "No model is available yet. Choose a model for Kumi in Settings → Model connections",
+  "还没有能用的模型：在「工作空间设置 → 模型连接」里给 Kumi 选一个模型": "No model is available yet. Choose a model for Kumi in \"Workspace settings → Model connections\"",
   "AI 没有完成：{error}": "The AI didn't finish: {error}",
   "AI 这次没写出文案，换个方向再试": "The AI didn't write any copy this time. Try a different direction",
   "AI 再写了一批文案（方向：{direction}）": "AI wrote another batch of copy (direction: {direction})",

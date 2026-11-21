@@ -272,7 +272,7 @@ export async function generateImages(
   const count = Math.min(MAX_IMAGE_COUNT, Math.max(1, Math.floor(input.count) || 1));
   if ((input.products?.length ?? 0) > MAX_PRODUCT_IMAGES) fail(400, "商品图最多 {n} 张", { n: MAX_PRODUCT_IMAGES });
   const conn = await imageGenConnection(ctx);
-  if (!conn) throw new ImageGenError("image_gen_unavailable", msg("还没有能出图的模型连接：在「设置 → 模型连接」里给一条连接打开「图像生成」并填出图模型"));
+  if (!conn) throw new ImageGenError("image_gen_unavailable", msg("还没有能出图的模型连接：在「工作空间设置 → 模型连接」里给一条连接打开「图像生成」并填出图模型"));
   const signal = o.signal ?? new AbortController().signal;
   // 参考图、商品图先读（读不了整次失败，不花积分）
   let reference: InputImage | undefined;

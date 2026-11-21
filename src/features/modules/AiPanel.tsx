@@ -46,6 +46,8 @@ type Props = {
   request?: PanelRequest | null;
   /** 栏头下面多一行（落地页的「设计规范」：套用、套用最新），不影响对话 */
   extra?: ReactNode;
+  /** 这段对话要人看一眼：AI 在等回答 / 确认（waiting）、这一轮出错（error）；没事时 null。窄屏把面板收在抽屉里的编辑器据此打开抽屉 */
+  onAttention?: (reason: "waiting" | "error" | null) => void;
 };
 
 export type PanelRequest = { id: number; text: string; send: boolean };
@@ -58,7 +60,7 @@ function panelCopy(module: ModuleId): { subtitle: string; title: string; descrip
     return {
       subtitle: t("这份企划的会话"),
       title: t("和 AI 一起把企划想清楚"),
-      description: t("说一句要改什么：AI 先查资料再写，交来的是候选，中间对照后由你采用；采用过的每一步都能撤回。"),
+      description: t("说一句要改什么：AI 先查资料再写，交来的是提案，中间对照后由你采用；采用过的每一步都能撤回。"),
       placeholder: t("改什么，或者问它…"),
     };
   return { subtitle: t("这个落地页的会话"), title: t("让 AI 改这个落地页"), description: t("改文案、换版块、调样式……说一句就改，改动当场出现在画布上，⌘Z 能撤回。"), placeholder: t("改哪里，或者问它…") };
@@ -90,7 +92,7 @@ function usePanelRequest(request: PanelRequest | null | undefined, value: string
  * 绑定这份资产的**同一个 Kumi 会话**的紧凑视图——消息流、卡片、输入框、停止都是会话页的同一套部件（useConversation + Transcript + Composer，
  * 与 Agent 编辑器的调试窄栏同一种排法），不是另一套聊天。顶部「历史」切换这个人在这份资产上的其他对话、或新开一段。
  */
-export function AiPanel({ assetId, assetName, module, data, refresh, onBeforeSend, onEdited, onRunStateChange, onSendFailed, onDetached, request, extra }: Props) {
+export function AiPanel({ assetId, assetName, module, data, refresh, onBeforeSend, onEdited, onRunStateChange, onSendFailed, onDetached, request, extra, onAttention }: Props) {
   const { state, switchTo, startNew, ensure, reload } = useModuleSession(module, assetId);
   // AI 改好的一笔交给编辑器：只认这份资产（moduleEvents 按 id 过滤）
   const edited = useRef(onEdited);
@@ -127,7 +129,7 @@ export function AiPanel({ assetId, assetName, module, data, refresh, onBeforeSen
           />
         </div>
       ) : state.sessionId ? (
-        <PanelConversation key={state.sessionId} sessionId={state.sessionId} data={data} refresh={refresh} onBeforeSend={onBeforeSend} onRunStateChange={onRunStateChange} onDetached={onDetached} module={module} request={request} />
+        <PanelConversation key={state.sessionId} sessionId={state.sessionId} data={data} refresh={refresh} onBeforeSend={onBeforeSend} onRunStateChange={onRunStateChange} onDetached={onDetached} module={module} request={request} onAttention={onAttention} />
       ) : (
         <PanelStart module={module} onBeforeSend={onBeforeSend} onSendFailed={onSendFailed} request={request} start={() => ensure(t("改「{name}」", { name: assetName }))} />
       )}
@@ -250,7 +252,9 @@ function PanelConversation({
   onRunStateChange,
   onDetached,
   request,
+  onAttention,
 }: {
+  onAttention?: (reason: "waiting" | "error" | null) => void;
   sessionId: string;
   data: Bootstrap;
   refresh: () => Promise<void>;
@@ -274,6 +278,11 @@ function PanelConversation({
   const runState = useRef(onRunStateChange);
   runState.current = onRunStateChange;
   useEffect(() => runState.current?.(running), [running]);
+  // 要人看一眼：等回答 / 确认、这一轮出错（只有传了 onAttention 的编辑器关心）
+  const attention: "waiting" | "error" | null = c.live.approvals.length + c.live.questions.length > 0 ? "waiting" : c.live.error ? "error" : null;
+  const attend = useRef(onAttention);
+  attend.current = onAttention;
+  useEffect(() => attend.current?.(attention), [attention]);
   // 卸载（换对话、关编辑器）时解除 AI 锁定：报「没在跑」，再发专门的「卸载了」（还在等运行开始的那一段也一并解开）
   // （开发环境的 StrictMode 会先卸载再挂一次：等一拍，真的没挂回来才算卸载）
   const detached = useRef(onDetached);

@@ -412,3 +412,30 @@ export function setAt<T>(root: T, keys: string[], value: unknown): T {
   }
   return root;
 }
+
+// ── 撤回 / 重做 ──────────────────────────────────────────────────────
+
+export type RevisionLink = { rev: number; restoredFrom: number | null };
+/**
+ * 撤回与重做的目标（修订新的在前）。「回到第 N 笔之前」写出的修订带 restoredFrom = N：
+ *   - 从新往旧看，已经被撤过的跳过；撤回 / 重做本身不是撤回的对象，只记下它撤掉了哪一笔；
+ *   - 第一笔没被撤过的普通改动 = 撤回目标（⌘Z 连按一笔一笔往回撤，不会撤了又恢复）；
+ *   - 在遇到普通改动之前、最新一笔没被撤掉的「撤回」（它撤的是普通改动）= 重做目标；之后又有新改动就不能重做了。
+ * 撤回 = restore(undo)；重做 = restore(redo)（回到那笔撤回之前 = 被撤的改动又回来）。
+ */
+export function undoTargets(revs: RevisionLink[]): { undo: number | null; redo: number | null } {
+  const byRev = new Map(revs.map((r) => [r.rev, r]));
+  const undone = new Set<number>();
+  let redo: number | null = null;
+  for (const r of revs) {
+    if (undone.has(r.rev)) continue;
+    if (r.restoredFrom != null) {
+      const target = byRev.get(r.restoredFrom);
+      if (redo === null && (!target || target.restoredFrom == null)) redo = r.rev;
+      undone.add(r.restoredFrom);
+      continue;
+    }
+    return { undo: r.rev, redo };
+  }
+  return { undo: null, redo };
+}

@@ -30,7 +30,7 @@ export function LaterStep({ act, aiRunning, onAskAi }: { act: Exclude<PlanAct, "
         description={act === "outline" ? t("AI 按采用过的诉求设计排出区块：每块的角色、要点和能直接用的文案。") : t("AI 按构成逐块画出低保真骨架，文案原样放进去。")}
         action={
           editable && (
-            <Button onClick={() => onAskAi(act === "outline" ? t("按采用过的诉求设计写构成（交候选给我逐项审阅）") : t("按构成画线框（交候选给我逐块对照）"), true)} data-later-start={act}>
+            <Button onClick={() => onAskAi(act === "outline" ? t("按采用过的诉求设计写构成（交提案给我逐项审阅）") : t("按构成画线框（交提案给我逐块对照）"), true)} data-later-start={act}>
               <Sparkles />
               {act === "outline" ? t("让 AI 写构成") : t("让 AI 画线框")}
             </Button>

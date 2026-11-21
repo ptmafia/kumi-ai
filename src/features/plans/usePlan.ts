@@ -12,6 +12,7 @@ import { t } from "@/lib/i18n";
 import { onModuleEdited } from "@/features/modules/moduleEvents";
 import type { PlanDraft } from "../../../shared/plans/schema.ts";
 import { getPlan, listRevisions, restoreRevision, saveDraft, type PlanRecord } from "./api";
+import { undoTargets } from "./model";
 
 export type PlanLoad = { status: "loading" } | { status: "ready" } | { status: "error"; message: string; notFound: boolean };
 export type SaveState = "idle" | "saving" | "saved" | "failed";
@@ -109,22 +110,28 @@ export function usePlan(id: string) {
     [setRecord, reload],
   );
 
-  /** 撤回最近一笔（人改的、AI 采用的都算）：回到它之前 = 再写一笔，还能再撤回 */
-  const undo = useCallback(
-    (): Promise<boolean> =>
+  /**
+   * 撤回 / 重做（人改的、AI 采用的都算）：沿修订链找目标（model.ts undoTargets，跳过撤回本身与已经撤过的），
+   * 回到它之前 = 再写一笔（带 restoredFrom），所以 ⌘Z 连按一笔一笔往回撤，⌘⇧Z 把撤掉的恢复。
+   */
+  const step = useCallback(
+    (dir: "undo" | "redo"): Promise<boolean> =>
       enqueue(async () => {
         const cur = ref.current;
         if (!cur) return false;
         try {
           const revs = await listRevisions(id);
-          const last = revs[0];
-          if (!last) {
-            toast.info(t("还没有可以撤回的改动"));
+          const target = undoTargets(revs)[dir];
+          const row = revs.find((r) => r.rev === target);
+          if (target === null || !row) {
+            toast.info(dir === "undo" ? t("还没有可以撤回的改动") : t("没有可以重做的改动"));
             return false;
           }
-          const r = await restoreRevision(id, last.rev, cur.draftRev);
+          const r = await restoreRevision(id, target, cur.draftRev);
           adoptServer(r.rev, r.draft);
-          toast.success(t("已撤回「{label}」", { label: last.label }));
+          // 重做的那一笔是「回到「X」之前」：提示里说被恢复的那一笔
+          const redone = dir === "redo" ? revs.find((x) => x.rev === row.restoredFrom) : null;
+          toast.success(dir === "undo" ? t("已撤回「{label}」", { label: row.label }) : t("已重做「{label}」", { label: redone?.label ?? row.label }));
           return true;
         } catch (e) {
           const err = e as { status?: number; message?: string };
@@ -135,6 +142,8 @@ export function usePlan(id: string) {
       }),
     [enqueue, id, adoptServer, conflict],
   );
+  const undo = useCallback(() => step("undo"), [step]);
+  const redo = useCallback(() => step("redo"), [step]);
 
   /** 回到某一笔之前（修订记录里点的） */
   const restore = useCallback(
@@ -160,7 +169,7 @@ export function usePlan(id: string) {
   /** 写操作之后再读（用于不经 edit 的写：采用、丢弃、存回本体） */
   const run = enqueue;
   const current = useCallback(() => ref.current, []);
-  return { record, load, save, reload, edit, adoptServer, undo, restore, run, current, conflict, setRecord };
+  return { record, load, save, reload, edit, adoptServer, undo, redo, restore, run, current, conflict, setRecord };
 }
 
 export type PlanState = ReturnType<typeof usePlan>;

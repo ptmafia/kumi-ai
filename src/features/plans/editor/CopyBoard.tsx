@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, Plus, RotateCw, Star, Tags, X } from "lucide-react";
+import { Check, Plus, Star, Tags, X } from "lucide-react";
 import { FilterChips } from "@/components/FilterChips";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -11,6 +11,8 @@ import { cn } from "@/lib/utils";
 import { COPY_USES, resolveCoreCopyId, type CopyUse, type Messaging, type PlanCopy } from "../../../../shared/plans/schema.ts";
 import { COPY_USE_LABEL, COPY_ZONE_LABEL, copyUseCounts, copyZones, toggleTarget, type CopyAction, type CopyZone } from "../model";
 import { InlineText } from "./InlineText";
+import { TaskFailure } from "./AiDialogs";
+import type { PlanAiTask } from "../api";
 
 const ZONE_EMPTY: Record<CopyZone, () => string> = {
   adopted: () => t("还没有采用的文案。在候选里点对勾采用，采用的会当后续区块的标题。"),
@@ -29,7 +31,8 @@ export function CopyBoard({
   m,
   readOnly,
   adding,
-  addError,
+  addFailed,
+  classifyFailed,
   classifying,
   onAction,
   onAdd,
@@ -38,7 +41,9 @@ export function CopyBoard({
   m: Messaging;
   readOnly: boolean;
   adding: boolean;
-  addError: string | null;
+  /** 这批文案 / 补用途失败的任务（说明原因；没有模型连接时给「去配模型」） */
+  addFailed: PlanAiTask | null;
+  classifyFailed: PlanAiTask | null;
   classifying: boolean;
   onAction: (a: CopyAction) => void;
   onAdd: (direction: string) => Promise<void>;
@@ -127,20 +132,15 @@ export function CopyBoard({
           )}
         </div>
       )}
+      {!readOnly && classifyFailed && <TaskFailure task={{ ...classifyFailed, error: t("没能补上用途：{error}", { error: classifyFailed.error ?? "" }) }} onRetry={onClassify} />}
       {zone("adopted")}
       {zone("candidate", skeletons)}
       {!readOnly &&
-        (addError ? (
-          <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg bg-err-surface px-3 py-2 text-caption text-err-fg">
-            <span className="min-w-0 flex-1">{t("这批文案没写出来：{error}", { error: addError })}</span>
-            <Button size="sm" variant="secondary" onClick={() => setAsking(true)}>
-              <RotateCw />
-              {t("重试")}
-            </Button>
-          </div>
+        (addFailed ? (
+          <TaskFailure task={{ ...addFailed, error: t("这批文案没写出来：{error}", { error: addFailed.error ?? "" }) }} onRetry={() => setAsking(true)} />
         ) : (
           !adding && (
-            <Button variant="secondary" onClick={() => setAsking(true)} disabled={!m.personas.length} className="w-full border-dashed" data-copy-add title={!m.personas.length ? t("先有画像（采用诉求设计的候选）再写文案") : undefined}>
+            <Button variant="secondary" onClick={() => setAsking(true)} disabled={!m.personas.length} className="w-full border-dashed" data-copy-add title={!m.personas.length ? t("先有画像（采用诉求设计的提案）再写文案") : undefined}>
               <Plus />
               {t("再来 20 条")}
             </Button>

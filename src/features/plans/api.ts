@@ -45,21 +45,23 @@ const enc = encodeURIComponent;
 
 export const listPlans = () => api<{ plans: PlanSummary[] }>("/plans").then((r) => r.plans);
 export const getPlan = (id: string) => api<PlanRecord>(`/plans/${enc(id)}`);
-export const createPlan = (b: { name?: string; initial?: { intake: unknown }; copyFrom?: string; parentId?: string | null }) => post<PlanRecord>("/plans", b);
+export const createPlan = (b: { name?: string; initial?: { intake: unknown }; copyFrom?: string; parentId?: string | null; uploads?: string[] }) => post<PlanRecord>("/plans", b);
 export const saveDraft = (id: string, baseRev: number, patch: { intake?: unknown; messaging?: unknown; outline?: unknown; wireframe?: unknown }) =>
   put<{ rev: number; draft: PlanDraft }>(`/plans/${enc(id)}/draft`, { baseRev, ...patch });
 export const adoptCandidate = (id: string, act: PlanAct, hash: string, items?: string[]) => post<{ rev: number; draft: PlanDraft; adopted: string[] }>(`/plans/${enc(id)}/candidates/${act}/adopt`, { hash, ...(items ? { items } : {}) });
 export const discardCandidate = (id: string, act: PlanAct, hash: string) => del(`/plans/${enc(id)}/candidates/${act}?hash=${enc(hash)}`);
-export type PlanRevision = { rev: number; label: string; source: string; createdAt: number };
+export type PlanRevision = { rev: number; label: string; source: string; createdAt: number; restoredFrom: number | null };
 export const listRevisions = (id: string) => api<{ revisions: PlanRevision[] }>(`/plans/${enc(id)}/revisions`).then((r) => r.revisions);
 export const restoreRevision = (id: string, rev: number, baseRev: number) => post<{ rev: number; draft: PlanDraft }>(`/plans/${enc(id)}/revisions/${rev}/restore`, { baseRev });
 export const saveToOntology = (id: string, b: { kind: "persona"; name: string } | { kind: "card"; facet: "competitor" | "channel" | "goal" | "data" }) =>
-  post<{ type: string; inserted: number; updated: number }>(`/plans/${enc(id)}/save-context`, b);
+  post<{ type: string; inserted: string[]; updated: string[] }>(`/plans/${enc(id)}/save-context`, b);
 export const outdatedOf = (id: string) => api<{ outline: boolean; wireframe: boolean }>(`/plans/${enc(id)}/outdated`);
 export const methodologies = () => api<{ presets: { id: string; slug: string; name: string }[] }>("/plans/methodologies").then((r) => r.presets);
 /** 按名字跨类型找本体对象（新建页的槽位） */
 export type SourceHit = { oid: string; type: string; typeTitle: string; title: string; mode: "live" | "stored"; detail?: Record<string, unknown> };
-export const searchSources = (q: string) => api<{ objects: SourceHit[] }>(`/plans/sources?q=${enc(q)}`).then((r) => r.objects);
+export const searchSources = (q: string, signal?: AbortSignal) => api<{ objects: SourceHit[] }>(`/plans/sources?q=${enc(q)}`, signal ? { signal } : {}).then((r) => r.objects);
+/** 最近修改的背景记录（全部背景类型） */
+export const recentContextRecords = () => api<{ objects: SourceHit[] }>(`/plans/sources?recent=1`).then((r) => r.objects);
 
 // ── 一次性 AI 能力 ──
 

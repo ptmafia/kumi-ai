@@ -14,7 +14,7 @@ import { objectTitle, rangeOf, typeNeedsRange } from "@/features/ontology/object
 import { KIND_LABEL } from "@/features/assets/library";
 import type { ObjectTypeDef, OntologyDef, SegmentDef } from "../../../shared/ontology/types.ts";
 import type { PlanRef, RefSlot } from "../../../shared/plans/schema.ts";
-import { searchSources } from "./api";
+import { recentContextRecords, searchSources } from "./api";
 
 /** 挑中的一项 = 企划输入里的一条引用（intake.refs）；key 用来去重与显示 */
 export type PickedRef = PlanRef & { key: string };
@@ -99,17 +99,21 @@ export function SourcePicker({
     let alive = true;
     setError("");
     setItems(null);
+    // 换了搜索词：取消还没回来的那次搜索
+    const ac = new AbortController();
     const timer = setTimeout(async () => {
       try {
         let out: Item[] = [];
         const text = q.trim();
         if (source.kind === "search") {
           if (!text) {
-            // 没写搜索词：先列背景记录（最近改过的在前），帮人想起团队记过什么
-            const lists = await Promise.all(contextTypes.slice(0, 8).map((ty) => queryObjects(ty.name, { limit: 10 }).then((r) => r.rows.map((row) => ({ ty, row }))).catch(() => [])));
-            out = lists.flat().map(({ ty, row }) => ({ ref: { kind: "object", id: row._oid, type: ty.name, title: objectTitle(ty, row) }, sub: ty.title }));
+            // 没写搜索词：全部背景类型里最近改过的背景记录，帮人想起团队记过什么
+            const hits = await recentContextRecords();
+            out = hits.map((h) => ({ ref: { kind: "object", id: h.oid, type: h.type, title: h.title }, sub: h.typeTitle }));
+          } else if (Array.from(text).length < 2) {
+            out = [];
           } else {
-            const hits = await searchSources(text);
+            const hits = await searchSources(text, ac.signal);
             out = hits.filter((h) => !contextOnly || contextTypes.some((c) => c.name === h.type)).map((h) => ({ ref: { kind: "object", id: h.oid, type: h.type, title: h.title }, sub: h.typeTitle }));
           }
         } else if (source.kind === "type") {
@@ -133,7 +137,7 @@ export function SourcePicker({
         }
         if (alive) setItems(out);
       } catch (e) {
-        if (alive) {
+        if (alive && !ac.signal.aborted) {
           setItems([]);
           setError((e as Error).message);
         }
@@ -141,6 +145,7 @@ export function SourcePicker({
     }, 250);
     return () => {
       alive = false;
+      ac.abort();
       clearTimeout(timer);
     };
   }, [open, source, q, def]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -216,7 +221,7 @@ export function SourcePicker({
                     {t("没取到：{error}", { error })}
                   </p>
                 ) : items.length === 0 ? (
-                  <p className="m-0 p-3 text-caption text-ink-3">{q.trim() ? t("没有匹配「{q}」的，可以在下面直接写一个", { q: q.trim() }) : source.kind === "search" ? t("还没有背景记录。输入名字找本体里的对象，或者从左边按类型挑") : t("这里还没有内容")}</p>
+                  <p className="m-0 p-3 text-caption text-ink-3">{source.kind === "search" && q.trim() && Array.from(q.trim()).length < 2 ? t("再多写一个字再搜") : q.trim() ? t("没有匹配「{q}」的，可以在下面直接写一个", { q: q.trim() }) : source.kind === "search" ? t("还没有背景记录。输入名字找本体里的对象，或者从左边按类型挑") : t("这里还没有内容")}</p>
                 ) : (
                   <ul className="m-0 list-none p-1">
                     {items.map((it) => {

@@ -88,3 +88,22 @@ test("改一个字段：按 JSON 指针不可变地写；路径不存在就原�
   assert.equal(M.gapText({ code: "card_slots", target: "product" }), "「商品」还有栏没写");
   assert.equal(M.gapText({ code: "persona_slots", target: "上班族" }), "画像「上班族」还有栏没写");
 });
+
+test("撤回 / 重做沿修订链：连按撤回一笔一笔往回，不会撤了又恢复；重做把撤掉的拿回来；有新改动后不能重做", () => {
+  // 1、2、3 是普通改动（新的在前）
+  let revs: { rev: number; restoredFrom: number | null }[] = [3, 2, 1].map((rev) => ({ rev, restoredFrom: null }));
+  const push = (restoredFrom: number | null) => (revs = [{ rev: revs[0]!.rev + 1, restoredFrom }, ...revs]);
+  assert.deepEqual(M.undoTargets(revs), { undo: 3, redo: null });
+  push(3); // 撤回 3 → 4
+  assert.deepEqual(M.undoTargets(revs), { undo: 2, redo: 4 });
+  push(2); // 再撤回 2 → 5（以前的实现会撤掉 4，把 3 又恢复回来）
+  assert.deepEqual(M.undoTargets(revs), { undo: 1, redo: 5 });
+  push(5); // 重做：回到 5 之前 → 2 回来（6）
+  assert.deepEqual(M.undoTargets(revs), { undo: 2, redo: 4 }, "重做后撤回的是 2，还能再重做 3");
+  push(4); // 再重做 → 3 回来（7）
+  assert.deepEqual(M.undoTargets(revs), { undo: 3, redo: null });
+  push(3); // 撤回 3（8）
+  push(null); // 新的改动（9）：不能重做了
+  assert.deepEqual(M.undoTargets(revs), { undo: 9, redo: null });
+  assert.deepEqual(M.undoTargets([]), { undo: null, redo: null });
+});

@@ -16,6 +16,9 @@ export function usePlanAi(planId: string, onDone: (e: AiEntry) => void) {
   const ref = useRef<AiEntry[]>([]);
   const done = useRef(onDone);
   done.current = onDone;
+  /** 正在查的任务（上一次还没回来就不再发）与已经通知过做完的任务（只通知一次） */
+  const inflight = useRef(new Set<string>());
+  const notified = useRef(new Set<string>());
   const put = useCallback((next: AiEntry[]) => {
     ref.current = next;
     setEntries(next);
@@ -44,10 +47,13 @@ export function usePlanAi(planId: string, onDone: (e: AiEntry) => void) {
     if (!running) return;
     let alive = true;
     const timer = setInterval(() => {
-      for (const e of ref.current.filter((x) => x.task.status === "running"))
+      for (const e of ref.current.filter((x) => x.task.status === "running")) {
+        if (inflight.current.has(e.task.id)) continue;
+        inflight.current.add(e.task.id);
         aiState(planId, e.task.id)
           .then((task) => {
-            if (!alive || task.status === "running") return;
+            if (!alive || task.status === "running" || notified.current.has(task.id)) return;
+            notified.current.add(task.id);
             const next = { ...e, task };
             upsert(next);
             done.current(next);
@@ -55,7 +61,9 @@ export function usePlanAi(planId: string, onDone: (e: AiEntry) => void) {
           .catch((err: { status?: number; message?: string }) => {
             // 任务找不到了（过期）：当失败处理，界面给重试
             if (alive && err.status === 404) upsert({ ...e, task: { ...e.task, status: "failed", error: err.message ?? "", code: "plan_ai_missing" } });
-          });
+          })
+          .finally(() => inflight.current.delete(e.task.id));
+      }
     }, POLL_MS);
     return () => {
       alive = false;

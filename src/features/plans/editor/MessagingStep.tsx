@@ -11,6 +11,7 @@ import { ValueView } from "./AiDialogs";
 import { AxesView, BenefitView, FacetCardView, PersonaCardView, ReviewMark, SegmentEvidence, type CardReview } from "./Cards";
 import { usePlanEditor } from "./context";
 import { CopyBoard } from "./CopyBoard";
+import type { PlanAiTask } from "../api";
 
 /** 01 里前提信息卡的顺序（画像永远第一，数据洞察只在有时出现） */
 const BRIEF_FACETS: FacetCard["facet"][] = ["product", "competitor", "channel", "data", "goal"];
@@ -58,7 +59,7 @@ export function MessagingStep({
   onPick: (id: string, on: boolean) => void;
   aiRunning: boolean;
   onAskAi: (text: string, send: boolean) => void;
-  copies: { adding: boolean; addError: string | null; classifying: boolean; onAdd: (direction: string) => Promise<void>; onClassify: () => void };
+  copies: { adding: boolean; addFailed: PlanAiTask | null; classifyFailed: PlanAiTask | null; classifying: boolean; onAdd: (direction: string) => Promise<void>; onClassify: () => void };
   onCopyAction: (a: CopyAction) => void;
 }) {
   const ed = usePlanEditor();
@@ -109,7 +110,7 @@ export function MessagingStep({
       <div className="flex flex-col gap-4" role="status" aria-label={t("AI 正在调研并写诉求设计")} data-messaging-generating>
         <p className="m-0 flex items-center gap-2 text-ui text-ink-2">
           <Sparkles aria-hidden className="size-4 text-accent-ink" />
-          {t("AI 正在查资料、写诉求设计……写好的会作为候选出现在这里，右边能看到它在做什么。")}
+          {t("AI 正在查资料、写诉求设计……写好的会作为提案出现在这里，右边能看到它在做什么。")}
         </p>
         <Skeleton className="h-40" />
         <div className="grid gap-3 md:grid-cols-2">
@@ -121,7 +122,7 @@ export function MessagingStep({
       <EmptyState
         icon={Sparkles}
         title={t("还没有诉求设计")}
-        description={t("让 AI 按你给的素材先查资料、再写画像、竞品、诉求轴和文案；写好的是候选，你逐项采用。")}
+        description={t("让 AI 按你给的素材先查资料、再写画像、竞品、诉求轴和文案；写好的是提案，你逐项采用。")}
         action={
           editable && (
             <Button onClick={() => onAskAi(t("开始写诉求设计：先调研，再按企划的素材写前提信息、策略分析和第一批文案。"), true)} data-messaging-start>
@@ -144,7 +145,7 @@ export function MessagingStep({
       )}
       {!cand && record.gaps.messaging.length > 0 && (
         <p className="m-0 rounded-md bg-surface-2 px-3 py-2 text-caption text-ink-2" data-messaging-gaps>
-          {t("还缺：{items}。可以在右边让 AI 补上。", { items: record.gaps.messaging.map(gapText).join(t("plan-sentence::、")) })}
+          {editable ? t("还缺：{items}。可以在右边让 AI 补上。", { items: record.gaps.messaging.map(gapText).join(t("plan-sentence::、")) }) : t("还缺：{items}。", { items: record.gaps.messaging.map(gapText).join(t("plan-sentence::、")) })}
         </p>
       )}
       <Part no="01" id="plan-part-brief" title={t("前提信息")} desc={t("页面要知道的事：给谁看、卖什么、拿什么比、从哪来、要他们做什么。资料里没有的，AI 会上网调研补全并写明出处。")}>
@@ -166,7 +167,7 @@ export function MessagingStep({
       <Part no="03" id="plan-part-value" title={t("价值主张")} desc={t("AI 每批写 20 条「标题 + 一行描述」。星标一条做核心（放首屏），对勾采用（当后续区块标题），叉避免（以后不往这个方向写）。")}>
         {copiesIt && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-accent-soft/50 px-3 py-2">
-            <span className="text-caption text-ink-2">{t("下面是候选里的文案，采用这份候选后才能标注与修改。")}</span>
+            <span className="text-caption text-ink-2">{t("下面是提案里的文案，采用这份提案后才能标注与修改。")}</span>
             <ReviewMark review={reviewOf("copies", [])!} />
           </div>
         )}

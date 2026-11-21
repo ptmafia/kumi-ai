@@ -25,6 +25,7 @@ import { DesignSpecPicker, useDesignSpecOptions, type SpecChoice } from "@/featu
 import { createPlan, methodologies } from "./api";
 import { composeKickoff, filesSatisfied, LP_TYPE_OPTIONS, lpTypeLabel, SLOT_NAME, STARTS, startDef, type SentenceSlot, type SlotPick } from "./model";
 import { SourcePicker, type PickedRef } from "./SourcePicker";
+import { markKickoff } from "./kickoff";
 
 // i18n-ignore：语言用它自己的写法显示（与语言切换器一致），不翻译
 const LANG_LABEL: Record<PlanLang, string> = { zh: "中文", en: "English", ja: "日本語" };
@@ -56,6 +57,8 @@ export function PlanNewPage({ data }: { data: Bootstrap }) {
   const [tried, setTried] = useState(false);
   const files = useComposerAttachments("/uploads");
   const fileInput = useRef<HTMLInputElement>(null);
+  /** 已经建好的企划（建会话失败后重试：只补会话，不再建一份） */
+  const created = useRef<{ id: string; name: string } | null>(null);
 
   useEffect(() => {
     if (canEdit) methodologies().then(setPresets, () => setPresets([]));
@@ -96,10 +99,14 @@ export function PlanNewPage({ data }: { data: Bootstrap }) {
     const methodology = method === AUTO ? null : method === "team" ? (teamMethod?.id ? `object:${teamMethod.id}` : null) : method;
     const products = (refs.product ?? []).map((r) => r.title).join(t("plan-sentence::、"));
     try {
-      const plan = await createPlan({
-        ...(products ? { name: products.slice(0, 80) } : {}),
-        initial: { intake: { start: start?.id, ...(lpType ? { lpType } : {}), refs: allRefs, notes: notes.trim(), language: lang, designSpecId, methodology } },
-      });
+      // 附件同时存成这份企划的资产（intake.attachments，之后的会话也读得到），会话再认领同一批随第一句发出
+      const plan =
+        created.current ??
+        (created.current = await createPlan({
+          ...(products ? { name: products.slice(0, 80) } : {}),
+          initial: { intake: { start: start?.id, ...(lpType ? { lpType } : {}), refs: allRefs, notes: notes.trim(), language: lang, designSpecId, methodology } },
+          ...(uploaded.length ? { uploads: uploaded.map((a) => a.uploadId!) } : {}),
+        }));
       // 这份企划的搭建会话：第一句交给它（会话里先调研再写诉求设计），附件认领进会话、随第一句发给模型
       const session = await post<Session>("/sessions", {
         name: t("企划「{name}」", { name: plan.name }).slice(0, 120),
@@ -108,10 +115,12 @@ export function PlanNewPage({ data }: { data: Bootstrap }) {
       });
       setOutbox(session.id, kickoff || t("plan-sentence::帮我把这份企划想清楚。"), [], { reasoningLevel: null, ...(uploaded.length ? { attachments: uploaded } : {}) });
       files.handOff(new Set(uploaded.map((a) => a.id)));
+      markKickoff(plan.id);
       go({ name: "planEdit", id: plan.id });
     } catch (e) {
       const err = e as { status?: number; code?: unknown; message?: string };
-      if (!(err?.status === 402 && isBillingErrorCode(err.code))) toast.error(t("没能开始：{error}", { error: err.message ?? "" }));
+      if (!(err?.status === 402 && isBillingErrorCode(err.code)))
+        toast.error(created.current ? t("企划已经建好，但 AI 会话没开起来：{error}。再点一次「开始」只补会话，不会多建一份。", { error: err.message ?? "" }) : t("没能开始：{error}", { error: err.message ?? "" }));
       setBusy(false);
     }
   };
@@ -317,7 +326,7 @@ export function PlanNewPage({ data }: { data: Bootstrap }) {
             </p>
           )}
         </section>
-        <p className="m-0 text-caption text-ink-3">{t("开始后进入企划：AI 先查资料（你挑的本体对象、背景记录和网上的公开信息），再写诉求设计；写好的是候选，由你逐项采用。")}</p>
+        <p className="m-0 text-caption text-ink-3">{t("开始后进入企划：AI 先查资料（你挑的本体对象、背景记录和网上的公开信息），再写诉求设计；写好的是提案，由你逐项采用。")}</p>
       </div>
       {picking && (
         <SourcePicker

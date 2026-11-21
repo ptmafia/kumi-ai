@@ -144,7 +144,6 @@ export function RefineDialog({
     try {
       const r = await applyAi(planId, task.id, pick);
       onApplied(task.id, r.rev, r.draft);
-      toast.success(t("已应用 AI 修改，可以撤回"));
       onClose();
     } catch (e) {
       const err = e as { code?: string; message?: string };
@@ -271,7 +270,6 @@ export function RewriteDialog({
     try {
       const r = await applyAi(planId, task.id, 0);
       onApplied(task.id, r.rev, r.draft);
-      toast.success(t("已换成改写后的文字，可以撤回"));
       onClose();
     } catch (e) {
       const err = e as { code?: string; message?: string };

@@ -275,16 +275,19 @@ export function WireframeStep({ aiRunning, picked, onPick }: { aiRunning: boolea
   );
 
   const gaps = !live && record.gaps.wireframe.length > 0 && wf.sections.length > 0;
+  // 左栏与网格按正文容器的宽度（不是视口）：AI 抽屉推开正文时容器变窄，左栏收起，画布不被缩得太小
   const body = (
-    <div className="grid min-w-0 gap-5 md:grid-cols-[176px_minmax(0,1fr)]">
-      <div className="hidden md:block">
-        <div className="sticky top-4">{rail}</div>
-      </div>
-      <div className="flex min-w-0 flex-col gap-4">
-        {toolbar}
-        {gaps && <p className="m-0 rounded-md bg-surface-2 px-3 py-2 text-caption text-ink-2">{t("还缺：{items}。", { items: record.gaps.wireframe.map(gapText).join(t("plan-sentence::、")) })}</p>}
-        {!record.leave.wireframe && wf.sections.length > 0 && !live && <p className="m-0 text-caption text-warn-fg">{t("线框要至少 3 块、并且构成的每一块都画好才算完成。")}</p>}
-        {canvas}
+    <div className="@container min-w-0">
+      <div className="grid min-w-0 gap-5 @min-[720px]:grid-cols-[176px_minmax(0,1fr)]">
+        <div className="hidden @min-[720px]:block">
+          <div className="sticky top-4">{rail}</div>
+        </div>
+        <div className="flex min-w-0 flex-col gap-4">
+          {toolbar}
+          {gaps && <p className="m-0 rounded-md bg-surface-2 px-3 py-2 text-caption text-ink-2">{t("还缺：{items}。", { items: record.gaps.wireframe.map(gapText).join(t("plan-sentence::、")) })}</p>}
+          {!record.leave.wireframe && wf.sections.length > 0 && !live && <p className="m-0 text-caption text-warn-fg">{t("线框要至少 3 块、并且构成的每一块都画好才算完成。")}</p>}
+          {canvas}
+        </div>
       </div>
     </div>
   );
@@ -424,6 +427,7 @@ function BlockFrame({
       className={cn("relative mx-auto overflow-visible rounded-md border bg-paper", review ? (review.checked ? "border-accent-ink/50" : "border-border-soft opacity-70") : "border-border-soft")}
       style={{ height: height * scale + 2, width: designW * scale + 2 }}
       data-wf-frame={name}
+      data-wf-scale={scale.toFixed(3)}
     >
       <div className="absolute top-0 left-0 overflow-hidden rounded-md" style={{ width: designW, height, transform: `scale(${scale})`, transformOrigin: "0 0" }}>
         {content ? <AssetFrame frameRef={frameEl} title={t("线框：{name}", { name })} content={content} /> : <Skeleton className="size-full" />}
@@ -438,7 +442,7 @@ function BlockFrame({
             className="absolute z-20 flex max-w-[calc(100%-8px)] flex-wrap items-center gap-0.5 rounded-md border border-border-soft bg-surface p-0.5 shadow-pop"
             style={{ left: Math.max(4, Math.min(rect.x, (outer.current?.clientWidth ?? 0) - tbW - 4)), top: rect.y >= 44 ? rect.y - 40 : rect.y + rect.h + 6 }}
             data-wf-toolbar-for={pick.kind}
-            onKeyDown={(e: ReactKeyboardEvent) => e.key === "Escape" && (e.stopPropagation(), onPick(null, rect))}
+            onKeyDown={(e: ReactKeyboardEvent) => e.key === "Escape" && (e.stopPropagation(), onPick(null, rect), frameEl.current?.focus())}
           >
             {pick.kind === "text" && (
               <Button variant="ghost" size="sm" onClick={() => setEditing(pick.text)} data-wf-edit-text>
@@ -481,7 +485,7 @@ function BlockFrame({
           initial={editing}
           lossy={pick.lossy}
           top={Math.min(rect.y + rect.h + 6, Math.max(0, height * scale - 150))}
-          onCancel={() => setEditing(null)}
+          onCancel={() => (setEditing(null), frameEl.current?.focus())}
           onSave={(v) => {
             setEditing(null);
             if (v.trim() === pick.text) return;
@@ -493,7 +497,7 @@ function BlockFrame({
         <AskAi
           top={Math.min(rect.y + rect.h + 6, Math.max(0, height * scale - 150))}
           what={what}
-          onCancel={() => setAiAsk(null)}
+          onCancel={() => (setAiAsk(null), frameEl.current?.focus())}
           onSend={(v) => {
             setAiAsk(null);
             onPick(null, rect);

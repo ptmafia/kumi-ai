@@ -124,7 +124,8 @@ export function PlanEditorPage({ id, step, data, refresh }: { id: string; step?:
       if (nameOf && nameOf[1] === "sections") {
         const cur = plan.current()?.draft;
         const check = cur ? renameSectionPatch(cur, Number(nameOf[2]), value) : null;
-        if (check && "error" in check) return check.error === "empty" ? toast.warning(t("名字不能空着")) : toast.warning(t("已经有叫「{name}」的了，换一个名字", { name: value.trim() })), Promise.resolve(false);
+        // missing：这一块已经不在了（别处删了），不写也不误报重名
+        if (check && "error" in check) return check.error === "empty" ? toast.warning(t("名字不能空着")) : check.error === "duplicate" ? toast.warning(t("已经有叫「{name}」的了，换一个名字", { name: value.trim() })) : undefined, Promise.resolve(false);
         return plan.edit((d) => {
           const r = renameSectionPatch(d, Number(nameOf[2]), value);
           return "error" in r ? null : r;
@@ -435,7 +436,7 @@ export function PlanEditorPage({ id, step, data, refresh }: { id: string; step?:
 
   return (
     <PlanEditorContext.Provider value={editor}>
-      <div ref={root} data-plan-editor={id} className="relative flex min-h-0 flex-1 flex-col">
+      <div ref={root} data-plan-editor={id} className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
         <header data-slot="page-bar" aria-label={t("企划编辑器")} className="flex h-12 shrink-0 items-center gap-2 border-b border-divider bg-surface px-3">
           <Button variant="ghost" size={compact ? "icon-sm" : "sm"} aria-label={t("返回企划列表")} onClick={() => go({ name: "plans" })}>
             <ArrowLeft />
@@ -612,7 +613,9 @@ export function PlanEditorPage({ id, step, data, refresh }: { id: string; step?:
           </p>
         )}
         <div className="relative flex min-h-0 flex-1">
-          <main className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-canvas" data-plan-main>
+          {/* relative：正文里绝对定位的东西（看板的读屏播报 sr-only 等）以滚动容器为包含块；
+              否则它们按静态位置落在很下面、包含块是外层不滚的编辑器，整个文档被撑出滚动条，顶栏和 AI 列一起滚走 */}
+          <main className="relative min-h-0 min-w-0 flex-1 overflow-y-auto bg-canvas" data-plan-main>
             {/* 底部留白：最后一块能滚出左下角提示条的区域 */}
             <div className="mx-auto flex max-w-[1040px] flex-col gap-6 px-4 pt-6 pb-24 md:px-8">
               <header className="flex flex-col gap-1">

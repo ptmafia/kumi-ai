@@ -84,10 +84,12 @@ export function applyLine(lead: string | null, s: RedeployState | null): string 
   return hosted ? t("{lead}，{n} 个线上页面已更新", { lead, n: hosted }) : t("{lead}，线上已更新", { lead });
 }
 
-/** 失败的页面名（只列名字，不外露服务端原因；超过 max 的给个数） */
+/** 失败的页面名（只列名字，不外露服务端原因；超过 max 的给个数；看不到的页面服务端不给名字，只算进个数） */
 export function failedNames(s: RedeployState | null, max = 5): string {
+  const total = s?.failed.length ?? 0;
+  if (!total) return "";
   const names = (s?.failed ?? []).map((f) => f.name.trim()).filter(Boolean);
-  if (!names.length) return "";
-  const list = joinList(names.slice(0, max));
-  return names.length > max ? t("失败的页面：{names} 等 {n} 个", { names: list, n: names.length }) : t("失败的页面：{names}", { names: list });
+  if (!names.length) return t("失败的 {n} 个页面你没有查看权限", { n: total });
+  const shown = names.slice(0, max);
+  return total > shown.length ? t("失败的页面：{names} 等 {n} 个", { names: joinList(shown), n: total }) : t("失败的页面：{names}", { names: joinList(shown) });
 }

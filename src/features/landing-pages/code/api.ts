@@ -11,4 +11,4 @@ export const saveFolderCode = (folderId: string, body: { snippets: CodeSnippet[]
 export const redeployFolderCode = (folderId: string, mode: "retry" | "continue") => post<RedeployState | null>(`/landing-pages/folder-code/${enc(folderId)}/redeploy`, { mode });
 
 export const pageCode = (pageId: string) => api<PageCodeView>(`/landing-pages/${enc(pageId)}/code`);
-export const savePageCode = (pageId: string, body: { snippets?: CodeSnippet[]; disabledInherited?: string[] }) => put<PageCodeView & { rev: number; apply: RedeployState | null }>(`/landing-pages/${enc(pageId)}/code`, body);
+export const savePageCode = (pageId: string, body: { snippets?: CodeSnippet[]; disabledInherited?: string[]; baseHash?: string }) => put<PageCodeView & { rev: number; apply: RedeployState | null }>(`/landing-pages/${enc(pageId)}/code`, body);

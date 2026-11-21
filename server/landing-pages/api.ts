@@ -93,7 +93,7 @@ export async function handleLandingPagesApi(req: IncomingMessage, res: ServerRes
   // 页面的代码标签：继承来的 + 自己的、本页停用（code.ts）；改了即时对线上生效
   if (parts.length === 3 && sub === "code" && method === "GET") return send(res, await (await import("./code.ts")).pageCodeView(ctx, id)), true;
   if (parts.length === 3 && sub === "code" && method === "PUT") {
-    const b = parse(z.object({ snippets: z.array(z.unknown()).max(60).optional(), disabledInherited: z.array(z.string().max(64)).max(200).optional() }).strict(), await json(req, CODE_BODY_MAX));
+    const b = parse(z.object({ snippets: z.array(z.unknown()).max(60).optional(), disabledInherited: z.array(z.string().max(64)).max(200).optional(), baseHash: z.string().max(64).optional() }).strict(), await json(req, CODE_BODY_MAX));
     return send(res, await (await import("./code.ts")).savePageCode(ctx, id, b, ui)), true;
   }
   // 从企划做成的页面：编辑器第一次打开时读走开场指令（预填进 AI 输入框，不自动发送；读一次即清）

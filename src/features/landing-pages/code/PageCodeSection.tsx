@@ -5,7 +5,9 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
 import { emitModuleEdited, broadcastModuleEdited, onModuleEdited } from "@/features/modules/moduleEvents";
@@ -35,6 +37,8 @@ export function PageCodeSection({ pageId, locked }: { pageId: string; locked: bo
   const [offLocal, setOffLocal] = useState<Record<string, boolean>>({});
   const disableChain = useRef<Promise<unknown>>(Promise.resolve());
   const lastApply = useRef<RedeployState | null>(null);
+  /** 读到的那份代码的指纹：每次保存带上（别处改过就 409 code_stale，换成最新的再来） */
+  const hashRef = useRef("");
 
   /** 存好了：编辑器接上新的修订号（草稿没变）；本标签页与别的标签页都发 */
   const announceRev = (rev: number) => {
@@ -51,7 +55,18 @@ export function PageCodeSection({ pageId, locked }: { pageId: string; locked: bo
 
   const list = useCodeList({
     persist: async (next) => {
-      const r = await savePageCode(pageId, { snippets: next });
+      let r: Awaited<ReturnType<typeof savePageCode>>;
+      try {
+        r = await savePageCode(pageId, { snippets: next, baseHash: hashRef.current });
+      } catch (e) {
+        if ((e as { code?: string }).code === "code_stale") {
+          toast.warning(t("这一页的代码在别处改过了，已换成最新的，请再操作一次"));
+          void load();
+          throw Object.assign(new Error("stale"), { silent: true });
+        }
+        throw e;
+      }
+      hashRef.current = r.hash;
       lastApply.current = r.apply;
       setView(r);
       announceRev(r.rev);
@@ -63,6 +78,7 @@ export function PageCodeSection({ pageId, locked }: { pageId: string; locked: bo
   const load = useCallback(async () => {
     try {
       const v = await pageCode(pageId);
+      hashRef.current = v.hash;
       setView(v);
       setOffLocal({});
       list.reset(v.snippets);
@@ -122,7 +138,8 @@ export function PageCodeSection({ pageId, locked }: { pageId: string; locked: bo
       const off = new Set(cur.disabledInherited);
       if (enabled) off.delete(id);
       else off.add(id);
-      const r = await savePageCode(pageId, { disabledInherited: [...off] });
+      const r = await savePageCode(pageId, { disabledInherited: [...off], baseHash: cur.hash });
+      hashRef.current = r.hash;
       setView(r);
       announceRev(r.rev);
       setOffLocal((m) => {
@@ -175,22 +192,37 @@ export function PageCodeSection({ pageId, locked }: { pageId: string; locked: bo
             {view.inherited.map((s) => {
               const off = offLocal[s.id] ?? s.disabledOnPage;
               const name = displayName(s);
-              const inactive = off || !s.enabled;
               return (
-                <li key={s.id} className="flex items-center gap-2 border-b border-divider px-2.5 py-2 last:border-b-0" title={s.type === "gtm" ? s.containerId : s.code} data-lp-inherited-row={s.id}>
-                  <div className="flex min-w-0 flex-1 flex-col">
-                    <span className={cn("truncate text-caption text-ink", inactive && "text-ink-3 line-through")}>{name}</span>
+                <li key={s.id} className="flex items-start gap-2 border-b border-divider px-2.5 py-2 last:border-b-0" data-lp-inherited-row={s.id} data-state={!s.enabled ? "folder-off" : off ? "page-off" : "on"}>
+                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    {/* 第一行：名字（整行给名字，不和徽标抢宽度）；两种停用分开说：本页停用的划线，文件夹里停用的不划线、只淡显 */}
+                    <span className={cn("min-w-0 truncate text-caption text-ink", !s.enabled && "text-ink-3", s.enabled && off && "text-ink-3 line-through")} title={s.hidden ? undefined : s.type === "gtm" ? s.containerId : s.code}>
+                      {s.hidden ? t("上级文件夹里的代码") : name}
+                    </span>
+                    {(!s.enabled || off) && (
+                      <Badge variant={!s.enabled ? "outline" : "neutral"} className="text-micro" data-lp-inherited-badge={!s.enabled ? "folder-off" : "page-off"}>
+                        {!s.enabled ? t("文件夹里已停用") : t("本页停用")}
+                      </Badge>
+                    )}
                     <span className="flex min-w-0 items-center gap-1 text-micro text-ink-3">
                       <FolderOpen aria-hidden className="size-3 shrink-0" />
-                      <span className="truncate">
-                        {s.folderName ? t("来自「{name}」", { name: s.folderName }) : t("来自上级文件夹")}
-                        {" · "}
-                        {!s.enabled ? t("文件夹里已停用") : `${typeLabel(s)} · ${identityOf(s)}`}
-                      </span>
+                      <span className="truncate">{s.folderName ? t("来自「{name}」", { name: s.folderName }) : t("来自上级文件夹")}</span>
                     </span>
+                    {s.hidden ? <span className="text-micro text-ink-3">{t("你没有这个文件夹的查看权限，看不到名字和代码")}</span> : <span className="truncate text-micro text-ink-3">{`${typeLabel(s)} · ${identityOf(s)}`}</span>}
                   </div>
-                  {/* 开 = 本页用它；关 = 本页停用（停用了也留在列表里，随时能再打开） */}
-                  <Switch checked={!off && s.enabled} disabled={!canEdit || !s.enabled} onCheckedChange={(v) => setInherited(s.id, name, v)} aria-label={t("在本页启用「{name}」", { name })} data-lp-inherited-toggle />
+                  {/* 开 = 本页用它；关 = 本页停用（停用了也留在列表里，随时能再打开）。文件夹里停用的：开关禁用，悬停 / 聚焦说明原因 */}
+                  {s.enabled ? (
+                    <Switch checked={!off} disabled={!canEdit} onCheckedChange={(v) => setInherited(s.id, name, v)} aria-label={t("在本页启用「{name}」", { name })} data-lp-inherited-toggle />
+                  ) : (
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <span tabIndex={0} className="relative hit-area inline-flex rounded-full outline-none focus-visible:shadow-focus" aria-label={t("在文件夹的代码标签设置里停用了")}>
+                          <Switch checked={false} disabled aria-hidden tabIndex={-1} data-lp-inherited-toggle />
+                        </span>
+                      </TooltipTrigger>
+                      <TooltipContent>{t("在文件夹的代码标签设置里停用了")}</TooltipContent>
+                    </Tooltip>
+                  )}
                 </li>
               );
             })}

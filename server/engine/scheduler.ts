@@ -17,8 +17,12 @@ import { log } from "../log";
 
 export type JobRow = ScheduledJobRow;
 export type JobRunInfo = { /** 认领时的时钟（测试时钟可注入） */ now: number; /** 超时或停机时中止 */ signal: AbortSignal };
-/** nextRunAt = null：任务做完了，删掉这一行（一次性任务）；payload 给了就覆盖 */
-export type JobResult = { nextRunAt: number | null; payload?: unknown };
+/**
+ * nextRunAt = null：任务做完了，删掉这一行（一次性任务）；payload 给了就覆盖。
+ * expectPayload：处理函数自己把 payload 写成了这一份（条件写进度的任务）；写回时只在 payload 还是它时才按 nextRunAt 推迟，
+ * 期间被 ensureJob 改过（又有人要求做一次）就放回空闲、马上再跑（不让新请求被这次的「下次再跑」推迟）。
+ */
+export type JobResult = { nextRunAt: number | null; payload?: unknown; expectPayload?: string };
 export type JobKind = {
   /** ctx 是这个工作空间的系统身份（system: true）；要用某个人的身份时处理函数自己 authorize */
   handler(ctx: Context, job: JobRow, o: JobRunInfo): Promise<JobResult>;
@@ -240,7 +244,7 @@ async function runJob(id: string, t: number, instanceId: string): Promise<void> 
       await repo(ScheduledJobs).update(mine, { status: "idle", instanceId: null, heartbeatAt: null, attempts: 0, lastRunAt: t, lastError: null, nextRunAt: Math.max(clock(), t) + (kind.rerunDelayMs ?? 1000) });
       return;
     }
-    await repo(ScheduledJobs).update(mine, {
+    const back = {
       status: "idle",
       instanceId: null,
       heartbeatAt: null,
@@ -249,7 +253,15 @@ async function runJob(id: string, t: number, instanceId: string): Promise<void> 
       lastError: null,
       nextRunAt: Math.max(r.nextRunAt, t + 1),
       ...(r.payload !== undefined ? { payload: JSON.stringify(r.payload) } : {}),
-    });
+    };
+    if (r.expectPayload !== undefined) {
+      const kept = await repo(ScheduledJobs).update({ ...mine, payload: r.expectPayload }, back);
+      if (kept.affected) return;
+      const { payload: _dropped, ...rest } = back as typeof back & { payload?: string };
+      await repo(ScheduledJobs).update(mine, { ...rest, nextRunAt: Math.max(clock(), t) + (kind.rerunDelayMs ?? 1000) });
+      return;
+    }
+    await repo(ScheduledJobs).update(mine, back);
   } catch (e) {
     // job 是认领之后读的：attempts 已经算上了这一次
     const giveUp = job.attempts >= MAX_ATTEMPTS;

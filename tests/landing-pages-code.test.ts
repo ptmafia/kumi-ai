@@ -111,6 +111,9 @@ test("gtm id validated and expanded", async () => {
   // 注入的 HTML 位置：head 在 </head> 前、noscript 紧跟 <body …>、body 结尾在 </body> 前
   const html = S.injectCode('<html><head><title>x</title></head><body class="a"><main></main></body></html>', { head: "<H>", bodyStart: "<S>", bodyEnd: "<E>" });
   assert.equal(html, '<html><head><title>x</title><H>\n</head><body class="a">\n<S><main></main><E>\n</body></html>');
+  // 锚点在原始成品上先找好：head 代码里写着「<body …>」「</body>」也不会把 body 开头 / 结尾的位置带偏
+  const tricky = S.injectCode("<html><head></head><body><p>x</p></body></html>", { head: '<script>var a="<body class=z>", b="</body>"</script>', bodyStart: "<S>", bodyEnd: "<E>" });
+  assert.equal(tricky, '<html><head><script>var a="<body class=z>", b="</body>"</script>\n</head><body>\n<S><p>x</p><E>\n</body></html>');
 });
 
 test("head code cannot close head", async () => {
@@ -118,6 +121,12 @@ test("head code cannot close head", async () => {
   const pixel = `<script>!function(f,b,e,v,n,t,s){}(window,document,'script');fbq('init','1');</script><noscript><img height="1" width="1" style="display:none" src="https://www.facebook.com/tr?id=1&ev=PageView&noscript=1"/></noscript>`;
   for (const good of ["<script>window.a=1</script>", "<meta name=a content=b>", "<link rel=preconnect href=https://x.test>", "<style>a{}</style>", pixel, "  ", `<!--kumi-head-close-probe--><script></script>`])
     assert.equal(C.headCloses(good), false, good);
+  // 剥 <noscript> 时跳过 <script> / <style> 文本与注释：里面写着「<noscript>」不能把后面真正顶开 head 的内容一起剥掉
+  assert.equal(C.headCloses(`<script>var s="<noscript>"</script><div>bad</div><noscript></noscript>`), true);
+  assert.equal(C.headCloses(`<style>/* <noscript> */</style><p>bad</p><noscript>x</noscript>`), true);
+  assert.equal(C.headCloses(`<!-- <noscript> --><div>bad</div><noscript></noscript>`), true);
+  assert.equal(C.headCloses(`<script>var s="</noscript>"</script><noscript><img src=x></noscript>`), false);
+  assert.equal(S.stripNoscript(`<script>a("<noscript>")</script><noscript><img></noscript><b>`), `<script>a("<noscript>")</script><b>`);
   const p = await newPage("head 校验");
   const bad = await app.request(`/landing-pages/${p.id}/code`, "PUT", { snippets: [custom("c1", "head", "<div>横幅</div>", "横幅")] });
   assert.equal(bad.status, 400);
@@ -310,6 +319,13 @@ test("edge redeploy truncates at 200 and continues", async () => {
     assert.equal(await countRows("landing_page_versions", { pageId: ps[0]!.id }), versions);
     // 没有可继续的了
     assert.equal((await app.request(`/landing-pages/folder-code/${f}/redeploy`, "POST", { mode: "continue" })).status, 409);
+    // 一趟有时间预算：到点先收手、马上接着跑（批次进度在 payload 里），最后照样全部完成、不算失败
+    C._setRedeployBatchForTests(null, 0);
+    assert.equal((await saveFolder(f, [gtm("g", "GTM-EDGE3")])).status, 200);
+    await run();
+    const sb = (await app.request(`/landing-pages/folder-code/${f}`)).body.redeploy;
+    assert.equal(sb.status, "done", JSON.stringify(sb));
+    assert.equal(sb.ok, 3);
     // 部分失败：一页的线上版本没了 → partial，列出页面名；重试从头再来
     C._setRedeployBatchForTests(null);
     const broken = ps[1]!;
@@ -321,6 +337,11 @@ test("edge redeploy truncates at 200 and continues", async () => {
     assert.equal(s3.status, "partial", JSON.stringify(s3));
     assert.deepEqual(s3.failed.map((x: any) => x.name), ["边缘页 1"]);
     assert.equal(s3.ok, 2);
+    // 看不到那一页的人：失败的页面不给名字（只算个数）
+    const stranger: Context = { workspaceId: ws, userId: "u_lp_code_stranger", role: "editor" };
+    const { addMember } = await import("./helpers/apps.ts");
+    await addMember(ws, stranger.userId, "editor");
+    assert.deepEqual((await C.redeployState(ws, f, stranger))!.failed.map((x) => x.name), [""]);
     // 关了应用发布：失败并说清原因（不悄悄改成托管）
     await updateRows("workspaces", { id: ws }, { settings: JSON.stringify(keep) });
     const retry = await app.request(`/landing-pages/folder-code/${f}/redeploy`, "POST", { mode: "retry" });
@@ -385,13 +406,29 @@ test("page code by agent: read, edit with confirm when live, undo", async () => 
   assert.equal(pv?.component, "module_publish");
   assert.equal((pv!.data as any).action, "code");
   assert.ok((pv!.data as any).summary.some((s: string) => /本页停用 1 条/.test(s)));
+  const auditsBefore = await findRows("audit", { action: "landing_page.code", target: p.id });
   const e2 = await call("module_edit", args);
   assert.equal(e2.isError, false, JSON.stringify(e2.json));
   assert.equal((await hosted(p.slug)).html.includes("GTM-AGENT1"), false);
+  // Agent 的改动写审计（via ai）
+  const auditsAi = await findRows("audit", { action: "landing_page.code", target: p.id });
+  assert.equal(auditsAi.length, auditsBefore.length + 1);
+  assert.ok(auditsAi.some((a: any) => JSON.parse(a.detail).via === "ai"));
+  // 撤回已发布页面的代码改动：同样改线上，同样要确认卡
+  assert.equal(await toolNeedsApproval(tc, "module_undo", { id: p.id }), true);
+  assert.ok(await tc.forced!.get("module_undo")!({ id: p.id }));
+  const upv = await tc.previews!.get("module_undo")!({ id: p.id });
+  assert.equal((upv!.data as any).action, "code");
+  assert.ok((upv!.data as any).summary.some((s: string) => /撤回：本页不用 GTM/.test(s)));
   // 撤回：代码换回去、线上跟着回来
   const u = await call("module_undo", { id: p.id });
   assert.equal(u.isError, false, JSON.stringify(u.json));
   assert.equal((await hosted(p.slug)).html.includes("GTM-AGENT1"), true);
+  const auditsUndo = await findRows("audit", { action: "landing_page.code", target: p.id });
+  assert.equal(auditsUndo.length, auditsAi.length + 1, "撤回也写审计");
+  assert.ok(auditsUndo.some((a: any) => JSON.parse(a.detail).via === "undo"));
+  // 撤回之后最近一笔是撤回：不再要确认
+  assert.equal(await toolNeedsApproval(tc, "module_undo", { id: p.id }), false);
   // 文件夹不是落地页：Agent 改不了文件夹的代码
   const nope = await call("module_edit", { id: f, baseRev: 0, label: "改文件夹", change: { code: { snippets: [] } } });
   assert.equal(nope.isError, true);
@@ -399,4 +436,110 @@ test("page code by agent: read, edit with confirm when live, undo", async () => 
   const cur = (await app.request(`/landing-pages/${p.id}`)).body;
   const draftSave = await app.request(`/landing-pages/${p.id}/draft`, "PUT", { baseRev: cur.draftRev - 3, source: cur.draft });
   assert.equal(draftSave.status, 200, draftSave.text);
+});
+
+test("page code save uses optimistic lock", async () => {
+  const p = await newPage("乐观锁");
+  const v0 = (await app.request(`/landing-pages/${p.id}/code`)).body;
+  const a = await app.request(`/landing-pages/${p.id}/code`, "PUT", { snippets: [custom("x", "bodyEnd", "<script>1</script>")], baseHash: v0.hash });
+  assert.equal(a.status, 200, a.text);
+  assert.notEqual(a.body.hash, v0.hash);
+  // 拿旧的指纹写：409，带回现在的代码
+  const stale = await app.request(`/landing-pages/${p.id}/code`, "PUT", { snippets: [], baseHash: v0.hash });
+  assert.equal(stale.status, 409);
+  assert.equal(stale.body.code, "code_stale");
+  assert.equal(stale.body.details.code.snippets.length, 1);
+  assert.equal((await app.request(`/landing-pages/${p.id}/code`)).body.snippets.length, 1, "没被覆盖");
+});
+
+test("hidden ancestor folder code is redacted for viewers", async () => {
+  const mia = await app.addMember("editor");
+  const miaId = (await app.request("/bootstrap", "GET", undefined, mia)).body.user.id as string;
+  const f = await newFolder("私有文件夹");
+  assert.equal((await saveFolder(f, [gtm("hg", "GTM-SECRET1", "机密 GTM"), custom("hc", "bodyEnd", "<script>secret()</script>", "机密脚本")])).status, 200);
+  const p = await newPage("共享给 Mia 的页", f);
+  assert.equal((await app.request(`/assets/${p.id}/sharing`, "PUT", { grants: [{ userId: miaId, permission: "view" }] })).status, 200);
+  const v = await app.request(`/landing-pages/${p.id}/code`, "GET", undefined, mia);
+  assert.equal(v.status, 200, v.text);
+  assert.equal(v.body.inherited.length, 2);
+  for (const s of v.body.inherited) {
+    assert.equal(s.hidden, true);
+    assert.equal(s.folderName, null);
+    assert.equal(s.name, "");
+    assert.equal(s.code, undefined);
+    assert.equal(s.containerId, undefined);
+  }
+  assert.doesNotMatch(v.text, /SECRET1|secret\(\)|机密/);
+  // 所有者看得到
+  assert.equal((await app.request(`/landing-pages/${p.id}/code`)).body.inherited[0].containerId, "GTM-SECRET1");
+  // ZIP：只看得到页面的人导出时不带看不到的文件夹里的代码；对页面有编辑权的人（能发布的人）带完整代码
+  const miaCtx: Context = { workspaceId: ws, userId: miaId, role: "editor" };
+  assert.doesNotMatch(strFromU8(unzipSync((await zipOf(miaCtx, p.id, null)).bytes)["index.html"]!), /GTM-SECRET1/);
+  assert.match(strFromU8(unzipSync((await zipOf(owner, p.id, null)).bytes)["index.html"]!), /GTM-SECRET1/);
+});
+
+test("pages moved out on folder trash or purge follow new inheritance", async () => {
+  const mia = await app.addMember("editor");
+  const f = await newFolder("要删的文件夹");
+  assert.equal((await app.request(`/assets/${f}/sharing`, "PUT", { visibility: "edit" })).status, 200);
+  assert.equal((await saveFolder(f, [gtm("tg", "GTM-TRASH1")])).status, 200);
+  // Mia 在里面发布了一页（所有者对它没有管理权：删目录时它被留下、移回根目录）
+  const r = await app.request("/landing-pages", "POST", { name: "Mia 的页" }, mia);
+  const doc = core.parse(r.body.draft);
+  const container = doc.querySelector('[data-pt-type="container"]')!.getAttribute("data-pt-id")!;
+  const a = applyOps(r.body.draft, [{ op: "insert", parentId: container, index: 0, html: '<h1 data-pt-type="text" class="text-2xl font-bold">Mia</h1>' }]);
+  assert.equal((await app.request(`/landing-pages/${r.body.id}/draft`, "PUT", { baseRev: r.body.draftRev, source: (a as any).source }, mia)).status, 200);
+  assert.equal((await app.request(`/assets/${r.body.id}`, "PATCH", { parentId: f }, mia)).status, 200);
+  assert.equal((await app.request(`/landing-pages/${r.body.id}/publish`, "POST", {}, mia)).status, 200);
+  assert.match((await hosted(r.body.slug)).html, /GTM-TRASH1/);
+  // 能删目录的人对目录里的内容一定有管理权（目录分享连同内容）：落地页跟着进回收站、下线，线上不会留着旧的继承代码
+  const del = await app.request(`/assets/${f}`, "DELETE");
+  assert.ok(del.status === 200 || del.status === 204, del.text);
+  assert.ok((await findRow("assets", { id: r.body.id }))!.deletedAt);
+  assert.equal((await hosted(r.body.slug)).status, 404);
+  // 从回收站单独恢复这一页（上级还在回收站 → 放回根目录、走挪动后的更新；恢复后保持未发布）
+  assert.equal((await app.request(`/assets/${r.body.id}/restore`, "POST", {})).status, 200);
+  assert.equal((await findRow("assets", { id: r.body.id }))!.parentId, null);
+  const after = await app.request(`/landing-pages/${r.body.id}/code`, "GET", undefined, mia);
+  assert.equal(after.status, 200, after.text);
+  assert.equal(after.body.inherited.length, 0, "不再继承回收站里那个文件夹的代码");
+});
+
+test("moved-out pages get their live code refreshed (trash / restore / purge share one hook)", async () => {
+  // 直接验证挪动后的更新：页面在有代码的文件夹里发布 → 移回根目录（与删目录留下、恢复放回根目录、彻底删除留下走同一个 onSubtreeMoved）
+  const f = await newFolder("挪出");
+  assert.equal((await saveFolder(f, [gtm("mg", "GTM-MOVE1")])).status, 200);
+  const p = await newPage("被挪出的页", f);
+  await publish(p.id);
+  assert.match((await hosted(p.slug)).html, /GTM-MOVE1/);
+  const { transaction } = await import("../server/store");
+  const { moveSubtree } = await import("../server/assets/paths.ts");
+  await transaction(() => moveSubtree(ws, p.id, null));
+  assert.match((await hosted(p.slug)).html, /GTM-MOVE1/, "只改了库：托管缓存还是旧的");
+  await C.onSubtreeMoved(owner, p.id);
+  assert.doesNotMatch((await hosted(p.slug)).html, /GTM-MOVE1/);
+});
+
+test("scheduler write-back does not postpone a request that came in during the run", async () => {
+  const kind = "t13_expect";
+  let bump = false;
+  sched.registerJobKind(kind, {
+    timeoutMs: 10_000,
+    async handler(_sys, job, o) {
+      // 处理中又有人要求做一次（ensureJob 换了 payload）
+      if (bump) await sched.ensureJob(ws, kind, "k", o.now, { again: Date.now() });
+      return { nextRunAt: o.now + 86_400_000, expectPayload: job.payload };
+    },
+  });
+  const t0 = Date.now();
+  await sched.ensureJob(ws, kind, "k", t0, { first: 1 });
+  await sched._tickSchedulerOnce(t0);
+  assert.ok(Number((await sched.getJob(ws, kind, "k"))!.nextRunAt) > t0 + 3_600_000, "没人打扰：按处理函数给的时间推迟");
+  bump = true;
+  await updateRows("scheduled_jobs", { kind, key: "k" }, { nextRunAt: t0 });
+  await sched._tickSchedulerOnce(t0);
+  const j = (await sched.getJob(ws, kind, "k"))!;
+  assert.ok(Number(j.nextRunAt) < Date.now() + 60_000, "期间来了新请求：马上再跑，不推迟一天");
+  assert.match(j.payload, /again/);
+  await sched.removeJob(ws, kind, "k");
 });

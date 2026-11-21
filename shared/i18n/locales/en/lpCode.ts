@@ -122,6 +122,14 @@ const dict: Record<string, string> = {
   "工作空间的应用发布已关闭，发布在外的页面暂时没法更新代码": "App publishing is turned off for this workspace, so externally published pages can't get code updates for now",
   "找不到线上的那一版": "The live version can't be found",
   "线上的那一版没有成品，没法重新部署": "The live version has no built page, so it can't be redeployed",
+  "这一页的代码在别处改过了，已换成最新的，请再操作一次": "This page's code was changed elsewhere. It has been refreshed, please try again",
+  "这一页的代码在别处改过了，已经换成最新的，请再操作一次": "This page's code was changed elsewhere. It has been refreshed, please try again",
+  "上级文件夹里的代码": "Code from a parent folder",
+  "本页停用": "Off on this page",
+  "你没有这个文件夹的查看权限，看不到名字和代码": "You don't have access to this folder, so its name and code are hidden",
+  "在文件夹的代码标签设置里停用了": "Turned off in the folder's code tag settings",
+  "失败的 {n} 个页面你没有查看权限": "You don't have access to the {n} pages that failed",
+  "撤回：{label}": "Undo: {label}",
 };
 
 export default dict;

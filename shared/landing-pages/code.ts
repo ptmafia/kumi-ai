@@ -149,29 +149,57 @@ export function checkSnippets(input: unknown, stored: CodeSnippet[], headCloses:
 
 /** 哨兵：判据是「哨兵注释还在不在 head 里」（不是「body 有没有内容」：`</head>`、`<body>` 本身就把 head 关掉了，body 仍可能是空的） */
 export const HEAD_PROBE_TOKEN = "kumi-head-close-probe";
-// i18n-ignore：结构——整块剥掉 <noscript>（各端解析器对它的处理天生不同，以服务端发布管线为准）；没命中就是没有 noscript
-const NOSCRIPT_BLOCK_RE = /<noscript[\s\S]*?<\/noscript\s*>/gi;
+// i18n-ignore：结构——找下一个 <script / <style / <noscript 开标签或注释开头（与语言无关）；没命中就是后面没有这些块
+const BLOCK_OPEN_RE = /<!--|<(script|style|noscript)\b[^>]*>/gi;
+
+/**
+ * 整块剥掉 <noscript>（各端解析器对它的处理天生不同：服务端发布管线按 scripting 开着、内容是原样文本；浏览器 DOMParser 按关着解析，
+ * 以发布管线为准）。<script> / <style> 的内容与注释原样跳过——里面出现的「<noscript>」只是文字，不能当成块去剥（否则会把后面真正顶开 head 的内容一起剥掉、误判为合法）。
+ */
+export function stripNoscript(code: string): string {
+  let out = "";
+  let i = 0;
+  BLOCK_OPEN_RE.lastIndex = 0;
+  for (let m = BLOCK_OPEN_RE.exec(code); m; m = BLOCK_OPEN_RE.exec(code)) {
+    const start = m.index;
+    const afterOpen = start + m[0].length;
+    if (m[0] === "<!--") {
+      const end = code.indexOf("-->", afterOpen);
+      const stop = end < 0 ? code.length : end + 3;
+      out += code.slice(i, stop);
+      i = stop;
+    } else {
+      const tag = m[1]!.toLowerCase();
+      const close = code.toLowerCase().indexOf(`</${tag}`, afterOpen);
+      const closeEnd = close < 0 ? code.length : (code.indexOf(">", close) < 0 ? code.length : code.indexOf(">", close) + 1);
+      out += tag === "noscript" ? code.slice(i, start) : code.slice(i, closeEnd);
+      i = closeEnd;
+    }
+    BLOCK_OPEN_RE.lastIndex = i;
+  }
+  return out + code.slice(i);
+}
 
 /** 拿去给解析器判定的整份文档：用户代码在 head 里、后面跟哨兵注释（用户代码里恰好有同一串时先剥掉，免得判定反转） */
 export function headProbeHtml(code: string): string {
-  const probed = code.replace(NOSCRIPT_BLOCK_RE, "").split(HEAD_PROBE_TOKEN).join("");
+  const probed = stripNoscript(code).split(HEAD_PROBE_TOKEN).join("");
   return `<!DOCTYPE html><html><head>${probed}<!--${HEAD_PROBE_TOKEN}--></head><body></body></html>`;
 }
 
 // ── 继承合并 ───────────────────────────────────────────────────────────
 
-/** 继承来的一条：来自哪个文件夹（名字看不到时 null）、本页停用了没有 */
-export type InheritedSnippet = CodeSnippet & { folderId: string; folderName: string | null; disabledOnPage: boolean };
+/** 继承来的一条：来自哪个文件夹（名字看不到时 null）、本页停用了没有；hidden：来自你看不到的上级文件夹，名字与代码不给（只有类型、位置、启用） */
+export type InheritedSnippet = CodeSnippet & { folderId: string; folderName: string | null; disabledOnPage: boolean; hidden?: boolean };
 
 /**
  * 合并：chain 是从根到叶的各级文件夹（只放有标签的），own 是页面自己的。
  * effective = 继承的（文件夹里启用、本页没停用）+ 自己的（启用），按这个顺序注入。
  */
-export function mergeCode(chain: { folderId: string; folderName: string | null; snippets: CodeSnippet[] }[], own: PageCode): { inherited: InheritedSnippet[]; effective: CodeSnippet[] } {
+export function mergeCode(chain: { folderId: string; folderName: string | null; snippets: (CodeSnippet & { hidden?: boolean })[] }[], own: PageCode): { inherited: InheritedSnippet[]; effective: CodeSnippet[] } {
   const off = new Set(own.disabledInherited);
   const inherited: InheritedSnippet[] = [];
   for (const f of chain) for (const s of f.snippets) inherited.push({ ...s, folderId: f.folderId, folderName: f.folderName, disabledOnPage: off.has(s.id) });
-  const effective: CodeSnippet[] = [...inherited.filter((s) => s.enabled && !s.disabledOnPage).map(({ folderId: _f, folderName: _n, disabledOnPage: _d, ...s }) => s), ...own.snippets.filter((s) => s.enabled)];
+  const effective: CodeSnippet[] = [...inherited.filter((s) => s.enabled && !s.disabledOnPage && !s.hidden).map(({ folderId: _f, folderName: _n, disabledOnPage: _d, ...s }) => s), ...own.snippets.filter((s) => s.enabled)];
   return { inherited, effective };
 }
 
@@ -221,22 +249,25 @@ export function renderCode(effective: CodeSnippet[], headCloses: (code: string) 
   return { parts, any };
 }
 
-/** 注入到成品里：head 代码在 </head> 前，body 开头在 <body…> 后，body 结尾在最后一个 </body> 前（找不到锚点时依次退到文档首尾） */
+/**
+ * 注入到成品里：head 代码在 </head> 前，body 开头在 <body…> 后，body 结尾在最后一个 </body> 前（找不到锚点时依次退到文档首尾）。
+ * 三个锚点都在原始成品上先找好，再从后往前插（插进去的代码里即使写着「<body」「</head>」也不会把后面的锚点带偏）。
+ */
 export function injectCode(html: string, parts: CodeParts): string {
+  const headAt = html.search(/<\/head\s*>/i);
+  const bodyOpen = /<body\b[^>]*>/i.exec(html);
+  const bodyStartAt = bodyOpen ? bodyOpen.index + bodyOpen[0].length : -1;
+  const bodyEndAt = html.toLowerCase().lastIndexOf("</body");
+  const inserts: { at: number; text: string }[] = [];
+  const prepend: string[] = [];
+  const append: string[] = [];
+  if (parts.head) headAt >= 0 ? inserts.push({ at: headAt, text: parts.head + "\n" }) : prepend.push(parts.head + "\n");
+  if (parts.bodyStart) bodyStartAt >= 0 ? inserts.push({ at: bodyStartAt, text: "\n" + parts.bodyStart }) : prepend.push(parts.bodyStart + "\n");
+  if (parts.bodyEnd) bodyEndAt >= 0 ? inserts.push({ at: bodyEndAt, text: parts.bodyEnd + "\n" }) : append.push("\n" + parts.bodyEnd);
   let out = html;
-  if (parts.head) {
-    const at = out.search(/<\/head\s*>/i);
-    out = at >= 0 ? out.slice(0, at) + parts.head + "\n" + out.slice(at) : parts.head + "\n" + out;
-  }
-  if (parts.bodyStart) {
-    const m = /<body\b[^>]*>/i.exec(out);
-    out = m ? out.slice(0, m.index + m[0].length) + "\n" + parts.bodyStart + out.slice(m.index + m[0].length) : parts.bodyStart + "\n" + out;
-  }
-  if (parts.bodyEnd) {
-    const at = out.toLowerCase().lastIndexOf("</body");
-    out = at >= 0 ? out.slice(0, at) + parts.bodyEnd + "\n" + out.slice(at) : out + "\n" + parts.bodyEnd;
-  }
-  return out;
+  // 从后往前插：前面的位置不受影响；同一位置按 head → body 开头 → body 结尾的先后
+  for (const x of inserts.map((x, k) => ({ ...x, k })).sort((a, b) => b.at - a.at || b.k - a.k)) out = out.slice(0, x.at) + x.text + out.slice(x.at);
+  return prepend.join("") + out + append.join("");
 }
 
 // ── 线上更新的结果（边缘站点重新部署；文件夹按后台任务，页面同步）─────────

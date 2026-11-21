@@ -15,6 +15,7 @@
  *   每次最多 REDEPLOY_BATCH 页，结果按 全部 / 部分 / 截断（给「继续」）/ 失败 存在任务行里，可以离开再回来看；页面自己的代码只动一页，当场重新部署。
  * - 页面或目录挪了位置（继承链变了）：同样清托管缓存、排一次子树的重新部署（onSubtreeMoved）。
  */
+import { createHash } from "node:crypto";
 import { In, IsNull } from "typeorm";
 import { JSDOM } from "jsdom";
 import { repo } from "../db/data-source.ts";
@@ -52,8 +53,11 @@ const RESULT_TTL_MS = 7 * 86_400_000;
 const JOB_TIMEOUT_MS = 20 * 60_000;
 /** 每次最多处理多少页（REDEPLOY_BATCH = 200；测试换小的，不用建 200 个页面） */
 let batchSize = REDEPLOY_BATCH;
-export function _setRedeployBatchForTests(n: number | null): void {
+/** 一趟最多跑多久（留出余量给任务超时 JOB_TIMEOUT_MS）：到了就收手、马上接着跑，批次进度记在 payload 里 */
+let timeBudgetMs = JOB_TIMEOUT_MS * 0.75;
+export function _setRedeployBatchForTests(n: number | null, budgetMs?: number): void {
   batchSize = n ?? REDEPLOY_BATCH;
+  timeBudgetMs = budgetMs ?? JOB_TIMEOUT_MS * 0.75;
 }
 
 // ── head 合法性（服务端判定：jsdom / parse5，与发布管线同一套 HTML 解析规范） ──
@@ -171,7 +175,7 @@ export async function folderCodeView(ctx: Context, folderId: string): Promise<Fo
     sha: ref?.sha ?? "",
     canEdit,
     affected: await affectedOf(ctx, row.id),
-    redeploy: await redeployState(ctx.workspaceId, row.id),
+    redeploy: await redeployState(ctx.workspaceId, row.id, ctx),
   };
 }
 
@@ -228,8 +232,12 @@ export async function saveFolderCode(ctx: Context, folderId: string, body: { sni
 
 // ── 页面上的代码 ───────────────────────────────────────────────────────
 
-/** 从根到叶的各级文件夹（没进回收站的、有代码的），带名字（按 viewer 的权限：看不到的不给名字） */
-async function chainOf(workspaceId: string, pageId: string, viewer?: Context): Promise<{ folderId: string; folderName: string | null; snippets: CodeSnippet[] }[]> {
+/**
+ * 从根到叶的各级文件夹（没进回收站的、有代码的）。给了 viewer 时按他的权限处理看不到的上级文件夹：
+ * hidden = "redact"（编辑器列表、module_read）：不给文件夹名，标签只留 id、类型、位置、启用（名字、代码、容器 ID 都不给），标 hidden；
+ * hidden = "drop"（导出给没有编辑权的人）：整个去掉。不给 viewer（出页、发布）= 完整。
+ */
+async function chainOf(workspaceId: string, pageId: string, viewer?: Context, hidden: "redact" | "drop" = "redact"): Promise<{ folderId: string; folderName: string | null; snippets: CodeSnippet[] }[]> {
   const up = (await repo(AssetPaths).find({ where: { assetId: pageId }, select: { ancestorId: true, depth: true } })).filter((r) => r.depth > 0).sort((a, b) => b.depth - a.depth);
   if (!up.length) return [];
   const folders = new Map((await repo(Assets).find({ where: { workspaceId, id: In(up.map((u) => u.ancestorId)), kind: "folder", deletedAt: IsNull() } })).map((f) => [f.id, f]));
@@ -238,7 +246,11 @@ async function chainOf(workspaceId: string, pageId: string, viewer?: Context): P
   const out: { folderId: string; folderName: string | null; snippets: CodeSnippet[] }[] = [];
   for (const f of withCode) {
     const snippets = await snippetsAt(workspaceId, refOf(f.summary));
-    if (snippets.length) out.push({ folderId: f.id, folderName: !perms || (perms.get(f.id) ?? "none") !== "none" ? f.name : null, snippets });
+    if (!snippets.length) continue;
+    const visible = !perms || (perms.get(f.id) ?? "none") !== "none";
+    if (visible) out.push({ folderId: f.id, folderName: f.name, snippets });
+    else if (hidden === "redact")
+      out.push({ folderId: f.id, folderName: null, snippets: snippets.map((x) => ({ id: x.id, name: "", enabled: x.enabled, type: x.type, ...(x.type === "custom" ? { position: x.position ?? "head" } : {}), hidden: true })) });
   }
   return out;
 }
@@ -252,8 +264,14 @@ const pageCodeOf = (row: Pick<LandingPageRow, "settings">): PageCode => {
 };
 
 /** 出页 / 发布 / 导出时注入的代码（按现在的继承链与页面设置）；any = 有没有真正注入东西（托管页据此放开 CSP） */
-export async function effectiveCodeFor(workspaceId: string, row: Pick<LandingPageRow, "id" | "settings">): Promise<{ parts: CodeParts; any: boolean }> {
-  const { effective } = mergeCode(await chainOf(workspaceId, row.id), pageCodeOf(row));
+export async function effectiveCodeFor(workspaceId: string, row: Pick<LandingPageRow, "id" | "settings">, o: { viewer?: Context } = {}): Promise<{ parts: CodeParts; any: boolean }> {
+  // viewer：导出给某个人（ZIP）——看不到的上级文件夹里的代码只给对这页有编辑权的人（他发布出去本来也带着），别人导出时去掉
+  let viewer = o.viewer;
+  if (viewer) {
+    const a = await getAsset(asUser(viewer), row.id, { withData: false }).catch(() => null);
+    if (a && atLeast(a.permission, "edit") && viewer.role !== "viewer") viewer = undefined;
+  }
+  const { effective } = mergeCode(await chainOf(workspaceId, row.id, viewer, "drop"), pageCodeOf(row));
   return renderCode(effective, headCloses);
 }
 
@@ -266,6 +284,7 @@ export async function pageCodeView(ctx: Context, pageId: string): Promise<PageCo
     inherited,
     snippets: own.snippets,
     disabledInherited: own.disabledInherited,
+    hash: pageCodeHash(own),
     canEdit: atLeast(asset.permission, "edit") && (ctx.role === "owner" || ctx.role === "editor"),
     published: !!row.publishedVersion,
     host: row.publishedVersion ? (row.host === "edge" ? "edge" : "kumi") : null,
@@ -277,14 +296,14 @@ export async function pageCodeView(ctx: Context, pageId: string): Promise<PageCo
  * 编辑器 / module_undo 能撤回；编辑器的草稿保存认得出期间只有设置改动，不算冲突）；写审计；当场对线上生效。
  * AI 的改动走 adapter（module_edit { code }），落到同一个 writePageCode。
  */
-export async function savePageCode(ctx: Context, pageId: string, body: { snippets?: unknown; disabledInherited?: unknown }, ui: Locale): Promise<PageCodeView & { rev: number; apply: RedeployState | null }> {
+export async function savePageCode(ctx: Context, pageId: string, body: { snippets?: unknown; disabledInherited?: unknown; baseHash?: string }, ui: Locale): Promise<PageCodeView & { rev: number; apply: RedeployState | null }> {
   const { loadPage } = await import("./service.ts");
   const { row } = await loadPage(ctx, pageId, "edit");
   let w: Awaited<ReturnType<typeof writePageCode>>;
   for (let attempt = 0; ; attempt++) {
     const cur = await repo(LandingPages).findOne({ where: { id: row.id, workspaceId: ctx.workspaceId }, select: { id: true, draftRev: true } });
     try {
-      w = await writePageCode(ctx, row.id, body, { bumpFrom: cur!.draftRev });
+      w = await writePageCode(ctx, row.id, body, { bumpFrom: cur!.draftRev, ...(body.baseHash !== undefined ? { baseHash: body.baseHash } : {}) });
       break;
     } catch (e) {
       if (attempt < 2 && (e as { code?: string })?.code === "stale_rev") continue;
@@ -294,7 +313,6 @@ export async function savePageCode(ctx: Context, pageId: string, body: { snippet
   if (w.changed) {
     const { recordRevision } = await import("../modules/revisions.ts");
     await recordRevision(ctx, { assetId: row.id, rev: w.rev, label: translate(ui, msg("修改了代码标签")), source: "user", snapshot: codeSnapshot(w.before) });
-    await audit(ctx, "landing_page.code", row.id, { count: w.code.snippets.length, gtm: w.code.snippets.filter((s) => s.type === "gtm").map((s) => s.containerId), custom: w.code.snippets.filter((s) => s.type === "custom").length, disabledInherited: w.code.disabledInherited.length });
   }
   const apply = w.changed ? await applyToPage(ctx, row.id, ui) : null;
   return { ...(await pageCodeView(ctx, row.id)), rev: w.rev, apply };
@@ -345,8 +363,18 @@ export async function planPageCode(ctx: Context, pageId: string, body: CodeBody)
   return { before, after };
 }
 
-export async function writePageCode(ctx: Context, pageId: string, body: CodeBody, o: { bumpFrom?: number; unchangedFails?: boolean; restoring?: boolean } = {}): Promise<{ before: PageCode; code: PageCode; changed: boolean; rev: number }> {
-  const next = (cur: PageCode): PageCode => nextPageCode(cur, body, o.restoring);
+/** 页面代码的指纹（编辑器保存时作 baseHash：别处改过就 409 code_stale，不拿旧列表覆盖） */
+export const pageCodeHash = (code: PageCode): string => createHash("sha256").update(JSON.stringify(code)).digest("hex").slice(0, 32);
+
+/**
+ * via：这笔改动从哪来（user 编辑器 / ai module_edit / undo 撤回），写进审计。有变化时写审计（所有入口都经这里，不会漏）。
+ * baseHash：读到的那份代码的指纹，和现在的不一样时 409 code_stale（details 带现在的代码与指纹）。
+ */
+export async function writePageCode(ctx: Context, pageId: string, body: CodeBody, o: { bumpFrom?: number; unchangedFails?: boolean; restoring?: boolean; baseHash?: string; via?: "user" | "ai" | "undo" } = {}): Promise<{ before: PageCode; code: PageCode; changed: boolean; rev: number }> {
+  const next = (cur: PageCode): PageCode => {
+    if (o.baseHash !== undefined && pageCodeHash(cur) !== o.baseHash) fail(409, "这一页的代码在别处改过了，已经换成最新的，请再操作一次", undefined, { code: "code_stale", details: { code: cur, hash: pageCodeHash(cur) } });
+    return nextPageCode(cur, body, o.restoring);
+  };
   const { casSettings, settingsOf } = await import("./seo.ts");
   const row = await repo(LandingPages).findOne({ where: { id: pageId, workspaceId: ctx.workspaceId }, select: { id: true, settings: true, draftRev: true } });
   if (!row) fail(404, "找不到资产，或资产不属于当前工作空间");
@@ -357,7 +385,12 @@ export async function writePageCode(ctx: Context, pageId: string, body: CodeBody
     return { before: cur, code: cur, changed: false, rev: row!.draftRev };
   }
   const w = await casSettings(ctx, pageId, (s) => ({ ...s, code: next(s.code) }), o.bumpFrom !== undefined ? { bumpFrom: o.bumpFrom } : {});
-  return { before: w.before.code, code: w.settings.code, changed: !sameCode(w.before.code, w.settings.code), rev: w.rev };
+  const changed = !sameCode(w.before.code, w.settings.code);
+  if (changed) {
+    const c = w.settings.code;
+    await audit(ctx, "landing_page.code", pageId, { via: o.via ?? "user", count: c.snippets.length, gtm: c.snippets.filter((x) => x.type === "gtm").map((x) => x.containerId), custom: c.snippets.filter((x) => x.type === "custom").length, disabledInherited: c.disabledInherited.length });
+  }
+  return { before: w.before.code, code: w.settings.code, changed, rev: w.rev };
 }
 
 /** AI 改代码的结果说明（module_edit 的 summary，按用户的界面语言） */
@@ -441,7 +474,7 @@ export async function retryRedeploy(ctx: Context, folderId: string, mode: "retry
   const { row } = await loadFolder(ctx, folderId, "edit");
   if (mode === "retry") {
     await applyToSubtree(ctx, row.id, ui);
-    return redeployState(ctx.workspaceId, row.id);
+    return redeployState(ctx.workspaceId, row.id, ctx);
   }
   const { getJob, ensureJob, schedulerNow } = await import("../engine/scheduler.ts");
   const job = await getJob(ctx.workspaceId, REDEPLOY_JOB, row.id);
@@ -462,7 +495,8 @@ export async function onSubtreeMoved(ctx: Context, assetId: string): Promise<voi
 
 // ── 后台重新部署任务 ───────────────────────────────────────────────────
 
-type Payload = { scopeId: string; by: string; ui: Locale; cursor: string | null; state: RedeployState };
+/** batchDone：这一批（一次「保存」或「继续」）已处理几页（按时间预算分几趟跑时累计，到 batchSize 就截断） */
+type Payload = { scopeId: string; by: string; ui: Locale; cursor: string | null; batchDone?: number; state: RedeployState };
 const parsePayload = (raw: string): Payload | null => {
   try {
     const p = JSON.parse(raw) as Payload;
@@ -473,11 +507,16 @@ const parsePayload = (raw: string): Payload | null => {
 };
 
 /** 这个子树最近一次的线上更新结果（没有过 / 过期了 null）；running 但任务行已经被认领很久没心跳的，调度器会接手，照常显示进行中 */
-export async function redeployState(workspaceId: string, rootId: string): Promise<RedeployState | null> {
+export async function redeployState(workspaceId: string, rootId: string, viewer?: Context): Promise<RedeployState | null> {
   const { getJob } = await import("../engine/scheduler.ts");
   const job = await getJob(workspaceId, REDEPLOY_JOB, rootId);
   const p = job ? parsePayload(job.payload) : null;
-  return p ? p.state : null;
+  if (!p) return null;
+  if (!viewer || !p.state.failed.length) return p.state;
+  // 失败的页面：看不到的不给名字（界面只报个数）
+  const rows = await repo(Assets).find({ where: { workspaceId, id: In(p.state.failed.map((f) => f.id)) } });
+  const perms = await permissionsOf(asUser(viewer), rows);
+  return { ...p.state, failed: p.state.failed.map((f) => ((perms.get(f.id) ?? "none") !== "none" ? f : { id: f.id, name: "" })) };
 }
 
 function errorText(ui: Locale, e: unknown): string {
@@ -497,7 +536,8 @@ export async function registerCodeRedeployJob(): Promise<void> {
       // 做完的结果：留到期限再删
       if (p.state.status !== "queued" && p.state.status !== "running") {
         const until = (p.state.finishedAt ?? o.now) + RESULT_TTL_MS;
-        return until <= o.now ? { nextRunAt: null } : { nextRunAt: until };
+        // expectPayload：期间又有人要求做一次（ensureJob 换了 payload）时不推迟，马上再跑
+        return until <= o.now ? { nextRunAt: null } : { nextRunAt: until, expectPayload: job.payload };
       }
       let text = job.payload;
       /** 条件写进度：任务行的 payload 还是上次写的那份才写（期间又有人改了代码 → 被新的请求顶掉，返回 false，这一趟马上收手） */
@@ -515,12 +555,16 @@ export async function registerCodeRedeployJob(): Promise<void> {
         p.state.status = "running";
         // 继续时总数按「已处理 + 还剩的」重算（期间可能有页面下线 / 新发布）
         p.state.total = p.state.processed + rest.length;
+        p.batchDone = 0;
         if (!(await save())) return { nextRunAt: o.now };
       }
-      const batch = rest.slice(0, batchSize);
+      // 这一批（每次最多 batchSize 页）还能处理几页：跑到时间预算就先收手、马上接着跑（不让整批撞上任务超时被算作失败重跑）
+      const batch = rest.slice(0, Math.max(0, batchSize - (p.batchDone ?? 0)));
+      const started = Date.now();
       const { redeployLive } = await import("./publish.ts");
       for (const page of batch) {
         if (o.signal.aborted) throw o.signal.reason ?? new Error("aborted");
+        if (Date.now() - started > timeBudgetMs) return { nextRunAt: o.now, expectPayload: text };
         try {
           await redeployLive(ctx, page.id);
           p.state.ok++;
@@ -530,6 +574,7 @@ export async function registerCodeRedeployJob(): Promise<void> {
           p.state.error = errorText(p.ui, e);
         }
         p.state.processed++;
+        p.batchDone = (p.batchDone ?? 0) + 1;
         p.cursor = page.id;
         if (!(await save())) return { nextRunAt: o.now };
       }
@@ -538,7 +583,8 @@ export async function registerCodeRedeployJob(): Promise<void> {
       if (p.state.status !== "truncated") p.cursor = null;
       p.state.finishedAt = now();
       if (!(await save())) return { nextRunAt: o.now };
-      return { nextRunAt: o.now + RESULT_TTL_MS };
+      // 只在任务行还是这份结果时才推迟到保留期满（期间又有新请求：调度器放回空闲、马上再跑）
+      return { nextRunAt: o.now + RESULT_TTL_MS, expectPayload: text };
     },
   });
 }

@@ -25,7 +25,7 @@ import type { PreviewView } from "../../shared/cards/types.ts";
 import { CallRefused } from "../engine/approval.ts";
 import { emit } from "../runtime.ts";
 import { ApiError, authorize, fail, requireEdit, type Context } from "../store";
-import { translate } from "../../shared/i18n/index.ts";
+import { msg, translate } from "../../shared/i18n/index.ts";
 import { isKumiConfig } from "../../shared/assistant.ts";
 import { OFFICIAL_MODULES, moduleById, moduleOf, type ModuleId } from "../../shared/modules/registry.ts";
 import { getAsset, rowOf } from "../assets/repo.ts";
@@ -181,9 +181,35 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
     const lp = await repo(LandingPages).findOne({ where: { id: row.id, workspaceId: tc.ctx.workspaceId }, select: { id: true, publishedVersion: true, publishedUrl: true } });
     return lp?.publishedVersion ? { id: row.id, name: row.name, url: lp.publishedUrl, change: cc } : null;
   };
+  // 撤回 AI 对已发布落地页代码标签的改动（module_undo，最近一笔是代码快照）：同样改线上代码，同样走确认卡
+  const liveCodeUndo = async (raw: unknown): Promise<{ id: string; name: string; url: string | null; label: string } | null> => {
+    const p = (raw ?? {}) as { id?: unknown };
+    if (typeof p.id !== "string") return null;
+    const row = await rowOf(tc.ctx, p.id);
+    if (!row || row.kind !== "landing_page") return null;
+    const last = await lastAiRevision(row.id, tc.sessionId);
+    if (!last || isUndoRevision(last)) return null;
+    const { CODE_SNAPSHOT } = await import("../landing-pages/code.ts");
+    if (!(await revisionSnapshot(last).catch(() => "")).startsWith(CODE_SNAPSHOT)) return null;
+    const { repo } = await import("../db/data-source.ts");
+    const { LandingPages } = await import("../db/entities.ts");
+    const lp = await repo(LandingPages).findOne({ where: { id: row.id, workspaceId: tc.ctx.workspaceId }, select: { id: true, publishedVersion: true, publishedUrl: true } });
+    return lp?.publishedVersion ? { id: row.id, name: row.name, url: lp.publishedUrl, label: last.label } : null;
+  };
+  tc.approvalPolicy.set("module_undo", async (args) => !!(await liveCodeUndo(args).catch(() => null)));
   tc.approvalPolicy.set("module_edit", async (args) => !!(await liveCodeEdit(args).catch(() => null)));
   // i18n-ignore：给模型看的说明（确认卡上的原因）
   tc.forced.set("module_edit", async (args) => ((await liveCodeEdit(args).catch(() => null)) ? "改已发布落地页的代码标签会立即在线上生效，要用户先确认" : null));
+  // i18n-ignore：给模型看的说明（确认卡上的原因）
+  tc.forced.set("module_undo", async (args) => ((await liveCodeUndo(args).catch(() => null)) ? "撤回已发布落地页的代码标签改动会立即在线上生效，要用户先确认" : null));
+  (tc.previews ??= new Map()).set("module_undo", async (raw: unknown): Promise<PreviewView | undefined> => {
+    const live = await liveCodeUndo(raw);
+    if (!live) return undefined;
+    const ui = await (await import("../forms/service.ts")).userLocale(tc.ctx.userId);
+    const summary = [translate(ui, msg("撤回：{label}"), { label: live.label }), translate(ui, msg("确认后线上页面立即更新，不用重新发布"))];
+    const data = { assetId: live.id, module: "landing_page", name: live.name, action: "code", ...(live.url ? { url: live.url } : {}), summary, blocking: [] };
+    return { component: "module_publish", data, impact: [], editable: [], schema: {}, fields: {}, warnings: [] };
+  });
   (tc.previews ??= new Map()).set("module_edit", async (raw: unknown): Promise<PreviewView | undefined> => {
     const live = await liveCodeEdit(raw);
     if (!live) return undefined;

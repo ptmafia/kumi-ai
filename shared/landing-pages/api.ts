@@ -23,7 +23,7 @@
  *   POST   /api/landing-pages/:id/copy-to-assets     → { id }（成品复制成页面资产）
  *   GET    /api/landing-pages/:id/stats?from&to|days → LandingPageStats（YYYY-MM-DD，含首尾；days = 按工作空间时区的最近 N 天，含今天）
  *   GET    /api/landing-pages/:id/code               → PageCodeView（继承来的代码标签 + 页面自己的，shared/landing-pages/code.ts）
- *   PUT    /api/landing-pages/:id/code               { snippets?, disabledInherited? } → PageCodeView & { apply }（整份覆盖；即时对线上生效，apply 是线上更新的结果）
+ *   PUT    /api/landing-pages/:id/code               { snippets?, disabledInherited?, baseHash? } → PageCodeView & { rev, apply }（整份覆盖；baseHash 与现在的不同 409 code_stale；即时对线上生效，apply 是线上更新的结果）
  *   GET    /api/landing-pages/folder-code/:folderId  → FolderCodeView（文件夹的代码标签、受影响的已发布页面、最近一次线上更新）
  *   PUT    /api/landing-pages/folder-code/:folderId  { snippets, baseSha, confirmed? } → FolderCodeView & { changed }（整份覆盖；别处改过 409 folder_code_stale；
  *                                                    影响别人已发布的页面又没确认 409 folder_code_confirm，details.affected）
@@ -92,6 +92,8 @@ export interface PageCodeView {
   inherited: InheritedSnippet[];
   snippets: CodeSnippet[];
   disabledInherited: string[];
+  /** 页面代码的指纹：保存时作 baseHash（别处改过 409 code_stale） */
+  hash: string;
   canEdit: boolean;
   published: boolean;
   host: LandingPageHost | null;

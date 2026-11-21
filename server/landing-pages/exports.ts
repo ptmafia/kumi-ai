@@ -48,9 +48,9 @@ const notCompiled = (): never => fail(409, "这一版没能生成成品，请在
 export async function zipOf(ctx: Context, id: string, version: number | null): Promise<{ name: string; bytes: Uint8Array }> {
   const d = await documentOf(ctx, id, version, true);
   if (!d.document) notCompiled();
-  // 自托管的 ZIP 带上合并后的代码标签（文件夹继承 + 页面自己的，按现在的设置）；复制成页面资产不带（资产预览在沙箱里，不执行第三方代码）
+  // 自托管的 ZIP 带上合并后的代码标签（文件夹继承 + 页面自己的，按现在的设置；看不到的上级文件夹里的只给对这页有编辑权的人）；复制成页面资产不带（资产预览在沙箱里，不执行第三方代码）
   const row = await repo(LandingPages).findOne({ where: { id: d.pageId, workspaceId: ctx.workspaceId }, select: { id: true, settings: true } });
-  const code = row ? (await (await import("./code.ts")).effectiveCodeFor(ctx.workspaceId, row)).parts : null;
+  const code = row ? (await (await import("./code.ts")).effectiveCodeFor(ctx.workspaceId, row, { viewer: ctx })).parts : null;
   const page = await compilePage(d.source, d.pageId, { document: d.document, issues: d.issues, seo: d.seo, fonts: d.fonts, code });
   const entries: Record<string, Uint8Array> = {};
   for (const [path, bytes] of Object.entries(page.files)) entries[path.replace(/^\//, "")] = bytes;

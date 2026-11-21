@@ -639,10 +639,7 @@ export async function patchAsset(ctx: Context, id: string, p: { name?: string; d
     await repo(Assets).update({ id, workspaceId: ctx.workspaceId }, fields);
   });
   // 继承链变了：挪动的子树里已发布的落地页按新位置的代码标签更新线上（server/landing-pages/code.ts；失败只记日志，不挡移动）
-  if (move)
-    await import("../landing-pages/code.ts")
-      .then((C) => C.onSubtreeMoved(ctx, id))
-      .catch((e) => console.warn("[assets] 移动后更新落地页代码失败", e instanceof Error ? e.message : String(e)));
+  if (move) await afterMoved(ctx, [id]);
   return getAsset(ctx, id);
 }
 
@@ -772,6 +769,7 @@ export async function trashAsset(ctx: Context, id: string): Promise<void> {
   assertAppAuthor(ctx, a);
   assertNotPlatformManaged(ctx, a, { removing: true });
   // 目录结构锁内算「目录里有什么、谁能删」：期间不会有内容被移进 / 移出这个目录
+  let movedOut: string[] = [];
   await transaction(async () => {
     await lockTree(ctx.workspaceId);
     const inside = a.kind === "folder" ? await descendantRows(ctx, a.id) : [];
@@ -792,8 +790,24 @@ export async function trashAsset(ctx: Context, id: string): Promise<void> {
     const doomedIds = new Set(doomed.map((d) => d.id));
     const orphaned = keep.filter((r) => r.parentId && doomedIds.has(r.parentId)).map((r) => r.id);
     for (const oid of orphaned) await moveSubtree(ctx.workspaceId, oid, null);
+    movedOut = orphaned;
     await repo(Assets).update({ id: In([...doomedIds]), workspaceId: ctx.workspaceId, deletedAt: IsNull() }, { deletedAt: t, updatedAt: t });
   });
+  await afterMoved(ctx, movedOut);
+}
+
+/**
+ * 挪动之后（事务外）：继承链变了，挪动的子树里已发布的落地页按新位置的代码标签更新线上（server/landing-pages/code.ts）。
+ * 移动、删目录时留下来移回根目录的、恢复时上级不在了放回根目录的、彻底删除时留下的，都走这里；失败只记日志，不挡原操作。
+ */
+async function afterMoved(ctx: Context, ids: string[]): Promise<void> {
+  if (!ids.length) return;
+  try {
+    const C = await import("../landing-pages/code.ts");
+    for (const id of ids) await C.onSubtreeMoved(ctx, id);
+  } catch (e) {
+    console.warn("[assets] 移动后更新落地页代码失败", e instanceof Error ? e.message : String(e));
+  }
 }
 
 const restoreHooks = new Map<AssetKind, ((ctx: Context, a: AssetMeta) => Promise<void>)[]>();
@@ -806,6 +820,7 @@ export function onRestore(kind: AssetKind, hook: (ctx: Context, a: AssetMeta) =>
 export async function restoreAsset(ctx: Context, id: string): Promise<LoadedAsset> {
   const a = await getAsset(ctx, id, { need: "manage", includeDeleted: true, withData: false });
   if (!a.deletedAt) return a;
+  let rooted = false;
   await transaction(async () => {
     await lockTree(ctx.workspaceId);
     for (const hook of restoreHooks.get(a.kind) ?? []) await hook(ctx, a);
@@ -813,8 +828,12 @@ export async function restoreAsset(ctx: Context, id: string): Promise<LoadedAsse
     // 上级目录已经不在了（被删或在回收站）：放回根目录
     const parent = a.parentId ? await rowOf(ctx, a.parentId) : null;
     await repo(Assets).update({ id: In([a.id, ...together]), workspaceId: ctx.workspaceId }, { deletedAt: null, updatedAt: now() });
-    if (a.parentId && !parent) await moveSubtree(ctx.workspaceId, a.id, null);
+    if (a.parentId && !parent) {
+      await moveSubtree(ctx.workspaceId, a.id, null);
+      rooted = true;
+    }
   });
+  if (rooted) await afterMoved(ctx, [a.id]);
   return reload(ctx, id);
 }
 
@@ -861,10 +880,13 @@ export async function purgeAsset(ctx: Context, id: string): Promise<void> {
     return false;
   };
   const inside: AssetRow[] = [];
+  const rooted: string[] = [];
   for (const r of all) {
     if (underSeparate(r)) continue;
-    if (separate.has(r.id)) await transaction(() => moveSubtree(ctx.workspaceId, r.id, null));
-    else inside.push(r);
+    if (separate.has(r.id)) {
+      await transaction(() => moveSubtree(ctx.workspaceId, r.id, null));
+      rooted.push(r.id);
+    } else inside.push(r);
   }
   const perms = ctx.system ? null : await permissionsOf(ctx, inside);
   if (!ctx.system) assertNoStuck(ctx, inside, perms);
@@ -875,11 +897,13 @@ export async function purgeAsset(ctx: Context, id: string): Promise<void> {
         await moveSubtree(ctx.workspaceId, r.id, null);
         if (!spared) await repo(Assets).update({ id: r.id, workspaceId: ctx.workspaceId }, { deletedAt: null });
       });
+      rooted.push(r.id);
       continue;
     }
     await purgeOne(ctx, await getAsset({ ...ctx, system: true }, r.id, { includeDeleted: true }));
   }
   await purgeOne(ctx, a);
+  await afterMoved(ctx, rooted);
 }
 
 async function purgeOne(ctx: Context, a: LoadedAsset) {

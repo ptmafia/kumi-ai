@@ -42,4 +42,7 @@ test("提示文案：每种结局都写满真话；纯重推不说「已保存�
   for (const s of [state({ status: "done", ok: 1 }), state({ status: "failed" }), state({ status: "partial", ok: 1, failed: [{ id: "x", name: "y" }] }), null]) assert.doesNotMatch(M.applyLine(null, s), /已保存/);
   assert.equal(M.failedNames(state({ failed: [1, 2, 3, 4, 5, 6, 7].map((i) => ({ id: String(i), name: `页 ${i}` })) })), "失败的页面：页 1、页 2、页 3、页 4、页 5 等 7 个");
   assert.equal(M.failedNames(state({ failed: [] })), "");
+  // 看不到的页面服务端不给名字：只算进个数
+  assert.equal(M.failedNames(state({ failed: [{ id: "a", name: "页 A" }, { id: "b", name: "" }] })), "失败的页面：页 A 等 2 个");
+  assert.equal(M.failedNames(state({ failed: [{ id: "b", name: "" }] })), "失败的 1 个页面你没有查看权限");
 });

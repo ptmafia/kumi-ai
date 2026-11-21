@@ -199,7 +199,7 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
       if (row.draftRev !== baseRev) staleRev(row.draftRev);
       const C = await import("./code.ts");
       const ui = await userLocale(ctx.userId);
-      const w = await C.writePageCode(ctx, row.id, cc, { bumpFrom: baseRev, unchangedFails: true });
+      const w = await C.writePageCode(ctx, row.id, cc, { bumpFrom: baseRev, unchangedFails: true, via: "ai" });
       const apply = await C.applyToPage(ctx, row.id, ui);
       return { rev: w.rev, summary: C.codeChangeSummary(ui, w.before, w.code, apply), event: { settingsOnly: true, code: true } };
     }
@@ -277,7 +277,7 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
     const C = await import("./code.ts");
     const prevCode = C.parseCodeSnapshot(snapshot);
     if (prevCode) {
-      const w = await C.writePageCode(ctx, row.id, { snippets: prevCode.snippets, disabledInherited: prevCode.disabledInherited }, { bumpFrom: baseRev, restoring: true });
+      const w = await C.writePageCode(ctx, row.id, { snippets: prevCode.snippets, disabledInherited: prevCode.disabledInherited }, { bumpFrom: baseRev, restoring: true, via: "undo" });
       if (w.changed) await C.applyToPage(ctx, row.id, await userLocale(ctx.userId));
       return { rev: w.rev, event: { settingsOnly: true, code: true } };
     }

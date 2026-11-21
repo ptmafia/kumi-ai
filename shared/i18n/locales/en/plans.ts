@@ -160,7 +160,7 @@ const dict: Record<string, string> = {
   "（企划的设计规范或细节调整过，按企划核对一遍这一页。）": "(The plan's design guidelines or details changed — check this page against the plan.)",
   "企划同时被别处改了，请重试": "The plan was changed elsewhere at the same time — please try again",
   "线框还有没采用的提案：先在企划里对照采用（或丢弃），再做成页面": "The wireframe has an unadopted proposal: review and adopt (or discard) it in the plan first, then make the page",
-  "还没有可用的模型：先在设置里接一个模型，AI 才能把这页做成正式设计": "No model is available yet: connect a model in Settings so AI can turn this page into a finished design",
-  "积分不够，AI 这一轮没有开始": "Not enough credits, so this AI run didn't start",
+  "还没有可用的模型：先在设置里接一个模型，AI 才能把这页做成正式设计。": "No model is available yet: connect a model in Settings so AI can turn this page into a finished design.",
+  "积分不够，AI 这一轮没有开始。": "Not enough credits, so this AI run didn't start.",
 };
 export default dict;

@@ -289,15 +289,15 @@ export async function aiReadiness(ctx: Context, ui: Locale): Promise<AiBlock | n
   try {
     const row = await resource(sys, await kumiAgentId(sys), "agent");
     const choice = await kumiModelFor(ctx.workspaceId, row.data as { providerId: string; model: string });
-    if (!choice.providerId || choice.providerId === "demo") return { code: "no_model", message: translate(ui, msg("还没有可用的模型：先在设置里接一个模型，AI 才能把这页做成正式设计")) };
+    if (!choice.providerId || choice.providerId === "demo") return { code: "no_model", message: translate(ui, msg("还没有可用的模型：先在设置里接一个模型，AI 才能把这页做成正式设计。")) };
     const provider = await resource(sys, choice.providerId, "provider");
     const { canStartWithProvider } = await import("../billing/credits.ts");
     await canStartWithProvider(ctx, provider, choice.model);
     return null;
   } catch (e) {
     const err = e as { status?: number; source?: string; params?: Record<string, unknown> };
-    if (err.status === 402 || err.status === 403) return { code: "no_credits", message: err.source ? translate(ui, err.source, err.params as never) : translate(ui, msg("积分不够，AI 这一轮没有开始")) };
-    return { code: "no_model", message: translate(ui, msg("还没有可用的模型：先在设置里接一个模型，AI 才能把这页做成正式设计")) };
+    if (err.status === 402 || err.status === 403) return { code: "no_credits", message: err.source ? translate(ui, err.source, err.params as never) : translate(ui, msg("积分不够，AI 这一轮没有开始。")) };
+    return { code: "no_model", message: translate(ui, msg("还没有可用的模型：先在设置里接一个模型，AI 才能把这页做成正式设计。")) };
   }
 }
 

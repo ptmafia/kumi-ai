@@ -146,7 +146,7 @@ export function LandingPageEditorPage({ id, tab = "edit", data, refresh }: { id:
 
   const askAi = ed.askAi;
   // 从企划做成的页面：开场指令预填进 AI 输入框（窄屏同时打开抽屉）、「刚做成 / 刚更新」的提示
-  usePlanArrival(id, ed, (text) => (askAi(text, false), setAiOpen(true)));
+  usePlanArrival(id, ed, (text, send) => (askAi(text, send), setAiOpen(true)), ed.canEdit && tab !== "preview");
   const host: HostActions = useMemo(
     () => ({
       aiCopy: (info: ElementInfo) => {

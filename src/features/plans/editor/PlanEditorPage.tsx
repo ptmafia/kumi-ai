@@ -570,7 +570,7 @@ export function PlanEditorPage({ id, step, data, refresh }: { id: string; step?:
                 {t("共享…")}
               </DropdownMenuItem>
               {editable && nextAct && (
-                <DropdownMenuItem disabled={!record.leave.outline || !!handoff.busy} onSelect={handoff.open} data-plan-handoff-menu>
+                <DropdownMenuItem disabled={!record.leave.outline || !!handoff.busy || aiRunning} onSelect={handoff.open} data-plan-handoff-menu>
                   <LayoutPanelTop />
                   {t("做成页面…")}
                 </DropdownMenuItem>
@@ -691,6 +691,7 @@ export function PlanEditorPage({ id, step, data, refresh }: { id: string; step?:
           if (act !== "wireframe") go({ name: "planEdit", id, step: "wireframe" });
           askAi(t("把线框里还没画的块补画完"), false);
         }}
+        onReview={() => act !== "wireframe" && go({ name: "planEdit", id, step: "wireframe" })}
       />
       {refine && (
         <RefineDialog

@@ -58,15 +58,19 @@ const following = new Set<string>();
 /**
  * 企划「做成页面」刚建出 / 更新了这页（企划外壳的按钮、AI 面板或会话里的 module_handoff）：编辑器打开时据此提示一句「已按企划做成」（只认一次、一分钟内有效）。
  */
-export type HandoffArrival = { kind: "created" } | { kind: "updated"; revision: number | null } | { kind: "same" };
+export type HandoffArrival = { kind: "created" } | { kind: "updated"; revision: number | null } | { kind: "same" } | { kind: "kickoff" };
 const handoffArrivals = new Map<string, { a: HandoffArrival; at: number }>();
 export function markHandoffArrival(pageId: string, a: HandoffArrival): void {
   handoffArrivals.set(pageId, { a, at: Date.now() });
 }
-export function takeHandoffArrival(pageId: string, now = Date.now()): HandoffArrival | null {
+/** 看一眼（不删）：编辑器挂载期间可能重新挂一次（工作空间数据刷新换 key），第二次也要认得出；用完再 clearHandoffArrival */
+export function peekHandoffArrival(pageId: string, now = Date.now()): HandoffArrival | null {
   const x = handoffArrivals.get(pageId);
-  handoffArrivals.delete(pageId);
+  if (x && now - x.at >= 60_000) handoffArrivals.delete(pageId);
   return x && now - x.at < 60_000 ? x.a : null;
+}
+export function clearHandoffArrival(pageId: string): void {
+  handoffArrivals.delete(pageId);
 }
 
 /** 这个搭建会话写进第一块时跳进编辑器 */

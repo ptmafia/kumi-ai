@@ -131,7 +131,7 @@ export function AiPanel({ assetId, assetName, module, data, refresh, onBeforeSen
       ) : state.sessionId ? (
         <PanelConversation key={state.sessionId} sessionId={state.sessionId} data={data} refresh={refresh} onBeforeSend={onBeforeSend} onRunStateChange={onRunStateChange} onDetached={onDetached} module={module} request={request} onAttention={onAttention} />
       ) : (
-        <PanelStart module={module} onBeforeSend={onBeforeSend} onSendFailed={onSendFailed} request={request} start={() => ensure(t("改「{name}」", { name: assetName }))} />
+        <PanelStart module={module} onBeforeSend={onBeforeSend} onSendFailed={onSendFailed} request={request} start={() => ensure(module === "landing_page" ? t("改落地页「{name}」", { name: assetName }) : t("改「{name}」", { name: assetName }))} />
       )}
     </aside>
   );

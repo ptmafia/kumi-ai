@@ -251,7 +251,7 @@ export type ModuleEditedEvent = {
   draft?: unknown;
   candidate?: { act: string; hash: string };
   /** 企划「做成页面」建出 / 更新了这份落地页（module_handoff）：会话所在的界面跳进它的编辑器，和其它建页入口一致 */
-  handoff?: { planAssetId: string; created: boolean; changed?: boolean; revision?: number | null };
+  handoff?: { planAssetId: string; kind?: "created" | "updated" | "same" | "kickoff"; created: boolean; changed?: boolean; revision?: number | null };
 };
 
 /**

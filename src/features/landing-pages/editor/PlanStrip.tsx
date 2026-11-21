@@ -5,11 +5,13 @@ import { post } from "@/api";
 import { go } from "@/app/useRoute";
 import { Button } from "@/components/ui/button";
 import { t } from "@/lib/i18n";
-import { takeHandoffArrival } from "@/features/modules/moduleEvents";
+import { clearHandoffArrival, peekHandoffArrival, type HandoffArrival } from "@/features/modules/moduleEvents";
 import { undoLandingRevisions } from "../api";
 import type { LpEditor } from "./useLpEditor";
 
 const enc = encodeURIComponent;
+/** 读到开场指令时编辑器正好卸载了（重新挂载）：先放这里，下一次挂载接着用（服务端已经清掉，不能再读一次） */
+const stashed = new Map<string, { text: string; send: boolean }>();
 
 /**
  * 编辑器 AI 面板顶上的「来自企划」一行（设计 2026-11-19 §5.4-3、§5.4-6；概念 §5 第 21–23 条）：
@@ -19,32 +21,64 @@ const enc = encodeURIComponent;
  * 不是从企划来的页面这一行不出现（AI 面板原样）。AI 面板停靠在右边时这一行在面板顶上；面板收在抽屉里（窄）或没有 AI 面板（只读）时在顶栏下面。
  * 开场指令与「刚做成」的提示在 usePlanArrival（编辑器页挂一次，不随这一行换位置重复执行）。
  */
-export function usePlanArrival(pageId: string, ed: LpEditor, onKickoff: (text: string) => void): void {
+export function usePlanArrival(pageId: string, ed: LpEditor, onKickoff: (text: string, send: boolean) => void, ready: boolean): void {
   const plan = ed.record?.plan ?? null;
+  // 刚从企划做成 / 更新过来（本标签页）：只认一次，先记下——开场指令是否直接发出要看它
+  const arrival = useRef<HandoffArrival | null | undefined>(undefined);
+  if (arrival.current === undefined) arrival.current = peekHandoffArrival(pageId);
   const taken = useRef(false);
   const kick = useRef(onKickoff);
   kick.current = onKickoff;
-  const pending = !!plan?.kickoffPending && ed.canEdit;
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => void (mounted.current = false);
+  }, []);
+  // 画布接上之后再取（打开编辑器那一下可能重新挂载一次；取到时已卸载就先存着）
+  const pending = !!plan?.kickoffPending && ed.canEdit && ready && !!ed.handle;
+  useEffect(() => {
+    const s = stashed.get(pageId);
+    if (!s || !ready || !ed.handle) return;
+    stashed.delete(pageId);
+    kick.current(s.text, s.send);
+  }, [pageId, ready, ed.handle]);
   useEffect(() => {
     if (!pending || taken.current) return;
     taken.current = true;
-    void post<{ text: string | null }>(`/landing-pages/${enc(pageId)}/plan-kickoff`)
-      .then((r) => r.text && kick.current(r.text))
+    void post<{ text: string | null; send: boolean; blocked: { code: "no_model" | "no_credits"; message: string } | null }>(`/landing-pages/${enc(pageId)}/plan-kickoff`)
+      .then((r) => {
+        if (!r.text) return;
+        // 新建的页、本标签页刚做成过来：直接发出，跑首轮正式设计（用户 11-21 确认）；之后才打开、或更新已做的那页：只预填
+        const send = r.send && arrival.current?.kind === "created" && !r.blocked;
+        if (mounted.current) kick.current(r.text, send);
+        else stashed.set(pageId, { text: r.text, send });
+        if (r.blocked)
+          toast.warning(r.blocked.code === "no_model" ? t("AI 现在用不了，正式设计没有开始") : t("积分不够，正式设计没有开始"), {
+            description: t("{reason} 开场指令留在 AI 输入框里，配好后按发送就行。", { reason: r.blocked.message }),
+            duration: Infinity,
+            action: { label: r.blocked.code === "no_model" ? t("去配模型") : t("看积分"), onClick: () => go({ name: "settings", tab: r.blocked!.code === "no_model" ? "models" : "billing" }) },
+          });
+      })
       .catch(() => {
         // 没取到（网络）：下次打开再取，指令还在服务端
         taken.current = false;
       });
   }, [pending, pageId]);
+  const toasted = useRef(false);
   useEffect(() => {
-    if (!plan || plan.missing) return;
-    const a = takeHandoffArrival(pageId);
-    if (!a) return;
+    const a = arrival.current;
+    if (!plan || plan.missing || !a || toasted.current) return;
+    toasted.current = true;
+    clearHandoffArrival(pageId);
     if (a.kind === "created") toast.success(t("已按企划「{name}」做成页面", { name: plan.name }));
     else if (a.kind === "same") toast.info(t("这页已经和企划「{name}」一致，没有要更新的", { name: plan.name }));
+    else if (a.kind === "kickoff") toast.info(t("这页在做成之后改过，没有整页覆盖：已把企划的改动放进 AI 输入框，看过再发送"));
     else {
       const rev = a.revision;
       toast.success(t("已按企划「{name}」更新这页", { name: plan.name }), {
-        description: t("页面里原来的改动被替换了，可以撤回"),
+        description: t("页面里原来的内容被替换了，可以撤回"),
+        // 带撤回：留久一点
+        duration: 12_000,
         ...(rev
           ? {
               action: {

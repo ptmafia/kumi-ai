@@ -268,6 +268,7 @@ Kumi 只用 Stripe Checkout（收卡）与 Customer Portal（换卡、看 Stripe
 | `PTENGINE_TRACKING_JS_HOST` | 按后端与区域推 | 档案追踪代码的 JS 主机：测试环境 `devjs.ptengine.com`，正式按登录账号区域 `js.ptengine.com`（EN）/ `js.ptengine.jp`（JP），与 Ptengine 自己发布落地页的规则一致 |
 | `PTENGINE_LOGIN_PER_10MIN` | 10 | 在 Kumi 里登录 Ptengine：每人、每个邮箱 10 分钟内最多几次（失败也计，跨节点共享） |
 | `PTENGINE_PROXY_WORKSPACE_PER_MIN` / `PTENGINE_PROXY_PROFILE_PER_MIN` | 600 / 300 | 经 Kumi 调 Ptengine（代理、本体取数、Agent 的 `ptengine_query`）每分钟上限：每个工作空间合计 / 每个档案（跨节点共享） |
+| `PTENGINE_PROXY_WORKSPACE_INFLIGHT` | 20 | 每个工作空间同时在途的 Ptengine 请求数（跨节点共享，超了 429 `ptengine_busy`） |
 
 档案连接凭证（Ptengine JWT）用主密钥加密存在 `ptengine_profiles.secret`，多节点时各节点的 `KUMI_ENCRYPTION_KEY` 必须一致（登录票据也用它加解密）。续期是定时任务 `ptengine_renew`（worker 认领，剩余有效期过半就续），不依赖成员是否在用。
 

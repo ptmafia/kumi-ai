@@ -34,7 +34,7 @@ export function useFontAutoResolve({ handle, canEdit, busy, rev }: { handle: LpE
         const r = autoResolve(handle, { library: libraryLookup(libraryFamiliesOf(items)), catalog });
         if (!r.outcome) return;
         if (!r.outcome.ok) {
-          if (r.outcome.reason === "insecure") toast.warning(t("页面用到的字体库字体没能加载：这个环境的字体地址不是 https"));
+          if (r.outcome.reason === "insecure") toast.warning(t("这个环境不是从 https 地址打开的，编辑器写不进上传的字体。从 https 地址打开 Kumi 再试（本地开发：配 KUMI_DEV_HTTPS_PORT 与证书后从 https 入口打开，见部署文档「本地 https」）"));
           return;
         }
         if (!r.outcome.changed) return;

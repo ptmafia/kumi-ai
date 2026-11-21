@@ -171,6 +171,19 @@ server.on("error", (e) => {
   process.exit(1);
 });
 await new Promise<void>((resolve) => server.listen(port, host, resolve));
+// 本地开发的 https 入口（可选）：编辑器包只收 https 的字体地址，本地要试上传字体时配 KUMI_DEV_HTTPS_PORT + KUMI_DEV_TLS_CERT / KUMI_DEV_TLS_KEY
+// （mkcert 生成，见 docs/DEPLOY.md「本地 https」）。同一个处理函数，只多一个监听；生产由反向代理终结 TLS，不用它。
+const devHttpsPort = num("KUMI_DEV_HTTPS_PORT", 0);
+if (devHttpsPort && process.env.KUMI_DEV_TLS_CERT && process.env.KUMI_DEV_TLS_KEY) {
+  const { createServer: createHttps } = await import("node:https");
+  const { readFileSync } = await import("node:fs");
+  const tls = createHttps({ cert: readFileSync(process.env.KUMI_DEV_TLS_CERT), key: readFileSync(process.env.KUMI_DEV_TLS_KEY) });
+  tls.on("request", (req, res) => server.emit("request", req, res));
+  tls.on("upgrade", (req, socket, head) => server.emit("upgrade", req, socket, head));
+  tls.on("error", (e) => log.error("本地 https 入口出错", { err: e }));
+  await new Promise<void>((resolve) => tls.listen(devHttpsPort, host, resolve));
+  log.info("本地 https 入口已开", { url: `https://${host === "0.0.0.0" ? "localhost" : host}:${devHttpsPort}` });
+}
 
 // ---------- 初始化：数据库（带退避重试，数据库晚于本服务就绪时不至于崩溃重启）、启动收尾、心跳 ----------
 for (let attempt = 1; ; attempt++) {

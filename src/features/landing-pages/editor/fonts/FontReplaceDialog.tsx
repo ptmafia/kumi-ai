@@ -75,7 +75,7 @@ export function FontReplaceDialog({ open, onClose, handle, missing, onApplySourc
   const onPicked = (input: FontFamilyInput) => {
     const from = missing.find((m) => m.family === picking);
     const r = addFonts(handle, [input]);
-    if (!r.ok) return void toast.error(r.reason === "insecure" ? t("这个环境的字体地址不是 https，编辑器写不进上传的字体") : t("没能加上这个字体"));
+    if (!r.ok) return void toast.error(r.reason === "insecure" ? t("这个环境不是从 https 地址打开的，编辑器写不进上传的字体。从 https 地址打开 Kumi 再试（本地开发：配 KUMI_DEV_HTTPS_PORT 与证书后从 https 入口打开，见部署文档「本地 https」）") : t("没能加上这个字体"));
     const list = currentDeclared(handle) ?? [];
     setDeclared(list);
     if (from) setTarget(from, input.family, list);

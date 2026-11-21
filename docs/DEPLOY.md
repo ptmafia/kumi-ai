@@ -443,3 +443,16 @@ Kubernetes 示例见 [`deploy/k8s/kumi.yaml`](../deploy/k8s/kumi.yaml)（Statefu
 | `kumi_http_requests_total{method,status}` / `kumi_http_request_duration_seconds` | 请求量、错误率、耗时 |
 | `kumi_sse_streams_open` | 打开着的事件流 |
 | `process_resident_memory_bytes` / `nodejs_heap_used_bytes` / `nodejs_eventloop_lag_p99_1m_seconds` / `process_uptime_seconds` | 内存、堆、最近 1 分钟的事件循环延迟 P99（10 秒一段，取各段 P99 的最大值）、运行时长 |
+
+## 10. 本地 https（开发用）
+
+落地页编辑器的包只收 https 的字体地址：本地从 `http://127.0.0.1:3008` 打开时，编辑器里加不了上传的字体（面板会提示）。要在本地试上传字体，给同一个服务多开一个 https 监听（`server/index.ts`，同一个处理函数；生产由反向代理终结 TLS，不用它）：
+
+```bash
+brew install mkcert && mkcert -install          # 本机信任的根证书（Linux 见 mkcert 文档）
+mkdir -p .certs && mkcert -cert-file .certs/dev.pem -key-file .certs/dev-key.pem localhost 127.0.0.1
+KUMI_DEV_HTTPS_PORT=3443 KUMI_DEV_TLS_CERT=.certs/dev.pem KUMI_DEV_TLS_KEY=.certs/dev-key.pem npm run dev
+# 打开 https://localhost:3443
+```
+
+没配 `KUMI_PUBLIC_URL` 时，字体地址按当前请求的来源生成（从 https 入口进来就是 https）；编辑器拿到的草稿、Agent 读到的主题里，字体地址的主机部分一律换成当前访问地址（库里不改），所以在 http / https 两个入口之间切换、或者换了 `KUMI_PUBLIC_URL`，画布都按当前地址加载字体。

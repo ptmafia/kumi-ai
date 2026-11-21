@@ -113,10 +113,12 @@ export async function syncPageImages(ctx: Context, pageId: string, source: strin
 // i18n-ignore：结构 · 图片地址属性里的 https 外链（与语言无关）；没命中就是没有外链图片
 const EXTERNAL_IMG = /<(?:img|source|video)\b[^>]*?\s(?:src|srcset|poster)="(https:\/\/[^"]+)"/gi;
 
-/** Kumi 自己的检查：引用的图片找不到（阻止发布）、外链图片（提醒：发布后仍从原地址加载） */
+/** Kumi 自己的检查：引用的图片找不到（阻止发布）、外链图片（提醒：发布后仍从原地址加载）、字体文件找不到（提醒：线上按回退字体显示） */
 export function pageIssues(source: string, have: Set<string>): LandingPageIssue[] {
   const out: LandingPageIssue[] = [];
   for (const r of imageRefsIn(source)) if (!have.has(r.sha)) out.push({ rule: "MEDIA_MISSING", params: { file: `${r.sha}.${r.ext}` }, blocking: true, severity: "error" });
+  // 字体文件没登记成这份页面的引用（字体资产彻底删了、或拿不到读权限）：发布时不带它——提醒，不挡发布
+  for (const r of fontFileRefsIn(source)) if (!have.has(r.sha)) out.push({ rule: "FONT_FILE_MISSING", params: { file: `${r.sha}.${r.ext}` }, blocking: false, severity: "warning" });
   const seen = new Set<string>();
   for (const m of source.matchAll(EXTERNAL_IMG)) {
     const url = m[1]!.split(/\s+/)[0]!;
@@ -247,7 +249,7 @@ export async function compilePage(source: string, pageId: string, o: { base?: st
   const page = await repo(LandingPages).findOne({ where: { id: pageId }, select: { id: true, workspaceId: true } });
   const workspaceId = page?.workspaceId ?? "";
   const c = { document: o.document, issues: o.issues };
-  const issues = [...c.issues.filter((i) => i.rule !== "MEDIA_MISSING" && i.rule !== "IMAGE_EXTERNAL"), ...pageIssues(source, await mediaShasOf(workspaceId, pageId))];
+  const issues = [...c.issues.filter((i) => i.rule !== "MEDIA_MISSING" && i.rule !== "IMAGE_EXTERNAL" && i.rule !== "FONT_FILE_MISSING"), ...pageIssues(source, await mediaShasOf(workspaceId, pageId))];
   const blocking = blockingRules(issues);
   if (!c.document) return { html: "", files: {}, issues, blocking, document: "" };
   const icons: Record<string, Uint8Array> = {};

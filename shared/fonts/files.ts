@@ -28,7 +28,17 @@ export function fontFileRefsIn(text: string): FontRefFile[] {
   return [...seen.values()];
 }
 
-/** 字体资产的地址（base = KUMI_PUBLIC_URL） */
+/**
+ * 草稿下发出口（编辑器拿到的草稿、Agent 读到的主题 / 片段）：文本里字体资产地址的主机部分换成当前的访问地址（base），路径不动；库里存的不改。
+ * 换过 KUMI_PUBLIC_URL、或本地从 https 入口访问时，画布按当前地址加载字体（编辑器包只收 https 的字体地址）。
+ */
+export function rebaseFontUrls(text: string, base: string): string {
+  if (!text.includes("/api/files/")) return text;
+  const b = base.replace(/\/+$/, "");
+  return text.replace(new RegExp(REF_SRC, "g"), (_m, id: string, sha: string, ext: string) => `${b}/api/files/${id}/${sha}.${ext}`);
+}
+
+/** 字体资产的地址（base = 当前访问地址：publicBaseUrl(req)） */
 export const fontUrl = (base: string, assetId: string, sha: string, ext: string) => `${base.replace(/\/+$/, "")}/api/files/${encodeURIComponent(assetId)}/${sha}.${ext}`;
 
 /** 发布产物里一个字体文件：src = 源里的字体字节 sha，file = 发出的文件名（子集是 <sha>.woff2，回退整字体是原 sha 与扩展名） */

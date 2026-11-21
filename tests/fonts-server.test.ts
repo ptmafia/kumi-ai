@@ -240,4 +240,61 @@ test("agent reads and declares fonts through module_edit", async () => {
   assert.deepEqual((after.content as any).fonts.declared.map((d: any) => d.class), ["font-inter", "font-liberation-sans", "font-zen-kaku-gothic-new"]);
   // 都已声明 / 找不到：不记一笔改动，说清楚
   await assert.rejects(landingPageAdapter.applyChange(owner, r.id, e2.rev, { fonts: { add: [{ family: "Nope Nope Font" }] } }, "x"), (e: any) => e.code === "fonts_unchanged" && /Nope Nope Font/.test(e.message));
+  // 用 op 在主题里新写了一个没加载的字体：结果提示用 fonts.resolveMissing 补
+  const cur = await landingPageAdapter.read(owner, r.id, { part: "theme" });
+  const theme = (cur.content as any).theme as string;
+  const e3 = await landingPageAdapter.applyChange(owner, r.id, cur.rev, [{ op: "set", id: "theme", text: theme + "\n@theme { --font-deco: 'Klee One', serif; }" }], "加装饰字体");
+  assert.ok(e3.summary.some((s) => /Klee One/.test(s) && /resolveMissing/.test(s)), JSON.stringify(e3.summary));
+  const e4 = await landingPageAdapter.applyChange(owner, r.id, e3.rev, [{ op: "set", id: "theme", text: theme + "\n@theme { --font-deco: 'Klee One', serif; --color-x: #123456; }" }], "改颜色");
+  assert.ok(!e4.summary.some((s) => /resolveMissing/.test(s)), "已经缺着的不重复提示");
+});
+
+test("draft outlets rebase font urls to the current address; missing font files warn", async () => {
+  const fonts = (await app.request("/fonts")).body.items as any[];
+  const f = fonts[0];
+  const r = (await app.request("/landing-pages", "POST", { name: "换地址", designSpecId: "none" })).body;
+  const old = `https://old-kumi.example/api/files/${f.assetId}/${f.sha}.${f.kind}`;
+  const doc = core.parse(r.draft);
+  setFontFamiliesOn(doc, [{ source: "library", family: "Liberation Sans", faces: [{ assetId: f.assetId, weight: f.weight, style: f.style, format: f.kind, url: old }] }]);
+  assert.equal((await app.request(`/landing-pages/${r.id}/draft`, "PUT", { baseRev: r.draftRev, source: core.serialize(doc) })).status, 200);
+  // 库里还是旧地址
+  const row = await findRow("landing_pages", { id: r.id });
+  assert.ok((await (await import("../server/blobs/store.ts")).getBlobText(ws, row.draftSha)).includes("old-kumi.example"));
+  // 编辑器拿到的草稿：主机换成当前访问地址，路径不变
+  const got = (await app.request(`/landing-pages/${r.id}`)).body.draft as string;
+  const origin = (process.env.KUMI_PUBLIC_URL || app.base).replace(/\/+$/, "");
+  assert.ok(!got.includes("old-kumi.example"));
+  assert.ok(got.includes(`${origin}/api/files/${f.assetId}/${f.sha}.${f.kind}`), got.slice(0, 400));
+  // Agent 读主题、读结构摘要：同样换
+  const { publicBaseUrl } = await import("../server/oauth.ts");
+  const th = (await landingPageAdapter.read(owner, r.id, { part: "theme" })).content as any;
+  assert.ok(!th.theme.includes("old-kumi.example") && th.theme.includes(`${publicBaseUrl()}/api/files/`));
+  assert.ok(!JSON.stringify((await landingPageAdapter.read(owner, r.id)).content).includes("old-kumi.example"));
+  // 页面检查：没登记成引用的字体文件 → 提醒（不挡发布）
+  const bogus = `https://x.example/api/files/${f.assetId}/${"b".repeat(64)}.woff2`;
+  const d2 = core.parse(got);
+  setFontFamiliesOn(d2, [{ source: "library", family: "Ghost", faces: [{ assetId: f.assetId, weight: 400, style: "normal", format: "woff2", url: bogus }] }]);
+  const cur = (await app.request(`/landing-pages/${r.id}`)).body;
+  assert.equal((await app.request(`/landing-pages/${r.id}/draft`, "PUT", { baseRev: cur.draftRev, source: core.serialize(d2) })).status, 200);
+  const check = (await app.request(`/landing-pages/${r.id}/check`)).body;
+  const warn = check.issues.find((i: any) => i.rule === "FONT_FILE_MISSING");
+  assert.ok(warn && !warn.blocking, JSON.stringify(check.issues));
+  assert.ok(!check.blocking.some((b: any) => b.rule === "FONT_FILE_MISSING"));
+});
+
+test("font migration can run twice", async () => {
+  const { getDataSource } = await import("../server/db/data-source.ts");
+  const { FontAssets1758000081800 } = await import("../server/db/migrations/1758000081800-FontAssets.ts");
+  const q = getDataSource().createQueryRunner();
+  try {
+    const m = new FontAssets1758000081800();
+    // 列已在（启动时迁移过）：再跑两次都跳过、不报错
+    await m.up(q);
+    await m.up(q);
+  } finally {
+    await q.release();
+  }
+  // 已有数据不受影响
+  const fonts = (await app.request("/fonts")).body.items as any[];
+  assert.ok(fonts.length >= 1);
 });

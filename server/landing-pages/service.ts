@@ -32,6 +32,7 @@ import { blockingRules, checkOf, COMPILER_VERSION, compileFor, mediaShasOf, page
 import { designSpecLogoUrl, faviconIcons, normalizeSettings, settingsOf, snapshotFor, versionSnapshot, writeSeoChange } from "./seo.ts";
 import { firstHeading } from "./seo-ai.ts";
 import { snapshotKey, type SeoSnapshot } from "../../shared/landing-pages/seo.ts";
+import { rebaseFontUrls } from "../../shared/fonts/files.ts";
 
 export const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
 
@@ -87,7 +88,8 @@ export async function pageRecord(ctx: Context, p: LoadedPage, base: string): Pro
   const out: LandingPageRecord = {
     id: row.id,
     name: asset.name,
-    draft: row.draft,
+    // 字体资产地址按当前访问地址下发（库里不改；shared/fonts/files.ts rebaseFontUrls）
+    draft: rebaseFontUrls(row.draft, base),
     draftRev: row.draftRev,
     slug: row.slug,
     status: row.publishedVersion ? "published" : "draft",

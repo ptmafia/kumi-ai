@@ -37,7 +37,7 @@ export function detectArtifact(markdown: string): DetectedArtifact | null {
  */
 const POLICY =
   "default-src 'none'; script-src 'unsafe-inline'; " +
-  "style-src 'unsafe-inline'; img-src data:;";
+  "style-src 'unsafe-inline'; img-src data:; font-src data:;";
 
 /**
  * 文档以 doctype 开头时，策略放在 doctype 紧后面（进 <head>、仍在一切内容之前），不把 doctype 挤到后面变成 quirks 模式。

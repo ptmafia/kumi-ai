@@ -9,11 +9,11 @@ import { t } from "@/lib/i18n";
 
 /**
  * 预览里的图片：成品里是图片资产地址（/api/files/<图片>/<sha>.<ext>，登录可见），而预览跑在不透明源的沙箱里（AssetFrame）拿不到登录态，
- * 这里先用登录态取回来换成 data: 地址（每张最多 6MB，取不到的原样留着）。
+ * 这里先用登录态取回来换成 data: 地址（每张最多 6MB，取不到的原样留着）。上传的字体同理（字体资产也走 /api/files，每个最多 12MB；沙箱 CSP 放行 data: 字体）。
  */
 export async function inlineMedia(html: string): Promise<string> {
   // 成品里可能是绝对地址（带本站域名），也可能是相对地址：一起换掉
-  const re = /(?:https?:\/\/[^\s"'()<>]*?)?\/api\/files\/([A-Za-z0-9_-]{1,80}\/[a-f0-9]{64}\.(?:png|jpg|gif|webp|avif))/g; // i18n-ignore：结构——匹配图片资产地址；没命中就留原地址，预览里那张图显示不出来
+  const re = /(?:https?:\/\/[^\s"'()<>]*?)?\/api\/files\/([A-Za-z0-9_-]{1,80}\/[a-f0-9]{64}\.(?:png|jpg|gif|webp|avif|woff2|woff|ttf|otf))/g; // i18n-ignore：结构——匹配图片 / 字体资产地址；没命中就留原地址，预览里那张图 / 那款字体显示不出来
   const files = [...new Set([...html.matchAll(re)].map((m) => m[1]!))];
   const map = new Map<string, string>();
   await Promise.all(
@@ -22,7 +22,8 @@ export async function inlineMedia(html: string): Promise<string> {
         const r = await apiFetch(`/files/${f}`);
         if (!r.ok) return;
         const blob = await r.blob();
-        if (blob.size > 6 * 1024 * 1024) return;
+        // i18n-ignore：结构 · 字体文件扩展名（没命中按图片的上限）
+        if (blob.size > (/\.(?:woff2?|ttf|otf)$/.test(f) ? 12 : 6) * 1024 * 1024) return;
         const url = await new Promise<string>((resolve, reject) => {
           const fr = new FileReader();
           fr.onload = () => resolve(String(fr.result));

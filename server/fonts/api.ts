@@ -42,6 +42,7 @@ export async function handleFontsApi(req: IncomingMessage, res: ServerResponse, 
         ...(weight ? { weight: Number(weight) } : {}),
         ...(style === "italic" || style === "normal" ? { style } : {}),
       },
+      base: publicBaseUrl(req),
     });
     return h.send(res, out, out.reused ? 200 : 201), true;
   }

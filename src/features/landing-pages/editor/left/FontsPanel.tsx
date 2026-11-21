@@ -25,7 +25,7 @@ const SOURCE_LABEL: Record<FontFamilyView["source"], string> = { google: t("Goog
 export function fontWriteError(o: WriteOutcome): string | null {
   if (o.ok) return null;
   if (o.reason === "locked") return t("AI 正在改页面，等这一轮结束再改字体");
-  if (o.reason === "insecure") return t("这个环境的字体地址不是 https，编辑器写不进上传的字体（配置 https 的访问地址后再试）");
+  if (o.reason === "insecure") return t("这个环境不是从 https 地址打开的，编辑器写不进上传的字体。从 https 地址打开 Kumi 再试（本地开发：配 KUMI_DEV_HTTPS_PORT 与证书后从 https 入口打开，见部署文档「本地 https」）");
   if (o.reason === "broken") return t("页面主题里的字体段坏了，先在「代码」里修好");
   return t("没能改字体，请重试");
 }

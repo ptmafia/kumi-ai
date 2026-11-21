@@ -43,7 +43,6 @@ const dict: Record<string, string> = {
   "替换缺的字体": "Replace missing fonts",
   "没能加上这个字体": "Couldn't add this font",
   "没选的保持原样": "Fonts without a choice stay as they are",
-  "这个环境的字体地址不是 https，编辑器写不进上传的字体": "Font URLs in this environment aren't https, so the editor can't add uploaded fonts",
   "这些字体页面里用到了，但字体库和 Google 字体里都没有，访客会看到默认字体。换成本页的字体：用到的地方一起改，字重按浏览器的就近规则预填，可以改。": "These fonts are used on the page but aren't in the font library or Google fonts, so visitors see the default font. Replace each with a font on this page: every place it's used changes together, and weights are prefilled with the browser's closest match — you can change them.",
   "选其他字体…": "Choose another font…",
   "选这个": "Choose",
@@ -76,7 +75,6 @@ const dict: Record<string, string> = {
   "选择字体文件": "Choose font files",
   "已加载页面用到的字体：{names}": "Loaded fonts used on the page: {names}",
   "还有字体没找到，在左栏「字体」里替换：{names}": "Some fonts weren't found — replace them under Fonts in the left panel: {names}",
-  "页面用到的字体库字体没能加载：这个环境的字体地址不是 https": "Couldn't load library fonts used on the page: font URLs in this environment aren't https",
   "AI 正在改页面，等这一轮结束再改字体": "AI is editing the page. Change fonts after this turn finishes",
   "Google 字体": "Google fonts",
   "{name} 的字重": "Weights of {name}",
@@ -92,9 +90,10 @@ const dict: Record<string, string> = {
   "用到了没加载的字重 {w}，会用 {to} 显示": "Weights {w} are used but not loaded; shown as {to}",
   "移除字体 {name}": "Remove font {name}",
   "还没用到": "Not used yet",
-  "这个环境的字体地址不是 https，编辑器写不进上传的字体（配置 https 的访问地址后再试）": "Font URLs in this environment aren't https, so the editor can't add uploaded fonts (set up an https address and try again)",
   "页面主题里的字体段坏了，先在「代码」里修好": "The font section of the page theme is broken. Fix it under Code first",
   "页面用到的这些字体没有加载，访客会看到默认字体：{names}": "These fonts used on the page aren't loaded, so visitors will see the default font: {names}",
+  "这个环境不是从 https 地址打开的，编辑器写不进上传的字体。从 https 地址打开 Kumi 再试（本地开发：配 KUMI_DEV_HTTPS_PORT 与证书后从 https 入口打开，见部署文档「本地 https」）": "Kumi isn't open over https here, so the editor can't add uploaded fonts. Open Kumi from an https address and try again (local development: set KUMI_DEV_HTTPS_PORT and a certificate, then use the https entry — see “Local https” in the deployment docs)",
+  "这些字体还没加载：{list}。用 module_edit 的 { fonts: { resolveMissing: true } } 补上（字体库或 Google 字体里有的会自动声明）": "These fonts aren't loaded yet: {list}. Add them with module_edit { fonts: { resolveMissing: true } } (fonts in the font library or Google fonts are declared automatically)",
 };
 
 export default dict;

@@ -156,9 +156,12 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
     if (!part) {
       // 页面记着设计规范时带上它的摘要（配色、字体、语气与禁用）：AI 改文案、加区块时遵守（server/design-spec/landing.ts）
       const spec = await (await import("../design-spec/landing.ts")).pageSpecForAi(ctx, settingsOf(row)).catch(() => null);
-      return { rev: row.draftRev, content: { ...outlineOf(row.draft), ...(spec ? { designSpec: spec } : {}) } };
+      const { rebaseFontUrls } = await import("../../shared/fonts/files.ts");
+      return { rev: row.draftRev, content: { ...outlineOf(rebaseFontUrls(row.draft, publicBaseUrl())), ...(spec ? { designSpec: spec } : {}) } };
     }
-    const doc = core.parse(row.draft);
+    // 字体资产地址按当前访问地址下发（库里不改；AI 把主题 / 片段原样写回时也是这个地址）
+    const { rebaseFontUrls } = await import("../../shared/fonts/files.ts");
+    const doc = core.parse(rebaseFontUrls(row.draft, publicBaseUrl()));
     if (part === "theme") return { rev: row.draftRev, content: { theme: doc.querySelector('style[data-pt-id="theme"]')?.textContent ?? "" } };
     if (part === "fonts") return { rev: row.draftRev, content: { fonts: await fontsForAi(ctx, row.draft) } };
     if (part === "settings") {
@@ -222,6 +225,11 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
     const rev = await writeDraft(ctx, row.id, baseRev, r.source);
     const ui = await userLocale(ctx.userId);
     const summary = opsSummary(ui, r.ops);
+    // 这笔改动引用了没加载的字体（例如在主题里自己写了 --font-*）：提示用 fonts.resolveMissing 补上（op 里不自动补：推给编辑器的 op 要与库里一致）
+    const { missingFontsOf } = await import("../../shared/fonts/usage.ts");
+    const had = new Set(missingFontsOf(core.parse(row.draft)).map((m) => m.family.toLowerCase()));
+    const fresh = missingFontsOf(core.parse(r.source)).filter((m) => !had.has(m.family.toLowerCase())).map((m) => m.family);
+    if (fresh.length) summary.push(translate(ui, msg("这些字体还没加载：{list}。用 module_edit 的 { fonts: { resolveMissing: true } } 补上（字体库或 Google 字体里有的会自动声明）"), { list: fresh.join("、") }));
     return { rev, summary: summary.length ? summary : [translate(ui, "没有变化")], event: { ops: r.ops } };
   },
 

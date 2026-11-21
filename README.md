@@ -21,6 +21,7 @@ npm run dev:local-cloud                            # 同上，并在本机带上
 
 - `npm run dev`：只起 Kumi。没有执行服务时不能执行命令、做应用，其余功能都能用。
 - `npm run dev:local-cloud`：没有 Cloudflare 账号时的本机「云」。执行服务的每条命令经 Anthropic sandbox-runtime 隔离（只能写会话目录、读不到 `~/.ssh` 与 `.env`、出网只放包源白名单；macOS 直接可用，Linux 要装 `bubblewrap socat ripgrep`）；应用发布在 workerd 里跑真实的分发 Worker 与出网白名单，工具回调直接回本机。脚本会注入执行服务与发布相关的环境变量（`-- --no-dev` 只打印这些变量）。**上线必须使用 Cloudflare 账号**，生产环境指向本机会拒绝启动。见 [docs/SANDBOX.md](docs/SANDBOX.md)「本机开发」与 [docs/APPS.md](docs/APPS.md)「本地开发」。
+- 本地要在落地页编辑器里用上传的字体，得从 https 打开（编辑器只收 https 的字体地址）：用 mkcert 生成证书，配 `KUMI_DEV_HTTPS_PORT` / `KUMI_DEV_TLS_CERT` / `KUMI_DEV_TLS_KEY` 后从 `https://localhost:<端口>` 打开，见 [docs/DEPLOY.md](docs/DEPLOY.md)「本地 https」。
 - 第一次访问时创建账号（密码至少 10 个字符），自动进入「<你的名字>的工作空间」，Kumi 直接打开一段「开始使用 Kumi」的会话带你上手。没有预设账号或 API Key。
 - 前端改动热更新；改了 `server/` 会自动重启。构建版本：`npm run build && npm start`。
 - 服务启动读根目录 `.env`（不覆盖已有环境变量），配置见第 4 节与 [.env.example](.env.example)。

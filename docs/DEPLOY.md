@@ -59,7 +59,8 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 
 - `KUMI_PUBLIC_TUNNEL`（本地开发用的 cloudflared 临时隧道）、`APP_TOOL_URL_TEMPLATE`（把应用工具调用改发到本机）；
 - `CF_API_BASE`（把 Cloudflare API 换成本地模拟）、`KUMI_LOCAL_CLOUD`（`npm run dev:local-cloud` 的标记，与 `CF_API_BASE` 都由它自动注入，不要手写）、`LOCAL_EXECUTOR_UNSAFE`（本地执行器的无隔离开关）；
-- `CF_SANDBOX_URL`、`CF_PUBLISH_URL_TEMPLATE` 不是 https，或指向本机 / 回环 / `*.localhost` / 内网地址。
+- `CF_SANDBOX_URL`、`CF_PUBLISH_URL_TEMPLATE` 不是 https，或指向本机 / 回环 / `*.localhost` / 内网地址；
+- `CF_SAAS_CNAME_TARGET` 指向本机 / `*.localhost` / 内网地址，`KUMI_FAKE_DNS_FILE`（域名检测的假 DNS，本地云与测试专用）。
 
 不该在生产设置、但不拦的：`KUMI_TUNNEL_BIN`、`DB_LOGGING`（会把 SQL 参数打进日志）、`KUMI_TELEMETRY_STDOUT`，以及下文「开发与排障」里的开关。
 
@@ -133,6 +134,7 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 |---|---|
 | `CF_SANDBOX_URL` / `CF_SANDBOX_TOKEN` / `CF_SANDBOX_PREVIEW_DOMAIN` | 执行服务（沙箱），部署 `sandbox/cloudflare-executor` 后填。唯一的执行服务：配了以后所有工作空间都用它（工作空间里只读），不配时 Agent 不能执行命令、运行技能脚本、做应用。沙箱能访问外网、没有出站白名单，里面没有平台或租户的凭据，见 [SANDBOX.md](SANDBOX.md) |
 | `CF_ACCOUNT_ID` / `CF_API_TOKEN` / `CF_PUBLISH_NAMESPACE` / `CF_PUBLISH_URL_TEMPLATE` / `CF_DISPATCH_SECRET` | 应用发布（Workers for Platforms）与应用工具验签；`scripts/cloudflare-publish-setup.mjs` 建 namespace 与分发 Worker 后打印这几行。生产用子域名形式的 `CF_PUBLISH_URL_TEMPLATE`（`https://{name}.apps.<域名>/`，与 Kumi 不同站），见 [APPS.md](APPS.md)「已知限制」 |
+| `CF_SAAS_ZONE_ID` / `CF_SAAS_CNAME_TARGET` / `CF_DOMAINS_KV_NAMESPACE_ID` | 客户自定义域名（落地页发到客户自己的域名，设计 `docs/superpowers/specs/2026-11-22-domains.md` §4.1）：开了 Cloudflare for SaaS 的区（建议就是应用发布的那个独立域名）、给客户的 CNAME 记录值（主机名，例 `domains.<应用发布域>`）、路径表 KV。三项缺一项或应用发布没配齐时域名功能整体不显示（`server/engine/cloudflare-platform.ts platformDomainsConfig`）。不新增密钥：`CF_API_TOKEN` 另加该区 SSL and Certificates:Edit、账号 Workers KV Storage:Edit、Zone:Read。Kumi 地址、应用发布域、SaaS 区及其子域不能当客户域名添加 |
 | `APP_INVOKE_PER_MINUTE` | 每个应用每个用户每分钟调用 Kumi 能力的次数，默认 120（按实例计数） |
 | `APP_DATA_MAX_BYTES` / `APP_TABLE_MAX_ROWS` | 每个应用在每个空间的数据总量（默认 20 MB）/ 每张数据表的行数（默认 5 万）。这是「内部」套餐的值，也是所有套餐的全局上限：套餐值更小时按套餐（402 提示升级），到了这里照旧 413 |
 | `APP_TOOL_TIMEOUT_MS` | 应用工具单次调用超时，默认 30000 |

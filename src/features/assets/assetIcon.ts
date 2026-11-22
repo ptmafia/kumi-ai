@@ -37,6 +37,7 @@ import {
   Presentation,
   Network,
   Radar,
+  Earth,
   Palette,
   Server,
   Table2,
@@ -77,6 +78,8 @@ export const KIND_ICON: Record<AssetKind, LucideIcon> = {
   design_spec: Palette,
   // Ptengine 档案（被采集的站点：热图、访问、转化的数据来源）
   ptengine_profile: Radar,
+  // 客户自定义域名（落地页发到客户自己的地址）；不用 Globe：资产列表里 Globe 是「公开」的可见范围标记
+  domain: Earth,
 };
 
 export type FileIconKind = "archive" | "pdf" | "document" | "spreadsheet" | "presentation" | "image" | "code" | "audio" | "video" | "text" | "generic";

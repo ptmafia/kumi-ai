@@ -7,6 +7,7 @@
 //
 // 每次调用时读 process.env（测试会改 env；改 .env 后重启生效）。
 import type { PublishConfig } from "./cloudflare-publish";
+import { registrableDomain } from "../../shared/domains/host.ts";
 
 const env = (k: string) => String(process.env[k] ?? "").trim();
 
@@ -19,6 +20,44 @@ export function platformPublishConfig(): PublishConfig | undefined {
   // 要以 / 结尾：工具调用按相对路径拼 __kumi/tools/<name>，缺尾斜杠会丢掉脚本名那一段
   if (!accountId || !apiToken || !namespace || !okScheme || !urlTemplate.includes("{name}") || !urlTemplate.endsWith("/")) return undefined;
   return { accountId, namespace, apiToken, urlTemplate };
+}
+
+/** 应用发布地址的主机：子域名形式 {name}.apps.example.com → apps.example.com；路径形式就是分发 Worker 的主机。模板不合法返回 "" */
+function publishHostOf(pub: PublishConfig): string {
+  try {
+    const host = new URL(pub.urlTemplate.replaceAll("{name}", "placeholder")).hostname.toLowerCase();
+    return host.startsWith("placeholder.") ? host.slice("placeholder.".length) : host;
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * 客户自定义域名（设计 docs/superpowers/specs/2026-11-22-domains.md §3.1、§4.1）：客户 CNAME → SaaS 区 → 分发 Worker → KV 路径表 → lp-<slug>。
+ *   CF_SAAS_ZONE_ID（开了 Cloudflare for SaaS 的区）+ CF_SAAS_CNAME_TARGET（给客户的 CNAME 记录值，主机名）+ CF_DOMAINS_KV_NAMESPACE_ID（路径表 KV），
+ *   再加应用发布配齐（页面就是 lp-<slug> 脚本）。缺一项返回 undefined：域名功能整体不显示。不新增密钥，沿用 CF_API_TOKEN。
+ * reservedHosts：Kumi 自己的域名（Kumi 地址、应用发布域、SaaS 区），它们与子域不能当客户域名添加；
+ * allowLocalhost：CNAME 目标本身在 .localhost 下（本地云）时客户域名也用 *.localhost（生产环境 server/config.ts 拒绝本机的 CNAME 目标）。
+ */
+export type PlatformDomains = { zoneId: string; cnameTarget: string; kvNamespaceId: string; publish: PublishConfig; reservedHosts: string[]; allowLocalhost: boolean };
+
+export function platformDomainsConfig(): PlatformDomains | undefined {
+  const zoneId = env("CF_SAAS_ZONE_ID"), kvNamespaceId = env("CF_DOMAINS_KV_NAMESPACE_ID");
+  const cnameTarget = env("CF_SAAS_CNAME_TARGET").toLowerCase().replace(/\.+$/, "");
+  const publish = platformPublishConfig();
+  // i18n-ignore：结构 · CNAME 目标只收主机名（不带协议、端口、路径）
+  if (!zoneId || !kvNamespaceId || !publish || !/^(?!-)[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(cnameTarget)) return undefined;
+  const reserved = new Set<string>([cnameTarget, publishHostOf(publish)]);
+  // SaaS 区（§4.1 建议直接用应用发布那个独立域名）：CNAME 目标所在的主域
+  reserved.add(registrableDomain(cnameTarget));
+  try {
+    const pub = env("KUMI_PUBLIC_URL");
+    if (pub) reserved.add(new URL(pub).hostname.toLowerCase());
+  } catch {
+    /* 地址不合法就不加（生产环境 server/config.ts 已拦） */
+  }
+  reserved.delete("");
+  return { zoneId, cnameTarget, kvNamespaceId, publish, reservedHosts: [...reserved], allowLocalhost: cnameTarget.endsWith(".localhost") };
 }
 
 export type PlatformSandbox = { url: string; token: string; previewDomain?: string };
@@ -46,13 +85,7 @@ export function platformTrustedHosts(): string[] {
     }
   }
   const pub = platformPublishConfig();
-  if (pub) {
-    try {
-      const host = new URL(pub.urlTemplate.replaceAll("{name}", "placeholder")).hostname.toLowerCase();
-      out.add(host.startsWith("placeholder.") ? host.slice("placeholder.".length) : host);
-    } catch {
-      /* 模板不合法就不加 */
-    }
-  }
+  const pubHost = pub ? publishHostOf(pub) : "";
+  if (pubHost) out.add(pubHost);
   return [...out];
 }

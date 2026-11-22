@@ -79,6 +79,7 @@ export const KIND_LABEL: Record<AssetKind, string> = {
   plan: t("kind::企划"),
   design_spec: t("kind::设计规范"),
   ptengine_profile: t("kind::档案"),
+  domain: t("kind::域名"),
 };
 
 export const SCOPE_OPTIONS: { value: LibraryScope; label: string }[] = [
@@ -150,10 +151,10 @@ export const trashWithoutConfirm = (item: { kind: AssetKind; deletedAt?: number 
   TRASHABLE.includes(item.kind) && !item.deletedAt && item.kind !== "folder" && item.kind !== "ontology" && item.kind !== "landing_page";
 
 /** 可以放进目录的类型（与服务端 FOLDERABLE 一致，docs/superpowers/specs/2026-10-07-folder-permissions-design.md §2） */
-export const FOLDERABLE: AssetKind[] = ["folder", "page", "file", "message", "conversation", "app", "template", "evalset", "agent", "skill", "tool", "mcp", "integration", "form", "landing_page", "lp_component", "plan", "design_spec", "ptengine_profile"];
+export const FOLDERABLE: AssetKind[] = ["folder", "page", "file", "message", "conversation", "app", "template", "evalset", "agent", "skill", "tool", "mcp", "integration", "form", "landing_page", "lp_component", "plan", "design_spec", "ptengine_profile", "domain"];
 
 /** 与服务端 TRASHABLE 一致（server/assets/api.ts）：Kumi 自带模块的资产、组件、设计规范也进回收站 */
-export const TRASHABLE: AssetKind[] = ["folder", "page", "file", "message", "conversation", "ontology", "form", "landing_page", "lp_component", "plan", "design_spec", "ptengine_profile"];
+export const TRASHABLE: AssetKind[] = ["folder", "page", "file", "message", "conversation", "ontology", "form", "landing_page", "lp_component", "plan", "design_spec", "ptengine_profile", "domain"];
 
 /**
  * 列表请求：浏览目录时按 parentId 列一层；搜索、「我的 / 共享给我 / 回收站」看全部（不分目录）。

@@ -2,7 +2,7 @@
 // 由 server/api.ts 在启动时导入一次完成登记；资产层（repo.ts）不直接依赖这些业务模块，避免循环引用。
 import { IsNull, Not } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { Assets, FormReports, FormResponses, FormShopifySync, Forms, FormVersions, IntegrationCredentials, LandingPageComponents, LandingPages, LandingPageStats, LandingPageVersions, ModuleMedia, ModuleRevisions, Plans, PlanCandidates, Sessions, TableRows, Workspaces } from "../db/entities.ts";
+import { Assets, DomainClaims, Domains, FormReports, FormResponses, FormShopifySync, Forms, FormVersions, IntegrationCredentials, LandingPageComponents, LandingPages, LandingPageStats, LandingPageVersions, ModuleMedia, ModuleRevisions, Plans, PlanCandidates, Sessions, TableRows, Workspaces } from "../db/entities.ts";
 import { fail, now, transaction, type Context } from "../store";
 import { lockTree } from "./paths";
 import { assistantSettingsOf } from "../../shared/assistant.ts";
@@ -198,6 +198,19 @@ onTrash("ptengine_profile", async (ctx, a) => {
 onPurge("ptengine_profile", async (ctx, a) => {
   const { purgeProfileRows } = await import("../integrations/ptengine/profiles.ts");
   await purgeProfileRows(ctx.workspaceId, a.id);
+});
+
+/**
+ * 客户自定义域名（docs/superpowers/specs/2026-11-22-domains.md §3.2、§3.8）彻底删除：明细与主机名认领一起删（释放主机名），
+ * 落地页上对它的引用清掉（回到 Kumi 默认地址）。下面还有已发布页面时进回收站就被拦（server/domains），走到这里的只剩未发布的引用。
+ */
+onPurge("domain", async (ctx, a) => {
+  const ws = ctx.workspaceId;
+  await transaction(async () => {
+    await repo(LandingPages).update({ workspaceId: ws, domainId: a.id }, { domainId: null, path: null });
+    await repo(DomainClaims).delete({ workspaceId: ws, domainId: a.id });
+    await repo(Domains).delete({ workspaceId: ws, id: a.id });
+  });
 });
 
 /** 落地页组件（设计 §16）：明细随资产删；引用记录一起删（还引用它的落地页在页面检查里报组件找不到） */

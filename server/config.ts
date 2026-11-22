@@ -63,6 +63,11 @@ function localCloudErrors(env: Env): string[] {
   remote("CF_SANDBOX_URL", "部署在你 Cloudflare 账号里的桥接 Worker");
   remote("CF_PUBLISH_URL_TEMPLATE", "分发 Worker 的发布地址");
   if (env.LOCAL_EXECUTOR_UNSAFE === "1") errors.push("LOCAL_EXECUTOR_UNSAFE 是本地执行器的无隔离开关，生产环境不能设置");
+  // 客户自定义域名（docs/superpowers/specs/2026-11-22-domains.md §4.1、§4.3）：CNAME 目标是给客户 DNS 用的主机名，不能是本机；
+  // 假 DNS 文件只给本地云与测试用，生产必须查公共解析器
+  const cname = val("CF_SAAS_CNAME_TARGET");
+  if (cname && isLocalHost(cname.replace(/\.+$/, ""))) errors.push(`CF_SAAS_CNAME_TARGET 在生产环境必须是 Cloudflare for SaaS 区里的主机名（给客户 CNAME 用），不能指向本机或本地模拟（现在是 "${cname}"）`);
+  if (val("KUMI_FAKE_DNS_FILE")) errors.push("KUMI_FAKE_DNS_FILE 只给本地云与测试用（假的 DNS 记录），生产环境不能设置：域名检测必须查公共 DNS");
   return errors;
 }
 

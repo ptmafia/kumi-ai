@@ -379,7 +379,7 @@ function NewWorkspaceDialog({ open, onClose, refresh, platformAdmin }: { open: b
             )}
           </DialogBody>
           <DialogFooter>
-            <Button type="button" variant="secondary" disabled={busy} onClick={close}>
+            <Button variant="secondary" disabled={busy} onClick={close}>
               {t("取消")}
             </Button>
             <Button type="submit" disabled={busy || !name.trim()}>

@@ -3,11 +3,24 @@ import type { ReactNode } from "react";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 
-/** 快捷回复：一组药丸按钮（与回答下面的「接着可以问」同一种样子）；primary = 推荐的那个（实心） */
-export function Chip({ label, onClick, busy, disabled, primary, ghost, icon }: { label: string; onClick: () => void; busy?: boolean; disabled?: boolean; primary?: boolean; ghost?: boolean; icon?: ReactNode }) {
+/**
+ * 快捷回复：一组药丸按钮（与回答下面的「接着可以问」同一种样子）；primary = 推荐的那个（实心）。
+ * 传 form（表单 id）时它就是那个表单的提交按钮：点它和在表单里回车走同一个 onSubmit，不再另给 onClick
+ */
+export function Chip({
+  label,
+  onClick,
+  form,
+  busy,
+  disabled,
+  primary,
+  ghost,
+  icon,
+}: { label: string; busy?: boolean; disabled?: boolean; primary?: boolean; ghost?: boolean; icon?: ReactNode } & ({ onClick: () => void; form?: never } | { form: string; onClick?: never })) {
   return (
     <button
-      type="button"
+      type={form ? "submit" : "button"}
+      form={form}
       disabled={disabled || busy}
       aria-busy={busy || undefined}
       onClick={onClick}

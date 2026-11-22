@@ -218,7 +218,7 @@ export function AssetHeader({
             placeholder={t("一句话说明它是什么")}
           />
           <span className="text-micro tabular-nums text-ink-3">{editing.length} / 500</span>
-          <Button type="button" size="sm" variant="secondary" disabled={savingDescription} onClick={onCancelEdit}>
+          <Button size="sm" variant="secondary" disabled={savingDescription} onClick={onCancelEdit}>
             {t("取消")}
           </Button>
           <Button type="submit" size="sm" disabled={!canSubmit}>

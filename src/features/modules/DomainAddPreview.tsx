@@ -54,7 +54,7 @@ export function DomainAddPreview({ data, args, onArgs }: { data: DomainAddPrevie
           <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
             {pickedId ? <span className="break-words">{profileName || t("（看不到名字的档案）")}</span> : <span className="text-ink-3">{t("不绑定：发布到这个域名的页面不装追踪代码")}</span>}
             {onArgs && !picking && (
-              <Button type="button" variant="link" size="sm" onClick={() => setPicking(true)} data-domain-add-change-profile>
+              <Button variant="link" size="sm" onClick={() => setPicking(true)} data-domain-add-change-profile>
                 {t("换一个")}
               </Button>
             )}
@@ -63,7 +63,7 @@ export function DomainAddPreview({ data, args, onArgs }: { data: DomainAddPrevie
             (loadError ? (
               <span className="flex flex-wrap items-center gap-2 text-err-fg">
                 {t("档案列表没取到，稍后再试")}
-                <Button type="button" variant="ghost" size="sm" onClick={() => setPicking(false)}>
+                <Button variant="ghost" size="sm" onClick={() => setPicking(false)}>
                   {t("取消")}
                 </Button>
               </span>
@@ -83,7 +83,7 @@ export function DomainAddPreview({ data, args, onArgs }: { data: DomainAddPrevie
                     }}
                   />
                 </span>
-                <Button type="button" variant="ghost" size="sm" onClick={() => setPicking(false)} data-domain-add-change-cancel>
+                <Button variant="ghost" size="sm" onClick={() => setPicking(false)} data-domain-add-change-cancel>
                   {t("取消")}
                 </Button>
               </span>

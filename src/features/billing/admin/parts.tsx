@@ -179,7 +179,7 @@ export function ActionForm({
         {tried && missing ? <p className="m-0 text-caption text-err-fg">{t("请填写原因")}</p> : reasonHint ? <p className="m-0 text-caption text-ink-3">{reasonHint}</p> : null}
       </div>
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="ghost" size="sm" onClick={onCancel} disabled={busy}>
+        <Button variant="ghost" size="sm" onClick={onCancel} disabled={busy}>
           {t("取消")}
         </Button>
         <Button type="submit" variant={tone} size="sm" disabled={busy}>

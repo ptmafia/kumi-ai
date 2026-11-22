@@ -38,11 +38,17 @@ export const buttonVariants = cva(
   },
 );
 
+/**
+ * 默认 type="button"：表单里的按钮只有写明 type="submit" 才提交（原生 <button> 默认是 submit，
+ * 表单里随手放的「取消」「显示密码」「重试」会被点击或回车误触发提交）。asChild 时由子元素自己决定，
+ * 不往 <a> 等元素上塞 type。全仓约束见 scripts/lint-button-type.mjs（npm run lint）。
+ */
 export function Button({
   className,
   variant,
   size,
   asChild = false,
+  type,
   ...props
 }: React.ComponentProps<"button"> &
   VariantProps<typeof buttonVariants> & { asChild?: boolean }) {
@@ -50,6 +56,7 @@ export function Button({
   return (
     <Comp
       data-slot="button"
+      type={asChild ? type : (type ?? "button")}
       className={cn(buttonVariants({ variant, size }), className)}
       {...props}
     />

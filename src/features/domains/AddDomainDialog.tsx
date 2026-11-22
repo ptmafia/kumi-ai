@@ -181,7 +181,7 @@ function AddDomainInner({ onClose, onAdded, onChanged, initialHost, initialProfi
             </div>
           </DialogBody>
           <DialogFooter start={<GuideFooterNote view={view} />}>
-            <Button type="button" variant="secondary" onClick={onClose} data-guide-close>
+            <Button variant="secondary" onClick={onClose} data-guide-close>
               {view.status === "active" ? t("完成") : t("稍后再说")}
             </Button>
             <CheckNowButton view={view} actions={actions} />
@@ -221,7 +221,7 @@ function AddDomainInner({ onClose, onAdded, onChanged, initialHost, initialProfi
             {loadError && (
               <div role="alert" className="flex items-center justify-between gap-2 rounded-md bg-err-surface px-3 py-2 text-caption text-err-fg">
                 {t("加载失败：{error}", { error: loadError })}
-                <Button type="button" size="sm" variant="secondary" onClick={() => void load()}>
+                <Button size="sm" variant="secondary" onClick={() => void load()}>
                   {t("重试")}
                 </Button>
               </div>
@@ -313,11 +313,11 @@ function AddDomainInner({ onClose, onAdded, onChanged, initialHost, initialProfi
           </DialogBody>
         </form>
         <DialogFooter start={list ? <span className="text-caption text-ink-3 tabular-nums" data-domain-usage>{t("已添加 {used} / {limit} 个域名", { used: list.used, limit: list.limit })}</span> : undefined}>
-          <Button type="button" variant="secondary" onClick={guard.requestClose} disabled={busy}>
+          <Button variant="secondary" onClick={guard.requestClose} disabled={busy}>
             {t("取消")}
           </Button>
           {existing ? (
-            <Button type="button" onClick={() => void openExisting(existing.id)} disabled={busy} data-add-domain-open-existing>
+            <Button onClick={() => void openExisting(existing.id)} disabled={busy} data-add-domain-open-existing>
               {t("打开它的接入指引")}
             </Button>
           ) : (
@@ -376,7 +376,7 @@ function ProfileSection({
       <div className="flex flex-col gap-2 rounded-md bg-info-bg px-3 py-2.5 text-caption text-info-fg" data-profile-none>
         <p className="m-0">{t("工作空间还没有 Ptengine 档案。域名照样能用来发布落地页；导入档案后可以把它归进去，那时页面才会带上追踪代码、计入 Ptengine 数据。")}</p>
         <div>
-          <Button type="button" size="sm" variant="secondary" onClick={onImport}>
+          <Button size="sm" variant="secondary" onClick={onImport}>
             <Radar />
             {t("先导入 Ptengine 档案…")}
           </Button>
@@ -471,14 +471,14 @@ function SubmitErrorBox({ error, onRetry, onOpen }: { error: SubmitError; onRetr
       {error.code === "domain_in_trash" && <p className="m-0">{t("在资产库的「回收站」里恢复它，就能接着用。")}</p>}
       {onOpen && (
         <div>
-          <Button type="button" size="sm" variant="secondary" onClick={onOpen}>
+          <Button size="sm" variant="secondary" onClick={onOpen}>
             {t("打开它")}
           </Button>
         </div>
       )}
       {!known && (
         <div>
-          <Button type="button" size="sm" variant="secondary" onClick={onRetry}>
+          <Button size="sm" variant="secondary" onClick={onRetry}>
             {t("重试")}
           </Button>
         </div>

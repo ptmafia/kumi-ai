@@ -205,7 +205,7 @@ export function PtengineLoginDialog({ open, mode, onClose, onDone }: { open: boo
                 <Label htmlFor="pt-password">{t("密码")}</Label>
                 <div className="relative">
                   <Input id="pt-password" ref={passwordRef} autoFocus={mode.kind === "reconnect"} type={reveal ? "text" : "password"} autoComplete="current-password" value={password} disabled={!!busy} className="pr-9" onChange={(e) => setPassword(e.target.value)} data-pt-password />
-                  <Button type="button" variant="ghost" size="icon-sm" className="absolute top-1/2 right-1 -translate-y-1/2" aria-label={reveal ? t("隐藏密码") : t("显示密码")} aria-pressed={reveal} onClick={() => setReveal(!reveal)}>
+                  <Button variant="ghost" size="icon-sm" className="absolute top-1/2 right-1 -translate-y-1/2" aria-label={reveal ? t("隐藏密码") : t("显示密码")} aria-pressed={reveal} onClick={() => setReveal(!reveal)}>
                     {reveal ? <EyeOff /> : <Eye />}
                   </Button>
                 </div>

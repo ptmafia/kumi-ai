@@ -83,7 +83,7 @@ export function TemplateParamsForm({
       </div>
       <div className="flex items-center gap-2 border-t border-divider px-3 py-2">
         <span className="min-w-0 flex-1 truncate text-micro text-ink-3">{t("Enter 填好 · Esc 取消")}</span>
-        <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
+        <Button variant="ghost" size="sm" onClick={onCancel}>
           {t("取消")}
         </Button>
         <Button type="submit" variant="primary" size="sm">

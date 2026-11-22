@@ -83,7 +83,6 @@ export function NewScenarioDialog({ onClose, onCreated }: { onClose: () => void;
           <DialogFooter
             start={
               <Button
-                type="button"
                 variant="ghost"
                 disabled={busy}
                 data-ontology-scratch
@@ -98,7 +97,7 @@ export function NewScenarioDialog({ onClose, onCreated }: { onClose: () => void;
               </Button>
             }
           >
-            <Button type="button" variant="secondary" disabled={busy} onClick={guard.requestClose}>
+            <Button variant="secondary" disabled={busy} onClick={guard.requestClose}>
               {t("取消")}
             </Button>
             <Button type="submit" disabled={!ready || busy}>

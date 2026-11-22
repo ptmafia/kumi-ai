@@ -233,7 +233,7 @@ codex mcp login kumi
 npm test            # sqlite 全量测试
 npm run test:pg     # PostgreSQL（TEST_DB=pg）
 npm run check       # 类型检查
-npm run lint        # 按自然语言匹配的正则要写明「快路 / 结构」与没命中的后果（scripts/lint-i18n-ignore.mjs）
+npm run lint        # 表单按钮约束（scripts/lint-form-buttons.mjs）+ 按自然语言匹配的正则要写明「快路 / 结构」与没命中的后果（scripts/lint-i18n-ignore.mjs）
 npm run build
 npm run smoke
 npm run walkthrough # 浏览器走查（不读 .env）

@@ -208,7 +208,6 @@ function FieldRow({
         {onPending && (
           <div>
             <Button
-              type="button"
               variant="secondary"
               size="sm"
               data-pending-option

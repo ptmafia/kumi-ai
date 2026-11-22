@@ -154,7 +154,6 @@ export function RteToolbar({ handle }: { handle: LpEditorHandle }) {
             <div className="flex justify-end gap-2">
               {m.link && (
                 <Button
-                  type="button"
                   variant="ghost"
                   size="sm"
                   onClick={() => {

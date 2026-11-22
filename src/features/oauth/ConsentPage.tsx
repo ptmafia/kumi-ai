@@ -276,11 +276,11 @@ function ConsentForm({
       {/* 操作右对齐、取消在主按钮左边（docs/ui-patterns.md「按钮位置」）；不放进 form：Enter 不提交 */}
       <div className="flex flex-col gap-3">
         <div className="flex items-center justify-end gap-2">
-          <Button type="button" variant="secondary" disabled={!!busy} onClick={() => onDecide(false)} data-consent-cancel>
+          <Button variant="secondary" disabled={!!busy} onClick={() => onDecide(false)} data-consent-cancel>
             {busy === "deny" && <Spinner aria-hidden className="size-3.5" />}
             {t("取消")}
           </Button>
-          <Button type="button" disabled={!!busy || !usable} onClick={() => onDecide(true)} data-consent-allow>
+          <Button disabled={!!busy || !usable} onClick={() => onDecide(true)} data-consent-allow>
             {busy === "allow" && <Spinner aria-hidden className="size-3.5" />}
             {busy === "allow" ? t("正在允许…") : t("允许")}
           </Button>

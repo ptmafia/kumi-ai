@@ -228,8 +228,8 @@ export function ConnectionDrawer({
       <Button variant="secondary" disabled={busy} onClick={guard.requestClose}>
         {t("取消")}
       </Button>
-      {/* 不用 type="submit" form=…：「工具」「历史」页上配置表单已经卸载（Radix Tabs 只渲染当前页），按钮会失效 */}
-      <Button disabled={!canSubmit} onClick={() => void onSave()}>
+      {/* 配置页常驻挂载（forceMount + hidden），在「工具」「历史」页上这个按钮照样提交配置表单 */}
+      <Button type="submit" form={formId} disabled={!canSubmit}>
         {saving && <Spinner aria-hidden className="size-3.5" />}
         {saving ? t("保存中…") : t("保存")}
       </Button>
@@ -261,7 +261,7 @@ export function ConnectionDrawer({
             {kind === "mcp" && shown && <TabsTrigger value="tools">{t("工具")}</TabsTrigger>}
             {history && <TabsTrigger value="history">{t("历史")}</TabsTrigger>}
           </TabsList>
-          <TabsContent value="config">
+          <TabsContent value="config" forceMount hidden={shownTab !== "config"}>
             {/* 手动填写的说明（UX 审查 #15：从 MCP 页挪到这里，只有手填的人才需要） */}
             {kind === "mcp" && !shown && !readOnly && (
               <p data-mcp-manual-note className="mt-0 mb-3 text-caption text-ink-3">

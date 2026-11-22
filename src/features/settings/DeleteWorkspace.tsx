@@ -104,7 +104,7 @@ export function DeleteWorkspaceDialog({ open, onClose, workspace, refresh }: { o
             <DeleteWorkspaceBody name={workspace.name} typed={typed} onType={(v) => (setTyped(v), setError(null))} error={error} busy={busy} />
           </DialogBody>
           <DialogFooter>
-            <Button type="button" variant="secondary" disabled={busy} onClick={close}>
+            <Button variant="secondary" disabled={busy} onClick={close}>
               {t("取消")}
             </Button>
             <Button type="submit" variant="danger" disabled={busy || !ok}>

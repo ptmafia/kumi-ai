@@ -26,13 +26,13 @@ export function SeatReduceBody({ sub, n, setN, onManageMembers }: { sub: Subscri
             {t("下个周期起的席位数")}
           </span>
           <div role="group" aria-labelledby="seat-reduce-label" className="flex items-center gap-1.5">
-            <Button type="button" variant="secondary" size="icon-sm" aria-label={t("减少一个")} aria-disabled={n <= min} className="aria-disabled:pointer-events-none aria-disabled:opacity-40" onClick={() => n > min && setN(n - 1)}>
+            <Button variant="secondary" size="icon-sm" aria-label={t("减少一个")} aria-disabled={n <= min} className="aria-disabled:pointer-events-none aria-disabled:opacity-40" onClick={() => n > min && setN(n - 1)}>
               <Minus />
             </Button>
             <output aria-live="polite" data-seat-reduce-value className="min-w-[2.5rem] text-center font-serif text-title-sm font-semibold text-ink tabular-nums">
               {n}
             </output>
-            <Button type="button" variant="secondary" size="icon-sm" aria-label={t("增加一个")} aria-disabled={n >= max} className="aria-disabled:pointer-events-none aria-disabled:opacity-40" onClick={() => n < max && setN(n + 1)}>
+            <Button variant="secondary" size="icon-sm" aria-label={t("增加一个")} aria-disabled={n >= max} className="aria-disabled:pointer-events-none aria-disabled:opacity-40" onClick={() => n < max && setN(n + 1)}>
               <Plus />
             </Button>
           </div>

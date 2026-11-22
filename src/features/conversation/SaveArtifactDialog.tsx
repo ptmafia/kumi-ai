@@ -101,7 +101,7 @@ export function SaveArtifactDialog({
             </Field>
         </DialogBody>
           <DialogFooter>
-            <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>
+            <Button variant="secondary" disabled={busy} onClick={onClose}>
               {t("取消")}
             </Button>
             <Button type="submit" disabled={busy}>

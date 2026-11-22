@@ -150,21 +150,20 @@ export function FilterPopover({ columns, conds, onChange, opsOf }: { columns: Ta
                   </SelectContent>
                 </Select>
                 {d.op !== "empty" && <ValueInput col={col} value={d.value} onChange={(value) => set(i, { value })} />}
-                <Button type="button" variant="ghost" size="icon-sm" aria-label={t("去掉这个条件")} onClick={() => setDraft(draft.filter((_, j) => j !== i))}>
+                <Button variant="ghost" size="icon-sm" aria-label={t("去掉这个条件")} onClick={() => setDraft(draft.filter((_, j) => j !== i))}>
                   <X aria-hidden />
                 </Button>
               </div>
             );
           })}
           <div className="flex items-center gap-2">
-            <Button type="button" variant="ghost" size="sm" onClick={() => setDraft([...draft, blank(columns)])}>
+            <Button variant="ghost" size="sm" onClick={() => setDraft([...draft, blank(columns)])}>
               <Plus aria-hidden />
               {t("添加条件")}
             </Button>
             <span className="ml-auto flex gap-2">
               {conds.length > 0 && (
                 <Button
-                  type="button"
                   variant="secondary"
                   size="sm"
                   onClick={() => {

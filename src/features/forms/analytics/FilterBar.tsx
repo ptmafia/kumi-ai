@@ -132,6 +132,7 @@ export function FilterBar({ formId, name, def, filters, onChange }: { formId: st
           </SelectContent>
         </Select>
       )}
+      {/* form-submit: 只有一个搜索框，按占位提示回车隐式提交，不放提交按钮 */}
       <form
         className="relative flex min-w-[10rem] flex-1 items-center"
         role="search"
@@ -143,7 +144,7 @@ export function FilterBar({ formId, name, def, filters, onChange }: { formId: st
         <Search aria-hidden className="pointer-events-none absolute left-2.5 size-3.5 text-ink-3" />
         <Input aria-label={t("在答案里搜索")} placeholder={t("在答案里搜索，回车")} className="pl-8" value={q} onChange={(e) => setQ(e.target.value)} onBlur={() => q !== filters.q && set({ q })} />
         {filters.q && (
-          <Button type="button" variant="ghost" size="icon-sm" aria-label={t("清除搜索")} className="absolute right-0.5" onClick={() => set({ q: "" })}>
+          <Button variant="ghost" size="icon-sm" aria-label={t("清除搜索")} className="absolute right-0.5" onClick={() => set({ q: "" })}>
             <X />
           </Button>
         )}

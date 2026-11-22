@@ -35,7 +35,7 @@ export function ImageUrlInput({
     <div className={cn("flex min-w-0 items-center gap-1.5", className)}>
       {asset && <Thumb src={value} alt="" className="size-7 shrink-0 rounded-xs border border-border-soft" />}
       <Input id={id} aria-label={ariaLabel} className="h-7 min-w-0 flex-1 text-caption" placeholder="https://" value={value} disabled={disabled} aria-invalid={invalid || undefined} onChange={(e) => onChange(e.target.value.trim())} />
-      <Button type="button" variant="secondary" size="icon-sm" disabled={disabled} onClick={() => setOpen(true)} aria-label={t("从资产库选图或上传")} title={t("从资产库选图或上传")} data-image-url-pick>
+      <Button variant="secondary" size="icon-sm" disabled={disabled} onClick={() => setOpen(true)} aria-label={t("从资产库选图或上传")} title={t("从资产库选图或上传")} data-image-url-pick>
         <Images />
       </Button>
       <ImagePicker open={open} onClose={() => setOpen(false)} onPick={(img) => onChange(img.url)} />

@@ -16,7 +16,7 @@
     "test:pg": "TEST_DB=pg DB_SMOKE=1 node --import tsx --test --test-concurrency=1 tests/*.test.ts",
     "test:all": "npm test && npm run test:pg",
     "check": "tsc --noEmit",
-    "lint": "node scripts/lint-i18n-ignore.mjs",
+    "lint": "node scripts/lint-form-buttons.mjs && node scripts/lint-i18n-ignore.mjs",
     "build:mcp-app": "node --import tsx scripts/build-mcp-app.mjs",
     "build:form-runtime": "node scripts/build-form-runtime.mjs",
     "gen:skills": "node scripts/gen-builtin-skills.mjs",

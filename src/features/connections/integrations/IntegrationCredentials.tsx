@@ -224,7 +224,7 @@ function SecretHeadersSection({
               </FormRow>
               {row.configured && (
                 <div>
-                  <Button type="button" size="sm" variant="ghost" disabled={!!busy} onClick={() => void clear(row.name, row.scope)}>
+                  <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => void clear(row.name, row.scope)}>
                     {busy === `clear-${row.name}` && <Spinner aria-hidden className="size-3.5" />}
                     {busy === `clear-${row.name}` ? t("处理中…") : t("清除")}
                   </Button>

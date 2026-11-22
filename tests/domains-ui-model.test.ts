@@ -228,9 +228,10 @@ test("issuing waiting for CNAME and significant view changes", () => {
   assert.equal(viewChanged(v, { ...v, profile: null }), true);
 });
 
-test("add dialog buttons inside the form never submit implicitly", () => {
-  // 表单里除了提交按钮，其余按钮都要显式 type="button"（否则「先导入档案」「重试」「打开它」会把域名提交出去）
+test("add dialog: only the footer button submits the domain form", () => {
+  // <Button> 默认 type="button"（全仓约束见 tests/form-buttons.test.ts）；「先导入档案」「重试」「打开它」不会把域名提交出去
   const src = readFileSync(new URL("../src/features/domains/AddDomainDialog.tsx", import.meta.url), "utf8");
-  const bad = [...src.matchAll(/<Button\b[^>]*>/g)].map((m) => m[0]).filter((tag) => !/\btype=/.test(tag) && !/\basChild\b/.test(tag));
-  assert.deepEqual(bad, []);
+  const submits = [...src.matchAll(/<Button\b[^>]*type="submit"[^>]*>/g)].map((m) => m[0]);
+  assert.equal(submits.length, 1);
+  assert.match(submits[0], /form="add-domain-form"/);
 });

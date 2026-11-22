@@ -289,3 +289,27 @@ test("apps domain branch unchanged：绑了 DOMAINS 后，APPS_DOMAIN 子域名�
   const plain = envWith({ [APP]: ok });
   assert.equal((await worker.fetch(new Request(`https://lp.brand.com/${APP}/`), plain.env)).status, 200);
 });
+
+test("// 开头的路径不换内部主机名：客户域名根路由、带前缀路由与应用子域名都还是原脚本的 <脚本>.apps.internal", async () => {
+  const { env, seen } = domainsEnv({ "host:lp.brand.com": TABLE });
+  await worker.fetch(new Request("https://lp.brand.com//lp-springsale1.apps.internal/x"), env);
+  await worker.fetch(new Request("https://lp.brand.com/spring//lp-springsale1.apps.internal/x"), env);
+  const app = envWith({ [APP]: ok }, { APPS_DOMAIN: "apps.acme.com" });
+  await worker.fetch(new Request(`https://${APP}.apps.acme.com//lp-springsale1.apps.internal/x`), app.env);
+  assert.deepEqual(seen, [`${ROOT} ${ROOT}.apps.internal//lp-springsale1.apps.internal/x`, `${SPRING} ${SPRING}.apps.internal//lp-springsale1.apps.internal/x`]);
+  assert.deepEqual(app.seen, [`${APP} ${APP}.apps.internal//lp-springsale1.apps.internal/x`]);
+});
+
+test("带前缀路由下脚本回的跳转补回前缀：/ 开头的相对地址与内部地址都改成客户地址；根路由、// 与别的站点的不动", async () => {
+  const redirectTo = (loc: string) => () => new Response(null, { status: 302, headers: { location: loc } });
+  const make = (loc: string) => {
+    const base = envWith({ [ROOT]: redirectTo(loc), [SPRING]: redirectTo(loc) }, { APPS_DOMAIN: "apps.acme.com" });
+    return { ...base.env, DOMAINS: { get: async () => TABLE } };
+  };
+  const loc = async (url: string, to: string) => (await worker.fetch(new Request(url), make(to))).headers.get("location");
+  assert.equal(await loc("https://lp.brand.com/spring/a", "/about/?x=1"), "/spring/about/?x=1");
+  assert.equal(await loc("https://lp.brand.com/spring/a", `https://${SPRING}.apps.internal/about`), "https://lp.brand.com/spring/about");
+  assert.equal(await loc("https://lp.brand.com/spring/a", "//cdn.example.com/x"), "//cdn.example.com/x");
+  assert.equal(await loc("https://lp.brand.com/spring/a", "https://shop.example.com/"), "https://shop.example.com/");
+  assert.equal(await loc("https://lp.brand.com/a", "/about/"), "/about/");
+});

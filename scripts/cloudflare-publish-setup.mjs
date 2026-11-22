@@ -119,7 +119,14 @@ await deploy(dispatcher, "worker.js", {
     ...(appsDomain ? [{ type: "plain_text", name: "APPS_DOMAIN", text: appsDomain }] : []),
     ...(domainsKv ? [{ type: "kv_namespace", name: "DOMAINS", namespace_id: domainsKv }] : []),
   ],
+  // 没给 --domains-kv：请 Cloudflare 保留上一版已有的 KV 绑定（DOMAINS），重新部署不把客户自定义域名弄丢
+  ...(domainsKv ? {} : { keep_bindings: ["kv_namespace"] }),
 });
+if (!domainsKv)
+  console.warn(
+    "注意：没有传 --domains-kv。已请求保留上一版的 KV 绑定；如果这个 Kumi 开了客户自定义域名（设置了 CF_DOMAINS_KV_NAMESPACE_ID），" +
+      "请带上 --domains-kv <同一个命名空间 id> 重新运行，确认分发 Worker 绑着 DOMAINS，否则客户域名上的页面全部 404。",
+  );
 await api("POST", `/workers/scripts/${dispatcher}/subdomain`, JSON.stringify({ enabled: true, previews_enabled: false }), { "Content-Type": "application/json" });
 if (appsDomain && zoneName) {
   // 子域名形式：通配 DNS + 路由（幂等；已有的不一致时警告）

@@ -137,7 +137,27 @@ async function serveCustomHost(request, env, url, host) {
   if (!m) return neutral(404);
   if (m.path === null) return Response.redirect(`${url.origin}${m.prefix}/${url.search}`, 301);
   if (isKumiChannel(m.path)) return neutral(404);
-  return dispatch(request, env, m.script, m.path, url.search, false);
+  const res = await dispatch(request, env, m.script, m.path, url.search, false);
+  return m.prefix === "/" ? res : withPrefixedLocation(res, m.prefix, m.script, url.origin);
+}
+
+/**
+ * 脚本回的跳转是按它自己的根写的（例 /about、或内部地址 https://lp-x.apps.internal/about）：客户域名上它挂在前缀下面，
+ * 要补回前缀，否则跳出这个页面。以 // 开头（协议相对）与别的站点的地址不动。
+ */
+function withPrefixedLocation(res, prefix, script, origin) {
+  const loc = res.headers.get("location");
+  if (res.status < 300 || res.status >= 400 || !loc) return res;
+  let next;
+  if (loc.startsWith("/") && !loc.startsWith("//")) next = prefix + loc;
+  else {
+    const inner = `https://${script}.apps.internal/`;
+    if (loc.startsWith(inner)) next = origin + prefix + loc.slice(inner.length - 1);
+  }
+  if (next === undefined) return res;
+  const out = new Response(res.body, res);
+  out.headers.set("location", next);
+  return out;
 }
 
 /**
@@ -146,7 +166,10 @@ async function serveCustomHost(request, env, url, host) {
  * apps：应用分发（子域名 / 路径形式）。只有它开放 /__kumi/ 应用工具调用（只认 Kumi 签过名的）；客户域名分支传 false。
  */
 async function dispatch(request, env, name, pathname, search, apps) {
-  const inner = new URL(pathname + search, `https://${name}.apps.internal`);
+  // 先定主机再赋路径：new URL("//别的主机/x", base) 会把 // 开头的路径当成协议相对地址，换掉内部主机名
+  const inner = new URL(`https://${name}.apps.internal/`);
+  inner.pathname = pathname;
+  inner.search = search;
   const headers = new Headers(request.headers);
   headers.delete("x-kumi-verified");
   let allow = "[]";

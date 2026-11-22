@@ -99,8 +99,8 @@ export function _setSyncHookForTests(fn: typeof syncHook): void {
   syncHook = fn;
 }
 
-/** 一轮同步（不排任务；KV 出错原样抛出） */
-async function syncOnce(domainId: string, cfg: DomainsCf): Promise<SyncResult> {
+/** 一轮同步（不排任务；KV 出错原样抛出）。handoff：写完发现认领换了人，转给新持有者再同步一次（只转一层） */
+async function syncOnce(domainId: string, cfg: DomainsCf, handoff = true): Promise<SyncResult> {
   for (let round = 0; round < SYNC_ROUNDS; round++) {
     const row = await repo(Domains).findOne({ where: { id: domainId } });
     if (!row) return { status: "skipped", reason: "gone" };
@@ -112,7 +112,15 @@ async function syncOnce(domainId: string, cfg: DomainsCf): Promise<SyncResult> {
     await syncHook?.("beforePut", domainId, value.v);
     await putRoutes(row.host, value, cfg);
     // 写完：版本还是这一版才算数；变了说明有更新的改动，可能被这次的旧值盖住，再写一轮
-    if ((await revOf(domainId)) === value.v) return { status: "synced", v: value.v, count: Object.keys(value.routes).length };
+    if ((await revOf(domainId)) !== value.v) continue;
+    // 再看认领：推导之后主机名被释放或换了持有者，这次写进去的就不该留着——有新持有者按它的库重写，没人持有就删
+    const holder = await repo(DomainClaims).findOneBy({ host: row.host });
+    if (holder?.domainId !== row.id) {
+      if (holder && handoff) await syncOnce(holder.domainId, cfg, false);
+      else if (!holder) await deleteRoutes(row.host, cfg);
+      return { status: "skipped", reason: "not_claimed" };
+    }
+    return { status: "synced", v: value.v, count: Object.keys(value.routes).length };
   }
   throw new CfDomainError("CF_UNAVAILABLE", "路径表版本一直在变，稍后再写");
 }
@@ -206,13 +214,15 @@ export async function reconcileDomains(): Promise<ReconcileReport> {
       try {
         const want = await derive(row);
         if (typeof want !== "string") {
+          // 值不对、没有、不是 JSON（KV_BAD_VALUE）都按库重写
           if (!sameValue(await readRoutes(row.host, cfg), want)) {
             const r = await syncDomainRoutes(row.id);
             if (r.status === "synced") report.repaired.push(row.host);
             else if (r.status === "queued") report.errors++;
           }
-        } else if (!claims.has(row.host) && (await readRoutes(row.host, cfg)) !== null) {
-          // 没人认领这个主机名，KV 却还在（释放时删 KV 失败等）：删掉。被别的域名认领的由那个域名自己对
+        } else if ((await readRoutes(row.host, cfg)) !== null && !(await repo(DomainClaims).findOneBy({ host: row.host }))) {
+          // 没人认领这个主机名，KV 却还在（释放时删 KV 失败等；值不是 JSON 也一样）：删掉。认领现查，不用批次开头的预取值。
+          // 被别的域名认领的由那个域名自己对
           await deleteRoutes(row.host, cfg);
           report.repaired.push(row.host);
         }
@@ -239,14 +249,23 @@ export async function reconcileDomains(): Promise<ReconcileReport> {
 /** 孤儿主机名这一组的指纹：同一组只通知一次，变了再通知 */
 export const orphanKey = (orphans: string[]): string => (orphans.length ? createHash("sha256").update(orphans.join("\n")).digest("hex").slice(0, 16) : "");
 
-/** 通知平台管理员：发到每位平台管理员加入的一个工作空间（看得到铃铛的地方）；没有平台管理员只记日志 */
+/** 通知平台管理员：发到每位平台管理员加入的一个工作空间（看得到铃铛的地方）；没有平台管理员只记日志。逐个失败只记日志，不让对账任务失败重发 */
 export async function notifyOrphans(orphans: string[]): Promise<void> {
-  const { platformAdminUserIds } = await import("../billing/risk.ts");
-  const admins = await platformAdminUserIds();
+  let admins: string[] = [];
+  try {
+    const { platformAdminUserIds } = await import("../billing/risk.ts");
+    admins = await platformAdminUserIds();
+  } catch (e) {
+    return void log.warn("[domains] 孤儿主机名：读平台管理员失败", { err: e instanceof Error ? e.message : String(e) });
+  }
   if (!admins.length) return void log.warn("[domains] 发现孤儿主机名，但没有平台管理员可通知（PLATFORM_ADMIN_USER_IDS 未设置）", { count: orphans.length });
   for (const userId of admins) {
-    const m = await repo(Memberships).findOne({ where: { userId }, select: { workspaceId: true, userId: true }, order: { workspaceId: "ASC" } });
-    if (m) await notify({ workspaceId: m.workspaceId, userId, actorId: "system", kind: "domain_orphans", assetId: null, data: { count: orphans.length, name: orphans.slice(0, 3).join(", ") } });
+    try {
+      const m = await repo(Memberships).findOne({ where: { userId }, select: { workspaceId: true, userId: true }, order: { workspaceId: "ASC" } });
+      if (m) await notify({ workspaceId: m.workspaceId, userId, actorId: "system", kind: "domain_orphans", assetId: null, data: { count: orphans.length, name: orphans.slice(0, 3).join(", ") } });
+    } catch (e) {
+      log.warn("[domains] 孤儿主机名：通知平台管理员失败", { userId, err: e instanceof Error ? e.message : String(e) });
+    }
   }
 }
 

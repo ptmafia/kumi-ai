@@ -29,7 +29,7 @@ const cfEnv = {
 Object.assign(process.env, cfEnv);
 
 const { startFakeCloudflare } = await import("./helpers/fake-cloudflare.ts");
-const { setupTestDb, teardownTestDb, stopInflightRuns, testDialect } = await import("./helpers/db.ts");
+const { setupTestDb, teardownTestDb, stopInflightRuns, testDialect, seedWorkspace } = await import("./helpers/db.ts");
 const { startApp } = await import("./helpers/scripted-model.ts");
 const fake = await startFakeCloudflare({ ...CF, activateAfterMs: 3_600_000, hostnameMode: "auto" });
 process.env.CF_API_BASE = fake.base;
@@ -255,6 +255,52 @@ test("reconcile repairs kv and reports orphan hostnames：被改坏 / 丢了的 
   await repo(ScheduledJobs).update({ id: job!.id }, { nextRunAt: T + 5 * 86_400_000 });
   await R.ensureReconcileJob();
   assert.equal(Number((await getJob(R.RECONCILE_WORKSPACE, R.RECONCILE_JOB, "daily"))!.nextRunAt), T + 5 * 86_400_000);
+});
+
+const kvUrl = (host: string) => `${fake.base}/accounts/${CF.accountId}/storage/kv/namespaces/${CF.kvNamespace}/values/${encodeURIComponent(`host:${host}`)}`;
+const putRaw = (host: string, text: string) => fetch(kvUrl(host), { method: "PUT", body: text, headers: { authorization: `Bearer ${CF.token}`, "content-type": "application/octet-stream" } });
+
+test("kv value not json is repaired：持有认领的按库重写、没人认领的删掉；对账不报错", async () => {
+  const held = "lp.bad-held.com";
+  const id = await activeDomain(held);
+  const p = await page("坏值");
+  await publishTo(id, p, "/");
+  await R.syncDomainRoutes(id);
+  const want = kv(held);
+  assert.equal((await putRaw(held, "{not json")).status, 200);
+  assert.equal(fake.kvGet(`host:${held}`), "{not json");
+  const loose = await app.request("/domains", "POST", { host: "lp.bad-loose.com" });
+  assert.equal(loose.status, 200, loose.text);
+  await putRaw("lp.bad-loose.com", "<<garbage>>");
+  const r = await R.reconcileDomains();
+  assert.deepEqual(kv(held), want, "坏值按库重写");
+  assert.equal(fake.kvGet("host:lp.bad-loose.com"), undefined, "没人认领的坏值删掉");
+  assert.ok(r.repaired.includes(held) && r.repaired.includes("lp.bad-loose.com"));
+});
+
+test("sync rechecks claim after write：写完发现认领被释放就删 KV，换了持有者就按新持有者重写", async () => {
+  const host = "lp.claim-move.com";
+  const id = await activeDomain(host);
+  const p = await page("认领");
+  await publishTo(id, p, "/");
+  // 写之前的一刻主机名被释放（认领没了）：写进去的这份要删掉
+  R._setSyncHookForTests(async (stage, did) => {
+    if (stage === "beforePut" && did === id) await repo(DomainClaims).delete({ host });
+  });
+  assert.deepEqual(await R.syncDomainRoutes(id), { status: "skipped", reason: "not_claimed" });
+  R._setSyncHookForTests(undefined);
+  assert.equal(kv(host), undefined);
+  // 换了持有者（另一个域名行认领了同名主机）：按新持有者的库重写（它下面没有页面 → 空表）
+  // （另一个工作空间加了同名域名：认领空着时可以添加）
+  const B = await seedWorkspace({ workspaceId: "ws_dom_rt_b", userId: "u_dom_rt_b", name: "B" });
+  const oid = (await S.addDomain(B.ctx, { host })).id;
+  await repo(DomainClaims).insert({ host, domainId: id, workspaceId: ws, createdAt: Date.now() });
+  R._setSyncHookForTests(async (stage, did) => {
+    if (stage === "beforePut" && did === id) await repo(DomainClaims).update({ host }, { domainId: oid });
+  });
+  assert.equal((await R.syncDomainRoutes(id)).status, "skipped");
+  R._setSyncHookForTests(undefined);
+  assert.deepEqual(kv(host), { v: await rev(oid), ws: S.wsHash("ws_dom_rt_b"), routes: {}, notFound: null });
 });
 
 test("concurrent publishes keep both routes (two nodes)：两个进程同时往同一域名发页面，各自同步，KV 最后一份包含全部路由", { skip: testDialect() === "pg" ? false : "需要 TEST_DB=pg", timeout: 120_000 }, async () => {

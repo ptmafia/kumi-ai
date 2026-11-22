@@ -123,7 +123,10 @@ export async function startLocalEdge(o) {
     return [w, { name: "outbound", compatibilityDate: "2025-09-01", modules: [{ type: "ESModule", path: "outbound.js", contents: outboundSource }], bindings: { allow } }];
   };
 
+  /** close() 之后不再新建实例（在途请求触发的 instanceFor 不能在关闭后又起一个 workerd） */
+  let closed = false;
   const instanceFor = async (script, allow) => {
+    if (closed) throw new Error("本地边缘已关闭");
     const name = variantName(script, allow);
     let v = instances.get(name);
     if (!v) {
@@ -240,6 +243,7 @@ export async function startLocalEdge(o) {
       if (o.scripts.has(script)) await instanceFor(script, "[]").catch(() => {});
     },
     async close() {
+      closed = true;
       await new Promise((r) => v4.close(() => r()));
       await new Promise((r) => (v6.listening ? v6.close(() => r()) : r()));
       await dispatcher.dispose();

@@ -84,14 +84,17 @@ test("--apps-domain 不在 --zone 下时直接报错；已有记录不是代理 
   }
 });
 
-test("--domains-kv：分发 Worker 绑上路径表 KV（DOMAINS）；不给时不绑", async () => {
+test("--domains-kv：分发 Worker 绑上路径表 KV（DOMAINS）；不给时不绑、请求保留上一版的 KV 绑定并警告", async () => {
   const cf = await mockCf({ routes: [], records: [] });
   try {
     const env = { ...process.env, CF_API_BASE: cf.base, CF_ACCOUNT_ID: "acc", CF_API_TOKEN: "t", CF_DISPATCH_SECRET: "s" };
-    await run(process.execPath, ["scripts/cloudflare-publish-setup.mjs"], { env });
+    const plain = await run(process.execPath, ["scripts/cloudflare-publish-setup.mjs"], { env });
     assert.doesNotMatch(cf.puts["kumi-dispatch"]!, /"DOMAINS"/);
+    assert.match(cf.puts["kumi-dispatch"]!, /"keep_bindings":\["kv_namespace"\]/, "没给时保留上一版的 KV 绑定");
+    assert.match(plain.stderr, /没有传 --domains-kv/);
     await run(process.execPath, ["scripts/cloudflare-publish-setup.mjs", "--domains-kv", "kv123"], { env });
     assert.match(cf.puts["kumi-dispatch"]!, /\{"type":"kv_namespace","name":"DOMAINS","namespace_id":"kv123"\}/);
+    assert.doesNotMatch(cf.puts["kumi-dispatch"]!, /keep_bindings/);
   } finally {
     cf.close();
   }

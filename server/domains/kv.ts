@@ -7,7 +7,7 @@
 //   GET    同上                                                         回原文（不是 JSON 信封），没有这个键 404
 //   DELETE 同上
 // 键名要 URL 编码（host:… 里的冒号）。刚写完 Kumi 自查直接读源（这里的 readRoutes），不走边缘缓存。
-import { cfRequest, envelope, requireDomainsCf, CfDomainError, type DomainsCf } from "./cloudflare.ts";
+import { cfRequest, envelope, requireDomainsCf, type DomainsCf } from "./cloudflare.ts";
 
 export const routesKey = (host: string) => `host:${host}`;
 
@@ -27,8 +27,11 @@ export async function deleteRoutes(host: string, cfg: DomainsCf = requireDomains
   envelope(res, "DELETE", path);
 }
 
-/** 读源：没有这个键返回 null；值不是 JSON 视为坏值，报错（对账会按库重写） */
-export async function readRoutes<T = unknown>(host: string, cfg: DomainsCf = requireDomainsCf()): Promise<T | null> {
+/** readRoutes 读到的值不是 JSON（坏值）：和「值不对」同样处理——持有认领就按库重写，没人认领就删 */
+export const KV_BAD_VALUE: unique symbol = Symbol("KV_BAD_VALUE");
+
+/** 读源：没有这个键返回 null；值不是 JSON 返回 KV_BAD_VALUE（不抛，对账据此修复） */
+export async function readRoutes<T = unknown>(host: string, cfg: DomainsCf = requireDomainsCf()): Promise<T | null | typeof KV_BAD_VALUE> {
   const path = valuePath(cfg, host);
   const res = await cfRequest(cfg, "GET", path);
   if (res.status === 404) return null;
@@ -36,6 +39,7 @@ export async function readRoutes<T = unknown>(host: string, cfg: DomainsCf = req
   try {
     return JSON.parse(res.text) as T;
   } catch {
-    throw new CfDomainError("CF_ERROR", `路径表 ${routesKey(host)} 的值不是 JSON`);
+    console.warn(`[domains] 路径表 ${routesKey(host)} 的值不是 JSON`);
+    return KV_BAD_VALUE;
   }
 }

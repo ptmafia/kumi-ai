@@ -35,6 +35,10 @@ CF_ACCOUNT_ID=... CF_API_TOKEN=... node scripts/cloudflare-publish-setup.mjs \
 
 没绑 `DOMAINS` 时一切照旧。KV 全球最终一致，改路由后约 1 分钟各地生效。
 
+- 重新运行初始化脚本时不带 `--domains-kv`，会请求保留上一版的 KV 绑定（`keep_bindings`）并打印警告；开了自定义域名就务必带上。
+- 本 Worker 只挂在应用发布域与 SaaS 区上，不要挂在 Kumi 自己的其他主机名上：不属于 `APPS_DOMAIN` 的主机都会被当成客户域名去查路径表。
+- Kumi 每天按库里的域名逐个对账 KV，不枚举 KV 的全部键；彻底删除时没删掉的残留键对应的自定义主机名已经不在，流量到不了。
+
 ## 应用工具（outbound Worker 与验签）
 
 初始化脚本同时部署 `<dispatch Worker 名>-outbound`（`outbound.js`）。dispatch Worker 的 namespace 绑定配置了它（参数 `allow`）：

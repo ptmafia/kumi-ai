@@ -142,7 +142,8 @@ export async function handleLandingPagesApi(req: IncomingMessage, res: ServerRes
   if (parts.length === 5 && sub === "versions" && parts[4] === "restore" && method === "POST") return send(res, await restoreVersion(ctx, id, Number(parts[3]), ui)), true;
   if (parts.length === 3 && sub === "check" && method === "GET") return send(res, await (await import("./service.ts")).checkPage(ctx, id, ui)), true;
   if (parts.length === 3 && sub === "publish" && method === "POST") {
-    const b = parse(z.object({ version: z.number().int().positive().optional(), note: z.string().max(500).optional() }).strict(), (await json(req, 8 * 1024)) ?? {});
+    // domainId / path：发到客户域名（null = 回到 Kumi 默认地址；不给 = 照现在的绑定）
+    const b = parse(z.object({ version: z.number().int().positive().optional(), note: z.string().max(500).optional(), domainId: z.string().max(80).nullable().optional(), path: z.string().max(1000).optional() }).strict(), (await json(req, 8 * 1024)) ?? {});
     return send(res, await (await import("./publish.ts")).publishPage(ctx, id, b, ui)), true;
   }
   if (parts.length === 3 && sub === "unpublish" && method === "POST") {
@@ -150,10 +151,14 @@ export async function handleLandingPagesApi(req: IncomingMessage, res: ServerRes
     return send(res, await getPage(ctx, id, base)), true;
   }
   if (parts.length === 3 && sub === "address" && method === "POST") {
-    const b = parse(z.object({ slug: z.string().max(60) }).strict(), await json(req, 1024));
-    await (await import("./publish.ts")).changeAddress(ctx, id, b.slug, ui);
-    return send(res, await getPage(ctx, id, base)), true;
+    // { slug } 改 Kumi 地址标识；{ domainId, path } 换到客户域名（domainId: null 回到 Kumi 默认地址）。返回页面记录，发到了新地址时多一项 publish（PublishResult）
+    const b = parse(z.object({ slug: z.string().max(60).optional(), domainId: z.string().max(80).nullable().optional(), path: z.string().max(1000).optional() }).strict(), await json(req, 4096));
+    if ((b.slug === undefined) === (b.domainId === undefined)) fail(400, "要给新地址：slug，或 domainId（可为 null）与 path", undefined, { code: "invalid_address" });
+    const r = await (await import("./publish.ts")).changeAddress(ctx, id, b, ui);
+    return send(res, { ...(await getPage(ctx, id, base)), ...(r ? { publish: r } : {}) }), true;
   }
+  // 页面里内嵌表单的「允许来源」是否已含客户域名（发布到域名前后检查；一键加入用表单设置的写接口 PUT /api/forms/:id/settings）
+  if (parts.length === 3 && sub === "form-origins" && method === "GET") return send(res, await (await import("../forms/api.ts")).formOriginsCheck(ctx, id, query.get("domainId"))), true;
   if (parts.length === 3 && sub === "media" && method === "POST") {
     const { row } = await loadPage(ctx, id, "edit");
     const M = await import("./media.ts");

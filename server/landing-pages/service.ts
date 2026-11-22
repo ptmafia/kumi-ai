@@ -73,6 +73,21 @@ export async function plannedHost(ctx: Context, slug: string, base: string): Pro
   return cfg ? { host: "edge", url: publishedUrl(cfg, edgeScriptName(slug)) } : { host: "kumi", url: kumiHostedUrl(base, slug) };
 }
 
+/** 页面记着的客户域名地址（域名明细还在时）；没有 null */
+export async function domainPlacementOf(row: Pick<LandingPageRow, "workspaceId" | "domainId" | "path">): Promise<{ id: string; host: string; path: string; profileAssetId: string | null } | null> {
+  if (!row.domainId) return null;
+  const { Domains } = await import("../db/entities.ts");
+  const d = await repo(Domains).findOne({ where: { id: row.domainId, workspaceId: row.workspaceId }, select: { id: true, host: true, profileAssetId: true } });
+  return d ? { id: d.id, host: d.host, path: row.path ?? "/", profileAssetId: d.profileAssetId } : null;
+}
+
+/** 现在发布会发到哪：页面记着客户域名地址时就是它（边缘），否则同 plannedHost */
+export async function plannedFor(ctx: Context, row: Pick<LandingPageRow, "workspaceId" | "slug" | "domainId" | "path">, base: string): Promise<{ host: LandingPageHost; url: string }> {
+  const d = await domainPlacementOf(row);
+  if (d) return { host: "edge", url: (await import("../../shared/domains/path.ts")).fullUrl(d.host, d.path) };
+  return plannedHost(ctx, row.slug, base);
+}
+
 async function livePublished(row: LandingPageRow): Promise<{ source: string; snapshot: SeoSnapshot | null } | null> {
   if (!row.publishedVersion) return null;
   const v = await repo(LandingPageVersions).findOne({ where: { pageId: row.id, version: row.publishedVersion }, select: { pageId: true, version: true, workspaceId: true, sourceSha: true, settingsSha: true } });
@@ -96,7 +111,8 @@ export async function pageRecord(ctx: Context, p: LoadedPage, base: string): Pro
     publishedVersion: row.publishedVersion,
     url: row.publishedVersion ? row.publishedUrl : null,
     host: hostOf(row),
-    planned: await plannedHost(ctx, row.slug, base),
+    planned: await plannedFor(ctx, row, base),
+    domain: await domainPlacementOf(row).then((d) => (d ? { id: d.id, host: d.host, path: d.path } : null)),
     settings,
     hasUnpublishedChanges: live !== null && (live.source !== row.draft || seoChanged),
     draftHash: row.draftSha,

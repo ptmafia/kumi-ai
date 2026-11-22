@@ -19,7 +19,7 @@ import { createHash } from "node:crypto";
 import { In, IsNull } from "typeorm";
 import { JSDOM } from "jsdom";
 import { repo } from "../db/data-source.ts";
-import { AssetPaths, Assets, LandingPages, ScheduledJobs, Users, type LandingPageRow } from "../db/entities.ts";
+import { AssetPaths, Assets, LandingPages, PtengineProfiles, ScheduledJobs, Users, type LandingPageRow } from "../db/entities.ts";
 import { audit, fail, now, requireEdit, type Context } from "../store";
 import { log } from "../log";
 import { getBlobText, putBlob } from "../blobs/store.ts";
@@ -436,6 +436,31 @@ async function forgetMany(ids: string[]): Promise<void> {
   const { invalidate } = await import("../cluster/invalidate.ts");
   if (ids.length > 50) return invalidate("lp", null);
   for (const id of ids) await invalidate("lp", id);
+}
+
+// ── 客户域名上的 Ptengine 追踪代码（设计 2026-11-22-domains.md §3.3、§3.5）──────────
+
+/** 这段代码里有没有同一个档案（sid）的 Ptengine 追踪代码（js.ptengine.jp / .com / 测试环境的 <sid>.js；同 Ptengine track-events 的去重口径） */
+export function hasPtengineTag(code: string, sid: string): boolean {
+  const esc = sid.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // i18n-ignore：结构 · 追踪代码的脚本地址（Ptengine 的 JS 主机 + /<sid>.js），与语言无关
+  return new RegExp(`ptengine[^"'<>\\s]*/${esc}\\.js`, "i").test(code);
+}
+
+export type TrackingState = "injected" | "code_tag" | "none";
+
+/**
+ * 发到客户域名的页面要注入的追踪代码：域名绑了档案就注入这个档案的（档案需要重新连接时照样注入：JS 是公开的，不依赖凭证）；
+ * 代码标签里已经有同一个 sid 的就不注入（code_tag）；没绑档案 none。
+ */
+export async function trackingFor(workspaceId: string, profileAssetId: string | null, code: CodeParts | null): Promise<{ snippet: string | null; state: TrackingState; profile: { id: string; sid: string } | null }> {
+  if (!profileAssetId) return { snippet: null, state: "none", profile: null };
+  const p = await repo(PtengineProfiles).findOne({ where: { id: profileAssetId, workspaceId }, select: { id: true, sid: true, area: true } });
+  if (!p) return { snippet: null, state: "none", profile: null };
+  const profile = { id: p.id, sid: p.sid };
+  if (code && hasPtengineTag(`${code.head}\n${code.bodyStart}\n${code.bodyEnd}`, p.sid)) return { snippet: null, state: "code_tag", profile };
+  const { trackingSnippet } = await import("../integrations/ptengine/client.ts");
+  return { snippet: trackingSnippet(p.sid, p.area), state: "injected", profile };
 }
 
 /** 一页：托管的清缓存（出页即新代码）；边缘的当场用已发布版本重新部署 */

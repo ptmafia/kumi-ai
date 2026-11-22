@@ -35,7 +35,7 @@ export function pageType(locale: Locale = "zh"): ObjectTypeDef {
     name: PAGE_TYPE,
     title: T(msg("落地页")),
     synonyms: [T(msg("落地页")), "landing page", "ランディングページ", "LP"],
-    description: T(msg("用 Kumi 做的落地页：叫什么、发布在哪个地址、线上是第几版、什么时候发布的、转化目标是什么。")),
+    description: T(msg("用 Kumi 做的落地页：叫什么、发布在哪个地址（客户自己的域名或 Kumi 地址）、属于哪个 Ptengine 档案、线上是第几版、什么时候发布的、转化目标是什么。")),
     kind: "entity",
     origin: "native",
     storage: "stored",
@@ -48,7 +48,9 @@ export function pageType(locale: Locale = "zh"): ObjectTypeDef {
       p(locale, "version", "number", msg("当前版本"), msg("线上的是第几版。"), { min: 0 }),
       p(locale, "published_at", "datetime", msg("发布时间"), msg("最近一次发布的时间。")),
       p(locale, "online", "boolean", msg("是否在线"), msg("页面现在能不能打开（下线后为否）。")),
-      p(locale, "host", "text", msg("托管方式"), msg("页面发在哪：Kumi 托管，或工作空间的应用发布地址。")),
+      p(locale, "host", "text", msg("托管方式"), msg("页面发在哪：客户自己的域名（domain）、Kumi 托管（kumi），或工作空间的应用发布地址（edge）。")),
+      p(locale, "domain", "text", msg("域名"), msg("页面发布所在的客户域名（例如 lp.brand.com）；发在 Kumi 地址时为空。"), { index: true }),
+      p(locale, "ptengine_profile", "text", msg("所属档案"), msg("域名所属的 Ptengine 档案：这个页面的访问数据计入这个档案。")),
       p(locale, "goal", "text", msg("转化目标"), msg("这个落地页希望访客做什么（例如领取试用装、预约）。")),
     ],
   };
@@ -174,6 +176,15 @@ export async function writePageObject(workspaceId: string, pageId: string): Prom
   const row = await repo(LandingPages).findOneBy({ id: pageId, workspaceId });
   const asset = await repo(Assets).findOne({ where: { id: pageId }, select: { id: true, name: true } });
   if (!row || !asset) return;
+  // 发在客户域名上：域名与它所属的档案（档案名；看不到名字时用 sid）
+  const { domainPlacementOf } = await import("./service.ts");
+  const place = row.publishedVersion ? await domainPlacementOf(row) : null;
+  let profile: string | null = null;
+  if (place?.profileAssetId) {
+    const pa = await repo(Assets).findOne({ where: { id: place.profileAssetId, workspaceId }, select: { id: true, name: true, deletedAt: true } });
+    profile = pa && !pa.deletedAt ? pa.name : null;
+  }
+  const { hostToUnicode } = await import("../../shared/domains/host.ts");
   await upsert(env, PAGE_TYPE, {
     page_id: row.id,
     name: asset.name,
@@ -181,7 +192,9 @@ export async function writePageObject(workspaceId: string, pageId: string): Prom
     version: row.publishedVersion,
     published_at: row.publishedVersion ? new Date(row.updatedAt).toISOString() : null,
     online: !!row.publishedVersion,
-    host: row.publishedVersion ? (row.host === "edge" ? "edge" : "kumi") : null,
+    host: row.publishedVersion ? (place ? "domain" : row.host === "edge" ? "edge" : "kumi") : null,
+    domain: place ? hostToUnicode(place.host) : null,
+    ptengine_profile: profile,
     goal: settingsOf(row).goal,
   });
 }

@@ -125,6 +125,11 @@ async function syncOnce(domainId: string, cfg: DomainsCf, handoff = true): Promi
   throw new CfDomainError("CF_UNAVAILABLE", "路径表版本一直在变，稍后再写");
 }
 
+/** 排一次整份同步（调用方在事务里改了 landing_pages、又不能在事务里写 KV 时用：例如落地页进回收站的钩子），任务提交后由定时任务写 */
+export async function queueDomainSync(workspaceId: string, domainId: string): Promise<void> {
+  await queueSync(workspaceId, domainId, schedulerNow());
+}
+
 async function queueSync(workspaceId: string, domainId: string, at: number): Promise<void> {
   // payload 每次都变：任务正在跑时又要求同步，跑完不删、稍后再跑一次（scheduler 的 rerunDelayMs 规则）
   await ensureJob(workspaceId, SYNC_JOB, domainId, at, { seq: randomUUID() });

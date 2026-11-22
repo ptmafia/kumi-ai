@@ -16,14 +16,16 @@
  * - publish：publish 发布草稿 / pause 下线 / resume 重新发布最近一次发布的版本。确认卡给将发布的地址、托管方式、版本说明与阻止项。
  * 模块加载时注册；server/modules/tools.ts 静态 import 这个文件。
  */
-import { fail } from "../store";
+import { fail, type Context } from "../store";
+import { repo } from "../db/data-source.ts";
+import { Assets, type LandingPageRow } from "../db/entities.ts";
 import { publicBaseUrl } from "../oauth.ts";
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import { registerModuleAdapter, staleRev, type ModuleAdapter } from "../modules/adapter.ts";
 import { core, requireGolden } from "./core.ts";
 import { applyOps, opCounts, OPS_EXAMPLE, OPS_SHAPE } from "./ops.ts";
 import { blockerText, blockingRules, compileFor, mediaShasOf, pageIssues, syncPageImages } from "./compile.ts";
-import { createPage, loadPage, plannedHost, seoIssues, writeDraft } from "./service.ts";
+import { createPage, domainPlacementOf, loadPage, plannedFor, seoIssues, writeDraft } from "./service.ts";
 import { casSettings, designSpecLogoUrl, parseSettingsSnapshot, seoChangeSummary, settingsOf, settingsSnapshot, writeSeoChange } from "./seo.ts";
 import { preflightOf } from "../../shared/landing-pages/seo.ts";
 
@@ -310,19 +312,24 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
   async publishPreview(ctx, id, action) {
     const { row } = await loadPage(ctx, id, "edit");
     const ui = await userLocale(ctx.userId);
-    const planned = await plannedHost(ctx, row.slug, publicBaseUrl());
-    const hostLine = translate(ui, planned.host === "edge" ? msg("发布到工作空间的应用发布地址") : msg("由 Kumi 托管"));
+    const planned = await plannedFor(ctx, row, publicBaseUrl());
+    const place = await domainPlacementOf(row);
+    const hostLine = place
+      ? translate(ui, msg("发布到客户域名 {host}"), { host: (await import("../../shared/domains/host.ts")).hostToUnicode(place.host) })
+      : translate(ui, planned.host === "edge" ? msg("发布到工作空间的应用发布地址") : msg("由 Kumi 托管"));
+    // 发到客户域名：旧地址怎么处理、装不装 Ptengine 追踪代码（确认卡上写清楚）
+    const domainLines = place ? await domainPreviewLines(ctx, row, place, planned.url, ui) : [];
     if (action === "pause") {
       if (!row.publishedVersion) return { summary: [], blocking: [translate(ui, msg("落地页还没有发布"))] };
       return { url: row.publishedUrl ?? undefined, summary: [translate(ui, msg("下线后这个地址就打不开了，随时可以重新发布"))], blocking: [] };
     }
     if (action === "resume") {
       if (row.publishedVersion) return { url: row.publishedUrl ?? undefined, summary: [], blocking: [translate(ui, msg("落地页已经在线上了"))] };
-      return { url: planned.url, summary: [hostLine, translate(ui, msg("重新发布最近一次发布的版本"))], blocking: [] };
+      return { url: planned.url, summary: [hostLine, translate(ui, msg("重新发布最近一次发布的版本")), ...domainLines], blocking: [] };
     }
     const c = await compileFor(ctx, row.draft);
     const rules = blockingRules([...c.issues, ...pageIssues(row.draft, await mediaShasOf(ctx.workspaceId, row.id)), ...seoIssues(settingsOf(row).seo)]);
-    const summary = [hostLine, row.publishedVersion ? translate(ui, msg("把现在的草稿存成新版本并替换线上的第 {version} 版"), { version: row.publishedVersion }) : translate(ui, msg("首次发布：把现在的草稿存成第一个线上版本"))];
+    const summary = [hostLine, row.publishedVersion ? translate(ui, msg("把现在的草稿存成新版本并替换线上的第 {version} 版"), { version: row.publishedVersion }) : translate(ui, msg("首次发布：把现在的草稿存成第一个线上版本")), ...domainLines];
     // 页面引用了却没加载的字体：提醒一句，不挡发布（编辑器打开时会按字体库 → Google 字体自动补，Agent 可以 module_edit { fonts: { resolveMissing: true } }）
     const { missingFontsOf } = await import("../../shared/fonts/usage.ts");
     const missing = missingFontsOf(core.parse(row.draft)).map((m) => m.family);
@@ -335,5 +342,20 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
     return pageStats(ctx, id, period ?? {});
   },
 };
+
+/** 发到客户域名的确认卡多几行：旧地址（/s/ 301 过来、别处的旧地址下线）、追踪代码（装哪个档案的 / 代码标签里已有 / 没绑档案） */
+async function domainPreviewLines(ctx: Context, row: LandingPageRow, place: { profileAssetId: string | null }, url: string, ui: Locale): Promise<string[]> {
+  const out: string[] = [];
+  if (row.publishedVersion && row.publishedUrl && row.publishedUrl !== url)
+    out.push(row.host === "kumi" ? translate(ui, msg("原来的 Kumi 地址会 301 跳转到新地址，印出去的链接不会失效")) : translate(ui, msg("原来的地址 {url} 会下线"), { url: row.publishedUrl }));
+  else if (!row.domainId || !row.publishedVersion) out.push(translate(ui, msg("Kumi 默认地址会 301 跳转到这个地址")));
+  const C = await import("./code.ts");
+  const t = await C.trackingFor(ctx.workspaceId, place.profileAssetId, (await C.effectiveCodeFor(ctx.workspaceId, row)).parts);
+  const name = t.profile ? ((await repo(Assets).findOne({ where: { id: t.profile.id }, select: { id: true, name: true } }))?.name ?? "") : "";
+  if (t.state === "injected") out.push(translate(ui, msg("页面会装上 Ptengine 档案「{name}」的追踪代码"), { name }));
+  else if (t.state === "code_tag") out.push(translate(ui, msg("代码标签里已经有档案「{name}」的 Ptengine 追踪代码，不重复安装"), { name }));
+  else out.push(translate(ui, msg("这个域名没有绑定 Ptengine 档案，不装追踪代码")));
+  return out;
+}
 
 registerModuleAdapter(landingPageAdapter);

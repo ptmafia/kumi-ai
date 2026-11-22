@@ -14,9 +14,12 @@
  *   GET    /api/landing-pages/:id/versions/:v/html   → { html }（这一版的成品，预览用；前端放进 AssetFrame）
  *   POST   /api/landing-pages/:id/versions/:v/restore → { rev }（把这一版的源换回草稿）
  *   GET    /api/landing-pages/:id/check              → LandingPageCheck（草稿的页面检查：问题与阻止发布项）
- *   POST   /api/landing-pages/:id/publish            { version? } → { version, url, host }（不给 version = 把草稿存成新版本再发布）
- *   POST   /api/landing-pages/:id/unpublish          → LandingPageRecord
- *   POST   /api/landing-pages/:id/address            { slug } → LandingPageRecord（已发布时发到新地址、旧地址下线）
+ *   POST   /api/landing-pages/:id/publish            { version?, note?, domainId?, path? } → LandingPagePublishResult（不给 version = 把草稿存成新版本再发布；
+ *                                                    domainId 是客户域名 = 发到 https://<host><path>/，null = 回到 Kumi 默认地址，不给 = 照页面记着的地址）
+ *   POST   /api/landing-pages/:id/unpublish          → LandingPageRecord（在客户域名上的删路由，页面记着的地址保留）
+ *   POST   /api/landing-pages/:id/address            { slug } | { domainId, path? } → LandingPageRecord & { publish?: LandingPagePublishResult }（已发布时发到新地址、旧地址下线 / 删路由；
+ *                                                    原来在 /s/ 的 301 到客户地址）
+ *   GET    /api/landing-pages/:id/form-origins?domainId= → LandingPageFormOrigins（内嵌表单的允许来源是否已含客户域名）
  *   POST   /api/landing-pages/:id/media              图片原始字节（Content-Type 是图片类型）、multipart（第一个文件）、{ dataUrl } 或 { url } → LandingPageMedia
  *                                                    （存成图片资产并登记到这份页面名下；地址 /api/files/<图片资产>/<sha>.<ext>，见 shared/images.ts）
  *   GET    /api/landing-pages/:id/zip                → application/zip（index.html + img/*，自托管）
@@ -189,8 +192,10 @@ export interface LandingPageRecord {
   publishedVersion: number | null;
   url: string | null;
   host: LandingPageHost | null;
-  /** 现在发布会用哪种托管、发到哪个地址（工作空间开了应用发布 → edge，否则 kumi） */
+  /** 现在发布会用哪种托管、发到哪个地址（记着客户域名地址 → 那个地址；工作空间开了应用发布 → edge，否则 kumi） */
   planned: { host: LandingPageHost; url: string };
+  /** 页面记着的客户域名地址（发布在那里，或下线前在那里 / 还没发布先选好的）；在 Kumi 默认地址时 null。path 是规范化后的路径，根路径 "/" */
+  domain: { id: string; host: string; path: string } | null;
   settings: LandingPageSettings;
   /** 草稿和线上版本的源（或 SEO 与分享设置）不同 */
   hasUnpublishedChanges: boolean;
@@ -207,6 +212,26 @@ export interface LandingPageRecord {
   plan: LandingPagePlanView | null;
   /** 导入来源（导入网页）；不是导入的为 null */
   import?: LandingPageImportView | null;
+}
+
+/**
+ * POST …/publish 的结果。发到客户域名时多几项：domain、routes（路径表：synced 已生效 / queued 稍后由后台写好——界面说「稍后生效」/ skipped 没写）、
+ * routesRetryAt（queued 时的重试时间）、tracking（Ptengine 追踪代码：injected 注入了 / code_tag 代码标签里已有同一档案的 / none 域名没绑档案）。
+ */
+export interface LandingPagePublishResult {
+  version: number;
+  url: string;
+  host: LandingPageHost;
+  domain?: { id: string; host: string; path: string };
+  routes?: "synced" | "queued" | "skipped";
+  routesRetryAt?: number;
+  tracking?: "injected" | "code_tag" | "none";
+}
+
+/** GET …/form-origins：只列设了允许来源的表单；allowed = 允许来源已含 origin；canEdit = 能一键加入（对表单有编辑权限） */
+export interface LandingPageFormOrigins {
+  origin: string | null;
+  forms: { id: string; name: string; allowedOrigins: string[]; allowed: boolean; canEdit: boolean }[];
 }
 
 export interface LandingPageVersionInfo {

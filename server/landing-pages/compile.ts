@@ -248,7 +248,20 @@ export type CompiledPage = { html: string; files: Record<string, Uint8Array>; is
 export type PageSeoInput = { snapshot: SeoSnapshot | null; pageUrl: string | null; icon32Sha?: string | null; icon180Sha?: string | null };
 
 /** 源 → 发布产物（files 含 /index.html、/img/*、网站图标两档与 /fonts/*，信标与 SEO 已注入）+ 全部检查结果 + 阻止项（规则去重）。fonts：server/fonts/publish.ts 算好的字体清单 */
-export async function compilePage(source: string, pageId: string, o: { base?: string; document: string; issues: LandingPageIssue[]; seo?: PageSeoInput; fonts?: PublishedFont[]; code?: CodeParts | null }): Promise<CompiledPage> {
+/**
+ * 在 <head> 的最前面插一段（发到客户域名时的 Ptengine 追踪代码，publish.ts）；没有 <head> 时放在文档最前面。
+ * 只在发布产物里，不进源；托管页与预览不调。
+ */
+export function injectHeadStart(html: string, text: string): string {
+  // i18n-ignore：结构 · <head> 开始标签（与语言无关；没命中就放在文档最前面）
+  const m = /<head\b[^>]*>/i.exec(html);
+  if (!m) return `${text}\n${html}`;
+  const at = m.index + m[0].length;
+  return `${html.slice(0, at)}\n${text}\n${html.slice(at)}`;
+}
+
+/** headStart：插在 <head> 最前面的代码（客户域名上的 Ptengine 追踪代码）；不给就和原来完全一样 */
+export async function compilePage(source: string, pageId: string, o: { base?: string; document: string; issues: LandingPageIssue[]; seo?: PageSeoInput; fonts?: PublishedFont[]; code?: CodeParts | null; headStart?: string | null }): Promise<CompiledPage> {
   const page = await repo(LandingPages).findOne({ where: { id: pageId }, select: { id: true, workspaceId: true } });
   const workspaceId = page?.workspaceId ?? "";
   const c = { document: o.document, issues: o.issues };
@@ -263,7 +276,8 @@ export async function compilePage(source: string, pageId: string, o: { base?: st
   }
   const seo: FinalizeSeo | null = o.seo ? { snapshot: o.seo.snapshot, pageUrl: o.seo.pageUrl, icons: Object.keys(icons).length ? { s32: o.seo.icon32Sha!, s180: o.seo.icon180Sha! } : null } : null;
   const fonts = o.fonts ?? [];
-  const html = finalizeHtml(c.document, pageId, o.base ?? publicBaseUrl(), await altsOf(workspaceId, pageId), seo, fonts, o.code ?? null);
+  const finalized = finalizeHtml(c.document, pageId, o.base ?? publicBaseUrl(), await altsOf(workspaceId, pageId), seo, fonts, o.code ?? null);
+  const html = o.headStart ? injectHeadStart(finalized, o.headStart) : finalized;
   const extra = o.seo?.snapshot ? [o.seo.snapshot.favicon, o.seo.snapshot.seo.og.imageUrl].filter(Boolean).join("\n") : "";
   const { fontFiles } = await import("../fonts/publish.ts");
   return { html, files: { "/index.html": new TextEncoder().encode(html), ...(await mediaFiles(workspaceId, pageId, c.document, extra)), ...icons, ...(await fontFiles(workspaceId, fonts)) }, issues, blocking, document: c.document };

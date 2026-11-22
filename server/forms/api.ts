@@ -225,3 +225,38 @@ async function handleAnalytics(req: IncomingMessage, res: ServerResponse, ctx: C
   }
   return false;
 }
+
+/**
+ * GET /api/landing-pages/:id/form-origins?domainId=（设计 2026-11-22-domains.md §3.7「表单内嵌」）：页面（草稿 + 线上那一版）里内嵌的 Kumi 表单，
+ * 设了「允许的来源」却不含客户域名的会挡住页面上的提交（embed.js 的 api 模式从页面的源直接提交）。domainId 不给 = 页面现在绑的域名；都没有时 origin 为 null。
+ * 只列设了允许来源的表单（没设 = 谁都能提交）；看不到的表单不列。一键加入走表单设置的写接口（PUT /api/forms/:id/settings 的 collect.allowedOrigins）。
+ */
+export async function formOriginsCheck(ctx: Context, pageId: string, domainId: string | null): Promise<{ origin: string | null; forms: { id: string; name: string; allowedOrigins: string[]; allowed: boolean; canEdit: boolean }[] }> {
+  const { loadPage, versionSource } = await import("../landing-pages/service.ts");
+  const { row } = await loadPage(ctx, pageId, "view");
+  const id = domainId || row.domainId;
+  if (!id) return { origin: null, forms: [] };
+  const { loadDomain } = await import("../domains/service.ts");
+  const { row: d } = await loadDomain(ctx, id, "view");
+  const origin = `https://${d.host}`;
+  const { referencesIn } = await import("../landing-pages/components.ts");
+  const ids = new Set(referencesIn(row.draft).forms);
+  if (row.publishedVersion) {
+    const { repo } = await import("../db/data-source.ts");
+    const { LandingPageVersions } = await import("../db/entities.ts");
+    const v = await repo(LandingPageVersions).findOne({ where: { pageId: row.id, version: row.publishedVersion } });
+    if (v) for (const f of referencesIn(await versionSource(v)).forms) ids.add(f);
+  }
+  const { loadForm, settingsOf } = await import("./service.ts");
+  const { originAllowed } = await import("./public.ts");
+  const { atLeast } = await import("../assets/acl.ts");
+  const forms: { id: string; name: string; allowedOrigins: string[]; allowed: boolean; canEdit: boolean }[] = [];
+  for (const fid of [...ids].slice(0, 50)) {
+    const f = await loadForm(ctx, fid, "view").catch(() => null);
+    if (!f) continue;
+    const list = settingsOf(f.row).collect.allowedOrigins.filter((x) => x.trim());
+    if (!list.length) continue;
+    forms.push({ id: fid, name: f.asset.name, allowedOrigins: list, allowed: originAllowed(origin, list), canEdit: atLeast(f.asset.permission, "edit") && ctx.role !== "viewer" && ctx.role !== "member" });
+  }
+  return { origin, forms };
+}

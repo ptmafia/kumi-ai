@@ -186,6 +186,8 @@ test("sync failure queues retry and recovers：KV 不通排 domain_sync（1 分�
   // 到点时 KV 限流（Retry-After 30 秒）：推迟 30 秒，attempts 不加（别的检测任务挪开，免得它们吃掉注入的限流）
   T += 60_000;
   await repo(ScheduledJobs).update({ kind: S.CHECK_JOB }, { nextRunAt: T + 10 * 86_400_000 });
+  // 前面用例里页面进回收站排下的别的域名的同步（Task 5：回收站钩子在事务里，路径表交给 domain_sync）也挪开
+  await repo(ScheduledJobs).createQueryBuilder().update().set({ nextRunAt: T + 10 * 86_400_000 }).where("kind = :k AND key <> :id", { k: R.SYNC_JOB, id }).execute();
   fake.rateLimitNext(1, 30);
   await drain();
   job = await getJob(ws, R.SYNC_JOB, id);

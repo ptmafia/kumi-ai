@@ -708,6 +708,8 @@ export async function beforeTrashDomain(ctx: Context, id: string): Promise<void>
   }
   const { pages, hidden, all } = await pagesOf(ctx, id);
   if (all.length) throw hasPagesError(pages, hidden);
+  // 下线的页面记着的这个域名上的地址一起清掉（恢复上线时回到 Kumi 默认地址，不指向进了回收站的域名）
+  await forgetPageAddresses(ctx.workspaceId, id);
   // 改 payload（带 trashedAt）：这一刻正在跑的那一轮检测写回时发现 payload 变了，会马上再跑一次去释放（jobs.ts 用 expectPayload）
   const job = await getJob(ctx.workspaceId, CHECK_JOB, id);
   const p = payloadOf(job?.payload);
@@ -735,6 +737,7 @@ export async function beforePurgeDomain(workspaceId: string, id: string): Promis
   // 直接彻底删除（没先进回收站）也要先下线页面
   const live = await repo(LandingPages).count({ where: { workspaceId, domainId: id, publishedVersion: Not(IsNull()) } });
   if (live) throw hasPagesError([], live);
+  await forgetPageAddresses(workspaceId, id);
   const row = await repo(Domains).findOne({ where: { id, workspaceId } });
   if (row?.cfHostnameId) {
     const cfg = platformDomainsConfig();
@@ -749,6 +752,11 @@ export async function beforePurgeDomain(workspaceId: string, id: string): Promis
     } else log.warn("[domains] 平台没配自定义域名，跳过释放主机名", { domainId: id });
   }
   await removeJob(workspaceId, CHECK_JOB, id);
+}
+
+/** 下线的落地页记着的这个域名上的地址（domainId / path）清掉：域名进回收站或彻底删除时 */
+async function forgetPageAddresses(workspaceId: string, domainId: string): Promise<void> {
+  await repo(LandingPages).update({ workspaceId, domainId, publishedVersion: IsNull() }, { domainId: null, path: null });
 }
 
 /** 档案进回收站前：它下面还有域名就拦，列出这些域名 */

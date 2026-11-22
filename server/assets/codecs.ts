@@ -429,13 +429,12 @@ export function summarize(kind: AssetKind, data: any): Record<string, unknown> {
         colors: (Array.isArray(data?.colors) ? data.colors : []).slice(0, 8).map((c: any) => str(c?.hex)).filter(Boolean),
       };
     case "ptengine_profile":
-      // 列表、⌘K 不读明细：档案编号（sid）、区域、连接状态、主域名（server/integrations/ptengine/profiles.ts 状态变了会重写）
+      // 列表、⌘K 不读明细：档案编号（sid）、区域、连接状态、采集域名（server/integrations/ptengine/profiles.ts profileSummary 是唯一写法，状态 / 采集域名变了会重写）
       return {
         sid: str(data?.sid),
         area: str(data?.area),
         status: data?.status === "reconnect" ? "reconnect" : "connected",
-        domain: str(data?.domain),
-        // 采集域名前 20 个（添加域名对话框的档案选择器显示、按域名推荐档案）
+        // 采集域名前 20 个（资产列表副标题取第一个、添加域名对话框的档案选择器显示、按域名推荐档案）
         domains: (Array.isArray(data?.domains) ? data.domains : []).map(str).filter(Boolean).slice(0, 20),
       };
     case "domain":

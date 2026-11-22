@@ -7,7 +7,7 @@
 import { In, IsNull } from "typeorm";
 import { repo } from "../../db/data-source.ts";
 import { AssetOntologies, Assets, Memberships, Notifications, PtengineProfiles, type PtengineProfileRow } from "../../db/entities.ts";
-import { ApiError, audit, decrypt, encrypt, fail, now, type Context } from "../../store";
+import { ApiError, audit, decrypt, encrypt, fail, now, transaction, type Context } from "../../store";
 import { getAsset, type LoadedAsset } from "../../assets/repo.ts";
 import { notify } from "../../assets/notifications.ts";
 import { log } from "../../log";
@@ -79,23 +79,37 @@ export function profileToken(p: LoadedProfile | PtengineProfileRow, name?: strin
   }
 }
 
+/** 从 Ptengine 读到的一份采集域名：crossAnyDomain = 档案开了「不限域名」（只有 profileTrackingDomains 读得到） */
+export type ProfileDomainsRead = { domains: string[]; crossAnyDomain?: boolean };
+
 /**
- * 刷新档案的采集域名（域名的「重新检查」读到 Ptengine 最新的列表后写回，server/domains/ptengine-reg.ts）：
- * 只改 domains 与资产摘要；按读的时候用的凭证版本条件更新（期间重新连接换过凭证的，以重新连接写进去的为准）。返回是否写上。
+ * 档案采集域名的唯一写口：域名的「重新检查」/ 登记 / 删除时移除（server/domains/ptengine-reg.ts）、导入与重新连接（auth.ts）读到 Ptengine 的列表后都经它。
+ * readAt = 开始读 Ptengine 之前的时刻：只有比库里那份（domainsReadAt）读得晚的才写——两次并发读，后返回的旧列表写不进。
+ * 写上后在同一个事务里重写资产摘要、按这份列表重算档案下各域名的 Ptengine 登记状态（ptengine-reg.ts resettleProfile）。事务第一句就是这条条件更新：
+ * pg 下档案行锁持有到提交、sqlite 整个事务串行，同一档案的写口调用不会交错，重算总是按最新那份。返回是否写上。
  */
-export async function setProfileDomains(workspaceId: string, row: Pick<PtengineProfileRow, "id" | "tokenVer">, domains: string[]): Promise<boolean> {
-  const list = domains.map((d) => String(d).trim()).filter(Boolean).slice(0, 200);
-  const r = await repo(PtengineProfiles).update({ id: row.id, workspaceId, tokenVer: row.tokenVer }, { domains: JSON.stringify(list), updatedAt: now() });
-  if (!r.affected) return false;
-  const cur = await repo(PtengineProfiles).findOne({ where: { id: row.id, workspaceId } });
-  if (cur) await repo(Assets).update({ id: row.id, workspaceId }, { summary: profileSummary(cur) });
-  return true;
+export async function setProfileDomains(workspaceId: string, profileId: string, read: ProfileDomainsRead, readAt: number): Promise<boolean> {
+  const list = read.domains.map((d) => String(d).trim()).filter(Boolean).slice(0, 200);
+  const { resettleProfile } = await import("../../domains/ptengine-reg.ts");
+  return transaction(async () => {
+    const r = await repo(PtengineProfiles)
+      .createQueryBuilder()
+      .update()
+      .set({ domains: JSON.stringify(list), domainsReadAt: readAt, updatedAt: now() })
+      .where(`id = :id AND "workspaceId" = :ws AND ("domainsReadAt" IS NULL OR "domainsReadAt" < :readAt)`, { id: profileId, ws: workspaceId, readAt })
+      .execute();
+    if (!r.affected) return false;
+    const cur = await repo(PtengineProfiles).findOne({ where: { id: profileId, workspaceId } });
+    if (cur) await repo(Assets).update({ id: profileId, workspaceId }, { summary: profileSummary(cur) });
+    await resettleProfile(workspaceId, profileId, { domains: list, crossAnyDomain: !!read.crossAnyDomain }, readAt);
+    return true;
+  });
 }
 
 /** 资产列表上的冗余（状态变了要重写）；domains 前 20 个给选择器显示与「按域名推荐」档案（添加域名对话框），不必逐个取详情 */
 export const profileSummary = (row: Pick<PtengineProfileRow, "sid" | "area" | "status" | "domains">) => {
   const domains = domainsOf(row as PtengineProfileRow);
-  return JSON.stringify({ sid: row.sid, area: row.area, status: row.status === "reconnect" ? "reconnect" : "connected", domain: domains[0] ?? "", domains: domains.slice(0, 20) });
+  return JSON.stringify({ sid: row.sid, area: row.area, status: row.status === "reconnect" ? "reconnect" : "connected", domains: domains.slice(0, 20) });
 };
 
 /** 管理者：档案所有者 + 工作空间所有者 */

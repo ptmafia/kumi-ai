@@ -292,9 +292,9 @@ export function itemMeta(item: LibraryItem): string {
           : // 文件夹上有代码标签（server/landing-pages/code.ts，summary.code.n）：里面的落地页都会带上
             item.kind === "folder" && Number(s.code?.n) > 0
             ? t("{n} 个代码标签", { n: Number(s.code.n) })
-            : // Ptengine 档案：主域名（没有时写 sid）；连接失效时写明
+            : // Ptengine 档案：第一个采集域名（没有时写 sid）；连接失效时写明
               item.kind === "ptengine_profile"
-              ? [String(s.domain || s.sid || ""), s.status === "reconnect" ? t("需要重新连接") : ""].filter(Boolean).join(" · ")
+              ? [String((Array.isArray(s.domains) ? s.domains[0] : "") || s.sid || ""), s.status === "reconnect" ? t("需要重新连接") : ""].filter(Boolean).join(" · ")
               : // 域名：状态（等待 DNS 设置 / 证书签发中 / 已连接 / 需要处理 / 已过期）
                 item.kind === "domain" && s.status in STATUS_LABEL
                 ? STATUS_LABEL[s.status as keyof typeof STATUS_LABEL]

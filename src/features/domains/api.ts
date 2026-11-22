@@ -30,8 +30,8 @@ export const registerPtengine = (id: string) => post<DomainView>(`${path(id)}/pt
 export async function listProfiles(): Promise<ProfileOption[]> {
   const r = await api<{ items: LibraryItem[] }>("/assets?kind=ptengine_profile&flat=1&limit=200&sort=name");
   return r.items.map((a) => {
-    const s = a.summary as { domains?: unknown; domain?: unknown };
-    const domains = Array.isArray(s.domains) ? s.domains.filter((d): d is string => typeof d === "string") : typeof s.domain === "string" && s.domain ? [s.domain] : [];
+    const s = a.summary as { domains?: unknown };
+    const domains = Array.isArray(s.domains) ? s.domains.filter((d): d is string => typeof d === "string") : [];
     return { id: a.id, name: a.name, domains, editable: a.permission === "edit" || a.permission === "manage" };
   });
 }

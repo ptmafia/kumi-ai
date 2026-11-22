@@ -20,7 +20,7 @@ import { log } from "../../log";
 import { msg, type Locale } from "../../../shared/i18n/index.ts";
 import type * as Shared from "../../../shared/ptengine.ts";
 import { jwtTimes, md5, PtengineError, ptengineLogin, ptengineProfiles, ptengineVerifyCode, type PtengineProfileInfo } from "./client.ts";
-import { domainsOf, loadProfile, PROFILE_KIND, profileSummary, scheduleRenew } from "./profiles.ts";
+import { domainsOf, loadProfile, PROFILE_KIND, profileSummary, scheduleRenew, setProfileDomains } from "./profiles.ts";
 
 const TICKET_TTL_MS = 15 * 60_000;
 /** 每人、每个邮箱 10 分钟内最多登录几次（失败也计；PTENGINE_LOGIN_PER_10MIN 可调） */
@@ -175,6 +175,8 @@ export async function importProfiles(ctx: Context, input: { ticket: string; sids
   if (!want.length) fail(400, "请选择要导入的档案");
   if (want.length > IMPORT_MAX) fail(400, "一次最多导入 {n} 个档案", { n: IMPORT_MAX });
   let list: PtengineProfileInfo[];
+  // 采集域名的读取时间（setProfileDomains 只收读得更晚的一份）
+  const readAt = now();
   try {
     list = await ptengineProfiles(t.token, t.accountId);
   } catch (e) {
@@ -191,6 +193,8 @@ export async function importProfiles(ctx: Context, input: { ticket: string; sids
     }
     const existing = await repo(PtengineProfiles).findOne({ where: { workspaceId: ctx.workspaceId, sid }, select: { id: true } });
     if (existing) {
+      // 已经导入过：不重复建，但刚读到的采集域名经唯一写口写回（顺带重算这个档案下域名的 Ptengine 登记状态）
+      await setProfileDomains(ctx.workspaceId, existing.id, { domains: info.domains }, readAt);
       const a = await repo(Assets).findOne({ where: { id: existing.id, workspaceId: ctx.workspaceId }, select: { id: true, deletedAt: true } });
       out.skipped.push({ sid, reason: a?.deletedAt ? "trashed" : "exists", assetId: existing.id });
       continue;
@@ -204,7 +208,9 @@ export async function importProfiles(ctx: Context, input: { ticket: string; sids
       accountUid: t.uid,
       accountEmail: t.email,
       timeZone: info.timeZone,
-      domains: JSON.stringify(info.domains),
+      // 采集域名在建好之后经唯一写口写（setProfileDomains）
+      domains: "[]",
+      domainsReadAt: null,
       status: "connected",
       statusReason: null,
       secret: encrypt(t.token),
@@ -221,7 +227,7 @@ export async function importProfiles(ctx: Context, input: { ticket: string; sids
     let created: { id: string } | null = null;
     try {
       created = await transaction(async () => {
-        const a = await createAsset(ctx, PROFILE_KIND, info.name, { sid, area: t.area, status: "connected", domain: info.domains[0] ?? "", domains: info.domains.slice(0, 20) }, input.parentId ? { parentId: input.parentId } : {});
+        const a = await createAsset(ctx, PROFILE_KIND, info.name, { sid, area: t.area, status: "connected", domains: [] }, input.parentId ? { parentId: input.parentId } : {});
         await repo(PtengineProfiles).insert({ id: a.id, ...row });
         return { id: a.id };
       });
@@ -232,6 +238,7 @@ export async function importProfiles(ctx: Context, input: { ticket: string; sids
       out.skipped.push({ sid, reason: "exists", ...(again ? { assetId: again.id } : {}) });
       continue;
     }
+    await setProfileDomains(ctx.workspaceId, created.id, { domains: info.domains }, readAt);
     await scheduleRenew(ctx.workspaceId, { id: created.id, tokenIssuedAt: times.iat, tokenExpiresAt: times.exp });
     await audit(ctx, "ptengine.profile.import", created.id, { name: info.name, sid, account: t.email });
     out.imported.push({ assetId: created.id, sid, name: info.name });
@@ -290,6 +297,7 @@ export async function reconnectProfile(ctx: Context, id: string, input: { ticket
   if (t.accountId !== p.row.accountId)
     fail(409, "这个档案是用 Ptengine 账号 {email} 连接的：请用 {email} 登录来重新连接", { email: p.row.accountEmail }, { code: "ptengine_account_mismatch" });
   let list: PtengineProfileInfo[];
+  const readAt = now();
   try {
     list = await ptengineProfiles(t.token, t.accountId);
   } catch (e) {
@@ -312,7 +320,6 @@ export async function reconnectProfile(ctx: Context, id: string, input: { ticket
     accountUid: t.uid,
     accountEmail: t.email,
     timeZone: info!.timeZone,
-    domains: JSON.stringify(info!.domains),
     connectedBy: ctx.userId,
     connectedAt: at,
     updatedAt: at,
@@ -325,7 +332,10 @@ export async function reconnectProfile(ctx: Context, id: string, input: { ticket
     if (r.affected) break;
     if (i === 2) fail(409, "档案刚被别人更新过，请再试一次", undefined, { code: "stale" });
   }
-  await repo(Assets).update({ id, workspaceId: ctx.workspaceId }, { summary: profileSummary({ sid: p.row.sid, area: t.area, status: "connected", domains: next.domains }) });
+  // 采集域名经唯一写口写回（顺带重算这个档案下域名的 Ptengine 登记状态）；状态变了，摘要按库里此刻的行重写
+  await setProfileDomains(ctx.workspaceId, id, { domains: info!.domains }, readAt);
+  const fresh = await repo(PtengineProfiles).findOne({ where: { id, workspaceId: ctx.workspaceId } });
+  if (fresh) await repo(Assets).update({ id, workspaceId: ctx.workspaceId }, { summary: profileSummary(fresh) });
   await scheduleRenew(ctx.workspaceId, { id, tokenIssuedAt: times.iat, tokenExpiresAt: times.exp });
   // 「需要重新连接」的提醒处理过了：大家的都标已读
   await repo(Notifications).update({ workspaceId: ctx.workspaceId, kind: "ptengine_reconnect", assetId: id, readAt: IsNull() }, { readAt: at });

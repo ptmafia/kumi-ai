@@ -53,7 +53,7 @@ after(async () => {
 });
 
 const { repo } = await import("../server/db/data-source.ts");
-const { Memberships, Domains, Notifications, PtengineProfiles, Audit } = await import("../server/db/entities.ts");
+const { Assets, Memberships, Domains, Notifications, PtengineProfiles, Audit } = await import("../server/db/entities.ts");
 const S = await import("../server/domains/service.ts");
 const R = await import("../server/domains/ptengine-reg.ts");
 const { registerDomainJobs } = await import("../server/domains/jobs.ts");
@@ -97,7 +97,7 @@ async function seedProfile(name: string, domains: string[]): Promise<{ id: strin
   backend.accounts.find((a) => a.aid === "aid-ops")!.profiles.push(sid);
   const nowSec = Math.floor(Date.now() / 1000);
   const token = backend.sign("aid-ops", nowSec, nowSec + 7 * 86400);
-  const a = await createAsset(ctx, "ptengine_profile", name, { sid, area: "JP", status: "connected", domain: domains[0] ?? "" });
+  const a = await createAsset(ctx, "ptengine_profile", name, { sid, area: "JP", status: "connected", domains });
   const t = Date.now();
   await repo(PtengineProfiles).insert({
     id: a.id, workspaceId: ws, sid, area: "JP", accountId: "aid-ops", accountUid: "uid-ops", accountEmail: "ops@kumi.example", timeZone: "Asia/Tokyo",
@@ -492,4 +492,76 @@ test("review fixes：crossAnyDomain 判 covered；Ptengine 说已覆盖时记命
   } finally {
     setSwitch(false);
   }
+});
+
+/** 登录假后端到选档案那一步（ops 账号没有二次验证） */
+async function loginPick(): Promise<{ ticket: string }> {
+  const r = await app.request("/ptengine/login", "POST", { email: "ops@kumi.example", password: "pw-ops-1" });
+  assert.equal(r.status, 200, r.text);
+  return r.body;
+}
+const summaryDomains = async (id: string) => JSON.parse((await repo(Assets).findOneBy({ id }))!.summary as unknown as string).domains as string[];
+
+test("reconnect and re-import resettle registration（A6）：重新连接、重复导入读到的采集域名经唯一写口写回，档案下域名的登记状态跟着重算；摘要只有 domains", async () => {
+  const p = await seedProfile("重连站", ["brand-rx.com"]);
+  const a = await addOk("lp.shop-rx.com", { profileAssetId: p.id });
+  assert.equal(a.ptengineReg, "needs_action");
+  // Ptengine 档案设置里加上了 shop-rx.com → 重新连接后 covered（不用再点「重新检查」）
+  setBackendDomains(p.sid, ["brand-rx.com", "shop-rx.com"]);
+  const re = await app.request(`/ptengine/profiles/${p.id}/reconnect`, "POST", { ticket: (await loginPick()).ticket });
+  assert.equal(re.status, 200, re.text);
+  let row = await rowOf(a.id);
+  assert.equal(row.ptengineReg, "covered");
+  assert.equal(row.ptengineRegDomain, "shop-rx.com");
+  const prof = (await repo(PtengineProfiles).findOneBy({ id: p.id }))!;
+  assert.deepEqual(JSON.parse(prof.domains), ["brand-rx.com", "shop-rx.com"]);
+  assert.ok(Number(prof.domainsReadAt) > 0);
+  // 资产摘要只有 domains（A9：没有 domain）
+  const summary = JSON.parse((await repo(Assets).findOneBy({ id: p.id }))!.summary as unknown as string);
+  assert.deepEqual(summary.domains, ["brand-rx.com", "shop-rx.com"]);
+  assert.equal("domain" in summary, false);
+  // 又从 Ptengine 档案里去掉了 → 重复导入（已导入过，跳过建档案）也把读到的列表写回 → needs_action
+  setBackendDomains(p.sid, ["brand-rx.com"]);
+  const imp = await app.request("/ptengine/import", "POST", { ticket: (await loginPick()).ticket, sids: [p.sid] });
+  assert.equal(imp.status, 200, imp.text);
+  assert.equal(imp.body.skipped[0]?.reason, "exists");
+  row = await rowOf(a.id);
+  assert.equal(row.ptengineReg, "needs_action");
+  assert.deepEqual(await summaryDomains(p.id), ["brand-rx.com"]);
+});
+
+test("concurrent writes never regress（A6）：读得早的采集域名写不进；按旧列表算的登记状态也写不进；并发两次写以读得晚的为准", async () => {
+  const { setProfileDomains } = await import("../server/integrations/ptengine/profiles.ts");
+  const p = await seedProfile("并发站", ["brand-cc.com"]);
+  const a = await addOk("lp.shop-cc.com", { profileAssetId: p.id });
+  const b = await addOk("www.shop-cc.com", { profileAssetId: p.id });
+  // 读取时间用过去的时刻（之后真实的「重新检查」读得更晚）
+  const t0 = Date.now() - 60_000;
+  // 后读的（t0 + 2，列表里有 shop-cc.com）先写上
+  assert.equal(await setProfileDomains(ws, p.id, { domains: ["brand-cc.com", "shop-cc.com"] }, t0 + 2), true);
+  assert.equal((await rowOf(a.id)).ptengineReg, "covered");
+  // 先读的（t0 + 1，旧列表）后返回：写不进，登记状态不回退
+  assert.equal(await setProfileDomains(ws, p.id, { domains: ["brand-cc.com"] }, t0 + 1), false);
+  assert.deepEqual(JSON.parse((await repo(PtengineProfiles).findOneBy({ id: p.id }))!.domains), ["brand-cc.com", "shop-cc.com"]);
+  assert.equal((await rowOf(a.id)).ptengineReg, "covered");
+  assert.equal((await rowOf(b.id)).ptengineReg, "covered");
+  // 直接按旧列表重算（读取时间对不上档案上那份）：writeReg 的读取时间条件挡住
+  await R.resettleProfile(ws, p.id, { domains: ["brand-cc.com"] }, t0 + 1);
+  assert.equal((await rowOf(a.id)).ptengineReg, "covered");
+  // 并发两次（一个新、一个旧）：不管谁先到，最后都是读得晚的那份
+  await Promise.all([
+    setProfileDomains(ws, p.id, { domains: ["brand-cc.com"] }, t0 + 4),
+    setProfileDomains(ws, p.id, { domains: ["brand-cc.com", "shop-cc.com"] }, t0 + 3),
+  ]);
+  assert.deepEqual(JSON.parse((await repo(PtengineProfiles).findOneBy({ id: p.id }))!.domains), ["brand-cc.com"]);
+  assert.equal((await rowOf(a.id)).ptengineReg, "needs_action");
+  assert.equal((await rowOf(b.id)).ptengineReg, "needs_action");
+  // 两个域名同时「重新检查」（同一档案）：都按 Ptengine 此刻的列表，结果一致
+  setBackendDomains(p.sid, ["brand-cc.com", "shop-cc.com"]);
+  await _resetRateLimitsForTests("domain-ptreg");
+  const [x, y] = await Promise.all([app.request(`/domains/${a.id}/ptengine/recheck`, "POST"), app.request(`/domains/${b.id}/ptengine/recheck`, "POST")]);
+  assert.equal(x.status, 200, x.text);
+  assert.equal(y.status, 200, y.text);
+  assert.equal((await rowOf(a.id)).ptengineReg, "covered");
+  assert.equal((await rowOf(b.id)).ptengineReg, "covered");
 });

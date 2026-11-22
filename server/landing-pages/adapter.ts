@@ -319,13 +319,17 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
       : translate(ui, planned.host === "edge" ? msg("发布到工作空间的应用发布地址") : msg("由 Kumi 托管"));
     // 发到客户域名：旧地址怎么处理、装不装 Ptengine 追踪代码（确认卡上写清楚）
     const domainLines = place ? await domainPreviewLines(ctx, row, place, planned.url, ui) : [];
+    // 发布 / 恢复上线前的地址校验与真正发布同一套（域名状态、域名权限、路径、占用）：不满足时确认卡直接给阻止项，而不是确认后才 409
+    const addr = place && action !== "pause" ? await (await import("./publish.ts")).previewPlacement(ctx, row, ui) : null;
+    const addrBlocking = addr?.blocking ? [addr.blocking] : [];
+    if (addr?.place?.attention) domainLines.push(translate(ui, msg("已发布，但域名需要处理，访客暂时可能打不开")));
     if (action === "pause") {
       if (!row.publishedVersion) return { summary: [], blocking: [translate(ui, msg("落地页还没有发布"))] };
       return { url: row.publishedUrl ?? undefined, summary: [translate(ui, msg("下线后这个地址就打不开了，随时可以重新发布"))], blocking: [] };
     }
     if (action === "resume") {
       if (row.publishedVersion) return { url: row.publishedUrl ?? undefined, summary: [], blocking: [translate(ui, msg("落地页已经在线上了"))] };
-      return { url: planned.url, summary: [hostLine, translate(ui, msg("重新发布最近一次发布的版本")), ...domainLines], blocking: [] };
+      return { url: planned.url, summary: [hostLine, translate(ui, msg("重新发布最近一次发布的版本")), ...domainLines], blocking: addrBlocking };
     }
     const c = await compileFor(ctx, row.draft);
     const rules = blockingRules([...c.issues, ...pageIssues(row.draft, await mediaShasOf(ctx.workspaceId, row.id)), ...seoIssues(settingsOf(row).seo)]);
@@ -334,7 +338,7 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
     const { missingFontsOf } = await import("../../shared/fonts/usage.ts");
     const missing = missingFontsOf(core.parse(row.draft)).map((m) => m.family);
     if (missing.length) summary.push(translate(ui, msg("这些字体没有加载，访客会看到默认字体：{list}"), { list: missing.slice(0, 6).join("、") }));
-    return { url: planned.url, summary, blocking: rules.map((r) => blockerText(ui, r)) };
+    return { url: planned.url, summary, blocking: [...addrBlocking, ...rules.map((r) => blockerText(ui, r))] };
   },
 
   async stats(ctx, id, period) {
@@ -343,11 +347,21 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
   },
 };
 
-/** 发到客户域名的确认卡多几行：旧地址（/s/ 301 过来、别处的旧地址下线）、追踪代码（装哪个档案的 / 代码标签里已有 / 没绑档案） */
+/**
+ * 发到客户域名的确认卡多几行：旧地址（/s/ 301 过来；别的客户域名上的旧地址下线；应用发布地址仍可访问，canonical 指向新地址）、
+ * 追踪代码（装哪个档案的 / 代码标签里已有 / 没绑档案）
+ */
 async function domainPreviewLines(ctx: Context, row: LandingPageRow, place: { profileAssetId: string | null }, url: string, ui: Locale): Promise<string[]> {
   const out: string[] = [];
   if (row.publishedVersion && row.publishedUrl && row.publishedUrl !== url)
-    out.push(row.host === "kumi" ? translate(ui, msg("原来的 Kumi 地址会 301 跳转到新地址，印出去的链接不会失效")) : translate(ui, msg("原来的地址 {url} 会下线"), { url: row.publishedUrl }));
+    out.push(
+      row.host === "kumi"
+        ? translate(ui, msg("原来的 Kumi 地址会 301 跳转到新地址，印出去的链接不会失效"))
+        : row.domainId
+          ? translate(ui, msg("原来的地址 {url} 会下线"), { url: row.publishedUrl })
+          : // 应用发布地址与客户域名是同一个 lp-<slug> 脚本：旧地址照样能打开（noindex / 301 记在上线清单）
+            translate(ui, msg("原来的应用发布地址仍可访问，搜索引擎的正式地址指向新地址")),
+    );
   else if (!row.domainId || !row.publishedVersion) out.push(translate(ui, msg("Kumi 默认地址会 301 跳转到这个地址")));
   const C = await import("./code.ts");
   const t = await C.trackingFor(ctx.workspaceId, place.profileAssetId, (await C.effectiveCodeFor(ctx.workspaceId, row)).parts);

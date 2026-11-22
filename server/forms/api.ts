@@ -1,5 +1,6 @@
 // 表单的管理接口（契约见 shared/forms/api.ts 文件头；服务在 server/forms/service.ts）。登录或 API Key + 工作空间；写 = 编辑者以上。
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { domainToASCII } from "node:url";
 import { z } from "zod";
 import { fail, parse, type Context } from "../store";
 import { publicBaseUrl } from "../oauth.ts";
@@ -256,7 +257,17 @@ export async function formOriginsCheck(ctx: Context, pageId: string, domainId: s
     if (!f) continue;
     const list = settingsOf(f.row).collect.allowedOrigins.filter((x) => x.trim());
     if (!list.length) continue;
-    forms.push({ id: fid, name: f.asset.name, allowedOrigins: list, allowed: originAllowed(origin, list), canEdit: atLeast(f.asset.permission, "edit") && ctx.role !== "viewer" && ctx.role !== "member" });
+    // 两边都按 ASCII 主机比（允许来源里可能写的是中文 / 日文域名，客户域名在库里是 punycode）
+    forms.push({ id: fid, name: f.asset.name, allowedOrigins: list, allowed: originAllowed(origin, list.map(asciiOrigin)), canEdit: atLeast(f.asset.permission, "edit") && ctx.role !== "viewer" && ctx.role !== "member" });
   }
   return { origin, forms };
+}
+
+/** 允许来源的一项 → 主机转成 ASCII（punycode）；通配的 *. 前缀与端口保留，认不出的原样返回 */
+function asciiOrigin(raw: string): string {
+  // i18n-ignore：结构 · 来源的 scheme://[*.]host[:port] 形状（与语言无关）
+  const m = /^(https?:\/\/)(\*\.)?([^/:]+)(:\d+)?\/*$/i.exec(raw.trim());
+  if (!m) return raw;
+  const ascii = domainToASCII(m[3]!.toLowerCase());
+  return ascii ? `${m[1]}${m[2] ?? ""}${ascii}${m[4] ?? ""}` : raw;
 }

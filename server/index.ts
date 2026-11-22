@@ -290,6 +290,7 @@ await (await import("./plans/oneshot.ts")).registerPlanAiJob();
 await (await import("./images/generate.ts")).registerImageGenJob();
 // 代码标签改了以后边缘站点的重新部署（server/landing-pages/code.ts）：每次最多 200 页、结果留在任务行里，种类 lp_code_redeploy
 await (await import("./landing-pages/code.ts")).registerCodeRedeployJob();
+await (await import("./landing-pages/publish.ts")).registerRetireJob();
 // 导入网页（server/landing-pages/import.ts）：解包、取样式与图片、转成 v4 初稿的后台任务，种类 lp_import（任务行的 payload 就是导入的状态，24 小时后删）
 await (await import("./landing-pages/import.ts")).registerImportJob();
 // Ptengine 档案连接凭证的续期（ptengine_renew，设计 2026-11-19 §15.2：服务端定时做，剩余有效期过半就续，多节点只一个节点写）

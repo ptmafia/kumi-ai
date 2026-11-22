@@ -69,6 +69,7 @@ const { encrypt } = await import("../server/store");
 const { _setSchedulerClock, _tickSchedulerOnce } = await import("../server/engine/scheduler.ts");
 registerDomainJobs();
 await registerCodeRedeployJob();
+await (await import("../server/landing-pages/publish.ts")).registerRetireJob();
 
 let T = Date.now();
 _setSchedulerClock(() => T);
@@ -525,4 +526,98 @@ test("form origins check：页面内嵌表单设了允许来源时报告是否�
   assert.deepEqual((await app.request(`/landing-pages/${r0.body.id}/form-origins?domainId=${d}`)).body.forms, []);
   const none = await app.request(`/landing-pages/${r0.body.id}/form-origins`);
   assert.equal(none.body.origin, null);
+});
+
+/** 每个工作空间最多 20 个域名：后面的用例借用这个已连接的域名 */
+let shared: { host: string; id: string } | null = null;
+
+test("attention allowed only at same address：原址重发放行并带 domainStatus；换路径、被封禁、已过期都拒；确认卡写明 / 给阻止项", async () => {
+  const host = "lp.att-a.com";
+  const d = await activeDomain(host);
+  shared = { host, id: d };
+  const p = await newPage("需要处理页");
+  assert.equal((await publish(p.id, { domainId: d, path: "/a" })).status, 200);
+  await repo(Domains).update({ id: d }, { status: "attention", lastCheckCode: "CNAME_WRONG_TARGET" });
+  // 原址发新版本：放行，带上状态
+  const same = await publish(p.id);
+  assert.equal(same.status, 200, same.text);
+  assert.deepEqual(same.body.domainStatus, { status: "attention", code: "CNAME_WRONG_TARGET" });
+  const { landingPageAdapter } = await import("../server/landing-pages/adapter.ts");
+  const pv = await landingPageAdapter.publishPreview!(ctx, p.id, "publish");
+  assert.ok(pv.summary.includes("已发布，但域名需要处理，访客暂时可能打不开"), pv.summary.join(" | "));
+  assert.deepEqual(pv.blocking, []);
+  // 换到新路径：要已连接
+  const moved = await publish(p.id, { domainId: d, path: "/b" });
+  assert.equal(moved.status, 409, moved.text);
+  assert.equal(moved.body.code, "lp_domain_not_ready");
+  assert.equal((await app.request(`/landing-pages/${p.id}/address`, "POST", { domainId: d, path: "/b" })).body.code, "lp_domain_not_ready");
+  // 被封禁：原址也不行；确认卡直接给阻止项
+  await repo(Domains).update({ id: d }, { lastCheckCode: "HOSTNAME_BLOCKED" });
+  const blockedR = await publish(p.id);
+  assert.equal(blockedR.status, 409, blockedR.text);
+  assert.equal(blockedR.body.code, "lp_domain_not_ready");
+  assert.equal(blockedR.body.details.code, "HOSTNAME_BLOCKED");
+  const pv2 = await landingPageAdapter.publishPreview!(ctx, p.id, "publish");
+  assert.ok(pv2.blocking.some((b: string) => b.includes(host)), pv2.blocking.join(" | "));
+  // 已过期：拒
+  await repo(Domains).update({ id: d }, { status: "expired", lastCheckCode: null });
+  const exp = await publish(p.id);
+  assert.equal(exp.status, 409, exp.text);
+  assert.equal(exp.body.details.status, "expired");
+  // 下线后恢复上线回原址：attention 放行
+  await repo(Domains).update({ id: d }, { status: "active" });
+  assert.equal((await app.request(`/landing-pages/${p.id}/unpublish`, "POST")).status, 200);
+  await repo(Domains).update({ id: d }, { status: "attention", lastCheckCode: "SSL_EXPIRED" });
+  const { republishLast } = await import("../server/landing-pages/publish.ts");
+  const back = await republishLast(ctx, p.id, "zh");
+  assert.deepEqual(back.domainStatus, { status: "attention", code: "SSL_EXPIRED" });
+  await repo(Domains).update({ id: d }, { status: "active", lastCheckCode: null });
+});
+
+test("slug change keeps old script until routes switch：路径表写入撞限流时旧脚本先不写墓碑，路由切到新脚本后再下线", async () => {
+  const { host, id: d } = shared!;
+  const p = await newPage("改名页");
+  assert.equal((await publish(p.id, { domainId: d, path: "/" })).status, 200);
+  const before = kv(host).routes;
+  const R = await import("../server/domains/routes.ts");
+  R._setSyncHookForTests(async (stage, did) => {
+    if (stage === "beforePut" && did === d) fake.rateLimitNext(1, 30);
+  });
+  let r: Awaited<ReturnType<typeof publish>>;
+  try {
+    r = await app.request(`/landing-pages/${p.id}/address`, "POST", { slug: `nx-${p.slug}` });
+  } finally {
+    R._setSyncHookForTests(undefined);
+  }
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.body.publish.routes, "queued");
+  // 路由还指着旧脚本：旧脚本照常出页
+  assert.deepEqual(kv(host).routes, before);
+  assert.equal(before["/"], `lp-${p.slug}`);
+  assert.equal(siteHtml(p.slug).status, 200);
+  assert.equal(siteHtml(`nx-${p.slug}`).status, 200);
+  assert.equal((await edge.request(`https://${host}/`)).status, 200);
+  // 旧脚本的延后下线任务先跑：路由没切，不动
+  T += 6_000;
+  await drain();
+  assert.equal(siteHtml(p.slug).status, 200);
+  // 到点路径表写好，之后旧脚本下线
+  T = r.body.publish.routesRetryAt + 1;
+  await drain();
+  assert.equal(kv(host).routes["/"], `lp-nx-${p.slug}`);
+  T += 20_000;
+  await drain();
+  assert.equal(siteHtml(p.slug).status, 410);
+  assert.equal((await edge.request(`https://${host}/`)).status, 200);
+});
+
+test("ptengine tag dedupe rules：注释里提到不算，<script src> 与旧版 setAccount 写法算", async () => {
+  const { hasPtengineTag } = await import("../server/landing-pages/code.ts");
+  assert.equal(hasPtengineTag(`<script src="https://js.ptengine.jp/sab1.js"></script>`, "sab1"), true);
+  assert.equal(hasPtengineTag(`<script async src='https://devjs.ptengine.com/sab1.js'></script>`, "sab1"), true);
+  assert.equal(hasPtengineTag(`<!-- <script src="https://js.ptengine.jp/sab1.js"></script> -->`, "sab1"), false);
+  assert.equal(hasPtengineTag(`<p>https://js.ptengine.jp/sab1.js</p>`, "sab1"), false);
+  assert.equal(hasPtengineTag(`<script src="https://js.ptengine.jp/sab12.js"></script>`, "sab1"), false);
+  assert.equal(hasPtengineTag(`<script>window._pt_sp_2=[];_pt_sp_2.push('setAccount,sab1');</script>`, "sab1"), true);
+  assert.equal(hasPtengineTag(`<script>_pt_sp_2.push('setAccount,sab12');</script>`, "sab1"), false);
 });

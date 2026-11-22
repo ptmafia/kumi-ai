@@ -440,11 +440,19 @@ async function forgetMany(ids: string[]): Promise<void> {
 
 // ── 客户域名上的 Ptengine 追踪代码（设计 2026-11-22-domains.md §3.3、§3.5）──────────
 
-/** 这段代码里有没有同一个档案（sid）的 Ptengine 追踪代码（js.ptengine.jp / .com / 测试环境的 <sid>.js；同 Ptengine track-events 的去重口径） */
+/**
+ * 这段代码里有没有同一个档案（sid）的 Ptengine 追踪代码（同 Ptengine track-events 的去重口径）：
+ * 先去掉 HTML 注释（注释里提到不算），再认 <script … src=".../ptengine.../<sid>.js">（js.ptengine.jp / .com / 测试环境），
+ * 以及旧版写法 _pt_sp_2.push('setAccount,<sid>')。
+ */
 export function hasPtengineTag(code: string, sid: string): boolean {
   const esc = sid.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  // i18n-ignore：结构 · 追踪代码的脚本地址（Ptengine 的 JS 主机 + /<sid>.js），与语言无关
-  return new RegExp(`ptengine[^"'<>\\s]*/${esc}\\.js`, "i").test(code);
+  // i18n-ignore：结构 · HTML 注释（与语言无关）
+  const bare = code.replace(/<!--[\s\S]*?-->/g, "");
+  // i18n-ignore：结构 · 追踪代码的 <script src>（Ptengine 的 JS 主机 + /<sid>.js），与语言无关
+  if (new RegExp(`<script\\b[^>]*\\bsrc\\s*=\\s*["']?[^"'\\s>]*ptengine[^"'\\s>]*/${esc}\\.js\\b`, "i").test(bare)) return true;
+  // i18n-ignore：结构 · 旧版追踪代码的 setAccount,<sid>（与语言无关）
+  return new RegExp(`setAccount\\s*,\\s*${esc}(?![A-Za-z0-9_])`).test(bare);
 }
 
 export type TrackingState = "injected" | "code_tag" | "none";

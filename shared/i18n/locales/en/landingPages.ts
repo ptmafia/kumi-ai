@@ -98,5 +98,9 @@ const dict: Record<string, string> = {
   "页面发布所在的客户域名（例如 lp.brand.com）；发在 Kumi 地址时为空。": "The customer domain the page is published on (for example lp.brand.com); empty when it's on a Kumi address.",
   "所属档案": "Profile",
   "域名所属的 Ptengine 档案：这个页面的访问数据计入这个档案。": "The Ptengine profile the domain belongs to: this page's traffic is counted in this profile.",
+  "域名 {host} 现在需要处理，处理好之后才能把页面发布到这里": "The domain {host} needs attention. Fix it before publishing pages here",
+  "页面所在的客户域名已经不在了，没法重新部署：请把页面换到别的地址": "The customer domain this page was on no longer exists, so it can't be redeployed. Move the page to another address",
+  "原来的应用发布地址仍可访问，搜索引擎的正式地址指向新地址": "The old app publishing address still works; search engines are pointed to the new address as the canonical one",
+  "已发布，但域名需要处理，访客暂时可能打不开": "Published, but the domain needs attention, so visitors may not be able to open it for now",
 };
 export default dict;

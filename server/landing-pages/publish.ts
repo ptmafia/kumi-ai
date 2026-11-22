@@ -50,13 +50,33 @@ export type PublishResult = {
   routes?: "synced" | "queued" | "skipped";
   routesRetryAt?: number;
   tracking?: TrackingState;
+  /** 页面已经在这个域名的这个路径上、域名暂时「需要处理」时照样放行发布，带上状态与原因码（访客暂时可能打不开） */
+  domainStatus?: { status: "attention"; code: string | null };
 };
 
 /** 发布 / 改地址的目标：domainId 是字符串 = 发到这个客户域名的 path（不给 path：同一个域名沿用原路径，否则根路径）；null = 回到 Kumi 默认地址；不给 = 照现在的绑定 */
 export type AddressTarget = { domainId?: string | null; path?: string };
 
-/** 页面在客户域名上的位置（发布前算好、校验过） */
-type Placement = { domainId: string; host: string; path: string; profileAssetId: string | null };
+/**
+ * 页面在客户域名上的位置（发布前算好、校验过）。sameAddress：就是页面现在记着的域名与路径（已发布发新版本、改 slug、下线页恢复上线回原址）；
+ * attention：域名「需要处理」时的原因码（只有 sameAddress 才放行，见 domainAllows）。
+ */
+type Placement = { domainId: string; host: string; path: string; profileAssetId: string | null; sameAddress: boolean; attention: { code: string | null } | null };
+
+/**
+ * 域名的状态能不能发布：已连接可以；「需要处理」只在原址重发时可以（被封禁 HOSTNAME_BLOCKED 除外）；
+ * 等待 DNS / 证书签发中 / 已过期一律不行（回收站由 loadDomain / 事务内复查挡）。
+ */
+const domainAllows = (d: { status: string; lastCheckCode: string | null }, sameAddress: boolean): boolean =>
+  d.status === "active" || (sameAddress && d.status === "attention" && d.lastCheckCode !== "HOSTNAME_BLOCKED");
+
+const domainNotReady = async (d: { id: string; host: string; status: string; lastCheckCode: string | null }): Promise<never> => {
+  const { hostToUnicode } = await import("../../shared/domains/host.ts");
+  const extra = { code: "lp_domain_not_ready", details: { status: d.status, code: d.lastCheckCode, domainId: d.id } };
+  // 「需要处理」（含被封禁）与「还没连上 / 已过期」分开说
+  if (d.status === "attention") return fail(409, "域名 {host} 现在需要处理，处理好之后才能把页面发布到这里", { host: hostToUnicode(d.host) }, extra);
+  return fail(409, "域名 {host} 还没有连上，连上之后才能把页面发布到这个域名", { host: hostToUnicode(d.host) }, extra);
+};
 
 const PATH_ERROR_TEXT: Record<PathError, string> = {
   invalid: msg("路径只能用字母、数字、连字符、下划线和 /"),
@@ -74,22 +94,33 @@ async function domainPublishConfig() {
 
 /**
  * 算出这次要发到哪：给了 domainId 用它，没给照现在的绑定；null / 没绑定 → 不在域名上。
- * 校验：平台配齐、对域名至少 view（看不到 404）、域名已连接、路径合法。
+ * 校验：平台配齐、对域名至少 view（看不到 404）、路径合法、域名状态（domainAllows：新地址要已连接，原址重发时「需要处理」也放行）。
  */
-async function placementFor(ctx: Context, row: LandingPageRow, target: AddressTarget): Promise<Placement | null> {
+export async function placementFor(ctx: Context, row: LandingPageRow, target: AddressTarget): Promise<Placement | null> {
   const id = target.domainId === undefined ? (row.domainId ?? null) : target.domainId;
   if (!id) return null;
   await domainPublishConfig();
   const { loadDomain } = await import("../domains/service.ts");
   const { row: d } = await loadDomain(ctx, id, "view");
-  if (d.status !== "active") {
-    const { hostToUnicode } = await import("../../shared/domains/host.ts");
-    fail(409, "域名 {host} 还没有连上，连上之后才能把页面发布到这个域名", { host: hostToUnicode(d.host) }, { code: "lp_domain_not_ready", details: { status: d.status, domainId: d.id } });
-  }
   const path = normalizePath(target.path ?? (id === row.domainId && row.path ? row.path : "/"));
   const bad = validatePath(path);
   if (bad) fail(400, PATH_ERROR_TEXT[bad], undefined, { code: "lp_path_invalid", details: { reason: bad } });
-  return { domainId: d.id, host: d.host, path, profileAssetId: d.profileAssetId };
+  const sameAddress = id === row.domainId && path === row.path;
+  if (!domainAllows(d, sameAddress)) await domainNotReady(d);
+  return { domainId: d.id, host: d.host, path, profileAssetId: d.profileAssetId, sameAddress, attention: d.status === "attention" ? { code: d.lastCheckCode } : null };
+}
+
+/** 确认卡（module_publish 预览）用：同发布前的校验（域名状态、域名权限、路径、占用），不满足时给出就地文案，不抛 */
+export async function previewPlacement(ctx: Context, row: LandingPageRow, ui: Locale): Promise<{ place: Placement | null; blocking: string | null }> {
+  const { ApiError } = await import("../store");
+  try {
+    const place = await placementFor(ctx, row, {});
+    if (place) await checkPlacement(row, place);
+    return { place, blocking: null };
+  } catch (e) {
+    if (e instanceof ApiError) return { place: null, blocking: e.localized(ui) };
+    throw e;
+  }
 }
 
 /**
@@ -116,15 +147,28 @@ const pathTaken = (place: Pick<Placement, "host" | "path">): never =>
  * cas：按线上版本条件写（发布、改地址用 markPublished）；release：让出路径的下线页面（只在它仍未发布时清掉它记着的地址）。
  * 返回新地址所在域名的同步结果（没有就 null）。
  */
-async function writeRow(ctx: Context, row: LandingPageRow, patch: Partial<LandingPageRow>, o: { cas?: boolean; release?: string | null; conflict?: "path" | "slug" } = {}): Promise<{ status: "synced" | "queued" | "skipped"; retryAt?: number } | null> {
+async function writeRow(ctx: Context, row: LandingPageRow, patch: Partial<LandingPageRow>, o: { cas?: boolean; release?: string | null; conflict?: "path" | "slug"; place?: Placement | null } = {}): Promise<{ status: "synced" | "queued" | "skipped"; retryAt?: number } | null> {
   const before = row.publishedVersion ? (row.domainId ?? null) : null;
   const next = { ...row, ...patch };
   const after = next.publishedVersion ? (next.domainId ?? null) : null;
   const touched = [...new Set([before, after].filter((x): x is string => !!x))];
-  const { bumpRoutesRev, syncDomainRoutes } = await import("../domains/routes.ts");
-  const { isUniqueViolation } = await import("../db/data-source.ts");
+  const { bumpRoutesRev, syncDomainRoutes, queueDomainSync } = await import("../domains/routes.ts");
+  const { isUniqueViolation, getDataSource } = await import("../db/data-source.ts");
+  /** 事务里读到的域名所绑档案（部署时按 place.profileAssetId 注入的追踪代码可能已经过时） */
+  let liveProfile: string | null | undefined;
   try {
     await transaction(async () => {
+      // 发到域名：事务里复查域名还在、没进回收站、状态仍能发布（pg 锁住域名行，与状态迁移的条件写串行）
+      if (o.place) {
+        const { Domains, Assets } = await import("../db/entities.ts");
+        const qb = repo(Domains).createQueryBuilder("d").where("d.id = :id AND d.workspaceId = :ws", { id: o.place.domainId, ws: ctx.workspaceId });
+        if (getDataSource().options.type !== "better-sqlite3") qb.setLock("pessimistic_write");
+        const d = await qb.getOne();
+        const asset = d ? await repo(Assets).findOne({ where: { id: d.id, workspaceId: ctx.workspaceId }, select: { id: true, deletedAt: true } }) : null;
+        if (!d || !asset || asset.deletedAt) fail(404, "找不到资产，或资产不属于当前工作空间");
+        if (!domainAllows(d!, o.place.sameAddress)) await domainNotReady(d!);
+        liveProfile = d!.profileAssetId;
+      }
       if (o.release)
         await repo(LandingPages).createQueryBuilder().update().set({ domainId: null, path: null }).where(`id = :id AND "workspaceId" = :ws AND "publishedVersion" IS NULL`, { id: o.release, ws: ctx.workspaceId }).execute();
       if (o.cas) await markPublished(ctx, row, patch);
@@ -141,10 +185,22 @@ async function writeRow(ctx: Context, row: LandingPageRow, patch: Partial<Landin
     throw e;
   }
   let out: { status: "synced" | "queued" | "skipped"; retryAt?: number } | null = null;
+  // 提交后逐个域名同步：一个出错（数据库也好）不影响另一个，改排 domain_sync 稍后整份写
   for (const id of touched) {
-    const r = await syncDomainRoutes(id);
-    if (id === after) out = r.status === "queued" ? { status: "queued", retryAt: r.retryAt } : { status: r.status };
+    let r: { status: "synced" | "queued" | "skipped"; retryAt?: number };
+    try {
+      const x = await syncDomainRoutes(id);
+      r = x.status === "queued" ? { status: "queued", retryAt: x.retryAt } : { status: x.status };
+    } catch (e) {
+      log.warn("[landing-pages] 路径表同步出错，改排后台重试", { domainId: id, err: e instanceof Error ? e.message : String(e) });
+      await queueDomainSync(ctx.workspaceId, id).catch((err) => log.warn("[landing-pages] 排路径表同步失败", { domainId: id, err: err instanceof Error ? err.message : String(err) }));
+      r = { status: "queued", retryAt: (await import("../engine/scheduler.ts")).schedulerNow() };
+    }
+    if (id === after) out = r;
   }
+  // 部署之后、写库之前域名换了档案：按现在的档案再部署一次（追踪代码跟上）
+  if (o.place && after && liveProfile !== undefined && (liveProfile ?? null) !== (o.place.profileAssetId ?? null))
+    await redeployLive({ ...ctx, system: true }, row.id).catch((e) => log.warn("[landing-pages] 域名换了档案，重新部署失败", { pageId: row.id, err: e instanceof Error ? e.message : String(e) }));
   return out;
 }
 
@@ -222,6 +278,8 @@ export async function redeployLive(ctx: Context, pageId: string): Promise<void> 
     // 发到客户域名的：只要求平台配齐自定义域名；地址与追踪代码按域名（与它所绑的档案）现在的样子
     const { Domains } = await import("../db/entities.ts");
     const dom = row.domainId ? await repo(Domains).findOne({ where: { id: row.domainId, workspaceId: ctx.workspaceId }, select: { id: true, host: true, profileAssetId: true } }) : null;
+    // 记着的域名不在了：不能退回应用发布地址部署（canonical / 追踪代码都会错）
+    if (row.domainId && !dom) fail(409, "页面所在的客户域名已经不在了，没法重新部署：请把页面换到别的地址", undefined, { code: "lp_domain_missing" });
     const cfg = dom ? (await import("../engine/cloudflare-platform.ts")).platformDomainsConfig()?.publish : await publishSettingsFor(ctx);
     if (!cfg && dom) fail(503, "自定义域名暂时不可用，发布在客户域名上的页面暂时没法更新代码", undefined, { code: "lp_redeploy_unavailable" });
     if (!cfg) fail(503, "工作空间的应用发布已关闭，发布在外的页面暂时没法更新代码", undefined, { code: "lp_redeploy_unavailable" });
@@ -286,7 +344,7 @@ export async function publishPage(ctx: Context, id: string, o: { version?: numbe
   let routes: Awaited<ReturnType<typeof writeRow>> = null;
   // 不在域名上、也不离开域名：与原来完全一样
   if (!place && !row.domainId) await markPublished(ctx, row, { publishedVersion: v.version, publishedUrl: d.url, host: d.host });
-  else routes = await writeRow(ctx, row, { publishedVersion: v.version, publishedUrl: d.url, host: d.host, domainId: place?.domainId ?? null, path: place?.path ?? null }, { cas: true, release });
+  else routes = await writeRow(ctx, row, { publishedVersion: v.version, publishedUrl: d.url, host: d.host, domainId: place?.domainId ?? null, path: place?.path ?? null }, { cas: true, release, place });
   await repo(LandingPageVersions).update({ pageId: row.id, version: v.version }, { published: 1, publishedAt: now() });
   if (prev.host === "edge" && d.host !== "edge") await takeDown(prev).catch((e) => log.warn("[landing-pages] 旧的边缘站点没能下线", { err: e instanceof Error ? e.message : String(e) }));
   const { forgetHosted } = await import("./hosting.ts");
@@ -298,7 +356,13 @@ export async function publishPage(ctx: Context, id: string, o: { version?: numbe
 
 const placedResult = (place: Placement | null, routes: Awaited<ReturnType<typeof writeRow>>, tracking: TrackingState | undefined): Partial<PublishResult> =>
   place
-    ? { domain: { id: place.domainId, host: place.host, path: place.path }, routes: routes?.status ?? "skipped", ...(routes?.retryAt ? { routesRetryAt: routes.retryAt } : {}), tracking: tracking ?? "none" }
+    ? {
+        domain: { id: place.domainId, host: place.host, path: place.path },
+        routes: routes?.status ?? "skipped",
+        ...(routes?.retryAt ? { routesRetryAt: routes.retryAt } : {}),
+        tracking: tracking ?? "none",
+        ...(place.attention ? { domainStatus: { status: "attention" as const, code: place.attention.code } } : {}),
+      }
     : {};
 
 /** 下线（在客户域名上的：删路由；页面记着的地址保留，恢复上线回到原地址） */
@@ -342,9 +406,11 @@ export async function changeAddress(ctx: Context, id: string, input: { slug?: st
   const v = await versionRow(ctx, row, row.publishedVersion);
   const d = await deploy(ctx, row, v, next, ui, place);
   let routes: Awaited<ReturnType<typeof writeRow>> = null;
-  if (place) routes = await writeRow(ctx, row, { slug: next, publishedUrl: d.url, host: d.host }, { cas: true, conflict: "slug" });
+  if (place) routes = await writeRow(ctx, row, { slug: next, publishedUrl: d.url, host: d.host }, { cas: true, conflict: "slug", place });
   else await setSlug(ctx, row, next, { publishedUrl: d.url, host: d.host });
-  await takeDown({ host: row.host, slug: row.slug }).catch((e) => log.warn("[landing-pages] 旧地址没能下线", { err: e instanceof Error ? e.message : String(e) }));
+  // 在客户域名上、路径表这次没写成（排了 domain_sync）：路由还指着旧脚本，先别写墓碑——排一个任务，等路由切到新脚本后再下线旧脚本
+  if (place && routes?.status !== "synced") await scheduleRetire(ctx.workspaceId, row.slug, place.domainId);
+  else await takeDown({ host: row.host, slug: row.slug }).catch((e) => log.warn("[landing-pages] 旧地址没能下线", { err: e instanceof Error ? e.message : String(e) }));
   const { forgetHosted } = await import("./hosting.ts");
   await forgetHosted(row.id);
   await afterChange(ctx, row.id, ui);
@@ -364,7 +430,7 @@ async function changeDomainAddress(ctx: Context, id: string, input: AddressTarge
   }
   const v = await versionRow(ctx, row, row.publishedVersion);
   const d = await deploy(ctx, row, v, row.slug, ui, place);
-  const routes = await writeRow(ctx, row, { ...where, publishedUrl: d.url, host: d.host }, { cas: true, release });
+  const routes = await writeRow(ctx, row, { ...where, publishedUrl: d.url, host: d.host }, { cas: true, release, place });
   // 从客户域名 / 应用发布地址回到 Kumi 托管：边缘脚本写墓碑
   if (row.host === "edge" && d.host !== "edge") await takeDown({ host: "edge", slug: row.slug }).catch((e) => log.warn("[landing-pages] 旧的边缘站点没能下线", { err: e instanceof Error ? e.message : String(e) }));
   const { forgetHosted } = await import("./hosting.ts");
@@ -401,7 +467,9 @@ export async function takeDownForTrash(ctx: Context, pageId: string): Promise<vo
     await repo(LandingPages).update({ id: row.id, workspaceId: ctx.workspaceId }, { publishedVersion: null, publishedUrl: null, domainId: null, path: null, updatedAt: now() });
     await bumpRoutesRev(row.domainId);
     await queueDomainSync(ctx.workspaceId, row.domainId);
-    (await import("../engine/scheduler.ts")).kickScheduler();
+    // 钩子在回收站的事务里：提交后再叫醒定时任务（提交前叫醒看不到这条任务）
+    const { kickScheduler } = await import("../engine/scheduler.ts");
+    (await import("../db/data-source.ts")).afterCommit(kickScheduler);
   } else await repo(LandingPages).update({ id: row.id, workspaceId: ctx.workspaceId }, { publishedVersion: null, publishedUrl: null, updatedAt: now() });
   const { forgetHosted } = await import("./hosting.ts");
   await forgetHosted(row.id);
@@ -419,4 +487,62 @@ export async function takeDownForPurge(workspaceId: string, pageId: string): Pro
   if (!row?.publishedVersion) return;
   await takeDown({ host: row.host, slug: row.slug });
   if (row.domainId) await writeRow({ workspaceId, userId: "", role: "owner", system: true }, row, { publishedVersion: null, publishedUrl: null, domainId: null, path: null });
+}
+
+// ── 改 slug 后旧脚本的延后下线（路径表还没切到新脚本时）──────────────────
+
+/** 任务种类：键 = 旧脚本名 lp-<旧 slug>，payload { domainId, slug } */
+export const RETIRE_JOB = "lp_retire_script";
+const RETIRE_RETRY_MS = 15_000;
+
+async function scheduleRetire(workspaceId: string, slug: string, domainId: string): Promise<void> {
+  const { ensureJob, schedulerNow, kickScheduler } = await import("../engine/scheduler.ts");
+  await ensureJob(workspaceId, RETIRE_JOB, edgeScriptName(slug), schedulerNow() + 5_000, { domainId, slug });
+  kickScheduler();
+}
+
+/**
+ * 一次：旧 slug 又被别的页面用上了 → 不动（那是别人的脚本）；域名不在 / 没认领 → 直接下线；
+ * 路径表（读源）里还有路由指着旧脚本、或读不到 → 稍后再看；都切走了 → 写墓碑，结束。多节点：scheduled_jobs 认领，崩溃后别的节点接着做。
+ */
+export async function runRetireJob(payload: string): Promise<number | null> {
+  let p: { domainId?: string; slug?: string } = {};
+  try {
+    p = JSON.parse(payload || "{}");
+  } catch {
+    return null;
+  }
+  if (!p.slug || !SLUG_RE.test(p.slug)) return null;
+  const { schedulerNow } = await import("../engine/scheduler.ts");
+  if (await repo(LandingPages).exists({ where: { slug: p.slug } })) return null;
+  const { Domains } = await import("../db/entities.ts");
+  const d = p.domainId ? await repo(Domains).findOne({ where: { id: p.domainId }, select: { id: true, host: true } }) : null;
+  if (d) {
+    const { platformDomainsConfig } = await import("../engine/cloudflare-platform.ts");
+    const cfg = platformDomainsConfig();
+    if (!cfg) return schedulerNow() + 30 * 60_000;
+    try {
+      const { readRoutes } = await import("../domains/kv.ts");
+      const v = await readRoutes<{ routes?: Record<string, string> }>(d.host, cfg);
+      // 坏值（KV_BAD_VALUE）：对账会按库重写，先别下线
+      if (typeof v === "symbol") return schedulerNow() + RETIRE_RETRY_MS;
+      if (v && Object.values(v.routes ?? {}).includes(edgeScriptName(p.slug))) return schedulerNow() + RETIRE_RETRY_MS;
+    } catch (e) {
+      log.warn("[landing-pages] 读路径表失败，稍后再下线旧脚本", { slug: p.slug, err: e instanceof Error ? e.message : String(e) });
+      return schedulerNow() + RETIRE_RETRY_MS;
+    }
+  }
+  await takeDown({ host: "edge", slug: p.slug });
+  return null;
+}
+
+/** 登记任务种类（server/index.ts 启动时调用；worker 节点认领） */
+export async function registerRetireJob(): Promise<void> {
+  const { registerJobKind } = await import("../engine/scheduler.ts");
+  registerJobKind(RETIRE_JOB, {
+    timeoutMs: 60_000,
+    async handler(_ctx, job) {
+      return { nextRunAt: await runRetireJob(job.payload) };
+    },
+  });
 }

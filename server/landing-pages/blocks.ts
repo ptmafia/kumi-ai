@@ -9,7 +9,8 @@
  *   section：做成页面时记下的企划段落（server/plans/handoff.ts 写进 plan.sections）。
  * - 区块配置（后台任务 lp_block_config，键 = 页面 id）：发布、改地址、域名换档案后的重新部署之后排。页面在绑了档案的客户域名上时：
  *   - 开关 PTENGINE_BLOCK_CONFIG_WRITE 关着（默认）：只按区块清单算出要写的区块（不测坐标、不起浏览器），快照存对象存储，status computed；任何路径都不调 Ptengine。
- *   - 打开：以发布的人的身份（编辑者以上、对档案有 edit；不够 → denied），先在 worker 上量坐标（heavy 种类 lp_block_measure，block-measure.ts：PC 1440、手机 375），
+ *   - 打开：以发布的人的身份（编辑者以上、对档案有 edit；不够 → denied），先在 worker 上量坐标（heavy 种类 lp_block_measure，block-measure.ts：PC 1440、手机 375；
+ *     页面自己的脚本照常执行、网络只放行成品文件与 Kumi 表单资源，表单 iframe、选项卡 / 折叠 / 轮播等靠脚本定的高度与线上一致），
  *     再写 Ptengine page-analysis 的区块配置（server/integrations/ptengine/blocks.ts）。这个地址已有不是 Kumi 写的区块 → conflict，不写，等人在界面上接管或保留
  *     （takeoverBlockConfig，明确操作 + 审计）。写成 → written（page_block_config 里真有这份配置）+ 审计。
  *   - 只有最终结论落库与审计；Ptengine 暂时不通、测量超时抛出，按定时任务退避重试，状态不动。没有浏览器 → failed（measure_unavailable，日志写明怎么装）。
@@ -150,8 +151,12 @@ export async function versionBlocks(v: Pick<LandingPageVersionRow, "workspaceId"
 
 // ── 坐标测量（heavy 种类 lp_block_measure，worker 上） ───────────────────────
 
-/** 量某个版本的成品（与线上同一份产物，但不带代码标签与追踪代码：第三方代码不进测量） */
-export async function measureVersionWire(workspaceId: string, i: { pageId: string; version: number }): Promise<MeasureResult> {
+/**
+ * 量某个版本的成品：与线上同一份产物（图片、字体、组件脚本），但不带代码标签与追踪代码（第三方代码不进测量）。
+ * 页面按它的发布地址出页；页面里的 Kumi 表单由本进程的公开端处理函数现场出填写页（临时只监听本机回环的 HTTP 服务，测完关掉），
+ * 表单 iframe 照线上一样按内容回报高度。
+ */
+export async function measureVersionWire(workspaceId: string, i: { pageId: string; version: number; pageUrl: string }): Promise<MeasureResult> {
   const v = await repo(LandingPageVersions).findOneBy({ workspaceId, pageId: i.pageId, version: i.version });
   if (!v) throw new Error(`找不到第 ${i.version} 版`);
   const { issuesOf, versionCompiled, versionSource } = await import("./service.ts");
@@ -162,7 +167,39 @@ export async function measureVersionWire(workspaceId: string, i: { pageId: strin
   const page = await compilePage(source, i.pageId, { document: (await versionCompiled(v)) ?? "", issues: issuesOf(v), fonts, code: null, headStart: null });
   if (!page.html) throw new Error("这一版没有成品");
   const { measureBlocks } = await import("./block-measure.ts");
-  return measureBlocks(page.files);
+  const { publicBaseUrl } = await import("../oauth.ts");
+  const kumi = await kumiFormServer();
+  try {
+    return await measureBlocks(page.files, { pageUrl: i.pageUrl, kumiOrigin: publicBaseUrl(), kumiFetch: kumi.fetch });
+  } finally {
+    await kumi.close();
+  }
+}
+
+/** 本机回环上临时起一个只走公开端处理函数（server/modules/public-router.ts）的 HTTP 服务，给测量出 Kumi 表单的嵌入脚本与填写页 */
+async function kumiFormServer(): Promise<{ fetch: import("./block-measure.ts").KumiFetch; close: () => Promise<void> }> {
+  const { createServer } = await import("node:http");
+  const { handlePublicModules } = await import("../modules/public-router.ts");
+  const server = createServer((req, res) => {
+    void (async () => {
+      if (req.method !== "GET" || !(await handlePublicModules(req, res, new URL(req.url || "/", "http://127.0.0.1")))) res.writeHead(404).end();
+    })().catch(() => {
+      if (!res.headersSent) res.writeHead(500).end();
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const port = (server.address() as { port: number }).port;
+  return {
+    async fetch(pathAndQuery) {
+      const r = await fetch(`http://127.0.0.1:${port}${pathAndQuery}`, { redirect: "manual" });
+      return { status: r.status, contentType: r.headers.get("content-type") ?? "application/octet-stream", body: new Uint8Array(await r.arrayBuffer()) };
+    },
+    close: () =>
+      new Promise<void>((r) => {
+        server.closeAllConnections();
+        server.close(() => r());
+      }),
+  };
 }
 
 // ── 区块配置（后台任务 lp_block_config） ─────────────────────────────────
@@ -309,7 +346,7 @@ export async function runBlockConfig(workspaceId: string, pageId: string, payloa
   let measured: MeasureResult;
   try {
     const { runHeavy } = await import("../cluster/heavy.ts");
-    measured = await runHeavy<MeasureResult>("lp_block_measure", workspaceId, { pageId, version: base.version });
+    measured = await runHeavy<MeasureResult>("lp_block_measure", workspaceId, { pageId, version: base.version, pageUrl: base.url });
   } catch (e) {
     // 跨节点时错误只剩文字：按 BlockMeasureUnavailable 的固定开头认
     if (e instanceof Error && (e.name === "BlockMeasureUnavailable" || e.message.startsWith("没有可用的 Chromium"))) {

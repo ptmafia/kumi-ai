@@ -128,6 +128,9 @@ test("module_publish approval card renders url, changes and blocking items", asy
   assert.ok(html.includes(PAGE));
   assert.match(html, /新增题目「来源」/);
   assert.match(html, /role="alert"[\s\S]*还没有题目/);
-  assert.deepEqual(modulePublishSummary(data), { title: "发布「满意度」", confirm: "发布" });
+  // 标题带目标地址（主机 + 路径，不写协议）：表单的目标就是公开链接；没有地址（还没生成链接）时不出现空地址
+  assert.deepEqual(modulePublishSummary(data), { title: "发布「满意度」到 kumi.example.com/f/abc123xyz0", confirm: "发布" });
+  assert.deepEqual(modulePublishSummary({ ...data, url: undefined }), { title: "发布「满意度」", confirm: "发布" });
+  assert.deepEqual(modulePublishSummary({ ...data, url: "" }), { title: "发布「满意度」", confirm: "发布" });
   assert.equal(modulePublishSummary({ ...data, action: "pause" }).title, "暂停「满意度」");
 });

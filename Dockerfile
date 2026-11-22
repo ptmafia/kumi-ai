@@ -46,9 +46,19 @@ CMD ["node", "dist/server.js", "--production"]
 
 FROM web AS full
 USER root
-# 浏览器装到固定目录（与 playwright-core 的版本对应；--with-deps 装上 Debian 的系统库），装完给 node 用户只读
+# chromium-headless-shell 装到固定目录（与 playwright-core 的版本对应），不用 --with-deps（它连 X 桌面字体与工具一起装，多约 300MB）：
+# 只装 ldd 核对出来缺的 20 个共享库对应的 17 个包（libx11-6 … libnss3，见 docs/DEPLOY.md；最后再用 ldd 核一遍，缺库就构建失败），外加 fontconfig 与字体——
+# fonts-liberation（与 Arial / Times 等宽的西文字体）、fonts-noto-cjk（中日韩字形，与安卓 / Chrome 默认的思源同一套），没有字体时文字高度会量错。
+# 一起下载的 ffmpeg 测量用不到，删掉。装完给 node 用户只读。
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
-RUN node node_modules/playwright-core/cli.js install --with-deps --only-shell chromium \
+RUN node node_modules/playwright-core/cli.js install --only-shell chromium \
+ && rm -rf /ms-playwright/ffmpeg-* \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends \
+      libx11-6 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxrandr2 libxcb1 libxkbcommon0 \
+      libasound2 libatk1.0-0 libatspi2.0-0 libdbus-1-3 libexpat1 libgbm1 libglib2.0-0 libnspr4 libnss3 \
+      fontconfig fonts-liberation fonts-noto-cjk \
  && rm -rf /var/lib/apt/lists/* \
+ && ! find /ms-playwright -type f \( -name headless_shell -o -name chrome-headless-shell \) -exec ldd {} \; | grep "not found" \
  && chmod -R a+rX /ms-playwright
 USER node

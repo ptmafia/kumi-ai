@@ -589,26 +589,61 @@ test("beacon also calls ptengine.track when present：埋点点击同时 track(�
   for (const n of ["form:submit", "kumi-lead", "lead_kumi_x"]) assert.equal(EVENT_NAME_PATTERN.test(n), true, n);
 });
 
-test("real chromium measures blocks（本机 / CI 有 playwright 浏览器时跑）：两个宽度、禁网、页面脚本不跑、动效按终态", async (t) => {
+test("real chromium measures blocks（本机 / CI 有 playwright 浏览器时跑）：两个宽度、按发布地址出页、页面脚本受控执行、第三方请求中止、动效按终态；Kumi 表单 iframe 按内容定高", async (t) => {
   M._setBlockMeasurerForTests(null);
   try {
+    // 脚本改布局（像选项卡 / 折叠的初始化）：量到的是脚本执行后的高度；第三方脚本被中止，不影响
     const page =
       `<!doctype html><html><head><meta name="viewport" content="width=device-width"><style>body{margin:0}.a{height:300px}.b{height:200px}@media (max-width:600px){.a{height:500px}}` +
-      `@keyframes up{from{transform:translateY(400px)}to{transform:none}}[data-pt-anim]{animation:up 10s}</style>` +
-      `<script>document.body&&document.body.insertAdjacentHTML("afterbegin","<div style='height:999px'></div>")</script></head>` +
-      `<body><section class="a" data-pt-block="a"></section><section class="b" data-pt-block="b" data-pt-anim="fade-up"></section><img src="https://tracker.example/p.gif" width="10" height="10"></body></html>`;
+      `@keyframes up{from{transform:translateY(400px)}to{transform:none}}[data-pt-anim]{animation:up 10s}</style><script src="https://tracker.example/t.js"></script></head>` +
+      `<body><section class="a" data-pt-block="a"><img src="img/x.png" width="10" height="10"></section><section class="b" data-pt-block="b" data-pt-anim="fade-up"></section><img src="https://tracker.example/p.gif" width="10" height="10">` +
+      `<script>document.querySelector(".b").style.height = (window.innerWidth < 600 ? 260 : 240) + "px"</script></body></html>`;
+    const png = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64"));
     let r;
     try {
-      r = await M.measureBlocks({ "/index.html": new TextEncoder().encode(page) });
+      r = await M.measureBlocks({ "/index.html": new TextEncoder().encode(page), "/img/x.png": png }, { pageUrl: "https://lp.measure.example/spring/" });
     } catch (e) {
       if (e instanceof M.BlockMeasureUnavailable) return t.skip("没有可用的 Chromium（设 KUMI_CHROMIUM_PATH 或 npx playwright install chromium-headless-shell）");
       throw e;
     }
-    assert.deepEqual(r.PC.blocks, [{ id: "a", yStart: 0, yEnd: 300 }, { id: "b", yStart: 300, yEnd: 500 }]);
-    assert.deepEqual(r.MOBILE.blocks, [{ id: "a", yStart: 0, yEnd: 500 }, { id: "b", yStart: 500, yEnd: 700 }]);
+    assert.deepEqual(r.PC.blocks, [{ id: "a", yStart: 0, yEnd: 300 }, { id: "b", yStart: 300, yEnd: 540 }]);
+    assert.deepEqual(r.MOBILE.blocks, [{ id: "a", yStart: 0, yEnd: 500 }, { id: "b", yStart: 500, yEnd: 760 }]);
     assert.equal(r.PC.width, 1440);
     assert.equal(r.MOBILE.width, 375);
     assert.ok(r.PC.stable && r.MOBILE.stable);
+
+    // 端到端：页面里放一份真实的 Kumi 表单（embed.js 挂 iframe、填写页按内容回报高度），表单所在区块的高度跟着表单走，不是 160px 占位或 520px 兜底
+    const f = await app.request("/forms", "POST", { name: "测量表单" });
+    assert.equal(f.status, 200, f.text);
+    const { createBlankForm, createQuestion, createStep, createEnding } = await import("../shared/forms/form.ts");
+    const def = createBlankForm("zh-CN", "测量表单");
+    const s1 = createStep(1);
+    for (const k of ["name", "email", "company", "phone", "note"]) s1.items.push(createQuestion("text", k));
+    def.steps = [s1];
+    def.endings = [createEnding()];
+    const cur = await app.request(`/forms/${f.body.id}`);
+    assert.equal((await app.request(`/forms/${f.body.id}/draft`, "PUT", { baseRev: cur.body.draftRev, def })).status, 200);
+    assert.equal((await app.request(`/forms/${f.body.id}/publish`, "POST", {})).status, 200);
+    const attr = JSON.stringify({ form: f.body.id }).replace(/"/g, "&quot;");
+    const src =
+      `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="lpx-format" content="4"><title>表单页</title><style type="text/tailwindcss" data-pt-id="theme">@theme { }</style></head>` +
+      `<body data-pt-id="root"><section data-pt-id="hero" class="bg-[#eeeeee]"><div data-pt-type="container" data-pt-id="hero-c" class="h-[400px]"><h1 data-pt-type="text" data-pt-id="hero-t">首屏</h1></div></section>` +
+      `<section data-pt-id="lead" class="bg-[#ddeeff]"><div data-pt-type="container" data-pt-id="lead-c"><div data-pt-component="lib" data-pt-component-id="kumi-form" data-pt-component-settings="${attr}"></div></div></section>` +
+      `<section data-pt-id="tail" class="bg-[#eeeeee]"><div data-pt-type="container" data-pt-id="tail-c" class="h-[300px]"><p data-pt-type="text" data-pt-id="tail-t">结尾</p></div></section></body></html>`;
+    const lp = await app.request("/landing-pages", "POST", { name: "表单测量页" });
+    assert.equal((await app.request(`/landing-pages/${lp.body.id}/draft`, "PUT", { baseRev: lp.body.draftRev, source: src })).status, 200);
+    const v = await app.request(`/landing-pages/${lp.body.id}/versions`, "POST", {});
+    assert.equal(v.status, 200, v.text);
+    const m = await B.measureVersionWire(ws, { pageId: lp.body.id, version: v.body.version, pageUrl: "https://lp.form-measure.example/" });
+    for (const d of ["PC", "MOBILE"] as const) {
+      const [hero, lead, tail] = m[d].blocks;
+      assert.deepEqual(m[d].blocks.map((b) => b.id), ["hero", "lead", "tail"], d);
+      assert.equal(hero!.yEnd - hero!.yStart, 400, d);
+      const h = lead!.yEnd - lead!.yStart;
+      assert.ok(h > 200 && h !== 160 && h !== 520, `${d} 表单区块高度 ${h}：应按表单内容定高`);
+      assert.equal(tail!.yStart, lead!.yEnd, d);
+      assert.ok(m[d].stable, d);
+    }
   } finally {
     M._setBlockMeasurerForTests(fakeMeasure);
   }

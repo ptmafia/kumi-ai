@@ -1,13 +1,14 @@
 /**
  * 落地页 Ptengine 区块配置的多节点场景（计划 docs/superpowers/plans/2026-11-22-ptengine-native.md Task 12）：
- * 两个真实服务进程共享同一个 pg、对象存储、假 Cloudflare、假 DNS 文件与假 Ptengine 后端，开关 PTENGINE_BLOCK_CONFIG_WRITE 打开，坐标用真实 Chromium 量。
+ * 两个真实服务进程共享同一个 pg、对象存储、假 Cloudflare、假 DNS 文件与假 Ptengine 后端，开关 PTENGINE_BLOCK_CONFIG_WRITE 打开，
+ * 坐标在执行服务的离线沙箱里用真实 Chromium 量（本进程的本地执行器，离线会话在 --network none 的容器里）。
  * - job resumes on other node：在 A 上发布到绑了档案的客户域名，后台写区块配置做到一半（Ptengine 那边卡住）时认领它的节点被 kill -9，
  *   另一个节点回收过期认领接着写完；发布本身早已成功返回，区块配置整份写进档案，状态在库里。
- * 只在 TEST_DB=pg、且有 Chromium（KUMI_CHROMIUM_PATH 或 playwright 默认路径）时运行。
+ * 只在 TEST_DB=pg、且有 Docker 与 kumi-measure 镜像（npm run build:measure-image）时运行。
  */
 import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { testDialect, testDbUrl } from "./helpers/db.ts";
@@ -16,11 +17,13 @@ import { startFakeCloudflare, type FakeCf } from "./helpers/fake-cloudflare.ts";
 import { startFakeBackend, type FakeBackend } from "./helpers/fake-ptengine-backend.ts";
 
 const pg = testDialect() === "pg";
-// 节点进程里用真实 Chromium 量坐标（KUMI_CHROMIUM_PATH 或 playwright 默认装的 chromium-headless-shell）
-const { chromium } = await import("playwright-core");
-const chromiumPath = process.env.KUMI_CHROMIUM_PATH || chromium.executablePath();
-const hasChromium = !!chromiumPath && existsSync(chromiumPath);
-const T = { timeout: 300_000, skip: !pg ? "需要 TEST_DB=pg" : !hasChromium ? "没有可用的 Chromium（设 KUMI_CHROMIUM_PATH 或 npx playwright install chromium-headless-shell）" : false } as const;
+// 坐标在执行服务的离线沙箱里量：本进程起本地执行器（离线会话在 --network none 的容器里跑 Dockerfile.measure 镜像），两个节点都连它
+const { spawnSync } = await import("node:child_process");
+const { offlineImage, createLocalExecutor } = await import("../sandbox/local-executor/server.mjs");
+const hasImage = spawnSync("docker", ["image", "inspect", offlineImage()], { stdio: "ignore" }).status === 0;
+const hasChromium = hasImage;
+const T = { timeout: 300_000, skip: !pg ? "需要 TEST_DB=pg" : !hasImage ? `离线沙箱镜像 ${offlineImage()} 不在：先运行 npm run build:measure-image` : false } as const;
+let executor: ReturnType<typeof createLocalExecutor> | undefined;
 const CF = { token: "lp-blk-cl-token", accountId: "acc-lp-blk-cl", namespace: "ns-lp-blk-cl", zoneId: "zone-lp-blk-cl", kvNamespace: "kv-lp-blk-cl" };
 const TARGET = "domains.kumi-lpblk-cl.dev";
 
@@ -37,6 +40,13 @@ let dnsFile = "";
 const dns: Record<string, unknown> = {};
 let repo: typeof import("../server/db/data-source.ts").repo;
 let E: typeof import("../server/db/entities.ts");
+
+/** 本进程里的本地执行器（只用它的离线会话） */
+async function startExecutor(): Promise<number> {
+  executor = createLocalExecutor({ rootDir: join(tmp, "executor"), authToken: "measure-cluster-token" });
+  await new Promise<void>((r) => executor!.listen(0, "127.0.0.1", () => r()));
+  return (executor.address() as { port: number }).port;
+}
 
 before(async () => {
   if (!pg || !hasChromium) return;
@@ -65,7 +75,8 @@ before(async () => {
     KUMI_FAKE_DNS_FILE: dnsFile,
     PTENGINE_BACKEND_URL: backend.url,
     PTENGINE_BLOCK_CONFIG_WRITE: "on",
-    ...(process.env.KUMI_CHROMIUM_PATH ? { KUMI_CHROMIUM_PATH: process.env.KUMI_CHROMIUM_PATH } : {}),
+    CF_SANDBOX_URL: `http://127.0.0.1:${await startExecutor()}/`,
+    CF_SANDBOX_TOKEN: "measure-cluster-token",
     ALLOW_PRIVATE_INTEGRATIONS: "true",
     PRIVATE_INTEGRATION_HOSTS: "localhost,127.0.0.1",
     PTENGINE_LOGIN_PER_10MIN: "1000",
@@ -91,6 +102,7 @@ before(async () => {
 after(async () => {
   if (!pg || !hasChromium) return;
   await C?.stopAll();
+  if (executor) await new Promise<void>((r) => executor!.close(() => r()));
   await s3?.close();
   await fake?.close();
   await backend?.close();
@@ -168,6 +180,7 @@ test("job resumes on other node", T, async () => {
     // 真实 Chromium 量出来的坐标：从上往下、首尾相接、有高度
     assert.ok(c.blocks[0]!.yStart >= 0 && c.blocks[0]!.yEnd > c.blocks[0]!.yStart && c.blocks[1]!.yStart >= c.blocks[0]!.yEnd && c.blocks[1]!.yEnd > c.blocks[1]!.yStart, JSON.stringify(c.blocks));
   }
-  assert.equal(await repo(E.ScheduledJobs).count({ where: { workspaceId: ws, kind: "lp_block_config", key: p.body.id } }), 0, "做完删掉任务");
+  // 状态先写、任务行随后删（同一次处理的最后一步）：等它删掉
+  await until(async () => ((await repo(E.ScheduledJobs).count({ where: { workspaceId: ws, kind: "lp_block_config", key: p.body.id } })) === 0 ? true : undefined), 30_000, "做完删掉任务");
   assert.ok((await repo(E.Audit).count({ where: { workspaceId: ws, action: "landing_page.block_config", target: p.body.id } })) >= 1);
 });

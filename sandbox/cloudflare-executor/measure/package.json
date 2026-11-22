@@ -1,0 +1,9 @@
+{
+  "name": "kumi-measure-runner",
+  "private": true,
+  "description": "Kumi 落地页区块坐标测量脚本（只在执行服务的离线沙箱 MeasureSandbox 里跑；版本与 Kumi 根 package.json 的 playwright-core 一致）",
+  "type": "module",
+  "dependencies": {
+    "playwright-core": "1.56.0"
+  }
+}

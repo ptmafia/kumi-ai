@@ -9,11 +9,13 @@
  *   section：做成页面时记下的企划段落（server/plans/handoff.ts 写进 plan.sections）。
  * - 区块配置（后台任务 lp_block_config，键 = 页面 id）：发布、改地址、域名换档案后的重新部署之后排。页面在绑了档案的客户域名上时：
  *   - 开关 PTENGINE_BLOCK_CONFIG_WRITE 关着（默认）：只按区块清单算出要写的区块（不测坐标、不起浏览器），快照存对象存储，status computed；任何路径都不调 Ptengine。
- *   - 打开：以发布的人的身份（编辑者以上、对档案有 edit；不够 → denied），先在 worker 上量坐标（heavy 种类 lp_block_measure，block-measure.ts：PC 1440、手机 375；
- *     页面自己的脚本照常执行、网络只放行成品文件与 Kumi 表单资源，表单 iframe、选项卡 / 折叠 / 轮播等靠脚本定的高度与线上一致），
+ *   - 打开：以发布的人的身份（编辑者以上、对档案有 edit；不够 → denied），先量坐标（block-measure.ts：worker 准备资源包，执行服务的离线沙箱里用 Chromium 量
+ *     PC 1440、手机 375；页面自己的脚本照常执行——表单 iframe、选项卡 / 折叠 / 轮播等靠脚本定的高度与线上一致——但不在 Kumi 的进程 / 身份 / 容器里，网络层断开），
  *     再写 Ptengine page-analysis 的区块配置（server/integrations/ptengine/blocks.ts）。这个地址已有不是 Kumi 写的区块 → conflict，不写，等人在界面上接管或保留
  *     （takeoverBlockConfig，明确操作 + 审计）。写成 → written（page_block_config 里真有这份配置）+ 审计。
- *   - 只有最终结论落库与审计；Ptengine 暂时不通、测量超时抛出，按定时任务退避重试，状态不动。没有浏览器 → failed（measure_unavailable，日志写明怎么装）。
+ *   - 只有最终结论落库与审计：Ptengine 暂时不通抛出、按定时任务退避重试；测量超时 / 崩溃（或 Ptengine 保存返回 false）计入连续失败，退避重排，
+ *     连续 MEASURE_FAILS_MAX 次才落 failed（measure_timeout / measure_crash / SAVE_REJECTED）+ 审计；测量名额满了立即推迟重排、不计失败；
+ *     执行服务没开通 / 不支持离线沙箱 → failed（measure_unavailable）。
  *   - 幂等：输入（档案、地址、版本、区块清单、页面名）摘要 inputSha 没变、已有结论时不再测、不再写；改版再发布整份覆盖。
  *   - 页面换了档案 / 地址、下线、离开域名、彻底删除：旧档案旧地址上 Kumi 写的区块由后台任务 lp_block_cleanup 删掉（可恢复；那个地址又被别的 Kumi 页面用上时不删）。
  */
@@ -149,14 +151,18 @@ export async function versionBlocks(v: Pick<LandingPageVersionRow, "workspaceId"
   }
 }
 
-// ── 坐标测量（heavy 种类 lp_block_measure，worker 上） ───────────────────────
+// ── 坐标测量的资源包（在 worker 上准备，交给执行服务的离线沙箱去量，block-measure.ts） ─────────────
+
+/** 资源包里不透传的响应头（逐跳的、长度由沙箱重算、Cookie 不该带进页面） */
+const HOP_HEADERS = new Set(["connection", "keep-alive", "transfer-encoding", "content-length", "content-encoding", "set-cookie", "date", "server", "upgrade"]);
+const MIME: Record<string, string> = { html: "text/html; charset=utf-8", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", avif: "image/avif", svg: "image/svg+xml", ico: "image/x-icon", woff2: "font/woff2", woff: "font/woff", ttf: "font/ttf", otf: "font/otf" };
 
 /**
- * 量某个版本的成品：与线上同一份产物（图片、字体、组件脚本），但不带代码标签与追踪代码（第三方代码不进测量）。
- * 页面按它的发布地址出页；页面里的 Kumi 表单由本进程的公开端处理函数现场出填写页（临时只监听本机回环的 HTTP 服务，测完关掉），
- * 表单 iframe 照线上一样按内容回报高度。
+ * 某个版本的测量资源包：与线上同一份成品（图片、字体、组件脚本；不带代码标签与追踪代码，第三方代码不进测量），
+ * 按发布地址的路径前缀放（线上静态资源只带 content-type，照样只给它）；页面里的 Kumi 表单由本进程的公开端处理函数事先生成嵌入脚本、
+ * 填写页（与访客打开时同一个地址参数）与填写页里的图片，响应头照公开端的原样（CSP 等）透传。
  */
-export async function measureVersionWire(workspaceId: string, i: { pageId: string; version: number; pageUrl: string }): Promise<MeasureResult> {
+export async function measureInputOf(workspaceId: string, i: { pageId: string; version: number; pageUrl: string }): Promise<import("./block-measure.ts").MeasureInput> {
   const v = await repo(LandingPageVersions).findOneBy({ workspaceId, pageId: i.pageId, version: i.version });
   if (!v) throw new Error(`找不到第 ${i.version} 版`);
   const { issuesOf, versionCompiled, versionSource } = await import("./service.ts");
@@ -166,18 +172,43 @@ export async function measureVersionWire(workspaceId: string, i: { pageId: strin
   const fonts = await fontsForVersion(workspaceId, v, source, await mediaShasOf(workspaceId, i.pageId));
   const page = await compilePage(source, i.pageId, { document: (await versionCompiled(v)) ?? "", issues: issuesOf(v), fonts, code: null, headStart: null });
   if (!page.html) throw new Error("这一版没有成品");
-  const { measureBlocks } = await import("./block-measure.ts");
-  const { publicBaseUrl } = await import("../oauth.ts");
-  const kumi = await kumiFormServer();
-  try {
-    return await measureBlocks(page.files, { pageUrl: i.pageUrl, kumiOrigin: publicBaseUrl(), kumiFetch: kumi.fetch });
-  } finally {
-    await kumi.close();
+  const base = new URL(i.pageUrl);
+  const prefix = base.pathname.endsWith("/") ? base.pathname : `${base.pathname}/`;
+  const resources: import("./block-measure.ts").MeasureResource[] = Object.entries(page.files).map(([path, body]) => ({
+    url: new URL(`${prefix}${path.replace(/^\//, "")}`, base.origin).toString(),
+    status: 200,
+    headers: { "content-type": MIME[path.split(".").pop()?.toLowerCase() ?? ""] ?? "application/octet-stream" },
+    body,
+  }));
+  // i18n-ignore：结构 · Kumi 表单组件挂载点的 data-form 公开码（与语言无关；没命中就是页面里没有表单）
+  const codes = [...new Set([...page.html.matchAll(/class="kumi-form-embed"[^>]*\sdata-form="([a-z0-9]{10})"|\sdata-form="([a-z0-9]{10})"[^>]*class="kumi-form-embed"/g)].map((m) => m[1] ?? m[2]!))];
+  if (codes.length) {
+    const { publicBaseUrl } = await import("../oauth.ts");
+    const kumi = new URL(publicBaseUrl()).origin;
+    const srv = await kumiFormServer();
+    try {
+      const add = async (path: string) => {
+        const r = await srv.fetch(path);
+        if (r) resources.push({ url: `${kumi}${path.split("?")[0]}`, status: r.status, headers: r.headers, body: r.body });
+        return r;
+      };
+      await add("/f/embed.js");
+      for (const code of codes.slice(0, 10)) {
+        const r = await add(`/f/${code}?embed=1&channel=embed`);
+        const html = r ? new TextDecoder().decode(r.body) : "";
+        // i18n-ignore：结构 · 填写页里引用的表单图片地址（与语言无关；没命中就是表单没有图片）
+        for (const img of new Set([...html.matchAll(new RegExp(`/f/${code}/img/[A-Za-z0-9._-]+`, "g"))].map((m) => m[0]))) await add(img);
+      }
+    } finally {
+      await srv.close();
+    }
   }
+  const lang = /<html\b[^>]*\blang="([A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*)"/i.exec(page.html)?.[1];
+  return { pageUrl: base.toString(), ...(lang ? { lang } : {}), resources };
 }
 
-/** 本机回环上临时起一个只走公开端处理函数（server/modules/public-router.ts）的 HTTP 服务，给测量出 Kumi 表单的嵌入脚本与填写页 */
-async function kumiFormServer(): Promise<{ fetch: import("./block-measure.ts").KumiFetch; close: () => Promise<void> }> {
+/** 本机回环上临时起一个只走公开端处理函数（server/modules/public-router.ts）的 HTTP 服务，给资源包取 Kumi 表单的嵌入脚本、填写页与图片（Kumi 自己的代码，不是页面脚本） */
+async function kumiFormServer(): Promise<{ fetch: (path: string) => Promise<{ status: number; headers: Record<string, string>; body: Uint8Array } | null>; close: () => Promise<void> }> {
   const { createServer } = await import("node:http");
   const { handlePublicModules } = await import("../modules/public-router.ts");
   const server = createServer((req, res) => {
@@ -190,9 +221,14 @@ async function kumiFormServer(): Promise<{ fetch: import("./block-measure.ts").K
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const port = (server.address() as { port: number }).port;
   return {
-    async fetch(pathAndQuery) {
-      const r = await fetch(`http://127.0.0.1:${port}${pathAndQuery}`, { redirect: "manual" });
-      return { status: r.status, contentType: r.headers.get("content-type") ?? "application/octet-stream", body: new Uint8Array(await r.arrayBuffer()) };
+    async fetch(path) {
+      const r = await fetch(`http://127.0.0.1:${port}${path}`, { redirect: "manual" }).catch(() => null);
+      if (!r) return null;
+      const headers: Record<string, string> = {};
+      r.headers.forEach((v, k) => {
+        if (!HOP_HEADERS.has(k.toLowerCase())) headers[k] = v;
+      });
+      return { status: r.status, headers, body: new Uint8Array(await r.arrayBuffer()) };
     },
     close: () =>
       new Promise<void>((r) => {
@@ -220,7 +256,8 @@ export type BlockConfigSnapshot = {
   devices?: Record<"PC" | "MOBILE", { width: number; height: number; stable: boolean; blocks: { id: string; name: string; yStart: number; yEnd: number }[] }>;
 };
 
-type JobPayload = { by?: string | null; seq?: string };
+/** fails：连续测量失败次数（超时 / 崩溃 / 保存返回 false），新的发布（ensureJob 换 payload）从 0 算 */
+type JobPayload = { by?: string | null; seq?: string; fails?: number };
 type CleanupPayload = { profileAssetId: string; sid: string; url: string; by: string | null };
 
 const parse = <T extends object>(s: string | null | undefined): Partial<T> => {
@@ -232,6 +269,10 @@ const parse = <T extends object>(s: string | null | undefined): Partial<T> => {
   }
 };
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
+/** Ptengine 的地址规范化（lp-optimize.service.ts handleUrl：去空白、协议、www.、?#、尾斜杠）：同一份区块配置的键 */
+export const ptengineUrlKey = (url: string): string =>
+  // i18n-ignore：结构 · 照 Ptengine handleUrl 的地址规范化（与语言无关）
+  url.replace(/\s+/g, "").replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/[?#][\s\S]*/, "").replace(/\/$/, "");
 
 /**
  * 排一次区块配置（发布 / 改地址 / 重新部署之后；失败只记日志，不影响调用方）。by：以谁的身份写——登录用户（API Key / 系统身份不算，沿用上一次记下的发布人）。
@@ -257,7 +298,7 @@ export async function queueBlockConfig(ctx: Context, pageId: string): Promise<vo
 /** 旧档案旧地址上 Kumi 写的区块：排清理（键按档案 + 地址；同一个目标排多次只跑一次） */
 async function queueCleanup(workspaceId: string, row: Pick<LandingPageBlockConfigRow, "profileAssetId" | "sid" | "url" | "requestedBy">): Promise<void> {
   const { ensureJob, schedulerNow } = await import("../engine/scheduler.ts");
-  await ensureJob(workspaceId, BLOCK_CLEANUP_JOB, sha(`${row.sid}\n${row.url}`), schedulerNow(), { profileAssetId: row.profileAssetId, sid: row.sid, url: row.url, by: row.requestedBy } satisfies CleanupPayload);
+  await ensureJob(workspaceId, BLOCK_CLEANUP_JOB, sha(`${row.sid}\n${ptengineUrlKey(row.url)}`), schedulerNow(), { profileAssetId: row.profileAssetId, sid: row.sid, url: row.url, by: row.requestedBy } satisfies CleanupPayload);
 }
 
 /** 状态行：有就改、没有就插（任务按页面串行；节点崩了被回收重跑时两次写的是同一份结论） */
@@ -278,14 +319,18 @@ async function writerFor(by: string | null, workspaceId: string, profileAssetId:
   return { user, p };
 }
 
-/** 暂时性的（Ptengine 5xx / 限流 / 网络、测量超时）：抛出交给定时任务退避重试，不落结论 */
+/** 暂时性的（Ptengine 5xx / 限流 / 网络）：抛出交给定时任务退避重试，不落结论、不审计 */
 const transient = (e: unknown): boolean => {
   if (e instanceof ApiError) return e.status === 429 || e.status >= 500;
-  return !(e instanceof Error && (e.name === "BlockConfigError" || e.name === "BlockMeasureUnavailable"));
+  return !(e instanceof Error && (e.name === "BlockConfigError" || e.name === "MeasureUnavailable" || e.name === "MeasureFailed" || e.name === "MeasureBusy"));
 };
+/** 连续几次测量超时 / 崩溃（或 Ptengine 保存返回 false）就落最终结论 */
+export const MEASURE_FAILS_MAX = 3;
+/** 这一次要推迟重排（名额满了、连续失败还没到上限）：at = 下次时间，fails = 连续失败次数（记在任务 payload 里） */
+export type BlockConfigRetry = { at: number; fails: number };
 
 /** 跑一次：按页面现在的样子算区块配置，开关开着且需要时量坐标、写进 Ptengine。返回这次的结论（测试与日志用） */
-export async function runBlockConfig(workspaceId: string, pageId: string, payload: string | null | undefined): Promise<{ status: BlockConfigStatus | "none"; wrote: boolean }> {
+export async function runBlockConfig(workspaceId: string, pageId: string, payload: string | null | undefined): Promise<{ status: BlockConfigStatus | "none" | "retry"; wrote: boolean; retry?: BlockConfigRetry }> {
   const page = await repo(LandingPages).findOne({ where: { id: pageId, workspaceId }, select: { id: true, publishedVersion: true, publishedUrl: true, domainId: true } });
   const dom = page?.publishedVersion && page.domainId && page.publishedUrl ? await repo(Domains).findOne({ where: { id: page.domainId, workspaceId }, select: { id: true, profileAssetId: true } }) : null;
   const prof = dom?.profileAssetId ? await repo(PtengineProfiles).findOne({ where: { id: dom.profileAssetId, workspaceId }, select: { id: true, sid: true } }) : null;
@@ -342,17 +387,32 @@ export async function runBlockConfig(workspaceId: string, pageId: string, payloa
     await saveState(row("reconnect", await baseSha()));
     return { status: "reconnect", wrote: false };
   }
-  // 量坐标（worker 上的 Chromium；本节点就是 worker 时就地量）
+  const fails = Math.max(0, Math.floor(Number(parse<JobPayload>(payload).fails) || 0));
+  const { schedulerNow } = await import("../engine/scheduler.ts");
+  /** 计一次连续失败：没到上限就推迟重排（退避），到了就落 failed + 审计（界面看得到原因） */
+  const failed = async (reason: string, configSha: string) => {
+    if (fails + 1 < MEASURE_FAILS_MAX) return { status: "retry" as const, wrote: false, retry: { at: schedulerNow() + Math.min(30_000 * 2 ** fails, 10 * 60_000), fails: fails + 1 } };
+    await saveState(row("failed", configSha, { reason }));
+    await audit(w.user, "landing_page.block_config", pageId, { profileAssetId: prof.id, sid: base.sid, url: base.url, version: base.version, blocks: base.blocks.length, result: "failed", code: reason, attempts: fails + 1 });
+    return { status: "failed" as const, wrote: false };
+  };
+  // 量坐标：在执行服务的离线沙箱里（block-measure.ts），worker 只准备资源包、读回坐标
   let measured: MeasureResult;
   try {
-    const { runHeavy } = await import("../cluster/heavy.ts");
-    measured = await runHeavy<MeasureResult>("lp_block_measure", workspaceId, { pageId, version: base.version, pageUrl: base.url });
+    const { measureBlocks } = await import("./block-measure.ts");
+    measured = await measureBlocks(await measureInputOf(workspaceId, { pageId, version: base.version, pageUrl: base.url }));
   } catch (e) {
-    // 跨节点时错误只剩文字：按 BlockMeasureUnavailable 的固定开头认
-    if (e instanceof Error && (e.name === "BlockMeasureUnavailable" || e.message.startsWith("没有可用的 Chromium"))) {
-      log.error("[landing-pages] 量不了区块坐标：" + e.message, { pageId });
+    const name = e instanceof Error ? e.name : "";
+    // 名额满了：不占调度名额，推迟重排（不计失败）
+    if (name === "MeasureBusy") return { status: "retry", wrote: false, retry: { at: schedulerNow() + 15_000, fails } };
+    if (name === "MeasureUnavailable") {
+      log.error("[landing-pages] " + (e as Error).message, { pageId });
       await saveState(row("failed", await baseSha(), { reason: "measure_unavailable" }));
       return { status: "failed", wrote: false };
+    }
+    if (name === "MeasureFailed") {
+      log.warn("[landing-pages] 区块坐标这次没量成", { pageId, attempt: fails + 1, err: (e as Error).message });
+      return failed((e as { code: string }).code, await baseSha());
     }
     throw e;
   }
@@ -373,12 +433,15 @@ export async function runBlockConfig(workspaceId: string, pageId: string, payloa
       takeover,
       devices: { PC: devices.PC.blocks.map((b) => ({ ...b, selector: blockSelector(b.id) })), MOBILE: devices.MOBILE.blocks.map((b) => ({ ...b, selector: blockSelector(b.id) })) },
     });
-    await saveState(row("written", configSha, { writtenAt: now() }));
+    // 接管只算这一次（M5）：写成后清掉，之后再遇到别人配的区块重新进 conflict
+    await saveState(row("written", configSha, { writtenAt: now(), takeoverBy: null, takeoverAt: null }));
     await audit(w.user, "landing_page.block_config", pageId, { ...detail, result: "written", configs: r.configs });
     return { status: "written", wrote: true };
   } catch (e) {
     if (transient(e)) throw e;
     const code = (e as { code?: unknown }).code;
+    // updateSlpoConfig 返回 false：Ptengine 把所有内部错误（库忙、找不到配置）都吞成 false，分不出是不是暂时的——按连续失败计，到上限才落 failed
+    if (code === "SAVE_REJECTED") return failed("SAVE_REJECTED", configSha);
     if (code === "CONFLICT") {
       await saveState(row("conflict", configSha, { takeoverBy: null, takeoverAt: null }));
       await audit(w.user, "landing_page.block_config", pageId, { ...detail, result: "conflict" });
@@ -426,7 +489,9 @@ export async function runBlockCleanup(workspaceId: string, payload: string | nul
   if (!p.sid || !p.url || !p.profileAssetId) return { deleted: null };
   const { blockConfigWriteEnabled, deleteKumiBlocks } = await import("../integrations/ptengine/blocks.ts");
   if (!blockConfigWriteEnabled()) return { deleted: null };
-  if (await repo(LandingPageBlockConfigs).exists({ where: { workspaceId, sid: p.sid, url: p.url } })) return { deleted: null };
+  // 那个地址（按 Ptengine 的地址规范化比较）还有 Kumi 页面在用（任何工作空间：同一个档案可能导入进了多个工作空间）：不删
+  const same = await repo(LandingPageBlockConfigs).find({ where: { sid: p.sid }, select: { pageId: true, url: true } });
+  if (same.some((r) => ptengineUrlKey(r.url) === ptengineUrlKey(p.url!))) return { deleted: null };
   const prof = await repo(PtengineProfiles).findOne({ where: { id: p.profileAssetId, workspaceId }, select: { id: true, sid: true } });
   if (!prof || prof.sid !== p.sid) return { deleted: null };
   const w = await writerFor(p.by ?? null, workspaceId, prof.id);
@@ -461,7 +526,9 @@ export async function registerBlockConfigJob(): Promise<void> {
   registerJobKind(BLOCK_CONFIG_JOB, {
     timeoutMs: 180_000,
     async handler(ctx, job) {
-      await runBlockConfig(ctx.workspaceId, job.key, job.payload);
+      const r = await runBlockConfig(ctx.workspaceId, job.key, job.payload);
+      // 推迟重排：连续失败数记进 payload；期间又有新的发布（payload 被换）就按新的马上再跑
+      if (r.retry) return { nextRunAt: r.retry.at, payload: { ...parse<JobPayload>(job.payload), fails: r.retry.fails }, expectPayload: job.payload };
       return { nextRunAt: null };
     },
   });

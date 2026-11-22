@@ -5,7 +5,8 @@
 // - 读：getSlpoConfigs 一次查 PC 与手机两份（只用档案自己的 sid，不带 blockScreenshot）；回来的配置不是这个档案的 → FOREIGN_CONFIG，不写。
 // - 冲突：配置里已经有不是 Kumi 写的区块（判定：块的 elements 里没有 [data-pt-block="…"] 选择器——Kumi 写的每块都带且只带一个）→ CONFLICT，
 //   一份都不写，交给界面问「接管 / 保留」；接管（takeover）后整份覆盖。没有区块的空配置不算冲突。
-// - 写：没有配置先 createSlpoConfig（只建索引）；再 updateSlpoConfig({ id, name, blocks }) 整份覆盖，返回值必须是 true。两个设备都先检查完冲突再写。
+// - 写：没有配置先 createSlpoConfig（只建索引；同键已有时它返回已有的那份，所以建完重读一次、重判冲突）；再 updateSlpoConfig({ id, name, blocks }) 整份覆盖，
+//   返回值必须是 true（Ptengine 把内部错误都吞成 false，分不出暂时与否：调用方按连续失败计）。两个设备都先检查完冲突再写。
 // - 清：deleteKumiBlocks 按块 id 删掉这个地址上 Kumi 写的区块（deletePageAnalysisBE），别人配的区块不动。
 // 全部经 proxy.ts callInternalGraphql（服务端内部写）：开关、编辑者以上 + 档案 edit、正文逐字核对、sid 只能是档案自己的；Ptengine 5xx / 限流交给调用方退避重试。
 // 只在假后端（tests/helpers/fake-ptengine-backend.ts）上验证过；真实测试环境写入要用户授权（CP-14），之后才打开开关 PTENGINE_BLOCK_CONFIG_WRITE。
@@ -78,6 +79,10 @@ export async function writeBlockConfig(ctx: Context, p: LoadedProfile, input: Bl
       const made = await gql<{ id?: unknown; profileId?: unknown } | null>(ctx, p, SLPO_CREATE_MUTATION, { input: { profileId: sid, url: input.url, deviceType: device, name } }, "createSlpoConfig");
       if (!made || typeof made.id !== "number" || made.profileId !== sid) throw new BlockConfigError("FOREIGN_CONFIG");
       id = made.id;
+      // createSlpoConfig 遇到同键已有的配置（这期间别人刚建的）会把那份返回来：重读一次，有不是 Kumi 写的区块就当冲突
+      const again = (await readConfigs(ctx, p, input.url))[device];
+      if (again && again.id !== id) throw new BlockConfigError("FOREIGN_CONFIG");
+      if (!input.takeover && again?.blocks.some((b) => !isKumiBlock(b))) throw new BlockConfigError("CONFLICT");
     }
     const blocks = input.devices[device].map((b) => ({ name: b.name, yStart: b.yStart, yEnd: b.yEnd, elements: [{ selector: b.selector, content: b.name, bottom: b.yEnd }] }));
     const ok = await gql<boolean>(ctx, p, SLPO_SAVE_MUTATION, { input: { id, name, blocks } }, "updateSlpoConfig");

@@ -329,3 +329,7 @@
   why: 平台管理「域名健康」的「立即对账」在平台没配客户自定义域名时拒绝（/api/admin/domains/reconcile，只给平台管理员，API Key 一律 403）；界面上没配时不显示这个按钮
 - code: ptengine_block_config_off
   why: 服务端内部写区块配置的开关兜底（server/integrations/ptengine/proxy.ts callInternalGraphql；开关 PTENGINE_BLOCK_CONFIG_WRITE 关着时不发出）。只有后台任务 lp_block_config 会调，它先看开关、关着只计算不调用；不会出现在用户或调用方的请求里
+- code: sandbox_offline_unsupported
+  why: 执行服务（桥接 Worker）还没部署成带离线沙箱 MeasureSandbox 的版本（server/engine/sandbox-env.ts openSandboxEnv）；只有落地页区块坐标测量这个后台任务会请求离线沙箱，结果记成区块配置的 measure_unavailable，不出现在用户或调用方的请求里
+- code: measure_timeout
+  why: 落地页区块坐标测量的失败分类（server/landing-pages/block-measure.ts MeasureFailed），只在后台任务里计入连续失败、最终写进区块配置状态的 reason，不是 HTTP 错误码

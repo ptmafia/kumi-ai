@@ -311,7 +311,7 @@ Kumi 只用 Stripe Checkout（收卡）与 Customer Portal（换卡、看 Stripe
 | `KUMI_ENCRYPTION_KEY` | 缺省的密钥文件在本机 `DATA_DIR`，各节点会各生成一把，存下的凭据互相解不开 |
 | `INSTANCE_ID`（每个节点唯一、重启不变） | 缺省值存在本机 `DATA_DIR` |
 
-**按角色部署**：同一份镜像（worker 节点用 `full` 目标，见下），`KUMI_ROLES`（逗号分隔，缺省 `all`）决定节点做什么，节点只挂自己角色的路由、监听与后台循环。不拆成独立服务：各角色之间不互相调用，只靠同一个数据库与对象存储协作。
+**按角色部署**：同一个镜像，`KUMI_ROLES`（逗号分隔，缺省 `all`）决定节点做什么，节点只挂自己角色的路由、监听与后台循环。不拆成独立服务：各角色之间不互相调用，只靠同一个数据库与对象存储协作。
 
 | 角色 | 处理的路径 | 跑的后台循环 |
 |---|---|---|
@@ -321,7 +321,7 @@ Kumi 只用 Stripe Checkout（收卡）与 Customer Portal（换卡、看 Stripe
 
 - 缺省 `all` = 三种都做，和不分角色时完全一样。节点收到不属于自己角色的路径回 404（`code: not_on_this_node`），说明负载均衡分流配错了。
 - **重计算任务**（`server/cluster/heavy.ts`）：落地页编译（保存检查、存版本、发布）与服务端图片转 WebP 在 worker 上做。有 worker 角色的节点就地算（没有额外开销）；没有的节点把任务写进 `scheduled_jobs`（种类 `heavy`）并通知 worker，等结果回来（`HEAVY_WAIT_MS`，缺省 120000；一个 worker 都没有时到点报错）。入参与结果超过 64 KB 的走对象存储。worker 上重计算有单独的名额（`HEAVY_CONCURRENCY`，缺省 2，不占 `SCHEDULER_CONCURRENCY`、先于其他定时任务认领），心跳更勤，`HEAVY_STALE_MS`（缺省 30000，要短于 `HEAVY_WAIT_MS`）没心跳就换一个 worker 重跑。
-- **镜像的两个目标与 Chromium**：`Dockerfile` 最后一个阶段 `full`（缺省构建出来的就是它）比 `web` 多一个 Chromium（`chromium-headless-shell`，装在 `/ms-playwright`；不用 `--with-deps`，只装 `ldd` 核对出来缺的 20 个共享库对应的 17 个 Debian 包——`libx11-6 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxrandr2 libxcb1 libxkbcommon0 libasound2 libatk1.0-0 libatspi2.0-0 libdbus-1-3 libexpat1 libgbm1 libglib2.0-0 libnspr4 libnss3`——外加 `fontconfig`、`fonts-liberation`（与 Arial / Times 等宽的西文字体）、`fonts-noto-cjk`（中日韩字形；没有字体时文字高度会量错），构建最后再用 `ldd` 核一遍、缺库就失败。升级 `playwright-core` 时照这个办法重核清单。实测未压缩 `full` 比 `web` 多约 433MB：浏览器 316MB、CJK 字体 89MB、其余库约 28MB；`--with-deps` 是约 620MB），给落地页顶层区块的坐标测量用（重计算种类 `lp_block_measure`，`server/landing-pages/block-measure.ts`；只在开关 `PTENGINE_BLOCK_CONFIG_WRITE` 打开后写 Ptengine 区块配置时才会起浏览器）。**有 worker 角色的节点（含缺省 `all`）用 `full`**；只跑 `web` / `public` 的节点可以用 `docker build --target web` 构建的小镜像（不带浏览器）。测量时页面按发布地址出页、页面自己的脚本照常执行（Kumi 表单经 embed.js 按内容定高、选项卡 / 折叠 / 轮播等组件的初始化都要脚本），网络只放行成品自己的文件与 Kumi 表单资源（由本进程的公开端处理函数现场出页），其余请求全部中止，代码标签与追踪代码不进测量，每次新起浏览器、用完关掉；`MEASURE_CONCURRENCY`（每个 worker 进程同时几个，缺省 1）、`MEASURE_TIMEOUT_MS`（缺省 45000，到点关掉浏览器）。镜像外运行（本地开发）时用 `npx playwright install chromium-headless-shell` 装浏览器，或设 `KUMI_CHROMIUM_PATH` 指向已有的 Chromium；找不到浏览器时区块配置记成「测不了」（`measure_unavailable`）并在日志里写明怎么装，不静默跳过。
+- **区块坐标测量不在 Kumi 节点上跑**：写 Ptengine 区块配置前要用浏览器量落地页各区块的坐标，页面里有客户与第三方脚本，所以浏览器只在执行服务的**离线沙箱**里跑（见下方「区块坐标测量」），Kumi 的镜像与 worker 节点里没有浏览器。
 - 健康检查三种角色都有；`readyz` 照常检查前端产物在不在（镜像里都有）。
 
 负载均衡按路径分流到不同节点组即可分开扩容（公开流量以后也可以整体放到边缘）。示例（nginx）：
@@ -341,6 +341,28 @@ server {
 ```
 
 什么时候拆：某类负载开始影响其他负载时（公开流量被刷、Agent 运行拖慢接口），只改部署配置（`KUMI_ROLES` 与分流规则），不改代码。小规模可以先 `web,public` + `worker` 两组。
+
+### 区块坐标测量（离线沙箱）
+
+开关 `PTENGINE_BLOCK_CONFIG_WRITE` 打开后，落地页发到绑了档案的客户域名时，后台任务要先量各顶层区块在 PC 1440 / 手机 375 下的纵坐标（Ptengine 区块分析按 yStart / yEnd 算曝光与流失）。页面会执行客户与第三方的脚本（库组件、表单嵌入、选项卡 / 折叠初始化），不能在持有全部租户密钥的 Kumi 进程旁边跑。**隔离边界**：
+
+| | |
+|---|---|
+| 在哪跑 | 执行服务的离线沙箱：桥接 Worker 的 `MeasureSandbox` 容器类（`sandbox/cloudflare-executor`，单独的镜像 `Dockerfile.measure`、单独的实例规格 `basic`，每个实例一台虚机）。Kumi 的 worker 只把「资源包」写进沙箱、读回坐标、用完销毁（`server/landing-pages/block-measure.ts`），从不在自己的进程 / 身份 / 容器里执行页面脚本 |
+| 网络 | 网络层没有出口：容器以 `enableInternet: false` 启动。浏览器层再关一遍：所有请求经拦截只回资源包里的、WebSocket 关闭、域名解析全部 NOTFOUND、死代理、WebRTC 禁非代理 UDP、关预取 / 预连接 / 后台联网（`measure/runner.mjs`） |
+| 凭据与数据 | 容器启动时不注入任何环境变量，没有数据卷；资源包里只有成品（index.html、img、fonts、网站图标）与 Kumi 表单的公开资源（embed.js、填写页、表单图片），代码标签与追踪代码不进测量 |
+| 内存 | 实例规格 `basic`（1 GiB）是硬上限；Chromium 只开一个渲染进程（`--renderer-process-limit=1`），V8 堆 `MEASURE_RENDERER_HEAP_MB`（缺省 512），测量脚本 Node 堆 `MEASURE_NODE_HEAP_MB`（缺省 256） |
+| 时间 | 一次测量的总预算 `MEASURE_TIMEOUT_MS`（缺省 45000），沙箱里每一步只用剩余预算，到点关浏览器；执行命令再加 15 秒兜底 |
+| 名额 | 全集群同时最多 `MEASURE_CONCURRENCY`（缺省 2，共享计数）个测量，拿不到立即推迟重排、不占调度名额；连续 3 次超时 / 崩溃落 `failed`（`measure_timeout` / `measure_crash`）并审计 |
+| Chromium 沙箱 | 关着，由容器级隔离（每个实例一台虚机、无出网、无凭据）代替 |
+
+部署：桥接 Worker 要部署成带 `MeasureSandbox` 的版本（`wrangler.jsonc` 里第二个容器类与 `v2` 迁移，`npx wrangler deploy` 会构建 `Dockerfile.measure`）。旧版桥接不认离线参数，Kumi 发现回应里没有 `offline: true` 就拒绝使用（区块配置记 `measure_unavailable`），不会退回能上网的普通沙箱。`KUMI_MEASURE_RUNNER` 可改测量脚本在沙箱里的路径（缺省 `/opt/kumi-measure/runner.mjs`）。
+
+**镜像与系统库**：`Dockerfile.measure` 基于 `node:22-bookworm-slim`，不用 playwright 的 `--with-deps`，只装 `ldd` 核对出来缺的 20 个共享库对应的 17 个包（`libx11-6 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxrandr2 libxcb1 libxkbcommon0 libasound2 libatk1.0-0 libatspi2.0-0 libdbus-1-3 libexpat1 libgbm1 libglib2.0-0 libnspr4 libnss3`），外加 `fontconfig`、`fonts-liberation`、`fonts-noto-cjk`、`fonts-noto-color-emoji`（没有字体时文字高度会量错）；构建时先断言浏览器二进制在、再用 `ldd` 核一遍，缺库就构建失败。实测浏览器 316MB、CJK 字体 89MB、其余库约 28MB（未压缩）。
+
+**Chromium 升级节奏**：`measure/package.json` 的 `playwright-core` 与 Kumi 根 `package.json` 的开发依赖保持同一版本；每月跟一次 Playwright 的稳定版（Chromium 安全修复随之更新），有 Chromium 高危漏洞公告时当周升级。升级时重新构建 `Dockerfile.measure`（构建里的 `ldd` 核对会报出新缺的库，补进清单），在测试环境跑一次 `tests/landing-pages-blocks.test.ts` 的真实 Chromium 用例，再部署桥接 Worker。
+
+**本机开发 / 测试**：本地执行器的离线会话用同一个镜像，命令在 `docker run --network none`（只读挂载会话目录、只有 `/tmp` 可写、内存 1 GiB 不给交换、最多 512 个进程、去掉全部能力、禁止提权、非 root）里跑（`sandbox/local-executor/server.mjs offlineDockerArgs`）。先构建镜像：`npm run build:measure-image`（镜像名 `LOCAL_MEASURE_IMAGE`，缺省 `kumi-measure:local`）；没有镜像或 Docker 时测量记 `measure_unavailable` 并提示构建，真实 Chromium 的测试跳过。macOS 的 sandbox-runtime 不能承载 Chromium（它要注册 Mach 服务），所以离线会话用容器而不是 sandbox-runtime。
 
 ### 其他调优项
 

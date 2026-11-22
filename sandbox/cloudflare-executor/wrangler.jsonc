@@ -4,9 +4,14 @@
   "main": "src/index.js",
   "compatibility_date": "2025-09-01",
   "compatibility_flags": ["nodejs_compat"],
-  "containers": [{ "class_name": "Sandbox", "image": "./Dockerfile", "instance_type": "standard-1", "max_instances": 20 }],
-  "durable_objects": { "bindings": [{ "class_name": "Sandbox", "name": "Sandbox" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Sandbox"] }],
+  "containers": [
+    { "class_name": "Sandbox", "image": "./Dockerfile", "instance_type": "standard-1", "max_instances": 20 },
+    // 离线沙箱（Kumi 落地页区块坐标测量跑不可信页面）：单独的镜像（Node + chromium-headless-shell + 测量脚本）、enableInternet: false（src/index.js MeasureSandbox）；
+    // 实例规格 basic（1 GiB 内存）就是这次测量的内存上限，同时最多 max_instances 个（Kumi 侧另有 MEASURE_CONCURRENCY 名额）
+    { "class_name": "MeasureSandbox", "image": "./Dockerfile.measure", "instance_type": "basic", "max_instances": 10 }
+  ],
+  "durable_objects": { "bindings": [{ "class_name": "Sandbox", "name": "Sandbox" }, { "class_name": "MeasureSandbox", "name": "MeasureSandbox" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Sandbox"] }, { "tag": "v2", "new_sqlite_classes": ["MeasureSandbox"] }],
   "vars": {
     // 可选：预览用的自定义域名，例如 preview.example.com（需 *.preview.example.com 通配 DNS 与下面的路由）。
     // 留空时预览走 https://<本 Worker>/previews/<沙箱>/<端口>/ 路径形式。

@@ -1,7 +1,7 @@
 # 生产部署
 
 这份文档说明怎样把 Kumi 作为多租户 SaaS 跑在生产环境，并做到**发布更新时服务不中断**。
-本地开发不需要读这一篇（`npm run dev` 即可；没有 Cloudflare 账号也要调执行服务与应用发布时用 `npm run dev:local-cloud`，见 [SANDBOX.md](SANDBOX.md)「本机开发」与 [APPS.md](APPS.md)「本地开发」）。**上线必须使用 Cloudflare 账号**：执行服务与应用发布在生产环境不能指向本机或本地模拟（见「不能在生产设置」）。
+本地开发不需要读这一篇（`npm run dev` 即可；没有 Cloudflare 账号也要调执行服务、应用发布与客户自定义域名时用 `npm run dev:local-cloud`，见 [SANDBOX.md](SANDBOX.md)「本机开发」与 [APPS.md](APPS.md)「本地开发」：自定义主机名、路径表 KV 与 DNS 都有本地模拟，客户域名用 `*.localhost`）。**上线必须使用 Cloudflare 账号**：执行服务与应用发布在生产环境不能指向本机或本地模拟（见「不能在生产设置」）。
 
 ## 1. 部署形态
 

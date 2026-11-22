@@ -3,13 +3,37 @@ export type FakeCfScript = {
   modules: Record<string, string>;
   assets: Record<string, Buffer>;
 };
+export type FakeCfHostnameMode = "auto" | "active" | "pending" | "failed" | "taken" | "caa";
+export type FakeCfHostname = {
+  id: string;
+  hostname: string;
+  status: string;
+  ssl: { id: string; type: "dv"; method: string; status: string; settings: Record<string, unknown>; validation_errors?: { message: string }[] };
+  ownership_verification: { type: "txt"; name: string; value: string };
+  verification_errors?: string[];
+  created_at: string;
+};
 export type FakeCf = {
   base: string;
   /** 接下来 n 个请求直接断开连接（模拟网络抖动） */
   dropNext(n: number): void;
   /** 接下来 n 个请求返回 HTTP status（模拟 429 限流 / 5xx），可带响应头（如 Retry-After） */
   failNext(n: number, status: number, headers?: Record<string, string>): void;
+  /** 接下来 n 个请求回 429（可带 Retry-After 秒数） */
+  rateLimitNext(n: number, retryAfterSeconds?: number): void;
   calls: { method: string; path: string }[];
+  /** 模拟的 SaaS 区 id 与路径表 KV 命名空间 id */
+  zoneId: string;
+  kvNamespace: string;
+  /** 自定义主机名的当前样子（与官方 GET 返回的结构一致） */
+  hostname(name: string): FakeCfHostname | undefined;
+  hostnameNames(): string[];
+  /** 测试：覆盖某个主机名的状态（PATCH 重新验证时清掉） */
+  setHostname(name: string, patch: { status?: string; sslStatus?: string; validationErrors?: { message: string }[] }): void;
+  setHostnameMode(mode: FakeCfHostnameMode): void;
+  /** KV 原文；没有返回 undefined */
+  kvGet(key: string, ns?: string): string | undefined;
+  kvKeys(ns?: string): string[];
   scripts: Map<string, FakeCfScript>;
   fetchApp(script: string, path: string): { status: number; body: string } | undefined;
   close(): Promise<void>;
@@ -21,4 +45,9 @@ export function startFakeCloudflare(o: {
   dir?: string;
   port?: number;
   onChange?: (script: string) => void | Promise<void>;
+  zoneId?: string;
+  kvNamespace?: string;
+  stateDir?: string;
+  hostnameMode?: FakeCfHostnameMode;
+  activateAfterMs?: number;
 }): Promise<FakeCf>;

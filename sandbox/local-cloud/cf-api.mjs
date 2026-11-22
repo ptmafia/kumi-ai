@@ -4,6 +4,13 @@
  *   POST /accounts/:a/workers/assets/upload?base64=true   (Bearer 上传 JWT，multipart：字段名 = hash，值 = base64 内容)
  *   PUT  /accounts/:a/workers/dispatch/namespaces/:ns/scripts/:s   (multipart：metadata + 模块)
  *   DELETE /accounts/:a/workers/dispatch/namespaces/:ns/scripts/:s
+ * 客户自定义域名（docs/superpowers/specs/2026-11-22-domains.md §4.3）另模拟 Cloudflare for SaaS 与 Workers KV：
+ *   POST/GET /zones/:zone/custom_hostnames（GET 支持 ?hostname= 包含匹配、?id=、per_page/page）
+ *   GET/PATCH/DELETE /zones/:zone/custom_hostnames/:id（PATCH 带 ssl = 重新验证）
+ *   PUT/GET/DELETE /zones/:zone/custom_hostnames/fallback_origin
+ *   PUT/GET/DELETE /accounts/:a/storage/kv/namespaces/:ns/values/:key（GET 回原文，不是 JSON 信封）
+ * 主机名状态：默认建后 activateAfterMs（5 秒）证书与主机名一起变 active；LOCAL_CLOUD_HOSTNAME_MODE=pending|failed|taken|active|caa
+ * （或选项 hostnameMode）整体改走某个分支，主机名第一段的前缀 fail- / taken- / caa- 只让这一个主机名走失败分支。
  * Kumi 把 CF_API_BASE 指向它（生产环境设置 CF_API_BASE 会拒绝启动，server/config.ts）。
  *
  * 上线的脚本放在内存的 scripts 里；给了 dir 时同时落盘（<dir>/<脚本>/metadata.json、modules/、assets/），重启后还在，
@@ -12,6 +19,7 @@
 import { createServer } from "node:http";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { randomUUID } from "node:crypto";
 
 /** 应用名 / 脚本名：与分发 Worker 认的一致（小写字母、数字、连字符） */
 const SCRIPT = /^[a-z0-9-]{1,63}$/;
@@ -85,8 +93,40 @@ function loadScripts(dir) {
   return out;
 }
 
+
+/** 主机名的模拟分支（模块注释）：第一段前缀优先，其次整体模式 */
+const HOSTNAME_MODES = new Set(["auto", "active", "pending", "failed", "taken", "caa"]);
+function hostnameModeOf(hostname, mode) {
+  const first = hostname.split(".")[0];
+  if (first.startsWith("fail-")) return "failed";
+  if (first.startsWith("taken-")) return "taken";
+  if (first.startsWith("caa-")) return "caa";
+  return HOSTNAME_MODES.has(mode) ? mode : "auto";
+}
+/** 官方对 hostname 的基本校验（不合法回 1407）：小写字母数字连字符、至少两段、≤ 253 */
+const HOSTNAME = /^(?=.{1,253}$)(?!-)[a-z0-9-]{1,63}(?:\.(?!-)[a-z0-9-]{1,63})+$/;
+
+function readJson(file, fallback) {
+  try {
+    return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+function writeJson(file, value) {
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, JSON.stringify(value, null, 2));
+}
+
 /**
- * @param {{ token: string; accountId: string; namespace: string; dir?: string; port?: number; onChange?: (script: string) => void | Promise<void> }} o
+ * @param {{
+ *   token: string; accountId: string; namespace: string; dir?: string; port?: number; onChange?: (script: string) => void | Promise<void>;
+ *   zoneId?: string;          // SaaS 区 id（缺省 local-saas）
+ *   kvNamespace?: string;     // 路径表 KV 命名空间 id（缺省 kumi-domains-local）
+ *   stateDir?: string;        // 给了就把自定义主机名与 KV 落盘到 <stateDir>/hostnames.json、kv.json，重启后还在
+ *   hostnameMode?: string;    // 缺省读 LOCAL_CLOUD_HOSTNAME_MODE
+ *   activateAfterMs?: number; // 建 / 重新验证后多久出结果（缺省 5000）
+ * }} o
  */
 export async function startFakeCloudflare(o) {
   const calls = [];
@@ -95,20 +135,179 @@ export async function startFakeCloudflare(o) {
   const uploaded = new Map();
   const completions = new Map();
   let seq = 0;
-  const ok = (res, result) => {
+  const ok = (res, result, extra = {}) => {
     res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify({ success: true, errors: [], messages: [], result }));
+    res.end(JSON.stringify({ success: true, errors: [], messages: [], result, ...extra }));
   };
-  const bad = (res, status, message) => {
+  const bad = (res, status, message, code = status) => {
     res.writeHead(status, { "content-type": "application/json" });
     res.end(
       JSON.stringify({
         success: false,
-        errors: [{ code: status, message }],
+        errors: [{ code, message }],
         messages: [],
         result: null,
       }),
     );
+  };
+
+  // ── Cloudflare for SaaS 自定义主机名 + Workers KV（客户自定义域名）──
+  const zoneId = o.zoneId ?? "local-saas";
+  const kvNamespace = o.kvNamespace ?? "kumi-domains-local";
+  const activateAfterMs = o.activateAfterMs ?? 5000;
+  let hostnameMode = o.hostnameMode ?? process.env.LOCAL_CLOUD_HOSTNAME_MODE ?? "auto";
+  const hostnamesFile = o.stateDir ? join(o.stateDir, "hostnames.json") : undefined;
+  const kvFile = o.stateDir ? join(o.stateDir, "kv.json") : undefined;
+  /** 主机名 → 记录（id、模式、出结果的时间、人为覆盖的状态） */
+  const hostnames = new Map();
+  for (const h of hostnamesFile ? readJson(hostnamesFile, { hostnames: [] }).hostnames ?? [] : []) hostnames.set(h.hostname, h);
+  let fallbackOrigin = hostnamesFile ? (readJson(hostnamesFile, {}).fallbackOrigin ?? null) : null;
+  /** 命名空间 → 键 → 值（Buffer；落盘时存 utf8 原文） */
+  const kv = new Map();
+  for (const [ns, entries] of Object.entries(kvFile ? readJson(kvFile, {}) : {}))
+    kv.set(ns, new Map(Object.entries(entries).map(([k, v]) => [k, Buffer.from(String(v), "utf8")])));
+  const saveHostnames = () => hostnamesFile && writeJson(hostnamesFile, { fallbackOrigin, hostnames: [...hostnames.values()] });
+  const saveKv = () => {
+    if (!kvFile) return;
+    const out = {};
+    // 原文存（路径表是 JSON 文本，本地调试时可以直接看 / 手改；本地云不存二进制值）
+    for (const [ns, m] of kv) out[ns] = Object.fromEntries([...m].map(([k, v]) => [k, v.toString("utf8")]));
+    writeJson(kvFile, out);
+  };
+  const hostnameById = (id) => [...hostnames.values()].find((h) => h.id === id);
+  /** 按官方返回结构渲染（状态在读的时候按时间推算：建 / 重新验证后 activateAfterMs 出结果） */
+  const renderHostname = (h) => {
+    const ready = Date.now() >= h.readyAt;
+    let status = "pending";
+    let sslStatus = "pending_validation";
+    let validationErrors;
+    if (h.override) {
+      status = h.override.status ?? status;
+      sslStatus = h.override.sslStatus ?? sslStatus;
+      validationErrors = h.override.validationErrors;
+    } else if (h.mode === "active" || (h.mode === "auto" && ready)) {
+      status = "active";
+      sslStatus = "active";
+    } else if (h.mode === "failed" && ready) {
+      sslStatus = "validation_timed_out";
+      validationErrors = [{ message: "Timed out validating the certificate (simulated)" }];
+    } else if (h.mode === "caa" && ready) {
+      validationErrors = [{ message: "caa_error: CAA records on the domain do not allow the certificate authority to issue (simulated)" }];
+    }
+    return {
+      id: h.id,
+      hostname: h.hostname,
+      status,
+      ssl: {
+        id: h.sslId,
+        type: "dv",
+        method: h.ssl.method,
+        status: sslStatus,
+        settings: h.ssl.settings ?? {},
+        ...(validationErrors ? { validation_errors: validationErrors } : {}),
+      },
+      ownership_verification: { type: "txt", name: `_cf-custom-hostname.${h.hostname}`, value: h.id },
+      ...(status === "pending" ? { verification_errors: ["custom hostname does not CNAME to this zone. (simulated)"] } : {}),
+      created_at: h.created_at,
+    };
+  };
+  const sslOf = (body) => {
+    const ssl = body?.ssl;
+    if (!ssl || typeof ssl !== "object") return undefined;
+    if (!["http", "txt", "email"].includes(ssl.method) || ssl.type !== "dv") return undefined;
+    return { method: ssl.method, settings: ssl.settings ?? {} };
+  };
+  const handleHostnames = async (req, res, url, body, id) => {
+    if (id === "fallback_origin") {
+      if (req.method === "PUT") {
+        const origin = JSON.parse(body.toString() || "{}").origin;
+        if (typeof origin !== "string" || !HOSTNAME.test(origin)) return bad(res, 400, "origin 不合法", 1400);
+        const t = new Date().toISOString();
+        fallbackOrigin = { origin, status: "active", created_at: fallbackOrigin?.created_at ?? t, updated_at: t };
+        saveHostnames();
+        return ok(res, fallbackOrigin);
+      }
+      if (req.method === "GET") return fallbackOrigin ? ok(res, fallbackOrigin) : bad(res, 404, "No fallback origin found", 1551);
+      if (req.method === "DELETE") {
+        fallbackOrigin = null;
+        saveHostnames();
+        return ok(res, { id: zoneId });
+      }
+      return bad(res, 405, "Method not allowed", 10000);
+    }
+    if (!id && req.method === "POST") {
+      const json = JSON.parse(body.toString() || "{}");
+      const hostname = typeof json.hostname === "string" ? json.hostname : "";
+      if (!HOSTNAME.test(hostname)) return bad(res, 400, "Invalid custom hostname.", 1407);
+      const ssl = sslOf(json);
+      if (!ssl) return bad(res, 400, "ssl.method 与 ssl.type 不合法（需要 http/txt/email 与 dv）", 1400);
+      const mode = hostnameModeOf(hostname, hostnameMode);
+      // 本区已有同名，或模拟「已在别的平台（别的 SaaS 区）使用」：官方都回 1406
+      if (hostnames.has(hostname) || mode === "taken") return bad(res, 409, "Duplicate custom hostname found.", 1406);
+      const h = { id: randomUUID(), sslId: randomUUID(), hostname, mode, ssl, readyAt: Date.now() + activateAfterMs, created_at: new Date().toISOString() };
+      hostnames.set(hostname, h);
+      saveHostnames();
+      return ok(res, renderHostname(h));
+    }
+    if (!id && req.method === "GET") {
+      const q = url.searchParams.get("hostname");
+      const qid = url.searchParams.get("id");
+      const all = [...hostnames.values()].filter((h) => (q ? h.hostname.includes(q.toLowerCase()) : true) && (qid ? h.id === qid : true));
+      const perPage = Math.min(50, Math.max(5, Number(url.searchParams.get("per_page")) || 20));
+      const page = Math.max(1, Number(url.searchParams.get("page")) || 1);
+      const items = all.slice((page - 1) * perPage, page * perPage).map(renderHostname);
+      return ok(res, items, { result_info: { page, per_page: perPage, count: items.length, total_count: all.length, total_pages: Math.max(1, Math.ceil(all.length / perPage)) } });
+    }
+    const h = id ? hostnameById(id) : undefined;
+    if (id && !h) return bad(res, 404, "The custom hostname was not found.", 1436);
+    if (h && req.method === "GET") return ok(res, renderHostname(h));
+    if (h && req.method === "PATCH") {
+      const ssl = sslOf(JSON.parse(body.toString() || "{}"));
+      if (!ssl) return bad(res, 400, "ssl.method 与 ssl.type 不合法（需要 http/txt/email 与 dv）", 1400);
+      // 重新验证：清掉人为覆盖的状态，重新计时（失败分支的主机名到时仍然失败）
+      Object.assign(h, { ssl, override: undefined, readyAt: Date.now() + activateAfterMs });
+      saveHostnames();
+      return ok(res, renderHostname(h));
+    }
+    if (h && req.method === "DELETE") {
+      hostnames.delete(h.hostname);
+      saveHostnames();
+      return ok(res, { id: h.id });
+    }
+    return bad(res, 405, "Method not allowed", 10000);
+  };
+  const handleKv = (req, res, body, ns, rawKey) => {
+    if (ns !== kvNamespace) return bad(res, 404, "namespace not found", 10013);
+    let key;
+    try {
+      key = decodeURIComponent(rawKey);
+    } catch {
+      return bad(res, 400, "键名编码不合法", 10019);
+    }
+    if (!key || key === "." || key === ".." || Buffer.byteLength(key) > 512) return bad(res, 400, "键名不合法", 10019);
+    const m = kv.get(ns) ?? new Map();
+    kv.set(ns, m);
+    if (req.method === "PUT") {
+      const ct = String(req.headers["content-type"] ?? "");
+      // 官方两种写法：请求体就是值；或 multipart（value + metadata）
+      const value = ct.startsWith("multipart/") ? parseMultipart(body, ct).find((p) => p.name === "value")?.data : body;
+      if (value === undefined) return bad(res, 400, "multipart 缺 value", 10001);
+      if (value.length > 25 * 1024 * 1024) return bad(res, 413, "值超过 25 MiB", 10033);
+      m.set(key, Buffer.from(value));
+      saveKv();
+      return ok(res, {});
+    }
+    if (req.method === "GET") {
+      const v = m.get(key);
+      if (!v) return bad(res, 404, "get: 'key not found'", 10009);
+      res.writeHead(200, { "content-type": "application/octet-stream" });
+      return res.end(v);
+    }
+    if (req.method === "DELETE") {
+      if (m.delete(key)) saveKv();
+      return ok(res, null);
+    }
+    return bad(res, 405, "Method not allowed", 10000);
   };
   const changed = async (name) => {
     if (o.dir) {
@@ -169,6 +368,13 @@ export async function startFakeCloudflare(o) {
         return ok(res, { jwt: completion });
       }
       if (auth !== `Bearer ${o.token}`) return bad(res, 401, "Authentication error");
+      const hm = /^\/client\/v4\/zones\/([^/]+)\/custom_hostnames(?:\/([^/]+))?$/.exec(url.pathname);
+      if (hm) {
+        if (hm[1] !== zoneId) return bad(res, 404, "Zone not found", 1001);
+        return await handleHostnames(req, res, url, body, hm[2]);
+      }
+      const km = new RegExp(`^${prefix}/storage/kv/namespaces/([^/]+)/values/(.+)$`).exec(url.pathname);
+      if (km) return handleKv(req, res, body, km[1], km[2]);
       if (sm && sm[2] && req.method === "POST") {
         const { manifest } = JSON.parse(body.toString());
         for (const [p, f] of Object.entries(manifest)) {
@@ -221,6 +427,32 @@ export async function startFakeCloudflare(o) {
     failNext(n, status, headers = {}) {
       fails = { n, status, headers };
     },
+    rateLimitNext(n, retryAfterSeconds) {
+      fails = { n, status: 429, headers: retryAfterSeconds === undefined ? {} : { "retry-after": String(retryAfterSeconds) } };
+    },
+    zoneId,
+    kvNamespace,
+    /** 自定义主机名的当前样子（与 GET 返回的一致）；没有返回 undefined */
+    hostname(name) {
+      const h = hostnames.get(name);
+      return h ? renderHostname(h) : undefined;
+    },
+    hostnameNames: () => [...hostnames.keys()],
+    /** 测试：把某个主机名的状态改成指定值（例 CNAME 被撤 status=moved、证书过期 sslStatus=expired）；PATCH 重新验证时清掉 */
+    setHostname(name, patch) {
+      const h = hostnames.get(name);
+      if (!h) throw new Error(`没有主机名 ${name}`);
+      h.override = { ...(h.override ?? {}), ...patch };
+      saveHostnames();
+    },
+    setHostnameMode(mode) {
+      hostnameMode = mode;
+    },
+    /** 读 KV 原文（本地边缘的 DOMAINS 绑定从这里读）；没有返回 undefined */
+    kvGet(key, ns = kvNamespace) {
+      return kv.get(ns)?.get(key)?.toString("utf8");
+    },
+    kvKeys: (ns = kvNamespace) => [...(kv.get(ns)?.keys() ?? [])],
     calls,
     scripts,
     fetchApp(script, path) {

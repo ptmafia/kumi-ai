@@ -2,6 +2,7 @@
  * 本地「边缘」：用真实的分发 Worker（sandbox/cloudflare-dispatch/worker.js）+ fake-cloudflare 里上传的脚本模块
  * （Kumi 的包装器 worker.js + 应用的 tools.js）在 Node 里执行，模拟 Workers for Platforms 的请求链路。
  * 出网白名单（outbound Worker）在这里不生效——那一层在真实账号上验证。
+ * 客户自定义域名的路径表 KV（绑定 DOMAINS）读 fake-cloudflare 的 KV（Workers KV 的 get(key, type | { type })）。
  */
 import http from "node:http";
 import { createHash } from "node:crypto";
@@ -37,8 +38,17 @@ export async function startFakeEdge(fake: FakeCf, secret: string) {
     return mod.fetch(req, { ASSETS: assets });
   }
 
+  const DOMAINS = {
+    async get(key: string, opts?: string | { type?: string; cacheTtl?: number }) {
+      const v = fake.kvGet(key);
+      if (v === undefined) return null;
+      const type = (typeof opts === "string" ? opts : opts?.type) || "text";
+      return type === "json" ? JSON.parse(v) : v;
+    },
+  };
   const env = {
     KUMI_DISPATCH_SECRET: secret,
+    DOMAINS,
     DISPATCHER: {
       get: (name: string, _args: unknown, opts?: { outbound?: { allow?: string } }) => ({ fetch: (r: Request) => runScript(name, r, opts?.outbound?.allow ?? "") }),
     },

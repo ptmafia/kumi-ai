@@ -14,6 +14,9 @@
  *     结果与真实平台一致：浏览器访问（allow 为空）不能出网，工具调用只能访问签名里的主机。
  *   - 用户 Worker 在单独的 Miniflare 实例里；发布 / 下线 / 新白名单时重建这个实例（几百毫秒，期间在途的应用请求会断开）。
  *   - 没有边缘缓存、没有生效延迟（真实平台更新约 1–2 分钟）。
+ *   - 客户自定义域名的路径表 KV（绑定名 DOMAINS，设计 2026-11-22-domains.md §3.6）：垫片按 Workers KV 的 get(key, type | { type, cacheTtl })
+ *     接口转回本进程，由 readKv 从模拟 API 的 KV（落盘的 kv.json）里读；没有边缘缓存，写完立即可见。客户域名用 *.localhost
+ *     （浏览器解析到本机），例 http://lp.brand.localhost:8788/spring/。
  */
 import { createServer } from "node:http";
 import { createHash } from "node:crypto";
@@ -25,6 +28,8 @@ import { Miniflare } from "miniflare";
 const here = dirname(fileURLToPath(import.meta.url));
 const DISPATCH_DIR = resolve(here, "../cloudflare-dispatch");
 const ROUTE_HEADER = "x-kumi-local-dispatch";
+/** DOMAINS 垫片转回本进程时用的内部地址 */
+const KV_ORIGIN = "http://kumi-local-kv";
 const NOT_FOUND = 599;
 
 /** 分发 Worker 外面包一层：把 DISPATCHER 换成转回本进程的垫片，其余（验签、路由、错误处理）都是原文件 */
@@ -47,7 +52,20 @@ export default {
         };
       },
     };
-    return dispatch.fetch(request, { ...env, DISPATCHER }, ctx);
+    // 路径表 KV：Workers KV 的 get(key, type | { type, cacheTtl })，读本进程的模拟 KV（cacheTtl 本地不生效）
+    const DOMAINS = {
+      async get(key, opts) {
+        const type = (typeof opts === "string" ? opts : opts && opts.type) || "text";
+        const r = await env.KV_READER.fetch(${JSON.stringify(KV_ORIGIN)} + "/" + encodeURIComponent(String(key)));
+        if (r.status === 404) return null;
+        if (type === "json") return r.json();
+        if (type === "arrayBuffer") return r.arrayBuffer();
+        if (type === "stream") return r.body;
+        return r.text();
+      },
+    };
+    const { KV_READER, ROUTER, ...rest } = env;
+    return dispatch.fetch(request, { ...rest, DISPATCHER, DOMAINS }, ctx);
   },
 };
 `;
@@ -61,6 +79,7 @@ const hash = (s) => createHash("sha256").update(s).digest("hex").slice(0, 12);
  *   secret: string;                // KUMI_DISPATCH_SECRET（= Kumi 的 CF_DISPATCH_SECRET）
  *   appsDomain?: string;           // 子域名形式：<应用>.<appsDomain>；缺省 apps.localhost
  *   port?: number;                 // 本机入口端口，0 = 随机
+ *   readKv?: (key: string) => string | undefined; // 路径表 KV 的读（cf-api 的 kvGet）；不给时 DOMAINS 永远读不到
  *   log?: (msg: string) => void;
  * }} o
  */
@@ -183,7 +202,14 @@ export async function startLocalEdge(o) {
           },
         ],
         bindings: { KUMI_DISPATCH_SECRET: o.secret, APPS_DOMAIN: appsDomain },
-        serviceBindings: { ROUTER: router },
+        serviceBindings: {
+          ROUTER: router,
+          KV_READER: async (request) => {
+            const key = decodeURIComponent(new URL(request.url).pathname.slice(1));
+            const v = o.readKv?.(key);
+            return v === undefined ? new Response(null, { status: 404 }) : new Response(v);
+          },
+        },
       },
     ],
   });

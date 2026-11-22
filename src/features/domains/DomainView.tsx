@@ -20,7 +20,7 @@ import { displayHost, ptengineCell, statusCopy, statusInputOf, type ProfileOptio
 /**
  * 域名详情（资产详情页 #/assets/<域名> 的正文，src/features/assets/OtherAssetPage.tsx；设计 2026-11-22-domains.md §7 D，静态稿 p1-04）：
  *   - 状态（点 + 文案 + 下一步）；还没连上时就是接入指引（与添加对话框同一份，接入中自动刷新、立即检测）；
- *   - Ptengine 采集登记（需要人去加时：打开 Ptengine 档案设置 /「我已添加，重新检查」）；
+ *   - Ptengine 采集登记（需要人去加时：打开 Ptengine 档案设置 /「已在 Ptengine 添加，重新检查」）；
  *   - 「这个域名下的页面」：路径 → 页面（含根路径），点了去页面的发布页；看不到的只计数；
  *   - 归属：所属档案（可改，有已发布页面时先确认并列出页面）、Ptengine 采集、追踪代码；状态与历史（添加、所有权、第一次可用、最近检测）；
  *   - 删除：有已发布页面时被拦并列出页面、可「全部下线后删除」；可选「同时从档案移除」。

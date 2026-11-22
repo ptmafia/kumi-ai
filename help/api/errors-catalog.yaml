@@ -3628,7 +3628,7 @@
     en: "Ptengine registration can be rechecked once every 10 seconds per domain. details.retryAfter is the wait in seconds."
     ja: "Ptengine 登録の再チェックはドメインごとに 10 秒に 1 回までです。details.retryAfter が待ち秒数です。"
   action:
-    zh: "等一会儿再点「我已添加，重新检查」。"
+    zh: "等一会儿再点「已在 Ptengine 添加，重新检查」。"
     en: "Wait, then click the recheck button again."
     ja: "少し待ってから再チェックしてください。"
 - code: ptengine_reg_unavailable
@@ -3641,7 +3641,7 @@
     en: "Ptengine hasn't opened the API for registering tracked domains yet."
     ja: "Ptengine は計測ドメインを登録する API をまだ公開していません。"
   action:
-    zh: "在 Ptengine 档案设置里手动添加主域，再回 Kumi 点「我已添加，重新检查」。"
+    zh: "在 Ptengine 档案设置里手动添加主域，再回 Kumi 点「已在 Ptengine 添加，重新检查」。"
     en: "Add the root domain manually in the Ptengine profile settings, then recheck in Kumi."
     ja: "Ptengine のプロファイル設定でルートドメインを手動で追加し、Kumi で再チェックしてください。"
 - code: domain_ptreg_busy

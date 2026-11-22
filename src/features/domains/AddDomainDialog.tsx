@@ -456,7 +456,7 @@ function CoverageNote({ covered, host, profileName, settingsUrl, reconnect, api,
             </a>
           </Button>
         )}
-        <span>{t("加好后在接入指引里点「我已添加，重新检查」")}</span>
+        <span>{t("加好后在接入指引里点「已在 Ptengine 添加，重新检查」")}</span>
       </div>
     </div>
   );

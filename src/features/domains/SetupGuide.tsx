@@ -482,7 +482,7 @@ export function PtengineRegPanel({ view, actions }: { view: DomainView; actions:
           </Button>
         )}
         <Button size="sm" variant="secondary" onClick={() => void actions.recheckPtengine()} disabled={!!actions.busy} data-ptengine-recheck>
-          {actions.busy === "recheck" ? t("正在检查…") : t("我已添加，重新检查")}
+          {actions.busy === "recheck" ? t("正在检查…") : t("已在 Ptengine 添加，重新检查")}
         </Button>
       </div>
       {actions.recheck && (

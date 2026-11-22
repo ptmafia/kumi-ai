@@ -195,7 +195,7 @@ export async function resettleProfile(workspaceId: string, profileAssetId: strin
 }
 
 /**
- * 「我已添加，重新检查」：成员以上、看得到域名与档案；同一域名 10 秒一次（跨节点）。重新取档案的采集域名、写回档案、重算这个档案下的域名。
+ * 「已在 Ptengine 添加，重新检查」：成员以上、看得到域名与档案；同一域名 10 秒一次（跨节点）。重新取档案的采集域名、写回档案、重算这个档案下的域名。
  * 返回详情 + 结论（结论只说档案设置里看到了 / 没看到，CP-2）。
  */
 export async function recheckRegistration(ctx: Context, id: string, ui: Locale): Promise<{ row: DomainRow; recheck: PtengineRecheck }> {

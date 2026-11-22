@@ -202,7 +202,7 @@ export function notificationText(n: Pick<NotificationItem, "kind" | "actorName" 
       return t("域名 {name} 7 天内没有完成验证，已过期：打开域名点「重新开始」", { name });
     case "domain_ptengine_reg":
       // 添加 / 换档案 24 小时后仍是 needs_action（server/domains/ptengine-reg.ts）；CP-2：只说档案设置里没看到，不断言一定没在采集
-      return t("Ptengine 档案设置里还没看到 {domain}：域名 {name} 上的页面可能不会被 Ptengine 采集。在档案设置里添加 {domain} 后，打开域名点「我已添加，重新检查」", { name, domain: n.data.domain || name });
+      return t("Ptengine 档案设置里还没看到 {domain}：域名 {name} 上的页面可能不会被 Ptengine 采集。在档案设置里添加 {domain} 后，打开域名点「已在 Ptengine 添加，重新检查」", { name, domain: n.data.domain || name });
     case "provider_copied": {
       // 另一位所有者把模型连接复制到了自己管理的工作空间（server/provider-copy.ts）：点开回到模型连接
       const workspace = n.data.wsName ?? "";

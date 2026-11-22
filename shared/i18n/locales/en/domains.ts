@@ -48,7 +48,7 @@ const dict: Record<string, string> = {
   "域名 {name} 不能接入：打开域名查看原因": "The domain {name} can't be connected. Open the domain to see why",
   "域名 {name} 需要处理：打开域名查看原因": "The domain {name} needs attention. Open the domain to see why",
   // Ptengine 采集登记（server/domains/ptengine-reg.ts；检查点 CP-2 / CP-3）
-  "Ptengine 档案设置里还没看到 {domain}：域名 {name} 上的页面可能不会被 Ptengine 采集。在档案设置里添加 {domain} 后，打开域名点「我已添加，重新检查」": "{domain} isn't in the Ptengine profile settings yet, so Ptengine may not track pages on the domain {name}. Add {domain} in the profile settings, then open the domain and click \"I've added it, check again\"",
+  "Ptengine 档案设置里还没看到 {domain}：域名 {name} 上的页面可能不会被 Ptengine 采集。在档案设置里添加 {domain} 后，打开域名点「已在 Ptengine 添加，重新检查」": "{domain} isn't in the Ptengine profile settings yet, so Ptengine may not track pages on the domain {name}. Add {domain} in the profile settings, then open the domain and click \"Added in Ptengine, check again\"",
   "这个域名还没有绑定 Ptengine 档案": "This domain isn't linked to a Ptengine profile yet",
   "刚检查过，{n} 秒后可以再检查一次": "Just checked. You can check again in {n} seconds",
   "Ptengine 档案「{name}」的连接已失效，没法检查：请档案的管理者在档案详情里点「重新连接」": "The connection to the Ptengine profile \"{name}\" has expired, so it can't be checked. Ask the profile's manager to click \"Reconnect\" in the profile details",

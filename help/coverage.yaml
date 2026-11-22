@@ -732,7 +732,7 @@ capabilities:
     concept: [philosophy/answer-first]
     how_to: [start/first-answer, start/invited]
   - id: T18
-    name: "平台管理（订阅、回答质量、试点、商店）"
+    name: "平台管理（订阅、回答质量、试点、商店、域名健康）"
     excluded: true   # 只对平台运营，不进帮助站
   - id: X01
     name: "Kumi MCP：接入（Claude Code、Codex CLI、Claude、ChatGPT、Cursor、VS Code）"
@@ -845,6 +845,7 @@ sources:
     store: T18
     quality: T18
     pilot: T18
+    domainHealth: T18
     subscriptions: T18
     evalRun: A03
     evalSet: A03

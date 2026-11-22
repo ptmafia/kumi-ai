@@ -1674,7 +1674,7 @@
     },
     {
       "id": "T18",
-      "name": "平台管理（订阅、回答质量、试点、商店）",
+      "name": "平台管理（订阅、回答质量、试点、商店、域名健康）",
       "excluded": true
     },
     {
@@ -1922,6 +1922,7 @@
       "store": "T18",
       "quality": "T18",
       "pilot": "T18",
+      "domainHealth": "T18",
       "subscriptions": "T18",
       "evalRun": "A03",
       "evalSet": "A03",

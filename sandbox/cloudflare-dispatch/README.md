@@ -26,8 +26,9 @@ CF_ACCOUNT_ID=... CF_API_TOKEN=... [CF_DOMAINS_KV_NAMESPACE_ID=...] node scripts
 
 客户把 `lp.brand.com` CNAME 到 Kumi 的 SaaS 区（Cloudflare for SaaS），区上配全路径路由（通配主机 + 通配路径）指向本 Worker。
 初始化脚本每次部署都显式绑 KV `DOMAINS`（取 `CF_DOMAINS_KV_NAMESPACE_ID`；没给就按标题 `kumi-domains` 找、找不到就新建并打印 id）；
+预发与生产部署两套时用不同的 `--kv-title` 与 `--dispatcher`（例 `kumi-domains-staging` / `kumi-dispatch-staging`），不要共用路径表 KV。
 加 `--saas-zone <区>` 时再幂等配好：`fallback.<区>` 代理 A 记录（192.0.2.0）设为自定义主机名的回源、`domains.<区>` 代理 CNAME 作给客户的 CNAME 目标、
-区上全路径路由指向本 Worker，并打印 `CF_SAAS_ZONE_ID` / `CF_SAAS_CNAME_TARGET` / `CF_DOMAINS_KV_NAMESPACE_ID` 三行。
+区上全路径路由指向本 Worker（回源已经是别的地址时报错退出，确认后加 `--force` 才覆盖），并打印 `CF_SAAS_ZONE_ID` / `CF_SAAS_CNAME_TARGET` / `CF_DOMAINS_KV_NAMESPACE_ID` 三行。
 
 主机名不属于 `APPS_DOMAIN`、不是 workers.dev、也不是 IP / localhost 本身的请求走自定义域名分支，读 KV 键 `host:<主机>`（`cacheTtl: 60`）。值由 Kumi 按库推导整份写入（`server/domains/routes.ts`）：
 

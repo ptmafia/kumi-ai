@@ -8,6 +8,7 @@
 //   GET    同上                                                         回原文（不是 JSON 信封），没有这个键 404
 //   DELETE 同上
 //   GET    /accounts/{account}/storage/kv/namespaces/{ns}/keys?prefix=&limit=1000[&cursor=]   键名 + metadata，按 result_info.cursor 翻页
+//   GET    /accounts/{account}/storage/kv/namespaces/{ns}/metadata/{key}  一个键的 metadata（没有这个键 404；写时没带为 null）
 // 键名要 URL 编码（host:… 里的冒号）。刚写完 Kumi 自查直接读源（readRoutes），不走边缘缓存。
 import { cfRequest, envelope, requireDomainsCf, type DomainsCf } from "./cloudflare.ts";
 
@@ -50,6 +51,15 @@ export async function listKeys(prefix: string, cfg: DomainsCf = requireDomainsCf
     cursor = String(data.result_info?.cursor ?? "");
     if (!cursor) return out;
   }
+}
+
+/** 读一个键的 metadata（读源，对账在锁里复核用）：没有这个键返回 undefined，写时没带返回 null */
+export async function readKeyMeta(key: string, cfg: DomainsCf = requireDomainsCf()): Promise<Record<string, unknown> | null | undefined> {
+  const path = `${nsPath(cfg)}/metadata/${encodeURIComponent(key)}`;
+  const res = await cfRequest(cfg, "GET", path);
+  if (res.status === 404) return undefined;
+  const r = envelope(res, "GET", path).result;
+  return r && typeof r === "object" ? (r as Record<string, unknown>) : null;
 }
 
 /** 写这个主机的路径表（metadata 带版本与值哈希） */

@@ -705,6 +705,7 @@ const dict: Record<string, string> = {
   "Kumi 里登记着、域名服务里却没有了。已经安排重新检测，会按原设置自动重建。": "Registered in Kumi but gone from the domain service. A recheck is scheduled and they'll be recreated with the same settings.",
   "这次修好的路径表": "Route tables fixed this time",
   "边缘的路径表和 Kumi 里不一致，已经按 Kumi 重写；没有对应域名的已删掉。": "These edge route tables didn't match Kumi and were rewritten from Kumi. Ones with no matching domain were removed.",
+  "对账还在进行，这一页已停止自动刷新。": "Reconciliation is still running. This page stopped refreshing automatically.",
   "还有 {n} 个没有列出": "Not listed: {n} more",
 };
 export default dict;

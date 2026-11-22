@@ -57,3 +57,9 @@ test("空状态：平台没开、还没对账过、第一次对账在跑", () =>
   assert.match(render({ configured: true, report: null, running: false, nextRunAt: NOW + 600_000, lastError: null }), /还没有对账过/);
   assert.match(render({ configured: true, report: null, running: true, nextRunAt: NOW, lastError: null }), /正在进行第一次对账/);
 });
+
+test("主机名显示：国际化域名显示 Unicode、悬停给 punycode；同形字只显示 punycode", () => {
+  const html = render({ configured: true, report: { ...report, orphans: ["xn--fiq228c.example.com", "xn--pple-43d.com"], counts: { ...report.counts, orphans: 2 } }, running: false, nextRunAt: null, lastError: null });
+  assert.match(html, /title="xn--fiq228c\.example\.com"[^>]*>中文\.example\.com</);
+  assert.match(html, />xn--pple-43d\.com</, "同形字（西里尔 а + 拉丁）不显示 Unicode");
+});

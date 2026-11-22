@@ -11,6 +11,7 @@ import { formatFullTime, formatListTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { LoadError } from "@/features/settings/SettingsHeader";
+import { displayHost } from "@/features/domains/model";
 
 /**
  * 平台管理 · 域名健康 #/domain-health（第 1 期整改 A15；只有平台管理员能进）。
@@ -41,7 +42,10 @@ export const BINDING_TEXT: Record<Binding, { label: string; fix?: string }> = {
   unknown: { label: t("这次没能检查") },
 };
 
+/** 对账在跑时多久看一次；读失败时翻倍退避到 30 秒；最多看 3 分钟，之后停下、提示稍后刷新 */
 const POLL_MS = 2_000;
+const POLL_MAX_MS = 30_000;
+const POLL_FOR_MS = 3 * 60_000;
 
 export function DomainHealthPage({ isPlatformAdmin }: { isPlatformAdmin: boolean }) {
   const [data, setData] = useState<DomainHealth | null>(null);
@@ -70,12 +74,32 @@ export function DomainHealthPage({ isPlatformAdmin }: { isPlatformAdmin: boolean
     setError(null);
     void load();
   }, [isPlatformAdmin, attempt, load]);
-  // 对账在跑：每 2 秒看一次，跑完停
+  // 对账在跑：每 2 秒看一次，跑完停；读失败翻倍退避（不把页面换成错误），最多看 3 分钟
+  const [pollStale, setPollStale] = useState(false);
+  const polling = !!data?.running;
   useEffect(() => {
-    if (!data?.running) return;
-    const id = setTimeout(() => void load(), POLL_MS);
-    return () => clearTimeout(id);
-  }, [data, load]);
+    if (!polling) return;
+    setPollStale(false);
+    let delay = POLL_MS;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const until = Date.now() + POLL_FOR_MS;
+    const tick = async () => {
+      if (!live.current) return;
+      if (Date.now() >= until) return setPollStale(true);
+      try {
+        const d = await api<DomainHealth>("/admin/domains");
+        if (!live.current) return;
+        setData(d);
+        if (!d.running) return;
+        delay = POLL_MS;
+      } catch {
+        delay = Math.min(delay * 2, POLL_MAX_MS);
+      }
+      timer = setTimeout(() => void tick(), delay);
+    };
+    timer = setTimeout(() => void tick(), delay);
+    return () => clearTimeout(timer);
+  }, [polling]);
 
   const reconcile = async () => {
     setStarting(true);
@@ -113,7 +137,15 @@ export function DomainHealthPage({ isPlatformAdmin }: { isPlatformAdmin: boolean
           <Skeleton className="h-32 w-full" />
         </div>
       ) : (
-        <div className="px-4 pb-8 md:px-8">
+        <div className="flex flex-col gap-4 px-4 pb-8 md:px-8">
+          {pollStale && data.running && (
+            <p role="status" className="m-0 text-caption text-ink-3">
+              {t("对账还在进行，这一页已停止自动刷新。")}{" "}
+              <Button variant="link" size="sm" onClick={() => setAttempt((n) => n + 1)}>
+                {t("刷新")}
+              </Button>
+            </p>
+          )}
           <HealthBody data={data} />
         </div>
       )}
@@ -206,11 +238,15 @@ function HostList({ title, description, hosts, total, empty, ...rest }: { title:
         <p className="m-0 text-ui text-ink-3">{empty}</p>
       ) : (
         <ul className="m-0 flex list-none flex-col divide-y divide-border-soft rounded-lg border border-border-soft bg-surface p-0">
-          {hosts.map((h) => (
-            <li key={h} className="truncate px-3 py-2 font-mono text-caption text-ink-2" title={h}>
-              {h}
-            </li>
-          ))}
+          {hosts.map((h) => {
+            // 国际化域名显示 Unicode（悬停给 punycode）；同形字只显示 punycode（同域名列表的规则）
+            const d = displayHost(h);
+            return (
+              <li key={h} className="truncate px-3 py-2 font-mono text-caption text-ink-2" title={d.secondary ?? h}>
+                {d.primary}
+              </li>
+            );
+          })}
           {total > hosts.length && <li className="px-3 py-2 text-caption text-ink-3">{t("还有 {n} 个没有列出", { n: total - hosts.length })}</li>}
         </ul>
       )}

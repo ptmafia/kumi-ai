@@ -213,6 +213,8 @@ onPurge("domain", async (ctx, a) => {
   const { beforePurgeDomain } = await import("../domains/service.ts");
   await beforePurgeDomain(ws, a.id);
   const { assertNoLivePagesLocked } = await import("../domains/service.ts");
+  const { queueHostSync, syncHostRoutes } = await import("../domains/routes.ts");
+  const held = await repo(DomainClaims).find({ where: { workspaceId: ws, domainId: a.id }, select: { host: true } });
   await transaction(async () => {
     // 锁住域名行再确认没有已发布页面：与落地页发布（同样锁这一行）串行
     await assertNoLivePagesLocked(ws, a.id);
@@ -221,7 +223,10 @@ onPurge("domain", async (ctx, a) => {
     // 之后删认领的语句能看到它刚插的认领——不会留下孤儿认领
     await repo(Domains).delete({ workspaceId: ws, id: a.id });
     await repo(DomainClaims).delete({ workspaceId: ws, domainId: a.id });
+    // 删认领与排路径表同步同一事务提交：提交后路径表的键一定会被删掉（下面先直接同步一次，没写成由任务接着做）
+    for (const c of held) await queueHostSync(c.host);
   });
+  for (const c of held) await syncHostRoutes(c.host);
 });
 
 /** 域名进回收站：下面有已发布页面就拦（409 domain_has_pages）；否则排一次检测去释放主机名。恢复时重新检测（主机名可能已被别人认领） */

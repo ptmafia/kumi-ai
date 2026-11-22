@@ -17,7 +17,7 @@
 //   检测结果记 CNAME_WRONG_TARGET 并带实际值，由界面解释（Task 7）。
 import { randomUUID } from "node:crypto";
 import { In, IsNull, Not } from "typeorm";
-import { getDataSource, repo } from "../db/data-source.ts";
+import { afterCommit, getDataSource, repo } from "../db/data-source.ts";
 import type { PathError } from "../../shared/domains/path.ts";
 import { Assets, DomainClaims, Domains, LandingPages, ScheduledJobs, type DomainRow } from "../db/entities.ts";
 import { ApiError, audit, fail, now, requireEdit, requireRun, transaction, type Context } from "../store";
@@ -48,8 +48,7 @@ import { isApex, normalizeHostStrict } from "./host.ts";
 import { dnsRecords, verifyValue } from "./token.ts";
 import { lookup, type DnsLookup } from "./dns.ts";
 import { CfDomainError, deleteHostname, ensureHostname, isTransient, readHostname, reissue as cfReissue, type HostnameView } from "./cloudflare.ts";
-import { deleteRoutes } from "./kv.ts";
-import { syncDomainRoutes } from "./routes.ts";
+import { queueHostSync, syncDomainRoutes, syncHostRoutes } from "./routes.ts";
 
 export const DOMAIN_KIND = "domain" as const;
 export const CHECK_JOB = "domain_check";
@@ -202,19 +201,23 @@ async function claimHost(row: DomainRow): Promise<"ok" | "taken" | "gone"> {
 }
 
 /**
- * 释放（7 天过期、进回收站）：先删自定义主机名与路径表（暂时不通就抛出，由调用方推迟；不先删认领，免得别人认领后被这里删掉主机名），
- * 再在事务里清认领、清 Cloudflare 字段、写目标状态（条件：状态还是 from）。只有持有认领（建过自定义主机名）时才动 Cloudflare。
+ * 释放（7 天过期、进回收站）：先删自定义主机名（暂时不通就抛出，由调用方推迟；不先删认领，免得别人认领后被这里删掉主机名），
+ * 再在事务里清认领、清 Cloudflare 字段、写目标状态（条件：状态还是 from），同一事务排这个主机的路径表同步；提交后立即同步一次
+ * （锁里看到没人认领就删键，没写成由排下的任务接着做）。只有持有认领（建过自定义主机名）时才动 Cloudflare。
  */
 async function release(row: DomainRow, to: DomainStatus, from: DomainStatus): Promise<boolean> {
-  if (row.cfHostnameId) {
-    await deleteHostname(row.cfHostnameId, row.host);
-    await deleteRoutes(row.host);
-  }
-  return transaction(async () => {
+  if (row.cfHostnameId) await deleteHostname(row.cfHostnameId, row.host);
+  const ok = await transaction(async () => {
     const ok = await patchRow(row, { status: to, cfHostnameId: null, cfStatus: null, sslStatus: null }, from);
-    if (ok) await repo(DomainClaims).delete({ host: row.host, domainId: row.id });
+    if (ok) {
+      await repo(DomainClaims).delete({ host: row.host, domainId: row.id });
+      await queueHostSync(row.host);
+      afterCommit(kickScheduler);
+    }
     return ok;
   });
+  if (ok) await syncHostRoutes(row.host);
+  return ok;
 }
 
 // ---------------------------------------------------------------- 检测（后台任务与「立即检测」共用）
@@ -882,8 +885,8 @@ export async function beforeRestoreDomain(ctx: Context, id: string, batch: strin
 }
 
 /**
- * 彻底删除前（事务外）：还持有自定义主机名就先删掉它与路径表（失败就不删，免得留下没人管的主机名），再删检测任务。
- * 明细与认领由 hooks.ts 在事务里删（先删 domains 行再删认领：与认领的行锁互斥）。
+ * 彻底删除前（事务外）：还持有自定义主机名就先删掉它（失败就不删，免得留下没人管的主机名），再删检测任务。
+ * 明细与认领由 hooks.ts 在事务里删（先删 domains 行再删认领：与认领的行锁互斥），同一事务排这个主机的路径表同步，提交后再同步一次删键。
  */
 export async function beforePurgeDomain(workspaceId: string, id: string): Promise<void> {
   // 直接彻底删除（没先进回收站）也要先下线页面（这里在事务外先查一次，免得白白释放主机名；写库事务里由 assertNoLivePagesLocked 锁行再确认）
@@ -896,7 +899,6 @@ export async function beforePurgeDomain(workspaceId: string, id: string): Promis
     if (cfg) {
       try {
         await deleteHostname(row.cfHostnameId, row.host, cfg);
-        await deleteRoutes(row.host, cfg);
       } catch (e) {
         log.warn("[domains] 彻底删除时释放主机名失败", { domainId: id, err: e instanceof Error ? e.message : String(e) });
         fail(409, "域名 {host} 暂时没能释放，请稍后再删除", { host: hostToUnicode(row.host) }, { code: "domain_release_failed" });
@@ -926,23 +928,26 @@ export async function assertProfileHasNoDomains(ctx: Context, profileId: string,
   });
 }
 
-/** 删除工作空间前：释放这个空间持有的自定义主机名与路径表（照应用下线的做法：失败就不删工作空间） */
-export async function releaseWorkspaceDomains(workspaceId: string): Promise<void> {
+/**
+ * 删除工作空间前：释放这个空间持有的自定义主机名（照应用下线的做法：失败就不删工作空间）。返回持有过的主机：
+ * 调用方删完库（认领随之删掉）后逐个 syncHostRoutes，锁里看到没人认领就删路径表的键。
+ */
+export async function releaseWorkspaceDomains(workspaceId: string): Promise<string[]> {
   const rows = await repo(Domains).find({ where: { workspaceId }, select: { id: true, host: true, cfHostnameId: true } });
   const held = rows.filter((r) => r.cfHostnameId);
-  if (!held.length) return;
+  if (!held.length) return [];
   const cfg = platformDomainsConfig();
   if (!cfg) {
     log.warn("删除工作空间：平台没配自定义域名，跳过释放主机名", { workspaceId, count: held.length });
-    return;
+    return [];
   }
   for (const r of held) {
     try {
       await deleteHostname(r.cfHostnameId!, r.host, cfg);
-      await deleteRoutes(r.host, cfg);
     } catch (e) {
       log.warn("删除工作空间：释放域名失败", { workspaceId, domainId: r.id, err: e instanceof Error ? e.message : String(e) });
       fail(409, "域名 {host} 暂时没能释放，请稍后再删除工作空间", { host: hostToUnicode(r.host) }, { code: "workspace_domain_release_failed" });
     }
   }
+  return held.map((r) => r.host);
 }

@@ -387,6 +387,16 @@ test("notFound：没有匹配的路由、或页面里没有这个文件时，以
   const post = await worker.fetch(new Request("https://lp.brand.com/nothing", { method: "POST", body: "x" }), make(table));
   assert.equal(post.status, 404);
   assert.doesNotMatch(await post.text(), /Lost/);
+  // 浏览器带着 Range / 条件请求头来：取 404 页时去掉，拿到的是整页
+  let seenHeaders: Headers | undefined;
+  const spyApps = { ...apps, [page404]: (req: Request) => ((seenHeaders = req.headers), apps[page404](req)) };
+  const ranged = await worker.fetch(new Request("https://lp.brand.com/nothing", { headers: { range: "bytes=0-10", "if-none-match": '"abc"', "if-modified-since": "Sun, 22 Nov 2026 00:00:00 GMT", accept: "text/html" } }), { ...envWith(spyApps).env, DOMAINS: { get: async () => table } });
+  assert.equal(ranged.status, 404);
+  assert.equal(await ranged.text(), html.replace("<head>", '<head><base href="/lost/">'));
+  assert.equal(seenHeaders!.get("range"), null);
+  assert.equal(seenHeaders!.get("if-none-match"), null);
+  assert.equal(seenHeaders!.get("if-modified-since"), null);
+  assert.equal(seenHeaders!.get("accept"), "text/html");
   // 404 页的脚本不在 / notFound 不是 lp-* / 404 页没发布在本域名上（没有路由，就不插 <base>）
   const gone = await worker.fetch(new Request("https://lp.brand.com/x"), make({ ...table, notFound: "lp-gonegone01" }));
   assert.equal(gone.status, 404);

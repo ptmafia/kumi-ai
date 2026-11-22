@@ -167,4 +167,11 @@ test("concurrent publish two pages same domain (two nodes)", T, async () => {
   const winner = rx.status === 200 ? x : y;
   await until(async () => (kv(host)?.routes?.["/race"] === `lp-${winner.slug}` ? true : undefined), 60_000, "/race 指向成功的那一页");
   assert.equal(await repo(E.LandingPages).count({ where: { domainId: id, path: "/race" } }), 1);
+  // 输的那页写库失败：版本的发布标记与发布时间和页面记录同一事务，一起回滚（没被记成发布过）
+  const loserPage = rx.status === 200 ? y : x;
+  const vs = await repo(E.LandingPageVersions).find({ where: { pageId: loserPage.id } });
+  assert.ok(vs.length > 0);
+  assert.ok(vs.every((v) => Number(v.published) === 0 && v.publishedAt == null), JSON.stringify(vs.map((v) => [v.version, v.published, v.publishedAt])));
+  const winVs = await repo(E.LandingPageVersions).find({ where: { pageId: winner.id, published: 1 } });
+  assert.ok(winVs.length === 1 && winVs[0]!.publishedAt != null);
 });

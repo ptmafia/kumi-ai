@@ -317,10 +317,14 @@ export async function deleteWorkspace(
     assets: await repo(Assets).count({ where: { workspaceId, kind: Not(In(["conversation"])) } }),
   };
   await unpublishApps(workspaceId);
-  // 客户自定义域名：释放自定义主机名与路径表（同应用下线：失败就不删）
-  await (await import("./domains/service.ts")).releaseWorkspaceDomains(workspaceId);
+  // 客户自定义域名：释放自定义主机名（同应用下线：失败就不删）；删完库（认领随之删掉）再同步这些主机，路径表的键随之删掉
+  const hosts = await (await import("./domains/service.ts")).releaseWorkspaceDomains(workspaceId);
   await closeLiveSessions(workspaceId, sessionIds);
   await deleteRows(ws!, userId, counts);
+  if (hosts.length) {
+    const { syncHostRoutes } = await import("./domains/routes.ts");
+    for (const h of hosts) await syncHostRoutes(h).catch((e) => log.warn("删除工作空间：同步路径表失败（每天的对账会删掉残留的键）", { workspaceId, host: h, err: e }));
+  }
   await afterDelete(workspaceId, sessionIds);
   log.info("工作空间已删除", { workspaceId, name: ws!.name, by: userId, ...counts });
   // 别的成员如果因此一个工作空间都没有了，同样补建（用他自己的界面语言）

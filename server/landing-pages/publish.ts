@@ -149,7 +149,7 @@ const pathTaken = (place: Pick<Placement, "host" | "path">): never =>
  * cas：按线上版本条件写（发布、改地址用 markPublished）；release：让出路径的下线页面（只在它仍未发布时清掉它记着的地址）。
  * 返回新地址所在域名的同步结果（没有就 null）。
  */
-async function writeRow(ctx: Context, row: LandingPageRow, patch: Partial<LandingPageRow>, o: { cas?: boolean; release?: string | null; conflict?: "path" | "slug"; place?: Placement | null } = {}): Promise<{ status: "synced" | "queued" | "skipped"; retryAt?: number } | null> {
+async function writeRow(ctx: Context, row: LandingPageRow, patch: Partial<LandingPageRow>, o: { cas?: boolean; release?: string | null; conflict?: "path" | "slug"; place?: Placement | null; /** 发布：同一事务里给这一版记发布时间（提交后同步路径表时 lastmod 读得到；写库失败一起回滚） */ publishVersion?: number } = {}): Promise<{ status: "synced" | "queued" | "skipped"; retryAt?: number } | null> {
   const before = row.publishedVersion ? (row.domainId ?? null) : null;
   const next = { ...row, ...patch };
   const after = next.publishedVersion ? (next.domainId ?? null) : null;
@@ -175,6 +175,7 @@ async function writeRow(ctx: Context, row: LandingPageRow, patch: Partial<Landin
         await repo(LandingPages).createQueryBuilder().update().set({ domainId: null, path: null }).where(`id = :id AND "workspaceId" = :ws AND "publishedVersion" IS NULL`, { id: o.release, ws: ctx.workspaceId }).execute();
       if (o.cas) await markPublished(ctx, row, patch);
       else await repo(LandingPages).update({ id: row.id, workspaceId: ctx.workspaceId }, { ...patch, updatedAt: now() });
+      if (o.publishVersion !== undefined) await repo(LandingPageVersions).update({ pageId: row.id, version: o.publishVersion }, { published: 1, publishedAt: now() });
       for (const id of touched) await bumpRoutesRev(id);
     });
   } catch (e) {
@@ -195,7 +196,7 @@ async function writeRow(ctx: Context, row: LandingPageRow, patch: Partial<Landin
       r = x.status === "queued" ? { status: "queued", retryAt: x.retryAt } : { status: x.status };
     } catch (e) {
       log.warn("[landing-pages] 路径表同步出错，改排后台重试", { domainId: id, err: e instanceof Error ? e.message : String(e) });
-      await queueDomainSync(ctx.workspaceId, id).catch((err) => log.warn("[landing-pages] 排路径表同步失败", { domainId: id, err: err instanceof Error ? err.message : String(err) }));
+      await queueDomainSync(id).catch((err) => log.warn("[landing-pages] 排路径表同步失败", { domainId: id, err: err instanceof Error ? err.message : String(err) }));
       r = { status: "queued", retryAt: (await import("../engine/scheduler.ts")).schedulerNow() };
     }
     if (id === after) out = r;
@@ -343,12 +344,14 @@ export async function publishPage(ctx: Context, id: string, o: { version?: numbe
   }
   const prev = { host: row.publishedVersion ? row.host : "", slug: row.slug };
   const d = await deploy(ctx, row, v, row.slug, ui, place);
-  // 发布时间先写进版本行：writeRow 提交后马上同步客户域名的路径表，lastmod 取的就是它
-  await repo(LandingPageVersions).update({ pageId: row.id, version: v.version }, { published: 1, publishedAt: now() });
   let routes: Awaited<ReturnType<typeof writeRow>> = null;
   // 不在域名上、也不离开域名：与原来完全一样
-  if (!place && !row.domainId) await markPublished(ctx, row, { publishedVersion: v.version, publishedUrl: d.url, host: d.host });
-  else routes = await writeRow(ctx, row, { publishedVersion: v.version, publishedUrl: d.url, host: d.host, domainId: place?.domainId ?? null, path: place?.path ?? null }, { cas: true, release, place });
+  if (!place && !row.domainId) {
+    await markPublished(ctx, row, { publishedVersion: v.version, publishedUrl: d.url, host: d.host });
+    await repo(LandingPageVersions).update({ pageId: row.id, version: v.version }, { published: 1, publishedAt: now() });
+  }
+  // 涉及客户域名：版本发布时间与页面记录同一事务写（路径表的 lastmod 要读到它；写库失败一起回滚）
+  else routes = await writeRow(ctx, row, { publishedVersion: v.version, publishedUrl: d.url, host: d.host, domainId: place?.domainId ?? null, path: place?.path ?? null }, { cas: true, release, place, publishVersion: v.version });
   if (prev.host === "edge" && d.host !== "edge") await takeDown(prev).catch((e) => log.warn("[landing-pages] 旧的边缘站点没能下线", { err: e instanceof Error ? e.message : String(e) }));
   const { forgetHosted } = await import("./hosting.ts");
   await forgetHosted(row.id);
@@ -469,7 +472,7 @@ export async function takeDownForTrash(ctx: Context, pageId: string): Promise<vo
     const { bumpRoutesRev, queueDomainSync } = await import("../domains/routes.ts");
     await repo(LandingPages).update({ id: row.id, workspaceId: ctx.workspaceId }, { publishedVersion: null, publishedUrl: null, domainId: null, path: null, updatedAt: now() });
     await bumpRoutesRev(row.domainId);
-    await queueDomainSync(ctx.workspaceId, row.domainId);
+    await queueDomainSync(row.domainId);
     // 钩子在回收站的事务里：提交后再叫醒定时任务（提交前叫醒看不到这条任务）
     const { kickScheduler } = await import("../engine/scheduler.ts");
     (await import("../db/data-source.ts")).afterCommit(kickScheduler);

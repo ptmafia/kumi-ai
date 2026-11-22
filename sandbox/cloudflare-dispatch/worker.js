@@ -166,7 +166,10 @@ async function notFoundPage(request, env, url, table) {
   const script = table.notFound;
   if (typeof script !== "string" || !LP_NAME.test(script) || (request.method !== "GET" && request.method !== "HEAD")) return neutral(404);
   const own = routeEntries(table.routes).find(([, r]) => r.script === script);
-  const res = await dispatch(new Request(url.origin + "/", { method: request.method, headers: request.headers }), env, script, "/", "", false);
+  // 取的是 404 页的整页：去掉 Range 与条件请求头（If-None-Match / If-Modified-Since …），免得拿到 206 / 304 当成整页改成 404
+  const headers0 = new Headers(request.headers);
+  for (const k of [...headers0.keys()]) if (k === "range" || k.startsWith("if-")) headers0.delete(k);
+  const res = await dispatch(new Request(url.origin + "/", { method: request.method, headers: headers0 }), env, script, "/", "", false);
   if (!res.ok) {
     await res.body?.cancel();
     return neutral(404);

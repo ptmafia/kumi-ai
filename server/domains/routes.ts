@@ -1,15 +1,18 @@
-// 客户自定义域名的路径表同步与对账（设计 docs/superpowers/specs/2026-11-22-domains.md §3.6、§3.9；第 1 期整改 A2 / A11 / A15 / C2 / C4）。
+// 客户自定义域名的路径表同步与对账（设计 docs/superpowers/specs/2026-11-22-domains.md §3.6、§3.9；第 1 期整改 A2 / A11 / A15 / C2 / C4 / A20）。
 //
-// 库是唯一数据源，KV 只是由库推导出来的缓存：
+// 库是唯一数据源，KV 只是由库推导出来的缓存，一个主机一个键 host:<host>：
 //   - 发布、下线、改路径、删除页面时，调用方在同一事务里改 landing_pages 并 bumpRoutesRev(domainId)（routesRev + 1），提交后调 syncDomainRoutes；
-//   - syncDomainRoutes 从库里读出这个域名当前全部已发布页面，推导整份路径表（RoutesValue）写进 KV 键 host:<host>，metadata { v: routesRev, h: 值的哈希 }。
-//   - 同一个域名的同步按域名串行（进程内排队 + publish_locks 跨节点锁，withPublishLock）：每次都在拿到锁之后才推导，
-//     最后一次改库（bump）之后的那次同步一定最后写，KV 里最后一份就是最新的——不靠「版本变了再写一轮」的有限次重试。
-//   - 只有持有主机名认领（domain_claims）的域名才写 KV：没通过所有权验证的、被别的工作空间认领的，都不能动 host:<host> 这个键。
-//   - 失败（KV 不通 / 限流 / 等锁超时 / 其它错误）排 domain_sync 任务（键 = 域名 id）重试：限流按 retryAfterMs 推迟，不算失败。
+//   - 一次同步按主机进行：在跨节点锁（publish_locks，键 domain-routes:<host>）里按现在的认领推导整份路径表（RoutesValue）写进 KV，
+//     metadata { v: routesRev, h: 值的哈希 }；没人认领就删键。释放 / 彻底删除 / 删工作空间先提交删认领，再同步这个主机（键随之删掉）。
+//   - 本进程里同一主机的同步合并排队：最多一个在跑、一个在等，后来的共享在等的那个——它拿到锁之后才推导，包含之前的全部改库。
+//   - 跨节点锁 1 秒内拿不到（别的节点在写）就不等：排 domain_sync（平台级、键按主机、payload 每次换序号）并返回 queued，
+//     任务跑的时候又有人要求同步会在跑完 1 秒后再跑一次——最后一次改库之后一定还会写一次。KV 不通 / 限流同样排 domain_sync，限流按 retryAfterMs 推迟、不算失败。
+//   - 只有持有主机名认领（domain_claims）的域名才写这个键：没通过所有权验证的、被别的工作空间认领的，都不能动它。
 //   - domain_reconcile（平台级，每天一次，平台管理「域名健康」可以立即跑）：按前缀枚举 KV 键（listKeys，读 metadata，不逐个读值），
-//     与库推导的哈希不一致就重写，没人认领的键删掉；库里登记了、自定义主机名却不在的，排一次 domain_check；
-//     区里有、库里没有对应域名的「孤儿主机名」与分发 Worker 的 DOMAINS 绑定检查一起记进报告（存在任务行的 payload 里），不自动删、不发通知。
+//     与库推导的哈希对不上、没人认领还留着、库里已没有的主机，进同一把主机锁重推导并现读 metadata，确实不一致才写 / 删并计入「修过」；
+//     库里登记了、自定义主机名却不在的，排一次 domain_check；区里有、库里没有对应域名的「孤儿主机名」与分发 Worker 的 DOMAINS 绑定检查
+//     一起记进报告（存在任务行的 payload 里），不自动删、不发通知。
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomUUID } from "node:crypto";
 import { In, IsNull, MoreThan, Not } from "typeorm";
 import { getDataSource, repo } from "../db/data-source.ts";
@@ -20,7 +23,7 @@ import { log } from "../log";
 import { DOMAIN_MAX_PAGES } from "../../shared/domains/api.ts";
 import { edgeScriptName } from "../../shared/landing-pages/source.ts";
 import { CfDomainError, checkDispatchBinding, isTransient, listHostnames, type DispatchBinding, type DomainsCf } from "./cloudflare.ts";
-import { deleteRoutes, HOST_PREFIX, listKeys, putRoutes } from "./kv.ts";
+import { deleteRoutes, HOST_PREFIX, listKeys, putRoutes, readKeyMeta, routesKey } from "./kv.ts";
 import { CHECK_JOB } from "./service.ts";
 
 export const SYNC_JOB = "domain_sync";
@@ -32,9 +35,11 @@ const MIN = 60_000;
 const DAY = 86_400_000;
 /** 非暂时错误（凭据、参数）时 domain_sync 多久后再试 */
 const SYNC_RETRY_MS = MIN;
-/** 按域名串行写 KV 的锁：持锁节点崩溃后多久失效（一次同步最长约 25 秒：两次 10 秒超时 + 限流内等），别人最多等多久 */
+/** 按主机串行写 KV 的跨节点锁：持锁节点崩溃后多久失效（一次写最长约 25 秒：两次 10 秒超时 + 限流内等）；拿不到最多等 1 秒，再拿不到就交给 domain_sync */
 const SYNC_LOCK_TTL_MS = 60_000;
-const SYNC_LOCK_WAIT_MS = 30_000;
+const SYNC_LOCK_WAIT_MS = 1_000;
+/** 别的节点正在写这个主机时，domain_sync 多久后再试 */
+const BUSY_RETRY_MS = 2_000;
 /** 刚建不到这么久的自定义主机名不算孤儿（domain_check 建好后、写回库之前的窗口） */
 const ORPHAN_GRACE_MS = 60 * MIN;
 const RECONCILE_BATCH = 200;
@@ -104,7 +109,11 @@ export async function derive(row: DomainRow, edge: DomainRouting = row as Domain
   });
   // 页面在回收站的不算（进回收站时会下线；这里再兜一层）
   const live = pages.length ? new Set((await repo(Assets).find({ where: { id: In(pages.map((p) => p.id)), workspaceId: row.workspaceId, deletedAt: IsNull() }, select: { id: true } })).map((a) => a.id)) : new Set<string>();
-  const shown = pages.filter((p) => live.has(p.id) && p.path).slice(0, DOMAIN_MAX_PAGES);
+  // 按路径在 JS 里排序（码点序）：值的序列化与哈希不依赖数据库的排序规则
+  const shown = pages
+    .filter((p) => live.has(p.id) && p.path)
+    .sort((a, b) => (a.path! < b.path! ? -1 : a.path! > b.path! ? 1 : 0))
+    .slice(0, DOMAIN_MAX_PAGES);
   if (pages.filter((p) => live.has(p.id)).length > DOMAIN_MAX_PAGES) log.warn("[domains] 域名下已发布页面超过上限，多出的没有写进路径表", { domainId: row.id, max: DOMAIN_MAX_PAGES });
   // 线上那一版的 noindex 与发布时间（版本行上的列，一条查询按 (页面, 版本) 取，分块）
   const meta = new Map<string, { noIndex: number; publishedAt: number | null }>();
@@ -131,81 +140,166 @@ export function _setSyncHookForTests(fn: typeof syncHook): void {
   syncHook = fn;
 }
 
-/** 同一个域名的写串行：进程内排队 + 跨节点锁（publish_locks）。等锁超时按「暂时不通」抛出，由调用方排 domain_sync */
-async function withRoutesLock<T>(domainId: string, fn: () => Promise<T>): Promise<T> {
-  const { withPublishLock } = await import("../engine/cloudflare-publish.ts");
-  return withPublishLock(`domain-routes:${domainId}`, undefined, fn, {
-    ttlMs: SYNC_LOCK_TTL_MS,
-    waitMs: SYNC_LOCK_WAIT_MS,
-    busy: () => {
-      throw new CfDomainError("CF_UNAVAILABLE", "路径表正在由别的节点写，稍后再写");
-    },
-  });
+/** 跨节点锁被别的节点拿着（或在同一主机的同步里又要求同步）：这次不写，排 domain_sync 稍后再写 */
+class SyncBusy extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SyncBusy";
+  }
 }
-
-/** 一次同步（不排任务；KV 出错原样抛出）。handoff：写完发现认领换了人，放锁后转给新持有者再同步一次（只转一层） */
-async function syncOnce(domainId: string, cfg: DomainsCf, handoff = true): Promise<SyncResult> {
-  let next: string | undefined;
-  const result = await withRoutesLock(domainId, async (): Promise<SyncResult> => {
-    const row = await repo(Domains).findOne({ where: { id: domainId } });
-    if (!row) return { status: "skipped", reason: "gone" };
-    const value = await derive(row);
-    if (typeof value === "string") return { status: "skipped", reason: value };
-    await syncHook?.("beforePut", domainId, row.routesRev);
-    await putRoutes(row.host, value, { v: row.routesRev, h: routesHash(value) }, cfg);
-    // 再看认领：推导之后主机名被释放或换了持有者，这次写进去的就不该留着——有新持有者按它的库重写，没人持有就删
-    const holder = await repo(DomainClaims).findOneBy({ host: row.host });
-    if (holder?.domainId !== row.id) {
-      if (holder) next = holder.domainId;
-      else await deleteRoutes(row.host, cfg);
-      return { status: "skipped", reason: "not_claimed" };
-    }
-    return { status: "synced", v: row.routesRev, count: Object.keys(value.routes).length };
-  });
-  if (next && handoff) await syncOnce(next, cfg, false);
-  return result;
-}
-
-/** 排一次整份同步（调用方在事务里改了 landing_pages、又不能在事务里写 KV 时用：例如落地页进回收站的钩子），任务提交后由定时任务写 */
-export async function queueDomainSync(workspaceId: string, domainId: string): Promise<void> {
-  await queueSync(workspaceId, domainId, schedulerNow());
-}
-
-async function queueSync(workspaceId: string, domainId: string, at: number): Promise<void> {
-  // payload 每次都变：任务正在跑时又要求同步，跑完不删、稍后再跑一次（scheduler 的 rerunDelayMs 规则）
-  await ensureJob(workspaceId, SYNC_JOB, domainId, at, { seq: randomUUID() });
-}
-
-const retryAtOf = (e: unknown, t: number): number => (isTransient(e) ? t + Math.max(e.retryAfterMs ?? MIN, 1_000) : t + SYNC_RETRY_MS);
 
 /**
- * 把这个域名的路径表按库整份写进 KV。KV 出错不抛：排 domain_sync 重试并返回 queued（调用方据此提示「稍后生效」）；数据库错误照常抛出。
+ * 一个主机一次写的结果：holder = 持有认领的域名（没人认领为 null）。
+ *   written / deleted  写了这个主机的路径表 / 删了键（没人认领）
+ *   unchanged          compare 模式下现读到的 metadata 已经是这份（对账不算修过）
+ *   gone / trashed     持有认领的域名没了 / 在回收站：不动 KV
+ */
+type HostRun = { holder: string | null; outcome: "written" | "deleted" | "unchanged" | "gone" | "trashed"; v?: number; count?: number };
+
+/**
+ * 同一个主机的同步合并排队（本进程）：最多「一个在跑 + 一个在等」，后来的共享那个在等的结果——在等的那次拿到锁之后才推导，
+ * 一定包含它们之前的全部改库。compare（对账用）只有全部等待者都要求时才生效。
+ */
+const inflight = new Map<string, { running: Promise<HostRun>; next?: { p: Promise<HostRun>; compare: boolean } }>();
+/** 当前调用栈正在为哪些主机同步（AsyncLocalStorage）：在同步里又要求同一主机的同步，排队等自己会死锁，改排 domain_sync */
+const inRun = new AsyncLocalStorage<ReadonlySet<string>>();
+
+function scheduleHost(host: string, cfg: DomainsCf, compare: boolean): Promise<HostRun> {
+  if (inRun.getStore()?.has(host)) return Promise.reject(new SyncBusy(`同步 ${host} 时又要求同步它自己`));
+  const slot = inflight.get(host);
+  if (slot?.next) {
+    slot.next.compare &&= compare;
+    return slot.next.p;
+  }
+  const entry = { compare };
+  const p: Promise<HostRun> = (slot ? slot.running.catch(() => undefined) : Promise.resolve()).then(() => {
+    const s = inflight.get(host);
+    if (s?.next?.p === p) {
+      s.running = p;
+      s.next = undefined;
+    }
+    return inRun.run(new Set([...(inRun.getStore() ?? []), host]), () => hostOnce(host, cfg, entry.compare));
+  });
+  if (slot) slot.next = Object.assign(entry, { p });
+  else inflight.set(host, { running: p });
+  void p
+    .finally(() => {
+      const s = inflight.get(host);
+      if (s && s.running === p && !s.next) inflight.delete(host);
+    })
+    .catch(() => undefined);
+  return p;
+}
+
+/** 在跨节点锁里写一次这个主机：按现在的认领推导（没人认领就删键）。锁被别的节点拿着、1 秒内拿不到 → SyncBusy */
+async function hostOnce(host: string, cfg: DomainsCf, compare: boolean): Promise<HostRun> {
+  const { withPublishLock } = await import("../engine/cloudflare-publish.ts");
+  return withPublishLock(
+    `domain-routes:${host}`,
+    undefined,
+    async (): Promise<HostRun> => {
+      const claim = await repo(DomainClaims).findOneBy({ host });
+      if (!claim) {
+        if (compare && (await readKeyMeta(routesKey(host), cfg)) === undefined) return { holder: null, outcome: "unchanged" };
+        await deleteRoutes(host, cfg);
+        return { holder: null, outcome: "deleted" };
+      }
+      const row = await repo(Domains).findOne({ where: { id: claim.domainId } });
+      const value = row ? await derive(row) : "gone";
+      if (!row || typeof value === "string") return { holder: claim.domainId, outcome: value === "trashed" ? "trashed" : "gone" };
+      const h = routesHash(value);
+      const count = Object.keys(value.routes).length;
+      if (compare && (await readKeyMeta(routesKey(host), cfg))?.h === h) return { holder: row.id, outcome: "unchanged", v: row.routesRev, count };
+      await syncHook?.("beforePut", row.id, row.routesRev);
+      await putRoutes(host, value, { v: row.routesRev, h }, cfg);
+      return { holder: row.id, outcome: "written", v: row.routesRev, count };
+    },
+    {
+      ttlMs: SYNC_LOCK_TTL_MS,
+      waitMs: SYNC_LOCK_WAIT_MS,
+      busy: () => {
+        throw new SyncBusy(`路径表 ${host} 正在由别的节点写`);
+      },
+    },
+  );
+}
+
+/** domain_sync 的键：主机名可能长过任务键（120），用哈希；主机名放在 payload 里 */
+export const syncJobKey = (host: string) => `h:${createHash("sha256").update(host).digest("hex").slice(0, 32)}`;
+
+/** 排一次这个主机的整份同步（平台级任务，键按主机）：payload 每次都换序号，任务正在跑时又要求同步，跑完 1 秒后再跑一次 */
+export async function queueHostSync(host: string, at: number = schedulerNow()): Promise<void> {
+  await ensureJob(RECONCILE_WORKSPACE, SYNC_JOB, syncJobKey(host), at, { host, seq: randomUUID() });
+}
+
+/** 排一次这个域名所在主机的同步（调用方在事务里改了 landing_pages、又不能在事务里写 KV 时用：例如落地页进回收站的钩子） */
+export async function queueDomainSync(domainId: string): Promise<void> {
+  const row = await repo(Domains).findOne({ where: { id: domainId }, select: { id: true, host: true } });
+  if (row) await queueHostSync(row.host);
+}
+
+const retryAtOf = (e: unknown, t: number): number => (e instanceof SyncBusy ? t + BUSY_RETRY_MS : isTransient(e) ? t + Math.max(e.retryAfterMs ?? MIN, 1_000) : t + SYNC_RETRY_MS);
+const queuedCode = (e: unknown) => (e instanceof SyncBusy ? "SYNC_BUSY" : (e as CfDomainError).code);
+
+/** 同步这个主机（释放 / 彻底删除 / 删工作空间提交了删认领之后调：没人认领就删键）。出错不抛，排 domain_sync */
+export async function syncHostRoutes(host: string): Promise<"done" | "queued" | "unconfigured"> {
+  const cfg = platformDomainsConfig();
+  if (!cfg) return "unconfigured";
+  try {
+    await scheduleHost(host, cfg, false);
+    return "done";
+  } catch (e) {
+    if (!(e instanceof CfDomainError) && !(e instanceof SyncBusy)) throw e;
+    await queueHostSync(host, retryAtOf(e, schedulerNow()));
+    log.warn("[domains] 路径表没写成，稍后重试", { host, code: queuedCode(e) });
+    return "queued";
+  }
+}
+
+/**
+ * 把这个域名的路径表按库整份写进 KV（同一主机的同步合并排队、跨节点串行）。KV 出错或别的节点正在写时不抛：
+ * 排 domain_sync 并返回 queued（调用方据此提示「稍后生效」）；数据库错误照常抛出。
  */
 export async function syncDomainRoutes(domainId: string): Promise<SyncResult> {
   const cfg = platformDomainsConfig();
   if (!cfg) return { status: "skipped", reason: "unconfigured" };
+  const row = await repo(Domains).findOne({ where: { id: domainId }, select: { id: true, host: true, workspaceId: true } });
+  if (!row) return { status: "skipped", reason: "gone" };
+  let r: HostRun;
   try {
-    return await syncOnce(domainId, cfg);
+    r = await scheduleHost(row.host, cfg, false);
   } catch (e) {
-    if (!(e instanceof CfDomainError)) throw e;
-    const t = schedulerNow();
-    const retryAt = retryAtOf(e, t);
-    const ws = (await repo(Domains).findOne({ where: { id: domainId }, select: { id: true, workspaceId: true } }))?.workspaceId;
-    if (ws) await queueSync(ws, domainId, retryAt);
-    log.warn("[domains] 路径表没写成，稍后重试", { domainId, code: e.code, retryAt });
-    return { status: "queued", retryAt, code: e.code };
+    if (!(e instanceof CfDomainError) && !(e instanceof SyncBusy)) throw e;
+    const retryAt = retryAtOf(e, schedulerNow());
+    await queueHostSync(row.host, retryAt);
+    log.warn("[domains] 路径表没写成，稍后重试", { domainId, code: queuedCode(e), retryAt });
+    return { status: "queued", retryAt, code: queuedCode(e) };
   }
+  if (r.holder === row.id) {
+    if (r.outcome === "gone" || r.outcome === "trashed") return { status: "skipped", reason: r.outcome };
+    return { status: "synced", v: r.v!, count: r.count! };
+  }
+  // 不是这个主机的持有者：自己在回收站就说 trashed，否则 not_claimed（持有者的路径表已经按它的库写好）
+  const asset = await repo(Assets).findOne({ where: { id: row.id, workspaceId: row.workspaceId }, select: { id: true, deletedAt: true } });
+  return { status: "skipped", reason: !asset ? "gone" : asset.deletedAt ? "trashed" : "not_claimed" };
 }
 
-/** domain_sync 任务一次：写成或不用写 → 结束；暂时不通按 retryAfterMs 推迟（不算失败）；其它错误抛出，按定时任务的失败重试与退避 */
-export async function runSyncJob(domainId: string): Promise<number | null> {
+/** domain_sync 任务一次（键按主机，payload.host）：写成或不用写 → 结束；暂时不通 / 别的节点在写 → 推迟（不算失败）；其它错误抛出，按定时任务的退避 */
+export async function runSyncJob(payload: string | null | undefined): Promise<number | null> {
   const cfg = platformDomainsConfig();
   if (!cfg) return null;
+  let host = "";
   try {
-    await syncOnce(domainId, cfg);
+    host = String((JSON.parse(payload || "{}") as { host?: unknown }).host ?? "");
+  } catch {
+    host = "";
+  }
+  if (!host) return null;
+  try {
+    await scheduleHost(host, cfg, false);
     return null;
   } catch (e) {
-    if (isTransient(e)) return retryAtOf(e, schedulerNow());
+    if (e instanceof SyncBusy || isTransient(e)) return retryAtOf(e, schedulerNow());
     throw e;
   }
 }
@@ -221,7 +315,7 @@ export type ReconcileReport = {
   finishedAt: number;
   /** 查过的域名行 */
   checked: number;
-  /** KV 重写或删除的主机（最多 REPORT_LIST_MAX 个，总数在 counts） */
+  /** KV 重写或删除的主机（锁里现读后确实不一致的；最多 REPORT_LIST_MAX 个，总数在 counts） */
   repaired: string[];
   /** 区里有、库里没有对应域名的自定义主机名（不自动删） */
   orphans: string[];
@@ -230,7 +324,7 @@ export type ReconcileReport = {
   counts: { repaired: number; orphans: number; missing: number };
   /** 分发 Worker 的 DOMAINS 绑定 */
   binding: BindingStatus;
-  /** 这次对账没处理成的（KV / 区 / 绑定检查暂时不通），下次再对 */
+  /** 这次对账没处理成的（KV / 区 / 绑定检查暂时不通、别的节点正在写），下次再对 */
   errors: number;
 };
 
@@ -272,12 +366,7 @@ export async function reconcileDomains(): Promise<ReconcileReport | null> {
   const zoneIds = new Set(zone?.map((h) => h.id));
   const known = new Map<string, string>(); // 自定义主机名 id → 主机
   const seen = new Set<string>(); // 库里出现过的主机
-  /** 没人认领这个主机名，KV 却还在（释放时删 KV 失败、域名行已删等）：删掉。认领现查，被别的域名认领的由那个域名自己对 */
-  const dropIfUnclaimed = async (host: string) => {
-    if (await repo(DomainClaims).findOneBy({ host })) return;
-    await deleteRoutes(host, cfg);
-    repaired.push(host);
-  };
+  const suspects = new Set<string>(); // 列出来的 metadata 和库对不上的主机：进锁现读后再修
   let cursor = "";
   for (;;) {
     const rows = await repo(Domains).find({ where: cursor ? { id: MoreThan(cursor) } : {}, order: { id: "ASC" }, take: RECONCILE_BATCH });
@@ -288,21 +377,13 @@ export async function reconcileDomains(): Promise<ReconcileReport | null> {
       checked++;
       seen.add(row.host);
       if (row.cfHostnameId) known.set(row.cfHostnameId, row.host);
-      if (keys)
-        try {
+      if (keys) {
+        const holder = claims.get(row.host);
+        if (holder === row.id) {
           const want = await derive(row);
-          if (typeof want !== "string") {
-            // 哈希不一致、没有这个键、写时没带 metadata：都按库重写
-            if (keys.get(row.host)?.h !== routesHash(want)) {
-              const r = await syncDomainRoutes(row.id);
-              if (r.status === "synced") repaired.push(row.host);
-              else if (r.status === "queued") errors++;
-            }
-          } else if (keys.has(row.host)) await dropIfUnclaimed(row.host);
-        } catch (e) {
-          if (!(e instanceof CfDomainError)) throw e;
-          errors++;
-        }
+          if (typeof want !== "string" && keys.get(row.host)?.h !== routesHash(want)) suspects.add(row.host);
+        } else if (holder === undefined && keys.has(row.host)) suspects.add(row.host);
+      }
       // 库里登记了自定义主机名、区里却不在：排一次检测，由状态机按名重建
       if (zone && row.cfHostnameId && claims.get(row.host) === row.id && !zoneIds.has(row.cfHostnameId)) {
         missing.push(row.host);
@@ -313,14 +394,17 @@ export async function reconcileDomains(): Promise<ReconcileReport | null> {
     }
   }
   // 库里已经没有任何域名行的主机还留着键
-  for (const host of keys?.keys() ?? [])
-    if (!seen.has(host))
-      try {
-        await dropIfUnclaimed(host);
-      } catch (e) {
-        if (!(e instanceof CfDomainError)) throw e;
-        errors++;
-      }
+  for (const host of keys?.keys() ?? []) if (!seen.has(host)) suspects.add(host);
+  // 进同一把主机锁、按现在的认领重推导并现读 metadata：确实不一致才写 / 删，才算修过
+  for (const host of [...suspects].sort())
+    try {
+      const r = await scheduleHost(host, cfg, true);
+      if (r.outcome === "written" || r.outcome === "deleted") repaired.push(host);
+    } catch (e) {
+      if (!(e instanceof CfDomainError) && !(e instanceof SyncBusy)) throw e;
+      errors++;
+      await queueHostSync(host, retryAtOf(e, schedulerNow()));
+    }
   if (zone) for (const h of zone) if (known.get(h.id) !== h.hostname && (h.createdAt == null || t - h.createdAt >= ORPHAN_GRACE_MS)) orphans.push(h.hostname);
   for (const list of [repaired, orphans, missing]) list.sort();
   const report: ReconcileReport = {

@@ -14,7 +14,8 @@
  * 给了 --zone 时自动建 *.<apps-domain> 的代理 DNS 记录（AAAA 100::）与路由 *.<apps-domain>/* → dispatch Worker，已存在就跳过。
  * 给了 --saas-zone 时（设计 docs/superpowers/specs/2026-11-22-domains.md §4.1）：
  *   fallback.<区> 代理 A 记录 192.0.2.0 → 设为自定义主机名的回源（fallback origin）；domains.<区> 代理 CNAME → fallback.<区>（给客户 CNAME 的目标）；
- *   区上全路径路由（模式「*」+「/*」，即任意主机任意路径）→ dispatch Worker（客户主机名的全部路径）。已存在且一致就跳过，不一致时警告、不改。
+ *   区上全路径路由（模式「*」+「/*」，即任意主机任意路径）→ dispatch Worker（客户主机名的全部路径）。已存在且一致就跳过；
+ *   路由 / DNS 不一致时警告、不改；回源已经是别的地址时报错退出，确认后加 --force 才覆盖。
  * 注意证书：Universal SSL 只覆盖 *.<zone> 一级；apps-domain 比 zone 深一级以上（如 *.apps.example.com）需要 Advanced Certificate Manager，
  * 或者直接用 zone 本身做 apps-domain（如单独为应用准备的域名 example-apps.com）。
  *   ... node scripts/cloudflare-publish-setup.mjs --teardown   # 删除 dispatch Worker、namespace 里 Kumi 发布的脚本与 namespace 本身
@@ -43,6 +44,7 @@ const appsDomain = arg("apps-domain", "");
 const zoneName = arg("zone", "");
 const kvTitle = arg("kv-title", "kumi-domains");
 const saasZoneName = arg("saas-zone", "");
+const force = process.argv.includes("--force");
 const root = process.env.CF_API_BASE || "https://api.cloudflare.com/client/v4";
 const base = root + `/accounts/${account}`;
 
@@ -215,8 +217,12 @@ if (saasZoneName) {
     if (e.status !== 404) throw e;
   }
   if (current === fallback) console.log(`回源已是 ${fallback}`);
-  else {
-    if (current) console.warn(`注意：回源原来是 ${current}，改为 ${fallback}`);
+  else if (current && !force) {
+    // 区上已有别的回源（可能是别的服务在用这个区）：不悄悄改，确认后加 --force 再跑
+    console.error(`这个区的自定义主机名回源现在是 ${current}，不是 ${fallback}。改掉会影响已经指向它的自定义主机名；确认这个区只给 Kumi 用后，加 --force 重新运行。`);
+    process.exit(3);
+  } else {
+    if (current) console.warn(`注意：回源原来是 ${current}，按 --force 改为 ${fallback}`);
     await api("PUT", `ROOT:/zones/${zone.id}/custom_hostnames/fallback_origin`, JSON.stringify({ origin: fallback }), json);
     console.log(`已设置回源：${fallback}`);
   }

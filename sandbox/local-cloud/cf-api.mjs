@@ -10,6 +10,7 @@
  *   PUT/GET/DELETE /zones/:zone/custom_hostnames/fallback_origin
  *   PUT/GET/DELETE /accounts/:a/storage/kv/namespaces/:ns/values/:key（GET 回原文，不是 JSON 信封；PUT 支持 multipart value + metadata）
  *   GET /accounts/:a/storage/kv/namespaces/:ns/keys?prefix=&limit=&cursor=（键名 + metadata，按名排序，cursor 翻页）
+ *   GET /accounts/:a/storage/kv/namespaces/:ns/metadata/:key（一个键的 metadata，没有这个键 404）
  *   GET /accounts/:a/workers/scripts/:name/settings（分发 Worker 的 bindings，对账检查 DOMAINS 绑定用；选项 dispatchWorker / dispatchBindings）
  * 主机名状态：默认建后 activateAfterMs（5 秒）证书与主机名一起变 active；LOCAL_CLOUD_HOSTNAME_MODE=pending|failed|taken|active|caa
  * （或选项 hostnameMode）整体改走某个分支，主机名第一段的前缀 fail- / taken- / caa- 只让这一个主机名走失败分支。
@@ -430,6 +431,12 @@ export async function startFakeCloudflare(o) {
       }
       const km = new RegExp(`^${prefix}/storage/kv/namespaces/([^/]+)/values/(.+)$`).exec(url.pathname);
       if (km) return await handleKv(req, res, body, km[1], km[2]);
+      const kmeta = new RegExp(`^${prefix}/storage/kv/namespaces/([^/]+)/metadata/(.+)$`).exec(url.pathname);
+      if (kmeta && req.method === "GET") {
+        if (kmeta[1] !== kvNamespace) return bad(res, 404, "namespace not found", 10013);
+        const e = kv.get(kmeta[1])?.get(decodeURIComponent(kmeta[2]));
+        return e ? ok(res, e.metadata ?? null) : bad(res, 404, "get: 'key not found'", 10009);
+      }
       const kl = new RegExp(`^${prefix}/storage/kv/namespaces/([^/]+)/keys$`).exec(url.pathname);
       if (kl && req.method === "GET") return handleKvKeys(res, url, kl[1]);
       if (url.pathname === `${prefix}/workers/scripts/${dispatchWorker}/settings` && req.method === "GET")

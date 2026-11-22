@@ -134,7 +134,7 @@ test("路径表 KV：给了 CF_DOMAINS_KV_NAMESPACE_ID 就绑它；没给按标�
   }
 });
 
-test("--saas-zone：幂等配置回源 A 记录与 fallback origin、CNAME 目标、*/* 路由指向分发 Worker，打印 CF_SAAS_* 三行；再跑不重复；--teardown 只删 */* 路由", async () => {
+test("--saas-zone：幂等配置回源 A 记录与 fallback origin、CNAME 目标、*/* 路由指向分发 Worker，打印 CF_SAAS_* 三行；再跑不重复；回源是别的地址时退出、--force 才改；--teardown 只删 */* 路由", async () => {
   const state: State = { routes: [], records: [], kv: [] };
   const cf = await mockCf(state);
   try {
@@ -154,6 +154,12 @@ test("--saas-zone：幂等配置回源 A 记录与 fallback origin、CNAME 目�
     assert.equal(state.saasRoutes!.length, 1, "幂等");
     assert.match(again.stdout, /回源已是 fallback\.example-apps\.com/);
     assert.ok(!cf.seen.slice(before).includes("PUT /zones/zsaas/custom_hostnames/fallback_origin"), "回源一致不重写");
+    // 回源已经是别的地址：报错退出、不改；加 --force 才覆盖
+    state.fallback = "origin.other-service.com";
+    await assert.rejects(run(process.execPath, args, { env }), (e: any) => e.code === 3 && /--force/.test(e.stderr));
+    assert.equal(state.fallback, "origin.other-service.com");
+    await run(process.execPath, [...args, "--force"], { env });
+    assert.equal(state.fallback, "fallback.example-apps.com");
     // 路由指向别的 Worker：只警告
     state.saasRoutes = [{ id: "x", pattern: "*/*", script: "someone-else" }];
     assert.match((await run(process.execPath, args, { env })).stderr, /指向 someone-else/);

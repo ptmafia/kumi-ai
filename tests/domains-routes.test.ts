@@ -160,32 +160,121 @@ test("derive 的域名级设置（C2 / C4）：redirectHost → 只写 redirect�
   assert.equal(await R.derive({ ...row, host: "lp.unclaimed.com" }), "not_claimed");
 });
 
-test("writes for one domain are serialized：另一个节点在我写之前发了一页，它自己的同步排在我后面、最后写进 KV 的是最新的；我这边不重试", async () => {
+test("syncs for one host coalesce：一个在跑时后来的共享一个在等的；在等的那次拿到锁之后才推导，包含跑的期间发的页；同节点 200 次并发只写 ≤ 2 次", async () => {
   const host = "lp.serial-a.com";
   const id = await activeDomain(host);
   const [a, b, c] = [await page("一"), await page("二"), await page("三")];
   await publishTo(id, a, "/");
   await publishTo(id, b, "/two");
 
-  // 我拿到锁、推导完、写之前：别的节点发了 /three 并立刻要求同步（它得等我放锁）
-  let other: Promise<unknown> | undefined;
-  const order: string[] = [];
+  // 第一次同步停在写之前；这时别的请求发了 /three 并要求同步（两次），它们共享一个在等的
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  let paused!: () => void;
+  const atGate = new Promise<void>((r) => (paused = r));
+  const order: number[] = [];
   R._setSyncHookForTests(async (stage, did, v) => {
     if (stage !== "beforePut" || did !== id) return;
-    order.push(`put v${v}`);
-    if (other) return;
-    await publishTo(id, c, "/three");
-    other = R.syncDomainRoutes(id);
+    order.push(v);
+    if (order.length === 1) {
+      paused();
+      await gate;
+    }
   });
   const before = kvPuts(host);
-  const mine = await R.syncDomainRoutes(id);
-  assert.deepEqual(mine, { status: "synced", v: (await rev(id)) - 1, count: 2 }, "我写的是我推导的那一版，不重试");
-  assert.deepEqual(await other, { status: "synced", v: await rev(id), count: 3 });
+  const first = R.syncDomainRoutes(id);
+  await atGate;
+  await publishTo(id, c, "/three");
+  const [x, y] = [R.syncDomainRoutes(id), R.syncDomainRoutes(id)];
+  release();
+  const [r1, r2, r3] = await Promise.all([first, x, y]);
   R._setSyncHookForTests(undefined);
-  assert.deepEqual(order, [`put v${(await rev(id)) - 1}`, `put v${await rev(id)}`], "后发的那次排在我后面");
+  const v = await rev(id);
+  assert.deepEqual(r1, { status: "synced", v: v - 1, count: 2 }, "第一次写的是它推导的那一版，不重试");
+  assert.deepEqual(r2, { status: "synced", v, count: 3 });
+  assert.deepEqual(r3, r2, "后来的两次共享同一个结果");
+  assert.deepEqual(order, [v - 1, v], "在等的那次排在后面、包含跑的期间发的页");
   assert.equal(kvPuts(host) - before, 2);
   assert.deepEqual(Object.keys(kv(host).routes).sort(), ["/", "/three", "/two"]);
+  assert.equal(meta(host).v, v);
+
+  // 200 次并发：最多一个在跑、一个在等，只推导 / 写 ≤ 2 次
+  let derived = 0;
+  R._setSyncHookForTests(async (stage, did) => {
+    if (stage === "beforePut" && did === id) derived++;
+  });
+  const p0 = kvPuts(host);
+  const all = await Promise.all(Array.from({ length: 200 }, () => R.syncDomainRoutes(id)));
+  R._setSyncHookForTests(undefined);
+  assert.ok(all.every((r) => r.status === "synced"));
+  assert.ok(derived <= 2, `推导写入了 ${derived} 次`);
+  assert.ok(kvPuts(host) - p0 <= 2);
+
+  // 在同步里又要求同步同一主机（例如钩子里）：不排队等自己，改排 domain_sync 返回 queued
+  let nested: unknown;
+  R._setSyncHookForTests(async (stage, did) => {
+    if (stage === "beforePut" && did === id && !nested) nested = await R.syncDomainRoutes(id);
+  });
+  assert.equal((await R.syncDomainRoutes(id)).status, "synced");
+  R._setSyncHookForTests(undefined);
+  assert.equal((nested as { status: string; code: string }).status, "queued");
+  assert.equal((nested as { code: string }).code, "SYNC_BUSY");
+  await repo(ScheduledJobs).delete({ kind: R.SYNC_JOB, key: R.syncJobKey(host) });
+});
+
+test("another node holds the host lock：1 秒内拿不到跨节点锁就不等，排 domain_sync 返回 queued；锁放开后任务写好、最终收敛", async () => {
+  const host = "lp.busy-a.com";
+  const id = await activeDomain(host);
+  const p = await page("忙");
+  await publishTo(id, p, "/busy");
+  // 模拟别的节点拿着这个主机的锁（publish_locks 一行，没过期）
+  const { PublishLocks } = await import("../server/db/entities.ts");
+  await repo(PublishLocks).insert({ lockKey: `domain-routes:${host}`, holder: "other-node:x", expiresAt: Date.now() + 60_000 });
+  const t0 = Date.now();
+  const r = await R.syncDomainRoutes(id);
+  assert.ok(Date.now() - t0 < 2_500, "不阻塞");
+  assert.equal(r.status, "queued");
+  assert.equal((r as { code: string }).code, "SYNC_BUSY");
+  assert.equal((r as { retryAt: number }).retryAt, T + 2_000);
+  assert.deepEqual(kv(host).routes, {}, "没写");
+  const job = await getJob(R.RECONCILE_WORKSPACE, R.SYNC_JOB, R.syncJobKey(host));
+  assert.ok(job);
+  assert.equal(JSON.parse(job!.payload).host, host);
+  // 锁还在：任务推迟 2 秒，不算失败
+  await repo(ScheduledJobs).createQueryBuilder().update().set({ nextRunAt: T + 10 * 86_400_000 }).where("kind <> :k OR key <> :key", { k: R.SYNC_JOB, key: R.syncJobKey(host) }).execute();
+  T += 2_000;
+  await drain();
+  const again = await getJob(R.RECONCILE_WORKSPACE, R.SYNC_JOB, R.syncJobKey(host));
+  assert.equal(Number(again!.nextRunAt), T + 2_000);
+  assert.equal(again!.attempts, 0);
+  // 别的节点写完放锁：任务写好、删掉
+  await repo(PublishLocks).delete({ lockKey: `domain-routes:${host}` });
+  T += 2_000;
+  await drain();
+  assert.equal(await getJob(R.RECONCILE_WORKSPACE, R.SYNC_JOB, R.syncJobKey(host)), null);
+  assert.deepEqual(Object.keys(kv(host).routes), ["/busy"]);
   assert.equal(meta(host).v, await rev(id));
+});
+
+test("noIndex backfill：迁移按版本的 SEO 快照回填（关了收录的写 1，没快照 / 允许收录的不动），可重复执行", async () => {
+  const { putBlob } = await import("../server/blobs/store.ts");
+  const { backfillNoIndex } = await import("../server/db/migrations/1758000082300-LandingPageVersionNoIndex.ts");
+  const { getDataSource } = await import("../server/db/data-source.ts");
+  const [x, y, z] = [await page("回填甲"), await page("回填乙"), await page("回填丙")];
+  const snap = async (noIndex: boolean) => (await putBlob(ws, JSON.stringify({ seo: { title: "t", noIndex }, seoFixes: null, favicon: null }))).sha;
+  const base = { version: 7, workspaceId: ws, sourceSha: "", sourceSize: 0, compilerVersion: "x", issues: "[]", trackKeys: null, note: null, createdBy: owner, createdAt: Date.now(), published: 1 };
+  await repo(LandingPageVersions).insert({ ...base, pageId: x, settingsSha: await snap(true) });
+  await repo(LandingPageVersions).insert({ ...base, pageId: y, settingsSha: await snap(false) });
+  await repo(LandingPageVersions).insert({ ...base, pageId: z });
+  const qr = getDataSource().createQueryRunner();
+  try {
+    assert.equal(await backfillNoIndex(qr), 1);
+    assert.equal(await backfillNoIndex(qr), 0, "再跑一次不改");
+  } finally {
+    await qr.release();
+  }
+  const got = async (pid: string) => Number((await repo(LandingPageVersions).findOneBy({ pageId: pid, version: 7 }))!.noIndex);
+  assert.deepEqual([await got(x), await got(y), await got(z)], [1, 0, 0]);
 });
 
 test("sync failure queues retry and recovers：KV 不通排 domain_sync（1 分钟后）；限流按 Retry-After 推迟且不算失败；到点整份写好、任务结束", async () => {
@@ -199,7 +288,7 @@ test("sync failure queues retry and recovers：KV 不通排 domain_sync（1 分�
   assert.equal(r.status, "queued");
   assert.equal((r as { code: string }).code, "CF_UNAVAILABLE");
   assert.deepEqual(kv(host).routes, {});
-  let job = await getJob(ws, R.SYNC_JOB, id);
+  let job = await getJob(R.RECONCILE_WORKSPACE, R.SYNC_JOB, R.syncJobKey(host));
   assert.equal(Number(job!.nextRunAt), T + 60_000);
 
   // 到点之前又发了一页：任务跑的时候按库整份写
@@ -209,10 +298,10 @@ test("sync failure queues retry and recovers：KV 不通排 domain_sync（1 分�
   T += 60_000;
   await repo(ScheduledJobs).update({ kind: S.CHECK_JOB }, { nextRunAt: T + 10 * 86_400_000 });
   // 前面用例里页面进回收站排下的别的域名的同步（回收站钩子在事务里，路径表交给 domain_sync）也挪开
-  await repo(ScheduledJobs).createQueryBuilder().update().set({ nextRunAt: T + 10 * 86_400_000 }).where("kind = :k AND key <> :id", { k: R.SYNC_JOB, id }).execute();
+  await repo(ScheduledJobs).createQueryBuilder().update().set({ nextRunAt: T + 10 * 86_400_000 }).where("kind = :k AND key <> :key", { k: R.SYNC_JOB, key: R.syncJobKey(host) }).execute();
   fake.rateLimitNext(1, 30);
   await drain();
-  job = await getJob(ws, R.SYNC_JOB, id);
+  job = await getJob(R.RECONCILE_WORKSPACE, R.SYNC_JOB, R.syncJobKey(host));
   assert.equal(job?.status, "idle");
   assert.equal(Number(job!.nextRunAt), T + 30_000);
   assert.equal(job!.attempts, 0, "限流不算失败");
@@ -220,7 +309,7 @@ test("sync failure queues retry and recovers：KV 不通排 domain_sync（1 分�
   // 恢复：写好，任务删掉
   T += 30_000;
   await drain();
-  assert.equal(await getJob(ws, R.SYNC_JOB, id), null);
+  assert.equal(await getJob(R.RECONCILE_WORKSPACE, R.SYNC_JOB, R.syncJobKey(host)), null);
   assert.deepEqual(Object.keys(kv(host).routes).sort(), ["/", "/more"]);
   assert.equal(meta(host).v, await rev(id));
 });
@@ -333,34 +422,29 @@ test("domain health for platform admins：对账任务的报告存在任务行�
   assert.equal(h.body.report.startedAt, T);
 });
 
-test("sync rechecks claim after write：写完发现认领被释放就删 KV，换了持有者就按新持有者重写", async () => {
+test("sync follows the claim：按主机看现在的认领——认领删了（先提交）再同步就删键；换了持有者，旧域名的同步按新持有者的库写", async () => {
   const host = "lp.claim-move.com";
   const id = await activeDomain(host);
   const p = await page("认领");
   await publishTo(id, p, "/");
-  // 写之前的一刻主机名被释放（认领没了）：写进去的这份要删掉
-  R._setSyncHookForTests(async (stage, did) => {
-    if (stage === "beforePut" && did === id) await repo(DomainClaims).delete({ host });
-  });
+  assert.equal((await R.syncDomainRoutes(id)).status, "synced");
+  assert.ok(kv(host));
+  // 认领没了（释放 / 彻底删除先提交删认领）：同步删掉这个主机的键
+  await repo(DomainClaims).delete({ host });
   assert.deepEqual(await R.syncDomainRoutes(id), { status: "skipped", reason: "not_claimed" });
-  R._setSyncHookForTests(undefined);
   assert.equal(kv(host), undefined);
-  // 换了持有者（另一个域名行认领了同名主机）：按新持有者的库重写（它下面没有页面 → 空表）
-  // （另一个工作空间加了同名域名：认领空着时可以添加）
+  assert.equal(await R.syncHostRoutes(host), "done", "没有键也算完成");
+  // 换了持有者（另一个工作空间加了同名域名并认领）：旧域名的同步按新持有者的库写（它下面没有页面 → 空表）
   const B = await seedWorkspace({ workspaceId: "ws_dom_rt_b", userId: "u_dom_rt_b", name: "B" });
   const oid = (await S.addDomain(B.ctx, { host })).id;
-  await repo(DomainClaims).insert({ host, domainId: id, workspaceId: ws, createdAt: Date.now() });
-  R._setSyncHookForTests(async (stage, did) => {
-    if (stage === "beforePut" && did === id) await repo(DomainClaims).update({ host }, { domainId: oid });
-  });
-  assert.equal((await R.syncDomainRoutes(id)).status, "skipped");
-  R._setSyncHookForTests(undefined);
+  await repo(DomainClaims).insert({ host, domainId: oid, workspaceId: "ws_dom_rt_b", createdAt: Date.now() });
+  assert.deepEqual(await R.syncDomainRoutes(id), { status: "skipped", reason: "not_claimed" });
   assert.deepEqual(kv(host), { routes: {} });
   assert.equal(meta(host).v, await rev(oid));
 });
 
-test("concurrent publishes keep both routes (two nodes)：两个进程同时往同一域名发页面，各自同步；KV 写入放慢让写的窗口重叠，同步按域名串行，全部写成，KV 最后一份包含全部路由", { skip: testDialect() === "pg" ? false : "需要 TEST_DB=pg", timeout: 120_000 }, async () => {
-  // 原来「版本变了就再写一轮、最多 4 轮」在两个节点交替发布时会轮数用尽、返回 queued（偶发失败的根因）；写入放慢 150ms 时几乎必现
+test("concurrent publishes keep both routes (two nodes)：两个进程同时往同一域名发页面，各自同步；KV 写入放慢让写的窗口重叠，同步按主机串行（抢不到锁的排任务），任务跑完后 KV 最后一份包含全部路由", { skip: testDialect() === "pg" ? false : "需要 TEST_DB=pg", timeout: 120_000 }, async () => {
+  // 写入放慢 150ms，让两个节点写同一主机的时间窗口重叠（抢锁、排任务的路径都会走到）
   fake.slowKvWrites(150);
   after(() => fake.slowKvWrites(0));
   const host = "lp.two-nodes.com";
@@ -376,7 +460,13 @@ test("concurrent publishes keep both routes (two nodes)：两个进程同时往�
     });
   const [x, y] = await Promise.all([child(pages.filter((_, i) => i % 2 === 0)), child(pages.filter((_, i) => i % 2 === 1))]);
   const results = [...JSON.parse(x.stdout.trim().split("\n").pop()!), ...JSON.parse(y.stdout.trim().split("\n").pop()!)] as string[];
-  assert.ok(results.every((s) => s === "synced"), results.join(","));
+  // 抢不到对方节点的锁时不等（queued），交给 domain_sync：最后一次改库之后一定还会写一次
+  assert.ok(results.every((s) => s === "synced" || s === "queued"), results.join(","));
+  // 子进程按真实时钟排的任务（现在 + 2 秒）：调度时钟拨到那之后再跑
+  T = Math.max(T, Date.now() + 5_000);
+  await repo(ScheduledJobs).createQueryBuilder().update().set({ nextRunAt: T + 10 * 86_400_000 }).where("kind <> :k OR key <> :key", { k: R.SYNC_JOB, key: R.syncJobKey(host) }).execute();
+  await drain();
+  assert.equal(await getJob(R.RECONCILE_WORKSPACE, R.SYNC_JOB, R.syncJobKey(host)), null, "排下的同步跑完了");
   assert.equal(await rev(id), 12);
   assert.equal(meta(host).v, 12);
   assert.deepEqual(Object.keys(kv(host).routes).sort(), pages.map((p) => p.path).sort());

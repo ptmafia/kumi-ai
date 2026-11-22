@@ -2,7 +2,8 @@
 // 在对话里「接着完成初始化」——读导入 Ptengine 档案后的初始化清单，重试没完成的后台步骤（本体数据包 ontology / 自动归属域名 assign / 新版分析检查 v5）。
 //
 // - 什么时候有（按需挂载，不进系统提示词）：Kumi 自己的对话、登录使用（不收 API Key）、运行者看得到至少一个还有初始化记录的档案
-//   （导入后 30 天内，scheduled_jobs 里 ptengine_init 的行）。过了保留期或没导入过就不挂，首轮工具数与系统提示词都不变。
+//   （导入后 30 天内，scheduled_jobs 里 ptengine_init 的行）。过了保留期或没导入过就不挂。挂上时也不进首轮：与 ptengine_query 一起记成
+//   load_integration 目录里的「Ptengine 档案」一组（server/engine/tools.ts），模型要用时先加载——首轮工具数与系统提示词都不变。
 // - 权限与界面同一套：读 = 看得到档案（initView）；重试 = 编辑者以上且对档案有编辑权限（retryInitStep，界面的「重试」/「重新检查」按钮同一个函数）。
 //   重试只是把步骤重新排给后台（幂等：归属是条件更新、探测只读、套包只增不删），与界面的按钮一样不出确认卡；
 //   撤回自动归属、重新连接、确认本体草稿、添加域名都不在这里——结果里写明去界面哪里做。
@@ -12,14 +13,14 @@ import type { ChordContext, KumiTool } from "../../engine/agent-types.ts";
 import type { ToolContext } from "../../engine/tools.ts";
 import type { OntologyToolKit } from "../../ontology/tools.ts";
 import { isKumiConfig } from "../../../shared/assistant.ts";
-import { In } from "typeorm";
+import { In, IsNull } from "typeorm";
 import { repo } from "../../db/data-source.ts";
-import { ScheduledJobs } from "../../db/entities.ts";
+import { Assets, ScheduledJobs } from "../../db/entities.ts";
 import { ApiError, fail, type Context } from "../../store";
 import { translate } from "../../../shared/i18n/index.ts";
 import { initBusy, type PtengineInitStep, type PtengineInitView } from "../../../shared/ptengine.ts";
 import { INIT_JOB, initView, retryInitStep } from "./init.ts";
-import { visibleProfiles, type LoadedProfile } from "./profiles.ts";
+import { PROFILE_KIND, visibleProfiles, type LoadedProfile } from "./profiles.ts";
 
 export const PTENGINE_INIT = "ptengine_init";
 // i18n-ignore：服务端步骤名（界面的步骤名由 src/features/conversation/labels.ts 按语言出）
@@ -123,6 +124,8 @@ function forModel(v: PtengineInitView) {
 /** 读清单 / 重试（测试直接调）；signal 中止等待 */
 export async function runPtengineInit(tc: Pick<ToolContext, "ctx">, p: Params, signal?: AbortSignal): Promise<unknown> {
   const ctx = asUser(tc.ctx);
+  // 清单里的原因、后台步骤（本体数据包写成什么语言）都按这个人的界面语言；给模型的说明行仍是中文，由模型按用户语言转述
+  const ui = await (await import("../../forms/service.ts")).userLocale(ctx.userId);
   const list = await withRecords(ctx);
   if (!list.length) fail(404, "没有还在初始化记录里的 Ptengine 档案（导入 30 天后记录就清掉了）：档案的情况在档案详情里看");
   const steps = [...new Set(p.retry ?? [])].filter((s) => STEPS.includes(s));
@@ -132,19 +135,19 @@ export async function runPtengineInit(tc: Pick<ToolContext, "ctx">, p: Params, s
   if (steps.length) {
     const t = targets[0];
     // 只重试清单里此刻确实没完成的步骤（已完成 / 进行中的不重跑，结果里写 skipped）；没有编辑权限的照样交给 retryInitStep 拒绝
-    const before = forModel(await initView(ctx, t.asset.id, "zh"));
+    const before = forModel(await initView(ctx, t.asset.id, ui));
     const todo = before.canRetry ? steps.filter((s) => before.retry.includes(s)) : steps;
     const skipped = steps.filter((s) => !todo.includes(s));
     if (!todo.length) return { retried: [], skipped, profiles: [before], next: "这些步骤已经完成或正在进行，不用重试；按 items 告诉用户现在的情况" };
-    for (const s of todo) await retryInitStep(ctx, t.asset.id, s, "zh");
+    for (const s of todo) await retryInitStep(ctx, t.asset.id, s, ui);
     // 后台在跑：叫醒一下、等一小会儿看结果（等不到就带着「进行中」返回）
     const { kickScheduler } = await import("../../engine/scheduler.ts");
     kickScheduler();
     const until = Date.now() + RETRY_WAIT_MS;
-    let v = await initView(ctx, t.asset.id, "zh");
+    let v = await initView(ctx, t.asset.id, ui);
     while (initBusy(v) && Date.now() < until && !signal?.aborted) {
       await new Promise((r) => setTimeout(r, 500));
-      v = await initView(ctx, t.asset.id, "zh");
+      v = await initView(ctx, t.asset.id, ui);
     }
     return {
       retried: todo,
@@ -154,13 +157,15 @@ export async function runPtengineInit(tc: Pick<ToolContext, "ctx">, p: Params, s
     };
   }
   const views: ReturnType<typeof forModel>[] = [];
-  for (const t of targets) views.push(forModel(await initView(ctx, t.asset.id, "zh")));
+  for (const t of targets) views.push(forModel(await initView(ctx, t.asset.id, ui)));
   return { profiles: views, next: "有 retry 的步骤可以直接用 retry 重试（用户要求接着完成时）；别的按 note 告诉用户去哪里做" };
 }
 
 /** Kumi 自己的对话里的 ptengine_init：运行者看得到至少一个还有初始化记录的档案才有（读清单免确认；重试同界面按钮，免确认） */
 export async function compilePtengineInitTool(tc: ToolContext, kit: OntologyToolKit): Promise<KumiTool<ToolContext> | null> {
   if (tc.ontologyEval || !tc.effectiveCfg || !isKumiConfig(tc.effectiveCfg) || tc.ctx.apiKeyId) return null;
+  // 先看工作空间有没有档案（一次索引查询）：大多数运行到这里就结束，不去列可见资产
+  if (!(await repo(Assets).exists({ where: { workspaceId: tc.ctx.workspaceId, kind: PROFILE_KIND, deletedAt: IsNull() } }))) return null;
   const list = await withRecords(asUser(tc.ctx)).catch(() => [] as LoadedProfile[]);
   if (!list.length) return null;
   tc.labels.set(PTENGINE_INIT, PTENGINE_INIT_LABEL);

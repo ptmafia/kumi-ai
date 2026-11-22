@@ -565,3 +565,16 @@ test("concurrent writes never regress（A6）：读得早的采集域名写不�
   assert.equal((await rowOf(a.id)).ptengineReg, "covered");
   assert.equal((await rowOf(b.id)).ptengineReg, "covered");
 });
+
+test("recheck message follows newest stored list（评审 M2）：这次读到的比库里那份早、写不进时，结论按库里最新的采集域名写", async () => {
+  const p = await seedProfile("新列表站", ["brand-nl.com"]);
+  const a = await addOk("lp.shop-nl.com", { profileAssetId: p.id });
+  // 库里已经有一份更晚读到的列表（含 shop-nl.com）；Ptengine 这次回的是旧的
+  await repo(PtengineProfiles).update({ id: p.id }, { domains: JSON.stringify(["brand-nl.com", "shop-nl.com"]), domainsReadAt: Date.now() + 3_600_000 });
+  setBackendDomains(p.sid, ["brand-nl.com"]);
+  const r = await recheck(a.id);
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.body.recheck.result, "covered");
+  assert.deepEqual(r.body.recheck.seen, ["brand-nl.com", "shop-nl.com"]);
+  assert.deepEqual(JSON.parse((await repo(PtengineProfiles).findOneBy({ id: p.id }))!.domains), ["brand-nl.com", "shop-nl.com"], "旧列表没写进去");
+});

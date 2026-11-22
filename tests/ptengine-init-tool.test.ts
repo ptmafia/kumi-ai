@@ -67,16 +67,15 @@ async function importSids(sids: string[]) {
   assert.equal(imp.status, 200, imp.text);
   return imp.body as { imported: { assetId: string; sid: string; name: string }[] };
 }
-/** Kumi 会话里发一句话；第一轮调一个工具（或什么都不调，只记下工具列表），之后收下结果写一句话 */
-async function chat(input: string, call?: { name: string; args: unknown }) {
+/** Kumi 会话里发一句话；每一轮调一个工具（calls 依次，例如先 load_integration 再 ptengine_init；不给只记下工具列表），最后收下结果写一句话 */
+async function chat(input: string, ...calls: { name: string; args: unknown }[]) {
   const seen: { tools?: string[]; result?: string } = {};
   script = (i) => {
-    if (!i.toolResults.length) {
-      seen.tools = i.tools;
-      return call ? { calls: [{ id: `c_${Math.random().toString(36).slice(2, 8)}`, name: call.name, args: call.args }] } : { text: "好" };
-    }
-    seen.result = i.toolResults.at(-1)!.content;
-    return { text: "好了" };
+    const step = i.toolResults.length;
+    if (!step) seen.tools = i.tools;
+    else seen.result = i.toolResults.at(-1)!.content;
+    const c = calls[step];
+    return c ? { calls: [{ id: `c_${Math.random().toString(36).slice(2, 8)}`, name: c.name, args: c.args }] } : { text: step ? "好了" : "好" };
   };
   const sid = (await app.request("/sessions", "POST", {})).body.id as string;
   const r = await app.request(`/sessions/${sid}/runs`, "POST", { input });
@@ -84,9 +83,10 @@ async function chat(input: string, call?: { name: string; args: unknown }) {
   const run = await app.waitRun(r.body.runId);
   return { run, ...seen };
 }
+const LOAD = { name: "load_integration", args: { name: "Ptengine 档案" } };
 const parse = (s: string) => JSON.parse(s.slice(s.indexOf("{")));
 
-test("mounted only with init records：没导入过时没有这个工具；导入后（有初始化记录）才挂上", async () => {
+test("mounted only with init records：没导入过时没有这个工具；导入后（有初始化记录）才有，在 load_integration 的「Ptengine 档案」里按需加载", async () => {
   const before = await chat("你好");
   assert.equal(before.run.status, "completed", before.run.error);
   assert.ok(before.tools && !before.tools.includes("ptengine_init"), before.tools?.join(","));
@@ -94,7 +94,13 @@ test("mounted only with init records：没导入过时没有这个工具；导�
   await importSids([sid]);
   assert.equal(await repo(ScheduledJobs).countBy({ workspaceId: ws, kind: "ptengine_init" }), 1);
   const afterImport = await chat("你好");
-  assert.ok(afterImport.tools?.includes("ptengine_init"), afterImport.tools?.join(","));
+  assert.ok(!afterImport.tools?.includes("ptengine_init"), "首轮不激活");
+  assert.ok(afterImport.tools?.includes("load_integration"), afterImport.tools?.join(","));
+  // 加载「Ptengine 档案」后这次运行里就能调
+  const loaded = await chat("接着完成英国旗舰店的初始化", LOAD);
+  const r = parse(loaded.result!);
+  assert.equal(r.ok, true, loaded.result);
+  assert.deepEqual(r.loaded.map((x: any) => x.name).sort(), ["ptengine_init", "ptengine_query"]);
 });
 
 test("checklist and retry：清单写每一项的状态与能做什么；没开通新版分析 → 可重试 v5；对话里重试不出确认卡，结果与界面同一个函数", async () => {
@@ -117,7 +123,7 @@ test("checklist and retry：清单写每一项的状态与能做什么；没开�
   await assert.rejects(runPtengineInit({ ctx: ownerCtx }, { retry: ["v5"] }), /写明哪个/);
   // 用户在 Ptengine 开通后，对话里「接着完成」：调 ptengine_init { retry: ["v5"] }，不出确认卡
   backend.v5Off.delete(sid);
-  const c = await chat("接着完成日本旗舰店的初始化", { name: "ptengine_init", args: { profile: id, retry: ["v5", "ontology"] } });
+  const c = await chat("接着完成日本旗舰店的初始化", LOAD, { name: "ptengine_init", args: { profile: id, retry: ["v5", "ontology"] } });
   assert.equal(c.run.status, "completed", c.run.error);
   assert.equal(c.run.actions.filter((a: any) => a.status === "awaiting_approval").length, 0);
   const out = parse(c.result!);
@@ -139,4 +145,51 @@ test("viewer can read but not retry：查看者看得到清单、没有可重试
   assert.deepEqual(r.profiles[0].retry, []);
   assert.match(r.profiles[0].note, /没有编辑权限/);
   await assert.rejects(runPtengineInit({ ctx: vctx }, { profile: "英国旗舰店", retry: ["v5"] }), (e: any) => e.status === 403);
+});
+
+test("retry follows user locale（评审 I1）：日语界面的用户在对话里重试本体数据包，补回的数据包是日语", async () => {
+  const { Users } = await import("../server/db/entities.ts");
+  const { getOntology, saveDraft } = await import("../server/ontology/defs.ts");
+  const { publish } = await import("../server/ontology/publish.ts");
+  const { updateDraft } = await import("../server/ontology/auto-apply.ts");
+  const w = await app.request("/workspaces", "POST", { name: "日本語の空間" });
+  const wsId = (w.body.id ?? w.body.workspace?.id) as string;
+  assert.ok(wsId, w.text);
+  const as = { headers: { "x-workspace-id": wsId } };
+  const ctx2 = { workspaceId: wsId, userId: owner, role: "owner" as const };
+  // 人搭过的公共本体：导入时数据包进草稿（review），之后被人从草稿里删掉 → 本体这一步「没完成」
+  await app.request("/ontology/answer-first", "GET", undefined, as);
+  const store = {
+    name: "store", title: "店舗", description: "店舗。", kind: "entity", origin: "native", storage: "stored", primaryKey: ["store_id"], titleProperty: "name",
+    properties: [
+      { name: "store_id", title: "店舗 ID", description: "店舗 ID。", type: "identifier", required: true },
+      { name: "name", title: "名前", description: "店舗名。", type: "text", required: true },
+    ],
+  };
+  await saveDraft(ctx2, "core", { changes: [{ op: "add", kind: "type", name: "store", value: store }] as never });
+  await publish(ctx2, "core");
+  const sid = addProfile("JP 本店", ["www.brand-jp2.com"]);
+  const r = await app.request("/ptengine/login", "POST", { email: "ops@kumi.example", password: "pw-ops-1" }, as);
+  const imp = await app.request("/ptengine/import", "POST", { ticket: r.body.ticket, sids: [sid] }, as);
+  assert.equal(imp.status, 200, imp.text);
+  const id = imp.body.imported[0].assetId as string;
+  await drain();
+  const coreId = (await getOntology(ctx2, "core")).id;
+  await updateDraft(ctx2, coreId, (_cur, data) => data.published as never);
+  await repo(Users).update({ id: owner }, { locale: "ja" });
+  try {
+    const before = (await runPtengineInit({ ctx: ctx2 }, { profile: id })) as any;
+    assert.ok(before.profiles[0].retry.includes("ontology"), JSON.stringify(before.profiles[0]));
+    const out = (await runPtengineInit({ ctx: ctx2 }, { profile: id, retry: ["ontology"] })) as any;
+    assert.deepEqual(out.retried, ["ontology"]);
+    const job = (await repo(ScheduledJobs).findOneBy({ workspaceId: wsId, kind: "ptengine_init", key: id }))!;
+    assert.equal(JSON.parse(job.payload).ui, "ja");
+    await drain();
+    const draft = (await getOntology(ctx2, "core")).data as any;
+    const t = draft.draft.types.find((x: any) => x.name === "site_visit_daily");
+    assert.ok(t, "数据包补回草稿");
+    assert.equal(t.title, "サイトの日別訪問");
+  } finally {
+    await repo(Users).update({ id: owner }, { locale: null as never });
+  }
 });

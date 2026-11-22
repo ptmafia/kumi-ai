@@ -79,6 +79,18 @@ export function profileToken(p: LoadedProfile | PtengineProfileRow, name?: strin
   }
 }
 
+/**
+ * 采集域名读取时间（setProfileDomains 的 readAt）的唯一来源：开始读 Ptengine 之前调。pg 取数据库时间（clock_timestamp() 的毫秒）——
+ * 多个节点的本地时钟可能差几百毫秒，比先后要用同一个钟；sqlite 只有一个进程，用本地时钟。
+ */
+export async function domainsReadClock(): Promise<number> {
+  const { getDataSource } = await import("../../db/data-source.ts");
+  const ds = getDataSource();
+  if (ds.options.type !== "postgres") return Date.now();
+  const rows = (await ds.query(`SELECT FLOOR(EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint AS t`)) as { t: string | number }[];
+  return Number(rows[0].t);
+}
+
 /** 从 Ptengine 读到的一份采集域名：crossAnyDomain = 档案开了「不限域名」（只有 profileTrackingDomains 读得到） */
 export type ProfileDomainsRead = { domains: string[]; crossAnyDomain?: boolean };
 

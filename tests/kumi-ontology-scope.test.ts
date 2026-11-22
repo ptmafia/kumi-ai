@@ -160,6 +160,48 @@ test("40 个本体：系统提示词只放目录（≤ 40 行），触发词命�
   assert.ok(idxHint >= 0 && idxHint < idxUser, `提示在用户消息前面（${idxHint} < ${idxUser}）`);
 });
 
+test("40 个本体 + 刚导入的 Ptengine 档案（还有初始化记录）：ptengine_query、ptengine_init 进 load_integration 目录（按需加载）、首轮不激活，系统提示词 ≤ 8,100 tokens、首轮工具数 ≤ 40（评审 M4）", async (t) => {
+  const { createAsset } = await import("../server/assets/repo.ts");
+  const { PtengineProfiles, ScheduledJobs, Assets } = await import("../server/db/entities.ts");
+  const { encrypt } = await import("../server/store");
+  const { ensureJob } = await import("../server/engine/scheduler.ts");
+  const a = await createAsset(owner, "ptengine_profile", "预算站", { sid: "sbudget01", area: "JP", status: "connected", domains: ["brand-budget.com"] });
+  const tm = Date.now();
+  await repo(PtengineProfiles).insert({
+    id: a.id, workspaceId: ws, sid: "sbudget01", area: "JP", accountId: "acc", accountUid: "uid", accountEmail: "ops@example.test", timeZone: "Asia/Tokyo",
+    domains: JSON.stringify(["brand-budget.com"]), status: "connected", statusReason: null, secret: encrypt("tok"), tokenVer: 1, tokenIssuedAt: tm, tokenExpiresAt: tm + 86_400_000,
+    renewingUntil: null, importedBy: owner.userId, importedAt: tm, connectedBy: owner.userId, connectedAt: tm, updatedAt: tm,
+  });
+  // 初始化记录（导入后 30 天内都在）：排在很久以后，测试里不会被认领
+  await ensureJob(ws, "ptengine_init", a.id, tm + 30 * 86_400_000, { v: 1 });
+  try {
+    let seen = null as ScriptInput | null;
+    model.setScript("kumi-scope", (i) => {
+      if (!kumiTurn(i)) return { text: "标题" };
+      seen ??= i;
+      return { text: "好的" };
+    });
+    await ask("双11 各渠道花了多少？");
+    assert.ok(seen);
+    const total = estimateTokens(seen!.system);
+    t.diagnostic(`系统提示词约 ${total} tokens，首轮工具 ${seen!.tools.length} 个`);
+    assert.ok(!seen!.tools.includes("ptengine_init") && !seen!.tools.includes("ptengine_query"), "两个 Ptengine 工具首轮不激活");
+    const loader = seen!.toolDefs.find((d: any) => d.function?.name === "load_integration");
+    assert.ok(loader, seen!.tools.join(", "));
+    assert.match(loader.function.description, /- Ptengine 档案（2 个动作）/);
+    assert.ok(total <= 8100, `系统提示词 ${total} tokens`);
+    assert.ok(seen!.tools.length <= 40, `首轮工具 ${seen!.tools.length} 个：${seen!.tools.join(", ")}`);
+  } finally {
+    // 移到回收站再彻底删除（钩子一起删初始化记录与明细），后面的用例回到没有档案的工作空间
+    const { trashAsset, purgeAsset } = await import("../server/assets/repo.ts");
+    await trashAsset(owner, a.id);
+    await purgeAsset(owner, a.id);
+    assert.equal(await repo(ScheduledJobs).countBy({ workspaceId: ws, kind: "ptengine_init", key: a.id }), 0);
+    assert.equal(await repo(Assets).countBy({ id: a.id }), 0);
+    assert.equal(await repo(PtengineProfiles).countBy({ id: a.id }), 0);
+  }
+});
+
 test("40 个本体：这句话按固定说法就是几件相互独立的事时 run_subtasks 不让位（与「今天」的快路同理：这句话要用的工具不撤）", async () => {
   let seen = null as ScriptInput | null;
   model.setScript("kumi-scope", (i) => {

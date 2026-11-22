@@ -24,7 +24,7 @@ import { coveredBy, hostToUnicode } from "../../shared/domains/host.ts";
 import { PTENGINE_REG_DELAY_MIN, PTENGINE_REG_REMIND_AFTER_MS, type DomainPtengine, type PtengineRecheck, type PtengineReg } from "../../shared/domains/api.ts";
 import { registrableDomain } from "./host.ts";
 import { ADD_TRACKING_DOMAIN_MUTATION, REMOVE_TRACKING_DOMAIN_MUTATION, TRACKING_DOMAINS_QUERY, errorCodeOf, isAuthFailure, PtengineError, ptengineProfiles, trackingDomainList } from "../integrations/ptengine/client.ts";
-import { domainsOf, loadProfile, onCredentialRejected, profileToken, ptengineAppUrl, setProfileDomains, type LoadedProfile } from "../integrations/ptengine/profiles.ts";
+import { domainsOf, domainsReadClock, loadProfile, onCredentialRejected, profileToken, ptengineAppUrl, setProfileDomains, type LoadedProfile } from "../integrations/ptengine/profiles.ts";
 import { callInternalGraphql, limitPtengine, trackingDomainsApiEnabled } from "../integrations/ptengine/proxy.ts";
 
 export { PTENGINE_REG_DELAY_MIN, trackingDomainsApiEnabled };
@@ -204,7 +204,7 @@ export async function recheckRegistration(ctx: Context, id: string, ui: Locale):
   const p = await loadProfile(ctx, row.profileAssetId!, "view");
   const rl = await rateLimit(`domain-ptreg-recheck:${id}`, 1, RECHECK_WINDOW_MS);
   if (!rl.ok) fail(429, "刚检查过，{n} 秒后可以再检查一次", { n: rl.retryAfter }, { code: "domain_ptreg_throttled", details: { retryAfter: rl.retryAfter } });
-  const readAt = now();
+  const readAt = await domainsReadClock();
   const read = await readProfileDomains(ctx, p);
   const name = p.asset.name;
   if ("result" in read) {
@@ -215,17 +215,18 @@ export async function recheckRegistration(ctx: Context, id: string, ui: Locale):
     const fresh = (await repo(Domains).findOne({ where: { id, workspaceId: ctx.workspaceId } })) ?? row;
     return { row: fresh, recheck: { result: read.result, domain: row.ptengineRegDomain, seen: [], message } };
   }
-  // 写回档案并重算这个档案下的域名（读得比库里那份早的写不进：并发的另一次检查已经按更新的列表算过了）
-  await setProfileDomains(ctx.workspaceId, p.asset.id, read, readAt);
+  // 写回档案并重算这个档案下的域名（读得比库里那份早的写不进：并发的另一次检查已经按更新的列表算过了，提示就按库里那份最新的写）
+  const wrote = await setProfileDomains(ctx.workspaceId, p.asset.id, read, readAt);
+  const latest: ReadDomains = wrote ? read : { domains: (await storedDomains(ctx.workspaceId, p.asset.id)) ?? read.domains };
   const fresh = (await repo(Domains).findOne({ where: { id, workspaceId: ctx.workspaceId } })) ?? row;
-  const calc = computeReg(fresh.host, read.domains, read);
+  const calc = computeReg(fresh.host, latest.domains, latest);
   const domain = calc.regDomain ?? registrableDomain(fresh.host);
   const message =
     calc.reg === "covered"
       ? translate(ui, msg("Ptengine 档案设置里看到了 {domain}"), { domain })
       : translate(ui, msg("Ptengine 档案设置里还没看到 {domain}：刚添加的话通常 {n} 分钟内生效，稍后再检查一次"), { domain, n: PTENGINE_REG_DELAY_MIN });
   await audit(ctx, "domain.ptengine_recheck", id, { profileAssetId: p.asset.id, sid: p.row.sid, result: calc.reg === "covered" ? "covered" : "not_found" });
-  return { row: fresh, recheck: { result: calc.reg === "covered" ? "covered" : "not_found", domain, seen: read.domains.slice(0, 50), message } };
+  return { row: fresh, recheck: { result: calc.reg === "covered" ? "covered" : "not_found", domain, seen: latest.domains.slice(0, 50), message } };
 }
 
 // ---------------------------------------------------------------- 登记（开关打开后）
@@ -252,7 +253,7 @@ async function doRegister(ctx: Context, row: DomainRow, p: LoadedProfile): Promi
   let result: "registered" | "covered" | "failed" = "failed";
   let code = "";
   let seen: ReadDomains | null = null;
-  const readAt = now();
+  const readAt = await domainsReadClock();
   try {
     const r = await callInternalGraphql(ctx, p, { query: ADD_TRACKING_DOMAIN_MUTATION, variables: { sid: p.row.sid, domain } });
     const body = r.json as { data?: { addProfileTrackingDomain?: { covered?: unknown; domains?: unknown } }; errors?: unknown[] } | null;
@@ -316,7 +317,7 @@ export async function removeAfterDelete(ctx: Context, row: DomainRow, p: LoadedP
   const domain = row.ptengineRegDomain!;
   let result: "removed" | "failed" = "failed";
   let code = "";
-  const readAt = now();
+  const readAt = await domainsReadClock();
   try {
     const r = await callInternalGraphql(ctx, p, { query: REMOVE_TRACKING_DOMAIN_MUTATION, variables: { sid: p.row.sid, domain } });
     const body = r.json as { data?: { removeProfileTrackingDomain?: { domains?: unknown } }; errors?: unknown[] } | null;

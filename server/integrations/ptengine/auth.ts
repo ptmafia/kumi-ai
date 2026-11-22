@@ -20,7 +20,7 @@ import { log } from "../../log";
 import { msg, type Locale } from "../../../shared/i18n/index.ts";
 import type * as Shared from "../../../shared/ptengine.ts";
 import { jwtTimes, md5, PtengineError, ptengineLogin, ptengineProfiles, ptengineVerifyCode, type PtengineProfileInfo } from "./client.ts";
-import { domainsOf, loadProfile, PROFILE_KIND, profileSummary, scheduleRenew, setProfileDomains } from "./profiles.ts";
+import { domainsOf, loadProfile, PROFILE_KIND, profileSummary, domainsReadClock, scheduleRenew, setProfileDomains } from "./profiles.ts";
 
 const TICKET_TTL_MS = 15 * 60_000;
 /** 每人、每个邮箱 10 分钟内最多登录几次（失败也计；PTENGINE_LOGIN_PER_10MIN 可调） */
@@ -176,7 +176,7 @@ export async function importProfiles(ctx: Context, input: { ticket: string; sids
   if (want.length > IMPORT_MAX) fail(400, "一次最多导入 {n} 个档案", { n: IMPORT_MAX });
   let list: PtengineProfileInfo[];
   // 采集域名的读取时间（setProfileDomains 只收读得更晚的一份）
-  const readAt = now();
+  const readAt = await domainsReadClock();
   try {
     list = await ptengineProfiles(t.token, t.accountId);
   } catch (e) {
@@ -297,7 +297,7 @@ export async function reconnectProfile(ctx: Context, id: string, input: { ticket
   if (t.accountId !== p.row.accountId)
     fail(409, "这个档案是用 Ptengine 账号 {email} 连接的：请用 {email} 登录来重新连接", { email: p.row.accountEmail }, { code: "ptengine_account_mismatch" });
   let list: PtengineProfileInfo[];
-  const readAt = now();
+  const readAt = await domainsReadClock();
   try {
     list = await ptengineProfiles(t.token, t.accountId);
   } catch (e) {

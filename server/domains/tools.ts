@@ -98,7 +98,7 @@ export async function compileDomainTools(tc: ToolContext, kit: Kit): Promise<Kum
     description: "添加客户自己的域名（如 lp.brand.com），之后落地页可以发到它上面。会出确认卡（主机名、绑定的 Ptengine 档案、要加的两条 DNS 记录），用户确认后才添加。做法见 lp-generation 的 references/domains.md。",
     parameters: Type.Object({
       host: Type.String({ minLength: 1, maxLength: 260, description: "完整的域名，例如 lp.brand.com（不带 https:// 和路径）" }),
-      profileAssetId: Type.Optional(Type.String({ maxLength: 80, description: "绑定的 Ptengine 档案 id（domain_status 列出的 profiles）；绑了发布时自动装这个档案的追踪代码" })),
+      profileAssetId: Type.Optional(Type.String({ maxLength: 80, description: "绑定的 Ptengine 档案 id（domain_status 列出的 profiles 里 permission 为 edit / manage 的）；绑了发布时自动装这个档案的追踪代码" })),
     }),
     executionMode: "sequential",
     execute: guarded<AddP>(async (p, t) => {
@@ -130,10 +130,18 @@ export async function compileDomainTools(tc: ToolContext, kit: Kit): Promise<Kum
       const ctx = asUser(t.ctx);
       const S = await import("./service.ts");
       if (p.id) {
-        const id = await resolveDomainId(ctx, String(p.id));
+        // 不存在与看不到同一句（不泄露别人的域名在不在）
         // i18n-ignore：给模型看的拒绝原因
-        if (!id) return refused(`工作空间里没有 ${p.id} 这个域名：用 domain_status 不带 id 看有哪些，或用 domain_add 添加。`, { error: "not_found" });
-        const v = await S.domainView(ctx, id);
+        const notFound = () => refused(`工作空间里没有你能看到的 ${p.id} 这个域名：用 domain_status 不带 id 看有哪些，或用 domain_add 添加。`, { error: "not_found" });
+        const id = await resolveDomainId(ctx, String(p.id));
+        if (!id) return notFound();
+        let v;
+        try {
+          v = await S.domainView(ctx, id);
+        } catch (e) {
+          if (e instanceof ApiError && (e.status === 404 || e.status === 403)) return notFound();
+          throw e;
+        }
         return ok({
           domain: {
             id: v.id,
@@ -154,7 +162,8 @@ export async function compileDomainTools(tc: ToolContext, kit: Kit): Promise<Kum
       }
       const list = await S.listDomains(ctx);
       const { visibleProfiles, domainsOf } = await import("../integrations/ptengine/profiles.ts");
-      const profiles = (await visibleProfiles(ctx)).map((x) => ({ id: x.row.id, name: x.asset.name, domains: domainsOf(x.row).slice(0, 20), status: x.row.status === "reconnect" ? "reconnect" : "connected" }));
+      // permission：绑定档案要对档案有 edit（与添加同一条规则），只有 view 的不能选
+      const profiles = (await visibleProfiles(ctx)).map((x) => ({ id: x.row.id, name: x.asset.name, domains: domainsOf(x.row).slice(0, 20), status: x.row.status === "reconnect" ? "reconnect" : "connected", permission: x.asset.permission }));
       return ok({
         used: list.used,
         limit: list.limit,

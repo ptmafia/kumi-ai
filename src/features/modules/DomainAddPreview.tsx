@@ -5,13 +5,13 @@ import { t } from "@/lib/i18n";
 import type { DomainAddPreviewData } from "../../../shared/domains/agent-card";
 import { DOMAIN_VERIFY_WINDOW_MS } from "../../../shared/domains/api";
 
-/** 一行「标签 · 值 · 复制」：值可能很长（TXT 的 token、CNAME 目标），断行不撑宽 */
-function RecordField({ label, value }: { label: string; value: string }) {
+/** 一行「标签 · 值 · 复制」：值可能很长（TXT 的 token、CNAME 目标），断行不撑宽；复制按钮的名称带记录类型（读屏能分清两条） */
+function RecordField({ type, label, value }: { type: string; label: string; value: string }) {
   return (
     <div className="flex min-w-0 items-start gap-2">
       <span className="w-16 shrink-0 pt-0.5 text-caption text-ink-3">{label}</span>
       <code className="min-w-0 flex-1 break-all pt-0.5 font-mono text-caption text-ink">{value}</code>
-      <CopyButton text={value} label={t("复制{label}", { label })} labelClassName="sr-only" className="-my-1 shrink-0" />
+      <CopyButton text={value} label={t("复制 {type} {label}", { type, label })} labelClassName="sr-only" className="-my-1 shrink-0" />
     </div>
   );
 }
@@ -46,8 +46,8 @@ export function DomainAddPreview({ data }: { data: DomainAddPreviewData }) {
                 </Badge>
                 <span className="min-w-0 text-caption text-ink-3">{r.type === "TXT" ? t("证明这个域名归你") : t("把访问指向 Kumi")}</span>
               </div>
-              <RecordField label={t("主机记录")} value={r.hostLabel} />
-              <RecordField label={t("记录值")} value={r.value} />
+              <RecordField type={r.type} label={t("主机记录")} value={r.hostLabel} />
+              <RecordField type={r.type} label={t("记录值")} value={r.value} />
             </li>
           ))}
         </ul>

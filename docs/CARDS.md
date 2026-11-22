@@ -351,7 +351,7 @@ Kumi 自己的工具在确认卡上用专门的预览组件（`PreviewView.compo
 
 `module_publish`（`server/modules/tools.ts`，只在表单 / 落地页搭建里）一律出确认卡，登记在 `tc.forced`：Solo 与免确认名单都不放行。预览（`data` 是 `{ assetId, module, name, action, note?, url?, summary, blocking }`，前端 `src/features/modules/ModulePublishPreview.tsx`）由适配器的 `publishPreview` 按用户界面语言写好；有阻止项时不出卡、原因交给模型。
 
-- **发到客户域名**：落地页的 `publish` 可以带 `domainId` / `path`（「把这页发到 lp.brand.co.uk/spring」）。卡上 `url` 是客户地址，`summary` 写「发布到客户域名 X」、原来的地址怎么处理（Kumi 地址 301 跳转 / 原来的客户地址下线 / 应用发布地址仍可访问）、装哪个 Ptengine 档案的追踪代码（或代码标签里已有、没绑档案不装）。地址校验与真正发布同一套（`server/landing-pages/publish.ts previewPlacement`：域名状态、域名权限、路径、占用），不满足时不出卡。暂停 / 恢复、表单带 `domainId` 时拒绝。不带时照页面记着的地址，与以前一样。
+- **发到客户域名**：落地页的 `publish` 可以带 `domainId` / `path`（「把这页发到 lp.brand.co.uk/spring」）。卡上 `url` 是客户地址，`summary` 写「发布到客户域名 X」、原来的地址怎么处理（Kumi 地址 301 跳转 / 原来的客户地址下线 / 应用发布地址仍可访问）、装哪个 Ptengine 档案的追踪代码（或代码标签里已有、没绑档案不装）。地址校验与真正发布同一套（`server/landing-pages/publish.ts previewPlacement`：域名状态、域名权限、路径、占用），不满足时不出卡。`data.domain` 记预览时的域名与它绑的档案：确认后执行前从这次调用的确认记录（`actions.preview`）取出比对，域名换了档案（卡上的追踪代码不对了）就不发布，结果 `domain_profile_changed` 让模型重新出卡。暂停 / 恢复、表单带 `domainId` 时拒绝。不带时照页面记着的地址，与以前一样。
 - **标题与按钮**：「发布「…」」/「发布」；暂停、恢复、更新线上代码各自的说法（`modulePublishSummary`）。
 
 #### 添加客户自定义域名的确认卡（domain_add）
@@ -359,6 +359,7 @@ Kumi 自己的工具在确认卡上用专门的预览组件（`PreviewView.compo
 `domain_add`（`server/domains/tools.ts`，落地页搭建里、平台配齐了自定义域名才有；`domain_status` 是免确认的读工具）。预览由 `server/domains/service.ts checkAddDomain` 生成（与资产库添加对话框、`POST /api/domains` 同一套检查：编辑者以上、选了档案要对档案有 edit、格式、别的工作空间已认领、本空间重复、上限），不满足时不出卡、原因交给模型；确认后调 `addDomain`。
 
 - **内容**（`shared/domains/agent-card.ts` 的 `DomainAddPreviewData`，前端 `src/features/modules/DomainAddPreview.tsx`）：主机名（IDN 另写 ascii）、绑定的 Ptengine 档案（没绑写「不绑定：发布到这个域名的页面不装追踪代码」）、两条 DNS 记录（TXT 证明归属、CNAME 指向 Kumi；主机记录与值各带复制按钮，值由服务端下发）、根域名时提示要 CNAME 拉平、Ptengine 登记情况（档案设置里已经有 / 还要加上哪个主域）、「记录生效后自动检测并签发 HTTPS 证书，7 天内没连上自动释放」。不写底层服务商名。
+- **复制按钮**：读屏名称带记录类型（「复制 TXT 主机记录」）。`domain_status` 列出的档案带 `permission`，技能只选有编辑权限的；查看不存在与看不到的域名同一句拒绝。
 - **确认后**：工具结果带域名 id、状态、两条记录与登记情况，Kumi 在回复里把记录原样给用户（技能 lp-generation `references/domains.md`）。
 - **确认方式**：要确认，不在 `tc.forced` 里（添加本身不对外生效：所有权验证通过前不占用主机名）；不在卡上登记 Ptengine 采集域名（写 Ptengine 的登记只在资产库的域名里明确勾选）。
 - **标题与按钮**：「添加域名 lp.brand.com」/「添加」。

@@ -319,7 +319,8 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
     const addr = (moving || row.domainId) && action !== "pause" ? await (await import("./publish.ts")).previewPlacement(ctx, row, ui, moving ? target : {}) : null;
     const addrBlocking = addr?.blocking ? [addr.blocking] : [];
     const { fullUrl } = await import("../../shared/domains/path.ts");
-    const place = moving ? (addr?.place ? { host: addr.place.host, path: addr.place.path, profileAssetId: addr.place.profileAssetId } : null) : await domainPlacementOf(row);
+    const place = moving ? (addr?.place ? { id: addr.place.domainId, host: addr.place.host, path: addr.place.path, profileAssetId: addr.place.profileAssetId } : null) : await domainPlacementOf(row);
+    const domain = place ? { domain: { id: place.id, profileAssetId: place.profileAssetId } } : {};
     const planned = moving && place ? { host: "edge" as const, url: fullUrl(place.host, place.path) } : await plannedFor(ctx, row, publicBaseUrl());
     const hostLine = place
       ? translate(ui, msg("发布到客户域名 {host}"), { host: (await import("../../shared/domains/host.ts")).hostToUnicode(place.host) })
@@ -333,7 +334,7 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
     }
     if (action === "resume") {
       if (row.publishedVersion) return { url: row.publishedUrl ?? undefined, summary: [], blocking: [translate(ui, msg("落地页已经在线上了"))] };
-      return { url: planned.url, summary: [hostLine, translate(ui, msg("重新发布最近一次发布的版本")), ...domainLines], blocking: addrBlocking };
+      return { url: planned.url, summary: [hostLine, translate(ui, msg("重新发布最近一次发布的版本")), ...domainLines], blocking: addrBlocking, ...domain };
     }
     const c = await compileFor(ctx, row.draft);
     const rules = blockingRules([...c.issues, ...pageIssues(row.draft, await mediaShasOf(ctx.workspaceId, row.id)), ...seoIssues(settingsOf(row).seo)]);
@@ -342,7 +343,7 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
     const { missingFontsOf } = await import("../../shared/fonts/usage.ts");
     const missing = missingFontsOf(core.parse(row.draft)).map((m) => m.family);
     if (missing.length) summary.push(translate(ui, msg("这些字体没有加载，访客会看到默认字体：{list}"), { list: missing.slice(0, 6).join("、") }));
-    return { url: planned.url, summary, blocking: [...addrBlocking, ...rules.map((r) => blockerText(ui, r))] };
+    return { url: planned.url, summary, blocking: [...addrBlocking, ...rules.map((r) => blockerText(ui, r))], ...domain };
   },
 
   async stats(ctx, id, period) {

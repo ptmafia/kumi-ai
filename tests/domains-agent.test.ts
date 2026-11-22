@@ -107,7 +107,20 @@ async function newPage(name: string): Promise<{ id: string; slug: string }> {
   return { id: r.body.id as string, slug: r.body.slug as string };
 }
 
-/** 落地页搭建会话（绑定这一页）里发一句话；approvalMode 给 solo 时会话按 Solo 运行 */
+/**
+ * Kumi 会话的确认方式不能比「权限与执行」的默认更宽松：Solo 的用例先把默认改成 solo，跑完改回 ask（别的用例按 ask 出卡）
+ */
+async function withSolo<T>(fn: () => Promise<T>): Promise<T> {
+  const set = (approval: string) => app.request("/settings/assistant", "PUT", { permissions: { approval } });
+  assert.equal((await set("solo")).status, 200);
+  try {
+    return await fn();
+  } finally {
+    assert.equal((await set("ask")).status, 200);
+  }
+}
+
+/** 落地页搭建会话（绑定这一页）里发一句话；approvalMode 给 solo 时会话按 Solo 运行（要在 withSolo 里） */
 async function start(page: { id: string }, input: string, o: { approvalMode?: "solo" | "ask" } = {}) {
   const sid = (await app.request("/sessions", "POST", {})).body.id as string;
   await updateRows("sessions", { id: sid }, { build: JSON.stringify({ kind: "landing_page", target: { id: page.id, name: "页" }, active: true, startedAt: Date.now(), skillGiven: true }) });
@@ -215,7 +228,12 @@ test("domain_add card shows records and registration：卡上预填主机名与�
   assert.equal(w5.actions.length, 0);
   const list = JSON.parse(st[0].slice(st[0].indexOf("{")));
   assert.ok(list.domains.some((x: any) => x.host === host && x.status === "dns_pending"));
-  assert.ok(list.profiles.some((x: any) => x.id === prof.id && x.name === "日本站"));
+  assert.ok(list.profiles.some((x: any) => x.id === prof.id && x.name === "日本站" && x.permission === "manage"), JSON.stringify(list.profiles));
+  // 不存在（或看不到）的域名：同一句拒绝
+  const none: string[] = [];
+  script = oneCall("domain_status", { id: "lp.nobody-a.com" }, none);
+  await app.waitRun((await start(page, "lp.nobody-a.com 连上了吗")).runId);
+  assert.match(none[0], /没有你能看到的 lp\.nobody-a\.com/);
   const one: string[] = [];
   script = oneCall("domain_status", { id: host }, one);
   await app.waitRun((await start(page, "lp.shop-a.com 连上了吗")).runId);
@@ -275,12 +293,16 @@ test("publish to domain card lists old address handling：module_publish 带 dom
   await app.request(`/actions/${pending(w3)[0].id}/decision`, "POST", { approved: false, reason: "先不用" });
   await app.waitRun(runN);
 
-  // 路径不合法 / 域名还没连上：不出卡，原因交给模型
+  // 路径不合法 / 域名还没连上 / 目标用错地方：不出卡，原因交给模型
+  const formId = (await app.request("/forms", "POST", { name: "报名表" })).body.id as string;
   const pendingId = (await app.request("/domains", "POST", { host: "lp.notyet-p.com" })).body.id as string;
   for (const [args, re] of [
     [{ id: page.id, action: "publish", domainId, path: "/__kumi/x" }, /保留/],
     [{ id: page.id, action: "publish", domainId: pendingId }, /还没有连上/],
     [{ id: page.id, action: "pause", domainId }, /domainId/],
+    [{ id: page.id, action: "resume", domainId }, /invalid_target/],
+    [{ id: page.id, action: "publish", path: "/x" }, /path 要和 domainId 一起写/],
+    [{ id: formId, action: "publish", domainId }, /invalid_target/],
   ] as const) {
     const res: string[] = [];
     script = oneCall("module_publish", args, res);
@@ -298,14 +320,17 @@ test("agent publish-like cards never auto-confirm (solo)：Solo 会话、module_
   const add = await app.request(`/agents/${kumi}/auto-approve`, "POST", { tool: "module_publish" });
   // 名单可能直接拒收强制确认的工具；收下了也不放行
   assert.ok([200, 400].includes(add.status), add.text);
-  script = oneCall("module_publish", { id: page.id, action: "publish", domainId, path: "/" });
-  const { runId } = await start(page, `发到 ${host}`, { approvalMode: "solo" });
-  const w = await waiting(runId);
-  assert.equal(w.status, "awaiting_approval", w.error);
-  assert.equal(pending(w)[0].preview.component, "module_publish");
-  assert.equal((await repo(LandingPages).findOneBy({ id: page.id }))!.publishedVersion, null, "没人确认就不发布");
-  await app.request(`/actions/${pending(w)[0].id}/decision`, "POST", { approved: false, reason: "先不用" });
-  await app.waitRun(runId);
+  await withSolo(async () => {
+    // Solo 真的生效（同样设置下 domain_add 直接执行，见下面的用例），module_publish 照样停在确认卡
+    script = oneCall("module_publish", { id: page.id, action: "publish", domainId, path: "/" });
+    const { runId } = await start(page, `发到 ${host}`, { approvalMode: "solo" });
+    const w = await waiting(runId);
+    assert.equal(w.status, "awaiting_approval", w.error);
+    assert.equal(pending(w)[0].preview.component, "module_publish");
+    assert.equal((await repo(LandingPages).findOneBy({ id: page.id }))!.publishedVersion, null, "没人确认就不发布");
+    await app.request(`/actions/${pending(w)[0].id}/decision`, "POST", { approved: false, reason: "先不用" });
+    await app.waitRun(runId);
+  });
 });
 
 test("domain_add 确认卡正文：主机名、档案、两条记录（可复制）、登记情况、根域名提示；不写底层服务商名；标题与按钮", async () => {
@@ -329,6 +354,7 @@ test("domain_add 确认卡正文：主机名、档案、两条记录（可复制
   assert.match(html, /data-domain-add-preview/);
   for (const s of ["例.brand.com", "(xn--fsq.brand.com)", "日本站", "_kumi-verify.xn--fsq", "kumi-verify=abc", TARGET, "还要在 Ptengine 档案设置里加上 brand.com", "7 天内没连上"]) assert.ok(html.includes(s), s);
   assert.equal((html.match(/data-record=/g) ?? []).length, 2);
+  for (const name of ["复制 TXT 主机记录", "复制 TXT 记录值", "复制 CNAME 主机记录", "复制 CNAME 记录值"]) assert.ok(html.includes(name), `复制按钮的名称带记录类型：${name}`);
   assert.doesNotMatch(html, /cloudflare|CNAME 拉平/i, "不是根域名不提示拉平；不写底层服务商名");
   const apex = renderToStaticMarkup(createElement(DomainAddPreview, { data: { ...data, isApex: true, profile: null, registration: { state: "none" as const, domain: null } } }));
   assert.match(apex, /CNAME 拉平/);
@@ -337,4 +363,36 @@ test("domain_add 确认卡正文：主机名、档案、两条记录（可复制
   const s = summarizeApproval("domain_add", { host: "x" }, [], { component: "domain_add", data, impact: [], editable: [], schema: {}, fields: {}, warnings: [] } as never);
   assert.equal(s?.title, "添加域名 例.brand.com");
   assert.equal(s?.confirm, "添加");
+});
+
+test("确认后域名换了档案：不按旧卡发布，结果 domain_profile_changed 让模型重新出卡", async () => {
+  const a = await seedProfile("档案甲", ["brand-q.com"]);
+  const b = await seedProfile("档案乙", ["brand-q.com"]);
+  const host = "lp.brand-q.com";
+  const domainId = await activeDomain(host, a.id);
+  const page = await newPage("换档案页");
+  const results: string[] = [];
+  script = oneCall("module_publish", { id: page.id, action: "publish", domainId, path: "/" }, results);
+  const { runId } = await start(page, `发到 ${host}`);
+  const w = await waiting(runId);
+  const act = pending(w)[0];
+  assert.deepEqual(act.preview.data.domain, { id: domainId, profileAssetId: a.id });
+  // 卡还开着时有人把域名换到档案乙
+  const ch = await app.request(`/domains/${domainId}`, "PATCH", { profileAssetId: b.id, confirm: true });
+  assert.equal(ch.status, 200, ch.text);
+  assert.equal((await app.request(`/actions/${act.id}/decision`, "POST", { approved: true })).status, 200);
+  await app.waitRun(runId);
+  assert.match(results[0], /domain_profile_changed/);
+  assert.equal((await repo(LandingPages).findOneBy({ id: page.id }))!.publishedVersion, null, "没有按旧卡发布");
+});
+
+test("domain_add 在 Solo 下直接执行（添加本身不对外生效，不在 forced 里；固定当前取舍）", async () => {
+  const page = await newPage("Solo 加域名页");
+  const results: string[] = [];
+  script = oneCall("domain_add", { host: "lp.solo-add.com" }, results);
+  const done = await withSolo(async () => app.waitRun((await start(page, "接 lp.solo-add.com", { approvalMode: "solo" })).runId));
+  assert.equal(done.status, "completed", done.error);
+  assert.equal(pending(done).length, 0, "不出确认卡");
+  assert.ok(await repo(Domains).findOneBy({ workspaceId: ws, host: "lp.solo-add.com" }));
+  assert.match(results[0], /"ok": true/);
 });

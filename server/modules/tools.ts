@@ -248,11 +248,11 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
   const refused = (message: string, extra: Record<string, unknown> = {}) => ({ ...kit.textResult({ ok: false, ...extra, message }), isError: true }) as AgentToolResult<Record<string, never>>;
   /** 业务错误（权限、模块关闭、修订号过期、校验不过）变成工具结果；其余异常照常抛出 */
   const guarded =
-    <P,>(fn: (p: P, t: ToolContext) => Promise<AgentToolResult<Record<string, never>>>) =>
-    async (_id: string, p: P, _u: unknown, t: ToolContext, _inv: unknown, context: ChordContext) => {
+    <P,>(fn: (p: P, t: ToolContext, callId: string) => Promise<AgentToolResult<Record<string, never>>>) =>
+    async (id: string, p: P, _u: unknown, t: ToolContext, _inv: unknown, context: ChordContext) => {
       await kit.check(t, context);
       try {
-        return await fn(p, t);
+        return await fn(p, t, id);
       } catch (e) {
         if (e instanceof Refusal) return refused(e.message, e.extra);
         if (e instanceof ApiError) return refused(zh(e), { ...(e.code ? { error: e.code } : {}), ...(e.details ?? {}) });
@@ -321,6 +321,25 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
       fail(409, "还不能发布：{items}", { items: pv.blocking.join("；") }, { code: "publish_blocked", details: { blocking: pv.blocking } });
     return { loc, pv, target };
   }
+  /**
+   * 确认卡上写的追踪代码按预览时域名绑的档案：确认之后、执行之前域名换了档案（或换了域名）就不按旧卡发布，让模型重新出卡。
+   * 预览从这次调用的确认记录里取（actions.preview，跨重启也在）；没有确认记录或卡上没有域名时不比对。
+   */
+  async function assertSameDomainProfile(t: ToolContext, callId: string, now: { id: string; profileAssetId: string | null } | undefined): Promise<void> {
+    const { repo } = await import("../db/data-source.ts");
+    const { Actions } = await import("../db/entities.ts");
+    const act = await repo(Actions).findOne({ where: { workspaceId: t.ctx.workspaceId, runId: t.runId, toolCallId: callId }, select: { id: true, preview: true } });
+    let seen: { id?: unknown; profileAssetId?: unknown } | undefined;
+    try {
+      seen = act?.preview ? (JSON.parse(act.preview) as { data?: { domain?: { id?: unknown; profileAssetId?: unknown } } }).data?.domain : undefined;
+    } catch {
+      seen = undefined;
+    }
+    if (!seen) return;
+    if (now && seen.id === now.id && (seen.profileAssetId ?? null) === now.profileAssetId) return;
+    // i18n-ignore：给模型看的拒绝原因
+    throw new Refusal("用户确认之后，这个域名绑定的 Ptengine 档案（或页面要发到的域名）变了，确认卡上写的追踪代码已经不对，这次没有发布。告诉用户这个变化，再调一次 module_publish 出新的确认卡请用户确认。", { error: "domain_profile_changed" });
+  }
   /** 发到客户域名的目标（只有落地页的 publish 认）；没写 domainId / path 时不给（照页面现在的地址） */
   function publishTarget(loc: Located, p: PublishP): ModulePublishTarget | undefined {
     if (p.domainId === undefined && p.path === undefined) return undefined;
@@ -340,7 +359,7 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
       if (e instanceof Refusal) throw new CallRefused(JSON.stringify({ ok: false, ...e.extra, message: e.message }));
       throw e;
     }
-    const data = { assetId: plan.loc.id, module: plan.loc.module, name: plan.loc.name, action: p.action, ...(p.note ? { note: p.note } : {}), ...(plan.pv.url ? { url: plan.pv.url } : {}), summary: plan.pv.summary, blocking: plan.pv.blocking };
+    const data = { assetId: plan.loc.id, module: plan.loc.module, name: plan.loc.name, action: p.action, ...(p.note ? { note: p.note } : {}), ...(plan.pv.url ? { url: plan.pv.url } : {}), summary: plan.pv.summary, blocking: plan.pv.blocking, ...(plan.pv.domain ? { domain: plan.pv.domain } : {}) };
     return { component: "module_publish", data, impact: [], editable: [], schema: publishParams as unknown as Record<string, unknown>, fields: {}, warnings: [] };
   });
 
@@ -456,9 +475,10 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
       (lpTools ? "发到客户自己的域名时带 domainId / path（见 lp-generation 的 references/domains.md）。" : ""),
     parameters: publishParams,
     executionMode: "sequential",
-    execute: guarded<PublishP>(async (p, t) => {
+    execute: guarded<PublishP>(async (p, t, callId) => {
       await requireEditor(t.ctx);
-      const { loc, target } = await publishPlan(t.ctx, p);
+      const { loc, target, pv } = await publishPlan(t.ctx, p);
+      await assertSameDomainProfile(t, callId, pv.domain);
       const r = await loc.adapter.publish(asUser(t.ctx), loc.id, p.action, p.note, target);
       return ok({ id: loc.id, module: loc.module, action: p.action, ...r });
     }),

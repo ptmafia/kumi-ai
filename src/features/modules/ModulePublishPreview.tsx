@@ -12,6 +12,8 @@ export type ModulePublishPreviewData = {
   url?: string;
   summary: string[];
   blocking: string[];
+  /** 发到客户域名时：域名与它预览时绑的档案（服务端执行前比对，界面不显示） */
+  domain?: { id: string; profileAssetId: string | null };
 };
 
 /**

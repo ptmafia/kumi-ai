@@ -44,8 +44,11 @@ export interface ModuleAdapter<Change = unknown> {
   restore(ctx: Context, id: string, snapshot: string, baseRev: number): Promise<{ rev: number; event: Record<string, unknown> }>;
   /** 发布 / 暂停 / 恢复（用户在确认卡上确认后才调） */
   publish(ctx: Context, id: string, action: ModulePublishAction, note?: string, target?: ModulePublishTarget): Promise<{ url?: string; version?: number; status: string }>;
-  /** 确认卡的内容：将发布的地址、版本差异摘要、阻止项（有阻止项时不发布）；target 同 publish */
-  publishPreview(ctx: Context, id: string, action: ModulePublishAction, target?: ModulePublishTarget): Promise<{ url?: string; summary: string[]; blocking: string[] }>;
+  /**
+   * 确认卡的内容：将发布的地址、版本差异摘要、阻止项（有阻止项时不发布）；target 同 publish。
+   * domain：发到客户域名时是哪个域名、它现在绑的 Ptengine 档案（卡上的追踪代码按它写；确认后执行前比对，变了就不按旧卡发布）
+   */
+  publishPreview(ctx: Context, id: string, action: ModulePublishAction, target?: ModulePublishTarget): Promise<{ url?: string; summary: string[]; blocking: string[]; domain?: { id: string; profileAssetId: string | null } }>;
   /** 程序算好的数（Agent 只转述）；period 是 YYYY-MM-DD 闭区间 */
   stats(ctx: Context, id: string, period?: { from: string; to: string }): Promise<unknown>;
 }

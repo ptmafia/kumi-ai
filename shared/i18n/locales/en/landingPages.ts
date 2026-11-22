@@ -109,7 +109,7 @@ const dict: Record<string, string> = {
   "查看域名 {host}": "View domain {host}",
   "主机记录": "Host",
   "记录值": "Value",
-  "复制{label}": "Copy {label}",
+  "复制 {type} {label}": "Copy {type} {label}",
   "Ptengine 档案": "Ptengine profile",
   "（看不到名字的档案）": "(a profile you can't see)",
   "不绑定：发布到这个域名的页面不装追踪代码": "None: pages published to this domain won't get tracking code",

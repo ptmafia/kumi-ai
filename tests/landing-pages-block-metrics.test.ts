@@ -676,10 +676,15 @@ test("freeze hook gating：开关关着时不冻结（也不覆盖）；冻结�
     assert.equal(r2.status, "retry");
     assert.equal(r2.retry!.fails, 2);
     // 第 MEASURE_FAILS_MAX 次仍失败：放行写入（上一版的区块级对比缺失，页面级照常）
+    // 第 MEASURE_FAILS_MAX 次（attempt = fails 由同一计数驱动）：冻结函数记 transient_exhausted 后正常返回 → 放行写入（上一版区块级对比缺失，页面级照常）
     const r3 = await B.runBlockConfig(ws, p.id, JSON.stringify({ by: owner, fails: B.MEASURE_FAILS_MAX - 1 }));
     assert.equal(r3.status, "written");
     const st = (await repo(LandingPageBlockConfigs).findOneBy({ pageId: p.id }))!;
     assert.equal(st.writtenVersion, 2);
+    const v1 = (await repo(LandingPageVersions).findOneBy({ pageId: p.id, version: 1 }))!;
+    assert.ok(v1.blockMetricsSha, "到上限也记一份（原因）");
+    const { getBlobText } = await import("../server/blobs/store.ts");
+    assert.equal(JSON.parse(await getBlobText(ws, v1.blockMetricsSha!)).unavailable, "transient_exhausted");
   } finally {
     backend.dataQueryError = null;
     setSwitch(false);

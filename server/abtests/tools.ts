@@ -6,7 +6,7 @@
  *   abtest_publish  发布（对真实访客生效）：forced 确认卡（tc.forced：Solo、免确认名单都不放行），卡上数据与界面的发布对话框同一份（server/abtests/publish.ts publishPlan）；
  *                   有阻止项时不出卡、原因交给模型；确认后执行前核对卡上的指纹（期间版本 B / 设置 / 档案 / 目标变了 → 不发布，让模型重新出卡）；
  *                   发布失败停在某一步时再调一次 = 从那一步接着做（同样要确认）
- *   abtest_discard  放弃一次失败的发布（要确认）：删掉 Ptengine 里的草稿、页面恢复只有原版、测试回到草稿
+ *   abtest_discard  放弃一次失败的发布（forced 确认卡，Solo 也要人确认）：删掉 Ptengine 里的草稿、页面恢复只有原版、测试回到草稿
  * 什么时候有：落地页搭建里（compileModuleTools 的 lpTools），跟着技能 landing-page-analysis 按需激活（family "skill"）：首轮不进，落地页搭建的首轮工具数与系统提示词不变；
  * 用户用芯片 / 斜杠选了这个技能时首轮就有。用法写在技能的 references/abtests.md，工具说明只一句话。
  * 一律以运行用户本人的权限操作（去掉运行内部的 trusted）：编辑者以上、对页面 edit；发布还要对档案 edit、登录使用。
@@ -106,6 +106,9 @@ export async function compileAbTestTools(tc: ToolContext, kit: Kit): Promise<Kum
   // 发布对真实访客生效：一律人确认（Solo、免确认名单都不放行）
   // i18n-ignore：给模型看的说明（确认卡上的原因）
   (tc.forced ??= new Map()).set("abtest_publish", async () => "发布 A/B 测试会把真实访客分到两个版本，要用户先确认");
+  // 放弃发布要删 Ptengine 里的记录：同样一律人确认
+  // i18n-ignore：给模型看的说明（确认卡上的原因）
+  tc.forced.set("abtest_discard", async () => "放弃发布会删掉 Ptengine 里的 A/B 测试草稿，要用户先确认");
 
   /** 确认卡（与界面的发布对话框同一份）；有阻止项不出卡、原因交给模型 */
   (tc.previews ??= new Map()).set("abtest_publish", async (raw: unknown): Promise<PreviewView> => {
@@ -276,7 +279,9 @@ export async function compileAbTestTools(tc: ToolContext, kit: Kit): Promise<Kum
       const next =
         test.status === "running"
           ? "已发布：真实访客现在按设定比例分到两个版本，通常几分钟内生效。告诉用户结果；判胜要等样本够（判胜条件里的天数与达成次数）。"
-          : test.publish?.failed
+          : test.publish?.failed?.liveInPtengine
+            ? "发布那一步没收到 Ptengine 的回答，但 Ptengine 里这个测试其实已经在投放了。告诉用户这一点；用户确认后再调 abtest_publish（会跳过发布、直接进入测试中），不能 abtest_discard。"
+            : test.publish?.failed
             ? `发布停在「${test.publish.stage}」这一步：${test.publish.failed.message}。页面照常显示原版。告诉用户原因；用户要重试就再调 abtest_publish（从这一步接着做），要放弃就 abtest_discard。`
             : "还在后台发布（页面照常显示原版）。告诉用户正在发布、通常一分钟内完成，可以在测试设置里看进度；过一会儿用 abtest_status 看结果。";
       return ok({ test, next });

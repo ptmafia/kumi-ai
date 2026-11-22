@@ -215,8 +215,9 @@ export async function pause(ctx: Context, t: EngageTarget): Promise<{ status: En
 }
 
 /**
- * 删掉 Kumi 建的记录（放弃发布：删 Ptengine 里还没对访客生效的草稿；Task 22）。deleteEngageV4 是软删除、按 header sid + id 找，运行中的会同步下线；
- * 回读列表确认已经不在这个档案名下。在 Ptengine 里被改过也照样删（这条记录是 Kumi 为这个测试建的，放弃发布就是不要它了）；已经不在了当作删过了。
+ * 删掉 Kumi 建的记录（放弃发布：只删 Ptengine 里还是草稿、没对访客生效的；Task 22）。deleteEngageV4 是软删除、按 header sid + id 找；
+ * 不是草稿 409 abtest_engage_not_draft（已在投放的走停止）。回读列表确认已经不在这个档案名下。在 Ptengine 里被改过也照样删（这条记录是 Kumi 为这个测试建的，放弃发布就是不要它了）；
+ * 已经不在了当作删过了。
  */
 export async function remove(ctx: Context, t: EngageTarget): Promise<void> {
   return writeOp(ctx, t, "remove", async () => {
@@ -226,6 +227,9 @@ export async function remove(ctx: Context, t: EngageTarget): Promise<void> {
     if (!ENGAGE_ID_RE.test(id!)) throw engageMismatch("engage_id");
     const g = impl(row.engageVersion);
     if (!(await g.owns(ctx, p, id!))) return;
+    // 只删还没对访客生效的草稿：已经在投放 / 停过的不删（停下走 pause；放弃发布只在草稿上）
+    const d = await g.detail(ctx, p, id!);
+    if (d.status !== "DRAFT") fail(409, "Ptengine 里这个 A/B 测试已经不是草稿了，不能删：已经在投放的要先停止", undefined, { code: "abtest_engage_not_draft", details: { status: d.status } });
     await audited(ctx, row, "remove", async () => {
       await gql<unknown>(ctx, p, DELETE_MUTATION, { id }, "deleteEngageV4");
       if (await g.owns(ctx, p, id!)) throw engageMismatch("deleted");

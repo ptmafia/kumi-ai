@@ -241,7 +241,15 @@ export async function updateAbTest(ctx: Context, id: string, patch: { name?: str
  * 状态转移（Task 20–24 的发布、推全、结束都经这里）：只按转移表放行，条件写 WHERE status = from；结束时让出这一页（activePageId 清空）。
  * patch 里可以带阶段、错误、engageId、idemKey、时间。被别人抢先（状态已经不是 from）返回 false，什么都不写。
  */
-export async function transitionAbTest(workspaceId: string, id: string, from: AbTestStatus, to: AbTestStatus, patch: Partial<Pick<AbTestRow, "stage" | "error" | "engageId" | "idemKey" | "publishedAt" | "endedAt">> = {}): Promise<boolean> {
+export async function transitionAbTest(
+  workspaceId: string,
+  id: string,
+  from: AbTestStatus,
+  to: AbTestStatus,
+  patch: Partial<Pick<AbTestRow, "stage" | "error" | "engageId" | "idemKey" | "publishedAt" | "endedAt">> = {},
+  /** 开始发布时：确认卡上看到的版本 B 修订号、设置原文与测试名——确认之后任何一样被改过（版本 B 写入会加修订号、设置写入会换原文）都不转，调用方退回新卡 */
+  expect?: { variantRev: number; settings: string; name: string },
+): Promise<boolean> {
   if (!canTransition(from, to)) throw new Error(`A/B 测试不能从 ${from} 转到 ${to}`);
   const ended = !AB_TEST_ACTIVE.includes(to);
   // 开始对外写（草稿 → 发布中）：对照组（baseVersion）必须还是线上那一版。与「发布原版新版本」（server/landing-pages/publish.ts markPublished）串行——
@@ -261,6 +269,10 @@ export async function transitionAbTest(workspaceId: string, id: string, from: Ab
           : "1 = 1",
       )
       .andWhere(going ? `EXISTS (SELECT 1 FROM "landing_pages" lp WHERE lp.id = "ab_tests"."pageId" AND lp."publishedVersion" = "ab_tests"."baseVersion")` : "1 = 1")
+      .andWhere(
+        expect ? `"variantDraftRev" = :xrev AND "settings" = :xsettings AND EXISTS (SELECT 1 FROM "assets" na WHERE na.id = "ab_tests".id AND na.name = :xname)` : "1 = 1",
+        expect ? { xrev: expect.variantRev, xsettings: expect.settings, xname: expect.name } : {},
+      )
       .execute();
   const lockPage = async () => {
     const { getDataSource } = await import("../db/data-source.ts");

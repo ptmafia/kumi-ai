@@ -317,12 +317,14 @@ async function assertNoLiveTest(ctx: Context, pageId: string): Promise<void> {
 }
 
 /**
- * 记线上版本时被进入发布的 A/B 测试拦下（abtest_page_live，见 markPublished）：这次已经部署 / 下线了的边缘内容要撤回——按库里的线上版本重新部署一次
- * （测试进入发布，自动按并集编译），然后照样把错误抛给调用方。别的错误原样抛。
+ * 记线上版本时被进入发布的 A/B 测试拦下（abtest_page_live，见 markPublished）：这次已经部署 / 下线了的边缘内容要撤回——排一次可恢复的按页面重新部署
+ * （lp_code_redeploy，键 = 页面 id；测试进入发布，自动按并集编译），不在请求里尽力而为；然后照样把错误抛给调用方。别的错误原样抛。
  */
-async function restoreFrozen(ctx: Context, pageId: string, e: unknown): Promise<never> {
-  if (e instanceof ApiError && e.code === "abtest_page_live")
-    await redeployLive({ ...ctx, system: true }, pageId).catch((err) => log.warn("[landing-pages] 页面正在 A/B 测试，撤回刚才的部署失败", { pageId, err: err instanceof Error ? err.message : String(err) }));
+async function restoreFrozen(ctx: Context, pageId: string, e: unknown, ui: Locale): Promise<never> {
+  if (e instanceof ApiError && e.code === "abtest_page_live") {
+    const { queuePageRedeploy } = await import("./code.ts");
+    await queuePageRedeploy({ ...ctx, system: true }, pageId, ui).catch((err) => log.error("[landing-pages] 页面正在 A/B 测试，排撤回部署的任务失败", { pageId, err: err instanceof Error ? err.message : String(err) }));
+  }
   throw e;
 }
 
@@ -462,7 +464,7 @@ export async function publishPage(ctx: Context, id: string, o: { version?: numbe
     // 涉及客户域名：版本发布时间与页面记录同一事务写（路径表的 lastmod 要读到它；写库失败一起回滚）
     else routes = await writeRow(ctx, row, { publishedVersion: v.version, publishedUrl: d.url, host: d.host, domainId: place?.domainId ?? null, path: place?.path ?? null }, { cas: true, release, place, publishVersion: v.version });
   } catch (e) {
-    await restoreFrozen(ctx, row.id, e);
+    await restoreFrozen(ctx, row.id, e, ui);
   }
   if (prev.host === "edge" && d.host !== "edge") await takeDown(prev).catch((e) => log.warn("[landing-pages] 旧的边缘站点没能下线", { err: e instanceof Error ? e.message : String(e) }));
   await syncPageEdge(row);
@@ -494,7 +496,7 @@ export async function unpublishPage(ctx: Context, id: string, ui: Locale): Promi
     if (row.domainId) await writeRow(ctx, row, { publishedVersion: null, publishedUrl: null }, { cas: true });
     else await markPublished(ctx, row, { publishedVersion: null, publishedUrl: null });
   } catch (e) {
-    await restoreFrozen(ctx, row.id, e);
+    await restoreFrozen(ctx, row.id, e, ui);
   }
   await syncPageEdge(row);
   const { forgetHosted } = await import("./hosting.ts");
@@ -572,7 +574,7 @@ async function changeDomainAddress(ctx: Context, id: string, input: AddressTarge
   }
   const v = await versionRow(ctx, row, row.publishedVersion);
   const d = await deploy(ctx, row, v, row.slug, ui, place);
-  const routes = await writeRow(ctx, row, { ...where, publishedUrl: d.url, host: d.host }, { cas: true, release, place }).catch((e) => restoreFrozen(ctx, row.id, e));
+  const routes = await writeRow(ctx, row, { ...where, publishedUrl: d.url, host: d.host }, { cas: true, release, place }).catch((e) => restoreFrozen(ctx, row.id, e, ui));
   // 从客户域名 / 应用发布地址回到 Kumi 托管：边缘脚本写墓碑
   if (row.host === "edge" && d.host !== "edge") await takeDown({ host: "edge", id: row.id }).catch((e) => log.warn("[landing-pages] 旧的边缘站点没能下线", { err: e instanceof Error ? e.message : String(e) }));
   await syncPageEdge(row);

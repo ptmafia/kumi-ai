@@ -129,14 +129,23 @@ export function progressOf(row: Pick<AbTestRow, "status" | "stage" | "error">, u
     action: discarding ? "discard" : "publish",
     stage,
     done: order.slice(0, order.indexOf(stage)),
-    failed: err ? { stage, code: err.code, message: err.message } : null,
+    failed: err ? { stage, code: err.code, message: err.message, liveInPtengine: engageLiveOf(row.error) } : null,
     running: !err,
   };
 }
 
+/** 停在「发布」这一步时 Ptengine 里是不是其实已经在投放（失败时读过一次详情，记在错误的 details 上） */
+function engageLiveOf(raw: string | null): boolean {
+  try {
+    return (JSON.parse(raw ?? "null") as { details?: { engageLive?: unknown } } | null)?.details?.engageLive === true;
+  } catch {
+    return false;
+  }
+}
+
 // ── 确认卡 ─────────────────────────────────────────
 
-type PlanInternals = { row: AbTestRow; plan: AbPublishPlan; changes: unknown[]; binding: AbGoalBinding | null };
+type PlanInternals = { row: AbTestRow; plan: AbPublishPlan; changes: unknown[]; binding: AbGoalBinding | null; name: string };
 
 /**
  * 发布确认卡（与发布前检查同一套）：草稿 → 这次发布；发布失败停在某一步 → 接着做（resumeFrom）。别的状态拒绝（409 abtest_not_draft / abtest_publishing）。
@@ -249,7 +258,7 @@ async function planOf(ctx: Context, id: string, ui: Locale): Promise<PlanInterna
     resumeFrom,
     fingerprint,
   };
-  return { row, plan, changes, binding };
+  return { row, plan, changes, binding, name: asset.name };
 }
 
 // ── 开始 / 重试 / 放弃 ──────────────────────────────
@@ -265,18 +274,20 @@ async function queue(workspaceId: string, id: string, p: Omit<Payload, "v" | "se
  * 草稿 → 发布中（锁页面行 + 核对线上版本，见文件头）并排后台任务；发布失败停在某一步时 = 从那一步接着做。
  */
 export async function startPublish(ctx: Context, id: string, fingerprint: string, ui: Locale): Promise<void> {
-  const { row, plan } = await planOf(ctx, id, ui);
+  const { row, plan, name } = await planOf(ctx, id, ui);
   if (ctx.apiKeyId) fail(403, T.apiKey, undefined, { code: "abtest_login_required" });
   if (plan.blocking.length) fail(409, T.blocked, { items: plan.blocking.map((b) => b.text).join("；") }, { code: "abtest_publish_blocked", details: { blocking: plan.blocking } });
   if (fingerprint !== plan.fingerprint) fail(409, T.planChanged, undefined, { code: "abtest_plan_changed", details: { plan } });
   const S = await import("./service.ts");
   if (row.status === "draft") {
     const idemKey = `${row.id}.${row.variantDraftRev}.${randomBytes(4).toString("hex")}`;
-    const ok = await S.transitionAbTest(ctx.workspaceId, row.id, "draft", "publishing", { stage: "deploy", error: null, idemKey });
+    // 状态转换绑定确认卡：版本 B 修订号、设置、测试名都还是卡上那一份才转（与写版本 B / 改设置互斥）；幂等键用确认时的修订号
+    const ok = await S.transitionAbTest(ctx.workspaceId, row.id, "draft", "publishing", { stage: "deploy", error: null, idemKey }, { variantRev: row.variantDraftRev, settings: row.settings, name });
     if (!ok) {
       const cur = await repo(AbTests).findOneBy({ id: row.id, workspaceId: ctx.workspaceId });
       const page = await repo(LandingPages).findOne({ where: { id: row.pageId, workspaceId: ctx.workspaceId }, select: { id: true, publishedVersion: true } });
       if (cur?.status === "draft" && page && page.publishedVersion !== cur.baseVersion) fail(409, T.baseOutdated, undefined, { code: "abtest_base_outdated", details: { baseVersion: cur.baseVersion, publishedVersion: page.publishedVersion } });
+      if (cur?.status === "draft") fail(409, T.planChanged, undefined, { code: "abtest_plan_changed", details: { plan: await publishPlan(ctx, row.id, ui) } });
       if (cur?.status === "publishing") fail(409, T.busy, undefined, { code: "abtest_publishing" });
       fail(409, T.notDraft, undefined, { code: "abtest_not_draft", details: { status: cur?.status ?? null } });
     }
@@ -308,7 +319,7 @@ export async function discardPublish(ctx: Context, id: string, ui: Locale): Prom
   const { loadAbTest, noteAbTestStage } = await import("./service.ts");
   const { row } = await loadAbTest(ctx, id, "edit");
   const p = progressOf(row, ui);
-  const ok = !!p?.failed && (p.action === "publish" || p.stage === "discard_delete" || p.stage === "discard_redeploy");
+  const ok = !!p?.failed && !p.failed.liveInPtengine && (p.action === "publish" || p.stage === "discard_delete" || p.stage === "discard_redeploy");
   if (!ok) fail(409, T.cannotDiscard, undefined, { code: "abtest_cannot_discard", details: { status: row.status, stage: row.stage } });
   const stage: AbDiscardStage = p!.action === "discard" ? (p!.stage as AbDiscardStage) : "discard_delete";
   if (!(await noteAbTestStage(ctx.workspaceId, row.id, row.status as AbTestStatus, stage, null))) fail(409, T.busy, undefined, { code: "abtest_publishing" });
@@ -437,7 +448,17 @@ async function runPublish(sys: Context, key: string, p: Payload, signal: AbortSi
   let stage: AbPublishStage = isPublishStage(row.stage) ? row.stage : "deploy";
   const failAt = async (e: unknown) => {
     log.warn("[abtests] 发布停在一步", { workspaceId: sys.workspaceId, id: row!.id, stage, err: e instanceof ApiError ? (e.code ?? e.message) : e instanceof Error ? e.message : String(e) });
-    await S.noteAbTestStage(sys.workspaceId, row!.id, "publishing", stage, storedError(stage, e));
+    const err = storedError(stage, e);
+    // 停在「发布」这一步：Ptengine 可能其实已经发布了（回包丢了 / 超时）——读一次详情记下，已在投放就只给「重试」（跳过发布进入测试中），不给放弃
+    if (stage === "publish" && actor && row!.engageId) {
+      const { engage } = await import("../integrations/ptengine/engage/index.ts");
+      const live = await engage
+        .detail(actor, row!)
+        .then((d) => d.status === "RUNNING" || d.status === "SCHEDULED")
+        .catch(() => false);
+      if (live) err.details = { ...(err.details ?? {}), engageLive: true };
+    }
+    await S.noteAbTestStage(sys.workspaceId, row!.id, "publishing", stage, err);
     return { nextRunAt: null };
   };
   if (!actor) return failAt(new ApiError(409, T.actorGone, { code: "abtest_publish_actor" }));
@@ -464,7 +485,7 @@ async function runPublish(sys: Context, key: string, p: Payload, signal: AbortSi
   return { nextRunAt: null };
 }
 
-async function runDiscard(sys: Context, key: string, p: Payload, signal: AbortSignal): Promise<{ nextRunAt: number | null }> {
+async function runDiscard(sys: Context, key: string, p: Payload, signal: AbortSignal): Promise<{ nextRunAt: number | null; payload?: unknown }> {
   const S = await import("./service.ts");
   let row = await repo(AbTests).findOneBy({ id: key, workspaceId: sys.workspaceId });
   if (!row || row.error) return { nextRunAt: null };
@@ -478,12 +499,23 @@ async function runDiscard(sys: Context, key: string, p: Payload, signal: AbortSi
   if (stage === "discard_delete" && row.status === "publishing") {
     if (!actor) return failAt("discard_delete", new ApiError(409, T.actorGone, { code: "abtest_publish_actor" }));
     try {
-      if (row.engageId) {
-        const { engage } = await import("../integrations/ptengine/engage/index.ts");
-        await engage.remove(actor, row);
+      const { engage } = await import("../integrations/ptengine/engage/index.ts");
+      // 建草稿那一步超时 / 中断时 Ptengine 可能已经建好了、行上还没记 id：先按幂等键找回再删，不留孤儿草稿
+      if (!row.engageId && row.idemKey) {
+        const st = await engage.status(actor, row, row.idemKey);
+        if (st.state === "pending") {
+          if (p.waits + 1 >= BUSY_MAX_WAITS) return failAt("discard_delete", new ApiError(502, T.stillBuilding, { code: "abtest_engage_busy" }));
+          return { nextRunAt: now() + BUSY_RETRY_MS, payload: { ...p, waits: p.waits + 1 } } as { nextRunAt: number };
+        }
+        if (st.state === "done") row = await setEngageId(row, st.engageId);
       }
+      if (row.engageId) await engage.remove(actor, row);
     } catch (e) {
       if (signal.aborted) throw e;
+      if (e instanceof Wait || isBusy(e)) {
+        if (p.waits + 1 >= BUSY_MAX_WAITS) return failAt("discard_delete", new ApiError(502, T.stillBuilding, { code: "abtest_engage_busy" }));
+        return { nextRunAt: now() + BUSY_RETRY_MS, payload: { ...p, waits: p.waits + 1 } } as { nextRunAt: number };
+      }
       return failAt("discard_delete", e);
     }
     // 测试回到草稿（Ptengine 里已经没有它了）：清掉记录 id 与这次发布的幂等键，下次发布是新的一次

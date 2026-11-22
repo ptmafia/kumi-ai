@@ -372,7 +372,7 @@ Kumi 自己的工具在确认卡上用专门的预览组件（`PreviewView.compo
 
 #### 发布 A/B 测试的确认卡（abtest_publish）
 
-`abtest_publish`（`server/abtests/tools.ts`，落地页搭建里跟着技能 landing-page-analysis 按需激活，与 `abtest_status` / `abtest_create` / `abtest_update` / `abtest_discard` 一组；用法在技能的 `references/abtests.md`）一律出确认卡，登记在 `tc.forced`：Solo 与免确认名单都不放行（真实访客会被分到两个版本）。建测试、改版本 B、改草稿设置不影响访客，直接执行；`abtest_discard`（放弃一次失败的发布）要确认、不在 forced 里。
+`abtest_publish`（`server/abtests/tools.ts`，落地页搭建里跟着技能 landing-page-analysis 按需激活，与 `abtest_status` / `abtest_create` / `abtest_update` / `abtest_discard` 一组；用法在技能的 `references/abtests.md`）一律出确认卡，登记在 `tc.forced`：Solo 与免确认名单都不放行（真实访客会被分到两个版本）。建测试、改版本 B、改草稿设置不影响访客，直接执行；`abtest_discard`（放弃一次失败的发布，要删 Ptengine 里的草稿）同样登记在 `tc.forced`；服务端只删还是草稿的记录（不是草稿 409 `abtest_engage_not_draft`），停在「发布」这一步而 Ptengine 里其实已在投放时不能放弃、只给「重试」。
 
 - **数据**：`data` 是 `shared/abtests/publish.ts` 的 `AbPublishPlan`，由 `server/abtests/publish.ts publishPlan` 按用户界面语言生成——**与编辑器测试设置里「发布测试…」的发布对话框是同一份**（同一个正文组件 `src/features/abtests/PublishCard.tsx`）。有阻止项（`blocking`）时不出卡、原因交给模型（结果里带可改选的转化目标 `goals`）。
 - **内容**（从上到下）：页面会按两个版本的并集重新发布一次（样式、图片、组件脚本；访客照常看到原版，版本 B 由 Ptengine 在浏览器里换上）；A/B 测试在 Ptengine 档案『…』发布，真实访客按设定比例分到两个版本（比例条）；改了哪几块（人话，「首屏」旧 → 新，`shared/abtests/diff.ts summaryLines`）；转化目标与它绑的 Ptengine 目标（页面目标按 `ptengine.track` 事件对上的写「对应 Ptengine 目标『…』」，CP-8）；「发布后通常几分钟内生效」（CP-11）；提醒（原版有没发布的改动、没写假设、防闪烁关着、胜率门槛低、没确认到套餐）；接着上次失败的发布时写「从『…』这一步接着做」。

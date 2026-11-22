@@ -502,6 +502,15 @@ export async function applyToDomain(ctx: Context, domainId: string, ui: Locale):
   await applyToSubtree(ctx, domainId, ui, "domain");
 }
 
+/**
+ * 一页按库里的线上版本重新部署（排 lp_code_redeploy，键 = 页面 id：任务在库里，崩溃 / 换节点照样做完）。
+ * 用在「原版的新版本刚部署出去、记线上版本时被进入发布的 A/B 测试拦下」（publish.ts restoreFrozen）：边缘上要撤回成库里那一版（并集）。
+ */
+export async function queuePageRedeploy(ctx: Context, pageId: string, ui: Locale): Promise<void> {
+  await applyToSubtree(ctx, pageId, ui, "subtree");
+  (await import("../engine/scheduler.ts")).kickScheduler();
+}
+
 /** 子树（文件夹或挪动的资产）：托管页清缓存；有边缘页时排一次后台重新部署（从头开始） */
 async function applyToSubtree(ctx: Context, rootId: string, ui: Locale, scope: RedeployScope): Promise<void> {
   const pages = await publishedIn(ctx.workspaceId, rootId, scope);

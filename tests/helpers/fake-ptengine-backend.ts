@@ -33,6 +33,7 @@
  *                   update_experience_rates、update_experience_creatives（整表重建、按 versionId 沿用 id）、preview_inline_version、experience/:id（请求头 sid 不是记录的 → 404 PTX_PROFILE_ACCESS_DENIED，origin/develop 语义）；
  *                   请求头 sid 要在账号能看到的档案里（ProfileMemberGuard）；data-query experience_abtest_report（raw：versionId、versionName、versionRate、viewUU、每个目标四列，
  *                   column_meta 带 goalId）；engageFail 可脚本化下一次（或几次）某个字段 / 路径回错；engageDelay 让某个字段 / 路径先卡一会儿；
+ *                   engageFailAfter 让某个 GraphQL 字段照常做完但回 502（回包丢了）；getGoalsConfig 也认 engageDelay；
  *                   engageMangle 在写完之后改记录（模拟 Ptengine 吞掉改动、目标没写上）；
  *   POST /renewAuthToken：有效令牌 → 新令牌（计数、可加延迟）；无效 → 401 PTX_UNAUTHORIZED；
  *   POST /api/v1/data-query：traffic_insight（与假 MCP 同一份数据，tests/helpers/fake-ptengine-mcp.ts trafficInsight）；
@@ -116,7 +117,7 @@ export type FakeBackend = {
   /** 数据（traffic_insight） */
   data: Pick<FakePtengine, "rows" | "today">;
   /** 档案的转化目标（List-Catalog kind=goals）：event 写了 = 由这个事件触发的目标（trigger.type event），source 不写 = ptx */
-  goals: { goal_id: string; name: string; event?: string; source?: "ptx" | "pti"; where?: unknown[] }[];
+  goals: { goal_id: string; name: string; event?: string; source?: "ptx" | "pti"; where?: unknown[]; /** goal.content.type 的原样写法（4.0 老数据有大写的 EVENT）；不写 = event */ contentType?: string }[];
   /** setHeatMapWithToken 存下的热图配置（键 = 令牌） */
   heatmapLinks: Map<string, any>;
   /** setHeatMapWithToken 回的「原始地址」（键 = handleUrl(currentUrl)；真实服务按访问记录查出最常见的原始写法） */
@@ -137,6 +138,8 @@ export type FakeBackend = {
   engageFail: { op: string; status: number; code: string; times: number } | null;
   /** 下一次（或几次）某个体验记录接口先卡这么久再回答（模拟 Ptengine 慢 / 节点在这一步被杀） */
   engageDelay: { op: string; ms: number; times: number } | null;
+  /** 这个 GraphQL 字段照常处理完、但回包换成 502（模拟「Ptengine 其实做了，Kumi 没收到回答」）；用一次就清掉 */
+  engageFailAfter: string | null;
   /** 体验记录写完之后改它一下（模拟 Ptengine 把改动吞了、目标没写上……）；op = GraphQL 字段名或 REST 路径最后一段 */
   engageMangle: ((op: string, e: FakeEngage) => void) | null;
   /** A/B 报告数据（按版本 id）：曝光 UU 与目标达成 UU */
@@ -193,6 +196,7 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
     engagePlanLimit: new Set(),
     engageFail: null,
     engageDelay: null,
+    engageFailAfter: null,
     engageMangle: null,
     abData: new Map(),
     goals: [
@@ -464,8 +468,9 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
       }
       // 档案的转化目标（goal.resolver.ts getGoalsConfig：只过登录；goal 表 = ptx 目标，content 是 JSON 字符串）
       if (/\bgetGoalsConfig\s*\(/.test(q)) {
+        await engageDelayed("getGoalsConfig");
         const sid = String(body?.variables?.profileId ?? "");
-        const content = (g: (typeof state.goals)[number]) => JSON.stringify(g.event ? { type: "event", condition: "==", value: [g.event], ...(g.where ? { where: g.where } : {}) } : { type: "url", condition: "[()]", value: ["/thanks"] });
+        const content = (g: (typeof state.goals)[number]) => JSON.stringify(g.event ? { type: g.contentType ?? "event", condition: "==", value: [g.event], ...(g.where ? { where: g.where } : {}) } : { type: "url", condition: "[()]", value: ["/thanks"] });
         return json(res, 200, { data: { getGoalsConfig: state.goals.filter((g) => (g.source ?? "ptx") === "ptx").map((g) => ({ id: g.goal_id, sid, name: g.name, content: content(g), status: 1 })) } });
       }
       // 体验记录（GraphQL）
@@ -474,7 +479,13 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
         const field = em[1]!;
         const v = body?.variables ?? {};
         const sid = String(req.headers.sid ?? "");
-        const ok = (data: unknown) => json(res, 200, { data: { [field]: data } });
+        const ok = (data: unknown) => {
+          if (state.engageFailAfter === field) {
+            state.engageFailAfter = null;
+            return err(res, 502, "PTX_SERVICE_ERROR", "upstream timeout");
+          }
+          return json(res, 200, { data: { [field]: data } });
+        };
         await engageDelayed(field);
         if (engageFailed(res, field)) return;
         // RolesGuard：要 uid + sid 头、账号在这个档案里有角色

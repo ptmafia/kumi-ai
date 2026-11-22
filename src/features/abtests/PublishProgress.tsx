@@ -90,7 +90,7 @@ export function PublishProgress({ test, canEdit, onChange }: { test: AbTestView;
           return (
             <li key={s} className="flex min-w-0 items-start gap-2" data-stage={s} data-state={state}>
               <span aria-hidden className={stepDot(state)}>
-                {state === "done" ? <Check className="size-2.5" /> : state === "failed" ? <X className="size-2.5" /> : state === "current" ? <span className="size-1.5 rounded-full bg-accent-ink" /> : null}
+                {state === "done" ? <Check className="size-2.5" /> : state === "failed" ? <X className="size-2.5" /> : state === "current" ? <span className="size-1.5 rounded-full bg-ink" /> : null}
               </span>
               <span className={state === "todo" ? "min-w-0 text-caption break-words text-ink-3" : "min-w-0 text-caption break-words text-ink"}>
                 {t(AB_STAGE_LABEL[s])}
@@ -108,22 +108,28 @@ export function PublishProgress({ test, canEdit, onChange }: { test: AbTestView;
           {failed.message}
         </p>
       )}
-      <p className="m-0 text-caption text-ink-2">
-        {p.action === "discard" ? t("页面照常显示原版。") : t("页面照常显示原版，访客还没有被分到版本 B。")}
-        {failed && p.action === "publish" && (
-          <>
-            {" "}
-            {t("重试会从这一步接着做，不会在 Ptengine 里重复建测试。")}
-          </>
-        )}
-      </p>
+      {failed?.liveInPtengine ? (
+        <p className="m-0 text-caption text-ink-2" data-abtest-progress-live>
+          {t("Ptengine 里这个测试其实已经在投放了，只是 Kumi 没收到回答：点「重试」确认后进入测试中，不会再发布一次。")}
+        </p>
+      ) : (
+        <p className="m-0 text-caption text-ink-2">
+          {p.action === "discard" ? t("页面照常显示原版。") : t("页面照常显示原版，访客还没有被分到版本 B。")}
+          {failed && p.action === "publish" && (
+            <>
+              {" "}
+              {t("重试会从这一步接着做，不会在 Ptengine 里重复建测试。")}
+            </>
+          )}
+        </p>
+      )}
       {failed && canEdit && (
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" onClick={() => void act("retry")} disabled={!!busy} data-abtest-retry>
             {busy === "retry" ? <Spinner className="size-3.5" /> : <RotateCcw />}
             {t("重试")}
           </Button>
-          {p.action === "publish" && (
+          {p.action === "publish" && !failed.liveInPtengine && (
             <Button size="sm" variant="secondary" onClick={() => void act("discard")} disabled={!!busy} title={t("删掉 Ptengine 里的草稿，页面恢复只有原版，测试回到草稿（版本 B 与设置都留着）")} data-abtest-discard>
               {busy === "discard" ? <Spinner className="size-3.5" /> : <Undo2 />}
               {t("放弃发布")}
@@ -131,7 +137,7 @@ export function PublishProgress({ test, canEdit, onChange }: { test: AbTestView;
           )}
         </div>
       )}
-      {failed && !canEdit && <p className="m-0 text-caption text-ink-3">{t("请有这个页面编辑权限的人重试或放弃发布。")}</p>}
+      {failed && !canEdit && <p className="m-0 text-caption text-ink-3">{failed.liveInPtengine ? t("请有这个页面编辑权限的人点「重试」。") : t("请有这个页面编辑权限的人重试或放弃发布。")}</p>}
     </section>
   );
 }

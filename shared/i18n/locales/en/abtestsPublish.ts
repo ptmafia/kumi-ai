@@ -107,5 +107,8 @@ const dict: Record<string, string> = {
   "删掉 Ptengine 里还没对访客生效的草稿": "Delete the draft in Ptengine that hasn't reached visitors",
   "页面恢复成只有原版": "Restore the page to the original only",
   "测试回到草稿，版本 B 与设置都留着": "Return the test to draft, keeping version B and settings",
+  "Ptengine 里这个测试其实已经在投放了，只是 Kumi 没收到回答：点「重试」确认后进入测试中，不会再发布一次。": "Ptengine is actually already running this test; Kumi just didn't get the reply. Click Retry to confirm and move it to running. It won't be published twice.",
+  "请有这个页面编辑权限的人点「重试」。": "Ask someone with edit access to this page to click Retry.",
+  "Ptengine 里这个 A/B 测试已经不是草稿了，不能删：已经在投放的要先停止": "This A/B test is no longer a draft in Ptengine, so it can't be deleted. Stop a running test first",
 };
 export default dict;

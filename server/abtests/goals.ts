@@ -59,7 +59,7 @@ export async function catalogGoals(ctx: Context, p: LoadedProfile, v: AbEngageVe
           id: String(g.id ?? ""),
           name: String(g.name ?? ""),
           source: "ptx" as const,
-          trigger: { type: typeof c.type === "string" ? c.type : "unknown", event: Array.isArray(c.value) ? (c.value as unknown[]).map(String) : [], condition: typeof c.condition === "string" ? c.condition : null, filtered: Array.isArray(c.where) && (c.where as unknown[]).length > 0 },
+          trigger: { type: typeof c.type === "string" ? c.type.toLowerCase() : "unknown", event: Array.isArray(c.value) ? (c.value as unknown[]).map(String) : [], condition: typeof c.condition === "string" ? c.condition : null, filtered: Array.isArray(c.where) && (c.where as unknown[]).length > 0 },
         };
       })
       .filter((g) => GOAL_ID_RE.test(g.id));
@@ -77,7 +77,7 @@ export async function catalogGoals(ctx: Context, p: LoadedProfile, v: AbEngageVe
         name: String(g?.name ?? ""),
         source: g?.source === "pti" ? ("pti" as const) : ("ptx" as const),
         trigger: {
-          type: typeof t.type === "string" ? t.type : "unknown",
+          type: typeof t.type === "string" ? t.type.toLowerCase() : "unknown",
           event: Array.isArray(raw?.value) ? (raw!.value as unknown[]).map(String) : [],
           condition: typeof raw?.condition === "string" ? raw.condition : null,
           filtered: Array.isArray(raw?.where) && (raw!.where as unknown[]).length > 0,
@@ -117,10 +117,11 @@ function trackNameOf(raw: string | null): string {
   return v;
 }
 
-/** 由这个事件触发、没有附加条件的目标（ptx 优先），其次名字就是事件名的 */
+/** 由这个事件触发、没有附加条件的目标（ptx 优先），其次名字就是事件名的事件型目标（类型一律小写比；4.0 goal.content.type 写法不一） */
 export function goalForEvent(goals: CatalogGoal[], event: string): CatalogGoal | null {
   const byTrigger = goals.filter((g) => g.trigger.type === "event" && g.trigger.event.includes(event) && !g.trigger.filtered && (g.trigger.condition === null || g.trigger.condition === "=="));
-  return byTrigger.find((g) => g.source === "ptx") ?? byTrigger[0] ?? goals.find((g) => g.name === event) ?? null;
+  // 按名字兜底只认事件型（或认不出类型的）目标：名字恰好叫这个事件名的网址目标不算
+  return byTrigger.find((g) => g.source === "ptx") ?? byTrigger[0] ?? goals.find((g) => g.name === event && (g.trigger.type === "event" || g.trigger.type === "unknown")) ?? null;
 }
 
 const T = {

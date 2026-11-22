@@ -93,7 +93,7 @@ export type AbPublishProgress = {
   /** 做完了的步骤 */
   done: (AbPublishStage | AbDiscardStage)[];
   /** 失败：哪一步、原因（按界面语言）、错误码；null = 还在做。失败时界面一律给「重试」（从这一步接着做）与「放弃发布」 */
-  failed: { stage: AbPublishStage | AbDiscardStage; code: string; message: string } | null;
+  failed: { stage: AbPublishStage | AbDiscardStage; code: string; message: string; /** 停在「发布」这一步但 Ptengine 里其实已在投放：只给「重试」（跳过发布进入测试中），不给放弃 */ liveInPtengine: boolean } | null;
   /** 后台还在跑（失败后等人决定时 false） */
   running: boolean;
 };

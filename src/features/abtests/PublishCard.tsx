@@ -144,7 +144,7 @@ function TrafficBar({ control, b }: { control: number; b: number }) {
     <span className="mt-1 flex min-w-0 flex-col gap-1" data-abtest-traffic={`${control}/${b}`}>
       <span aria-hidden className="flex h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
         <span className="h-full bg-ink-4" style={{ width: `${control}%` }} />
-        <span className="h-full bg-accent-ink" style={{ width: `${b}%` }} />
+        <span className="h-full bg-data-1" style={{ width: `${b}%` }} />
       </span>
       <span className="flex flex-wrap justify-between gap-x-3 text-micro text-ink-3">
         <span>{t("原版 {n}%", { n: control })}</span>
@@ -157,7 +157,7 @@ function TrafficBar({ control, b }: { control: number; b: number }) {
 /** 进度里每一步前面的圆点（PublishProgress）：做完打勾、进行中、失败、还没到 */
 export const stepDot = (state: "done" | "current" | "failed" | "todo") =>
   cn(
-    "flex size-4 shrink-0 items-center justify-center rounded-full border text-[10px] leading-none",
+    "flex size-4 shrink-0 items-center justify-center rounded-full border",
     state === "done" && "border-ok-mark bg-ok-mark text-ink-inverse",
     state === "current" && "border-accent-ink bg-surface text-accent-ink",
     state === "failed" && "border-err-fg bg-err-fg text-ink-inverse",

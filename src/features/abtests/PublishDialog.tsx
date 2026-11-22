@@ -96,7 +96,7 @@ export function PublishDialog({ testId, onClose, onStarted, onEditB }: { testId:
   const blocked = !plan || plan.blocking.length > 0;
   return (
     <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
-      <DialogContent className="max-w-xl" aria-labelledby={titleId} data-abtest-publish-dialog>
+      <DialogContent size="lg" aria-labelledby={titleId} data-abtest-publish-dialog>
         <DialogHeader>
           <DialogTitle id={titleId}>{s.title}</DialogTitle>
           <DialogDescription>{t("确认后真实访客会被分到两个版本。发布在后台进行，中途出问题页面照常显示原版。")}</DialogDescription>

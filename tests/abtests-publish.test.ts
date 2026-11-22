@@ -62,7 +62,7 @@ after(async () => {
 });
 
 const { repo } = await import("../server/db/data-source.ts");
-const { Memberships, Domains, PtengineProfiles, AbTests, LandingPages, Audit } = await import("../server/db/entities.ts");
+const { Memberships, Domains, PtengineProfiles, AbTests, LandingPages, Audit, ScheduledJobs } = await import("../server/db/entities.ts");
 const { pageScriptName } = await import("../shared/landing-pages/source.ts");
 const DS = await import("../server/domains/service.ts");
 const { registerDomainJobs } = await import("../server/domains/jobs.ts");
@@ -97,6 +97,7 @@ beforeEach(async () => {
   backend.engageFail = null;
   backend.engageDelay = null;
   backend.engageMangle = null;
+  backend.engageFailAfter = null;
   onDeploy = null;
   fake.failNext(0, 500);
 });
@@ -540,9 +541,121 @@ test("开始发布与发布原版新版本在同一把锁里：原版先发了�
   assert.equal(res.status, 409, res.text);
   assert.equal(res.body.code, "abtest_page_live");
   assert.equal((await repo(LandingPages).findOneBy({ id: b.pageId }))!.publishedVersion, live, "线上版本没变");
+  // 撤回不在请求里做：排了一个可恢复的按页面重新部署（lp_code_redeploy，键 = 页面 id）
+  assert.ok(site(b.pageId).includes("抢先的首屏"), "请求里没有同步撤回");
+  const job = await repo(ScheduledJobs).findOneBy({ workspaceId: ws, kind: "lp_code_redeploy", key: b.pageId });
+  assert.ok(job, "排了按页面重新部署的任务");
+  // 认领它的节点崩了（心跳停在过去）：别的实例接手做完
+  await repo(ScheduledJobs).update({ id: job!.id }, { status: "running", instanceId: "inst_dead", heartbeatAt: 0 });
+  for (let i = 0; i < 40 && site(b.pageId).includes("抢先的首屏"); i++) {
+    await sched._tickSchedulerOnce(Date.now() + 6 * 60_000);
+    await new Promise((res) => setTimeout(res, 20));
+  }
   const html = site(b.pageId);
   assert.ok(!html.includes("抢先的首屏"), "刚部署出去的新版本撤回了");
   assert.equal(bodyOf(html), bodyOf(b.before), "线上是测试的原版");
+});
+
+test("确认卡绑定状态转换：确认之后、转入发布之前版本 B 或设置被改了——不转、409 abtest_plan_changed 带新卡；幂等键用确认时的修订号", async () => {
+  const r = await readyTest("bind", "v4");
+  const p0 = (await plan(r.testId)).body;
+  // 开始发布的请求在读档案目标时慢一下：这期间版本 B 被改
+  backend.engageDelay = { op: "getGoalsConfig", ms: 500, times: 1 };
+  const go = app.request(`/ab-tests/${r.testId}/publish`, "POST", { fingerprint: p0.fingerprint });
+  await new Promise((res) => setTimeout(res, 150));
+  const vs = await app.request(`/ab-tests/${r.testId}/variant`);
+  assert.equal((await app.request(`/ab-tests/${r.testId}/variant`, "PUT", { baseRev: vs.body.rev, source: (vs.body.source as string).replace(">敏感肌也安心<", ">更温和的配方<") })).status, 200);
+  const res = await go;
+  assert.equal(res.status, 409, res.text);
+  assert.equal(res.body.code, "abtest_plan_changed");
+  assert.notEqual(res.body.details.plan.fingerprint, p0.fingerprint, "带回的是新卡");
+  assert.ok(res.body.details.plan.summary.some((x: string) => x.includes("更温和的配方")));
+  assert.equal((await rowOf(r.testId)).status, "draft");
+  // 设置被改同样拦下（直接按旧的确认内容转）
+  const row = await rowOf(r.testId);
+  assert.equal((await app.request(`/ab-tests/${r.testId}`, "PATCH", { settings: { antiFlicker: false } })).status, 200);
+  assert.equal(await AB.transitionAbTest(ws, r.testId, "draft", "publishing", {}, { variantRev: row.variantDraftRev, settings: row.settings, name: "x" }), false);
+  // 用新卡发布：幂等键里是确认时的修订号
+  const p1 = (await plan(r.testId)).body;
+  assert.equal((await app.request(`/ab-tests/${r.testId}/publish`, "POST", { fingerprint: p1.fingerprint })).status, 200);
+  const after = await rowOf(r.testId);
+  assert.ok(after.idemKey?.startsWith(`${r.testId}.${row.variantDraftRev}.`), after.idemKey ?? "");
+  assert.equal((await pump(r.testId)).status, "running");
+});
+
+for (const v of ["v5", "v4"] as const)
+  test(`放弃发布时找回超时建好的草稿（${v}）：建草稿那一步超时但 Ptengine 其实建好了、行上没记 id——放弃发布先按幂等键找回再删，Ptengine 里不留草稿`, async () => {
+    const r = await readyTest(`discard-orphan-${v}`, v);
+    const inj = injectAt("create", v);
+    await inj.arm(r);
+    await publish(r.testId);
+    await pump(r.testId);
+    await inj.disarm();
+    const row = await rowOf(r.testId);
+    assert.equal(row.engageId, null);
+    const { abTestChangeList } = await import("../server/abtests/diff.ts");
+    const list = await abTestChangeList(ctx, row);
+    const made = await E.create(ctx, row, { name: "x", baseUrl: r.url, variantName: "版本 B", changes: list.changes, rates: { control: 0.5, variant: 0.5 }, goals: [{ id: CTA_GOAL.goal_id }], antiFlicker: true, idemKey: row.idemKey! });
+    assert.equal(engagesOf(r.url).length, 1);
+    assert.equal((await app.request(`/ab-tests/${r.testId}/publish/discard`, "POST", {})).status, 200);
+    const v1 = await pump(r.testId);
+    assert.equal(v1.status, "draft");
+    assert.equal(v1.publish, null);
+    assert.deepEqual(engagesOf(r.url), [], "Ptengine 里没有留下草稿");
+    assert.ok(backend.engages.get(made.engageId)!.deletedAt);
+  });
+
+test("停在「发布」这一步但 Ptengine 其实已经发布了：只给重试（跳过发布进入测试中），不能放弃；服务端只删草稿", async () => {
+  const r = await readyTest("live-after", "v4");
+  backend.engageFailAfter = "publishEngageV4";
+  const n = backend.calls.length;
+  await publish(r.testId);
+  const v = await pump(r.testId);
+  assert.equal(v.publish.failed.stage, "publish");
+  assert.equal(v.publish.failed.liveInPtengine, true);
+  const d = await app.request(`/ab-tests/${r.testId}/publish/discard`, "POST", {});
+  assert.equal(d.body.code, "abtest_cannot_discard");
+  // 服务端兜底：在投放的记录不删
+  await assert.rejects(E.remove(ctx, await rowOf(r.testId)), (e: any) => e.code === "abtest_engage_not_draft");
+  assert.equal((await app.request(`/ab-tests/${r.testId}/publish/retry`, "POST", {})).status, 200);
+  assert.equal((await pump(r.testId)).status, "running");
+  assert.equal(publishes(n), 1, "没有再发布一次");
+});
+
+test("abtest_discard 是 forced 确认卡：Solo 会话也停在卡上", async () => {
+  const r = await readyTest("discard-solo", "v4");
+  const inj = injectAt("publish", "v4");
+  await inj.arm(r);
+  await publish(r.testId);
+  await pump(r.testId);
+  await inj.disarm();
+  script = calls([{ name: "abtest_discard", args: { id: r.pageId } }]);
+  const w = await withSolo(async () => app.waitRun(await startRun(r.pageId, "算了，放弃这次发布", { approvalMode: "solo" }), (x) => x.status !== "running"));
+  assert.equal(w.status, "awaiting_approval", w.error);
+  assert.equal((await rowOf(r.testId)).status, "publishing", "没人确认就不删");
+  const act = w.actions.find((a: any) => a.status === "awaiting_approval");
+  await app.request(`/actions/${act.id}/decision`, "POST", { approved: false, reason: "先不用" });
+});
+
+test("目标匹配：4.0 的触发类型大小写不一也认；按名字兜底只认事件型", async () => {
+  const G = await import("../server/abtests/goals.ts");
+  const t = (type: string, event: string[] = []) => ({ type, event, condition: null, filtered: false });
+  const goals = [{ id: "g1", name: "cta_x", source: "ptx" as const, trigger: t("url") }, { id: "g2", name: "其它", source: "ptx" as const, trigger: t("event", ["cta_y"]) }];
+  assert.equal(G.goalForEvent(goals, "cta_x"), null, "名字叫事件名的网址目标不算");
+  assert.equal(G.goalForEvent([{ ...goals[0]!, trigger: t("unknown") }], "cta_x")?.id, "g1");
+  assert.equal(G.goalForEvent(goals, "cta_y")?.id, "g2");
+  // 4.0 读 getGoalsConfig：content.type 写成大写 EVENT 的老目标照样按事件对上
+  const upper = { goal_id: randomUUID(), name: "大写类型", event: "cta_upper", contentType: "EVENT" };
+  backend.goals.push(upper);
+  try {
+    const { prof } = await siteFor("abp", "v4");
+    const { loadProfile } = await import("../server/integrations/ptengine/profiles.ts");
+    const list = await G.catalogGoals(ctx, await loadProfile(ctx, prof.id, "edit"), "v4");
+    assert.equal(list.find((g) => g.id === upper.goal_id)?.trigger.type, "event");
+    assert.equal(G.goalForEvent(list, "cta_upper")?.id, upper.goal_id);
+  } finally {
+    backend.goals.splice(backend.goals.indexOf(upper), 1);
+  }
 });
 
 // ── 前提与权限 ───────────────────────────────────────

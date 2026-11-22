@@ -104,7 +104,6 @@ const dict: Record<string, string> = {
   "页面暂时打不开。确认 CNAME 仍指向 Kumi 后点「重新签发」。": "Pages can't be opened for now. Make sure the CNAME still points to Kumi, then click \"Reissue\".",
   "验证请求没能到达这个域名：CNAME 可能开着 DNS 后台的「代理 / 加速」。改成「仅 DNS」后重新签发。": "The validation request couldn't reach this domain. The CNAME may have the DNS provider's proxy or acceleration turned on. Switch it to DNS only, then reissue.",
   "DNS 里的 CAA 记录不允许签发证书": "A CAA record in DNS doesn't allow the certificate to be issued",
-  "在同一个域名上再加下面的 CAA 记录（保留原有的），然后点「重新签发」：": "Add the CAA records below on the same domain (keep the existing ones), then click \"Reissue\":",
   "复制 CAA 记录值": "Copy CAA record value",
   "这个域名被停用了，重新签发也没用：请联系 Kumi 支持": "This domain was disabled, so reissuing won't help. Contact Kumi support",
   "{host} 已经被另一个 Kumi 工作空间验证并使用": "{host} has been verified and is in use by another Kumi workspace",
@@ -200,5 +199,10 @@ const dict: Record<string, string> = {
   "domain::档案": "Profile",
   "domain::页面": "Pages",
   "刚刚添加": "Added just now",
+  "打开它的接入指引": "Open its setup guide",
+  "档案「{name}」的采集范围里还没有 {host} 或它的上级域名：换过去后要在 Ptengine 档案设置里加上，页面才会被采集。": "{host} and its parent domains aren't in the tracked domains of \"{name}\" yet. After switching, add it in the Ptengine profile settings so pages get tracked.",
+  "撤销只恢复域名，下线的 {n} 个页面不会自动重新发布": "Undo restores only the domain; the {n} unpublished pages aren't republished automatically",
+  "在 {host}（或它的上级域名，CAA 记录在哪一级就加在哪一级）上再加下面的 CAA 记录，保留原有的，然后点「重新签发」：": "Add the CAA records below on {host} (or on the parent domain where your CAA records live), keeping the existing ones, then click \"Reissue\":",
+  "等待 CNAME": "Waiting for CNAME",
 };
 export default dict;

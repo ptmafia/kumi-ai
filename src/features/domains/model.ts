@@ -88,7 +88,7 @@ export function statusCopy(d: StatusInput, o: { canEdit?: boolean; hasProfiles?:
     case "issuing":
       // 所有权已证明、主机名已建，但 CNAME 还没指向 Kumi（或指向别的平台）：证书要等它
       if (d.checkDetail && d.checkDetail.cname !== "ok" && d.checkDetail.cname !== "a_record")
-        return { ...base, tone: d.checkDetail.cname === "wrong_target" ? "warn" : base.tone, hint: d.checkDetail.cname === "wrong_target" ? t("CNAME 指向了别处") : t("CNAME 还没检测到"), action: guide(d.checkDetail.cname === "wrong_target" ? t("怎么解除") : t("看接入指引")) };
+        return { ...base, label: t("等待 CNAME"), tone: d.checkDetail.cname === "wrong_target" ? "warn" : "neutral", hint: d.checkDetail.cname === "wrong_target" ? t("CNAME 指向了别处") : t("CNAME 还没检测到"), action: guide(d.checkDetail.cname === "wrong_target" ? t("怎么解除") : t("看接入指引")) };
       return { ...base, hint: t("通常几分钟，好了会通知你") };
     case "active":
       if (!d.profileAssetId && canEdit && o.hasProfiles) return { ...base, hint: null, action: { kind: "bind_profile", label: t("归到一个档案") } };
@@ -138,6 +138,11 @@ export function ptengineCell(reg: PtengineReg): { tone: Tone; label: string } {
     default:
       return { tone: "neutral", label: t("没有档案") };
   }
+}
+
+/** 指引里两次详情之间有没有「真的变了」（状态、检测结果码、逐条结果、Ptengine 登记、档案）：变了才让列表重取，轮询本身不重取 */
+export function viewChanged(a: Pick<DomainView, "status" | "check" | "ptengineReg" | "profile">, b: Pick<DomainView, "status" | "check" | "ptengineReg" | "profile">): boolean {
+  return a.status !== b.status || a.check.code !== b.check.code || JSON.stringify(a.check.detail) !== JSON.stringify(b.check.detail) || a.ptengineReg !== b.ptengineReg || (a.profile?.id ?? null) !== (b.profile?.id ?? null);
 }
 
 /** 有接入中的行（等待 DNS / 签发中）时列表每 30 秒刷新一次 */

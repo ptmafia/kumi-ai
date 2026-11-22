@@ -223,7 +223,7 @@ export function AssetsPage({ data, folderId, initialQuery, initialKind, refresh 
         description={scope === "all" ? t("团队的资产都在这里，可以用目录整理、分享给成员。页面外链、Figma、AI 生成自动存下的图片在「图片」里看。") : undefined}
         actions={
           <>
-            <SearchInput value={query} onChange={setQuery} placeholder={domainView ? t("搜索域名或档案") : t("搜索资产")} className="w-56" />
+            <SearchInput value={query} onChange={setQuery} placeholder={domainView ? t("搜索域名或档案") : t("搜索资产")} className={domainView ? "w-64" : "w-56"} />
             {/* 资产库的「图片」视图（设计 2026-11-19 §3）：网格、来源筛选、按引用分组、整体替换 */}
             <Button variant="secondary" asChild>
               <a href={toHash({ name: "images" })} data-assets-images>
@@ -278,7 +278,8 @@ export function AssetsPage({ data, folderId, initialQuery, initialKind, refresh 
                     <Radar />
                     {t("导入 Ptengine 档案…")}
                   </DropdownMenuItem>
-                  {domains.enabled && (
+                  {/* 域名不按目录建（添加后在根目录）：浏览目录时不出这一项 */}
+                  {domains.enabled && !folderId && (
                     <DropdownMenuItem onSelect={() => setAddDomain(true)} data-assets-new-domain>
                       <Earth />
                       {t("域名…")}
@@ -498,6 +499,7 @@ export function AssetsPage({ data, folderId, initialQuery, initialKind, refresh 
           void domains.reload();
           if (!domainView) void load();
         }}
+        onChanged={() => void domains.reload()}
       />
       <PtengineLoginDialog open={importPt} mode={{ kind: "import", parentId: folderId ?? null }} onClose={() => setImportPt(false)} onDone={(r) => (r?.imported.length ? void load() : undefined)} />
       <NewDesignSpecDialog open={newSpec} onClose={() => setNewSpec(false)} parentId={folderId ?? null} onCreated={(r) => (setNewSpec(false), go({ name: "asset", assetId: r.id }))} />

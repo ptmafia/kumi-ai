@@ -11,7 +11,7 @@ import { toastTrashed } from "@/features/assets/assetUi";
 import { t } from "@/lib/i18n";
 import type { ApiError } from "@/lib/apiClient";
 import { deleteDomain, getDomain, setDomainProfile, type DomainPageRef, type DomainView } from "./api";
-import { displayHost, type ProfileOption } from "./model";
+import { coverageOf, displayHost, type ProfileOption } from "./model";
 
 /** 不归属任何档案（Q1：最多属于一个档案） */
 const NONE = "__none";
@@ -51,6 +51,9 @@ export function ChangeProfileDialog({ domain, profiles, onClose, onDone }: { dom
   );
   const next = value === NONE ? null : value;
   const unchanged = next === domain.profileAssetId;
+  // 换到的档案采集范围里没有这个域名：提示去 Ptengine 添加（与添加对话框同一套预判）
+  const target = next ? profiles.find((p) => p.id === next) : undefined;
+  const coverage = target && !unchanged ? coverageOf(domain.host, target.domains) : null;
   const submit = async (confirmed: boolean) => {
     setBusy(true);
     setError(null);
@@ -89,6 +92,14 @@ export function ChangeProfileDialog({ domain, profiles, onClose, onDone }: { dom
             <Label htmlFor="change-profile">{t("计入档案")}</Label>
             <Combobox id="change-profile" label={t("计入档案")} searchPlaceholder={t("搜索档案（名称、域名）")} options={options} value={value} onChange={(v) => (setValue(v), setConfirm(null))} disabled={busy} />
           </div>
+          {target && coverage && !coverage.covered && (
+            <p className="m-0 rounded-md bg-warn-surface px-3 py-2 text-caption text-warn-fg" data-change-profile-coverage>
+              {t("档案「{name}」的采集范围里还没有 {host} 或它的上级域名：换过去后要在 Ptengine 档案设置里加上，页面才会被采集。", { name: target.name, host: displayHost(domain.host, domain.unicode).primary })}
+            </p>
+          )}
+          {target && coverage?.covered && (
+            <p className="m-0 rounded-md bg-ok-bg px-3 py-2 text-caption text-ok-fg">{t("已在档案采集范围内（{domain}），不需要在 Ptengine 里改什么。", { domain: coverage.domain })}</p>
+          )}
           {confirm && (
             <div role="alert" className="flex flex-col gap-2 rounded-md bg-warn-surface px-3 py-2.5 text-caption text-warn-fg">
               <p className="m-0">{t("这个域名上有 {n} 个已发布的页面，换档案后它们的 Ptengine 追踪代码会跟着换、在后台重新部署：", { n })}</p>
@@ -168,7 +179,8 @@ export function DeleteDomainDialog({ domainId, onClose, onDone }: { domainId: st
       errorPrefix={t("删除失败：")}
       onConfirm={async () => {
         const r = await deleteDomain(domainId, { takeDownAll: live > 0, removeFromProfile: remove });
-        toastTrashed({ id: domainId, name: host }, onDone);
+        // 撤销只恢复域名：已经下线的页面不会自动重新发布
+        toastTrashed({ id: domainId, name: host }, onDone, live ? t("撤销只恢复域名，下线的 {n} 个页面不会自动重新发布", { n: live }) : undefined);
         if (r.ptengineRemove === "failed") toast.warning(t("没能从 Ptengine 档案移除 {domain}：请到 Ptengine 档案设置里手动删除", { domain: view?.ptengineRegDomain ?? "" }));
         await onDone();
       }}

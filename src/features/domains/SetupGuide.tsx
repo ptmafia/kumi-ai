@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 import type { ApiError } from "@/lib/apiClient";
 import { checkDomain, getDomain, recheckPtengine, registerPtengine, reissueDomain, restartDomain, type DomainView } from "./api";
 import { Dot } from "./DomainStatus";
-import { CAA_VALUES, CELEBRATED_KEY, certPhase, copyCells, displayHost, recordChecks, setupSteps, statusCopy, type RecordCheck } from "./model";
+import { CAA_VALUES, CELEBRATED_KEY, certPhase, copyCells, displayHost, recordChecks, setupSteps, statusCopy, viewChanged, type RecordCheck } from "./model";
 
 /** 指引打开期间、还在接入时自动刷新的间隔（列表是 30 秒；指引里人在等，快一点） */
 const GUIDE_POLL_MS = 15_000;
@@ -96,15 +96,30 @@ function CheckText({ check }: { check: RecordCheck }) {
 }
 
 /** 一格可复制的值：等宽、长了换行（不截断），悬停看全文 */
-function CopyCell({ display, copy, title, label }: { display: string; copy: string; title: string; label: string }) {
+function CopyCell({ display, copy, title, label, host = false }: { display: string; copy: string; title: string; label: string; host?: boolean }) {
   return (
     <span className="flex min-w-0 items-start gap-1">
-      <code className="min-w-0 rounded-xs bg-surface-2 px-1.5 py-0.5 font-mono text-caption break-all text-ink" title={title}>
-        {display}
+      <code className={cn("min-w-0 rounded-xs bg-surface-2 px-1.5 py-0.5 font-mono text-caption text-ink", host ? "[overflow-wrap:anywhere]" : "break-all")} title={title}>
+        {host ? hostBreaks(display) : display}
       </code>
       <CopyButton text={copy} label={label} labelClassName="sr-only" className="-my-1 shrink-0" />
     </span>
   );
+}
+
+/** 主机记录只在「.」后面断行（连字符换成不断行的，免得在 _kumi-verify 中间断开）；复制的仍是原文 */
+function hostBreaks(text: string): ReactNode {
+  const parts = text.replaceAll("-", "\u2011").split(".");
+  return parts.map((p, i) => (
+    <span key={i}>
+      {p}
+      {i < parts.length - 1 && (
+        <>
+          .<wbr />
+        </>
+      )}
+    </span>
+  ));
 }
 
 /** 三步进度：证明所有权 → 指向 Kumi → 签发证书 */
@@ -171,7 +186,7 @@ function StateBlocks({ view, actions, celebrate }: { view: DomainView; actions: 
   if (phase === "ready")
     blocks.push(
       <Box key="ready" tone="ok" className={cn(celebrate && "items-center py-4 text-center")} data-domain-ready={celebrate ? "celebrate" : "ready"}>
-        {celebrate && <Sparkles aria-hidden className="size-6 motion-safe:animate-bounce" />}
+        {celebrate && <Sparkles aria-hidden className="size-6 motion-safe:animate-in motion-safe:zoom-in-50 motion-safe:fade-in-0 motion-safe:duration-panel" />}
         <p className="m-0">{t("现在可以把落地页发布到这个域名了：在落地页的发布页把地址换成这个域名。")}</p>
       </Box>,
     );
@@ -200,7 +215,7 @@ function StateBlocks({ view, actions, celebrate }: { view: DomainView; actions: 
     blocks.push(
       <Box key="caa" tone="err">
         <p className="m-0 font-medium">{t("DNS 里的 CAA 记录不允许签发证书")}</p>
-        <p className="m-0">{t("在同一个域名上再加下面的 CAA 记录（保留原有的），然后点「重新签发」：")}</p>
+        <p className="m-0">{t("在 {host}（或它的上级域名，CAA 记录在哪一级就加在哪一级）上再加下面的 CAA 记录，保留原有的，然后点「重新签发」：", { host: view.host })}</p>
         <div className="flex flex-col gap-1 rounded-xs bg-surface px-2 py-1.5 text-ink">
           {CAA_VALUES.map((v) => (
             <span key={v} className="flex items-center gap-2">
@@ -259,7 +274,7 @@ export function RecordsTable({ view }: { view: DomainView }) {
   const checks = recordChecks(view);
   return (
     <div role="table" aria-label={t("要加的 DNS 记录")} className="overflow-hidden rounded-md border border-border-soft" data-domain-records>
-      <div role="row" className="grid grid-cols-[4.5rem_minmax(0,1fr)_minmax(0,1.4fr)_7.5rem] gap-3 border-b border-divider bg-surface-2 px-3 py-1.5 text-caption text-ink-3">
+      <div role="row" className="grid grid-cols-[4.5rem_minmax(0,1.25fr)_minmax(0,1.25fr)_7.5rem] gap-3 border-b border-divider bg-surface-2 px-3 py-1.5 text-caption text-ink-3">
         <span role="columnheader">{t("类型")}</span>
         <span role="columnheader">{t("主机记录")}</span>
         <span role="columnheader">{t("记录值")}</span>
@@ -269,13 +284,13 @@ export function RecordsTable({ view }: { view: DomainView }) {
         const check = checks[r.type];
         return (
           <div role="row" key={r.type} className="border-b border-divider px-3 py-2.5 last:border-b-0" data-record={r.type}>
-            <div className="grid grid-cols-[4.5rem_minmax(0,1fr)_minmax(0,1.4fr)_7.5rem] items-start gap-3">
+            <div className="grid grid-cols-[4.5rem_minmax(0,1.25fr)_minmax(0,1.25fr)_7.5rem] items-start gap-3">
               <span role="cell" className="flex flex-col">
                 <span className="text-ui font-medium text-ink">{r.type}</span>
                 <span className="text-micro text-ink-3">{r.purpose}</span>
               </span>
               <span role="cell" className="min-w-0">
-                <CopyCell {...r.host} label={t("复制主机记录")} />
+                <CopyCell {...r.host} host label={t("复制主机记录")} />
               </span>
               <span role="cell" className="min-w-0">
                 <CopyCell {...r.value} label={t("复制记录值")} />
@@ -425,8 +440,11 @@ export function GuideFooterNote({ view }: { view: DomainView }) {
 }
 
 /** 「立即检测」：10 秒冷却时写明还要几秒（不是报错）；已连接 / 已过期不显示 */
-export function CheckNowButton({ view, actions, variant = "primary" }: { view: DomainView; actions: GuideActions; variant?: "primary" | "secondary" }) {
+export function CheckNowButton({ view, actions, variant }: { view: DomainView; actions: GuideActions; variant?: "primary" | "secondary" }) {
   if (view.status === "active" || view.status === "expired") return null;
+  // 证书签发失败 / 过期 / CAA 挡住时，主要动作是指引里的「重新签发」，立即检测降为次要
+  const phase = certPhase(view);
+  variant ??= phase === "failed" || phase === "expired" || phase === "caa" ? "secondary" : "primary";
   return (
     <Button variant={variant} onClick={() => void actions.check()} disabled={!!actions.busy || actions.cooldown > 0} data-domain-check>
       {actions.busy === "check" ? (
@@ -451,11 +469,12 @@ export function useGuidePolling(view: DomainView | null, onView: (v: DomainView)
   const pending = view?.status === "dns_pending" || view?.status === "issuing";
   useEffect(() => {
     if (!id || !pending) return;
-    const timer = setInterval(() => {
-      if (document.visibilityState === "hidden") return;
-      getDomain(id).then((v) => live.current(v), () => undefined);
-    }, GUIDE_POLL_MS);
-    return () => clearInterval(timer);
+    const refresh = () => void getDomain(id).then((v) => live.current(v), () => undefined);
+    const timer = setInterval(() => document.visibilityState !== "hidden" && refresh(), GUIDE_POLL_MS);
+    // 切回这个标签页时马上刷新一次
+    const onVisible = () => document.visibilityState === "visible" && refresh();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => (clearInterval(timer), document.removeEventListener("visibilitychange", onVisible));
   }, [id, pending]);
 }
 
@@ -511,9 +530,13 @@ export function SetupGuideDialog({ domainId, onClose, onChanged }: { domainId: s
   const [error, setError] = useState<string | null>(null);
   const changed = useRef(onChanged);
   changed.current = onChanged;
+  // 只有状态真的变了才让外面重取列表（打开时那一次、轮询本身都不算）
+  const last = useRef<DomainView | null>(null);
   const update = useCallback((v: DomainView) => {
+    const prev = last.current;
+    last.current = v;
     setView(v);
-    changed.current?.(v);
+    if (prev && viewChanged(prev, v)) changed.current?.(v);
   }, []);
   const load = useCallback(() => {
     setError(null);
@@ -525,7 +548,7 @@ export function SetupGuideDialog({ domainId, onClose, onChanged }: { domainId: s
   const celebrate = useCelebration(view);
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent size="xl" data-setup-guide-dialog aria-busy={!view || undefined}>
+      <DialogContent size="xl" className="top-[8vh] translate-y-0" data-setup-guide-dialog aria-busy={!view || undefined}>
         {view ? (
           <>
             <GuideHeader view={view} lead={view.status === "dns_pending" ? GUIDE_LEAD() : undefined} />

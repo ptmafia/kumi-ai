@@ -14,8 +14,11 @@ import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { ApiError } from "@/lib/apiClient";
 import { addDomain, getDomain, listDomains, listProfiles, type DomainList, type DomainView } from "./api";
-import { STATUS_LABEL, checkHostInput, coverageOf, displayHost, suggestProfile, type ProfileOption } from "./model";
+import { STATUS_LABEL, checkHostInput, coverageOf, displayHost, suggestProfile, viewChanged, type ProfileOption } from "./model";
 import { CheckNowButton, GUIDE_LEAD, GuideFooterNote, GuideHeader, SetupGuideBody, useCelebration, useGuideActions, useGuidePolling } from "./SetupGuide";
+
+/** 顶部对齐：输入时校验说明、档案区出现消失不让对话框上下跳 */
+export const TOP = "top-[8vh] translate-y-0";
 
 /** 提交失败的几种说法（409 冲突带去处） */
 type SubmitError = { message: string; code?: string; existingId?: string };
@@ -29,22 +32,25 @@ export function AddDomainDialog({
   open,
   onClose,
   onAdded,
+  onChanged,
   initialHost = "",
   initialProfileId,
 }: {
   open: boolean;
   onClose: () => void;
-  /** 添加成功（以及之后指引里状态有变化）时：列表刷新、发布页回填 */
+  /** 添加成功（只调一次）：列表刷新、发布页回填 */
   onAdded?: (v: DomainView) => void;
+  /** 之后指引里状态真的变了（状态、检测结果码、Ptengine 登记、档案）才调；轮询本身不调 */
+  onChanged?: (v: DomainView) => void;
   initialHost?: string;
   /** 从档案详情打开时预选这个档案 */
   initialProfileId?: string;
 }) {
   if (!open) return null;
-  return <AddDomainInner onClose={onClose} onAdded={onAdded} initialHost={initialHost} initialProfileId={initialProfileId} />;
+  return <AddDomainInner onClose={onClose} onAdded={onAdded} onChanged={onChanged} initialHost={initialHost} initialProfileId={initialProfileId} />;
 }
 
-function AddDomainInner({ onClose, onAdded, initialHost, initialProfileId }: { onClose: () => void; onAdded?: (v: DomainView) => void; initialHost: string; initialProfileId?: string }) {
+function AddDomainInner({ onClose, onAdded, onChanged, initialHost, initialProfileId }: { onClose: () => void; onAdded?: (v: DomainView) => void; onChanged?: (v: DomainView) => void; initialHost: string; initialProfileId?: string }) {
   const [host, setHost] = useState(initialHost);
   const [touched, setTouched] = useState(!!initialHost);
   const [list, setList] = useState<DomainList | null>(null);
@@ -59,6 +65,8 @@ function AddDomainInner({ onClose, onAdded, initialHost, initialProfileId }: { o
   const [attempted, setAttempted] = useState(false);
   const [error, setError] = useState<SubmitError | null>(null);
   const [view, setView] = useState<DomainView | null>(null);
+  // 指引里最近一次看到的详情：只有状态真的变了才通知外面（轮询本身不通知）
+  const last = useRef<DomainView | null>(null);
   const [importing, setImporting] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -99,7 +107,8 @@ function AddDomainInner({ onClose, onAdded, initialHost, initialProfileId }: { o
 
   const existing = okHost ? list?.items.find((d) => d.host === okHost) : undefined;
   const atLimit = !!list && list.used >= list.limit;
-  const hostError = parsed.state === "error" && touched ? parsed.message : null;
+  // 规则（Kumi 自己的域名、本地云的 *.localhost）取回之前不判错，免得先闪一个错误
+  const hostError = parsed.state === "error" && touched && !!list ? parsed.message : null;
   const canSubmit = !busy && !!list && !atLimit && parsed.state === "ok" && !existing && (!needProfile || !!profileId);
 
   const submit = async () => {
@@ -113,6 +122,7 @@ function AddDomainInner({ onClose, onAdded, initialHost, initialProfileId }: { o
     setError(null);
     try {
       const v = await addDomain({ host: okHost, profileAssetId: profileId ?? null, ...(list?.ptengineApi && coverage && !coverage.covered && register ? { registerPtengine: true } : {}) });
+      last.current = v;
       setView(v);
       onAdded?.(v);
     } catch (e) {
@@ -129,7 +139,9 @@ function AddDomainInner({ onClose, onAdded, initialHost, initialProfileId }: { o
   const openExisting = async (id: string) => {
     setBusy(true);
     try {
-      setView(await getDomain(id));
+      const v = await getDomain(id);
+      last.current = v;
+      setView(v);
     } catch (e) {
       setError({ message: (e as Error).message });
     } finally {
@@ -138,13 +150,14 @@ function AddDomainInner({ onClose, onAdded, initialHost, initialProfileId }: { o
   };
 
   // 指引阶段：同一个对话框原地展开
-  const update = useCallback(
-    (v: DomainView) => {
-      setView(v);
-      onAdded?.(v);
-    },
-    [onAdded],
-  );
+  const changed = useRef(onChanged);
+  changed.current = onChanged;
+  const update = useCallback((v: DomainView) => {
+    const prev = last.current;
+    last.current = v;
+    setView(v);
+    if (prev && viewChanged(prev, v)) changed.current?.(v);
+  }, []);
   const actions = useGuideActions(view, update);
   useGuidePolling(view, update);
   const celebrate = useCelebration(view);
@@ -160,7 +173,7 @@ function AddDomainInner({ onClose, onAdded, initialHost, initialProfileId }: { o
   if (view)
     return (
       <Dialog open onOpenChange={(o) => !o && onClose()}>
-        <DialogContent size="xl" data-add-domain="guide">
+        <DialogContent size="xl" className={TOP} data-add-domain="guide">
           <GuideHeader view={view} lead={view.status === "dns_pending" ? GUIDE_LEAD() : undefined} />
           <DialogBody>
             <div ref={guideRef}>
@@ -168,7 +181,7 @@ function AddDomainInner({ onClose, onAdded, initialHost, initialProfileId }: { o
             </div>
           </DialogBody>
           <DialogFooter start={<GuideFooterNote view={view} />}>
-            <Button variant="secondary" onClick={onClose} data-guide-close>
+            <Button type="button" variant="secondary" onClick={onClose} data-guide-close>
               {view.status === "active" ? t("完成") : t("稍后再说")}
             </Button>
             <CheckNowButton view={view} actions={actions} />
@@ -191,7 +204,7 @@ function AddDomainInner({ onClose, onAdded, initialHost, initialProfileId }: { o
   return (
     <Dialog open onOpenChange={guard.onOpenChange}>
       {guard.dialog}
-      <DialogContent size="lg" data-add-domain="form" aria-busy={busy || undefined}>
+      <DialogContent size="lg" className={TOP} data-add-domain="form" aria-busy={busy || undefined}>
         <DialogHeader>
           <DialogTitle>{t("添加域名")}</DialogTitle>
           <DialogDescription>{t("落地页会用这个地址打开，Kumi 会自动签发 HTTPS 证书。")}</DialogDescription>
@@ -208,7 +221,7 @@ function AddDomainInner({ onClose, onAdded, initialHost, initialProfileId }: { o
             {loadError && (
               <div role="alert" className="flex items-center justify-between gap-2 rounded-md bg-err-surface px-3 py-2 text-caption text-err-fg">
                 {t("加载失败：{error}", { error: loadError })}
-                <Button size="sm" variant="secondary" onClick={() => void load()}>
+                <Button type="button" size="sm" variant="secondary" onClick={() => void load()}>
                   {t("重试")}
                 </Button>
               </div>
@@ -262,15 +275,12 @@ function AddDomainInner({ onClose, onAdded, initialHost, initialProfileId }: { o
                 {existing && (
                   <div role="status" className="flex flex-wrap items-center gap-2 rounded-md bg-surface-2 px-3 py-2 text-caption text-ink-2" data-domain-exists>
                     {t("{host} 已经添加过了（{status}）", { host: displayHost(existing.host, existing.unicode).primary, status: STATUS_LABEL[existing.status] })}
-                    <Button size="sm" variant="secondary" onClick={() => void openExisting(existing.id)} disabled={busy}>
-                      {t("打开它")}
-                    </Button>
                   </div>
                 )}
               </div>
             </Field>
 
-            <ProfileSection
+            {!existing && <ProfileSection
               profiles={profiles}
               single={single}
               profile={profile}
@@ -284,9 +294,9 @@ function AddDomainInner({ onClose, onAdded, initialHost, initialProfileId }: { o
               onImport={() => setImporting(true)}
               disabled={busy}
               suggestedPick={!!suggested && profileId === suggested && !pickedByUser}
-            />
+            />}
 
-            {profile && coverage && (
+            {!existing && profile && coverage && (
               <CoverageNote
                 covered={coverage.covered ? coverage.domain : null}
                 host={shownHost?.primary ?? ""}
@@ -303,12 +313,18 @@ function AddDomainInner({ onClose, onAdded, initialHost, initialProfileId }: { o
           </DialogBody>
         </form>
         <DialogFooter start={list ? <span className="text-caption text-ink-3 tabular-nums" data-domain-usage>{t("已添加 {used} / {limit} 个域名", { used: list.used, limit: list.limit })}</span> : undefined}>
-          <Button variant="secondary" onClick={guard.requestClose} disabled={busy}>
+          <Button type="button" variant="secondary" onClick={guard.requestClose} disabled={busy}>
             {t("取消")}
           </Button>
-          <Button type="submit" form="add-domain-form" disabled={busy || !list || atLimit} data-add-domain-submit>
-            {busy ? t("正在添加…") : t("添加并查看 DNS 设置")}
-          </Button>
+          {existing ? (
+            <Button type="button" onClick={() => void openExisting(existing.id)} disabled={busy} data-add-domain-open-existing>
+              {t("打开它的接入指引")}
+            </Button>
+          ) : (
+            <Button type="submit" form="add-domain-form" disabled={busy || !list || atLimit} data-add-domain-submit>
+              {busy ? t("正在添加…") : t("添加并查看 DNS 设置")}
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
       <PtengineLoginDialog
@@ -360,7 +376,7 @@ function ProfileSection({
       <div className="flex flex-col gap-2 rounded-md bg-info-bg px-3 py-2.5 text-caption text-info-fg" data-profile-none>
         <p className="m-0">{t("工作空间还没有 Ptengine 档案。域名照样能用来发布落地页；导入档案后可以把它归进去，那时页面才会带上追踪代码、计入 Ptengine 数据。")}</p>
         <div>
-          <Button size="sm" variant="secondary" onClick={onImport}>
+          <Button type="button" size="sm" variant="secondary" onClick={onImport}>
             <Radar />
             {t("先导入 Ptengine 档案…")}
           </Button>
@@ -455,14 +471,14 @@ function SubmitErrorBox({ error, onRetry, onOpen }: { error: SubmitError; onRetr
       {error.code === "domain_in_trash" && <p className="m-0">{t("在资产库的「回收站」里恢复它，就能接着用。")}</p>}
       {onOpen && (
         <div>
-          <Button size="sm" variant="secondary" onClick={onOpen}>
+          <Button type="button" size="sm" variant="secondary" onClick={onOpen}>
             {t("打开它")}
           </Button>
         </div>
       )}
       {!known && (
         <div>
-          <Button size="sm" variant="secondary" onClick={onRetry}>
+          <Button type="button" size="sm" variant="secondary" onClick={onRetry}>
             {t("重试")}
           </Button>
         </div>

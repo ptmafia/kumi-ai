@@ -40,7 +40,10 @@ export function useDomainList(polling: boolean) {
   useEffect(() => {
     if (!live) return;
     const timer = setInterval(() => document.visibilityState !== "hidden" && void reload(), POLL_MS);
-    return () => clearInterval(timer);
+    // 切回这个标签页时马上刷新一次
+    const onVisible = () => document.visibilityState === "visible" && void reload();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => (clearInterval(timer), document.removeEventListener("visibilitychange", onVisible));
   }, [live, reload]);
   return { data, error, reload, enabled: !!data?.enabled };
 }

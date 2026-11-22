@@ -14,7 +14,9 @@ import {
   statusCopy,
   suggestProfile,
   UNBOUND,
+  viewChanged,
 } from "../src/features/domains/model.ts";
+import { readFileSync } from "node:fs";
 import type { DomainListItem, DomainView } from "../shared/domains/api.ts";
 
 const item = (over: Partial<DomainListItem> = {}): DomainListItem => ({
@@ -211,4 +213,24 @@ test("record checks, cert phase and host meta", () => {
   assert.equal(hostMeta({ status: "active", activeAt: 1, createdAt: 1, checkAt: 1, expiresAt: null }, fmt, now), "11-02 起可用");
   assert.equal(hostMeta({ status: "dns_pending", activeAt: null, createdAt: 1, checkAt: null, expiresAt: now + 6 * 86_400_000 }, fmt, now), "2 分钟前添加 · 还剩 6 天");
   assert.equal(hostMeta({ status: "attention", activeAt: 1, createdAt: 1, checkAt: 2, expiresAt: null }, fmt, now), "最近检测 08:12");
+});
+
+test("issuing waiting for CNAME and significant view changes", () => {
+  const wrong = statusCopy(item({ status: "issuing", nextAction: "wait", lastCheckCode: "CNAME_WRONG_TARGET", checkDetail: { ownership: "found", cname: "wrong_target", cnameValue: "x.example", a: [] } }));
+  assert.equal(wrong.label, "等待 CNAME");
+  assert.equal(wrong.action?.label, "怎么解除");
+  assert.equal(statusCopy(item({ status: "issuing", nextAction: "wait", checkDetail: { ownership: "found", cname: "missing", cnameValue: null, a: [] } })).label, "等待 CNAME");
+  assert.equal(statusCopy(item({ status: "issuing", nextAction: "wait", checkDetail: { ownership: "found", cname: "ok", cnameValue: null, a: [] } })).label, "证书签发中");
+  const v = { status: "dns_pending" as const, check: { at: 1, code: "OWNERSHIP_NOT_FOUND" as const, detail: null }, ptengineReg: "covered" as const, profile: { id: "p", name: "x" } };
+  assert.equal(viewChanged(v, { ...v, check: { ...v.check, at: 2 } }), false, "只是又检测了一次（时间变了）不算");
+  assert.equal(viewChanged(v, { ...v, status: "issuing" }), true);
+  assert.equal(viewChanged(v, { ...v, check: { ...v.check, code: null } }), true);
+  assert.equal(viewChanged(v, { ...v, profile: null }), true);
+});
+
+test("add dialog buttons inside the form never submit implicitly", () => {
+  // 表单里除了提交按钮，其余按钮都要显式 type="button"（否则「先导入档案」「重试」「打开它」会把域名提交出去）
+  const src = readFileSync(new URL("../src/features/domains/AddDomainDialog.tsx", import.meta.url), "utf8");
+  const bad = [...src.matchAll(/<Button\b[^>]*>/g)].map((m) => m[0]).filter((tag) => !/\btype=/.test(tag) && !/\basChild\b/.test(tag));
+  assert.deepEqual(bad, []);
 });

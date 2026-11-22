@@ -785,5 +785,6 @@ const dict: Record<string, string> = {
   "audit::按 Shopify 店铺的要求删除了店铺的数据": "Deleted a store's data at a Shopify store's request",
   "这个账号还用不了 {name}": "This account can't use {name} yet",
   "授权成功了，但还取不到数。按下面的办法换个账号或改好设置，再点「重新连接」。": "Authorization worked, but no numbers can be fetched yet. Follow the fix below to switch accounts or adjust the setting, then click \"Reconnect\".",
+  "模型服务太久没有回应，这一轮停下了：可以重新发送": "The model service didn't respond for too long, so this turn stopped. You can send it again",
 };
 export default dict;

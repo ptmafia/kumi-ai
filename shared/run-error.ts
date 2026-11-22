@@ -31,6 +31,8 @@ const NETWORK = /ECONNREFUSED|ENOTFOUND|ETIMEDOUT|ECONNRESET|EAI_AGAIN|fetch fai
 const MODEL = /not a valid model|model[_ ]not[_ ]found|unknown model|no such model|model .{0,40}(?:does not exist|not found|is not available)|invalid model/i;
 // i18n-ignore：按服务商原文认
 const SETTING = /does not support|is mandatory|not supported|unsupported|invalid_request_error|invalid parameter|invalid value/i;
+// i18n-ignore：按运行时原文认（server/engine/durable/stream-pace.ts idleTimeoutStream：模型流挂住被中止）
+const IDLE = /stream idle timeout/i;
 // i18n-ignore：按运行时原文认
 const CLOSED = /AgentHarness was closed|harness (?:was )?closed|operation was aborted|AbortError/i;
 
@@ -48,6 +50,7 @@ export function runErrorView(raw: string | null | undefined): ErrorView | null {
   if (status === 529 || status === 503 || OVERLOAD.test(text)) return { key: msg("模型服务繁忙，请稍后再试") };
   if (MODEL.test(text) || status === 404) return { key: msg("模型设置有误：模型服务不认这个模型，请工作空间管理员检查模型设置") };
   if (status !== null && status >= 500) return { key: msg("模型服务出错了，请稍后再试") };
+  if (IDLE.test(text)) return { key: msg("模型服务太久没有回应，这一轮停下了：可以重新发送") };
   if (NETWORK.test(text)) return { key: msg("连不上模型服务，请稍后再试") };
   if (CLOSED.test(text)) return { key: msg("运行被中断了，可以重新发送") };
   if (SETTING.test(text) || status === 400 || status === 422) return { key: msg("模型服务不接受这次请求的设置：请工作空间管理员检查模型设置") };

@@ -29,7 +29,7 @@ await import("../server/ontology/instance-hooks.ts");
 const app = await startApp();
 const fake = await startFakePlatforms();
 const { repo } = await import("../server/db/data-source.ts");
-const { Memberships, Actions } = await import("../server/db/entities.ts");
+const { Memberships, Actions, Events, Runs } = await import("../server/db/entities.ts");
 const ws = app.workspace;
 const owner = { workspaceId: ws, userId: (await repo(Memberships).findOneByOrFail({ workspaceId: ws, role: "owner" })).userId, role: "owner" };
 await addFakeIntegrations(owner, fake, ["meta", "google_ads"]);
@@ -73,6 +73,7 @@ async function journey(i) {
   let published = false;
   const notes = [];
   let savedIntegration = false;
+  const answerFails = new Set();
   for (let t = 0; t < (CONNECT ? 3 : 9) && !published && !savedIntegration; t++) {
     turns++;
     const r = await app.request(`/sessions/${sid}/runs`, "POST", { input });
@@ -81,18 +82,36 @@ async function journey(i) {
       break;
     }
     const runId = r.body.runId;
-    for (let n = 0; n < 900; n++) {
+    const WAIT = Number(arg("--wait", 900));
+    for (let n = 0; n < WAIT; n++) {
       const run = (await app.request(`/runs/${runId}`)).body;
-      if (n === 899) notes.push(`运行停在 ${run.status}：${JSON.stringify((run.actions ?? []).map((a) => [a.kind, a.status, a.toolName ?? a.tool]))}`);
+      if (n === WAIT - 1) {
+        // 停住了：把这次运行的状态、动作、最后的事件、会话最后几条落盘，查根因
+        const acts = await repo(Actions).find({ where: { workspaceId: ws, runId } });
+        const evs = await repo(Events).find({ where: { workspaceId: ws, runId }, order: { id: "DESC" }, take: 40 });
+        const row = await repo(Runs).findOneBy({ id: runId });
+        const det = await readSessionDetail(owner, sid).catch(() => ({ messages: [] }));
+        const dump = { run: row, actions: acts.map((a) => ({ id: a.id, name: a.name, kind: a.kind, status: a.status, args: String(a.args).slice(0, 600) })), events: evs.map((e) => ({ type: e.type, at: e.createdAt, data: String(e.data).slice(0, 400) })), tail: det.messages.slice(-8).map((m) => ({ role: m.role, content: String(m.content).slice(0, 400), tool: m.data?.toolName })) };
+        writeFileSync(join(out, `${tag}-stuck-${i}-${t}.json`), JSON.stringify(dump, null, 2));
+        notes.push(`运行停在 ${run.status}（诊断已存 ${tag}-stuck-${i}-${t}.json）`);
+      }
       if (run.status === "awaiting_approval") {
         const pend = await repo(Actions).find({ where: { workspaceId: ws, runId } });
         for (const a of pend) {
           if (a.status === "awaiting_input" && a.kind === "question") {
             const res = await app.request(`/actions/${a.id}/answer`, "POST", { values: answerOf(JSON.parse(a.args)) });
-            if (res.status !== 200) await app.request(`/actions/${a.id}/answer`, "POST", { skipped: true });
+            if (res.status !== 200) {
+              const sk = await app.request(`/actions/${a.id}/answer`, "POST", { skipped: true });
+              if (!answerFails.has(a.id)) notes.push(`提问卡答不上：${res.status} ${String(res.text).slice(0, 200)}；跳过 ${sk.status} ${String(sk.text).slice(0, 120)}`);
+              answerFails.add(a.id);
+            }
           } else if (a.status === "awaiting_approval") {
             if (a.name === "save_integration") savedIntegration = true;
-            await app.request(`/actions/${a.id}/decision`, "POST", { approved: true });
+            const dr = await app.request(`/actions/${a.id}/decision`, "POST", { approved: true });
+            if (dr.status !== 200 && !answerFails.has(a.id)) {
+              notes.push(`确认失败：${a.name} ${dr.status} ${String(dr.text).slice(0, 200)}`);
+              answerFails.add(a.id);
+            }
           }
         }
       } else if (run.status !== "running") {

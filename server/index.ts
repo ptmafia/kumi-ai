@@ -296,6 +296,8 @@ await (await import("./landing-pages/import.ts")).registerImportJob();
 await (await import("./integrations/ptengine/profiles.ts")).registerRenewJob();
 // 重计算任务（server/cluster/heavy.ts）：没有 worker 角色的节点把落地页编译、图片转换排成定时任务种类 heavy，由 worker 节点认领
 await (await import("./cluster/heavy.ts")).registerHeavyJob();
+// 客户自定义域名的检测（domain_check：验证所有权、建自定义主机名、等证书、每天巡检、进回收站时释放主机名；server/domains/jobs.ts）
+(await import("./domains/jobs.ts")).registerDomainJobs();
 const { startScheduler, schedulerSettled } = await import("./engine/scheduler");
 const stopScheduler = worker ? startScheduler() : () => {};
 lifecycle.markReady();

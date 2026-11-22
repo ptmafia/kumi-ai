@@ -317,6 +317,8 @@ export async function deleteWorkspace(
     assets: await repo(Assets).count({ where: { workspaceId, kind: Not(In(["conversation"])) } }),
   };
   await unpublishApps(workspaceId);
+  // 客户自定义域名：释放自定义主机名与路径表（同应用下线：失败就不删）
+  await (await import("./domains/service.ts")).releaseWorkspaceDomains(workspaceId);
   await closeLiveSessions(workspaceId, sessionIds);
   await deleteRows(ws!, userId, counts);
   await afterDelete(workspaceId, sessionIds);

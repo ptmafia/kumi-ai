@@ -1,0 +1,438 @@
+/**
+ * 客户自定义域名的状态机、后台检测、权限与通知（计划 docs/superpowers/plans/2026-11-22-ptengine-native.md Task 3；设计 2026-11-22-domains.md §3.3–§3.9）。
+ * 假 Cloudflare（sandbox/local-cloud/cf-api.mjs）+ 假 DNS 文件（KUMI_FAKE_DNS_FILE）；检测由测试时钟驱动（_tickSchedulerOnce / runCheck）。sqlite 与 pg 都跑。
+ */
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const tmp = mkdtempSync(join(tmpdir(), "kumi-domains-service-"));
+const dnsFile = join(tmp, "dns.json");
+writeFileSync(dnsFile, "{}");
+const CF = { token: "dom-svc-token", accountId: "acc-dom-svc", namespace: "ns-dom-svc", zoneId: "zone-dom-svc", kvNamespace: "kv-dom-svc" };
+Object.assign(process.env, {
+  CF_ACCOUNT_ID: CF.accountId,
+  CF_API_TOKEN: CF.token,
+  CF_PUBLISH_NAMESPACE: CF.namespace,
+  CF_PUBLISH_URL_TEMPLATE: "https://{name}.apps.kumi-test.dev/",
+  CF_SAAS_ZONE_ID: CF.zoneId,
+  CF_SAAS_CNAME_TARGET: "domains.kumi-test.dev",
+  CF_DOMAINS_KV_NAMESPACE_ID: CF.kvNamespace,
+  KUMI_FAKE_DNS_FILE: dnsFile,
+});
+const TARGET = "domains.kumi-test.dev";
+
+const { startFakeCloudflare } = await import("./helpers/fake-cloudflare.ts");
+const { setupTestDb, teardownTestDb, stopInflightRuns, seedWorkspace } = await import("./helpers/db.ts");
+const { startApp } = await import("./helpers/scripted-model.ts");
+// 证书默认很久才生效：由测试用 setHostname 决定什么时候生效
+const fake = await startFakeCloudflare({ ...CF, activateAfterMs: 3_600_000, hostnameMode: "auto" });
+process.env.CF_API_BASE = fake.base;
+await setupTestDb("domains-service");
+await import("../server/assets/hooks");
+const app = await startApp();
+after(async () => {
+  await stopInflightRuns();
+  await app.close();
+  await fake.close();
+  await teardownTestDb();
+  rmSync(tmp, { recursive: true, force: true });
+});
+
+const { repo } = await import("../server/db/data-source.ts");
+const { Memberships, Domains, DomainClaims, Notifications, ScheduledJobs, LandingPages, PtengineProfiles } = await import("../server/db/entities.ts");
+const S = await import("../server/domains/service.ts");
+const { registerDomainJobs } = await import("../server/domains/jobs.ts");
+const { verifyValue } = await import("../server/domains/token.ts");
+const { _setSchedulerClock, _tickSchedulerOnce, getJob } = await import("../server/engine/scheduler.ts");
+const { _resetRateLimitsForTests } = await import("../server/cluster/ratelimit.ts");
+const { createAsset } = await import("../server/assets/repo.ts");
+const { encrypt } = await import("../server/store");
+registerDomainJobs();
+
+let T = Date.now();
+_setSchedulerClock(() => T);
+const ws = app.workspace;
+const ownerRow = await repo(Memberships).findOneBy({ workspaceId: ws, role: "owner" });
+const owner = ownerRow!.userId;
+const ctx = { workspaceId: ws, userId: owner, role: "owner" as const };
+const B = await seedWorkspace({ workspaceId: "ws_dom_b", userId: "u_dom_b", name: "B" });
+
+/** 假 DNS：主机 → { txt, cname }（txt 记在 _kumi-verify.<host>） */
+const dns: Record<string, { txt?: string[]; cname?: string; a?: string[] }> = {};
+function setDns(host: string, o: { txt?: string[]; cname?: string | null }) {
+  if (o.txt !== undefined) dns[`_kumi-verify.${host}`] = { txt: o.txt };
+  if (o.cname !== undefined) dns[host] = o.cname ? { cname: o.cname } : {};
+  writeFileSync(dnsFile, JSON.stringify(dns));
+}
+const proveOwnership = (host: string, workspaceId = ws) => setDns(host, { txt: [verifyValue(workspaceId, host)], cname: TARGET });
+const rowOf = async (id: string) => (await repo(Domains).findOneBy({ id }))!;
+const check = (id: string, workspaceId = ws) => S.runCheck(workspaceId, id);
+const add = async (host: string, body: Record<string, unknown> = {}, as?: { cookie: string }) => app.request("/domains", "POST", { host, ...body }, as);
+async function addOk(host: string): Promise<string> {
+  const r = await add(host);
+  assert.equal(r.status, 200, r.text);
+  return r.body.id as string;
+}
+/** 跑到这一刻到点的检测都跑完（每轮最多认领几个） */
+async function drain(): Promise<void> {
+  for (let i = 0; i < 50 && (await _tickSchedulerOnce(T)) > 0; i++);
+}
+const notes = (id: string, kind: string) => repo(Notifications).count({ where: { assetId: id, kind } });
+
+async function seedProfile(name: string, domains: string[] = []): Promise<string> {
+  const a = await createAsset(ctx, "ptengine_profile", name, { sid: `s${Math.random().toString(36).slice(2, 9)}`, area: "JP", status: "connected", domain: domains[0] ?? "" });
+  const t = Date.now();
+  await repo(PtengineProfiles).insert({
+    id: a.id, workspaceId: ws, sid: a.summary.sid as string, area: "JP", accountId: "acc", accountUid: "uid", accountEmail: "ops@example.test", timeZone: "Asia/Tokyo",
+    domains: JSON.stringify(domains), status: "connected", statusReason: null, secret: encrypt("tok"), tokenVer: 1, tokenIssuedAt: t, tokenExpiresAt: t + 86_400_000,
+    renewingUntil: null, importedBy: owner, importedAt: t, connectedBy: owner, connectedAt: t, updatedAt: t,
+  });
+  return a.id;
+}
+
+test("state machine every edge：TXT 未见 / 不对 → 通过建主机名 → 证书就绪 → CNAME 被撤 / 证书过期 / 签发失败 → 重新签发恢复；续期中不降级；7 天过期释放；重新开始", async () => {
+  const host = "lp.edge-a.com";
+  const r = await add(host);
+  assert.equal(r.status, 200, r.text);
+  const id = r.body.id as string;
+  assert.equal(r.body.status, "dns_pending");
+  assert.deepEqual(r.body.records.map((x: any) => x.type), ["TXT", "CNAME"]);
+  assert.equal(r.body.records[1].value, TARGET);
+  assert.equal(r.body.nextAction, "set_dns");
+  assert.ok(r.body.expiresAt > T);
+  // 添加后马上排了检测
+  const job = await getJob(ws, S.CHECK_JOB, id);
+  assert.ok(job && Number(job.nextRunAt) <= T);
+
+  // TXT 还没设置：后台任务跑一次，记 OWNERSHIP_NOT_FOUND，一分钟后再来
+  await drain();
+  let row = await rowOf(id);
+  assert.equal(row.status, "dns_pending");
+  assert.equal(row.lastCheckCode, "OWNERSHIP_NOT_FOUND");
+  assert.equal(Number((await getJob(ws, S.CHECK_JOB, id))!.nextRunAt), T + 60_000);
+  assert.equal(JSON.parse(row.lastCheckDetail!).cname, "missing");
+
+  // 值不对（别的工作空间的 token）
+  setDns(host, { txt: [verifyValue("ws_other", host)] });
+  await check(id);
+  assert.equal((await rowOf(id)).lastCheckCode, "OWNERSHIP_MISMATCH");
+
+  // TXT 通过 → 认领、建主机名、签发中
+  proveOwnership(host);
+  await check(id);
+  row = await rowOf(id);
+  assert.equal(row.status, "issuing");
+  assert.ok(row.ownershipAt && row.cfHostnameId);
+  assert.equal(row.cfStatus, "pending");
+  assert.equal((await repo(DomainClaims).findOneBy({ host }))?.domainId, id);
+  assert.ok(fake.hostname(host));
+
+  // 证书就绪 → 已连接，路径表 KV 写了空表，通知添加人一次
+  fake.setHostname(host, { status: "active", sslStatus: "active" });
+  await check(id);
+  row = await rowOf(id);
+  assert.equal(row.status, "active");
+  assert.ok(row.activeAt);
+  assert.deepEqual(JSON.parse(fake.kvGet(`host:${host}`)!).routes, {});
+  assert.equal(await notes(id, "domain_active"), 1);
+  assert.equal((await S.domainView(ctx, id)).nextAction, "publish");
+  // 已连接后每天巡检
+  const after = await check(id);
+  assert.equal(after.nextRunAt, T + 86_400_000);
+
+  // 续期中 phase 短暂回签发中：不降级
+  fake.setHostname(host, { status: "active", sslStatus: "pending_validation" });
+  await check(id);
+  assert.equal((await rowOf(id)).status, "active");
+
+  // CNAME 被撤（Cloudflare 报 moved）→ 需要处理；恢复后回到已连接，不再发「已连接」
+  fake.setHostname(host, { status: "moved", sslStatus: "active" });
+  await check(id);
+  row = await rowOf(id);
+  assert.equal(row.status, "attention");
+  assert.equal(row.lastCheckCode, "CNAME_WRONG_TARGET");
+  assert.equal((await S.domainView(ctx, id)).nextAction, "fix_dns");
+  fake.setHostname(host, { status: "active", sslStatus: "active" });
+  await check(id);
+  assert.equal((await rowOf(id)).status, "active");
+  assert.equal(await notes(id, "domain_active"), 1);
+
+  // 证书过期 → 需要处理（重新签发）→ PATCH 后回到签发中 → 生效
+  fake.setHostname(host, { status: "active", sslStatus: "expired" });
+  await check(id);
+  row = await rowOf(id);
+  assert.equal(row.status, "attention");
+  assert.equal(row.lastCheckCode, "SSL_EXPIRED");
+  assert.equal((await S.domainView(ctx, id)).nextAction, "reissue");
+  const re = await app.request(`/domains/${id}/reissue`, "POST");
+  assert.equal(re.status, 200, re.text);
+  assert.equal(re.body.status, "issuing");
+  fake.setHostname(host, { status: "active", sslStatus: "active" });
+  await check(id);
+  assert.equal((await rowOf(id)).status, "active");
+
+  // 签发失败 → 需要处理 → 重新签发恢复
+  fake.setHostname(host, { status: "active", sslStatus: "validation_timed_out" });
+  await check(id);
+  assert.equal((await rowOf(id)).lastCheckCode, "SSL_FAILED");
+  assert.equal((await app.request(`/domains/${id}/reissue`, "POST")).status, 200);
+  fake.setHostname(host, { status: "active", sslStatus: "active" });
+  await check(id);
+  assert.equal((await rowOf(id)).status, "active");
+
+  // 被策略封禁：需要处理，不给重新签发
+  fake.setHostname(host, { status: "blocked", sslStatus: "active" });
+  await check(id);
+  assert.equal((await rowOf(id)).lastCheckCode, "HOSTNAME_BLOCKED");
+  assert.equal((await S.domainView(ctx, id)).nextAction, "contact_support");
+  assert.equal((await app.request(`/domains/${id}/reissue`, "POST")).body.code, "domain_blocked");
+
+  // 7 天过期：签发中（持有认领与主机名）的域名到期 → 释放主机名、KV、认领，资产保留；通知一次；任务删掉
+  const h2 = "lp.edge-b.com";
+  const id2 = await addOk(h2);
+  proveOwnership(h2);
+  setDns(h2, { cname: null });
+  await check(id2);
+  assert.equal((await rowOf(id2)).status, "issuing");
+  const T0 = T;
+  T += 7 * 86_400_000 + 1000;
+  await drain();
+  const r2 = await rowOf(id2);
+  assert.equal(r2.status, "expired");
+  assert.equal(r2.cfHostnameId, null);
+  assert.equal(fake.hostname(h2), undefined);
+  assert.equal(await repo(DomainClaims).findOneBy({ host: h2 }), null);
+  assert.equal(await getJob(ws, S.CHECK_JOB, id2), null);
+  assert.equal(await notes(id2, "domain_expired"), 1);
+  assert.equal((await S.domainView(ctx, id2)).nextAction, "restart");
+  // 重新开始：回到等待 DNS，计时重来，马上检测
+  const rs = await app.request(`/domains/${id2}/restart`, "POST");
+  assert.equal(rs.status, 200, rs.text);
+  assert.equal(rs.body.status, "dns_pending");
+  assert.equal(rs.body.expiresAt, T + 7 * 86_400_000);
+  assert.ok(Number((await getJob(ws, S.CHECK_JOB, id2))!.nextRunAt) <= T);
+  assert.equal((await app.request(`/domains/${id2}/restart`, "POST")).body.code, "domain_not_expired");
+  await check(id2);
+  assert.equal((await rowOf(id2)).status, "issuing");
+  void T0;
+});
+
+test("first ownership proof wins across workspaces：两个工作空间都加了同一个主机名，先证明所有权的得到，后来的说明被占用；新的添加直接拒绝", async () => {
+  const host = "lp.race-a.com";
+  const idA = await addOk(host);
+  const vB = await S.addDomain(B.ctx, { host });
+  // B 先放了 TXT
+  setDns(host, { txt: [verifyValue(B.workspaceId, host)], cname: TARGET });
+  await check(vB.id, B.workspaceId);
+  assert.equal((await rowOf(vB.id)).status, "issuing");
+  // A 的 TXT 也在了，但主机名已经被 B 认领
+  setDns(host, { txt: [verifyValue(B.workspaceId, host), verifyValue(ws, host)] });
+  await check(idA);
+  const a = await rowOf(idA);
+  assert.equal(a.status, "dns_pending");
+  assert.equal(a.lastCheckCode, "HOSTNAME_TAKEN_KUMI");
+  assert.equal((await S.domainView(ctx, idA)).nextAction, "resolve_conflict");
+  assert.equal(fake.hostnameNames().filter((h) => h === host).length, 1);
+  // 第三个工作空间再加：直接拒绝
+  const C = await seedWorkspace({ workspaceId: "ws_dom_c", userId: "u_dom_c", name: "C" });
+  await assert.rejects(S.addDomain(C.ctx, { host }), (e: any) => e.code === "domain_taken_kumi");
+});
+
+test("unverified rows do not occupy host：没验证的行不占主机名，别的工作空间照样能加", async () => {
+  const host = "lp.free-a.com";
+  await addOk(host);
+  const vB = await S.addDomain(B.ctx, { host });
+  assert.equal(vB.status, "dns_pending");
+  assert.equal(await repo(DomainClaims).findOneBy({ host }), null);
+  // 本空间重复添加：拒绝
+  assert.equal((await add(host)).body.code, "domain_exists");
+});
+
+test("taken by external platform explains：主机名一直 pending、DNS 的 CNAME 指向别处 → 记「指向别处」并带实际值", async () => {
+  const host = "lp.moving-a.com";
+  const id = await addOk(host);
+  setDns(host, { txt: [verifyValue(ws, host)], cname: "lp.brand.example-lp-platform.com" });
+  await check(id);
+  fake.setHostname(host, { status: "pending", sslStatus: "pending_validation" });
+  await check(id);
+  const row = await rowOf(id);
+  assert.equal(row.status, "issuing");
+  assert.equal(row.lastCheckCode, "CNAME_WRONG_TARGET");
+  const v = await S.domainView(ctx, id);
+  assert.equal(v.check.detail?.cname, "wrong_target");
+  assert.equal(v.check.detail?.cnameValue, "lp.brand.example-lp-platform.com");
+  assert.equal(v.nextAction, "set_dns");
+});
+
+test("CF unavailable postpones without state change：5xx / 限流只推迟（限流按 Retry-After），不改状态", async () => {
+  const host = "lp.flaky-a.com";
+  const id = await addOk(host);
+  proveOwnership(host);
+  await check(id);
+  assert.equal((await rowOf(id)).status, "issuing");
+  fake.failNext(2, 503);
+  const r1 = await check(id);
+  let row = await rowOf(id);
+  assert.equal(row.status, "issuing");
+  assert.equal(row.lastCheckCode, "CF_UNAVAILABLE");
+  assert.equal(r1.nextRunAt, T + 60_000);
+  fake.rateLimitNext(1, 120);
+  const r2 = await check(id);
+  assert.equal(r2.nextRunAt, T + 120_000);
+  assert.equal((await rowOf(id)).status, "issuing");
+  // 等待 DNS 阶段建主机名时不通：同样不改状态
+  const h2 = "lp.flaky-b.com";
+  const id2 = await addOk(h2);
+  proveOwnership(h2);
+  fake.failNext(2, 502);
+  await check(id2);
+  row = await rowOf(id2);
+  assert.equal(row.status, "dns_pending");
+  assert.equal(row.lastCheckCode, "CF_UNAVAILABLE");
+  await check(id2);
+  assert.equal((await rowOf(id2)).status, "issuing");
+});
+
+test("viewer cannot add, profile edit required：查看者 / 成员不能添加；对档案只有查看权限不能绑定；立即检测 10 秒一次", async () => {
+  const viewer = await app.addMember("viewer");
+  assert.equal((await add("lp.perm-a.com", {}, viewer)).status, 403);
+  const member = await app.addMember("member");
+  assert.equal((await add("lp.perm-a.com", {}, member)).status, 403);
+  const profile = await seedProfile("英国站", ["brand-perm.com"]);
+  const editor = await app.addMember("editor");
+  const denied = await add("lp.perm-a.com", { profileAssetId: profile }, editor);
+  assert.equal(denied.status, 403, denied.text);
+  const ok = await add("lp.perm-a.com", { profileAssetId: profile });
+  assert.equal(ok.status, 200, ok.text);
+  assert.equal(ok.body.profile.id, profile);
+  assert.equal(ok.body.profile.name, "英国站");
+  // 格式与保留名
+  assert.equal((await add("https://*.brand.com/")).body.code, "domain_host_invalid");
+  assert.equal((await add("x.kumi-test.dev")).body.details.reason, "reserved");
+  assert.equal((await add("10.0.0.1")).body.details.reason, "ip");
+  // 编辑者看得到（工作空间可见）但不能改档案、不能删；能点立即检测（10 秒一次）
+  const id = ok.body.id;
+  assert.equal((await app.request(`/domains/${id}`, "GET", undefined, editor)).status, 200);
+  assert.equal((await app.request(`/domains/${id}`, "PATCH", { profileAssetId: null }, editor)).status, 403);
+  assert.equal((await app.request(`/domains/${id}`, "DELETE", undefined, editor)).status, 403);
+  await _resetRateLimitsForTests("domain-check:");
+  assert.equal((await app.request(`/domains/${id}/check`, "POST", undefined, editor)).status, 200);
+  const again = await app.request(`/domains/${id}/check`, "POST");
+  assert.equal(again.status, 429);
+  assert.equal(again.body.code, "domain_check_throttled");
+  assert.equal((await app.request(`/domains/${id}/check`, "POST", undefined, viewer)).status, 403);
+});
+
+test("delete blocked with pages, takeDownAll then delete：有已发布页面 409 列出页面；全部下线后删除（进回收站、释放主机名）", async () => {
+  const host = "lp.pages-a.com";
+  const id = await addOk(host);
+  proveOwnership(host);
+  await check(id);
+  fake.setHostname(host, { status: "active", sslStatus: "active" });
+  await check(id);
+  const page = await app.request("/landing-pages", "POST", { name: "春季活动" });
+  assert.equal(page.status, 200, page.text);
+  await repo(LandingPages).update({ id: page.body.id }, { publishedVersion: 1, host: "kumi", domainId: id, path: "/spring", publishedUrl: `https://${host}/spring/` });
+  const blocked = await app.request(`/domains/${id}`, "DELETE");
+  assert.equal(blocked.status, 409);
+  assert.equal(blocked.body.code, "domain_has_pages");
+  assert.deepEqual(blocked.body.details.pages.map((p: any) => [p.name, p.path]), [["春季活动", "/spring"]]);
+  // 走资产回收站也一样拦
+  assert.equal((await app.request(`/assets/${id}`, "DELETE")).status, 409);
+  const v = await S.domainView(ctx, id);
+  assert.equal(v.pages.length, 1);
+  const done = await app.request(`/domains/${id}?takeDownAll=1`, "DELETE");
+  assert.equal(done.status, 200, done.text);
+  assert.equal((await repo(LandingPages).findOneBy({ id: page.body.id }))!.publishedVersion, null);
+  // 进了回收站：后台检测释放主机名、KV、认领
+  await drain();
+  const row = await rowOf(id);
+  assert.equal(row.cfHostnameId, null);
+  assert.equal(fake.hostname(host), undefined);
+  assert.equal(fake.kvGet(`host:${host}`), undefined);
+  assert.equal(await repo(DomainClaims).findOneBy({ host }), null);
+});
+
+test("restore from trash rechecks claim：恢复后重新检测，主机名期间被别的工作空间认领就说明被占用", async () => {
+  const host = "lp.restore-a.com";
+  const id = await addOk(host);
+  proveOwnership(host);
+  await check(id);
+  assert.equal((await rowOf(id)).status, "issuing");
+  assert.equal((await app.request(`/assets/${id}`, "DELETE")).status, 200);
+  await drain();
+  assert.equal(await repo(DomainClaims).findOneBy({ host }), null);
+  assert.equal((await rowOf(id)).status, "dns_pending");
+  // 期间 B 认领了
+  const vB = await S.addDomain(B.ctx, { host });
+  setDns(host, { txt: [verifyValue(B.workspaceId, host), verifyValue(ws, host)] });
+  await check(vB.id, B.workspaceId);
+  assert.equal((await rowOf(vB.id)).status, "issuing");
+  const restored = await app.request(`/assets/${id}/restore`, "POST");
+  assert.equal(restored.status, 200, restored.text);
+  assert.ok(Number((await getJob(ws, S.CHECK_JOB, id))!.nextRunAt) <= T);
+  await drain();
+  const row = await rowOf(id);
+  assert.equal(row.status, "dns_pending");
+  assert.equal(row.lastCheckCode, "HOSTNAME_TAKEN_KUMI");
+  // 彻底删除：认领与明细一起删，B 的认领不受影响
+  assert.equal((await app.request(`/assets/${id}`, "DELETE")).status, 200);
+  assert.equal((await app.request(`/assets/${id}?purge=1`, "DELETE")).status, 200);
+  assert.equal(await repo(Domains).findOneBy({ id }), null);
+  assert.equal((await repo(DomainClaims).findOneBy({ host }))?.domainId, vB.id);
+  assert.equal(await repo(ScheduledJobs).findOneBy({ workspaceId: ws, kind: S.CHECK_JOB, key: id }), null);
+});
+
+test("profile trash blocked while domains bound：档案下还有域名就不能进回收站，列出域名", async () => {
+  const profile = await seedProfile("日本站");
+  const r = await add("lp.prof-a.com", { profileAssetId: profile });
+  assert.equal(r.status, 200, r.text);
+  const blocked = await app.request(`/assets/${profile}`, "DELETE");
+  assert.equal(blocked.status, 409, blocked.text);
+  assert.equal(blocked.body.code, "profile_has_domains");
+  assert.deepEqual(blocked.body.details.domains.map((d: any) => d.name), ["lp.prof-a.com"]);
+  // 改成不绑档案（没有已发布页面，不用确认）后就能删
+  const p = await app.request(`/domains/${r.body.id}`, "PATCH", { profileAssetId: null });
+  assert.equal(p.status, 200, p.text);
+  assert.equal(p.body.profile, null);
+  assert.equal((await app.request(`/assets/${profile}`, "DELETE")).status, 200);
+});
+
+test("notifications once per transition：同一次迁移只通知一次（重复检测、两路并发检测都一样）", async () => {
+  const host = "lp.notify-a.com";
+  const id = await addOk(host);
+  proveOwnership(host);
+  await check(id);
+  fake.setHostname(host, { status: "active", sslStatus: "active" });
+  await Promise.all([check(id), check(id), S.runCheck(ws, id)]);
+  await check(id);
+  assert.equal(await notes(id, "domain_active"), 1);
+  fake.setHostname(host, { status: "moved", sslStatus: "active" });
+  await Promise.all([check(id), check(id)]);
+  await check(id);
+  await check(id);
+  assert.equal(await notes(id, "domain_attention"), 1);
+  const n = await repo(Notifications).findOneBy({ assetId: id, kind: "domain_attention" });
+  assert.equal(n!.userId, owner);
+  assert.equal(JSON.parse(n!.data).name, host);
+});
+
+test("limit 20 per workspace：最多 20 个（不含回收站），满了 409；回收站里的恢复时也算", async () => {
+  const used = (await app.request("/domains")).body.used as number;
+  assert.equal((await app.request("/domains")).body.limit, 20);
+  const ids: string[] = [];
+  for (let i = used; i < 20; i++) ids.push((await S.addDomain(ctx, { host: `lp${i}.limit-a.com` })).id);
+  const full = await add("lp.limit-over.com");
+  assert.equal(full.status, 409);
+  assert.equal(full.body.code, "domain_limit");
+  const list = await app.request("/domains");
+  assert.equal(list.body.used, 20);
+  assert.equal(list.body.enabled, true);
+  // 删一个就能再加；回收站里那个恢复时超了上限
+  assert.equal((await app.request(`/domains/${ids[0]}`, "DELETE")).status, 200);
+  assert.equal((await add("lp.limit-over.com")).status, 200);
+  assert.equal((await app.request(`/assets/${ids[0]}/restore`, "POST")).body.code, "domain_limit");
+});

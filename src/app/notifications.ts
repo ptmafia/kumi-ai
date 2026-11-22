@@ -13,7 +13,7 @@ import { noteText } from "@/features/automations/model";
 
 export type NotificationItem = {
   id: string;
-  kind: "share" | "transfer" | "handover" | "role" | "setup_request" | "approval_pending" | "question_pending" | "review_requested" | "review_responded" | "review_closed" | "ontology_auto_apply" | "ontology_rule" | "ontology_rule_paused" | "automation" | "automation_paused" | "automation_takeover" | "run_as_changed" | "billing" | "integration_copied" | "provider_copied" | "ontology_sync" | "shopify_privacy" | "ptengine_reconnect";
+  kind: "share" | "transfer" | "handover" | "role" | "setup_request" | "approval_pending" | "question_pending" | "review_requested" | "review_responded" | "review_closed" | "ontology_auto_apply" | "ontology_rule" | "ontology_rule_paused" | "automation" | "automation_paused" | "automation_takeover" | "run_as_changed" | "billing" | "integration_copied" | "provider_copied" | "ontology_sync" | "shopify_privacy" | "ptengine_reconnect" | "domain_active" | "domain_attention" | "domain_expired" | "domain_ptengine_reg";
   actorName: string;
   assetId: string | null;
   assetAvailable: boolean;
@@ -183,6 +183,18 @@ export function notificationText(n: Pick<NotificationItem, "kind" | "actorName" 
     case "ptengine_reconnect":
       // Ptengine 档案的连接失效了（server/integrations/ptengine/profiles.ts）：点开去档案详情重新连接
       return t("Ptengine 档案「{name}」的连接失效了，本体和 Agent 暂时取不到它的数据：打开档案点「重新连接」，登录一次 Ptengine 就能恢复", { name });
+    case "domain_active":
+      // 客户自定义域名（server/domains）：第一次连上、需要处理、7 天没完成验证已过期、Ptengine 采集登记仍未生效；点开去域名详情
+      return t("域名 {name} 已连接，可以把落地页发布上去了", { name });
+    case "domain_attention":
+      if (n.data.reason === "SSL_EXPIRED") return t("域名 {name} 的 HTTPS 证书已过期，页面暂时打不开：打开域名点「重新签发」", { name });
+      if (n.data.reason === "SSL_FAILED" || n.data.reason === "CAA_BLOCKED") return t("域名 {name} 的 HTTPS 证书没能签发：打开域名看原因，修好后点「重新签发」", { name });
+      if (n.data.reason === "HOSTNAME_BLOCKED") return t("域名 {name} 被停用了，页面打不开：请联系 Kumi 支持", { name });
+      return t("域名 {name} 的 CNAME 不再指向 Kumi，页面打不开了：打开域名按提示修改 DNS", { name });
+    case "domain_expired":
+      return t("域名 {name} 7 天内没有完成验证，已过期：打开域名点「重新开始」", { name });
+    case "domain_ptengine_reg":
+      return t("域名 {name} 还没有登记进 Ptengine 档案的采集范围，这个域名上的页面暂时不会被 Ptengine 采集", { name });
     case "provider_copied": {
       // 另一位所有者把模型连接复制到了自己管理的工作空间（server/provider-copy.ts）：点开回到模型连接
       const workspace = n.data.wsName ?? "";

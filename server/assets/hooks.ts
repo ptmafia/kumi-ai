@@ -194,6 +194,9 @@ onPurge("file", async (ctx, a) => {
 onTrash("ptengine_profile", async (ctx, a) => {
   const { assertProfileUnused } = await import("../integrations/ptengine/profiles.ts");
   await assertProfileUnused(ctx, a.id, a.name);
+  // 档案下还有域名就拦（设计 2026-11-22-domains §3.8）
+  const { assertProfileHasNoDomains } = await import("../domains/service.ts");
+  await assertProfileHasNoDomains(ctx, a.id, a.name);
 });
 onPurge("ptengine_profile", async (ctx, a) => {
   const { purgeProfileRows } = await import("../integrations/ptengine/profiles.ts");
@@ -206,11 +209,26 @@ onPurge("ptengine_profile", async (ctx, a) => {
  */
 onPurge("domain", async (ctx, a) => {
   const ws = ctx.workspaceId;
+  // 还持有自定义主机名就先释放（事务外调 Cloudflare；失败就不删），删检测任务
+  const { beforePurgeDomain } = await import("../domains/service.ts");
+  await beforePurgeDomain(ws, a.id);
   await transaction(async () => {
     await repo(LandingPages).update({ workspaceId: ws, domainId: a.id }, { domainId: null, path: null });
-    await repo(DomainClaims).delete({ workspaceId: ws, domainId: a.id });
+    // 先删 domains 行再删认领：检测写认领时锁着 domains 行（server/domains/service.ts claimHost），这里删行要等它提交，
+    // 之后删认领的语句能看到它刚插的认领——不会留下孤儿认领
     await repo(Domains).delete({ workspaceId: ws, id: a.id });
+    await repo(DomainClaims).delete({ workspaceId: ws, domainId: a.id });
   });
+});
+
+/** 域名进回收站：下面有已发布页面就拦（409 domain_has_pages）；否则排一次检测去释放主机名。恢复时重新检测（主机名可能已被别人认领） */
+onTrash("domain", async (ctx, a) => {
+  const { beforeTrashDomain } = await import("../domains/service.ts");
+  await beforeTrashDomain(ctx, a.id);
+});
+onRestore("domain", async (ctx, a) => {
+  const { beforeRestoreDomain } = await import("../domains/service.ts");
+  await beforeRestoreDomain(ctx, a.id);
 });
 
 /** 落地页组件（设计 §16）：明细随资产删；引用记录一起删（还引用它的落地页在页面检查里报组件找不到） */

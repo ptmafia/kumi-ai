@@ -19,6 +19,10 @@ export const DOMAIN_CHECK_CODES = [
   "CAA_BLOCKED",
   "SSL_FAILED",
   "CF_UNAVAILABLE",
+  // Task 3 补充：证书过期（曾经可用）、主机名不被接受（格式 / 配额）、被策略封禁（不能重新签发，要联系支持）
+  "SSL_EXPIRED",
+  "HOSTNAME_REJECTED",
+  "HOSTNAME_BLOCKED",
 ] as const;
 export type DomainCheckCode = (typeof DOMAIN_CHECK_CODES)[number];
 
@@ -39,3 +43,53 @@ export const DOMAIN_MAX_PAGES = 500;
 export const DOMAIN_VERIFY_WINDOW_MS = 7 * 86_400_000;
 /** TXT 记录的前缀：_kumi-verify.<host>（也接受主域上的同名记录） */
 export const VERIFY_RECORD_PREFIX = "_kumi-verify";
+
+/**
+ * 一次检测里逐条看到的结果（domains.lastCheckDetail 存这份 JSON；接入指引按它给每条记录标「已检测到 / 还没检测到」）：
+ *   ownership：TXT 找到了本工作空间的值 / 找到了 kumi-verify 但值不对（多半是别的工作空间的或抄错了）/ 没有；
+ *   cname：指向 Kumi / 没有 / 指向别处（cnameValue 是实际值）/ 只有 A 记录（可能做了 CNAME 拉平）；
+ *   dnsFailed：这次 DNS 查询本身失败（不代表记录被撤，只影响诊断文案）。
+ */
+export type DomainCheckDetail = {
+  ownership: "found" | "mismatch" | "missing";
+  cname: "ok" | "missing" | "wrong_target" | "a_record";
+  cnameValue: string | null;
+  a: string[];
+  dnsFailed?: boolean;
+};
+
+/** 下一步该做什么（界面主按钮）：改 DNS / 等证书 / 发布页面 / 修 DNS / 重新签发 / 重新开始 / 联系支持 / 换个主机名 */
+export type DomainNextAction = "set_dns" | "wait" | "publish" | "fix_dns" | "reissue" | "restart" | "contact_support" | "resolve_conflict";
+
+/** 用着这个域名的已发布页面（看不到的页面只计数） */
+export type DomainPageRef = { id: string; name: string; path: string; url: string | null };
+
+/** GET /api/domains/:id */
+export type DomainView = {
+  id: string;
+  host: string;
+  unicode: string;
+  isApex: boolean;
+  status: DomainStatus;
+  profile: { id: string; name: string | null } | null;
+  records: DnsRecord[];
+  check: { at: number | null; code: DomainCheckCode | null; detail: DomainCheckDetail | null };
+  cert: { cfStatus: string | null; sslStatus: string | null };
+  ownershipAt: number | null;
+  activeAt: number | null;
+  ptengineReg: PtengineReg;
+  ptengineRegDomain: string | null;
+  pages: DomainPageRef[];
+  hiddenPages: number;
+  nextAction: DomainNextAction;
+  /** 下一次后台检测的时间（没有排就 null） */
+  nextCheckAt: number | null;
+  /** 还没连上时：到这个时间没完成就过期 */
+  expiresAt: number | null;
+  permission: "view" | "edit" | "manage";
+  createdAt: number;
+};
+
+/** GET /api/domains：enabled = 平台配齐了自定义域名；used / limit 是这个工作空间的个数与上限 */
+export type DomainListItem = { id: string; host: string; unicode: string; status: DomainStatus; profileAssetId: string | null; ptengineReg: PtengineReg; lastCheckCode: DomainCheckCode | null; activeAt: number | null; pages: number; permission: "view" | "edit" | "manage" };
+export type DomainList = { enabled: boolean; items: DomainListItem[]; used: number; limit: number };

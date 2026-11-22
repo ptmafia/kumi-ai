@@ -27,7 +27,8 @@ test("「商店管理」在设置里平台管理员才看得到的「平台管�
   assert.ok(owner.every((s) => !s.items.includes("store")));
   const admin = settingsSections("member", true);
   // 计费 B9：平台管理多一个「订阅」（含价目），计划 §I「平台管理分区 1 → 2」
-  assert.deepEqual(admin.at(-1), { title: "平台管理", items: ["store", "subscriptions", "quality", "pilot"] });
+  // 客户自定义域名第 1 期整改 A15：平台管理多一个「域名健康」
+  assert.deepEqual(admin.at(-1), { title: "平台管理", items: ["store", "subscriptions", "quality", "pilot", "domain-health"] });
   assert.deepEqual(admin[0].items, ["models", "usage", "connected-apps", "data", "personalization"]);
 });
 

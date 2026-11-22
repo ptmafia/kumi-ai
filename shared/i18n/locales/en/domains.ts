@@ -71,5 +71,15 @@ const dict: Record<string, string> = {
   "只能跳转到这个工作空间里另一个已连接的域名": "You can only redirect to another connected domain in this workspace.",
   "{to} 自己跳转到了 {next}：直接选 {next}，访客不用连跳两次": "{to} itself redirects to {next}. Choose {next} directly so visitors aren't redirected twice.",
   "{from} 正跳转到这个域名：先把它们改成直接跳到别处或取消，这个域名才能再跳转": "{from} redirect to this domain. Point them somewhere else or remove their redirects before this domain can redirect.",
+  "audit::添加域名": "Added a domain",
+  "audit::删除域名": "Deleted a domain",
+  "audit::修改域名计入的 Ptengine 档案": "Changed a domain's Ptengine profile",
+  "audit::重新检查域名的 Ptengine 登记": "Rechecked a domain's Ptengine registration",
+  "audit::把域名登记进 Ptengine 档案": "Registered a domain in a Ptengine profile",
+  "audit::从 Ptengine 档案移除域名": "Removed a domain from a Ptengine profile",
+  "audit::重新签发域名证书": "Reissued a domain certificate",
+  "audit::重新开始接入域名": "Restarted domain setup",
+  "audit::修改域名的访问设置（跳转、404 页）": "Changed a domain's access settings (redirect, 404 page)",
+  "audit::重试 Ptengine 档案的初始化": "Retried Ptengine profile setup",
 };
 export default dict;

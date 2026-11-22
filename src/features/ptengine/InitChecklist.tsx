@@ -591,7 +591,7 @@ export function InitCard({ profileId }: { profileId: string }) {
             </p>
             {!allDone && (
               <div className="h-1 overflow-hidden rounded-full bg-border-soft" role="progressbar" aria-label={t("初始化进度")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
-                <div className="h-full rounded-full bg-ok-fg transition-[width] duration-base ease-standard" style={{ width: `${pct}%` }} />
+                <div className="h-full w-full origin-left rounded-full bg-ok-fg transition-transform duration-base ease-standard" style={{ transform: `scaleX(${pct / 100})` }} />
               </div>
             )}
             {!allDone && !isOpen && left.length > 0 && (

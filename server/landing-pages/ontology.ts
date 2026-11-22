@@ -4,13 +4,16 @@
  * - 类型：发布时（发布人是登录的编辑者）确保公共本体里有原生类型「落地页」(landing_page) 与「落地页每日数据」(landing_page_daily_stats，
  *   按页面关联「落地页」)，照 server/forms/ontology.ts：已发布就不动；发布人能发布公共本体就直接发布这一项，否则写进草稿等能发布的人发布。
  *   本体里已有同键的原生类型就复用（写入时只填它有的属性）。每日数据不用 landing_page_daily 这个键：GA4 数据包已经用它表示「每日落地页访问」（数据源类型，不能写）。
- * - 写对象：发布 / 下线 / 改地址后写「落地页」（名称、地址、当前版本、发布时间、是否在线、托管方式、转化目标）；
+ * - 写对象：发布 / 下线 / 改地址后写「落地页」（名称、地址、当前版本、发布时间、是否在线、托管方式、域名、所属站点、转化目标）；
+ *   写法区分「不动」（undefined）与「清空」（null）：下线、离开客户域名后托管方式 / 域名 / 站点等清掉，不留旧值。
+ *   所属站点存 Ptengine 档案的 sid（site，与本体多站点设计 2026-11-22-ontology-multi-site.md 的站点实体 site.site_id 同一个键，将来直接按外键关系连上），
+ *   档案名只用于显示（site_name）；域名换档案、档案改名后由后台任务 lp_onto_rewrite 重写受影响页面的对象（可恢复，scheduleRewrite）。
  *   信标按节流把当天的打开 / 点击 / 提交写成「落地页每日数据」（类型已发布、是原生类型才写；幂等：对象 id 由页面 + 日期定）。
  * - 广告落地页匹配（adMatchFor）：本体里已存的对象有「链接」属性与已发布地址同主机同路径时，算对上了；没有就不返回（界面不显示这一行）。
  */
 import { randomUUID } from "node:crypto";
 import { repo } from "../db/data-source.ts";
-import { Assets, LandingPages, LandingPageStats, OntoObjects } from "../db/entities.ts";
+import { Assets, LandingPages, LandingPageStats, OntoObjects, PtengineProfiles } from "../db/entities.ts";
 import { log } from "../log";
 import { ExpiringMap } from "../rate-window.ts";
 import { onInvalidate } from "../cluster/invalidate.ts";
@@ -35,7 +38,7 @@ export function pageType(locale: Locale = "zh"): ObjectTypeDef {
     name: PAGE_TYPE,
     title: T(msg("落地页")),
     synonyms: [T(msg("落地页")), "landing page", "ランディングページ", "LP"],
-    description: T(msg("用 Kumi 做的落地页：叫什么、发布在哪个地址（客户自己的域名或 Kumi 地址）、属于哪个 Ptengine 档案、线上是第几版、什么时候发布的、转化目标是什么。")),
+    description: T(msg("用 Kumi 做的落地页：叫什么、发布在哪个地址（客户自己的域名或 Kumi 地址）、访问数据计入哪个站点（Ptengine 档案）、线上是第几版、什么时候发布的、转化目标是什么。")),
     kind: "entity",
     origin: "native",
     storage: "stored",
@@ -50,7 +53,8 @@ export function pageType(locale: Locale = "zh"): ObjectTypeDef {
       p(locale, "online", "boolean", msg("是否在线"), msg("页面现在能不能打开（下线后为否）。")),
       p(locale, "host", "text", msg("托管方式"), msg("页面发在哪：客户自己的域名（domain）、Kumi 托管（kumi），或工作空间的应用发布地址（edge）。")),
       p(locale, "domain", "text", msg("域名"), msg("页面发布所在的客户域名（例如 lp.brand.com）；发在 Kumi 地址时为空。"), { index: true }),
-      p(locale, "ptengine_profile", "text", msg("所属档案"), msg("域名所属的 Ptengine 档案：这个页面的访问数据计入这个档案。")),
+      p(locale, "site_name", "text", msg("所属站点"), msg("页面所在域名归属的站点（Ptengine 档案）的名字：这个页面的访问数据计入这个站点。发在 Kumi 地址或已下线时为空。")),
+      p(locale, "site", "identifier", msg("站点编号"), msg("所属站点在 Ptengine 里的档案编号（技术细节，按站点筛选、关联时用）。"), { index: true }),
       p(locale, "goal", "text", msg("转化目标"), msg("这个落地页希望访客做什么（例如领取试用装、预约）。")),
     ],
   };
@@ -142,60 +146,124 @@ async function envOf(workspaceId: string): Promise<Env | null> {
   return types.size ? { ctx: sysCtx(workspaceId), rt, types } : null;
 }
 
+/**
+ * 只留类型里有的属性；undefined = 不动（不写这一项），null / 空串 = 清空（写成 null，updateObject 按 patch 删掉这一项）
+ */
 function fit(t: ObjectTypeDef, value: Record<string, unknown>): Record<string, unknown> {
   const names = new Set(t.properties.filter((x) => !x.retired).map((x) => x.name));
-  return Object.fromEntries(Object.entries(value).filter(([k, v]) => names.has(k) && v !== null && v !== undefined && v !== ""));
+  return Object.fromEntries(Object.entries(value).filter(([k, v]) => names.has(k) && v !== undefined).map(([k, v]) => [k, v === "" ? null : v]));
 }
 
-/** 写一个对象：没有就建，有就只改变了的属性 */
-async function upsert(env: Env, typeName: string, value: Record<string, unknown>): Promise<void> {
+const filled = (v: Record<string, unknown>) => Object.fromEntries(Object.entries(v).filter(([, x]) => x !== null));
+
+/**
+ * 写一个对象：没有就建（清空的项不写），有就只改变了的属性（清空 = 现在有值、要变成没有）。
+ * onlyExisting：只改已有的对象，没有不建（后台重写用：页面从没进过本体的不因为换档案而多出一个对象）
+ */
+async function upsert(env: Env, typeName: string, value: Record<string, unknown>, o: { onlyExisting?: boolean } = {}): Promise<void> {
   const def = env.types.get(typeName);
   if (!def) return;
   const v = fit(def, value);
-  const key = keyOf(def, v);
+  const key = keyOf(def, filled(v));
   if (key === null) return;
   const workspaceId = env.ctx.workspaceId;
   const oid = objectId(workspaceId, typeName, key);
   const { insertObject, updateObject } = await import("../ontology/objects.ts");
-  const o = await repo(OntoObjects).findOne({ where: { workspaceId, id: oid }, select: { id: true, value: true, deletedAt: true } });
-  if (!o || (o.deletedAt !== null && o.deletedAt !== undefined)) return void (await insertObject(env.ctx, env.rt, typeName, v));
+  const row = await repo(OntoObjects).findOne({ where: { workspaceId, id: oid }, select: { id: true, value: true, deletedAt: true } });
+  if (!row || (row.deletedAt !== null && row.deletedAt !== undefined)) {
+    if (!o.onlyExisting) await insertObject(env.ctx, env.rt, typeName, filled(v));
+    return;
+  }
   let cur: Record<string, unknown> = {};
   try {
-    cur = JSON.parse(o.value) as Record<string, unknown>;
+    cur = JSON.parse(row.value) as Record<string, unknown>;
   } catch {
     /* 坏数据按全改 */
   }
-  const changed = Object.fromEntries(Object.entries(v).filter(([k, x]) => cur[k] !== x));
+  const changed = Object.fromEntries(Object.entries(v).filter(([k, x]) => (x === null ? cur[k] !== undefined && cur[k] !== null : cur[k] !== x)));
   if (Object.keys(changed).length) await updateObject(env.ctx, env.rt, oid, changed);
 }
 
-/** 「落地页」对象（发布、下线、改地址后） */
-export async function writePageObject(workspaceId: string, pageId: string): Promise<void> {
+/**
+ * 「落地页」对象（发布、下线、改地址后；域名换档案 / 档案改名后由 lp_onto_rewrite 带 onlyExisting 重写）。
+ * 每一项都给值：不在线、不在客户域名上时托管方式 / 域名 / 站点写 null（清空旧值）。
+ */
+export async function writePageObject(workspaceId: string, pageId: string, o: { onlyExisting?: boolean } = {}): Promise<void> {
   const env = await envOf(workspaceId);
   if (!env?.types.has(PAGE_TYPE)) return;
   const row = await repo(LandingPages).findOneBy({ id: pageId, workspaceId });
   const asset = await repo(Assets).findOne({ where: { id: pageId }, select: { id: true, name: true } });
   if (!row || !asset) return;
-  // 发在客户域名上：域名与它所属的档案（档案名；看不到名字时用 sid）
+  // 发在客户域名上：域名与它所属的站点（Ptengine 档案：存 sid；名字只用于显示，档案在回收站里时不显示名字）
   const { domainPlacementOf } = await import("./service.ts");
   const place = row.publishedVersion ? await domainPlacementOf(row) : null;
-  let profile: string | null = null;
+  let site: string | null = null;
+  let siteName: string | null = null;
   if (place?.profileAssetId) {
-    const pa = await repo(Assets).findOne({ where: { id: place.profileAssetId, workspaceId }, select: { id: true, name: true, deletedAt: true } });
-    profile = pa && !pa.deletedAt ? pa.name : null;
+    const pr = await repo(PtengineProfiles).findOne({ where: { id: place.profileAssetId, workspaceId }, select: { id: true, sid: true } });
+    const pa = pr ? await repo(Assets).findOne({ where: { id: pr.id, workspaceId }, select: { id: true, name: true, deletedAt: true } }) : null;
+    site = pr?.sid ?? null;
+    siteName = pa && !pa.deletedAt ? pa.name : null;
   }
   const { hostToUnicode } = await import("../../shared/domains/host.ts");
-  await upsert(env, PAGE_TYPE, {
-    page_id: row.id,
-    name: asset.name,
-    url: row.publishedUrl,
-    version: row.publishedVersion,
-    published_at: row.publishedVersion ? new Date(row.updatedAt).toISOString() : null,
-    online: !!row.publishedVersion,
-    host: row.publishedVersion ? (place ? "domain" : row.host === "edge" ? "edge" : "kumi") : null,
-    domain: place ? hostToUnicode(place.host) : null,
-    ptengine_profile: profile,
-    goal: settingsOf(row).goal,
+  await upsert(
+    env,
+    PAGE_TYPE,
+    {
+      page_id: row.id,
+      name: asset.name,
+      url: row.publishedUrl,
+      version: row.publishedVersion,
+      published_at: row.publishedVersion ? new Date(row.updatedAt).toISOString() : null,
+      online: !!row.publishedVersion,
+      host: row.publishedVersion ? (place ? "domain" : row.host === "edge" ? "edge" : "kumi") : null,
+      domain: place ? hostToUnicode(place.host) : null,
+      site,
+      site_name: siteName,
+      goal: settingsOf(row).goal,
+    },
+    o,
+  );
+}
+
+// ── 域名换档案 / 档案改名后重写（可恢复） ─────────────────────────────────
+// 定时任务 lp_onto_rewrite（键 = domain:<域名 id> 或 profile:<档案 id>）：在改档案的同一个事务里排（scheduleRewrite），崩溃 / 重启后由任意 worker 接着做；
+// 每次排带新的序号（payload.seq），跑的过程中又被要求就放回空闲、稍后再跑一次（rerunDelayMs），不漏最后一次改动。
+
+const REWRITE_JOB = "lp_onto_rewrite";
+
+/** 排一次重写：域名换了档案（domainId）或档案改了名（profileId）。可以在事务里调 */
+export async function scheduleRewrite(workspaceId: string, target: { domainId: string } | { profileId: string }): Promise<void> {
+  const { ensureJob, schedulerNow } = await import("../engine/scheduler.ts");
+  const key = "domainId" in target ? `domain:${target.domainId}` : `profile:${target.profileId}`;
+  await ensureJob(workspaceId, REWRITE_JOB, key, schedulerNow(), { seq: randomUUID() });
+  (await import("../db/data-source.ts")).afterCommit((await import("../engine/scheduler.ts")).kickScheduler);
+}
+
+/** 这个键下受影响的页面：域名上的页面 / 档案下所有域名上的页面 */
+async function pagesFor(workspaceId: string, key: string): Promise<string[]> {
+  const [kind, id] = [key.slice(0, key.indexOf(":")), key.slice(key.indexOf(":") + 1)];
+  let domainIds: string[] = [];
+  if (kind === "domain") domainIds = [id];
+  else if (kind === "profile") {
+    const { Domains } = await import("../db/entities.ts");
+    domainIds = (await repo(Domains).find({ where: { workspaceId, profileAssetId: id }, select: { id: true } })).map((d) => d.id);
+  }
+  if (!domainIds.length) return [];
+  const { In } = await import("typeorm");
+  return (await repo(LandingPages).find({ where: { workspaceId, domainId: In(domainIds) }, select: { id: true } })).map((r) => r.id);
+}
+
+/** 登记定时任务种类 lp_onto_rewrite（server/index.ts 启动时调用；只有 worker 节点认领） */
+export async function registerRewriteJob(): Promise<void> {
+  const { registerJobKind } = await import("../engine/scheduler.ts");
+  registerJobKind(REWRITE_JOB, {
+    timeoutMs: 120_000,
+    rerunDelayMs: 1_000,
+    async handler(ctx, job) {
+      for (const id of await pagesFor(ctx.workspaceId, job.key)) await writePageObject(ctx.workspaceId, id, { onlyExisting: true });
+      return { nextRunAt: null };
+    },
   });
 }
 

@@ -278,8 +278,9 @@ await (await import("./forms/shopify.ts")).registerShopifyJob();
 // 试用与风控（B10）：登记 billingTick 的 trial / velocity / reconcile 步骤、试用中付费、拒付与绑卡的处理（server/billing/trial.ts、risk.ts）
 await import("./billing/trial");
 await import("./billing/risk");
-// 落地页每日数据写进本体（server/landing-pages/ontology.ts）：可恢复的定时任务种类 lp_daily
+// 落地页写进本体（server/landing-pages/ontology.ts）：可恢复的定时任务种类 lp_daily（每日数据）、lp_onto_rewrite（域名换档案 / 档案改名后重写落地页对象）
 await (await import("./landing-pages/ontology.ts")).registerDailySyncJob();
+await (await import("./landing-pages/ontology.ts")).registerRewriteJob();
 // 落地页 SEO 的 AI 后台任务（server/landing-pages/seo-ai.ts）：AI 写、AI 体检、一键优化，种类 lp_seo_ai
 await (await import("./landing-pages/seo-ai.ts")).registerSeoAiJob();
 // 设计规范的解析（server/design-spec/service.ts）：官网 / 品牌手册解析的后台任务，种类 design_spec_parse

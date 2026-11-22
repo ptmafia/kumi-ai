@@ -741,6 +741,7 @@ export async function setDomainProfile(ctx: Context, id: string, input: { profil
   await transaction(async () => {
     await patchRow(row, { profileAssetId: next, ...reg.regFields(null, calc, clock()) });
     if (all.length) await applyToDomain(ctx, id, ui);
+    await (await import("../landing-pages/ontology.ts")).scheduleRewrite(ctx.workspaceId, { domainId: id });
   });
   kickScheduler();
   await audit(ctx, "domain.profile_changed", id, { host: row.host, profileAssetId: next });
@@ -784,6 +785,7 @@ export async function setDomainProfileIf(ctx: Context, id: string, from: string 
     await writeSummary(row);
     const { all } = await pagesOf(ctx, id);
     if (all.length) await applyToDomain(ctx, id, ui);
+    await (await import("../landing-pages/ontology.ts")).scheduleRewrite(ctx.workspaceId, { domainId: id });
   });
   if (!written) return false;
   kickScheduler();

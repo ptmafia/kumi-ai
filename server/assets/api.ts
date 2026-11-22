@@ -465,6 +465,8 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
     const a = await patchAsset(ctx, id, b);
     // 会话的名字同时在会话表里（侧栏、会话页显示的是它）
     if (a.kind === "conversation" && b.name) await repo(Sessions).update({ id, workspaceId: ctx.workspaceId }, { name: a.name });
+    // Ptengine 档案改名：本体里落地页对象的「所属站点」名字跟着变（后台重写，可恢复；server/landing-pages/ontology.ts）
+    if (a.kind === "ptengine_profile" && b.name) await (await import("../landing-pages/ontology.ts")).scheduleRewrite(ctx.workspaceId, { profileId: id });
     await audit(ctx, "asset.update", id, { ...(b.parentId !== undefined ? { moved: true, sharing: b.sharing ?? "follow" } : {}), ...(b.name ? { name: b.name } : {}) });
     h.send(res, await presentOne(ctx, a));
     return true;

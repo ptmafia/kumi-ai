@@ -414,10 +414,13 @@ export type LandingPageRow = { id: string; workspaceId: string; /** 草稿源在
 export type LandingPageVersionRow = { pageId: string; version: number; workspaceId: string; /** 源与成品在对象存储里 */ sourceSha: string; sourceSize: number; compiledSha: string | null; compiledSize: number | null; compilerVersion: string; issues: string; /** 信标收的 key 白名单 { click, submit }（迁移 1758000080300） */ trackKeys: string | null; /** SEO 与分享的快照（shared/landing-pages/seo.ts SeoSnapshot，JSON 在对象存储里；迁移 1758000081400）与网站图标两档（对象存储 sha） */ settingsSha?: string | null; settingsSize?: number | null; icon32Sha?: string | null; icon180Sha?: string | null; /** 发布产物带的字体清单 JSON（shared/fonts/files.ts PublishedFont[]；迁移 1758000081800）；没有字体或还没发布过为 null */ fonts?: string | null; /** 最近一次发布这一版的时间（迁移 1758000082000；之前发布的为 null）：「这一版上线以来」的数据从这里起算 */ publishedAt?: number | null; /** 这一版的 SEO 快照关闭了搜索引擎收录（1 / 0；迁移 1758000082300）：客户域名的 sitemap 跳过它 */ noIndex?: number; /** 这一版的区块清单 JSON（server/landing-pages/blocks.ts PageBlockList）在对象存储里的 sha；没有区块为 null（迁移 1758000082500） */ blocksSha?: string | null; note: string | null; createdBy: string; createdAt: number; published: number };
 /**
  * 落地页的 Ptengine 区块配置（迁移 1758000082500，计划 2026-11-22-ptengine-native Task 12；server/landing-pages/blocks.ts）：一页一行，记最近一次算出 / 写进档案的区块配置。
- * configSha：配置快照（对象存储，含档案 sid、页面地址、版本、各块 name + selectors）；status computed（开关关着只算了）/ written（写进 Ptengine）/ denied（发布的人不是编辑者或对档案没有 edit，reason 写原因）/
- * reconnect（档案要重新连接）/ failed（Ptengine 拒绝，reason 是错误码）；requestedBy：以谁的身份写（最近一次发布 / 改地址的登录用户）。页面不在绑了档案的客户域名上时没有这一行。
+ * inputSha：这次的输入（档案、地址、版本、区块清单、页面名）摘要，没变且已有结论时不重新测量；configSha：配置快照（对象存储，含档案 sid、页面地址、版本、各设备每块的 id / name / yStart / yEnd）；
+ * status computed（开关关着只算了区块，不测坐标）/ written（Ptengine 的 page_block_config 里有这份区块配置）/ conflict（这个地址已有不是 Kumi 写的区块，等人选接管或保留）/
+ * denied（发布的人不是编辑者或对档案没有 edit，reason 写原因）/ reconnect（档案要重新连接）/ failed（最终失败，reason 是错误码或 measure_unavailable）；
+ * requestedBy：以谁的身份写；writtenAt：在当前档案 + 地址上写成的时间（换了档案 / 地址就清掉，旧地址排清理）；takeoverBy / takeoverAt：接管冲突配置的人与时间。
+ * 页面不在绑了档案的客户域名上时没有这一行。
  */
-export type LandingPageBlockConfigRow = { pageId: string; workspaceId: string; version: number; profileAssetId: string; sid: string; url: string; configSha: string; blocks: number; status: string; reason: string | null; requestedBy: string | null; writtenAt: number | null; updatedAt: number };
+export type LandingPageBlockConfigRow = { pageId: string; workspaceId: string; version: number; profileAssetId: string; sid: string; url: string; inputSha: string; configSha: string; blocks: number; status: string; reason: string | null; requestedBy: string | null; writtenAt: number | null; takeoverBy: string | null; takeoverAt: number | null; updatedAt: number };
 export type LandingPageStatRow = { pageId: string; day: string; kind: string; key: string; workspaceId: string; count: number };
 /** fileAssetId：这张图对应的图片资产（file 资产，迁移 1758000080500；旧行为空，图片资产化后由迁移脚本补上） */
 export type ModuleMediaRow = { id: string; workspaceId: string; ownerAssetId: string; sha256: string; mime: string; bytes: number; fileAssetId: string | null; createdAt: number; /** 源里最后一次出现的时间（迁移 1758000080600；按源重算引用时的删除余地按它算），旧行为空 */ seenAt?: number | null };
@@ -2577,12 +2580,15 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       profileAssetId: key({ length: 64 }),
       sid: key({ length: 32 }),
       url: text({ nullable: false }),
+      inputSha: key({ length: 64 }),
       configSha: key({ length: 64 }),
       blocks: int({ nullable: false, default: 0 }),
       status: key({ length: 16 }),
       reason: key({ length: 64, nullable: true }),
       requestedBy: key({ length: 64, nullable: true }),
       writtenAt: ms({ nullable: true }),
+      takeoverBy: key({ length: 64, nullable: true }),
+      takeoverAt: ms({ nullable: true }),
       updatedAt: ms({ nullable: false }),
     },
   });

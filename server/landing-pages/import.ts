@@ -47,6 +47,7 @@ import {
   type RawScript,
 } from "../../shared/landing-pages/import.ts";
 import type { ImportDomainSuggestion } from "../../shared/landing-pages/import.ts";
+import { isPlainWrapperStyle } from "./wrapper.ts";
 import { importCore, type UnzipInput, type ConvertInput, type ConvertOutput, type CoreAsset, type DiscoverInput, type DiscoverOutput, type StructureSection } from "./import-core.ts";
 
 export const IMPORT_JOB = "lp_import";
@@ -78,7 +79,7 @@ const coreWorkerSource = () =>
 const { parentPort, workerData } = require("node:worker_threads");
 const { JSDOM } = require(workerData.jsdom);
 const fflate = require(workerData.fflate);
-const core = (${importCore.toString()})(JSDOM, fflate);
+const core = (${importCore.toString()})(JSDOM, fflate, ${isPlainWrapperStyle.toString()});
 parentPort.on("message", (m) => {
   try { parentPort.postMessage({ ok: true, out: core[m.op](m.input) }); }
   catch (e) { parentPort.postMessage({ ok: false, error: String(e && e.message || e) }); }

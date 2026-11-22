@@ -72,7 +72,7 @@ export function EventsSection({ record, def, canEdit, onRecord }: { record: Form
         )
       }
     >
-      <Hint>{t("内置的 kumi_form_submit、kumi_form_step_complete 总会派发，不用另外加。")}</Hint>
+      <Hint>{t("内置事件总会派发，不用另外加：kumi_form_submit（提交成功）、kumi_form_step_complete（完成一步）。它们不带答案；kumi_ 开头的名字留给内置事件。")}</Hint>
       {rules.length === 0 && <Hint>{t("还没有自定义事件。")}</Hint>}
       {rules.map((r) => (
         <div key={r.id} className="flex min-w-0 flex-col gap-2 rounded-md border border-border-soft p-3" data-event-rule>
@@ -137,7 +137,7 @@ export function EventsSection({ record, def, canEdit, onRecord }: { record: Form
               </Button>
             )}
           </div>
-          {!EVENT_NAME_PATTERN.test(r.name) && <p className="m-0 text-micro text-err-fg">{t("事件名以字母开头，只用字母、数字和 : . _ -，最多 64 个字符。")}</p>}
+          {!EVENT_NAME_PATTERN.test(r.name) && <p className="m-0 text-micro text-err-fg">{t("事件名以字母开头，只用字母、数字和 : . _ -，最多 64 个字符，不能以 kumi_ 开头。")}</p>}
           {r.trigger === "answer_match" && r.condition && (
             <div className="max-w-xl">
               <ConditionRow form={def} cond={r.condition} questions={questions} disabled={!canEdit} locale={def.defaultLocale} onChange={(condition) => set(r.id, { condition })} />

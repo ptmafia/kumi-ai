@@ -596,7 +596,9 @@ export function newId(prefix = ''): string {
 }
 
 export const KEY_PATTERN = /^[a-z][a-z0-9_]{0,39}$/;
-export const EVENT_NAME_PATTERN = /^[A-Za-z][\w:.\-]{0,63}$/;
+/** 自定义事件名：字母开头，字母、数字与 _ : . -，最多 64 个字符；kumi_ 开头（不分大小写）留给内置事件（kumi_form_submit、kumi_form_step_complete） */
+// i18n-ignore：结构 · 事件名格式与保留前缀（与语言无关；没命中就是不合法的事件名）
+export const EVENT_NAME_PATTERN = /^(?![Kk][Uu][Mm][Ii]_)[A-Za-z][\w:.\-]{0,63}$/;
 
 export function allQuestions(form: FormDef): Array<{ q: Question; stepIndex: number }> {
     const out: Array<{ q: Question; stepIndex: number }> = [];

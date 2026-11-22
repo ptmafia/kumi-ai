@@ -18,6 +18,8 @@ const KINDS: Record<string, HeavyFn> = {
   image_webp: async (ws, i) => (await import("../images/convert.ts")).toWebpWire(ws, i),
   image_icon: async (ws, i) => (await import("../images/convert.ts")).iconsWire(ws, i),
   font_subset: async (ws, i) => (await import("../fonts/subset.ts")).subsetWire(ws, i),
+  // 落地页顶层区块的坐标（Chromium，只在 worker 镜像里有；server/landing-pages/block-measure.ts）
+  lp_block_measure: async (ws, i) => (await import("../landing-pages/blocks.ts")).measureVersionWire(ws, i),
 };
 export type HeavyKind = keyof typeof KINDS;
 

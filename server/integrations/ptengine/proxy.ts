@@ -22,7 +22,7 @@ import { ApiError, fail, requireEdit, type Context } from "../../store";
 import { safeFetch } from "../../network.ts";
 import { giveBack, rateLimit, tryAcquire } from "../../cluster/ratelimit.ts";
 import { msg } from "../../../shared/i18n/index.ts";
-import { blockConfigInputProblem, errorCodeOf, isAuthFailure, PTENGINE_TIMEOUT_MS, ptengineBackendUrl, PtengineError, ptengineProfiles } from "./client.ts";
+import { blockConfigInputProblem, blockConfigQueryProblem, errorCodeOf, isAuthFailure, PTENGINE_TIMEOUT_MS, ptengineBackendUrl, PtengineError, ptengineProfiles } from "./client.ts";
 import { loadProfile, onCredentialRejected, profileToken, type LoadedProfile } from "./profiles.ts";
 
 /** 请求正文上限：本期只读，查询正文用不到更大（安全评审 N-M2） */
@@ -52,9 +52,12 @@ const SID_KEYS = new Set(["sid", "sids", "profileid", "profile_id", "profileids"
 /**
  * GraphQL 读字段白名单（根字段）。每一项都在 backend 源码里核对过：在 type Query 下、只读、按入参里的 sid / profileId 取这个档案的数（入参的站点编号由 classifyRequest 核对）。
  * 出处：heat-map/heat-map.graphql（热图数据、曲线、页面列表、页面 / 区块 / 元素报表、选区指标、细分目录、转化配置读）、home/home.graphql（设备分布）、
- * lp-optimize / page-analysis（区块配置读、AI 额度）、pte/pte.graphql（历史热图配置读）、np-package（热图权限）、usergroup（事件与属性目录）。
+ * page-analysis（AI 额度）、pte/pte.graphql（历史热图配置读）、np-package（热图权限）、usergroup（事件与属性目录）。
  * profilesByPermission 不收：它列的是导入账号下的全部档案（含没导入的名称与域名），只给服务端导入 / 凭证探测内部用（安全评审）。
  * 不收：会消耗 AI 额度或写缓存的 AI 总结 / 分析、user-summary 系列（读写混合、只查 sid 非空）、账号 / 密钥 / 降级 / 超级登录这类账号级接口、一切 mutation。
+ * 区块配置读 getLpoConfigs / getSlpoConfigs 不收（Task 12 评审 I1）：带 blockScreenshot 时 Ptengine 调截图服务并回写库（lp-optimize.service.ts:80-94、
+ * page-analysis.service.ts:332-360）。Kumi 自己要读区块配置时走 callInternalGraphql（只认不带 blockScreenshot 的固定文档）。
+ * 其余字段逐个核对过（2026-11-22）：没有写库、排任务、扣额度；多数在 Redis 里按入参哈希做带 TTL 的读穿缓存。
  */
 export const READ_GRAPHQL_FIELDS = new Set([
   "getHeatMapData",
@@ -72,8 +75,6 @@ export const READ_GRAPHQL_FIELDS = new Set([
   "getDetailByAttentionTime",
   "listFilter",
   "getFilterDictDetail",
-  "getLpoConfigs",
-  "getSlpoConfigs",
   "getHeatMapPageConversionConfig",
   "getHistoryHeatMapConfigs",
   "getHeatmapPrivilege",
@@ -271,9 +272,13 @@ export type ForwardRequest = {
  * 各自有开关（INTERNAL_WRITE_GATES），关着时绝不发出。
  */
 export const INTERNAL_GRAPHQL_FIELDS = {
-  query: new Set(["profileTrackingDomains", "getLpoConfigs"]),
-  mutation: new Set(["addProfileTrackingDomain", "removeProfileTrackingDomain", "createLpoConfig", "saveLpoConfig"]),
+  query: new Set(["profileTrackingDomains", "getSlpoConfigs"]),
+  mutation: new Set(["addProfileTrackingDomain", "removeProfileTrackingDomain", "createSlpoConfig", "updateSlpoConfig", "deletePageAnalysisBE"]),
 } as const;
+/** 内部读里要逐字核对正文的字段（带某些参数就有写副作用的） */
+const INTERNAL_READ_CHECKS: Record<string, (query: string, variables: Record<string, unknown>) => string | null> = {
+  getSlpoConfigs: blockConfigQueryProblem,
+};
 
 /** Ptengine 登记采集域名的接口开关（检查点 CP-1：Ptengine 上线接口、测试环境验证后才打开；默认关） */
 export const trackingDomainsApiEnabled = (env: NodeJS.ProcessEnv = process.env): boolean => /^(on|true|1|yes)$/i.test(String(env.PTENGINE_TRACKING_DOMAINS_API ?? "").trim());
@@ -290,8 +295,9 @@ const blockGate = (): void => {
 const INTERNAL_WRITE_GATES: Record<string, { gate: () => void; body?: (query: string, variables: Record<string, unknown>) => string | null }> = {
   addProfileTrackingDomain: { gate: trackingGate },
   removeProfileTrackingDomain: { gate: trackingGate },
-  createLpoConfig: { gate: blockGate, body: blockConfigInputProblem },
-  saveLpoConfig: { gate: blockGate, body: blockConfigInputProblem },
+  createSlpoConfig: { gate: blockGate, body: blockConfigInputProblem },
+  updateSlpoConfig: { gate: blockGate, body: blockConfigInputProblem },
+  deletePageAnalysisBE: { gate: blockGate, body: blockConfigInputProblem },
 };
 
 /** 校验：不在白名单里的拒绝、站点编号不对的拒绝；返回日志 / 审计用的标签 */
@@ -603,12 +609,14 @@ export async function callInternalGraphql(ctx: Context, p: LoadedProfile, r: { q
   const bad = shape.fields.find((f) => !allowed.has(f));
   if (bad || !shape.fields.length) denied(bad ?? "graphql");
   const vars = r.variables && typeof r.variables === "object" && !Array.isArray(r.variables) ? r.variables : {};
+  if (op === "query") for (const f of shape.fields) if (INTERNAL_READ_CHECKS[f]?.(r.query, vars)) denied(f);
   if (op === "mutation") {
     // 一次只写一个字段：开关、正文、编辑者以上 + 档案 edit（API Key 不收）
     if (shape.fields.length !== 1) denied(shape.fields.join(","));
-    const w = INTERNAL_WRITE_GATES[shape.fields[0]!]!;
-    w.gate();
-    if (w.body?.(r.query, vars)) denied(shape.fields[0]!);
+    const w = INTERNAL_WRITE_GATES[shape.fields[0]!];
+    if (!w) denied(shape.fields[0]!);
+    w!.gate();
+    if (w!.body?.(r.query, vars)) denied(shape.fields[0]!);
     if (!ctx.system) {
       if (ctx.apiKeyId) fail(403, "写 Ptengine 档案需要登录使用，不接受 API Key");
       requireEdit(ctx);

@@ -96,7 +96,7 @@ const dict: Record<string, string> = {
   "第 {n} 步有一条跳转规则引用了已删除的题目。": "A branching rule in step {n} refers to a deleted question.",
   "第 {n} 步有一条跳转规则的条件已失效（选项被删除、改了选项值或换了题型），请重新设置。": "A branching rule condition in step {n} is no longer valid (an option was removed, its value changed, or the question type changed). Set it up again.",
   "第 {n} 步有一条跳转规则引用了后面步骤的题目，离开本步时它还没作答，条件不会成立。": "A branching rule in step {n} refers to a question in a later step. It isn't answered yet when leaving this step, so the condition can never be met.",
-  "事件名「{name}」不合法：以字母开头，只能包含字母、数字和 _ : . -。": "Event name “{name}” is invalid: start with a letter and use only letters, digits, and _ : . -.",
+  "事件名「{name}」不合法：以字母开头，只能包含字母、数字和 _ : . -，不能以 kumi_ 开头（留给内置事件）。": "Event name “{name}” is invalid: start with a letter, use only letters, digits, and _ : . -, and don't start with kumi_ (reserved for built-in events).",
   "事件「{name}」引用了已删除的题目。": "Event “{name}” refers to a deleted question.",
   "事件「{name}」的条件已失效（选项被删除、改了选项值或换了题型），请重新设置。": "The condition of event “{name}” is no longer valid (an option was removed, its value changed, or the question type changed). Set it up again.",
   "结束页的跳转地址必须以 https:// 开头。": "The ending's redirect URL must start with https://.",

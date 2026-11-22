@@ -311,7 +311,7 @@ Kumi 只用 Stripe Checkout（收卡）与 Customer Portal（换卡、看 Stripe
 | `KUMI_ENCRYPTION_KEY` | 缺省的密钥文件在本机 `DATA_DIR`，各节点会各生成一把，存下的凭据互相解不开 |
 | `INSTANCE_ID`（每个节点唯一、重启不变） | 缺省值存在本机 `DATA_DIR` |
 
-**按角色部署**：同一个镜像，`KUMI_ROLES`（逗号分隔，缺省 `all`）决定节点做什么，节点只挂自己角色的路由、监听与后台循环。不拆成独立服务：各角色之间不互相调用，只靠同一个数据库与对象存储协作。
+**按角色部署**：同一份镜像（worker 节点用 `full` 目标，见下），`KUMI_ROLES`（逗号分隔，缺省 `all`）决定节点做什么，节点只挂自己角色的路由、监听与后台循环。不拆成独立服务：各角色之间不互相调用，只靠同一个数据库与对象存储协作。
 
 | 角色 | 处理的路径 | 跑的后台循环 |
 |---|---|---|
@@ -321,6 +321,7 @@ Kumi 只用 Stripe Checkout（收卡）与 Customer Portal（换卡、看 Stripe
 
 - 缺省 `all` = 三种都做，和不分角色时完全一样。节点收到不属于自己角色的路径回 404（`code: not_on_this_node`），说明负载均衡分流配错了。
 - **重计算任务**（`server/cluster/heavy.ts`）：落地页编译（保存检查、存版本、发布）与服务端图片转 WebP 在 worker 上做。有 worker 角色的节点就地算（没有额外开销）；没有的节点把任务写进 `scheduled_jobs`（种类 `heavy`）并通知 worker，等结果回来（`HEAVY_WAIT_MS`，缺省 120000；一个 worker 都没有时到点报错）。入参与结果超过 64 KB 的走对象存储。worker 上重计算有单独的名额（`HEAVY_CONCURRENCY`，缺省 2，不占 `SCHEDULER_CONCURRENCY`、先于其他定时任务认领），心跳更勤，`HEAVY_STALE_MS`（缺省 30000，要短于 `HEAVY_WAIT_MS`）没心跳就换一个 worker 重跑。
+- **镜像的两个目标与 Chromium**：`Dockerfile` 最后一个阶段 `full`（缺省构建出来的就是它）比 `web` 多一个 Chromium（`chromium-headless-shell` 与它的 Debian 系统库，装在 `/ms-playwright`），给落地页顶层区块的坐标测量用（重计算种类 `lp_block_measure`，`server/landing-pages/block-measure.ts`；只在开关 `PTENGINE_BLOCK_CONFIG_WRITE` 打开后写 Ptengine 区块配置时才会起浏览器）。**有 worker 角色的节点（含缺省 `all`）用 `full`**；只跑 `web` / `public` 的节点可以用 `docker build --target web` 构建的小镜像（不带浏览器）。测量时页面脚本不执行、网络只放行成品自己的文件（其余请求全部中止），每次新起浏览器、用完关掉；`MEASURE_CONCURRENCY`（每个 worker 进程同时几个，缺省 1）、`MEASURE_TIMEOUT_MS`（缺省 45000，到点关掉浏览器）。镜像外运行（本地开发）时用 `npx playwright install chromium-headless-shell` 装浏览器，或设 `KUMI_CHROMIUM_PATH` 指向已有的 Chromium；找不到浏览器时区块配置记成「测不了」（`measure_unavailable`）并在日志里写明怎么装，不静默跳过。
 - 健康检查三种角色都有；`readyz` 照常检查前端产物在不在（镜像里都有）。
 
 负载均衡按路径分流到不同节点组即可分开扩容（公开流量以后也可以整体放到边缘）。示例（nginx）：

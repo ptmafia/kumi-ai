@@ -146,6 +146,11 @@ export async function handleLandingPagesApi(req: IncomingMessage, res: ServerRes
     const b = parse(z.object({ version: z.number().int().positive().optional(), note: z.string().max(500).optional(), domainId: z.string().max(80).nullable().optional(), path: z.string().max(1000).optional() }).strict(), (await json(req, 8 * 1024)) ?? {});
     return send(res, await (await import("./publish.ts")).publishPage(ctx, id, b, ui)), true;
   }
+  // Ptengine 区块配置冲突时「接管」（这个地址已有不是 Kumi 写的区块；明确操作 + 审计，blocks.ts takeoverBlockConfig）
+  if (parts.length === 4 && sub === "block-config" && parts[3] === "takeover" && method === "POST") {
+    parse(z.object({ confirm: z.literal(true) }).strict(), await json(req, 1024));
+    return send(res, await (await import("./blocks.ts")).takeoverBlockConfig(ctx, id)), true;
+  }
   if (parts.length === 3 && sub === "unpublish" && method === "POST") {
     await (await import("./publish.ts")).unpublishPage(ctx, id, ui);
     return send(res, await getPage(ctx, id, base)), true;

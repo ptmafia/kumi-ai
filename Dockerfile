@@ -20,7 +20,11 @@ ENV APP_VERSION=${APP_VERSION}
 RUN pnpm run build
 RUN --mount=type=cache,id=kumi-pnpm,target=/pnpm-store pnpm prune --prod --config.ignore-scripts=true
 
-FROM node:24-bookworm-slim AS runtime
+# 运行阶段分两个目标（docs/DEPLOY.md「多节点与按角色部署」）：
+#   web —— 只跑 web / public 角色的节点用（KUMI_ROLES=web,public 等），不带浏览器；
+#   full（默认，最后一个阶段）—— 有 worker 角色的节点用（含缺省 all）：多一个 Chromium（chromium-headless-shell 与系统依赖），
+#         给落地页顶层区块的坐标测量（heavy 种类 lp_block_measure，server/landing-pages/block-measure.ts）。
+FROM node:24-bookworm-slim AS web
 RUN mkdir -p /data && chown node:node /data
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
@@ -39,3 +43,12 @@ STOPSIGNAL SIGTERM
 HEALTHCHECK --interval=15s --timeout=3s --start-period=60s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3008)+'/api/livez').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
 CMD ["node", "dist/server.js", "--production"]
+
+FROM web AS full
+USER root
+# 浏览器装到固定目录（与 playwright-core 的版本对应；--with-deps 装上 Debian 的系统库），装完给 node 用户只读
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+RUN node node_modules/playwright-core/cli.js install --with-deps --only-shell chromium \
+ && rm -rf /var/lib/apt/lists/* \
+ && chmod -R a+rX /ms-playwright
+USER node

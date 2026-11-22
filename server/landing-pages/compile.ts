@@ -3,7 +3,7 @@
  * Agent 不开编辑器也能发布。步骤照 frontend-base 的 compileVersion.ts：parse → normalize → validate（同编辑器的口径：已知组件、class 能否编译）→ exportDocument。
  *
  * - compileSource：源 → 单文件成品（document，图片仍是 Kumi 同源地址，不含信标）+ core 的校验条目。版本表 compiled 存的就是它。
- *   顶层区块带 data-pt-block="<块 id>"（blocks.ts；Ptengine 区块配置的选择器），成品比源只多这一个属性；blocks 是这些区块（存版本时进区块清单）。
+ *   顶层区块带 data-pt-block="<块 id>"（blocks.ts：从 <body> 穿过普通包裹层；Ptengine 区块配置的选择器），成品比不标记时只多这一个属性；blocks 是这些区块（存版本时进区块清单）。
  *   引用的组件（components.ts）按调用者可见、现在的内容展开进成品；缺的组件、没发布的 Kumi 表单阻止发布。compileFor = 按 ctx 取好组件再编译。
  * - finalizeHtml：成品 → 对外的 index.html（缺 alt 的图片用图片资产的替代文字补上、图片改成相对路径 img/<sha>.<ext>，</head> 前注入数据信标）。只在发布产物里，不进源。
  * - pageIssues：Kumi 自己的检查——源里引用的图片在媒体库里找不到（阻止发布）、外链图片没能存进 Kumi（提醒）。
@@ -27,7 +27,7 @@ import { ICON_FILES, injectSeo, type IconFiles } from "./seo.ts";
 import type { SeoSnapshot } from "../../shared/landing-pages/seo.ts";
 import { fontFileRefsIn, rewriteFontsForPublish, type PublishedFont } from "../../shared/fonts/files.ts";
 import { injectCode, type CodeParts } from "../../shared/landing-pages/code.ts";
-import { markTopBlocks, type BlockMark } from "./blocks.ts";
+import { markExported, type BlockMark } from "./blocks.ts";
 
 export { COMPILER_VERSION };
 
@@ -57,11 +57,11 @@ export async function compileSource(source: string, deps: ComponentDeps): Promis
   ];
   if (comp.some((i) => i.rule === "COMPONENT_MISSING")) return { document: "", issues, blocks: [] };
   prepareForms(doc, deps.forms);
-  // 顶层区块加 data-pt-block（只在成品里：doc 是这里自己解析的一份）；导出时被组件展开换掉的块不算
-  const marks = markTopBlocks(doc);
   try {
     const out = await core.exportDocument(doc, { components: { catalog: deps.catalog } });
-    return { document: out.document, issues, blocks: marks.filter((m) => out.document.includes(`data-pt-block="${m.id}"`)) };
+    // 顶层区块加 data-pt-block（按成品的计算样式穿过普通包裹层，blocks.ts；成品除这个属性外逐字不变）
+    const marked = await markExported(out.document, doc);
+    return { document: marked.document, issues, blocks: marked.blocks };
   } catch (e) {
     const reason = (e as { code?: unknown })?.code ?? (e instanceof Error ? e.message : String(e));
     return { document: "", issues: [...issues, { rule: "COMPILE_FAILED", params: { reason: String(reason).slice(0, 200) }, blocking: true, severity: "error" }], blocks: [] };

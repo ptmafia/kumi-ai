@@ -409,7 +409,7 @@ export function lintForm(def: FormDef): FormIssue[] {
     lintCarry(def, add);
 
     for (const e of def.events) {
-        if (!EVENT_NAME_PATTERN.test(e.name)) add({ code: 'EVENT_NAME_INVALID', eventId: e.id, text: msg('事件名「{name}」不合法：以字母开头，只能包含字母、数字和 _ : . -。'), vars: { name: e.name } });
+        if (!EVENT_NAME_PATTERN.test(e.name)) add({ code: 'EVENT_NAME_INVALID', eventId: e.id, text: msg('事件名「{name}」不合法：以字母开头，只能包含字母、数字和 _ : . -，不能以 kumi_ 开头（留给内置事件）。'), vars: { name: e.name } });
         if (e.condition) {
             const p = conditionProblem(e.condition, def);
             if (p === 'question_missing') add({ code: 'EVENT_QUESTION_MISSING', eventId: e.id, text: msg('事件「{name}」引用了已删除的题目。'), vars: { name: e.name } });

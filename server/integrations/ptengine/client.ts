@@ -158,46 +158,70 @@ export const REMOVE_TRACKING_DOMAIN_MUTATION =
   "mutation removeProfileTrackingDomain($sid: String!, $domain: String!) { removeProfileTrackingDomain(sid: $sid, domain: $domain) { sid crossAnyDomain domains { domain primaryDomain protocolType } } }";
 
 /**
- * 区块配置（Ptengine LPO 配置，backend src/components/lp-optimize；计划 Task 12、检查点 CP-4）：一份配置 = 档案 × 页面地址 × 设备，blocks 是 { name, selectors }。
- * 只用这三个文档，服务端内部写（proxy.ts callInternalGraphql）只认它们逐字一致的写法，正文只收区块配置那几个字段（blockConfigInputProblem）。
- * saveLpoConfig 按配置 id 先删后插 blocks（整份覆盖）；不带 elements 就不动 Ptengine 那边配好的元素。
- * 不用 page-analysis 的 updateSlpoConfig(s)：它的区块按像素区间（yStart / yEnd）定位，Kumi 服务端算不出；以 PQ-6 答复为准再调整。
+ * 区块配置（Ptengine page-analysis，backend src/components/page-analysis；计划 Task 12 评审修正、检查点 CP-4）：
+ * Ptengine 的区块分析（composite-query landing-page-blocks.handler.ts loadBlockConfigs → getPageAnalysisConfigs）读 page_config_index / page_block_config，
+ * 曝光与流失按每块的 yStart / yEnd 算；一份配置 = 档案 × 规范化地址（handleUrl：去协议、去 www.、去 ?#、去尾斜杠）× 设备 × engageVersion '' × historyHeatmap ''。
+ * 只用这四个文档，服务端内部写（proxy.ts callInternalGraphql）只认它们逐字一致的写法，正文只收区块配置那几个字段（blockConfigInputProblem）：
+ *   - getSlpoConfigs(where)：查（Kumi 自己调时不带 blockScreenshot——带了 Ptengine 会调截图服务并回写库，page-analysis.service.ts:332-360）；
+ *   - createSlpoConfig(input)：只建配置索引、不带 blocks（带 blocks 时 Ptengine 无条件读 blockScreenshot.url 并截图，page-analysis.service.ts:676-683）；
+ *     同键已存在时返回已有的那份（:584-643）；
+ *   - updateSlpoConfig({ id, name, blocks })：按配置 id 先删后插 blocks（整份覆盖，:761-856），不带 elements 就不动 Ptengine 那边配的元素，
+ *     不带 blockScreenshot 不截图；name 为空时不改名（updateLpoConfigName :1121）；出错返回 false 而不是抛错（要严格判 true）；
+ *   - deletePageAnalysisBE([{ id, blocks: [{ id, name }] }])：按块 id 删（:1188-1218），页面离开这个地址 / 档案时清掉 Kumi 写的区块。
+ * 每块 { name, yStart, yEnd, elements: [{ selector: '[data-pt-block="<块 id>"]', content: <区块名>, bottom: yEnd }] }。
  */
-export const LPO_CONFIGS_QUERY = "query getLpoConfigs($where: [LpoConfigInput!]!) { getLpoConfigs(where: $where) { id profileId url deviceType } }";
-export const LPO_CREATE_MUTATION = "mutation createLpoConfig($input: LpoConfigInput!) { createLpoConfig(input: $input) { id profileId url deviceType } }";
-export const LPO_SAVE_MUTATION = "mutation saveLpoConfig($input: LpoConfigSavingInput!) { saveLpoConfig(input: $input) }";
+export const SLPO_CONFIGS_QUERY =
+  "query getSlpoConfigs($where: [PageAnalysisConfigInput!]!) { getSlpoConfigs(where: $where) { id profileId url originalUrl deviceType engageVersion historyHeatmap blocks { id name yStart yEnd elements { selector } } } }";
+export const SLPO_CREATE_MUTATION = "mutation createSlpoConfig($input: PageAnalysisConfigInput!) { createSlpoConfig(input: $input) { id profileId url deviceType } }";
+export const SLPO_SAVE_MUTATION = "mutation updateSlpoConfig($input: PageAnalysisConfigSavingInput!) { updateSlpoConfig(input: $input) }";
+export const SLPO_DELETE_BLOCKS_MUTATION = "mutation deletePageAnalysisBE($input: [PageAnalysisConfigSavingInput!]!) { deletePageAnalysisBE(input: $input) }";
 /** 区块配置写哪几种设备（Ptengine DeviceEnum） */
-export const LPO_DEVICES = ["PC", "MOBILE"] as const;
+export const SLPO_DEVICES = ["PC", "MOBILE"] as const;
 /** 一份配置最多多少块（Kumi 页面的顶层区块） */
-export const LPO_MAX_BLOCKS = 200;
-// i18n-ignore：结构 · Kumi 区块选择器 [data-pt-block="<块 id>"] 的固定写法（没命中就不是 Kumi 写的区块，拒绝）
-const BLOCK_SELECTOR_RE = /^\[data-pt-block="[a-z][a-z0-9_-]{1,31}"\]$/;
+export const SLPO_MAX_BLOCKS = 200;
+// i18n-ignore：结构 · Kumi 区块选择器 [data-pt-block="<块 id>"] 的固定写法（没命中就不是 Kumi 写的区块，拒绝 / 不当成 Kumi 的）
+export const KUMI_BLOCK_SELECTOR_RE = /^\[data-pt-block="[a-z][a-z0-9_-]{1,31}"\]$/;
+
+const isInt = (v: unknown, max = 2 ** 31) => typeof v === "number" && Number.isInteger(v) && v >= 0 && v < max;
+const plainObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
 /**
- * 区块配置写入的正文检查：mutation 只能是 LPO_CREATE_MUTATION / LPO_SAVE_MUTATION，变量只有 input，input 只收区块配置的字段，
- * 每块只有 name（≤120 字）与 selectors（1–5 个 Kumi 区块选择器）。有问题返回说明（调用方拒绝），没问题 null。
+ * 区块配置写入的正文检查：mutation 只能是上面三个文档之一、变量只有 input、input 只收区块配置的字段；
+ * 每块只有 name / yStart / yEnd / elements（删除时只有 id / name），elements 只有 Kumi 区块选择器。有问题返回说明（调用方拒绝），没问题 null。
  */
 export function blockConfigInputProblem(query: string, variables: Record<string, unknown>): string | null {
-  const create = query === LPO_CREATE_MUTATION;
-  if (!create && query !== LPO_SAVE_MUTATION) return "document";
   const keys = Object.keys(variables);
   if (keys.length !== 1 || keys[0] !== "input") return "variables";
-  const input = variables.input as Record<string, unknown> | null;
-  if (!input || typeof input !== "object" || Array.isArray(input)) return "input";
-  const allowed = create ? ["profileId", "url", "deviceType", "name", "blocks"] : ["id", "name", "blocks"];
+  const input = variables.input;
+  if (query === SLPO_DELETE_BLOCKS_MUTATION) {
+    if (!Array.isArray(input) || !input.length || input.length > 4) return "input";
+    for (const c of input) {
+      if (!plainObj(c) || Object.keys(c).some((k) => k !== "id" && k !== "blocks") || !isInt(c.id) || !Array.isArray(c.blocks) || c.blocks.length > SLPO_MAX_BLOCKS) return "target";
+      if (c.blocks.some((b) => !plainObj(b) || Object.keys(b).some((k) => k !== "id" && k !== "name") || !isInt(b.id) || typeof b.name !== "string")) return "block";
+    }
+    return null;
+  }
+  const create = query === SLPO_CREATE_MUTATION;
+  if (!create && query !== SLPO_SAVE_MUTATION) return "document";
+  if (!plainObj(input)) return "input";
+  const allowed = create ? ["profileId", "url", "deviceType", "name"] : ["id", "name", "blocks"];
   if (Object.keys(input).some((k) => !allowed.includes(k))) return "field";
+  if (input.name !== undefined && (typeof input.name !== "string" || input.name.length > 120)) return "name";
   if (create) {
     if (typeof input.profileId !== "string" || typeof input.url !== "string" || !/^https?:\/\//.test(input.url) || input.url.length > 2048) return "target";
-    if (!(LPO_DEVICES as readonly unknown[]).includes(input.deviceType)) return "device";
-  } else if (typeof input.id !== "string" || !input.id || input.id.length > 64) return "id";
-  if (input.name !== undefined && (typeof input.name !== "string" || input.name.length > 120)) return "name";
+    if (!(SLPO_DEVICES as readonly unknown[]).includes(input.deviceType)) return "device";
+    return null;
+  }
+  if (!isInt(input.id)) return "id";
   const blocks = input.blocks;
-  if (!Array.isArray(blocks) || blocks.length > LPO_MAX_BLOCKS) return "blocks";
+  if (!Array.isArray(blocks) || blocks.length > SLPO_MAX_BLOCKS) return "blocks";
   for (const b of blocks) {
-    if (!b || typeof b !== "object" || Array.isArray(b) || Object.keys(b).some((k) => k !== "name" && k !== "selectors")) return "block";
-    const { name, selectors } = b as { name?: unknown; selectors?: unknown };
-    if (typeof name !== "string" || !name || name.length > 120) return "block";
-    if (!Array.isArray(selectors) || !selectors.length || selectors.length > 5 || selectors.some((x) => typeof x !== "string" || !BLOCK_SELECTOR_RE.test(x))) return "selector";
+    if (!plainObj(b) || Object.keys(b).some((k) => !["name", "yStart", "yEnd", "elements"].includes(k))) return "block";
+    if (typeof b.name !== "string" || !b.name || b.name.length > 120 || !isInt(b.yStart, 1_000_000) || !isInt(b.yEnd, 1_000_000) || (b.yEnd as number) <= (b.yStart as number)) return "block";
+    const els = b.elements;
+    if (!Array.isArray(els) || els.length !== 1) return "selector";
+    const e = els[0];
+    if (!plainObj(e) || Object.keys(e).some((k) => !["selector", "content", "bottom"].includes(k)) || typeof e.selector !== "string" || !KUMI_BLOCK_SELECTOR_RE.test(e.selector) || typeof e.content !== "string" || e.content.length > 120 || !isInt(e.bottom, 1_000_000)) return "selector";
   }
   return null;
 }
@@ -280,4 +304,13 @@ export async function ptengineRenew(token: string, signal?: AbortSignal): Promis
   const r = await ptengineJson({ method: "POST", path: "/renewAuthToken", token, ...(signal ? { signal } : {}) });
   if (r.status >= 300 || typeof r.body?.token !== "string" || !r.body.token) throw gqlError(r.status, r.body);
   return r.body.token;
+}
+
+/** 区块配置查询的正文检查：只认 SLPO_CONFIGS_QUERY，where 每项只有 profileId / url / deviceType（不收 blockScreenshot：带了 Ptengine 会截图并回写库） */
+export function blockConfigQueryProblem(query: string, variables: Record<string, unknown>): string | null {
+  if (query !== SLPO_CONFIGS_QUERY) return "document";
+  const keys = Object.keys(variables);
+  if (keys.length !== 1 || keys[0] !== "where" || !Array.isArray(variables.where) || !variables.where.length || variables.where.length > 4) return "variables";
+  for (const w of variables.where) if (!plainObj(w) || Object.keys(w).some((k) => !["profileId", "url", "deviceType"].includes(k))) return "where";
+  return null;
 }

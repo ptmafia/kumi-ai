@@ -1,13 +1,13 @@
 /**
  * 落地页 Ptengine 区块配置的多节点场景（计划 docs/superpowers/plans/2026-11-22-ptengine-native.md Task 12）：
- * 两个真实服务进程共享同一个 pg、对象存储、假 Cloudflare、假 DNS 文件与假 Ptengine 后端，开关 PTENGINE_BLOCK_CONFIG_WRITE 打开。
+ * 两个真实服务进程共享同一个 pg、对象存储、假 Cloudflare、假 DNS 文件与假 Ptengine 后端，开关 PTENGINE_BLOCK_CONFIG_WRITE 打开，坐标用真实 Chromium 量。
  * - job resumes on other node：在 A 上发布到绑了档案的客户域名，后台写区块配置做到一半（Ptengine 那边卡住）时认领它的节点被 kill -9，
  *   另一个节点回收过期认领接着写完；发布本身早已成功返回，区块配置整份写进档案，状态在库里。
- * 只在 TEST_DB=pg 时运行。
+ * 只在 TEST_DB=pg、且有 Chromium（KUMI_CHROMIUM_PATH 或 playwright 默认路径）时运行。
  */
 import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { testDialect, testDbUrl } from "./helpers/db.ts";
@@ -16,7 +16,11 @@ import { startFakeCloudflare, type FakeCf } from "./helpers/fake-cloudflare.ts";
 import { startFakeBackend, type FakeBackend } from "./helpers/fake-ptengine-backend.ts";
 
 const pg = testDialect() === "pg";
-const T = { timeout: 300_000, skip: pg ? false : "需要 TEST_DB=pg" } as const;
+// 节点进程里用真实 Chromium 量坐标（KUMI_CHROMIUM_PATH 或 playwright 默认装的 chromium-headless-shell）
+const { chromium } = await import("playwright-core");
+const chromiumPath = process.env.KUMI_CHROMIUM_PATH || chromium.executablePath();
+const hasChromium = !!chromiumPath && existsSync(chromiumPath);
+const T = { timeout: 300_000, skip: !pg ? "需要 TEST_DB=pg" : !hasChromium ? "没有可用的 Chromium（设 KUMI_CHROMIUM_PATH 或 npx playwright install chromium-headless-shell）" : false } as const;
 const CF = { token: "lp-blk-cl-token", accountId: "acc-lp-blk-cl", namespace: "ns-lp-blk-cl", zoneId: "zone-lp-blk-cl", kvNamespace: "kv-lp-blk-cl" };
 const TARGET = "domains.kumi-lpblk-cl.dev";
 
@@ -35,7 +39,7 @@ let repo: typeof import("../server/db/data-source.ts").repo;
 let E: typeof import("../server/db/entities.ts");
 
 before(async () => {
-  if (!pg) return;
+  if (!pg || !hasChromium) return;
   const url = testDbUrl()!;
   tmp = mkdtempSync(join(tmpdir(), "kumi-lp-blocks-cluster-"));
   dnsFile = join(tmp, "dns.json");
@@ -61,6 +65,7 @@ before(async () => {
     KUMI_FAKE_DNS_FILE: dnsFile,
     PTENGINE_BACKEND_URL: backend.url,
     PTENGINE_BLOCK_CONFIG_WRITE: "on",
+    ...(process.env.KUMI_CHROMIUM_PATH ? { KUMI_CHROMIUM_PATH: process.env.KUMI_CHROMIUM_PATH } : {}),
     ALLOW_PRIVATE_INTEGRATIONS: "true",
     PRIVATE_INTEGRATION_HOSTS: "localhost,127.0.0.1",
     PTENGINE_LOGIN_PER_10MIN: "1000",
@@ -84,7 +89,7 @@ before(async () => {
 });
 
 after(async () => {
-  if (!pg) return;
+  if (!pg || !hasChromium) return;
   await C?.stopAll();
   await s3?.close();
   await fake?.close();
@@ -131,21 +136,21 @@ test("job resumes on other node", T, async () => {
   const s = await call(A.base, `/landing-pages/${p.body.id}/draft`, "PUT", { baseRev: p.body.draftRev, source: src });
   assert.equal(s.status, 200, s.text);
   // Ptengine 区块配置接口卡住：写到一半
-  backend.lpoDelayMs = 120_000;
+  backend.slpoDelayMs = 120_000;
   const t0 = Date.now();
   const pub = await call(A.base, `/landing-pages/${p.body.id}/publish`, "POST", { domainId, path: "/" });
   assert.equal(pub.status, 200, pub.text);
   assert.ok(Date.now() - t0 < 60_000, "发布不等区块配置");
   const running = await until(async () => {
     const j = await repo(E.ScheduledJobs).findOneBy({ workspaceId: ws, kind: "lp_block_config", key: p.body.id });
-    const calls = backend.calls.filter((c) => /getLpoConfigs/.test(String(c.body?.query ?? "")));
+    const calls = backend.calls.filter((c) => /getSlpoConfigs/.test(String(c.body?.query ?? "")));
     return j && j.status === "running" && calls.length ? j : undefined;
   }, 60_000, "区块配置做到问 Ptengine");
   const holder = running.instanceId === A.instanceId ? A : B;
   const survivor = holder === A ? B : A;
   // 认领它的节点被杀（心跳停在过去）；Ptengine 恢复正常
   await holder.kill();
-  backend.lpoDelayMs = 0;
+  backend.slpoDelayMs = 0;
   await repo(E.ScheduledJobs).update({ id: running.id }, { heartbeatAt: Date.now() - 10 * 60_000 });
 
   const st = await until(async () => {
@@ -156,13 +161,13 @@ test("job resumes on other node", T, async () => {
   assert.equal(st.version, pub.body.version);
   assert.equal(st.url, `https://${host}/`);
   // 整份写进档案（PC、手机各一份），没有重复建配置
-  const cfgs = [...backend.lpo.values()].filter((c) => c.profileId === "site0301" && c.url === `https://${host}/`);
+  const cfgs = [...backend.slpo.values()].filter((c) => c.profileId === "site0301" && c.url === host);
   assert.deepEqual(cfgs.map((c) => c.deviceType).sort(), ["MOBILE", "PC"]);
-  for (const c of cfgs)
-    assert.deepEqual(c.blocks, [
-      { name: "首屏", selectors: ['[data-pt-block="hero"]'] },
-      { name: "痛点", selectors: ['[data-pt-block="pain"]'] },
-    ]);
+  for (const c of cfgs) {
+    assert.deepEqual(c.blocks.map((b) => [b.name, b.elements.map((e) => e.selector)]), [["首屏", ['[data-pt-block="hero"]']], ["痛点", ['[data-pt-block="pain"]']]]);
+    // 真实 Chromium 量出来的坐标：从上往下、首尾相接、有高度
+    assert.ok(c.blocks[0]!.yStart >= 0 && c.blocks[0]!.yEnd > c.blocks[0]!.yStart && c.blocks[1]!.yStart >= c.blocks[0]!.yEnd && c.blocks[1]!.yEnd > c.blocks[1]!.yStart, JSON.stringify(c.blocks));
+  }
   assert.equal(await repo(E.ScheduledJobs).count({ where: { workspaceId: ws, kind: "lp_block_config", key: p.body.id } }), 0, "做完删掉任务");
   assert.ok((await repo(E.Audit).count({ where: { workspaceId: ws, action: "landing_page.block_config", target: p.body.id } })) >= 1);
 });

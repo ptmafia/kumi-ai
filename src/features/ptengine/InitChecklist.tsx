@@ -8,8 +8,8 @@ import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { AddDomainDialog } from "@/features/domains/AddDomainDialog";
 import { SetupGuideDialog } from "@/features/domains/SetupGuide";
-import { initBusy, initCounts, initItems, type PtengineInitTone } from "../../../shared/ptengine.ts";
-import { ptengineInit, ptengineInitRetry, ptengineInitUndo, type PtengineInitStep, type PtengineInitView } from "./api";
+import { initBusy, initCounts, initItems, initNeedsAttention, type PtengineInitTone } from "../../../shared/ptengine.ts";
+import { ptengineInitMany, ptengineInitRetry, ptengineInitUndo, type PtengineInitStep, type PtengineInitView } from "./api";
 
 /** 后台步骤还在跑时多久刷新一次（跑得久了放慢） */
 const POLL_MS = 2000;
@@ -30,8 +30,15 @@ export function useInitViews(ids: string[]) {
   const load = useCallback(
     async (only?: string) => {
       const list = only ? [only] : key.split(",").filter(Boolean);
-      const got = await Promise.all(list.map(async (id) => [id, await ptengineInit(id).catch((e: Error) => ({ error: e.message }))] as const));
-      setViews((cur) => ({ ...cur, ...Object.fromEntries(got) }));
+      if (!list.length) return;
+      // 多个档案一个请求（服务端逐个推导，各自成败）
+      const got: Record<string, Loaded> = {};
+      try {
+        for (const x of (await ptengineInitMany(list)).items) got[x.profileId] = "error" in x ? { error: x.error } : x;
+      } catch (e) {
+        for (const id of list) got[id] = { error: (e as Error).message };
+      }
+      setViews((cur) => ({ ...cur, ...got }));
     },
     [key],
   );
@@ -54,6 +61,7 @@ export function useInitViews(ids: string[]) {
 export function initTotals(views: Record<string, Loaded>) {
   let done = 0;
   let todo = 0;
+  let failed = 0;
   let running = 0;
   let start = Infinity;
   let end = 0;
@@ -62,18 +70,20 @@ export function initTotals(views: Record<string, Loaded>) {
     const c = initCounts(v);
     done += c.done;
     todo += c.todo;
+    failed += c.failed;
     running += c.running;
     if (v.startedAt) start = Math.min(start, v.startedAt);
     if (v.finishedAt) end = Math.max(end, v.finishedAt);
   }
   const review = Object.values(views).find((v) => isView(v) && v.ontology.state === "review") as PtengineInitView | undefined;
-  return { done, todo, running, elapsed: running === 0 && Number.isFinite(start) && end - start >= 1000 ? end - start : null, review: review ? (review.ontology as { changes: number }).changes : null };
+  return { done, todo, failed, running, elapsed: running === 0 && Number.isFinite(start) && end - start >= 1000 ? end - start : null, review: review ? (review.ontology as { changes: number }).changes : null };
 }
 
 // ── 每一项的文案与动作 ────────────────────────────────────────────
 
-type RowAction = { label: string; run: () => void | Promise<void>; kind?: "primary" | "secondary" | "link"; external?: string };
-type Row = { id: string; tone: PtengineInitTone; title: string; desc?: string; actions: RowAction[] };
+type RowAction = { label: string; run: () => void | Promise<void>; kind?: "primary" | "secondary" | "link"; external?: string; disabled?: boolean };
+/** short：折进「已完成」那一行摘要时用的短名 */
+type Row = { id: string; tone: PtengineInitTone; title: string; short: string; desc?: string; actions: RowAction[] };
 
 type Handlers = {
   retry: (step: PtengineInitStep) => Promise<void>;
@@ -90,13 +100,13 @@ function rowsOf(v: PtengineInitView, h: Handlers, busyKey: string | null, opts: 
   const rows: Row[] = [];
   const tones = initItems(v);
   const tone = (key: string, domainId?: string) => tones.find((i) => i.key === key && i.domainId === domainId)?.tone ?? "done";
-  const retry = (step: PtengineInitStep, label = t("重试")): RowAction[] => (v.canEdit ? [{ label: busyKey === step ? t("正在重试…") : label, run: () => h.retry(step), kind: "secondary" }] : []);
+  const retry = (step: PtengineInitStep, label = t("重试")): RowAction[] => (v.canEdit ? [{ label: busyKey === step ? t("正在重试…") : label, run: () => h.retry(step), kind: "secondary", disabled: busyKey === step }] : []);
 
   // 档案与凭证
-  if (v.connection.status === "connected") rows.push({ id: "connection", tone: "done", title: t("档案进了资产库，连接凭证自动续期"), actions: [] });
+  if (v.connection.status === "connected") rows.push({ id: "connection", short: t("档案与凭证"), tone: "done", title: t("档案进了资产库，连接凭证自动续期"), actions: [] });
   else
     rows.push({
-      id: "connection",
+      id: "connection", short: t("档案与凭证"),
       tone: "failed",
       title: t("档案的连接已失效"),
       desc: v.connection.canReconnect ? t("重新登录一次 Ptengine 就能恢复，本体和 Agent 暂时取不到这个档案的数据") : t("请档案的管理者重新连接，本体和 Agent 暂时取不到这个档案的数据"),
@@ -105,43 +115,43 @@ function rowsOf(v: PtengineInitView, h: Handlers, busyKey: string | null, opts: 
 
   // 本体
   const o = v.ontology;
-  if (o.state === "running") rows.push({ id: "ontology", tone: "running", title: t("正在把 Ptengine 数据包放进本体草稿"), actions: [] });
-  else if (o.state === "ready") rows.push({ id: "ontology", tone: "done", title: t("本体：已接上 Ptengine 数据"), desc: t("问访问、来源、落地页、转化时 Agent 直接从 Ptengine 取"), actions: [] });
+  if (o.state === "running") rows.push({ id: "ontology", short: t("本体"), tone: "running", title: t("正在把 Ptengine 数据包放进本体草稿"), actions: [] });
+  else if (o.state === "ready") rows.push({ id: "ontology", short: t("本体"), tone: "done", title: t("本体：已接上 Ptengine 数据"), desc: t("问访问、来源、落地页、转化时 Agent 直接从 Ptengine 取"), actions: [] });
   else if (o.state === "review")
     rows.push({
-      id: "ontology",
+      id: "ontology", short: t("本体"),
       tone: "todo",
       title: t("本体：Ptengine 数据包已放进本体草稿"),
-      desc: t("确认并发布后，Agent 就能从 Ptengine 取数"),
-      actions: [{ label: t("去本体确认 {n} 项", { n: o.changes }), run: h.openOntology, kind: "primary" }],
+      desc: t("确认并发布后，Agent 就能从 Ptengine 取数；大多是 Ptengine 的标准指标，可以一次确认"),
+      actions: [{ label: t("去本体确认 {n} 项", { n: o.changes }), run: h.openOntology, kind: "secondary" }],
     });
-  else if (o.state === "later") rows.push({ id: "ontology", tone: "done", title: t("本体：建本体时会自动用上这个档案的数据"), actions: [] });
-  else if (o.state === "other") rows.push({ id: "ontology", tone: "done", title: t("本体：用的是「{name}」的数据", { name: o.sourceName }), desc: t("要换成这个档案，在本体设置里改「Ptengine 站点」"), actions: [] });
-  else rows.push({ id: "ontology", tone: "failed", title: t("没能把 Ptengine 数据包放进本体"), desc: o.error ?? undefined, actions: retry("ontology") });
+  else if (o.state === "later") rows.push({ id: "ontology", short: t("本体"), tone: "done", title: t("本体：建本体时会自动用上这个档案的数据"), actions: [] });
+  else if (o.state === "other") rows.push({ id: "ontology", short: t("本体"), tone: "done", title: t("本体：用的是「{name}」的数据", { name: o.sourceName }), desc: t("一个本体目前只接一个站点的数据；要换成这个档案，在本体设置里改「Ptengine 站点」"), actions: [] });
+  else rows.push({ id: "ontology", short: t("本体"), tone: "failed", title: t("没能把 Ptengine 数据包放进本体"), desc: o.error ?? undefined, actions: retry("ontology") });
 
   // 追踪代码
-  rows.push({ id: "tracking", tone: "done", title: t("追踪代码：不用安装"), desc: t("发到这个档案域名上的落地页会自动带上"), actions: [] });
+  rows.push({ id: "tracking", short: t("追踪代码"), tone: "done", title: t("追踪代码：不用安装"), desc: t("发到这个档案域名上的落地页会自动带上"), actions: [] });
 
   // 域名
   const d = v.domain;
   if (initItems(v).some((i) => i.key === "domain")) {
-    if (d.state === "connected") rows.push({ id: "domain", tone: "done", title: t("域名：{host} 已连接", { host: d.unicode }), desc: t("发到这里的落地页自动带上追踪代码"), actions: [] });
+    if (d.state === "connected") rows.push({ id: "domain", short: t("域名"), tone: "done", title: t("域名：{host} 已连接", { host: d.unicode }), desc: t("发到这里的落地页自动带上追踪代码"), actions: [] });
     else if (d.state === "pending")
-      rows.push({ id: "domain", tone: "todo", title: t("域名：{host} 还没连上", { host: d.unicode }), desc: t("按接入指引在域名服务商那里加好两条记录，Kumi 会自动检测"), actions: [{ label: t("查看接入指引"), run: () => h.guide(d.domainId), kind: "secondary" }] });
+      rows.push({ id: "domain", short: t("域名"), tone: "todo", title: t("域名：{host} 还没连上", { host: d.unicode }), desc: t("按接入指引在域名服务商那里加好两条记录，Kumi 会自动检测"), actions: [{ label: t("查看接入指引"), run: () => h.guide(d.domainId), kind: "secondary" }] });
     else if (d.state === "suggest" && d.host)
       rows.push({
-        id: "domain",
-        tone: "todo",
+        id: "domain", short: t("域名"),
+        tone: "optional",
         title: t("域名：推荐把落地页放在 {host}", { host: d.unicode ?? d.host }),
         desc: d.covered ? t("采集范围里已有 {domain}，加上就直接计入，不用在 Ptengine 改", { domain: d.regDomain ?? "" }) : t("DNS 只能你来改；加好后需要在 Ptengine 档案设置里登记 {domain}", { domain: d.regDomain ?? "" }),
         actions: v.canEdit ? [{ label: t("添加 {host}", { host: d.unicode ?? d.host }), run: () => h.addDomain(d.host), kind: "secondary" }] : [],
       });
     else if (d.state === "suggest")
-      rows.push({ id: "domain", tone: "todo", title: t("域名：给落地页加一个你自己的域名"), desc: t("发到这个域名上的落地页会自动带上追踪代码"), actions: v.canEdit ? [{ label: t("添加域名…"), run: () => h.addDomain(null), kind: "secondary" }] : [] });
+      rows.push({ id: "domain", short: t("域名"), tone: "optional", title: t("域名：给落地页加一个你自己的域名"), desc: t("发到这个域名上的落地页会自动带上追踪代码"), actions: v.canEdit ? [{ label: t("添加域名…"), run: () => h.addDomain(null), kind: "secondary" }] : [] });
     else if (d.state === "none")
       rows.push({
-        id: "domain",
-        tone: "todo",
+        id: "domain", short: t("域名"),
+        tone: "optional",
         title: t("域名：先加一个你自己的域名"),
         desc: t("这个档案在 Ptengine 里还没有采集域名，加好后需要在 Ptengine 档案设置里登记"),
         actions: v.canEdit ? [{ label: t("添加域名…"), run: () => h.addDomain(null), kind: "secondary" }] : [],
@@ -149,60 +159,61 @@ function rowsOf(v: PtengineInitView, h: Handlers, busyKey: string | null, opts: 
   }
 
   // 自动归属
-  if (v.assign.state === "pending" || v.assign.state === "running") rows.push({ id: "assign", tone: "running", title: t("正在找能归到这个档案的已有域名"), actions: [] });
-  else if (v.assign.state === "failed") rows.push({ id: "assign", tone: "failed", title: t("没能把已有域名归到这个档案"), desc: v.assign.error ?? undefined, actions: retry("assign") });
+  if (v.assign.state === "pending" || v.assign.state === "running") rows.push({ id: "assign", short: t("自动归属域名"), tone: "running", title: t("正在找能归到这个档案的已有域名"), actions: [] });
+  else if (v.assign.state === "failed") rows.push({ id: "assign", short: t("自动归属域名"), tone: "failed", title: t("没能把已有域名归到这个档案"), desc: v.assign.error ?? undefined, actions: retry("assign") });
   for (const a of v.assigned) {
     const tn = tone("assigned", a.domainId);
     const key = `undo:${a.domainId}`;
     if (a.undone) {
       rows.push({
-        id: key,
+        id: key, short: a.unicode,
         tone: "info",
         title: t("{host} 已改回「未归属档案」", { host: a.unicode }),
         desc: a.pages ? t("上面的页面会重新部署、去掉追踪代码") : undefined,
-        actions: v.canUndo ? [{ label: busyKey === key ? t("正在撤销…") : t("撤销"), run: () => h.undo(a.domainId, a.unicode, true), kind: "link" }] : [],
+        actions: v.canUndo ? [{ label: busyKey === key ? t("正在撤销…") : t("撤销"), run: () => h.undo(a.domainId, a.unicode, true), kind: "link", disabled: busyKey === key }] : [],
       });
       continue;
     }
     const r = a.redeploy;
+    const m = { domain: a.matched, n: a.pages };
     const pagesLine = !a.pages
-      ? t("主域匹配；以后发到这个域名的页面会带上追踪代码")
+      ? t("和 {domain} 是同一个主域，所以自动归到这个档案；以后发到这个域名的页面会带上追踪代码", m)
       : r?.status === "queued" || r?.status === "running"
-        ? t("主域匹配；上面 {n} 个页面正在重新部署，带上追踪代码", { n: a.pages })
+        ? t("和 {domain} 是同一个主域，所以自动归到这个档案；上面 {n} 个页面正在带上追踪代码", m)
         : r && r.failed > 0
-          ? t("主域匹配；{n} 个页面没能重新部署，到域名详情里重试", { n: r.failed })
-          : t("主域匹配；上面 {n} 个页面已重新部署，带上了追踪代码", { n: a.pages });
+          ? t("和 {domain} 是同一个主域，所以自动归到这个档案；{n} 个页面没能带上追踪代码，到域名详情里重试", { domain: a.matched, n: r.failed })
+          : t("和 {domain} 是同一个主域，所以自动归到这个档案；上面 {n} 个页面已带上追踪代码", m);
     const pending = d.state === "pending" && d.domainId === a.domainId;
     rows.push({
-      id: key,
+      id: key, short: a.unicode,
       tone: tn,
       title: t("已有域名 {host} 归到这个档案", { host: a.unicode }),
-      desc: pending ? t("主域匹配；域名还没连上，按接入指引改好 DNS 后生效") : pagesLine,
+      desc: pending ? t("和 {domain} 是同一个主域，所以自动归到这个档案；域名还没连上，按接入指引改好 DNS 后生效", { domain: a.matched }) : pagesLine,
       actions: [
         ...(pending || (r && r.failed > 0) ? [{ label: pending ? t("查看接入指引") : t("查看域名"), run: () => h.guide(a.domainId), kind: "secondary" as const }] : []),
-        ...(v.canUndo ? [{ label: busyKey === key ? t("正在撤回…") : t("撤回"), run: () => h.undo(a.domainId, a.unicode, false), kind: "link" as const }] : []),
+        ...(v.canUndo ? [{ label: busyKey === key ? t("正在撤回…") : t("撤回"), run: () => h.undo(a.domainId, a.unicode, false), kind: "link" as const, disabled: busyKey === key }] : []),
       ],
     });
   }
 
   // 已发布的落地页
   // Kumi 地址上的页面是整个工作空间的：多档案时只在第一组说一次
-  if (v.pages.onKumi > 0 && opts.pagesNote !== false) rows.push({ id: "pages", tone: "info", title: t("{n} 个已发布的落地页还在 Kumi 地址上", { n: v.pages.onKumi }), desc: t("发到这个档案的域名后，访问才计入 Ptengine"), actions: [] });
+  if (v.pages.onKumi > 0 && opts.pagesNote !== false) rows.push({ id: "pages", short: t("Kumi 地址上的页面"), tone: "info", title: t("{n} 个已发布的落地页还在 Kumi 地址上", { n: v.pages.onKumi }), desc: t("发到这个档案的域名后，访问才计入 Ptengine"), actions: [] });
 
   // 新版分析
   const s = v.v5.state;
-  if (s === "enabled") rows.push({ id: "v5", tone: "done", title: t("新版分析已开通"), desc: t("页面上线后可以在编辑器里看区块数据"), actions: [] });
+  if (s === "enabled") rows.push({ id: "v5", short: t("新版分析"), tone: "done", title: t("新版分析已开通"), desc: t("页面上线后可以在编辑器里看区块数据"), actions: [] });
   else if (s === "not_enabled")
     rows.push({
-      id: "v5",
+      id: "v5", short: t("新版分析"),
       tone: "warn",
       title: t("新版分析还没开通"),
       desc: t("区块数据、用户分群需要档案开通新版分析；访问、来源等基础数据不受影响"),
       actions: [{ label: t("到 Ptengine 开通"), run: () => undefined, kind: "secondary", external: v.v5.enableUrl }, ...retry("v5", t("重新检查")).map((x) => ({ ...x, kind: "link" as const }))],
     });
-  else if (s === "checking") rows.push({ id: "v5", tone: "running", title: t("正在检查新版分析的开通情况"), actions: [] });
-  else if (s === "failed") rows.push({ id: "v5", tone: "failed", title: t("没能检查新版分析的开通情况"), desc: v.v5.error ?? undefined, actions: retry("v5") });
-  else rows.push({ id: "v5", tone: "todo", title: t("新版分析：还没检查开通情况"), actions: retry("v5", t("检查")) });
+  else if (s === "checking") rows.push({ id: "v5", short: t("新版分析"), tone: "running", title: t("正在检查新版分析的开通情况"), actions: [] });
+  else if (s === "failed") rows.push({ id: "v5", short: t("新版分析"), tone: "failed", title: t("没能检查新版分析的开通情况"), desc: v.v5.error ?? undefined, actions: retry("v5") });
+  else rows.push({ id: "v5", short: t("新版分析"), tone: "todo", title: t("新版分析：还没检查开通情况"), actions: retry("v5", t("检查")) });
   return rows;
 }
 
@@ -213,6 +224,7 @@ const TONE_ICON: Record<PtengineInitTone, { icon: typeof Check; cls: string; lab
   warn: { icon: TriangleAlert, cls: "bg-warn-bg text-warn-fg", label: () => t("需要你") },
   failed: { icon: X, cls: "bg-err-bg text-err-fg", label: () => t("没有完成") },
   info: { icon: Info, cls: "bg-neutral-bg text-ink-3", label: () => t("说明") },
+  optional: { icon: ArrowRight, cls: "bg-neutral-bg text-ink-3", label: () => t("可选") },
 };
 
 function ToneIcon({ tone }: { tone: PtengineInitTone }) {
@@ -246,7 +258,7 @@ function RowView({ row }: { row: Row }) {
                 </a>
               </Button>
             ) : (
-              <Button key={a.label} variant={a.kind === "primary" ? "primary" : a.kind === "link" ? "link" : "secondary"} size="sm" className={cn(a.kind === "link" && "h-auto p-0")} onClick={() => void a.run()}>
+              <Button key={a.label} variant={a.kind === "primary" ? "primary" : a.kind === "link" ? "link" : "secondary"} size="sm" className={cn(a.kind === "link" && "h-auto p-0")} disabled={a.disabled} onClick={() => void a.run()}>
                 {a.label}
               </Button>
             ),
@@ -257,14 +269,46 @@ function RowView({ row }: { row: Row }) {
   );
 }
 
+/** 逐行展开的：要人做的、失败的、进行中的、可选的推荐，以及刚撤回的（带「撤销」）；其余（已完成、说明）折成一行摘要 */
+const shownAlone = (r: Row) => r.tone !== "done" && r.tone !== "info" ? true : r.actions.length > 0 && r.tone === "info";
+
 /** 一个档案的清单行（导入完成页的每一组、档案详情卡片展开后） */
 function InitRows({ view, handlers, busyKey, pagesNote }: { view: PtengineInitView; handlers: Handlers; busyKey: string | null; pagesNote?: boolean }) {
   const rows = rowsOf(view, handlers, busyKey, { pagesNote });
+  const alone = rows.filter(shownAlone);
+  const rest = rows.filter((r) => !shownAlone(r));
+  const done = rest.filter((r) => r.tone === "done");
+  const [openDone, setOpenDone] = useState(false);
+  const panel = `init-done-${view.profileId}`;
   return (
     <ul aria-label={t("「{name}」的初始化清单", { name: view.name })} className="m-0 list-none p-0">
-      {rows.map((r) => (
+      {alone.map((r) => (
         <RowView key={r.id} row={r} />
       ))}
+      {rest.length > 0 && (
+        <li className="border-t border-divider first:border-t-0" data-init-done-summary>
+          <button
+            type="button"
+            className="grid w-full grid-cols-[16px_minmax(0,1fr)_auto] items-center gap-x-2.5 px-3 py-2.5 text-left outline-none transition-colors duration-fast ease-standard hover:bg-hover focus-visible:shadow-focus"
+            aria-expanded={openDone}
+            aria-controls={panel}
+            onClick={() => setOpenDone(!openDone)}
+          >
+            <ToneIcon tone="done" />
+            <span className="min-w-0 truncate text-ui text-ink-2" title={done.map((r) => r.short).join(" · ")}>
+              {t("已完成 {n} 项：{list}", { n: done.length, list: done.map((r) => r.short).join(" · ") })}
+            </span>
+            <ChevronDown aria-hidden className={cn("size-4 shrink-0 text-ink-3 transition-transform duration-fast ease-standard", openDone && "rotate-180")} />
+          </button>
+          {openDone && (
+            <ul id={panel} className="m-0 list-none border-t border-divider p-0">
+              {rest.map((r) => (
+                <RowView key={r.id} row={r} />
+              ))}
+            </ul>
+          )}
+        </li>
+      )}
     </ul>
   );
 }
@@ -356,10 +400,15 @@ export function InitGroups({
     openProfile: () => (onLeave?.(), go({ name: "asset", assetId: v.profileId })),
   });
 
-  const many = ids.length > 2;
+  // 有失败的组排前面（其余保持导入顺序）
+  const failedOf = (id: string) => {
+    const v = views[id];
+    return isView(v) ? initCounts(v).failed : 0;
+  };
+  const ordered = mode === "import" ? [...ids].sort((a, b) => Number(failedOf(b) > 0) - Number(failedOf(a) > 0)) : ids;
   return (
     <div className="flex flex-col gap-2.5" data-init-groups>
-      {ids.map((id, idx) => {
+      {ordered.map((id, idx) => {
         const v = views[id];
         if (!v)
           return (
@@ -379,7 +428,13 @@ export function InitGroups({
         const local = busyKey?.startsWith(`${id}:`) ? busyKey.slice(id.length + 1) : null;
         if (mode === "profile") return <InitRows key={id} view={v} handlers={handlersFor(v)} busyKey={local} />;
         const c = initCounts(v);
-        const expanded = open[id] ?? (!many || idx === 0 || c.todo > 0 || c.running > 0);
+        // 一个档案时总是展开；多个时只展开有失败、新版分析没开通、本体待确认、进行中的
+        const expanded = open[id] ?? (ids.length === 1 || initNeedsAttention(v));
+        const status = [
+          c.failed > 0 && { text: t("{n} 项没有完成", { n: c.failed }), cls: "text-err-fg" },
+          c.todo > 0 && { text: t("{n} 件需要你", { n: c.todo }), cls: "text-ink-2" },
+          c.running > 0 && { text: t("{n} 项进行中", { n: c.running }), cls: "text-ink-3" },
+        ].filter(Boolean) as { text: string; cls: string }[];
         const panel = `init-group-${id}`;
         return (
           <section key={id} className="overflow-hidden rounded-lg border border-border-soft bg-surface" data-init-group={id}>
@@ -391,14 +446,22 @@ export function InitGroups({
                 aria-controls={panel}
                 onClick={() => setOpen((cur) => ({ ...cur, [id]: !expanded }))}
               >
-                <span className="min-w-0 shrink-0 truncate text-ui font-semibold text-ink" title={v.name}>
+                <span className="min-w-0 max-w-[45%] shrink truncate text-ui font-semibold text-ink" title={v.name}>
                   {v.name}
                 </span>
                 <span className="min-w-0 flex-1 truncate text-caption text-ink-3" title={v.domains.join(", ")}>
                   {v.domains.length ? v.domains.slice(0, 2).join(" · ") + (v.domains.length > 2 ? t(" 等 {n} 个域名", { n: v.domains.length }) : "") : t("还没有采集域名")}
                 </span>
-                <span className="shrink-0 text-caption text-ink-3 tabular-nums">
-                  {c.running > 0 ? t("{n} 项进行中", { n: c.running }) : c.todo > 0 ? t("{n} 件需要你", { n: c.todo }) : t("已完成")}
+                <span className="flex shrink-0 items-center gap-2 text-caption tabular-nums" data-init-group-status>
+                  {status.length ? (
+                    status.map((x) => (
+                      <span key={x.text} className={x.cls}>
+                        {x.text}
+                      </span>
+                    ))
+                  ) : (
+                    <span className="text-ok-fg">{t("已完成")}</span>
+                  )}
                 </span>
                 <ChevronDown aria-hidden className={cn("size-4 shrink-0 text-ink-3 transition-transform duration-fast ease-standard", expanded && "rotate-180")} />
               </button>
@@ -429,6 +492,11 @@ export function InitSummary({ state }: { state: ReturnType<typeof useInitViews> 
   const s = initTotals(state.views);
   const parts: ReactNode[] = [
     <span key="d">{t("{n} 项已完成", { n: s.done })}</span>,
+    s.failed > 0 && (
+      <span key="f" className="font-medium text-err-fg">
+        {t("{n} 项没有完成", { n: s.failed })}
+      </span>
+    ),
     s.todo > 0 && <span key="t">{t("{n} 件需要你", { n: s.todo })}</span>,
     s.running > 0 && (
       <span key="r" className="inline-flex items-center gap-1">
@@ -462,7 +530,7 @@ export function InitCard({ profileId }: { profileId: string }) {
       </section>
     );
   const c = initCounts(v);
-  const allDone = c.todo === 0 && c.running === 0;
+  const allDone = c.todo === 0 && c.running === 0 && c.failed === 0;
   const isOpen = expanded ?? false;
   const rows = rowsOf(v, { inProfile: true, retry: async () => undefined, undo: async () => undefined, addDomain: () => undefined, guide: () => undefined, openOntology: () => undefined, openProfile: () => undefined }, null);
   const left = rows.filter((r) => r.tone === "todo" || r.tone === "warn" || r.tone === "failed").map((r) => (r.actions.find((a) => a.kind !== "link")?.label ?? r.title).replace(/…$/, ""));

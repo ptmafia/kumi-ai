@@ -167,7 +167,8 @@ test("single profile checklist matches actual results", async () => {
   assert.ok(v.startedAt && v.finishedAt && v.finishedAt >= v.startedAt);
   const c = initCounts(v);
   assert.equal(c.running, 0);
-  assert.equal(c.done + c.todo, c.total);
+  assert.equal(c.done + c.todo + c.failed + c.running, c.total);
+  assert.equal(v.assigned[0].matched, "brand-a.com", "写明因为哪个主域归过来");
   assert.ok(!initBusy(v));
   // 档案详情的「初始化」卡片读的是同一个接口：再读一次一模一样
   assert.deepEqual(await view(id), v);
@@ -180,7 +181,8 @@ test("single profile checklist matches actual results", async () => {
   await drain();
   const v2 = await view(id2);
   assert.deepEqual(v2.domain, { state: "suggest", host: "lp.brand-a2.com", unicode: "lp.brand-a2.com", covered: false, regDomain: "brand-a2.com" });
-  assert.equal(initItems(v2).find((i) => i.key === "domain")?.tone, "todo");
+  assert.equal(initItems(v2).find((i) => i.key === "domain")?.tone, "optional", "推荐域名是可选项");
+  assert.equal(initCounts(v2).todo, 0, "可选的推荐不算「需要你」");
   // 没有采集域名的档案：先加一个自己的域名
   const sid3 = addProfile("美国站", []);
   const id3 = (await importSids([sid3])).imported[0].assetId;
@@ -253,6 +255,8 @@ test("auto-assign matching domain then undo restores", async () => {
   assert.equal(u2.status, 409, u2.text);
   assert.equal(u2.body.code, "ptengine_init_changed");
   assert.equal((await repo(Domains).findOneBy({ id: d }))!.profileAssetId, idX);
+  const recAfter = JSON.parse((await repo(ScheduledJobs).findOneBy({ workspaceId: ws, kind: INIT_JOB, key: id }))!.payload).assigned.find((a: any) => a.domainId === d);
+  assert.ok(!recAfter.undoneAt, "撤回没改成：先记下的 undoneAt 退回去");
   // 不是初始化自动归属的域名：不给撤回
   const plain = await addDomain("plain.unrelated-c.com");
   assert.equal((await app.request(`/ptengine/profiles/${id}/init/undo`, "POST", { domainId: plain })).status, 404);
@@ -426,4 +430,50 @@ test("non-manager sees checklist but cannot undo", async () => {
   await repo(Assets).update({ id }, { visibility: "private" });
   assert.equal((await app.request(`/ptengine/profiles/${id}/init`, "GET", undefined, editor)).status, 404);
   await repo(Assets).update({ id }, { visibility: "view" });
+});
+
+test("manually unbound domain is not re-assigned and shows as reverted", async () => {
+  const d = await addDomain("x.brand-j.com");
+  const sid = addProfile("J 站", ["brand-j.com"]);
+  const id = (await importSids([sid])).imported[0].assetId;
+  await drain();
+  assert.equal((await repo(Domains).findOneBy({ id: d }))!.profileAssetId, id);
+  // 在域名详情里把档案解绑（不是经初始化撤回）
+  const r = await app.request(`/domains/${d}`, "PATCH", { profileAssetId: null, confirm: true });
+  assert.equal(r.status, 200, r.text);
+  const v = await view(id);
+  assert.deepEqual(v.assigned.map((a) => [a.host, a.undone]), [["x.brand-j.com", true]], "照实写已改回");
+  assert.equal((await app.request(`/ptengine/profiles/${id}/init/retry`, "POST", { step: "assign" })).status, 200);
+  await drain();
+  assert.equal((await repo(Domains).findOneBy({ id: d }))!.profileAssetId, null, "重试归属不把人解绑的再归回来");
+});
+
+test("v5 probe: only 2xx counts as enabled, other errors are retryable failures", async () => {
+  const sid = addProfile("K 站", ["www.brand-k.com"]);
+  backend.dataQueryError = { status: 400, code: "INVALID_PARAMS", times: 1, sid };
+  const id = (await importSids([sid])).imported[0].assetId;
+  await drain();
+  const v = await view(id);
+  assert.equal(v.v5.state, "failed");
+  assert.equal((await repo(PtengineProfiles).findOneBy({ id }))!.v5Status ?? null, null, "判不出就不写开通情况");
+});
+
+test("batch init view and cross-workspace access", async () => {
+  const sid1 = addProfile("L1 站", ["www.brand-l1.com"]);
+  const sid2 = addProfile("L2 站", ["www.brand-l2.com"]);
+  const ids = (await importSids([sid1, sid2])).imported.map((x) => x.assetId);
+  await drain();
+  const many = await app.request(`/ptengine/init?ids=${ids.join(",")}`);
+  assert.equal(many.status, 200, many.text);
+  assert.deepEqual(many.body.items.map((x: any) => x.profileId), ids);
+  assert.ok(many.body.items.every((x: any) => x.v5 && !x.error));
+  // 别的工作空间：看不到、改不了
+  const w = await app.request("/workspaces", "POST", { name: "别的空间" });
+  const as = { headers: { "x-workspace-id": (w.body.id ?? w.body.workspace?.id) as string } };
+  assert.equal((await app.request(`/ptengine/profiles/${ids[0]}/init`, "GET", undefined, as)).status, 404);
+  assert.equal((await app.request(`/ptengine/profiles/${ids[0]}/init/retry`, "POST", { step: "v5" }, as)).status, 404);
+  assert.equal((await app.request(`/ptengine/profiles/${ids[0]}/init/undo`, "POST", { domainId: "domain_aaaaaaaaaaaa" }, as)).status, 404);
+  const other = await app.request(`/ptengine/init?ids=${ids.join(",")}`, "GET", undefined, as);
+  assert.equal(other.status, 200);
+  assert.ok(other.body.items.every((x: any) => x.error && !x.v5), "别的空间批量读只拿到错误");
 });

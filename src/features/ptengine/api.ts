@@ -15,3 +15,5 @@ export const ptengineInit = (id: string) => api<PtengineInitView>(`/ptengine/pro
 export const ptengineInitRetry = (id: string, step: PtengineInitStep) => post<PtengineInitView>(`/ptengine/profiles/${encodeURIComponent(id)}/init/retry`, { step });
 /** 撤回自动归属的域名（redo = 撤销撤回） */
 export const ptengineInitUndo = (id: string, domainId: string, redo = false) => post<PtengineInitView>(`/ptengine/profiles/${encodeURIComponent(id)}/init/undo`, { domainId, ...(redo ? { redo: true } : {}) });
+/** 几个档案的清单一次取（完成页轮询） */
+export const ptengineInitMany = (ids: string[]) => api<{ items: (PtengineInitView | { profileId: string; error: string })[] }>(`/ptengine/init?ids=${encodeURIComponent(ids.join(","))}`);

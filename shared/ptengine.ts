@@ -97,7 +97,7 @@ export type PtengineInitView = {
     | { state: "suggest"; host: string | null; unicode: string | null; covered: boolean; regDomain: string | null }
     | { state: "none" };
   /** 自动归到这个档案的已有域名（撤回后 undone = true，仍列出以便「撤销」） */
-  assigned: { domainId: string; host: string; unicode: string; at: number; undone: boolean; pages: number; redeploy: PtengineInitRedeploy | null }[];
+  assigned: { domainId: string; host: string; unicode: string; /** 和采集域名同一个的主域（为什么归到这个档案） */ matched: string; at: number; undone: boolean; pages: number; redeploy: PtengineInitRedeploy | null }[];
   assign: { state: PtengineInitStepState | "off"; error: string | null };
   /** 已发布的落地页：在这个档案域名上的 / 还在 Kumi 地址上的（调用者看得到的） */
   pages: { onProfile: number; onKumi: number };
@@ -105,7 +105,8 @@ export type PtengineInitView = {
   v5: { state: "enabled" | "not_enabled" | "checking" | "failed" | "unchecked"; checkedAt: number | null; error: string | null; enableUrl: string };
 };
 
-export type PtengineInitTone = "done" | "todo" | "running" | "warn" | "failed" | "info";
+/** optional：建议做、不做也不影响（推荐域名）——不计入「需要你」，不挡折叠与「初始化已完成」 */
+export type PtengineInitTone = "done" | "todo" | "running" | "warn" | "failed" | "info" | "optional";
 export type PtengineInitItemKey = "connection" | "ontology" | "tracking" | "domain" | "assigned" | "pages" | "v5";
 
 /** 清单的每一项与它的状态（完成页、初始化卡片、计数同一套） */
@@ -118,7 +119,9 @@ export function initItems(v: PtengineInitView): { key: PtengineInitItemKey; tone
   // 档案的域名就是自动归属的那个：并进自动归属那一行，不另列
   const d = v.domain;
   const dup = (d.state === "connected" || d.state === "pending") && v.assigned.some((a) => a.domainId === d.domainId && !a.undone);
-  if (d.state !== "off" && !dup) out.push({ key: "domain", tone: d.state === "connected" ? "done" : "todo" });
+  // 自动归属跑完前不推荐（免得推荐的按钮跑完后被归属结果换掉）
+  const assigning = v.assign.state === "pending" || v.assign.state === "running";
+  if (d.state !== "off" && !dup && !assigning) out.push({ key: "domain", tone: d.state === "connected" ? "done" : d.state === "pending" ? "todo" : "optional" });
   if (v.assign.state === "running" || v.assign.state === "pending") out.push({ key: "assigned", tone: "running" });
   else if (v.assign.state === "failed") out.push({ key: "assigned", tone: "failed" });
   for (const a of v.assigned) {
@@ -132,13 +135,18 @@ export function initItems(v: PtengineInitView): { key: PtengineInitItemKey; tone
   return out;
 }
 
-/** 计数：已完成 / 需要你（待办、提醒、失败）/ 进行中；说明行（info）不计 */
-export function initCounts(v: PtengineInitView): { done: number; todo: number; running: number; total: number } {
-  const items = initItems(v).filter((i) => i.tone !== "info");
+/** 计数：已完成 / 需要你（待办、提醒）/ 没有完成（失败）/ 进行中；说明行与可选项不计 */
+export function initCounts(v: PtengineInitView): { done: number; todo: number; failed: number; running: number; total: number } {
+  const items = initItems(v).filter((i) => i.tone !== "info" && i.tone !== "optional");
   const done = items.filter((i) => i.tone === "done").length;
   const running = items.filter((i) => i.tone === "running").length;
-  return { done, running, todo: items.length - done - running, total: items.length };
+  const failed = items.filter((i) => i.tone === "failed").length;
+  return { done, running, failed, todo: items.length - done - running - failed, total: items.length };
 }
+
+/** 多档案时这一组要不要默认展开：只看失败、新版分析没开通、本体待确认、进行中 */
+export const initNeedsAttention = (v: PtengineInitView): boolean =>
+  v.ontology.state === "review" || v.v5.state === "not_enabled" || initItems(v).some((i) => i.tone === "failed" || i.tone === "running");
 
 /** 还有后台步骤在跑（完成页 / 卡片据此轮询） */
 export const initBusy = (v: PtengineInitView): boolean => initItems(v).some((i) => i.tone === "running");

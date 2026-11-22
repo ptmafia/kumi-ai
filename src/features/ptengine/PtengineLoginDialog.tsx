@@ -164,6 +164,8 @@ export function PtengineLoginDialog({ open, mode, onClose, onDone }: { open: boo
     const list = step.result.imported;
     if (!list.length) return t("导入完成");
     const preparing = totals.running > 0;
+    if (!preparing && totals.failed > 0)
+      return list.length === 1 ? t("「{name}」已导入，有 {m} 项没完成，可以重试", { name: list[0].name, m: totals.failed }) : t("{n} 个档案已导入，有 {m} 项没完成，可以重试", { n: list.length, m: totals.failed });
     if (list.length === 1) return preparing ? t("「{name}」已导入，Kumi 正在把能做的准备好", { name: list[0].name }) : t("「{name}」已导入，Kumi 把能做的都准备好了", { name: list[0].name });
     return preparing ? t("{n} 个档案已导入，Kumi 正在把能做的准备好", { n: list.length }) : t("{n} 个档案已导入，Kumi 把能做的都准备好了", { n: list.length });
   };

@@ -327,7 +327,7 @@
 - PQ-6（热图 3）：v4 页面怎么配区块？Kumi 直接调 `saveLpoConfig` / `updateSlpoConfig` 写「区块名 + 选择器」可以吗？两套配置以哪个为准？选择器格式要求？
 - PQ-7（热图 1）：从采集到区块数据可查要多久？当天数据何时稳定？
 - PQ-8（热图 5、实验 Q10）：`ptengineV5` 按什么条件开通？能否按档案开给 Kumi 试点客户？
-  - 验证（11-22，Task 10，测试环境只读）：导入时用档案凭证问一次 `data-query`（traffic_insight / 昨天）判定开通情况——测试账号 15 个档案里 13 个正常回答（判已开通），2 个回 500 `PTX_SERVICE_ERROR`（判不出，清单写「没能检查」可重试），没有出现 `PROFILE_NOT_AUTHORIZED`。答复前照 CP-5 兜底；500 的这类档案待 Ptengine 答复后再定。
+  - 验证（11-22，Task 10，测试环境只读）：导入时用档案凭证问一次 `data-query`（traffic_insight / 昨天）判定开通情况——测试账号 15 个档案里 13 个正常回答（判已开通），2 个回 500 `PTX_SERVICE_ERROR`（判不出，清单写「没能检查」可重试），没有出现 `PROFILE_NOT_AUTHORIZED`。答复前照 CP-5 兜底；500 的这类档案待 Ptengine 答复后再定。判定口径（Task 10 评审定）：只有 2xx 正常回答算已开通，`PROFILE_NOT_AUTHORIZED` 算未开通，其他错误（含参数错误）一律「没能检查」可重试，不猜。
 - PQ-10（热图 12）：Kumi 表单 `identify(<线索 id>)` 的 `source` 传什么、会不会和弹窗表单冲突？（第 2 期可先不做 identify）
 - PQ-11（热图 11）：11-16 的 SDK 视口上报是什么字段、是否全量？
 

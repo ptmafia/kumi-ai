@@ -6,6 +6,7 @@
 //   GET  /api/ptengine/profiles/:id                                          → 档案详情（连接状态、域名、追踪代码、被谁用着）
 //   POST /api/ptengine/profiles/:id/reconnect    { ticket }                → 重新连接
 //   GET  /api/ptengine/profiles/:id/init                                     → 导入后一键初始化的清单（从库里推导，init.ts）
+//   GET  /api/ptengine/init?ids=a,b                                          → 几个档案的清单一次取（完成页轮询）
 //   POST /api/ptengine/profiles/:id/init/retry   { step }                  → 重试一步（ontology / assign / v5），返回清单
 //   POST /api/ptengine/profiles/:id/init/undo    { domainId, redo? }       → 撤回（redo = 撤销撤回）自动归属的域名，返回清单
 //   POST /api/ptengine/:profileId/graphql                                    → 代理（server/integrations/ptengine/proxy.ts）
@@ -41,6 +42,11 @@ export async function handlePtengineApi(req: IncomingMessage, res: ServerRespons
   if (parts[1] === "import" && parts.length === 2 && method === "POST") {
     const b = parse(z.object({ ticket, sids: z.array(z.string().trim().min(1).max(32)).min(1).max(200), parentId: z.string().max(80).nullable().optional() }).strict(), await json(req, 64 * 1024));
     return send(res, await importProfiles(ctx, { ...b, locale: requestLocale(req) })), true;
+  }
+  if (parts[1] === "init" && parts.length === 2 && method === "GET") {
+    const { initViews } = await import("./init.ts");
+    const ids = String(url.searchParams.get("ids") ?? "").split(",").map((x) => x.trim()).filter(isProfileId);
+    return send(res, await initViews(ctx, ids, requestLocale(req))), true;
   }
   if (parts[1] === "profiles" && parts[2] && isProfileId(parts[2])) {
     const id = parts[2];

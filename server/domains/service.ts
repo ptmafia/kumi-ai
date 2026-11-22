@@ -228,9 +228,25 @@ export async function runCheck(workspaceId: string, id: string): Promise<CheckOu
   const lease = `domain-check-run:${id}`;
   if (!(await tryAcquire(lease, 1, CHECK_LEASE_MS))) return { ran: false, nextRunAt: clock() + 15_000 };
   try {
-    return { ran: true, nextRunAt: await checkOnce(workspaceId, id) };
+    return { ran: true, nextRunAt: await withRegReminder(workspaceId, id, await checkOnce(workspaceId, id)) };
   } finally {
     await giveBack(lease).catch(() => undefined);
+  }
+}
+
+/**
+ * 检测顺带看 Ptengine 登记的 24 小时提醒（server/domains/ptengine-reg.ts regReminderTick）：到点就提醒一次；还没到点时下一次检测不晚于到点时间。
+ * 域名不用再检测（null）时不管。提醒出错只记日志，不影响检测。
+ */
+async function withRegReminder(workspaceId: string, id: string, next: number | null): Promise<number | null> {
+  if (next === null) return null;
+  try {
+    const { regReminderTick } = await import("./ptengine-reg.ts");
+    const due = await regReminderTick(workspaceId, id, clock());
+    return due === null ? next : Math.min(next, due);
+  } catch (e) {
+    log.warn("[domains] Ptengine 登记提醒失败", { domainId: id, err: e instanceof Error ? e.message : String(e) });
+    return next;
   }
 }
 
@@ -444,6 +460,7 @@ export async function domainView(ctx: Context, id: string): Promise<DomainView> 
     permission: asset.permission as DomainView["permission"],
     createdAt: Number(row.createdAt),
     redeploy: await (await import("../landing-pages/code.ts")).redeployState(ctx.workspaceId, id, ctx),
+    ptengine: await (await import("./ptengine-reg.ts")).ptengineOfView(ctx, row),
   };
 }
 
@@ -491,8 +508,11 @@ function assertUnderLimit(used: number): void {
 
 // ---------------------------------------------------------------- 操作
 
-/** 添加域名：编辑者以上；选了档案还要对档案有 edit。检查格式、Kumi 自己的域名、别的工作空间已认领、本空间重复、上限 20 */
-export async function addDomain(ctx: Context, input: { host: string; profileAssetId?: string | null }): Promise<DomainView> {
+/**
+ * 添加域名：编辑者以上；选了档案还要对档案有 edit。检查格式、Kumi 自己的域名、别的工作空间已认领、本空间重复、上限 20。
+ * 按档案的采集域名算 Ptengine 登记（ptengine-reg.ts）；registerPtengine = 对话框里明确勾选了「登记进档案的采集范围」，开关打开时才真的登记。
+ */
+export async function addDomain(ctx: Context, input: { host: string; profileAssetId?: string | null; registerPtengine?: boolean }): Promise<DomainView> {
   requireEdit(ctx);
   const cfg = requireConfig();
   const n = normalizeHostStrict(String(input.host ?? ""), { reserved: cfg.reservedHosts, allowLocalhost: cfg.allowLocalhost });
@@ -505,6 +525,8 @@ export async function addDomain(ctx: Context, input: { host: string; profileAsse
   }
   const claim = await repo(DomainClaims).findOneBy({ host });
   if (claim && claim.workspaceId !== ctx.workspaceId) fail(409, "{host} 已经被另一个 Kumi 工作空间接入了", { host: n.unicode }, { code: "domain_taken_kumi" });
+  const reg = await import("./ptengine-reg.ts");
+  const calc = await reg.calcForProfile(ctx.workspaceId, host, profileAssetId);
   const id = `domain_${randomUUID().replaceAll("-", "")}`;
   const t = now();
   await transaction(async () => {
@@ -517,7 +539,7 @@ export async function addDomain(ctx: Context, input: { host: string; profileAsse
       fail(409, "这个工作空间已经添加过 {host}", { host: n.unicode }, { code: "domain_exists", details: { id: dup.id } });
     }
     assertUnderLimit(await countDomains(ctx.workspaceId));
-    await createAsset(ctx, DOMAIN_KIND, host, { unicode: n.unicode, status: "dns_pending", ptengineReg: "none", profileAssetId }, { id });
+    await createAsset(ctx, DOMAIN_KIND, host, { unicode: n.unicode, status: "dns_pending", ptengineReg: calc.reg, profileAssetId }, { id });
     await repo(Domains).insert({
       id,
       workspaceId: ctx.workspaceId,
@@ -532,9 +554,11 @@ export async function addDomain(ctx: Context, input: { host: string; profileAsse
       lastCheckCode: null,
       lastCheckDetail: null,
       activeAt: null,
-      // Ptengine 采集登记在 Task 6 按档案的采集域名计算
-      ptengineReg: "none",
-      ptengineRegDomain: null,
+      // Ptengine 采集登记：按档案的采集域名算（ptengine-reg.ts）
+      ptengineReg: calc.reg,
+      ptengineRegDomain: calc.regDomain,
+      ptengineRegAt: clock(),
+      ptengineRemindedAt: null,
       routesRev: 0,
       createdBy: ctx.userId || "system",
       createdAt: t,
@@ -544,6 +568,8 @@ export async function addDomain(ctx: Context, input: { host: string; profileAsse
   });
   kickScheduler();
   await audit(ctx, "domain.added", id, { host, profileAssetId });
+  // 勾了登记（开关开时才调 Ptengine）：失败不影响添加，结果写在 ptengineReg（failed 可重试）
+  await reg.registerAfterBind(ctx, id, input.registerPtengine).catch((e) => log.warn("[domains] 添加后登记 Ptengine 没成", { domainId: id, err: e instanceof Error ? e.message : String(e) }));
   return domainView(ctx, id);
 }
 
@@ -560,7 +586,7 @@ export async function checkNow(ctx: Context, id: string): Promise<DomainView> {
     const rl = await rateLimit(`domain-check:${id}`, 1, CHECK_NOW_WINDOW_MS);
     if (!rl.ok) fail(429, "刚检测过，{n} 秒后可以再检测一次", { n: rl.retryAfter }, { code: "domain_check_throttled", details: { retryAfter: rl.retryAfter } });
     try {
-      next = await checkOnce(ctx.workspaceId, id);
+      next = await withRegReminder(ctx.workspaceId, id, await checkOnce(ctx.workspaceId, id));
     } catch (e) {
       log.warn("[domains] 立即检测失败", { domainId: id, err: e instanceof Error ? e.message : String(e) });
       fail(502, "证书与域名服务调用失败，请稍后再试", undefined, { code: "domain_service_error" });
@@ -634,7 +660,7 @@ export type ProfileChangeResult = DomainView;
  * 改所属档案：编辑者以上、对域名 edit、对新档案 edit。域名下有已发布页面时（追踪代码会跟着换）先 409 domain_profile_confirm 返回影响清单，
  * 带 confirm 再改，并重新部署这些页面。
  */
-export async function setDomainProfile(ctx: Context, id: string, input: { profileAssetId: string | null; confirm?: boolean }, ui: Locale): Promise<ProfileChangeResult> {
+export async function setDomainProfile(ctx: Context, id: string, input: { profileAssetId: string | null; confirm?: boolean; registerPtengine?: boolean }, ui: Locale): Promise<ProfileChangeResult> {
   requireEdit(ctx);
   const { row } = await loadDomain(ctx, id, "edit");
   const next = input.profileAssetId || null;
@@ -649,13 +675,17 @@ export async function setDomainProfile(ctx: Context, id: string, input: { profil
   if (all.length && !input.confirm)
     fail(409, "这个域名上有 {n} 个已发布的页面，换档案后它们的 Ptengine 追踪代码会跟着换、重新部署", { n: all.length }, { code: "domain_profile_confirm", details: { pages, hidden } });
   const { applyToDomain } = await import("../landing-pages/code.ts");
+  const reg = await import("./ptengine-reg.ts");
+  // Ptengine 登记按新档案的采集域名重算（换了档案总是重新计时提醒）
+  const calc = await reg.calcForProfile(ctx.workspaceId, row.host, next);
   // 改档案与排重新部署在同一个事务里（后台任务 lp_code_redeploy，任务键 = 域名 id；进度在详情的 redeploy 里）
   await transaction(async () => {
-    await patchRow(row, { profileAssetId: next, ptengineReg: "none", ptengineRegDomain: null });
+    await patchRow(row, { profileAssetId: next, ...reg.regFields(null, calc, clock()) });
     if (all.length) await applyToDomain(ctx, id, ui);
   });
   kickScheduler();
   await audit(ctx, "domain.profile_changed", id, { host: row.host, profileAssetId: next });
+  await reg.registerAfterBind(ctx, id, input.registerPtengine).catch((e) => log.warn("[domains] 换档案后登记 Ptengine 没成", { domainId: id, err: e instanceof Error ? e.message : String(e) }));
   return domainView(ctx, id);
 }
 
@@ -671,11 +701,15 @@ async function assertBoundProfileEditable(ctx: Context, row: Pick<DomainRow, "pr
 /**
  * 删除（移到回收站，30 天内可恢复；彻底删除走资产回收站）：编辑者以上、对域名 manage。下面有已发布页面时 409 domain_has_pages 列出页面
  * （看不到的只给个数）；takeDownAll = 先把这些页面全部下线再删（每页要能编辑）。
+ * removeFromProfile = 删除确认里勾了「同时从档案移除」（§3.5-5，只在 ptengine-reg.ts removeOptionOf 成立时可选，默认不勾）：删除后调 Ptengine 移除，
+ * 结果在 ptengineRemove（失败不影响删除）。
  */
-export async function deleteDomain(ctx: Context, id: string, o: { takeDownAll?: boolean }, ui: Locale): Promise<void> {
+export async function deleteDomain(ctx: Context, id: string, o: { takeDownAll?: boolean; removeFromProfile?: boolean }, ui: Locale): Promise<{ ptengineRemove?: "removed" | "failed" }> {
   requireEdit(ctx);
   const { row } = await loadDomain(ctx, id, "manage");
   await assertBoundProfileEditable(ctx, row);
+  const reg = await import("./ptengine-reg.ts");
+  const removeVia = await reg.prepareRemove(ctx, row, o.removeFromProfile);
   const { pages, hidden, all } = await pagesOf(ctx, id);
   if (all.length) {
     if (!o.takeDownAll) throw hasPagesError(pages, hidden);
@@ -687,6 +721,8 @@ export async function deleteDomain(ctx: Context, id: string, o: { takeDownAll?: 
   await trashAsset(ctx, id);
   kickScheduler();
   await audit(ctx, "domain.deleted", id, { host: row.host, tookDown: all.length });
+  if (!removeVia) return {};
+  return { ptengineRemove: await reg.removeAfterDelete(ctx, row, removeVia) };
 }
 
 function hasPagesError(pages: DomainPageRef[], hidden: number): ApiError {

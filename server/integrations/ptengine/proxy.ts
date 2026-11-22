@@ -13,9 +13,12 @@
 // 凭证失效：正文错误码 PTX_UNAUTHORIZED / UNAUTHENTICATED 直接算；只回 401（或 PTX_FORBIDDEN）没有明确错误码时先用这份凭证探一下 profilesByPermission，
 // 探也失败才算（安全评审 I1）→ 档案标「需要重新连接」并通知管理者，回 409 ptengine_reconnect。PTX_PROFILE_2FA_* 原样交回并加提示头。
 // 多节点：没有进程内的正确性状态（凭证在库）；限流与在途请求数都是共享计数（server/cluster/ratelimit.ts，按工作空间与档案）。
+// 「服务端内部写」（域名调研 §5，计划 Task 6）：INTERNAL_GRAPHQL_FIELDS 里的采集域名接口只能经 callInternalGraphql 由 Kumi 服务端的域名流程调用——
+// 不在 READ_GRAPHQL_FIELDS 里，HTTP 代理与 Agent 工具一律 403；写要开关 PTENGINE_TRACKING_DOMAINS_API 打开、编辑者以上、档案 edit（这里再核一次），
+// 明确勾选与审计由调用方（server/domains/ptengine-reg.ts）负责。
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Readable } from "node:stream";
-import { ApiError, fail, type Context } from "../../store";
+import { ApiError, fail, requireEdit, type Context } from "../../store";
 import { safeFetch } from "../../network.ts";
 import { giveBack, rateLimit, tryAcquire } from "../../cluster/ratelimit.ts";
 import { msg } from "../../../shared/i18n/index.ts";
@@ -262,6 +265,18 @@ export type ForwardRequest = {
   body: Buffer | null;
 };
 
+/**
+ * 服务端内部调用的 GraphQL 字段（不进 READ_GRAPHQL_FIELDS）：采集域名的读与写（Ptengine 新接口草案，域名调研 §5）。
+ * 写字段只在开关 PTENGINE_TRACKING_DOMAINS_API 打开时发出。
+ */
+export const INTERNAL_GRAPHQL_FIELDS = {
+  query: new Set(["profileTrackingDomains"]),
+  mutation: new Set(["addProfileTrackingDomain", "removeProfileTrackingDomain"]),
+} as const;
+
+/** Ptengine 登记采集域名的接口开关（检查点 CP-1：Ptengine 上线接口、测试环境验证后才打开；默认关） */
+export const trackingDomainsApiEnabled = (env: NodeJS.ProcessEnv = process.env): boolean => /^(on|true|1|yes)$/i.test(String(env.PTENGINE_TRACKING_DOMAINS_API ?? "").trim());
+
 /** 校验：不在白名单里的拒绝、站点编号不对的拒绝；返回日志 / 审计用的标签 */
 export function classifyRequest(p: LoadedProfile, r: ForwardRequest): { label: string } {
   const sid = p.row.sid;
@@ -331,7 +346,10 @@ function outgoingHeaders(p: LoadedProfile, token: string, r: ForwardRequest): Re
   return out;
 }
 
-/** 限流（共享计数）：按工作空间合计与按档案 */
+/** 限流（共享计数）：按工作空间合计与按档案（服务端直接调 Ptengine 的地方——例如域名的重新检查——也走这一份） */
+export async function limitPtengine(ctx: Context, id: string): Promise<void> {
+  return limit(ctx, id);
+}
 async function limit(ctx: Context, id: string): Promise<void> {
   for (const [key, n] of [
     [`ptengine-proxy:w:${ctx.workspaceId}`, WORKSPACE_PER_MIN()],
@@ -547,6 +565,48 @@ export async function callProfileJson(ctx: Context, p: LoadedProfile, r: { kind:
       await out.body.cancel().catch(() => {});
       if ((out.headers.get("content-type") ?? "").includes("json")) throw new ApiError(502, msg("Ptengine 返回的内容太大"), { code: "ptengine_too_large" });
       return { status: out.status, json: null };
+    }
+    return { status: out.status, json: out.json ?? null };
+  } finally {
+    await release();
+  }
+}
+
+/**
+ * 「服务端内部写 / 读」（计划 Task 6、域名调研 §5）：只收 INTERNAL_GRAPHQL_FIELDS 里的字段，一个操作；请求里所有站点编号都要是这个档案的 sid（双重校验：
+ * 调用方本来就只用档案自己的 sid）。写（mutation）：开关关着 409 ptengine_reg_unavailable、绝不发出；非系统身份要编辑者以上并对档案有 edit。
+ * 共用代理的限流、在途名额与凭证失效处理。返回解析好的 JSON。
+ */
+export async function callInternalGraphql(ctx: Context, p: LoadedProfile, r: { query: string; variables: Record<string, unknown> }, o: { signal?: AbortSignal } = {}): Promise<{ status: number; json: unknown }> {
+  const shape = analyzeGraphql(r.query);
+  const op = shape.operations[0];
+  if (op !== "query" && op !== "mutation") denied(op);
+  const allowed = INTERNAL_GRAPHQL_FIELDS[op as "query" | "mutation"];
+  const bad = shape.fields.find((f) => !allowed.has(f));
+  if (bad || !shape.fields.length) denied(bad ?? "graphql");
+  if (op === "mutation") {
+    if (!trackingDomainsApiEnabled()) fail(409, "Ptengine 还没有开放登记采集域名的接口：请在 Ptengine 档案设置里手动添加", undefined, { code: "ptengine_reg_unavailable" });
+    if (!ctx.system) {
+      requireEdit(ctx);
+      await loadProfile(ctx, p.asset.id, "edit");
+    }
+  }
+  const vars = r.variables && typeof r.variables === "object" && !Array.isArray(r.variables) ? r.variables : {};
+  const fromVars: string[] = [];
+  for (const name of shape.sidVars) {
+    const v = vars[name];
+    if (typeof v !== "string" && typeof v !== "number") rejectSid(p);
+    fromVars.push(String(v));
+  }
+  if (sidMismatch([...shape.literalSids, ...fromVars, ...sidValues(vars)], p.row.sid) !== undefined) rejectSid(p);
+  await limit(ctx, p.asset.id);
+  const release = await acquireSlot(ctx);
+  try {
+    const fr: ForwardRequest = { kind: "graphql", method: "POST", path: "/graphql", headers: { "content-type": "application/json", accept: "application/json" }, body: Buffer.from(JSON.stringify({ query: r.query, variables: vars })) };
+    const out = await forward(p, fr, { ...o, jsonMax: INTERNAL_MAX });
+    if (out.body) {
+      await out.body.cancel().catch(() => {});
+      throw new ApiError(502, msg("Ptengine 返回的内容太大"), { code: "ptengine_too_large" });
     }
     return { status: out.status, json: out.json ?? null };
   } finally {

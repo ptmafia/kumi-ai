@@ -8,6 +8,14 @@ export type DomainStatus = (typeof DOMAIN_STATUSES)[number];
 export const PTENGINE_REG_STATES = ["none", "covered", "registered", "needs_action", "failed"] as const;
 export type PtengineReg = (typeof PTENGINE_REG_STATES)[number];
 
+/**
+ * 登记到档案后多久开始采集，文案写「通常 N 分钟」（检查点 CP-3：Ptengine 重建 {sid}.js 约 1 分钟 + CDN 5 分钟；
+ * Ptengine 答复后只改这个常量，不改文案）
+ */
+export const PTENGINE_REG_DELAY_MIN = 5;
+/** 添加 / 换档案后多久仍是 needs_action 就提醒一次（domain_check 顺带检查） */
+export const PTENGINE_REG_REMIND_AFTER_MS = 24 * 3_600_000;
+
 /** 逐条检测的结果码（§3.4，domains.lastCheckCode） */
 export const DOMAIN_CHECK_CODES = [
   "OWNERSHIP_NOT_FOUND",
@@ -64,6 +72,33 @@ export type DomainNextAction = "set_dns" | "wait" | "publish" | "fix_dns" | "rei
 /** 用着这个域名的已发布页面（看不到的页面只计数） */
 export type DomainPageRef = { id: string; name: string; path: string; url: string | null };
 
+/**
+ * 详情里的 Ptengine 采集登记（server/domains/ptengine-reg.ts；设计 §3.5）：
+ *   apiEnabled：开关 PTENGINE_TRACKING_DOMAINS_API（Ptengine 登记接口上线前关着，界面只给手动引导 + 重新检查）；
+ *   delayMinutes：「通常 N 分钟」的 N；settingsUrl：在 Ptengine 里打开这个档案（没绑档案 / 看不到档案为 null）；
+ *   profileStatus：所绑档案的连接状态（reconnect 时登记与重新检查暂停）；
+ *   canRegister：开关开、needs_action / failed、调用者是编辑者以上且对档案有 edit——界面给「登记」/「重试登记」；
+ *   removeOption：删除确认里可以多一个「同时从档案移除 {ptengineRegDomain}」（Kumi 登记的、工作空间里没有同主域的别的域名、开关开），默认不勾；
+ *   remindedAt：24 小时提醒发过的时间。
+ */
+export type DomainPtengine = {
+  apiEnabled: boolean;
+  delayMinutes: number;
+  settingsUrl: string | null;
+  profileStatus: "connected" | "reconnect" | null;
+  canRegister: boolean;
+  removeOption: boolean;
+  remindedAt: number | null;
+};
+
+/**
+ * POST /api/domains/:id/ptengine/recheck 的结论（检查点 CP-2：只说「Ptengine 档案设置里看到了 / 没看到」，不承诺一定在采集）：
+ *   covered 看到了 / not_found 还没看到 / reconnect 档案连接失效 / not_visible 连接账号已看不到这个档案；
+ *   domain 是比对的主域；seen 是这次读到的档案采集域名；message 是按请求语言写好的一句话。
+ */
+export type PtengineRecheckResult = "covered" | "not_found" | "reconnect" | "not_visible";
+export type PtengineRecheck = { result: PtengineRecheckResult; domain: string | null; seen: string[]; message: string };
+
 /** GET /api/domains/:id */
 export type DomainView = {
   id: string;
@@ -90,6 +125,8 @@ export type DomainView = {
   createdAt: number;
   /** 改所属档案后这个域名上页面的后台重新部署进度（与代码标签同一个任务 lp_code_redeploy；没有过为 null） */
   redeploy: import("../landing-pages/code.ts").RedeployState | null;
+  /** Ptengine 采集登记的辅助信息（ptengineReg / ptengineRegDomain 之外） */
+  ptengine: DomainPtengine;
 };
 
 /** GET /api/domains：enabled = 平台配齐了自定义域名；used / limit 是这个工作空间的个数与上限 */

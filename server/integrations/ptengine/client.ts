@@ -146,6 +146,26 @@ const VERIFY_QUERY = "query googleSecondVerification($code:String!){ googleSecon
 const PROFILES_QUERY =
   "query profilesByPermission($input: ProfilesByPermissionInput!) { profilesByPermission(input: $input) { sid name area domain primaryDomain timeZone userRole } }";
 
+/**
+ * 档案采集域名的读 / 写（域名调研 §5 请 Ptengine 新增的接口草案；检查点 CP-1）。只给 Kumi 服务端的域名流程经 proxy.ts callInternalGraphql 调用：
+ * 不进代理的 READ_GRAPHQL_FIELDS，前端与 Agent 经代理一律拒绝；写在开关 PTENGINE_TRACKING_DOMAINS_API 关着时不发出。
+ * profileTrackingDomains 读的是 SDK 白名单的真实来源（ptengine_siteurl），开关打开后替代 profilesByPermission.domain 判断覆盖。
+ */
+export const TRACKING_DOMAINS_QUERY = "query profileTrackingDomains($sid: String!) { profileTrackingDomains(sid: $sid) { sid crossAnyDomain domains { domain primaryDomain protocolType } } }";
+export const ADD_TRACKING_DOMAIN_MUTATION =
+  "mutation addProfileTrackingDomain($sid: String!, $domain: String!) { addProfileTrackingDomain(sid: $sid, domain: $domain) { covered added domains { domain primaryDomain protocolType } } }";
+export const REMOVE_TRACKING_DOMAIN_MUTATION =
+  "mutation removeProfileTrackingDomain($sid: String!, $domain: String!) { removeProfileTrackingDomain(sid: $sid, domain: $domain) { sid domains { domain primaryDomain protocolType } } }";
+
+/** 接口回来的 domains: [{ domain, … }] → 采集域名列表（去空、最多 200 条） */
+export function trackingDomainList(v: unknown): string[] {
+  if (!Array.isArray(v)) return [];
+  return v
+    .map((x) => (x && typeof x === "object" ? String((x as { domain?: unknown }).domain ?? "").trim() : ""))
+    .filter(Boolean)
+    .slice(0, 200);
+}
+
 export type PtengineLogin = { token: string; accountId: string; uid: string; email: string; area: "JP" | "EN"; onlyPti: boolean; needSecondVerification: boolean };
 export type PtengineProfileInfo = { sid: string; name: string; area: string; domains: string[]; primaryDomain: string; timeZone: string; role: string };
 

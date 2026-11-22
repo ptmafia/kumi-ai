@@ -79,6 +79,19 @@ export function profileToken(p: LoadedProfile | PtengineProfileRow, name?: strin
   }
 }
 
+/**
+ * 刷新档案的采集域名（域名的「重新检查」读到 Ptengine 最新的列表后写回，server/domains/ptengine-reg.ts）：
+ * 只改 domains 与资产摘要；按读的时候用的凭证版本条件更新（期间重新连接换过凭证的，以重新连接写进去的为准）。返回是否写上。
+ */
+export async function setProfileDomains(workspaceId: string, row: Pick<PtengineProfileRow, "id" | "tokenVer">, domains: string[]): Promise<boolean> {
+  const list = domains.map((d) => String(d).trim()).filter(Boolean).slice(0, 200);
+  const r = await repo(PtengineProfiles).update({ id: row.id, workspaceId, tokenVer: row.tokenVer }, { domains: JSON.stringify(list), updatedAt: now() });
+  if (!r.affected) return false;
+  const cur = await repo(PtengineProfiles).findOne({ where: { id: row.id, workspaceId } });
+  if (cur) await repo(Assets).update({ id: row.id, workspaceId }, { summary: profileSummary(cur) });
+  return true;
+}
+
 /** 资产列表上的冗余（状态变了要重写） */
 export const profileSummary = (row: Pick<PtengineProfileRow, "sid" | "area" | "status" | "domains">) =>
   JSON.stringify({ sid: row.sid, area: row.area, status: row.status === "reconnect" ? "reconnect" : "connected", domain: domainsOf(row as PtengineProfileRow)[0] ?? "" });

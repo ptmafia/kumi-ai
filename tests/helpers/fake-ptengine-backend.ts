@@ -2,6 +2,11 @@
  * 假的 Ptengine 后端（Kumi 的 Ptengine 代理与档案导入测试用；接口形状按 backend 源码与 2026-11-22 测试环境实测）：
  *   POST /graphql：newPtengineLogin（密码收 md5，错了 404 { code: ACCOUNT_PASSWORD_NOT_MATCHED }）、googleSecondVerification（"123456" → success）、
  *                 profilesByPermission（要 Bearer 有效令牌）；其余查询原样回显（收到的头、正文），可脚本化成 200 + errors[0].extensions.code；
+ *                 采集域名三个接口（域名调研 docs/superpowers/specs/2026-11-22-domains.md §5 的草案，Ptengine 还没上线）：
+ *                 profileTrackingDomains(sid) / addProfileTrackingDomain(sid, domain)（按 SDK 口径已覆盖 → covered，否则追加）/
+ *                 removeProfileTrackingDomain(sid, domain)（只删完全相同的一条）；sid 要在登录账号能看到的档案里，账号角色要 OWNER / ADMIN；
+ *                 列表第一次用时从档案的 domain 初始化，之后与 profilesByPermission 的 domain 互不影响（是否同步待 Ptengine 答复，CP-2）；
+ *                 trackingFail 可脚本化写接口回 errors；
  *   POST /renewAuthToken：有效令牌 → 新令牌（计数、可加延迟）；无效 → 401 PTX_UNAUTHORIZED；
  *   POST /api/v1/data-query：traffic_insight（与假 MCP 同一份数据，tests/helpers/fake-ptengine-mcp.ts trafficInsight）；
  *   POST /api/v1/data-query/catalog：goals；
@@ -13,7 +18,8 @@ import { createServer, type Server } from "node:http";
 import { createHash, randomUUID } from "node:crypto";
 import { trafficInsight, type FakePtengine } from "./fake-ptengine-mcp.ts";
 
-export type FakeAccount = { email: string; password: string; aid: string; uid: string; area: "JP" | "EN"; onlyPti?: boolean; twoFactor?: boolean; profiles: string[] };
+export type FakeAccount = { email: string; password: string; aid: string; uid: string; area: "JP" | "EN"; onlyPti?: boolean; twoFactor?: boolean; profiles: string[]; role?: string };
+export type FakeTrackingDomain = { domain: string; primaryDomain: string; protocolType: number };
 export type FakeProfile = { sid: string; name: string; area: "JP" | "EN"; domain: string; primaryDomain: string; timeZone: string };
 export type BackendCall = { method: string; path: string; headers: Record<string, string | string[] | undefined>; body: any; raw: string };
 
@@ -27,6 +33,10 @@ export type FakeBackend = {
   renewDelayMs: number;
   /** 下一次（或几次）GraphQL 普通查询回这个错误码（200 + errors） */
   gqlError: { code: string; times: number } | null;
+  /** 采集域名列表（按 sid；第一次用时从档案的 domain 初始化） */
+  tracking: Map<string, FakeTrackingDomain[]>;
+  /** 下一次（或几次）采集域名的写接口回这个错误码（200 + errors） */
+  trackingFail: { code: string; times: number } | null;
   /** 数据（traffic_insight） */
   data: Pick<FakePtengine, "rows" | "today">;
   goals: { goal_id: string; name: string }[];
@@ -56,6 +66,8 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
     renewCount: 0,
     renewDelayMs: 0,
     gqlError: null,
+    tracking: new Map(),
+    trackingFail: null,
     data: { rows: [], today: o.today ?? "2026-11-10" },
     goals: [
       { goal_id: "goal-lead-1", name: "表单提交" },
@@ -111,6 +123,39 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
         const a = state.accounts.find((x) => x.aid === auth.aid);
         const list = state.profiles.filter((p) => a?.profiles.includes(p.sid)).map((p) => ({ ...p, userRole: "OWNER" }));
         return json(res, 200, { data: { profilesByPermission: list } });
+      }
+      // 采集域名三个接口（§5 草案）：写的先认（removeProfileTrackingDomain 里也含 ProfileTrackingDomain）
+      const tm = /\b(addProfileTrackingDomain|removeProfileTrackingDomain|profileTrackingDomains)\s*\(/.exec(q);
+      if (tm) {
+        const field = tm[1];
+        const v = body?.variables ?? {};
+        const sid = String(v.sid ?? "");
+        const a = state.accounts.find((x) => x.aid === auth.aid);
+        const gqlErr = (code: string) => json(res, 200, { data: null, errors: [{ message: code, extensions: { code } }] });
+        if (!a?.profiles.includes(sid)) return gqlErr("PROFILE_NOT_AUTHORIZED");
+        if (!state.tracking.has(sid)) {
+          const p = state.profiles.find((x) => x.sid === sid);
+          state.tracking.set(sid, String(p?.domain ?? "").split(",").map((d) => d.trim()).filter(Boolean).map((d) => ({ domain: d, primaryDomain: d, protocolType: 2 })));
+        }
+        const list = state.tracking.get(sid)!;
+        if (field === "profileTrackingDomains") return json(res, 200, { data: { profileTrackingDomains: { sid, crossAnyDomain: false, domains: list } } });
+        if (a.role && a.role !== "OWNER" && a.role !== "ADMIN") return gqlErr("PTX_FORBIDDEN");
+        if (state.trackingFail) {
+          const code = state.trackingFail.code;
+          if (--state.trackingFail.times <= 0) state.trackingFail = null;
+          return gqlErr(code);
+        }
+        const domain = String(v.domain ?? "").trim().toLowerCase();
+        if (field === "removeProfileTrackingDomain") {
+          state.tracking.set(sid, list.filter((d) => d.domain !== domain));
+          return json(res, 200, { data: { removeProfileTrackingDomain: { sid, domains: state.tracking.get(sid) } } });
+        }
+        // 与 SDK 同口径：主机的任一上级域名在列表里就算覆盖
+        const labels = domain.split(".");
+        const parents = labels.map((_, i) => labels.slice(i).join("."));
+        if (list.some((d) => parents.includes(d.domain))) return json(res, 200, { data: { addProfileTrackingDomain: { covered: true, added: null, domains: list } } });
+        list.push({ domain, primaryDomain: domain, protocolType: 2 });
+        return json(res, 200, { data: { addProfileTrackingDomain: { covered: false, added: domain, domains: list } } });
       }
       if (state.gqlError) {
         const code = state.gqlError.code;

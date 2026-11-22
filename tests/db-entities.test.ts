@@ -63,6 +63,7 @@ test("共 131 张表", () => {
   // 多节点就绪：跨节点共享的限流窗口 rate_windows（迁移 1758000081000，126 → 127）、会话附件 session_uploads（迁移 1758000081100，127 → 128）
   // Ptengine 档案 ptengine_profiles（迁移 1758000081900，设计 §14、§15，128 → 129）
   // 客户自定义域名 domains、domain_claims（迁移 1758000082000，设计 2026-11-22-domains §3.2，129 → 131）
+  // domains 加 ptengineRegAt / ptengineRemindedAt（迁移 1758000082100，Ptengine 登记提醒，数量不变）
   assert.equal(buildEntities("better-sqlite3").length, 131);
 });
 

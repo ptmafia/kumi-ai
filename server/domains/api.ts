@@ -1,15 +1,18 @@
 // 客户自定义域名的接口（设计 docs/superpowers/specs/2026-11-22-domains.md §3.3、§3.4、§3.8；契约 shared/domains/api.ts）：
 //   GET    /api/domains                       → { enabled, items, used, limit }
-//   POST   /api/domains                       { host, profileAssetId? } → 详情
+//   POST   /api/domains                       { host, profileAssetId?, registerPtengine? } → 详情（registerPtengine = 明确勾选登记进档案采集范围，开关开时才登记）
 //   GET    /api/domains/:id                   → 详情（两条 DNS 记录、逐条检测结果、证书状态、使用中的页面、下一步）
-//   PATCH  /api/domains/:id                   { profileAssetId, confirm? } → 详情（有已发布页面时先 409 domain_profile_confirm）
-//   DELETE /api/domains/:id?takeDownAll=1     → { ok }（有已发布页面时 409 domain_has_pages）
+//   PATCH  /api/domains/:id                   { profileAssetId, confirm?, registerPtengine? } → 详情（有已发布页面时先 409 domain_profile_confirm）
+//   DELETE /api/domains/:id?takeDownAll=1&removeFromProfile=1 → { ok, ptengineRemove? }（有已发布页面时 409 domain_has_pages）
 //   POST   /api/domains/:id/check | reissue | restart → 详情
+//   POST   /api/domains/:id/ptengine/recheck  → 详情 + recheck（Ptengine 档案设置里看到了 / 没看到）
+//   POST   /api/domains/:id/ptengine/register { confirm: true } → 详情（开关关着 409 ptengine_reg_unavailable）
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { parse, type Context } from "../store";
 import { requestLocale } from "../locale.ts";
 import { addDomain, checkNow, deleteDomain, domainView, isDomainId, listDomains, reissueDomain, restartDomain, setDomainProfile } from "./service.ts";
+import { recheckRegistration, registerTrackingDomain } from "./ptengine-reg.ts";
 
 type Helpers = { send: (res: ServerResponse, data: unknown, status?: number) => void; json: (req: IncomingMessage, max?: number) => Promise<any> };
 
@@ -20,7 +23,7 @@ export async function handleDomainsApi(req: IncomingMessage, res: ServerResponse
   if (parts.length === 1) {
     if (method === "GET") return send(res, await listDomains(ctx)), true;
     if (method === "POST") {
-      const b = parse(z.object({ host: z.string().max(2048), profileAssetId: assetRef.nullable().optional() }).strict(), await json(req, 8 * 1024));
+      const b = parse(z.object({ host: z.string().max(2048), profileAssetId: assetRef.nullable().optional(), registerPtengine: z.boolean().optional() }).strict(), await json(req, 8 * 1024));
       return send(res, await addDomain(ctx, b)), true;
     }
     return false;
@@ -30,13 +33,13 @@ export async function handleDomainsApi(req: IncomingMessage, res: ServerResponse
   if (parts.length === 2) {
     if (method === "GET") return send(res, await domainView(ctx, id)), true;
     if (method === "PATCH") {
-      const b = parse(z.object({ profileAssetId: assetRef.nullable(), confirm: z.boolean().optional() }).strict(), await json(req, 8 * 1024));
+      const b = parse(z.object({ profileAssetId: assetRef.nullable(), confirm: z.boolean().optional(), registerPtengine: z.boolean().optional() }).strict(), await json(req, 8 * 1024));
       return send(res, await setDomainProfile(ctx, id, b, requestLocale(req))), true;
     }
     if (method === "DELETE") {
-      const v = url.searchParams.get("takeDownAll");
-      await deleteDomain(ctx, id, { takeDownAll: v === "1" || v === "true" }, requestLocale(req));
-      return send(res, { ok: true }), true;
+      const on = (k: string) => ["1", "true"].includes(url.searchParams.get(k) ?? "");
+      const r = await deleteDomain(ctx, id, { takeDownAll: on("takeDownAll"), removeFromProfile: on("removeFromProfile") }, requestLocale(req));
+      return send(res, { ok: true, ...r }), true;
     }
     return false;
   }
@@ -44,6 +47,18 @@ export async function handleDomainsApi(req: IncomingMessage, res: ServerResponse
     if (parts[2] === "check") return send(res, await checkNow(ctx, id)), true;
     if (parts[2] === "reissue") return send(res, await reissueDomain(ctx, id)), true;
     if (parts[2] === "restart") return send(res, await restartDomain(ctx, id)), true;
+  }
+  if (parts.length === 4 && parts[2] === "ptengine" && method === "POST") {
+    if (parts[3] === "recheck") {
+      const { recheck } = await recheckRegistration(ctx, id, requestLocale(req));
+      return send(res, { ...(await domainView(ctx, id)), recheck }), true;
+    }
+    if (parts[3] === "register") {
+      // 正文只收明确勾选；站点编号一律用档案自己的，不收调用方给的
+      const b = parse(z.object({ confirm: z.boolean().optional() }).strict(), await json(req, 1024));
+      await registerTrackingDomain(ctx, id, b);
+      return send(res, await domainView(ctx, id)), true;
+    }
   }
   return false;
 }

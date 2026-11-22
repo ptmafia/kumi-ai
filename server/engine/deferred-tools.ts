@@ -196,3 +196,10 @@ function loadIntegrationTool(groups: DeferredGroup[], guard: (tc: ToolContext, c
 function text(value: unknown) {
   return { content: [{ type: "text" as const, text: JSON.stringify(value, null, 2) }], details: {} };
 }
+
+/**
+ * 本体的写入类工具（导入三件、提议变更、自动规则四件、背景信息写入四件）：搭建模式下（本体搭建除外）跟着技能 ontology-builder 按需激活，
+ * 只读的 describe / query / compute / resolve / find_context 留在首轮（Task 16 评审 I5：每种搭建首轮 ≤ 40）。
+ */
+export const ONTOLOGY_WRITE_TOOLS: readonly string[] = ["list_import_files", "preview_import", "import_objects", "propose_ontology_changes", "create_rule", "update_rule", "pause_rule", "list_rules", "define_context_type", "record_context", "edit_context", "sync_context"];
+

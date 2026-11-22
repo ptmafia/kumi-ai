@@ -22,7 +22,8 @@ export function SuggestionPreviewBar() {
   useEffect(() => {
     if (!key) return;
     opener.current = document.activeElement;
-    requestAnimationFrame(() => bar.current?.querySelector<HTMLElement>("[data-lp-preview-adopt]")?.focus());
+    // 焦点放在「退出对照」（Esc 也行）：键盘用户进来先能安全离开，不会误按成采用
+    requestAnimationFrame(() => bar.current?.querySelector<HTMLElement>("[data-lp-preview-exit]")?.focus());
     return () => {
       const el = opener.current as HTMLElement | null;
       opener.current = null;

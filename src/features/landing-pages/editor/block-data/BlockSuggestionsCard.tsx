@@ -1,7 +1,6 @@
-import { useEffect, useState } from "react";
-import { Check, Eye, FlaskConical, ExternalLink, RotateCcw, Sparkles, TriangleAlert } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Check, Eye, ExternalLink, RotateCcw, Sparkles, TriangleAlert } from "lucide-react";
 import type { BlockSuggestionsDetails, SuggestionState } from "../../../../../shared/landing-pages/block-suggestions.ts";
-import { AB_TEST_FROM_SUGGESTION } from "../../../../../shared/landing-pages/block-suggestions.ts";
 import { LP_EDITOR_DATA_LAYER } from "@/app/routes";
 import { go } from "@/app/useRoute";
 import { Button } from "@/components/ui/button";
@@ -15,7 +14,8 @@ import { changesSummary, evidenceCompare, evidenceHead, evidenceLine, sourceLine
 /**
  * 对话里的区块数据建议卡（lp_block_suggest 的结果，计划 2026-11-22-ptengine-native Task 16；静态稿 p2-03）：
  * 2–3 条诊断，每条带证据（区块、指标、与全页或上一版比——数字由服务端从区块数据里取）、改动摘要；三个动作——
- * 「看改动」画布上临时应用并逐处高亮（不写草稿）、「采用」一笔可撤回修订（toast「已改 · 撤回」）、「做成 A/B 测试」（能力标志 AB_TEST_FROM_SUGGESTION，第 3 期前不渲染）。
+ * 「看改动」在画布上面的只读预览层里逐处强调（不写草稿、不动撤销历史）、「采用」一笔可撤回修订（toast「已改 · 撤回」）；「做成 A/B 测试」第 3 期连同动作一起加。
+ * 证据行悬停：在画布上描出那一块。
  * 状态从服务端取（刷新、换设备一样）：已采用（可撤回）/ 已撤回（可再采用）/ 碰到的块改过了（按现在的内容重新给建议）。不会自动发布。
  * 在会话页（没有打开的编辑器）只给「在编辑器里打开」。
  */
@@ -26,16 +26,25 @@ export function BlockSuggestionsCard({ stepId, details, onAsk, canEdit }: { step
   const [busy, setBusy] = useState<string | null>(null);
   const rev = inEditor ? host.rev : 0;
   const tick = inEditor ? host.tick : 0;
+  // 状态随草稿修订号变（自动保存很频繁）：停 600ms 再取，卡片动作（tick）立即取
+  const lastTick = useRef(tick);
   useEffect(() => {
     let alive = true;
-    landingSuggestionStates(details.pageId, details.sessionId, stepId).then(
-      (r) => alive && setStates(new Map(r.states.map((s) => [s.key, s]))),
-      () => alive && setStates(new Map()),
+    const now = lastTick.current !== tick || states === null;
+    lastTick.current = tick;
+    const timer = setTimeout(
+      () =>
+        landingSuggestionStates(details.pageId, details.sessionId, stepId).then(
+          (r) => alive && setStates(new Map(r.states.map((s) => [s.key, s]))),
+          () => alive && setStates((cur) => cur ?? new Map()),
+        ),
+      now ? 0 : 600,
     );
     return () => {
       alive = false;
+      clearTimeout(timer);
     };
-  }, [details.pageId, details.sessionId, stepId, rev, tick]);
+  }, [details.pageId, details.sessionId, stepId, rev, tick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const previewing = inEditor && host.preview?.stepId === stepId ? host.preview.suggestion.key : null;
   const blocked = inEditor ? host.blocked : null;
@@ -82,7 +91,13 @@ export function BlockSuggestionsCard({ stepId, details, onAsk, canEdit }: { step
                   {s.evidence.map((e, j) => {
                     const cmp = evidenceCompare(e);
                     return (
-                      <li key={j} className="text-caption break-words text-ink-2" data-lp-evidence>
+                      <li
+                        key={j}
+                        className={cn("rounded-xs text-caption break-words text-ink-2", inEditor && e.block && "-mx-1 px-1 hover:bg-hover")}
+                        data-lp-evidence
+                        onMouseEnter={inEditor && e.block ? () => host.highlightBlock(e.block!.id) : undefined}
+                        onMouseLeave={inEditor && e.block ? () => host.highlightBlock(null) : undefined}
+                      >
                         <span className="sr-only">{evidenceLine(e)}</span>
                         <span aria-hidden>
                           {j === 0 && <span className="text-ink-3">{t("证据：")}</span>}
@@ -144,24 +159,20 @@ export function BlockSuggestionsCard({ stepId, details, onAsk, canEdit }: { step
                       size="sm"
                       variant="secondary"
                       aria-pressed={isPreviewing}
+                      aria-busy={host.opening === s.key || undefined}
                       disabled={!!blocked || busy !== null}
                       title={blocked ?? undefined}
                       onClick={() => (isPreviewing ? host.endPreview() : void host.startPreview(stepId, details, s.key))}
                       data-lp-suggestion-preview
                     >
-                      <Eye />
+                      {host.opening !== s.key && <Eye />}
+                      {host.opening === s.key ? <Spinner className="size-3" /> : null}
                       {isPreviewing ? t("退出对照") : t("看改动")}
                     </Button>
                     <Button size="sm" disabled={!!blocked || busy !== null} title={blocked ?? undefined} onClick={() => void act(s.key, () => host.adopt(stepId, details, s.key))} data-lp-suggestion-adopt>
                       {busy === s.key ? <Spinner className="size-3" /> : <Check />}
                       {t("采用")}
                     </Button>
-                    {AB_TEST_FROM_SUGGESTION && (
-                      <Button size="sm" variant="ghost" disabled={!!blocked} data-lp-suggestion-abtest>
-                        <FlaskConical />
-                        {t("做成 A/B 测试")}
-                      </Button>
-                    )}
                   </>
                 ) : null}
               </div>

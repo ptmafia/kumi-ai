@@ -130,7 +130,13 @@ function changesOf(before: Document, after: Document, ops: Op[]): SuggestionChan
       return { id, block: (id && blockNameOf(after, id)) || el?.getAttribute("data-pt-name") || null, kind: "insert", after: textOf(el) };
     }
     if (o.op === "delete") return { id: null, block: blockNameOf(before, o.id!), kind: "delete", before: textOf(before.querySelector(sel(o.id!))) };
-    if (o.op === "move") return { id: o.id!, block: blockNameOf(before, o.id!) ?? before.querySelector(sel(o.id!))?.getAttribute("data-pt-name") ?? null, kind: "move" };
+    if (o.op === "move") {
+      // 移到哪：改后紧跟在它后面的那一块（顶层区块写块名，块内写那一处的文字）；后面没有了是 null（移到最后）
+      const moved = after.querySelector(sel(o.id!));
+      const next = moved?.nextElementSibling ?? null;
+      const to = next ? next.getAttribute("data-pt-name") || textOf(next).slice(0, 40) || null : null;
+      return { id: o.id!, block: blockNameOf(before, o.id!) ?? before.querySelector(sel(o.id!))?.getAttribute("data-pt-name") ?? null, kind: "move", to };
+    }
     // replace：根沿用被替换元素的 id
     return { id: o.id!, block: blockNameOf(before, o.id!), kind: "replace", before: textOf(before.querySelector(sel(o.id!))), after: textOf(after.querySelector(sel(o.id!))) };
   });
@@ -159,8 +165,8 @@ function pageVals(p: PageMetricValues | null) {
 
 // i18n-ignore：给模型看的状态说明（level none 时告诉用户的方向；回答时用用户的语言转述）
 const NONE_NEXT: Record<string, string> = {
-  not_published: "页面还没发布：没有访问数据。告诉用户先发布到自己的域名（发布页「地址与版本」），上线后编辑器的区块数据层就有数。",
-  kumi_address: "页面发在 Kumi 地址上：Ptengine 只采集客户自己域名上的页面。告诉用户先发布到自己的域名（发布页「地址与版本」）。",
+  not_published: "页面还没发布：没有访问数据。告诉用户点编辑器区块数据层空状态框里的按钮（「发布」），发布到自己的域名后就有数。",
+  kumi_address: "页面发在 Kumi 地址上：Ptengine 只采集客户自己域名上的页面。告诉用户点区块数据层空状态框里已有的「发布到我的域名」按钮（不用去别的页面）。",
   domain_issue: "页面所在的域名现在不可用：请用户到资产库的域名里处理。",
   no_profile: "页面所在的域名没绑 Ptengine 档案：请用户在发布页「Ptengine 分析」里选择档案。",
   reconnect: "Ptengine 档案需要重新连接：请档案的管理者在档案详情里重新连接。",
@@ -222,6 +228,42 @@ function blocksForModel(pageId: string, name: string, r: BlockMetricsResult) {
     // i18n-ignore：给模型看的说明
     next: "按技能 landing-page-analysis 写 2–3 条诊断（每条指出区块、指标、与全页或上一版的差），先 module_read 看结构，再用 lp_block_suggest 一次交出（不要直接 module_edit）。",
   });
+}
+
+// ── why 里的数字核对（语言无关：只按数字认） ─────────────────
+
+/** 一段文字里的数字（全角先折成半角；千分位逗号去掉），统一成最多一位小数的字符串 */
+export function numbersIn(text: string): string[] {
+  const t = text.normalize("NFKC").replace(/(\d),(\d{3})/g, "$1$2");
+  return [...t.matchAll(/\d+(?:\.\d+)?/g)].map((m) => norm(Number(m[0])));
+}
+const norm = (n: number) => String(Math.round(n * 10) / 10);
+/** 一个比率 / 秒数在界面与工具结果里可能的写法（百分数一位小数或取整、秒取整或一位小数） */
+function variants(v: number, rate: boolean): string[] {
+  const x = rate ? v * 100 : v;
+  return [norm(x), norm(Math.round(x))];
+}
+/** 本条证据里的数字（数值、对比值、第几块、第几版、两者的差） */
+function evidenceNumbers(ev: SuggestionEvidence[]): Set<string> {
+  const out = new Set<string>();
+  for (const e of ev) {
+    const rate = !(e.metric === "avgStaySec" || e.metric === "avgDurationSec");
+    for (const v of variants(e.value, rate)) out.add(v);
+    if (e.block) out.add(String(e.block.n));
+    if (e.compare) {
+      for (const v of variants(e.compare.value, rate)) out.add(v);
+      for (const v of variants(Math.abs(e.value - e.compare.value), rate)) out.add(v);
+      if (e.compare.version) out.add(String(e.compare.version));
+    }
+  }
+  return out;
+}
+/** 区块数据（给模型的那份结果里的所有数）与页面原文里的数 */
+function knownNumbers(r: BlockMetricsResult | null, doc: Document): Set<string> {
+  const out = new Set<string>(numbersIn(doc.body?.textContent ?? ""));
+  if (!r) return out;
+  for (const n of numbersIn(JSON.stringify(blocksForModel("", "", r)))) out.add(n);
+  return out;
 }
 
 // ── 证据（数字由服务端取） ─────────────────────────────
@@ -348,7 +390,9 @@ export async function compileBlockTools(tc: ToolContext, kit: Kit): Promise<Kumi
     const { loadPage } = await import("./service.ts");
     const { row, asset } = await loadPage(asUser(ctx), id, need);
     const { settingsOf } = await import("./seo.ts");
-    return { row, name: asset.name, goal: settingsOf(row).analysisGoal ?? null };
+    // 转化目标与界面同一套（shared defaultGoal：存着的还在就用它，否则档案的 kumi_form_submit）
+    const { pageGoalFor } = await import("./block-metrics.ts");
+    return { row, name: asset.name, goal: await pageGoalFor(asUser(ctx), row.id, settingsOf(row).analysisGoal ?? null) };
   };
 
   const readParams = Type.Object({ id: idParam, device: deviceParam, range: rangeParam, from: dayParam, to: dayParam });
@@ -387,7 +431,7 @@ export async function compileBlockTools(tc: ToolContext, kit: Kit): Promise<Kumi
         // i18n-ignore：给模型看的参数说明
         title: Type.String({ minLength: 1, maxLength: 80, description: "一句话的改法（用户的语言），例如「中段按钮补上退款承诺」" }),
         // i18n-ignore：给模型看的参数说明
-        why: Type.Optional(Type.String({ maxLength: 240, description: "为什么这么改：对证据的解释（观察 → 推断），用户的语言" })),
+        why: Type.Optional(Type.String({ maxLength: 240, description: "为什么这么改：只写推断（用户的语言），不写数字——数字由 evidence 显示；写了找不到出处的数字会被退回" })),
         // i18n-ignore：给模型看的参数说明
         evidence: Type.Optional(Type.Array(evidenceSchema, { maxItems: SUGGESTION_EVIDENCE_MAX, description: "证据（数字由平台从区块数据里取，你只指出哪块、哪项、跟谁比）；没有区块数据、按页面内容给的建议留空" })),
         // i18n-ignore：给模型看的参数说明
@@ -442,6 +486,13 @@ export async function compileBlockTools(tc: ToolContext, kit: Kit): Promise<Kumi
           touched: touchedOf(base, ops),
         };
       });
+      // why 只写推断：里面出现的数字（与语言无关地按数字认）要能在本条证据、区块数据或页面原文里找到，不让模型自己编数
+      const known = knownNumbers(metrics, base);
+      suggestions.forEach((sg, i) => {
+        const bad = numbersIn(sg.why ?? "").filter((n) => !known.has(n) && !evidenceNumbers(sg.evidence).has(n));
+        // i18n-ignore：给模型看的拒绝原因
+        if (bad.length) throw new Refusal(`第 ${i + 1} 条建议的 why 里的数字「${bad.slice(0, 3).join("、")}」在证据、区块数据和页面内容里都找不到：why 只写推断（为什么这么改），数字放进 evidence（平台写出准确的数）。改好再交（整次都没有交给用户）。`, { error: "why_numbers", suggestion: i + 1, numbers: bad.slice(0, 5) });
+      });
       const details: BlockSuggestionsDetails = {
         kind: "lp_block_suggestions",
         v: 1,
@@ -456,12 +507,11 @@ export async function compileBlockTools(tc: ToolContext, kit: Kit): Promise<Kumi
         suggestions,
         createdAt: Date.now(),
       };
-      void callId;
       // i18n-ignore：给模型看的说明
       const result = ok({
         shown: suggestions.length,
         suggestions: suggestions.map((s) => ({ key: s.key, title: s.title, changes: s.summary.join("，") })),
-        next: "建议卡已经显示在对话里（每条有证据、改动摘要，用户可以看改动、采用，采用后可撤回；不会自动发布）。回复里不要逐条复述卡上的内容，用一两句说总体判断与先采用哪条。用户说「就按第 N 条改」时让他点卡上的「采用」；用户要你直接改时再用 module_edit。",
+        next: "建议卡已经显示在对话里（每条有证据、改动摘要，用户可以看改动、采用，采用后可撤回；不会自动发布）。回复里不要逐条复述卡上的内容，用一两句说总体判断与先采用哪条；引用数字照 ptengine_page_blocks 的结果原样写。用户明确说「按第 N 条改」时直接 module_edit { id, baseRev, suggestion: { step: 这一步的编号, key: \"sN\" } }（与卡上的「采用」同一笔、可撤回），不要重写改动。",
       });
       return { ...result, details };
     }),
@@ -481,10 +531,15 @@ export async function compileBlockTools(tc: ToolContext, kit: Kit): Promise<Kumi
 async function findSuggestions(ctx: Context, pageId: string, sessionId: string, stepId: string): Promise<BlockSuggestionsDetails> {
   const { ownSession } = await import("../store");
   await ownSession(ctx, sessionId, "view");
-  const { readSessionDetail } = await import("../engine/session-read.ts");
-  const detail = await readSessionDetail(ctx, sessionId);
-  const m = detail.messages.find((x) => x.role === "toolResult" && (x.data as { toolCallId?: string })?.toolCallId === stepId);
-  const d = m ? (m.data as { toolName?: string; isError?: boolean; details?: unknown }) : null;
+  // 只读这一条工具结果（从最新往前扫、找到就停），不读整段会话
+  const { findToolResult } = await import("../engine/durable/read.ts");
+  let d = (await findToolResult({ workspaceId: ctx.workspaceId, sessionId }, stepId)) as { toolName?: string; isError?: boolean; details?: unknown } | undefined;
+  // 主分支自己的条目里没有（例如在分支继承来的历史里）：退回按会话详情找
+  if (!d) {
+    const { readSessionDetail } = await import("../engine/session-read.ts");
+    const m = (await readSessionDetail(ctx, sessionId)).messages.find((x) => x.role === "toolResult" && (x.data as { toolCallId?: string })?.toolCallId === stepId);
+    d = m?.data as typeof d;
+  }
   if (!d || d.toolName !== BLOCK_SUGGEST_TOOL || d.isError || !isBlockSuggestionsDetails(d.details) || d.details.pageId !== pageId)
     fail(404, "找不到这组建议，刷新页面后再试", undefined, { code: "suggestion_not_found" });
   return d!.details as BlockSuggestionsDetails;

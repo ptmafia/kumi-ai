@@ -119,6 +119,8 @@ export function LandingPageEditorPage({
   const dataOn = dataLayer && tab !== "preview";
   // 专注布局：数据层开着时 AI 面板不停靠（收成顶栏「AI」开关，照常能开），左栏也收起，画布让给焦点那一帧与数据条；关掉后原样恢复
   const wide = roomy && !dataOn;
+  // 数据层开着、宽屏、点开了 AI：AI 面板停成一列、画布让位（不盖住数据条）；窄屏仍是抽屉
+  const dataDock = roomy && dataOn && aiOpen;
   const setDataOn = useCallback((on: boolean) => replaceRoute({ name: "landingPageEdit", id, ...(on ? { section: LP_EDITOR_DATA_LAYER } : {}) }), [id]);
   const dataToggleRef = useRef<HTMLButtonElement>(null);
   const closeData = useCallback(() => {
@@ -169,11 +171,12 @@ export function LandingPageEditorPage({
   // 区块数据建议（Task 16）：对话里的建议卡经这个上下文「看改动」「采用」；看改动时 AI 抽屉（数据层开着时不停靠）先收起让出画布，退出后放回
   const aiBeforePreview = useRef<boolean | null>(null);
   const suggestionHost = useSuggestionHostValue(ed, (on) => {
+    // AI 是盖在画布上的抽屉（窄屏）：看改动时先收起让出画布，退出后放回；停成一列时不动（画布已经让位）
     if (on) {
       aiBeforePreview.current = aiOpen;
-      if (!wide) setAiOpen(false);
+      if (!roomy) setAiOpen(false);
     } else if (aiBeforePreview.current !== null) {
-      if (!wide && aiBeforePreview.current) setAiOpen(true);
+      if (!roomy && aiBeforePreview.current) setAiOpen(true);
       aiBeforePreview.current = null;
     }
   });
@@ -274,13 +277,16 @@ export function LandingPageEditorPage({
   const fixBlock = useCallback(
     (blockId: string) => {
       const v = dl.bars.find((b) => b.id === blockId);
-      if (v) askFromData(fixBlockText({ n: v.index, name: v.name, metrics: v.metrics }, dl.result?.average ?? null, dataScope));
+      if (v) askFromData(fixBlockText({ n: v.index, name: v.name }, dataScope));
     },
-    [dl.bars, dl.result, dataScope, askFromData],
+    [dl.bars, dataScope, askFromData],
   );
   const notable = dl.mode === "blocks" ? dl.bars.find((b) => b.notable) : undefined;
   const dataChips: PanelChip[] | undefined =
-    dataOn && ed.canEdit
+    dataOn && ed.canEdit && dl.mode === "not_ready"
+      ? // 还没有区块数据：先按页面内容给建议（AI 同时说明怎么接上数据，按钮就是数据层空状态框里那个）
+        [{ id: "content-suggest", label: t("先按页面内容给建议"), icon: Sparkles, onPick: () => askFromData(t("先按页面内容给建议（这一页还没有区块数据）")) }]
+      : dataOn && ed.canEdit
       ? [
           { id: "block-suggest", label: t("根据区块数据给建议"), icon: Sparkles, title: dataScope, onPick: () => askFromData(suggestAllText(dataScope)) },
           ...(notable
@@ -364,7 +370,7 @@ export function LandingPageEditorPage({
   const insp = handle?.inspector();
   const inspectorOpen = !!insp?.open && !insp.hidden && !preview;
   // 检视面板放哪：很宽时画布右边让出一列；AI 面板停靠在右边（但不够四栏）时盖在 AI 面板上；AI 是抽屉时也在画布右边让出一列
-  const aiDocked = wide && showAiColumn(ed.canEdit, preview, checkOpen);
+  const aiDocked = (wide || dataDock) && showAiColumn(ed.canEdit, preview, checkOpen);
   const reserve = inspectorOpen && (width >= FOUR_COLUMNS || !aiDocked || checkOpen);
   // 窄时右边的 AI / 页面检查是盖在画布上的抽屉：和检视面板互斥（开一个关另一个），免得叠在一起
   const closeInspector = () => handle?.inspector().open && handle.closeInspector();
@@ -385,6 +391,7 @@ export function LandingPageEditorPage({
       onDetached={ed.panelDetached}
       request={ed.aiRequest}
       chips={dataChips}
+      notice={suggestionHost.preview ? t("正在看改动：发消息前会先退出对照") : null}
       extra={
         <>
           {wide && <PlanStrip ed={ed} />}
@@ -465,7 +472,7 @@ export function LandingPageEditorPage({
             {dl.on && <DataStrip dl={dl} compact={compact} />}
             <div className="relative min-h-0 flex-1" ref={setStripHost}>
               {/* 数据条在 DOM 里排在画布前面：Tab 从上面那一条直接到各块的数据条，再进画布（画布帧里的 Tab 归编辑器自己） */}
-              {lane > 0 && <DataLane dl={dl} onAskAi={ed.canEdit ? fixBlock : undefined} />}
+              {lane > 0 && <DataLane dl={dl} onAskAi={ed.canEdit ? fixBlock : undefined} dimmed={!!suggestionHost.preview} />}
               <div className="absolute inset-y-0 left-0" style={{ right: lane }}>
                 <div
                   ref={ed.setContainer}
@@ -506,7 +513,7 @@ export function LandingPageEditorPage({
         </div>
         {preview && handle && <PreviewPane handle={handle} pageId={id} />}
         {(aiPanel || rightPanel) &&
-          (wide ? (
+          (wide || dataDock ? (
             <div className={cn("flex min-h-0 shrink-0 border-l border-divider", preview && "hidden")} style={{ width: AI_W }}>
               {rightPanel}
               {aiPanel && <div className={cn("flex min-h-0 w-full", rightPanel && "hidden")}>{aiPanel}</div>}

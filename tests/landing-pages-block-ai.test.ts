@@ -271,7 +271,7 @@ test("tool returns metrics with evidence fields：每块带第几块、四项数
   assert.equal(out2.c_none.level, "none");
   assert.equal(out2.c_none.state, "not_published");
   assert.equal(out2.c_none.blocks, undefined);
-  assert.match(out2.c_none.next, /先发布到自己的域名/);
+  assert.match(out2.c_none.next, /数据层空状态框里的按钮/);
   assert.match(out2.c_none.next, /不要编数字/);
 
   // 日常问答（不在落地页搭建里）没有这两个工具
@@ -295,6 +295,7 @@ const twoSuggestions = (pageId: string, rev: number) => ({
   ],
 });
 
+const suggestRunIn = (pageId: string) => suggestRun(pageId);
 async function suggestRun(pageId: string) {
   const out: Record<string, any> = {};
   const rev = (await page(pageId)).draftRev as number;
@@ -533,4 +534,72 @@ test("提示词预算：落地页搭建的系统提示词 ≤ 8,100 tokens；区
   // 工具说明短：用法在技能里
   const defs = (await import("../server/landing-pages/block-tools.ts")).BLOCK_TOOL_LABELS;
   assert.ok(defs.ptengine_page_blocks && defs.lp_block_suggest);
+});
+
+test("转化目标与界面同一套：页面没存目标时用档案的 kumi_form_submit（区块转化率进结果）；存了别的目标用存的", async () => {
+  const p = await readyPage("lp.bai-goal.com");
+  const goal = "3941887a-ec17-4dc5-919e-777a2dd2ad0b";
+  const other = "1002";
+  backend.goals.splice(0, backend.goals.length, { goal_id: goal, name: "kumi_form_submit" }, { goal_id: other, name: "checkout" });
+  const url = "https://lp.bai-goal.com/";
+  backend.blockData.set(blockKey(p.prof.sid, url, "pc", "首屏"), { impressions: 1000, exits: 200, staySec: 4, cv: { [goal]: 0.05, [other]: 0.01 } });
+  const out: Record<string, any> = {};
+  script = calls([[{ name: "ptengine_page_blocks", args: { id: p.id }, id: "c_goal" }]], out);
+  assert.equal((await app.waitRun((await start(p.id, "根据区块数据给建议（PC · 这一版上线以来）")).runId)).status, "completed");
+  assert.equal(out.c_goal.goal, goal, JSON.stringify(out.c_goal));
+  assert.equal(out.c_goal.blocks[0].conversionRatePct, 5);
+  const s = await app.request(`/landing-pages/${p.id}/settings`, "PUT", { settings: { analysisGoal: other } });
+  assert.equal(s.status, 200, s.text);
+  const out2: Record<string, any> = {};
+  script = calls([[{ name: "ptengine_page_blocks", args: { id: p.id }, id: "c_goal2" }]], out2);
+  assert.equal((await app.waitRun((await start(p.id, "再看一次")).runId)).status, "completed");
+  assert.equal(out2.c_goal2.goal, other);
+  assert.equal(out2.c_goal2.blocks[0].conversionRatePct, 1);
+});
+
+test("用户说「按第 2 条改」：module_edit 带 suggestion 直接采用，与卡上的采用同一笔（来源、依据、origin），卡片显示已采用", async () => {
+  const p = await readyPage("lp.bai-modedit.com");
+  const { sessionId } = await suggestRunIn(p.id);
+  const rev = (await page(p.id)).draftRev as number;
+  const out: Record<string, any> = {};
+  script = calls([[{ name: "module_edit", args: { id: p.id, baseRev: rev, suggestion: { step: "c_sug", key: "s2" } }, id: "c_adopt" }]], out);
+  const r = await app.request(`/sessions/${sessionId}/runs`, "POST", { input: "就按第 2 条改" });
+  assert.equal(r.status, 201, r.text);
+  assert.equal((await app.waitRun(r.body.runId)).status, "completed");
+  assert.equal(out.c_adopt.ok, true, JSON.stringify(out.c_adopt));
+  assert.equal(out.c_adopt.rev, rev + 1);
+  const last = (await revisionsOf(p.id)).at(-1)!;
+  assert.equal(last.origin, "lpbs:c_sug:s2");
+  assert.match(last.label, /^区块数据建议：行动块提前（依据：/);
+  const st = await app.request(`/landing-pages/${p.id}/block-suggestions?session=${sessionId}&step=c_sug`);
+  assert.deepEqual(st.body.states.find((x: any) => x.key === "s2"), { key: "s2", status: "adopted", rev: rev + 1 });
+  // 再采用同一条被拒
+  const out2: Record<string, any> = {};
+  script = calls([[{ name: "module_edit", args: { id: p.id, baseRev: rev + 1, suggestion: { step: "c_sug", key: "s2" } }, id: "c_adopt2" }]], out2);
+  const r2 = await app.request(`/sessions/${sessionId}/runs`, "POST", { input: "再按第 2 条改一次" });
+  assert.equal((await app.waitRun(r2.body.runId)).status, "completed");
+  assert.equal(out2.c_adopt2.error, "suggestion_adopted");
+  // 只读一条工具结果就能找到建议
+  const { findToolResult } = await import("../server/engine/durable/read.ts");
+  const m = await findToolResult({ workspaceId: ws, sessionId }, "c_sug");
+  assert.equal(m?.details?.kind, "lp_block_suggestions");
+});
+
+test("why 只写推断：why 里出现证据、区块数据、页面内容里都没有的数字 → 退回模型；用证据里的数字可以", async () => {
+  const p = await readyPage("lp.bai-why.com");
+  const rev = (await page(p.id)).draftRev as number;
+  const bad = twoSuggestions(p.id, rev);
+  bad.suggestions[0].why = "痛点流失 63%，比平均高 40 个点";
+  const out: Record<string, any> = {};
+  script = calls([[{ name: "lp_block_suggest", args: bad, id: "c_why_bad" }]], out);
+  assert.equal((await app.waitRun((await start(p.id, "给建议")).runId)).status, "completed");
+  assert.equal(out.c_why_bad.ok, false);
+  assert.equal(out.c_why_bad.error, "why_numbers");
+  assert.deepEqual(out.c_why_bad.numbers, ["63", "40"]);
+  const good = twoSuggestions(p.id, rev);
+  good.suggestions[0].why = "第 2 块流失 50%，标题没接住顾虑";
+  const out2: Record<string, any> = {};
+  script = calls([[{ name: "lp_block_suggest", args: good, id: "c_why_ok" }]], out2);
+  assert.equal((await app.waitRun((await start(p.id, "给建议")).runId)).status, "completed");
+  assert.equal(out2.c_why_ok.ok, true, JSON.stringify(out2.c_why_ok));
 });

@@ -11,12 +11,6 @@ export const BLOCK_SUGGESTIONS_MAX = 3;
 /** 一条建议最多几条证据 */
 export const SUGGESTION_EVIDENCE_MAX = 3;
 
-/**
- * 能力标志：建议上的「做成 A/B 测试」。第 3 期（A/B 测试，计划 Task 19 起）上线前为 false，按钮不渲染（不放做不到的控件）；
- * 第 3 期接上后改为按 A/B 测试能力判定，点了用这条建议的改动预填版本 B。
- */
-export const AB_TEST_FROM_SUGGESTION = false;
-
 /** 证据里能引用的区块指标（同 BlockMetricValues 的比率与停留） */
 export const SUGGESTION_BLOCK_METRICS = ["impressionRate", "avgStaySec", "exitRate", "conversionRate"] as const;
 export type SuggestionBlockMetric = (typeof SUGGESTION_BLOCK_METRICS)[number];
@@ -38,7 +32,8 @@ export type SuggestionEvidence = {
 };
 
 /** 改动里的一处（「看改动」逐处对照用）：id 是改后页面里能定位的元素（删掉的为 null） */
-export type SuggestionChange = { id: string | null; block: string | null; kind: "text" | "style" | "insert" | "delete" | "move" | "replace"; before?: string; after?: string };
+/** to：move 移到哪一块之前（块名；null = 移到最后） */
+export type SuggestionChange = { id: string | null; block: string | null; kind: "text" | "style" | "insert" | "delete" | "move" | "replace"; before?: string; after?: string; to?: string | null };
 
 export type BlockSuggestion = {
   /** 这次调用里的编号（s1、s2…） */

@@ -740,3 +740,10 @@
 [data-lp-canvas-mount] > [data-pt-panel] [data-pt-panel-handle] {
   cursor: default !important;
 }
+/* 「看改动」的预览层（block-data/previewCanvas.ts）：与用户画布同一套专注布局——只露焦点那一帧 */
+[data-lp-preview-canvas][data-lp-focus-only="pc"] [data-pt-frame]:not([data-pt-frame="pc"]),
+[data-lp-preview-canvas][data-lp-focus-only="pc"] [data-pt-frame-bar]:not([data-pt-frame-bar="pc"]),
+[data-lp-preview-canvas][data-lp-focus-only="mobile"] [data-pt-frame]:not([data-pt-frame="mobile"]),
+[data-lp-preview-canvas][data-lp-focus-only="mobile"] [data-pt-frame-bar]:not([data-pt-frame-bar="mobile"]) {
+  visibility: hidden !important;
+}

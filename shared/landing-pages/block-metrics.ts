@@ -11,6 +11,16 @@ export const BLOCK_METRICS_CACHE_MS = 5 * 60_000;
 export const V5_RECHECK_STALE_MIN = 30;
 /** Ptengine 转化目标编号（List-Catalog kind=goals 的 goal_id：uuid 或数字） */
 export const GOAL_ID_RE = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\d{1,20})$/i;
+/** Kumi 表单提交在 Ptengine 里的转化目标名（发布时 ptengine.track 的事件名） */
+export const KUMI_FORM_SUBMIT = "kumi_form_submit";
+/**
+ * 这一页算转化率用哪个转化目标（发布页、编辑器数据层、Agent 的区块数据工具同一套）：页面设置里存的（settings.analysisGoal）还在档案的目标里 → 它；
+ * 否则档案里名为 kumi_form_submit 的目标；都没有为 null。
+ */
+export function defaultGoal(goals: { id: string; name: string }[], saved: string | null): string | null {
+  if (saved && goals.some((g) => g.id === saved)) return saved;
+  return goals.find((g) => g.name === KUMI_FORM_SUBMIT)?.id ?? null;
+}
 /** 自定义时间范围最长多少天 */
 export const BLOCK_RANGE_MAX_DAYS = 366;
 

@@ -374,7 +374,7 @@ Kumi 自己的工具在确认卡上用专门的预览组件（`PreviewView.compo
 落地页搭建里按区块数据给的改动建议（计划 2026-11-22-ptengine-native Task 16，`server/landing-pages/block-tools.ts`）：不出确认卡（交建议不改页面），结果的 `details` 是 `shared/landing-pages/block-suggestions.ts` 的 `BlockSuggestionsDetails`，在这一步后面挂建议卡（`TOOL_CARDS.lp_block_suggest` → `src/features/landing-pages/editor/block-data/BlockSuggestionsCard.tsx`，与「已新建落地页」卡同一种挂法）。
 
 - **内容**：数据来源一行（设备 · 第 N 版上线以来 / 按页面内容）；每条建议的标题、证据（第几块、哪项、数值、与全页平均或上一版——数字由服务端从区块数据里取，模型只写块 id、指标、跟谁比）、为什么、改动摘要；卡尾一句「用 Kumi 的模型读 Ptengine 的原始数据，不消耗 Ptengine 的 AI 额度。采用后可以撤回，不会自动发布。」
-- **动作**（用户点，不经模型；卡片动作的「只发消息」规则之外的例外，同域名接入卡的「立即检测」）：在编辑器的 AI 面板里时「看改动」（画布临时应用并逐处描边，不写草稿）、「采用」（`POST /landing-pages/:id/block-suggestions/adopt`，一笔可撤回修订，toast「已改 · 撤回」）、「撤回」（已采用的）；「做成 A/B 测试」由能力标志 `AB_TEST_FROM_SUGGESTION` 控制，第 3 期前不渲染。会话页里只给「在编辑器里打开」。状态（已采用 / 已撤回 / 碰到的块改过了）读 `GET /landing-pages/:id/block-suggestions`；碰到的块改过了给「按现在的内容重新给建议」（用技能 landing-page-analysis 再发一次）。
+- **动作**（用户点，不经模型；卡片动作的「只发消息」规则之外的例外，同域名接入卡的「立即检测」）：在编辑器的 AI 面板里时「看改动」（画布上面另开一层只读预览，逐处强调，不写草稿、不动撤销历史）、「采用」（`POST /landing-pages/:id/block-suggestions/adopt`，一笔可撤回修订，toast「已改 · 撤回」）、「撤回」（已采用的）；证据行悬停时在画布上描出那一块。会话页里只给「在编辑器里打开」。状态（已采用 / 已撤回 / 碰到的块改过了）读 `GET /landing-pages/:id/block-suggestions`；碰到的块改过了给「按现在的内容重新给建议」（用技能 landing-page-analysis 再发一次）。用户在对话里说「按第 N 条改」时，模型用 `module_edit` 的 `suggestion: { step, key }` 采用，与卡上的按钮同一笔。「做成 A/B 测试」第 3 期连同动作一起加。
 - **给模型的结果**：一句「建议卡已经显示……不要逐条复述」与每条的标题、改动摘要。
 
 ## 6. 向用户提问（ask_user）

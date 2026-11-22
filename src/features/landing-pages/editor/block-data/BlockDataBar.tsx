@@ -83,7 +83,7 @@ function useBlockBoxes(handle: LpEditorHandle | null, focus: "pc" | "mobile", bl
  * 表体不滚动（overflow: clip），行跟着块走；看不到的块聚焦时由相机带过来。
  * onAskAi（能编辑时）：每行右边留一个「让 AI 改这块」小按钮——红标的块一直显示（可 Tab 到），其余悬停这一行时出现（键盘从行回车进检视面板小卡里点）。
  */
-export function DataLane({ dl, onAskAi }: { dl: DataLayerModel; onAskAi?: (blockId: string) => void }) {
+export function DataLane({ dl, onAskAi, dimmed }: { dl: DataLayerModel; onAskAi?: (blockId: string) => void; /** 看改动时：数据条对的是你现在的页面、不是预览，淡下去且不可点 */ dimmed?: boolean }) {
   const body = useRef<HTMLDivElement>(null);
   const defs = useId();
   const boxes = useBlockBoxes(dl.handle, dl.focus, dl.blocks, body);
@@ -101,7 +101,8 @@ export function DataLane({ dl, onAskAi }: { dl: DataLayerModel; onAskAi?: (block
       aria-describedby={defs}
       aria-busy={loading || undefined}
       data-lp-data-lane={dl.mode}
-      className="absolute inset-y-0 right-0 flex flex-col border-l border-divider bg-canvas"
+      className={cn("absolute inset-y-0 right-0 flex flex-col border-l border-divider bg-canvas transition-opacity duration-fast", dimmed && "pointer-events-none opacity-40")}
+      aria-hidden={dimmed || undefined}
       style={{ width: LANE_W + (onAskAi ? LANE_AI_W : 0) }}
       onKeyDown={(e) => {
         // 行上的提示框（Tooltip）也听 Esc 并标记 defaultPrevented：焦点在行上时照样关掉数据层
@@ -184,8 +185,8 @@ function RowWithAi({ v, top, onAskAi, children }: { v: BarView; top: number; onA
       {children}
       <button
         type="button"
-        aria-label={t("让 AI 改第 {n} 块「{name}」", { n: v.index, name: v.name })}
-        title={t("让 AI 改这块")}
+        aria-label={t("AI 改进建议：第 {n} 块「{name}」", { n: v.index, name: v.name })}
+        title={t("AI 改进建议")}
         tabIndex={shown ? 0 : -1}
         data-hit-exempt="stacked-data-row"
         data-lp-data-bar-ai={v.id}

@@ -616,12 +616,17 @@ async function suggestFlow(page, tag, pageId, o = {}) {
   await shot(page, `${tag}-02-card`);
 
   // ---- 看改动：画布临时应用、逐处描边，对照条；AI 抽屉让开；Esc 回到原样
-  const htmlBefore = await page.evaluate(() => document.querySelector('[data-lp-canvas-mount] iframe[data-pt-frame="pc"]')?.contentDocument?.body?.innerHTML?.length ?? 0);
+  const htmlBefore = await page.evaluate(() => document.querySelector('[data-lp-canvas-mount] iframe[data-pt-frame="pc"]')?.contentDocument?.body?.textContent?.length ?? 0);
   await page.click('[data-lp-suggestion="s1"] [data-lp-suggestion-preview]');
   await page.waitForSelector("[data-lp-preview-bar]", { timeout: 15_000 });
   await sleep(1200);
-  const pv = await page.evaluate(() => ({ text: document.querySelector("[data-lp-preview-bar]")?.textContent, focus: document.activeElement?.hasAttribute("data-lp-preview-adopt"), saved: document.querySelector("[data-lp-save-status]")?.textContent ?? "" }));
-  check(`${tag}：看改动——对照条写着正在看哪条、现在 → 改后，焦点在「采用」`, /正在看建议 1 的改动/.test(pv.text ?? "") && pv.focus, scrub(JSON.stringify(pv)));
+  const pv = await page.evaluate(() => {
+    const main = document.querySelector('[data-lp-canvas-mount] iframe[data-pt-frame="pc"]')?.contentDocument?.body?.textContent?.length ?? 0;
+    const layer = document.querySelector("[data-lp-preview-canvas]");
+    const marked = [...(layer?.querySelectorAll("iframe") ?? [])].reduce((n, f) => n + (f.contentDocument?.querySelectorAll("[data-kumi-preview-changed]").length ?? 0), 0);
+    return { text: document.querySelector("[data-lp-preview-bar]")?.textContent, focus: document.activeElement?.hasAttribute("data-lp-preview-exit"), main, layer: !!layer, marked, lane: getComputedStyle(document.querySelector("[data-lp-data-lane]") ?? document.body).opacity, notice: document.querySelector("[data-ai-notice]")?.textContent ?? null };
+  });
+  check(`${tag}：看改动——预览在另一层（用户画布不动）、改动处有强调与角标、对照条写着正在看哪条，焦点在「退出对照」，数据条淡下去`, /正在看建议 1 的改动/.test(pv.text ?? "") && pv.focus && pv.layer && pv.marked >= 1 && pv.main === htmlBefore && Number(pv.lane) < 1, scrub(JSON.stringify(pv)));
   await previewGeometry(page, tag);
   await shot(page, `${tag}-03-preview`);
   if (await page.$("[data-lp-preview-pos]")) {
@@ -634,7 +639,7 @@ async function suggestFlow(page, tag, pageId, o = {}) {
   await page.keyboard.press("Escape");
   await page.waitForSelector("[data-lp-preview-bar]", { state: "detached", timeout: 5_000 });
   await sleep(800);
-  const htmlAfter = await page.evaluate(() => document.querySelector('[data-lp-canvas-mount] iframe[data-pt-frame="pc"]')?.contentDocument?.body?.innerHTML?.length ?? 0);
+  const htmlAfter = await page.evaluate(() => document.querySelector('[data-lp-canvas-mount] iframe[data-pt-frame="pc"]')?.contentDocument?.body?.textContent?.length ?? 0);
   const drawerBack = await page.evaluate(() => { const d = document.querySelector("[data-lp-ai-drawer]"); return !d || !d.classList.contains("hidden"); });
   check(`${tag}：Esc 退出对照——画布回到原样、AI 抽屉放回`, htmlAfter === htmlBefore && drawerBack, `${htmlBefore} → ${htmlAfter}，抽屉 ${drawerBack}`);
 

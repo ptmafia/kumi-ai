@@ -283,8 +283,18 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
   const editParams = Type.Object({
     id: idParam,
     baseRev: Type.Integer({ minimum: 0, description: "这次改动基于的修订号：上一次 module_read / module_edit 返回的 rev" }),
-    label: Type.String({ minLength: 1, maxLength: 120, description: "这笔改动的一句话说明（用用户的语言，例如「把标题改短」），显示在修订记录与撤回里" }),
-    change: Type.Unknown({ description: "改动本身。表单：改好的整份 EditableForm；落地页：ops 数组（见技能说明），或 { settings: { title?, description?, keywords?, og?, noIndex?, canonical? } } 改 SEO 与分享（页面标题必填），或 { fonts: { add?: [{ family, source?, weights? }], resolveMissing? } } 声明字体，或 { code: { snippets?, disabledInherited? } } 整份改本页代码标签（已发布的页面会出确认卡）；企划：{ act, objects, request? } 写成一幕的待采用候选（对象协议见企划技能），或 { intake: {...} } 改输入" }),
+    label: Type.Optional(Type.String({ minLength: 1, maxLength: 120, description: "这笔改动的一句话说明（用用户的语言，例如「把标题改短」），显示在修订记录与撤回里；采用建议时不写" })),
+    ...(lpTools
+      ? {
+          suggestion: Type.Optional(
+            Type.Object(
+              { step: Type.String({ maxLength: 120, description: "lp_block_suggest 那一步的编号（结果开头 [step:…] 里的）" }), key: Type.String({ pattern: "^s[1-9]$", description: "第几条：s1 / s2 / s3" }) },
+              { description: "采用建议卡上的一条（用户说「按第 2 条改」时）：只写 id、baseRev 与 suggestion，不写 change / label——平台按建议原样改、记来源与依据，卡片同步显示已采用" },
+            ),
+          ),
+        }
+      : {}),
+    change: Type.Optional(Type.Unknown({ description: "改动本身。表单：改好的整份 EditableForm；落地页：ops 数组（见技能说明），或 { settings: { title?, description?, keywords?, og?, noIndex?, canonical? } } 改 SEO 与分享（页面标题必填），或 { fonts: { add?: [{ family, source?, weights? }], resolveMissing? } } 声明字体，或 { code: { snippets?, disabledInherited? } } 整份改本页代码标签（已发布的页面会出确认卡）；企划：{ act, objects, request? } 写成一幕的待采用候选（对象协议见企划技能），或 { intake: {...} } 改输入" })),
   });
   const undoParams = Type.Object({ id: idParam });
   const publishParams = Type.Object({
@@ -314,7 +324,7 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
 
   type CreateP = { module: ModuleId; name: string; initial?: unknown };
   type ReadP = { id: string; part?: string };
-  type EditP = { id: string; baseRev: number; label: string; change: unknown };
+  type EditP = { id: string; baseRev: number; label?: string; change?: unknown; suggestion?: { step: string; key: string } };
   type PublishP = { id: string; action: ModulePublishAction; note?: string; domainId?: string | null; path?: string };
   type StatsP = { id: string; period?: { from: string; to: string } };
 
@@ -434,13 +444,28 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
       await requireEditor(t.ctx);
       const loc = await locate(t.ctx, p.id, "edit");
       const ctx = asUser(t.ctx);
+      // 采用建议卡上的一条（区块数据建议）：与卡上的「采用」同一个函数（来源与依据、碰到的块被改过拒绝、origin 让卡片显示已采用）
+      if (p.suggestion) {
+        // i18n-ignore：给模型看的拒绝原因
+        if (loc.module !== "landing_page") throw new Refusal("suggestion 只用于落地页的区块数据建议。");
+        const { longStepId } = await import("../engine/step-ids.ts");
+        const { adoptBlockSuggestion } = await import("../landing-pages/block-tools.ts");
+        const ui = await (await import("../forms/service.ts")).userLocale(t.ctx.userId);
+        const stepId = longStepId(t.sessionId, p.suggestion.step) ?? p.suggestion.step;
+        const r = await adoptBlockSuggestion(ctx, loc.id, { sessionId: t.sessionId, stepId, key: p.suggestion.key }, ui);
+        emitEdited(t, loc, r.rev, r.baseRev, r.label, { ops: r.ops });
+        return ok({ id: loc.id, module: loc.module, rev: r.rev, adopted: { step: p.suggestion.step, key: p.suggestion.key }, label: r.label, next: "已按这条建议改好（一笔修订，用户可以在卡上或编辑器里撤回），没有发布。用一句话告诉用户改了什么。" });
+      }
+      // i18n-ignore：给模型看的拒绝原因
+      if (p.change === undefined || !p.label) throw new Refusal("module_edit 要写 label 与 change（采用区块数据建议时改写 suggestion）。", { error: "invalid_change" });
+      const label = p.label;
       const change = changeOf(p.change, loc.module);
       const before = await loc.adapter.snapshot(ctx, loc.id, change);
       if (before.rev !== p.baseRev) staleRev(before.rev);
-      const r = await loc.adapter.applyChange(ctx, loc.id, p.baseRev, change, p.label, { sessionId: t.sessionId });
+      const r = await loc.adapter.applyChange(ctx, loc.id, p.baseRev, change, label, { sessionId: t.sessionId });
       // 写成了待采用候选（企划）：定稿没变，不记修订；采用时才是一笔修订
-      if (!r.candidate) await recordRevision(t.ctx, { assetId: loc.id, rev: r.rev, label: p.label, source: "ai", snapshot: before.snapshot, sessionId: t.sessionId });
-      emitEdited(t, loc, r.rev, p.baseRev, p.label, r.event);
+      if (!r.candidate) await recordRevision(t.ctx, { assetId: loc.id, rev: r.rev, label, source: "ai", snapshot: before.snapshot, sessionId: t.sessionId });
+      emitEdited(t, loc, r.rev, p.baseRev, label, r.event);
       return ok({ id: loc.id, module: loc.module, rev: r.rev, summary: r.summary, ...(r.candidate ? { candidate: r.candidate } : {}) });
     }),
   };

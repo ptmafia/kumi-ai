@@ -41,6 +41,8 @@ import {
   type AnalysisLevel,
   type AnalysisState,
   GOAL_ID_RE,
+  KUMI_FORM_SUBMIT,
+  defaultGoal,
   type AnalysisStateKind,
   type BlockDevice,
   type BlockFallback,
@@ -615,7 +617,6 @@ export class FreezeTransient extends Error {
 /** 冻结一起带上的转化目标最多几个（每个目标 Ptengine 要多跑一条 CV 查询） */
 const FREEZE_GOALS_MAX = 20;
 /** Kumi 表单提交的事件名：同名的转化目标排在最前 */
-const KUMI_FORM_SUBMIT = "kumi_form_submit";
 
 /** 错误能不能重试（Ptengine 信封的 retry 判断见 source.ts upstreamRetry；连不上 / 超时 / 限流 / 名额满可以；别的不用） */
 function retryOf(e: unknown): "yes" | "once" | "no" {
@@ -625,17 +626,37 @@ function retryOf(e: unknown): "yes" | "once" | "no" {
 }
 
 /** 档案的转化目标（List-Catalog kind=goals），Kumi 表单提交在前、最多 FREEZE_GOALS_MAX 个；取不到时给原因 */
-async function freezeGoals(ctx: Context, p: LoadedProfile): Promise<{ goals: string[]; unavailable?: string }> {
+/** 档案的转化目标（List-Catalog kind=goals，与界面的目标列表同一个接口）；取不到时 unavailable 写原因 */
+export async function profileGoalList(ctx: Context, p: LoadedProfile): Promise<{ goals: { id: string; name: string }[]; unavailable?: string }> {
   try {
     const { callProfileJson } = await import("../integrations/ptengine/proxy.ts");
     const r = await callProfileJson(ctx, p, { kind: "rest", method: "POST", path: "/api/v1/data-query/catalog", body: { profile_id: p.row.sid, kind: "goals", params: {} } });
     const j = r.json as { status?: unknown; goals?: unknown; error?: { code?: unknown } } | null;
     if (r.status >= 300 || j?.status !== "success" || !Array.isArray(j.goals)) return { goals: [], unavailable: String(j?.error?.code ?? `http_${r.status}`).slice(0, 64) };
-    const list = (j.goals as { goal_id?: unknown; id?: unknown; name?: unknown }[]).map((g) => ({ id: String(g?.goal_id ?? g?.id ?? ""), name: String(g?.name ?? "") })).filter((g) => GOAL_RE.test(g.id));
-    list.sort((a, b) => Number(b.name === KUMI_FORM_SUBMIT) - Number(a.name === KUMI_FORM_SUBMIT));
-    return { goals: list.slice(0, FREEZE_GOALS_MAX).map((g) => g.id) };
+    return { goals: (j.goals as { goal_id?: unknown; id?: unknown; name?: unknown }[]).map((g) => ({ id: String(g?.goal_id ?? g?.id ?? ""), name: String(g?.name ?? "") })).filter((g) => GOAL_RE.test(g.id)) };
   } catch (e) {
     return { goals: [], unavailable: (e instanceof ApiError ? String(e.code ?? e.status) : "error").slice(0, 64) };
+  }
+}
+
+/**
+ * 这一页算转化率用的目标（与界面 usePageGoal 同一套 defaultGoal）：页面设置里存的还在档案目标里就用它，否则档案的 kumi_form_submit；
+ * 看不到档案或取不到目标列表时退回存着的那个（Ptengine 认不出会回 invalid_goal）。
+ */
+export async function pageGoalFor(ctx: Context, pageId: string, saved: string | null): Promise<string | null> {
+  const r = await resolve(ctx, pageId);
+  if (!r.profile) return saved;
+  const g = await profileGoalList(ctx, r.profile);
+  return g.unavailable ? saved : defaultGoal(g.goals, saved);
+}
+
+async function freezeGoals(ctx: Context, p: LoadedProfile): Promise<{ goals: string[]; unavailable?: string }> {
+  {
+    const got = await profileGoalList(ctx, p);
+    if (got.unavailable) return { goals: [], unavailable: got.unavailable };
+    const list = [...got.goals];
+    list.sort((a, b) => Number(b.name === KUMI_FORM_SUBMIT) - Number(a.name === KUMI_FORM_SUBMIT));
+    return { goals: list.slice(0, FREEZE_GOALS_MAX).map((g) => g.id) };
   }
 }
 

@@ -65,7 +65,7 @@ export function BlockDataCard({ dl, onAskAi }: { dl: DataLayerModel; onAskAi?: (
       {onAskAi && (
         <Button size="sm" variant="secondary" className="self-start" onClick={() => onAskAi(v.id)} data-lp-data-card-ai>
           <Sparkles className="text-accent-ink" />
-          {t("让 AI 改这块")}
+          {t("AI 改进建议")}
         </Button>
       )}
     </Shell>

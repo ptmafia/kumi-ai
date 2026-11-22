@@ -154,7 +154,8 @@ test("每种搭建多出来的工具都登记了属于哪种搭建（本体 / �
   }
   const base = new Set(seen.daily);
   for (const kind of ["ontology", "integration", "mcp", "skill"]) {
-    const extra = seen[kind].filter((n) => !base.has(n));
+    // load_integration 是按需加载的目录工具（有集成时日常也有；搭建里还收着「写入本体」一组），不是哪种搭建专有的工具
+    const extra = seen[kind].filter((n) => !base.has(n) && n !== "load_integration");
     assert.ok(extra.length, `${kind} 搭建应该多出工具`);
     for (const n of extra) assert.ok(BUILD_TOOL_KINDS[n]?.includes(kind as never), `${kind} 搭建的 ${n} 没登记在 shared/build-tools.ts`);
   }

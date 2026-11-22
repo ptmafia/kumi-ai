@@ -77,11 +77,12 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0])
   const applying = useRef(false);
   const rewritten = useRef<string | null>(null);
   /**
-   * 正在「看改动」（区块数据建议，block-data/useSuggestionHost.ts）：建议的 op 临时应用在画布上（编辑器锁住、不进草稿、不自动保存），
-   * 退出时撤掉那一步、回到原样。v0 / html0 是应用前的历史版本号与源（撤不回原样时整份载回 html0）。
+   * 正在「看改动」（区块数据建议，block-data/suggestionHost.tsx）：预览在画布上面另一层只读编辑器里，用户的编辑器不动；
+   * 这期间界面上会改页面的控件不可用（locked）。previewGuard：AI 改好一笔 / 发消息 / AI 开始改之前先退出对照。
    */
-  const previewRef = useRef<{ v0: number; html0: string } | null>(null);
   const [previewing, setPreviewing] = useState(false);
+  const previewGuard = useRef<(() => void) | null>(null);
+  const setPreviewGuard = useCallback((fn: (() => void) | null) => void (previewGuard.current = fn), []);
 
   const load = useCallback(async () => {
     try {
@@ -146,7 +147,7 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0])
   /** 文档变了：读源交给草稿（AI 应用 / 地址改写期间不算手动改动） */
   const onDocChange = useCallback(() => {
     const s = sessionRef.current;
-    if (!s || applying.current || reverting.current || previewRef.current) return;
+    if (!s || applying.current || reverting.current) return;
     if (viewerRef.current) {
       reverting.current = true;
       try {
@@ -235,7 +236,7 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0])
   // ── 只读 / AI 锁定 ──
   // locked：界面上会改页面的控件不可用（查看者、冲突待重载、AI 在改）；editorLock：编辑器本身锁住（AI 在改、冲突待重载），查看者不锁，照样能选中、看
   const locked = readOnly || aiRunning || previewing;
-  const editorLock = aiRunning || draft.status === "conflict" || previewing;
+  const editorLock = aiRunning || draft.status === "conflict";
   useEffect(() => {
     const h = session?.handle;
     if (!h) return;
@@ -253,6 +254,7 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0])
 
   /** AI 面板发消息前：先存掉没存的改动，再进 AI 锁定（按下发送那一刻起锁住，直到这一轮真的结束） */
   const beforeSend = useCallback(async () => {
+    previewGuard.current?.();
     await planBeforeSend({
       status: () => draft.status,
       flush: draft.flush,
@@ -267,6 +269,7 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0])
   /** 面板报这一轮在不在进行（发送中或运行中）：开始 → 锁住；结束（完成 / 停止 / 出错）→ 解开 */
   const setAiRunning = useCallback(
     (v: boolean) => {
+      if (v) previewGuard.current?.();
       lockEvent(v ? "busy" : "idle");
       if (v) {
         const h = sessionRef.current?.handle;
@@ -285,6 +288,8 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0])
   /** AI 改好了一笔：接得上就在编辑器里应用同一组 op（进撤销栈，⌘Z 能撤）；被拒或跳号整份重载 */
   const onEdited = useCallback(
     (e: ModuleEditedEvent) => {
+      // 正在看改动：先退出对照，再应用这一笔（不叠在旧的预览上）
+      previewGuard.current?.();
       const s = sessionRef.current;
       const action = editedAction({ localRev: draft.rev, status: draft.status, event: e });
       if (action === "ignore") return;
@@ -308,42 +313,6 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0])
     [draft, reload],
   );
 
-  /**
-   * 看改动：把一组 op 临时应用在画布上（锁住编辑器；不进草稿、不自动保存）。应用不上返回 false。调用前先存掉没存的改动（草稿 = 画布）。
-   */
-  const beginPreview = useCallback((ops: unknown[]): boolean => {
-    const h = sessionRef.current?.handle;
-    if (!h || previewRef.current) return false;
-    const html0 = h.getHtml();
-    if (!h.aiLocked()) h.aiStartTurn();
-    previewRef.current = { v0: h.history().version, html0 };
-    let applied = false;
-    try {
-      applied = h.aiApplyBlock({ baseVersion: h.aiRequestContext()?.baseVersion ?? h.history().version, ops: ops as never }).applied;
-    } finally {
-      if (!applied) {
-        previewRef.current = null;
-        h.aiEndTurn();
-      }
-    }
-    if (applied) setPreviewing(true);
-    return applied;
-  }, []);
-  /** 退出看改动：撤掉临时应用的那一步（撤不回原样时整份载回应用前的源），画布回到原样 */
-  const endPreview = useCallback(() => {
-    const h = sessionRef.current?.handle;
-    const p = previewRef.current;
-    if (!h || !p) return;
-    try {
-      // 撤销在 AI 锁定期间会被拦：先解锁，同一拍里撤掉（中间没有机会让人动画布）
-      h.aiEndTurn();
-      if (h.history().version !== p.v0) h.undo();
-      if (h.history().version !== p.v0 || h.getHtml() !== p.html0) h.load(p.html0);
-    } finally {
-      previewRef.current = null;
-      setPreviewing(false);
-    }
-  }, []);
   /**
    * 服务端撤回了刚采用的那一笔（POST …/revisions/undo，新修订号 rev）：画布上那一步之后没再改过（版本号还是 after）就本地撤掉那一步、
    * 草稿接上新修订号，撤销栈照旧；否则整份重载。
@@ -447,11 +416,11 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0])
       askAi,
       applySource,
       previewing,
-      beginPreview,
-      endPreview,
+      setPreviewing,
+      setPreviewGuard,
       revertApplied,
     }),
-    [id, record, loadError, draft, session, tick, rejection, canEdit, readOnly, aiRunning, locked, viewer, beforeSend, setAiRunning, sendFailed, panelDetached, onEdited, reload, check, refreshCheck, missingComponents, provideLibrary, aiRequest, askAi, applySource, previewing, beginPreview, endPreview, revertApplied],
+    [id, record, loadError, draft, session, tick, rejection, canEdit, readOnly, aiRunning, locked, viewer, beforeSend, setAiRunning, sendFailed, panelDetached, onEdited, reload, check, refreshCheck, missingComponents, provideLibrary, aiRequest, askAi, applySource, previewing, setPreviewing, setPreviewGuard, revertApplied],
   );
 }
 

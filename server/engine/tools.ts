@@ -3362,6 +3362,29 @@ export async function compileTools(
 
   tools.push(...historyTools);
 
+  // 搭建模式下首轮工具 ≤ 40（Task 16 评审 I5）：与这种搭建无关的写入类工具按需——
+  //   本体写入类（导入、提议变更、自动规则、背景信息写入、外部信号）在本体搭建以外记成 load_integration 目录里的「写入本体」一组
+  //   （只读的 describe / query / compute / resolve / find_context 留首轮；放目录而不是挂 ontology-builder 技能：那份技能只在本体搭建里有，
+  //   在别的搭建里列进技能目录会让每种搭建的系统提示词多约 250 tokens）。
+  //   本体搭建本身首轮约 64 个（构建工具链 17 个 + 读写本体 + 接入数据 / MCP），要按构建阶段激活，涉及 ontology-builder 的流程，另行处理。
+  if (kumiRun) {
+    const build = activeBuild(tc.build);
+    if (build && build.kind !== "ontology") {
+      const { ONTOLOGY_WRITE_TOOLS } = await import("./deferred-tools.ts");
+      const names = new Set([...ONTOLOGY_WRITE_TOOLS, "setup_external_signals"]);
+      const writes = tools.filter((t) => names.has(t.name));
+      if (writes.length)
+        integrationGroups.push({
+          family: "integration",
+          key: "ontology_writes",
+          // i18n-ignore：给模型看的目录项
+          name: "写入本体",
+          // i18n-ignore：给模型看的目录项
+          description: "往本体里写：导入文件的数据、提议本体变更、建 / 改 / 停自动规则、录入背景信息、设置外部信号（读本体的工具首轮就有，不用加载）",
+          tools: writes.map((t) => ({ name: t.name, title: String(t.label ?? t.name), description: String(t.description ?? "") })),
+        });
+    }
+  }
   // 主助手 Kumi：集成动作改为按需加载（load_integration），首轮不激活；在这里做是为了搭建模式切换后重编译（applyBuildTools）时一并更新
   return kumiRun ? deferIntegrationTools(tc, tools, integrationGroups, check) : tools;
 }

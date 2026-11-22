@@ -50,15 +50,24 @@ type Props = {
   onAttention?: (reason: "waiting" | "error" | null) => void;
   /** 输入框上方的能力芯片（落地页数据层打开时的「根据区块数据给建议」）：点了把这句话发出（编辑器经 request 发）；AI 在跑时不可点 */
   chips?: PanelChip[];
+  /** 输入框上方一行状态说明（落地页「看改动」期间：发消息前会先退出对照） */
+  notice?: string | null;
 };
 
 /** 输入框上方的一个能力芯片：label 是芯片上的字，onPick 由编辑器决定发什么（通常是带上下文的一句话） */
 export type PanelChip = { id: string; label: string; icon?: LucideIcon; title?: string; onPick: () => void };
 
 /** 输入框上方一行能力芯片（能力放进输入框，不做开关）：窄时换行，不截断 */
-function ChipRow({ chips, disabled }: { chips?: PanelChip[]; disabled: boolean }) {
-  if (!chips?.length) return null;
+function ChipRow({ chips, disabled, notice }: { chips?: PanelChip[]; disabled: boolean; notice?: string | null }) {
+  const n = notice ? (
+    <p role="status" className="m-0 pb-2 text-caption text-ink-3" data-ai-notice>
+      {notice}
+    </p>
+  ) : null;
+  if (!chips?.length) return n;
   return (
+    <>
+    {n}
     <div className="flex flex-wrap gap-1.5 pb-2" data-ai-chips role="group" aria-label={t("可以这样用")}>
       {chips.map((c) => {
         const Icon = c.icon ?? Sparkles;
@@ -70,6 +79,7 @@ function ChipRow({ chips, disabled }: { chips?: PanelChip[]; disabled: boolean }
         );
       })}
     </div>
+    </>
   );
 }
 
@@ -122,7 +132,7 @@ function usePanelRequest(request: PanelRequest | null | undefined, value: string
  * 绑定这份资产的**同一个 Kumi 会话**的紧凑视图——消息流、卡片、输入框、停止都是会话页的同一套部件（useConversation + Transcript + Composer，
  * 与 Agent 编辑器的调试窄栏同一种排法），不是另一套聊天。顶部「历史」切换这个人在这份资产上的其他对话、或新开一段。
  */
-export function AiPanel({ assetId, assetName, module, data, refresh, onBeforeSend, onEdited, onRunStateChange, onSendFailed, onDetached, request, extra, onAttention, chips }: Props) {
+export function AiPanel({ assetId, assetName, module, data, refresh, onBeforeSend, onEdited, onRunStateChange, onSendFailed, onDetached, request, extra, onAttention, chips, notice }: Props) {
   const { state, switchTo, startNew, ensure, reload } = useModuleSession(module, assetId);
   // AI 改好的一笔交给编辑器：只认这份资产（moduleEvents 按 id 过滤）
   const edited = useRef(onEdited);
@@ -159,9 +169,9 @@ export function AiPanel({ assetId, assetName, module, data, refresh, onBeforeSen
           />
         </div>
       ) : state.sessionId ? (
-        <PanelConversation key={state.sessionId} sessionId={state.sessionId} data={data} refresh={refresh} onBeforeSend={onBeforeSend} onRunStateChange={onRunStateChange} onDetached={onDetached} module={module} request={request} onAttention={onAttention} chips={chips} />
+        <PanelConversation key={state.sessionId} sessionId={state.sessionId} data={data} refresh={refresh} onBeforeSend={onBeforeSend} onRunStateChange={onRunStateChange} onDetached={onDetached} module={module} request={request} onAttention={onAttention} chips={chips} notice={notice} />
       ) : (
-        <PanelStart module={module} onBeforeSend={onBeforeSend} onSendFailed={onSendFailed} request={request} chips={chips} start={() => ensure(module === "landing_page" ? t("改落地页「{name}」", { name: assetName }) : t("改「{name}」", { name: assetName }))} />
+        <PanelStart module={module} onBeforeSend={onBeforeSend} onSendFailed={onSendFailed} request={request} chips={chips} notice={notice} start={() => ensure(module === "landing_page" ? t("改落地页「{name}」", { name: assetName }) : t("改「{name}」", { name: assetName }))} />
       )}
     </aside>
   );
@@ -212,7 +222,7 @@ function HistoryMenu({ sessions, current, onPick, onNew }: { sessions: ModuleSes
  * 还没有会话（第一次用、或点了「新开对话」）：只有输入框。发第一条时先存掉编辑器里没存的改动，再建会话（POST /sessions 带 build），
  * 这条交给会话的 outbox，挂上 PanelConversation 后由它发出——和首页发第一条同一条路。建失败时输入留在框里。
  */
-function PanelStart({ module, onBeforeSend, onSendFailed, start, request, chips }: { module: ModuleId; onBeforeSend?: () => Promise<void>; onSendFailed?: () => void; start: () => Promise<string>; request?: PanelRequest | null; chips?: PanelChip[] }) {
+function PanelStart({ module, onBeforeSend, onSendFailed, start, request, chips, notice }: { module: ModuleId; onBeforeSend?: () => Promise<void>; onSendFailed?: () => void; start: () => Promise<string>; request?: PanelRequest | null; chips?: PanelChip[]; notice?: string | null }) {
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
   const send = async (override?: { text: string; skill: string }) => {
@@ -247,7 +257,7 @@ function PanelStart({ module, onBeforeSend, onSendFailed, start, request, chips 
         />
       </div>
       <div className="shrink-0 px-3 pb-3">
-        <ChipRow chips={chips} disabled={busy} />
+        <ChipRow chips={chips} disabled={busy} notice={notice} />
         <Composer
           value={value}
           onChange={setValue}
@@ -285,9 +295,11 @@ function PanelConversation({
   request,
   onAttention,
   chips,
+  notice,
 }: {
   onAttention?: (reason: "waiting" | "error" | null) => void;
   chips?: PanelChip[];
+  notice?: string | null;
   sessionId: string;
   data: Bootstrap;
   refresh: () => Promise<void>;
@@ -406,7 +418,7 @@ function PanelConversation({
         <RunAnnouncer activity={c.transcript.liveRun?.activity ?? null} agentName={c.agent?.name ?? ""} finished={c.finishedAnnouncement} />
         <LiveHint activity={c.transcript.liveRun?.activity ?? null} />
         <LiveStripSlot turns={c.transcript.turns} scrollRoot={scrollEl} since={c.transcript.liveRun?.activity?.since ?? null} onShown={setStripShown} />
-        {canEdit && <ChipRow chips={chips} disabled={running || saving || waiting > 0} />}
+        {canEdit && <ChipRow chips={chips} disabled={running || saving || waiting > 0} notice={notice} />}
         <Composer
           {...c.composer}
           // 面板里就是改这一份：不切到别的搭建、不「学一下」

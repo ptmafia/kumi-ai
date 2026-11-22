@@ -236,16 +236,13 @@ export function sinceLine(s: Pick<AnalysisState, "version" | "publishedAt">, now
 }
 
 /** Kumi 表单提交的事件名：档案里同名的转化目标默认用来算转化率（与服务端冻结时的排序同一口径） */
-export const KUMI_FORM_SUBMIT = "kumi_form_submit";
+// 默认目标的算法与服务端（Agent 的区块数据工具）同一份：shared/landing-pages/block-metrics.ts
+import { KUMI_FORM_SUBMIT } from "../../../../shared/landing-pages/block-metrics.ts";
+export { defaultGoal, KUMI_FORM_SUBMIT } from "../../../../shared/landing-pages/block-metrics.ts";
 
 /** 转化目标显示名：Kumi 表单提交的事件名换成人话，其余照 Ptengine 里的名字（没名字写编号） */
 export const goalLabel = (g: { id: string; name: string }) => (g.name === KUMI_FORM_SUBMIT ? t("Kumi 表单提交") : g.name || g.id);
 
-/** 默认用哪个转化目标：上次在这页选过且还在 → 它；否则 Kumi 表单提交；都没有为 null（让人选） */
-export function defaultGoal(goals: { id: string; name: string }[], remembered: string | null): string | null {
-  if (remembered && goals.some((g) => g.id === remembered)) return remembered;
-  return goals.find((g) => g.name === KUMI_FORM_SUBMIT)?.id ?? null;
-}
 
 /** 下一次自动刷新状态的时间（毫秒后）：后台正在写区块配置 → 5 秒；采集中 → 到预计时间；等登记 / 未开通 → 60 秒（人在 Ptengine 那边操作）；其余不刷 */
 export function refreshDelay(s: AnalysisState, now = Date.now()): number | null {

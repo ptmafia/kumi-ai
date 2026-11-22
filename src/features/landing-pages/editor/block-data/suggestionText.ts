@@ -3,7 +3,6 @@
  * 数字照服务端从区块数据里取的写（shared/landing-pages/block-suggestions.ts），格式与数据层同一套（model.ts fmtPct / fmtSec）。
  */
 import type { BlockSuggestionsDetails, SuggestionChange, SuggestionEvidence } from "../../../../../shared/landing-pages/block-suggestions.ts";
-import type { BlockMetricValues } from "../../../../../shared/landing-pages/block-metrics.ts";
 import { t } from "@/lib/i18n";
 import { fmtDay, fmtPct, fmtSec, metricLabel, type MetricKey } from "./model";
 
@@ -42,7 +41,8 @@ export function changeLine(c: SuggestionChange): string {
     case "delete":
       return where ? t("删掉{where}里的一处", { where }) : t("删掉一处");
     case "move":
-      return where ? t("移动{where}", { where }) : t("移动一处");
+      if (c.to === null) return where ? t("把{where}移到最后", { where }) : t("移动一处");
+      return where && c.to ? t("把{where}移到「{to}」前", { where, to: c.to }) : where ? t("移动{where}", { where }) : t("移动一处");
     default:
       return where ? t("重写{where}", { where }) : t("重写一处");
   }
@@ -84,21 +84,7 @@ export function scopeText(device: "pc" | "phone", range: { kind: string; from?: 
 /** 芯片「根据区块数据给建议」发出去的话（带上数据层的设备与范围，模型照着取数） */
 export const suggestAllText = (scope: string): string => t("根据区块数据给建议（{scope}）", { scope });
 
-/** 「让 AI 改这块」发出去的话：块、它的数字与全页平均（模型再用工具取一遍，数字以工具为准） */
-export function fixBlockText(b: { n: number; name: string; metrics: BlockMetricValues | null }, avg: BlockMetricValues | null, scope: string): string {
-  const parts: string[] = [];
-  const m = b.metrics;
-  if (m) {
-    const keys: MetricKey[] = ["impressionRate", "avgStaySec", "exitRate", ...(m.conversionRate !== null ? (["conversionRate"] as MetricKey[]) : [])];
-    for (const k of keys) {
-      const v = m[k];
-      if (v === null || v === undefined) continue;
-      const a = avg?.[k];
-      const val = k === "avgStaySec" ? fmtSec(v) : fmtPct(v);
-      parts.push(a === null || a === undefined ? t("{metric} {value}", { metric: metricLabel(k), value: val }) : t("{metric} {value}（全页平均 {avg}）", { metric: metricLabel(k), value: val, avg: k === "avgStaySec" ? fmtSec(a) : fmtPct(a) }));
-    }
-  }
-  return parts.length
-    ? t("根据区块数据给第 {n} 块「{name}」出改进建议：{data}（{scope}）", { n: b.n, name: b.name, data: parts.join(t("，")), scope })
-    : t("根据区块数据给第 {n} 块「{name}」出改进建议（{scope}）", { n: b.n, name: b.name, scope });
+/** 「AI 改进建议」发出去的话：只指明哪一块与数据层的设备、范围；数字由 AI 用工具取（与卡片同一份），不写进话里 */
+export function fixBlockText(b: { n: number; name: string }, scope: string): string {
+  return t("根据区块数据给第 {n} 块「{name}」出改进建议（{scope}）", { n: b.n, name: b.name, scope });
 }

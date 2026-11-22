@@ -329,3 +329,24 @@ export async function durableUsage(workspaceId: string, sessionId: string): Prom
   });
   return sum;
 }
+
+/**
+ * 主分支上某次调用的工具结果消息（从最新往前扫、找到就停；建议卡的动作按调用号取那一条，不读整段会话）。存储不存在或没有时 undefined
+ */
+export async function findToolResult(address: DurableStoreAddress, toolCallId: string): Promise<any | undefined> {
+  return withDurableReader(address, async (s) => {
+    if (!s) return undefined;
+    const conversationId = await mainConversationId(s);
+    if (!(await s.conversation(conversationId, cc))) return undefined;
+    let cursor: Cursor | undefined;
+    do {
+      const page = await s.scanEntries({ conversationId, order: "descending" }, 100, cursor, cc);
+      for (const e of page.items) {
+        const m = entryMessage(e);
+        if (m?.role === "toolResult" && m.toolCallId === toolCallId) return m;
+      }
+      cursor = page.next;
+    } while (cursor);
+    return undefined;
+  });
+}

@@ -36,6 +36,12 @@ export type FakeCf = {
   /** KV 原文；没有返回 undefined */
   kvGet(key: string, ns?: string): string | undefined;
   kvKeys(ns?: string): string[];
+  /** 键的 metadata：没有这个键 undefined，写时没带 null */
+  kvMeta(key: string, ns?: string): any;
+  /** 每次 KV 写入先等这么久（毫秒，0 = 不等），让并发写的时间窗口重叠 */
+  slowKvWrites(ms: number): void;
+  /** 改分发 Worker 的 bindings（null = 脚本不存在，设置接口回 404） */
+  setDispatchBindings(bindings: any[] | null): void;
   scripts: Map<string, FakeCfScript>;
   fetchApp(script: string, path: string): { status: number; body: string } | undefined;
   close(): Promise<void>;
@@ -52,4 +58,7 @@ export function startFakeCloudflare(o: {
   stateDir?: string;
   hostnameMode?: FakeCfHostnameMode;
   activateAfterMs?: number;
+  /** 分发 Worker 的脚本名（缺省 kumi-dispatch）与 bindings（缺省 DOMAINS → kvNamespace；null = 脚本不存在） */
+  dispatchWorker?: string;
+  dispatchBindings?: any[] | null;
 }): Promise<FakeCf>;

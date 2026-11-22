@@ -36,7 +36,6 @@ const dict: Record<string, string> = {
   "域名 {name} 被停用了，页面打不开：请联系 Kumi 支持": "The domain {name} was disabled and its pages can't be opened. Contact Kumi support",
   "域名 {name} 的 CNAME 不再指向 Kumi，页面打不开了：打开域名按提示修改 DNS": "The CNAME for {name} no longer points to Kumi, so its pages can't be opened. Open the domain and update DNS as shown",
   "域名 {name} 7 天内没有完成验证，已过期：打开域名点「重新开始」": "The domain {name} wasn't verified within 7 days and has expired. Open the domain and click \"Start over\"",
-  "自定义域名对账发现 {count} 个没有对应域名的主机名（{name}），没有自动删除：请查看服务端日志核对后手动处理": "Custom domain reconciliation found {count} hostnames with no matching domain ({name}). They weren't deleted automatically. Check the server logs and clean them up manually",
   "先按接入指引修改 DNS：CNAME 指向 Kumi 之后会自动恢复，不需要重新签发": "Update DNS as shown in the setup guide first. Once the CNAME points to Kumi it recovers automatically, so there's no need to reissue",
   "域名 {name} 7 天内没有重新完成所有权验证：打开域名，按接入指引检查 TXT 记录": "The domain {name} wasn't re-verified within 7 days. Open the domain and check the TXT record as shown in the setup guide",
   "域名 {name} 已被另一个 Kumi 工作空间接入：确认这个域名归谁使用后再处理": "The domain {name} is connected by another Kumi workspace. Confirm who should use it before taking action",
@@ -58,5 +57,6 @@ const dict: Record<string, string> = {
   "刚登记过，{n} 秒后可以再试": "Just registered. Try again in {n} seconds",
   "只有 Kumi 登记进档案、并且工作空间里没有同一主域下别的域名时，才能同时从档案移除": "You can only remove it from the profile too when Kumi registered it and no other domain in this workspace uses the same root domain",
   "Ptengine 档案「{name}」的连接已失效：请档案的管理者先在档案详情里点「重新连接」，再登记": "The connection to the Ptengine profile \"{name}\" has expired. Ask the profile's manager to click \"Reconnect\" in the profile details first, then register",
+  "平台没有配置客户自定义域名": "Custom domains aren't configured on this platform",
 };
 export default dict;

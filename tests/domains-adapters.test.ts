@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startFakeCloudflare } from "./helpers/fake-cloudflare.ts";
 import { CfDomainError, deleteHostname, ensureHostname, isTransient, readHostname, reissue, type DomainsCf } from "../server/domains/cloudflare.ts";
-import { deleteRoutes, putRoutes, readRoutes } from "../server/domains/kv.ts";
+import { deleteRoutes, listKeys, putRoutes, readRoutes } from "../server/domains/kv.ts";
 import { dnsResolver, fileResolver, lookup, publicResolver } from "../server/domains/dns.ts";
 
 const CF = { token: "dom-token", accountId: "acc-dom", namespace: "ns-dom", zoneId: "zone-dom", kvNamespace: "kv-dom" };
@@ -19,7 +19,7 @@ const tmp = mkdtempSync(join(tmpdir(), "kumi-domains-adapters-"));
 const fake = await startFakeCloudflare({ ...CF, activateAfterMs: ACTIVATE_MS, hostnameMode: "auto" });
 const savedBase = process.env.CF_API_BASE;
 process.env.CF_API_BASE = fake.base;
-const cfg: DomainsCf = { zoneId: CF.zoneId, kvNamespaceId: CF.kvNamespace, publish: { accountId: CF.accountId, apiToken: CF.token } };
+const cfg: DomainsCf = { zoneId: CF.zoneId, kvNamespaceId: CF.kvNamespace, dispatchWorker: "kumi-dispatch", publish: { accountId: CF.accountId, apiToken: CF.token } };
 after(async () => {
   await fake.close();
   if (savedBase === undefined) delete process.env.CF_API_BASE;
@@ -190,22 +190,34 @@ test("hostname phases cover moved expired caa and failed", async () => {
   assert.equal((await readHostname(moved.hostname.id, cfg))?.phase, "issuing");
 });
 
-test("kv roundtrip via fake", async () => {
-  const value = { v: 3, ws: "abcd1234", routes: { "/": "lp-home", "/spring": "lp-spring" }, notFound: null };
+test("kv roundtrip via fake：值 + metadata（multipart）、按前缀枚举带 metadata 并翻页", async () => {
+  const value = { routes: { "/": { script: "lp-home" }, "/spring": { script: "lp-spring", noindex: true } } };
+  const m = { v: 3, h: "abcd" };
   assert.equal(await readRoutes("lp.kv.com", cfg), null);
-  await putRoutes("lp.kv.com", value, cfg);
+  await putRoutes("lp.kv.com", value, m, cfg);
   assert.deepEqual(await readRoutes("lp.kv.com", cfg), value);
-  // 一个主机一个键 host:<host>，键名 URL 编码
+  // 一个主机一个键 host:<host>，键名 URL 编码；metadata 随键存
   assert.deepEqual(JSON.parse(fake.kvGet("host:lp.kv.com")!), value);
+  assert.deepEqual(fake.kvMeta("host:lp.kv.com"), m);
   assert.ok(fake.calls.some((c) => c.method === "PUT" && c.path.endsWith("/storage/kv/namespaces/kv-dom/values/host%3Alp.kv.com")));
+  assert.deepEqual(await listKeys("host:", cfg), [{ name: "host:lp.kv.com", metadata: m }]);
+  // 翻页：1000 一页，按 cursor 取完；只列给定前缀
+  for (let i = 0; i < 1005; i++) await fetch(`${fake.base}/accounts/${CF.accountId}/storage/kv/namespaces/${CF.kvNamespace}/values/${encodeURIComponent(`script:lp-${String(i).padStart(4, "0")}`)}`, { method: "PUT", body: "{}", headers: { authorization: `Bearer ${CF.token}` } });
+  const before = fake.calls.filter((c) => c.path.endsWith("/keys")).length;
+  const scripts = await listKeys("script:", cfg);
+  assert.equal(scripts.length, 1005);
+  assert.equal(scripts[0]!.metadata, null, "写时没带 metadata");
+  assert.equal(fake.calls.filter((c) => c.path.endsWith("/keys")).length - before, 2, "两页");
+  assert.equal((await listKeys("host:", cfg)).length, 1);
   await deleteRoutes("lp.kv.com", cfg);
   assert.equal(await readRoutes("lp.kv.com", cfg), null);
   await deleteRoutes("lp.kv.com", cfg);
   // 命名空间配错是配置问题，不当成「没有」
-  await rejectsWith(putRoutes("lp.kv.com", value, { ...cfg, kvNamespaceId: "nope" }), "CF_ERROR");
+  await rejectsWith(putRoutes("lp.kv.com", value, m, { ...cfg, kvNamespaceId: "nope" }), "CF_ERROR");
+  await rejectsWith(listKeys("host:", { ...cfg, kvNamespaceId: "nope" }), "CF_ERROR");
   // 5xx 照样归为暂时不通
   fake.failNext(2, 500);
-  await rejectsWith(putRoutes("lp.kv.com", value, cfg), "CF_UNAVAILABLE");
+  await rejectsWith(putRoutes("lp.kv.com", value, m, cfg), "CF_UNAVAILABLE");
 
   // 落盘：本地云重启后主机名与 KV 还在
   const stateDir = join(tmp, "state");
@@ -213,13 +225,14 @@ test("kv roundtrip via fake", async () => {
   process.env.CF_API_BASE = a.base;
   try {
     const { hostname } = await ensureHostname("lp.persist.com", cfg);
-    await putRoutes("lp.persist.com", value, cfg);
+    await putRoutes("lp.persist.com", value, m, cfg);
     await a.close();
     const b = await startFakeCloudflare({ ...CF, stateDir, activateAfterMs: 0 });
     process.env.CF_API_BASE = b.base;
     try {
       assert.equal((await readHostname(hostname.id, cfg))?.phase, "active");
       assert.deepEqual(await readRoutes("lp.persist.com", cfg), value);
+      assert.deepEqual(await listKeys("host:lp.persist", cfg), [{ name: "host:lp.persist.com", metadata: m }], "metadata 也落盘");
     } finally {
       await b.close();
     }

@@ -201,7 +201,7 @@ function domainsEnv(tables: Record<string, unknown>, extra: Record<string, strin
     },
   };
 }
-const TABLE = { v: 3, ws: "abc", routes: { "/": ROOT, "/spring": SPRING, "/spring-sale": SALE }, notFound: null };
+const TABLE = { routes: { "/": { script: ROOT, lastmod: "2026-11-20T08:00:00Z" }, "/spring": { script: SPRING, lastmod: "2026-11-21T09:30:00Z" }, "/spring-sale": { script: SALE, noindex: true } } };
 
 test("longest prefix with subresources：根 + /spring + /spring-sale 各自分发，img/、fonts/ 子资源去掉前缀后转给对应脚本（内部主机名按脚本隔离）", async () => {
   const { env, seen, reads } = domainsEnv({ "host:lp.brand.com": TABLE });
@@ -221,9 +221,10 @@ test("longest prefix with subresources：根 + /spring + /spring-sale 各自分�
   assert.equal(reads.length, 8);
   assert.deepEqual(reads[0], { key: "host:lp.brand.com", opts: { type: "json", cacheTtl: 60 } });
   // 没有根路由时，不在任何前缀下的路径 404；路由值不是 lp-* 脚本名的忽略
-  const noRoot = domainsEnv({ "host:lp.brand.com": { ...TABLE, routes: { "/spring": SPRING, "/evil": "a-49df791a-shop" } } });
+  const noRoot = domainsEnv({ "host:lp.brand.com": { routes: { "/spring": { script: SPRING }, "/evil": { script: "a-49df791a-shop" }, "/old": "lp-oldformat01" } } });
   assert.equal((await worker.fetch(new Request("https://lp.brand.com/other/"), noRoot.env)).status, 404);
   assert.equal((await worker.fetch(new Request("https://lp.brand.com/evil/"), noRoot.env)).status, 404);
+  assert.equal((await worker.fetch(new Request("https://lp.brand.com/old/"), noRoot.env)).status, 404, "路由值不是 { script } 的忽略");
   assert.deepEqual(noRoot.seen, []);
 });
 
@@ -255,9 +256,9 @@ test("__kumi blocked on custom hosts：/__kumi/…（含编码、大小写、路
   assert.deepEqual(got, { allow: "[]", verified: null });
 });
 
-test("unknown host neutral 404 noindex：没有路径表、robots.txt / sitemap.xml、路由指向的脚本不在都是不带品牌的 404；读 KV 出错 503", async () => {
-  const { env } = domainsEnv({ "host:lp.brand.com": { ...TABLE, routes: { "/": "lp-gonegone01" } }, "host:broken.brand.com": new Error("boom") });
-  for (const url of ["https://unknown.example.org/", "https://lp.brand.com/robots.txt", "https://lp.brand.com/sitemap.xml", "https://lp.brand.com/"]) {
+test("unknown host neutral 404 noindex：没有路径表、路由指向的脚本不在都是不带品牌的 404；读 KV 出错 503", async () => {
+  const { env } = domainsEnv({ "host:lp.brand.com": { routes: { "/": { script: "lp-gonegone01" } } }, "host:broken.brand.com": new Error("boom") });
+  for (const url of ["https://unknown.example.org/", "https://unknown.example.org/robots.txt", "https://lp.brand.com/"]) {
     const r = await worker.fetch(new Request(url), env);
     assert.equal(r.status, 404, url);
     assert.equal(r.headers.get("x-robots-tag"), "noindex");
@@ -312,4 +313,86 @@ test("带前缀路由下脚本回的跳转补回前缀：/ 开头的相对地址
   assert.equal(await loc("https://lp.brand.com/spring/a", "//cdn.example.com/x"), "//cdn.example.com/x");
   assert.equal(await loc("https://lp.brand.com/spring/a", "https://shop.example.com/"), "https://shop.example.com/");
   assert.equal(await loc("https://lp.brand.com/a", "/about/"), "/about/");
+});
+
+test("robots.txt / sitemap.xml：根路由的页面没有自带时按路径表生成；sitemap 跳过 noindex 与用作 404 的页面，带 lastmod；页面自带的 robots.txt（200）照用", async () => {
+  const { env, seen } = domainsEnv({ "host:lp.brand.com": TABLE });
+  const robots = await worker.fetch(new Request("https://lp.brand.com/robots.txt"), { ...env, DISPATCHER: envWith({}).env.DISPATCHER });
+  assert.equal(robots.status, 200);
+  assert.match(robots.headers.get("content-type")!, /^text\/plain/);
+  assert.equal(await robots.text(), "User-agent: *\nAllow: /\n\nSitemap: https://lp.brand.com/sitemap.xml\n");
+  const map = await worker.fetch(new Request("https://lp.brand.com/sitemap.xml"), { ...env, DISPATCHER: envWith({}).env.DISPATCHER });
+  assert.equal(map.status, 200);
+  assert.match(map.headers.get("content-type")!, /^application\/xml/);
+  const xml = await map.text();
+  assert.match(xml, /^<\?xml version="1.0" encoding="UTF-8"\?>\n<urlset xmlns="http:\/\/www.sitemaps.org\/schemas\/sitemap\/0.9">/);
+  assert.deepEqual([...xml.matchAll(/<url><loc>([^<]+)<\/loc>(?:<lastmod>([^<]+)<\/lastmod>)?<\/url>/g)].map((m) => [m[1], m[2]]), [
+    ["https://lp.brand.com/", "2026-11-20T08:00:00Z"],
+    ["https://lp.brand.com/spring/", "2026-11-21T09:30:00Z"],
+  ]);
+  // 用作 404 的页面也不进 sitemap；没有页面时是空的 urlset
+  const nf = domainsEnv({ "host:lp.brand.com": { ...TABLE, notFound: SPRING }, "host:empty.brand.com": { routes: {} } });
+  const xml2 = await (await worker.fetch(new Request("https://lp.brand.com/sitemap.xml"), { ...nf.env, DISPATCHER: envWith({}).env.DISPATCHER })).text();
+  assert.doesNotMatch(xml2, /spring/);
+  assert.match(await (await worker.fetch(new Request("https://empty.brand.com/sitemap.xml"), nf.env)).text(), /<urlset [^>]+>\n<\/urlset>/);
+  // 根路由的页面自带 robots.txt：用它的
+  const own = domainsEnv({ "host:lp.brand.com": TABLE });
+  const ownEnv = { ...own.env, DISPATCHER: envWith({ [ROOT]: (req) => (new URL(req.url).pathname === "/robots.txt" ? new Response("User-agent: *\nDisallow: /private\n") : new Response("", { status: 404 })) }).env.DISPATCHER };
+  assert.equal(await (await worker.fetch(new Request("https://lp.brand.com/robots.txt"), ownEnv)).text(), "User-agent: *\nDisallow: /private\n");
+  assert.match(await (await worker.fetch(new Request("https://lp.brand.com/sitemap.xml"), ownEnv)).text(), /<urlset/);
+  assert.deepEqual(seen, []);
+});
+
+test("redirect：整个域名 301 到另一个主机，保留路径与查询串（含 robots.txt、__kumi 以外的一切）；跳转目标不合法或指向自己时不跳", async () => {
+  const { env, seen } = domainsEnv({ "host:brand.com": { routes: {}, redirect: "www.brand.com" }, "host:bad.brand.com": { ...TABLE, redirect: "http://evil.com/x" }, "host:self.brand.com": { ...TABLE, redirect: "self.brand.com" } });
+  for (const [from, to] of [
+    ["https://brand.com/", "https://www.brand.com/"],
+    ["https://brand.com/spring/a.png?x=1&y=2", "https://www.brand.com/spring/a.png?x=1&y=2"],
+    ["https://brand.com/robots.txt", "https://www.brand.com/robots.txt"],
+    ["http://brand.com:8788/p?q", "http://www.brand.com:8788/p?q"],
+  ]) {
+    const r = await worker.fetch(new Request(from), env);
+    assert.equal(r.status, 301, from);
+    assert.equal(r.headers.get("location"), to);
+  }
+  assert.equal((await worker.fetch(new Request("https://brand.com/__kumi/tools/x"), env)).status, 404, "签名通道不跳");
+  assert.equal((await worker.fetch(new Request("https://bad.brand.com/"), env)).status, 200, "不合法的跳转目标忽略，按路由分发");
+  assert.equal((await worker.fetch(new Request("https://self.brand.com/"), env)).status, 200, "指向自己不跳");
+  assert.deepEqual(seen, [`${ROOT} ${ROOT}.apps.internal/`, `${ROOT} ${ROOT}.apps.internal/`]);
+});
+
+test("notFound：没有匹配的路由、或页面里没有这个文件时，以 404 状态码返回这个域名自己的 404 页；插 <base> 让它的相对资源按它的路由加载；取不到退回中性 404", async () => {
+  const page404 = "lp-notfound01";
+  const html = '<!doctype html><html><head><meta charset="utf-8"><title>Lost</title></head><body><img src="img/x.png"></body></html>';
+  const apps = {
+    [SPRING]: (req: Request) => (new URL(req.url).pathname === "/" ? new Response("spring") : new Response("", { status: 404 })),
+    [page404]: (req: Request) => (new URL(req.url).pathname === "/" ? new Response(html, { headers: { "content-type": "text/html; charset=utf-8", etag: '"abc"' } }) : new Response("", { status: 404 })),
+  };
+  const table = { routes: { "/spring": { script: SPRING }, "/lost": { script: page404 } }, notFound: page404 };
+  const make = (t: unknown) => ({ ...envWith(apps).env, DOMAINS: { get: async () => t } });
+  for (const p of ["/nothing/here", "/spring/missing.png", "/"]) {
+    const r = await worker.fetch(new Request(`https://lp.brand.com${p}`), make(table));
+    assert.equal(r.status, 404, p);
+    assert.equal(r.headers.get("cache-control"), "no-store");
+    assert.equal(r.headers.get("x-robots-tag"), "noindex");
+    assert.equal(r.headers.get("etag"), null);
+    assert.equal(await r.text(), html.replace("<head>", '<head><base href="/lost/">'), p);
+  }
+  // 404 页自己的资源：/lost/img/x.png 走它自己的路由（这里脚本里没有 → 仍是 404 页）
+  assert.equal((await worker.fetch(new Request("https://lp.brand.com/spring/"), make(table))).status, 200);
+  // HEAD 只回状态与头；POST 不给 404 页
+  const head = await worker.fetch(new Request("https://lp.brand.com/nothing", { method: "HEAD" }), make(table));
+  assert.equal(head.status, 404);
+  assert.equal(await head.text(), "");
+  const post = await worker.fetch(new Request("https://lp.brand.com/nothing", { method: "POST", body: "x" }), make(table));
+  assert.equal(post.status, 404);
+  assert.doesNotMatch(await post.text(), /Lost/);
+  // 404 页的脚本不在 / notFound 不是 lp-* / 404 页没发布在本域名上（没有路由，就不插 <base>）
+  const gone = await worker.fetch(new Request("https://lp.brand.com/x"), make({ ...table, notFound: "lp-gonegone01" }));
+  assert.equal(gone.status, 404);
+  assert.match(await gone.text(), /404 Not Found/);
+  assert.match(await (await worker.fetch(new Request("https://lp.brand.com/x"), make({ ...table, notFound: "a-49df791a-shop" }))).text(), /404 Not Found/);
+  const elsewhere = await worker.fetch(new Request("https://lp.brand.com/x"), make({ routes: { "/spring": { script: SPRING } }, notFound: page404 }));
+  assert.equal(elsewhere.status, 404);
+  assert.equal(await elsewhere.text(), html);
 });

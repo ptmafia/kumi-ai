@@ -15,7 +15,7 @@
 //   - Cloudflare 调用幂等（先查后建、按 id 删、404 当成功）；暂时不通（isTransient）只推迟，不改状态。
 // 「已在别的平台使用」：Cloudflare 允许多家同时持有同名主机名，所以表现为主机名一直 pending 且 DNS 的 CNAME 指向别处——
 //   检测结果记 CNAME_WRONG_TARGET 并带实际值，由界面解释（Task 7）。
-import { randomUUID, createHash } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { In, IsNull, Not } from "typeorm";
 import { getDataSource, repo } from "../db/data-source.ts";
 import type { PathError } from "../../shared/domains/path.ts";
@@ -167,9 +167,6 @@ export function diagnose(workspaceId: string, host: string, cnameTarget: string,
 }
 
 const cnameCode = (d: DomainCheckDetail): DomainCheckCode | null => (d.cname === "ok" ? null : d.cname === "wrong_target" ? "CNAME_WRONG_TARGET" : "CNAME_NOT_FOUND");
-
-/** 工作空间短哈希（KV 值里的 ws：分发 Worker 只用来做缓存隔离与排查，不暴露工作空间 id） */
-export const wsHash = (workspaceId: string) => createHash("sha256").update(`kumi-ws:${workspaceId}`).digest("hex").slice(0, 12);
 
 // ---------------------------------------------------------------- 通知
 

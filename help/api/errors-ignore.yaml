@@ -325,3 +325,5 @@
   why: 企划草稿超过大小上限
 - code: revision_missing
   why: 「回到这一笔之前」的那笔修订已经不在了（只留最近 50 笔）
+- code: domains_unconfigured
+  why: 平台管理「域名健康」的「立即对账」在平台没配客户自定义域名时拒绝（/api/admin/domains/reconcile，只给平台管理员，API Key 一律 403）；界面上没配时不显示这个按钮

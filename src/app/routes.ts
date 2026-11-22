@@ -85,6 +85,8 @@ export type Route =
   | { name: "quality" }
   /** 平台管理 · 试点（每个工作空间的三个成功指标、卡点与试点用户的反馈，只读） */
   | { name: "pilot" }
+  /** 平台管理 · 域名健康（客户自定义域名每天对账的报告：分发 Worker 绑定、孤儿主机名、修过的路径表；可以立即对账） */
+  | { name: "domainHealth" }
   /** 平台管理 · 订阅（计费 B9，只有平台管理员能进；页面带着设置的左侧导航） */
   | { name: "subscriptions"; /** 打开这个工作空间的抽屉（平台管理员收到的计费通知点开） */ ws?: string }
   /** 评估任务、评估集的详情页（列表在「Kumi 助手 → 质量」；旧地址 #/evals… 解析成那里） */
@@ -215,6 +217,8 @@ export function toHash(r: Route): string {
       return "#/quality";
     case "pilot":
       return "#/pilot";
+    case "domainHealth":
+      return "#/domain-health";
     case "subscriptions":
       return r.ws ? `#/subscriptions?ws=${e(r.ws)}` : "#/subscriptions";
     case "evalRun":
@@ -402,6 +406,8 @@ function parse(raw: string): Route {
       return { name: "quality" };
     case "pilot":
       return { name: "pilot" };
+    case "domain-health":
+      return { name: "domainHealth" };
     case "subscriptions": {
       const ws = new URLSearchParams(query).get("ws");
       return ws ? { name: "subscriptions", ws } : { name: "subscriptions" };

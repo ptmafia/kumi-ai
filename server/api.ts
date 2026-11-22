@@ -925,6 +925,17 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       const { qualityDaily } = await import("./engine/quality/telemetry.ts");
       return send(res, await qualityDaily(Number(url.searchParams.get("days")) || 14));
     }
+    // 平台管理 · 域名健康：最近一次客户域名对账报告（孤儿主机名、分发 Worker 绑定、修过的路径表）与「立即对账」（server/domains/routes.ts）
+    if (parts[0] === "admin" && parts[1] === "domains" && ((parts.length === 2 && method === "GET") || (parts.length === 3 && parts[2] === "reconcile" && method === "POST"))) {
+      const { requirePlatformAdminFor } = await import("./platform-admin.ts");
+      await requirePlatformAdminFor(ctx);
+      const D = await import("./domains/routes.ts");
+      if (method === "POST") {
+        if (!(await D.domainHealth()).configured) fail(409, "平台没有配置客户自定义域名", undefined, { code: "domains_unconfigured" });
+        await D.reconcileNow();
+      }
+      return send(res, await D.domainHealth());
+    }
     // 计费：套餐与账单、用量、平台管理「订阅」（server/billing/routes.ts，计费计划 §A.8）
     if (isBillingPath(parts) && (await handleBillingApi(req, res, ctx, parts, method!, url, { send, json }))) return;
     // 首页「试试」与输入框下的一行（单一主助手设计 §4.1）：按已有本体、最近的会话、自建的自动规则就地拼，不调模型

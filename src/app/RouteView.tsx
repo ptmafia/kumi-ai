@@ -128,6 +128,8 @@ function RouteSwitch({
       return <SettingsPage key={ws} tab="quality" data={data} refresh={refresh} />;
     case "pilot":
       return <SettingsPage key={ws} tab="pilot" data={data} refresh={refresh} />;
+    case "domainHealth":
+      return <SettingsPage key={ws} tab="domain-health" data={data} refresh={refresh} />;
     case "evalRun":
       return <EvalRunPage key={route.runId} runId={route.runId} canEdit={canEdit(data.workspace.role)} me={{ userId: data.user.id, isOwner: data.workspace.role === "owner" }} />;
     case "evalSet":

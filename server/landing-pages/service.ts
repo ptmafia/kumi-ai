@@ -402,6 +402,7 @@ export async function createVersion(ctx: Context, row: Pick<LandingPageRow, "id"
       settingsSize: snapRef.size,
       icon32Sha: icons?.s32 ?? null,
       icon180Sha: icons?.s180 ?? null,
+      noIndex: snap.seo.noIndex ? 1 : 0,
       note: note?.trim().slice(0, 500) || null,
       createdBy: ctx.userId,
       createdAt: now(),

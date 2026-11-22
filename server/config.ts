@@ -71,6 +71,25 @@ function localCloudErrors(env: Env): string[] {
   return errors;
 }
 
+/**
+ * 客户自定义域名（server/engine/cloudflare-platform.ts platformDomainsConfig）：三项全配才开，缺一项域名功能整体不显示。
+ * 生产环境只配了一部分（或配齐了但 CNAME 目标不是主机名、应用发布没配齐）多半是漏写，悄悄关掉域名功能会让已接入的客户域名全部失联，拒绝启动。
+ */
+export function domainsConfigErrors(env: Env): string[] {
+  const keys = ["CF_SAAS_ZONE_ID", "CF_SAAS_CNAME_TARGET", "CF_DOMAINS_KV_NAMESPACE_ID"] as const;
+  const set = keys.filter((k) => String(env[k] ?? "").trim() !== "");
+  if (!set.length) return [];
+  if (set.length < keys.length)
+    return [`客户自定义域名的三项配置要么全配、要么全不配：现在配了 ${set.join("、")}，缺 ${keys.filter((k) => !set.includes(k)).join("、")}（scripts/cloudflare-publish-setup.mjs --saas-zone 会打印这三行）`];
+  const errors: string[] = [];
+  const cname = String(env.CF_SAAS_CNAME_TARGET).trim().toLowerCase().replace(/\.+$/, "");
+  // i18n-ignore：结构 · 同 platformDomainsConfig 的 CNAME 目标校验
+  if (!/^(?!-)[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(cname)) errors.push(`CF_SAAS_CNAME_TARGET 要是主机名（不带协议、端口、路径），现在是 "${env.CF_SAAS_CNAME_TARGET}"`);
+  const pub = ["CF_ACCOUNT_ID", "CF_API_TOKEN", "CF_PUBLISH_NAMESPACE", "CF_PUBLISH_URL_TEMPLATE"].filter((k) => String(env[k] ?? "").trim() === "");
+  if (pub.length) errors.push(`开了客户自定义域名（CF_SAAS_*）但应用发布没配齐：缺 ${pub.join("、")}（客户域名上的页面就是应用发布的脚本）`);
+  return errors;
+}
+
 export function validateConfig(env: Env = process.env): ConfigReport {
   const errors: string[] = [];
   const warnings: string[] = [];
@@ -96,6 +115,7 @@ export function validateConfig(env: Env = process.env): ConfigReport {
     if (has("APP_TOOL_URL_TEMPLATE"))
       errors.push("APP_TOOL_URL_TEMPLATE 只给本地开发 / 走查用（把应用工具调用改发到本机地址），生产环境不能设置：应用工具调用必须发往应用的发布地址");
     errors.push(...localCloudErrors(env));
+    errors.push(...domainsConfigErrors(env));
     if (!multiInstance)
       warnings.push("当前不是多实例形态（需要 DATABASE_URL 指向 PostgreSQL + 每个实例设 INSTANCE_ID）：只能单实例运行，发布时在途运行挂起、新进程起来后接着跑，但新进程起来之前服务不可用，无法零停机");
   }

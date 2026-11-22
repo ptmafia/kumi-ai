@@ -11,15 +11,19 @@
  *     https://<本 Worker>.<子域>.workers.dev/{name}/
  *
  * 绑定：DISPATCHER（dispatch_namespaces，outbound → kumi-dispatch-outbound，参数 allow）；KUMI_DISPATCH_SECRET（secret，应用工具调用验签）；
- * 可选变量 APPS_DOMAIN；可选 KV 绑定 DOMAINS（客户自定义域名的路径表）。普通访问的出网白名单为空，工具调用的白名单来自 Kumi 签名的 x-kumi-allow。
+ * 可选变量 APPS_DOMAIN；KV 绑定 DOMAINS（客户自定义域名的路径表，scripts/cloudflare-publish-setup.mjs 总会绑上；没绑时任何主机都按应用分发）。
+ * 普通访问的出网白名单为空，工具调用的白名单来自 Kumi 签名的 x-kumi-allow。
  *
  * 客户自定义域名（设计 docs/superpowers/specs/2026-11-22-domains.md §3.6）：客户把 lp.brand.com CNAME 到 Kumi 的 SaaS 区，区上的全路径路由（通配主机 + 通配路径）指向本 Worker。
  * 主机名不属于 APPS_DOMAIN、不是 workers.dev、也不是 IP / localhost 本身，并且绑了 DOMAINS 时，按 KV 键 host:<主机> 读路径表
- * { v, ws, routes: { "/": "lp-…", "/spring": "lp-…" }, notFound }（Kumi 按库推导整份写入，server/domains/routes.ts），按路径最长前缀分给落地页脚本：
- *   - 没有这个键 / 没有匹配的路由 → 中性 404（不带 Kumi 品牌，noindex）；
- *   - 路径恰好等于某条路由、没有尾斜杠 → 301 补斜杠（页面里相对路径的图片、字体靠它，同 /s/:slug）；
+ * （Kumi 按库推导整份写入，server/domains/routes.ts）：
+ *   { routes: { "/": { script: "lp-…", noindex?: true, lastmod?: "<ISO 时间>" }, "/spring": {…} }, notFound?: "lp-…", redirect?: "<主机>" }
+ *   - redirect：整个域名 301 到那个主机（www ↔ 根域），保留路径与查询串，其余字段不看；
+ *   - 按路径最长前缀分给落地页脚本；路径恰好等于某条路由、没有尾斜杠 → 301 补斜杠（页面里相对路径的图片、字体靠它，同 /s/:slug）；
  *   - 去掉前缀后转给脚本，内部主机名同应用（<脚本>.apps.internal，边缘缓存按脚本隔离）；
- *   - /__kumi/（签名通道）一律 404，出网白名单恒为空；/robots.txt 与 /sitemap.xml 本期出 404（上线清单里记着）。
+ *   - 没有匹配的路由、或页面里没有这个文件（脚本回 404）：有 notFound 就以 404 状态码返回那一页（它也要发布在本域名上），否则中性 404（不带 Kumi 品牌，noindex）；
+ *   - /robots.txt 与 /sitemap.xml：根路由的页面自带（200）就用它的，否则按路径表生成（sitemap 跳过 noindex 与用作 404 的页面，lastmod 是发布时间）；
+ *   - 没有这个键 → 中性 404；读 KV 出错 → 503；/__kumi/（签名通道）一律 404，出网白名单恒为空。
  */
 /**
  * Kumi 发布的脚本名：a-<工作空间短哈希>-<应用名>（publishScriptName）、应用商店快照 s-<12 位 hex>（server/engine/apps/store.ts）、
@@ -76,6 +80,8 @@ async function verifyToolCall(request, env, name, path, body) {
 
 /** 落地页脚本名（路径表里只认它，同 APP_NAME 的 lp- 部分） */
 const LP_NAME = /^lp-[a-z0-9](?:[a-z0-9-]{1,48}[a-z0-9])$/;
+/** 跳转目标主机（redirect）：小写主机名，至少两段 */
+const HOST_NAME = /^(?=.{1,253}$)(?!-)[a-z0-9-]{1,63}(?:\.(?!-)[a-z0-9-]{1,63})+$/;
 
 /** 客户自定义域名：绑了 DOMAINS，且主机名不属于 APPS_DOMAIN、不是 workers.dev、不是 IP / localhost 本身（这些走原来的应用分发） */
 export function isCustomHost(host, appsDomain, hasDomains) {
@@ -87,16 +93,23 @@ export function isCustomHost(host, appsDomain, hasDomains) {
   return true;
 }
 
+/** 路径表里的一条路由 { script, noindex?, lastmod? }；不合格式的（脚本名不是 lp-*、前缀不以 / 开头）忽略 */
+function routeEntries(routes) {
+  const out = [];
+  for (const [prefix, r] of Object.entries(routes && typeof routes === "object" ? routes : {}))
+    if (prefix.startsWith("/") && r && typeof r === "object" && typeof r.script === "string" && LP_NAME.test(r.script)) out.push([prefix, r]);
+  return out;
+}
+
 /**
  * 路径表最长前缀匹配：根 / 匹配一切；/spring 匹配 /spring 与 /spring/…，不匹配 /spring-sale。
  * 返回 { prefix, script, path }：path 是去掉前缀后转给脚本的路径；恰好等于非根路由（没有尾斜杠）时 path 为 null（要 301 补斜杠）。
  */
 export function matchRoute(routes, pathname) {
   let best;
-  for (const [prefix, script] of Object.entries(routes && typeof routes === "object" ? routes : {})) {
-    if (typeof script !== "string" || !LP_NAME.test(script) || !prefix.startsWith("/")) continue;
+  for (const [prefix, r] of routeEntries(routes)) {
     const hit = prefix === "/" || pathname === prefix || pathname.startsWith(prefix + "/");
-    if (hit && (!best || prefix.length > best.prefix.length)) best = { prefix, script };
+    if (hit && (!best || prefix.length > best.prefix.length)) best = { prefix, script: r.script };
   }
   if (!best) return undefined;
   if (best.prefix === "/") return { ...best, path: pathname };
@@ -122,9 +135,58 @@ function neutral(status) {
   });
 }
 
+const xmlEscape = (s) => s.replace(/[<>&'"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", "'": "&apos;", '"': "&quot;" })[c]);
+/** 页面的规范地址：根是 <origin>/，其余 <origin><前缀>/（同 shared/domains/path.ts fullUrl，结尾斜杠让相对路径的资源能加载） */
+const pageUrl = (origin, prefix) => `${origin}${prefix === "/" ? "/" : `${prefix}/`}`;
+
+/** robots.txt：全部允许（noindex 的页面靠页面自己的 noindex 声明，不能 Disallow，否则搜索引擎看不到那个声明），指向 sitemap */
+function robotsTxt(origin) {
+  return new Response(`User-agent: *\nAllow: /\n\nSitemap: ${origin}/sitemap.xml\n`, {
+    headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=300" },
+  });
+}
+
+/** sitemap.xml：按路径表列出可收录的页面（跳过 noindex 与用作 404 的页面），lastmod 是这一版的发布时间 */
+function sitemapXml(origin, table) {
+  const urls = routeEntries(table.routes)
+    .filter(([, r]) => r.noindex !== true && r.script !== table.notFound)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([prefix, r]) => `<url><loc>${xmlEscape(pageUrl(origin, prefix))}</loc>${typeof r.lastmod === "string" ? `<lastmod>${xmlEscape(r.lastmod)}</lastmod>` : ""}</url>`);
+  return new Response(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}${urls.length ? "\n" : ""}</urlset>\n`, {
+    headers: { "content-type": "application/xml; charset=utf-8", "cache-control": "public, max-age=300" },
+  });
+}
+
+/**
+ * 这个域名自己的 404 页（路径表 notFound = 某个已发布在本域名上的页面的脚本）：取那一页的首页，以 404 状态码返回。
+ * 页面里的图片、字体是相对路径：插一个 <base href="<那一页的路由>/">，在任意深的路径下也按那一页的位置加载资源。
+ * 没设、脚本不在、取不到（非 2xx）都退回中性 404；只对 GET / HEAD。
+ */
+async function notFoundPage(request, env, url, table) {
+  const script = table.notFound;
+  if (typeof script !== "string" || !LP_NAME.test(script) || (request.method !== "GET" && request.method !== "HEAD")) return neutral(404);
+  const own = routeEntries(table.routes).find(([, r]) => r.script === script);
+  const res = await dispatch(new Request(url.origin + "/", { method: request.method, headers: request.headers }), env, script, "/", "", false);
+  if (!res.ok) {
+    await res.body?.cancel();
+    return neutral(404);
+  }
+  const headers = new Headers(res.headers);
+  headers.set("cache-control", "no-store");
+  headers.set("x-robots-tag", "noindex");
+  headers.delete("content-length");
+  headers.delete("etag");
+  headers.delete("last-modified");
+  if (request.method === "HEAD" || !own || !/^text\/html/i.test(headers.get("content-type") || "")) return new Response(request.method === "HEAD" ? null : res.body, { status: 404, headers });
+  const base = `<base href="${xmlEscape(pageUrl("", own[0]))}">`;
+  const html = await res.text();
+  const head = /<head(?:\s[^>]*)?>/i.exec(html);
+  return new Response(head ? html.slice(0, head.index + head[0].length) + base + html.slice(head.index + head[0].length) : base + html, { status: 404, headers });
+}
+
 /** 客户自定义域名分支 */
 async function serveCustomHost(request, env, url, host) {
-  if (url.pathname === "/robots.txt" || url.pathname === "/sitemap.xml" || isKumiChannel(url.pathname)) return neutral(404);
+  if (isKumiChannel(url.pathname)) return neutral(404);
   let table;
   try {
     table = await env.DOMAINS.get(`host:${host}`, { type: "json", cacheTtl: 60 });
@@ -133,11 +195,29 @@ async function serveCustomHost(request, env, url, host) {
     console.error(`domains: 读路径表 host:${host} 失败：${e && e.message}`);
     return neutral(503);
   }
-  const m = table ? matchRoute(table.routes, url.pathname) : undefined;
-  if (!m) return neutral(404);
+  if (!table || typeof table !== "object") return neutral(404);
+  // 整个域名跳到另一个域名（www ↔ 根域）：保留路径与查询串，301
+  if (typeof table.redirect === "string" && HOST_NAME.test(table.redirect) && table.redirect !== host)
+    return Response.redirect(`${url.protocol}//${table.redirect}${url.port ? `:${url.port}` : ""}${url.pathname}${url.search}`, 301);
+  const m = matchRoute(table.routes, url.pathname);
+  // robots.txt / sitemap.xml：页面路径不能带点，只有根路由的页面可能自带；它没有（非 200）就按路径表生成
+  if (url.pathname === "/robots.txt" || url.pathname === "/sitemap.xml") {
+    if (m && (request.method === "GET" || request.method === "HEAD")) {
+      const own = await dispatch(request, env, m.script, m.path, url.search, false);
+      if (own.status === 200) return own;
+      await own.body?.cancel();
+    }
+    return url.pathname === "/robots.txt" ? robotsTxt(url.origin) : sitemapXml(url.origin, table);
+  }
+  if (!m) return notFoundPage(request, env, url, table);
   if (m.path === null) return Response.redirect(`${url.origin}${m.prefix}/${url.search}`, 301);
   if (isKumiChannel(m.path)) return neutral(404);
   const res = await dispatch(request, env, m.script, m.path, url.search, false);
+  // 页面里没有这个文件（或路由指向的脚本不在了）：有自己的 404 页就用它
+  if (res.status === 404 && table.notFound) {
+    await res.body?.cancel();
+    return notFoundPage(request, env, url, table);
+  }
   return m.prefix === "/" ? res : withPrefixedLocation(res, m.prefix, m.script, url.origin);
 }
 

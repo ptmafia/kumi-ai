@@ -20,7 +20,7 @@
 // （server/engine/cloudflare-publish.ts 的同一理由）；凭据沿用 CF_API_TOKEN，不新增密钥。
 import { platformDomainsConfig, type PlatformDomains } from "../engine/cloudflare-platform.ts";
 
-export type DomainsCf = Pick<PlatformDomains, "zoneId" | "kvNamespaceId"> & { publish: { accountId: string; apiToken: string } };
+export type DomainsCf = Pick<PlatformDomains, "zoneId" | "kvNamespaceId" | "dispatchWorker"> & { publish: { accountId: string; apiToken: string } };
 
 export type CfDomainErrorCode = "HOSTNAME_REJECTED" | "CF_RATE_LIMITED" | "CF_UNAVAILABLE" | "CF_ERROR";
 
@@ -131,7 +131,7 @@ export async function cfRequest(
   cfg: DomainsCf,
   method: string,
   path: string,
-  body?: { json?: unknown; text?: string; contentType?: string },
+  body?: { json?: unknown; text?: string; contentType?: string; form?: FormData },
 ): Promise<CfResponse> {
   let waitedFor429 = false;
   for (let attempt = 0; ; attempt++) {
@@ -141,9 +141,10 @@ export async function cfRequest(
         method,
         headers: {
           Authorization: `Bearer ${cfg.publish.apiToken}`,
+          // multipart 由 fetch 按 FormData 自己带 boundary
           ...(body?.json !== undefined ? { "Content-Type": "application/json" } : body?.text !== undefined ? { "Content-Type": body.contentType ?? "text/plain" } : {}),
         },
-        ...(body?.json !== undefined ? { body: JSON.stringify(body.json) } : body?.text !== undefined ? { body: body.text } : {}),
+        ...(body?.json !== undefined ? { body: JSON.stringify(body.json) } : body?.text !== undefined ? { body: body.text } : body?.form ? { body: body.form } : {}),
         signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
       });
     } catch (e) {
@@ -301,4 +302,23 @@ export async function deleteHostname(id: string, host?: string, cfg: DomainsCf =
   const res = await cfRequest(cfg, "DELETE", path);
   if (res.status === 404) return;
   envelope(res, "DELETE", path);
+}
+
+/**
+ * 分发 Worker 的 DOMAINS 绑定检查（每天对账时跑，结果进平台管理「域名健康」）：读脚本设置（GET /accounts/{a}/workers/scripts/{name}/settings）的 bindings。
+ *   ok               绑着 DOMAINS → 本平台配置的 KV 命名空间
+ *   missing          没绑 DOMAINS：客户域名上的访问全部走应用分发，页面打不开
+ *   wrong_namespace  绑了 DOMAINS，但不是 kv_namespace 或指向别的命名空间：读不到 Kumi 写的路径表
+ *   worker_missing   账号里没有这个脚本（CF_DISPATCH_WORKER 写错或 Worker 被删）
+ * 读不到（限流 / 不通 / 凭据）照常抛出，由调用方记为「没能检查」。
+ */
+export type DispatchBinding = "ok" | "missing" | "wrong_namespace" | "worker_missing";
+export async function checkDispatchBinding(cfg: DomainsCf = requireDomainsCf()): Promise<DispatchBinding> {
+  const path = `/accounts/${enc(cfg.publish.accountId)}/workers/scripts/${enc(cfg.dispatchWorker)}/settings`;
+  const res = await cfRequest(cfg, "GET", path);
+  if (res.status === 404) return "worker_missing";
+  const bindings: any[] = Array.isArray(envelope(res, "GET", path).result?.bindings) ? res.json.result.bindings : [];
+  const b = bindings.find((x) => x?.name === "DOMAINS");
+  if (!b) return "missing";
+  return b.type === "kv_namespace" && b.namespace_id === cfg.kvNamespaceId ? "ok" : "wrong_namespace";
 }

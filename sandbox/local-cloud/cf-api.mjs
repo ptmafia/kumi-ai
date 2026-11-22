@@ -8,7 +8,9 @@
  *   POST/GET /zones/:zone/custom_hostnames（GET 支持 ?hostname= 包含匹配、?hostname.exact= 精确匹配、?id=、per_page ≤ 1000 / page）
  *   GET/PATCH/DELETE /zones/:zone/custom_hostnames/:id（PATCH 带 ssl = 重新验证）
  *   PUT/GET/DELETE /zones/:zone/custom_hostnames/fallback_origin
- *   PUT/GET/DELETE /accounts/:a/storage/kv/namespaces/:ns/values/:key（GET 回原文，不是 JSON 信封）
+ *   PUT/GET/DELETE /accounts/:a/storage/kv/namespaces/:ns/values/:key（GET 回原文，不是 JSON 信封；PUT 支持 multipart value + metadata）
+ *   GET /accounts/:a/storage/kv/namespaces/:ns/keys?prefix=&limit=&cursor=（键名 + metadata，按名排序，cursor 翻页）
+ *   GET /accounts/:a/workers/scripts/:name/settings（分发 Worker 的 bindings，对账检查 DOMAINS 绑定用；选项 dispatchWorker / dispatchBindings）
  * 主机名状态：默认建后 activateAfterMs（5 秒）证书与主机名一起变 active；LOCAL_CLOUD_HOSTNAME_MODE=pending|failed|taken|active|caa
  * （或选项 hostnameMode）整体改走某个分支，主机名第一段的前缀 fail- / taken- / caa- 只让这一个主机名走失败分支。
  * taken 照官方行为：多家 SaaS 可以同时持有同名主机名，建会成功，只是 CNAME 指向别家，一直停在 pending，
@@ -128,6 +130,8 @@ function writeJson(file, value) {
  *   stateDir?: string;        // 给了就把自定义主机名与 KV 落盘到 <stateDir>/hostnames.json、kv.json，重启后还在
  *   hostnameMode?: string;    // 缺省读 LOCAL_CLOUD_HOSTNAME_MODE
  *   activateAfterMs?: number; // 建 / 重新验证后多久出结果（缺省 5000）
+ *   dispatchWorker?: string;  // 分发 Worker 的脚本名（缺省 kumi-dispatch）
+ *   dispatchBindings?: any[] | null; // 它的 bindings（缺省绑着 DOMAINS → kvNamespace；null = 脚本不存在）
  * }} o
  */
 export async function startFakeCloudflare(o) {
@@ -164,16 +168,18 @@ export async function startFakeCloudflare(o) {
   const hostnames = new Map();
   for (const h of hostnamesFile ? readJson(hostnamesFile, { hostnames: [] }).hostnames ?? [] : []) hostnames.set(h.hostname, h);
   let fallbackOrigin = hostnamesFile ? (readJson(hostnamesFile, {}).fallbackOrigin ?? null) : null;
-  /** 命名空间 → 键 → 值（Buffer；落盘时存 utf8 原文） */
+  /** 命名空间 → 键 → { value: Buffer, metadata }（落盘时值存 utf8 原文） */
   const kv = new Map();
   for (const [ns, entries] of Object.entries(kvFile ? readJson(kvFile, {}) : {}))
-    kv.set(ns, new Map(Object.entries(entries).map(([k, v]) => [k, Buffer.from(String(v), "utf8")])));
+    kv.set(ns, new Map(Object.entries(entries).map(([k, e]) => [k, { value: Buffer.from(String(e?.value ?? ""), "utf8"), metadata: e?.metadata ?? null }])));
+  const dispatchWorker = o.dispatchWorker ?? "kumi-dispatch";
+  let dispatchBindings = o.dispatchBindings !== undefined ? o.dispatchBindings : [{ type: "kv_namespace", name: "DOMAINS", namespace_id: kvNamespace }];
   const saveHostnames = () => hostnamesFile && writeJson(hostnamesFile, { fallbackOrigin, hostnames: [...hostnames.values()] });
   const saveKv = () => {
     if (!kvFile) return;
     const out = {};
     // 原文存（路径表是 JSON 文本，本地调试时可以直接看 / 手改；本地云不存二进制值）
-    for (const [ns, m] of kv) out[ns] = Object.fromEntries([...m].map(([k, v]) => [k, v.toString("utf8")]));
+    for (const [ns, m] of kv) out[ns] = Object.fromEntries([...m].map(([k, e]) => [k, { value: e.value.toString("utf8"), metadata: e.metadata }]));
     writeJson(kvFile, out);
   };
   const hostnameById = (id) => [...hostnames.values()].find((h) => h.id === id);
@@ -283,7 +289,9 @@ export async function startFakeCloudflare(o) {
     }
     return bad(res, 405, "Method not allowed", 10000);
   };
-  const handleKv = (req, res, body, ns, rawKey) => {
+  /** 测试：KV 写入的延迟（毫秒），让并发写的时间窗口重叠（tests/domains-routes.test.ts 双节点用例） */
+  let kvWriteDelayMs = 0;
+  const handleKv = async (req, res, body, ns, rawKey) => {
     if (ns !== kvNamespace) return bad(res, 404, "namespace not found", 10013);
     let key;
     try {
@@ -296,25 +304,55 @@ export async function startFakeCloudflare(o) {
     kv.set(ns, m);
     if (req.method === "PUT") {
       const ct = String(req.headers["content-type"] ?? "");
-      // 官方两种写法：请求体就是值；或 multipart（value + metadata）
-      const value = ct.startsWith("multipart/") ? parseMultipart(body, ct).find((p) => p.name === "value")?.data : body;
+      // 官方两种写法：请求体就是值（没有 metadata）；或 multipart（value + metadata）
+      const parts = ct.startsWith("multipart/") ? parseMultipart(body, ct) : undefined;
+      const value = parts ? parts.find((p) => p.name === "value")?.data : body;
       if (value === undefined) return bad(res, 400, "multipart 缺 value", 10001);
       if (value.length > 25 * 1024 * 1024) return bad(res, 413, "值超过 25 MiB", 10033);
-      m.set(key, Buffer.from(value));
+      let metadata = null;
+      const rawMeta = parts?.find((p) => p.name === "metadata")?.data;
+      if (rawMeta) {
+        if (rawMeta.length > 1024) return bad(res, 413, "metadata 超过 1024 字节", 10033);
+        try {
+          metadata = JSON.parse(rawMeta.toString("utf8"));
+        } catch {
+          return bad(res, 400, "metadata 不是 JSON", 10001);
+        }
+      }
+      if (kvWriteDelayMs) await new Promise((r) => setTimeout(r, kvWriteDelayMs));
+      m.set(key, { value: Buffer.from(value), metadata });
       saveKv();
       return ok(res, {});
     }
     if (req.method === "GET") {
-      const v = m.get(key);
-      if (!v) return bad(res, 404, "get: 'key not found'", 10009);
+      const e = m.get(key);
+      if (!e) return bad(res, 404, "get: 'key not found'", 10009);
       res.writeHead(200, { "content-type": "application/octet-stream" });
-      return res.end(v);
+      return res.end(e.value);
     }
     if (req.method === "DELETE") {
       if (m.delete(key)) saveKv();
       return ok(res, null);
     }
     return bad(res, 405, "Method not allowed", 10000);
+  };
+  /** 列键：按名排序，prefix 过滤，limit（10–1000，缺省 1000）一页，cursor 是下一页起点的序号（官方是不透明字符串，这里同样只原样传回） */
+  const handleKvKeys = (res, url, ns) => {
+    if (ns !== kvNamespace) return bad(res, 404, "namespace not found", 10013);
+    const prefix = url.searchParams.get("prefix") ?? "";
+    const limit = Math.min(1000, Math.max(10, Number(url.searchParams.get("limit")) || 1000));
+    const start = Number(url.searchParams.get("cursor") || 0) || 0;
+    const names = [...(kv.get(ns)?.keys() ?? [])].filter((k) => k.startsWith(prefix)).sort();
+    const page = names.slice(start, start + limit);
+    const next = start + limit < names.length ? String(start + limit) : "";
+    return ok(
+      res,
+      page.map((name) => {
+        const metadata = kv.get(ns).get(name).metadata;
+        return metadata == null ? { name } : { name, metadata };
+      }),
+      { result_info: { count: page.length, cursor: next } },
+    );
   };
   const changed = async (name) => {
     if (o.dir) {
@@ -391,7 +429,11 @@ export async function startFakeCloudflare(o) {
         return await handleHostnames(req, res, url, body, hm[2]);
       }
       const km = new RegExp(`^${prefix}/storage/kv/namespaces/([^/]+)/values/(.+)$`).exec(url.pathname);
-      if (km) return handleKv(req, res, body, km[1], km[2]);
+      if (km) return await handleKv(req, res, body, km[1], km[2]);
+      const kl = new RegExp(`^${prefix}/storage/kv/namespaces/([^/]+)/keys$`).exec(url.pathname);
+      if (kl && req.method === "GET") return handleKvKeys(res, url, kl[1]);
+      if (url.pathname === `${prefix}/workers/scripts/${dispatchWorker}/settings` && req.method === "GET")
+        return dispatchBindings ? ok(res, { bindings: dispatchBindings, compatibility_date: "2025-09-01" }) : bad(res, 404, "This Worker does not exist on your account.", 10007);
       if (sm && sm[2] && req.method === "POST") {
         const { manifest } = JSON.parse(body.toString());
         for (const [p, f] of Object.entries(manifest)) {
@@ -470,7 +512,20 @@ export async function startFakeCloudflare(o) {
     },
     /** 读 KV 原文（本地边缘的 DOMAINS 绑定从这里读）；没有返回 undefined */
     kvGet(key, ns = kvNamespace) {
-      return kv.get(ns)?.get(key)?.toString("utf8");
+      return kv.get(ns)?.get(key)?.value.toString("utf8");
+    },
+    /** 读一个键的 metadata（没有键返回 undefined，写时没带返回 null） */
+    kvMeta(key, ns = kvNamespace) {
+      const e = kv.get(ns)?.get(key);
+      return e ? e.metadata : undefined;
+    },
+    /** 测试：每次 KV 写入先等这么久（0 = 不等） */
+    slowKvWrites(ms) {
+      kvWriteDelayMs = ms;
+    },
+    /** 测试：改分发 Worker 的 bindings（null = 脚本不存在） */
+    setDispatchBindings(b) {
+      dispatchBindings = b;
     },
     kvKeys: (ns = kvNamespace) => [...(kv.get(ns)?.keys() ?? [])],
     calls,

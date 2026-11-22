@@ -343,11 +343,12 @@ export async function publishPage(ctx: Context, id: string, o: { version?: numbe
   }
   const prev = { host: row.publishedVersion ? row.host : "", slug: row.slug };
   const d = await deploy(ctx, row, v, row.slug, ui, place);
+  // 发布时间先写进版本行：writeRow 提交后马上同步客户域名的路径表，lastmod 取的就是它
+  await repo(LandingPageVersions).update({ pageId: row.id, version: v.version }, { published: 1, publishedAt: now() });
   let routes: Awaited<ReturnType<typeof writeRow>> = null;
   // 不在域名上、也不离开域名：与原来完全一样
   if (!place && !row.domainId) await markPublished(ctx, row, { publishedVersion: v.version, publishedUrl: d.url, host: d.host });
   else routes = await writeRow(ctx, row, { publishedVersion: v.version, publishedUrl: d.url, host: d.host, domainId: place?.domainId ?? null, path: place?.path ?? null }, { cas: true, release, place });
-  await repo(LandingPageVersions).update({ pageId: row.id, version: v.version }, { published: 1, publishedAt: now() });
   if (prev.host === "edge" && d.host !== "edge") await takeDown(prev).catch((e) => log.warn("[landing-pages] 旧的边缘站点没能下线", { err: e instanceof Error ? e.message : String(e) }));
   const { forgetHosted } = await import("./hosting.ts");
   await forgetHosted(row.id);
@@ -543,10 +544,10 @@ export async function runRetireJob(payload: string): Promise<{ nextRunAt: number
     if (!cfg) return { nextRunAt: null };
     try {
       const { readRoutes } = await import("../domains/kv.ts");
-      const v = await readRoutes<{ routes?: Record<string, string> }>(d.host, cfg);
+      const v = await readRoutes<{ routes?: Record<string, { script?: string }> }>(d.host, cfg);
       // 坏值（KV_BAD_VALUE）：对账会按库重写，先别下线
       if (typeof v === "symbol") return backoff();
-      if (v && Object.values(v.routes ?? {}).includes(edgeScriptName(slug))) return backoff();
+      if (v && Object.values(v.routes ?? {}).some((r) => r?.script === edgeScriptName(slug))) return backoff();
     } catch (e) {
       const { CfDomainError } = await import("../domains/cloudflare.ts");
       log.warn("[landing-pages] 读路径表失败，稍后再下线旧脚本", { slug, err: e instanceof Error ? e.message : String(e) });

@@ -125,9 +125,12 @@ async function newPage(base: string, name: string): Promise<{ id: string; slug: 
   return { id: r.body.id as string, slug: r.body.slug as string };
 }
 
+/** KV 路径表（路由值 { script, noindex?, lastmod? } 摊成脚本名，便于比对；raw 是原值，v 是 metadata 里的版本） */
 const kv = (host: string) => {
   const v = fake.kvGet(`host:${host}`);
-  return v === undefined ? undefined : JSON.parse(v);
+  if (v === undefined) return undefined;
+  const raw = JSON.parse(v);
+  return { ...raw, raw, v: fake.kvMeta(`host:${host}`)?.v, routes: Object.fromEntries(Object.entries(raw.routes as Record<string, { script: string }>).map(([k, r]) => [k, r.script])) };
 };
 
 test("concurrent publish two pages same domain (two nodes)", T, async () => {

@@ -36,13 +36,14 @@ function publishHostOf(pub: PublishConfig): string {
 /**
  * 客户自定义域名（设计 docs/superpowers/specs/2026-11-22-domains.md §3.1、§4.1）：客户 CNAME → SaaS 区 → 分发 Worker → KV 路径表 → lp-<slug>。
  *   CF_SAAS_ZONE_ID（开了 Cloudflare for SaaS 的区）+ CF_SAAS_CNAME_TARGET（给客户的 CNAME 记录值，主机名）+ CF_DOMAINS_KV_NAMESPACE_ID（路径表 KV），
- *   再加应用发布配齐（页面就是 lp-<slug> 脚本）。缺一项返回 undefined：域名功能整体不显示。不新增密钥，沿用 CF_API_TOKEN。
+ *   再加应用发布配齐（页面就是 lp-<slug> 脚本）。缺一项返回 undefined：域名功能整体不显示（生产环境三项只配一部分会拒绝启动，server/config.ts）。
+ *   不新增密钥，沿用 CF_API_TOKEN。CF_DISPATCH_WORKER（可选，缺省 kumi-dispatch）是分发 Worker 的脚本名：每天对账时读它的绑定，确认 DOMAINS 绑着这个 KV。
  * reservedHosts：Kumi 自己的域名——Kumi 地址及其主域、应用发布域、SaaS 区、沙箱桥接与预览域、外部 MCP 界面的沙箱域（platformTrustedHosts 同一份）——
  *   它们与子域不能当客户域名添加；
  * allowLocalhost：非生产环境、且 CNAME 目标本身在 .localhost 下（本地云）时客户域名也用 *.localhost（生产环境 server/config.ts 另外拒绝本机的 CNAME 目标）。
  * edge：客户域名对外的协议与端口——生产恒为 https；本地云由本地边缘出页面，跟应用发布地址模板（http + 边缘端口），页面地址、canonical、表单允许来源都按它写。
  */
-export type PlatformDomains = { zoneId: string; cnameTarget: string; kvNamespaceId: string; publish: PublishConfig; reservedHosts: string[]; allowLocalhost: boolean; edge: DomainEdge };
+export type PlatformDomains = { zoneId: string; cnameTarget: string; kvNamespaceId: string; dispatchWorker: string; publish: PublishConfig; reservedHosts: string[]; allowLocalhost: boolean; edge: DomainEdge };
 
 export function platformDomainsConfig(): PlatformDomains | undefined {
   const zoneId = env("CF_SAAS_ZONE_ID"), kvNamespaceId = env("CF_DOMAINS_KV_NAMESPACE_ID");
@@ -67,7 +68,7 @@ export function platformDomainsConfig(): PlatformDomains | undefined {
   }
   reserved.delete("");
   const allowLocalhost = process.env.NODE_ENV !== "production" && cnameTarget.endsWith(".localhost");
-  return { zoneId, cnameTarget, kvNamespaceId, publish, reservedHosts: [...reserved], allowLocalhost, edge: allowLocalhost ? edgeFromTemplate(publish.urlTemplate) : HTTPS_EDGE };
+  return { zoneId, cnameTarget, kvNamespaceId, dispatchWorker: env("CF_DISPATCH_WORKER") || "kumi-dispatch", publish, reservedHosts: [...reserved], allowLocalhost, edge: allowLocalhost ? edgeFromTemplate(publish.urlTemplate) : HTTPS_EDGE };
 }
 
 /** 客户域名对外的协议与端口（没配自定义域名时 https，地址只用于展示与校验） */

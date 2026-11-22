@@ -118,9 +118,12 @@ async function newPage(name: string): Promise<{ id: string; slug: string }> {
   return { id: r.body.id as string, slug: r.body.slug as string };
 }
 const publish = (id: string, body: Record<string, unknown> = {}, as?: { cookie?: string }) => app.request(`/landing-pages/${id}/publish`, "POST", body, as);
+/** KV 路径表（路由值 { script, noindex?, lastmod? } 摊成脚本名，便于比对；raw 是原值，v 是 metadata 里的版本） */
 const kv = (host: string) => {
   const v = fake.kvGet(`host:${host}`);
-  return v === undefined ? undefined : JSON.parse(v);
+  if (v === undefined) return undefined;
+  const raw = JSON.parse(v);
+  return { ...raw, raw, v: fake.kvMeta(`host:${host}`)?.v, routes: Object.fromEntries(Object.entries(raw.routes as Record<string, { script: string }>).map(([k, r]) => [k, r.script])) };
 };
 const rowOf = async (id: string) => (await repo(LandingPages).findOneBy({ id }))!;
 const siteHtml = (slug: string) => fake.fetchApp(`lp-${slug}`, "/")!;
@@ -155,6 +158,11 @@ test("root and two subpaths do not cross：根 / 、/spring、/spring-sale 各�
   assert.equal(A.publishedUrl, `https://${host}/`);
   assert.equal((await rowOf(b.id)).publishedUrl, `https://${host}/spring/`);
   assert.deepEqual(kv(host).routes, { "/": `lp-${a.slug}`, "/spring": `lp-${b.slug}`, "/spring-sale": `lp-${c.slug}` });
+  // 每条路由带线上那一版的发布时间（sitemap 的 lastmod）；没关收录的不带 noindex
+  for (const r of Object.values(kv(host).raw.routes) as { noindex?: boolean; lastmod?: string }[]) {
+    assert.match(r.lastmod!, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
+    assert.equal(r.noindex, undefined);
+  }
   assert.equal(kv(host).v, (await repo(Domains).findOneBy({ id: d }))!.routesRev);
   // 经分发 Worker 打客户地址
   const [x, y, z] = await Promise.all([edge.request(`https://${host}/`), edge.request(`https://${host}/spring/`), edge.request(`https://${host}/spring-sale/`)].map(async (p) => (await p).text()));

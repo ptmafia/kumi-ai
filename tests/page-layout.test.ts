@@ -32,6 +32,7 @@ const SETTINGS: Files = {
   "src/features/billing/admin/SubscriptionsPage.tsx": "inherit",
   "src/features/settings/quality/AnswerQualityPage.tsx": "inherit",
   "src/features/settings/pilot/PilotPage.tsx": "inherit",
+  "src/features/settings/domain-health/DomainHealthPage.tsx": "inherit",
 };
 const ROUTES: Record<string, { layout: Layout; files?: Files; why?: string }> = {
   home: { layout: "centered", why: "首页没有页头：问候语、输入框与「今天」是一条 640px 的居中列（items-center + max-w-[640px]），本来就居中" },
@@ -59,6 +60,7 @@ const ROUTES: Record<string, { layout: Layout; files?: Files; why?: string }> = 
   subscriptions: { layout: "standard", files: SETTINGS },
   quality: { layout: "standard", files: SETTINGS },
   pilot: { layout: "standard", files: SETTINGS },
+  domainHealth: { layout: "standard", files: SETTINGS },
   apps: { layout: "wide", files: { "src/features/apps/ExplorePage.tsx": "wide" } },
   app: { layout: "full", why: "应用在 iframe 里铺满主区域，版式由应用自己决定" },
   appSettings: { layout: "reading", files: { "src/features/apps/settings/AppSettingsPage.tsx": "reading" } },

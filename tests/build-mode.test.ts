@@ -1,6 +1,6 @@
 /**
  * 搭建模式（单一主助手设计 §3.3；计划 S2-1）。脚本化模型、Kumi 会话：
- *   - 日常问答：首轮没有搭建工具（update_build_progress / save_integration），系统提示词只有一行「## 搭建」说明，有 start_build；
+ *   - 日常问答：首轮没有搭建工具（update_build_progress / save_ontology），系统提示词只有一行「## 搭建」说明，有 start_build；
  *   - 同一次运行里 start_build(ontology) 之后下一轮就能调搭建工具、系统提示词换成「## 搭建模式：本体」，会话标记 active、第 1/5 步，
  *     有 build_mode 与 skill_loaded 事件，结果里带 SKILL.md；
  *   - 下一次运行开始就有搭建工具；end_build 之后下一轮撤掉、系统提示词没有搭建节；标记留着（active=false，outcome=ended）；
@@ -49,7 +49,8 @@ const send = async (sessionId: string, input: string) => {
   assert.equal(row.status, "completed", JSON.stringify(row));
   return r.body.runId as string;
 };
-const BUILDER_TOOLS = ["update_build_progress", "save_integration"];
+// 本体搭建的标记工具（接入数据的 save_integration 在本体搭建里跟着 load_skill integration-creator 才有，deferred-tools.ts ONTOLOGY_BUILD_SKILL_TOOLS）
+const BUILDER_TOOLS = ["update_build_progress", "save_ontology"];
 const buildOf = async (sid: string) => (await app.request(`/sessions/${sid}`)).body.session.build;
 
 test("同一次运行里 start_build 后下一轮能调搭建工具；下一次运行开始就有；end_build 后撤掉", async () => {

@@ -188,6 +188,8 @@ metadata:
 
 ## 各工具怎么用
 
+**首轮没有的工具**：接入数据的 `save_integration` / `get_integration` / `test_integration` 跟着 `load_skill integration-creator` 一起加上，`save_mcp` / `list_mcp_tools` / `enable_mcp_tools` 跟着 `load_skill mcp-creator`；用户明确要提醒、记背景信息、改界面、执行本体动作时，先 `load_integration`（「自动规则、自动化与界面」「背景信息」「本体动作」）。
+
 - `get_ontology { id? }`：每一步开始前、改完后读。`errors` 要清零才能发布；`warnings` 里的「缺业务说明」要补；`build` 是进度；`reconcile` 是最近一次对账。
 - `list_sources`：第 2 步，以及每次接通一个平台之后。
 - `sample_source { integration, action, input?, type? }`：样本行已打码，只在对话里看，**不要整段贴给用户**；告诉用户结论（「最近 30 天 412 笔订单，72% 带 UTM」）。

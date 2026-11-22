@@ -75,20 +75,63 @@ async function inBuild(kind: string, load?: string): Promise<{ first: string[]; 
 
 const KINDS = ["ontology", "integration", "app", "mcp", "skill", "agent", "form", "landing_page", "plan"];
 
-test("每种搭建模式（有本体与系统集成的工作空间）首轮工具 ≤ 40（本体搭建不增长）；本体写入类工具在本体搭建以外按需（load_integration「写入本体」）", async (t) => {
+test("每种搭建模式（有本体与系统集成的工作空间）首轮工具 ≤ 40（本体搭建同样）；本体写入类工具在本体搭建以外按需（load_integration「写入本体」）", async (t) => {
   for (const kind of KINDS) {
     const { first } = await inBuild(kind);
     t.diagnostic(`${kind}：首轮 ${first.length} 个`);
-    // 本体搭建：搭本体的工具链本身（17 个构建工具 + 读本体 + 本体写入）就超过 40，要按构建阶段激活（ontology-builder 的流程，另行处理）；这里只守住不再增长
-    if (!process.env.MEASURE) assert.ok(first.length <= (kind === "ontology" ? 64 : 40), `${kind} 首轮 ${first.length} 个：${first.join(", ")}`);
+    // 本体搭建也 ≤ 40：主路径留首轮，其余按构建阶段 / 意图按需（deferred-tools.ts ONTOLOGY_BUILD_*）
+    if (!process.env.MEASURE) assert.ok(first.length <= 40, `${kind} 首轮 ${first.length} 个：${first.join(", ")}`);
     if (process.env.MEASURE) { console.log(kind, first.join(",")); continue; }
-    if (kind === "ontology") assert.ok(first.includes("propose_ontology_changes") || first.includes("save_ontology"), "本体搭建首轮有写入工具");
+    if (kind === "ontology") {
+      for (const n of ["save_ontology", "get_ontology", "list_sources", "sample_source", "apply_platform_pack", "propose_type_from_data", "preview_metric", "score_links", "read_weekly_report", "update_build_progress", "save_benchmark_questions", "run_ontology_checks", "reconcile_totals", "publish_ontology", "list_import_files", "import_objects", "describe_ontology", "compute_metric"])
+        assert.ok(first.includes(n), `本体搭建首轮有构建链的 ${n}`);
+      for (const n of ["save_integration", "save_mcp", "create_rule", "record_context", "remember", "update_ui_config"]) assert.ok(!first.includes(n), `本体搭建首轮不该有按需的 ${n}`);
+      assert.ok(!first.some((n) => n.startsWith("onto_")), "本体动作按需");
+    }
     else {
       const leaked = ONTOLOGY_WRITE_TOOLS.filter((n) => first.includes(n));
       assert.deepEqual(leaked, [], `${kind} 首轮不该有本体写入类工具`);
       for (const n of ["describe_ontology", "compute_metric"]) assert.ok(first.includes(n), `${kind} 首轮留着只读的 ${n}`);
     }
   }
+});
+
+/** 本体搭建里走几步：每一步模型调什么（脚本），返回每一轮的工具 */
+async function ontologySteps(steps: { name: string; args: Record<string, unknown> }[]): Promise<string[][]> {
+  const rounds: string[][] = [];
+  model.setScript("bm-first", (i) => {
+    if (!kumiTurn(i)) return { text: "标题" };
+    rounds.push(i.tools);
+    const s = steps[i.toolResults.length];
+    return s ? { calls: [{ id: `o_${i.toolResults.length}`, name: s.name, args: s.args }] } : { text: "好的" };
+  });
+  const sid = (await app.request("/sessions", "POST", {})).body.id as string;
+  await updateRows("sessions", { id: sid }, { build: JSON.stringify({ kind: "ontology", active: true, startedAt: Date.now(), skillGiven: true, step: 1, total: 5 }) });
+  const r = await app.request(`/sessions/${sid}/runs`, "POST", { input: "接着做" });
+  assert.equal(r.status, 201, r.text);
+  const row = await waitRunRow(r.body.runId);
+  assert.equal(row.status, "completed", JSON.stringify(row));
+  return rounds;
+}
+
+test("本体搭建的按需工具：load_skill integration-creator / mcp-creator 带上接入工具；规则、背景信息、本体动作 load_integration 后才有", async () => {
+  const a = await ontologySteps([
+    { name: "load_skill", args: { name: "integration-creator" } },
+    { name: "load_skill", args: { name: "mcp-creator" } },
+    { name: "load_integration", args: { name: "自动规则、自动化与界面" } },
+    { name: "load_integration", args: { name: "背景信息" } },
+    { name: "load_integration", args: { name: "本体动作" } },
+  ]);
+  assert.ok(!a[0].includes("save_integration") && a[1].includes("save_integration") && a[1].includes("test_integration"), "integration-creator 带上接入工具");
+  assert.ok(!a[1].includes("save_mcp") && a[2].includes("save_mcp") && a[2].includes("enable_mcp_tools"), "mcp-creator 带上 MCP 工具");
+  assert.ok(!a[2].includes("create_rule") && a[3].includes("create_rule") && a[3].includes("update_ui_config"), "规则 load_integration 后才有");
+  assert.ok(!a[3].includes("record_context") && a[4].includes("record_context"), "背景信息 load_integration 后才有");
+  assert.ok(!a[4].includes("onto_set_budget") && a[5].includes("onto_set_budget"), "本体动作 load_integration 后才有");
+});
+
+test("本体搭建里直接读 integration-creator 的 SKILL.md（read_skill_file，也算加载过）：接入工具下一步就有", async () => {
+  const a = await ontologySteps([{ name: "read_skill_file", args: { name: "integration-creator", path: "SKILL.md" } }]);
+  assert.ok(!a[0].includes("save_integration") && a[1].includes("save_integration") && a[1].includes("get_integration"), a[1].join(","));
 });
 
 test("落地页搭建里 load_integration「写入本体」后，本体写入类工具下一步就有", async () => {

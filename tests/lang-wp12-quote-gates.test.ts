@@ -57,6 +57,8 @@ test("搭建里（「+ → 新建本体」）说西语「Envíame cada lunes el 
   const results: string[] = [];
   script = (i) => {
     const got = (id: string) => i.toolResults.find((x) => x.id === id)?.content;
+    // 本体搭建里自动化工具按需（load_integration「自动规则、自动化与界面」，deferred-tools.ts ONTOLOGY_BUILD_GROUPS）
+    if (!got("l0")) return { calls: [{ id: "l0", name: "load_integration", args: { name: "自动规则、自动化与界面" } }] };
     if (!got("a0")) return { calls: [{ id: "a0", name: "create_automation", args: ARGS }] };
     if (!got("a1")) return { calls: [{ id: "a1", name: "create_automation", args: { ...ARGS, userQuote: "Send me the report every Monday" } }] };
     if (!results.length) results.push(got("a0")!, got("a1")!);

@@ -1400,6 +1400,14 @@ export async function compileTools(
           toolContext.activated.set(s.id, (await skillFile(toolContext.ctx, s.id, "SKILL.md")).bytes.toString("utf8"));
           emit(toolContext.ctx, toolContext.runId, "skill_loaded", { name: s.name, skillId: s.id });
         }
+        // 跟着这个技能来的工具（DeferredGroup family "skill"）：读文件也算加载过，一起激活（与 load_skill 同一条；真实模型常直接读 SKILL.md）
+        const withSkill = (toolContext.deferred ?? []).filter((g) => g.family === "skill" && g.key === s.name).flatMap((g) => g.tools.map((t) => t.name)).filter((n) => toolContext.labels.has(n));
+        let added: string[] = [];
+        if (withSkill.length) {
+          const { activateDeferred } = await import("./deferred-tools.ts");
+          const r = await activateDeferred(toolContext, context, withSkill).catch((e) => (console.warn("[tools] 技能的工具没激活：" + (e instanceof Error ? e.message : String(e))), null));
+          added = r && "added" in r ? r.added : [];
+        }
         const f = await skillFile(toolContext.ctx, s.id, params.path);
         if (
           f.type === "application/octet-stream" ||
@@ -1410,7 +1418,9 @@ export async function compileTools(
             size: f.bytes.length,
             note: "这是二进制文件，可以在资产库的技能详情里下载。",
           });
-        return textResult(f.bytes.toString("utf8").slice(0, 40000));
+        const body = f.bytes.toString("utf8").slice(0, 40000);
+        // i18n-ignore：给模型看的说明
+        return textResult(added.length ? `${body}\n\n（这个技能的工具已加上：${added.join("、")}，下一步就能调）` : body);
       },
     };
     tools.push(readSkillFile);
@@ -3366,9 +3376,10 @@ export async function compileTools(
   //   本体写入类（导入、提议变更、自动规则、背景信息写入、外部信号）在本体搭建以外记成 load_integration 目录里的「写入本体」一组
   //   （只读的 describe / query / compute / resolve / find_context 留首轮；放目录而不是挂 ontology-builder 技能：那份技能只在本体搭建里有，
   //   在别的搭建里列进技能目录会让每种搭建的系统提示词多约 250 tokens）。
-  //   本体搭建本身首轮约 64 个（构建工具链 17 个 + 读写本体 + 接入数据 / MCP），要按构建阶段激活，涉及 ontology-builder 的流程，另行处理。
+  //   本体搭建：构建链留首轮，与搭本体无关、按意图才用的按需（deferred-tools.ts ONTOLOGY_BUILD_*）。
   if (kumiRun) {
     const build = activeBuild(tc.build);
+    if (build && build.kind === "ontology") await deferOntologyBuildTools(tc, tools, integrationGroups);
     if (build && build.kind !== "ontology") {
       const { ONTOLOGY_WRITE_TOOLS } = await import("./deferred-tools.ts");
       const names = new Set([...ONTOLOGY_WRITE_TOOLS, "setup_external_signals"]);
@@ -3387,6 +3398,51 @@ export async function compileTools(
   }
   // 主助手 Kumi：集成动作改为按需加载（load_integration），首轮不激活；在这里做是为了搭建模式切换后重编译（applyBuildTools）时一并更新
   return kumiRun ? deferIntegrationTools(tc, tools, integrationGroups, check) : tools;
+}
+
+/**
+ * 本体搭建模式的按需工具（deferred-tools.ts ONTOLOGY_BUILD_*）：接入工具记成跟着 integration-creator / mcp-creator 的技能组（这个技能没绑定、或这次就是用它开始的
+ * 时候退回目录 / 不推迟），规则 / 背景信息 / 记忆 / 保存成资产 / 数据表与本体动作（onto_*）进 load_integration 目录。构建链本身（含评审 start_review）留在首轮。
+ */
+async function deferOntologyBuildTools(tc: ToolContext, tools: KumiTool<ToolContext>[], integrationGroups: DeferredGroup[]): Promise<void> {
+  const D = await import("./deferred-tools.ts");
+  const byName = new Map(tools.map((t) => [t.name, t]));
+  const meta = (names: readonly string[]) => names.filter((n) => byName.has(n)).map((n) => ({ name: n, title: String(byName.get(n)!.label ?? n), description: String(byName.get(n)!.description ?? "") }));
+  const skillGroups: DeferredGroup[] = [];
+  const toCatalog: string[] = [];
+  for (const [skill, names] of Object.entries(D.ONTOLOGY_BUILD_SKILL_TOOLS)) {
+    const list = meta(names);
+    if (!list.length || tc.invokedSkill === skill) continue;
+    if (tc.skills.some((s) => s.name === skill)) skillGroups.push({ family: "skill", key: skill, name: skill, description: "", tools: list });
+    else toCatalog.push(...list.map((x) => x.name));
+  }
+  for (const g of D.ONTOLOGY_BUILD_GROUPS) {
+    const list = meta(g.tools);
+    if (list.length) integrationGroups.push({ family: "integration", key: g.key, name: g.name, description: g.description, tools: list });
+  }
+  // 本体动作（改预算、暂停活动……，随本体增长）：搭本体时用不上，要用时加载
+  const actions = tools.filter((t) => t.name.startsWith("onto_")).map((t) => t.name);
+  if (actions.length)
+    integrationGroups.push({
+      family: "integration",
+      key: "ontology_actions",
+      // i18n-ignore：给模型看的目录项
+      name: "本体动作",
+      // i18n-ignore：给模型看的目录项
+      description: "执行本体里的业务动作（改预算、暂停活动……，要用户确认）",
+      tools: meta(actions),
+    });
+  if (toCatalog.length)
+    integrationGroups.push({
+      family: "integration",
+      key: "ontology_connect",
+      // i18n-ignore：给模型看的目录项
+      name: "接入数据",
+      // i18n-ignore：给模型看的目录项
+      description: "建 / 补系统集成、接 MCP 服务（save_integration、test_integration、save_mcp…）",
+      tools: meta(toCatalog),
+    });
+  tc.deferred = [...(tc.deferred ?? []).filter((g) => !(g.family === "skill" && g.key in D.ONTOLOGY_BUILD_SKILL_TOOLS)), ...skillGroups];
 }
 
 /**

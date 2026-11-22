@@ -8,9 +8,9 @@
  * 起三样东西：
  *   1. 执行服务：sandbox/local-executor，每条命令经 Anthropic sandbox-runtime 隔离（127.0.0.1:4318）；
  *   2. 模拟的 Cloudflare API：Kumi 发布应用时调的四个 Workers for Platforms 端点（127.0.0.1:8787），脚本落在 DATA_DIR/local-cloud/scripts；
- *      另有客户自定义域名用的自定义主机名与路径表 KV（落在 DATA_DIR/local-cloud/hostnames.json、kv.json）；
+ *      另有客户自定义域名用的自定义主机名与边缘 KV（落在 DATA_DIR/local-cloud/hostnames.json、kv.json）；
  *   3. 本地边缘：workerd 里跑真实的分发 Worker、outbound Worker 与上传的应用（http://<应用>.apps.localhost:8788/），
- *      分发 Worker 的 DOMAINS 绑定读上面的 KV，客户域名用 *.localhost（例 http://lp.brand.localhost:8788/spring/）。
+ *      分发 Worker 的 EDGE_KV 绑定读上面的 KV，客户域名用 *.localhost（例 http://lp.brand.localhost:8788/spring/）。
  * 域名检测用的 DNS 是 DATA_DIR/local-cloud/dns.json（KUMI_FAKE_DNS_FILE，主机 → { txt, cname, a, aaaa, servfail }，改完立即生效）；
  * 主机名状态默认建后 5 秒生效，LOCAL_CLOUD_HOSTNAME_MODE=pending|failed|taken|caa|active 或主机名前缀 fail- / taken- / caa- 走失败分支。
  * 应用工具回调 Kumi 走本机（KUMI_PUBLIC_URL=http://127.0.0.1:<Kumi 端口>），不需要 cloudflared 隧道。
@@ -56,7 +56,7 @@ const kumiPort = Number(get("PORT") || 3008);
 const ACCOUNT = "local";
 const NAMESPACE = "kumi-apps-local";
 const SAAS_ZONE = "local-saas";
-const DOMAINS_KV = "kumi-domains-local";
+const DOMAINS_KV = "kumi-edge-local";
 // 给客户的 CNAME 记录值：在 .localhost 下，Kumi 据此允许客户域名也用 *.localhost（server/engine/cloudflare-platform.ts）
 const CNAME_TARGET = "domains.apps.localhost";
 const dnsFile = join(stateDir, "dns.json");
@@ -125,7 +125,7 @@ const env = {
   CF_DISPATCH_SECRET: state.dispatchSecret,
   CF_SAAS_ZONE_ID: SAAS_ZONE,
   CF_SAAS_CNAME_TARGET: CNAME_TARGET,
-  CF_DOMAINS_KV_NAMESPACE_ID: DOMAINS_KV,
+  CF_EDGE_KV_NAMESPACE_ID: DOMAINS_KV,
   KUMI_FAKE_DNS_FILE: dnsFile,
   KUMI_PUBLIC_URL: `http://127.0.0.1:${kumiPort}`,
   KUMI_PUBLIC_TUNNEL: "",

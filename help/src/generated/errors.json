@@ -1449,14 +1449,14 @@
       ],
       "troubleshoot": null,
       "meaning": {
-        "zh": "跳转目标不是这个工作空间里已连接或正在接入的域名（不存在、在回收站或已过期）。",
-        "en": "The redirect target isn't a connected or in-progress domain in this workspace (missing, in the trash, or expired).",
-        "ja": "リダイレクト先がこのワークスペースで接続済み・接続中のドメインではありません（存在しない、ゴミ箱にある、期限切れ）。"
+        "zh": "跳转目标不是这个工作空间里已连接的域名（不存在、在回收站或还没连上）。",
+        "en": "The redirect target isn't a connected domain in this workspace (missing, in the trash, or not connected yet).",
+        "ja": "リダイレクト先がこのワークスペースで接続済みのドメインではありません（存在しない、ゴミ箱にある、まだ接続されていない）。"
       },
       "action": {
-        "zh": "先把目标主机名作为域名接入同一工作空间（www 与根域都接入），再设跳转。",
-        "en": "Add the target host as a domain in the same workspace first (add both www and the root domain), then set the redirect.",
-        "ja": "先にリダイレクト先のホスト名を同じワークスペースにドメインとして追加し（www とルートの両方）、それからリダイレクトを設定してください。"
+        "zh": "先把目标主机名作为域名接入同一工作空间并连上（www 与根域都接入），再设跳转。",
+        "en": "Add the target host as a domain in the same workspace and get it connected first (add both www and the root domain), then set the redirect.",
+        "ja": "先にリダイレクト先のホスト名を同じワークスペースにドメインとして追加して接続し（www とルートの両方）、それからリダイレクトを設定してください。"
       },
       "foundIn": [
         "server/domains/service.ts"
@@ -5979,6 +5979,28 @@
       ]
     },
     {
+      "code": "slug_cooling",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/landing-pages/edge.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "这个地址刚被别的页面释放，各地缓存的旧映射最多 1 分钟才过期，这段时间不能拿来用。",
+        "en": "This address was just released by another page. Cached old mappings take up to 1 minute to expire, so it can't be reused yet.",
+        "ja": "このアドレスは別のページから解放されたばかりです。各地にキャッシュされた古い対応付けが最大 1 分で期限切れになるまで使えません。"
+      },
+      "action": {
+        "zh": "1 分钟后再试（details.retryAfter 秒），或换一个地址。",
+        "en": "Try again in 1 minute (details.retryAfter seconds), or pick another address.",
+        "ja": "1 分後（details.retryAfter 秒後）に再試行するか、別のアドレスにしてください。"
+      },
+      "foundIn": [
+        "server/landing-pages/edge.ts"
+      ]
+    },
+    {
       "code": "slug_taken",
       "kind": "api",
       "status": 409,
@@ -6839,6 +6861,28 @@
       },
       "foundIn": [
         "server/domains/service.ts"
+      ]
+    },
+    {
+      "code": "workspace_lp_unpublish_failed",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/workspace-delete.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "删除工作空间前没能把发布在边缘的落地页下线（写墓碑失败），工作空间没有删除。",
+        "en": "A landing page published at the edge couldn't be taken offline before deleting the workspace, so the workspace wasn't deleted.",
+        "ja": "ワークスペースを削除する前に、エッジで公開中のランディングページを公開停止できなかったため、削除しませんでした。"
+      },
+      "action": {
+        "zh": "稍后重试删除。",
+        "en": "Try deleting again later.",
+        "ja": "しばらくしてから削除をやり直してください。"
+      },
+      "foundIn": [
+        "server/workspace-delete.ts"
       ]
     },
     {

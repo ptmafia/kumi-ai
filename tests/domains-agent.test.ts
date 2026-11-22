@@ -26,7 +26,7 @@ Object.assign(process.env, {
   CF_PUBLISH_URL_TEMPLATE: "https://{name}.apps.kumi-agent.dev/",
   CF_SAAS_ZONE_ID: CF.zoneId,
   CF_SAAS_CNAME_TARGET: TARGET,
-  CF_DOMAINS_KV_NAMESPACE_ID: CF.kvNamespace,
+  CF_EDGE_KV_NAMESPACE_ID: CF.kvNamespace,
   KUMI_FAKE_DNS_FILE: dnsFile,
   PTENGINE_TRACKING_JS_HOST: "https://js.ptengine.example",
 });

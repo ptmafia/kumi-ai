@@ -372,18 +372,19 @@ export function PtengineRegPanel({ view, actions }: { view: DomainView; actions:
         </div>
       </Box>
     );
+  // Kumi 登记进去的（ptengineRegisteredAt）与本来就覆盖的分开说
+  if (view.ptengineReg === "covered" && view.ptengineRegisteredAt != null)
+    return (
+      <p className="m-0 flex items-center gap-2 text-caption text-ink-2" data-ptengine-reg="registered">
+        <Dot tone="ok" />
+        {t("已把 {domain} 登记进档案「{name}」的采集范围", { domain, name })}
+      </p>
+    );
   if (view.ptengineReg === "covered")
     return (
       <p className="m-0 flex items-center gap-2 text-caption text-ink-2" data-ptengine-reg="covered">
         <Dot tone="ok" />
         {t("Ptengine 档案设置里看到了 {domain}，不需要在 Ptengine 里改什么", { domain })}
-      </p>
-    );
-  if (view.ptengineReg === "registered")
-    return (
-      <p className="m-0 flex items-center gap-2 text-caption text-ink-2" data-ptengine-reg="registered">
-        <Dot tone="ok" />
-        {t("已把 {domain} 登记进档案「{name}」的采集范围", { domain, name })}
       </p>
     );
   if (view.ptengineReg !== "needs_action" && view.ptengineReg !== "failed") return null;

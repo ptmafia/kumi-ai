@@ -23,7 +23,7 @@ Object.assign(process.env, {
   CF_PUBLISH_URL_TEMPLATE: "https://{name}.apps.kumi-lpimp.dev/",
   CF_SAAS_ZONE_ID: CF.zoneId,
   CF_SAAS_CNAME_TARGET: TARGET,
-  CF_DOMAINS_KV_NAMESPACE_ID: CF.kvNamespace,
+  CF_EDGE_KV_NAMESPACE_ID: CF.kvNamespace,
   KUMI_FAKE_DNS_FILE: dnsFile,
   ALLOW_PRIVATE_INTEGRATIONS: "true",
   PRIVATE_INTEGRATION_HOSTS: "localhost",

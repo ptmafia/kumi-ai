@@ -78,7 +78,7 @@ function lpEnv(kv: Record<string, unknown>, extra: Record<string, string> = {}) 
     reads,
     env: {
       ...base.env,
-      DOMAINS: {
+      EDGE_KV: {
         async get(key: string) {
           reads.push(key);
           if (kv[key] instanceof Error) throw kv[key];
@@ -127,6 +127,8 @@ test("页面发在客户域名上：应用发布地址（子域名与路径形�
   const sub = await worker.fetch(new Request("https://lp-rpn8x7hd8u.apps.acme.com/img/a.png?v=2"), env);
   assert.equal(sub.status, 301);
   assert.equal(sub.headers.get("location"), "https://lp.brand.com/spring/img/a.png?v=2");
+  // 目标会变（页面换回应用发布地址）：301 带短缓存，浏览器 5 分钟后重新问（评审 I-4）
+  assert.equal(sub.headers.get("cache-control"), "public, max-age=300");
   const root = await worker.fetch(new Request("https://lp-rpn8x7hd8u.apps.acme.com/"), env);
   assert.equal(root.headers.get("location"), "https://lp.brand.com/spring/");
   const path = lpEnv(kv);
@@ -254,7 +256,7 @@ function domainsEnv(tables: Record<string, unknown>, extra: Record<string, strin
     reads,
     env: {
       ...base.env,
-      DOMAINS: {
+      EDGE_KV: {
         async get(key: string, opts: unknown) {
           reads.push({ key, opts });
           if (tables[key] instanceof Error) throw tables[key];
@@ -335,7 +337,7 @@ test("unknown host neutral 404 noindex：没有路径表、路由指向的脚本
   assert.equal(err.headers.get("x-robots-tag"), "noindex");
 });
 
-test("apps domain branch unchanged：绑了 DOMAINS 后，APPS_DOMAIN 子域名、workers.dev 与 127.0.0.1 / localhost 的路径形式照旧，不读 KV", async () => {
+test("apps domain branch unchanged：绑了 EDGE_KV 后，APPS_DOMAIN 子域名、workers.dev 与 127.0.0.1 / localhost 的路径形式照旧，不读 KV", async () => {
   const { env, seen, reads } = domainsEnv({}, { APPS_DOMAIN: "apps.acme.com" });
   const appEnv = { ...env, DISPATCHER: envWith({ [APP]: ok }).env.DISPATCHER };
   assert.equal((await worker.fetch(new Request(`https://${APP}.apps.acme.com/about`), appEnv)).status, 200);
@@ -349,7 +351,7 @@ test("apps domain branch unchanged：绑了 DOMAINS 后，APPS_DOMAIN 子域名�
   assert.equal((await worker.fetch(new Request(`${BASE}/nothing`), env)).status, 404);
   assert.equal(reads.length, 0);
   assert.deepEqual(seen, ["a-00000000-gone a-00000000-gone.apps.internal/"]);
-  // 没绑 DOMAINS（平台没配自定义域名）时，任何主机都按原来的应用分发
+  // 没绑 EDGE_KV（平台没配自定义域名）时，任何主机都按原来的应用分发
   const plain = envWith({ [APP]: ok });
   assert.equal((await worker.fetch(new Request(`https://lp.brand.com/${APP}/`), plain.env)).status, 200);
 });
@@ -368,7 +370,7 @@ test("带前缀路由下脚本回的跳转补回前缀：/ 开头的相对地址
   const redirectTo = (loc: string) => () => new Response(null, { status: 302, headers: { location: loc } });
   const make = (loc: string) => {
     const base = envWith({ [ROOT]: redirectTo(loc), [SPRING]: redirectTo(loc) }, { APPS_DOMAIN: "apps.acme.com" });
-    return { ...base.env, DOMAINS: { get: async () => TABLE } };
+    return { ...base.env, EDGE_KV: { get: async () => TABLE } };
   };
   const loc = async (url: string, to: string) => (await worker.fetch(new Request(url), make(to))).headers.get("location");
   assert.equal(await loc("https://lp.brand.com/spring/a", "/about/?x=1"), "/spring/about/?x=1");
@@ -417,6 +419,7 @@ test("redirect：整个域名 301 到另一个主机，保留路径与查询串�
     const r = await worker.fetch(new Request(from), env);
     assert.equal(r.status, 301, from);
     assert.equal(r.headers.get("location"), to);
+    assert.equal(r.headers.get("cache-control"), "public, max-age=300", "跳转可能取消：浏览器只缓存 5 分钟");
   }
   assert.equal((await worker.fetch(new Request("https://brand.com/__kumi/tools/x"), env)).status, 404, "签名通道不跳");
   assert.equal((await worker.fetch(new Request("https://bad.brand.com/"), env)).status, 200, "不合法的跳转目标忽略，按路由分发");
@@ -432,7 +435,7 @@ test("notFound：没有匹配的路由、或页面里没有这个文件时，以
     [page404]: (req: Request) => (new URL(req.url).pathname === "/" ? new Response(html, { headers: { "content-type": "text/html; charset=utf-8", etag: '"abc"' } }) : new Response("", { status: 404 })),
   };
   const table = { routes: { "/spring": { script: SPRING }, "/lost": { script: page404 } }, notFound: page404 };
-  const make = (t: unknown) => ({ ...envWith(apps).env, DOMAINS: { get: async () => t } });
+  const make = (t: unknown) => ({ ...envWith(apps).env, EDGE_KV: { get: async () => t } });
   for (const p of ["/nothing/here", "/spring/missing.png", "/"]) {
     const r = await worker.fetch(new Request(`https://lp.brand.com${p}`), make(table));
     assert.equal(r.status, 404, p);
@@ -453,7 +456,7 @@ test("notFound：没有匹配的路由、或页面里没有这个文件时，以
   // 浏览器带着 Range / 条件请求头来：取 404 页时去掉，拿到的是整页
   let seenHeaders: Headers | undefined;
   const spyApps = { ...apps, [page404]: (req: Request) => ((seenHeaders = req.headers), apps[page404](req)) };
-  const ranged = await worker.fetch(new Request("https://lp.brand.com/nothing", { headers: { range: "bytes=0-10", "if-none-match": '"abc"', "if-modified-since": "Sun, 22 Nov 2026 00:00:00 GMT", accept: "text/html" } }), { ...envWith(spyApps).env, DOMAINS: { get: async () => table } });
+  const ranged = await worker.fetch(new Request("https://lp.brand.com/nothing", { headers: { range: "bytes=0-10", "if-none-match": '"abc"', "if-modified-since": "Sun, 22 Nov 2026 00:00:00 GMT", accept: "text/html" } }), { ...envWith(spyApps).env, EDGE_KV: { get: async () => table } });
   assert.equal(ranged.status, 404);
   assert.equal(await ranged.text(), html.replace("<head>", '<head><base href="/lost/">'));
   assert.equal(seenHeaders!.get("range"), null);

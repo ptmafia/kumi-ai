@@ -168,6 +168,10 @@ function rowsOf(v: PtengineInitView, h: Handlers, busyKey: string | null, opts: 
   for (const a of v.assigned) {
     const tn = tone("assigned", a.domainId);
     const key = `undo:${a.domainId}`;
+    if (a.movedElsewhere) {
+      rows.push({ id: key, short: a.unicode, tone: "info", title: t("{host} 已改到别的档案", { host: a.unicode }), actions: [] });
+      continue;
+    }
     if (a.undone) {
       rows.push({
         id: key, short: a.unicode,

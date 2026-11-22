@@ -139,7 +139,7 @@ export function toHostnameView(h: any): HostnameView {
 /** 平台配置（没配齐时调用即是程序错误：域名功能在没配齐时整体不显示） */
 export function requireDomainsCf(): DomainsCf {
   const cfg = platformDomainsConfig();
-  if (!cfg) throw new CfDomainError("CF_ERROR", "客户自定义域名没有配置（CF_SAAS_ZONE_ID / CF_SAAS_CNAME_TARGET / CF_DOMAINS_KV_NAMESPACE_ID）");
+  if (!cfg) throw new CfDomainError("CF_ERROR", "客户自定义域名没有配置（CF_SAAS_ZONE_ID / CF_SAAS_CNAME_TARGET / CF_EDGE_KV_NAMESPACE_ID）");
   return cfg;
 }
 
@@ -345,20 +345,20 @@ export async function deleteHostname(id: string, host?: string, cfg: DomainsCf =
 }
 
 /**
- * 分发 Worker 的 DOMAINS 绑定检查（每天对账时跑，结果进平台管理「域名健康」）：读脚本设置（GET /accounts/{a}/workers/scripts/{name}/settings）的 bindings。
- *   ok               绑着 DOMAINS → 本平台配置的 KV 命名空间
- *   missing          没绑 DOMAINS：客户域名上的访问全部走应用分发，页面打不开
- *   wrong_namespace  绑了 DOMAINS，但不是 kv_namespace 或指向别的命名空间：读不到 Kumi 写的路径表
+ * 分发 Worker 的 EDGE_KV 绑定检查（每天对账时跑，结果进平台管理「域名健康」）：读脚本设置（GET /accounts/{a}/workers/scripts/{name}/settings）的 bindings。
+ *   ok               绑着 EDGE_KV → 本平台配置的 KV 命名空间
+ *   missing          没绑 EDGE_KV：客户域名上的访问全部走应用分发，页面打不开
+ *   wrong_namespace  绑了 EDGE_KV，但不是 kv_namespace 或指向别的命名空间：读不到 Kumi 写的路径表
  *   worker_missing   账号里没有这个脚本（CF_DISPATCH_WORKER 写错或 Worker 被删）
  * 读不到（限流 / 不通 / 凭据）照常抛出，由调用方记为「没能检查」。
  */
 export type DispatchBinding = "ok" | "missing" | "wrong_namespace" | "worker_missing";
-export async function checkDispatchBinding(cfg: DomainsCf = requireDomainsCf()): Promise<DispatchBinding> {
+export async function checkDispatchBinding(cfg: Pick<DomainsCf, "kvNamespaceId" | "dispatchWorker" | "publish"> = requireDomainsCf()): Promise<DispatchBinding> {
   const path = `/accounts/${enc(cfg.publish.accountId)}/workers/scripts/${enc(cfg.dispatchWorker)}/settings`;
   const res = await cfRequest(cfg, "GET", path);
   if (res.status === 404) return "worker_missing";
   const bindings: any[] = Array.isArray(envelope(res, "GET", path).result?.bindings) ? res.json.result.bindings : [];
-  const b = bindings.find((x) => x?.name === "DOMAINS");
+  const b = bindings.find((x) => x?.name === "EDGE_KV");
   if (!b) return "missing";
   return b.type === "kv_namespace" && b.namespace_id === cfg.kvNamespaceId ? "ok" : "wrong_namespace";
 }

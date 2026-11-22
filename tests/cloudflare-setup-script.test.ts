@@ -1,4 +1,4 @@
-/** scripts/cloudflare-publish-setup.mjs：对着本地模拟的 Cloudflare API 跑，检查它发出的请求（子域名形式的 DNS 与路由、路径表 KV、SaaS 区的回源与路由，全部幂等）。 */
+/** scripts/cloudflare-publish-setup.mjs：对着本地模拟的 Cloudflare API 跑，检查它发出的请求（子域名形式的 DNS 与路由、边缘 KV、SaaS 区的回源与路由，全部幂等）。 */
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -107,38 +107,39 @@ test("--apps-domain 不在 --zone 下时直接报错；已有记录不是代理 
   }
 });
 
-test("路径表 KV：给了 CF_DOMAINS_KV_NAMESPACE_ID 就绑它；没给按标题找（翻页），找不到就建并打印 id；每次都显式绑 DOMAINS，不用 keep_bindings", async () => {
+test("边缘 KV：给了 CF_EDGE_KV_NAMESPACE_ID 就绑它；没给按标题找（翻页），找不到就建并打印 id；每次都显式绑 EDGE_KV，不用 keep_bindings", async () => {
   const state: State = { routes: [], records: [], kv: [{ id: "other", title: "something-else" }] };
   const cf = await mockCf(state);
   try {
     const env = { ...process.env, CF_API_BASE: cf.base, CF_ACCOUNT_ID: "acc", CF_API_TOKEN: "t", CF_DISPATCH_SECRET: "s" };
-    delete (env as Record<string, unknown>).CF_DOMAINS_KV_NAMESPACE_ID;
+    delete (env as Record<string, unknown>).CF_EDGE_KV_NAMESPACE_ID;
     const first = await run(process.execPath, ["scripts/cloudflare-publish-setup.mjs"], { env });
-    assert.deepEqual(state.kv!.map((n) => n.title), ["something-else", "kumi-domains"], "没找到就新建");
-    assert.match(first.stdout, /已创建路径表 KV「kumi-domains」：kv-2/);
-    assert.match(cf.puts["kumi-dispatch"]!, /\{"type":"kv_namespace","name":"DOMAINS","namespace_id":"kv-2"\}/);
+    assert.deepEqual(state.kv!.map((n) => n.title), ["something-else", "kumi-edge"], "没找到就新建");
+    assert.match(first.stdout, /已创建边缘 KV「kumi-edge」：kv-2/);
+    assert.match(cf.puts["kumi-dispatch"]!, /\{"type":"kv_namespace","name":"EDGE_KV","namespace_id":"kv-2"\}/);
     assert.doesNotMatch(cf.puts["kumi-dispatch"]!, /keep_bindings/);
     assert.match(first.stdout, /CF_DISPATCH_WORKER=kumi-dispatch/);
+    assert.match(first.stdout, /CF_EDGE_KV_NAMESPACE_ID=kv-2/, "不开客户域名也打印边缘 KV");
     assert.match(first.stdout, /加 --saas-zone/);
     assert.doesNotMatch(first.stdout, /CF_SAAS_ZONE_ID=/);
     // 再跑：按标题找到（第二页），不重复建
     const again = await run(process.execPath, ["scripts/cloudflare-publish-setup.mjs"], { env });
     assert.equal(state.kv!.length, 2);
-    assert.match(again.stdout, /复用已有路径表 KV「kumi-domains」：kv-2/);
+    assert.match(again.stdout, /复用已有边缘 KV「kumi-edge」：kv-2/);
     // 环境变量指定：直接用，不查不建
-    await run(process.execPath, ["scripts/cloudflare-publish-setup.mjs"], { env: { ...env, CF_DOMAINS_KV_NAMESPACE_ID: "kv123" } });
-    assert.match(cf.puts["kumi-dispatch"]!, /\{"type":"kv_namespace","name":"DOMAINS","namespace_id":"kv123"\}/);
+    await run(process.execPath, ["scripts/cloudflare-publish-setup.mjs"], { env: { ...env, CF_EDGE_KV_NAMESPACE_ID: "kv123" } });
+    assert.match(cf.puts["kumi-dispatch"]!, /\{"type":"kv_namespace","name":"EDGE_KV","namespace_id":"kv123"\}/);
     assert.equal(state.kv!.length, 2);
   } finally {
     cf.close();
   }
 });
 
-test("--saas-zone：幂等配置回源 A 记录与 fallback origin、CNAME 目标、*/* 路由指向分发 Worker，打印 CF_SAAS_* 三行；再跑不重复；回源是别的地址时退出、--force 才改；--teardown 只删 */* 路由", async () => {
+test("--saas-zone：幂等配置回源 A 记录与 fallback origin、CNAME 目标、*/* 路由指向分发 Worker，打印 CF_SAAS_* 两行与边缘 KV；再跑不重复；回源是别的地址时退出、--force 才改；--teardown 只删 */* 路由", async () => {
   const state: State = { routes: [], records: [], kv: [] };
   const cf = await mockCf(state);
   try {
-    const env = { ...process.env, CF_API_BASE: cf.base, CF_ACCOUNT_ID: "acc", CF_API_TOKEN: "t", CF_DISPATCH_SECRET: "s", CF_DOMAINS_KV_NAMESPACE_ID: "kv9" };
+    const env = { ...process.env, CF_API_BASE: cf.base, CF_ACCOUNT_ID: "acc", CF_API_TOKEN: "t", CF_DISPATCH_SECRET: "s", CF_EDGE_KV_NAMESPACE_ID: "kv9" };
     const args = ["scripts/cloudflare-publish-setup.mjs", "--saas-zone", "example-apps.com"];
     const out = await run(process.execPath, args, { env });
     assert.deepEqual(state.saasRecords!.map(({ type, name, content, proxied }) => ({ type, name, content, proxied })), [
@@ -147,7 +148,7 @@ test("--saas-zone：幂等配置回源 A 记录与 fallback origin、CNAME 目�
     ]);
     assert.equal(state.fallback, "fallback.example-apps.com");
     assert.deepEqual(state.saasRoutes!.map(({ pattern, script }) => ({ pattern, script })), [{ pattern: "*/*", script: "kumi-dispatch" }]);
-    assert.match(out.stdout, /CF_SAAS_ZONE_ID=zsaas\nCF_SAAS_CNAME_TARGET=domains\.example-apps\.com\nCF_DOMAINS_KV_NAMESPACE_ID=kv9/);
+    assert.match(out.stdout, /CF_EDGE_KV_NAMESPACE_ID=kv9\n.*\nCF_SAAS_ZONE_ID=zsaas\nCF_SAAS_CNAME_TARGET=domains\.example-apps\.com/);
     const before = cf.seen.length;
     const again = await run(process.execPath, args, { env });
     assert.equal(state.saasRecords!.length, 2, "幂等");

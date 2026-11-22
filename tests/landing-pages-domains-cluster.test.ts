@@ -64,7 +64,7 @@ before(async () => {
     CF_PUBLISH_URL_TEMPLATE: "https://{name}.apps.kumi-lpcluster.dev/",
     CF_SAAS_ZONE_ID: CF.zoneId,
     CF_SAAS_CNAME_TARGET: TARGET,
-    CF_DOMAINS_KV_NAMESPACE_ID: CF.kvNamespace,
+    CF_EDGE_KV_NAMESPACE_ID: CF.kvNamespace,
     KUMI_FAKE_DNS_FILE: dnsFile,
     SCHEDULER_STALE_MS: "30000",
   };

@@ -6,7 +6,7 @@ export function startLocalEdge(o: {
   secret: string;
   appsDomain?: string;
   port?: number;
-  /** 路径表 KV（分发 Worker 的 DOMAINS 绑定）的读，传 cf-api 的 kvGet */
+  /** 边缘 KV（分发 Worker 的 EDGE_KV 绑定）的读，传 cf-api 的 kvGet */
   readKv?: (key: string) => string | undefined;
   log?: (msg: string) => void;
 }): Promise<{

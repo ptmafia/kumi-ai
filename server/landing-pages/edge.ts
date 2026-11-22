@@ -23,6 +23,26 @@ export const aliasKey = (slug: string) => `${ALIAS_PREFIX}${slug}`;
 export const scriptKey = (pageId: string) => `${SCRIPT_PREFIX}${pageScriptName(pageId)}`;
 export { appsAddressName, pageScriptName };
 
+// ---------------------------------------------------------------- slug 复用冷却（评审 M-6）
+
+/** 分发 Worker 读 alias 的边缘缓存（cacheTtl 60 秒）：释放的 slug 这么久之内别的页面不能用（否则旧映射还会把访客带到原来那一页） */
+export const SLUG_COOLDOWN_MS = 60_000;
+const coolKey = (slug: string) => `lp-slug-cool:${slug}`;
+
+/** 一个在应用发布地址上用过的 slug 被释放（改 slug、彻底删除）：开始 60 秒冷却（跨节点共享计数） */
+export async function coolSlug(slug: string): Promise<void> {
+  const { tryAcquire } = await import("../cluster/ratelimit.ts");
+  await tryAcquire(coolKey(slug), 1, SLUG_COOLDOWN_MS).catch(() => false);
+}
+
+/** 要用这个 slug 前：还在冷却就 409 slug_cooling（details.retryAfter 秒） */
+export async function assertSlugCool(slug: string): Promise<void> {
+  const { tryAcquire, giveBack } = await import("../cluster/ratelimit.ts");
+  if (await tryAcquire(coolKey(slug), 1, SLUG_COOLDOWN_MS)) return void (await giveBack(coolKey(slug)));
+  const { fail } = await import("../store");
+  fail(409, "这个地址刚被别的页面释放，1 分钟后才能使用（各地缓存的旧地址要先过期）", undefined, { code: "slug_cooling", details: { retryAfter: Math.ceil(SLUG_COOLDOWN_MS / 1000) } });
+}
+
 /** 工作空间开着应用发布（settings.publish.enabled） */
 export async function publishSwitchOn(workspaceId: string): Promise<boolean> {
   const w = await repo(Workspaces).findOne({ where: { id: workspaceId }, select: { id: true, settings: true } });
@@ -78,7 +98,7 @@ function keysOf(page: { id: string; slug: string }, oldSlugs: string[]): string[
 
 /**
  * 提交后同步这一页的边缘键（alias / 旧 alias / script）。返回 queued = 有键这次没写成、已排 domain_sync（界面可说「稍后生效」）。
- * 没配边缘路由 KV 时什么都不做。出错不抛（排任务）。
+ * 没配边缘 KV 时什么都不做。出错不抛（排任务）。
  */
 export async function syncPageEdge(page: { id: string; slug: string }, oldSlugs: string[] = []): Promise<"synced" | "queued" | "unconfigured"> {
   const { syncKey, queueKeySync } = await import("../domains/routes.ts");

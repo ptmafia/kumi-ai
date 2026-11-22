@@ -96,8 +96,8 @@ export type PtengineInitView = {
     | { state: "connected" | "pending"; domainId: string; host: string; unicode: string; status: string }
     | { state: "suggest"; host: string | null; unicode: string | null; covered: boolean; regDomain: string | null }
     | { state: "none" };
-  /** 自动归到这个档案的已有域名（撤回后 undone = true，仍列出以便「撤销」） */
-  assigned: { domainId: string; host: string; unicode: string; /** 和采集域名同一个的主域（为什么归到这个档案） */ matched: string; at: number; undone: boolean; pages: number; redeploy: PtengineInitRedeploy | null }[];
+  /** 初始化自动归到这个档案的域名（按 domains.autoProfileId）：撤回后 undone = true 仍列出以便「撤销」；被改到别的档案 movedElsewhere = true（照实写，不给撤销） */
+  assigned: { domainId: string; host: string; unicode: string; /** 和采集域名同一个的主域（为什么归到这个档案） */ matched: string; at: number; undone: boolean; /** 已被改到别的档案（撤销不可用；undone 也为 true） */ movedElsewhere: boolean; pages: number; redeploy: PtengineInitRedeploy | null }[];
   assign: { state: PtengineInitStepState | "off"; error: string | null };
   /** 已发布的落地页：在这个档案域名上的 / 还在 Kumi 地址上的（调用者看得到的） */
   pages: { onProfile: number; onKumi: number };

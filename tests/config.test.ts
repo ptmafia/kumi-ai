@@ -79,13 +79,13 @@ test("开发默认：127.0.0.1、Cookie 不强制 Secure", () => {
   assert.equal(validateConfig({ HOST: "0.0.0.0", COOKIE_SECURE: "true" }).cookieSecure, true);
 });
 
-test("边缘路由 KV 跟应用发布走、客户自定义域名两项要么全配要么全不配：生产配了应用发布没配 KV、只配一部分、CNAME 目标不是主机名、应用发布没配齐都拒绝启动；开发不拦", () => {
-  const pub = { CF_ACCOUNT_ID: "acc", CF_API_TOKEN: "t", CF_PUBLISH_NAMESPACE: "kumi-apps", CF_PUBLISH_URL_TEMPLATE: "https://{name}.apps.example.com/", CF_DOMAINS_KV_NAMESPACE_ID: "kv1" };
+test("边缘 KV 跟应用发布走、客户自定义域名两项要么全配要么全不配：生产配了应用发布没配 KV、只配一部分、CNAME 目标不是主机名、应用发布没配齐都拒绝启动；开发不拦", () => {
+  const pub = { CF_ACCOUNT_ID: "acc", CF_API_TOKEN: "t", CF_PUBLISH_NAMESPACE: "kumi-apps", CF_PUBLISH_URL_TEMPLATE: "https://{name}.apps.example.com/", CF_EDGE_KV_NAMESPACE_ID: "kv1" };
   const saas = { CF_SAAS_ZONE_ID: "zone1", CF_SAAS_CNAME_TARGET: "domains.example-apps.com" };
   assert.deepEqual(validateConfig({ ...prod, ...pub, ...saas }).errors, [], "全配");
   assert.deepEqual(validateConfig({ ...prod, ...pub }).errors, [], "全不配");
-  const { CF_DOMAINS_KV_NAMESPACE_ID: _kv, ...pubNoKv } = pub;
-  assert.match(validateConfig({ ...prod, ...pubNoKv }).errors.join(), /配了应用发布但没配 CF_DOMAINS_KV_NAMESPACE_ID/);
+  const { CF_EDGE_KV_NAMESPACE_ID: _kv, ...pubNoKv } = pub;
+  assert.match(validateConfig({ ...prod, ...pubNoKv }).errors.join(), /配了应用发布但没配 CF_EDGE_KV_NAMESPACE_ID/);
   const partial = validateConfig({ ...prod, ...pub, CF_SAAS_ZONE_ID: "zone1" }).errors.join("\n");
   assert.match(partial, /全配、要么全不配/);
   assert.match(partial, /缺 CF_SAAS_CNAME_TARGET/);

@@ -17,13 +17,13 @@ export async function startAppsPlatform() {
     CF_API_TOKEN: CF.token,
     CF_PUBLISH_NAMESPACE: CF.namespace,
     CF_PUBLISH_URL_TEMPLATE: "https://{name}.apps.example.com/",
-    // 边缘路由 KV：落地页的应用发布地址（alias:<slug>）要它（server/engine/cloudflare-platform.ts platformEdgeKv）
-    CF_DOMAINS_KV_NAMESPACE_ID: fake.kvNamespace,
+    // 边缘 KV：落地页的应用发布地址（alias:<slug>）要它（server/engine/cloudflare-platform.ts platformEdgeKv）
+    CF_EDGE_KV_NAMESPACE_ID: fake.kvNamespace,
   });
   return {
     fake,
     async close() {
-      for (const k of ["CF_API_BASE", "CF_ACCOUNT_ID", "CF_API_TOKEN", "CF_PUBLISH_NAMESPACE", "CF_PUBLISH_URL_TEMPLATE", "CF_DOMAINS_KV_NAMESPACE_ID"]) delete process.env[k];
+      for (const k of ["CF_API_BASE", "CF_ACCOUNT_ID", "CF_API_TOKEN", "CF_PUBLISH_NAMESPACE", "CF_PUBLISH_URL_TEMPLATE", "CF_EDGE_KV_NAMESPACE_ID"]) delete process.env[k];
       await fake.close();
     },
   };

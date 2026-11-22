@@ -8,8 +8,11 @@ import type { DomainEdge } from "./path.ts";
 export const DOMAIN_STATUSES = ["dns_pending", "issuing", "cert_ready", "active", "attention", "expired"] as const;
 export type DomainStatus = (typeof DOMAIN_STATUSES)[number];
 
-/** Ptengine 采集登记（§3.5）：没绑档案 / 档案的采集域名已覆盖 / Kumi 已登记 / 需要人去登记 / 登记失败 */
-export const PTENGINE_REG_STATES = ["none", "covered", "registered", "needs_action", "failed"] as const;
+/**
+ * Ptengine 采集的覆盖状态（§3.5）：没绑档案 / 档案的采集域名已覆盖 / 需要人去登记 / 登记失败。
+ * 「是不是 Kumi 登记进去的」另看 DomainView.ptengineRegisteredAt（批次 3 评审 I2：登记来源与覆盖状态分开；Ptengine 那边删掉后重新检查退回 needs_action）
+ */
+export const PTENGINE_REG_STATES = ["none", "covered", "needs_action", "failed"] as const;
 export type PtengineReg = (typeof PTENGINE_REG_STATES)[number];
 
 /**
@@ -51,13 +54,13 @@ export type DomainCheckCode = (typeof DOMAIN_CHECK_CODES)[number];
  * name 是完整记录名；hostLabel 是在主域的 DNS 后台里填的「主机记录」（根域名为 @）。
  * purpose：verify = Kumi 的所有权 TXT（_kumi-verify）；cf_ownership = 预验证的主机名 TXT（_cf-custom-hostname）；ssl = 预验证的证书 TXT（_acme-challenge）；
  *   cname = 指向 Kumi 的 CNAME。afterCert：预验证时 CNAME 要等证书签好（status = cert_ready）再切，之前先别动（切了会中断现在的网站）。
- * 证书 TXT 的值要等域名服务签发请求发出后才有（刚添加的几秒内可能还没有，界面显示「生成中」，检测时会补上）。
+ * 预验证的两条 TXT 分阶段出现（评审 I-1）：Kumi 的 TXT 通过、认领之后才建自定义主机名，那时才给 cf_ownership；证书 TXT 的值再晚几秒（DomainView.pendingRecords 列出还没出现的）。
  */
 export type DnsRecord = { type: "TXT" | "CNAME"; name: string; hostLabel: string; value: string; purpose: "verify" | "cf_ownership" | "ssl" | "cname"; afterCert?: true };
 
 /**
  * 自定义主机名的验证方式（domains.cfValidation；C3）：http = 主机名与证书靠 CNAME 指过来后自动验证（新子域名，没有在用的网站）；
- * txt = 预验证——添加时这个主机名已经在别处解析（CNAME 指向别处或有 A 记录，正在用的网站），先用两条 TXT 验证主机名与证书，证书签好再切 CNAME，不停机。
+ * txt = 预验证——这个主机名已经在别处解析（CNAME 指向别处或有 A 记录，正在用的网站）：先用 Kumi 的 TXT 证明所有权（认领），再建自定义主机名、用两条 TXT 验证主机名与证书，证书签好再切 CNAME，不停机。
  * ownership / ssl 是域名服务给的记录（ssl 可能暂时为空）。
  */
 export type DomainCfValidation = {
@@ -142,6 +145,8 @@ export type DomainView = {
   activeAt: number | null;
   ptengineReg: PtengineReg;
   ptengineRegDomain: string | null;
+  /** Kumi 经 Ptengine 接口把主域登记进档案的时间（null = 不是 Kumi 登记的）；登记后 ptengineReg 是 covered */
+  ptengineRegisteredAt: number | null;
   pages: DomainPageRef[];
   hiddenPages: number;
   /** 下线了、但还记着这个域名地址的页面（看得到的；恢复上线回到原址，别人要用这个路径时会让出） */
@@ -159,6 +164,11 @@ export type DomainView = {
   ptengine: DomainPtengine;
   /** C3：验证方式（http = 切 CNAME 后自动验证；txt = 预验证，证书签好再切 CNAME，不停机）；还没建主机名时按现在的 DNS 预估 */
   validation: "http" | "txt";
+  /**
+   * 预验证分阶段给出的记录里还没出现的（评审 I-1）：cf_ownership（_cf-custom-hostname）要等 Kumi 的 TXT 通过、认领之后才建主机名才有；
+   * ssl（_acme-challenge）在那之后几秒才有值。http 方式恒为空。界面：先只给 verify + cname（afterCert），列表里的这几项显示「验证所有权后给出」/「生成中」
+   */
+  pendingRecords: ("cf_ownership" | "ssl")[];
   /** C2：整域 301 到的主机（同一工作空间的另一个域名）；没设 null。设了就不能再发页面（发布报 lp_domain_redirects） */
   redirectHost: string | null;
   /** C2：跳到这个域名的别的域名（看得到的主机名） */

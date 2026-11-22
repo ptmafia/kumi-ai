@@ -123,7 +123,7 @@ const app = await publishFilesAsApp(
   },
   { manifest, spa: true } as any,
 );
-// 客户自定义域名：两个落地页脚本 + 路径表 KV（根 / 与 /spring），由 workerd 里的分发 Worker 按最长前缀分发
+// 客户自定义域名：两个落地页脚本 + 边缘 KV（根 / 与 /spring），由 workerd 里的分发 Worker 按最长前缀分发
 const { publishStaticSite } = await import("../server/engine/cloudflare-publish");
 const { putRoutes } = await import("../server/domains/kv.ts");
 const page = (title: string) => ({ "/index.html": Buffer.from(`<link rel="stylesheet" href="css/a.css"><h1>${title}</h1><img src="img/a.svg">`), "/css/a.css": Buffer.from(`h1{content:"${title}"}`), "/img/a.svg": Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg"><title>${title}</title></svg>`) });

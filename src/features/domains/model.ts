@@ -175,8 +175,6 @@ export function ptengineCell(reg: PtengineReg): { tone: Tone; label: string } {
   switch (reg) {
     case "covered":
       return { tone: "ok", label: t("已覆盖") };
-    case "registered":
-      return { tone: "ok", label: t("已登记") };
     case "needs_action":
       return { tone: "warn", label: t("需要在 Ptengine 添加") };
     case "failed":

@@ -11,7 +11,7 @@
  *   PUT/GET/DELETE /accounts/:a/storage/kv/namespaces/:ns/values/:key（GET 回原文，不是 JSON 信封；PUT 支持 multipart value + metadata）
  *   GET /accounts/:a/storage/kv/namespaces/:ns/keys?prefix=&limit=&cursor=（键名 + metadata，按名排序，cursor 翻页）
  *   GET /accounts/:a/storage/kv/namespaces/:ns/metadata/:key（一个键的 metadata，没有这个键 404）
- *   GET /accounts/:a/workers/scripts/:name/settings（分发 Worker 的 bindings，对账检查 DOMAINS 绑定用；选项 dispatchWorker / dispatchBindings）
+ *   GET /accounts/:a/workers/scripts/:name/settings（分发 Worker 的 bindings，对账检查 EDGE_KV 绑定用；选项 dispatchWorker / dispatchBindings）
  * 主机名状态：默认建后 activateAfterMs（5 秒）证书与主机名一起变 active；LOCAL_CLOUD_HOSTNAME_MODE=pending|failed|taken|active|caa
  * （或选项 hostnameMode）整体改走某个分支，主机名第一段的前缀 fail- / taken- / caa- 只让这一个主机名走失败分支。
  * taken 照官方行为：多家 SaaS 可以同时持有同名主机名，建会成功，只是 CNAME 指向别家，一直停在 pending，
@@ -133,12 +133,12 @@ function writeJson(file, value) {
  * @param {{
  *   token: string; accountId: string; namespace: string; dir?: string; port?: number; onChange?: (script: string) => void | Promise<void>;
  *   zoneId?: string;          // SaaS 区 id（缺省 local-saas）
- *   kvNamespace?: string;     // 路径表 KV 命名空间 id（缺省 kumi-domains-local）
+ *   kvNamespace?: string;     // 边缘 KV 命名空间 id（缺省 kumi-edge-local）
  *   stateDir?: string;        // 给了就把自定义主机名与 KV 落盘到 <stateDir>/hostnames.json、kv.json，重启后还在
  *   hostnameMode?: string;    // 缺省读 LOCAL_CLOUD_HOSTNAME_MODE
  *   activateAfterMs?: number; // 建 / 重新验证后多久出结果（缺省 5000）
  *   dispatchWorker?: string;  // 分发 Worker 的脚本名（缺省 kumi-dispatch）
- *   dispatchBindings?: any[] | null; // 它的 bindings（缺省绑着 DOMAINS → kvNamespace；null = 脚本不存在）
+ *   dispatchBindings?: any[] | null; // 它的 bindings（缺省绑着 EDGE_KV → kvNamespace；null = 脚本不存在）
  *   dnsFile?: string;          // 假 DNS 文件（缺省 KUMI_FAKE_DNS_FILE）：预验证按它判断两条 TXT
  *   cnameTarget?: string;      // CNAME 目标（缺省 CF_SAAS_CNAME_TARGET）：o2o- 主机名按它判断实时验证
  * }} o
@@ -168,7 +168,7 @@ export async function startFakeCloudflare(o) {
 
   // ── Cloudflare for SaaS 自定义主机名 + Workers KV（客户自定义域名）──
   const zoneId = o.zoneId ?? "local-saas";
-  const kvNamespace = o.kvNamespace ?? "kumi-domains-local";
+  const kvNamespace = o.kvNamespace ?? "kumi-edge-local";
   const activateAfterMs = o.activateAfterMs ?? 5000;
   let hostnameMode = o.hostnameMode ?? process.env.LOCAL_CLOUD_HOSTNAME_MODE ?? "auto";
   const hostnamesFile = o.stateDir ? join(o.stateDir, "hostnames.json") : undefined;
@@ -182,7 +182,7 @@ export async function startFakeCloudflare(o) {
   for (const [ns, entries] of Object.entries(kvFile ? readJson(kvFile, {}) : {}))
     kv.set(ns, new Map(Object.entries(entries).map(([k, e]) => [k, { value: Buffer.from(String(e?.value ?? ""), "utf8"), metadata: e?.metadata ?? null }])));
   const dispatchWorker = o.dispatchWorker ?? "kumi-dispatch";
-  let dispatchBindings = o.dispatchBindings !== undefined ? o.dispatchBindings : [{ type: "kv_namespace", name: "DOMAINS", namespace_id: kvNamespace }];
+  let dispatchBindings = o.dispatchBindings !== undefined ? o.dispatchBindings : [{ type: "kv_namespace", name: "EDGE_KV", namespace_id: kvNamespace }];
   const saveHostnames = () => hostnamesFile && writeJson(hostnamesFile, { fallbackOrigin, hostnames: [...hostnames.values()] });
   const saveKv = () => {
     if (!kvFile) return;
@@ -549,7 +549,7 @@ export async function startFakeCloudflare(o) {
     setHostnameMode(mode) {
       hostnameMode = mode;
     },
-    /** 读 KV 原文（本地边缘的 DOMAINS 绑定从这里读）；没有返回 undefined */
+    /** 读 KV 原文（本地边缘的 EDGE_KV 绑定从这里读）；没有返回 undefined */
     kvGet(key, ns = kvNamespace) {
       return kv.get(ns)?.get(key)?.value.toString("utf8");
     },

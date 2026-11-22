@@ -90,7 +90,7 @@ function forModel(v: PtengineInitView) {
     const r = a.redeploy?.status;
     items.push({
       item: `域名 ${a.unicode}`,
-      state: a.undone ? "已改回（不归这个档案）" : r === "queued" || r === "running" ? "已归到这个档案，页面重新部署中" : r === "failed" || r === "partial" || r === "truncated" ? "已归到这个档案，有页面没重新部署成" : "已归到这个档案",
+      state: a.movedElsewhere ? "已改到别的档案" : a.undone ? "已改回（不归这个档案）" : r === "queued" || r === "running" ? "已归到这个档案，页面重新部署中" : r === "failed" || r === "partial" || r === "truncated" ? "已归到这个档案，有页面没重新部署成" : "已归到这个档案",
       note: a.undone ? undefined : r === "failed" || r === "partial" || r === "truncated" ? "到域名详情里重试重新部署" : `和采集域名同一个主域 ${a.matched}；要撤回请在档案详情的「初始化」卡片里点「撤回」`,
     });
   }

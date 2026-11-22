@@ -3,7 +3,7 @@
  *
  * - 发哪一版：给了 version 就发那一版；没给就把草稿存成新版本再发（草稿和最新版本的源相同时直接用那一版，不重复存）。
  * - 阻止项（core 的 PUBLISH_BLOCKING_RULES + 找不到的图片 + 拼不出成品）不清不能发：409 lp_publish_blocked（details.blocking）。
- * - 托管：平台配齐应用发布与边缘路由 KV、且工作空间开了应用发布 → publishStaticSite 发到边缘（脚本名按页面 id 稳定 lpp-<hex>，index.html + img/* + fonts/*；
+ * - 托管：平台配齐应用发布与边缘 KV、且工作空间开了应用发布 → publishStaticSite 发到边缘（脚本名按页面 id 稳定 lpp-<hex>，index.html + img/* + fonts/*；
  *   对外地址 lp-<slug>.apps…，经 KV alias:<slug> 找到脚本，server/landing-pages/edge.ts）；否则 Kumi 托管 GET /s/<slug>/。
  * - 字体：上传 / 字体库字体在发布时子集化（server/fonts/publish.ts），结果记在版本行，产物带 fonts/<子集>.woff2。
  *   上一次发到边缘、这次换了地址或改用 Kumi 托管时，旧的边缘站点写墓碑下线（失败只记日志，新地址已经生效）。
@@ -172,6 +172,11 @@ async function writeRow(ctx: Context, row: LandingPageRow, patch: Partial<Landin
   let liveProfile: string | null | undefined;
   try {
     await transaction(async () => {
+      // 先按 id 顺序锁住涉及的全部域名行（pg；发到的、下线 / 离开的）：与改 404 页 / 设跳转 / 删除域名串行（评审 M-4）
+      if (getDataSource().options.type !== "better-sqlite3") {
+        const { Domains } = await import("../db/entities.ts");
+        for (const id of [...touched].sort()) await repo(Domains).createQueryBuilder("d").where("d.id = :id", { id }).setLock("pessimistic_write").getOne();
+      }
       // 发到域名：事务里复查域名还在、没进回收站、状态仍能发布（pg 锁住域名行，与状态迁移的条件写串行）
       if (o.place) {
         const { Domains, Assets } = await import("../db/entities.ts");
@@ -234,7 +239,7 @@ export async function clearNotFoundPage(domainId: string, pageId: string): Promi
   await repo(Domains).update({ id: domainId, notFoundPageId: pageId }, { notFoundPageId: null, updatedAt: now() });
 }
 
-/** 落地页走边缘的应用发布配置：平台配齐应用发布与边缘路由 KV、且工作空间开了应用发布；否则 undefined（Kumi 托管） */
+/** 落地页走边缘的应用发布配置：平台配齐应用发布与边缘 KV、且工作空间开了应用发布；否则 undefined（Kumi 托管） */
 export async function landingEdgeFor(ctx: Context) {
   const { publishSettingsFor } = await import("../engine/cloudflare-publish.ts");
   const { platformEdgeKv } = await import("../engine/cloudflare-platform.ts");
@@ -450,9 +455,16 @@ export async function changeAddress(ctx: Context, id: string, input: { slug?: st
   const { row } = await loadPage(ctx, id, "edit");
   if (row.slug === next) return null;
   if (await repo(LandingPages).exists({ where: { slug: next } })) fail(409, "这个地址已经被占用了，换一个试试", undefined, { code: "slug_taken" });
+  const E = await import("./edge.ts");
+  await E.assertSlugCool(next);
+  // 在应用发布地址上用过的旧 slug（页面发在边缘）：释放后冷却 60 秒，别的页面这段时间不能拿走（各地缓存的旧映射先过期）
+  const freed = async () => {
+    if (row.publishedVersion && row.host === "edge") await E.coolSlug(row.slug);
+  };
   // 没发布过、或发在客户域名上：只改 slug（客户域名上的地址不变，应用发布地址的映射跟着换）
   if (!row.publishedVersion || row.domainId) {
     await setSlug(ctx, row, next, {});
+    await freed();
     if (row.publishedVersion) {
       await syncPageEdge({ id: row.id, slug: next }, [row.slug]);
       await afterChange(ctx, row.id, ui);
@@ -462,6 +474,7 @@ export async function changeAddress(ctx: Context, id: string, input: { slug?: st
   const v = await versionRow(ctx, row, row.publishedVersion);
   const d = await deploy(ctx, row, v, next, ui, null);
   await setSlug(ctx, row, next, { publishedUrl: d.url, host: d.host });
+  await freed();
   // 工作空间期间关了应用发布：这次改成了 Kumi 托管，边缘脚本写墓碑
   if (row.host === "edge" && d.host !== "edge") await takeDown({ host: "edge", id: row.id }).catch((e) => log.warn("[landing-pages] 旧地址没能下线", { err: e instanceof Error ? e.message : String(e) }));
   await syncPageEdge({ id: row.id, slug: next }, [row.slug]);
@@ -546,6 +559,7 @@ export async function takeDownForPurge(workspaceId: string, pageId: string): Pro
   if (row.domainId) await writeRow({ workspaceId, userId: "", role: "owner", system: true }, row, { publishedVersion: null, publishedUrl: null, domainId: null, path: null });
   else await repo(LandingPages).update({ id: row.id, workspaceId }, { publishedVersion: null, publishedUrl: null, updatedAt: now() });
   await syncPageEdge(row);
+  if (row.host === "edge") await (await import("./edge.ts")).coolSlug(row.slug);
 }
 
 // ── 删除域名「全部下线」的边缘脚本下线（后台，多节点可恢复）──────────────────
@@ -556,28 +570,50 @@ export const SCRIPT_DOWN_JOB = "lp_script_down";
 /** 事务里排：提交后由定时任务给这一页的边缘脚本写墓碑 */
 export async function queueScriptDown(workspaceId: string, pageId: string): Promise<void> {
   const { ensureJob, schedulerNow, kickScheduler } = await import("../engine/scheduler.ts");
-  await ensureJob(workspaceId, SCRIPT_DOWN_JOB, pageId, schedulerNow());
+  await ensureJob(workspaceId, SCRIPT_DOWN_JOB, pageId, schedulerNow(), {} satisfies ScriptDownPayload);
   (await import("../db/data-source.ts")).afterCommit(kickScheduler);
 }
 
 /**
- * 一次：页面又上线了（期间被重新发布）→ 不动；平台关了应用发布 → 写不了，结束（记日志）；否则写墓碑。
- * 写完再看一次：这期间页面被重新发布到边缘 → 按现在的状态重新部署（盖掉刚写的墓碑）。出错抛出，按定时任务的退避重试。
+ * 一次（payload { down?, attempt? }）：
+ *   - 还没写墓碑：页面又上线了（期间被重新发布）→ 结束；平台关了应用发布 → 写不了，结束（记日志）；否则写墓碑；
+ *   - 写过墓碑：这期间页面又被发布到边缘 → 按现在的状态重新部署（盖掉刚写的墓碑）；失败按 15 秒起翻倍、上限 5 分钟退避重试（评审 M-5），不丢；
+ *     没上线 → 结束。写墓碑本身出错抛出，按定时任务的退避重试。
  */
-export async function runScriptDown(workspaceId: string, pageId: string): Promise<void> {
+export async function runScriptDown(workspaceId: string, pageId: string, payload: string | null | undefined): Promise<{ nextRunAt: number | null; payload?: ScriptDownPayload }> {
+  let p: ScriptDownPayload = {};
+  try {
+    p = JSON.parse(payload || "{}") as ScriptDownPayload;
+  } catch {
+    p = {};
+  }
   const live = async () => {
     const r = await repo(LandingPages).findOne({ where: { id: pageId, workspaceId }, select: { id: true, publishedVersion: true, host: true } });
     return !!(r?.publishedVersion && r.host === "edge");
   };
-  if (await live()) return;
-  const { platformPublishConfig } = await import("../engine/cloudflare-platform.ts");
-  if (!platformPublishConfig()) {
-    log.warn("[landing-pages] 平台关了应用发布，边缘脚本没能下线", { pageId });
-    return;
+  const { schedulerNow } = await import("../engine/scheduler.ts");
+  if (!p.down) {
+    if (await live()) return { nextRunAt: null };
+    const { platformPublishConfig } = await import("../engine/cloudflare-platform.ts");
+    if (!platformPublishConfig()) {
+      log.warn("[landing-pages] 平台关了应用发布，边缘脚本没能下线", { pageId });
+      return { nextRunAt: null };
+    }
+    await takeDown({ host: "edge", id: pageId });
+    p = { down: true };
   }
-  await takeDown({ host: "edge", id: pageId });
-  if (await live()) await redeployLive({ workspaceId, userId: "", role: "owner", system: true }, pageId).catch((e) => log.warn("[landing-pages] 下线期间页面又上线了，重新部署失败", { pageId, err: e instanceof Error ? e.message : String(e) }));
+  // 写墓碑期间（或之后）页面又被发布到边缘：把它重新部署回去
+  if (!(await live())) return { nextRunAt: null };
+  try {
+    await redeployLive({ workspaceId, userId: "", role: "owner", system: true }, pageId);
+    return { nextRunAt: null };
+  } catch (e) {
+    const attempt = (p.attempt ?? 0) + 1;
+    log.warn("[landing-pages] 下线期间页面又上线了，重新部署失败，稍后重试", { pageId, attempt, err: e instanceof Error ? e.message : String(e) });
+    return { nextRunAt: schedulerNow() + Math.min(15_000 * 2 ** (attempt - 1), 5 * 60_000), payload: { down: true, attempt } };
+  }
 }
+type ScriptDownPayload = { down?: boolean; attempt?: number };
 
 /** 登记任务种类（server/index.ts 启动时调用；worker 节点认领） */
 export async function registerScriptDownJob(): Promise<void> {
@@ -585,8 +621,8 @@ export async function registerScriptDownJob(): Promise<void> {
   registerJobKind(SCRIPT_DOWN_JOB, {
     timeoutMs: 60_000,
     async handler(ctx, job) {
-      await runScriptDown(ctx.workspaceId, job.key);
-      return { nextRunAt: null };
+      const r = await runScriptDown(ctx.workspaceId, job.key, job.payload);
+      return r.payload ? { nextRunAt: r.nextRunAt, payload: r.payload } : { nextRunAt: r.nextRunAt };
     },
   });
 }

@@ -14,7 +14,7 @@
  *     结果与真实平台一致：浏览器访问（allow 为空）不能出网，工具调用只能访问签名里的主机。
  *   - 用户 Worker 各自在单独的 Miniflare 实例里（每个「脚本 × 白名单」一个，第一次用到时创建）；发布 / 下线时丢掉这个脚本的实例重建（几百毫秒，期间在途的请求会断开）。
  *   - 没有边缘缓存、没有生效延迟（真实平台更新约 1–2 分钟）。
- *   - 客户自定义域名的路径表 KV（绑定名 DOMAINS，设计 2026-11-22-domains.md §3.6）：垫片按 Workers KV 的 get(key, type | { type, cacheTtl })
+ *   - 客户自定义域名的边缘 KV（绑定名 EDGE_KV，设计 2026-11-22-domains.md §3.6）：垫片按 Workers KV 的 get(key, type | { type, cacheTtl })
  *     接口转回本进程，由 readKv 从模拟 API 的 KV（落盘的 kv.json）里读；没有边缘缓存（cacheTtl 不生效），写完立即可见。客户域名用 *.localhost
  *     （浏览器解析到本机），例 http://lp.brand.localhost:8788/spring/：不属于 apps.localhost 的 *.localhost 走分发 Worker 的自定义域名分支
  *     （按路径表最长前缀分给 lp-* 脚本）；127.0.0.1 / ::1 / localhost 本身仍是路径形式的应用分发。
@@ -29,7 +29,7 @@ import { Miniflare } from "miniflare";
 const here = dirname(fileURLToPath(import.meta.url));
 const DISPATCH_DIR = resolve(here, "../cloudflare-dispatch");
 const ROUTE_HEADER = "x-kumi-local-dispatch";
-/** DOMAINS 垫片转回本进程时用的内部地址 */
+/** EDGE_KV 垫片转回本进程时用的内部地址 */
 const KV_ORIGIN = "http://kumi-local-kv";
 const NOT_FOUND = 599;
 
@@ -53,8 +53,8 @@ export default {
         };
       },
     };
-    // 路径表 KV：Workers KV 的 get(key, type | { type, cacheTtl })，读本进程的模拟 KV（cacheTtl 本地不生效）
-    const DOMAINS = {
+    // 边缘 KV：Workers KV 的 get(key, type | { type, cacheTtl })，读本进程的模拟 KV（cacheTtl 本地不生效）
+    const EDGE_KV = {
       async get(key, opts) {
         const type = (typeof opts === "string" ? opts : opts && opts.type) || "text";
         const r = await env.KV_READER.fetch(${JSON.stringify(KV_ORIGIN)} + "/" + encodeURIComponent(String(key)));
@@ -66,7 +66,7 @@ export default {
       },
     };
     const { KV_READER, ROUTER, ...rest } = env;
-    return dispatch.fetch(request, { ...rest, DISPATCHER, DOMAINS }, ctx);
+    return dispatch.fetch(request, { ...rest, DISPATCHER, EDGE_KV }, ctx);
   },
 };
 `;
@@ -80,7 +80,7 @@ const hash = (s) => createHash("sha256").update(s).digest("hex").slice(0, 12);
  *   secret: string;                // KUMI_DISPATCH_SECRET（= Kumi 的 CF_DISPATCH_SECRET）
  *   appsDomain?: string;           // 子域名形式：<应用>.<appsDomain>；缺省 apps.localhost
  *   port?: number;                 // 本机入口端口，0 = 随机
- *   readKv?: (key: string) => string | undefined; // 路径表 KV 的读（cf-api 的 kvGet）；不给时 DOMAINS 永远读不到
+ *   readKv?: (key: string) => string | undefined; // 边缘 KV 的读（cf-api 的 kvGet）；不给时 EDGE_KV 永远读不到
  *   log?: (msg: string) => void;
  * }} o
  */

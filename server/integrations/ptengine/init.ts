@@ -116,7 +116,7 @@ async function runAssign(actor: Context | null, workspaceId: string, profileId: 
   if (!row) return;
   const match = await matcher(domainsOf(row));
   const alive = new Set((await repo(Assets).find({ where: { workspaceId, kind: "domain", deletedAt: IsNull() }, select: { id: true } })).map((a) => a.id));
-  const free = (await repo(Domains).find({ where: { workspaceId, profileAssetId: IsNull(), profileAssignedVia: IsNull() }, select: { id: true, host: true } })).filter((d) => alive.has(d.id) && match(d.host));
+  const free = (await repo(Domains).find({ where: { workspaceId, profileAssetId: IsNull(), profileAssignedVia: IsNull(), autoProfileId: IsNull() }, select: { id: true, host: true } })).filter((d) => alive.has(d.id) && match(d.host));
   const { setDomainProfileIf } = await import("../../domains/service.ts");
   let lastError: unknown = null;
   for (const d of free.sort((a, b) => a.host.localeCompare(b.host))) {
@@ -266,25 +266,18 @@ export async function undoAssign(ctx: Context, profileId: string, domainId: stri
   requireEdit(ctx);
   if (ctx.apiKeyId) fail(403, "导入 Ptengine 档案需要登录使用，不接受 API Key");
   await loadProfile(ctx, profileId, "manage");
-  const cur = await repo(Domains).findOne({ where: { id: domainId, workspaceId: ctx.workspaceId }, select: { id: true, host: true, profileAssetId: true, profileAssignedVia: true, profileAssignedAt: true } });
-  if (!cur) fail(404, "这个域名不是初始化时自动归到档案的，到域名详情里改所属档案", undefined, { code: "ptengine_init_not_assigned" });
+  const cur = await repo(Domains).findOne({ where: { id: domainId, workspaceId: ctx.workspaceId }, select: { id: true, profileAssetId: true, autoProfileId: true } });
+  // 只认初始化自动归到这个档案的域名（domains.autoProfileId，评审 I-5）
+  if (!cur || cur.autoProfileId !== profileId) fail(404, "这个域名不是初始化时自动归到档案的，到域名详情里改所属档案", undefined, { code: "ptengine_init_not_assigned" });
   const changed = () => fail(409, "这个域名的所属档案已经被改过了，到域名详情里查看", undefined, { code: "ptengine_init_changed" });
-  // 这个档案名下「已改回」的那一项（与清单同一个判断：初始化开始后被撤回 / 人为解绑、和档案同一主域、仍未归属）
-  const job = await repo(ScheduledJobs).findOne({ where: { workspaceId: ctx.workspaceId, kind: INIT_JOB, key: profileId } });
-  const startedAt = (job ? parsePayload(job.payload) : null)?.startedAt ?? Number.POSITIVE_INFINITY;
-  const p = await loadProfile(ctx, profileId, "view");
-  const reverted = cur!.profileAssetId == null && cur!.profileAssignedVia === "manual" && Number(cur!.profileAssignedAt ?? 0) >= startedAt && (await matcher(domainsOf(p.row)))(cur!.host);
-  const autoHere = cur!.profileAssetId === profileId && cur!.profileAssignedVia === "auto_init";
   const { setDomainProfileIf } = await import("../../domains/service.ts");
   if (redo) {
     if (cur!.profileAssetId === profileId) return initView(ctx, profileId, ui);
     if (cur!.profileAssetId != null) changed();
-    if (!reverted) fail(404, "这个域名不是初始化时自动归到档案的，到域名详情里改所属档案", undefined, { code: "ptengine_init_not_assigned" });
     if (!(await setDomainProfileIf(ctx, domainId, null, profileId, ui, { via: "auto_init", audit: "ptengine_init_redo" }))) changed();
   } else {
-    if (reverted) return initView(ctx, profileId, ui);
-    if (cur!.profileAssetId != null && cur!.profileAssetId !== profileId) changed();
-    if (!autoHere) fail(404, "这个域名不是初始化时自动归到档案的，到域名详情里改所属档案", undefined, { code: "ptengine_init_not_assigned" });
+    if (cur!.profileAssetId == null) return initView(ctx, profileId, ui);
+    if (cur!.profileAssetId !== profileId) changed();
     if (!(await setDomainProfileIf(ctx, domainId, profileId, null, ui, { via: "manual", audit: "ptengine_init_undo" }))) changed();
   }
   return initView(ctx, profileId, ui);
@@ -369,7 +362,7 @@ export async function initView(ctx: Context, profileId: string, ui: Locale): Pro
   const { platformDomainsConfig } = await import("../../engine/cloudflare-platform.ts");
   const domainsOn = !!platformDomainsConfig();
   const liveDomainIds = new Set((await repo(Assets).find({ where: { workspaceId: ws, kind: "domain", deletedAt: IsNull() }, select: { id: true } })).map((a) => a.id));
-  const allDomains = (await repo(Domains).find({ where: { workspaceId: ws }, select: { id: true, host: true, profileAssetId: true, status: true, profileAssignedVia: true, profileAssignedAt: true } })).filter((d) => liveDomainIds.has(d.id));
+  const allDomains = (await repo(Domains).find({ where: { workspaceId: ws }, select: { id: true, host: true, profileAssetId: true, status: true, autoProfileId: true, autoAssignedAt: true } })).filter((d) => liveDomainIds.has(d.id));
   const bound = allDomains.filter((d) => d.profileAssetId === profileId).sort((a, b) => Number(b.status === "active") - Number(a.status === "active") || a.host.localeCompare(b.host));
   let domain: PtengineInitView["domain"];
   if (!domainsOn) domain = { state: "off" };
@@ -396,14 +389,10 @@ export async function initView(ctx: Context, profileId: string, ui: Locale): Pro
   const visibleLive = live.filter((r) => seen.has(r.id));
   const pages = { onProfile: visibleLive.filter((r) => r.domainId && boundIds.has(r.domainId)).length, onKumi: visibleLive.filter((r) => !r.domainId).length };
 
-  // 自动归属过的域名（从域名行推导）：现在仍自动归在这个档案的；初始化开始之后被撤回 / 人为解绑、和这个档案同一主域、仍未归属的照实写「已改回」（可撤销）
+  // 自动归属过的域名（domains.autoProfileId = 这个档案，评审 I-5）：现在仍在这个档案 → 已归属；回到未归属 → 已改回（可撤销）；被改到别的档案 → 已改到别处
   const { redeployState } = await import("../../landing-pages/code.ts");
   const { registrableDomain } = await import("../../domains/host.ts");
-  const match = await matcher(domains);
-  const since = pl?.startedAt ?? Number.POSITIVE_INFINITY;
-  const candidates = allDomains.filter(
-    (d) => (d.profileAssetId === profileId && d.profileAssignedVia === "auto_init") || (d.profileAssetId == null && d.profileAssignedVia === "manual" && Number(d.profileAssignedAt ?? 0) >= since && match(d.host)),
-  );
+  const candidates = allDomains.filter((d) => d.autoProfileId === profileId);
   const domainPerms = ctx.system ? null : await permissionsOf(ctx, await repo(Assets).find({ where: { workspaceId: ws, id: In(candidates.map((d) => d.id).concat("-")) } }));
   const assigned: PtengineInitView["assigned"] = [];
   for (const d of candidates.sort((a, b) => a.host.localeCompare(b.host))) {
@@ -414,8 +403,9 @@ export async function initView(ctx: Context, profileId: string, ui: Locale): Pro
       host: d.host,
       unicode: hostToUnicode(d.host),
       matched: registrableDomain(d.host),
-      at: Number(d.profileAssignedAt ?? 0),
+      at: Number(d.autoAssignedAt ?? 0),
       undone,
+      movedElsewhere: undone && d.profileAssetId != null,
       pages: visibleLive.filter((r) => r.domainId === d.id).length,
       redeploy: undone ? null : redeployOf(await redeployState(ws, d.id, ctx)),
     });

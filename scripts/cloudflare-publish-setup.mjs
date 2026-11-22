@@ -2,15 +2,15 @@
 /**
  * 一键准备 Cloudflare Workers for Platforms 应用发布：建 dispatch namespace（已存在就复用）、
  * 部署 outbound Worker（sandbox/cloudflare-dispatch/outbound.js，应用工具的出网白名单）与 dispatch Worker
- * （sandbox/cloudflare-dispatch/worker.js，带 outbound 配置、工具调用验签密钥与客户域名路径表 KV 绑定 DOMAINS），开启 workers.dev，
+ * （sandbox/cloudflare-dispatch/worker.js，带 outbound 配置、工具调用验签密钥与边缘 KV 绑定 EDGE_KV（落地页的应用发布地址与客户域名路径表）），开启 workers.dev，
  * 打印要写进服务端 .env 的几行。全部幂等：重复运行只补缺的，不重复创建。
  * 验签密钥取环境变量 CF_DISPATCH_SECRET，没有就生成一个（重新部署时传同一个，否则 Kumi 侧要同步改）。
- * 路径表 KV 取环境变量 CF_DOMAINS_KV_NAMESPACE_ID；没有就按标题（--kv-title，缺省 kumi-domains）找，找不到就新建，并打印 id。
- * 每次部署都显式绑定 DOMAINS（不依赖「保留上一版绑定」）。
+ * 边缘 KV 取环境变量 CF_EDGE_KV_NAMESPACE_ID；没有就按标题（--kv-title，缺省 kumi-edge）找，找不到就新建，并打印 id。
+ * 每次部署都显式绑定 EDGE_KV（不依赖「保留上一版绑定」）。
  *
- *   CF_ACCOUNT_ID=... CF_API_TOKEN=... node scripts/cloudflare-publish-setup.mjs [--namespace kumi-apps] [--dispatcher kumi-dispatch] [--kv-title kumi-domains]
+ *   CF_ACCOUNT_ID=... CF_API_TOKEN=... node scripts/cloudflare-publish-setup.mjs [--namespace kumi-apps] [--dispatcher kumi-dispatch] [--kv-title kumi-edge]
  *     [--apps-domain apps.example.com --zone example.com]   # 子域名形式：每个应用一个来源（生产推荐）
- *     [--saas-zone example-apps.com]   # 客户自定义域名：在这个区（已开 Cloudflare for SaaS）上配回源与全路径路由，打印 CF_SAAS_* 三行
+ *     [--saas-zone example-apps.com]   # 客户自定义域名：在这个区（已开 Cloudflare for SaaS）上配回源与全路径路由，打印 CF_SAAS_* 两行与边缘 KV
  * 给了 --zone 时自动建 *.<apps-domain> 的代理 DNS 记录（AAAA 100::）与路由 *.<apps-domain>/* → dispatch Worker，已存在就跳过。
  * 给了 --saas-zone 时（设计 docs/superpowers/specs/2026-11-22-domains.md §4.1）：
  *   fallback.<区> 代理 A 记录 192.0.2.0 → 设为自定义主机名的回源（fallback origin）；domains.<区> 代理 CNAME → fallback.<区>（给客户 CNAME 的目标）；
@@ -42,7 +42,7 @@ const dispatcher = arg("dispatcher", "kumi-dispatch");
 const outbound = `${dispatcher}-outbound`;
 const appsDomain = arg("apps-domain", "");
 const zoneName = arg("zone", "");
-const kvTitle = arg("kv-title", "kumi-domains");
+const kvTitle = arg("kv-title", "kumi-edge");
 const saasZoneName = arg("saas-zone", "");
 const force = process.argv.includes("--force");
 const root = process.env.CF_API_BASE || "https://api.cloudflare.com/client/v4";
@@ -103,24 +103,24 @@ async function ensureRecord(zone, record) {
   else if (!existing.some((r) => r.type === record.type && r.content === record.content)) console.warn(`警告：DNS ${record.name} 已存在，但不是 ${record.type} ${record.content}；请在控制台确认`);
   else console.log(`DNS 已存在：${record.name}`);
 }
-/** 路径表 KV：环境变量给了就用；否则按标题找，找不到就建 */
+/** 边缘 KV：环境变量给了就用；否则按标题找，找不到就建 */
 async function ensureKv() {
-  const given = String(process.env.CF_DOMAINS_KV_NAMESPACE_ID ?? "").trim();
+  const given = String(process.env.CF_EDGE_KV_NAMESPACE_ID ?? "").trim();
   if (given) {
-    console.log(`使用 CF_DOMAINS_KV_NAMESPACE_ID 指定的路径表 KV：${given}`);
+    console.log(`使用 CF_EDGE_KV_NAMESPACE_ID 指定的边缘 KV：${given}`);
     return given;
   }
   for (let page = 1; ; page++) {
     const r = await fetchList(`/storage/kv/namespaces?per_page=100&page=${page}`);
     const hit = r.items.find((n) => n.title === kvTitle);
     if (hit) {
-      console.log(`复用已有路径表 KV「${kvTitle}」：${hit.id}`);
+      console.log(`复用已有边缘 KV「${kvTitle}」：${hit.id}`);
       return hit.id;
     }
     if (page >= r.totalPages) break;
   }
   const created = await api("POST", "/storage/kv/namespaces", JSON.stringify({ title: kvTitle }), json);
-  console.log(`已创建路径表 KV「${kvTitle}」：${created.id}`);
+  console.log(`已创建边缘 KV「${kvTitle}」：${created.id}`);
   return created.id;
 }
 /** 带 result_info 的列表接口（KV 命名空间按页列） */
@@ -145,11 +145,11 @@ if (process.argv.includes("--teardown")) {
     console.log(`已删除 *.${appsDomain} 的路由与 DNS`);
   }
   if (saasZoneName) {
-    // 只删指向本 dispatch Worker 的 */* 路由；回源记录、自定义主机名与路径表 KV 留着（客户域名的数据，不随 Worker 一起删）
+    // 只删指向本 dispatch Worker 的 */* 路由；回源记录、自定义主机名与边缘 KV 留着（客户域名的数据，不随 Worker 一起删）
     const zone = await zoneNamed(saasZoneName);
     for (const r of (await api("GET", `ROOT:/zones/${zone.id}/workers/routes`)) ?? [])
       if (r.pattern === "*/*" && r.script === dispatcher) await api("DELETE", `ROOT:/zones/${zone.id}/workers/routes/${r.id}`);
-    console.log(`已删除 ${saasZoneName} 上的路由 */*（回源记录、自定义主机名与路径表 KV 保留）`);
+    console.log(`已删除 ${saasZoneName} 上的路由 */*（回源记录、自定义主机名与边缘 KV 保留）`);
   }
   await api("DELETE", `/workers/scripts/${dispatcher}?force=true`).catch((e) => console.warn("删除 dispatch Worker：", e.message));
   await api("DELETE", `/workers/scripts/${outbound}?force=true`).catch((e) => console.warn("删除 outbound Worker：", e.message));
@@ -187,7 +187,7 @@ await deploy(dispatcher, "worker.js", {
     { type: "dispatch_namespace", name: "DISPATCHER", namespace: ns, outbound: { worker: { service: outbound }, params: [{ name: "allow" }] } },
     { type: "secret_text", name: "KUMI_DISPATCH_SECRET", text: dispatchSecret },
     ...(appsDomain ? [{ type: "plain_text", name: "APPS_DOMAIN", text: appsDomain }] : []),
-    { type: "kv_namespace", name: "DOMAINS", namespace_id: kvId },
+    { type: "kv_namespace", name: "EDGE_KV", namespace_id: kvId },
   ],
 });
 await api("POST", `/workers/scripts/${dispatcher}/subdomain`, JSON.stringify({ enabled: true, previews_enabled: false }), { "Content-Type": "application/json" });
@@ -240,12 +240,13 @@ console.log(`CF_PUBLISH_NAMESPACE=${ns}`);
 console.log(`CF_PUBLISH_URL_TEMPLATE=${template}`);
 console.log(generated ? `CF_DISPATCH_SECRET=${dispatchSecret}` : "CF_DISPATCH_SECRET=<与本次使用的 CF_DISPATCH_SECRET 相同>");
 console.log(`CF_DISPATCH_WORKER=${dispatcher}`);
+// 边缘 KV 跟应用发布一起配（落地页的应用发布地址 alias:<slug> 要它），不论开不开客户域名都打印
+console.log(`CF_EDGE_KV_NAMESPACE_ID=${kvId}`);
 if (saas) {
-  console.log("# 客户自定义域名（三项要么全配、要么全不配）");
+  console.log("# 客户自定义域名（这两项要么都配、要么都不配）");
   console.log(`CF_SAAS_ZONE_ID=${saas.zoneId}`);
   console.log(`CF_SAAS_CNAME_TARGET=${saas.target}`);
-  console.log(`CF_DOMAINS_KV_NAMESPACE_ID=${kvId}`);
-} else console.log(`# 客户自定义域名：路径表 KV 已绑好（${kvId}）；SaaS 区配好后加 --saas-zone <区> 重新运行，会打印 CF_SAAS_* 三行`);
+} else console.log("# 客户自定义域名：SaaS 区配好后加 --saas-zone <区> 重新运行，会打印 CF_SAAS_ZONE_ID / CF_SAAS_CNAME_TARGET 两行");
 console.log("# 可选：应用工具要回调 Kumi 时，Kumi 的公网地址");
 console.log("# KUMI_PUBLIC_URL=https://kumi.example.com");
 if (appsDomain && !zoneName) console.log(`\n子域名模式还需要：*.${appsDomain} 的通配 DNS 记录，以及把路由 *.${appsDomain}/* 指到 ${dispatcher}（加 --zone <域名> 可自动配置）`);

@@ -27,7 +27,7 @@ Object.assign(process.env, {
   CF_PUBLISH_URL_TEMPLATE: "https://{name}.apps.kumi-ptinit.dev/",
   CF_SAAS_ZONE_ID: CF.zoneId,
   CF_SAAS_CNAME_TARGET: TARGET,
-  CF_DOMAINS_KV_NAMESPACE_ID: CF.kvNamespace,
+  CF_EDGE_KV_NAMESPACE_ID: CF.kvNamespace,
   KUMI_FAKE_DNS_FILE: dnsFile,
   PTENGINE_TRACKING_JS_HOST: "https://js.ptengine.example",
 });
@@ -255,6 +255,9 @@ test("auto-assign matching domain then undo restores", async () => {
   const u2 = await app.request(`/ptengine/profiles/${id}/init/undo`, "POST", { domainId: d });
   assert.equal(u2.status, 409, u2.text);
   assert.equal(u2.body.code, "ptengine_init_changed");
+  const moved = (await view(id)).assigned.find((x: any) => x.domainId === d);
+  assert.equal(moved?.movedElsewhere, true, "被改到别的档案照实写，不给撤销");
+  assert.equal((await repo(Domains).findOneBy({ id: d }))!.autoProfileId, id, "人为改档案不清自动归属记录");
   assert.equal((await repo(Domains).findOneBy({ id: d }))!.profileAssetId, idX);
   const rowAfter = (await repo(Domains).findOneBy({ id: d }))!;
   assert.equal(rowAfter.profileAssignedVia, "auto_init", "撤回没改成：归属来源不动（记在域名行上）");

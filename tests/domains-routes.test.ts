@@ -24,7 +24,7 @@ const cfEnv = {
   CF_PUBLISH_URL_TEMPLATE: "https://{name}.apps.kumi-routes.dev/",
   CF_SAAS_ZONE_ID: CF.zoneId,
   CF_SAAS_CNAME_TARGET: TARGET,
-  CF_DOMAINS_KV_NAMESPACE_ID: CF.kvNamespace,
+  CF_EDGE_KV_NAMESPACE_ID: CF.kvNamespace,
   KUMI_FAKE_DNS_FILE: dnsFile,
 };
 Object.assign(process.env, cfEnv);
@@ -367,18 +367,18 @@ test("reconcile by listing keys：按 host: 前缀枚举、比 metadata 哈希�
   assert.equal(fake.calls.filter((c: { method: string }) => c.method === "PUT").length, putsBefore);
 });
 
-test("dispatch worker binding in report：DOMAINS 没绑 / 绑错命名空间 / 脚本不在 / 读不到，分别记进报告", async () => {
+test("dispatch worker binding in report：EDGE_KV 没绑 / 绑错命名空间 / 脚本不在 / 读不到，分别记进报告", async () => {
   const binding = async () => (await R.reconcileDomains())!.binding;
   try {
     fake.setDispatchBindings([{ type: "dispatch_namespace", name: "DISPATCHER", namespace: CF.namespace }]);
     assert.equal(await binding(), "missing");
-    fake.setDispatchBindings([{ type: "kv_namespace", name: "DOMAINS", namespace_id: "some-other-kv" }]);
+    fake.setDispatchBindings([{ type: "kv_namespace", name: "EDGE_KV", namespace_id: "some-other-kv" }]);
     assert.equal(await binding(), "wrong_namespace");
-    fake.setDispatchBindings([{ type: "plain_text", name: "DOMAINS", text: CF.kvNamespace }]);
+    fake.setDispatchBindings([{ type: "plain_text", name: "EDGE_KV", text: CF.kvNamespace }]);
     assert.equal(await binding(), "wrong_namespace");
     fake.setDispatchBindings(null);
     assert.equal(await binding(), "worker_missing");
-    fake.setDispatchBindings([{ type: "kv_namespace", name: "DOMAINS", namespace_id: CF.kvNamespace }]);
+    fake.setDispatchBindings([{ type: "kv_namespace", name: "EDGE_KV", namespace_id: CF.kvNamespace }]);
     // 第一个请求（读绑定）连着两次 503：记为没能检查，算一个错误，其余照常对
     fake.failNext(2, 503);
     const r = (await R.reconcileDomains())!;
@@ -386,7 +386,7 @@ test("dispatch worker binding in report：DOMAINS 没绑 / 绑错命名空间 / 
     assert.equal(r.errors, 1);
     assert.equal(await binding(), "ok");
   } finally {
-    fake.setDispatchBindings([{ type: "kv_namespace", name: "DOMAINS", namespace_id: CF.kvNamespace }]);
+    fake.setDispatchBindings([{ type: "kv_namespace", name: "EDGE_KV", namespace_id: CF.kvNamespace }]);
   }
 });
 

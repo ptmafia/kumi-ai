@@ -1,4 +1,4 @@
-// 边缘路由 KV（设计 docs/superpowers/specs/2026-11-22-domains.md §3.6；第 1 期整改 A1）：分发 Worker 绑定 DOMAINS 读它。
+// 边缘 KV（设计 docs/superpowers/specs/2026-11-22-domains.md §3.6；第 1 期整改 A1）：分发 Worker 绑定 EDGE_KV 读它。
 // 键按前缀分类，对账用同一个枚举函数 listKeys(prefix)：
 //   host:<host>     这个主机的路径表（值格式见 server/domains/routes.ts RoutesValue），metadata { v: routesRev, h: 值的哈希 }
 //   alias:<slug>    应用发布地址 lp-<slug> → { script: 落地页脚本 }，metadata { h }（server/landing-pages/edge.ts）
@@ -19,10 +19,10 @@ import { platformEdgeKv } from "../engine/cloudflare-platform.ts";
 export type EdgeKvCf = { kvNamespaceId: string; publish: { accountId: string; apiToken: string } };
 type DomainsCf = EdgeKvCf;
 
-/** 平台的边缘路由 KV；没配齐时调用即是程序错误（落地页在没配时不走边缘） */
+/** 平台的边缘 KV；没配齐时调用即是程序错误（落地页在没配时不走边缘） */
 export function requireEdgeKv(): EdgeKvCf {
   const cfg = platformEdgeKv();
-  if (!cfg) throw new CfDomainError("CF_ERROR", "边缘路由 KV 没有配置（应用发布 + CF_DOMAINS_KV_NAMESPACE_ID）");
+  if (!cfg) throw new CfDomainError("CF_ERROR", "边缘 KV 没有配置（应用发布 + CF_EDGE_KV_NAMESPACE_ID）");
   return cfg;
 }
 

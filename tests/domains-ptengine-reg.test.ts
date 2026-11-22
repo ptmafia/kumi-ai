@@ -28,7 +28,7 @@ Object.assign(process.env, {
   CF_PUBLISH_URL_TEMPLATE: "https://{name}.apps.kumi-test.dev/",
   CF_SAAS_ZONE_ID: CF.zoneId,
   CF_SAAS_CNAME_TARGET: "domains.kumi-test.dev",
-  CF_DOMAINS_KV_NAMESPACE_ID: CF.kvNamespace,
+  CF_EDGE_KV_NAMESPACE_ID: CF.kvNamespace,
   KUMI_FAKE_DNS_FILE: dnsFile,
 });
 
@@ -279,7 +279,9 @@ test("switch on registers and failed can retry：打开开关后勾选登记 →
     const p = await seedProfile("开关开站", ["brand-on.com"]);
     backend.calls.length = 0;
     const a = await addOk("lp.shop-on.com", { profileAssetId: p.id, registerPtengine: true });
-    assert.equal(a.ptengineReg, "registered");
+    // 登记来源与覆盖状态分开（批次 3 评审 I2）：Kumi 登记成功 → covered + ptengineRegisteredAt
+    assert.equal(a.ptengineReg, "covered");
+    assert.ok(a.ptengineRegisteredAt);
     assert.equal(a.ptengineRegDomain, "shop-on.com");
     const calls = writeCalls();
     assert.equal(calls.length, 1);
@@ -317,7 +319,8 @@ test("switch on registers and failed can retry：打开开关后勾选登记 →
     // 重试登记
     await _resetRateLimitsForTests("domain-ptreg");
     const retry = await app.request(`/domains/${b.id}/ptengine/register`, "POST", { confirm: true });
-    assert.equal(retry.body.ptengineReg, "registered");
+    assert.equal(retry.body.ptengineReg, "covered");
+    assert.ok(retry.body.ptengineRegisteredAt);
     // 已经登记好了再点 → 409
     await _resetRateLimitsForTests("domain-ptreg");
     assert.equal((await app.request(`/domains/${b.id}/ptengine/register`, "POST", { confirm: true })).body.code, "ptengine_reg_not_needed");
@@ -401,7 +404,8 @@ test("remove option only when kumi registered and no sibling：Kumi 登记的主
   try {
     const p = await seedProfile("移除站", ["brand-rmv.com"]);
     const a = await addOk("lp.shop-rmv.com", { profileAssetId: p.id, registerPtengine: true });
-    assert.equal(a.ptengineReg, "registered");
+    assert.equal(a.ptengineReg, "covered");
+    assert.ok(a.ptengineRegisteredAt);
     assert.equal(a.ptengine.removeOption, true);
     // covered 的域名不给（主域不是 Kumi 登记的）
     assert.equal((await addOk("lp.brand-rmv.com", { profileAssetId: p.id })).ptengine.removeOption, false);
@@ -436,6 +440,7 @@ test("remove option only when kumi registered and no sibling：Kumi 登记的主
     assert.equal(after.ptengineReg, "needs_action");
     assert.equal(after.ptengineRegDomain, "shop-rmv.com");
     assert.equal(after.ptengineRemindedAt, null);
+    assert.equal(after.ptengineRegisteredAt, null);
     await restoreAsset(ctx, a.id);
     const restored = await app.request(`/domains/${a.id}`);
     assert.equal(restored.status, 200, restored.text);
@@ -577,4 +582,27 @@ test("recheck message follows newest stored list（评审 M2）：这次读到�
   assert.equal(r.body.recheck.result, "covered");
   assert.deepEqual(r.body.recheck.seen, ["brand-nl.com", "shop-nl.com"]);
   assert.deepEqual(JSON.parse((await repo(PtengineProfiles).findOneBy({ id: p.id }))!.domains), ["brand-nl.com", "shop-nl.com"], "旧列表没写进去");
+});
+
+test("kumi registered then removed in Ptengine（批次 3 评审 I2）：Kumi 登记过的主域在 Ptengine 那边被删掉，重新检查退回 needs_action、清掉「Kumi 登记的」、重新计时提醒", async () => {
+  setSwitch(true);
+  try {
+    const p = await seedProfile("被删站", ["brand-del.com"]);
+    const a = await addOk("lp.shop-del.com", { profileAssetId: p.id, registerPtengine: true });
+    assert.equal(a.ptengineReg, "covered");
+    assert.ok(a.ptengineRegisteredAt);
+    assert.equal(a.ptengine.removeOption, true);
+    await repo(Domains).update({ id: a.id }, { ptengineRemindedAt: 1 });
+    // Ptengine 那边删掉 shop-del.com
+    backend.tracking.set(p.sid, backend.tracking.get(p.sid)!.filter((d) => d.domain !== "shop-del.com"));
+    const r = await recheck(a.id);
+    assert.equal(r.status, 200, r.text);
+    assert.equal(r.body.ptengineReg, "needs_action");
+    assert.equal(r.body.ptengineRegisteredAt, null);
+    assert.equal(r.body.ptengine.removeOption, false);
+    const row = await rowOf(a.id);
+    assert.equal(row.ptengineRemindedAt, null, "重新计时提醒");
+  } finally {
+    setSwitch(false);
+  }
 });

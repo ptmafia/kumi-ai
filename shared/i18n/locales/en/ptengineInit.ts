@@ -104,5 +104,6 @@ const dict: Record<string, string> = {
   "重试 Ptengine 档案初始化": "Retry Ptengine profile setup",
   "没有还在初始化记录里的 Ptengine 档案（导入 30 天后记录就清掉了）：档案的情况在档案详情里看": "No Ptengine profile has a setup record (records are cleared 30 days after import). Check the profile details instead",
   "有 {n} 个档案，重试时在 profile 里写明哪个：{list}": "There are {n} profiles. Say which one to retry in profile: {list}",
+  "{host} 已改到别的档案": "{host} was moved to another profile",
 };
 export default dict;

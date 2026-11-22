@@ -10,7 +10,7 @@
 //   - 只有持有主机名认领（domain_claims）的域名才写这个键：没通过所有权验证的、被别的工作空间认领的，都不能动它。
 //   - domain_reconcile（平台级，每天一次，平台管理「域名健康」可以立即跑）：按前缀枚举 KV 键（listKeys，读 metadata，不逐个读值），
 //     与库推导的哈希对不上、没人认领还留着、库里已没有的主机，进同一把主机锁重推导并现读 metadata，确实不一致才写 / 删并计入「修过」；
-//     库里登记了、自定义主机名却不在的，排一次 domain_check；区里有、库里没有对应域名的「孤儿主机名」与分发 Worker 的 DOMAINS 绑定检查
+//     库里登记了、自定义主机名却不在的，排一次 domain_check；区里有、库里没有对应域名的「孤儿主机名」与分发 Worker 的 EDGE_KV 绑定检查
 //     一起记进报告（存在任务行的 payload 里），不自动删、不发通知。
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomUUID } from "node:crypto";
@@ -321,12 +321,12 @@ export async function syncDomainRoutes(domainId: string): Promise<SyncResult> {
   return { status: "skipped", reason: !asset ? "gone" : asset.deletedAt ? "trashed" : "not_claimed" };
 }
 
-/** 一个 KV 键该用哪份配置：主机路径表要配了客户域名；落地页的 alias: / script: 只要边缘路由 KV */
+/** 一个 KV 键该用哪份配置：主机路径表要配了客户域名；落地页的 alias: / script: 只要边缘 KV */
 const cfgFor = (key: string): EdgeKvCf | undefined => (key.startsWith(HOST_PREFIX) ? platformDomainsConfig() : platformEdgeKv());
 
 /**
  * 同步一个落地页边缘键（alias:<slug> / script:<脚本>，server/landing-pages/edge.ts）：按库推导写或删。KV 出错或别的节点正在写时不抛：
- * 排 domain_sync 并返回 queued；没配边缘路由 KV 返回 unconfigured；数据库错误照常抛出。
+ * 排 domain_sync 并返回 queued；没配边缘 KV 返回 unconfigured；数据库错误照常抛出。
  */
 export async function syncKey(key: string): Promise<{ status: "synced" | "unconfigured" } | { status: "queued"; retryAt: number }> {
   const cfg = cfgFor(key);
@@ -383,7 +383,7 @@ export type ReconcileReport = {
   counts: { repaired: number; orphans: number; missing: number; repairedKeys: number };
   /** 落地页的边缘键（alias:<slug> / script:<脚本>）重写或删除的（锁里现读后确实不一致的；最多 REPORT_LIST_MAX 个） */
   repairedKeys: string[];
-  /** 分发 Worker 的 DOMAINS 绑定 */
+  /** 分发 Worker 的 EDGE_KV 绑定 */
   binding: BindingStatus;
   /** 这次对账没处理成的（KV / 区 / 绑定检查暂时不通、别的节点正在写），下次再对 */
   errors: number;
@@ -433,10 +433,17 @@ export async function reconcileDomains(): Promise<ReconcileReport | null> {
   let errors = 0;
   const cfg = platformDomainsConfig();
   if (!cfg) {
-    // 没配客户域名：只对落地页的边缘键（只要边缘路由 KV）
+    // 没配客户域名：对落地页的边缘键，并检查分发 Worker 绑着边缘 KV（应用发布地址也靠它，评审 M-8）
+    let binding: BindingStatus = "unknown";
+    try {
+      binding = await checkDispatchBinding(kv);
+    } catch (e) {
+      errors++;
+      log.warn("[edge] 对账：读分发 Worker 的绑定失败", { err: errText(e) });
+    }
     errors += await reconcileEdgeKeys(kv, repairedKeys);
     repairedKeys.sort();
-    return { startedAt: t, finishedAt: schedulerNow(), checked: 0, repaired: [], orphans: [], missing: [], counts: { repaired: 0, orphans: 0, missing: 0, repairedKeys: repairedKeys.length }, repairedKeys: repairedKeys.slice(0, REPORT_LIST_MAX), binding: "unknown", errors };
+    return { startedAt: t, finishedAt: schedulerNow(), checked: 0, repaired: [], orphans: [], missing: [], counts: { repaired: 0, orphans: 0, missing: 0, repairedKeys: repairedKeys.length }, repairedKeys: repairedKeys.slice(0, REPORT_LIST_MAX), binding, errors };
   }
   const repaired: string[] = [];
   const orphans: string[] = [];

@@ -78,11 +78,11 @@ function localCloudErrors(env: Env): string[] {
 export function domainsConfigErrors(env: Env): string[] {
   const filled = (k: string) => String(env[k] ?? "").trim() !== "";
   const errors: string[] = [];
-  // 边缘路由 KV：落地页的应用发布地址（alias:<slug>）与客户域名路径表都在里面；配了应用发布却没配它，落地页会悄悄退回 Kumi 托管
+  // 边缘 KV：落地页的应用发布地址（alias:<slug>）与客户域名路径表都在里面；配了应用发布却没配它，落地页会悄悄退回 Kumi 托管
   const pub = ["CF_ACCOUNT_ID", "CF_API_TOKEN", "CF_PUBLISH_NAMESPACE", "CF_PUBLISH_URL_TEMPLATE"];
   const pubMissing = pub.filter((k) => !filled(k));
-  if (!pubMissing.length && !filled("CF_DOMAINS_KV_NAMESPACE_ID"))
-    errors.push("配了应用发布但没配 CF_DOMAINS_KV_NAMESPACE_ID（边缘路由 KV：落地页的应用发布地址与客户域名路径表；scripts/cloudflare-publish-setup.mjs 会打印这一行）");
+  if (!pubMissing.length && !filled("CF_EDGE_KV_NAMESPACE_ID"))
+    errors.push("配了应用发布但没配 CF_EDGE_KV_NAMESPACE_ID（边缘 KV：落地页的应用发布地址与客户域名路径表；scripts/cloudflare-publish-setup.mjs 会打印这一行）");
   const keys = ["CF_SAAS_ZONE_ID", "CF_SAAS_CNAME_TARGET"] as const;
   const set = keys.filter((k) => filled(k));
   if (!set.length) return errors;

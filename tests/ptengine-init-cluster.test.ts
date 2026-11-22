@@ -55,7 +55,7 @@ before(async () => {
     CF_PUBLISH_URL_TEMPLATE: "https://{name}.apps.kumi-ptinit-cl.dev/",
     CF_SAAS_ZONE_ID: CF.zoneId,
     CF_SAAS_CNAME_TARGET: TARGET,
-    CF_DOMAINS_KV_NAMESPACE_ID: CF.kvNamespace,
+    CF_EDGE_KV_NAMESPACE_ID: CF.kvNamespace,
     KUMI_FAKE_DNS_FILE: dnsFile,
     PTENGINE_BACKEND_URL: backend.url,
     ALLOW_PRIVATE_INTEGRATIONS: "true",

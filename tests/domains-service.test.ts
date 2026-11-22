@@ -19,7 +19,7 @@ Object.assign(process.env, {
   CF_PUBLISH_URL_TEMPLATE: "https://{name}.apps.kumi-test.dev/",
   CF_SAAS_ZONE_ID: CF.zoneId,
   CF_SAAS_CNAME_TARGET: "domains.kumi-test.dev",
-  CF_DOMAINS_KV_NAMESPACE_ID: CF.kvNamespace,
+  CF_EDGE_KV_NAMESPACE_ID: CF.kvNamespace,
   KUMI_FAKE_DNS_FILE: dnsFile,
 });
 const TARGET = "domains.kumi-test.dev";
@@ -131,7 +131,7 @@ test("state machine every edge：TXT 未见 / 不对 → 通过建主机名 → 
   assert.equal((await repo(DomainClaims).findOneBy({ host }))?.domainId, id);
   assert.ok(fake.hostname(host));
 
-  // 证书就绪 → 已连接，路径表 KV 写了空表，通知添加人一次
+  // 证书就绪 → 已连接，边缘 KV 写了空表，通知添加人一次
   fake.setHostname(host, { status: "active", sslStatus: "active" });
   await check(id);
   row = await rowOf(id);
@@ -252,42 +252,53 @@ test("unverified rows do not occupy host：没验证的行不占主机名，别�
   assert.equal((await add(host)).body.code, "domain_exists");
 });
 
+/** 每个工作空间最多 20 个域名：前面用例的域名直接标进回收站腾名额（只改资产行，不跑钩子） */
+async function freeSlots(): Promise<void> {
+  const { Assets } = await import("../server/db/entities.ts");
+  const { IsNull } = await import("typeorm");
+  await repo(Assets).update({ workspaceId: ws, kind: "domain", deletedAt: IsNull() }, { deletedAt: Date.now() });
+}
+
 /** 假 DNS 里加一条 TXT（预验证的 _cf-custom-hostname / _acme-challenge） */
 function addTxt(name: string, value: string) {
   dns[name] = { txt: [...(dns[name]?.txt ?? []), value] };
   writeFileSync(dnsFile, JSON.stringify(dns));
 }
 
-test("prevalidation migrates without downtime（C3）：主机名正在别处使用 → 一添加就建主机名、三条 TXT 一次给全 → TXT 通过、证书签好但 CNAME 没切 → cert_ready 并通知 → 切 CNAME → active", async () => {
+test("prevalidation migrates without downtime（C3 + 评审 I-1）：主机名正在别处使用 → 先只给 Kumi 的 TXT、不建主机名 → TXT 通过认领后才建主机名并给出两条 TXT → 证书签好但 CNAME 没切 → cert_ready 并通知 → 切 CNAME → active", async () => {
+  await freeSlots();
   const host = "lp.moving-a.com";
   setDns(host, { cname: "lp.brand.example-lp-platform.com" });
   const id = await addOk(host);
-  // 第一次检测：还没有 Kumi 的 TXT 也先建主机名（预验证），拿到两条 TXT
+  // 还没有 Kumi 的 TXT：不建主机名（不消耗 SaaS 配额），记录分阶段——先只有 verify + cname（afterCert）
   await check(id);
   let row = await rowOf(id);
   assert.equal(row.status, "dns_pending");
   assert.equal(row.lastCheckCode, "OWNERSHIP_NOT_FOUND");
-  assert.ok(row.cfHostnameId, "预验证一添加就建了主机名");
-  assert.equal(fake.hostname(host)!.ssl.method, "txt");
-  // 证书 TXT 刚建好时为空：再检测一次补上
-  await check(id);
+  assert.equal(row.cfHostnameId, null, "没证明所有权不建主机名");
+  assert.equal(fake.hostname(host), undefined);
   let v = await S.domainView(ctx, id);
   assert.equal(v.validation, "txt");
-  assert.deepEqual(v.records.map((r) => r.purpose), ["verify", "cf_ownership", "ssl", "cname"]);
-  const cname = v.records.find((r) => r.purpose === "cname")!;
-  assert.equal(cname.afterCert, true, "CNAME 等证书签好再切");
-  const own = v.records.find((r) => r.purpose === "cf_ownership")!;
-  const ssl = v.records.find((r) => r.purpose === "ssl")!;
-  assert.equal(own.name, `_cf-custom-hostname.${host}`);
-  assert.equal(own.hostLabel, "_cf-custom-hostname.lp");
-  assert.equal(ssl.name, `_acme-challenge.${host}`);
-  // Kumi 的 TXT 到了：认领，进签发中，下一步还是加 TXT（不是改 CNAME）
+  assert.deepEqual(v.records.map((r) => r.purpose), ["verify", "cname"]);
+  assert.equal(v.records[1].afterCert, true);
+  assert.deepEqual(v.pendingRecords, ["cf_ownership", "ssl"]);
+  // Kumi 的 TXT 到了：认领、建主机名（txt），进签发中；主机名 TXT 先给出，证书 TXT 再检测一次补上
   setDns(host, { txt: [verifyValue(ws, host)] });
   await check(id);
   row = await rowOf(id);
   assert.equal(row.status, "issuing");
   assert.equal(row.lastCheckCode, "CF_OWNERSHIP_PENDING");
+  assert.equal(fake.hostname(host)!.ssl.method, "txt");
   assert.equal(S.nextActionOf(row), "set_dns");
+  await check(id);
+  v = await S.domainView(ctx, id);
+  assert.deepEqual(v.records.map((r) => r.purpose), ["verify", "cf_ownership", "ssl", "cname"]);
+  assert.deepEqual(v.pendingRecords, []);
+  const own = v.records.find((r) => r.purpose === "cf_ownership")!;
+  const ssl = v.records.find((r) => r.purpose === "ssl")!;
+  assert.equal(own.name, `_cf-custom-hostname.${host}`);
+  assert.equal(own.hostLabel, "_cf-custom-hostname.lp");
+  assert.equal(ssl.name, `_acme-challenge.${host}`);
   addTxt(own.name, own.value);
   await check(id);
   assert.equal((await rowOf(id)).lastCheckCode, "SSL_TXT_PENDING");
@@ -304,23 +315,31 @@ test("prevalidation migrates without downtime（C3）：主机名正在别处使
   assert.equal(fake.kvGet(`host:${host}`), undefined, "切 CNAME 之前不写路径表");
   await check(id);
   assert.equal(await notes(id, "domain_cert_ready"), 1, "只通知一次");
-  // 切 CNAME
+  // 重新签发沿用 txt（评审 I-2）
   setDns(host, { cname: TARGET });
   await check(id);
   row = await rowOf(id);
   assert.equal(row.status, "active");
   assert.ok(fake.kvGet(`host:${host}`), "连上时写了路径表");
   assert.equal(await notes(id, "domain_active"), 1);
+  await repo(Domains).update({ id }, { status: "attention", lastCheckCode: "SSL_FAILED" });
+  const re = await app.request(`/domains/${id}/reissue`, "POST");
+  assert.equal(re.status, 200, re.text);
+  assert.equal(fake.hostname(host)!.ssl.method, "txt", "重新签发按建主机名时的验证方式");
+  assert.equal(JSON.parse((await rowOf(id)).cfValidation!).method, "txt");
   await S.deleteDomain(ctx, id, {}, "zh"); // 不占后面用例的 20 个名额
 });
 
-test("prevalidation: new subdomain stays http；o2o 不支持预验证改 http；同一主机名两个工作空间共用一个主机名、释放时不删别人的", async () => {
+test("prevalidation: new subdomain stays http；o2o 不支持预验证改 http", async () => {
+  await freeSlots();
   // 新子域名（没有记录）：http，只有 Kumi TXT + CNAME 两条，主机名等 TXT 通过才建
   const fresh = "lp.newsub-a.com";
   const fid = await addOk(fresh);
   await check(fid);
   assert.equal((await rowOf(fid)).cfHostnameId, null);
-  assert.deepEqual((await S.domainView(ctx, fid)).records.map((r) => r.purpose), ["verify", "cname"]);
+  const fv = await S.domainView(ctx, fid);
+  assert.deepEqual(fv.records.map((r) => r.purpose), ["verify", "cname"]);
+  assert.deepEqual(fv.pendingRecords, []);
   proveOwnership(fresh);
   await check(fid);
   assert.equal(fake.hostname(fresh)!.ssl.method, "http");
@@ -329,7 +348,6 @@ test("prevalidation: new subdomain stays http；o2o 不支持预验证改 http�
   const o2o = "o2o-shop.brand-c.com";
   setDns(o2o, { cname: "brand-c.com.cdn.cloudflare.net", txt: [verifyValue(ws, o2o)] });
   const oid = await addOk(o2o);
-  await check(oid);
   await check(oid);
   let row = await rowOf(oid);
   assert.equal(row.status, "issuing");
@@ -340,21 +358,46 @@ test("prevalidation: new subdomain stays http；o2o 不支持预验证改 http�
   fake.setHostname(o2o, { status: "active", sslStatus: "active" });
   await check(oid);
   assert.equal((await rowOf(oid)).status, "active");
+  for (const d of [fid, oid]) await S.deleteDomain(ctx, d, {}, "zh");
+});
 
-  // 两个工作空间同时添加正在使用的同一主机名：共用本区一个主机名；B 删除（释放）时 A 还登记着，不删
-  const shared = "lp.shared-a.com";
-  setDns(shared, { cname: "lp.elsewhere.example" });
-  const a = await addOk(shared);
-  await check(a);
-  const Bctx = { workspaceId: B.workspaceId, userId: B.userId, role: "owner" as const };
-  const bView = await S.addDomain(Bctx, { host: shared });
-  await S.runCheck(B.workspaceId, bView.id);
-  assert.equal((await rowOf(bView.id)).cfHostnameId, (await rowOf(a)).cfHostnameId);
-  await S.deleteDomain(Bctx, bView.id, {}, "zh");
-  await S.runCheck(B.workspaceId, bView.id);
-  assert.ok(fake.hostname(shared), "A 还登记着：主机名没删");
-  assert.equal((await rowOf(bView.id)).cfHostnameId, null);
-  for (const d of [fid, oid, a]) await S.deleteDomain(ctx, d, {}, "zh");
+test("hostname belongs to the claim holder（评审 C-1）：B 先加未验证、A 验证上线；B 彻底删除 / B 的工作空间删除都不动 A 的主机名", async () => {
+  await freeSlots();
+  const host = "lp.shared-a.com";
+  // B 先添加（没证明所有权）：不建主机名、不记 cfHostnameId
+  const B2 = await seedWorkspace({ workspaceId: "ws_dom_b2", userId: "u_dom_b2", name: "B2" });
+  const bctx = { workspaceId: B2.workspaceId, userId: B2.userId, role: "owner" as const };
+  const b1 = await S.addDomain(bctx, { host });
+  await S.runCheck(B2.workspaceId, b1.id);
+  assert.equal((await rowOf(b1.id)).cfHostnameId, null);
+  const B3 = await seedWorkspace({ workspaceId: "ws_dom_b3", userId: "u_dom_b3", name: "B3" });
+  const b3ctx = { workspaceId: B3.workspaceId, userId: B3.userId, role: "owner" as const };
+  const b2 = await S.addDomain(b3ctx, { host });
+  // A 验证、认领、建主机名、上线
+  const a = await activeDomain(host);
+  const hid = (await rowOf(a)).cfHostnameId!;
+  assert.ok(fake.hostname(host));
+  // B 再检测：被 A 认领 → HOSTNAME_TAKEN_KUMI，清掉自己的引用（模拟一份旧引用也会被清掉）
+  await repo(Domains).update({ id: b1.id }, { cfHostnameId: hid });
+  setDns(host, { txt: [verifyValue(B2.workspaceId, host)], cname: TARGET });
+  await S.runCheck(B2.workspaceId, b1.id);
+  const brow = await rowOf(b1.id);
+  assert.equal(brow.lastCheckCode, "HOSTNAME_TAKEN_KUMI");
+  assert.equal(brow.cfHostnameId, null);
+  // 就算 B 的行还留着同一个主机名的引用：彻底删除不碰 A 的主机名
+  await repo(Domains).update({ id: b1.id }, { cfHostnameId: hid });
+  const { purgeAsset } = await import("../server/assets/repo.ts");
+  await purgeAsset(bctx, b1.id);
+  assert.ok(fake.hostname(host), "B 彻底删除不删 A 的主机名");
+  assert.equal(fake.hostname(host)!.id, hid);
+  // 另一个工作空间 B3 也早早加了同一主机名并留着旧引用：删除它的工作空间也不碰
+  await repo(Domains).update({ id: b2.id }, { cfHostnameId: hid });
+  const { deleteWorkspace } = await import("../server/workspace-delete.ts");
+  await deleteWorkspace(B3.userId, B3.workspaceId, { confirmName: "B3" }, { lang: "zh" });
+  assert.ok(fake.hostname(host), "删除 B 的工作空间不删 A 的主机名");
+  assert.equal((await repo(DomainClaims).findOneBy({ host }))?.domainId, a);
+  assert.equal((await rowOf(a)).status, "active");
+  await S.deleteDomain(ctx, a, {}, "zh");
 });
 
 test("CF unavailable postpones without state change：5xx / 限流只推迟（限流按 Retry-After），不改状态", async () => {

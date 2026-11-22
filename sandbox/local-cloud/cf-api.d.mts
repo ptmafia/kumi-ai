@@ -24,7 +24,7 @@ export type FakeCf = {
   /** 接下来 n 个请求回 429（可带 Retry-After 秒数） */
   rateLimitNext(n: number, retryAfterSeconds?: number): void;
   calls: { method: string; path: string }[];
-  /** 模拟的 SaaS 区 id 与路径表 KV 命名空间 id */
+  /** 模拟的 SaaS 区 id 与边缘 KV 命名空间 id */
   zoneId: string;
   kvNamespace: string;
   /** 自定义主机名的当前样子（与官方 GET 返回的结构一致） */
@@ -58,7 +58,7 @@ export function startFakeCloudflare(o: {
   stateDir?: string;
   hostnameMode?: FakeCfHostnameMode;
   activateAfterMs?: number;
-  /** 分发 Worker 的脚本名（缺省 kumi-dispatch）与 bindings（缺省 DOMAINS → kvNamespace；null = 脚本不存在） */
+  /** 分发 Worker 的脚本名（缺省 kumi-dispatch）与 bindings（缺省 EDGE_KV → kvNamespace；null = 脚本不存在） */
   dispatchWorker?: string;
   dispatchBindings?: any[] | null;
   /** 假 DNS 文件（缺省 KUMI_FAKE_DNS_FILE）与 CNAME 目标（缺省 CF_SAAS_CNAME_TARGET）：预验证（ssl.method = txt）按它们推算状态 */

@@ -171,6 +171,23 @@ async function unpublishApps(workspaceId: string): Promise<void> {
   }
 }
 
+/** 落地页的边缘脚本写墓碑（删工作空间前）：平台没配应用发布时只记日志 */
+async function unpublishLandingScripts(pages: { id: string; slug: string }[]): Promise<void> {
+  if (!pages.length) return;
+  const { platformPublishConfig } = await import("./engine/cloudflare-platform");
+  const cfg = platformPublishConfig();
+  if (!cfg) return void log.warn("删除工作空间：平台未开通应用发布，跳过下线落地页", { count: pages.length });
+  const { unpublishScript } = await import("./engine/cloudflare-publish");
+  const { pageScriptName } = await import("../shared/landing-pages/source.ts");
+  for (const p of pages) {
+    try {
+      await unpublishScript(cfg, pageScriptName(p.id));
+    } catch (e) {
+      fail(409, "落地页「{name}」没能下线：{error}，请稍后重试", { name: p.slug, error: e instanceof Error ? e.message : String(e) }, { code: "workspace_lp_unpublish_failed" });
+    }
+  }
+}
+
 /** 进程里这个工作空间的会话：关掉开着的 durable 会话、结束沙箱计时（它们收尾时会写库，必须在删行之前） */
 async function closeLiveSessions(workspaceId: string, sessionIds: string[]): Promise<void> {
   const { closeDurableSession } = await import("./engine/durable/kumi-run.ts");
@@ -321,7 +338,9 @@ export async function deleteWorkspace(
   const hosts = await (await import("./domains/service.ts")).releaseWorkspaceDomains(workspaceId);
   // 落地页的应用发布地址（KV alias:<slug> / script:<脚本>）：删完库再同步，键随之删掉（每天的对账兜底）
   const { LandingPages } = await import("./db/entities.ts");
-  const edgePages = await repo(LandingPages).find({ where: { workspaceId, publishedVersion: Not(IsNull()) }, select: { id: true, slug: true } });
+  const edgePages = await repo(LandingPages).find({ where: { workspaceId, publishedVersion: Not(IsNull()) }, select: { id: true, slug: true, host: true } });
+  // 发在边缘的落地页脚本（lpp-<hex>）先写墓碑（同应用下线：失败就不删，免得留下没人管的线上页面；评审 M-7）
+  await unpublishLandingScripts(edgePages.filter((p) => p.host === "edge"));
   await closeLiveSessions(workspaceId, sessionIds);
   await deleteRows(ws!, userId, counts);
   if (edgePages.length) {

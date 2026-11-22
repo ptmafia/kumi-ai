@@ -330,6 +330,8 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
     // 发到客户域名：旧地址怎么处理、装不装 Ptengine 追踪代码（确认卡上写清楚）
     const domainLines = place ? await domainPreviewLines(ctx, row, place, planned.url, ui) : toKumi ? await leaveDomainLines(row, ui) : [];
     if (addr?.place?.attention) domainLines.push(translate(ui, msg("域名需要处理：发布后访客暂时可能打不开")));
+    // 应用发布地址经边缘 KV 的映射找到页面（各地缓存 1 分钟）：第一次上线或换了地址时说清楚
+    if (!place && planned.host === "edge" && planned.url !== row.publishedUrl) domainLines.push(translate(ui, msg("应用发布地址最多 1 分钟内在各地生效")));
     if (action === "pause") {
       if (!row.publishedVersion) return { summary: [], blocking: [translate(ui, msg("落地页还没有发布"))] };
       return { url: row.publishedUrl ?? undefined, summary: [translate(ui, msg("下线后这个地址就打不开了，随时可以重新发布"))], blocking: [] };

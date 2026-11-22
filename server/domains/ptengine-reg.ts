@@ -1,7 +1,8 @@
 // Ptengine 采集登记（domains.ptengineReg；设计 docs/superpowers/specs/2026-11-22-domains.md §3.5、§5；计划 Task 6；检查点 CP-1 / CP-2 / CP-3）。
 //
-// 状态：none（没绑档案）/ covered（档案的采集域名里有这个主机的上级域名，与 SDK 同一口径 coveredBy）/ needs_action（要登记主域 ptengineRegDomain）/
-//   registered（Kumi 经 Ptengine 接口登记好了）/ failed（登记失败，域名照常可用，可「重试登记」）。
+// 覆盖状态（ptengineReg）：none（没绑档案）/ covered（档案的采集域名里有这个主机的上级域名，与 SDK 同一口径 coveredBy）/ needs_action（要登记主域 ptengineRegDomain）/
+//   failed（登记失败，域名照常可用，可「重试登记」）。「是不是 Kumi 登记进去的」另记在 ptengineRegisteredAt（删除时能否「同时从档案移除」看它）：
+//   Kumi 登记成功 → covered + ptengineRegisteredAt；之后 Ptengine 那边删掉了这个主域，重新检查时照常退回 needs_action（清掉 ptengineRegisteredAt）并重新计时提醒。
 // - 添加域名、换档案时按库里档案的采集域名（ptengine_profiles.domains）算，不调 Ptengine；
 // - 「重新检查」重新取档案的采集域名（开关关：profilesByPermission，现有唯一的读接口；开关开：profileTrackingDomains，SDK 白名单的真实来源）写回档案，
 //   再把这个档案下的域名都比一次。结论只说「Ptengine 档案设置里看到了 / 没看到」（CP-2：profilesByPermission 与 SDK 白名单是否同步未知，不承诺一定在采集）；
@@ -59,7 +60,9 @@ async function storedDomains(workspaceId: string, profileAssetId: string | null)
 export function regFields(prev: Pick<DomainRow, "ptengineReg" | "ptengineRegDomain"> | null, calc: RegCalc, t: number): Partial<DomainRow> {
   if (prev && prev.ptengineReg === calc.reg && prev.ptengineRegDomain === calc.regDomain) return {};
   const changed = !prev || prev.ptengineReg !== calc.reg;
-  return { ptengineReg: calc.reg, ptengineRegDomain: calc.regDomain, ...(changed ? { ptengineRegAt: t, ptengineRemindedAt: null } : {}) };
+  // 换档案（prev = null）或不再被覆盖：「Kumi 登记的」不再成立
+  const dropRegistered = !prev || calc.reg !== "covered";
+  return { ptengineReg: calc.reg, ptengineRegDomain: calc.regDomain, ...(changed ? { ptengineRegAt: t, ptengineRemindedAt: null } : {}), ...(dropRegistered ? { ptengineRegisteredAt: null } : {}) };
 }
 
 /** 添加 / 换档案时：按库里的采集域名算（不调 Ptengine） */
@@ -102,8 +105,8 @@ const roleCanEdit = (ctx: Context): boolean => ctx.role !== "viewer" && ctx.role
 // ---------------------------------------------------------------- 视图
 
 /** 删除确认里能不能多一个「同时从档案移除」：开关开、Kumi 登记的、工作空间里没有同主域的别的域名（回收站里的也算：恢复后还要靠它采集） */
-export async function removeOptionOf(row: Pick<DomainRow, "id" | "workspaceId" | "ptengineReg" | "ptengineRegDomain" | "profileAssetId">): Promise<boolean> {
-  if (!trackingDomainsApiEnabled() || row.ptengineReg !== "registered" || !row.ptengineRegDomain || !row.profileAssetId) return false;
+export async function removeOptionOf(row: Pick<DomainRow, "id" | "workspaceId" | "ptengineReg" | "ptengineRegDomain" | "profileAssetId" | "ptengineRegisteredAt">): Promise<boolean> {
+  if (!trackingDomainsApiEnabled() || row.ptengineRegisteredAt == null || row.ptengineReg !== "covered" || !row.ptengineRegDomain || !row.profileAssetId) return false;
   const others = await repo(Domains).find({ where: { workspaceId: row.workspaceId }, select: { id: true, host: true } });
   return !others.some((o) => o.id !== row.id && coveredBy(o.host, [row.ptengineRegDomain!]));
 }
@@ -178,14 +181,13 @@ async function readProfileDomains(ctx: Context, p: LoadedProfile): Promise<ReadD
 
 /**
  * 档案的采集域名写进库之后（只由唯一写口 profiles.ts setProfileDomains 在它的事务里调）：这个档案下的域名逐个重算（needs_action / covered 之间变化）。
- * Kumi 登记好的 registered 不动——它说的是「Kumi 登记进去的」（删除时能不能同时从档案移除看它），也不因为 profilesByPermission 暂时没同步而退回（CP-2）；
+ * Kumi 登记过的也一样按列表算：Ptengine 那边删掉了这个主域就退回 needs_action（清掉 ptengineRegisteredAt）并重新计时提醒；
  * failed 只在算出 covered 时才改（否则保留「重试登记」）。条件写，带读取时间条件（readAt）。
  */
 export async function resettleProfile(workspaceId: string, profileAssetId: string, read: ReadDomains, readAt: number): Promise<void> {
   const rows = await repo(Domains).find({ where: { workspaceId, profileAssetId } });
   const t = schedulerNow();
   for (const r of rows) {
-    if (r.ptengineReg === "registered") continue;
     const calc = computeReg(r.host, read.domains, read);
     if (r.ptengineReg === "failed" && calc.reg !== "covered") continue;
     await writeReg(r, regFields(r, calc, t), { readAt });
@@ -243,14 +245,14 @@ async function requireWrite(ctx: Context, profileAssetId: string): Promise<Loade
 }
 
 /**
- * 调 addProfileTrackingDomain（服务端内部写）并写回：registered（或 Ptengine 说已覆盖 → covered）/ failed。审计 Kumi 用户 + 档案 + 请求 + 结果。
+ * 调 addProfileTrackingDomain（服务端内部写）并写回：covered + ptengineRegisteredAt（Kumi 登记的；Ptengine 说本来就覆盖时不记 ptengineRegisteredAt）/ failed。审计 Kumi 用户 + 档案 + 请求 + 结果。
  * 调用方已核过开关与权限、拿到了明确勾选。
  */
 async function doRegister(ctx: Context, row: DomainRow, p: LoadedProfile): Promise<void> {
   const domain = row.ptengineRegDomain || registrableDomain(row.host);
   const lease = `domain-ptreg-run:${row.id}`;
   if (!(await tryAcquire(lease, 1, REGISTER_LEASE_MS))) fail(409, "正在登记这个域名，请稍后再试", undefined, { code: "domain_ptreg_busy" });
-  let result: "registered" | "covered" | "failed" = "failed";
+  let result: "registered" | "covered" | "failed" = "failed"; // registered 只用于审计：库里写 covered + ptengineRegisteredAt
   let code = "";
   let seen: ReadDomains | null = null;
   const readAt = await domainsReadClock();
@@ -271,7 +273,7 @@ async function doRegister(ctx: Context, row: DomainRow, p: LoadedProfile): Promi
   const t = schedulerNow();
   // Ptengine 说已覆盖：regDomain 与 computeReg 一致，记命中的那条采集域名（按 coveredBy 在返回的列表里找）
   const regDomain = result === "covered" && seen ? (computeReg(row.host, seen.domains, seen).regDomain ?? domain) : domain;
-  await writeReg(row, { ptengineReg: result, ptengineRegDomain: regDomain, ptengineRegAt: t, ptengineRemindedAt: null });
+  await writeReg(row, { ptengineReg: result === "failed" ? "failed" : "covered", ptengineRegDomain: regDomain, ptengineRegAt: t, ptengineRemindedAt: null, ...(result === "registered" ? { ptengineRegisteredAt: t } : {}) });
   if (seen?.domains.length) await setProfileDomains(ctx.workspaceId, p.asset.id, seen, readAt).catch(() => false);
   await audit(ctx, "domain.ptengine_register", row.id, { host: row.host, profileAssetId: p.asset.id, sid: p.row.sid, domain, request: "addProfileTrackingDomain", result, ...(code ? { code } : {}) });
   if (result === "failed") log.warn("[domains] Ptengine 登记失败", { domainId: row.id, code });
@@ -326,7 +328,7 @@ export async function removeAfterDelete(ctx: Context, row: DomainRow, p: LoadedP
       result = "removed";
       await setProfileDomains(ctx.workspaceId, p.asset.id, trackingDomainList(v), readAt).catch(() => false);
       // 主域已从档案移除：域名行回到 needs_action（重新计时提醒），removeOption 随之为 false；从回收站恢复后照实显示「需要登记」
-      await writeReg(row, { ptengineReg: "needs_action", ptengineRegDomain: domain, ptengineRegAt: schedulerNow(), ptengineRemindedAt: null });
+      await writeReg(row, { ptengineReg: "needs_action", ptengineRegDomain: domain, ptengineRegAt: schedulerNow(), ptengineRemindedAt: null, ptengineRegisteredAt: null });
     } else code = errorCodeOf(body) || `HTTP_${r.status}`;
   } catch (e) {
     code = e instanceof ApiError ? String(e.code ?? e.status) : e instanceof Error ? e.message.slice(0, 120) : "error";

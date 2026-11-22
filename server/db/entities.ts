@@ -508,6 +508,11 @@ export type DomainRow = {
   profileAssignedVia: string | null;
   profileAssignedAt: number | null;
   profileAssignedBy: string | null;
+  /** 初始化自动归属（只由 server/integrations/ptengine/init.ts 写，人为操作不清）：自动归到的档案与时间。清单的「自动归属 / 已改回 / 已改到别处 / 撤销」都按它判断 */
+  autoProfileId: string | null;
+  autoAssignedAt: number | null;
+  /** Kumi 经 Ptengine 接口把主域登记进档案的时间（null = 不是 Kumi 登记的）：删除时能否「同时从档案移除」看它；覆盖状态在 ptengineReg */
+  ptengineRegisteredAt: number | null;
   /** C2：整域 301 到同一工作空间里的另一个域名（主机名）；设了就不能再发页面 */
   redirectHost: string | null;
   /** C4：这个域名自己的 404 页（发布在本域名上的落地页 id；页面下线 / 换域名时自动清空） */
@@ -2730,6 +2735,9 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       profileAssignedVia: key({ length: 16, nullable: true }),
       profileAssignedAt: ms({ nullable: true }),
       profileAssignedBy: key({ length: 64, nullable: true }),
+      autoProfileId: key({ length: 64, nullable: true }),
+      autoAssignedAt: ms({ nullable: true }),
+      ptengineRegisteredAt: ms({ nullable: true }),
       redirectHost: key({ length: 253, nullable: true }),
       notFoundPageId: key({ length: 64, nullable: true }),
       cfValidation: text({ nullable: true }),

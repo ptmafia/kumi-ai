@@ -167,7 +167,7 @@ test("domains config hidden when any env missing", async () => {
     CF_PUBLISH_URL_TEMPLATE: "https://{name}.apps.kumi-pages.com/",
     CF_SAAS_ZONE_ID: "zone1",
     CF_SAAS_CNAME_TARGET: "domains.kumi-pages.com",
-    CF_DOMAINS_KV_NAMESPACE_ID: "kv1",
+    CF_EDGE_KV_NAMESPACE_ID: "kv1",
     KUMI_PUBLIC_URL: "https://kumi.example.com",
     CF_SANDBOX_URL: "https://kumi-sandbox.acme.workers.dev",
     CF_SANDBOX_TOKEN: "sbx",
@@ -192,7 +192,7 @@ test("domains config hidden when any env missing", async () => {
     for (const h of ["domains.kumi-pages.com", "apps.kumi-pages.com", "kumi-pages.com", "kumi.example.com", "example.com", "kumi-sandbox.acme.workers.dev", "preview.kumi-sbx.com", "mcp-ui.kumi-sbx.com"])
       assert.ok(cfg.reservedHosts.includes(h), h);
     // 缺任何一项（含应用发布配置）都整体不显示
-    for (const k of ["CF_SAAS_ZONE_ID", "CF_SAAS_CNAME_TARGET", "CF_DOMAINS_KV_NAMESPACE_ID", "CF_PUBLISH_NAMESPACE", "CF_API_TOKEN"]) {
+    for (const k of ["CF_SAAS_ZONE_ID", "CF_SAAS_CNAME_TARGET", "CF_EDGE_KV_NAMESPACE_ID", "CF_PUBLISH_NAMESPACE", "CF_API_TOKEN"]) {
       apply({ ...full, [k]: undefined });
       assert.equal(platformDomainsConfig(), undefined, `缺 ${k}`);
     }
@@ -220,7 +220,7 @@ test("domains config hidden when any env missing", async () => {
   assert.match(validateConfig({ ...prod, CF_SAAS_CNAME_TARGET: "domains.apps.localhost" }).errors.join(), /CF_SAAS_CNAME_TARGET/);
   assert.match(validateConfig({ ...prod, KUMI_FAKE_DNS_FILE: "data/local-cloud/dns.json" }).errors.join(), /KUMI_FAKE_DNS_FILE/);
   // 三项全配（再加应用发布）时公网主机名的 CNAME 目标通过；三项只配一部分另有「全配或全不配」的错误（tests/config.test.ts）
-  const saas = { CF_SAAS_ZONE_ID: "z", CF_DOMAINS_KV_NAMESPACE_ID: "kv", CF_ACCOUNT_ID: "a", CF_API_TOKEN: "t", CF_PUBLISH_NAMESPACE: "n", CF_PUBLISH_URL_TEMPLATE: "https://{name}.apps.kumi-pages.com/" };
+  const saas = { CF_SAAS_ZONE_ID: "z", CF_EDGE_KV_NAMESPACE_ID: "kv", CF_ACCOUNT_ID: "a", CF_API_TOKEN: "t", CF_PUBLISH_NAMESPACE: "n", CF_PUBLISH_URL_TEMPLATE: "https://{name}.apps.kumi-pages.com/" };
   assert.deepEqual(validateConfig({ ...prod, ...saas, CF_SAAS_CNAME_TARGET: "domains.kumi-pages.com" }).errors, []);
   assert.doesNotMatch(validateConfig({ NODE_ENV: "development", CF_SAAS_CNAME_TARGET: "domains.apps.localhost", KUMI_FAKE_DNS_FILE: "x.json" }).errors.join(), /CF_SAAS_CNAME_TARGET|KUMI_FAKE_DNS_FILE/);
 });

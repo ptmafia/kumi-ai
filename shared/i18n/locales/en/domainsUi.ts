@@ -173,7 +173,6 @@ const dict: Record<string, string> = {
   "今天内要完成验证": "Verify by the end of today",
   "还剩 {n} 天": "{n} days left",
   "已覆盖": "Covered",
-  "已登记": "Registered",
   "需要在 Ptengine 添加": "Add in Ptengine",
   "登记失败": "Registration failed",
   "没有档案": "No profile",

@@ -22,7 +22,7 @@ Object.assign(process.env, {
   CF_PUBLISH_URL_TEMPLATE: "https://{name}.apps.kumi-lpdom.dev/",
   CF_SAAS_ZONE_ID: CF.zoneId,
   CF_SAAS_CNAME_TARGET: TARGET,
-  CF_DOMAINS_KV_NAMESPACE_ID: CF.kvNamespace,
+  CF_EDGE_KV_NAMESPACE_ID: CF.kvNamespace,
   KUMI_FAKE_DNS_FILE: dnsFile,
   PTENGINE_TRACKING_JS_HOST: "https://js.ptengine.example",
 });
@@ -486,7 +486,7 @@ test("kv rate limited publish returns pending：路径表写入撞上限流不�
   const host = "lp.queued-a.com";
   const d = await activeDomain(host);
   const p = await newPage("稍后生效");
-  // 限流只打在写路径表 KV 那一下（脚本上传另有自己的重试）
+  // 限流只打在写边缘 KV 那一下（脚本上传另有自己的重试）
   const R = await import("../server/domains/routes.ts");
   R._setSyncHookForTests(async (stage, did) => {
     if (stage === "beforePut" && did === d) fake.rateLimitNext(1, 30);
@@ -734,6 +734,11 @@ test("apps address follows the page（A1 + C5）：应用发布地址经 alias �
     assert.deepEqual(aliasOf(next), { script: sc(p) });
     assert.equal((await appsAddr(old)).status, 404);
     assert.equal((await appsAddr(next)).status, 301);
+    // 释放的 slug 冷却 60 秒：别的页面这段时间不能拿走（各地缓存的旧映射先过期，评审 M-6）
+    const taker = await newPage("抢旧地址");
+    const cool = await app.request(`/landing-pages/${taker.id}/address`, "POST", { slug: old });
+    assert.equal(cool.status, 409, cool.text);
+    assert.equal(cool.body.code, "slug_cooling");
     // 关掉应用发布：客户域名照常，应用发布地址的映射由后台任务删掉 → 404
     await setSwitch(false);
     await drain();
@@ -828,6 +833,10 @@ test("redirect domain（C2）：只能跳到同一工作空间的另一个域名
   assert.deepEqual((await app.request(`/domains/${db}`)).body.redirectedFrom, [ha]);
   // 成环
   assert.equal((await put(db, { redirectHost: ha })).body.code, "domain_redirect_loop");
+  // 只能跳到已连接的域名（评审 M-3）
+  await repo(Domains).update({ id: dc }, { status: "issuing" });
+  assert.equal((await put(db, { redirectHost: hc })).body.code, "domain_redirect_target");
+  await repo(Domains).update({ id: dc }, { status: "active" });
   // 设了跳转的域名不能发页面
   const p = await newPage("跳转域名上的页");
   const r = await publish(p.id, { domainId: da, path: "/" });

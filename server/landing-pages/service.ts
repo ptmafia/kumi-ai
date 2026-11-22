@@ -66,7 +66,7 @@ export { normalizeSettings, settingsOf };
 
 export const hostOf = (row: Pick<LandingPageRow, "host" | "publishedVersion">): LandingPageHost | null => (row.publishedVersion && (row.host === "edge" || row.host === "kumi") ? row.host : null);
 
-/** 现在发布会用哪种托管、发到哪：平台配齐应用发布与边缘路由 KV、且工作空间开了应用发布 → 边缘（应用发布地址 lp-<slug>），否则 Kumi 托管 */
+/** 现在发布会用哪种托管、发到哪：平台配齐应用发布与边缘 KV、且工作空间开了应用发布 → 边缘（应用发布地址 lp-<slug>），否则 Kumi 托管 */
 export async function plannedHost(ctx: Context, slug: string, base: string): Promise<{ host: LandingPageHost; url: string }> {
   const { publishedUrl } = await import("../engine/cloudflare-publish.ts");
   const cfg = await (await import("./publish.ts")).landingEdgeFor(ctx);

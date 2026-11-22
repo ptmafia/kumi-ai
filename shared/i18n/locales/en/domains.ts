@@ -68,7 +68,7 @@ const dict: Record<string, string> = {
   "404 页要选发布在这个域名上的页面": "The 404 page must be a page published on this domain.",
   "这个域名上还有 {n} 个已发布的页面：设跳转前先把它们下线或换到别的地址": "This domain still has {n} published pages. Unpublish them or move them to another address before setting a redirect.",
   "不能跳转到这个域名自己": "A domain can't redirect to itself.",
-  "只能跳转到这个工作空间里另一个已连接或正在接入的域名": "You can only redirect to another domain in this workspace that is connected or being set up.",
+  "只能跳转到这个工作空间里另一个已连接的域名": "You can only redirect to another connected domain in this workspace.",
   "{to} 已经跳转回这个域名了，不能互相跳转": "{to} already redirects back to this domain. Two domains can't redirect to each other.",
 };
 export default dict;

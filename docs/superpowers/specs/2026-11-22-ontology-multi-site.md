@@ -298,6 +298,7 @@ Ptengine 数据包 v3（`PTENGINE_PACK_VERSION = "3"`）：
 | T9 | Agent：`describe_ontology` 站点段、站点叫法进 `resolve_entity`、出处写站点；不存在 / 被移除站点的回答与卡片；小对照 | S | T3 |
 | T10 | 「今天」全站骤降按站点、信号点名站点 | S | T3 |
 | T11 | 一次性迁移脚本；文档与三语帮助站 | S | 全部 |
+| T12 | 收尾整改批次 3 留下的单站点痕迹：① `server/integrations/ptengine/init-tool.ts` 的 `forModel` 里「本体目前接的是「X」的数据（一个本体只接一个站点）」改成按站点清单说（这个档案在不在本体里、要加进来去设置）；② 落地页类型（`server/landing-pages/ontology.ts`）加外键关系 `landing_page.site → site.site_id`，删掉 `site_name` 副本（站点名经关系从站点实体取，改名不再要后台重写）、`lp_onto_rewrite` 只留按域名换档案那一种 | S | T3 |
 
 关键路径：T1 → T2 → T3 →（T4、T8、T9 并行）；T5、T7 可与 T2 并行。
 

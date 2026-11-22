@@ -47,6 +47,18 @@
 - 〔上线前〕「Kumi」的商标（中国、日本、美国第 9 类与第 42 类）与域名尚未核实，对外发布前确认。
 - 〔上线前〕分享卡片：`public/brand/og-image.png` 已生成，`index.html` 与落地页还没有 `og:image` / `twitter:card` / `canonical`——要写带正式域名的绝对地址，定了域名再加（[brand.md](brand.md)「文件清单」）。
 
+### 客户自定义域名（落地页发到客户自己的域名）
+
+功能、本地假服务与第 1 期验收见 [specs/2026-11-22-native-p1-acceptance.md](superpowers/specs/2026-11-22-native-p1-acceptance.md)（走查脚本 `scripts/native-p1-walkthrough.mjs`）。真实环境只差下面几项：
+
+- **真实 SaaS 区配置：只剩填值**〔上线前〕：配置动作已由脚本幂等完成。① 在应用发布的那个区上开通 Cloudflare for SaaS（控制台开通，按账号计费）；② `CF_API_TOKEN` 补该区 SSL and Certificates:Edit、DNS:Edit、Workers Routes:Edit、Zone:Read 与账号 Workers KV Storage:Edit；③ 运行 `node scripts/cloudflare-publish-setup.mjs --saas-zone <区>`（建 `fallback.<区>` 回源、`domains.<区>` CNAME 目标、全路径路由、给分发 Worker 绑 `EDGE_KV`），把打印的 `CF_SAAS_ZONE_ID` / `CF_SAAS_CNAME_TARGET` / `CF_EDGE_KV_NAMESPACE_ID` / `CF_DISPATCH_WORKER` 写进 `.env`（只配一部分生产环境拒绝启动）；④ 重启后在平台管理「域名健康」点「立即对账」，分发服务配置显示「正常」。预发与生产各用自己的 KV 与分发 Worker（[DEPLOY.md](DEPLOY.md) 对应一行）。
+- **真实测试域名全链路走查**〔上线前〕（验收第 1、2、4 条的上线前部分）：用一个自己的测试域名，各走一次并记下从添加到「已连接」的时间（要求 ≤ 15 分钟）：灰云子域名（http 验证）、橙云子域名（主机名在客户自己的 Cloudflare 区 → `PREVALIDATION_UNSUPPORTED`，直接切 CNAME）、根域名 CNAME 拉平、正在用的网站（提前签发证书 → `cert_ready` → 切 CNAME，全程不断站）。同一域名上再核对：改路径后旧路径 1 分钟内 404（边缘 KV 缓存 60 秒）；www ↔ 根域跳转 301；自己的 404 页；`robots.txt` / `sitemap.xml`；应用发布地址 301 到客户地址、关「应用发布」后 404；页面在 Ptengine 实时里有访问（SDK 发包要求主域在档案采集域名里，本地 `*.localhost` 上 SDK 自己停在「no match domain」）。
+- **域名服务真实返回形态核对**〔上线前〕：`server/domains/cloudflare.ts` 按官方文档认的固定英文文本与错误码——1406（本区重复）、1407–1411 / 1404–1405（不接受 / 配额）、CAA 拦截、预验证不支持（`None of the A or AAAA records are owned by this account…`）、被别的 SaaS 区占用（`custom hostname does not CNAME to this zone.`）——在真实区里各造一次核对原文；被占用的判断还要核对宽限期 `TAKEN_EXTERNAL_AFTER_MS`（15 分钟）是否够：拿一个挂在 Ptengine 落地页上的测试域名添加到 Kumi，CNAME 指过来后看多久判成「正在别的平台上使用」，Ptengine 那边删掉后多久连上（同时回答 PQ-5）。
+- **费用核对**〔上线前〕：Cloudflare for SaaS 前 100 个自定义主机名免费，之后按个计费；只有证明了所有权（Kumi TXT 通过）的域名才建主机名，每个工作空间最多 20 个域名。按试点工作空间数估一次月费；边缘 KV 每次访问读一次（带 60 秒缓存）、每次发布 / 改地址写一次，核对 KV 读写额度。
+- **Ptengine 登记接口到位后打开 `PTENGINE_TRACKING_DOMAINS_API`**〔Ptengine 答复后〕：步骤与验证见 §7 对应一条。
+- **验证「在 Ptengine 加主域后重新检查转为已覆盖」**〔需用户授权：CP-14 待授权写操作〕（验收第 4 条、检查点 CP-2）：在测试环境给一个测试档案的采集域名手动加一个真实测试域名的主域（不会有真实流量的那种），回 Kumi 点「已在 Ptengine 添加，重新检查」，确认 `profilesByPermission` 跟着变、域名转「已覆盖」，验完删掉这个主域。影响范围：只改这一个测试档案的采集域名，加的是不会有真实流量的主域。没授权前用假后端验证（走查脚本第 4 条）。
+- **后续项**〔以后〕：从 Ptengine 落地页不停机迁到 Kumi——同一主机名在 Ptengine 的 SaaS 区生效时 Kumi 这边签不下证书（现在判成「正在别的平台上使用」并引导先在 Ptengine 删除，中间有几分钟访问不到）；要做到不断站需要 Ptengine 侧配合（PQ-5：删除后多久释放、能否先预验证再切换）。已做完、不再是后续项的：www ↔ 根域跳转（C2）、正在用的网站先签证书再切 CNAME（C3）、每个域名自己的 404 页（C4）、客户域名上的 `robots.txt` / `sitemap.xml`（A2）、应用发布地址发到客户域名后 301、关「应用发布」后 404（A1）。
+
 ## 3. 邮件
 
 - 〔上线前〕`server/mail.ts` 的 SES 分支是占位：`KUMI_MAIL_PROVIDER=ses` 只记日志不发。现在邀请靠复制链接，邮箱验证链接写进服务端日志——生产没有发信时用户收不到验证邮件，`PLATFORM_ADMIN_EMAILS` 也就不生效（只能用 `PLATFORM_ADMIN_USER_IDS`）。
@@ -75,7 +87,7 @@
 ### 上线前必须做
 
 - **落地页托管图片**〔上线前〕（2026-11-19 图片资产化后）：`/s/:slug/img/<sha>.<ext>` 目前按 `module_media`（页面 → 图片）出这份页面登记过的任何图片，包括只在草稿里、还没发布的；上线前收窄为只出已发布版本成品里引用的图片（`server/landing-pages/hosting.ts handleHostedImage`）。
-- **托管页里的第三方代码跑在不透明源**〔上线前〕（2026-11-21 Task 13）：Kumi 托管 `/s/<slug>/` 带 CSP sandbox（不给 allow-same-origin），代码标签（GTM、像素、聊天插件）能加载、能发请求，但读写 Cookie / localStorage 会失败，统计类脚本可能计不全或每次都算新访客。落地页走客户自己的域名（设计 §15 域名管理）后在客户域名上出页、不再需要沙箱；上线前要么先上域名，要么在发布页 / 代码标签对话框里写明这条限制。
+- **托管页里的第三方代码跑在不透明源**（2026-11-21 Task 13；已由客户自定义域名解决，`/s/` 仍有沙箱）：页面发到客户自己的域名（或开了「应用发布」的应用发布地址）后在独立的源上出页、不带 CSP sandbox，代码标签（GTM、像素、聊天插件）照常读写 Cookie / localStorage。Kumi 托管 `/s/<slug>/` 仍带 CSP sandbox（不给 allow-same-origin），统计类脚本在那里可能计不全或每次都算新访客——要准确统计就发到自己的域名（发布页地址行「添加域名…」）。
 - **企划附件对协作者的可读性**〔上线前〕（2026-11-21 Task 9 复审）：新建企划时的附件存成上传人的资产（`server/plans/service.ts storeUploads`）。图片登记了「企划 → 图片」引用，协作者经企划可读；其他文件（PDF、文档等）是上传人私有的文件资产，企划共享给协作者后，他们在企划里只看到附件名、读不到内容（AI 在协作者发起的会话里也读不到）。上线前给文件附件也登记引用并按企划权限放行读取，或在共享企划时一并共享附件。
 - **落地页进回收站时的下线在事务里同步做**〔上线前〕：落地页进回收站时边缘下线在资产事务内同步调用（与应用下线同先例），上线前改为事务外或后台任务（`server/assets/hooks.ts` 的 `onTrash("landing_page")` → `takeDownForTrash`）。
 - **边缘发布的字体文件待真实边缘核对**〔上线前〕：落地页发布到边缘时产物带 `fonts/<sha>.woff2`（发布时子集化，`server/fonts/publish.ts`）。上线前在真实边缘上核对这些文件的 `Content-Type`（子集应为 `font/woff2`，回退整字体时是 `font/ttf` 等）与缓存头（内容哈希地址，应为长缓存 immutable）；Kumi 托管的已由测试覆盖。
@@ -84,7 +96,7 @@
 
 ### 上线时定、按流量调
 
-- **Kumi 落地页的自定义域名**〔上线前〕：资产库「域名」、发布页地址行 `[域名 ▾] / [路径]`、域名详情、档案详情「这个档案的域名」、导入审阅预选与对话里的添加域名都已做好（计划 2026-11-22-ptengine-native Task 3–9），本地用假服务验证。上线时只剩配真实环境：在应用发布的区上开 Cloudflare for SaaS，令牌补权限（[DEPLOY.md](DEPLOY.md) 的 `CF_SAAS_*` 一行），运行 `scripts/cloudflare-publish-setup.mjs --saas-zone <区>`（幂等配好边缘 KV 绑定、回源、CNAME 目标与全路径路由并打印 `CF_SAAS_*` / `CF_EDGE_KV_NAMESPACE_ID`），写进 `.env` 后在平台管理「域名健康」点「立即对账」确认分发服务配置正常。
+- **Kumi 落地页的自定义域名**（已由域名解决）：资产库「域名」、发布页地址行 `[域名 ▾] / [路径]`、域名详情（访问设置：跳转、404 页）、档案详情「这个档案的域名」、导入档案后的一键初始化与对话里的添加域名都已做好并通过第 1 期验收（本地假服务）；真实环境要做的见 §2「客户自定义域名」。
 - **套餐额度**〔上线前〕（设计 §14-5，这次只做了防滥用）：是否按套餐限制每月答卷数、表单数、落地页数、发布的站点数，上线时定；定了在 `shared/billing/entitlements.ts` 加权益字段、在 `server/forms/public.ts`（提交）与 `server/landing-pages/publish.ts`（发布）检查，帮助站 `help/coverage.yaml` 的 `entitlements` 同步。
 - **表单公开提交的限流没有按 IP 汇总的上限**〔真实用量后〕：表单公开提交的限流按 IP+公开码；同一 IP 换不存在的公开码探测时没有按 IP 汇总的上限（共享出口 NAT 会被连坐，上线时按流量再定）（`server/forms/public.ts` 的 `handleSubmit`）。
 - **大表单的导出与分析**〔真实用量后〕：导出一次最多 10 万份、全部读进内存；有按答案筛选时只在最新 2 万份上算。真实客户量上来后在 pg 上压测，必要时改成流式导出与后台计算。
@@ -99,7 +111,7 @@
 - **Ptengine 代理本期只读、白名单（以后按功能扩展）**〔上线前〕：只开放 `server/integrations/ptengine/proxy.ts` 的 `READ_GRAPHQL_FIELDS` / `READ_REST` 里逐个核对过的读接口（docs/API.md「ptengine」一行列全了），mutation 与 REST 写一律 403。以后做域名登记、区块配置、实验等写功能时逐项加进白名单：每一项核对 backend 源码的副作用与 sid 归属（按 id 写、不比对 sid 的要先用 Kumi 的资产记录认归属），要求编辑权限 + 确认 + 审计（Kumi 用户 + 档案 + 请求），并补越权失败用例；正文只收 JSON（上传类 multipart 到时按接口解析表单字段核对 sid）。页面分析的流式读（`/api/page-analysis/{block-insight,ai-analysis/single,ai-analysis/compare}/stream`）本期已从白名单移除：block-insight 按 summaryId / blockId 取数、Kumi 核对不了归属，且消耗 Ptengine AI 额度；热图 / 区块分析功能上线时连同归属校验（先经代理读出该 summary 属于本档案）一起加回。代理的在途请求上限（`PTENGINE_PROXY_WORKSPACE_INFLIGHT`）借用 `rate_windows` 的计数窗口（10 分钟）：窗口到期清零时，跨过这个时刻还在途的请求结束后会多还一次（计数不减到 0 以下），同一时刻可能短暂多放几个；要严格时改成按请求 id 的租约行（到期清理）。代理请求正文上限本期 2MB（只读查询用不到更大），开放写 / 上传时按接口放宽。
 - **Ptengine 上线登记采集域名的接口后打开开关**〔Ptengine 答复后〕（检查点 CP-1 / CP-2 / CP-3，计划 Task 6）：现在 `PTENGINE_TRACKING_DOMAINS_API=off`，客户域名不在档案采集范围时只引导到 Ptengine 档案设置手动添加，「重新检查」读 `profilesByPermission`，结论只说「档案设置里看到了 / 没看到」。Ptengine 按域名调研 §5 上线 `profileTrackingDomains` / `addProfileTrackingDomain` / `removeProfileTrackingDomain`（带角色与 sid 归属校验、服务端加锁追加）后：对照 `tests/helpers/fake-ptengine-backend.ts` 核对真实接口的形状与错误码 → 经用户授权在测试环境用一个测试档案登记、移除各一次（最小写操作，报告里列出）→ 打开开关。同时按 Ptengine 答复改 `PTENGINE_REG_DELAY_MIN`（「通常 N 分钟」，默认 5）；若答复 `profilesByPermission.domain` 与 SDK 白名单同步，可以把「看到了」改成「已在采集」。
 - **测试环境验证后打开写区块配置的开关**〔需用户授权：CP-14 待授权写操作〕（检查点 CP-4 / CP-14，计划 Task 12）：现在 `PTENGINE_BLOCK_CONFIG_WRITE=off`，页面发到绑了档案的客户域名后，后台任务 `lp_block_config` 只按顶层区块算出区块清单（状态 `computed`），不测坐标、不调 Ptengine。写入按 Ptengine backend 源码实现（page-analysis：`getSlpoConfigs` → `createSlpoConfig`（只建索引）→ `updateSlpoConfig` 整份覆盖，坐标由 worker 上的 Chromium 量；离开地址时 `deletePageAnalysisBE` 清掉 Kumi 写的块），只在假后端验证过。**待授权的写操作**：在测试环境用一个测试档案、一个测试页面——发布一次（建 PC / 手机两份配置并写区块）、改版再发布一次（整份覆盖）、换路径一次（旧地址删 Kumi 的块），核对 Ptengine 区块分析里能看到这几块且坐标合理（PC、手机各一次），报告里列出写了什么。通过后打开开关；打开后已发布页面要重新发布一次（或等下次发布）才会写入。上线前确认 worker 节点用的是镜像 `full` 阶段（带 Chromium），见 DEPLOY.md「多节点与按角色部署」。
-- **Ptengine 原生源**〔上线前〕（设计 §1 非目标）：Ptengine 档案已经是 Kumi 资产（Task 16，`server/integrations/ptengine`）。发布页「网站数据（晚点）」与表单的 Ptengine 三项（用户属性写入、体验内嵌、预发布数据）接下来做：把档案的追踪代码随落地页发布注入（档案详情里已有按区域拼好的代码）、热图 / 事件 / A/B 回流到「数据」页签与本体里的落地页对象。
+- **Ptengine 原生源**〔上线前〕（设计 §1 非目标）：Ptengine 档案已经是 Kumi 资产（Task 16，`server/integrations/ptengine`）。发布页「网站数据（晚点）」与表单的 Ptengine 三项（用户属性写入、体验内嵌、预发布数据）接下来做：追踪代码随落地页发布注入已做（页面发到绑了档案的客户域名时 `<head>` 最前面自动带上，计划第 1 期）；热图 / 区块数据、事件与 A/B 回流到「数据」页签与本体里的落地页对象见计划第 2、3 期。
 
 ## 8. Kumi 作为 MCP 服务端
 

@@ -65,6 +65,7 @@ const { loadProfile } = await import("../server/integrations/ptengine/profiles.t
 const { callInternalGraphql } = await import("../server/integrations/ptengine/proxy.ts");
 const { SLPO_CONFIGS_QUERY, SLPO_CREATE_MUTATION, SLPO_SAVE_MUTATION, SLPO_DELETE_BLOCKS_MUTATION } = await import("../server/integrations/ptengine/client.ts");
 const M = await import("../server/landing-pages/block-measure.ts");
+const P = await import("../server/landing-pages/measure-probe.ts");
 const { EVENT_NAME_PATTERN } = await import("../shared/forms/form.ts");
 const { beaconScript } = await import("../server/landing-pages/compile.ts");
 const { handoffSource } = await import("../server/plans/wireframe.ts");
@@ -679,6 +680,11 @@ const res = (url: string, body: string, type = "text/html; charset=utf-8") => ({
 
 test("real chromium in offline sandbox（有 Docker 与 kumi-measure 镜像时跑）：两个宽度、页面脚本受控执行、动效终态；沙箱网络层没有出口；浏览器层 WS / fetch / 预连接 / SharedWorker / sendBeacon / 外链图片全部失败", { timeout: 300_000 }, async (t) => {
   await withOfflineSandbox(t, async () => {
+    // 出口自检：在同一种离线容器里直接试四条出口，全部被挡住
+    const probe = await P.runMeasureProbe();
+    assert.equal(probe.ok, true, JSON.stringify(probe));
+    assert.deepEqual(probe.checks.map((c) => [c.name, c.blocked]), [["https_example", true], ["http_ip", true], ["udp_dns", true], ["metadata", true]]);
+    assert.equal((await P.latestMeasureProbe())!.ok, true, "结果存库");
     const page =
       `<!doctype html><html lang="zh-CN"><head><meta name="viewport" content="width=device-width"><link rel="preconnect" href="https://evil.example"><link rel="dns-prefetch" href="//evil2.example">` +
       `<style>body{margin:0}.a{height:300px}.b{height:200px}#probe{height:100px}@media (max-width:600px){.a{height:500px}}@keyframes up{from{transform:translateY(400px)}to{transform:none}}[data-pt-anim]{animation:up 10s}</style>` +
@@ -695,7 +701,7 @@ test("real chromium in offline sandbox（有 Docker 与 kumi-measure 镜像时�
       `var im=new Image();im.onload=hit;im.src="https://evil.example/i.png";` +
       `</script></body></html>`;
     const png = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64"));
-    const r = await M.measureBlocks({ pageUrl: "https://lp.measure.example/spring/", lang: "zh-CN", resources: [res("https://lp.measure.example/spring/index.html", page), { url: "https://lp.measure.example/spring/img/x.png", status: 200, headers: { "content-type": "image/png" }, body: png }] });
+    const r = await M.measureBlocks(async () => ({ pageUrl: "https://lp.measure.example/spring/", lang: "zh-CN", resources: [res("https://lp.measure.example/spring/index.html", page), { url: "https://lp.measure.example/spring/img/x.png", status: 200, headers: { "content-type": "image/png" }, body: png }] }));
     assert.deepEqual(r.PC.blocks, [{ id: "sa", yStart: 0, yEnd: 300 }, { id: "sb", yStart: 300, yEnd: 540 }, { id: "probe", yStart: 540, yEnd: 640 }]);
     assert.deepEqual(r.MOBILE.blocks, [{ id: "sa", yStart: 0, yEnd: 500 }, { id: "sb", yStart: 500, yEnd: 760 }, { id: "probe", yStart: 760, yEnd: 860 }]);
     assert.ok(r.PC.stable && r.MOBILE.stable);
@@ -744,7 +750,7 @@ test("real chromium form embed in offline sandbox（有 Docker 与 kumi-measure 
     const formPage = input.resources.find((x) => /\/f\/[a-z0-9]{10}$/.test(x.url));
     assert.ok(input.resources.some((x) => x.url.endsWith("/f/embed.js")));
     assert.ok(formPage && Object.keys(formPage.headers).some((k) => k.toLowerCase() === "content-security-policy"), "填写页的 CSP 照原样带上");
-    const m = await M.measureBlocks(input);
+    const m = await M.measureBlocks(async () => input);
     for (const d of ["PC", "MOBILE"] as const) {
       const [hero, lead, tail] = m[d].blocks;
       assert.deepEqual(m[d].blocks.map((b) => b.id), ["hero", "lead", "tail"], d);
@@ -754,4 +760,104 @@ test("real chromium form embed in offline sandbox（有 Docker 与 kumi-measure 
       assert.equal(tail!.yStart, lead!.yEnd, d);
     }
   });
+});
+
+test("egress probe gates measurement：最近一次自检没通过 / 过期就先补测（全集群一个节点在测），仍不通过拒绝测量并记 measure_unavailable；通过且新鲜不重复测", async () => {
+  const { repo } = await import("../server/db/data-source.ts");
+  const { SystemMeta } = await import("../server/db/entities.ts");
+  await repo(SystemMeta).delete({ key: "measure_probe" });
+  let runs = 0;
+  const allBlocked = () => ["https_example", "http_ip", "udp_dns", "metadata"].map((name) => ({ name, blocked: true, detail: "ENETUNREACH" }));
+  P._setProbeRunnerForTests(async () => {
+    runs++;
+    return { checks: allBlocked().map((c) => (c.name === "udp_dns" ? { ...c, blocked: false, detail: "got DNS reply" } : c)) as any, error: null };
+  });
+  try {
+    await assert.rejects(P.requireFreshProbe(), (e: any) => e.name === "MeasureUnavailable" && /udp_dns 没挡住/.test(e.message));
+    assert.equal(runs, 1);
+    assert.equal((await P.latestMeasureProbe())!.ok, false);
+    // 进区块配置：开关打开、自检不通过 → 不进沙箱，记 measure_unavailable
+    setSwitch(true);
+    M._setBlockMeasurerForTests(null);
+    const prof = await seedProfile("自检站");
+    const d = await activeDomain("lp.blocks-probe.com", prof.id);
+    const p = await newPage("自检页", [{ id: "hero", heading: "标题" }, { id: "pain", heading: "痛点" }]);
+    await publishOk(p.id, { domainId: d, path: "/" });
+    assert.equal((await B.runBlockConfig(ws, p.id, JSON.stringify({ by: owner }))).status, "failed");
+    assert.equal((await stateOf(p.id))!.reason, "measure_unavailable");
+    // 通过且新鲜：不重复测
+    P._setProbeRunnerForTests(async () => {
+      runs++;
+      return { checks: allBlocked() as any, error: null };
+    });
+    runs = 0;
+    await P.requireFreshProbe();
+    await P.requireFreshProbe();
+    assert.equal(runs, 1, "新鲜的通过结果不重复测");
+    // 过期（超过 24 小时）：补测
+    const row = (await repo(SystemMeta).findOneBy({ key: "measure_probe" }))!;
+    await repo(SystemMeta).update({ key: "measure_probe" }, { value: JSON.stringify({ ...JSON.parse(row.value), at: Date.now() - 25 * 3_600_000 }) });
+    await P.requireFreshProbe();
+    assert.equal(runs, 2);
+    // 打不开离线沙箱 / 四项不全：不算通过
+    P._setProbeRunnerForTests(async () => ({ checks: allBlocked().slice(0, 3) as any, error: null }));
+    assert.equal((await P.runMeasureProbe()).ok, false);
+    assert.match(P.probeProblem(await P.latestMeasureProbe()), /metadata 没测到/);
+    // 平台管理接口：只有平台管理员能看、能立即自检
+    assert.equal((await app.request("/admin/measure-probe")).status, 403);
+    process.env.PLATFORM_ADMIN_USER_IDS = owner;
+    try {
+      const v = await app.request("/admin/measure-probe");
+      assert.equal(v.status, 200, v.text);
+      assert.equal(v.body.probe.ok, false);
+      assert.match(v.body.problem, /metadata/);
+      assert.equal((await app.request("/admin/measure-probe/run", "POST", {})).status, 409, "没开通执行服务时不能自检");
+    } finally {
+      delete process.env.PLATFORM_ADMIN_USER_IDS;
+    }
+  } finally {
+    P._setProbeRunnerForTests(null);
+    M._setBlockMeasurerForTests(fakeMeasure);
+    setSwitch(false);
+  }
+});
+
+test("measure lease slots：每次占用一行、释放删行、到期自动失效；名额满了返回 null", async () => {
+  const { repo } = await import("../server/db/data-source.ts");
+  const { PublishLocks } = await import("../server/db/entities.ts");
+  await repo(PublishLocks).delete({ lockKey: "lp-measure:0" });
+  await repo(PublishLocks).delete({ lockKey: "lp-measure:1" });
+  const a = await M.acquireMeasureLease(2, 60_000);
+  const b = await M.acquireMeasureLease(2, 60_000);
+  assert.ok(a && b);
+  assert.equal(await M.acquireMeasureLease(2, 60_000), null, "两个名额都被占了");
+  assert.equal(await repo(PublishLocks).count({ where: [{ lockKey: "lp-measure:0" }, { lockKey: "lp-measure:1" }] }), 2);
+  await a!();
+  const c = await M.acquireMeasureLease(2, 60_000);
+  assert.ok(c, "释放后能再拿到");
+  // 持有者崩了：到期自动失效
+  await repo(PublishLocks).update({ lockKey: "lp-measure:1" }, { expiresAt: Date.now() - 1 });
+  const d = await M.acquireMeasureLease(2, 60_000);
+  assert.ok(d, "到期的名额被接手");
+  await c!();
+  await d!();
+  await b!(); // 已被接手的旧持有者释放不影响新持有者（按持有者删）
+  assert.equal(await repo(PublishLocks).count({ where: [{ lockKey: "lp-measure:0" }, { lockKey: "lp-measure:1" }] }), 0);
+});
+
+test("ptengineUrlKey 与 Ptengine handleUrl 逐字一致（lp-optimize.service.ts:1511-1521：去空白、只认小写 http(s):// 与开头的 www.、去 ?#、去一个尾斜杠；不改大小写、不去端口、不解码）", () => {
+  const cases: [string, string][] = [
+    ["https://lp.brand.com/spring/", "lp.brand.com/spring"],
+    ["http://www.lp.brand.com/a?x=1#y", "lp.brand.com/a"],
+    ["https://LP.Brand.com/A", "LP.Brand.com/A"],
+    ["HTTPS://lp.brand.com/", "HTTPS://lp.brand.com"],
+    ["https://WWW.brand.com/", "WWW.brand.com"],
+    ["https://lp.brand.com:8443/a/", "lp.brand.com:8443/a"],
+    ["https://lp.brand.com/a%20b/", "lp.brand.com/a%20b"],
+    ["https://lp.brand.com/a//", "lp.brand.com/a/"],
+    [" https://lp.brand.com/\n a ", "lp.brand.com/a"],
+    ["https://lp.brand.com/#", "lp.brand.com"],
+    ["", ""],
+  ];
+  for (const [input, want] of cases) assert.equal(B.ptengineUrlKey(input), want, JSON.stringify(input));
 });

@@ -353,8 +353,10 @@ server {
 | 凭据与数据 | 容器启动时不注入任何环境变量，没有数据卷；资源包里只有成品（index.html、img、fonts、网站图标）与 Kumi 表单的公开资源（embed.js、填写页、表单图片），代码标签与追踪代码不进测量 |
 | 内存 | 实例规格 `basic`（1 GiB）是硬上限；Chromium 只开一个渲染进程（`--renderer-process-limit=1`），V8 堆 `MEASURE_RENDERER_HEAP_MB`（缺省 512），测量脚本 Node 堆 `MEASURE_NODE_HEAP_MB`（缺省 256） |
 | 时间 | 一次测量的总预算 `MEASURE_TIMEOUT_MS`（缺省 45000），沙箱里每一步只用剩余预算，到点关浏览器；执行命令再加 15 秒兜底 |
-| 名额 | 全集群同时最多 `MEASURE_CONCURRENCY`（缺省 2，共享计数）个测量，拿不到立即推迟重排、不占调度名额；连续 3 次超时 / 崩溃落 `failed`（`measure_timeout` / `measure_crash`）并审计 |
+| 名额 | 全集群同时最多 `MEASURE_CONCURRENCY`（缺省 2，独立租约，到期自动失效）个测量，拿不到立即推迟重排、不占调度名额；连续 3 次超时 / 崩溃落 `failed`（`measure_timeout` / `measure_crash`）并审计 |
 | Chromium 沙箱 | 关着，由容器级隔离（每个实例一台虚机、无出网、无凭据）代替 |
+
+**出口自检**（`server/landing-pages/measure-probe.ts`）：在离线沙箱里直接（不经浏览器）试四条出口——`fetch https://example.com`、`fetch http://1.1.1.1`、UDP 53 发 DNS 查询到 1.1.1.1 并等回包、`fetch http://169.254.169.254`（云实例元数据）——全部失败才算通过。结果存库（`system_meta` 的 `measure_probe`），平台管理「域名健康」页显示并可「立即自检」（`GET` / `POST /api/admin/measure-probe`）。测量前最近一次自检没通过或超过 24 小时（`MEASURE_PROBE_MAX_AGE_MS`）就先补测一次（全集群只一个节点在测），仍不通过就拒绝测量，区块配置记 `measure_unavailable`，原因在健康页。名额用独立租约（`publish_locks` 的 `lp-measure:<i>`：占用插行、释放删行、到期自动失效），先拿名额再准备资源包。
 
 部署：桥接 Worker 要部署成带 `MeasureSandbox` 的版本（`wrangler.jsonc` 里第二个容器类与 `v2` 迁移，`npx wrangler deploy` 会构建 `Dockerfile.measure`）。旧版桥接不认离线参数，Kumi 发现回应里没有 `offline: true` 就拒绝使用（区块配置记 `measure_unavailable`），不会退回能上网的普通沙箱。`KUMI_MEASURE_RUNNER` 可改测量脚本在沙箱里的路径（缺省 `/opt/kumi-measure/runner.mjs`）。
 

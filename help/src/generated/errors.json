@@ -5579,6 +5579,28 @@
       ]
     },
     {
+      "code": "sandbox_unconfigured",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/api.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "平台还没有开通执行服务，离线沙箱的出口自检没法跑（只有平台管理员会看到）。",
+        "en": "The platform hasn't set up the execution service, so the offline sandbox egress check can't run (only platform admins see this).",
+        "ja": "プラットフォームで実行サービスがまだ有効になっていないため、オフラインサンドボックスの外向き通信チェックを実行できません（プラットフォーム管理者にのみ表示されます）。"
+      },
+      "action": {
+        "zh": "按部署文档配置执行服务（CF_SANDBOX_URL / CF_SANDBOX_TOKEN，桥接 Worker 要带 MeasureSandbox），重启后再点「立即自检」。",
+        "en": "Configure the execution service per the deployment guide (CF_SANDBOX_URL / CF_SANDBOX_TOKEN, with a bridge Worker that includes MeasureSandbox), restart, then run the check again.",
+        "ja": "デプロイ手順に沿って実行サービス（CF_SANDBOX_URL / CF_SANDBOX_TOKEN、MeasureSandbox を含むブリッジ Worker）を設定し、再起動してからもう一度チェックしてください。"
+      },
+      "foundIn": [
+        "server/api.ts"
+      ]
+    },
+    {
       "code": "scenario_settings_follow_core",
       "kind": "api",
       "status": 400,

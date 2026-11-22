@@ -936,6 +936,21 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       }
       return send(res, await D.domainHealth());
     }
+    // 平台管理 · 域名健康页里的「离线沙箱出口自检」：最近一次结果与「立即自检」（区块坐标测量用的离线沙箱网络层没有出口，server/landing-pages/measure-probe.ts）
+    if (parts[0] === "admin" && parts[1] === "measure-probe" && ((parts.length === 2 && method === "GET") || (parts.length === 3 && parts[2] === "run" && method === "POST"))) {
+      const { requirePlatformAdminFor } = await import("./platform-admin.ts");
+      await requirePlatformAdminFor(ctx);
+      const P = await import("./landing-pages/measure-probe.ts");
+      const { platformSandbox } = await import("./engine/sandbox.ts");
+      const { blockConfigWriteEnabled } = await import("./integrations/ptengine/proxy.ts");
+      const configured = !!platformSandbox();
+      if (method === "POST") {
+        if (!configured) fail(409, "平台还没有开通执行服务", undefined, { code: "sandbox_unconfigured" });
+        await P.runMeasureProbe();
+      }
+      const probe = await P.latestMeasureProbe();
+      return send(res, { configured, writeEnabled: blockConfigWriteEnabled(), maxAgeMs: P.probeMaxAgeMs(), probe, problem: probe && probe.ok && Date.now() - probe.at < P.probeMaxAgeMs() ? null : P.probeProblem(probe) });
+    }
     // 计费：套餐与账单、用量、平台管理「订阅」（server/billing/routes.ts，计费计划 §A.8）
     if (isBillingPath(parts) && (await handleBillingApi(req, res, ctx, parts, method!, url, { send, json }))) return;
     // 首页「试试」与输入框下的一行（单一主助手设计 §4.1）：按已有本体、最近的会话、自建的自动规则就地拼，不调模型

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * Kumi 落地页区块坐标测量（只在执行服务的离线沙箱里跑：Cloudflare 的 MeasureSandbox 容器——enableInternet: false、没有任何 Kumi 凭据与数据卷；
- * 本机开发是本地执行器的离线会话——sandbox-runtime 隔离、网络全拒）。Kumi 的 worker 只把「成品 + 表单资源包」写进沙箱、读回坐标，
+ * 本机开发 / 测试是本地执行器的离线会话——同一个镜像在 docker run --network none、只读挂载、资源上限、去掉全部能力的容器里跑）。
+ * 离线沙箱的出口每 24 小时由 Kumi 自检一次（server/landing-pages/measure-probe.ts）。Kumi 的 worker 只把「成品 + 表单资源包」写进沙箱、读回坐标，
  * 不可信的页面脚本从不在 Kumi 的进程、身份、容器里执行（计划 2026-11-22-ptengine-native Task 12 安全复审）。
  *
  *   node --max-old-space-size=256 runner.mjs <bundle.json>   → stdout 最后一行：KUMI_MEASURE_RESULT <JSON>
@@ -12,11 +13,12 @@
  *
  * 防线（网络层已经隔离，浏览器层照样全关，两层互不依赖）：
  *   - 所有请求经 Playwright 拦截：只回资源包里的，其余中止；WebSocket 一律关闭（routeWebSocket）；Service Worker 屏蔽；
- *   - 启动参数：域名解析全部 NOTFOUND（host-resolver-rules）、死代理（127.0.0.1:9）、WebRTC 只走代理（禁非代理 UDP）、关预取 / 预连接 / 后台联网；
+ *   - 启动参数：域名解析全部 NOTFOUND（host-resolver-rules）、死代理（127.0.0.1:9）、WebRTC 只走代理（禁非代理 UDP）、关 QUIC、
+ *     关 WebTransport / Direct Sockets 等能绕开请求拦截的直连特性、关预取 / 预连接 / 后台联网；
  *   - 资源上限：一个渲染进程（renderer-process-limit=1）、V8 堆上限（--js-flags=--max-old-space-size）；Node 自己由调用方加 --max-old-space-size；
  *     执行环境的内存由容器实例规格限定（Cloudflare MeasureSandbox 的 instance_type）；
  *   - 时间：整次一个总截止时间（budgetMs），每一步只用剩余预算；到点关浏览器、报 timeout（调用方计入连续失败）；
- *   - Chromium 自己的沙箱：容器 / 进程级隔离代替（Cloudflare Containers 每个实例一台虚机；本机是 sandbox-runtime），所以 chromiumSandbox 关着。
+ *   - Chromium 自己的沙箱：由容器级隔离代替（Cloudflare Containers 每个实例一台虚机；本机是无网络、去掉全部能力的 Docker 容器），所以 chromiumSandbox 关着。
  * 稳定性：动效 / 过渡强制终态；等网络空闲（表单 iframe 回报高度）、字体；视口拉到整页高度触发懒加载再等；连量一致才算（最多 6 次，间隔 400ms）。
  */
 import { readFileSync } from "node:fs";
@@ -85,7 +87,9 @@ const ARGS = [
   "--disable-domain-reliability",
   "--disable-sync",
   "--no-pings",
-  "--disable-features=NetworkPrediction,Prerender2,PreconnectToSearch,SpeculationRulesPrefetchFuture,InterestFeedContentSuggestions,MediaRouter,OptimizationHints",
+  "--disable-quic",
+  // 纵深防御：能绕开请求拦截的直连特性（WebTransport、Direct Sockets、投屏发现）一律关
+  "--disable-features=WebTransport,DirectSockets,DirectSocketsInWebWorkers,MediaRouter,DialMediaRouteProvider,NetworkPrediction,Prerender2,PreconnectToSearch,SpeculationRulesPrefetchFuture,InterestFeedContentSuggestions,OptimizationHints",
 ];
 
 let browser;

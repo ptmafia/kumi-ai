@@ -149,6 +149,105 @@ export function DomainHealthPage({ isPlatformAdmin }: { isPlatformAdmin: boolean
           <HealthBody data={data} />
         </div>
       )}
+      <MeasureProbeSection />
+    </div>
+  );
+}
+
+/** 离线沙箱出口自检（server/landing-pages/measure-probe.ts）：区块坐标测量要跑不可信页面，靠离线沙箱「网络层没有出口」，这里看最近一次自检、可以立即自检 */
+export type ProbeCheck = { name: "https_example" | "http_ip" | "udp_dns" | "metadata"; blocked: boolean; detail: string };
+export type MeasureProbeView = { configured: boolean; writeEnabled: boolean; maxAgeMs: number; probe: { ok: boolean; at: number; checks: ProbeCheck[]; error: string | null } | null; problem: string | null };
+export const PROBE_CHECK_TEXT: Record<ProbeCheck["name"], string> = {
+  https_example: t("访问外网网站（https）"),
+  http_ip: t("直连外网 IP"),
+  udp_dns: t("UDP 发往外网（DNS 53 端口）"),
+  metadata: t("访问云实例元数据地址"),
+};
+
+function MeasureProbeSection() {
+  const [view, setView] = useState<MeasureProbeView | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [running, setRunning] = useState(false);
+  const load = useCallback(async () => {
+    try {
+      setView(await api<MeasureProbeView>("/admin/measure-probe"));
+      setError(null);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  const run = async () => {
+    setRunning(true);
+    try {
+      setView(await post<MeasureProbeView>("/admin/measure-probe/run", {}));
+    } catch (e) {
+      toast.error(t("没能自检：{error}", { error: (e as Error).message }));
+    } finally {
+      setRunning(false);
+    }
+  };
+  return (
+    <section aria-labelledby="measure-probe-title" className="flex flex-col gap-3 px-4 pb-8 md:px-8" data-measure-probe>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-col gap-1">
+          <h2 id="measure-probe-title" className="m-0 text-ui font-medium text-ink">
+            {t("区块测量沙箱出口自检")}
+          </h2>
+          <p className="m-0 text-caption text-ink-3">{t("给 Ptengine 写区块配置前，页面要在离线沙箱里量坐标。沙箱必须连不上任何外部网络：这里在沙箱里试四条出口，全部被挡住才算通过。没通过或超过 24 小时没自检时，测量会先补测，仍不通过就暂停。")}</p>
+        </div>
+        {view?.configured && (
+          <Button variant="secondary" onClick={() => void run()} disabled={running} data-measure-probe-run>
+            {running ? <Spinner aria-hidden /> : <RefreshCw aria-hidden />}
+            {running ? t("正在自检…") : t("立即自检")}
+          </Button>
+        )}
+      </div>
+      {error ? (
+        <LoadError what={t("出口自检")} message={error} onRetry={() => void load()} />
+      ) : !view ? (
+        <Skeleton className="h-20 w-full" />
+      ) : !view.configured ? (
+        <p className="m-0 text-ui text-ink-3">{t("平台还没有开通执行服务，区块坐标没法测量。")}</p>
+      ) : (
+        <MeasureProbeBody view={view} />
+      )}
+    </section>
+  );
+}
+
+export function MeasureProbeBody({ view, now = Date.now() }: { view: MeasureProbeView; now?: number }) {
+  const p = view.probe;
+  if (!p) return <p className="m-0 text-ui text-ink-3">{view.writeEnabled ? t("还没有自检过：第一次测量前会自动自检，也可以点「立即自检」。") : t("还没有自检过。写区块配置的开关打开前，先点「立即自检」确认通过。")}</p>;
+  const stale = now - p.at >= view.maxAgeMs;
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="m-0 text-caption text-ink-3">
+        <span title={formatFullTime(p.at)}>{t("上次自检：{time}", { time: formatListTime(p.at, now) })}</span>
+      </p>
+      {p.ok && !stale ? (
+        <p role="status" className="m-0 flex items-center gap-2 text-ui text-ok-fg">
+          <CheckCircle2 aria-hidden className="size-4 shrink-0" />
+          {t("通过：四条出口都被挡住")}
+        </p>
+      ) : (
+        <Notice tone={p.ok ? "warn" : "err"}>{p.ok ? t("自检已超过 24 小时：下次测量前会自动补测，也可以现在点「立即自检」。") : p.error ? t("没通过：{error}。区块坐标测量已暂停。", { error: p.error }) : t("没通过：有出口没被挡住，区块坐标测量已暂停。检查执行服务的离线沙箱配置（MeasureSandbox 应以无外网方式启动），再点「立即自检」。")}</Notice>
+      )}
+      {p.checks.length > 0 && (
+        <ul className="m-0 flex list-none flex-col divide-y divide-border-soft rounded-lg border border-border-soft bg-surface p-0" aria-label={t("自检项")}>
+          {p.checks.map((c) => (
+            <li key={c.name} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-ui">
+              <span className="text-ink-2">{PROBE_CHECK_TEXT[c.name]}</span>
+              <span className={cn("flex items-center gap-1.5", c.blocked ? "text-ok-fg" : "text-err-fg")} title={c.detail}>
+                {c.blocked ? <CheckCircle2 aria-hidden className="size-4" /> : <AlertTriangle aria-hidden className="size-4" />}
+                {c.blocked ? t("已挡住") : t("没挡住")}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

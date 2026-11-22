@@ -335,7 +335,8 @@ export async function runBlockConfig(workspaceId: string, pageId: string, payloa
   const dom = page?.publishedVersion && page.domainId && page.publishedUrl ? await repo(Domains).findOne({ where: { id: page.domainId, workspaceId }, select: { id: true, profileAssetId: true } }) : null;
   const prof = dom?.profileAssetId ? await repo(PtengineProfiles).findOne({ where: { id: dom.profileAssetId, workspaceId }, select: { id: true, sid: true } }) : null;
   const prev = await repo(LandingPageBlockConfigs).findOne({ where: { pageId, workspaceId } });
-  const sameTarget = !!prev && !!prof && prev.sid === prof.sid && prev.url === page!.publishedUrl;
+  // 同一个目标：同一个档案、按 Ptengine 的地址规范化是同一个地址（Ptengine 那边就是同一份配置）
+  const sameTarget = !!prev && !!prof && !!page?.publishedUrl && prev.sid === prof.sid && ptengineUrlKey(prev.url) === ptengineUrlKey(page.publishedUrl);
   // 离开了上一次的档案 / 地址：先删掉旧状态行（清理任务看到还有 Kumi 页面用着那个地址就不删），写过的再排清理
   if (prev && !sameTarget) {
     await repo(LandingPageBlockConfigs).delete({ pageId, workspaceId });
@@ -400,7 +401,7 @@ export async function runBlockConfig(workspaceId: string, pageId: string, payloa
   let measured: MeasureResult;
   try {
     const { measureBlocks } = await import("./block-measure.ts");
-    measured = await measureBlocks(await measureInputOf(workspaceId, { pageId, version: base.version, pageUrl: base.url }));
+    measured = await measureBlocks(() => measureInputOf(workspaceId, { pageId, version: base.version, pageUrl: base.url }));
   } catch (e) {
     const name = e instanceof Error ? e.name : "";
     // 名额满了：不占调度名额，推迟重排（不计失败）

@@ -10,7 +10,9 @@
  *     响应头照线上透传；然后跑沙箱镜像里的测量脚本（sandbox/cloudflare-executor/measure/runner.mjs），读回坐标，销毁沙箱。
  *   - 测量脚本自己再关一遍浏览器层出口（请求拦截、WebSocket 关闭、域名解析全失败、死代理、WebRTC 禁非代理 UDP、关预取 / 预连接），见 runner.mjs。
  * 时间：一次测量一个总预算（MEASURE_TIMEOUT_MS，缺省 45 秒），沙箱里每一步按剩余预算等；命令超时再加 15 秒兜底。
- * 名额：全集群同时最多 MEASURE_CONCURRENCY（缺省 2）个测量（共享计数），拿不到立即退回（调用方推迟重排，不占调度名额）。
+ * 名额：全集群同时最多 MEASURE_CONCURRENCY（缺省 2）个测量——独立租约（publish_locks 一个名额一行：占用插行、释放删行、带到期时间，持有者崩了到期自动失效），
+ *   拿不到立即退回（调用方推迟重排，不占调度名额）；先拿名额再准备资源包。
+ * 出口自检：离线沙箱的出口每 24 小时至少自检一次（measure-probe.ts），最近一次没通过或过期又补测不过时拒绝测量（MeasureUnavailable，原因写进状态）。
  * 失败分类：MeasureUnavailable（执行服务没开通 / 不支持离线沙箱 / 镜像里没有浏览器——部署问题，不重试）、MeasureFailed（超时 / 崩溃——调用方计入连续失败）。
  * 测试替身：_setBlockMeasurerForTests。
  */
@@ -65,18 +67,51 @@ export function _setBlockMeasurerForTests(fn: Measurer | null): void {
   override = fn;
 }
 
-/** 量成品在 PC 与手机两个宽度下每个 [data-pt-block] 的纵坐标（在执行服务的离线沙箱里） */
-export async function measureBlocks(input: MeasureInput): Promise<MeasureResult> {
-  if (override) return override(input);
-  const { tryAcquire, giveBack } = await import("../cluster/ratelimit.ts");
+/**
+ * 量成品在 PC 与手机两个宽度下每个 [data-pt-block] 的纵坐标（在执行服务的离线沙箱里）。
+ * 顺序：出口自检新鲜且通过 → 拿到名额 → 才准备资源包（prepare：编译产物、生成表单资源，花时间）→ 沙箱里量 → 放名额。
+ */
+export async function measureBlocks(prepare: () => Promise<MeasureInput>): Promise<MeasureResult> {
+  if (override) return override(await prepare());
+  const { requireFreshProbe } = await import("./measure-probe.ts");
+  await requireFreshProbe();
   const budget = envInt("MEASURE_TIMEOUT_MS", 45_000);
-  const slot = "lp-measure";
-  if (!(await tryAcquire(slot, envInt("MEASURE_CONCURRENCY", 2), budget + 60_000))) throw new MeasureBusy();
+  const release = await acquireMeasureLease(envInt("MEASURE_CONCURRENCY", 2), budget + 60_000);
+  if (!release) throw new MeasureBusy();
   try {
-    return await inSandbox(input, budget);
+    return await inSandbox(await prepare(), budget);
   } finally {
-    await giveBack(slot).catch(() => undefined);
+    await release();
   }
+}
+
+/**
+ * 测量名额：独立租约。名额 i 一行（publish_locks 的 lp-measure:<i>），占用 = 先删掉已到期的那一行再插入（撞主键 = 别人持有），
+ * 释放 = 按持有者删掉这一行；持有者崩了，到期（ttl）自动失效。全部名额被占时返回 null。
+ */
+export async function acquireMeasureLease(slots: number, ttlMs: number): Promise<(() => Promise<void>) | null> {
+  const { LessThan } = await import("typeorm");
+  const { repo, isUniqueViolation } = await import("../db/data-source.ts");
+  const { PublishLocks } = await import("../db/entities.ts");
+  const holder = randomUUID();
+  for (let i = 0; i < slots; i++) {
+    const lockKey = `lp-measure:${i}`;
+    const t = Date.now();
+    await repo(PublishLocks).delete({ lockKey, expiresAt: LessThan(t) });
+    try {
+      await repo(PublishLocks).insert({ lockKey, holder, expiresAt: t + ttlMs });
+    } catch (e) {
+      if (isUniqueViolation(e)) continue;
+      throw e;
+    }
+    return async () => {
+      await repo(PublishLocks)
+        .delete({ lockKey, holder })
+        .then(() => undefined)
+        .catch((err) => log.warn("[landing-pages] 释放测量名额失败（到期自动失效）", { err: err instanceof Error ? err.message : String(err) }));
+    };
+  }
+  return null;
 }
 
 async function inSandbox(input: MeasureInput, budget: number): Promise<MeasureResult> {
@@ -114,6 +149,8 @@ async function inSandbox(input: MeasureInput, budget: number): Promise<MeasureRe
       throw new MeasureFailed("measure_crash", r.error.message);
     }
     const line = r.value.output.split("\n").reverse().find((l) => l.startsWith("KUMI_MEASURE_RESULT "));
+    // 没有结果、退出码 127：沙箱里没有 node 或测量脚本（镜像不对）——部署问题
+    if (!line && r.value.exitCode === 127) throw new MeasureUnavailable(`沙箱里起不来测量脚本（退出码 127）：${r.value.output.slice(-200)}`);
     if (!line) throw new MeasureFailed("measure_crash", `测量脚本没有给结果（退出码 ${r.value.exitCode}）：${r.value.output.slice(-300)}`);
     let res: { ok: boolean; code?: string; message?: string; result?: MeasureResult };
     try {
@@ -143,7 +180,7 @@ function sanitize(r: MeasureResult): MeasureResult {
       seen.add(b.id);
       blocks.push({ id: b.id, yStart, yEnd });
     }
-    return { width, height: Math.max(0, Math.round(Number(m?.height) || 0)), stable: m?.stable === true, blocks };
+    return { width, height: Math.min(1_000_000, Math.max(0, Math.round(Number(m?.height) || 0))), stable: m?.stable === true, blocks: blocks.slice(0, 500) };
   };
   return { PC: one(r.PC, MEASURE_WIDTHS.PC), MOBILE: one(r.MOBILE, MEASURE_WIDTHS.MOBILE) };
 }

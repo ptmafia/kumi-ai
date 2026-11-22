@@ -267,7 +267,8 @@ function Row(p: {
           {v.metrics ? (
             p.cols.map((k) => <Cell key={k} k={k} v={v} />)
           ) : (
-            <span aria-hidden className="col-span-full truncate text-micro text-ink-3">
+            // 高的条放两行（日文等较长的说明不被截断），矮的条一行截断（悬停浮层里有全文）
+            <span aria-hidden className={cn("col-span-full text-micro text-ink-3", tall ? "line-clamp-2" : "truncate")}>
               {note}
             </span>
           )}

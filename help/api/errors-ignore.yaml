@@ -327,6 +327,8 @@
   why: 「回到这一笔之前」的那笔修订已经不在了（只留最近 50 笔）
 - code: domains_unconfigured
   why: 平台管理「域名健康」的「立即对账」在平台没配客户自定义域名时拒绝（/api/admin/domains/reconcile，只给平台管理员，API Key 一律 403）；界面上没配时不显示这个按钮
+- code: ptengine_v5_off
+  why: Kumi 服务端取数时 Ptengine 回 PROFILE_NOT_AUTHORIZED（档案没开通新版分析；server/integrations/ptengine/source.ts profileQuery）。落地页区块数据（server/landing-pages/block-metrics.ts）接住它、记到档案上并按 v5_not_enabled 状态返回，冻结上一版区块数据时记为不可用；不会作为错误出现在用户或调用方的请求里
 - code: ptengine_block_config_off
   why: 服务端内部写区块配置的开关兜底（server/integrations/ptengine/proxy.ts callInternalGraphql；开关 PTENGINE_BLOCK_CONFIG_WRITE 关着时不发出）。只有后台任务 lp_block_config 会调，它先看开关、关着只计算不调用；不会出现在用户或调用方的请求里
 - code: sandbox_offline_unsupported

@@ -124,5 +124,10 @@ const dict: Record<string, string> = {
   "应用发布地址最多 1 分钟内在各地生效": "The app publishing address takes effect everywhere within 1 minute",
   "这个地址刚被别的页面释放，{n} 秒后才能使用（各地缓存的旧地址要先过期）": "This address was just released by another page. It can be used again in {n} seconds (old cached addresses need to expire first).",
   "落地页「{name}」没能下线：{error}，请稍后重试": "Landing page \"{name}\" couldn't be taken offline: {error}. Please try again later.",
+  "转化目标的编号不对": "The conversion goal ID isn't valid.",
+  "自定义时间范围要写开始和结束日期（YYYY-MM-DD，开始不晚于结束）": "A custom range needs a start and end date (YYYY-MM-DD, start no later than end).",
+  "这一版没有上线过": "This version was never live.",
+  "看以前的版本时只能看它在线的那段时间": "For an earlier version, you can only view the period it was live.",
+  "时间范围最长 {n} 天": "The date range can be at most {n} days.",
 };
 export default dict;

@@ -154,6 +154,14 @@ export async function markReconnect(workspaceId: string, id: string, reason: Rec
   return true;
 }
 
+/**
+ * 取数时顺带看到的新版分析开通情况（CP-5）：data-query 回 PROFILE_NOT_AUTHORIZED = 没开通、正常回答 = 已开通。和库里不一样才写（与 init.ts probeV5 写同两列）。
+ */
+export async function noteV5Status(workspaceId: string, row: Pick<PtengineProfileRow, "id" | "v5Status">, status: "enabled" | "not_enabled"): Promise<void> {
+  if (row.v5Status === status) return;
+  await repo(PtengineProfiles).update({ id: row.id, workspaceId }, { v5Status: status, v5CheckedAt: now() });
+}
+
 /** 代理 / 取数时 Ptengine 说凭证不认了：按当时用的那一版标（期间别的节点刚续上的不受影响） */
 export async function onCredentialRejected(workspaceId: string, row: Pick<PtengineProfileRow, "id" | "tokenVer">): Promise<void> {
   await markReconnect(workspaceId, row.id, "rejected", { tokenVer: row.tokenVer }).catch((e) => log.warn("[ptengine] 标记重新连接失败", { err: e instanceof Error ? e.message : String(e) }));

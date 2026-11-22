@@ -2615,6 +2615,28 @@
       ]
     },
     {
+      "code": "invalid_goal",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/landing-pages/block-metrics.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "落地页区块数据的转化目标编号格式不对：要是 Ptengine 的目标编号（uuid）或转化编号（数字）。",
+        "en": "The conversion goal for landing page block data isn't in a valid format: use a Ptengine goal ID (UUID) or conversion ID (digits).",
+        "ja": "ランディングページのブロックデータのコンバージョン目標の形式が正しくありません。Ptengine の目標 ID（UUID）またはコンバージョン ID（数字）を指定してください。"
+      },
+      "action": {
+        "zh": "从 Ptengine 的转化目标列表里取编号。",
+        "en": "Take the ID from the Ptengine conversion goal list.",
+        "ja": "Ptengine のコンバージョン目標一覧から ID を取ってください。"
+      },
+      "foundIn": [
+        "server/landing-pages/block-metrics.ts"
+      ]
+    },
+    {
       "code": "invalid_grant",
       "kind": "oauth",
       "status": 400,
@@ -2744,6 +2766,28 @@
       },
       "foundIn": [
         "server/engine/tables/query.ts"
+      ]
+    },
+    {
+      "code": "invalid_range",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/landing-pages/block-metrics.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "落地页区块数据的时间范围不对：自定义范围缺开始或结束日期、日期不存在、开始晚于结束、超过 366 天，或看以前的版本时没用「这一版上线以来」。",
+        "en": "The date range for landing page block data isn't valid: a custom range is missing a start or end date, a date doesn't exist, the start is after the end, it's longer than 366 days, or an earlier version was requested with a range other than since_version.",
+        "ja": "ランディングページのブロックデータの期間が正しくありません（カスタム期間の開始日・終了日がない、存在しない日付、開始が終了より後、366 日超、または以前のバージョンで since_version 以外を指定）。"
+      },
+      "action": {
+        "zh": "range=custom 时 from、to 都写成 YYYY-MM-DD；看以前的版本时不传 range。",
+        "en": "With range=custom, give both from and to as YYYY-MM-DD. For an earlier version, leave out range.",
+        "ja": "range=custom では from と to を YYYY-MM-DD で指定してください。以前のバージョンでは range を省略してください。"
+      },
+      "foundIn": [
+        "server/landing-pages/block-metrics.ts"
       ]
     },
     {
@@ -2961,21 +3005,23 @@
       "kind": "api",
       "status": 400,
       "source": [
-        "server/landing-pages/api.ts"
+        "server/landing-pages/api.ts",
+        "server/landing-pages/block-metrics.ts"
       ],
       "troubleshoot": null,
       "meaning": {
-        "zh": "版本号不是正整数。",
-        "en": "The version number isn't a positive integer.",
-        "ja": "バージョン番号が正の整数ではありません。"
+        "zh": "版本号不是正整数；看区块数据时，这一版也可能从没上线过。",
+        "en": "The version number isn't a positive integer. For block data, the version may also never have been live.",
+        "ja": "バージョン番号が正の整数ではありません。ブロックデータの場合は、そのバージョンが一度も公開されていない可能性もあります。"
       },
       "action": {
-        "zh": "用版本列表里的版本号。",
-        "en": "Use a version number from the version list.",
-        "ja": "バージョン一覧の番号を使ってください。"
+        "zh": "用版本列表里的版本号；看区块数据时选上线过的版本。",
+        "en": "Use a version number from the version list. For block data, pick a version that was live.",
+        "ja": "バージョン一覧の番号を使ってください。ブロックデータでは公開されたことのあるバージョンを選んでください。"
       },
       "foundIn": [
-        "server/landing-pages/api.ts"
+        "server/landing-pages/api.ts",
+        "server/landing-pages/block-metrics.ts"
       ]
     },
     {
@@ -5072,6 +5118,28 @@
       },
       "foundIn": [
         "server/integrations/ptengine/init.ts"
+      ]
+    },
+    {
+      "code": "ptengine_query_failed",
+      "kind": "api",
+      "status": 502,
+      "source": [
+        "server/integrations/ptengine/source.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "Kumi 用档案的连接去 Ptengine 取数（例如落地页的区块数据），Ptengine 这次没有回答或回了错误；details.upstream 是 Ptengine 的错误码。Ptengine 限流时状态是 429。",
+        "en": "Kumi queried Ptengine with the profile's connection (for example landing page block data) and Ptengine didn't answer or returned an error. details.upstream is Ptengine's error code. The status is 429 when Ptengine is rate limiting.",
+        "ja": "Kumi がプロファイルの接続で Ptengine からデータを取得しようとしましたが（ランディングページのブロックデータなど）、Ptengine が応答しないかエラーを返しました。details.upstream は Ptengine のエラーコードです。Ptengine がレート制限中のときは 429 です。"
+      },
+      "action": {
+        "zh": "稍后重试；一直失败时把 details.upstream 一起反馈给 Kumi。",
+        "en": "Try again later. If it keeps failing, report details.upstream to Kumi.",
+        "ja": "しばらくしてから再試行してください。失敗が続く場合は details.upstream を添えて Kumi に連絡してください。"
+      },
+      "foundIn": [
+        "server/integrations/ptengine/source.ts"
       ]
     },
     {

@@ -72,6 +72,31 @@ function envelopeStatus(json: any, http: number): number {
   return 400;
 }
 
+/** 一次场景取数的第一份结果：列名（metadata.column_meta 的 name，没有时用列标题）、行、元数据（去掉 SQL） */
+export type ProfileQueryResult = { columns: string[]; rows: unknown[][]; metadata: Record<string, unknown> };
+
+/**
+ * Kumi 服务端用档案的连接凭证按场景取一次数（POST /api/v1/data-query；落地页区块数据 server/landing-pages/block-metrics.ts 用）。
+ * 走 callProfileJson：同一套白名单、正文 profile_id 必须是这个档案的 sid、共享限流与在途名额、凭证失效时标「需要重新连接」并抛 409 ptengine_reconnect。
+ * 错误：档案没开通新版分析（PROFILE_NOT_AUTHORIZED）→ 403 ptengine_v5_off；Ptengine 5xx / 限流 → 原状态；其余错误信封 → 502 ptengine_query_failed（details.upstream 是 Ptengine 的错误码）。
+ */
+export async function profileQuery(ctx: Context, p: LoadedProfile, scenario: string, params: Record<string, unknown>, o: { signal?: AbortSignal } = {}): Promise<ProfileQueryResult> {
+  const r = await callProfileJson(ctx, p, { kind: "rest", method: "POST", path: "/api/v1/data-query", body: { profile_id: p.row.sid, scenario, params } }, o);
+  const j = r.json as any;
+  if (r.status >= 300 || j?.status !== "success") {
+    const code = String(j?.error?.code ?? j?.code ?? "");
+    if (code === "PROFILE_NOT_AUTHORIZED") throw new ApiError(403, msg("Ptengine 档案「{name}」还没有开通新版分析"), { params: { name: p.asset.name }, code: "ptengine_v5_off" });
+    if (r.status === 429 || r.status >= 500) throw new ApiError(r.status === 429 ? 429 : 502, msg("Ptengine 这次没有回答，稍后再试"), { code: "ptengine_query_failed", details: { upstream: code, status: r.status } });
+    throw new ApiError(502, msg("Ptengine 没有回答这次取数：{reason}"), { params: { reason: String(j?.error?.message ?? code ?? "").slice(0, 300) }, code: "ptengine_query_failed", details: { upstream: code, status: r.status } });
+  }
+  const first = (Array.isArray(j?.results) ? j.results[0] : null) ?? {};
+  const meta = first.metadata && typeof first.metadata === "object" ? (first.metadata as Record<string, unknown>) : {};
+  const named = Array.isArray(meta.column_meta) ? (meta.column_meta as { name?: unknown }[]).map((c) => String(c?.name ?? "")) : [];
+  const columns = named.length ? named : Array.isArray(first.columns) ? (first.columns as unknown[]).map(String) : [];
+  const { sql: _sql, ...metadata } = meta;
+  return { columns, rows: Array.isArray(first.rows) ? (first.rows as unknown[][]) : [], metadata };
+}
+
 /** 档案的一次调用（Run-Query / List-Catalog / List-Profiles） */
 async function callAction(ctx: Context, p: LoadedProfile, all: LoadedProfile[], action: string, input: Record<string, unknown>, o: { signal?: AbortSignal; maxBytes?: number }): Promise<IntegrationCallResult> {
   const max = o.maxBytes ?? Number.MAX_SAFE_INTEGER;

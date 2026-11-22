@@ -17,6 +17,11 @@
  *                   slpoSaveFalse 让 updateSlpoConfig 回 false；slpoFail 让接下来几次回 502；
  *   POST /renewAuthToken：有效令牌 → 新令牌（计数、可加延迟）；无效 → 401 PTX_UNAUTHORIZED；
  *   POST /api/v1/data-query：traffic_insight（与假 MCP 同一份数据，tests/helpers/fake-ptengine-mcp.ts trafficInsight）；
+ *                 page_block_metrics / page_insight（按 2026-11-22 测试环境实测的返回形状：results[0] = { title, source, columns（列标题）, rows,
+ *                 sql_description, metadata: { column_meta [{ name, label }], timeRange, configuredBlocks, issues?, maskedFields }, row_count }）：
+ *                 区块按这个档案这个地址这个设备的区块配置（slpo）出，块名取配置里的；数据来自 blockData（没有数据的块不出行、只在 configuredBlocks 里，
+ *                 与 backend landing-page-blocks.handler.ts 一致；没有配置时 rows 空 + issues）；页面级来自 pageData；转化目标 conversions 出 goal_<id>_count / _rate；
+ *                 参数照真实校验：pageUrls 恰好一个完整网址、deviceType 必填、timeRange custom 要 startTime + endTime（否则 INVALID_PARAMS）；
  *                 v5Off 里的档案回 403 PROFILE_NOT_AUTHORIZED（没开通新版分析，CP-5）；dataQueryError 可脚本化下一次（或几次）回错；
  *   POST /api/v1/data-query/catalog：goals；
  *   GET  /stream/sse：text/event-stream，分几块、每块之间停一下（测透传不缓冲）；
@@ -58,6 +63,12 @@ export type FakeBackend = {
   dataQueryError: { status: number; code: string; times: number; sid?: string } | null;
   /** data-query 回答前停多久（测「做到一半实例死了」） */
   dataQueryDelayMs: number;
+  /** 区块数据（page_block_metrics）：键 `${sid}|${handleUrl(url)}|${pc|phone}|${块名}`；cv 是各转化目标的转化率 */
+  blockData: Map<string, { impressions: number; exits: number; staySec: number; cv?: Record<string, number> }>;
+  /** 各设备的页面浏览数（曝光率 / 流失率的分母）：键 `${sid}|${handleUrl(url)}|${pc|phone}`，没有按 1000 */
+  devicePv: Map<string, number>;
+  /** 页面级数据（page_insight）：键 `${sid}|${handleUrl(url)}` */
+  pageData: Map<string, { visits: number; pv: number; visitors: number; avgDuration: number; bounceRate: number; exitRate: number; cv?: Record<string, number> }>;
   /** 区块配置（page-analysis，按配置 id） */
   slpo: Map<number, FakeSlpoConfig>;
   /** 区块配置接口回答前停多久 */
@@ -107,6 +118,9 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
     v5Off: new Set(),
     dataQueryError: null,
     dataQueryDelayMs: 0,
+    blockData: new Map(),
+    devicePv: new Map(),
+    pageData: new Map(),
     slpo: new Map(),
     slpoDelayMs: 0,
     slpoForeign: false,
@@ -125,6 +139,70 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
     const row: FakeSlpoConfig = { ...c, url: handleUrl(c.url), id: slpoSeq++, blocks: c.blocks.map((b) => ({ ...b, id: blockSeq++ })) };
     state.slpo.set(row.id, row);
     return row;
+  };
+  /** page_block_metrics / page_insight（形状按测试环境实测；校验照 backend scenario 的 zod 与 validateCalendarTimeRange） */
+  const isUrl = (u: unknown) => {
+    try {
+      return /^https?:$/.test(new URL(String(u)).protocol);
+    } catch {
+      return false;
+    }
+  };
+  const landingPageQuery = (sid: string, scenario: string, params: any): { error: string } | Record<string, unknown> => {
+    const urls = params?.pageUrls;
+    if (!Array.isArray(urls) || urls.length < 1 || (scenario === "page_block_metrics" && urls.length > 1) || !urls.every(isUrl)) return { error: "params.pageUrls: Invalid url" };
+    const tr = params?.timeRange;
+    if (tr && tr.key === "custom" && (!tr.startTime || !tr.endTime)) return { error: 'params.timeRange: key="custom" requires BOTH startTime and endTime' };
+    if (tr && tr.key === "custom" && String(tr.endTime) < String(tr.startTime)) return { error: "params.timeRange: endTime is before startTime" };
+    const goals: string[] = Array.isArray(params?.conversions) ? params.conversions.map(String) : [];
+    const goalMeta = goals.flatMap((g) => [{ name: `goal_${g}_count`, label: `${g} Count` }, { name: `goal_${g}_rate`, label: `${g} Rate` }]);
+    const timeRange = tr?.key === "custom" ? { start: `${tr.startTime} 00:00:00`, endExclusive: `${tr.endTime} 24:00:00` } : { start: "", endExclusive: "" };
+    const pack = (title: string, meta: { name: string; label: string }[], rows: unknown[][], extra: Record<string, unknown>) => ({
+      title,
+      source: "composite",
+      columns: meta.map((m) => m.label),
+      rows,
+      sql_description: "",
+      metadata: { column_meta: meta, timeRange, ...extra, maskedFields: [] },
+      row_count: rows.length,
+    });
+    if (scenario === "page_insight") {
+      const meta = [
+        ["group", "Landing Page"], ["visits", "Visits"], ["pv", "Page Views"], ["uniqueVisitors", "Unique Visitors"], ["entrances", "Entrances"], ["newVisitorRate", "New Visitor Rate"],
+        ["clicks", "Clicks"], ["clickRate", "Click Rate"], ["bounceRate", "Bounce Rate"], ["fvRate", "First-View Rate"], ["fvExitRate", "FV Exit Rate"], ["exitRate", "Exit Rate"],
+        ["avgPageDuration", "Avg Page Duration"], ["pageViewsPerVisit", "Page Views / Visit"],
+      ].map(([name, label]) => ({ name: name!, label: label! }));
+      const rows = urls.flatMap((u: string) => {
+        const d = state.pageData.get(`${sid}|${handleUrl(u)}`);
+        if (!d) return [];
+        return [[u, d.visits, d.pv, d.visitors, d.visits, 0.5, 0, 0, d.bounceRate, 0, 0, d.exitRate, d.avgDuration, 1, ...goals.flatMap((g) => [Math.round((d.cv?.[g] ?? 0) * d.visitors), d.cv?.[g] ?? 0])]];
+      });
+      return pack(`Landing pages (${urls.length} URLs)`, [...meta, ...goalMeta], rows, {});
+    }
+    const devices: string[] = Array.isArray(params?.deviceType) ? params.deviceType.map((d: unknown) => (/^(pc|desktop)$/i.test(String(d)) ? "pc" : /^(phone|mobile)$/i.test(String(d)) ? "phone" : String(d).toLowerCase())) : [];
+    if (!devices.length) return { error: "params.deviceType: Required" };
+    const url = String(urls[0]);
+    const meta = [
+      ["pageUrl", "Landing Page"], ["deviceType", "Device"], ["blockName", "Block"], ["screenshotUrl", "Screenshot"], ["impressionNumber", "Impressions"], ["impressionRate", "Impression Rate"],
+      ["exitNumber", "Exits"], ["exitRate", "Exit Rate"], ["avgStayTime", "Avg Stay Time"],
+    ].map(([name, label]) => ({ name: name!, label: label! }));
+    const configured: { versionId: string; pageUrl: string; deviceType: string; blockName: string }[] = [];
+    const issues: { pageUrl: string; deviceType: string; message: string }[] = [];
+    const rows: unknown[][] = [];
+    for (const dev of devices) {
+      const cfg = [...state.slpo.values()].find((c) => c.profileId === sid && c.url === handleUrl(url) && c.deviceType === (dev === "pc" ? "PC" : "MOBILE"));
+      const blocks = [...(cfg?.blocks ?? [])].sort((a, b) => a.yStart - b.yStart);
+      for (const b of blocks) configured.push({ versionId: "", pageUrl: url, deviceType: dev, blockName: b.name });
+      const pv = state.devicePv.get(`${sid}|${handleUrl(url)}|${dev}`) ?? 1000;
+      for (const b of blocks) {
+        const d = state.blockData.get(`${sid}|${handleUrl(url)}|${dev}|${b.name}`);
+        if (!d) continue;
+        const r4 = (x: number) => Math.round(x * 10_000) / 10_000;
+        rows.push([url, dev, b.name, `https://img.example/${b.id}.jpg`, d.impressions, r4(d.impressions / pv), d.exits, r4(d.exits / pv), d.staySec, ...goals.flatMap((g) => [Math.round((d.cv?.[g] ?? 0) * d.impressions), d.cv?.[g] ?? 0])]);
+      }
+    }
+    if (!configured.length) for (const dev of devices) issues.push({ pageUrl: url, deviceType: dev, message: `页面「${url}」在设备 ${dev} 、配置桶 engage_version='' 下**没有任何区块配置**` });
+    return pack("Landing page blocks (1 URLs)", [...meta, ...goalMeta], rows, { configuredBlocks: configured, ...(issues.length ? { issues } : {}) });
   };
   const sign = (aid: string, iat: number, exp: number) => {
     const t = `h.${Buffer.from(JSON.stringify({ aid, iat, exp, n: randomUUID() })).toString("base64url")}.s`;
@@ -292,6 +370,11 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
       }
       const a = state.accounts.find((x) => x.aid === auth.aid);
       if (!a?.profiles.includes(String(body?.profile_id)) || state.v5Off.has(String(body?.profile_id))) return err(res, 403, "PROFILE_NOT_AUTHORIZED", `No permission to query profile "${body?.profile_id}"`);
+      if (body?.scenario === "page_block_metrics" || body?.scenario === "page_insight") {
+        const r = landingPageQuery(String(body.profile_id), body.scenario, body?.params ?? {});
+        if ("error" in r) return json(res, 201, { status: "error", error: { code: "INVALID_PARAMS", message: r.error }, results: [] });
+        return json(res, 201, { status: "success", intent: { type: "composite", matchedBy: `scenario:${body.scenario}`, confidence: "exact" }, debug: {}, trace_id: "tq_lp", results: [r] });
+      }
       if (body?.scenario !== "traffic_insight") return json(res, 201, { status: "error", error: { code: "UNKNOWN_QUERY_TYPE", message: `unknown ${body?.scenario}` }, results: [] });
       const r = trafficInsight(state.data, body?.params ?? {});
       if ("error" in r) return json(res, 201, { status: "error", error: { code: "INVALID_PARAMS", message: r.error }, results: [] });

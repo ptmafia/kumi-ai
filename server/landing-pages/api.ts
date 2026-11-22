@@ -151,6 +151,30 @@ export async function handleLandingPagesApi(req: IncomingMessage, res: ServerRes
     parse(z.object({ confirm: z.literal(true) }).strict(), await json(req, 1024));
     return send(res, await (await import("./blocks.ts")).takeoverBlockConfig(ctx, id)), true;
   }
+  // Ptengine 分析状态与区块数据（block-metrics.ts；对页面 view，取数还要对档案 view）。区块配置写不进去时以调用者身份重写一次（denied / failed / 需要触发）
+  if (parts.length === 3 && sub === "analysis" && method === "GET") return send(res, await (await import("./block-metrics.ts")).analysisState(ctx, id)), true;
+  if (parts.length === 3 && sub === "block-metrics" && method === "GET") {
+    // 只收这些参数：站点（sid）从页面所在域名的档案推出来，调用方不能指定
+    const q = parse(
+      z
+        .object({
+          device: z.enum(["pc", "phone"]),
+          range: z.enum(["since_version", "7d", "30d", "custom"]).optional(),
+          from: z.string().max(10).optional(),
+          to: z.string().max(10).optional(),
+          version: z.coerce.number().int().positive().optional(),
+          goal: z.string().max(64).optional(),
+          fresh: z.enum(["1", "true"]).optional(),
+        })
+        .strict(),
+      Object.fromEntries(query),
+    );
+    return send(res, await (await import("./block-metrics.ts")).blockMetrics(ctx, id, { ...q, fresh: !!q.fresh })), true;
+  }
+  if (parts.length === 4 && sub === "block-config" && parts[3] === "retry" && method === "POST") {
+    parse(z.object({}).strict(), (await json(req, 1024)) ?? {});
+    return send(res, await (await import("./block-metrics.ts")).retryBlockConfig(ctx, id)), true;
+  }
   if (parts.length === 3 && sub === "unpublish" && method === "POST") {
     await (await import("./publish.ts")).unpublishPage(ctx, id, ui);
     return send(res, await getPage(ctx, id, base)), true;

@@ -245,7 +245,7 @@ async function referencedShas(workspaceId: string, payloads?: Map<string, Set<st
  */
 const moduleContentShas = (): [unknown, string[], string[]][] => [
   [LandingPages, ["draftSha"], ["id"]],
-  [LandingPageVersions, ["sourceSha", "compiledSha", "settingsSha", "icon32Sha", "icon180Sha", "blocksSha"], ["pageId", "version"]],
+  [LandingPageVersions, ["sourceSha", "compiledSha", "settingsSha", "icon32Sha", "icon180Sha", "blocksSha", "blockMetricsSha"], ["pageId", "version"]],
   // 落地页的 Ptengine 区块配置快照（迁移 1758000082500，server/landing-pages/blocks.ts）
   [LandingPageBlockConfigs, ["configSha"], ["pageId"]],
   [ModuleRevisions, ["snapshotSha"], ["assetId", "rev"]],

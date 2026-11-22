@@ -111,5 +111,8 @@ const dict: Record<string, string> = {
   "用导入「{name}」（{sid}）时的 Ptengine 账号 {email} 登录一次，就换上新的连接凭证；本体、Agent 立即恢复取数。": "「{name}」（{sid}）をインポートした Ptengine アカウント {email} で一度ログインすると、接続用の認証情報が新しくなり、オントロジーと Agent がすぐにデータを取得できるようになります。",
   "写 Ptengine 区块配置还没有打开": "Ptengine のブロック設定への書き込みはまだ有効になっていません",
   "写 Ptengine 档案需要登录使用，不接受 API Key": "Ptengine プロファイルへの書き込みにはログインが必要です。API キーは使えません",
+  "Ptengine 档案「{name}」还没有开通新版分析": "Ptengine プロファイル「{name}」はまだ新しい分析を有効にしていません",
+  "Ptengine 这次没有回答，稍后再试": "Ptengine から今回は応答がありませんでした。しばらくしてから再試行してください",
+  "Ptengine 没有回答这次取数：{reason}": "Ptengine はこのデータ取得に応答できませんでした：{reason}",
 };
 export default dict;

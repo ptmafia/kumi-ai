@@ -66,6 +66,7 @@ test("共 131 张表", () => {
   // domains 加 ptengineRegAt / ptengineRemindedAt（迁移 1758000082100，Ptengine 登记提醒，数量不变）
   // ptengine_profiles 加 v5Status / v5CheckedAt（迁移 1758000082200，新版分析开通情况，数量不变）
   // 落地页的 Ptengine 区块配置 landing_page_block_configs、landing_page_versions 加 blocksSha（迁移 1758000082500，计划 Task 12，131 → 132）
+  // landing_page_versions 加 blockMetricsSha（迁移 1758000082700，计划 Task 13，改版前冻结的区块数据，数量不变）
   assert.equal(buildEntities("better-sqlite3").length, 132);
 });
 

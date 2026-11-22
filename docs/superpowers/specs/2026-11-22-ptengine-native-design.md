@@ -331,6 +331,7 @@
 - PQ-10（热图 12）：Kumi 表单 `identify(<线索 id>)` 的 `source` 传什么、会不会和弹窗表单冲突？（第 2 期可先不做 identify）
 - PQ-11（热图 11）：11-16 的 SDK 视口上报是什么字段、是否全量？
 - PQ-27（Task 14 评审，11-22）：`setHeatMapWithToken` 存进 `heatmap_config_data_cache` 的行没有过期、也没有作废接口，`getHeatMapWithToken` 又是 `@SkipAuthentication`——热图链接因此是长期有效、可转发的公开读凭据（Referer、页面上的第三方脚本都看得到地址；在 Kumi 或 Ptengine 里撤了权限，旧链接照样能看）。能否给缓存行加 TTL（例如 7 天）并提供按令牌作废的接口？——答复前 Kumi 把生成热图链接当「分享」（要页面编辑权限），并在菜单里写明「拿到这个链接的人都能看这页的热图，链接目前无法作废」。
+- PQ-28（Task 18 第 2 期验收，11-23）：区块数字有两条管线、口径不一致。Kumi 读 data-query `page_block_metrics`（composite-query landing-page-blocks，Doris），与 Ptengine 落地页看板的区块表（x 应用 `fetchLpaBlocks` → `compositeQuery landingPageBlocks`）同一个处理器，测试账号真实页面上 PC 13 块、手机 13 块逐块一致；旧版热图叠加层的区块表 `listPageAnalysisBlockMetricsReport`（insight 应用 LpoReportTable，ES 读线管线）与它不一致——一页上曝光、曝光率一致，流失差 1–3%，平均停留不同（叠加层是整秒，例如 2 秒 vs 3.4 秒）；另一页上叠加层的曝光只有看板的零头（91 vs 18544）。请 Ptengine 确认：两条管线哪条是准的、叠加层是否要切到 Doris 口径（或说明差异），以及测试环境 ES 数据是否不全。——答复前 Kumi 以落地页看板 / data-query 为准，热图深链打开前（CP-14）在真实叠加层上再对一次。
 
 **卡住第 3 期（A/B 测试）**
 - PQ-12（实验 Q14）：A/B 测试的目标能否用 Kumi 自定义事件（`ptengine.track`）？出现在目标列表里要多久？

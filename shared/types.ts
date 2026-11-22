@@ -518,6 +518,8 @@ export type Bootstrap = {
     publish: { available: boolean; enabled: boolean; urlTemplate: string };
     /** 预览窗口可以嵌入的平台主机（执行服务的预览域名、发布地址的主机）。凭据只在服务端 */
     platformHosts: string[];
+    /** 帮助站地址（服务端 KUMI_HELP_URL，去掉末尾的 /）；没配时 null。界面里按原因跳帮助站锚点用（src/lib/help.ts） */
+    helpUrl: string | null;
     allowPrivateIntegrations: boolean;
     /** 哪些平台能用 Kumi 的平台应用授权（托管，server/integrations/hosted.ts）：「连接 X」点了直接开授权页。只有平台名，没有凭据 */
     hostedOAuth?: string[];

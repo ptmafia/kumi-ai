@@ -1,0 +1,148 @@
+---
+title: Domain won't connect, certificate not issued, profile can't be deleted
+description: When your own domain is stuck on "Waiting for CNAME", "Needs attention" or "Expired", is in use by another workspace, its certificate couldn't be issued or expired, or a Ptengine profile can't go to the trash because it still has domains, find the cause and the next step by the exact message on screen.
+type: troubleshooting
+audience: both
+assets: [app, connection]
+capabilities: [P17]
+philosophy: [answer-first, your-permissions]
+roles: [owner, editor]
+verified: 2026-11-22
+---
+
+import Anchor from "@components/Anchor.astro";
+
+Publishing landing pages on your own domain (such as `lp.brand.com`) takes three steps: **Add domain** under **Library → Domain**, add one TXT and one CNAME record in DNS as the setup guide shows, then wait for Kumi to verify them and issue the certificate. Kumi checks automatically and notifies you when it's done. When something is stuck, the domain list in the Library and the setup guide say where, with a **How to fix** or **How to resolve** link that opens the matching heading on this page. Each heading is the exact text on screen.
+
+Only you can change DNS at your domain provider; Kumi can't do that step for you. Checking, issuing the certificate and recovering are automatic. Check these 3 things first:
+
+1. **You edited the records for this hostname**: in the setup guide, **Host** is just the prefix (such as `lp`). Some providers want the full name; hover a record to see it.
+2. **The CNAME has no proxy or acceleration**: if your DNS provider has such a switch (such as an orange cloud), set this CNAME to DNS only.
+3. **No other CDN or proxy in front**: with one, the certificate can't be issued.
+
+## Waiting for CNAME · CNAME points elsewhere
+
+<Anchor id="cname-wrong-target" />
+
+**Why this happens**: the TXT record proved the domain is yours, but the CNAME still points to the previous service (an old site builder, another CDN). The certificate can only be issued once the CNAME points to Kumi. If a connected domain shows **Needs attention · CNAME no longer points to Kumi**, someone changed the CNAME later and the pages on the domain can't be opened for now.
+
+**What to do**:
+1. Open the setup guide (the link next to the status in the list, or **View setup guide** in the row menu) and copy the CNAME **Value**.
+2. At your domain provider, change this hostname's CNAME to that value. Don't keep an A record on the same hostname.
+3. Back in Kumi, click **Check now**. Once it's fixed Kumi recovers automatically; no reissue needed.
+
+**Still not working**: DNS changes sometimes take tens of minutes to take effect. Each record in the guide shows its check result and the value actually found, so you can see what's still wrong.
+
+For agents: result code `CNAME_WRONG_TARGET` / `CNAME_NOT_FOUND`. When it happens after the domain was connected, `nextAction` is `fix_dns`, and reissuing is rejected with `domain_fix_dns_first`.
+
+## In use by another Kumi workspace
+
+<Anchor id="hostname-taken" />
+
+**Why this happens**: whoever proves ownership in DNS first gets the hostname. Another Kumi workspace has already verified it and is using it (perhaps another workspace a colleague created, or a previous agency).
+
+**What to do**:
+1. If that workspace is also yours, delete the domain there under **Library → Domain**, then come back and click **Check now**.
+2. If you don't know whose it is, or they can't delete it: use a different subdomain (such as `go.brand.com`). Delete this one here and add the new one.
+
+**Still not working**: after they delete it, releasing the hostname can take a few minutes.
+
+For agents: result code `HOSTNAME_TAKEN_KUMI`, `nextAction` is `resolve_conflict`. If it's already taken when you add it, adding fails with `domain_taken_kumi`.
+
+## This domain can't be connected
+
+<Anchor id="hostname-rejected" />
+
+**Why this happens**: Kumi checked the name against its rules when you added it, but the certificate side still doesn't accept this hostname (its format or quota isn't accepted).
+
+**What to do**:
+1. Use a different subdomain (such as `go.brand.com`): delete this one and add the new one.
+2. If that still fails, contact Kumi support with the domain.
+
+For agents: result code `HOSTNAME_REJECTED`, `nextAction` is `resolve_conflict`.
+
+## Certificate couldn't be issued
+
+<Anchor id="cert-failed" />
+
+**Why this happens**: the validation request couldn't reach the domain while issuing the certificate. Most often the CNAME has the DNS provider's proxy or acceleration on, or another CDN sits in front.
+
+**What to do**:
+1. Set the CNAME to DNS only and remove any other CDN or proxy.
+2. Click **Reissue** in the setup guide.
+
+For agents: result code `SSL_FAILED`, `nextAction` is `reissue`.
+
+## A CAA record in DNS doesn't allow the certificate to be issued
+
+<Anchor id="caa-blocked" />
+
+**Why this happens**: the domain (or a parent domain) has a CAA record that only allows specific certificate authorities, and the one Kumi uses isn't among them.
+
+**What to do**:
+1. The setup guide lists the CAA values to add (each can be copied). Add them at whichever level the CAA record is, keeping the existing ones.
+2. Click **Reissue**.
+
+For agents: result code `CAA_BLOCKED`, `nextAction` is `reissue`.
+
+## Certificate expired
+
+<Anchor id="cert-expired" />
+
+**Why this happens**: the certificate couldn't renew automatically, usually because the CNAME pointed elsewhere for a while. The pages on the domain can't be opened for now.
+
+**What to do**:
+1. Make sure the CNAME still points to Kumi (the value is in the setup guide).
+2. Click **Reissue**.
+
+For agents: result code `SSL_EXPIRED`, `nextAction` is `reissue`.
+
+## Ownership not verified
+
+<Anchor id="ownership" />
+
+**Why this happens**: a domain that was connected needs its ownership verified again periodically, and the TXT record was removed or its value changed.
+
+**What to do**: add the TXT record back as the setup guide shows (you can copy both the host and the value), then click **Check now**.
+
+For agents: result code `OWNERSHIP_NOT_FOUND` / `OWNERSHIP_MISMATCH`, `nextAction` is `set_dns`.
+
+## Disabled
+
+<Anchor id="hostname-blocked" />
+
+**Why this happens**: the domain was disabled under platform policy. Reissuing won't help.
+
+**What to do**: contact Kumi support with the domain.
+
+For agents: result code `HOSTNAME_BLOCKED`, `nextAction` is `contact_support`.
+
+## Expired · Not verified within 7 days
+
+<Anchor id="expired" />
+
+**Why this happens**: DNS wasn't set up within 7 days of adding the domain, so Kumi stopped checking and released it.
+
+**What to do**: click **Start over** in the setup guide and set up DNS as the records show. The 7 days start again.
+
+For agents: `status` is `expired`, `nextAction` is `restart`.
+
+## Deal with the profile's domains first
+
+<Anchor id="profile-has-domains" />
+
+**Why this happens**: domains belong to a profile. Pages on them carry the profile's tracking code and count toward its data, so a profile that still has domains can't go straight to the trash. When you move such a profile to the trash, Kumi opens this dialog listing its domains.
+
+**What to do**:
+1. Handle each one in the dialog: **Change profile…** to move it to another profile (or **No profile**), or **Delete…**. If a domain has published pages, changing the profile redeploys them in the background, and deleting requires unpublishing them all first.
+2. Once the list is empty, click **Move to Trash**. The profile goes to the trash (you can restore it within 30 days).
+
+**Still not working**: domains marked as ones you can't see need their owner to handle them or share them with you.
+
+For agents: error code `profile_has_domains`; `details.domains` lists each domain's `id` and `name`.
+
+## Related articles
+
+- [Turn ad clicks into results with landing pages](/en/apps/landing-pages/): picking a domain when publishing, and what happens to the old address when you change it
+- [Import Ptengine profiles](/en/data/ptengine-profiles/): profiles, tracked domains and the tracking code
+- [Error codes](/en/dev/ref/errors/)

@@ -17,6 +17,7 @@ import { CardView } from "../cards/CardView";
 import { CardEnvContext } from "../cards/CardImage";
 import { KIND_LABEL, TRASHABLE, canEditItem, canTransfer, deleteCopy, openRoute, publicLinksEnabled, trashWithoutConfirm, type LibraryItem } from "./library";
 import { ExposureLabel, NameChip, toastTrashed } from "./assetUi";
+import { ProfileTrashDialog, profileDomainsBlock, type ProfileDomainsBlock } from "@/features/domains/ProfileTrashDialog";
 import { ShareDialog } from "./ShareDialog";
 import { TransferDialog } from "./TransferDialog";
 import { CreateAppDialog } from "../apps/CreateAppDialog";
@@ -47,6 +48,8 @@ export function OtherAssetPage({ assetId, data: boot, refresh }: { assetId: stri
   const [transferring, setTransferring] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  // Ptengine 档案下还有域名（409 profile_has_domains）：专门的对话框列出域名，处理完接着移到回收站
+  const [profileBlock, setProfileBlock] = useState<ProfileDomainsBlock | null>(null);
   const [usingTemplate, setUsingTemplate] = useState(false);
   const load = useCallback(() => {
     api<Detail>(`/assets/${assetId}`)
@@ -90,6 +93,11 @@ export function OtherAssetPage({ assetId, data: boot, refresh }: { assetId: stri
     if (TRASHABLE.includes(asset.kind)) toastTrashed(asset, () => go({ name: "asset", assetId: asset.id }));
     back();
   };
+  const trashFailed = (e: unknown) => {
+    const block = asset.kind === "ptengine_profile" ? profileDomainsBlock(e, { id: asset.id, name: asset.name }) : null;
+    if (block) setProfileBlock(block);
+    else toast.error(t("删除失败：{error}", { error: (e as Error).message }));
+  };
   const back = () => go(ancestors.length ? { name: "assets", folderId: ancestors[ancestors.length - 1].id } : { name: "assets" });
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -124,7 +132,7 @@ export function OtherAssetPage({ assetId, data: boot, refresh }: { assetId: stri
               size="sm"
               onClick={() =>
                 // 能恢复的不弹确认，提示里带「撤销」
-                trashWithoutConfirm(asset) ? void removeAsset().catch((e) => toast.error(t("删除失败：{error}", { error: (e as Error).message }))) : setDeleting(true)
+                trashWithoutConfirm(asset) ? void removeAsset().catch(trashFailed) : setDeleting(true)
               }
             >
               {deleteCopy(asset).confirmLabel}
@@ -218,6 +226,7 @@ export function OtherAssetPage({ assetId, data: boot, refresh }: { assetId: stri
           }}
         />
       )}
+      {profileBlock && <ProfileTrashDialog block={profileBlock} canWrite={canEditRole(boot.workspace.role)} onClose={() => setProfileBlock(null)} onTrash={removeAsset} />}
       <ConfirmDialog
         open={deleting}
         onClose={() => setDeleting(false)}

@@ -189,6 +189,7 @@ export const USE_GROUPS = [
       "troubleshoot/confirm-runs",
       "troubleshoot/automations",
       "troubleshoot/apps-skills",
+      "troubleshoot/domains",
       "troubleshoot/plans-limits",
       "troubleshoot/access",
     ],

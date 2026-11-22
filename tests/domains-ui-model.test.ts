@@ -5,6 +5,8 @@ import assert from "node:assert/strict";
 import {
   certPhase,
   checkHostInput,
+  DOMAIN_HELP_ANCHORS,
+  helpAnchorOf,
   copyCells,
   coverageOf,
   displayHost,
@@ -58,7 +60,8 @@ test("status to copy and next action", () => {
   // 需要处理：按结果码给原因，按服务端 nextAction 给动作
   const moved = statusCopy(item({ status: "attention", lastCheckCode: "CNAME_WRONG_TARGET", nextAction: "fix_dns" }));
   assert.equal(`${moved.label} · ${moved.reason}`, "需要处理 · CNAME 不再指向 Kumi");
-  assert.deepEqual(moved.action, { kind: "guide", label: "怎么修" });
+  // 「怎么修 / 怎么解除」带帮助站锚点（配了帮助站时跳那一节，没配时打开接入指引）
+  assert.deepEqual(moved.action, { kind: "guide", label: "怎么修", help: "cname-wrong-target" });
   const expiredCert = statusCopy(item({ status: "attention", lastCheckCode: "SSL_EXPIRED", nextAction: "reissue" }));
   assert.equal(expiredCert.reason, "证书已过期");
   assert.equal(expiredCert.action?.kind, "reissue");
@@ -68,7 +71,12 @@ test("status to copy and next action", () => {
   assert.equal(caa.reason, "证书签发失败");
   assert.equal(caa.action?.label, "看要加的值");
   assert.equal(statusCopy(item({ status: "attention", lastCheckCode: "HOSTNAME_BLOCKED", nextAction: "contact_support" })).action, null);
-  assert.equal(statusCopy(item({ status: "attention", lastCheckCode: "HOSTNAME_TAKEN_KUMI", nextAction: "resolve_conflict" })).action?.label, "怎么解除");
+  assert.deepEqual(statusCopy(item({ status: "attention", lastCheckCode: "HOSTNAME_TAKEN_KUMI", nextAction: "resolve_conflict" })).action, { kind: "guide", label: "怎么解除", help: "hostname-taken" });
+  // 签发中但 CNAME 指向别处：结果码还没写上时也跳 CNAME 那一节
+  const wrong = statusCopy(item({ status: "issuing", nextAction: "wait", checkDetail: { ownership: "found", cname: "wrong_target", cnameValue: "old.example.net", a: [] } }));
+  assert.deepEqual(wrong.action, { kind: "guide", label: "怎么解除", help: "cname-wrong-target" });
+  // 「看接入指引」不带锚点
+  assert.equal(pending.action?.help, undefined);
   // 还没连上就被别的工作空间认领：按问题说（红点），不再写「等待」
   const taken = statusCopy(item({ lastCheckCode: "HOSTNAME_TAKEN_KUMI" }));
   assert.equal(taken.tone, "err");
@@ -234,4 +242,42 @@ test("add dialog: only the footer button submits the domain form", () => {
   const submits = [...src.matchAll(/<Button\b[^>]*type="submit"[^>]*>/g)].map((m) => m[0]);
   assert.equal(submits.length, 1);
   assert.match(submits[0], /form="add-domain-form"/);
+});
+
+test("help anchors by reason code exist on the help page in all three languages", () => {
+  const cases: [Partial<DomainListItem>, string | null][] = [
+    [{ status: "attention", lastCheckCode: "CNAME_WRONG_TARGET", nextAction: "fix_dns" }, "cname-wrong-target"],
+    [{ status: "attention", lastCheckCode: "CNAME_NOT_FOUND", nextAction: "fix_dns" }, "cname-wrong-target"],
+    [{ status: "attention", lastCheckCode: "HOSTNAME_TAKEN_EXTERNAL", nextAction: "fix_dns" }, "cname-wrong-target"],
+    [{ lastCheckCode: "HOSTNAME_TAKEN_KUMI", nextAction: "resolve_conflict" }, "hostname-taken"],
+    [{ lastCheckCode: "HOSTNAME_REJECTED", nextAction: "resolve_conflict" }, "hostname-rejected"],
+    [{ status: "attention", lastCheckCode: "SSL_FAILED", nextAction: "reissue" }, "cert-failed"],
+    [{ status: "attention", lastCheckCode: "CAA_BLOCKED", nextAction: "reissue" }, "caa-blocked"],
+    [{ status: "attention", lastCheckCode: "SSL_EXPIRED", nextAction: "reissue" }, "cert-expired"],
+    [{ status: "attention", lastCheckCode: "OWNERSHIP_MISMATCH", nextAction: "set_dns" }, "ownership"],
+    [{ status: "attention", lastCheckCode: "HOSTNAME_BLOCKED", nextAction: "contact_support" }, "hostname-blocked"],
+    [{ status: "expired", nextAction: "restart" }, "expired"],
+    [{ lastCheckCode: "CF_UNAVAILABLE" }, null],
+    [{}, null],
+  ];
+  for (const [over, want] of cases) assert.equal(helpAnchorOf(item(over)), want, JSON.stringify(over));
+  for (const lang of ["zh", "en", "ja"]) {
+    const page = readFileSync(new URL(`../help/src/content/docs/${lang}/troubleshoot/domains.mdx`, import.meta.url), "utf8");
+    for (const a of DOMAIN_HELP_ANCHORS) assert.ok(page.includes(`<Anchor id="${a}" />`), `${lang} 缺锚点 ${a}`);
+  }
+});
+
+test("help links follow the configured help site and UI language; profile trash block parses 409 details", async () => {
+  const { helpHref, setHelpBase } = await import("../src/lib/help.ts");
+  const { profileDomainsBlock } = await import("../src/features/domains/ProfileTrashDialog.tsx");
+  setHelpBase(null);
+  assert.equal(helpHref("troubleshoot/domains", "hostname-taken"), null, "没配帮助站时不给链接（退回接入指引）");
+  setHelpBase("https://help.example.com/");
+  assert.equal(helpHref("troubleshoot/domains", "hostname-taken"), "https://help.example.com/zh/troubleshoot/domains/#hostname-taken");
+  setHelpBase("javascript:alert(1)");
+  assert.equal(helpHref("troubleshoot/domains"), null);
+  setHelpBase(null);
+  const err = Object.assign(new Error("x"), { code: "profile_has_domains", details: { domains: [{ id: "d1", name: "lp.brand.com" }, { bad: true }] } });
+  assert.deepEqual(profileDomainsBlock(err, { id: "p1", name: "Brand" }), { profile: { id: "p1", name: "Brand" }, domains: [{ id: "d1", name: "lp.brand.com" }] });
+  assert.equal(profileDomainsBlock(Object.assign(new Error("y"), { code: "profile_in_use" }), { id: "p1", name: "Brand" }), null);
 });

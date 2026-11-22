@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 import type { ApiError } from "@/lib/apiClient";
 import type { DnsRecord } from "../../../shared/domains/api.ts";
 import { checkDomain, getDomain, recheckPtengine, registerPtengine, reissueDomain, restartDomain, type DomainView } from "./api";
-import { Dot } from "./DomainStatus";
+import { Dot, HelpLink } from "./DomainStatus";
 import { CAA_VALUES, CELEBRATED_KEY, certPhase, copyCells, displayHost, recordChecks, setupSteps, statusCopy, viewChanged, type RecordCheck } from "./model";
 
 /** 指引打开期间、还在接入时自动刷新的间隔（列表是 30 秒；指引里人在等，快一点） */
@@ -196,6 +196,7 @@ function StateBlocks({ view, actions, celebrate }: { view: DomainView; actions: 
     blocks.push(
       <Box key="cname" tone="warn">
         <p className="m-0">{t("所有权已证明，证书要等 CNAME 指向 Kumi 才能签发：照下面的 CNAME 改好 DNS。")}</p>
+        {view.check.detail?.cname === "wrong_target" && <HelpLink anchor="cname-wrong-target" label={t("怎么解除")} className="w-fit" />}
       </Box>,
     );
   else if (phase === "issuing")
@@ -209,7 +210,18 @@ function StateBlocks({ view, actions, celebrate }: { view: DomainView; actions: 
       <Box key="failed" tone="err">
         <p className="m-0 font-medium">{phase === "expired" ? t("证书已过期") : t("证书签发失败")}</p>
         <p className="m-0">{phase === "expired" ? t("页面暂时打不开。确认 CNAME 仍指向 Kumi 后点「重新签发」。") : t("验证请求没能到达这个域名：CNAME 可能开着 DNS 后台的「代理 / 加速」。改成「仅 DNS」后重新签发。")}</p>
-        {reissueBtn && <div>{reissueBtn}</div>}
+        <div className="flex flex-wrap items-center gap-3 empty:hidden">
+          {reissueBtn}
+          <HelpLink anchor={phase === "expired" ? "cert-expired" : "cert-failed"} label={t("怎么修")} />
+        </div>
+      </Box>,
+    );
+  // 曾连上的域名 DNS 被改走（CNAME 不再指向 Kumi）：改回来就自动恢复，不用重新签发
+  if (view.status === "attention" && view.nextAction === "fix_dns")
+    blocks.push(
+      <Box key="fix-dns" tone="err">
+        <p className="m-0">{t("CNAME 不再指向 Kumi，页面暂时打不开：照下面的 CNAME 改回来，Kumi 会自动恢复，不用重新签发。")}</p>
+        <HelpLink anchor="cname-wrong-target" label={t("怎么修")} className="w-fit" />
       </Box>,
     );
   if (phase === "caa")
@@ -225,13 +237,17 @@ function StateBlocks({ view, actions, celebrate }: { view: DomainView; actions: 
             </span>
           ))}
         </div>
-        {view.status === "attention" && reissueBtn && <div>{reissueBtn}</div>}
+        <div className="flex flex-wrap items-center gap-3 empty:hidden">
+          {view.status === "attention" && reissueBtn}
+          <HelpLink anchor="caa-blocked" label={t("怎么修")} />
+        </div>
       </Box>,
     );
   if (phase === "blocked")
     blocks.push(
       <Box key="blocked" tone="err">
         <p className="m-0">{t("这个域名被停用了，重新签发也没用：请联系 Kumi 支持")}</p>
+        <HelpLink anchor="hostname-blocked" className="w-fit" />
       </Box>,
     );
   if (view.check.code === "HOSTNAME_TAKEN_KUMI")
@@ -239,12 +255,14 @@ function StateBlocks({ view, actions, celebrate }: { view: DomainView; actions: 
       <Box key="taken" tone="err">
         <p className="m-0 font-medium">{t("{host} 已经被另一个 Kumi 工作空间验证并使用", { host })}</p>
         <p className="m-0">{t("谁先在 DNS 里证明所有权，主机名就归谁。如果这是你的域名，请让对方先删除；或者改用别的子域名。")}</p>
+        <HelpLink anchor="hostname-taken" label={t("怎么解除")} className="w-fit" />
       </Box>,
     );
   if (view.check.code === "HOSTNAME_REJECTED")
     blocks.push(
       <Box key="rejected" tone="err">
         <p className="m-0">{t("这个域名不能接入（格式或配额不被接受）：换一个子域名再试；仍不行请联系 Kumi 支持。")}</p>
+        <HelpLink anchor="hostname-rejected" label={t("怎么解除")} className="w-fit" />
       </Box>,
     );
   if (view.check.code === "CF_UNAVAILABLE")

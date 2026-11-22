@@ -179,7 +179,7 @@ export function DomainList({ domains, query, onClearQuery, canWrite, onAdd }: { 
           </div>
         )}
         <Select value={status} onValueChange={(v) => setStatus(v as StatusFilter)}>
-          <SelectTrigger size="sm" className="w-auto" aria-label={t("状态")} data-domains-status-filter>
+          <SelectTrigger className="w-auto" aria-label={t("状态")} data-domains-status-filter>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

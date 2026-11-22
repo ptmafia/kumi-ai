@@ -23,6 +23,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { formatFullTime, formatListTime } from "@/lib/format";
 import { NameDialog } from "@/components/NameDialog";
 import { ExposureLabel, NameChip, toastTrashed } from "./assetUi";
+import { ProfileTrashDialog, profileDomainsBlock, type ProfileDomainsBlock } from "@/features/domains/ProfileTrashDialog";
 import { ShareDialog } from "./ShareDialog";
 import { joinList } from "../connections/model";
 import { TransferDialog } from "./TransferDialog";
@@ -84,7 +85,13 @@ type Listing =
   | { status: "missing" }
   | { status: "ready"; items: LibraryItem[]; ancestors: { id: string; name: string }[]; nextCursor: string | null; append: Append; total: number | null };
 type RowAction = "rename" | "share" | "delete" | "move" | "transfer" | "code";
-type Pending = { type: RowAction; item: LibraryItem } | { type: "folder" } | { type: "empty-trash"; before: number; count: number | null } | null;
+type Pending =
+  | { type: RowAction; item: LibraryItem }
+  | { type: "folder" }
+  | { type: "empty-trash"; before: number; count: number | null }
+  // Ptengine 档案下还有域名（409 profile_has_domains）：列出域名、处理完接着移到回收站
+  | { type: "profile-domains"; item: LibraryItem; block: ProfileDomainsBlock }
+  | null;
 type Person = { id: string; name: string; email: string; role: string };
 
 /**
@@ -173,12 +180,17 @@ export function AssetsPage({ data, folderId, initialQuery, initialKind, refresh 
   // 能恢复的单个资产：直接移到回收站，提示里带「撤销」，不再弹确认
   const trashNow = async (item: LibraryItem) => {
     try {
-      await del(`/assets/${item.id}`);
-      toastTrashed(item, reload);
-      await reload();
+      await trashItem(item);
     } catch (e) {
-      toast.error(t("删除失败：{error}", { error: (e as Error).message }));
+      const block = item.kind === "ptengine_profile" ? profileDomainsBlock(e, { id: item.id, name: item.name }) : null;
+      if (block) setPending({ type: "profile-domains", item, block });
+      else toast.error(t("删除失败：{error}", { error: (e as Error).message }));
     }
+  };
+  const trashItem = async (item: LibraryItem) => {
+    await del(`/assets/${item.id}`);
+    toastTrashed(item, reload);
+    await reload();
   };
   const restore = async (item: LibraryItem) => {
     try {
@@ -575,6 +587,9 @@ export function AssetsPage({ data, folderId, initialQuery, initialKind, refresh 
             />
           );
         })()}
+      {pending?.type === "profile-domains" && (
+        <ProfileTrashDialog block={pending.block} canWrite={canWrite} onClose={() => setPending(null)} onTrash={() => trashItem(pending.item)} />
+      )}
       {pending?.type === "empty-trash" && (
         <ConfirmDialog
           open

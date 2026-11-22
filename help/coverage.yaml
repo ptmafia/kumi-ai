@@ -560,6 +560,11 @@ capabilities:
     audience: human
     concept: [apps/landing-pages]
     how_to: [apps/import-page]
+  - id: P17
+    name: "自己的域名：添加（资产库 → 域名）、接入指引（TXT / CNAME）、状态与「怎么修 / 怎么解除」、证书、档案归属与 Ptengine 采集、档案下还有域名时先处理再进回收站、发布到域名"
+    audience: both
+    concept: [apps/landing-pages]
+    troubleshooting: [troubleshoot/domains]
   - id: S01
     name: "技能是什么、什么时候用"
     audience: both

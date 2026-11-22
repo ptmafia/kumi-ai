@@ -8,6 +8,7 @@ import { removeFromScope, scopeView } from "./engine/references";
 import { REFERENCE_MAX_COUNT } from "../shared/references";
 import { hiddenAgentIdsOf, assistantSettingsOf, isKumiConfig, kumiApprovalFlags, kumiPermissionsOf, parseSessionBuild, SESSION_BUILD_KINDS, userAutoApproveOf } from "../shared/assistant.ts";
 import { destroySessionSandbox, platformSandbox } from "./engine/sandbox";
+import { helpBase } from "./engine/read-help";
 import { readAssetFile } from "./engine/assets";
 import { assetPreviewStatus, startAssetPreview } from "./engine/preview";
 import { publishAsset, unpublishApp } from "./engine/cloudflare-publish";
@@ -438,6 +439,8 @@ export async function workspaceData(ctx: Context) {
     // 平台托管的能力只告诉前端能不能用与可信主机，凭据只在服务端 env
     publish: { available: !!platformPublish, enabled: storedPublish?.enabled === true, urlTemplate: platformPublish?.urlTemplate ?? "" },
     platformHosts: platformTrustedHosts(),
+    // 帮助站地址（KUMI_HELP_URL）：界面上的「怎么修 / 怎么解除」等按原因跳到帮助站的锚点；没配时这些链接退回产品内的说明
+    helpUrl: helpBase(),
     // 外部 MCP 界面（交互卡片 §5.7）：平台配了沙箱代理域名才能开
     mcpApps: { available: !!process.env.MCP_APPS_SANDBOX_DOMAIN?.trim() },
     allowPrivateIntegrations: process.env.ALLOW_PRIVATE_INTEGRATIONS === "true",

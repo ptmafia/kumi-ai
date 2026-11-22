@@ -3375,7 +3375,7 @@
   kind: api
   status: 409
   source: server/domains/service.ts
-  troubleshoot: null
+  troubleshoot: troubleshoot/domains
   meaning:
     zh: "这个主机名已经被另一个 Kumi 工作空间通过 DNS 验证并使用。"
     en: "Another Kumi workspace has already verified this hostname through DNS and is using it."
@@ -3479,7 +3479,7 @@
   kind: api
   status: 409
   source: server/domains/service.ts
-  troubleshoot: null
+  troubleshoot: troubleshoot/domains
   meaning:
     zh: "问题出在 DNS（CNAME 没指向 Kumi），不是证书。"
     en: "The problem is DNS (the CNAME doesn't point to Kumi), not the certificate."
@@ -3583,7 +3583,7 @@
   kind: api
   status: 409
   source: server/domains/service.ts
-  troubleshoot: null
+  troubleshoot: troubleshoot/domains
   meaning:
     zh: "这个 Ptengine 档案下还有域名，不能进回收站。details 列出域名。"
     en: "Domains are still assigned to this Ptengine profile, so it can't be moved to the trash. details lists them."

@@ -30,6 +30,7 @@ Do these 3 things first; many problems are solved on the spot:
 | A confirmation card expired without running, a run is stuck, the result is unknown, you have to queue | [Expired confirmation cards, stalled runs, unknown results, queues](/en/troubleshoot/confirm-runs/) |
 | An automation didn't run yesterday, a rule matched but didn't alert, an automation or rule was paused | [Automations didn't run, rules didn't alert, or got paused](/en/troubleshoot/automations/) |
 | An app can't be built or opened, a skill script errors, "missing environment variables" | [Apps can't be built or opened, skill script errors, missing environment variables](/en/troubleshoot/apps-skills/) |
+| A domain stuck on "Waiting for CNAME", "Needs attention" or "Expired"; "In use by another Kumi workspace"; "Certificate couldn't be issued"; a profile that can't go to the trash because it still has domains | [Domain won't connect, certificate not issued, profile can't be deleted](/en/troubleshoot/domains/) |
 | "You've used all credits for this month. New questions can't be sent for now", "the execution service is paused" | [Out of credits, hit a plan limit, not enough seats](/en/troubleshoot/plans-limits/) |
 | "The Free plan allows up to N apps", "doesn't include API keys", "doesn't include Premium Kumi models" | [Out of credits, hit a plan limit, not enough seats](/en/troubleshoot/plans-limits/) |
 | "All editor seats are in use", "Payment overdue", "Kumi models are paused" | [Out of credits, hit a plan limit, not enough seats](/en/troubleshoot/plans-limits/) |

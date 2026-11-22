@@ -11,6 +11,40 @@ export type Tone = "ok" | "info" | "warn" | "err" | "neutral";
 /** 行与指引里的动作：打开接入指引 / 重新签发 / 重新开始 / 归到一个档案 */
 export type DomainAction = "guide" | "reissue" | "restart" | "bind_profile";
 
+/**
+ * 帮助站「域名连不上、证书没签好、档案删不掉」页（help/src/content/docs/<语言>/troubleshoot/domains.mdx）里按原因的稳定锚点。
+ * 改这里要同步那三篇的 <Anchor id>（tests/domains-ui-model.test.ts 核对三种语言都有）。
+ */
+export const DOMAIN_HELP_SLUG = "troubleshoot/domains";
+export const DOMAIN_HELP_ANCHORS = ["cname-wrong-target", "hostname-taken", "hostname-rejected", "cert-failed", "caa-blocked", "cert-expired", "ownership", "hostname-blocked", "expired", "profile-has-domains"] as const;
+export type DomainHelpAnchor = (typeof DOMAIN_HELP_ANCHORS)[number];
+
+/** 按检测结果码找帮助站锚点；fix_dns（DNS 被改走）都落在 CNAME 那一节；没有对应小节时 null */
+export function helpAnchorOf(d: Pick<DomainListItem, "status" | "lastCheckCode" | "nextAction">): DomainHelpAnchor | null {
+  if (d.status === "expired") return "expired";
+  switch (d.lastCheckCode) {
+    case "CNAME_NOT_FOUND":
+    case "CNAME_WRONG_TARGET":
+      return "cname-wrong-target";
+    case "HOSTNAME_TAKEN_KUMI":
+      return "hostname-taken";
+    case "HOSTNAME_REJECTED":
+      return "hostname-rejected";
+    case "SSL_FAILED":
+      return "cert-failed";
+    case "CAA_BLOCKED":
+      return "caa-blocked";
+    case "SSL_EXPIRED":
+      return "cert-expired";
+    case "OWNERSHIP_NOT_FOUND":
+    case "OWNERSHIP_MISMATCH":
+      return "ownership";
+    case "HOSTNAME_BLOCKED":
+      return "hostname-blocked";
+  }
+  return d.nextAction === "fix_dns" ? "cname-wrong-target" : null;
+}
+
 export type StatusCopy = {
   tone: Tone;
   /** 状态名：等待 DNS 设置 / 证书签发中 / 已连接 / 需要处理 / 已过期 */
@@ -19,8 +53,11 @@ export type StatusCopy = {
   reason: string | null;
   /** 第二行说明（可以没有） */
   hint: string | null;
-  /** 第二行末尾的动作链接（可以没有） */
-  action: { kind: DomainAction; label: string } | null;
+  /**
+   * 第二行末尾的动作链接（可以没有）。help = 「怎么修 / 怎么解除」：配了帮助站时跳到帮助站这一节（DomainStatus 渲染成外链），
+   * 没配时按 kind 打开接入指引
+   */
+  action: { kind: DomainAction; label: string; help?: DomainHelpAnchor } | null;
 };
 
 export const STATUS_LABEL: Record<DomainStatus, string> = {
@@ -77,18 +114,20 @@ export function statusCopy(d: StatusInput, o: { canEdit?: boolean; hasProfiles?:
   const canEdit = o.canEdit ?? true;
   const base = { tone: STATUS_TONE[d.status], label: STATUS_LABEL[d.status], reason: null, hint: null, action: null } satisfies StatusCopy;
   const guide = (label: string) => ({ kind: "guide" as const, label });
+  // 「怎么修 / 怎么解除」：跳帮助站按原因的那一节
+  const fix = (label: string, help: DomainHelpAnchor | null = helpAnchorOf(d)) => (help ? { kind: "guide" as const, label, help } : guide(label));
   switch (d.status) {
     case "dns_pending": {
       // 还没连上但已经看得出是冲突：被别的工作空间认领 / 主机名不被接受 → 当成要处理的问题说，不再写「等待」
       if (d.lastCheckCode === "HOSTNAME_TAKEN_KUMI" || d.lastCheckCode === "HOSTNAME_REJECTED")
-        return { ...base, tone: "err", reason: attentionReason(d.lastCheckCode), action: guide(t("怎么解除")) };
+        return { ...base, tone: "err", reason: attentionReason(d.lastCheckCode), action: fix(t("怎么解除")) };
       if (d.lastCheckCode === "CF_UNAVAILABLE") return { ...base, hint: t("检测服务暂时不通，Kumi 会自动重试"), action: guide(t("看接入指引")) };
       return { ...base, hint: checkSummary(d.checkDetail) ?? t("Kumi 会自动检测"), action: guide(t("看接入指引")) };
     }
     case "issuing":
       // 所有权已证明、主机名已建，但 CNAME 还没指向 Kumi（或指向别的平台）：证书要等它
       if (d.checkDetail && d.checkDetail.cname !== "ok" && d.checkDetail.cname !== "a_record")
-        return { ...base, label: t("等待 CNAME"), tone: d.checkDetail.cname === "wrong_target" ? "warn" : "neutral", hint: d.checkDetail.cname === "wrong_target" ? t("CNAME 指向了别处") : t("CNAME 还没检测到"), action: guide(d.checkDetail.cname === "wrong_target" ? t("怎么解除") : t("看接入指引")) };
+        return { ...base, label: t("等待 CNAME"), tone: d.checkDetail.cname === "wrong_target" ? "warn" : "neutral", hint: d.checkDetail.cname === "wrong_target" ? t("CNAME 指向了别处") : t("CNAME 还没检测到"), action: d.checkDetail.cname === "wrong_target" ? fix(t("怎么解除"), "cname-wrong-target") : guide(t("看接入指引")) };
       return { ...base, hint: t("通常几分钟，好了会通知你") };
     case "active":
       if (!d.profileAssetId && canEdit && o.hasProfiles) return { ...base, hint: null, action: { kind: "bind_profile", label: t("归到一个档案") } };
@@ -101,9 +140,9 @@ export function statusCopy(d: StatusInput, o: { canEdit?: boolean; hasProfiles?:
         return { ...base, reason, action: canEdit ? { kind: "reissue", label: t("重新签发") } : null };
       }
       if (next === "contact_support") return { ...base, reason, hint: t("请联系 Kumi 支持") };
-      if (next === "resolve_conflict") return { ...base, reason, action: guide(t("怎么解除")) };
+      if (next === "resolve_conflict") return { ...base, reason, action: fix(t("怎么解除")) };
       if (next === "set_dns") return { ...base, reason, hint: t("按接入指引检查 TXT 记录"), action: guide(t("看接入指引")) };
-      return { ...base, reason, hint: t("页面暂时打不开"), action: guide(t("怎么修")) };
+      return { ...base, reason, hint: t("页面暂时打不开"), action: fix(t("怎么修")) };
     }
     case "expired":
       return { ...base, reason: t("7 天内没完成验证"), action: canEdit ? { kind: "restart", label: t("domain::重新开始") } : null };

@@ -1,6 +1,9 @@
-import { Button } from "@/components/ui/button";
+import { ExternalLink } from "lucide-react";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { helpHref } from "@/lib/help";
+import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-import { statusCopy, type DomainAction, type StatusCopy, type Tone } from "./model";
+import { DOMAIN_HELP_SLUG, statusCopy, type DomainAction, type DomainHelpAnchor, type StatusCopy, type Tone } from "./model";
 import type { DomainListItem } from "../../../shared/domains/api.ts";
 
 const DOT: Record<Tone, string> = { ok: "bg-ok-fg", info: "bg-info-fg", warn: "bg-warn-fg", err: "bg-err-fg", neutral: "bg-ink-4" };
@@ -8,6 +11,29 @@ const DOT: Record<Tone, string> = { ok: "bg-ok-fg", info: "bg-info-fg", warn: "b
 /** 状态点：颜色只是辅助，旁边总有文字（状态名不靠颜色传达） */
 export function Dot({ tone, className }: { tone: Tone; className?: string }) {
   return <span aria-hidden className={cn("inline-block size-2 shrink-0 rounded-full", DOT[tone], className)} />;
+}
+
+/**
+ * 帮助站「域名连不上……」页里某一节的外链（新标签页打开）；没配帮助站时不渲染（返回 null），调用方自己给产品内的说明。
+ * 列表的「怎么修 / 怎么解除」、接入指引里的冲突 / 证书块、档案进回收站被拦的对话框共用
+ */
+export function HelpLink({ anchor, label, className }: { anchor: DomainHelpAnchor; label?: string; className?: string }) {
+  const href = helpHref(DOMAIN_HELP_SLUG, anchor);
+  if (!href) return null;
+  const text = label ?? t("看详细步骤");
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={cn(buttonVariants({ variant: "link", size: "sm" }), "gap-0.5 align-baseline", className)}
+      aria-label={t("{label}（在帮助中心打开）", { label: text })}
+      data-domain-help={anchor}
+    >
+      {text}
+      <ExternalLink aria-hidden className="size-3" />
+    </a>
+  );
 }
 
 /**
@@ -34,20 +60,27 @@ export function DomainStatus({
 }) {
   const copy = given ?? statusCopy(domain!, { canEdit, hasProfiles });
   const head = copy.reason ? `${copy.label} · ${copy.reason}` : copy.label;
+  // 「怎么修 / 怎么解除」：配了帮助站时跳那一节（不需要 onAction）；没配时按 kind 打开接入指引
+  const help = copy.action?.help && helpHref(DOMAIN_HELP_SLUG, copy.action.help) ? copy.action.help : null;
+  const showAction = !!copy.action && (!!help || !!onAction);
   return (
     <span className={cn("flex min-w-0 flex-col gap-0.5", className)} data-domain-status>
       <span className="flex min-w-0 items-center gap-2 text-ui text-ink">
         <Dot tone={copy.tone} />
         <span className="min-w-0">{head}</span>
       </span>
-      {!compact && (copy.hint || (copy.action && onAction)) && (
+      {!compact && (copy.hint || showAction) && (
         <span className="pl-4 text-caption text-ink-3">
           {copy.hint}
-          {copy.hint && copy.action && onAction && " · "}
-          {copy.action && onAction && (
-            <Button variant="link" size="sm" className="align-baseline" onClick={() => onAction(copy.action!.kind)} data-domain-action={copy.action.kind}>
-              {copy.action.label}
-            </Button>
+          {copy.hint && showAction && " · "}
+          {help ? (
+            <HelpLink anchor={help} label={copy.action!.label} />
+          ) : (
+            showAction && (
+              <Button variant="link" size="sm" className="align-baseline" onClick={() => onAction!(copy.action!.kind)} data-domain-action={copy.action!.kind}>
+                {copy.action!.label}
+              </Button>
+            )
           )}
         </span>
       )}

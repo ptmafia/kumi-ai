@@ -30,6 +30,7 @@ verified: 2026-10-25@fff2ba85
 | 确认卡过期没执行、运行一直停着、结果不明、要排队 | [确认卡过期、运行停住、结果未知、排队](/zh/troubleshoot/confirm-runs/) |
 | 自动化昨天没跑、规则命中了却没提醒、自动化或规则被暂停 | [自动化没跑、规则没提醒、被暂停](/zh/troubleshoot/automations/) |
 | 应用建不了或打不开、技能脚本报错、「缺少环境变量」 | [应用建不了或打不开、技能脚本报错、缺环境变量](/zh/troubleshoot/apps-skills/) |
+| 域名停在「等待 CNAME」「需要处理」「已过期」、「已被另一个 Kumi 工作空间使用」、「证书签发失败」、档案因为下面还有域名进不了回收站 | [域名连不上、证书没签好、档案删不掉](/zh/troubleshoot/domains/) |
 | 「本月积分已用完，新的问题暂时不能发送」「执行服务暂停」 | [积分用完、到了套餐上限、席位不够](/zh/troubleshoot/plans-limits/) |
 | 「免费版最多 N 个应用」「不含 API Key」「不含「高级」档的 Kumi 模型」 | [积分用完、到了套餐上限、席位不够](/zh/troubleshoot/plans-limits/) |
 | 「编辑者席位已用完」「付款逾期」「Kumi 模型已暂停使用」 | [积分用完、到了套餐上限、席位不够](/zh/troubleshoot/plans-limits/) |

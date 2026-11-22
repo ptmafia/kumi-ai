@@ -1,4 +1,5 @@
 // 域名（资产类型 domain，设计 docs/superpowers/specs/2026-11-22-domains.md §3.2–§3.5）前后端共用的取值与常量。
+import type { DomainEdge } from "./path.ts";
 
 /** 状态机（§3.4）：等待 DNS → 证书签发中 → 已连接；曾经可用后出问题 → 需要处理；7 天没完成所有权验证 → 已过期 */
 export const DOMAIN_STATUSES = ["dns_pending", "issuing", "active", "attention", "expired"] as const;
@@ -154,7 +155,18 @@ export type DomainListItem = {
   nextAction: DomainNextAction;
   expiresAt: number | null;
 };
-export type DomainList = { enabled: boolean; items: DomainListItem[]; used: number; limit: number; rules: { reserved: string[]; allowLocalhost: boolean }; ptengineApi: boolean; /** 调用人能添加域名（编辑者以上） */ canAdd: boolean };
+export type DomainList = {
+  enabled: boolean;
+  items: DomainListItem[];
+  used: number;
+  limit: number;
+  rules: { reserved: string[]; allowLocalhost: boolean };
+  /** 客户域名对外的协议与端口（生产 https；本地云跟本地边缘）：发布页拼完整地址用 */
+  edge: DomainEdge;
+  ptengineApi: boolean;
+  /** 调用人能添加域名（编辑者以上） */
+  canAdd: boolean;
+};
 
 /** GET /api/domains/:id/path-check?path=&pageId= */
 export type DomainPathCheck = { path: string; status: "available" | "taken" | "invalid" | "reserved" | "too_long" };

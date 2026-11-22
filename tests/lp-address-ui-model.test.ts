@@ -4,6 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { addressPicker, oldAddressCopy, PATH_ERROR, pathHolder, pathPreview, planDefaultDomain } from "../src/features/landing-pages/publish/addressModel.ts";
 import type { DomainListItem } from "../shared/domains/api.ts";
+import { HTTPS_EDGE } from "../shared/domains/path.ts";
 
 const item = (over: Partial<DomainListItem>): DomainListItem => ({
   id: "domain_x",
@@ -56,19 +57,21 @@ test("address picker groups usable and pending", () => {
 
 test("path preview and errors", () => {
   // 规范化：补开头的 /、合并重复的 /、去掉结尾的 /；写法和规范化后不同时提示「会保存为」
-  const a = pathPreview("lp.brand.co.uk", "Spring//trial/");
+  const a = pathPreview("lp.brand.co.uk", "Spring//trial/", HTTPS_EDGE);
   assert.deepEqual({ path: a.path, url: a.url, normalized: a.normalized, error: a.error, root: a.root }, { path: "/Spring/trial", url: "https://lp.brand.co.uk/Spring/trial/", normalized: true, error: null, root: false });
-  const b = pathPreview("lp.brand.co.uk", "trial");
+  const b = pathPreview("lp.brand.co.uk", "trial", HTTPS_EDGE);
   assert.equal(b.normalized, false, "只是没写开头的 / 不算");
   assert.equal(b.url, "https://lp.brand.co.uk/trial/");
   // 留空 = 根路径
-  const r = pathPreview("lp.brand.co.uk", "  ");
+  const r = pathPreview("lp.brand.co.uk", "  ", HTTPS_EDGE);
   assert.deepEqual([r.path, r.url, r.root, r.normalized], ["/", "https://lp.brand.co.uk/", true, false]);
+  // 本地云：完整地址用本地边缘的协议与端口（GET /api/domains 的 edge），不写死 https
+  assert.equal(pathPreview("lp.brand.localhost", "spring", { protocol: "http:", port: "8858" }).url, "http://lp.brand.localhost:8858/spring/");
   // 非法字符、保留首段、太长
-  assert.equal(pathPreview("lp.brand.co.uk", "春のセール").error, "invalid");
-  assert.equal(pathPreview("lp.brand.co.uk", "__kumi/x").error, "reserved");
-  assert.equal(pathPreview("lp.brand.co.uk", ".well-known/acme").error, "reserved");
-  assert.equal(pathPreview("lp.brand.co.uk", "a".repeat(300)).error, "too_long");
+  assert.equal(pathPreview("lp.brand.co.uk", "春のセール", HTTPS_EDGE).error, "invalid");
+  assert.equal(pathPreview("lp.brand.co.uk", "__kumi/x", HTTPS_EDGE).error, "reserved");
+  assert.equal(pathPreview("lp.brand.co.uk", ".well-known/acme", HTTPS_EDGE).error, "reserved");
+  assert.equal(pathPreview("lp.brand.co.uk", "a".repeat(300), HTTPS_EDGE).error, "too_long");
   assert.equal(PATH_ERROR.invalid(), "路径只能用英文字母、数字、- _ /");
   assert.match(PATH_ERROR.reserved(), /__kumi 和 \.well-known/);
   // 占用：看得到的在线页面（自己不算；根路径存 "/" 或空都认）

@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { setupTestDb, teardownTestDb, seedWorkspace, insertRow, countRows, findRow } from "./helpers/db.ts";
 import { coveredBy, hostToUnicode, isHostError, normalizeHost, parentDomains } from "../shared/domains/host.ts";
 import { isApex, normalizeHostStrict, registrableDomain } from "../server/domains/host.ts";
-import { fullUrl, normalizePath, validatePath } from "../shared/domains/path.ts";
+import { domainOrigin, edgeFromTemplate, fullUrl, HTTPS_EDGE, normalizePath, validatePath } from "../shared/domains/path.ts";
 
 await setupTestDb("domains-rules");
 await import("../server/assets/hooks");
@@ -129,8 +129,14 @@ test("path normalize and reserved first segment", () => {
   assert.equal(validatePath("/春"), "invalid");
   assert.equal(validatePath("/a.html"), "invalid");
   assert.equal(validatePath(`/${"a".repeat(300)}`), "too_long");
-  assert.equal(fullUrl("lp.brand.com", "/"), "https://lp.brand.com/");
-  assert.equal(fullUrl("lp.brand.com", "/spring"), "https://lp.brand.com/spring/");
+  assert.equal(fullUrl("lp.brand.com", "/", HTTPS_EDGE), "https://lp.brand.com/");
+  assert.equal(fullUrl("lp.brand.com", "/spring", HTTPS_EDGE), "https://lp.brand.com/spring/");
+  // 本地云：协议与端口跟本地边缘（应用发布地址模板）
+  const local = edgeFromTemplate("http://{name}.apps.localhost:8858/");
+  assert.deepEqual(local, { protocol: "http:", port: "8858" });
+  assert.equal(fullUrl("lp.brand.localhost", "/spring", local), "http://lp.brand.localhost:8858/spring/");
+  assert.equal(domainOrigin("lp.brand.localhost", local), "http://lp.brand.localhost:8858");
+  assert.deepEqual(edgeFromTemplate("https://{name}.apps.kumi.example/"), HTTPS_EDGE);
 });
 
 test("verify token differs per workspace", async () => {
@@ -213,7 +219,9 @@ test("domains config hidden when any env missing", async () => {
   const prod = { NODE_ENV: "production", KUMI_PUBLIC_URL: "https://kumi.example.com" };
   assert.match(validateConfig({ ...prod, CF_SAAS_CNAME_TARGET: "domains.apps.localhost" }).errors.join(), /CF_SAAS_CNAME_TARGET/);
   assert.match(validateConfig({ ...prod, KUMI_FAKE_DNS_FILE: "data/local-cloud/dns.json" }).errors.join(), /KUMI_FAKE_DNS_FILE/);
-  assert.doesNotMatch(validateConfig({ ...prod, CF_SAAS_CNAME_TARGET: "domains.kumi-pages.com" }).errors.join(), /CF_SAAS_CNAME_TARGET/);
+  // 三项全配（再加应用发布）时公网主机名的 CNAME 目标通过；三项只配一部分另有「全配或全不配」的错误（tests/config.test.ts）
+  const saas = { CF_SAAS_ZONE_ID: "z", CF_DOMAINS_KV_NAMESPACE_ID: "kv", CF_ACCOUNT_ID: "a", CF_API_TOKEN: "t", CF_PUBLISH_NAMESPACE: "n", CF_PUBLISH_URL_TEMPLATE: "https://{name}.apps.kumi-pages.com/" };
+  assert.deepEqual(validateConfig({ ...prod, ...saas, CF_SAAS_CNAME_TARGET: "domains.kumi-pages.com" }).errors, []);
   assert.doesNotMatch(validateConfig({ NODE_ENV: "development", CF_SAAS_CNAME_TARGET: "domains.apps.localhost", KUMI_FAKE_DNS_FILE: "x.json" }).errors.join(), /CF_SAAS_CNAME_TARGET|KUMI_FAKE_DNS_FILE/);
 });
 

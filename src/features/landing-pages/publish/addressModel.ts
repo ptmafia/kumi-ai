@@ -1,7 +1,7 @@
 // 发布页「地址」行的纯函数（计划 2026-11-22-ptengine-native Task 8；设计 2026-11-22-domains.md §3.3、§7 E）：
 // 域名下拉的分组（可用 / 接入中）、路径的实时规范化与报错、换地址时旧地址怎么处理、企划交接后的默认域名。
 import type { DomainListItem, DomainPageRef } from "../../../../shared/domains/api.ts";
-import { fullUrl, normalizePath, validatePath, type PathError } from "../../../../shared/domains/path.ts";
+import { fullUrl, normalizePath, validatePath, type DomainEdge, type PathError } from "../../../../shared/domains/path.ts";
 import { t } from "@/lib/i18n";
 import { displayHost, statusCopy, type Tone } from "@/features/domains/model";
 
@@ -33,12 +33,12 @@ export type PathPreview = { path: string; url: string; normalized: boolean; erro
  * 路径输入框里写的是去掉开头 / 的部分（前面的 / 画在格子外）。规范化同服务端（补开头的 /、合并重复的 /、去掉结尾的 /）；
  * 写的和规范化后的不一样（多了斜杠、空格）时提示「会保存为 …」。留空 = 根路径。
  */
-export function pathPreview(host: string, input: string): PathPreview {
+export function pathPreview(host: string, input: string, edge: DomainEdge): PathPreview {
   const raw = String(input ?? "").trim();
   const path = normalizePath(raw);
   const error = validatePath(path);
   const typed = raw === "" ? "/" : raw.startsWith("/") ? raw : `/${raw}`;
-  return { path, url: fullUrl(host, path), normalized: typed !== path, error, root: path === "/" };
+  return { path, url: fullUrl(host, path, edge), normalized: typed !== path, error, root: path === "/" };
 }
 
 export const PATH_ERROR: Record<PathError, () => string> = {

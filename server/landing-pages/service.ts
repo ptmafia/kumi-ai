@@ -84,7 +84,7 @@ export async function domainPlacementOf(row: Pick<LandingPageRow, "workspaceId" 
 /** 现在发布会发到哪：页面记着客户域名地址时就是它（边缘），否则同 plannedHost */
 export async function plannedFor(ctx: Context, row: Pick<LandingPageRow, "workspaceId" | "slug" | "domainId" | "path">, base: string): Promise<{ host: LandingPageHost; url: string }> {
   const d = await domainPlacementOf(row);
-  if (d) return { host: "edge", url: (await import("../../shared/domains/path.ts")).fullUrl(d.host, d.path) };
+  if (d) return { host: "edge", url: (await import("../../shared/domains/path.ts")).fullUrl(d.host, d.path, (await import("../engine/cloudflare-platform.ts")).domainEdge()) };
   return plannedHost(ctx, row.slug, base);
 }
 

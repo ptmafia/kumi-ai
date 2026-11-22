@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { PencilLine } from "lucide-react";
 import type { LandingPagePublishResult, LandingPageRecord } from "../../../../shared/landing-pages/api.ts";
 import type { DomainListItem, DomainPathCheck } from "../../../../shared/domains/api.ts";
+import type { DomainEdge } from "../../../../shared/domains/path.ts";
 import { SLUG_RE } from "../../../../shared/landing-pages/source.ts";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { CopyButton } from "@/components/CopyButton";
@@ -84,7 +85,7 @@ export function AddressSection({
       </Section>
     );
   if (!domains.enabled) return <KumiAddress record={record} canEdit={canEdit} onRecord={onRecord} />;
-  return <DomainAddress record={record} canEdit={canEdit} onRecord={onRecord} items={domains.data.items} atLimit={domains.data.used >= domains.data.limit} canAdd={domains.data.canAdd} reload={domains.reload} result={result} onResult={onResult} onPending={onPending} />;
+  return <DomainAddress record={record} canEdit={canEdit} onRecord={onRecord} items={domains.data.items} edge={domains.data.edge} atLimit={domains.data.used >= domains.data.limit} canAdd={domains.data.canAdd} reload={domains.reload} result={result} onResult={onResult} onPending={onPending} />;
 }
 
 function DomainAddress({
@@ -92,6 +93,7 @@ function DomainAddress({
   canEdit,
   onRecord,
   items,
+  edge,
   atLimit,
   canAdd,
   reload,
@@ -103,6 +105,7 @@ function DomainAddress({
   canEdit: boolean;
   onRecord: (r: LandingPageRecord) => void;
   items: DomainListItem[];
+  edge: DomainEdge;
   atLimit: boolean;
   canAdd: boolean;
   reload: () => Promise<void>;
@@ -165,7 +168,7 @@ function DomainAddress({
   const options = useMemo(() => addressPicker(items, current), [items, current]);
   const selected = domainId ? (items.find((d) => d.id === domainId) ?? null) : null;
   const usable = !!selected && options.usable.some((o) => o.id === selected.id);
-  const pv = selected ? pathPreview(selected.host, path) : null;
+  const pv = selected ? pathPreview(selected.host, path, edge) : null;
 
   // 选中的域名详情（所属档案、Ptengine 采集、看得到的页面——占用时说出是哪一页）：换域名时取
   useEffect(() => {

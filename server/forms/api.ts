@@ -245,7 +245,8 @@ export async function formOriginsCheck(ctx: Context, pageId: string, domainId: s
   if (!id) return { origin: null, forms: [] };
   const { loadDomain } = await import("../domains/service.ts");
   const { row: d } = await loadDomain(ctx, id, "view");
-  const origin = `https://${d.host}`;
+  const { domainOrigin } = await import("../../shared/domains/path.ts");
+  const origin = domainOrigin(d.host, (await import("../engine/cloudflare-platform.ts")).domainEdge());
   const { referencesIn } = await import("../landing-pages/components.ts");
   const ids = new Set(referencesIn(row.draft).forms);
   if (row.publishedVersion) {

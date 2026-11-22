@@ -31,7 +31,7 @@ import { platformDomainsConfig, type PlatformDomains } from "../engine/cloudflar
 import { ensureJob, getJob, kickScheduler, removeJob, schedulerNow } from "../engine/scheduler.ts";
 import { giveBack, rateLimit, tryAcquire } from "../cluster/ratelimit.ts";
 import { hostToUnicode, isHostError, type HostError } from "../../shared/domains/host.ts";
-import { fullUrl } from "../../shared/domains/path.ts";
+import { fullUrl, HTTPS_EDGE } from "../../shared/domains/path.ts";
 import {
   DOMAINS_PER_WORKSPACE,
   DOMAIN_VERIFY_WINDOW_MS,
@@ -483,13 +483,13 @@ export async function listDomains(ctx: Context): Promise<DomainList> {
   const used = await countDomains(ctx.workspaceId);
   // canAdd：调用人能不能添加域名（编辑者以上；界面据此出不出「添加域名…」）
   const canAdd = ctx.role === "owner" || ctx.role === "editor";
-  if (!cfg) return { enabled: false, items: [], used, limit: DOMAINS_PER_WORKSPACE, rules: { reserved: [], allowLocalhost: false }, ptengineApi: false, canAdd: false };
+  if (!cfg) return { enabled: false, items: [], used, limit: DOMAINS_PER_WORKSPACE, rules: { reserved: [], allowLocalhost: false }, edge: HTTPS_EDGE, ptengineApi: false, canAdd: false };
   // 添加对话框的即时校验与服务端同一套格式规则（Kumi 自己的主机名不是机密；公共后缀表仍只在服务端）；
   // ptengineApi = Ptengine 登记接口的开关（打开后对话框给「登记进档案采集范围」的勾选）
   const rules = { reserved: cfg.reservedHosts, allowLocalhost: cfg.allowLocalhost };
   const ptengineApi = (await import("./ptengine-reg.ts")).trackingDomainsApiEnabled();
   const assets = await listAssets(ctx, { kinds: [DOMAIN_KIND] });
-  if (!assets.length) return { enabled: true, items: [], used, limit: DOMAINS_PER_WORKSPACE, rules, ptengineApi, canAdd };
+  if (!assets.length) return { enabled: true, items: [], used, limit: DOMAINS_PER_WORKSPACE, rules, edge: cfg.edge, ptengineApi, canAdd };
   const ids = assets.map((a) => a.id);
   const rows = new Map((await repo(Domains).find({ where: { workspaceId: ctx.workspaceId, id: In(ids) } })).map((r) => [r.id, r]));
   // 还没连上的域名：7 天计时的起点在检测任务里（与 domainView 同一个读法；工作空间最多 20 个域名）
@@ -520,7 +520,7 @@ export async function listDomains(ctx: Context): Promise<DomainList> {
       };
     })
     .sort((a, b) => a.host.localeCompare(b.host));
-  return { enabled: true, items, used, limit: DOMAINS_PER_WORKSPACE, rules, ptengineApi, canAdd };
+  return { enabled: true, items, used, limit: DOMAINS_PER_WORKSPACE, rules, edge: cfg.edge, ptengineApi, canAdd };
 }
 
 /**

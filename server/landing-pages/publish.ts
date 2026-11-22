@@ -34,6 +34,7 @@ import { createVersion, issuesOf, loadPage, versionCompiled, versionRow, version
 import { snapshotFor, versionSnapshot } from "./seo.ts";
 import { snapshotKey } from "../../shared/landing-pages/seo.ts";
 import { fullUrl, normalizePath, validatePath, type PathError } from "../../shared/domains/path.ts";
+import { domainEdge } from "../engine/cloudflare-platform.ts";
 import { DOMAIN_MAX_PAGES } from "../../shared/domains/api.ts";
 import type { CodeParts } from "../../shared/landing-pages/code.ts";
 import type { TrackingState } from "./code.ts";
@@ -141,7 +142,7 @@ async function checkPlacement(row: LandingPageRow, place: Placement): Promise<st
 }
 
 const pathTaken = (place: Pick<Placement, "host" | "path">): never =>
-  fail(409, "{url} 已经有别的页面在用了，换一个路径", { url: fullUrl(place.host, place.path) }, { code: "lp_path_taken", details: { path: place.path } });
+  fail(409, "{url} 已经有别的页面在用了，换一个路径", { url: fullUrl(place.host, place.path, domainEdge()) }, { code: "lp_path_taken", details: { path: place.path } });
 
 /**
  * 写页面行并让涉及的域名 routesRev + 1（同一事务），提交后同步路径表。
@@ -222,7 +223,7 @@ async function deployToDomain(ctx: Context, row: LandingPageRow, v: LandingPageV
   const C = await import("./code.ts");
   const code = (await C.effectiveCodeFor(ctx.workspaceId, row)).parts;
   const t = await C.trackingFor(ctx.workspaceId, place.profileAssetId, code);
-  const pageUrl = fullUrl(place.host, place.path);
+  const pageUrl = fullUrl(place.host, place.path, domainEdge());
   const page = await edgePage(ctx.workspaceId, row, v, pageUrl, code, t.snippet);
   if (page.blocking.length) blocked(page.blocking, ui);
   await publishStaticSite(cfg, edgeScriptName(slug), page.files, { spa: false });
@@ -286,7 +287,7 @@ export async function redeployLive(ctx: Context, pageId: string): Promise<void> 
     if (!cfg) fail(503, "工作空间的应用发布已关闭，发布在外的页面暂时没法更新代码", undefined, { code: "lp_redeploy_unavailable" });
     const v = await repo(LandingPageVersions).findOneBy({ pageId: row.id, version: row.publishedVersion });
     if (!v) fail(404, "找不到线上的那一版");
-    const pageUrl = dom ? fullUrl(dom.host, row.path ?? "/") : publishedUrl(cfg!, edgeScriptName(row.slug));
+    const pageUrl = dom ? fullUrl(dom.host, row.path ?? "/", domainEdge()) : publishedUrl(cfg!, edgeScriptName(row.slug));
     const C = await import("./code.ts");
     const code = (await C.effectiveCodeFor(ctx.workspaceId, row)).parts;
     const headStart = dom ? (await C.trackingFor(ctx.workspaceId, dom.profileAssetId, code)).snippet : null;

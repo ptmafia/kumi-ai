@@ -321,7 +321,7 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
     const { fullUrl } = await import("../../shared/domains/path.ts");
     const place = moving ? (addr?.place ? { id: addr.place.domainId, host: addr.place.host, path: addr.place.path, profileAssetId: addr.place.profileAssetId } : null) : await domainPlacementOf(row);
     const domain = place ? { domain: { id: place.id, profileAssetId: place.profileAssetId } } : {};
-    const planned = moving && place ? { host: "edge" as const, url: fullUrl(place.host, place.path) } : await plannedFor(ctx, row, publicBaseUrl());
+    const planned = moving && place ? { host: "edge" as const, url: fullUrl(place.host, place.path, (await import("../engine/cloudflare-platform.ts")).domainEdge()) } : await plannedFor(ctx, row, publicBaseUrl());
     const hostLine = place
       ? translate(ui, msg("发布到客户域名 {host}"), { host: (await import("../../shared/domains/host.ts")).hostToUnicode(place.host) })
       : translate(ui, planned.host === "edge" ? msg("发布到工作空间的应用发布地址") : msg("由 Kumi 托管"));

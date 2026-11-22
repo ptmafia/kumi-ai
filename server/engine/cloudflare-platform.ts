@@ -8,6 +8,7 @@
 // 每次调用时读 process.env（测试会改 env；改 .env 后重启生效）。
 import type { PublishConfig } from "./cloudflare-publish";
 import { registrableDomain } from "../domains/host.ts";
+import { edgeFromTemplate, HTTPS_EDGE, type DomainEdge } from "../../shared/domains/path.ts";
 
 const env = (k: string) => String(process.env[k] ?? "").trim();
 
@@ -39,8 +40,9 @@ function publishHostOf(pub: PublishConfig): string {
  * reservedHosts：Kumi 自己的域名——Kumi 地址及其主域、应用发布域、SaaS 区、沙箱桥接与预览域、外部 MCP 界面的沙箱域（platformTrustedHosts 同一份）——
  *   它们与子域不能当客户域名添加；
  * allowLocalhost：非生产环境、且 CNAME 目标本身在 .localhost 下（本地云）时客户域名也用 *.localhost（生产环境 server/config.ts 另外拒绝本机的 CNAME 目标）。
+ * edge：客户域名对外的协议与端口——生产恒为 https；本地云由本地边缘出页面，跟应用发布地址模板（http + 边缘端口），页面地址、canonical、表单允许来源都按它写。
  */
-export type PlatformDomains = { zoneId: string; cnameTarget: string; kvNamespaceId: string; publish: PublishConfig; reservedHosts: string[]; allowLocalhost: boolean };
+export type PlatformDomains = { zoneId: string; cnameTarget: string; kvNamespaceId: string; publish: PublishConfig; reservedHosts: string[]; allowLocalhost: boolean; edge: DomainEdge };
 
 export function platformDomainsConfig(): PlatformDomains | undefined {
   const zoneId = env("CF_SAAS_ZONE_ID"), kvNamespaceId = env("CF_DOMAINS_KV_NAMESPACE_ID");
@@ -65,8 +67,11 @@ export function platformDomainsConfig(): PlatformDomains | undefined {
   }
   reserved.delete("");
   const allowLocalhost = process.env.NODE_ENV !== "production" && cnameTarget.endsWith(".localhost");
-  return { zoneId, cnameTarget, kvNamespaceId, publish, reservedHosts: [...reserved], allowLocalhost };
+  return { zoneId, cnameTarget, kvNamespaceId, publish, reservedHosts: [...reserved], allowLocalhost, edge: allowLocalhost ? edgeFromTemplate(publish.urlTemplate) : HTTPS_EDGE };
 }
+
+/** 客户域名对外的协议与端口（没配自定义域名时 https，地址只用于展示与校验） */
+export const domainEdge = (): DomainEdge => platformDomainsConfig()?.edge ?? HTTPS_EDGE;
 
 export type PlatformSandbox = { url: string; token: string; previewDomain?: string };
 

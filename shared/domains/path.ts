@@ -26,8 +26,30 @@ export function validatePath(path: string): PathError | null {
   return null;
 }
 
-/** 页面的完整地址：https://<host><path>/，根路径是 https://<host>/（结尾的斜杠让页面里相对路径的图片、字体能加载，同 /s/:slug） */
-export function fullUrl(host: string, path: string): string {
+/**
+ * 客户域名对外的协议与端口（服务端 platformDomainsConfig().edge，GET /api/domains 的 edge）：生产恒为 https、默认端口；
+ * 本地云（客户域名用 *.localhost）由本地边缘提供页面，协议与端口跟应用发布地址模板（例 http + 8788）。
+ */
+export type DomainEdge = { protocol: "https:" | "http:"; port: string };
+export const HTTPS_EDGE: DomainEdge = { protocol: "https:", port: "" };
+
+/** 应用发布地址模板（CF_PUBLISH_URL_TEMPLATE，含 {name}）用的协议与端口；解析不了时 https */
+export function edgeFromTemplate(urlTemplate: string): DomainEdge {
+  try {
+    const u = new URL(urlTemplate.replace(/\{[^}]*\}/g, "x"));
+    return { protocol: u.protocol === "http:" ? "http:" : "https:", port: u.port };
+  } catch {
+    return HTTPS_EDGE;
+  }
+}
+
+/** 客户域名的源（协议 + 主机 + 非默认端口）：表单允许来源、页面地址共用 */
+export function domainOrigin(host: string, edge: DomainEdge): string {
+  return `${edge.protocol}//${host}${edge.port ? `:${edge.port}` : ""}`;
+}
+
+/** 页面的完整地址：<源><path>/，根路径是 <源>/（结尾的斜杠让页面里相对路径的图片、字体能加载，同 /s/:slug） */
+export function fullUrl(host: string, path: string, edge: DomainEdge): string {
   const p = normalizePath(path);
-  return `https://${host}${p === "/" ? "/" : `${p}/`}`;
+  return `${domainOrigin(host, edge)}${p === "/" ? "/" : `${p}/`}`;
 }

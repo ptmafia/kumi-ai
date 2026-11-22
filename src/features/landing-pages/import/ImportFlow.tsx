@@ -24,6 +24,7 @@ import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { markHandoffArrival } from "@/features/modules/moduleEvents";
 import { IMPORT_LIMITS, isZipHead, looksLikeHtml, type ImportDomainSuggestion, type ImportScript, type ImportView } from "../../../../shared/landing-pages/import.ts";
+import { normalizePath, validatePath } from "../../../../shared/domains/path.ts";
 import { useDomainList } from "@/features/domains/DomainList";
 import { displayHost, STATUS_LABEL } from "@/features/domains/model";
 import { changeLandingAddress } from "../api";
@@ -389,8 +390,9 @@ function ImportReview({ view, onCancel }: { view: ImportView; onCancel: () => vo
   const sugg = view.domainSuggestion ?? null;
   // 原路径不合 Kumi 路径规则（path 为 null）时不预选：不悄悄落到根路径，让人自己选域名、写路径
   const [addr, setAddr] = useState<{ domainId: string | null; path: string }>(() => ({ domainId: sugg && sugg.status === "active" && sugg.path !== null ? sugg.domainId : null, path: (sugg?.path ?? "").replace(/^\//, "") }));
-  const addrHost = addr.domainId === sugg?.domainId ? sugg?.host : undefined;
-  const addrPv = addr.domainId ? pathPreview(addrHost ?? "", addr.path) : null;
+  // 只要规范化后的路径与校验结果（完整地址在 ImportAddress 里按域名列表的 edge 拼）
+  const addrPath = normalizePath(addr.path);
+  const addrPv = addr.domainId ? { path: addrPath, error: validatePath(addrPath) } : null;
   const addrOk = !addr.domainId || !addrPv?.error;
   // 路径被这个域名上别的在线页面占着：不挡转换，只是不预设地址（在发布页再选）
   const [addrTaken, setAddrTaken] = useState(false);
@@ -529,7 +531,7 @@ function ImportAddress({ view, sugg, value, onChange, onTaken }: { view: ImportV
   const items = domains.data?.items ?? [];
   const options = useMemo(() => addressPicker(items, null), [items]);
   const selected = value.domainId ? items.find((d) => d.id === value.domainId) : null;
-  const pv = selected ? pathPreview(selected.host, value.path) : null;
+  const pv = selected && domains.data ? pathPreview(selected.host, value.path, domains.data.edge) : null;
   const key = value.domainId && pv && !pv.error ? `${value.domainId}:${pv.path}` : "";
   useEffect(() => {
     if (!key) return;

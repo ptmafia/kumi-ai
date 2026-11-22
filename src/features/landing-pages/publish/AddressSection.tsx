@@ -24,7 +24,7 @@ import { AddDomainDialog } from "@/features/domains/AddDomainDialog";
 import { useDomainList } from "@/features/domains/DomainList";
 import { DomainStatus, Dot } from "@/features/domains/DomainStatus";
 import { SetupGuideDialog, useGuideActions } from "@/features/domains/SetupGuide";
-import { displayHost, isConnecting } from "@/features/domains/model";
+import { displayHost, hasSetupConflict, isConnecting } from "@/features/domains/model";
 import { getPlan } from "@/features/plans/api";
 import { changeLandingAddress, landingFormOrigins } from "../api";
 import { addressPreview, hostingLabel } from "../model";
@@ -351,10 +351,10 @@ function DomainAddress({
   };
 
   const hintId = `lp-address-hint-${record.id}`;
-  // 还在接入的域名（等待 DNS / 证书签发中）：地址区常驻一行，点开接入指引（最多列 3 个）
+  // 还在接入的域名（等待 DNS / 证书签发中）：地址区常驻一行，点开接入指引（最多列 3 个）；卡在冲突上的等不来「已连接」，不列（在资产库「域名」里按「需要处理」显示）
   const connecting = options.pending.filter((o) => {
     const d = items.find((x) => x.id === o.id);
-    return d && isConnecting(d.status);
+    return d && isConnecting(d.status) && !hasSetupConflict(d);
   });
   const attention = record.domain && selected?.id === current && selected.status === "attention" ? selected : null;
   const profileOf = domainView?.profile ?? null;

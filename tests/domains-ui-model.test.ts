@@ -18,6 +18,7 @@ import {
   stepNames,
   displayHost,
   groupDomains,
+  hasSetupConflict,
   hostMeta,
   recordChecks,
   setupSteps,
@@ -214,6 +215,11 @@ test("group by profile, search and filters", () => {
   const ext = [...items, item({ id: "e", host: "shop.brand.jp", profileAssetId: "p_jp", status: "issuing", lastCheckCode: "HOSTNAME_TAKEN_EXTERNAL", nextAction: "resolve_conflict" })];
   assert.deepEqual(groupDomains(ext, profiles, { q: "", profile: "all", status: "attention", lang: "zh" }).groups.flatMap((g) => g.items.map((d) => d.id)).sort(), ["b", "e"]);
   assert.ok(!groupDomains(ext, profiles, { q: "", profile: "all", status: "connecting", lang: "zh" }).groups.flatMap((g) => g.items.map((d) => d.id)).includes("e"));
+  // 发布页地址区「接入中」那几行用同一个判断：卡在冲突上的不列（等不来已连接）
+  assert.equal(hasSetupConflict({ status: "issuing", lastCheckCode: "HOSTNAME_TAKEN_EXTERNAL" }), true);
+  assert.equal(hasSetupConflict({ status: "dns_pending", lastCheckCode: "HOSTNAME_TAKEN_KUMI" }), true);
+  assert.equal(hasSetupConflict({ status: "dns_pending", lastCheckCode: "OWNERSHIP_NOT_FOUND" }), false);
+  assert.equal(hasSetupConflict({ status: "issuing", lastCheckCode: null }), false);
   assert.deepEqual(groupDomains(items, profiles, { q: "", profile: "all", status: "connecting", lang: "zh" }).groups.flatMap((g) => g.items.map((d) => d.id)), ["c"]);
   // 筛到一个档案时不出组标题；只有一个档案时也不分组
   assert.equal(groupDomains(items, profiles, { q: "", profile: "p_uk", status: "all", lang: "zh" }).showHeaders, false);

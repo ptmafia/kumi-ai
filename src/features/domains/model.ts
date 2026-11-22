@@ -220,6 +220,9 @@ export function viewChanged(a: Pick<DomainView, "status" | "check" | "ptengineRe
 
 /** 接入中（等待 DNS / 签发中 / 证书已就绪、等切 CNAME）：列表与指引定时刷新 */
 export const isConnecting = (status: DomainStatus) => status === "dns_pending" || status === "issuing" || status === "cert_ready";
+/** 接入中却卡在冲突上（被别的工作空间认领、不被接受、被别的平台占用）：等不来「已连接」，要先处理——不算「接入中」 */
+export const hasSetupConflict = (d: Pick<DomainListItem, "status" | "lastCheckCode">) =>
+  (d.status === "dns_pending" && (d.lastCheckCode === "HOSTNAME_TAKEN_KUMI" || d.lastCheckCode === "HOSTNAME_REJECTED")) || (d.status === "issuing" && d.lastCheckCode === "HOSTNAME_TAKEN_EXTERNAL");
 /** 有接入中的行时列表每 30 秒刷新一次 */
 export const POLL_MS = 30_000;
 export const needsPolling = (items: Pick<DomainListItem, "status">[]) => items.some((d) => isConnecting(d.status));
@@ -339,7 +342,7 @@ export const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
 
 const matchesStatus = (d: StatusInput, f: StatusFilter) => {
   if (f === "all") return true;
-  const problem = d.status === "attention" || (d.status === "dns_pending" && (d.lastCheckCode === "HOSTNAME_TAKEN_KUMI" || d.lastCheckCode === "HOSTNAME_REJECTED")) || (d.status === "issuing" && d.lastCheckCode === "HOSTNAME_TAKEN_EXTERNAL");
+  const problem = d.status === "attention" || hasSetupConflict(d);
   if (f === "attention") return problem;
   if (f === "connecting") return !problem && isConnecting(d.status);
   return d.status === f;

@@ -3953,9 +3953,9 @@
     en: "This address was just released by another page. Cached old mappings take up to 1 minute to expire, so it can't be reused yet."
     ja: "このアドレスは別のページから解放されたばかりです。各地にキャッシュされた古い対応付けが最大 1 分で期限切れになるまで使えません。"
   action:
-    zh: "1 分钟后再试（details.retryAfter 秒），或换一个地址。"
-    en: "Try again in 1 minute (details.retryAfter seconds), or pick another address."
-    ja: "1 分後（details.retryAfter 秒後）に再試行するか、別のアドレスにしてください。"
+    zh: "details.retryAfter 秒（冷却还剩的秒数，最多 60）后再试，或换一个地址。发布页会就地倒计时。"
+    en: "Try again after details.retryAfter seconds (the time left in the cooldown, at most 60), or pick another address. The publish page counts down in place."
+    ja: "details.retryAfter 秒（クールダウンの残り秒数、最大 60）後に再試行するか、別のアドレスにしてください。公開ページではその場でカウントダウンします。"
 - code: workspace_lp_unpublish_failed
   kind: api
   status: 409

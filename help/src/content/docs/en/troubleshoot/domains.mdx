@@ -12,13 +12,41 @@ verified: 2026-11-22
 
 import Anchor from "@components/Anchor.astro";
 
-Publishing landing pages on your own domain (such as `lp.brand.com`) takes three steps: **Add domain** under **Library → Domain**, add one TXT and one CNAME record in DNS as the setup guide shows, then wait for Kumi to verify them and issue the certificate. Kumi checks automatically and notifies you when it's done. When something is stuck, the domain list in the Library and the setup guide say where. **How to fix** or **How to resolve** opens the setup guide, and **See detailed steps** next to it opens the matching heading on this page. Each heading is the exact text on screen.
+Publishing landing pages on your own domain (such as `lp.brand.com`) takes three steps: **Add domain** under **Library → Domain**, add one TXT and one CNAME record in DNS as the setup guide shows, then wait for Kumi to verify them and issue the certificate. If the domain is already in use (it points to another site), Kumi switches to a no-downtime flow: add only TXT records first, and switch the CNAME once the certificate is ready. Kumi checks automatically and notifies you when it's done. When something is stuck, the domain list in the Library and the setup guide say where. **How to fix** or **How to resolve** opens the setup guide, and **See detailed steps** next to it opens the matching heading on this page. Each heading is the exact text on screen.
 
 Only you can change DNS at your domain provider; Kumi can't do that step for you. Checking, issuing the certificate and recovering are automatic. Check these 3 things first:
 
 1. **You edited the records for this hostname**: in the setup guide, **Host** is just the prefix (such as `lp`). Some providers want the full name; hover a record to see it.
 2. **The CNAME has no proxy or acceleration**: if your DNS provider has such a switch (such as an orange cloud), set this CNAME to DNS only.
 3. **No other CDN or proxy in front**: with one, the certificate can't be issued.
+
+## Waiting for TXT verification · Certificate ready, switch the CNAME
+
+<Anchor id="prevalidation" />
+
+**Why this happens**: when you added it, the domain already pointed elsewhere (a live site). Switching the CNAME right away would show visitors a certificate error until the certificate is issued. So Kumi verifies with TXT records and issues the certificate first, then asks you to switch the CNAME, with no downtime. The records appear in steps:
+
+1. At first there's only Kumi's TXT record (proves ownership) and a CNAME marked **Switch after the certificate is ready**. The other two TXT records say **Shown after ownership is verified**.
+2. Once ownership is verified, the status becomes **Waiting for TXT verification** and the **Verify hostname** TXT record appears. The **Verify certificate** TXT record says **Generating** and usually appears within a minute. Add both.
+3. When both TXT records are found and the certificate is issued, the status becomes **Certificate ready, switch the CNAME** and Kumi notifies you. Replace the hostname's current record with the CNAME in the guide (and delete any A records on the same hostname), then click **Switched, check now**.
+
+**What to do**: in steps 1 and 2, only add TXT records and leave the CNAME alone; your site stays up. Switching in step 3 causes no downtime, and the domain becomes **Connected** within minutes.
+
+**Still not working**: if you don't switch the CNAME within 7 days of the certificate being ready, the domain expires. Start over to try again.
+
+For agents: `validation` is `txt`. Result codes go `OWNERSHIP_NOT_FOUND` → `CF_OWNERSHIP_PENDING` → `SSL_TXT_PENDING` (`nextAction` is `set_dns`) → status `cert_ready` with result code `CNAME_SWITCH_PENDING` (`nextAction` is `switch_cname`). Records that haven't appeared yet are listed in `pendingRecords`; the pre-validated CNAME has `afterCert: true`.
+
+## This domain can't get its certificate in advance
+
+<Anchor id="prevalidation-unsupported" />
+
+**Why this happens**: the domain's DNS service doesn't support pre-validation (for example, the domain is hosted on the same network as the certificate service Kumi uses), so the certificate can't be issued before you switch the CNAME. Kumi has switched to the direct flow automatically.
+
+**What to do**:
+1. When traffic is low, replace the hostname's record with the CNAME in the setup guide.
+2. Click **Check now**. The certificate is issued within a few minutes; until then, opening it over https may show a certificate error.
+
+For agents: result code `PREVALIDATION_UNSUPPORTED`, status `issuing`, `nextAction` is `set_dns`, and `validation` becomes `http`.
 
 ## Waiting for CNAME · CNAME points elsewhere
 
@@ -126,6 +154,33 @@ For agents: result code `HOSTNAME_BLOCKED`, `nextAction` is `contact_support`.
 **What to do**: click **Start over** in the setup guide and set up DNS as the records show. The 7 days start again.
 
 For agents: `status` is `expired`, `nextAction` is `restart`.
+
+## Can't set a redirect · Can't publish on the domain
+
+<Anchor id="redirect" />
+
+**Why this happens**: under **Access settings** in the domain details you can **Redirect to another domain** for the whole domain (commonly to pick one of www and the root domain; 301, path kept). A domain that redirects can't host pages, so:
+
+- You can't set a redirect while the domain still has live pages. Unpublish them or move them to another address first.
+- You can only redirect to another **Connected** domain in the same workspace that doesn't redirect itself. Two domains can't redirect to each other.
+- In the publish page's address dropdown, a redirecting domain is grayed out and says **Redirects to …**.
+
+**What to do**: click **Stop redirecting** in the domain details (a redirect you just set can also be undone from the notice), or publish the page to the redirect target. If the target domain is deleted, the redirect is removed automatically.
+
+For agents: `PUT /api/domains/:id/routing` errors `domain_redirect_self`, `domain_redirect_target`, `domain_redirect_loop`, `domain_has_pages` (`details.pages`). Publishing to a redirecting domain returns `lp_domain_redirects`.
+
+## 404 page
+
+<Anchor id="not-found-page" />
+
+**Why this happens**: each domain can use one page published on it as its **404 page**. Visitors opening a path that doesn't exist see it, with a 404 status code; the page still opens at its own address and is left out of the sitemap. Without one, a neutral 404 page (no branding) is shown.
+
+**What to do**:
+1. The 404 page can only be a page published on this domain. If the dropdown is grayed out, publish a page to this domain first.
+2. When the chosen page is unpublished, moved to another address or trashed, it goes back to the **Default 404 page** automatically. Pick another one if you need to.
+3. A domain that redirects has no pages of its own, so it has no 404 page.
+
+For agents: error codes `domain_not_found_page_invalid` and `domain_redirects`. `notFoundPage` being `null` in the details means the default 404 page.
 
 ## Deal with the profile's domains first
 

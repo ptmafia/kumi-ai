@@ -105,7 +105,8 @@ export async function placementFor(ctx: Context, row: LandingPageRow, target: Ad
   const path = normalizePath(target.path ?? (id === row.domainId && row.path ? row.path : "/"));
   const bad = validatePath(path);
   if (bad) fail(400, PATH_ERROR_TEXT[bad], undefined, { code: "lp_path_invalid", details: { reason: bad } });
-  const sameAddress = id === row.domainId && path === row.path;
+  // 原址：页面现在记着的域名与路径，且页面在线或发布过（从没发布过的草稿记着的地址不算原址）
+  const sameAddress = id === row.domainId && path === row.path && (!!row.publishedVersion || (await repo(LandingPageVersions).exists({ where: { pageId: row.id, published: 1 } })));
   if (!domainAllows(d, sameAddress)) await domainNotReady(d);
   return { domainId: d.id, host: d.host, path, profileAssetId: d.profileAssetId, sameAddress, attention: d.status === "attention" ? { code: d.lastCheckCode } : null };
 }
@@ -408,8 +409,8 @@ export async function changeAddress(ctx: Context, id: string, input: { slug?: st
   let routes: Awaited<ReturnType<typeof writeRow>> = null;
   if (place) routes = await writeRow(ctx, row, { slug: next, publishedUrl: d.url, host: d.host }, { cas: true, conflict: "slug", place });
   else await setSlug(ctx, row, next, { publishedUrl: d.url, host: d.host });
-  // 在客户域名上、路径表这次没写成（排了 domain_sync）：路由还指着旧脚本，先别写墓碑——排一个任务，等路由切到新脚本后再下线旧脚本
-  if (place && routes?.status !== "synced") await scheduleRetire(ctx.workspaceId, row.slug, place.domainId);
+  // 在客户域名上：旧脚本一律交给 lp_retire_script——等路径表切到新脚本、再过一个 KV 边缘缓存 TTL 才写墓碑（路径表这次没写成时路由还指着旧脚本）
+  if (place) await scheduleRetire(ctx.workspaceId, row.slug, place.domainId);
   else await takeDown({ host: row.host, slug: row.slug }).catch((e) => log.warn("[landing-pages] 旧地址没能下线", { err: e instanceof Error ? e.message : String(e) }));
   const { forgetHosted } = await import("./hosting.ts");
   await forgetHosted(row.id);
@@ -489,51 +490,76 @@ export async function takeDownForPurge(workspaceId: string, pageId: string): Pro
   if (row.domainId) await writeRow({ workspaceId, userId: "", role: "owner", system: true }, row, { publishedVersion: null, publishedUrl: null, domainId: null, path: null });
 }
 
-// ── 改 slug 后旧脚本的延后下线（路径表还没切到新脚本时）──────────────────
+// ── 改 slug 后旧脚本的延后下线（在客户域名上的页面）──────────────────
 
-/** 任务种类：键 = 旧脚本名 lp-<旧 slug>，payload { domainId, slug } */
+/** 任务种类：键 = 旧脚本名 lp-<旧 slug>，payload { domainId, slug, attempt?, switchedAt? } */
 export const RETIRE_JOB = "lp_retire_script";
+/** 路由还没切走时的轮询：15 秒起指数退避，上限 5 分钟 */
 const RETIRE_RETRY_MS = 15_000;
+const RETIRE_RETRY_MAX_MS = 5 * 60_000;
+/** 分发 Worker 读路径表的边缘缓存（cacheTtl 60 秒）：读源确认切走后再等这么久才写墓碑 */
+const KV_EDGE_TTL_MS = 60_000;
+
+type RetirePayload = { domainId?: string; slug?: string; attempt?: number; switchedAt?: number };
 
 async function scheduleRetire(workspaceId: string, slug: string, domainId: string): Promise<void> {
   const { ensureJob, schedulerNow, kickScheduler } = await import("../engine/scheduler.ts");
-  await ensureJob(workspaceId, RETIRE_JOB, edgeScriptName(slug), schedulerNow() + 5_000, { domainId, slug });
+  await ensureJob(workspaceId, RETIRE_JOB, edgeScriptName(slug), schedulerNow() + 5_000, { domainId, slug } satisfies RetirePayload);
   kickScheduler();
 }
 
 /**
- * 一次：旧 slug 又被别的页面用上了 → 不动（那是别人的脚本）；域名不在 / 没认领 → 直接下线；
- * 路径表（读源）里还有路由指着旧脚本、或读不到 → 稍后再看；都切走了 → 写墓碑，结束。多节点：scheduled_jobs 认领，崩溃后别的节点接着做。
+ * 一次（多节点：scheduled_jobs 认领，崩溃后别的节点接着做）：
+ *   - 旧 slug 已被别的「已发布、发在边缘」的页面用上 → 不动（那是它的脚本），结束；被草稿 / Kumi 托管的页面占着照常下线；
+ *   - 平台没配应用发布或自定义域名 → 下不了线也查不了路径表，结束；
+ *   - 路径表（读源）里还有路由指着旧脚本、值坏了、读不到 → 退避后再看（读到限流按它的 retryAfterMs）；
+ *   - 切走了 → 记下时间，再等一个边缘缓存 TTL 才写墓碑；写完再查一次 slug，期间被已发布页面用上就给那页重新部署（把墓碑盖回去）。
  */
-export async function runRetireJob(payload: string): Promise<number | null> {
-  let p: { domainId?: string; slug?: string } = {};
+export async function runRetireJob(payload: string): Promise<{ nextRunAt: number | null; payload?: RetirePayload }> {
+  let p: RetirePayload = {};
   try {
     p = JSON.parse(payload || "{}");
   } catch {
-    return null;
+    return { nextRunAt: null };
   }
-  if (!p.slug || !SLUG_RE.test(p.slug)) return null;
+  if (!p.slug || !SLUG_RE.test(p.slug)) return { nextRunAt: null };
+  const slug = p.slug;
   const { schedulerNow } = await import("../engine/scheduler.ts");
-  if (await repo(LandingPages).exists({ where: { slug: p.slug } })) return null;
+  const now0 = schedulerNow();
+  const liveOwner = () => repo(LandingPages).findOne({ where: { slug }, select: { id: true, workspaceId: true, publishedVersion: true, host: true } }).then((r) => (r?.publishedVersion && r.host === "edge" ? r : null));
+  if (await liveOwner()) return { nextRunAt: null };
+  const { platformPublishConfig, platformDomainsConfig } = await import("../engine/cloudflare-platform.ts");
+  if (!platformPublishConfig()) return { nextRunAt: null };
+  const backoff = (ms?: number) => {
+    const attempt = (p.attempt ?? 0) + 1;
+    const wait = ms ?? Math.min(RETIRE_RETRY_MS * 2 ** (attempt - 1), RETIRE_RETRY_MAX_MS);
+    return { nextRunAt: now0 + wait, payload: { domainId: p.domainId, slug, attempt } };
+  };
   const { Domains } = await import("../db/entities.ts");
   const d = p.domainId ? await repo(Domains).findOne({ where: { id: p.domainId }, select: { id: true, host: true } }) : null;
   if (d) {
-    const { platformDomainsConfig } = await import("../engine/cloudflare-platform.ts");
     const cfg = platformDomainsConfig();
-    if (!cfg) return schedulerNow() + 30 * 60_000;
+    if (!cfg) return { nextRunAt: null };
     try {
       const { readRoutes } = await import("../domains/kv.ts");
       const v = await readRoutes<{ routes?: Record<string, string> }>(d.host, cfg);
       // 坏值（KV_BAD_VALUE）：对账会按库重写，先别下线
-      if (typeof v === "symbol") return schedulerNow() + RETIRE_RETRY_MS;
-      if (v && Object.values(v.routes ?? {}).includes(edgeScriptName(p.slug))) return schedulerNow() + RETIRE_RETRY_MS;
+      if (typeof v === "symbol") return backoff();
+      if (v && Object.values(v.routes ?? {}).includes(edgeScriptName(slug))) return backoff();
     } catch (e) {
-      log.warn("[landing-pages] 读路径表失败，稍后再下线旧脚本", { slug: p.slug, err: e instanceof Error ? e.message : String(e) });
-      return schedulerNow() + RETIRE_RETRY_MS;
+      const { CfDomainError } = await import("../domains/cloudflare.ts");
+      log.warn("[landing-pages] 读路径表失败，稍后再下线旧脚本", { slug, err: e instanceof Error ? e.message : String(e) });
+      return backoff(e instanceof CfDomainError && e.retryAfterMs ? Math.max(e.retryAfterMs, 1_000) : undefined);
     }
   }
-  await takeDown({ host: "edge", slug: p.slug });
-  return null;
+  // 已切走：先等边缘缓存过期
+  if (!p.switchedAt) return { nextRunAt: now0 + KV_EDGE_TTL_MS, payload: { domainId: p.domainId, slug, switchedAt: now0 } };
+  if (now0 < p.switchedAt + KV_EDGE_TTL_MS) return { nextRunAt: p.switchedAt + KV_EDGE_TTL_MS, payload: p };
+  await takeDown({ host: "edge", slug });
+  // 写墓碑期间这个 slug 被已发布页面用上了：给它重新部署（盖掉刚写的墓碑）
+  const owner = await liveOwner();
+  if (owner) await redeployLive({ workspaceId: owner.workspaceId, userId: "", role: "owner", system: true }, owner.id).catch((e) => log.warn("[landing-pages] 旧脚本名被新页面用上，重新部署失败", { pageId: owner.id, err: e instanceof Error ? e.message : String(e) }));
+  return { nextRunAt: null };
 }
 
 /** 登记任务种类（server/index.ts 启动时调用；worker 节点认领） */
@@ -542,7 +568,8 @@ export async function registerRetireJob(): Promise<void> {
   registerJobKind(RETIRE_JOB, {
     timeoutMs: 60_000,
     async handler(_ctx, job) {
-      return { nextRunAt: await runRetireJob(job.payload) };
+      const r = await runRetireJob(job.payload);
+      return r.payload ? { nextRunAt: r.nextRunAt, payload: r.payload } : { nextRunAt: r.nextRunAt };
     },
   });
 }

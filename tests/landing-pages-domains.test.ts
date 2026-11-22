@@ -128,6 +128,14 @@ const count = (s: string, needle: string) => s.split(needle).length - 1;
 async function drain(): Promise<void> {
   for (let i = 0; i < 50 && (await _tickSchedulerOnce(T)) > 0; i++);
 }
+/** 旧脚本的延后下线（lp_retire_script：路由切走后再等 60 秒边缘缓存）：推时钟直到旧脚本写了墓碑 */
+async function retireUntil410(slug: string): Promise<void> {
+  for (let i = 0; i < 12 && fake.fetchApp(`lp-${slug}`, "/")?.status !== 410; i++) {
+    T += 61_000;
+    await drain();
+  }
+  assert.equal(fake.fetchApp(`lp-${slug}`, "/")!.status, 410);
+}
 
 test("root and two subpaths do not cross：根 / 、/spring、/spring-sale 各出各的页面，根路径在库里存 /", async () => {
   const host = "lp.cross-a.com";
@@ -263,7 +271,9 @@ test("change path removes old route：改路径、换域名后旧路由消失（
   const r2 = await app.request(`/landing-pages/${p.id}/address`, "POST", { slug: `re-${p.slug}` });
   assert.equal(r2.status, 200, r2.text);
   assert.deepEqual(kv(h2).routes, { "/": `lp-re-${p.slug}` });
-  assert.equal(siteHtml(p.slug).status, 410);
+  // 路由已切走也要等一个边缘缓存 TTL 才写墓碑
+  assert.equal(siteHtml(p.slug).status, 200);
+  await retireUntil410(p.slug);
   assert.equal((await rowOf(p.id)).publishedUrl, `https://${h2}/`);
   // 没发布的页面：只记下地址，不部署
   const q = await newPage("未发布");
@@ -544,7 +554,7 @@ test("attention allowed only at same address：原址重发放行并带 domainSt
   assert.deepEqual(same.body.domainStatus, { status: "attention", code: "CNAME_WRONG_TARGET" });
   const { landingPageAdapter } = await import("../server/landing-pages/adapter.ts");
   const pv = await landingPageAdapter.publishPreview!(ctx, p.id, "publish");
-  assert.ok(pv.summary.includes("已发布，但域名需要处理，访客暂时可能打不开"), pv.summary.join(" | "));
+  assert.ok(pv.summary.includes("域名需要处理：发布后访客暂时可能打不开"), pv.summary.join(" | "));
   assert.deepEqual(pv.blocking, []);
   // 换到新路径：要已连接
   const moved = await publish(p.id, { domainId: d, path: "/b" });
@@ -605,9 +615,9 @@ test("slug change keeps old script until routes switch：路径表写入撞限�
   T = r.body.publish.routesRetryAt + 1;
   await drain();
   assert.equal(kv(host).routes["/"], `lp-nx-${p.slug}`);
-  T += 20_000;
-  await drain();
-  assert.equal(siteHtml(p.slug).status, 410);
+  // 刚切走：边缘缓存还没过期，旧脚本仍在
+  assert.equal(siteHtml(p.slug).status, 200);
+  await retireUntil410(p.slug);
   assert.equal((await edge.request(`https://${host}/`)).status, 200);
 });
 
@@ -620,4 +630,57 @@ test("ptengine tag dedupe rules：注释里提到不算，<script src> 与旧版
   assert.equal(hasPtengineTag(`<script src="https://js.ptengine.jp/sab12.js"></script>`, "sab1"), false);
   assert.equal(hasPtengineTag(`<script>window._pt_sp_2=[];_pt_sp_2.push('setAccount,sab1');</script>`, "sab1"), true);
   assert.equal(hasPtengineTag(`<script>_pt_sp_2.push('setAccount,sab12');</script>`, "sab1"), false);
+});
+
+test("retire leaves old script to a live edge page, tombstones otherwise：旧 slug 被草稿占着照常下线，被已发布页面用上就不动", async () => {
+  const { host, id: d } = shared!;
+  const a = await newPage("退役甲");
+  assert.equal((await publish(a.id, { domainId: d, path: "/ra" })).status, 200);
+  const oldA = a.slug;
+  assert.equal((await app.request(`/landing-pages/${a.id}/address`, "POST", { slug: `ra-${oldA}` })).status, 200);
+  // 草稿页拿走旧 slug：照常写墓碑
+  const c = await newPage("草稿占位");
+  assert.equal((await app.request(`/landing-pages/${c.id}/address`, "POST", { slug: oldA })).status, 200);
+  await retireUntil410(oldA);
+  assert.equal(kv(host).routes["/ra"], `lp-ra-${oldA}`);
+  // 另一页改名，旧 slug 被一个发布到域名的页面用上：不动
+  const b = await newPage("退役乙");
+  assert.equal((await publish(b.id, { domainId: d, path: "/rb" })).status, 200);
+  const oldB = b.slug;
+  assert.equal((await app.request(`/landing-pages/${b.id}/address`, "POST", { slug: `rb-${oldB}` })).status, 200);
+  const e = await newPage("接手");
+  assert.equal((await app.request(`/landing-pages/${e.id}/address`, "POST", { slug: oldB })).status, 200);
+  assert.equal((await publish(e.id, { domainId: d, path: "/re" })).status, 200);
+  for (let i = 0; i < 6; i++) {
+    T += 61_000;
+    await drain();
+  }
+  assert.equal(siteHtml(oldB).status, 200);
+  assert.ok(siteHtml(oldB).body.includes("接手"));
+  const { getJob } = await import("../server/engine/scheduler.ts");
+  assert.equal(await getJob(ws, "lp_retire_script", `lp-${oldB}`), null, "任务已结束");
+});
+
+test("draft address is not same address：从没发布过的草稿记着的地址不算原址，域名需要处理时不放行", async () => {
+  const { id: d } = shared!;
+  const p = await newPage("草稿原址");
+  assert.equal((await app.request(`/landing-pages/${p.id}/address`, "POST", { domainId: d, path: "/draft" })).status, 200);
+  await repo(Domains).update({ id: d }, { status: "attention", lastCheckCode: "CNAME_WRONG_TARGET" });
+  try {
+    const r = await publish(p.id);
+    assert.equal(r.status, 409, r.text);
+    assert.equal(r.body.code, "lp_domain_not_ready");
+  } finally {
+    await repo(Domains).update({ id: d }, { status: "active", lastCheckCode: null });
+  }
+});
+
+test("preview blocks when bound domain is gone：页面记着的域名不在了，确认卡直接给阻止项", async () => {
+  const p = await newPage("域名不在");
+  await repo(LandingPages).update({ id: p.id }, { domainId: "domain_gone00000000000000", path: "/" });
+  const { landingPageAdapter } = await import("../server/landing-pages/adapter.ts");
+  const pv = await landingPageAdapter.publishPreview!(ctx, p.id, "publish");
+  assert.ok(pv.blocking.length > 0, JSON.stringify(pv));
+  const r = await publish(p.id);
+  assert.equal(r.status, 404, r.text);
 });

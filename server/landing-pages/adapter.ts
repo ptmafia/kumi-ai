@@ -320,9 +320,9 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
     // 发到客户域名：旧地址怎么处理、装不装 Ptengine 追踪代码（确认卡上写清楚）
     const domainLines = place ? await domainPreviewLines(ctx, row, place, planned.url, ui) : [];
     // 发布 / 恢复上线前的地址校验与真正发布同一套（域名状态、域名权限、路径、占用）：不满足时确认卡直接给阻止项，而不是确认后才 409
-    const addr = place && action !== "pause" ? await (await import("./publish.ts")).previewPlacement(ctx, row, ui) : null;
+    const addr = row.domainId && action !== "pause" ? await (await import("./publish.ts")).previewPlacement(ctx, row, ui) : null;
     const addrBlocking = addr?.blocking ? [addr.blocking] : [];
-    if (addr?.place?.attention) domainLines.push(translate(ui, msg("已发布，但域名需要处理，访客暂时可能打不开")));
+    if (addr?.place?.attention) domainLines.push(translate(ui, msg("域名需要处理：发布后访客暂时可能打不开")));
     if (action === "pause") {
       if (!row.publishedVersion) return { summary: [], blocking: [translate(ui, msg("落地页还没有发布"))] };
       return { url: row.publishedUrl ?? undefined, summary: [translate(ui, msg("下线后这个地址就打不开了，随时可以重新发布"))], blocking: [] };

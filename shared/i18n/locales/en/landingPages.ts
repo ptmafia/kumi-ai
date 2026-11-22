@@ -101,6 +101,6 @@ const dict: Record<string, string> = {
   "域名 {host} 现在需要处理，处理好之后才能把页面发布到这里": "The domain {host} needs attention. Fix it before publishing pages here",
   "页面所在的客户域名已经不在了，没法重新部署：请把页面换到别的地址": "The customer domain this page was on no longer exists, so it can't be redeployed. Move the page to another address",
   "原来的应用发布地址仍可访问，搜索引擎的正式地址指向新地址": "The old app publishing address still works; search engines are pointed to the new address as the canonical one",
-  "已发布，但域名需要处理，访客暂时可能打不开": "Published, but the domain needs attention, so visitors may not be able to open it for now",
+  "域名需要处理：发布后访客暂时可能打不开": "The domain needs attention: visitors may not be able to open the page for a while after publishing",
 };
 export default dict;

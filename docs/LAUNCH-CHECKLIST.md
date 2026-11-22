@@ -84,7 +84,7 @@
 
 ### 上线时定、按流量调
 
-- **Kumi 落地页的自定义域名**〔上线前〕：资产库「域名」、发布页地址行 `[域名 ▾] / [路径]`、域名详情、档案详情「这个档案的域名」、导入审阅预选与对话里的添加域名都已做好（计划 2026-11-22-ptengine-native Task 3–9），本地用假服务验证。上线时只剩配真实环境：在应用发布的区上开 Cloudflare for SaaS，令牌补权限（[DEPLOY.md](DEPLOY.md) 的 `CF_SAAS_*` 一行），运行 `scripts/cloudflare-publish-setup.mjs --saas-zone <区>`（幂等配好路径表 KV 绑定、回源、CNAME 目标与全路径路由并打印 `CF_SAAS_*` / `CF_DOMAINS_KV_NAMESPACE_ID`），写进 `.env` 后在平台管理「域名健康」点「立即对账」确认分发服务配置正常。
+- **Kumi 落地页的自定义域名**〔上线前〕：资产库「域名」、发布页地址行 `[域名 ▾] / [路径]`、域名详情、档案详情「这个档案的域名」、导入审阅预选与对话里的添加域名都已做好（计划 2026-11-22-ptengine-native Task 3–9），本地用假服务验证。上线时只剩配真实环境：在应用发布的区上开 Cloudflare for SaaS，令牌补权限（[DEPLOY.md](DEPLOY.md) 的 `CF_SAAS_*` 一行），运行 `scripts/cloudflare-publish-setup.mjs --saas-zone <区>`（幂等配好边缘 KV 绑定、回源、CNAME 目标与全路径路由并打印 `CF_SAAS_*` / `CF_EDGE_KV_NAMESPACE_ID`），写进 `.env` 后在平台管理「域名健康」点「立即对账」确认分发服务配置正常。
 - **套餐额度**〔上线前〕（设计 §14-5，这次只做了防滥用）：是否按套餐限制每月答卷数、表单数、落地页数、发布的站点数，上线时定；定了在 `shared/billing/entitlements.ts` 加权益字段、在 `server/forms/public.ts`（提交）与 `server/landing-pages/publish.ts`（发布）检查，帮助站 `help/coverage.yaml` 的 `entitlements` 同步。
 - **表单公开提交的限流没有按 IP 汇总的上限**〔真实用量后〕：表单公开提交的限流按 IP+公开码；同一 IP 换不存在的公开码探测时没有按 IP 汇总的上限（共享出口 NAT 会被连坐，上线时按流量再定）（`server/forms/public.ts` 的 `handleSubmit`）。
 - **大表单的导出与分析**〔真实用量后〕：导出一次最多 10 万份、全部读进内存；有按答案筛选时只在最新 2 万份上算。真实客户量上来后在 pg 上压测，必要时改成流式导出与后台计算。

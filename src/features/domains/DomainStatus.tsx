@@ -15,12 +15,12 @@ export function Dot({ tone, className }: { tone: Tone; className?: string }) {
 
 /**
  * 帮助站「域名连不上……」页里某一节的外链（新标签页打开）；没配帮助站时不渲染（返回 null），调用方自己给产品内的说明。
- * 列表的「怎么修 / 怎么解除」、接入指引里的冲突 / 证书块、档案进回收站被拦的对话框共用
+ * 次要链接「看详细步骤」：列表里「怎么修 / 怎么解除」后面、接入指引的冲突 / 证书块、档案进回收站被拦的对话框共用
  */
-export function HelpLink({ anchor, label, className }: { anchor: DomainHelpAnchor; label?: string; className?: string }) {
+export function HelpLink({ anchor, className }: { anchor: DomainHelpAnchor; className?: string }) {
   const href = helpHref(DOMAIN_HELP_SLUG, anchor);
   if (!href) return null;
-  const text = label ?? t("看详细步骤");
+  const text = t("看详细步骤");
   return (
     <a
       href={href}
@@ -60,9 +60,11 @@ export function DomainStatus({
 }) {
   const copy = given ?? statusCopy(domain!, { canEdit, hasProfiles });
   const head = copy.reason ? `${copy.label} · ${copy.reason}` : copy.label;
-  // 「怎么修 / 怎么解除」：配了帮助站时跳那一节（不需要 onAction）；没配时按 kind 打开接入指引
+  // 主动作（「怎么修 / 怎么解除」「看接入指引」…）按 kind 在产品里做（打开接入指引等）；带帮助站锚点且配了帮助站时，
+  // 后面另给次要的「看详细步骤」外链。没有 onAction 的地方（只读展示）只剩那条外链
   const help = copy.action?.help && helpHref(DOMAIN_HELP_SLUG, copy.action.help) ? copy.action.help : null;
-  const showAction = !!copy.action && (!!help || !!onAction);
+  const primary = !!copy.action && !!onAction;
+  const showAction = primary || !!help;
   return (
     <span className={cn("flex min-w-0 flex-col gap-0.5", className)} data-domain-status>
       <span className="flex min-w-0 items-center gap-2 text-ui text-ink">
@@ -73,15 +75,13 @@ export function DomainStatus({
         <span className="pl-4 text-caption text-ink-3">
           {copy.hint}
           {copy.hint && showAction && " · "}
-          {help ? (
-            <HelpLink anchor={help} label={copy.action!.label} />
-          ) : (
-            showAction && (
-              <Button variant="link" size="sm" className="align-baseline" onClick={() => onAction!(copy.action!.kind)} data-domain-action={copy.action!.kind}>
-                {copy.action!.label}
-              </Button>
-            )
+          {primary && (
+            <Button variant="link" size="sm" className="align-baseline" onClick={() => onAction!(copy.action!.kind)} data-domain-action={copy.action!.kind}>
+              {copy.action!.label}
+            </Button>
           )}
+          {primary && help && " · "}
+          {help && <HelpLink anchor={help} />}
         </span>
       )}
     </span>

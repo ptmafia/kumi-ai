@@ -168,7 +168,7 @@ export function BillingDetailsForm({
     const clean = Object.fromEntries(Object.entries(d).map(([k, v]) => [k, String(v ?? "").trim()]).filter(([, v]) => v)) as BillingDetails;
     onSubmit(clean);
   };
-  // form-submit: 提交按钮在用它的地方（BillingPage「编辑开票信息」的保存，type="submit" form={id}）
+  // form-submit: external 提交按钮在用它的地方（BillingPage「编辑开票信息」的保存，type="submit" form={id}）
   return (
     <form id={id} onSubmit={submit} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
       {fields.map(([k, label, required, type]) => (

@@ -268,6 +268,7 @@ export function ConnectionDrawer({
                 {t("填服务方给的 MCP 地址就能连。连上后先勾选允许使用的工具并保存，之后 Kumi 就能用。只能在本机运行的服务，要请技术同事先部署成网络地址。")}
               </p>
             )}
+            {/* form-submit: only-if !readOnly — 只读时不能保存，底栏只有「关闭」，回车也不该提交 */}
             <form
               id={formId}
               noValidate

@@ -214,7 +214,9 @@ function AddDomainInner({ onClose, onAdded, onChanged, initialHost, initialProfi
           className="contents"
           onSubmit={(e) => {
             e.preventDefault();
-            void submit();
+            // 域名已经在列表里：回车与点主按钮一样打开它的接入指引
+            if (existing) void openExisting(existing.id);
+            else void submit();
           }}
         >
           <DialogBody>
@@ -317,7 +319,7 @@ function AddDomainInner({ onClose, onAdded, onChanged, initialHost, initialProfi
             {t("取消")}
           </Button>
           {existing ? (
-            <Button onClick={() => void openExisting(existing.id)} disabled={busy} data-add-domain-open-existing>
+            <Button type="submit" form="add-domain-form" disabled={busy} data-add-domain-open-existing>
               {t("打开它的接入指引")}
             </Button>
           ) : (

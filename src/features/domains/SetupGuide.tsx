@@ -196,7 +196,7 @@ function StateBlocks({ view, actions, celebrate }: { view: DomainView; actions: 
     blocks.push(
       <Box key="cname" tone="warn">
         <p className="m-0">{t("所有权已证明，证书要等 CNAME 指向 Kumi 才能签发：照下面的 CNAME 改好 DNS。")}</p>
-        {view.check.detail?.cname === "wrong_target" && <HelpLink anchor="cname-wrong-target" label={t("怎么解除")} className="w-fit" />}
+        {view.check.detail?.cname === "wrong_target" && <HelpLink anchor="cname-wrong-target" className="w-fit" />}
       </Box>,
     );
   else if (phase === "issuing")
@@ -212,7 +212,7 @@ function StateBlocks({ view, actions, celebrate }: { view: DomainView; actions: 
         <p className="m-0">{phase === "expired" ? t("页面暂时打不开。确认 CNAME 仍指向 Kumi 后点「重新签发」。") : t("验证请求没能到达这个域名：CNAME 可能开着 DNS 后台的「代理 / 加速」。改成「仅 DNS」后重新签发。")}</p>
         <div className="flex flex-wrap items-center gap-3 empty:hidden">
           {reissueBtn}
-          <HelpLink anchor={phase === "expired" ? "cert-expired" : "cert-failed"} label={t("怎么修")} />
+          <HelpLink anchor={phase === "expired" ? "cert-expired" : "cert-failed"} />
         </div>
       </Box>,
     );
@@ -221,7 +221,7 @@ function StateBlocks({ view, actions, celebrate }: { view: DomainView; actions: 
     blocks.push(
       <Box key="fix-dns" tone="err">
         <p className="m-0">{t("CNAME 不再指向 Kumi，页面暂时打不开：照下面的 CNAME 改回来，Kumi 会自动恢复，不用重新签发。")}</p>
-        <HelpLink anchor="cname-wrong-target" label={t("怎么修")} className="w-fit" />
+        <HelpLink anchor="cname-wrong-target" className="w-fit" />
       </Box>,
     );
   if (phase === "caa")
@@ -239,7 +239,7 @@ function StateBlocks({ view, actions, celebrate }: { view: DomainView; actions: 
         </div>
         <div className="flex flex-wrap items-center gap-3 empty:hidden">
           {view.status === "attention" && reissueBtn}
-          <HelpLink anchor="caa-blocked" label={t("怎么修")} />
+          <HelpLink anchor="caa-blocked" />
         </div>
       </Box>,
     );
@@ -255,14 +255,14 @@ function StateBlocks({ view, actions, celebrate }: { view: DomainView; actions: 
       <Box key="taken" tone="err">
         <p className="m-0 font-medium">{t("{host} 已经被另一个 Kumi 工作空间验证并使用", { host })}</p>
         <p className="m-0">{t("谁先在 DNS 里证明所有权，主机名就归谁。如果这是你的域名，请让对方先删除；或者改用别的子域名。")}</p>
-        <HelpLink anchor="hostname-taken" label={t("怎么解除")} className="w-fit" />
+        <HelpLink anchor="hostname-taken" className="w-fit" />
       </Box>,
     );
   if (view.check.code === "HOSTNAME_REJECTED")
     blocks.push(
       <Box key="rejected" tone="err">
         <p className="m-0">{t("这个域名不能接入（格式或配额不被接受）：换一个子域名再试；仍不行请联系 Kumi 支持。")}</p>
-        <HelpLink anchor="hostname-rejected" label={t("怎么解除")} className="w-fit" />
+        <HelpLink anchor="hostname-rejected" className="w-fit" />
       </Box>,
     );
   if (view.check.code === "CF_UNAVAILABLE")

@@ -366,6 +366,7 @@ function RowDrawer({
           )
         }
       >
+        {/* form-submit: only-if !readOnly — 只读时不能保存，底栏只有「关闭」，回车也不该提交 */}
         <form
           id={formId}
           onSubmit={(e) => {

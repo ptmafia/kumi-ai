@@ -132,11 +132,11 @@ test("canSubmitMemory：没打开、预检 M9、忙碌中、没有改动都不�
 });
 
 test("F1：保存按钮的禁用原因是可见文字，不能只靠 title 传达（违反 M3 全局约束）", () => {
-  const disabled = renderToStaticMarkup(h(MemoryDrawerFooter, { saving: false, canSubmit: false, saveDisabledReason: "没有需要保存的更改", onCancel() {} }));
+  const disabled = renderToStaticMarkup(h(MemoryDrawerFooter, { form: "memory-form", saving: false, canSubmit: false, saveDisabledReason: "没有需要保存的更改", onCancel() {} }));
   // 可见文字：不在某个属性值里，是页面上能读到的文本节点
   assert.match(disabled, />没有需要保存的更改</);
   // title 可以保留作兜底（不要求删除），但不能是唯一的传达方式——上面那条可见文字断言已经守住这一点
-  const enabled = renderToStaticMarkup(h(MemoryDrawerFooter, { saving: false, canSubmit: true, saveDisabledReason: null, onCancel() {} }));
+  const enabled = renderToStaticMarkup(h(MemoryDrawerFooter, { form: "memory-form", saving: false, canSubmit: true, saveDisabledReason: null, onCancel() {} }));
   assert.doesNotMatch(enabled, /没有需要保存的更改/);
 });
 

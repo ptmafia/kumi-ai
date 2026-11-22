@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -39,6 +39,7 @@ export function ProfileTrashDialog({ block, canWrite, onClose, onTrash }: { bloc
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const profileId = block.profile.id;
+  const contentRef = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async () => {
     setLoadError(null);
@@ -59,6 +60,14 @@ export function ProfileTrashDialog({ block, canWrite, onClose, onTrash }: { bloc
     return { visible: items.filter((d) => d.profileAssetId === profileId), hidden: refs.filter((r) => !seen.has(r.id) && !resolved.has(r.id)) };
   }, [items, refs, resolved, profileId]);
   const remaining = visible.length + hidden.length;
+  // 子对话框关掉、列表刷新后：焦点要是丢了（原来那一行已经处理掉），放到第一个还能操作的行按钮，没有就放到「移到回收站」
+  useEffect(() => {
+    if (pending) return;
+    const box = contentRef.current;
+    if (!box || box.contains(document.activeElement)) return;
+    const next = box.querySelector<HTMLElement>("[data-profile-trash-change], [data-profile-trash-delete]") ?? box.querySelector<HTMLElement>("[data-profile-trash-confirm]:not(:disabled)");
+    next?.focus();
+  }, [pending, items]);
   const ready = !!items && remaining === 0;
   // 看得到的都处理完了就可以试：看不到的那些是不是还挡着，由服务端判断（再被拦就按新清单接着处理）
   const canTry = !!items && visible.length === 0;
@@ -86,8 +95,10 @@ export function ProfileTrashDialog({ block, canWrite, onClose, onTrash }: { bloc
   const name = block.profile.name;
   return (
     <>
-      <Dialog open={!pending} onOpenChange={(o) => !o && !busy && onClose()}>
-        <DialogContent size="md" data-profile-trash-dialog>
+      {/* 子对话框（更改档案 / 删除）叠在上面、这一层不卸载：关掉后焦点回到点开它的那一行按钮（Radix 的焦点归还）；
+          那一行处理完已经不在了时，下面的 effect 把焦点放到下一行或「移到回收站」 */}
+      <Dialog open onOpenChange={(o) => !o && !busy && !pending && onClose()}>
+        <DialogContent size="md" data-profile-trash-dialog ref={contentRef}>
           <DialogHeader>
             <DialogTitle>{t("先处理档案下的域名")}</DialogTitle>
             <DialogDescription>

@@ -240,12 +240,15 @@ test("issuing waiting for CNAME and significant view changes", () => {
   assert.equal(viewChanged(v, { ...v, profile: null }), true);
 });
 
-test("add dialog: only the footer button submits the domain form", () => {
-  // <Button> 默认 type="button"（全仓约束见 tests/form-buttons.test.ts）；「先导入档案」「重试」「打开它」不会把域名提交出去
+test("add dialog: only the footer primary button submits the domain form", () => {
+  // <Button> 默认 type="button"（全仓约束见 tests/form-buttons.test.ts）；「先导入档案」「重试」不会把域名提交出去。
+  // 底栏主按钮两种（添加 / 已存在时「打开它的接入指引」）互斥，都是表单的提交按钮：回车与点它一致
   const src = readFileSync(new URL("../src/features/domains/AddDomainDialog.tsx", import.meta.url), "utf8");
   const submits = [...src.matchAll(/<Button\b[^>]*type="submit"[^>]*>/g)].map((m) => m[0]);
-  assert.equal(submits.length, 1);
-  assert.match(submits[0], /form="add-domain-form"/);
+  assert.equal(submits.length, 2);
+  for (const s of submits) assert.match(s, /form="add-domain-form"/);
+  assert.ok(submits.some((s) => s.includes("data-add-domain-submit")) && submits.some((s) => s.includes("data-add-domain-open-existing")));
+  assert.match(src, /if \(existing\) void openExisting\(existing\.id\);\s*else void submit\(\);/);
 });
 
 test("help anchors by reason code exist on the help page in all three languages", () => {

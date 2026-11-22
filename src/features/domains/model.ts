@@ -54,8 +54,8 @@ export type StatusCopy = {
   /** 第二行说明（可以没有） */
   hint: string | null;
   /**
-   * 第二行末尾的动作链接（可以没有）。help = 「怎么修 / 怎么解除」：配了帮助站时跳到帮助站这一节（DomainStatus 渲染成外链），
-   * 没配时按 kind 打开接入指引
+   * 第二行末尾的动作链接（可以没有），按 kind 在产品里做（「怎么修 / 怎么解除」打开接入指引）。help = 帮助站里按原因的那一节：
+   * 配了帮助站时 DomainStatus 在主动作后面另给次要的「看详细步骤」外链
    */
   action: { kind: DomainAction; label: string; help?: DomainHelpAnchor } | null;
 };

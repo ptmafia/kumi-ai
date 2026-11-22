@@ -1051,7 +1051,7 @@
       "source": [
         "server/domains/service.ts"
       ],
-      "troubleshoot": null,
+      "troubleshoot": "troubleshoot/domains",
       "meaning": {
         "zh": "这个域名被证书与域名服务停用了，重新签发不会有用。",
         "en": "The certificate and domain service has blocked this domain, so reissuing won't help.",

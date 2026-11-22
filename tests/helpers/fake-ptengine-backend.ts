@@ -9,6 +9,7 @@
  *                 trackingFail 可脚本化写接口回 errors；
  *   POST /renewAuthToken：有效令牌 → 新令牌（计数、可加延迟）；无效 → 401 PTX_UNAUTHORIZED；
  *   POST /api/v1/data-query：traffic_insight（与假 MCP 同一份数据，tests/helpers/fake-ptengine-mcp.ts trafficInsight）；
+ *                 v5Off 里的档案回 403 PROFILE_NOT_AUTHORIZED（没开通新版分析，CP-5）；dataQueryError 可脚本化下一次（或几次）回错；
  *   POST /api/v1/data-query/catalog：goals；
  *   GET  /stream/sse：text/event-stream，分几块、每块之间停一下（测透传不缓冲）；
  *   其余路径：回显 { method, path, headers, body }。
@@ -39,6 +40,12 @@ export type FakeBackend = {
   trackingFail: { code: string; times: number } | null;
   /** 开了「不限域名」（crossAnyDomain）的档案 */
   crossAny: Set<string>;
+  /** 没开通新版分析（ptengineV5）的档案：data-query 回 403 PROFILE_NOT_AUTHORIZED */
+  v5Off: Set<string>;
+  /** 下一次（或几次）data-query 回这个 HTTP 状态与错误码（按 profile_id 限定时只对那个档案） */
+  dataQueryError: { status: number; code: string; times: number; sid?: string } | null;
+  /** data-query 回答前停多久（测「做到一半实例死了」） */
+  dataQueryDelayMs: number;
   /** 数据（traffic_insight） */
   data: Pick<FakePtengine, "rows" | "today">;
   goals: { goal_id: string; name: string }[];
@@ -71,6 +78,9 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
     tracking: new Map(),
     trackingFail: null,
     crossAny: new Set(),
+    v5Off: new Set(),
+    dataQueryError: null,
+    dataQueryDelayMs: 0,
     data: { rows: [], today: o.today ?? "2026-11-10" },
     goals: [
       { goal_id: "goal-lead-1", name: "表单提交" },
@@ -190,8 +200,14 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
       if (body?.scenario === "tfa") return err(res, 403, "PTX_PROFILE_2FA_VERIFY_REQUIRED", "Profile requires 2FA verification");
       if (body?.scenario === "csv") return void res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=3600" }).end("<script>alert(1)</script>");
       if (body?.scenario === "big") return json(res, 201, { status: "success", results: [{ rows: [["x".repeat(5 * 1024 * 1024)]] }] }, { "cache-control": "public, max-age=3600" });
+      if (state.dataQueryDelayMs) await new Promise((r) => setTimeout(r, state.dataQueryDelayMs));
+      const qe = state.dataQueryError;
+      if (qe && (!qe.sid || qe.sid === String(body?.profile_id))) {
+        if (--qe.times <= 0) state.dataQueryError = null;
+        return err(res, qe.status, qe.code);
+      }
       const a = state.accounts.find((x) => x.aid === auth.aid);
-      if (!a?.profiles.includes(String(body?.profile_id))) return err(res, 403, "PROFILE_NOT_AUTHORIZED", `No permission to query profile "${body?.profile_id}"`);
+      if (!a?.profiles.includes(String(body?.profile_id)) || state.v5Off.has(String(body?.profile_id))) return err(res, 403, "PROFILE_NOT_AUTHORIZED", `No permission to query profile "${body?.profile_id}"`);
       if (body?.scenario !== "traffic_insight") return json(res, 201, { status: "error", error: { code: "UNKNOWN_QUERY_TYPE", message: `unknown ${body?.scenario}` }, results: [] });
       const r = trafficInsight(state.data, body?.params ?? {});
       if ("error" in r) return json(res, 201, { status: "error", error: { code: "INVALID_PARAMS", message: r.error }, results: [] });

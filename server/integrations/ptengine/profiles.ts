@@ -253,6 +253,7 @@ export async function purgeProfileRows(workspaceId: string, assetId: string): Pr
   await repo(PtengineProfiles).delete({ id: assetId, workspaceId });
   const { removeJob } = await import("../../engine/scheduler.ts");
   await removeJob(workspaceId, RENEW_JOB, assetId);
+  await (await import("./init.ts")).removeInit(workspaceId, assetId);
 }
 
 // ---------------------------------------------------------------- 详情

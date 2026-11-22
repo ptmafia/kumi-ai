@@ -51,3 +51,94 @@ export type PtengineProfileDetail = {
   dependents: PtengineProfileDependent[];
   ptengineUrl: string;
 };
+
+// ── 导入后一键初始化（计划 2026-11-22-ptengine-native Task 10；设计 2026-11-22-ptengine-native-design.md §2.6）────────────
+// 清单从库里推导（档案行、域名、scheduled_jobs 里的初始化记录与重新部署状态、本体草稿），导入完成页与档案详情的「初始化」卡片用同一份。
+
+/** 可恢复的后台步骤：本体数据包、自动归属域名、新版分析探测 */
+export type PtengineInitStep = "ontology" | "assign" | "v5";
+export type PtengineInitStepState = "pending" | "running" | "done" | "failed";
+
+/** 重新部署的进度（与 shared/landing-pages/code.ts RedeployState 同形，只取清单要用的几项） */
+export type PtengineInitRedeploy = { status: "queued" | "running" | "done" | "partial" | "failed" | "truncated"; total: number; ok: number; failed: number };
+
+export type PtengineInitView = {
+  profileId: string;
+  name: string;
+  sid: string;
+  /** Ptengine 采集域名 */
+  domains: string[];
+  /** 初始化开始 / 全部后台步骤结束的时间；没有初始化记录（保留期过了）时 null，清单只按库推导 */
+  startedAt: number | null;
+  finishedAt: number | null;
+  /** 能重试、能添加域名（编辑者以上且对档案有编辑权限） */
+  canEdit: boolean;
+  /** 能撤回自动归属（档案的管理者） */
+  canUndo: boolean;
+  connection: { status: "connected" | "reconnect"; canReconnect: boolean };
+  /**
+   * 本体数据源：running 后台在放数据包；ready 已接上；review 数据包在草稿里、changes 与本体页同一个数法；
+   * later 公共本体还空着（之后按默认口径生成时带上）；other 本体用的是另一个档案；failed 没放进去（可重试）
+   */
+  ontology:
+    | { state: "running" }
+    | { state: "ready" }
+    | { state: "review"; changes: number }
+    | { state: "later" }
+    | { state: "other"; sourceName: string }
+    | { state: "failed"; error: string | null };
+  /**
+   * 域名：off 这个 Kumi 没开通自定义域名；connected / pending 档案已有域名（已连接 / 还没连上）；
+   * suggest 推荐 lp.<主域>（host 为空 = 推荐的已被占用，给通用的「添加域名…」）；none 档案还没有采集域名
+   */
+  domain:
+    | { state: "off" }
+    | { state: "connected" | "pending"; domainId: string; host: string; unicode: string; status: string }
+    | { state: "suggest"; host: string | null; unicode: string | null; covered: boolean; regDomain: string | null }
+    | { state: "none" };
+  /** 自动归到这个档案的已有域名（撤回后 undone = true，仍列出以便「撤销」） */
+  assigned: { domainId: string; host: string; unicode: string; at: number; undone: boolean; pages: number; redeploy: PtengineInitRedeploy | null }[];
+  assign: { state: PtengineInitStepState | "off"; error: string | null };
+  /** 已发布的落地页：在这个档案域名上的 / 还在 Kumi 地址上的（调用者看得到的） */
+  pages: { onProfile: number; onKumi: number };
+  /** 新版分析（只读探测，CP-5）：unchecked = 还没探测过 */
+  v5: { state: "enabled" | "not_enabled" | "checking" | "failed" | "unchecked"; checkedAt: number | null; error: string | null; enableUrl: string };
+};
+
+export type PtengineInitTone = "done" | "todo" | "running" | "warn" | "failed" | "info";
+export type PtengineInitItemKey = "connection" | "ontology" | "tracking" | "domain" | "assigned" | "pages" | "v5";
+
+/** 清单的每一项与它的状态（完成页、初始化卡片、计数同一套） */
+export function initItems(v: PtengineInitView): { key: PtengineInitItemKey; tone: PtengineInitTone; domainId?: string }[] {
+  const out: { key: PtengineInitItemKey; tone: PtengineInitTone; domainId?: string }[] = [];
+  out.push({ key: "connection", tone: v.connection.status === "connected" ? "done" : "failed" });
+  const o = v.ontology.state;
+  out.push({ key: "ontology", tone: o === "running" ? "running" : o === "review" ? "todo" : o === "failed" ? "failed" : "done" });
+  out.push({ key: "tracking", tone: "done" });
+  // 档案的域名就是自动归属的那个：并进自动归属那一行，不另列
+  const d = v.domain;
+  const dup = (d.state === "connected" || d.state === "pending") && v.assigned.some((a) => a.domainId === d.domainId && !a.undone);
+  if (d.state !== "off" && !dup) out.push({ key: "domain", tone: d.state === "connected" ? "done" : "todo" });
+  if (v.assign.state === "running" || v.assign.state === "pending") out.push({ key: "assigned", tone: "running" });
+  else if (v.assign.state === "failed") out.push({ key: "assigned", tone: "failed" });
+  for (const a of v.assigned) {
+    const r = a.redeploy?.status;
+    const tone: PtengineInitTone = a.undone ? "info" : r === "queued" || r === "running" ? "running" : r === "failed" || r === "partial" || r === "truncated" ? "failed" : "done";
+    out.push({ key: "assigned", tone, domainId: a.domainId });
+  }
+  if (v.pages.onKumi > 0) out.push({ key: "pages", tone: "info" });
+  const s = v.v5.state;
+  out.push({ key: "v5", tone: s === "enabled" ? "done" : s === "not_enabled" ? "warn" : s === "failed" ? "failed" : s === "checking" ? "running" : "todo" });
+  return out;
+}
+
+/** 计数：已完成 / 需要你（待办、提醒、失败）/ 进行中；说明行（info）不计 */
+export function initCounts(v: PtengineInitView): { done: number; todo: number; running: number; total: number } {
+  const items = initItems(v).filter((i) => i.tone !== "info");
+  const done = items.filter((i) => i.tone === "done").length;
+  const running = items.filter((i) => i.tone === "running").length;
+  return { done, running, todo: items.length - done - running, total: items.length };
+}
+
+/** 还有后台步骤在跑（完成页 / 卡片据此轮询） */
+export const initBusy = (v: PtengineInitView): boolean => initItems(v).some((i) => i.tone === "running");

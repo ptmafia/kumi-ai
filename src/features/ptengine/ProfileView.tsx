@@ -9,6 +9,7 @@ import { formatFullTime, formatTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { ptengineProfile, type PtengineProfileDetail } from "./api";
 import { PtengineLoginDialog } from "./PtengineLoginDialog";
+import { InitCard } from "./InitChecklist";
 
 /** 连接失效的原因说人话 */
 function reasonText(reason: string | null): string {
@@ -20,7 +21,7 @@ function reasonText(reason: string | null): string {
 
 /**
  * Ptengine 档案详情（资产详情页的正文，src/features/assets/OtherAssetPage.tsx；设计 2026-11-19 §15）：
- * 连接状态与「重新连接」、档案编号与区域、Ptengine 那边登记的采集域名（只读）、追踪代码、被哪些本体用着、在 Ptengine 里打开。
+ * 连接状态与「重新连接」、初始化清单（与导入完成页同一份）、档案编号与区域、Ptengine 那边登记的采集域名（只读）、追踪代码、被哪些本体用着、在 Ptengine 里打开。
  */
 export function ProfileView({ assetId, onChanged }: { assetId: string; onChanged?: () => void }) {
   const [d, setD] = useState<PtengineProfileDetail | null>(null);
@@ -71,6 +72,9 @@ export function ProfileView({ assetId, onChanged }: { assetId: string; onChanged
           )}
         </section>
       )}
+
+      {/* 导入后一键初始化：与导入完成页同一份清单（Task 10） */}
+      <InitCard profileId={d.id} />
 
       <section className="flex flex-col gap-2">
         <h2 className="m-0 text-caption font-semibold text-ink-2">{t("档案")}</h2>

@@ -469,6 +469,9 @@ export type PtengineProfileRow = {
   connectedBy: string;
   connectedAt: number;
   updatedAt: number;
+  /** 新版分析开通情况（迁移 1758000082200，CP-5 只读探测）：enabled / not_enabled；null = 还没探测过 */
+  v5Status?: string | null;
+  v5CheckedAt?: number | null;
 };
 /**
  * 客户自定义域名（迁移 1758000082000-Domains，设计 docs/superpowers/specs/2026-11-22-domains.md §3.2）：资产类型 domain 的明细（id = 资产 id，资产名 = 主机名）。
@@ -2678,6 +2681,8 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       connectedBy: key({ length: 64 }),
       connectedAt: ms({ nullable: false }),
       updatedAt: ms({ nullable: false }),
+      v5Status: key({ length: 16, nullable: true }),
+      v5CheckedAt: ms({ nullable: true }),
     },
     indices: [
       { name: "uq_ptengine_profiles_sid", columns: ["workspaceId", "sid"], unique: true },

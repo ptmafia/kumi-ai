@@ -523,6 +523,24 @@ const reviewCount = (ops: { kind: string }[]) => {
 export type PlatformPackResult = { status: "ready" } | { status: "review"; changes: number } | { status: "skipped" } | { status: "failed" };
 
 /**
+ * 只读：公共本体里这个平台的数据包现在怎样（导入后初始化清单按它推导，server/integrations/ptengine/init.ts）。
+ * ready 已发布；review 在草稿里（changes 与本体页、ensurePlatformPack 同一个数法）；empty 公共本体还空着（之后按默认口径生成时带上）；
+ * missing 本体有内容却没有这个平台的类型；none 没有公共本体或看不到。
+ */
+export async function platformPackState(ctx: Context, platform: StandardPlatform): Promise<{ state: "ready" } | { state: "review"; changes: number } | { state: "empty" } | { state: "missing" } | { state: "none" }> {
+  const c = await snapshot(ctx);
+  if (!c) return { state: "none" };
+  const { sourcePlatform } = await import("../../shared/ontology/standard-actions.ts");
+  const { diffDefs } = await import("../../shared/ontology/diff.ts");
+  const has = (d: OntologyDef | null | undefined) => (d?.types ?? []).some((t) => !t.retired && (t.sources ?? []).some((x) => sourcePlatform(x) === platform));
+  const d0 = ontologyData(await getOntology(ctx, "core", { need: "view" }));
+  if (has(d0.published)) return { state: "ready" };
+  if (has(d0.draft)) return { state: "review", changes: reviewCount(diffDefs(d0.published, d0.draft ?? emptyDef())) };
+  if (c.v === 0 && !(d0.draft?.types?.length ?? 0)) return { state: "empty" };
+  return { state: "missing" };
+}
+
+/**
  * 接好一个有数据包的平台之后（导入 Ptengine 档案）：公共本体里还没有这个平台的类型时补上数据包，用户不用再回对话里说一次。
  * - 还没人搭过（只有官方模块自动加的落地页 / 表单类型）或仍是没确认的默认本体，调用者能发布：按默认口径生成并发布（同首页「接上就答」，
  *   之后首页照常显示「接好了」、口径照常等人确认）→ ready；

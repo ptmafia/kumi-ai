@@ -722,6 +722,36 @@ export async function setDomainProfile(ctx: Context, id: string, input: { profil
   return domainView(ctx, id);
 }
 
+/**
+ * 条件改所属档案（导入 Ptengine 档案后的自动归属与「撤回 / 撤销」，server/integrations/ptengine/init.ts）：
+ * 只在域名此刻的档案还是 from（null = 未归属）时改成 to——两个节点、两个档案同时抢同一个未归属域名只有一路写上；
+ * 撤回时域名已被别人换了档案就不动。编辑者以上、对域名 edit；写上后按新档案重算 Ptengine 登记，并在同一个事务里给域名上的
+ * 已发布页面排重新部署（applyToDomain → lp_code_redeploy，追踪代码跟着换）。返回是否写上。
+ */
+export async function setDomainProfileIf(ctx: Context, id: string, from: string | null, to: string | null, ui: Locale, via: string): Promise<boolean> {
+  requireEdit(ctx);
+  const { row } = await loadDomain(ctx, id, "edit");
+  if ((row.profileAssetId ?? null) !== from || from === to) return false;
+  const reg = await import("./ptengine-reg.ts");
+  const calc = await reg.calcForProfile(ctx.workspaceId, row.host, to);
+  const fields = { profileAssetId: to, ...reg.regFields(null, calc, clock()) };
+  const { applyToDomain } = await import("../landing-pages/code.ts");
+  let written = false;
+  await transaction(async () => {
+    const r = await repo(Domains).update({ id, workspaceId: ctx.workspaceId, profileAssetId: from === null ? IsNull() : from }, { ...fields, updatedAt: now() });
+    if (!r.affected) return;
+    written = true;
+    Object.assign(row, fields);
+    await writeSummary(row);
+    const { all } = await pagesOf(ctx, id);
+    if (all.length) await applyToDomain(ctx, id, ui);
+  });
+  if (!written) return false;
+  kickScheduler();
+  await audit(ctx, "domain.profile_changed", id, { host: row.host, profileAssetId: to, via });
+  return true;
+}
+
 /** 域名绑着的档案还在时，要求对它有编辑权限（删除、换档案都要，§3.8）；档案已删除或进了回收站就不要求 */
 async function assertBoundProfileEditable(ctx: Context, row: Pick<DomainRow, "profileAssetId">): Promise<void> {
   if (!row.profileAssetId) return;

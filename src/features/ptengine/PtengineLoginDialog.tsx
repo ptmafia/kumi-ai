@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Eye, EyeOff, Radar } from "lucide-react";
+import { Check, Eye, EyeOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -13,6 +13,7 @@ import { go } from "@/app/useRoute";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { ptengineImport, ptengineLogin, ptengineReconnect, ptengineVerify, type ImportableProfile, type PtengineImportResult, type PtengineLoginStep } from "./api";
+import { InitGroups, InitSummary, initTotals, useInitViews } from "./InitChecklist";
 
 type Mode = { kind: "import"; parentId: string | null } | { kind: "reconnect"; profileId: string; name: string; sid: string; email: string };
 type Step = { s: "login" } | { s: "verify"; ticket: string; email: string } | { s: "pick"; ticket: string; email: string; profiles: ImportableProfile[] } | { s: "done"; result: PtengineImportResult; names: Map<string, string> };
@@ -21,18 +22,6 @@ type Step = { s: "login" } | { s: "verify"; ticket: string; email: string } | { 
 const SEARCH_FROM = 8;
 /** 还没导入的不超过这么多个时默认全勾上 */
 const DEFAULT_PICK_MAX = 3;
-
-/** 本体初始化结果的一句话 */
-function ontologyLine(r: PtengineImportResult, names: Map<string, string>): string {
-  const name = names.get(r.ontology.sid ?? "") ?? r.ontology.sid ?? "";
-  // 先建了落地页 / 表单的空间：导入时补套 Ptengine 数据包，按实际结果说（已接上 / 要在本体里确认 / 没套上）
-  if (r.pack?.status === "review") return t("站点已选好，Ptengine 数据包已放进本体草稿：需要你在本体里确认 {n} 项改动并发布，之后就能从 Ptengine 取数", { n: r.pack.changes });
-  if (r.pack?.status === "failed") return t("站点已选好，但没能自动把 Ptengine 数据包套进本体：在对话里说「把 Ptengine 的数据接进本体」，Kumi 会接着完成");
-  if (r.ontology.status === "set") return t("本体的 Ptengine 数据源已接上，用「{name}」的数据：问访问、来源、落地页、留资时直接从 Ptengine 取", { name });
-  if (r.ontology.status === "kept") return t("本体继续用原来选的 Ptengine 站点「{name}」；要换成新导入的，在本体设置里改「Ptengine 站点」", { name });
-  if (r.ontology.status === "failed") return t("没能自动接到本体：在本体设置里把「Ptengine 站点」选成导入的档案");
-  return t("建本体时会自动用上导入的档案的数据");
-}
 
 /**
  * 登录 Ptengine（设计 2026-11-19 §15-1、§15-4）：导入档案（资产库「新建 → 导入 Ptengine 档案」，新建档案目前只能这样建），
@@ -156,6 +145,11 @@ export function PtengineLoginDialog({ open, mode, onClose, onDone }: { open: boo
     }
   };
 
+  // 完成页：导入的档案的初始化清单（后台步骤在跑时自动刷新）
+  const doneIds = useMemo(() => (step.s === "done" ? step.result.imported.map((p) => p.assetId) : []), [step]);
+  const init = useInitViews(doneIds);
+  const totals = initTotals(init.views);
+
   const profiles = step.s === "pick" ? step.profiles : [];
   const shown = useMemo(() => {
     const k = q.trim().toLowerCase();
@@ -165,7 +159,15 @@ export function PtengineLoginDialog({ open, mode, onClose, onDone }: { open: boo
   const importable = profiles.filter((p) => !p.imported);
   const allPicked = importable.length > 0 && importable.every((p) => picked.has(p.sid));
 
-  const title = mode.kind === "reconnect" ? t("重新连接 Ptengine 档案") : step.s === "done" ? t("导入完成") : step.s === "pick" ? t("选择要导入的档案") : t("导入 Ptengine 档案");
+  const doneTitle = () => {
+    if (step.s !== "done") return "";
+    const list = step.result.imported;
+    if (!list.length) return t("导入完成");
+    const preparing = totals.running > 0;
+    if (list.length === 1) return preparing ? t("「{name}」已导入，Kumi 正在把能做的准备好", { name: list[0].name }) : t("「{name}」已导入，Kumi 把能做的都准备好了", { name: list[0].name });
+    return preparing ? t("{n} 个档案已导入，Kumi 正在把能做的准备好", { n: list.length }) : t("{n} 个档案已导入，Kumi 把能做的都准备好了", { n: list.length });
+  };
+  const title = mode.kind === "reconnect" ? t("重新连接 Ptengine 档案") : step.s === "done" ? doneTitle() : step.s === "pick" ? t("选择要导入的档案") : t("导入 Ptengine 档案");
   const description =
     mode.kind === "reconnect"
       ? t("用导入「{name}」（{sid}）时的 Ptengine 账号 {email} 登录一次，就换上新的连接凭证；本体、Agent 立即恢复取数。", { name: mode.name, sid: mode.sid, email: mode.email })
@@ -177,10 +179,12 @@ export function PtengineLoginDialog({ open, mode, onClose, onDone }: { open: boo
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && close()}>
-      <DialogContent size={step.s === "pick" ? "lg" : "md"} data-ptengine-login aria-busy={!!busy || undefined}>
+      <DialogContent size={step.s === "pick" || (step.s === "done" && step.result.imported.length > 0) ? "lg" : "md"} data-ptengine-login aria-busy={!!busy || undefined}>
         <DialogHeader>
+          {step.s === "done" && step.result.imported.length > 0 && <ImportSteps />}
           <DialogTitle>{title}</DialogTitle>
           {description && <DialogDescription>{description}</DialogDescription>}
+          {step.s === "done" && step.result.imported.length > 0 && <InitSummary state={init} />}
         </DialogHeader>
         <DialogBody>
           {step.s === "login" && (
@@ -302,7 +306,8 @@ export function PtengineLoginDialog({ open, mode, onClose, onDone }: { open: boo
               )}
             </div>
           )}
-          {step.s === "done" && <DoneBody result={step.result} names={step.names} onOpen={(id) => (close(), go({ name: "asset", assetId: id }))} onOntology={() => (close(), go({ name: "ontologyCore", open: "publish" }))} />}
+          {step.s === "done" && <DoneBody result={step.result} names={step.names} onOpen={(id) => (close(), go({ name: "asset", assetId: id }))} />}
+          {step.s === "done" && doneIds.length > 0 && <InitGroups ids={doneIds} state={init} mode="import" onLeave={close} />}
           {error && (
             <p role="alert" className="m-0 text-caption text-err-fg" data-pt-error>
               {error}
@@ -316,6 +321,8 @@ export function PtengineLoginDialog({ open, mode, onClose, onDone }: { open: boo
                 <Spinner className="size-3.5" />
                 {busy}
               </span>
+            ) : step.s === "done" && doneIds.length > 0 ? (
+              <span className="text-caption text-ink-3">{t("关掉不影响后台进行中的项目")}</span>
             ) : step.s === "verify" || step.s === "pick" ? (
               <Button variant="link" size="sm" className="h-auto p-0" onClick={() => (setStep({ s: "login" }), setError(""), setTimeout(() => emailRef.current?.focus(), 0))}>
                 {t("换个账号")}
@@ -324,9 +331,27 @@ export function PtengineLoginDialog({ open, mode, onClose, onDone }: { open: boo
           }
         >
           {step.s === "done" ? (
-            <Button onClick={() => (step.result.imported.length === 1 ? (close(), go({ name: "asset", assetId: step.result.imported[0].assetId })) : close())} data-pt-finish>
-              {step.result.imported.length === 1 ? t("打开档案") : t("完成")}
-            </Button>
+            totals.review !== null ? (
+              <>
+                <Button variant="ghost" onClick={close} data-pt-later>
+                  {t("稍后处理")}
+                </Button>
+                <Button onClick={() => (close(), go({ name: "ontologyCore", open: "publish" }))} data-pt-finish>
+                  {t("去本体确认")}
+                </Button>
+              </>
+            ) : (
+              <>
+                {step.result.imported.length === 1 && totals.todo > 0 && (
+                  <Button variant="ghost" onClick={close} data-pt-later>
+                    {t("稍后处理")}
+                  </Button>
+                )}
+                <Button onClick={() => (step.result.imported.length === 1 ? (close(), go({ name: "asset", assetId: step.result.imported[0].assetId })) : close())} data-pt-finish>
+                  {step.result.imported.length === 1 ? t("打开档案") : t("完成")}
+                </Button>
+              </>
+            )
           ) : (
             <>
               <Button variant="ghost" onClick={close} disabled={!!busy}>
@@ -355,38 +380,50 @@ export function PtengineLoginDialog({ open, mode, onClose, onDone }: { open: boo
   );
 }
 
-function DoneBody({ result, names, onOpen, onOntology }: { result: PtengineImportResult; names: Map<string, string>; onOpen: (id: string) => void; onOntology: () => void }) {
+/** 完成页顶上的三步（登录 → 选档案 → 完成）：步数与原来一样，只是完成页内容变多 */
+function ImportSteps() {
+  const done = (label: string) => (
+    <li className="inline-flex items-center gap-1 rounded-full bg-ok-bg px-2 py-0.5 text-ok-fg">
+      <Check aria-hidden className="size-3" />
+      {label}
+    </li>
+  );
+  return (
+    <ol aria-label={t("导入步骤")} className="m-0 mb-1 flex list-none flex-wrap items-center gap-1.5 p-0 text-caption">
+      {done(t("登录"))}
+      <li aria-hidden className="text-ink-4">
+        —
+      </li>
+      {done(t("选档案"))}
+      <li aria-hidden className="text-ink-4">
+        —
+      </li>
+      <li className="rounded-full bg-accent-soft px-2 py-0.5 text-accent-ink" aria-current="step">
+        {t("完成")}
+      </li>
+    </ol>
+  );
+}
+
+/** 完成页：之前已导入 / 账号看不到的说明（新导入的档案各自的初始化清单在 InitGroups 里） */
+function DoneBody({ result, names, onOpen }: { result: PtengineImportResult; names: Map<string, string>; onOpen: (id: string) => void }) {
   const skipped = result.skipped.filter((s) => s.reason !== "not_visible");
   const lost = result.skipped.filter((s) => s.reason === "not_visible");
+  if (!result.imported.length && !skipped.length && !lost.length) return null;
   return (
-    <div className="flex flex-col gap-3" data-pt-done>
-      {result.imported.length > 0 ? (
-        <ul aria-label={t("导入的档案")} className="m-0 flex list-none flex-col gap-1 p-0">
-          {result.imported.map((p) => (
-            <li key={p.assetId} className="flex items-center gap-2 text-ui">
-              <Radar aria-hidden className="size-4 shrink-0 text-ink-3" />
-              <Button variant="link" size="sm" className="h-auto min-w-0 truncate p-0 text-ui" onClick={() => onOpen(p.assetId)}>
-                {p.name}
-              </Button>
-              <span className="shrink-0 text-caption text-ink-3">{p.sid}</span>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="m-0 text-ui text-ink-2">{t("这次没有新导入的档案。")}</p>
-      )}
-      {skipped.length > 0 && <p className="m-0 text-caption text-ink-3">{t("{n} 个之前已经导入过，没有重复导入：{list}", { n: skipped.length, list: skipped.map((s) => names.get(s.sid) ?? s.sid).join("、") })}</p>}
-      {lost.length > 0 && <p className="m-0 text-caption text-warn-fg">{t("{n} 个这个账号已经看不到了，没有导入：{list}", { n: lost.length, list: lost.map((s) => names.get(s.sid) ?? s.sid).join("、") })}</p>}
-      {result.imported.length > 0 && (
-        <div className="flex flex-col items-start gap-1.5 rounded-lg bg-surface-2 px-3 py-2.5" data-pt-ontology>
-          <p className="m-0 text-ui text-ink-2">{ontologyLine(result, names)}</p>
-          {result.pack?.status === "review" && (
-            <Button variant="link" size="sm" className="h-auto p-0 text-ui" onClick={onOntology}>
-              {t("去本体确认")}
+    <div className="flex flex-col gap-1.5" data-pt-done>
+      {result.imported.length === 0 && <p className="m-0 text-ui text-ink-2">{t("这次没有新导入的档案。")}</p>}
+      {skipped.length > 0 && (
+        <p className="m-0 flex flex-wrap items-center gap-x-2 text-caption text-ink-3">
+          {t("{n} 个之前已经导入过，没有重复导入：{list}", { n: skipped.length, list: skipped.map((s) => names.get(s.sid) ?? s.sid).join("、") })}
+          {skipped.length === 1 && skipped[0].assetId && skipped[0].reason === "exists" && (
+            <Button variant="link" size="sm" className="h-auto p-0 text-caption" onClick={() => onOpen(skipped[0].assetId!)}>
+              {t("打开它")}
             </Button>
           )}
-        </div>
+        </p>
       )}
+      {lost.length > 0 && <p className="m-0 text-caption text-warn-fg">{t("{n} 个这个账号已经看不到了，没有导入：{list}", { n: lost.length, list: lost.map((s) => names.get(s.sid) ?? s.sid).join("、") })}</p>}
     </div>
   );
 }

@@ -243,6 +243,11 @@ export async function importProfiles(ctx: Context, input: { ticket: string; sids
     const pack = await ensurePlatformPack(ctx, "ptengine", input.locale ?? "zh");
     if (pack.status !== "skipped") out.pack = pack;
   }
+  // 一键初始化（Task 10）：自动归属已有域名、新版分析探测排给后台（可恢复），完成页按清单显示
+  if (out.imported.length) {
+    const { startInit } = await import("./init.ts");
+    await startInit(ctx, out.imported.map((p) => p.assetId), { ontologyFailed: out.ontology.status === "failed" || out.pack?.status === "failed", ui: input.locale ?? "zh" });
+  }
   return out;
 }
 
@@ -250,7 +255,7 @@ export async function importProfiles(ctx: Context, input: { ticket: string; sids
  * 初始化本体的 Ptengine 数据源：公共本体的设置里还没有 Ptengine 站点（或选的站点不是 Kumi 里导入过的档案）时，选上这个档案。
  * 已经选了一个导入过的档案就不动（多个档案时由人在本体设置里换）。没有公共本体时什么都不做（建默认本体时数据包按导入的档案选站点）。
  */
-async function connectOntologySource(ctx: Context, sid: string, info: PtengineProfileInfo): Promise<ImportResult["ontology"]> {
+export async function connectOntologySource(ctx: Context, sid: string, info: Pick<PtengineProfileInfo, "primaryDomain" | "domains">): Promise<ImportResult["ontology"]> {
   try {
     const { getOntology, patchOntology } = await import("../../ontology/defs.ts");
     let core;

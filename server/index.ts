@@ -295,6 +295,7 @@ await (await import("./landing-pages/publish.ts")).registerRetireJob();
 await (await import("./landing-pages/import.ts")).registerImportJob();
 // Ptengine 档案连接凭证的续期（ptengine_renew，设计 2026-11-19 §15.2：服务端定时做，剩余有效期过半就续，多节点只一个节点写）
 await (await import("./integrations/ptengine/profiles.ts")).registerRenewJob();
+await (await import("./integrations/ptengine/init.ts")).registerInitJob();
 // 重计算任务（server/cluster/heavy.ts）：没有 worker 角色的节点把落地页编译、图片转换排成定时任务种类 heavy，由 worker 节点认领
 await (await import("./cluster/heavy.ts")).registerHeavyJob();
 // 客户自定义域名的后台任务（domain_check 检测、domain_sync 路径表重试、domain_reconcile 对账；server/domains/jobs.ts）

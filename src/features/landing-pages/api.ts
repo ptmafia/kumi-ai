@@ -6,7 +6,7 @@ import { api, post, put } from "@/api";
 import type { components } from "@ptengine/lp-editor-core";
 import type { LandingPageAiCheck, LandingPageAiTaskStarted, LandingPageCheck, LandingPageFormOrigins, LandingPageMedia, LandingPagePublishResult, LandingPageRecord, LandingPageSettings, LandingPageStats, LandingPageSummary, LandingPageVersionInfo, PageAudit } from "../../../shared/landing-pages/api.ts";
 import type { AiCheckKind, SeoPatch } from "../../../shared/landing-pages/seo.ts";
-import type { AnalysisState, BlockDevice, BlockMetricsResult, BlockRangeKind } from "../../../shared/landing-pages/block-metrics.ts";
+import { GOAL_ID_RE, type AnalysisState, type BlockDevice, type BlockMetricsResult, type BlockRangeKind, type HeatmapLink } from "../../../shared/landing-pages/block-metrics.ts";
 import { landingRow } from "./model";
 
 const enc = encodeURIComponent;
@@ -17,7 +17,7 @@ export const getLandingPage = (id: string) => api<LandingPageRecord>(`/landing-p
 /** designSpecId：新建时选的设计规范（不给 = 工作空间最近的一套，"none" = 不用） */
 export const createLandingPage = (body: { name: string; source?: string; lang?: string; designSpecId?: string | null }) => post<LandingPageRecord>("/landing-pages", body);
 export const saveLandingDraft = (id: string, baseRev: number, source: string) => put<{ rev: number; source?: string }>(`/landing-pages/${enc(id)}/draft`, { baseRev, source });
-export const updateLandingSettings = (id: string, settings: Partial<Pick<LandingPageSettings, "goal" | "previewFrames">> & { seo?: SeoPatch }) => put<LandingPageRecord>(`/landing-pages/${enc(id)}/settings`, { settings });
+export const updateLandingSettings = (id: string, settings: Partial<Pick<LandingPageSettings, "goal" | "previewFrames" | "analysisGoal">> & { seo?: SeoPatch }) => put<LandingPageRecord>(`/landing-pages/${enc(id)}/settings`, { settings });
 // ── SEO 与分享、AI 体检、页面体检（设计 2026-11-19 §2） ──
 /** AI 写 / AI 体检 / 一键优化是后台任务：发起立即回 202（任务），进度与结果轮询 landingAiCheck */
 export const landingSeoAiWrite = (id: string) => post<LandingPageAiTaskStarted>(`/landing-pages/${enc(id)}/seo/ai-write`);
@@ -63,16 +63,18 @@ export const landingBlockMetrics = (id: string, q: { device: BlockDevice; range?
 };
 /** 区块配置冲突时接管：按这一版的区块整份覆盖 Ptengine 里这个地址已有的区块配置（明确确认 + 审计） */
 export const takeoverLandingBlocks = (id: string) => post<{ status: string }>(`/landing-pages/${enc(id)}/block-config/takeover`, { confirm: true });
+/** 冲突时保留 Ptengine 里原有的区块配置（keep: false = 撤回保留）；记在服务端、全团队一致 */
+export const keepLandingBlocks = (id: string, keep: boolean) => post<{ status: string }>(`/landing-pages/${enc(id)}/block-config/keep`, { keep });
+/** 页面级热图：服务端换一次性令牌，回打开就是叠加热图的客户页面地址（开关 PTENGINE_HEATMAP_LINK） */
+export const landingHeatmapLink = (id: string, device: BlockDevice) => post<HeatmapLink>(`/landing-pages/${enc(id)}/heatmap-link`, { device }, { timeoutMs: 60_000 });
 /** 以自己的身份重新写区块配置（发布人没有权限 / 写失败 / 需要触发时） */
 export const retryLandingBlocks = (id: string) => post<AnalysisState>(`/landing-pages/${enc(id)}/block-config/retry`, {});
 
-/** 转化目标编号（与服务端 block-metrics.ts GOAL_RE 一致：uuid 或数字） */
-const GOAL_ID = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\d{1,20})$/i;
 /** 档案的转化目标（经只读代理调 Ptengine List-Catalog kind=goals；转化率按其中一个目标算） */
 export async function profileGoals(profileId: string, sid: string): Promise<{ id: string; name: string }[]> {
   const j = await post<{ status?: string; goals?: { goal_id?: unknown; id?: unknown; name?: unknown }[] }>(`/ptengine/${enc(profileId)}/rest/api/v1/data-query/catalog`, { profile_id: sid, kind: "goals", params: {} });
   if (j?.status !== "success" || !Array.isArray(j.goals)) throw new Error(String((j as { error?: { message?: unknown } })?.error?.message ?? "goals"));
-  return j.goals.map((g) => ({ id: String(g?.goal_id ?? g?.id ?? ""), name: String(g?.name ?? "") })).filter((g) => GOAL_ID.test(g.id));
+  return j.goals.map((g) => ({ id: String(g?.goal_id ?? g?.id ?? ""), name: String(g?.name ?? "") })).filter((g) => GOAL_ID_RE.test(g.id));
 }
 
 /** 上传一张图片（原始字节）：存成图片资产并登记到这份页面，返回图片资产地址 /api/files/<图片>/<sha>.<ext> */

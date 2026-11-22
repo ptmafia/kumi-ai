@@ -15,6 +15,10 @@
  *                   - deletePageAnalysisBE([{ id, blocks: [{ id }] }])：按块 id 删（不比对档案，:1188）；
  *                   与 Ptengine 一样只认 id、不比对档案。slpoDelayMs 让它们回答前停一下；slpoForeign 让 getSlpoConfigs 回一份别的档案的配置；
  *                   slpoSaveFalse 让 updateSlpoConfig 回 false；slpoFail 让接下来几次回 502；
+ *                 热图深链 setHeatMapWithToken(input: { token, config })（backend heat-map/userlevel/heatmap-helper.service.ts:383-462，按真实语义建模）：要登录、不比对
+ *                   账号能不能看这个 sid（真实服务也不比对，所以 Kumi 自己核对 sid）；没有 config.dataParameter 回 HEAT_MAP_CACHE_ERROR_PARAM；sid 不存在回 PTX_SERVICE_ERROR；
+ *                   按令牌存一份配置（heatmapLinks，pageInfo.currentUrl 换成原始地址），回原始地址（heatmapOrigin 按 handleUrl 给，没有就原样回 currentUrl）；
+ *                   heatmapFail 让下一次回 errors；
  *   POST /renewAuthToken：有效令牌 → 新令牌（计数、可加延迟）；无效 → 401 PTX_UNAUTHORIZED；
  *   POST /api/v1/data-query：traffic_insight（与假 MCP 同一份数据，tests/helpers/fake-ptengine-mcp.ts trafficInsight）；
  *                 page_block_metrics / page_insight（按 2026-11-22 测试环境实测的返回形状：results[0] = { title, source, columns（列标题）, rows,
@@ -86,6 +90,12 @@ export type FakeBackend = {
   /** 数据（traffic_insight） */
   data: Pick<FakePtengine, "rows" | "today">;
   goals: { goal_id: string; name: string }[];
+  /** setHeatMapWithToken 存下的热图配置（键 = 令牌） */
+  heatmapLinks: Map<string, any>;
+  /** setHeatMapWithToken 回的「原始地址」（键 = handleUrl(currentUrl)；真实服务按访问记录查出最常见的原始写法） */
+  heatmapOrigin: Map<string, string>;
+  /** 下一次 setHeatMapWithToken 回这个错误码（200 + errors） */
+  heatmapFail: string | null;
   /** 签一个令牌（测试用：直接造过期 / 快过半的） */
   sign: (aid: string, iatSec: number, expSec: number) => string;
   close: () => Promise<void>;
@@ -128,6 +138,9 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
     slpoFail: 0,
     screenshotWrites: 0,
     data: { rows: [], today: o.today ?? "2026-11-10" },
+    heatmapLinks: new Map(),
+    heatmapOrigin: new Map(),
+    heatmapFail: null,
     goals: [
       { goal_id: "goal-lead-1", name: "表单提交" },
       { goal_id: "goal-buy-1", name: "checkout_completed" },
@@ -289,6 +302,23 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
         if (list.some((d) => parents.includes(d.domain))) return json(res, 200, { data: { addProfileTrackingDomain: { covered: true, added: null, domains: list } } });
         list.push({ domain, primaryDomain: domain, protocolType: 2 });
         return json(res, 200, { data: { addProfileTrackingDomain: { covered: false, added: domain, domains: list } } });
+      }
+      // 热图深链：按令牌存配置、回原始地址
+      if (/\bsetHeatMapWithToken\s*\(/.test(q)) {
+        const gqlErr = (code: string) => json(res, 200, { data: null, errors: [{ message: code, extensions: { code } }] });
+        if (state.heatmapFail) {
+          const code = state.heatmapFail;
+          state.heatmapFail = null;
+          return gqlErr(code);
+        }
+        const input = body?.variables?.input ?? {};
+        const d = input?.config?.dataParameter;
+        if (!d) return gqlErr("HEAT_MAP_CACHE_ERROR_PARAM");
+        if (!state.profiles.some((p) => p.sid === String(d.sid))) return gqlErr("PTX_SERVICE_ERROR");
+        const current = String(input.config.pageInfo?.currentUrl ?? "");
+        const origin = state.heatmapOrigin.get(handleUrl(current)) ?? current;
+        state.heatmapLinks.set(String(input.token), { ...input.config, pageInfo: { ...input.config.pageInfo, currentUrl: origin } });
+        return json(res, 200, { data: { setHeatMapWithToken: origin } });
       }
       // 区块配置（page-analysis）
       const lm = /\b(createSlpoConfig|updateSlpoConfig|deletePageAnalysisBE|getSlpoConfigs)\s*\(/.exec(q);

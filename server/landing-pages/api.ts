@@ -5,6 +5,7 @@ import { fail, parse, type Context } from "../store";
 import { publicBaseUrl } from "../oauth.ts";
 import { requestLocale } from "../locale.ts";
 import { log } from "../log";
+import { GOAL_ID_RE } from "../../shared/landing-pages/block-metrics.ts";
 import { createPage, getPage, listPages, listVersions, loadPage, restoreVersion, saveDraft, saveVersion, updateSettings, versionHtml } from "./service.ts";
 
 type Helpers = { send: (res: ServerResponse, data: unknown, status?: number) => void; json: (req: IncomingMessage, max?: number) => Promise<any> };
@@ -88,7 +89,7 @@ export async function handleLandingPagesApi(req: IncomingMessage, res: ServerRes
     return send(res, await applySpecToPage(ctx, id, b.specId, b.baseRev, ui)), true;
   }
   if (parts.length === 3 && sub === "settings" && method === "PUT") {
-    const b = parse(z.object({ settings: z.object({ goal: z.string().max(200), previewFrames: z.array(z.number().int()).max(6), seo: seoPatch }).partial().strict() }).strict(), await json(req, 16 * 1024));
+    const b = parse(z.object({ settings: z.object({ goal: z.string().max(200), previewFrames: z.array(z.number().int()).max(6), seo: seoPatch, analysisGoal: z.string().regex(GOAL_ID_RE).nullable() }).partial().strict() }).strict(), await json(req, 16 * 1024));
     await updateSettings(ctx, id, b.settings, ui);
     return send(res, await getPage(ctx, id, base)), true;
   }
@@ -151,6 +152,16 @@ export async function handleLandingPagesApi(req: IncomingMessage, res: ServerRes
   if (parts.length === 4 && sub === "block-config" && parts[3] === "takeover" && method === "POST") {
     parse(z.object({ confirm: z.literal(true) }).strict(), await json(req, 1024));
     return send(res, await (await import("./blocks.ts")).takeoverBlockConfig(ctx, id)), true;
+  }
+  // 冲突时「保留」Ptengine 里原有的区块配置 / 撤回保留（权限同接管；记在服务端、全团队一致，保留期间不写入；blocks.ts keepBlockConfig）
+  if (parts.length === 4 && sub === "block-config" && parts[3] === "keep" && method === "POST") {
+    const b = parse(z.object({ keep: z.boolean() }).strict(), await json(req, 1024));
+    return send(res, await (await import("./blocks.ts")).keepBlockConfig(ctx, id, b.keep)), true;
+  }
+  // 页面级热图深链（开关 PTENGINE_HEATMAP_LINK；对页面与档案 view、要登录；heatmap.ts）
+  if (parts.length === 3 && sub === "heatmap-link" && method === "POST") {
+    const b = parse(z.object({ device: z.enum(["pc", "phone"]) }).strict(), await json(req, 1024));
+    return send(res, await (await import("./heatmap.ts")).heatmapLink(ctx, id, b.device, ui)), true;
   }
   // Ptengine 分析状态与区块数据（block-metrics.ts；对页面 view，取数还要对档案 view）。区块配置写不进去时以调用者身份重写一次（denied / failed / 需要触发）
   if (parts.length === 3 && sub === "analysis" && method === "GET") return send(res, await (await import("./block-metrics.ts")).analysisState(ctx, id)), true;

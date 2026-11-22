@@ -322,7 +322,10 @@ test("block config states：开关关着 → 等待 Ptengine（页面级）；�
     await drain();
     s = await analysis(c);
     assert.equal(s.state, "blocks_conflict");
-    assert.deepEqual(s.actions.map((a: any) => [a.kind, a.allowed, a.api]), [["takeover_blocks", true, `/landing-pages/${c}/block-config/takeover`]]);
+    assert.deepEqual(s.actions.map((a: any) => [a.kind, a.allowed, a.api]), [
+      ["takeover_blocks", true, `/landing-pages/${c}/block-config/takeover`],
+      ["keep_blocks", true, `/landing-pages/${c}/block-config/keep`],
+    ]);
 
     // 发布人对档案只有查看权限 → denied；他自己不能重写（该找档案所有者），所有者重写后写成
     const editor = await app.addMember("editor");

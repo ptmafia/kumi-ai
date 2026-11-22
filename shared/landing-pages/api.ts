@@ -44,6 +44,8 @@ export type LandingPageStatus = "draft" | "published";
 export interface LandingPageSettings {
   /** 转化目标（给人看的一句话，例如「领取试用装」），写进本体「落地页」对象 */
   goal: string;
+  /** Ptengine 分析算转化率用哪个转化目标（档案 List-Catalog 的 goal_id）：发布页「Ptengine 分析」与编辑器数据层共用；null = 默认（档案里名为 kumi_form_submit 的目标）。有页面 edit 才能改，大家看到同一个 */
+  analysisGoal: string | null;
   /** 编辑器的预览帧宽度（按显示顺序） */
   previewFrames: number[];
   /** SEO 与分享（shared/landing-pages/seo.ts；存版本时快照进版本行） */

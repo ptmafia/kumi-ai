@@ -34,7 +34,7 @@ function actionsFor(state: AnalysisStateKind, can: boolean, pending = false): An
     case "collecting":
       return [];
     case "blocks_conflict":
-      return [act("takeover_blocks", can, { api: "/landing-pages/p1/block-config/takeover" })];
+      return [act("takeover_blocks", can, { api: "/landing-pages/p1/block-config/takeover" }), act("keep_blocks", can, { api: "/landing-pages/p1/block-config/keep" })];
     case "blocks_denied":
     case "blocks_failed":
       return [act("retry_blocks", can, { api: "/landing-pages/p1/block-config/retry" })];
@@ -129,6 +129,18 @@ test("state to copy and primary action", () => {
       ["在 Ptengine 打开", true],
     ],
   );
+  assert.deepEqual(analysisCopy(stateOf("blocks_conflict")).buttons.map((b) => b.label), ["接管", "保留"]);
+  // 有人保留了：结论来自服务端，只剩「改为接管」，写明谁选的
+  const kept = { ...stateOf("blocks_conflict"), kept: { by: "Yui", at: NOW }, actions: [act("takeover_blocks", true, { api: "/x" })] };
+  const kc = analysisCopy(kept);
+  assert.deepEqual([kc.pill?.label, kc.buttons.map((b) => b.label)], ["已保留原有配置", ["改为接管"]]);
+  assert.match(kc.body, /已保留你在 Ptengine 的区块配置（Yui 选的）/);
+  // 热图深链开着：就绪的第二个按钮是「打开热图」（服务端换令牌，不是外链）
+  const heat = { ...stateOf("ready"), actions: [act("view_data"), act("open_heatmap", true, { api: "/landing-pages/p1/heatmap-link" })] };
+  assert.deepEqual(analysisCopy(heat).buttons.map((b) => [b.label, b.external]), [
+    ["在编辑器里看区块数据", false],
+    ["打开热图", false],
+  ]);
   // 就绪：脚注写区块数；正在后台写区块配置时没有按钮、标签「正在准备」
   assert.equal(analysisCopy(stateOf("ready")).blocksNote, "区块配置随每次发布自动更新（7 个区块）。");
   const pend = analysisCopy(stateOf("blocks_pending", { pending: true }));

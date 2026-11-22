@@ -11,6 +11,7 @@
  * - AI：按页面内容写标题 / 描述 / 关键词（一笔可撤回的设置改动）；AI 体检 SEO 与 GEO（completeOnce，按草稿哈希判过时、只重跑过时的）；
  *   一键优化（替代文字、JSON-LD、viewport、lang 的修补 + 可选插入常见问题区块，各是一笔可撤回的改动）。
  */
+import { GOAL_ID_RE } from "../../shared/landing-pages/block-metrics.ts";
 import { In } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { AssetFiles, Assets, LandingPages, ModuleRevisions, type LandingPageRow } from "../db/entities.ts";
@@ -47,6 +48,7 @@ export function normalizeSettings(raw: unknown): LandingPageSettings {
   const frames = Array.isArray(r.previewFrames) ? r.previewFrames.filter((n): n is number => typeof n === "number" && Number.isInteger(n) && n >= 240 && n <= 3840).slice(0, 6) : [];
   return {
     goal: typeof r.goal === "string" ? r.goal.trim().slice(0, 200) : "",
+    analysisGoal: typeof r.analysisGoal === "string" && GOAL_ID_RE.test(r.analysisGoal) ? r.analysisGoal : null,
     previewFrames: frames,
     seo: r.seo ? normalizeSeo(r.seo) : emptySeo(),
     seoFixes: normalizeFixes(r.seoFixes),

@@ -422,7 +422,7 @@ export type LandingPageVersionRow = { pageId: string; version: number; workspace
  * takeoverBy / takeoverAt：接管冲突配置的人与时间。
  * 页面不在绑了档案的客户域名上时没有这一行。
  */
-export type LandingPageBlockConfigRow = { pageId: string; workspaceId: string; version: number; profileAssetId: string; sid: string; url: string; inputSha: string; configSha: string; blocks: number; status: string; reason: string | null; requestedBy: string | null; writtenAt: number | null; writtenVersion: number | null; writtenConfigSha: string | null; takeoverBy: string | null; takeoverAt: number | null; updatedAt: number };
+export type LandingPageBlockConfigRow = { pageId: string; workspaceId: string; version: number; profileAssetId: string; sid: string; url: string; inputSha: string; configSha: string; blocks: number; status: string; reason: string | null; requestedBy: string | null; writtenAt: number | null; writtenVersion: number | null; writtenConfigSha: string | null; takeoverBy: string | null; takeoverAt: number | null; /** 冲突时选了「保留」原有配置的人与时间（迁移 1758000082800；保留期间不写入） */ keptBy?: string | null; keptAt?: number | null; updatedAt: number };
 export type LandingPageStatRow = { pageId: string; day: string; kind: string; key: string; workspaceId: string; count: number };
 /** fileAssetId：这张图对应的图片资产（file 资产，迁移 1758000080500；旧行为空，图片资产化后由迁移脚本补上） */
 export type ModuleMediaRow = { id: string; workspaceId: string; ownerAssetId: string; sha256: string; mime: string; bytes: number; fileAssetId: string | null; createdAt: number; /** 源里最后一次出现的时间（迁移 1758000080600；按源重算引用时的删除余地按它算），旧行为空 */ seenAt?: number | null };
@@ -2595,6 +2595,8 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       writtenConfigSha: key({ length: 64, nullable: true }),
       takeoverBy: key({ length: 64, nullable: true }),
       takeoverAt: ms({ nullable: true }),
+      keptBy: key({ length: 64, nullable: true }),
+      keptAt: ms({ nullable: true }),
       updatedAt: ms({ nullable: false }),
     },
   });

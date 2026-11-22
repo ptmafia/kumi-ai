@@ -28,7 +28,7 @@ export type AnalysisCopy = {
 };
 
 /** 按钮文案（同一个动作在各状态下叫法一致） */
-export function actionLabel(kind: AnalysisActionKind, s: Pick<AnalysisState, "state" | "pending">): string {
+export function actionLabel(kind: AnalysisActionKind, s: Pick<AnalysisState, "state" | "pending" | "kept">): string {
   switch (kind) {
     case "publish":
       return t("发布");
@@ -51,7 +51,11 @@ export function actionLabel(kind: AnalysisActionKind, s: Pick<AnalysisState, "st
     case "recheck_v5":
       return t("开通了，重新检查");
     case "takeover_blocks":
-      return t("接管");
+      return s.kept ? t("改为接管") : t("接管");
+    case "keep_blocks":
+      return t("保留");
+    case "open_heatmap":
+      return t("打开热图");
     case "retry_blocks":
       return s.state === "blocks_denied" ? t("用我的权限写入") : s.state === "blocks_pending" ? t("写入区块配置") : t("重试");
     case "view_data":
@@ -78,6 +82,7 @@ function blockedLine(a: AnalysisAction): string {
     case "reconnect":
       return name ? t("请档案的管理者 {name} 重新连接。", { name }) : t("请档案的管理者重新连接。");
     case "takeover_blocks":
+    case "keep_blocks":
     case "retry_blocks":
       return name ? t("这一步要写 Ptengine 档案，需要页面与档案的编辑权限，请 {name} 处理。", { name }) : t("这一步要写 Ptengine 档案，需要页面与档案的编辑权限，请档案的所有者处理。");
     default:
@@ -161,6 +166,16 @@ export function analysisCopy(s: AnalysisState, o: { domains: boolean; now?: numb
     case "blocks_waiting_ptengine":
       return { ...base, title: named, pill: { tone: "info", label: t("页面级数据") }, body: t("访问已在采集，先看页面整体的数。每一块的数据要等 Ptengine 开放区块配置写入，开放后发布时自动写好，不用你操作。") };
     case "blocks_conflict":
+      // 有人选了保留：结论记在服务端，大家看到同一句；保留期间不写入，能接管的人可以改为接管
+      if (s.kept)
+        return {
+          ...base,
+          title: named,
+          pill: { tone: "neutral", label: t("已保留原有配置") },
+          body: s.kept.by
+            ? t("已保留你在 Ptengine 的区块配置（{name} 选的），Kumi 不会覆盖它，这页只看页面整体的数。改主意可以随时接管。", { name: s.kept.by })
+            : t("已保留你在 Ptengine 的区块配置，Kumi 不会覆盖它，这页只看页面整体的数。改主意可以随时接管。"),
+        };
       return {
         ...base,
         title: named,

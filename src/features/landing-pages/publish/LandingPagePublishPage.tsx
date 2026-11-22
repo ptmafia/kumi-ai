@@ -121,7 +121,7 @@ export function LandingPagePublishPage({ record, canEdit, section: rawSection, o
             <div className="flex min-w-0 flex-col gap-4">
               <PlanSection record={record} />
               <OntologySection record={record} canEdit={canEdit} onRecord={onRecord} />
-              <PtengineSection record={record} domainsEnabled={domains.enabled} onPublish={requestPublish} onPickDomain={() => setPickRequest((n) => n + 1)} />
+              <PtengineSection record={record} canEdit={canEdit} onRecord={onRecord} domainsEnabled={domains.enabled} onPublish={requestPublish} onPickDomain={() => setPickRequest((n) => n + 1)} />
               <ExportsSection record={record} canEdit={canEdit} />
             </div>
           </div>

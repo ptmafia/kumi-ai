@@ -326,7 +326,7 @@ async function settingsOnlySince(ctx: Context, id: string, from: number, to: num
 export async function updateSettings(ctx: Context, id: string, patch: Partial<Omit<LandingPageSettings, "seo">> & { seo?: SeoPatch }, ui: Locale = "zh"): Promise<void> {
   const { row } = await loadPage(ctx, id, "edit");
   const { seo, ...rest } = patch;
-  const plain = Object.fromEntries(Object.entries(rest).filter(([k]) => k === "goal" || k === "previewFrames"));
+  const plain = Object.fromEntries(Object.entries(rest).filter(([k]) => k === "goal" || k === "previewFrames" || k === "analysisGoal"));
   if (Object.keys(plain).length) {
     const { casSettings } = await import("./seo.ts");
     await casSettings(ctx, row.id, (cur) => ({ ...cur, ...plain }));

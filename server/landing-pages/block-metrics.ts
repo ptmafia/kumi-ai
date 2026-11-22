@@ -28,7 +28,7 @@ import { rateLimit } from "../cluster/ratelimit.ts";
 import { cacheGet, cacheKeyOf, cachePut, invalidateLiveScope, liveGeneration, liveScopeGeneration, singleFlight } from "../ontology/live-cache.ts";
 import { loadProfile, noteV5Status, ptengineAppUrl, type LoadedProfile } from "../integrations/ptengine/profiles.ts";
 import { profileQuery, type ProfileQueryResult } from "../integrations/ptengine/source.ts";
-import { blockConfigWriteEnabled } from "../integrations/ptengine/proxy.ts";
+import { blockConfigWriteEnabled, heatmapLinkEnabled } from "../integrations/ptengine/proxy.ts";
 import { BLOCK_CONFIG_JOB, MEASURE_FAILS_MAX, ptengineUrlKey, queueBlockConfig, versionBlocks, type BlockConfigSnapshot } from "./blocks.ts";
 import {
   BLOCK_DATA_DELAY_MIN,
@@ -40,6 +40,7 @@ import {
   type AnalysisActionKind,
   type AnalysisLevel,
   type AnalysisState,
+  GOAL_ID_RE,
   type AnalysisStateKind,
   type BlockDevice,
   type BlockFallback,
@@ -150,6 +151,7 @@ async function resolve(ctx: Context, pageId: string): Promise<Resolved> {
     readyAt: null as number | null,
     pending: false,
     blocks: null as number | null,
+    kept: null as AnalysisState["kept"],
   };
   const out = (state: AnalysisStateKind, level: AnalysisLevel, actions: AnalysisAction[], extra: Partial<AnalysisState> = {}): Resolved => ({
     asset,
@@ -191,23 +193,34 @@ async function resolve(ctx: Context, pageId: string): Promise<Resolved> {
   if (!current || (config!.status === "computed" && writeOn)) {
     const { getJob } = await import("../engine/scheduler.ts");
     const pending = !!(await getJob(ws, BLOCK_CONFIG_JOB, p.id));
-    return out("blocks_pending", "page", pending ? [] : [await writeAct()], { pending });
+    return out("blocks_pending", "page", [...(pending ? [] : [await writeAct()]), ...(heatmapLinkEnabled() ? [await action("open_heatmap", !ctx.apiKeyId, { api: `/landing-pages/${p.id}/heatmap-link` })] : [])], { pending });
   }
   const cfg = config!;
   // Ptengine 里现在放着的是不是线上这一版的配置（writtenVersion / writtenConfigSha，Task 12：之后落的 denied / reconnect / conflict 不改它们）——
   // 是的话即使最近一次写入没成，区块数据照样能取
   const live = cfg.writtenVersion === p.publishedVersion && !!cfg.writtenConfigSha && !!cfg.writtenAt;
   const level: AnalysisLevel = live && cfg.blocks > 0 ? "blocks" : "page";
-  if (cfg.status === "computed") return out("blocks_waiting_ptengine", level, []);
-  if (cfg.status === "conflict") return out("blocks_conflict", level, [await action("takeover_blocks", pageEdit && profEdit, { api: `/landing-pages/${p.id}/block-config/takeover` }, profileOwner)]);
-  if (cfg.status === "denied") return out("blocks_denied", level, [await writeAct()], { reason: cfg.reason });
-  if (cfg.status !== "written") return out("blocks_failed", level, [await writeAct()], { reason: cfg.status === "reconnect" ? "reconnect" : (cfg.reason ?? null) });
+  // 页面级起就有访问可看：热图深链开关开着时多一个「打开热图」（看档案即可、要登录，见 heatmap.ts）；关着时就绪仍给「在 Ptengine 打开」档案首页
+  const heatOn = heatmapLinkEnabled();
+  const heatAct = async () => action("open_heatmap", !ctx.apiKeyId, { api: `/landing-pages/${p.id}/heatmap-link` });
+  const heat = async () => (heatOn ? [await heatAct()] : []);
+  if (cfg.status === "computed") return out("blocks_waiting_ptengine", level, await heat());
+  if (cfg.status === "conflict") {
+    const decide = pageEdit && profEdit;
+    const kept = cfg.keptAt ? { by: (await nameOf(cfg.keptBy)) ?? "", at: Number(cfg.keptAt) } : null;
+    const api = `/landing-pages/${p.id}/block-config`;
+    // 没决定：接管 / 保留并列；保留了：只剩「改为接管」（撤回保留在界面的 toast 里，同一个接口带 keep:false）
+    const acts = [await action("takeover_blocks", decide, { api: `${api}/takeover` }, profileOwner), ...(kept ? [] : [await action("keep_blocks", decide, { api: `${api}/keep` }, profileOwner)])];
+    return out("blocks_conflict", level, [...acts, ...(await heat())], { kept });
+  }
+  if (cfg.status === "denied") return out("blocks_denied", level, [await writeAct(), ...(await heat())], { reason: cfg.reason });
+  if (cfg.status !== "written") return out("blocks_failed", level, [await writeAct(), ...(await heat())], { reason: cfg.status === "reconnect" ? "reconnect" : (cfg.reason ?? null) });
 
   const since = Math.max(Number(version.publishedAt ?? 0), Number(cfg.writtenAt ?? 0));
   const readyAt = since + BLOCK_DATA_DELAY_MIN * 60_000;
   const extra = { blocks: cfg.blocks };
-  if (now() < readyAt) return out("collecting", level, [], { ...extra, readyAt });
-  return out("ready", level, [await action("view_data", true), await action("open_ptengine", true, { href: ptengineAppUrl(prof.row.sid) })], extra);
+  if (now() < readyAt) return out("collecting", level, await heat(), { ...extra, readyAt });
+  return out("ready", level, [await action("view_data", true), heatOn ? await heatAct() : await action("open_ptengine", true, { href: ptengineAppUrl(prof.row.sid) })], extra);
 }
 
 /** 一页的分析状态（发布页、编辑器、Agent 共用）：对页面有 view 才能看 */
@@ -390,7 +403,7 @@ function liveSpan(startMs: number, nextMs: number | null, endMs: number, tz: str
 }
 
 export type BlockMetricsQuery = { range?: BlockRangeKind; from?: string; to?: string; version?: number; device: BlockDevice; goal?: string | null; fresh?: boolean };
-const GOAL_RE = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\d{1,20})$/i;
+const GOAL_RE = GOAL_ID_RE;
 
 /**
  * 区块数据（对页面有 view、对档案有 view）。状态不能取数时返回 level none（带状态与下一步）；Ptengine 暂时出错时抛（界面给「重试」）。

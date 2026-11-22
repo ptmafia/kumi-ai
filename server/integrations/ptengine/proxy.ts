@@ -16,6 +16,7 @@
 // 「服务端内部写」（域名调研 §5，计划 Task 6 / Task 12）：INTERNAL_GRAPHQL_FIELDS 里的采集域名接口与区块配置接口只能经 callInternalGraphql 由 Kumi 服务端调用——
 // 写字段不在 READ_GRAPHQL_FIELDS 里，HTTP 代理与 Agent 工具一律 403；写要各自的开关打开（PTENGINE_TRACKING_DOMAINS_API / PTENGINE_BLOCK_CONFIG_WRITE）、
 // 编辑者以上、档案 edit（这里再核一次）、正文只收这个功能的字段；明确勾选 / 发布触发与审计由调用方（server/domains/ptengine-reg.ts、server/landing-pages/blocks.ts）负责。
+// 例外：热图深链 setHeatMapWithToken（开关 PTENGINE_HEATMAP_LINK，server/landing-pages/heatmap.ts）只加一条热图缓存、按读授权（档案 view），见 heatmap.ts。
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Readable } from "node:stream";
 import { ApiError, fail, requireEdit, type Context } from "../../store";
@@ -24,6 +25,7 @@ import { giveBack, rateLimit, tryAcquire } from "../../cluster/ratelimit.ts";
 import { msg } from "../../../shared/i18n/index.ts";
 import { blockConfigInputProblem, blockConfigQueryProblem, errorCodeOf, isAuthFailure, PTENGINE_TIMEOUT_MS, ptengineBackendUrl, PtengineError, ptengineProfiles } from "./client.ts";
 import { loadProfile, onCredentialRejected, profileToken, type LoadedProfile } from "./profiles.ts";
+import { heatmapLinkInputProblem } from "./heatmap.ts";
 
 /** 请求正文上限：本期只读，查询正文用不到更大（安全评审 N-M2） */
 export const PROXY_MAX_BODY = 2 * 1024 * 1024;
@@ -273,7 +275,7 @@ export type ForwardRequest = {
  */
 export const INTERNAL_GRAPHQL_FIELDS = {
   query: new Set(["profileTrackingDomains", "getSlpoConfigs"]),
-  mutation: new Set(["addProfileTrackingDomain", "removeProfileTrackingDomain", "createSlpoConfig", "updateSlpoConfig", "deletePageAnalysisBE"]),
+  mutation: new Set(["addProfileTrackingDomain", "removeProfileTrackingDomain", "createSlpoConfig", "updateSlpoConfig", "deletePageAnalysisBE", "setHeatMapWithToken"]),
 } as const;
 /** 内部读里要逐字核对正文的字段（带某些参数就有写副作用的） */
 const INTERNAL_READ_CHECKS: Record<string, (query: string, variables: Record<string, unknown>) => string | null> = {
@@ -285,14 +287,25 @@ export const trackingDomainsApiEnabled = (env: NodeJS.ProcessEnv = process.env):
 /** 写区块配置的开关（检查点 CP-4：Ptengine 答复格式、经授权在测试环境验证后才打开；默认关——关着时发布只计算、存快照） */
 export const blockConfigWriteEnabled = (env: NodeJS.ProcessEnv = process.env): boolean => /^(on|true|1|yes)$/i.test(String(env.PTENGINE_BLOCK_CONFIG_WRITE ?? "").trim());
 
-/** 内部写字段 → 开关（关着 409、不发出）与正文检查（只收这个功能那几个字段，不合格 403 ptengine_denied） */
+/** 页面级热图深链的开关（Task 14：服务端以档案连接凭证调 setHeatMapWithToken 换一次性令牌；经授权在测试环境真实生成一次后才打开，CP-14；默认关——关着时发布页给「在 Ptengine 打开」档案首页） */
+export const heatmapLinkEnabled = (env: NodeJS.ProcessEnv = process.env): boolean => /^(on|true|1|yes)$/i.test(String(env.PTENGINE_HEATMAP_LINK ?? "").trim());
+const heatmapGate = (): void => {
+  if (!heatmapLinkEnabled()) fail(409, "Ptengine 热图链接还没有打开", undefined, { code: "ptengine_heatmap_link_off" });
+};
+
+/**
+ * 内部写字段 → 开关（关着 409、不发出）与正文检查（只收这个功能那几个字段，不合格 403 ptengine_denied）。
+ * need：调用者要对档案有什么权限——默认 edit（编辑者以上）；setHeatMapWithToken 只往 Ptengine 的热图缓存表加一行、不改档案设置，得到的令牌是读这份热图的凭据，
+ * 按「读」授权（档案 view 即可，仍要登录、不收 API Key；依据见 heatmap.ts 文件头）。
+ */
 const trackingGate = (): void => {
   if (!trackingDomainsApiEnabled()) fail(409, "Ptengine 还没有开放登记采集域名的接口：请在 Ptengine 档案设置里手动添加", undefined, { code: "ptengine_reg_unavailable" });
 };
 const blockGate = (): void => {
   if (!blockConfigWriteEnabled()) fail(409, "写 Ptengine 区块配置还没有打开", undefined, { code: "ptengine_block_config_off" });
 };
-const INTERNAL_WRITE_GATES: Record<string, { gate: () => void; body?: (query: string, variables: Record<string, unknown>) => string | null }> = {
+const INTERNAL_WRITE_GATES: Record<string, { gate: () => void; body?: (query: string, variables: Record<string, unknown>) => string | null; need?: "view" | "edit" }> = {
+  setHeatMapWithToken: { gate: heatmapGate, body: heatmapLinkInputProblem, need: "view" },
   addProfileTrackingDomain: { gate: trackingGate },
   removeProfileTrackingDomain: { gate: trackingGate },
   createSlpoConfig: { gate: blockGate, body: blockConfigInputProblem },
@@ -619,8 +632,11 @@ export async function callInternalGraphql(ctx: Context, p: LoadedProfile, r: { q
     if (w!.body?.(r.query, vars)) denied(shape.fields[0]!);
     if (!ctx.system) {
       if (ctx.apiKeyId) fail(403, "写 Ptengine 档案需要登录使用，不接受 API Key");
-      requireEdit(ctx);
-      await loadProfile(ctx, p.asset.id, "edit");
+      if (w!.need === "view") await loadProfile(ctx, p.asset.id, "view");
+      else {
+        requireEdit(ctx);
+        await loadProfile(ctx, p.asset.id, "edit");
+      }
     }
   }
   const fromVars: string[] = [];

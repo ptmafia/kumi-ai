@@ -1,14 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ArrowUpRight, ChevronDown, ExternalLink, RefreshCw } from "lucide-react";
-import type { AnalysisAction, AnalysisState, BlockMetricsResult } from "../../../../shared/landing-pages/block-metrics.ts";
+import type { AnalysisAction, AnalysisState, BlockDevice, BlockMetricsResult } from "../../../../shared/landing-pages/block-metrics.ts";
 import type { LandingPageRecord } from "../../../../shared/landing-pages/api.ts";
 import { go } from "@/app/useRoute";
 import { LP_EDITOR_DATA_LAYER } from "@/app/routes";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { StatusPill } from "@/components/StatusPill";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { t } from "@/lib/i18n";
@@ -19,30 +27,25 @@ import { getDomain, listProfiles, recheckPtengine } from "@/features/domains/api
 import type { ProfileOption } from "@/features/domains/model";
 import { ptengineProfile } from "@/features/ptengine/api";
 import { PtengineLoginDialog } from "@/features/ptengine/PtengineLoginDialog";
-import { landingAnalysis, landingBlockMetrics, profileGoals, recheckLandingAnalysis, retryLandingBlocks, takeoverLandingBlocks } from "../api";
-import { analysisCopy, defaultGoal, goalLabel, metricText, refreshDelay, sentenceGap, sinceLine, type AnalysisButton } from "./ptengineModel";
+import { keepLandingBlocks, landingAnalysis, landingBlockMetrics, landingHeatmapLink, recheckLandingAnalysis, retryLandingBlocks, takeoverLandingBlocks } from "../api";
+import { usePageGoal } from "../usePageGoal";
+import { analysisCopy, goalLabel, metricText, refreshDelay, sentenceGap, sinceLine, type AnalysisButton } from "./ptengineModel";
 
-const goalKey = (pageId: string) => `kumi.lp.ptengineGoal.${pageId}`;
-/** 区块配置冲突时选了「保留」：按页面 + 版本记在这个浏览器里（只影响这一区怎么显示，不改任何数据；改主意随时能接管） */
-const keptKey = (pageId: string, version: number | null) => `kumi.lp.blocksKept.${pageId}.${version ?? 0}`;
-const readLocal = (k: string) => {
-  try {
-    return localStorage.getItem(k);
-  } catch {
-    return null;
-  }
+type Reconnect = {
+  profileId: string;
+  name: string;
+  sid: string;
+  email: string;
 };
-const writeLocal = (k: string, v: string | null) => {
-  try {
-    if (v === null) localStorage.removeItem(k);
-    else localStorage.setItem(k, v);
-  } catch {
-    /* 隐私模式下存不了：只是下次不记得 */
-  }
+type ChooseProfile = {
+  domain: {
+    id: string;
+    host: string;
+    unicode: string;
+    profileAssetId: string | null;
+  };
+  profiles: ProfileOption[];
 };
-
-type Reconnect = { profileId: string; name: string; sid: string; email: string };
-type ChooseProfile = { domain: { id: string; host: string; unicode: string; profileAssetId: string | null }; profiles: ProfileOption[] };
 
 /**
  * 发布页右栏「Ptengine 分析」（设计 2026-11-22-ptengine-native-design.md §3.1；静态稿 p2-01；计划 Task 14）：
@@ -51,7 +54,21 @@ type ChooseProfile = { domain: { id: string; host: string; unicode: string; prof
  * 后台在变的状态自己刷新（正在写区块配置每 5 秒、采集中到预计时间、等登记 / 未开通每分钟、切回标签页时）。
  * 「发布」「发布到我的域名」交给页面（打开发布框 / 滚到地址行并展开域名下拉）。
  */
-export function PtengineSection({ record, domainsEnabled, onPublish, onPickDomain }: { record: LandingPageRecord; domainsEnabled: boolean; onPublish: () => void; onPickDomain: () => void }) {
+export function PtengineSection({
+  record,
+  canEdit,
+  onRecord,
+  domainsEnabled,
+  onPublish,
+  onPickDomain,
+}: {
+  record: LandingPageRecord;
+  canEdit: boolean;
+  onRecord: (r: LandingPageRecord) => void;
+  domainsEnabled: boolean;
+  onPublish: () => void;
+  onPickDomain: () => void;
+}) {
   const pageId = record.id;
   const [state, setState] = useState<AnalysisState | null>(null);
   const [error, setError] = useState("");
@@ -84,8 +101,43 @@ export function PtengineSection({ record, domainsEnabled, onPublish, onPickDomai
     };
   }, [state, load]);
 
-  const [kept, setKept] = useState(false);
-  useEffect(() => setKept(!!state && state.state === "blocks_conflict" && readLocal(keptKey(pageId, state.version)) === "1"), [pageId, state]);
+  /** 保留 / 撤回保留（记在服务端，全团队一致；保留期间不写入） */
+  const keep = async (on: boolean) => {
+    setBusy("keep_blocks");
+    try {
+      await keepLandingBlocks(pageId, on);
+      await load();
+      if (on)
+        toast.success(t("已保留原有的区块配置，Kumi 不会覆盖它"), {
+          action: { label: t("撤回"), onClick: () => void keep(false) },
+        });
+      else toast.success(t("已撤回保留"));
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+  /** 打开热图：先同步开一个空白标签页（不被拦截），拿到带一次性令牌的地址后再跳过去；失败就关掉它并说原因 */
+  const [heatMenu, setHeatMenu] = useState(false);
+  const openHeatmap = async (device: BlockDevice) => {
+    setHeatMenu(false);
+    if (busy !== null) return;
+    const w = window.open("about:blank", "_blank");
+    setBusy("open_heatmap");
+    try {
+      const r = await landingHeatmapLink(pageId, device);
+      if (w) {
+        w.opener = null;
+        w.location.href = r.url;
+      } else window.open(r.url, "_blank", "noopener,noreferrer");
+    } catch (e) {
+      w?.close();
+      toast.error(t("没能打开热图：{error}", { error: (e as Error).message }));
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const act = async (b: AnalysisButton) => {
     const a = b.action;
@@ -97,9 +149,17 @@ export function PtengineSection({ record, domainsEnabled, onPublish, onPickDomai
       case "open_domain":
         return state?.domain?.id && go({ name: "asset", assetId: state.domain.id });
       case "view_data":
-        return go({ name: "landingPageEdit", id: pageId, section: LP_EDITOR_DATA_LAYER });
+        return go({
+          name: "landingPageEdit",
+          id: pageId,
+          section: LP_EDITOR_DATA_LAYER,
+        });
       case "takeover_blocks":
         return setTakeover(true);
+      case "keep_blocks":
+        return void keep(true);
+      case "open_heatmap":
+        return;
       case "open_ptengine_settings":
       case "enable_v5":
       case "open_ptengine":
@@ -110,10 +170,23 @@ export function PtengineSection({ record, domainsEnabled, onPublish, onPickDomai
     try {
       if (a.kind === "choose_profile" && state?.domain?.id) {
         const [d, profiles] = await Promise.all([getDomain(state.domain.id), listProfiles()]);
-        setChoose({ domain: { id: d.id, host: d.host, unicode: d.unicode, profileAssetId: d.profile?.id ?? null }, profiles });
+        setChoose({
+          domain: {
+            id: d.id,
+            host: d.host,
+            unicode: d.unicode,
+            profileAssetId: d.profile?.id ?? null,
+          },
+          profiles,
+        });
       } else if (a.kind === "reconnect" && state?.profile) {
         const p = await ptengineProfile(state.profile.id);
-        setReconnect({ profileId: p.id, name: p.name, sid: p.sid, email: p.account.email });
+        setReconnect({
+          profileId: p.id,
+          name: p.name,
+          sid: p.sid,
+          email: p.account.email,
+        });
       } else if (a.kind === "recheck_registration" && state?.domain?.id) {
         const r = await recheckPtengine(state.domain.id);
         if (r.recheck.result === "covered") toast.success(r.recheck.message);
@@ -156,16 +229,13 @@ export function PtengineSection({ record, domainsEnabled, onPublish, onPickDomai
     );
 
   const copy = analysisCopy(state, { domains: domainsEnabled });
-  const conflictKept = state.state === "blocks_conflict" && kept;
-  const buttons = conflictKept ? copy.buttons.map((b) => (b.kind === "takeover_blocks" ? { ...b, label: t("改为接管") } : b)) : copy.buttons;
-  const body = conflictKept ? t("已保留 Ptengine 里原有的区块配置，这页只看页面整体的数。改主意可以随时接管。") : copy.body;
-  // 冲突时「保留」与「接管」并列：能接管的人才有得选（不能接管时只写该找谁）
-  const canKeep = state.state === "blocks_conflict" && !kept && copy.buttons.some((b) => b.kind === "takeover_blocks");
+  const buttons = copy.buttons;
+  const body = copy.body;
   // 就绪时数字在最上面；其余状态先说现在怎样、要做什么（正文 + 按钮），页面整体的数放在后面
   const ready = state.state === "ready";
-  const numbers = copy.numbers && state.profile ? <Numbers pageId={pageId} state={state} /> : null;
+  const numbers = copy.numbers && state.profile ? <Numbers record={record} canEdit={canEdit} onRecord={onRecord} state={state} /> : null;
   return (
-    <Shell title={copy.title} pill={conflictKept ? { tone: "neutral", label: t("已保留原有配置") } : copy.pill} state={state.state}>
+    <Shell title={copy.title} pill={copy.pill} state={state.state}>
       {ready && numbers}
       {body && (
         <p className="m-0 text-caption text-ink-2" data-lp-analysis-body>
@@ -174,43 +244,51 @@ export function PtengineSection({ record, domainsEnabled, onPublish, onPickDomai
       )}
       {buttons.length > 0 && (
         <div className="flex flex-wrap items-center gap-2" data-lp-analysis-actions>
-          {buttons.map((b, i) =>
-            b.external ? (
-              <Button key={b.kind} size="sm" variant={i === 0 ? "primary" : "secondary"} asChild>
-                <a href={b.action.href} target="_blank" rel="noreferrer noopener" data-lp-analysis-action={b.kind}>
-                  {b.label}
-                  <ExternalLink aria-hidden />
-                </a>
-              </Button>
-            ) : (
-              <Button key={b.kind} size="sm" variant={i === 0 && !conflictKept ? "primary" : "secondary"} disabled={busy !== null} onClick={() => void act(b)} data-lp-analysis-action={b.kind}>
-                {busy === b.kind ? <Spinner className="size-3.5" /> : b.kind === "view_data" ? <ArrowUpRight /> : b.kind.startsWith("recheck") || b.kind === "retry_blocks" ? <RefreshCw /> : null}
+          {buttons.map((b, i) => {
+            const variant = i === 0 && !(state.kept && b.kind === "takeover_blocks") ? "primary" : "secondary";
+            if (b.external)
+              return (
+                <Button key={b.kind} size="sm" variant={variant} asChild>
+                  <a href={b.action.href} target="_blank" rel="noreferrer noopener" data-lp-analysis-action={b.kind}>
+                    {b.label}
+                    <ExternalLink aria-hidden />
+                  </a>
+                </Button>
+              );
+            if (b.kind === "open_heatmap")
+              return (
+                <DropdownMenu key={b.kind} open={heatMenu} onOpenChange={(o) => setHeatMenu(o && busy === null)}>
+                  <DropdownMenuTrigger asChild>
+                    <Button size="sm" variant={variant} aria-busy={busy === b.kind || undefined} data-lp-analysis-action={b.kind}>
+                      {busy === b.kind ? <Spinner className="size-3.5" /> : null}
+                      {b.label}
+                      <ChevronDown aria-hidden />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start">
+                    <DropdownMenuLabel>{t("在页面上叠加点击热图（新标签页）")}</DropdownMenuLabel>
+                    <DropdownMenuItem onSelect={() => void openHeatmap("pc")} data-lp-heatmap-device="pc">
+                      {t("PC 热图")}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => void openHeatmap("phone")} data-lp-heatmap-device="phone">
+                      {t("手机热图")}
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              );
+            return (
+              <Button key={b.kind} size="sm" variant={variant} disabled={busy !== null} onClick={() => void act(b)} data-lp-analysis-action={b.kind}>
+                {busy === b.kind ? (
+                  <Spinner className="size-3.5" />
+                ) : b.kind === "view_data" ? (
+                  <ArrowUpRight />
+                ) : b.kind.startsWith("recheck") || b.kind === "retry_blocks" ? (
+                  <RefreshCw />
+                ) : null}
                 {b.label}
               </Button>
-            ),
-          )}
-          {canKeep && (
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() => {
-                writeLocal(keptKey(pageId, state.version), "1");
-                setKept(true);
-                toast.success(t("已保留原有的区块配置"), {
-                  action: {
-                    label: t("撤回"),
-                    onClick: () => {
-                      writeLocal(keptKey(pageId, state.version), null);
-                      setKept(false);
-                    },
-                  },
-                });
-              }}
-              data-lp-analysis-action="keep_blocks"
-            >
-              {t("保留")}
-            </Button>
-          )}
+            );
+          })}
         </div>
       )}
       {copy.blocked && (
@@ -221,7 +299,16 @@ export function PtengineSection({ record, domainsEnabled, onPublish, onPickDomai
       {!ready && numbers && <div className="border-t border-divider pt-2.5">{numbers}</div>}
       {(copy.blocksNote || (copy.numbers && state.profile)) && (
         <p className="m-0 text-micro text-ink-3" data-lp-analysis-note>
-          {[copy.blocksNote, state.profile ? t("这页的访问计入档案「{name}」的月 PV 配额。", { name: state.profile.name }) : ""].filter(Boolean).join(sentenceGap())}
+          {[
+            copy.blocksNote,
+            state.profile
+              ? t("这页的访问计入档案「{name}」的月 PV 配额。", {
+                  name: state.profile.name,
+                })
+              : "",
+          ]
+            .filter(Boolean)
+            .join(sentenceGap())}
         </p>
       )}
       {error && (
@@ -239,7 +326,6 @@ export function PtengineSection({ record, domainsEnabled, onPublish, onPickDomai
         errorPrefix={t("没能接管：")}
         onConfirm={async () => {
           await takeoverLandingBlocks(pageId);
-          writeLocal(keptKey(pageId, state.version), null);
           toast.success(t("已接管，正在写入这一版的区块配置"));
           await load();
         }}
@@ -247,7 +333,13 @@ export function PtengineSection({ record, domainsEnabled, onPublish, onPickDomai
       {reconnect && (
         <PtengineLoginDialog
           open
-          mode={{ kind: "reconnect", profileId: reconnect.profileId, name: reconnect.name, sid: reconnect.sid, email: reconnect.email }}
+          mode={{
+            kind: "reconnect",
+            profileId: reconnect.profileId,
+            name: reconnect.name,
+            sid: reconnect.sid,
+            email: reconnect.email,
+          }}
           onClose={() => setReconnect(null)}
           onDone={() => void load()}
         />
@@ -258,7 +350,20 @@ export function PtengineSection({ record, domainsEnabled, onPublish, onPickDomai
 }
 
 /** 区的外壳：标题 + 状态标签 */
-function Shell({ title, pill, state, children }: { title: string; pill?: { tone: "ok" | "warn" | "err" | "neutral" | "info"; label: string } | null; state?: string; children: React.ReactNode }) {
+function Shell({
+  title,
+  pill,
+  state,
+  children,
+}: {
+  title: string;
+  pill?: {
+    tone: "ok" | "warn" | "err" | "neutral" | "info";
+    label: string;
+  } | null;
+  state?: string;
+  children: React.ReactNode;
+}) {
   return (
     <section aria-labelledby="lp-analysis" className="flex min-w-0 flex-col gap-2.5 rounded-lg border border-border-soft bg-surface p-4" data-lp-analysis={state ?? "loading"}>
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
@@ -273,31 +378,17 @@ function Shell({ title, pill, state, children }: { title: string; pill?: { tone:
 }
 
 /**
- * 这一版上线以来的访客、平均停留、转化率（页面整体，全部设备合计）。转化率按档案的一个转化目标算：默认 Kumi 表单提交（kumi_form_submit），
- * 可以换（记在这个浏览器里）；档案里没有转化目标时写怎么设。
+ * 这一版上线以来的访客、平均停留、转化率（页面整体，全部设备合计）。转化率按档案的一个转化目标算（usePageGoal：页面设置 analysisGoal，
+ * 默认 Kumi 表单提交 kumi_form_submit；有页面 edit 的人能换，大家看到同一个）；档案里没有转化目标时写怎么设。
  */
-function Numbers({ pageId, state }: { pageId: string; state: AnalysisState }) {
+function Numbers({ record, canEdit, onRecord, state }: { record: LandingPageRecord; canEdit: boolean; onRecord: (r: LandingPageRecord) => void; state: AnalysisState }) {
+  const pageId = record.id;
   const profile = state.profile!;
-  const [goals, setGoals] = useState<{ id: string; name: string }[] | null | "error">(null);
-  const [goal, setGoal] = useState<string | null>(null);
+  const { goals, goal, label: goalName, canPick, saving, pick } = usePageGoal(record, profile, { canEdit, onRecord });
   const [data, setData] = useState<BlockMetricsResult | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const seq = useRef(0);
-
-  useEffect(() => {
-    let live = true;
-    setGoals(null);
-    void profileGoals(profile.id, profile.sid).then(
-      (g) => {
-        if (!live) return;
-        setGoals(g);
-        setGoal(defaultGoal(g, readLocal(goalKey(pageId))));
-      },
-      () => live && setGoals("error"),
-    );
-    return () => void (live = false);
-  }, [pageId, profile.id, profile.sid]);
 
   const load = useCallback(
     async (fresh = false) => {
@@ -305,7 +396,12 @@ function Numbers({ pageId, state }: { pageId: string; state: AnalysisState }) {
       setLoading(true);
       setError("");
       try {
-        const r = await landingBlockMetrics(pageId, { device: "pc", range: "since_version", goal, fresh });
+        const r = await landingBlockMetrics(pageId, {
+          device: "pc",
+          range: "since_version",
+          goal,
+          fresh,
+        });
         if (mine === seq.current) setData(r);
       } catch (e) {
         if (mine === seq.current) setError((e as Error).message);
@@ -322,13 +418,10 @@ function Numbers({ pageId, state }: { pageId: string; state: AnalysisState }) {
   }, [load, goals === null, state.version, state.url]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const page = data?.page ?? null;
-  const pick = (id: string) => {
-    writeLocal(goalKey(pageId), id);
-    setGoal(id);
-  };
-  const current = Array.isArray(goals) ? goals.find((g) => g.id === goal) : undefined;
-  const goalName = current ? goalLabel(current) : undefined;
-  const tiles: { key: "visitors" | "duration" | "conversion"; label: string }[] = [
+  const tiles: {
+    key: "visitors" | "duration" | "conversion";
+    label: string;
+  }[] = [
     { key: "visitors", label: t("访客") },
     { key: "duration", label: t("平均停留") },
     { key: "conversion", label: t("转化率") },
@@ -352,7 +445,9 @@ function Numbers({ pageId, state }: { pageId: string; state: AnalysisState }) {
           {tiles.map((x) => (
             <div key={x.key} className="flex min-w-0 flex-col gap-0.5 rounded-md border border-border-soft bg-canvas px-2.5 py-2" data-lp-analysis-metric={x.key}>
               <dt className="order-2 truncate text-micro text-ink-3">{x.label}</dt>
-              <dd className={cn("order-1 m-0 truncate font-serif text-title-sm font-semibold tabular-nums text-ink", loading && !data && "text-ink-4")}>{loading && !data ? "—" : metricText(page, x.key)}</dd>
+              <dd className={cn("order-1 m-0 truncate font-serif text-title-sm font-semibold tabular-nums text-ink", loading && !data && "text-ink-4")}>
+                {loading && !data ? "—" : metricText(page, x.key)}
+              </dd>
             </div>
           ))}
         </dl>
@@ -364,27 +459,38 @@ function Numbers({ pageId, state }: { pageId: string; state: AnalysisState }) {
             <span>{t("档案里还没有转化目标：在 Ptengine 设好后，这里按它算转化率。")}</span>
           ) : (
             <>
-              <span className="min-w-0 truncate">{goalName ? t("转化率按 Ptengine 转化目标「{name}」算", { name: goalName }) : t("选一个 Ptengine 转化目标来算转化率")}</span>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="sm" className="h-6 px-1.5 text-micro" data-lp-analysis-goal-pick>
-                    {goalName ? t("换一个") : t("选择目标")}
-                    <ChevronDown aria-hidden />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" className="max-w-[min(22rem,calc(100vw-2rem))]">
-                  <DropdownMenuLabel>{t("转化目标")}</DropdownMenuLabel>
-                  <DropdownMenuRadioGroup value={goal ?? ""} onValueChange={pick}>
-                    {goals.map((g) => (
-                      <DropdownMenuRadioItem key={g.id} value={g.id}>
-                        <span className="min-w-0 truncate" data-user-content>
-                          {goalLabel(g)}
-                        </span>
-                      </DropdownMenuRadioItem>
-                    ))}
-                  </DropdownMenuRadioGroup>
-                </DropdownMenuContent>
-              </DropdownMenu>
+              <span className="min-w-0 truncate">
+                {goalName
+                  ? t("转化率按 Ptengine 转化目标「{name}」算", {
+                      name: goalName,
+                    })
+                  : canPick
+                    ? t("选一个 Ptengine 转化目标来算转化率")
+                    : t("这页还没选算转化率用的 Ptengine 转化目标，有编辑权限的人可以选")}
+              </span>
+              {canPick && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="sm" className="h-6 px-1.5 text-micro" disabled={saving} data-lp-analysis-goal-pick>
+                      {saving ? <Spinner className="size-3" /> : null}
+                      {goalName ? t("换一个") : t("选择目标")}
+                      <ChevronDown aria-hidden />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start" className="max-w-[min(22rem,calc(100vw-2rem))]">
+                    <DropdownMenuLabel>{t("这页的转化目标（大家看到同一个）")}</DropdownMenuLabel>
+                    <DropdownMenuRadioGroup value={goal ?? ""} onValueChange={(v) => void pick(v)}>
+                      {goals.map((g) => (
+                        <DropdownMenuRadioItem key={g.id} value={g.id}>
+                          <span className="min-w-0 truncate" data-user-content>
+                            {goalLabel(g)}
+                          </span>
+                        </DropdownMenuRadioItem>
+                      ))}
+                    </DropdownMenuRadioGroup>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
             </>
           )}
         </div>

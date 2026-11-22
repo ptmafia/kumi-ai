@@ -3294,6 +3294,28 @@
       ]
     },
     {
+      "code": "lp_heatmap_throttled",
+      "kind": "api",
+      "status": 429,
+      "source": [
+        "server/landing-pages/heatmap.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "同一个人同一页一分钟内打开热图超过 6 次；details.retryAfter 是还要等几秒。",
+        "en": "The same person opened this page's heatmap more than 6 times in a minute. details.retryAfter is the number of seconds to wait.",
+        "ja": "同じ人がこのページのヒートマップを 1 分間に 6 回より多く開きました。details.retryAfter は待つ秒数です。"
+      },
+      "action": {
+        "zh": "等 details.retryAfter 秒后再打开。",
+        "en": "Open it again after details.retryAfter seconds.",
+        "ja": "details.retryAfter 秒待ってからもう一度開いてください。"
+      },
+      "foundIn": [
+        "server/landing-pages/heatmap.ts"
+      ]
+    },
+    {
       "code": "lp_not_compiled",
       "kind": "api",
       "status": 409,
@@ -5052,6 +5074,73 @@
       },
       "foundIn": [
         "server/runtime.ts"
+      ]
+    },
+    {
+      "code": "ptengine_heatmap_failed",
+      "kind": "api",
+      "status": 502,
+      "source": [
+        "server/landing-pages/heatmap.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "Ptengine 这次没能生成热图链接（setHeatMapWithToken 回错或没回地址）；details.upstream 是 Ptengine 的错误码。",
+        "en": "Ptengine couldn't create the heatmap link this time (setHeatMapWithToken returned an error or no address). details.upstream is Ptengine's error code.",
+        "ja": "Ptengine でヒートマップリンクを作成できませんでした（setHeatMapWithToken がエラーを返したか、アドレスを返しませんでした）。details.upstream は Ptengine のエラーコードです。"
+      },
+      "action": {
+        "zh": "稍后再试；一直失败就在 Ptengine 里打开这个档案看热图，并把 details.upstream 告诉管理员。",
+        "en": "Try again later; if it keeps failing, open the profile in Ptengine to view the heatmap and share details.upstream with an admin.",
+        "ja": "しばらくしてからもう一度お試しください。失敗が続く場合は Ptengine でプロファイルを開いてヒートマップを確認し、details.upstream を管理者に伝えてください。"
+      },
+      "foundIn": [
+        "server/landing-pages/heatmap.ts"
+      ]
+    },
+    {
+      "code": "ptengine_heatmap_link_off",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/landing-pages/heatmap.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "这个 Kumi 还没打开页面级热图链接（开关 PTENGINE_HEATMAP_LINK 关着），没有调用 Ptengine。",
+        "en": "Page-level heatmap links aren't turned on for this Kumi (PTENGINE_HEATMAP_LINK is off); Ptengine wasn't called.",
+        "ja": "この Kumi ではページ単位のヒートマップリンクがまだ有効になっていません（PTENGINE_HEATMAP_LINK がオフ）。Ptengine は呼び出していません。"
+      },
+      "action": {
+        "zh": "在发布页用「在 Ptengine 打开」进档案看热图；要直接打开页面热图，请平台管理员按上线清单打开开关。",
+        "en": "Use Open in Ptengine on the publish page to view heatmaps in the profile; to open page heatmaps directly, ask a platform admin to turn the switch on per the launch checklist.",
+        "ja": "公開ページの「Ptengine で開く」からプロファイルでヒートマップを確認してください。ページのヒートマップを直接開くには、リリースチェックリストに沿ってプラットフォーム管理者にスイッチを有効にしてもらってください。"
+      },
+      "foundIn": [
+        "server/integrations/ptengine/proxy.ts",
+        "server/landing-pages/heatmap.ts"
+      ]
+    },
+    {
+      "code": "ptengine_heatmap_not_ready",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/landing-pages/heatmap.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "这一页现在没有可看的 Ptengine 数据：还没发到绑了档案的域名、档案要重新连接或未开通、或者你看不到那个档案（details.state 是分析状态）。",
+        "en": "This page has no Ptengine data to view right now: it isn't on a domain with a profile, the profile needs reconnecting or enabling, or you can't see that profile (details.state is the analysis state).",
+        "ja": "このページには現在表示できる Ptengine のデータがありません。プロファイルのあるドメインに公開されていない、プロファイルの再接続や有効化が必要、またはそのプロファイルを閲覧できない、のいずれかです（details.state は分析状態）。"
+      },
+      "action": {
+        "zh": "按发布页「Ptengine 分析」里的下一步处理（GET /landing-pages/:id/analysis 的 actions）。",
+        "en": "Follow the next step shown in Ptengine analytics on the publish page (the actions of GET /landing-pages/:id/analysis).",
+        "ja": "公開ページの「Ptengine 分析」に表示される次の操作に従ってください（GET /landing-pages/:id/analysis の actions）。"
+      },
+      "foundIn": [
+        "server/landing-pages/heatmap.ts"
       ]
     },
     {

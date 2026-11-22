@@ -393,6 +393,8 @@ export async function runBlockConfig(workspaceId: string, pageId: string, payloa
     writtenConfigSha: sameTarget ? (prev!.writtenConfigSha ?? null) : null,
     takeoverBy: sameTarget ? (prev!.takeoverBy ?? null) : null,
     takeoverAt: sameTarget ? (prev!.takeoverAt ?? null) : null,
+    keptBy: sameTarget ? (prev!.keptBy ?? null) : null,
+    keptAt: sameTarget ? (prev!.keptAt ?? null) : null,
     updatedAt: now(),
     ...extra,
   });
@@ -405,6 +407,11 @@ export async function runBlockConfig(workspaceId: string, pageId: string, payloa
   }
   // 已写过 / 冲突等人决定：输入与身份都没变就不再测、不再写（denied 不在此列：权限可能已经补上，每次重查，查权限在测量之前、不花代价）
   if (unchanged && prev!.requestedBy === requestedBy && (prev!.status === "written" || (prev!.status === "conflict" && !takeover))) return { status: prev!.status as BlockConfigStatus, wrote: false };
+  // 有人选了「保留」Ptengine 里原有的区块配置（Task 14，keepBlockConfig）：保留期间不测量、不写入，只把状态跟到这一版（仍是 conflict），等人改为接管
+  if (sameTarget && prev!.keptAt && !takeover) {
+    if (!(unchanged && prev!.status === "conflict")) await saveState(row("conflict", await baseSha()));
+    return { status: "conflict", wrote: false };
+  }
   const w = await writerFor(requestedBy, workspaceId, prof.id);
   if ("denied" in w) {
     await saveState(row("denied", await baseSha(), { reason: w.denied }));
@@ -459,7 +466,7 @@ export async function runBlockConfig(workspaceId: string, pageId: string, payloa
       devices: { PC: devices.PC.blocks.map((b) => ({ ...b, selector: blockSelector(b.id) })), MOBILE: devices.MOBILE.blocks.map((b) => ({ ...b, selector: blockSelector(b.id) })) },
     });
     // 接管只算这一次（M5）：写成后清掉，之后再遇到别人配的区块重新进 conflict
-    await saveState(row("written", configSha, { writtenAt: now(), writtenVersion: snap.version, writtenConfigSha: configSha, takeoverBy: null, takeoverAt: null }));
+    await saveState(row("written", configSha, { writtenAt: now(), writtenVersion: snap.version, writtenConfigSha: configSha, takeoverBy: null, takeoverAt: null, keptBy: null, keptAt: null }));
     await audit(w.user, "landing_page.block_config", pageId, { ...detail, result: "written", configs: r.configs });
     return { status: "written", wrote: true };
   } catch (e) {
@@ -496,12 +503,36 @@ export async function takeoverBlockConfig(ctx: Context, pageId: string): Promise
   const r = await repo(LandingPageBlockConfigs)
     .createQueryBuilder()
     .update()
-    .set({ takeoverBy: ctx.userId, takeoverAt: now(), requestedBy: ctx.userId, updatedAt: now() })
+    .set({ takeoverBy: ctx.userId, takeoverAt: now(), requestedBy: ctx.userId, keptBy: null, keptAt: null, updatedAt: now() })
     .where(`"pageId" = :p AND "workspaceId" = :ws AND status = 'conflict' AND sid = :sid AND url = :url`, { p: pageId, ws: ctx.workspaceId, sid: st.sid, url: st.url })
     .execute();
   if (!r.affected) return { status: (await repo(LandingPageBlockConfigs).findOne({ where: { pageId, workspaceId: ctx.workspaceId } }))?.status ?? "none" };
   await audit(ctx, "landing_page.block_config_takeover", pageId, { profileAssetId: st.profileAssetId, sid: st.sid, url: st.url, version: st.version });
   await queueBlockConfig(ctx, pageId);
+  return { status: "conflict" };
+}
+
+/**
+ * 冲突时「保留」Ptengine 里原有的区块配置 / 撤回保留（Task 14 发布页与编辑器数据层；明确操作 + 审计）：权限同接管（对页面 edit、编辑者以上、不收 API Key、对档案 edit）。
+ * 只在状态是 conflict 时记下（keptBy / keptAt，全团队一致）；保留期间 runBlockConfig 不测量、不写入；改为接管时清掉。否则原样返回现在的状态。
+ */
+export async function keepBlockConfig(ctx: Context, pageId: string, keep: boolean): Promise<{ status: string }> {
+  const { loadPage } = await import("./service.ts");
+  await loadPage(ctx, pageId, "edit");
+  if (ctx.apiKeyId) fail(403, "写 Ptengine 档案需要登录使用，不接受 API Key");
+  requireEdit(ctx);
+  const st = await repo(LandingPageBlockConfigs).findOne({ where: { pageId, workspaceId: ctx.workspaceId } });
+  if (!st || st.status !== "conflict") return { status: st?.status ?? "none" };
+  const { loadProfile } = await import("../integrations/ptengine/profiles.ts");
+  await loadProfile(ctx, st.profileAssetId, "edit");
+  const r = await repo(LandingPageBlockConfigs)
+    .createQueryBuilder()
+    .update()
+    .set(keep ? { keptBy: ctx.userId, keptAt: now(), updatedAt: now() } : { keptBy: null, keptAt: null, updatedAt: now() })
+    .where(`"pageId" = :p AND "workspaceId" = :ws AND status = 'conflict' AND sid = :sid AND url = :url`, { p: pageId, ws: ctx.workspaceId, sid: st.sid, url: st.url })
+    .execute();
+  if (!r.affected) return { status: (await repo(LandingPageBlockConfigs).findOne({ where: { pageId, workspaceId: ctx.workspaceId } }))?.status ?? "none" };
+  await audit(ctx, "landing_page.block_config_keep", pageId, { profileAssetId: st.profileAssetId, sid: st.sid, url: st.url, version: st.version, keep });
   return { status: "conflict" };
 }
 

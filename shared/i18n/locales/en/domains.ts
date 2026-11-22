@@ -81,5 +81,11 @@ const dict: Record<string, string> = {
   "audit::重新开始接入域名": "Restarted domain setup",
   "audit::修改域名的访问设置（跳转、404 页）": "Changed a domain's access settings (redirect, 404 page)",
   "audit::重试 Ptengine 档案的初始化": "Retried Ptengine profile setup",
+  // 页面级热图深链（server/landing-pages/heatmap.ts，Task 14）
+  "Ptengine 热图链接还没有打开": "Ptengine heatmap links aren't turned on yet",
+  "打开热图需要登录使用，不接受 API Key": "Opening a heatmap requires signing in; API keys aren't accepted",
+  "这一页现在还没有可看的 Ptengine 数据": "This page has no Ptengine data to view yet",
+  "打开得太频繁了，{n} 秒后再试": "Opened too often. Try again in {n} seconds",
+  "Ptengine 这次没能生成热图链接：{reason}": "Ptengine couldn't create the heatmap link this time: {reason}",
 };
 export default dict;

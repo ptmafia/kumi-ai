@@ -9,6 +9,8 @@ export const BLOCK_LOW_SAMPLE = 100;
 export const BLOCK_METRICS_CACHE_MS = 5 * 60_000;
 /** 档案标着「未开通新版分析」且最近一次检查早于这么多分钟时，取区块数据会顺带只读探测一次（开通后不用人去点「重新检查」） */
 export const V5_RECHECK_STALE_MIN = 30;
+/** Ptengine 转化目标编号（List-Catalog kind=goals 的 goal_id：uuid 或数字） */
+export const GOAL_ID_RE = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\d{1,20})$/i;
 /** 自定义时间范围最长多少天 */
 export const BLOCK_RANGE_MAX_DAYS = 366;
 
@@ -58,9 +60,11 @@ export type AnalysisActionKind =
   | "enable_v5" // 到 Ptengine 开通新版分析
   | "recheck_v5" // 重新检查开通情况（只读探测；对档案有 view 就能点，api = /landing-pages/:id/analysis/recheck）
   | "takeover_blocks" // 接管这个地址上的区块配置（确认后整份覆盖）
+  | "keep_blocks" // 保留 Ptengine 里原有的区块配置（记在服务端，全团队一致；保留期间不写入，之后可改为接管；api 带 { keep: true }，撤回带 { keep: false }）
   | "retry_blocks" // 重新写区块配置
   | "view_data" // 在编辑器里看区块数据
-  | "open_ptengine"; // 在 Ptengine 打开这个档案
+  | "open_ptengine" // 在 Ptengine 打开这个档案（热图深链开关 PTENGINE_HEATMAP_LINK 关着时）
+  | "open_heatmap"; // 打开这一页的热图（开关开着时代替 open_ptengine；api = POST /landing-pages/:id/heatmap-link { device }，回叠加热图的客户页面地址）
 export type AnalysisAction = { kind: AnalysisActionKind; allowed: boolean; api?: string; href?: string; contact?: { name: string } | null };
 
 export type AnalysisState = {
@@ -87,7 +91,12 @@ export type AnalysisState = {
   pending: boolean;
   /** 区块配置写进 Ptengine 的区块数（written 时） */
   blocks: number | null;
+  /** blocks_conflict：有人选了「保留」Ptengine 里原有的区块配置（谁、什么时候；保留期间不写入），没选过为 null */
+  kept?: { by: string; at: number } | null;
 };
+
+/** POST /landing-pages/:id/heatmap-link 的结果：打开就能看到叠加热图的客户页面地址（带一次性令牌 ptengine_heatmap_token 与 pt_sid）与实际用的设备、日期 */
+export type HeatmapLink = { url: string; device: BlockDevice; from: string; to: string };
 
 export type BlockDevice = "pc" | "phone";
 export const BLOCK_DEVICES: readonly BlockDevice[] = ["pc", "phone"];

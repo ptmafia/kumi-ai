@@ -291,8 +291,12 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
     note: Type.Optional(Type.String({ maxLength: 200, description: "这一版的一句说明（可选）" })),
     ...(lpTools
       ? {
-          domainId: Type.Optional(Type.String({ maxLength: 80, description: "只用于落地页的 publish：发到客户自己的域名（domain_status 查到的域名 id）；不写照页面现在的地址" })),
-          path: Type.Optional(Type.String({ maxLength: 255, description: "和 domainId 一起用：域名下的路径，例如 /spring；不写时同一域名沿用原路径，换域名用根路径 /" })),
+          domainId: Type.Optional(
+            Type.Union([Type.String({ maxLength: 80 }), Type.Null()], {
+              description: "只用于落地页的 publish：发到客户自己的域名（domain_status 查到的域名 id）；null = 发回 Kumi 默认地址（离开客户域名）；不写照页面现在的地址",
+            }),
+          ),
+          path: Type.Optional(Type.String({ maxLength: 255, description: "和 domainId（域名 id）一起用：域名下的路径，例如 /spring；不写时同一域名沿用原路径，换域名用根路径 /" })),
         }
       : {}),
   });
@@ -309,7 +313,7 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
   type CreateP = { module: ModuleId; name: string; initial?: unknown };
   type ReadP = { id: string; part?: string };
   type EditP = { id: string; baseRev: number; label: string; change: unknown };
-  type PublishP = { id: string; action: ModulePublishAction; note?: string; domainId?: string; path?: string };
+  type PublishP = { id: string; action: ModulePublishAction; note?: string; domainId?: string | null; path?: string };
   type StatsP = { id: string; period?: { from: string; to: string } };
 
   /** 发布确认卡：将发布的地址、版本差异摘要、阻止项；有阻止项时不出卡、直接拒绝 */
@@ -340,11 +344,14 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
     // i18n-ignore：给模型看的拒绝原因
     throw new Refusal("用户确认之后，这个域名绑定的 Ptengine 档案（或页面要发到的域名）变了，确认卡上写的追踪代码已经不对，这次没有发布。告诉用户这个变化，再调一次 module_publish 出新的确认卡请用户确认。", { error: "domain_profile_changed" });
   }
-  /** 发到客户域名的目标（只有落地页的 publish 认）；没写 domainId / path 时不给（照页面现在的地址） */
+  /** 发布的目标地址（只有落地页的 publish 认）：domainId = 域名 id 发到客户域名，null 发回 Kumi 默认地址；没写 domainId / path 时不给（照页面现在的地址） */
   function publishTarget(loc: Located, p: PublishP): ModulePublishTarget | undefined {
     if (p.domainId === undefined && p.path === undefined) return undefined;
     // i18n-ignore：给模型看的拒绝原因
-    if (loc.module !== "landing_page" || p.action !== "publish") throw new Refusal("domainId / path 只用于落地页的 publish（发到客户域名）；暂停、恢复和表单不要带。", { error: "invalid_target" });
+    if (loc.module !== "landing_page" || p.action !== "publish") throw new Refusal("domainId / path 只用于落地页的 publish（换发布地址）；暂停、恢复和表单不要带。", { error: "invalid_target" });
+    // i18n-ignore：给模型看的拒绝原因
+    if (p.domainId === null && p.path !== undefined) throw new Refusal("发回 Kumi 默认地址（domainId: null）时不带 path：Kumi 地址由页面的 slug 决定。", { error: "invalid_target" });
+    if (p.domainId === null) return { domainId: null };
     // i18n-ignore：给模型看的拒绝原因
     if (!p.domainId) throw new Refusal("path 要和 domainId 一起写：先用 domain_status 查到域名 id。", { error: "invalid_target" });
     return { domainId: p.domainId, ...(p.path !== undefined ? { path: p.path } : {}) };
@@ -472,7 +479,7 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
     description:
       "发布 / 暂停 / 恢复一份表单或落地页（对外生效的真实操作）。会出确认卡（将发布的地址、改了什么、阻止项），用户确认后才执行；" +
       "有阻止项时直接被拒并列出，先改好再发布。用户没说要发布时不要调。" +
-      (lpTools ? "发到客户自己的域名时带 domainId / path（见 lp-generation 的 references/domains.md）。" : ""),
+      (lpTools ? "发到客户自己的域名时带 domainId / path，发回 Kumi 默认地址时 domainId 写 null（见 lp-generation 的 references/domains.md）。" : ""),
     parameters: publishParams,
     executionMode: "sequential",
     execute: guarded<PublishP>(async (p, t, callId) => {

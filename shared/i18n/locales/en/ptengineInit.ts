@@ -97,5 +97,12 @@ const dict: Record<string, string> = {
   "{n} 项没有完成": "Not finished: {n}",
   "「{name}」已导入，有 {m} 项没完成，可以重试": "“{name}” imported. Some items didn't finish ({m}) — you can retry them",
   "{n} 个档案已导入，有 {m} 项没完成，可以重试": "{n} profiles imported. Some items didn't finish ({m}) — you can retry them",
+  // 对话里接着完成初始化（Agent 工具 ptengine_init、档案详情「初始化」卡片的对话入口）
+  "在对话里接着完成": "Continue in chat",
+  "接着完成 Ptengine 档案「{name}」的初始化": "Finish setting up the Ptengine profile \"{name}\"",
+  "查看 Ptengine 档案初始化": "Check Ptengine profile setup",
+  "重试 Ptengine 档案初始化": "Retry Ptengine profile setup",
+  "没有还在初始化记录里的 Ptengine 档案（导入 30 天后记录就清掉了）：档案的情况在档案详情里看": "No Ptengine profile has a setup record (records are cleared 30 days after import). Check the profile details instead",
+  "有 {n} 个档案，重试时在 profile 里写明哪个：{list}": "There are {n} profiles. Say which one to retry in profile: {list}",
 };
 export default dict;

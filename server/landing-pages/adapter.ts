@@ -25,7 +25,7 @@ import { registerModuleAdapter, staleRev, type ModuleAdapter } from "../modules/
 import { core, requireGolden } from "./core.ts";
 import { applyOps, opCounts, OPS_EXAMPLE, OPS_SHAPE } from "./ops.ts";
 import { blockerText, blockingRules, compileFor, mediaShasOf, pageIssues, syncPageImages } from "./compile.ts";
-import { createPage, domainPlacementOf, loadPage, plannedFor, seoIssues, writeDraft } from "./service.ts";
+import { createPage, domainPlacementOf, loadPage, plannedFor, plannedHost, seoIssues, writeDraft } from "./service.ts";
 import { casSettings, designSpecLogoUrl, parseSettingsSnapshot, seoChangeSummary, settingsOf, settingsSnapshot, writeSeoChange } from "./seo.ts";
 import { preflightOf } from "../../shared/landing-pages/seo.ts";
 
@@ -315,18 +315,20 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
     const ui = await userLocale(ctx.userId);
     // 这次发到别的客户域名地址（只随 publish；Agent 的 module_publish 带 domainId / path）：地址按目标算，旧地址怎么处理照页面现在的
     const moving = action === "publish" && !!target?.domainId;
+    // domainId = null（Agent 的 module_publish）：这次发回 Kumi 默认地址、离开客户域名——不做域名地址校验，确认卡写明旧客户地址怎么处理
+    const toKumi = action === "publish" && target?.domainId === null;
     // 发布 / 恢复上线前的地址校验与真正发布同一套（域名状态、域名权限、路径、占用）：不满足时确认卡直接给阻止项，而不是确认后才 409
-    const addr = (moving || row.domainId) && action !== "pause" ? await (await import("./publish.ts")).previewPlacement(ctx, row, ui, moving ? target : {}) : null;
+    const addr = (moving || (row.domainId && !toKumi)) && action !== "pause" ? await (await import("./publish.ts")).previewPlacement(ctx, row, ui, moving ? target : {}) : null;
     const addrBlocking = addr?.blocking ? [addr.blocking] : [];
     const { fullUrl } = await import("../../shared/domains/path.ts");
-    const place = moving ? (addr?.place ? { id: addr.place.domainId, host: addr.place.host, path: addr.place.path, profileAssetId: addr.place.profileAssetId } : null) : await domainPlacementOf(row);
+    const place = moving ? (addr?.place ? { id: addr.place.domainId, host: addr.place.host, path: addr.place.path, profileAssetId: addr.place.profileAssetId } : null) : toKumi ? null : await domainPlacementOf(row);
     const domain = place ? { domain: { id: place.id, profileAssetId: place.profileAssetId } } : {};
-    const planned = moving && place ? { host: "edge" as const, url: fullUrl(place.host, place.path, (await import("../engine/cloudflare-platform.ts")).domainEdge()) } : await plannedFor(ctx, row, publicBaseUrl());
+    const planned = moving && place ? { host: "edge" as const, url: fullUrl(place.host, place.path, (await import("../engine/cloudflare-platform.ts")).domainEdge()) } : toKumi ? await plannedHost(ctx, row.slug, publicBaseUrl()) : await plannedFor(ctx, row, publicBaseUrl());
     const hostLine = place
       ? translate(ui, msg("发布到客户域名 {host}"), { host: (await import("../../shared/domains/host.ts")).hostToUnicode(place.host) })
       : translate(ui, planned.host === "edge" ? msg("发布到工作空间的应用发布地址") : msg("由 Kumi 托管"));
     // 发到客户域名：旧地址怎么处理、装不装 Ptengine 追踪代码（确认卡上写清楚）
-    const domainLines = place ? await domainPreviewLines(ctx, row, place, planned.url, ui) : [];
+    const domainLines = place ? await domainPreviewLines(ctx, row, place, planned.url, ui) : toKumi ? await leaveDomainLines(row, ui) : [];
     if (addr?.place?.attention) domainLines.push(translate(ui, msg("域名需要处理：发布后访客暂时可能打不开")));
     if (action === "pause") {
       if (!row.publishedVersion) return { summary: [], blocking: [translate(ui, msg("落地页还没有发布"))] };
@@ -351,6 +353,25 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
     return pageStats(ctx, id, period ?? {});
   },
 };
+
+/**
+ * 发回 Kumi 默认地址（module_publish 的 domainId = null）时确认卡多几行：页面现在在客户域名上的，旧客户地址下线（访客打开是 404，
+ * 印出去的链接、广告要换成新地址）；Ptengine 追踪代码跟着域名所属的档案，回到 Kumi 地址后不再自动装。不在客户域名上的什么都不加。
+ */
+async function leaveDomainLines(row: LandingPageRow, ui: Locale): Promise<string[]> {
+  const place = await domainPlacementOf(row);
+  if (!place) return [];
+  const { fullUrl } = await import("../../shared/domains/path.ts");
+  const { hostToUnicode } = await import("../../shared/domains/host.ts");
+  const old = row.publishedVersion && row.publishedUrl ? row.publishedUrl : fullUrl(place.host, place.path, (await import("../engine/cloudflare-platform.ts")).domainEdge());
+  const out = [
+    row.publishedVersion
+      ? translate(ui, msg("离开客户域名 {host}：原来的地址 {url} 会下线，访客打开会看到 404；印出去的链接和广告要换成新地址"), { host: hostToUnicode(place.host), url: old })
+      : translate(ui, msg("不再使用客户域名 {host} 上记着的地址 {url}，这个路径会让出来"), { host: hostToUnicode(place.host), url: old }),
+  ];
+  if (place.profileAssetId) out.push(translate(ui, msg("Ptengine 追踪代码跟着域名所属的档案：回到 Kumi 地址后不再自动装，需要时在代码标签里加")));
+  return out;
+}
 
 /**
  * 发到客户域名的确认卡多几行：旧地址（/s/ 301 过来；别的客户域名上的旧地址下线；应用发布地址仍可访问，canonical 指向新地址）、

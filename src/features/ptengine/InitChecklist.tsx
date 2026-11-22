@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { ArrowRight, Check, ChevronDown, ExternalLink, Info, Loader, TriangleAlert, X } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, ExternalLink, Info, Loader, MessageSquare, TriangleAlert, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { go } from "@/app/useRoute";
 import { formatDuration } from "@/lib/format";
@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { AddDomainDialog } from "@/features/domains/AddDomainDialog";
 import { SetupGuideDialog } from "@/features/domains/SetupGuide";
 import { redeployDomain } from "@/features/domains/api";
+import { askKumi } from "@/features/home/openKumi";
 import { initBusy, initCounts, initItems, initNeedsAttention, type PtengineInitTone } from "../../../shared/ptengine.ts";
 import { ptengineInitMany, ptengineInitRetry, ptengineInitUndo, type PtengineInitStep, type PtengineInitView } from "./api";
 
@@ -558,6 +559,13 @@ export function InitCard({ profileId }: { profileId: string }) {
     <section className="flex flex-col gap-2" data-init-card data-init-done={allDone || undefined}>
       <div className="flex items-center justify-between gap-2">
         <h2 className="m-0 text-caption font-semibold text-ink-2">{t("初始化")}</h2>
+        {/* 对话入口：Kumi 能读这份清单、重试没完成的步骤（ptengine_init）；只有能重试的人、还有没完成的项时给 */}
+        {!allDone && v.canEdit && c.failed + c.todo > 0 && (
+          <Button variant="ghost" size="sm" onClick={() => askKumi(t("接着完成 Ptengine 档案「{name}」的初始化", { name: v.name }))} data-init-ask>
+            <MessageSquare aria-hidden />
+            {t("在对话里接着完成")}
+          </Button>
+        )}
       </div>
       <div className="rounded-lg border border-border-soft bg-surface">
         <div className="flex items-center gap-3 px-4 py-3">

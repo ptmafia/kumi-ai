@@ -312,6 +312,51 @@ test("publish to domain card lists old address handling：module_publish 带 dom
   }
 });
 
+test("publish back to kumi address（A18）：module_publish 的 domainId 写 null 发回 Kumi 默认地址，卡上写旧客户地址下线（404）与追踪代码不再自动装；确认后离开客户域名", async () => {
+  const prof = await seedProfile("回退档案", ["brand-k.com"]);
+  const host = "lp.brand-k.com";
+  const domainId = await activeDomain(host, prof.id);
+  const page = await newPage("回退页");
+  const first = await app.request(`/landing-pages/${page.id}/publish`, "POST", { domainId, path: "/back" });
+  assert.equal(first.status, 200, first.text);
+  const results: string[] = [];
+  script = oneCall("module_publish", { id: page.id, action: "publish", domainId: null }, results);
+  const { runId } = await start(page, "不用自己的域名了，发回 Kumi 地址");
+  const w = await waiting(runId);
+  assert.equal(w.status, "awaiting_approval", w.error);
+  const act = pending(w)[0];
+  const d = act.preview.data;
+  assert.ok(d.url && !d.url.includes(host), d.url);
+  assert.equal(d.domain, undefined, "卡上没有目标域名");
+  assert.ok(d.summary.includes(`离开客户域名 ${host}：原来的地址 https://${host}/back/ 会下线，访客打开会看到 404；印出去的链接和广告要换成新地址`), d.summary.join(" | "));
+  assert.ok(d.summary.includes("Ptengine 追踪代码跟着域名所属的档案：回到 Kumi 地址后不再自动装，需要时在代码标签里加"), d.summary.join(" | "));
+  assert.ok(!d.summary.some((x: string) => x.startsWith("发布到客户域名")), d.summary.join(" | "));
+  assert.deepEqual(d.blocking, []);
+  assert.equal((await repo(LandingPages).findOneBy({ id: page.id }))!.domainId, domainId, "确认前不动");
+  const r = await app.request(`/actions/${act.id}/decision`, "POST", { approved: true });
+  assert.equal(r.status, 200, r.text);
+  const done = await app.waitRun(runId);
+  assert.equal(done.status, "completed", done.error);
+  const row = (await repo(LandingPages).findOneBy({ id: page.id }))!;
+  assert.equal(row.domainId, null);
+  assert.equal(row.path, null);
+  assert.equal(row.publishedUrl, d.url);
+  // 已经在 Kumi 地址上再写 null：没有旧地址要处理的行
+  script = oneCall("module_publish", { id: page.id, action: "publish", domainId: null });
+  const runK = (await start(page, "再发一版")).runId;
+  const wk = await waiting(runK);
+  const dk = pending(wk)[0].preview.data;
+  assert.ok(!dk.summary.some((x: string) => /404|追踪代码/.test(x)), dk.summary.join(" | "));
+  await app.request(`/actions/${pending(wk)[0].id}/decision`, "POST", { approved: false, reason: "先不用" });
+  await app.waitRun(runK);
+  // null 不带 path
+  const res: string[] = [];
+  script = oneCall("module_publish", { id: page.id, action: "publish", domainId: null, path: "/x" }, res);
+  const wp = await app.waitRun((await start(page, "发布")).runId);
+  assert.equal(pending(wp).length, 0, "不出卡");
+  assert.match(res[0], /不带 path/);
+});
+
 test("agent publish-like cards never auto-confirm (solo)：Solo 会话、module_publish 在免确认名单里，发到域名照样出确认卡", async () => {
   const host = "lp.solo-p.com";
   const domainId = await activeDomain(host);

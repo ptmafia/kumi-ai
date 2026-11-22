@@ -115,7 +115,23 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   module_read: () => ({ kind: "tool", kindLabel: moduleKind(), name: t("读取当前内容") }),
   module_edit: (a) => ({ kind: "tool", kindLabel: moduleKind(), name: plain(a.label) || t("修改内容") }),
   module_undo: () => ({ kind: "tool", kindLabel: moduleKind(), name: t("撤回上一笔修改") }),
-  module_publish: (a) => ({ kind: "tool", kindLabel: moduleKind(), name: a.action === "pause" ? t("module::暂停") : a.action === "resume" ? t("module::恢复") : t("module::发布") }),
+  // 发布带目标地址：domainId = null 发回 Kumi 默认地址；域名 id 发到客户域名（参数里只有 id 与路径，主机名在确认卡上）
+  module_publish: (a) => ({
+    kind: "tool",
+    kindLabel: moduleKind(),
+    name:
+      a.action === "pause"
+        ? t("module::暂停")
+        : a.action === "resume"
+          ? t("module::恢复")
+          : a.domainId === null
+            ? t("发布到 Kumi 默认地址")
+            : str(a.domainId)
+              ? str(a.path)
+                ? t("发布到客户域名的 {path}", { path: str(a.path) })
+                : t("发布到客户域名")
+              : t("module::发布"),
+  }),
   module_stats: () => ({ kind: "tool", kindLabel: moduleKind(), name: t("查看数据") }),
   module_adopt: () => ({ kind: "tool", kindLabel: moduleKind("plan"), name: t("采用候选") }),
   module_handoff: (a) => ({ kind: "tool", kindLabel: moduleKind("plan"), name: a.mode === "update" ? t("更新已做的那页") : t("做成页面") }),
@@ -146,6 +162,7 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   // Kumi 查自己的帮助中心（server/engine/read-help.ts）
   read_help: () => ({ kind: "tool", kindLabel: "", name: t("查帮助中心") }),
   ptengine_query: () => ({ kind: "tool", kindLabel: "", name: t("查 Ptengine") }),
+  ptengine_init: (a) => ({ kind: "tool", kindLabel: "", name: Array.isArray(a.retry) && a.retry.length ? t("重试 Ptengine 档案初始化") : t("查看 Ptengine 档案初始化") }),
   // 会话里 @ 的资产：结果回来后 model.ts 再按结果换成「读取「名字」」「…：n 个结果」
   // 读取资产：@ 的内容，或（Agent 开着「读取工作空间资产」时）当前用户有权查看的任何资产
   read_reference: (a) => ({ kind: "reference", kindLabel: t("kind::资产"), name: referenceStepName("read_reference", a, undefined)! }),

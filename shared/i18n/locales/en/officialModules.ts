@@ -677,5 +677,14 @@ const dict: Record<string, string> = {
   "开始做企划": "Start building a plan",
   "新建企划": "New plan",
   "search::企划 策划 提案 诉求 构成 线框 brief": "plan brief proposal appeal structure wireframe strategy",
+  // 发布地址（module_publish 的 domainId = null 发回 Kumi 默认地址；步骤名与确认卡标题带目标地址）
+  "发布到 Kumi 默认地址": "Publish to the Kumi default address",
+  "发布到客户域名的 {path}": "Publish to {path} on your domain",
+  "发布到客户域名": "Publish to your domain",
+  "发布「{name}」到 {target}": "Publish \"{name}\" to {target}",
+  "发布到 {target}": "Publish to {target}",
+  "离开客户域名 {host}：原来的地址 {url} 会下线，访客打开会看到 404；印出去的链接和广告要换成新地址": "Leaves your domain {host}: the old address {url} goes offline and visitors will see a 404. Update printed links and ads to the new address",
+  "不再使用客户域名 {host} 上记着的地址 {url}，这个路径会让出来": "Stops using the saved address {url} on your domain {host}; the path becomes free",
+  "Ptengine 追踪代码跟着域名所属的档案：回到 Kumi 地址后不再自动装，需要时在代码标签里加": "The Ptengine tracking code follows the domain's profile: it is no longer added automatically on the Kumi address. Add it in Code tags if you need it",
 };
 export default dict;

@@ -619,9 +619,12 @@ export async function registerCodeRedeployJob(): Promise<void> {
       const batch = rest.slice(0, Math.max(0, batchSize - (p.batchDone ?? 0)));
       const started = Date.now();
       const { redeployLive } = await import("./publish.ts");
+      let done = 0;
       for (const page of batch) {
         if (o.signal.aborted) throw o.signal.reason ?? new Error("aborted");
-        if (Date.now() - started > timeBudgetMs) return { nextRunAt: o.now, expectPayload: text };
+        // 每一趟至少处理一页再看时间预算：否则机器慢时（进入循环前就超了预算）每趟都零进度、无限重跑
+        if (done > 0 && Date.now() - started > timeBudgetMs) return { nextRunAt: o.now, expectPayload: text };
+        done++;
         try {
           await redeployLive(ctx, page.id);
           p.state.ok++;

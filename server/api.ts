@@ -6,6 +6,7 @@ import { timingSafeEqual } from "node:crypto";
 import { claimHomeUploads, deleteHomeUpload, deletePendingUpload, listHomeUploads, peekHomeUploads, readHomeUpload, readUpload, saveHomeUpload, saveUpload, prefetchUploadPii, FILE_MAX_BYTES } from "./engine/uploads";
 import { removeFromScope, scopeView } from "./engine/references";
 import { REFERENCE_MAX_COUNT } from "../shared/references";
+import { editorContextSchema } from "../shared/editor-context.ts";
 import { hiddenAgentIdsOf, assistantSettingsOf, isKumiConfig, kumiApprovalFlags, kumiPermissionsOf, parseSessionBuild, SESSION_BUILD_KINDS, userAutoApproveOf } from "../shared/assistant.ts";
 import { destroySessionSandbox, platformSandbox } from "./engine/sandbox";
 import { helpBase } from "./engine/read-help";
@@ -2055,10 +2056,11 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       if (method === "POST" && parts[2] === "resend") {
         const b = parse(
           // agentId（会话里 @ 点名，at-agent 设计 §4.6）：不传 = 沿用原消息的回答者，null = 改回主 Agent，字符串 = 改由它回答
-          z.object({ entryId: z.string().min(1), input: z.string().trim().min(1).max(30000).optional(), agentId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).nullable().optional() }),
+          // editorContext：编辑重发时编辑器现在的上下文（shared/editor-context.ts；不传 = 不带）
+          z.object({ entryId: z.string().min(1), input: z.string().trim().min(1).max(30000).optional(), agentId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).nullable().optional(), editorContext: editorContextSchema.optional() }),
           await json(req, 100000),
         );
-        return send(res, await resendFrom(ctx, s.id, b.entryId, b.input, b.agentId), 201);
+        return send(res, await resendFrom(ctx, s.id, b.entryId, b.input, b.agentId, b.editorContext), 201);
       }
       if (method === "PATCH" && parts[2] === "entries" && parts[3]) {
         const b = parse(z.object({ label: z.string().max(60).nullable() }), await json(req, 5000));
@@ -2142,6 +2144,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
               // 这一条由哪个 Agent 回答（会话里 @ 点名，docs/superpowers/specs/2026-10-08-at-agent-design.md）：
               // 不传或等于主 Agent 时由主 Agent 回答；校验见 server/engine/mention.ts
               agentId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
+              // 编辑器上下文（shared/editor-context.ts）：落地页编辑器的 AI 面板说明人现在看的是原版还是 A/B 测试的版本 B
+              editorContext: editorContextSchema.optional(),
             })
             .refine((v) => [v.input, v.skill, v.template, v.cardAction].filter((x) => x !== undefined).length >= 1, {
               message: msg("需要 input、skill 或 template 之一"),
@@ -2169,6 +2173,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           ...(b.attachments?.length ? { uploadIds: b.attachments } : {}),
           ...(b.references?.length ? { referenceIds: b.references } : {}),
           ...(b.reasoningLevel ? { reasoningLevel: b.reasoningLevel } : {}),
+          ...(b.editorContext && !b.cardAction && !b.source ? { editorContext: b.editorContext } : {}),
           // 发送人的界面语言：判断不出这条消息的语言时，回复语言提醒按它写（server/engine/language-reminder.ts）
           locale: requestLocale(req),
           // 发送人的时区：系统提示词里「今天」按它算（server/engine/language-reminder.ts）

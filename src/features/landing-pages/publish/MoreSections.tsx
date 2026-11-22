@@ -12,6 +12,7 @@ import { formatFullTime, formatListTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { Section, SettingRow } from "@/features/forms/publish/ui";
 import { copyLandingToAssets, landingZipPath, publishLandingPage } from "../api";
+import { useAbPageLive } from "@/features/abtests/host";
 import { VersionsDrawer } from "../editor/VersionsDrawer";
 
 const SHOWN = 5;
@@ -25,7 +26,10 @@ export function VersionsSection({ record, list, error, canEdit, blocked, onChang
   const [drawer, setDrawer] = useState(false);
   const [rollback, setRollback] = useState<number | null>(null);
   const live = record.publishedVersion;
+  // 这页正在 A/B 测试：换版本不行（Task 21 的 409 abtest_page_live），就地写原因
+  const pageLive = useAbPageLive();
   const publish = async (v: number) => {
+    if (pageLive) return void toast.info(pageLive, { id: "lp-page-live" });
     setBusy(v);
     try {
       const r = await publishLandingPage(record.id, { version: v });
@@ -51,6 +55,11 @@ export function VersionsSection({ record, list, error, canEdit, blocked, onChang
         </Button>
       }
     >
+      {pageLive && canEdit && (
+        <p className="m-0 text-caption text-warn-fg" data-lp-versions-live>
+          {pageLive}
+        </p>
+      )}
       <div data-lp-publish-versions>
         {error ? (
           <p role="alert" className="m-0 text-caption text-err-fg">
@@ -107,6 +116,7 @@ export function VersionsSection({ record, list, error, canEdit, blocked, onChang
         confirmLabel={t("换成第 {v} 版", { v: rollback ?? 0 })}
         tone="danger"
         errorPrefix={t("没能发布：")}
+        blockedReason={pageLive}
         onConfirm={async () => {
           if (rollback === null) return;
           const r = await publishLandingPage(record.id, { version: rollback });

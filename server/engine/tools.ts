@@ -339,6 +339,8 @@ export type ToolContext = {
   externalSeen?: boolean;
   /** 这次的用户消息后面拼了系统的块（附件清单、引用；userText 只是用户自己打的字）：回复语言提醒附上用户原话（server/engine/language-reminder.ts） */
   messageBlocks?: boolean;
+  /** 编辑器上下文（shared/editor-context.ts）：人在落地页编辑器里看的是原版还是版本 B；module_* 对这一页没写 variant 时按它默认 */
+  editorContext?: import("../../shared/editor-context.ts").EditorContext;
   /** 这次运行里会带回外部内容的工具名（编译时登记：HTTP 自定义工具；mcp_ / int_ 开头与沙箱工具按名字认） */
   externalTools?: Set<string>;
   /** 联网调研里这次运行出现过的网址（server/engine/web-tools.ts：web_search 结果、web_fetch 的页面与 links；读过外部内容后 web_fetch 只放行这些与用户消息里的） */

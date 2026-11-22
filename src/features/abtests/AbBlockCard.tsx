@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { Eye, EyeOff, RotateCcw, SquareSplitHorizontal } from "lucide-react";
 import type { LpEditorHandle } from "@ptengine/lp-editor";
@@ -8,32 +8,122 @@ import { t } from "@/lib/i18n";
 import { blockHtml, blockIn } from "./dom";
 import { changeLabel } from "./model";
 
+type Props = {
+  handle: LpEditorHandle;
+  view: "b" | "original";
+  changes: readonly AbChangedBlock[];
+  /** 能改版本 B（测试是草稿、没被锁住） */
+  editable: boolean;
+  /** 建测试时的线上版本（对照组）的源 */
+  baseline: () => Promise<string | null>;
+  /** 原版现在的草稿（这一块在草稿里也改过时多一句说明）；没有为 null */
+  originalDraft: string | null;
+};
+
 /**
- * 检视面板顶上的一小块（选中的元素在被版本 B 改过的块里时；静态稿 p3-01 右栏）：
- *   版本 B 里——「B 改了 · 这块和原版不同」+「和原版对照」（画布上临时显示原版的这一块，不改文档）+「还原成原版」（一步可撤回的编辑）；
- *   原版里——「B 有另一版：在原版里改这块，版本 B 不会跟着变」（就地说明，免得以为两版一起变）。
- * baseline：建测试时线上版本的源（对照组）。
+ * 选中的元素所在的、被版本 B 改过的块与它的两个动作（检视面板小卡与浮动工具条共用；Task 20 评审 I3 / I4）：
+ *   对照——画布上临时显示线上版本（对照组）的这一块（previewReplace，不改文档；是不是正在对照以编辑器的预览状态为准）；
+ *   还原——把这一块换回线上版本（一步 replace，⌘Z 能撤回）。
  */
-export function AbBlockCard({ handle, view, changes, editable, baseline }: { handle: LpEditorHandle; view: "b" | "original"; changes: readonly AbChangedBlock[]; editable: boolean; baseline: () => Promise<string | null> }) {
+// 编辑器的临时预览（previewReplace / clearPreview）不发任何事件：对照开关一变就通知用到它的地方（工具条与检视面板小卡）重新读预览状态
+let previewSeq = 0;
+const previewListeners = new Set<() => void>();
+const previewChanged = () => {
+  previewSeq += 1;
+  for (const f of [...previewListeners]) f();
+};
+const subscribePreview = (f: () => void) => (previewListeners.add(f), () => void previewListeners.delete(f));
+const previewVersion = () => previewSeq;
+
+export function useAbBlock({ handle, view, changes, baseline }: Pick<Props, "handle" | "view" | "changes" | "baseline">) {
+  useSyncExternalStore(subscribePreview, previewVersion);
   const target = handle.selection();
   const block = target ? blockIn(handle.frame(handle.focusFrame())?.document, target, new Set(handle.layerItems().map((i) => i.ptId))) : null;
   const c = block ? changes.find((x) => x.id === block) : undefined;
-  const [comparing, setComparing] = useState<string | null>(null);
-  // 换了选中的块、文档变了（编辑器会自己撤掉预览）：对照状态跟着清掉
-  const previewing = handle.previewState().active ? handle.previewState().ptId : null;
-  useEffect(() => {
-    if (comparing && previewing !== comparing) setComparing(null);
-  }, [previewing, comparing]);
+  const ps = handle.previewState();
+  const comparing = !!block && ps.active && ps.ptId === block;
+  const live = async () => {
+    const src = await baseline();
+    const html = src && block ? blockHtml(src, block) : null;
+    if (!html) toast.error(t("没取到线上版本（对照组）的这一块"));
+    return html;
+  };
+  const compare = async () => {
+    if (!block) return;
+    if (comparing) return void (handle.clearPreview(), previewChanged());
+    const html = await live();
+    if (html) handle.previewReplace(block, html);
+    previewChanged();
+  };
+  const revert = async () => {
+    if (!block) return;
+    const html = await live();
+    if (!html) return;
+    handle.clearPreview();
+    previewChanged();
+    handle.applyOps([{ op: "replace", id: block, html }]);
+    toast.success(t("这块已还原成线上版本（对照组）"), { description: t("⌘Z 能撤回") });
+  };
+  return { block, change: c, comparing, compare, revert, canCompare: view === "b" && c?.change === "modified" };
+}
+
+/** 浮动工具条上的两个按钮（版本 B 里选中改过的块时） */
+export function AbToolbarActions(p: Props) {
+  const b = useAbBlock(p);
+  if (!b.canCompare) return null;
+  return (
+    <>
+      <span aria-hidden className="mx-0.5 h-4 w-px bg-divider" />
+      <Button variant="ghost" size="sm" className="h-7 px-1.5 text-accent-ink" aria-pressed={b.comparing} onClick={() => void b.compare()} title={t("画布上临时显示线上版本（对照组）的这一块，不改版本 B")} data-abtest-tool="compare">
+        {b.comparing ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+        {b.comparing ? t("看版本 B") : t("对照线上版本")}
+      </Button>
+      {p.editable && (
+        <Button variant="ghost" size="sm" className="h-7 px-1.5" onClick={() => void b.revert()} title={t("把这块换回线上版本（对照组），⌘Z 能撤回")} data-abtest-tool="revert">
+          <RotateCcw className="size-3.5" />
+          <span className="sr-only">{t("还原成线上版本")}</span>
+        </Button>
+      )}
+    </>
+  );
+}
+
+/**
+ * 检视面板顶上的一小块（选中的元素在被版本 B 改过的块里时；静态稿 p3-01 右栏）：
+ *   版本 B 里——「B 改了」+ 对照 / 还原（同浮动工具条）；这块在原版草稿里也改过（还没发布）时说明测试比的是线上版本；
+ *   原版里——「B 有另一版：在原版里改这块，版本 B 不会跟着变」（就地说明，免得以为两版一起变）。
+ */
+export function AbBlockCard(p: Props) {
+  const b = useAbBlock(p);
+  const { handle, view } = p;
   // 卸载（取消选中、关掉检视面板）时撤掉自己开的对照（快捷出图的预览不碰）
   const mine = useRef<string | null>(null);
-  mine.current = comparing;
+  mine.current = b.comparing ? b.block : null;
   useEffect(
     () => () => {
-      if (mine.current && handle.previewState().ptId === mine.current) handle.clearPreview();
+      if (mine.current && handle.previewState().ptId === mine.current) (handle.clearPreview(), previewChanged());
     },
     [handle],
   );
-  if (!c || !block) return null;
+  // 原版草稿里这一块是不是也改过（与线上版本比）
+  const [draftChanged, setDraftChanged] = useState(false);
+  const changeKind = b.change?.change;
+  useEffect(() => {
+    let live = true;
+    setDraftChanged(false);
+    if (view !== "b" || !b.block || !p.originalDraft || changeKind !== "modified") return;
+    const id = b.block;
+    const draft = p.originalDraft;
+    void p.baseline().then((src) => {
+      if (!live || !src) return;
+      const a = blockHtml(src, id);
+      const d = blockHtml(draft, id);
+      setDraftChanged(!!a && !!d && a !== d);
+    });
+    return () => void (live = false);
+  }, [view, b.block, changeKind, p.originalDraft]); // eslint-disable-line react-hooks/exhaustive-deps
+  const c = b.change;
+  if (!c || !b.block) return null;
   if (view === "original") {
     // 只挪了位置的块内容跟着原版走，不用提醒；新增的块原版里没有
     if (c.change !== "modified" && c.change !== "removed") return null;
@@ -45,51 +135,35 @@ export function AbBlockCard({ handle, view, changes, editable, baseline }: { han
       </Shell>
     );
   }
-  const original = async () => {
-    const src = await baseline();
-    const html = src ? blockHtml(src, block) : null;
-    if (!html) toast.error(t("没取到原版的这一块"));
-    return html;
-  };
-  const compare = async () => {
-    if (comparing) {
-      handle.clearPreview();
-      return setComparing(null);
-    }
-    const html = await original();
-    if (!html) return;
-    handle.previewReplace(block, html);
-    setComparing(block);
-  };
-  const revert = async () => {
-    const html = await original();
-    if (!html) return;
-    handle.clearPreview();
-    setComparing(null);
-    handle.applyOps([{ op: "replace", id: block, html }]);
-    toast.success(t("这块已还原成原版"), { description: t("⌘Z 能撤回") });
-  };
-  const modified = c.change === "modified";
   return (
     <Shell title={changeLabel(c, "b")} name={c.name}>
       <p className="m-0 text-micro text-ink-3">
-        {c.change === "added" ? t("这块只在版本 B 里有；原版没有它。") : c.change === "moved" ? t("这块在版本 B 里换了位置，内容和原版一样。") : t("这块和原版不同；发布时只把改过的块变成改动清单。")}
+        {c.change === "added" ? t("这块只在版本 B 里有；线上版本（对照组）没有它。") : c.change === "moved" ? t("这块在版本 B 里换了位置，内容和线上版本（对照组）一样。") : t("这块和线上版本（对照组）不同；发布时只把改过的块变成改动清单。")}
       </p>
-      {modified && (
+      {draftChanged && (
+        <p className="m-0 text-micro text-warn-fg" data-abtest-draft-changed>
+          {t("原版草稿里这块也改过（还没发布）：测试比的是线上版本，草稿里的改动不进测试。")}
+        </p>
+      )}
+      {b.canCompare && (
         <div className="flex flex-wrap gap-1.5">
-          <Button size="sm" variant="secondary" aria-pressed={!!comparing} onClick={() => void compare()} data-abtest-compare>
-            {comparing ? <EyeOff /> : <Eye />}
-            {comparing ? t("看版本 B") : t("和原版对照")}
+          <Button size="sm" variant="secondary" aria-pressed={b.comparing} onClick={() => void b.compare()} data-abtest-compare>
+            {b.comparing ? <EyeOff /> : <Eye />}
+            {b.comparing ? t("看版本 B") : t("看线上版本（对照组）")}
           </Button>
-          {editable && (
-            <Button size="sm" variant="secondary" onClick={() => void revert()} data-abtest-revert>
+          {p.editable && (
+            <Button size="sm" variant="secondary" onClick={() => void b.revert()} data-abtest-revert>
               <RotateCcw />
-              {t("还原成原版")}
+              {t("还原成线上版本")}
             </Button>
           )}
         </div>
       )}
-      {comparing && <p className="m-0 text-micro text-accent-ink" role="status">{t("画布上临时显示的是原版的这一块，没有改动版本 B。")}</p>}
+      {b.comparing && (
+        <p className="m-0 text-micro text-accent-ink" role="status">
+          {t("画布上临时显示的是线上版本（对照组）的这一块，没有改动版本 B。")}
+        </p>
+      )}
     </Shell>
   );
 }

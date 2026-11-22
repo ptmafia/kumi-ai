@@ -47,10 +47,12 @@ import { useAbTests, type AbTests } from "@/features/abtests/useAbTests";
 import { useNewAbTest } from "@/features/abtests/NewAbTestEntry";
 import { VariantBar, VariantSwitch, type VariantView } from "@/features/abtests/VariantSwitch";
 import { AbTestSettingsDrawer } from "@/features/abtests/AbTestSettingsDrawer";
-import { AbBlockCard } from "@/features/abtests/AbBlockCard";
+import { AbBlockCard, AbToolbarActions } from "@/features/abtests/AbBlockCard";
+import type { EditorContext } from "../../../../shared/editor-context.ts";
 import { PrereqDialog } from "@/features/abtests/PrereqDialog";
+import { useAlign, VariantHealthBar } from "@/features/abtests/AlignDialog";
 import { AbTestHostContext, type AbTestHost } from "@/features/abtests/host";
-import { applyAbMarks, type AbMark } from "@/features/abtests/canvasMarks";
+import { CanvasMarks, type AbMark } from "@/features/abtests/CanvasMarks";
 import { changeLabel } from "@/features/abtests/model";
 import { blockIn } from "@/features/abtests/dom";
 import { restoreAbTest, trashAbTest } from "@/features/abtests/api";
@@ -128,11 +130,13 @@ function EditorBody({
   const inB = variantB && !!abTest;
   const variant = useMemo(() => (inB && abTest ? { testId: abTest.id, editable: abTest.status === "draft" } : null), [inB, abTest?.id, abTest?.status]); // eslint-disable-line react-hooks/exhaustive-deps
   const ed = useLpEditor(id, data.workspace.role, variant);
+  // 「现在在哪一版」按画布上实际载入的那一份（切换途中、载入失败时地址已经变了，画布还是上一份；评审 I1）
+  const shownB = !!abTest && ed.loadedTestId === abTest.id;
   const { handle, session, record, draft } = ed;
   usePageTitle(record?.name);
   // 页面引用了却没加载的字体：打开时、AI 改完一轮后按字体库 → Google 字体自动补上（编辑页签、能编辑时；fonts/useFontAutoResolve.ts）
   // 版本 B 里不自动补字体：字体是两版共用的外壳，在原版里补
-  useFontAutoResolve({ handle: tab === "edit" && !variant ? handle : null, canEdit: ed.canEdit && !ed.readOnly, busy: ed.locked || ed.aiRunning || draft.status === "conflict", rev: draft.rev });
+  useFontAutoResolve({ handle: tab === "edit" && !variant && !shownB ? handle : null, canEdit: ed.canEdit && !ed.readOnly, busy: ed.locked || ed.aiRunning || draft.status === "conflict", rev: draft.rev });
   const root = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(1440);
   useEffect(() => {
@@ -157,7 +161,7 @@ function EditorBody({
   // ── A/B 测试（Task 20）：切换、「B 改了」标记、测试设置、三处入口里编辑器的两处（顶栏「⋯」、AI 建议卡） ──
   const [abOpen, setAbOpen] = useState(false);
   const [abFix, setAbFix] = useState<AbTestPrereq | null>(null);
-  const view: VariantView = variant ? "b" : "original";
+  const view: VariantView = shownB ? "b" : "original";
   /** 对页面有编辑权限（新建 / 删除测试、改设置；ed.canEdit 在版本 B 里还要求测试是草稿） */
   const canEditPage = canEditRole(data.workspace.role) && (record?.permission === "edit" || record?.permission === "manage");
   const routeFor = useCallback(
@@ -169,10 +173,16 @@ function EditorBody({
     if (variantB && ab.loaded && !abTest) replaceRoute(routeFor("original"));
   }, [variantB, ab.loaded, abTest, routeFor]);
   /** 切换原版 ↔ 版本 B：先存掉没存的改动（冲突时这份改动本来就要丢，直接切），清掉选中，再换地址（编辑器随之整份载入） */
+  // AI 在改时不能切（这一轮的改动落在哪一版由开始时定）：两项不可用并写明原因（评审 I2）
+  const switchBlocked = ed.aiRunning ? t("AI 正在改，等这一轮结束再切换版本") : null;
   const switchView = useCallback(
     async (v: VariantView) => {
-      if (!abTest || v === view || ed.switching) return;
-      if (draft.status !== "conflict") {
+      // 载入失败时（画布还是上一份）可以切回去
+      if (!abTest || v === view || (ed.switching && !ed.switchFailed)) return;
+      if (switchBlocked) return void toast.info(switchBlocked, { id: "abtest-switch-blocked" });
+      // 正在「看改动」（区块建议的预览层）：先退出对照
+      ed.endPreview();
+      if (draft.status !== "conflict" && !ed.switchFailed) {
         try {
           await draft.flush();
         } catch (e) {
@@ -183,23 +193,25 @@ function EditorBody({
       if (handle?.inspector().open) handle.closeInspector();
       replaceRoute(routeFor(v));
     },
-    [abTest, view, ed.switching, draft, handle, routeFor],
+    [abTest, view, ed, switchBlocked, draft, handle, routeFor],
   );
+  // AI 面板每条消息带的编辑器上下文（原版也显式带；shared/editor-context.ts）
+  const editorContext: EditorContext = useMemo(() => ({ module: "landing_page", assetId: id, view: shownB ? "b" : "original", ...(abTest ? { abTestId: abTest.id } : {}) }), [id, shownB, abTest?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const switchRef = useRef(switchView);
   switchRef.current = switchView;
   // 版本 B 存好一笔：重新取「B 改了」
   const refreshChanges = ab.refreshChanges;
   useEffect(() => {
-    if (variant && draft.status === "saved" && !draft.loading) refreshChanges();
-  }, [variant, draft.rev, draft.status, draft.loading, refreshChanges]);
+    if (shownB && draft.status === "saved" && !draft.loading) refreshChanges();
+  }, [shownB, draft.rev, draft.status, draft.loading, refreshChanges]);
   const abChanges = abTest ? ab.changes : null;
   // 画布与图层上的标记：版本 B 里「B 改了 / B 新增 / B 挪了位置」；原版里被 B 改过的块「B 有另一版」、B 删掉的块「B 里删掉了」
   const canvasMarks: AbMark[] = useMemo(
     () =>
-      !abChanges || tab === "preview"
+      !abChanges || tab === "preview" || ed.switching
         ? []
         : abChanges.flatMap((c): AbMark[] =>
-            variant
+            shownB
               ? c.change === "removed"
                 ? []
                 : [{ id: c.id, label: changeLabel(c, "b"), tone: c.change === "added" ? "added" : "changed" }]
@@ -207,14 +219,13 @@ function EditorBody({
                 ? [{ id: c.id, label: changeLabel(c, "original"), tone: "other" }]
                 : [],
           ),
-    [abChanges, variant, tab],
+    [abChanges, shownB, tab, ed.switching],
   );
-  useEffect(() => applyAbMarks(handle, canvasMarks), [handle, canvasMarks, ed.tick, draft.rev]);
   // 原版里改了一块被 B 改过的块：就地说一句「版本 B 里这块不会跟着变」（每块一次）
   const warnedBlocks = useRef(new Set<string>());
   const draftValue = draft.value;
   useEffect(() => {
-    if (variant || !abChanges?.length || !handle || draft.status !== "dirty") return;
+    if (shownB || variant || !abChanges?.length || !handle || draft.status !== "dirty") return;
     const target = handle.selection();
     const block = target ? blockIn(handle.frame(handle.focusFrame())?.document, target, new Set(handle.layerItems().map((i) => i.ptId))) : null;
     const c = block ? abChanges.find((x) => x.id === block && x.change === "modified") : undefined;
@@ -222,9 +233,12 @@ function EditorBody({
     warnedBlocks.current.add(c.id);
     toast(t("版本 B 里「{name}」不会跟着变", { name: c.name || c.id }), { id: `ab-other-${c.id}`, description: t("这块在版本 B 里是另一版；没被 B 改过的块两版一起变。"), duration: 8000 });
   }, [draftValue]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 选中的元素所在的顶层区块（覆盖层不给它画角标，免得和浮动工具条叠在一起）
+  const selection = handle?.selection() ?? null;
+  const selectedTop = selection && handle && canvasMarks.length ? blockIn(handle.frame(handle.focusFrame())?.document, selection, new Set(handle.layerItems().map((i) => i.ptId))) : null;
   const layerMarks: LayerAbMarks | undefined = useMemo(
-    () => (abChanges ? { byId: new Map(canvasMarks.map((m) => [m.id, m.label])), removed: variant ? abChanges.filter((c) => c.change === "removed").map((c) => ({ id: c.id, name: c.name })) : [] } : undefined),
-    [abChanges, canvasMarks, variant],
+    () => (abChanges ? { byId: new Map(canvasMarks.map((m) => [m.id, m.label])), removed: shownB ? abChanges.filter((c) => c.change === "removed").map((c) => ({ id: c.id, name: c.name })) : [] } : undefined),
+    [abChanges, canvasMarks, shownB],
   );
   const toPublish = useCallback(() => {
     const goPublish = () => go({ name: "landingPageEdit", id, tab: "publish" });
@@ -241,7 +255,14 @@ function EditorBody({
     replaceRoute(routeFor("b"));
   }, [draft, handle, routeFor]);
   const entry = useNewAbTest({
-    page: { id, url: record?.url ?? null, domain: record?.domain ? { id: record.domain.id, host: record.domain.host } : null },
+    page: {
+      id,
+      url: record?.url ?? null,
+      domain: record?.domain ? { id: record.domain.id, host: record.domain.host } : null,
+      // 原版草稿有没发布的改动（打开后又改过、存过也算）：新建前先问一句
+      unpublished: !!record?.publishedVersion && (!!record.hasUnpublishedChanges || (!shownB && draft.rev !== record.draftRev)),
+      liveVersion: record?.publishedVersion ?? null,
+    },
     onCreated: (v) => {
       ab.adopt(v);
       void enterB();
@@ -259,7 +280,7 @@ function EditorBody({
   const deleteTest = useCallback(async () => {
     if (!abTest) return;
     const { id: testId, name } = abTest;
-    if (variant) await draft.flush().catch(() => {});
+    if (shownB) await draft.flush().catch(() => {});
     try {
       await trashAbTest(testId);
     } catch (e) {
@@ -272,17 +293,26 @@ function EditorBody({
       description: t("在回收站里，可以恢复。"),
       action: { label: t("undo::撤回"), onClick: () => void restoreAbTest(testId).then(() => ab.reload(), (e: Error) => toast.error(e.message)) },
     });
-  }, [abTest, variant, draft, routeFor, ab]);
+  }, [abTest, shownB, draft, routeFor, ab]);
+  // 对齐到新的线上版本（草稿阶段原版发布了新版本）：对齐 / 撤回之后重取测试与「B 改了」，画布在版本 B 上时重载版本 B
+  const align = useAlign({
+    testId: abTest?.id ?? null,
+    onDone: () => {
+      void ab.reload();
+      if (shownB) void ed.reload().catch(() => {});
+    },
+  });
   const abHost: AbTestHost = useMemo(
     () => ({
       pageId: id,
       active: abTest ? { id: abTest.id, origin: abTest.origin } : null,
       busy: entry.busy,
+      inB: shownB,
       blocked: !canEditPage ? t("你只能查看这个落地页") : ed.aiRunning ? t("AI 正在改，等这一轮结束") : null,
       makeFromSuggestion: (sessionId, stepId, key) => void entry.start({ sessionId, stepId, key }),
       openB: () => void switchRef.current("b"),
     }),
-    [id, abTest, entry.busy, entry.start, canEditPage, ed.aiRunning], // eslint-disable-line react-hooks/exhaustive-deps
+    [id, abTest, entry.busy, entry.start, canEditPage, ed.aiRunning, shownB], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   // 区块数据层（Task 15）：默认关；开关写进地址（发布页「在编辑器里看区块数据」直接带着打开）
@@ -356,8 +386,8 @@ function EditorBody({
   abTestRef.current = !!abTest;
   const viewRef = useRef(view);
   viewRef.current = view;
-  const dataAllowed = useRef(!variant);
-  dataAllowed.current = !variant;
+  const dataAllowed = useRef(!variant && !shownB);
+  dataAllowed.current = !variant && !shownB;
   useEffect(() => {
     if (!handle || preview) return;
     const typing = (el: EventTarget | null) => el instanceof Element && !!el.closest("input, textarea, select, [contenteditable='true'], [contenteditable=''], [data-composer-root], [role='dialog'], [role='menu']");
@@ -582,14 +612,16 @@ function EditorBody({
       onDetached={ed.panelDetached}
       request={ed.aiRequest}
       chips={dataChips}
-      notice={variant ? t("正在看版本 B：AI 的改动只写进版本 B，原版不动") : suggestionHost.preview ? t("正在看改动：发消息前会先退出对照") : null}
-      editedAssetId={variant?.testId}
-      sendPrefix={variant ? t("在版本 B 里改：") : null}
+      notice={suggestionHost.preview ? t("正在看改动：发消息前会先退出对照") : null}
+      editedAssetId={shownB ? abTest?.id : undefined}
+      editorContext={editorContext}
+      contextChip={shownB ? { label: t("版本 B"), title: t("你在看版本 B：AI 的改动只写进版本 B，原版不动"), icon: SquareSplitHorizontal } : null}
+      copy={shownB ? { title: t("让 AI 改版本 B"), description: t("说一句就改版本 B：换文案、换块、调样式……原版不动，改动当场出现在画布上，⌘Z 能撤回。"), placeholder: t("改版本 B 的哪里，或者问它…") } : null}
       extra={
         <>
           {wide && <PlanStrip ed={ed} />}
           {/* 设计规范改的是主题（两版共用的外壳）：版本 B 里不放 */}
-          {!variant && <DesignSpecStrip pageId={id} ed={ed} />}
+          {!shownB && !variant && <DesignSpecStrip pageId={id} ed={ed} />}
         </>
       }
     />
@@ -613,6 +645,9 @@ function EditorBody({
         onFixPrereq={() => ab.prereq && setAbFix(ab.prereq)}
         onPublishOriginal={toPublish}
         onDelete={() => void deleteTest()}
+        health={ab.health}
+        onAlign={align.run}
+        aligning={align.busy}
       />
     ) : null;
   // 测试设置在窄屏也停成一列（画布让位，不盖住画布与浮动工具条）；窄屏打开检视面板时它照常收起
@@ -666,9 +701,9 @@ function EditorBody({
               }
             : undefined
         }
-        variantSwitch={abTest ? <VariantSwitch view={view} changes={abChanges ? abChanges.length : null} onChange={(v) => void switchView(v)} /> : undefined}
+        variantSwitch={abTest ? <VariantSwitch view={view} changes={abChanges ? abChanges.length : null} onChange={(v) => void switchView(v)} blocked={switchBlocked} /> : undefined}
         variant={
-          variant
+          shownB
             ? {
                 settingsOpen: abOpen,
                 onSettings: () => {
@@ -710,8 +745,22 @@ function EditorBody({
           ) : undefined
         }
       />
-      <EditorBanner ed={ed} onOriginal={() => void switchView("original")} />
-      {variant && !preview && <VariantBar onOriginal={() => void switchView("original")} />}
+      <EditorBanner ed={ed} hasTest={!!abTest} onOriginal={() => void switchView("original")} />
+      {shownB && !preview && <VariantBar onOriginal={() => void switchView("original")} />}
+      {abTest && !preview && (shownB || ab.health?.baseOutdated) && (
+        <VariantHealthBar
+          health={ab.health}
+          baseVersion={abTest.baseVersion}
+          canAlign={canEditPage && abTest.status === "draft"}
+          aligning={align.busy}
+          onAlign={align.run}
+          onOpenSettings={() => {
+            if (!wide) closeInspector();
+            setCheckOpen(false);
+            setAbOpen(true);
+          }}
+        />
+      )}
       {/* 来自企划：AI 面板停靠时在面板顶上，抽屉 / 只读时放在这里，始终看得到、能回企划 */}
       {!(wide && showAi) && !preview && <PlanStrip ed={ed} />}
       <div className="relative flex min-h-0 flex-1">
@@ -728,7 +777,7 @@ function EditorBody({
             onApplySource={ed.applySource}
             domainId={record?.domain?.id ?? null}
             className={compact ? "w-[232px]" : "w-[256px]"}
-            variant={variant ? { onOriginal: () => void switchView("original") } : undefined}
+            variant={shownB ? { onOriginal: () => void switchView("original") } : undefined}
             abMarks={layerMarks}
           />
         )}
@@ -749,6 +798,8 @@ function EditorBody({
                   // 专注布局：有区块数字时只看焦点那一帧（另一端与预览帧在 src/styles/base.css 里隐藏）
                   data-lp-focus-only={dl.on && dl.mode === "blocks" ? dl.focus : undefined}
                 />
+                {/* 「B 改了」标记：画布外面的一层覆盖层（不进帧、不接指针），跟着相机走 */}
+                {handle && canvasMarks.length > 0 && <CanvasMarks handle={handle} marks={canvasMarks} selected={selectedTop} tick={ed.tick} />}
                 {/* 看改动的对照条：浮在画布上方正中（不盖数据条与检视面板） */}
                 <SuggestionPreviewBar />
                 {/* 快捷出图卡片：浮在画布右上角（不盖检视面板与数据条，它们在画布容器外侧） */}
@@ -792,10 +843,11 @@ function EditorBody({
             </div>
           ))}
       </div>
-      {session && <CanvasSlots session={session} host={host} locked={ed.locked} busy={ed.aiRunning} readOnly={ed.readOnly} inspectorTop={
+      {session && <CanvasSlots session={session} host={host} locked={ed.locked} busy={ed.aiRunning} readOnly={ed.readOnly} toolbarExtra={abChanges && handle && shownB ? <AbToolbarActions handle={handle} view={view} changes={abChanges} editable={ed.canEdit && !ed.locked} baseline={ab.baseline} originalDraft={record.draft ?? null} /> : null}
+          inspectorTop={
             <>
               {dl.on && <BlockDataCard dl={dl} onAskAi={ed.canEdit ? fixBlock : undefined} />}
-              {abChanges && handle && <AbBlockCard handle={handle} view={view} changes={abChanges} editable={!!variant && ed.canEdit && !ed.locked} baseline={ab.baseline} />}
+              {abChanges && handle && <AbBlockCard handle={handle} view={view} changes={abChanges} editable={shownB && ed.canEdit && !ed.locked} baseline={ab.baseline} originalDraft={record.draft ?? null} />}
             </>
           }
         />
@@ -804,6 +856,7 @@ function EditorBody({
       <MediaDialog pageId={id} kind={media?.kind ?? null} mode={media?.mode ?? "insert"} onClose={() => setMedia(null)} onPick={onMediaPick} designSpecId={record.settings.designSpecId ?? null} />
       <VersionsDrawer pageId={id} open={versionsOpen} onClose={() => setVersionsOpen(false)} canEdit={ed.canEdit} flush={draft.flush} onRestored={ed.reload} />
       {entry.dialog}
+      {align.dialog}
       <PrereqDialog
         prereq={abFix}
         page={{ id, url: record.url, domain: record.domain ? { id: record.domain.id, host: record.domain.host } : null }}

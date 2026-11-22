@@ -4,7 +4,9 @@
  * 409 abtest_shell_changed 带 details.what（版本 B 只保存区块）。回收站走资产接口。
  */
 import { api, del, patch, post, put } from "@/api";
-import type { AbChangedBlock, AbTestPrereq, AbTestSummary, AbTestView, AbVariantSource } from "../../../shared/abtests/api.ts";
+import type { AbAlignResult, AbChangedBlock, AbTestPrereq, AbTestSummary, AbTestView, AbVariantSource } from "../../../shared/abtests/api.ts";
+import type { AbDiffProblem } from "../../../shared/abtests/diff.ts";
+import type { LandingPageIssue } from "../../../shared/landing-pages/api.ts";
 import type { AbTestSettingsPatch } from "../../../shared/abtests/schema.ts";
 
 const enc = encodeURIComponent;
@@ -21,9 +23,17 @@ export const getAbTest = (id: string) => api<AbTestView>(`/ab-tests/${enc(id)}`)
 export const updateAbTest = (id: string, body: { name?: string; settings?: AbTestSettingsPatch }) => patch<AbTestView>(`/ab-tests/${enc(id)}`, body);
 export const getAbVariant = (id: string) => api<AbVariantSource>(`/ab-tests/${enc(id)}/variant`);
 export const saveAbVariant = (id: string, baseRev: number, source: string) => put<{ rev: number; source?: string }>(`/ab-tests/${enc(id)}/variant`, { baseRev, source });
-export const abTestChanges = (id: string) => api<{ blocks: AbChangedBlock[] }>(`/ab-tests/${enc(id)}/changes`);
+/** 「B 改了」与版本 B 现在发布不了的原因（problems 改动清单的问题 / issues 版本 B 自己的阻止项）；对照组过时（baseOutdated）时先对齐 */
+export type AbChanges = { blocks: AbChangedBlock[]; baseOutdated: boolean; publishedVersion: number | null; problems: AbDiffProblem[]; issues: LandingPageIssue[] };
+export const abTestChanges = (id: string) => api<AbChanges>(`/ab-tests/${enc(id)}/changes`);
+/** 把版本 B 对齐到新的线上版本（冲突块给 keep_b / take_live；有没决定的冲突时什么都不写、返回冲突清单） */
+export const alignAbTest = (id: string, resolutions: Record<string, "keep_b" | "take_live"> = {}) => post<AbAlignResult>(`/ab-tests/${enc(id)}/align`, { resolutions });
+/** 撤回版本 B 的一笔修订（对齐那一笔撤回时对照组一起回到旧的） */
+export const undoVariantRevision = (id: string, rev: number) => post<AbVariantSource>(`/ab-tests/${enc(id)}/variant/revisions/${rev}/undo`, {});
 /** 建测试时的线上版本的源（「还原成原版」「和原版对照」取那一块；发布时的对照组就是它） */
 export const landingVersionSource = (pageId: string, version: number) => api<{ source: string }>(`/landing-pages/${enc(pageId)}/versions/${version}/source`);
 /** 草稿状态的测试进回收站（可恢复）；进行中的服务端 409 abtest_running */
 export const trashAbTest = (id: string) => del(`/assets/${enc(id)}`);
+/** 刚建好就撤回：彻底删掉（不留回收站条目） */
+export const purgeAbTest = (id: string) => del(`/assets/${enc(id)}?purge=1`);
 export const restoreAbTest = (id: string) => post(`/assets/${enc(id)}/restore`);

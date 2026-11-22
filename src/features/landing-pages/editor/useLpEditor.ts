@@ -91,11 +91,15 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0],
   const [previewing, setPreviewing] = useState(false);
   const previewGuard = useRef<(() => void) | null>(null);
   const setPreviewGuard = useCallback((fn: (() => void) | null) => void (previewGuard.current = fn), []);
+  /** 退出「看改动」（切换版本前）：没在看时什么都不做 */
+  const endPreview = useCallback(() => previewGuard.current?.(), []);
 
   // 版本 B：载入按现在要看的（variantRef），保存按草稿载入时对的那一份（loadedFor）——切换途中还没存的改动不会存错地方
   const variantRef = useRef(variant);
   variantRef.current = variant;
   const loadedFor = useRef<string | null>(null);
+  /** 画布上实际载入的是哪一份（测试资产 id；原版为 null）：「现在在哪一版」按它判断，不按地址 */
+  const [loadedTestId, setLoadedTestId] = useState<string | null>(null);
   const [sharedRejected, setSharedRejected] = useState<string | null>(null);
   const load = useCallback(async () => {
     try {
@@ -105,12 +109,14 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0],
         setRecord(r);
         setLoadError(null);
         loadedFor.current = v.testId;
+        setLoadedTestId(v.testId);
         return { rev: b.rev, value: b.source };
       }
       const r = await getLandingPage(id);
       setRecord(r);
       setLoadError(null);
       loadedFor.current = null;
+      setLoadedTestId(null);
       return { rev: r.draftRev, value: r.draft };
     } catch (e) {
       const err = e as { status?: number; message?: string };
@@ -281,23 +287,28 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0],
   // 换版本（原版 ↔ 版本 B）：按新的那一份重新载入草稿（宿主切换前已 flush），整份载入编辑器
   const variantKey = variant?.testId ?? null;
   const firstVariant = useRef(variantKey);
+  // 载入失败：画布上还是上一份，保持锁住（不让改动落到半路），横幅给「重试」
+  const [switchFailed, setSwitchFailed] = useState(false);
+  const [switchTry, setSwitchTry] = useState(0);
   useEffect(() => {
-    if (firstVariant.current === variantKey) return;
+    if (firstVariant.current === variantKey && !switchTry) return;
     firstVariant.current = variantKey;
     let alive = true;
     setSwitching(true);
+    setSwitchFailed(false);
     setSharedRejected(null);
-    void draft
-      .reload()
-      .catch(() => toast.error(variantKey ? t("版本 B 没打开，稍后再切") : t("原版没打开，稍后再切")))
-      .finally(() => {
+    void draft.reload().then(
+      () => {
         if (!alive) return;
         forceLoad.current = true;
         setSwitchSeq((n) => n + 1);
         setSwitching(false);
-      });
+      },
+      () => alive && setSwitchFailed(true),
+    );
     return () => void (alive = false);
-  }, [variantKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [variantKey, switchTry]); // eslint-disable-line react-hooks/exhaustive-deps
+  const retrySwitch = useCallback(() => setSwitchTry((n) => n + 1), []);
 
   // 保存后服务端改写了外链图片地址：只改那几个地址
   useEffect(() => {
@@ -506,9 +517,13 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0],
       revertApplied,
       variant,
       switching,
+      switchFailed,
+      retrySwitch,
+      endPreview,
+      loadedTestId,
       sharedRejected,
     }),
-    [id, record, loadError, draft, session, tick, rejection, canEdit, readOnly, aiRunning, locked, viewer, beforeSend, setAiRunning, sendFailed, panelDetached, onEdited, reload, check, refreshCheck, missingComponents, provideLibrary, aiRequest, askAi, applySource, previewing, setPreviewing, setPreviewGuard, revertApplied, variant, switching, sharedRejected],
+    [id, record, loadError, draft, session, tick, rejection, canEdit, readOnly, aiRunning, locked, viewer, beforeSend, setAiRunning, sendFailed, panelDetached, onEdited, reload, check, refreshCheck, missingComponents, provideLibrary, aiRequest, askAi, applySource, previewing, setPreviewing, setPreviewGuard, revertApplied, variant, switching, switchFailed, retrySwitch, endPreview, loadedTestId, sharedRejected],
   );
 }
 

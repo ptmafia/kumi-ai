@@ -125,6 +125,12 @@ export function BlockSuggestionsCard({ stepId, details, onAsk, canEdit }: { step
               <div className="flex min-w-0 flex-wrap items-center gap-1.5 pt-0.5 pl-7">
                 {!states ? (
                   <Spinner className="size-3.5" label={t("正在载入…")} />
+                ) : abHere?.inB ? (
+                  // 正在看版本 B：建议是给原版的，只写状态（评审 I6）
+                  <p className="m-0 flex items-center gap-1 text-caption text-ink-3" data-lp-suggestion-inb>
+                    <SquareSplitHorizontal aria-hidden className="size-3.5 shrink-0 text-accent-ink" />
+                    {abHere.active?.origin === `lpbs:${stepId}:${s.key}` ? t("现在的版本 B 就是按这条建议做的") : status === "adopted" ? t("已采用到原版") : t("建议是给原版的：切回原版再看改动或采用")}
+                  </p>
                 ) : !inEditor ? (
                   status === "adopted" ? (
                     <AdoptedNote rev={st?.rev} />
@@ -211,10 +217,23 @@ function MakeAbTest({ ab, origin, onMake }: { ab: NonNullable<ReturnType<typeof 
         {ab.active.origin === origin ? t("已做成 A/B 测试 · 打开版本 B") : t("这页已有 A/B 测试 · 打开版本 B")}
       </Button>
     );
+  // 不能做时按钮照样能聚焦（aria-disabled），原因写在旁边
   return (
-    <Button size="sm" variant="secondary" disabled={!!ab.blocked || ab.busy} title={ab.blocked ?? t("拿不准就先测：版本 B 预填这条建议的改动，原版不动")} onClick={onMake} data-lp-suggestion-abtest>
-      {ab.busy ? <Spinner className="size-3" /> : <SquareSplitHorizontal />}
-      {t("做成 A/B 测试")}
-    </Button>
+    <>
+      <Button
+        size="sm"
+        variant="secondary"
+        aria-disabled={!!ab.blocked || undefined}
+        disabled={ab.busy}
+        className={cn(ab.blocked && "opacity-50")}
+        title={ab.blocked ?? t("拿不准就先测：版本 B 预填这条建议的改动，原版不动")}
+        onClick={() => !ab.blocked && onMake()}
+        data-lp-suggestion-abtest
+      >
+        {ab.busy ? <Spinner className="size-3" /> : <SquareSplitHorizontal />}
+        {t("做成 A/B 测试")}
+      </Button>
+      {ab.blocked && <span className="text-micro text-ink-3" data-lp-suggestion-abtest-why>{ab.blocked}</span>}
+    </>
   );
 }

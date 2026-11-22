@@ -21,6 +21,8 @@ import { useStickToBottom } from "@/features/conversation/useStickToBottom";
 import { formatListTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { onModuleEdited, type ModuleEditedEvent } from "./moduleEvents";
+import type { EditorContext } from "../../../shared/editor-context.ts";
+import type { ComposerContextChip } from "@/features/conversation/Composer";
 import { useModuleSession, type ModuleSessionItem } from "./useModuleSession";
 
 export type { ModuleEditedEvent };
@@ -54,8 +56,13 @@ type Props = {
   notice?: string | null;
   /** AI 改好的一笔按哪份资产认领（缺省 assetId）：落地页在看 A/B 测试的版本 B 时是测试资产（版本 B 的改动按它发） */
   editedAssetId?: string;
-  /** 发出去的话前面带上的上下文（看得到；落地页看版本 B 时「在版本 B 里改：」），斜杠命令不带 */
-  sendPrefix?: string | null;
+  /**
+   * 编辑器上下文（shared/editor-context.ts）：随每条消息结构化地带上（普通、斜杠命令、编辑重发），正文不加字；
+   * contextChip 是输入框里不可删的上下文标签（落地页看版本 B 时「版本 B」），copy 换掉还没有会话时的说明与输入框占位
+   */
+  editorContext?: EditorContext | null;
+  contextChip?: ComposerContextChip | null;
+  copy?: PanelCopy | null;
 };
 
 /** 输入框上方的一个能力芯片：label 是芯片上的字，onPick 由编辑器决定发什么（通常是带上下文的一句话） */
@@ -91,6 +98,8 @@ function ChipRow({ chips, disabled, notice }: { chips?: PanelChip[]; disabled: b
 export type PanelRequest = { id: number; text: string; send: boolean; skill?: string };
 
 /** 面板上随模块变的几句话（栏头、还没有会话时的说明、输入框占位） */
+/** 还没有会话时的说明与输入框占位（宿主可以换：落地页看版本 B 时说版本 B） */
+export type PanelCopy = { title: string; description: string; placeholder: string };
 function panelCopy(module: ModuleId): { subtitle: string; title: string; description: string; placeholder: string } {
   if (module === "form")
     return { subtitle: t("这份表单的会话"), title: t("让 AI 改这份表单"), description: t("加题、改措辞、按答案跳转、补译文……说一句就改，改动当场出现在中间的预览里，⌘Z 能撤回。"), placeholder: t("改什么，或者问它…") };
@@ -136,7 +145,7 @@ function usePanelRequest(request: PanelRequest | null | undefined, value: string
  * 绑定这份资产的**同一个 Kumi 会话**的紧凑视图——消息流、卡片、输入框、停止都是会话页的同一套部件（useConversation + Transcript + Composer，
  * 与 Agent 编辑器的调试窄栏同一种排法），不是另一套聊天。顶部「历史」切换这个人在这份资产上的其他对话、或新开一段。
  */
-export function AiPanel({ assetId, assetName, module, data, refresh, onBeforeSend, onEdited, onRunStateChange, onSendFailed, onDetached, request, extra, onAttention, chips, notice, editedAssetId, sendPrefix }: Props) {
+export function AiPanel({ assetId, assetName, module, data, refresh, onBeforeSend, onEdited, onRunStateChange, onSendFailed, onDetached, request, extra, onAttention, chips, notice, editedAssetId, editorContext, contextChip, copy }: Props) {
   const { state, switchTo, startNew, ensure, reload } = useModuleSession(module, assetId);
   // AI 改好的一笔交给编辑器：只认这份资产（moduleEvents 按 id 过滤）
   const edited = useRef(onEdited);
@@ -174,9 +183,9 @@ export function AiPanel({ assetId, assetName, module, data, refresh, onBeforeSen
           />
         </div>
       ) : state.sessionId ? (
-        <PanelConversation key={state.sessionId} sessionId={state.sessionId} data={data} refresh={refresh} onBeforeSend={onBeforeSend} onRunStateChange={onRunStateChange} onDetached={onDetached} module={module} request={request} onAttention={onAttention} chips={chips} notice={notice} sendPrefix={sendPrefix} />
+        <PanelConversation key={state.sessionId} sessionId={state.sessionId} data={data} refresh={refresh} onBeforeSend={onBeforeSend} onRunStateChange={onRunStateChange} onDetached={onDetached} module={module} request={request} onAttention={onAttention} chips={chips} notice={notice} editorContext={editorContext} contextChip={contextChip} copy={copy} />
       ) : (
-        <PanelStart module={module} onBeforeSend={onBeforeSend} onSendFailed={onSendFailed} request={request} chips={chips} notice={notice} sendPrefix={sendPrefix} start={() => ensure(module === "landing_page" ? t("改落地页「{name}」", { name: assetName }) : t("改「{name}」", { name: assetName }))} />
+        <PanelStart module={module} onBeforeSend={onBeforeSend} onSendFailed={onSendFailed} request={request} chips={chips} notice={notice} contextChip={contextChip} copy={copy} start={() => ensure(module === "landing_page" ? t("改落地页「{name}」", { name: assetName }) : t("改「{name}」", { name: assetName }))} />
       )}
     </aside>
   );
@@ -227,7 +236,8 @@ function HistoryMenu({ sessions, current, onPick, onNew }: { sessions: ModuleSes
  * 还没有会话（第一次用、或点了「新开对话」）：只有输入框。发第一条时先存掉编辑器里没存的改动，再建会话（POST /sessions 带 build），
  * 这条交给会话的 outbox，挂上 PanelConversation 后由它发出——和首页发第一条同一条路。建失败时输入留在框里。
  */
-function PanelStart({ module, onBeforeSend, onSendFailed, start, request, chips, notice, sendPrefix }: { module: ModuleId; onBeforeSend?: () => Promise<void>; onSendFailed?: () => void; start: () => Promise<string>; request?: PanelRequest | null; chips?: PanelChip[]; notice?: string | null; sendPrefix?: string | null }) {
+function PanelStart({ module, onBeforeSend, onSendFailed, start, request, chips, notice, contextChip, copy }: { module: ModuleId; onBeforeSend?: () => Promise<void>; onSendFailed?: () => void; start: () => Promise<string>; request?: PanelRequest | null; chips?: PanelChip[]; notice?: string | null; contextChip?: ComposerContextChip | null; copy?: PanelCopy | null }) {
+  const pc = { ...panelCopy(module), ...(copy ?? {}) };
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
   const send = async (override?: { text: string; skill: string }) => {
@@ -243,7 +253,8 @@ function PanelStart({ module, onBeforeSend, onSendFailed, start, request, chips,
     }
     try {
       const id = await start();
-      setOutbox(id, !override && sendPrefix && !text.startsWith("/") ? `${sendPrefix}${text}` : text, [], { reasoningLevel: null, ...(override ? { command: { skill: override.skill, input: text } } : {}) });
+      // 编辑器上下文不进正文：这条交给会话视图发出时（useConversation 的 editorContext）一起带上
+      setOutbox(id, text, [], { reasoningLevel: null, ...(override ? { command: { skill: override.skill, input: text } } : {}) });
     } catch (e) {
       setBusy(false);
       onSendFailed?.();
@@ -257,8 +268,8 @@ function PanelStart({ module, onBeforeSend, onSendFailed, start, request, chips,
         <EmptyState
           compact
           icon={Sparkles}
-          title={panelCopy(module).title}
-          description={panelCopy(module).description}
+          title={pc.title}
+          description={pc.description}
         />
       </div>
       <div className="shrink-0 px-3 pb-3">
@@ -267,7 +278,8 @@ function PanelStart({ module, onBeforeSend, onSendFailed, start, request, chips,
           value={value}
           onChange={setValue}
           mode={busy ? "sending" : "idle"}
-          placeholder={panelCopy(module).placeholder}
+          placeholder={pc.placeholder}
+          context={contextChip}
           onSend={() => void send()}
           onSteer={() => {}}
           onStop={() => {}}
@@ -301,12 +313,16 @@ function PanelConversation({
   onAttention,
   chips,
   notice,
-  sendPrefix,
+  editorContext,
+  contextChip,
+  copy,
 }: {
   onAttention?: (reason: "waiting" | "error" | null) => void;
   chips?: PanelChip[];
   notice?: string | null;
-  sendPrefix?: string | null;
+  editorContext?: EditorContext | null;
+  contextChip?: ComposerContextChip | null;
+  copy?: PanelCopy | null;
   sessionId: string;
   data: Bootstrap;
   refresh: () => Promise<void>;
@@ -316,7 +332,7 @@ function PanelConversation({
   onDetached?: () => void;
   request?: PanelRequest | null;
 }) {
-  const c = useConversation({ sessionId, data, refresh, sendPrefix });
+  const c = useConversation({ sessionId, data, refresh, editorContext });
   const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
   const [stripShown, setStripShown] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -434,7 +450,8 @@ function PanelConversation({
           status={canEdit && (live.running || waiting > 0) ? <RunStatusBar running={live.running} counts={runStatusCounts(lastTurnSteps(c.transcript.turns), waiting, live.questions.length)} startedAt={live.runStartedAt} waitedMs={live.waitedMs} waitingSince={live.waitingSince} scrollRoot={scrollEl} task={liveWorkStatus(c.transcript.turns)} /> : null}
           trailing={<JumpToLatest show={!atBottom} onClick={scrollToBottom} />}
           mode={saving && c.composer.mode === "idle" ? "sending" : c.composer.mode}
-          placeholder={live.running ? c.composer.placeholder : panelCopy(module).placeholder}
+          placeholder={live.running ? c.composer.placeholder : (copy?.placeholder ?? panelCopy(module).placeholder)}
+          context={contextChip}
           onSend={() => void send()}
         />
       </div>

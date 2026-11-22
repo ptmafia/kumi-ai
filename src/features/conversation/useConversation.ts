@@ -5,6 +5,7 @@
  * 把 transcript 原样展开给 <Transcript>、composer 原样展开给 <Composer>。
  * 不依赖 React 的部分在 flows.ts / runEvents.ts / model.ts，有单测；这里只做接线。
  */
+import type { EditorContext } from "../../../shared/editor-context.ts";
 import { downloadFileAsset } from "../assets/FileAssetPreview";
 import { onConversationReload } from "./inlineIntegration";
 import { createElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -81,10 +82,10 @@ const TITLE_REFRESH_DELAY_MS = 4000;
 export type ConversationStatus = "loading" | "ready" | "notFound" | "forbidden" | "error";
 
 /**
- * sendPrefix：宿主声明的这条话的上下文，发出去的话前面带上它（与「学一下：」同一种做法，用户在对话里看得到）——
- * 落地页编辑器在看 A/B 测试的版本 B 时是「在版本 B 里改：」，AI 据此改版本 B（module_edit 的 variant）。斜杠命令与编辑重发不带。
+ * editorContext：宿主声明的编辑器上下文（落地页编辑器的 AI 面板：人在看原版还是 A/B 测试的版本 B；shared/editor-context.ts），
+ * 结构化地随每条消息带上（普通、斜杠命令、编辑重发），正文不加字；服务端拼成只给模型看的块，会话里按它在消息上显示「在版本 B 里」。
  */
-export function useConversation({ sessionId, data, refresh, sendPrefix }: { sessionId: string; data: Bootstrap; refresh: () => Promise<void>; sendPrefix?: string | null }) {
+export function useConversation({ sessionId, data, refresh, editorContext }: { sessionId: string; data: Bootstrap; refresh: () => Promise<void>; editorContext?: EditorContext | null }) {
   // 能在会话里发消息、处理确认、存产出：成员以上（K-23）；「以后自动允许」改的是 Agent 配置，要编辑者以上
   const canEdit = canRun(data.workspace.role);
   const canConfigure = canConfigureRole(data.workspace.role);
@@ -207,6 +208,7 @@ export function useConversation({ sessionId, data, refresh, sendPrefix }: { sess
   }, [sessionId]);
   const stream = useRunStream({
     sessionId,
+    editorContext,
     onReviewUpdated: () => reloadReviews(),
     // 搭建模式变了（start_build / end_build / 步数 / 发布收尾，build_mode 事件）：就地更新页头
     // 会话名跟着搭建对象的名字走（服务端 build-modes nameBuildSession 同一条规则：用户自己改过名就不动）
@@ -442,6 +444,7 @@ export function useConversation({ sessionId, data, refresh, sendPrefix }: { sess
         pendingAttachments: live.pendingAttachments,
         pendingReferences: live.pendingReferences,
         pendingMention: live.pendingMention,
+        pendingEditorB: live.pendingEditorB,
         interrupted: live.interrupted,
         lastRun,
         label,
@@ -968,9 +971,8 @@ export function useConversation({ sessionId, data, refresh, sendPrefix }: { sess
       const blocker = attachmentsBlocker(attachments);
       if (blocker) return void toast.error(blocker);
       // / 技能或模板可以和 @ 引用、附件同用（docs/superpowers/specs/2026-10-08-composer-design.md §2）
-      const sent = !cmd && sendPrefix && text ? `${sendPrefix}${text}` : text;
       const go = () =>
-        void doSend(sent, attachments.length ? attachments : undefined, references.length ? references : undefined, {
+        void doSend(text, attachments.length ? attachments : undefined, references.length ? references : undefined, {
           ...(cmd ? { command: cmd } : {}),
           reasoningLevel: reasoning,
           mention: mentionOf(responderAgent),

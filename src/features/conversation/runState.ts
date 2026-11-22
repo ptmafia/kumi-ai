@@ -69,6 +69,8 @@ export type LiveState = {
   pendingMention: MentionRef | null;
   /** 最近一次发送点名的 Agent：「重试」时由它回答 */
   lastMention: MentionRef | null;
+  /** 随 pendingUser 一起发出的编辑器上下文是版本 B（落地页编辑器的 AI 面板）：乐观显示「在版本 B 里」小标签 */
+  pendingEditorB: boolean;
   /** 正在跑（或刚跑完）的这次运行由谁回答：run_started 事件带的 agentId / agentName / mentioned */
   runAgent: { runId: string | null; agentId?: string; agentName?: string; mentioned?: boolean } | null;
   /** 运行当前所处的阶段（run_phase 事件）："sandbox" = 正在准备沙箱；null = 没有特别的阶段（显示「正在思考…」） */
@@ -116,7 +118,7 @@ export type LiveAction =
   | { type: "messages"; messages: ChatMessage[] }
   /** 长会话往上滚取到的更早消息：拼到前面（去重），实时状态不动 */
   | { type: "prepend"; messages: ChatMessage[] }
-  | { type: "sending"; input: string; attachments?: AttachmentRef[]; references?: ReferenceRef[]; mention?: MentionRef | null }
+  | { type: "sending"; input: string; attachments?: AttachmentRef[]; references?: ReferenceRef[]; mention?: MentionRef | null; editorB?: boolean }
   /** queued：发出时服务端说排进了队列，前面还有几个（不给 = 已经开始） */
   | { type: "sent"; runId: string; input: string; queued?: number }
   | { type: "sendFailed"; input: string; message: string }
@@ -149,6 +151,7 @@ export const initialLive = (messages: ChatMessage[], runId: string | null): Live
   pendingReferences: null,
   lastReferences: null,
   pendingMention: null,
+  pendingEditorB: false,
   lastMention: null,
   runAgent: null,
   phase: null,
@@ -195,7 +198,7 @@ export function liveReducer(s: LiveState, a: LiveAction): LiveState {
     case "messages": {
       // 重新拉取（运行结束 / 断线 / 发送失败后重新同步）时，待发送的那条已经落库：不再乐观显示
       const landed = s.pendingUser !== null && lastUserText(a.messages) === s.pendingUser.trim();
-      return { ...s, messages: a.messages, pendingUser: landed ? null : s.pendingUser, pendingAttachments: landed ? null : s.pendingAttachments, pendingReferences: landed ? null : s.pendingReferences, pendingMention: landed ? null : s.pendingMention };
+      return { ...s, messages: a.messages, pendingUser: landed ? null : s.pendingUser, pendingAttachments: landed ? null : s.pendingAttachments, pendingReferences: landed ? null : s.pendingReferences, pendingMention: landed ? null : s.pendingMention, pendingEditorB: landed ? false : s.pendingEditorB };
     }
     case "prepend": {
       const have = new Set(s.messages.map((m) => m.id));
@@ -204,13 +207,13 @@ export function liveReducer(s: LiveState, a: LiveAction): LiveState {
     case "sending":
       // 上一次的错误与提示要清掉，否则发送期间它们会被 buildTurns 挪到 pending 轮里再显示一次；
       // 上一次运行的回答者也清掉：发送瞬间就画出的署名按这一条的点名（没有就是主 Agent），不能沿用上一次的
-      return { ...s, liveSources: null, pendingUser: a.input, pendingAttachments: a.attachments?.length ? a.attachments : null, pendingReferences: a.references?.length ? a.references : null, lastReferences: a.references?.length ? a.references : null, pendingMention: a.mention ?? null, lastMention: a.mention ?? null, runAgent: null, error: null, errorKind: null, notices: [], interrupted: null, phase: null, runStartedAt: Date.now(), waitedMs: 0, waitingSince: null, reasoning: null, reasoningMs: 0, finishedStatus: null, finishedGuard: null };
+      return { ...s, liveSources: null, pendingUser: a.input, pendingAttachments: a.attachments?.length ? a.attachments : null, pendingReferences: a.references?.length ? a.references : null, lastReferences: a.references?.length ? a.references : null, pendingMention: a.mention ?? null, pendingEditorB: !!a.editorB, lastMention: a.mention ?? null, runAgent: null, error: null, errorKind: null, notices: [], interrupted: null, phase: null, runStartedAt: Date.now(), waitedMs: 0, waitingSince: null, reasoning: null, reasoningMs: 0, finishedStatus: null, finishedGuard: null };
     case "sent":
       return { ...s, queued: a.queued !== undefined ? { position: a.queued, since: Date.now() } : null, runId: a.runId, running: true, runAgent: s.pendingMention ? { runId: a.runId, agentId: s.pendingMention.id, agentName: s.pendingMention.name, mentioned: true } : null, partial: "", tools: {}, subtasks: {}, cardDrafts: {}, approvals: [], questions: [], notices: [], queue: [], runStartedAt: s.runStartedAt ?? Date.now(), waitedMs: 0, waitingSince: null, reasoning: null, reasoningMs: 0, error: null, errorKind: null, lastInput: a.input, cursor: 0, epoch: s.epoch + 1, reconnecting: false, interrupted: null, replay: false };
     case "sendFailed":
       return { ...s, running: false, error: a.message, errorKind: "send", lastInput: a.input };
     case "sendBlocked":
-      return { ...s, running: false, pendingUser: null, pendingAttachments: null, pendingReferences: null, pendingMention: null, runStartedAt: null, error: null, errorKind: null };
+      return { ...s, running: false, pendingUser: null, pendingAttachments: null, pendingReferences: null, pendingMention: null, pendingEditorB: false, runStartedAt: null, error: null, errorKind: null };
     case "streamLost":
       return { ...s, error: a.message, errorKind: "stream", reconnecting: false };
     case "streamStatus":
@@ -290,6 +293,7 @@ function reduceEvent(s: LiveState, e: RunEvent): LiveState {
         pendingAttachments: d.role === "user" ? null : s.pendingAttachments,
         pendingReferences: d.role === "user" ? null : s.pendingReferences,
         pendingMention: d.role === "user" ? null : s.pendingMention,
+        pendingEditorB: d.role === "user" ? false : s.pendingEditorB,
       };
     }
     case "message_hidden":
@@ -413,7 +417,7 @@ function reduceEvent(s: LiveState, e: RunEvent): LiveState {
     }
     case "run_finished": {
       // 过期的确认卡运行结束后照样留着（重新打开会话、重放事件也一样），直到下一次运行开始
-      const base = { ...s, cardDrafts: {}, queued: null, running: false, waitingSince: null, partial: "", approvals: s.approvals.filter((x) => x.expired), questions: [] as PendingQuestion[], pendingUser: null, pendingAttachments: null, pendingReferences: null, pendingMention: null, phase: null, reasoning: null, finishedStatus: typeof d.status === "string" ? d.status : null, finishedGuard: d.guard && typeof d.guard === "object" ? d.guard : null, queue: [] as QueuedItem[], reconnecting: false };
+      const base = { ...s, cardDrafts: {}, queued: null, running: false, waitingSince: null, partial: "", approvals: s.approvals.filter((x) => x.expired), questions: [] as PendingQuestion[], pendingUser: null, pendingAttachments: null, pendingReferences: null, pendingMention: null, pendingEditorB: false, phase: null, reasoning: null, finishedStatus: typeof d.status === "string" ? d.status : null, finishedGuard: d.guard && typeof d.guard === "object" ? d.guard : null, queue: [] as QueuedItem[], reconnecting: false };
       if (d.status === "cancelled") return addNotice(base, `notice-${e.id}`, "info", d.error || t("已停止运行"));
       if (d.status === "interrupted") return { ...base, interrupted: interruptedText(d.error) };
       return { ...base, error: d.error || null, errorKind: d.error ? "run" : null };

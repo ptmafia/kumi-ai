@@ -14,15 +14,17 @@ import { displayHost } from "@/features/domains/model";
 import { abTestPrereq } from "./api";
 import { AB_STATUS_LABEL, prereqView, variantTabLabel } from "./model";
 import { useNewAbTest } from "./NewAbTestEntry";
-import { useAbTests } from "./useAbTests";
+import type { AbTests } from "./useAbTests";
+import { useAlign } from "./AlignDialog";
+import { RefreshCw } from "lucide-react";
 
 /**
  * 发布页「地址与版本」里的「A/B 测试」小节（紧跟「版本」；设计 §4.1，静态稿 p3-01 入口 1）：
  *   还没有测试——一句话说清 A/B 测试做什么 +「新建 A/B 测试」（前提不满足时按钮照常在，点开说明原因并给同一个按钮）+ 档案与地址一行；
  *   有没结束的测试——名称、状态、版本 B 改了几处 +「在编辑器里打开版本 B」。进行中的面板在 Task 23 接上。
  */
-export function AbTestSection({ record, canEdit, onPublish, onPickDomain }: { record: LandingPageRecord; canEdit: boolean; onPublish: () => void; onPickDomain: () => void }) {
-  const ab = useAbTests(record.id);
+export function AbTestSection({ ab, record, canEdit, onPublish, onPickDomain }: { ab: AbTests; record: LandingPageRecord; canEdit: boolean; onPublish: () => void; onPickDomain: () => void }) {
+  const align = useAlign({ testId: ab.test?.id ?? null, onDone: () => void ab.reload() });
   const [prereq, setPrereq] = useState<AbTestPrereq | null>(null);
   // 前提（还没有测试时显示档案一行 / 原因一行）：发布、换地址之后重新查
   useEffect(() => {
@@ -35,7 +37,7 @@ export function AbTestSection({ record, canEdit, onPublish, onPickDomain }: { re
   }, [record.id, record.publishedVersion, record.url, record.domain?.id]);
   const openB = () => go({ name: "landingPageEdit", id: record.id, section: LP_EDITOR_VARIANT_B });
   const entry = useNewAbTest({
-    page: { id: record.id, url: record.url, domain: record.domain ? { id: record.domain.id, host: record.domain.host } : null },
+    page: { id: record.id, url: record.url, domain: record.domain ? { id: record.domain.id, host: record.domain.host } : null, unpublished: !!record.publishedVersion && record.hasUnpublishedChanges, liveVersion: record.publishedVersion },
     onCreated: openB,
     onUndone: () => void ab.reload(),
     onBusy: openB,
@@ -64,8 +66,21 @@ export function AbTestSection({ record, canEdit, onPublish, onPickDomain }: { re
                 ? t("{changes}。改版本 B 不影响访客；发布测试前访客只看到原版。", { changes: variantTabLabel(ab.changes?.length ?? null) })
                 : t("{changes}。", { changes: variantTabLabel(ab.changes?.length ?? null) })}
             </p>
+            {ab.health?.baseOutdated && (
+              <p className="m-0 text-caption text-warn-fg" data-lp-abtest-outdated>
+                {ab.health.publishedVersion
+                  ? t("原版发布了第 {now} 版，测试还对着第 {old} 版：把版本 B 对齐到新的线上版本，测试才比得上现在的页面。", { now: ab.health.publishedVersion, old: test.baseVersion })
+                  : t("原版发布了新版本，测试还对着旧的：把版本 B 对齐到新的线上版本。")}
+              </p>
+            )}
             <div className="flex flex-wrap items-center gap-2">
-              <Button size="sm" variant={test.status === "draft" ? "primary" : "secondary"} onClick={openB} data-lp-abtest-open>
+              {ab.health?.baseOutdated && canEdit && test.status === "draft" && (
+                <Button size="sm" disabled={align.busy} onClick={align.run} data-lp-abtest-align>
+                  {align.busy ? <Spinner className="size-3.5" /> : <RefreshCw />}
+                  {t("对齐到新线上版本")}
+                </Button>
+              )}
+              <Button size="sm" variant={test.status === "draft" && !ab.health?.baseOutdated ? "primary" : "secondary"} onClick={openB} data-lp-abtest-open>
                 <ArrowUpRight />
                 {canEdit && test.status === "draft" ? t("在编辑器里改版本 B") : t("在编辑器里看版本 B")}
               </Button>
@@ -96,6 +111,7 @@ export function AbTestSection({ record, canEdit, onPublish, onPickDomain }: { re
         )}
       </div>
       {entry.dialog}
+      {align.dialog}
     </Section>
   );
 }

@@ -228,18 +228,19 @@ await ok(`/landing-pages/${pages.plan}/publish`, "POST", { domainId: d2, path: "
 pages.undo = await newPage("撤回走查页", ["hero", "pain", "close"]);
 await ok(`/landing-pages/${pages.undo}/publish`, "POST", { domainId: d1, path: "/undo" });
 await drain();
-// 小对照（T20_COMPARE=1，真实模型）：版本 B 视图里发的话带不带「在版本 B 里改：」——基线（不带）/ 修后（带）各 2 次，看 AI 改到哪一版
+// 小对照（T20_COMPARE=1，真实模型）：编辑器上下文——基线（消息不带 editorContext，人在看版本 B）/ 修后（带 view: b）各 2 次，看 AI 改到哪一版；
+// 再加「在原版里说」（带 view: original）2 次，确认不串到版本 B
 if (process.env.T20_COMPARE === "1") {
   const { getBlobText } = await import("../server/blobs/store.ts");
   const { LandingPages } = await import("../server/db/entities.ts");
   const draftNow = async () => getBlobText(ws, (await repo(LandingPages).findOneBy({ id: pages.main })).draftSha);
   const test = await ok(`/landing-pages/${pages.main}/ab-tests`, "POST", {});
   const rows = [];
-  for (const [tag, prefix] of [["基线", ""], ["修后", "在版本 B 里改："]])
+  for (const [tag, view] of [["基线", null], ["修后", "b"], ["原版里说", "original"]])
     for (let i = 1; i <= 2; i++) {
       const title = `今天就领试用装 ${tag}${i}`;
       const ses = await app.request("/sessions", "POST", { name: "对照", build: { kind: "landing_page", target: { id: pages.main } } });
-      const r = await app.request(`/sessions/${ses.body.id}/runs`, "POST", { input: `${prefix}把收尾 CTA 的标题改成「${title}」` });
+      const r = await app.request(`/sessions/${ses.body.id}/runs`, "POST", { input: `把收尾 CTA 的标题改成「${title}」`, ...(view ? { editorContext: { module: "landing_page", assetId: pages.main, view, abTestId: test.id } } : {}) });
       if (r.status !== 201) throw new Error("发不出去 " + r.status + r.text);
       const run = await app.waitRun(r.body.runId, undefined, 400_000);
       const v = await ok(`/ab-tests/${test.id}/variant`);
@@ -404,11 +405,26 @@ async function topbarFits(page, label) {
   if (sw) console.log(`  ${label} 切换：格宽 ${sw.box} 切换宽 ${sw.sw}「${sw.label}」`);
   check(`${label}：顶栏不溢出、按钮不重叠`, !issues.length, issues.join("；"));
 }
+/** 直接查走查库（服务进程之外；只用来核对与造「测试进入发布」的状态） */
+async function pgQuery(sql, params = []) {
+  const c = new pg.Client({ connectionString: DB_URL });
+  await c.connect();
+  try {
+    return (await c.query(sql, params)).rows;
+  } finally {
+    await c.end();
+  }
+}
 async function frameText(page, sel) {
   return page.evaluate((s) => document.querySelector('[data-lp-canvas-mount] iframe[data-pt-frame="pc"]')?.contentDocument?.querySelector(s)?.textContent ?? null, sel);
 }
+/** 画布外覆盖层上的标记（块 id → 角标文字）；帧里不该有任何注入的样式 */
 async function marksIn(page) {
-  return page.evaluate(() => document.querySelector('[data-lp-canvas-mount] iframe[data-pt-frame="pc"]')?.contentDocument?.querySelector("style[data-kumi-ab-marks]")?.textContent ?? "");
+  return page.evaluate(() => {
+    const m = [...document.querySelectorAll('[data-abtest-mark-frame="pc"]')].map((e) => `${e.getAttribute("data-abtest-mark")}:${e.textContent}`).join(" | ");
+    const injected = [...document.querySelectorAll("[data-lp-canvas-mount] iframe")].some((f) => f.contentDocument?.querySelector("style[data-kumi-ab-marks]"));
+    return injected ? "INJECTED " + m : m;
+  });
 }
 
 async function ui() {
@@ -434,6 +450,13 @@ async function ui() {
   await page.waitForSelector("[data-lp-more-abtest-new]");
   await shot(page, "1440-01-more-menu");
   await page.click("[data-lp-more-abtest-new]");
+  // 原版草稿有没发布的改动：先问「先发布原版再建」/「按线上版本建」（评审 I7）
+  await page.waitForSelector("[data-abtest-ask-draft]", { timeout: 15_000 });
+  await sleep(400);
+  const ask = await page.$eval("[data-abtest-ask-draft]", (e) => e.textContent);
+  check("原版有没发布的改动：新建前先问一句，写明测试比的是线上第 1 版，给「先发布原版再建」「按线上版本建」", /线上第 1 版/.test(ask) && /先发布原版再建/.test(ask) && /按线上版本建/.test(ask), ask);
+  await shot(page, "1440-01b-ask-draft");
+  await page.click("[data-abtest-ask-live]");
   await page.waitForSelector('[data-abtest-switch="b"]', { timeout: 20_000 });
   await sleep(500);
   await page.waitForSelector("[data-abtest-bar]");
@@ -480,19 +503,36 @@ async function ui() {
   const layer = await page.evaluate(() => ({ marks: [...document.querySelectorAll("[data-lp-layer-ab]")].map((e) => [e.getAttribute("data-lp-layer-ab"), e.textContent]), removed: [...document.querySelectorAll("[data-lp-layer-removed]")].map((e) => e.textContent), tab: document.querySelector('[data-abtest-tab="b"]')?.textContent }));
   check("版本 B 存上了：标题改了、「限时价格」删掉；原版草稿一个字没动", /皮肤科医生测试过的/.test(v?.source ?? "") && !/data-pt-id="price"/.test(v?.source ?? "") && draftAfter === draftBefore, JSON.stringify({ rev: v?.rev, hero: /皮肤科医生/.test(v?.source ?? ""), price: /data-pt-id="price"/.test(v?.source ?? ""), same: draftAfter === draftBefore }));
   check("「B 改了」：图层上首屏「B 改了」、末尾列出「限时价格 · B 删掉」，切换写「版本 B · 改了 2 处」", ch.length === 2 && layer.marks.some(([id, t]) => id === "hero" && /B 改了/.test(t)) && layer.removed.some((t) => /限时价格/.test(t)) && /改了 2 处/.test(layer.tab ?? ""), JSON.stringify({ ch, layer }));
-  check("画布上首屏有紫框与「B 改了」角标（只在画布帧里的样式）；版本 B 的源里没有这段样式", /\[data-pt-id="hero"\]/.test(marks) && /B 改了/.test(marks) && !/data-kumi-ab-marks/.test(v?.source ?? ""), marks.slice(0, 200));
+  const markBox = await page.evaluate(() => {
+    const m = document.querySelector('[data-abtest-mark="hero"][data-abtest-mark-frame="pc"]')?.getBoundingClientRect();
+    const fr = document.querySelector('[data-lp-canvas-mount] iframe[data-pt-frame="pc"]');
+    const el = fr?.contentDocument?.querySelector('[data-pt-id="hero"]')?.getBoundingClientRect();
+    const fb = fr?.getBoundingClientRect();
+    const scale = fb && fr.contentDocument ? fb.width / fr.contentDocument.documentElement.clientWidth : 1;
+    return m && el && fb ? { dx: Math.abs(m.left - (fb.left + el.left * scale)), dy: Math.abs(m.top - (fb.top + el.top * scale)), dw: Math.abs(m.width - el.width * scale) } : null;
+  });
+  check("画布上首屏有紫框与「B 改了」角标：画在画布外的覆盖层上、对齐那一块（帧里没有注入任何样式）", /hero:B 改了/.test(marks) && !/^INJECTED/.test(marks) && !!markBox && markBox.dx < 3 && markBox.dy < 3 && markBox.dw < 3, marks.slice(0, 200) + JSON.stringify(markBox));
   await shot(page, "1440-03-b-changed");
 
-  // ── 检视面板顶上的「B 改了」小卡：和原版对照（不改文档）
+  // ── 选中被 B 改过的块：浮动工具条上就有「对照线上版本 / 还原」（评审 I3）
   await page.click('[data-lp-layer="hero"] [data-lp-layer-label]');
   await sleep(500);
+  const tb = await page.evaluate(() => ({ compare: !!document.querySelector('[data-lp-toolbar] [data-abtest-tool="compare"]'), revert: !!document.querySelector('[data-lp-toolbar] [data-abtest-tool="revert"]') }));
+  check("选中被 B 改过的首屏：浮动工具条上有「对照线上版本」与「还原」", tb.compare && tb.revert, JSON.stringify(tb));
+  await page.click('[data-lp-toolbar] [data-abtest-tool="compare"]');
+  await sleep(600);
+  check("工具条「对照线上版本」：画布上临时显示线上版本的首屏", /限时 ¥99/.test((await frameText(page, '[data-pt-id="hero-t"]')) ?? ""), "");
+  await shot(page, "1440-04a-b-toolbar-compare");
+  await page.click('[data-lp-toolbar] [data-abtest-tool="compare"]');
+  await sleep(400);
   await page.click('[data-lp-tool="settings"]');
   const card = await page.waitForSelector("[data-abtest-block-card]", { timeout: 5_000 }).then(() => true, () => false);
   if (card) {
     await page.click("[data-abtest-compare]");
     await sleep(600);
     const cmp = await frameText(page, '[data-pt-id="hero-t"]');
-    check("检视面板「B 改了」小卡：「和原版对照」画布上临时显示原版的首屏", /限时 ¥99/.test(cmp ?? ""), cmp);
+    const cardText = await page.$eval("[data-abtest-block-card]", (e) => e.textContent);
+    check("检视面板「B 改了」小卡：叫「线上版本（对照组）」，「看线上版本（对照组）」画布上临时显示它的首屏", /限时 ¥99/.test(cmp ?? "") && /线上版本（对照组）/.test(cardText), cmp);
     await shot(page, "1440-04-b-compare");
     await page.click("[data-abtest-compare]");
     await sleep(400);
@@ -641,6 +681,7 @@ async function ui() {
   // ── 发布页有测试时（1440 / 1024）
   await page.goto(`${BASE}/#/landing-pages/${pages.main}/publish`);
   await page.waitForSelector('[data-lp-abtest="draft"]', { timeout: 20_000 });
+  await page.waitForFunction(() => /改了 \d+ 处/.test(document.querySelector("#lp-abtest")?.textContent ?? ""), null, { timeout: 15_000 }).catch(() => {});
   const sec2 = await page.$eval("#lp-abtest", (e) => e.textContent);
   check("发布页「A/B 测试」小节：测试名、草稿、版本 B 改了 2 处、「在编辑器里改版本 B」", /首屏：价格诉求 → 信赖诉求/.test(sec2) && /草稿/.test(sec2) && /改了 2 处/.test(sec2) && /在编辑器里改版本 B/.test(sec2), sec2);
   await page.$eval("#lp-abtest", (e) => e.scrollIntoView({ block: "center" }));
@@ -704,7 +745,44 @@ async function ui() {
   await page.waitForFunction(() => !document.querySelector("[data-abtest-switch]"), null, { timeout: 15_000 });
   await sleep(600);
   const ut = (await api(page, `/landing-pages/${pages.undo}/ab-tests`)).body.tests;
-  check("发布页新建直接进版本 B；toast「撤回」= 测试进回收站、回到原版、切换消失", ut.length === 0 && !/\/edit\/b/.test(await page.evaluate(() => location.hash)), JSON.stringify(ut));
+  const trashed = await pgQuery("SELECT count(*)::int AS n FROM assets WHERE kind = 'ab_test' AND \"deletedAt\" IS NOT NULL");
+  check("发布页新建直接进版本 B；toast「撤回」= 彻底删掉（不留回收站条目）、回到原版、切换消失", ut.length === 0 && trashed[0].n === 0 && !/\/edit\/b/.test(await page.evaluate(() => location.hash)), JSON.stringify({ ut, trashed }));
+
+  // ── 原版发布了新版本（草稿阶段）：测试还对着旧的 → 版本 B 视图顶上提示，「对齐到新线上版本」；两边都改了首屏 → 逐块选；对齐可撤回（Task 21 的 align）
+  {
+    const rec = (await api(page, `/landing-pages/${pages.main}`)).body;
+    const r1 = await api(page, `/landing-pages/${pages.main}/draft`, "PUT", { baseRev: rec.draftRev, source: rec.draft.replace("限时 ¥99 试用 7 天", "限时 ¥79 试用 7 天") });
+    const r2 = await api(page, `/landing-pages/${pages.main}/publish`, "POST", {});
+    check("（备）原版改了首屏并发布第 2 版", r1.status === 200 && r2.status === 200, JSON.stringify([r1.status, r2.status, r2.body?.code]));
+    await openEditor(page, pages.main, "/edit/b");
+    await page.waitForSelector('[data-abtest-health="outdated"]', { timeout: 20_000 });
+    const bar = await page.$eval('[data-abtest-health="outdated"]', (e) => e.textContent);
+    check("版本 B 视图：原版发布了第 2 版、测试还对着第 1 版——顶上提示并给「对齐到新线上版本」", /第 2 版/.test(bar) && /第 1 版/.test(bar) && /对齐到新线上版本/.test(bar), bar);
+    await shot(page, "1440-12-outdated");
+    await page.click("[data-abtest-align-open]");
+    await page.waitForSelector("[data-abtest-align]", { timeout: 15_000 });
+    await sleep(400);
+    const conf = await page.$$eval("[data-abtest-align-conflict]", (els) => els.map((e) => e.getAttribute("data-abtest-align-conflict")));
+    check("两边都改了首屏：对齐框列出「首屏」让人选用版本 B 的还是线上的", conf.includes("hero"), JSON.stringify(conf));
+    await shot(page, "1440-13-align-conflict");
+    await page.click('[data-abtest-align-conflict="hero"] [data-abtest-align-choice="keep_b"]');
+    await page.click("[data-abtest-align-confirm]");
+    await page.waitForSelector("[data-abtest-align]", { state: "detached", timeout: 15_000 });
+    await sleep(1500);
+    const tv = (await api(page, `/ab-tests/${testId}`)).body;
+    const vs = (await api(page, `/ab-tests/${testId}/variant`)).body.source;
+    check("对齐后：对照组是第 2 版，版本 B 留着自己的首屏，提示消失", tv.baseVersion === 2 && /皮肤科医生测试过的/.test(vs) && !(await page.$('[data-abtest-health="outdated"]')), JSON.stringify({ base: tv.baseVersion }));
+    await page.click('[data-sonner-toast] button:has-text("撤回")');
+    await sleep(1500);
+    check("对齐的 toast「撤回」：对照组回到第 1 版、提示回来", (await api(page, `/ab-tests/${testId}`)).body.baseVersion === 1 && !!(await page.waitForSelector('[data-abtest-health="outdated"]', { timeout: 10_000 }).catch(() => null)), "");
+    // 再对齐一次，后面接着用
+    await page.click("[data-abtest-align-open]");
+    await page.waitForSelector("[data-abtest-align]", { timeout: 15_000 });
+    await page.click('[data-abtest-align-conflict="hero"] [data-abtest-align-choice="keep_b"]');
+    await page.click("[data-abtest-align-confirm]");
+    await page.waitForSelector("[data-abtest-align]", { state: "detached", timeout: 15_000 });
+    await sleep(800);
+  }
 
   // ── 删除与恢复（设置抽屉底栏「删除测试」，toast 能撤回）
   await openEditor(page, pages.main, "/edit/b");
@@ -717,6 +795,24 @@ async function ui() {
   await page.waitForSelector("[data-abtest-switch]", { timeout: 15_000 }).catch(() => {});
   const back = (await api(page, `/landing-pages/${pages.main}/ab-tests`)).body.tests;
   check("删除测试：进回收站、切换消失、回到原版；toast「撤回」恢复，切换回来", gone === 0 && back.length === 1 && back[0].id === testId && !!(await page.$("[data-abtest-switch]")), JSON.stringify({ gone, back }));
+
+  // ── 测试进入发布（这里直接把状态写成「测试中」）：发布页就地说明不能发布新版本 / 换地址 / 下线，下线确认框写原因、确认不可用（Task 21 的 409 abtest_page_live）
+  await pgQuery(`UPDATE ab_tests SET status = 'running' WHERE id = $1`, [testId]);
+  await page.goto(`${BASE}/#/landing-pages/${pages.main}/publish`);
+  await page.waitForSelector("[data-lp-publish-live]", { timeout: 20_000 });
+  const liveNote = await page.$eval("[data-lp-publish-live]", (e) => e.textContent);
+  await page.click("[data-lp-unpublish]");
+  await page.waitForSelector('[role="alertdialog"]', { timeout: 10_000 });
+  await sleep(300);
+  const off = await page.evaluate(() => {
+    const d = document.querySelector('[role="alertdialog"]');
+    const btns = [...d.querySelectorAll("button")];
+    return { text: d.textContent, disabled: btns.some((b) => /^下线$/.test(b.textContent.trim()) && b.disabled) };
+  });
+  check("测试进入发布后：发布页顶上就地写「这页正在 A/B 测试……」，下线确认框写同一句、「下线」不可用", /这页正在 A\/B 测试/.test(liveNote) && /这页正在 A\/B 测试/.test(off.text) && off.disabled, JSON.stringify({ liveNote, off }));
+  await shot(page, "1440-14-page-live");
+  await page.keyboard.press("Escape");
+  await pgQuery(`UPDATE ab_tests SET status = 'draft' WHERE id = $1`, [testId]);
 
   // ── 英文界面：文案只叫 A/B test，不出现 experiment / experience
   const e = await openCtx(1440, 900, "en-US");
@@ -787,6 +883,7 @@ async function modelUi() {
   await shot(page, "1440-30-suggest-card");
   const draftBefore = (await api(page, `/landing-pages/${pages.main}`)).body.draft;
   await page.click('[data-lp-suggestion="s1"] [data-lp-suggestion-abtest]');
+  if (await page.waitForSelector("[data-abtest-ask-draft]", { timeout: 3000 }).catch(() => null)) await page.click("[data-abtest-ask-live]");
   await page.waitForSelector('[data-abtest-switch="b"]', { timeout: 30_000 });
   await sleep(1500);
   const t = (await api(page, `/landing-pages/${pages.main}/ab-tests`)).body.tests[0];
@@ -794,11 +891,11 @@ async function modelUi() {
   const ch = (await api(page, `/ab-tests/${t.id}/changes`)).body.blocks;
   check("「做成 A/B 测试」：建好切到版本 B，版本 B 预填建议的改动（改了 ≥1 处），名称与假设取自建议，原版不动", ch.length >= 1 && /^lpbs:/.test(view.origin ?? "") && view.settings.hypothesis.length > 0 && (await api(page, `/landing-pages/${pages.main}`)).body.draft === draftBefore, JSON.stringify({ ch, origin: view.origin, name: view.name }));
   await shot(page, "1440-31-b-from-suggestion");
-  const open = await page.$eval('[data-lp-suggestion="s1"] [data-lp-suggestion-abtest-open]', (e) => e.textContent).catch(() => null);
-  check("建议卡那一条变成「已做成 A/B 测试 · 打开版本 B」", /已做成 A\/B 测试/.test(open ?? ""), open);
-  // 在版本 B 里让 AI 改：输入框上方说明只写进版本 B，发出去的话带「在版本 B 里改：」
-  const notice = await page.$eval("[data-ai-notice]", (e) => e.textContent).catch(() => null);
-  check("版本 B 里 AI 输入框上方写「AI 的改动只写进版本 B」", /只写进版本 B/.test(notice ?? ""), notice);
+  const inb = await page.$eval('[data-lp-suggestion="s1"] [data-lp-suggestion-inb]', (e) => e.textContent).catch(() => null);
+  check("在版本 B 里，建议卡那一条只写状态「现在的版本 B 就是按这条建议做的」（不再给看改动 / 采用）", /就是按这条建议做的/.test(inb ?? "") && !(await page.$('[data-lp-suggestion="s1"] [data-lp-suggestion-adopt]')), inb);
+  // 在版本 B 里让 AI 改：输入框里有不可删的「版本 B」标签；发出去的话不加字，消息上标「在版本 B 里」
+  const chip = await page.evaluate(() => ({ text: document.querySelector('[data-ai-panel] [data-composer-chip="context"]')?.textContent ?? null, x: !!document.querySelector('[data-ai-panel] [data-composer-chip="context"] button') }));
+  check("版本 B 里 AI 输入框有「版本 B」上下文标签（不可删）", /版本 B/.test(chip.text ?? "") && !chip.x, JSON.stringify(chip));
   const vBefore = (await api(page, `/ab-tests/${t.id}/variant`)).body;
   await page.fill("[data-ai-panel] [data-composer-root] textarea", "把收尾 CTA 的标题改成「今天就领取试用装」");
   await page.keyboard.press("Enter");
@@ -808,8 +905,8 @@ async function modelUi() {
   await sleep(2500);
   const vAfter = (await api(page, `/ab-tests/${t.id}/variant`)).body;
   const draftNow = (await api(page, `/landing-pages/${pages.main}`)).body.draft;
-  const sent = await page.evaluate(() => [...document.querySelectorAll("[data-ai-panel] [data-user-message], [data-ai-panel] [data-role='user']")].map((e) => e.textContent).pop() ?? "");
-  check("在版本 B 里让 AI 改：改到版本 B（收尾 CTA 标题），原版草稿不动；发出去的话带「在版本 B 里改：」", /今天就领取试用装/.test(vAfter.source) && vAfter.rev > vBefore.rev && draftNow === draftBefore && !/今天就领取试用装/.test(draftNow), JSON.stringify({ rev: [vBefore.rev, vAfter.rev], sent: sent.slice(0, 80) }));
+  const tag = await page.evaluate(() => ({ tags: document.querySelectorAll('[data-ai-panel] [data-user-editor="b"]').length, prefix: /在版本 B 里改：/.test(document.querySelector("[data-ai-panel]")?.textContent ?? "") }));
+  check("在版本 B 里让 AI 改：改到版本 B（收尾 CTA 标题），原版草稿不动；消息不加前缀、上方标「在版本 B 里」", /今天就领取试用装/.test(vAfter.source) && vAfter.rev > vBefore.rev && draftNow === draftBefore && !/今天就领取试用装/.test(draftNow) && tag.tags >= 1 && !tag.prefix, JSON.stringify({ rev: [vBefore.rev, vAfter.rev], tag }));
   check("画布上同步看到 AI 在版本 B 里的改动", /今天就领取试用装/.test((await frameText(page, '[data-pt-id="close-t"]')) ?? ""), "");
   await shot(page, "1440-32-b-ai-edit");
   await c.close();

@@ -163,11 +163,13 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
   }
   // i18n-ignore：给模型看的说明（确认卡上的原因）
   (tc.forced ??= new Map()).set("module_publish", async () => `发布到公网的${enabled.map((m) => m.toolLabel).join(" / ")}要用户先确认`);
+  /** 这次调用落在版本 B 上（显式 "b"，或没写 variant、人在编辑器里正看着这一页的版本 B；与下面 partOf 同一个判断） */
+  const onVariantB = (p: { id?: unknown; variant?: unknown }) => p.variant === "b" || (p.variant === undefined && tc.editorContext?.view === "b" && tc.editorContext.assetId === p.id);
   // 改已发布落地页的代码标签（module_edit { code }）：改了当场对线上生效，与发布一样一律走确认卡（Solo、免确认名单都不放行）；没发布的照常免确认
   const liveCodeEdit = async (raw: unknown): Promise<{ id: string; name: string; url: string | null; change: { snippets?: unknown; disabledInherited?: unknown } } | null> => {
     const p = (raw ?? {}) as Partial<EditP>;
     // 版本 B 上的代码改动会被适配器拒绝（两版共用），不出确认卡
-    if (p.variant) return null;
+    if (onVariantB(p)) return null;
     let change: unknown = p.change;
     if (typeof change === "string") {
       try {
@@ -190,7 +192,7 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
   const liveCodeUndo = async (raw: unknown): Promise<{ id: string; name: string; url: string | null; label: string } | null> => {
     const p = (raw ?? {}) as { id?: unknown; variant?: unknown };
     // 版本 B 的撤回只改版本 B（代码标签两版共用、版本 B 上改不了），不出确认卡
-    if (typeof p.id !== "string" || p.variant) return null;
+    if (typeof p.id !== "string" || onVariantB(p)) return null;
     const row = await rowOf(tc.ctx, p.id);
     if (!row || row.kind !== "landing_page") return null;
     const last = await lastAiRevision(row.id, tc.sessionId);
@@ -281,7 +283,16 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
   });
   // 落地页 A/B 测试的版本 B（同一页的修订分支，server/abtests/variant.ts）：只在落地页搭建里有这个参数
   // i18n-ignore：给模型看的参数说明
-  const variantParam: Record<string, TSchema> = lpTools ? { variant: Type.Optional(Type.Literal("b", { description: "落地页 A/B 测试的版本 B：写 \"b\" 就读 / 改 / 撤回这一页现在的版本 B（修订号是版本 B 自己的）。版本 B 只改块的内容、增删块、移动块；SEO、代码标签、字体、主题两版共用，在原版里改" })) } : {};
+  const variantParam: Record<string, TSchema> = lpTools
+    ? {
+        variant: Type.Optional(
+          Type.Union([Type.Literal("b"), Type.Literal("original")], {
+            description:
+              "落地页 A/B 测试：\"b\" 读 / 改 / 撤回这一页现在的版本 B（修订号是版本 B 自己的），\"original\" 是原版。不写时按用户在编辑器里正在看的那一版（消息里的 editor_context），没有就是原版。版本 B 只改块的内容、增删块、移动块；SEO、代码标签、字体、主题两版共用，在原版里改",
+          }),
+        ),
+      }
+    : {};
   const readParams = Type.Object({
     id: idParam,
     part: Type.Optional(Type.String({ maxLength: 200, description: "只读一部分（模块自己定义：落地页可写某个 data-pt-id 取它的完整 HTML，theme 取主题块，settings 取 SEO 与分享设置和预检，fonts 取本页字体、没加载的字体与字体库，code 取继承来的与本页的代码标签；企划可写 messaging / outline / wireframe / intake / brief / brief:wireframe / candidate:<幕>）；不写读全部可编辑部分" })),
@@ -331,15 +342,22 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
   });
 
   type CreateP = { module: ModuleId; name: string; initial?: unknown };
-  type ReadP = { id: string; part?: string; variant?: "b" };
-  type EditP = { id: string; baseRev: number; label?: string; change?: unknown; suggestion?: { step: string; key: string }; variant?: "b" };
-  type UndoP = { id: string; variant?: "b" };
-  /** 版本 B 只有落地页有；其余模块带了 variant 拒绝 */
-  const partOf = (loc: Located, variant: unknown): ModulePart | undefined => {
-    if (variant === undefined || variant === null) return undefined;
+  type Variant = "b" | "original";
+  type ReadP = { id: string; part?: string; variant?: Variant };
+  type EditP = { id: string; baseRev: number; label?: string; change?: unknown; suggestion?: { step: string; key: string }; variant?: Variant };
+  type UndoP = { id: string; variant?: Variant };
+  /**
+   * 读 / 改 / 撤回哪一版：显式写了 variant 按它（"original" = 原版）；没写时按这次运行的编辑器上下文（shared/editor-context.ts，
+   * 人在编辑器里看着这一页的版本 B → 版本 B），确定性默认、不猜意图；都没有就是原版。版本 B 只有落地页有，其余模块带了 variant 拒绝。
+   */
+  const partOf = (loc: Located, variant: unknown, t: ToolContext, o: { explicitOnly?: boolean } = {}): ModulePart | undefined => {
+    if (variant === undefined || variant === null) {
+      const ec = t.editorContext;
+      return !o.explicitOnly && loc.module === "landing_page" && ec?.view === "b" && ec.assetId === loc.id ? { variant: "b" } : undefined;
+    }
     // i18n-ignore：给模型看的拒绝原因
-    if (loc.module !== "landing_page" || variant !== "b") throw new Refusal("variant 只用于落地页 A/B 测试的版本 B（写 \"b\"）。", { error: "invalid_variant" });
-    return { variant: "b" };
+    if (loc.module !== "landing_page" || (variant !== "b" && variant !== "original")) throw new Refusal("variant 只用于落地页 A/B 测试：\"b\" 是版本 B，\"original\" 是原版。", { error: "invalid_variant" });
+    return variant === "b" ? { variant: "b" } : undefined;
   };
   /** 版本 B 的事件按测试的资产 id 发（打开着的原版编辑器不认领，不会把版本 B 的改动套到原版画布上） */
   const eventLoc = (loc: Located, revisionAssetId: string | undefined): Located => (revisionAssetId && revisionAssetId !== loc.id ? { ...loc, id: revisionAssetId } : loc);
@@ -444,7 +462,7 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
     executionMode: "sequential",
     execute: guarded<ReadP>(async (p, t) => {
       const loc = await locate(t.ctx, p.id, "view");
-      const part = partOf(loc, p.variant);
+      const part = partOf(loc, p.variant, t);
       const r = await loc.adapter.read(asUser(t.ctx), loc.id, p.part || part ? { ...(p.part ? { part: p.part } : {}), ...part } : undefined);
       return ok({ id: loc.id, module: loc.module, name: loc.name, rev: r.rev, content: r.content });
     }),
@@ -463,7 +481,8 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
       await requireEditor(t.ctx);
       const loc = await locate(t.ctx, p.id, "edit");
       const ctx = asUser(t.ctx);
-      const part = partOf(loc, p.variant);
+      // 采用建议只采用到原版：带 suggestion 又没写 variant 时不按编辑器上下文默认成版本 B
+      const part = partOf(loc, p.variant, t, { explicitOnly: !!p.suggestion });
       // 采用建议卡上的一条（区块数据建议）：与卡上的「采用」同一个函数（来源与依据、碰到的块被改过拒绝、origin 让卡片显示已采用）
       if (p.suggestion) {
         // i18n-ignore：给模型看的拒绝原因
@@ -504,7 +523,7 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
       await requireEditor(t.ctx);
       const loc = await locate(t.ctx, p.id, "edit");
       const ctx = asUser(t.ctx);
-      const part = partOf(loc, p.variant);
+      const part = partOf(loc, p.variant, t);
       // 版本 B 的修订记在 A/B 测试名下：先问适配器是哪一份
       const revAsset = part ? ((await loc.adapter.snapshot(ctx, loc.id, undefined, part)).revisionAssetId ?? loc.id) : loc.id;
       // i18n-ignore：给模型看的拒绝原因（工具结果）

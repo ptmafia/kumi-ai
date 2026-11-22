@@ -15,6 +15,7 @@ import { repo } from "../db/data-source.ts";
 import { Runs, Sessions } from "../db/entities.ts";
 import { ApiError, ownSession, requireRun, fail, type Context } from "../store";
 import { stripMentionBlock } from "../../shared/mention";
+import { stripEditorContextBlock, type EditorContext } from "../../shared/editor-context.ts";
 import { runWithHarness } from "./wiring";
 import { laneConversation } from "./durable/lanes.ts";
 import { displayMessage, isDurableSession, isVisibleEntry, withDurableReader } from "./durable/read.ts";
@@ -183,18 +184,20 @@ export async function resendFrom(
   text?: string,
   /** 由谁回答（会话里 @ 点名）：undefined = 沿用原消息的点名块（没有就是主 Agent），null = 主 Agent，字符串 = 改由它回答 */
   agentId?: string | null,
+  /** 编辑重发时编辑器现在的上下文（shared/editor-context.ts）：原文里旧的块不当正文，按这次的重新写 */
+  editorContext?: EditorContext,
 ): Promise<{ runId: string }> {
   requireRun(ctx);
   const s = await idleSession(ctx, sessionId);
   const preview = await resendPreview(ctx, sessionId, userEntryId);
   // 原文开头的点名块（shared/mention.ts）不当正文重发：回答者由 agentId / 点名块决定，runWithHarness 重新写
-  const original = stripMentionBlock(preview.text);
+  const original = stripMentionBlock(stripEditorContextBlock(preview.text).text);
   const input = (text ?? original.text).trim();
   if (!input) fail(400, "重发的内容不能为空");
   const responder = agentId === undefined ? (original.mention?.id ?? s.agentId) : (agentId ?? s.agentId);
   // fork 放进运行请求里，由 driveKumiRun 在会话锁内、预检之后执行：归档 / API Key / 并发等预检失败时分支纹丝不动
   try {
-    const { runId } = await runWithHarness(ctx, responder, sessionId, { kind: "prompt", text: input, navigateTo: preview.at });
+    const { runId } = await runWithHarness(ctx, responder, sessionId, { kind: "prompt", text: input, navigateTo: preview.at, ...(editorContext ? { editorContext } : {}) });
     return { runId };
   } catch (e) {
     // 沿用的回答者已经不能用了（删除、取消分享、改回草稿）：409，界面给「改由主 Agent 回答」（带 agentId: null 重发）

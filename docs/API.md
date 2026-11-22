@@ -556,7 +556,7 @@ Kumi 在本体搭建模式里的工具（不是 HTTP 接口；`server/ontology/b
 | POST | /sessions/:id/runs | 开始运行，返回 `runId`（见下文请求体） |
 | GET | /sessions/:id/tree | 会话树：节点（所属 conversation——主分支 / fork 出的分支 / 子 Agent、预览、标签）、主分支 tip、每条用户消息的兄弟信息 |
 | POST | /sessions/:id/navigate | `{ targetId }` 把主分支 tip 切到某个条目（null 回到起点）；运行中 409 |
-| POST | /sessions/:id/resend | `{ entryId, input?, agentId? }` 从主分支上的用户消息重发（不带 input 即重新生成），形成兄弟分支 |
+| POST | /sessions/:id/resend | `{ entryId, input?, agentId?, editorContext? }` 从主分支上的用户消息重发（不带 input 即重新生成），形成兄弟分支；`editorContext` 同下文 runs |
 | PATCH | /sessions/:id/entries/:entryId | `{ label }` 给条目打标签，null 清除 |
 | GET | /sessions/:id/entries/:entryId/images/:index | 取消息里的原图 |
 | GET | /sessions/:id/card-image?url= | 卡片与确认卡里的外链图片：服务端代取（只取这个会话里出现过的 https 地址，只收位图、≤ 5 MB），没出现过 404 |
@@ -590,7 +590,7 @@ Kumi 在本体搭建模式里的工具（不是 HTTP 接口；`server/ontology/b
 
 **长会话**：`GET /sessions/:id?turns=N&limit=M` 只给最近 N 轮（一条用户提问算一轮；消息够 M 条也在一轮的开头停），返回里多 `history: { hasMore, first, earlier }`——`first` 是窗口第一条消息的 id，`earlier` 是窗口之前的提问数。`&before=<id>` 取这条之前的一段（往上滚），`&from=<id>` 取这条起到最后（这条已不在主分支上时退回最近 N 轮）。`subRuns` 只带窗口里的运行派生的。不带 `turns` 时返回全部（导出用）。
 
-**`POST /sessions/:id/runs` 的请求体**三选一：`{ "input": "…" }` 普通对话；`{ "skill": "技能名", "input": "补充要求（可选）" }` 显式调用技能；`{ "template": "模板名", "args": ["…"] }` 调用 Agent 的提示词模板（`$1`、`$ARGUMENTS` 等按参数替换；不存在的模板 404，不留运行记录）。另外可带 `agentId`（@ 点名）、`references`、`attachments`、`images` / `files`（只能配合 `input`）、`reasoningLevel`、`cardAction`（见下）。工作空间 / 实例的并发名额满了时运行进入排队（`status: queued`，`server/engine/run-queue.ts`），有空位时由任意实例按先后开始。
+**`POST /sessions/:id/runs` 的请求体**三选一：`{ "input": "…" }` 普通对话；`{ "skill": "技能名", "input": "补充要求（可选）" }` 显式调用技能；`{ "template": "模板名", "args": ["…"] }` 调用 Agent 的提示词模板（`$1`、`$ARGUMENTS` 等按参数替换；不存在的模板 404，不留运行记录）。另外可带 `agentId`（@ 点名）、`references`、`attachments`、`images` / `files`（只能配合 `input`）、`reasoningLevel`、`cardAction`（见下）、`editorContext`（落地页编辑器的 AI 面板：`{ module: "landing_page", assetId, view: "original" | "b", abTestId? }`，人在看原版还是 A/B 测试的版本 B；服务端校验后拼一个只给模型看的 `<editor_context>` 块，`module_read / module_edit / module_undo` 对这一页没写 `variant` 时按它默认；看不到页面或测试对不上 400；`shared/editor-context.ts`）。工作空间 / 实例的并发名额满了时运行进入排队（`status: queued`，`server/engine/run-queue.ts`），有空位时由任意实例按先后开始。
 
 - **技能**：Agent 已绑定的技能、按开关提供的内置技能直接用；都不是时按名字在**发送人看得到**的技能里找，作为「临时使用」只对这一条消息生效，不改 Agent 配置；`run_started` 带 `adHocSkill: { id, name }`，审计 `skill.adhoc`。内置技能不能临时使用；哪个 Agent 能用哪些内置技能按 `shared/builtin-skills.ts`。找不到或看不到 404，不留运行记录。存下的用户消息形如 `<skill name="…" location="…">…</skill>\n\n补充要求\n\n<references>…</references>\n\n<attachments>…</attachments>`；附件或引用里有图片、且模型支持图片时按普通消息连图片一起发。模板带了引用或附件时在服务端展开（`$1` / `${@:N}` / `$ARGUMENTS`），按普通消息发出。
 - **卡片动作**（[CARDS.md](CARDS.md) 第 4 节）：`{ "cardAction": { "stepId": "call_…", "actionId": "use", "state": { "selected": ["B"], "scores": { "B": 5 }, "comments": { "B": "…" }, "decisions": { "1": "accept" } } }, "input": "补一句（可选）" }`。`stepId` 必须是本会话的 `show_card` 结果、`actionId` 是卡片上的 `reply` 按钮、`state` 里的 id 都在卡片里、单选最多选一项、要求选择的按钮必须有选择、打星 1–5、批注每条 ≤ 500 字，否则 400。存下的用户消息 = 一行给人看的话 + `\n\n<card_action>\n{…}\n</card_action>`；不能与技能、模板、附件、引用同时发。

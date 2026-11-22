@@ -32,6 +32,7 @@ import { addressPicker, oldAddressCopy, PATH_ERROR, pathHolder, pathPreview, pla
 import { DomainPathField } from "./DomainPathField";
 import { PublishResult } from "./PublishResult";
 import { usePickRequest } from "./usePickRequest";
+import { useAbPageLive } from "@/features/abtests/host";
 
 /**
  * 地址行上还没保存的修改（发布按钮照它发：看到什么就发到哪）。target 是发布接口的 domainId / path；
@@ -179,6 +180,8 @@ function DomainAddress({
   onResult: (r: LandingPagePublishResult | null) => void;
   onPending: (p: PendingAddress | null) => void;
 }) {
+  // 这页正在 A/B 测试：换地址不行，确认框里就地写原因（Task 21 的 409 abtest_page_live）
+  const pageLive = useAbPageLive();
   const current = record.domain?.id ?? null;
   const currentPath = record.domain?.path ?? null;
   const published = record.publishedVersion !== null && !!record.url;
@@ -554,6 +557,7 @@ function DomainAddress({
         confirmLabel={t("发到新地址")}
         tone={old?.breaks ? "danger" : "primary"}
         errorPrefix={t("没能改地址：")}
+        blockedReason={pageLive}
         onConfirm={save}
       />
     </Section>
@@ -663,6 +667,7 @@ function KumiAddress({ record, canEdit, onRecord }: { record: LandingPageRecord;
 }
 
 function AddressDialog({ open, onOpenChange, record, published, onRecord }: { open: boolean; onOpenChange: (v: boolean) => void; record: LandingPageRecord; published: boolean; onRecord: (r: LandingPageRecord) => void }) {
+  const pageLive = useAbPageLive();
   const [slug, setSlug] = useState(record.slug);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -754,6 +759,7 @@ function AddressDialog({ open, onOpenChange, record, published, onRecord }: { op
         confirmLabel={t("发到新地址")}
         tone="danger"
         errorPrefix={t("没能改地址：")}
+        blockedReason={pageLive}
         onConfirm={save}
       />
     </>

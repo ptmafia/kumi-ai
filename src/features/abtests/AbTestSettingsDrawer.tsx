@@ -16,7 +16,7 @@ import { displayHost } from "@/features/domains/model";
 import { usePageGoal } from "@/features/landing-pages/usePageGoal";
 import { goalLabel, KUMI_FORM_SUBMIT } from "@/features/landing-pages/publish/ptengineModel";
 import { ctaButtons, hasKumiForm } from "./dom";
-import { ABTEST_PUBLISH_READY, AB_STATUS_LABEL, goalHint, goalOptions, goalValue, prePublishChecks, publishBlocked, trafficFromB, trafficLine, type AbCheck } from "./model";
+import { ABTEST_PUBLISH_READY, AB_STATUS_LABEL, type AbVariantHealth, goalHint, goalOptions, goalValue, prePublishChecks, publishBlocked, trafficFromB, trafficLine, type AbCheck } from "./model";
 
 /**
  * 测试设置（编辑器右侧，和「页面检查」同一列，不跳页；设计 §4.2，静态稿 p3-02）：
@@ -39,6 +39,9 @@ export function AbTestSettingsDrawer({
   onPublishOriginal,
   onDelete,
   onPublish,
+  health,
+  onAlign,
+  aligning,
 }: {
   test: AbTestView;
   changes: AbChangedBlock[] | null;
@@ -55,6 +58,11 @@ export function AbTestSettingsDrawer({
   onFixPrereq: () => void;
   onPublishOriginal: () => void;
   onDelete: () => void;
+  /** 版本 B 自己的问题与对照组是否过时（GET /ab-tests/:id/changes）；还没取到为 null */
+  health: AbVariantHealth | null;
+  /** 对齐到新的线上版本 */
+  onAlign: () => void;
+  aligning: boolean;
   /** 发布动作（Task 22 传入；没有时不放按钮） */
   onPublish?: () => void;
 }) {
@@ -90,6 +98,21 @@ export function AbTestSettingsDrawer({
   };
   const saveHypo = (v = hypo) => v !== s.hypothesis && void onPatch({ settings: { hypothesis: v } });
   useDebounced(name, 700, (v) => editable && v.trim() && v.trim() !== test.name && saveName(v));
+  // 关掉抽屉（卸载）时还没存的名称 / 假设也存上（防抖还没到点、没失焦就关了）
+  const pending = useRef({ name, hypo, editable, test, s, onPatch });
+  pending.current = { name, hypo, editable, test, s, onPatch };
+  useEffect(
+    () => () => {
+      const p = pending.current;
+      if (!p.editable) return;
+      const n = p.name.trim();
+      const body: { name?: string; settings?: { hypothesis: string } } = {};
+      if (n && n !== p.test.name) body.name = n;
+      if (p.hypo !== p.s.hypothesis) body.settings = { hypothesis: p.hypo };
+      if (body.name !== undefined || body.settings) void p.onPatch(body);
+    },
+    [],
+  );
   useDebounced(hypo, 700, (v) => editable && v !== s.hypothesis && saveHypo(v));
 
   // 流量：拖动时只改显示，松手存
@@ -123,7 +146,7 @@ export function AbTestSettingsDrawer({
   const pageGoalOption = pageGoal.goal && pageGoal.label ? { goal: { kind: "ptengine_goal" as const, goalId: pageGoal.goal }, label: pageGoal.label } : null;
   const suggestedGoal: { goal: AbGoal; label: string } | null = record.settings.analysisGoal && pageGoalOption ? pageGoalOption : hasForm ? { goal: { kind: "form_submit" }, label: t("Kumi 表单提交") } : pageGoalOption;
 
-  const checks = prePublishChecks({ changes: changes?.length ?? 0, settings: { ...s, traffic }, prereq, original: { unpublished: record.hasUnpublishedChanges, liveVersion: record.publishedVersion } });
+  const checks = prePublishChecks({ changes: changes?.length ?? 0, settings: { ...s, traffic }, prereq, original: { unpublished: record.hasUnpublishedChanges, liveVersion: record.publishedVersion }, variant: health, baseVersion: test.baseVersion });
   const blocked = publishBlocked(checks) || changes === null;
   const host = record.domain ? displayHost(record.domain.host).primary : null;
   const ids = { name: useId(), hypo: useId(), goal: useId(), traffic: useId(), flicker: useId() };
@@ -132,6 +155,14 @@ export function AbTestSettingsDrawer({
   const fix = (c: AbCheck): ReactNode => {
     if (!editable && c.key !== "prereq" && c.key !== "unpublished") return null;
     switch (c.key) {
+      case "base_outdated":
+        return (
+          <FixButton onClick={onAlign} disabled={aligning}>
+            {t("对齐到新线上版本")}
+          </FixButton>
+        );
+      case "variant":
+        return <FixButton onClick={onEditB}>{t("去改版本 B")}</FixButton>;
       case "no_changes":
         return <FixButton onClick={onEditB}>{t("去改版本 B")}</FixButton>;
       case "no_goal":
@@ -296,7 +327,7 @@ export function AbTestSettingsDrawer({
           <h3 className="m-0 text-caption font-medium text-ink">{t("发布前检查")}</h3>
           <ul className="m-0 flex list-none flex-col p-0">
             {checks.map((c) => (
-              <li key={c.key} className="flex items-start gap-2 border-t border-divider py-2 first:border-t-0 first:pt-0.5" data-abtest-check={c.key} data-level={c.level}>
+              <li key={c.id ?? c.key} className="flex items-start gap-2 border-t border-divider py-2 first:border-t-0 first:pt-0.5" data-abtest-check={c.key} data-level={c.level}>
                 {c.level === "block" ? <CircleX aria-hidden className="mt-0.5 size-3.5 shrink-0 text-err-fg" /> : <CircleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0 text-warn-fg" />}
                 <div className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
                   <span className="text-caption text-ink">
@@ -343,9 +374,9 @@ export function AbTestSettingsDrawer({
   );
 }
 
-function FixButton({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+function FixButton({ onClick, children, disabled }: { onClick: () => void; children: ReactNode; disabled?: boolean }) {
   return (
-    <button type="button" onClick={onClick} className="relative hit-area mt-0.5 rounded-xs text-left text-micro font-medium text-accent-ink outline-none hover:underline focus-visible:shadow-focus" data-abtest-fix>
+    <button type="button" onClick={onClick} disabled={disabled} className="relative hit-area mt-0.5 rounded-xs text-left text-micro font-medium text-accent-ink outline-none hover:underline focus-visible:shadow-focus" data-abtest-fix>
       {children}
     </button>
   );
@@ -416,8 +447,9 @@ function WinRuleFields({ rule, disabled, onSave }: { rule: AbWinRule; disabled: 
       {row("minConversions", t("每个版本至少达成"), t("次"), "1")}
       {row("minDays", t("至少运行"), t("天"), "1")}
       {row("minWinRate", t("胜率达到"), "%", "0.1")}
+      <p className="m-0 text-micro text-ink-3">{t("胜率：按现在的数据，一个版本比另一个更好的把握有多大。门槛越高越不容易判错，要的样本也越多。")}</p>
       <p className={cn("m-0 text-micro", err ? "text-err-fg" : "text-ink-3")} role={err ? "alert" : undefined}>
-        {err ?? t("三条都满足才判出胜者。")}
+        {err ?? t("这些条件都满足才判出胜者。")}
       </p>
     </div>
   );

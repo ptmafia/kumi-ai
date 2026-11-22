@@ -17,6 +17,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { t } from "@/lib/i18n";
 import { scrollMotion } from "@/lib/motion";
 import { Section } from "@/features/forms/publish/ui";
+import { useAbPageLive } from "@/features/abtests/host";
 import { checkLandingPage, landingVersions, publishLandingPage, unpublishLandingPage, updateLandingSettings } from "../api";
 import { hostingLabel, LP_STATUS } from "../model";
 import { AddressSection, type PendingAddress } from "./AddressSection";
@@ -28,6 +29,9 @@ import { PlanSection } from "./PlanSection";
 import { PageAudit } from "./PageAudit";
 import { SeoSection } from "./SeoSection";
 import { AbTestSection } from "@/features/abtests/AbTestSection";
+import { useAbTests } from "@/features/abtests/useAbTests";
+import { AbPageLiveContext } from "@/features/abtests/host";
+import { AB_TEST_LIVE } from "../../../../shared/abtests/schema.ts";
 
 /** 发布页的分区（#/landing-pages/:id/publish[/seo|/audit]）：缺省「地址与版本」就是原来的发布页 */
 export const LP_PUBLISH_SECTIONS = ["main", "seo", "audit"] as const;
@@ -94,6 +98,9 @@ export function LandingPagePublishPage({ record, canEdit, section: rawSection, o
   const [publishOpen, setPublishOpen] = useState(false);
   const [pickRequest, setPickRequest] = useState(0);
   const clearPick = useCallback(() => setPickRequest(0), []);
+  // 这页的 A/B 测试（「A/B 测试」小节与下面的冻结说明共用）：进入发布后（发布中 / 测试中 / 推全中）发布新版本、换地址、下线都不行（Task 21）
+  const ab = useAbTests(record.id);
+  const pageLive = ab.test && AB_TEST_LIVE.includes(ab.test.status) ? t("这页正在 A/B 测试：结束或推全之后再发布新版本、换地址或下线") : null;
   const requestPublish = () => {
     const blocking = check ? check.blocking.filter((b) => b.rule !== TITLE_RULE).length : null;
     if (blocking === 0) return setPublishOpen(true);
@@ -101,6 +108,7 @@ export function LandingPagePublishPage({ record, canEdit, section: rawSection, o
     toast.info(blocking === null ? t("发布前检查还没做完，稍等一下") : t("先处理发布前检查里的问题"));
   };
   return (
+    <AbPageLiveContext.Provider value={pageLive}>
     <div className="min-h-0 flex-1 overflow-y-auto" data-lp-publish-page={section}>
       <div className="mx-auto flex w-full max-w-[1120px] min-w-0 flex-col gap-4 px-4 pt-5 pb-16 md:px-6">
         <PublishBar record={record} canEdit={canEdit} check={check} everPublished={everPublished} pending={pending} open={publishOpen} setOpen={setPublishOpen} onRecord={onRecord} onChanged={changed} onResult={setResult} />
@@ -120,7 +128,7 @@ export function LandingPagePublishPage({ record, canEdit, section: rawSection, o
               <AddressSection record={record} canEdit={canEdit} onRecord={onRecord} result={result} onResult={setResult} onPending={setPending} domains={domains} pickRequest={pickRequest} onPickHandled={clearPick} />
               <CheckSection record={record} canEdit={canEdit} check={check} error={checkError} onRetry={() => void loadCheck()} onRecord={onRecord} />
               <VersionsSection record={record} list={versions} error={versionsError} canEdit={canEdit} blocked={(check?.blocking.length ?? 0) > 0} onChanged={changed} onResult={setResult} />
-              <AbTestSection record={record} canEdit={canEdit} onPublish={requestPublish} onPickDomain={() => setPickRequest((n) => n + 1)} />
+              <AbTestSection ab={ab} record={record} canEdit={canEdit} onPublish={requestPublish} onPickDomain={() => setPickRequest((n) => n + 1)} />
             </div>
             <div className="flex min-w-0 flex-col gap-4">
               <PlanSection record={record} />
@@ -134,11 +142,13 @@ export function LandingPagePublishPage({ record, canEdit, section: rawSection, o
         {section === "audit" && <PageAudit record={record} />}
       </div>
     </div>
+    </AbPageLiveContext.Provider>
   );
 }
 
 /** 顶部：状态、线上第几版、草稿有没有没发布的修改；打开页面、下线、发布 */
 function PublishBar({ record, canEdit, check, everPublished, pending, open, setOpen, onRecord, onChanged, onResult }: { record: LandingPageRecord; canEdit: boolean; check: LandingPageCheck | null; everPublished: boolean; pending: PendingAddress | null; open: boolean; setOpen: (v: boolean) => void; onRecord: (r: LandingPageRecord) => void; onChanged: () => Promise<void>; onResult: (r: LandingPagePublishResult) => void }) {
+  const pageLive = useAbPageLive();
   // 页面标题没填不算挡住发布按钮：发布框里当场补上
   const blocking = check ? check.blocking.filter((b) => b.rule !== TITLE_RULE).length : null;
   const [offline, setOffline] = useState(false);
@@ -176,6 +186,11 @@ function PublishBar({ record, canEdit, check, everPublished, pending, open, setO
           {moveOnly ? t("发到新地址") : published ? t("发布新版本") : offlineNow ? t("重新发布") : t("发布")}
         </Button>
       )}
+      {pageLive && (canEdit || published) && (
+        <p className="m-0 w-full text-caption text-warn-fg" data-lp-publish-live>
+          {pageLive}
+        </p>
+      )}
       {canEdit && <PublishDialog open={open} onOpenChange={setOpen} record={record} again={offlineNow} pending={pending} suggestedTitle={check?.suggestedTitle ?? record.name} onRecord={onRecord} onDone={onChanged} onResult={onResult} />}
       <ConfirmDialog
         open={offline}
@@ -184,6 +199,7 @@ function PublishBar({ record, canEdit, check, everPublished, pending, open, setO
         description={t("下线后地址打不开，广告点进来会看到「找不到页面」。版本和数据都保留，随时可以再发布。")}
         confirmLabel={t("下线")}
         tone="danger"
+        blockedReason={pageLive}
         errorPrefix={t("没能下线：")}
         onConfirm={async () => {
           await unpublishLandingPage(record.id);
@@ -199,6 +215,9 @@ function PublishDialog({ open, onOpenChange, record, again, pending, suggestedTi
   const [note, setNote] = useState("");
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
+  const pageLive = useAbPageLive();
+  /** 服务端拒绝的原因就地写在框里（例如这页正在 A/B 测试：409 abtest_page_live） */
+  const [refused, setRefused] = useState<string | null>(null);
   const published = record.publishedVersion !== null;
   const host = hostingLabel(record.planned.host);
   // 地址行上有要换的地址：发到那里（回到 Kumi 地址时完整地址发布后才知道）
@@ -211,6 +230,7 @@ function PublishDialog({ open, onOpenChange, record, again, pending, suggestedTi
   useEffect(() => {
     if (!open) return;
     setNote("");
+    setRefused(null);
     const missing = !record.settings.seo.title.trim();
     setNeedTitle(missing);
     if (missing) setTitle(suggestedTitle.slice(0, SEO_TITLE_MAX));
@@ -226,11 +246,14 @@ function PublishDialog({ open, onOpenChange, record, again, pending, suggestedTi
       onOpenChange(false);
       await onDone();
     } catch (e) {
-      toast.error((e as Error).message);
+      const err = e as { code?: string; message: string };
+      if (err.code === "abtest_page_live") setRefused(err.message);
+      else toast.error(err.message);
     } finally {
       setBusy(false);
     }
   };
+  const live = refused ?? pageLive;
   return (
     <Dialog open={open} onOpenChange={(v) => !busy && onOpenChange(v)}>
       <DialogContent size="md">
@@ -239,6 +262,11 @@ function PublishDialog({ open, onOpenChange, record, again, pending, suggestedTi
           <DialogDescription>{pending?.target ? t("草稿存成新版本，发到「地址」里选的新地址。") : published ? t("草稿存成新版本后发出去，地址不变，访客刷新就看到新版。") : again ? t("把草稿发出去（和最近一版一样时直接用那一版），地址恢复可以打开。") : t("草稿存成第一个版本发出去，之后在这个地址打开。")}</DialogDescription>
         </DialogHeader>
         <DialogBody className="flex flex-col gap-3">
+          {live && (
+            <p role="alert" className="m-0 rounded-md bg-warn-surface px-3 py-2 text-caption text-warn-fg" data-lp-publish-live-alert>
+              {live}
+            </p>
+          )}
           {needTitle && (
             <div className="flex flex-col gap-1" data-lp-publish-title>
               <Label htmlFor="lp-publish-title" className="text-caption text-ink-2">
@@ -279,7 +307,7 @@ function PublishDialog({ open, onOpenChange, record, again, pending, suggestedTi
           <Button variant="secondary" disabled={busy} onClick={() => onOpenChange(false)}>
             {t("取消")}
           </Button>
-          <Button variant={breaks ? "danger" : "primary"} disabled={busy || (needTitle && !title.trim())} onClick={() => void submit()} data-lp-publish-confirm>
+          <Button variant={breaks ? "danger" : "primary"} disabled={busy || (needTitle && !title.trim()) || !!live} onClick={() => void submit()} data-lp-publish-confirm>
             {busy && <Spinner className="size-3.5" />}
             {breaks ? t("发布并停用旧地址") : moving ? t("发到新地址") : published ? t("发布新版本") : again ? t("重新发布") : t("发布")}
           </Button>

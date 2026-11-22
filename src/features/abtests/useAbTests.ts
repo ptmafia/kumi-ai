@@ -9,7 +9,7 @@ import type { AbChangedBlock, AbTestPrereq, AbTestView } from "../../../shared/a
 import type { AbTestSettingsPatch } from "../../../shared/abtests/schema.ts";
 import type { ApiError } from "@/lib/apiClient";
 import { t } from "@/lib/i18n";
-import { abTestChanges, abTestPrereq, getAbTest, landingVersionSource, listPageAbTests, updateAbTest } from "./api";
+import { abTestChanges, abTestPrereq, type AbChanges, getAbTest, landingVersionSource, listPageAbTests, updateAbTest } from "./api";
 import { isActiveTest } from "./model";
 
 const CHANGED = "kumi-abtests-changed";
@@ -27,6 +27,8 @@ export type AbTests = {
   /** 没结束的测试（完整视图）；没有为 null */
   test: AbTestView | null;
   changes: AbChangedBlock[] | null;
+  /** 版本 B 现在发布不了的原因与对照组是否过时（GET /ab-tests/:id/changes 的其余字段）；没取到为 null */
+  health: Omit<AbChanges, "blocks"> | null;
   prereq: AbTestPrereq | null;
   /** 重新取列表与视图（新建、撤回、别处改过之后） */
   reload: () => Promise<AbTestView | null>;
@@ -45,14 +47,22 @@ export function useAbTests(pageId: string): AbTests {
   const [loaded, setLoaded] = useState(false);
   const [test, setTest] = useState<AbTestView | null>(null);
   const [changes, setChanges] = useState<AbChangedBlock[] | null>(null);
+  const [health, setHealth] = useState<Omit<AbChanges, "blocks"> | null>(null);
   const [prereq, setPrereq] = useState<AbTestPrereq | null>(null);
   const testRef = useRef<AbTestView | null>(null);
   testRef.current = test;
+  /** 服务端最后确认的那一份（改设置失败时按它退回）与改设置的顺序队列 */
+  const confirmed = useRef<AbTestView | null>(null);
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
 
   const loadChanges = useCallback(async (id: string) => {
     try {
       const r = await abTestChanges(id);
-      if (testRef.current?.id === id) setChanges(r.blocks);
+      if (testRef.current?.id === id) {
+        setChanges(r.blocks);
+        const { blocks: _b, ...rest } = r;
+        setHealth(rest);
+      }
     } catch {
       /* 取不到「B 改了」不挡编辑：下次保存后再取 */
     }
@@ -64,6 +74,7 @@ export function useAbTests(pageId: string): AbTests {
       const active = tests.find(isActiveTest) ?? null;
       const v = active ? await getAbTest(active.id) : null;
       testRef.current = v;
+      confirmed.current = v;
       setTest(v);
       setChanges(null);
       if (v) void loadChanges(v.id);
@@ -84,6 +95,7 @@ export function useAbTests(pageId: string): AbTests {
   const adopt = useCallback(
     (v: AbTestView) => {
       testRef.current = v;
+      confirmed.current = v;
       setTest(v);
       setChanges(null);
       setLoaded(true);
@@ -114,29 +126,47 @@ export function useAbTests(pageId: string): AbTests {
     if (testId) void refreshPrereq();
   }, [testId, refreshPrereq]);
 
-  const patch = useCallback(async (body: { name?: string; settings?: AbTestSettingsPatch }) => {
-    const before = testRef.current;
-    if (!before) return false;
-    const optimistic: AbTestView = { ...before, ...(body.name !== undefined ? { name: body.name } : {}), settings: { ...before.settings, ...(body.settings ?? {}) } };
+  /**
+   * 改设置：乐观更新、按顺序一笔一笔发（不会出现后发的先到、把先改的盖掉）；某一笔失败只把它改的那几项退回到服务端最后确认的值，
+   * 其他已经改了的项不动。
+   */
+  const patch = useCallback((body: { name?: string; settings?: AbTestSettingsPatch }) => {
+    const cur = testRef.current;
+    if (!cur) return Promise.resolve(false);
+    if (!confirmed.current || confirmed.current.id !== cur.id) confirmed.current = cur;
+    const optimistic: AbTestView = { ...cur, ...(body.name !== undefined ? { name: body.name } : {}), settings: { ...cur.settings, ...(body.settings ?? {}) } };
     testRef.current = optimistic;
     setTest(optimistic);
-    try {
-      const v = await updateAbTest(before.id, body);
-      // 别的改动在途时不回退到更早的值：只在还是这一次的乐观值时换上服务端的
-      if (testRef.current === optimistic) {
-        testRef.current = v;
-        setTest(v);
+    const run = queue.current.then(async () => {
+      try {
+        const v = await updateAbTest(cur.id, body);
+        confirmed.current = v;
+        // 后面还有没确认的乐观改动：只把服务端的版本号类字段换上，乐观值保留
+        if (testRef.current?.id === v.id) {
+          const now = testRef.current;
+          const merged: AbTestView = { ...v, name: now.name, settings: now.settings };
+          testRef.current = merged;
+          setTest(merged);
+        }
+        return true;
+      } catch (e) {
+        const err = e as ApiError;
+        const base = confirmed.current;
+        const now = testRef.current;
+        if (base && now && now.id === base.id) {
+          const keys = Object.keys(body.settings ?? {}) as (keyof AbTestView["settings"])[];
+          const settings = { ...now.settings };
+          for (const k of keys) (settings as Record<string, unknown>)[k] = base.settings[k];
+          const back: AbTestView = { ...now, ...(body.name !== undefined ? { name: base.name } : {}), settings };
+          testRef.current = back;
+          setTest(back);
+        }
+        toast.error(err.code === "abtest_not_draft" ? t("测试已经发布，设置不能在这里改了") : t("没能保存测试设置：{error}", { error: err.message }));
+        return false;
       }
-      return true;
-    } catch (e) {
-      const err = e as ApiError;
-      if (testRef.current === optimistic) {
-        testRef.current = before;
-        setTest(before);
-      }
-      toast.error(err.code === "abtest_not_draft" ? t("测试已经发布，设置不能在这里改了") : t("没能保存测试设置：{error}", { error: err.message }));
-      return false;
-    }
+    });
+    queue.current = run.catch(() => false);
+    return run;
   }, []);
 
   const base = useRef<{ key: string; src: Promise<string | null> } | null>(null);
@@ -155,5 +185,5 @@ export function useAbTests(pageId: string): AbTests {
     return base.current.src;
   }, [pageId]);
 
-  return { loaded, test, changes, prereq, reload, adopt, refreshChanges, refreshPrereq, setPrereq, patch, baseline };
+  return { loaded, test, changes, health, prereq, reload, adopt, refreshChanges, refreshPrereq, setPrereq, patch, baseline };
 }

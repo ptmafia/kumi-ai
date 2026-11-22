@@ -3,14 +3,17 @@ import { toast } from "sonner";
 import type { AbTestPrereq, AbTestView } from "../../../shared/abtests/api.ts";
 import type { ApiError } from "@/lib/apiClient";
 import { t } from "@/lib/i18n";
-import { abTestPrereq, createAbTest, trashAbTest, type AbFromSuggestion } from "./api";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { abTestPrereq, createAbTest, purgeAbTest, type AbFromSuggestion } from "./api";
 import { PrereqDialog, type PrereqPage } from "./PrereqDialog";
 import { notifyAbTestsChanged } from "./useAbTests";
 
 /**
  * 新建 A/B 测试的同一条路（三处入口共用：发布页「A/B 测试」小节、编辑器顶栏「⋯ → 新建 A/B 测试」、AI 建议卡「做成 A/B 测试」；设计 §4.1，静态稿 p3-01）：
  *   先查前提——不满足就弹 PrereqDialog 说明原因、给同一个按钮（做完那一步、前提满足了接着新建，不用再点一次入口）；
- *   满足就新建（版本 B 从线上版复制；from = AI 建议时预填那条建议的改动、名称与假设），不弹对话框，toast「已新建 · 撤回」——撤回 = 测试进回收站。
+ *   满足就新建（版本 B 从线上版复制；from = AI 建议时预填那条建议的改动、名称与假设），不弹对话框，toast「已新建 · 撤回」——撤回 = 彻底删掉（刚建的不留回收站条目）。
+ *   原版有还没发布的改动时先问一句（评审 I7）：「先发布原版再建」（交给宿主去发布）/「按线上版本建」——测试的原版是线上版本，草稿里的改动不进测试。
  * 这一页已经有没结束的测试（别处刚建的）：交给 onBusy（宿主切到那个测试）。
  */
 export function useNewAbTest({
@@ -21,7 +24,8 @@ export function useNewAbTest({
   onPublish,
   onPickDomain,
 }: {
-  page: PrereqPage;
+  /** unpublished：已经发布过、草稿里有还没发布的改动；liveVersion：线上第几版 */
+  page: PrereqPage & { unpublished?: boolean; liveVersion?: number | null };
   onCreated: (test: AbTestView) => void;
   /** 撤回（测试进了回收站）之后：宿主回到原版、刷新小节 */
   onUndone: (id: string) => void;
@@ -32,6 +36,8 @@ export function useNewAbTest({
   const [busy, setBusy] = useState(false);
   const [prereq, setPrereq] = useState<AbTestPrereq | null>(null);
   const pendingFrom = useRef<AbFromSuggestion | undefined>(undefined);
+  /** 原版有没发布的改动：先问「先发布原版再建」还是「按线上版本建」（值是待建的 from） */
+  const [askDraft, setAskDraft] = useState<{ from?: AbFromSuggestion } | null>(null);
   const cb = useRef({ onCreated, onUndone, onBusy });
   cb.current = { onCreated, onUndone, onBusy };
 
@@ -47,11 +53,11 @@ export function useNewAbTest({
           action: {
             label: t("undo::撤回"),
             onClick: () =>
-              void trashAbTest(test.id).then(
+              void purgeAbTest(test.id).then(
                 () => {
                   cb.current.onUndone(test.id);
                   notifyAbTestsChanged(page.id);
-                  toast.success(t("已撤回：这个 A/B 测试进了回收站"));
+                  toast.success(t("已撤回：这个 A/B 测试删掉了"));
                 },
                 (e: Error) => toast.error(t("没能撤回：{error}", { error: e.message })),
               ),
@@ -74,6 +80,16 @@ export function useNewAbTest({
     [page.id],
   );
 
+  /** 原版有没发布的改动时先问一句，其余直接建 */
+  const unpublished = !!page.unpublished;
+  const createOrAsk = useCallback(
+    async (from?: AbFromSuggestion) => {
+      if (unpublished) return setAskDraft({ ...(from ? { from } : {}) });
+      await create(from);
+    },
+    [unpublished, create],
+  );
+
   const start = useCallback(
     async (from?: AbFromSuggestion) => {
       if (busy) return;
@@ -90,9 +106,9 @@ export function useNewAbTest({
         pendingFrom.current = from;
         return setPrereq(p);
       }
-      await create(from);
+      await createOrAsk(from);
     },
-    [busy, page.id, create],
+    [busy, page.id, createOrAsk],
   );
 
   const dialog = (
@@ -103,11 +119,52 @@ export function useNewAbTest({
       onResolved={(p) => {
         if (!p.ok) return setPrereq(p);
         setPrereq(null);
-        void create(pendingFrom.current);
+        void createOrAsk(pendingFrom.current);
       }}
       onPublish={onPublish}
       onPickDomain={onPickDomain}
     />
   );
-  return { start, busy, dialog };
+  const draftDialog = (
+    <Dialog open={!!askDraft} onOpenChange={(v) => !v && setAskDraft(null)}>
+      <DialogContent size="md" data-abtest-ask-draft>
+        <DialogHeader>
+          <DialogTitle>{t("原版有还没发布的改动")}</DialogTitle>
+          <DialogDescription>
+            {page.liveVersion
+              ? t("A/B 测试比的是线上第 {v} 版和版本 B，版本 B 也从这一版复制；草稿里没发布的改动不会进测试。想把它们一起测，先发布原版再建。", { v: page.liveVersion })
+              : t("A/B 测试比的是线上版本和版本 B，版本 B 也从线上版本复制；草稿里没发布的改动不会进测试。想把它们一起测，先发布原版再建。")}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button variant="secondary" onClick={() => setAskDraft(null)}>
+            {t("取消")}
+          </Button>
+          <Button variant="secondary" onClick={() => (setAskDraft(null), onPublish())} data-abtest-ask-publish>
+            {t("先发布原版再建")}
+          </Button>
+          <Button
+            onClick={() => {
+              const from = askDraft?.from;
+              setAskDraft(null);
+              void create(from);
+            }}
+            data-abtest-ask-live
+          >
+            {t("按线上版本建")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+  return {
+    start,
+    busy,
+    dialog: (
+      <>
+        {dialog}
+        {draftDialog}
+      </>
+    ),
+  };
 }

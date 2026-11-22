@@ -4,11 +4,13 @@
 import { t } from "@/lib/i18n";
 import { actionLabel } from "@/features/landing-pages/publish/ptengineModel";
 import type { AbChangedBlock, AbPrereqAction, AbTestPrereq } from "../../../shared/abtests/api.ts";
+import type { AbDiffProblem } from "../../../shared/abtests/diff.ts";
+import type { LandingPageIssue } from "../../../shared/landing-pages/api.ts";
 import { AB_DEFAULT_WIN_RULE, AB_TEST_ACTIVE, trafficProblem, type AbGoal, type AbTestSettings, type AbTestStatus, type AbTraffic } from "../../../shared/abtests/schema.ts";
 
 /**
- * 能力标志：发布 A/B 测试（确认卡 + 可恢复编排）在 Task 22 接上。没接上之前不放「发布测试…」按钮——设置抽屉照常给发布前检查，
- * 不留点了没反应的按钮；Task 22 把它改成 true 并传入发布动作。
+ * 临时标志：发布 A/B 测试（确认卡 + 可恢复编排）在 Task 22 接上。没接上之前不放「发布测试…」按钮——设置抽屉照常给发布前检查，
+ * 不留点了没反应的按钮。Task 22 接上发布动作时把这个标志连同判断一起删掉（不是改成 true 留着）。
  */
 export const ABTEST_PUBLISH_READY = false;
 
@@ -159,8 +161,60 @@ export function prereqView(p: AbTestPrereq, o: { host: string | null; url: strin
 
 // ── 发布前检查 ──
 
-export type AbCheckKey = "checking" | "no_changes" | "no_goal" | "traffic" | "prereq" | "unpublished" | "no_hypothesis" | "anti_flicker_off" | "low_win_rate" | "plan_unchecked";
-export type AbCheck = { key: AbCheckKey; level: "block" | "warn"; title: string; detail: string };
+export type AbCheckKey = "checking" | "no_changes" | "no_goal" | "traffic" | "prereq" | "base_outdated" | "variant" | "unpublished" | "no_hypothesis" | "anti_flicker_off" | "low_win_rate" | "plan_unchecked";
+/** id：同一类有多条时区分（版本 B 的每个问题一条） */
+export type AbCheck = { key: AbCheckKey; level: "block" | "warn"; title: string; detail: string; id?: string };
+
+/** 版本 B 自己的问题（GET /ab-tests/:id/changes 的 problems / issues）：改动清单的问题与版本 B 的页面检查阻止项 */
+export type AbVariantHealth = { baseOutdated: boolean; publishedVersion: number | null; problems: readonly AbDiffProblem[]; issues: readonly LandingPageIssue[] };
+
+const kb = (n: number) => Math.ceil(n / 1024);
+/** 页面检查阻止项的说明（与服务端 server/landing-pages/compile.ts blockerText 同一套文案） */
+function issueText(rule: string): string {
+  switch (rule) {
+    case "PLACEHOLDER_UNRESOLVED":
+      return t("页面里还有未上传的图片占位");
+    case "INLINE_STYLE":
+      return t("页面里还有写在元素上的内联样式");
+    case "MEDIA_MISSING":
+      return t("页面里有图片文件找不到了，请重新上传");
+    case "COMPILE_FAILED":
+      return t("页面没能生成成品，请在编辑器里检查页面结构");
+    case "COMPONENT_MISSING":
+      return t("页面用到的组件找不到了（已删除或你没有权限）");
+    case "FORM_NOT_PUBLISHED":
+      return t("表单还没发布");
+    default:
+      return t("没通过页面检查（{rule}）", { rule });
+  }
+}
+
+/** 版本 B 现在发布不了的每一条原因（一条一句；改动清单为空不在这里说——「版本 B 还没有改动」另有一条） */
+export function variantProblemLines(h: Pick<AbVariantHealth, "problems" | "issues">): { id: string; text: string }[] {
+  const out: { id: string; text: string }[] = [];
+  for (const p of h.problems) {
+    switch (p.kind) {
+      case "block_too_large":
+        out.push({ id: `size:${p.id}`, text: t("「{name}」改动太大（{kb} KB，一块最多 {limit} KB）：拆成几块", { name: p.name, kb: kb(p.bytes), limit: kb(p.limit) }) });
+        break;
+      case "changes_too_large":
+        out.push({ id: "size", text: t("版本 B 的改动合计太大（{kb} KB，最多 {limit} KB）：少改几块", { kb: kb(p.bytes), limit: kb(p.limit) }) });
+        break;
+      case "block_unaddressable":
+        out.push({ id: `addr:${p.id}`, text: t("「{name}」在页面里对不上唯一的一块：重新放一次这块", { name: p.name }) });
+        break;
+      case "no_anchor":
+        out.push({ id: `anchor:${p.id}`, text: t("新增的「{name}」前后没有能挨着放的块：放到一块没改过的块旁边", { name: p.name }) });
+        break;
+      case "block_has_script":
+        out.push({ id: `script:${p.id}`, text: t("「{name}」里有脚本：访客看版本 B 时脚本不会执行，效果会和编辑器里不一样", { name: p.name }) });
+        break;
+    }
+  }
+  const rules = [...new Set(h.issues.filter((i) => i.blocking).map((i) => i.rule))];
+  for (const r of rules) out.push({ id: `issue:${r}`, text: t("版本 B：{text}", { text: issueText(r) }) });
+  return out;
+}
 
 /**
  * 发布前检查（pre-publish checks block vs warn）：
@@ -173,10 +227,23 @@ export function prePublishChecks(i: {
   settings: AbTestSettings;
   prereq: Pick<AbTestPrereq, "ok" | "code" | "profile"> | null;
   original: { unpublished: boolean; liveVersion: number | null };
+  /** 版本 B 自己的问题与对照组是否过时（还没取到为 null，不算） */
+  variant?: AbVariantHealth | null;
+  /** 建测试时的线上版本（对照组） */
+  baseVersion?: number;
 }): AbCheck[] {
   const block: AbCheck[] = [];
   const warn: AbCheck[] = [];
   const tr = i.settings.traffic;
+  // 草稿阶段原版发布了新版本：对照组已经不是线上那一版，先对齐（改动清单要按新的线上版本算）
+  if (i.variant?.baseOutdated)
+    block.push({
+      key: "base_outdated",
+      level: "block",
+      title: t("原版发布了新版本，测试还对着旧的"),
+      detail: i.variant.publishedVersion && i.baseVersion ? t("测试的对照组是第 {old} 版，线上现在是第 {now} 版：把版本 B 对齐到新的线上版本再发布。", { old: i.baseVersion, now: i.variant.publishedVersion }) : t("把版本 B 对齐到新的线上版本再发布。"),
+    });
+  else if (i.variant) for (const l of variantProblemLines(i.variant)) block.push({ key: "variant", level: "block", title: l.text, detail: t("在版本 B 里改好就行，原版照常发布、不受影响。"), id: l.id });
   if (i.changes === 0) block.push({ key: "no_changes", level: "block", title: t("版本 B 还没有改动"), detail: t("先在版本 B 里改要测的块，两版一样就测不出差别。") });
   if (!i.settings.goal) block.push({ key: "no_goal", level: "block", title: t("还没有转化目标"), detail: t("没有目标就算不出哪个版本更好。") });
   if (trafficProblem(tr)) block.push({ key: "traffic", level: "block", title: t("流量合计 {sum}%", { sum: tr.control + tr.b }), detail: t("原版 {c}% + 版本 B {b}%，合计必须是 100%。", { c: tr.control, b: tr.b }) });

@@ -19,6 +19,7 @@ export function CanvasSlots({
   busy,
   readOnly,
   inspectorTop,
+  toolbarExtra,
 }: {
   session: EditorSession;
   host: HostActions;
@@ -27,6 +28,8 @@ export function CanvasSlots({
   /** 只能查看（查看者、冲突待重载）：帧栏不写「正在改」 */ readOnly: boolean;
   /** 检视面板页签内容上方的一块（数据层的「这块的数据」） */
   inspectorTop?: ReactNode;
+  /** 浮动工具条「⋯」前面的宿主按钮（A/B 测试：对照线上版本 / 还原） */
+  toolbarExtra?: ReactNode;
 }) {
   const tick = useSyncExternalStore(session.tick.subscribe, session.tick.get);
   const slots = useSyncExternalStore(session.slots.subscribe, session.slots.get);
@@ -35,7 +38,7 @@ export function CanvasSlots({
   const hasSelection = handle.selectedIds().length > 0;
   return (
     <>
-      {slots.toolbar && hasSelection && !handle.rteActive() && createPortal(<Toolbar handle={handle} ctx={slots.toolbar} host={host} locked={locked} />, nodes.toolbar)}
+      {slots.toolbar && hasSelection && !handle.rteActive() && createPortal(<Toolbar handle={handle} ctx={slots.toolbar} host={host} locked={locked} extra={toolbarExtra} />, nodes.toolbar)}
       {slots.contextMenu && createPortal(<ContextMenu key={slots.contextMenu.nonce} handle={handle} ctx={slots.contextMenu} host={host} locked={locked} />, nodes.contextMenu)}
       {slots.rte && handle.rteActive() && createPortal(<RteToolbar handle={handle} />, nodes.rte)}
       {(["pc", "mobile"] as const).map((d) => {

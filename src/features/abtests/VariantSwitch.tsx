@@ -1,4 +1,5 @@
 import { useRef, type KeyboardEvent } from "react";
+import { toast } from "sonner";
 import { SquareSplitHorizontal } from "lucide-react";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -11,7 +12,12 @@ export type VariantView = "original" | "b";
  * ⌥B 在编辑器里任何地方都能切（LandingPageEditorPage 挂）。只在这一页有没结束的 A/B 测试时出现；没有测试时顶栏不变。
  * 屏幕阅读器读「版本 B · 改了 3 处，已选中」。顶栏中间那一格（@container/abswitch）放得下时写全「版本 B · 改了 N 处」，放不下只写「版本 B」+ 数字角标。
  */
-export function VariantSwitch({ view, changes, onChange }: { view: VariantView; changes: number | null; onChange: (v: VariantView) => void }) {
+export function VariantSwitch({ view, changes, onChange, blocked }: { view: VariantView; changes: number | null; onChange: (v: VariantView) => void; /** 现在不能切的原因（AI 在改……）：两项 aria-disabled、悬停与读屏说原因，点了就地提示 */ blocked?: string | null }) {
+  const tryChange = (v: VariantView) => {
+    if (v === view) return;
+    if (blocked) return void toast.info(blocked, { id: "abtest-switch-blocked" });
+    onChange(v);
+  };
   const refs = useRef<Record<VariantView, HTMLButtonElement | null>>({ original: null, b: null });
   const order: VariantView[] = ["original", "b"];
   const onKey = (e: KeyboardEvent<HTMLButtonElement>) => {
@@ -19,6 +25,7 @@ export function VariantSwitch({ view, changes, onChange }: { view: VariantView; 
     const next = e.key === "ArrowRight" || e.key === "ArrowDown" ? order[(i + 1) % 2] : e.key === "ArrowLeft" || e.key === "ArrowUp" ? order[(i + 1) % 2] : e.key === "Home" ? "original" : e.key === "End" ? "b" : null;
     if (!next) return;
     e.preventDefault();
+    if (blocked && next !== view) return void toast.info(blocked, { id: "abtest-switch-blocked" });
     if (next !== view) onChange(next);
     refs.current[next]?.focus();
   };
@@ -35,12 +42,15 @@ export function VariantSwitch({ view, changes, onChange }: { view: VariantView; 
           aria-selected={view === v}
           aria-label={v === "b" ? variantTabLabel(changes) : t("原版")}
           tabIndex={view === v ? 0 : -1}
-          onClick={() => view !== v && onChange(v)}
+          aria-disabled={blocked && view !== v ? true : undefined}
+          title={blocked && view !== v ? blocked : undefined}
+          onClick={() => tryChange(v)}
           onKeyDown={onKey}
           data-abtest-tab={v}
           className={cn(
             "relative hit-area flex items-center gap-1 rounded-xs px-2 py-0.5 text-caption whitespace-nowrap text-ink-3 outline-none transition-colors duration-fast hover:text-ink focus-visible:shadow-focus",
             view === v && "bg-ink font-medium text-ink-inverse hover:text-ink-inverse",
+            blocked && view !== v && "cursor-not-allowed opacity-50 hover:text-ink-3",
           )}
         >
           {v === "original" ? (

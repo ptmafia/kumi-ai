@@ -337,7 +337,7 @@ export async function compileTodayTool(tc: ToolContext, kit: OntologyToolKit): P
       const rt = toolContext.ontology;
       const metric = (name: string) => {
         const m = rt?.metrics.get(name) ?? (rt ? [...rt.metrics.values()].find((x) => x.name.endsWith(`.${name}`)) : undefined);
-        return m ? { title: m.def.title, ...(m.def.format ? { format: m.def.format } : {}) } : null;
+        return m ? { title: m.def.title, ...(m.def.format ? { format: m.def.format } : {}), ...(!m.def.dimensions.includes("date") ? { timeless: true } : {}) } : null;
       };
       const { todayBrief } = await import("../today/brief.ts");
       const brief = await todayBrief(toolContext.ctx, { ...(p.key ? { key: p.key } : {}), locale, metric, ...(rec?.timeZone ? { timeZone: rec.timeZone } : {}), ...(context?.abortSignal ? { signal: context.abortSignal } : {}) });

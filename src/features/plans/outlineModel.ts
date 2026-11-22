@@ -4,12 +4,16 @@
  *   - 页面偏好：四条五档滑轨 + 标题形式 + 按钮形式；「自定义」没写内容不能保存（prefsMissingCustom）；摘要一行；
  *   - 看板重排（moveSection：拖拽、上下移、键盘都用它）；
  *   - 差异审阅：把服务端算好的条目（新增 / 修改 / 删除 / 顺序 / 诉求假设 / 受众分析）排成一条「对照带」，
- *     逐项接受 / 拒绝后合成的结果就是 mergeItems（与服务端采用同一个函数：接受部分时以现在的定稿为基线）。
+ *     逐项接受 / 拒绝后合成的结果就是 mergeItems（与服务端采用同一个函数：接受部分时以现在的定稿为基线）；
+ *   - 上线数据：页面上线后每段旁的曝光率与平均停留、出处一行、点数字去编辑器数据层的地址（sectionMetricView / sectionMetricsSource / sectionDataRoute）。
  * 都不碰网络与 DOM，tests/plans-ui-model.test.ts 覆盖。
  */
 import { t } from "@/lib/i18n";
 import { DEFAULT_PREFERENCES, PREF_APPROACHES, PREF_LEVELS, type HeadingSlot, type Outline, type PlanDraft, type OutlinePreferences, type OutlineSection, type SectionPurpose } from "../../../shared/plans/schema.ts";
 import { mergeItems, type CandidateItem } from "../../../shared/plans/ops.ts";
+import type { PlanSectionMetrics } from "../../../shared/plans/schema.ts";
+import { LP_EDITOR_DATA_LAYER, type Route } from "@/app/routes";
+import { fmtDay, fmtPct, fmtSec } from "@/features/landing-pages/editor/block-data/model";
 
 // ── 角色 ──────────────────────────────────────────────────────────────
 
@@ -239,4 +243,40 @@ export function reviewRows(def: Outline, cand: Outline, items: readonly Candidat
 /** 逐项接受 / 拒绝之后的构成（= 服务端采用的结果；全接受就是提案本身，部分接受以现在的定稿为基线） */
 export function reviewResult(def: Outline, cand: Outline, accepted: Iterable<string>): Outline {
   return mergeItems("outline", def, cand, [...accepted]) as Outline;
+}
+
+// ── 构成的上线数据（Task 17）────────────────────────────────────────────
+
+/** 段落头部的出处一行：「上线数据 · 落地页「春季试用」第 3 版 · 近 14 天 · PC」；这一版上线不到 14 天时写「这一版上线以来（11-20 起）」 */
+export function sectionMetricsSource(sm: PlanSectionMetrics, today?: string): string {
+  const range = sm.range.kind === "custom" ? t("近 {n} 天", { n: daysBetween(sm.range.from, sm.range.to) }) : t("这一版上线以来（{day} 起）", { day: fmtDay(sm.range.from, today) });
+  return t("上线数据 · 落地页「{page}」第 {v} 版 · {range} · {device}", { page: sm.pageName, v: sm.version, range, device: sm.device === "phone" ? t("手机") : "PC" });
+}
+const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1;
+
+/**
+ * 一段旁边的数字（与编辑器数据层同一种写法：fmtPct / fmtSec）：曝光率与平均停留；样本不足照样给数并注明；还没人看到 / 这台设备上没有只写状态。
+ * 对不上任何区块（企划之后改了段落名、这段没做进页面）→ null，不显示。label 是读屏与悬停用的完整说法。
+ */
+export function sectionMetricView(sm: PlanSectionMetrics, name: string): { blockId: string; text: string; label: string; note: string | null } | null {
+  const m = sm.sections.find((x) => x.section === name);
+  if (!m) return null;
+  const where = t("页面第 {n} 块", { n: m.position });
+  if (m.status === "no_data" || m.status === "not_tracked" || m.impressionRate === null || m.avgStaySec === null) {
+    const text = m.status === "not_tracked" ? t("这台设备上没有这块") : t("还没人看到这块");
+    return { blockId: m.blockId, text, label: t("{where}：{text}。在编辑器里看", { where, text }), note: null };
+  }
+  const text = t("曝光 {rate} · 停留 {stay}", { rate: fmtPct(m.impressionRate), stay: fmtSec(m.avgStaySec) });
+  const note = m.status === "low_sample" ? t("样本不足") : null;
+  return { blockId: m.blockId, text, label: t("{where}：曝光率 {rate}，平均停留 {stay}{note}。在编辑器里看这一块", { where, rate: fmtPct(m.impressionRate), stay: fmtSec(m.avgStaySec), note: note ? t("（曝光不到 100 次，样本不足）") : "" }), note };
+}
+
+/** 点数字去的地方：编辑器的区块数据层，同一设备、同一段日期，定位到那一块（不给块就只打开数据层） */
+export function sectionDataRoute(sm: PlanSectionMetrics, blockId?: string): Route {
+  return {
+    name: "landingPageEdit",
+    id: sm.pageId,
+    section: LP_EDITOR_DATA_LAYER,
+    at: { ...(blockId ? { block: blockId } : {}), device: sm.device, ...(sm.range.kind === "custom" ? { from: sm.range.from, to: sm.range.to } : {}) },
+  };
 }

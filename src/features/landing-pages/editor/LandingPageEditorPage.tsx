@@ -4,7 +4,7 @@ import { LayoutPanelTop } from "lucide-react";
 import type { ElementInfo } from "@ptengine/lp-editor";
 import type { Bootstrap } from "../../../../shared/types";
 import type { LandingPageTab } from "@/app/routes";
-import { LP_EDITOR_DATA_LAYER } from "@/app/routes";
+import { LP_EDITOR_DATA_LAYER, type LpDataAt } from "@/app/routes";
 import { go, replaceRoute } from "@/app/useRoute";
 import { usePageTitle } from "@/app/pageTitle";
 import { EmptyState } from "@/components/EmptyState";
@@ -72,6 +72,7 @@ export function LandingPageEditorPage({
   id,
   tab = "edit",
   dataLayer = false,
+  dataAt,
   data,
   refresh,
 }: {
@@ -79,6 +80,8 @@ export function LandingPageEditorPage({
   tab?: LandingPageTab;
   /** 开着「区块数据」层（地址 #/landing-pages/<id>/edit/data；开关同步回地址，刷新、分享链接都保持） */
   dataLayer?: boolean;
+  /** 打开数据层时定位到哪一块、按什么设备与日期取数（企划构成里点数字过来；?block=&device=&from=&to=） */
+  dataAt?: LpDataAt;
   data: Bootstrap;
   refresh: () => Promise<void>;
 }) {
@@ -134,6 +137,30 @@ export function LandingPageEditorPage({
     stripRo.current.observe(el);
   }, []);
   const dl = useDataLayer({ pageId: id, on: dataOn && !!session, session, onClose: closeData, flush: draft.flush, record, canEdit: ed.canEdit, onRecord: ed.setRecord });
+  // 带着定位过来（企划构成里点某一段的数字，Task 17）：先切到那种设备的帧、按同一段日期取数（数字与构成旁的一致），区块数字出来后滚到那一块并选中；
+  // 只做一次，做完把定位参数从地址里去掉（之后的切换照常写地址）
+  const atDone = useRef(false);
+  const atTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  useEffect(() => {
+    if (!dataAt || atDone.current || !dl.on || !handle) return;
+    const want = dataAt.device === "phone" ? "mobile" : "pc";
+    if (handle.focusFrame() !== want) return void handle.setFocusFrame(want);
+    if (dataAt.from && dataAt.to && (dl.range.kind !== "custom" || dl.range.from !== dataAt.from || dl.range.to !== dataAt.to)) return void dl.setRange({ kind: "custom", from: dataAt.from, to: dataAt.to });
+    if (dl.mode === "loading") return;
+    atDone.current = true;
+    replaceRoute({ name: "landingPageEdit", id, section: LP_EDITOR_DATA_LAYER });
+    const block = dataAt.block;
+    if (!block || dl.mode !== "blocks" || !dl.result?.blocks.some((b) => b.id === block)) return;
+    // 等数据层把焦点帧摆好（两帧之后），再选中（检视面板停靠、画布变窄时数据层按中线重排），最后把那一块带进视野。
+    // 去掉地址里的定位参数会让 dataAt 变空、这个效果重跑：计时器不随它取消，只在离开编辑器时清掉
+    atTimers.current.push(
+      setTimeout(() => {
+        handle.select(block);
+        atTimers.current.push(setTimeout(() => handle.reveal(block), 350));
+      }, 250),
+    );
+  }, [dataAt, dl.on, dl.mode, dl.range, dl.result, dl.focus, handle, id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => atTimers.current.forEach(clearTimeout), []);
   const frameDocs = [handle?.frame("pc")?.document ?? null, handle?.frame("mobile")?.document ?? null];
   // D 开关数据层（画布外与画布帧里都认；输入框、富文本、对话框里不认）；画布外的 Esc 关掉它（画布里的 Esc 仍是编辑器自己的「退一层」）
   useEffect(() => {

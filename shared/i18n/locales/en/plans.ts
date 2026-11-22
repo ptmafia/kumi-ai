@@ -162,5 +162,11 @@ const dict: Record<string, string> = {
   "线框还有没采用的提案：先在企划里对照采用（或丢弃），再做成页面": "The wireframe has an unadopted proposal: review and adopt (or discard) it in the plan first, then make the page",
   "还没有可用的模型：先在设置里接一个模型，AI 才能把这页做成正式设计。": "No model is available yet: connect a model in Settings so AI can turn this page into a finished design.",
   "积分不够，AI 这一轮没有开始。": "Not enough credits, so this AI run didn't start.",
+  "落地页「{page}」第 {v} 版 · {device} · {from} – {to}": "Landing page \"{page}\" v{v} · {device} · {from} – {to}",
+  "「{section}」曝光率 {rate}，平均停留 {stay}": "\"{section}\": impression rate {rate}, average time {stay}",
+  "曝光不到 100 次，样本不足，只作参考。": "Seen fewer than 100 times: too few views, for reference only.",
+  "落地页「{page}」· {section}": "Landing page \"{page}\" · {section}",
+  "第 {n} 块「{section}」的上线数据（来自 Ptengine 区块数据）：{insight}。": "Live data for section {n} \"{section}\" (from Ptengine section data): {insight}.",
+  "这份企划做成的页面还没有可以存的上线数据": "The page made from this plan has no live data to save yet",
 };
 export default dict;

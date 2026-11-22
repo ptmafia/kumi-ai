@@ -13,6 +13,7 @@ import { lintDef } from "../shared/ontology/lint.ts";
 import { lintExpr } from "../shared/ontology/expr.ts";
 import { isStepNext } from "../shared/ontology/step-next.ts";
 import { flattenTabular } from "../server/ontology/mcp-source.ts";
+import { KUMI_READ_ACTIONS } from "../server/ontology/packs/ptengine.ts";
 import { STANDARD_ACTIONS, STANDARD_PLATFORMS, standardActionNames, type StandardPlatform } from "../shared/ontology/standard-actions.ts";
 import { emptyDef, isMetricReuse, type MetricDef, type OntologyDef } from "../shared/ontology/types.ts";
 import type { IntegrationConfig } from "../shared/types.ts";
@@ -89,10 +90,12 @@ test("只引用标准读动作：每个来源的动作都是这个平台的标�
     const used = new Set<string>();
     for (const t of d.types)
       for (const s of t.sources ?? []) {
-        assert.ok(std.has(s.action), `${pack.platform} ${s.id} 用了非标准动作 ${s.action}`);
+        // Kumi 自己答的读动作（Ptengine 数据包的落地页区块）不是平台的动作，也不要求集成里有
+        const kumi = KUMI_READ_ACTIONS.some((a) => a.name === s.action);
+        assert.ok(std.has(s.action) || (pack.platform === "ptengine" && kumi), `${pack.platform} ${s.id} 用了非标准动作 ${s.action}`);
         assert.deepEqual(s.pack, { platform: pack.platform, version: pack.version });
         assert.equal(s.integration, STANDARD_PLATFORMS[pack.platform].slug);
-        used.add(s.action);
+        if (!kumi) used.add(s.action);
       }
     for (const st of pack.settings) if (st.from) used.add(st.from.action);
     for (const r of pack.reconcile ?? []) used.add(r.action);
@@ -341,7 +344,7 @@ test("合并两个广告包：campaign 只有一个类型、两个来源；平�
   for (const p of ["shopify", "ga4", "ptengine"] as StandardPlatform[]) d = mergeDefs(d, frag(p));
   assert.deepEqual(validate(d), []);
   assert.deepEqual(lintDef(d).filter((i) => i.severity === "error" || i.code === "lint_no_description"), []);
-  assert.deepEqual(d.types.map((t) => t.name).sort(), ["ad_account", "ad_spend_daily", "campaign", "campaign_landing", "campaign_param", "campaign_visit_daily", "channel_visit_daily", "customer", "goal_conversion_daily", "landing_page_daily", "landing_page_visit_daily", "order", "product", "product_variant", "session_daily", "shop", "site_visit_daily"]);
+  assert.deepEqual(d.types.map((t) => t.name).sort(), ["ad_account", "ad_spend_daily", "campaign", "campaign_landing", "campaign_param", "campaign_visit_daily", "channel_visit_daily", "customer", "goal_conversion_daily", "landing_page_block", "landing_page_daily", "landing_page_visit_daily", "order", "product", "product_variant", "session_daily", "shop", "site_visit_daily"]);
 });
 
 test("合并进已有公共本体：不改用户写的标题和说明、已有指标不覆盖；只补缺的属性、来源、选项；产出变更（ChangeOp）", () => {

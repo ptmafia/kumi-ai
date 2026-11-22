@@ -9,13 +9,14 @@ import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { useOntologyTypes } from "@/features/forms/publish/DataSection";
 import { Section, SettingRow } from "@/features/forms/publish/ui";
-import { updateLandingSettings } from "../api";
+import { landingAnalysis, updateLandingSettings } from "../api";
 import { adMatchRow, lpOntologyStatus } from "../model";
 
 /**
  * 这页在本体里（静态稿 07 右上，设计 §8「本体」、§14-4）：
  *   - 对象：发布时写「落地页」对象，每天的数据写「落地页每日数据」；类型还在本体草稿里时说清楚并给去本体的入口；
  *   - 转化目标：一句话，写进对象（「今天」和规则说「提交率」时知道转化指什么）；
+ *   - 区块指标：本体里有「落地页区块」、这页的区块数据接上了才显示「已接上 N 个区块」（Task 17）；
  *   - 广告落地页匹配：只在本体里真有地址对上这页的广告对象时显示（没有就不放这一行）。
  */
 export function OntologySection({ record, canEdit, onRecord }: { record: LandingPageRecord; canEdit: boolean; onRecord: (r: LandingPageRecord) => void }) {
@@ -44,6 +45,7 @@ export function OntologySection({ record, canEdit, onRecord }: { record: Landing
             </Button>
           )}
         </SettingRow>
+        <BlockMetricsRow record={record} hasType={!!onto?.published.includes(BLOCK_TYPE_NAME)} />
         <GoalRow record={record} canEdit={canEdit} onRecord={onRecord} />
         {ad && (
           <>
@@ -59,6 +61,38 @@ export function OntologySection({ record, canEdit, onRecord }: { record: Landing
         )}
       </div>
     </Section>
+  );
+}
+
+/** 本体里的「落地页区块」类型（Ptengine 数据包 v3，server/ontology/packs/ptengine.ts BLOCK_TYPE） */
+const BLOCK_TYPE_NAME = "landing_page_block";
+
+/**
+ * 区块指标（Task 17）：本体里有「落地页区块」、这页的区块数据接上了（分析状态到了区块级，Ptengine 里放着线上这一版的区块配置）才显示，
+ * 写接上了几个区块；没接上时不放这一行（「Ptengine 分析」那一区说清楚差什么），不放假数据。
+ */
+function BlockMetricsRow({ record, hasType }: { record: LandingPageRecord; hasType: boolean }) {
+  const published = record.publishedVersion !== null;
+  const [n, setN] = useState<number | null>(null);
+  useEffect(() => {
+    if (!hasType || !published) return setN(null);
+    let alive = true;
+    landingAnalysis(record.id).then(
+      (s) => alive && setN(s.level === "blocks" && s.blocks ? s.blocks : null),
+      () => alive && setN(null),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [record.id, record.publishedVersion, hasType, published]);
+  if (n === null) return null;
+  return (
+    <SettingRow label={t("区块指标")} hint={t("已接上 {n} 个区块：每块的曝光率、平均停留、流失率和与上一版的对比在本体里，「今天」和自动规则能说「第 4 块流失率比上一版高 12 个百分点」。", { n })}>
+      <Button variant="ghost" size="sm" onClick={() => go({ name: "ontologyCore", tab: "objects", type: BLOCK_TYPE_NAME })} data-lp-onto-blocks={n}>
+        <ArrowUpRight />
+        {t("在本体里看")}
+      </Button>
+    </SettingRow>
   );
 }
 

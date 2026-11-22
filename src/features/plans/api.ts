@@ -3,7 +3,7 @@
  * 一次性 AI 能力是后台任务（POST 202 → 轮询 GET），离开再回来按 GET /plans/:id/ai 接上（usePlanAi.ts）。
  */
 import { api, del, post, put } from "@/api";
-import type { PlanAct, PlanDraft } from "../../../shared/plans/schema.ts";
+import type { PlanAct, PlanDraft, PlanSectionMetrics } from "../../../shared/plans/schema.ts";
 import type { CandidateItem } from "../../../shared/plans/ops.ts";
 import type { PlanGap } from "../../../shared/plans/completeness.ts";
 import type { SourceComposition, SourceExplanation, SourceLevel } from "../../../shared/plans/sources.ts";
@@ -58,8 +58,10 @@ export type PlanRevision = { rev: number; label: string; source: string; created
 export const listRevisions = (id: string) => api<{ revisions: PlanRevision[] }>(`/plans/${enc(id)}/revisions`).then((r) => r.revisions);
 /** chain：⌘Z / ⌘⇧Z 发起的撤回 / 重做（进撤回链）；修订记录里的回退不带 */
 export const restoreRevision = (id: string, rev: number, baseRev: number, chain = false) => post<{ rev: number; draft: PlanDraft }>(`/plans/${enc(id)}/revisions/${rev}/restore`, { baseRev, ...(chain ? { chain: true } : {}) });
-export const saveToOntology = (id: string, b: { kind: "persona"; name: string } | { kind: "card"; facet: "competitor" | "channel" | "goal" | "data" }) =>
+export const saveToOntology = (id: string, b: { kind: "persona"; name: string } | { kind: "card"; facet: "competitor" | "channel" | "goal" | "data" } | { kind: "section_metrics" }) =>
   post<{ type: string; inserted: string[]; updated: string[] }>(`/plans/${enc(id)}/save-context`, b);
+/** 构成的上线数据（做成的页面上线、区块数据接上后每个企划段落的曝光率与平均停留；没有时 null） */
+export const planSectionMetrics = (id: string) => api<{ metrics: PlanSectionMetrics | null }>(`/plans/${enc(id)}/section-metrics`).then((r) => r.metrics);
 /** 线框编译：导出用的单文件 + 画布逐块渲染用的样式（草稿与线框提案合起来编译）+ 画布附加样式 */
 export const wireframeRender = (id: string) => api<{ html: string; css: string; canvasCss: string; bodyClass: string }>(`/plans/${enc(id)}/wireframe-html?compiled=1`);
 export const outdatedOf = (id: string) => api<{ outline: boolean; wireframe: boolean }>(`/plans/${enc(id)}/outdated`);

@@ -42,6 +42,7 @@ import { linkedTypes, syncNeedTypes } from "../../shared/ontology/sync-needs.ts"
 import { publishedReviews, versionReviews } from "./review-log.ts";
 import type { VersionReview } from "../../shared/ontology/review-log.ts";
 import { boundAgents, canPublishOf, coreRow, lockOntology, ontologyData, resolveOntologyId, writeOntology } from "./defs.ts";
+import { KUMI_READ_ACTIONS } from "./packs/ptengine.ts";
 
 /**
  * default：先答后建——空的公共本体按数据包的默认口径自动生成后发布（server/ontology/default-core.ts）。只用于还没发布过、
@@ -347,8 +348,9 @@ async function scenarioImpact(ctx: Context, published: OntologyDef | null, next:
 async function mcpSourcesBySlug(workspaceId: string): Promise<Map<string, Set<string>>> {
   const out = new Map<string, Set<string>>();
   const rows = await repo(Assets).find({ where: { workspaceId, kind: "mcp", deletedAt: IsNull() }, select: { id: true, locatorId: true } });
-  // 导入的 Ptengine 档案（server/integrations/ptengine/source.ts）：在内存里当成 Ptengine 集成，三个读动作固定
-  if (await repo(Assets).exists({ where: { workspaceId, kind: "ptengine_profile", deletedAt: IsNull() } })) out.set(STANDARD_PLATFORMS.ptengine.slug, new Set(["Run-Query", "List-Profiles", "List-Catalog"]));
+  // 导入的 Ptengine 档案（server/integrations/ptengine/source.ts）：在内存里当成 Ptengine 集成，三个读动作固定；另有 Kumi 自己答的读动作（落地页区块，packs/ptengine.ts KUMI_READ_ACTIONS）
+  const kumiReads = KUMI_READ_ACTIONS.map((a) => a.name);
+  if (await repo(Assets).exists({ where: { workspaceId, kind: "ptengine_profile", deletedAt: IsNull() } })) out.set(STANDARD_PLATFORMS.ptengine.slug, new Set(["Run-Query", "List-Profiles", "List-Catalog", ...kumiReads]));
   for (const r of rows) {
     if (!r.locatorId) continue;
     // 工具清单在对象存储里（config.toolsSha），按 sha 取回
@@ -357,7 +359,7 @@ async function mcpSourcesBySlug(workspaceId: string): Promise<Map<string, Set<st
       const cfg = JSON.parse(d?.config || "{}");
       const p = mcpPlatformOf(cfg);
       if (!p || cfg.status === "error") continue;
-      const names = Array.isArray(cfg.tools) ? cfg.tools.map((x: { name?: unknown }) => String(x?.name ?? "")) : [];
+      const names = [...(Array.isArray(cfg.tools) ? cfg.tools.map((x: { name?: unknown }) => String(x?.name ?? "")) : []), ...(p === "ptengine" ? kumiReads : [])];
       const slug = STANDARD_PLATFORMS[p].slug;
       out.set(slug, new Set([...(out.get(slug) ?? []), ...names]));
     } catch {

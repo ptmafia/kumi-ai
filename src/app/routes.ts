@@ -44,6 +44,25 @@ export const LANDING_PAGE_TABS = ["edit", "preview", "publish", "data"] as const
 /** 编辑器打开时开着区块数据层（#/landing-pages/<id>/edit/data；发布页「在编辑器里看区块数据」→ 编辑器数据层 Task 15 读 route.section） */
 export const LP_EDITOR_DATA_LAYER = "data";
 export type LandingPageTab = (typeof LANDING_PAGE_TABS)[number];
+/**
+ * 打开区块数据层时定位到哪一块、按什么取数（#/landing-pages/<id>/edit/data?block=…&device=phone&from=…&to=…；企划构成里点数字过来，Task 17）：
+ * block 是 data-pt-block；device 缺省 PC；from / to 都给时按这段日期（自定义），缺省「这一版上线以来」。
+ */
+export type LpDataAt = { block?: string; device?: "pc" | "phone"; from?: string; to?: string };
+const LP_DAY = /^\d{4}-\d{2}-\d{2}$/;
+function lpDataAt(query: string): LpDataAt | null {
+  const q = new URLSearchParams(query);
+  const block = q.get("block");
+  const device = q.get("device");
+  const from = q.get("from");
+  const to = q.get("to");
+  const at: LpDataAt = {
+    ...(block && /^[A-Za-z0-9_-]{1,80}$/.test(block) ? { block } : {}),
+    ...(device === "pc" || device === "phone" ? { device } : {}),
+    ...(from && to && LP_DAY.test(from) && LP_DAY.test(to) && from <= to ? { from, to } : {}),
+  };
+  return Object.keys(at).length ? at : null;
+}
 /** 企划的三幕（docs/superpowers/specs/2026-11-19-plan-and-assets-design.md §5.3）：诉求设计、构成、线框；缺省是诉求设计 */
 export const PLAN_STEPS = ["requirements", "outline", "wireframe"] as const;
 export type PlanStep = (typeof PLAN_STEPS)[number];
@@ -114,7 +133,7 @@ export type Route =
   /** spec：从设计规范页「在落地页里用」进来时预选的那套 */
   | { name: "landingPageNew"; spec?: string; /** 「导入网页」：way=import 选中导入；import=<导入 id> 看这次导入的进度 / 审阅 */ way?: "import"; import?: string }
   /** section：发布页的分区（tab = publish）；编辑器（不给 tab）里是打开时要开着的层——"data" = 区块数据层（LP_EDITOR_DATA_LAYER） */
-  | { name: "landingPageEdit"; id: string; tab?: LandingPageTab; section?: string }
+  | { name: "landingPageEdit"; id: string; tab?: LandingPageTab; section?: string; at?: LpDataAt }
   /** 企划（第三个官方模块）：列表 #/plans、新建 #/plans/new、编辑 #/plans/<id>[/<step>] */
   | { name: "plans" }
   | { name: "planNew" }
@@ -247,7 +266,10 @@ export function toHash(r: Route): string {
       return q ? `#/landing-pages/new?${q}` : "#/landing-pages/new";
     }
     case "landingPageEdit":
-      return `#/landing-pages/${e(r.id)}${r.tab && r.tab !== "edit" ? `/${r.tab}${r.section ? `/${e(r.section)}` : ""}` : r.section ? `/edit/${e(r.section)}` : ""}`;
+    {
+      const at = !r.tab && r.section === LP_EDITOR_DATA_LAYER && r.at ? new URLSearchParams({ ...(r.at.block ? { block: r.at.block } : {}), ...(r.at.device ? { device: r.at.device } : {}), ...(r.at.from && r.at.to ? { from: r.at.from, to: r.at.to } : {}) }).toString() : "";
+      return `#/landing-pages/${e(r.id)}${r.tab && r.tab !== "edit" ? `/${r.tab}${r.section ? `/${e(r.section)}` : ""}` : r.section ? `/edit/${e(r.section)}` : ""}${at ? `?${at}` : ""}`;
+    }
     case "plans":
       return "#/plans";
     case "planNew":
@@ -468,7 +490,8 @@ function parse(raw: string): Route {
       const tab = inList(LANDING_PAGE_TABS, seg[2]) && seg[2] !== "edit" ? seg[2] : undefined;
       // 发布页的分区（#/landing-pages/<id>/publish/seo）；编辑器打开时要开着的层（#/landing-pages/<id>/edit/data = 区块数据层，发布页「在编辑器里看区块数据」）
       const section = (tab === "publish" || (seg[2] === "edit" && !tab)) && seg[3] && /^[a-z0-9_-]{1,40}$/.test(seg[3]) ? seg[3] : undefined;
-      return { name: "landingPageEdit", id: seg[1], ...(tab ? { tab } : {}), ...(section ? { section } : {}) };
+      const at = !tab && section === LP_EDITOR_DATA_LAYER ? lpDataAt(query) : null;
+      return { name: "landingPageEdit", id: seg[1], ...(tab ? { tab } : {}), ...(section ? { section } : {}), ...(at ? { at } : {}) };
     }
     case "plans": {
       if (!seg[1]) return { name: "plans" };

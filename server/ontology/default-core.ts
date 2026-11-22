@@ -540,13 +540,69 @@ export async function platformPackState(ctx: Context, platform: StandardPlatform
   return { state: "missing" };
 }
 
+export type PackUpgradeResult = { status: "none" } | { status: "published"; from: string; to: string } | { status: "draft"; from: string; to: string; changes: number } | { status: "failed" };
+
+/**
+ * 数据包升级路径：公共本体已发布的定义里，这个平台的来源绑定记的数据包版本（pack.version）不是现在的版本时，按现在的片段合并
+ * （shared/ontology/merge.ts mergeIntoExisting：数据包管的来源换成新的；新类型、新属性、新度量 / 指标、说明补上；
+ * 已有的指标、度量、关系、分群一律不覆盖——口径由人定，人改过的指标原样保留），再补跨平台关系（withSiteLinks）。
+ * 调用者能发布公共本体：直接发布（kind auto_apply，与官方模块补类型同一条路）；不能发布 / 发布被检查拦下：合并进草稿等人评审。
+ * 没有这个平台、已经是新版本、看不到或不能改公共本体：什么都不做。导入档案（ensurePlatformPack）、发布落地页（landing-pages/ontology.ts onPagePublished）时调用。
+ */
+export async function upgradePlatformPack(ctx: Context, platform: StandardPlatform, locale: Locale): Promise<PackUpgradeResult> {
+  const pack = packOf(platform);
+  const { sourcePlatform } = await import("../../shared/ontology/standard-actions.ts");
+  const versionsOf = (d: OntologyDef | null | undefined) => new Set((d?.types ?? []).filter((t) => !t.retired).flatMap((t) => (t.sources ?? []).filter((x) => sourcePlatform(x) === platform).map((x) => x.pack?.version ?? "")));
+  let a: Awaited<ReturnType<typeof getOntology>>;
+  try {
+    a = await getOntology(ctx, "core", { need: "view" });
+  } catch {
+    return { status: "none" };
+  }
+  const v0 = versionsOf(ontologyData(a).published);
+  if (!v0.size || (v0.size === 1 && v0.has(pack.version))) return { status: "none" };
+  const from = [...v0].filter((x) => x !== pack.version).sort()[0] ?? "";
+  try {
+    try {
+      a = await getOntology(ctx, "core", { need: "edit" });
+    } catch (e) {
+      if (e instanceof ApiError && (e.status === 403 || e.status === 404)) return { status: "none" };
+      throw e;
+    }
+    const data = ontologyData(a);
+    if (!data.published || !data.v) return { status: "none" };
+    const r = await applyPackFor(ctx, platform, { settings: { ...(data.settings?.values ?? {}) }, locale, timezone: data.settings?.timezone || "UTC", currency: data.settings?.currency || "USD" });
+    const { mergeIntoExisting } = await import("../../shared/ontology/merge.ts");
+    const upgrade = (cur: OntologyDef) => withSiteLinks(mergeIntoExisting(cur, r.fragment), locale);
+    const { updateDraft } = await import("./auto-apply.ts");
+    const { diffDefs } = await import("../../shared/ontology/diff.ts");
+    const toDraft = async () => {
+      const next = await updateDraft(ctx, a.id, (cur) => upgrade(cur));
+      return { status: "draft" as const, from, to: pack.version, changes: reviewCount(diffDefs(data.published, next)) };
+    };
+    if (ctx.apiKeyId || !canPublishOf("core", a.permission)) return await toDraft();
+    const { publishDefinition } = await import("./publish.ts");
+    try {
+      await publishDefinition(ctx, a.id, { definition: { ...upgrade(data.published), build: data.draft?.build }, keepDraft: (cur) => upgrade(cur), kind: "auto_apply", expectV: data.v });
+    } catch (e) {
+      if (e instanceof ApiError && (e.code === "publish_blocked" || e.code === "conflict")) return await toDraft();
+      throw e;
+    }
+    log.info("数据包已升级", { platform, from, to: pack.version });
+    return { status: "published", from, to: pack.version };
+  } catch (e) {
+    log.warn("数据包升级失败", { platform, err: e instanceof ApiError ? (e.code ?? e.message) : e instanceof Error ? e.message : String(e) });
+    return { status: "failed" };
+  }
+}
+
 /**
  * 接好一个有数据包的平台之后（导入 Ptengine 档案）：公共本体里还没有这个平台的类型时补上数据包，用户不用再回对话里说一次。
  * - 还没人搭过（只有官方模块自动加的落地页 / 表单类型）或仍是没确认的默认本体，调用者能发布：按默认口径生成并发布（同首页「接上就答」，
  *   之后首页照常显示「接好了」、口径照常等人确认）→ ready；
  * - 人搭过 / 确认过、调用者不能发布、或生成没通过检查：把数据包片段合并进公共本体草稿（只增不删、不发布），
  *   由能发布的人在本体里评审后发布 → review（changes = 草稿里待发布的改动数，与本体页的说法一致）；
- * - 本体里已经有这个平台的类型：已发布 ready，只在草稿里 review；
+ * - 本体里已经有这个平台的类型：已发布 ready（数据包有新版本时顺带升级，upgradePlatformPack；升级只能进草稿时 review），只在草稿里 review；
  * - 公共本体完全是空的：不在这里生成（首页打开、对话开始前照旧按默认口径生成）→ skipped。
  */
 export async function ensurePlatformPack(ctx: Context, platform: StandardPlatform, locale: Locale): Promise<PlatformPackResult> {
@@ -557,7 +613,11 @@ export async function ensurePlatformPack(ctx: Context, platform: StandardPlatfor
     const { diffDefs } = await import("../../shared/ontology/diff.ts");
     const has = (d: OntologyDef | null | undefined) => (d?.types ?? []).some((t) => !t.retired && (t.sources ?? []).some((x) => sourcePlatform(x) === platform));
     const d0 = ontologyData(await getOntology(ctx, "core", { need: "view" }));
-    if (has(d0.published)) return { status: "ready" };
+    if (has(d0.published)) {
+      // 已经有这个平台：数据包有新版本时顺带升级（只增不删，已有的指标不动）；升级只能进草稿时如实说「待确认」
+      const up = await upgradePlatformPack(ctx, platform, locale);
+      return up.status === "draft" ? { status: "review", changes: up.changes } : { status: "ready" };
+    }
     if (has(d0.draft)) return { status: "review", changes: reviewCount(diffDefs(d0.published, d0.draft ?? emptyDef())) };
     if (c.v === 0 && !(d0.draft?.types?.length ?? 0)) return { status: "skipped" };
     if (answerFirstEnabled() && c.canPublish && eligible(c)) {

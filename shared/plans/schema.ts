@@ -145,6 +145,22 @@ export type PlanHandoff = { pageId: string; planRev: number; at: number; act: Pl
 export type PlanDraft = { v: 1; intake: PlanIntake; messaging: Messaging; outline: Outline; wireframe: Wireframe; handoffs: PlanHandoff[] };
 export type PlanActContent = { messaging: Messaging; outline: Outline; wireframe: Wireframe };
 
+/**
+ * 构成的上线数据（计划 2026-11-22-ptengine-native Task 17；server/plans/handoff.ts planSectionMetrics）：这份企划做成的页面上线、区块数据接上之后，
+ * 每个企划段落对应的区块在线上这一版的曝光率与平均停留（与编辑器数据层同一份数：同一页、同一版、同一设备、同一段日期）。
+ * range：这一版上线不到 14 天时就是「这一版上线以来」（since_version），否则「近 14 天」（custom，到今天，按档案时区）。
+ * device：取数据多的那种设备（看到首屏的人多的那个）。sections 只列对得上企划段落的区块（按段落名）；ratio 是 0–1。
+ */
+export type PlanSectionMetric = { section: string; blockId: string; position: number; status: "ok" | "low_sample" | "no_data" | "not_tracked"; impressionRate: number | null; avgStaySec: number | null; impressions: number | null };
+export type PlanSectionMetrics = {
+  pageId: string;
+  pageName: string;
+  version: number;
+  device: "pc" | "phone";
+  range: { kind: "since_version" | "custom"; from: string; to: string };
+  sections: PlanSectionMetric[];
+};
+
 /** 列表进度（§5.4-9）：诉求设计中 / 构成中 / 线框中 / 完成（交接过即完成，不锁定） */
 export const PLAN_STAGES = ["messaging", "outline", "wireframe", "done"] as const;
 export type PlanStage = (typeof PLAN_STAGES)[number];

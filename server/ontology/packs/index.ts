@@ -17,6 +17,7 @@ import type { OntologyDef, Platform } from "../../../shared/ontology/types.ts";
 import type { IntegrationConfig } from "../../../shared/types.ts";
 import { coerceLive, connectUrlOf } from "../live.ts";
 import { ga4Pack } from "./ga4.ts";
+import { isKumiReadAction } from "./ptengine.ts";
 import { ptenginePack } from "./ptengine.ts";
 import { googleAdsPack } from "./google-ads.ts";
 import { metaPack } from "./meta.ts";
@@ -95,7 +96,8 @@ function finish(p: PlatformPack): PlatformPack {
   p.detect = (cfg) => detectScore(p.platform, cfg);
   const sample = p.fragment({ integration: STANDARD_PLATFORMS[p.platform].slug, settings: {} });
   const used = new Set<string>();
-  for (const t of sample.types) for (const s of t.sources ?? []) used.add(s.action);
+  // Kumi 自己答的读动作（落地页区块，KUMI_READ_ACTIONS）不要求集成里有
+  for (const t of sample.types) for (const s of t.sources ?? []) if (!isKumiReadAction(s.action)) used.add(s.action);
   for (const s of p.settings) if (s.from) used.add(s.from.action);
   for (const r of p.reconcile ?? []) used.add(r.action);
   const optional = new Set(p.optionalActions ?? []);

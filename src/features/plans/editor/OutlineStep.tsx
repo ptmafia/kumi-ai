@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import { toast } from "sonner";
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, GripVertical, LayoutList, MoreHorizontal, Pencil, Plus, RotateCw, Sparkles, Star, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpRight, BookmarkPlus, ChartNoAxesColumn, ChevronDown, ChevronRight, GripVertical, LayoutList, MoreHorizontal, Pencil, Plus, RotateCw, Sparkles, Star, Trash2, X } from "lucide-react";
 import { go } from "@/app/useRoute";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { EmptyState } from "@/components/EmptyState";
@@ -9,9 +9,10 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { Skeleton } from "@/components/ui/skeleton";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-import { resolveCoreCopyId, SECTION_PURPOSES, type AudienceGroup, type Outline, type OutlineSection, type SectionPurpose } from "../../../../shared/plans/schema.ts";
+import { resolveCoreCopyId, SECTION_PURPOSES, type AudienceGroup, type Outline, type OutlineSection, type PlanSectionMetrics, type SectionPurpose } from "../../../../shared/plans/schema.ts";
+import { planSectionMetrics } from "../api";
 import { gapText } from "../model";
-import { BULLET_HINT, COPY_FIELD_LABEL, COPY_FIELDS, moveSection, PURPOSE_LABEL, removeSectionPatch, reviewRows, uniqueSectionName, type CopyField, type ReviewRow } from "../outlineModel";
+import { BULLET_HINT, COPY_FIELD_LABEL, COPY_FIELDS, moveSection, PURPOSE_LABEL, removeSectionPatch, reviewRows, sectionDataRoute, sectionMetricsSource, sectionMetricView, uniqueSectionName, type CopyField, type ReviewRow } from "../outlineModel";
 import { CardFrame, type CardReview } from "./Cards";
 import { usePlanEditor } from "./context";
 import { InlineText } from "./InlineText";
@@ -23,7 +24,8 @@ import { OutlineSettings, RegenerateMenu } from "./OutlineSettings";
  *   01 核心价值主张（诉求设计里星标的那条，放首屏）+ 诉求假设（为什么能打动这位读者，可改）+ 生成设置（方法、页面偏好）+ 受众分析（AI 写、人可改）；
  *   02 页面构成提案：区块看板——拖拽或键盘重排、上下移、删除（二次确认）、折叠、改标题与角色、要点与完稿文案行内改、单块重新生成（带意见，对照后应用）；
  *   AI 交了构成提案时 02 换成差异审阅：插入 / 删除 / 替换 + 诉求假设 + 受众分析 + 顺序，逐项接受（勾上）或拒绝，用顶上的审阅条采用；
- *   少于 3 块不能进入线框（顶栏的下一步同样拦住）。
+ *   少于 3 块不能进入线框（顶栏的下一步同样拦住）；
+ *   做成的页面上线、区块数据接上后：看板上方写出处（哪一页第几版、哪几天），每段角色旁是对应区块的曝光率与平均停留，点了去编辑器数据层定位那一块（Task 17）。
  */
 export function OutlineStep({ aiRunning, picked, onPick }: { aiRunning: boolean; picked: ReadonlySet<string>; onPick: (id: string, on: boolean) => void }) {
   const ed = usePlanEditor();
@@ -41,6 +43,7 @@ export function OutlineStep({ aiRunning, picked, onPick }: { aiRunning: boolean;
   const audRow = rows.find((r) => r.kind === "audience") ?? null;
   const reviewOf = (id: string, op: CardReview["op"], before?: ReactNode): CardReview => ({ op, checked: picked.has(id), onToggle: (v) => onPick(id, v), changed: [], before, disabled: !editable });
   const cta = o.sections.filter((s) => s.copy.cta).length;
+  const sm = useSectionMetrics(record.id, record.draft.handoffs.map((h) => `${h.pageId}:${h.at}`).join(","));
 
   const coreBlock = (
     <Group title={t("核心价值主张")} desc={t("诉求设计里星标的那条：放在首屏，也是全页文案的主轴。要换的话回到诉求设计另选一条。")}>
@@ -121,7 +124,8 @@ export function OutlineStep({ aiRunning, picked, onPick }: { aiRunning: boolean;
               <span className="min-w-0 flex-1" />
               {editable && <RegenerateMenu act="outline" disabled={aiRunning} />}
             </div>
-            <Board sections={o.sections} />
+            {sm && <LiveDataSource sm={sm} />}
+            <Board sections={o.sections} metrics={sm} />
           </>
         )}
       </Part>
@@ -222,7 +226,61 @@ function AudienceCard({ group, index, onPatch, onDelete }: { group: AudienceGrou
 
 const sectionIdOf = (name: string) => `outline-section-${encodeURIComponent(name)}`;
 
-function Board({ sections }: { sections: OutlineSection[] }) {
+/**
+ * 构成的上线数据（Task 17）：这份企划做成的页面上线、区块数据接上后才有（GET /plans/:id/section-metrics）；没有时 null，构成照原样显示。
+ * 做过的页面变了（再做一页、更新）时重取；取不到不提示（不是构成的一部分）。
+ */
+function useSectionMetrics(planId: string, key: string): PlanSectionMetrics | null {
+  const [v, setV] = useState<PlanSectionMetrics | null>(null);
+  useEffect(() => {
+    if (!key) return setV(null);
+    let alive = true;
+    planSectionMetrics(planId).then(
+      (r) => alive && setV(r),
+      () => alive && setV(null),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [planId, key]);
+  return v;
+}
+
+/** 构成上方的出处一行：哪一页、第几版、哪几天、哪种设备；去编辑器数据层、把这些数存回本体当数据洞察 */
+function LiveDataSource({ sm }: { sm: PlanSectionMetrics }) {
+  const ed = usePlanEditor();
+  const [saving, setSaving] = useState(false);
+  const save = async () => {
+    setSaving(true);
+    try {
+      await ed.saveToOntology({ kind: "section_metrics" });
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-md bg-surface-2 py-1.5 pr-1.5 pl-3" data-outline-live>
+      <ChartNoAxesColumn aria-hidden className="size-4 shrink-0 text-ink-3" />
+      <span className="min-w-0 flex-1 text-caption text-ink-2" title={t("曝光率：打开页面的人里有多少看到了这一块；平均停留：看到的人在这一块平均停留多久。数字和编辑器的区块数据层同一份。")} data-outline-live-source>
+        {sectionMetricsSource(sm)}
+      </span>
+      <span className="flex shrink-0 items-center gap-0.5">
+        <Button variant="ghost" size="sm" onClick={() => go(sectionDataRoute(sm))} data-outline-live-open>
+          <ArrowUpRight />
+          {t("在编辑器里看")}
+        </Button>
+        {ed.editable && (
+          <Button variant="ghost" size="sm" disabled={saving} onClick={() => void save()} title={t("把每段的上线数据记成本体里的「数据洞察」，后续企划的诉求设计、构成能直接引用")} data-outline-live-save>
+            <BookmarkPlus />
+            {t("存回本体")}
+          </Button>
+        )}
+      </span>
+    </div>
+  );
+}
+
+function Board({ sections, metrics }: { sections: OutlineSection[]; metrics: PlanSectionMetrics | null }) {
   const ed = usePlanEditor();
   const { editable } = ed;
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -340,6 +398,7 @@ function Board({ sections }: { sections: OutlineSection[] }) {
               {over === i + 1 && i === shown.length - 1 && dragging !== null && dragging !== i && <span aria-hidden className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-ink" />}
               <SectionCard
                 section={s}
+                live={metrics ? { sm: metrics, view: sectionMetricView(metrics, s.name) } : null}
                 index={i}
                 count={shown.length}
                 open={open}
@@ -412,6 +471,7 @@ function Board({ sections }: { sections: OutlineSection[] }) {
 
 function SectionCard({
   section: s,
+  live,
   index,
   count,
   open,
@@ -423,6 +483,8 @@ function SectionCard({
   onDelete,
 }: {
   section: OutlineSection;
+  /** 页面上线后这一段对应区块的数字（对不上区块时 view 为 null） */
+  live: { sm: PlanSectionMetrics; view: ReturnType<typeof sectionMetricView> } | null;
   index: number;
   count: number;
   open: boolean;
@@ -477,6 +539,21 @@ function SectionCard({
               <span className="rounded-full bg-accent-soft px-2 py-0.5 text-micro font-medium text-accent-ink" title={role.desc()}>
                 {role.label()}
               </span>
+            )}
+            {live?.view && (
+              // 上线数据：和角色同一行（标题独占下一行，窄屏也不挤标题）；点了去编辑器数据层并定位到这一块
+              <button
+                type="button"
+                onClick={() => go(sectionDataRoute(live.sm, live.view!.blockId))}
+                aria-label={live.view.label}
+                title={live.view.label}
+                className="relative hit-area inline-flex min-w-0 max-w-full items-center gap-1 rounded-full border border-border-soft bg-surface px-2 py-0.5 text-micro text-ink-2 tabular-nums outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus"
+                data-section-metric={live.view.blockId}
+              >
+                <ChartNoAxesColumn aria-hidden className="size-3 shrink-0 text-ink-3" />
+                <span className="truncate">{live.view.text}</span>
+                {live.view.note && <span className="shrink-0 text-warn-fg">· {live.view.note}</span>}
+              </button>
             )}
           </div>
           <div className="text-heading font-medium text-ink">

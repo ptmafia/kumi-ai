@@ -15,6 +15,7 @@ import type { IntegrationAction, IntegrationConfig, Resource } from "../../../sh
 import type { IntegrationCallResult } from "../engine.ts";
 import { callProfileJson } from "./proxy.ts";
 import { domainsOf, isProfileId, visibleProfiles, type LoadedProfile } from "./profiles.ts";
+import { BLOCK_ACTION, KUMI_READ_ACTIONS } from "../../ontology/packs/ptengine.ts";
 
 export type SourceIntegration = Resource<IntegrationConfig> & { connected: boolean };
 
@@ -22,7 +23,16 @@ const ACTIONS: IntegrationAction[] = [
   { name: "Run-Query", title: "Run-Query", description: "", method: "MCP" as never, path: "", input: { type: "object", properties: { queryType: { type: "string" }, params: { type: "object" }, profileId: { type: "string" } }, required: ["queryType", "params"] }, effect: "read" },
   { name: "List-Profiles", title: "List-Profiles", description: "", method: "MCP" as never, path: "", input: { type: "object", properties: {} }, effect: "read" },
   { name: "List-Catalog", title: "List-Catalog", description: "", method: "MCP" as never, path: "", input: { type: "object", properties: { kind: { type: "string" }, profileId: { type: "string" }, params: { type: "object" } }, required: ["kind"] }, effect: "read" },
+  ...KUMI_READ_ACTIONS,
 ] as IntegrationAction[];
+
+/** 调 Kumi 自己答的读动作（packs/ptengine.ts KUMI_READ_ACTIONS；权限按调用者） */
+export async function callKumiAction(ctx: Context, action: string, input: Record<string, unknown>, o: { signal?: AbortSignal; maxBytes?: number }): Promise<IntegrationCallResult> {
+  if (action !== BLOCK_ACTION) throw new ApiError(404, msg("集成「{name}」没有动作「{action}」"), { params: { name: "Ptengine", action }, code: "action_missing" });
+  const { blockRecords } = await import("../../landing-pages/ontology.ts");
+  const r = await blockRecords(ctx, { ...(typeof input.pageId === "string" && input.pageId ? { pageId: input.pageId } : {}), ...(o.signal ? { signal: o.signal } : {}) });
+  return toCallResult(200, r, o.maxBytes ?? Number.MAX_SAFE_INTEGER);
+}
 
 function asIntegration(p: LoadedProfile): SourceIntegration {
   const a = p.asset;

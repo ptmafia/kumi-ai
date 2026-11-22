@@ -30,6 +30,8 @@ export function profileDomainsBlock(e: unknown, profile: Ref): ProfileDomainsBlo
  */
 export function ProfileTrashDialog({ block, canWrite, onClose, onTrash }: { block: ProfileDomainsBlock; canWrite: boolean; onClose: () => void; onTrash: () => Promise<void> }) {
   const [refs, setRefs] = useState<Ref[]>(block.domains);
+  // 在这个对话框里删掉的（进了回收站，列表里不再有它，但不是「看不到」）
+  const [resolved, setResolved] = useState<ReadonlySet<string>>(new Set());
   const [items, setItems] = useState<DomainListItem[] | null>(null);
   const [profiles, setProfiles] = useState<ProfileOption[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -54,10 +56,12 @@ export function ProfileTrashDialog({ block, canWrite, onClose, onTrash }: { bloc
   const { visible, hidden } = useMemo(() => {
     if (!items) return { visible: [] as DomainListItem[], hidden: [] as Ref[] };
     const seen = new Set(items.map((d) => d.id));
-    return { visible: items.filter((d) => d.profileAssetId === profileId), hidden: refs.filter((r) => !seen.has(r.id)) };
-  }, [items, refs, profileId]);
+    return { visible: items.filter((d) => d.profileAssetId === profileId), hidden: refs.filter((r) => !seen.has(r.id) && !resolved.has(r.id)) };
+  }, [items, refs, resolved, profileId]);
   const remaining = visible.length + hidden.length;
   const ready = !!items && remaining === 0;
+  // 看得到的都处理完了就可以试：看不到的那些是不是还挡着，由服务端判断（再被拦就按新清单接着处理）
+  const canTry = !!items && visible.length === 0;
 
   const trash = async () => {
     setBusy(true);
@@ -70,8 +74,10 @@ export function ProfileTrashDialog({ block, canWrite, onClose, onTrash }: { bloc
       const again = profileDomainsBlock(e, block.profile);
       if (again) {
         setRefs(again.domains);
+        setResolved(new Set());
         await load();
-      } else setError((e as Error).message);
+        setError(t("档案下还有域名，处理完再移到回收站"));
+      } else setError(t("删除失败：{error}", { error: (e as Error).message }));
     } finally {
       setBusy(false);
     }
@@ -85,7 +91,7 @@ export function ProfileTrashDialog({ block, canWrite, onClose, onTrash }: { bloc
           <DialogHeader>
             <DialogTitle>{t("先处理档案下的域名")}</DialogTitle>
             <DialogDescription>
-              {t("Ptengine 档案「{name}」下还有 {n} 个域名。把它们换到别的档案或删除后，才能把档案移到回收站。", { name, n: refs.length })}
+              {ready ? t("Ptengine 档案「{name}」下的域名都处理好了。", { name }) : t("Ptengine 档案「{name}」下还有域名：把它们换到别的档案或删除后，才能把档案移到回收站。", { name })}
             </DialogDescription>
           </DialogHeader>
           <DialogBody>
@@ -156,7 +162,7 @@ export function ProfileTrashDialog({ block, canWrite, onClose, onTrash }: { bloc
             )}
             {error && (
               <p role="alert" className="m-0 text-caption text-err-fg">
-                {t("删除失败：{error}", { error })}
+                {error}
               </p>
             )}
           </DialogBody>
@@ -165,7 +171,7 @@ export function ProfileTrashDialog({ block, canWrite, onClose, onTrash }: { bloc
             <Button variant="secondary" onClick={onClose} disabled={busy}>
               {t("取消")}
             </Button>
-            <Button onClick={() => void trash()} disabled={!ready || busy} data-profile-trash-confirm>
+            <Button onClick={() => void trash()} disabled={!canTry || busy} data-profile-trash-confirm>
               {busy && <Spinner className="size-3.5" />}
               {t("移到回收站")}
             </Button>
@@ -180,7 +186,21 @@ export function ProfileTrashDialog({ block, canWrite, onClose, onTrash }: { bloc
           onDone={() => void load()}
         />
       )}
-      {pending?.type === "delete" && <DeleteDomainDialog domainId={pending.item.id} onClose={() => setPending(null)} onDone={load} />}
+      {pending?.type === "delete" && <DeleteFromProfile id={pending.item.id} onClose={() => setPending(null)} onDeleted={(id) => setResolved((r) => new Set(r).add(id))} reload={load} />}
     </>
+  );
+}
+
+/** 删除档案下的一个域名：删掉后记下（列表里不再有它，不算「看不到」）；撤销恢复时它回到列表、重新出现在待处理里 */
+function DeleteFromProfile({ id, onClose, onDeleted, reload }: { id: string; onClose: () => void; onDeleted: (id: string) => void; reload: () => Promise<void> }) {
+  return (
+    <DeleteDomainDialog
+      domainId={id}
+      onClose={onClose}
+      onDone={async () => {
+        onDeleted(id);
+        await reload();
+      }}
+    />
   );
 }

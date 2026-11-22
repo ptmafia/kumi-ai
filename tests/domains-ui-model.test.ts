@@ -13,6 +13,7 @@ import {
   groupDomains,
   hostMeta,
   recordChecks,
+  setupSteps,
   statusCopy,
   suggestProfile,
   UNBOUND,
@@ -213,6 +214,9 @@ test("record checks, cert phase and host meta", () => {
   assert.equal(certPhase({ status: "issuing", check: { at: 1, code: null, detail: null } }), "issuing");
   assert.equal(certPhase({ status: "active", check: { at: 1, code: null, detail: null } }), "ready");
   assert.equal(certPhase({ status: "attention", check: { at: 1, code: "CAA_BLOCKED", detail: null } }), "caa");
+  // 进度：CNAME 被改走卡在「指向 Kumi」，证书问题卡在「签发证书」
+  assert.deepEqual(setupSteps({ status: "attention", ownershipAt: 1, check: { at: 1, code: "CNAME_WRONG_TARGET", detail: null } }), { done: 1, failed: true });
+  assert.deepEqual(setupSteps({ status: "attention", ownershipAt: 1, check: { at: 1, code: "SSL_FAILED", detail: null } }), { done: 2, failed: true });
   assert.equal(certPhase({ status: "attention", check: { at: 1, code: "SSL_FAILED", detail: null } }), "failed");
   assert.equal(certPhase({ status: "attention", check: { at: 1, code: "CNAME_NOT_FOUND", detail: null } }), null);
   assert.equal(certPhase({ status: "dns_pending", check: { at: null, code: null, detail: null } }), null);

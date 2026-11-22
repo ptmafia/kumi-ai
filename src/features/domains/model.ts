@@ -389,7 +389,8 @@ export function setupSteps(v: Pick<DomainView, "status" | "ownershipAt" | "check
   if (v.status === "active") return { done: 3, failed: false };
   const owned = !!v.ownershipAt;
   if (v.status === "issuing") return { done: v.check.detail?.cname === "ok" ? 2 : 1, failed: false };
-  if (v.status === "attention") return { done: owned ? 2 : 1, failed: true };
+  // 需要处理：CNAME 被改走时卡在第 2 步「指向 Kumi」（不能还打着勾），证书类问题卡在第 3 步
+  if (v.status === "attention") return { done: v.check.code === "CNAME_WRONG_TARGET" || v.check.code === "CNAME_NOT_FOUND" ? (owned ? 1 : 0) : owned ? 2 : 1, failed: true };
   return { done: owned ? 1 : 0, failed: false };
 }
 

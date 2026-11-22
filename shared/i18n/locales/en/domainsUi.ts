@@ -336,12 +336,14 @@ const dict: Record<string, string> = {
   "{label}（在帮助中心打开）": "{label} (opens in the Help Center)",
   "CNAME 不再指向 Kumi，页面暂时打不开：照下面的 CNAME 改回来，Kumi 会自动恢复，不用重新签发。": "The CNAME no longer points to Kumi, so pages can't be opened for now. Change it back to the CNAME below and Kumi recovers automatically; no reissue needed.",
   "先处理档案下的域名": "Deal with the profile's domains first",
-  "Ptengine 档案「{name}」下还有 {n} 个域名。把它们换到别的档案或删除后，才能把档案移到回收站。": "The Ptengine profile \"{name}\" still has domains assigned to it ({n}). Move them to another profile or delete them, then you can move the profile to the trash.",
   "档案下已经没有域名了，可以移到回收站。": "The profile has no domains left. You can move it to the trash now.",
   "档案下的域名": "Domains in this profile",
   "{n} 个已发布页面": "Published pages: {n}",
   "只有查看权限，请域名的所有者处理": "View only. Ask the domain's owner to handle it",
   "你看不到这个域名，请它的所有者处理或分享给你": "You can't see this domain. Ask its owner to handle it or share it with you",
   "还剩 {n} 个域名": "Domains left: {n}",
+  "档案下还有域名，处理完再移到回收站": "The profile still has domains. Deal with them, then move it to the trash.",
+  "Ptengine 档案「{name}」下的域名都处理好了。": "All domains in the Ptengine profile \"{name}\" have been dealt with.",
+  "Ptengine 档案「{name}」下还有域名：把它们换到别的档案或删除后，才能把档案移到回收站。": "The Ptengine profile \"{name}\" still has domains. Move them to another profile or delete them, then you can move the profile to the trash.",
 };
 export default dict;

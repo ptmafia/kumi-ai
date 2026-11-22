@@ -36,7 +36,7 @@ export function heatmapArea(env: NodeJS.ProcessEnv = process.env): string {
   } catch {
     host = "";
   }
-  // i18n-ignore：结构 · 后端主机名 → 界面主机名（与 profiles.ts ptengineAppUrl 同一套推法）
+  // i18n-ignore：结构 · 按后端主机名推 Ptengine 界面主机（不是自然语言，与 profiles.ts ptengineAppUrl 同一套）；没命中用 .com 生产
   const app = /^devxbackend\./i.test(host) ? "devx.ptengine.cn" : /\.ptengine\.jp$/i.test(host) ? "x.ptengine.jp" : "x.ptengine.com";
   return AREA[app] ?? "5";
 }

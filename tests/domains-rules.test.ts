@@ -5,7 +5,8 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { setupTestDb, teardownTestDb, seedWorkspace, insertRow, countRows, findRow } from "./helpers/db.ts";
-import { coveredBy, hostToUnicode, isApex, isHostError, normalizeHost, parentDomains, registrableDomain } from "../shared/domains/host.ts";
+import { coveredBy, hostToUnicode, isHostError, normalizeHost, parentDomains } from "../shared/domains/host.ts";
+import { isApex, normalizeHostStrict, registrableDomain } from "../server/domains/host.ts";
 import { fullUrl, normalizePath, validatePath } from "../shared/domains/path.ts";
 
 await setupTestDb("domains-rules");
@@ -39,7 +40,12 @@ test("host normalize punycode and both forms", () => {
   assert.equal(err("-lp.brand.com"), "invalid");
   assert.equal(err("lp-.brand.com"), "invalid");
   assert.equal(err("lp_x.brand.com"), "invalid");
-  assert.equal(err("lp.brand.com:8443"), "invalid");
+  // 带协议时去掉默认端口；其他端口单独报
+  assert.equal(ok("https://lp.brand.com:443/spring").ascii, "lp.brand.com");
+  assert.equal(ok("http://lp.brand.com:80").ascii, "lp.brand.com");
+  assert.equal(err("https://lp.brand.com:80/"), "port");
+  assert.equal(err("lp.brand.com:8443"), "port");
+  assert.equal(err("lp.brand.com:443"), "port");
   assert.equal(err("user@lp.brand.com"), "invalid");
   assert.equal(err("brand"), "invalid");
 });
@@ -65,6 +71,18 @@ test("rejects ip localhost wildcard and kumi own domains", () => {
   assert.equal(ok("notkumi-pages.com", { reserved }).ascii, "notkumi-pages.com");
 });
 
+test("server rejects unknown and special suffixes and public suffix itself", () => {
+  const strict = (input: string, rules = {}) => normalizeHostStrict(input, rules);
+  for (const h of ["lp.brand.local", "a.internal", "x.test", "shop.example", "abc.onion", "lp.brand.zzzz", "co.uk", "github.io", "com.cn"])
+    assert.deepEqual(strict(h), { error: "invalid" }, h);
+  assert.equal((strict("lp.brand.co.uk") as { ascii: string }).ascii, "lp.brand.co.uk");
+  assert.equal((strict("me.github.io") as { ascii: string }).ascii, "me.github.io");
+  assert.deepEqual(strict("lp.brand.localhost"), { error: "localhost" });
+  assert.equal((strict("lp.brand.localhost", { allowLocalhost: true }) as { ascii: string }).ascii, "lp.brand.localhost");
+  // 格式层的错误照常透传
+  assert.deepEqual(strict("1.2.3.4"), { error: "ip" });
+});
+
 test("apex detected for alias hint", () => {
   assert.equal(isApex("brand.com"), true);
   assert.equal(isApex("brand.co.uk"), true);
@@ -76,12 +94,18 @@ test("coveredBy matches any parent like sdk", () => {
   assert.deepEqual(parentDomains("a.b.brand.com"), ["a.b.brand.com", "b.brand.com", "brand.com"]);
   assert.equal(coveredBy("a.b.brand.com", ["brand.com"]), true);
   assert.equal(coveredBy("brand.com", ["brand.com"]), true);
-  assert.equal(coveredBy("lp.brand.com", ["https://Brand.com/", "other.jp"]), true);
+  assert.equal(coveredBy("lp.brand.com", ["https://brand.com", "other.jp"]), true);
+  // 与 SDK 逐字一致：http:// 开头、带端口、带路径、大写写法都不算覆盖
+  assert.equal(coveredBy("lp.brand.com", ["http://brand.com"]), false);
+  assert.equal(coveredBy("lp.brand.com", ["brand.com:8080"]), false);
+  assert.equal(coveredBy("lp.brand.com", ["https://brand.com/"]), false);
+  assert.equal(coveredBy("lp.brand.com", ["Brand.com"]), false);
   assert.equal(coveredBy("brand.com.cn", ["brand.com"]), false);
   assert.equal(coveredBy("lp.brand.com", ["www.brand.com"]), false);
   assert.equal(coveredBy("lp.brand.com", []), false);
-  // 档案里登记的是 Unicode 写法时也认
-  assert.equal(coveredBy("lp.xn--bcher-kva.de", ["bücher.de"]), true);
+  // SDK 拿 location.hostname（punycode）比：档案里是 Unicode 写法时不算覆盖，punycode 写法才算
+  assert.equal(coveredBy("lp.xn--bcher-kva.de", ["bücher.de"]), false);
+  assert.equal(coveredBy("lp.xn--bcher-kva.de", ["xn--bcher-kva.de"]), true);
 });
 
 test("registrable domain via public suffix", () => {
@@ -120,6 +144,9 @@ test("verify token differs per workspace", async () => {
     { type: "TXT", name: "_kumi-verify.lp.brand.co.uk", hostLabel: "_kumi-verify.lp", value: `kumi-verify=${verifyToken("ws_a", "lp.brand.co.uk")}` },
     { type: "CNAME", name: "lp.brand.co.uk", hostLabel: "lp", value: "domains.kumi-pages.com" },
   ]);
+  // 统一成小写 ascii 再算：Unicode、大小写、结尾的点得到同一个 token；不合法的主机名直接抛错
+  assert.equal(verifyToken("ws_a", "Bücher.DE."), verifyToken("ws_a", "xn--bcher-kva.de"));
+  assert.throws(() => verifyToken("ws_a", "a b.com"));
   const apex = dnsRecords("ws_a", "brand.com", "domains.kumi-pages.com");
   assert.equal(apex[0].hostLabel, "_kumi-verify");
   assert.equal(apex[1].hostLabel, "@");
@@ -136,6 +163,10 @@ test("domains config hidden when any env missing", async () => {
     CF_SAAS_CNAME_TARGET: "domains.kumi-pages.com",
     CF_DOMAINS_KV_NAMESPACE_ID: "kv1",
     KUMI_PUBLIC_URL: "https://kumi.example.com",
+    CF_SANDBOX_URL: "https://kumi-sandbox.acme.workers.dev",
+    CF_SANDBOX_TOKEN: "sbx",
+    CF_SANDBOX_PREVIEW_DOMAIN: "preview.kumi-sbx.com",
+    MCP_APPS_SANDBOX_DOMAIN: "mcp-ui.kumi-sbx.com",
   };
   const saved = Object.fromEntries(Object.keys(full).map((k) => [k, process.env[k]]));
   const apply = (env: Record<string, string | undefined>) => {
@@ -152,7 +183,8 @@ test("domains config hidden when any env missing", async () => {
     assert.equal(cfg.cnameTarget, "domains.kumi-pages.com");
     assert.equal(cfg.kvNamespaceId, "kv1");
     assert.equal(cfg.allowLocalhost, false);
-    for (const h of ["domains.kumi-pages.com", "apps.kumi-pages.com", "kumi-pages.com", "kumi.example.com"]) assert.ok(cfg.reservedHosts.includes(h), h);
+    for (const h of ["domains.kumi-pages.com", "apps.kumi-pages.com", "kumi-pages.com", "kumi.example.com", "example.com", "kumi-sandbox.acme.workers.dev", "preview.kumi-sbx.com", "mcp-ui.kumi-sbx.com"])
+      assert.ok(cfg.reservedHosts.includes(h), h);
     // 缺任何一项（含应用发布配置）都整体不显示
     for (const k of ["CF_SAAS_ZONE_ID", "CF_SAAS_CNAME_TARGET", "CF_DOMAINS_KV_NAMESPACE_ID", "CF_PUBLISH_NAMESPACE", "CF_API_TOKEN"]) {
       apply({ ...full, [k]: undefined });
@@ -164,6 +196,15 @@ test("domains config hidden when any env missing", async () => {
     // 本地云：CNAME 目标在 .localhost 下时客户域名也用 *.localhost
     apply({ ...full, CF_PUBLISH_URL_TEMPLATE: "http://{name}.apps.localhost:8788/", CF_SAAS_CNAME_TARGET: "domains.apps.localhost" });
     assert.equal(platformDomainsConfig()?.allowLocalhost, true);
+    // 生产环境不放行 *.localhost
+    const nodeEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = "production";
+    try {
+      assert.equal(platformDomainsConfig()?.allowLocalhost, false);
+    } finally {
+      if (nodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = nodeEnv;
+    }
   } finally {
     apply(saved);
   }

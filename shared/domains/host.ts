@@ -1,19 +1,19 @@
-// 域名的主机名规则（设计 docs/superpowers/specs/2026-11-22-domains.md §1.2、§3.3、§3.5）：前后端共用的纯函数。
+// 域名的主机名格式规则（设计 docs/superpowers/specs/2026-11-22-domains.md §1.2、§3.3、§3.5）：前后端共用的纯函数，不带公共后缀表。
 //
 // - normalizeHost：输入（可以带协议 / 路径，可以是 Unicode）→ 小写 punycode 的 ascii 与给人看的 unicode 两种写法；
-//   格式规则同 Ptengine（同一条正则 + ≤ 253），另加：每段 ≤ 63、不以 - 开头结尾；拒绝 IP、localhost、通配符、Kumi 自己的域名及其子域。
-// - registrableDomain / isApex：按公共后缀表（tldts）取主域；lp.brand.co.uk → brand.co.uk。
-// - parentDomains / coveredBy：与 Ptengine SDK 同一口径——把主机展开成自己和所有上级域名，任何一个在档案的采集域名里就算覆盖。
-import { getDomain } from "tldts";
+//   格式规则同 Ptengine（同一条正则 + ≤ 253），另加：每段 ≤ 63、不以 - 开头结尾；拒绝 IP、localhost、通配符、端口、Kumi 自己的域名及其子域。
+//   前端即时校验只用这一层；服务端再经 server/domains/host.ts normalizeHostStrict 按公共后缀表（tldts）拒绝未知后缀与公共后缀本身——
+//   公共后缀表只在服务端，不打进前端包。
+// - parentDomains / coveredBy：与 Ptengine SDK 逐字同一口径（ptengine-sdk states.ts / browser.ts）。
 
 /** 主机名的错误码（界面按码给文案，服务端按码回 400） */
-export type HostError = "empty" | "too_long" | "invalid" | "ip" | "localhost" | "wildcard" | "reserved";
+export type HostError = "empty" | "too_long" | "invalid" | "ip" | "localhost" | "wildcard" | "port" | "reserved";
 export type NormalizedHost = { ascii: string; unicode: string };
 
 export type HostRules = {
-  /** Kumi 自己的域名（KUMI_PUBLIC_URL、应用发布域、SaaS 区）：它们本身与子域都不收 */
+  /** Kumi 自己的域名（Kumi 地址及其主域、应用发布域、SaaS 区、沙箱与预览域）：它们本身与子域都不收 */
   reserved?: readonly string[];
-  /** 本地云与测试：客户域名用 *.localhost（浏览器解析到本机）。只在 SaaS 区的 CNAME 目标本身在 .localhost 下时打开（server/engine/cloudflare-platform.ts） */
+  /** 本地云与测试：客户域名用 *.localhost（浏览器解析到本机）。只在非生产、SaaS 区的 CNAME 目标本身在 .localhost 下时打开（server/engine/cloudflare-platform.ts） */
   allowLocalhost?: boolean;
 };
 
@@ -23,15 +23,17 @@ export const HOST_MAX = 253;
 const HOST_RE = /^(?!-)[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/;
 // i18n-ignore：结构 · 点分十进制 IPv4
 const IPV4_RE = /^\d{1,3}(\.\d{1,3}){3}$/;
+// i18n-ignore：结构 · URL 的协议前缀
+const SCHEME_RE = /^([a-z][a-z0-9+.-]*):\/\//;
 
-/** 去掉协议、路径、查询、片段与结尾的点，小写；不做合法性判断 */
+/** 去掉协议、路径、查询、片段与结尾的点，小写；带协议时去掉该协议的默认端口（http:80、https:443）。不做合法性判断 */
 function strip(input: string): string {
-  return String(input ?? "")
-    .trim()
-    .toLowerCase()
-    .replace(/^[a-z][a-z0-9+.-]*:\/\//, "")
-    .split(/[/?#]/)[0]
-    .replace(/\.+$/, "");
+  let s = String(input ?? "").trim().toLowerCase();
+  const scheme = SCHEME_RE.exec(s)?.[1];
+  s = s.replace(SCHEME_RE, "").split(/[/?#]/)[0].replace(/\.+$/, "");
+  const m = /^([^:]*):(\d+)$/.exec(s);
+  if (m && ((scheme === "http" && m[2] === "80") || (scheme === "https" && m[2] === "443"))) s = m[1].replace(/\.+$/, "");
+  return s;
 }
 
 /** Unicode → punycode（WHATWG URL 的 IDNA，浏览器与 Node 一致）；不合法返回 null */
@@ -48,7 +50,9 @@ export function normalizeHost(input: string, rules: HostRules = {}): NormalizedH
   if (!s) return { error: "empty" };
   if (s.includes("*")) return { error: "wildcard" };
   if (s.startsWith("[") || (s.match(/:/g)?.length ?? 0) > 1) return { error: "ip" };
-  // 端口、账号信息都不是主机名的一部分
+  // 端口（默认端口已在 strip 里去掉）：客户域名只走 443
+  if (/^[^:@]*:\d*$/.test(s)) return { error: "port" };
+  // 账号信息、空白、反斜杠都不是主机名的一部分
   if (/[:@\s\\]/.test(s)) return { error: "invalid" };
   if (IPV4_RE.test(s)) return { error: "ip" };
   const ascii = toAscii(s);
@@ -67,40 +71,26 @@ export function normalizeHost(input: string, rules: HostRules = {}): NormalizedH
 
 export const isHostError = (v: NormalizedHost | { error: HostError }): v is { error: HostError } => "error" in v;
 
-/** 主域（可注册域名，按公共后缀表）：lp.brand.co.uk → brand.co.uk；取不出（本身就是公共后缀、IP）时返回主机自己 */
-export function registrableDomain(host: string): string {
-  const h = strip(host);
-  return getDomain(h, { allowPrivateDomains: true }) || h;
-}
-
-/** 根域名（主机就是主域）：接入指引要提示 ALIAS / CNAME 拉平 */
-export const isApex = (host: string): boolean => {
-  const h = strip(host);
-  return !!h && registrableDomain(h) === h;
-};
-
-/** 主机自己和所有上级域名（不含顶级域本身）：a.b.brand.com → [a.b.brand.com, b.brand.com, brand.com] */
+/** 主机自己和所有上级域名（不含顶级域本身）：a.b.brand.com → [a.b.brand.com, b.brand.com, brand.com]。入参应是 normalizeHost 之后的 ascii */
 export function parentDomains(host: string): string[] {
-  const labels = strip(host).split(".").filter(Boolean);
+  const labels = String(host ?? "").split(".").filter(Boolean);
   const out: string[] = [];
   for (let i = 0; i < labels.length - 1; i++) out.push(labels.slice(i).join("."));
   return out;
 }
 
-/** 档案的采集域名规范成 ascii 主机（去协议 / 路径 / 端口；Unicode 转 punycode）；不合法的丢掉 */
-function profileHost(d: string): string {
-  const s = strip(d).split(":")[0];
-  return (s && toAscii(s)) || "";
-}
-
 /**
- * 主机是否已被档案的采集域名覆盖（与 Ptengine SDK 同一口径：主机或任一上级域名在列表里）：
- * a.b.brand.com 被 brand.com 覆盖；brand.com.cn 不被 brand.com 覆盖；www.brand.com 不覆盖 lp.brand.com。
+ * 主机是否已被档案的采集域名覆盖——与 Ptengine SDK 逐字一致：采集域名项只认无前缀或 https:// 前缀（http:// 开头的不算），
+ * 去掉 https:// 之后的串要与主机或某个上级域名完全相等（区分大小写、不去端口、不去路径，也不做 Unicode 转换：SDK 拿 location.hostname 比）。
+ * a.b.brand.com 被 brand.com 覆盖；brand.com.cn、Brand.com、brand.com:8080、http://brand.com、www.brand.com 都不覆盖 brand.com / lp.brand.com。
  */
 export function coveredBy(host: string, profileDomains: readonly string[]): boolean {
-  const set = new Set(profileDomains.map(profileHost).filter(Boolean));
-  const h = profileHost(host);
-  return !!h && parentDomains(h).some((p) => set.has(p));
+  const parents = new Set(parentDomains(host));
+  return profileDomains.some((d) => {
+    const v = String(d ?? "");
+    if (v.startsWith("http://")) return false;
+    return parents.has(v.startsWith("https://") ? v.slice("https://".length) : v);
+  });
 }
 
 // ---------------------------------------------------------------- punycode → Unicode（RFC 3492 解码，只用于显示）

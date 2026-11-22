@@ -4,11 +4,28 @@
 // 换工作空间就换 token：旧工作空间留下的悬空 CNAME / TXT 对别的工作空间无效（谁先证明所有权谁得到，避免抢注）。
 import { createHmac } from "node:crypto";
 import { derivedKey } from "../store.ts";
-import { registrableDomain } from "../../shared/domains/host.ts";
+import { registrableDomain } from "./host.ts";
 import { VERIFY_RECORD_PREFIX, type DnsRecord } from "../../shared/domains/api.ts";
 
+/**
+ * 统一成小写 ascii（punycode）主机名再算：同一个域名的 Unicode 写法、大小写、结尾的点都得到同一个 token。
+ * 转不成合法主机名的直接抛错（调用方应先经 normalizeHostStrict），免得算出一个永远对不上的 token。
+ */
+export function asciiHost(host: string): string {
+  const raw = String(host ?? "").trim().toLowerCase().replace(/\.+$/, "");
+  let h = "";
+  try {
+    h = new URL(`http://${raw}/`).hostname;
+  } catch {
+    /* 下面按不合法处理 */
+  }
+  // i18n-ignore：结构 · ascii 主机名的字符集
+  if (!h || !/^[a-z0-9.-]+$/.test(h)) throw new Error(`不是合法的主机名：${host}`);
+  return h;
+}
+
 export function verifyToken(workspaceId: string, host: string): string {
-  return createHmac("sha256", derivedKey("domain-verify")).update(`domain-verify:v1:${workspaceId}:${host}`).digest("hex").slice(0, 32);
+  return createHmac("sha256", derivedKey("domain-verify")).update(`domain-verify:v1:${workspaceId}:${asciiHost(host)}`).digest("hex").slice(0, 32);
 }
 
 /** TXT 记录值（kumi-verify=<token>）：检测时与 _kumi-verify.<host> 或主域上同名记录的值比对 */
@@ -25,7 +42,8 @@ function relative(host: string): string {
  *   TXT   _kumi-verify.lp → kumi-verify=<token>
  *   CNAME lp              → <CF_SAAS_CNAME_TARGET>（根域名为 @，要靠 DNS 服务商的 ALIAS / CNAME 拉平）
  */
-export function dnsRecords(workspaceId: string, host: string, cnameTarget: string): DnsRecord[] {
+export function dnsRecords(workspaceId: string, rawHost: string, cnameTarget: string): DnsRecord[] {
+  const host = asciiHost(rawHost);
   const rel = relative(host);
   return [
     { type: "TXT", name: `${VERIFY_RECORD_PREFIX}.${host}`, hostLabel: rel ? `${VERIFY_RECORD_PREFIX}.${rel}` : VERIFY_RECORD_PREFIX, value: verifyValue(workspaceId, host) },

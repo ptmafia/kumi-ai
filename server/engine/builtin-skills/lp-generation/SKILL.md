@@ -20,7 +20,8 @@ metadata:
 - `module_undo { id }`：撤回这个对话里最近一笔 AI 改动。
 - `lp_component_save { id?, name, html, css?, js?, settings? }`：把带交互 / 要复用的部件存成组件资产，返回 `shell`，再 `module_edit` 插进去（`references/v4-format.md` §6）。
 - `figma_read { url, nodeId? }`：读 Figma 设计稿（按 `lp-figma` 技能做）。
-- `module_publish { id, action, note? }`：发布 / 暂停 / 恢复，一律出确认卡，用户确认后才生效。
+- `module_publish { id, action, note?, domainId?, path? }`：发布 / 暂停 / 恢复，一律出确认卡，用户确认后才生效。发到客户自己的域名带 `domainId` / `path`。
+- `domain_status { id? }` / `domain_add { host, profileAssetId? }`：查看 / 添加客户自己的域名（添加出确认卡）。发到自己的域名的做法读 `references/domains.md`。
 - `module_stats { id, period? }`：按天的打开、点击（按埋点名）、提交，程序算好的数。
 
 ## 最先读

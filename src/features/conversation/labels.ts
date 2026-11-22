@@ -123,6 +123,9 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   figma_read: () => ({ kind: "tool", kindLabel: moduleKind("landing_page"), name: t("读取 Figma 设计稿") }),
   import_page: (a) => ({ kind: "tool", kindLabel: moduleKind("landing_page"), name: typeof a.section === "number" ? t("对照原页第 {n} 个区块", { n: a.section + 1 }) : t("读取导入的原页") }),
   lp_component_save: (a) => ({ kind: "tool", kindLabel: moduleKind("landing_page"), name: str(a.name) ? t("保存组件「{name}」", { name: str(a.name) }) : t("保存组件") }),
+  // 落地页搭建：客户自定义域名（server/domains/tools.ts）
+  domain_add: (a) => ({ kind: "tool", kindLabel: t("kind::域名"), name: str(a.host) ? t("添加域名 {host}", { host: str(a.host) }) : t("添加域名") }),
+  domain_status: (a) => ({ kind: "tool", kindLabel: t("kind::域名"), name: str(a.id) && !/^domain_/.test(str(a.id)) ? t("查看域名 {host}", { host: str(a.id) }) : t("查看域名") }),
   // 企划搭建：联网调研（server/engine/web-tools.ts）；不写搜索服务的名字
   web_search: (a) => ({ kind: "tool", kindLabel: "", name: str(a.query) ? t("联网搜索：{query}", { query: str(a.query) }) : t("联网搜索") }),
   web_fetch: (a) => ({ kind: "tool", kindLabel: "", name: hostOf(a.url) ? t("读取网页：{host}", { host: hostOf(a.url) }) : t("读取网页") }),

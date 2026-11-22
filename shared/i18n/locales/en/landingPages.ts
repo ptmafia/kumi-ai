@@ -102,5 +102,23 @@ const dict: Record<string, string> = {
   "页面所在的客户域名已经不在了，没法重新部署：请把页面换到别的地址": "The customer domain this page was on no longer exists, so it can't be redeployed. Move the page to another address",
   "原来的应用发布地址仍可访问，搜索引擎的正式地址指向新地址": "The old app publishing address still works; search engines are pointed to the new address as the canonical one",
   "域名需要处理：发布后访客暂时可能打不开": "The domain needs attention: visitors may not be able to open the page for a while after publishing",
+  // Agent 添加域名的确认卡与步骤名（server/domains/tools.ts、src/features/modules/DomainAddPreview.tsx）
+  "添加域名": "Add domain",
+  "添加域名 {host}": "Add domain {host}",
+  "查看域名": "View domains",
+  "查看域名 {host}": "View domain {host}",
+  "主机记录": "Host",
+  "记录值": "Value",
+  "复制{label}": "Copy {label}",
+  "Ptengine 档案": "Ptengine profile",
+  "（看不到名字的档案）": "(a profile you can't see)",
+  "不绑定：发布到这个域名的页面不装追踪代码": "None: pages published to this domain won't get tracking code",
+  "添加后，请在域名的 DNS 服务商那里加这两条记录：": "After adding it, create these two records with your domain's DNS provider:",
+  "证明这个域名归你": "Proves you own this domain",
+  "把访问指向 Kumi": "Points visitors to Kumi",
+  "这是根域名：DNS 服务商要支持 CNAME 拉平（也叫 ALIAS / ANAME），不支持时建议改用子域名，例如 lp.{host}": "This is a root domain: your DNS provider must support CNAME flattening (also called ALIAS / ANAME). If it doesn't, use a subdomain instead, such as lp.{host}",
+  "Ptengine 档案设置里已经有 {domain}，访问数据会进这个档案": "{domain} is already in the Ptengine profile settings, so visit data will go to this profile",
+  "还要在 Ptengine 档案设置里加上 {domain}，访问数据才会进这个档案": "Add {domain} in the Ptengine profile settings so visit data goes to this profile",
+  "记录生效后 Kumi 会自动检测并签发 HTTPS 证书；{days} 天内没连上会自动释放这个域名": "Once the records take effect, Kumi checks them automatically and issues an HTTPS certificate. If the domain isn't connected within {days} days, it's released automatically",
 };
 export default dict;

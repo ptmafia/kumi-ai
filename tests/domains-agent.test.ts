@@ -1,0 +1,340 @@
+/**
+ * Agent 添加域名与发到域名的确认卡（计划 docs/superpowers/plans/2026-11-22-ptengine-native.md Task 9）：
+ * - domain_add 是写工具：确认卡预填主机名与档案，列出两条 DNS 记录与 Ptengine 登记情况；确认后才添加；主机名不对不出卡、原因交给模型。
+ * - domain_status 是读工具（免确认）。
+ * - module_publish 带 domainId / path 发到客户域名：确认卡写明发到哪、旧地址怎么处理、装哪个档案的追踪代码；
+ *   这类卡在 tc.forced 里，Solo 与免确认名单都不放行。
+ * 假 Cloudflare + 假 DNS 文件（不调任何真实接口）+ 脚本化的假模型（startScriptedModel）。sqlite 与 pg 都跑。
+ */
+process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
+process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const tmp = mkdtempSync(join(tmpdir(), "kumi-domains-agent-"));
+const dnsFile = join(tmp, "dns.json");
+writeFileSync(dnsFile, "{}");
+const CF = { token: "dom-agent-token", accountId: "acc-dom-agent", namespace: "ns-dom-agent", zoneId: "zone-dom-agent", kvNamespace: "kv-dom-agent" };
+const TARGET = "domains.kumi-agent.dev";
+Object.assign(process.env, {
+  CF_ACCOUNT_ID: CF.accountId,
+  CF_API_TOKEN: CF.token,
+  CF_PUBLISH_NAMESPACE: CF.namespace,
+  CF_PUBLISH_URL_TEMPLATE: "https://{name}.apps.kumi-agent.dev/",
+  CF_SAAS_ZONE_ID: CF.zoneId,
+  CF_SAAS_CNAME_TARGET: TARGET,
+  CF_DOMAINS_KV_NAMESPACE_ID: CF.kvNamespace,
+  KUMI_FAKE_DNS_FILE: dnsFile,
+  PTENGINE_TRACKING_JS_HOST: "https://js.ptengine.example",
+});
+
+const { startFakeCloudflare } = await import("./helpers/fake-cloudflare.ts");
+const { setupTestDb, teardownTestDb, stopInflightRuns, updateRows } = await import("./helpers/db.ts");
+const { startApp, startScriptedModel } = await import("./helpers/scripted-model.ts");
+type ScriptInput = import("./helpers/scripted-model.ts").ScriptInput;
+const fake = await startFakeCloudflare({ ...CF, activateAfterMs: 3_600_000, hostnameMode: "auto" });
+process.env.CF_API_BASE = fake.base;
+await setupTestDb("domains-agent");
+await import("../server/assets/hooks");
+const model = await startScriptedModel();
+const app = await startApp();
+after(async () => {
+  await stopInflightRuns();
+  await app.close();
+  await model.close();
+  await fake.close();
+  await teardownTestDb();
+  rmSync(tmp, { recursive: true, force: true });
+});
+
+const { repo } = await import("../server/db/data-source.ts");
+const { Memberships, Domains, LandingPages, PtengineProfiles } = await import("../server/db/entities.ts");
+const S = await import("../server/domains/service.ts");
+const { verifyValue } = await import("../server/domains/token.ts");
+const { applyOps } = await import("../server/landing-pages/ops.ts");
+const { core } = await import("../server/landing-pages/core.ts");
+const { createAsset } = await import("../server/assets/repo.ts");
+const { encrypt } = await import("../server/store");
+const { kumiAgentId } = await import("../server/engine/kumi.ts");
+
+const ws = app.workspace;
+const owner = (await repo(Memberships).findOneBy({ workspaceId: ws, role: "owner" }))!.userId;
+const ctx = { workspaceId: ws, userId: owner, role: "owner" as const };
+const pr = await app.request("/resources", "POST", { kind: "provider", name: "测试模型", data: { protocol: "openai", baseUrl: model.base, model: "dom-agent", contextWindow: 64000, maxRetries: 0 }, secret: "k" });
+assert.equal(pr.status, 201, pr.text);
+let script: (i: ScriptInput) => ReturnType<Parameters<typeof model.setScript>[1]> = () => ({ text: "好" });
+model.setScript("dom-agent", (i) => (/你是 Kumi/.test(i.system) ? script(i) : { text: "会话" }));
+
+const dns: Record<string, unknown> = {};
+function prove(host: string) {
+  dns[`_kumi-verify.${host}`] = { txt: [verifyValue(ws, host)] };
+  dns[host] = { cname: TARGET };
+  writeFileSync(dnsFile, JSON.stringify(dns));
+}
+async function activeDomain(host: string, profileAssetId: string | null = null): Promise<string> {
+  const r = await app.request("/domains", "POST", { host, ...(profileAssetId ? { profileAssetId } : {}) });
+  assert.equal(r.status, 200, r.text);
+  const id = r.body.id as string;
+  prove(host);
+  await S.runCheck(ws, id);
+  fake.setHostname(host, { status: "active", sslStatus: "active" });
+  await S.runCheck(ws, id);
+  assert.equal((await repo(Domains).findOneBy({ id }))!.status, "active");
+  return id;
+}
+async function seedProfile(name: string, domains: string[]): Promise<{ id: string; sid: string }> {
+  const sid = `s${Math.random().toString(36).slice(2, 10)}`;
+  const a = await createAsset(ctx, "ptengine_profile", name, { sid, area: "JP", status: "connected", domain: domains[0] ?? "" });
+  const t = Date.now();
+  await repo(PtengineProfiles).insert({
+    id: a.id, workspaceId: ws, sid, area: "JP", accountId: "acc", accountUid: "uid", accountEmail: "ops@example.test", timeZone: "Asia/Tokyo",
+    domains: JSON.stringify(domains), status: "connected", statusReason: null, secret: encrypt("tok"), tokenVer: 1, tokenIssuedAt: t, tokenExpiresAt: t + 86_400_000,
+    renewingUntil: null, importedBy: owner, importedAt: t, connectedBy: owner, connectedAt: t, updatedAt: t,
+  });
+  return { id: a.id, sid };
+}
+async function newPage(name: string): Promise<{ id: string; slug: string }> {
+  const r = await app.request("/landing-pages", "POST", { name });
+  assert.equal(r.status, 200, r.text);
+  const container = core.parse(r.body.draft).querySelector('[data-pt-type="container"]')!.getAttribute("data-pt-id")!;
+  const ops = applyOps(r.body.draft, [{ op: "insert", parentId: container, index: 0, html: `<h1 data-pt-type="text" class="text-2xl">${name}</h1>` }] as any);
+  assert.ok(ops.ok, JSON.stringify(ops));
+  const s = await app.request(`/landing-pages/${r.body.id}/draft`, "PUT", { baseRev: r.body.draftRev, source: (ops as any).source });
+  assert.equal(s.status, 200, s.text);
+  return { id: r.body.id as string, slug: r.body.slug as string };
+}
+
+/** 落地页搭建会话（绑定这一页）里发一句话；approvalMode 给 solo 时会话按 Solo 运行 */
+async function start(page: { id: string }, input: string, o: { approvalMode?: "solo" | "ask" } = {}) {
+  const sid = (await app.request("/sessions", "POST", {})).body.id as string;
+  await updateRows("sessions", { id: sid }, { build: JSON.stringify({ kind: "landing_page", target: { id: page.id, name: "页" }, active: true, startedAt: Date.now(), skillGiven: true }) });
+  if (o.approvalMode) await updateRows("sessions", { id: sid }, { approvalMode: o.approvalMode });
+  const r = await app.request(`/sessions/${sid}/runs`, "POST", { input });
+  assert.equal(r.status, 201, r.text);
+  return { sessionId: sid, runId: r.body.runId as string };
+}
+const waiting = (runId: string) => app.waitRun(runId, (r) => r.status !== "running");
+const pending = (run: any) => run.actions.filter((a: any) => a.status === "awaiting_approval");
+/** 第一轮调一个工具、之后收下结果写一句话；拿到的工具结果记进 results */
+function oneCall(name: string, args: unknown, results: string[] = [], seen: { tools?: string[] } = {}) {
+  return (i: ScriptInput) => {
+    if (!i.toolResults.length) {
+      seen.tools = i.tools;
+      return { calls: [{ id: `c_${name}_${Math.random().toString(36).slice(2, 8)}`, name, args }] };
+    }
+    results.push(i.toolResults.at(-1)!.content);
+    return { text: "好了" };
+  };
+}
+
+test("domain_add card shows records and registration：卡上预填主机名与档案、两条 DNS 记录、Ptengine 登记情况；确认后才添加，结果带记录", async () => {
+  const page = await newPage("加域名页");
+  const prof = await seedProfile("日本站", ["shop-a.com"]);
+  const host = "lp.shop-a.com";
+  const results: string[] = [];
+  const seen: { tools?: string[] } = {};
+  script = oneCall("domain_add", { host: "LP.Shop-A.com", profileAssetId: prof.id }, results, seen);
+  const { runId } = await start(page, "把 lp.shop-a.com 接进来，绑日本站");
+  const w = await waiting(runId);
+  assert.equal(w.status, "awaiting_approval", w.error);
+  assert.ok(seen.tools!.includes("domain_add") && seen.tools!.includes("domain_status"), seen.tools!.join(","));
+  assert.equal(await repo(Domains).countBy({ workspaceId: ws, host }), 0, "确认前不添加");
+  const act = pending(w)[0];
+  assert.equal(act.preview.component, "domain_add");
+  const d = act.preview.data;
+  assert.equal(d.host, host);
+  assert.equal(d.unicode, host);
+  assert.deepEqual(d.profile, { id: prof.id, name: "日本站" });
+  assert.deepEqual(
+    d.records.map((r: any) => [r.type, r.hostLabel, r.value]),
+    [
+      ["TXT", "_kumi-verify.lp", verifyValue(ws, host)],
+      ["CNAME", "lp", TARGET],
+    ],
+  );
+  assert.deepEqual(d.registration, { state: "covered", domain: "shop-a.com" });
+  // 确认 → 添加，结果原地带记录与登记情况
+  const r = await app.request(`/actions/${act.id}/decision`, "POST", { approved: true });
+  assert.equal(r.status, 200, r.text);
+  const done = await app.waitRun(runId);
+  assert.equal(done.status, "completed", done.error);
+  const row = await repo(Domains).findOneBy({ workspaceId: ws, host });
+  assert.ok(row);
+  assert.equal(row!.profileAssetId, prof.id);
+  const out = JSON.parse(results[0].slice(results[0].indexOf("{")));
+  assert.equal(out.ok, true);
+  assert.equal(out.id, row!.id);
+  assert.equal(out.status, "dns_pending");
+  assert.equal(out.records.length, 2);
+  assert.equal(out.ptengineReg, "covered");
+
+  // 档案的采集域名没覆盖：卡上写要在 Ptengine 档案里登记的主域
+  const other = await seedProfile("英国站", ["brand-uk.com"]);
+  script = oneCall("domain_add", { host: "lp.shop-b.co.uk", profileAssetId: other.id });
+  const run2 = (await start(page, "再接 lp.shop-b.co.uk，绑英国站")).runId;
+  const w2 = await waiting(run2);
+  const d2 = pending(w2)[0].preview.data;
+  assert.deepEqual(d2.registration, { state: "needs_action", domain: "shop-b.co.uk" });
+  assert.deepEqual(d2.records.map((x: any) => x.hostLabel), ["_kumi-verify.lp", "lp"]);
+  assert.equal((await app.request(`/actions/${pending(w2)[0].id}/decision`, "POST", { approved: false, reason: "先不用" })).status, 200);
+  await app.waitRun(run2);
+
+  // 不绑档案：登记状态 none；根域名标 isApex
+  script = oneCall("domain_add", { host: "shop-c.com" });
+  const run3 = (await start(page, "接 shop-c.com")).runId;
+  const w3 = await waiting(run3);
+  const d3 = pending(w3)[0].preview.data;
+  assert.equal(d3.profile, null);
+  assert.equal(d3.isApex, true);
+  assert.deepEqual(d3.registration, { state: "none", domain: null });
+  assert.deepEqual(d3.records.map((x: any) => x.hostLabel), ["_kumi-verify", "@"]);
+  await app.request(`/actions/${pending(w3)[0].id}/decision`, "POST", { approved: false, reason: "先不用" });
+  await app.waitRun(run3);
+
+  // 主机名不对 / 已经添加过：不出卡，原因交给模型
+  for (const [args, re] of [
+    [{ host: "1.2.3.4" }, /不能用 IP 地址/],
+    [{ host }, /已经添加过/],
+  ] as const) {
+    const res: string[] = [];
+    script = oneCall("domain_add", args, res);
+    const w4 = await app.waitRun((await start(page, "接这个域名")).runId);
+    assert.equal(w4.status, "completed", w4.error);
+    assert.equal(pending(w4).length, 0, "不出卡");
+    assert.match(res[0], re);
+  }
+
+  // domain_status 是读工具：不出卡，列出域名与可绑定的档案
+  const st: string[] = [];
+  script = oneCall("domain_status", {}, st);
+  const w5 = await app.waitRun((await start(page, "我有哪些域名")).runId);
+  assert.equal(w5.status, "completed", w5.error);
+  assert.equal(w5.actions.length, 0);
+  const list = JSON.parse(st[0].slice(st[0].indexOf("{")));
+  assert.ok(list.domains.some((x: any) => x.host === host && x.status === "dns_pending"));
+  assert.ok(list.profiles.some((x: any) => x.id === prof.id && x.name === "日本站"));
+  const one: string[] = [];
+  script = oneCall("domain_status", { id: host }, one);
+  await app.waitRun((await start(page, "lp.shop-a.com 连上了吗")).runId);
+  const detail = JSON.parse(one[0].slice(one[0].indexOf("{")));
+  assert.equal(detail.domain.id, row!.id);
+  assert.equal(detail.domain.records.length, 2);
+});
+
+test("publish to domain card lists old address handling：module_publish 带 domainId / path，卡上写发到哪、Kumi 地址 301、装哪个档案的追踪代码；确认后发到客户域名", async () => {
+  const prof = await seedProfile("追踪档案", ["brand-p.com"]);
+  const host = "lp.brand-p.com";
+  const domainId = await activeDomain(host, prof.id);
+  const page = await newPage("春季页");
+  // 先发到 Kumi 默认地址
+  const first = await app.request(`/landing-pages/${page.id}/publish`, "POST", {});
+  assert.equal(first.status, 200, first.text);
+  const results: string[] = [];
+  script = oneCall("module_publish", { id: page.id, action: "publish", domainId, path: "/spring" }, results);
+  const { runId } = await start(page, `把这页发到 ${host}/spring`);
+  const w = await waiting(runId);
+  assert.equal(w.status, "awaiting_approval", w.error);
+  const act = pending(w)[0];
+  assert.equal(act.preview.component, "module_publish");
+  const d = act.preview.data;
+  assert.equal(d.url, `https://${host}/spring/`);
+  assert.ok(d.summary.includes(`发布到客户域名 ${host}`), d.summary.join(" | "));
+  assert.ok(d.summary.includes("原来的 Kumi 地址会 301 跳转到新地址，印出去的链接不会失效"), d.summary.join(" | "));
+  assert.ok(d.summary.includes("页面会装上 Ptengine 档案「追踪档案」的追踪代码"), d.summary.join(" | "));
+  assert.deepEqual(d.blocking, []);
+  assert.equal((await repo(LandingPages).findOneBy({ id: page.id }))!.domainId, null, "确认前不动");
+  const r = await app.request(`/actions/${act.id}/decision`, "POST", { approved: true });
+  assert.equal(r.status, 200, r.text);
+  const done = await app.waitRun(runId);
+  assert.equal(done.status, "completed", done.error);
+  const row = (await repo(LandingPages).findOneBy({ id: page.id }))!;
+  assert.equal(row.domainId, domainId);
+  assert.equal(row.path, "/spring");
+  const out = JSON.parse(results[0].slice(results[0].indexOf("{")));
+  assert.equal(out.url, `https://${host}/spring/`);
+
+  // 再发到同一域名的另一个路径：原来的客户地址会下线
+  script = oneCall("module_publish", { id: page.id, action: "publish", domainId, path: "/summer" });
+  const runS = (await start(page, "改发到 /summer")).runId;
+  const w2 = await waiting(runS);
+  const d2 = pending(w2)[0].preview.data;
+  assert.ok(d2.summary.includes(`原来的地址 https://${host}/spring/ 会下线`), d2.summary.join(" | "));
+  await app.request(`/actions/${pending(w2)[0].id}/decision`, "POST", { approved: false, reason: "先不用" });
+  await app.waitRun(runS);
+
+  // 不带目标：照页面记着的地址（与原来一样，不写旧地址处理）
+  script = oneCall("module_publish", { id: page.id, action: "publish" });
+  const runN = (await start(page, "发个新版本")).runId;
+  const w3 = await waiting(runN);
+  const d3 = pending(w3)[0].preview.data;
+  assert.equal(d3.url, `https://${host}/spring/`);
+  assert.ok(!d3.summary.some((s: string) => /会下线|301/.test(s)), d3.summary.join(" | "));
+  await app.request(`/actions/${pending(w3)[0].id}/decision`, "POST", { approved: false, reason: "先不用" });
+  await app.waitRun(runN);
+
+  // 路径不合法 / 域名还没连上：不出卡，原因交给模型
+  const pendingId = (await app.request("/domains", "POST", { host: "lp.notyet-p.com" })).body.id as string;
+  for (const [args, re] of [
+    [{ id: page.id, action: "publish", domainId, path: "/__kumi/x" }, /保留/],
+    [{ id: page.id, action: "publish", domainId: pendingId }, /还没有连上/],
+    [{ id: page.id, action: "pause", domainId }, /domainId/],
+  ] as const) {
+    const res: string[] = [];
+    script = oneCall("module_publish", args, res);
+    const w4 = await app.waitRun((await start(page, "发布")).runId);
+    assert.equal(pending(w4).length, 0, "不出卡");
+    assert.match(res[0], re);
+  }
+});
+
+test("agent publish-like cards never auto-confirm (solo)：Solo 会话、module_publish 在免确认名单里，发到域名照样出确认卡", async () => {
+  const host = "lp.solo-p.com";
+  const domainId = await activeDomain(host);
+  const page = await newPage("Solo 页");
+  const kumi = await kumiAgentId(ctx);
+  const add = await app.request(`/agents/${kumi}/auto-approve`, "POST", { tool: "module_publish" });
+  // 名单可能直接拒收强制确认的工具；收下了也不放行
+  assert.ok([200, 400].includes(add.status), add.text);
+  script = oneCall("module_publish", { id: page.id, action: "publish", domainId, path: "/" });
+  const { runId } = await start(page, `发到 ${host}`, { approvalMode: "solo" });
+  const w = await waiting(runId);
+  assert.equal(w.status, "awaiting_approval", w.error);
+  assert.equal(pending(w)[0].preview.component, "module_publish");
+  assert.equal((await repo(LandingPages).findOneBy({ id: page.id }))!.publishedVersion, null, "没人确认就不发布");
+  await app.request(`/actions/${pending(w)[0].id}/decision`, "POST", { approved: false, reason: "先不用" });
+  await app.waitRun(runId);
+});
+
+test("domain_add 确认卡正文：主机名、档案、两条记录（可复制）、登记情况、根域名提示；不写底层服务商名；标题与按钮", async () => {
+  (globalThis as { localStorage?: unknown }).localStorage ??= { getItem: () => null, setItem: () => {} };
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { DomainAddPreview } = await import("../src/features/modules/DomainAddPreview.tsx");
+  const { summarizeApproval } = await import("../src/features/conversation/approvalSummary.ts");
+  const data = {
+    host: "xn--fsq.brand.com",
+    unicode: "例.brand.com",
+    isApex: false,
+    profile: { id: "ptengine_profile_x", name: "日本站" },
+    records: [
+      { type: "TXT" as const, name: "_kumi-verify.xn--fsq.brand.com", hostLabel: "_kumi-verify.xn--fsq", value: "kumi-verify=abc" },
+      { type: "CNAME" as const, name: "xn--fsq.brand.com", hostLabel: "xn--fsq", value: TARGET },
+    ],
+    registration: { state: "needs_action" as const, domain: "brand.com" },
+  };
+  const html = renderToStaticMarkup(createElement(DomainAddPreview, { data }));
+  assert.match(html, /data-domain-add-preview/);
+  for (const s of ["例.brand.com", "(xn--fsq.brand.com)", "日本站", "_kumi-verify.xn--fsq", "kumi-verify=abc", TARGET, "还要在 Ptengine 档案设置里加上 brand.com", "7 天内没连上"]) assert.ok(html.includes(s), s);
+  assert.equal((html.match(/data-record=/g) ?? []).length, 2);
+  assert.doesNotMatch(html, /cloudflare|CNAME 拉平/i, "不是根域名不提示拉平；不写底层服务商名");
+  const apex = renderToStaticMarkup(createElement(DomainAddPreview, { data: { ...data, isApex: true, profile: null, registration: { state: "none" as const, domain: null } } }));
+  assert.match(apex, /CNAME 拉平/);
+  assert.match(apex, /不绑定：发布到这个域名的页面不装追踪代码/);
+  assert.doesNotMatch(apex, /data-registration/);
+  const s = summarizeApproval("domain_add", { host: "x" }, [], { component: "domain_add", data, impact: [], editable: [], schema: {}, fields: {}, warnings: [] } as never);
+  assert.equal(s?.title, "添加域名 例.brand.com");
+  assert.equal(s?.confirm, "添加");
+});

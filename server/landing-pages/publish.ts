@@ -111,11 +111,11 @@ export async function placementFor(ctx: Context, row: LandingPageRow, target: Ad
   return { domainId: d.id, host: d.host, path, profileAssetId: d.profileAssetId, sameAddress, attention: d.status === "attention" ? { code: d.lastCheckCode } : null };
 }
 
-/** 确认卡（module_publish 预览）用：同发布前的校验（域名状态、域名权限、路径、占用），不满足时给出就地文案，不抛 */
-export async function previewPlacement(ctx: Context, row: LandingPageRow, ui: Locale): Promise<{ place: Placement | null; blocking: string | null }> {
+/** 确认卡（module_publish 预览）用：同发布前的校验（域名状态、域名权限、路径、占用），不满足时给出就地文案，不抛；target 同 publishPage（不给 = 照现在的绑定） */
+export async function previewPlacement(ctx: Context, row: LandingPageRow, ui: Locale, target: AddressTarget = {}): Promise<{ place: Placement | null; blocking: string | null }> {
   const { ApiError } = await import("../store");
   try {
-    const place = await placementFor(ctx, row, {});
+    const place = await placementFor(ctx, row, target);
     if (place) await checkPlacement(row, place);
     return { place, blocking: null };
   } catch (e) {

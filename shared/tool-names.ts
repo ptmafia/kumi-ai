@@ -34,6 +34,8 @@ export const BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
   "figma_read",
   "lp_component_save",
   "import_page",
+  "domain_add",
+  "domain_status",
   "web_search",
   "web_fetch",
   "ptengine_query",

@@ -32,6 +32,8 @@ import type { SyncCardData } from "../../../shared/ontology/sync-card";
 import type { UiConfigCardData } from "../../../shared/ui-config.ts";
 import { LearnPreview } from "@/features/learn/LearnCard";
 import { ModulePublishPreview, type ModulePublishPreviewData } from "@/features/modules/ModulePublishPreview";
+import { DomainAddPreview } from "@/features/modules/DomainAddPreview";
+import type { DomainAddPreviewData } from "../../../shared/domains/agent-card";
 import type { LearnCardData } from "../../../shared/learn.ts";
 
 /** 影响面的一项：数量、金额、比例、时间按界面语言格式化；查数失败写「没能取到」 */
@@ -83,6 +85,8 @@ export function PreviewPanel(p: { preview: PreviewView; args: Record<string, unk
   if (p.preview.component === "learn") return <LearnPreview data={p.preview.data as unknown as LearnCardData} args={p.args} onArgs={p.editing ? p.onArgs : () => {}} />;
   // 发布 / 暂停 / 恢复表单或落地页（module_publish，设计 §14-1）：地址、这次的改动、挡着发布的问题
   if (p.preview.component === "module_publish") return <ModulePublishPreview data={p.preview.data as unknown as ModulePublishPreviewData} />;
+  // 添加客户自定义域名（domain_add，server/domains/tools.ts）：主机名、档案、两条 DNS 记录、Ptengine 登记情况
+  if (p.preview.component === "domain_add") return <DomainAddPreview data={p.preview.data as unknown as DomainAddPreviewData} />;
   return <ChannelPreview {...p} preview={p.preview as PreviewView & { component: PreviewComponent }} />;
 }
 

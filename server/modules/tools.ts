@@ -31,7 +31,7 @@ import { OFFICIAL_MODULES, moduleById, moduleOf, type ModuleId } from "../../sha
 import { getAsset, rowOf } from "../assets/repo.ts";
 import type { Level } from "../assets/acl.ts";
 import { getModuleSettings } from "./settings.ts";
-import { adapterFor, staleRev, type ModuleAdapter, type ModulePublishAction } from "./adapter.ts";
+import { adapterFor, staleRev, type ModuleAdapter, type ModulePublishAction, type ModulePublishTarget } from "./adapter.ts";
 import { isUndoRevision, lastAiRevision, recordRevision, revisionSnapshot, revisionsAfter, UNDO_LABEL_PREFIX } from "./revisions.ts";
 // 各模块的适配器在模块加载时注册：编辑层工具编译时一定看得到它们
 import "../forms/adapter.ts";
@@ -289,6 +289,12 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
     id: idParam,
     action: Type.Union([Type.Literal("publish"), Type.Literal("pause"), Type.Literal("resume")], { description: "publish 发布当前草稿（新版本）/ pause 暂停收集或下线 / resume 恢复" }),
     note: Type.Optional(Type.String({ maxLength: 200, description: "这一版的一句说明（可选）" })),
+    ...(lpTools
+      ? {
+          domainId: Type.Optional(Type.String({ maxLength: 80, description: "只用于落地页的 publish：发到客户自己的域名（domain_status 查到的域名 id）；不写照页面现在的地址" })),
+          path: Type.Optional(Type.String({ maxLength: 255, description: "和 domainId 一起用：域名下的路径，例如 /spring；不写时同一域名沿用原路径，换域名用根路径 /" })),
+        }
+      : {}),
   });
   const statsParams = Type.Object({
     id: idParam,
@@ -303,16 +309,26 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
   type CreateP = { module: ModuleId; name: string; initial?: unknown };
   type ReadP = { id: string; part?: string };
   type EditP = { id: string; baseRev: number; label: string; change: unknown };
-  type PublishP = { id: string; action: ModulePublishAction; note?: string };
+  type PublishP = { id: string; action: ModulePublishAction; note?: string; domainId?: string; path?: string };
   type StatsP = { id: string; period?: { from: string; to: string } };
 
   /** 发布确认卡：将发布的地址、版本差异摘要、阻止项；有阻止项时不出卡、直接拒绝 */
   async function publishPlan(ctx: Context, p: PublishP) {
     const loc = await locate(ctx, p.id, "edit");
-    const pv = await loc.adapter.publishPreview(asUser(ctx), loc.id, p.action);
+    const target = publishTarget(loc, p);
+    const pv = await loc.adapter.publishPreview(asUser(ctx), loc.id, p.action, target);
     if (p.action !== "pause" && pv.blocking.length)
       fail(409, "还不能发布：{items}", { items: pv.blocking.join("；") }, { code: "publish_blocked", details: { blocking: pv.blocking } });
-    return { loc, pv };
+    return { loc, pv, target };
+  }
+  /** 发到客户域名的目标（只有落地页的 publish 认）；没写 domainId / path 时不给（照页面现在的地址） */
+  function publishTarget(loc: Located, p: PublishP): ModulePublishTarget | undefined {
+    if (p.domainId === undefined && p.path === undefined) return undefined;
+    // i18n-ignore：给模型看的拒绝原因
+    if (loc.module !== "landing_page" || p.action !== "publish") throw new Refusal("domainId / path 只用于落地页的 publish（发到客户域名）；暂停、恢复和表单不要带。", { error: "invalid_target" });
+    // i18n-ignore：给模型看的拒绝原因
+    if (!p.domainId) throw new Refusal("path 要和 domainId 一起写：先用 domain_status 查到域名 id。", { error: "invalid_target" });
+    return { domainId: p.domainId, ...(p.path !== undefined ? { path: p.path } : {}) };
   }
   (tc.previews ??= new Map()).set("module_publish", async (raw: unknown): Promise<PreviewView> => {
     const p = (raw ?? {}) as PublishP;
@@ -321,6 +337,7 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
       plan = await publishPlan(tc.ctx, p);
     } catch (e) {
       if (e instanceof ApiError) throw new CallRefused(JSON.stringify({ ok: false, ...(e.code ? { error: e.code } : {}), ...(e.details ?? {}), message: zh(e) }));
+      if (e instanceof Refusal) throw new CallRefused(JSON.stringify({ ok: false, ...e.extra, message: e.message }));
       throw e;
     }
     const data = { assetId: plan.loc.id, module: plan.loc.module, name: plan.loc.name, action: p.action, ...(p.note ? { note: p.note } : {}), ...(plan.pv.url ? { url: plan.pv.url } : {}), summary: plan.pv.summary, blocking: plan.pv.blocking };
@@ -435,13 +452,14 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
     label: MODULE_TOOL_LABELS.module_publish,
     description:
       "发布 / 暂停 / 恢复一份表单或落地页（对外生效的真实操作）。会出确认卡（将发布的地址、改了什么、阻止项），用户确认后才执行；" +
-      "有阻止项时直接被拒并列出，先改好再发布。用户没说要发布时不要调。",
+      "有阻止项时直接被拒并列出，先改好再发布。用户没说要发布时不要调。" +
+      (lpTools ? "发到客户自己的域名时带 domainId / path（见 lp-generation 的 references/domains.md）。" : ""),
     parameters: publishParams,
     executionMode: "sequential",
     execute: guarded<PublishP>(async (p, t) => {
       await requireEditor(t.ctx);
-      const { loc } = await publishPlan(t.ctx, p);
-      const r = await loc.adapter.publish(asUser(t.ctx), loc.id, p.action, p.note);
+      const { loc, target } = await publishPlan(t.ctx, p);
+      const r = await loc.adapter.publish(asUser(t.ctx), loc.id, p.action, p.note, target);
       return ok({ id: loc.id, module: loc.module, action: p.action, ...r });
     }),
   };
@@ -629,5 +647,8 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
     }),
   };
 
-  return [...base, figmaRead, componentSave, importPage] as unknown as KumiTool<ToolContext>[];
+  // 客户自定义域名（server/domains/tools.ts）：平台配齐了自定义域名才有；添加走确认卡，查看免确认
+  const { compileDomainTools } = await import("../domains/tools.ts");
+  const domainTools = await compileDomainTools(tc, kit);
+  return [...base, figmaRead, componentSave, importPage, ...domainTools] as unknown as KumiTool<ToolContext>[];
 }

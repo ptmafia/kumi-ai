@@ -509,37 +509,54 @@ function assertUnderLimit(used: number): void {
 // ---------------------------------------------------------------- 操作
 
 /**
- * 添加域名：编辑者以上；选了档案还要对档案有 edit。检查格式、Kumi 自己的域名、别的工作空间已认领、本空间重复、上限 20。
- * 按档案的采集域名算 Ptengine 登记（ptengine-reg.ts）；registerPtengine = 对话框里明确勾选了「登记进档案的采集范围」，开关打开时才真的登记。
+ * 添加域名前的检查（addDomain 与 Agent 的 domain_add 确认卡共用同一套）：编辑者以上；选了档案要对档案有 edit；格式、Kumi 自己的域名、
+ * 别的工作空间已认领、本空间重复（含回收站）、上限 20。返回规范化的主机名、两条 DNS 记录与按档案采集域名算出的 Ptengine 登记情况。
+ * 重复与上限在 addDomain 的事务里还会锁住工作空间再查一次（这里只是提前说清，不防并发）。
  */
-export async function addDomain(ctx: Context, input: { host: string; profileAssetId?: string | null; registerPtengine?: boolean }): Promise<DomainView> {
+export async function checkAddDomain(ctx: Context, input: { host: string; profileAssetId?: string | null }) {
   requireEdit(ctx);
   const cfg = requireConfig();
   const n = normalizeHostStrict(String(input.host ?? ""), { reserved: cfg.reservedHosts, allowLocalhost: cfg.allowLocalhost });
   if (isHostError(n)) throw new ApiError(400, HOST_ERROR_TEXT[n.error], { code: "domain_host_invalid", details: { reason: n.error } });
   const host = n.ascii;
   const profileAssetId = input.profileAssetId || null;
+  let profileName: string | null = null;
   if (profileAssetId) {
     const { loadProfile } = await import("../integrations/ptengine/profiles.ts");
-    await loadProfile(ctx, profileAssetId, "edit");
+    profileName = (await loadProfile(ctx, profileAssetId, "edit")).asset.name;
   }
   const claim = await repo(DomainClaims).findOneBy({ host });
   if (claim && claim.workspaceId !== ctx.workspaceId) fail(409, "{host} 已经被另一个 Kumi 工作空间接入了", { host: n.unicode }, { code: "domain_taken_kumi" });
+  await assertNotAdded(ctx.workspaceId, host, n.unicode);
+  assertUnderLimit(await countDomains(ctx.workspaceId));
+  const calc = await (await import("./ptengine-reg.ts")).calcForProfile(ctx.workspaceId, host, profileAssetId);
+  return { host, unicode: n.unicode, isApex: isApex(host), profileAssetId, profileName, records: dnsRecords(ctx.workspaceId, host, cfg.cnameTarget), calc };
+}
+
+/** 本空间已经添加过（在回收站里的提示去恢复） */
+async function assertNotAdded(workspaceId: string, host: string, unicode: string): Promise<void> {
+  const dup = await repo(Domains).findOne({ where: { workspaceId, host }, select: { id: true } });
+  if (!dup) return;
+  const a = await repo(Assets).findOne({ where: { id: dup.id, workspaceId }, select: { id: true, deletedAt: true } });
+  if (a?.deletedAt) fail(409, "{host} 在回收站里：从回收站恢复就能继续用", { host: unicode }, { code: "domain_in_trash", details: { id: dup.id } });
+  fail(409, "这个工作空间已经添加过 {host}", { host: unicode }, { code: "domain_exists", details: { id: dup.id } });
+}
+
+/**
+ * 添加域名：编辑者以上；选了档案还要对档案有 edit。检查格式、Kumi 自己的域名、别的工作空间已认领、本空间重复、上限 20。
+ * 按档案的采集域名算 Ptengine 登记（ptengine-reg.ts）；registerPtengine = 对话框里明确勾选了「登记进档案的采集范围」，开关打开时才真的登记。
+ */
+export async function addDomain(ctx: Context, input: { host: string; profileAssetId?: string | null; registerPtengine?: boolean }): Promise<DomainView> {
+  const { host, unicode, profileAssetId, calc } = await checkAddDomain(ctx, input);
   const reg = await import("./ptengine-reg.ts");
-  const calc = await reg.calcForProfile(ctx.workspaceId, host, profileAssetId);
   const id = `domain_${randomUUID().replaceAll("-", "")}`;
   const t = now();
   await transaction(async () => {
     // 同一工作空间的添加串行（pg 锁工作空间行）：上限与重复的检查不被并发绕过
     await lockTree(ctx.workspaceId);
-    const dup = await repo(Domains).findOne({ where: { workspaceId: ctx.workspaceId, host }, select: { id: true } });
-    if (dup) {
-      const a = await repo(Assets).findOne({ where: { id: dup.id, workspaceId: ctx.workspaceId }, select: { id: true, deletedAt: true } });
-      if (a?.deletedAt) fail(409, "{host} 在回收站里：从回收站恢复就能继续用", { host: n.unicode }, { code: "domain_in_trash", details: { id: dup.id } });
-      fail(409, "这个工作空间已经添加过 {host}", { host: n.unicode }, { code: "domain_exists", details: { id: dup.id } });
-    }
+    await assertNotAdded(ctx.workspaceId, host, unicode);
     assertUnderLimit(await countDomains(ctx.workspaceId));
-    await createAsset(ctx, DOMAIN_KIND, host, { unicode: n.unicode, status: "dns_pending", ptengineReg: calc.reg, profileAssetId }, { id });
+    await createAsset(ctx, DOMAIN_KIND, host, { unicode, status: "dns_pending", ptengineReg: calc.reg, profileAssetId }, { id });
     await repo(Domains).insert({
       id,
       workspaceId: ctx.workspaceId,

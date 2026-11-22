@@ -321,6 +321,12 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
     const s = modulePublishSummary(d);
     return { title: s.title, facts: [], code: [], confirm: s.confirm };
   },
+  // 添加客户自定义域名（server/domains/tools.ts）：正文是 DomainAddPreview（主机名、档案、两条 DNS 记录、Ptengine 登记），标题写主机名，主按钮「添加」
+  domain_add: (a, _resources, preview) => {
+    const d = preview?.component === "domain_add" && isObj(preview.data) ? (preview.data as { unicode?: unknown }) : null;
+    const host = str(d?.unicode) || str(a.host);
+    return { title: host ? t("添加域名 {host}", { host }) : t("添加域名"), facts: [], code: [], confirm: t("添加") };
+  },
   // 改已发布落地页的代码标签（module_edit { code }，server/modules/tools.ts）：同一种确认卡（ModulePublishPreview，action code）；别的 module_edit 不用确认
   module_edit: (_a, _resources, preview) => {
     const d = preview?.component === "module_publish" && isObj(preview.data) ? (preview.data as Partial<ModulePublishPreviewData>) : null;

@@ -21,6 +21,11 @@ export type ModuleEditResult = { rev: number; summary: string[]; event: Record<s
 /** 编辑层传给适配器的调用上下文（哪个会话发起的：企划的候选按会话累积） */
 export type ModuleCallMeta = { sessionId?: string | null };
 export type ModulePublishAction = "publish" | "pause" | "resume";
+/**
+ * 这次发布发到哪（只有落地页用，只随 publish）：domainId 是字符串 = 发到这个客户域名的 path（不给 path：同一个域名沿用原路径，否则根路径）；
+ * 不给 = 照页面记着的地址（与以前一样）。同 server/landing-pages/publish.ts 的 AddressTarget。
+ */
+export type ModulePublishTarget = { domainId?: string | null; path?: string };
 
 export interface ModuleAdapter<Change = unknown> {
   id: ModuleId;
@@ -38,9 +43,9 @@ export interface ModuleAdapter<Change = unknown> {
   /** 把草稿换回一份快照（撤回），修订号 +1 */
   restore(ctx: Context, id: string, snapshot: string, baseRev: number): Promise<{ rev: number; event: Record<string, unknown> }>;
   /** 发布 / 暂停 / 恢复（用户在确认卡上确认后才调） */
-  publish(ctx: Context, id: string, action: ModulePublishAction, note?: string): Promise<{ url?: string; version?: number; status: string }>;
-  /** 确认卡的内容：将发布的地址、版本差异摘要、阻止项（有阻止项时不发布） */
-  publishPreview(ctx: Context, id: string, action: ModulePublishAction): Promise<{ url?: string; summary: string[]; blocking: string[] }>;
+  publish(ctx: Context, id: string, action: ModulePublishAction, note?: string, target?: ModulePublishTarget): Promise<{ url?: string; version?: number; status: string }>;
+  /** 确认卡的内容：将发布的地址、版本差异摘要、阻止项（有阻止项时不发布）；target 同 publish */
+  publishPreview(ctx: Context, id: string, action: ModulePublishAction, target?: ModulePublishTarget): Promise<{ url?: string; summary: string[]; blocking: string[] }>;
   /** 程序算好的数（Agent 只转述）；period 是 YYYY-MM-DD 闭区间 */
   stats(ctx: Context, id: string, period?: { from: string; to: string }): Promise<unknown>;
 }

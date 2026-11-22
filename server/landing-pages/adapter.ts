@@ -298,30 +298,34 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
     return { rev, event: { source: (await import("../../shared/fonts/files.ts")).rebaseFontUrls(snapshot, publicBaseUrl()) } };
   },
 
-  async publish(ctx, id, action, note) {
+  async publish(ctx, id, action, note, target) {
     const ui = await userLocale(ctx.userId);
     const P = await import("./publish.ts");
     if (action === "pause") {
       await P.unpublishPage(ctx, id, ui);
       return { status: "draft" };
     }
-    const r = action === "resume" ? await P.republishLast(ctx, id, ui) : await P.publishPage(ctx, id, { ...(note ? { note } : {}) }, ui);
+    // target：这次发到别的地址（Agent 的 module_publish 带 domainId / path）；不给照页面记着的地址
+    const r = action === "resume" ? await P.republishLast(ctx, id, ui) : await P.publishPage(ctx, id, { ...(note ? { note } : {}), ...(target ?? {}) }, ui);
     return { url: r.url, version: r.version, status: "published" };
   },
 
-  async publishPreview(ctx, id, action) {
+  async publishPreview(ctx, id, action, target) {
     const { row } = await loadPage(ctx, id, "edit");
     const ui = await userLocale(ctx.userId);
-    const planned = await plannedFor(ctx, row, publicBaseUrl());
-    const place = await domainPlacementOf(row);
+    // 这次发到别的客户域名地址（只随 publish；Agent 的 module_publish 带 domainId / path）：地址按目标算，旧地址怎么处理照页面现在的
+    const moving = action === "publish" && !!target?.domainId;
+    // 发布 / 恢复上线前的地址校验与真正发布同一套（域名状态、域名权限、路径、占用）：不满足时确认卡直接给阻止项，而不是确认后才 409
+    const addr = (moving || row.domainId) && action !== "pause" ? await (await import("./publish.ts")).previewPlacement(ctx, row, ui, moving ? target : {}) : null;
+    const addrBlocking = addr?.blocking ? [addr.blocking] : [];
+    const { fullUrl } = await import("../../shared/domains/path.ts");
+    const place = moving ? (addr?.place ? { host: addr.place.host, path: addr.place.path, profileAssetId: addr.place.profileAssetId } : null) : await domainPlacementOf(row);
+    const planned = moving && place ? { host: "edge" as const, url: fullUrl(place.host, place.path) } : await plannedFor(ctx, row, publicBaseUrl());
     const hostLine = place
       ? translate(ui, msg("发布到客户域名 {host}"), { host: (await import("../../shared/domains/host.ts")).hostToUnicode(place.host) })
       : translate(ui, planned.host === "edge" ? msg("发布到工作空间的应用发布地址") : msg("由 Kumi 托管"));
     // 发到客户域名：旧地址怎么处理、装不装 Ptengine 追踪代码（确认卡上写清楚）
     const domainLines = place ? await domainPreviewLines(ctx, row, place, planned.url, ui) : [];
-    // 发布 / 恢复上线前的地址校验与真正发布同一套（域名状态、域名权限、路径、占用）：不满足时确认卡直接给阻止项，而不是确认后才 409
-    const addr = row.domainId && action !== "pause" ? await (await import("./publish.ts")).previewPlacement(ctx, row, ui) : null;
-    const addrBlocking = addr?.blocking ? [addr.blocking] : [];
     if (addr?.place?.attention) domainLines.push(translate(ui, msg("域名需要处理：发布后访客暂时可能打不开")));
     if (action === "pause") {
       if (!row.publishedVersion) return { summary: [], blocking: [translate(ui, msg("落地页还没有发布"))] };

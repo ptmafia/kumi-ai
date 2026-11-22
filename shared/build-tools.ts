@@ -68,6 +68,9 @@ export const BUILD_TOOL_KINDS: Readonly<Record<string, readonly SessionBuildKind
   lp_component_save: ["landing_page"],
   // 只在落地页搭建里：读导入网页时的原页精简结构（server/landing-pages/import.ts）
   import_page: ["landing_page"],
+  // 只在落地页搭建里：客户自定义域名（server/domains/tools.ts）
+  domain_add: ["landing_page"],
+  domain_status: ["landing_page"],
   // 只在企划搭建里：联网调研（server/engine/web-tools.ts）
   web_search: ["plan"],
   web_fetch: ["plan"],

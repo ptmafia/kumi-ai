@@ -818,3 +818,75 @@ test("mismatch only looks at the host's own record（批次 4b 评审 I1）：�
   const look = { txt: [verifyValue(ws, apex)], apexTxt: [], cname: null, a: [], aaaa: [], failed: false };
   assert.equal(S.diagnose(ws, apex, TARGET, look).ownership, "found");
 });
+
+test("taken by another workspace beats value mismatch（第 1 期验收走查）：对方已认领时，后来的工作空间看到 TXT 是对方的值也直接说被占用，不说「值不一致」", async () => {
+  await freeSlots();
+  const host = "lp.dup-walk.com";
+  const idA = await addOk(host);
+  const vB = await S.addDomain(B.ctx, { host });
+  proveOwnership(host, B.workspaceId);
+  await check(vB.id, B.workspaceId);
+  assert.equal((await rowOf(vB.id)).status, "issuing");
+  // A 这边查到的 TXT 只有 B 的值（以前报 OWNERSHIP_MISMATCH，让人去改对方的记录）
+  await check(idA);
+  const a = await rowOf(idA);
+  assert.equal(a.lastCheckCode, "HOSTNAME_TAKEN_KUMI");
+  assert.equal((await S.domainView(ctx, idA)).nextAction, "resolve_conflict");
+  await S.deleteDomain(ctx, idA, {}, "zh");
+});
+
+test("taken on another platform after grace（第 1 期验收走查）：CNAME 已指向 Kumi、域名服务 15 分钟后仍说没 CNAME 到本区 → HOSTNAME_TAKEN_EXTERNAL / resolve_conflict；对方释放后照常连上", async () => {
+  await freeSlots();
+  const host = "taken-lp.ext-walk.com";
+  const id = await addOk(host);
+  proveOwnership(host);
+  await check(id);
+  let row = await rowOf(id);
+  assert.equal(row.status, "issuing");
+  assert.equal(fake.hostname(host)!.status, "pending");
+  // 宽限期内：照常「签发中」
+  T += 5 * 60_000;
+  await check(id);
+  assert.equal((await rowOf(id)).lastCheckCode, null);
+  assert.equal((await S.domainView(ctx, id)).nextAction, "wait");
+  // 过了宽限期仍没生效
+  T += S.TAKEN_EXTERNAL_AFTER_MS;
+  await check(id);
+  row = await rowOf(id);
+  assert.equal(row.status, "issuing");
+  assert.equal(row.lastCheckCode, "HOSTNAME_TAKEN_EXTERNAL");
+  assert.equal((await S.domainView(ctx, id)).nextAction, "resolve_conflict");
+  // CNAME 不指向 Kumi 时不这么判（那是 CNAME 的问题）
+  setDns(host, { cname: "old.example.net" });
+  await check(id);
+  assert.equal((await rowOf(id)).lastCheckCode, "CNAME_WRONG_TARGET");
+  // 原平台删掉后生效 → 已连接
+  setDns(host, { cname: TARGET });
+  fake.setHostname(host, { status: "active", sslStatus: "active" });
+  await check(id);
+  assert.equal((await rowOf(id)).status, "active");
+  await S.deleteDomain(ctx, id, {}, "zh");
+});
+
+test("prevalidation switches to http once cname points to kumi（第 1 期验收走查）：提前签发途中客户已切 CNAME → 证书改 http 验证，不再等证书 TXT", async () => {
+  await freeSlots();
+  const host = "shop.early-switch.com";
+  dns[host] = { a: ["198.51.100.30"] };
+  writeFileSync(dnsFile, JSON.stringify(dns));
+  const id = await addOk(host);
+  setDns(host, { txt: [verifyValue(ws, host)] });
+  await check(id);
+  assert.equal(fake.hostname(host)!.ssl.method, "txt");
+  assert.equal((await S.domainView(ctx, id)).validation, "txt");
+  // 没加证书 TXT 就把 CNAME 切过来了
+  setDns(host, { cname: TARGET });
+  await check(id);
+  assert.equal(fake.hostname(host)!.ssl.method, "http", "改成 http 验证：切过来后自动签发");
+  const v = await S.domainView(ctx, id);
+  assert.equal(v.validation, "http");
+  assert.equal(v.status, "issuing");
+  fake.setHostname(host, { status: "active", sslStatus: "active" });
+  await check(id);
+  assert.equal((await rowOf(id)).status, "active");
+  await S.deleteDomain(ctx, id, {}, "zh");
+});

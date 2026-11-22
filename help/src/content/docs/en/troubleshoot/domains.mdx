@@ -77,6 +77,21 @@ For agents: result code `CNAME_WRONG_TARGET` / `CNAME_NOT_FOUND`. When it happen
 
 For agents: result code `HOSTNAME_TAKEN_KUMI`, `nextAction` is `resolve_conflict`. If it's already taken when you add it, adding fails with `domain_taken_kumi`.
 
+## In use on another platform
+
+<Anchor id="hostname-taken-external" />
+
+**Why this happens**: the CNAME already points to Kumi, but the domain is still connected to another platform (for example a Ptengine landing page or another site builder). A domain can only be live on one platform at a time, so Kumi can't issue its certificate until the other platform lets go. Kumi reports this when the certificate still can't be issued 15 minutes after the CNAME points to Kumi.
+
+**What to do**:
+1. On the other platform (for example Ptengine's landing page domain settings), delete this domain.
+2. Come back to Kumi and click **Check now**. Once the other platform releases it, Kumi finishes issuing the certificate automatically. You don't need to add the domain again.
+3. If visitors still need the pages on the other platform, build and publish the pages in Kumi first, then delete the domain there. Expect a few minutes of downtime; to avoid any downtime, see "Waiting for TXT verification" above (issue the certificate in Kumi first, then switch the CNAME).
+
+**Still not working**: a CNAME you just changed can take a few more minutes. If nothing changes more than an hour after the other platform deleted it, contact Kumi support.
+
+For agents: result code `HOSTNAME_TAKEN_EXTERNAL` (the status stays `issuing`), `nextAction` is `resolve_conflict`.
+
 ## This domain can't be connected
 
 <Anchor id="hostname-rejected" />

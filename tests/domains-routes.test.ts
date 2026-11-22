@@ -337,6 +337,13 @@ test("reconcile by listing keys：按 host: 前缀枚举、比 metadata 哈希�
   assert.equal(stale.status, 200, stale.text);
   await putRoutes("lp.rec-stale.com", { routes: { "/": { script: "lpp-cccccccccccccccccccccccccccccccc" } } }, { v: 9, h: "old" });
   await putRaw("ghost.rec.com", "{not json");
+  // 认领了、还没连上（签发中）的域名：没有键是对的，对账不当成「缺键」去补（第 1 期验收走查：以前每次对账都「修」它）
+  const pending = "lp.rec-pending.com";
+  const pend = await app.request("/domains", "POST", { host: pending });
+  assert.equal(pend.status, 200, pend.text);
+  prove(pending);
+  await S.runCheck(ws, pend.body.id);
+  assert.equal((await repo(Domains).findOneBy({ id: pend.body.id }))!.status, "issuing");
   // 区里有、库里没有的孤儿主机名（建立超过 1 小时才算）
   await ensureHostname("orphan-1.example.org");
   await ensureHostname("orphan-2.example.org");
@@ -353,6 +360,7 @@ test("reconcile by listing keys：按 host: 前缀枚举、比 metadata 哈希�
   assert.equal(kv("lp.rec-stale.com"), undefined, "没人认领的主机名的键删掉");
   assert.equal(fake.kvGet("host:ghost.rec.com"), undefined, "库里没有的主机的键删掉");
   assert.deepEqual(r.repaired.filter((h) => h.includes(".rec")).sort(), [bare, good, lost, "ghost.rec.com", "lp.rec-stale.com"].sort());
+  assert.equal(kv(pending), undefined, "还没连上的域名不写路径表");
   assert.deepEqual(r.missing, [gone]);
   const check = await getJob(ws, S.CHECK_JOB, xid);
   assert.ok(check && Number(check.nextRunAt) <= T, "区里少了的主机名排了检测");
@@ -438,6 +446,9 @@ test("sync follows the claim：按主机看现在的认领——认领删了（�
   const B = await seedWorkspace({ workspaceId: "ws_dom_rt_b", userId: "u_dom_rt_b", name: "B" });
   const oid = (await S.addDomain(B.ctx, { host })).id;
   await repo(DomainClaims).insert({ host, domainId: oid, workspaceId: "ws_dom_rt_b", createdAt: Date.now() });
+  assert.deepEqual(await R.syncDomainRoutes(id), { status: "skipped", reason: "not_claimed" });
+  assert.equal(kv(host), undefined, "新持有者还没连上：不写路径表");
+  await repo(Domains).update({ id: oid }, { status: "active", activeAt: Date.now() });
   assert.deepEqual(await R.syncDomainRoutes(id), { status: "skipped", reason: "not_claimed" });
   assert.deepEqual(kv(host), { routes: {} });
   assert.equal(meta(host).v, await rev(oid));

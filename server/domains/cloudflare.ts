@@ -57,6 +57,8 @@ export type HostnamePhase = "issuing" | "active" | "moved" | "ssl_expired" | "ss
  * sslMethod：证书的验证方式（http / txt）；ownership：主机名的预验证 TXT（ownership_verification，官方返回 _cf-custom-hostname.<主机> 与值）；
  * sslRecords：证书的 TXT 验证记录（ssl.validation_records 里的 txt_name / txt_value；刚建好时可能为空，要再 GET 一次，官方文档原话）；
  * prevalidationUnsupported：主机名在客户自己的 Cloudflare 区里，预验证不支持（verification_errors 里官方的那句，见 PREVALIDATION_UNSUPPORTED_RE）。
+ * cnameNotSeen：域名服务说主机名没有 CNAME 到本区（verification_errors 里官方的那句，见 NOT_CNAMED_RE）。公共 DNS 上 CNAME 已经指向 Kumi 时，
+ * 这句话持续出现说明主机名正在别的平台（另一个 SaaS 区，例如 Ptengine 落地页）上生效——由状态机过了宽限期后判成 HOSTNAME_TAKEN_EXTERNAL。
  */
 export type HostnameView = {
   id: string;
@@ -69,12 +71,14 @@ export type HostnameView = {
   ownership: { name: string; value: string } | null;
   sslRecords: { name: string; value: string }[];
   prevalidationUnsupported: boolean;
+  cnameNotSeen: boolean;
 };
 
 /** 证书验证方式（C3）：http = CNAME 指过来后自动验证；txt = 预验证（先加 TXT，证书签好再切 CNAME） */
 export type SslMethod = "http" | "txt";
 const sslSettings = (method: SslMethod) => ({ method, type: "dv", settings: { min_tls_version: "1.2" } }) as const;
 /** 官方「Hostname validation → Error codes」页的原文：主机名属于已在 Cloudflare 上的区时预验证的 TXT 不生效（没命中 = 按普通「还没验证」处理，只是少一句原因） */
+const NOT_CNAMED_RE = /does not cname to this zone/i; // i18n-ignore：结构 · Cloudflare 返回的固定英文错误文本（官方「被别的 SaaS 区占用时一直 pending」的那句）；没命中时照常按签发中处理
 const PREVALIDATION_UNSUPPORTED_RE = /none of the a or aaaa records are owned by this account/i; // i18n-ignore：结构 · Cloudflare 返回的固定英文错误文本；没命中时照常按「主机名还没验证」处理，只是少一句原因
 const HOSTNAME_ACTIVE = new Set(["active", "active_redeploying"]);
 /** 已删除或正在删除：按名找到这样的记录当作没有（重建时等它删完） */
@@ -133,6 +137,7 @@ export function toHostnameView(h: any): HostnameView {
     ownership,
     sslRecords,
     prevalidationUnsupported: verification.some((m: string) => PREVALIDATION_UNSUPPORTED_RE.test(m)),
+    cnameNotSeen: verification.some((m: string) => NOT_CNAMED_RE.test(m)),
   };
 }
 

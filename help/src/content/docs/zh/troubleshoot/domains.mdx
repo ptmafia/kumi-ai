@@ -77,6 +77,21 @@ DNS 只能在你的域名服务商那里改，这一步 Kumi 替不了你；其�
 
 给 Agent：结果码 `HOSTNAME_TAKEN_KUMI`，`nextAction` 是 `resolve_conflict`；添加时就被占用会直接返回 `domain_taken_kumi`。
 
+## 正在别的平台上使用
+
+<Anchor id="hostname-taken-external" />
+
+**为什么会这样**：CNAME 已经指向 Kumi，但这个域名还接在别的平台上（例如 Ptengine 落地页或别的建站工具）。同一个域名同时只能在一个平台生效，原平台不删，Kumi 这边的证书就签不下来。Kumi 在 CNAME 指向 Kumi 15 分钟后仍签不下来时这样判断。
+
+**怎么办**：
+1. 到原来的平台（例如 Ptengine 的落地页域名设置）删除这个域名。
+2. 回到 Kumi 点 **立即检测**；原平台释放后，Kumi 会自动接着签发证书，不用重新添加。
+3. 原平台上的页面要继续访问的话，先在 Kumi 里把页面做好、发到这个域名，再去原平台删除——中间会有几分钟访问不到；想完全不中断，见上面的「等待 TXT 验证」（先在 Kumi 签好证书再切 CNAME）。
+
+**还是不行**：刚改的 CNAME 有时要多等几分钟；原平台删除后仍超过 1 小时没变化，联系 Kumi 支持。
+
+给 Agent：结果码 `HOSTNAME_TAKEN_EXTERNAL`（状态仍是 `issuing`），`nextAction` 是 `resolve_conflict`。
+
 ## 这个域名不能接入
 
 <Anchor id="hostname-rejected" />

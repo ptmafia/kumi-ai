@@ -61,6 +61,11 @@ const MIN = 60_000;
 /** 主机名被删后按名重建：转回签发中后多久再检测一次（新证书通常几十秒到几分钟） */
 const RECREATED_RECHECK_MS = 10_000;
 const HOUR = 60 * MIN;
+/**
+ * 公共 DNS 上 CNAME 已经指向 Kumi、域名服务却一直说「没有 CNAME 到本区」：认领（建主机名）或重新计时（重建 / 重新签发 / 恢复）之后过了这么久仍是这样，判成被别的平台占用
+ * （HOSTNAME_TAKEN_EXTERNAL：主机名正在另一个 SaaS 区生效，例如 Ptengine 落地页；同一主机名同时只能在一个区生效）。宽限期给刚改 CNAME 后域名服务重新检查留的时间。
+ */
+export const TAKEN_EXTERNAL_AFTER_MS = 15 * MIN;
 
 export const isDomainId = (id: unknown): id is string => typeof id === "string" && /^domain_[a-z0-9]{8,64}$/.test(id);
 
@@ -367,6 +372,12 @@ async function checkOnce(workspaceId: string, id: string): Promise<number | null
     // 不验证所有权就不建主机名、不消耗 SaaS 配额）。预验证（C3，主机名正在别处使用）在认领之后建，那时才有 _cf-custom-hostname / _acme-challenge 两条 TXT。
     if (from0 === "dns_pending" || !row.cfHostnameId) {
       if (detail.ownership !== "found") {
+        // 主机名已被别的工作空间证明所有权（认领）：直接说被占用——不说「TXT 值不一致」（那条 TXT 多半就是对方的，照着改只会动对方的记录）
+        const holder = from0 === "dns_pending" ? await repo(DomainClaims).findOneBy({ host: row.host }) : null;
+        if (holder && holder.domainId !== row.id) {
+          await patchRow(row, { ...base, lastCheckCode: "HOSTNAME_TAKEN_KUMI" }, from0);
+          return t + nextDelay(from0, since, t)!;
+        }
         // DNS 查询本身失败：不改检测结果码，只记这次的细节
         await patchRow(row, { ...base, ...(detail.dnsFailed || from0 !== "dns_pending" ? {} : { lastCheckCode: detail.ownership === "mismatch" ? "OWNERSHIP_MISMATCH" : "OWNERSHIP_NOT_FOUND" }) }, from0);
         return t + nextDelay(from0, since, t)!;
@@ -419,6 +430,11 @@ async function checkOnce(workspaceId: string, id: string): Promise<number | null
       hv = await reissueHostname({ ...row, cfHostnameId: hv.id }, "http", cfg);
       fellBack = true;
     }
+    // 提前签发证书的途中客户已经把 CNAME 切到了 Kumi（原来的网站已经不在了）：证书改用 http 验证，切过来后自动签好，
+    // 不再等证书 TXT（否则访客打不开，直到补上那条 TXT）。同样只有持有认领的那一行才改主机名
+    if (hv.sslMethod === "txt" && from0 === "issuing" && hv.phase === "issuing" && !fellBack && (await pointsToKumi(detail, cfg.cnameTarget)) && (await holdsClaim(row))) {
+      hv = await reissueHostname({ ...row, cfHostnameId: hv.id }, "http", cfg);
+    }
     const cf: Partial<DomainRow> = { ...base, cfHostnameId: hv.id, cfStatus: clip32(hv.status), sslStatus: clip32(hv.sslStatus), cfValidation: validationOf(hv, prevValidation, fellBack) };
     const from = row.status as DomainStatus;
     const phase: string = hv.phase;
@@ -449,7 +465,9 @@ async function checkOnce(workspaceId: string, id: string): Promise<number | null
     }
     // 没有状态变化：更新检测结果（签发中给 CNAME 诊断，预验证给哪条 TXT 还没通过；需要处理时按当前 phase 更新原因）
     const prev = row.lastCheckCode as DomainCheckCode | null;
-    const issuingCode = hv.sslMethod === "txt" ? prevalidationCode(hv) : detail.dnsFailed ? prev : fellBack && cnameCode(detail) ? "PREVALIDATION_UNSUPPORTED" : cnameCode(detail);
+    // CNAME 已经指向 Kumi、域名服务过了宽限期仍说没看到 CNAME：被别的平台占用（见 TAKEN_EXTERNAL_AFTER_MS）
+    const takenExternal = hv.sslMethod !== "txt" && hv.cnameNotSeen && detail.cname === "ok" && t - Math.max(Number(row.ownershipAt ?? t), Number(row.verifySince)) >= TAKEN_EXTERNAL_AFTER_MS;
+    const issuingCode = hv.sslMethod === "txt" ? prevalidationCode(hv) : detail.dnsFailed ? prev : takenExternal ? "HOSTNAME_TAKEN_EXTERNAL" : fellBack && cnameCode(detail) ? "PREVALIDATION_UNSUPPORTED" : cnameCode(detail);
     const code = from === "attention" ? (bad[phase] ?? prev) : from === "issuing" ? issuingCode : from === "cert_ready" ? "CNAME_SWITCH_PENDING" : prev;
     await patchRow(row, { ...cf, lastCheckCode: code }, from);
     // 预验证的证书 TXT 刚建好时可能还没有值：十秒后再看一次补上（官方文档：validation_records 可能短暂为空）
@@ -525,6 +543,7 @@ export function nextActionOf(row: Pick<DomainRow, "status" | "lastCheckCode"> & 
       return row.lastCheckCode === "HOSTNAME_TAKEN_KUMI" || row.lastCheckCode === "HOSTNAME_REJECTED" ? "resolve_conflict" : "set_dns";
     case "issuing":
       // 预验证：TXT 还没通过 → 去加 TXT；客户自己的 Cloudflare 区不支持预验证 → 直接切 CNAME（也是改 DNS）
+      if (row.lastCheckCode === "HOSTNAME_TAKEN_EXTERNAL") return "resolve_conflict";
       return ["CNAME_NOT_FOUND", "CNAME_WRONG_TARGET", "CF_OWNERSHIP_PENDING", "SSL_TXT_PENDING", "PREVALIDATION_UNSUPPORTED"].includes(row.lastCheckCode ?? "") ? "set_dns" : "wait";
     case "cert_ready":
       return "switch_cname";

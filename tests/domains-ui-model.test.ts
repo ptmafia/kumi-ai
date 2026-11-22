@@ -91,6 +91,14 @@ test("status to copy and next action", () => {
   const taken = statusCopy(item({ lastCheckCode: "HOSTNAME_TAKEN_KUMI" }));
   assert.equal(taken.tone, "err");
   assert.equal(taken.reason, "已被另一个 Kumi 工作空间使用");
+  // 签发中、CNAME 已指向 Kumi 却被别的平台占用（第 1 期验收走查）：红点 +「怎么解除」到帮助站那一节，「需要处理」筛选里算上
+  const ext = statusCopy(item({ status: "issuing", lastCheckCode: "HOSTNAME_TAKEN_EXTERNAL", nextAction: "resolve_conflict", checkDetail: { ownership: "found", cname: "ok", cnameValue: "domains.kumi.dev", a: [] } }));
+  assert.equal(ext.tone, "err");
+  assert.equal(ext.reason, "正在别的平台上使用");
+  assert.deepEqual(ext.action, { kind: "guide", label: "怎么解除", help: "hostname-taken-external" });
+  const extView = { status: "issuing" as const, ownershipAt: 1, validation: "http" as const, check: { at: 1, code: "HOSTNAME_TAKEN_EXTERNAL" as const, detail: { ownership: "found" as const, cname: "ok" as const, cnameValue: "domains.kumi.dev", a: [] } } };
+  assert.deepEqual(setupSteps(extView), { done: 2, failed: true });
+  assert.equal(certPhase(extView), null, "有专门的说明块，不再写「签发中」");
   // 已过期：重新开始
   const expired = statusCopy(item({ status: "expired", nextAction: "restart" }));
   assert.equal(expired.reason, "7 天内没完成验证");
@@ -202,6 +210,10 @@ test("group by profile, search and filters", () => {
   assert.equal(groupDomains(items, profiles, { q: "GO.", profile: "all", status: "all", lang: "zh" }).shown, 1);
   // 状态筛选：需要处理 / 接入中
   assert.deepEqual(groupDomains(items, profiles, { q: "", profile: "all", status: "attention", lang: "zh" }).groups.flatMap((g) => g.items.map((d) => d.id)), ["b"]);
+  // 签发中但被别的平台占用：算「需要处理」，不算「接入中」
+  const ext = [...items, item({ id: "e", host: "shop.brand.jp", profileAssetId: "p_jp", status: "issuing", lastCheckCode: "HOSTNAME_TAKEN_EXTERNAL", nextAction: "resolve_conflict" })];
+  assert.deepEqual(groupDomains(ext, profiles, { q: "", profile: "all", status: "attention", lang: "zh" }).groups.flatMap((g) => g.items.map((d) => d.id)).sort(), ["b", "e"]);
+  assert.ok(!groupDomains(ext, profiles, { q: "", profile: "all", status: "connecting", lang: "zh" }).groups.flatMap((g) => g.items.map((d) => d.id)).includes("e"));
   assert.deepEqual(groupDomains(items, profiles, { q: "", profile: "all", status: "connecting", lang: "zh" }).groups.flatMap((g) => g.items.map((d) => d.id)), ["c"]);
   // 筛到一个档案时不出组标题；只有一个档案时也不分组
   assert.equal(groupDomains(items, profiles, { q: "", profile: "p_uk", status: "all", lang: "zh" }).showHeaders, false);
@@ -265,7 +277,7 @@ test("help anchors by reason code exist on the help page in all three languages"
   const cases: [Partial<DomainListItem>, string | null][] = [
     [{ status: "attention", lastCheckCode: "CNAME_WRONG_TARGET", nextAction: "fix_dns" }, "cname-wrong-target"],
     [{ status: "attention", lastCheckCode: "CNAME_NOT_FOUND", nextAction: "fix_dns" }, "cname-wrong-target"],
-    [{ status: "attention", lastCheckCode: "HOSTNAME_TAKEN_EXTERNAL", nextAction: "fix_dns" }, "cname-wrong-target"],
+    [{ status: "issuing", lastCheckCode: "HOSTNAME_TAKEN_EXTERNAL", nextAction: "resolve_conflict" }, "hostname-taken-external"],
     [{ lastCheckCode: "HOSTNAME_TAKEN_KUMI", nextAction: "resolve_conflict" }, "hostname-taken"],
     [{ lastCheckCode: "HOSTNAME_REJECTED", nextAction: "resolve_conflict" }, "hostname-rejected"],
     [{ status: "attention", lastCheckCode: "SSL_FAILED", nextAction: "reissue" }, "cert-failed"],

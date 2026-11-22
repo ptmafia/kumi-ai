@@ -335,6 +335,16 @@ test("unknown host neutral 404 noindex：没有路径表、路由指向的脚本
   const err = await worker.fetch(new Request("https://broken.brand.com/"), env);
   assert.equal(err.status, 503);
   assert.equal(err.headers.get("x-robots-tag"), "noindex");
+  // 第 1 期验收走查：根路由的页面里没有这个文件（脚本自己回光秃秃的 404，没有 noindex、可能被缓存）→ 换成中性 404
+  const bare = domainsEnv({ "host:lp.brand.com": { routes: { "/": { script: ROOT } } } });
+  bare.env.DISPATCHER = envWith({ [ROOT]: (req) => (new URL(req.url).pathname === "/" ? new Response("root") : new Response(null, { status: 404, headers: { "cache-control": "public, max-age=3600" } })) }).env.DISPATCHER;
+  for (const p of ["/spring-sale/", "/img/missing.webp"]) {
+    const r = await worker.fetch(new Request(`https://lp.brand.com${p}`), bare.env);
+    assert.equal(r.status, 404, p);
+    assert.equal(r.headers.get("x-robots-tag"), "noindex", p);
+    assert.equal(r.headers.get("cache-control"), "no-store", p);
+    assert.match(await r.text(), /404 Not Found/);
+  }
 });
 
 test("apps domain branch unchanged：绑了 EDGE_KV 后，APPS_DOMAIN 子域名、workers.dev 与 127.0.0.1 / localhost 的路径形式照旧，不读 KV", async () => {

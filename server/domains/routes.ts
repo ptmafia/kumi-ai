@@ -63,8 +63,8 @@ export type DomainRouting = { redirectHost?: string | null; notFoundPageId?: str
 
 export type SyncResult =
   | { status: "synced"; v: number; count: number }
-  /** 不用写：域名没了 / 在回收站 / 没持有主机名认领 / 平台没配自定义域名 */
-  | { status: "skipped"; reason: "gone" | "trashed" | "not_claimed" | "unconfigured" }
+  /** 不用写：域名没了 / 在回收站 / 没持有主机名认领 / 还没连上过 / 平台没配自定义域名 */
+  | { status: "skipped"; reason: "gone" | "trashed" | "not_claimed" | "not_connected" | "unconfigured" }
   /** 这次没写成，已排 domain_sync 在 retryAt 重试 */
   | { status: "queued"; retryAt: number; code: string };
 
@@ -97,6 +97,9 @@ export async function derive(row: DomainRow, edge: DomainRouting = row as Domain
   if (asset.deletedAt) return "trashed";
   const claim = await repo(DomainClaims).findOneBy({ host: row.host });
   if (claim?.domainId !== row.id) return "not_claimed";
+  // 还没连上过（等 DNS / 签发中 / 提前签发的证书已就绪但没切 CNAME）：访客还没到 Kumi，不写路径表——连上时（进 active）整份写一次。
+  // 对账也按这一条，不会把还没连上的域名当成「缺键」去补写
+  if (row.activeAt == null) return "not_connected";
   const redirect = edge.redirectHost?.trim().toLowerCase();
   if (redirect) {
     if (HOST_RE.test(redirect) && redirect !== row.host) return { routes: {}, redirect };
@@ -154,7 +157,7 @@ class SyncBusy extends Error {
  *   unchanged          compare 模式下现读到的 metadata 已经是这份（对账不算修过）
  *   gone / trashed     持有认领的域名没了 / 在回收站：不动 KV
  */
-type HostRun = { holder: string | null; outcome: "written" | "deleted" | "unchanged" | "gone" | "trashed"; v?: number; count?: number };
+type HostRun = { holder: string | null; outcome: "written" | "deleted" | "unchanged" | "gone" | "trashed"; v?: number; count?: number; notConnected?: true };
 
 /**
  * 同一个 KV 键的同步合并排队（本进程）：最多「一个在跑 + 一个在等」，后来的共享那个在等的结果——在等的那次拿到锁之后才推导，
@@ -245,6 +248,12 @@ async function hostOnce(host: string, cfg: EdgeKvCf, compare: boolean): Promise<
       }
       const row = await repo(Domains).findOne({ where: { id: claim.domainId } });
       const value = row ? await derive(row) : "gone";
+      // 持有认领的那一行还没连上过：不该有路径表（有就是残留，删掉）
+      if (row && value === "not_connected") {
+        if (compare && (await readKeyMeta(routesKey(host), cfg)) === undefined) return { holder: row.id, outcome: "unchanged", notConnected: true };
+        await deleteRoutes(host, cfg);
+        return { holder: row.id, outcome: "deleted", notConnected: true };
+      }
       if (!row || typeof value === "string") return { holder: claim.domainId, outcome: value === "trashed" ? "trashed" : "gone" };
       const h = routesHash(value);
       const count = Object.keys(value.routes).length;
@@ -314,6 +323,7 @@ export async function syncDomainRoutes(domainId: string): Promise<SyncResult> {
   }
   if (r.holder === row.id) {
     if (r.outcome === "gone" || r.outcome === "trashed") return { status: "skipped", reason: r.outcome };
+    if (r.notConnected) return { status: "skipped", reason: "not_connected" };
     return { status: "synced", v: r.v!, count: r.count! };
   }
   // 不是这个主机的持有者：自己在回收站就说 trashed，否则 not_claimed（持有者的路径表已经按它的库写好）
@@ -491,7 +501,7 @@ export async function reconcileDomains(): Promise<ReconcileReport | null> {
         const holder = claims.get(row.host);
         if (holder === row.id) {
           const want = await derive(row);
-          if (typeof want !== "string" && keys.get(row.host)?.h !== routesHash(want)) suspects.add(row.host);
+          if (typeof want !== "string" ? keys.get(row.host)?.h !== routesHash(want) : want === "not_connected" && keys.has(row.host)) suspects.add(row.host);
         } else if (holder === undefined && keys.has(row.host)) suspects.add(row.host);
       }
       // 库里登记了自定义主机名、区里却不在：排一次检测，由状态机按名重建

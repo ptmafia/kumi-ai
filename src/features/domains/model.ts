@@ -16,7 +16,7 @@ export type DomainAction = "guide" | "reissue" | "restart" | "bind_profile";
  * 改这里要同步那三篇的 <Anchor id>（tests/domains-ui-model.test.ts 核对三种语言都有）。
  */
 export const DOMAIN_HELP_SLUG = "troubleshoot/domains";
-export const DOMAIN_HELP_ANCHORS = ["prevalidation", "prevalidation-unsupported", "cname-wrong-target", "hostname-taken", "hostname-rejected", "cert-failed", "caa-blocked", "cert-expired", "ownership", "hostname-blocked", "expired", "redirect", "not-found-page", "profile-has-domains"] as const;
+export const DOMAIN_HELP_ANCHORS = ["prevalidation", "prevalidation-unsupported", "cname-wrong-target", "hostname-taken", "hostname-taken-external", "hostname-rejected", "cert-failed", "caa-blocked", "cert-expired", "ownership", "hostname-blocked", "expired", "redirect", "not-found-page", "profile-has-domains"] as const;
 export type DomainHelpAnchor = (typeof DOMAIN_HELP_ANCHORS)[number];
 
 /** 按检测结果码找帮助站锚点；fix_dns（DNS 被改走）都落在 CNAME 那一节；没有对应小节时 null */
@@ -34,6 +34,8 @@ export function helpAnchorOf(d: Pick<DomainListItem, "status" | "lastCheckCode" 
       return "cname-wrong-target";
     case "HOSTNAME_TAKEN_KUMI":
       return "hostname-taken";
+    case "HOSTNAME_TAKEN_EXTERNAL":
+      return "hostname-taken-external";
     case "HOSTNAME_REJECTED":
       return "hostname-rejected";
     case "SSL_FAILED":
@@ -93,6 +95,8 @@ function attentionReason(code: DomainCheckCode | null): string {
       return t("所有权验证没通过");
     case "HOSTNAME_TAKEN_KUMI":
       return t("已被另一个 Kumi 工作空间使用");
+    case "HOSTNAME_TAKEN_EXTERNAL":
+      return t("正在别的平台上使用");
     case "HOSTNAME_REJECTED":
       return t("这个域名不能接入");
     case "HOSTNAME_BLOCKED":
@@ -150,6 +154,8 @@ export function statusCopy(d: StatusInput, o: { canEdit?: boolean; hasProfiles?:
       // 预验证（主机名正在别处使用）：先等两条 TXT 通过，现在别动 CNAME；客户自己的 Cloudflare 区不支持预验证 → 直接切 CNAME
       if (d.lastCheckCode === "CF_OWNERSHIP_PENDING" || d.lastCheckCode === "SSL_TXT_PENDING" || (d.validation === "txt" && d.lastCheckCode !== "CAA_BLOCKED" && d.lastCheckCode !== "PREVALIDATION_UNSUPPORTED"))
         return { ...base, label: t("等待 TXT 验证"), hint: t("加好接入指引里的 TXT 记录；现在先别改 CNAME"), action: fix(t("看接入指引"), "prevalidation") };
+      // CNAME 已经指向 Kumi，但这个主机名正在别的平台（例如 Ptengine 落地页）上生效：要先在那边解除绑定
+      if (d.lastCheckCode === "HOSTNAME_TAKEN_EXTERNAL") return { ...base, tone: "err", reason: attentionReason(d.lastCheckCode), action: fix(t("怎么解除")) };
       if (d.lastCheckCode === "PREVALIDATION_UNSUPPORTED") return { ...base, label: t("等待 CNAME"), tone: "warn", hint: t("这个域名不能提前签发证书：直接把 CNAME 切到 Kumi，几分钟内证书签好"), action: fix(t("看接入指引")) };
       // 所有权已证明、主机名已建，但 CNAME 还没指向 Kumi（或指向别的平台）：证书要等它
       if (d.checkDetail && d.checkDetail.cname !== "ok" && d.checkDetail.cname !== "a_record")
@@ -333,7 +339,7 @@ export const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
 
 const matchesStatus = (d: StatusInput, f: StatusFilter) => {
   if (f === "all") return true;
-  const problem = d.status === "attention" || (d.status === "dns_pending" && (d.lastCheckCode === "HOSTNAME_TAKEN_KUMI" || d.lastCheckCode === "HOSTNAME_REJECTED"));
+  const problem = d.status === "attention" || (d.status === "dns_pending" && (d.lastCheckCode === "HOSTNAME_TAKEN_KUMI" || d.lastCheckCode === "HOSTNAME_REJECTED")) || (d.status === "issuing" && d.lastCheckCode === "HOSTNAME_TAKEN_EXTERNAL");
   if (f === "attention") return problem;
   if (f === "connecting") return !problem && isConnecting(d.status);
   return d.status === f;
@@ -462,6 +468,8 @@ export function setupSteps(v: Pick<DomainView, "status" | "ownershipAt" | "check
   // 预验证：TXT 证明所有权 → 两条 TXT 签好证书（issuing）→ 证书已就绪、等切 CNAME（cert_ready）
   if (v.status === "cert_ready") return { done: 2, failed: false };
   if (v.validation === "txt" && (v.status === "issuing" || v.status === "dns_pending")) return { done: owned ? 1 : 0, failed: false };
+  // CNAME 已指向 Kumi，但主机名在别的平台上生效：卡在第 3 步「签发证书」
+  if (v.status === "issuing" && v.check.code === "HOSTNAME_TAKEN_EXTERNAL") return { done: 2, failed: true };
   if (v.status === "issuing") return { done: v.check.detail?.cname === "ok" ? 2 : 1, failed: false };
   // 需要处理：CNAME 被改走时卡在第 2 步「指向 Kumi」（不能还打着勾），证书类问题卡在第 3 步
   if (v.status === "attention") return { done: v.check.code === "CNAME_WRONG_TARGET" || v.check.code === "CNAME_NOT_FOUND" ? (owned ? 1 : 0) : owned ? 2 : 1, failed: true };
@@ -472,8 +480,8 @@ export function setupSteps(v: Pick<DomainView, "status" | "ownershipAt" | "check
 export type CertPhase = "issuing" | "ready" | "failed" | "expired" | "caa" | "blocked" | null;
 export function certPhase(v: Pick<DomainView, "status" | "check">): CertPhase {
   if (v.status === "active") return "ready";
-  // 预验证还在等 TXT、不能预验证改切 CNAME 的：指引里各有专门的说明块，不说「签发中」
-  if (v.status === "issuing") return v.check.code === "CAA_BLOCKED" ? "caa" : v.check.code === "CF_OWNERSHIP_PENDING" || v.check.code === "SSL_TXT_PENDING" || v.check.code === "PREVALIDATION_UNSUPPORTED" ? null : "issuing";
+  // 预验证还在等 TXT、不能预验证改切 CNAME 的、被别的平台占用的：指引里各有专门的说明块，不说「签发中」
+  if (v.status === "issuing") return v.check.code === "CAA_BLOCKED" ? "caa" : v.check.code === "CF_OWNERSHIP_PENDING" || v.check.code === "SSL_TXT_PENDING" || v.check.code === "PREVALIDATION_UNSUPPORTED" || v.check.code === "HOSTNAME_TAKEN_EXTERNAL" ? null : "issuing";
   if (v.status === "attention") {
     if (v.check.code === "SSL_FAILED") return "failed";
     if (v.check.code === "SSL_EXPIRED") return "expired";

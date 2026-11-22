@@ -294,6 +294,14 @@ function StateBlocks({ view, actions, celebrate }: { view: DomainView; actions: 
         <HelpLink anchor="hostname-taken" className="w-fit" />
       </Box>,
     );
+  if (view.check.code === "HOSTNAME_TAKEN_EXTERNAL")
+    blocks.push(
+      <Box key="taken-external" tone="err">
+        <p className="m-0 font-medium">{t("{host} 正在别的平台上使用", { host })}</p>
+        <p className="m-0">{t("CNAME 已经指向 Kumi，但这个域名还接在别的平台上（例如 Ptengine 落地页），同一个域名同时只能在一个地方生效。先在原平台删除这个域名，Kumi 会自动接着签发证书。")}</p>
+        <HelpLink anchor="hostname-taken-external" className="w-fit" />
+      </Box>,
+    );
   if (view.check.code === "HOSTNAME_REJECTED")
     blocks.push(
       <Box key="rejected" tone="err">

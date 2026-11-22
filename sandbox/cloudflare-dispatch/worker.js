@@ -234,8 +234,9 @@ async function serveCustomHost(request, env, url, host) {
   if (m.path === null) return Response.redirect(`${url.origin}${m.prefix}/${url.search}`, 301);
   if (isKumiChannel(m.path)) return neutral(404);
   const res = await dispatch(request, env, m.script, m.path, url.search, false);
-  // 页面里没有这个文件（或路由指向的脚本不在了）：有自己的 404 页就用它
-  if (res.status === 404 && table.notFound) {
+  // 页面里没有这个文件（或路由指向的脚本不在了）：有自己的 404 页就用它，否则中性 404（noindex、不缓存——
+  // 不把页面脚本光秃秃的 404 原样给出去：那个没有 noindex，还可能被缓存）
+  if (res.status === 404) {
     await res.body?.cancel();
     return notFoundPage(request, env, url, table);
   }

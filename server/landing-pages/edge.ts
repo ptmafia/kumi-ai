@@ -37,10 +37,12 @@ export async function coolSlug(slug: string): Promise<void> {
 
 /** 要用这个 slug 前：还在冷却就 409 slug_cooling（details.retryAfter 秒） */
 export async function assertSlugCool(slug: string): Promise<void> {
-  const { tryAcquire, giveBack } = await import("../cluster/ratelimit.ts");
-  if (await tryAcquire(coolKey(slug), 1, SLUG_COOLDOWN_MS)) return void (await giveBack(coolKey(slug)));
+  const { peekRate } = await import("../cluster/ratelimit.ts");
+  // 只读看冷却还剩多久（不计数）：发布页按剩下的秒数倒计时
+  const { n, retryAfter } = await peekRate(coolKey(slug));
+  if (!n) return;
   const { fail } = await import("../store");
-  fail(409, "这个地址刚被别的页面释放，1 分钟后才能使用（各地缓存的旧地址要先过期）", undefined, { code: "slug_cooling", details: { retryAfter: Math.ceil(SLUG_COOLDOWN_MS / 1000) } });
+  fail(409, "这个地址刚被别的页面释放，{n} 秒后才能使用（各地缓存的旧地址要先过期）", { n: retryAfter }, { code: "slug_cooling", details: { retryAfter } });
 }
 
 /** 工作空间开着应用发布（settings.publish.enabled） */

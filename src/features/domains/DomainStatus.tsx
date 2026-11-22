@@ -74,14 +74,21 @@ export function DomainStatus({
       {!compact && (copy.hint || showAction) && (
         <span className="pl-4 text-caption text-ink-3">
           {copy.hint}
-          {copy.hint && showAction && " · "}
+          {/* 分隔点跟着后面的链接走（不在行首单独出现一个「·」） */}
           {primary && (
-            <Button variant="link" size="sm" className="align-baseline" onClick={() => onAction!(copy.action!.kind)} data-domain-action={copy.action!.kind}>
-              {copy.action!.label}
-            </Button>
+            <span className="whitespace-nowrap">
+              {copy.hint && " · "}
+              <Button variant="link" size="sm" className="align-baseline" onClick={() => onAction!(copy.action!.kind)} data-domain-action={copy.action!.kind}>
+                {copy.action!.label}
+              </Button>
+            </span>
           )}
-          {primary && help && " · "}
-          {help && <HelpLink anchor={help} />}
+          {help && (
+            <span className="whitespace-nowrap">
+              {(primary || copy.hint) && " · "}
+              <HelpLink anchor={help} />
+            </span>
+          )}
         </span>
       )}
     </span>

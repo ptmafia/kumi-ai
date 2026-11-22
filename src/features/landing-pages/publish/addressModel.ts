@@ -10,7 +10,7 @@ export type AddressOption = { id: string; host: string; label: string; profileAs
 
 /**
  * 域名下拉的两组：可用（已连接；页面现在就在这个域名上、域名暂时「需要处理」时也算——同址重发放行，被封禁除外）与
- * 接入中（等待 DNS / 证书签发中 / 别的「需要处理」：置灰 + 状态，不能选）。已过期的不列（要在资产库里重新开始）。各组按显示名排序。
+ * 不能选（等待 DNS / 证书签发中 / 证书已就绪等切 CNAME / 别的「需要处理」/ 设了跳转到别的域名：置灰 + 状态）。已过期的不列（要在资产库里重新开始）。各组按显示名排序。
  */
 export function addressPicker(items: DomainListItem[], currentId: string | null): { usable: AddressOption[]; pending: AddressOption[] } {
   const usable: AddressOption[] = [];
@@ -18,8 +18,11 @@ export function addressPicker(items: DomainListItem[], currentId: string | null)
   for (const d of items) {
     if (d.status === "expired") continue;
     const copy = statusCopy(d);
-    const ok = d.status === "active" || (d.status === "attention" && d.id === currentId && d.lastCheckCode !== "HOSTNAME_BLOCKED");
-    const o: AddressOption = { id: d.id, host: d.host, label: displayHost(d.host, d.unicode).primary, profileAssetId: d.profileAssetId, usable: ok, status: copy.label, tone: copy.tone };
+    // C2：设了跳转的域名整域 301，不能再发页面（服务端 lp_domain_redirects）
+    const redirecting = d.status === "active" && !!d.redirectHost;
+    const ok = (d.status === "active" && !redirecting) || (d.status === "attention" && d.id === currentId && d.lastCheckCode !== "HOSTNAME_BLOCKED");
+    const status = redirecting ? t("跳转到 {host}", { host: displayHost(d.redirectHost!).primary }) : copy.label;
+    const o: AddressOption = { id: d.id, host: d.host, label: displayHost(d.host, d.unicode).primary, profileAssetId: d.profileAssetId, usable: ok, status, tone: redirecting ? "neutral" : copy.tone };
     (ok ? usable : pending).push(o);
   }
   const by = (a: AddressOption, b: AddressOption) => a.label.localeCompare(b.label);
@@ -58,7 +61,7 @@ export type AddressEnd = { kind: "kumi" | "edge" | "domain"; url: string };
 /**
  * 换地址时旧地址怎么处理（确认框里「旧地址」一行；页面已发布才问）：
  *   - 旧的是 Kumi 托管的 /s/ 地址、换到客户域名：自动跳到新地址，印过的二维码、投放链接都不失效；
- *   - 旧的是应用发布地址、换到客户域名：旧地址仍能打开，搜索引擎的正式地址指向新地址；
+ *   - 旧的是应用发布地址、换到客户域名：旧地址 301 到新地址（搜索引擎把收录并到新地址）；
  *   - 旧的是客户域名上的地址（换域名 / 换路径 / 回到 Kumi 地址）：1 分钟内停止访问（打开是 404）；
  *   - Kumi 地址之间改名字：旧地址马上打不开。
  * breaks = 旧地址会打不开（确认按钮用危险色，提醒换投放链接）。
@@ -67,7 +70,7 @@ export function oldAddressCopy(from: AddressEnd, to: AddressEnd): { text: string
   if (from.kind === "domain") return { text: t("{old} 1 分钟内停止访问（打开是 404）：投放中的广告、发出去的链接要换成新地址", { old: from.url }), breaks: true };
   if (to.kind === "domain") {
     if (from.kind === "kumi") return { text: t("{old} 自动跳转到新地址，印过的二维码、投放链接都不失效", { old: from.url }), breaks: false };
-    return { text: t("原来的应用发布地址 {old} 仍可打开，搜索引擎的正式地址指向新地址", { old: from.url }), breaks: false };
+    return { text: t("原来的应用发布地址 {old} 自动跳转到新地址，搜索引擎的收录也并过去", { old: from.url }), breaks: false };
   }
   return { text: t("{old} 马上打不开：投放中的广告、发出去的链接要换成新地址", { old: from.url }), breaks: true };
 }
@@ -81,4 +84,13 @@ export function planDefaultDomain(items: DomainListItem[], profileIds: string[])
   const set = new Set(profileIds);
   const hits = items.filter((d) => d.status === "active" && d.profileAssetId && set.has(d.profileAssetId));
   return hits.length === 1 ? hits[0] : null;
+}
+
+/**
+ * 改 Kumi 地址里的名字时撞上 slug 冷却（409 slug_cooling，details.retryAfter = 冷却还剩的秒数）：别的页面刚释放这个名字，
+ * 各地缓存的旧映射最多 1 分钟才过期。就地倒计时，到 0 就能保存。left = 还剩几秒（≤ 0 时 null）
+ */
+export function slugCoolingCopy(left: number): string | null {
+  if (left <= 0) return null;
+  return t("这个名字刚被别的页面释放，{n} 秒后可用（各地缓存的旧地址要先过期）", { n: left });
 }

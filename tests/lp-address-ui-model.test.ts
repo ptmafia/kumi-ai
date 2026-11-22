@@ -2,12 +2,13 @@
 // 域名下拉分组（可用 / 接入中）、路径的实时规范化与报错、换地址时旧地址怎么处理（按旧地址是哪一种）、企划交接后的默认域名。
 import test from "node:test";
 import assert from "node:assert/strict";
-import { addressPicker, oldAddressCopy, PATH_ERROR, pathHolder, pathPreview, planDefaultDomain } from "../src/features/landing-pages/publish/addressModel.ts";
+import { addressPicker, oldAddressCopy, PATH_ERROR, pathHolder, pathPreview, planDefaultDomain, slugCoolingCopy } from "../src/features/landing-pages/publish/addressModel.ts";
 import type { DomainListItem } from "../shared/domains/api.ts";
 import { HTTPS_EDGE } from "../shared/domains/path.ts";
 
 const item = (over: Partial<DomainListItem>): DomainListItem => ({
   redirectHost: null,
+  validation: "http",
   id: "domain_x",
   host: "lp.brand.co.uk",
   unicode: "lp.brand.co.uk",
@@ -92,10 +93,10 @@ test("change address confirm copy by old host", () => {
   const k = oldAddressCopy({ kind: "kumi", url: "https://kumi.example/s/cica-trial/" }, dom);
   assert.equal(k.breaks, false);
   assert.match(k.text, /^https:\/\/kumi\.example\/s\/cica-trial\/ 自动跳转到新地址/);
-  // 应用发布地址 → 客户域名：旧地址仍可打开，搜索引擎指向新地址
+  // 应用发布地址 → 客户域名：旧地址 301 到新地址（批次 2 A1），搜索引擎的收录并过去
   const e = oldAddressCopy({ kind: "edge", url: "https://lp-cica.apps.example/" }, dom);
   assert.equal(e.breaks, false);
-  assert.match(e.text, /原来的应用发布地址 https:\/\/lp-cica\.apps\.example\/ 仍可打开/);
+  assert.match(e.text, /原来的应用发布地址 https:\/\/lp-cica\.apps\.example\/ 自动跳转到新地址/);
   // 客户域名上的旧地址（换域名 / 换路径 / 回到 Kumi 地址）：1 分钟内 404，危险
   for (const to of [{ kind: "domain" as const, url: "https://offer.brandstore.com/" }, { kind: "kumi" as const, url: "https://kumi.example/s/cica-trial/" }]) {
     const d = oldAddressCopy(dom, to);
@@ -106,4 +107,25 @@ test("change address confirm copy by old host", () => {
   const s = oldAddressCopy({ kind: "kumi", url: "https://kumi.example/s/a/" }, { kind: "kumi", url: "https://kumi.example/s/b/" });
   assert.equal(s.breaks, true);
   assert.match(s.text, /马上打不开/);
+});
+
+test("redirecting and cert-ready domains are not selectable; slug cooling countdown copy", () => {
+  const items = [
+    item({ id: "domain_apex", host: "brand.co.uk", unicode: "brand.co.uk" }),
+    item({ id: "domain_www", host: "www.brand.co.uk", unicode: "www.brand.co.uk", redirectHost: "brand.co.uk", nextAction: "redirecting" }),
+    item({ id: "domain_ready", host: "shop.brand.co.uk", unicode: "shop.brand.co.uk", status: "cert_ready", nextAction: "switch_cname", activeAt: null }),
+  ];
+  const g = addressPicker(items, null);
+  assert.deepEqual(g.usable.map((o) => o.id), ["domain_apex"]);
+  // C2：设了跳转的置灰、写跳到哪（发上去会被 lp_domain_redirects 拒）
+  const www = g.pending.find((o) => o.id === "domain_www")!;
+  assert.equal(www.status, "跳转到 brand.co.uk");
+  assert.equal(www.usable, false);
+  // 页面原来就在这个域名上也不放行（整域 301，页面打不开）
+  assert.ok(!addressPicker(items, "domain_www").usable.some((o) => o.id === "domain_www"));
+  // C3：证书已就绪、等切 CNAME 的还不能发
+  assert.equal(g.pending.find((o) => o.id === "domain_ready")!.status, "证书已就绪，待切换 CNAME");
+  // slug 冷却：按剩余秒数写，到 0 不再提示
+  assert.equal(slugCoolingCopy(42), "这个名字刚被别的页面释放，42 秒后可用（各地缓存的旧地址要先过期）");
+  assert.equal(slugCoolingCopy(0), null);
 });

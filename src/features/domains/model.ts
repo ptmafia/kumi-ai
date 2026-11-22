@@ -16,13 +16,19 @@ export type DomainAction = "guide" | "reissue" | "restart" | "bind_profile";
  * 改这里要同步那三篇的 <Anchor id>（tests/domains-ui-model.test.ts 核对三种语言都有）。
  */
 export const DOMAIN_HELP_SLUG = "troubleshoot/domains";
-export const DOMAIN_HELP_ANCHORS = ["cname-wrong-target", "hostname-taken", "hostname-rejected", "cert-failed", "caa-blocked", "cert-expired", "ownership", "hostname-blocked", "expired", "profile-has-domains"] as const;
+export const DOMAIN_HELP_ANCHORS = ["prevalidation", "prevalidation-unsupported", "cname-wrong-target", "hostname-taken", "hostname-rejected", "cert-failed", "caa-blocked", "cert-expired", "ownership", "hostname-blocked", "expired", "redirect", "not-found-page", "profile-has-domains"] as const;
 export type DomainHelpAnchor = (typeof DOMAIN_HELP_ANCHORS)[number];
 
 /** 按检测结果码找帮助站锚点；fix_dns（DNS 被改走）都落在 CNAME 那一节；没有对应小节时 null */
 export function helpAnchorOf(d: Pick<DomainListItem, "status" | "lastCheckCode" | "nextAction">): DomainHelpAnchor | null {
   if (d.status === "expired") return "expired";
   switch (d.lastCheckCode) {
+    case "CF_OWNERSHIP_PENDING":
+    case "SSL_TXT_PENDING":
+    case "CNAME_SWITCH_PENDING":
+      return "prevalidation";
+    case "PREVALIDATION_UNSUPPORTED":
+      return "prevalidation-unsupported";
     case "CNAME_NOT_FOUND":
     case "CNAME_WRONG_TARGET":
       return "cname-wrong-target";
@@ -96,15 +102,27 @@ function attentionReason(code: DomainCheckCode | null): string {
   }
 }
 
-/** 逐条检测（TXT · CNAME）的一句话摘要，列表第二行用；还没检测过时 null */
-export function checkSummary(detail: DomainCheckDetail | null): string | null {
+/**
+ * 逐条检测（TXT · CNAME）的一句话摘要，列表第二行用；还没检测过时 null。
+ * 预验证（txt：主机名正在别处使用）时 CNAME 指向别处是正常的，不报它，只提醒先别改 CNAME
+ */
+export function checkSummary(detail: DomainCheckDetail | null, validation: "http" | "txt" = "http"): string | null {
   if (!detail) return null;
   const txt = detail.ownership === "found" ? t("TXT 已检测到") : detail.ownership === "mismatch" ? t("TXT 值不一致") : t("TXT 还没检测到");
+  if (validation === "txt") {
+    const keep = t("网站照常访问，先别改 CNAME");
+    return `${txt} · ${keep}`;
+  }
   const cname = detail.cname === "ok" ? t("CNAME 已检测到") : detail.cname === "wrong_target" ? t("CNAME 指向了别处") : detail.cname === "a_record" ? t("查到的是 A 记录") : t("CNAME 还没检测到");
   return `${txt} · ${cname}`;
 }
 
-type StatusInput = Pick<DomainListItem, "status" | "lastCheckCode" | "checkDetail" | "nextAction" | "profileAssetId">;
+type StatusInput = Pick<DomainListItem, "status" | "lastCheckCode" | "checkDetail" | "nextAction" | "profileAssetId"> & Partial<Pick<DomainListItem, "redirectHost" | "validation">>;
+
+/** 详情（DomainView）→ 状态文案的输入（与列表项同一口径） */
+export function statusInputOf(v: Pick<DomainView, "status" | "check" | "nextAction" | "profile" | "redirectHost" | "validation">): StatusInput {
+  return { status: v.status, lastCheckCode: v.check.code, checkDetail: v.check.detail, nextAction: v.nextAction, profileAssetId: v.profile?.id ?? null, redirectHost: v.redirectHost, validation: v.validation };
+}
 
 /**
  * 状态点 + 文案 + 下一步（列表行、指引标题旁、Task 8 详情共用）。下一步以服务端的 nextAction 为准：
@@ -123,20 +141,22 @@ export function statusCopy(d: StatusInput, o: { canEdit?: boolean; hasProfiles?:
       if (d.lastCheckCode === "HOSTNAME_TAKEN_KUMI" || d.lastCheckCode === "HOSTNAME_REJECTED")
         return { ...base, tone: "err", reason: attentionReason(d.lastCheckCode), action: fix(t("怎么解除")) };
       if (d.lastCheckCode === "CF_UNAVAILABLE") return { ...base, hint: t("检测服务暂时不通，Kumi 会自动重试"), action: guide(t("看接入指引")) };
-      return { ...base, hint: checkSummary(d.checkDetail) ?? t("Kumi 会自动检测"), action: guide(t("看接入指引")) };
+      return { ...base, hint: checkSummary(d.checkDetail, d.validation) ?? t("Kumi 会自动检测"), action: d.validation === "txt" ? fix(t("看接入指引"), "prevalidation") : guide(t("看接入指引")) };
     }
     case "issuing":
       // 预验证（主机名正在别处使用）：先等两条 TXT 通过，现在别动 CNAME；客户自己的 Cloudflare 区不支持预验证 → 直接切 CNAME
-      if (d.lastCheckCode === "CF_OWNERSHIP_PENDING" || d.lastCheckCode === "SSL_TXT_PENDING")
-        return { ...base, label: t("等待 TXT 验证"), hint: t("加好接入指引里的 TXT 记录；现在先别改 CNAME"), action: guide(t("看接入指引")) };
-      if (d.lastCheckCode === "PREVALIDATION_UNSUPPORTED") return { ...base, tone: "warn", hint: t("这个域名不能预验证：直接把 CNAME 切到 Kumi，几分钟内证书签好"), action: guide(t("看接入指引")) };
+      if (d.lastCheckCode === "CF_OWNERSHIP_PENDING" || d.lastCheckCode === "SSL_TXT_PENDING" || (d.validation === "txt" && d.lastCheckCode !== "CAA_BLOCKED" && d.lastCheckCode !== "PREVALIDATION_UNSUPPORTED"))
+        return { ...base, label: t("等待 TXT 验证"), hint: t("加好接入指引里的 TXT 记录；现在先别改 CNAME"), action: fix(t("看接入指引"), "prevalidation") };
+      if (d.lastCheckCode === "PREVALIDATION_UNSUPPORTED") return { ...base, label: t("等待 CNAME"), tone: "warn", hint: t("这个域名不能预验证：直接把 CNAME 切到 Kumi，几分钟内证书签好"), action: fix(t("看接入指引")) };
       // 所有权已证明、主机名已建，但 CNAME 还没指向 Kumi（或指向别的平台）：证书要等它
       if (d.checkDetail && d.checkDetail.cname !== "ok" && d.checkDetail.cname !== "a_record")
         return { ...base, label: t("等待 CNAME"), tone: d.checkDetail.cname === "wrong_target" ? "warn" : "neutral", hint: d.checkDetail.cname === "wrong_target" ? t("CNAME 指向了别处") : t("CNAME 还没检测到"), action: d.checkDetail.cname === "wrong_target" ? fix(t("怎么解除"), "cname-wrong-target") : guide(t("看接入指引")) };
       return { ...base, hint: t("通常几分钟，好了会通知你") };
     case "cert_ready":
-      return { ...base, hint: t("证书已签好：现在把 CNAME 切到 Kumi，不会中断访问"), action: guide(t("看接入指引")) };
+      return { ...base, hint: t("证书已签好：现在把 CNAME 切到 Kumi，不会中断访问"), action: fix(t("看接入指引"), "prevalidation") };
     case "active":
+      // C2：整域跳转到别的域名（这个域名上不发页面）
+      if (d.redirectHost) return { ...base, hint: t("跳转到 {host}", { host: displayHost(d.redirectHost).primary }) };
       if (!d.profileAssetId && canEdit && o.hasProfiles) return { ...base, hint: null, action: { kind: "bind_profile", label: t("归到一个档案") } };
       return base;
     case "attention": {
@@ -159,7 +179,7 @@ export function statusCopy(d: StatusInput, o: { canEdit?: boolean; hasProfiles?:
 /** 主机名下面那行：哪天起可用 / 多久前添加（还剩几天）/ 最近检测 */
 export function hostMeta(d: Pick<DomainListItem, "status" | "activeAt" | "createdAt" | "checkAt" | "expiresAt">, fmt: { day: (ms: number) => string; ago: (ms: number) => string; time: (ms: number) => string }, at = Date.now()): string {
   if (d.status === "active" && d.activeAt) return t("{day} 起可用", { day: fmt.day(d.activeAt) });
-  if (d.status === "dns_pending" || d.status === "issuing") {
+  if (d.status === "dns_pending" || d.status === "issuing" || d.status === "cert_ready") {
     const added = at - d.createdAt < 60_000 ? t("刚刚添加") : t("{time}添加", { time: fmt.ago(d.createdAt) });
     if (!d.expiresAt) return added;
     const days = Math.max(0, Math.ceil((d.expiresAt - at) / 86_400_000));
@@ -189,9 +209,11 @@ export function viewChanged(a: Pick<DomainView, "status" | "check" | "ptengineRe
   return a.status !== b.status || a.check.code !== b.check.code || JSON.stringify(a.check.detail) !== JSON.stringify(b.check.detail) || a.ptengineReg !== b.ptengineReg || (a.profile?.id ?? null) !== (b.profile?.id ?? null);
 }
 
-/** 有接入中的行（等待 DNS / 签发中）时列表每 30 秒刷新一次 */
+/** 接入中（等待 DNS / 签发中 / 证书已就绪、等切 CNAME）：列表与指引定时刷新 */
+export const isConnecting = (status: DomainStatus) => status === "dns_pending" || status === "issuing" || status === "cert_ready";
+/** 有接入中的行时列表每 30 秒刷新一次 */
 export const POLL_MS = 30_000;
-export const needsPolling = (items: Pick<DomainListItem, "status">[]) => items.some((d) => d.status === "dns_pending" || d.status === "issuing");
+export const needsPolling = (items: Pick<DomainListItem, "status">[]) => items.some((d) => isConnecting(d.status));
 
 // ---------------------------------------------------------------- 主机名的显示（同形字）
 
@@ -310,7 +332,7 @@ const matchesStatus = (d: StatusInput, f: StatusFilter) => {
   if (f === "all") return true;
   const problem = d.status === "attention" || (d.status === "dns_pending" && (d.lastCheckCode === "HOSTNAME_TAKEN_KUMI" || d.lastCheckCode === "HOSTNAME_REJECTED"));
   if (f === "attention") return problem;
-  if (f === "connecting") return !problem && (d.status === "dns_pending" || d.status === "issuing");
+  if (f === "connecting") return !problem && isConnecting(d.status);
   return d.status === f;
 };
 
@@ -348,51 +370,94 @@ export function groupDomains<T extends DomainListItem>(items: T[], profiles: { i
 // ---------------------------------------------------------------- 接入指引：复制格、逐条检测、证书阶段
 
 export type CopyCell = { display: string; copy: string; title: string };
-export type RecordRow = { type: DnsRecord["type"]; purpose: string; host: CopyCell; value: CopyCell };
+export type RecordRow = { type: DnsRecord["type"]; purpose: DnsRecord["purpose"]; purposeLabel: string; afterCert: boolean; host: CopyCell; value: CopyCell };
+
+/** 每条记录是做什么的（类型下面那行小字） */
+export const PURPOSE_LABEL: Record<DnsRecord["purpose"], () => string> = {
+  verify: () => t("证明所有权"),
+  cf_ownership: () => t("验证主机名"),
+  ssl: () => t("验证证书"),
+  cname: () => t("指向 Kumi"),
+};
 
 /**
- * 两条记录的表格格子：主机记录显示并复制「主机记录」（根域名是 @），悬停看完整记录名（有的服务商要填完整名）；记录值显示、复制、悬停都是全文。
- * 记录值由服务端下发，前端不拼。
+ * 记录表格的格子：主机记录显示并复制「主机记录」（根域名是 @），悬停看完整记录名（有的服务商要填完整名）；记录值显示、复制、悬停都是全文。
+ * 记录值由服务端下发，前端不拼。afterCert = 预验证的 CNAME：证书签好再切。
  */
 export function copyCells(records: DnsRecord[]): RecordRow[] {
   return records.map((r) => ({
     type: r.type,
-    purpose: r.type === "TXT" ? t("证明所有权") : t("指向 Kumi"),
+    purpose: r.purpose,
+    purposeLabel: PURPOSE_LABEL[r.purpose](),
+    afterCert: !!r.afterCert,
     host: { display: r.hostLabel, copy: r.hostLabel, title: t("完整记录名：{name}", { name: r.name }) },
     value: { display: r.value, copy: r.value, title: r.value },
   }));
 }
 
+/**
+ * 预验证分阶段给出的记录还没出现时的占位行（评审 I-1）：主机名的 TXT 要等 Kumi 的 TXT 通过（认领）才有；证书的 TXT 在那之后几秒才有。
+ * 插在 Kumi 的 TXT 之后、CNAME 之前（与服务端给出后的顺序一致）。waiting = 还在等所有权验证（「验证所有权后给出」），否则「生成中」
+ */
+export type PendingRow = { purpose: "cf_ownership" | "ssl"; purposeLabel: string; label: string; waiting: boolean };
+export function pendingRows(v: Pick<DomainView, "pendingRecords" | "ownershipAt">): PendingRow[] {
+  return v.pendingRecords.map((p) => {
+    const waiting = !v.ownershipAt;
+    return { purpose: p, purposeLabel: PURPOSE_LABEL[p](), waiting, label: waiting ? t("验证所有权后给出") : t("生成中") };
+  });
+}
+
 export type RecordCheck = { tone: Tone; label: string; note: string | null };
 
-/** 每条记录的检测结果（还没检测到 / 已检测到 / 指向了别处（实际值）/ A 记录 / 值不一致）。证明过所有权、连上之后对应的记录算已检测到 */
-export function recordChecks(v: Pick<DomainView, "status" | "check" | "ownershipAt" | "records">): { TXT: RecordCheck; CNAME: RecordCheck } {
+/**
+ * 每条记录的检测结果（按用途）：
+ *   verify（Kumi 的 TXT）：还没检测到 / 已检测到 / 值不一致；证明过所有权之后算已检测到；
+ *   cf_ownership / ssl（预验证的两条 TXT）：按检测结果码——CF_OWNERSHIP_PENDING 时主机名那条还没通过，SSL_TXT_PENDING 时主机名那条已通过、证书那条还没；证书签好（cert_ready / active）都算通过；
+ *   cname：已检测到 / 指向了别处（实际值）/ A 记录；预验证（afterCert）在证书签好之前写「证书签好后再切」，签好后写「现在切换」。
+ */
+export function recordChecks(v: Pick<DomainView, "status" | "check" | "ownershipAt" | "records" | "validation"> & { isApex?: boolean }): Record<DnsRecord["purpose"], RecordCheck> {
   const d = v.check.detail;
   const never = !v.check.at;
   const waiting = { tone: "neutral" as const, label: never ? t("还没检测") : t("还没检测到"), note: never ? t("刚添加的记录通常几分钟生效") : null };
   const ok = { tone: "ok" as const, label: t("已检测到"), note: null };
-  const txt: RecordCheck =
+  const verify: RecordCheck =
     v.ownershipAt || d?.ownership === "found"
       ? ok
       : d?.ownership === "mismatch"
         ? { tone: "err", label: t("值不一致"), note: t("查到的验证值不是上面这条，可能是另一个工作空间的，或者抄错了：换成上面这一条") }
         : waiting;
-  const target = v.records.find((r) => r.type === "CNAME")?.value ?? "";
-  const cname: RecordCheck =
-    v.status === "active" || d?.cname === "ok"
-      ? ok
-      : d?.cname === "wrong_target"
-        ? { tone: "err", label: t("指向了别处"), note: t("现在指向 {actual}，应为 {target}。如果这个域名之前用在别的平台（例如 Ptengine 落地页），请先在那边解除绑定", { actual: d.cnameValue ?? "?", target }) }
-        : d?.cname === "a_record"
-          ? { tone: "warn", label: t("查到的是 A 记录"), note: t("根域名做了 CNAME 拉平时会这样显示，不一定有问题；以证书能否签发为准，Kumi 会继续检测") }
-          : { ...waiting, note: waiting.note ?? t("DNS 生效通常要几分钟") };
-  return { TXT: txt, CNAME: cname };
+  const certDone = v.status === "cert_ready" || v.status === "active";
+  const code = v.check.code;
+  const txtPending = { tone: "neutral" as const, label: t("还没检测到"), note: null };
+  const cfOwnership: RecordCheck = certDone || code === "SSL_TXT_PENDING" ? ok : txtPending;
+  const ssl: RecordCheck = certDone ? ok : code === "SSL_TXT_PENDING" ? txtPending : { tone: "neutral", label: t("等上一条通过"), note: null };
+  const target = v.records.find((r) => r.purpose === "cname")?.value ?? "";
+  const afterCert = v.records.some((r) => r.purpose === "cname" && r.afterCert);
+  let cname: RecordCheck;
+  if (v.status === "active" || d?.cname === "ok") cname = ok;
+  else if (afterCert && v.status === "cert_ready") cname = { tone: "info", label: t("现在切换"), note: t("证书已签好：把这个主机名现在的记录换成上面这条 CNAME，切换不会中断访问") };
+  else if (afterCert) cname = { tone: "neutral", label: t("证书签好后再切"), note: null };
+  else if (d?.cname === "wrong_target")
+    cname = { tone: "err", label: t("指向了别处"), note: t("现在指向 {actual}，应为 {target}。如果这个域名之前用在别的平台（例如 Ptengine 落地页），请先在那边解除绑定", { actual: d.cnameValue ?? "?", target }) };
+  // A 记录：根域名做了 CNAME 拉平时正常；子域名上的 A 记录是原来的网站，要换成 CNAME
+  else if (d?.cname === "a_record" && v.isApex === false) cname = { tone: "warn", label: t("查到的是 A 记录"), note: t("现在是指向 {ip} 的 A 记录：删掉它，换成上面这条 CNAME", { ip: d.a.join(", ") || "?" }) };
+  else if (d?.cname === "a_record") cname = { tone: "warn", label: t("查到的是 A 记录"), note: t("根域名做了 CNAME 拉平时会这样显示，不一定有问题；以证书能否签发为准，Kumi 会继续检测") };
+  else cname = { ...waiting, note: waiting.note ?? t("DNS 生效通常要几分钟") };
+  return { verify, cf_ownership: cfOwnership, ssl, cname };
 }
 
-/** 三步进度：证明所有权 → 指向 Kumi → 签发证书；done = 已完成的步数，current = 正在等的那一步（0 起） */
-export function setupSteps(v: Pick<DomainView, "status" | "ownershipAt" | "check">): { done: number; failed: boolean } {
+/** 进度的三步：一般是 证明所有权 → 指向 Kumi → 签发证书；预验证（不停机）是 证明所有权 → 签发证书 → 切换 CNAME */
+export function stepNames(validation: "http" | "txt"): string[] {
+  return validation === "txt" ? [t("证明所有权"), t("签发证书"), t("切换 CNAME")] : [t("证明所有权"), t("指向 Kumi"), t("签发证书")];
+}
+
+/** 三步进度：done = 已完成的步数（正在等的是第 done 步，0 起）；failed = 卡住的那一步要处理 */
+export function setupSteps(v: Pick<DomainView, "status" | "ownershipAt" | "check" | "validation">): { done: number; failed: boolean } {
   if (v.status === "active") return { done: 3, failed: false };
   const owned = !!v.ownershipAt;
+  // 预验证：TXT 证明所有权 → 两条 TXT 签好证书（issuing）→ 证书已就绪、等切 CNAME（cert_ready）
+  if (v.status === "cert_ready") return { done: 2, failed: false };
+  if (v.validation === "txt" && (v.status === "issuing" || v.status === "dns_pending")) return { done: owned ? 1 : 0, failed: false };
   if (v.status === "issuing") return { done: v.check.detail?.cname === "ok" ? 2 : 1, failed: false };
   // 需要处理：CNAME 被改走时卡在第 2 步「指向 Kumi」（不能还打着勾），证书类问题卡在第 3 步
   if (v.status === "attention") return { done: v.check.code === "CNAME_WRONG_TARGET" || v.check.code === "CNAME_NOT_FOUND" ? (owned ? 1 : 0) : owned ? 2 : 1, failed: true };
@@ -403,7 +468,8 @@ export function setupSteps(v: Pick<DomainView, "status" | "ownershipAt" | "check
 export type CertPhase = "issuing" | "ready" | "failed" | "expired" | "caa" | "blocked" | null;
 export function certPhase(v: Pick<DomainView, "status" | "check">): CertPhase {
   if (v.status === "active") return "ready";
-  if (v.status === "issuing") return v.check.code === "CAA_BLOCKED" ? "caa" : "issuing";
+  // 预验证还在等 TXT、不能预验证改切 CNAME 的：指引里各有专门的说明块，不说「签发中」
+  if (v.status === "issuing") return v.check.code === "CAA_BLOCKED" ? "caa" : v.check.code === "CF_OWNERSHIP_PENDING" || v.check.code === "SSL_TXT_PENDING" || v.check.code === "PREVALIDATION_UNSUPPORTED" ? null : "issuing";
   if (v.status === "attention") {
     if (v.check.code === "SSL_FAILED") return "failed";
     if (v.check.code === "SSL_EXPIRED") return "expired";
@@ -418,3 +484,25 @@ export const CAA_VALUES = ['0 issue "pki.goog"', '0 issue "letsencrypt.org"'];
 
 /** 撒花只在第一次看到「已连接」时出现一次（本机记住看过的域名） */
 export const CELEBRATED_KEY = "kumi-domain-celebrated";
+
+// ---------------------------------------------------------------- 域名的访问设置：整域跳转（C2）与自己的 404 页（C4）
+
+export type RedirectOption = { host: string; label: string };
+
+/**
+ * 「跳转到另一个域名」能选的域名：同一工作空间里另一个已连接、自己没有再跳转的域名（服务端只收已连接的；
+ * 跳到一个本身在跳转的域名会让访客连跳两次，也可能绕回来成环，所以不列）。按显示名排序。
+ */
+export function redirectTargets(items: Pick<DomainListItem, "id" | "host" | "unicode" | "status" | "redirectHost">[], selfId: string): RedirectOption[] {
+  return items
+    .filter((d) => d.id !== selfId && d.status === "active" && !d.redirectHost)
+    .map((d) => ({ host: d.host, label: displayHost(d.host, d.unicode).primary }))
+    .sort((a, b) => a.label.localeCompare(b.label));
+}
+
+/** 设置接口的就地错误码 → 写在哪一行（跳转 / 404 页）；不是这几种时 null（交给通用提示） */
+export function routingErrorField(code: string | undefined): "redirect" | "notFound" | null {
+  if (code === "domain_redirect_self" || code === "domain_redirect_target" || code === "domain_redirect_loop" || code === "domain_has_pages") return "redirect";
+  if (code === "domain_redirects" || code === "domain_not_found_page_invalid") return "notFound";
+  return null;
+}

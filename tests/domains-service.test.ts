@@ -269,7 +269,16 @@ test("prevalidation migrates without downtime（C3 + 评审 I-1）：主机名�
   await freeSlots();
   const host = "lp.moving-a.com";
   setDns(host, { cname: "lp.brand.example-lp-platform.com" });
+  // 添加前（确认卡）与添加后第一屏（还没检测过）就按预验证说：CNAME 标「证书签好再切」，不会先叫人切 CNAME（批次 4b）
+  const pre = await S.checkAddDomain(ctx, { host });
+  assert.equal(pre.validation, "txt");
+  assert.equal(pre.records.find((r) => r.purpose === "cname")!.afterCert, true);
   const id = await addOk(host);
+  const first = await S.domainView(ctx, id);
+  assert.equal(first.check.at, null, "还没检测过");
+  assert.equal(first.validation, "txt");
+  assert.equal(first.records.find((r) => r.purpose === "cname")!.afterCert, true);
+  assert.equal((await S.listDomains(ctx)).items.find((d) => d.id === id)!.validation, "txt");
   // 还没有 Kumi 的 TXT：不建主机名（不消耗 SaaS 配额），记录分阶段——先只有 verify + cname（afterCert）
   await check(id);
   let row = await rowOf(id);
@@ -284,12 +293,15 @@ test("prevalidation migrates without downtime（C3 + 评审 I-1）：主机名�
   assert.deepEqual(v.pendingRecords, ["cf_ownership", "ssl"]);
   // Kumi 的 TXT 到了：认领、建主机名（txt），进签发中；主机名 TXT 先给出，证书 TXT 再检测一次补上
   setDns(host, { txt: [verifyValue(ws, host)] });
-  await check(id);
+  const claimed = await check(id);
   row = await rowOf(id);
   assert.equal(row.status, "issuing");
   assert.equal(row.lastCheckCode, "CF_OWNERSHIP_PENDING");
   assert.equal(fake.hostname(host)!.ssl.method, "txt");
   assert.equal(S.nextActionOf(row), "set_dns");
+  // 证书 TXT 还没有值：十秒后自动再检测一次补上（不等下一轮常规检测）
+  assert.deepEqual((await S.domainView(ctx, id)).pendingRecords, ["ssl"]);
+  assert.ok(claimed.nextRunAt != null && claimed.nextRunAt - Number(row.lastCheckAt) <= 10_000, `下一次检测应在 10 秒内：${claimed.nextRunAt! - Number(row.lastCheckAt)}`);
   await check(id);
   v = await S.domainView(ctx, id);
   assert.deepEqual(v.records.map((r) => r.purpose), ["verify", "cf_ownership", "ssl", "cname"]);
@@ -775,4 +787,13 @@ test("profile change computes registration inside the transaction：换档案与
   assert.equal(row.ptengineReg, "covered");
   assert.equal(row.profileAssignedVia, "manual");
   await S.deleteDomain(ctx, id, {}, "zh");
+});
+
+test("apex's own verify record is not a mismatch for its subdomain（批次 4b，C2 www 与根域名都接入）：子域名检测时查到主域自己的验证值算「还没有」，别的值才算「不一致」", async () => {
+  const look = { txt: [verifyValue(ws, "brand-apex.com")], cname: null, a: [], aaaa: [], failed: false };
+  assert.equal(S.diagnose(ws, "www.brand-apex.com", TARGET, look).ownership, "missing");
+  assert.equal(S.diagnose(ws, "www.brand-apex.com", TARGET, { ...look, txt: [verifyValue("ws_other", "www.brand-apex.com")] }).ownership, "mismatch");
+  assert.equal(S.diagnose(ws, "www.brand-apex.com", TARGET, { ...look, txt: [verifyValue(ws, "brand-apex.com"), verifyValue(ws, "www.brand-apex.com")] }).ownership, "found");
+  // 根域名自己照常
+  assert.equal(S.diagnose(ws, "brand-apex.com", TARGET, look).ownership, "found");
 });

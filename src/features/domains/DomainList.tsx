@@ -16,7 +16,7 @@ import { checkDomain, listDomains, listProfiles, reissueDomain, restartDomain, t
 import { DomainStatus, Dot } from "./DomainStatus";
 import { ChangeProfileDialog, DeleteDomainDialog } from "./DomainActions";
 import { SetupGuideDialog } from "./SetupGuide";
-import { POLL_MS, STATUS_FILTERS, UNBOUND, displayHost, groupDomains, hostMeta, needsPolling, ptengineCell, statusCopy, type DomainAction, type ProfileOption, type StatusFilter } from "./model";
+import { POLL_MS, STATUS_FILTERS, UNBOUND, displayHost, groupDomains, hostMeta, needsPolling, ptengineCell, statusCopy, statusInputOf, type DomainAction, type ProfileOption, type StatusFilter } from "./model";
 
 /**
  * GET /api/domains 的状态（资产库用它决定「域名」类型出不出现、添加按钮是否到上限）。
@@ -88,7 +88,7 @@ export function DomainList({ domains, query, onClearQuery, canWrite, onAdd }: { 
     try {
       if (a === "check") {
         const v = await checkDomain(item.id);
-        const c = statusCopy({ status: v.status, lastCheckCode: v.check.code, checkDetail: v.check.detail, nextAction: v.nextAction, profileAssetId: v.profile?.id ?? null });
+        const c = statusCopy(statusInputOf(v));
         toast.success(t("已检测 {host}", { host }), { description: c.reason ? `${c.label} · ${c.reason}` : c.label });
       } else if (a === "reissue") {
         await reissueDomain(item.id);

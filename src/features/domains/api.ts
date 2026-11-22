@@ -1,6 +1,6 @@
 // 域名的接口（契约 shared/domains/api.ts，服务端 server/domains/api.ts，docs/API.md「域名」）。
-import { api, del, patch, post } from "@/api";
-import type { DomainList, DomainPathCheck, DomainView, PtengineRecheck } from "../../../shared/domains/api.ts";
+import { api, del, patch, post, put } from "@/api";
+import type { DomainList, DomainPathCheck, DomainRoutingInput, DomainView, PtengineRecheck } from "../../../shared/domains/api.ts";
 import type { LibraryItem } from "@/features/assets/library";
 import type { ProfileOption } from "./model";
 
@@ -21,6 +21,8 @@ export const setDomainProfile = (id: string, body: { profileAssetId: string | nu
 /** 有已发布页面时 409 domain_has_pages（details.pages / hidden）；takeDownAll = 全部下线后删除 */
 export const deleteDomain = (id: string, o: { takeDownAll?: boolean; removeFromProfile?: boolean } = {}) =>
   del(`${path(id)}${o.takeDownAll || o.removeFromProfile ? `?${new URLSearchParams({ ...(o.takeDownAll ? { takeDownAll: "1" } : {}), ...(o.removeFromProfile ? { removeFromProfile: "1" } : {}) })}` : ""}`) as Promise<{ ok: true; ptengineRemove?: "removed" | "failed" }>;
+/** C2 整域跳转 / C4 自己的 404 页：给了的字段才改，null = 取消。就地错误码见 shared/domains/api.ts DomainRoutingInput */
+export const setDomainRouting = (id: string, body: DomainRoutingInput) => put<DomainView>(`${path(id)}/routing`, body);
 /** 换档案后这个域名上页面的重新部署：失败 / 部分失败「重试」，截断「继续」 */
 export const redeployDomain = (id: string, mode: "retry" | "continue") => post<DomainView>(`${path(id)}/redeploy`, { mode });
 export const recheckPtengine = (id: string) => post<DomainView & { recheck: PtengineRecheck }>(`${path(id)}/ptengine/recheck`);

@@ -122,7 +122,7 @@ const dict: Record<string, string> = {
   "记录生效后 Kumi 会自动检测并签发 HTTPS 证书；{days} 天内没连上会自动释放这个域名": "Once the records take effect, Kumi checks them automatically and issues an HTTPS certificate. If the domain isn't connected within {days} days, it's released automatically",
   "域名 {host} 设置了跳转到 {to}，不能再发布页面：先取消跳转，或者发布到 {to}": "{host} redirects to {to}, so pages can't be published on it. Remove the redirect, or publish to {to} instead.",
   "应用发布地址最多 1 分钟内在各地生效": "The app publishing address takes effect everywhere within 1 minute",
-  "这个地址刚被别的页面释放，1 分钟后才能使用（各地缓存的旧地址要先过期）": "This address was just released by another page. It can be used again in 1 minute (old cached addresses need to expire first).",
+  "这个地址刚被别的页面释放，{n} 秒后才能使用（各地缓存的旧地址要先过期）": "This address was just released by another page. It can be used again in {n} seconds (old cached addresses need to expire first).",
   "落地页「{name}」没能下线：{error}，请稍后重试": "Landing page \"{name}\" couldn't be taken offline: {error}. Please try again later.",
 };
 export default dict;

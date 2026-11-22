@@ -739,6 +739,9 @@ test("apps address follows the page（A1 + C5）：应用发布地址经 alias �
     const cool = await app.request(`/landing-pages/${taker.id}/address`, "POST", { slug: old });
     assert.equal(cool.status, 409, cool.text);
     assert.equal(cool.body.code, "slug_cooling");
+    // retryAfter 是冷却还剩的秒数（发布页按它倒计时），不是固定 60
+    const left = Number(cool.body.details?.retryAfter);
+    assert.ok(left >= 1 && left <= 60, `retryAfter=${left}`);
     // 关掉应用发布：客户域名照常，应用发布地址的映射由后台任务删掉 → 404
     await setSwitch(false);
     await drain();

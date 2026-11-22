@@ -14,7 +14,7 @@ import type { ApiError } from "@/lib/apiClient";
 import type { DnsRecord } from "../../../shared/domains/api.ts";
 import { checkDomain, getDomain, recheckPtengine, registerPtengine, reissueDomain, restartDomain, type DomainView } from "./api";
 import { Dot, HelpLink } from "./DomainStatus";
-import { CAA_VALUES, CELEBRATED_KEY, certPhase, copyCells, displayHost, recordChecks, setupSteps, statusCopy, viewChanged, type RecordCheck } from "./model";
+import { CAA_VALUES, CELEBRATED_KEY, certPhase, copyCells, displayHost, isConnecting, pendingRows, recordChecks, setupSteps, statusCopy, statusInputOf, stepNames, viewChanged, type RecordCheck } from "./model";
 
 /** 指引打开期间、还在接入时自动刷新的间隔（列表是 30 秒；指引里人在等，快一点） */
 const GUIDE_POLL_MS = 15_000;
@@ -123,10 +123,10 @@ function hostBreaks(text: string): ReactNode {
   ));
 }
 
-/** 三步进度：证明所有权 → 指向 Kumi → 签发证书 */
+/** 三步进度：证明所有权 → 指向 Kumi → 签发证书（预验证：证明所有权 → 签发证书 → 切换 CNAME） */
 function Steps({ view }: { view: DomainView }) {
   const { done, failed } = setupSteps(view);
-  const names = [t("证明所有权"), t("指向 Kumi"), t("签发证书")];
+  const names = stepNames(view.validation);
   return (
     <ol aria-label={t("接入进度")} className="m-0 flex list-none flex-wrap items-center gap-1.5 p-0 text-caption">
       {names.map((n, i) => {
@@ -184,6 +184,42 @@ function StateBlocks({ view, actions, celebrate }: { view: DomainView; actions: 
     </Button>
   );
   const blocks: ReactNode[] = [];
+  const code = view.check.code;
+  // C3 预验证（主机名正在别处使用）：不停机——先 TXT，证书签好再切 CNAME
+  const txtWaiting = view.validation === "txt" && (view.status === "dns_pending" || view.status === "issuing") && code !== "HOSTNAME_TAKEN_KUMI" && code !== "HOSTNAME_REJECTED" && code !== "CAA_BLOCKED";
+  if (txtWaiting && view.status === "dns_pending") {
+    const d = view.check.detail;
+    const now = d?.cnameValue ?? d?.a[0] ?? null;
+    blocks.push(
+      <Box key="prevalidate" tone="info" data-domain-prevalidation="intro">
+        <p className="m-0 [overflow-wrap:anywhere]">{now ? t("{host} 正在使用中（现在指向 {now}）。不用停机：先加 TXT 记录，Kumi 提前签好证书、通知你之后再切 CNAME。", { host, now }) : t("{host} 正在使用中。不用停机：先加 TXT 记录，Kumi 提前签好证书、通知你之后再切 CNAME。", { host })}</p>
+      </Box>,
+    );
+  }
+  if (txtWaiting && view.status === "issuing")
+    blocks.push(
+      <Box key="prevalidate-txt" tone="info" data-domain-prevalidation="txt">
+        <p className="m-0">{t("所有权已证明。再把下面新给出的 TXT 记录加上，Kumi 用它们签发证书；现在先别改 CNAME，网站照常访问。")}</p>
+        {view.pendingRecords.length > 0 && <p className="m-0">{t("证书的 TXT 记录生成中，通常 1 分钟内出现在下面，不用刷新。")}</p>}
+      </Box>,
+    );
+  if (view.status === "cert_ready")
+    blocks.push(
+      <Box key="cert-ready" tone="ok" data-domain-prevalidation="cert-ready">
+        <p className="m-0 font-medium">{t("证书已签好，可以切换 CNAME 了")}</p>
+        <p className="m-0 [overflow-wrap:anywhere]">{t("把 {host} 现在的记录换成下面这条 CNAME（同一个主机名上的 A 记录一并删掉）。切换不会中断访问，切好后 Kumi 几分钟内检测到并连上。", { host })}</p>
+        <HelpLink anchor="prevalidation" className="w-fit" />
+      </Box>,
+    );
+  const unsupported = view.status === "issuing" && code === "PREVALIDATION_UNSUPPORTED";
+  if (unsupported)
+    blocks.push(
+      <Box key="unsupported" tone="warn" data-domain-prevalidation="unsupported">
+        <p className="m-0 font-medium">{t("这个域名不能提前签发证书")}</p>
+        <p className="m-0">{t("它的 DNS 服务不支持预验证，只能直接切换：把 CNAME 切到 Kumi 后几分钟内签好证书，这期间用 https 打开可能报证书错误。建议在访问少的时候切。")}</p>
+        <HelpLink anchor="prevalidation-unsupported" className="w-fit" />
+      </Box>,
+    );
   if (phase === "ready")
     blocks.push(
       <Box key="ready" tone="ok" className={cn(celebrate && "items-center py-4 text-center")} data-domain-ready={celebrate ? "celebrate" : "ready"}>
@@ -191,7 +227,7 @@ function StateBlocks({ view, actions, celebrate }: { view: DomainView; actions: 
         <p className="m-0">{t("现在可以把落地页发布到这个域名了：在落地页的发布页把地址换成这个域名。")}</p>
       </Box>,
     );
-  const waitingCname = phase === "issuing" && !!view.check.detail && view.check.detail.cname !== "ok" && view.check.detail.cname !== "a_record";
+  const waitingCname = !unsupported && view.validation !== "txt" && phase === "issuing" && !!view.check.detail && view.check.detail.cname !== "ok" && view.check.detail.cname !== "a_record";
   if (waitingCname)
     blocks.push(
       <Box key="cname" tone="warn">
@@ -288,17 +324,25 @@ function StateBlocks({ view, actions, celebrate }: { view: DomainView; actions: 
 }
 
 /** 宽的时候四列（类型 / 主机记录 / 记录值 / 检测），窄的时候（对话里的卡片、窄屏）每条记录竖着排、格子前写名字 */
-const COLS_CHECK = "@min-[34rem]/records:grid-cols-[4.5rem_minmax(0,1.25fr)_minmax(0,1.25fr)_7.5rem]";
-const COLS = "@min-[34rem]/records:grid-cols-[4.5rem_minmax(0,1.25fr)_minmax(0,1.25fr)]";
+// 主机记录比记录值宽一点：预验证的 _cf-custom-hostname.www 这类名字只在「.」处断行，记录值（随机串）可以任意断
+const COLS_CHECK = "@min-[34rem]/records:grid-cols-[4.5rem_minmax(0,1.4fr)_minmax(0,1.1fr)_7.5rem]";
+const COLS = "@min-[34rem]/records:grid-cols-[4.5rem_minmax(0,1.4fr)_minmax(0,1.1fr)]";
 
 /**
- * 两条记录的表格（每格可复制、悬停看完整名）+ 逐条检测结果。资产库接入指引、域名详情、发布页、对话里添加域名的确认卡与结果卡共用：
- * 给 view 时带「检测」一列；只给 records（还没添加，确认卡上）时没有。复制按钮的读屏名称带记录类型（「复制 TXT 主机记录」）。
+ * 要加的 DNS 记录表格（每格可复制、悬停看完整名）+ 逐条检测结果。资产库接入指引、域名详情、发布页、对话里添加域名的确认卡与结果卡共用：
+ * 给 view 时带「检测」一列，预验证还没给出的记录显示占位（「验证所有权后给出」/「生成中」）；只给 records（还没添加，确认卡上）时没有。
+ * 预验证的 CNAME 标「证书签好后再切」，证书签好（cert_ready）时这一行高亮。复制按钮的读屏名称带记录类型（「复制 TXT 主机记录」）。
  */
 export function RecordsTable({ view, records }: { view?: DomainView; records?: DnsRecord[] }) {
   const rows = copyCells(view?.records ?? records ?? []);
   const checks = view ? recordChecks(view) : null;
+  const pending = view ? pendingRows(view) : [];
   const cols = checks ? COLS_CHECK : COLS;
+  const switchNow = view?.status === "cert_ready";
+  // 占位行插在 CNAME 之前（与服务端给出后的顺序一致）
+  const cnameAt = rows.findIndex((r) => r.purpose === "cname");
+  const items: ({ kind: "row"; row: (typeof rows)[number] } | { kind: "pending"; row: (typeof pending)[number] })[] = rows.map((row) => ({ kind: "row" as const, row }));
+  items.splice(cnameAt < 0 ? items.length : cnameAt, 0, ...pending.map((row) => ({ kind: "pending" as const, row })));
   return (
     <div className="@container/records min-w-0">
       <div role="table" aria-label={t("要加的 DNS 记录")} className="overflow-hidden rounded-md border border-border-soft" data-domain-records>
@@ -308,14 +352,33 @@ export function RecordsTable({ view, records }: { view?: DomainView; records?: D
           <span role="columnheader">{t("记录值")}</span>
           {checks && <span role="columnheader">{t("检测")}</span>}
         </div>
-        {rows.map((r) => {
-          const check = checks?.[r.type] ?? null;
+        {items.map((it) => {
+          if (it.kind === "pending")
+            return (
+              <div role="row" key={`pending-${it.row.purpose}`} className="border-b border-divider px-3 py-2.5 last:border-b-0" data-record="TXT" data-record-purpose={it.row.purpose} data-record-pending={it.row.waiting ? "ownership" : "generating"}>
+                <div className={cn("grid grid-cols-1 items-start gap-1.5", "@min-[34rem]/records:gap-3", cols)}>
+                  <span role="cell" className={cn("flex items-baseline gap-2", "@min-[34rem]/records:flex-col @min-[34rem]/records:gap-0")}>
+                    <span className="text-ui font-medium text-ink-3">TXT</span>
+                    <span className="text-micro text-ink-3">{it.row.purposeLabel}</span>
+                  </span>
+                  <span role="cell" className="flex min-w-0 items-center gap-1.5 text-caption text-ink-3 @min-[34rem]/records:col-span-3">
+                    {!it.row.waiting && <Spinner className="size-3" label={it.row.label} />}
+                    {it.row.label}
+                  </span>
+                </div>
+              </div>
+            );
+          const r = it.row;
+          const check = checks?.[r.purpose] ?? null;
+          const highlight = switchNow && r.purpose === "cname";
           return (
-            <div role="row" key={r.type} className="border-b border-divider px-3 py-2.5 last:border-b-0" data-record={r.type}>
+            <div role="row" key={`${r.purpose}-${r.host.copy}`} className={cn("border-b border-divider px-3 py-2.5 last:border-b-0", highlight && "bg-info-bg")} data-record={r.type} data-record-purpose={r.purpose}>
               <div className={cn("grid grid-cols-1 items-start gap-1.5", "@min-[34rem]/records:gap-3", cols)}>
                 <span role="cell" className={cn("flex items-baseline gap-2", "@min-[34rem]/records:flex-col @min-[34rem]/records:gap-0")}>
                   <span className="text-ui font-medium text-ink">{r.type}</span>
-                  <span className="text-micro text-ink-3">{r.purpose}</span>
+                  <span className="text-micro text-ink-3">{r.purposeLabel}</span>
+                  {/* 只给记录（确认卡）时没有「检测」一列：预验证的 CNAME 在这里写明「证书签好后再切」 */}
+                  {!checks && r.afterCert && <span className="text-micro text-warn-fg" data-record-after-cert>{t("证书签好后再切")}</span>}
                 </span>
                 <span role="cell" className="flex min-w-0 flex-col gap-0.5">
                   <span className={cn("text-micro text-ink-3", "@min-[34rem]/records:hidden")}>{t("主机记录")}</span>
@@ -323,7 +386,8 @@ export function RecordsTable({ view, records }: { view?: DomainView; records?: D
                 </span>
                 <span role="cell" className="flex min-w-0 flex-col gap-0.5">
                   <span className={cn("text-micro text-ink-3", "@min-[34rem]/records:hidden")}>{t("记录值")}</span>
-                  <CopyCell {...r.value} label={t("复制 {type} {label}", { type: r.type, label: t("记录值") })} />
+                  {/* CNAME 的值是主机名：同主机记录只在「.」处断行 */}
+                  <CopyCell {...r.value} host={r.type === "CNAME"} label={t("复制 {type} {label}", { type: r.type, label: t("记录值") })} />
                 </span>
                 {check && (
                   <span role="cell" className="min-w-0" aria-live="polite">
@@ -332,7 +396,7 @@ export function RecordsTable({ view, records }: { view?: DomainView; records?: D
                 )}
               </div>
               {/* 检测结果的说明（实际指向、怎么改）占整行，长主机名不挤在窄列里 */}
-              {check?.note && <p className={cn("m-0 mt-1.5 text-caption [overflow-wrap:anywhere]", "@min-[34rem]/records:pl-[5.25rem]", check.tone === "err" ? "text-err-fg" : check.tone === "warn" ? "text-warn-fg" : "text-ink-3")}>{check.note}</p>}
+              {check?.note && <p className={cn("m-0 mt-1.5 text-caption [overflow-wrap:anywhere]", "@min-[34rem]/records:pl-[5.25rem]", check.tone === "err" ? "text-err-fg" : check.tone === "warn" ? "text-warn-fg" : check.tone === "info" ? "text-info-fg" : "text-ink-3")}>{check.note}</p>}
             </div>
           );
         })}
@@ -341,16 +405,21 @@ export function RecordsTable({ view, records }: { view?: DomainView; records?: D
   );
 }
 
-/** 三条提示 + 根域名 + 正在用的域名切换（Q5） */
+/** 三条提示 + 根域名 + 正在用的域名怎么切（预验证时不停机，否则建议先用新的子域名） */
 function Tips({ view }: { view: DomainView }) {
-  const full = view.records.find((r) => r.type === "CNAME")?.name ?? view.host;
+  const full = view.records.find((r) => r.purpose === "cname")?.name ?? view.host;
+  const txt = view.validation === "txt";
   return (
     <ul className="m-0 flex list-disc flex-col gap-1 pl-5 text-caption text-ink-2">
       <li>{t("DNS 后台有「代理 / 加速」开关（例如橙色云朵）的，把这条 CNAME 设成「仅 DNS」。")}</li>
       <li>{t("不要再套别的 CDN 或代理，否则证书签不下来。")}</li>
       <li>{t("主机记录只填前缀；有的服务商要填完整名 {name}（悬停可看）。", { name: full })}</li>
       {view.isApex && <li>{t("这是根域名：DNS 服务商要支持 CNAME 拉平或 ALIAS 记录（多数支持）；不确定的话用子域名（例如 lp.{host}）更省事。", { host: view.host })}</li>}
-      <li>{t("这个域名现在正在用的话，切换 CNAME 后几分钟内用 https 打开可能报证书错误；建议用新的子域名先接入，再开始投放。")}</li>
+      {txt ? (
+        <li>{t("TXT 记录不影响现在的网站；CNAME 等 Kumi 通知证书签好之后再切。")}</li>
+      ) : view.check.code === "PREVALIDATION_UNSUPPORTED" ? null : (
+        <li>{t("这个域名现在正在用的话，切换 CNAME 后几分钟内用 https 打开可能报证书错误；建议用新的子域名先接入，再开始投放。")}</li>
+      )}
     </ul>
   );
 }
@@ -423,10 +492,13 @@ export function PtengineRegPanel({ view, actions }: { view: DomainView; actions:
 export function guideTitle(view: DomainView): string {
   const host = displayHost(view.host, view.unicode).primary;
   if (view.status === "active") return t("{host} 已连接", { host });
+  if (view.status === "cert_ready") return t("证书已签好：切换 CNAME");
+  if (view.status === "issuing" && view.check.code === "PREVALIDATION_UNSUPPORTED") return t("把 CNAME 指向 Kumi");
+  if (view.status === "issuing" && view.validation === "txt" && view.check.code !== "CAA_BLOCKED") return t("再加验证证书的 TXT 记录");
   if (view.status === "issuing") return view.check.detail && view.check.detail.cname !== "ok" && view.check.detail.cname !== "a_record" ? t("把 CNAME 指向 Kumi") : t("证书签发中");
   if (view.status === "expired") return t("已过期");
-  if (view.status === "attention") return statusCopy({ status: view.status, lastCheckCode: view.check.code, checkDetail: view.check.detail, nextAction: view.nextAction, profileAssetId: view.profile?.id ?? null }).reason ?? t("需要处理");
-  return t("在 DNS 里加两条记录");
+  if (view.status === "attention") return statusCopy(statusInputOf(view)).reason ?? t("需要处理");
+  return view.validation === "txt" ? t("先在 DNS 里加一条 TXT 记录") : t("在 DNS 里加两条记录");
 }
 
 /**
@@ -488,6 +560,8 @@ export function CheckNowButton({ view, actions, variant }: { view: DomainView; a
         </>
       ) : actions.cooldown > 0 ? (
         t("立即检测（{n} 秒后可再点）", { n: actions.cooldown })
+      ) : view.status === "cert_ready" ? (
+        t("已切换，立即检测")
       ) : (
         t("立即检测")
       )}
@@ -500,7 +574,7 @@ export function useGuidePolling(view: DomainView | null, onView: (v: DomainView)
   const live = useRef(onView);
   live.current = onView;
   const id = view?.id;
-  const pending = view?.status === "dns_pending" || view?.status === "issuing";
+  const pending = !!view && isConnecting(view.status);
   useEffect(() => {
     if (!id || !pending) return;
     const refresh = () => void getDomain(id).then((v) => live.current(v), () => undefined);
@@ -526,7 +600,7 @@ export function useCelebration(view: DomainView | null): boolean {
 /** 指引的标题行：标题 + 状态（一行）+ 主机名与档案 */
 export function GuideHeader({ view, lead }: { view: DomainView; lead?: string }) {
   const shown = displayHost(view.host, view.unicode);
-  const copy = statusCopy({ status: view.status, lastCheckCode: view.check.code, checkDetail: view.check.detail, nextAction: view.nextAction, profileAssetId: view.profile?.id ?? null });
+  const copy = statusCopy(statusInputOf(view));
   const title = guideTitle(view);
   return (
     <DialogHeader>
@@ -553,7 +627,11 @@ export function GuideHeader({ view, lead }: { view: DomainView; lead?: string })
   );
 }
 
-export const GUIDE_LEAD = () => t("登录你的域名服务商（买域名或管理 DNS 的地方），一次加好这两条。");
+/** 标题下的引导（等待 DNS 时）：一般一次加好两条；预验证先只加 TXT，CNAME 等证书签好 */
+export function guideLead(view: DomainView): string | undefined {
+  if (view.status !== "dns_pending") return undefined;
+  return view.validation === "txt" ? t("登录你的域名服务商（买域名或管理 DNS 的地方），先加 TXT 记录；CNAME 现在先别改。") : t("登录你的域名服务商（买域名或管理 DNS 的地方），一次加好这两条。");
+}
 
 /**
  * 接入指引对话框（资产库行菜单「查看接入指引」、状态链接）：打开时取最新详情，接入中每 15 秒刷新；
@@ -585,7 +663,7 @@ export function SetupGuideDialog({ domainId, onClose, onChanged }: { domainId: s
       <DialogContent size="xl" className="top-[8vh] translate-y-0" data-setup-guide-dialog aria-busy={!view || undefined}>
         {view ? (
           <>
-            <GuideHeader view={view} lead={view.status === "dns_pending" ? GUIDE_LEAD() : undefined} />
+            <GuideHeader view={view} lead={guideLead(view)} />
             <DialogBody>
               <SetupGuideBody view={view} actions={actions} celebrate={celebrate} onDone={onClose} />
             </DialogBody>

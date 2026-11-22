@@ -13,8 +13,9 @@ import { RedeployNotice } from "@/features/landing-pages/code/RedeployNotice";
 import { getDomain, listProfiles, redeployDomain, type DomainView as DomainViewData } from "./api";
 import { ChangeProfileDialog, DeleteDomainDialog } from "./DomainActions";
 import { DomainStatus, Dot } from "./DomainStatus";
-import { CheckNowButton, GUIDE_LEAD, GuideFooterNote, PtengineRegPanel, RecordsTable, SetupGuideBody, useCelebration, useGuideActions, useGuidePolling } from "./SetupGuide";
-import { displayHost, ptengineCell, statusCopy, type ProfileOption } from "./model";
+import { DomainRouting } from "./DomainRouting";
+import { CheckNowButton, guideLead, GuideFooterNote, PtengineRegPanel, RecordsTable, SetupGuideBody, useCelebration, useGuideActions, useGuidePolling } from "./SetupGuide";
+import { displayHost, ptengineCell, statusCopy, statusInputOf, type ProfileOption } from "./model";
 
 /**
  * 域名详情（资产详情页 #/assets/<域名> 的正文，src/features/assets/OtherAssetPage.tsx；设计 2026-11-22-domains.md §7 D，静态稿 p1-04）：
@@ -70,7 +71,7 @@ export function DomainView({ assetId, onChanged, onDeleted }: { assetId: string;
   const canEdit = view.permission !== "view";
   const active = view.status === "active";
   const shown = displayHost(view.host, view.unicode);
-  const copy = statusCopy({ status: view.status, lastCheckCode: view.check.code, checkDetail: view.check.detail, nextAction: view.nextAction, profileAssetId: view.profile?.id ?? null }, { canEdit });
+  const copy = statusCopy(statusInputOf(view), { canEdit });
   const live = view.pages.length + view.hiddenPages;
   const reg = ptengineCell(view.ptengineReg);
   return (
@@ -83,7 +84,7 @@ export function DomainView({ assetId, onChanged, onDeleted }: { assetId: string;
       <div className="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <div className="flex min-w-0 flex-col gap-4">
           {!active && (
-            <Section title={t("接入指引")} description={view.status === "dns_pending" ? GUIDE_LEAD() : copy.hint ?? undefined}>
+            <Section title={t("接入指引")} description={guideLead(view) ?? copy.hint ?? undefined}>
               <SetupGuideBody view={view} actions={actions} celebrate={celebrate} />
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-divider pt-3">
                 <GuideFooterNote view={view} />
@@ -96,15 +97,16 @@ export function DomainView({ assetId, onChanged, onDeleted }: { assetId: string;
               <PtengineRegPanel view={view} actions={actions} />
             </div>
           )}
-          {active && celebrate && live === 0 && (
+          {active && celebrate && live === 0 && !view.redirectHost && (
             <p className="m-0 flex items-center gap-2 rounded-md bg-ok-bg px-3 py-2.5 text-caption text-ok-fg" data-domain-ready="celebrate">
               <Sparkles aria-hidden className="size-4 shrink-0 motion-safe:animate-in motion-safe:zoom-in-50 motion-safe:fade-in-0 motion-safe:duration-panel" />
               {t("现在可以把落地页发布到这个域名了：在落地页的发布页把地址换成这个域名。")}
             </p>
           )}
           <PagesSection view={view} />
+          {(active || view.redirectHost || view.notFoundPage || view.redirectedFrom.length > 0) && <DomainRouting view={view} onView={setView} />}
           {active && (
-            <Section title={t("DNS 设置")} description={t("两条记录都检测到了。之后改 DNS 时请保留它们。")}>
+            <Section title={t("DNS 设置")} description={t("这些记录都检测到了。之后改 DNS 时请保留它们。")}>
               <RecordsTable view={view} />
             </Section>
           )}
@@ -130,9 +132,16 @@ export function DomainView({ assetId, onChanged, onDeleted }: { assetId: string;
                 )}
               </dd>
               <dt className="text-ink-3">{t("Ptengine 采集")}</dt>
-              <dd className="m-0 flex items-center gap-1.5 text-ink">
+              <dd className="m-0 flex min-w-0 flex-wrap items-center gap-x-1.5 text-ink" data-domain-ptengine-cell>
                 <Dot tone={reg.tone} />
                 {reg.label}
+                {/* Kumi 经 Ptengine 接口登记进去的（与「本来就覆盖」分开说） */}
+                {view.ptengineReg === "covered" && view.ptengineRegisteredAt != null && (
+                  <span className="text-ink-3" title={formatFullTime(view.ptengineRegisteredAt)} data-domain-ptengine-registered>
+                    {"· "}
+                    {t("Kumi 于 {time} 登记", { time: formatTime(view.ptengineRegisteredAt) })}
+                  </span>
+                )}
               </dd>
               <dt className="text-ink-3">{t("追踪代码")}</dt>
               <dd className="m-0 text-ink">{view.profile ? t("自动注入（档案「{name}」）", { name: view.profile.name ?? t("看不到的档案") }) : t("不注入（没有归属档案）")}</dd>
@@ -197,13 +206,18 @@ function HistoryRow({ at, label, warn }: { at: number | null; label: string; war
 /** 这个域名下的页面：路径 → 页面（根路径写 /），点了去页面的发布页；看不到的只计数 */
 function PagesSection({ view }: { view: DomainViewData }) {
   const offline = new Set((view.offlinePages ?? []).map((p) => p.id));
+  const notFoundId = view.notFoundPage?.id ?? null;
   const pages = [...view.pages, ...(view.offlinePages ?? [])].sort((a, b) => (a.path || "/").localeCompare(b.path || "/"));
   const n = pages.length + view.hiddenPages;
   let body: ReactNode;
   if (!n)
     body = (
       <p className="m-0 text-caption text-ink-3" data-domain-pages-empty>
-        {view.status === "active" ? t("还没有页面发布到这里。打开一个落地页的发布页，把「地址」换成这个域名。") : t("连上之后，在落地页的发布页把「地址」换成这个域名。")}
+        {view.redirectHost
+          ? t("设了跳转到 {host}，这个域名上不能发页面。", { host: displayHost(view.redirectHost).primary })
+          : view.status === "active"
+            ? t("还没有页面发布到这里。打开一个落地页的发布页，把「地址」换成这个域名。")
+            : t("连上之后，在落地页的发布页把「地址」换成这个域名。")}
       </p>
     );
   else
@@ -221,6 +235,11 @@ function PagesSection({ view }: { view: DomainViewData }) {
                   {p.name}
                 </span>
               </Button>
+              {p.id === notFoundId && (
+                <span className="shrink-0 rounded-full bg-surface-2 px-2 py-0.5 text-micro text-ink-2" title={t("找不到的路径显示这一页")} data-domain-404-badge>
+                  {t("404 页")}
+                </span>
+              )}
               {offline.has(p.id) ? (
                 <span className="ml-auto shrink-0 text-caption text-ink-3" title={t("下线了，地址还留着：恢复上线回到这里；别的页面要用这个路径时会让出")}>
                   {t("已下线 · 404")}
@@ -247,7 +266,7 @@ function PagesSection({ view }: { view: DomainViewData }) {
   return (
     <Section
       actions={
-        view.status === "active" && view.permission !== "view" ? (
+        view.status === "active" && view.permission !== "view" && !view.redirectHost ? (
           <Button variant="secondary" size="sm" onClick={() => go({ name: "landingPages" })} data-domain-publish-here>
             {t("发布一个页面到这里")}
           </Button>

@@ -204,6 +204,8 @@ export type DomainListItem = {
   expiresAt: number | null;
   /** C2：整域跳转到的主机；没设 null */
   redirectHost: string | null;
+  /** C3：验证方式（同 DomainView.validation）：列表的状态说明按它写（预验证时 CNAME 指向别处是正常的） */
+  validation: "http" | "txt";
 };
 export type DomainList = {
   enabled: boolean;

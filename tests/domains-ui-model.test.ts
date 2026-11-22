@@ -8,7 +8,14 @@ import {
   DOMAIN_HELP_ANCHORS,
   helpAnchorOf,
   copyCells,
+  checkSummary,
   coverageOf,
+  needsPolling,
+  pendingRows,
+  redirectTargets,
+  routingErrorField,
+  statusInputOf,
+  stepNames,
   displayHost,
   groupDomains,
   hostMeta,
@@ -24,6 +31,7 @@ import type { DomainListItem, DomainView } from "../shared/domains/api.ts";
 
 const item = (over: Partial<DomainListItem> = {}): DomainListItem => ({
   redirectHost: null,
+  validation: "http",
   id: "domain_1",
   host: "lp.brand.co.uk",
   unicode: "lp.brand.co.uk",
@@ -129,7 +137,8 @@ test("copy cells full names", () => {
   assert.equal(rows[0].value.display, "kumi-verify=8c1f2a9d0000000000000000000000ff");
   assert.equal(rows[0].value.copy, rows[0].value.title);
   assert.equal(rows[1].value.copy, "domains.kumi-apps.io");
-  assert.deepEqual(rows.map((r) => r.purpose), ["证明所有权", "指向 Kumi"]);
+  assert.deepEqual(rows.map((r) => r.purposeLabel), ["证明所有权", "指向 Kumi"]);
+  assert.deepEqual(rows.map((r) => r.afterCert), [false, false]);
   // 根域名的主机记录是 @
   assert.equal(copyCells([{ type: "CNAME", name: "brand.com", hostLabel: "@", value: "x.example", purpose: "cname" as const }])[0].host.copy, "@");
 });
@@ -204,20 +213,20 @@ test("record checks, cert phase and host meta", () => {
     { type: "TXT" as const, name: "_kumi-verify.lp.brand.com", hostLabel: "_kumi-verify.lp", value: "kumi-verify=abc", purpose: "verify" as const },
     { type: "CNAME" as const, name: "lp.brand.com", hostLabel: "lp", value: "domains.kumi-apps.io", purpose: "cname" as const },
   ];
-  const view = (over: Partial<DomainView>): Pick<DomainView, "status" | "check" | "ownershipAt" | "records"> => ({ status: "dns_pending", check: { at: null, code: null, detail: null }, ownershipAt: null, records, ...over });
-  assert.equal(recordChecks(view({})).TXT.label, "还没检测");
+  const view = (over: Partial<DomainView>): Pick<DomainView, "status" | "check" | "ownershipAt" | "records" | "validation"> => ({ status: "dns_pending", check: { at: null, code: null, detail: null }, ownershipAt: null, records, validation: "http", ...over });
+  assert.equal(recordChecks(view({})).verify.label, "还没检测");
   const wrong = recordChecks(view({ check: { at: 1, code: "CNAME_WRONG_TARGET", detail: { ownership: "found", cname: "wrong_target", cnameValue: "pageserver.ptengine.com", a: [] } } }));
-  assert.equal(wrong.TXT.label, "已检测到");
-  assert.equal(wrong.CNAME.label, "指向了别处");
-  assert.match(wrong.CNAME.note ?? "", /pageserver\.ptengine\.com.*domains\.kumi-apps\.io/);
-  assert.equal(recordChecks(view({ check: { at: 1, code: null, detail: { ownership: "mismatch", cname: "a_record", cnameValue: null, a: ["1.2.3.4"] } } })).TXT.label, "值不一致");
-  assert.equal(recordChecks(view({ status: "active", check: { at: 1, code: null, detail: null }, ownershipAt: 1 })).CNAME.label, "已检测到");
+  assert.equal(wrong.verify.label, "已检测到");
+  assert.equal(wrong.cname.label, "指向了别处");
+  assert.match(wrong.cname.note ?? "", /pageserver\.ptengine\.com.*domains\.kumi-apps\.io/);
+  assert.equal(recordChecks(view({ check: { at: 1, code: null, detail: { ownership: "mismatch", cname: "a_record", cnameValue: null, a: ["1.2.3.4"] } } })).verify.label, "值不一致");
+  assert.equal(recordChecks(view({ status: "active", check: { at: 1, code: null, detail: null }, ownershipAt: 1 })).cname.label, "已检测到");
   assert.equal(certPhase({ status: "issuing", check: { at: 1, code: null, detail: null } }), "issuing");
   assert.equal(certPhase({ status: "active", check: { at: 1, code: null, detail: null } }), "ready");
   assert.equal(certPhase({ status: "attention", check: { at: 1, code: "CAA_BLOCKED", detail: null } }), "caa");
   // 进度：CNAME 被改走卡在「指向 Kumi」，证书问题卡在「签发证书」
-  assert.deepEqual(setupSteps({ status: "attention", ownershipAt: 1, check: { at: 1, code: "CNAME_WRONG_TARGET", detail: null } }), { done: 1, failed: true });
-  assert.deepEqual(setupSteps({ status: "attention", ownershipAt: 1, check: { at: 1, code: "SSL_FAILED", detail: null } }), { done: 2, failed: true });
+  assert.deepEqual(setupSteps({ status: "attention", validation: "http", ownershipAt: 1, check: { at: 1, code: "CNAME_WRONG_TARGET", detail: null } }), { done: 1, failed: true });
+  assert.deepEqual(setupSteps({ status: "attention", validation: "http", ownershipAt: 1, check: { at: 1, code: "SSL_FAILED", detail: null } }), { done: 2, failed: true });
   assert.equal(certPhase({ status: "attention", check: { at: 1, code: "SSL_FAILED", detail: null } }), "failed");
   assert.equal(certPhase({ status: "attention", check: { at: 1, code: "CNAME_NOT_FOUND", detail: null } }), null);
   assert.equal(certPhase({ status: "dns_pending", check: { at: null, code: null, detail: null } }), null);
@@ -288,4 +297,100 @@ test("help links follow the configured help site and UI language; profile trash 
   const err = Object.assign(new Error("x"), { code: "profile_has_domains", details: { domains: [{ id: "d1", name: "lp.brand.com" }, { bad: true }] } });
   assert.deepEqual(profileDomainsBlock(err, { id: "p1", name: "Brand" }), { profile: { id: "p1", name: "Brand" }, domains: [{ id: "d1", name: "lp.brand.com" }] });
   assert.equal(profileDomainsBlock(Object.assign(new Error("y"), { code: "profile_in_use" }), { id: "p1", name: "Brand" }), null);
+});
+
+test("prevalidation: two-step records, pending placeholders, cert ready and unsupported（C3）", () => {
+  const verify = { type: "TXT" as const, name: "_kumi-verify.www.brand.com", hostLabel: "_kumi-verify.www", value: "kumi-verify=abc", purpose: "verify" as const };
+  const cname = { type: "CNAME" as const, name: "www.brand.com", hostLabel: "www", value: "domains.kumi-apps.io", purpose: "cname" as const, afterCert: true as const };
+  const own = { type: "TXT" as const, name: "_cf-custom-hostname.www.brand.com", hostLabel: "_cf-custom-hostname.www", value: "uuid-1", purpose: "cf_ownership" as const };
+  const ssl = { type: "TXT" as const, name: "_acme-challenge.www.brand.com", hostLabel: "_acme-challenge.www", value: "tok-1", purpose: "ssl" as const };
+  type V = Pick<DomainView, "status" | "check" | "ownershipAt" | "records" | "validation" | "pendingRecords">;
+  const base: V = { status: "dns_pending", check: { at: 1, code: "OWNERSHIP_NOT_FOUND", detail: { ownership: "missing", cname: "wrong_target", cnameValue: "old.shop.example", a: [] } }, ownershipAt: null, records: [verify, cname], validation: "txt", pendingRecords: ["cf_ownership", "ssl"] };
+
+  // 认领前：只有 Kumi 的 TXT 与「证书签好后再切」的 CNAME；两条预验证 TXT 写「验证所有权后给出」
+  assert.deepEqual(pendingRows(base).map((r) => [r.purpose, r.label, r.waiting]), [["cf_ownership", "验证所有权后给出", true], ["ssl", "验证所有权后给出", true]]);
+  const c0 = recordChecks(base);
+  assert.equal(c0.cname.label, "证书签好后再切", "预验证时 CNAME 指向别处是正常的，不报「指向了别处」");
+  assert.equal(c0.cname.tone, "neutral");
+  assert.deepEqual(copyCells(base.records).map((r) => r.afterCert), [false, true]);
+  assert.deepEqual(stepNames("txt"), ["证明所有权", "签发证书", "切换 CNAME"]);
+  assert.deepEqual(setupSteps(base), { done: 0, failed: false });
+  // 列表：预验证时不说「CNAME 指向了别处」，提醒先别改
+  assert.equal(checkSummary(base.check.detail, "txt"), "TXT 还没检测到 · 网站照常访问，先别改 CNAME");
+  assert.equal(statusCopy(item({ validation: "txt", lastCheckCode: "OWNERSHIP_NOT_FOUND", checkDetail: base.check.detail })).hint, "TXT 还没检测到 · 网站照常访问，先别改 CNAME");
+
+  // 认领后：主机名的 TXT 出现，证书的 TXT「生成中」
+  const claimed: V = { ...base, status: "issuing", ownershipAt: 2, check: { ...base.check, code: "CF_OWNERSHIP_PENDING" }, records: [verify, own, cname], pendingRecords: ["ssl"] };
+  assert.deepEqual(pendingRows(claimed).map((r) => [r.purpose, r.label]), [["ssl", "生成中"]]);
+  const c1 = recordChecks(claimed);
+  assert.equal(c1.verify.label, "已检测到");
+  assert.equal(c1.cf_ownership.label, "还没检测到");
+  assert.equal(c1.ssl.label, "等上一条通过");
+  assert.deepEqual(setupSteps(claimed), { done: 1, failed: false });
+  assert.equal(certPhase(claimed), null, "预验证等 TXT 时不说「证书签发中，https 可能报错」");
+  const issuingCopy = statusCopy(item({ status: "issuing", validation: "txt", lastCheckCode: "CF_OWNERSHIP_PENDING", nextAction: "set_dns", checkDetail: base.check.detail }));
+  assert.equal(issuingCopy.label, "等待 TXT 验证");
+  assert.equal(issuingCopy.action?.help, "prevalidation");
+  // 主机名的 TXT 通过、证书的 TXT 还没
+  const sslWait = recordChecks({ ...claimed, check: { ...claimed.check, code: "SSL_TXT_PENDING" }, records: [verify, own, ssl, cname] });
+  assert.equal(sslWait.cf_ownership.label, "已检测到");
+  assert.equal(sslWait.ssl.label, "还没检测到");
+
+  // 证书已签好：CNAME「现在切换」，进度到第 3 步；列表与指引都轮询（等客户切过来）
+  const ready: V = { ...claimed, status: "cert_ready", check: { ...claimed.check, code: "CNAME_SWITCH_PENDING" }, records: [verify, own, ssl, cname], pendingRecords: [] };
+  const c2 = recordChecks(ready);
+  assert.equal(c2.cname.label, "现在切换");
+  assert.equal(c2.cf_ownership.label, "已检测到");
+  assert.equal(c2.ssl.label, "已检测到");
+  assert.deepEqual(setupSteps(ready), { done: 2, failed: false });
+  assert.equal(needsPolling([{ status: "cert_ready" }]), true);
+  const readyCopy = statusCopy(item({ status: "cert_ready", validation: "txt", lastCheckCode: "CNAME_SWITCH_PENDING", nextAction: "switch_cname" }));
+  assert.equal(readyCopy.label, "证书已就绪，待切换 CNAME");
+  assert.match(readyCopy.hint ?? "", /不会中断访问/);
+  assert.equal(groupDomains([item({ status: "cert_ready", nextAction: "switch_cname" })], [], { q: "", profile: "all", status: "connecting", lang: "zh" }).shown, 1, "证书已就绪算「接入中」");
+  // 切过去之后
+  assert.equal(recordChecks({ ...ready, status: "active", check: { at: 3, code: null, detail: { ownership: "found", cname: "ok", cnameValue: null, a: [] } } }).cname.label, "已检测到");
+
+  // 不能预验证（客户自己的 DNS 区）：已改成直接切 CNAME（http），列表与指引都引导直接切
+  const unsupported = statusCopy(item({ status: "issuing", validation: "http", lastCheckCode: "PREVALIDATION_UNSUPPORTED", nextAction: "set_dns", checkDetail: base.check.detail }));
+  assert.equal(unsupported.label, "等待 CNAME");
+  assert.equal(unsupported.tone, "warn");
+  assert.match(unsupported.hint ?? "", /直接把 CNAME 切到 Kumi/);
+  assert.equal(unsupported.action?.help, "prevalidation-unsupported");
+  assert.equal(certPhase({ status: "issuing", check: { at: 1, code: "PREVALIDATION_UNSUPPORTED", detail: null } }), null);
+  assert.deepEqual(setupSteps({ status: "issuing", validation: "http", ownershipAt: 1, check: { at: 1, code: "PREVALIDATION_UNSUPPORTED", detail: base.check.detail } }), { done: 1, failed: false });
+  // 子域名上查到 A 记录：是原来的网站，要换成 CNAME（根域名才说「CNAME 拉平」）
+  const aRec = { status: "issuing" as const, check: { at: 1, code: "PREVALIDATION_UNSUPPORTED" as const, detail: { ownership: "found" as const, cname: "a_record" as const, cnameValue: null, a: ["203.0.113.10"] } }, ownershipAt: 1, records: [verify, { ...cname, afterCert: undefined }], validation: "http" as const };
+  assert.match(recordChecks({ ...aRec, isApex: false }).cname.note ?? "", /203\.0\.113\.10.*换成上面这条 CNAME/);
+  assert.match(recordChecks({ ...aRec, isApex: true }).cname.note ?? "", /CNAME 拉平/);
+  // http 方式没有占位行
+  assert.deepEqual(pendingRows({ pendingRecords: [], ownershipAt: null }), []);
+});
+
+test("redirect targets, routing errors and redirecting status（C2 / C4）", () => {
+  const list = [
+    item({ id: "d_apex", host: "brand.com", unicode: "brand.com", status: "active" }),
+    item({ id: "d_www", host: "www.brand.com", unicode: "www.brand.com", status: "active" }),
+    item({ id: "d_go", host: "go.brand.com", unicode: "go.brand.com", status: "active", redirectHost: "brand.com" }),
+    item({ id: "d_new", host: "new.brand.com", unicode: "new.brand.com", status: "issuing" }),
+    item({ id: "d_ready", host: "old.brand.com", unicode: "old.brand.com", status: "cert_ready" }),
+  ];
+  // 只能选：别的、已连接、自己不再跳转的
+  assert.deepEqual(redirectTargets(list, "d_www").map((o) => o.host), ["brand.com"]);
+  assert.deepEqual(redirectTargets(list, "d_apex").map((o) => o.host), ["www.brand.com"]);
+  assert.deepEqual(redirectTargets([list[0]], "d_apex"), []);
+  // 错误码就地写在哪一行
+  assert.equal(routingErrorField("domain_redirect_loop"), "redirect");
+  assert.equal(routingErrorField("domain_has_pages"), "redirect");
+  assert.equal(routingErrorField("domain_not_found_page_invalid"), "notFound");
+  assert.equal(routingErrorField("domain_redirects"), "notFound");
+  assert.equal(routingErrorField("forbidden"), null);
+  // 列表：跳转中的域名写「跳转到 …」
+  assert.equal(statusCopy(list[2]).hint, "跳转到 brand.com");
+  assert.equal(statusCopy(list[2]).label, "已连接");
+  // 详情 → 状态输入带上跳转与验证方式
+  const input = statusInputOf({ status: "active", check: { at: 1, code: null, detail: null }, nextAction: "redirecting", profile: null, redirectHost: "brand.com", validation: "txt" });
+  assert.equal(input.redirectHost, "brand.com");
+  assert.equal(input.validation, "txt");
+  assert.equal(input.profileAssetId, null);
 });

@@ -8,7 +8,7 @@ import type { ApiError } from "@/lib/apiClient";
 import { getDomain, type DomainView } from "./api";
 import { Dot } from "./DomainStatus";
 import { CheckNowButton, GuideFooterNote, SetupGuideBody, guideTitle, useCelebration, useGuideActions, useGuidePolling } from "./SetupGuide";
-import { displayHost, statusCopy } from "./model";
+import { displayHost, statusCopy, statusInputOf } from "./model";
 
 export type AddedDomain = { id: string; host: string; unicode: string };
 
@@ -47,7 +47,7 @@ export function DomainAddedCard({ added }: { added: AddedDomain }) {
   useGuidePolling(view, setView);
   const celebrate = useCelebration(view);
   const host = displayHost(added.host, added.unicode).primary;
-  const copy = view ? statusCopy({ status: view.status, lastCheckCode: view.check.code, checkDetail: view.check.detail, nextAction: view.nextAction, profileAssetId: view.profile?.id ?? null }) : null;
+  const copy = view ? statusCopy(statusInputOf(view)) : null;
   return (
     <section aria-label={t("已添加域名 {host}", { host })} data-domain-added={added.id} data-domain-added-status={view?.status} className="flex max-w-xl min-w-0 flex-col gap-3 rounded-lg border border-border-soft bg-surface px-3 py-3">
       <header className="flex min-w-0 items-start gap-3">

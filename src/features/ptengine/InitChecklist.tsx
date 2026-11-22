@@ -169,7 +169,8 @@ function rowsOf(v: PtengineInitView, h: Handlers, busyKey: string | null, opts: 
     const tn = tone("assigned", a.domainId);
     const key = `undo:${a.domainId}`;
     if (a.movedElsewhere) {
-      rows.push({ id: key, short: a.unicode, tone: "info", title: t("{host} 已改到别的档案", { host: a.unicode }), actions: [] });
+      // 初始化之后有人在别处把它改到了另一个档案：照实写，不给撤销（撤销会把别人的改动抢回来）；要改回去到域名详情里改
+      rows.push({ id: key, short: a.unicode, tone: "info", title: t("{host} 已改到别的档案", { host: a.unicode }), desc: t("初始化后有人把它改到了另一个档案，这里不能撤销；要改回来，在域名详情里改档案"), actions: [{ label: t("查看域名"), run: () => go({ name: "asset", assetId: a.domainId }), kind: "link" }] });
       continue;
     }
     if (a.undone) {

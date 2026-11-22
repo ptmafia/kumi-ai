@@ -45,7 +45,7 @@ import {
   type DomainView,
   type PtengineReg,
 } from "../../shared/domains/api.ts";
-import { isApex, normalizeHostStrict } from "./host.ts";
+import { isApex, normalizeHostStrict, registrableDomain } from "./host.ts";
 import { dnsRecords, verifyValue } from "./token.ts";
 import { lookup, type DnsLookup } from "./dns.ts";
 import { CfDomainError, deleteHostname, ensureHostname, isTransient, readHostname, revalidate, type HostnameView, type SslMethod } from "./cloudflare.ts";
@@ -153,7 +153,10 @@ async function scheduleCheck(workspaceId: string, id: string, at: number, o: { r
 /** DNS 查到的 → 逐条结果 */
 export function diagnose(workspaceId: string, host: string, cnameTarget: string, look: DnsLookup): DomainCheckDetail {
   const want = verifyValue(workspaceId, host);
-  const ownership = look.txt.includes(want) ? "found" : look.txt.some((v) => v.startsWith("kumi-verify=")) ? "mismatch" : "missing";
+  // 主域上的同名记录也会查到：那是主域自己（同一工作空间也接入了根域名，例如 www 与根域名都接入）的验证值，不算「值不一致」
+  const apex = registrableDomain(host);
+  const apexOwn = apex && apex !== host ? verifyValue(workspaceId, apex) : null;
+  const ownership = look.txt.includes(want) ? "found" : look.txt.some((v) => v.startsWith("kumi-verify=") && v !== apexOwn) ? "mismatch" : "missing";
   const cname = look.cname === cnameTarget ? "ok" : look.cname ? "wrong_target" : look.a.length || look.aaaa.length ? "a_record" : "missing";
   return { ownership, cname, cnameValue: look.cname, a: [...look.a, ...look.aaaa].slice(0, 4), ...(look.failed ? { dnsFailed: true } : {}) };
 }
@@ -551,6 +554,14 @@ function pendingRecordsOf(method: "http" | "txt", v: DomainCfValidation | null):
   return out;
 }
 
+/** C3：验证方式——已建主机名的按它；还没建的按上次看到的 DNS 预估（添加前也看过一次），都没有按新子域名 */
+function validationMethodOf(row: DomainRow): "http" | "txt" {
+  const v = parseValidation(row.cfValidation);
+  if (v) return v.method;
+  const d = parseDetail(row.lastCheckDetail);
+  return d ? methodFor(row, d) : "http";
+}
+
 /** 还没连上时到什么时候过期（7 天计时起点 domains.verifySince） */
 function pendingExpiry(row: Pick<DomainRow, "status" | "verifySince">): number | null {
   if (row.status !== "dns_pending" && row.status !== "issuing" && row.status !== "cert_ready") return null;
@@ -570,8 +581,7 @@ export async function domainView(ctx: Context, id: string): Promise<DomainView> 
   const job = await getJob(ctx.workspaceId, CHECK_JOB, id);
   // C3：已建主机名的按它的验证方式；还没建的按上次检测看到的 DNS 预估
   const validation = parseValidation(row.cfValidation);
-  const lastDetail = parseDetail(row.lastCheckDetail);
-  const validationMethod: "http" | "txt" = validation?.method ?? (lastDetail ? methodFor(row, lastDetail) : "http");
+  const validationMethod = validationMethodOf(row);
   // C2：跳到这个域名的别的域名（看得到的）；C4：自己的 404 页（看得到才给名字）
   const fromRows = await repo(Domains).find({ where: { workspaceId: ctx.workspaceId, redirectHost: row.host }, select: { id: true, host: true } });
   const fromVisible = fromRows.length ? await listAssets(ctx, { kinds: [DOMAIN_KIND] }) : [];
@@ -653,6 +663,7 @@ export async function listDomains(ctx: Context): Promise<DomainList> {
         nextAction: nextActionOf(r),
         expiresAt: pendingExpiry(r),
         redirectHost: r.redirectHost,
+        validation: validationMethodOf(r),
       };
     })
     .sort((a, b) => a.host.localeCompare(b.host));
@@ -708,7 +719,12 @@ export async function checkAddDomain(ctx: Context, input: { host: string; profil
   await assertNotAdded(ctx.workspaceId, host, n.unicode);
   assertUnderLimit(await countDomains(ctx.workspaceId));
   const calc = await (await import("./ptengine-reg.ts")).calcForProfile(ctx.workspaceId, host, profileAssetId);
-  return { host, unicode: n.unicode, isApex: isApex(host), profileAssetId, profileName, records: dnsRecords(ctx.workspaceId, host, cfg.cnameTarget), calc };
+  // C3：添加前先看一眼 DNS——主机名已经解析到别处（正在用的网站）就是预验证，CNAME 标「证书签好再切」；确认卡与添加后第一屏就按它说，
+  // 不会先叫人切 CNAME、等第一次检测后再改口（查询失败按新子域名处理，第一次检测会更正）
+  const look = await lookup(host).catch(() => null);
+  const detail = look ? diagnose(ctx.workspaceId, host, cfg.cnameTarget, look) : null;
+  const method: SslMethod = detail && !detail.dnsFailed && (detail.cname === "wrong_target" || detail.cname === "a_record") ? "txt" : "http";
+  return { host, unicode: n.unicode, isApex: isApex(host), profileAssetId, profileName, records: dnsRecords(ctx.workspaceId, host, cfg.cnameTarget, { method, ownership: null, ssl: [] }), validation: method, detail: detail && !detail.dnsFailed ? detail : null, calc };
 }
 
 /** 本空间已经添加过（在回收站里的提示去恢复） */
@@ -725,7 +741,7 @@ async function assertNotAdded(workspaceId: string, host: string, unicode: string
  * 按档案的采集域名算 Ptengine 登记（ptengine-reg.ts）；registerPtengine = 对话框里明确勾选了「登记进档案的采集范围」，开关打开时才真的登记。
  */
 export async function addDomain(ctx: Context, input: { host: string; profileAssetId?: string | null; registerPtengine?: boolean }): Promise<DomainView> {
-  const { host, unicode, profileAssetId } = await checkAddDomain(ctx, input);
+  const { host, unicode, profileAssetId, detail } = await checkAddDomain(ctx, input);
   const reg = await import("./ptengine-reg.ts");
   const id = `domain_${randomUUID().replaceAll("-", "")}`;
   const t = now();
@@ -749,7 +765,8 @@ export async function addDomain(ctx: Context, input: { host: string; profileAsse
       sslStatus: null,
       lastCheckAt: null,
       lastCheckCode: null,
-      lastCheckDetail: null,
+      // 添加前看到的 DNS（checkAddDomain）：还没检测过（lastCheckAt 为空），只用来预估验证方式
+      lastCheckDetail: detail ? JSON.stringify(detail) : null,
       activeAt: null,
       // Ptengine 采集登记：按档案的采集域名算（ptengine-reg.ts）
       ptengineReg: calc.reg,

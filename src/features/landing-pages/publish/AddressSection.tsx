@@ -24,11 +24,11 @@ import { AddDomainDialog } from "@/features/domains/AddDomainDialog";
 import { useDomainList } from "@/features/domains/DomainList";
 import { DomainStatus, Dot } from "@/features/domains/DomainStatus";
 import { SetupGuideDialog, useGuideActions } from "@/features/domains/SetupGuide";
-import { displayHost } from "@/features/domains/model";
+import { displayHost, isConnecting } from "@/features/domains/model";
 import { getPlan } from "@/features/plans/api";
 import { changeLandingAddress, landingFormOrigins } from "../api";
 import { addressPreview, hostingLabel } from "../model";
-import { addressPicker, oldAddressCopy, PATH_ERROR, pathHolder, pathPreview, planDefaultDomain, type AddressEnd } from "./addressModel";
+import { addressPicker, oldAddressCopy, PATH_ERROR, pathHolder, pathPreview, planDefaultDomain, slugCoolingCopy, type AddressEnd } from "./addressModel";
 import { DomainPathField } from "./DomainPathField";
 import { PublishResult } from "./PublishResult";
 
@@ -37,6 +37,35 @@ import { PublishResult } from "./PublishResult";
  * 只改了 Kumi 地址里的名字时 target 为 null、slugPending（名字要先保存，这次发布仍用原地址）。
  */
 export type PendingAddress = { target: { domainId: string | null; path?: string } | null; url: string | null; old: { text: string; breaks: boolean } | null; slugPending: boolean };
+
+/**
+ * slug 冷却倒计时（409 slug_cooling）：撞上时记下名字与到期时刻，每秒刷新剩余秒数；名字改了就不算。
+ * ready = 倒计时走完、名字没变（提示「现在可以用了」，读屏播报）
+ */
+function useSlugCooling(slug: string) {
+  const [cool, setCool] = useState<{ slug: string; until: number } | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const mine = !!cool && cool.slug === slug;
+  const left = mine ? Math.max(0, Math.ceil((cool.until - now) / 1000)) : 0;
+  useEffect(() => {
+    if (!mine || left <= 0) return;
+    // 下一次跳秒的时刻（剩余毫秒跨过整秒时 left 减一）
+    const rem = cool!.until - Date.now();
+    const timer = setTimeout(() => setNow(Date.now()), (rem % 1000 || 1000) + 5);
+    return () => clearTimeout(timer);
+  }, [mine, left, cool, now]);
+  return {
+    left,
+    message: slugCoolingCopy(left),
+    ready: mine && left <= 0,
+    start: (name: string, seconds: number) => {
+      const t0 = Date.now();
+      setNow(t0);
+      setCool({ slug: name, until: t0 + Math.max(1, seconds) * 1000 });
+    },
+    clear: () => setCool(null),
+  };
+}
 
 /** 页面现在的地址是哪一种（确认框「旧地址」一行用） */
 function currentEnd(record: LandingPageRecord): AddressEnd {
@@ -195,6 +224,7 @@ function DomainAddress({
   const holder = taken && pv && domainView ? pathHolder(pv.path, domainView.pages, record.id) : null;
   const slugNext = slug.trim().toLowerCase();
   const slugOk = SLUG_RE.test(slugNext);
+  const cooling = useSlugCooling(slugNext);
   const dirty = domainId !== current || (domainId ? pv!.path !== currentPath : slugNext !== record.slug);
   const pendingStatus = selected && !usable ? (options.pending.find((o) => o.id === selected.id)?.status ?? "") : "";
   const localError = domainId
@@ -209,7 +239,7 @@ function DomainAddress({
           : null
     : slug !== "" && !slugOk
       ? t("只能用小写字母、数字和连字符，3–50 位，不能以连字符开头或结尾")
-      : null;
+      : cooling.message;
   const error = localError ?? serverError;
   const valid = !localError && (domainId ? usable : slugOk);
   const kumiUrl = addressPreview(record.kumi, record.slug, slugNext);
@@ -266,8 +296,10 @@ function DomainAddress({
         });
     } catch (e) {
       const err = e as ApiError;
-      setServerError(err.message);
-      if (err.code === "lp_path_taken" || err.code === "lp_path_invalid" || err.code === "slug_taken") requestAnimationFrame(() => inputRef.current?.focus());
+      // 名字刚被别的页面释放：就地倒计时（不另报错），到 0 就能保存
+      if (err.code === "slug_cooling") cooling.start(slugNext, Number(err.details?.retryAfter) || 60);
+      else setServerError(err.message);
+      if (err.code === "slug_cooling" || err.code === "lp_path_taken" || err.code === "lp_path_invalid" || err.code === "slug_taken") requestAnimationFrame(() => inputRef.current?.focus());
       throw e;
     } finally {
       setBusy(false);
@@ -293,7 +325,10 @@ function DomainAddress({
 
   const hintId = `lp-address-hint-${record.id}`;
   // 还在接入的域名（等待 DNS / 证书签发中）：地址区常驻一行，点开接入指引（最多列 3 个）
-  const connecting = options.pending.filter((o) => { const d = items.find((x) => x.id === o.id); return d && (d.status === "dns_pending" || d.status === "issuing"); });
+  const connecting = options.pending.filter((o) => {
+    const d = items.find((x) => x.id === o.id);
+    return d && isConnecting(d.status);
+  });
   const attention = record.domain && selected?.id === current && selected.status === "attention" ? selected : null;
   const profileOf = domainView?.profile ?? null;
   return (
@@ -343,6 +378,11 @@ function DomainAddress({
               ))}
             </p>
           ) : null}
+          {!domainId && cooling.ready && dirty && !error && (
+            <p className="m-0 text-caption text-ok-fg" role="status" data-lp-slug-ready>
+              {t("现在可以用这个名字了")}
+            </p>
+          )}
           {!domainId && !dirty && canEdit && (
             <p className="m-0 text-caption text-ink-3" data-lp-address-tip>
               {options.usable.length ? t("地址里的名字可以直接改；也可以在左边换成你的域名。") : canAdd ? t("地址里的名字可以直接改；想用自己的域名，在左边选「添加域名…」。") : t("地址里的名字可以直接改。")}
@@ -568,7 +608,8 @@ function AddressDialog({ open, onOpenChange, record, published, onRecord }: { op
     }
   }, [open, record.slug]);
   const next = slug.trim().toLowerCase();
-  const valid = SLUG_RE.test(next);
+  const cooling = useSlugCooling(next);
+  const valid = SLUG_RE.test(next) && cooling.left <= 0;
   const preview = addressPreview(record.planned, record.slug, next);
   /** 已发布：旧地址会马上失效，先危险确认（和「下线」一样）；没发布直接改 */
   const submit = () => {
@@ -584,7 +625,11 @@ function AddressDialog({ open, onOpenChange, record, published, onRecord }: { op
       toast.success(published ? t("已发到新地址，旧地址已下线") : t("地址已改好"));
       onOpenChange(false);
     } catch (e) {
-      setError((e as Error).message);
+      const err = e as ApiError;
+      // 名字刚被别的页面释放：就地倒计时；确认框里也要知道失败（抛出去由 ConfirmDialog 显示）
+      if (err.code === "slug_cooling") cooling.start(next, Number(err.details?.retryAfter) || 60);
+      else setError(err.message);
+      if (confirming) throw e;
     } finally {
       setBusy(false);
     }
@@ -612,9 +657,14 @@ function AddressDialog({ open, onOpenChange, record, published, onRecord }: { op
               onKeyDown={(e) => e.key === "Enter" && submit()}
               className="font-mono"
             />
-            <p id="lp-slug-hint" className={!valid && slug !== "" ? "m-0 text-caption text-err-fg" : "m-0 text-caption text-ink-3"}>
-              {!valid && slug !== "" ? t("只能用小写字母、数字和连字符，3–50 位，不能以连字符开头或结尾") : <span className="font-mono break-all">{preview}</span>}
+            <p id="lp-slug-hint" className={!valid && slug !== "" ? "m-0 text-caption text-err-fg" : "m-0 text-caption text-ink-3"} aria-live="polite" data-lp-slug-hint>
+              {cooling.message ?? (!valid && slug !== "" ? t("只能用小写字母、数字和连字符，3–50 位，不能以连字符开头或结尾") : <span className="font-mono break-all">{preview}</span>)}
             </p>
+            {cooling.ready && (
+              <p role="status" className="m-0 text-caption text-ok-fg" data-lp-slug-ready>
+                {t("现在可以用这个名字了")}
+              </p>
+            )}
             {error && (
               <p role="alert" className="m-0 text-caption text-err-fg">
                 {error}

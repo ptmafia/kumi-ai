@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 import type { ApiError } from "@/lib/apiClient";
 import { addDomain, getDomain, listDomains, listProfiles, type DomainList, type DomainView } from "./api";
 import { STATUS_LABEL, checkHostInput, coverageOf, displayHost, suggestProfile, viewChanged, type ProfileOption } from "./model";
-import { CheckNowButton, GUIDE_LEAD, GuideFooterNote, GuideHeader, SetupGuideBody, useCelebration, useGuideActions, useGuidePolling } from "./SetupGuide";
+import { CheckNowButton, GuideFooterNote, GuideHeader, guideLead, SetupGuideBody, useCelebration, useGuideActions, useGuidePolling } from "./SetupGuide";
 
 /** 顶部对齐：输入时校验说明、档案区出现消失不让对话框上下跳 */
 export const TOP = "top-[8vh] translate-y-0";
@@ -174,7 +174,7 @@ function AddDomainInner({ onClose, onAdded, onChanged, initialHost, initialProfi
     return (
       <Dialog open onOpenChange={(o) => !o && onClose()}>
         <DialogContent size="xl" className={TOP} data-add-domain="guide">
-          <GuideHeader view={view} lead={view.status === "dns_pending" ? GUIDE_LEAD() : undefined} />
+          <GuideHeader view={view} lead={guideLead(view)} />
           <DialogBody>
             <div ref={guideRef}>
               <SetupGuideBody view={view} actions={actions} celebrate={celebrate} onDone={onClose} />

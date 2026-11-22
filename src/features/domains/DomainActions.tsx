@@ -160,7 +160,7 @@ export function DeleteDomainDialog({ domainId, onClose, onDone }: { domainId: st
                 <PageList pages={pages} hidden={hidden} />
               </>
             ) : (
-              <p className="m-0">{t("移到回收站，30 天内可以恢复。删除后 Kumi 不再为这个域名提供页面，DNS 里的两条记录可以删掉。")}</p>
+              <p className="m-0">{t("移到回收站，30 天内可以恢复。删除后 Kumi 不再为这个域名提供页面，DNS 里为它加的记录可以删掉。")}</p>
             )}
             {removeOption && (
               <div className="flex items-start gap-2">

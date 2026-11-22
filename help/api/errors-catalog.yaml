@@ -3330,3 +3330,538 @@
     zh: "换一个能公开打开的 https 图片地址，或把图片下载下来再上传。"
     en: "Use a publicly reachable https image address, or download the image and upload it."
     ja: "公開で開ける https の画像アドレスに替えるか、画像をダウンロードしてアップロードしてください。"
+
+# Task 3–10：客户自定义域名、发布到域名、Ptengine 登记与初始化、表单允许来源（Task 8 评审补齐）
+- code: domains_unavailable
+  kind: api
+  status: 409
+  source: [server/domains/service.ts, server/landing-pages/publish.ts]
+  troubleshoot: null
+  meaning:
+    zh: "这个 Kumi 还没有开通客户自定义域名（平台没配好证书与域名服务）。"
+    en: "Custom domains aren't enabled on this Kumi (the platform's certificate and domain service isn't set up)."
+    ja: "この Kumi ではカスタムドメインがまだ有効になっていません（プラットフォームの証明書・ドメインサービスが未設定です）。"
+  action:
+    zh: "请 Kumi 的运维开通；在那之前页面发布到 Kumi 地址。"
+    en: "Ask your Kumi administrator to enable it; until then, publish pages to a Kumi address."
+    ja: "Kumi の運用担当に有効化を依頼してください。それまでは Kumi のアドレスに公開してください。"
+- code: domain_limit
+  kind: api
+  status: 409
+  source: server/domains/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "工作空间里的域名已经到上限（20 个）。"
+    en: "The workspace has reached its domain limit (20)."
+    ja: "ワークスペースのドメイン数が上限（20 件）に達しています。"
+  action:
+    zh: "先删掉不用的域名再添加。"
+    en: "Delete a domain you no longer use, then add the new one."
+    ja: "使わないドメインを削除してから追加してください。"
+- code: domain_host_invalid
+  kind: api
+  status: 400
+  source: server/domains/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "主机名不能用：格式不对、是 IP、localhost、通配符、带端口，或是 Kumi 自己的域名。details.reason 写了是哪一种。"
+    en: "The hostname can't be used: bad format, an IP address, localhost, a wildcard, a port, or one of Kumi's own domains. details.reason says which."
+    ja: "このホスト名は使えません（形式が不正、IP アドレス、localhost、ワイルドカード、ポート付き、Kumi 自身のドメインのいずれか）。details.reason に種類があります。"
+  action:
+    zh: "换成你自己的域名或子域名，例如 lp.brand.com。"
+    en: "Use your own domain or subdomain, such as lp.brand.com."
+    ja: "lp.brand.com のような自社のドメインかサブドメインにしてください。"
+- code: domain_taken_kumi
+  kind: api
+  status: 409
+  source: server/domains/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "这个主机名已经被另一个 Kumi 工作空间通过 DNS 验证并使用。"
+    en: "Another Kumi workspace has already verified this hostname through DNS and is using it."
+    ja: "このホスト名は別の Kumi ワークスペースが DNS で確認済みで使用中です。"
+  action:
+    zh: "如果是你的域名，请对方先删除；或者改用别的子域名。"
+    en: "If the domain is yours, ask them to delete it first, or use a different subdomain."
+    ja: "自社のドメインなら先方に削除を依頼するか、別のサブドメインを使ってください。"
+- code: domain_in_trash
+  kind: api
+  status: 409
+  source: server/domains/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "这个主机名的域名在回收站里。details.id 是它的 id。"
+    en: "A domain with this hostname is in the trash. details.id is its id."
+    ja: "このホスト名のドメインはゴミ箱にあります。details.id がその id です。"
+  action:
+    zh: "从回收站恢复它（会重新检测）。"
+    en: "Restore it from the trash (it will be checked again)."
+    ja: "ゴミ箱から復元してください（再チェックされます）。"
+- code: domain_exists
+  kind: api
+  status: 409
+  source: server/domains/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "工作空间里已经添加过这个主机名。details.id 是它的 id。"
+    en: "This hostname has already been added to the workspace. details.id is its id."
+    ja: "このホスト名はワークスペースに追加済みです。details.id がその id です。"
+  action:
+    zh: "打开已有的域名继续接入，不用重复添加。"
+    en: "Open the existing domain and continue setup instead of adding it again."
+    ja: "既存のドメインを開いて設定を続けてください。"
+- code: domain_busy
+  kind: api
+  status: 409
+  source: server/domains/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "Kumi 正在检测这个域名。"
+    en: "Kumi is already checking this domain."
+    ja: "Kumi がこのドメインをチェック中です。"
+  action:
+    zh: "几秒后结果会自动更新，不用重复点。"
+    en: "The result updates in a few seconds; no need to click again."
+    ja: "数秒で結果が更新されます。重ねて操作する必要はありません。"
+- code: domain_check_throttled
+  kind: api
+  status: 429
+  source: server/domains/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "同一个域名 10 秒内只能手动检测一次。details.retryAfter 是要等的秒数。"
+    en: "Each domain can be checked manually once every 10 seconds. details.retryAfter is the wait in seconds."
+    ja: "同じドメインの手動チェックは 10 秒に 1 回までです。details.retryAfter が待ち秒数です。"
+  action:
+    zh: "等 retryAfter 秒后再检测；Kumi 也会自动检测。"
+    en: "Wait retryAfter seconds and check again; Kumi also checks automatically."
+    ja: "retryAfter 秒待ってから再チェックしてください。Kumi も自動でチェックします。"
+- code: domain_service_error
+  kind: api
+  status: 502
+  source: server/domains/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "调用证书与域名服务失败。"
+    en: "The certificate and domain service call failed."
+    ja: "証明書・ドメインサービスの呼び出しに失敗しました。"
+  action:
+    zh: "稍后再试；Kumi 的自动检测会继续重试。"
+    en: "Try again later; Kumi's automatic checks keep retrying."
+    ja: "しばらくしてから再試行してください。Kumi の自動チェックも再試行を続けます。"
+- code: domain_service_busy
+  kind: api
+  status: 503
+  source: server/domains/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "证书与域名服务暂时不可用。details.retryAfter 是建议等待的秒数。"
+    en: "The certificate and domain service is temporarily unavailable. details.retryAfter is the suggested wait in seconds."
+    ja: "証明書・ドメインサービスが一時的に使えません。details.retryAfter が待ち秒数の目安です。"
+  action:
+    zh: "过一会儿再试。"
+    en: "Try again after a while."
+    ja: "しばらくしてから再試行してください。"
+- code: domain_blocked
+  kind: api
+  status: 409
+  source: server/domains/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "这个域名被证书与域名服务停用了，重新签发不会有用。"
+    en: "The certificate and domain service has blocked this domain, so reissuing won't help."
+    ja: "このドメインは証明書・ドメインサービスで停止されており、再発行しても解決しません。"
+  action:
+    zh: "联系 Kumi 支持。"
+    en: "Contact Kumi support."
+    ja: "Kumi サポートに連絡してください。"
+- code: domain_fix_dns_first
+  kind: api
+  status: 409
+  source: server/domains/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "问题出在 DNS（CNAME 没指向 Kumi），不是证书。"
+    en: "The problem is DNS (the CNAME doesn't point to Kumi), not the certificate."
+    ja: "原因は証明書ではなく DNS（CNAME が Kumi を向いていない）です。"
+  action:
+    zh: "按接入指引改好 CNAME，Kumi 会自动恢复，不用重新签发。"
+    en: "Fix the CNAME as the setup guide shows; Kumi recovers automatically without reissuing."
+    ja: "接続ガイドどおりに CNAME を直すと自動で復旧します。再発行は不要です。"
+- code: domain_reissue_not_needed
+  kind: api
+  status: 409
+  source: server/domains/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "这个域名现在不需要重新签发证书。"
+    en: "This domain doesn't need its certificate reissued right now."
+    ja: "このドメインは今、証明書の再発行が不要です。"
+  action:
+    zh: "不用处理；按状态里写的下一步做。"
+    en: "Nothing to do; follow the next step shown in its status."
+    ja: "対応は不要です。ステータスに表示された次の手順に従ってください。"
+- code: domain_not_expired
+  kind: api
+  status: 409
+  source: server/domains/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "只有已过期的域名才能「重新开始」。"
+    en: "Only an expired domain can be started over."
+    ja: "「やり直す」ができるのは期限切れのドメインだけです。"
+  action:
+    zh: "按接入指引继续即可。"
+    en: "Just continue with the setup guide."
+    ja: "接続ガイドに沿って続けてください。"
+- code: domain_state_changed
+  kind: api
+  status: 409
+  source: server/domains/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "操作时域名的状态刚被改变（例如别处同时重新开始了）。"
+    en: "The domain's state changed while you were acting on it (for example, someone else just started it over)."
+    ja: "操作中にドメインの状態が変わりました（別の場所で同時にやり直した など）。"
+  action:
+    zh: "刷新后按最新状态再操作。"
+    en: "Refresh and act on the latest state."
+    ja: "更新して最新の状態で操作し直してください。"
+- code: domain_profile_confirm
+  kind: api
+  status: 409
+  source: server/domains/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "这个域名上有已发布的页面，换档案会让它们的追踪代码跟着换并重新部署。details.pages / hidden 列出页面。"
+    en: "Pages are published on this domain; changing the profile switches their tracking code and redeploys them. details.pages / hidden list them."
+    ja: "このドメインには公開中のページがあります。プロファイルを変えるとトラッキングコードが切り替わり再デプロイされます。details.pages / hidden に一覧があります。"
+  action:
+    zh: "确认后带 confirm: true 再提交。"
+    en: "Confirm, then submit again with confirm: true."
+    ja: "確認のうえ confirm: true を付けて再送信してください。"
+- code: domain_pages_forbidden
+  kind: api
+  status: 403
+  source: server/domains/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "域名上还有你看不到的已发布页面，不能替你下线。"
+    en: "The domain has published pages you can't see, so they can't be taken offline for you."
+    ja: "このドメインには閲覧できない公開ページがあり、代わりに公開停止できません。"
+  action:
+    zh: "请页面的所有者先下线这些页面。"
+    en: "Ask the page owners to take those pages offline first."
+    ja: "ページのオーナーに先に公開停止してもらってください。"
+- code: domain_has_pages
+  kind: api
+  status: 409
+  source: server/domains/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "域名上还有已发布的页面，不能直接删除。details.pages / hidden 列出页面。"
+    en: "Published pages are still on the domain, so it can't be deleted directly. details.pages / hidden list them."
+    ja: "公開中のページがあるため、ドメインをそのまま削除できません。details.pages / hidden に一覧があります。"
+  action:
+    zh: "先下线这些页面，或用 takeDownAll=1「全部下线后删除」。"
+    en: "Take those pages offline first, or delete with takeDownAll=1 to take them all offline."
+    ja: "先に公開停止するか、takeDownAll=1（すべて公開停止して削除）を使ってください。"
+- code: domain_release_failed
+  kind: api
+  status: 409
+  source: server/domains/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "彻底删除前没能释放这个主机名。"
+    en: "The hostname couldn't be released before permanent deletion."
+    ja: "完全削除の前にホスト名を解放できませんでした。"
+  action:
+    zh: "稍后再删除。"
+    en: "Try deleting again later."
+    ja: "しばらくしてから削除し直してください。"
+- code: profile_has_domains
+  kind: api
+  status: 409
+  source: server/domains/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "这个 Ptengine 档案下还有域名，不能进回收站。details 列出域名。"
+    en: "Domains are still assigned to this Ptengine profile, so it can't be moved to the trash. details lists them."
+    ja: "この Ptengine プロファイルにはまだドメインがあるため、ゴミ箱に移せません。details に一覧があります。"
+  action:
+    zh: "先把这些域名改到别的档案或删除。"
+    en: "Move those domains to another profile or delete them first."
+    ja: "それらのドメインを別のプロファイルに変えるか削除してください。"
+- code: workspace_domain_release_failed
+  kind: api
+  status: 409
+  source: server/domains/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "删除工作空间前没能释放它的某个域名。"
+    en: "One of the workspace's domains couldn't be released before deleting the workspace."
+    ja: "ワークスペース削除の前にドメインを解放できませんでした。"
+  action:
+    zh: "稍后再删除工作空间。"
+    en: "Try deleting the workspace again later."
+    ja: "しばらくしてからワークスペースを削除し直してください。"
+- code: domain_no_profile
+  kind: api
+  status: 409
+  source: server/domains/ptengine-reg.ts
+  troubleshoot: null
+  meaning:
+    zh: "这个域名没有归属 Ptengine 档案，没有可检查的采集范围。"
+    en: "This domain isn't assigned to a Ptengine profile, so there's no tracking scope to check."
+    ja: "このドメインは Ptengine プロファイルに割り当てられていないため、確認する計測対象がありません。"
+  action:
+    zh: "先在域名详情里绑定档案。"
+    en: "Assign a profile in the domain details first."
+    ja: "先にドメインの詳細でプロファイルを割り当ててください。"
+- code: domain_ptreg_throttled
+  kind: api
+  status: 429
+  source: server/domains/ptengine-reg.ts
+  troubleshoot: null
+  meaning:
+    zh: "同一个域名 10 秒内只能重新检查一次 Ptengine 登记。details.retryAfter 是要等的秒数。"
+    en: "Ptengine registration can be rechecked once every 10 seconds per domain. details.retryAfter is the wait in seconds."
+    ja: "Ptengine 登録の再チェックはドメインごとに 10 秒に 1 回までです。details.retryAfter が待ち秒数です。"
+  action:
+    zh: "等一会儿再点「我已添加，重新检查」。"
+    en: "Wait, then click the recheck button again."
+    ja: "少し待ってから再チェックしてください。"
+- code: ptengine_reg_unavailable
+  kind: api
+  status: 409
+  source: [server/domains/ptengine-reg.ts, server/integrations/ptengine/proxy.ts]
+  troubleshoot: null
+  meaning:
+    zh: "Ptengine 还没有开放登记采集域名的接口。"
+    en: "Ptengine hasn't opened the API for registering tracked domains yet."
+    ja: "Ptengine は計測ドメインを登録する API をまだ公開していません。"
+  action:
+    zh: "在 Ptengine 档案设置里手动添加主域，再回 Kumi 点「我已添加，重新检查」。"
+    en: "Add the root domain manually in the Ptengine profile settings, then recheck in Kumi."
+    ja: "Ptengine のプロファイル設定でルートドメインを手動で追加し、Kumi で再チェックしてください。"
+- code: domain_ptreg_busy
+  kind: api
+  status: 409
+  source: server/domains/ptengine-reg.ts
+  troubleshoot: null
+  meaning:
+    zh: "正在登记这个域名。"
+    en: "This domain is already being registered."
+    ja: "このドメインは登録処理中です。"
+  action:
+    zh: "稍后看结果，不用重复提交。"
+    en: "Check back shortly; no need to submit again."
+    ja: "しばらくして結果を確認してください。再送信は不要です。"
+- code: ptengine_reg_confirm_required
+  kind: api
+  status: 400
+  source: server/domains/ptengine-reg.ts
+  troubleshoot: null
+  meaning:
+    zh: "登记采集域名前要明确勾选同意。"
+    en: "Registering a tracked domain requires an explicit confirmation."
+    ja: "計測ドメインの登録には明示的な同意が必要です。"
+  action:
+    zh: "带 confirm: true 再提交。"
+    en: "Submit again with confirm: true."
+    ja: "confirm: true を付けて再送信してください。"
+- code: ptengine_reg_not_needed
+  kind: api
+  status: 409
+  source: server/domains/ptengine-reg.ts
+  troubleshoot: null
+  meaning:
+    zh: "这个域名现在不需要登记（已在档案的采集范围内或没绑档案）。"
+    en: "This domain doesn't need registering now (it's already tracked or has no profile)."
+    ja: "このドメインは今、登録不要です（計測対象に含まれている、またはプロファイル未割り当て）。"
+  action:
+    zh: "不用处理。"
+    en: "Nothing to do."
+    ja: "対応は不要です。"
+- code: ptengine_remove_not_allowed
+  kind: api
+  status: 409
+  source: server/domains/ptengine-reg.ts
+  troubleshoot: null
+  meaning:
+    zh: "只有 Kumi 登记进档案、且工作空间里没有同主域的别的域名时，才能删除时一并从档案移除。"
+    en: "You can only remove it from the profile when deleting if Kumi registered it and no other domain in the workspace shares the root domain."
+    ja: "削除と同時にプロファイルから外せるのは、Kumi が登録し、同じルートドメインの別ドメインがワークスペースにない場合だけです。"
+  action:
+    zh: "不勾选「同时从档案移除」再删除；需要的话到 Ptengine 档案设置里手动删。"
+    en: "Delete without that option; remove it manually in the Ptengine profile settings if needed."
+    ja: "「プロファイルからも外す」を外して削除し、必要なら Ptengine の設定で手動で削除してください。"
+- code: invalid_address
+  kind: api
+  status: 400
+  source: [server/landing-pages/api.ts, server/landing-pages/publish.ts]
+  troubleshoot: null
+  meaning:
+    zh: "改地址时要给且只给一种新地址：slug，或 domainId（可为 null）与 path。"
+    en: "Changing the address takes exactly one kind of new address: slug, or domainId (may be null) with path."
+    ja: "アドレス変更では slug か、domainId（null 可）と path のどちらか一方だけを指定します。"
+  action:
+    zh: "按其中一种写法重新提交。"
+    en: "Resubmit using one of the two forms."
+    ja: "どちらか一方の形式で再送信してください。"
+- code: lp_domain_not_ready
+  kind: api
+  status: 409
+  source: server/landing-pages/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "要发到的客户域名还没连上（或需要处理、已过期）。details.status / code 是域名的状态。"
+    en: "The target custom domain isn't connected yet (or needs attention or has expired). details.status / code give its state."
+    ja: "公開先のカスタムドメインがまだ接続されていません（対応が必要、または期限切れ）。details.status / code に状態があります。"
+  action:
+    zh: "按域名的接入指引处理好，连上后再发布。"
+    en: "Finish the domain's setup guide and publish once it's connected."
+    ja: "ドメインの接続ガイドに沿って対応し、接続できてから公開してください。"
+- code: lp_path_invalid
+  kind: api
+  status: 400
+  source: server/landing-pages/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "路径不能用：有不允许的字符、以保留首段（__kumi、.well-known）开头，或太长。details.reason 写了是哪一种。"
+    en: "The path can't be used: disallowed characters, a reserved first segment (__kumi, .well-known), or too long. details.reason says which."
+    ja: "パスが使えません（使えない文字、予約済みの先頭（__kumi、.well-known）、長すぎる のいずれか）。details.reason に種類があります。"
+  action:
+    zh: "只用英文字母、数字、- _ /，换一个路径。"
+    en: "Use only English letters, digits, - _ / and choose another path."
+    ja: "英字・数字・- _ / だけで別のパスにしてください。"
+- code: lp_path_taken
+  kind: api
+  status: 409
+  source: server/landing-pages/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "这个域名上的这个路径已经有别的在线页面在用。"
+    en: "Another live page is already using this path on the domain."
+    ja: "このドメインのこのパスは別の公開中ページが使っています。"
+  action:
+    zh: "换一个路径，或先把那页下线。发布前可以用 GET /domains/:id/path-check 查。"
+    en: "Choose another path or take that page offline first. Check beforehand with GET /domains/:id/path-check."
+    ja: "別のパスにするか、先にそのページを公開停止してください。事前に GET /domains/:id/path-check で確認できます。"
+- code: lp_domain_full
+  kind: api
+  status: 409
+  source: server/landing-pages/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "这个域名下的在线页面已经到上限（500 个）。"
+    en: "The domain has reached its limit of live pages (500)."
+    ja: "このドメインの公開中ページが上限（500 件）に達しています。"
+  action:
+    zh: "先下线不用的页面。"
+    en: "Take pages you no longer need offline first."
+    ja: "使わないページを先に公開停止してください。"
+- code: lp_domain_missing
+  kind: api
+  status: 409
+  source: server/landing-pages/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "页面记着的客户域名已经不在了，没法按原地址重新部署。"
+    en: "The custom domain the page was on no longer exists, so it can't be redeployed at that address."
+    ja: "ページが記録しているカスタムドメインがもう存在しないため、元のアドレスで再デプロイできません。"
+  action:
+    zh: "在发布页把页面换到别的地址。"
+    en: "Move the page to another address on its Publish tab."
+    ja: "公開画面でページを別のアドレスに変えてください。"
+- code: invalid_origin
+  kind: api
+  status: 400
+  source: server/forms/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "允许的来源要是完整的 http(s) 网址。"
+    en: "An allowed origin must be a full http(s) URL."
+    ja: "許可する送信元は完全な http(s) の URL で指定します。"
+  action:
+    zh: "写成 https://lp.brand.com 这样的形式。"
+    en: "Write it like https://lp.brand.com."
+    ja: "https://lp.brand.com のように指定してください。"
+- code: form_settings_busy
+  kind: api
+  status: 409
+  source: server/forms/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "追加允许来源时表单设置被别人连续改动，这次没写进去。"
+    en: "The form's settings kept changing while adding the origin, so it wasn't saved this time."
+    ja: "送信元の追加中にフォーム設定が続けて変更されたため、今回は保存されませんでした。"
+  action:
+    zh: "再试一次。"
+    en: "Try again."
+    ja: "もう一度お試しください。"
+- code: ptengine_init_actor
+  kind: api
+  status: 409
+  source: server/integrations/ptengine/init.ts
+  troubleshoot: null
+  meaning:
+    zh: "导入这个档案的人已经不在工作空间里，初始化的这一步没法以他的身份重试。"
+    en: "The person who imported this profile is no longer in the workspace, so this initialization step can't be retried as them."
+    ja: "このプロファイルをインポートした人がワークスペースにいないため、初期化のこの手順をその人として再試行できません。"
+  action:
+    zh: "请有编辑权限的人在档案详情里重试。"
+    en: "Ask someone with edit access to retry from the profile details."
+    ja: "編集権限のある人がプロファイルの詳細から再試行してください。"
+- code: ptengine_init_ontology
+  kind: api
+  status: 409
+  source: server/integrations/ptengine/init.ts
+  troubleshoot: null
+  meaning:
+    zh: "没能把档案设成本体的 Ptengine 数据源。"
+    en: "The profile couldn't be set as the ontology's Ptengine data source."
+    ja: "プロファイルをオントロジーの Ptengine データソースに設定できませんでした。"
+  action:
+    zh: "在初始化清单里重试，或到本体设置里手动选这个档案。"
+    en: "Retry from the initialization checklist, or choose the profile in the ontology settings."
+    ja: "初期化チェックリストで再試行するか、オントロジー設定でこのプロファイルを選んでください。"
+- code: ptengine_v5_unknown
+  kind: api
+  status: 502
+  source: server/integrations/ptengine/init.ts
+  troubleshoot: null
+  meaning:
+    zh: "Ptengine 暂时没有回答新版分析是否开通。"
+    en: "Ptengine didn't say whether the new analytics is enabled."
+    ja: "Ptengine から新しい分析の利用可否の応答がありませんでした。"
+  action:
+    zh: "稍后在初始化清单里重试。"
+    en: "Retry later from the initialization checklist."
+    ja: "しばらくしてから初期化チェックリストで再試行してください。"
+- code: ptengine_init_not_assigned
+  kind: api
+  status: 404
+  source: server/integrations/ptengine/init.ts
+  troubleshoot: null
+  meaning:
+    zh: "这个域名不是初始化时自动归到档案的，不能在初始化清单里撤回。"
+    en: "This domain wasn't assigned automatically during initialization, so it can't be undone from the checklist."
+    ja: "このドメインは初期化で自動的に割り当てたものではないため、チェックリストから取り消せません。"
+  action:
+    zh: "到域名详情里改所属档案。"
+    en: "Change its profile in the domain details."
+    ja: "ドメインの詳細でプロファイルを変更してください。"
+- code: ptengine_init_changed
+  kind: api
+  status: 409
+  source: server/integrations/ptengine/init.ts
+  troubleshoot: null
+  meaning:
+    zh: "这个域名的所属档案在初始化之后已经被人改过。"
+    en: "Someone has changed this domain's profile since initialization."
+    ja: "初期化のあと、このドメインのプロファイルが変更されています。"
+  action:
+    zh: "到域名详情里查看并调整。"
+    en: "Review and adjust it in the domain details."
+    ja: "ドメインの詳細で確認・調整してください。"

@@ -528,8 +528,15 @@ test("form origins check：页面内嵌表单设了允许来源时报告是否�
   assert.equal(pre.body.origin, "https://lp.forms-a.com");
   assert.deepEqual(pre.body.forms.map((x: any) => [x.id, x.name, x.allowed, x.canEdit]), [[f.body.id, "报名表", false, true]]);
   assert.deepEqual(pre.body.forms[0].allowedOrigins, ["https://brand.example"]);
-  // 一键加入 = 表单设置的写接口
-  assert.equal((await app.request(`/forms/${f.body.id}/settings`, "PUT", { settings: { collect: { allowedOrigins: ["https://brand.example", pre.body.origin] } } })).status, 200);
+  // 一键加入 = 服务端追加（不整份覆盖）：别人在这之前加的来源保留；重复加不变；查看者不行
+  assert.equal((await app.request(`/forms/${f.body.id}/settings`, "PUT", { settings: { collect: { allowedOrigins: ["https://brand.example", "https://other.example"] } } })).status, 200);
+  const add = await app.request(`/forms/${f.body.id}/allowed-origins`, "POST", { origin: pre.body.origin });
+  assert.equal(add.status, 200, add.text);
+  assert.deepEqual(add.body.allowedOrigins, ["https://brand.example", "https://other.example", "https://lp.forms-a.com"]);
+  assert.deepEqual((await app.request(`/forms/${f.body.id}/allowed-origins`, "POST", { origin: "https://lp.forms-a.com/x" })).body.allowedOrigins.length, 3);
+  assert.equal((await app.request(`/forms/${f.body.id}/allowed-origins`, "POST", { origin: "not a url" })).status, 400);
+  const viewer = await app.addMember("viewer");
+  assert.equal((await app.request(`/forms/${f.body.id}/allowed-origins`, "POST", { origin: "https://x.example" }, viewer)).status, 403);
   assert.equal((await app.request(`/landing-pages/${r0.body.id}/form-origins?domainId=${d}`)).body.forms[0].allowed, true);
   // 没设允许来源的表单（谁都能提交）不列出；不在域名上、也没指定域名时 origin 为 null
   assert.equal((await app.request(`/forms/${f.body.id}/settings`, "PUT", { settings: { collect: { allowedOrigins: [] } } })).status, 200);
@@ -683,4 +690,60 @@ test("preview blocks when bound domain is gone：页面记着的域名不在了�
   assert.ok(pv.blocking.length > 0, JSON.stringify(pv));
   const r = await publish(p.id);
   assert.equal(r.status, 404, r.text);
+});
+
+test("domain redeploy retry and continue：换档案后页面重新部署的「重试」从头再来、「继续」只在截断时可用；权限同改档案（Task 8 评审 A）", async () => {
+  const { id: d } = shared!;
+  await repo(Domains).update({ id: d }, { status: "active", lastCheckCode: null });
+  const p = await newPage("重新部署页");
+  assert.equal((await publish(p.id, { domainId: d, path: "/redeploy" })).status, 200);
+  // 没有截断的批次：继续 409
+  const c = await app.request(`/domains/${d}/redeploy`, "POST", { mode: "continue" });
+  assert.equal(c.status, 409, c.text);
+  assert.equal(c.body.code, "redeploy_nothing");
+  // 重试：排后台任务，跑完是 done，页面照常可访问
+  const r = await app.request(`/domains/${d}/redeploy`, "POST", { mode: "retry" });
+  assert.equal(r.status, 200, r.text);
+  assert.ok(["queued", "running"].includes(r.body.redeploy?.status), JSON.stringify(r.body.redeploy));
+  await drain();
+  const v = await app.request(`/domains/${d}`);
+  assert.equal(v.body.redeploy.status, "done", JSON.stringify(v.body.redeploy));
+  assert.ok(v.body.redeploy.ok >= 1);
+  // 截断时「继续」接着排
+  const { ScheduledJobs } = await import("../server/db/entities.ts");
+  const job = (await repo(ScheduledJobs).findOneBy({ workspaceId: ws, kind: "lp_code_redeploy", key: d }))!;
+  const pl = JSON.parse(job.payload);
+  await repo(ScheduledJobs).update({ id: job.id }, { payload: JSON.stringify({ ...pl, state: { ...pl.state, status: "truncated" } }) });
+  const cont = await app.request(`/domains/${d}/redeploy`, "POST", { mode: "continue" });
+  assert.equal(cont.status, 200, cont.text);
+  assert.equal(cont.body.redeploy.status, "queued");
+  await drain();
+  // 查看者不行；参数不对 400
+  const viewer = await app.addMember("viewer");
+  assert.equal((await app.request(`/domains/${d}/redeploy`, "POST", { mode: "retry" }, viewer)).status, 403);
+  assert.equal((await app.request(`/domains/${d}/redeploy`, "POST", { mode: "x" })).status, 400);
+});
+
+test("path check is read-only and exact：在线页面占着 taken（自己不算），规范化、保留首段、非法；不透露占用页面；看不到域名 404（Task 8 评审 I3）", async () => {
+  const { id: d } = shared!;
+  const p = await newPage("路径检查页");
+  assert.equal((await publish(p.id, { domainId: d, path: "/pc-taken" })).status, 200);
+  const q = (path: string, extra = "", as?: any) => app.request(`/domains/${d}/path-check?path=${encodeURIComponent(path)}${extra}`, "GET", undefined, as);
+  const taken = await q("pc-taken/");
+  assert.deepEqual(taken.body, { path: "/pc-taken", status: "taken" }, "只有结论与规范化路径，不带占用页面");
+  assert.deepEqual((await q("/pc-taken", `&pageId=${p.id}`)).body, { path: "/pc-taken", status: "available" });
+  assert.deepEqual((await q("Spring//x/")).body, { path: "/Spring/x", status: "available" });
+  assert.equal((await q("__kumi/a")).body.status, "reserved");
+  assert.equal((await q("春")).body.status, "invalid");
+  // 下线的页面记着的路径会让出：不算占用
+  assert.equal((await app.request(`/landing-pages/${p.id}/unpublish`, "POST")).status, 200);
+  assert.equal((await q("/pc-taken")).body.status, "available");
+  // 看不到的域名：404
+  const editor = await app.addMember("editor");
+  await repo(Assets).update({ id: d }, { visibility: "private" });
+  try {
+    assert.ok([403, 404].includes((await q("/x", "", editor)).status));
+  } finally {
+    await repo(Assets).update({ id: d }, { visibility: "view" });
+  }
 });

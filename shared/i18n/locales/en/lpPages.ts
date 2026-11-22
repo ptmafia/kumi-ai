@@ -104,8 +104,6 @@ const dict: Record<string, string> = {
   "转化目标已保存": "Conversion goal saved",
   "访客做了什么算转化，写一句话，例如「领取试用装 = 提交表单」": "What counts as a conversion, in one sentence, e.g. \"Claim a free sample = submit the form\"",
   "例：领取试用装": "e.g. Claim a free sample",
-  "网站数据（晚点）": "Website data (later)",
-  "接上 Ptengine 之后：选站点，发布的页面自动带上采集代码；热图、滚动深度、事件、A/B 测试在这页的「数据」里看，也回到本体里的这个对象上。现在「数据」里是 Kumi 自己记的打开、CTA 点击和表单提交。": "Once Ptengine is connected: pick a site and published pages carry its tracking code automatically; heatmaps, scroll depth, events and A/B tests show up in this page's Data and on its ontology object. For now, Data shows Kumi's own counts of views, CTA clicks and form submissions.",
   "lp-status::已下线": "Offline",
   "地址现在打不开": "The address doesn't open right now",
   "版本和数据都还在：重新发布，或在「版本」里发布某一版。": "Versions and data are kept: publish again, or publish a specific version under Versions.",

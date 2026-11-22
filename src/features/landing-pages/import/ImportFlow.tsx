@@ -28,8 +28,8 @@ import { useDomainList } from "@/features/domains/DomainList";
 import { displayHost, STATUS_LABEL } from "@/features/domains/model";
 import { changeLandingAddress } from "../api";
 import { DomainPathField } from "../publish/DomainPathField";
-import { addressPicker, PATH_ERROR, pathHolder, pathPreview } from "../publish/addressModel";
-import { getDomain } from "@/features/domains/api";
+import { addressPicker, PATH_ERROR, pathPreview } from "../publish/addressModel";
+import { checkDomainPath } from "@/features/domains/api";
 import { commitImport, deleteImport, getImport, importPreview, listImports, retryImport, startUrlImport, uploadImport } from "./api";
 import { phaseText, riskText, scriptKindText, sourceLabel } from "./importText";
 
@@ -387,7 +387,8 @@ function ImportReview({ view, onCancel }: { view: ImportView; onCancel: () => vo
   const [committing, setCommitting] = useState(false);
   // 源网址落在工作空间的客户域名上：预选那个域名与原路径（域名已连接才预设；还在接入的只提示）
   const sugg = view.domainSuggestion ?? null;
-  const [addr, setAddr] = useState<{ domainId: string | null; path: string }>(() => ({ domainId: sugg && sugg.status === "active" ? sugg.domainId : null, path: (sugg?.path ?? "").replace(/^\//, "") }));
+  // 原路径不合 Kumi 路径规则（path 为 null）时不预选：不悄悄落到根路径，让人自己选域名、写路径
+  const [addr, setAddr] = useState<{ domainId: string | null; path: string }>(() => ({ domainId: sugg && sugg.status === "active" && sugg.path !== null ? sugg.domainId : null, path: (sugg?.path ?? "").replace(/^\//, "") }));
   const addrHost = addr.domainId === sugg?.domainId ? sugg?.host : undefined;
   const addrPv = addr.domainId ? pathPreview(addrHost ?? "", addr.path) : null;
   const addrOk = !addr.domainId || !addrPv?.error;
@@ -523,18 +524,21 @@ function ImportReview({ view, onCancel }: { view: ImportView; onCancel: () => vo
  */
 function ImportAddress({ view, sugg, value, onChange, onTaken }: { view: ImportView; sugg: ImportDomainSuggestion; value: { domainId: string | null; path: string }; onChange: (v: { domainId: string | null; path: string }) => void; onTaken: (taken: boolean) => void }) {
   const domains = useDomainList(false);
-  // 选中域名上已有的页面（看路径占用）
-  const [pages, setPages] = useState<{ id: string; name: string; path: string; url: string | null }[]>([]);
-  useEffect(() => {
-    setPages([]);
-    if (value.domainId) void getDomain(value.domainId).then((v) => setPages(v.pages), () => undefined);
-  }, [value.domainId]);
+  // 路径占用：问服务端（只读检查，看不到的页面占着也准）
+  const [check, setCheck] = useState<{ key: string; taken: boolean } | null>(null);
   const items = domains.data?.items ?? [];
   const options = useMemo(() => addressPicker(items, null), [items]);
   const selected = value.domainId ? items.find((d) => d.id === value.domainId) : null;
   const pv = selected ? pathPreview(selected.host, value.path) : null;
-  const holder = pv && !pv.error ? pathHolder(pv.path, pages, "") : null;
-  useEffect(() => onTaken(!!holder), [!!holder]); // eslint-disable-line react-hooks/exhaustive-deps
+  const key = value.domainId && pv && !pv.error ? `${value.domainId}:${pv.path}` : "";
+  useEffect(() => {
+    if (!key) return;
+    let live = true;
+    const timer = setTimeout(() => void checkDomainPath(value.domainId!, pv!.path).then((r) => live && setCheck({ key, taken: r.status === "taken" }), () => undefined), 300);
+    return () => ((live = false), clearTimeout(timer));
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const taken = !!key && check?.key === key && check.taken;
+  useEffect(() => onTaken(taken), [taken]); // eslint-disable-line react-hooks/exhaustive-deps
   const host = displayHost(sugg.host, sugg.unicode).primary;
   const src = view.source.url ?? "";
   let note: string;
@@ -563,9 +567,9 @@ function ImportAddress({ view, sugg, value, onChange, onTaken }: { view: ImportV
           <p role="alert" className="m-0 text-caption text-err-fg">
             {PATH_ERROR[pv.error]()}
           </p>
-        ) : holder ? (
+        ) : taken ? (
           <p role="alert" className="m-0 text-caption text-warn-fg [overflow-wrap:anywhere]" data-lp-import-address-taken>
-            {t("{url} 已被「{name}」使用：换个路径；不换的话转成页面后先不设地址，在发布页再选。", { url: pv!.url, name: holder.name })}
+            {t("{url} 已经有别的页面在用了：换个路径；不换的话转成页面后先不设地址，在发布页再选。", { url: pv!.url })}
           </p>
         ) : pv ? (
           <p className="m-0 text-caption text-ink-2">
@@ -573,7 +577,7 @@ function ImportAddress({ view, sugg, value, onChange, onTaken }: { view: ImportV
           </p>
         ) : null}
         <p className="m-0 rounded-md bg-info-bg px-3 py-2 text-caption [overflow-wrap:anywhere] text-info-fg">{note}</p>
-        {sugg.path === null && <p className="m-0 text-caption text-ink-3">{t("原网页的路径里有 Kumi 路径不支持的字符，换一个英文路径。")}</p>}
+        {sugg.path === null && <p className="m-0 text-caption text-ink-3">{t("原网页的路径里有 Kumi 路径不支持的字符，所以没有预选：选上域名后写一个英文路径。")}</p>}
       </div>
     </section>
   );

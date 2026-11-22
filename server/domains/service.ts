@@ -18,6 +18,7 @@
 import { randomUUID, createHash } from "node:crypto";
 import { In, IsNull, Not } from "typeorm";
 import { getDataSource, repo } from "../db/data-source.ts";
+import type { PathError } from "../../shared/domains/path.ts";
 import { Assets, DomainClaims, Domains, LandingPages, ScheduledJobs, type DomainRow } from "../db/entities.ts";
 import { ApiError, audit, fail, now, requireEdit, requireRun, transaction, type Context } from "../store";
 import { msg, type Locale } from "../../shared/i18n/index.ts";
@@ -374,11 +375,13 @@ async function ensureRoutesEntry(row: DomainRow): Promise<void> {
 // ---------------------------------------------------------------- 视图
 
 /** 用着这个域名的已发布页面：看得到的列出来，看不到的只计数 */
-async function pagesOf(ctx: Context, id: string): Promise<{ pages: DomainPageRef[]; hidden: number; all: { id: string }[] }> {
+async function pagesOf(ctx: Context, id: string): Promise<{ pages: DomainPageRef[]; hidden: number; all: { id: string }[]; offline: DomainPageRef[] }> {
   const rows = await repo(LandingPages).find({ where: { workspaceId: ctx.workspaceId, domainId: id }, select: { id: true, path: true, publishedUrl: true, publishedVersion: true } });
   const live = rows.filter((r) => r.publishedVersion);
-  if (!live.length) return { pages: [], hidden: 0, all: [] };
-  const assets = await repo(Assets).find({ where: { workspaceId: ctx.workspaceId, id: In(live.map((r) => r.id)), deletedAt: IsNull() } });
+  // 下线了但还记着这个域名地址的页面（恢复上线回到原址；别人要用这个路径时会让出）：详情里列出来，看不到的不列
+  const parked = rows.filter((r) => !r.publishedVersion);
+  if (!rows.length) return { pages: [], hidden: 0, all: [], offline: [] };
+  const assets = await repo(Assets).find({ where: { workspaceId: ctx.workspaceId, id: In(rows.map((r) => r.id)), deletedAt: IsNull() } });
   const perms = ctx.system ? null : await permissionsOf(ctx, assets);
   const byId = new Map(assets.map((a) => [a.id, a]));
   const pages: DomainPageRef[] = [];
@@ -392,7 +395,12 @@ async function pagesOf(ctx: Context, id: string): Promise<{ pages: DomainPageRef
     }
     pages.push({ id: r.id, name: a.name, path: r.path ?? "/", url: r.publishedUrl });
   }
-  return { pages, hidden, all: live.filter((r) => byId.has(r.id)).map((r) => ({ id: r.id })) };
+  const offline: DomainPageRef[] = [];
+  for (const r of parked) {
+    const a = byId.get(r.id);
+    if (a && (!perms || atLeast(perms.get(a.id) ?? "none", "view"))) offline.push({ id: r.id, name: a.name, path: r.path ?? "/", url: null });
+  }
+  return { pages, hidden, all: live.filter((r) => byId.has(r.id)).map((r) => ({ id: r.id })), offline };
 }
 
 const parseDetail = (s: string | null): DomainCheckDetail | null => {
@@ -439,7 +447,7 @@ export async function domainView(ctx: Context, id: string): Promise<DomainView> 
     const visible = !!p;
     profile = { id: row.profileAssetId, name: visible ? p!.name : null };
   }
-  const { pages, hidden } = await pagesOf(ctx, id);
+  const { pages, hidden, offline } = await pagesOf(ctx, id);
   const job = await getJob(ctx.workspaceId, CHECK_JOB, id);
   // 只读：任务行不在 / 没有计时起点时按现在算，不写库、不告警（写回只在检测里做）
   const status = row.status as DomainStatus;
@@ -459,6 +467,7 @@ export async function domainView(ctx: Context, id: string): Promise<DomainView> 
     ptengineRegDomain: row.ptengineRegDomain,
     pages,
     hiddenPages: hidden,
+    offlinePages: offline,
     nextAction: nextActionOf(row),
     nextCheckAt: job && status !== "expired" ? Number(job.nextRunAt) : null,
     expiresAt: pendingExpiry(status, job?.payload),
@@ -472,13 +481,15 @@ export async function domainView(ctx: Context, id: string): Promise<DomainView> 
 export async function listDomains(ctx: Context): Promise<DomainList> {
   const cfg = platformDomainsConfig();
   const used = await countDomains(ctx.workspaceId);
-  if (!cfg) return { enabled: false, items: [], used, limit: DOMAINS_PER_WORKSPACE, rules: { reserved: [], allowLocalhost: false }, ptengineApi: false };
+  // canAdd：调用人能不能添加域名（编辑者以上；界面据此出不出「添加域名…」）
+  const canAdd = ctx.role === "owner" || ctx.role === "editor";
+  if (!cfg) return { enabled: false, items: [], used, limit: DOMAINS_PER_WORKSPACE, rules: { reserved: [], allowLocalhost: false }, ptengineApi: false, canAdd: false };
   // 添加对话框的即时校验与服务端同一套格式规则（Kumi 自己的主机名不是机密；公共后缀表仍只在服务端）；
   // ptengineApi = Ptengine 登记接口的开关（打开后对话框给「登记进档案采集范围」的勾选）
   const rules = { reserved: cfg.reservedHosts, allowLocalhost: cfg.allowLocalhost };
   const ptengineApi = (await import("./ptengine-reg.ts")).trackingDomainsApiEnabled();
   const assets = await listAssets(ctx, { kinds: [DOMAIN_KIND] });
-  if (!assets.length) return { enabled: true, items: [], used, limit: DOMAINS_PER_WORKSPACE, rules, ptengineApi };
+  if (!assets.length) return { enabled: true, items: [], used, limit: DOMAINS_PER_WORKSPACE, rules, ptengineApi, canAdd };
   const ids = assets.map((a) => a.id);
   const rows = new Map((await repo(Domains).find({ where: { workspaceId: ctx.workspaceId, id: In(ids) } })).map((r) => [r.id, r]));
   // 还没连上的域名：7 天计时的起点在检测任务里（与 domainView 同一个读法；工作空间最多 20 个域名）
@@ -509,7 +520,22 @@ export async function listDomains(ctx: Context): Promise<DomainList> {
       };
     })
     .sort((a, b) => a.host.localeCompare(b.host));
-  return { enabled: true, items, used, limit: DOMAINS_PER_WORKSPACE, rules, ptengineApi };
+  return { enabled: true, items, used, limit: DOMAINS_PER_WORKSPACE, rules, ptengineApi, canAdd };
+}
+
+/**
+ * 发布页 / 导入审阅填路径时的实时检查（只读）：规范化后的路径与结论——available / taken（被这个域名上别的在线页面占着）/ invalid / reserved / too_long。
+ * 只要对域名有 view；不透露占用页面是哪一页（看得到的页面界面自己从详情里认）。pageId：发布页正在改的那一页（它自己占着不算）。
+ * 与发布时的占用规则一致（server/landing-pages/publish.ts checkPlacement：只有在线页面算占用，下线页面记着的路径会让出）。
+ */
+export async function checkDomainPath(ctx: Context, id: string, raw: string, pageId: string | null): Promise<{ path: string; status: "available" | "taken" | PathError }> {
+  await loadDomain(ctx, id, "view");
+  const { normalizePath, validatePath } = await import("../../shared/domains/path.ts");
+  const path = normalizePath(raw);
+  const bad = validatePath(path);
+  if (bad) return { path, status: bad };
+  const holder = await repo(LandingPages).findOne({ where: { workspaceId: ctx.workspaceId, domainId: id, path }, select: { id: true, publishedVersion: true } });
+  return { path, status: holder && holder.id !== pageId && holder.publishedVersion ? "taken" : "available" };
 }
 
 /** 工作空间里的域名个数（不含回收站里的；上限按它算） */
@@ -719,6 +745,19 @@ export async function setDomainProfile(ctx: Context, id: string, input: { profil
   kickScheduler();
   await audit(ctx, "domain.profile_changed", id, { host: row.host, profileAssetId: next });
   await reg.registerAfterBind(ctx, id, input.registerPtengine).catch((e) => log.warn("[domains] 换档案后登记 Ptengine 没成", { domainId: id, err: e instanceof Error ? e.message : String(e) }));
+  return domainView(ctx, id);
+}
+
+/**
+ * 换档案后这个域名上页面的后台重新部署：失败 / 部分失败时「重试」（从头再来），截断时「继续」（同代码标签的 lp_code_redeploy）。
+ * 权限同改档案：编辑者以上 + 域名 edit + 所绑档案 edit（档案已删除不要求）。
+ */
+export async function redeployDomain(ctx: Context, id: string, mode: "retry" | "continue", ui: Locale): Promise<DomainView> {
+  requireEdit(ctx);
+  const { row } = await loadDomain(ctx, id, "edit");
+  await assertBoundProfileEditable(ctx, row);
+  const { retryDomainRedeploy } = await import("../landing-pages/code.ts");
+  await retryDomainRedeploy(ctx, id, mode, ui);
   return domainView(ctx, id);
 }
 

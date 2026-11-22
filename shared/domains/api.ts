@@ -116,6 +116,8 @@ export type DomainView = {
   ptengineRegDomain: string | null;
   pages: DomainPageRef[];
   hiddenPages: number;
+  /** 下线了、但还记着这个域名地址的页面（看得到的；恢复上线回到原址，别人要用这个路径时会让出） */
+  offlinePages: DomainPageRef[];
   nextAction: DomainNextAction;
   /** 下一次后台检测的时间（没有排就 null） */
   nextCheckAt: number | null;
@@ -152,4 +154,7 @@ export type DomainListItem = {
   nextAction: DomainNextAction;
   expiresAt: number | null;
 };
-export type DomainList = { enabled: boolean; items: DomainListItem[]; used: number; limit: number; rules: { reserved: string[]; allowLocalhost: boolean }; ptengineApi: boolean };
+export type DomainList = { enabled: boolean; items: DomainListItem[]; used: number; limit: number; rules: { reserved: string[]; allowLocalhost: boolean }; ptengineApi: boolean; /** 调用人能添加域名（编辑者以上） */ canAdd: boolean };
+
+/** GET /api/domains/:id/path-check?path=&pageId= */
+export type DomainPathCheck = { path: string; status: "available" | "taken" | "invalid" | "reserved" | "too_long" };

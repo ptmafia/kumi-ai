@@ -61,20 +61,32 @@ export function DomainAddPreview({ data, args, onArgs }: { data: DomainAddPrevie
           </span>
           {onArgs && picking &&
             (loadError ? (
-              <span className="text-err-fg">{t("档案列表没取到，稍后再试")}</span>
+              <span className="flex flex-wrap items-center gap-2 text-err-fg">
+                {t("档案列表没取到，稍后再试")}
+                <Button type="button" variant="ghost" size="sm" onClick={() => setPicking(false)}>
+                  {t("取消")}
+                </Button>
+              </span>
             ) : (
-              <Combobox
-                id="domain-add-profile"
-                label={t("Ptengine 档案")}
-                searchPlaceholder={t("搜索档案（名称、域名）")}
-                options={options}
-                value={pickedId ?? NONE}
-                disabled={!profiles}
-                onChange={(v) => {
-                  onArgs({ ...(args ?? {}), profileAssetId: v === NONE ? "" : v });
-                  setPicking(false);
-                }}
-              />
+              <span className="flex min-w-0 items-center gap-2">
+                <span className="min-w-0 flex-1">
+                  <Combobox
+                    id="domain-add-profile"
+                    label={t("Ptengine 档案")}
+                    searchPlaceholder={t("搜索档案（名称、域名）")}
+                    options={options}
+                    value={pickedId ?? NONE}
+                    disabled={!profiles}
+                    onChange={(v) => {
+                      onArgs({ ...(args ?? {}), profileAssetId: v === NONE ? "" : v });
+                      setPicking(false);
+                    }}
+                  />
+                </span>
+                <Button type="button" variant="ghost" size="sm" onClick={() => setPicking(false)} data-domain-add-change-cancel>
+                  {t("取消")}
+                </Button>
+              </span>
             ))}
         </dd>
       </dl>

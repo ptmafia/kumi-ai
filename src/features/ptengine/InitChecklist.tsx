@@ -8,6 +8,7 @@ import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { AddDomainDialog } from "@/features/domains/AddDomainDialog";
 import { SetupGuideDialog } from "@/features/domains/SetupGuide";
+import { redeployDomain } from "@/features/domains/api";
 import { initBusy, initCounts, initItems, initNeedsAttention, type PtengineInitTone } from "../../../shared/ptengine.ts";
 import { ptengineInitMany, ptengineInitRetry, ptengineInitUndo, type PtengineInitStep, type PtengineInitView } from "./api";
 
@@ -90,6 +91,8 @@ type Handlers = {
   undo: (domainId: string, host: string, redo: boolean) => Promise<void>;
   addDomain: (host: string | null) => void;
   guide: (domainId: string) => void;
+  /** 换档案后页面没能全部带上追踪代码：在这一行直接重试（POST /domains/:id/redeploy，与域名详情同一个） */
+  redeploy: (domainId: string, mode: "retry" | "continue") => Promise<void>;
   openOntology: () => void;
   openProfile: () => void;
   /** 在档案详情里（卡片）：重新连接就在上面，不再给按钮 */
@@ -191,6 +194,9 @@ function rowsOf(v: PtengineInitView, h: Handlers, busyKey: string | null, opts: 
       desc: pending ? t("和 {domain} 是同一个主域，所以自动归到这个档案；域名还没连上，按接入指引改好 DNS 后生效", { domain: a.matched }) : pagesLine,
       actions: [
         ...(pending || (r && r.failed > 0) ? [{ label: pending ? t("查看接入指引") : t("查看域名"), run: () => h.guide(a.domainId), kind: "secondary" as const }] : []),
+        ...(!pending && v.canEdit && r && (r.failed > 0 || r.status === "truncated")
+          ? [{ label: busyKey === `redeploy:${a.domainId}` ? t("正在重试…") : r.status === "truncated" ? t("继续更新") : t("重试更新"), run: () => h.redeploy(a.domainId, r.status === "truncated" ? "continue" : "retry"), kind: "secondary" as const, disabled: busyKey === `redeploy:${a.domainId}` }]
+          : []),
         ...(v.canUndo ? [{ label: busyKey === key ? t("正在撤回…") : t("撤回"), run: () => h.undo(a.domainId, a.unicode, false), kind: "link" as const, disabled: busyKey === key }] : []),
       ],
     });
@@ -396,6 +402,18 @@ export function InitGroups({
     },
     addDomain: (host) => setAdding({ profileId: v.profileId, host }),
     guide: (domainId) => setGuide({ profileId: v.profileId, domainId }),
+    redeploy: async (domainId, mode) => {
+      setBusyKey(`${v.profileId}:redeploy:${domainId}`);
+      try {
+        await redeployDomain(domainId, mode);
+        toast.success(t("已重新开始更新这个域名上的页面"));
+        void load(v.profileId);
+      } catch (e) {
+        toast.error((e as Error).message);
+      } finally {
+        setBusyKey(null);
+      }
+    },
     openOntology: () => (onLeave?.(), go({ name: "ontologyCore", open: "publish" })),
     openProfile: () => (onLeave?.(), go({ name: "asset", assetId: v.profileId })),
   });
@@ -532,7 +550,7 @@ export function InitCard({ profileId }: { profileId: string }) {
   const c = initCounts(v);
   const allDone = c.todo === 0 && c.running === 0 && c.failed === 0;
   const isOpen = expanded ?? false;
-  const rows = rowsOf(v, { inProfile: true, retry: async () => undefined, undo: async () => undefined, addDomain: () => undefined, guide: () => undefined, openOntology: () => undefined, openProfile: () => undefined }, null);
+  const rows = rowsOf(v, { inProfile: true, retry: async () => undefined, undo: async () => undefined, addDomain: () => undefined, guide: () => undefined, redeploy: async () => undefined, openOntology: () => undefined, openProfile: () => undefined }, null);
   const left = rows.filter((r) => r.tone === "todo" || r.tone === "warn" || r.tone === "failed").map((r) => (r.actions.find((a) => a.kind !== "link")?.label ?? r.title).replace(/…$/, ""));
   const pct = c.total ? Math.round((c.done / c.total) * 100) : 100;
   const panel = `init-card-${profileId}`;

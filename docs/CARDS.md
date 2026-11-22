@@ -360,7 +360,7 @@ Kumi 自己的工具在确认卡上用专门的预览组件（`PreviewView.compo
 
 - **内容**（`shared/domains/agent-card.ts` 的 `DomainAddPreviewData`，前端 `src/features/modules/DomainAddPreview.tsx`）：主机名（IDN 另写 ascii）、绑定的 Ptengine 档案（没绑写「不绑定：发布到这个域名的页面不装追踪代码」；旁边「换一个」——确认卡的「修改后执行」，`editable: ["/profileAssetId"]`、`inlineEdit`，下拉只让选有编辑权限的档案或「不绑定」，登记情况按新档案的采集域名当场重算，改了主按钮仍是「添加」；只有这一项能改，改主机名 400）、两条 DNS 记录（与资产库接入指引同一张表 `RecordsTable`：TXT 证明所有权、CNAME 指向 Kumi；主机记录与值各带复制按钮，值由服务端下发；窄处每条竖排、格子前写名字）、根域名时提示要 CNAME 拉平、Ptengine 登记情况（档案设置里已经有 / 还要加上哪个主域）、「记录生效后自动检测并签发 HTTPS 证书，7 天内没连上自动释放」。不写底层服务商名。
 - **复制按钮**：读屏名称带记录类型（「复制 TXT 主机记录」）。`domain_status` 列出的档案带 `permission`，技能只选有编辑权限的；查看不存在与看不到的域名同一句拒绝。
-- **确认后**：工具结果带域名 id、状态、两条记录与登记情况，Kumi 在回复里把记录原样给用户（技能 lp-generation `references/domains.md`）；同时在这一步后面挂结果卡（`TOOL_CARDS.domain_add` → `src/features/domains/DomainAddedCard.tsx`，与「已新建落地页」卡同一种挂法）：就是资产库的接入指引（进度、两条记录可复制、逐条检测结果、证书 / 冲突 / 过期、Ptengine 采集登记与「我已添加，重新检查」），接入中每 15 秒刷新、可「立即检测」，连上后撒花一次；三条提示收起，「打开详情」进域名详情。不用 `CARD_RESULT_TOOLS`（那是结果本身是 show_card 卡片的工具）。
+- **确认后**：工具结果带域名 id、状态、两条记录与登记情况；结果里给模型的说明（`next`）与技能 lp-generation `references/domains.md` 都写明结果卡已显示记录，回复里不复述、只说下一步（小对照：改前 2/2 复述、改后 0/2）。在这一步后面挂结果卡（`TOOL_CARDS.domain_add` → `src/features/domains/DomainAddedCard.tsx`，与「已新建落地页」卡同一种挂法）：就是资产库的接入指引（进度、两条记录可复制、逐条检测结果、证书 / 冲突 / 过期、Ptengine 采集登记与「我已添加，重新检查」），接入中每 15 秒刷新、可「立即检测」，连上后撒花一次；三条提示收起，「打开详情」进域名详情。不用 `CARD_RESULT_TOOLS`（那是结果本身是 show_card 卡片的工具）。
 - **确认方式**：要确认，不在 `tc.forced` 里（添加本身不对外生效：所有权验证通过前不占用主机名）；不在卡上登记 Ptengine 采集域名（写 Ptengine 的登记只在资产库的域名里明确勾选）。
 - **标题与按钮**：「添加域名 lp.brand.com」/「添加」。
 

@@ -92,6 +92,12 @@ export async function handleFormsApi(req: IncomingMessage, res: ServerResponse, 
     await updateSettings(ctx, id, b.settings as never, ui);
     return send(res, await getForm(ctx, id, base)), true;
   }
+  if (parts.length === 3 && sub === "allowed-origins" && method === "POST") {
+    // 追加一个允许的来源（原子：别人同时改了设置也不覆盖）
+    const b = parse(z.object({ origin: z.string().min(1).max(300) }).strict(), await json(req, 2048));
+    const { addAllowedOrigin } = await import("./service.ts");
+    return send(res, { allowedOrigins: await addAllowedOrigin(ctx, id, b.origin) }), true;
+  }
   if (parts.length === 3 && sub === "publish" && method === "POST") {
     const b = parse(z.object({ note: z.string().max(500).optional() }).strict(), (await json(req, 8 * 1024)) ?? {});
     return send(res, await publishForm(ctx, id, base, b.note)), true;

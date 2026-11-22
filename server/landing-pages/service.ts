@@ -112,6 +112,7 @@ export async function pageRecord(ctx: Context, p: LoadedPage, base: string): Pro
     url: row.publishedVersion ? row.publishedUrl : null,
     host: hostOf(row),
     planned: await plannedFor(ctx, row, base),
+    kumi: await plannedHost(ctx, row.slug, base),
     domain: await domainPlacementOf(row).then((d) => (d ? { id: d.id, host: d.host, path: d.path } : null)),
     settings,
     hasUnpublishedChanges: live !== null && (live.source !== row.draft || seoChanged),

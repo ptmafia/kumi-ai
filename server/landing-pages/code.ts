@@ -519,8 +519,18 @@ async function applyToSubtree(ctx: Context, rootId: string, ui: Locale, scope: R
 /** 「重试」（从头再部署一遍）/「继续」（截断后接着处理下一批） */
 export async function retryRedeploy(ctx: Context, folderId: string, mode: "retry" | "continue", ui: Locale): Promise<RedeployState | null> {
   const { row } = await loadFolder(ctx, folderId, "edit");
+  return retryScope(ctx, row.id, "subtree", mode, ui);
+}
+
+/** 客户域名上的页面换档案后的重新部署：「重试」/「继续」（权限由调用方 server/domains/service.ts redeployDomain 查） */
+export async function retryDomainRedeploy(ctx: Context, domainId: string, mode: "retry" | "continue", ui: Locale): Promise<RedeployState | null> {
+  return retryScope(ctx, domainId, "domain", mode, ui);
+}
+
+async function retryScope(ctx: Context, rootId: string, scope: RedeployScope, mode: "retry" | "continue", ui: Locale): Promise<RedeployState | null> {
+  const row = { id: rootId };
   if (mode === "retry") {
-    await applyToSubtree(ctx, row.id, ui);
+    await applyToSubtree(ctx, row.id, ui, scope);
     return redeployState(ctx.workspaceId, row.id, ctx);
   }
   const { getJob, ensureJob, schedulerNow } = await import("../engine/scheduler.ts");

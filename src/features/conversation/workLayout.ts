@@ -285,7 +285,12 @@ const cardOf = (s: Step) => {
 };
 
 /** 一行写的是什么：过程话，或步骤的人话标签（去掉句末标点） */
-export const rowLabel = (r: WorkRow): string => (r.text ?? r.steps[0]?.name ?? "").trim().replace(/[。．.！!…]+$/u, "");
+/** 一行在做什么（纯文本：细条、摘要里不渲染 Markdown，去掉行内代码的反引号与加粗记号——流式输出到一半时只剩半个 ` 也不露出来） */
+export const rowLabel = (r: WorkRow): string =>
+  (r.text ?? r.steps[0]?.name ?? "")
+    .replace(/`+|\*\*/g, "")
+    .trim()
+    .replace(/[。．.！!…]+$/u, "");
 
 /** 一段做了什么（多段时收起那一行的标题）：前两行写的事，更多时加「等」 */
 export function segmentSummary(rows: readonly WorkRow[]): string {

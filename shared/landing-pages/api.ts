@@ -194,6 +194,8 @@ export interface LandingPageRecord {
   host: LandingPageHost | null;
   /** 现在发布会用哪种托管、发到哪个地址（记着客户域名地址 → 那个地址；工作空间开了应用发布 → edge，否则 kumi） */
   planned: { host: LandingPageHost; url: string };
+  /** 不在客户域名上时的地址（Kumi 托管或应用发布）：发布页「换回 Kumi 地址」时写完整网址 */
+  kumi: { host: LandingPageHost; url: string };
   /** 页面记着的客户域名地址（发布在那里，或下线前在那里 / 还没发布先选好的）；在 Kumi 默认地址时 null。path 是规范化后的路径，根路径 "/" */
   domain: { id: string; host: string; path: string } | null;
   settings: LandingPageSettings;

@@ -35,6 +35,8 @@ export const testSubmit = (id: string) => post<TestSubmitResult>(`/forms/${enc(i
 export const resetSubmitKey = (id: string) => post<{ key: string }>(`/forms/${enc(id)}/submit-key`);
 export const shopifyStatus = (id: string) => api<ShopifyStatus>(`/forms/${enc(id)}/shopify/status`);
 export const shopifyCustomerFields = (id: string) => api<{ fields: ShopifyCustomerField[] }>(`/forms/${enc(id)}/shopify/customer-fields`);
+/** 往允许的来源里追加一个（服务端原子追加，已有就不动） */
+export const addFormAllowedOrigin = (id: string, origin: string) => post<{ allowedOrigins: string[] }>(`/forms/${enc(id)}/allowed-origins`, { origin });
 export const shopifyPreview = (id: string, settings: ShopifySync, answers: Answers) => post<{ plan: ShopifyPlan | null }>(`/forms/${enc(id)}/shopify/preview`, { settings, answers });
 export const shopifyRecords = (id: string) => api<{ records: ShopifySyncRecord[] }>(`/forms/${enc(id)}/shopify/records?take=50`);
 export const retryShopifyRecord = (id: string, rid: string) => post<{ record: ShopifySyncRecord }>(`/forms/${enc(id)}/shopify/records/${enc(rid)}/retry`);

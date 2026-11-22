@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 import { useOntologyTypes } from "@/features/forms/publish/DataSection";
 import { Section, SettingRow } from "@/features/forms/publish/ui";
 import { updateLandingSettings } from "../api";
+import { displayHost } from "@/features/domains/model";
 import { adMatchRow, lpOntologyStatus } from "../model";
 
 /**
@@ -95,13 +96,20 @@ function GoalRow({ record, canEdit, onRecord }: { record: LandingPageRecord; can
   );
 }
 
-/** 网站数据（晚点）：虚线说明，接上站内行为数据之后这里会有什么；现在「数据」页只有 Kumi 自己记的 */
-export function SiteDataLater() {
+/**
+ * 网站数据：「数据」页是 Kumi 自己记的打开、CTA 点击与表单提交；访问、点击、热图在 Ptengine 里看——页面发到绑了档案的客户域名就自动带上追踪代码
+ * （采集状态写在「地址」里）。
+ */
+export function SiteData({ record }: { record: LandingPageRecord }) {
   return (
-    <section aria-label={t("网站数据（晚点）")} className="flex min-w-0 flex-col gap-1.5 rounded-lg border border-dashed border-border-strong px-4 py-3" data-lp-site-data-later>
-      <h3 className="m-0 text-ui font-medium text-ink-2">{t("网站数据（晚点）")}</h3>
+    <section aria-labelledby="lp-site-data" className="flex min-w-0 flex-col gap-1.5 rounded-lg border border-border-soft bg-surface px-4 py-3" data-lp-site-data={record.domain ? "domain" : "kumi"}>
+      <h3 id="lp-site-data" className="m-0 text-ui font-medium text-ink">
+        {t("网站数据")}
+      </h3>
       <p className="m-0 text-caption text-ink-3">
-        {t("接上 Ptengine 之后：选站点，发布的页面自动带上采集代码；热图、滚动深度、事件、A/B 测试在这页的「数据」里看，也回到本体里的这个对象上。现在「数据」里是 Kumi 自己记的打开、CTA 点击和表单提交。")}
+        {record.domain
+          ? t("页面在 {host} 上，自动带着域名所属 Ptengine 档案的追踪代码：访问、点击、热图在 Ptengine 里看。这里的「数据」是 Kumi 自己记的打开、CTA 点击和表单提交。", { host: displayHost(record.domain.host).primary })
+          : t("「数据」里是 Kumi 自己记的打开、CTA 点击和表单提交。把页面发到绑了 Ptengine 档案的域名后，自动带上追踪代码，访问、点击、热图在 Ptengine 里看。")}
       </p>
     </section>
   );

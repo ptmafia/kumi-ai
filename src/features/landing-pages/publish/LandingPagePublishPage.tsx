@@ -20,7 +20,7 @@ import { checkLandingPage, landingVersions, publishLandingPage, unpublishLanding
 import { hostingLabel, LP_STATUS } from "../model";
 import { AddressSection, type PendingAddress } from "./AddressSection";
 import { ExportsSection, VersionsSection } from "./MoreSections";
-import { OntologySection, SiteDataLater } from "./OntologySection";
+import { OntologySection, SiteData } from "./OntologySection";
 import { PlanSection } from "./PlanSection";
 import { PageAudit } from "./PageAudit";
 import { SeoSection } from "./SeoSection";
@@ -108,7 +108,7 @@ export function LandingPagePublishPage({ record, canEdit, section: rawSection, o
             <div className="flex min-w-0 flex-col gap-4">
               <PlanSection record={record} />
               <OntologySection record={record} canEdit={canEdit} onRecord={onRecord} />
-              <SiteDataLater />
+              <SiteData record={record} />
               <ExportsSection record={record} canEdit={canEdit} />
             </div>
           </div>
@@ -129,14 +129,15 @@ function PublishBar({ record, canEdit, check, everPublished, pending, onRecord, 
   const published = record.status === "published" && record.publishedVersion !== null;
   const s = LP_STATUS[record.status] ?? LP_STATUS.draft;
   const offlineNow = !published && everPublished;
-  // 地址行上有要换的地址时也能发（发布 = 把草稿发到新地址）
+  // 地址行上有要换的地址时也能发（发布 = 把草稿发到新地址）；只换地址、草稿没改时按钮与状态都说「发到新地址」
   const changed = !published || record.hasUnpublishedChanges || !!pending?.target;
+  const moveOnly = published && !record.hasUnpublishedChanges && !!pending?.target;
   return (
     <section aria-label={t("发布状态")} data-lp-publish-status={record.status} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-border-soft bg-surface p-4">
       <StatusPill tone={offlineNow ? "warn" : s.tone}>{offlineNow ? t("lp-status::已下线") : s.label()}</StatusPill>
       <span className="text-ui text-ink tabular-nums">{published ? t("线上是第 {v} 版", { v: record.publishedVersion! }) : offlineNow ? t("地址现在打不开") : t("还没有发布过")}</span>
       <span className="min-w-0 text-caption text-ink-3">
-        {offlineNow ? t("版本和数据都还在：重新发布，或在「版本」里发布某一版。") : !published ? t("发布后页面才能打开，打开、点击、提交开始记数。") : record.hasUnpublishedChanges ? t("草稿里有还没发布的修改") : t("草稿和线上版本一样")}
+        {offlineNow ? t("版本和数据都还在：重新发布，或在「版本」里发布某一版。") : !published ? t("发布后页面才能打开，打开、点击、提交开始记数。") : moveOnly ? t("地址换了，还没发到新地址") : record.hasUnpublishedChanges ? t("草稿里有还没发布的修改") : t("草稿和线上版本一样")}
       </span>
       <div className="min-w-0 flex-1" />
       {published && record.url && (
@@ -156,7 +157,7 @@ function PublishBar({ record, canEdit, check, everPublished, pending, onRecord, 
       {canEdit && (
         <Button size="sm" disabled={!changed || blocking === null || blocking > 0} title={blocking ? t("先处理发布前检查里的问题") : undefined} onClick={() => setOpen(true)} data-lp-publish-open>
           <Send />
-          {published ? t("发布新版本") : offlineNow ? t("重新发布") : t("发布")}
+          {moveOnly ? t("发到新地址") : published ? t("发布新版本") : offlineNow ? t("重新发布") : t("发布")}
         </Button>
       )}
       {canEdit && <PublishDialog open={open} onOpenChange={setOpen} record={record} again={offlineNow} pending={pending} suggestedTitle={check?.suggestedTitle ?? record.name} onRecord={onRecord} onDone={onChanged} onResult={onResult} />}
@@ -186,6 +187,9 @@ function PublishDialog({ open, onOpenChange, record, again, pending, suggestedTi
   const host = hostingLabel(record.planned.host);
   // 地址行上有要换的地址：发到那里（回到 Kumi 地址时完整地址发布后才知道）
   const targetUrl = pending?.target ? (pending.url ?? t("Kumi 地址")) : record.planned.url;
+  // 已发布、要换到新地址：标题「发到新地址」；旧地址会打不开时按钮是危险色、写明会停用旧地址
+  const moving = published && !!pending?.target;
+  const breaks = moving && !!pending?.old?.breaks;
   // 页面标题没填：发布框里多一行，预填建议标题（草稿里第一个标题或页面名称），确认时一起填上
   const [needTitle, setNeedTitle] = useState(false);
   useEffect(() => {
@@ -215,7 +219,7 @@ function PublishDialog({ open, onOpenChange, record, again, pending, suggestedTi
     <Dialog open={open} onOpenChange={(v) => !busy && onOpenChange(v)}>
       <DialogContent size="md">
         <DialogHeader>
-          <DialogTitle>{published ? t("发布新版本") : again ? t("重新发布") : t("发布落地页")}</DialogTitle>
+          <DialogTitle>{moving ? t("发到新地址") : published ? t("发布新版本") : again ? t("重新发布") : t("发布落地页")}</DialogTitle>
           <DialogDescription>{pending?.target ? t("草稿存成新版本，发到「地址」里选的新地址。") : published ? t("草稿存成新版本后发出去，地址不变，访客刷新就看到新版。") : again ? t("把草稿发出去（和最近一版一样时直接用那一版），地址恢复可以打开。") : t("草稿存成第一个版本发出去，之后在这个地址打开。")}</DialogDescription>
         </DialogHeader>
         <DialogBody className="flex flex-col gap-3">
@@ -232,12 +236,19 @@ function PublishDialog({ open, onOpenChange, record, again, pending, suggestedTi
             <span className="truncate font-mono text-caption text-ink" title={targetUrl}>
               {targetUrl}
             </span>
-            <span className="text-micro text-ink-3">{pending?.target?.domainId ? t("你的域名") : host.title}</span>
+            <span className="text-micro text-ink-3">{pending?.target ? (pending.target.domainId ? t("你的域名") : hostingLabel(record.kumi.host).title) : host.title}</span>
           </div>
           {pending?.target && pending.old && (
             <p className={pending.old.breaks ? "m-0 text-caption text-warn-fg" : "m-0 text-caption text-ink-3"} data-lp-publish-old>
               {t("旧地址：")}
               {pending.old.text}
+            </p>
+          )}
+          {moving && !!record.adMatch?.count && (
+            <p className="m-0 text-caption text-warn-fg" data-lp-publish-ads>
+              {breaks
+                ? t("本体里有 {n} 个广告的落地页还是旧地址，换过去后会打不开：先在广告平台把落地页改成新地址", { n: record.adMatch.count })
+                : t("本体里有 {n} 个广告的落地页还是旧地址，能跳转，但建议在广告平台改成新地址", { n: record.adMatch.count })}
             </p>
           )}
           {pending?.slugPending && <p className="m-0 text-caption text-warn-fg">{t("地址里的名字还没保存：这次仍发到上面的地址，名字在「地址」里保存后再换。")}</p>}
@@ -252,9 +263,9 @@ function PublishDialog({ open, onOpenChange, record, again, pending, suggestedTi
           <Button variant="secondary" disabled={busy} onClick={() => onOpenChange(false)}>
             {t("取消")}
           </Button>
-          <Button disabled={busy || (needTitle && !title.trim())} onClick={() => void submit()} data-lp-publish-confirm>
+          <Button variant={breaks ? "danger" : "primary"} disabled={busy || (needTitle && !title.trim())} onClick={() => void submit()} data-lp-publish-confirm>
             {busy && <Spinner className="size-3.5" />}
-            {published ? t("发布新版本") : again ? t("重新发布") : t("发布")}
+            {breaks ? t("发布并停用旧地址") : moving ? t("发到新地址") : published ? t("发布新版本") : again ? t("重新发布") : t("发布")}
           </Button>
         </DialogFooter>
       </DialogContent>

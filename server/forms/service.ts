@@ -343,6 +343,33 @@ export async function updateSettings(ctx: Context, id: string, patch: { collect?
   await repo(Forms).update({ id: row.id, workspaceId: ctx.workspaceId }, { settings: JSON.stringify(next), updatedAt: now() });
 }
 
+/**
+ * 往「允许的来源」里追加一个来源（发布页「把客户域名加进允许来源」）：按读到的设置原文条件写，别人同时改过就重读再追加（不整份覆盖别人的修改）；
+ * 已经有了（按 ASCII 主机比较）就不动。权限同改设置（表单 edit + 编辑者以上）。
+ */
+export async function addAllowedOrigin(ctx: Context, id: string, origin: string): Promise<string[]> {
+  const { originAllowed } = await import("./public.ts");
+  let o: URL;
+  try {
+    o = new URL(origin);
+  } catch {
+    fail(400, "来源要是完整的网址，例如 https://lp.brand.com", undefined, { code: "invalid_origin" });
+  }
+  if (o!.protocol !== "https:" && o!.protocol !== "http:") fail(400, "来源要是完整的网址，例如 https://lp.brand.com", undefined, { code: "invalid_origin" });
+  const want = o!.origin;
+  for (let i = 0; i < 5; i++) {
+    const { row } = await loadForm(ctx, id, "edit");
+    const raw = row.settings;
+    const cur = settingsOf(row);
+    const list = cur.collect.allowedOrigins.filter((x) => x.trim());
+    if (originAllowed(want, list.map((x) => { try { return new URL(x).origin; } catch { return x; } }))) return list;
+    const next = normalizeSettings({ ...cur, collect: { ...cur.collect, allowedOrigins: [...list, want] } });
+    const r = await repo(Forms).update({ id: row.id, workspaceId: ctx.workspaceId, settings: raw }, { settings: JSON.stringify(next), updatedAt: now() });
+    if (r.affected) return next.collect.allowedOrigins;
+  }
+  fail(409, "表单设置刚被别人改过，请再试一次", undefined, { code: "form_settings_busy" });
+}
+
 // ── 发布 / 状态 / 版本 ─────────────────────────────────────────────────
 
 /**

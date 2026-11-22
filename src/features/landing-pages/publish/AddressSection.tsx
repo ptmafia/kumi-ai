@@ -2,9 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { PencilLine } from "lucide-react";
 import type { LandingPagePublishResult, LandingPageRecord } from "../../../../shared/landing-pages/api.ts";
-import type { DomainListItem } from "../../../../shared/domains/api.ts";
+import type { DomainListItem, DomainPathCheck } from "../../../../shared/domains/api.ts";
 import { SLUG_RE } from "../../../../shared/landing-pages/source.ts";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { CopyButton } from "@/components/CopyButton";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -16,8 +17,8 @@ import { joinList, t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { ApiError } from "@/lib/apiClient";
 import { CopyField, Section } from "@/features/forms/publish/ui";
-import { updateFormSettings } from "@/features/forms/api";
-import { getDomain, listProfiles, type DomainView } from "@/features/domains/api";
+import { addFormAllowedOrigin } from "@/features/forms/api";
+import { checkDomainPath, getDomain, listProfiles, type DomainView } from "@/features/domains/api";
 import { AddDomainDialog } from "@/features/domains/AddDomainDialog";
 import { useDomainList } from "@/features/domains/DomainList";
 import { DomainStatus, Dot } from "@/features/domains/DomainStatus";
@@ -67,14 +68,23 @@ export function AddressSection({
   onPending: (p: PendingAddress | null) => void;
 }) {
   const domains = useDomainList(true);
-  if (!domains.data && !domains.error)
+  if (!domains.data)
     return (
       <Section title={t("地址")} description={t("PC 与手机同一个地址，按屏幕宽度切换。")}>
-        <Skeleton className="h-8" />
+        {domains.error ? (
+          <p role="alert" className="m-0 flex flex-wrap items-center gap-2 text-caption text-err-fg" data-lp-address-load-error>
+            {t("地址设置没取到：{error}", { error: domains.error })}
+            <Button size="sm" variant="secondary" onClick={() => void domains.reload()}>
+              {t("重试")}
+            </Button>
+          </p>
+        ) : (
+          <Skeleton className="h-8" />
+        )}
       </Section>
     );
   if (!domains.enabled) return <KumiAddress record={record} canEdit={canEdit} onRecord={onRecord} />;
-  return <DomainAddress record={record} canEdit={canEdit} onRecord={onRecord} items={domains.data!.items} atLimit={domains.data!.used >= domains.data!.limit} reload={domains.reload} result={result} onResult={onResult} onPending={onPending} />;
+  return <DomainAddress record={record} canEdit={canEdit} onRecord={onRecord} items={domains.data.items} atLimit={domains.data.used >= domains.data.limit} canAdd={domains.data.canAdd} reload={domains.reload} result={result} onResult={onResult} onPending={onPending} />;
 }
 
 function DomainAddress({
@@ -83,6 +93,7 @@ function DomainAddress({
   onRecord,
   items,
   atLimit,
+  canAdd,
   reload,
   result,
   onResult,
@@ -93,6 +104,7 @@ function DomainAddress({
   onRecord: (r: LandingPageRecord) => void;
   items: DomainListItem[];
   atLimit: boolean;
+  canAdd: boolean;
   reload: () => Promise<void>;
   result: LandingPagePublishResult | null;
   onResult: (r: LandingPagePublishResult | null) => void;
@@ -108,12 +120,12 @@ function DomainAddress({
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [adding, setAdding] = useState(false);
-  const [added, setAdded] = useState<{ id: string; host: string } | null>(null);
   const [guide, setGuide] = useState<string | null>(null);
   const [planHint, setPlanHint] = useState<string | null>(null);
   const [profiles, setProfiles] = useState<Map<string, string>>(new Map());
   const [view, setView] = useState<DomainView | null>(null);
-  const [checking, setChecking] = useState(false);
+  // 路径实时检查（GET /domains/:id/path-check，防抖）：这一个域名 + 路径的结论
+  const [check, setCheck] = useState<{ domainId: string; path: string; status: DomainPathCheck["status"] } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   // 保存了 / 别处改了地址：草稿换成页面记着的
@@ -155,35 +167,29 @@ function DomainAddress({
   const usable = !!selected && options.usable.some((o) => o.id === selected.id);
   const pv = selected ? pathPreview(selected.host, path) : null;
 
-  // 选中的域名详情（这个域名下的页面 → 路径占用；所属档案；Ptengine 采集）：换域名时马上取，改路径时防抖再取一次
-  const viewId = useRef<string | null>(null);
+  // 选中的域名详情（所属档案、Ptengine 采集、看得到的页面——占用时说出是哪一页）：换域名时取
   useEffect(() => {
-    if (!domainId) {
-      viewId.current = null;
-      return setView(null);
-    }
+    if (!domainId) return setView(null);
     let live = true;
-    setChecking(true);
-    const timer = setTimeout(
-      () =>
-        void getDomain(domainId)
-          .then(
-            (v) => {
-              if (!live) return;
-              viewId.current = v.id;
-              setView(v);
-            },
-            () => live && setView(null),
-          )
-          .finally(() => live && setChecking(false)),
-      viewId.current === domainId ? 400 : 0,
-    );
+    void getDomain(domainId).then((v) => live && setView(v), () => live && setView(null));
+    return () => void (live = false);
+  }, [domainId]);
+  // 路径占用：输入停下 300ms 后问服务端（看不到的页面占着也能准确知道，但不透露是哪一页）
+  useEffect(() => {
+    if (!domainId || !pv || pv.error) return;
+    if (check && check.domainId === domainId && check.path === pv.path) return;
+    let live = true;
+    const timer = setTimeout(() => void checkDomainPath(domainId, pv.path, record.id).then((r) => live && setCheck({ domainId, path: r.path, status: r.status }), () => undefined), 300);
     return () => ((live = false), clearTimeout(timer));
-  }, [domainId, pv?.path]);
+  }, [domainId, pv?.path, pv?.error]); // eslint-disable-line react-hooks/exhaustive-deps
+  const checked = !!pv && !!domainId && check?.domainId === domainId && check.path === pv.path ? check.status : null;
+  const checking = !!domainId && !!pv && !pv.error && !checked;
   const domainView = view && view.id === domainId ? view : null;
   const actions = useGuideActions(domainView, setView);
 
-  const holder = pv && domainView ? pathHolder(pv.path, domainView.pages, record.id) : null;
+  const taken = checked === "taken";
+  // 占着的那一页你看得到：说出名字、给「打开它」；看不到只说被占用
+  const holder = taken && pv && domainView ? pathHolder(pv.path, domainView.pages, record.id) : null;
   const slugNext = slug.trim().toLowerCase();
   const slugOk = SLUG_RE.test(slugNext);
   const dirty = domainId !== current || (domainId ? pv!.path !== currentPath : slugNext !== record.slug);
@@ -191,8 +197,10 @@ function DomainAddress({
   const localError = domainId
     ? pv!.error
       ? PATH_ERROR[pv!.error]()
-      : holder
-        ? t("{url} 已被「{name}」使用：换个路径，或先把那页下线", { url: pv!.url, name: holder.name })
+      : taken
+        ? holder
+          ? t("{url} 已被「{name}」使用：换个路径，或先把那页下线", { url: pv!.url, name: holder.name })
+          : t("{url} 已经有别的页面在用了，换一个路径", { url: pv!.url })
         : selected && !usable
           ? t("{host} 还没连上（{status}），连上之后才能发布到这里", { host: displayHost(selected.host, selected.unicode).primary, status: pendingStatus })
           : null
@@ -201,10 +209,10 @@ function DomainAddress({
       : null;
   const error = localError ?? serverError;
   const valid = !localError && (domainId ? usable : slugOk);
-  const kumiUrl = !current ? addressPreview(record.planned, record.slug, slugNext) : null;
+  const kumiUrl = addressPreview(record.kumi, record.slug, slugNext);
   const targetUrl = domainId ? pv!.url : kumiUrl;
   const from = currentEnd(record);
-  const to: AddressEnd = domainId ? { kind: "domain", url: pv!.url } : { kind: record.planned.host === "edge" && !current ? "edge" : "kumi", url: kumiUrl ?? "" };
+  const to: AddressEnd = domainId ? { kind: "domain", url: pv!.url } : { kind: record.kumi.host === "edge" ? "edge" : "kumi", url: kumiUrl };
   const old = published && dirty ? oldAddressCopy(from, to) : null;
 
   // 告诉发布按钮：有效的修改照它发
@@ -214,7 +222,7 @@ function DomainAddress({
     const send = pendingRef.current;
     if (!dirty || !valid) return send(null);
     if (domainId) send({ target: { domainId, path: pv!.path }, url: pv!.url, old, slugPending: false });
-    else if (current) send({ target: { domainId: null }, url: null, old, slugPending: slugNext !== record.slug });
+    else if (current) send({ target: { domainId: null }, url: slugNext === record.slug ? kumiUrl : null, old, slugPending: slugNext !== record.slug });
     else send({ target: null, url: null, old: null, slugPending: true });
   }, [dirty, valid, domainId, pv?.path, pv?.url, current, slugNext, record.slug, old?.text]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => pendingRef.current(null), []);
@@ -281,6 +289,8 @@ function DomainAddress({
   };
 
   const hintId = `lp-address-hint-${record.id}`;
+  // 还在接入的域名（等待 DNS / 证书签发中）：地址区常驻一行，点开接入指引（最多列 3 个）
+  const connecting = options.pending.filter((o) => { const d = items.find((x) => x.id === o.id); return d && (d.status === "dns_pending" || d.status === "issuing"); });
   const attention = record.domain && selected?.id === current && selected.status === "attention" ? selected : null;
   const profileOf = domainView?.profile ?? null;
   return (
@@ -292,7 +302,7 @@ function DomainAddress({
             options={options}
             value={domainId}
             onValue={pickDomain}
-            onAdd={atLimit ? undefined : () => setAdding(true)}
+            onAdd={atLimit || !canAdd ? undefined : () => setAdding(true)}
             kumiHint={current ? undefined : t("现在")}
             profileName={profileName}
             input={domainId ? path : slug}
@@ -322,7 +332,7 @@ function DomainAddress({
               <code className="min-w-0 rounded-xs bg-surface-2 px-1.5 py-0.5 font-mono [overflow-wrap:anywhere] text-ink" data-user-content>
                 {targetUrl}
               </code>
-              {domainId && valid && (checking ? <span className="text-ink-3">{t("正在检查…")}</span> : domainView && (
+              {domainId && valid && (checking ? <span className="text-ink-3">{t("正在检查…")}</span> : checked === "available" && (dirty || !published) && (
                 <span className="inline-flex items-center gap-1 text-ok-fg" data-lp-path-ok>
                   <Dot tone="ok" />
                   {t("路径可用")}
@@ -330,6 +340,11 @@ function DomainAddress({
               ))}
             </p>
           ) : null}
+          {!domainId && !dirty && canEdit && (
+            <p className="m-0 text-caption text-ink-3" data-lp-address-tip>
+              {options.usable.length ? t("地址里的名字可以直接改；也可以在左边换成你的域名。") : canAdd ? t("地址里的名字可以直接改；想用自己的域名，在左边选「添加域名…」。") : t("地址里的名字可以直接改。")}
+            </p>
+          )}
           {pv?.normalized && !pv.error && (
             <p className="m-0 text-caption text-ink-3" data-lp-path-normalized>
               {t("会保存为")} <code className="rounded-xs bg-surface-2 px-1.5 py-0.5 font-mono text-ink-2">{pv.path}</code>
@@ -339,7 +354,7 @@ function DomainAddress({
             <p className="m-0 text-caption text-ink-3" data-lp-address-notes>
               {pv?.root && t("访客打开域名本身就是这页；一个域名只有一个根路径页面。") + " "}
               {domainView ? (profileOf ? t("计入档案「{name}」，自动带上 Ptengine 追踪代码。", { name: profileOf.name ?? t("看不到的档案") }) : t("这个域名没绑 Ptengine 档案：页面不带追踪代码。")) : null}
-              {planHint && " " + t("按企划引用的档案「{name}」默认选了这个域名；不用的话换回 Kumi 地址。", { name: profileName(planHint) ?? "" })}
+              {planHint && " " + t("按企划默认选了这个域名（企划引用了档案「{name}」）。", { name: profileName(planHint) ?? "" })}
             </p>
           )}
           {old && !error && (
@@ -348,11 +363,19 @@ function DomainAddress({
               {old.text}
             </p>
           )}
-          {added && !(domainId === added.id && usable) && (
-            <p className="m-0 text-caption text-ink-3" data-lp-address-added>
-              {t("{host} 接入后就能在这里选它。", { host: added.host })}{" "}
-              <Button variant="link" size="sm" onClick={() => setGuide(added.id)}>
+          {connecting.slice(0, 2).map((d) => (
+            <p key={d.id} className="m-0 text-caption text-ink-3" data-lp-address-connecting={d.id}>
+              <Dot tone={d.tone} className="mr-1.5 align-middle" />
+              {t("{host} 接入中（{status}），连上后就能在这里选它。", { host: d.label, status: d.status })}{" "}
+              <Button variant="link" size="sm" className="align-baseline" onClick={() => setGuide(d.id)}>
                 {t("查看接入指引")}
+              </Button>
+            </p>
+          ))}
+          {connecting.length > 2 && (
+            <p className="m-0 text-caption text-ink-3">
+              <Button variant="link" size="sm" asChild>
+                <a href={toHash({ name: "assets", kind: "domain" })}>{t("另有 {n} 个域名在接入，在资产库「域名」里看", { n: connecting.length - 2 })}</a>
               </Button>
             </p>
           )}
@@ -361,10 +384,10 @@ function DomainAddress({
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1" data-lp-address-actions>
             <Button size="sm" disabled={!valid || busy} onClick={apply} data-lp-address-save>
               {busy && <Spinner className="size-3.5" />}
-              {published ? t("发到新地址") : t("保存地址")}
+              {published ? t("发到新地址") : planHint ? t("用这个地址") : t("保存地址")}
             </Button>
             <Button size="sm" variant="ghost" disabled={busy} onClick={reset} data-lp-address-cancel>
-              {t("取消")}
+              {planHint ? t("换回 Kumi 地址") : t("取消")}
             </Button>
             {!published && valid && (domainId || (current && slugNext === record.slug)) && <span className="min-w-0 text-caption text-ink-3">{t("也可以直接点「发布」，会发到这个地址。")}</span>}
           </div>
@@ -385,12 +408,8 @@ function DomainAddress({
           onAdded={(v) => {
             void reload();
             if (v.status === "active") pickDomain(v.id);
-            else setAdded({ id: v.id, host: displayHost(v.host, v.unicode).primary });
           }}
-          onChanged={(v) => {
-            void reload();
-            if (v.status === "active" && added?.id === v.id) (setAdded(null), pickDomain(v.id));
-          }}
+          onChanged={() => void reload()}
         />
       )}
       {guide && <SetupGuideDialog domainId={guide} onClose={() => setGuide(null)} onChanged={() => void reload()} />}
@@ -401,9 +420,20 @@ function DomainAddress({
         description={
           <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-ui" data-lp-address-confirm>
             <dt className="text-ink-3">{t("新地址")}</dt>
-            <dd className="m-0 font-mono text-caption [overflow-wrap:anywhere] text-ink">{targetUrl ?? t("Kumi 地址（保存后显示完整地址）")}</dd>
+            <dd className="m-0 font-mono text-caption [overflow-wrap:anywhere] text-ink">{targetUrl}</dd>
             <dt className="text-ink-3">{t("旧地址")}</dt>
             <dd className={cn("m-0 [overflow-wrap:anywhere]", old?.breaks ? "text-warn-fg" : "text-ink")}>{old?.text}</dd>
+            {!!record.adMatch?.count && old && (
+              <>
+                <dt className="text-ink-3">{t("广告")}</dt>
+                <dd className="m-0 flex min-w-0 flex-wrap items-center gap-x-2 text-warn-fg" data-lp-address-ads>
+                  {old.breaks
+                    ? t("本体里有 {n} 个广告的落地页还是旧地址，换过去后会打不开：先在广告平台把落地页改成新地址", { n: record.adMatch.count })
+                    : t("本体里有 {n} 个广告的落地页还是旧地址，能跳转，但建议在广告平台改成新地址", { n: record.adMatch.count })}
+                  {targetUrl && <CopyButton text={targetUrl} label={t("复制新地址")} />}
+                </dd>
+              </>
+            )}
             {domainId && (
               <>
                 <dt className="text-ink-3">Ptengine</dt>
@@ -452,7 +482,7 @@ function FormOriginsNotice({ pageId, domainId, host }: { pageId: string; domainI
   const addAll = async () => {
     setBusy(true);
     try {
-      for (const f of editable) await updateFormSettings(f.id, { collect: { allowedOrigins: [...f.allowedOrigins, data.origin!] } });
+      for (const f of editable) await addFormAllowedOrigin(f.id, data.origin!);
       toast.success(t("已把 {host} 加进允许来源", { host }));
       load();
     } catch (e) {

@@ -5,13 +5,15 @@
 //   PATCH  /api/domains/:id                   { profileAssetId, confirm?, registerPtengine? } → 详情（有已发布页面时先 409 domain_profile_confirm）
 //   DELETE /api/domains/:id?takeDownAll=1&removeFromProfile=1 → { ok, ptengineRemove? }（有已发布页面时 409 domain_has_pages）
 //   POST   /api/domains/:id/check | reissue | restart → 详情
+//   GET    /api/domains/:id/path-check?path=&pageId= → { path, status }（路径实时检查：available / taken / invalid / reserved / too_long）
+//   POST   /api/domains/:id/redeploy { mode: retry | continue } → 详情（换档案后页面的重新部署：重试 / 继续）
 //   POST   /api/domains/:id/ptengine/recheck  → 详情 + recheck（Ptengine 档案设置里看到了 / 没看到）
 //   POST   /api/domains/:id/ptengine/register { confirm: true } → 详情（开关关着 409 ptengine_reg_unavailable）
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { parse, type Context } from "../store";
 import { requestLocale } from "../locale.ts";
-import { addDomain, checkNow, deleteDomain, domainView, isDomainId, listDomains, reissueDomain, restartDomain, setDomainProfile } from "./service.ts";
+import { addDomain, checkDomainPath, checkNow, deleteDomain, domainView, isDomainId, listDomains, redeployDomain, reissueDomain, restartDomain, setDomainProfile } from "./service.ts";
 import { recheckRegistration, registerTrackingDomain } from "./ptengine-reg.ts";
 
 type Helpers = { send: (res: ServerResponse, data: unknown, status?: number) => void; json: (req: IncomingMessage, max?: number) => Promise<any> };
@@ -43,10 +45,18 @@ export async function handleDomainsApi(req: IncomingMessage, res: ServerResponse
     }
     return false;
   }
+  if (parts.length === 3 && parts[2] === "path-check" && method === "GET") {
+    const q = parse(z.object({ path: z.string().max(1000), pageId: z.string().max(80).optional() }), { path: url.searchParams.get("path") ?? "", ...(url.searchParams.get("pageId") ? { pageId: url.searchParams.get("pageId") } : {}) });
+    return send(res, await checkDomainPath(ctx, id, q.path, q.pageId ?? null)), true;
+  }
   if (parts.length === 3 && method === "POST") {
     if (parts[2] === "check") return send(res, await checkNow(ctx, id)), true;
     if (parts[2] === "reissue") return send(res, await reissueDomain(ctx, id)), true;
     if (parts[2] === "restart") return send(res, await restartDomain(ctx, id)), true;
+    if (parts[2] === "redeploy") {
+      const b = parse(z.object({ mode: z.enum(["retry", "continue"]) }).strict(), await json(req, 1024));
+      return send(res, await redeployDomain(ctx, id, b.mode, requestLocale(req))), true;
+    }
   }
   if (parts.length === 4 && parts[2] === "ptengine" && method === "POST") {
     if (parts[3] === "recheck") {

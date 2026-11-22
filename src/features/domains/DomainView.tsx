@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ExternalLink, FileText, Sparkles } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { go } from "@/app/useRoute";
@@ -9,7 +10,7 @@ import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { Section } from "@/features/forms/publish/ui";
 import { RedeployNotice } from "@/features/landing-pages/code/RedeployNotice";
-import { getDomain, listProfiles, type DomainView as DomainViewData } from "./api";
+import { getDomain, listProfiles, redeployDomain, type DomainView as DomainViewData } from "./api";
 import { ChangeProfileDialog, DeleteDomainDialog } from "./DomainActions";
 import { DomainStatus, Dot } from "./DomainStatus";
 import { CheckNowButton, GUIDE_LEAD, GuideFooterNote, PtengineRegPanel, RecordsTable, SetupGuideBody, useCelebration, useGuideActions, useGuidePolling } from "./SetupGuide";
@@ -28,6 +29,7 @@ export function DomainView({ assetId, onChanged, onDeleted }: { assetId: string;
   const [error, setError] = useState("");
   const [profiles, setProfiles] = useState<ProfileOption[] | null>(null);
   const [dialog, setDialog] = useState<null | "profile" | "delete">(null);
+  const [redeploying, setRedeploying] = useState(false);
   const load = useCallback(() => {
     setError("");
     getDomain(assetId).then(setView, (e) => setError((e as Error).message));
@@ -36,6 +38,13 @@ export function DomainView({ assetId, onChanged, onDeleted }: { assetId: string;
   const actions = useGuideActions(view, setView);
   useGuidePolling(view, setView);
   const celebrate = useCelebration(view);
+  // 页面重新部署进行中：每 5 秒刷新进度
+  const redeployLive = view?.redeploy?.status === "queued" || view?.redeploy?.status === "running";
+  useEffect(() => {
+    if (!redeployLive) return;
+    const timer = setInterval(() => void getDomain(assetId).then(setView, () => undefined), 5000);
+    return () => clearInterval(timer);
+  }, [redeployLive, assetId]);
   // 改档案的选择器要档案列表：打开对话框时再取
   const openProfile = () => {
     setDialog("profile");
@@ -128,7 +137,17 @@ export function DomainView({ assetId, onChanged, onDeleted }: { assetId: string;
               <dt className="text-ink-3">{t("追踪代码")}</dt>
               <dd className="m-0 text-ink">{view.profile ? t("自动注入（档案「{name}」）", { name: view.profile.name ?? t("看不到的档案") }) : t("不注入（没有归属档案）")}</dd>
             </dl>
-            <RedeployNotice state={view.redeploy} busy={false} canEdit={false} onRetry={() => undefined} />
+            <RedeployNotice
+              state={view.redeploy}
+              busy={redeploying}
+              canEdit={canEdit}
+              onRetry={(mode) => {
+                setRedeploying(true);
+                redeployDomain(view.id, mode)
+                  .then(setView, (e) => toast.error(t("没能重新开始：{error}", { error: (e as Error).message })))
+                  .finally(() => setRedeploying(false));
+              }}
+            />
           </Section>
           <Section title={t("状态与历史")}>
             <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-caption" data-domain-history>
@@ -177,13 +196,14 @@ function HistoryRow({ at, label, warn }: { at: number | null; label: string; war
 
 /** 这个域名下的页面：路径 → 页面（根路径写 /），点了去页面的发布页；看不到的只计数 */
 function PagesSection({ view }: { view: DomainViewData }) {
-  const pages = [...view.pages].sort((a, b) => (a.path || "/").localeCompare(b.path || "/"));
+  const offline = new Set((view.offlinePages ?? []).map((p) => p.id));
+  const pages = [...view.pages, ...(view.offlinePages ?? [])].sort((a, b) => (a.path || "/").localeCompare(b.path || "/"));
   const n = pages.length + view.hiddenPages;
   let body: ReactNode;
   if (!n)
     body = (
       <p className="m-0 text-caption text-ink-3" data-domain-pages-empty>
-        {view.status === "active" ? t("还没有页面发布到这里。在落地页的发布页把「地址」换成这个域名。") : t("连上之后，在落地页的发布页把「地址」换成这个域名。")}
+        {view.status === "active" ? t("还没有页面发布到这里。打开一个落地页的发布页，把「地址」换成这个域名。") : t("连上之后，在落地页的发布页把「地址」换成这个域名。")}
       </p>
     );
   else
@@ -201,10 +221,16 @@ function PagesSection({ view }: { view: DomainViewData }) {
                   {p.name}
                 </span>
               </Button>
-              <span className="ml-auto flex shrink-0 items-center gap-1.5 text-caption text-ink-2">
-                <Dot tone="ok" />
-                {t("线上")}
-              </span>
+              {offline.has(p.id) ? (
+                <span className="ml-auto shrink-0 text-caption text-ink-3" title={t("下线了，地址还留着：恢复上线回到这里；别的页面要用这个路径时会让出")}>
+                  {t("已下线 · 404")}
+                </span>
+              ) : (
+                <span className="ml-auto flex shrink-0 items-center gap-1.5 text-caption text-ink-2">
+                  <Dot tone="ok" />
+                  {t("线上")}
+                </span>
+              )}
               {p.url && (
                 <Button variant="ghost" size="icon-sm" asChild className="shrink-0">
                   <a href={p.url} target="_blank" rel="noreferrer noopener" aria-label={t("打开 {path}", { path: p.path || "/" })} title={p.url}>
@@ -220,6 +246,13 @@ function PagesSection({ view }: { view: DomainViewData }) {
     );
   return (
     <Section
+      actions={
+        view.status === "active" && view.permission !== "view" ? (
+          <Button variant="secondary" size="sm" onClick={() => go({ name: "landingPages" })} data-domain-publish-here>
+            {t("发布一个页面到这里")}
+          </Button>
+        ) : undefined
+      }
       title={
         <span className="flex items-baseline gap-2">
           {t("这个域名下的页面")}

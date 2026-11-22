@@ -119,7 +119,7 @@ export async function compileDomainTools(tc: ToolContext, kit: Kit): Promise<Kum
         ptengineRegDomain: v.ptengineRegDomain,
         ptengineSettingsUrl: v.ptengine.settingsUrl,
         expiresAt: v.expiresAt,
-        next: "把 records 的两条记录原样告诉用户（每条分行写类型、主机记录 hostLabel、值，用行内代码，不用表格），请用户在域名的 DNS 服务商那里添加；Kumi 会自动检测并签发 HTTPS 证书，连上后（domain_status 的 status 为 active）才能发布到这个域名。",
+        next: "对话里这一步下面已经原地显示了这个域名的接入指引卡（两条 DNS 记录可直接复制、实时检测状态、Ptengine 登记提醒）。回复里不要再复述记录，用一两句话说下一步：去域名的 DNS 服务商那里照卡片加好两条记录，Kumi 会自动检测并签发 HTTPS 证书，连上后（domain_status 的 status 为 active）就能发布到这个域名。绑的档案和用户说的不一样时提一句。",
       });
     }),
   };

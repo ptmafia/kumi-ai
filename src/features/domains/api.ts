@@ -1,6 +1,6 @@
 // 域名的接口（契约 shared/domains/api.ts，服务端 server/domains/api.ts，docs/API.md「域名」）。
 import { api, del, patch, post } from "@/api";
-import type { DomainList, DomainView, PtengineRecheck } from "../../../shared/domains/api.ts";
+import type { DomainList, DomainPathCheck, DomainView, PtengineRecheck } from "../../../shared/domains/api.ts";
 import type { LibraryItem } from "@/features/assets/library";
 import type { ProfileOption } from "./model";
 
@@ -9,6 +9,8 @@ export type { DomainList, DomainListItem, DomainView, DomainPageRef, PtengineRec
 const path = (id: string) => `/domains/${encodeURIComponent(id)}`;
 
 export const listDomains = () => api<DomainList>("/domains");
+/** 路径实时检查（只读）：规范化路径与结论；pageId = 正在改的那一页（自己占着不算） */
+export const checkDomainPath = (id: string, p: string, pageId?: string) => api<DomainPathCheck>(`${path(id)}/path-check?${new URLSearchParams({ path: p, ...(pageId ? { pageId } : {}) })}`);
 export const getDomain = (id: string) => api<DomainView>(path(id));
 export const addDomain = (body: { host: string; profileAssetId?: string | null; registerPtengine?: boolean }) => post<DomainView>("/domains", body);
 export const checkDomain = (id: string) => post<DomainView>(`${path(id)}/check`);
@@ -19,6 +21,8 @@ export const setDomainProfile = (id: string, body: { profileAssetId: string | nu
 /** 有已发布页面时 409 domain_has_pages（details.pages / hidden）；takeDownAll = 全部下线后删除 */
 export const deleteDomain = (id: string, o: { takeDownAll?: boolean; removeFromProfile?: boolean } = {}) =>
   del(`${path(id)}${o.takeDownAll || o.removeFromProfile ? `?${new URLSearchParams({ ...(o.takeDownAll ? { takeDownAll: "1" } : {}), ...(o.removeFromProfile ? { removeFromProfile: "1" } : {}) })}` : ""}`) as Promise<{ ok: true; ptengineRemove?: "removed" | "failed" }>;
+/** 换档案后这个域名上页面的重新部署：失败 / 部分失败「重试」，截断「继续」 */
+export const redeployDomain = (id: string, mode: "retry" | "continue") => post<DomainView>(`${path(id)}/redeploy`, { mode });
 export const recheckPtengine = (id: string) => post<DomainView & { recheck: PtengineRecheck }>(`${path(id)}/ptengine/recheck`);
 export const registerPtengine = (id: string) => post<DomainView>(`${path(id)}/ptengine/register`, { confirm: true });
 

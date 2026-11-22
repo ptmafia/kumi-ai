@@ -261,6 +261,18 @@ if (process.env.T20_COMPARE === "1") {
   rmSync(tmp, { recursive: true, force: true });
   process.exit(0);
 }
+// 只有查看权限的成员（页头入口按权限叫：「查看页面」「退出预览」，不出现「回到编辑」）
+const VIEWER_EMAIL = `viewer-${randomBytes(3).toString("hex")}@example.test`;
+{
+  const inv = await app.request("/members", "POST", { email: VIEWER_EMAIL, role: "viewer" });
+  if (inv.status !== 200) throw new Error("邀请查看者失败 " + inv.status);
+  const token = String(inv.body.inviteUrl).split("/#/invite/")[1];
+  const r = await fetch(app.base + `/api/invites/${token}/accept`, { method: "POST", headers: { "content-type": "application/json", origin: app.base }, body: JSON.stringify({ name: "viewer", password: OWNER_PASSWORD }) });
+  if (r.status !== 200) throw new Error("查看者接受邀请失败 " + r.status);
+  // 「撤回走查页」分享给工作空间（只读）：查看者看得到
+  const sh = await app.request(`/assets/${pages.undo}/sharing`, "PUT", { visibility: "view" });
+  if (sh.status !== 200) throw new Error("分享失败 " + sh.status);
+}
 await app.close();
 
 // ---------------------------------------------------------------- 生产构建的 Kumi（独立端口、临时数据目录）
@@ -349,9 +361,9 @@ try {
 }
 
 // ---------------------------------------------------------------- 浏览器
-async function openCtx(width, height, locale = "zh-CN") {
+async function openCtx(width, height, locale = "zh-CN", email = ownerEmail) {
   const c = await browser.newContext({ viewport: { width, height }, locale });
-  const r = await c.request.post(BASE + "/api/auth/login", { data: { email: ownerEmail, password: OWNER_PASSWORD }, headers: { origin: BASE } });
+  const r = await c.request.post(BASE + "/api/auth/login", { data: { email, password: OWNER_PASSWORD }, headers: { origin: BASE } });
   if (r.status() !== 200) throw new Error("登录失败 " + r.status());
   await c.request.patch(BASE + "/api/auth/locale", { data: { locale: locale.slice(0, 2) }, headers: { origin: BASE } });
   const page = await c.newPage();
@@ -830,6 +842,28 @@ async function ui() {
     if (state === "running") await shot(page, "1440-15-b-locked");
   }
   await pgQuery(`UPDATE ab_tests SET status = 'draft', stage = NULL, error = NULL WHERE id = $1`, [testId]);
+
+  // ── 只有查看权限的成员：发布页右上角是「查看页面」（进只读编辑器），预览里是「退出预览」，发布前检查里是「在编辑器里看」——没有「回到编辑」
+  {
+    const v = await openCtx(1440, 900, "zh-CN", VIEWER_EMAIL);
+    await v.page.goto(`${BASE}/#/landing-pages/${pages.undo}/publish`);
+    await v.page.waitForSelector("[data-lp-back-edit]", { timeout: 20_000 });
+    await sleep(600);
+    const head = await v.page.evaluate(() => ({ mode: document.querySelector("[data-lp-back-edit]")?.getAttribute("data-lp-back-edit"), text: document.querySelector("[data-lp-back-edit]")?.textContent, check: document.querySelector("[data-lp-check-open]")?.textContent, edit: [...document.querySelectorAll("button, a")].some((b) => /^(回到编辑|去编辑器)$/.test((b.textContent ?? "").trim())) }));
+    check("查看者：发布页右上角「查看页面」、发布前检查「在编辑器里看」，页面上没有「回到编辑 / 去编辑器」", head.mode === "view" && /查看页面/.test(head.text ?? "") && /在编辑器里看/.test(head.check ?? "") && !head.edit, JSON.stringify(head));
+    await shot(v.page, "1440-40-viewer-publish");
+    await v.page.click("[data-lp-back-edit]");
+    await v.page.waitForSelector("[data-lp-canvas-mount] iframe", { timeout: 60_000 });
+    await v.page.waitForSelector('[data-editor-banner="readonly"]', { timeout: 15_000 }).catch(() => null);
+    check("查看者点「查看页面」进只读编辑器（顶上写只能查看）", !!(await v.page.$('[data-editor-banner="readonly"]')), "");
+    await v.page.click("[data-lp-preview]");
+    await sleep(1500);
+    // 窄于 1500 时按钮只留图标：按读屏名字核对
+    const pv = await v.page.evaluate(() => ({ label: document.querySelector("[data-lp-preview]")?.getAttribute("aria-label"), edit: [...document.querySelectorAll("[data-lp-topbar] button")].some((b) => /回到编辑/.test(`${b.getAttribute("aria-label") ?? ""}${b.textContent}`)) }));
+    check("查看者在预览里：按钮是「退出预览」，没有「回到编辑」", /退出预览/.test(pv.label ?? "") && !pv.edit, JSON.stringify(pv));
+    await shot(v.page, "1440-41-viewer-preview");
+    await v.c.close();
+  }
 
   // ── 英文界面：文案只叫 A/B test，不出现 experiment / experience
   const e = await openCtx(1440, 900, "en-US");

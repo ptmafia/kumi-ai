@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { CircleAlert, CircleCheck, ExternalLink, PencilLine, PowerOff, Send } from "lucide-react";
+import { CircleAlert, CircleCheck, ExternalLink, Eye, PencilLine, PowerOff, Send } from "lucide-react";
 import type { LandingPageCheck, LandingPagePublishResult, LandingPageRecord, LandingPageVersionInfo } from "../../../../shared/landing-pages/api.ts";
 import { SEO_TITLE_MAX } from "../../../../shared/landing-pages/seo.ts";
 import { go, replaceRoute } from "@/app/useRoute";
@@ -326,9 +326,9 @@ function CheckSection({ record, canEdit, check, error, onRetry, onRecord }: { re
       title={t("发布前检查")}
       description={t("和编辑器里「页面检查」同一套：阻止发布的问题清掉才能发。")}
       actions={
-        <Button variant="ghost" size="sm" onClick={() => go({ name: "landingPageEdit", id: pageId })}>
-          <PencilLine />
-          {t("去编辑器")}
+        <Button variant="ghost" size="sm" onClick={() => go({ name: "landingPageEdit", id: pageId })} data-lp-check-open={canEdit ? "edit" : "view"}>
+          {canEdit ? <PencilLine /> : <Eye />}
+          {canEdit ? t("去编辑器") : t("在编辑器里看")}
         </Button>
       }
     >

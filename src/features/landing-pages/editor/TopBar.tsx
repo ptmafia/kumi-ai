@@ -1,5 +1,5 @@
 import type { ReactNode, Ref } from "react";
-import { ArrowLeft, Rows3, BarChart3, ClipboardCheck, Ellipsis, Eye, History, Monitor, PanelRight, PencilLine, Redo2, Send, Settings2, Smartphone, TriangleAlert, Undo2 } from "lucide-react";
+import { ArrowLeft, Rows3, BarChart3, ClipboardCheck, Ellipsis, Eye, History, Monitor, PanelRight, PencilLine, Redo2, Send, Settings2, Smartphone, TriangleAlert, Undo2, X } from "lucide-react";
 import type { Device, LpEditorHandle } from "@ptengine/lp-editor";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -143,9 +143,10 @@ export function TopBar(p: {
           {!p.compact && t("页面检查")}
         </Button>
       )}
-      <Button variant={p.preview ? "primary" : "secondary"} size={icon} aria-label={p.preview ? t("回到编辑") : t("预览")} onClick={p.onPreview} data-lp-preview>
-        {p.preview ? <PencilLine /> : <Eye />}
-        {!p.compact && (p.preview ? t("回到编辑") : t("预览"))}
+      {/* 预览里回去的按钮按权限叫：能改的人「回到编辑」，只能查看的人「退出预览」（回到只读画布，没有编辑暗示） */}
+      <Button variant={p.preview ? "primary" : "secondary"} size={icon} aria-label={p.preview ? (p.canPublish ? t("回到编辑") : t("退出预览")) : t("预览")} onClick={p.onPreview} data-lp-preview>
+        {p.preview ? p.canPublish ? <PencilLine /> : <X /> : <Eye />}
+        {!p.compact && (p.preview ? (p.canPublish ? t("回到编辑") : t("退出预览")) : t("预览"))}
       </Button>
       {!inB && (
         <Button variant="secondary" size={icon} aria-label={t("版本")} title={t("版本")} onClick={p.onVersions} data-lp-versions>

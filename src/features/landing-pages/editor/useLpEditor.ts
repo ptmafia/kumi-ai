@@ -205,7 +205,7 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0],
       } finally {
         reverting.current = false;
       }
-      toast(loadedFor.current && canEditRef.current ? t("A/B 测试已经发布，版本 B 现在不能改：停止或推全之后再改") : t("你只能查看这个落地页，改动没有保留"), { id: "lp-viewer-revert" });
+      toast(loadedFor.current && canEditRef.current ? t("A/B 测试正在发布或已经发布，版本 B 现在不能改，改动没有保留") : t("你只能查看这个落地页，改动没有保留"), { id: "lp-viewer-revert" });
       return;
     }
     const html = s.handle.getHtml();

@@ -631,7 +631,8 @@ async function ui() {
   await page.keyboard.press("Enter");
   await sleep(1000);
   const s1 = await page.evaluate(() => [...document.querySelectorAll("[data-abtest-check]")].map((e) => [e.getAttribute("data-abtest-check"), e.getAttribute("data-level")]));
-  check("发布前检查：没有阻止项；提醒「原版有还没发布的改动」「胜率门槛低于 95%」「还没写假设」，「发布测试…」等 Task 22 接上之前不放", !s1.some(([, l]) => l === "block") && ["unpublished", "low_win_rate", "no_hypothesis"].every((k) => s1.some(([x, l]) => x === k && l === "warn")) && !(await page.$("[data-abtest-publish]")), JSON.stringify(s1));
+  const pubBtn = await page.$eval("[data-abtest-publish]", (b) => ({ disabled: b.disabled, text: b.textContent })).catch(() => null);
+  check("发布前检查：没有阻止项；提醒「原版有还没发布的改动」「胜率门槛低于 95%」「还没写假设」；草稿时底栏有可点的「发布测试…」（Task 22）", !s1.some(([, l]) => l === "block") && ["unpublished", "low_win_rate", "no_hypothesis"].every((k) => s1.some(([x, l]) => x === k && l === "warn")) && !!pubBtn && !pubBtn.disabled && /发布测试/.test(pubBtn.text), JSON.stringify({ s1, pubBtn }));
   await page.fill("[data-abtest-hypothesis]", "敏感肌访客在首屏缺「安不安全」的证据才离开；换成医生测试后领取率会提高。");
   await page.click("[data-abtest-name]");
   await sleep(1200);
@@ -812,7 +813,23 @@ async function ui() {
   check("测试进入发布后：发布页顶上就地写「这页正在 A/B 测试……」，下线确认框写同一句、「下线」不可用", /这页正在 A\/B 测试/.test(liveNote) && /这页正在 A\/B 测试/.test(off.text) && off.disabled, JSON.stringify({ liveNote, off }));
   await shot(page, "1440-14-page-live");
   await page.keyboard.press("Escape");
-  await pgQuery(`UPDATE ab_tests SET status = 'draft' WHERE id = $1`, [testId]);
+  // 版本 B 视图：测试已经发布 / 正在发布 / 发布失败等重试——顶上按状态说明为什么不能改，不说「只能查看」
+  for (const [state, sql, want] of [
+    ["running", `UPDATE ab_tests SET status = 'running', error = NULL WHERE id = $1`, /已经发布，版本 B 现在不能改/],
+    ["publishing", `UPDATE ab_tests SET status = 'publishing', stage = 'deploy', error = NULL WHERE id = $1`, /正在发布，版本 B 现在不能改/],
+    ["failed", `UPDATE ab_tests SET status = 'publishing', stage = 'create', error = '{"stage":"create","code":"timeout","message":"x","at":1}' WHERE id = $1`, /发布没成功.*重试/],
+  ]) {
+    await pgQuery(sql, [testId]);
+    // 同一个地址 goto 不会重新载入：整页刷新，按库里的新状态打开
+    await page.goto(`${BASE}/#/landing-pages/${pages.main}/edit/b`);
+    await page.reload();
+    await page.waitForSelector("[data-lp-canvas-mount] iframe", { timeout: 60_000 });
+    const b = await page.waitForSelector("[data-abtest-lock]", { timeout: 15_000 }).then((e) => e.evaluate((x) => ({ lock: x.getAttribute("data-abtest-lock"), text: x.textContent })), () => null);
+    const ro = await page.$('[data-editor-banner="readonly"]');
+    check(`版本 B 视图（测试${state === "running" ? "已经发布" : state === "publishing" ? "正在发布" : "发布失败等重试"}）：顶上按状态说明版本 B 不能改，没有「只能查看」`, !!b && b.lock === state && want.test(b.text) && !ro, JSON.stringify(b));
+    if (state === "running") await shot(page, "1440-15-b-locked");
+  }
+  await pgQuery(`UPDATE ab_tests SET status = 'draft', stage = NULL, error = NULL WHERE id = $1`, [testId]);
 
   // ── 英文界面：文案只叫 A/B test，不出现 experiment / experience
   const e = await openCtx(1440, 900, "en-US");

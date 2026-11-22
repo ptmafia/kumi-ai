@@ -2,9 +2,22 @@ import { Lock, Puzzle, Sparkles, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { t } from "@/lib/i18n";
 import type { LpEditor } from "./useLpEditor";
+import type { AbTestStatus } from "../../../../shared/abtests/schema.ts";
 
 /** 编辑器顶栏下的一行说明：别处改过（给「重新载入」）、AI 正在改、只能查看、页面里有找不到的组件 */
-export function EditorBanner({ ed, onOriginal, hasTest }: { ed: LpEditor; onOriginal?: () => void; /** 这一页有没结束的 A/B 测试（AI 在改时说明不能切换版本） */ hasTest?: boolean }) {
+export function EditorBanner({
+  ed,
+  onOriginal,
+  hasTest,
+  abLock,
+}: {
+  ed: LpEditor;
+  onOriginal?: () => void;
+  /** 这一页有没结束的 A/B 测试（AI 在改时说明不能切换版本） */
+  hasTest?: boolean;
+  /** 画布上是版本 B、测试已经进入发布（对页面有编辑权限的人）：按测试状态说明版本 B 为什么不能改，不说「只能查看」 */
+  abLock?: { status: AbTestStatus; failed: boolean } | null;
+}) {
   // 换版本没载入成功：画布上还是上一份、保持锁住，给「重试」（也可以在顶栏切回去）
   if (ed.switchFailed)
     return (
@@ -50,6 +63,24 @@ export function EditorBanner({ ed, onOriginal, hasTest }: { ed: LpEditor; onOrig
           {t("AI 正在改这个页面，改完之前只能看。改动当场出现在画布上，⌘Z 能撤回；要停下在右边点停止。")}
           {hasTest && <span className="ml-1">{t("改完之前也不能切换原版 / 版本 B。")}</span>}
         </span>
+      </div>
+    );
+  if (abLock)
+    return (
+      <div role="status" data-editor-banner="variant-locked" data-abtest-lock={abLock.failed ? "failed" : abLock.status} className="flex shrink-0 items-center gap-2 border-b border-divider bg-surface-2 px-4 py-2 text-caption text-ink-2">
+        <Lock aria-hidden className="size-4 shrink-0" />
+        <span className="min-w-0 flex-1">
+          {abLock.status === "publishing"
+            ? abLock.failed
+              ? t("A/B 测试发布没成功，停在某一步等你重试：这期间版本 B 不能改。在测试设置里重试或放弃发布。")
+              : t("A/B 测试正在发布，版本 B 现在不能改。")
+            : t("A/B 测试已经发布，版本 B 现在不能改：停止或推全之后再改")}
+        </span>
+        {onOriginal && (
+          <Button size="sm" variant="ghost" onClick={onOriginal}>
+            {t("切到原版")}
+          </Button>
+        )}
       </div>
     );
   if (!ed.canEdit && ed.record)

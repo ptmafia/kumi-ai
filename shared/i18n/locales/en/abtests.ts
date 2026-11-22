@@ -263,5 +263,8 @@ const dict: Record<string, string> = {
   "已采用到原版": "Applied to the original",
   "建议是给原版的：切回原版再看改动或采用": "Suggestions are for the original. Switch back to it to preview or apply",
   "编辑器里看的 A/B 测试不在了，刷新编辑器后再发": "The A/B test open in the editor no longer exists. Refresh the editor and send again",
+  "A/B 测试发布没成功，停在某一步等你重试：这期间版本 B 不能改。在测试设置里重试或放弃发布。": "A/B test publishing didn't finish and is waiting at a step for you to retry. Version B can't be edited meanwhile. Retry or discard publishing in test settings.",
+  "A/B 测试正在发布，版本 B 现在不能改。": "The A/B test is being published, so version B can't be edited right now.",
+  "A/B 测试正在发布或已经发布，版本 B 现在不能改，改动没有保留": "The A/B test is being published or is already published, so version B can't be edited. The change wasn't kept",
 };
 export default dict;

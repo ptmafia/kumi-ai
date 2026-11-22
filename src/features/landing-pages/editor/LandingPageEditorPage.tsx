@@ -132,6 +132,8 @@ function EditorBody({
   const ed = useLpEditor(id, data.workspace.role, variant);
   // 「现在在哪一版」按画布上实际载入的那一份（切换途中、载入失败时地址已经变了，画布还是上一份；评审 I1）
   const shownB = !!abTest && ed.loadedTestId === abTest.id;
+  /** 画布上是版本 B、测试已经进入发布（对页面有编辑权限的人）：版本 B 为什么不能改，按测试状态说 */
+  const abLock = shownB && abTest && abTest.status !== "draft" && canEditRole(data.workspace.role) && (ed.record?.permission === "edit" || ed.record?.permission === "manage") ? { status: abTest.status, failed: !!abTest.error } : null;
   const { handle, session, record, draft } = ed;
   usePageTitle(record?.name);
   // 页面引用了却没加载的字体：打开时、AI 改完一轮后按字体库 → Google 字体自动补上（编辑页签、能编辑时；fonts/useFontAutoResolve.ts）
@@ -745,8 +747,9 @@ function EditorBody({
           ) : undefined
         }
       />
-      <EditorBanner ed={ed} hasTest={!!abTest} onOriginal={() => void switchView("original")} />
-      {shownB && !preview && <VariantBar onOriginal={() => void switchView("original")} />}
+      <EditorBanner ed={ed} hasTest={!!abTest} onOriginal={() => void switchView("original")} abLock={abLock} />
+      {/* 测试进入发布后版本 B 不能改：顶上那一行按状态说明，不再写「正在编辑版本 B」 */}
+      {shownB && !preview && !abLock && <VariantBar onOriginal={() => void switchView("original")} />}
       {abTest && !preview && (shownB || ab.health?.baseOutdated) && (
         <VariantHealthBar
           health={ab.health}

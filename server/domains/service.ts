@@ -423,6 +423,13 @@ export function nextActionOf(row: Pick<DomainRow, "status" | "lastCheckCode">): 
   }
 }
 
+/** 还没连上时到什么时候过期（只读：任务行不在 / 没有计时起点时按现在算，不写库、不告警；写回只在检测里做） */
+function pendingExpiry(status: DomainStatus, payload: string | null | undefined): number | null {
+  if (status !== "dns_pending" && status !== "issuing") return null;
+  const ps = payloadOf(payload).since;
+  return (Number.isFinite(ps) ? Number(ps) : clock()) + DOMAIN_VERIFY_WINDOW_MS;
+}
+
 export async function domainView(ctx: Context, id: string): Promise<DomainView> {
   const { asset, row } = await loadDomain(ctx, id, "view");
   const cfg = platformDomainsConfig();
@@ -435,8 +442,6 @@ export async function domainView(ctx: Context, id: string): Promise<DomainView> 
   const { pages, hidden } = await pagesOf(ctx, id);
   const job = await getJob(ctx.workspaceId, CHECK_JOB, id);
   // 只读：任务行不在 / 没有计时起点时按现在算，不写库、不告警（写回只在检测里做）
-  const ps = payloadOf(job?.payload).since;
-  const since = Number.isFinite(ps) ? Number(ps) : clock();
   const status = row.status as DomainStatus;
   return {
     id,
@@ -456,7 +461,7 @@ export async function domainView(ctx: Context, id: string): Promise<DomainView> 
     hiddenPages: hidden,
     nextAction: nextActionOf(row),
     nextCheckAt: job && status !== "expired" ? Number(job.nextRunAt) : null,
-    expiresAt: status === "dns_pending" || status === "issuing" ? since + DOMAIN_VERIFY_WINDOW_MS : null,
+    expiresAt: pendingExpiry(status, job?.payload),
     permission: asset.permission as DomainView["permission"],
     createdAt: Number(row.createdAt),
     redeploy: await (await import("../landing-pages/code.ts")).redeployState(ctx.workspaceId, id, ctx),
@@ -467,11 +472,17 @@ export async function domainView(ctx: Context, id: string): Promise<DomainView> 
 export async function listDomains(ctx: Context): Promise<DomainList> {
   const cfg = platformDomainsConfig();
   const used = await countDomains(ctx.workspaceId);
-  if (!cfg) return { enabled: false, items: [], used, limit: DOMAINS_PER_WORKSPACE };
+  if (!cfg) return { enabled: false, items: [], used, limit: DOMAINS_PER_WORKSPACE, rules: { reserved: [], allowLocalhost: false }, ptengineApi: false };
+  // 添加对话框的即时校验与服务端同一套格式规则（Kumi 自己的主机名不是机密；公共后缀表仍只在服务端）；
+  // ptengineApi = Ptengine 登记接口的开关（打开后对话框给「登记进档案采集范围」的勾选）
+  const rules = { reserved: cfg.reservedHosts, allowLocalhost: cfg.allowLocalhost };
+  const ptengineApi = (await import("./ptengine-reg.ts")).trackingDomainsApiEnabled();
   const assets = await listAssets(ctx, { kinds: [DOMAIN_KIND] });
-  if (!assets.length) return { enabled: true, items: [], used, limit: DOMAINS_PER_WORKSPACE };
+  if (!assets.length) return { enabled: true, items: [], used, limit: DOMAINS_PER_WORKSPACE, rules, ptengineApi };
   const ids = assets.map((a) => a.id);
   const rows = new Map((await repo(Domains).find({ where: { workspaceId: ctx.workspaceId, id: In(ids) } })).map((r) => [r.id, r]));
+  // 还没连上的域名：7 天计时的起点在检测任务里（与 domainView 同一个读法；工作空间最多 20 个域名）
+  const jobs = new Map((await repo(ScheduledJobs).find({ where: { workspaceId: ctx.workspaceId, kind: CHECK_JOB, key: In(ids) }, select: { key: true, payload: true } })).map((j) => [j.key, j]));
   const counts = new Map<string, number>();
   for (const p of await repo(LandingPages).find({ where: { workspaceId: ctx.workspaceId, domainId: In(ids) }, select: { id: true, domainId: true, publishedVersion: true } }))
     if (p.publishedVersion && p.domainId) counts.set(p.domainId, (counts.get(p.domainId) ?? 0) + 1);
@@ -490,10 +501,15 @@ export async function listDomains(ctx: Context): Promise<DomainList> {
         activeAt: r.activeAt == null ? null : Number(r.activeAt),
         pages: counts.get(a.id) ?? 0,
         permission: a.permission as "view" | "edit" | "manage",
+        createdAt: Number(r.createdAt),
+        checkAt: r.lastCheckAt == null ? null : Number(r.lastCheckAt),
+        checkDetail: parseDetail(r.lastCheckDetail),
+        nextAction: nextActionOf(r),
+        expiresAt: pendingExpiry(r.status as DomainStatus, jobs.get(a.id)?.payload),
       };
     })
     .sort((a, b) => a.host.localeCompare(b.host));
-  return { enabled: true, items, used, limit: DOMAINS_PER_WORKSPACE };
+  return { enabled: true, items, used, limit: DOMAINS_PER_WORKSPACE, rules, ptengineApi };
 }
 
 /** 工作空间里的域名个数（不含回收站里的；上限按它算） */

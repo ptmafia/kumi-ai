@@ -92,9 +92,11 @@ export async function setProfileDomains(workspaceId: string, row: Pick<PtengineP
   return true;
 }
 
-/** 资产列表上的冗余（状态变了要重写） */
-export const profileSummary = (row: Pick<PtengineProfileRow, "sid" | "area" | "status" | "domains">) =>
-  JSON.stringify({ sid: row.sid, area: row.area, status: row.status === "reconnect" ? "reconnect" : "connected", domain: domainsOf(row as PtengineProfileRow)[0] ?? "" });
+/** 资产列表上的冗余（状态变了要重写）；domains 前 20 个给选择器显示与「按域名推荐」档案（添加域名对话框），不必逐个取详情 */
+export const profileSummary = (row: Pick<PtengineProfileRow, "sid" | "area" | "status" | "domains">) => {
+  const domains = domainsOf(row as PtengineProfileRow);
+  return JSON.stringify({ sid: row.sid, area: row.area, status: row.status === "reconnect" ? "reconnect" : "connected", domain: domains[0] ?? "", domains: domains.slice(0, 20) });
+};
 
 /** 管理者：档案所有者 + 工作空间所有者 */
 async function managersOf(workspaceId: string, ownerId: string): Promise<string[]> {

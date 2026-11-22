@@ -129,6 +129,27 @@ export type DomainView = {
   ptengine: DomainPtengine;
 };
 
-/** GET /api/domains：enabled = 平台配齐了自定义域名；used / limit 是这个工作空间的个数与上限 */
-export type DomainListItem = { id: string; host: string; unicode: string; status: DomainStatus; profileAssetId: string | null; ptengineReg: PtengineReg; lastCheckCode: DomainCheckCode | null; activeAt: number | null; pages: number; permission: "view" | "edit" | "manage" };
-export type DomainList = { enabled: boolean; items: DomainListItem[]; used: number; limit: number };
+/**
+ * GET /api/domains：enabled = 平台配齐了自定义域名；used / limit 是这个工作空间的个数与上限；
+ * rules = 添加对话框即时校验用的格式规则（shared/domains/host.ts normalizeHost 的 reserved / allowLocalhost，与服务端同一份）；
+ * ptengineApi = Ptengine 登记接口开关（PTENGINE_TRACKING_DOMAINS_API，打开后添加对话框给登记勾选）。
+ * 列表项带最近一次检测（时间、逐条结果）、下一步与过期时间，资产库的域名列表不必逐个取详情。
+ */
+export type DomainListItem = {
+  id: string;
+  host: string;
+  unicode: string;
+  status: DomainStatus;
+  profileAssetId: string | null;
+  ptengineReg: PtengineReg;
+  lastCheckCode: DomainCheckCode | null;
+  activeAt: number | null;
+  pages: number;
+  permission: "view" | "edit" | "manage";
+  createdAt: number;
+  checkAt: number | null;
+  checkDetail: DomainCheckDetail | null;
+  nextAction: DomainNextAction;
+  expiresAt: number | null;
+};
+export type DomainList = { enabled: boolean; items: DomainListItem[]; used: number; limit: number; rules: { reserved: string[]; allowLocalhost: boolean }; ptengineApi: boolean };

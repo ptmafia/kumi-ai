@@ -1,0 +1,33 @@
+// 域名的接口（契约 shared/domains/api.ts，服务端 server/domains/api.ts，docs/API.md「域名」）。
+import { api, del, patch, post } from "@/api";
+import type { DomainList, DomainView, PtengineRecheck } from "../../../shared/domains/api.ts";
+import type { LibraryItem } from "@/features/assets/library";
+import type { ProfileOption } from "./model";
+
+export type { DomainList, DomainListItem, DomainView, DomainPageRef, PtengineRecheck } from "../../../shared/domains/api.ts";
+
+const path = (id: string) => `/domains/${encodeURIComponent(id)}`;
+
+export const listDomains = () => api<DomainList>("/domains");
+export const getDomain = (id: string) => api<DomainView>(path(id));
+export const addDomain = (body: { host: string; profileAssetId?: string | null; registerPtengine?: boolean }) => post<DomainView>("/domains", body);
+export const checkDomain = (id: string) => post<DomainView>(`${path(id)}/check`);
+export const reissueDomain = (id: string) => post<DomainView>(`${path(id)}/reissue`);
+export const restartDomain = (id: string) => post<DomainView>(`${path(id)}/restart`);
+/** 有已发布页面时先 409 domain_profile_confirm（details.pages / hidden），带 confirm 再改 */
+export const setDomainProfile = (id: string, body: { profileAssetId: string | null; confirm?: boolean; registerPtengine?: boolean }) => patch<DomainView>(path(id), body);
+/** 有已发布页面时 409 domain_has_pages（details.pages / hidden）；takeDownAll = 全部下线后删除 */
+export const deleteDomain = (id: string, o: { takeDownAll?: boolean; removeFromProfile?: boolean } = {}) =>
+  del(`${path(id)}${o.takeDownAll || o.removeFromProfile ? `?${new URLSearchParams({ ...(o.takeDownAll ? { takeDownAll: "1" } : {}), ...(o.removeFromProfile ? { removeFromProfile: "1" } : {}) })}` : ""}`) as Promise<{ ok: true; ptengineRemove?: "removed" | "failed" }>;
+export const recheckPtengine = (id: string) => post<DomainView & { recheck: PtengineRecheck }>(`${path(id)}/ptengine/recheck`);
+export const registerPtengine = (id: string) => post<DomainView>(`${path(id)}/ptengine/register`, { confirm: true });
+
+/** 工作空间里我看得到的 Ptengine 档案（资产列表的摘要带前 20 个采集域名，选择器与按域名推荐用；一次最多 200 个） */
+export async function listProfiles(): Promise<ProfileOption[]> {
+  const r = await api<{ items: LibraryItem[] }>("/assets?kind=ptengine_profile&flat=1&limit=200&sort=name");
+  return r.items.map((a) => {
+    const s = a.summary as { domains?: unknown; domain?: unknown };
+    const domains = Array.isArray(s.domains) ? s.domains.filter((d): d is string => typeof d === "string") : typeof s.domain === "string" && s.domain ? [s.domain] : [];
+    return { id: a.id, name: a.name, domains, editable: a.permission === "edit" || a.permission === "manage" };
+  });
+}

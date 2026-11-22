@@ -1,0 +1,370 @@
+// 域名界面的纯函数（设计 docs/superpowers/specs/2026-11-22-domains.md §3.3–§3.5、§7 A–C；ptengine-native-design §2.2）：
+// 状态文案与下一步、按档案分组与筛选、添加时的即时校验、按域名推荐档案、接入指引的复制格与逐条检测结果、证书阶段。
+// 不调接口、不碰 DOM，tests/domains-ui-model.test.ts 直接测。
+import { t } from "@/lib/i18n";
+import { compareNames } from "../../../shared/match.ts";
+import { coveredBy, hostToUnicode, isHostError, normalizeHost, parentDomains, type HostRules } from "../../../shared/domains/host.ts";
+import type { DnsRecord, DomainCheckCode, DomainCheckDetail, DomainListItem, DomainNextAction, DomainStatus, DomainView, PtengineReg } from "../../../shared/domains/api.ts";
+
+export type Tone = "ok" | "info" | "warn" | "err" | "neutral";
+
+/** 行与指引里的动作：打开接入指引 / 重新签发 / 重新开始 / 归到一个档案 */
+export type DomainAction = "guide" | "reissue" | "restart" | "bind_profile";
+
+export type StatusCopy = {
+  tone: Tone;
+  /** 状态名：等待 DNS 设置 / 证书签发中 / 已连接 / 需要处理 / 已过期 */
+  label: string;
+  /** 需要处理、已过期时的原因（写在状态名后面：「需要处理 · CNAME 不再指向 Kumi」） */
+  reason: string | null;
+  /** 第二行说明（可以没有） */
+  hint: string | null;
+  /** 第二行末尾的动作链接（可以没有） */
+  action: { kind: DomainAction; label: string } | null;
+};
+
+export const STATUS_LABEL: Record<DomainStatus, string> = {
+  dns_pending: t("等待 DNS 设置"),
+  issuing: t("证书签发中"),
+  active: t("已连接"),
+  attention: t("需要处理"),
+  expired: t("已过期"),
+};
+
+const STATUS_TONE: Record<DomainStatus, Tone> = { dns_pending: "neutral", issuing: "info", active: "ok", attention: "err", expired: "neutral" };
+
+/** 需要处理的原因（按检测结果码；同一个码在列表与指引里同一个说法） */
+function attentionReason(code: DomainCheckCode | null): string {
+  switch (code) {
+    case "CNAME_NOT_FOUND":
+    case "CNAME_WRONG_TARGET":
+      return t("CNAME 不再指向 Kumi");
+    case "SSL_EXPIRED":
+      return t("证书已过期");
+    case "SSL_FAILED":
+    case "CAA_BLOCKED":
+      return t("证书签发失败");
+    case "OWNERSHIP_NOT_FOUND":
+    case "OWNERSHIP_MISMATCH":
+      return t("所有权验证没通过");
+    case "HOSTNAME_TAKEN_KUMI":
+      return t("已被另一个 Kumi 工作空间使用");
+    case "HOSTNAME_REJECTED":
+      return t("这个域名不能接入");
+    case "HOSTNAME_BLOCKED":
+      return t("已被停用");
+    default:
+      return t("打开接入指引查看原因");
+  }
+}
+
+/** 逐条检测（TXT · CNAME）的一句话摘要，列表第二行用；还没检测过时 null */
+export function checkSummary(detail: DomainCheckDetail | null): string | null {
+  if (!detail) return null;
+  const txt = detail.ownership === "found" ? t("TXT 已检测到") : detail.ownership === "mismatch" ? t("TXT 值不一致") : t("TXT 还没检测到");
+  const cname = detail.cname === "ok" ? t("CNAME 已检测到") : detail.cname === "wrong_target" ? t("CNAME 指向了别处") : detail.cname === "a_record" ? t("查到的是 A 记录") : t("CNAME 还没检测到");
+  return `${txt} · ${cname}`;
+}
+
+type StatusInput = Pick<DomainListItem, "status" | "lastCheckCode" | "checkDetail" | "nextAction" | "profileAssetId">;
+
+/**
+ * 状态点 + 文案 + 下一步（列表行、指引标题旁、Task 8 详情共用）。下一步以服务端的 nextAction 为准：
+ * set_dns / fix_dns / resolve_conflict → 接入指引；reissue → 重新签发；restart → 重新开始；wait / publish / contact_support 不给链接。
+ * 已连接但没有档案时给「归到一个档案」（Q1：可以以后补绑）。
+ */
+export function statusCopy(d: StatusInput, o: { canEdit?: boolean; hasProfiles?: boolean } = {}): StatusCopy {
+  const canEdit = o.canEdit ?? true;
+  const base = { tone: STATUS_TONE[d.status], label: STATUS_LABEL[d.status], reason: null, hint: null, action: null } satisfies StatusCopy;
+  const guide = (label: string) => ({ kind: "guide" as const, label });
+  switch (d.status) {
+    case "dns_pending": {
+      // 还没连上但已经看得出是冲突：被别的工作空间认领 / 主机名不被接受 → 当成要处理的问题说，不再写「等待」
+      if (d.lastCheckCode === "HOSTNAME_TAKEN_KUMI" || d.lastCheckCode === "HOSTNAME_REJECTED")
+        return { ...base, tone: "err", reason: attentionReason(d.lastCheckCode), action: guide(t("怎么解除")) };
+      if (d.lastCheckCode === "CF_UNAVAILABLE") return { ...base, hint: t("检测服务暂时不通，Kumi 会自动重试"), action: guide(t("看接入指引")) };
+      return { ...base, hint: checkSummary(d.checkDetail) ?? t("Kumi 会自动检测"), action: guide(t("看接入指引")) };
+    }
+    case "issuing":
+      // 所有权已证明、主机名已建，但 CNAME 还没指向 Kumi（或指向别的平台）：证书要等它
+      if (d.checkDetail && d.checkDetail.cname !== "ok" && d.checkDetail.cname !== "a_record")
+        return { ...base, tone: d.checkDetail.cname === "wrong_target" ? "warn" : base.tone, hint: d.checkDetail.cname === "wrong_target" ? t("CNAME 指向了别处") : t("CNAME 还没检测到"), action: guide(d.checkDetail.cname === "wrong_target" ? t("怎么解除") : t("看接入指引")) };
+      return { ...base, hint: t("通常几分钟，好了会通知你") };
+    case "active":
+      if (!d.profileAssetId && canEdit && o.hasProfiles) return { ...base, hint: null, action: { kind: "bind_profile", label: t("归到一个档案") } };
+      return base;
+    case "attention": {
+      const reason = attentionReason(d.lastCheckCode);
+      const next: DomainNextAction = d.nextAction;
+      if (next === "reissue") {
+        if (d.lastCheckCode === "CAA_BLOCKED") return { ...base, reason, hint: t("DNS 的 CAA 记录不允许签发"), action: guide(t("看要加的值")) };
+        return { ...base, reason, action: canEdit ? { kind: "reissue", label: t("重新签发") } : null };
+      }
+      if (next === "contact_support") return { ...base, reason, hint: t("请联系 Kumi 支持") };
+      if (next === "resolve_conflict") return { ...base, reason, action: guide(t("怎么解除")) };
+      if (next === "set_dns") return { ...base, reason, hint: t("按接入指引检查 TXT 记录"), action: guide(t("看接入指引")) };
+      return { ...base, reason, hint: t("页面暂时打不开"), action: guide(t("怎么修")) };
+    }
+    case "expired":
+      return { ...base, reason: t("7 天内没完成验证"), action: canEdit ? { kind: "restart", label: t("domain::重新开始") } : null };
+  }
+}
+
+/** 主机名下面那行：哪天起可用 / 多久前添加（还剩几天）/ 最近检测 */
+export function hostMeta(d: Pick<DomainListItem, "status" | "activeAt" | "createdAt" | "checkAt" | "expiresAt">, fmt: { day: (ms: number) => string; ago: (ms: number) => string; time: (ms: number) => string }, at = Date.now()): string {
+  if (d.status === "active" && d.activeAt) return t("{day} 起可用", { day: fmt.day(d.activeAt) });
+  if (d.status === "dns_pending" || d.status === "issuing") {
+    const added = at - d.createdAt < 60_000 ? t("刚刚添加") : t("{time}添加", { time: fmt.ago(d.createdAt) });
+    if (!d.expiresAt) return added;
+    const days = Math.max(0, Math.ceil((d.expiresAt - at) / 86_400_000));
+    const left = days <= 1 ? t("今天内要完成验证") : t("还剩 {n} 天", { n: days });
+    return `${added} · ${left}`;
+  }
+  if (d.checkAt) return t("最近检测 {time}", { time: fmt.time(d.checkAt) });
+  return t("{time}添加", { time: fmt.ago(d.createdAt) });
+}
+
+/** Ptengine 采集一栏（CP-2：covered 只说档案设置里看到了，不说「正在采集」） */
+export function ptengineCell(reg: PtengineReg): { tone: Tone; label: string } {
+  switch (reg) {
+    case "covered":
+      return { tone: "ok", label: t("已覆盖") };
+    case "registered":
+      return { tone: "ok", label: t("已登记") };
+    case "needs_action":
+      return { tone: "warn", label: t("需要在 Ptengine 添加") };
+    case "failed":
+      return { tone: "err", label: t("登记失败") };
+    default:
+      return { tone: "neutral", label: t("没有档案") };
+  }
+}
+
+/** 有接入中的行（等待 DNS / 签发中）时列表每 30 秒刷新一次 */
+export const POLL_MS = 30_000;
+export const needsPolling = (items: Pick<DomainListItem, "status">[]) => items.some((d) => d.status === "dns_pending" || d.status === "issuing");
+
+// ---------------------------------------------------------------- 主机名的显示（同形字）
+
+// i18n-ignore：结构 · 文字系统判定（拉丁 / 西里尔 / 希腊），只用于识别同形字，不是界面文案
+const LATIN = /[a-z]/i, CYRILLIC = /[Ѐ-ӿ]/, GREEK = /[Ͱ-Ͽ]/;
+
+/**
+ * 给人看的写法：一般显示 Unicode；有一段里混着拉丁字母与西里尔 / 希腊字母（同形字，例 аpple.com）时只显示 punycode，
+ * 防止看起来像别人的域名。纯西里尔、纯中文等单一文字的照常显示 Unicode。
+ */
+export function displayHost(ascii: string, unicode = hostToUnicode(ascii)): { primary: string; secondary: string | null; homograph: boolean } {
+  if (unicode === ascii) return { primary: ascii, secondary: null, homograph: false };
+  const homograph = unicode.split(".").some((l) => {
+    const scripts = [LATIN.test(l), CYRILLIC.test(l), GREEK.test(l)].filter(Boolean).length;
+    return scripts > 1;
+  });
+  return homograph ? { primary: ascii, secondary: null, homograph: true } : { primary: unicode, secondary: ascii, homograph: false };
+}
+
+// ---------------------------------------------------------------- 添加对话框：即时校验
+
+export type HostInput =
+  | { state: "empty" }
+  | { state: "error"; message: string }
+  | {
+      state: "ok";
+      ascii: string;
+      unicode: string;
+      /** 输入里带了协议 / 路径 / 端口 / 结尾的点，已去掉 */
+      cleaned: boolean;
+      /** 中文等 Unicode 域名：会按 punycode 添加 */
+      punycode: boolean;
+      /** 同形字：只显示 punycode */
+      homograph: boolean;
+    };
+
+const HOST_ERROR_COPY = {
+  empty: () => t("请输入域名"),
+  too_long: () => t("域名太长了（最多 253 个字符，每一段最多 63 个）"),
+  invalid: () => t("这不是一个可以接入的域名：请输入像 lp.brand.com 这样的完整域名"),
+  ip: () => t("不能用 IP 地址，请输入域名"),
+  localhost: () => t("不能用 localhost，请输入公网上的域名"),
+  wildcard: () => t("不支持通配符域名，请输入具体的域名，例如 lp.brand.com"),
+  port: () => t("域名里不能带端口"),
+  reserved: () => t("这是 Kumi 提供的地址，不需要添加：落地页默认就能用 Kumi 地址发布"),
+} as const;
+
+/**
+ * 输入框的即时校验（格式规则同服务端，公共后缀表只在服务端：co.uk 这类后缀本身、未知后缀提交时由服务端拒绝）。
+ * 顶级域是中文等非拉丁字母（.中国、.рф）的暂不支持，单独说清楚。
+ */
+export function checkHostInput(input: string, rules: HostRules): HostInput {
+  const raw = String(input ?? "").trim();
+  if (!raw) return { state: "empty" };
+  const r = normalizeHost(raw, rules);
+  if (isHostError(r)) {
+    const bare = raw.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").split(/[/?#:]/)[0].replace(/\.+$/, "");
+    const tld = bare.slice(bare.lastIndexOf(".") + 1);
+    // i18n-ignore：结构 · 非 ASCII 字符
+    if (r.error === "invalid" && bare.includes(".") && /[^\x00-\x7f]/.test(tld)) return { state: "error", message: t("暂不支持非拉丁字母的顶级域（例如 .中国、.рф）；顶级域之前的部分可以用中文") };
+    return { state: "error", message: HOST_ERROR_COPY[r.error]() };
+  }
+  const shown = displayHost(r.ascii, r.unicode);
+  const typed = raw.toLowerCase().replace(/\.+$/, "");
+  return { state: "ok", ascii: r.ascii, unicode: r.unicode, cleaned: typed !== r.ascii && typed !== r.unicode.toLowerCase(), punycode: r.unicode !== r.ascii, homograph: shown.homograph };
+}
+
+// ---------------------------------------------------------------- 档案：按域名推荐、Ptengine 采集预判
+
+export type ProfileOption = { id: string; name: string; domains: string[]; editable: boolean };
+
+/**
+ * 按域名推荐档案（§3.3-2）：档案的采集域名覆盖这个主机（与 SDK 同口径，最具体的那条胜出）；其次是主机是档案某个域名
+ * （去掉 www.）的上级或同级子域（lp.brand.com 对 www.brand.com）。只在能编辑的档案里挑；两个档案打平时不猜，让人选。
+ */
+export function suggestProfile(host: string, profiles: ProfileOption[]): string | null {
+  const parents = parentDomains(host);
+  let best: { id: string; score: number } | null = null;
+  let tie = false;
+  for (const p of profiles) {
+    if (!p.editable) continue;
+    let score = 0;
+    for (const raw of p.domains) {
+      const d = raw.replace(/^https:\/\//, "");
+      if (coveredBy(host, [raw])) score = Math.max(score, 1000 + d.length);
+      else {
+        const base = d.replace(/^www\./, "");
+        if (base.includes(".") && (parents.includes(base) || base.endsWith(`.${host}`))) score = Math.max(score, base.length);
+      }
+    }
+    if (!score) continue;
+    if (!best || score > best.score) (best = { id: p.id, score }), (tie = false);
+    else if (score === best.score) tie = true;
+  }
+  return best && !tie ? best.id : null;
+}
+
+/** 添加前预判 Ptengine 采集：covered = 档案采集域名里已有它或它的上级（给出命中的那条），否则需要在 Ptengine 里添加 */
+export function coverageOf(host: string, profileDomains: string[]): { covered: true; domain: string } | { covered: false } {
+  const hit = profileDomains.filter((d) => coveredBy(host, [d])).sort((a, b) => b.length - a.length)[0];
+  return hit ? { covered: true, domain: hit.replace(/^https:\/\//, "") } : { covered: false };
+}
+
+// ---------------------------------------------------------------- 列表：按档案分组、搜索、筛选
+
+export type StatusFilter = "all" | "attention" | "connecting" | "active" | "expired";
+export const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
+  { value: "all", label: t("全部状态") },
+  { value: "attention", label: t("需要处理") },
+  { value: "connecting", label: t("接入中") },
+  { value: "active", label: t("已连接") },
+  { value: "expired", label: t("已过期") },
+];
+
+const matchesStatus = (d: StatusInput, f: StatusFilter) => {
+  if (f === "all") return true;
+  const problem = d.status === "attention" || (d.status === "dns_pending" && (d.lastCheckCode === "HOSTNAME_TAKEN_KUMI" || d.lastCheckCode === "HOSTNAME_REJECTED"));
+  if (f === "attention") return problem;
+  if (f === "connecting") return !problem && (d.status === "dns_pending" || d.status === "issuing");
+  return d.status === f;
+};
+
+/** 不属于任何档案的那一组（Q1） */
+export const UNBOUND = "__none";
+
+export type DomainGroup<T> = { key: string; name: string; domains: string[]; items: T[] };
+
+/**
+ * 按档案分组（档案名排序，没有档案的一组放最后；档案看不到的按「看不到的档案」一组）、按主机名 / 档案名搜索、按档案与状态筛选。
+ * 只有一组时不出组标题（showHeaders = false）。
+ */
+export function groupDomains<T extends DomainListItem>(items: T[], profiles: { id: string; name: string; domains: string[] }[], o: { q: string; profile: string; status: StatusFilter; lang: string }): { groups: DomainGroup<T>[]; showHeaders: boolean; shown: number } {
+  const byId = new Map(profiles.map((p) => [p.id, p]));
+  const q = o.q.trim().toLowerCase();
+  const map = new Map<string, DomainGroup<T>>();
+  let shown = 0;
+  for (const d of items) {
+    const key = d.profileAssetId ? (byId.has(d.profileAssetId) ? d.profileAssetId : `hidden:${d.profileAssetId}`) : UNBOUND;
+    const p = d.profileAssetId ? byId.get(d.profileAssetId) : undefined;
+    if (o.profile !== "all" && o.profile !== key) continue;
+    if (!matchesStatus(d, o.status)) continue;
+    if (q && ![d.host, d.unicode, p?.name ?? ""].some((s) => s.toLowerCase().includes(q))) continue;
+    const name = key === UNBOUND ? t("未归属档案") : (p?.name ?? t("看不到的档案"));
+    if (!map.has(key)) map.set(key, { key, name, domains: p?.domains ?? [], items: [] });
+    map.get(key)!.items.push(d);
+    shown++;
+  }
+  const groups = [...map.values()].sort((a, b) => (a.key === UNBOUND ? 1 : b.key === UNBOUND ? -1 : compareNames(a.name, b.name, o.lang)));
+  // 不分组：只有一组、且不是「未归属」与别的档案混排的情况；筛到一个档案时也不需要组标题
+  const distinct = new Set(items.map((d) => d.profileAssetId ?? UNBOUND)).size;
+  return { groups, showHeaders: distinct > 1 && o.profile === "all", shown };
+}
+
+// ---------------------------------------------------------------- 接入指引：复制格、逐条检测、证书阶段
+
+export type CopyCell = { display: string; copy: string; title: string };
+export type RecordRow = { type: DnsRecord["type"]; purpose: string; host: CopyCell; value: CopyCell };
+
+/**
+ * 两条记录的表格格子：主机记录显示并复制「主机记录」（根域名是 @），悬停看完整记录名（有的服务商要填完整名）；记录值显示、复制、悬停都是全文。
+ * 记录值由服务端下发，前端不拼。
+ */
+export function copyCells(records: DnsRecord[]): RecordRow[] {
+  return records.map((r) => ({
+    type: r.type,
+    purpose: r.type === "TXT" ? t("证明所有权") : t("指向 Kumi"),
+    host: { display: r.hostLabel, copy: r.hostLabel, title: t("完整记录名：{name}", { name: r.name }) },
+    value: { display: r.value, copy: r.value, title: r.value },
+  }));
+}
+
+export type RecordCheck = { tone: Tone; label: string; note: string | null };
+
+/** 每条记录的检测结果（还没检测到 / 已检测到 / 指向了别处（实际值）/ A 记录 / 值不一致）。证明过所有权、连上之后对应的记录算已检测到 */
+export function recordChecks(v: Pick<DomainView, "status" | "check" | "ownershipAt" | "records">): { TXT: RecordCheck; CNAME: RecordCheck } {
+  const d = v.check.detail;
+  const never = !v.check.at;
+  const waiting = { tone: "neutral" as const, label: never ? t("还没检测") : t("还没检测到"), note: never ? t("刚添加的记录通常几分钟生效") : null };
+  const ok = { tone: "ok" as const, label: t("已检测到"), note: null };
+  const txt: RecordCheck =
+    v.ownershipAt || d?.ownership === "found"
+      ? ok
+      : d?.ownership === "mismatch"
+        ? { tone: "err", label: t("值不一致"), note: t("查到的验证值不是上面这条，可能是另一个工作空间的，或者抄错了：换成上面这一条") }
+        : waiting;
+  const target = v.records.find((r) => r.type === "CNAME")?.value ?? "";
+  const cname: RecordCheck =
+    v.status === "active" || d?.cname === "ok"
+      ? ok
+      : d?.cname === "wrong_target"
+        ? { tone: "err", label: t("指向了别处"), note: t("现在指向 {actual}，应为 {target}。如果这个域名之前用在别的平台（例如 Ptengine 落地页），请先在那边解除绑定", { actual: d.cnameValue ?? "?", target }) }
+        : d?.cname === "a_record"
+          ? { tone: "warn", label: t("查到的是 A 记录"), note: t("根域名做了 CNAME 拉平时会这样显示，不一定有问题；以证书能否签发为准，Kumi 会继续检测") }
+          : { ...waiting, note: waiting.note ?? t("DNS 生效通常要几分钟") };
+  return { TXT: txt, CNAME: cname };
+}
+
+/** 三步进度：证明所有权 → 指向 Kumi → 签发证书；done = 已完成的步数，current = 正在等的那一步（0 起） */
+export function setupSteps(v: Pick<DomainView, "status" | "ownershipAt" | "check">): { done: number; failed: boolean } {
+  if (v.status === "active") return { done: 3, failed: false };
+  const owned = !!v.ownershipAt;
+  if (v.status === "issuing") return { done: v.check.detail?.cname === "ok" ? 2 : 1, failed: false };
+  if (v.status === "attention") return { done: owned ? 2 : 1, failed: true };
+  return { done: owned ? 1 : 0, failed: false };
+}
+
+/** 证书（与 DNS 无关的那部分）：签发中 / 就绪 / 失败（可重新签发）/ 过期 / CAA 挡住 / 被停用；还没到证书这一步时 null */
+export type CertPhase = "issuing" | "ready" | "failed" | "expired" | "caa" | "blocked" | null;
+export function certPhase(v: Pick<DomainView, "status" | "check">): CertPhase {
+  if (v.status === "active") return "ready";
+  if (v.status === "issuing") return v.check.code === "CAA_BLOCKED" ? "caa" : "issuing";
+  if (v.status === "attention") {
+    if (v.check.code === "SSL_FAILED") return "failed";
+    if (v.check.code === "SSL_EXPIRED") return "expired";
+    if (v.check.code === "CAA_BLOCKED") return "caa";
+    if (v.check.code === "HOSTNAME_BLOCKED") return "blocked";
+  }
+  return null;
+}
+
+/** CAA 挡住时要加的记录值（证书签发机构；与 DNS 里写法一致，界面只当记录值展示） */
+export const CAA_VALUES = ['0 issue "pki.goog"', '0 issue "letsencrypt.org"'];
+
+/** 撒花只在第一次看到「已连接」时出现一次（本机记住看过的域名） */
+export const CELEBRATED_KEY = "kumi-domain-celebrated";

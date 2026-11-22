@@ -605,6 +605,13 @@ test("limit 20 per workspace：最多 20 个（不含回收站），满了 409�
   const list = await app.request("/domains");
   assert.equal(list.body.used, 20);
   assert.equal(list.body.enabled, true);
+  // 资产库域名列表（Task 7）：即时校验的格式规则与服务端同一份；每行带检测时间 / 逐条结果、下一步、过期时间
+  assert.ok(list.body.rules.reserved.includes(TARGET), "Kumi 自己的主机名在保留名单里");
+  assert.equal(list.body.ptengineApi, false);
+  const fresh = list.body.items.find((d: any) => d.host === "lp19.limit-a.com" || d.id === ids.at(-1));
+  assert.equal(fresh.nextAction, "set_dns");
+  assert.ok(fresh.expiresAt > fresh.createdAt, "没连上的域名给出过期时间");
+  assert.ok("checkAt" in fresh && "checkDetail" in fresh);
   // 删一个就能再加；回收站里那个恢复时超了上限
   assert.equal((await app.request(`/domains/${ids[0]}`, "DELETE")).status, 200);
   assert.equal((await add("lp.limit-over.com")).status, 200);

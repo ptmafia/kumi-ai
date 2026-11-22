@@ -59,7 +59,7 @@ export type Route =
   /** id：打开页签里的某一项（系统集成详情）；q：搜索词（⌘K「查看全部」带过来） */
   /** back：从哪里来（站内地址，例如会话 #/c/xxx、模板对话框 #/ontology/core?start=1），集成抽屉里给「回到对话」 */
   | { name: "connections"; tab: ConnectionTab; id?: string; q?: string; back?: string }
-  | { name: "assets"; folderId?: string; /** 打开时带上的搜索词（⌘K 的「查看全部资产」） */ q?: string }
+  | { name: "assets"; folderId?: string; /** 打开时带上的搜索词（⌘K 的「查看全部资产」） */ q?: string; /** 打开时选中的类型（目前只有「域名」：资产库的域名列表，发布页、档案详情、通知链过来） */ kind?: "domain" }
   | { name: "asset"; assetId: string }
   /** 资产库的「图片」视图（设计 2026-11-19 §3）：trash = 图片回收站；id = 打开这张图的详情 */
   | { name: "images"; trash?: true; id?: string }
@@ -195,7 +195,7 @@ export function toHash(r: Route): string {
     case "connections":
       return `#/connections/${r.tab}${r.id ? `?id=${e(r.id)}` : r.q ? `?q=${e(r.q)}` : ""}${r.back ? `${r.id || r.q ? "&" : "?"}back=${e(r.back)}` : ""}`;
     case "assets":
-      return r.folderId || r.q ? `#/assets?${new URLSearchParams({ ...(r.folderId ? { folder: r.folderId } : {}), ...(r.q ? { q: r.q } : {}) })}` : "#/assets";
+      return r.folderId || r.q || r.kind ? `#/assets?${new URLSearchParams({ ...(r.folderId ? { folder: r.folderId } : {}), ...(r.kind ? { kind: r.kind } : {}), ...(r.q ? { q: r.q } : {}) })}` : "#/assets";
     case "asset":
       return `#/assets/${e(r.assetId)}`;
     case "images": {
@@ -379,7 +379,8 @@ function parse(raw: string): Route {
         const qs = new URLSearchParams(query);
         const folderId = qs.get("folder");
         const q = qs.get("q")?.trim().slice(0, 200);
-        return { name: "assets", ...(folderId ? { folderId } : {}), ...(q ? { q } : {}) };
+        const kind = qs.get("kind") === "domain" ? ("domain" as const) : undefined;
+        return { name: "assets", ...(folderId ? { folderId } : {}), ...(kind ? { kind } : {}), ...(q ? { q } : {}) };
       }
     case "settings": {
       const tab = inList(SETTINGS_TABS, seg[1]) ? seg[1] : "models";

@@ -1,6 +1,6 @@
 import { useVirtualRows } from "@/lib/useVirtualRows";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, FileCode, Folder, FolderPlus, Images, MoreHorizontal, Palette, Plus, Radar, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Earth, FileCode, Folder, FolderPlus, Images, MoreHorizontal, Palette, Plus, Radar, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { FolderCodeDialog } from "@/features/landing-pages/code/FolderCodeDialog";
 import type { Bootstrap, AssetVisibility } from "../../../shared/types";
@@ -29,6 +29,9 @@ import { TransferDialog } from "./TransferDialog";
 import { useDialogGuard } from "@/components/useDialogGuard";
 import { NewDesignSpecDialog } from "@/features/design-spec/NewDesignSpecDialog";
 import { PtengineLoginDialog } from "@/features/ptengine/PtengineLoginDialog";
+import { DomainList, useDomainList } from "@/features/domains/DomainList";
+import { AddDomainDialog } from "@/features/domains/AddDomainDialog";
+import { DeleteDomainDialog } from "@/features/domains/DomainActions";
 import {
   folderMissing,
   kindOptions,
@@ -89,9 +92,9 @@ type Person = { id: string; name: string; email: string; role: string };
  * 目录（可嵌套）、页面、文件、应用、存下来的消息、应用数据表、会话、Agent、技能。
  * 按「全部 / 我的 / 共享给我 / 回收站」和类型筛选、搜索；改名、移动、分享、删除、恢复都在每行的 ⋯ 菜单里。
  */
-export function AssetsPage({ data, folderId, initialQuery, refresh }: { data: Bootstrap; folderId?: string; /** ⌘K「查看全部资产」带过来的搜索词 */ initialQuery?: string; refresh: () => Promise<void> }) {
+export function AssetsPage({ data, folderId, initialQuery, initialKind, refresh }: { data: Bootstrap; folderId?: string; /** ⌘K「查看全部资产」带过来的搜索词 */ initialQuery?: string; /** #/assets?kind=domain：打开就是域名列表 */ initialKind?: "domain"; refresh: () => Promise<void> }) {
   const [scope, setScope] = useState<LibraryScope>("all");
-  const [kind, setKind] = useState<LibraryKindFilter>("all");
+  const [kind, setKind] = useState<LibraryKindFilter>(initialKind ?? "all");
   const [sort, setSort] = useState<LibrarySort>("updated");
   const [query, setQuery] = useState(initialQuery ?? "");
   const [q, setQ] = useState(initialQuery ?? "");
@@ -102,6 +105,14 @@ export function AssetsPage({ data, folderId, initialQuery, refresh }: { data: Bo
   const codeFolder = useMemo(() => (codeItem ? { id: codeItem.id, name: codeItem.name } : null), [codeItem]);
   const [newSpec, setNewSpec] = useState(false);
   const [importPt, setImportPt] = useState(false);
+  const [addDomain, setAddDomain] = useState(false);
+  // 「域名」类型（docs/superpowers/specs/2026-11-22-domains.md §7 A）：选中时列表换成域名专用列（按档案分组、状态、下一步）；
+  // 平台没配齐自定义域名时整个类型不出现。回收站、我的、共享给我、目录里仍用通用列表
+  const domainView = kind === "domain" && scope === "all" && !folderId;
+  const domains = useDomainList(domainView);
+  useEffect(() => {
+    if (kind === "domain" && domains.data && !domains.enabled) setKind("all");
+  }, [kind, domains.data, domains.enabled]);
   const canWrite = canEditRole(data.workspace.role);
   const agentNames = new Map(data.resources.filter((r) => r.kind === "agent").map((r) => [r.id, r.name]));
   const agentName = (id: string) => agentNames.get(id);
@@ -151,9 +162,11 @@ export function AssetsPage({ data, folderId, initialQuery, refresh }: { data: Bo
     await refresh().catch(() => {});
   }, [load, refresh]);
   useEffect(() => {
+    // 域名列表自己取数（GET /api/domains），不再请求通用列表
+    if (domainView) return;
     setListing({ status: "loading" });
     void load();
-  }, [load]);
+  }, [load, domainView]);
 
   const inFolder = browsing({ scope, q });
   const trash = scope === "trash";
@@ -210,7 +223,7 @@ export function AssetsPage({ data, folderId, initialQuery, refresh }: { data: Bo
         description={scope === "all" ? t("团队的资产都在这里，可以用目录整理、分享给成员。页面外链、Figma、AI 生成自动存下的图片在「图片」里看。") : undefined}
         actions={
           <>
-            <SearchInput value={query} onChange={setQuery} placeholder={t("搜索资产")} className="w-56" />
+            <SearchInput value={query} onChange={setQuery} placeholder={domainView ? t("搜索域名或档案") : t("搜索资产")} className="w-56" />
             {/* 资产库的「图片」视图（设计 2026-11-19 §3）：网格、来源筛选、按引用分组、整体替换 */}
             <Button variant="secondary" asChild>
               <a href={toHash({ name: "images" })} data-assets-images>
@@ -229,6 +242,17 @@ export function AssetsPage({ data, folderId, initialQuery, refresh }: { data: Bo
                 }}>
                 <Trash2 />
                 {t("清空回收站")}
+              </Button>
+            )}
+            {domainView && canWrite && (
+              <Button
+                onClick={() => setAddDomain(true)}
+                disabled={!!domains.data && domains.data.used >= domains.data.limit}
+                title={domains.data && domains.data.used >= domains.data.limit ? t("已有 {used} 个域名，达到工作空间上限（{limit} 个）。删掉不用的域名后再添加。", { used: domains.data.used, limit: domains.data.limit }) : undefined}
+                data-domains-add
+              >
+                <Plus />
+                {t("添加域名")}
               </Button>
             )}
             {canWrite && inFolder && listing.status !== "missing" && (
@@ -254,6 +278,12 @@ export function AssetsPage({ data, folderId, initialQuery, refresh }: { data: Bo
                     <Radar />
                     {t("导入 Ptengine 档案…")}
                   </DropdownMenuItem>
+                  {domains.enabled && (
+                    <DropdownMenuItem onSelect={() => setAddDomain(true)} data-assets-new-domain>
+                      <Earth />
+                      {t("域名…")}
+                    </DropdownMenuItem>
+                  )}
                 </DropdownMenuContent>
               </DropdownMenu>
             )}
@@ -268,14 +298,15 @@ export function AssetsPage({ data, folderId, initialQuery, refresh }: { data: Bo
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {kindOptions({ folderId, scope, q }).map((o) => (
+              {kindOptions({ folderId, scope, q, domains: domains.enabled }).map((o) => (
                 <SelectItem key={o.value} value={o.value}>
                   {o.label}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
-          <Select value={sort} onValueChange={(v) => setSort(v as LibrarySort)}>
+          {/* 域名列表按档案分组、组内按主机名排，不用通用的排序 */}
+          {!domainView && <Select value={sort} onValueChange={(v) => setSort(v as LibrarySort)}>
             <SelectTrigger size="sm" className="w-auto max-w-80" aria-label={t("排序")}>
               <SelectValue />
             </SelectTrigger>
@@ -286,7 +317,7 @@ export function AssetsPage({ data, folderId, initialQuery, refresh }: { data: Bo
                 </SelectItem>
               ))}
             </SelectContent>
-          </Select>
+          </Select>}
         </FilterRow>
         {inFolder && listing.status === "ready" && (
           <nav aria-label={t("当前位置")} className="flex flex-wrap items-center gap-1 text-ui text-ink-3">
@@ -305,7 +336,9 @@ export function AssetsPage({ data, folderId, initialQuery, refresh }: { data: Bo
         )}
       </PageHeader>
 
-      {listing.status === "loading" ? (
+      {domainView ? (
+        <DomainList domains={domains} query={q} onClearQuery={() => setQuery("")} canWrite={canWrite} onAdd={() => setAddDomain(true)} />
+      ) : listing.status === "loading" ? (
         <p className="mx-4 md:mx-8 my-4 text-ui text-ink-3">{t("正在加载…")}</p>
       ) : listing.status === "error" ? (
         <EmptyState
@@ -419,7 +452,7 @@ export function AssetsPage({ data, folderId, initialQuery, refresh }: { data: Bo
                     codeTags={canWrite && item.kind === "folder"}
                     transferable={canWrite && canTransfer(item, me)}
                     transferBlocked={noCandidates ? noTransferCandidatesReason() : null}
-                    onPick={(type) => (type === "delete" && trashWithoutConfirm(item) ? void trashNow(item) : setPending({ type, item }))}
+                    onPick={(type) => (type === "delete" && trashWithoutConfirm(item) && item.kind !== "domain" ? void trashNow(item) : setPending({ type, item }))}
                   />
                 )}
               </li>
@@ -458,6 +491,14 @@ export function AssetsPage({ data, folderId, initialQuery, refresh }: { data: Bo
         </div>
       )}
 
+      <AddDomainDialog
+        open={addDomain}
+        onClose={() => setAddDomain(false)}
+        onAdded={() => {
+          void domains.reload();
+          if (!domainView) void load();
+        }}
+      />
       <PtengineLoginDialog open={importPt} mode={{ kind: "import", parentId: folderId ?? null }} onClose={() => setImportPt(false)} onDone={(r) => (r?.imported.length ? void load() : undefined)} />
       <NewDesignSpecDialog open={newSpec} onClose={() => setNewSpec(false)} parentId={folderId ?? null} onCreated={(r) => (setNewSpec(false), go({ name: "asset", assetId: r.id }))} />
       {pending?.type === "folder" && (
@@ -499,7 +540,12 @@ export function AssetsPage({ data, folderId, initialQuery, refresh }: { data: Bo
         />
       )}
       {pending?.type === "transfer" && <TransferDialog asset={pending.item} actorIsOwner={pending.item.ownerId === data.user.id} workspaceOwner={data.workspace.role === "owner"} onClose={() => setPending(null)} onDone={reload} />}
+      {pending?.type === "delete" && pending.item.kind === "domain" && !pending.item.deletedAt && (
+        // 域名删除先看上面有没有已发布页面（列出页面、全部下线后删除）与「同时从档案移除」
+        <DeleteDomainDialog domainId={pending.item.id} onClose={() => setPending(null)} onDone={reload} />
+      )}
       {pending?.type === "delete" &&
+        !(pending.item.kind === "domain" && !pending.item.deletedAt) &&
         (() => {
           const item = pending.item;
           const copy = deleteCopy(item);

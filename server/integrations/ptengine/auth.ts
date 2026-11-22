@@ -221,7 +221,7 @@ export async function importProfiles(ctx: Context, input: { ticket: string; sids
     let created: { id: string } | null = null;
     try {
       created = await transaction(async () => {
-        const a = await createAsset(ctx, PROFILE_KIND, info.name, { sid, area: t.area, status: "connected", domain: info.domains[0] ?? "" }, input.parentId ? { parentId: input.parentId } : {});
+        const a = await createAsset(ctx, PROFILE_KIND, info.name, { sid, area: t.area, status: "connected", domain: info.domains[0] ?? "", domains: info.domains.slice(0, 20) }, input.parentId ? { parentId: input.parentId } : {});
         await repo(PtengineProfiles).insert({ id: a.id, ...row });
         return { id: a.id };
       });

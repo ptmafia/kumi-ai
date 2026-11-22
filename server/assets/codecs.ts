@@ -430,7 +430,14 @@ export function summarize(kind: AssetKind, data: any): Record<string, unknown> {
       };
     case "ptengine_profile":
       // 列表、⌘K 不读明细：档案编号（sid）、区域、连接状态、主域名（server/integrations/ptengine/profiles.ts 状态变了会重写）
-      return { sid: str(data?.sid), area: str(data?.area), status: data?.status === "reconnect" ? "reconnect" : "connected", domain: str(data?.domain) };
+      return {
+        sid: str(data?.sid),
+        area: str(data?.area),
+        status: data?.status === "reconnect" ? "reconnect" : "connected",
+        domain: str(data?.domain),
+        // 采集域名前 20 个（添加域名对话框的档案选择器显示、按域名推荐档案）
+        domains: (Array.isArray(data?.domains) ? data.domains : []).map(str).filter(Boolean).slice(0, 20),
+      };
     case "domain":
       // 列表、⌘K 不读明细（shared/domains/api.ts DomainSummary）：Unicode 写法、状态、Ptengine 登记、所属档案（server/domains 状态变了会重写）
       return {

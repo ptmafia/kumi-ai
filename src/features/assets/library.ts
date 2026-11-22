@@ -7,6 +7,7 @@ import { compareNames } from "../../../shared/match.ts";
 import { formatBytes } from "../../../shared/attachments";
 import { assetDisplayName } from "../../../shared/ontology/core-titles.ts";
 import { readStorage, removeStorage, writeStorage } from "@/lib/storage";
+import { STATUS_LABEL } from "@/features/domains/model";
 
 /** 列表里公共本体的默认名按界面语言显示（走查 12 N13）；别的资产原样 */
 export const withLocalNames = <T extends { kind: string; name: string }>(items: T[]): T[] =>
@@ -42,7 +43,7 @@ export type LibraryItem = {
 export type Exposure = "public" | "members" | "link" | "folder" | "private";
 
 export type LibraryScope = "all" | "mine" | "shared" | "trash";
-export type LibraryKindFilter = "all" | "page" | "file" | "app" | "message" | "table" | "conversation" | "agent" | "skill" | "mcp" | "integration" | "memory" | "template" | "evalset" | "review" | "ontology" | "automation" | "ui_config" | "form" | "landing_page" | "lp_component" | "plan" | "design_spec" | "ptengine_profile";
+export type LibraryKindFilter = "all" | "page" | "file" | "app" | "message" | "table" | "conversation" | "agent" | "skill" | "mcp" | "integration" | "memory" | "template" | "evalset" | "review" | "ontology" | "automation" | "ui_config" | "form" | "landing_page" | "lp_component" | "plan" | "design_spec" | "ptengine_profile" | "domain";
 
 /**
  * 资产库里出现的类型（spec 2026-10-07-asset-governance-design.md §9.2）：外部服务（MCP）、系统集成、记忆也列出来，能按类型筛选，
@@ -50,7 +51,7 @@ export type LibraryKindFilter = "all" | "page" | "file" | "app" | "message" | "t
  * 不列（一致性审查附录 A-1 / A-10 / A-24，服务端 GET /assets 的 hideSystem）：Kumi 系统 Agent（在「Kumi 助手」里配置）、
  * 工具（并进技能，在技能里管）、内置技能。
  */
-export const LIBRARY_KINDS: AssetKind[] = ["folder", "page", "file", "app", "message", "table", "conversation", "agent", "skill", "mcp", "integration", "memory", "template", "evalset", "review", "ontology", "automation", "ui_config", "plan", "landing_page", "lp_component", "form", "design_spec", "ptengine_profile"];
+export const LIBRARY_KINDS: AssetKind[] = ["folder", "page", "file", "app", "message", "table", "conversation", "agent", "skill", "mcp", "integration", "memory", "template", "evalset", "review", "ontology", "automation", "ui_config", "plan", "landing_page", "lp_component", "form", "design_spec", "ptengine_profile", "domain"];
 
 export const KIND_LABEL: Record<AssetKind, string> = {
   folder: t("目录"),
@@ -91,7 +92,7 @@ export const SCOPE_OPTIONS: { value: LibraryScope; label: string }[] = [
 
 export const KIND_OPTIONS: { value: LibraryKindFilter; label: string }[] = [
   { value: "all", label: t("所有类型") },
-  ...(["page", "file", "app", "template", "evalset", "review", "message", "table", "conversation", "agent", "skill", "mcp", "integration", "memory", "ontology", "automation", "ui_config", "plan", "landing_page", "lp_component", "form", "design_spec", "ptengine_profile"] as const).map((k) => ({ value: k, label: KIND_LABEL[k] })),
+  ...(["page", "file", "app", "template", "evalset", "review", "message", "table", "conversation", "agent", "skill", "mcp", "integration", "memory", "ontology", "automation", "ui_config", "plan", "landing_page", "lp_component", "form", "design_spec", "ptengine_profile", "domain"] as const).map((k) => ({ value: k, label: KIND_LABEL[k] })),
 ];
 
 /**
@@ -101,10 +102,14 @@ export const KIND_OPTIONS: { value: LibraryKindFilter; label: string }[] = [
  */
 export const hidesConversations = (o: { folderId?: string; scope: LibraryScope; q: string }) => o.scope === "mine" || (o.scope === "all" && (!o.folderId || !!o.q.trim()));
 
-/** 类型下拉：排除会话时「所有类型」写明 */
-export function kindOptions(o: { folderId?: string; scope: LibraryScope; q: string }): { value: LibraryKindFilter; label: string }[] {
-  if (!hidesConversations(o)) return KIND_OPTIONS;
-  return KIND_OPTIONS.map((x) => (x.value === "all" ? { ...x, label: t("所有类型（不含会话）") } : x));
+/**
+ * 类型下拉：排除会话时「所有类型」写明。domains = 平台配齐了自定义域名（GET /api/domains 的 enabled）：
+ * 没配齐时「域名」整个类型不出现（docs/superpowers/specs/2026-11-22-domains.md，server/engine/cloudflare-platform.ts）。
+ */
+export function kindOptions(o: { folderId?: string; scope: LibraryScope; q: string; domains?: boolean }): { value: LibraryKindFilter; label: string }[] {
+  const base = o.domains ? KIND_OPTIONS : KIND_OPTIONS.filter((x) => x.value !== "domain");
+  if (!hidesConversations(o)) return base;
+  return base.map((x) => (x.value === "all" ? { ...x, label: t("所有类型（不含会话）") } : x));
 }
 
 /** 「我的权限」（K-09）：公开范围说的是别人，这里说当前用户自己能做什么 */
@@ -290,7 +295,10 @@ export function itemMeta(item: LibraryItem): string {
             : // Ptengine 档案：主域名（没有时写 sid）；连接失效时写明
               item.kind === "ptengine_profile"
               ? [String(s.domain || s.sid || ""), s.status === "reconnect" ? t("需要重新连接") : ""].filter(Boolean).join(" · ")
-              : "";
+              : // 域名：状态（等待 DNS 设置 / 证书签发中 / 已连接 / 需要处理 / 已过期）
+                item.kind === "domain" && s.status in STATUS_LABEL
+                ? STATUS_LABEL[s.status as keyof typeof STATUS_LABEL]
+                : "";
   return [KIND_LABEL[item.kind] ?? item.kind, extra].filter(Boolean).join(" · ");
 }
 

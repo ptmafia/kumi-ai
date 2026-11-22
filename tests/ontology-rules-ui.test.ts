@@ -96,7 +96,10 @@ test("确认卡：试跑「会提醒 2 次」与每次是谁、现在符合的�
   const plain = html.replace(/<[^>]+>/g, "");
   assert.match(plain, /每天 09:00 检查：当出现 ROAS（平台口径）连续 3 天低于 1.5 的广告活动时，通知我。/);
   assert.match(html, /会提醒 2 次/);
-  assert.doesNotMatch(html, /daysInRow|platform_roas|where/, "主视图里不出现表达式与标识");
+  // 条件表达式只在折叠的「技术细节」里（Task 17）：主视图里不出现
+  const tech = /<details data-rule-tech[\s\S]*?<\/details>/.exec(html)?.[0] ?? "";
+  assert.match(tech, /daysInRow\(&#x27;platform_roas&#x27;/, "技术细节里有条件表达式");
+  assert.doesNotMatch(html.replace(tech, ""), /daysInRow|platform_roas|where/, "主视图里不出现表达式与标识");
   const auto = renderToStaticMarkup(h(OntologyRuleView, { data: { ...preview, auto: { platforms: ["Meta"], actions: ["暂停广告活动"] } }, args: {}, editing: false, onArgs: () => {} }));
   assert.match(auto, /会在没有人确认的情况下改 Meta 里的设置/);
   assert.doesNotMatch(auto, /先试运行/, "不在试运行时不写");

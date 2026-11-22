@@ -95,6 +95,14 @@ await import("../server/assets/hooks");
 await import("../server/ontology/instance-hooks.ts");
 const { startApp } = await import("../tests/helpers/scripted-model.ts");
 const app = await startApp();
+// 真实模型（T17_MODEL=1，先 `set -a; . ~/.kumi-test-model.env; set +a`）：建一个模型连接给 Kumi 用；地址与 Key 只从环境变量读，不打印、不落盘
+const MODEL = process.env.T17_MODEL === "1";
+if (MODEL) {
+  const { KUMI_TEST_MODEL_BASE_URL: MODEL_URL, KUMI_TEST_MODEL_API_KEY: MODEL_KEY, KUMI_TEST_MODEL_PROTOCOL: MODEL_PROTOCOL } = process.env;
+  if (!MODEL_URL || !MODEL_KEY) throw new Error("没有真实模型的环境变量（先 source ~/.kumi-test-model.env）");
+  const r = await app.request("/resources", "POST", { kind: "provider", name: "真实模型", data: { protocol: MODEL_PROTOCOL || "anthropic", baseUrl: MODEL_URL, model: process.env.T17_MODEL_NAME || "claude-sonnet-5-5", contextWindow: 200000, maxRetries: 1 }, secret: MODEL_KEY });
+  if (r.status !== 201) throw new Error("建模型连接失败 " + r.status);
+}
 const { repo } = await import("../server/db/data-source.ts");
 const { Memberships, Domains, LandingPageVersions, LandingPageBlockConfigs, PtengineProfiles, Users } = await import("../server/db/entities.ts");
 const S = await import("../server/domains/service.ts");
@@ -454,6 +462,7 @@ let lastPage = null;
 try {
   browser = await chromium.launch({ executablePath: CHROME, headless: true });
   if (REAL) await realUi();
+  else if (MODEL) await modelUi();
   else await fakeUi();
 } catch (e) {
   failed = true;
@@ -611,7 +620,7 @@ async function fakeUi() {
       const box = await page.waitForSelector("textarea", { timeout: 20_000 });
       await sleep(600);
       const v = await box.inputValue();
-      check("建一条提醒：条件预填进首页输入框（曝光不少于 100、比上一版高 10 个百分点）", v.includes("metric('block_exit_rate_change') >= 10 && impressions >= 100") && v.includes(pages.main), v.slice(0, 200));
+      check("建一条提醒：预填的是业务人员看得懂的一句话（没有技术条件串）", v === "落地页「CICA 修护精华 · 试用装」任何区块的流失率比上一版高 10 个百分点以上（且这一版曝光不少于 100 次）时提醒我", v.slice(0, 200));
       await shot(page, `${w}-04c-rule-prefill`);
     }
     if (w === 1440) {
@@ -681,5 +690,36 @@ async function realUi() {
   const g = await cardGeometry(page);
   check("真实：数字不挤标题、不截断", g.filter((x) => x.chip && (x.chip.bottom > x.title.top + 1 || x.chipClipped)).length === 0, "");
   await shot(page, "real-1440-plan-live-data");
+  await c.close();
+}
+
+/** 真实模型：发布页「建一条提醒」→ 预填的一句话 → 发送 → Kumi 用 create_rule 出确认卡：句子可读、条件表达式只在技术细节里且正确 */
+async function modelUi() {
+  const { c, page } = await openCtx(1440, 900);
+  await page.goto(`${BASE}/#/landing-pages/${pages.main}/publish`);
+  await page.waitForSelector("[data-lp-onto-blocks-rule]", { timeout: 30_000 });
+  await page.click("[data-lp-onto-blocks-rule]");
+  const box = await page.waitForSelector("textarea", { timeout: 20_000 });
+  await sleep(600);
+  const v = await box.inputValue();
+  check("真实模型：预填的是一句业务话", !/metric\(/.test(v) && /10 个百分点/.test(v), v);
+  await page.click('button[aria-label="发送"]');
+  const card = await page.waitForSelector("[data-ontology-rule-preview]", { timeout: 300_000 }).catch(() => null);
+  if (!check("真实模型：Kumi 出了建规则的确认卡", !!card, await page.evaluate(() => document.querySelector("main")?.textContent?.slice(-600) ?? ""))) return;
+  await sleep(800);
+  const sentence = (await page.textContent("[data-rule-sentence]")) ?? "";
+  check("真实模型：确认卡上是可读的句子（不露条件表达式）", sentence.length > 0 && !/metric\(|&&|block_exit_rate_change/.test(sentence), sentence);
+  await page.click("[data-rule-tech] summary");
+  const where = (await page.textContent("[data-rule-tech-where]")) ?? "";
+  check(
+    "真实模型：技术细节里的条件正确（比上一版高 10 个百分点以上、曝光不少于 100、只看这一页）",
+    /^(?:[a-z_]+\.)?landing_page_block:/.test(where) && /(?:metric\(\s*['"](?:[a-z_]+\.)?block_exit_rate_change['"]\s*\)|\bexit_rate_change)\s*>=?\s*10\b/.test(where) && /impressions\s*>=\s*100\b/.test(where) && (where.includes(`"${pages.main}"`) || where.includes(`'${pages.main}'`) || where.includes("CICA 修护精华 · 试用装")),
+    where,
+  );
+  // 条件真的能成立：第 2 版的中段 CTA（PC、手机）比上一版高 12 个百分点，卡上「现在符合的」写着它
+  const current = (await page.textContent("[data-rule-current]").catch(() => "")) ?? "";
+  check("真实模型：确认卡上「现在符合的」就是中段 CTA（条件确实成立）", /中段/.test(current) && !/没有符合/.test(current), current);
+  await page.locator("[data-ontology-rule-preview]").scrollIntoViewIfNeeded();
+  await shot(page, "model-1440-rule-card");
   await c.close();
 }

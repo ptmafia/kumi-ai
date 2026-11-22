@@ -212,6 +212,7 @@ const { upgradePlatformPack } = await import("../server/ontology/default-core.ts
 const R = await import("../server/ontology/rules.ts");
 const D = await import("../server/today/detect.ts");
 const { briefItemOf } = await import("../server/today/brief.ts");
+const { metricTimeless, runtimeTimeLookup } = await import("../shared/ontology/metric-time.ts");
 const { todayView, todayItem } = await import("../shared/today.ts");
 const { translate } = await import("../shared/i18n/index.ts");
 type Def = import("../shared/ontology/types.ts").OntologyDef;
@@ -256,7 +257,7 @@ async function twoVersions(host: string) {
 let page: Awaited<ReturnType<typeof twoVersions>>;
 const HOST = "lp.ob-main.com";
 /** 区块对象的标题：落地页名 · #第几块 区块名（页面名就是主机名） */
-const HERO = `${HOST} · #1 首屏`;
+const HERO = `${HOST} · #1 首屏 · PC`;
 async function memberCtx(role: "viewer" | "editor") {
   await app.addMember(role);
   const m = (await repo(Memberships).find({ where: { workspaceId: ws, role } })).at(-1)!;
@@ -356,9 +357,21 @@ test("自动规则与「今天」：「区块流失率比上一版高 10 个百�
   assert.equal(v.title, `${item.count} 个落地页区块：区块流失率比上一版高 10 个百分点以上`);
   assert.ok(v.list!.includes(HERO));
   const r0 = await rt();
-  const brief = briefItemOf(todayItem(item), { locale: "zh", now, metric: (n) => { const x = r0.metrics.get(n); return x ? { title: x.def.title, format: x.def.format, ...(!x.def.dimensions.includes("date") ? { timeless: true } : {}) } : null; } });
+  const brief = briefItemOf(todayItem(item), { locale: "zh", now, metric: (n) => { const x = r0.metrics.get(n); return x ? { title: x.def.title, format: x.def.format, ...(metricTimeless(x.def, runtimeTimeLookup(r0)) ? { timeless: true } : {}) } : null; } });
   assert.equal(brief.columns![0].label, "区块流失率比上一版（百分点）", "没有日期维度：列名不带期间、保留单位");
   assert.ok(brief.objects!.every((o) => o.v1 === 12));
+});
+
+test("自动规则的条件里写了类型上没有的属性（把关系那头的类型名当属性比）：出卡前退回并列出能用的属性；句子里没有日期维度的指标不写「最近 7 天」", async () => {
+  await assert.rejects(
+    R.createRule(ctx, "core", { title: "x", when: { where: `landing_page == '${HOST}' && metric('block_exit_rate_change') >= 10`, type: BLOCK_TYPE }, then: [{ notify: ["creator"] }] }, { mode: "tool" }),
+    (e: any) => e.code === "rule_unknown_property" && e.details.properties.some((p: any) => p.name === "page_name"),
+  );
+  const ok = await R.computeHits(ctx, await rt(), { when: { where: `page_name == '${HOST}' && metric('block_exit_rate_change') >= 10 && impressions >= 100`, type: BLOCK_TYPE }, ontologyId: await coreId(), createdBy: ctx.userId, lastCheckAt: null } as never, TZ, Date.now());
+  assert.equal(ok.oids.size, 1, "按落地页名筛 + 比上一版高 10 个百分点：首屏（PC）");
+  const { segmentCondition } = await import("../shared/ontology/readable.ts");
+  const text = segmentCondition({ on: BLOCK_TYPE, where: `page_name == '${HOST}' && metric('block_exit_rate_change') >= 10` }, { def: await published(), core: null } as never, "zh")!;
+  assert.ok(text.includes("区块流失率比上一版") && !text.includes("最近 7 天"), text);
 });
 
 test("看不到页面的人：区块对象里没有那一页（权限按调用者）", async () => {

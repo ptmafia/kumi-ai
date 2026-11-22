@@ -33,7 +33,7 @@ import { computeMetric, findMetric, type GroupValue } from "./metrics.ts";
 import { onPublished } from "./publish.ts";
 import { ownerOf, registerMemberRemoved } from "./owners.ts";
 import { recordOf } from "./target.ts";
-import { dateInZone, exprCalls, parseExpr, ExprError } from "../../shared/ontology/expr.ts";
+import { dateInZone, exprCalls, exprRefs, parseExpr, ExprError } from "../../shared/ontology/expr.ts";
 import { resolvePeriod } from "../../shared/ontology/time.ts";
 import { resolveName, scopedName } from "../../shared/ontology/names.ts";
 import { dimensionLabel, segmentCondition } from "../../shared/ontology/readable.ts";
@@ -280,6 +280,7 @@ async function validateDraft(ctx: Context, ontologyId: string, draft: RuleDraft)
     when = { metric: { ...rest, name: metric.name, ...(m.crossing === true ? { crossing: true } : {}) } };
   } else if ("where" in when) {
     const seg = adHocSegment(rt, ontologyId, when.where, when.type);
+    propertyCheck(rt, seg);
     perObjectCheck(rt, ontologyId, seg);
     when = { where: when.where, type: when.type, ...(when.crossing === true ? { crossing: true } : {}) };
   }
@@ -334,6 +335,29 @@ function perObjectCheck(rt: OntologyRuntime, ontologyId: string, seg: RuntimeSeg
       details: { types },
     });
   }
+}
+
+/**
+ * 临时条件里直接写的属性要是规则挂的类型的属性：写了不存在的名字（例如把关系那头的类型名「landing_page」当属性比）求值时永远是空、规则从不提醒，
+ * 出卡前退回，写明能用哪些属性（真实模型走查 Task 17：「落地页区块」上写 landing_page == '页面名'，应写 page_name）。文案写显示名，details 给模型看属性名
+ */
+function propertyCheck(rt: OntologyRuntime, seg: RuntimeSegment): void {
+  let props: string[];
+  try {
+    props = exprRefs(parseExpr(seg.def.where)).props;
+  } catch {
+    return;
+  }
+  const t = rt.types.get(seg.on);
+  if (!t) return;
+  const own = t.properties.filter((p) => !p.retired);
+  const unknown = props.filter((n) => !own.some((p) => p.name === n) && !(n === "owner" && t.owner));
+  if (!unknown.length) return;
+  throw new ApiError(400, msg("条件里的「{names}」不是「{type}」的属性：能用的属性有 {props}"), {
+    params: { names: unknown.join("、"), type: t.title || seg.on, props: own.slice(0, 30).map((p) => p.title || p.name).join("、") },
+    code: "rule_unknown_property",
+    details: { properties: own.map((p) => ({ name: p.name, title: p.title })) },
+  });
 }
 
 /** 临时条件（where + type）当成一个不进本体的分群求值（同一套求值） */

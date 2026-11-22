@@ -98,7 +98,7 @@ function blockType(tx: Tx, integration: string): ObjectTypeDef {
   const n = (name: string, title: string, description: string, extra: Partial<PropertyDef> = {}) => prop(tx, name, "number", title, description, extra);
   const field = (k: string): MapExpr => `/${k}`;
   const props: PropertyDef[] = [
-    prop(tx, "label", "text", msg("区块"), msg("哪个落地页的第几块、叫什么，例如「春季试用 · #4 价格说明」。")),
+    prop(tx, "label", "text", msg("区块"), msg("哪个落地页的第几块、叫什么、哪种设备，例如「春季试用 · #4 价格说明 · 手机」。")),
     prop(tx, "page_name", "text", msg("落地页"), msg("这个区块所在的 Kumi 落地页。"), { synonyms: ["落地页", "LP", "landing page", "ランディングページ"] }),
     prop(tx, "position", "number", msg("第几块"), msg("这个区块在页面上从上往下是第几块（按线上这一版）。"), { synonyms: ["第几块", "位置", "position", "何番目"] }),
     prop(tx, "block_name", "text", msg("区块名"), msg("区块的名字：编辑器里起的名字，或做成页面时对应的企划段落、区块里的第一个标题。"), { synonyms: ["区块", "区块名", "块", "block", "section", "セクション"] }),
@@ -128,7 +128,7 @@ function blockType(tx: Tx, integration: string): ObjectTypeDef {
     prop(tx, "since", "date", msg("统计开始"), msg("从哪天开始算（这一版上线那天，按档案时区）。")),
     prop(tx, "site_name", "text", msg("所属站点"), msg("页面所在域名归属的站点（Ptengine 档案）的名字。")),
     prop(tx, "site", "identifier", msg("站点编号"), msg("所属站点在 Ptengine 里的档案编号（技术细节，按站点筛选、关联时用）。")),
-    prop(tx, "page_id", "identifier", msg("落地页编号"), msg("落地页在 Kumi 资产库里的编号（技术细节）。")),
+    prop(tx, "page_id", "identifier", msg("落地页编号"), msg("落地页在 Kumi 资产库里的编号，landing_page_ 开头（技术细节；不是对象编号，按落地页筛选用「落地页」名字更直观）。")),
     prop(tx, "block_id", "identifier", msg("区块编号"), msg("区块在页面里的编号，发布后的页面上是 data-pt-block（技术细节）。")),
     prop(tx, "selector", "text", msg("选择器"), msg("在发布后的页面上找到这一块的 CSS 选择器，Ptengine 的区块配置也用它（技术细节）。")),
   ];
@@ -389,7 +389,7 @@ export const ptenginePack: PlatformPack = {
           on: BLOCK_TYPE,
           text: tx(
             msg(
-              "落地页区块的数是线上这一版上线以来（按页面所在 Ptengine 档案的时区，含上线当天）的；「上一版」是上一版在线那几天、在它被新版覆盖前冻结下来的数。比较流失率、曝光率写「高 / 低几个百分点」，不写百分之几；曝光不到 100 次的区块样本不足，不下结论。说第几块时按「第几块」属性。",
+              "落地页区块的数是线上这一版上线以来（按页面所在 Ptengine 档案的时区，含上线当天）的；「上一版」是上一版在线那几天、在它被新版覆盖前冻结下来的数。比较流失率、曝光率写「高 / 低几个百分点」，不写百分之几；曝光不到 100 次的区块样本不足，不下结论。说第几块时按「第几块」属性。只看某一个落地页时按「落地页」（page_name == '落地页名'）筛；落地页编号（page_id）是 landing_page_ 开头的资产编号，不是对象编号（_oid）。",
             ),
           ),
           triggers: ["区块", "第几块", "流失率", "曝光率", "停留", "block", "セクション", "離脱"],

@@ -66,7 +66,7 @@ export type TodayBrief = {
   notFound?: boolean;
 };
 
-/** 指标标题：按名字找（传进来的查找函数；找不到用名字本身）。timeless：指标没有日期维度（数不按期间算，例如落地页区块「这一版上线以来」），列名不带期间、保留单位括注 */
+/** 指标标题：按名字找（传进来的查找函数；找不到用名字本身）。timeless：指标的数不按期间算（落到的度量所在类型都没有时间属性，metric-time.ts；例如落地页区块「这一版上线以来」、此刻的库存），列名不带期间、保留单位括注 */
 export type MetricInfo = (name: string) => { title: string; format?: string; timeless?: boolean } | null;
 
 /** 「metric:platform_roas@yesterday」→ 列名「ROAS（昨天）」；「daysInRow:platform_roas<1」→「ROAS < 1 连续天数」 */

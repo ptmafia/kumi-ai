@@ -450,11 +450,16 @@ export async function blockRecords(ctx: Context, o: { pageIds?: string[]; signal
   const out: Record<string, unknown>[][] = new Array(pages.length);
   let failed = 0;
   let next = 0;
+  // 标题里写设备（同一块 PC、手机各一行，名单里要分得开）：按调用者的界面语言
+  const { Users } = await import("../db/entities.ts");
+  const { normalizeLocale } = await import("../../shared/i18n/index.ts");
+  const loc = normalizeLocale((await repo(Users).findOne({ where: { id: ctx.userId }, select: { id: true, locale: true } }).catch(() => null))?.locale ?? "") ?? "zh";
+  const phoneWord = translate(loc, msg("手机"));
   const worker = async () => {
     while (next < pages.length) {
       if (o.signal?.aborted) return;
       const i = next++;
-      out[i] = await pageBlockRecords(ctx, pages[i].id).catch((e) => {
+      out[i] = await pageBlockRecords(ctx, pages[i].id, phoneWord).catch((e) => {
         log.warn("[landing-pages] 区块对象没取到", { pageId: pages[i].id, err: e instanceof Error ? e.message : String(e) });
         failed++;
         return [];
@@ -466,7 +471,7 @@ export async function blockRecords(ctx: Context, o: { pageIds?: string[]; signal
 }
 
 /** 一页的区块行；看不到、区块数据没接上时空数组；Ptengine 这次没回答时抛（调用方记进 failed） */
-async function pageBlockRecords(ctx: Context, pageId: string): Promise<Record<string, unknown>[]> {
+async function pageBlockRecords(ctx: Context, pageId: string, phoneWord: string): Promise<Record<string, unknown>[]> {
   const BM = await import("./block-metrics.ts");
   const { ApiError } = await import("../store");
   let state: Awaited<ReturnType<typeof BM.analysisState>>;
@@ -503,7 +508,7 @@ async function pageBlockRecords(ctx: Context, pageId: string): Promise<Record<st
         block_id: b.id,
         position: pos,
         block_name: b.name,
-        label: `${pageName} · #${pos}${b.name && b.name !== `#${pos}` ? ` ${b.name}` : ""}`,
+        label: `${pageName} · #${pos}${b.name && b.name !== `#${pos}` ? ` ${b.name}` : ""} · ${device === "phone" ? phoneWord : "PC"}`,
         selector: b.selector,
         section: b.section,
         status: m.status,

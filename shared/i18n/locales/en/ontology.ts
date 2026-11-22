@@ -3057,5 +3057,6 @@ const dict: Record<string, string> = {
   "{platform} 数据包已升级（v{from} → v{to}），新增 {n} 项待确认": "{platform} data pack upgraded (v{from} → v{to}): {n} new items to confirm",
   "{platform} 数据包已升级到 v{to}，新增 {n} 项待确认": "{platform} data pack upgraded to v{to}: {n} new items to confirm",
   "：新加的类型和指标已放进草稿，已有的口径一项没改；发布后全团队按新的数据包取数。": ". The new types and metrics are in the draft and none of your existing definitions changed; once published, the whole team gets data through the new pack.",
+  "条件里的「{names}」不是「{type}」的属性：能用的属性有 {props}": "\"{names}\" in the condition isn't a property of \"{type}\". Properties you can use: {props}",
 };
 export default dict;

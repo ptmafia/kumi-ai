@@ -97,6 +97,13 @@ export function OntologyRuleView({ data, args, editing, onArgs }: { data: RulePr
         </p>
       )}
       {editing && !pauseOnly && <RuleEditor data={data} args={args} onArgs={onArgs} />}
+      {data.where && !pauseOnly && (
+        // 条件表达式只放在技术细节里（句子已经说清楚；要核对口径的人展开看）
+        <details data-rule-tech className="min-w-0 text-caption text-ink-3">
+          <summary className="cursor-pointer select-none outline-none hover:text-ink-2 focus-visible:shadow-focus">{t("技术细节")}</summary>
+          <code data-rule-tech-where className="mt-1 block font-mono text-micro break-all text-ink-2">{[getPointer(args, "/when/type"), getPointer(args, "/when/where") ?? data.where.text].filter((x) => x !== undefined && x !== null && x !== "").map(String).join(": ")}</code>
+        </details>
+      )}
       {data.runAs && !pauseOnly && (data.runAs.switches || editing) && <RunAsNotice fromName={data.runAs.fromName} mode={data.runAs.switches ? "switches" : "editing"} kind="rule" />}
     </div>
   );

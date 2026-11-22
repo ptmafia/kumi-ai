@@ -2108,6 +2108,19 @@
     zh: 把规则挂到 details.types 里的类型上，或换一个能按这个类型拆的指标。
     en: Attach the rule to one of details.types, or use a metric that can split by this type.
     ja: ルールを details.types のタイプに付け直すか、このタイプで分けられる指標に替えてください。
+- code: rule_unknown_property
+  kind: api
+  status: 400
+  source: server/ontology/rules.ts
+  troubleshoot: troubleshoot/automations
+  meaning:
+    zh: 规则条件里直接写的名字不是规则挂的类型的属性（例如把关系那头的类型名当属性比），这样的条件永远不会成立。details.properties 列出能用的属性。
+    en: A name used directly in the rule's condition isn't a property of the type the rule is attached to (for example, a related type's name compared like a property), so the condition could never be true. details.properties lists the properties you can use.
+    ja: ルール条件に直接書いた名前が、ルールを付けたタイプのプロパティではありません（関連先のタイプ名をプロパティのように比べた場合など）。この条件は成り立ちません。details.properties に使えるプロパティがあります。
+  action:
+    zh: 换成 details.properties 里的属性（例如按落地页名筛时用 page_name），再建规则。
+    en: Use a property from details.properties (for example, page_name to filter by landing page name), then create the rule again.
+    ja: details.properties のプロパティ（例：ランディングページ名で絞るなら page_name）に替えて、もう一度ルールを作ってください。
 - code: run_as_required
   kind: api
   status: 409

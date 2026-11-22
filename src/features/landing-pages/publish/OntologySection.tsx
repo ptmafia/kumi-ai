@@ -86,9 +86,9 @@ function BlockMetricsRow({ record, hasType, canEdit }: { record: LandingPageReco
     };
   }, [record.id, record.publishedVersion, hasType, published]);
   if (n === null) return null;
-  // 建提醒：和别处一样在对话里建（create_rule 出确认卡），这里替他把那句话写好、预填进首页输入框（不自动发送）。
-  // 条件：这页任何一块流失率比上一版高 10 个百分点以上、且这一版曝光不少于 100 次（样本不足的不提醒）
-  const ask = t("落地页「{name}」任何一块的流失率比上一版高 10 个百分点以上、且这一版曝光不少于 100 次时提醒我（落地页区块：metric('block_exit_rate_change') >= 10 && impressions >= 100 && page_id == \"{id}\"）", { name: record.name, id: record.id });
+  // 建提醒：和别处一样在对话里建——这里替他写好一句业务话、预填进首页输入框（不自动发送）；Kumi 读懂后用 create_rule 生成条件，
+  // 确认卡上是可读的句子，条件表达式只在卡片的技术细节里。条件：这页任何一块流失率比上一版高 10 个百分点以上、且这一版曝光不少于 100 次（样本不足的不提醒）
+  const ask = t("落地页「{name}」任何区块的流失率比上一版高 10 个百分点以上（且这一版曝光不少于 100 次）时提醒我", { name: record.name });
   return (
     <SettingRow label={t("区块指标")} hint={t("已接上 {n} 个区块：每块的曝光率、平均停留、流失率和与上一版的对比都在本体里，「今天」和自动规则能直接用（例如：哪一块流失率比上一版高 10 个百分点以上就提醒）。", { n })}>
       <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">

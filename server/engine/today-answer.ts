@@ -337,9 +337,10 @@ export async function compileTodayTool(tc: ToolContext, kit: OntologyToolKit): P
       const rt = toolContext.ontology;
       const metric = (name: string) => {
         const m = rt?.metrics.get(name) ?? (rt ? [...rt.metrics.values()].find((x) => x.name.endsWith(`.${name}`)) : undefined);
-        return m ? { title: m.def.title, ...(m.def.format ? { format: m.def.format } : {}), ...(!m.def.dimensions.includes("date") ? { timeless: true } : {}) } : null;
+        return m ? { title: m.def.title, ...(m.def.format ? { format: m.def.format } : {}), ...(rt && metricTimeless(m.def, runtimeTimeLookup(rt)) ? { timeless: true } : {}) } : null;
       };
       const { todayBrief } = await import("../today/brief.ts");
+      const { metricTimeless, runtimeTimeLookup } = await import("../../shared/ontology/metric-time.ts");
       const brief = await todayBrief(toolContext.ctx, { ...(p.key ? { key: p.key } : {}), locale, metric, ...(rec?.timeZone ? { timeZone: rec.timeZone } : {}), ...(context?.abortSignal ? { signal: context.abortSignal } : {}) });
       // 看某一条（首页点进来的）：那套本体的动作要能用（目录模式下按需激活）
       if (p.key && brief.items.length && rt) {

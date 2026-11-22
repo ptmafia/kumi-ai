@@ -528,7 +528,7 @@ export async function compileBlockTools(tc: ToolContext, kit: Kit): Promise<Kumi
 // ── 卡上的动作（用户点） ─────────────────────────────
 
 /** 会话里这次 lp_block_suggest 调用的建议（看得到这个会话才行） */
-async function findSuggestions(ctx: Context, pageId: string, sessionId: string, stepId: string): Promise<BlockSuggestionsDetails> {
+export async function findSuggestions(ctx: Context, pageId: string, sessionId: string, stepId: string): Promise<BlockSuggestionsDetails> {
   const { ownSession } = await import("../store");
   await ownSession(ctx, sessionId, "view");
   // 只读这一条工具结果（从最新往前扫、找到就停），不读整段会话
@@ -546,7 +546,7 @@ async function findSuggestions(ctx: Context, pageId: string, sessionId: string, 
 }
 
 /** 碰到的块里，现在和建议时不一样的（块名；区块顺序变了写「区块顺序」） */
-function staleBlocksOf(ui: Locale, base: Document | null, cur: Document, s: BlockSuggestion): string[] {
+export function staleBlocksOf(ui: Locale, base: Document | null, cur: Document, s: BlockSuggestion): string[] {
   return s.touched
     .filter((x) => printOf(cur, x.id) !== x.sha)
     .map((x) => (x.id === ORDER ? translate(ui, msg("区块顺序")) : cur.querySelector(sel(x.id))?.getAttribute("data-pt-name") || base?.querySelector(sel(x.id))?.getAttribute("data-pt-name") || x.id));

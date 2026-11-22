@@ -38,6 +38,7 @@ import {
   Network,
   Radar,
   Earth,
+  SquareSplitHorizontal,
   Palette,
   Server,
   Table2,
@@ -80,6 +81,8 @@ export const KIND_ICON: Record<AssetKind, LucideIcon> = {
   ptengine_profile: Radar,
   // 客户自定义域名（落地页发到客户自己的地址）；不用 Globe：资产列表里 Globe 是「公开」的可见范围标记
   domain: Earth,
+  // A/B 测试（同一页的原版与版本 B 对比；不用烧瓶：界面不出现「实验」的意象）
+  ab_test: SquareSplitHorizontal,
 };
 
 export type FileIconKind = "archive" | "pdf" | "document" | "spreadsheet" | "presentation" | "image" | "code" | "audio" | "video" | "text" | "generic";

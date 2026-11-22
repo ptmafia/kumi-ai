@@ -541,6 +541,37 @@ export type DomainRow = {
  */
 export type DomainClaimRow = { host: string; domainId: string; workspaceId: string; createdAt: number };
 /**
+ * A/B 测试（迁移 1758000083500，计划 2026-11-22-ptengine-native Task 19，设计 §4.5）：资产类型 ab_test 的明细（id = 资产 id）。
+ * activePageId 只在没结束、也不在回收站时等于 pageId（唯一：同一页同时只有一个，CP-11）；版本 B 草稿在对象存储（variantDraftSha），variantDraftRev 条件写；
+ * profileAssetId / sid / engageVersion 建测试时定下、之后不变；settings 是 shared/abtests/schema.ts 的设置 JSON；stage / error 是进行中阶段与最近一次错误。
+ */
+export type AbTestRow = {
+  id: string;
+  workspaceId: string;
+  pageId: string;
+  activePageId: string | null;
+  profileAssetId: string;
+  sid: string;
+  engageId: string | null;
+  engageVersion: string;
+  status: string;
+  stage: string | null;
+  error: string | null;
+  variantDraftSha: string;
+  variantDraftSize: number;
+  variantDraftRev: number;
+  baseVersion: number;
+  settings: string;
+  idemKey: string | null;
+  planId: string | null;
+  origin: string | null;
+  createdBy: string;
+  createdAt: number;
+  updatedAt: number;
+  publishedAt: number | null;
+  endedAt: number | null;
+};
+/**
  * 落地页组件（迁移 1758000080300-LpComponents，设计 §16）：资产类型 lp_component 的明细表 lp_components（id = 资产 id = locatorId），
  * 存 v4 库组件的目录项（html / css / js、设置项 JSON、默认设置 JSON）；改组件按资产版本留历史。
  * landing_page_components 记落地页引用了哪些组件 / 表单（保存草稿、发布时按源里的库组件壳重算）。
@@ -749,6 +780,7 @@ export let AssetDesignSpecs: EntitySchema<DesignSpecDetailRow>;
 export let PtengineProfiles: EntitySchema<PtengineProfileRow>;
 export let Domains: EntitySchema<DomainRow>;
 export let DomainClaims: EntitySchema<DomainClaimRow>;
+export let AbTests: EntitySchema<AbTestRow>;
 export let LearnItems: EntitySchema<LearnItemRow>;
 export let Suggestions: EntitySchema<SuggestionRow>;
 export let SuggestionHits: EntitySchema<SuggestionHitRow>;
@@ -3111,6 +3143,41 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     },
   });
 
+  AbTests = new EntitySchema<AbTestRow>({
+    name: "ab_tests",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ length: 64 }),
+      pageId: key({ length: 64 }),
+      activePageId: key({ length: 64, nullable: true }),
+      profileAssetId: key({ length: 64 }),
+      sid: key({ length: 32 }),
+      engageId: key({ length: 64, nullable: true }),
+      engageVersion: key({ length: 8 }),
+      status: key({ length: 16 }),
+      stage: key({ length: 32, nullable: true }),
+      error: text({ nullable: true }),
+      variantDraftSha: key({ length: 64 }),
+      variantDraftSize: int({ nullable: false, default: 0 }),
+      variantDraftRev: int({ nullable: false, default: 1 }),
+      baseVersion: int({ nullable: false }),
+      settings: text({ nullable: false }),
+      idemKey: key({ length: 128, nullable: true }),
+      planId: key({ length: 64, nullable: true }),
+      origin: key({ length: 160, nullable: true }),
+      createdBy: key({ length: 64 }),
+      createdAt: ms({ nullable: false }),
+      updatedAt: ms({ nullable: false }),
+      publishedAt: ms({ nullable: true }),
+      endedAt: ms({ nullable: true }),
+    },
+    indices: [
+      { name: "uq_ab_tests_active", columns: ["activePageId"], unique: true },
+      { name: "uq_ab_tests_idem", columns: ["idemKey"], unique: true },
+      { name: "idx_ab_tests_page", columns: ["workspaceId", "pageId"] },
+    ],
+  });
+
   return [Users, AuthSessions, Workspaces, Memberships, Sessions, Runs,
     Messages, Events, Actions, ApiKeys, OAuthStates, Audit, Idempotency,
     InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, SessionOwners, AppInstalls, StoreListings, AppTokens, SessionReferences, SessionUiContext, McpUiResources, PublishLocks, Invites, EmailVerifications, SystemMeta, UserMemories, SessionDigests, HomeToday, DecisionReceipts, LearnItems, Suggestions, SuggestionHits, Onboarding, IntegrationUsage, QualityDaily, McpHealth, SkillEnvValues, SkillEnvConsents,
@@ -3119,7 +3186,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     AssetOntologies, OntoVersions, OntoObjects, OntoLinks, OntoExtensions, OntoObjectVersions, OntoViolations,
     OntoIdentities, OntoSyncStates, OntoSyncRuns, OntoQuarantine, OntoConsents, OntoSuppressions,
     ScheduledJobs, OntoOwners, OntoRules, OntoRuleStates, OntoRuleRuns, OntoGaps, OntoAliases, Automations, AutomationRuns,
-    Forms, FormVersions, FormResponses, FormReports, FormShopifySync, LandingPages, LandingPageVersions, LandingPageStats, LandingPageBlockConfigs, ModuleMedia, ModuleRevisions, LpComponents, LandingPageComponents, Plans, PlanCandidates, AssetDesignSpecs, PtengineProfiles, Domains, DomainClaims,
+    Forms, FormVersions, FormResponses, FormReports, FormShopifySync, LandingPages, LandingPageVersions, LandingPageStats, LandingPageBlockConfigs, ModuleMedia, ModuleRevisions, LpComponents, LandingPageComponents, Plans, PlanCandidates, AssetDesignSpecs, PtengineProfiles, Domains, DomainClaims, AbTests,
     OAuthClients, OAuthRequests, OAuthCodes, OAuthGrants, OAuthTokens, McpConfirmations,
     BillingSubscriptions, CreditBalances, CreditGrants, CreditLedger, UsageEvents, ModelPrices, BillingInvoices, TrialClaims, BillingCatalog, RateWindows, SessionUploads];
 }

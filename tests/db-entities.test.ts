@@ -69,7 +69,8 @@ test("共 131 张表", () => {
   // landing_page_versions 加 blockMetricsSha（迁移 1758000082700，计划 Task 13，改版前冻结的区块数据，数量不变）
   // landing_page_block_configs 加 keptBy / keptAt（迁移 1758000082800，计划 Task 14，冲突时「保留」记在服务端，数量不变）
   // module_revisions 加 origin（迁移 1758000083100，计划 Task 16，修订来自哪条区块数据建议，数量不变）
-  assert.equal(buildEntities("better-sqlite3").length, 132);
+  // A/B 测试 ab_tests（迁移 1758000083500，计划 Task 19，资产类型 ab_test 的明细，132 → 133）
+  assert.equal(buildEntities("better-sqlite3").length, 133);
 });
 
 test("messages 与 audit 以自增 seq 为主键，id 降为唯一列", () => {

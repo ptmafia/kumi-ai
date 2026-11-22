@@ -112,6 +112,9 @@ export async function syncPageImages(ctx: Context, pageId: string, source: strin
     const S = await import("./seo.ts");
     const s = S.settingsOf(row);
     extra = S.settingsImageText(s, [s.seo.faviconUrl ? null : await S.designSpecLogoUrl(ctx, row.settings).catch(() => null)]);
+    // 这一页没结束的 A/B 测试的版本 B 用到的图片也登记在页面名下（编辑器画布能读、发布时并集编译要带上；server/abtests/variant.ts）
+    const variant = await (await import("../abtests/variant.ts")).variantImageText(ctx.workspaceId, pageId);
+    if (variant) extra = extra ? `${extra}\n${variant}` : variant;
   }
   return syncReferences(ctx, pageId, extra ? `${source}\n${extra}` : source, { keep: () => versionImageShas(ctx.workspaceId, pageId) });
 }

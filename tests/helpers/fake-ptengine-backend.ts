@@ -19,6 +19,9 @@
  *                   账号能不能看这个 sid（真实服务也不比对，所以 Kumi 自己核对 sid）；没有 config.dataParameter 回 HEAT_MAP_CACHE_ERROR_PARAM；sid 不存在回 PTX_SERVICE_ERROR；
  *                   按令牌存一份配置（heatmapLinks，pageInfo.currentUrl 换成原始地址），回原始地址（heatmapOrigin 按 handleUrl 给，没有就原样回 currentUrl）；
  *                   heatmapFail 让下一次回 errors；
+ *                 档案套餐 getProfileNpPackageInfo(profileId)（backend np-package.resolver.ts:67-71 → np-package.service.ts:270-322，按真实语义建模）：只要登录、
+ *                   不比对账号能不能看这个档案（真实服务也只过 AuthenticationGuard）；packages 里没写的档案按含 A/B（useCampaignAbTest: true），
+ *                   写成 null 的回 null（Ptengine 里查不到套餐记录）；packageFail 让下一次回 errors；
  *   POST /renewAuthToken：有效令牌 → 新令牌（计数、可加延迟）；无效 → 401 PTX_UNAUTHORIZED；
  *   POST /api/v1/data-query：traffic_insight（与假 MCP 同一份数据，tests/helpers/fake-ptengine-mcp.ts trafficInsight）；
  *                 page_block_metrics / page_insight（按 2026-11-22 测试环境实测的返回形状：results[0] = { title, source, columns（列标题）, rows,
@@ -96,6 +99,10 @@ export type FakeBackend = {
   heatmapOrigin: Map<string, string>;
   /** 下一次 setHeatMapWithToken 回这个错误码（200 + errors） */
   heatmapFail: string | null;
+  /** 档案套餐（按 sid）：没写的按 { useCampaignAbTest: true }；null = 查不到套餐记录 */
+  packages: Map<string, { useCampaignAbTest: boolean } | null>;
+  /** 下一次 getProfileNpPackageInfo 回这个错误码（200 + errors） */
+  packageFail: string | null;
   /** 签一个令牌（测试用：直接造过期 / 快过半的） */
   sign: (aid: string, iatSec: number, expSec: number) => string;
   close: () => Promise<void>;
@@ -141,6 +148,8 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
     heatmapLinks: new Map(),
     heatmapOrigin: new Map(),
     heatmapFail: null,
+    packages: new Map(),
+    packageFail: null,
     goals: [
       { goal_id: "goal-lead-1", name: "表单提交" },
       { goal_id: "goal-buy-1", name: "checkout_completed" },
@@ -302,6 +311,17 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
         if (list.some((d) => parents.includes(d.domain))) return json(res, 200, { data: { addProfileTrackingDomain: { covered: true, added: null, domains: list } } });
         list.push({ domain, primaryDomain: domain, protocolType: 2 });
         return json(res, 200, { data: { addProfileTrackingDomain: { covered: false, added: domain, domains: list } } });
+      }
+      // 档案套餐（只取 ptxPrivilege.useCampaignAbTest）
+      if (/\bgetProfileNpPackageInfo\s*\(/.test(q)) {
+        if (state.packageFail) {
+          const code = state.packageFail;
+          state.packageFail = null;
+          return json(res, 200, { data: null, errors: [{ message: code, extensions: { code } }] });
+        }
+        const sid = String(body?.variables?.profileId ?? "");
+        const pkg = state.packages.has(sid) ? state.packages.get(sid)! : { useCampaignAbTest: true };
+        return json(res, 200, { data: { getProfileNpPackageInfo: pkg === null ? null : { sid, ptxPrivilege: { useCampaignAbTest: pkg.useCampaignAbTest } } } });
       }
       // 热图深链：按令牌存配置、回原始地址
       if (/\bsetHeatMapWithToken\s*\(/.test(q)) {

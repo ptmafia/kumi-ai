@@ -654,6 +654,8 @@ export async function shareAsset(
   const a = await getAsset(ctx, id, { need: "manage", withData: false });
   assertAppAuthor(ctx, a);
   assertNotPlatformManaged(ctx, a);
+  // A/B 测试的可见范围跟随它的落地页（server/assets/acl.ts）：自己的可见性与授权不起作用，单独分享会让人误以为给了权限
+  if (a.kind === "ab_test") fail(400, "A/B 测试的可见范围跟随它的落地页：要让别人看到，请分享落地页", undefined, { code: "abtest_visibility_follows_page" });
   if (ctx.role === "viewer") fail(403, "查看者不能分享");
   let before = new Map<string, Level>();
   await transaction(async () => {
@@ -752,7 +754,7 @@ export function assertAppAuthor(ctx: Context, a: Pick<AssetMeta, "kind" | "owner
  */
 export const FOLDERABLE = new Set<AssetKind>(["folder", "page", "file", "message", "conversation", "app", "template", "evalset", "agent", "skill", "tool", "mcp", "integration", "form", "landing_page", "lp_component", "plan", "design_spec", "ptengine_profile", "domain"]);
 /** 能进回收站的类型（与 server/assets/api.ts 的 TRASHABLE 一致）；本体（场景、公共本体）删除后定义进回收站 30 天（设计 §6.4） */
-const TRASHABLE_KINDS = new Set<AssetKind>(["folder", "page", "file", "message", "conversation", "ontology", "form", "landing_page", "lp_component", "plan", "design_spec", "ptengine_profile", "domain"]);
+const TRASHABLE_KINDS = new Set<AssetKind>(["folder", "page", "file", "message", "conversation", "ontology", "form", "landing_page", "lp_component", "plan", "design_spec", "ptengine_profile", "domain", "ab_test"]);
 
 /** batch：这次一起进回收站的全部资产 id（含自身；删目录时是目录与一起进回收站的内容），与恢复钩子对称：钩子据此排除同一批里一起删的依赖（例如档案与它的域名） */
 type TrashHook = (ctx: Context, a: AssetMeta, o: { batch: string[] }) => Promise<void>;

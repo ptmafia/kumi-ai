@@ -603,3 +603,36 @@ test("why 只写推断：why 里出现证据、区块数据、页面内容里都
   assert.equal((await app.waitRun((await start(p.id, "给建议")).runId)).status, "completed");
   assert.equal(out2.c_why_ok.ok, true, JSON.stringify(out2.c_why_ok));
 });
+
+test("做成 A/B 测试（计划 Task 19）：从一条建议新建测试——版本 B 预填它的改动（测试名下一笔可撤回的修订，origin 同建议），名称与假设取建议的标题与依据；原版草稿不动", async () => {
+  const p = await readyPage("lp.bai-abtest.com");
+  const { sessionId } = await suggestRun(p.id);
+  const before = await page(p.id);
+  const r = await app.request(`/landing-pages/${p.id}/ab-tests`, "POST", { from: { sessionId, stepId: "c_sug", key: "s1" } });
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.body.name, "痛点标题直接说出顾虑");
+  assert.equal(r.body.settings.hypothesis, "一半访客在痛点离开，标题没接住");
+  assert.equal(r.body.origin, "lpbs:c_sug:s1");
+  assert.equal(r.body.variantRev, 2);
+  const v = await app.request(`/ab-tests/${r.body.id}/variant`);
+  assert.match(v.body.source, /敏感肌也能放心用/);
+  const after = await page(p.id);
+  assert.equal(after.draftRev, before.draftRev, "原版不动");
+  assert.doesNotMatch(after.draft, /敏感肌也能放心用/);
+  const revs = await repo(ModuleRevisions).find({ where: { assetId: r.body.id } });
+  assert.deepEqual(revs.map((x) => [x.rev, x.source, x.origin]), [[2, "ai", "lpbs:c_sug:s1"]]);
+  assert.match(revs[0]!.label, /区块数据建议：痛点标题直接说出顾虑/);
+  const changes = await app.request(`/ab-tests/${r.body.id}/changes`);
+  assert.deepEqual(changes.body.blocks.map((b: any) => [b.id, b.change]), [["pain", "modified"]]);
+  // 撤回：版本 B 回到线上版
+  const u = await app.request(`/ab-tests/${r.body.id}/variant/revisions/2/undo`, "POST", {});
+  assert.equal(u.status, 200, u.text);
+  assert.doesNotMatch(u.body.source, /敏感肌也能放心用/);
+  // 一页同时只有一个；让出这一页后，建议不在 → 404，不留半个测试
+  assert.equal((await app.request(`/landing-pages/${p.id}/ab-tests`, "POST", { from: { sessionId, stepId: "c_sug", key: "s2" } })).body.code, "abtest_page_busy");
+  assert.equal((await app.request(`/assets/${r.body.id}`, "DELETE")).status, 200);
+  const nope = await app.request(`/landing-pages/${p.id}/ab-tests`, "POST", { from: { sessionId, stepId: "c_nope", key: "s1" } });
+  assert.equal(nope.status, 404);
+  assert.equal(nope.body.code, "suggestion_not_found");
+  assert.deepEqual((await app.request(`/landing-pages/${p.id}/ab-tests`)).body.tests, []);
+});

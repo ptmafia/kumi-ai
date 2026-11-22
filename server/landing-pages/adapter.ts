@@ -14,6 +14,9 @@
  *   part = code 读继承来的（来自哪个文件夹、本页停用了没有）与页面自己的。文件夹上的代码不经 Agent 改（用户在资产库文件夹的「代码标签设置」里改）。
  * - restore（撤回）推整份源，编辑器整份换上；设置快照换回设置；代码快照换回代码。
  * - publish：publish 发布草稿 / pause 下线 / resume 重新发布最近一次发布的版本。确认卡给将发布的地址、托管方式、版本说明与阻止项。
+ * - 版本 B（part / meta 带 variant: "b"，计划 2026-11-22-ptengine-native Task 19，server/abtests/variant.ts）：读写这一页现在的 A/B 测试的版本 B——
+ *   修订号是版本 B 自己的（条件写在 variantDraftRev 上，只在草稿时），只能改块的内容、增删块、移动块；SEO、代码标签、字体、主题两版共用，
+ *   改它们（或 op 碰到 <head>、页面根元素）整笔拒绝 400 abtest_variant_shared；修订记在测试的资产 id 下（revisionAssetId），可撤回。
  * 模块加载时注册；server/modules/tools.ts 静态 import 这个文件。
  */
 import { fail, type Context } from "../store";
@@ -164,6 +167,7 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
   },
 
   async read(ctx, id, q) {
+    if (q?.variant === "b") return readVariant(ctx, id, q.part?.trim());
     const { row } = await loadPage(ctx, id);
     const part = q?.part?.trim();
     if (!part) {
@@ -194,7 +198,8 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
     return { rev: row.draftRev, content: { id: part, html: core.serialize(el!) } };
   },
 
-  async applyChange(ctx, id, baseRev, change, label) {
+  async applyChange(ctx, id, baseRev, change, label, meta) {
+    if (meta?.variant === "b") return applyVariant(ctx, id, baseRev, change);
     const cc = codeChange(change);
     if (cc) {
       const { row } = await loadPage(ctx, id, "edit");
@@ -262,7 +267,14 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
     return { rev, summary: summary.length ? summary : [translate(ui, "没有变化")], event: { ops: r.ops } };
   },
 
-  async snapshot(ctx, id, change) {
+  async snapshot(ctx, id, change, part) {
+    if (part?.variant === "b") {
+      await loadPage(ctx, id);
+      const V = await import("../abtests/variant.ts");
+      const t = await V.requireActiveTest(ctx.workspaceId, id);
+      const v = await V.variantSource(t);
+      return { rev: v.rev, snapshot: v.source, revisionAssetId: t.id };
+    }
     const { row } = await loadPage(ctx, id);
     // 撤回前（module_undo 传 { $undoOf: 被撤那一笔的快照 }）：记和它同一种快照
     const undoOf = change && typeof change === "object" && typeof (change as { $undoOf?: unknown }).$undoOf === "string" ? (change as { $undoOf: string }).$undoOf : null;
@@ -273,7 +285,18 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
     return { rev: row.draftRev, snapshot: row.draft };
   },
 
-  async restore(ctx, id, snapshot, baseRev) {
+  async restore(ctx, id, snapshot, baseRev, part) {
+    if (part?.variant === "b") {
+      await loadPage(ctx, id, "edit");
+      const V = await import("../abtests/variant.ts");
+      const t = await V.requireActiveTest(ctx.workspaceId, id);
+      V.assertVariantEditable(t);
+      if (t.variantDraftRev !== baseRev) staleRev(t.variantDraftRev);
+      // 快照是那时版本 B 的整份源：只取它的区块，外壳（两版共用）永远是原版现在的
+      const rev = await V.writeVariantDraft(ctx, t, baseRev, snapshot);
+      const source = V.composeVariant((await V.originalDraft(ctx.workspaceId, id)).draft, snapshot);
+      return { rev, event: { variant: "b", source: (await import("../../shared/fonts/files.ts")).rebaseFontUrls(source, publicBaseUrl()) }, revisionAssetId: t.id };
+    }
     const { row } = await loadPage(ctx, id, "edit");
     if (row.draftRev !== baseRev) staleRev(row.draftRev);
     const C = await import("./code.ts");
@@ -355,6 +378,47 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
     return pageStats(ctx, id, period ?? {});
   },
 };
+
+/** 版本 B 的读（part 同原版：不给 = 结构摘要，data-pt-id = 局部完整 HTML；主题、字体、代码标签、SEO 与分享两版共用，请读原版） */
+async function readVariant(ctx: Context, id: string, part: string | undefined): Promise<{ rev: number; content: unknown }> {
+  await loadPage(ctx, id);
+  const V = await import("../abtests/variant.ts");
+  if (part === "theme" || part === "fonts" || part === "code" || part === "settings") V.sharedRefusal(part === "settings" ? "seo" : part);
+  const t = await V.requireActiveTest(ctx.workspaceId, id);
+  const v = await V.variantSource(t);
+  const { rebaseFontUrls } = await import("../../shared/fonts/files.ts");
+  const source = rebaseFontUrls(v.source, publicBaseUrl());
+  if (!part) return { rev: v.rev, content: { variant: "b", abTestId: t.id, ...outlineOf(source) } };
+  const el = core.guards.findById(core.parse(source), part);
+  if (!el) fail(404, "页面里没有 data-pt-id 为「{id}」的元素", { id: part.slice(0, 80) }, { code: "part_not_found" });
+  return { rev: v.rev, content: { variant: "b", abTestId: t.id, id: part, html: core.serialize(el!) } };
+}
+
+/** 版本 B 的一笔改动：只收 op 数组；SEO / 代码标签 / 字体改动与碰到 <head>、页面根元素的 op 一律拒绝（两版共用） */
+async function applyVariant(ctx: Context, id: string, baseRev: number, change: unknown): Promise<Awaited<ReturnType<ModuleAdapter<unknown>["applyChange"]>>> {
+  const V = await import("../abtests/variant.ts");
+  if (codeChange(change)) V.sharedRefusal("code");
+  if (settingsChange(change)) V.sharedRefusal("seo");
+  if (fontsChange(change)) V.sharedRefusal("fonts");
+  await requireGolden();
+  await loadPage(ctx, id, "edit");
+  const t = await V.requireActiveTest(ctx.workspaceId, id);
+  V.assertVariantEditable(t);
+  if (t.variantDraftRev !== baseRev) staleRev(t.variantDraftRev);
+  const cur = await V.variantSource(t);
+  const { localizeOps } = await import("./media.ts");
+  const r = applyOps(cur.source, await localizeOps(ctx, id, opsOf(change), cur.source));
+  if (!r.ok) {
+    const shape = r.code === "INVALID_OPS" || r.code === "INVALID_OP" ? { expected: OPS_SHAPE, example: OPS_EXAMPLE } : {};
+    fail(400, "这笔改动没有生效：第 {n} 步没通过校验（{code}），整笔都没有改", { n: r.index + 1, code: r.code }, { code: "invalid_ops", details: { index: r.index, rule: r.code, ...(r.ptId ? { ptId: r.ptId } : {}), ...(r.params ? { params: r.params } : {}), ...shape } });
+  }
+  const what = V.sharedProblem(cur.source, r.source);
+  if (what) V.sharedRefusal(what);
+  const rev = await V.writeVariantDraft(ctx, t, baseRev, r.source);
+  const ui = await userLocale(ctx.userId);
+  const summary = opsSummary(ui, r.ops);
+  return { rev, summary: summary.length ? summary : [translate(ui, "没有变化")], event: { variant: "b", ops: r.ops }, revisionAssetId: t.id };
+}
 
 /**
  * 发回 Kumi 默认地址（module_publish 的 domainId = null）时确认卡多几行：页面现在在客户域名上的，旧客户地址下线（访客打开是 404，

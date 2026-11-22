@@ -1,6 +1,248 @@
 {
   "errors": [
     {
+      "code": "abtest_not_draft",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/abtests/service.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "A/B 测试已经发布，草稿设置不能再改；details.status 是现在的状态。",
+        "en": "The A/B test has been published, so its draft settings can't be changed. details.status is its current status.",
+        "ja": "A/B テストは公開済みのため、下書きの設定は変更できません。details.status が現在の状態です。"
+      },
+      "action": {
+        "zh": "测试中的流量、停止、推全在测试面板里操作（要确认）。",
+        "en": "Change running traffic, stop the test or roll out a version from the test panel (each needs confirmation).",
+        "ja": "実行中の配信割合の変更・停止・全体反映はテストパネルで行ってください（確認が必要です）。"
+      },
+      "foundIn": [
+        "server/abtests/service.ts"
+      ]
+    },
+    {
+      "code": "abtest_not_found",
+      "kind": "api",
+      "status": 404,
+      "source": [
+        "server/abtests/variant.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "要读写版本 B，但这个落地页现在没有没结束的 A/B 测试。",
+        "en": "Version B was requested, but this landing page has no A/B test that hasn't ended.",
+        "ja": "バージョン B を読み書きしようとしましたが、このランディングページには終了していない A/B テストがありません。"
+      },
+      "action": {
+        "zh": "先新建 A/B 测试（POST /landing-pages/:id/ab-tests）。",
+        "en": "Create an A/B test first (POST /landing-pages/:id/ab-tests).",
+        "ja": "先に A/B テストを作成してください（POST /landing-pages/:id/ab-tests）。"
+      },
+      "foundIn": [
+        "server/abtests/variant.ts"
+      ]
+    },
+    {
+      "code": "abtest_page_busy",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/abtests/service.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "这个落地页已经有一个没结束的 A/B 测试（同一页同时只能有一个）；details.id 是它的编号。",
+        "en": "This landing page already has an A/B test that hasn't ended (a page can have only one at a time). details.id is that test.",
+        "ja": "このランディングページには終了していない A/B テストがあります（1 ページにつき同時に 1 つまで）。details.id がそのテストです。"
+      },
+      "action": {
+        "zh": "接着用那个测试；或者先把它结束、移到回收站，再新建 / 恢复。",
+        "en": "Keep using that test, or end it or move it to the trash before creating or restoring another.",
+        "ja": "そのテストを引き続き使うか、終了またはゴミ箱に移してから新規作成・復元してください。"
+      },
+      "foundIn": [
+        "server/abtests/service.ts"
+      ]
+    },
+    {
+      "code": "abtest_page_running",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/abtests/service.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "这个落地页上的 A/B 测试还在进行中（真实访客正被分到两个版本），页面不能移到回收站或彻底删除；details.id 是那个测试。",
+        "en": "An A/B test on this landing page is still in progress (real visitors are being split between the versions), so the page can't be moved to the trash or deleted. details.id is that test.",
+        "ja": "このランディングページの A/B テストがまだ進行中（実際の訪問者が 2 つのバージョンに振り分けられている）のため、ページをゴミ箱に移したり完全削除したりできません。details.id がそのテストです。"
+      },
+      "action": {
+        "zh": "先停止或推全那个测试，再删除页面。",
+        "en": "Stop that test or roll out a version first, then delete the page.",
+        "ja": "先にそのテストを停止するか全体反映してから、ページを削除してください。"
+      },
+      "foundIn": [
+        "server/abtests/service.ts"
+      ]
+    },
+    {
+      "code": "abtest_plan_recheck_throttled",
+      "kind": "api",
+      "status": 429,
+      "source": [
+        "server/abtests/prereq.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "这个 Ptengine 档案的套餐刚重新检查过（同一档案每分钟最多一次）；details.retryAfter 是还要等几秒。",
+        "en": "This Ptengine profile's plan was just rechecked (at most once a minute per profile). details.retryAfter is the number of seconds to wait.",
+        "ja": "この Ptengine プロファイルのプランはさきほど再確認したばかりです（プロファイルごとに 1 分に 1 回まで）。details.retryAfter は待つ秒数です。"
+      },
+      "action": {
+        "zh": "等 details.retryAfter 秒后再检查。",
+        "en": "Check again after details.retryAfter seconds.",
+        "ja": "details.retryAfter 秒待ってから再確認してください。"
+      },
+      "foundIn": [
+        "server/abtests/prereq.ts"
+      ]
+    },
+    {
+      "code": "abtest_prereq",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/abtests/service.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "这个落地页现在还不能做 A/B 测试：页面没发布在绑了 Ptengine 档案的域名上、档案要重新连接、档案套餐不含 A/B 测试，或这个档案还不能发布 A/B 测试。details.prereq 是前提检查的结果（code 是第一个不满足的原因，actions 是下一步）。",
+        "en": "This landing page can't run an A/B test yet: it isn't published on a domain bound to a Ptengine profile, the profile needs reconnecting, the profile's plan doesn't include A/B tests, or the profile can't publish A/B tests yet. details.prereq is the prerequisite check (code is the first unmet item, actions are the next steps).",
+        "ja": "このランディングページではまだ A/B テストを始められません（Ptengine プロファイルに紐づいたドメインで公開されていない、プロファイルの再接続が必要、プランに A/B テストが含まれていない、またはこのプロファイルではまだ A/B テストを公開できない）。details.prereq は前提チェックの結果です（code が最初に満たしていない項目、actions が次の手順）。"
+      },
+      "action": {
+        "zh": "按 details.prereq.actions 的第一个动作处理，再新建；GET /landing-pages/:id/ab-test-prereq 可以先查。",
+        "en": "Do the first action in details.prereq.actions, then create the test again. You can check first with GET /landing-pages/:id/ab-test-prereq.",
+        "ja": "details.prereq.actions の最初の操作を済ませてから作成し直してください。先に GET /landing-pages/:id/ab-test-prereq で確認できます。"
+      },
+      "foundIn": [
+        "server/abtests/service.ts"
+      ]
+    },
+    {
+      "code": "abtest_running",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/abtests/service.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "A/B 测试还在进行中（发布中、测试中或推全中），不能移到回收站或彻底删除；details.status 是现在的状态。",
+        "en": "The A/B test is still in progress (publishing, running or rolling out), so it can't be moved to the trash or deleted. details.status is its current status.",
+        "ja": "A/B テストはまだ進行中（公開処理中・テスト中・全体反映中）のため、ゴミ箱への移動や完全削除はできません。details.status が現在の状態です。"
+      },
+      "action": {
+        "zh": "先停止或推全，再删除。",
+        "en": "Stop it or roll out a version first, then delete it.",
+        "ja": "先に停止するか全体反映してから削除してください。"
+      },
+      "foundIn": [
+        "server/abtests/service.ts"
+      ]
+    },
+    {
+      "code": "abtest_traffic_sum",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/abtests/service.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "两个版本的流量加起来不是 100%。",
+        "en": "Traffic for the two versions doesn't add up to 100%.",
+        "ja": "2 つのバージョンの配信割合の合計が 100% になっていません。"
+      },
+      "action": {
+        "zh": "把 traffic.control 与 traffic.b 调成合计 100（每个 1–99）。",
+        "en": "Set traffic.control and traffic.b so they add up to 100 (each 1–99).",
+        "ja": "traffic.control と traffic.b の合計を 100 にしてください（それぞれ 1〜99）。"
+      },
+      "foundIn": [
+        "server/abtests/service.ts"
+      ]
+    },
+    {
+      "code": "abtest_variant_locked",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/abtests/variant.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "A/B 测试已经发布（不是草稿了），版本 B 不能再改；details.status 是现在的状态。",
+        "en": "The A/B test has been published (it's no longer a draft), so version B can't be edited. details.status is its current status.",
+        "ja": "A/B テストは公開済み（下書きではない）のため、バージョン B は編集できません。details.status が現在の状態です。"
+      },
+      "action": {
+        "zh": "停止或推全之后再改页面。",
+        "en": "Edit the page after the test is stopped or a version is rolled out.",
+        "ja": "テストを停止するか全体反映してからページを編集してください。"
+      },
+      "foundIn": [
+        "server/abtests/variant.ts"
+      ]
+    },
+    {
+      "code": "abtest_variant_shared",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/abtests/variant.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "在版本 B 上改了两版共用的部分：SEO 与分享、代码标签、页面设置、字体、主题或页面 <head>。details.what 是哪一项（seo / code / settings / fonts / theme / head）。这笔改动整笔没有写。",
+        "en": "This change to version B touches something both versions share: SEO and sharing, code tags, page settings, fonts, the theme or the page <head>. details.what says which (seo / code / settings / fonts / theme / head). Nothing was saved.",
+        "ja": "バージョン B で両バージョン共通の部分（SEO と共有、コードタグ、ページ設定、フォント、テーマ、ページの <head>）を変更しようとしました。details.what がどれか（seo / code / settings / fonts / theme / head）を示します。変更は保存されていません。"
+      },
+      "action": {
+        "zh": "在原版里改（两版一起生效）；版本 B 只改块的内容、增删块、移动块。",
+        "en": "Change it in the original (both versions update). In version B, only edit, add, remove or move blocks.",
+        "ja": "オリジナルで変更してください（両方に反映されます）。バージョン B ではブロックの内容の編集・追加・削除・移動だけを行ってください。"
+      },
+      "foundIn": [
+        "server/abtests/variant.ts"
+      ]
+    },
+    {
+      "code": "abtest_visibility_follows_page",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/assets/repo.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "A/B 测试的可见范围跟随它的落地页，不能单独分享。",
+        "en": "Who can see an A/B test follows its landing page; the test can't be shared on its own.",
+        "ja": "A/B テストの公開範囲はランディングページに従うため、テストだけを共有することはできません。"
+      },
+      "action": {
+        "zh": "分享落地页：能看页面的人就能看测试，能改页面的人就能改测试。",
+        "en": "Share the landing page instead: people who can view the page can view the test, and people who can edit the page can edit the test.",
+        "ja": "代わりにランディングページを共有してください。ページを閲覧できる人はテストも閲覧でき、編集できる人はテストも編集できます。"
+      },
+      "foundIn": [
+        "server/assets/repo.ts"
+      ]
+    },
+    {
       "code": "access_denied",
       "kind": "oauth",
       "status": null,
@@ -6376,6 +6618,7 @@
         "ja": "ページを再読み込みしてから、改善案カードで操作してください。"
       },
       "foundIn": [
+        "server/abtests/service.ts",
         "server/landing-pages/block-tools.ts"
       ]
     },
@@ -6398,6 +6641,7 @@
         "ja": "今の内容で AI に改善案を出し直してもらってください。"
       },
       "foundIn": [
+        "server/abtests/service.ts",
         "server/landing-pages/block-tools.ts"
       ]
     },

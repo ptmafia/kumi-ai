@@ -95,6 +95,39 @@ export function domainsConfigErrors(env: Env): string[] {
   return errors;
 }
 
+/**
+ * A/B 测试的接口代际（计划 2026-11-22-ptengine-native Task 19、检查点 CP-15；server/abtests/prereq.ts engageVersionFor）：
+ * - PTENGINE_V5_PUBLISH_SIDS：与 Ptengine 5.0 发布名单同步的档案编号（逗号分隔，默认空）。名单内档案走 5.0（assemble_experience），
+ *   名单外的 Kumi 绝不调 5.0 发布（Ptengine 的门控只在前端，后端 publishEngageV4 不校验，不能绕过灰度）；
+ * - PTENGINE_ABTEST_V4：名单外的档案走 4.0 createEngageV4（INLINE、isABTest: true），默认开；Ptengine 答复「4.0 不可以」时改成 off，
+ *   这时名单外的档案在前提检查里得到「这个档案还不能发布 A/B 测试」。
+ */
+export const ptengineV5PublishSids = (env: Env = process.env): Set<string> =>
+  new Set(
+    String(env.PTENGINE_V5_PUBLISH_SIDS ?? "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean),
+  );
+// i18n-ignore：结构 · 开关的写法（与其他 PTENGINE_* 开关同一套 on / off，与语言无关）；没命中的在 abtestConfigErrors 里拒绝启动
+const SWITCH_ON = /^(on|true|1|yes)$/i;
+// i18n-ignore：结构 · 关的写法（同上）；没命中又不是开的写法时在 abtestConfigErrors 里拒绝启动
+const SWITCH_OFF = /^(off|false|0|no)$/i;
+export const ptengineAbtestV4 = (env: Env = process.env): boolean => {
+  const v = String(env.PTENGINE_ABTEST_V4 ?? "").trim();
+  return v === "" || SWITCH_ON.test(v);
+};
+/** 配错就拒绝启动：档案编号只能是字母数字（与导入时的校验一致），开关只能是 on / off 一类写法——写错会悄悄把 A/B 测试导到别的代际 */
+export function abtestConfigErrors(env: Env): string[] {
+  const errors: string[] = [];
+  // i18n-ignore：结构 · Ptengine 档案编号的写法（与 server/integrations/ptengine/client.ts 导入时同一规则）
+  const bad = [...ptengineV5PublishSids(env)].filter((s) => !/^[a-z0-9]{1,32}$/i.test(s));
+  if (bad.length) errors.push(`PTENGINE_V5_PUBLISH_SIDS 里只能写 Ptengine 档案编号（字母数字，逗号分隔）：${bad.slice(0, 5).join("、")} 不对`);
+  const v4 = String(env.PTENGINE_ABTEST_V4 ?? "").trim();
+  if (v4 && !SWITCH_ON.test(v4) && !SWITCH_OFF.test(v4)) errors.push(`PTENGINE_ABTEST_V4 只能是 on / off（现在是 "${v4}"）`);
+  return errors;
+}
+
 export function validateConfig(env: Env = process.env): ConfigReport {
   const errors: string[] = [];
   const warnings: string[] = [];
@@ -136,6 +169,8 @@ export function validateConfig(env: Env = process.env): ConfigReport {
   errors.push(...blobConfigErrors(env));
   // 多节点 / 按角色部署（server/cluster/roles.ts）：不共享磁盘，对象存储、主密钥、实例号都要来自环境，否则拒绝启动
   errors.push(...multiNodeConfigErrors(env));
+  // A/B 测试的接口代际（PTENGINE_V5_PUBLISH_SIDS / PTENGINE_ABTEST_V4）
+  errors.push(...abtestConfigErrors(env));
   if (env.COOKIE_SECURE === "false" && production && https) warnings.push("生产环境关闭了 COOKIE_SECURE，会话 Cookie 会经明文 http 发送");
 
   return {

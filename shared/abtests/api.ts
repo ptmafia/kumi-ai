@@ -1,0 +1,107 @@
+/**
+ * A/B 测试的接口契约（server/abtests/api.ts 与 src/features/abtests 共用；计划 2026-11-22-ptengine-native Task 19，设计 §4）。
+ * 界面一律叫「A/B 测试 / 测试」；Ptengine 一侧承载它的记录在代码里叫「体验记录」（engage），不出现在界面上。
+ *
+ * 登录或 API Key + 工作空间；A/B 测试的可见范围跟随它的落地页（看不到页面就看不到测试，能改页面才能改测试）；写 = 编辑者以上。
+ *   GET    /api/landing-pages/:id/ab-test-prereq          → AbTestPrereq（对页面 view）：按顺序给出第一个不满足的原因与下一步动作
+ *   POST   /api/landing-pages/:id/ab-test-prereq/recheck  {} → AbTestPrereq（重新读档案套餐；同一档案每分钟一次，跨节点，429 abtest_plan_recheck_throttled）
+ *   GET    /api/landing-pages/:id/ab-tests                → { tests: AbTestSummary[] }（这一页的测试，新的在前；看不到的、在回收站里的不列）
+ *   POST   /api/landing-pages/:id/ab-tests                { from?: { sessionId, stepId, key } } → AbTestView（新建：版本 B 从线上版复制；
+ *                                                         from = 第 2 期 AI 区块建议，版本 B 预填它的改动、名称与假设取建议的标题与依据；
+ *                                                         前提不满足 409 abtest_prereq（details.prereq）；这一页已有没结束的测试 409 abtest_page_busy（details.id））
+ *   GET    /api/ab-tests/:id                              → AbTestView
+ *   PATCH  /api/ab-tests/:id                              { name?, settings?: AbTestSettingsPatch } → AbTestView（只在草稿时；不影响访客，直接执行；
+ *                                                         流量合计不是 100% 400 abtest_traffic_sum；不是草稿 409 abtest_not_draft）
+ *   GET    /api/ab-tests/:id/variant                      → AbVariantSource（版本 B 的整份源：<head>、页面设置这些两版共用的部分取原版现在的）
+ *   PUT    /api/ab-tests/:id/variant                      { baseRev, source } → { rev, source? }（编辑器保存版本 B：只能改块的内容、增删块、移动块；
+ *                                                         动了两版共用的部分 400 abtest_variant_shared（details.what）；修订号过期 409 stale_rev；不是草稿 409 abtest_variant_locked）
+ *   POST   /api/ab-tests/:id/variant/revisions/:rev/undo  → AbVariantSource（撤回版本 B 的一笔修订：之后又有改动 409 undo_blocked）
+ *   GET    /api/ab-tests/:id/changes                      → { blocks: AbChangedBlock[] }（「B 改了」：按 data-pt-id 对比原版现在的草稿与版本 B 的顶层区块）
+ * 回收站、彻底删除走资产接口（/api/assets/:id …）：进行中的（发布中 / 测试中 / 推全中）409 abtest_running；分享 400 abtest_visibility_follows_page。
+ */
+import type { AnalysisAction, AnalysisStateKind } from "../landing-pages/block-metrics.ts";
+import type { AbEngageVersion, AbTestSettings, AbTestStatus } from "./schema.ts";
+
+/**
+ * 前提检查不满足的原因（按检查顺序，取第一个）：
+ *   abtest_not_on_domain 页面没发布在档案域名上（还没发布 / 发在 Kumi 地址 / 域名出问题；reason = 分析状态）；
+ *   abtest_no_profile 域名没绑档案 / 看不到域名所属的档案；abtest_awaiting_registration 等 Ptengine 登记采集域名；
+ *   abtest_profile_reconnect 档案需要重新连接；
+ *   abtest_plan_excludes_ab 档案的 Ptengine 套餐不含 A/B 测试（useCampaignAbTest；reason no_package = Ptengine 里查不到这个档案的套餐）；
+ *   abtest_plan_unchecked 这次没能读到套餐（Ptengine 没回答或回了错误；reason = Ptengine 的错误码），可重试；
+ *   abtest_profile_cannot_publish 这个档案还不能发布 A/B 测试（reason v4_off：不在 5.0 发布名单里且 4.0 关着；v5_not_enabled：在名单里但没开通新版分析、4.0 又关着）。
+ */
+export const AB_PREREQ_CODES = [
+  "abtest_not_on_domain",
+  "abtest_no_profile",
+  "abtest_awaiting_registration",
+  "abtest_profile_reconnect",
+  "abtest_plan_excludes_ab",
+  "abtest_plan_unchecked",
+  "abtest_profile_cannot_publish",
+] as const;
+export type AbPrereqCode = (typeof AB_PREREQ_CODES)[number];
+
+/** 下一步动作：前两步沿用分析状态的动作（同一套 kind、allowed、contact、api / href）；套餐一步多两个 */
+export type AbPrereqAction =
+  | AnalysisAction
+  | { kind: "upgrade_plan"; allowed: boolean; href: string; contact?: null }
+  | { kind: "recheck_plan"; allowed: boolean; api: string; contact?: { name: string } | null; needs?: "login" };
+
+export type AbTestPrereq = {
+  pageId: string;
+  ok: boolean;
+  /** 第一个不满足的原因；ok 时 null */
+  code: AbPrereqCode | null;
+  /** 原因的细分（分析状态名 / no_package / Ptengine 错误码 / v4_off / v5_not_enabled / 档案的 statusReason） */
+  reason: string | null;
+  /** 第一个是主按钮；allowed = 调用者自己能不能做，不能做时 contact 是该找谁 */
+  actions: AbPrereqAction[];
+  /** 能发布时走哪一代接口（建测试时写进行，之后不变）；不能发布时 null */
+  engageVersion: AbEngageVersion | null;
+  /** 页面现在的 Ptengine 分析状态（前两步的依据） */
+  analysis: AnalysisStateKind;
+  /** 页面所在域名的档案（看不到时 null） */
+  profile: { id: string; name: string; sid: string } | null;
+  /** 套餐最近一次读到的时间（没走到这一步时 null） */
+  planCheckedAt: number | null;
+};
+
+export type AbTestError = { stage: string | null; code: string; message: string; at: number };
+
+export type AbTestSummary = {
+  id: string;
+  name: string;
+  pageId: string;
+  status: AbTestStatus;
+  engageVersion: AbEngageVersion;
+  createdAt: number;
+  updatedAt: number;
+};
+
+export type AbTestView = AbTestSummary & {
+  /** 进行中各阶段的位置（publishing / promoting 等后台步骤） */
+  stage: string | null;
+  error: AbTestError | null;
+  settings: AbTestSettings;
+  profile: { id: string; sid: string; name: string | null };
+  /** Ptengine 体验记录的编号（发布后才有） */
+  engageId: string | null;
+  /** 版本 B 草稿的修订号（条件写用它） */
+  variantRev: number;
+  /** 建测试时页面线上的版本（版本 B 从它复制） */
+  baseVersion: number;
+  /** 来源：企划（页面从企划做成时）、AI 区块建议（lpbs:<调用号>:<编号>） */
+  planId: string | null;
+  origin: string | null;
+  createdBy: string;
+  publishedAt: number | null;
+  endedAt: number | null;
+  /** 调用者对它的权限（跟随页面） */
+  permission: "view" | "edit" | "manage";
+};
+
+export type AbVariantSource = { rev: number; source: string };
+
+/** 「B 改了」的一个顶层区块（按 data-pt-id 对比）：modified 内容变了（moved 同时为 true 表示也挪了位置）/ added 版本 B 新增 / removed 版本 B 删掉 / moved 只挪了位置 */
+export type AbChangedBlock = { id: string; name: string; change: "modified" | "added" | "removed" | "moved"; moved: boolean };

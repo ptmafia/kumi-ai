@@ -66,6 +66,8 @@ export async function handleLandingPagesApi(req: IncomingMessage, res: ServerRes
   }
   const id = decodeURIComponent(parts[1]);
   const sub = parts[2];
+  // A/B 测试的前提检查与新建、这一页的测试列表（server/abtests/api.ts）
+  if ((sub === "ab-tests" || sub === "ab-test-prereq") && (await (await import("../abtests/api.ts")).handlePageAbTests(req, res, ctx, id, parts.slice(2), method, h))) return true;
   if (parts.length === 2 && method === "GET") {
     const page = await getPage(ctx, id, base);
     // 类型在页面发布之后才进本体时：打开这页就在后台补写「落地页」对象与每日数据（失败只记日志，不挡读取）

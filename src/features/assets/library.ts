@@ -8,6 +8,7 @@ import { formatBytes } from "../../../shared/attachments";
 import { assetDisplayName } from "../../../shared/ontology/core-titles.ts";
 import { readStorage, removeStorage, writeStorage } from "@/lib/storage";
 import { STATUS_LABEL } from "@/features/domains/model";
+import { AB_STATUS_LABEL } from "@/features/abtests/model";
 
 /** 列表里公共本体的默认名按界面语言显示（走查 12 N13）；别的资产原样 */
 export const withLocalNames = <T extends { kind: string; name: string }>(items: T[]): T[] =>
@@ -43,7 +44,7 @@ export type LibraryItem = {
 export type Exposure = "public" | "members" | "link" | "folder" | "private";
 
 export type LibraryScope = "all" | "mine" | "shared" | "trash";
-export type LibraryKindFilter = "all" | "page" | "file" | "app" | "message" | "table" | "conversation" | "agent" | "skill" | "mcp" | "integration" | "memory" | "template" | "evalset" | "review" | "ontology" | "automation" | "ui_config" | "form" | "landing_page" | "lp_component" | "plan" | "design_spec" | "ptengine_profile" | "domain";
+export type LibraryKindFilter = "all" | "page" | "file" | "app" | "message" | "table" | "conversation" | "agent" | "skill" | "mcp" | "integration" | "memory" | "template" | "evalset" | "review" | "ontology" | "automation" | "ui_config" | "form" | "landing_page" | "lp_component" | "plan" | "design_spec" | "ptengine_profile" | "domain" | "ab_test";
 
 /**
  * 资产库里出现的类型（spec 2026-10-07-asset-governance-design.md §9.2）：外部服务（MCP）、系统集成、记忆也列出来，能按类型筛选，
@@ -51,7 +52,7 @@ export type LibraryKindFilter = "all" | "page" | "file" | "app" | "message" | "t
  * 不列（一致性审查附录 A-1 / A-10 / A-24，服务端 GET /assets 的 hideSystem）：Kumi 系统 Agent（在「Kumi 助手」里配置）、
  * 工具（并进技能，在技能里管）、内置技能。
  */
-export const LIBRARY_KINDS: AssetKind[] = ["folder", "page", "file", "app", "message", "table", "conversation", "agent", "skill", "mcp", "integration", "memory", "template", "evalset", "review", "ontology", "automation", "ui_config", "plan", "landing_page", "lp_component", "form", "design_spec", "ptengine_profile", "domain"];
+export const LIBRARY_KINDS: AssetKind[] = ["folder", "page", "file", "app", "message", "table", "conversation", "agent", "skill", "mcp", "integration", "memory", "template", "evalset", "review", "ontology", "automation", "ui_config", "plan", "landing_page", "lp_component", "form", "design_spec", "ptengine_profile", "domain", "ab_test"];
 
 export const KIND_LABEL: Record<AssetKind, string> = {
   folder: t("目录"),
@@ -81,6 +82,7 @@ export const KIND_LABEL: Record<AssetKind, string> = {
   design_spec: t("kind::设计规范"),
   ptengine_profile: t("kind::档案"),
   domain: t("kind::域名"),
+  ab_test: t("kind::A/B 测试"),
 };
 
 export const SCOPE_OPTIONS: { value: LibraryScope; label: string }[] = [
@@ -92,7 +94,7 @@ export const SCOPE_OPTIONS: { value: LibraryScope; label: string }[] = [
 
 export const KIND_OPTIONS: { value: LibraryKindFilter; label: string }[] = [
   { value: "all", label: t("所有类型") },
-  ...(["page", "file", "app", "template", "evalset", "review", "message", "table", "conversation", "agent", "skill", "mcp", "integration", "memory", "ontology", "automation", "ui_config", "plan", "landing_page", "lp_component", "form", "design_spec", "ptengine_profile", "domain"] as const).map((k) => ({ value: k, label: KIND_LABEL[k] })),
+  ...(["page", "file", "app", "template", "evalset", "review", "message", "table", "conversation", "agent", "skill", "mcp", "integration", "memory", "ontology", "automation", "ui_config", "plan", "landing_page", "lp_component", "form", "design_spec", "ptengine_profile", "domain", "ab_test"] as const).map((k) => ({ value: k, label: KIND_LABEL[k] })),
 ];
 
 /**
@@ -159,7 +161,7 @@ export const trashWithoutConfirm = (item: { kind: AssetKind; deletedAt?: number 
 export const FOLDERABLE: AssetKind[] = ["folder", "page", "file", "message", "conversation", "app", "template", "evalset", "agent", "skill", "tool", "mcp", "integration", "form", "landing_page", "lp_component", "plan", "design_spec", "ptengine_profile", "domain"];
 
 /** 与服务端 TRASHABLE 一致（server/assets/api.ts）：Kumi 自带模块的资产、组件、设计规范也进回收站 */
-export const TRASHABLE: AssetKind[] = ["folder", "page", "file", "message", "conversation", "ontology", "form", "landing_page", "lp_component", "plan", "design_spec", "ptengine_profile", "domain"];
+export const TRASHABLE: AssetKind[] = ["folder", "page", "file", "message", "conversation", "ontology", "form", "landing_page", "lp_component", "plan", "design_spec", "ptengine_profile", "domain", "ab_test"];
 
 /**
  * 列表请求：浏览目录时按 parentId 列一层；搜索、「我的 / 共享给我 / 回收站」看全部（不分目录）。
@@ -260,7 +262,9 @@ export const publicLinksEnabled = (settings: unknown): boolean => (settings as {
 
 /** 所有权转移（spec §4）：资产的所有者，或工作空间所有者角色可以转 */
 /** 界面配置（每人一份、团队一份）不转移所有权 */
-export const canTransfer = (item: Pick<LibraryItem, "ownerId"> & { kind?: string }, me: { userId: string; role: string }) => item.kind !== "ui_config" && (item.ownerId === me.userId || me.role === "owner");
+/** 可见范围跟随别的资产、自己不能单独分享 / 转移的类型：A/B 测试跟随它的落地页（server/assets/acl.ts） */
+export const followsParentAccess = (kind: string | undefined) => kind === "ab_test";
+export const canTransfer = (item: Pick<LibraryItem, "ownerId"> & { kind?: string }, me: { userId: string; role: string }) => item.kind !== "ui_config" && !followsParentAccess(item.kind) && (item.ownerId === me.userId || me.role === "owner");
 
 /** 没有可以接收的成员时，转移菜单项禁用并写明原因（日文评审 #18） */
 export const noTransferCandidatesReason = () => t("没有可以接收的成员（所有者或编辑者）");
@@ -298,7 +302,10 @@ export function itemMeta(item: LibraryItem): string {
               : // 域名：状态（等待 DNS 设置 / 证书签发中 / 已连接 / 需要处理 / 已过期）
                 item.kind === "domain" && s.status in STATUS_LABEL
                 ? STATUS_LABEL[s.status as keyof typeof STATUS_LABEL]
-                : "";
+                : // A/B 测试：状态（草稿 / 测试中 / 已推全…）
+                  item.kind === "ab_test" && s.status in AB_STATUS_LABEL
+                  ? AB_STATUS_LABEL[s.status as keyof typeof AB_STATUS_LABEL]
+                  : "";
   return [KIND_LABEL[item.kind] ?? item.kind, extra].filter(Boolean).join(" · ");
 }
 

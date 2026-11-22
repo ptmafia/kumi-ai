@@ -8,11 +8,11 @@ import { pendingOverview } from "../../shared/ontology/changes.ts";
 import { upgradeDef } from "../../shared/ontology/upgrade.ts";
 import { DOMAIN_STATUSES, PTENGINE_REG_STATES } from "../../shared/domains/api.ts";
 
-export const ASSET_KINDS = ["folder", "file", "page", "app", "skill", "agent", "tool", "mcp", "provider", "memory", "conversation", "message", "table", "template", "evalset", "integration", "review", "ontology", "automation", "ui_config", "form", "landing_page", "lp_component", "plan", "design_spec", "ptengine_profile", "domain"] as const;
+export const ASSET_KINDS = ["folder", "file", "page", "app", "skill", "agent", "tool", "mcp", "provider", "memory", "conversation", "message", "table", "template", "evalset", "integration", "review", "ontology", "automation", "ui_config", "form", "landing_page", "lp_component", "plan", "design_spec", "ptengine_profile", "domain", "ab_test"] as const;
 export type AssetKind = (typeof ASSET_KINDS)[number];
 
 /** 对外的资源类型（Resource.kind）：page / file / app 合成 artifact 类型族（data.format 区分），其余与资产类型相同 */
-export type WireKind = "agent" | "skill" | "tool" | "mcp" | "memory" | "provider" | "artifact" | "folder" | "conversation" | "message" | "table" | "template" | "evalset" | "integration" | "review" | "ontology" | "automation" | "ui_config" | "form" | "landing_page" | "lp_component" | "plan" | "design_spec" | "ptengine_profile" | "domain";
+export type WireKind = "agent" | "skill" | "tool" | "mcp" | "memory" | "provider" | "artifact" | "folder" | "conversation" | "message" | "table" | "template" | "evalset" | "integration" | "review" | "ontology" | "automation" | "ui_config" | "form" | "landing_page" | "lp_component" | "plan" | "design_spec" | "ptengine_profile" | "domain" | "ab_test";
 
 export const wireKindOf = (kind: AssetKind): WireKind => (kind === "page" || kind === "file" || kind === "app" ? "artifact" : kind);
 
@@ -64,6 +64,9 @@ export const DETAIL_TABLE: Record<AssetKind, DetailTable> = {
   ptengine_profile: null,
   // 客户自定义域名（docs/superpowers/specs/2026-11-22-domains.md §3.2）：主机名、所属档案、状态、检测结果、Ptengine 登记、路径表版本在 domains（server/domains，id = 资产 id，资产名 = 主机名）
   domain: null,
+  // A/B 测试（计划 2026-11-22-ptengine-native Task 19，设计 §4.5）：来源页面、档案、接口代际、状态、版本 B 草稿（对象存储）在 ab_tests（server/abtests，id = 资产 id，资产名 = 测试名）；
+  // 可见范围跟随来源页面（server/assets/acl.ts、query.ts），自己的可见性 / 授权不起作用、也不能单独分享
+  ab_test: null,
 };
 export const CONFIG_KINDS = new Set<AssetKind>(["agent", "skill", "tool", "mcp", "provider", "memory", "integration", "ontology"]);
 /** 明细表带 secret 列的配置类（本体的定义里没有密钥，asset_ontologies 没有 secret 列） */
@@ -445,6 +448,9 @@ export function summarize(kind: AssetKind, data: any): Record<string, unknown> {
         ptengineReg: (PTENGINE_REG_STATES as readonly string[]).includes(data?.ptengineReg) ? data.ptengineReg : "none",
         profileAssetId: str(data?.profileAssetId) || null,
       };
+    case "ab_test":
+      // 列表、⌘K 不读明细：来源页面、状态、接口代际（server/abtests/service.ts 状态变了会重写）
+      return { pageId: str(data?.pageId), status: str(data?.status) || "draft", engageVersion: data?.engageVersion === "v5" ? "v5" : "v4" };
     case "automation":
       // 列表 / 搜索显示计划（「每周一 10:00」）；状态与最近一次在 automations 表
       return { trigger: "time", schedule: data?.schedule ?? null };

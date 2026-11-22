@@ -70,6 +70,7 @@ import {
   type LibraryScope,
   trashWithoutConfirm,
   FOLDERABLE,
+  followsParentAccess,
   withLocalNames,
 } from "./library";
 import { AssetTypeIcon } from "./assetIcon";
@@ -669,7 +670,8 @@ function RowMenu({ item, codeTags, transferable, transferBlocked, onPick }: { it
         )}
         {/* 能放进目录的类型（与服务端 FOLDERABLE 一致）：模型连接、记忆、应用数据表不行 */}
         {manage && FOLDERABLE.includes(item.kind) && <DropdownMenuItem onSelect={() => onPick("move")}>{t("移动到…")}</DropdownMenuItem>}
-        {manage && <DropdownMenuItem onSelect={() => onPick("share")}>{t("分享…")}</DropdownMenuItem>}
+        {/* A/B 测试的可见范围跟随落地页：不单独分享 */}
+        {manage && !followsParentAccess(item.kind) && <DropdownMenuItem onSelect={() => onPick("share")}>{t("分享…")}</DropdownMenuItem>}
         {transferable &&
           (transferBlocked ? (
             // 禁用的菜单项收不到悬停：原因直接写在第二行（日文评审 #18）

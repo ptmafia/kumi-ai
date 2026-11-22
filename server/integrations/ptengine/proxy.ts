@@ -23,7 +23,7 @@ import { ApiError, fail, requireEdit, type Context } from "../../store";
 import { safeFetch } from "../../network.ts";
 import { giveBack, rateLimit, tryAcquire } from "../../cluster/ratelimit.ts";
 import { msg } from "../../../shared/i18n/index.ts";
-import { blockConfigInputProblem, blockConfigQueryProblem, errorCodeOf, isAuthFailure, PTENGINE_TIMEOUT_MS, ptengineBackendUrl, PtengineError, ptengineProfiles } from "./client.ts";
+import { blockConfigInputProblem, blockConfigQueryProblem, errorCodeOf, NP_PACKAGE_AB_QUERY, isAuthFailure, PTENGINE_TIMEOUT_MS, ptengineBackendUrl, PtengineError, ptengineProfiles } from "./client.ts";
 import { loadProfile, onCredentialRejected, profileToken, type LoadedProfile } from "./profiles.ts";
 import { heatmapLinkInputProblem } from "./heatmap.ts";
 
@@ -274,12 +274,15 @@ export type ForwardRequest = {
  * 各自有开关（INTERNAL_WRITE_GATES），关着时绝不发出。
  */
 export const INTERNAL_GRAPHQL_FIELDS = {
-  query: new Set(["profileTrackingDomains", "getSlpoConfigs"]),
+  // getProfileNpPackageInfo：A/B 测试前提检查读档案套餐（server/abtests/prereq.ts，只认 NP_PACKAGE_AB_QUERY 这一份文档）
+  query: new Set(["profileTrackingDomains", "getSlpoConfigs", "getProfileNpPackageInfo"]),
   mutation: new Set(["addProfileTrackingDomain", "removeProfileTrackingDomain", "createSlpoConfig", "updateSlpoConfig", "deletePageAnalysisBE", "setHeatMapWithToken"]),
 } as const;
 /** 内部读里要逐字核对正文的字段（带某些参数就有写副作用的） */
 const INTERNAL_READ_CHECKS: Record<string, (query: string, variables: Record<string, unknown>) => string | null> = {
   getSlpoConfigs: blockConfigQueryProblem,
+  // 套餐：整份结果含价格与用量，只收只取 A/B 一项的固定文档
+  getProfileNpPackageInfo: (query) => (query === NP_PACKAGE_AB_QUERY ? null : "query"),
 };
 
 /** Ptengine 登记采集域名的接口开关（检查点 CP-1：Ptengine 上线接口、测试环境验证后才打开；默认关） */

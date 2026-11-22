@@ -153,9 +153,15 @@ onPurge("form", (ctx, a) =>
 );
 /** 落地页进回收站 = 下线（边缘与 Kumi 托管一致）；恢复后保持未发布 */
 onTrash("landing_page", async (ctx, a) => {
+  // 有进行中的 A/B 测试（真实访客正被分到两个版本）就不能下线，先停止或推全（server/abtests/service.ts）
+  await (await import("../abtests/service.ts")).assertPageHasNoLiveTest(ctx, a.id, a.name);
   await (await import("../landing-pages/publish.ts")).takeDownForTrash(ctx, a.id);
 });
 onPurge("landing_page", async (ctx, a) => {
+  // 它的 A/B 测试一起彻底删除（测试的可见范围跟随页面，页面没了测试也没有意义）；有进行中的先拦下
+  const AB = await import("../abtests/service.ts");
+  await AB.assertPageHasNoLiveTest(ctx, a.id, a.name);
+  await AB.purgePageAbTests(ctx, a.id);
   // 已发布到边缘的先下线（失败就不删，免得留下没人管的线上页面）；Kumi 托管的随行删除即 404
   await (await import("../landing-pages/publish.ts")).takeDownForPurge(ctx.workspaceId, a.id);
   await purgeModuleRows(ctx.workspaceId, a.id, async () => {
@@ -238,6 +244,20 @@ onTrash("domain", async (ctx, a, o) => {
 onRestore("domain", async (ctx, a, o) => {
   const { beforeRestoreDomain } = await import("../domains/service.ts");
   await beforeRestoreDomain(ctx, a.id, o.batch);
+});
+
+/**
+ * A/B 测试（计划 2026-11-22-ptengine-native Task 19）：进行中的（发布中 / 测试中 / 推全中）不能进回收站、不能彻底删除（先停止）；
+ * 进回收站让出这一页（同一页同时只能有一个没结束的测试），恢复时这一页又有了别的测试就拒绝；彻底删除时明细与版本 B 的修订一起删。
+ */
+onTrash("ab_test", async (ctx, a) => {
+  await (await import("../abtests/service.ts")).beforeTrashAbTest(ctx, a.id);
+});
+onRestore("ab_test", async (ctx, a) => {
+  await (await import("../abtests/service.ts")).beforeRestoreAbTest(ctx, a.id);
+});
+onPurge("ab_test", async (ctx, a) => {
+  await (await import("../abtests/service.ts")).purgeAbTestRows(ctx, a.id);
 });
 
 /** 落地页组件（设计 §16）：明细随资产删；引用记录一起删（还引用它的落地页在页面检查里报组件找不到） */

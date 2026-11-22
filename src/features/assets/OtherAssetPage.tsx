@@ -15,7 +15,7 @@ import { formatFullTime, formatListTime, formatTime } from "@/lib/format";
 import { MarkdownBody } from "../conversation/Messages";
 import { CardView } from "../cards/CardView";
 import { CardEnvContext } from "../cards/CardImage";
-import { KIND_LABEL, TRASHABLE, canEditItem, canTransfer, deleteCopy, openRoute, publicLinksEnabled, trashWithoutConfirm, type LibraryItem } from "./library";
+import { KIND_LABEL, TRASHABLE, canEditItem, canTransfer, deleteCopy, followsParentAccess, openRoute, publicLinksEnabled, trashWithoutConfirm, type LibraryItem } from "./library";
 import { ExposureLabel, NameChip, toastTrashed } from "./assetUi";
 import { ProfileTrashDialog, profileDomainsBlock, type ProfileDomainsBlock } from "@/features/domains/ProfileTrashDialog";
 import { ShareDialog } from "./ShareDialog";
@@ -122,10 +122,13 @@ export function OtherAssetPage({ assetId, data: boot, refresh }: { assetId: stri
         )}
         {asset.permission === "manage" && (
           <>
-            <Button variant="ghost" size="sm" onClick={() => setSharing(true)}>
-              <Share2 />
-              {t("分享")}
-            </Button>
+            {/* A/B 测试的可见范围跟随落地页：不单独分享 */}
+            {!followsParentAccess(asset.kind) && (
+              <Button variant="ghost" size="sm" onClick={() => setSharing(true)}>
+                <Share2 />
+                {t("分享")}
+              </Button>
+            )}
             {/* 域名的删除在详情里（有已发布页面时要先列出页面、可全部下线后删除），页头不再放 */}
             {asset.kind !== "domain" && <Button
               variant="ghost"

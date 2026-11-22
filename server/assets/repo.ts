@@ -812,9 +812,11 @@ async function afterMoved(ctx: Context, ids: string[]): Promise<void> {
   }
 }
 
-const restoreHooks = new Map<AssetKind, ((ctx: Context, a: AssetMeta) => Promise<void>)[]>();
-/** 从回收站恢复前的处理（例如场景换回原标识），抛错即中止恢复 */
-export function onRestore(kind: AssetKind, hook: (ctx: Context, a: AssetMeta) => Promise<void>): void {
+/** batch：这次一起恢复的全部资产 id（含自身；恢复目录时是目录与一起进回收站的内容），钩子按它算上限等 */
+type RestoreHook = (ctx: Context, a: AssetMeta, o: { batch: string[] }) => Promise<void>;
+const restoreHooks = new Map<AssetKind, RestoreHook[]>();
+/** 从回收站恢复前的处理（例如场景换回原标识），抛错即中止恢复。恢复目录时，一起恢复的每一项也跑自己类型的钩子 */
+export function onRestore(kind: AssetKind, hook: RestoreHook): void {
   restoreHooks.set(kind, [...(restoreHooks.get(kind) ?? []), hook]);
 }
 
@@ -825,8 +827,15 @@ export async function restoreAsset(ctx: Context, id: string): Promise<LoadedAsse
   let rooted = false;
   await transaction(async () => {
     await lockTree(ctx.workspaceId);
-    for (const hook of restoreHooks.get(a.kind) ?? []) await hook(ctx, a);
-    const together = a.kind === "folder" ? (await descendantRows(ctx, a.id, true)).filter((r) => Number(r.deletedAt) === Number(a.deletedAt)).map((r) => r.id) : [];
+    const togetherRows = a.kind === "folder" ? (await descendantRows(ctx, a.id, true)).filter((r) => Number(r.deletedAt) === Number(a.deletedAt)) : [];
+    const together = togetherRows.map((r) => r.id);
+    const batch = [a.id, ...together];
+    // 锁内、清 deletedAt 之前：自身与一起恢复的每一项都跑各自类型的钩子（目录里的域名要重新排检测、计上限）
+    for (const hook of restoreHooks.get(a.kind) ?? []) await hook(ctx, a, { batch });
+    for (const r of togetherRows) {
+      const m = metaOf(r);
+      for (const hook of restoreHooks.get(m.kind) ?? []) await hook(ctx, m, { batch });
+    }
     // 上级目录已经不在了（被删或在回收站）：放回根目录
     const parent = a.parentId ? await rowOf(ctx, a.parentId) : null;
     await repo(Assets).update({ id: In([a.id, ...together]), workspaceId: ctx.workspaceId }, { deletedAt: null, updatedAt: now() });

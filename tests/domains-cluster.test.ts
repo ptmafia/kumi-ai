@@ -97,6 +97,8 @@ after(async () => {
 test("check now rate limited 10s shared across nodes", T, async () => {
   const r = await call(A.base, "/domains", "POST", { host: "lp.rate-cl.com" });
   assert.equal(r.status, 200, r.text);
+  // 添加后的第一次后台检测跑完再点（后台正在检测时「立即检测」回 409 domain_busy）
+  await until(async () => ((await repo(E.Domains).findOneBy({ id: r.body.id }))?.lastCheckAt ? true : undefined), 30_000, "第一次后台检测");
   const first = await call(A.base, `/domains/${r.body.id}/check`, "POST");
   assert.equal(first.status, 200, first.text);
   const second = await call(B.base, `/domains/${r.body.id}/check`, "POST");
@@ -112,7 +114,9 @@ test("concurrent check creates one hostname (two nodes)", T, async () => {
     const r = await call(A.base, "/domains", "POST", { host });
     assert.equal(r.status, 200, r.text);
     const id = r.body.id as string;
-    await Promise.all([call(B.base, `/domains/${id}/check`, "POST"), call(A.base, `/domains/${id}`, "GET")]);
+    // B 上的立即检测可能与后台检测撞上（409 domain_busy）或抢先跑完：两种都行，只看结果
+    const [chk] = await Promise.all([call(B.base, `/domains/${id}/check`, "POST"), call(A.base, `/domains/${id}`, "GET")]);
+    assert.ok([200, 409].includes(chk.status), chk.text);
     const row = await until(async () => {
       const d = await repo(E.Domains).findOneBy({ id });
       return d?.status === "issuing" ? d : undefined;

@@ -131,7 +131,10 @@ async function loadFolder(ctx: Context, folderId: string, need: "view" | "edit")
 
 /** 子树里已发布的落地页（资产没进回收站）：受影响的页面、要清托管缓存 / 重新部署的页面都从这里来 */
 async function publishedIn(workspaceId: string, rootId: string): Promise<{ id: string; name: string; ownerId: string; host: string; slug: string }[]> {
-  const ids = (await subtree(rootId)).map((n) => n.assetId);
+  // 范围是客户域名（domain_…，server/domains 改所属档案后追踪代码要换）：按 landing_pages.domainId 取这个域名上的页面
+  const ids = rootId.startsWith("domain_")
+    ? (await repo(LandingPages).find({ where: { workspaceId, domainId: rootId }, select: { id: true } })).map((r) => r.id)
+    : (await subtree(rootId)).map((n) => n.assetId);
   const out: { id: string; name: string; ownerId: string; host: string; slug: string }[] = [];
   for (let i = 0; i < ids.length; i += 500) {
     const chunk = ids.slice(i, i + 500);
@@ -449,6 +452,14 @@ export async function applyToPage(ctx: Context, pageId: string, ui: Locale): Pro
     log.warn("[landing-pages] 页面代码改了，但重新部署失败", { pageId, err: e instanceof Error ? e.message : String(e) });
     return { status: "failed", total: 1, processed: 1, ok: 0, failed: [{ id: row.id, name }], error: errorText(ui, e), hosted: 0, startedAt: started, finishedAt: now(), seq };
   }
+}
+
+/**
+ * 一个客户域名上的全部已发布页面（server/domains 改所属档案后）：同子树的做法——托管页清缓存、边缘页排后台重新部署（任务键 = 域名 id），
+ * 结果用 redeployState(workspaceId, domainId) 读。
+ */
+export async function applyToDomain(ctx: Context, domainId: string, ui: Locale): Promise<void> {
+  await applyToSubtree(ctx, domainId, ui);
 }
 
 /** 子树（文件夹或挪动的资产）：托管页清缓存；有边缘页时排一次后台重新部署（从头开始） */

@@ -226,9 +226,9 @@ onTrash("domain", async (ctx, a) => {
   const { beforeTrashDomain } = await import("../domains/service.ts");
   await beforeTrashDomain(ctx, a.id);
 });
-onRestore("domain", async (ctx, a) => {
+onRestore("domain", async (ctx, a, o) => {
   const { beforeRestoreDomain } = await import("../domains/service.ts");
-  await beforeRestoreDomain(ctx, a.id);
+  await beforeRestoreDomain(ctx, a.id, o.batch);
 });
 
 /** 落地页组件（设计 §16）：明细随资产删；引用记录一起删（还引用它的落地页在页面检查里报组件找不到） */

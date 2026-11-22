@@ -37,5 +37,6 @@ const dict: Record<string, string> = {
   "域名 {name} 的 CNAME 不再指向 Kumi，页面打不开了：打开域名按提示修改 DNS": "The CNAME for {name} no longer points to Kumi, so its pages can't be opened. Open the domain and update DNS as shown",
   "域名 {name} 7 天内没有完成验证，已过期：打开域名点「重新开始」": "The domain {name} wasn't verified within 7 days and has expired. Open the domain and click \"Start over\"",
   "域名 {name} 还没有登记进 Ptengine 档案的采集范围，这个域名上的页面暂时不会被 Ptengine 采集": "The domain {name} isn't registered in the Ptengine profile's tracked domains yet, so Ptengine won't track pages on it for now",
+  "先按接入指引修改 DNS：CNAME 指向 Kumi 之后会自动恢复，不需要重新签发": "Update DNS as shown in the setup guide first. Once the CNAME points to Kumi it recovers automatically, so there's no need to reissue",
 };
 export default dict;

@@ -88,6 +88,8 @@ export type DomainView = {
   expiresAt: number | null;
   permission: "view" | "edit" | "manage";
   createdAt: number;
+  /** 改所属档案后这个域名上页面的后台重新部署进度（与代码标签同一个任务 lp_code_redeploy；没有过为 null） */
+  redeploy: import("../landing-pages/code.ts").RedeployState | null;
 };
 
 /** GET /api/domains：enabled = 平台配齐了自定义域名；used / limit 是这个工作空间的个数与上限 */

@@ -11,7 +11,8 @@ export function registerDomainJobs(): void {
     timeoutMs: 90_000,
     async handler(ctx, job) {
       const r = await runCheck(ctx.workspaceId, job.key);
-      return { nextRunAt: r.nextRunAt };
+      // expectPayload：跑的过程中 payload 被改过（进回收站、恢复、重新开始、重新签发）就不按这次的结果推迟，马上再跑一次
+      return { nextRunAt: r.nextRunAt, expectPayload: job.payload };
     },
   });
 }

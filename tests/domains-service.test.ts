@@ -47,8 +47,9 @@ const S = await import("../server/domains/service.ts");
 const { registerDomainJobs } = await import("../server/domains/jobs.ts");
 const { verifyValue } = await import("../server/domains/token.ts");
 const { _setSchedulerClock, _tickSchedulerOnce, getJob } = await import("../server/engine/scheduler.ts");
-const { _resetRateLimitsForTests } = await import("../server/cluster/ratelimit.ts");
-const { createAsset } = await import("../server/assets/repo.ts");
+const { _resetRateLimitsForTests, tryAcquire, giveBack } = await import("../server/cluster/ratelimit.ts");
+const { createAsset, patchAsset } = await import("../server/assets/repo.ts");
+const { deleteHostname } = await import("../server/domains/cloudflare.ts");
 const { encrypt } = await import("../server/store");
 registerDomainJobs();
 
@@ -420,7 +421,134 @@ test("notifications once per transition：同一次迁移只通知一次（重�
   assert.equal(JSON.parse(n!.data).name, host);
 });
 
+/** 加一个域名并走到已连接 */
+async function activeDomain(host: string): Promise<string> {
+  const id = await addOk(host);
+  proveOwnership(host);
+  await check(id);
+  fake.setHostname(host, { status: "active", sslStatus: "active" });
+  await check(id);
+  assert.equal((await rowOf(id)).status, "active");
+  return id;
+}
+
+test("connected or live domains never expire：曾连上过 / 有已发布页面的域名超过 7 天转「需要处理」不释放；CNAME 类问题不给重新签发", async () => {
+  const host = "lp.keep-a.com";
+  const id = await activeDomain(host);
+  fake.setHostname(host, { status: "active", sslStatus: "expired" });
+  await check(id);
+  assert.equal((await app.request(`/domains/${id}/reissue`, "POST")).status, 200);
+  assert.equal((await rowOf(id)).status, "issuing");
+  fake.setHostname(host, { status: "pending", sslStatus: "pending_validation" });
+  T += 7 * 86_400_000 + 1000;
+  await check(id);
+  const row = await rowOf(id);
+  assert.equal(row.status, "attention");
+  assert.ok(row.cfHostnameId && fake.hostname(host), "主机名还在");
+  assert.equal((await repo(DomainClaims).findOneBy({ host }))?.domainId, id);
+  // 从没连上、但上面有已发布页面（数据层面）：同样不过期
+  const h2 = "lp.keep-b.com";
+  const id2 = await addOk(h2);
+  proveOwnership(h2);
+  await check(id2);
+  const page = await app.request("/landing-pages", "POST", { name: "保留页" });
+  await repo(LandingPages).update({ id: page.body.id }, { publishedVersion: 1, host: "kumi", domainId: id2, path: "/", publishedUrl: `https://${h2}/` });
+  T += 7 * 86_400_000 + 1000;
+  await check(id2);
+  assert.equal((await rowOf(id2)).status, "attention");
+  await repo(LandingPages).update({ id: page.body.id }, { publishedVersion: null, domainId: null, path: null });
+  // CNAME 被撤的「需要处理」：重新签发 409，提示去改 DNS
+  fake.setHostname(host, { status: "active", sslStatus: "active" });
+  await check(id);
+  fake.setHostname(host, { status: "moved", sslStatus: "active" });
+  await check(id);
+  const re = await app.request(`/domains/${id}/reissue`, "POST");
+  assert.equal(re.status, 409);
+  assert.equal(re.body.code, "domain_fix_dns_first");
+});
+
+test("restore in folder schedules check and does not expire：目录里的域名随目录恢复后有检测任务、7 天重新计时；释放没跑就恢复，彻底删除仍删主机名", async () => {
+  const host = "lp.folder-a.com";
+  const id = await activeDomain(host);
+  const folder = await createAsset(ctx, "folder", "域名目录", {});
+  await patchAsset(ctx, id, { parentId: folder.id });
+  assert.equal((await app.request(`/assets/${folder.id}`, "DELETE")).status, 200);
+  await drain();
+  assert.equal(await getJob(ws, S.CHECK_JOB, id), null, "释放后检测任务结束");
+  assert.equal(fake.hostname(host), undefined);
+  T += 8 * 86_400_000;
+  assert.equal((await app.request(`/assets/${folder.id}/restore`, "POST")).status, 200);
+  const job = await getJob(ws, S.CHECK_JOB, id);
+  assert.ok(job, "恢复后排了检测");
+  assert.equal(JSON.parse(job!.payload).since, T);
+  await drain();
+  const row = await rowOf(id);
+  assert.notEqual(row.status, "expired");
+  assert.equal(row.status, "issuing");
+
+  // 进回收站后释放还没跑就恢复：cfHostnameId 留着，之后彻底删除照样删掉主机名
+  const h2 = "lp.folder-b.com";
+  const id2 = await activeDomain(h2);
+  assert.equal((await app.request(`/assets/${id2}`, "DELETE")).status, 200);
+  assert.equal((await app.request(`/assets/${id2}/restore`, "POST")).status, 200);
+  const r2 = await rowOf(id2);
+  assert.equal(r2.status, "dns_pending");
+  assert.ok(r2.cfHostnameId);
+  assert.equal((await app.request(`/assets/${id2}?purge=1`, "DELETE")).status, 200);
+  assert.equal(fake.hostname(h2), undefined);
+  assert.equal(await repo(DomainClaims).findOneBy({ host: h2 }), null);
+});
+
+test("released hostname not resurrected：主机名被释放（认领已不是自己的）后，拿着旧行的检测不按名重建", async () => {
+  const host = "lp.zombie-a.com";
+  const id = await addOk(host);
+  proveOwnership(host);
+  await check(id);
+  const row = await rowOf(id);
+  // 模拟另一路刚释放：删了主机名与认领，这一路手里还是旧的 cfHostnameId
+  await deleteHostname(row.cfHostnameId!, host);
+  await repo(DomainClaims).delete({ host });
+  await check(id);
+  assert.equal(fake.hostname(host), undefined, "没有复活");
+  assert.equal((await rowOf(id)).status, "issuing");
+});
+
+test("profile change redeploys in background：有已发布页面时换档案要确认，确认后排后台重新部署（与代码标签同一任务）", async () => {
+  const host = "lp.redeploy-a.com";
+  const id = await activeDomain(host);
+  const profile = await seedProfile("美国站");
+  const page = await app.request("/landing-pages", "POST", { name: "边缘页" });
+  await repo(LandingPages).update({ id: page.body.id }, { publishedVersion: 1, host: "edge", domainId: id, path: "/", publishedUrl: `https://${host}/` });
+  const ask = await app.request(`/domains/${id}`, "PATCH", { profileAssetId: profile });
+  assert.equal(ask.status, 409);
+  assert.equal(ask.body.code, "domain_profile_confirm");
+  const ok = await app.request(`/domains/${id}`, "PATCH", { profileAssetId: profile, confirm: true });
+  assert.equal(ok.status, 200, ok.text);
+  assert.equal(ok.body.profile.id, profile);
+  assert.equal(ok.body.redeploy.status, "queued");
+  assert.equal(ok.body.redeploy.total, 1);
+  assert.ok(await getJob(ws, "lp_code_redeploy", id));
+  await repo(LandingPages).update({ id: page.body.id }, { publishedVersion: null, domainId: null, path: null });
+});
+
+test("check now while background check running：后台正在检测时立即检测回 409 domain_busy，不占名额", async () => {
+  const id = await addOk("lp.busy-a.com");
+  await _resetRateLimitsForTests("domain-check:");
+  const lease = `domain-check-run:${id}`;
+  assert.ok(await tryAcquire(lease, 1, 90_000));
+  const r = await app.request(`/domains/${id}/check`, "POST");
+  assert.equal(r.status, 409);
+  assert.equal(r.body.code, "domain_busy");
+  await giveBack(lease);
+  assert.equal((await app.request(`/domains/${id}/check`, "POST")).status, 200);
+});
+
 test("limit 20 per workspace：最多 20 个（不含回收站），满了 409；回收站里的恢复时也算", async () => {
+  // 目录里有一个域名在回收站：满了以后随目录恢复也算上限
+  const parked = await S.addDomain(ctx, { host: "lp.parked-a.com" });
+  const folder = await createAsset(ctx, "folder", "停放", {});
+  await patchAsset(ctx, parked.id, { parentId: folder.id });
+  assert.equal((await app.request(`/assets/${folder.id}`, "DELETE")).status, 200);
   const used = (await app.request("/domains")).body.used as number;
   assert.equal((await app.request("/domains")).body.limit, 20);
   const ids: string[] = [];
@@ -435,4 +563,5 @@ test("limit 20 per workspace：最多 20 个（不含回收站），满了 409�
   assert.equal((await app.request(`/domains/${ids[0]}`, "DELETE")).status, 200);
   assert.equal((await add("lp.limit-over.com")).status, 200);
   assert.equal((await app.request(`/assets/${ids[0]}/restore`, "POST")).body.code, "domain_limit");
+  assert.equal((await app.request(`/assets/${folder.id}/restore`, "POST")).body.code, "domain_limit");
 });

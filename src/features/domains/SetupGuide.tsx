@@ -424,11 +424,8 @@ function Tips({ view }: { view: DomainView }) {
       <li>{t("不要再套别的 CDN 或代理，否则证书签不下来。")}</li>
       <li>{t("主机记录只填前缀；有的服务商要填完整名 {name}（悬停可看）。", { name: full })}</li>
       {view.isApex && <li>{t("这是根域名：DNS 服务商要支持 CNAME 拉平或 ALIAS 记录（多数支持）；不确定的话用子域名（例如 lp.{host}）更省事。", { host: view.host })}</li>}
-      {txt ? (
-        <li>{t("TXT 记录不影响现在的网站；CNAME 等 Kumi 通知证书签好之后再切。")}</li>
-      ) : view.check.code === "PREVALIDATION_UNSUPPORTED" ? null : (
-        <li>{t("这个域名现在正在用的话，切换 CNAME 后几分钟内用 https 打开可能报证书错误；建议用新的子域名先接入，再开始投放。")}</li>
-      )}
+      {/* http 验证 = 添加时（或认领时）这个主机名没在别处用：正在用的网站 Kumi 会自动改走提前签发，这里不用再提醒「切换会报证书错误」 */}
+      {txt && <li>{t("TXT 记录不影响现在的网站；CNAME 等 Kumi 通知证书签好之后再切。")}</li>}
     </ul>
   );
 }

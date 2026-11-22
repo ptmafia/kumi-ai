@@ -119,7 +119,6 @@ const dict: Record<string, string> = {
   "不要再套别的 CDN 或代理，否则证书签不下来。": "Don't put another CDN or proxy in front, or the certificate can't be issued.",
   "主机记录只填前缀；有的服务商要填完整名 {name}（悬停可看）。": "Enter only the prefix as the host. Some providers want the full name {name} (hover to see it).",
   "这是根域名：DNS 服务商要支持 CNAME 拉平或 ALIAS 记录（多数支持）；不确定的话用子域名（例如 lp.{host}）更省事。": "This is a root domain: your DNS provider must support CNAME flattening or ALIAS records (most do). If you're not sure, a subdomain such as lp.{host} is easier.",
-  "这个域名现在正在用的话，切换 CNAME 后几分钟内用 https 打开可能报证书错误；建议用新的子域名先接入，再开始投放。": "If this domain is already in use, opening it over https may show certificate errors for a few minutes after you switch the CNAME. Connecting a new subdomain first and then starting your campaigns is safer.",
   "看不到的档案": "A profile you can't see",
   "Ptengine 档案设置里看到了 {domain}，不需要在 Ptengine 里改什么": "{domain} is in the Ptengine profile settings. Nothing to change in Ptengine",
   "已把 {domain} 登记进档案「{name}」的采集范围": "{domain} is registered in the tracked domains of \"{name}\"",

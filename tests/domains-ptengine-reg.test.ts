@@ -59,7 +59,7 @@ const R = await import("../server/domains/ptengine-reg.ts");
 const { registerDomainJobs } = await import("../server/domains/jobs.ts");
 const { _setSchedulerClock, _tickSchedulerOnce } = await import("../server/engine/scheduler.ts");
 const { _resetRateLimitsForTests } = await import("../server/cluster/ratelimit.ts");
-const { createAsset, purgeAsset } = await import("../server/assets/repo.ts");
+const { createAsset, purgeAsset, restoreAsset, trashAsset } = await import("../server/assets/repo.ts");
 const { loadProfile } = await import("../server/integrations/ptengine/profiles.ts");
 const { callInternalGraphql } = await import("../server/integrations/ptengine/proxy.ts");
 const { encrypt } = await import("../server/store");
@@ -310,6 +310,9 @@ test("switch on registers and failed can retry：打开开关后勾选登记 →
     assert.equal(failed.body.ptengineReg, "failed");
     assert.equal(failed.body.status, "dns_pending");
     assert.equal(failed.body.ptengine.canRegister, true);
+    // 重新检查没看到这个主域：failed 保留（还能「重试登记」），不被改回 needs_action
+    const keep = await recheck(b.id);
+    assert.equal(keep.body.ptengineReg, "failed");
     assert.equal(JSON.parse(String((await repo(Audit).findOne({ where: { workspaceId: ws, action: "domain.ptengine_register", target: b.id }, order: { seq: "DESC" } as never }))!.detail)).result, "failed");
     // 重试登记
     await _resetRateLimitsForTests("domain-ptreg");
@@ -428,10 +431,64 @@ test("remove option only when kumi registered and no sibling：Kumi 登记的主
     assert.equal(calls[0].body.variables.sid, p.sid);
     assert.equal(calls[0].body.variables.domain, "shop-rmv.com");
     assert.ok(await repo(Audit).findOneBy({ workspaceId: ws, action: "domain.ptengine_remove", target: a.id }));
+    // 移除后域名行回到 needs_action（重新计时），从回收站恢复后照实显示需要登记、不再给移除选项
+    const after = await rowOf(a.id);
+    assert.equal(after.ptengineReg, "needs_action");
+    assert.equal(after.ptengineRegDomain, "shop-rmv.com");
+    assert.equal(after.ptengineRemindedAt, null);
+    await restoreAsset(ctx, a.id);
+    const restored = await app.request(`/domains/${a.id}`);
+    assert.equal(restored.status, 200, restored.text);
+    assert.equal(restored.body.ptengineReg, "needs_action");
+    assert.equal(restored.body.ptengine.removeOption, false);
     // 开关关了就不给
     setSwitch(false);
     const c = await addOk("lp.off-rmv.com", { profileAssetId: p.id });
     assert.equal(c.ptengine.removeOption, false);
+  } finally {
+    setSwitch(false);
+  }
+});
+
+test("review fixes：crossAnyDomain 判 covered；Ptengine 说已覆盖时记命中的采集域名；档案需要重新连接时不能登记", async () => {
+  // 前面的用例已经接近每个工作空间 20 个的上限：先清掉
+  for (const d of await repo(Domains).find({ where: { workspaceId: ws } })) {
+    await trashAsset(ctx, d.id).catch(() => undefined);
+    await purgeAsset(ctx, d.id);
+  }
+  setSwitch(true);
+  try {
+    // 档案开了「不限域名」：重新检查（读 profileTrackingDomains）→ covered，regDomain 是主机的主域
+    const p = await seedProfile("不限域名站", ["brand-any.com"]);
+    const a = await addOk("lp.shop-any.com", { profileAssetId: p.id });
+    assert.equal(a.ptengineReg, "needs_action");
+    backend.crossAny.add(p.sid);
+    const r = await recheck(a.id);
+    assert.equal(r.status, 200, r.text);
+    assert.equal(r.body.recheck.result, "covered");
+    assert.equal(r.body.ptengineReg, "covered");
+    assert.equal(r.body.ptengineRegDomain, "shop-any.com");
+    // Ptengine 那边已覆盖（库里的档案域名还没刷新）：登记回 covered，ptengineRegDomain 记命中的那条
+    const q = await seedProfile("已覆盖站", ["brand-cv.com"]);
+    backend.tracking.set(q.sid, [{ domain: "cv-on.com", primaryDomain: "cv-on.com", protocolType: 2 }]);
+    backend.calls.length = 0;
+    const b = await addOk("a.lp.cv-on.com", { profileAssetId: q.id, registerPtengine: true });
+    assert.equal(b.ptengineReg, "covered");
+    assert.equal(b.ptengineRegDomain, "cv-on.com");
+    assert.equal(writeCalls().length, 1);
+    // 档案需要重新连接：canRegister = false，登记 409 ptengine_reconnect
+    const z = await seedProfile("断开站", ["brand-dc.com"]);
+    const c = await addOk("lp.shop-dc.com", { profileAssetId: z.id });
+    assert.equal(c.ptengine.canRegister, true);
+    await repo(PtengineProfiles).update({ id: z.id }, { status: "reconnect" });
+    const v = await app.request(`/domains/${c.id}`);
+    assert.equal(v.body.ptengine.canRegister, false);
+    backend.calls.length = 0;
+    await _resetRateLimitsForTests("domain-ptreg");
+    const reg = await app.request(`/domains/${c.id}/ptengine/register`, "POST", { confirm: true });
+    assert.equal(reg.status, 409);
+    assert.equal(reg.body.code, "ptengine_reconnect");
+    assert.equal(writeCalls().length, 0);
   } finally {
     setSwitch(false);
   }

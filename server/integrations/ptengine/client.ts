@@ -155,15 +155,21 @@ export const TRACKING_DOMAINS_QUERY = "query profileTrackingDomains($sid: String
 export const ADD_TRACKING_DOMAIN_MUTATION =
   "mutation addProfileTrackingDomain($sid: String!, $domain: String!) { addProfileTrackingDomain(sid: $sid, domain: $domain) { covered added domains { domain primaryDomain protocolType } } }";
 export const REMOVE_TRACKING_DOMAIN_MUTATION =
-  "mutation removeProfileTrackingDomain($sid: String!, $domain: String!) { removeProfileTrackingDomain(sid: $sid, domain: $domain) { sid domains { domain primaryDomain protocolType } } }";
+  "mutation removeProfileTrackingDomain($sid: String!, $domain: String!) { removeProfileTrackingDomain(sid: $sid, domain: $domain) { sid crossAnyDomain domains { domain primaryDomain protocolType } } }";
 
-/** 接口回来的 domains: [{ domain, … }] → 采集域名列表（去空、最多 200 条） */
-export function trackingDomainList(v: unknown): string[] {
-  if (!Array.isArray(v)) return [];
-  return v
-    .map((x) => (x && typeof x === "object" ? String((x as { domain?: unknown }).domain ?? "").trim() : ""))
-    .filter(Boolean)
-    .slice(0, 200);
+/**
+ * 接口回来的 { domains: [{ domain, … }], crossAnyDomain? } → 采集域名列表（去空、最多 200 条）与「不限域名」（档案开了 crossAnyDomain 时 SDK 全放开）
+ */
+export function trackingDomainList(v: unknown): { domains: string[]; crossAnyDomain: boolean } {
+  const o = (v && typeof v === "object" ? v : {}) as { domains?: unknown; crossAnyDomain?: unknown };
+  const list = Array.isArray(o.domains) ? o.domains : [];
+  return {
+    domains: list
+      .map((x) => (x && typeof x === "object" ? String((x as { domain?: unknown }).domain ?? "").trim() : ""))
+      .filter(Boolean)
+      .slice(0, 200),
+    crossAnyDomain: o.crossAnyDomain === true,
+  };
 }
 
 export type PtengineLogin = { token: string; accountId: string; uid: string; email: string; area: "JP" | "EN"; onlyPti: boolean; needSecondVerification: boolean };

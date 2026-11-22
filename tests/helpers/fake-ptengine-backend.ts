@@ -37,6 +37,8 @@ export type FakeBackend = {
   tracking: Map<string, FakeTrackingDomain[]>;
   /** 下一次（或几次）采集域名的写接口回这个错误码（200 + errors） */
   trackingFail: { code: string; times: number } | null;
+  /** 开了「不限域名」（crossAnyDomain）的档案 */
+  crossAny: Set<string>;
   /** 数据（traffic_insight） */
   data: Pick<FakePtengine, "rows" | "today">;
   goals: { goal_id: string; name: string }[];
@@ -68,6 +70,7 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
     gqlError: null,
     tracking: new Map(),
     trackingFail: null,
+    crossAny: new Set(),
     data: { rows: [], today: o.today ?? "2026-11-10" },
     goals: [
       { goal_id: "goal-lead-1", name: "表单提交" },
@@ -138,7 +141,7 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
           state.tracking.set(sid, String(p?.domain ?? "").split(",").map((d) => d.trim()).filter(Boolean).map((d) => ({ domain: d, primaryDomain: d, protocolType: 2 })));
         }
         const list = state.tracking.get(sid)!;
-        if (field === "profileTrackingDomains") return json(res, 200, { data: { profileTrackingDomains: { sid, crossAnyDomain: false, domains: list } } });
+        if (field === "profileTrackingDomains") return json(res, 200, { data: { profileTrackingDomains: { sid, crossAnyDomain: state.crossAny.has(sid), domains: list } } });
         if (a.role && a.role !== "OWNER" && a.role !== "ADMIN") return gqlErr("PTX_FORBIDDEN");
         if (state.trackingFail) {
           const code = state.trackingFail.code;
@@ -148,7 +151,7 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
         const domain = String(v.domain ?? "").trim().toLowerCase();
         if (field === "removeProfileTrackingDomain") {
           state.tracking.set(sid, list.filter((d) => d.domain !== domain));
-          return json(res, 200, { data: { removeProfileTrackingDomain: { sid, domains: state.tracking.get(sid) } } });
+          return json(res, 200, { data: { removeProfileTrackingDomain: { sid, crossAnyDomain: state.crossAny.has(sid), domains: state.tracking.get(sid) } } });
         }
         // 与 SDK 同口径：主机的任一上级域名在列表里就算覆盖
         const labels = domain.split(".");

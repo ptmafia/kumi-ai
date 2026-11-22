@@ -36,9 +36,13 @@ const DOMAIN_KIND = "domain";
 
 export type RegCalc = { reg: PtengineReg; regDomain: string | null };
 
-/** 按档案的采集域名算（profileDomains = null：没绑档案）：命中 → covered（regDomain 记命中的那条）；没命中 → needs_action（regDomain 是要登记的主域） */
-export function computeReg(host: string, profileDomains: readonly string[] | null): RegCalc {
+/**
+ * 按档案的采集域名算（profileDomains = null：没绑档案）：命中 → covered（regDomain 记命中的那条）；没命中 → needs_action（regDomain 是要登记的主域）。
+ * crossAnyDomain：档案开了「不限域名」（profileTrackingDomains 才读得到）→ covered，regDomain 记主机的主域。
+ */
+export function computeReg(host: string, profileDomains: readonly string[] | null, o: { crossAnyDomain?: boolean } = {}): RegCalc {
   if (!profileDomains) return { reg: "none", regDomain: null };
+  if (o.crossAnyDomain) return { reg: "covered", regDomain: registrableDomain(host) };
   const hit = profileDomains.find((d) => coveredBy(host, [d]));
   if (hit) return { reg: "covered", regDomain: hit.replace(/^https:\/\//, "") };
   return { reg: "needs_action", regDomain: registrableDomain(host) };
@@ -111,7 +115,7 @@ export async function ptengineOfView(ctx: Context, row: DomainRow): Promise<Doma
     delayMinutes: PTENGINE_REG_DELAY_MIN,
     settingsUrl,
     profileStatus,
-    canRegister: apiEnabled && (row.ptengineReg === "needs_action" || row.ptengineReg === "failed") && roleCanEdit(ctx) && canEditProfile && !ctx.apiKeyId,
+    canRegister: apiEnabled && (row.ptengineReg === "needs_action" || row.ptengineReg === "failed") && roleCanEdit(ctx) && canEditProfile && profileStatus === "connected" && !ctx.apiKeyId,
     removeOption: await removeOptionOf(row),
     remindedAt: row.ptengineRemindedAt == null ? null : Number(row.ptengineRemindedAt),
   };
@@ -123,15 +127,16 @@ export async function ptengineOfView(ctx: Context, row: DomainRow): Promise<Doma
 const credentialRejected = (e: unknown): boolean => e instanceof PtengineError && (e.status === 401 || e.status === 403 || isAuthFailure(e.code) || e.code === "PTX_FORBIDDEN");
 
 /** 读档案此刻的采集域名：开关开读 profileTrackingDomains（SDK 白名单的来源），关读 profilesByPermission；拿不到时给原因 */
-async function readProfileDomains(ctx: Context, p: LoadedProfile): Promise<{ domains: string[] } | { result: "reconnect" | "not_visible" }> {
+type ReadDomains = { domains: string[]; crossAnyDomain: boolean };
+/** 限流：callInternalGraphql 里已经扣过一次，这里只在直接调 profilesByPermission 之前扣（一次重新检查只扣一次） */
+async function readProfileDomains(ctx: Context, p: LoadedProfile): Promise<ReadDomains | { result: "reconnect" | "not_visible" }> {
   if (p.row.status !== "connected" || !p.row.secret) return { result: "reconnect" };
-  await limitPtengine(ctx, p.asset.id);
   if (trackingDomainsApiEnabled()) {
     try {
       const r = await callInternalGraphql(ctx, p, { query: TRACKING_DOMAINS_QUERY, variables: { sid: p.row.sid } });
-      const body = r.json as { data?: { profileTrackingDomains?: { domains?: unknown } }; errors?: unknown[] } | null;
+      const body = r.json as { data?: { profileTrackingDomains?: unknown }; errors?: unknown[] } | null;
       const v = body?.data?.profileTrackingDomains;
-      if (r.status < 300 && v && !body?.errors?.length) return { domains: trackingDomainList(v.domains) };
+      if (r.status < 300 && v && !body?.errors?.length) return trackingDomainList(v);
       log.warn("[domains] 读档案采集域名失败，退回档案列表", { profileId: p.asset.id, status: r.status, code: errorCodeOf(body) });
     } catch (e) {
       if (e instanceof ApiError && e.code === "ptengine_reconnect") return { result: "reconnect" };
@@ -144,10 +149,11 @@ async function readProfileDomains(ctx: Context, p: LoadedProfile): Promise<{ dom
   } catch {
     return { result: "reconnect" };
   }
+  await limitPtengine(ctx, p.asset.id);
   try {
     const list = await ptengineProfiles(token, p.row.accountId);
     const info = list.find((x) => x.sid === p.row.sid);
-    return info ? { domains: info.domains } : { result: "not_visible" };
+    return info ? { domains: info.domains, crossAnyDomain: false } : { result: "not_visible" };
   } catch (e) {
     if (credentialRejected(e)) {
       await onCredentialRejected(p.row.workspaceId, p.row);
@@ -159,15 +165,15 @@ async function readProfileDomains(ctx: Context, p: LoadedProfile): Promise<{ dom
 }
 
 /**
- * 档案的采集域名变了（重新检查读到的）：这个档案下的域名逐个重算（needs_action / failed / covered 之间变化；Kumi 登记好的 registered 不因为
- * profilesByPermission 暂时没同步而退回，CP-2）。条件写。
+ * 档案的采集域名变了（重新检查读到的）：这个档案下的域名逐个重算（needs_action / covered 之间变化）。Kumi 登记好的 registered 不因为
+ * profilesByPermission 暂时没同步而退回（CP-2）；failed 只在算出 covered 时才改（否则保留「重试登记」）。条件写。
  */
-async function resettleProfile(workspaceId: string, profileAssetId: string, domains: string[]): Promise<void> {
+async function resettleProfile(workspaceId: string, profileAssetId: string, read: ReadDomains): Promise<void> {
   const rows = await repo(Domains).find({ where: { workspaceId, profileAssetId } });
   const t = schedulerNow();
   for (const r of rows) {
-    const calc = computeReg(r.host, domains);
-    if (r.ptengineReg === "registered" && calc.reg !== "covered") continue;
+    const calc = computeReg(r.host, read.domains, read);
+    if ((r.ptengineReg === "registered" || r.ptengineReg === "failed") && calc.reg !== "covered") continue;
     await writeReg(r, regFields(r, calc, t));
   }
 }
@@ -195,9 +201,9 @@ export async function recheckRegistration(ctx: Context, id: string, ui: Locale):
     return { row: fresh, recheck: { result: read.result, domain: row.ptengineRegDomain, seen: [], message } };
   }
   await setProfileDomains(ctx.workspaceId, p.row, read.domains);
-  await resettleProfile(ctx.workspaceId, p.asset.id, read.domains);
+  await resettleProfile(ctx.workspaceId, p.asset.id, read);
   const fresh = (await repo(Domains).findOne({ where: { id, workspaceId: ctx.workspaceId } })) ?? row;
-  const calc = computeReg(fresh.host, read.domains);
+  const calc = computeReg(fresh.host, read.domains, read);
   const domain = calc.regDomain ?? registrableDomain(fresh.host);
   const message =
     calc.reg === "covered"
@@ -214,7 +220,10 @@ async function requireWrite(ctx: Context, profileAssetId: string): Promise<Loade
   if (!trackingDomainsApiEnabled()) fail(409, "Ptengine 还没有开放登记采集域名的接口：请在 Ptengine 档案设置里手动添加", undefined, { code: "ptengine_reg_unavailable" });
   if (ctx.apiKeyId) fail(403, "登记到 Ptengine 档案需要登录使用，不接受 API Key");
   requireEdit(ctx);
-  return loadProfile(ctx, profileAssetId, "edit");
+  const p = await loadProfile(ctx, profileAssetId, "edit");
+  if (p.row.status !== "connected" || !p.row.secret)
+    fail(409, "Ptengine 档案「{name}」的连接已失效：请档案的管理者先在档案详情里点「重新连接」，再登记", { name: p.asset.name }, { code: "ptengine_reconnect", details: { profileId: p.asset.id } });
+  return p;
 }
 
 /**
@@ -227,14 +236,14 @@ async function doRegister(ctx: Context, row: DomainRow, p: LoadedProfile): Promi
   if (!(await tryAcquire(lease, 1, REGISTER_LEASE_MS))) fail(409, "正在登记这个域名，请稍后再试", undefined, { code: "domain_ptreg_busy" });
   let result: "registered" | "covered" | "failed" = "failed";
   let code = "";
-  let seen: string[] | null = null;
+  let seen: ReadDomains | null = null;
   try {
     const r = await callInternalGraphql(ctx, p, { query: ADD_TRACKING_DOMAIN_MUTATION, variables: { sid: p.row.sid, domain } });
     const body = r.json as { data?: { addProfileTrackingDomain?: { covered?: unknown; domains?: unknown } }; errors?: unknown[] } | null;
     const v = body?.data?.addProfileTrackingDomain;
     if (r.status < 300 && v && !body?.errors?.length) {
       result = v.covered === true ? "covered" : "registered";
-      seen = trackingDomainList(v.domains);
+      seen = trackingDomainList(v);
     } else code = errorCodeOf(body) || `HTTP_${r.status}`;
   } catch (e) {
     if (e instanceof ApiError && (e.code === "ptengine_reg_unavailable" || e.status === 403 || e.status === 429)) throw e;
@@ -243,8 +252,10 @@ async function doRegister(ctx: Context, row: DomainRow, p: LoadedProfile): Promi
     await giveBack(lease).catch(() => undefined);
   }
   const t = schedulerNow();
-  await writeReg(row, { ptengineReg: result, ptengineRegDomain: domain, ptengineRegAt: t, ptengineRemindedAt: null });
-  if (seen?.length) await setProfileDomains(ctx.workspaceId, p.row, seen).catch(() => false);
+  // Ptengine 说已覆盖：regDomain 与 computeReg 一致，记命中的那条采集域名（按 coveredBy 在返回的列表里找）
+  const regDomain = result === "covered" && seen ? (computeReg(row.host, seen.domains, seen).regDomain ?? domain) : domain;
+  await writeReg(row, { ptengineReg: result, ptengineRegDomain: regDomain, ptengineRegAt: t, ptengineRemindedAt: null });
+  if (seen?.domains.length) await setProfileDomains(ctx.workspaceId, p.row, seen.domains).catch(() => false);
   await audit(ctx, "domain.ptengine_register", row.id, { host: row.host, profileAssetId: p.asset.id, sid: p.row.sid, domain, request: "addProfileTrackingDomain", result, ...(code ? { code } : {}) });
   if (result === "failed") log.warn("[domains] Ptengine 登记失败", { domainId: row.id, code });
 }
@@ -295,7 +306,9 @@ export async function removeAfterDelete(ctx: Context, row: DomainRow, p: LoadedP
     const v = body?.data?.removeProfileTrackingDomain;
     if (r.status < 300 && v && !body?.errors?.length) {
       result = "removed";
-      await setProfileDomains(ctx.workspaceId, p.row, trackingDomainList(v.domains)).catch(() => false);
+      await setProfileDomains(ctx.workspaceId, p.row, trackingDomainList(v).domains).catch(() => false);
+      // 主域已从档案移除：域名行回到 needs_action（重新计时提醒），removeOption 随之为 false；从回收站恢复后照实显示「需要登记」
+      await writeReg(row, { ptengineReg: "needs_action", ptengineRegDomain: domain, ptengineRegAt: schedulerNow(), ptengineRemindedAt: null });
     } else code = errorCodeOf(body) || `HTTP_${r.status}`;
   } catch (e) {
     code = e instanceof ApiError ? String(e.code ?? e.status) : e instanceof Error ? e.message.slice(0, 120) : "error";

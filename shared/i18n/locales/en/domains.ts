@@ -57,5 +57,6 @@ const dict: Record<string, string> = {
   "这个域名现在不需要登记": "This domain doesn't need to be registered right now",
   "刚登记过，{n} 秒后可以再试": "Just registered. Try again in {n} seconds",
   "只有 Kumi 登记进档案、并且工作空间里没有同一主域下别的域名时，才能同时从档案移除": "You can only remove it from the profile too when Kumi registered it and no other domain in this workspace uses the same root domain",
+  "Ptengine 档案「{name}」的连接已失效：请档案的管理者先在档案详情里点「重新连接」，再登记": "The connection to the Ptengine profile \"{name}\" has expired. Ask the profile's manager to click \"Reconnect\" in the profile details first, then register",
 };
 export default dict;

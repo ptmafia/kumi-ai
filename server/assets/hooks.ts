@@ -212,7 +212,10 @@ onPurge("domain", async (ctx, a) => {
   // 还持有自定义主机名就先释放（事务外调 Cloudflare；失败就不删），删检测任务
   const { beforePurgeDomain } = await import("../domains/service.ts");
   await beforePurgeDomain(ws, a.id);
+  const { assertNoLivePagesLocked } = await import("../domains/service.ts");
   await transaction(async () => {
+    // 锁住域名行再确认没有已发布页面：与落地页发布（同样锁这一行）串行
+    await assertNoLivePagesLocked(ws, a.id);
     await repo(LandingPages).update({ workspaceId: ws, domainId: a.id }, { domainId: null, path: null });
     // 先删 domains 行再删认领：检测写认领时锁着 domains 行（server/domains/service.ts claimHost），这里删行要等它提交，
     // 之后删认领的语句能看到它刚插的认领——不会留下孤儿认领

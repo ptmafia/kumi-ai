@@ -735,13 +735,30 @@ function hasPagesError(pages: DomainPageRef[], hidden: number): ApiError {
 
 // ---------------------------------------------------------------- 资产钩子（server/assets/hooks.ts 调用）
 
-/** 进回收站前（事务内）：有已发布页面就拦；否则排一次检测，由它释放主机名（Cloudflare 调用不放在事务里） */
+/**
+ * pg：在当前事务里锁住域名行（SELECT … FOR UPDATE）。落地页发布写库（server/landing-pages/publish.ts writeRow）在事务里锁同一行，
+ * 所以「发布到这个域名」与「域名进回收站 / 彻底删除」串行：不会出现页面在线而域名进了回收站。sqlite 整个写事务本来串行，跳过。
+ */
+async function lockDomainRow(workspaceId: string, id: string): Promise<void> {
+  if (isSqlite()) return;
+  await repo(Domains).createQueryBuilder("d").where("d.id = :id AND d.workspaceId = :ws", { id, ws: workspaceId }).setLock("pessimistic_write").getOne();
+}
+
+/** 彻底删除的写库事务里（server/assets/hooks.ts onPurge）：锁住域名行后再确认没有已发布页面（与发布串行） */
+export async function assertNoLivePagesLocked(workspaceId: string, id: string): Promise<void> {
+  await lockDomainRow(workspaceId, id);
+  const live = await repo(LandingPages).count({ where: { workspaceId, domainId: id, publishedVersion: Not(IsNull()) } });
+  if (live) throw hasPagesError([], live);
+}
+
+/** 进回收站前（事务内）：先锁域名行（与发布串行），有已发布页面就拦；否则排一次检测，由它释放主机名（Cloudflare 调用不放在事务里） */
 export async function beforeTrashDomain(ctx: Context, id: string): Promise<void> {
   // 经资产回收站 / 删目录删除也要对所绑档案有编辑权限（同 deleteDomain，§3.8）；系统维护跳过
   if (!ctx.system) {
     const row = await repo(Domains).findOne({ where: { id, workspaceId: ctx.workspaceId }, select: { id: true, profileAssetId: true } });
     if (row) await assertBoundProfileEditable(ctx, row);
   }
+  await lockDomainRow(ctx.workspaceId, id);
   const { pages, hidden, all } = await pagesOf(ctx, id);
   if (all.length) throw hasPagesError(pages, hidden);
   // 下线的页面记着的这个域名上的地址一起清掉（恢复上线时回到 Kumi 默认地址，不指向进了回收站的域名）
@@ -770,7 +787,7 @@ export async function beforeRestoreDomain(ctx: Context, id: string, batch: strin
  * 明细与认领由 hooks.ts 在事务里删（先删 domains 行再删认领：与认领的行锁互斥）。
  */
 export async function beforePurgeDomain(workspaceId: string, id: string): Promise<void> {
-  // 直接彻底删除（没先进回收站）也要先下线页面
+  // 直接彻底删除（没先进回收站）也要先下线页面（这里在事务外先查一次，免得白白释放主机名；写库事务里由 assertNoLivePagesLocked 锁行再确认）
   const live = await repo(LandingPages).count({ where: { workspaceId, domainId: id, publishedVersion: Not(IsNull()) } });
   if (live) throw hasPagesError([], live);
   await forgetPageAddresses(workspaceId, id);

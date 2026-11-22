@@ -972,9 +972,20 @@ async function uiWalk() {
       const opt = page.getByRole("option", { name: new RegExp(host.replace(/\./g, "\\.")) });
       await opt.waitFor({ timeout: 5000 });
       await shot("05-domain-picker-open", { widths: [W[0]] });
-      // 键盘选项：方向键移到目标再回车
-      for (let i = 0; i < 20 && !(await opt.evaluate((el) => el.getAttribute("data-highlighted") !== null || el === document.activeElement)); i++) await page.keyboard.press("ArrowDown");
+      // 键盘选项：方向键一项项移，焦点落在目标域名上再回车
+      const highlighted = () => page.evaluate(() => { const el = document.querySelector('[role="option"][data-highlighted]') ?? (document.activeElement?.getAttribute("role") === "option" ? document.activeElement : null); return el ? (el.textContent ?? "").trim() : ""; });
+      let onTarget = false;
+      const seen = [];
+      for (let i = 0; i < 60; i++) {
+        const h = await highlighted();
+        seen.push(h);
+        if ((onTarget = h.includes(host))) break;
+        await page.keyboard.press("ArrowDown");
+        await page.waitForTimeout(40);
+      }
+      if (!onTarget) throw new Error(`方向键选不到 ${host}：${[...new Set(seen)].join(" / ").slice(0, 400)}`);
       await page.keyboard.press("Enter");
+      check("9", `${lang} 键盘选中域名 ${host}`, (await picker.innerText()).includes(host), await picker.innerText());
       const pathInput = page.getByRole("textbox", { name: L("路径") }).first();
       await tabTo(pathInput);
       const prefilled = await pathInput.inputValue();

@@ -4099,3 +4099,42 @@
     zh: "稍后再试；一直失败就在 Ptengine 里打开这个档案看热图，并把 details.upstream 告诉管理员。"
     en: "Try again later; if it keeps failing, open the profile in Ptengine to view the heatmap and share details.upstream with an admin."
     ja: "しばらくしてからもう一度お試しください。失敗が続く場合は Ptengine でプロファイルを開いてヒートマップを確認し、details.upstream を管理者に伝えてください。"
+- code: suggestion_not_found
+  kind: api
+  status: 404
+  source: server/landing-pages/block-tools.ts
+  troubleshoot: null
+  meaning:
+    zh: "找不到这组区块数据建议或其中这一条：会话里没有这次 lp_block_suggest 的结果、结果不属于这个页面，或建议编号不对。"
+    en: "These section data suggestions (or this one) can't be found: the conversation has no such lp_block_suggest result, it belongs to another page, or the suggestion key is wrong."
+    ja: "このセクションデータの改善案（またはそのうちの 1 件）が見つかりません。会話にその lp_block_suggest の結果がない、別のページの結果である、または改善案の番号が違います。"
+  action:
+    zh: "刷新页面后再从建议卡上操作。"
+    en: "Refresh the page and use the suggestion card again."
+    ja: "ページを再読み込みしてから、改善案カードで操作してください。"
+- code: suggestion_adopted
+  kind: api
+  status: 409
+  source: server/landing-pages/block-tools.ts
+  troubleshoot: null
+  meaning:
+    zh: "这条建议已经采用了（之后没有撤回）；details.rev 是采用那一笔的修订号。"
+    en: "This suggestion has already been applied (and not undone). details.rev is the revision of that change."
+    ja: "この改善案はすでに適用されています（取り消されていません）。details.rev はその変更の版番号です。"
+  action:
+    zh: "不用再采用；要撤回用 POST /landing-pages/:id/revisions/:rev/undo。"
+    en: "No need to apply it again; to undo it, call POST /landing-pages/:id/revisions/:rev/undo."
+    ja: "もう一度適用する必要はありません。取り消すには POST /landing-pages/:id/revisions/:rev/undo を呼び出してください。"
+- code: suggestion_stale
+  kind: api
+  status: 409
+  source: server/landing-pages/block-tools.ts
+  troubleshoot: null
+  meaning:
+    zh: "这条建议碰到的区块在建议之后被改过了（details.blocks 是块名），建议是按旧内容写的，没有采用，人的改动没被覆盖。"
+    en: "Sections this suggestion touches were changed after it was made (details.blocks lists them). It was written for the old content, so it wasn't applied and the manual edits were kept."
+    ja: "この改善案が触れるセクションは提案後に変更されました（details.blocks にセクション名）。変更前の内容に基づく案のため適用せず、手動の変更はそのまま残しています。"
+  action:
+    zh: "按现在的内容重新让 AI 给建议。"
+    en: "Ask the AI for new suggestions based on the current content."
+    ja: "今の内容で AI に改善案を出し直してもらってください。"

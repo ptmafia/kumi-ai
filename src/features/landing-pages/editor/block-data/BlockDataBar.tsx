@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useId, useRef, useState, type RefObject } from "react";
-import { ArrowDown, ArrowUp } from "lucide-react";
+import { ArrowDown, ArrowUp, Sparkles } from "lucide-react";
 import type { LpEditorHandle } from "@ptengine/lp-editor";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { CanvasBlock, DataLayerModel } from "./DataLayer";
-import { LANE_W } from "./DataLayer";
+import { LANE_AI_W, LANE_W } from "./DataLayer";
 import { barNote, blockAriaLabel, fmtMetric, METRIC_KEYS, metricDefinition, metricShort, shadeColor, type BarView, type MetricKey } from "./model";
 
 /** 一行最矮多高（一行数字）；块更矮或挨得太近时往下顺排，不叠在一起 */
@@ -81,8 +81,9 @@ function useBlockBoxes(handle: LpEditorHandle | null, focus: "pc" | "mobile", bl
  * 每行同列同项，扫一眼就能上下比较；最左一道色条只表示曝光率（第一列）的相对高低（数字照样写着）。块的序号与名字在悬停 / 聚焦时显示。
  * 行可聚焦（Tab 依次经过），读屏读「区块 3（…） · 曝光率 62%，平均停留 8 秒，流失率 21%」；聚焦时块不在视野才移相机并描边，回车 / 点击选中那一块。
  * 表体不滚动（overflow: clip），行跟着块走；看不到的块聚焦时由相机带过来。
+ * onAskAi（能编辑时）：每行右边留一个「让 AI 改这块」小按钮——红标的块一直显示（可 Tab 到），其余悬停这一行时出现（键盘从行回车进检视面板小卡里点）。
  */
-export function DataLane({ dl }: { dl: DataLayerModel }) {
+export function DataLane({ dl, onAskAi }: { dl: DataLayerModel; onAskAi?: (blockId: string) => void }) {
   const body = useRef<HTMLDivElement>(null);
   const defs = useId();
   const boxes = useBlockBoxes(dl.handle, dl.focus, dl.blocks, body);
@@ -101,7 +102,7 @@ export function DataLane({ dl }: { dl: DataLayerModel }) {
       aria-busy={loading || undefined}
       data-lp-data-lane={dl.mode}
       className="absolute inset-y-0 right-0 flex flex-col border-l border-divider bg-canvas"
-      style={{ width: LANE_W }}
+      style={{ width: LANE_W + (onAskAi ? LANE_AI_W : 0) }}
       onKeyDown={(e) => {
         // 行上的提示框（Tooltip）也听 Esc 并标记 defaultPrevented：焦点在行上时照样关掉数据层
         if (e.key === "Escape" && e.target instanceof Element && e.currentTarget.contains(e.target)) {
@@ -114,7 +115,7 @@ export function DataLane({ dl }: { dl: DataLayerModel }) {
         {cols.map(metricDefinition).join(t("。"))}
       </span>
       {/* 列头：短名，悬停看全称与定义（读屏从上面那句定义里听） */}
-      <div aria-hidden className="mx-1.5 grid h-7 shrink-0 items-center gap-x-0.5 border-b border-divider pr-1.5 pl-2.5" style={grid} data-lp-data-head>
+      <div aria-hidden className={cn("ml-1.5 grid h-7 shrink-0 items-center gap-x-0.5 border-b border-divider pr-1.5 pl-2.5", onAskAi ? "mr-[30px]" : "mr-1.5")} style={grid} data-lp-data-head>
         {cols.map((k) => (
           <Tooltip key={k}>
             <TooltipTrigger asChild>
@@ -138,8 +139,8 @@ export function DataLane({ dl }: { dl: DataLayerModel }) {
           layout(shown.map((x) => x.box)).map((pos, i) => {
             const { v, box } = shown[i]!;
             return (
+              <RowWithAi key={v.id} v={v} top={pos.top} onAskAi={onAskAi}>
               <Row
-                key={v.id}
                 v={v}
                 cols={cols}
                 grid={grid}
@@ -160,12 +161,44 @@ export function DataLane({ dl }: { dl: DataLayerModel }) {
                   handle.select(v.id);
                   if (handle.selection() === v.id) handle.openInspector(handle.inspector().tab ?? "style");
                 }}
+                inset={onAskAi ? 6 + LANE_AI_W : undefined}
               />
+              </RowWithAi>
             );
           })
         )}
       </div>
     </div>
+  );
+}
+
+/**
+ * 一行 + 它右边的「让 AI 改这块」：按钮紧跟在行后面（peer：悬停行时显示）；红标的块一直显示、可 Tab 到。
+ * 没有数字的行（新加的、没人看到的）也能问——AI 会按内容与上下文给建议。
+ */
+function RowWithAi({ v, top, onAskAi, children }: { v: BarView; top: number; onAskAi?: (blockId: string) => void; children: React.ReactNode }) {
+  if (!onAskAi) return <>{children}</>;
+  const shown = !!v.notable;
+  return (
+    <>
+      {children}
+      <button
+        type="button"
+        aria-label={t("让 AI 改第 {n} 块「{name}」", { n: v.index, name: v.name })}
+        title={t("让 AI 改这块")}
+        tabIndex={shown ? 0 : -1}
+        data-hit-exempt="stacked-data-row"
+        data-lp-data-bar-ai={v.id}
+        onClick={() => onAskAi(v.id)}
+        className={cn(
+          "absolute right-1.5 flex size-5 items-center justify-center rounded-xs text-accent-ink outline-none transition-opacity duration-fast hover:bg-hover hover:opacity-100 focus-visible:opacity-100 focus-visible:shadow-focus peer-hover:opacity-100",
+          shown ? "opacity-100" : "opacity-0",
+        )}
+        style={{ top }}
+      >
+        <Sparkles aria-hidden className="size-3.5" />
+      </button>
+    </>
   );
 }
 
@@ -196,6 +229,8 @@ function Row(p: {
   onLeave: () => void;
   onFocus: () => void;
   onPick: () => void;
+  /** 右边给「让 AI 改这块」留出的宽度（px） */
+  inset?: number;
 }) {
   const { v } = p;
   const note = barNote(v.kind, p.version);
@@ -218,13 +253,13 @@ function Row(p: {
           onBlur={p.onLeave}
           onClick={p.onPick}
           className={cn(
-            "absolute right-1.5 left-1.5 grid gap-x-0.5 overflow-hidden rounded-xs border pr-1.5 pl-2.5 text-left outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus",
+            "peer absolute right-1.5 left-1.5 grid gap-x-0.5 overflow-hidden rounded-xs border pr-1.5 pl-2.5 text-left outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus",
             tall ? "content-start pt-1" : "content-center",
             v.changed ? "border-dashed border-ink-3" : "border-transparent",
             p.selected && "border-accent-ink",
             v.metrics ? "bg-surface" : "bg-surface-2",
           )}
-          style={{ ...p.grid, top: p.top, height: p.height }}
+          style={{ ...p.grid, top: p.top, height: p.height, ...(p.inset ? { right: p.inset } : {}) }}
         >
           {/* 色条只表示曝光率（第一列）的相对高低 */}
           <span aria-hidden className="absolute inset-y-0 left-0 w-[3px]" style={{ background: v.shade !== null ? shadeColor(v.shade) : "var(--color-border-strong)" }} />

@@ -397,7 +397,8 @@ export async function undoRevisions(ctx: Context, id: string, revs: number[]): P
       const C = await import("./code.ts");
       const cur = C.parseCodeSnapshot(snap) ? { snapshot: C.codeSnapshot(settingsOf(curRow!).code) } : parseSettingsSnapshot(snap) ? { snapshot: settingsSnapshot(settingsOf(curRow!)) } : await landingPageAdapter.snapshot(ctx, row.id);
       const out = await landingPageAdapter.restore(ctx, row.id, snap, rev);
-      await recordRevision(ctx, { assetId: row.id, rev: out.rev, label: UNDO_LABEL_PREFIX + r.label, source: "ai", snapshot: cur.snapshot });
+      // 撤回那一笔记同一个来源（区块数据建议：卡片据此显示「已撤回 · 可以再采用」）
+      await recordRevision(ctx, { assetId: row.id, rev: out.rev, label: UNDO_LABEL_PREFIX + r.label, source: "ai", snapshot: cur.snapshot, origin: r.origin ?? null });
       rev = out.rev;
       undone++;
     } catch (e) {

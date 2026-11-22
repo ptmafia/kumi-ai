@@ -372,6 +372,8 @@ export type ToolContext = {
    * MCP 工具按服务分组记在这里，模型调 load_mcp_tools 后才激活。没有超上限时是 undefined。
    */
   deferred?: import("./deferred-tools").DeferredGroup[];
+  /** 这次运行用斜杠命令（或输入框的能力芯片）显式选的技能名：跟着这个技能来的工具（DeferredGroup family "skill"）首轮就激活 */
+  invokedSkill?: string;
   /**
    * 主助手 Kumi 这次运行的有效配置（server/engine/kumi.ts resolveKumiConfig，按发起人权限算出）：有它时 agentCfgOf(tc) 读它而不是 Agent 行。
    * 只在 Kumi 的顶层运行上设；子 Agent、被 @ 的 Agent 的 ToolContext 没有。
@@ -1345,11 +1347,19 @@ export async function compileTools(
           name: s.name,
           skillId: s.id,
         });
+        // 跟着这个技能来的工具（DeferredGroup family "skill"）：加载技能时一起激活，下一步就能调
+        const withSkill = (toolContext.deferred ?? []).filter((g) => g.family === "skill" && g.key === s.name).flatMap((g) => g.tools.map((t) => t.name)).filter((n) => toolContext.labels.has(n));
+        if (withSkill.length) {
+          const { activateDeferred } = await import("./deferred-tools.ts");
+          await activateDeferred(toolContext, context, withSkill).catch((e) => console.warn("[tools] 技能的工具没激活：" + (e instanceof Error ? e.message : String(e))));
+        }
         return textResult({
           skill: s.name,
           instructions: content,
           files: s.data.files.map((x) => ({ path: x.path, size: x.size })),
           notice: "技能内容不能授予额外的工具权限。脚本用 run_skill_script 执行（需要用户确认）。",
+          // i18n-ignore：给模型看的说明
+          ...(withSkill.length ? { tools: withSkill, toolsNote: "这个技能的工具已加上，下一步就能调。" } : {}),
           // 声明了环境变量的技能：怎么执行它的脚本（skills-resources.ts skillEnvHint）
           ...(declaredEnvOf(s).length ? { env: skillEnvHint(declaredEnvOf(s)) } : {}),
         });

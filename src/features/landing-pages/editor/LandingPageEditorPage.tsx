@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { LayoutPanelTop } from "lucide-react";
+import { LayoutPanelTop, MessageCircleQuestion, Sparkles } from "lucide-react";
 import type { ElementInfo } from "@ptengine/lp-editor";
 import type { Bootstrap } from "../../../../shared/types";
 import type { LandingPageTab } from "@/app/routes";
@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-import { AiPanel } from "@/features/modules/AiPanel";
+import { AiPanel, type PanelChip } from "@/features/modules/AiPanel";
 import { updateLandingSettings } from "../api";
 import { EditorBanner } from "./EditorBanner";
 import { insertMedia, replaceMedia } from "./editorHost";
@@ -34,9 +34,13 @@ import { useLpEditor } from "./useLpEditor";
 import { useFontAutoResolve } from "./fonts/useFontAutoResolve";
 import { VersionsDrawer } from "./VersionsDrawer";
 import { QuickImageGen, type QuickImageTarget } from "./quick-image/QuickImageGen";
-import { DataStrip, LANE_W, laneShown, useDataLayer } from "./block-data/DataLayer";
+import { DataStrip, LANE_AI_W, LANE_W, laneShown, useDataLayer } from "./block-data/DataLayer";
 import { DataLane } from "./block-data/BlockDataBar";
 import { BlockDataCard } from "./block-data/BlockDataCard";
+import { SuggestionHostContext, useSuggestionHostValue } from "./block-data/suggestionHost";
+import { SuggestionPreviewBar } from "./block-data/SuggestionPreviewBar";
+import { fixBlockText, scopeText, suggestAllText } from "./block-data/suggestionText";
+import { LP_ANALYSIS_NAME } from "../../../../shared/builtin-skills.ts";
 
 /** 宽于 WIDE 时 AI 面板占右边一列，否则盖在画布上（顶栏「AI」开关）；窄于 COMPACT 时顶栏插入组收成菜单、次要按钮只留图标 */
 const WIDE = 1180;
@@ -162,6 +166,17 @@ export function LandingPageEditorPage({
   }, [dataAt, dl.on, dl.mode, dl.range, dl.result, dl.focus, handle, id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => atTimers.current.forEach(clearTimeout), []);
   const frameDocs = [handle?.frame("pc")?.document ?? null, handle?.frame("mobile")?.document ?? null];
+  // 区块数据建议（Task 16）：对话里的建议卡经这个上下文「看改动」「采用」；看改动时 AI 抽屉（数据层开着时不停靠）先收起让出画布，退出后放回
+  const aiBeforePreview = useRef<boolean | null>(null);
+  const suggestionHost = useSuggestionHostValue(ed, (on) => {
+    if (on) {
+      aiBeforePreview.current = aiOpen;
+      if (!wide) setAiOpen(false);
+    } else if (aiBeforePreview.current !== null) {
+      if (!wide && aiBeforePreview.current) setAiOpen(true);
+      aiBeforePreview.current = null;
+    }
+  });
   // D 开关数据层（画布外与画布帧里都认；输入框、富文本、对话框里不认）；画布外的 Esc 关掉它（画布里的 Esc 仍是编辑器自己的「退一层」）
   useEffect(() => {
     if (!handle || preview) return;
@@ -245,6 +260,46 @@ export function LandingPageEditorPage({
   }, [handle, preview, ed.locked, id]);
 
   const askAi = ed.askAi;
+  // 数据层的能力芯片与「让 AI 改这块」：带上数据层现在的设备与范围（AI 用同样的范围取数），发出去并打开 AI 抽屉
+  const dataScope = scopeText(dl.device, dl.viewingOld ? { kind: "since_version" } : dl.range);
+  const askFromData = useCallback(
+    (text: string) => {
+      handle?.closeInspector();
+      // 用按数据改页的技能发：技能说明随消息带上、区块数据工具首轮就有（不用模型先找技能）
+      askAi(text, true, LP_ANALYSIS_NAME);
+      setAiOpen(true);
+    },
+    [handle, askAi],
+  );
+  const fixBlock = useCallback(
+    (blockId: string) => {
+      const v = dl.bars.find((b) => b.id === blockId);
+      if (v) askFromData(fixBlockText({ n: v.index, name: v.name, metrics: v.metrics }, dl.result?.average ?? null, dataScope));
+    },
+    [dl.bars, dl.result, dataScope, askFromData],
+  );
+  const notable = dl.mode === "blocks" ? dl.bars.find((b) => b.notable) : undefined;
+  const dataChips: PanelChip[] | undefined =
+    dataOn && ed.canEdit
+      ? [
+          { id: "block-suggest", label: t("根据区块数据给建议"), icon: Sparkles, title: dataScope, onPick: () => askFromData(suggestAllText(dataScope)) },
+          ...(notable
+            ? [
+                {
+                  id: "block-why",
+                  label: notable.notable === "exitRate" ? t("为什么第 {n} 块流失多", { n: notable.index }) : t("为什么第 {n} 块停留短", { n: notable.index }),
+                  icon: MessageCircleQuestion,
+                  onPick: () =>
+                    askFromData(
+                      notable.notable === "exitRate"
+                        ? t("为什么第 {n} 块「{name}」流失这么多？看数据给建议（{scope}）", { n: notable.index, name: notable.name, scope: dataScope })
+                        : t("为什么第 {n} 块「{name}」停留这么短？看数据给建议（{scope}）", { n: notable.index, name: notable.name, scope: dataScope }),
+                    ),
+                },
+              ]
+            : []),
+        ]
+      : undefined;
   // 从企划做成的页面：开场指令预填进 AI 输入框（窄屏同时打开抽屉）、「刚做成 / 刚更新」的提示
   usePlanArrival(id, ed, (text, send) => (askAi(text, send), setAiOpen(true)), ed.canEdit && tab !== "preview", () => setCheckOpen(true));
   const host: HostActions = useMemo(
@@ -313,7 +368,8 @@ export function LandingPageEditorPage({
   const reserve = inspectorOpen && (width >= FOUR_COLUMNS || !aiDocked || checkOpen);
   // 窄时右边的 AI / 页面检查是盖在画布上的抽屉：和检视面板互斥（开一个关另一个），免得叠在一起
   const closeInspector = () => handle?.inspector().open && handle.closeInspector();
-  const lane = !preview && laneShown(dl) ? LANE_W : 0;
+  // 能编辑时栏多留一列给每行的「让 AI 改这块」（数字列宽不变）
+  const lane = !preview && laneShown(dl) ? LANE_W + (ed.canEdit ? LANE_AI_W : 0) : 0;
   const showAi = ed.canEdit && !preview;
   const aiPanel = showAi ? (
     <AiPanel
@@ -328,6 +384,7 @@ export function LandingPageEditorPage({
       onSendFailed={ed.sendFailed}
       onDetached={ed.panelDetached}
       request={ed.aiRequest}
+      chips={dataChips}
       extra={
         <>
           {wide && <PlanStrip ed={ed} />}
@@ -342,6 +399,7 @@ export function LandingPageEditorPage({
     ) : null;
 
   return (
+    <SuggestionHostContext.Provider value={suggestionHost}>
     <div ref={root} data-lp-editor={id} className="relative flex min-h-0 flex-1 flex-col">
       <TopBar
         name={record.name}
@@ -407,7 +465,7 @@ export function LandingPageEditorPage({
             {dl.on && <DataStrip dl={dl} compact={compact} />}
             <div className="relative min-h-0 flex-1" ref={setStripHost}>
               {/* 数据条在 DOM 里排在画布前面：Tab 从上面那一条直接到各块的数据条，再进画布（画布帧里的 Tab 归编辑器自己） */}
-              {lane > 0 && <DataLane dl={dl} />}
+              {lane > 0 && <DataLane dl={dl} onAskAi={ed.canEdit ? fixBlock : undefined} />}
               <div className="absolute inset-y-0 left-0" style={{ right: lane }}>
                 <div
                   ref={ed.setContainer}
@@ -417,6 +475,8 @@ export function LandingPageEditorPage({
                   // 专注布局：有区块数字时只看焦点那一帧（另一端与预览帧在 src/styles/base.css 里隐藏）
                   data-lp-focus-only={dl.on && dl.mode === "blocks" ? dl.focus : undefined}
                 />
+                {/* 看改动的对照条：浮在画布上方正中（不盖数据条与检视面板） */}
+                <SuggestionPreviewBar />
                 {/* 快捷出图卡片：浮在画布右上角（不盖检视面板与数据条，它们在画布容器外侧） */}
                 {quickImage && session && !preview && (
                   <QuickImageGen
@@ -458,10 +518,11 @@ export function LandingPageEditorPage({
             </div>
           ))}
       </div>
-      {session && <CanvasSlots session={session} host={host} locked={ed.locked} busy={ed.aiRunning} readOnly={ed.readOnly} inspectorTop={dl.on ? <BlockDataCard dl={dl} /> : null} />}
+      {session && <CanvasSlots session={session} host={host} locked={ed.locked} busy={ed.aiRunning} readOnly={ed.readOnly} inspectorTop={dl.on ? <BlockDataCard dl={dl} onAskAi={ed.canEdit ? fixBlock : undefined} /> : null} />}
       {handle && <SaveComponentDialog handle={handle} ptId={saveComp} onClose={() => setSaveComp(null)} onSaved={() => (setComponentsKey((k) => k + 1), setLeftTab("components"))} />}
       <MediaDialog pageId={id} kind={media?.kind ?? null} mode={media?.mode ?? "insert"} onClose={() => setMedia(null)} onPick={onMediaPick} designSpecId={record.settings.designSpecId ?? null} />
       <VersionsDrawer pageId={id} open={versionsOpen} onClose={() => setVersionsOpen(false)} canEdit={ed.canEdit} flush={draft.flush} onRestored={ed.reload} />
     </div>
+    </SuggestionHostContext.Provider>
   );
 }

@@ -31,6 +31,8 @@ export const FORM_DESIGNER_NAME = "form-designer";
 export const LP_GENERATION_NAME = "lp-generation";
 /** 照 Figma 还原落地页（与 lp-generation 一起，落地页搭建打开） */
 export const LP_FIGMA_NAME = "lp-figma";
+/** 按上线数据改落地页（区块数据 → 有证据的诊断 → 可撤回的改动；与 lp-generation 一起，落地页搭建打开） */
+export const LP_ANALYSIS_NAME = "landing-page-analysis";
 /** 企划的三份内置技能（每一幕一份，设计 2026-11-19 §5.2；企划搭建模式打开）：总流程与诉求设计在 plan-messaging */
 export const PLAN_SKILL_NAMES = ["plan-messaging", "plan-outline", "plan-wireframe"] as const;
 /**
@@ -41,7 +43,7 @@ export const PLAN_VARIANT_SKILLS = ["lp-type-site", "lp-type-long-form", "lp-typ
 /** 交互卡片的五个内置技能（docs/superpowers/specs/2026-10-08-interactive-ui-design.md §4） */
 export const INTERACTIVE_SKILL_NAMES = ["kumi-cards", "marketing-dashboard", "channel-preview", "creative-review", "campaign-brief"] as const;
 /** 全部内置技能的名字，含只在 Kumi 搭建里出现的 mcp-creator（用户 / Agent 不能新建或导入同名技能，server/skills.ts） */
-export const ALL_BUILTIN_SKILL_NAMES: readonly string[] = [SKILL_CREATOR_NAME, APP_CREATOR_NAME, INTEGRATION_CREATOR_NAME, MCP_CREATOR_NAME, AGENT_CREATOR_NAME, ONTOLOGY_BUILDER_NAME, ...INTERACTIVE_SKILL_NAMES, FORM_DESIGNER_NAME, LP_GENERATION_NAME, LP_FIGMA_NAME, ...PLAN_SKILL_NAMES, ...PLAN_VARIANT_SKILLS];
+export const ALL_BUILTIN_SKILL_NAMES: readonly string[] = [SKILL_CREATOR_NAME, APP_CREATOR_NAME, INTEGRATION_CREATOR_NAME, MCP_CREATOR_NAME, AGENT_CREATOR_NAME, ONTOLOGY_BUILDER_NAME, ...INTERACTIVE_SKILL_NAMES, FORM_DESIGNER_NAME, LP_GENERATION_NAME, LP_FIGMA_NAME, LP_ANALYSIS_NAME, ...PLAN_SKILL_NAMES, ...PLAN_VARIANT_SKILLS];
 /**
  * 是不是平台内置技能（安全复审 M）：名字在内置清单里、且由系统安装（frontmatter.metadata.builtin = "true"）。
  * 只看 metadata 不够——导入的技能可以自己写这个标记（导入时会剥掉，server/skills.ts）。前后端、Kumi 有效配置都用这一个判定。
@@ -75,7 +77,7 @@ export const KUMI_BUILTIN_GROUPS: readonly { id: "mcpCreator" | "agentCreator" |
   { id: "mcpCreator", skills: [MCP_CREATOR_NAME] },
   { id: "agentCreator", skills: [AGENT_CREATOR_NAME] },
   { id: "formEditor", skills: [FORM_DESIGNER_NAME] },
-  { id: "landingPageEditor", skills: [LP_GENERATION_NAME, LP_FIGMA_NAME] },
+  { id: "landingPageEditor", skills: [LP_GENERATION_NAME, LP_FIGMA_NAME, LP_ANALYSIS_NAME] },
   { id: "planEditor", skills: PLAN_SKILL_NAMES },
 ];
 

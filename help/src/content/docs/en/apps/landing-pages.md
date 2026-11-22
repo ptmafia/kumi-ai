@@ -76,6 +76,14 @@ The AI panel on the right is this landing page's Kumi conversation — the same 
 
 Changes appear on the canvas right away, each with a one-line note, and ⌘Z undoes them. While the AI is working the canvas is view-only and you can stop it at any time. Unsaved manual edits are saved before your message goes out.
 
+**Improve from live data**: once the page is published to your domain and section data is connected, turn on **Section data** in the top bar. Above the AI panel's input you'll see **Suggest changes from section data** (and, when a section clearly loses visitors or is read too briefly, a question like "Why do visitors leave at section 3?"). Select a section and use **Ask AI to improve this section** at the bottom of the "This section's data" card in the inspector, or the ✦ on a highlighted row in the data lane. The AI reads each section's impression rate, average time, exit rate (and the difference from the page average and the previous version), then gives 2–3 diagnoses in a suggestion card — each with its evidence (which section, which number, how far above or below the page average or the previous version) and a change:
+
+- **Preview**: the canvas shows the page after the change, with the changed spots outlined; the bar walks through each "before → after", and ← → moves between them. It's only a preview — the draft doesn't change. Esc or **Exit preview** puts it back.
+- **Apply**: one change, with **Undo** next to the "Changed" notice (⌘Z works too); the revision history records "Section data suggestion: … (based on: …)". Suggestions that touch different sections can all be applied. If you edited a section by hand after the AI made its suggestions, a suggestion touching that section says "These parts changed" and won't overwrite your edit — click **Suggest again for the current content**.
+- Applying never publishes: visitors see it after you publish. Check the results a few days later with "Since this version went live".
+
+Kumi's own model reads the raw Ptengine data, so no Ptengine AI credits are used. When there's no section data yet (for example the page is on a Kumi address), the AI explains how to connect it and can still suggest changes from the page content.
+
 ## Components: save once, reuse on other pages
 
 A block that works well (a "trust badge strip", a "Singles' Day first-order hero") can be saved as a component: select it on the canvas, then in the left panel choose **Components → Save selection to component library**, name it and **Save**. It becomes a "Component" asset in the Library, private by default; share it with the workspace and colleagues can use it too. You can also say "save the hero as a component".

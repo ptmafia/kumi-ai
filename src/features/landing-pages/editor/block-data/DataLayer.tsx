@@ -42,6 +42,8 @@ import type { LandingPageRecord } from "../../../../../shared/landing-pages/api.
 
 /** 数据条那一栏的宽度（画布让出这一列，数据条不盖帧） */
 export const LANE_W = 200;
+/** 能编辑时每行右边「让 AI 改这块」占的宽度：栏加宽这么多，数字列宽不变（Task 16） */
+export const LANE_AI_W = 24;
 const sel = (id: string) => `[data-pt-id="${id.replace(/["\\]/g, "\\$&")}"]`;
 
 /** 画布上的一块（id = data-pt-id） */

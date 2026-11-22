@@ -25,6 +25,8 @@ import { LearnedCard } from "@/features/learn/LearnCard";
 import { isLearnedDetails } from "../../../shared/learn.ts";
 import { ModuleCreatedCard, parseCreatedModule } from "../modules/ModuleCreatedCard";
 import { DomainAddedCard, parseAddedDomain } from "../domains/DomainAddedCard";
+import { BlockSuggestionsCard } from "../landing-pages/editor/block-data/BlockSuggestionsCard";
+import { isBlockSuggestionsDetails } from "../../../shared/landing-pages/block-suggestions.ts";
 
 /** 渲染工具卡片时需要的这一轮上下文 */
 export type StepCardEnv = {
@@ -156,6 +158,9 @@ export const TOOL_CARDS: Record<string, (s: Step, env: StepCardEnv) => ReactNode
     const d = s.status === "done" ? parseAddedDomain(s.result) : undefined;
     return d ? <DomainAddedCard key={`${s.id}-domain`} added={d} /> : null;
   },
+  // 落地页搭建里按区块数据给的改动建议：原处挂建议卡（看改动、采用 = 一笔可撤回修订；在编辑器的 AI 面板里才能看改动 / 采用）
+  lp_block_suggest: (s, env) =>
+    s.status === "done" && isBlockSuggestionsDetails(s.details) ? <BlockSuggestionsCard key={`${s.id}-suggestions`} stepId={s.id} details={s.details} canEdit={env.canEdit} onAsk={env.isLast && !env.turnRunning ? env.ask : undefined} /> : null,
   // Kumi 的「新建 Agent」：保存后挂结果卡（打开 Agent、怎么 @ 它）
   save_agent: (s) => {
     const a = s.status === "done" ? parseSavedAgent(s.result) : undefined;

@@ -144,7 +144,7 @@ export function outlineOf(source: string): { lang: string | null; theme: string;
   return { lang: doc.documentElement.getAttribute("lang"), theme: doc.querySelector('style[data-pt-id="theme"]')?.textContent ?? "", sections, truncated };
 }
 
-function opsSummary(ui: Locale, ops: Parameters<typeof opCounts>[0]): string[] {
+export function opsSummary(ui: Locale, ops: Parameters<typeof opCounts>[0]): string[] {
   const c = opCounts(ops);
   const out: string[] = [];
   if (c.insert) out.push(translate(ui, msg("新增 {n} 处"), { n: c.insert }));

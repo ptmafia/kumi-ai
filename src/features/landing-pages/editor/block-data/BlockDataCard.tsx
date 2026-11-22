@@ -1,3 +1,5 @@
+import { Sparkles } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -9,8 +11,9 @@ import { barNote, compareToAverage, fmtMetric, METRIC_KEYS, metricDefinition, me
 /**
  * 检视面板顶上的「这块的数据」小卡（数据层打开、选中区块或区块里的元素时）：四项指标、与全页平均比、有冻结数据时与上一版比。
  * 颜色只是辅助：高低都写成字（「比全页平均高 12 个点」）。
+ * onAskAi（能编辑时）：底部「让 AI 改这块」——把这块的数字与全页平均、数据层的设备与范围一起交给 AI，AI 回有证据的可撤回改动（Task 16）。
  */
-export function BlockDataCard({ dl }: { dl: DataLayerModel }) {
+export function BlockDataCard({ dl, onAskAi }: { dl: DataLayerModel; onAskAi?: (blockId: string) => void }) {
   if (!dl.on || (dl.mode !== "blocks" && dl.mode !== "loading")) return null;
   const id = selectedBlock(dl);
   const v = id ? dl.bars.find((b) => b.id === id) : null;
@@ -59,6 +62,12 @@ export function BlockDataCard({ dl }: { dl: DataLayerModel }) {
       )}
       {v.kind === "low_sample" && <p className="m-0 text-micro text-warn-fg">{t("这个区块曝光少于 100 次，数字仅供参考。")}</p>}
       {v.changed && <p className="m-0 text-micro text-ink-3">{t("这块在画布上改过，数字是线上第 {v} 版的。", { v: dl.result?.state.version ?? "" })}</p>}
+      {onAskAi && (
+        <Button size="sm" variant="secondary" className="self-start" onClick={() => onAskAi(v.id)} data-lp-data-card-ai>
+          <Sparkles className="text-accent-ink" />
+          {t("让 AI 改这块")}
+        </Button>
+      )}
     </Shell>
   );
 }

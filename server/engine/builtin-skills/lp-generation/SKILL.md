@@ -1,6 +1,6 @@
 ---
 name: lp-generation
-description: 用 Kumi 自带的落地页模块做高转化的投放落地页（direct-response LP），并负责改、发布和看数据。带一套落地页策略库：28 种区块、行业 × 流量温度的数量规则、七拍叙事、地域与行业知识、配色与排版惯例。当用户要新建或修改落地页、活动页、LP，或问落地页的打开、点击、提交数据时使用。先出结构用 ask_user 确认，再 module_create + 逐块 module_edit；改之前先 module_read；发布只用 module_publish（用户确认）；数字只转述 module_stats。照 Figma 设计稿还原时改用 lp-figma。
+description: 用 Kumi 自带的落地页模块做高转化投放落地页并负责改、发布、看数据；带策略库（28 种区块、行业 × 流量温度的数量规则、七拍叙事、地域与行业知识、配色排版）。新建或修改落地页 / LP、问打开点击提交数据时用：先 ask_user 确认结构，再 module_create + 逐块 module_edit；改前 module_read；发布只用 module_publish；数字只转述 module_stats。
 metadata:
   builtin: "true"
   version: "1.0"

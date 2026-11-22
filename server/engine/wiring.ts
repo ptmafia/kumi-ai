@@ -1117,6 +1117,8 @@ async function driveKumiRun(
     ...(isKumi(agent) && !mentioned && !resume ? { pickOntology: true } : {}),
     // 重启续跑：之前读没读到过外部内容已经不知道了，按读到过算（写记忆先确认，server/engine/external-content.ts）
     ...(resume ? { externalSeen: true } : {}),
+    // 显式选的技能（斜杠命令 / 输入框芯片）：跟着它来的按需工具首轮就激活（server/engine/deferred-tools.ts family "skill"）
+    ...(request.kind === "skill" ? { invokedSkill: request.name } : {}),
   };
   // 搭建模式标记（Kumi 自己回答时；被 @ 的 Agent 没有）：ask_user 的搭建规则、页头步数、start_build / end_build 读它
   // 上一次运行被停止 / 失败时暂停的搭建：这次运行开始就接着搭（清掉暂停，页头回到「正在搭建」）

@@ -11,6 +11,8 @@
  *   figma_read        读 Figma 链接的节点树（裁剪成布局要点），图片导出存成图片资产并登记为这份落地页的引用（server/landing-pages/figma.ts）；
  *                     没连 Figma 时按内置模板建好集成、返回 figma_not_connected 与接入指引（缺什么连什么，同一个对话里接）
  *   lp_component_save 把一段 html / css / js 存成组件资产（建或改，server/landing-pages/components.ts saveComponent），返回组件 id 与要插入的壳
+ *   ptengine_page_blocks / lp_block_suggest  区块数据：只读每个区块的上线数据（带与全页 / 上一版的差）、把 1–3 条有证据的改动方案交给用户
+ *                     （不改页面，对话里出建议卡；采用 = 一笔可撤回修订，server/landing-pages/block-tools.ts）
  * 企划搭建（planEditor 开着、企划模块开着）另有联网调研 web_search / web_fetch（server/engine/web-tools.ts；只读、免确认、按外部内容处理）。
  *
  * 什么时候有：Kumi 自己回答的顶层运行、进了某个模块的搭建（有效配置开着它的 editorFlag，withBuildFlags 只给编辑者以上），
@@ -677,5 +679,8 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
   // 客户自定义域名（server/domains/tools.ts）：平台配齐了自定义域名才有；添加走确认卡，查看免确认
   const { compileDomainTools } = await import("../domains/tools.ts");
   const domainTools = await compileDomainTools(tc, kit);
-  return [...base, figmaRead, componentSave, importPage, ...domainTools] as unknown as KumiTool<ToolContext>[];
+  // 区块数据（server/landing-pages/block-tools.ts）：读每个区块的上线数据、把有证据的改动方案交给用户（建议卡上采用 = 一笔可撤回修订）
+  const { compileBlockTools } = await import("../landing-pages/block-tools.ts");
+  const blockTools = await compileBlockTools(tc, kit);
+  return [...base, figmaRead, componentSave, importPage, ...domainTools, ...blockTools] as unknown as KumiTool<ToolContext>[];
 }

@@ -547,7 +547,7 @@ export type DomainClaimRow = { host: string; domainId: string; workspaceId: stri
  */
 export type LpComponentDetailRow = { id: string; workspaceId: string; /** 代码在对象存储里 */ htmlSha: string; htmlSize: number; cssSha: string; cssSize: number; jsSha: string; jsSize: number; settingsSchema: string; defaultSettings: string; thumbnail: string | null; updatedAt: number };
 export type LandingPageComponentRow = { pageId: string; componentId: string; workspaceId: string };
-export type ModuleRevisionRow = { assetId: string; rev: number; workspaceId: string; label: string; source: string; /** 快照在对象存储里 */ snapshotSha: string; snapshotSize: number; sessionId: string | null; createdAt: number; /** 这一笔是「回到第 N 笔之前」写出来的（撤回 / 重做；迁移 1758000081600） */ restoredFrom?: number | null };
+export type ModuleRevisionRow = { assetId: string; rev: number; workspaceId: string; label: string; source: string; /** 快照在对象存储里 */ snapshotSha: string; snapshotSize: number; sessionId: string | null; createdAt: number; /** 这一笔是「回到第 N 笔之前」写出来的（撤回 / 重做；迁移 1758000081600） */ restoredFrom?: number | null; /** 从哪条建议来的（区块数据建议的采用与撤回，迁移 1758000083100） */ origin?: string | null };
 /**
  * 学一下（迁移 1758000079200-LearnItems，server/learn/）：学到的一条一行，同一次学一下同一个 batchId；idx 是确认卡上的序号。
  * input 是模型给的那一条（shared/learn.ts LearnItemInput，JSON）；target 是写进了哪（JSON，撤回按它）；personalId 是成员的团队条目先给他自己写的那条个人记忆。
@@ -2644,6 +2644,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       sessionId: key({ nullable: true, length: 64 }),
       createdAt: ms({ nullable: false }),
       restoredFrom: int({ nullable: true }),
+      origin: key({ nullable: true, length: 160 }),
     },
   });
   LpComponents = new EntitySchema<LpComponentDetailRow>({

@@ -192,6 +192,16 @@ export async function handleLandingPagesApi(req: IncomingMessage, res: ServerRes
     parse(z.object({}).strict(), (await json(req, 1024)) ?? {});
     return send(res, await (await import("./block-metrics.ts")).retryBlockConfig(ctx, id)), true;
   }
+  // AI 读区块数据给的改动建议（block-tools.ts）：卡上每条的状态；采用 = 一笔可撤回修订（撤回走 revisions/:rev/undo）
+  if (parts.length === 3 && sub === "block-suggestions" && method === "GET") {
+    const q = parse(z.object({ session: z.string().min(1).max(80), step: z.string().min(1).max(120) }).strict(), Object.fromEntries(query));
+    return send(res, await (await import("./block-tools.ts")).blockSuggestionStates(ctx, id, q.session, q.step, ui)), true;
+  }
+  if (parts.length === 4 && sub === "block-suggestions" && parts[3] === "adopt" && method === "POST") {
+    if (ctx.apiKeyId) fail(403, "采用建议需要登录使用，不接受 API Key");
+    const b = parse(z.object({ sessionId: z.string().min(1).max(80), stepId: z.string().min(1).max(120), key: z.string().regex(/^s[1-9]$/) }).strict(), await json(req, 2048));
+    return send(res, await (await import("./block-tools.ts")).adoptBlockSuggestion(ctx, id, b, ui)), true;
+  }
   if (parts.length === 3 && sub === "unpublish" && method === "POST") {
     await (await import("./publish.ts")).unpublishPage(ctx, id, ui);
     return send(res, await getPage(ctx, id, base)), true;

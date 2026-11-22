@@ -58,7 +58,7 @@ function errorToast(code: string): string | null {
   }
 }
 
-export type AiRequest = { id: number; text: string; send: boolean };
+export type AiRequest = { id: number; text: string; send: boolean; skill?: string };
 
 const emptyStore = createStore(0);
 /** 发出去后运行一直没起来时的兜底解锁（正常情况下锁跟着运行的真实开始 / 结束走） */
@@ -76,6 +76,12 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0])
   /** 正在应用 AI 的一笔 / 服务端的地址改写：这期间的文档变化不当成手动改动 */
   const applying = useRef(false);
   const rewritten = useRef<string | null>(null);
+  /**
+   * 正在「看改动」（区块数据建议，block-data/useSuggestionHost.ts）：建议的 op 临时应用在画布上（编辑器锁住、不进草稿、不自动保存），
+   * 退出时撤掉那一步、回到原样。v0 / html0 是应用前的历史版本号与源（撤不回原样时整份载回 html0）。
+   */
+  const previewRef = useRef<{ v0: number; html0: string } | null>(null);
+  const [previewing, setPreviewing] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -140,7 +146,7 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0])
   /** 文档变了：读源交给草稿（AI 应用 / 地址改写期间不算手动改动） */
   const onDocChange = useCallback(() => {
     const s = sessionRef.current;
-    if (!s || applying.current || reverting.current) return;
+    if (!s || applying.current || reverting.current || previewRef.current) return;
     if (viewerRef.current) {
       reverting.current = true;
       try {
@@ -228,8 +234,8 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0])
 
   // ── 只读 / AI 锁定 ──
   // locked：界面上会改页面的控件不可用（查看者、冲突待重载、AI 在改）；editorLock：编辑器本身锁住（AI 在改、冲突待重载），查看者不锁，照样能选中、看
-  const locked = readOnly || aiRunning;
-  const editorLock = aiRunning || draft.status === "conflict";
+  const locked = readOnly || aiRunning || previewing;
+  const editorLock = aiRunning || draft.status === "conflict" || previewing;
   useEffect(() => {
     const h = session?.handle;
     if (!h) return;
@@ -302,6 +308,63 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0])
     [draft, reload],
   );
 
+  /**
+   * 看改动：把一组 op 临时应用在画布上（锁住编辑器；不进草稿、不自动保存）。应用不上返回 false。调用前先存掉没存的改动（草稿 = 画布）。
+   */
+  const beginPreview = useCallback((ops: unknown[]): boolean => {
+    const h = sessionRef.current?.handle;
+    if (!h || previewRef.current) return false;
+    const html0 = h.getHtml();
+    if (!h.aiLocked()) h.aiStartTurn();
+    previewRef.current = { v0: h.history().version, html0 };
+    let applied = false;
+    try {
+      applied = h.aiApplyBlock({ baseVersion: h.aiRequestContext()?.baseVersion ?? h.history().version, ops: ops as never }).applied;
+    } finally {
+      if (!applied) {
+        previewRef.current = null;
+        h.aiEndTurn();
+      }
+    }
+    if (applied) setPreviewing(true);
+    return applied;
+  }, []);
+  /** 退出看改动：撤掉临时应用的那一步（撤不回原样时整份载回应用前的源），画布回到原样 */
+  const endPreview = useCallback(() => {
+    const h = sessionRef.current?.handle;
+    const p = previewRef.current;
+    if (!h || !p) return;
+    try {
+      // 撤销在 AI 锁定期间会被拦：先解锁，同一拍里撤掉（中间没有机会让人动画布）
+      h.aiEndTurn();
+      if (h.history().version !== p.v0) h.undo();
+      if (h.history().version !== p.v0 || h.getHtml() !== p.html0) h.load(p.html0);
+    } finally {
+      previewRef.current = null;
+      setPreviewing(false);
+    }
+  }, []);
+  /**
+   * 服务端撤回了刚采用的那一笔（POST …/revisions/undo，新修订号 rev）：画布上那一步之后没再改过（版本号还是 after）就本地撤掉那一步、
+   * 草稿接上新修订号，撤销栈照旧；否则整份重载。
+   */
+  const revertApplied = useCallback(
+    (rev: number, after: number) => {
+      const h = sessionRef.current?.handle;
+      if (!h || h.history().version !== after || draft.status !== "saved") return void reload().catch(() => {});
+      applying.current = true;
+      try {
+        h.undo();
+      } finally {
+        applying.current = false;
+      }
+      const html = h.getHtml();
+      editorHtml.current = html;
+      draft.adopt(rev, html);
+    },
+    [draft, reload],
+  );
+
   /** 代码栏「应用」：整份换上新源（先过打开校验，不合格换回原来的并返回原因） */
   const applySource = useCallback(
     (src: string): string | null => {
@@ -345,9 +408,10 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0])
   // ── AI 面板的请求（「AI 改文案」预填、「AI 命名埋点」直接发） ──
   const [aiRequest, setAiRequest] = useState<AiRequest | null>(null);
   const reqSeq = useRef(0);
-  const askAi = useCallback((text: string, send = false) => {
+  /** skill：用这个技能直接发（数据层的芯片、「让 AI 改这块」用 landing-page-analysis） */
+  const askAi = useCallback((text: string, send = false, skill?: string) => {
     reqSeq.current += 1;
-    setAiRequest({ id: reqSeq.current, text, send });
+    setAiRequest({ id: reqSeq.current, text, send, ...(skill ? { skill } : {}) });
   }, []);
 
   const tick = useSyncExternalStore(session?.tick.subscribe ?? emptyStore.subscribe, session?.tick.get ?? emptyStore.get);
@@ -382,8 +446,12 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0])
       aiRequest,
       askAi,
       applySource,
+      previewing,
+      beginPreview,
+      endPreview,
+      revertApplied,
     }),
-    [id, record, loadError, draft, session, tick, rejection, canEdit, readOnly, aiRunning, locked, viewer, beforeSend, setAiRunning, sendFailed, panelDetached, onEdited, reload, check, refreshCheck, missingComponents, provideLibrary, aiRequest, askAi, applySource],
+    [id, record, loadError, draft, session, tick, rejection, canEdit, readOnly, aiRunning, locked, viewer, beforeSend, setAiRunning, sendFailed, panelDetached, onEdited, reload, check, refreshCheck, missingComponents, provideLibrary, aiRequest, askAi, applySource, previewing, beginPreview, endPreview, revertApplied],
   );
 }
 

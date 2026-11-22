@@ -96,7 +96,7 @@ export function LandingPageEditorPage({
     ro.observe(el);
     return () => ro.disconnect();
   }, [record === null]); // eslint-disable-line react-hooks/exhaustive-deps
-  const wide = width >= WIDE;
+  const roomy = width >= WIDE;
   const compact = width < COMPACT;
   const preview = tab === "preview";
   const [leftTab, setLeftTab] = useState<LeftTab>("layers");
@@ -110,6 +110,8 @@ export function LandingPageEditorPage({
 
   // 区块数据层（Task 15）：默认关；开关写进地址（发布页「在编辑器里看区块数据」直接带着打开）
   const dataOn = dataLayer && tab !== "preview";
+  // 专注布局：数据层开着时 AI 面板不停靠（收成顶栏「AI」开关，照常能开），左栏也收起，画布让给焦点那一帧与数据条；关掉后原样恢复
+  const wide = roomy && !dataOn;
   const setDataOn = useCallback((on: boolean) => replaceRoute({ name: "landingPageEdit", id, ...(on ? { section: LP_EDITOR_DATA_LAYER } : {}) }), [id]);
   const dataToggleRef = useRef<HTMLButtonElement>(null);
   const closeData = useCallback(() => {
@@ -131,7 +133,8 @@ export function LandingPageEditorPage({
     stripRo.current = new ResizeObserver(() => requestAnimationFrame(() => setStripH(el.offsetTop)));
     stripRo.current.observe(el);
   }, []);
-  const dl = useDataLayer({ pageId: id, on: dataOn && !!session, session, onClose: closeData, flush: draft.flush });
+  const dl = useDataLayer({ pageId: id, on: dataOn && !!session, session, onClose: closeData, flush: draft.flush, record, canEdit: ed.canEdit, onRecord: ed.setRecord });
+  const frameDocs = [handle?.frame("pc")?.document ?? null, handle?.frame("mobile")?.document ?? null];
   // D 开关数据层（画布外与画布帧里都认；输入框、富文本、对话框里不认）；画布外的 Esc 关掉它（画布里的 Esc 仍是编辑器自己的「退一层」）
   useEffect(() => {
     if (!handle || preview) return;
@@ -148,13 +151,14 @@ export function LandingPageEditorPage({
       }
     };
     document.addEventListener("keydown", onKey);
-    const docs = (["pc", "mobile"] as const).map((d) => handle.frame(d)?.document).filter((d): d is Document => !!d);
+    const docs = frameDocs.filter((d): d is Document => !!d);
     for (const d of docs) d.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("keydown", onKey);
       for (const d of docs) d.removeEventListener("keydown", onKey);
     };
-  }, [handle, preview, dataOn, closeData, setDataOn]);
+    // 帧的文档换了（帧重新载入）就重新挂
+  }, [handle, preview, dataOn, closeData, setDataOn, frameDocs[0], frameDocs[1]]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Kumi 表单组件的画布预览：只回答画布里 kumi-form 壳的子帧
   const handleRef = useRef(handle);
@@ -354,7 +358,7 @@ export function LandingPageEditorPage({
       {/* 来自企划：AI 面板停靠时在面板顶上，抽屉 / 只读时放在这里，始终看得到、能回企划 */}
       {!(wide && showAi) && !preview && <PlanStrip ed={ed} />}
       <div className="relative flex min-h-0 flex-1">
-        {session && !preview && (
+        {session && !preview && !dataOn && (
           <LeftPanel
             pageId={id}
             session={session}

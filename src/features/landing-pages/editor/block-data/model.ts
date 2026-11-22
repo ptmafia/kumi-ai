@@ -49,6 +49,13 @@ export function fmtSec(sec: number): string {
   return s ? t("{m} 分 {s} 秒", { m, s }) : t("{m} 分钟", { m });
 }
 
+/** 表格里的短写法：一分钟以内同 fmtSec；再长写「1:05」（列窄，不折行） */
+export function fmtSecShort(sec: number): string {
+  if (sec < 60) return fmtSec(sec);
+  const total = Math.round(sec);
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+}
+
 /** 「11-20」：档案时区的日期（YYYY-MM-DD）只取月-日，跨年时带年 */
 export function fmtDay(day: string, today = new Date().toISOString().slice(0, 10)): string {
   return day.slice(0, 4) === today.slice(0, 4) ? day.slice(5) : day;
@@ -59,11 +66,22 @@ export function fmtDay(day: string, today = new Date().toISOString().slice(0, 10
 export type MetricKey = "impressionRate" | "avgStaySec" | "exitRate" | "conversionRate";
 export const METRIC_KEYS: readonly MetricKey[] = ["impressionRate", "avgStaySec", "exitRate", "conversionRate"];
 export const metricLabel = (k: MetricKey): string => (k === "impressionRate" ? t("曝光率") : k === "avgStaySec" ? t("平均停留") : k === "exitRate" ? t("流失率") : t("转化率"));
-export const fmtMetric = (k: MetricKey, m: BlockMetricValues): string | null => {
+export const fmtMetric = (k: MetricKey, m: BlockMetricValues, short = false): string | null => {
   const v = m[k];
   if (v === null || v === undefined) return null;
-  return k === "avgStaySec" ? fmtSec(v) : fmtPct(v);
+  return k === "avgStaySec" ? (short ? fmtSecShort(v) : fmtSec(v)) : fmtPct(v);
 };
+/** 数据条表头的短名（列窄；全称与定义在表头的提示里） */
+export const metricShort = (k: MetricKey): string => (k === "impressionRate" ? t("data-col::曝光") : k === "avgStaySec" ? t("data-col::停留") : k === "exitRate" ? t("data-col::流失") : t("data-col::转化"));
+/** 指标的定义（表头、小卡、图例的提示里；Ptengine page_block_metrics 的口径） */
+export const metricDefinition = (k: MetricKey): string =>
+  k === "impressionRate"
+    ? t("曝光率：这个设备上的页面浏览里，这块出现在屏幕上的比例")
+    : k === "avgStaySec"
+      ? t("平均停留：这块在屏幕上时，访客平均停留多久")
+      : k === "exitRate"
+        ? t("流失率：这个设备上的页面浏览里，看到这块时离开页面的比例")
+        : t("转化率：看到这块的访客里，完成所选转化目标的比例");
 /** 越高越好（曝光、停留、转化）还是越高越糟（流失） */
 const higherIsBetter = (k: MetricKey) => k !== "exitRate";
 
@@ -87,12 +105,28 @@ export function compareToAverage(k: MetricKey, m: BlockMetricValues, avg: BlockM
   return { text: up ? t("比全页平均高 {n} 个点", { n }) : t("比全页平均低 {n} 个点", { n }), tone: up === higherIsBetter(k) ? "good" : "bad" };
 }
 
-/** 这块最该看的一项：流失率明显高于全页平均（≥ 1.5 倍且至少 5%）时是它，否则停留明显短（不到平均一半）时是停留，都没有则 null */
-export function notableMetric(m: BlockMetricValues, avg: BlockMetricValues | null): MetricKey | null {
-  if (!avg) return null;
-  if (m.exitRate >= 0.05 && m.exitRate >= avg.exitRate * 1.5) return "exitRate";
-  if (avg.avgStaySec > 0 && m.avgStaySec < avg.avgStaySec * 0.5) return "avgStaySec";
-  return null;
+/**
+ * 最该看的几块（同时最多 NOTABLE_MAX 块，各标一项）：
+ *   - 流失率明显偏高：≥ 5% 且 ≥ 预期的 1.5 倍。预期 = 全页平均；最上面那块的流失里含「只看了首屏就走」，预期取全页平均与跳出率中较高的那个
+ *     （Ptengine 的区块流失率按访问的最终滚动位置算，首屏块天然最高，按平均比会永远标红）；
+ *   - 平均停留明显偏短：不到全页平均的一半。
+ * 按偏离程度排序取前几块；没有明显的就不标。
+ */
+export const NOTABLE_MAX = 2;
+export function notableMetrics(rows: { id: string; metrics: BlockMetricValues | null; first: boolean }[], avg: BlockMetricValues | null, bounceRate: number | null): Map<string, MetricKey> {
+  const out = new Map<string, MetricKey>();
+  if (!avg) return out;
+  const scored: { id: string; k: MetricKey; score: number }[] = [];
+  for (const r of rows) {
+    const m = r.metrics;
+    if (!m) continue;
+    const expected = r.first ? Math.max(avg.exitRate, bounceRate ?? 0) : avg.exitRate;
+    if (m.exitRate >= 0.05 && expected > 0 && m.exitRate >= expected * 1.5) scored.push({ id: r.id, k: "exitRate", score: m.exitRate / expected });
+    else if (avg.avgStaySec > 0 && m.avgStaySec < avg.avgStaySec * 0.5) scored.push({ id: r.id, k: "avgStaySec", score: avg.avgStaySec / Math.max(m.avgStaySec, 0.1) });
+  }
+  scored.sort((a, b) => b.score - a.score);
+  for (const x of scored.slice(0, NOTABLE_MAX)) out.set(x.id, x.k);
+  return out;
 }
 
 // ── 相对深浅 ─────────────────────────────────
@@ -100,7 +134,9 @@ export function notableMetric(m: BlockMetricValues, avg: BlockMetricValues | nul
 /** 深浅分 5 档（单一色相由浅到深；颜色只是辅助，数字始终显示） */
 export const SHADE_STEPS = 5;
 /** 第 step 档的颜色：数据色 1 与底色按比例混合（tokens 里的变量，暗色模式跟着变） */
-export const shadeColor = (step: number): string => `color-mix(in oklab, var(--color-data-1) ${Math.round(((step + 1) / SHADE_STEPS) * 100)}%, var(--color-surface-2))`;
+/** 各档的数据色比例：最浅一档也有 38%（暗色底上仍看得出是数据色，与「没有数」的灰条分得开） */
+const SHADE_MIX = [38, 54, 69, 85, 100];
+export const shadeColor = (step: number): string => `color-mix(in oklab, var(--color-data-1) ${SHADE_MIX[Math.max(0, Math.min(SHADE_STEPS - 1, step))]}%, var(--color-surface-2))`;
 
 /** 按曝光率在有数据的区块里的相对位置给档位（0 最浅 … 4 最深）；只有一个值或全都一样时都给最深一档 */
 export function shadeSteps(values: (number | null)[]): (number | null)[] {
@@ -139,7 +175,7 @@ export type BarView = {
  * 把取到的区块数据对到画布上的块（canvas：按画布从上往下的块 id 与名字）。
  * viewingOld：在看以前的某一版——画布上有、那一版没有的块是 absent；否则是 draft_only（还没发布）。
  */
-export function barViews(canvas: { id: string; name: string }[], result: Pick<BlockMetricsResult, "blocks" | "average">, opts: { changed: ReadonlySet<string>; viewingOld: boolean }): BarView[] {
+export function barViews(canvas: { id: string; name: string }[], result: Pick<BlockMetricsResult, "blocks" | "average" | "page">, opts: { changed: ReadonlySet<string>; viewingOld: boolean }): BarView[] {
   const byId = new Map<string, BlockMetricsBlock>(result.blocks.map((b) => [b.id, b]));
   const rows = canvas.map((c, i) => {
     const b = byId.get(c.id);
@@ -160,6 +196,11 @@ export function barViews(canvas: { id: string; name: string }[], result: Pick<Bl
     return { c, i, b, kind, metrics };
   });
   const shades = shadeSteps(rows.map((r) => r.metrics?.impressionRate ?? null));
+  const notables = notableMetrics(
+    rows.map((r, k) => ({ id: r.c.id, metrics: r.kind === "ok" ? r.metrics : null, first: k === 0 })),
+    result.average,
+    result.page?.bounceRate ?? null,
+  );
   return rows.map((r, k) => ({
     id: r.c.id,
     index: r.i + 1,
@@ -169,7 +210,7 @@ export function barViews(canvas: { id: string; name: string }[], result: Pick<Bl
     previous: r.b?.previous ?? null,
     shade: shades[k] ?? null,
     changed: !!r.b && opts.changed.has(r.c.id),
-    notable: r.metrics && r.kind === "ok" ? notableMetric(r.metrics, result.average) : null,
+    notable: notables.get(r.c.id) ?? null,
   }));
 }
 
@@ -191,14 +232,6 @@ export function barNote(kind: BarKind, version?: number | null): string | null {
     default:
       return null;
   }
-}
-
-/** 数据条显示哪几项：高度够放全部就全给；不够时曝光率 + 最该看的一项（没有就流失率）；只放得下一行时给最该看的那一项（没有就曝光率）。其余悬停 / 聚焦展开 */
-export function visibleMetrics(v: BarView, heightPx: number, hasConversion: boolean): MetricKey[] {
-  const all = METRIC_KEYS.filter((k) => k !== "conversionRate" || (hasConversion && v.metrics?.conversionRate !== null && v.metrics?.conversionRate !== undefined));
-  if (heightPx >= 18 * all.length + 26) return all;
-  if (heightPx >= 18 * 2 + 10) return ["impressionRate", v.notable ?? "exitRate"];
-  return [v.notable ?? "impressionRate"];
 }
 
 /** 读屏：「区块 3（中段 CTA）· 曝光率 62%，平均停留 8 秒，流失率 21%」；没有数字的块读说明；画布上改过的加一句 */

@@ -258,6 +258,17 @@ if (!REAL) {
   for (const [cid, c] of ptb.slpo) if (c.url === handleUrl(`https://${host2}/`)) ptb.slpo.delete(cid);
   ptb.pageData.set(`${sid}|${handleUrl(`https://${host2}/`)}`, { visits: 900, pv: 1000, visitors: 800, avgDuration: 33, bounceRate: 0.4, exitRate: 0.5 });
   pages.gone = g;
+  // 草稿没改过的就绪页（端到端核对「画布上改过」不误报）
+  const host3 = "lp.cica-walk3.com";
+  const d3 = await activeDomain(host3, prof.id);
+  const same = await newPage("草稿没改的页面", ["hero", "pain", "cta"]);
+  setSwitch(true);
+  await ok(`/landing-pages/${same}/publish`, "POST", { domainId: d3, path: "/" });
+  await drain();
+  setSwitch(false);
+  await age(same, 2 * DAY);
+  for (const k of ["hero", "pain", "cta"]) for (const dev of ["pc", "phone"]) ptb.blockData.set(`${sid}|${handleUrl(`https://${host3}/`)}|${dev}|${SECS[k].name}`, { impressions: 400, exits: 40, staySec: 6 });
+  pages.same = same;
   pages.sid = sid;
   pages.url = url;
 } else {
@@ -430,12 +441,13 @@ try {
 }
 
 // ---------------------------------------------------------------- 浏览器
-async function openCtx(width, height, locale = "zh-CN") {
+async function openCtx(width, height, locale = "zh-CN", theme = "light") {
   const c = await browser.newContext({ viewport: { width, height }, locale });
   const r = await c.request.post(BASE + "/api/auth/login", { data: { email: ownerEmail, password: OWNER_PASSWORD }, headers: { origin: BASE } });
   if (r.status() !== 200) throw new Error("登录失败 " + r.status());
   // 界面语言存在账号上（打开时以账号为准）
   await c.request.patch(BASE + "/api/auth/locale", { data: { locale: locale.slice(0, 2) }, headers: { origin: BASE } });
+  await c.request.patch(BASE + "/api/auth/theme", { data: { theme }, headers: { origin: BASE } });
   const page = await c.newPage();
   lastPage = page;
   page.on("console", (m) => m.type() === "error" && console.log("控制台错误：", m.text().slice(0, 300)));
@@ -528,20 +540,21 @@ async function fakeUi() {
     const off = await page.evaluate(() => ({ toggle: document.querySelector("[data-lp-data-toggle]")?.getAttribute("data-lp-data-toggle"), strip: !!document.querySelector("[data-lp-data-strip]"), lane: !!document.querySelector("[data-lp-data-lane]") }));
     check(`${tag}：开关默认关，画布上没有数据层`, off.toggle === "off" && !off.strip && !off.lane, JSON.stringify(off));
     await shot(page, `${tag}-01-off`);
+    const camBefore = await page.evaluate(() => ({ zoom: document.querySelector("[data-lp-frame-bar]")?.textContent, left: Math.round(document.querySelector('[data-lp-canvas-mount] iframe[data-pt-frame="pc"]')?.getBoundingClientRect().left ?? 0) }));
     // ---- 打开：就绪（PC）
     await page.click("[data-lp-data-toggle]");
     await page.waitForSelector("[data-lp-data-bar]", { timeout: 30_000 });
-    await sleep(600);
-    if (process.env.T15_DEBUG) {
-      for (const wait of [0, 1500, 4000]) {
-        await sleep(wait);
-        console.log("调试", wait, JSON.stringify(await page.evaluate(() => {
-          const r = (e) => e && Object.fromEntries(Object.entries(e.getBoundingClientRect().toJSON()).map(([k, v]) => [k, Math.round(v)]));
-          return { mount: r(document.querySelector("[data-lp-canvas-mount]")), frame: r(document.querySelector('[data-lp-canvas-mount] iframe[data-pt-frame="pc"]')), bar: document.querySelector("[data-lp-frame-bar]")?.textContent, strip: r(document.querySelector("[data-lp-data-strip]")) };
-        })));
-      }
-      if (process.env.T15_DEBUG === "stop") throw new Error("调试停止");
-    }
+    await sleep(900);
+    // 专注布局：AI 面板不停靠、左栏收起；只看焦点那一帧（另一帧整个在视野外），1440 下 PC 约一半大小
+    const focusLayout = await page.evaluate(() => {
+      const mount = document.querySelector("[data-lp-canvas-mount]").getBoundingClientRect();
+      const frames = [...document.querySelectorAll("[data-lp-canvas-mount] iframe[data-pt-frame]")].map((f) => ({ d: f.getAttribute("data-pt-frame"), r: f.getBoundingClientRect().toJSON() }));
+      const other = frames.find((f) => f.d === "mobile");
+      const zoom = Number(/(\d+)%/.exec(document.querySelector("[data-lp-frame-bar]")?.textContent ?? "")?.[1] ?? 0);
+      const drawer = document.querySelector("[data-lp-ai-drawer]");
+      return { zoom, otherVisible: !!other && other.r.left < mount.right && other.r.right > mount.left, leftPanel: !!document.querySelector("[data-lp-left]"), aiDocked: !!document.querySelector("[data-composer-root]") && (!drawer || !drawer.classList.contains("hidden")) };
+    });
+    check(`${tag}：专注布局——AI 面板收起、左栏收起、只露焦点那一帧（PC ${focusLayout.zoom}%）`, !focusLayout.aiDocked && !focusLayout.leftPanel && !focusLayout.otherVisible && focusLayout.zoom >= (w === 1440 ? 45 : 38), JSON.stringify(focusLayout));
     const url = page.url();
     check(`${tag}：开关写进地址（#/landing-pages/<id>/edit/data）`, url.includes("/edit/data"), url);
     const bars = await page.$$eval("[data-lp-data-bar]", (els) => els.map((e) => ({ id: e.getAttribute("data-lp-data-bar"), kind: e.getAttribute("data-kind"), changed: e.hasAttribute("data-changed"), label: e.getAttribute("aria-label") })));
@@ -554,6 +567,10 @@ async function fakeUi() {
     const notice = await page.$eval("[data-lp-data-strip]", (e) => e.textContent);
     check(`${tag}：草稿已改未发布的提示（数据是线上第 2 版的，N 处改动）`, /数据是线上第 2 版的，画布有未发布的改动（\d+ 处）/.test(notice), notice);
     check(`${tag}：时间范围默认「这一版上线以来」`, /这一版上线以来/.test(notice), notice);
+    const legend = await page.$("[data-lp-data-legend]");
+    check(`${tag}：图例在（窄时只留色阶，悬停看说明）`, !!legend, "没有图例");
+    const heads = await page.$$eval("[data-lp-data-head] span", (els) => els.map((e) => e.textContent));
+    check(`${tag}：数据条是表格——列头 曝光 / 停留 / 流失 / 转化`, heads.join("/") === "曝光/停留/流失/转化", heads.join("/"));
     await geometry(page, `${tag} PC`);
     await shot(page, `${tag}-02-ready-pc`);
     // ---- 选中一块：检视面板顶上「这块的数据」；画布照常可选中
@@ -577,9 +594,10 @@ async function fakeUi() {
       const goal = await page.$eval("[data-lp-data-goal]", (e) => e.textContent);
       const heroLabel = await page.$eval('[data-lp-data-bar="hero"]', (e) => e.getAttribute("aria-label"));
       check("转化目标默认 Kumi 表单提交，条上读得到转化率", /Kumi 表单提交/.test(goal) && /转化率 2\.1%/.test(heroLabel), `${goal} | ${heroLabel}`);
-      await pick(page, "[data-lp-data-goal]", '[data-lp-data-goal-item=""]');
-      await page.waitForFunction(() => !document.querySelector('[data-lp-data-bar="hero"]')?.getAttribute("aria-label")?.includes("转化率"), null, { timeout: 15_000 });
-      check("选「不看转化率」后条上没有转化率", true);
+      await pick(page, "[data-lp-data-goal]", '[data-lp-data-goal-item="1002"]');
+      await page.waitForFunction(() => document.querySelector('[data-lp-data-bar="hero"]')?.getAttribute("aria-label")?.includes("转化率 0%"), null, { timeout: 15_000 });
+      const saved = await page.evaluate(async (id) => (await (await fetch(`/api/landing-pages/${id}`, { headers: { "x-workspace-id": localStorage.getItem("kumi-workspace") ?? "" } })).json()).settings?.analysisGoal, pages.main);
+      check("换转化目标：存进页面设置（与发布页同一个），条上按新目标算", saved === "1002", String(saved));
       await pick(page, "[data-lp-data-goal]", '[data-lp-data-goal-item="1001"]');
       await sleep(800);
       // ---- 时间范围：7 天 / 自定义 / 看上一版
@@ -620,10 +638,10 @@ async function fakeUi() {
       // ---- 键盘：Tab 顺序、聚焦读屏、Esc 关闭、D 打开
       await page.focus("[data-lp-data-range]");
       const order = [];
-      for (let i = 0; i < 14; i++) {
+      for (let i = 0; i < 16; i++) {
         order.push(await page.evaluate(() => {
           const a = document.activeElement;
-          return a?.getAttribute("data-lp-data-bar") ? `bar:${a.getAttribute("data-lp-data-bar")}` : a?.getAttribute("data-lp-data-range") !== null && a?.hasAttribute("data-lp-data-range") ? "range" : a?.hasAttribute("data-lp-data-goal") ? "goal" : a?.hasAttribute("data-lp-data-refresh") ? "refresh" : a?.hasAttribute("data-lp-data-close") ? "close" : a?.tagName === "IFRAME" ? "canvas" : a?.closest?.("[data-lp-canvas-mount]") ? "canvas" : (a?.getAttribute("aria-label") ?? a?.tagName ?? "?");
+          return a?.getAttribute("data-lp-data-bar") ? `bar:${a.getAttribute("data-lp-data-bar")}` : a?.hasAttribute("data-lp-data-range") ? "range" : a?.hasAttribute("data-lp-data-goal") ? "goal" : a?.hasAttribute("data-lp-data-source") ? "source" : a?.hasAttribute("data-lp-data-legend") ? "legend" : a?.hasAttribute("data-lp-data-refresh") ? "refresh" : a?.hasAttribute("data-lp-data-close") ? "close" : a?.tagName === "IFRAME" ? "canvas" : a?.closest?.("[data-lp-canvas-mount]") ? "canvas" : (a?.getAttribute("aria-label") ?? a?.tagName ?? "?");
         }));
         await page.keyboard.press("Tab");
       }
@@ -631,8 +649,8 @@ async function fakeUi() {
       const barSeq = order.filter((x) => x.startsWith("bar:")).map((x) => x.slice(4));
       const want = ["hero", "pain", "proof", "cta", "voice", "howto", "faq", "promo", "close"];
       check(
-        `Tab 顺序：时间范围 → 转化目标 → 刷新 → 关闭 → 数据条（按块从上到下）→ 画布：${order.join(" › ")}`,
-        order[0] === "range" && order[1] === "goal" && order[2] === "refresh" && order[3] === "close" && firstBar === 4 && barSeq.join(",") === want.slice(0, barSeq.length).join(",") && barSeq.length >= 9 && order[13] === "canvas",
+        `Tab 顺序：时间范围 → 转化目标 → 来源 → 图例 → 刷新 → 关闭 → 数据条（按块从上到下）→ 画布：${order.join(" › ")}`,
+        order.slice(0, 6).join(",") === "range,goal,source,legend,refresh,close" && firstBar === 6 && barSeq.join(",") === want.join(",") && order[15] === "canvas",
         order.join(" › "),
       );
       await page.focus('[data-lp-data-bar="voice"]');
@@ -644,6 +662,9 @@ async function fakeUi() {
       await page.waitForFunction(() => !document.querySelector("[data-lp-data-strip]"), null, { timeout: 5_000 });
       const afterEsc = await page.evaluate(() => ({ focus: document.activeElement?.getAttribute("data-lp-data-toggle"), url: location.hash }));
       check("Esc 关闭数据层，焦点回到顶栏开关，地址去掉 /edit/data", afterEsc.focus === "off" && !afterEsc.url.includes("/edit/data"), JSON.stringify(afterEsc));
+      await sleep(800);
+      const camAfter = await page.evaluate(() => ({ zoom: document.querySelector("[data-lp-frame-bar]")?.textContent, left: Math.round(document.querySelector('[data-lp-canvas-mount] iframe[data-pt-frame="pc"]')?.getBoundingClientRect().left ?? 0), left2: !!document.querySelector("[data-lp-left]"), ai: !!document.querySelector("[data-composer-root]") }));
+      check("关闭后画布回到打开前的缩放与位置，左栏与 AI 面板回来", camAfter.zoom === camBefore.zoom && Math.abs(camAfter.left - camBefore.left) <= 2 && camAfter.left2 && camAfter.ai, JSON.stringify({ camBefore, camAfter }));
       await page.keyboard.press("d");
       await page.waitForSelector("[data-lp-data-strip]", { timeout: 5_000 });
       check("D 打开数据层", true);
@@ -662,6 +683,12 @@ async function fakeUi() {
       await page.goto(`${BASE}/#/landing-pages/${pages.main}/edit/data`);
       await page.waitForSelector("[data-lp-data-bar]", { timeout: 60_000 });
       check("深链 #/landing-pages/<id>/edit/data 打开就开着数据层", true);
+      // ---- 草稿没改：没有虚线、没有「草稿已改」提示（编辑器里打开、什么都不动）
+      await openEditor(page, pages.same, "/edit/data");
+      await page.waitForSelector("[data-lp-data-bar]", { timeout: 30_000 });
+      await sleep(1500);
+      const same = await page.evaluate(() => ({ changed: document.querySelectorAll("[data-lp-data-bar][data-changed]").length, notice: !!document.querySelector('[data-lp-data-notice="draft_changed"]'), rows: document.querySelectorAll("[data-lp-data-bar]").length }));
+      check("草稿没改：没有改过的区块、没有「草稿已改」提示", same.rows === 3 && same.changed === 0 && !same.notice, JSON.stringify(same));
       // ---- 未就绪：Kumi 地址
       await openEditor(page, pages.kumi, "/edit/data");
       await page.waitForSelector("[data-lp-data-not-ready]", { timeout: 30_000 });
@@ -685,11 +712,28 @@ async function fakeUi() {
         await x.page.waitForSelector("[data-lp-data-bar]", { timeout: 30_000 });
         await sleep(600);
         const t = await x.page.$eval("[data-lp-data-strip]", (e) => e.textContent);
-        check(`${lang}：数据层文案已翻译`, lang === "en" ? /Since this version went live|Conversion/.test(t) : /この版の公開以降|コンバージョン/.test(t), t);
+        check(`${lang}：数据层文案已翻译`, lang === "en" ? /This version|Conv/.test(t) : /この版|コンバージョン/.test(t), t);
         await shot(x.page, `1440-12-${lang}`);
         await x.c.close();
       }
     }
+    await c.close();
+  }
+  // ---- 暗色：两宽各一张（就绪 + 选中小卡）
+  for (const [w, h] of [
+    [1440, 900],
+    [1280, 800],
+  ]) {
+    const { c, page } = await openCtx(w, h, "zh-CN", "dark");
+    await openEditor(page, pages.main, "/edit/data");
+    await page.waitForSelector("[data-lp-data-bar]", { timeout: 30_000 });
+    await sleep(900);
+    await geometry(page, `${w} 暗色`);
+    await page.click('[data-lp-data-bar="cta"]');
+    await page.waitForSelector("[data-lp-data-card]", { timeout: 10_000 });
+    await sleep(400);
+    await shot(page, `${w}-13-dark`);
+    await c.request.patch(BASE + "/api/auth/theme", { data: { theme: "light" }, headers: { origin: BASE } });
     await c.close();
   }
 }

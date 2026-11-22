@@ -1,5 +1,5 @@
 import type { Ref } from "react";
-import { ArrowLeft, BarChart3, ChartBarDecreasing, ClipboardCheck, Eye, History, Monitor, PanelRight, PencilLine, Redo2, Send, Smartphone, TriangleAlert, Undo2 } from "lucide-react";
+import { ArrowLeft, Rows3, BarChart3, ClipboardCheck, Eye, History, Monitor, PanelRight, PencilLine, Redo2, Send, Smartphone, TriangleAlert, Undo2 } from "lucide-react";
 import type { Device, LpEditorHandle } from "@ptengine/lp-editor";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -121,7 +121,7 @@ export function TopBar(p: {
               onClick={p.dataToggle.onToggle}
               data-lp-data-toggle={p.dataToggle.on ? "on" : "off"}
             >
-              <ChartBarDecreasing />
+              <Rows3 />
               {!p.compact && t("区块数据")}
             </Button>
           )}

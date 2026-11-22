@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AnalysisState, BlockMetricsResult } from "../../../../../shared/landing-pages/block-metrics.ts";
 import { api } from "@/api";
-import { readStorage, removeStorage, writeStorage } from "@/lib/storage";
-import { landingAnalysis, landingBlockMetrics, profileGoals } from "../../api";
-import { defaultGoal } from "../../publish/ptengineModel";
+import { landingAnalysis, landingBlockMetrics } from "../../api";
 import type { DataQuery } from "./model";
 
 /**
@@ -55,47 +53,25 @@ export function useBlockData(pageId: string, on: boolean, q: DataQuery) {
   return { result, error: state.key === key ? state.error : null, loading: state.key !== key || state.loading, refresh };
 }
 
-/** 与发布页「Ptengine 分析」同一个键（publish/PtengineSection.tsx）：两处选的转化目标是同一个 */
-const goalKey = (pageId: string) => `kumi.lp.ptengineGoal.${pageId}`;
-
 /**
- * 转化率按哪个转化目标算：数据层打开时先取一次分析状态（只读库，便宜），能取到数就经只读代理取档案的转化目标；
- * 默认 = 这页上次选过的（与发布页共用）→ Kumi 表单提交 → 不看转化率。ready 之前不取区块数据（免得先按没有目标取一次再重取）。
+ * 数据层打开时先取一次分析状态（只读库，便宜），拿到页面所在的档案——转化目标列表要按档案取（usePageGoal）。
+ * 关掉数据层就清掉，下次打开重新取（档案可能换了、重新连接了）。
  */
-export function useDataGoal(pageId: string, on: boolean) {
-  const [g, setG] = useState<{ ready: boolean; goals: { id: string; name: string }[]; unavailable: boolean; goal: string | null; profile: AnalysisState["profile"] }>({ ready: false, goals: [], unavailable: false, goal: null, profile: null });
+export function useAnalysisProfile(pageId: string, on: boolean) {
+  const [s, setS] = useState<{ ready: boolean; profile: AnalysisState["profile"] }>({ ready: false, profile: null });
   useEffect(() => {
-    if (!on || g.ready) return;
+    if (!on) return setS({ ready: false, profile: null });
     let live = true;
-    void (async () => {
-      const done = (patch: Partial<typeof g>) => live && setG((cur) => ({ ...cur, ready: true, ...patch }));
-      try {
-        const s = await landingAnalysis(pageId);
-        if (s.level === "none" || !s.profile) return done({ profile: s.profile });
-        try {
-          const goals = await profileGoals(s.profile.id, s.profile.sid);
-          done({ profile: s.profile, goals, goal: defaultGoal(goals, readStorage(goalKey(pageId))) });
-        } catch {
-          done({ profile: s.profile, unavailable: true });
-        }
-      } catch {
-        // 状态都取不到：照常去取区块数据，错误由那边显示（带重试）
-        done({});
-      }
-    })();
+    landingAnalysis(pageId).then(
+      (a) => live && setS({ ready: true, profile: a.level === "none" ? null : a.profile }),
+      // 状态都取不到：照常去取区块数据，错误由那边显示（带重试）
+      () => live && setS({ ready: true, profile: null }),
+    );
     return () => {
       live = false;
     };
-  }, [pageId, on, g.ready]);
-  const setGoal = useCallback(
-    (goal: string | null) => {
-      setG((cur) => ({ ...cur, goal }));
-      if (goal) writeStorage(goalKey(pageId), goal);
-      else removeStorage(goalKey(pageId));
-    },
-    [pageId],
-  );
-  return { ...g, setGoal };
+  }, [pageId, on]);
+  return s;
 }
 
 /** 线上那一版的源（只取一次；比对画布上改过哪几块用） */

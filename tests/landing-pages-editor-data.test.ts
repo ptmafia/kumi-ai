@@ -56,14 +56,14 @@ test("relative shading keeps numbers", () => {
   );
   // 每块有数字就照样能显示（样本不足也给数字，只是另有说明）；深浅不替代数字
   for (const b of bars.filter((x) => x.metrics)) {
-    for (const k of M.METRIC_KEYS.filter((k) => k !== "conversionRate")) assert.ok(M.fmtMetric(k, b.metrics!), `${b.id} ${k} 有数字`);
-    assert.equal(M.visibleMetrics(b, 10, false).length, 1, "再矮也至少有一项数字");
+    for (const k of M.METRIC_KEYS.filter((k) => k !== "conversionRate")) {
+      assert.ok(M.fmtMetric(k, b.metrics!), `${b.id} ${k} 有数字`);
+      assert.ok(M.fmtMetric(k, b.metrics!, true), `${b.id} ${k} 表格里的短写法也有数字`);
+    }
   }
-  assert.deepEqual(M.visibleMetrics(bars[0]!, 200, false), ["impressionRate", "avgStaySec", "exitRate"]);
-  // 流失率明显高于全页平均：矮的条上优先显示它
+  // 流失率明显高于全页平均：标出来（数字照样写着，只是多一个标记）
   assert.equal(bars[1]!.notable, "exitRate");
-  assert.deepEqual(M.visibleMetrics(bars[1]!, 50, false), ["impressionRate", "exitRate"]);
-  assert.deepEqual(M.visibleMetrics(bars[1]!, 30, false), ["exitRate"], "只放得下一行：给最该看的那一项");
+  assert.equal(M.fmtSecShort(65), "1:05");
   assert.deepEqual(
     bars.map((b) => b.kind),
     ["ok", "ok", "low_sample", "new_block", "ok", "draft_only"],
@@ -76,7 +76,8 @@ test("relative shading keeps numbers", () => {
   assert.equal(M.fmtSec(65), "1 分 5 秒");
   // 全都一样时都是最深一档（不是全浅）
   assert.deepEqual(M.shadeSteps([0.5, 0.5, null]), [4, 4, null]);
-  assert.match(M.shadeColor(0), /color-mix\(in oklab, var\(--color-data-1\) 20%/);
+  assert.match(M.shadeColor(0), /color-mix\(in oklab, var\(--color-data-1\) 38%/, "最浅一档也看得出是数据色（暗色底上 ≥ 35%）");
+  assert.match(M.shadeColor(4), /var\(--color-data-1\) 100%/);
 });
 
 test("aria label per block", () => {
@@ -132,6 +133,23 @@ test("state priority when draft differs", () => {
   );
 });
 
+test("notable marks at most two blocks and the top block is judged against bounce", () => {
+  const avg = m(0.6, 9, 0.12);
+  const rows = [
+    { id: "top", metrics: m(1, 9, 0.3), first: true },
+    { id: "a", metrics: m(0.8, 9, 0.3), first: false },
+    { id: "b", metrics: m(0.7, 9, 0.25), first: false },
+    { id: "c", metrics: m(0.6, 3, 0.1), first: false },
+    { id: "d", metrics: m(0.5, 9, 0.11), first: false },
+  ];
+  // 首屏块的流失含「只看首屏就走」：跳出率 40% 时 30% 不算偏高；其余按全页平均比，只标最显著的两块
+  const n = M.notableMetrics(rows, avg, 0.4);
+  assert.deepEqual([...n.entries()], [["c", "avgStaySec"], ["a", "exitRate"]]);
+  // 不知道跳出率时首屏块按全页平均比
+  assert.ok(M.notableMetrics(rows, avg, null).has("top"));
+  assert.equal(M.notableMetrics(rows, null, 0.4).size, 0);
+});
+
 test("compare to page average reads as words", () => {
   const avg = m(0.6, 9, 0.1);
   assert.deepEqual(M.compareToAverage("exitRate", m(0.6, 9, 0.24), avg), { text: "比全页平均高 14 个点", tone: "bad" });
@@ -162,4 +180,22 @@ test("version source for per-block draft compare", async () => {
   assert.equal(src.status, 200, src.text);
   assert.equal(src.body.source, p.body.draft, "就是存版本时的源（不是成品）");
   assert.equal((await app.request(`/landing-pages/${p.body.id}/versions/99/source`)).status, 404);
+  // 查看者：分享给他之后能读（与成品同一读权限）
+  const viewer = await app.addMember("viewer");
+  const viewerId = (await app.request("/bootstrap", "GET", undefined, viewer)).body.user.id as string;
+  const boot = (await app.request("/bootstrap")).body;
+  const { shareAsset } = await import("../server/assets/repo.ts");
+  // 没分享给他时读不到（与成品一样 404）
+  assert.equal((await app.request(`/landing-pages/${p.body.id}/versions/${v.body.version}/source`, "GET", undefined, viewer)).status, 404);
+  await shareAsset({ workspaceId: boot.workspace.id, userId: boot.user.id, role: "owner" }, p.body.id, { grants: [{ userId: viewerId, permission: "view" }] });
+  const asViewer = await app.request(`/landing-pages/${p.body.id}/versions/${v.body.version}/source`, "GET", undefined, viewer);
+  const html = await app.request(`/landing-pages/${p.body.id}/versions/${v.body.version}/html`, "GET", undefined, viewer);
+  assert.equal(asViewer.status, 200, asViewer.text);
+  assert.equal(html.status, 200, "源与成品同一读权限");
+  if (asViewer.status === 200) assert.equal(asViewer.body.source, p.body.draft);
+  // 别的工作空间：同一个人切到第二个工作空间，读不到第一个空间的页面
+  const ws2 = await app.request("/workspaces", "POST", { name: "第二空间" });
+  assert.equal(ws2.status, 201, ws2.text);
+  const cross = await app.request(`/landing-pages/${p.body.id}/versions/${v.body.version}/source`, "GET", undefined, { headers: { "x-workspace-id": ws2.body.id } });
+  assert.equal(cross.status, 404, cross.text);
 });

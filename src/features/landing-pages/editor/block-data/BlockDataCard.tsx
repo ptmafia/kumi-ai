@@ -3,7 +3,8 @@ import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { selectedBlock } from "./BlockDataBar";
 import type { DataLayerModel } from "./DataLayer";
-import { barNote, compareToAverage, fmtMetric, METRIC_KEYS, metricLabel } from "./model";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { barNote, compareToAverage, fmtMetric, METRIC_KEYS, metricDefinition, metricLabel } from "./model";
 
 /**
  * 检视面板顶上的「这块的数据」小卡（数据层打开、选中区块或区块里的元素时）：四项指标、与全页平均比、有冻结数据时与上一版比。
@@ -35,7 +36,15 @@ export function BlockDataCard({ dl }: { dl: DataLayerModel }) {
             const prev = hasPrev ? fmtMetric(k, v.previous!) : null;
             return (
               <div key={k} className="contents" data-lp-data-card-row={k}>
-                <dt className="text-caption text-ink-3">{metricLabel(k)}</dt>
+                <dt className="text-caption text-ink-3">
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span className="cursor-help">{metricLabel(k)}</span>
+                    </TooltipTrigger>
+                    <TooltipContent className="max-w-64">{metricDefinition(k)}</TooltipContent>
+                  </Tooltip>
+                  <span className="sr-only">{t("（{def}）", { def: metricDefinition(k) })}</span>
+                </dt>
                 <dd className={cn("m-0 text-right text-caption font-medium tabular-nums", v.notable === k ? "text-err-fg" : "text-ink")}>{s}</dd>
                 <dd className="m-0 flex min-w-0 flex-col text-right text-micro">
                   {cmp && <span className={cn(cmp.tone === "bad" ? "text-err-fg" : cmp.tone === "good" ? "text-ok-fg" : "text-ink-3")}>{cmp.text}</span>}

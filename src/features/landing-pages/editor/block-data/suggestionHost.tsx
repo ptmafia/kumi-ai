@@ -71,6 +71,8 @@ export function useSuggestionHostValue(ed: LpEditor, onPreviewChange?: (on: bool
 
   const blocked = !ed.canEdit
     ? t("你只能查看这个落地页")
+    : ed.variant
+      ? t("正在看版本 B：建议是给原版的，切回原版再看改动或采用")
     : ed.aiRunning
       ? t("AI 正在改，等这一轮结束")
       : ed.draft.status === "conflict"

@@ -1,7 +1,16 @@
-// A/B 测试界面的纯函数（计划 2026-11-22-ptengine-native Task 19–20；设计 §4）：状态文案。界面一律叫「A/B 测试 / 测试」，不出现「实验 / 体验」。
-// 不调接口、不碰 DOM。Task 20 在这里补设置与发布前检查的纯函数。
+// A/B 测试界面的纯函数（计划 2026-11-22-ptengine-native Task 19–20；设计 §4；静态稿 p3-01 / p3-02）：
+// 状态文案、流量（合计 100%）、入口前提 → 原因与下一步按钮、发布前检查（阻止 vs 提醒）、转化目标的选项与叫法。
+// 界面一律叫「A/B 测试 / 测试」，不出现「实验 / 体验」（tests/abtests-ui-model.test.ts 扫描本模块文案与英日译文）。不调接口、不碰 DOM。
 import { t } from "@/lib/i18n";
-import type { AbTestStatus } from "../../../shared/abtests/schema.ts";
+import { actionLabel } from "@/features/landing-pages/publish/ptengineModel";
+import type { AbChangedBlock, AbPrereqAction, AbTestPrereq } from "../../../shared/abtests/api.ts";
+import { AB_DEFAULT_WIN_RULE, AB_TEST_ACTIVE, trafficProblem, type AbGoal, type AbTestSettings, type AbTestStatus, type AbTraffic } from "../../../shared/abtests/schema.ts";
+
+/**
+ * 能力标志：发布 A/B 测试（确认卡 + 可恢复编排）在 Task 22 接上。没接上之前不放「发布测试…」按钮——设置抽屉照常给发布前检查，
+ * 不留点了没反应的按钮；Task 22 把它改成 true 并传入发布动作。
+ */
+export const ABTEST_PUBLISH_READY = false;
 
 export const AB_STATUS_LABEL: Record<AbTestStatus, string> = {
   draft: t("abtest::草稿"),
@@ -12,3 +21,227 @@ export const AB_STATUS_LABEL: Record<AbTestStatus, string> = {
   kept: t("abtest::保留原版"),
   stopped: t("abtest::已停止"),
 };
+
+export const isActiveTest = (s: { status: AbTestStatus }) => AB_TEST_ACTIVE.includes(s.status);
+
+// ── 流量 ──
+
+/** 滑杆只拖版本 B 的比例：原版 = 100 − B，所以合计永远是 100%（取整、夹在 1–99） */
+export function trafficFromB(b: number): AbTraffic {
+  const v = Math.min(99, Math.max(1, Math.round(Number.isFinite(b) ? b : 50)));
+  return { control: 100 - v, b: v };
+}
+/** 流量的一句话：均等分配 / 原版 X% · 版本 B Y% / 合计不是 100%（库里坏数据才会出现，发布前检查会拦） */
+export function trafficLine(tr: AbTraffic): string {
+  if (trafficProblem(tr)) return t("合计 {sum}%，必须是 100%", { sum: tr.control + tr.b });
+  if (tr.control === tr.b) return t("均等分配：一半访客看原版、一半看版本 B。");
+  return t("{c}% 的访客看原版、{b}% 看版本 B。", { c: tr.control, b: tr.b });
+}
+
+// ── 「B 改了」 ──
+
+/** 一个改动块的标记：在版本 B 里看（B 改了 / B 新增 / B 删掉 / B 挪了位置）；在原版里看（B 有另一版 / B 新增 / B 里删掉了） */
+export function changeLabel(c: Pick<AbChangedBlock, "change">, view: "b" | "original"): string {
+  if (view === "original") return c.change === "removed" ? t("B 里删掉了") : c.change === "added" ? t("B 新增") : t("B 有另一版");
+  switch (c.change) {
+    case "added":
+      return t("B 新增");
+    case "removed":
+      return t("B 删掉");
+    case "moved":
+      return t("B 挪了位置");
+    default:
+      return t("B 改了");
+  }
+}
+/** 切换上的「版本 B · 改了 N 处」 */
+export const variantTabLabel = (n: number | null) => (n === null ? t("版本 B") : n === 0 ? t("版本 B · 还没改") : t("版本 B · 改了 {n} 处", { n }));
+
+// ── 入口前提 → 原因与下一步按钮 ──
+
+const EXTERNAL = new Set<AbPrereqAction["kind"]>(["open_ptengine_settings", "enable_v5", "open_ptengine", "upgrade_plan"]);
+
+export type PrereqButton = { action: AbPrereqAction; label: string; external: boolean };
+export type PrereqView = {
+  title: string;
+  body: string;
+  /** 主按钮（调用者能做的第一个动作）；没有能做的为 null（只有「知道了」） */
+  primary: PrereqButton | null;
+  secondary: PrereqButton[];
+  /** 不能做的那一步找谁（「请联系 Aki 重新连接档案。」）；没有为 null */
+  blocked: string | null;
+};
+
+function prereqActionLabel(a: AbPrereqAction): string {
+  if (a.kind === "upgrade_plan") return t("到 Ptengine 升级");
+  if (a.kind === "recheck_plan") return t("重新检查");
+  return actionLabel(a.kind, { state: "not_published", pending: false, kept: null });
+}
+
+function contactLine(a: AbPrereqAction): string {
+  const name = a.contact?.name?.trim();
+  if ("needs" in a && a.needs === "login") return t("这一步需要登录 Kumi。");
+  if (a.kind === "reconnect") return name ? t("请联系 {name} 重新连接档案。", { name }) : t("请联系档案的管理者重新连接。");
+  if (a.kind === "publish" || a.kind === "publish_to_domain") return name ? t("请联系 {name} 发布这个页面。", { name }) : t("请联系有这个页面编辑权限的人发布。");
+  if (a.kind === "choose_profile" || a.kind === "open_domain" || a.kind === "recheck_registration") return name ? t("请联系域名的所有者 {name} 处理。", { name }) : t("请联系域名的所有者处理。");
+  if (a.kind === "request_access") return name ? t("请 {name} 把这个档案共享给你。", { name }) : t("请工作空间的所有者把这个档案共享给你。");
+  if (a.kind === "recheck_plan") return t("查看者不能重新检查，请联系工作空间的成员或管理者");
+  return name ? t("请联系 {name} 处理。", { name }) : t("请联系有权限的人处理。");
+}
+
+/**
+ * 入口前提不满足时说什么、给哪个按钮（entry reason to action）：按服务端给的第一个原因写标题与正文，按 actions 给按钮——
+ * 第一个能做的是主按钮（与发布页同一个动作、同一个叫法），不能做的写找谁。o.host：页面所在的域名（没有为 null）；o.url：现在的地址。
+ * ok 的前提返回 null（直接新建）。
+ */
+export function prereqView(p: AbTestPrereq, o: { host: string | null; url: string | null }): PrereqView | null {
+  if (p.ok || !p.code) return null;
+  const profile = p.profile?.name ?? "";
+  const host = o.host ?? "";
+  let title = t("这个页面现在还不能做 A/B 测试");
+  let body = "";
+  switch (p.code) {
+    case "abtest_not_on_domain":
+      if (p.reason === "not_published") {
+        title = t("先把页面发布到你的域名");
+        body = t("A/B 测试由 Ptengine 在访客的浏览器里分流，只能跑在已经发布到你自己域名上的页面。这个页面还没发布。");
+      } else if (p.reason === "domain_issue") {
+        title = t("页面所在的域名现在不可用");
+        body = t("A/B 测试要在你的域名上分流，域名「{host}」现在用不了：先在域名详情里处理。", { host });
+      } else {
+        title = t("先把页面发布到你的域名");
+        body = o.url
+          ? t("A/B 测试由 Ptengine 在访客的浏览器里分流，只能跑在你自己域名上的页面。现在的地址是 {url}；发到你的域名后就能新建，旧地址会自动跳到新地址。", { url: o.url })
+          : t("A/B 测试由 Ptengine 在访客的浏览器里分流，只能跑在你自己域名上的页面。发到你的域名后就能新建。");
+      }
+      break;
+    case "abtest_no_profile":
+      title = t("域名还没归到 Ptengine 档案");
+      body =
+        p.reason === "no_access"
+          ? t("「{host}」所属的 Ptengine 档案没有共享给你。A/B 测试需要档案来分流和统计。", { host })
+          : t("「{host}」还没归到 Ptengine 档案。A/B 测试需要档案来分流和统计：给域名选一个档案。", { host });
+      break;
+    case "abtest_awaiting_registration":
+      title = t("等 Ptengine 登记这个域名");
+      body = t("档案「{profile}」还没开始采集「{host}」。登记好之后就能新建 A/B 测试。", { profile, host });
+      break;
+    case "abtest_profile_reconnect":
+      title = t("档案需要重新连接");
+      body = t("档案「{profile}」需要重新连接，暂时不能新建或发布 A/B 测试。", { profile });
+      break;
+    case "abtest_plan_excludes_ab":
+      title = t("这个档案还不能发布 A/B 测试");
+      body =
+        p.reason === "no_package"
+          ? t("在 Ptengine 里查不到档案「{profile}」的套餐，按不含 A/B 测试处理。升级或确认套餐后回到这里重新检查。", { profile })
+          : t("档案「{profile}」的 Ptengine 套餐不含 A/B 测试。升级后回到这里就能新建。", { profile });
+      break;
+    case "abtest_plan_unchecked":
+      title = t("这次没能确认档案的套餐");
+      body = t("Ptengine 暂时没有回答（{code}），不知道档案「{profile}」的套餐含不含 A/B 测试。稍后重新检查。", { code: p.reason ?? "-", profile });
+      break;
+    case "abtest_profile_cannot_publish":
+      title = t("这个档案还不能发布 A/B 测试");
+      body =
+        p.reason === "v5_not_enabled"
+          ? t("档案「{profile}」要先在 Ptengine 开通新版分析，开通后回到这里重新检查。", { profile })
+          : p.reason === "v5_unchecked"
+            ? t("还没确认档案「{profile}」能不能用新版分析，重新检查一次。", { profile })
+            : t("Ptengine 还没有为档案「{profile}」开放 A/B 测试发布。请联系你的 Ptengine 客户经理开通。", { profile });
+      break;
+  }
+  const doable = p.actions.filter((a) => a.allowed && (!EXTERNAL.has(a.kind) || !!("href" in a && a.href)));
+  const buttons = doable.map((a) => ({ action: a, label: prereqActionLabel(a), external: EXTERNAL.has(a.kind) }));
+  const lines = [...new Set(p.actions.filter((a) => !a.allowed).map(contactLine))];
+  return { title, body, primary: buttons[0] ?? null, secondary: buttons.slice(1), blocked: lines.length ? lines.join(" ") : null };
+}
+
+// ── 发布前检查 ──
+
+export type AbCheckKey = "checking" | "no_changes" | "no_goal" | "traffic" | "prereq" | "unpublished" | "no_hypothesis" | "anti_flicker_off" | "low_win_rate" | "plan_unchecked";
+export type AbCheck = { key: AbCheckKey; level: "block" | "warn"; title: string; detail: string };
+
+/**
+ * 发布前检查（pre-publish checks block vs warn）：
+ *   阻止——版本 B 没有改动、没有目标、流量合计不是 100%、档案需要重新连接、档案不能发布（以及页面不在档案域名上等前提不满足）；前提还在查时也先不放行；
+ *   提醒——原版有没发布的改动（对照组是线上版本，这些改动不进测试）、没写假设、关了防闪烁、胜率门槛低于默认、这次没能确认套餐（发布时会再查一次）。
+ * 返回的顺序：阻止项在前。
+ */
+export function prePublishChecks(i: {
+  changes: number;
+  settings: AbTestSettings;
+  prereq: Pick<AbTestPrereq, "ok" | "code" | "profile"> | null;
+  original: { unpublished: boolean; liveVersion: number | null };
+}): AbCheck[] {
+  const block: AbCheck[] = [];
+  const warn: AbCheck[] = [];
+  const tr = i.settings.traffic;
+  if (i.changes === 0) block.push({ key: "no_changes", level: "block", title: t("版本 B 还没有改动"), detail: t("先在版本 B 里改要测的块，两版一样就测不出差别。") });
+  if (!i.settings.goal) block.push({ key: "no_goal", level: "block", title: t("还没有转化目标"), detail: t("没有目标就算不出哪个版本更好。") });
+  if (trafficProblem(tr)) block.push({ key: "traffic", level: "block", title: t("流量合计 {sum}%", { sum: tr.control + tr.b }), detail: t("原版 {c}% + 版本 B {b}%，合计必须是 100%。", { c: tr.control, b: tr.b }) });
+  if (!i.prereq) block.push({ key: "checking", level: "block", title: t("正在检查页面与档案"), detail: t("确认页面在你的域名上、档案连接正常、能发布 A/B 测试。") });
+  else if (!i.prereq.ok && i.prereq.code === "abtest_plan_unchecked")
+    warn.push({ key: "plan_unchecked", level: "warn", title: t("这次没能确认档案的套餐"), detail: t("发布时会再向 Ptengine 确认一次；套餐不含 A/B 测试时发不出去。") });
+  else if (!i.prereq.ok)
+    block.push({
+      key: "prereq",
+      level: "block",
+      title:
+        i.prereq.code === "abtest_profile_reconnect"
+          ? t("档案「{name}」需要重新连接", { name: i.prereq.profile?.name ?? "" })
+          : i.prereq.code === "abtest_plan_excludes_ab" || i.prereq.code === "abtest_profile_cannot_publish"
+            ? t("这个档案还不能发布 A/B 测试")
+            : t("页面现在不在可以测试的域名上"),
+      detail: t("点「处理」看原因和下一步。"),
+    });
+  if (i.original.unpublished)
+    warn.push({
+      key: "unpublished",
+      level: "warn",
+      title: t("原版有还没发布的改动"),
+      detail: i.original.liveVersion
+        ? t("测试的原版是线上第 {v} 版，草稿里没发布的改动不会进测试。想一起测，先发布原版。", { v: i.original.liveVersion })
+        : t("测试的原版是线上版本，草稿里没发布的改动不会进测试。想一起测，先发布原版。"),
+    });
+  if (!i.settings.hypothesis.trim()) warn.push({ key: "no_hypothesis", level: "warn", title: t("还没写假设"), detail: t("写下为什么觉得版本 B 会更好，测完回看结论时用得上。") });
+  if (!i.settings.antiFlicker) warn.push({ key: "anti_flicker_off", level: "warn", title: t("防闪烁关着"), detail: t("访客可能先看到原版、再跳成版本 B。") });
+  if (i.settings.winRule.minWinRate < AB_DEFAULT_WIN_RULE.minWinRate)
+    warn.push({ key: "low_win_rate", level: "warn", title: t("胜率门槛低于 {n}%", { n: AB_DEFAULT_WIN_RULE.minWinRate }), detail: t("判出的胜者更可能只是偶然。") });
+  return [...block, ...warn];
+}
+export const publishBlocked = (checks: readonly AbCheck[]) => checks.some((c) => c.level === "block");
+
+// ── 转化目标 ──
+
+/** 下拉里的一项：value 是选择框里的值（form / cta:<data-pt-id> / goal:<编号>） */
+export type GoalOption = { value: string; goal: AbGoal; label: string; group: "page" | "ptengine" };
+export const goalValue = (g: AbGoal | null): string => (!g ? "" : g.kind === "form_submit" ? "form" : g.kind === "cta_click" ? `cta:${g.ptId}` : `goal:${g.goalId}`);
+
+/**
+ * 转化目标的选项：页面上（页面有 Kumi 表单时「Kumi 表单提交」、两版都有的按钮的「点击『…』」）+ 档案里已有的 Ptengine 转化目标（usePageGoal 取到的）。
+ * 现在选着的目标不在列表里（按钮删掉了、目标列表没取到）时也留一项，不让选择框变空。
+ */
+export function goalOptions(i: { hasForm: boolean; buttons: { id: string; label: string }[]; goals: { id: string; label: string }[]; current: AbGoal | null }): GoalOption[] {
+  const out: GoalOption[] = [];
+  if (i.hasForm) out.push({ value: "form", goal: { kind: "form_submit" }, label: t("Kumi 表单提交"), group: "page" });
+  for (const b of i.buttons) out.push({ value: `cta:${b.id}`, goal: { kind: "cta_click", ptId: b.id }, label: t("点击「{name}」", { name: b.label }), group: "page" });
+  for (const g of i.goals) out.push({ value: `goal:${g.id}`, goal: { kind: "ptengine_goal", goalId: g.id }, label: g.label, group: "ptengine" });
+  const cur = goalValue(i.current);
+  if (i.current && !out.some((o) => o.value === cur))
+    out.push({
+      value: cur,
+      goal: i.current,
+      label: i.current.kind === "form_submit" ? t("Kumi 表单提交") : i.current.kind === "cta_click" ? t("点击按钮（{id}）", { id: i.current.ptId }) : t("Ptengine 转化目标（{id}）", { id: i.current.goalId }),
+      group: i.current.kind === "ptengine_goal" ? "ptengine" : "page",
+    });
+  return out;
+}
+
+/** 目标下面那行说明 */
+export function goalHint(g: AbGoal | null): string {
+  if (!g) return t("选一个目标：按它算每个版本的达成和胜率。");
+  if (g.kind === "form_submit") return t("Kumi 表单提交时同时发给 Ptengine，按这个事件算每个版本的达成。");
+  if (g.kind === "cta_click") return t("访客点这个按钮记一次达成（两个版本里都有这个按钮）。");
+  return t("按档案里这个 Ptengine 转化目标算每个版本的达成。");
+}

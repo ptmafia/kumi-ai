@@ -80,7 +80,11 @@ const TITLE_REFRESH_DELAY_MS = 4000;
 /** loading 骨架屏 · ready 已加载 · notFound 会话不存在（404）· forbidden 没有权限看（403，走查 K-27）· error 其他加载错误（原地报错 + 重试，spec §14.2） */
 export type ConversationStatus = "loading" | "ready" | "notFound" | "forbidden" | "error";
 
-export function useConversation({ sessionId, data, refresh }: { sessionId: string; data: Bootstrap; refresh: () => Promise<void> }) {
+/**
+ * sendPrefix：宿主声明的这条话的上下文，发出去的话前面带上它（与「学一下：」同一种做法，用户在对话里看得到）——
+ * 落地页编辑器在看 A/B 测试的版本 B 时是「在版本 B 里改：」，AI 据此改版本 B（module_edit 的 variant）。斜杠命令与编辑重发不带。
+ */
+export function useConversation({ sessionId, data, refresh, sendPrefix }: { sessionId: string; data: Bootstrap; refresh: () => Promise<void>; sendPrefix?: string | null }) {
   // 能在会话里发消息、处理确认、存产出：成员以上（K-23）；「以后自动允许」改的是 Agent 配置，要编辑者以上
   const canEdit = canRun(data.workspace.role);
   const canConfigure = canConfigureRole(data.workspace.role);
@@ -964,8 +968,9 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
       const blocker = attachmentsBlocker(attachments);
       if (blocker) return void toast.error(blocker);
       // / 技能或模板可以和 @ 引用、附件同用（docs/superpowers/specs/2026-10-08-composer-design.md §2）
+      const sent = !cmd && sendPrefix && text ? `${sendPrefix}${text}` : text;
       const go = () =>
-        void doSend(text, attachments.length ? attachments : undefined, references.length ? references : undefined, {
+        void doSend(sent, attachments.length ? attachments : undefined, references.length ? references : undefined, {
           ...(cmd ? { command: cmd } : {}),
           reasoningLevel: reasoning,
           mention: mentionOf(responderAgent),

@@ -43,6 +43,8 @@ export type FormTab = (typeof FORM_TABS)[number];
 export const LANDING_PAGE_TABS = ["edit", "preview", "publish", "data"] as const;
 /** 编辑器打开时开着区块数据层（#/landing-pages/<id>/edit/data；发布页「在编辑器里看区块数据」→ 编辑器数据层 Task 15 读 route.section） */
 export const LP_EDITOR_DATA_LAYER = "data";
+/** 编辑器打开时看的是 A/B 测试的版本 B（#/landing-pages/<id>/edit/b；预览同样 #/landing-pages/<id>/preview/b）：发布页「在编辑器里改版本 B」、新建测试后直接进 */
+export const LP_EDITOR_VARIANT_B = "b";
 export type LandingPageTab = (typeof LANDING_PAGE_TABS)[number];
 /**
  * 打开区块数据层时定位到哪一块、按什么取数（#/landing-pages/<id>/edit/data?block=…&device=phone&from=…&to=…；企划构成里点数字过来，Task 17）：
@@ -492,7 +494,7 @@ function parse(raw: string): Route {
       }
       const tab = inList(LANDING_PAGE_TABS, seg[2]) && seg[2] !== "edit" ? seg[2] : undefined;
       // 发布页的分区（#/landing-pages/<id>/publish/seo）；编辑器打开时要开着的层（#/landing-pages/<id>/edit/data = 区块数据层，发布页「在编辑器里看区块数据」）
-      const section = (tab === "publish" || (seg[2] === "edit" && !tab)) && seg[3] && /^[a-z0-9_-]{1,40}$/.test(seg[3]) ? seg[3] : undefined;
+      const section = (tab === "publish" || (tab === "preview" && seg[3] === LP_EDITOR_VARIANT_B) || (seg[2] === "edit" && !tab)) && seg[3] && /^[a-z0-9_-]{1,40}$/.test(seg[3]) ? seg[3] : undefined;
       const at = !tab && section === LP_EDITOR_DATA_LAYER ? lpDataAt(query) : null;
       return { name: "landingPageEdit", id: seg[1], ...(tab ? { tab } : {}), ...(section ? { section } : {}), ...(at ? { at } : {}) };
     }

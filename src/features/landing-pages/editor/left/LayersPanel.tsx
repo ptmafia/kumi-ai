@@ -14,6 +14,9 @@ function libShellsOf(source: string): Map<string, string> {
   return new Map(Array.from(doc.querySelectorAll('[data-pt-component="lib"][data-pt-id]')).map((el) => [el.getAttribute("data-pt-id")!, el.getAttribute("data-pt-component-id") ?? ""]));
 }
 
+/** 图层上的 A/B 测试标记：顶层区块 id → 标记（「B 改了」「B 新增」；原版里「B 有另一版」）；removed：版本 B 里删掉的块（列在末尾，原版照常显示） */
+export type LayerAbMarks = { byId: ReadonlyMap<string, string>; removed: readonly { id: string; name: string }[] };
+
 const KIND_ICON: Record<string, typeof Box> = { section: LayoutTemplate, container: Box, text: Type, button: MousePointerClick, link: Link2, image: Image, video: Video, shape: Shapes, component: Puzzle };
 
 /** 拖到一行的上 1/4 = 放在前面，下 1/4 = 放在后面，中间 = 放进去（只有容器 / 区块能放进去，判据以 canMove 为准） */
@@ -27,7 +30,7 @@ export function dropPositionAt(offsetY: number, height: number, container: boole
  * 图层（静态稿 06 左栏）：以区块为根的树（合成层不出现、内置组件是叶子）。点一行选中并把画布转过去；⇧ 点多选；
  * 双击或 F2 改名（写 data-pt-name）；拖动排序 / 移进容器（落点合法性以编辑器 canMove 为准，不合法不落）；悬停在画布上描边。
  */
-export function LayersPanel({ session, locked, componentsKey }: { session: EditorSession; locked: boolean; componentsKey: number }) {
+export function LayersPanel({ session, locked, componentsKey, abMarks }: { session: EditorSession; locked: boolean; componentsKey: number; abMarks?: LayerAbMarks }) {
   const { handle } = session;
   const tick = useSyncExternalStore(session.tick.subscribe, session.tick.get);
   const [names, setNames] = useState<Map<string, string>>(new Map());
@@ -158,6 +161,11 @@ export function LayersPanel({ session, locked, componentsKey }: { session: Edito
               onKeyDown={(e) => e.key === "F2" && !locked && setRenaming(item.ptId)}
             >
               <span className="min-w-0 flex-1 truncate">{labelOf(item)}</span>
+              {depth === 0 && abMarks?.byId.get(item.ptId) && (
+                <span className="ml-1 shrink-0 text-micro font-normal text-accent-ink" data-lp-layer-ab={item.ptId}>
+                  {abMarks.byId.get(item.ptId)}
+                </span>
+              )}
             </button>
           )}
         </div>
@@ -172,6 +180,14 @@ export function LayersPanel({ session, locked, componentsKey }: { session: Edito
   return (
     <ul role="tree" aria-label={t("图层")} aria-multiselectable className="m-0 list-none px-1.5 py-2" data-lp-layers onMouseLeave={() => handle.highlight(null)}>
       {items.map((i) => row(i, 0))}
+      {abMarks?.removed.map((r) => (
+        <li key={`removed-${r.id}`} role="treeitem" aria-selected={false} aria-disabled className="flex h-7 items-center gap-1 rounded-md pr-1 pl-1 text-caption text-ink-4" data-lp-layer-removed={r.id} title={t("版本 B 里删掉了这块；原版照常显示")}>
+          <span className="size-4 shrink-0" />
+          <LayoutTemplate aria-hidden className="size-3.5 shrink-0" />
+          <span className="min-w-0 flex-1 truncate line-through">{r.name}</span>
+          <span className="ml-1 shrink-0 text-micro text-accent-ink">{t("B 删掉")}</span>
+        </li>
+      ))}
     </ul>
   );
 }

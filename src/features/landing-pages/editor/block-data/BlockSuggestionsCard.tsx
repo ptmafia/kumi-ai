@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, Eye, ExternalLink, RotateCcw, Sparkles, TriangleAlert } from "lucide-react";
+import { Check, Eye, ExternalLink, RotateCcw, Sparkles, SquareSplitHorizontal, TriangleAlert } from "lucide-react";
 import type { BlockSuggestionsDetails, SuggestionState } from "../../../../../shared/landing-pages/block-suggestions.ts";
 import { LP_EDITOR_DATA_LAYER } from "@/app/routes";
 import { go } from "@/app/useRoute";
@@ -9,12 +9,14 @@ import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { landingSuggestionStates } from "../../api";
 import { useSuggestionHost } from "./suggestionHost";
+import { useAbTestHost } from "@/features/abtests/host";
 import { changesSummary, evidenceCompare, evidenceHead, evidenceLine, sourceLine } from "./suggestionText";
 
 /**
  * 对话里的区块数据建议卡（lp_block_suggest 的结果，计划 2026-11-22-ptengine-native Task 16；静态稿 p2-03）：
  * 2–3 条诊断，每条带证据（区块、指标、与全页或上一版比——数字由服务端从区块数据里取）、改动摘要；三个动作——
- * 「看改动」在画布上面的只读预览层里逐处强调（不写草稿、不动撤销历史）、「采用」一笔可撤回修订（toast「已改 · 撤回」）；「做成 A/B 测试」第 3 期连同动作一起加。
+ * 「看改动」在画布上面的只读预览层里逐处强调（不写草稿、不动撤销历史）、「采用」一笔可撤回修订（toast「已改 · 撤回」）；
+ * 「做成 A/B 测试」（拿不准就先测）：新建测试，版本 B 预填这条建议的改动、名称与假设取自这条建议，建好切到版本 B（第 3 期，abtests/host.ts）。
  * 证据行悬停：在画布上描出那一块。
  * 状态从服务端取（刷新、换设备一样）：已采用（可撤回）/ 已撤回（可再采用）/ 碰到的块改过了（按现在的内容重新给建议）。不会自动发布。
  * 在会话页（没有打开的编辑器）只给「在编辑器里打开」。
@@ -22,6 +24,8 @@ import { changesSummary, evidenceCompare, evidenceHead, evidenceLine, sourceLine
 export function BlockSuggestionsCard({ stepId, details, onAsk, canEdit }: { stepId: string; details: BlockSuggestionsDetails; onAsk?: (text: string) => void; canEdit: boolean }) {
   const host = useSuggestionHost();
   const inEditor = !!host && host.pageId === details.pageId;
+  const ab = useAbTestHost();
+  const abHere = inEditor && !!ab && ab.pageId === details.pageId ? ab : null;
   const [states, setStates] = useState<Map<string, SuggestionState> | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const rev = inEditor ? host.rev : 0;
@@ -173,6 +177,7 @@ export function BlockSuggestionsCard({ stepId, details, onAsk, canEdit }: { step
                       {busy === s.key ? <Spinner className="size-3" /> : <Check />}
                       {t("采用")}
                     </Button>
+                    {abHere && <MakeAbTest ab={abHere} origin={`lpbs:${stepId}:${s.key}`} onMake={() => abHere.makeFromSuggestion(details.sessionId, stepId, s.key)} />}
                   </>
                 ) : null}
               </div>
@@ -191,5 +196,25 @@ function AdoptedNote({ rev }: { rev?: number }) {
       <Check aria-hidden className="size-3.5" />
       {rev !== undefined ? t("已采用 · 修订 r{rev}", { rev }) : t("已采用")}
     </span>
+  );
+}
+
+/**
+ * 「做成 A/B 测试」：这一页还没有没结束的测试时新建（前提不满足时由宿主弹出原因与同一个按钮）；已经由这条建议做成了——「打开版本 B」；
+ * 已经有别的测试（同一页同时只能有一个）——给「打开现在的 A/B 测试」，不放点不了的按钮。
+ */
+function MakeAbTest({ ab, origin, onMake }: { ab: NonNullable<ReturnType<typeof useAbTestHost>>; origin: string; onMake: () => void }) {
+  if (ab.active)
+    return (
+      <Button size="sm" variant="ghost" onClick={ab.openB} data-lp-suggestion-abtest-open={ab.active.origin === origin ? "this" : "other"}>
+        <SquareSplitHorizontal />
+        {ab.active.origin === origin ? t("已做成 A/B 测试 · 打开版本 B") : t("这页已有 A/B 测试 · 打开版本 B")}
+      </Button>
+    );
+  return (
+    <Button size="sm" variant="secondary" disabled={!!ab.blocked || ab.busy} title={ab.blocked ?? t("拿不准就先测：版本 B 预填这条建议的改动，原版不动")} onClick={onMake} data-lp-suggestion-abtest>
+      {ab.busy ? <Spinner className="size-3" /> : <SquareSplitHorizontal />}
+      {t("做成 A/B 测试")}
+    </Button>
   );
 }

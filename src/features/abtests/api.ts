@@ -1,0 +1,29 @@
+/**
+ * A/B 测试接口的前端封装（契约 shared/abtests/api.ts 文件头，服务端 server/abtests/api.ts；计划 2026-11-22-ptengine-native Task 19–20）。
+ * 错误照 api() 的约定抛出 { status, code, message, details }：409 abtest_prereq 带 details.prereq、409 abtest_page_busy 带 details.id、
+ * 409 abtest_shell_changed 带 details.what（版本 B 只保存区块）。回收站走资产接口。
+ */
+import { api, del, patch, post, put } from "@/api";
+import type { AbChangedBlock, AbTestPrereq, AbTestSummary, AbTestView, AbVariantSource } from "../../../shared/abtests/api.ts";
+import type { AbTestSettingsPatch } from "../../../shared/abtests/schema.ts";
+
+const enc = encodeURIComponent;
+
+/** 第 2 期 AI 区块建议（「做成 A/B 测试」）：版本 B 预填这条建议的改动，名称与假设取它的标题与依据 */
+export type AbFromSuggestion = { sessionId: string; stepId: string; key: string };
+
+export const abTestPrereq = (pageId: string) => api<AbTestPrereq>(`/landing-pages/${enc(pageId)}/ab-test-prereq`);
+/** 动作 recheck_plan 带的 api（/landing-pages/:id/ab-test-prereq/recheck）：重新读档案套餐，回新的前提 */
+export const recheckAbTestPrereq = (path: string) => post<AbTestPrereq>(path, {});
+export const listPageAbTests = (pageId: string) => api<{ tests: AbTestSummary[] }>(`/landing-pages/${enc(pageId)}/ab-tests`);
+export const createAbTest = (pageId: string, from?: AbFromSuggestion) => post<AbTestView>(`/landing-pages/${enc(pageId)}/ab-tests`, from ? { from } : {});
+export const getAbTest = (id: string) => api<AbTestView>(`/ab-tests/${enc(id)}`);
+export const updateAbTest = (id: string, body: { name?: string; settings?: AbTestSettingsPatch }) => patch<AbTestView>(`/ab-tests/${enc(id)}`, body);
+export const getAbVariant = (id: string) => api<AbVariantSource>(`/ab-tests/${enc(id)}/variant`);
+export const saveAbVariant = (id: string, baseRev: number, source: string) => put<{ rev: number; source?: string }>(`/ab-tests/${enc(id)}/variant`, { baseRev, source });
+export const abTestChanges = (id: string) => api<{ blocks: AbChangedBlock[] }>(`/ab-tests/${enc(id)}/changes`);
+/** 建测试时的线上版本的源（「还原成原版」「和原版对照」取那一块；发布时的对照组就是它） */
+export const landingVersionSource = (pageId: string, version: number) => api<{ source: string }>(`/landing-pages/${enc(pageId)}/versions/${version}/source`);
+/** 草稿状态的测试进回收站（可恢复）；进行中的服务端 409 abtest_running */
+export const trashAbTest = (id: string) => del(`/assets/${enc(id)}`);
+export const restoreAbTest = (id: string) => post(`/assets/${enc(id)}/restore`);

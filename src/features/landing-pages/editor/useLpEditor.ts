@@ -5,7 +5,10 @@
  *   - 撤销栈：编辑器自己的历史（含 AI 应用的那一步），⌘Z 撤完照常自动保存；
  *   - AI：发送前先存掉没存的改动再 aiStartTurn（controller.beforeSend）；运行真实结束（完成 / 停止 / 出错，controller.aiLockNext）才 aiEndTurn；module_edited 接得上就 aiApplyBlock 同一组 op，
  *     被拒或跳号整份重载；
- *   - 只读（查看者、冲突待重载）：用编辑器的 AI 锁定挡住一切编辑（选中、看都照常）。
+ *   - 只读（查看者、冲突待重载）：用编辑器的 AI 锁定挡住一切编辑（选中、看都照常）；
+ *   - A/B 测试的版本 B（variant，计划 2026-11-22-ptengine-native Task 20）：同一个编辑器换成读写版本 B（GET / PUT /ab-tests/:id/variant）。
+ *     切换前宿主先 flush；切换时整份载入（撤销栈清空）、期间锁住。版本 B 只存区块：一步编辑动到了外壳（字体、主题颜色……两版共用）当场撤回并说明；
+ *     服务端回 409 abtest_shell_changed（原版的共用部分刚被改过）时记下 sharedRejected，横幅说明并给重新载入。
  */
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
@@ -14,6 +17,9 @@ import { canEdit as canEditRole } from "@/app/permissions";
 import { useModuleDraft } from "@/features/modules/useModuleDraft";
 import type { ModuleEditedEvent } from "@/features/modules/moduleEvents";
 import { t } from "@/lib/i18n";
+import type { ApiError } from "@/lib/apiClient";
+import { getAbVariant, saveAbVariant } from "@/features/abtests/api";
+import { shellOf } from "@/features/abtests/dom";
 import { checkLandingPage, getLandingPage, landingComponentsCatalog, saveLandingDraft } from "../api";
 import { aiLockNext, beforeSend as planBeforeSend, editedAction, type AiLock, type AiLockEvent } from "./controller";
 import { createStore, mediaRewriteOps, openEditor, type EditorSession } from "./editorHost";
@@ -59,12 +65,14 @@ function errorToast(code: string): string | null {
 }
 
 export type AiRequest = { id: number; text: string; send: boolean; skill?: string };
+/** 编辑的是 A/B 测试的版本 B：testId 是测试资产；editable = 测试还是草稿（发布后版本 B 只读） */
+export type LpVariant = { testId: string; editable: boolean } | null;
 
 const emptyStore = createStore(0);
 /** 发出去后运行一直没起来时的兜底解锁（正常情况下锁跟着运行的真实开始 / 结束走） */
 const SAFETY_MS = 120_000;
 
-export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0]) {
+export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0], variant: LpVariant = null) {
   const [record, setRecord] = useState<LandingPageRecord | null>(null);
   const [loadError, setLoadError] = useState<{ status?: number; message: string } | null>(null);
   const [session, setSession] = useState<EditorSession | null>(null);
@@ -84,11 +92,25 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0])
   const previewGuard = useRef<(() => void) | null>(null);
   const setPreviewGuard = useCallback((fn: (() => void) | null) => void (previewGuard.current = fn), []);
 
+  // 版本 B：载入按现在要看的（variantRef），保存按草稿载入时对的那一份（loadedFor）——切换途中还没存的改动不会存错地方
+  const variantRef = useRef(variant);
+  variantRef.current = variant;
+  const loadedFor = useRef<string | null>(null);
+  const [sharedRejected, setSharedRejected] = useState<string | null>(null);
   const load = useCallback(async () => {
     try {
+      const v = variantRef.current;
+      if (v) {
+        const [r, b] = await Promise.all([getLandingPage(id), getAbVariant(v.testId)]);
+        setRecord(r);
+        setLoadError(null);
+        loadedFor.current = v.testId;
+        return { rev: b.rev, value: b.source };
+      }
       const r = await getLandingPage(id);
       setRecord(r);
       setLoadError(null);
+      loadedFor.current = null;
       return { rev: r.draftRev, value: r.draft };
     } catch (e) {
       const err = e as { status?: number; message?: string };
@@ -98,6 +120,18 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0])
   }, [id]);
   const save = useCallback(
     async (baseRev: number, source: string) => {
+      const testId = loadedFor.current;
+      if (testId) {
+        try {
+          const r = await saveAbVariant(testId, baseRev, source);
+          if (r.source && r.source !== source) rewritten.current = r.source;
+          return { rev: r.rev };
+        } catch (e) {
+          const err = e as ApiError;
+          if (err.code === "abtest_shell_changed") setSharedRejected(String(err.details?.what ?? "shell"));
+          throw e;
+        }
+      }
       const r = await saveLandingDraft(id, baseRev, source);
       if (r.source && r.source !== source) rewritten.current = r.source;
       return { rev: r.rev };
@@ -106,7 +140,14 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0])
   );
   const draft = useModuleDraft<string>(load, save);
 
-  const canEdit = canEditRole(role) && (record?.permission === "edit" || record?.permission === "manage");
+  const canEdit = canEditRole(role) && (record?.permission === "edit" || record?.permission === "manage") && (!variant || variant.editable);
+  /** 正在换版本（原版 ↔ 版本 B）：载入新的那一份之前锁住，不让改动落到半路 */
+  const [switching, setSwitching] = useState(false);
+  /** 换版本后要整份载入一次（两份源一样时也要：撤销栈不能跨版本） */
+  const [switchSeq, setSwitchSeq] = useState(0);
+  const forceLoad = useRef(false);
+  /** 编辑器里这份源的外壳（版本 B 只改区块：一步编辑动了外壳就当场撤回） */
+  const baseShell = useRef<string | null>(null);
   // AI 锁定：发送 → 等运行开始（pending）→ 运行中（running）→ 运行真实结束才解开（controller.aiLockNext）
   const [lock, setLock] = useState<AiLock>({ pending: false, running: false });
   const aiRunning = lock.running || lock.pending;
@@ -115,6 +156,9 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0])
   const viewer = !canEdit;
   const viewerRef = useRef(viewer);
   viewerRef.current = viewer;
+  /** 对页面有编辑权限（版本 B 只读是因为测试发布了，不是因为只能查看） */
+  const canEditRef = useRef(false);
+  canEditRef.current = canEditRole(role) && (record?.permission === "edit" || record?.permission === "manage");
   const reverting = useRef(false);
 
   // ── 挂编辑器 ──
@@ -155,11 +199,26 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0])
       } finally {
         reverting.current = false;
       }
-      toast(t("你只能查看这个落地页，改动没有保留"), { id: "lp-viewer-revert" });
+      toast(loadedFor.current && canEditRef.current ? t("A/B 测试已经发布，版本 B 现在不能改：停止或推全之后再改") : t("你只能查看这个落地页，改动没有保留"), { id: "lp-viewer-revert" });
       return;
     }
     const html = s.handle.getHtml();
     if (html === editorHtml.current) return;
+    // 版本 B：这一步动了两版共用的外壳（字体、主题颜色、<head>）——当场撤回，就地说明在原版里改
+    if (loadedFor.current && baseShell.current !== null && shellOf(html) !== baseShell.current) {
+      reverting.current = true;
+      try {
+        s.handle.undo();
+      } finally {
+        reverting.current = false;
+      }
+      toast(t("这一步改的是两版共用的部分（字体、主题颜色这类），版本 B 里不能改"), {
+        id: "lp-variant-shared",
+        description: t("切到原版改，两版一起生效；版本 B 只改块的内容、增删块、移动块。"),
+        duration: 8000,
+      });
+      return;
+    }
     editorHtml.current = html;
     draft.setValue(html);
   }, [draft]);
@@ -187,6 +246,7 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0])
       if ("rejection" in r) return setRejection(r.rejection);
       made = r.session;
       editorHtml.current = r.session.handle.getHtml();
+      baseShell.current = shellOf(editorHtml.current);
       sessionRef.current = r.session;
       setSession(r.session);
       // 打开过程中编辑器问过的库组件（那时会话还没就位）：现在补上
@@ -209,12 +269,35 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0])
   // 草稿被外面换了（重载、版本恢复、冲突后重新载入）：整份载入编辑器（撤销栈清空）
   useEffect(() => {
     const s = session;
-    if (!s || value === null || value === editorHtml.current) return;
+    if (!s || value === null || (value === editorHtml.current && !forceLoad.current)) return;
+    forceLoad.current = false;
     editorHtml.current = value;
     libraryAsked.current.reset();
     setMissingComponents([]);
     s.handle.load(value);
-  }, [session, value]);
+    baseShell.current = shellOf(s.handle.getHtml());
+  }, [session, value, switchSeq]);
+
+  // 换版本（原版 ↔ 版本 B）：按新的那一份重新载入草稿（宿主切换前已 flush），整份载入编辑器
+  const variantKey = variant?.testId ?? null;
+  const firstVariant = useRef(variantKey);
+  useEffect(() => {
+    if (firstVariant.current === variantKey) return;
+    firstVariant.current = variantKey;
+    let alive = true;
+    setSwitching(true);
+    setSharedRejected(null);
+    void draft
+      .reload()
+      .catch(() => toast.error(variantKey ? t("版本 B 没打开，稍后再切") : t("原版没打开，稍后再切")))
+      .finally(() => {
+        if (!alive) return;
+        forceLoad.current = true;
+        setSwitchSeq((n) => n + 1);
+        setSwitching(false);
+      });
+    return () => void (alive = false);
+  }, [variantKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 保存后服务端改写了外链图片地址：只改那几个地址
   useEffect(() => {
@@ -235,8 +318,8 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0])
 
   // ── 只读 / AI 锁定 ──
   // locked：界面上会改页面的控件不可用（查看者、冲突待重载、AI 在改）；editorLock：编辑器本身锁住（AI 在改、冲突待重载），查看者不锁，照样能选中、看
-  const locked = readOnly || aiRunning || previewing;
-  const editorLock = aiRunning || draft.status === "conflict";
+  const locked = readOnly || aiRunning || previewing || switching;
+  const editorLock = aiRunning || draft.status === "conflict" || switching;
   useEffect(() => {
     const h = session?.handle;
     if (!h) return;
@@ -282,6 +365,7 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0])
   const panelDetached = useCallback(() => lockEvent("detached"), [lockEvent]);
 
   const reload = useCallback(async () => {
+    setSharedRejected(null);
     await draft.reload();
   }, [draft]);
 
@@ -369,7 +453,8 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0])
     }
   }, [id]);
   useEffect(() => {
-    if (draft.status !== "saved" || draft.loading) return;
+    // 页面检查是原版草稿的（服务端只查原版）：在版本 B 里不取
+    if (draft.status !== "saved" || draft.loading || variantRef.current) return;
     const timer = setTimeout(() => void refreshCheck(), 400);
     return () => clearTimeout(timer);
   }, [draft.rev, draft.status, draft.loading, refreshCheck]);
@@ -419,8 +504,11 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0])
       setPreviewing,
       setPreviewGuard,
       revertApplied,
+      variant,
+      switching,
+      sharedRejected,
     }),
-    [id, record, loadError, draft, session, tick, rejection, canEdit, readOnly, aiRunning, locked, viewer, beforeSend, setAiRunning, sendFailed, panelDetached, onEdited, reload, check, refreshCheck, missingComponents, provideLibrary, aiRequest, askAi, applySource, previewing, setPreviewing, setPreviewGuard, revertApplied],
+    [id, record, loadError, draft, session, tick, rejection, canEdit, readOnly, aiRunning, locked, viewer, beforeSend, setAiRunning, sendFailed, panelDetached, onEdited, reload, check, refreshCheck, missingComponents, provideLibrary, aiRequest, askAi, applySource, previewing, setPreviewing, setPreviewGuard, revertApplied, variant, switching, sharedRejected],
   );
 }
 

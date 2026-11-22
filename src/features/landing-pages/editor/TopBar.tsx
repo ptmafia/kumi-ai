@@ -1,7 +1,8 @@
-import type { Ref } from "react";
-import { ArrowLeft, Rows3, BarChart3, ClipboardCheck, Eye, History, Monitor, PanelRight, PencilLine, Redo2, Send, Smartphone, TriangleAlert, Undo2 } from "lucide-react";
+import type { ReactNode, Ref } from "react";
+import { ArrowLeft, Rows3, BarChart3, ClipboardCheck, Ellipsis, Eye, History, Monitor, PanelRight, PencilLine, Redo2, Send, Settings2, Smartphone, TriangleAlert, Undo2 } from "lucide-react";
 import type { Device, LpEditorHandle } from "@ptengine/lp-editor";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -12,7 +13,9 @@ import { PreviewFramesButton } from "./PreviewFrames";
 
 /**
  * 落地页编辑器顶栏（静态稿 06）：← 落地页、名称、保存状态、阻止发布计数、撤销 / 重做、插入组、PC / 手机（焦点帧）、＋ 画布、
- * 「区块数据」开关（与 PC / 手机同一行，默认关；Task 15）、页面检查、预览、版本、数据、发布…、AI 面板开关（窄时）。宽度不够时（compact）插入组收成一个菜单，次要按钮只留图标。
+ * 「区块数据」开关（与 PC / 手机同一行，默认关；Task 15）、页面检查、预览、版本、数据、发布…、「⋯」更多（新建 A/B 测试）、AI 面板开关（窄时）。宽度不够时（compact）插入组收成一个菜单，次要按钮只留图标。
+ * 这一页有没结束的 A/B 测试时中间多「原版 | 版本 B」切换（variantSwitch）；在版本 B 里（variant）页面检查、阻止发布计数、版本、区块数据都是原版的事，收起，
+ * 「发布…」换成「测试设置」（发布测试在设置抽屉里，Task 22 接上）。没有测试时顶栏不变。
  */
 export function TopBar(p: {
   name: string;
@@ -38,7 +41,14 @@ export function TopBar(p: {
   aiToggle?: { open: boolean; onToggle: () => void };
   /** 区块数据层开关（画布上每个区块旁显示 Ptengine 数据；快捷键 D） */
   dataToggle?: { on: boolean; onToggle: () => void; ref?: Ref<HTMLButtonElement> };
+  /** 「原版 | 版本 B」切换（这一页有没结束的 A/B 测试时） */
+  variantSwitch?: ReactNode;
+  /** 正在看版本 B：顶栏右侧换成「测试设置」 */
+  variant?: { settingsOpen: boolean; onSettings: () => void };
+  /** 「⋯」菜单里的项（DropdownMenuItem）；没有时不放这个按钮 */
+  more?: ReactNode;
 }) {
+  const inB = !!p.variant;
   const s = saveText(p.status, p.saveError);
   const focus: Device | null = p.handle?.focusFrame() ?? null;
   const icon = p.compact ? "icon-sm" : "sm";
@@ -61,7 +71,7 @@ export function TopBar(p: {
           {p.compact && s.tone === "ok" ? t("已保存") : s.text}
         </span>
       )}
-      {p.blocking > 0 && (
+      {p.blocking > 0 && !inB && (
         <button
           type="button"
           onClick={p.onCheck}
@@ -85,7 +95,7 @@ export function TopBar(p: {
           <InsertMenu handle={p.handle} disabled={!p.editable} compact={p.compact} onMedia={p.onMedia} />
         </>
       )}
-      <div className="min-w-0 flex-1" />
+      <div className="@container/abswitch flex min-w-0 flex-1 justify-center">{p.variantSwitch}</div>
       {!p.preview && p.handle && (
         <div className="flex shrink-0 items-center gap-1">
           <div role="radiogroup" aria-label={t("在哪一端改")} className="inline-flex shrink-0 rounded-md bg-surface-2 p-0.5">
@@ -109,7 +119,7 @@ export function TopBar(p: {
             ))}
           </div>
           <PreviewFramesButton handle={p.handle} widths={p.previewFrames} compact={p.compact} />
-          {p.dataToggle && (
+          {p.dataToggle && !inB && (
             <Button
               ref={p.dataToggle.ref}
               variant={p.dataToggle.on ? "primary" : "ghost"}
@@ -127,7 +137,7 @@ export function TopBar(p: {
           )}
         </div>
       )}
-      {!p.preview && (
+      {!p.preview && !inB && (
         <Button variant="secondary" size={icon} aria-label={t("页面检查")} title={t("页面检查")} onClick={p.onCheck} data-lp-check>
           <ClipboardCheck />
           {!p.compact && t("页面检查")}
@@ -137,18 +147,39 @@ export function TopBar(p: {
         {p.preview ? <PencilLine /> : <Eye />}
         {!p.compact && (p.preview ? t("回到编辑") : t("预览"))}
       </Button>
-      <Button variant="secondary" size={icon} aria-label={t("版本")} title={t("版本")} onClick={p.onVersions} data-lp-versions>
-        <History />
-        {!p.compact && t("版本")}
-      </Button>
+      {!inB && (
+        <Button variant="secondary" size={icon} aria-label={t("版本")} title={t("版本")} onClick={p.onVersions} data-lp-versions>
+          <History />
+          {!p.compact && t("版本")}
+        </Button>
+      )}
       <Button variant="secondary" size={icon} aria-label={t("数据")} title={t("数据")} onClick={p.onData} data-lp-data>
         <BarChart3 />
         {!p.compact && t("数据")}
       </Button>
-      <Button variant={p.canPublish ? "primary" : "secondary"} size="sm" onClick={p.onPublish} data-lp-publish>
-        <Send />
-        {p.canPublish ? t("发布…") : t("发布与分享")}
-      </Button>
+      {p.variant ? (
+        <Button variant={p.variant.settingsOpen ? "primary" : "secondary"} size="sm" aria-pressed={p.variant.settingsOpen} onClick={p.variant.onSettings} data-abtest-settings-toggle>
+          <Settings2 />
+          {t("测试设置")}
+        </Button>
+      ) : (
+        <Button variant={p.canPublish ? "primary" : "secondary"} size="sm" onClick={p.onPublish} data-lp-publish>
+          <Send />
+          {p.canPublish ? t("发布…") : t("发布与分享")}
+        </Button>
+      )}
+      {p.more && !p.preview && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon-sm" aria-label={t("更多")} title={t("更多")} data-lp-more>
+              <Ellipsis />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-64">
+            {p.more}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
       {p.aiToggle && !p.preview && (
         <Button variant={p.aiToggle.open ? "primary" : "secondary"} size="sm" aria-pressed={p.aiToggle.open} onClick={p.aiToggle.onToggle} data-lp-ai-toggle>
           <PanelRight />

@@ -26,6 +26,7 @@ import { useDomainList } from "@/features/domains/DomainList";
 import { PlanSection } from "./PlanSection";
 import { PageAudit } from "./PageAudit";
 import { SeoSection } from "./SeoSection";
+import { AbTestSection } from "@/features/abtests/AbTestSection";
 
 /** 发布页的分区（#/landing-pages/:id/publish[/seo|/audit]）：缺省「地址与版本」就是原来的发布页 */
 export const LP_PUBLISH_SECTIONS = ["main", "seo", "audit"] as const;
@@ -36,7 +37,7 @@ const TITLE_RULE = "SEO_TITLE_MISSING";
 
 /**
  * 落地页的发布页（设计 docs/superpowers/specs/2026-11-18-official-modules-design.md §8「发布」、§14，静态稿 07）：
- * 顶部状态与「发布 / 下线」；下面三个分区：地址与版本（缺省，原来的发布页：左栏 地址 · 发布前检查 · 版本；右栏 企划 · 这页在本体里 · Ptengine 分析 · 其他出口）、
+ * 顶部状态与「发布 / 下线」；下面三个分区：地址与版本（缺省，原来的发布页：左栏 地址 · 发布前检查 · 版本 · A/B 测试；右栏 企划 · 这页在本体里 · Ptengine 分析 · 其他出口）、
  * SEO 与分享（设计 2026-11-19 §2）、页面体检（纯展示）。
  * 发布 = 把草稿存成新版本（服务端编译成品）再发出去；有阻止发布项时不能发——页面标题没填除外：发布框里预填建议标题，确认即填上并发布（步数不变）。
  */
@@ -118,6 +119,7 @@ export function LandingPagePublishPage({ record, canEdit, section: rawSection, o
               <AddressSection record={record} canEdit={canEdit} onRecord={onRecord} result={result} onResult={setResult} onPending={setPending} domains={domains} pickRequest={pickRequest} onPickHandled={clearPick} />
               <CheckSection record={record} canEdit={canEdit} check={check} error={checkError} onRetry={() => void loadCheck()} onRecord={onRecord} />
               <VersionsSection record={record} list={versions} error={versionsError} canEdit={canEdit} blocked={(check?.blocking.length ?? 0) > 0} onChanged={changed} onResult={setResult} />
+              <AbTestSection record={record} canEdit={canEdit} onPublish={requestPublish} onPickDomain={() => setPickRequest((n) => n + 1)} />
             </div>
             <div className="flex min-w-0 flex-col gap-4">
               <PlanSection record={record} />

@@ -4,7 +4,23 @@ import { t } from "@/lib/i18n";
 import type { LpEditor } from "./useLpEditor";
 
 /** 编辑器顶栏下的一行说明：别处改过（给「重新载入」）、AI 正在改、只能查看、页面里有找不到的组件 */
-export function EditorBanner({ ed }: { ed: LpEditor }) {
+export function EditorBanner({ ed, onOriginal }: { ed: LpEditor; onOriginal?: () => void }) {
+  // 版本 B：服务端说原版的共用部分（字体、主题、SEO、代码标签）刚被改过，交来的外壳对不上——重新载入版本 B 接着改
+  if (ed.draft.status === "conflict" && ed.variant && ed.sharedRejected)
+    return (
+      <div role="alert" data-editor-banner="variant-shared" className="flex shrink-0 items-center gap-2 border-b border-warn-border bg-warn-surface px-4 py-2 text-caption text-warn-fg">
+        <TriangleAlert aria-hidden className="size-4 shrink-0" />
+        <span className="min-w-0 flex-1">{t("原版的共用部分（字体、主题、SEO、代码标签）刚被改过，版本 B 这一步没存上。重新载入版本 B 后接着改；共用部分请在原版里改。")}</span>
+        {onOriginal && (
+          <Button size="sm" variant="ghost" onClick={onOriginal}>
+            {t("切到原版")}
+          </Button>
+        )}
+        <Button size="sm" variant="secondary" onClick={() => void ed.reload()}>
+          {t("重新载入")}
+        </Button>
+      </div>
+    );
   if (ed.draft.status === "conflict")
     return (
       <div role="alert" data-editor-banner="conflict" className="flex shrink-0 items-center gap-2 border-b border-warn-border bg-warn-surface px-4 py-2 text-caption text-warn-fg">

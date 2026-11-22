@@ -216,7 +216,7 @@ function StateBlocks({ view, actions, celebrate }: { view: DomainView; actions: 
     blocks.push(
       <Box key="unsupported" tone="warn" data-domain-prevalidation="unsupported">
         <p className="m-0 font-medium">{t("这个域名不能提前签发证书")}</p>
-        <p className="m-0">{t("它的 DNS 服务不支持预验证，只能直接切换：把 CNAME 切到 Kumi 后几分钟内签好证书，这期间用 https 打开可能报证书错误。建议在访问少的时候切。")}</p>
+        <p className="m-0">{t("它的 DNS 服务不支持提前签发证书，只能直接切换：把 CNAME 切到 Kumi 后几分钟内签好证书，这期间用 https 打开可能报证书错误。建议在访问少的时候切。")}</p>
         <HelpLink anchor="prevalidation-unsupported" className="w-fit" />
       </Box>,
     );
@@ -325,8 +325,9 @@ function StateBlocks({ view, actions, celebrate }: { view: DomainView; actions: 
 
 /** 宽的时候四列（类型 / 主机记录 / 记录值 / 检测），窄的时候（对话里的卡片、窄屏）每条记录竖着排、格子前写名字 */
 // 主机记录比记录值宽一点：预验证的 _cf-custom-hostname.www 这类名字只在「.」处断行，记录值（随机串）可以任意断
-const COLS_CHECK = "@min-[34rem]/records:grid-cols-[4.5rem_minmax(0,1.4fr)_minmax(0,1.1fr)_7.5rem]";
-const COLS = "@min-[34rem]/records:grid-cols-[4.5rem_minmax(0,1.4fr)_minmax(0,1.1fr)]";
+// 类型列放得下用途小字（日文「ホスト名の確認」等不折行）
+const COLS_CHECK = "@min-[34rem]/records:grid-cols-[6rem_minmax(0,1.35fr)_minmax(0,1.05fr)_6.5rem]";
+const COLS = "@min-[34rem]/records:grid-cols-[6rem_minmax(0,1.4fr)_minmax(0,1.1fr)]";
 
 /**
  * 要加的 DNS 记录表格（每格可复制、悬停看完整名）+ 逐条检测结果。资产库接入指引、域名详情、发布页、对话里添加域名的确认卡与结果卡共用：
@@ -396,7 +397,7 @@ export function RecordsTable({ view, records }: { view?: DomainView; records?: D
                 )}
               </div>
               {/* 检测结果的说明（实际指向、怎么改）占整行，长主机名不挤在窄列里 */}
-              {check?.note && <p className={cn("m-0 mt-1.5 text-caption [overflow-wrap:anywhere]", "@min-[34rem]/records:pl-[5.25rem]", check.tone === "err" ? "text-err-fg" : check.tone === "warn" ? "text-warn-fg" : check.tone === "info" ? "text-info-fg" : "text-ink-3")}>{check.note}</p>}
+              {check?.note && <p className={cn("m-0 mt-1.5 text-caption [overflow-wrap:anywhere]", "@min-[34rem]/records:pl-[6.75rem]", check.tone === "err" ? "text-err-fg" : check.tone === "warn" ? "text-warn-fg" : check.tone === "info" ? "text-info-fg" : "text-ink-3")}>{check.note}</p>}
             </div>
           );
         })}
@@ -494,7 +495,7 @@ export function guideTitle(view: DomainView): string {
   if (view.status === "active") return t("{host} 已连接", { host });
   if (view.status === "cert_ready") return t("证书已签好：切换 CNAME");
   if (view.status === "issuing" && view.check.code === "PREVALIDATION_UNSUPPORTED") return t("把 CNAME 指向 Kumi");
-  if (view.status === "issuing" && view.validation === "txt" && view.check.code !== "CAA_BLOCKED") return t("再加验证证书的 TXT 记录");
+  if (view.status === "issuing" && view.validation === "txt" && view.check.code !== "CAA_BLOCKED") return t("再加新给出的 TXT 记录");
   if (view.status === "issuing") return view.check.detail && view.check.detail.cname !== "ok" && view.check.detail.cname !== "a_record" ? t("把 CNAME 指向 Kumi") : t("证书签发中");
   if (view.status === "expired") return t("已过期");
   if (view.status === "attention") return statusCopy(statusInputOf(view)).reason ?? t("需要处理");

@@ -29,6 +29,9 @@ export function DomainRouting({ view, onView }: { view: DomainView; onView: (v: 
   const [listError, setListError] = useState<string | null>(null);
   const [busy, setBusy] = useState<null | "redirect" | "notFound">(null);
   const [errors, setErrors] = useState<{ redirect?: string; notFound?: string }>({});
+  // 撤销回来时可能已经换到别的域名的详情：只在还是同一个域名时更新界面
+  const currentId = useRef(view.id);
+  currentId.current = view.id;
   const triggers = { redirect: useRef<HTMLButtonElement>(null), notFound: useRef<HTMLButtonElement>(null) };
   const load = useCallback(() => {
     setListError(null);
@@ -51,7 +54,7 @@ export function DomainRouting({ view, onView }: { view: DomainView; onView: (v: 
     setErrors({});
     try {
       const v = await setDomainRouting(view.id, body);
-      onView(v);
+      if (v.id === currentId.current) onView(v);
       // 点的按钮随结果消失（「取消跳转」）时焦点回到这一行的下拉
       requestAnimationFrame(() => {
         if (!document.activeElement || document.activeElement === document.body) triggers[field].current?.focus();
@@ -61,7 +64,10 @@ export function DomainRouting({ view, onView }: { view: DomainView; onView: (v: 
           label: t("撤销"),
           onClick: () =>
             void setDomainRouting(view.id, undo).then(
-              (back) => (onView(back), toast.success(t("已改回原来的设置"))),
+              (back) => {
+                if (back.id === currentId.current) onView(back);
+                toast.success(t("已改回原来的设置"));
+              },
               (e) => toast.error(t("没能改回：{error}", { error: (e as Error).message })),
             ),
         },
@@ -86,8 +92,7 @@ export function DomainRouting({ view, onView }: { view: DomainView; onView: (v: 
       "redirect",
       { redirectHost: next },
       () => (next ? t("已设置：{from} 跳转到 {to}", { from: host, to: shown(next) }) : t("已取消 {host} 的跳转", { host })),
-      // 撤销设跳转时 404 页也被服务端清掉了：一起改回
-      prev ? { redirectHost: prev } : { redirectHost: null, ...(view.notFoundPage ? { notFoundPageId: view.notFoundPage.id } : {}) },
+      { redirectHost: prev },
     );
   };
   const pickNotFound = (value: string) => {
@@ -106,11 +111,13 @@ export function DomainRouting({ view, onView }: { view: DomainView; onView: (v: 
   // 跳转这一行的说明
   let redirectHint: React.ReactNode;
   if (view.redirectHost) redirectHint = t("访客打开 {host} 的任何路径都会跳到 {to} 的同一路径（301）。这个域名上不能发页面。", { host, to: shown(view.redirectHost) });
+  // 已有域名跳到这里：这个域名再跳就成了连跳（服务端 domain_redirected_here）
+  else if (view.redirectedFrom.length) redirectHint = t("有域名正跳转到这里（{hosts}）：这个域名不能再跳转。要换目标，先把它们改成直接跳到别处或取消。", { hosts: joinList(view.redirectedFrom.map(shown)) });
   else if (live) redirectHint = t("这个域名上有 {n} 个在线页面：先把它们下线或换到别的地址，才能设跳转。", { n: live });
   else if (list && !targets.length) redirectHint = t("还没有别的已连接域名可选：先接入另一个域名，例如 www 或根域名。");
   else redirectHint = t("常用于 www 与根域名二选一：访客打开这个域名时跳到选中的域名，保留路径。");
   // 保存中不禁用下拉（禁用会让焦点丢掉）：pick 里挡掉重复改动
-  const redirectLocked = !canEdit || (!view.redirectHost && (!!live || !list || !targets.length));
+  const redirectLocked = !canEdit || (!view.redirectHost && (!!live || view.redirectedFrom.length > 0 || !list || !targets.length));
   // 已设的跳转目标不在可选列表里（目标后来自己也设了跳转等）：照样显示当前值
   const redirectOptions = view.redirectHost && !targets.some((o) => o.host === view.redirectHost) ? [{ host: view.redirectHost, label: shown(view.redirectHost) }, ...targets] : targets;
 

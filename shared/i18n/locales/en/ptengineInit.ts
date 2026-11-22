@@ -26,7 +26,7 @@ const dict: Record<string, string> = {
   "域名：{host} 已连接": "Domain: {host} is connected",
   "发到这里的落地页自动带上追踪代码": "Landing pages published here include the tracking code automatically",
   "域名：{host} 还没连上": "Domain: {host} isn't connected yet",
-  "按接入指引在域名服务商那里加好两条记录，Kumi 会自动检测": "Add the two records at your DNS provider as the setup guide shows. Kumi checks automatically.",
+  "按接入指引在域名服务商那里加好 DNS 记录，Kumi 会自动检测": "Add the DNS records at your DNS provider as the setup guide shows. Kumi checks automatically.",
   "域名：推荐把落地页放在 {host}": "Domain: we suggest hosting landing pages on {host}",
   "采集范围里已有 {domain}，加上就直接计入，不用在 Ptengine 改": "{domain} is already tracked, so visits count right away — no change needed in Ptengine",
   "DNS 只能你来改；加好后需要在 Ptengine 档案设置里登记 {domain}": "Only you can change DNS. After adding it, register {domain} in the Ptengine profile settings",

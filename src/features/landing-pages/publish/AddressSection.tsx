@@ -40,10 +40,10 @@ export type PendingAddress = { target: { domainId: string | null; path?: string 
 
 /**
  * slug 冷却倒计时（409 slug_cooling）：撞上时记下名字与到期时刻，每秒刷新剩余秒数；名字改了就不算。
- * ready = 倒计时走完、名字没变（提示「现在可以用了」，读屏播报）
+ * ready = 倒计时走完、名字没变（提示「现在可以用了」，读屏播报）。announce = 开始冷却时的那一句（读屏只播这一次，秒数不逐秒播）
  */
 function useSlugCooling(slug: string) {
-  const [cool, setCool] = useState<{ slug: string; until: number } | null>(null);
+  const [cool, setCool] = useState<{ slug: string; until: number; announce: string } | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const mine = !!cool && cool.slug === slug;
   const left = mine ? Math.max(0, Math.ceil((cool.until - now) / 1000)) : 0;
@@ -57,14 +57,39 @@ function useSlugCooling(slug: string) {
   return {
     left,
     message: slugCoolingCopy(left),
+    announce: mine && left > 0 ? cool!.announce : null,
     ready: mine && left <= 0,
     start: (name: string, seconds: number) => {
       const t0 = Date.now();
+      const n = Math.max(1, seconds);
       setNow(t0);
-      setCool({ slug: name, until: t0 + Math.max(1, seconds) * 1000 });
+      setCool({ slug: name, until: t0 + n * 1000, announce: slugCoolingCopy(n) ?? "" });
     },
     clear: () => setCool(null),
   };
+}
+
+/**
+ * slug 冷却的提示：倒计时可见、但不进读屏的实时播报（aria-live="off"）；开始时播一次整句，走完播一次「现在可以用了」。
+ * 不算错误：中性的提醒色，输入框不标 invalid
+ */
+function SlugCoolingNote({ cooling }: { cooling: ReturnType<typeof useSlugCooling> }) {
+  if (cooling.message)
+    return (
+      <p className="m-0 text-caption text-warn-fg" data-lp-slug-cooling>
+        <span aria-live="off">{cooling.message}</span>
+        <span role="status" className="sr-only">
+          {cooling.announce}
+        </span>
+      </p>
+    );
+  if (cooling.ready)
+    return (
+      <p role="status" className="m-0 text-caption text-ok-fg" data-lp-slug-ready>
+        {t("现在可以用这个名字了")}
+      </p>
+    );
+  return null;
 }
 
 /** 页面现在的地址是哪一种（确认框「旧地址」一行用） */
@@ -239,9 +264,11 @@ function DomainAddress({
           : null
     : slug !== "" && !slugOk
       ? t("只能用小写字母、数字和连字符，3–50 位，不能以连字符开头或结尾")
-      : cooling.message;
+      : null;
   const error = localError ?? serverError;
-  const valid = !localError && (domainId ? usable : slugOk);
+  // 名字在冷却：不算错误（不标红、不 invalid），倒计时走完才能保存
+  const coolingNow = !domainId && cooling.left > 0;
+  const valid = !localError && !coolingNow && (domainId ? usable : slugOk);
   const kumiUrl = addressPreview(record.kumi, record.slug, slugNext);
   const targetUrl = domainId ? pv!.url : kumiUrl;
   const from = currentEnd(record);
@@ -378,11 +405,7 @@ function DomainAddress({
               ))}
             </p>
           ) : null}
-          {!domainId && cooling.ready && dirty && !error && (
-            <p className="m-0 text-caption text-ok-fg" role="status" data-lp-slug-ready>
-              {t("现在可以用这个名字了")}
-            </p>
-          )}
+          {!domainId && dirty && !error && <SlugCoolingNote cooling={cooling} />}
           {!domainId && !dirty && canEdit && (
             <p className="m-0 text-caption text-ink-3" data-lp-address-tip>
               {options.usable.length ? t("地址里的名字可以直接改；也可以在左边换成你的域名。") : canAdd ? t("地址里的名字可以直接改；想用自己的域名，在左边选「添加域名…」。") : t("地址里的名字可以直接改。")}
@@ -609,11 +632,11 @@ function AddressDialog({ open, onOpenChange, record, published, onRecord }: { op
   }, [open, record.slug]);
   const next = slug.trim().toLowerCase();
   const cooling = useSlugCooling(next);
-  const valid = SLUG_RE.test(next) && cooling.left <= 0;
+  const valid = SLUG_RE.test(next);
   const preview = addressPreview(record.planned, record.slug, next);
   /** 已发布：旧地址会马上失效，先危险确认（和「下线」一样）；没发布直接改 */
   const submit = () => {
-    if (!valid || busy || next === record.slug) return;
+    if (!valid || busy || next === record.slug || cooling.left > 0) return;
     if (published) setConfirming(true);
     else void save();
   };
@@ -652,19 +675,17 @@ function AddressDialog({ open, onOpenChange, record, published, onRecord }: { op
               value={slug}
               maxLength={50}
               aria-invalid={(!valid && slug !== "") || !!error || undefined}
-              aria-describedby="lp-slug-hint"
+              aria-describedby="lp-slug-hint lp-slug-cooling"
               onChange={(e) => (setSlug(e.target.value), setError(""))}
               onKeyDown={(e) => e.key === "Enter" && submit()}
               className="font-mono"
             />
-            <p id="lp-slug-hint" className={!valid && slug !== "" ? "m-0 text-caption text-err-fg" : "m-0 text-caption text-ink-3"} aria-live="polite" data-lp-slug-hint>
-              {cooling.message ?? (!valid && slug !== "" ? t("只能用小写字母、数字和连字符，3–50 位，不能以连字符开头或结尾") : <span className="font-mono break-all">{preview}</span>)}
+            <p id="lp-slug-hint" className={!valid && slug !== "" ? "m-0 text-caption text-err-fg" : "m-0 text-caption text-ink-3"} data-lp-slug-hint>
+              {!valid && slug !== "" ? t("只能用小写字母、数字和连字符，3–50 位，不能以连字符开头或结尾") : <span className="font-mono break-all">{preview}</span>}
             </p>
-            {cooling.ready && (
-              <p role="status" className="m-0 text-caption text-ok-fg" data-lp-slug-ready>
-                {t("现在可以用这个名字了")}
-              </p>
-            )}
+            <div id="lp-slug-cooling">
+              <SlugCoolingNote cooling={cooling} />
+            </div>
             {error && (
               <p role="alert" className="m-0 text-caption text-err-fg">
                 {error}
@@ -675,7 +696,7 @@ function AddressDialog({ open, onOpenChange, record, published, onRecord }: { op
             <Button variant="secondary" disabled={busy} onClick={() => onOpenChange(false)}>
               {t("取消")}
             </Button>
-            <Button disabled={busy || !valid || next === record.slug} onClick={submit} data-lp-address-save>
+            <Button disabled={busy || !valid || next === record.slug || cooling.left > 0} onClick={submit} data-lp-address-save>
               {busy && <Spinner className="size-3.5" />}
               {published ? t("发到新地址") : t("保存")}
             </Button>

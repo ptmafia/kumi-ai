@@ -834,8 +834,14 @@ test("redirect domain（C2）：只能跳到同一工作空间的另一个域名
   assert.equal(ok.body.nextAction, "redirecting");
   assert.deepEqual(kv(ha).raw, { routes: {}, redirect: hb });
   assert.deepEqual((await app.request(`/domains/${db}`)).body.redirectedFrom, [ha]);
-  // 成环
-  assert.equal((await put(db, { redirectHost: ha })).body.code, "domain_redirect_loop");
+  // 不连跳（评审 I2）：已有域名跳到 hb 时 hb 不能再跳；跳到一个本身在跳转的域名也不行（也就不会成环）
+  const here = await put(db, { redirectHost: hc });
+  assert.equal(here.body.code, "domain_redirected_here");
+  assert.deepEqual(here.body.details.from, [ha]);
+  const chain = await put(dc, { redirectHost: ha });
+  assert.equal(chain.body.code, "domain_redirect_chain");
+  assert.equal(chain.body.details.next, hb);
+  assert.equal((await put(db, { redirectHost: ha })).body.code, "domain_redirect_chain");
   // 只能跳到已连接的域名（评审 M-3）
   await repo(Domains).update({ id: dc }, { status: "issuing" });
   assert.equal((await put(db, { redirectHost: hc })).body.code, "domain_redirect_target");

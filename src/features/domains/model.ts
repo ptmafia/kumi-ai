@@ -117,11 +117,11 @@ export function checkSummary(detail: DomainCheckDetail | null, validation: "http
   return `${txt} · ${cname}`;
 }
 
-type StatusInput = Pick<DomainListItem, "status" | "lastCheckCode" | "checkDetail" | "nextAction" | "profileAssetId"> & Partial<Pick<DomainListItem, "redirectHost" | "validation">>;
+type StatusInput = Pick<DomainListItem, "status" | "lastCheckCode" | "checkDetail" | "nextAction" | "profileAssetId"> & Partial<Pick<DomainListItem, "redirectHost" | "validation" | "checkAt">>;
 
 /** 详情（DomainView）→ 状态文案的输入（与列表项同一口径） */
 export function statusInputOf(v: Pick<DomainView, "status" | "check" | "nextAction" | "profile" | "redirectHost" | "validation">): StatusInput {
-  return { status: v.status, lastCheckCode: v.check.code, checkDetail: v.check.detail, nextAction: v.nextAction, profileAssetId: v.profile?.id ?? null, redirectHost: v.redirectHost, validation: v.validation };
+  return { status: v.status, lastCheckCode: v.check.code, checkDetail: v.check.detail, nextAction: v.nextAction, profileAssetId: v.profile?.id ?? null, redirectHost: v.redirectHost, validation: v.validation, checkAt: v.check.at };
 }
 
 /**
@@ -141,13 +141,16 @@ export function statusCopy(d: StatusInput, o: { canEdit?: boolean; hasProfiles?:
       if (d.lastCheckCode === "HOSTNAME_TAKEN_KUMI" || d.lastCheckCode === "HOSTNAME_REJECTED")
         return { ...base, tone: "err", reason: attentionReason(d.lastCheckCode), action: fix(t("怎么解除")) };
       if (d.lastCheckCode === "CF_UNAVAILABLE") return { ...base, hint: t("检测服务暂时不通，Kumi 会自动重试"), action: guide(t("看接入指引")) };
-      return { ...base, hint: checkSummary(d.checkDetail, d.validation) ?? t("Kumi 会自动检测"), action: d.validation === "txt" ? fix(t("看接入指引"), "prevalidation") : guide(t("看接入指引")) };
+      // 还没检测过（添加前看到的 DNS 只用来预估验证方式）：不出逐条摘要
+      return { ...base, hint: (d.checkAt === null ? null : checkSummary(d.checkDetail, d.validation)) ?? t("Kumi 会自动检测"), action: d.validation === "txt" ? fix(t("看接入指引"), "prevalidation") : guide(t("看接入指引")) };
     }
     case "issuing":
+      // 检测服务暂时不通：先说这个（比 TXT / CNAME 的说明优先，状态不变、Kumi 会自动重试）
+      if (d.lastCheckCode === "CF_UNAVAILABLE") return { ...base, hint: t("检测服务暂时不通，Kumi 会自动重试"), action: guide(t("看接入指引")) };
       // 预验证（主机名正在别处使用）：先等两条 TXT 通过，现在别动 CNAME；客户自己的 Cloudflare 区不支持预验证 → 直接切 CNAME
       if (d.lastCheckCode === "CF_OWNERSHIP_PENDING" || d.lastCheckCode === "SSL_TXT_PENDING" || (d.validation === "txt" && d.lastCheckCode !== "CAA_BLOCKED" && d.lastCheckCode !== "PREVALIDATION_UNSUPPORTED"))
         return { ...base, label: t("等待 TXT 验证"), hint: t("加好接入指引里的 TXT 记录；现在先别改 CNAME"), action: fix(t("看接入指引"), "prevalidation") };
-      if (d.lastCheckCode === "PREVALIDATION_UNSUPPORTED") return { ...base, label: t("等待 CNAME"), tone: "warn", hint: t("这个域名不能预验证：直接把 CNAME 切到 Kumi，几分钟内证书签好"), action: fix(t("看接入指引")) };
+      if (d.lastCheckCode === "PREVALIDATION_UNSUPPORTED") return { ...base, label: t("等待 CNAME"), tone: "warn", hint: t("这个域名不能提前签发证书：直接把 CNAME 切到 Kumi，几分钟内证书签好"), action: fix(t("看接入指引")) };
       // 所有权已证明、主机名已建，但 CNAME 还没指向 Kumi（或指向别的平台）：证书要等它
       if (d.checkDetail && d.checkDetail.cname !== "ok" && d.checkDetail.cname !== "a_record")
         return { ...base, label: t("等待 CNAME"), tone: d.checkDetail.cname === "wrong_target" ? "warn" : "neutral", hint: d.checkDetail.cname === "wrong_target" ? t("CNAME 指向了别处") : t("CNAME 还没检测到"), action: d.checkDetail.cname === "wrong_target" ? fix(t("怎么解除"), "cname-wrong-target") : guide(t("看接入指引")) };
@@ -416,8 +419,9 @@ export type RecordCheck = { tone: Tone; label: string; note: string | null };
  *   cname：已检测到 / 指向了别处（实际值）/ A 记录；预验证（afterCert）在证书签好之前写「证书签好后再切」，签好后写「现在切换」。
  */
 export function recordChecks(v: Pick<DomainView, "status" | "check" | "ownershipAt" | "records" | "validation"> & { isApex?: boolean }): Record<DnsRecord["purpose"], RecordCheck> {
-  const d = v.check.detail;
+  // 还没检测过时不看 detail（那是添加前预估验证方式时看到的 DNS），一律「还没检测」
   const never = !v.check.at;
+  const d = never ? null : v.check.detail;
   const waiting = { tone: "neutral" as const, label: never ? t("还没检测") : t("还没检测到"), note: never ? t("刚添加的记录通常几分钟生效") : null };
   const ok = { tone: "ok" as const, label: t("已检测到"), note: null };
   const verify: RecordCheck =
@@ -490,8 +494,8 @@ export const CELEBRATED_KEY = "kumi-domain-celebrated";
 export type RedirectOption = { host: string; label: string };
 
 /**
- * 「跳转到另一个域名」能选的域名：同一工作空间里另一个已连接、自己没有再跳转的域名（服务端只收已连接的；
- * 跳到一个本身在跳转的域名会让访客连跳两次，也可能绕回来成环，所以不列）。按显示名排序。
+ * 「跳转到另一个域名」能选的域名：同一工作空间里另一个已连接、自己没有再跳转的域名（与服务端同一口径：只收已连接的，
+ * 目标自己在跳转时拒绝 domain_redirect_chain；有别的域名跳到本域名时整个下拉锁住，服务端拒绝 domain_redirected_here）。按显示名排序。
  */
 export function redirectTargets(items: Pick<DomainListItem, "id" | "host" | "unicode" | "status" | "redirectHost">[], selfId: string): RedirectOption[] {
   return items
@@ -502,7 +506,7 @@ export function redirectTargets(items: Pick<DomainListItem, "id" | "host" | "uni
 
 /** 设置接口的就地错误码 → 写在哪一行（跳转 / 404 页）；不是这几种时 null（交给通用提示） */
 export function routingErrorField(code: string | undefined): "redirect" | "notFound" | null {
-  if (code === "domain_redirect_self" || code === "domain_redirect_target" || code === "domain_redirect_loop" || code === "domain_has_pages") return "redirect";
+  if (code === "domain_redirect_self" || code === "domain_redirect_target" || code === "domain_redirect_chain" || code === "domain_redirected_here" || code === "domain_has_pages") return "redirect";
   if (code === "domain_redirects" || code === "domain_not_found_page_invalid") return "notFound";
   return null;
 }

@@ -374,11 +374,11 @@ const dict: Record<string, string> = {
   "证书已签好，可以切换 CNAME 了": "The certificate is ready. You can switch the CNAME now",
   "把 {host} 现在的记录换成下面这条 CNAME（同一个主机名上的 A 记录一并删掉）。切换不会中断访问，切好后 Kumi 几分钟内检测到并连上。": "Replace the current record for {host} with the CNAME below (and delete any A records on the same hostname). Switching causes no downtime; Kumi detects it and connects within a few minutes.",
   "这个域名不能提前签发证书": "This domain can't get its certificate in advance",
-  "它的 DNS 服务不支持预验证，只能直接切换：把 CNAME 切到 Kumi 后几分钟内签好证书，这期间用 https 打开可能报证书错误。建议在访问少的时候切。": "Its DNS service doesn't support pre-validation, so switch directly: once the CNAME points to Kumi, the certificate is issued within a few minutes. Until then, opening it over https may show a certificate error. Switch when traffic is low.",
+  "它的 DNS 服务不支持提前签发证书，只能直接切换：把 CNAME 切到 Kumi 后几分钟内签好证书，这期间用 https 打开可能报证书错误。建议在访问少的时候切。": "Its DNS service doesn't support issuing the certificate in advance, so switch directly: once the CNAME points to Kumi, the certificate is issued within a few minutes. Until then, opening it over https may show a certificate error. Switch when traffic is low.",
   "证书签好后再切": "Switch after the certificate is ready",
   "TXT 记录不影响现在的网站；CNAME 等 Kumi 通知证书签好之后再切。": "TXT records don't affect your current site. Switch the CNAME after Kumi tells you the certificate is ready.",
   "证书已签好：切换 CNAME": "Certificate ready: switch the CNAME",
-  "再加验证证书的 TXT 记录": "Add the TXT records for the certificate",
+  "再加新给出的 TXT 记录": "Add the new TXT records",
   "先在 DNS 里加一条 TXT 记录": "First, add a TXT record in DNS",
   "已切换，立即检测": "Switched, check now",
   "登录你的域名服务商（买域名或管理 DNS 的地方），先加 TXT 记录；CNAME 现在先别改。": "Sign in to your domain provider (where you bought the domain or manage DNS) and add the TXT record first. Don't change the CNAME yet.",
@@ -398,5 +398,6 @@ const dict: Record<string, string> = {
   "网站照常访问，先别改 CNAME": "site stays up, don't change the CNAME yet",
   "{error}（{pages}）": "{error} ({pages})",
   "现在是指向 {ip} 的 A 记录：删掉它，换成上面这条 CNAME": "It's now an A record pointing to {ip}: delete it and add the CNAME above instead.",
+  "有域名正跳转到这里（{hosts}）：这个域名不能再跳转。要换目标，先把它们改成直接跳到别处或取消。": "Other domains redirect here ({hosts}), so this domain can't redirect. To change that, point them somewhere else directly or remove their redirects first.",
 };
 export default dict;

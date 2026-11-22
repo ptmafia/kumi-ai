@@ -246,7 +246,7 @@ test("fake dns file refused in production", async () => {
     const { validateConfig } = await import("../server/config.ts");
     assert.match(validateConfig({ NODE_ENV: "production", KUMI_PUBLIC_URL: "https://kumi.example.com", KUMI_FAKE_DNS_FILE: file }).errors.join(), /KUMI_FAKE_DNS_FILE/);
     process.env.NODE_ENV = "test";
-    assert.deepEqual(await lookup("nothing.example.org"), { txt: [], cname: null, a: [], aaaa: [], failed: false });
+    assert.deepEqual(await lookup("nothing.example.org"), { txt: [], apexTxt: [], cname: null, a: [], aaaa: [], failed: false });
     // 没设置时用公共解析器（1.1.1.1 / 8.8.8.8）
     delete process.env.KUMI_FAKE_DNS_FILE;
     assert.deepEqual((dnsResolver() as any).getServers(), ["1.1.1.1", "8.8.8.8"]);
@@ -273,25 +273,30 @@ test("txt accepted on apex too", async () => {
     }),
   );
   const r = fileResolver(file);
+  // 主机名自己那条与主域上那条分开给（判「值不一致」只看自己那条，评审 I1）
   assert.deepEqual(await lookup("lp.brand.co.uk", r), {
     txt: ["kumi-verify=host-token", "kumi-verify=apex-token"],
+    apexTxt: ["kumi-verify=apex-token"],
     cname: "domains.kumi-pages.com",
     a: ["192.0.2.1"],
     aaaa: [],
     failed: false,
   });
   // 子域名自己没有记录时，主域上的同名记录也算
-  assert.deepEqual((await lookup("shop.brand.co.uk", r)).txt, ["kumi-verify=apex-token"]);
+  assert.deepEqual((await lookup("shop.brand.co.uk", r)).apexTxt, ["kumi-verify=apex-token"]);
+  assert.deepEqual((await lookup("shop.brand.co.uk", r)).txt, []);
   // 主机本身的 TXT 不算（只认 _kumi-verify 记录）；A 记录（可能做了拉平）照实给出
   const apex = await lookup("www.brand.co.uk", r);
-  assert.deepEqual(apex, { txt: ["kumi-verify=apex-token"], cname: null, a: ["203.0.113.5"], aaaa: ["2001:db8::5"], failed: false });
+  assert.deepEqual(apex, { txt: [], apexTxt: ["kumi-verify=apex-token"], cname: null, a: ["203.0.113.5"], aaaa: ["2001:db8::5"], failed: false });
   // 根域名：主机就是主域，只查一个名字
-  assert.deepEqual(await lookup("brand.co.uk", r), { txt: ["kumi-verify=apex-token"], cname: null, a: [], aaaa: [], failed: false });
+  assert.deepEqual(await lookup("brand.co.uk", r), { txt: ["kumi-verify=apex-token"], apexTxt: [], cname: null, a: [], aaaa: [], failed: false });
+  // 快速解析器（添加前预估）：短超时只试一次
+  assert.deepEqual((publicResolver({ quick: true }) as any).getServers(), ["1.1.1.1", "8.8.8.8"]);
   // 查询本身失败（SERVFAIL / 超时）与「没有记录」区分开
   const down = await lookup("down.brand.co.uk", r);
   assert.equal(down.failed, true);
   assert.equal(down.cname, null);
   // 文件改了立即生效（每次查询重读）
   writeFileSync(file, JSON.stringify({ "lp.brand.co.uk": { cname: "elsewhere.example.net" } }));
-  assert.deepEqual(await lookup("lp.brand.co.uk", r), { txt: [], cname: "elsewhere.example.net", a: [], aaaa: [], failed: false });
+  assert.deepEqual(await lookup("lp.brand.co.uk", r), { txt: [], apexTxt: [], cname: "elsewhere.example.net", a: [], aaaa: [], failed: false });
 });

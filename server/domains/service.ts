@@ -45,9 +45,9 @@ import {
   type DomainView,
   type PtengineReg,
 } from "../../shared/domains/api.ts";
-import { isApex, normalizeHostStrict, registrableDomain } from "./host.ts";
+import { isApex, normalizeHostStrict } from "./host.ts";
 import { dnsRecords, verifyValue } from "./token.ts";
-import { lookup, type DnsLookup } from "./dns.ts";
+import { dnsResolver, lookup, type DnsLookup } from "./dns.ts";
 import { CfDomainError, deleteHostname, ensureHostname, isTransient, readHostname, revalidate, type HostnameView, type SslMethod } from "./cloudflare.ts";
 import { queueHostSync, syncDomainRoutes, syncHostRoutes } from "./routes.ts";
 
@@ -153,10 +153,9 @@ async function scheduleCheck(workspaceId: string, id: string, at: number, o: { r
 /** DNS 查到的 → 逐条结果 */
 export function diagnose(workspaceId: string, host: string, cnameTarget: string, look: DnsLookup): DomainCheckDetail {
   const want = verifyValue(workspaceId, host);
-  // 主域上的同名记录也会查到：那是主域自己（同一工作空间也接入了根域名，例如 www 与根域名都接入）的验证值，不算「值不一致」
-  const apex = registrableDomain(host);
-  const apexOwn = apex && apex !== host ? verifyValue(workspaceId, apex) : null;
-  const ownership = look.txt.includes(want) ? "found" : look.txt.some((v) => v.startsWith("kumi-verify=") && v !== apexOwn) ? "mismatch" : "missing";
+  // 主机名自己那条或主域上那条有本行的值 = 通过；「值不一致」只看主机名自己那条（主域上的可能属于根域名或兄弟子域名，
+  // 别的工作空间接入了根域名、同空间兄弟子域名的值放在主域上都很常见），主域上不是本行的值当「还没有」
+  const ownership = look.txt.includes(want) || look.apexTxt.includes(want) ? "found" : look.txt.some((v) => v.startsWith("kumi-verify=")) ? "mismatch" : "missing";
   const cname = look.cname === cnameTarget ? "ok" : look.cname ? "wrong_target" : look.a.length || look.aaaa.length ? "a_record" : "missing";
   return { ownership, cname, cnameValue: look.cname, a: [...look.a, ...look.aaaa].slice(0, 4), ...(look.failed ? { dnsFailed: true } : {}) };
 }
@@ -721,7 +720,7 @@ export async function checkAddDomain(ctx: Context, input: { host: string; profil
   const calc = await (await import("./ptengine-reg.ts")).calcForProfile(ctx.workspaceId, host, profileAssetId);
   // C3：添加前先看一眼 DNS——主机名已经解析到别处（正在用的网站）就是预验证，CNAME 标「证书签好再切」；确认卡与添加后第一屏就按它说，
   // 不会先叫人切 CNAME、等第一次检测后再改口（查询失败按新子域名处理，第一次检测会更正）
-  const look = await lookup(host).catch(() => null);
+  const look = await lookup(host, dnsResolver({ quick: true })).catch(() => null);
   const detail = look ? diagnose(ctx.workspaceId, host, cfg.cnameTarget, look) : null;
   const method: SslMethod = detail && !detail.dnsFailed && (detail.cname === "wrong_target" || detail.cname === "a_record") ? "txt" : "http";
   return { host, unicode: n.unicode, isApex: isApex(host), profileAssetId, profileName, records: dnsRecords(ctx.workspaceId, host, cfg.cnameTarget, { method, ownership: null, ssl: [] }), validation: method, detail: detail && !detail.dnsFailed ? detail : null, calc };
@@ -980,22 +979,24 @@ export async function setDomainRouting(ctx: Context, id: string, input: { redire
   return domainView(ctx, id);
 }
 
-/** 跳转目标：同一工作空间的另一个已连接域名（不在回收站），不是自己，顺着它的跳转走不回来 */
+/**
+ * 跳转目标：同一工作空间的另一个已连接域名（不在回收站），不是自己；不连跳（评审 I2）——目标自己在跳转（访客要跳两次，也可能绕回来）、
+ * 或已经有别的域名跳到这个域名（设了之后它们就连跳）都拒绝。不连跳也就不会成环。
+ */
 async function assertRedirectTarget(ctx: Context, row: DomainRow, target: string): Promise<void> {
   const details = { redirectHost: target };
   if (target === row.host) fail(409, "不能跳转到这个域名自己", undefined, { code: "domain_redirect_self", details });
   const rows = await repo(Domains).find({ where: { workspaceId: ctx.workspaceId }, select: { id: true, host: true, status: true, redirectHost: true } });
   const alive = new Set((await repo(Assets).find({ where: { workspaceId: ctx.workspaceId, kind: DOMAIN_KIND, deletedAt: IsNull() }, select: { id: true } })).map((a) => a.id));
-  const byHost = new Map(rows.filter((r) => alive.has(r.id)).map((r) => [r.host, r]));
-  const t = byHost.get(target);
+  const live = rows.filter((r) => alive.has(r.id));
+  const t = live.find((r) => r.host === target);
   // 只跳到已连接的域名（评审 M-3）：跳过去就要能打开
   if (!t || t.status !== "active") fail(409, "只能跳转到这个工作空间里另一个已连接的域名", undefined, { code: "domain_redirect_target", details });
-  // 顺着目标的跳转走：走回自己就成环
-  const seen = new Set<string>([row.host]);
-  for (let cur: typeof t | undefined = t; cur?.redirectHost; cur = byHost.get(cur.redirectHost)) {
-    if (seen.has(cur.redirectHost)) fail(409, "{to} 已经跳转回这个域名了，不能互相跳转", { to: hostToUnicode(target) }, { code: "domain_redirect_loop", details });
-    seen.add(cur.redirectHost);
-  }
+  if (t.redirectHost)
+    fail(409, "{to} 自己跳转到了 {next}：直接选 {next}，访客不用连跳两次", { to: hostToUnicode(target), next: hostToUnicode(t.redirectHost) }, { code: "domain_redirect_chain", details: { ...details, next: t.redirectHost } });
+  const from = live.filter((r) => r.id !== row.id && r.redirectHost === row.host).map((r) => r.host).sort();
+  if (from.length)
+    fail(409, "{from} 正跳转到这个域名：先把它们改成直接跳到别处或取消，这个域名才能再跳转", { from: from.map(hostToUnicode).join(", ") }, { code: "domain_redirected_here", details: { ...details, from } });
 }
 
 /** 域名进回收站 / 彻底删除时：别的域名跳到它的跳转取消（同一事务 bump，返回要同步的主机） */

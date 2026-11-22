@@ -52,7 +52,7 @@ const item = (over: Partial<DomainListItem> = {}): DomainListItem => ({
 
 test("status to copy and next action", () => {
   // 等待 DNS：逐条摘要 + 看接入指引
-  const pending = statusCopy(item({ checkDetail: { ownership: "found", cname: "missing", cnameValue: null, a: [] } }));
+  const pending = statusCopy(item({ checkAt: 1, checkDetail: { ownership: "found", cname: "missing", cnameValue: null, a: [] } }));
   assert.equal(pending.label, "等待 DNS 设置");
   assert.equal(pending.hint, "TXT 已检测到 · CNAME 还没检测到");
   assert.deepEqual(pending.action, { kind: "guide", label: "看接入指引" });
@@ -317,7 +317,14 @@ test("prevalidation: two-step records, pending placeholders, cert ready and unsu
   assert.deepEqual(setupSteps(base), { done: 0, failed: false });
   // 列表：预验证时不说「CNAME 指向了别处」，提醒先别改
   assert.equal(checkSummary(base.check.detail, "txt"), "TXT 还没检测到 · 网站照常访问，先别改 CNAME");
-  assert.equal(statusCopy(item({ validation: "txt", lastCheckCode: "OWNERSHIP_NOT_FOUND", checkDetail: base.check.detail })).hint, "TXT 还没检测到 · 网站照常访问，先别改 CNAME");
+  assert.equal(statusCopy(item({ checkAt: 1, validation: "txt", lastCheckCode: "OWNERSHIP_NOT_FOUND", checkDetail: base.check.detail })).hint, "TXT 还没检测到 · 网站照常访问，先别改 CNAME");
+  // 还没检测过（只有添加前看到的 DNS）：列表不出逐条摘要，记录表一律「还没检测」
+  assert.equal(statusCopy(item({ checkAt: null, validation: "txt", checkDetail: base.check.detail })).hint, "Kumi 会自动检测");
+  assert.equal(recordChecks({ ...base, status: "dns_pending", check: { at: null, code: null, detail: { ownership: "mismatch", cname: "wrong_target", cnameValue: "x", a: [] } }, validation: "http" }).verify.label, "还没检测");
+  // 检测服务暂时不通：预验证签发中也先说这个
+  const busy = statusCopy(item({ status: "issuing", validation: "txt", lastCheckCode: "CF_UNAVAILABLE", nextAction: "wait" }));
+  assert.equal(busy.hint, "检测服务暂时不通，Kumi 会自动重试");
+  assert.equal(busy.label, "证书签发中");
 
   // 认领后：主机名的 TXT 出现，证书的 TXT「生成中」
   const claimed: V = { ...base, status: "issuing", ownershipAt: 2, check: { ...base.check, code: "CF_OWNERSHIP_PENDING" }, records: [verify, own, cname], pendingRecords: ["ssl"] };
@@ -356,6 +363,7 @@ test("prevalidation: two-step records, pending placeholders, cert ready and unsu
   assert.equal(unsupported.label, "等待 CNAME");
   assert.equal(unsupported.tone, "warn");
   assert.match(unsupported.hint ?? "", /直接把 CNAME 切到 Kumi/);
+  assert.doesNotMatch(unsupported.hint ?? "", /预验证/, "用户可见处统一说「提前签发证书」");
   assert.equal(unsupported.action?.help, "prevalidation-unsupported");
   assert.equal(certPhase({ status: "issuing", check: { at: 1, code: "PREVALIDATION_UNSUPPORTED", detail: null } }), null);
   assert.deepEqual(setupSteps({ status: "issuing", validation: "http", ownershipAt: 1, check: { at: 1, code: "PREVALIDATION_UNSUPPORTED", detail: base.check.detail } }), { done: 1, failed: false });
@@ -380,7 +388,8 @@ test("redirect targets, routing errors and redirecting status（C2 / C4）", () 
   assert.deepEqual(redirectTargets(list, "d_apex").map((o) => o.host), ["www.brand.com"]);
   assert.deepEqual(redirectTargets([list[0]], "d_apex"), []);
   // 错误码就地写在哪一行
-  assert.equal(routingErrorField("domain_redirect_loop"), "redirect");
+  assert.equal(routingErrorField("domain_redirect_chain"), "redirect");
+  assert.equal(routingErrorField("domain_redirected_here"), "redirect");
   assert.equal(routingErrorField("domain_has_pages"), "redirect");
   assert.equal(routingErrorField("domain_not_found_page_invalid"), "notFound");
   assert.equal(routingErrorField("domain_redirects"), "notFound");

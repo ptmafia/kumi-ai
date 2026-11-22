@@ -34,7 +34,7 @@ const dict: Record<string, string> = {
   "证书已就绪，待切换 CNAME": "Certificate ready, switch the CNAME",
   "等待 TXT 验证": "Waiting for TXT verification",
   "加好接入指引里的 TXT 记录；现在先别改 CNAME": "Add the TXT records from the setup guide; don't change the CNAME yet",
-  "这个域名不能预验证：直接把 CNAME 切到 Kumi，几分钟内证书签好": "This domain can't be pre-validated: point the CNAME to Kumi directly and the certificate is issued within minutes",
+  "这个域名不能提前签发证书：直接把 CNAME 切到 Kumi，几分钟内证书签好": "This domain can't get its certificate in advance: switch the CNAME to Kumi directly; the certificate is issued within a few minutes",
   "证书已签好：现在把 CNAME 切到 Kumi，不会中断访问": "The certificate is ready: switch the CNAME to Kumi now, with no downtime",
   "域名 {name} 已连接，可以把落地页发布上去了": "The domain {name} is connected. You can publish landing pages to it now",
   "域名 {name} 的 HTTPS 证书已过期，页面暂时打不开：打开域名点「重新签发」": "The HTTPS certificate for {name} has expired and its pages can't be opened. Open the domain and click \"Reissue\"",
@@ -69,6 +69,7 @@ const dict: Record<string, string> = {
   "这个域名上还有 {n} 个已发布的页面：设跳转前先把它们下线或换到别的地址": "This domain still has {n} published pages. Unpublish them or move them to another address before setting a redirect.",
   "不能跳转到这个域名自己": "A domain can't redirect to itself.",
   "只能跳转到这个工作空间里另一个已连接的域名": "You can only redirect to another connected domain in this workspace.",
-  "{to} 已经跳转回这个域名了，不能互相跳转": "{to} already redirects back to this domain. Two domains can't redirect to each other.",
+  "{to} 自己跳转到了 {next}：直接选 {next}，访客不用连跳两次": "{to} itself redirects to {next}. Choose {next} directly so visitors aren't redirected twice.",
+  "{from} 正跳转到这个域名：先把它们改成直接跳到别处或取消，这个域名才能再跳转": "{from} redirect to this domain. Point them somewhere else or remove their redirects before this domain can redirect.",
 };
 export default dict;

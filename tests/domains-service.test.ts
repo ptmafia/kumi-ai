@@ -789,11 +789,32 @@ test("profile change computes registration inside the transaction：换档案与
   await S.deleteDomain(ctx, id, {}, "zh");
 });
 
-test("apex's own verify record is not a mismatch for its subdomain（批次 4b，C2 www 与根域名都接入）：子域名检测时查到主域自己的验证值算「还没有」，别的值才算「不一致」", async () => {
-  const look = { txt: [verifyValue(ws, "brand-apex.com")], cname: null, a: [], aaaa: [], failed: false };
-  assert.equal(S.diagnose(ws, "www.brand-apex.com", TARGET, look).ownership, "missing");
-  assert.equal(S.diagnose(ws, "www.brand-apex.com", TARGET, { ...look, txt: [verifyValue("ws_other", "www.brand-apex.com")] }).ownership, "mismatch");
-  assert.equal(S.diagnose(ws, "www.brand-apex.com", TARGET, { ...look, txt: [verifyValue(ws, "brand-apex.com"), verifyValue(ws, "www.brand-apex.com")] }).ownership, "found");
-  // 根域名自己照常
-  assert.equal(S.diagnose(ws, "brand-apex.com", TARGET, look).ownership, "found");
+test("mismatch only looks at the host's own record（批次 4b 评审 I1）：主域上的值属于别的工作空间的根域名 / 同空间兄弟子域名时算「还没有」，主机名自己那条值不对才算「不一致」；本行的值放在主域上照样通过", async () => {
+  await freeSlots();
+  const apex = "brand-i1.com";
+  const host = `lp.${apex}`;
+  // 别的工作空间接入了根域名，它的验证值在 _kumi-verify.brand-i1.com
+  setDns(apex, { txt: [verifyValue(B.workspaceId, apex)] });
+  const id = await addOk(host);
+  await check(id);
+  let row = await rowOf(id);
+  assert.equal(row.lastCheckCode, "OWNERSHIP_NOT_FOUND", "主域上别人的值不算不一致");
+  assert.equal(JSON.parse(row.lastCheckDetail!).ownership, "missing");
+  // 同空间兄弟子域名的值放在主域上
+  setDns(apex, { txt: [verifyValue(ws, `shop.${apex}`)] });
+  await check(id);
+  assert.equal((await rowOf(id)).lastCheckCode, "OWNERSHIP_NOT_FOUND");
+  // 主机名自己那条的值不对：不一致
+  setDns(host, { txt: [verifyValue(B.workspaceId, host)] });
+  await check(id);
+  assert.equal((await rowOf(id)).lastCheckCode, "OWNERSHIP_MISMATCH");
+  // 本行的值放在主域上（一个主域下多个子域名只放一条）：通过
+  setDns(host, { txt: [] });
+  setDns(apex, { txt: [verifyValue(B.workspaceId, apex), verifyValue(ws, host)] });
+  await check(id);
+  row = await rowOf(id);
+  assert.notEqual(row.ownershipAt, null);
+  // 纯函数：根域名自己那条照常
+  const look = { txt: [verifyValue(ws, apex)], apexTxt: [], cname: null, a: [], aaaa: [], failed: false };
+  assert.equal(S.diagnose(ws, apex, TARGET, look).ownership, "found");
 });

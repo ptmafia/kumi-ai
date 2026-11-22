@@ -141,7 +141,7 @@ function rowsOf(v: PtengineInitView, h: Handlers, busyKey: string | null, opts: 
   if (initItems(v).some((i) => i.key === "domain")) {
     if (d.state === "connected") rows.push({ id: "domain", short: t("域名"), tone: "done", title: t("域名：{host} 已连接", { host: d.unicode }), desc: t("发到这里的落地页自动带上追踪代码"), actions: [] });
     else if (d.state === "pending")
-      rows.push({ id: "domain", short: t("域名"), tone: "todo", title: t("域名：{host} 还没连上", { host: d.unicode }), desc: t("按接入指引在域名服务商那里加好两条记录，Kumi 会自动检测"), actions: [{ label: t("查看接入指引"), run: () => h.guide(d.domainId), kind: "secondary" }] });
+      rows.push({ id: "domain", short: t("域名"), tone: "todo", title: t("域名：{host} 还没连上", { host: d.unicode }), desc: t("按接入指引在域名服务商那里加好 DNS 记录，Kumi 会自动检测"), actions: [{ label: t("查看接入指引"), run: () => h.guide(d.domainId), kind: "secondary" }] });
     else if (d.state === "suggest" && d.host)
       rows.push({
         id: "domain", short: t("域名"),
@@ -199,7 +199,8 @@ function rowsOf(v: PtengineInitView, h: Handlers, busyKey: string | null, opts: 
       title: t("已有域名 {host} 归到这个档案", { host: a.unicode }),
       desc: pending ? t("和 {domain} 是同一个主域，所以自动归到这个档案；域名还没连上，按接入指引改好 DNS 后生效", { domain: a.matched }) : pagesLine,
       actions: [
-        ...(pending || (r && r.failed > 0) ? [{ label: pending ? t("查看接入指引") : t("查看域名"), run: () => h.guide(a.domainId), kind: "secondary" as const }] : []),
+        // 「查看域名」都去域名详情（重新部署的重试在那里）；还没连上时是接入指引
+        ...(pending || (r && r.failed > 0) ? [{ label: pending ? t("查看接入指引") : t("查看域名"), run: () => (pending ? h.guide(a.domainId) : go({ name: "asset", assetId: a.domainId })), kind: "secondary" as const }] : []),
         ...(!pending && v.canEdit && r && (r.failed > 0 || r.status === "truncated")
           ? [{ label: busyKey === `redeploy:${a.domainId}` ? t("正在重试…") : r.status === "truncated" ? t("继续更新") : t("重试更新"), run: () => h.redeploy(a.domainId, r.status === "truncated" ? "continue" : "retry"), kind: "secondary" as const, disabled: busyKey === `redeploy:${a.domainId}` }]
           : []),

@@ -1,0 +1,186 @@
+/**
+ * Ptengine 体验记录（engage）接口的固定写法与正文检查（计划 Task 21；只读源码依据见 docs 与 .superpowers/sdd/…/task-21-report.md）。
+ * 这里只放「发出去的东西长什么样」：适配器（v5.ts / v4.ts）按这些写法组请求，服务端内部写（proxy.ts callInternalGraphql / callInternalRest）
+ * 只认逐字一致的文档、只收这些字段——适配器之外的代码（HTTP 代理、Agent 工具）一律碰不到这些接口。叶子模块：不 import proxy。
+ *
+ * GraphQL（backend src/components/engagev4/engagev4.graphql:262-323、engage/engage.graphql、engagev4/list/engagev4-list.graphql:77-86、report/engagev4-report.graphql:185-193）：
+ *   getEngageV4(id)                      详情（按 id 取，不比对 sid——返回的 sid 由适配器核对）
+ *   queryEngageV4ListWithIds(profileId, engageIdList)  按档案查这几个 id 在不在（4.0 归属校验、幂等建草稿的「建没建成」）
+ *   queryHarnessExperienceList(profileId)              5.0 列表（engage_version 不是 3.0 / 4.0 的，按档案）
+ *   getMultiVersionDetailReport(where)   4.0 A/B 分析（每个版本的曝光 UU、目标达成、提升、胜率）
+ *   createEngageV4(input)                4.0 建草稿（入参不压缩；goals / trafficMode / 判胜门槛 create 不收，接着 updateEngageV4 写）
+ *   updateEngageV4(gzipBase64Input)      4.0 改（gzip + base64；带 versions 时整表替换）
+ *   publishEngageV4(id) / pauseEngageV4(id) / stopOtherVersionTraffic(input)  两代共用（5.0 的记录也走这三个）
+ *   previewKey(data)                     4.0 预览 key（isNotInEditor: true 从库里取已保存的版本）
+ * REST（5.0，backend src/components/engagev5/engagev5.controller.ts；前缀 /api/v1/experience/）：
+ *   POST assemble_experience、GET assemble_experience/status、POST update_experience、POST update_experience_rates、POST preview_inline_version、GET experience/:id
+ */
+import { gunzipSync } from "node:zlib";
+import { wireChangesProblem } from "../../../../shared/abtests/diff.ts";
+
+export const ENGAGE_DETAIL_QUERY =
+  "query getEngageV4($id: ID!) { getEngageV4(id: $id) { id sid name status engageVersion engageType enableABTest trafficMode antiFlicker hasSync baseURL goals { id } versions { id name rate controlGroup terminals { id type status inline } } } }";
+export const ENGAGE_LIST_IDS_QUERY = "query queryEngageV4ListWithIds($profileId: String!, $engageIdList: [String]!) { queryEngageV4ListWithIds(profileId: $profileId, engageIdList: $engageIdList) { engageConfig { id } } }";
+export const HARNESS_LIST_QUERY = "query queryHarnessExperienceList($profileId: String!) { queryHarnessExperienceList(profileId: $profileId) { id sid name status engageVersion engageType } }";
+export const V4_REPORT_QUERY =
+  "query getMultiVersionDetailReport($where: EngageV4QueryInput) { getMultiVersionDetailReport(where: $where) { versionId versionRate name isControl view engageGoalCount engageGoalRate uplift bestRate isBestVersion } }";
+export const V4_CREATE_MUTATION = "mutation createEngageV4($input: CreateEngageV4Input!) { createEngageV4(input: $input) { id sid engageVersion status } }";
+export const V4_UPDATE_MUTATION = "mutation updateEngageV4($gzipBase64Input: String!) { updateEngageV4(gzipBase64Input: $gzipBase64Input) }";
+export const PUBLISH_MUTATION = "mutation publishEngageV4($id: ID!) { publishEngageV4(id: $id) { id status } }";
+export const PAUSE_MUTATION = "mutation pauseEngageV4($id: ID!) { pauseEngageV4(id: $id) }";
+export const STOP_OTHERS_MUTATION = "mutation stopOtherVersionTraffic($input: EngageV4StopOtherVersionTrafficInput!) { stopOtherVersionTraffic(input: $input) }";
+export const PREVIEW_KEY_MUTATION = "mutation previewKey($data: PreviewEngagement!) { previewKey(data: $data) }";
+
+export const V5_PREFIX = "/api/v1/experience";
+export const V5_PATHS = {
+  assemble: `${V5_PREFIX}/assemble_experience`,
+  assembleStatus: `${V5_PREFIX}/assemble_experience/status`,
+  update: `${V5_PREFIX}/update_experience`,
+  rates: `${V5_PREFIX}/update_experience_rates`,
+  preview: `${V5_PREFIX}/preview_inline_version`,
+  detail: `${V5_PREFIX}/experience/`,
+} as const;
+
+/** Ptengine 记录 id（uuid） */
+// i18n-ignore：结构 · Ptengine 体验记录 / 版本的 uuid 写法（与语言无关）；没命中就不是 Ptengine 的记录，拒绝
+export const ENGAGE_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** 5.0 幂等键（assemble-idempotency.service.ts:31） */
+// i18n-ignore：结构 · 幂等键字符集（与 Ptengine 后端同一规则）
+export const V5_IDEM_RE = /^[A-Za-z0-9_-]{8,128}$/;
+// i18n-ignore：结构 · 4.0 预览编号（8 位十六进制，与 Ptengine 前端 uuid_8bit 同形）
+const PREVIEW_ID_RE = /^[0-9a-f]{8}$/;
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const onlyKeys = (o: Record<string, unknown>, allowed: string[]) => Object.keys(o).every((k) => allowed.includes(k));
+const isId = (v: unknown) => typeof v === "string" && ENGAGE_ID_RE.test(v);
+const isRate = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1;
+const isUrl = (v: unknown) => typeof v === "string" && v.length <= 2048 && /^https:\/\/[^\s/?#]+(\/[^\s?#]*)?(\?[^\s#]*)?$/.test(v);
+/** 投放范围：只有被测的这一页（完全匹配、不含查询参数：带 UTM 进来的访客也命中，与 Ptengine 5.0 前端 defaultRuleFromBaseUrl 同口径） */
+const isPageWhen = (when: unknown, url: string) =>
+  Array.isArray(when) && when.length === 1 && isObj(when[0]) && onlyKeys(when[0], ["type", "condition", "value"]) && when[0].type === "CombinedPage" && when[0].condition === "==" && when[0].value === url;
+const goalsOk = (g: unknown, keys: string[]) => Array.isArray(g) && g.length <= 4 && g.every((x) => isObj(x) && onlyKeys(x, keys) && typeof x.id === "string" && x.id.length <= 64 && (x.mode === undefined || x.mode === "impression" || x.mode === "interaction") && (x.source === undefined || x.source === "ptx" || x.source === "pti"));
+
+/** GraphQL 查询的文档核对（内部读） */
+export const ENGAGE_READ_DOCS: Record<string, string> = {
+  getEngageV4: ENGAGE_DETAIL_QUERY,
+  queryEngageV4ListWithIds: ENGAGE_LIST_IDS_QUERY,
+  queryHarnessExperienceList: HARNESS_LIST_QUERY,
+  getMultiVersionDetailReport: V4_REPORT_QUERY,
+};
+
+/** 4.0 一个版本：对照组没有终端（id 是 uuid 或老前端的 `${记录 id}_control_group`）；版本 B 两个终端（PC 2 / 手机 1）、开着、inline 是 Kumi 的改动清单 */
+function v4VersionsProblem(versions: unknown, engageId: string): string | null {
+  if (!Array.isArray(versions) || versions.length !== 2) return "versions";
+  if (versions.filter((v) => isObj(v) && v.controlGroup === true).length !== 1) return "control";
+  for (const v of versions) {
+    if (!isObj(v) || !onlyKeys(v, ["id", "name", "rate", "controlGroup", "terminals"]) || !(isId(v.id) || (v.controlGroup === true && v.id === `${engageId}_control_group`)) || typeof v.name !== "string" || v.name.length > 120 || !isRate(v.rate) || typeof v.controlGroup !== "boolean" || !Array.isArray(v.terminals)) return "version";
+    if (v.controlGroup) {
+      if (v.terminals.length) return "control_terminals";
+      continue;
+    }
+    if (v.terminals.length !== 2) return "terminals";
+    const types = new Set<unknown>();
+    for (const t of v.terminals) {
+      if (!isObj(t) || !onlyKeys(t, ["id", "type", "status", "inline", "engageVersionID"]) || !isId(t.id) || (t.type !== 1 && t.type !== 2) || t.status !== 1 || t.engageVersionID !== v.id) return "terminal";
+      if (wireChangesProblem(t.inline)) return "inline";
+      types.add(t.type);
+    }
+    if (types.size !== 2) return "terminal_types";
+  }
+  const sum = (versions as { rate: number }[]).reduce((n, v) => n + v.rate, 0);
+  return Math.abs(sum - 1) > 0.001 ? "rates" : null;
+}
+
+/** 4.0 updateEngageV4 的入参（解压后）：只收 Kumi 会改的几项 */
+const V4_UPDATE_KEYS = ["id", "trafficMode", "versions", "goals", "antiFlicker", "calculateConfidence", "calculateDays"];
+/** gzip + base64 解开（上限 2MB；坏的返回 null） */
+export function decodeGzipBase64(s: unknown): unknown {
+  if (typeof s !== "string" || s.length > 3 * 1024 * 1024) return null;
+  try {
+    return JSON.parse(gunzipSync(Buffer.from(s, "base64"), { maxOutputLength: 2 * 1024 * 1024 }).toString("utf8"));
+  } catch {
+    return null;
+  }
+}
+
+/** GraphQL 写的正文检查（proxy.ts INTERNAL_WRITE_GATES 用）：文档逐字、变量只有这些、字段只收 Kumi 会写的；有问题返回说明 */
+export function engageMutationProblem(query: string, variables: Record<string, unknown>): string | null {
+  const keys = Object.keys(variables);
+  const one = (k: string) => keys.length === 1 && keys[0] === k;
+  if (query === PUBLISH_MUTATION || query === PAUSE_MUTATION) return one("id") && isId(variables.id) ? null : "id";
+  if (query === STOP_OTHERS_MUTATION) {
+    const i = variables.input;
+    return one("input") && isObj(i) && onlyKeys(i, ["id", "versionId"]) && isId(i.id) && (isId(i.versionId) || i.versionId === `${i.id}_control_group`) ? null : "input";
+  }
+  if (query === PREVIEW_KEY_MUTATION) {
+    const d = variables.data;
+    if (!one("data") || !isObj(d) || !onlyKeys(d, ["engageConfig", "sid", "uid", "isNotInEditor"]) || d.isNotInEditor !== true || typeof d.sid !== "string" || typeof d.uid !== "string") return "data";
+    const c = d.engageConfig;
+    return isObj(c) && onlyKeys(c, ["engageId", "engageVersion", "engageVersionId", "previewId"]) && isId(c.engageId) && isId(c.engageVersionId) && (c.engageVersion === "4.0" || c.engageVersion === "5.0") && typeof c.previewId === "string" && PREVIEW_ID_RE.test(c.previewId) ? null : "config";
+  }
+  if (query === V4_CREATE_MUTATION) {
+    const i = variables.input;
+    if (!one("input") || !isObj(i)) return "input";
+    if (!onlyKeys(i, ["id", "name", "engageType", "isABTest", "engageVersion", "schedule", "conditions", "baseURL", "usergroups", "trigger", "versions", "templateSource", "antiFlicker"])) return "field";
+    if (!isId(i.id) || typeof i.name !== "string" || !i.name.trim() || i.name.length > 250 || i.engageType !== "INLINE" || i.isABTest !== true || i.engageVersion !== "4.0" || typeof i.antiFlicker !== "boolean") return "basic";
+    if (!isUrl(i.baseURL)) return "url";
+    // 全部访客（A/B 不定向人群）
+    if (!Array.isArray(i.usergroups) || i.usergroups.length) return "audience";
+    if (!Array.isArray(i.conditions) || i.conditions.length !== 1 || !isObj(i.conditions[0]) || !onlyKeys(i.conditions[0], ["when"]) || !isPageWhen(i.conditions[0].when, String(i.baseURL).replace(/[?#].*$/, ""))) return "conditions";
+    if (!Array.isArray(i.schedule) || i.schedule.length !== 1 || !isObj(i.schedule[0]) || !Array.isArray(i.schedule[0].versionData) || i.schedule[0].versionData.length) return "schedule";
+    if (!isObj(i.trigger) || !isObj(i.templateSource) || Object.keys(i.templateSource).length) return "trigger";
+    return v4VersionsProblem(i.versions, i.id as string);
+  }
+  if (query === V4_UPDATE_MUTATION) {
+    if (!one("gzipBase64Input")) return "variables";
+    const i = decodeGzipBase64(variables.gzipBase64Input);
+    if (!isObj(i) || !onlyKeys(i, V4_UPDATE_KEYS) || !isId(i.id)) return "input";
+    if (i.trafficMode !== undefined && i.trafficMode !== "CUSTOM" && i.trafficMode !== "AVERAGE") return "traffic";
+    if (i.goals !== undefined && !goalsOk(i.goals, ["id", "mode"])) return "goals";
+    if (i.antiFlicker !== undefined && typeof i.antiFlicker !== "boolean") return "anti_flicker";
+    for (const k of ["calculateConfidence", "calculateDays"]) if (i[k] !== undefined && !(Number.isInteger(i[k]) && (i[k] as number) > 0 && (i[k] as number) <= 365)) return k;
+    return i.versions === undefined ? null : v4VersionsProblem(i.versions, i.id as string);
+  }
+  return "document";
+}
+
+/** 5.0 REST 写的正文检查（proxy.ts callInternalRest 用）：按路径只收 Kumi 会写的字段 */
+export function v5BodyProblem(path: string, body: unknown): string | null {
+  if (!isObj(body)) return "body";
+  if (path === V5_PATHS.assemble) {
+    const b = body;
+    if (!onlyKeys(b, ["brief", "audience", "page", "inlineVariants", "inlineBaseUrl", "hasControl", "rates", "goalBindings", "context", "idempotencyKey"])) return "field";
+    if (!isObj(b.brief) || !onlyKeys(b.brief, ["summary", "scene", "rawGoal"]) || typeof b.brief.summary !== "string" || !b.brief.summary.trim() || b.brief.summary.length > 250 || b.brief.scene !== "other" || typeof b.brief.rawGoal !== "string") return "brief";
+    // 全部访客：空 userSegmentId + 空条件（backend assemble-tool.service.ts buildUsergroups → []）
+    const a = b.audience;
+    if (!isObj(a) || !onlyKeys(a, ["node", "segmentDefinition", "reach", "summary", "userSegmentDescription", "userSegmentId"]) || a.userSegmentId !== "" || !isObj(a.segmentDefinition) || !Array.isArray(a.segmentDefinition.conditions) || a.segmentDefinition.conditions.length) return "audience";
+    if (!isUrl(b.inlineBaseUrl)) return "url";
+    if (!isObj(b.page) || !isPageWhen(b.page.when, String(b.inlineBaseUrl).replace(/[?#].*$/, ""))) return "page";
+    if (b.hasControl !== true) return "control";
+    if (!Array.isArray(b.inlineVariants) || b.inlineVariants.length !== 1) return "variants";
+    const v = b.inlineVariants[0];
+    if (!isObj(v) || !onlyKeys(v, ["changes", "summary", "device"]) || v.device !== "both" || typeof v.summary !== "string" || v.summary.length > 120 || wireChangesProblem(v.changes)) return "variant";
+    if (!Array.isArray(b.rates) || b.rates.length !== 2 || !b.rates.every(isRate) || Math.abs((b.rates[0] as number) + (b.rates[1] as number) - 1) > 0.001) return "rates";
+    if (b.goalBindings !== undefined && !goalsOk(b.goalBindings, ["id", "source", "mode"])) return "goals";
+    if (b.context !== undefined && (!isObj(b.context) || !onlyKeys(b.context, ["hypothesis", "createdVia"]) || (b.context.hypothesis !== undefined && (typeof b.context.hypothesis !== "string" || b.context.hypothesis.length > 1000)))) return "context";
+    return typeof b.idempotencyKey === "string" && V5_IDEM_RE.test(b.idempotencyKey) ? null : "idempotency";
+  }
+  if (path === V5_PATHS.update) {
+    const p = body.patch;
+    if (!onlyKeys(body, ["experienceId", "patch"]) || !isId(body.experienceId) || !isObj(p) || !Object.keys(p).length || !onlyKeys(p, ["antiFlicker", "goalBindings"])) return "patch";
+    if (p.antiFlicker !== undefined && typeof p.antiFlicker !== "boolean") return "anti_flicker";
+    return p.goalBindings === undefined || goalsOk(p.goalBindings, ["id", "source", "mode"]) ? null : "goals";
+  }
+  if (path === V5_PATHS.rates) {
+    if (!onlyKeys(body, ["experienceId", "mode", "rates"]) || !isId(body.experienceId) || body.mode !== "CUSTOM") return "mode";
+    const r = body.rates;
+    if (!Array.isArray(r) || r.length !== 2 || !r.every((x) => isObj(x) && onlyKeys(x, ["versionId", "rate"]) && isId(x.versionId) && isRate(x.rate))) return "rates";
+    return Math.abs((r[0] as { rate: number }).rate + (r[1] as { rate: number }).rate - 1) > 0.001 ? "sum" : null;
+  }
+  if (path === V5_PATHS.preview) {
+    const v = body.variant;
+    if (!onlyKeys(body, ["experienceId", "versionId", "variant"]) || !isId(body.experienceId) || !isId(body.versionId)) return "target";
+    return isObj(v) && onlyKeys(v, ["changes", "summary", "device"]) && v.device === "both" && !wireChangesProblem(v.changes) ? null : "variant";
+  }
+  return "path";
+}

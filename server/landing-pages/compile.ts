@@ -28,6 +28,7 @@ import type { SeoSnapshot } from "../../shared/landing-pages/seo.ts";
 import { fontFileRefsIn, rewriteFontsForPublish, type PublishedFont } from "../../shared/fonts/files.ts";
 import { injectCode, type CodeParts } from "../../shared/landing-pages/code.ts";
 import { markExported, type BlockMark } from "./blocks.ts";
+import type { UnionParts } from "../abtests/union.ts";
 
 export { COMPILER_VERSION };
 
@@ -275,12 +276,16 @@ export function injectHeadStart(html: string, text: string): string {
   return `${html.slice(0, at)}\n${text}\n${html.slice(at)}`;
 }
 
-/** headStart：插在 <head> 最前面的代码（客户域名上的 Ptengine 追踪代码）；不给就和原来完全一样 */
-export async function compilePage(source: string, pageId: string, o: { base?: string; document: string; issues: LandingPageIssue[]; seo?: PageSeoInput; fonts?: PublishedFont[]; code?: CodeParts | null; headStart?: string | null }): Promise<CompiledPage> {
+/**
+ * headStart：插在 <head> 最前面的代码（客户域名上的 Ptengine 追踪代码）；不给就和原来完全一样。
+ * union：页面挂着没结束的 A/B 测试时的并集编译（server/abtests/union.ts）——成品换成样式段并了版本 B 的那份、图片文件带上版本 B 用到的、
+ * 版本 B 的阻止项一起算；不给就和原来完全一样。
+ */
+export async function compilePage(source: string, pageId: string, o: { base?: string; document: string; issues: LandingPageIssue[]; seo?: PageSeoInput; fonts?: PublishedFont[]; code?: CodeParts | null; headStart?: string | null; union?: UnionParts | null }): Promise<CompiledPage> {
   const page = await repo(LandingPages).findOne({ where: { id: pageId }, select: { id: true, workspaceId: true } });
   const workspaceId = page?.workspaceId ?? "";
-  const c = { document: o.document, issues: o.issues };
-  const issues = [...c.issues.filter((i) => i.rule !== "MEDIA_MISSING" && i.rule !== "IMAGE_EXTERNAL" && i.rule !== "FONT_FILE_MISSING"), ...pageIssues(source, await mediaShasOf(workspaceId, pageId))];
+  const c = { document: o.union ? o.union.document : o.document, issues: o.issues };
+  const issues = [...c.issues.filter((i) => i.rule !== "MEDIA_MISSING" && i.rule !== "IMAGE_EXTERNAL" && i.rule !== "FONT_FILE_MISSING"), ...pageIssues(source, await mediaShasOf(workspaceId, pageId)), ...(o.union?.issues ?? [])];
   const blocking = blockingRules(issues);
   if (!c.document) return { html: "", files: {}, issues, blocking, document: "" };
   const icons: Record<string, Uint8Array> = {};
@@ -293,7 +298,7 @@ export async function compilePage(source: string, pageId: string, o: { base?: st
   const fonts = o.fonts ?? [];
   const finalized = finalizeHtml(c.document, pageId, o.base ?? publicBaseUrl(), await altsOf(workspaceId, pageId), seo, fonts, o.code ?? null);
   const html = o.headStart ? injectHeadStart(finalized, o.headStart) : finalized;
-  const extra = o.seo?.snapshot ? [o.seo.snapshot.favicon, o.seo.snapshot.seo.og.imageUrl].filter(Boolean).join("\n") : "";
+  const extra = [...(o.seo?.snapshot ? [o.seo.snapshot.favicon, o.seo.snapshot.seo.og.imageUrl] : []), o.union?.variantDocument].filter(Boolean).join("\n");
   const { fontFiles } = await import("../fonts/publish.ts");
   return { html, files: { "/index.html": new TextEncoder().encode(html), ...(await mediaFiles(workspaceId, pageId, c.document, extra)), ...icons, ...(await fontFiles(workspaceId, fonts)) }, issues, blocking, document: c.document };
 }

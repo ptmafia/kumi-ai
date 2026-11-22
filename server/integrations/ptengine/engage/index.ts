@@ -1,0 +1,200 @@
+/**
+ * Ptengine 体验记录适配器（计划 docs/superpowers/plans/2026-11-22-ptengine-native.md Task 21；检查点 CP-13、CP-15）：A/B 测试在 Ptengine 里是一条 INLINE 体验记录
+ * （对照组 + 版本 B）。同一组方法按 ab_tests 行上的 engageVersion 分派到 v5.ts / v4.ts（第 5 期站内触达复用，届时再加 deliveryReport）：
+ *   create / status / updateRates / publish / pause / stopOthers / detail / list / abReport / preview
+ *
+ * 每次调用都先做这几道（任何一道不过都不发请求）：
+ *   1. 写的方法先看开关 PTENGINE_ABTEST_WRITE（默认关；关着时零调用，proxy.ts 里每个写字段 / 路径再挡一次）；
+ *   2. 双重校验之一——Kumi 资产记录：按测试资产 id 重新从库里读 ab_tests 行，调用方给的 engageId / sid / 档案 / 代际必须与库里一致；
+ *      档案按调用者的 Kumi 权限读（写要档案 edit，读要 view），档案的 sid 必须是行上的 sid（伪造的 sid 拒绝）；
+ *   3. 5.0：名单（PTENGINE_V5_PUBLISH_SIDS）外的 sid 不建、不发布、不改流量、不推全、不签预览（Ptengine 的 5.0 发布门控只在前端，后端不校验，不能绕过灰度）；
+ *      停止（pause）不受名单限制——名单收回时进行中的测试仍要能停下；
+ *   4. 双重校验之二——Ptengine 那边：对已有记录的每次写之前先按档案查列表，记录 id 必须在这个 sid 名下（4.0 queryEngageV4ListWithIds、5.0 queryHarnessExperienceList）。
+ * 写都记审计 ab_test.engage（成功与失败，带 Ptengine 错误码）。错误映射见 common.ts engageError；凭证失效走 proxy.ts（档案标「需要重新连接」、409 ptengine_reconnect）。
+ * 建成后的 engageId 由调用方（Task 22 发布编排）经 transitionAbTest / noteAbTestStage 记进 ab_tests 行，之后的调用才认它。
+ */
+import { ApiError, audit, fail, type Context } from "../../../store";
+import { repo } from "../../../db/data-source.ts";
+import { AbTests, type AbTestRow } from "../../../db/entities.ts";
+import { ptengineV5PublishSids } from "../../../config.ts";
+import { wireChangesProblem } from "../../../../shared/abtests/diff.ts";
+import { abtestWriteGate } from "../proxy.ts";
+import { loadProfile, type LoadedProfile } from "../profiles.ts";
+import { ENGAGE_ID_RE, PAUSE_MUTATION, PUBLISH_MUTATION, STOP_OTHERS_MUTATION } from "./wire.ts";
+import { asStatus, engageMismatch, gql, type EngageCreated, type EngageCreateInput, type EngageCreateState, type EngageDetail, type EngageImpl, type EngageListItem, type EngageReport, type EngageReportQuery, type EngageStatus } from "./common.ts";
+import { v5 } from "./v5.ts";
+import { v4 } from "./v4.ts";
+
+export type { EngageCreated, EngageCreateInput, EngageCreateState, EngageDetail, EngageListItem, EngageReport, EngageReportQuery, EngageStatus } from "./common.ts";
+
+/** 调用方手里的测试（ab_tests 行的这几列）；每次都和库里的比 */
+export type EngageTarget = Pick<AbTestRow, "id" | "engageId" | "sid" | "profileAssetId" | "engageVersion">;
+
+const impl = (v: AbTestRow["engageVersion"]): EngageImpl => (v === "v5" ? v5 : v4);
+
+type Op = "create" | "status" | "updateRates" | "publish" | "pause" | "stopOthers" | "detail" | "list" | "abReport" | "preview";
+const WRITES = new Set<Op>(["create", "updateRates", "publish", "pause", "stopOthers", "preview"]);
+
+function notListed(sid: string): never {
+  fail(409, "这个档案不在 Ptengine 新版 A/B 测试的发布名单里，Kumi 不会替它发布", undefined, { code: "abtest_v5_not_listed", details: { sid } });
+}
+
+/** 前置校验（开关、Kumi 资产记录、档案权限与 sid、5.0 名单）；返回库里的行与档案 */
+async function prepare(ctx: Context, t: EngageTarget, op: Op): Promise<{ row: AbTestRow; p: LoadedProfile }> {
+  const write = WRITES.has(op);
+  if (write) abtestWriteGate();
+  const row = await repo(AbTests).findOneBy({ id: t.id, workspaceId: ctx.workspaceId });
+  if (!row) fail(404, "找不到资产，或资产不属于当前工作空间", undefined, { code: "abtest_not_found" });
+  if (row!.sid !== t.sid || row!.profileAssetId !== t.profileAssetId || row!.engageVersion !== t.engageVersion || (row!.engageId ?? null) !== (t.engageId ?? null)) throw engageMismatch("asset_record");
+  const p = await loadProfile(ctx, row!.profileAssetId, write ? "edit" : "view");
+  if (p.row.sid !== row!.sid) throw engageMismatch("sid");
+  if (row!.engageVersion === "v5" && write && op !== "pause" && !ptengineV5PublishSids().has(row!.sid)) notListed(row!.sid);
+  return { row: row!, p };
+}
+
+/** 已有记录：Kumi 记着的 id 在这个档案名下（Ptengine 列表） */
+async function owned(ctx: Context, row: AbTestRow, p: LoadedProfile): Promise<string> {
+  const id = row.engageId;
+  if (!id) fail(409, "这个 A/B 测试还没有在 Ptengine 里建记录", undefined, { code: "abtest_engage_missing" });
+  if (!ENGAGE_ID_RE.test(id!)) throw engageMismatch("engage_id");
+  if (!(await impl(row.engageVersion).owns(ctx, p, id!))) throw engageMismatch("not_in_profile");
+  return id!;
+}
+
+/** 写的审计（成功与失败都记；失败照样抛） */
+async function audited<T>(ctx: Context, row: AbTestRow, op: Op, run: () => Promise<T>, extra: (r: T) => Record<string, unknown> = () => ({})): Promise<T> {
+  const base = { op, sid: row.sid, profileAssetId: row.profileAssetId, engageVersion: row.engageVersion, engageId: row.engageId };
+  try {
+    const r = await run();
+    await audit(ctx, "ab_test.engage", row.id, { ...base, result: "ok", ...extra(r) });
+    return r;
+  } catch (e) {
+    const code = e instanceof ApiError ? e.code : "error";
+    await audit(ctx, "ab_test.engage", row.id, { ...base, result: "failed", code, ptengineCode: e instanceof ApiError ? ((e.details as { ptengineCode?: unknown } | undefined)?.ptengineCode ?? null) : null });
+    throw e;
+  }
+}
+
+const rateProblem = (r: { control: number; variant: number }) => ![r.control, r.variant].every((x) => Number.isFinite(x) && x >= 0 && x <= 1) || Math.abs(r.control + r.variant - 1) > 0.001;
+const badRates = (): never => fail(400, "两个版本的流量合计必须是 100%", undefined, { code: "abtest_traffic_sum" });
+
+/** 建体验记录草稿（INLINE、对照组 + 版本 B、全部访客）；同一个 idemKey 重试不会多建（replayed: true 时这次的正文没有写进去，调用方回读核对） */
+export async function create(ctx: Context, t: EngageTarget, input: EngageCreateInput): Promise<EngageCreated> {
+  if (t.engageId) fail(409, "这个 A/B 测试已经在 Ptengine 里建过记录了", undefined, { code: "abtest_engage_exists" });
+  const { row, p } = await prepare(ctx, t, "create");
+  if (rateProblem(input.rates)) badRates();
+  // 改动清单超上限（CP-10）或不是 Kumi 产出的形状：不发
+  const problem = wireChangesProblem(input.changes);
+  if (problem) fail(409, "版本 B 的改动太大或不完整，没法写进 Ptengine：请减少一次改动的区块再试", undefined, { code: "abtest_changes_too_large", details: { problem } });
+  return audited(ctx, row, "create", () => impl(row.engageVersion).create(ctx, p, input), (r) => ({ engageId: r.engageId, replayed: r.replayed, changes: input.changes.length }));
+}
+
+/** 按幂等键问「建没建成」（超时 / 进程中断后恢复用） */
+export async function status(ctx: Context, t: EngageTarget, idemKey: string): Promise<EngageCreateState> {
+  const { row, p } = await prepare(ctx, t, "status");
+  return impl(row.engageVersion).status(ctx, p, idemKey);
+}
+
+export async function detail(ctx: Context, t: EngageTarget): Promise<EngageDetail> {
+  const { row, p } = await prepare(ctx, t, "detail");
+  return impl(row.engageVersion).detail(ctx, p, await owned(ctx, row, p));
+}
+
+/** 这个档案名下的体验记录（只列 Kumi 记着的这一条：4.0 没有轻量的整表列表） */
+export async function list(ctx: Context, t: EngageTarget): Promise<EngageListItem[]> {
+  const { row, p } = await prepare(ctx, t, "list");
+  return impl(row.engageVersion).list(ctx, p, row.engageId ? [row.engageId] : []);
+}
+
+/** 改流量（0–1，合计 1）：只保存，运行中的要再发布一次才生效 */
+export async function updateRates(ctx: Context, t: EngageTarget, rates: { control: number; variant: number }): Promise<void> {
+  if (rateProblem(rates)) badRates();
+  const { row, p } = await prepare(ctx, t, "updateRates");
+  const id = await owned(ctx, row, p);
+  const g = impl(row.engageVersion);
+  await audited(ctx, row, "updateRates", async () => g.updateRates(ctx, p, await g.detail(ctx, p, id), rates), () => ({ rates }));
+}
+
+/** 发布（对真实访客生效） */
+export async function publish(ctx: Context, t: EngageTarget): Promise<{ status: EngageStatus }> {
+  const { row, p } = await prepare(ctx, t, "publish");
+  const id = await owned(ctx, row, p);
+  return audited(
+    ctx,
+    row,
+    "publish",
+    async () => {
+      const r = await gql<{ id?: unknown; status?: unknown } | null>(ctx, p, PUBLISH_MUTATION, { id }, "publishEngageV4");
+      if (!r || r.id !== id) throw engageMismatch("published");
+      return { status: asStatus(r.status) };
+    },
+    (r) => ({ status: r.status }),
+  );
+}
+
+/** 停止投放（pauseEngageV4 恒回 true，所以回读一次状态） */
+export async function pause(ctx: Context, t: EngageTarget): Promise<{ status: EngageStatus }> {
+  const { row, p } = await prepare(ctx, t, "pause");
+  const id = await owned(ctx, row, p);
+  const g = impl(row.engageVersion);
+  return audited(
+    ctx,
+    row,
+    "pause",
+    async () => {
+      await gql<boolean>(ctx, p, PAUSE_MUTATION, { id }, "pauseEngageV4");
+      return { status: (await g.detail(ctx, p, id)).status };
+    },
+    (r) => ({ status: r.status }),
+  );
+}
+
+/** 推全过渡：只留一个版本、100% 流量（stopOtherVersionTraffic；找不到时 Ptengine 回 false） */
+export async function stopOthers(ctx: Context, t: EngageTarget, keep: "control" | "variant"): Promise<void> {
+  const { row, p } = await prepare(ctx, t, "stopOthers");
+  const id = await owned(ctx, row, p);
+  const g = impl(row.engageVersion);
+  await audited(
+    ctx,
+    row,
+    "stopOthers",
+    async () => {
+      const d = await g.detail(ctx, p, id);
+      const v = d.versions.find((x) => x.control === (keep === "control"));
+      if (!v) throw engageMismatch("versions");
+      const ok = await gql<boolean>(ctx, p, STOP_OTHERS_MUTATION, { input: { id, versionId: v.id } }, "stopOtherVersionTraffic");
+      if (ok !== true) throw engageMismatch("stop_others");
+    },
+    () => ({ keep }),
+  );
+}
+
+/** A/B 报告（只读 A/B 层：5.0 experience_abtest_report、4.0 A/B 分析） */
+export async function abReport(ctx: Context, t: EngageTarget, q: EngageReportQuery = {}): Promise<EngageReport> {
+  const { row, p } = await prepare(ctx, t, "abReport");
+  const id = await owned(ctx, row, p);
+  const g = impl(row.engageVersion);
+  return g.report(ctx, p, await g.detail(ctx, p, id), q);
+}
+
+/** 预览链接：在真实页面上看版本 B（5.0 preview_inline_version 可带还没保存的改动；4.0 预览已保存的版本 B） */
+export async function preview(ctx: Context, t: EngageTarget, o: { baseUrl: string; changes?: unknown[] }): Promise<{ url: string; previewKey: string }> {
+  if (o.changes && wireChangesProblem(o.changes)) fail(409, "版本 B 的改动太大或不完整，没法写进 Ptengine：请减少一次改动的区块再试", undefined, { code: "abtest_changes_too_large" });
+  const { row, p } = await prepare(ctx, t, "preview");
+  const id = await owned(ctx, row, p);
+  const g = impl(row.engageVersion);
+  const r = await audited(ctx, row, "preview", async () => {
+    const d = await g.detail(ctx, p, id);
+    return { ...(await g.previewKey(ctx, p, d, row.engageVersion === "v5" ? (o.changes ?? null) : null)), antiFlicker: d.antiFlicker };
+  });
+  return { url: previewUrl(o.baseUrl, r.previewKey, { antiFlicker: r.antiFlicker, inline: r.inlineFlag, sid: p.row.sid }), previewKey: r.previewKey };
+}
+
+/** 预览地址（Ptengine 前端 popupPreviewApi.ts:69-85 / ExperiencePreviewQrCodeDialog.vue 同一组参数；SDK 按 preview_ptx_token 取预览配置） */
+export function previewUrl(baseUrl: string, key: string, o: { antiFlicker: boolean; inline: boolean; sid: string }): string {
+  const q = `preview_ptx_token=${encodeURIComponent(key)}&hasAntiFlicker=${o.antiFlicker ? 1 : 0}&hasInline=${o.inline ? 1 : 0}&hasRedirect=0&pt_sid=${encodeURIComponent(o.sid)}`;
+  const [head, hash] = baseUrl.split("#", 2) as [string, string | undefined];
+  return `${head}${head.includes("?") ? "&" : "?"}${q}${hash !== undefined ? `#${hash}` : ""}`;
+}
+
+export const engage = { create, status, detail, list, updateRates, publish, pause, stopOthers, abReport, preview };

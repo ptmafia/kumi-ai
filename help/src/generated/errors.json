@@ -1,6 +1,226 @@
 {
   "errors": [
     {
+      "code": "abtest_changes_too_large",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/integrations/ptengine/engage/index.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "版本 B 的改动清单超过上限（单块 64KB、整份 512KB），或不是 Kumi 产出的形状；没有写进 Ptengine。details.problem 是哪一项。",
+        "en": "Version B's change list is over the limit (64KB per block, 512KB in total) or isn't in the shape Kumi produces; nothing was sent to Ptengine. details.problem says which.",
+        "ja": "バージョン B の変更リストが上限（ブロックごと 64KB、全体 512KB）を超えているか、Kumi が生成する形式ではありません。Ptengine には送っていません。details.problem が該当項目です。"
+      },
+      "action": {
+        "zh": "减少一次改动的区块（大图、长文案拆开测）后重试。",
+        "en": "Change fewer blocks at once (test big images or long copy separately) and retry.",
+        "ja": "一度に変更するブロックを減らして（大きな画像や長い文章は分けてテストして）再試行してください。"
+      },
+      "foundIn": [
+        "server/integrations/ptengine/engage/index.ts"
+      ]
+    },
+    {
+      "code": "abtest_engage_busy",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/integrations/ptengine/engage/common.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "Ptengine 正在用同一个幂等键建这个测试的记录（ASSEMBLE_IN_PROGRESS）。",
+        "en": "Ptengine is already creating this test's record with the same idempotency key (ASSEMBLE_IN_PROGRESS).",
+        "ja": "Ptengine が同じ冪等キーでこのテストのレコードを作成中です（ASSEMBLE_IN_PROGRESS）。"
+      },
+      "action": {
+        "zh": "等 details.retryAfter 秒后重试；重试不会多建。",
+        "en": "Retry after details.retryAfter seconds; retrying won't create a duplicate.",
+        "ja": "details.retryAfter 秒後に再試行してください。再試行しても重複作成されません。"
+      },
+      "foundIn": [
+        "server/integrations/ptengine/engage/common.ts"
+      ]
+    },
+    {
+      "code": "abtest_engage_exists",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/integrations/ptengine/engage/index.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "这个 A/B 测试已经在 Ptengine 里建过体验记录，不再重复建。",
+        "en": "This A/B test already has an experience record in Ptengine, so it isn't created again.",
+        "ja": "この A/B テストはすでに Ptengine に体験レコードがあるため、重複して作成しません。"
+      },
+      "action": {
+        "zh": "刷新测试，接着发布即可。",
+        "en": "Refresh the test and continue publishing.",
+        "ja": "テストを再読み込みして、そのまま公開を続けてください。"
+      },
+      "foundIn": [
+        "server/integrations/ptengine/engage/index.ts"
+      ]
+    },
+    {
+      "code": "abtest_engage_forbidden",
+      "kind": "api",
+      "status": 403,
+      "source": [
+        "server/integrations/ptengine/engage/common.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "Ptengine 回了 PTX_FORBIDDEN：连接这个档案的 Ptengine 账号的角色不能做这一步（发布、停止、推全要 Owner / Admin / Publisher；建草稿还允许 Analyzer）。",
+        "en": "Ptengine returned PTX_FORBIDDEN: the role of the Ptengine account connected to this profile can't do this (publishing, stopping and rolling out need Owner / Admin / Publisher; creating a draft also allows Analyzer).",
+        "ja": "Ptengine が PTX_FORBIDDEN を返しました。このプロファイルに接続している Ptengine アカウントのロールではこの操作はできません（公開・停止・全適用は Owner / Admin / Publisher、下書き作成は Analyzer も可）。"
+      },
+      "action": {
+        "zh": "请 Ptengine 档案管理者调整账号角色，或由有权限的账号在档案详情里重新连接。",
+        "en": "Ask the Ptengine profile admin to change the account's role, or reconnect the profile with an account that has the permission.",
+        "ja": "Ptengine のプロファイル管理者にロールを変更してもらうか、権限のあるアカウントでプロファイルを再接続してください。"
+      },
+      "foundIn": [
+        "server/integrations/ptengine/engage/common.ts"
+      ]
+    },
+    {
+      "code": "abtest_engage_mismatch",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/integrations/ptengine/engage/common.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "双重校验没过：请求里的记录 / 站点编号与 Kumi 资产记录不一致，或 Ptengine 里这条记录不在这个档案名下、回来的内容不对。Kumi 已停止，没有写入；details.what 是哪一项。",
+        "en": "The double check failed: the record or site ID in the request doesn't match Kumi's asset record, or the record in Ptengine isn't under this profile or came back wrong. Kumi stopped without writing; details.what says which check.",
+        "ja": "二重チェックに失敗しました。リクエストのレコード／サイト ID が Kumi のアセット記録と一致しないか、Ptengine のレコードがこのプロファイルの配下にない、または応答が不正です。Kumi は何も書き込まずに停止しました。details.what がどのチェックかを示します。"
+      },
+      "action": {
+        "zh": "刷新测试后重试；仍然不一致时联系工作空间管理者检查档案连接。",
+        "en": "Refresh the test and retry; if it still doesn't match, ask a workspace admin to check the profile connection.",
+        "ja": "テストを再読み込みして再試行してください。それでも一致しない場合はワークスペース管理者にプロファイル接続を確認してもらってください。"
+      },
+      "foundIn": [
+        "server/integrations/ptengine/engage/common.ts"
+      ]
+    },
+    {
+      "code": "abtest_engage_missing",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/integrations/ptengine/engage/index.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "这个 A/B 测试还没有在 Ptengine 里建体验记录，不能发布、停止、改流量或看报告。",
+        "en": "This A/B test doesn't have an experience record in Ptengine yet, so it can't be published, stopped, re-split or reported on.",
+        "ja": "この A/B テストにはまだ Ptengine の体験レコードがないため、公開・停止・配分変更・レポート表示はできません。"
+      },
+      "action": {
+        "zh": "先发布这个测试（发布会先建记录）。",
+        "en": "Publish the test first (publishing creates the record).",
+        "ja": "先にテストを公開してください（公開時にレコードを作成します）。"
+      },
+      "foundIn": [
+        "server/integrations/ptengine/engage/index.ts"
+      ]
+    },
+    {
+      "code": "abtest_engage_not_found",
+      "kind": "api",
+      "status": 404,
+      "source": [
+        "server/integrations/ptengine/engage/common.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "Ptengine 里找不到这个 A/B 测试的体验记录（被删了，或不在这个档案名下）。",
+        "en": "Ptengine can't find this A/B test's experience record (it was deleted, or it isn't under this profile).",
+        "ja": "Ptengine にこの A/B テストの体験レコードが見つかりません（削除されたか、このプロファイルの配下にありません）。"
+      },
+      "action": {
+        "zh": "在 Ptengine 确认记录是否还在；记录已删时停止这个测试，重新建一个。",
+        "en": "Check in Ptengine whether the record still exists; if it was deleted, stop this test and create a new one.",
+        "ja": "Ptengine でレコードが残っているか確認してください。削除されている場合はこのテストを停止し、作り直してください。"
+      },
+      "foundIn": [
+        "server/integrations/ptengine/engage/common.ts"
+      ]
+    },
+    {
+      "code": "abtest_engage_plan",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/integrations/ptengine/engage/common.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "Ptengine 回了 PTX_PACKAGE_LIMIT_ERROR：档案的套餐不含 A/B 测试（或超了套餐的体验数）。",
+        "en": "Ptengine returned PTX_PACKAGE_LIMIT_ERROR: the profile's plan doesn't include A/B tests (or the plan's experience limit is reached).",
+        "ja": "Ptengine が PTX_PACKAGE_LIMIT_ERROR を返しました。プロファイルのプランに A/B テストが含まれていない（またはプランの上限に達している）状態です。"
+      },
+      "action": {
+        "zh": "在 Ptengine 升级档案套餐后重试；前提检查里的「重新检查」会刷新套餐结论。",
+        "en": "Upgrade the profile's plan in Ptengine and retry; Recheck in the prerequisites refreshes the plan result.",
+        "ja": "Ptengine でプロファイルのプランをアップグレードしてから再試行してください。前提チェックの「再確認」でプランの判定を更新できます。"
+      },
+      "foundIn": [
+        "server/integrations/ptengine/engage/common.ts"
+      ]
+    },
+    {
+      "code": "abtest_engage_rejected",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/integrations/ptengine/engage/common.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "Ptengine 拒绝了这一步（例如发布校验 BAD_REQUEST）；details.ptengineCode 与 details.message 是 Ptengine 的原因。",
+        "en": "Ptengine rejected this step (for example BAD_REQUEST from the publish check); details.ptengineCode and details.message give Ptengine's reason.",
+        "ja": "Ptengine がこの操作を拒否しました（公開チェックの BAD_REQUEST など）。details.ptengineCode と details.message が Ptengine 側の理由です。"
+      },
+      "action": {
+        "zh": "按原因处理后重试；原因不明时把 details 发给 Ptengine 支持。",
+        "en": "Fix the cause and retry; if the cause is unclear, send details to Ptengine support.",
+        "ja": "原因を解消してから再試行してください。原因が分からない場合は details を Ptengine サポートに送ってください。"
+      },
+      "foundIn": [
+        "server/integrations/ptengine/engage/common.ts"
+      ]
+    },
+    {
+      "code": "abtest_engage_unavailable",
+      "kind": "api",
+      "status": 502,
+      "source": [
+        "server/integrations/ptengine/engage/common.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "Ptengine 这次没完成（5xx、限流或回答不完整）；details.ptengineCode 是 Ptengine 的错误码。",
+        "en": "Ptengine didn't complete this step (5xx, rate limit or an incomplete answer); details.ptengineCode is Ptengine's error code.",
+        "ja": "Ptengine でこの操作が完了しませんでした（5xx、レート制限、または不完全な応答）。details.ptengineCode が Ptengine のエラーコードです。"
+      },
+      "action": {
+        "zh": "稍后重试；发布编排会从失败的那一步接着做。",
+        "en": "Retry later; the publish flow resumes from the step that failed.",
+        "ja": "しばらくしてから再試行してください。公開処理は失敗したステップから再開します。"
+      },
+      "foundIn": [
+        "server/integrations/ptengine/engage/common.ts"
+      ]
+    },
+    {
       "code": "abtest_not_draft",
       "kind": "api",
       "status": 409,
@@ -41,8 +261,10 @@
         "ja": "先に A/B テストを作成してください（POST /landing-pages/:id/ab-tests）。"
       },
       "foundIn": [
+        "server/abtests/diff.ts",
         "server/abtests/service.ts",
-        "server/abtests/variant.ts"
+        "server/abtests/variant.ts",
+        "server/integrations/ptengine/engage/index.ts"
       ]
     },
     {
@@ -196,7 +418,52 @@
         "ja": "traffic.control と traffic.b の合計を 100 にしてください（それぞれ 1〜99）。"
       },
       "foundIn": [
-        "server/abtests/service.ts"
+        "server/abtests/service.ts",
+        "server/integrations/ptengine/engage/index.ts"
+      ]
+    },
+    {
+      "code": "abtest_v5_not_listed",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/integrations/ptengine/engage/index.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "这个测试走 Ptengine 5.0，但档案已不在发布名单 PTENGINE_V5_PUBLISH_SIDS 里：Kumi 不替名单外的档案建、发布、改流量或推全（停止不受限制）。",
+        "en": "This test uses Ptengine 5.0, but the profile is no longer on the PTENGINE_V5_PUBLISH_SIDS publish list: Kumi won't create, publish, change traffic or roll out for profiles off the list (stopping is still allowed).",
+        "ja": "このテストは Ptengine 5.0 を使いますが、プロファイルが公開リスト PTENGINE_V5_PUBLISH_SIDS から外れています。リスト外のプロファイルについて Kumi は作成・公開・配分変更・全適用を行いません（停止は可能）。"
+      },
+      "action": {
+        "zh": "请平台管理员与 Ptengine 确认名单并同步配置。",
+        "en": "Ask a platform admin to confirm the list with Ptengine and sync the setting.",
+        "ja": "プラットフォーム管理者に Ptengine とリストを確認し、設定を同期してもらってください。"
+      },
+      "foundIn": [
+        "server/integrations/ptengine/engage/index.ts"
+      ]
+    },
+    {
+      "code": "abtest_variant_compile_failed",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/abtests/diff.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "版本 B 或线上版本没能生成成品，算不出改动清单。",
+        "en": "Version B or the live version couldn't be compiled, so the change list can't be built.",
+        "ja": "バージョン B または公開中のバージョンを生成できなかったため、変更リストを作れません。"
+      },
+      "action": {
+        "zh": "在编辑器里打开版本 B 检查页面结构（找不到的组件、未发布的表单）后重试。",
+        "en": "Open version B in the editor and check the page structure (missing components, unpublished forms), then retry.",
+        "ja": "エディタでバージョン B を開き、ページ構造（見つからないコンポーネント、未公開のフォーム）を確認してから再試行してください。"
+      },
+      "foundIn": [
+        "server/abtests/diff.ts"
       ]
     },
     {
@@ -5341,6 +5608,28 @@
       },
       "foundIn": [
         "server/runtime.ts"
+      ]
+    },
+    {
+      "code": "ptengine_abtest_write_off",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/integrations/ptengine/proxy.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "这个 Kumi 还没打开「发布 A/B 测试到 Ptengine」（开关 PTENGINE_ABTEST_WRITE 关着），没有调用 Ptengine 的任何写接口。",
+        "en": "Publishing A/B tests to Ptengine isn't turned on for this Kumi (PTENGINE_ABTEST_WRITE is off); no Ptengine write endpoint was called.",
+        "ja": "この Kumi では「A/B テストを Ptengine に公開」がまだ有効になっていません（PTENGINE_ABTEST_WRITE がオフ）。Ptengine の書き込み API は一切呼び出していません。"
+      },
+      "action": {
+        "zh": "请平台管理员按上线清单在测试环境验证后打开开关；在此之前可以编辑版本 B 与设置。",
+        "en": "Ask a platform admin to turn the switch on after verifying in the test environment per the launch checklist. Until then you can still edit version B and the settings.",
+        "ja": "リリースチェックリストに沿ってテスト環境で検証したうえで、プラットフォーム管理者にスイッチを有効にしてもらってください。それまでもバージョン B と設定は編集できます。"
+      },
+      "foundIn": [
+        "server/integrations/ptengine/proxy.ts"
       ]
     },
     {

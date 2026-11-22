@@ -1,0 +1,106 @@
+/**
+ * 体验记录适配器两代共用的类型、调用与错误映射（计划 Task 21；engage/index.ts 分派到 v5.ts / v4.ts）。
+ *
+ * Ptengine 的错误有两种形状（backend common/filters/exception.filter.ts:46-196）：Ptx 异常——包括 GraphQL 解析器里抛的——回平铺的
+ * { code, message, status: "error", httpStatus }（HTTP 状态 = httpStatus；PTX_PACKAGE_LIMIT_ERROR 是 HTTP 200！common.exception.ts:336-349）；
+ * Apollo 错误回 200 + errors[0].extensions.code。5.0 的 data-query 业务错误是 HTTP 200 + { status: "error", error: { code } }。三种都认（errorCodeOf + 这里）。
+ * 凭证失效在 proxy.ts forward 里已经处理（档案标「需要重新连接」、抛 409 ptengine_reconnect），这里不再管。
+ */
+import { ApiError } from "../../../store";
+import { msg } from "../../../../shared/i18n/index.ts";
+import type { AbWireChange } from "../../../../shared/abtests/diff.ts";
+import { errorCodeOf } from "../client.ts";
+import { callInternalGraphql, callInternalRest } from "../proxy.ts";
+import type { LoadedProfile } from "../profiles.ts";
+import type { Context } from "../../../store";
+
+export type EngageStatus = "DRAFT" | "RUNNING" | "PAUSE" | "SCHEDULED";
+/** 建体验记录草稿的入参（INLINE、对照组 + 版本 B、全部访客） */
+export type EngageCreateInput = {
+  name: string;
+  hypothesis?: string;
+  /** 被测页面的地址（https，投放范围 = 这一页，完全匹配、不含查询参数） */
+  baseUrl: string;
+  variantName: string;
+  changes: AbWireChange[];
+  /** 0–1，合计 1 */
+  rates: { control: number; variant: number };
+  goals: { id: string; source?: "ptx" | "pti"; mode?: "impression" | "interaction" }[];
+  antiFlicker: boolean;
+  /** Kumi 的幂等键（资产 id + 版本修订号）；同一个键重试不会多建 */
+  idemKey: string;
+};
+export type EngageVersionInfo = { id: string; name: string; rate: number; control: boolean; changes: unknown[] };
+export type EngageDetail = { id: string; status: EngageStatus; engageVersion: "4.0" | "5.0"; antiFlicker: boolean; hasSync: boolean; trafficMode: string | null; goals: string[]; versions: EngageVersionInfo[] };
+export type EngageListItem = { id: string; name?: string; status?: EngageStatus; engageVersion?: string };
+export type EngageGoalResult = { goalId: string; conversions: number; rate: number; uplift: number | null; probability: number | null };
+export type EngageReport = { versions: { id: string; name: string; control: boolean; rate: number; views: number; goals: EngageGoalResult[] }[] };
+export type EngageReportQuery = { goalId?: string; start?: string; end?: string };
+export type EngageCreated = { engageId: string; replayed: boolean };
+export type EngageCreateState = { state: "done"; engageId: string } | { state: "pending" } | { state: "none" };
+
+/** 一代的实现（v5.ts / v4.ts）：只管把请求组对、把回答读对；权限、开关、归属、审计在 index.ts */
+export interface EngageImpl {
+  create(ctx: Context, p: LoadedProfile, input: EngageCreateInput): Promise<EngageCreated>;
+  status(ctx: Context, p: LoadedProfile, idemKey: string): Promise<EngageCreateState>;
+  /** 这条记录在不在这个档案名下（列表，按档案查） */
+  owns(ctx: Context, p: LoadedProfile, engageId: string): Promise<boolean>;
+  list(ctx: Context, p: LoadedProfile, ids: string[]): Promise<EngageListItem[]>;
+  detail(ctx: Context, p: LoadedProfile, engageId: string): Promise<EngageDetail>;
+  updateRates(ctx: Context, p: LoadedProfile, d: EngageDetail, rates: { control: number; variant: number }): Promise<void>;
+  report(ctx: Context, p: LoadedProfile, d: EngageDetail, q: EngageReportQuery): Promise<EngageReport>;
+  previewKey(ctx: Context, p: LoadedProfile, d: EngageDetail, changes: unknown[] | null): Promise<{ previewKey: string; inlineFlag: boolean }>;
+}
+
+/** Ptengine 的回答 → Kumi 的错误（按错误码；没码按 HTTP 状态） */
+export function engageError(status: number, json: unknown, p: LoadedProfile): ApiError {
+  const body = json as { message?: unknown; error?: { code?: unknown; message?: unknown } } | null;
+  const code = errorCodeOf(json) || (body?.error && typeof body.error.code === "string" ? body.error.code : "");
+  const message = String(body?.message ?? body?.error?.message ?? "").slice(0, 200);
+  const details = { ptengineCode: code || null, httpStatus: status };
+  if (code === "PTX_PACKAGE_LIMIT_ERROR") return new ApiError(409, msg("Ptengine 档案「{name}」的套餐不含 A/B 测试：请在 Ptengine 升级套餐后再发布"), { params: { name: p.asset.name }, code: "abtest_engage_plan", details });
+  if (code === "PTX_FORBIDDEN" || code === "FORBIDDEN" || (status === 403 && !code))
+    return new ApiError(403, msg("你在 Ptengine 档案「{name}」里的角色不能做这一步：发布、停止 A/B 测试要 Owner、Admin 或 Publisher"), { params: { name: p.asset.name }, code: "abtest_engage_forbidden", details });
+  if (code === "PTX_PROFILE_ACCESS_DENIED" || code === "PTX_RESOURCE_NOT_FOUND" || status === 404) return new ApiError(404, msg("在 Ptengine 档案「{name}」里找不到这个 A/B 测试的记录"), { params: { name: p.asset.name }, code: "abtest_engage_not_found", details });
+  if (code === "ASSEMBLE_IN_PROGRESS") return new ApiError(409, msg("Ptengine 正在建这个 A/B 测试的记录，稍等几秒再试"), { code: "abtest_engage_busy", retryAfter: 5, details });
+  if (status >= 500 || status === 429 || status === 0) return new ApiError(502, msg("Ptengine 这次没有完成这一步，稍后重试"), { code: "abtest_engage_unavailable", details });
+  return new ApiError(409, msg("Ptengine 没有接受这一步（{code}）：{message}"), { params: { code: code || `HTTP ${status}`, message: message || "—" }, code: "abtest_engage_rejected", details: { ...details, message } });
+}
+
+/** 调一个 GraphQL 字段：出错（任一种形状）按 engageError 抛；返回 data[field] */
+export async function gql<T>(ctx: Context, p: LoadedProfile, query: string, variables: Record<string, unknown>, field: string): Promise<T> {
+  const r = await callInternalGraphql(ctx, p, { query, variables });
+  const body = r.json as { data?: Record<string, unknown> | null; errors?: unknown[]; status?: unknown } | null;
+  const failed = !!body && (body.status === "error" || !!body.errors?.length);
+  if (r.status >= 300 || failed) throw engageError(r.status, body, p);
+  // 没报错却没有这个字段：回答不对，按暂时性错误
+  if (!body?.data || !(field in body.data)) throw engageError(502, body, p);
+  return body.data[field] as T;
+}
+
+/** 调一个 5.0 REST：出错按 engageError 抛 */
+export async function rest<T>(ctx: Context, p: LoadedProfile, r: { method: "GET" | "POST"; path: string; query?: Record<string, string>; body?: unknown }): Promise<T> {
+  const out = await callInternalRest(ctx, p, r);
+  const body = out.json as { status?: unknown } | null;
+  if (out.status >= 300 || body?.status === "error") throw engageError(out.status, body, p);
+  if (!body) throw engageError(502, body, p);
+  return body as T;
+}
+
+/** 回来的东西不对（Ptengine 回了别的档案的记录、少了字段）：不再继续写 */
+export const engageMismatch = (what: string): ApiError =>
+  new ApiError(409, msg("Ptengine 里的 A/B 测试记录和 Kumi 记着的不一致，已停止，没有写入"), { code: "abtest_engage_mismatch", details: { what } });
+
+export const STATUSES: EngageStatus[] = ["DRAFT", "RUNNING", "PAUSE", "SCHEDULED"];
+export const asStatus = (v: unknown): EngageStatus => (STATUSES.includes(v as EngageStatus) ? (v as EngageStatus) : ("DRAFT" as EngageStatus));
+export const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : Number(v) || 0);
+export const numOrNull = (v: unknown): number | null => (v === null || v === undefined || v === "" ? null : Number.isFinite(Number(v)) ? Number(v) : null);
+/** 投放范围用的地址：去掉查询串与片段（与 Ptengine 5.0 前端 defaultRuleFromBaseUrl 的「完全匹配、不含查询参数」同口径） */
+export const pageRuleUrl = (u: string): string => u.replace(/[?#].*$/, "");
+/** 版本 B 在某个终端（PC）上的改动；没有开着的终端时空 */
+export function variantChanges(terminals: unknown): unknown[] {
+  const list = Array.isArray(terminals) ? (terminals as { type?: unknown; status?: unknown; inline?: unknown }[]) : [];
+  const on = list.filter((t) => t && t.status !== 0 && Array.isArray(t.inline));
+  const pc = on.find((t) => t.type === 2) ?? on[0];
+  return pc ? (pc.inline as unknown[]) : [];
+}

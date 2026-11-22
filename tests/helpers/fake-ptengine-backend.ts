@@ -22,6 +22,16 @@
  *                 档案套餐 getProfileNpPackageInfo(profileId)（backend np-package.resolver.ts:67-71 → np-package.service.ts:270-322，按真实语义建模）：只要登录、
  *                   不比对账号能不能看这个档案（真实服务也只过 AuthenticationGuard）；packages 里没写的档案按含 A/B（useCampaignAbTest: true），
  *                   写成 null 的回 null（Ptengine 里查不到套餐记录）；packageFail 让下一次回 errors；
+ *                 体验记录（A/B 测试，计划 Task 21；backend src/components/engagev4 与 engagev5 按真实语义建模，依据见 server/integrations/ptengine/engage/*.ts 文件头）：
+ *                   GraphQL createEngageV4（入参不压缩、input.id 当主键、强制 trafficMode AVERAGE、不收 goals）/ updateEngageV4（gzip + base64，带 versions 整表替换）/
+ *                   getEngageV4（按 id、不比对 sid，不存在 500 PTX_SERVICE_ERROR）/ queryEngageV4ListWithIds（按档案 + id）/ queryHarnessExperienceList（按档案、5.0）/
+ *                   publishEngageV4（不存在或 schedule 不对 400 BAD_REQUEST；5.0 INLINE 空版本拒绝）/ pauseEngageV4（按 sid 查、恒回 true）/ stopOtherVersionTraffic /
+ *                   previewKey（JSON 字符串）/ getMultiVersionDetailReport（4.0 A/B 分析）；角色：建 OWNER / ADMIN / ANALYZER / PUBLISHER，发布 / 停止不含 ANALYZER（403 PTX_FORBIDDEN）；
+ *                   engagePlanLimit 里的档案建 / 发布回 HTTP 200 + 平铺 PTX_PACKAGE_LIMIT_ERROR（common.exception.ts:336-349）；
+ *                   REST /api/v1/experience/：assemble_experience（幂等键 → 固定 id、对照组恒为第一版、白名单外的改动丢掉）、assemble_experience/status、update_experience、
+ *                   update_experience_rates、preview_inline_version、experience/:id（请求头 sid 不是记录的 → 404 PTX_PROFILE_ACCESS_DENIED，origin/develop 语义）；
+ *                   请求头 sid 要在账号能看到的档案里（ProfileMemberGuard）；data-query experience_abtest_report（raw：versionId、versionName、versionRate、viewUU、每个目标四列，
+ *                   column_meta 带 goalId）；engageFail 可脚本化下一次（或几次）某个字段 / 路径回错；
  *   POST /renewAuthToken：有效令牌 → 新令牌（计数、可加延迟）；无效 → 401 PTX_UNAUTHORIZED；
  *   POST /api/v1/data-query：traffic_insight（与假 MCP 同一份数据，tests/helpers/fake-ptengine-mcp.ts trafficInsight）；
  *                 page_block_metrics / page_insight（按 2026-11-22 测试环境实测的返回形状：results[0] = { title, source, columns（列标题）, rows,
@@ -37,6 +47,7 @@
  */
 import { createServer, type Server } from "node:http";
 import { createHash, randomUUID } from "node:crypto";
+import { gunzipSync } from "node:zlib";
 import { trafficInsight, type FakePtengine } from "./fake-ptengine-mcp.ts";
 
 export type FakeAccount = { email: string; password: string; aid: string; uid: string; area: "JP" | "EN"; onlyPti?: boolean; twoFactor?: boolean; profiles: string[]; role?: string };
@@ -46,6 +57,13 @@ export type FakeSlpoBlock = { id: number; name: string; yStart: number; yEnd: nu
 export type FakeSlpoConfig = { id: number; profileId: string; url: string; deviceType: string; name: string; blocks: FakeSlpoBlock[] };
 /** Ptengine 的地址规范化（lp-optimize.service.ts handleUrl） */
 export const handleUrl = (url: string) => (url || "").replace(/\s+/g, "").replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/[?#][\s\S]*/, "").replace(/\/$/, "");
+export type FakeEngageTerminal = { id: string; type: number; status: number; inline: any[] };
+export type FakeEngageVersion = { id: string; name: string; rate: number; controlGroup: boolean; terminals: FakeEngageTerminal[] };
+export type FakeEngage = {
+  id: string; sid: string; name: string; status: "DRAFT" | "RUNNING" | "PAUSE" | "SCHEDULED"; engageVersion: "4.0" | "5.0"; engageType: string; enableABTest: boolean;
+  trafficMode: string; antiFlicker: boolean; hasSync: boolean; baseURL: string; conditions: any; usergroups: any[]; schedule: any; goals: { id: string; mode: string; source?: string }[];
+  versions: FakeEngageVersion[]; firstRunTime: number | null; context?: any;
+};
 export type BackendCall = { method: string; path: string; headers: Record<string, string | string[] | undefined>; body: any; raw: string };
 
 export type FakeBackend = {
@@ -103,6 +121,16 @@ export type FakeBackend = {
   packages: Map<string, { useCampaignAbTest: boolean } | null>;
   /** 下一次 getProfileNpPackageInfo 回这个错误码（200 + errors） */
   packageFail: string | null;
+  /** 体验记录（按 id） */
+  engages: Map<string, FakeEngage>;
+  /** 5.0 幂等键 → 记录 id（键 = sid:key） */
+  assembleKeys: Map<string, string>;
+  /** 这些档案建 / 发布体验记录时回 HTTP 200 + PTX_PACKAGE_LIMIT_ERROR */
+  engagePlanLimit: Set<string>;
+  /** 下一次（或几次）某个体验记录接口（GraphQL 字段名或 REST 路径最后一段）回这个 HTTP 状态与错误码（平铺形状） */
+  engageFail: { op: string; status: number; code: string; times: number } | null;
+  /** A/B 报告数据（按版本 id）：曝光 UU 与目标达成 UU */
+  abData: Map<string, { views: number; conversions: number }>;
   /** 签一个令牌（测试用：直接造过期 / 快过半的） */
   sign: (aid: string, iatSec: number, expSec: number) => string;
   close: () => Promise<void>;
@@ -150,6 +178,11 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
     heatmapFail: null,
     packages: new Map(),
     packageFail: null,
+    engages: new Map(),
+    assembleKeys: new Map(),
+    engagePlanLimit: new Set(),
+    engageFail: null,
+    abData: new Map(),
     goals: [
       { goal_id: "goal-lead-1", name: "表单提交" },
       { goal_id: "goal-buy-1", name: "checkout_completed" },
@@ -246,6 +279,27 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
   };
   const err = (res: any, status: number, code: string, message = code) => json(res, status, { code, message, status: "error", httpStatus: status });
 
+  // ── 体验记录（engagev4 / engagev5 语义）────────────────────────
+  const INLINE_SAFE = new Set([53, 54, 55, 56]);
+  const uuid5 = (name: string) => {
+    const b = createHash("sha1").update(name).digest().subarray(0, 16);
+    b[6] = (b[6]! & 0x0f) | 0x50;
+    b[8] = (b[8]! & 0x3f) | 0x80;
+    const h = b.toString("hex");
+    return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+  };
+  const roleOf = (aid: string) => state.accounts.find((a) => a.aid === aid)?.role ?? "OWNER";
+  const memberOf = (aid: string, sid: string) => !!state.accounts.find((a) => a.aid === aid)?.profiles.includes(sid);
+  /** 脚本化的失败：命中就回平铺错误（返回 true） */
+  const engageFailed = (res: any, op: string): boolean => {
+    const f = state.engageFail;
+    if (!f || f.op !== op) return false;
+    if (--f.times <= 0) state.engageFail = null;
+    err(res, f.status, f.code);
+    return true;
+  };
+  const sanitize = (changes: unknown) => (Array.isArray(changes) ? changes.filter((c: any) => INLINE_SAFE.has(Number(c?.type))) : []);
+  const engageOut = (e: FakeEngage) => ({ ...e, goals: e.goals.map((g) => ({ id: g.id })), versions: e.versions.map((v) => ({ ...v, terminals: v.terminals.map((t) => ({ ...t })) })) });
   const server: Server = createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c as Buffer);
@@ -385,6 +439,113 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
         }
         return json(res, 200, { data: { updateSlpoConfig: true } });
       }
+      // 体验记录（GraphQL）
+      const em = /\b(createEngageV4|updateEngageV4|getEngageV4|queryEngageV4ListWithIds|queryHarnessExperienceList|publishEngageV4|pauseEngageV4|stopOtherVersionTraffic|previewKey|getMultiVersionDetailReport)\s*\(/.exec(q);
+      if (em) {
+        const field = em[1]!;
+        const v = body?.variables ?? {};
+        const sid = String(req.headers.sid ?? "");
+        const ok = (data: unknown) => json(res, 200, { data: { [field]: data } });
+        if (engageFailed(res, field)) return;
+        // RolesGuard：要 uid + sid 头、账号在这个档案里有角色
+        if (!memberOf(auth.aid, sid)) return err(res, 403, "PTX_FORBIDDEN", "This resource forbidden your access");
+        const role = roleOf(auth.aid);
+        if (["publishEngageV4", "pauseEngageV4", "stopOtherVersionTraffic"].includes(field) && !["OWNER", "ADMIN", "PUBLISHER"].includes(role)) return err(res, 403, "PTX_FORBIDDEN", "This resource forbidden your access");
+        if (["createEngageV4", "updateEngageV4"].includes(field) && !["OWNER", "ADMIN", "ANALYZER", "PUBLISHER"].includes(role)) return err(res, 403, "PTX_FORBIDDEN", "This resource forbidden your access");
+        if ((field === "createEngageV4" || field === "publishEngageV4") && state.engagePlanLimit.has(sid)) return err(res, 200, "PTX_PACKAGE_LIMIT_ERROR", "Package exceeds the limit");
+        if (field === "createEngageV4") {
+          const i = v.input ?? {};
+          const id = String(i.id || randomUUID());
+          if (state.engages.has(id)) return err(res, 500, "PTX_SERVICE_ERROR", `Duplicate entry '${id}' for key 'PRIMARY'`);
+          const e: FakeEngage = {
+            id, sid, name: String(i.name), status: "DRAFT", engageVersion: i.engageVersion === "5.0" ? "5.0" : "4.0", engageType: String(i.engageType ?? "DEFAULT"), enableABTest: !!i.isABTest,
+            trafficMode: "AVERAGE", antiFlicker: i.antiFlicker === true, hasSync: false, baseURL: String(i.baseURL ?? ""), conditions: i.conditions ?? null, usergroups: i.usergroups ?? [], schedule: i.schedule ?? null, goals: [],
+            versions: (i.versions ?? []).map((x: any) => ({ id: String(x.id), name: String(x.name ?? ""), rate: Number(x.rate ?? 0), controlGroup: !!x.controlGroup, terminals: (x.terminals ?? []).map((t: any) => ({ id: String(t.id), type: Number(t.type), status: t.status ?? 1, inline: t.inline ?? [] })) })),
+            firstRunTime: null,
+          };
+          state.engages.set(id, e);
+          return ok({ id, sid, engageVersion: e.engageVersion, status: e.status });
+        }
+        if (field === "updateEngageV4") {
+          let i: any;
+          try {
+            i = JSON.parse(gunzipSync(Buffer.from(String(v.gzipBase64Input ?? ""), "base64")).toString());
+          } catch {
+            return err(res, 500, "PTX_SERVICE_ERROR", "incorrect header check");
+          }
+          const e = state.engages.get(String(i.id));
+          if (!e) return ok(false);
+          if (Array.isArray(i.versions) && i.versions.filter((x: any) => x.controlGroup).length > 1) return err(res, 400, "PTX_ENGAGE_MULTIPLE_CONTROL_GROUP");
+          if (i.trafficMode) e.trafficMode = i.trafficMode;
+          if (typeof i.antiFlicker === "boolean") e.antiFlicker = i.antiFlicker;
+          if (Array.isArray(i.goals)) e.goals = i.goals.map((g: any) => ({ id: String(g.id), mode: String(g.mode ?? "impression") }));
+          if (Array.isArray(i.versions)) e.versions = i.versions.map((x: any) => ({ id: String(x.id), name: String(x.name ?? ""), rate: Number(x.rate ?? 0), controlGroup: !!x.controlGroup, terminals: (x.terminals ?? []).map((t: any) => ({ id: String(t.id), type: Number(t.type), status: t.status ?? 1, inline: t.inline ?? [] })) }));
+          if (e.status === "RUNNING") e.hasSync = false;
+          return ok(true);
+        }
+        if (field === "getEngageV4") {
+          const e = state.engages.get(String(v.id));
+          if (!e) return err(res, 500, "PTX_SERVICE_ERROR", "Cannot read properties of null (reading 'id')");
+          return ok(engageOut(e));
+        }
+        if (field === "queryEngageV4ListWithIds") {
+          const ids = new Set((v.engageIdList ?? []).map(String));
+          return ok([...state.engages.values()].filter((e) => e.sid === String(v.profileId) && ids.has(e.id)).map((e) => ({ engageConfig: { id: e.id } })));
+        }
+        if (field === "queryHarnessExperienceList") {
+          if (String(v.profileId) !== sid) return err(res, 404, "PTX_PROFILE_ACCESS_DENIED");
+          return ok([...state.engages.values()].filter((e) => e.sid === sid && e.engageVersion !== "4.0").map((e) => ({ id: e.id, sid: e.sid, name: e.name, status: e.status, engageVersion: e.engageVersion, engageType: e.engageType })));
+        }
+        if (field === "publishEngageV4") {
+          const e = state.engages.get(String(v.id));
+          if (!e) return err(res, 400, "BAD_REQUEST", "publish engage v4 error");
+          if (!Array.isArray(e.schedule) || !e.schedule[0]?.versionData) return err(res, 500, "PTX_SERVICE_ERROR", "Cannot read properties of null (reading '0')");
+          const empty = e.engageVersion === "5.0" && e.engageType === "INLINE" ? e.versions.filter((x) => !x.controlGroup && !x.terminals.some((t) => t.status === 1 && t.inline.length)) : [];
+          if (empty.length) return err(res, 400, "BAD_REQUEST", `Inline variants without changes: ${empty.map((x) => x.name).join(", ")}`);
+          e.status = "RUNNING";
+          e.hasSync = true;
+          e.firstRunTime ??= Date.now();
+          return ok({ id: e.id, status: e.status });
+        }
+        if (field === "pauseEngageV4") {
+          const e = state.engages.get(String(v.id));
+          if (e && e.sid === sid && (e.status === "RUNNING" || e.status === "SCHEDULED")) e.status = e.firstRunTime ? "PAUSE" : "DRAFT";
+          return ok(true);
+        }
+        if (field === "stopOtherVersionTraffic") {
+          const e = state.engages.get(String(v.input?.id));
+          const keep = e?.versions.find((x) => x.id === String(v.input?.versionId));
+          if (!e || !keep) return ok(false);
+          for (const x of e.versions) x.rate = x === keep ? 1 : 0;
+          e.trafficMode = "CUSTOM";
+          return ok(true);
+        }
+        if (field === "previewKey") {
+          const c = v.data?.engageConfig ?? {};
+          const e = state.engages.get(String(c.engageId));
+          const ver = e?.versions.find((x) => x.id === String(c.engageVersionId));
+          if (!e || !ver) return ok("engage not found");
+          return ok(JSON.stringify({ previewKey: `v4-${randomUUID()}`, inlineFlag: ver.terminals.some((t) => t.inline.length > 0), redirectFlag: false }));
+        }
+        // getMultiVersionDetailReport（4.0 A/B 分析）
+        const w = v.where ?? {};
+        const e = state.engages.get(String(w.engageID));
+        if (!e || e.sid !== String(w.profileId)) return ok([]);
+        if (w.goalID && !e.goals.some((g) => g.id === String(w.goalID))) return ok(null);
+        const base = e.versions[0];
+        const rateOf = (id: string) => {
+          const d = state.abData.get(id);
+          return d && d.views ? d.conversions / d.views : 0;
+        };
+        return ok(
+          e.versions.map((x) => {
+            const d = state.abData.get(x.id) ?? { views: 0, conversions: 0 };
+            const r = rateOf(x.id);
+            const b = base ? rateOf(base.id) : 0;
+            return { versionId: x.id, versionRate: x.rate, name: x.name, isControl: x.controlGroup ? 1 : 0, view: d.views, engageGoalCount: d.conversions, engageGoalRate: r, uplift: x === base ? null : b ? (r - b) / b : null, bestRate: x.controlGroup ? 0.2 : 0.8, isBestVersion: !x.controlGroup };
+          }),
+        );
+      }
       if (state.gqlError) {
         const code = state.gqlError.code;
         if (--state.gqlError.times <= 0) state.gqlError = null;
@@ -400,6 +561,110 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
       return json(res, 201, { token: sign(auth.aid, now, now + 7 * 86400) });
     }
     if (!auth) return err(res, 403, "PTX_FORBIDDEN", "This resource forbidden your access");
+    // 5.0 体验记录（REST，engagev5.controller.ts；新版 ProfileMemberGuard：请求头 sid 要是账号能看到的档案）
+    const xm = /^\/api\/v1\/experience\/(assemble_experience\/status|assemble_experience|update_experience_rates|update_experience|preview_inline_version|experience\/([0-9a-f-]{36}))$/.exec(url.pathname);
+    if (xm) {
+      const op = xm[1]!.startsWith("experience/") ? "experience" : xm[1]!;
+      const sid = String(req.headers.sid ?? "");
+      if (engageFailed(res, op)) return;
+      if (!sid) return err(res, 400, "PTX_DATA_FORMAT_ERROR", "sid header is required");
+      if (!memberOf(auth.aid, sid)) return err(res, 404, "PTX_PROFILE_ACCESS_DENIED");
+      const harness = (id: unknown, allowed: string[]) => {
+        const e = state.engages.get(String(id ?? ""));
+        if (!e) return { error: () => err(res, 404, "PTX_DATA_FORMAT_ERROR", `experience ${id} not found`) };
+        if (e.sid !== sid) return { error: () => err(res, 404, "PTX_PROFILE_ACCESS_DENIED") };
+        if (e.engageVersion !== "5.0") return { error: () => err(res, 400, "PTX_DATA_FORMAT_ERROR", `experience ${id} is not 5.0`) };
+        if (!allowed.includes(e.status)) return { error: () => err(res, 400, "PTX_DATA_FORMAT_ERROR", `experience ${id} is ${e.status}; only ${allowed.join(",")} can be updated in this phase`) };
+        return { e };
+      };
+      if (op === "assemble_experience/status") {
+        const key = url.searchParams.get("idempotencyKey") ?? "";
+        if (!/^[A-Za-z0-9_-]{8,128}$/.test(key)) return err(res, 400, "PTX_DATA_FORMAT_ERROR", "idempotencyKey is required");
+        const id = state.assembleKeys.get(`${sid}:${key}`);
+        return json(res, 200, id ? { state: "done", experienceDraftId: id } : { state: "none" });
+      }
+      if (op === "experience" && req.method === "GET") {
+        const h = harness(xm[2], ["DRAFT", "RUNNING", "PAUSE", "SCHEDULED"]);
+        if (h.error) return h.error();
+        const e = h.e!;
+        const versions = [...e.versions].sort((a, b) => Number(b.controlGroup) - Number(a.controlGroup));
+        return json(res, 200, { id: e.id, name: e.name, status: e.status, hasSync: e.hasSync, engageType: e.engageType, engageVersion: e.engageVersion, antiFlicker: e.antiFlicker, baseURL: e.baseURL, conditions: e.conditions, trigger: null, schedule: e.schedule, usergroups: [], goalBindings: e.goals.map((g) => ({ id: g.id, mode: g.mode, source: g.source ?? "ptx" })), versions, trafficMode: e.trafficMode, rateChanges: [] });
+      }
+      if (req.method !== "POST") return err(res, 404, "NOT_FOUND");
+      const b = body ?? {};
+      if (op === "assemble_experience") {
+        if (!b.page) return err(res, 400, "PTX_DATA_FORMAT_ERROR", "page is required");
+        if (!b.audience) return err(res, 400, "PTX_DATA_FORMAT_ERROR", "audience is required");
+        if (!!b.creatives === !!b.inlineVariants) return err(res, 400, "PTX_DATA_FORMAT_ERROR", "exactly one of creatives / inlineVariants");
+        if (!String(b.inlineBaseUrl ?? "").trim()) return err(res, 400, "PTX_DATA_FORMAT_ERROR", "inlineBaseUrl is required");
+        if (!String(b.brief?.summary ?? "").trim()) return err(res, 400, "PTX_DATA_FORMAT_ERROR", "brief.summary is required");
+        const key = b.idempotencyKey;
+        if (key !== undefined && !/^[A-Za-z0-9_-]{8,128}$/.test(String(key))) return err(res, 400, "PTX_DATA_FORMAT_ERROR", "idempotencyKey must be 8-128 chars of [A-Za-z0-9_-]");
+        const variants = b.inlineVariants as any[];
+        if (!Array.isArray(variants) || variants.length < 1 || variants.length > 4) return err(res, 400, "PTX_DATA_FORMAT_ERROR", "inlineVariants must have 1-4 items");
+        const rates: number[] | undefined = b.rates;
+        if (rates && (rates.length !== variants.length + 1 || rates.some((r) => r < 0 || r > 1) || Math.abs(rates.reduce((x, y) => x + y, 0) - 1) > 0.001)) return err(res, 400, "PTX_DATA_FORMAT_ERROR", "rates must be [control, v1..vN] summing to 1");
+        if (key) {
+          const hit = state.assembleKeys.get(`${sid}:${key}`);
+          if (hit) return json(res, 200, { experienceDraftId: hit, idempotentReplay: true });
+        }
+        const id = key ? uuid5(`assemble_experience:${sid}:${key}`) : randomUUID();
+        const terms = (on: number[], changes: any[]) => [2, 1].map((type) => ({ id: randomUUID(), type, status: on.includes(type) ? 1 : 0, inline: on.includes(type) ? changes : [] }));
+        const vs: FakeEngageVersion[] = [{ id: randomUUID(), name: "对照组", rate: 0, controlGroup: true, terminals: terms([], []) }];
+        for (const [n, x] of variants.entries()) {
+          const raw = Array.isArray(x.changes) ? x.changes : [];
+          const kept = sanitize(raw);
+          if (raw.length && !kept.length) return err(res, 400, "PTX_DATA_FORMAT_ERROR", `inline variant ${n + 1} has no whitelisted changes`);
+          vs.push({ id: randomUUID(), name: String(x.summary ?? "").trim() || `变体 ${n + 1}`, rate: 0, controlGroup: false, terminals: terms(x.device === "both" ? [2, 1] : x.device === "mobile" ? [1] : [2], kept) });
+        }
+        const rs = rates ?? vs.map((_, i) => (i === 0 ? 1 - Math.floor(100 / vs.length) * (vs.length - 1) / 100 : Math.floor(100 / vs.length) / 100));
+        vs.forEach((x, i) => (x.rate = rs[i]!));
+        const tz = state.profiles.find((x) => x.sid === sid)?.timeZone ?? "Asia/Tokyo";
+        state.engages.set(id, {
+          id, sid, name: String(b.brief.summary).trim().slice(0, 250), status: "DRAFT", engageVersion: "5.0", engageType: "INLINE", enableABTest: vs.length > 1, trafficMode: rates ? "CUSTOM" : "AVERAGE",
+          antiFlicker: false, hasSync: false, baseURL: String(b.inlineBaseUrl).trim(), conditions: [{ when: b.page.when ?? [] }], usergroups: [], schedule: [{ timezone: { profile: tz, useVisitor: false }, versionData: [], versionMeta: {} }],
+          // 目标是尽力而为的后续写（这里建模成没写上，Kumi 要自己再调 update_experience）
+          goals: [], versions: vs, firstRunTime: null, context: b.context ?? null,
+        });
+        if (key) state.assembleKeys.set(`${sid}:${key}`, id);
+        return json(res, 200, { experienceDraftId: id });
+      }
+      if (op === "update_experience") {
+        const h = harness(b.experienceId, ["DRAFT", "PAUSE", "RUNNING", "SCHEDULED"]);
+        if (h.error) return h.error();
+        const e = h.e!;
+        const patch = b.patch ?? {};
+        if (!Object.keys(patch).length) return err(res, 400, "PTX_DATA_FORMAT_ERROR", "patch is empty");
+        if (patch.antiFlicker !== undefined && typeof patch.antiFlicker !== "boolean") return err(res, 400, "PTX_DATA_FORMAT_ERROR", "antiFlicker must be boolean");
+        if (typeof patch.antiFlicker === "boolean") {
+          e.antiFlicker = patch.antiFlicker;
+          if (e.status === "RUNNING") e.hasSync = false;
+        }
+        if (Array.isArray(patch.goalBindings)) e.goals = patch.goalBindings.map((g: any) => ({ id: String(g.id), mode: g.mode === "interaction" ? "interaction" : "impression", source: g.source === "pti" ? "pti" : "ptx" }));
+        return json(res, 200, { updated: true, experienceId: e.id });
+      }
+      if (op === "update_experience_rates") {
+        const h = harness(b.experienceId, ["DRAFT", "PAUSE", "RUNNING", "SCHEDULED"]);
+        if (h.error) return h.error();
+        const e = h.e!;
+        const list: any[] = Array.isArray(b.rates) ? b.rates : [];
+        if (b.mode === "CUSTOM") {
+          const ids = new Set(list.map((r) => String(r.versionId)));
+          if (ids.size !== list.length || list.length !== e.versions.length || e.versions.some((x) => !ids.has(x.id))) return err(res, 400, "PTX_DATA_FORMAT_ERROR", "rates 必须覆盖全部版本（含对照组）");
+          if (list.some((r) => r.rate < 0 || r.rate > 1) || Math.abs(list.reduce((n, r) => n + Number(r.rate), 0) - 1) > 0.001) return err(res, 400, "PTX_DATA_FORMAT_ERROR", "流量合计必须为 1");
+        }
+        const before = e.versions.map((x) => ({ versionId: x.id, name: x.name, controlGroup: x.controlGroup, before: x.rate }));
+        for (const x of e.versions) x.rate = b.mode === "CUSTOM" ? Number(list.find((r) => r.versionId === x.id).rate) : 1 / e.versions.length;
+        e.trafficMode = b.mode;
+        if (e.status === "RUNNING" || e.status === "SCHEDULED") e.hasSync = false;
+        return json(res, 200, { updated: true, experienceId: e.id, trafficMode: e.trafficMode, versions: before.map((x, i) => ({ ...x, after: e.versions[i]!.rate })), sync: { status: e.status === "RUNNING" ? "pending_publish" : "not_required", paths: [] } });
+      }
+      // preview_inline_version
+      const h = harness(b.experienceId, ["DRAFT", "PAUSE", "RUNNING", "SCHEDULED"]);
+      if (h.error) return h.error();
+      if (!Array.isArray(b.variant?.changes)) return err(res, 400, "PTX_DATA_FORMAT_ERROR", "variant.changes must be an array");
+      return json(res, 200, { previewKey: `v4-${randomUUID()}`, inlineFlag: sanitize(b.variant.changes).length > 0, redirectFlag: false });
+    }
     if (url.pathname === "/api/v1/data-query/stream" && req.method === "POST") {
       res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
       for (let i = 1; i <= 3; i++) {
@@ -423,6 +688,25 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
       }
       const a = state.accounts.find((x) => x.aid === auth.aid);
       if (!a?.profiles.includes(String(body?.profile_id)) || state.v5Off.has(String(body?.profile_id))) return err(res, 403, "PROFILE_NOT_AUTHORIZED", `No permission to query profile "${body?.profile_id}"`);
+      if (body?.scenario === "experience_abtest_report") {
+        const e = state.engages.get(String(body?.params?.experienceId ?? ""));
+        if (!e || e.sid !== String(body.profile_id)) return json(res, 200, { status: "error", error: { code: "INVALID_PARAMS", message: "experience not found" }, results: [] });
+        const goals = e.goals.map((g) => ({ id: g.id, name: state.goals.find((x) => x.goal_id === g.id)?.name ?? g.id }));
+        const meta: any[] = [{ name: "versionId", label: "versionId" }, { name: "versionName", label: "パターン名" }, { name: "versionRate", label: "Traffic" }, { name: "viewUU", label: "表示UU" }];
+        for (const g of goals) for (const [suf, label] of [["goalUU", "ゴール到達UU"], ["goalRate", "ゴール率"], ["uplift", "成績"], ["probabilityToBeBest", "勝率"]]) meta.push({ name: `${g.name}-${suf}`, label: `${g.name}-${label}`, goalId: g.id, goalName: g.name });
+        const rateOf = (id: string) => {
+          const d = state.abData.get(id);
+          return d && d.views ? d.conversions / d.views : 0;
+        };
+        const control = e.versions.find((x) => x.controlGroup);
+        const rows = [...e.versions].sort((a, b) => Number(b.controlGroup) - Number(a.controlGroup)).map((x) => {
+          const d = state.abData.get(x.id) ?? { views: 0, conversions: 0 };
+          const r = rateOf(x.id);
+          const c = control ? rateOf(control.id) : 0;
+          return [x.id, x.name, x.rate, d.views, ...goals.flatMap(() => [d.conversions, r, x.controlGroup ? null : c ? (r - c) / c : null, d.views ? (x.controlGroup ? 0.2 : 0.8) : null])];
+        });
+        return json(res, 201, { status: "success", trace_id: "tq_ab", results: [{ title: "A/B", source: "composite", columns: meta.map((m) => m.label), rows, row_count: rows.length, metadata: { experience_id: e.id, enable_ab_test: e.enableABTest, column_meta: meta } }] });
+      }
       if (body?.scenario === "page_block_metrics" || body?.scenario === "page_insight") {
         const r = landingPageQuery(String(body.profile_id), body.scenario, body?.params ?? {});
         if ("error" in r) return json(res, 201, { status: "error", error: { code: "INVALID_PARAMS", message: r.error }, results: [] });

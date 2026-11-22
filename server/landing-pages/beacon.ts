@@ -6,7 +6,7 @@
  * - 由 server/api.ts 在 ensureOrigin（CSRF 检查）之前经 server/modules/public-router.ts 分派：边缘站点、自托管的 ZIP、Kumi 托管页都往这里发。
  *   CORS 回 `*`、永不带凭据；不读也不发 Cookie。正文按 JSON 解析（信标发 text/plain，跨域不触发预检）。
  * - 只收已发布、资产还在的页面；按 IP + 页面、按页面限流（跨节点共享的数据库计数，server/cluster/ratelimit.ts）；正文 ≤ 4KB；打开不带 key。
- * - key 只收线上那一版的白名单（版本行 trackKeys：页面里的埋点名、Kumi 表单的公开码，发布时由版本源算出），别的 key 记成 ''（照样计数，不按 key 分开）：
+ * - key 只收线上那一版的白名单（版本行 trackKeys：页面里的埋点名、Kumi 表单的公开码，发布时由版本源算出；页面挂着没结束的 A/B 测试时并上版本 B 的），别的 key 记成 ''（照样计数，不按 key 分开）：
  *   匿名访客造不出无数个 key 把统计表撑大。
  * - 按天聚合进 landing_page_stats（day 是工作空间时区的本地日期，key 没有时为 ''），先插一行 0 再 +1（两条语句，计数不会丢）；
  *   之后按节流把这一天写进本体「落地页日数据」对象（ontology.ts 的可恢复定时任务，类型已发布才写）。
@@ -90,7 +90,9 @@ async function allowedKeys(pageId: string, version: number): Promise<{ click: Se
     /* 坏数据按空 */
   }
   const set = (x: unknown) => new Set(Array.isArray(x) ? x.filter((s): s is string => typeof s === "string") : []);
-  const out = { click: set(raw.click), submit: set(raw.submit), until: Date.now() + 60_000 };
+  // 页面挂着没结束的 A/B 测试：版本 B 的埋点名与表单也收（并集编译，server/abtests/union.ts）；读不到版本 B 时只收线上那一版的
+  const variant = await (await import("../abtests/union.ts")).unionTrackKeys(pageId).catch(() => null);
+  const out = { click: set([...(Array.isArray(raw.click) ? raw.click : []), ...(variant?.click ?? [])]), submit: set([...(Array.isArray(raw.submit) ? raw.submit : []), ...(variant?.submit ?? [])]), until: Date.now() + 60_000 };
   allow.set(k, out);
   return out;
 }

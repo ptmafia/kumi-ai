@@ -257,14 +257,20 @@ export async function landingEdgeFor(ctx: Context) {
   return cfg && platformEdgeKv() ? cfg : undefined;
 }
 
-/** 边缘产物（发到客户域名、重新部署共用）：按这一版存下的成品与 SEO 快照、现在的代码标签；headStart 是 <head> 最前面的追踪代码 */
-async function edgePage(workspaceId: string, row: LandingPageRow, v: LandingPageVersionRow, pageUrl: string, code: CodeParts, headStart: string | null) {
+/**
+ * 边缘产物（发到客户域名、重新部署共用）：按这一版存下的成品与 SEO 快照、现在的代码标签；headStart 是 <head> 最前面的追踪代码。
+ * 页面挂着没结束的 A/B 测试时按并集编译（server/abtests/union.ts：原版成品带上版本 B 要用的样式、组件脚本与图片）；没有测试时与原来逐字节一致。
+ */
+async function edgePage(ctx: Context, row: LandingPageRow, v: LandingPageVersionRow, pageUrl: string, code: CodeParts, headStart: string | null) {
+  const workspaceId = ctx.workspaceId;
   const seo = { snapshot: await versionSnapshot(v), pageUrl, icon32Sha: v.icon32Sha ?? null, icon180Sha: v.icon180Sha ?? null };
   const source = await versionSource(v);
   const { fontsForVersion } = await import("../fonts/publish.ts");
   const { mediaShasOf } = await import("./compile.ts");
   const fonts = await fontsForVersion(workspaceId, v, source, await mediaShasOf(workspaceId, row.id));
-  return compilePage(source, row.id, { document: (await versionCompiled(v)) ?? "", issues: issuesOf(v), seo, fonts, code, headStart });
+  const document = (await versionCompiled(v)) ?? "";
+  const union = await (await import("../abtests/union.ts")).unionPartsFor(ctx, row.id, source, document);
+  return compilePage(source, row.id, { document, issues: issuesOf(v), seo, fonts, code, headStart, union });
 }
 
 /** 发到客户域名：页面的 lpp-<hex> 脚本（不看工作空间开关），对外地址是客户地址，按域名所绑档案注入追踪代码 */
@@ -275,7 +281,7 @@ async function deployToDomain(ctx: Context, row: LandingPageRow, v: LandingPageV
   const code = (await C.effectiveCodeFor(ctx.workspaceId, row)).parts;
   const t = await C.trackingFor(ctx.workspaceId, place.profileAssetId, code);
   const pageUrl = fullUrl(place.host, place.path, domainEdge());
-  const page = await edgePage(ctx.workspaceId, row, v, pageUrl, code, t.snippet);
+  const page = await edgePage(ctx, row, v, pageUrl, code, t.snippet);
   if (page.blocking.length) blocked(page.blocking, ui);
   await publishStaticSite(cfg, pageScriptName(row.id), page.files, { spa: false });
   return { url: pageUrl, host: "edge", tracking: t.state };
@@ -342,7 +348,7 @@ export async function redeployLive(ctx: Context, pageId: string): Promise<void> 
     const C = await import("./code.ts");
     const code = (await C.effectiveCodeFor(ctx.workspaceId, row)).parts;
     const headStart = dom ? (await C.trackingFor(ctx.workspaceId, dom.profileAssetId, code)).snippet : null;
-    const page = await edgePage(ctx.workspaceId, row, v!, pageUrl, code, headStart);
+    const page = await edgePage(ctx, row, v!, pageUrl, code, headStart);
     if (!page.html) fail(409, "线上的那一版没有成品，没法重新部署");
     await publishStaticSite(cfg!, pageScriptName(row.id), page.files, { spa: false });
     const after = await repo(LandingPages).findOne({ where: { id: row.id }, select: { id: true, publishedVersion: true, slug: true, host: true, domainId: true, path: true } });

@@ -33,11 +33,11 @@ CF_ACCOUNT_ID=... CF_API_TOKEN=... [CF_DOMAINS_KV_NAMESPACE_ID=...] node scripts
 主机名不属于 `APPS_DOMAIN`、不是 workers.dev、也不是 IP / localhost 本身的请求走自定义域名分支，读 KV 键 `host:<主机>`（`cacheTtl: 60`）。值由 Kumi 按库推导整份写入（`server/domains/routes.ts`）：
 
 ```json
-{ "routes": { "/": { "script": "lp-…", "lastmod": "2026-11-20T08:00:00Z" }, "/spring": { "script": "lp-…", "noindex": true } }, "notFound": "lp-…", "redirect": "www.brand.com" }
+{ "routes": { "/": { "script": "lpp-…", "lastmod": "2026-11-20T08:00:00Z" }, "/spring": { "script": "lpp-…", "noindex": true } }, "notFound": "lp-…", "redirect": "www.brand.com" }
 ```
 
 - `redirect`（整域跳转，www ↔ 根域）：所有路径 301 到那个主机，保留路径与查询串；
-- 按路径最长前缀匹配（`/spring` 不匹配 `/spring-sale`），去掉前缀后转给对应 `lp-*` 脚本（内部主机名同应用）；恰好等于路由、没有尾斜杠时 301 补斜杠；
+- 按路径最长前缀匹配（`/spring` 不匹配 `/spring-sale`），去掉前缀后转给对应 `lpp-*` 脚本（内部主机名同应用）；恰好等于路由、没有尾斜杠时 301 补斜杠；
 - 没有匹配的路由、或脚本回 404：有 `notFound`（发布在本域名上的某一页）就以 404 状态码返回那一页，并插 `<base href="<那一页的路由>/">` 让它的相对资源照常加载；否则中性 404（不带品牌，`noindex`）；
 - `/robots.txt`：根路由的页面自带（200）就用它的，否则生成 `Allow: /` 加 `Sitemap: <源>/sitemap.xml`；`/sitemap.xml` 按路径表生成，跳过 `noindex` 与用作 404 的页面，带 `lastmod`；
 - 没有这个键 → 中性 404；读 KV 出错 503；`/__kumi/` 一律 404，出网白名单恒为空。
@@ -59,3 +59,13 @@ CF_ACCOUNT_ID=... CF_API_TOKEN=... [CF_DOMAINS_KV_NAMESPACE_ID=...] node scripts
 已在真实账号验证：白名单内主机 200，白名单外 403；多模块脚本（包装器 + tools.js）与 secret_text 绑定可用。
 
 本地开发（没有 Cloudflare 账号）：`npm run dev:local-cloud` 在 workerd（Miniflare）里原样运行本目录的 `worker.js` 与 `outbound.js`，`DISPATCHER` 绑定换成本地垫片，见 [docs/APPS.md](../../docs/APPS.md)「本地开发」。
+
+## 落地页的应用发布地址（第 1 期整改 A1 + C5）
+
+落地页的脚本名按页面 id 稳定（`lpp-<32 位 hex>`），对外的应用发布地址仍是 `lp-<slug>.<APPS_DOMAIN>`（路径形式 `<本 Worker>/lp-<slug>/`）：
+
+- KV `alias:<slug>` → `{ "script": "lpp-…" }`：按它把这个地址分给脚本；没有（没发布、已下线、改了 slug、发在客户域名上而工作空间关了应用发布）→ 404。
+- KV `script:<脚本>` → `{ "to": "https://lp.brand.com/spring/" }`：页面发在客户域名上，应用发布地址 301 到 `to` + 子路径 + 查询串。
+- `lpp-…` 不能在应用发布地址上按脚本名直接访问；落地页没有工具调用，`/__kumi/` 一律 404。
+
+键都由 Kumi 按库推导写入（`server/landing-pages/edge.ts`），每天的对账按前缀枚举修正。所以 `DOMAINS` 绑定对落地页的应用发布地址也是必需的（不只客户域名）。

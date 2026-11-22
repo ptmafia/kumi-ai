@@ -242,6 +242,8 @@ if (!REAL) {
   // 草稿里又改了：FAQ 改了文字、加了「限时优惠」（还没发布）
   await editPage(id, PAGE_NAME, [...V2.slice(0, 7), "promo", "close"], { faq: { title: "よくある質問（更新）" } });
   pages.main = id;
+  // 编辑器里另外加了三个预览画布（任意宽度）：数据层开着时它们都不能露出来
+  await ok(`/landing-pages/${id}/settings`, "PUT", { settings: { previewFrames: [768, 1280, 414] } });
   // 在 Kumi 地址上的页面（未就绪：与发布页同一句话和按钮）
   const k = await newPage("Kumi 地址上的页面", ["hero", "pain", "cta"]);
   await ok(`/landing-pages/${k}/publish`, "POST", {});
@@ -476,6 +478,21 @@ async function pick(page, trigger, item) {
   await sleep(150);
   await page.click(`[role="menu"] ${item}`);
 }
+/** 焦点帧以外还看得见的帧 / 帧栏（另一端 + 预览帧）：没隐藏且和画布可视区有交集 */
+function othersVisible(page) {
+  return page.evaluate(() => {
+    const mount = document.querySelector("[data-lp-canvas-mount]").getBoundingClientRect();
+    const focus = document.querySelector('[data-lp-focus][aria-checked="true"]')?.getAttribute("data-lp-focus");
+    const all = [...document.querySelectorAll("[data-lp-canvas-mount] [data-pt-frame], [data-lp-canvas-mount] [data-pt-preview-frame], [data-lp-canvas-mount] [data-pt-frame-bar], [data-lp-canvas-mount] [data-pt-preview-bar]")];
+    const seen = all
+      .filter((f) => f.getAttribute("data-pt-frame") !== focus && f.getAttribute("data-pt-frame-bar") !== focus)
+      .filter((f) => {
+        const r = f.getBoundingClientRect();
+        return getComputedStyle(f).visibility !== "hidden" && r.width > 0 && r.left < mount.right && r.right > mount.left && r.top < mount.bottom && r.bottom > mount.top;
+      });
+    return { previews: document.querySelectorAll("[data-lp-canvas-mount] [data-pt-preview-frame]").length, seen: seen.map((f) => f.outerHTML.slice(0, 70)) };
+  });
+}
 function intersects(a, b) {
   return a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
 }
@@ -548,13 +565,19 @@ async function fakeUi() {
     // 专注布局：AI 面板不停靠、左栏收起；只看焦点那一帧（另一帧整个在视野外），1440 下 PC 约一半大小
     const focusLayout = await page.evaluate(() => {
       const mount = document.querySelector("[data-lp-canvas-mount]").getBoundingClientRect();
-      const frames = [...document.querySelectorAll("[data-lp-canvas-mount] iframe[data-pt-frame]")].map((f) => ({ d: f.getAttribute("data-pt-frame"), r: f.getBoundingClientRect().toJSON() }));
-      const other = frames.find((f) => f.d === "mobile");
+      // 焦点帧以外的所有帧（另一端 + 预览帧）：看得见 = 没隐藏且和画布可视区有交集；帧栏同理
+      const focus = document.querySelector('[data-lp-focus][aria-checked="true"]')?.getAttribute("data-lp-focus");
+      const others = [...document.querySelectorAll("[data-lp-canvas-mount] [data-pt-frame], [data-lp-canvas-mount] [data-pt-preview-frame], [data-lp-canvas-mount] [data-pt-frame-bar], [data-lp-canvas-mount] [data-pt-preview-bar]")].filter((f) => f.getAttribute("data-pt-frame") !== focus && f.getAttribute("data-pt-frame-bar") !== focus);
+      const seen = others.filter((f) => {
+        const r = f.getBoundingClientRect();
+        return getComputedStyle(f).visibility !== "hidden" && r.width > 0 && r.left < mount.right && r.right > mount.left && r.top < mount.bottom && r.bottom > mount.top;
+      });
+      const previews = document.querySelectorAll("[data-lp-canvas-mount] [data-pt-preview-frame]").length;
       const zoom = Number(/(\d+)%/.exec(document.querySelector("[data-lp-frame-bar]")?.textContent ?? "")?.[1] ?? 0);
       const drawer = document.querySelector("[data-lp-ai-drawer]");
-      return { zoom, otherVisible: !!other && other.r.left < mount.right && other.r.right > mount.left, leftPanel: !!document.querySelector("[data-lp-left]"), aiDocked: !!document.querySelector("[data-composer-root]") && (!drawer || !drawer.classList.contains("hidden")) };
+      return { zoom, previews, otherVisible: seen.length > 0, seen: seen.map((f) => f.outerHTML.slice(0, 60)), leftPanel: !!document.querySelector("[data-lp-left]"), aiDocked: !!document.querySelector("[data-composer-root]") && (!drawer || !drawer.classList.contains("hidden")) };
     });
-    check(`${tag}：专注布局——AI 面板收起、左栏收起、只露焦点那一帧（PC ${focusLayout.zoom}%）`, !focusLayout.aiDocked && !focusLayout.leftPanel && !focusLayout.otherVisible && focusLayout.zoom >= (w === 1440 ? 45 : 38), JSON.stringify(focusLayout));
+    check(`${tag}：专注布局——AI 面板收起、左栏收起、只露焦点那一帧（另一端与 3 个预览帧都不露；PC ${focusLayout.zoom}%）`, !focusLayout.aiDocked && !focusLayout.leftPanel && focusLayout.previews === 3 && !focusLayout.otherVisible && focusLayout.zoom >= (w === 1440 ? 45 : 38), JSON.stringify(focusLayout));
     const url = page.url();
     check(`${tag}：开关写进地址（#/landing-pages/<id>/edit/data）`, url.includes("/edit/data"), url);
     const bars = await page.$$eval("[data-lp-data-bar]", (els) => els.map((e) => ({ id: e.getAttribute("data-lp-data-bar"), kind: e.getAttribute("data-kind"), changed: e.hasAttribute("data-changed"), label: e.getAttribute("aria-label") })));
@@ -586,6 +609,8 @@ async function fakeUi() {
     await page.waitForSelector("[data-lp-data-bar]");
     await sleep(800);
     await geometry(page, `${tag} 手机`);
+    const phoneOthers = await othersVisible(page);
+    check(`${tag}：看手机时只露手机这一帧（PC 帧与 ${phoneOthers.previews} 个预览帧都不露）`, phoneOthers.previews === 3 && !phoneOthers.seen.length, JSON.stringify(phoneOthers));
     await shot(page, `${tag}-04-phone`);
     await page.click('[data-lp-focus="pc"]');
     await sleep(800);
@@ -664,6 +689,8 @@ async function fakeUi() {
       check("Esc 关闭数据层，焦点回到顶栏开关，地址去掉 /edit/data", afterEsc.focus === "off" && !afterEsc.url.includes("/edit/data"), JSON.stringify(afterEsc));
       await sleep(800);
       const camAfter = await page.evaluate(() => ({ zoom: document.querySelector("[data-lp-frame-bar]")?.textContent, left: Math.round(document.querySelector('[data-lp-canvas-mount] iframe[data-pt-frame="pc"]')?.getBoundingClientRect().left ?? 0), left2: !!document.querySelector("[data-lp-left]"), ai: !!document.querySelector("[data-composer-root]") }));
+      const back = await othersVisible(page);
+      check("关闭后预览帧与另一端照常显示", back.seen.length > 0, JSON.stringify(back));
       check("关闭后画布回到打开前的缩放与位置，左栏与 AI 面板回来", camAfter.zoom === camBefore.zoom && Math.abs(camAfter.left - camBefore.left) <= 2 && camAfter.left2 && camAfter.ai, JSON.stringify({ camBefore, camAfter }));
       await page.keyboard.press("d");
       await page.waitForSelector("[data-lp-data-strip]", { timeout: 5_000 });

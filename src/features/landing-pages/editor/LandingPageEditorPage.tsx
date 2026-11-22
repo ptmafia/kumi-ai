@@ -387,6 +387,8 @@ export function LandingPageEditorPage({
                   className="h-full w-full"
                   style={{ "--lp-inspector-w": `${reserve ? INSPECTOR_W : AI_W}px`, "--lp-lane-w": `${lane}px`, "--lp-strip-h": `${stripH}px` } as React.CSSProperties}
                   data-lp-canvas-mount
+                  // 专注布局：有区块数字时只看焦点那一帧（另一端与预览帧在 src/styles/base.css 里隐藏）
+                  data-lp-focus-only={dl.on && dl.mode === "blocks" ? dl.focus : undefined}
                 />
                 {/* 快捷出图卡片：浮在画布右上角（不盖检视面板与数据条，它们在画布容器外侧） */}
                 {quickImage && session && !preview && (

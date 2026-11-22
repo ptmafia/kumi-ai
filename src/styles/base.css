@@ -722,6 +722,18 @@
   box-shadow: none !important;
   background: var(--color-surface) !important;
 }
+/*
+ * 区块数据层的专注布局（editor/block-data）：只看焦点那一帧。另一端的帧、编辑器另外加的任意预览帧（任意数量 / 宽度）连同它们的帧栏一律隐藏——
+ * 相机只能把相邻一帧推出视野，预览帧排在手机帧右边时推不出去，所以按帧统一隐藏，不靠位置。关掉数据层即恢复。
+ */
+[data-lp-canvas-mount][data-lp-focus-only="pc"] [data-pt-frame]:not([data-pt-frame="pc"]),
+[data-lp-canvas-mount][data-lp-focus-only="pc"] [data-pt-frame-bar]:not([data-pt-frame-bar="pc"]),
+[data-lp-canvas-mount][data-lp-focus-only="mobile"] [data-pt-frame]:not([data-pt-frame="mobile"]),
+[data-lp-canvas-mount][data-lp-focus-only="mobile"] [data-pt-frame-bar]:not([data-pt-frame-bar="mobile"]),
+[data-lp-canvas-mount][data-lp-focus-only] [data-pt-preview-frame],
+[data-lp-canvas-mount][data-lp-focus-only] [data-pt-preview-bar] {
+  visibility: hidden !important;
+}
 [data-lp-canvas-mount] > [data-pt-panel] > [data-pt-panel-handle] {
   display: none !important;
 }

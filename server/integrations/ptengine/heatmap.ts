@@ -7,7 +7,7 @@
 // （heat-map.resolver.ts:133 @SkipAuthentication），拿到链接的人都能看这页的热图（与在 Ptengine 里点「查看热图」生成的链接相同）。
 // 所以 Kumi 侧按「读」授权：对页面与档案有 view 即可（看得到档案的人本来就能经只读代理读热图数据），但要登录（不收 API Key）、限流、写审计。
 import { createHash, randomUUID } from "node:crypto";
-import { ptengineBackendUrl } from "./client.ts";
+import { ptengineAppUrl } from "./profiles.ts";
 
 /** 唯一允许的文档（内部写逐字比对） */
 export const HEATMAP_LINK_MUTATION = "mutation SetHeatMap($input: SetHeatMapInput!) { setHeatMapWithToken(input: $input) }";
@@ -26,18 +26,16 @@ const AREA: Record<string, string> = {
   "stagingx.ptengine.com": "2",
 };
 
-/** 当前环境的区域前缀：PTENGINE_HEATMAP_AREA 显式给就用它（一位小写字母或数字）；否则按后端地址推出的界面主机查表，查不到用 .com 生产的 5 */
+/** 当前环境的区域前缀：PTENGINE_HEATMAP_AREA 显式给就用它（一位小写字母或数字）；否则按「在 Ptengine 打开」用的界面主机（profiles.ts ptengineAppUrl，同一处推法）查表，查不到用 .com 生产的 5 */
 export function heatmapArea(env: NodeJS.ProcessEnv = process.env): string {
   const forced = String(env.PTENGINE_HEATMAP_AREA ?? "").trim();
   if (/^[0-9a-z]$/.test(forced)) return forced;
-  let host = "";
+  let app = "";
   try {
-    host = new URL(ptengineBackendUrl(env)).hostname;
+    app = new URL(ptengineAppUrl("_", env)).host;
   } catch {
-    host = "";
+    app = "";
   }
-  // i18n-ignore：结构 · 按后端主机名推 Ptengine 界面主机（不是自然语言，与 profiles.ts ptengineAppUrl 同一套）；没命中用 .com 生产
-  const app = /^devxbackend\./i.test(host) ? "devx.ptengine.cn" : /\.ptengine\.jp$/i.test(host) ? "x.ptengine.jp" : "x.ptengine.com";
   return AREA[app] ?? "5";
 }
 

@@ -64,8 +64,9 @@ export type AnalysisActionKind =
   | "retry_blocks" // 重新写区块配置
   | "view_data" // 在编辑器里看区块数据
   | "open_ptengine" // 在 Ptengine 打开这个档案（热图深链开关 PTENGINE_HEATMAP_LINK 关着时）
-  | "open_heatmap"; // 打开这一页的热图（开关开着时代替 open_ptengine；api = POST /landing-pages/:id/heatmap-link { device }，回叠加热图的客户页面地址）
-export type AnalysisAction = { kind: AnalysisActionKind; allowed: boolean; api?: string; href?: string; contact?: { name: string } | null };
+  | "open_heatmap"; // 打开这一页的热图（开关开着时代替 open_ptengine；api = POST /landing-pages/:id/heatmap-link { device }，回叠加热图的客户页面地址——长期有效的分享链接，要页面 edit）
+/** needs：不能做是因为要登录 Kumi（用 API Key 调的），不是缺权限——这时 contact 没意义 */
+export type AnalysisAction = { kind: AnalysisActionKind; allowed: boolean; api?: string; href?: string; contact?: { name: string } | null; needs?: "login" };
 
 export type AnalysisState = {
   pageId: string;
@@ -85,6 +86,8 @@ export type AnalysisState = {
   domain: { id: string | null; host: string } | null;
   /** 调用者看不到档案时为 null（state = no_access） */
   profile: { id: string; name: string; sid: string } | null;
+  /** 在 Ptengine 里打开这个档案（首页；看不到档案时 null）——热图菜单底部、去 Ptengine 建转化目标等用 */
+  ptengineUrl?: string | null;
   /** collecting：预计什么时候有区块数据（写进区块配置 / 上线时间 + BLOCK_DATA_DELAY_MIN） */
   readyAt: number | null;
   /** blocks_pending：后台正在写（true）还是要触发一次（false，给 retry_blocks） */
@@ -95,7 +98,7 @@ export type AnalysisState = {
   kept?: { by: string; at: number } | null;
 };
 
-/** POST /landing-pages/:id/heatmap-link 的结果：打开就能看到叠加热图的客户页面地址（带一次性令牌 ptengine_heatmap_token 与 pt_sid）与实际用的设备、日期 */
+/** POST /landing-pages/:id/heatmap-link 的结果：打开就能看到叠加热图的客户页面地址（带 ptengine_heatmap_token 与 pt_sid——长期有效的分享链接，拿到的人都能看、目前无法作废）与实际用的设备、日期 */
 export type HeatmapLink = { url: string; device: BlockDevice; from: string; to: string };
 
 export type BlockDevice = "pc" | "phone";

@@ -330,6 +330,7 @@
   - 验证（11-22，Task 10，测试环境只读）：导入时用档案凭证问一次 `data-query`（traffic_insight / 昨天）判定开通情况——测试账号 15 个档案里 13 个正常回答（判已开通），2 个回 500 `PTX_SERVICE_ERROR`（判不出，清单写「没能检查」可重试），没有出现 `PROFILE_NOT_AUTHORIZED`。答复前照 CP-5 兜底；500 的这类档案待 Ptengine 答复后再定。判定口径（Task 10 评审定）：只有 2xx 正常回答算已开通，`PROFILE_NOT_AUTHORIZED` 算未开通，其他错误（含参数错误）一律「没能检查」可重试，不猜。
 - PQ-10（热图 12）：Kumi 表单 `identify(<线索 id>)` 的 `source` 传什么、会不会和弹窗表单冲突？（第 2 期可先不做 identify）
 - PQ-11（热图 11）：11-16 的 SDK 视口上报是什么字段、是否全量？
+- PQ-27（Task 14 评审，11-22）：`setHeatMapWithToken` 存进 `heatmap_config_data_cache` 的行没有过期、也没有作废接口，`getHeatMapWithToken` 又是 `@SkipAuthentication`——热图链接因此是长期有效、可转发的公开读凭据（Referer、页面上的第三方脚本都看得到地址；在 Kumi 或 Ptengine 里撤了权限，旧链接照样能看）。能否给缓存行加 TTL（例如 7 天）并提供按令牌作废的接口？——答复前 Kumi 把生成热图链接当「分享」（要页面编辑权限），并在菜单里写明「拿到这个链接的人都能看这页的热图，链接目前无法作废」。
 
 **卡住第 3 期（A/B 测试）**
 - PQ-12（实验 Q14）：A/B 测试的目标能否用 Kumi 自定义事件（`ptengine.track`）？出现在目标列表里要多久？

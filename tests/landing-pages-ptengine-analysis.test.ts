@@ -331,6 +331,7 @@ test("heatmap link gated and page-level：开关关着 → 就绪给「在 Pteng
     assert.equal(token[0], "5", "本地后端按 .com 生产的区域前缀");
     assert.equal(u.searchParams.get("pt_sid"), p.prof.sid);
     assert.equal(u.searchParams.get("pt_lang"), "ja");
+    assert.equal(u.searchParams.get("pt_slpo"), "2", "区块热图（与 Ptengine 落地页列表打开热图同一参数）");
     assert.equal(r.body.device, "phone");
     // Ptengine 收到的配置：档案自己的 sid、手机、合并地址、这一版上线那天（档案时区）零点起到今天结束
     const cfg = backend.heatmapLinks.get(token);
@@ -345,18 +346,30 @@ test("heatmap link gated and page-level：开关关着 → 就绪给「在 Pteng
     assert.equal(cfg.pageInfo.heatmapType, "click");
     assert.equal((await auditsOf(p.id, "landing_page.heatmap_link"))[0].device, "MOBILE");
 
-    // 按「读」授权：对页面与档案有 view 的查看者也能打开；看不到档案 → 409（没有可看的数据），不调 Ptengine
+    // 链接长期有效、可转发 → 生成按「分享」授权：页面只有 view 的人不行（该找页面所有者），页面 edit + 档案 view 的编辑者可以；看不到档案 → 409，不调 Ptengine
     await shareAsset(ctx, p.id, { visibility: "view" });
     await shareAsset(ctx, p.prof.id, { visibility: "view" });
     const viewer = await app.addMember("viewer");
-    assert.equal((await app.request(`/landing-pages/${p.id}/heatmap-link`, "POST", { device: "pc" }, viewer)).status, 200);
+    const sv = await analysis(p.id, viewer);
+    const hv = sv.actions.find((a: any) => a.kind === "open_heatmap");
+    assert.equal(hv.allowed, false);
+    assert.ok(hv.contact.name);
+    assert.ok(String(sv.ptengineUrl).endsWith(`/${p.prof.sid}`), "分析状态带档案首页地址");
+    backend.calls.length = 0;
+    assert.equal((await app.request(`/landing-pages/${p.id}/heatmap-link`, "POST", { device: "pc" }, viewer)).status, 403);
+    assert.equal(backend.calls.filter((c) => c.path === "/graphql").length, 0);
+    const editor = await app.addMember("editor");
+    await shareAsset(ctx, p.id, { visibility: "edit" });
+    assert.equal((await analysis(p.id, editor)).actions.find((a: any) => a.kind === "open_heatmap").allowed, true);
+    assert.equal((await app.request(`/landing-pages/${p.id}/heatmap-link`, "POST", { device: "pc" }, editor)).status, 200, "档案只有 view 也行（不改档案）");
     await shareAsset(ctx, p.prof.id, { visibility: "private" });
     backend.calls.length = 0;
-    const hidden = await app.request(`/landing-pages/${p.id}/heatmap-link`, "POST", { device: "pc" }, viewer);
+    const hidden = await app.request(`/landing-pages/${p.id}/heatmap-link`, "POST", { device: "pc" }, editor);
     assert.equal(hidden.status, 409);
     assert.equal(hidden.body.code, "ptengine_heatmap_not_ready");
     assert.equal(backend.calls.filter((c) => c.path === "/graphql").length, 0);
     await shareAsset(ctx, p.prof.id, { visibility: "view" });
+    await shareAsset(ctx, p.id, { visibility: "private" });
 
     // Ptengine 回错：502 带上游错误码
     backend.heatmapFail = "PTX_SERVICE_ERROR";
@@ -427,11 +440,16 @@ test("heatmap token, area, time and overlay url（纯函数）", () => {
   assert.equal(zonedMidnight("2026-03-08", "America/New_York"), Date.parse("2026-03-08T05:00:00Z"));
   assert.equal(zonedMidnight("2026-03-09", "America/New_York"), Date.parse("2026-03-09T04:00:00Z"), "夏令时开始后的那天");
   assert.equal(zonedMidnight("2026-11-10", "Bad/Zone"), Date.parse("2026-11-10T00:00:00Z"));
-  assert.equal(H.overlayUrl("https://lp.x.com/a b", "5" + "0".repeat(32), "s1", "zh"), `https://lp.x.com/a%20b?ptengine_heatmap_token=5${"0".repeat(32)}&pt_sid=s1&pt_lang=zh-cn`);
-  assert.equal(H.overlayUrl("lp.x.com/p?q=1#h", "t", "s1", "en"), "https://lp.x.com/p?q=1&ptengine_heatmap_token=t&pt_sid=s1&pt_lang=en#h");
+  assert.equal(H.overlayUrl("https://lp.x.com/a b", "5" + "0".repeat(32), "s1", "zh"), `https://lp.x.com/a%20b?ptengine_heatmap_token=5${"0".repeat(32)}&pt_sid=s1&pt_lang=zh-cn&pt_slpo=2`);
+  assert.equal(H.overlayUrl("lp.x.com/p?q=1#h", "t", "s1", "en"), "https://lp.x.com/p?q=1&ptengine_heatmap_token=t&pt_sid=s1&pt_lang=en&pt_slpo=2#h");
   const good = { input: { token: "5" + "a".repeat(32), config: H.heatmapConfig({ sid: "s1", url: "https://lp.x.com/", device: "MOBILE", startTime: 1, endTime: 2, timeZone: "UTC", profileName: "p", days: 3 }) } };
   assert.equal(H.heatmapLinkInputProblem(H.HEATMAP_LINK_MUTATION, good), null);
   assert.equal(H.heatmapLinkInputProblem(H.HEATMAP_LINK_MUTATION, { input: { ...good.input, token: "bad" } }), "token");
   assert.equal(H.heatmapLinkInputProblem(H.HEATMAP_LINK_MUTATION, { input: { ...good.input, config: { ...good.input.config, dataParameter: { ...good.input.config.dataParameter, endTime: 0 } } } }), "time");
   assert.equal(H.heatmapLinkInputProblem(H.HEATMAP_LINK_MUTATION, { input: { ...good.input, config: { ...good.input.config, dataParameter: { ...good.input.config.dataParameter, filter: [{ a: 1 }] } } } }), "filter");
+  // pageInfo 逐键核对；地址绑定本页
+  assert.equal(H.heatmapLinkInputProblem(H.HEATMAP_LINK_MUTATION, { input: { ...good.input, config: { ...good.input.config, pageInfo: { ...good.input.config.pageInfo, extra: 1 } } } }), "pageInfo");
+  assert.equal(H.heatmapLinkInputProblem(H.HEATMAP_LINK_MUTATION, { input: { ...good.input, config: { ...good.input.config, pageInfo: { ...good.input.config.pageInfo, deviceTypeName: "PC" } } } }), "pageInfo");
+  assert.equal(H.heatmapLinkInputProblem(H.HEATMAP_LINK_MUTATION, good, { url: "https://lp.x.com/" }), null);
+  assert.equal(H.heatmapLinkInputProblem(H.HEATMAP_LINK_MUTATION, good, { url: "https://lp.other.com/" }), "url");
 });

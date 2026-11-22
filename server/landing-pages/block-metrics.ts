@@ -148,6 +148,7 @@ async function resolve(ctx: Context, pageId: string): Promise<Resolved> {
     draftChanged: !!version && version.sourceSha !== p.draftSha,
     domain: domain ? { id: domAsset ? domain.id : null, host: domain.host } : null,
     profile: profile ? { id: profile.asset.id, name: profile.asset.name, sid: profile.row.sid } : null,
+    ptengineUrl: profile ? ptengineAppUrl(profile.row.sid) : null,
     readyAt: null as number | null,
     pending: false,
     blocks: null as number | null,
@@ -186,6 +187,11 @@ async function resolve(ctx: Context, pageId: string): Promise<Resolved> {
       await action("recheck_v5", true, { api: `/landing-pages/${p.id}/analysis/recheck` }),
     ]);
 
+  // 页面级起就有访问可看：热图深链开关开着时多一个「打开热图」；关着时就绪仍给「在 Ptengine 打开」档案首页。
+  // 热图链接长期有效、拿到的人都能看（Ptengine 没有过期 / 作废），生成它按「分享」算：要页面 edit（档案 view 走到这里已有）、要登录（API Key 时 needs: login）
+  const heatOn = heatmapLinkEnabled();
+  const heatAct = async (): Promise<AnalysisAction> => ({ ...(await action("open_heatmap", pageEdit && !ctx.apiKeyId, { api: `/landing-pages/${p.id}/heatmap-link` })), ...(ctx.apiKeyId ? { needs: "login" as const } : {}) });
+  const heat = async () => (heatOn ? [await heatAct()] : []);
   // 页面级从这里起就能取；区块级看区块配置写没写进去（只有 written 表示 Ptengine 的 page_block_config 里有 Kumi 写的配置）
   const writeAct = async () => action("retry_blocks", pageEdit && profEdit, { api: `/landing-pages/${p.id}/block-config/retry` }, profileOwner);
   const current = !!config && config.version === p.publishedVersion && !!p.publishedUrl && ptengineUrlKey(config.url) === ptengineUrlKey(p.publishedUrl) && config.sid === prof.row.sid;
@@ -200,10 +206,6 @@ async function resolve(ctx: Context, pageId: string): Promise<Resolved> {
   // 是的话即使最近一次写入没成，区块数据照样能取
   const live = cfg.writtenVersion === p.publishedVersion && !!cfg.writtenConfigSha && !!cfg.writtenAt;
   const level: AnalysisLevel = live && cfg.blocks > 0 ? "blocks" : "page";
-  // 页面级起就有访问可看：热图深链开关开着时多一个「打开热图」（看档案即可、要登录，见 heatmap.ts）；关着时就绪仍给「在 Ptengine 打开」档案首页
-  const heatOn = heatmapLinkEnabled();
-  const heatAct = async () => action("open_heatmap", !ctx.apiKeyId, { api: `/landing-pages/${p.id}/heatmap-link` });
-  const heat = async () => (heatOn ? [await heatAct()] : []);
   if (cfg.status === "computed") return out("blocks_waiting_ptengine", level, await heat());
   if (cfg.status === "conflict") {
     const decide = pageEdit && profEdit;

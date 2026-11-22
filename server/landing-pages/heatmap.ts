@@ -1,17 +1,17 @@
 /**
  * 落地页的页面级热图深链（计划 2026-11-22-ptengine-native Task 14；POST /api/landing-pages/:id/heatmap-link { device }）：
- * 照 Ptengine 自己的做法（server/integrations/ptengine/heatmap.ts 文件头）——服务端以档案连接凭证调 setHeatMapWithToken 存一份热图配置换一次性令牌，
- * 回 <原始地址>?ptengine_heatmap_token=…&pt_sid=…，浏览器打开就是叠加在客户页面上的点击热图。日期 = 这一版上线那天（档案时区）到今天，与发布页三项数字同一口径。
+ * 照 Ptengine 自己的做法（server/integrations/ptengine/heatmap.ts 文件头）——服务端以档案连接凭证调 setHeatMapWithToken 存一份热图配置换令牌，
+ * 回 <原始地址>?ptengine_heatmap_token=…&pt_sid=…，浏览器打开就是叠加在客户页面上的区块 / 点击热图。日期 = 这一版上线那天（档案时区）到今天，与发布页三项数字同一口径。
+ * 这是**长期有效的分享链接**：拿到的人都能看这页热图，Ptengine 目前没有过期与作废。
  * 前提：开关 PTENGINE_HEATMAP_LINK 打开（关着 409 ptengine_heatmap_link_off）；页面发在绑了档案的域名上、档案连着（分析状态的 level 不是 none）。
- * 权限：对页面 view、对档案 view（setHeatMapWithToken 不改档案设置，令牌是读这份热图的凭据——看得到档案的人本来就能读热图数据）；要登录（不收 API Key）；
- * 每人每页每分钟 6 次（跨节点）；写审计 landing_page.heatmap_link。
+ * 权限（生成分享链接）：对页面 edit 且编辑者以上、对档案 view；要登录（不收 API Key）；每人每页每分钟 6 次（跨节点）；写审计 landing_page.heatmap_link。
  */
-import { ApiError, audit, fail, type Context } from "../store";
+import { ApiError, audit, fail, requireEdit, type Context } from "../store";
 import { msg, type Locale } from "../../shared/i18n/index.ts";
 import type { BlockDevice, HeatmapLink } from "../../shared/landing-pages/block-metrics.ts";
 import { rateLimit } from "../cluster/ratelimit.ts";
 import { errorCodeOf } from "../integrations/ptengine/client.ts";
-import { HEATMAP_LINK_MUTATION, heatmapConfig, heatmapToken, overlayUrl } from "../integrations/ptengine/heatmap.ts";
+import { HEATMAP_LINK_MUTATION, heatmapConfig, heatmapLinkInputProblem, heatmapToken, overlayUrl } from "../integrations/ptengine/heatmap.ts";
 import { loadProfile } from "../integrations/ptengine/profiles.ts";
 import { callInternalGraphql, heatmapLinkEnabled } from "../integrations/ptengine/proxy.ts";
 import { analysisState, dayIn } from "./block-metrics.ts";
@@ -49,6 +49,9 @@ const HEATMAP_PER_MIN = 6;
 export async function heatmapLink(ctx: Context, pageId: string, device: BlockDevice, ui: Locale = "zh"): Promise<HeatmapLink> {
   if (!heatmapLinkEnabled()) fail(409, "Ptengine 热图链接还没有打开", undefined, { code: "ptengine_heatmap_link_off" });
   if (ctx.apiKeyId) fail(403, "打开热图需要登录使用，不接受 API Key");
+  // 生成的是长期有效、可转发的分享链接：按分享算，要页面 edit（编辑者以上）
+  await (await import("./service.ts")).loadPage(ctx, pageId, "edit");
+  requireEdit(ctx);
   const s = await analysisState(ctx, pageId);
   if (s.level === "none" || !s.profile || !s.url) fail(409, "这一页现在还没有可看的 Ptengine 数据", undefined, { code: "ptengine_heatmap_not_ready", details: { state: s.state } });
   const p = await loadProfile(ctx, s.profile!.id, "view");
@@ -65,10 +68,10 @@ export async function heatmapLink(ctx: Context, pageId: string, device: BlockDev
   const sid = p.row.sid;
   const token = heatmapToken(sid, url);
   const ptDevice = device === "phone" ? "MOBILE" : "PC";
-  const r = await callInternalGraphql(ctx, p, {
-    query: HEATMAP_LINK_MUTATION,
-    variables: { input: { token, config: heatmapConfig({ sid, url, device: ptDevice, startTime, endTime, timeZone: tz, profileName: p.asset.name, days }) } },
-  });
+  const variables = { input: { token, config: heatmapConfig({ sid, url, device: ptDevice, startTime, endTime, timeZone: tz, profileName: p.asset.name, days }) } };
+  // 内部写门禁之外再核一次：这份配置只能是这一页的地址
+  if (heatmapLinkInputProblem(HEATMAP_LINK_MUTATION, variables, { url })) fail(500, "热图配置不对", undefined, { code: "ptengine_heatmap_failed" });
+  const r = await callInternalGraphql(ctx, p, { query: HEATMAP_LINK_MUTATION, variables });
   const body = r.json as { data?: { setHeatMapWithToken?: unknown } | null; errors?: unknown[] } | null;
   const origin = body?.data?.setHeatMapWithToken;
   if (r.status >= 300 || body?.errors?.length || typeof origin !== "string" || !origin) {

@@ -7,6 +7,7 @@ import type { components } from "@ptengine/lp-editor-core";
 import type { LandingPageAiCheck, LandingPageAiTaskStarted, LandingPageCheck, LandingPageFormOrigins, LandingPageMedia, LandingPagePublishResult, LandingPageRecord, LandingPageSettings, LandingPageStats, LandingPageSummary, LandingPageVersionInfo, PageAudit } from "../../../shared/landing-pages/api.ts";
 import type { AiCheckKind, SeoPatch } from "../../../shared/landing-pages/seo.ts";
 import { GOAL_ID_RE, type AnalysisState, type BlockDevice, type BlockMetricsResult, type BlockRangeKind, type HeatmapLink } from "../../../shared/landing-pages/block-metrics.ts";
+import type { AdoptSuggestionResult, BlockSuggestionStates } from "../../../shared/landing-pages/block-suggestions.ts";
 import { landingRow } from "./model";
 
 const enc = encodeURIComponent;
@@ -65,7 +66,7 @@ export const landingBlockMetrics = (id: string, q: { device: BlockDevice; range?
 export const takeoverLandingBlocks = (id: string) => post<{ status: string }>(`/landing-pages/${enc(id)}/block-config/takeover`, { confirm: true });
 /** 冲突时保留 Ptengine 里原有的区块配置（keep: false = 撤回保留）；记在服务端、全团队一致 */
 export const keepLandingBlocks = (id: string, keep: boolean) => post<{ status: string }>(`/landing-pages/${enc(id)}/block-config/keep`, { keep });
-/** 页面级热图：服务端换一次性令牌，回打开就是叠加热图的客户页面地址（开关 PTENGINE_HEATMAP_LINK） */
+/** 页面级热图：服务端生成长期有效的分享链接（拿到的人都能看、目前无法作废；要页面 edit），回打开就是叠加热图的客户页面地址（开关 PTENGINE_HEATMAP_LINK） */
 export const landingHeatmapLink = (id: string, device: BlockDevice) => post<HeatmapLink>(`/landing-pages/${enc(id)}/heatmap-link`, { device }, { timeoutMs: 60_000 });
 /** 以自己的身份重新写区块配置（发布人没有权限 / 写失败 / 需要触发时） */
 export const retryLandingBlocks = (id: string) => post<AnalysisState>(`/landing-pages/${enc(id)}/block-config/retry`, {});
@@ -106,3 +107,8 @@ export const listLpComponents = (q?: string) => api<{ components: LpComponentSum
 export const getLpComponent = (id: string) => api<LpComponentRecord>(`/lp-components/${enc(id)}`);
 export const createLpComponent = (body: LpComponentInput) => post<{ id: string }>("/lp-components", body);
 export const updateLpComponent = (id: string, body: LpComponentInput) => put<{ id: string; version?: number }>(`/lp-components/${enc(id)}`, body);
+// ── AI 读区块数据给的改动建议（server/landing-pages/block-tools.ts，计划 Task 16） ──
+/** 建议卡上每条现在的状态（已采用 / 已撤回 / 碰到的块改过了） */
+export const landingSuggestionStates = (id: string, session: string, step: string) => api<BlockSuggestionStates>(`/landing-pages/${enc(id)}/block-suggestions?session=${enc(session)}&step=${enc(step)}`);
+/** 采用一条建议：一笔可撤回修订，返回编辑器要应用的 ops；撤回用 undoLandingRevisions(id, [rev]) */
+export const adoptLandingSuggestion = (id: string, body: { sessionId: string; stepId: string; key: string }) => post<AdoptSuggestionResult>(`/landing-pages/${enc(id)}/block-suggestions/adopt`, body);

@@ -66,8 +66,9 @@ export function actionLabel(kind: AnalysisActionKind, s: Pick<AnalysisState, "st
 }
 
 /** 不能做时找谁（联系人名字取不到时写「有权限的人」） */
-function blockedLine(a: AnalysisAction): string {
+function blockedLine(a: AnalysisAction, s: Pick<AnalysisState, "kept">): string {
   const name = a.contact?.name?.trim();
+  if (a.needs === "login") return t("打开热图需要登录 Kumi。");
   switch (a.kind) {
     case "publish":
     case "publish_to_domain":
@@ -81,7 +82,11 @@ function blockedLine(a: AnalysisAction): string {
       return name ? t("请 {name} 把这个档案共享给你。", { name }) : t("请工作空间的所有者把这个档案共享给你。");
     case "reconnect":
       return name ? t("请档案的管理者 {name} 重新连接。", { name }) : t("请档案的管理者重新连接。");
+    case "open_heatmap":
+      return name ? t("打开热图会生成一个分享链接，需要页面的编辑权限，请 {name} 打开。", { name }) : t("打开热图会生成一个分享链接，需要页面的编辑权限，请有编辑权限的人打开。");
     case "takeover_blocks":
+      if (s.kept) return name ? t("改为接管需要页面与档案的编辑权限，请 {name} 处理。", { name }) : t("改为接管需要页面与档案的编辑权限，请档案的所有者处理。");
+      return name ? t("这一步要写 Ptengine 档案，需要页面与档案的编辑权限，请 {name} 处理。", { name }) : t("这一步要写 Ptengine 档案，需要页面与档案的编辑权限，请档案的所有者处理。");
     case "keep_blocks":
     case "retry_blocks":
       return name ? t("这一步要写 Ptengine 档案，需要页面与档案的编辑权限，请 {name} 处理。", { name }) : t("这一步要写 Ptengine 档案，需要页面与档案的编辑权限，请档案的所有者处理。");
@@ -121,7 +126,7 @@ export function analysisCopy(s: AnalysisState, o: { domains: boolean; now?: numb
   const buttonsOf = (acts: AnalysisAction[]) =>
     acts.filter((a) => a.allowed && (a.kind !== "publish_to_domain" || o.domains) && (!EXTERNAL.has(a.kind) || !!a.href)).map((a) => ({ kind: a.kind, label: actionLabel(a.kind, s), external: EXTERNAL.has(a.kind), action: a }));
   const blockedOf = (acts: AnalysisAction[]) => {
-    const lines = [...new Set(acts.filter((a) => !a.allowed).map(blockedLine))];
+    const lines = [...new Set(acts.filter((a) => !a.allowed).map((a) => blockedLine(a, s)))];
     return lines.length ? lines.join(" ") : null;
   };
   const base = { buttons: buttonsOf(s.actions), blocked: blockedOf(s.actions), numbers: s.level !== "none", blocksNote: null as string | null };
@@ -173,8 +178,8 @@ export function analysisCopy(s: AnalysisState, o: { domains: boolean; now?: numb
           title: named,
           pill: { tone: "neutral", label: t("已保留原有配置") },
           body: s.kept.by
-            ? t("已保留你在 Ptengine 的区块配置（{name} 选的），Kumi 不会覆盖它，这页只看页面整体的数。改主意可以随时接管。", { name: s.kept.by })
-            : t("已保留你在 Ptengine 的区块配置，Kumi 不会覆盖它，这页只看页面整体的数。改主意可以随时接管。"),
+            ? t("已保留你在 Ptengine 的区块配置（{name} 选的），Kumi 不会覆盖它，这页只看页面整体的数。想换成 Kumi 的区块：在 Ptengine 删掉原来的配置后点「改为接管」，或直接接管（整份覆盖）。", { name: s.kept.by })
+            : t("已保留你在 Ptengine 的区块配置，Kumi 不会覆盖它，这页只看页面整体的数。想换成 Kumi 的区块：在 Ptengine 删掉原来的配置后点「改为接管」，或直接接管（整份覆盖）。"),
         };
       return {
         ...base,

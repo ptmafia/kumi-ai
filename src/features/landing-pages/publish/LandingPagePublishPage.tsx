@@ -91,6 +91,7 @@ export function LandingPagePublishPage({ record, canEdit, section: rawSection, o
   // 发布框开合提到这里：Ptengine 分析区「发布」也打开它；「发布到我的域名」让地址行滚到眼前并展开域名下拉
   const [publishOpen, setPublishOpen] = useState(false);
   const [pickRequest, setPickRequest] = useState(0);
+  const clearPick = useCallback(() => setPickRequest(0), []);
   const requestPublish = () => {
     const blocking = check ? check.blocking.filter((b) => b.rule !== TITLE_RULE).length : null;
     if (blocking === 0) return setPublishOpen(true);
@@ -114,7 +115,7 @@ export function LandingPagePublishPage({ record, canEdit, section: rawSection, o
         {section === "main" && (
           <div className="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-2">
             <div className="flex min-w-0 flex-col gap-4">
-              <AddressSection record={record} canEdit={canEdit} onRecord={onRecord} result={result} onResult={setResult} onPending={setPending} domains={domains} pickRequest={pickRequest} />
+              <AddressSection record={record} canEdit={canEdit} onRecord={onRecord} result={result} onResult={setResult} onPending={setPending} domains={domains} pickRequest={pickRequest} onPickHandled={clearPick} />
               <CheckSection record={record} canEdit={canEdit} check={check} error={checkError} onRetry={() => void loadCheck()} onRecord={onRecord} />
               <VersionsSection record={record} list={versions} error={versionsError} canEdit={canEdit} blocked={(check?.blocking.length ?? 0) > 0} onChanged={changed} onResult={setResult} />
             </div>

@@ -37,8 +37,10 @@ export const DomainPathField = forwardRef<
     /** 下拉开合（发布页「发布到我的域名」从外面展开）；不给 = 自己管 */
     open?: boolean;
     onOpenChange?: (open: boolean) => void;
+    /** 选好之后焦点给谁：返回 true = 调用方已放好焦点（例如「发到新地址」按钮），不再落到路径格 */
+    focusAfterPick?: () => boolean;
   }
->(function DomainPathField({ options, value, onValue, onAdd, kumiHint, profileName, input, onInput, onKeyDown, invalid, describedBy, disabled, kumiPlaceholder, open, onOpenChange }, ref) {
+>(function DomainPathField({ options, value, onValue, onAdd, kumiHint, profileName, input, onInput, onKeyDown, invalid, describedBy, disabled, kumiPlaceholder, open, onOpenChange, focusAfterPick }, ref) {
   const selected = value ? [...options.usable, ...options.pending].find((o) => o.id === value) : null;
   // 选好之后焦点落到路径格（下拉关闭时 Radix 默认把焦点还给触发器）；选「添加域名…」时不抢（对话框自己管焦点）
   const inputRef = useRef<HTMLInputElement>(null);
@@ -66,7 +68,7 @@ export const DomainPathField = forwardRef<
             if (!picked.current) return;
             picked.current = false;
             e.preventDefault();
-            inputRef.current?.focus();
+            if (!focusAfterPick?.()) inputRef.current?.focus();
           }}
         >
           <SelectGroup>

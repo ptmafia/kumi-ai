@@ -15,6 +15,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -118,7 +119,7 @@ export function PtengineSection({
       setBusy(null);
     }
   };
-  /** 打开热图：先同步开一个空白标签页（不被拦截），拿到带一次性令牌的地址后再跳过去；失败就关掉它并说原因 */
+  /** 打开热图：先同步开一个空白标签页（不被拦截），拿到带令牌的分享链接后再跳过去；失败就关掉它并说原因 */
   const [heatMenu, setHeatMenu] = useState(false);
   const openHeatmap = async (device: BlockDevice) => {
     setHeatMenu(false);
@@ -242,6 +243,7 @@ export function PtengineSection({
           {body}
         </p>
       )}
+      {state.state === "blocks_conflict" && <ConflictLook state={state} canOpenHeatmap={buttons.some((b) => b.kind === "open_heatmap")} onOpenHeatmap={() => void openHeatmap("pc")} />}
       {buttons.length > 0 && (
         <div className="flex flex-wrap items-center gap-2" data-lp-analysis-actions>
           {buttons.map((b, i) => {
@@ -265,14 +267,28 @@ export function PtengineSection({
                       <ChevronDown aria-hidden />
                     </Button>
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent align="start">
-                    <DropdownMenuLabel>{t("在页面上叠加点击热图（新标签页）")}</DropdownMenuLabel>
+                  <DropdownMenuContent align="start" className="max-w-[min(20rem,calc(100vw-2rem))]">
+                    <DropdownMenuLabel>{t("在页面上叠加区块与点击热图（新标签页）")}</DropdownMenuLabel>
                     <DropdownMenuItem onSelect={() => void openHeatmap("pc")} data-lp-heatmap-device="pc">
                       {t("PC 热图")}
                     </DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => void openHeatmap("phone")} data-lp-heatmap-device="phone">
                       {t("手机热图")}
                     </DropdownMenuItem>
+                    <p className="m-0 px-2 pt-1 pb-1.5 text-micro text-ink-3" data-lp-heatmap-share-note>
+                      {t("打开时会生成一个分享链接：拿到这个链接的人都能看这页的热图，链接目前无法作废。")}
+                    </p>
+                    {state.ptengineUrl && (
+                      <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem asChild>
+                          <a href={state.ptengineUrl} target="_blank" rel="noreferrer noopener" data-lp-heatmap-open-profile>
+                            {t("在 Ptengine 打开档案")}
+                            <ExternalLink aria-hidden className="ml-auto" />
+                          </a>
+                        </DropdownMenuItem>
+                      </>
+                    )}
                   </DropdownMenuContent>
                 </DropdownMenu>
               );
@@ -346,6 +362,30 @@ export function PtengineSection({
       )}
       {choose && <ChangeProfileDialog domain={choose.domain} profiles={choose.profiles} onClose={() => setChoose(null)} onDone={() => void load()} />}
     </Shell>
+  );
+}
+
+/**
+ * 冲突时「先看看 Ptengine 里现有的是什么」：能开热图时用区块热图打开这页（Ptengine 的区块热图会画出现有的区块配置）；不能时在 Ptengine 打开档案
+ */
+function ConflictLook({ state, canOpenHeatmap, onOpenHeatmap }: { state: AnalysisState; canOpenHeatmap: boolean; onOpenHeatmap: () => void }) {
+  if (!canOpenHeatmap && !state.ptengineUrl) return null;
+  return (
+    <p className="m-0 flex min-w-0 flex-wrap items-center gap-x-1 text-caption text-ink-3" data-lp-conflict-look>
+      <span>{t("不确定选哪个？先看看 Ptengine 里现有的区块：")}</span>
+      {canOpenHeatmap ? (
+        <Button variant="link" size="sm" className="h-auto p-0 text-caption" onClick={onOpenHeatmap} data-lp-conflict-look-heatmap>
+          {t("在区块热图里看")}
+        </Button>
+      ) : (
+        <Button variant="link" size="sm" className="h-auto p-0 text-caption" asChild>
+          <a href={state.ptengineUrl!} target="_blank" rel="noreferrer noopener" data-lp-conflict-look-profile>
+            {t("在 Ptengine 打开档案")}
+            <ExternalLink aria-hidden />
+          </a>
+        </Button>
+      )}
+    </p>
   );
 }
 
@@ -455,43 +495,45 @@ function Numbers({ record, canEdit, onRecord, state }: { record: LandingPageReco
       {data?.insufficient && !error && <p className="m-0 text-micro text-ink-3">{t("访问还不多（不到 100 次浏览），数字仅供参考。")}</p>}
       {Array.isArray(goals) && (
         <div className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5 text-micro text-ink-3" data-lp-analysis-goal={goal ?? "none"}>
-          {goals.length === 0 ? (
-            <span>{t("档案里还没有转化目标：在 Ptengine 设好后，这里按它算转化率。")}</span>
-          ) : (
-            <>
-              <span className="min-w-0 truncate">
-                {goalName
-                  ? t("转化率按 Ptengine 转化目标「{name}」算", {
-                      name: goalName,
-                    })
-                  : canPick
-                    ? t("选一个 Ptengine 转化目标来算转化率")
-                    : t("这页还没选算转化率用的 Ptengine 转化目标，有编辑权限的人可以选")}
-              </span>
-              {canPick && (
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="sm" className="h-6 px-1.5 text-micro" disabled={saving} data-lp-analysis-goal-pick>
-                      {saving ? <Spinner className="size-3" /> : null}
-                      {goalName ? t("换一个") : t("选择目标")}
-                      <ChevronDown aria-hidden />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="start" className="max-w-[min(22rem,calc(100vw-2rem))]">
-                    <DropdownMenuLabel>{t("这页的转化目标（大家看到同一个）")}</DropdownMenuLabel>
-                    <DropdownMenuRadioGroup value={goal ?? ""} onValueChange={(v) => void pick(v)}>
-                      {goals.map((g) => (
-                        <DropdownMenuRadioItem key={g.id} value={g.id}>
-                          <span className="min-w-0 truncate" data-user-content>
-                            {goalLabel(g)}
-                          </span>
-                        </DropdownMenuRadioItem>
-                      ))}
-                    </DropdownMenuRadioGroup>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              )}
-            </>
+          <span className="min-w-0">
+            {goalName
+              ? t("转化率按 Ptengine 转化目标「{name}」算", { name: goalName })
+              : goals.length === 0
+                ? t("转化率默认按 Ptengine 转化目标 kumi_form_submit（Kumi 表单提交）算：档案里还没有任何转化目标，在 Ptengine 建一个以事件 kumi_form_submit 触发的目标后，这里就有转化率。")
+                : canPick
+                  ? t("转化率默认按 Ptengine 转化目标 kumi_form_submit（Kumi 表单提交）算，档案里还没有它：在 Ptengine 建一个，或选一个已有的目标。")
+                  : t("转化率默认按 Ptengine 转化目标 kumi_form_submit（Kumi 表单提交）算，档案里还没有它；有编辑权限的人可以选一个已有的目标。")}
+          </span>
+          {!goalName && state.ptengineUrl && (
+            <Button variant="link" size="sm" className="h-6 px-1 text-micro" asChild>
+              <a href={state.ptengineUrl} target="_blank" rel="noreferrer noopener" data-lp-analysis-goal-create>
+                {t("去 Ptengine 建")}
+                <ExternalLink aria-hidden />
+              </a>
+            </Button>
+          )}
+          {canPick && goals.length > 0 && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="sm" className="h-6 px-1.5 text-micro" disabled={saving} data-lp-analysis-goal-pick>
+                  {saving ? <Spinner className="size-3" /> : null}
+                  {goalName ? t("换一个") : t("选择目标")}
+                  <ChevronDown aria-hidden />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="max-w-[min(22rem,calc(100vw-2rem))]">
+                <DropdownMenuLabel>{t("算转化率用的 Ptengine 转化目标（大家看到同一个）")}</DropdownMenuLabel>
+                <DropdownMenuRadioGroup value={goal ?? ""} onValueChange={(v) => void pick(v)}>
+                  {goals.map((g) => (
+                    <DropdownMenuRadioItem key={g.id} value={g.id}>
+                      <span className="min-w-0 truncate" data-user-content>
+                        {goalLabel(g)}
+                      </span>
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
           )}
         </div>
       )}

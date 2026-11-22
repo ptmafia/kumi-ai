@@ -178,6 +178,15 @@ test("buttons follow allowed, blocked says who to ask", () => {
   const off = analysisCopy(stateOf("kumi_address"), { domains: false });
   assert.deepEqual([off.buttons.length, off.blocked], [0, null]);
   assert.match(off.body, /还没开通自定义域名/);
+  // 热图链接是分享：没有页面 edit 时写找谁；用 API Key 时写要登录 Kumi
+  const hv = { ...stateOf("ready"), actions: [act("view_data"), act("open_heatmap", false, { api: "/x" })] };
+  assert.equal(analysisCopy(hv).blocked, "打开热图会生成一个分享链接，需要页面的编辑权限，请 Mika 打开。");
+  const hk = { ...stateOf("ready"), actions: [act("view_data"), { kind: "open_heatmap" as const, allowed: false, api: "/x", contact: { name: "Mika" }, needs: "login" as const }] };
+  assert.equal(analysisCopy(hk).blocked, "打开热图需要登录 Kumi。");
+  // 保留了、自己不能接管：写「改为接管需要…」
+  const kb = { ...stateOf("blocks_conflict"), kept: { by: "Yui", at: NOW }, actions: [act("takeover_blocks", false, { api: "/x" })] };
+  assert.equal(analysisCopy(kb).blocked, "改为接管需要页面与档案的编辑权限，请 Mika 处理。");
+  assert.match(analysisCopy(kb).body, /在 Ptengine 删掉原来的配置后点「改为接管」/);
   // 外链没有地址时不出按钮
   const noHref = stateOf("ready");
   noHref.actions = [act("view_data"), act("open_ptengine")];

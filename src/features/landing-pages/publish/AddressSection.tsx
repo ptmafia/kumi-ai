@@ -31,6 +31,7 @@ import { addressPreview, hostingLabel } from "../model";
 import { addressPicker, oldAddressCopy, PATH_ERROR, pathHolder, pathPreview, planDefaultDomain, slugCoolingCopy, type AddressEnd } from "./addressModel";
 import { DomainPathField } from "./DomainPathField";
 import { PublishResult } from "./PublishResult";
+import { usePickRequest } from "./usePickRequest";
 
 /**
  * 地址行上还没保存的修改（发布按钮照它发：看到什么就发到哪）。target 是发布接口的 domainId / path；
@@ -116,6 +117,7 @@ export function AddressSection({
   onPending,
   domains,
   pickRequest = 0,
+  onPickHandled,
 }: {
   record: LandingPageRecord;
   canEdit: boolean;
@@ -125,8 +127,9 @@ export function AddressSection({
   onPending: (p: PendingAddress | null) => void;
   /** 域名列表（页面取一次，Ptengine 分析区也要知道能不能发到客户域名） */
   domains: ReturnType<typeof useDomainList>;
-  /** 每加 1：滚到地址行、展开域名下拉并把焦点放上去（Ptengine 分析区「发布到我的域名」） */
+  /** 不是 0：滚到地址行、展开域名下拉并把焦点放上去（Ptengine 分析区「发布到我的域名」）；处理完调 onPickHandled 让发起方清零（切分区重新挂载时不再自动弹） */
   pickRequest?: number;
+  onPickHandled?: () => void;
 }) {
   if (!domains.data)
     return (
@@ -144,7 +147,7 @@ export function AddressSection({
       </Section>
     );
   if (!domains.enabled) return <KumiAddress record={record} canEdit={canEdit} onRecord={onRecord} />;
-  return <DomainAddress record={record} canEdit={canEdit} onRecord={onRecord} items={domains.data.items} edge={domains.data.edge} atLimit={domains.data.used >= domains.data.limit} canAdd={domains.data.canAdd} reload={domains.reload} result={result} onResult={onResult} onPending={onPending} pickRequest={pickRequest} />;
+  return <DomainAddress record={record} canEdit={canEdit} onRecord={onRecord} items={domains.data.items} edge={domains.data.edge} atLimit={domains.data.used >= domains.data.limit} canAdd={domains.data.canAdd} reload={domains.reload} result={result} onResult={onResult} onPending={onPending} pickRequest={pickRequest} onPickHandled={onPickHandled} />;
 }
 
 function DomainAddress({
@@ -160,11 +163,13 @@ function DomainAddress({
   onResult,
   onPending,
   pickRequest,
+  onPickHandled,
 }: {
   record: LandingPageRecord;
   canEdit: boolean;
   onRecord: (r: LandingPageRecord) => void;
   pickRequest: number;
+  onPickHandled?: () => void;
   items: DomainListItem[];
   edge: DomainEdge;
   atLimit: boolean;
@@ -191,14 +196,27 @@ function DomainAddress({
   // 路径实时检查（GET /domains/:id/path-check，防抖）：这一个域名 + 路径的结论
   const [check, setCheck] = useState<{ domainId: string; path: string; status: DomainPathCheck["status"] } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  // 「发布到我的域名」：滚到地址行（平滑、停在视口中间）并展开域名下拉（下拉自己把焦点放进选项）
+  // 「发布到我的域名」：滚到地址行（平滑、停在视口中间）并展开域名下拉（下拉自己把焦点放进选项）；选好域名后焦点给「发到新地址 / 保存地址」，并写还差这一步
   const rowRef = useRef<HTMLDivElement>(null);
+  const saveRef = useRef<HTMLButtonElement>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
-  useEffect(() => {
-    if (!pickRequest) return;
+  const fromPick = useRef(false);
+  const [nudge, setNudge] = useState(false);
+  const focusSave = useRef(false);
+  // 下拉关上时（DomainPathField onCloseAutoFocus）：从「发布到我的域名」来的，焦点给保存按钮（按钮这时已经渲染）
+  const focusAfterPick = () => {
+    if (!focusSave.current) return false;
+    focusSave.current = false;
+    const b = saveRef.current;
+    if (!b) return false;
+    b.focus();
+    return true;
+  };
+  usePickRequest(pickRequest, onPickHandled, () => {
     rowRef.current?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" });
+    fromPick.current = true;
     setPickerOpen(true);
-  }, [pickRequest]);
+  });
 
   // 保存了 / 别处改了地址：草稿换成页面记着的
   const reset = useCallback(() => {
@@ -357,6 +375,12 @@ function DomainAddress({
     if (e.key === "Escape" && dirty) (e.preventDefault(), e.stopPropagation(), reset());
   };
   const pickDomain = (id: string | null) => {
+    // 从「发布到我的域名」来的：选好域名后焦点给保存按钮（下拉关闭时先把焦点放进路径格，这里排在它之后）
+    if (fromPick.current && id) {
+      fromPick.current = false;
+      focusSave.current = true;
+      setNudge(true);
+    }
     setServerError(null);
     setPlanHint(null);
     // 换回页面记着的域名：用记着的路径；从 Kumi 地址换到一个域名：路径从页面名字开始（不默认占根路径）；域名之间换：路径不动
@@ -381,6 +405,7 @@ function DomainAddress({
             ref={inputRef}
             open={pickerOpen}
             onOpenChange={setPickerOpen}
+            focusAfterPick={focusAfterPick}
             options={options}
             value={domainId}
             onValue={pickDomain}
@@ -465,13 +490,14 @@ function DomainAddress({
         </div>
         {canEdit && dirty && (
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1" data-lp-address-actions>
-            <Button size="sm" disabled={!valid || busy} onClick={apply} data-lp-address-save>
+            <Button ref={saveRef} size="sm" disabled={!valid || busy} onClick={apply} data-lp-address-save>
               {busy && <Spinner className="size-3.5" />}
               {published ? t("发到新地址") : planHint ? t("用这个地址") : t("保存地址")}
             </Button>
             <Button size="sm" variant="ghost" disabled={busy} onClick={reset} data-lp-address-cancel>
               {planHint ? t("换回 Kumi 地址") : t("取消")}
             </Button>
+            {published && nudge && valid && domainId && <span className="min-w-0 text-caption text-ink-2" data-lp-address-nudge>{t("还差一步：点「发到新地址」，页面才会发到这个域名。")}</span>}
             {!published && valid && (domainId || (current && slugNext === record.slug)) && <span className="min-w-0 text-caption text-ink-3">{t("也可以直接点「发布」，会发到这个地址。")}</span>}
           </div>
         )}

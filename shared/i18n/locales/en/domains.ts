@@ -87,5 +87,6 @@ const dict: Record<string, string> = {
   "这一页现在还没有可看的 Ptengine 数据": "This page has no Ptengine data to view yet",
   "打开得太频繁了，{n} 秒后再试": "Opened too often. Try again in {n} seconds",
   "Ptengine 这次没能生成热图链接：{reason}": "Ptengine couldn't create the heatmap link this time: {reason}",
+  "热图配置不对": "The heatmap configuration is invalid",
 };
 export default dict;

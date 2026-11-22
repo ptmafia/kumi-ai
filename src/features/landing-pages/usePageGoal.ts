@@ -64,7 +64,7 @@ export function usePageGoal(
           },
         });
       } catch (e) {
-        toast.error(t("没能换转化目标：{error}", { error: (e as Error).message }));
+        toast.error(t("没能换 Ptengine 转化目标：{error}", { error: (e as Error).message }));
       } finally {
         setSaving(false);
       }

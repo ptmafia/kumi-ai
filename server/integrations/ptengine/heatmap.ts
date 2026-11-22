@@ -1,11 +1,13 @@
 // Ptengine 页面级热图深链（计划 2026-11-22-ptengine-native Task 14；照 Ptengine 自己的做法，前端 ptengine-frontend/packages/hooks/use-heatmap/open-overlay.ts）：
-//   1. 生成一次性令牌：区域前缀 + md5(sid + url + 时间 + uuid)（utils.ts generateHeatmapToken；区域前缀按 Ptengine 界面所在环境，HEATMAP_AREA_CONF）；
+//   1. 生成令牌：区域前缀 + md5(sid + url + 时间 + uuid)（utils.ts generateHeatmapToken；区域前缀按 Ptengine 界面所在环境，HEATMAP_AREA_CONF）；
 //   2. 以档案连接凭证调 GraphQL mutation setHeatMapWithToken(input: { token, config })：Ptengine 把这份热图配置（档案、地址、设备、日期）存进
 //      ptx 库的 heatmap_config_data_cache（键 = 令牌），并按访问记录换成「原始地址」返回（backend heat-map/userlevel/heatmap-helper.service.ts:383-462）；
-//   3. 打开 <原始地址>?ptengine_heatmap_token=<令牌>&pt_sid=<sid>[&pt_lang=…]：客户页面上的追踪 SDK 认出令牌，凭令牌读热图数据叠加在页面上。
-// 影响（据 backend 源码）：只往缓存表加一行，不改档案的任何设置；但令牌本身就是读这份热图数据的凭据——getHeatMapWithToken 不要求登录
-// （heat-map.resolver.ts:133 @SkipAuthentication），拿到链接的人都能看这页的热图（与在 Ptengine 里点「查看热图」生成的链接相同）。
-// 所以 Kumi 侧按「读」授权：对页面与档案有 view 即可（看得到档案的人本来就能经只读代理读热图数据），但要登录（不收 API Key）、限流、写审计。
+//   3. 打开 <原始地址>?ptengine_heatmap_token=<令牌>&pt_sid=<sid>&pt_lang=…&pt_slpo=2：客户页面上的追踪 SDK 认出令牌，凭令牌读热图数据叠加在页面上
+//      （pt_slpo=2 = 区块热图，Ptengine 自己的落地页列表 / 看板打开热图时也带，LandingPagesPage.tsx:869）。
+// 影响（据 backend 源码）：只往缓存表加一行，不改档案的任何设置；但这是**长期有效的分享链接**——令牌本身就是读这份热图数据的凭据，
+// getHeatMapWithToken 不要求登录（heat-map.resolver.ts:133 @SkipAuthentication），缓存行没有过期也没有作废接口：拿到链接的人（转发、Referer、页面上的第三方脚本
+// 看到的地址）都能看这页的热图，Kumi 里撤了权限旧链接照样能用（与在 Ptengine 里点「查看热图」生成的链接相同；已请 Ptengine 加 TTL / 作废，设计 §6 PQ-27）。
+// 所以 Kumi 侧把生成它当「分享」：要页面 edit + 档案 view、要登录（不收 API Key）、限流、写审计；档案只要 view，因为它不改档案。
 import { createHash, randomUUID } from "node:crypto";
 import { ptengineAppUrl } from "./profiles.ts";
 
@@ -87,7 +89,7 @@ const plain = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 const exactKeys = (o: Record<string, unknown>, keys: string[]) => Object.keys(o).every((k) => keys.includes(k));
 
 /** 内部写的正文检查：只收这个文档、只收 heatmapConfig 生成的字段（不合格返回原因，代理回 403 ptengine_denied） */
-export function heatmapLinkInputProblem(query: string, variables: Record<string, unknown>): string | null {
+export function heatmapLinkInputProblem(query: string, variables: Record<string, unknown>, expect?: { url: string }): string | null {
   if (query !== HEATMAP_LINK_MUTATION) return "document";
   if (Object.keys(variables).length !== 1 || !plain(variables.input)) return "variables";
   const input = variables.input;
@@ -101,11 +103,14 @@ export function heatmapLinkInputProblem(query: string, variables: Record<string,
   if (!(DEVICES as readonly unknown[]).includes(d.deviceType)) return "device";
   if (!Array.isArray(d.filter) || d.filter.length || !Array.isArray(d.paramList) || d.paramList.length) return "filter";
   const p = input.config.pageInfo;
-  if (!plain(p) || p.heatmapType !== "click" || p.currentUrl !== d.urlParam || p.fromCampaign !== false) return "pageInfo";
+  if (!plain(p) || !exactKeys(p, ["display", "heatmapType", "currentUrl", "fromCampaign", "deviceTypeName", "pageOrientation", "pageGroupInfo", "filterInfo", "authType", "profileName", "shortcutType"])) return "pageInfo";
+  if (p.heatmapType !== "click" || p.currentUrl !== d.urlParam || p.fromCampaign !== false || p.deviceTypeName !== d.deviceType || p.authType !== "MEMBER" || typeof p.profileName !== "string") return "pageInfo";
+  // 调用方给了这页的地址时，热图只能是这一页（不能借一个页面的权限生成别的地址的分享链接）
+  if (expect?.url !== undefined && d.urlParam !== expect.url) return "url";
   return null;
 }
 
-/** 叠加热图的打开地址（前端 urlInsertParam + ptEncodeURI：原始地址编码一层，查询串追加令牌、站点与界面语言） */
+/** 叠加热图的打开地址（前端 urlInsertParam + ptEncodeURI：原始地址编码一层，查询串追加令牌、站点、界面语言与 pt_slpo=2 区块热图） */
 export function overlayUrl(originUrl: string, token: string, sid: string, lang: "zh" | "en" | "ja"): string {
   let raw = /^https?:\/\//i.test(originUrl) ? originUrl : `https://${originUrl}`;
   try {
@@ -114,6 +119,6 @@ export function overlayUrl(originUrl: string, token: string, sid: string, lang: 
     /* 已编码或不合法：原样 */
   }
   const u = new URL(raw);
-  const param = `ptengine_heatmap_token=${token}&pt_sid=${encodeURIComponent(sid)}&pt_lang=${lang === "zh" ? "zh-cn" : lang}`;
+  const param = `ptengine_heatmap_token=${token}&pt_sid=${encodeURIComponent(sid)}&pt_lang=${lang === "zh" ? "zh-cn" : lang}&pt_slpo=2`;
   return `${u.protocol}//${u.host}${u.pathname}${u.search ? `${u.search}&` : "?"}${param}${u.hash}`;
 }

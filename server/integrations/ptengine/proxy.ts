@@ -287,7 +287,7 @@ export const trackingDomainsApiEnabled = (env: NodeJS.ProcessEnv = process.env):
 /** 写区块配置的开关（检查点 CP-4：Ptengine 答复格式、经授权在测试环境验证后才打开；默认关——关着时发布只计算、存快照） */
 export const blockConfigWriteEnabled = (env: NodeJS.ProcessEnv = process.env): boolean => /^(on|true|1|yes)$/i.test(String(env.PTENGINE_BLOCK_CONFIG_WRITE ?? "").trim());
 
-/** 页面级热图深链的开关（Task 14：服务端以档案连接凭证调 setHeatMapWithToken 换一次性令牌；经授权在测试环境真实生成一次后才打开，CP-14；默认关——关着时发布页给「在 Ptengine 打开」档案首页） */
+/** 页面级热图深链的开关（Task 14：服务端以档案连接凭证调 setHeatMapWithToken 换热图令牌（长期有效的分享链接，Ptengine 没有过期 / 作废）；经授权在测试环境真实生成一次后才打开，CP-14；默认关——关着时发布页给「在 Ptengine 打开」档案首页） */
 export const heatmapLinkEnabled = (env: NodeJS.ProcessEnv = process.env): boolean => /^(on|true|1|yes)$/i.test(String(env.PTENGINE_HEATMAP_LINK ?? "").trim());
 const heatmapGate = (): void => {
   if (!heatmapLinkEnabled()) fail(409, "Ptengine 热图链接还没有打开", undefined, { code: "ptengine_heatmap_link_off" });
@@ -295,8 +295,8 @@ const heatmapGate = (): void => {
 
 /**
  * 内部写字段 → 开关（关着 409、不发出）与正文检查（只收这个功能那几个字段，不合格 403 ptengine_denied）。
- * need：调用者要对档案有什么权限——默认 edit（编辑者以上）；setHeatMapWithToken 只往 Ptengine 的热图缓存表加一行、不改档案设置，得到的令牌是读这份热图的凭据，
- * 按「读」授权（档案 view 即可，仍要登录、不收 API Key；依据见 heatmap.ts 文件头）。
+ * need：调用者要对档案有什么权限——默认 edit（编辑者以上）；setHeatMapWithToken 只往 Ptengine 的热图缓存表加一行、不改档案设置，
+ * 档案 view 即可（仍要登录、不收 API Key）；得到的令牌是长期有效的分享链接，「分享」的权限（页面 edit）由调用方 server/landing-pages/heatmap.ts 管，依据见 heatmap.ts 文件头。
  */
 const trackingGate = (): void => {
   if (!trackingDomainsApiEnabled()) fail(409, "Ptengine 还没有开放登记采集域名的接口：请在 Ptengine 档案设置里手动添加", undefined, { code: "ptengine_reg_unavailable" });

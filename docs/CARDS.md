@@ -352,7 +352,12 @@ Kumi 自己的工具在确认卡上用专门的预览组件（`PreviewView.compo
 `module_publish`（`server/modules/tools.ts`，只在表单 / 落地页搭建里）一律出确认卡，登记在 `tc.forced`：Solo 与免确认名单都不放行。预览（`data` 是 `{ assetId, module, name, action, note?, url?, summary, blocking }`，前端 `src/features/modules/ModulePublishPreview.tsx`）由适配器的 `publishPreview` 按用户界面语言写好；有阻止项时不出卡、原因交给模型。
 
 - **发到客户域名**：落地页的 `publish` 可以带 `domainId` / `path`（「把这页发到 lp.brand.co.uk/spring」）。卡上 `url` 是客户地址，`summary` 写「发布到客户域名 X」、原来的地址怎么处理（Kumi 地址 301 跳转 / 原来的客户地址下线 / 应用发布地址仍可访问）、装哪个 Ptengine 档案的追踪代码（或代码标签里已有、没绑档案不装）。地址校验与真正发布同一套（`server/landing-pages/publish.ts previewPlacement`：域名状态、域名权限、路径、占用），不满足时不出卡。`data.domain` 记预览时的域名与它绑的档案：确认后执行前从这次调用的确认记录（`actions.preview`）取出比对，域名换了档案（卡上的追踪代码不对了）就不发布，结果 `domain_profile_changed` 让模型重新出卡。暂停 / 恢复、表单带 `domainId` 时拒绝。不带时照页面记着的地址，与以前一样。
-- **标题与按钮**：「发布「…」」/「发布」；暂停、恢复、更新线上代码各自的说法（`modulePublishSummary`）。
+- **发回 Kumi 默认地址**：落地页的 `publish` 带 `domainId: null`（「不用自己的域名了，发回 Kumi 地址」，不带 `path`）。卡上 `url` 是 Kumi 地址，页面现在在客户域名上时 `summary` 写「离开客户域名 X：原来的地址 … 会下线，访客打开会看到 404；印出去的链接和广告要换成新地址」，域名绑了档案时再写追踪代码不再自动装；不做域名地址校验。已经在 Kumi 地址上的不加这些行。
+- **标题与按钮**：发布的标题带目标地址「发布「…」到 主机/路径」（`url` 去掉协议与结尾的 `/`；没有地址时「发布「…」」），按钮「发布」；暂停、恢复、更新线上代码各自的说法（`modulePublishSummary`）。步骤名同样带目标：`domainId: null` 写「发布到 Kumi 默认地址」，带域名 id 写「发布到客户域名（的 /路径）」（参数里只有 id，主机名在卡上）。
+
+#### 在对话里接着完成 Ptengine 档案初始化（ptengine_init）
+
+`ptengine_init`（`server/integrations/ptengine/init-tool.ts`）不出确认卡：读清单免确认；`retry: [ontology | assign | v5]` 与档案详情「初始化」卡片的「重试 / 重新检查」是同一个函数（编辑者以上 + 档案编辑权限，查看者只能看，结果里 `retry` 为空并写明原因），只是把幂等的后台步骤重新排上，等最多 8 秒看结果、还在跑就带着「进行中」返回。按需挂载：Kumi 自己的对话、登录使用、运行者看得到还有初始化记录（导入后 30 天内）的档案才有，系统提示词不加说明（工具说明一句话，用法在 ontology-builder 技能里）。结果每一项写状态与能做什么：能在这里重试的步骤列在 `retry`；撤回自动归属、重新连接、确认本体草稿、添加域名写明去界面哪里。档案详情的「初始化」卡片在还有没完成的项、调用者能重试时给 **在对话里接着完成**（预填「接着完成 Ptengine 档案「X」的初始化」）。
 
 #### 添加客户自定义域名的确认卡（domain_add）
 

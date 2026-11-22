@@ -53,7 +53,8 @@ Open a profile in the Library:
 
 - **Connection status**: **Connected** ("Connected with the Ptengine account {email}; the credential renews automatically"), or **Needs reconnecting** with the reason (the credential expired, or Ptengine no longer accepts it — the account may have changed its password, been deactivated, or lost access to the profile).
 - **Profile ID** (copyable), **Region** (Global (EN) / Japan (JP)), **Time zone**, **Connected account**, **Last connected**.
-- **Tracked domains**: from Ptengine — only visits on these domains are tracked. To add or remove one, change it in the profile settings in Ptengine; this list updates when you reconnect.
+- **Tracked domains**: from Ptengine — only visits on these domains are tracked. To add or remove one, change it in the profile settings in Ptengine. The list updates when you reconnect, import this profile again, or click **I've added it, check again** on a domain, and the Ptengine registration of the domains assigned to this profile is recalculated with it.
+- **Setup**: how far the things Kumi does in the background after import have got — putting the Ptengine data pack into the ontology, assigning existing domains with the same root domain to this profile, and checking whether the new analytics is enabled. Anything unfinished can be retried item by item; you can also click **Continue in chat**, or just tell Kumi "finish setting up X": Kumi reads this checklist, retries what can be retried, and tells you what's left. Withdrawing an automatic assignment and reconnecting are still done here and in the profile details.
 - **Tracking tag**: add it to the `<head>` of every page on the site so Ptengine can track visits, clicks, and heatmaps; click **Copy code**.
 - **Used in**: which ontology uses it as its Ptengine data source; if none, "Choose this profile as the "Ptengine site" in the ontology settings to use it".
 - **Open in Ptengine**.

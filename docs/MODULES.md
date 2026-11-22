@@ -35,7 +35,7 @@ Agent 只能经过「读 → 出改动 → 校验 → 应用 → 可撤回」改
 | `module_read { id, part? }` | 当前 `rev` 与可编辑内容。表单：整份可编辑表单（不含收集规则、事件、密钥）；落地页：区块 › 容器 › 叶子的结构摘要，可按 id 取局部 HTML，`part: "settings"` 取 SEO 与分享设置和预检缺项，`part: "code"` 取继承来的与本页的代码标签 |
 | `module_edit { id, baseRev, label, change }` | 一笔事务。表单的 `change` 是改好的整份表单（`repairForm` 补缺省、保住老题 key 与选项 value、清掉坏逻辑）；落地页的 `change` 是 v4 `ops[]`（服务端 lp-editor-core + jsdom 先在克隆文档上补 `data-pt-id`、过护栏与校验，任一条失败整笔不生效），或 `{ settings: {…} }` 改 SEO 与分享（同样修订号 +1、可撤回，快照只记改之前的设置）。`baseRev` 过期拒收（`stale_rev`）。`change`（以及落地页的 `ops`、企划的 `objects`）被写成 JSON 字符串时先解析；形状不对时错误里带 `expected`（期望形状）与 `example`（一条示例），落地页还带 `params.problem`（第几步缺哪个字段） |
 | `module_undo { id }` | 撤回本会话最近一笔 AI 修订；之后有人手改过就拒绝 |
-| `module_publish { id, action, domainId?, path? }` | 发布 / 暂停 / 恢复：一律出确认卡（地址、改了什么、阻止项），有阻止项时直接拒绝；落地页的 publish 带 `domainId` / `path` 发到客户域名（卡上写旧地址怎么处理、装哪个档案的追踪代码） |
+| `module_publish { id, action, domainId?, path? }` | 发布 / 暂停 / 恢复：一律出确认卡（标题带目标地址、改了什么、阻止项），有阻止项时直接拒绝；落地页的 publish 带 `domainId` / `path` 发到客户域名（卡上写旧地址怎么处理、装哪个档案的追踪代码），`domainId: null` 发回 Kumi 默认地址（卡上写旧的客户地址下线、追踪代码不再自动装） |
 | `module_stats { id, period? }` | 程序算好的数（表单：份数、完成率、漏斗、逐题分布；落地页：打开 / 点击 / 提交按天），Agent 只转述 |
 | `figma_read`、`lp_component_save` | 只在落地页搭建里：读 Figma 设计稿（导出的图存成图片资产，来源「来自 Figma」）；把一段 html / css / js 存成组件资产 |
 | `web_search { query, lang? }`、`web_fetch { url }` | 只在企划搭建里（联网调研，`server/engine/web-tools.ts`）：搜索返回最多 8 条 `{ title, url, snippet }`；读网页返回标题、描述、可见正文（≤10000 字）与绝对链接（≤100）。只读、平时免确认、按外部内容处理；本轮读过外部内容后，`web_fetch` 只放行出现在用户这次消息、搜索结果或读过的页面链接里的完全相同的网址，别的网址出确认卡（Solo 也不放行）；网页在 worker 线程里解析，嵌套过深 / 解析超时给明确说明；按工作空间跨节点限流（搜索 30 次 / 分钟、读网页 60 次 / 分钟）；失败如实返回原因（没搜到、内网、非网页、HTTP 错误），不编造 |
@@ -74,7 +74,7 @@ rev 跳号或应用被拒就整份重载。修订记在 `module_revisions`（每
   编译成品时组件按当时内容展开（之后改组件不影响已发布页面，重新发布才更新）；引用了看不到或已删除的组件 `COMPONENT_MISSING` 阻止发布。
   内置组件「Kumi 表单」：设置项是一份表单，发布时换成 `/f/embed.js` 挂载的内嵌表单（表单没发布 `FORM_NOT_PUBLISHED` 阻止发布）。
 - **数据**：成品里注入数据信标（只在发布产物里），打开、带埋点名的点击、Kumi 表单提交 → `POST /api/public/landing-pages/:id/events`，按工作空间时区按天聚合进 `landing_page_stats`，节流写进本体「落地页每日数据」。
-- **本体**：发布后确保原生类型「落地页」(`landing_page`)、「落地页每日数据」(`landing_page_daily_stats`) 并写对象；本体里已有带落地页地址的广告对象时，发布页显示「广告落地页匹配：已对上」。
+- **本体**：发布后确保原生类型「落地页」(`landing_page`)、「落地页每日数据」(`landing_page_daily_stats`) 并写对象（`server/landing-pages/ontology.ts`）。落地页对象的所属站点存 Ptengine 档案的 sid（`site`，与多站点设计的站点实体 `site.site_id` 同一个键，将来按外键关系直接连上），档案名只用于显示（`site_name`）；写入区分「不动」与「清空」，离开客户域名、下线后托管方式 / 域名 / 站点等清空；域名换档案、档案改名后由可恢复的后台任务 `lp_onto_rewrite` 重写受影响页面的对象（只改已有的）；本体里已有带落地页地址的广告对象时，发布页显示「广告落地页匹配：已对上」。
 - **其他出口**：下载 ZIP 自托管（带信标与合并后的代码标签）、复制成品到资产库（成为页面资产，不带信标）。
 - **代码标签（代码继承）**（设计 2026-11-19 §7、§10-4；`server/landing-pages/code.ts`、`shared/landing-pages/code.ts`、`src/features/landing-pages/code/`）：GTM 容器（只填容器 ID）与自定义代码（head / body 开头 / body 结尾）。
   入口：资产库里文件夹的「⋯ → 代码标签设置…」（对文件夹有编辑权、工作空间编辑者以上；里面所有落地页从根到叶累加带上），编辑器左栏「代码 → 代码标签」（只读列出继承来的 + 逐条「本页启用」开关，下面是本页自己的；左栏「代码 → 页面源码」是原来的源码视图）。

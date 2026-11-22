@@ -1043,7 +1043,7 @@ P1 设计 §12.1。代码：`shared/ontology/gaps.ts`（类型、门槛常量、
 | 插话 / 停止 / 取消排队 | 非驱动实例写 `run_commands`，驱动实例每 `COMMAND_POLL_MS`（默认 500ms）认领执行；API 最多等 `COMMAND_WAIT_MS`（默认 2s），否则返回 `queued:true`（`server/engine/commands.ts`） |
 | 读会话 | 任何实例都能读：只读打开提交日志，不拿租约 |
 | SSE 事件流 | 事件是 `events` 表的行，任一实例都能按序号回放 |
-| 定时任务 | `scheduled_jobs` 条件更新认领（见「定时任务」）；落地页每日数据写本体（`lp_daily`）、重计算任务（`heavy`）也在这里，节点重启不丢 |
+| 定时任务 | `scheduled_jobs` 条件更新认领（见「定时任务」）；落地页每日数据写本体（`lp_daily`）、域名换档案 / 档案改名后重写落地页对象（`lp_onto_rewrite`）、重计算任务（`heavy`）也在这里，节点重启不丢 |
 | 匿名公开端与 MCP 服务端的限流 | `rate_windows` 共享计数（`server/cluster/ratelimit.ts`），所有节点合计受同一个上限约束 |
 | 进程内缓存 | 只做加速；托管页、信标白名单与时区、广告匹配、本体实时取数经 pg `LISTEN/NOTIFY` 跨节点失效（`server/cluster/invalidate.ts`），另有短 TTL 兜底 |
 | 文件与大内容 | 对象存储层 `server/blobs/*`（`BLOB_STORE=s3`：R2 / S3 / MinIO），按 `<工作空间>/<sha256>` 寻址；文件与图片字节、模块草稿与版本、修订快照、本体定义、超过 64 KB 的事件载荷等都在这里，库里只存 sha。多节点不需要共享 `DATA_DIR` 卷（见 [DEPLOY.md](DEPLOY.md)「对象存储」） |

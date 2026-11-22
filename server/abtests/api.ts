@@ -57,6 +57,11 @@ export async function handleAbTestsApi(req: IncomingMessage, res: ServerResponse
     if (!Number.isInteger(rev) || rev <= 0) fail(400, "修订号不对", undefined, { code: "invalid_rev" });
     return send(res, await S.undoVariantRevision(ctx, id, rev)), true;
   }
-  if (parts.length === 3 && sub === "changes" && method === "GET") return send(res, { blocks: await S.abTestChanges(ctx, id) }), true;
+  if (parts.length === 3 && sub === "changes" && method === "GET") return send(res, await S.abTestChanges(ctx, id)), true;
+  if (parts.length === 3 && sub === "align" && method === "POST") {
+    const b = parse(z.object({ resolutions: z.record(z.string().max(64), z.enum(["keep_b", "take_live"])).optional() }).strict(), (await json(req, 64 * 1024)) ?? {});
+    const { alignAbTest } = await import("./align.ts");
+    return send(res, await alignAbTest(ctx, id, b.resolutions ?? {}, requestLocale(req))), true;
+  }
   return false;
 }

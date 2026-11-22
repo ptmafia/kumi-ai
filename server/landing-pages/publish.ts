@@ -259,9 +259,9 @@ export async function landingEdgeFor(ctx: Context) {
 
 /**
  * 边缘产物（发到客户域名、重新部署共用）：按这一版存下的成品与 SEO 快照、现在的代码标签；headStart 是 <head> 最前面的追踪代码。
- * 页面挂着没结束的 A/B 测试时按并集编译（server/abtests/union.ts：原版成品带上版本 B 要用的样式、组件脚本与图片）；没有测试时与原来逐字节一致。
+ * 页面挂着进入发布的 A/B 测试时按并集编译（server/abtests/union.ts：原版成品带上版本 B 要用的样式、组件脚本、动效与图片）；没有时与原来逐字节一致。
  */
-async function edgePage(ctx: Context, row: LandingPageRow, v: LandingPageVersionRow, pageUrl: string, code: CodeParts, headStart: string | null) {
+async function edgePage(ctx: Context, row: LandingPageRow, v: LandingPageVersionRow, pageUrl: string, code: CodeParts, headStart: string | null, ui: Locale) {
   const workspaceId = ctx.workspaceId;
   const seo = { snapshot: await versionSnapshot(v), pageUrl, icon32Sha: v.icon32Sha ?? null, icon180Sha: v.icon180Sha ?? null };
   const source = await versionSource(v);
@@ -270,6 +270,8 @@ async function edgePage(ctx: Context, row: LandingPageRow, v: LandingPageVersion
   const fonts = await fontsForVersion(workspaceId, v, source, await mediaShasOf(workspaceId, row.id));
   const document = (await versionCompiled(v)) ?? "";
   const union = await (await import("../abtests/union.ts")).unionPartsFor(ctx, row.id, source, document);
+  // 版本 B 的问题（找不到的图片、编译失败）：进入发布之后才拦，并说明是版本 B 的问题（草稿阶段不并集，不影响原版发布）
+  if (union?.issues.length) variantBlocked(union.issues.map((i) => i.rule), ui);
   return compilePage(source, row.id, { document, issues: issuesOf(v), seo, fonts, code, headStart, union });
 }
 
@@ -281,7 +283,7 @@ async function deployToDomain(ctx: Context, row: LandingPageRow, v: LandingPageV
   const code = (await C.effectiveCodeFor(ctx.workspaceId, row)).parts;
   const t = await C.trackingFor(ctx.workspaceId, place.profileAssetId, code);
   const pageUrl = fullUrl(place.host, place.path, domainEdge());
-  const page = await edgePage(ctx, row, v, pageUrl, code, t.snippet);
+  const page = await edgePage(ctx, row, v, pageUrl, code, t.snippet, ui);
   if (page.blocking.length) blocked(page.blocking, ui);
   await publishStaticSite(cfg, pageScriptName(row.id), page.files, { spa: false });
   return { url: pageUrl, host: "edge", tracking: t.state };
@@ -296,6 +298,18 @@ async function takeDown(prev: { host: string; id: string }): Promise<void> {
   if (!cfg) fail(503, "平台已关闭应用发布，暂时没法下线发布在外的落地页，请联系平台管理员", undefined, { code: "lp_takedown_unavailable" });
   const { unpublishScript } = await import("../engine/cloudflare-publish.ts");
   await unpublishScript(cfg, pageScriptName(prev.id));
+}
+
+const variantBlocked = (rules: string[], ui: Locale): never =>
+  fail(409, "这页正在 A/B 测试，版本 B 有 {count} 项问题，页面没法按两个版本部署：{items}。请在版本 B 里处理", { count: rules.length, items: [...new Set(rules)].map((r) => blockerText(ui, r)).join("；") }, { code: "abtest_variant_blocked", details: { blocking: [...new Set(rules)].map((rule) => ({ rule, text: blockerText(ui, rule) })) } });
+
+/**
+ * 页面挂着进入发布的 A/B 测试（发布中 / 测试中 / 推全中）时，线上版本、地址都不能动：对照组就是线上这一版，Ptengine 的投放范围是这个地址，
+ * 换版本或地址会让测试比的不再是同一个东西。结束或推全之后再发新版本 / 换地址 / 下线（409 abtest_page_live）。同一版、同一地址的重新部署照常。
+ */
+async function assertNoLiveTest(ctx: Context, pageId: string): Promise<void> {
+  const t = await (await import("../abtests/union.ts")).liveTestOf(ctx.workspaceId, pageId);
+  if (t) fail(409, "这页正在 A/B 测试：结束或推全之后再发布新版本、换地址或下线", undefined, { code: "abtest_page_live", details: { id: t.id, status: t.status } });
 }
 
 const blocked = (rules: string[], ui: Locale): never =>
@@ -329,7 +343,7 @@ async function deploy(ctx: Context, row: LandingPageRow, v: LandingPageVersionRo
  * 代码标签改了（code.ts）：发布在边缘的页面用已发布的那一版重新部署（不出新版本、不改线上版本号、草稿不会被顺手推上线）。
  * 平台或工作空间关了应用发布时报错（不悄悄改成 Kumi 托管）。部署期间页面被重新发布 / 改了地址 / 下线：按最新的状态再部署一次（不把旧版本盖回去）。
  */
-export async function redeployLive(ctx: Context, pageId: string): Promise<void> {
+export async function redeployLive(ctx: Context, pageId: string, ui: Locale = "zh"): Promise<void> {
   for (let attempt = 0; attempt < 3; attempt++) {
     const row = await repo(LandingPages).findOneBy({ id: pageId, workspaceId: ctx.workspaceId });
     if (!row?.publishedVersion || row.host !== "edge") return;
@@ -348,7 +362,7 @@ export async function redeployLive(ctx: Context, pageId: string): Promise<void> 
     const C = await import("./code.ts");
     const code = (await C.effectiveCodeFor(ctx.workspaceId, row)).parts;
     const headStart = dom ? (await C.trackingFor(ctx.workspaceId, dom.profileAssetId, code)).snippet : null;
-    const page = await edgePage(ctx, row, v!, pageUrl, code, headStart);
+    const page = await edgePage(ctx, row, v!, pageUrl, code, headStart, ui);
     if (!page.html) fail(409, "线上的那一版没有成品，没法重新部署");
     await publishStaticSite(cfg!, pageScriptName(row.id), page.files, { spa: false });
     const after = await repo(LandingPages).findOne({ where: { id: row.id }, select: { id: true, publishedVersion: true, slug: true, host: true, domainId: true, path: true } });
@@ -394,6 +408,8 @@ export async function publishPage(ctx: Context, id: string, o: { version?: numbe
   const { row } = await loadPage(ctx, id, "edit");
   // 地址先校验（不合格时不存新版本、不部署）
   const place = await placementFor(ctx, row, o);
+  // 挂着进入发布的测试：只放行同一版、同一地址的重新部署
+  if (o.version !== row.publishedVersion || (place?.domainId ?? null) !== (row.domainId ?? null) || (place?.path ?? null) !== (row.path ?? null)) await assertNoLiveTest(ctx, row.id);
   const release = place ? await checkPlacement(row, place) : null;
   let v: LandingPageVersionRow;
   if (o.version !== undefined) v = await versionRow(ctx, row, o.version);
@@ -441,6 +457,7 @@ const placedResult = (place: Placement | null, routes: Awaited<ReturnType<typeof
 export async function unpublishPage(ctx: Context, id: string, ui: Locale): Promise<void> {
   const { row } = await loadPage(ctx, id, "edit");
   if (!row.publishedVersion) fail(400, "落地页还没有发布", undefined, { code: "lp_not_published" });
+  await assertNoLiveTest(ctx, row.id);
   await takeDown({ host: row.host, id: row.id });
   if (row.domainId) await writeRow(ctx, row, { publishedVersion: null, publishedUrl: null }, { cas: true });
   else await markPublished(ctx, row, { publishedVersion: null, publishedUrl: null });
@@ -511,6 +528,7 @@ async function changeDomainAddress(ctx: Context, id: string, input: AddressTarge
   const { row } = await loadPage(ctx, id, "edit");
   const place = await placementFor(ctx, row, input);
   if ((place?.domainId ?? null) === (row.domainId ?? null) && (place?.path ?? null) === (row.path ?? null)) return null;
+  await assertNoLiveTest(ctx, row.id);
   const release = place ? await checkPlacement(row, place) : null;
   const where = { domainId: place?.domainId ?? null, path: place?.path ?? null };
   if (!row.publishedVersion) {

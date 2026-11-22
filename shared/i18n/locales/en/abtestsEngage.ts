@@ -22,5 +22,12 @@ const dict: Record<string, string> = {
   "这个 A/B 测试还没有在 Ptengine 里建记录": "This A/B test doesn't have a record in Ptengine yet",
   "这个 A/B 测试已经在 Ptengine 里建过记录了": "This A/B test already has a record in Ptengine",
   "版本 B 的改动太大或不完整，没法写进 Ptengine：请减少一次改动的区块再试": "Version B's changes are too large or incomplete to send to Ptengine. Change fewer blocks at once and try again",
+  // 测试期间页面冻结、版本 B 的问题、对齐到新的线上版本
+  "这页正在 A/B 测试，版本 B 有 {count} 项问题，页面没法按两个版本部署：{items}。请在版本 B 里处理": "This page is running an A/B test and version B has {count} problem(s), so the page can't be deployed with both versions: {items}. Fix them in version B",
+  "这页正在 A/B 测试：结束或推全之后再发布新版本、换地址或下线": "This page is running an A/B test. Publish a new version, change the address or unpublish after the test ends or a version is rolled out",
+  "原版已经发布了新版本，这个 A/B 测试还在和旧的线上版本比：先把版本 B 对齐到新的线上版本": "The original has published a new version, but this A/B test still compares against the old live version. Align version B to the new live version first",
+  "落地页现在没有线上版本，没法对齐": "The landing page has no live version right now, so there's nothing to align to",
+  "对齐到线上版本 v{version}": "Aligned to live version v{version}",
+  "Ptengine 里这个 A/B 测试已经不是草稿了，版本 B 的改动不能再换": "This A/B test is no longer a draft in Ptengine, so version B's changes can't be replaced",
 };
 export default dict;

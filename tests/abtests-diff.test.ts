@@ -163,7 +163,7 @@ async function editVariant(testId: string, img: string): Promise<void> {
   const v = await app.request(`/ab-tests/${testId}/variant`);
   assert.equal(v.status, 200, v.text);
   const hero =
-    `<section data-pt-id="hero" data-pt-name="首屏"><div data-pt-type="container" data-pt-id="hero-c" class="min-h-[120px] bg-[#a1b2c3]"><h2 data-pt-type="text" data-pt-id="hero-t">敏感肌也安心</h2>` +
+    `<section data-pt-id="hero" data-pt-name="首屏"><div data-pt-type="container" data-pt-id="hero-c" class="min-h-[120px] bg-[#a1b2c3]"><h2 data-pt-type="text" data-pt-id="hero-t" data-pt-anim="fade">敏感肌也安心</h2>` +
     `<picture data-pt-type="media" data-pt-id="hero-img"><img src="${img}" alt="新品" class="w-full"></picture>` +
     `<div data-pt-component="countdown" data-pt-id="hero-cd"></div>` +
     `<a data-pt-type="button" data-pt-id="hero-btn" data-pt-track="cta_b" href="#order" class="rounded px-4 py-2">立即试用</a></div></section>`;
@@ -172,12 +172,19 @@ async function editVariant(testId: string, img: string): Promise<void> {
   assert.equal(r.status, 200, r.text);
 }
 
-test("union compile includes variant classes images scripts：挂着测试时原版成品带上版本 B 的 class、组件样式与脚本、图片文件，正文不变；信标收版本 B 的埋点", async () => {
+/** 进入发布（Task 22 的编排会这样转，这里直接转） */
+const goLive = async (testId: string) => assert.equal(await AB.transitionAbTest(ws, testId, "draft", "publishing"), true);
+
+test("union compile includes variant classes images scripts：挂着进入发布的测试时原版成品带上版本 B 的 class、组件样式与脚本、动效、图片文件，正文不变；信标收版本 B 的埋点", async () => {
   const p = await readyPage("lp.ab-union.com");
   const before = site(p.id);
   const t = await createTest(p.id);
   const img = await uploadPng(p.id);
   await editVariant(t.id, img.url);
+  // 改动清单在进入发布之前算（Task 22 编排的顺序）
+  const row = (await repo(AbTests).findOneBy({ id: t.id }))!;
+  const list = await abTestChangeList(ctx, row);
+  await goLive(t.id);
   await redeployLive(ctx, p.id);
   const after = site(p.id);
   assert.ok(!before.html.includes("a1b2c3") && after.html.includes("a1b2c3"), "版本 B 的 class 编进原版的样式表");
@@ -186,10 +193,11 @@ test("union compile includes variant classes images scripts：挂着测试时原
   assert.ok(after.assets[`/img/${img.sha}.png`], "版本 B 的图片文件随原版一起部署");
   assert.ok(!before.assets[`/img/${img.sha}.png`]);
   assert.deepEqual((await unionTrackKeys(p.id))?.click.includes("cta_b"), true, "信标白名单并上版本 B 的埋点");
+  // 原版没有动效、版本 B 有：动效样式与运行时照样注入（运行时补看后插进来的元素）
+  assert.ok(!before.html.includes("pt-anim-ready") && after.html.includes("pt-anim-ready") && after.html.includes("pt-anim-in"), "动效样式与运行时随版本 B 注入");
   // 改动清单：首屏整块替换，html 是版本 B 的成品（图片改成相对路径、组件展开、选择器 [data-pt-id]）
-  const row = (await repo(AbTests).findOneBy({ id: t.id }))!;
-  const list = await abTestChangeList(ctx, row);
   assert.deepEqual(list.problems, []);
+  assert.deepEqual(list.issues, []);
   assert.equal(list.changes.length, 1);
   const c = list.changes[0] as any;
   assert.equal(c.type, 54);
@@ -211,12 +219,13 @@ test("union compile includes variant classes images scripts：挂着测试时原
     const cd = doc.querySelector('[data-pt-component="countdown"]') as any;
     assert.ok(cd, "换进来的块里有倒计时");
     assert.equal(cd.__pt_countdown, 1, "组件脚本对换进来的块也初始化了");
+    assert.ok(doc.querySelector('[data-pt-id="hero-t"]')!.classList.contains("pt-anim-in"), "换进来的动效元素也触发了入场");
   } finally {
     dom.window.close();
   }
 });
 
-test("no ab test compiles byte-identical：测试删掉后重新部署，产物与从没建过测试时逐字节一致；样式段换回自己是恒等", async () => {
+test("no ab test compiles byte-identical：没有测试 / 草稿测试 / 发布失败退回草稿 / 测试进回收站，重新部署的产物都与从没建过测试时逐字节一致；样式段换回自己是恒等", async () => {
   const p = await readyPage("lp.ab-same.com");
   const before = site(p.id);
   await redeployLive(ctx, p.id);
@@ -224,7 +233,14 @@ test("no ab test compiles byte-identical：测试删掉后重新部署，产物�
   const t = await createTest(p.id);
   await editVariant(t.id, (await uploadPng(p.id)).url);
   await redeployLive(ctx, p.id);
+  assert.deepEqual(site(p.id), before, "草稿阶段不并集");
+  assert.equal(await unionTrackKeys(p.id), null);
+  await goLive(t.id);
+  await redeployLive(ctx, p.id);
   assert.notEqual(site(p.id).html, before.html);
+  assert.equal(await AB.transitionAbTest(ws, t.id, "publishing", "draft"), true);
+  await redeployLive(ctx, p.id);
+  assert.deepEqual(site(p.id), before, "发布失败退回草稿：恢复单版");
   assert.equal((await app.request(`/assets/${t.id}`, "DELETE")).status, 200);
   await redeployLive(ctx, p.id);
   assert.deepEqual(site(p.id), before, "测试进了回收站：恢复单版编译，产物逐字节一致");
@@ -314,4 +330,133 @@ test("human summary per changed block：每个改了的块一行人话（改了�
   const styled = base.replace('data-pt-id="pain-c" class="min-h-[120px]"', 'data-pt-id="pain-c" class="min-h-[120px] bg-[#fafafa]"');
   const s = diffBlocks(base, styled, await compiled(base), await compiled(styled));
   assert.deepEqual(D.summaryLines(s.entries, "zh"), ["「痛点」有改动"]);
+});
+
+/** 改原版草稿再发布到域名（草稿阶段允许） */
+async function publishOriginal(p: { id: string; domainId: string }, mutate: (src: string) => string): Promise<number> {
+  const g = await app.request(`/landing-pages/${p.id}`);
+  assert.equal(g.status, 200, g.text);
+  const s = await app.request(`/landing-pages/${p.id}/draft`, "PUT", { baseRev: g.body.draftRev, source: mutate(g.body.draft) });
+  assert.equal(s.status, 200, s.text);
+  await publishOk(p.id, { domainId: p.domainId, path: "/" });
+  return (await app.request(`/landing-pages/${p.id}`)).body.publishedVersion as number;
+}
+const retitle = (id: string) => (src: string, title: string) => {
+  const out = src.replace(new RegExp(`(<h2[^>]*data-pt-id="${id}-t"[^>]*>)[^<]*`), `$1${title}`);
+  assert.notEqual(out, src, `改到了 ${id} 的标题`);
+  return out;
+};
+const heroTitle = retitle("hero");
+const painTitle = retitle("pain");
+async function setVariant(testId: string, mutate: (src: string) => string): Promise<number> {
+  const v = await app.request(`/ab-tests/${testId}/variant`);
+  const r = await app.request(`/ab-tests/${testId}/variant`, "PUT", { baseRev: v.body.rev, source: mutate(v.body.source) });
+  assert.equal(r.status, 200, r.text);
+  return r.body.rev as number;
+}
+
+test("variant problems block only after publishing：草稿阶段版本 B 的问题不挡原版发布、在测试侧提示；进入发布后以 abtest_variant_blocked 说明是版本 B 的问题", async () => {
+  const p = await readyPage("lp.ab-issue.com");
+  const t = await createTest(p.id);
+  // 版本 B 引用了一张找不到的图片
+  const missing = `/api/files/file_missing01/${"ab".repeat(32)}.png`;
+  await setVariant(t.id, (s) => {
+    const out = s.replace(/(<h2[^>]*data-pt-id="hero-t"[^>]*>)/, `<picture data-pt-type="media" data-pt-id="hero-miss"><img src="${missing}" alt="x"></picture>$1`);
+    assert.notEqual(out, s);
+    return out;
+  });
+  const ch = await app.request(`/ab-tests/${t.id}/changes`);
+  assert.equal(ch.status, 200, ch.text);
+  assert.deepEqual(ch.body.issues.map((i: any) => i.rule), ["MEDIA_MISSING"], "测试侧看得到版本 B 的问题");
+  assert.equal(ch.body.baseOutdated, false);
+  // 原版照常发布、重新部署
+  await publishOriginal(p, (s) => painTitle(s, "新的痛点"));
+  await redeployLive(ctx, p.id);
+  // 进入发布：版本 B 的问题挡住部署，说明是版本 B
+  const { alignAbTest } = await import("../server/abtests/align.ts");
+  assert.equal((await alignAbTest(ctx, t.id, {}, "zh")).aligned, true);
+  await goLive(t.id);
+  await assert.rejects(redeployLive(ctx, p.id), (e: any) => e.code === "abtest_variant_blocked" && e.details.blocking.some((b: any) => b.rule === "MEDIA_MISSING"));
+});
+
+test("live test freezes the page：进入发布后不能发布新版本 / 换地址 / 下线（abtest_page_live），同一版同一地址的重新部署照常", async () => {
+  const p = await readyPage("lp.ab-live.com");
+  const t = await createTest(p.id);
+  await setVariant(t.id, (s) => heroTitle(s, "B 标题"));
+  await goLive(t.id);
+  const pv = (await app.request(`/landing-pages/${p.id}`)).body.publishedVersion as number;
+  const g = await app.request(`/landing-pages/${p.id}`);
+  await app.request(`/landing-pages/${p.id}/draft`, "PUT", { baseRev: g.body.draftRev, source: painTitle(g.body.draft, "想发的新版") });
+  const r = await app.request(`/landing-pages/${p.id}/publish`, "POST", { domainId: p.domainId, path: "/" });
+  assert.equal(r.status, 409, r.text);
+  assert.equal(r.body.code, "abtest_page_live");
+  const moved = await app.request(`/landing-pages/${p.id}/publish`, "POST", { version: pv, domainId: p.domainId, path: "/other" });
+  assert.equal(moved.body.code, "abtest_page_live");
+  const down = await app.request(`/landing-pages/${p.id}/unpublish`, "POST", {});
+  assert.equal(down.body.code, "abtest_page_live", down.text);
+  const same = await app.request(`/landing-pages/${p.id}/publish`, "POST", { version: pv, domainId: p.domainId, path: "/" });
+  assert.equal(same.status, 200, same.text);
+  assert.equal((await app.request(`/landing-pages/${p.id}`)).body.publishedVersion, pv);
+});
+
+test("align to new live version：草稿阶段原版发布了新版时改动清单与建记录都拦下；对齐把 B 的改动重放到新线上版本、冲突列出让人决定、可撤回", async () => {
+  process.env.PTENGINE_ABTEST_WRITE = "on";
+  try {
+    const p = await readyPage("lp.ab-align.com");
+    const t = await createTest(p.id);
+    await setVariant(t.id, (s) => heroTitle(s, "B 的首屏"));
+    const base0 = (await app.request(`/ab-tests/${t.id}`)).body.baseVersion as number;
+    const v1 = await publishOriginal(p, (s) => painTitle(s, "线上改了痛点"));
+    const view = (await app.request(`/ab-tests/${t.id}`)).body;
+    assert.deepEqual([view.baseOutdated, view.publishedVersion, view.baseVersion], [true, v1, base0]);
+    const row = (await repo(AbTests).findOneBy({ id: t.id }))!;
+    await assert.rejects(abTestChangeList(ctx, row), (e: any) => e.code === "abtest_base_outdated" && e.details.publishedVersion === v1);
+    const n = backend.calls.length;
+    await assert.rejects(E.create(ctx, row, { name: "x", baseUrl: "https://lp.ab-align.com/", variantName: "B", changes: [D.toWire({ type: "elementStyle", selector: D.ptSelector("hero"), property: "display", value: "none" })], rates: { control: 0.5, variant: 0.5 }, goals: [], antiFlicker: true, idemKey: `${t.id}-1` }), (e: any) => e.code === "abtest_base_outdated");
+    assert.equal(backend.calls.length, n, "没有调 Ptengine");
+    // 没有冲突：B 的首屏 + 线上新的痛点
+    const a1 = await app.request(`/ab-tests/${t.id}/align`, "POST", {});
+    assert.equal(a1.status, 200, a1.text);
+    assert.deepEqual([a1.body.aligned, a1.body.baseVersion, a1.body.conflicts], [true, v1, []]);
+    let src = (await app.request(`/ab-tests/${t.id}/variant`)).body.source as string;
+    assert.ok(src.includes("B 的首屏") && src.includes("线上改了痛点"));
+    assert.deepEqual((await app.request(`/ab-tests/${t.id}/changes`)).body.blocks.map((b: any) => [b.id, b.change]), [["hero", "modified"]]);
+    // 两边都改了首屏：列出冲突、什么都不写；决定用 B 的之后对齐
+    const v2 = await publishOriginal(p, (s) => heroTitle(s, "线上也改了首屏"));
+    const a2 = await app.request(`/ab-tests/${t.id}/align`, "POST", {});
+    assert.deepEqual([a2.body.aligned, a2.body.baseVersion, a2.body.conflicts.map((c: any) => [c.id, c.kind])], [false, v1, [["hero", "both_changed"]]]);
+    const a3 = await app.request(`/ab-tests/${t.id}/align`, "POST", { resolutions: { hero: "keep_b" } });
+    assert.deepEqual([a3.body.aligned, a3.body.baseVersion], [true, v2]);
+    src = (await app.request(`/ab-tests/${t.id}/variant`)).body.source as string;
+    assert.ok(src.includes("B 的首屏") && !src.includes("线上也改了首屏"));
+    // 撤回这一笔对齐：版本 B 与对照组一起回去
+    const u = await app.request(`/ab-tests/${t.id}/variant/revisions/${a3.body.rev}/undo`, "POST", {});
+    assert.equal(u.status, 200, u.text);
+    assert.equal((await app.request(`/ab-tests/${t.id}`)).body.baseVersion, v1);
+    // take_live：用线上的首屏
+    const a4 = await app.request(`/ab-tests/${t.id}/align`, "POST", { resolutions: { hero: "take_live" } });
+    assert.equal(a4.body.aligned, true);
+    assert.ok(((await app.request(`/ab-tests/${t.id}/variant`)).body.source as string).includes("线上也改了首屏"));
+  } finally {
+    delete process.env.PTENGINE_ABTEST_WRITE;
+  }
+});
+
+test("diff anchors follow real DOM and scripts are flagged：新块的前一个元素没有 data-pt-id 时插到后一个块前面；两边都锚不上记 no_anchor；改 / 新增的块里有 <script> 记 block_has_script", async () => {
+  const sec = (id: string, inner = id) => `<section data-pt-id="${id}" data-pt-name="${id}"><div data-pt-type="container" data-pt-id="${id}-c"><h2 data-pt-type="text" data-pt-id="${id}-t">${inner}</h2></div></section>`;
+  const doc = (body: string) => `<!DOCTYPE html><html><head><title>x</title></head><body data-pt-id="root">${body}</body></html>`;
+  const base = doc(sec("hero") + `<div class="plain">无编号</div>` + sec("pain"));
+  const variant = doc(sec("hero") + `<div class="plain">无编号</div>` + sec("new1") + sec("pain"));
+  const out = diffBlocks(base, variant, base, variant);
+  assert.deepEqual(out.problems, []);
+  const c = out.changes[0] as any;
+  assert.deepEqual([c.type, c.elementContent.selector.string, c.elementContent.mode], [54, '[data-pt-id="pain"]', 3], "插到后一个块（痛点）前面，不跨过无编号的元素");
+  // 前面没编号、后面是另一个新块：锚不上
+  const v2 = doc(sec("hero") + `<div class="plain">无编号</div>` + sec("new1") + sec("new2"));
+  const b2 = doc(sec("hero") + `<div class="plain">无编号</div>`);
+  assert.ok(diffBlocks(b2, v2, b2, v2).problems.some((x) => x.kind === "no_anchor" && (x as any).id === "new1"));
+  // 改了的块里有脚本
+  const v3 = doc(sec("hero", "改了") + `<div class="plain">无编号</div>` + sec("pain"));
+  const v3out = v3.replace("改了</h2>", "改了</h2><script>alert(1)</script>");
+  assert.ok(diffBlocks(base, v3, base, v3out).problems.some((x) => x.kind === "block_has_script" && (x as any).id === "hero"));
 });

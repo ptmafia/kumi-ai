@@ -353,3 +353,91 @@ test("adapter maps ptengine errors and reconnect：4.0 与 5.0 各一遍（套�
   await rejects(E.updateRates(ctx, t5, { control: 0.5, variant: 0.5 }), "ptengine_reconnect");
   assert.equal((await repo(PtengineProfiles).findOneBy({ id: p5.id }))!.status, "reconnect");
 });
+
+const CHANGES2 = [toWire({ type: "elementContent", selector: ptSelector("hero"), html: '<section data-pt-id="hero"><h2>又改了</h2></section>', mode: "replace" }), toWire({ type: "elementStyle", selector: ptSelector("faq"), property: "display", value: "none", important: true })];
+
+test("updateChanges keeps ids names rates：草稿阶段换版本 B 的改动沿用同一条记录（两代），版本 id、名字、流量不变；不是草稿时拒绝", async () => {
+  const prof = await seedProfile("换改动档案");
+  process.env.PTENGINE_V5_PUBLISH_SIDS = prof.sid;
+  for (const gen of ["v5", "v4"] as const) {
+    const t = await seedTest(prof, gen);
+    const made = await E.create(ctx, t, input(`${t.id}-1`));
+    await setEngage(t, made.engageId);
+    const e = backend.engages.get(made.engageId)!;
+    const before = e.versions.map((v) => [v.id, v.name, v.rate, v.terminals.map((x) => x.id)]);
+    const n = backend.calls.length;
+    await E.updateChanges(ctx, t, CHANGES2);
+    const after = e.versions.map((v) => [v.id, v.name, v.rate, v.terminals.map((x) => x.id)]);
+    assert.deepEqual(after, before, `${gen}：版本 id、名字、流量、终端 id 都不变`);
+    const b = e.versions.find((v) => !v.controlGroup)!;
+    assert.deepEqual(b.terminals.map((x) => x.inline), [CHANGES2, CHANGES2], `${gen}：两端都换成新的改动`);
+    assert.equal(e.trafficMode, "CUSTOM");
+    assert.equal(callsSince(n).filter((c) => /createEngageV4/.test(String(c.body?.query)) || c.path.endsWith("/assemble_experience")).length, 0, "没有重建");
+    if (gen === "v5") {
+      const call = callsSince(n).find((c) => c.path.endsWith("/update_experience_creatives"))!;
+      assert.deepEqual(Object.keys(call.body).sort(), ["experienceId", "inlineVariants", "rates"]);
+    }
+    assert.equal((await E.detail(ctx, t)).versions.find((v) => !v.control)!.changes.length, 2, "回读条数对得上");
+    await E.publish(ctx, t);
+    await rejects(E.updateChanges(ctx, t, CHANGES), "abtest_engage_not_draft");
+  }
+});
+
+test("edited in ptengine or deleted：Ptengine 里被改过（某一端关了、多了版本）的记录不改流量 / 不换改动 / 不发布，停止照样能停；被删了的给找不到", async () => {
+  const prof = await seedProfile("被改档案");
+  process.env.PTENGINE_V5_PUBLISH_SIDS = prof.sid;
+  const t4 = await seedTest(prof, "v4");
+  const m4 = await E.create(ctx, t4, input(`${t4.id}-1`));
+  await setEngage(t4, m4.engageId);
+  const e4 = backend.engages.get(m4.engageId)!;
+  e4.versions.find((v) => !v.controlGroup)!.terminals[1]!.status = 0;
+  const n = backend.calls.length;
+  await assert.rejects(E.updateRates(ctx, t4, { control: 0.5, variant: 0.5 }), (e: any) => e.code === "abtest_engage_mismatch" && e.details.what === "edited_in_ptengine");
+  await assert.rejects(E.updateChanges(ctx, t4, CHANGES2), (e: any) => e.details?.what === "edited_in_ptengine");
+  await assert.rejects(E.publish(ctx, t4), (e: any) => e.details?.what === "edited_in_ptengine");
+  assert.equal(writeCalls(n).length, 0, "一笔都没写");
+  assert.ok(["DRAFT", "PAUSE"].includes((await E.pause(ctx, t4)).status), "停止不受影响");
+  const t5 = await seedTest(prof, "v5");
+  const m5 = await E.create(ctx, t5, input(`${t5.id}-1`));
+  await setEngage(t5, m5.engageId);
+  const e5 = backend.engages.get(m5.engageId)!;
+  e5.versions.push({ ...e5.versions[1]!, id: "99999999-2222-4333-8444-555555555555", name: "Ptengine 里加的" });
+  await assert.rejects(E.stopOthers(ctx, t5, "variant"), (e: any) => e.details?.what === "edited_in_ptengine");
+  e5.versions.pop();
+  e5.status = "DELETED";
+  await rejects(E.publish(ctx, t5), "abtest_engage_not_found");
+  // 4.0 的详情照样回被删的记录（状态 DELETED）：同样给找不到
+  e4.versions.find((v) => !v.controlGroup)!.terminals[1]!.status = 1;
+  e4.status = "DELETED";
+  await rejects(E.publish(ctx, t4), "abtest_engage_not_found");
+  (e4 as any).status = "ARCHIVED";
+  await assert.rejects(E.detail(ctx, t4), (e: any) => e.code === "abtest_engage_mismatch" && e.details.what === "status", "认不出的状态不猜");
+});
+
+test("refused writes are audited：前置校验没过（记录对不上、开关关着、名单外）也记审计 result: refused", async () => {
+  const prof = await seedProfile("拒绝审计档案");
+  const t = await seedTest(prof, "v4");
+  await rejects(E.create(ctx, { ...t, sid: "forged01" }, input(`${t.id}-1`)), "abtest_engage_mismatch");
+  delete process.env.PTENGINE_ABTEST_WRITE;
+  await rejects(E.publish(ctx, t), "ptengine_abtest_write_off");
+  const rows = await repo(Audit).find({ where: { workspaceId: ws, action: "ab_test.engage", target: t.id } });
+  assert.deepEqual(rows.map((a) => JSON.parse(a.detail)).map((d) => [d.op, d.result, d.code]).sort(), [
+    ["create", "refused", "abtest_engage_mismatch"],
+    ["publish", "refused", "ptengine_abtest_write_off"],
+  ]);
+});
+
+test("v5 assemble page and audience must match Kumi's exact shape：投放页面 / 受众多一个字段、换个写法都拒绝", async () => {
+  const prof = await seedProfile("逐字档案");
+  process.env.PTENGINE_V5_PUBLISH_SIDS = prof.sid;
+  const p = await loadProfile(ctx, prof.id, "edit");
+  const { v5Audience, v5Page } = await import("../server/integrations/ptengine/engage/wire.ts");
+  const body = { brief: { summary: "x", scene: "other", rawGoal: "" }, audience: v5Audience(), page: v5Page(URL0), inlineVariants: [{ changes: CHANGES, summary: "B", device: "both" }], inlineBaseUrl: URL0, hasControl: true, rates: [0.5, 0.5], idempotencyKey: "kumi_0123456789abcdef" };
+  const n = backend.calls.length;
+  await rejects(callInternalRest(ctx, p, { method: "POST", path: "/api/v1/experience/assemble_experience", body: { ...body, page: { ...body.page, scope: "all" } } }), "ptengine_denied");
+  await rejects(callInternalRest(ctx, p, { method: "POST", path: "/api/v1/experience/assemble_experience", body: { ...body, audience: { ...body.audience, userSegmentId: "seg1" } } }), "ptengine_denied");
+  await rejects(callInternalRest(ctx, p, { method: "POST", path: "/api/v1/experience/assemble_experience", body: { ...body, page: { ...body.page, extra: 1 } } }), "ptengine_denied");
+  assert.equal(callsSince(n).length, 0);
+  const ok = await callInternalRest(ctx, p, { method: "POST", path: "/api/v1/experience/assemble_experience", body });
+  assert.equal(ok.status, 200);
+});

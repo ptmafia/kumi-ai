@@ -4404,9 +4404,9 @@
   source: server/integrations/ptengine/engage/common.ts
   troubleshoot: null
   meaning:
-    zh: "双重校验没过：请求里的记录 / 站点编号与 Kumi 资产记录不一致，或 Ptengine 里这条记录不在这个档案名下、回来的内容不对。Kumi 已停止，没有写入；details.what 是哪一项。"
-    en: "The double check failed: the record or site ID in the request doesn't match Kumi's asset record, or the record in Ptengine isn't under this profile or came back wrong. Kumi stopped without writing; details.what says which check."
-    ja: "二重チェックに失敗しました。リクエストのレコード／サイト ID が Kumi のアセット記録と一致しないか、Ptengine のレコードがこのプロファイルの配下にない、または応答が不正です。Kumi は何も書き込まずに停止しました。details.what がどのチェックかを示します。"
+    zh: "双重校验没过：请求里的记录 / 站点编号与 Kumi 资产记录不一致，或 Ptengine 里这条记录不在这个档案名下、回来的内容不对、在 Ptengine 里被改过（edited_in_ptengine：多了版本、某一端关了、两端改动不一样）、状态认不出。Kumi 已停止，没有写入；details.what 是哪一项。"
+    en: "The double check failed: the record or site ID in the request doesn't match Kumi's asset record, or the record in Ptengine isn't under this profile, came back wrong, was edited in Ptengine (edited_in_ptengine: extra versions, a device turned off, the two devices differ) or has an unknown status. Kumi stopped without writing; details.what says which check."
+    ja: "二重チェックに失敗しました。リクエストのレコード／サイト ID が Kumi のアセット記録と一致しないか、Ptengine のレコードがこのプロファイルの配下にない、応答が不正、Ptengine 上で編集された（edited_in_ptengine：バージョン追加、片方の端末がオフ、両端末の変更が異なる）、状態が不明のいずれかです。Kumi は何も書き込まずに停止しました。details.what がどのチェックかを示します。"
   action:
     zh: "刷新测试后重试；仍然不一致时联系工作空间管理者检查档案连接。"
     en: "Refresh the test and retry; if it still doesn't match, ask a workspace admin to check the profile connection."
@@ -4463,16 +4463,55 @@
     zh: "减少一次改动的区块（大图、长文案拆开测）后重试。"
     en: "Change fewer blocks at once (test big images or long copy separately) and retry."
     ja: "一度に変更するブロックを減らして（大きな画像や長い文章は分けてテストして）再試行してください。"
-- code: abtest_variant_compile_failed
+- code: abtest_variant_blocked
+  kind: api
+  status: 409
+  source: server/landing-pages/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "页面挂着进入发布的 A/B 测试（发布中 / 测试中 / 推全中），版本 B 有阻止发布的问题（找不到的图片、没能生成成品等），页面没法按两个版本部署；原版这次没有部署。details.blocking 列出每一项。草稿阶段版本 B 的问题不影响原版发布。"
+    en: "The page has an A/B test that has entered publishing (publishing / running / rolling out) and version B has blocking problems (missing images, couldn't be compiled, etc.), so the page can't be deployed with both versions; nothing was deployed. details.blocking lists each one. While the test is a draft, version B's problems don't affect publishing the original."
+    ja: "ページに公開段階（公開中／テスト中／全適用中）の A/B テストがあり、バージョン B に公開を止める問題（見つからない画像、生成できないなど）があるため、2 つのバージョンでデプロイできません。今回は何もデプロイしていません。details.blocking に各項目があります。下書き段階ではバージョン B の問題はオリジナルの公開に影響しません。"
+  action:
+    zh: "在版本 B 里处理这些问题后重试。"
+    en: "Fix these problems in version B and retry."
+    ja: "バージョン B でこれらの問題を解消してから再試行してください。"
+- code: abtest_page_live
+  kind: api
+  status: 409
+  source: server/landing-pages/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "这页的 A/B 测试已经进入发布（发布中 / 测试中 / 推全中）：对照组就是线上这一版、Ptengine 只投这个地址，期间不能发布新版本、换地址或下线。同一版同一地址的重新部署照常。details.id 是测试。"
+    en: "This page's A/B test has entered publishing (publishing / running / rolling out): the control is the live version and Ptengine targets this address, so you can't publish a new version, change the address or unpublish meanwhile. Redeploying the same version at the same address still works. details.id is the test."
+    ja: "このページの A/B テストは公開段階（公開中／テスト中／全適用中）です。対照群は公開中のこのバージョンで、Ptengine はこのアドレスだけに配信しているため、その間は新しいバージョンの公開・アドレス変更・公開停止はできません。同じバージョン・同じアドレスの再デプロイは可能です。details.id がテストです。"
+  action:
+    zh: "等测试结束（保留原版或推全）后再发布新版本；要马上改，先停止测试。"
+    en: "Publish the new version after the test ends (keep the original or roll out); to change it right away, stop the test first."
+    ja: "テストの終了（オリジナルを残すか全適用）後に新しいバージョンを公開してください。すぐに変更したい場合は先にテストを停止してください。"
+- code: abtest_base_outdated
   kind: api
   status: 409
   source: server/abtests/diff.ts
   troubleshoot: null
   meaning:
-    zh: "版本 B 或线上版本没能生成成品，算不出改动清单。"
-    en: "Version B or the live version couldn't be compiled, so the change list can't be built."
-    ja: "バージョン B または公開中のバージョンを生成できなかったため、変更リストを作れません。"
+    zh: "草稿阶段原版发布了新版本：这个 A/B 测试的对照组（baseVersion）已经不是线上那一版，改动清单与 Ptengine 记录都不能按它建。details.baseVersion / details.publishedVersion 是新旧版本号。"
+    en: "The original published a new version while the test was a draft: the test's control (baseVersion) is no longer the live version, so the change list and the Ptengine record can't be built from it. details.baseVersion / details.publishedVersion give both versions."
+    ja: "下書き段階でオリジナルの新しいバージョンが公開されました。この A/B テストの対照群（baseVersion）はもう公開中のバージョンではないため、変更リストも Ptengine のレコードも作れません。details.baseVersion / details.publishedVersion が新旧のバージョン番号です。"
   action:
-    zh: "在编辑器里打开版本 B 检查页面结构（找不到的组件、未发布的表单）后重试。"
-    en: "Open version B in the editor and check the page structure (missing components, unpublished forms), then retry."
-    ja: "エディタでバージョン B を開き、ページ構造（見つからないコンポーネント、未公開のフォーム）を確認してから再試行してください。"
+    zh: "「对齐到新的线上版本」（POST /ab-tests/:id/align）：版本 B 的改动按块重放到新版本上，冲突块会列出让你决定；对齐是一笔可撤回的修订。"
+    en: "Align to the new live version (POST /ab-tests/:id/align): version B's changes are replayed block by block onto the new version and conflicting blocks are listed for you to decide; aligning is a revision you can undo."
+    ja: "「新しい公開バージョンに揃える」（POST /ab-tests/:id/align）を実行してください。バージョン B の変更がブロック単位で新しいバージョンに再適用され、競合するブロックは一覧で判断できます。揃える操作は取り消せる変更です。"
+- code: abtest_engage_not_draft
+  kind: api
+  status: 409
+  source: server/integrations/ptengine/engage/index.ts
+  troubleshoot: null
+  meaning:
+    zh: "Ptengine 里这个 A/B 测试的记录已经不是草稿，版本 B 的改动不能再换（发布后两版锁定）。details.status 是 Ptengine 的状态。"
+    en: "The A/B test's record in Ptengine is no longer a draft, so version B's changes can't be replaced (both versions are locked after publishing). details.status is the Ptengine status."
+    ja: "Ptengine 上のこの A/B テストのレコードはすでに下書きではないため、バージョン B の変更は差し替えられません（公開後は両バージョンがロックされます）。details.status が Ptengine 側の状態です。"
+  action:
+    zh: "停止或推全这个测试后，再建新的测试。"
+    en: "Stop or roll out this test, then create a new one."
+    ja: "このテストを停止または全適用してから、新しいテストを作成してください。"

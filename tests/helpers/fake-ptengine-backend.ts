@@ -29,7 +29,7 @@
  *                   previewKey（JSON 字符串）/ getMultiVersionDetailReport（4.0 A/B 分析）；角色：建 OWNER / ADMIN / ANALYZER / PUBLISHER，发布 / 停止不含 ANALYZER（403 PTX_FORBIDDEN）；
  *                   engagePlanLimit 里的档案建 / 发布回 HTTP 200 + 平铺 PTX_PACKAGE_LIMIT_ERROR（common.exception.ts:336-349）；
  *                   REST /api/v1/experience/：assemble_experience（幂等键 → 固定 id、对照组恒为第一版、白名单外的改动丢掉）、assemble_experience/status、update_experience、
- *                   update_experience_rates、preview_inline_version、experience/:id（请求头 sid 不是记录的 → 404 PTX_PROFILE_ACCESS_DENIED，origin/develop 语义）；
+ *                   update_experience_rates、update_experience_creatives（整表重建、按 versionId 沿用 id）、preview_inline_version、experience/:id（请求头 sid 不是记录的 → 404 PTX_PROFILE_ACCESS_DENIED，origin/develop 语义）；
  *                   请求头 sid 要在账号能看到的档案里（ProfileMemberGuard）；data-query experience_abtest_report（raw：versionId、versionName、versionRate、viewUU、每个目标四列，
  *                   column_meta 带 goalId）；engageFail 可脚本化下一次（或几次）某个字段 / 路径回错；
  *   POST /renewAuthToken：有效令牌 → 新令牌（计数、可加延迟）；无效 → 401 PTX_UNAUTHORIZED；
@@ -60,7 +60,7 @@ export const handleUrl = (url: string) => (url || "").replace(/\s+/g, "").replac
 export type FakeEngageTerminal = { id: string; type: number; status: number; inline: any[] };
 export type FakeEngageVersion = { id: string; name: string; rate: number; controlGroup: boolean; terminals: FakeEngageTerminal[] };
 export type FakeEngage = {
-  id: string; sid: string; name: string; status: "DRAFT" | "RUNNING" | "PAUSE" | "SCHEDULED"; engageVersion: "4.0" | "5.0"; engageType: string; enableABTest: boolean;
+  id: string; sid: string; name: string; status: "DRAFT" | "RUNNING" | "PAUSE" | "SCHEDULED" | "DELETED"; engageVersion: "4.0" | "5.0"; engageType: string; enableABTest: boolean;
   trafficMode: string; antiFlicker: boolean; hasSync: boolean; baseURL: string; conditions: any; usergroups: any[]; schedule: any; goals: { id: string; mode: string; source?: string }[];
   versions: FakeEngageVersion[]; firstRunTime: number | null; context?: any;
 };
@@ -562,7 +562,7 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
     }
     if (!auth) return err(res, 403, "PTX_FORBIDDEN", "This resource forbidden your access");
     // 5.0 体验记录（REST，engagev5.controller.ts；新版 ProfileMemberGuard：请求头 sid 要是账号能看到的档案）
-    const xm = /^\/api\/v1\/experience\/(assemble_experience\/status|assemble_experience|update_experience_rates|update_experience|preview_inline_version|experience\/([0-9a-f-]{36}))$/.exec(url.pathname);
+    const xm = /^\/api\/v1\/experience\/(assemble_experience\/status|assemble_experience|update_experience_rates|update_experience_creatives|update_experience|preview_inline_version|experience\/([0-9a-f-]{36}))$/.exec(url.pathname);
     if (xm) {
       const op = xm[1]!.startsWith("experience/") ? "experience" : xm[1]!;
       const sid = String(req.headers.sid ?? "");
@@ -571,7 +571,7 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
       if (!memberOf(auth.aid, sid)) return err(res, 404, "PTX_PROFILE_ACCESS_DENIED");
       const harness = (id: unknown, allowed: string[]) => {
         const e = state.engages.get(String(id ?? ""));
-        if (!e) return { error: () => err(res, 404, "PTX_DATA_FORMAT_ERROR", `experience ${id} not found`) };
+        if (!e || e.status === "DELETED") return { error: () => err(res, 404, "PTX_DATA_FORMAT_ERROR", `experience ${id} not found`) };
         if (e.sid !== sid) return { error: () => err(res, 404, "PTX_PROFILE_ACCESS_DENIED") };
         if (e.engageVersion !== "5.0") return { error: () => err(res, 400, "PTX_DATA_FORMAT_ERROR", `experience ${id} is not 5.0`) };
         if (!allowed.includes(e.status)) return { error: () => err(res, 400, "PTX_DATA_FORMAT_ERROR", `experience ${id} is ${e.status}; only ${allowed.join(",")} can be updated in this phase`) };
@@ -658,6 +658,34 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
         e.trafficMode = b.mode;
         if (e.status === "RUNNING" || e.status === "SCHEDULED") e.hasSync = false;
         return json(res, 200, { updated: true, experienceId: e.id, trafficMode: e.trafficMode, versions: before.map((x, i) => ({ ...x, after: e.versions[i]!.rate })), sync: { status: e.status === "RUNNING" ? "pending_publish" : "not_required", paths: [] } });
+      }
+      if (op === "update_experience_creatives") {
+        // origin/develop experience-tool.service.ts:682-790：INLINE 全状态可改（只收 inlineVariants）；整表重建，对照组按 controlGroup、变体按 versionId 沿用 id；
+        // 不带 rates 均分并改成 AVERAGE；不带 summary 改名「变体 N」；全部变体都空 400
+        const h = harness(b.experienceId, ["DRAFT", "RUNNING", "PAUSE", "SCHEDULED"]);
+        if (h.error) return h.error();
+        const e = h.e!;
+        const variants: any[] = Array.isArray(b.inlineVariants) ? b.inlineVariants : [];
+        if (!variants.length) return err(res, 400, "PTX_DATA_FORMAT_ERROR", `experience ${e.id} is INLINE; inlineVariants is required`);
+        const rates: number[] | undefined = b.rates;
+        if (rates && (rates.length !== variants.length + 1 || Math.abs(rates.reduce((x, y) => x + y, 0) - 1) > 0.001)) return err(res, 400, "PTX_DATA_FORMAT_ERROR", "rates must be [control, v1..vN] summing to 1");
+        const oldControl = e.versions.find((x) => x.controlGroup)!;
+        const used = new Set<string>();
+        const vs: FakeEngageVersion[] = [{ ...oldControl, terminals: oldControl.terminals.map((t) => ({ ...t })) }];
+        for (const [n, x] of variants.entries()) {
+          const prev = e.versions.find((v) => !v.controlGroup && v.id === x.versionId && !used.has(v.id));
+          if (prev) used.add(prev.id);
+          const kept = sanitize(x.changes);
+          const on = x.device === "both" ? [2, 1] : x.device === "mobile" ? [1] : [2];
+          vs.push({ id: prev?.id ?? randomUUID(), name: String(x.summary ?? "").trim() || `变体 ${n + 1}`, rate: 0, controlGroup: false, terminals: [2, 1].map((type) => ({ id: prev?.terminals.find((t) => t.type === type)?.id ?? randomUUID(), type, status: on.includes(type) ? 1 : 0, inline: on.includes(type) ? kept : [] })) });
+        }
+        if (vs.slice(1).every((v) => !v.terminals.some((t) => t.inline.length))) return err(res, 400, "PTX_DATA_FORMAT_ERROR", "all inline variants are empty");
+        const rs = rates ?? vs.map(() => 1 / vs.length);
+        vs.forEach((x, i) => (x.rate = rs[i]!));
+        e.versions = vs;
+        e.trafficMode = rates ? "CUSTOM" : "AVERAGE";
+        if (e.status === "RUNNING") e.hasSync = false;
+        return json(res, 200, { updated: true, experienceId: e.id, versionCount: vs.length });
       }
       // preview_inline_version
       const h = harness(b.experienceId, ["DRAFT", "PAUSE", "RUNNING", "SCHEDULED"]);

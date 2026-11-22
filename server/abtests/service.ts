@@ -21,6 +21,8 @@ import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import { AB_TEST_ACTIVE, AB_TEST_LIVE, abTestSettingsPatchSchema, canTransition, defaultAbSettings, settingsOfRow, trafficProblem, type AbEngageVersion, type AbGoal, type AbTestSettings, type AbTestSettingsPatch, type AbTestStatus } from "../../shared/abtests/schema.ts";
 import type { AbChangedBlock, AbTestError, AbTestSummary, AbTestView, AbVariantSource } from "../../shared/abtests/api.ts";
 import type { BlockSuggestion } from "../../shared/landing-pages/block-suggestions.ts";
+import type { AbDiffProblem } from "../../shared/abtests/diff.ts";
+import type { LandingPageIssue } from "../../shared/landing-pages/api.ts";
 import { assertVariantEditable, changedBlocks, composeVariant, originalDraft, sharedProblem, sharedRefusal, variantSource, writeVariantDraft } from "./variant.ts";
 
 export const AB_TEST_KIND = "ab_test" as const;
@@ -69,6 +71,9 @@ function summaryOf(name: string, r: AbTestRow): AbTestSummary {
 export async function abTestView(ctx: Context, id: string): Promise<AbTestView> {
   const { asset, row } = await loadAbTest(ctx, id, "view");
   const prof = await repo(Assets).findOne({ where: { id: row.profileAssetId, workspaceId: ctx.workspaceId }, select: { id: true, name: true, deletedAt: true } });
+  const { LandingPages } = await import("../db/entities.ts");
+  const page = await repo(LandingPages).findOne({ where: { id: row.pageId, workspaceId: ctx.workspaceId }, select: { id: true, publishedVersion: true } });
+  const publishedVersion = page?.publishedVersion ?? null;
   return {
     ...summaryOf(asset.name, row),
     stage: row.stage,
@@ -84,6 +89,9 @@ export async function abTestView(ctx: Context, id: string): Promise<AbTestView> 
     publishedAt: row.publishedAt == null ? null : Number(row.publishedAt),
     endedAt: row.endedAt == null ? null : Number(row.endedAt),
     permission: asset.permission === "none" ? "view" : (asset.permission as AbTestView["permission"]),
+    publishedVersion,
+    // 只有草稿会对齐：进入发布后线上版本不能再变（publish.ts assertNoLiveTest）
+    baseOutdated: row.status === "draft" && publishedVersion != null && publishedVersion !== row.baseVersion,
   };
 }
 
@@ -323,6 +331,8 @@ export async function undoVariantRevision(ctx: Context, id: string, rev: number)
   const before = await landingPageAdapter.snapshot(ctx, row.pageId, undefined, { variant: "b" });
   const out = await landingPageAdapter.restore(ctx, row.pageId, snap, rev, { variant: "b" });
   await R.recordRevision(ctx, { assetId: row.id, rev: out.rev, label: R.UNDO_LABEL_PREFIX + target!.label, source: target!.source === "user" ? "user" : "ai", snapshot: before.snapshot, origin: target!.origin ?? null });
+  // 撤回「对齐到线上版本」：对照组一起回到旧的（server/abtests/align.ts）
+  await (await import("./align.ts")).undoAlignBase(ctx.workspaceId, row.id, target!.origin);
   return getVariant(ctx, row.id);
 }
 
@@ -330,9 +340,17 @@ export async function undoVariantRevision(ctx: Context, id: string, rev: number)
  * 「B 改了」：建测试时的线上版本（baseVersion）vs 版本 B——发布时对照组就是线上版本（不是原版现在的草稿），
  * 所以原版草稿里没发布的改动不算「B 改了」（Task 22 的发布前检查要提醒「原版有没发布的改动」）
  */
-export async function abTestChanges(ctx: Context, id: string): Promise<AbChangedBlock[]> {
+export async function abTestChanges(ctx: Context, id: string): Promise<{ blocks: AbChangedBlock[]; baseOutdated: boolean; publishedVersion: number | null; problems: AbDiffProblem[]; issues: LandingPageIssue[] }> {
   const { row } = await loadAbTest(ctx, id, "view");
-  return changedBlocks(await baseSourceOf(row), (await variantSource(row)).source);
+  const blocks = changedBlocks(await baseSourceOf(row), (await variantSource(row)).source);
+  const { LandingPages } = await import("../db/entities.ts");
+  const page = await repo(LandingPages).findOne({ where: { id: row.pageId, workspaceId: ctx.workspaceId }, select: { id: true, publishedVersion: true } });
+  const publishedVersion = page?.publishedVersion ?? null;
+  const { abTestChangeList, baseOutdated } = await import("./diff.ts");
+  if (baseOutdated(row, publishedVersion)) return { blocks, baseOutdated: true, publishedVersion, problems: [], issues: [] };
+  // 版本 B 现在发布不了的原因（草稿阶段不影响原版发布，在测试侧提示）
+  const list = await abTestChangeList(ctx, row);
+  return { blocks, baseOutdated: false, publishedVersion, problems: list.problems, issues: list.issues };
 }
 
 /** 建测试时的线上版本的源（版本 B 从它复制；发布时的对照组） */

@@ -13,14 +13,16 @@
  *   versionRate、viewUU、每个目标 <名>-goalUU / -goalRate / -uplift / -probabilityToBeBest，列按 metadata.column_meta 的 name / goalId 认，不按列标题）。
  *   要档案开通新版分析（ptengineV5，否则 403 PROFILE_NOT_AUTHORIZED）；业务错误是 HTTP 200 + status: "error"。
  * - 预览：POST preview_inline_version（experience-tool.service.ts:856-906）→ { previewKey: 'v4-<uuid>', inlineFlag }。
+ * - 换版本 B 的改动：POST update_experience_creatives（origin/develop experience-tool.service.ts:682-790、contracts.ts:475-503）：整表重建，
+ *   按 inlineVariants[i].versionId 沿用版本 id（对照组按 controlGroup 沿用）；不带 summary 会改名「变体 1」、不带 rates 会均分并改成 AVERAGE——两样都原样带上。
  * - 发布 / 停止 / 推全走两代共用的 GraphQL（index.ts）。
  */
 import { createHash } from "node:crypto";
 import type { Context } from "../../../store";
 import { callProfileJson } from "../proxy.ts";
 import type { LoadedProfile } from "../profiles.ts";
-import { HARNESS_LIST_QUERY, V5_PATHS } from "./wire.ts";
-import { asStatus, engageError, engageMismatch, gql, num, numOrNull, pageRuleUrl, rest, variantChanges, type EngageDetail, type EngageImpl, type EngageListItem, type EngageReport } from "./common.ts";
+import { HARNESS_LIST_QUERY, V5_PATHS, v5Audience, v5Page } from "./wire.ts";
+import { asStatus, editedInPtengine, engageError, engageMismatch, gql, num, numOrNull, rest, variantChanges, type EngageDetail, type EngageImpl, type EngageListItem, type EngageReport } from "./common.ts";
 
 /** Kumi 幂等键 → 5.0 幂等键（8–128 位 [A-Za-z0-9_-]；按档案区分） */
 export const v5IdemKey = (sid: string, idemKey: string): string => `kumi_${createHash("sha256").update(`${sid}:${idemKey}`).digest("hex").slice(0, 40)}`;
@@ -45,14 +47,13 @@ async function harnessList(ctx: Context, p: LoadedProfile): Promise<HarnessItem[
 
 export const v5: EngageImpl = {
   async create(ctx, p, input) {
-    const url = pageRuleUrl(input.baseUrl);
     const r = await rest<{ experienceDraftId?: unknown; idempotentReplay?: unknown }>(ctx, p, {
       method: "POST",
       path: V5_PATHS.assemble,
       body: {
         brief: { summary: input.name, scene: "other", rawGoal: "" },
-        audience: { node: "audience", segmentDefinition: { logic: "and", conditions: [] }, reach: 0, summary: "", userSegmentDescription: "", userSegmentId: "" },
-        page: { node: "page", scope: "specific", when: [{ type: "CombinedPage", condition: "==", value: url }], pages: [{ matchType: "exact", url }], reason: "", summary: url, matchedCount: 1, matchedSamples: [url] },
+        audience: v5Audience(),
+        page: v5Page(input.baseUrl),
         inlineVariants: [{ changes: input.changes, summary: input.variantName, device: "both" }],
         inlineBaseUrl: input.baseUrl,
         hasControl: true,
@@ -98,6 +99,7 @@ export const v5: EngageImpl = {
       trafficMode: typeof d.trafficMode === "string" ? d.trafficMode : null,
       goals: (d.goalBindings ?? []).map((g) => String(g?.id ?? "")).filter(Boolean),
       versions: d.versions.map((v) => ({ id: String(v?.id ?? ""), name: String(v?.name ?? ""), rate: num(v?.rate), control: v?.controlGroup === true, changes: v?.controlGroup === true ? [] : variantChanges(v?.terminals) })),
+      edited: editedInPtengine(d.versions),
     } satisfies EngageDetail;
   },
 
@@ -106,6 +108,13 @@ export const v5: EngageImpl = {
     const variant = d.versions.find((v) => !v.control);
     if (!control || !variant || d.versions.length !== 2) throw engageMismatch("versions");
     await rest(ctx, p, { method: "POST", path: V5_PATHS.rates, body: { experienceId: d.id, mode: "CUSTOM", rates: [{ versionId: control.id, rate: rates.control }, { versionId: variant.id, rate: rates.variant }] } });
+  },
+
+  async updateChanges(ctx, p, d, changes) {
+    const control = d.versions.find((v) => v.control);
+    const variant = d.versions.find((v) => !v.control);
+    if (!control || !variant) throw engageMismatch("versions");
+    await rest(ctx, p, { method: "POST", path: V5_PATHS.creatives, body: { experienceId: d.id, inlineVariants: [{ versionId: variant.id, changes, summary: variant.name, device: "both" }], rates: [control.rate, variant.rate] } });
   },
 
   async report(ctx, p, d, q) {

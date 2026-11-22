@@ -20,8 +20,8 @@ import { createHash, randomBytes } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import type { Context } from "../../../store";
 import type { LoadedProfile } from "../profiles.ts";
-import { ENGAGE_DETAIL_QUERY, ENGAGE_LIST_IDS_QUERY, PREVIEW_KEY_MUTATION, V4_CREATE_MUTATION, V4_REPORT_QUERY, V4_UPDATE_MUTATION } from "./wire.ts";
-import { asStatus, engageMismatch, gql, num, numOrNull, pageRuleUrl, variantChanges, type EngageDetail, type EngageImpl, type EngageReport } from "./common.ts";
+import { ENGAGE_DETAIL_QUERY, ENGAGE_LIST_IDS_QUERY, pageRuleUrl, PREVIEW_KEY_MUTATION, V4_CREATE_MUTATION, V4_REPORT_QUERY, V4_UPDATE_MUTATION } from "./wire.ts";
+import { asStatus, editedInPtengine, engageMismatch, gql, num, numOrNull, variantChanges, type EngageDetail, type EngageImpl, type EngageReport } from "./common.ts";
 
 /** 固定的 uuid（档案 + Kumi 幂等键 → sha256 前 16 字节，按 RFC 4122 标成 v5 形状） */
 export function v4EngageId(sid: string, idemKey: string): string {
@@ -68,6 +68,25 @@ async function rawDetail(ctx: Context, p: LoadedProfile, engageId: string): Prom
   const e = await gql<V4Engage | null>(ctx, p, ENGAGE_DETAIL_QUERY, { id: engageId }, "getEngageV4");
   if (!e || e.id !== engageId || e.sid !== p.row.sid || e.engageVersion !== "4.0" || !Array.isArray(e.versions)) throw engageMismatch("detail");
   return e;
+}
+
+/**
+ * 读回现在的版本与终端（整表替换要原样带回），按 patch 改 rate 或版本 B 的 inline。先看 Ptengine 里有没有被改过（多了版本、某一端关了、两端改动不一样……）：
+ * 改过就停下（不把人在 Ptengine 里的改动盖掉），409 abtest_engage_mismatch（edited_in_ptengine）。
+ */
+async function keptVersions(ctx: Context, p: LoadedProfile, engageId: string, patch: (v: V4Version) => { rate?: number; inline?: unknown[] }) {
+  const e = await rawDetail(ctx, p, engageId);
+  if (editedInPtengine(e.versions!)) throw engageMismatch("edited_in_ptengine");
+  return e.versions!.map((v) => {
+    const x = patch(v);
+    return {
+      id: String(v.id),
+      name: String(v.name ?? ""),
+      rate: x.rate ?? num(v.rate),
+      controlGroup: v.controlGroup === true,
+      terminals: v.controlGroup === true ? [] : (v.terminals ?? []).map((t) => ({ id: String(t.id), type: t.type, status: t.status, inline: x.inline ?? t.inline, engageVersionID: String(v.id) })),
+    };
+  });
 }
 
 export const v4: EngageImpl = {
@@ -143,21 +162,21 @@ export const v4: EngageImpl = {
       trafficMode: typeof e.trafficMode === "string" ? e.trafficMode : null,
       goals: (e.goals ?? []).map((g) => String(g?.id ?? "")).filter(Boolean),
       versions: e.versions!.map((v) => ({ id: String(v?.id ?? ""), name: String(v?.name ?? ""), rate: num(v?.rate), control: v?.controlGroup === true, changes: v?.controlGroup === true ? [] : variantChanges(v?.terminals) })),
+      edited: editedInPtengine(e.versions!),
     } satisfies EngageDetail;
   },
 
   async updateRates(ctx, p, d, rates) {
     // 整表替换：版本与终端原样带上（id 不变），只改 rate
-    const e = await rawDetail(ctx, p, d.id);
-    if (e.versions!.length !== 2) throw engageMismatch("versions");
-    const versions = e.versions!.map((v) => ({
-      id: String(v.id),
-      name: String(v.name ?? ""),
-      rate: v.controlGroup === true ? rates.control : rates.variant,
-      controlGroup: v.controlGroup === true,
-      terminals: v.controlGroup === true ? [] : (v.terminals ?? []).map((t) => ({ id: String(t.id), type: t.type, status: t.status, inline: t.inline, engageVersionID: String(v.id) })),
-    }));
+    const versions = await keptVersions(ctx, p, d.id, (v) => ({ rate: v.controlGroup === true ? rates.control : rates.variant }));
     const ok = await gql<boolean>(ctx, p, V4_UPDATE_MUTATION, { gzipBase64Input: gzipBase64({ id: d.id, trafficMode: "CUSTOM", versions }) }, "updateEngageV4");
+    if (ok !== true) throw engageMismatch("update");
+  },
+
+  async updateChanges(ctx, p, d, changes) {
+    // 整表替换：只把版本 B 两端的 inline 换掉，其余（id、名字、流量、对照组）原样
+    const versions = await keptVersions(ctx, p, d.id, (v) => (v.controlGroup === true ? {} : { inline: changes }));
+    const ok = await gql<boolean>(ctx, p, V4_UPDATE_MUTATION, { gzipBase64Input: gzipBase64({ id: d.id, versions }) }, "updateEngageV4");
     if (ok !== true) throw engageMismatch("update");
   },
 

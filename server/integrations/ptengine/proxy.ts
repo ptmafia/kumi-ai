@@ -705,7 +705,7 @@ export async function callInternalGraphql(ctx: Context, p: LoadedProfile, r: { q
  */
 export async function callInternalRest(ctx: Context, p: LoadedProfile, r: { method: "GET" | "POST"; path: string; query?: Record<string, string>; body?: unknown }, o: { signal?: AbortSignal } = {}): Promise<{ status: number; json: unknown }> {
   const write = r.method === "POST";
-  const paths: string[] = [V5_PATHS.assemble, V5_PATHS.update, V5_PATHS.rates, V5_PATHS.preview];
+  const paths: string[] = [V5_PATHS.assemble, V5_PATHS.update, V5_PATHS.rates, V5_PATHS.creatives, V5_PATHS.preview];
   if (write) {
     if (!paths.includes(r.path) || r.query) denied(`POST ${r.path}`);
     abtestWriteGate();

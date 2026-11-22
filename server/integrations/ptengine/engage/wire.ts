@@ -13,7 +13,8 @@
  *   publishEngageV4(id) / pauseEngageV4(id) / stopOtherVersionTraffic(input)  两代共用（5.0 的记录也走这三个）
  *   previewKey(data)                     4.0 预览 key（isNotInEditor: true 从库里取已保存的版本）
  * REST（5.0，backend src/components/engagev5/engagev5.controller.ts；前缀 /api/v1/experience/）：
- *   POST assemble_experience、GET assemble_experience/status、POST update_experience、POST update_experience_rates、POST preview_inline_version、GET experience/:id
+ *   POST assemble_experience、GET assemble_experience/status、POST update_experience、POST update_experience_rates、POST update_experience_creatives、
+ *   POST preview_inline_version、GET experience/:id
  */
 import { gunzipSync } from "node:zlib";
 import { wireChangesProblem } from "../../../../shared/abtests/diff.ts";
@@ -37,6 +38,7 @@ export const V5_PATHS = {
   assembleStatus: `${V5_PREFIX}/assemble_experience/status`,
   update: `${V5_PREFIX}/update_experience`,
   rates: `${V5_PREFIX}/update_experience_rates`,
+  creatives: `${V5_PREFIX}/update_experience_creatives`,
   preview: `${V5_PREFIX}/preview_inline_version`,
   detail: `${V5_PREFIX}/experience/`,
 } as const;
@@ -59,6 +61,16 @@ const isUrl = (v: unknown) => typeof v === "string" && v.length <= 2048 && /^htt
 const isPageWhen = (when: unknown, url: string) =>
   Array.isArray(when) && when.length === 1 && isObj(when[0]) && onlyKeys(when[0], ["type", "condition", "value"]) && when[0].type === "CombinedPage" && when[0].condition === "==" && when[0].value === url;
 const goalsOk = (g: unknown, keys: string[]) => Array.isArray(g) && g.length <= 4 && g.every((x) => isObj(x) && onlyKeys(x, keys) && typeof x.id === "string" && x.id.length <= 64 && (x.mode === undefined || x.mode === "impression" || x.mode === "interaction") && (x.source === undefined || x.source === "ptx" || x.source === "pti"));
+
+/** 投放范围用的地址：去掉查询串与片段（与 Ptengine 5.0 前端 defaultRuleFromBaseUrl 的「完全匹配、不含查询参数」同口径） */
+export const pageRuleUrl = (u: string): string => u.replace(/[?#].*$/, "");
+/** 5.0 assemble 的受众：全部访客（空分群、空条件；backend buildUsergroups → []），与 Ptengine 5.0 前端手动建 inline 同一写法 */
+export const v5Audience = () => ({ node: "audience", segmentDefinition: { logic: "and", conditions: [] }, reach: 0, summary: "", userSegmentDescription: "", userSegmentId: "" });
+/** 5.0 assemble 的投放页面：只这一页（完全匹配、不含查询参数） */
+export const v5Page = (baseUrl: string) => {
+  const url = pageRuleUrl(baseUrl);
+  return { node: "page", scope: "specific", when: [{ type: "CombinedPage", condition: "==", value: url }], pages: [{ matchType: "exact", url }], reason: "", summary: url, matchedCount: 1, matchedSamples: [url] };
+};
 
 /** GraphQL 查询的文档核对（内部读） */
 export const ENGAGE_READ_DOCS: Record<string, string> = {
@@ -126,7 +138,7 @@ export function engageMutationProblem(query: string, variables: Record<string, u
     if (!isUrl(i.baseURL)) return "url";
     // 全部访客（A/B 不定向人群）
     if (!Array.isArray(i.usergroups) || i.usergroups.length) return "audience";
-    if (!Array.isArray(i.conditions) || i.conditions.length !== 1 || !isObj(i.conditions[0]) || !onlyKeys(i.conditions[0], ["when"]) || !isPageWhen(i.conditions[0].when, String(i.baseURL).replace(/[?#].*$/, ""))) return "conditions";
+    if (!Array.isArray(i.conditions) || i.conditions.length !== 1 || !isObj(i.conditions[0]) || !onlyKeys(i.conditions[0], ["when"]) || !isPageWhen(i.conditions[0].when, pageRuleUrl(String(i.baseURL)))) return "conditions";
     if (!Array.isArray(i.schedule) || i.schedule.length !== 1 || !isObj(i.schedule[0]) || !Array.isArray(i.schedule[0].versionData) || i.schedule[0].versionData.length) return "schedule";
     if (!isObj(i.trigger) || !isObj(i.templateSource) || Object.keys(i.templateSource).length) return "trigger";
     return v4VersionsProblem(i.versions, i.id as string);
@@ -151,11 +163,10 @@ export function v5BodyProblem(path: string, body: unknown): string | null {
     const b = body;
     if (!onlyKeys(b, ["brief", "audience", "page", "inlineVariants", "inlineBaseUrl", "hasControl", "rates", "goalBindings", "context", "idempotencyKey"])) return "field";
     if (!isObj(b.brief) || !onlyKeys(b.brief, ["summary", "scene", "rawGoal"]) || typeof b.brief.summary !== "string" || !b.brief.summary.trim() || b.brief.summary.length > 250 || b.brief.scene !== "other" || typeof b.brief.rawGoal !== "string") return "brief";
-    // 全部访客：空 userSegmentId + 空条件（backend assemble-tool.service.ts buildUsergroups → []）
-    const a = b.audience;
-    if (!isObj(a) || !onlyKeys(a, ["node", "segmentDefinition", "reach", "summary", "userSegmentDescription", "userSegmentId"]) || a.userSegmentId !== "" || !isObj(a.segmentDefinition) || !Array.isArray(a.segmentDefinition.conditions) || a.segmentDefinition.conditions.length) return "audience";
+    // 受众与投放页面与 Kumi 的写法逐字一致：全部访客、只这一页
+    if (JSON.stringify(b.audience) !== JSON.stringify(v5Audience())) return "audience";
     if (!isUrl(b.inlineBaseUrl)) return "url";
-    if (!isObj(b.page) || !isPageWhen(b.page.when, String(b.inlineBaseUrl).replace(/[?#].*$/, ""))) return "page";
+    if (JSON.stringify(b.page) !== JSON.stringify(v5Page(b.inlineBaseUrl as string))) return "page";
     if (b.hasControl !== true) return "control";
     if (!Array.isArray(b.inlineVariants) || b.inlineVariants.length !== 1) return "variants";
     const v = b.inlineVariants[0];
@@ -176,6 +187,16 @@ export function v5BodyProblem(path: string, body: unknown): string | null {
     const r = body.rates;
     if (!Array.isArray(r) || r.length !== 2 || !r.every((x) => isObj(x) && onlyKeys(x, ["versionId", "rate"]) && isId(x.versionId) && isRate(x.rate))) return "rates";
     return Math.abs((r[0] as { rate: number }).rate + (r[1] as { rate: number }).rate - 1) > 0.001 ? "sum" : null;
+  }
+  if (path === V5_PATHS.creatives) {
+    // 只换版本 B 的改动（版本 id、名字、流量原样带上：省略 summary 会改名「变体 1」，省略 rates 会均分）
+    if (!onlyKeys(body, ["experienceId", "inlineVariants", "rates"]) || !isId(body.experienceId)) return "target";
+    const vs = body.inlineVariants;
+    if (!Array.isArray(vs) || vs.length !== 1) return "variants";
+    const v = vs[0];
+    if (!isObj(v) || !onlyKeys(v, ["versionId", "changes", "summary", "device"]) || !isId(v.versionId) || v.device !== "both" || typeof v.summary !== "string" || v.summary.length > 120 || wireChangesProblem(v.changes)) return "variant";
+    const r = body.rates;
+    return Array.isArray(r) && r.length === 2 && r.every(isRate) && Math.abs((r[0] as number) + (r[1] as number) - 1) <= 0.001 ? null : "rates";
   }
   if (path === V5_PATHS.preview) {
     const v = body.variant;

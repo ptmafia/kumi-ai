@@ -5,18 +5,23 @@
  * - 改 / 新增的块写版本 B 成品里那一块的 outerHTML（compileFor 编出的成品，图片与发布产物一样改成相对路径 img/<sha>.<ext>、补替代文字）；
  *   线上页是并集编译的（server/abtests/union.ts），这些 class、组件、图片在页面上都有。
  * - 定位只用 [data-pt-id="…"]，并核对它在对照组成品里恰好一个（改 / 删 / 挪 / 作邻居的块）、在版本 B 成品里恰好一个（改 / 新增的块）。
- * - 顺序：按版本 B 里的先后逐块（新增 → 插到前一块后面，第一块插到后面第一个两边都有的块前面；改 → replace；挪 → 移到前一块后面 / 后一块前面），
- *   最后是删掉的块（display:none）。前一块若是刚插进来的，SDK 找不到目标时会等它出现（ptengine-sdk inline.delay），所以按文档顺序写就能串起来。
- * - 超上限、定位不到、没有锚点、没有改动 → problems（不能发布）。
+ * - 顺序：按版本 B 里的先后逐块（新增 → 插到紧挨着的前一个区块后面 / 紧挨着的后一个没挪的区块前面；改 → replace；挪 → 同样的锚点），
+ *   最后是删掉的块（display:none）。锚点按版本 B 里真实的 DOM 邻接（<body> 下没有 data-pt-id 的元素也算邻居，不跨过它）。
+ *   前一块若是刚插进来的，SDK 找不到目标时会等它出现（ptengine-sdk inline.delay），所以按文档顺序写就能串起来。
+ * - 超上限、定位不到、没有锚点、改 / 新增的块里有 <script>（innerHTML 插进来的脚本不执行）、没有改动 → problems（不能发布）；
+ *   版本 B 自己的阻止项（编译失败、找不到的图片）→ issues（同样不能发布，草稿阶段在测试侧提示）。
+ * - 对照组必须还是线上那一版：原版在草稿阶段发布了新版本时 409 abtest_base_outdated，先「对齐到新的线上版本」（align.ts）。
  */
 import { core } from "../landing-pages/core.ts";
 import type { Context } from "../store";
 import type { AbTestRow } from "../db/entities.ts";
+import type { LandingPageIssue } from "../../shared/landing-pages/api.ts";
 import { fillImageAlts, rewriteImagesForPublish } from "../../shared/images.ts";
 import { AB_BLOCK_MAX_BYTES, AB_CHANGES_MAX_BYTES, changesBytes, PT_ID_RE, ptSelector, toWire, utf8Bytes, type AbDiffEntry, type AbDiffProblem, type AbPlainChange, type AbWireChange } from "../../shared/abtests/diff.ts";
 import { changedBlocks, composeVariant, variantStored } from "./variant.ts";
 
-export type AbChangeList = { changes: AbWireChange[]; entries: AbDiffEntry[]; problems: AbDiffProblem[]; bytes: number };
+/** issues：版本 B 自己的阻止项（编译失败、找不到的图片；与发布同一套规则） */
+export type AbChangeList = { changes: AbWireChange[]; entries: AbDiffEntry[]; problems: AbDiffProblem[]; bytes: number; issues: LandingPageIssue[] };
 
 const SKIP = new Set(["script", "style", "noscript", "template"]);
 const topBlocks = (doc: Document): Element[] => Array.from(doc.body?.children ?? []).filter((el) => !!el.getAttribute("data-pt-id") && !SKIP.has(el.localName));
@@ -62,7 +67,7 @@ export function diffBlocks(base: string, variant: string, baseCompiled: string, 
   const problems: AbDiffProblem[] = [];
   const entries: AbDiffEntry[] = [];
   const plain: AbPlainChange[] = [];
-  if (!classes.length) return { changes: [], entries, problems: [{ kind: "no_changes" }], bytes: 2 };
+  if (!classes.length) return { changes: [], entries, problems: [{ kind: "no_changes" }], bytes: 2, issues: [] };
   const bSrc = core.parse(base);
   const vSrc = core.parse(variant);
   const bOut = core.parse(baseCompiled);
@@ -88,23 +93,28 @@ export function diffBlocks(base: string, variant: string, baseCompiled: string, 
     return true;
   };
   const html = (id: string): string => rewriteImagesForPublish(fillImageAlts(only(vOut, id)!.outerHTML, alts));
-  // 锚点：前一块（版本 B 里）→ 插 / 挪到它后面；没有前一块 → 后面第一个两边都有、自己没挪的块前面
-  const anchorOf = (i: number): { id: string; where: "before" | "after" } | null => {
-    if (i > 0) return { id: order[i - 1]!, where: "after" };
-    for (let j = i + 1; j < order.length; j++) {
-      const c = kind.get(order[j]!);
-      if (inBase(order[j]!) && !(c && c.moved)) return { id: order[j]!, where: "before" };
-    }
+  // 锚点按版本 B 里真实的 DOM 邻接（<body> 下没有 data-pt-id 的元素也算邻居）：紧挨着的前一个元素是区块 → 插 / 挪到它后面（它这时已经就位：
+  // 两边都有，或按文档顺序先处理过）；否则紧挨着的后一个元素是两边都有、自己没挪的区块 → 插 / 挪到它前面；都不是 → 没有锚点（不能发布）
+  const anchorOf = (id: string): { id: string; where: "before" | "after" } | null => {
+    const el = vSrcById.get(id)!;
+    const prev = el.previousElementSibling?.getAttribute("data-pt-id");
+    if (prev && vSrcById.has(prev)) return { id: prev, where: "after" };
+    const next = el.nextElementSibling?.getAttribute("data-pt-id");
+    if (next && vSrcById.has(next) && inBase(next) && !kind.get(next)?.moved) return { id: next, where: "before" };
     return null;
   };
-  order.forEach((id, i) => {
+  const scripted = (id: string, name: string) => {
+    if (only(vOut, id)?.querySelector("script")) problems.push({ kind: "block_has_script", id, name });
+  };
+  order.forEach((id) => {
     const c = kind.get(id);
     if (!c) return;
     const name = blockName(id);
     if (c.change === "added") {
-      const a = anchorOf(i);
+      const a = anchorOf(id);
       if (!a) return void problems.push({ kind: "no_anchor", id, name });
       if (!addressable(id, name, false, true) || !addressable(a.id, blockName(a.id), inBase(a.id), !inBase(a.id))) return;
+      scripted(id, name);
       const h = html(id);
       const bytes = utf8Bytes(h);
       if (bytes > AB_BLOCK_MAX_BYTES) problems.push({ kind: "block_too_large", id, name, bytes, limit: AB_BLOCK_MAX_BYTES });
@@ -114,6 +124,7 @@ export function diffBlocks(base: string, variant: string, baseCompiled: string, 
     }
     if (c.change === "modified") {
       if (!addressable(id, name, true, true)) return;
+      scripted(id, name);
       const h = html(id);
       const bytes = utf8Bytes(h);
       if (bytes > AB_BLOCK_MAX_BYTES) problems.push({ kind: "block_too_large", id, name, bytes, limit: AB_BLOCK_MAX_BYTES });
@@ -122,7 +133,7 @@ export function diffBlocks(base: string, variant: string, baseCompiled: string, 
       entries.push({ id, name, change: "modified", moved: c.moved, ...(t ?? {}), bytes });
     }
     if (c.moved) {
-      const a = anchorOf(i);
+      const a = anchorOf(id);
       if (!a) return void problems.push({ kind: "no_anchor", id, name });
       if (!addressable(id, name, true, false) || !addressable(a.id, blockName(a.id), inBase(a.id), !inBase(a.id))) return;
       plain.push({ type: "elementMove", selector: ptSelector(id), targetSelector: ptSelector(a.id), mode: a.where });
@@ -139,26 +150,45 @@ export function diffBlocks(base: string, variant: string, baseCompiled: string, 
   const changes = plain.map(toWire);
   const bytes = changesBytes(changes);
   if (bytes > AB_CHANGES_MAX_BYTES) problems.push({ kind: "changes_too_large", bytes, limit: AB_CHANGES_MAX_BYTES });
-  return { changes, entries, problems, bytes };
+  return { changes, entries, problems, bytes, issues: [] };
+}
+
+/** 原版在草稿阶段发布了新版本：测试的对照组（baseVersion）已经不是线上那一版 */
+export function baseOutdated(row: Pick<AbTestRow, "baseVersion">, publishedVersion: number | null | undefined): boolean {
+  return publishedVersion != null && publishedVersion !== row.baseVersion;
+}
+
+export async function assertBaseCurrent(row: Pick<AbTestRow, "workspaceId" | "pageId" | "baseVersion">): Promise<void> {
+  const { repo } = await import("../db/data-source.ts");
+  const { LandingPages } = await import("../db/entities.ts");
+  const { fail } = await import("../store");
+  const page = await repo(LandingPages).findOne({ where: { id: row.pageId, workspaceId: row.workspaceId }, select: { id: true, publishedVersion: true } });
+  if (baseOutdated(row, page?.publishedVersion))
+    fail(409, "原版已经发布了新版本，这个 A/B 测试还在和旧的线上版本比：先把版本 B 对齐到新的线上版本", undefined, { code: "abtest_base_outdated", details: { baseVersion: row.baseVersion, publishedVersion: page!.publishedVersion } });
 }
 
 /**
- * 一个 A/B 测试现在的改动清单（Task 22 发布编排、确认卡用）：对照组 = 线上那一版（baseVersion）的源与存下的成品，
- * 版本 B = 存下的区块套这一版的外壳、按 ctx 的可见性编译（与并集编译同一套）。
+ * 一个 A/B 测试现在的改动清单（Task 22 发布编排、确认卡、测试侧提示用）：对照组 = 线上那一版（baseVersion，必须还是线上那一版）的源与存下的成品，
+ * 版本 B = 存下的区块套这一版的外壳、按 ctx 的可见性编译（与并集编译同一套）。版本 B 编不出来时 changes 为空、issues 里写原因（不抛错，测试侧要能提示）。
  */
 export async function abTestChangeList(ctx: Context, row: Pick<AbTestRow, "workspaceId" | "pageId" | "baseVersion" | "variantDraftSha">): Promise<AbChangeList> {
   const { repo } = await import("../db/data-source.ts");
   const { LandingPageVersions } = await import("../db/entities.ts");
   const { versionCompiled, versionSource } = await import("../landing-pages/service.ts");
-  const { compileFor } = await import("../landing-pages/compile.ts");
+  const { compileFor, mediaShasOf, pageIssues } = await import("../landing-pages/compile.ts");
   const { altsOf } = await import("../images/service.ts");
   const { fail } = await import("../store");
+  await assertBaseCurrent(row);
   const v = await repo(LandingPageVersions).findOneBy({ workspaceId: row.workspaceId, pageId: row.pageId, version: row.baseVersion });
   if (!v) fail(404, "找不到这个测试的基线版本", undefined, { code: "abtest_not_found" });
   const base = await versionSource(v!);
   const baseCompiled = (await versionCompiled(v!)) ?? "";
   const variant = composeVariant(base, await variantStored(row));
   const out = await compileFor(ctx, variant);
-  if (!baseCompiled || !out.document) fail(409, "页面没能生成成品，请在编辑器里检查页面结构", undefined, { code: "abtest_variant_compile_failed" });
-  return diffBlocks(base, variant, baseCompiled, out.document, await altsOf(row.workspaceId, row.pageId));
+  const issues = [...out.issues, ...pageIssues(variant, await mediaShasOf(row.workspaceId, row.pageId))].filter((i) => i.blocking);
+  if (!baseCompiled || !out.document) {
+    if (!issues.some((i) => i.rule === "COMPILE_FAILED")) issues.push({ rule: "COMPILE_FAILED", params: { reason: baseCompiled ? "variant" : "base" }, blocking: true, severity: "error" });
+    return { changes: [], entries: [], problems: [], bytes: 2, issues };
+  }
+  return { ...diffBlocks(base, variant, baseCompiled, out.document, await altsOf(row.workspaceId, row.pageId)), issues };
 }

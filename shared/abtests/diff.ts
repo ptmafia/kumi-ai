@@ -117,6 +117,8 @@ export type AbDiffProblem =
   | { kind: "changes_too_large"; bytes: number; limit: number }
   | { kind: "block_unaddressable"; id: string; name: string }
   | { kind: "no_anchor"; id: string; name: string }
+  /** 改 / 新增的块里有 <script>：SDK 插 html 时脚本不会执行（浏览器对 innerHTML 插进来的脚本不执行），版本 B 的效果会和编辑器里不一样 */
+  | { kind: "block_has_script"; id: string; name: string }
   | { kind: "no_changes" };
 
 const LINES = {

@@ -215,16 +215,28 @@ export function beaconScript(endpoint: string): string {
  */
 // i18n-ignore：结构——匹配成品里的动效属性名（不是自然语言）；没命中就不注入动效运行时，页面照常显示、只是不动
 const ANIMATED = /\sdata-pt-(?:anim|emph|loop|hover)=/;
-export function animationRuntime(): string {
+export function animationRuntime(watch = false): string {
   return (
     `(function(){var d=document.documentElement;d.classList.add("pt-anim-ready");var q="[data-pt-anim],[data-pt-emph],[data-pt-loop]";` +
     `function go(el){if(el.hasAttribute("data-pt-anim")){el.classList.add("pt-anim-in");el.addEventListener("animationend",function(){el.classList.add("pt-anim-done")},{once:true})}` +
     `if(el.hasAttribute("data-pt-emph")){var w=el.hasAttribute("data-pt-anim")?(parseFloat(getComputedStyle(el).getPropertyValue("--pt-d"))||500)+(parseFloat(getComputedStyle(el).getPropertyValue("--pt-dl"))||0):0;setTimeout(function(){el.classList.add("pt-emph-in")},w)}` +
     `if(el.hasAttribute("data-pt-loop"))el.classList.add("pt-loop-active")}` +
-    `var els=document.querySelectorAll(q);if(!("IntersectionObserver" in window)){els.forEach(go);return}` +
+    `var els=document.querySelectorAll(q);` +
+    (watch ? ANIMATION_WATCH : "") +
+    `if(!("IntersectionObserver" in window)){els.forEach(go);return}` +
     `var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){io.unobserve(e.target);go(e.target)}})},{threshold:0.15});els.forEach(function(el){io.observe(el)})})();`
   );
 }
+
+/**
+ * 动效运行时的补看（只在挂着 A/B 测试的并集产物里）：Ptengine SDK 在页面加载后才把版本 B 的区块换进来，加载时那一遍没看到它们——
+ * 4 分钟内（覆盖 SDK 约 3 分 20 秒的重试窗口，与组件脚本的补扫同一机制，server/abtests/union.ts）插进来的带动效元素也交给视口观察（没有 IntersectionObserver 时直接触发）。
+ * io 是下面 var 声明的（提升），回调执行时已赋值。
+ */
+const ANIMATION_WATCH =
+  `if(window.MutationObserver){var mo=new MutationObserver(function(m){for(var i=0;i<m.length;i++)for(var j=0;j<m[i].addedNodes.length;j++){var n=m[i].addedNodes[j];if(n.nodeType!==1)continue;` +
+  `var l=Array.prototype.slice.call(n.querySelectorAll(q));if(n.matches(q))l.unshift(n);l.forEach(function(el){if(io)io.observe(el);else go(el)})}});` +
+  `mo.observe(d,{childList:true,subtree:true});setTimeout(function(){mo.disconnect()},240000)}`;
 
 /** 发布产物的 SEO 部分：版本里的快照、页面对外地址（og:image 绝对化、canonical）、有没有生成两档网站图标 */
 export type FinalizeSeo = { snapshot: SeoSnapshot | null; pageUrl: string | null; icons: IconFiles };
@@ -233,11 +245,13 @@ export type FinalizeSeo = { snapshot: SeoSnapshot | null; pageUrl: string | null
  * 成品 → 对外的 index.html：按版本的 SEO 快照改 head（标题、描述、分享卡片、网站图标、canonical、robots、JSON-LD、一键优化的修补）、
  * 缺 alt 的图片补替代文字（alts 按 sha，altsOf）、图片与字体改成相对路径（字体按 fonts 清单换成子集）、用到动效时补动效样式与触发脚本、注入信标
  */
-export function finalizeHtml(document: string, pageId: string, base: string, alts: ReadonlyMap<string, string> = new Map(), seo: FinalizeSeo | null = null, fonts: PublishedFont[] = [], code: CodeParts | null = null): string {
+export function finalizeHtml(document: string, pageId: string, base: string, alts: ReadonlyMap<string, string> = new Map(), seo: FinalizeSeo | null = null, fonts: PublishedFont[] = [], code: CodeParts | null = null, union: { variantDocument: string } | null = null): string {
   const withSeo = seo ? injectSeo(document, seo.snapshot, { pageUrl: seo.pageUrl, icons: seo.icons }) : document;
   // 字体资产地址 → fonts/<子集或整字体>（server/fonts/publish.ts 算好的清单）
   const html = rewriteImagesForPublish(fillImageAlts(rewriteFontsForPublish(withSeo, fonts), alts));
-  const anim = ANIMATED.test(html) ? `<style>${twCompile.ANIMATION_CSS}</style><script>${animationRuntime()}</script>` : "";
+  // 并集产物（union）：原版或版本 B 任一用到动效就注入，运行时补看后插进来的元素；不是并集时与原来逐字节一致
+  const animated = ANIMATED.test(html) || (!!union && ANIMATED.test(union.variantDocument));
+  const anim = animated ? `<style>${twCompile.ANIMATION_CSS}</style><script>${animationRuntime(!!union)}</script>` : "";
   const tag = `${anim}<script>${beaconScript(beaconUrl(base, pageId))}</script>`;
   const at = html.search(/<\/head>/i);
   const out = at >= 0 ? html.slice(0, at) + tag + html.slice(at) : tag + html;
@@ -278,14 +292,14 @@ export function injectHeadStart(html: string, text: string): string {
 
 /**
  * headStart：插在 <head> 最前面的代码（客户域名上的 Ptengine 追踪代码）；不给就和原来完全一样。
- * union：页面挂着没结束的 A/B 测试时的并集编译（server/abtests/union.ts）——成品换成样式段并了版本 B 的那份、图片文件带上版本 B 用到的、
- * 版本 B 的阻止项一起算；不给就和原来完全一样。
+ * union：页面挂着进入发布的 A/B 测试时的并集编译（server/abtests/union.ts）——成品换成样式段并了版本 B 的那份、图片文件带上版本 B 用到的、
+ * 动效按两版任一注入（版本 B 的阻止项由调用方先拦，publish.ts edgePage）；不给就和原来完全一样。
  */
 export async function compilePage(source: string, pageId: string, o: { base?: string; document: string; issues: LandingPageIssue[]; seo?: PageSeoInput; fonts?: PublishedFont[]; code?: CodeParts | null; headStart?: string | null; union?: UnionParts | null }): Promise<CompiledPage> {
   const page = await repo(LandingPages).findOne({ where: { id: pageId }, select: { id: true, workspaceId: true } });
   const workspaceId = page?.workspaceId ?? "";
   const c = { document: o.union ? o.union.document : o.document, issues: o.issues };
-  const issues = [...c.issues.filter((i) => i.rule !== "MEDIA_MISSING" && i.rule !== "IMAGE_EXTERNAL" && i.rule !== "FONT_FILE_MISSING"), ...pageIssues(source, await mediaShasOf(workspaceId, pageId)), ...(o.union?.issues ?? [])];
+  const issues = [...c.issues.filter((i) => i.rule !== "MEDIA_MISSING" && i.rule !== "IMAGE_EXTERNAL" && i.rule !== "FONT_FILE_MISSING"), ...pageIssues(source, await mediaShasOf(workspaceId, pageId))];
   const blocking = blockingRules(issues);
   if (!c.document) return { html: "", files: {}, issues, blocking, document: "" };
   const icons: Record<string, Uint8Array> = {};
@@ -296,7 +310,7 @@ export async function compilePage(source: string, pageId: string, o: { base?: st
   }
   const seo: FinalizeSeo | null = o.seo ? { snapshot: o.seo.snapshot, pageUrl: o.seo.pageUrl, icons: Object.keys(icons).length ? { s32: o.seo.icon32Sha!, s180: o.seo.icon180Sha! } : null } : null;
   const fonts = o.fonts ?? [];
-  const finalized = finalizeHtml(c.document, pageId, o.base ?? publicBaseUrl(), await altsOf(workspaceId, pageId), seo, fonts, o.code ?? null);
+  const finalized = finalizeHtml(c.document, pageId, o.base ?? publicBaseUrl(), await altsOf(workspaceId, pageId), seo, fonts, o.code ?? null, o.union ? { variantDocument: o.union.variantDocument } : null);
   const html = o.headStart ? injectHeadStart(finalized, o.headStart) : finalized;
   const extra = [...(o.seo?.snapshot ? [o.seo.snapshot.favicon, o.seo.snapshot.seo.og.imageUrl] : []), o.union?.variantDocument].filter(Boolean).join("\n");
   const { fontFiles } = await import("../fonts/publish.ts");

@@ -8,13 +8,14 @@
  */
 import { ApiError } from "../../../store";
 import { msg } from "../../../../shared/i18n/index.ts";
-import type { AbWireChange } from "../../../../shared/abtests/diff.ts";
+import { wireChangesProblem, type AbWireChange } from "../../../../shared/abtests/diff.ts";
 import { errorCodeOf } from "../client.ts";
 import { callInternalGraphql, callInternalRest } from "../proxy.ts";
 import type { LoadedProfile } from "../profiles.ts";
 import type { Context } from "../../../store";
 
-export type EngageStatus = "DRAFT" | "RUNNING" | "PAUSE" | "SCHEDULED";
+/** EngageV4StatusEnum（engagev4.graphql:17-23）；DELETED = 在 Ptengine 里被删了 */
+export type EngageStatus = "DRAFT" | "RUNNING" | "PAUSE" | "SCHEDULED" | "DELETED";
 /** 建体验记录草稿的入参（INLINE、对照组 + 版本 B、全部访客） */
 export type EngageCreateInput = {
   name: string;
@@ -31,7 +32,8 @@ export type EngageCreateInput = {
   idemKey: string;
 };
 export type EngageVersionInfo = { id: string; name: string; rate: number; control: boolean; changes: unknown[] };
-export type EngageDetail = { id: string; status: EngageStatus; engageVersion: "4.0" | "5.0"; antiFlicker: boolean; hasSync: boolean; trafficMode: string | null; goals: string[]; versions: EngageVersionInfo[] };
+/** edited：记录已经不是 Kumi 建的形状（在 Ptengine 里被改过：多了版本、某一端关了、两端改动不一样、改动不是 Kumi 产出的写法……）——之后的写一律拒绝 */
+export type EngageDetail = { id: string; status: EngageStatus; engageVersion: "4.0" | "5.0"; antiFlicker: boolean; hasSync: boolean; trafficMode: string | null; goals: string[]; versions: EngageVersionInfo[]; edited: boolean };
 export type EngageListItem = { id: string; name?: string; status?: EngageStatus; engageVersion?: string };
 export type EngageGoalResult = { goalId: string; conversions: number; rate: number; uplift: number | null; probability: number | null };
 export type EngageReport = { versions: { id: string; name: string; control: boolean; rate: number; views: number; goals: EngageGoalResult[] }[] };
@@ -48,6 +50,8 @@ export interface EngageImpl {
   list(ctx: Context, p: LoadedProfile, ids: string[]): Promise<EngageListItem[]>;
   detail(ctx: Context, p: LoadedProfile, engageId: string): Promise<EngageDetail>;
   updateRates(ctx: Context, p: LoadedProfile, d: EngageDetail, rates: { control: number; variant: number }): Promise<void>;
+  /** 只换版本 B 的改动（草稿阶段版本 B 改了；版本 id、名字、流量不变） */
+  updateChanges(ctx: Context, p: LoadedProfile, d: EngageDetail, changes: unknown[]): Promise<void>;
   report(ctx: Context, p: LoadedProfile, d: EngageDetail, q: EngageReportQuery): Promise<EngageReport>;
   previewKey(ctx: Context, p: LoadedProfile, d: EngageDetail, changes: unknown[] | null): Promise<{ previewKey: string; inlineFlag: boolean }>;
 }
@@ -91,12 +95,29 @@ export async function rest<T>(ctx: Context, p: LoadedProfile, r: { method: "GET"
 export const engageMismatch = (what: string): ApiError =>
   new ApiError(409, msg("Ptengine 里的 A/B 测试记录和 Kumi 记着的不一致，已停止，没有写入"), { code: "abtest_engage_mismatch", details: { what } });
 
-export const STATUSES: EngageStatus[] = ["DRAFT", "RUNNING", "PAUSE", "SCHEDULED"];
-export const asStatus = (v: unknown): EngageStatus => (STATUSES.includes(v as EngageStatus) ? (v as EngageStatus) : ("DRAFT" as EngageStatus));
+export const STATUSES: EngageStatus[] = ["DRAFT", "RUNNING", "PAUSE", "SCHEDULED", "DELETED"];
+/** 认不出的状态不猜（当成草稿会让后面的写以为还能改）：按记录不一致停下 */
+export const asStatus = (v: unknown): EngageStatus => {
+  if (STATUSES.includes(v as EngageStatus)) return v as EngageStatus;
+  throw engageMismatch("status");
+};
 export const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : Number(v) || 0);
 export const numOrNull = (v: unknown): number | null => (v === null || v === undefined || v === "" ? null : Number.isFinite(Number(v)) ? Number(v) : null);
-/** 投放范围用的地址：去掉查询串与片段（与 Ptengine 5.0 前端 defaultRuleFromBaseUrl 的「完全匹配、不含查询参数」同口径） */
-export const pageRuleUrl = (u: string): string => u.replace(/[?#].*$/, "");
+/**
+ * 版本（对照组 + 版本 B）还是不是 Kumi 建的形状：恰好两个版本、一个对照组；对照组没有开着且有改动的终端；版本 B 恰好 PC（2）与手机（1）两个终端、都开着、
+ * 改动一样且是 Kumi 产出的写法。不是 → edited（在 Ptengine 里被改过）。
+ */
+export function editedInPtengine(versions: { controlGroup?: unknown; terminals?: unknown }[]): boolean {
+  if (versions.length !== 2 || versions.filter((v) => v?.controlGroup === true).length !== 1) return true;
+  const terms = (v: { terminals?: unknown }) => (Array.isArray(v.terminals) ? (v.terminals as { type?: unknown; status?: unknown; inline?: unknown }[]) : []);
+  const control = versions.find((v) => v?.controlGroup === true)!;
+  if (terms(control).some((t) => t?.status !== 0 && Array.isArray(t?.inline) && (t.inline as unknown[]).length)) return true;
+  const b = terms(versions.find((v) => v?.controlGroup !== true)!);
+  if (b.length !== 2 || new Set(b.map((t) => t?.type)).size !== 2 || !b.every((t) => (t?.type === 1 || t?.type === 2) && t?.status === 1)) return true;
+  if (JSON.stringify(b[0]!.inline) !== JSON.stringify(b[1]!.inline)) return true;
+  return wireChangesProblem(b[0]!.inline) !== null;
+}
+
 /** 版本 B 在某个终端（PC）上的改动；没有开着的终端时空 */
 export function variantChanges(terminals: unknown): unknown[] {
   const list = Array.isArray(terminals) ? (terminals as { type?: unknown; status?: unknown; inline?: unknown }[]) : [];

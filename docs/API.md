@@ -876,6 +876,7 @@ Kumi 在本体搭建模式里的工具（不是 HTTP 接口；`server/ontology/b
 | GET | /metrics | Prometheus 指标（需要 `METRICS_TOKEN`，`server/metrics.ts`）；对话式上手的计数器 `kumi_onboarding_started_total{track}`、`kumi_onboarding_first_answer_total{track}`、`kumi_onboarding_first_question_total{track}`、`kumi_onboarding_finished_total{track,skipped}` |
 | GET | /admin/onboarding?days=30 | 平台管理员：对话式上手的埋点（`onboardingStats`，最近 `days` 天进上手的人）。`owners`：进了上手的所有者数、拿到第一个用自己数据算出的答案的人数与比例、注册到第一个答案的中位数（毫秒）、走完的比例；`members`（编辑者 / 成员 / 查看者）：人数、进来 24 小时内问出第一个问题的人数与比例 |
 | GET | /admin/quality?days= | 平台管理员「回答质量」：质量把关每项检查按天（UTC，含今天；默认 14 天，1–31）的次数 → `{ days: ["YYYY-MM-DD"…], rows: [{ checkId, action, counts: number[] }] }`；`checkId "*"` 的 `checked` 是这天查过的回答数，`action` = hit / log / shadow / miss / failed（`server/engine/quality/telemetry.ts`）。不含任何原文 |
+| GET / POST | /admin/domains、/admin/domains/reconcile | 平台管理员「域名健康」（API Key 一律 403）：GET → `{ configured, report, running, nextRunAt, lastError }`，`report` 是最近一次客户域名对账（`{ startedAt, finishedAt, checked, repaired, orphans, missing, counts: { repaired, orphans, missing }, binding: ok / missing / wrong_namespace / worker_missing / unknown, errors }`，列表各最多 100 个，总数在 `counts`），没跑过为 null；POST reconcile 把每日对账任务提前到现在（任务正在跑就不动），返回同样的结构（`running: true`）；平台没配客户自定义域名 409 `domains_unconfigured`（`server/domains/routes.ts`） |
 
 ## 错误
 

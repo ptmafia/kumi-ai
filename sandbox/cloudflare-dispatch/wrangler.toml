@@ -14,7 +14,8 @@ namespace = "kumi-apps"
 # routes = [{ pattern = "*.apps.example.com/*", zone_name = "example.com" }]
 
 # 客户自定义域名（docs/superpowers/specs/2026-11-22-domains.md §3.6、§4.1）：路径表 KV 绑成 DOMAINS（id = Kumi 的 CF_DOMAINS_KV_NAMESPACE_ID），
-# 并在 SaaS 区上配 */* 路由指向本 Worker。不绑 DOMAINS 时自定义域名分支不生效，其余行为不变。
+# 并在 SaaS 区上配全路径路由指向本 Worker。推荐用 scripts/cloudflare-publish-setup.mjs（每次部署都绑好 DOMAINS，--saas-zone 配回源与路由）；
+# 手动用 wrangler 部署时务必保留这一段，否则客户域名上的页面全部打不开（Kumi 每天对账会在平台管理「域名健康」里报出来）。
 # [[kv_namespaces]]
 # binding = "DOMAINS"
 # id = "<CF_DOMAINS_KV_NAMESPACE_ID>"

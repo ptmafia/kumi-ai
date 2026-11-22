@@ -161,6 +161,7 @@ onPurge("landing_page", async (ctx, a) => {
   await purgeModuleRows(ctx.workspaceId, a.id, async () => {
     const ws = ctx.workspaceId;
     await repo(LandingPageStats).delete({ workspaceId: ws, pageId: a.id });
+    await (await import("../landing-pages/blocks.ts")).dropBlockConfig(ws, a.id);
     await repo(LandingPageComponents).delete({ workspaceId: ws, pageId: a.id });
     await repo(LandingPageVersions).delete({ workspaceId: ws, pageId: a.id });
     await repo(LandingPages).delete({ workspaceId: ws, id: a.id });

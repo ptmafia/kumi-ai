@@ -132,6 +132,8 @@ export interface LandingPagePlanLink {
   /** 只预填的更新：改动指令被读走后才转正的摘要与文案快照（读走之前页面仍提示「企划之后改过」） */
   pendingDigest?: string | null;
   pendingCopySha?: string | null;
+  /** 企划段落 ↔ 页面顶层区块（做成页面 / 整页更新时按线框各块的顺序记下：block = 区块的 data-pt-id）；存版本时进区块清单（server/landing-pages/blocks.ts） */
+  sections?: { block: string; name: string }[];
 }
 
 /** GET 落地页时带的「来自企划」（编辑器的「来自企划」一行、发布页的「企划案信息」卡） */

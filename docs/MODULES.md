@@ -57,7 +57,7 @@ rev 跳号或应用被拒就整份重载。修订记在 `module_revisions`（每
 - **答卷进本体**（「答卷去哪」两个开关，默认开）：表单发布时确保原生类型「表单答卷」(`form_response`)、「线索」(`lead`，有邮箱 / 电话题时)。
   发布人能发布公共本体就直接发布，否则进本体草稿。「线索」含联系方式，要**工作空间所有者在本体页「待处理」里点「同意保存」**后才能发布；
   非所有者看到的是「请所有者同意」与「撤回」。类型发布前只存答卷，之后下一次提交或打开分析页时补写（最多 500 份，幂等）。
-- 自定义事件只在表单内嵌或弹窗放到用户自己网站上时派发（`kumi-form:*` CustomEvent、`dataLayer`、页面上有 `ptengine.track` 时也调）；Kumi 托管的链接页不派发。
+- 自定义事件只在表单内嵌或弹窗放到用户自己网站上时派发（CustomEvent、`dataLayer`、页面上有 `ptengine.track` 时也调）；内置的 `kumi_form_submit` / `kumi_form_step_complete` 三路同名（Kumi 落地页在客户域名上的表单提交也是它）；Kumi 托管的链接页不派发。
 
 ## 4. 落地页与组件
 
@@ -73,7 +73,8 @@ rev 跳号或应用被拒就整份重载。修订记在 `module_revisions`（每
   别的页面从「组件 → 组件库」插入（源里只有壳，渲染时交付目录项）。引用记在 `landing_page_components`，组件详情显示「被哪些落地页使用」；
   编译成品时组件按当时内容展开（之后改组件不影响已发布页面，重新发布才更新）；引用了看不到或已删除的组件 `COMPONENT_MISSING` 阻止发布。
   内置组件「Kumi 表单」：设置项是一份表单，发布时换成 `/f/embed.js` 挂载的内嵌表单（表单没发布 `FORM_NOT_PUBLISHED` 阻止发布）。
-- **数据**：成品里注入数据信标（只在发布产物里），打开、带埋点名的点击、Kumi 表单提交 → `POST /api/public/landing-pages/:id/events`，按工作空间时区按天聚合进 `landing_page_stats`，节流写进本体「落地页每日数据」。
+- **数据**：成品里注入数据信标（只在发布产物里），打开、带埋点名的点击、Kumi 表单提交 → `POST /api/public/landing-pages/:id/events`，按工作空间时区按天聚合进 `landing_page_stats`，节流写进本体「落地页每日数据」。页面上有 Ptengine 追踪代码（`window.ptengine`）时，埋点点击同时 `ptengine.track(<埋点名>, { 写死的属性, label, id })`（与 Ptengine 落地页运行时同一口径）；表单提交由表单的 `kumi_form_submit` 发，不重复。
+- **区块**：成品里每个顶层区块（`<body>` 下带 `data-pt-id` 的元素）多一个 `data-pt-block="<块 id>"`（= `data-pt-id`，改版稳定；源与画布不带）。存版本时区块清单（区块名、选择器、对应企划段落）进对象存储（版本行 `blocksSha`）。发到绑了档案的客户域名后，后台任务 `lp_block_config` 按线上那一版写 Ptengine 区块配置（`server/landing-pages/blocks.ts`；开关 `PTENGINE_BLOCK_CONFIG_WRITE` 默认关，只计算存快照）。
 - **本体**：发布后确保原生类型「落地页」(`landing_page`)、「落地页每日数据」(`landing_page_daily_stats`) 并写对象（`server/landing-pages/ontology.ts`）。落地页对象的所属站点存 Ptengine 档案的 sid（`site`，与多站点设计的站点实体 `site.site_id` 同一个键，将来按外键关系直接连上），档案名只用于显示（`site_name`）；写入区分「不动」与「清空」，离开客户域名、下线后托管方式 / 域名 / 站点等清空；域名换档案、档案改名后由可恢复的后台任务 `lp_onto_rewrite` 重写受影响页面的对象（只改已有的）；本体里已有带落地页地址的广告对象时，发布页显示「广告落地页匹配：已对上」。
 - **其他出口**：下载 ZIP 自托管（带信标与合并后的代码标签）、复制成品到资产库（成为页面资产，不带信标）。
 - **代码标签（代码继承）**（设计 2026-11-19 §7、§10-4；`server/landing-pages/code.ts`、`shared/landing-pages/code.ts`、`src/features/landing-pages/code/`）：GTM 容器（只填容器 ID）与自定义代码（head / body 开头 / body 结尾）。

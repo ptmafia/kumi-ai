@@ -411,7 +411,13 @@ export type FormResponseRow = { id: string; formId: string; workspaceId: string;
 export type FormShopifySyncRow = { id: string; workspaceId: string; formId: string; responseId: string; integrationId: string | null; email: string | null; plan: string; state: string; attempts: number; lastError: string | null; customerId: string | null; createdCustomer: boolean; test: boolean; nextAt: number | null; createdAt: number; updatedAt: number; sentAt: number | null };
 export type FormReportRow = { id: string; formId: string; workspaceId: string; title: string; spec: string; result: string; markdown: string; createdAt: number };
 export type LandingPageRow = { id: string; workspaceId: string; /** 草稿源在对象存储里 */ draftSha: string; draftSize: number; draftRev: number; slug: string; publishedVersion: number | null; publishedUrl: string | null; host: string; settings: string; /** 发到客户域名（迁移 1758000082000）：域名资产 id 与规范化后的路径（根路径 /）；null = Kumi 默认地址。(domainId, path) 唯一 */ domainId?: string | null; path?: string | null; updatedAt: number };
-export type LandingPageVersionRow = { pageId: string; version: number; workspaceId: string; /** 源与成品在对象存储里 */ sourceSha: string; sourceSize: number; compiledSha: string | null; compiledSize: number | null; compilerVersion: string; issues: string; /** 信标收的 key 白名单 { click, submit }（迁移 1758000080300） */ trackKeys: string | null; /** SEO 与分享的快照（shared/landing-pages/seo.ts SeoSnapshot，JSON 在对象存储里；迁移 1758000081400）与网站图标两档（对象存储 sha） */ settingsSha?: string | null; settingsSize?: number | null; icon32Sha?: string | null; icon180Sha?: string | null; /** 发布产物带的字体清单 JSON（shared/fonts/files.ts PublishedFont[]；迁移 1758000081800）；没有字体或还没发布过为 null */ fonts?: string | null; /** 最近一次发布这一版的时间（迁移 1758000082000；之前发布的为 null）：「这一版上线以来」的数据从这里起算 */ publishedAt?: number | null; /** 这一版的 SEO 快照关闭了搜索引擎收录（1 / 0；迁移 1758000082300）：客户域名的 sitemap 跳过它 */ noIndex?: number; note: string | null; createdBy: string; createdAt: number; published: number };
+export type LandingPageVersionRow = { pageId: string; version: number; workspaceId: string; /** 源与成品在对象存储里 */ sourceSha: string; sourceSize: number; compiledSha: string | null; compiledSize: number | null; compilerVersion: string; issues: string; /** 信标收的 key 白名单 { click, submit }（迁移 1758000080300） */ trackKeys: string | null; /** SEO 与分享的快照（shared/landing-pages/seo.ts SeoSnapshot，JSON 在对象存储里；迁移 1758000081400）与网站图标两档（对象存储 sha） */ settingsSha?: string | null; settingsSize?: number | null; icon32Sha?: string | null; icon180Sha?: string | null; /** 发布产物带的字体清单 JSON（shared/fonts/files.ts PublishedFont[]；迁移 1758000081800）；没有字体或还没发布过为 null */ fonts?: string | null; /** 最近一次发布这一版的时间（迁移 1758000082000；之前发布的为 null）：「这一版上线以来」的数据从这里起算 */ publishedAt?: number | null; /** 这一版的 SEO 快照关闭了搜索引擎收录（1 / 0；迁移 1758000082300）：客户域名的 sitemap 跳过它 */ noIndex?: number; /** 这一版的区块清单 JSON（server/landing-pages/blocks.ts PageBlockList）在对象存储里的 sha；没有区块为 null（迁移 1758000082500） */ blocksSha?: string | null; note: string | null; createdBy: string; createdAt: number; published: number };
+/**
+ * 落地页的 Ptengine 区块配置（迁移 1758000082500，计划 2026-11-22-ptengine-native Task 12；server/landing-pages/blocks.ts）：一页一行，记最近一次算出 / 写进档案的区块配置。
+ * configSha：配置快照（对象存储，含档案 sid、页面地址、版本、各块 name + selectors）；status computed（开关关着只算了）/ written（写进 Ptengine）/ denied（发布的人不是编辑者或对档案没有 edit，reason 写原因）/
+ * reconnect（档案要重新连接）/ failed（Ptengine 拒绝，reason 是错误码）；requestedBy：以谁的身份写（最近一次发布 / 改地址的登录用户）。页面不在绑了档案的客户域名上时没有这一行。
+ */
+export type LandingPageBlockConfigRow = { pageId: string; workspaceId: string; version: number; profileAssetId: string; sid: string; url: string; configSha: string; blocks: number; status: string; reason: string | null; requestedBy: string | null; writtenAt: number | null; updatedAt: number };
 export type LandingPageStatRow = { pageId: string; day: string; kind: string; key: string; workspaceId: string; count: number };
 /** fileAssetId：这张图对应的图片资产（file 资产，迁移 1758000080500；旧行为空，图片资产化后由迁移脚本补上） */
 export type ModuleMediaRow = { id: string; workspaceId: string; ownerAssetId: string; sha256: string; mime: string; bytes: number; fileAssetId: string | null; createdAt: number; /** 源里最后一次出现的时间（迁移 1758000080600；按源重算引用时的删除余地按它算），旧行为空 */ seenAt?: number | null };
@@ -727,6 +733,7 @@ export let FormShopifySync: EntitySchema<FormShopifySyncRow>;
 export let LandingPages: EntitySchema<LandingPageRow>;
 export let LandingPageVersions: EntitySchema<LandingPageVersionRow>;
 export let LandingPageStats: EntitySchema<LandingPageStatRow>;
+export let LandingPageBlockConfigs: EntitySchema<LandingPageBlockConfigRow>;
 export let ModuleMedia: EntitySchema<ModuleMediaRow>;
 export let ModuleRevisions: EntitySchema<ModuleRevisionRow>;
 export let LpComponents: EntitySchema<LpComponentDetailRow>;
@@ -2554,10 +2561,29 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       fonts: text({ nullable: true }),
       publishedAt: ms({ nullable: true }),
       noIndex: int({ nullable: false, default: 0 }),
+      blocksSha: key({ length: 64, nullable: true }),
       note: text({ nullable: true }),
       createdBy: key({ length: 64 }),
       createdAt: ms({ nullable: false }),
       published: int({ nullable: false, default: 0 }),
+    },
+  });
+  LandingPageBlockConfigs = new EntitySchema<LandingPageBlockConfigRow>({
+    name: "landing_page_block_configs",
+    columns: {
+      pageId: key({ primary: true, length: 64 }),
+      workspaceId: key({ length: 64 }),
+      version: int({ nullable: false }),
+      profileAssetId: key({ length: 64 }),
+      sid: key({ length: 32 }),
+      url: text({ nullable: false }),
+      configSha: key({ length: 64 }),
+      blocks: int({ nullable: false, default: 0 }),
+      status: key({ length: 16 }),
+      reason: key({ length: 64, nullable: true }),
+      requestedBy: key({ length: 64, nullable: true }),
+      writtenAt: ms({ nullable: true }),
+      updatedAt: ms({ nullable: false }),
     },
   });
   LandingPageStats = new EntitySchema<LandingPageStatRow>({
@@ -3078,7 +3104,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     AssetOntologies, OntoVersions, OntoObjects, OntoLinks, OntoExtensions, OntoObjectVersions, OntoViolations,
     OntoIdentities, OntoSyncStates, OntoSyncRuns, OntoQuarantine, OntoConsents, OntoSuppressions,
     ScheduledJobs, OntoOwners, OntoRules, OntoRuleStates, OntoRuleRuns, OntoGaps, OntoAliases, Automations, AutomationRuns,
-    Forms, FormVersions, FormResponses, FormReports, FormShopifySync, LandingPages, LandingPageVersions, LandingPageStats, ModuleMedia, ModuleRevisions, LpComponents, LandingPageComponents, Plans, PlanCandidates, AssetDesignSpecs, PtengineProfiles, Domains, DomainClaims,
+    Forms, FormVersions, FormResponses, FormReports, FormShopifySync, LandingPages, LandingPageVersions, LandingPageStats, LandingPageBlockConfigs, ModuleMedia, ModuleRevisions, LpComponents, LandingPageComponents, Plans, PlanCandidates, AssetDesignSpecs, PtengineProfiles, Domains, DomainClaims,
     OAuthClients, OAuthRequests, OAuthCodes, OAuthGrants, OAuthTokens, McpConfirmations,
     BillingSubscriptions, CreditBalances, CreditGrants, CreditLedger, UsageEvents, ModelPrices, BillingInvoices, TrialClaims, BillingCatalog, RateWindows, SessionUploads];
 }

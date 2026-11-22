@@ -217,7 +217,7 @@ export async function handoffPlan(ctx: Context, planId: string, input: HandoffIn
   const { createPage, loadPage, writeDraft: writePage, checkedSource } = await import("../landing-pages/service.ts");
   const { casSettings, settingsOf } = await import("../landing-pages/seo.ts");
   const copyRef = await putBlob(ctx.workspaceId, JSON.stringify(copySnapshot(d)));
-  const base = { planAssetId: p.row.id, planRev: p.row.draftRev, act, at: now(), digest, copySha: copyRef.sha };
+  const base = { planAssetId: p.row.id, planRev: p.row.draftRev, act, at: now(), digest, copySha: copyRef.sha, ...(wf?.sections.length ? { sections: wf.sections } : {}) };
 
   if (input.mode === "update") {
     const target = input.pageId || d.handoffs[0]?.pageId;

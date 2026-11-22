@@ -436,13 +436,14 @@ export function mountSurvey(container: HTMLElement, opts: MountOptions): SurveyH
     }
 
     /**
-     * 内置事件 `kumi-form:<trigger>`（提交、完成一步）：嵌入时在宿主页面派发 CustomEvent、推 dataLayer，有 ptengine.track 时也调用。
+     * 内置事件 `kumi_form_submit` / `kumi_form_step_complete`：嵌入时在宿主页面派发 CustomEvent、推 dataLayer，有 ptengine.track 时也调用。
+     * 三路同一个名字；Kumi 落地页在客户域名上的表单提交也是这一个事件（落地页信标只管埋点点击，不重复发表单提交，见 server/landing-pages/compile.ts beaconScript）。
      * 不带答案（答案里可能有联系方式；要带答案的用自定义事件）。
      */
     function emitBuiltin(trigger: 'submit' | 'step_complete'): void {
         if (!live || !opts.embedded) return;
         const detail: SurveyEventDetail = { formId: code, responseId, trigger, step: stepIndex + 1, locale, answers: {} };
-        toParent({ type: 'event', name: `kumi-form:${trigger}`, detail, targets: { window: true, dataLayer: true, ptengine: true, parent: false } }, true);
+        toParent({ type: 'event', name: `kumi_form_${trigger}`, detail, targets: { window: true, dataLayer: true, ptengine: true, parent: false } }, true);
     }
 
     /**

@@ -385,6 +385,9 @@ export async function createVersion(ctx: Context, row: Pick<LandingPageRow, "id"
   const src = await putBlob(ctx.workspaceId, source);
   const snapRef = await putBlob(ctx.workspaceId, JSON.stringify(snap));
   const out = c.document ? await putBlob(ctx.workspaceId, c.document) : null;
+  // 区块清单（区块名、选择器、对应企划段落）进对象存储（blocks.ts）
+  const { blockListOf, storeBlockList } = await import("./blocks.ts");
+  const blocksSha = await storeBlockList(ctx.workspaceId, blockListOf(c.blocks, settingsOf(row).plan?.sections ?? []));
   for (let attempt = 0; ; attempt++) {
     const last = await repo(LandingPageVersions).findOne({ where: { pageId: row.id }, select: { pageId: true, version: true }, order: { version: "DESC" } });
     const v: LandingPageVersionRow = {
@@ -403,6 +406,7 @@ export async function createVersion(ctx: Context, row: Pick<LandingPageRow, "id"
       icon32Sha: icons?.s32 ?? null,
       icon180Sha: icons?.s180 ?? null,
       noIndex: snap.seo.noIndex ? 1 : 0,
+      blocksSha,
       note: note?.trim().slice(0, 500) || null,
       createdBy: ctx.userId,
       createdAt: now(),

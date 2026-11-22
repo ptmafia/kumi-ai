@@ -109,5 +109,7 @@ const dict: Record<string, string> = {
   "这个 Ptengine 账号（{email}）已经看不到档案「{name}」（{sid}）：请先在 Ptengine 里恢复这个账号对档案的访问权限，再重新连接": "This Ptengine account ({email}) can no longer see the profile \"{name}\" ({sid}). Restore the account's access to it in Ptengine first, then reconnect",
   "这个档案是用 Ptengine 账号 {email} 连接的：请用 {email} 登录来重新连接": "This profile is connected with the Ptengine account {email}. Sign in with {email} to reconnect it",
   "用导入「{name}」（{sid}）时的 Ptengine 账号 {email} 登录一次，就换上新的连接凭证；本体、Agent 立即恢复取数。": "Sign in once with {email}, the Ptengine account used to import \"{name}\" ({sid}), to replace the connection credential. The ontology and agents get data again right away.",
+  "写 Ptengine 区块配置还没有打开": "Writing Ptengine block configuration isn't turned on yet",
+  "写 Ptengine 档案需要登录使用，不接受 API Key": "Writing to a Ptengine profile requires signing in; API keys aren't accepted",
 };
 export default dict;

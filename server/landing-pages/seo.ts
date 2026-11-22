@@ -112,7 +112,17 @@ function normalizePlanLink(raw: unknown): LandingPageSettings["plan"] {
     ...(typeof p.prevDigest === "string" && sha(p.prevSourceSha) ? { prevDigest: p.prevDigest.slice(0, 128), prevSourceSha: sha(p.prevSourceSha), prevCopySha: sha(p.prevCopySha) } : {}),
     ...(int(p.updateRev) ? { updateRev: int(p.updateRev) } : {}),
     ...(typeof p.pendingDigest === "string" && p.pendingDigest ? { pendingDigest: p.pendingDigest.slice(0, 128), pendingCopySha: sha(p.pendingCopySha) } : {}),
+    ...(planSections(p.sections).length ? { sections: planSections(p.sections) } : {}),
   };
+}
+
+/** 企划段落 ↔ 顶层区块：块 id 合法（与编辑器 id 同一格式）、段落名非空，最多 50 块 */
+function planSections(raw: unknown): { block: string; name: string }[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((x): x is { block: string; name: string } => !!x && typeof x === "object" && typeof (x as { block?: unknown }).block === "string" && /^[a-z][a-z0-9_-]{1,31}$/.test((x as { block: string }).block) && typeof (x as { name?: unknown }).name === "string" && !!(x as { name: string }).name.trim())
+    .slice(0, 50)
+    .map((x) => ({ block: x.block, name: x.name.trim().slice(0, 120) }));
 }
 
 export function settingsOf(row: Pick<LandingPageRow, "settings">): LandingPageSettings {

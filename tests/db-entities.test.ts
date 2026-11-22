@@ -65,7 +65,8 @@ test("共 131 张表", () => {
   // 客户自定义域名 domains、domain_claims（迁移 1758000082000，设计 2026-11-22-domains §3.2，129 → 131）
   // domains 加 ptengineRegAt / ptengineRemindedAt（迁移 1758000082100，Ptengine 登记提醒，数量不变）
   // ptengine_profiles 加 v5Status / v5CheckedAt（迁移 1758000082200，新版分析开通情况，数量不变）
-  assert.equal(buildEntities("better-sqlite3").length, 131);
+  // 落地页的 Ptengine 区块配置 landing_page_block_configs、landing_page_versions 加 blocksSha（迁移 1758000082500，计划 Task 12，131 → 132）
+  assert.equal(buildEntities("better-sqlite3").length, 132);
 });
 
 test("messages 与 audit 以自增 seq 为主键，id 降为唯一列", () => {

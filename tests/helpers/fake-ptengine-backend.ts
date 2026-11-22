@@ -7,6 +7,9 @@
  *                 removeProfileTrackingDomain(sid, domain)（只删完全相同的一条）；sid 要在登录账号能看到的档案里，账号角色要 OWNER / ADMIN；
  *                 列表第一次用时从档案的 domain 初始化，之后与 profilesByPermission 的 domain 互不影响（是否同步待 Ptengine 答复，CP-2）；
  *                 trackingFail 可脚本化写接口回 errors；
+ *                 区块配置（LPO，backend src/components/lp-optimize）：getLpoConfigs(where) 按 profileId + url + deviceType 查、createLpoConfig(input) 建、
+ *                 saveLpoConfig(input) 按配置 id 整份换 blocks（与 Ptengine 一样只认 id、不比对档案）；lpoDelayMs 让它们回答前停一下（测做到一半节点死了），
+ *                 lpoForeign 让 getLpoConfigs 回一份别的档案的配置（测 Kumi 的双重校验）；
  *   POST /renewAuthToken：有效令牌 → 新令牌（计数、可加延迟）；无效 → 401 PTX_UNAUTHORIZED；
  *   POST /api/v1/data-query：traffic_insight（与假 MCP 同一份数据，tests/helpers/fake-ptengine-mcp.ts trafficInsight）；
  *                 v5Off 里的档案回 403 PROFILE_NOT_AUTHORIZED（没开通新版分析，CP-5）；dataQueryError 可脚本化下一次（或几次）回错；
@@ -22,6 +25,7 @@ import { trafficInsight, type FakePtengine } from "./fake-ptengine-mcp.ts";
 export type FakeAccount = { email: string; password: string; aid: string; uid: string; area: "JP" | "EN"; onlyPti?: boolean; twoFactor?: boolean; profiles: string[]; role?: string };
 export type FakeTrackingDomain = { domain: string; primaryDomain: string; protocolType: number };
 export type FakeProfile = { sid: string; name: string; area: "JP" | "EN"; domain: string; primaryDomain: string; timeZone: string };
+export type FakeLpoConfig = { id: string; profileId: string; url: string; deviceType: string; name: string; blocks: { name: string; selectors: string[] }[] };
 export type BackendCall = { method: string; path: string; headers: Record<string, string | string[] | undefined>; body: any; raw: string };
 
 export type FakeBackend = {
@@ -46,6 +50,12 @@ export type FakeBackend = {
   dataQueryError: { status: number; code: string; times: number; sid?: string } | null;
   /** data-query 回答前停多久（测「做到一半实例死了」） */
   dataQueryDelayMs: number;
+  /** 区块配置（LPO，按配置 id） */
+  lpo: Map<string, FakeLpoConfig>;
+  /** 区块配置接口回答前停多久 */
+  lpoDelayMs: number;
+  /** getLpoConfigs 回一份别的档案的配置 */
+  lpoForeign: boolean;
   /** 数据（traffic_insight） */
   data: Pick<FakePtengine, "rows" | "today">;
   goals: { goal_id: string; name: string }[];
@@ -81,6 +91,9 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
     v5Off: new Set(),
     dataQueryError: null,
     dataQueryDelayMs: 0,
+    lpo: new Map(),
+    lpoDelayMs: 0,
+    lpoForeign: false,
     data: { rows: [], today: o.today ?? "2026-11-10" },
     goals: [
       { goal_id: "goal-lead-1", name: "表单提交" },
@@ -169,6 +182,30 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
         if (list.some((d) => parents.includes(d.domain))) return json(res, 200, { data: { addProfileTrackingDomain: { covered: true, added: null, domains: list } } });
         list.push({ domain, primaryDomain: domain, protocolType: 2 });
         return json(res, 200, { data: { addProfileTrackingDomain: { covered: false, added: domain, domains: list } } });
+      }
+      // 区块配置（LPO）：写的先认（mutation 文档里也有 LpoConfigInput 字样）
+      const lm = /\b(createLpoConfig|saveLpoConfig|getLpoConfigs)\s*\(/.exec(q);
+      if (lm) {
+        if (state.lpoDelayMs) await new Promise((r) => setTimeout(r, state.lpoDelayMs));
+        const v = body?.variables ?? {};
+        const gqlErr = (code: string) => json(res, 200, { data: null, errors: [{ message: code, extensions: { code } }] });
+        if (lm[1] === "getLpoConfigs") {
+          const where = Array.isArray(v.where) ? v.where : [];
+          const out = where.flatMap((w: any) => [...state.lpo.values()].filter((c) => c.profileId === w.profileId && c.url === w.url && c.deviceType === w.deviceType));
+          if (state.lpoForeign) out.push({ id: "lpo_foreign", profileId: "site0009", url: where[0]?.url ?? "", deviceType: where[0]?.deviceType ?? "PC", name: "x", blocks: [] });
+          return json(res, 200, { data: { getLpoConfigs: out.map((c: FakeLpoConfig) => ({ id: c.id, profileId: c.profileId, url: c.url, deviceType: c.deviceType })) } });
+        }
+        const input = v.input ?? {};
+        if (lm[1] === "createLpoConfig") {
+          const c: FakeLpoConfig = { id: `lpo_${state.lpo.size + 1}_${randomUUID().slice(0, 6)}`, profileId: String(input.profileId), url: String(input.url), deviceType: String(input.deviceType), name: String(input.name ?? ""), blocks: input.blocks ?? [] };
+          state.lpo.set(c.id, c);
+          return json(res, 200, { data: { createLpoConfig: { id: c.id, profileId: c.profileId, url: c.url, deviceType: c.deviceType } } });
+        }
+        const c = state.lpo.get(String(input.id));
+        if (!c) return gqlErr("PTX_RESOURCE_NOT_FOUND");
+        if (input.name !== undefined) c.name = String(input.name);
+        if (input.blocks) c.blocks = input.blocks;
+        return json(res, 200, { data: { saveLpoConfig: true } });
       }
       if (state.gqlError) {
         const code = state.gqlError.code;

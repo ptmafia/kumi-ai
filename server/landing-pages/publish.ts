@@ -10,7 +10,7 @@
  * - 改地址：没发布过只改 slug；改 slug 只换 alias 映射（发在客户域名上的不重新部署；发在应用发布地址上的按新地址重新部署同一个脚本，canonical 跟上），
  *   旧的应用发布地址随之 404。
  * - 下线（unpublish）：边缘写墓碑（不看工作空间开关），Kumi 托管的立即 404。彻底删除资产前也走这一步（server/assets/hooks.ts）。
- * - 发布 / 下线后更新本体里的「落地页」对象（失败只记日志）。
+ * - 发布 / 下线后更新本体里的「落地页」对象（失败只记日志）；排 Ptengine 区块配置（后台任务 lp_block_config，blocks.ts：在绑了档案的客户域名上时按线上那一版写，开关关着只计算）。
  * - 代码标签（code.ts）：边缘产物在部署时注入；改了代码时 redeployLive 用已发布的那一版重新部署（不出新版本）。
  * - 客户自定义域名（设计 2026-11-22-domains.md §3.3、§3.6；计划 Task 5）：发布 / 改地址带 { domainId, path }。
  *   - 发到域名：只要求平台配齐自定义域名（不看工作空间的应用发布开关），页面照样是同一个 lpp-<hex> 脚本，对外地址 = fullUrl(host, path, domainEdge())（生产 https://<host><path>/，本地云跟本地边缘的协议与端口；canonical / og:url 用它）；
@@ -336,7 +336,11 @@ export async function redeployLive(ctx: Context, pageId: string): Promise<void> 
     if (!page.html) fail(409, "线上的那一版没有成品，没法重新部署");
     await publishStaticSite(cfg!, pageScriptName(row.id), page.files, { spa: false });
     const after = await repo(LandingPages).findOne({ where: { id: row.id }, select: { id: true, publishedVersion: true, slug: true, host: true, domainId: true, path: true } });
-    if (after && after.publishedVersion === row.publishedVersion && after.slug === row.slug && after.host === row.host && (after.domainId ?? null) === (row.domainId ?? null) && (after.path ?? null) === (row.path ?? null)) return;
+    if (after && after.publishedVersion === row.publishedVersion && after.slug === row.slug && after.host === row.host && (after.domainId ?? null) === (row.domainId ?? null) && (after.path ?? null) === (row.path ?? null)) {
+      // 域名换了档案（lp_code_redeploy）：区块配置跟着写进新档案（沿用上一次的发布人身份）
+      if (dom) await (await import("./blocks.ts")).queueBlockConfig(ctx, row.id);
+      return;
+    }
     // 期间下线 / 换了托管：刚传上去的内容不能留着（写墓碑）；改了地址的按最新状态再来一遍（同一个脚本，地址与 canonical 跟上）
     if (!after || !after.publishedVersion || after.host !== "edge") {
       await takeDown({ host: "edge", id: row.id }).catch((e) => log.warn("[landing-pages] 重新部署期间页面下线了，刚传上去的内容没能撤下", { err: e instanceof Error ? e.message : String(e) }));
@@ -359,6 +363,8 @@ async function markPublished(ctx: Context, row: LandingPageRow, patch: Partial<L
 }
 
 async function afterChange(ctx: Context, pageId: string, ui: Locale): Promise<void> {
+  // Ptengine 区块配置（后台、可恢复，blocks.ts）：页面在绑了档案的客户域名上时按线上那一版算 / 写；不在了就清掉状态。不影响这次的结果与耗时
+  await (await import("./blocks.ts")).queueBlockConfig(ctx, pageId);
   try {
     const { onPagePublished } = await import("./ontology.ts");
     await onPagePublished(ctx, pageId, ui);

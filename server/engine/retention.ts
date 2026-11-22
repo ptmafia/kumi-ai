@@ -10,7 +10,7 @@
 // 多个对象同时跑也安全（删除幂等）；默认每 6 小时一次（带抖动），由 server/index.ts 在就绪后启动。
 import { In, IsNull, LessThan, Like, MoreThan, Not } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { Actions, AssetDesignSpecs, AssetOntologies, Messages, OntoVersions, SessionCommits, AppTokens, AssetApps, AssetFiles, AssetMcps, AssetPages, AssetSkills, AssetTemplates, Assets, AssetVersions, EvalResults, AuthSessions, EmailVerifications, Events, Forms, FormVersions, Idempotency, Invites, LandingPages, LandingPageVersions, LpComponents, ModuleMedia, ModuleRevisions, OAuthStates, PlanCandidates, Plans, OntoSyncRuns, RunCommands, Runs, SessionUploads, Spans, SystemMeta } from "../db/entities.ts";
+import { Actions, AssetDesignSpecs, AssetOntologies, Messages, OntoVersions, SessionCommits, AppTokens, AssetApps, AssetFiles, AssetMcps, AssetPages, AssetSkills, AssetTemplates, Assets, AssetVersions, EvalResults, AuthSessions, EmailVerifications, Events, Forms, FormVersions, Idempotency, Invites, LandingPages, LandingPageBlockConfigs, LandingPageVersions, LpComponents, ModuleMedia, ModuleRevisions, OAuthStates, PlanCandidates, Plans, OntoSyncRuns, RunCommands, Runs, SessionUploads, Spans, SystemMeta } from "../db/entities.ts";
 import { now, type Context } from "../store";
 import { blobMtime, deleteBlob, deleteBlobKey, listBlobs } from "../blobs/store.ts";
 import { PAYLOAD_PREFIX, payloadSha } from "../blobs/payload.ts";
@@ -245,7 +245,9 @@ async function referencedShas(workspaceId: string, payloads?: Map<string, Set<st
  */
 const moduleContentShas = (): [unknown, string[], string[]][] => [
   [LandingPages, ["draftSha"], ["id"]],
-  [LandingPageVersions, ["sourceSha", "compiledSha", "settingsSha", "icon32Sha", "icon180Sha"], ["pageId", "version"]],
+  [LandingPageVersions, ["sourceSha", "compiledSha", "settingsSha", "icon32Sha", "icon180Sha", "blocksSha"], ["pageId", "version"]],
+  // 落地页的 Ptengine 区块配置快照（迁移 1758000082500，server/landing-pages/blocks.ts）
+  [LandingPageBlockConfigs, ["configSha"], ["pageId"]],
   [ModuleRevisions, ["snapshotSha"], ["assetId", "rev"]],
   [Forms, ["draftSha"], ["id"]],
   [FormVersions, ["defSha"], ["formId", "version"]],

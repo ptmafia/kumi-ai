@@ -109,5 +109,7 @@ const dict: Record<string, string> = {
   "这个 Ptengine 账号（{email}）已经看不到档案「{name}」（{sid}）：请先在 Ptengine 里恢复这个账号对档案的访问权限，再重新连接": "この Ptengine アカウント（{email}）からはプロファイル「{name}」（{sid}）が見えなくなっています。先に Ptengine でこのアカウントのアクセス権を戻してから再接続してください",
   "这个档案是用 Ptengine 账号 {email} 连接的：请用 {email} 登录来重新连接": "このプロファイルは Ptengine アカウント {email} で接続されています。{email} でログインして再接続してください",
   "用导入「{name}」（{sid}）时的 Ptengine 账号 {email} 登录一次，就换上新的连接凭证；本体、Agent 立即恢复取数。": "「{name}」（{sid}）をインポートした Ptengine アカウント {email} で一度ログインすると、接続用の認証情報が新しくなり、オントロジーと Agent がすぐにデータを取得できるようになります。",
+  "写 Ptengine 区块配置还没有打开": "Ptengine のブロック設定への書き込みはまだ有効になっていません",
+  "写 Ptengine 档案需要登录使用，不接受 API Key": "Ptengine プロファイルへの書き込みにはログインが必要です。API キーは使えません",
 };
 export default dict;

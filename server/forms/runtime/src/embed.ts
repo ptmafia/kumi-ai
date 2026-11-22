@@ -12,7 +12,7 @@
  *
  * 表单本身跑在 iframe 里（与宿主样式、脚本互不干扰）。iframe 里抛出的自定义事件通过 postMessage
  * 交给这里，在**宿主页面**上执行（window CustomEvent / dataLayer / ptengine.track / 再往上一层 parent）；
- * 内置的 `kumi-form:submit`、`kumi-form:step_complete` 也走这条路（设计 §14-3）。
+ * 内置的 `kumi_form_submit`、`kumi_form_step_complete` 也走这条路（设计 §14-3）。
  * 只接受来自本脚本 origin 的消息。
  */
 

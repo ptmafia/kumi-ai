@@ -3,6 +3,7 @@
  * Agent 不开编辑器也能发布。步骤照 frontend-base 的 compileVersion.ts：parse → normalize → validate（同编辑器的口径：已知组件、class 能否编译）→ exportDocument。
  *
  * - compileSource：源 → 单文件成品（document，图片仍是 Kumi 同源地址，不含信标）+ core 的校验条目。版本表 compiled 存的就是它。
+ *   顶层区块带 data-pt-block="<块 id>"（blocks.ts；Ptengine 区块配置的选择器），成品比源只多这一个属性；blocks 是这些区块（存版本时进区块清单）。
  *   引用的组件（components.ts）按调用者可见、现在的内容展开进成品；缺的组件、没发布的 Kumi 表单阻止发布。compileFor = 按 ctx 取好组件再编译。
  * - finalizeHtml：成品 → 对外的 index.html（缺 alt 的图片用图片资产的替代文字补上、图片改成相对路径 img/<sha>.<ext>，</head> 前注入数据信标）。只在发布产物里，不进源。
  * - pageIssues：Kumi 自己的检查——源里引用的图片在媒体库里找不到（阻止发布）、外链图片没能存进 Kumi（提醒）。
@@ -26,10 +27,12 @@ import { ICON_FILES, injectSeo, type IconFiles } from "./seo.ts";
 import type { SeoSnapshot } from "../../shared/landing-pages/seo.ts";
 import { fontFileRefsIn, rewriteFontsForPublish, type PublishedFont } from "../../shared/fonts/files.ts";
 import { injectCode, type CodeParts } from "../../shared/landing-pages/code.ts";
+import { markTopBlocks, type BlockMark } from "./blocks.ts";
 
 export { COMPILER_VERSION };
 
-export type CompiledSource = { document: string; issues: LandingPageIssue[] };
+/** blocks：成品里加了 data-pt-block 的顶层区块（server/landing-pages/blocks.ts；拼不出成品时为空） */
+export type CompiledSource = { document: string; issues: LandingPageIssue[]; blocks: BlockMark[] };
 
 const plainIssue = (i: { rule: string; ptId?: string; params?: Readonly<Record<string, string | number>>; blocking: boolean; severity: "error" | "warning" }): LandingPageIssue => ({
   rule: i.rule,
@@ -43,7 +46,7 @@ const plainIssue = (i: { rule: string; ptId?: string; params?: Readonly<Record<s
 export async function compileSource(source: string, deps: ComponentDeps): Promise<CompiledSource> {
   await requireGolden();
   const doc = core.parse(source);
-  if (core.validate(doc).issues.some((i) => i.rule === "FORMAT_MISSING")) return { document: "", issues: [{ rule: "COMPILE_FAILED", params: { reason: "FORMAT_MISSING" }, blocking: true, severity: "error" }] };
+  if (core.validate(doc).issues.some((i) => i.rule === "FORMAT_MISSING")) return { document: "", issues: [{ rule: "COMPILE_FAILED", params: { reason: "FORMAT_MISSING" }, blocking: true, severity: "error" }], blocks: [] };
   core.normalize(doc);
   const answers = await core.compile.canCompile([...core.collectClasses(doc)], themeOf(doc));
   const comp = componentIssues(doc, deps);
@@ -52,14 +55,16 @@ export async function compileSource(source: string, deps: ComponentDeps): Promis
     ...core.validate(doc, { knownComponentsOnly: true, canCompileClass: (c) => answers.get(c) === true, components: { catalog: deps.catalog } }).issues.filter((i) => !(i.rule === "COMPONENT_UNKNOWN" && i.params?.component === "lib")).map(plainIssue),
     ...comp,
   ];
-  if (comp.some((i) => i.rule === "COMPONENT_MISSING")) return { document: "", issues };
+  if (comp.some((i) => i.rule === "COMPONENT_MISSING")) return { document: "", issues, blocks: [] };
   prepareForms(doc, deps.forms);
+  // 顶层区块加 data-pt-block（只在成品里：doc 是这里自己解析的一份）；导出时被组件展开换掉的块不算
+  const marks = markTopBlocks(doc);
   try {
     const out = await core.exportDocument(doc, { components: { catalog: deps.catalog } });
-    return { document: out.document, issues };
+    return { document: out.document, issues, blocks: marks.filter((m) => out.document.includes(`data-pt-block="${m.id}"`)) };
   } catch (e) {
     const reason = (e as { code?: unknown })?.code ?? (e instanceof Error ? e.message : String(e));
-    return { document: "", issues: [...issues, { rule: "COMPILE_FAILED", params: { reason: String(reason).slice(0, 200) }, blocking: true, severity: "error" }] };
+    return { document: "", issues: [...issues, { rule: "COMPILE_FAILED", params: { reason: String(reason).slice(0, 200) }, blocking: true, severity: "error" }], blocks: [] };
   }
 }
 
@@ -178,15 +183,22 @@ export const beaconUrl = (base: string, pageId: string) => `${base.replace(/\/+$
 /**
  * 数据信标（只在发布产物里）：打开记一次 view；点到带 data-pt-track 的元素记一次 click（key = 埋点名，取法同 trackName）；
  * 页面里的 Kumi 表单提交了（表单 iframe 发来不带答案的 { __kumiform: 1, type: "submitted", code }，只认页面里 iframe 发的）记一次 submit（key = 表单公开码）。
- * 不听 kumi-form:submit：Kumi 托管页带 CSP sandbox（不透明源），表单不会把带答案的事件发给不知道 origin 的宿主。
+ * 不听 kumi_form_submit：Kumi 托管页带 CSP sandbox（不透明源），表单不会把带答案的事件发给不知道 origin 的宿主。
  * text/plain 正文、不带凭据：跨域时不触发预检，也不带任何 Cookie。
+ *
+ * 页面上有 Ptengine 追踪代码（window.ptengine.track，发到绑了档案的客户域名时注入）时，埋点点击同时 ptengine.track(<埋点名>, 属性)：
+ * 属性与 Ptengine 落地页运行时（lp-sdk event-tracker）同一口径——data-pt-track 里写死的属性（变量类不解析）、label（元素文字，最多 100 字）、id（data-pt-id），
+ * 同一个埋点名在 Kumi 与 Ptengine 里是同一个事件（A/B 测试目标可以绑它，检查点 CP-8）。追踪代码还没加载完就不发（不排队）。
+ * 表单提交不在这里发：页面里的表单经 embed.js 在宿主页面上派发 kumi_form_submit（带 form_id / response_id，server/forms/runtime/src/index.ts emitBuiltin），
+ * 与表单放在任何外部网站上一致；这里再发一次就重复了。
  */
 export function beaconScript(endpoint: string): string {
   const u = JSON.stringify(endpoint).replace(/</g, "\\u003c");
   return (
     `(function(){var u=${u};function s(k,key){try{var b={kind:k};if(key)b.key=String(key).slice(0,128);` +
     `fetch(u,{method:"POST",mode:"cors",credentials:"omit",keepalive:true,headers:{"content-type":"text/plain"},body:JSON.stringify(b)}).catch(function(){})}catch(e){}}` +
-    `s("view");document.addEventListener("click",function(e){var t=e.target&&e.target.closest?e.target.closest("[data-pt-track]"):null;if(!t)return;var a=t.getAttribute("data-pt-track")||"",n=a;try{var p=JSON.parse(a);if(p&&typeof p.eventName==="string")n=p.eventName}catch(x){}n=String(n).trim();if(n)s("click",n)},true);` +
+    `s("view");document.addEventListener("click",function(e){var t=e.target&&e.target.closest?e.target.closest("[data-pt-track]"):null;if(!t)return;var a=t.getAttribute("data-pt-track")||"",n=a,q={};try{var p=JSON.parse(a);if(p&&typeof p.eventName==="string"){n=p.eventName;if(Array.isArray(p.properties))p.properties.forEach(function(r){if(r&&typeof r.key==="string"&&r.key&&r.valueType!=="variable")q[r.key]=r.value==null?"":String(r.value)})}}catch(x){}n=String(n).trim();if(!n)return;s("click",n);` +
+    `var g=window.ptengine;if(!g||typeof g.track!=="function")return;if(!q.label)q.label=String(t.textContent||"").replace(/\\s+/g," ").trim().slice(0,100);var d=t.getAttribute("data-pt-id");if(!q.id&&d)q.id=d;try{g.track(n,q)}catch(x){}},true);` +
     `window.addEventListener("message",function(e){var d=e.data;if(!d||d.__kumiform!==1||d.type!=="submitted")return;var f=document.querySelectorAll("iframe");for(var i=0;i<f.length;i++)if(f[i].contentWindow===e.source)return s("submit",d.code||"")})})();`
   );
 }

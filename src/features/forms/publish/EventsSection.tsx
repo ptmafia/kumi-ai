@@ -72,7 +72,7 @@ export function EventsSection({ record, def, canEdit, onRecord }: { record: Form
         )
       }
     >
-      <Hint>{t("内置的 kumi-form:submit、kumi-form:step_complete 总会派发，不用另外加。")}</Hint>
+      <Hint>{t("内置的 kumi_form_submit、kumi_form_step_complete 总会派发，不用另外加。")}</Hint>
       {rules.length === 0 && <Hint>{t("还没有自定义事件。")}</Hint>}
       {rules.map((r) => (
         <div key={r.id} className="flex min-w-0 flex-col gap-2 rounded-md border border-border-soft p-3" data-event-rule>

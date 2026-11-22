@@ -155,7 +155,7 @@ const dict: Record<string, string> = {
   "自定义事件": "Custom events",
   "答题过程中在你的网页上派发事件，给 GTM、分析工具或你自己的代码用。只在你把表单内嵌或弹窗放到自己网站时生效；Kumi 托管的链接页不派发。": "Fire events on your web page as people answer, for GTM, analytics tools, or your own code. Only works when the form is embedded or shown as a popup on your own site; the Kumi-hosted link page doesn't fire them.",
   "加一个事件": "Add an event",
-  "内置的 kumi-form:submit、kumi-form:step_complete 总会派发，不用另外加。": "The built-in kumi-form:submit and kumi-form:step_complete always fire; no need to add them.",
+  "内置的 kumi_form_submit、kumi_form_step_complete 总会派发，不用另外加。": "The built-in kumi_form_submit and kumi_form_step_complete always fire; no need to add them.",
   "还没有自定义事件。": "No custom events yet.",
   "什么时候": "When",
   "哪一步": "Which step",

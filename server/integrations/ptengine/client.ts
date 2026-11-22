@@ -158,6 +158,51 @@ export const REMOVE_TRACKING_DOMAIN_MUTATION =
   "mutation removeProfileTrackingDomain($sid: String!, $domain: String!) { removeProfileTrackingDomain(sid: $sid, domain: $domain) { sid crossAnyDomain domains { domain primaryDomain protocolType } } }";
 
 /**
+ * 区块配置（Ptengine LPO 配置，backend src/components/lp-optimize；计划 Task 12、检查点 CP-4）：一份配置 = 档案 × 页面地址 × 设备，blocks 是 { name, selectors }。
+ * 只用这三个文档，服务端内部写（proxy.ts callInternalGraphql）只认它们逐字一致的写法，正文只收区块配置那几个字段（blockConfigInputProblem）。
+ * saveLpoConfig 按配置 id 先删后插 blocks（整份覆盖）；不带 elements 就不动 Ptengine 那边配好的元素。
+ * 不用 page-analysis 的 updateSlpoConfig(s)：它的区块按像素区间（yStart / yEnd）定位，Kumi 服务端算不出；以 PQ-6 答复为准再调整。
+ */
+export const LPO_CONFIGS_QUERY = "query getLpoConfigs($where: [LpoConfigInput!]!) { getLpoConfigs(where: $where) { id profileId url deviceType } }";
+export const LPO_CREATE_MUTATION = "mutation createLpoConfig($input: LpoConfigInput!) { createLpoConfig(input: $input) { id profileId url deviceType } }";
+export const LPO_SAVE_MUTATION = "mutation saveLpoConfig($input: LpoConfigSavingInput!) { saveLpoConfig(input: $input) }";
+/** 区块配置写哪几种设备（Ptengine DeviceEnum） */
+export const LPO_DEVICES = ["PC", "MOBILE"] as const;
+/** 一份配置最多多少块（Kumi 页面的顶层区块） */
+export const LPO_MAX_BLOCKS = 200;
+// i18n-ignore：结构 · Kumi 区块选择器 [data-pt-block="<块 id>"] 的固定写法（没命中就不是 Kumi 写的区块，拒绝）
+const BLOCK_SELECTOR_RE = /^\[data-pt-block="[a-z][a-z0-9_-]{1,31}"\]$/;
+
+/**
+ * 区块配置写入的正文检查：mutation 只能是 LPO_CREATE_MUTATION / LPO_SAVE_MUTATION，变量只有 input，input 只收区块配置的字段，
+ * 每块只有 name（≤120 字）与 selectors（1–5 个 Kumi 区块选择器）。有问题返回说明（调用方拒绝），没问题 null。
+ */
+export function blockConfigInputProblem(query: string, variables: Record<string, unknown>): string | null {
+  const create = query === LPO_CREATE_MUTATION;
+  if (!create && query !== LPO_SAVE_MUTATION) return "document";
+  const keys = Object.keys(variables);
+  if (keys.length !== 1 || keys[0] !== "input") return "variables";
+  const input = variables.input as Record<string, unknown> | null;
+  if (!input || typeof input !== "object" || Array.isArray(input)) return "input";
+  const allowed = create ? ["profileId", "url", "deviceType", "name", "blocks"] : ["id", "name", "blocks"];
+  if (Object.keys(input).some((k) => !allowed.includes(k))) return "field";
+  if (create) {
+    if (typeof input.profileId !== "string" || typeof input.url !== "string" || !/^https?:\/\//.test(input.url) || input.url.length > 2048) return "target";
+    if (!(LPO_DEVICES as readonly unknown[]).includes(input.deviceType)) return "device";
+  } else if (typeof input.id !== "string" || !input.id || input.id.length > 64) return "id";
+  if (input.name !== undefined && (typeof input.name !== "string" || input.name.length > 120)) return "name";
+  const blocks = input.blocks;
+  if (!Array.isArray(blocks) || blocks.length > LPO_MAX_BLOCKS) return "blocks";
+  for (const b of blocks) {
+    if (!b || typeof b !== "object" || Array.isArray(b) || Object.keys(b).some((k) => k !== "name" && k !== "selectors")) return "block";
+    const { name, selectors } = b as { name?: unknown; selectors?: unknown };
+    if (typeof name !== "string" || !name || name.length > 120) return "block";
+    if (!Array.isArray(selectors) || !selectors.length || selectors.length > 5 || selectors.some((x) => typeof x !== "string" || !BLOCK_SELECTOR_RE.test(x))) return "selector";
+  }
+  return null;
+}
+
+/**
  * 接口回来的 { domains: [{ domain, … }], crossAnyDomain? } → 采集域名列表（去空、最多 200 条）与「不限域名」（档案开了 crossAnyDomain 时 SDK 全放开）
  */
 export function trackingDomainList(v: unknown): { domains: string[]; crossAnyDomain: boolean } {

@@ -7,6 +7,7 @@
 // 之后才触发，所以每批只有一次提交。事件一个不丢、顺序不变，只是中间的部分输出最多晚一个间隔（与原来的合并提交相同）。
 import type { Models } from "@earendil-works/pi-ai";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
+import { STREAM_IDLE_ERROR } from "../../../shared/run-error.ts";
 
 type Ev = { type: string; partial?: { content?: unknown[] } };
 
@@ -98,7 +99,7 @@ export function idleTimeoutStream<S>(make: (signal: AbortSignal) => S, outer: Ab
     clearTimeout(timer);
     timer = setTimeout(() => {
       if (finished) return;
-      ac.abort(new Error("stream idle timeout"));
+      ac.abort(new Error(STREAM_IDLE_ERROR));
       const error = {
         role: "assistant",
         content: [],
@@ -107,7 +108,7 @@ export function idleTimeoutStream<S>(make: (signal: AbortSignal) => S, outer: Ab
         model: model.id,
         usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
         stopReason: "error",
-        errorMessage: `stream idle timeout: the model sent nothing for ${Math.round(idleMs / 1000)}s`,
+        errorMessage: `${STREAM_IDLE_ERROR}: the model sent nothing for ${Math.round(idleMs / 1000)}s`,
         timestamp: Date.now(),
       };
       out.push({ type: "error", reason: "error", error } as never);

@@ -488,5 +488,6 @@ const dict: Record<string, string> = {
   "第 {v} 版上线以来": "バージョン {v} の公開以降",
   "第 {v} 版上线以来（今天）": "バージョン {v} の公開以降（今日）",
   "第 {v} 版上线以来（{n} 天）": "バージョン {v} の公開以降（{n} 日）",
+  "Kumi 表单提交": "Kumi フォーム送信",
 };
 export default dict;

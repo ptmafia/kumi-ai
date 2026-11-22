@@ -26,6 +26,8 @@ import { getBlobText, putBlob } from "../blobs/store.ts";
 import { ApiError, audit, authorize, fail, now, requireEdit, ROLE_RANK, type Context } from "../store";
 import { log } from "../log";
 import { isPlainWrapperStyle } from "./wrapper.ts";
+// 循环依赖：block-metrics.ts 也引用本文件；双方只在函数体里用对方的导出（模块求值时不碰），ESM 的活绑定下静态引用是安全的
+import { freezeVersionMetrics } from "./block-metrics.ts";
 import type { MeasureResult } from "./block-measure.ts";
 
 // ── 区块标记与清单（纯函数） ──────────────────────────────────────────────
@@ -337,6 +339,29 @@ export async function runBlockConfig(workspaceId: string, pageId: string, payloa
   const prev = await repo(LandingPageBlockConfigs).findOne({ where: { pageId, workspaceId } });
   // 同一个目标：同一个档案、按 Ptengine 的地址规范化是同一个地址（Ptengine 那边就是同一份配置）
   const sameTarget = !!prev && !!prof && !!page?.publishedUrl && prev.sid === prof.sid && ptengineUrlKey(prev.url) === ptengineUrlKey(page.publishedUrl);
+  const { blockConfigWriteEnabled, writeBlockConfig } = await import("../integrations/ptengine/blocks.ts");
+  const writeOn = blockConfigWriteEnabled();
+  const fails = Math.max(0, Math.floor(Number(parse<JobPayload>(payload).fails) || 0));
+  const { schedulerNow } = await import("../engine/scheduler.ts");
+  // 覆盖 / 离开上一版写进 Ptengine 的配置之前，先冻结那一版的区块数据（block-metrics.ts，Task 13）：Ptengine 按**当前**配置的坐标现算曝光与流失，
+  // 配置整份覆盖（或旧地址的 Kumi 区块被清掉）之后就再也算不出上一版的数了。位置：删旧状态行、写新配置都在它之后。
+  // - 只在开关打开时冻结：关着时不会覆盖也不会清理 Ptengine 里的配置（同一目标的 writtenVersion 留着，开关打开后第一次写入前再冻结）。
+  // - 「上一版写进去的」按 writtenVersion / writtenConfigSha 认（写成之后的 denied / reconnect / conflict 不改它们）：中间落过一次别的结论，下一次照样先冻结。
+  // - 冻结幂等；档案要重新连接时它什么都不做（后面写入也停在 reconnect、不覆盖，连上后再冻结）；取不了的原因由它记下、不抛。
+  // - 冻结抛错（Ptengine 5xx / 限流 / 超时等暂时性错误）：计入任务的连续失败、退避重排，这次不删不写；连续 MEASURE_FAILS_MAX 次仍失败就放行写入
+  //   ——不能让 Ptengine 的读接口一直不稳把新版本的区块配置无限期挡住；代价是上一版的区块级对比缺失（freezeVersionMetrics 按自己的次数上限记 transient_exhausted），
+  //   页面级对比照常有。
+  if (writeOn && prev?.writtenAt && prev.writtenVersion != null && prev.writtenConfigSha && (!sameTarget || prev.writtenVersion !== page?.publishedVersion)) {
+    try {
+      await freezeVersionMetrics(workspaceId, { pageId, version: prev.writtenVersion, profileAssetId: prev.profileAssetId, sid: prev.sid, url: prev.url, configSha: prev.writtenConfigSha });
+    } catch (e) {
+      if (fails + 1 < MEASURE_FAILS_MAX) {
+        log.warn("[landing-pages] 冻结上一版的区块数据失败，稍后重试（先不覆盖）", { pageId, version: prev.writtenVersion, attempt: fails + 1, err: e instanceof Error ? e.message : String(e) });
+        return { status: "retry", wrote: false, retry: { at: schedulerNow() + Math.min(30_000 * 2 ** fails, 10 * 60_000), fails: fails + 1 } };
+      }
+      log.error("[landing-pages] 冻结上一版的区块数据连续失败，放行写入（上一版的区块级对比将缺失）", { pageId, version: prev.writtenVersion, attempts: fails + 1, err: e instanceof Error ? e.message : String(e) });
+    }
+  }
   // 离开了上一次的档案 / 地址：先删掉旧状态行（清理任务看到还有 Kumi 页面用着那个地址就不删），写过的再排清理
   if (prev && !sameTarget) {
     await repo(LandingPageBlockConfigs).delete({ pageId, workspaceId });
@@ -364,6 +389,8 @@ export async function runBlockConfig(workspaceId: string, pageId: string, payloa
     reason: null,
     requestedBy,
     writtenAt: sameTarget ? (prev!.writtenAt ?? null) : null,
+    writtenVersion: sameTarget ? (prev!.writtenVersion ?? null) : null,
+    writtenConfigSha: sameTarget ? (prev!.writtenConfigSha ?? null) : null,
     takeoverBy: sameTarget ? (prev!.takeoverBy ?? null) : null,
     takeoverAt: sameTarget ? (prev!.takeoverAt ?? null) : null,
     updatedAt: now(),
@@ -371,9 +398,8 @@ export async function runBlockConfig(workspaceId: string, pageId: string, payloa
   });
   const baseSha = async () => (await putBlob(workspaceId, JSON.stringify(base))).sha;
   const unchanged = sameTarget && prev!.inputSha === inputSha;
-  const { blockConfigWriteEnabled, writeBlockConfig } = await import("../integrations/ptengine/blocks.ts");
   // 开关关着：只按区块清单算、存快照（不测坐标、不起浏览器），绝不调 Ptengine（CP-4）
-  if (!blockConfigWriteEnabled()) {
+  if (!writeOn) {
     if (!(unchanged && prev!.status === "computed")) await saveState(row("computed", await baseSha()));
     return { status: "computed", wrote: false };
   }
@@ -388,8 +414,6 @@ export async function runBlockConfig(workspaceId: string, pageId: string, payloa
     await saveState(row("reconnect", await baseSha()));
     return { status: "reconnect", wrote: false };
   }
-  const fails = Math.max(0, Math.floor(Number(parse<JobPayload>(payload).fails) || 0));
-  const { schedulerNow } = await import("../engine/scheduler.ts");
   /** 计一次连续失败：没到上限就推迟重排（退避），到了就落 failed + 审计（界面看得到原因） */
   const failed = async (reason: string, configSha: string) => {
     if (fails + 1 < MEASURE_FAILS_MAX) return { status: "retry" as const, wrote: false, retry: { at: schedulerNow() + Math.min(30_000 * 2 ** fails, 10 * 60_000), fails: fails + 1 } };
@@ -435,7 +459,7 @@ export async function runBlockConfig(workspaceId: string, pageId: string, payloa
       devices: { PC: devices.PC.blocks.map((b) => ({ ...b, selector: blockSelector(b.id) })), MOBILE: devices.MOBILE.blocks.map((b) => ({ ...b, selector: blockSelector(b.id) })) },
     });
     // 接管只算这一次（M5）：写成后清掉，之后再遇到别人配的区块重新进 conflict
-    await saveState(row("written", configSha, { writtenAt: now(), takeoverBy: null, takeoverAt: null }));
+    await saveState(row("written", configSha, { writtenAt: now(), writtenVersion: snap.version, writtenConfigSha: configSha, takeoverBy: null, takeoverAt: null }));
     await audit(w.user, "landing_page.block_config", pageId, { ...detail, result: "written", configs: r.configs });
     return { status: "written", wrote: true };
   } catch (e) {

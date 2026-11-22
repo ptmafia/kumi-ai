@@ -455,9 +455,8 @@ test("new block has no data：改版加了一块 → isNew、没有数据；上�
   await editPage(p.id, p.url, [{ id: "hero", name: "首屏" }, { id: "faq", name: "常见问题" }, { id: "pain", name: "痛点" }]);
   setSwitch(true);
   try {
+    // 真实流程：lp_block_config 覆盖 Ptengine 里的配置之前先冻结上一版（blocks.ts runBlockConfig → freezeVersionMetrics）
     await publishOk(p.id);
-    // 写入新配置之前冻结上一版（lp_block_config 覆盖前调用，见 block-metrics.ts freezeVersionMetrics）
-    await BM.freezeVersionMetrics(ws, (await repo(LandingPageBlockConfigs).findOneBy({ pageId: p.id }))!);
     await drain();
   } finally {
     setSwitch(false);
@@ -600,4 +599,79 @@ test("reconnect state on credential rejected：取数时 Ptengine 说凭证不�
   assert.equal(r.state.state, "reconnect");
   assert.equal(r.state.reason, "rejected");
   assert.equal((await repo(PtengineProfiles).findOneBy({ id: p.prof.id }))!.status, "reconnect");
+});
+
+test("freeze before overwrite survives a reconnect in between：上一版写进 Ptengine 后，改版时档案恰好要重新连接（不冻结也不覆盖）→ 连上后再发布前先冻结上一版、再整份覆盖；上一版区块级 previous 有值", async () => {
+  const p = await readyPage("lp.bm-freeze-reconnect.com");
+  const sid = p.prof.sid;
+  backend.blockData.set(blockKey(sid, p.url, "pc", "首屏"), { impressions: 700, exits: 70, staySec: 4 });
+  backend.blockData.set(blockKey(sid, p.url, "pc", "痛点"), { impressions: 300, exits: 90, staySec: 6 });
+  await editPage(p.id, p.url, [{ id: "hero", name: "首屏" }, { id: "pain", name: "痛点" }, { id: "faq", name: "常见问题" }]);
+  setSwitch(true);
+  try {
+    await repo(PtengineProfiles).update({ id: p.prof.id }, { status: "reconnect", statusReason: "expired" });
+    await publishOk(p.id);
+    await drain();
+    const mid = (await repo(LandingPageBlockConfigs).findOneBy({ pageId: p.id }))!;
+    assert.equal(mid.status, "reconnect");
+    assert.equal(mid.writtenVersion, 1, "Ptengine 里仍是第 1 版的配置");
+    assert.equal((await repo(LandingPageVersions).findOneBy({ pageId: p.id, version: 1 }))!.blockMetricsSha ?? null, null, "档案要重新连接时不冻结");
+    // 连上之后：先冻结第 1 版，再写第 2 版
+    await repo(PtengineProfiles).update({ id: p.prof.id }, { status: "connected", statusReason: null });
+    await B.queueBlockConfig({ workspaceId: ws, userId: owner, role: "owner" }, p.id);
+    await drain();
+  } finally {
+    setSwitch(false);
+  }
+  const st = (await repo(LandingPageBlockConfigs).findOneBy({ pageId: p.id }))!;
+  assert.equal(st.status, "written");
+  assert.equal(st.writtenVersion, 2);
+  assert.ok((await repo(LandingPageVersions).findOneBy({ pageId: p.id, version: 1 }))!.blockMetricsSha, "覆盖前冻结了第 1 版");
+  await age(p.id);
+  const r = await metrics(p.id, "device=pc");
+  assert.equal(r.version, 2);
+  assert.deepEqual(
+    r.blocks.map((b: any) => [b.id, b.previous?.impressions ?? null]),
+    [
+      ["hero", 700],
+      ["pain", 300],
+      ["faq", null],
+    ],
+  );
+});
+
+test("freeze hook gating：开关关着时不冻结（也不覆盖）；冻结暂时失败计入任务失败次数、退避重排且先不覆盖，连续 MEASURE_FAILS_MAX 次后放行写入", async () => {
+  const p = await readyPage("lp.bm-freeze-gate.com");
+  const sid = p.prof.sid;
+  backend.blockData.set(blockKey(sid, p.url, "pc", "首屏"), { impressions: 600, exits: 60, staySec: 4 });
+  // 开关关着：改版发布 → 只算区块清单，不冻结、不问 Ptengine 区块数据
+  await editPage(p.id, p.url, [{ id: "hero", name: "首屏" }, { id: "pain", name: "痛点" }, { id: "cta", name: "行动" }]);
+  const before = dataQueries("page_block_metrics").length;
+  await publishOk(p.id);
+  await drain();
+  assert.equal((await repo(LandingPageVersions).findOneBy({ pageId: p.id, version: 1 }))!.blockMetricsSha ?? null, null, "开关关着不冻结");
+  assert.equal(dataQueries("page_block_metrics").length, before);
+  const off = (await repo(LandingPageBlockConfigs).findOneBy({ pageId: p.id }))!;
+  assert.equal(off.status, "computed");
+  assert.equal(off.writtenVersion, 1, "Ptengine 里仍是第 1 版");
+  // 开关打开、Ptengine 的数据接口暂时不通：冻结失败 → 退避重排，不覆盖
+  setSwitch(true);
+  backend.dataQueryError = { status: 502, code: "BAD_GATEWAY", times: 1000, sid };
+  try {
+    const r1 = await B.runBlockConfig(ws, p.id, JSON.stringify({ by: owner }));
+    assert.equal(r1.status, "retry");
+    assert.equal(r1.retry!.fails, 1);
+    assert.equal((await repo(LandingPageBlockConfigs).findOneBy({ pageId: p.id }))!.writtenVersion, 1, "冻结没成先不覆盖");
+    const r2 = await B.runBlockConfig(ws, p.id, JSON.stringify({ by: owner, fails: 1 }));
+    assert.equal(r2.status, "retry");
+    assert.equal(r2.retry!.fails, 2);
+    // 第 MEASURE_FAILS_MAX 次仍失败：放行写入（上一版的区块级对比缺失，页面级照常）
+    const r3 = await B.runBlockConfig(ws, p.id, JSON.stringify({ by: owner, fails: B.MEASURE_FAILS_MAX - 1 }));
+    assert.equal(r3.status, "written");
+    const st = (await repo(LandingPageBlockConfigs).findOneBy({ pageId: p.id }))!;
+    assert.equal(st.writtenVersion, 2);
+  } finally {
+    backend.dataQueryError = null;
+    setSwitch(false);
+  }
 });

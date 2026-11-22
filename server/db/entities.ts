@@ -417,10 +417,12 @@ export type LandingPageVersionRow = { pageId: string; version: number; workspace
  * inputSha：这次的输入（档案、地址、版本、区块清单、页面名）摘要，没变且已有结论时不重新测量；configSha：配置快照（对象存储，含档案 sid、页面地址、版本、各设备每块的 id / name / yStart / yEnd）；
  * status computed（开关关着只算了区块，不测坐标）/ written（Ptengine 的 page_block_config 里有这份区块配置）/ conflict（这个地址已有不是 Kumi 写的区块，等人选接管或保留）/
  * denied（发布的人不是编辑者或对档案没有 edit，reason 写原因）/ reconnect（档案要重新连接）/ failed（最终失败，reason 是错误码或 measure_unavailable）；
- * requestedBy：以谁的身份写；writtenAt：在当前档案 + 地址上写成的时间（换了档案 / 地址就清掉，旧地址排清理）；takeoverBy / takeoverAt：接管冲突配置的人与时间。
+ * requestedBy：以谁的身份写；writtenAt：在当前档案 + 地址上写成的时间（换了档案 / 地址就清掉，旧地址排清理）；
+ * writtenVersion / writtenConfigSha：Ptengine 里现在放着的是哪一版、哪份配置快照（之后的 denied / reconnect / conflict 等结论不动它们，覆盖前据此冻结上一版的区块数据）；
+ * takeoverBy / takeoverAt：接管冲突配置的人与时间。
  * 页面不在绑了档案的客户域名上时没有这一行。
  */
-export type LandingPageBlockConfigRow = { pageId: string; workspaceId: string; version: number; profileAssetId: string; sid: string; url: string; inputSha: string; configSha: string; blocks: number; status: string; reason: string | null; requestedBy: string | null; writtenAt: number | null; takeoverBy: string | null; takeoverAt: number | null; updatedAt: number };
+export type LandingPageBlockConfigRow = { pageId: string; workspaceId: string; version: number; profileAssetId: string; sid: string; url: string; inputSha: string; configSha: string; blocks: number; status: string; reason: string | null; requestedBy: string | null; writtenAt: number | null; writtenVersion: number | null; writtenConfigSha: string | null; takeoverBy: string | null; takeoverAt: number | null; updatedAt: number };
 export type LandingPageStatRow = { pageId: string; day: string; kind: string; key: string; workspaceId: string; count: number };
 /** fileAssetId：这张图对应的图片资产（file 资产，迁移 1758000080500；旧行为空，图片资产化后由迁移脚本补上） */
 export type ModuleMediaRow = { id: string; workspaceId: string; ownerAssetId: string; sha256: string; mime: string; bytes: number; fileAssetId: string | null; createdAt: number; /** 源里最后一次出现的时间（迁移 1758000080600；按源重算引用时的删除余地按它算），旧行为空 */ seenAt?: number | null };
@@ -2588,6 +2590,8 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       reason: key({ length: 64, nullable: true }),
       requestedBy: key({ length: 64, nullable: true }),
       writtenAt: ms({ nullable: true }),
+      writtenVersion: int({ nullable: true }),
+      writtenConfigSha: key({ length: 64, nullable: true }),
       takeoverBy: key({ length: 64, nullable: true }),
       takeoverAt: ms({ nullable: true }),
       updatedAt: ms({ nullable: false }),

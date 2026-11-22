@@ -325,7 +325,8 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
   domain_add: (a, _resources, preview) => {
     const d = preview?.component === "domain_add" && isObj(preview.data) ? (preview.data as { unicode?: unknown }) : null;
     const host = str(d?.unicode) || str(a.host);
-    return { title: host ? t("添加域名 {host}", { host }) : t("添加域名"), facts: [], code: [], confirm: t("添加") };
+    // 档案在卡上直接「换一个」（inlineEdit），改了主按钮仍是「添加」
+    return { title: host ? t("添加域名 {host}", { host }) : t("添加域名"), facts: [], code: [], confirm: t("添加"), confirmEdited: t("添加"), inlineEdit: true };
   },
   // 改已发布落地页的代码标签（module_edit { code }，server/modules/tools.ts）：同一种确认卡（ModulePublishPreview，action code）；别的 module_edit 不用确认
   module_edit: (_a, _resources, preview) => {

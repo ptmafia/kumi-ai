@@ -396,3 +396,32 @@ test("domain_add 在 Solo 下直接执行（添加本身不对外生效，不在
   assert.ok(await repo(Domains).findOneBy({ workspaceId: ws, host: "lp.solo-add.com" }));
   assert.match(results[0], /"ok": true/);
 });
+
+test("domain_add 卡上换一个档案（Task 8）：只有档案可改，确认后按新档案添加；改主机名被拒；结果卡能从结果里认出新域名", async () => {
+  const page = await newPage("换档案加域名页");
+  const a = await seedProfile("档案甲", ["swap-a.com"]);
+  const b = await seedProfile("档案乙", ["swap-b.com"]);
+  const host = "lp.swap-a.com";
+  const results: string[] = [];
+  script = oneCall("domain_add", { host, profileAssetId: a.id }, results);
+  const { runId } = await start(page, "把 lp.swap-a.com 接进来");
+  const w = await waiting(runId);
+  assert.equal(w.status, "awaiting_approval", w.error);
+  const act = pending(w)[0];
+  assert.deepEqual(act.preview.editable, ["/profileAssetId"]);
+  // 改主机名不行（只能改预览里标出的）
+  const bad = await app.request(`/actions/${act.id}/decision`, "POST", { approved: true, args: { host: "lp.other-x.com", profileAssetId: b.id } });
+  assert.equal(bad.status, 400, bad.text);
+  // 换成档案乙 → 按档案乙添加
+  const r = await app.request(`/actions/${act.id}/decision`, "POST", { approved: true, args: { host, profileAssetId: b.id } });
+  assert.equal(r.status, 200, r.text);
+  const done = await app.waitRun(runId);
+  assert.equal(done.status, "completed", done.error);
+  const row = await repo(Domains).findOneBy({ workspaceId: ws, host });
+  assert.equal(row!.profileAssetId, b.id);
+  assert.equal(row!.ptengineReg, "needs_action", "档案乙的采集域名不覆盖 swap-a.com");
+  // 会话里的结果卡（src/features/domains/DomainAddedCard.tsx）从工具结果认出新域名
+  const { parseAddedDomain } = await import("../src/features/domains/DomainAddedCard.tsx");
+  assert.deepEqual(parseAddedDomain(results[0]), { id: row!.id, host, unicode: host });
+  assert.equal(parseAddedDomain(JSON.stringify({ ok: false, message: "x" })), undefined);
+});

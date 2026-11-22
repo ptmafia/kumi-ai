@@ -86,7 +86,7 @@
 
 - **自定义域名的 robots.txt / sitemap.xml**〔第 1 期之后〕：分发 Worker 的自定义域名分支对这两个地址先出 404（`sandbox/cloudflare-dispatch/worker.js`）。之后做：`/robots.txt` 没有对应页面时返回 `Allow: /` 加 `Sitemap: https://<host>/sitemap.xml`，`/sitemap.xml` 按路径表生成（设计 `docs/superpowers/specs/2026-11-22-domains.md` §3.6 第 5 条）。
 - **发到客户域名的页面在应用发布地址上的处理**〔第 1 期之后〕：客户域名与应用发布地址 `lp-<slug>.apps.<域名>` 是同一个脚本，页面发到客户域名后旧的应用发布地址仍能打开（canonical 已指向客户地址）；工作空间关了「应用发布」开关后，发到客户域名的页面同样仍能经应用发布地址访问。之后做：分发 Worker 在 `lp-*` 经应用发布地址访问、且该脚本在路径表里有客户地址时加 `X-Robots-Tag: noindex` 或 301 到客户地址（设计 `docs/superpowers/specs/2026-11-22-domains.md` §3.7「边缘发布」行，P2）。
-- **Kumi 落地页的自定义域名**〔上线前〕：发布页「其他出口」里标着「晚点」。上线时做：用户在工作空间加自己的域名（DNS 校验 + 证书），落地页可以选发到这个域名下；改域名时旧地址的下线规则与「改地址」一致（`server/landing-pages/publish.ts`）。
+- **Kumi 落地页的自定义域名**〔上线前〕：资产库「域名」、发布页地址行 `[域名 ▾] / [路径]`、域名详情、档案详情「这个档案的域名」、导入审阅预选与对话里的添加域名都已做好（计划 2026-11-22-ptengine-native Task 3–9），本地用假服务验证。上线时只剩配真实环境：Cloudflare SaaS 区、KV、回退源与 `CF_SAAS_*` / `CF_DOMAINS_KV_NAMESPACE_ID`（Task 11 的上线清单）。
 - **套餐额度**〔上线前〕（设计 §14-5，这次只做了防滥用）：是否按套餐限制每月答卷数、表单数、落地页数、发布的站点数，上线时定；定了在 `shared/billing/entitlements.ts` 加权益字段、在 `server/forms/public.ts`（提交）与 `server/landing-pages/publish.ts`（发布）检查，帮助站 `help/coverage.yaml` 的 `entitlements` 同步。
 - **表单公开提交的限流没有按 IP 汇总的上限**〔真实用量后〕：表单公开提交的限流按 IP+公开码；同一 IP 换不存在的公开码探测时没有按 IP 汇总的上限（共享出口 NAT 会被连坐，上线时按流量再定）（`server/forms/public.ts` 的 `handleSubmit`）。
 - **大表单的导出与分析**〔真实用量后〕：导出一次最多 10 万份、全部读进内存；有按答案筛选时只在最新 2 万份上算。真实客户量上来后在 pg 上压测，必要时改成流式导出与后台计算。

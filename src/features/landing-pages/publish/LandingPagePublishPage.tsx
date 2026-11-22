@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { CircleAlert, CircleCheck, ExternalLink, PencilLine, PowerOff, Send } from "lucide-react";
-import type { LandingPageCheck, LandingPageRecord, LandingPageVersionInfo } from "../../../../shared/landing-pages/api.ts";
+import type { LandingPageCheck, LandingPagePublishResult, LandingPageRecord, LandingPageVersionInfo } from "../../../../shared/landing-pages/api.ts";
 import { SEO_TITLE_MAX } from "../../../../shared/landing-pages/seo.ts";
 import { go, replaceRoute } from "@/app/useRoute";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -18,7 +18,7 @@ import { t } from "@/lib/i18n";
 import { Section } from "@/features/forms/publish/ui";
 import { checkLandingPage, landingVersions, publishLandingPage, unpublishLandingPage, updateLandingSettings } from "../api";
 import { hostingLabel, LP_STATUS } from "../model";
-import { AddressSection } from "./AddressSection";
+import { AddressSection, type PendingAddress } from "./AddressSection";
 import { ExportsSection, VersionsSection } from "./MoreSections";
 import { OntologySection, SiteDataLater } from "./OntologySection";
 import { PlanSection } from "./PlanSection";
@@ -77,13 +77,17 @@ export function LandingPagePublishPage({ record, canEdit, section: rawSection, o
   const changed = async () => {
     await Promise.all([reload(), loadVersions()]);
   };
+  // 这次打开发布页后最近一次发布 / 换地址的结果（地址区写「通常 1 分钟内全球生效 / 稍后生效」与追踪代码情况）
+  const [result, setResult] = useState<LandingPagePublishResult | null>(null);
+  // 地址行上还没保存、但有效的修改：发布照它发（看到什么就发到哪）
+  const [pending, setPending] = useState<PendingAddress | null>(null);
   // 发布过、现在下线了：和「从没发布过」说法不同
   const everPublished = !!versions?.some((v) => v.published);
   const titleMissing = !record.settings.seo.title.trim();
   return (
     <div className="min-h-0 flex-1 overflow-y-auto" data-lp-publish-page={section}>
       <div className="mx-auto flex w-full max-w-[1120px] min-w-0 flex-col gap-4 px-4 pt-5 pb-16 md:px-6">
-        <PublishBar record={record} canEdit={canEdit} check={check} everPublished={everPublished} onRecord={onRecord} onChanged={changed} />
+        <PublishBar record={record} canEdit={canEdit} check={check} everPublished={everPublished} pending={pending} onRecord={onRecord} onChanged={changed} onResult={setResult} />
         <Tabs value={section} onValueChange={(v) => replaceRoute({ name: "landingPageEdit", id: record.id, tab: "publish", ...(v === "main" ? {} : { section: v }) })}>
           <TabsList aria-label={t("发布设置")}>
             {LP_PUBLISH_SECTIONS.map((s) => (
@@ -97,9 +101,9 @@ export function LandingPagePublishPage({ record, canEdit, section: rawSection, o
         {section === "main" && (
           <div className="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-2">
             <div className="flex min-w-0 flex-col gap-4">
-              <AddressSection record={record} canEdit={canEdit} onRecord={onRecord} />
+              <AddressSection record={record} canEdit={canEdit} onRecord={onRecord} result={result} onResult={setResult} onPending={setPending} />
               <CheckSection record={record} canEdit={canEdit} check={check} error={checkError} onRetry={() => void loadCheck()} onRecord={onRecord} />
-              <VersionsSection record={record} list={versions} error={versionsError} canEdit={canEdit} blocked={(check?.blocking.length ?? 0) > 0} onChanged={changed} />
+              <VersionsSection record={record} list={versions} error={versionsError} canEdit={canEdit} blocked={(check?.blocking.length ?? 0) > 0} onChanged={changed} onResult={setResult} />
             </div>
             <div className="flex min-w-0 flex-col gap-4">
               <PlanSection record={record} />
@@ -117,7 +121,7 @@ export function LandingPagePublishPage({ record, canEdit, section: rawSection, o
 }
 
 /** 顶部：状态、线上第几版、草稿有没有没发布的修改；打开页面、下线、发布 */
-function PublishBar({ record, canEdit, check, everPublished, onRecord, onChanged }: { record: LandingPageRecord; canEdit: boolean; check: LandingPageCheck | null; everPublished: boolean; onRecord: (r: LandingPageRecord) => void; onChanged: () => Promise<void> }) {
+function PublishBar({ record, canEdit, check, everPublished, pending, onRecord, onChanged, onResult }: { record: LandingPageRecord; canEdit: boolean; check: LandingPageCheck | null; everPublished: boolean; pending: PendingAddress | null; onRecord: (r: LandingPageRecord) => void; onChanged: () => Promise<void>; onResult: (r: LandingPagePublishResult) => void }) {
   const [open, setOpen] = useState(false);
   // 页面标题没填不算挡住发布按钮：发布框里当场补上
   const blocking = check ? check.blocking.filter((b) => b.rule !== TITLE_RULE).length : null;
@@ -125,7 +129,8 @@ function PublishBar({ record, canEdit, check, everPublished, onRecord, onChanged
   const published = record.status === "published" && record.publishedVersion !== null;
   const s = LP_STATUS[record.status] ?? LP_STATUS.draft;
   const offlineNow = !published && everPublished;
-  const changed = !published || record.hasUnpublishedChanges;
+  // 地址行上有要换的地址时也能发（发布 = 把草稿发到新地址）
+  const changed = !published || record.hasUnpublishedChanges || !!pending?.target;
   return (
     <section aria-label={t("发布状态")} data-lp-publish-status={record.status} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-border-soft bg-surface p-4">
       <StatusPill tone={offlineNow ? "warn" : s.tone}>{offlineNow ? t("lp-status::已下线") : s.label()}</StatusPill>
@@ -154,7 +159,7 @@ function PublishBar({ record, canEdit, check, everPublished, onRecord, onChanged
           {published ? t("发布新版本") : offlineNow ? t("重新发布") : t("发布")}
         </Button>
       )}
-      {canEdit && <PublishDialog open={open} onOpenChange={setOpen} record={record} again={offlineNow} suggestedTitle={check?.suggestedTitle ?? record.name} onRecord={onRecord} onDone={onChanged} />}
+      {canEdit && <PublishDialog open={open} onOpenChange={setOpen} record={record} again={offlineNow} pending={pending} suggestedTitle={check?.suggestedTitle ?? record.name} onRecord={onRecord} onDone={onChanged} onResult={onResult} />}
       <ConfirmDialog
         open={offline}
         onClose={() => setOffline(false)}
@@ -173,12 +178,14 @@ function PublishBar({ record, canEdit, check, everPublished, onRecord, onChanged
   );
 }
 
-function PublishDialog({ open, onOpenChange, record, again, suggestedTitle, onRecord, onDone }: { open: boolean; onOpenChange: (v: boolean) => void; record: LandingPageRecord; again: boolean; suggestedTitle: string; onRecord: (r: LandingPageRecord) => void; onDone: () => Promise<void> }) {
+function PublishDialog({ open, onOpenChange, record, again, pending, suggestedTitle, onRecord, onDone, onResult }: { open: boolean; onOpenChange: (v: boolean) => void; record: LandingPageRecord; again: boolean; pending: PendingAddress | null; suggestedTitle: string; onRecord: (r: LandingPageRecord) => void; onDone: () => Promise<void>; onResult: (r: LandingPagePublishResult) => void }) {
   const [note, setNote] = useState("");
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
   const published = record.publishedVersion !== null;
   const host = hostingLabel(record.planned.host);
+  // 地址行上有要换的地址：发到那里（回到 Kumi 地址时完整地址发布后才知道）
+  const targetUrl = pending?.target ? (pending.url ?? t("Kumi 地址")) : record.planned.url;
   // 页面标题没填：发布框里多一行，预填建议标题（草稿里第一个标题或页面名称），确认时一起填上
   const [needTitle, setNeedTitle] = useState(false);
   useEffect(() => {
@@ -193,7 +200,8 @@ function PublishDialog({ open, onOpenChange, record, again, suggestedTitle, onRe
     setBusy(true);
     try {
       if (needTitle) onRecord(await updateLandingSettings(record.id, { seo: { title: title.trim() } }));
-      const r = await publishLandingPage(record.id, note.trim() ? { note: note.trim() } : {});
+      const r = await publishLandingPage(record.id, { ...(note.trim() ? { note: note.trim() } : {}), ...(pending?.target ?? {}) });
+      onResult(r);
       toast.success(t("已发布第 {v} 版", { v: r.version }), { description: r.url });
       onOpenChange(false);
       await onDone();
@@ -208,7 +216,7 @@ function PublishDialog({ open, onOpenChange, record, again, suggestedTitle, onRe
       <DialogContent size="md">
         <DialogHeader>
           <DialogTitle>{published ? t("发布新版本") : again ? t("重新发布") : t("发布落地页")}</DialogTitle>
-          <DialogDescription>{published ? t("草稿存成新版本后发出去，地址不变，访客刷新就看到新版。") : again ? t("把草稿发出去（和最近一版一样时直接用那一版），地址恢复可以打开。") : t("草稿存成第一个版本发出去，之后在这个地址打开。")}</DialogDescription>
+          <DialogDescription>{pending?.target ? t("草稿存成新版本，发到「地址」里选的新地址。") : published ? t("草稿存成新版本后发出去，地址不变，访客刷新就看到新版。") : again ? t("把草稿发出去（和最近一版一样时直接用那一版），地址恢复可以打开。") : t("草稿存成第一个版本发出去，之后在这个地址打开。")}</DialogDescription>
         </DialogHeader>
         <DialogBody className="flex flex-col gap-3">
           {needTitle && (
@@ -220,12 +228,19 @@ function PublishDialog({ open, onOpenChange, record, again, suggestedTitle, onRe
               <span className="text-micro text-ink-3">{t("还没填页面标题，先用这个；之后在「SEO 与分享」里随时改。")}</span>
             </div>
           )}
-          <div className="flex min-w-0 flex-col gap-0.5 rounded-md bg-surface-2 px-3 py-2">
-            <span className="truncate font-mono text-caption text-ink" title={record.planned.url}>
-              {record.planned.url}
+          <div className="flex min-w-0 flex-col gap-0.5 rounded-md bg-surface-2 px-3 py-2" data-lp-publish-target>
+            <span className="truncate font-mono text-caption text-ink" title={targetUrl}>
+              {targetUrl}
             </span>
-            <span className="text-micro text-ink-3">{host.title}</span>
+            <span className="text-micro text-ink-3">{pending?.target?.domainId ? t("你的域名") : host.title}</span>
           </div>
+          {pending?.target && pending.old && (
+            <p className={pending.old.breaks ? "m-0 text-caption text-warn-fg" : "m-0 text-caption text-ink-3"} data-lp-publish-old>
+              {t("旧地址：")}
+              {pending.old.text}
+            </p>
+          )}
+          {pending?.slugPending && <p className="m-0 text-caption text-warn-fg">{t("地址里的名字还没保存：这次仍发到上面的地址，名字在「地址」里保存后再换。")}</p>}
           <div className="flex flex-col gap-1">
             <Label htmlFor="lp-publish-note" className="text-caption text-ink-2">
               {t("这一版改了什么（可选）")}

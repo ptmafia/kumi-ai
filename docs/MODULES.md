@@ -156,7 +156,7 @@ rev 跳号或应用被拒就整份重载。修订记在 `module_revisions`（每
 | 平台配齐应用发布（`CF_ACCOUNT_ID`、`CF_API_TOKEN`、`CF_PUBLISH_NAMESPACE`、`CF_PUBLISH_URL_TEMPLATE`）且工作空间开了「应用发布」 | 仍由 Kumi 提供 `/f/<code>`（填写页要实时读收集状态，提交本来就回 Kumi） | 发到边缘：脚本 `lp-<slug>`，`index.html` + `img/*` |
 | 没开通 | `/f/<code>` | Kumi 托管 `/s/<slug>/` |
 
-发布页写明实际地址与托管方式。改地址 = 发到新地址、旧地址下线；下线、进回收站同样把边缘副本撤掉（平台关了应用发布时撤不掉，503 `lp_takedown_unavailable`，下线 / 回收 / 删除都不继续）。
+发布页写明实际地址与托管方式。平台配齐了客户自定义域名时，「地址」是一行 `[域名 ▾] / [路径]`（`src/features/landing-pages/publish/{AddressSection,DomainPathField,PublishResult,addressModel}`）：默认 Kumi 地址（右边是地址里的名字，发布仍是一个按钮）；选已连接的域名、写路径（实时规范化、看得到的占用防抖查询、看不到的由服务端报 `lp_path_taken`），有修改时「保存地址 / 发到新地址」与「取消」，没发布的改了能撤销；地址行上有效但没保存的修改，点「发布」也照它发；已发布写地址（复制 / 打开 / 二维码）、生效时间（`routes: queued` 写「稍后生效」）与 Ptengine 采集情况；表单允许来源不含新域名时提示并一键加入。企划交接来的页面：企划引用的 Ptengine 档案下只有一个已连接的域名时预选它。改地址 = 发到新地址、旧地址下线（Kumi 托管的 /s/ 301 到客户域名，应用发布地址仍可打开，客户域名上的旧地址 1 分钟内 404）；下线、进回收站同样把边缘副本撤掉（平台关了应用发布时撤不掉，503 `lp_takedown_unavailable`，下线 / 回收 / 删除都不继续）。
 
 ## 8. 运维要点
 

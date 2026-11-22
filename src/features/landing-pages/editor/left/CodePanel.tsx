@@ -15,7 +15,7 @@ import { PageCodeSection } from "../../code/PageCodeSection";
  *   （先过编辑器的打开校验：要有格式标记、不能有内联样式和脚本，不合格不换、原样保留）。应用后撤销栈重新开始。
  * 记住上次看的那一段（同一个页面内切换左栏页签不丢）。
  */
-export function CodePanel({ pageId, handle, locked, onApply }: { pageId: string; handle: LpEditorHandle; locked: boolean; onApply: (source: string) => string | null }) {
+export function CodePanel({ pageId, handle, locked, onApply, domainId }: { pageId: string; handle: LpEditorHandle; locked: boolean; onApply: (source: string) => string | null; domainId?: string | null }) {
   const [part, setPart] = useState<"tags" | "source">(() => (sessionStorage.getItem("kumi.lp.codePart") === "source" ? "source" : "tags"));
   const pick = (v: "tags" | "source") => {
     setPart(v);
@@ -38,7 +38,7 @@ export function CodePanel({ pageId, handle, locked, onApply }: { pageId: string;
           ]}
         />
       </div>
-      {part === "tags" ? <PageCodeSection pageId={pageId} locked={locked} /> : <SourcePanel handle={handle} locked={locked} onApply={onApply} />}
+      {part === "tags" ? <PageCodeSection pageId={pageId} locked={locked} domainId={domainId} /> : <SourcePanel handle={handle} locked={locked} onApply={onApply} />}
     </div>
   );
 }

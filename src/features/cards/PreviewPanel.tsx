@@ -86,7 +86,8 @@ export function PreviewPanel(p: { preview: PreviewView; args: Record<string, unk
   // 发布 / 暂停 / 恢复表单或落地页（module_publish，设计 §14-1）：地址、这次的改动、挡着发布的问题
   if (p.preview.component === "module_publish") return <ModulePublishPreview data={p.preview.data as unknown as ModulePublishPreviewData} />;
   // 添加客户自定义域名（domain_add，server/domains/tools.ts）：主机名、档案、两条 DNS 记录、Ptengine 登记情况
-  if (p.preview.component === "domain_add") return <DomainAddPreview data={p.preview.data as unknown as DomainAddPreviewData} />;
+  // 卡上可以「换一个」档案（只在能修改时给，editable /profileAssetId）
+  if (p.preview.component === "domain_add") return <DomainAddPreview data={p.preview.data as unknown as DomainAddPreviewData} args={p.args} onArgs={p.editing ? p.onArgs : undefined} />;
   return <ChannelPreview {...p} preview={p.preview as PreviewView & { component: PreviewComponent }} />;
 }
 

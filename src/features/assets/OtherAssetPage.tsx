@@ -27,6 +27,7 @@ import { LpComponentView } from "@/features/landing-pages/components/LpComponent
 import { UiConfigAssetView } from "../ui-config/UiConfigAssetView";
 import { DesignSpecView } from "@/features/design-spec/DesignSpecView";
 import { ProfileView } from "@/features/ptengine/ProfileView";
+import { DomainView } from "@/features/domains/DomainView";
 
 const ARTIFACT_KINDS = new Set(["page", "file", "app"]);
 type Detail = { asset: LibraryItem; data: any; ancestors: { id: string; name: string }[] };
@@ -92,7 +93,7 @@ export function OtherAssetPage({ assetId, data: boot, refresh }: { assetId: stri
   const back = () => go(ancestors.length ? { name: "assets", folderId: ancestors[ancestors.length - 1].id } : { name: "assets" });
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header data-slot="page-bar" data-page-width={asset.kind === "table" ? undefined : asset.kind === "design_spec" ? "standard" : "reading"} className="flex items-center gap-2 border-b border-divider px-3 py-3 sm:px-6">
+      <header data-slot="page-bar" data-page-width={asset.kind === "table" ? undefined : asset.kind === "design_spec" || asset.kind === "domain" ? "standard" : "reading"} className="flex items-center gap-2 border-b border-divider px-3 py-3 sm:px-6">
         <Button variant="ghost" size="icon-sm" aria-label={t("返回资产库")} onClick={back}>
           <ArrowLeft />
         </Button>
@@ -117,7 +118,8 @@ export function OtherAssetPage({ assetId, data: boot, refresh }: { assetId: stri
               <Share2 />
               {t("分享")}
             </Button>
-            <Button
+            {/* 域名的删除在详情里（有已发布页面时要先列出页面、可全部下线后删除），页头不再放 */}
+            {asset.kind !== "domain" && <Button
               variant="ghost"
               size="sm"
               onClick={() =>
@@ -126,7 +128,7 @@ export function OtherAssetPage({ assetId, data: boot, refresh }: { assetId: stri
               }
             >
               {deleteCopy(asset).confirmLabel}
-            </Button>
+            </Button>}
           </>
         )}
         {(renamable || transferable) && (
@@ -177,6 +179,9 @@ export function OtherAssetPage({ assetId, data: boot, refresh }: { assetId: stri
         ) : asset.kind === "ptengine_profile" ? (
           // Ptengine 档案：连接状态与重新连接、采集域名、追踪代码、用在哪（src/features/ptengine/ProfileView.tsx）
           <ProfileView assetId={asset.id} onChanged={load} />
+        ) : asset.kind === "domain" ? (
+          // 域名：状态与接入指引、Ptengine 采集、这个域名下的页面、归属与历史、删除（src/features/domains/DomainView.tsx）
+          <DomainView assetId={asset.id} onChanged={load} onDeleted={back} />
         ) : asset.kind === "template" ? (
           <TemplateBody data={data} canUse={canEditRole(boot.workspace.role)} onUse={() => setUsingTemplate(true)} />
         ) : (

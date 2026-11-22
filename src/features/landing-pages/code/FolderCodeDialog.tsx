@@ -12,6 +12,7 @@ import { applyLine, displayName, moveItem, newSnippet, snippetIssue, type CodeSn
 import { RedeployNotice } from "./RedeployNotice";
 import { SnippetForm } from "./SnippetForm";
 import { SnippetList } from "./SnippetList";
+import { PtengineTagRow } from "./PtengineTagRow";
 import { useCodeList } from "./useCodeList";
 
 type ApiErr = Error & { code?: string; details?: Record<string, unknown> };
@@ -322,6 +323,8 @@ export function FolderCodeDialog({ folder, onClose }: { folder: { id: string; na
                         </DropdownMenu>
                       </div>
                     )}
+                    {/* 只读：发到绑了 Ptengine 档案的域名时自动带上追踪代码（不用在文件夹里加） */}
+                    <PtengineTagRow folder codes={[]} />
                     <SnippetList entries={entries} canEdit={canEdit} onOpen={open} onToggle={toggle} onDelete={setDeleting} onMove={move} />
                   </div>
                 )}

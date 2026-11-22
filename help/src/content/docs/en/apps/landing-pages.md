@@ -97,12 +97,12 @@ The top of the publish page shows publishing status (which version is live, whet
 - **Page audit**: where the page sends requests, which scripts it references, and how heavy it is.
 
 **Address & versions** has:
-- **Address**: one address for desktop and mobile. When app publishing is set up for the workspace the page goes to its own site; otherwise Kumi hosts it. **Change address** publishes to the new address and takes the old one offline.
+- **Address**: one address for desktop and mobile. By default it's a Kumi address (its own site when app publishing is set up for the workspace, otherwise hosted by Kumi) — nothing to choose, just click **Publish**. Once you've connected your own domain (Library → Domain), the address becomes one row, `[domain ▾] / [path]`: pick a connected domain from the list (domains still being set up are grayed out with their progress; the last item, **Add domain…**, adds one on the spot), type a path on the right (empty means the root path), and the full address shows below as you type, with a note right there if the path is taken or invalid. If the page is already live, **Publish to new address** first confirms what happens to the old address: an old Kumi address redirects to the new one, and an old address on a domain stops working within 1 minute. For pages on a domain this area also shows the Ptengine status (ready / waiting for you to add it in Ptengine / profile needs reconnecting), and warns — with a one-click fix — when a form on the page only accepts submissions from other addresses.
 - **Pre-publish check**: the same checks as Page check in the editor.
 - **Versions**: recent versions; you can switch the live page to any of them.
 - **Plan information**: only on pages made from a plan — persona, product, channel, goal and core value proposition, with **Open plan** (see [Turn a plan into a landing page](/en/apps/plan-to-page/)).
 - **This page in the ontology**: after publishing, the page and its daily numbers go into the ontology; add a **Conversion goal** (for example "claim a trial = submit the form"). When the ontology already has ads pointing at this address, an **Ad landing page match** row appears.
-- **Other outputs**: **Download ZIP to self-host** (put it on your own server; opens, clicks and submissions are still recorded under Data) and **Copy the built page to assets** (a page asset you can @-mention in conversations and share). **Custom domain** and **Website data (later)** are marked as coming later.
+- **Other outputs**: **Download ZIP to self-host** (put it on your own server; opens, clicks and submissions are still recorded under Data) and **Copy the built page to assets** (a page asset you can @-mention in conversations and share). **Website data (later)** is marked as coming later.
 
 ## See the results
 

@@ -20,9 +20,12 @@ export function LeftPanel({
   componentsKey,
   onSaveSelection,
   onApplySource,
+  domainId,
   className,
 }: {
   pageId: string;
+  /** 页面记着的客户域名（代码标签里 Ptengine 追踪代码那一行） */
+  domainId?: string | null;
   session: EditorSession;
   tab: LeftTab;
   onTab: (t: LeftTab) => void;
@@ -62,7 +65,7 @@ export function LeftPanel({
         {tab === "layers" && <LayersPanel session={session} locked={locked} componentsKey={componentsKey} />}
         {tab === "components" && <ComponentsPanel handle={session.handle} locked={locked} refreshKey={componentsKey} onSaveSelection={onSaveSelection} />}
         {tab === "fonts" && <FontsPanel handle={session.handle} locked={locked} onApplySource={onApplySource} />}
-        {tab === "code" && <CodePanel pageId={pageId} handle={session.handle} locked={locked} onApply={onApplySource} />}
+        {tab === "code" && <CodePanel pageId={pageId} handle={session.handle} locked={locked} onApply={onApplySource} domainId={domainId} />}
       </div>
     </div>
   );

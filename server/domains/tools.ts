@@ -47,6 +47,12 @@ async function resolveDomainId(ctx: Context, ref: string): Promise<string | null
   return (await repo(Domains).findOne({ where: { workspaceId: ctx.workspaceId, host: n.ascii }, select: { id: true } }))?.id ?? null;
 }
 
+// i18n-ignore：给模型看的参数说明
+const addParams = Type.Object({
+  host: Type.String({ minLength: 1, maxLength: 260, description: "完整的域名，例如 lp.brand.com（不带 https:// 和路径）" }),
+  profileAssetId: Type.Optional(Type.String({ maxLength: 80, description: "绑定的 Ptengine 档案 id（domain_status 列出的 profiles 里 permission 为 edit / manage 的）；绑了发布时自动装这个档案的追踪代码" })),
+});
+
 export async function compileDomainTools(tc: ToolContext, kit: Kit): Promise<KumiTool<ToolContext>[]> {
   const { platformDomainsConfig } = await import("../engine/cloudflare-platform.ts");
   if (!platformDomainsConfig()) return [];
@@ -74,7 +80,8 @@ export async function compileDomainTools(tc: ToolContext, kit: Kit): Promise<Kum
       records: c.records,
       registration: { state: c.calc.reg, domain: c.calc.regDomain },
     };
-    return { component: "domain_add", data: data as unknown as Record<string, unknown>, impact: [], editable: [], schema: {}, fields: {}, warnings: [] };
+    // 卡上可以「换一个」档案（只这一项可改；改后执行时 addDomain 照样核档案的编辑权限）
+    return { component: "domain_add", data: data as unknown as Record<string, unknown>, impact: [], editable: ["/profileAssetId"], schema: addParams as unknown as Record<string, unknown>, fields: {}, warnings: [] };
   });
 
   const ok = (v: unknown) => kit.textResult({ ok: true, ...(v as object) });
@@ -96,10 +103,7 @@ export async function compileDomainTools(tc: ToolContext, kit: Kit): Promise<Kum
     name: "domain_add",
     label: DOMAIN_TOOL_LABELS.domain_add,
     description: "添加客户自己的域名（如 lp.brand.com），之后落地页可以发到它上面。会出确认卡（主机名、绑定的 Ptengine 档案、要加的两条 DNS 记录），用户确认后才添加。做法见 lp-generation 的 references/domains.md。",
-    parameters: Type.Object({
-      host: Type.String({ minLength: 1, maxLength: 260, description: "完整的域名，例如 lp.brand.com（不带 https:// 和路径）" }),
-      profileAssetId: Type.Optional(Type.String({ maxLength: 80, description: "绑定的 Ptengine 档案 id（domain_status 列出的 profiles 里 permission 为 edit / manage 的）；绑了发布时自动装这个档案的追踪代码" })),
-    }),
+    parameters: addParams,
     executionMode: "sequential",
     execute: guarded<AddP>(async (p, t) => {
       const S = await import("./service.ts");

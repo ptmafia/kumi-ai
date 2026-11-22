@@ -298,6 +298,7 @@ export function LandingPageEditorPage({ id, tab = "edit", data, refresh }: { id:
             componentsKey={componentsKey}
             onSaveSelection={setSaveComp}
             onApplySource={ed.applySource}
+            domainId={record?.domain?.id ?? null}
             className={compact ? "w-[232px]" : "w-[256px]"}
           />
         )}

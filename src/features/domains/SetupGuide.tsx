@@ -11,6 +11,7 @@ import { t } from "@/lib/i18n";
 import { readStorage, writeStorage } from "@/lib/storage";
 import { cn } from "@/lib/utils";
 import type { ApiError } from "@/lib/apiClient";
+import type { DnsRecord } from "../../../shared/domains/api.ts";
 import { checkDomain, getDomain, recheckPtengine, registerPtengine, reissueDomain, restartDomain, type DomainView } from "./api";
 import { Dot } from "./DomainStatus";
 import { CAA_VALUES, CELEBRATED_KEY, certPhase, copyCells, displayHost, recordChecks, setupSteps, statusCopy, viewChanged, type RecordCheck } from "./model";
@@ -268,42 +269,56 @@ function StateBlocks({ view, actions, celebrate }: { view: DomainView; actions: 
   return <>{blocks}</>;
 }
 
-/** 两条记录的表格（每格可复制、悬停看完整名）+ 逐条检测结果 */
-export function RecordsTable({ view }: { view: DomainView }) {
-  const rows = copyCells(view.records);
-  const checks = recordChecks(view);
+/** 宽的时候四列（类型 / 主机记录 / 记录值 / 检测），窄的时候（对话里的卡片、窄屏）每条记录竖着排、格子前写名字 */
+const COLS_CHECK = "@min-[34rem]/records:grid-cols-[4.5rem_minmax(0,1.25fr)_minmax(0,1.25fr)_7.5rem]";
+const COLS = "@min-[34rem]/records:grid-cols-[4.5rem_minmax(0,1.25fr)_minmax(0,1.25fr)]";
+
+/**
+ * 两条记录的表格（每格可复制、悬停看完整名）+ 逐条检测结果。资产库接入指引、域名详情、发布页、对话里添加域名的确认卡与结果卡共用：
+ * 给 view 时带「检测」一列；只给 records（还没添加，确认卡上）时没有。复制按钮的读屏名称带记录类型（「复制 TXT 主机记录」）。
+ */
+export function RecordsTable({ view, records }: { view?: DomainView; records?: DnsRecord[] }) {
+  const rows = copyCells(view?.records ?? records ?? []);
+  const checks = view ? recordChecks(view) : null;
+  const cols = checks ? COLS_CHECK : COLS;
   return (
-    <div role="table" aria-label={t("要加的 DNS 记录")} className="overflow-hidden rounded-md border border-border-soft" data-domain-records>
-      <div role="row" className="grid grid-cols-[4.5rem_minmax(0,1.25fr)_minmax(0,1.25fr)_7.5rem] gap-3 border-b border-divider bg-surface-2 px-3 py-1.5 text-caption text-ink-3">
-        <span role="columnheader">{t("类型")}</span>
-        <span role="columnheader">{t("主机记录")}</span>
-        <span role="columnheader">{t("记录值")}</span>
-        <span role="columnheader">{t("检测")}</span>
-      </div>
-      {rows.map((r) => {
-        const check = checks[r.type];
-        return (
-          <div role="row" key={r.type} className="border-b border-divider px-3 py-2.5 last:border-b-0" data-record={r.type}>
-            <div className="grid grid-cols-[4.5rem_minmax(0,1.25fr)_minmax(0,1.25fr)_7.5rem] items-start gap-3">
-              <span role="cell" className="flex flex-col">
-                <span className="text-ui font-medium text-ink">{r.type}</span>
-                <span className="text-micro text-ink-3">{r.purpose}</span>
-              </span>
-              <span role="cell" className="min-w-0">
-                <CopyCell {...r.host} host label={t("复制主机记录")} />
-              </span>
-              <span role="cell" className="min-w-0">
-                <CopyCell {...r.value} label={t("复制记录值")} />
-              </span>
-              <span role="cell" className="min-w-0" aria-live="polite">
-                <CheckText check={check} />
-              </span>
+    <div className="@container/records min-w-0">
+      <div role="table" aria-label={t("要加的 DNS 记录")} className="overflow-hidden rounded-md border border-border-soft" data-domain-records>
+        <div role="row" className={cn("hidden gap-3 border-b border-divider bg-surface-2 px-3 py-1.5 text-caption text-ink-3", "@min-[34rem]/records:grid", cols)}>
+          <span role="columnheader">{t("类型")}</span>
+          <span role="columnheader">{t("主机记录")}</span>
+          <span role="columnheader">{t("记录值")}</span>
+          {checks && <span role="columnheader">{t("检测")}</span>}
+        </div>
+        {rows.map((r) => {
+          const check = checks?.[r.type] ?? null;
+          return (
+            <div role="row" key={r.type} className="border-b border-divider px-3 py-2.5 last:border-b-0" data-record={r.type}>
+              <div className={cn("grid grid-cols-1 items-start gap-1.5", "@min-[34rem]/records:gap-3", cols)}>
+                <span role="cell" className={cn("flex items-baseline gap-2", "@min-[34rem]/records:flex-col @min-[34rem]/records:gap-0")}>
+                  <span className="text-ui font-medium text-ink">{r.type}</span>
+                  <span className="text-micro text-ink-3">{r.purpose}</span>
+                </span>
+                <span role="cell" className="flex min-w-0 flex-col gap-0.5">
+                  <span className={cn("text-micro text-ink-3", "@min-[34rem]/records:hidden")}>{t("主机记录")}</span>
+                  <CopyCell {...r.host} host label={t("复制 {type} {label}", { type: r.type, label: t("主机记录") })} />
+                </span>
+                <span role="cell" className="flex min-w-0 flex-col gap-0.5">
+                  <span className={cn("text-micro text-ink-3", "@min-[34rem]/records:hidden")}>{t("记录值")}</span>
+                  <CopyCell {...r.value} label={t("复制 {type} {label}", { type: r.type, label: t("记录值") })} />
+                </span>
+                {check && (
+                  <span role="cell" className="min-w-0" aria-live="polite">
+                    <CheckText check={check} />
+                  </span>
+                )}
+              </div>
+              {/* 检测结果的说明（实际指向、怎么改）占整行，长主机名不挤在窄列里 */}
+              {check?.note && <p className={cn("m-0 mt-1.5 text-caption [overflow-wrap:anywhere]", "@min-[34rem]/records:pl-[5.25rem]", check.tone === "err" ? "text-err-fg" : check.tone === "warn" ? "text-warn-fg" : "text-ink-3")}>{check.note}</p>}
             </div>
-            {/* 检测结果的说明（实际指向、怎么改）占整行，长主机名不挤在窄列里 */}
-            {check.note && <p className={cn("m-0 mt-1.5 pl-[5.25rem] text-caption [overflow-wrap:anywhere]", check.tone === "err" ? "text-err-fg" : check.tone === "warn" ? "text-warn-fg" : "text-ink-3")}>{check.note}</p>}
-          </div>
-        );
-      })}
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -399,7 +414,7 @@ export function guideTitle(view: DomainView): string {
  * 接入指引的正文（添加对话框原地展开、行菜单「查看接入指引」、Task 8 域名详情共用）：
  * 进度、两条记录（每格可复制）与逐条检测结果、三条提示、证书 / 冲突 / 过期状态块、Ptengine 采集登记。
  */
-export function SetupGuideBody({ view, actions, celebrate = false, onDone }: { view: DomainView; actions: GuideActions; celebrate?: boolean; onDone?: () => void }) {
+export function SetupGuideBody({ view, actions, celebrate = false, onDone, tips = true }: { view: DomainView; actions: GuideActions; celebrate?: boolean; onDone?: () => void; /** 对话里的结果卡收起三条提示（详情里看全） */ tips?: boolean }) {
   const active = view.status === "active";
   return (
     <div className="flex flex-col gap-3" data-setup-guide={view.status}>
@@ -415,7 +430,7 @@ export function SetupGuideBody({ view, actions, celebrate = false, onDone }: { v
       ) : (
         <>
           <RecordsTable view={view} />
-          <Tips view={view} />
+          {tips && <Tips view={view} />}
         </>
       )}
       <PtengineRegPanel view={view} actions={actions} />

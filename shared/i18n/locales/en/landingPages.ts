@@ -114,8 +114,6 @@ const dict: Record<string, string> = {
   "（看不到名字的档案）": "(a profile you can't see)",
   "不绑定：发布到这个域名的页面不装追踪代码": "None: pages published to this domain won't get tracking code",
   "添加后，请在域名的 DNS 服务商那里加这两条记录：": "After adding it, create these two records with your domain's DNS provider:",
-  "证明这个域名归你": "Proves you own this domain",
-  "把访问指向 Kumi": "Points visitors to Kumi",
   "这是根域名：DNS 服务商要支持 CNAME 拉平（也叫 ALIAS / ANAME），不支持时建议改用子域名，例如 lp.{host}": "This is a root domain: your DNS provider must support CNAME flattening (also called ALIAS / ANAME). If it doesn't, use a subdomain instead, such as lp.{host}",
   "Ptengine 档案设置里已经有 {domain}，访问数据会进这个档案": "{domain} is already in the Ptengine profile settings, so visit data will go to this profile",
   "还要在 Ptengine 档案设置里加上 {domain}，访问数据才会进这个档案": "Add {domain} in the Ptengine profile settings so visit data goes to this profile",

@@ -1,29 +1,46 @@
+import { useEffect, useMemo, useState } from "react";
 import { CircleCheck, Info, TriangleAlert } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
-import { CopyButton } from "@/components/CopyButton";
+import { Button } from "@/components/ui/button";
+import { Combobox } from "@/components/Combobox";
 import { t } from "@/lib/i18n";
 import type { DomainAddPreviewData } from "../../../shared/domains/agent-card";
 import { DOMAIN_VERIFY_WINDOW_MS } from "../../../shared/domains/api";
+import { listProfiles } from "@/features/domains/api";
+import { RecordsTable } from "@/features/domains/SetupGuide";
+import { coverageOf, type ProfileOption } from "@/features/domains/model";
 
-/** 一行「标签 · 值 · 复制」：值可能很长（TXT 的 token、CNAME 目标），断行不撑宽；复制按钮的名称带记录类型（读屏能分清两条） */
-function RecordField({ type, label, value }: { type: string; label: string; value: string }) {
-  return (
-    <div className="flex min-w-0 items-start gap-2">
-      <span className="w-16 shrink-0 pt-0.5 text-caption text-ink-3">{label}</span>
-      <code className="min-w-0 flex-1 break-all pt-0.5 font-mono text-caption text-ink">{value}</code>
-      <CopyButton text={value} label={t("复制 {type} {label}", { type, label })} labelClassName="sr-only" className="-my-1 shrink-0" />
-    </div>
-  );
-}
+/** 不绑定档案（参数 profileAssetId 写空串，执行时按不绑处理） */
+const NONE = "__none";
 
 /**
- * 对话里「添加域名」的确认卡正文（server/domains/tools.ts domain_add）：主机名、绑定的 Ptengine 档案、要加的两条 DNS 记录（可以先复制）、
- * Ptengine 登记情况。记录值由服务端下发，与资产库的接入指引同一份。
- * （之后可换成资产库域名的接入指引组件 SetupGuide，确认后在原地显示实时检测状态。）
+ * 对话里「添加域名」的确认卡正文（server/domains/tools.ts domain_add）：主机名、绑定的 Ptengine 档案（可以「换一个」）、要加的两条 DNS 记录（可以先复制，
+ * 与资产库接入指引同一张表）、Ptengine 登记情况。记录值由服务端下发。
+ * 换档案：确认卡的「修改后执行」（只这一项可改，editable /profileAssetId），只列能编辑的档案；登记情况按新档案的采集域名当场重算（与添加对话框同一套预判）。
  */
-export function DomainAddPreview({ data }: { data: DomainAddPreviewData }) {
+export function DomainAddPreview({ data, args, onArgs }: { data: DomainAddPreviewData; args?: Record<string, unknown>; onArgs?: (next: Record<string, unknown>) => void }) {
   const days = Math.round(DOMAIN_VERIFY_WINDOW_MS / 86_400_000);
-  const reg = data.registration;
+  const [picking, setPicking] = useState(false);
+  const [profiles, setProfiles] = useState<ProfileOption[] | null>(null);
+  const [loadError, setLoadError] = useState(false);
+  useEffect(() => {
+    if (!picking || profiles) return;
+    listProfiles().then(setProfiles, () => setLoadError(true));
+  }, [picking, profiles]);
+  // 卡上现在选的档案：改过就按参数，没改按预览
+  const edited = !!args && Object.prototype.hasOwnProperty.call(args, "profileAssetId") && String(args.profileAssetId ?? "") !== (data.profile?.id ?? "");
+  const pickedId = edited ? String(args!.profileAssetId ?? "") || null : (data.profile?.id ?? null);
+  const picked = edited && pickedId ? (profiles?.find((p) => p.id === pickedId) ?? null) : null;
+  const profileName = edited ? (picked?.name ?? null) : (data.profile?.name ?? null);
+  const options = useMemo(
+    () => [
+      { value: NONE, label: t("不绑定"), description: t("页面不带追踪代码、不计入 Ptengine 数据") },
+      ...(profiles ?? []).map((p) => ({ value: p.id, label: p.name, description: p.domains.slice(0, 3).join(" · "), keywords: p.domains, disabled: !p.editable, aside: !p.editable ? <span className="text-micro text-ink-3">{t("只有查看权限")}</span> : undefined })),
+    ],
+    [profiles],
+  );
+  // 登记情况：没改用服务端算好的；改了按新档案的采集域名当场算（主域只有服务端知道，没覆盖时写「它或它的上级域名」）
+  const cover = picked ? coverageOf(data.host, picked.domains) : null;
+  const reg = !edited ? data.registration : cover ? (cover.covered ? { state: "covered" as const, domain: cover.domain } : { state: "needs_action" as const, domain: null }) : { state: "none" as const, domain: null };
   return (
     <div className="flex min-w-0 flex-col gap-2.5 rounded-md border border-warn-border bg-surface p-3" data-domain-add-preview>
       <dl className="m-0 grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-caption">
@@ -33,24 +50,37 @@ export function DomainAddPreview({ data }: { data: DomainAddPreviewData }) {
           {data.unicode !== data.host && <span className="ml-1.5 text-ink-3">({data.host})</span>}
         </dd>
         <dt className="text-ink-3">{t("Ptengine 档案")}</dt>
-        <dd className="m-0 min-w-0 break-words text-ink">{data.profile ? data.profile.name || t("（看不到名字的档案）") : <span className="text-ink-3">{t("不绑定：发布到这个域名的页面不装追踪代码")}</span>}</dd>
+        <dd className="m-0 flex min-w-0 flex-col gap-1.5 text-ink" data-domain-add-profile={pickedId ?? "none"}>
+          <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+            {pickedId ? <span className="break-words">{profileName || t("（看不到名字的档案）")}</span> : <span className="text-ink-3">{t("不绑定：发布到这个域名的页面不装追踪代码")}</span>}
+            {onArgs && !picking && (
+              <Button type="button" variant="link" size="sm" onClick={() => setPicking(true)} data-domain-add-change-profile>
+                {t("换一个")}
+              </Button>
+            )}
+          </span>
+          {onArgs && picking &&
+            (loadError ? (
+              <span className="text-err-fg">{t("档案列表没取到，稍后再试")}</span>
+            ) : (
+              <Combobox
+                id="domain-add-profile"
+                label={t("Ptengine 档案")}
+                searchPlaceholder={t("搜索档案（名称、域名）")}
+                options={options}
+                value={pickedId ?? NONE}
+                disabled={!profiles}
+                onChange={(v) => {
+                  onArgs({ ...(args ?? {}), profileAssetId: v === NONE ? "" : v });
+                  setPicking(false);
+                }}
+              />
+            ))}
+        </dd>
       </dl>
       <div className="flex min-w-0 flex-col gap-1.5">
         <span className="text-caption text-ink-3">{t("添加后，请在域名的 DNS 服务商那里加这两条记录：")}</span>
-        <ul className="m-0 flex min-w-0 list-none flex-col gap-1.5 p-0">
-          {data.records.map((r) => (
-            <li key={r.type} className="flex min-w-0 flex-col gap-1 rounded-md border border-border-soft bg-surface-2 px-2.5 py-2" data-record={r.type}>
-              <div className="flex min-w-0 items-center gap-2">
-                <Badge variant="outline" className="font-mono">
-                  {r.type}
-                </Badge>
-                <span className="min-w-0 text-caption text-ink-3">{r.type === "TXT" ? t("证明这个域名归你") : t("把访问指向 Kumi")}</span>
-              </div>
-              <RecordField type={r.type} label={t("主机记录")} value={r.hostLabel} />
-              <RecordField type={r.type} label={t("记录值")} value={r.value} />
-            </li>
-          ))}
-        </ul>
+        <RecordsTable records={data.records} />
         {data.isApex && (
           <p className="m-0 flex items-start gap-1.5 break-words text-caption text-warn-fg">
             <TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />
@@ -64,10 +94,12 @@ export function DomainAddPreview({ data }: { data: DomainAddPreviewData }) {
           {t("Ptengine 档案设置里已经有 {domain}，访问数据会进这个档案", { domain: reg.domain })}
         </p>
       )}
-      {reg.state === "needs_action" && reg.domain && (
+      {reg.state === "needs_action" && (
         <p className="m-0 flex items-start gap-1.5 break-words text-caption text-warn-fg" data-registration="needs_action">
           <TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />
-          {t("还要在 Ptengine 档案设置里加上 {domain}，访问数据才会进这个档案", { domain: reg.domain })}
+          {reg.domain
+            ? t("还要在 Ptengine 档案设置里加上 {domain}，访问数据才会进这个档案", { domain: reg.domain })
+            : t("档案的采集范围里还没有 {host} 或它的上级域名：添加后要在 Ptengine 档案设置里加上，访问数据才会进这个档案", { host: data.unicode })}
         </p>
       )}
       <p className="m-0 flex items-start gap-1.5 break-words text-caption text-ink-3">

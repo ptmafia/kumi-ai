@@ -24,6 +24,7 @@ import { reopenPreviewMessage } from "@/features/ui-host/PreviewLive";
 import { LearnedCard } from "@/features/learn/LearnCard";
 import { isLearnedDetails } from "../../../shared/learn.ts";
 import { ModuleCreatedCard, parseCreatedModule } from "../modules/ModuleCreatedCard";
+import { DomainAddedCard, parseAddedDomain } from "../domains/DomainAddedCard";
 
 /** 渲染工具卡片时需要的这一轮上下文 */
 export type StepCardEnv = {
@@ -149,6 +150,11 @@ export const TOOL_CARDS: Record<string, (s: Step, env: StepCardEnv) => ReactNode
   module_create: (s) => {
     const c = s.status === "done" ? parseCreatedModule(s.result, s.args) : undefined;
     return c ? <ModuleCreatedCard key={`${s.id}-module`} created={c} /> : null;
+  },
+  // 落地页搭建里确认「添加域名」之后：原处挂接入指引与实时检测状态（与资产库的接入指引同一份，不靠 Agent 转述记录）
+  domain_add: (s) => {
+    const d = s.status === "done" ? parseAddedDomain(s.result) : undefined;
+    return d ? <DomainAddedCard key={`${s.id}-domain`} added={d} /> : null;
   },
   // Kumi 的「新建 Agent」：保存后挂结果卡（打开 Agent、怎么 @ 它）
   save_agent: (s) => {

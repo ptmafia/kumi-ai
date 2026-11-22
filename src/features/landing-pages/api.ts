@@ -4,7 +4,7 @@
  */
 import { api, post, put } from "@/api";
 import type { components } from "@ptengine/lp-editor-core";
-import type { LandingPageAiCheck, LandingPageAiTaskStarted, LandingPageCheck, LandingPageHost, LandingPageMedia, LandingPageRecord, LandingPageSettings, LandingPageStats, LandingPageSummary, LandingPageVersionInfo, PageAudit } from "../../../shared/landing-pages/api.ts";
+import type { LandingPageAiCheck, LandingPageAiTaskStarted, LandingPageCheck, LandingPageFormOrigins, LandingPageMedia, LandingPagePublishResult, LandingPageRecord, LandingPageSettings, LandingPageStats, LandingPageSummary, LandingPageVersionInfo, PageAudit } from "../../../shared/landing-pages/api.ts";
 import type { AiCheckKind, SeoPatch } from "../../../shared/landing-pages/seo.ts";
 import { landingRow } from "./model";
 
@@ -32,9 +32,13 @@ export const landingVersionHtml = (id: string, v: number) => api<{ html: string 
 export const restoreLandingVersion = (id: string, v: number) => post<{ rev: number }>(`/landing-pages/${enc(id)}/versions/${v}/restore`);
 export const checkLandingPage = (id: string) => api<LandingPageCheck>(`/landing-pages/${enc(id)}/check`);
 // ── 发布与数据（src/features/landing-pages/publish、data） ──
-export const publishLandingPage = (id: string, body: { version?: number; note?: string } = {}) => post<{ version: number; url: string; host: LandingPageHost }>(`/landing-pages/${enc(id)}/publish`, body);
+/** domainId / path：发到客户域名（null = 回到 Kumi 默认地址；不给 = 照页面记着的地址） */
+export const publishLandingPage = (id: string, body: { version?: number; note?: string; domainId?: string | null; path?: string } = {}) => post<LandingPagePublishResult>(`/landing-pages/${enc(id)}/publish`, body);
 export const unpublishLandingPage = (id: string) => post<LandingPageRecord>(`/landing-pages/${enc(id)}/unpublish`);
-export const changeLandingAddress = (id: string, slug: string) => post<LandingPageRecord>(`/landing-pages/${enc(id)}/address`, { slug });
+/** { slug } 改 Kumi 地址里的名字；{ domainId, path } 换到客户域名（domainId: null 回到 Kumi 默认地址）。已发布的发到新地址时多 publish */
+export const changeLandingAddress = (id: string, body: { slug: string } | { domainId: string | null; path?: string }) => post<LandingPageRecord & { publish?: LandingPagePublishResult }>(`/landing-pages/${enc(id)}/address`, body);
+/** 页面内嵌表单的「允许来源」是否已含这个客户域名（不给 domainId = 页面记着的域名） */
+export const landingFormOrigins = (id: string, domainId?: string) => api<LandingPageFormOrigins>(`/landing-pages/${enc(id)}/form-origins${domainId ? `?domainId=${enc(domainId)}` : ""}`);
 export const copyLandingToAssets = (id: string, version?: number) => post<{ id: string }>(`/landing-pages/${enc(id)}/copy-to-assets${version ? `?version=${version}` : ""}`);
 export const landingZipPath = (id: string, version?: number) => `/landing-pages/${enc(id)}/zip${version ? `?version=${version}` : ""}`;
 /** 最近 N 天（含今天，按工作空间时区，由服务端定首尾） */

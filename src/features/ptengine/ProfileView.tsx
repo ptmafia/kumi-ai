@@ -10,6 +10,7 @@ import { t } from "@/lib/i18n";
 import { ptengineProfile, type PtengineProfileDetail } from "./api";
 import { PtengineLoginDialog } from "./PtengineLoginDialog";
 import { InitCard } from "./InitChecklist";
+import { ProfileDomains } from "@/features/domains/ProfileDomains";
 
 /** 连接失效的原因说人话 */
 function reasonText(reason: string | null): string {
@@ -129,6 +130,9 @@ export function ProfileView({ assetId, onChanged }: { assetId: string; onChanged
         )}
         <p className="m-0 text-caption text-ink-3">{t("来自 Ptengine：只有这些域名上的访问会被采集。要增减，在 Ptengine 的档案设置里改，重新连接后这里会更新。")}</p>
       </section>
+
+      {/* 归在这个档案下的客户域名（发到这些域名上的落地页自动带上本档案的追踪代码；Task 8） */}
+      <ProfileDomains profileId={d.id} canAdd={d.permission === "edit" || d.permission === "manage"} />
 
       <section className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2">

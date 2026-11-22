@@ -620,7 +620,7 @@ async function fakeUi() {
       const box = await page.waitForSelector("textarea", { timeout: 20_000 });
       await sleep(600);
       const v = await box.inputValue();
-      check("建一条提醒：预填的是业务人员看得懂的一句话（没有技术条件串）", v === "落地页「CICA 修护精华 · 试用装」任何区块的流失率比上一版高 10 个百分点以上（且这一版曝光不少于 100 次）时提醒我", v.slice(0, 200));
+      check("建一条提醒：预填的是业务人员看得懂的一句话（没有技术条件串）", v === "落地页「CICA 修护精华 · 试用装」任何区块的流失率比上一版高出达到或超过 10 个百分点（且这一版曝光达到或超过 100 次）时提醒我", v.slice(0, 200));
       await shot(page, `${w}-04c-rule-prefill`);
     }
     if (w === 1440) {
@@ -702,7 +702,7 @@ async function modelUi() {
   const box = await page.waitForSelector("textarea", { timeout: 20_000 });
   await sleep(600);
   const v = await box.inputValue();
-  check("真实模型：预填的是一句业务话", !/metric\(/.test(v) && /10 个百分点/.test(v), v);
+  check("真实模型：预填的是一句业务话", !/metric\(/.test(v) && /达到或超过 10 个百分点/.test(v), v);
   await page.click('button[aria-label="发送"]');
   const card = await page.waitForSelector("[data-ontology-rule-preview]", { timeout: 300_000 }).catch(() => null);
   if (!check("真实模型：Kumi 出了建规则的确认卡", !!card, await page.evaluate(() => document.querySelector("main")?.textContent?.slice(-600) ?? ""))) return;
@@ -712,8 +712,8 @@ async function modelUi() {
   await page.click("[data-rule-tech] summary");
   const where = (await page.textContent("[data-rule-tech-where]")) ?? "";
   check(
-    "真实模型：技术细节里的条件正确（比上一版高 10 个百分点以上、曝光不少于 100、只看这一页）",
-    /^(?:[a-z_]+\.)?landing_page_block:/.test(where) && /(?:metric\(\s*['"](?:[a-z_]+\.)?block_exit_rate_change['"]\s*\)|\bexit_rate_change)\s*>=?\s*10\b/.test(where) && /impressions\s*>=\s*100\b/.test(where) && (where.includes(`"${pages.main}"`) || where.includes(`'${pages.main}'`) || where.includes("CICA 修护精华 · 试用装")),
+    "真实模型：技术细节里的条件正确（比上一版高出达到或超过 10 个百分点（>=）、曝光达到或超过 100、只看这一页）",
+    /^(?:[a-z_]+\.)?landing_page_block:/.test(where) && /(?:metric\(\s*['"](?:[a-z_]+\.)?block_exit_rate_change['"]\s*\)|\bexit_rate_change)\s*>=\s*10\b/.test(where) && /impressions\s*>=\s*100\b/.test(where) && (where.includes(`"${pages.main}"`) || where.includes(`'${pages.main}'`) || where.includes("CICA 修护精华 · 试用装")),
     where,
   );
   // 条件真的能成立：第 2 版的中段 CTA（PC、手机）比上一版高 12 个百分点，卡上「现在符合的」写着它

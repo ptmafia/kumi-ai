@@ -180,11 +180,15 @@ export function PlanEditorPage({ id, step, data, refresh }: { id: string; step?:
         saveToOntology: async (b) => {
           try {
             const r = await saveToOntology(id, b);
+            const added = r.inserted.length;
+            const updated = r.updated.length;
+            // 0 条的那一半不写
             toast.success(
-              t("已存回本体「市场与受众洞察」：新增 {a} 条，更新 {b} 条", {
-                a: r.inserted.length,
-                b: r.updated.length,
-              }),
+              added && updated
+                ? t("已存回本体「市场与受众洞察」：新增 {a} 条，更新 {b} 条", { a: added, b: updated })
+                : updated
+                  ? t("已存回本体「市场与受众洞察」：更新 {b} 条", { b: updated })
+                  : t("已存回本体「市场与受众洞察」：新增 {a} 条", { a: added }),
               {
                 description: t("别的企划和 Agent 以后都能用上这些背景"),
               },

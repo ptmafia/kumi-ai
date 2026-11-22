@@ -193,5 +193,8 @@ const dict: Record<string, string> = {
   "decisions::「等你处理」有一部分暂时取不到，点开看看": "Part of “Waiting for you” couldn’t be loaded. Open it to check",
   "decisions::「等你处理」有一部分暂时取不到 · 另有 {n} 件不急": "Part of “Waiting for you” couldn’t be loaded · {n} more can wait",
   "decisions::至少 {n} 件事等你决定": "Decisions waiting on you: {n}+",
+  "decisions::「{name}」{platform} 数据包已升级，新增 {n} 项待确认": "\"{name}\": {platform} data pack upgraded, {n} new items to confirm",
+  "decisions::去本体确认": "Confirm in the ontology",
+  "decisions::数据包新版本带来的类型和指标已放进草稿，已有的口径一项没改；发布后全团队按新的数据包取数": "The new pack version's types and metrics are in the draft and no existing definitions changed; once published, the whole team gets data through the new pack",
 };
 export default dict;

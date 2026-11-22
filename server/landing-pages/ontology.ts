@@ -409,28 +409,46 @@ export async function flushDailySyncs(): Promise<void> {
 
 // ── 落地页区块（本体的实时类型「落地页区块」，Ptengine 数据包 v3 的读动作 List-Page-Blocks）───────────
 
-/** 一次最多看这么多个在线的页面（按最近更新排；超出的标 truncated） */
-const BLOCK_PAGES_MAX = 50;
-/** 同时取几个页面的区块数据（每页两种设备，各 1–3 次 Ptengine 查询，都有 5 分钟缓存） */
+/** 一次最多看多少个页面（区块数据接上了的在线页面，按最近更新排；超出时结果带说明「只看了最近 N 页」）：默认 50，KUMI_BLOCK_PAGES_MAX 可调 */
+export function blockPagesMax(): number {
+  const v = Number(process.env.KUMI_BLOCK_PAGES_MAX);
+  return Number.isFinite(v) && v >= 1 ? Math.floor(v) : 50;
+}
+/**
+ * 同时取几个页面的区块数据。每页两种设备、各 1–3 次 Ptengine 查询（都有 5 分钟缓存，跨节点失效）；冷缓存时的总量另受 Ptengine 代理的共享限流约束
+ * （proxy.ts：每个工作空间每分钟 PTENGINE_PROXY_WORKSPACE_PER_MIN、每个档案 PTENGINE_PROXY_PROFILE_PER_MIN、同时在途 PTENGINE_PROXY_WORKSPACE_INFLIGHT，跨节点计数），
+ * 超了的页面算「这次没取到」，结果里说明
+ */
 const BLOCK_PAGES_CONCURRENCY = 4;
 
 const pct1 = (x: number | null | undefined) => (typeof x === "number" && Number.isFinite(x) ? Math.round(x * 1000) / 10 : null);
 const r1 = (x: number | null | undefined) => (typeof x === "number" && Number.isFinite(x) ? Math.round(x * 10) / 10 : null);
 
+export type BlockRecordsResult = { records: Record<string, unknown>[]; truncated: boolean; pages: number; failed: number };
+
 /**
- * 区块对象：调用者看得到的每个在线 Kumi 落地页 × 设备（PC / 手机）× 线上这一版的顶层区块一行（类型定义 server/ontology/packs/ptengine.ts blockType）。
- * 区块属性（区块名、第几块、选择器、对应企划段落）来自版本的区块清单（blocks.ts versionBlocks），不调 Ptengine；
- * 区块数据：分析状态到了区块级（Ptengine 里放着线上这一版的区块配置）时，按页面所在域名的档案经服务端内部调用取（block-metrics.ts blockMetrics，
- * 「这一版上线以来」、与编辑器数据层同一份数），权限按调用者（看不到页面 / 档案的不出数）。没到区块级 → 状态「还没接上区块数据」；
- * 这一页这次取数出错（Ptengine 暂时没回答）→ 状态「这次没取到」，别的页照常。每行带站点（档案 sid）：一个本体接多个档案时按站点分。
+ * 区块对象：调用者看得到、区块数据已经接上（Ptengine 里放着线上这一版的区块配置）的在线 Kumi 落地页 × 设备（PC / 手机）× 线上这一版的顶层区块一行
+ * （类型定义 server/ontology/packs/ptengine.ts blockType）。区块属性（区块名、第几块、选择器、对应企划段落）来自版本的区块清单（blocks.ts versionBlocks）；
+ * 区块数据按页面所在域名的档案经服务端内部调用取（block-metrics.ts blockMetrics，「这一版上线以来」、与编辑器数据层同一份数），权限按调用者（看不到页面 / 档案的不出）。
+ * 区块数据还没接上的页面不出行（「落地页区块」是看区块数据用的；页面接到哪一步在发布页「Ptengine 分析」）；这次取数出错的页面也不出行，记进 failed。
+ * pageIds：只看这几页（本体按落地页筛选时下推）。每行带站点（档案 sid）：一个本体接多个档案时按站点分。
  */
-export async function blockRecords(ctx: Context, o: { pageId?: string; signal?: AbortSignal } = {}): Promise<{ records: Record<string, unknown>[]; truncated: boolean }> {
-  const { Not, IsNull } = await import("typeorm");
-  const where = { workspaceId: ctx.workspaceId, publishedVersion: Not(IsNull()), ...(o.pageId ? { id: o.pageId } : {}) };
-  const rows = await repo(LandingPages).find({ where: where as never, select: { id: true, publishedVersion: true, updatedAt: true }, order: { updatedAt: "DESC" }, take: BLOCK_PAGES_MAX + 1 });
-  const truncated = rows.length > BLOCK_PAGES_MAX;
-  const pages = rows.slice(0, BLOCK_PAGES_MAX);
+export async function blockRecords(ctx: Context, o: { pageIds?: string[]; signal?: AbortSignal } = {}): Promise<BlockRecordsResult> {
+  const { In, IsNull, Not } = await import("typeorm");
+  const { LandingPageBlockConfigs } = await import("../db/entities.ts");
+  const want = o.pageIds?.length ? o.pageIds.slice(0, 200) : null;
+  const configs = await repo(LandingPageBlockConfigs).find({ where: { workspaceId: ctx.workspaceId, writtenConfigSha: Not(IsNull()), ...(want ? { pageId: In(want) } : {}) } as never, select: { pageId: true } });
+  if (!configs.length) return { records: [], truncated: false, pages: 0, failed: 0 };
+  const rows = await repo(LandingPages).find({
+    where: { workspaceId: ctx.workspaceId, id: In(configs.map((c) => c.pageId)), publishedVersion: Not(IsNull()) } as never,
+    select: { id: true, updatedAt: true },
+    order: { updatedAt: "DESC" },
+    take: blockPagesMax() + 1,
+  });
+  const truncated = rows.length > blockPagesMax();
+  const pages = rows.slice(0, blockPagesMax());
   const out: Record<string, unknown>[][] = new Array(pages.length);
+  let failed = 0;
   let next = 0;
   const worker = async () => {
     while (next < pages.length) {
@@ -438,14 +456,16 @@ export async function blockRecords(ctx: Context, o: { pageId?: string; signal?: 
       const i = next++;
       out[i] = await pageBlockRecords(ctx, pages[i].id).catch((e) => {
         log.warn("[landing-pages] 区块对象没取到", { pageId: pages[i].id, err: e instanceof Error ? e.message : String(e) });
+        failed++;
         return [];
       });
     }
   };
   await Promise.all(Array.from({ length: Math.min(BLOCK_PAGES_CONCURRENCY, pages.length) }, worker));
-  return { records: out.flat(), truncated };
+  return { records: out.flat(), truncated, pages: pages.length, failed };
 }
 
+/** 一页的区块行；看不到、区块数据没接上时空数组；Ptengine 这次没回答时抛（调用方记进 failed） */
 async function pageBlockRecords(ctx: Context, pageId: string): Promise<Record<string, unknown>[]> {
   const BM = await import("./block-metrics.ts");
   const { ApiError } = await import("../store");
@@ -453,11 +473,10 @@ async function pageBlockRecords(ctx: Context, pageId: string): Promise<Record<st
   try {
     state = await BM.analysisState(ctx, pageId);
   } catch (e) {
-    // 看不到这一页：不出
     if (e instanceof ApiError && (e.status === 404 || e.status === 403)) return [];
     throw e;
   }
-  if (!state.version) return [];
+  if (!state.version || state.level !== "blocks") return [];
   const { LandingPageVersions } = await import("../db/entities.ts");
   const { versionBlocks } = await import("./blocks.ts");
   const v = await repo(LandingPageVersions).findOne({ where: { workspaceId: ctx.workspaceId, pageId, version: state.version }, select: { pageId: true, workspaceId: true, blocksSha: true } });
@@ -468,22 +487,16 @@ async function pageBlockRecords(ctx: Context, pageId: string): Promise<Record<st
   const common = { page_id: pageId, page_name: pageName, version: state.version, site: state.profile?.sid ?? null, site_name: state.profile?.name ?? null };
   const out: Record<string, unknown>[] = [];
   for (const device of ["pc", "phone"] as const) {
-    let res: Awaited<ReturnType<typeof BM.blockMetrics>> | null = null;
-    let failed = false;
-    if (state.level === "blocks")
-      try {
-        res = await BM.blockMetrics(ctx, pageId, { device });
-      } catch (e) {
-        log.warn("[landing-pages] 区块数据没取到", { pageId, device, err: e instanceof Error ? e.message : String(e) });
-        failed = true;
-      }
-    const byId = new Map((res?.level === "blocks" ? res.blocks : []).map((b) => [b.id, b]));
+    const res = await BM.blockMetrics(ctx, pageId, { device });
+    // 这台设备退到了整页数据（Ptengine 里这个设备没有区块配置 / 块名对不上）：这台设备不出行
+    if (res.level !== "blocks") continue;
+    const byId = new Map(res.blocks.map((b) => [b.id, b]));
     list.forEach((b, i) => {
       const pos = i + 1;
       const m = byId.get(b.id);
-      const cur = m?.metrics ?? null;
-      const prev = m?.previous ?? null;
-      const status = failed ? "unavailable" : m ? m.status : "not_connected";
+      if (!m) return;
+      const cur = m.metrics;
+      const prev = m.previous;
       out.push({
         ...common,
         device,
@@ -493,9 +506,9 @@ async function pageBlockRecords(ctx: Context, pageId: string): Promise<Record<st
         label: `${pageName} · #${pos}${b.name && b.name !== `#${pos}` ? ` ${b.name}` : ""}`,
         selector: b.selector,
         section: b.section,
-        status,
-        is_new: m ? m.isNew : null,
-        since: res?.level === "blocks" ? (res.range?.from ?? null) : null,
+        status: m.status,
+        is_new: m.isNew,
+        since: res.range?.from ?? null,
         impressions: cur?.impressions ?? null,
         device_pv: cur && cur.impressionRate > 0 ? Math.round(cur.impressions / cur.impressionRate) : null,
         exits: cur?.exits ?? null,

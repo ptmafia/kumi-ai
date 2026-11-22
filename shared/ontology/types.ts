@@ -453,7 +453,16 @@ export type OntologySettings = {
    * 只由服务端写（设置接口不收这个字段）
    */
   defaultBasis?: DefaultBasis;
+  /**
+   * 数据包的版本记录（server/ontology/default-core.ts upgradePlatformPack）：每个平台最后一次按哪个版本合并 / 尝试升级过。
+   * 升级只认这里，不从来源上的 pack 标记推（来源会被人改、自建来源也可能带标记）；进了草稿也记，草稿被拒掉后不会反复加回。
+   * upgrade：最近一次升级进了草稿等人确认（从哪版到哪版、几项），本体页「待处理」与「等你处理」据此说明。只由服务端写
+   */
+  packs?: Partial<Record<Platform, PackRecord>>;
 };
+
+/** 一个平台的数据包版本记录（OntologySettings.packs） */
+export type PackRecord = { version: string; at: number; upgrade?: { from: string; to: string; changes: number; at: number } };
 
 /** 默认本体的口径状态（OntologySettings.defaultBasis） */
 export type DefaultBasis = {

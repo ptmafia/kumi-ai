@@ -543,57 +543,90 @@ export async function platformPackState(ctx: Context, platform: StandardPlatform
 export type PackUpgradeResult = { status: "none" } | { status: "published"; from: string; to: string } | { status: "draft"; from: string; to: string; changes: number } | { status: "failed" };
 
 /**
- * 数据包升级路径：公共本体已发布的定义里，这个平台的来源绑定记的数据包版本（pack.version）不是现在的版本时，按现在的片段合并
- * （shared/ontology/merge.ts mergeIntoExisting：数据包管的来源换成新的；新类型、新属性、新度量 / 指标、说明补上；
- * 已有的指标、度量、关系、分群一律不覆盖——口径由人定，人改过的指标原样保留），再补跨平台关系（withSiteLinks）。
- * 调用者能发布公共本体：直接发布（kind auto_apply，与官方模块补类型同一条路）；不能发布 / 发布被检查拦下：合并进草稿等人评审。
- * 没有这个平台、已经是新版本、看不到或不能改公共本体：什么都不做。导入档案（ensurePlatformPack）、发布落地页（landing-pages/ontology.ts onPagePublished）时调用。
+ * 数据包升级路径。版本只认公共本体设置里的记录 settings.packs[platform].version（不从来源上的 pack 标记推：来源会被人改、自建来源也可能带标记）。
+ * 记录不是现在的版本、本体里又有这个平台的来源时，按现在的片段合并（shared/ontology/merge.ts mergeIntoExisting：数据包管的来源换成新的；
+ * 新类型、新属性、新度量 / 指标、说明补上；已有的指标、度量、关系、分群一律不覆盖——口径由人定），再补跨平台关系（withSiteLinks）。
+ * - 合并后与已发布的一样：不发布，只记版本 → none；
+ * - 还是没人确认过的默认本体（defaultBasis.state = default）、调用者能发布：直接发布（auto_apply）→ published；
+ * - 其余（人确认过 / 人搭过、调用者不能发布、发布被检查拦下）：合并进草稿等人评审 → draft，记 upgrade { from, to, changes }（本体页「待处理」、「等你处理」据此说明）；
+ * 升级过、尝试过都记版本（进草稿也记）：草稿被拒掉后不会反复加回。并发时（conflict）重读，别人已经升级好就返回 none。
+ * 没有这个平台、看不到或不能改公共本体：什么都不做。导入档案（ensurePlatformPack）、发布落地页（landing-pages/ontology.ts onPagePublished）时调用。
  */
 export async function upgradePlatformPack(ctx: Context, platform: StandardPlatform, locale: Locale): Promise<PackUpgradeResult> {
   const pack = packOf(platform);
   const { sourcePlatform } = await import("../../shared/ontology/standard-actions.ts");
-  const versionsOf = (d: OntologyDef | null | undefined) => new Set((d?.types ?? []).filter((t) => !t.retired).flatMap((t) => (t.sources ?? []).filter((x) => sourcePlatform(x) === platform).map((x) => x.pack?.version ?? "")));
+  const hasPlatform = (d: OntologyDef | null | undefined) => (d?.types ?? []).some((t) => !t.retired && (t.sources ?? []).some((x) => sourcePlatform(x) === platform));
+  const recorded = (d: ReturnType<typeof ontologyData>) => d.settings?.packs?.[platform]?.version ?? null;
   let a: Awaited<ReturnType<typeof getOntology>>;
   try {
     a = await getOntology(ctx, "core", { need: "view" });
   } catch {
     return { status: "none" };
   }
-  const v0 = versionsOf(ontologyData(a).published);
-  if (!v0.size || (v0.size === 1 && v0.has(pack.version))) return { status: "none" };
-  const from = [...v0].filter((x) => x !== pack.version).sort()[0] ?? "";
-  try {
-    try {
-      a = await getOntology(ctx, "core", { need: "edit" });
-    } catch (e) {
-      if (e instanceof ApiError && (e.status === 403 || e.status === 404)) return { status: "none" };
-      throw e;
-    }
-    const data = ontologyData(a);
-    if (!data.published || !data.v) return { status: "none" };
-    const r = await applyPackFor(ctx, platform, { settings: { ...(data.settings?.values ?? {}) }, locale, timezone: data.settings?.timezone || "UTC", currency: data.settings?.currency || "USD" });
-    const { mergeIntoExisting } = await import("../../shared/ontology/merge.ts");
-    const upgrade = (cur: OntologyDef) => withSiteLinks(mergeIntoExisting(cur, r.fragment), locale);
-    const { updateDraft } = await import("./auto-apply.ts");
-    const { diffDefs } = await import("../../shared/ontology/diff.ts");
-    const toDraft = async () => {
-      const next = await updateDraft(ctx, a.id, (cur) => upgrade(cur));
-      return { status: "draft" as const, from, to: pack.version, changes: reviewCount(diffDefs(data.published, next)) };
-    };
-    if (ctx.apiKeyId || !canPublishOf("core", a.permission)) return await toDraft();
-    const { publishDefinition } = await import("./publish.ts");
-    try {
-      await publishDefinition(ctx, a.id, { definition: { ...upgrade(data.published), build: data.draft?.build }, keepDraft: (cur) => upgrade(cur), kind: "auto_apply", expectV: data.v });
-    } catch (e) {
-      if (e instanceof ApiError && (e.code === "publish_blocked" || e.code === "conflict")) return await toDraft();
-      throw e;
-    }
-    log.info("数据包已升级", { platform, from, to: pack.version });
-    return { status: "published", from, to: pack.version };
-  } catch (e) {
-    log.warn("数据包升级失败", { platform, err: e instanceof ApiError ? (e.code ?? e.message) : e instanceof Error ? e.message : String(e) });
-    return { status: "failed" };
+  {
+    const d0 = ontologyData(a);
+    if (!hasPlatform(d0.published) || recorded(d0) === pack.version) return { status: "none" };
   }
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      try {
+        a = await getOntology(ctx, "core", { need: "edit" });
+      } catch (e) {
+        if (e instanceof ApiError && (e.status === 403 || e.status === 404)) return { status: "none" };
+        throw e;
+      }
+      const data = ontologyData(a);
+      if (!data.published || !data.v || recorded(data) === pack.version) return { status: "none" };
+      const from = recorded(data) ?? "";
+      const r = await applyPackFor(ctx, platform, { settings: { ...(data.settings?.values ?? {}) }, locale, timezone: data.settings?.timezone || "UTC", currency: data.settings?.currency || "USD" });
+      const { mergeIntoExisting } = await import("../../shared/ontology/merge.ts");
+      const { sameJson } = await import("../../shared/ontology/hash.ts");
+      const upgrade = (cur: OntologyDef) => withSiteLinks(mergeIntoExisting(cur, r.fragment), locale);
+      const next = upgrade(data.published);
+      const t = Date.now();
+      /** 记版本（与写草稿 / 发布不在同一次写里：先做事再记，中途失败下次再试，合并本身是幂等的） */
+      const record = async (upgradeNote?: { from: string; to: string; changes: number }) => {
+        const { defaultSettings } = await import("./defs.ts");
+        await transaction(async () => {
+          await lockOntology(ctx, a.id);
+          const cur = await getOntology(ctx, "core", { need: "edit" });
+          const s0 = ontologyData(cur).settings ?? defaultSettings();
+          await writeOntology(ctx, cur, { settings: { ...s0, packs: { ...(s0.packs ?? {}), [platform]: { version: pack.version, at: t, ...(upgradeNote ? { upgrade: { ...upgradeNote, at: t } } : {}) } } } }, "edit");
+        });
+      };
+      if (sameJson(next, data.published)) {
+        await record();
+        return { status: "none" };
+      }
+      const { updateDraft } = await import("./auto-apply.ts");
+      const { diffDefs } = await import("../../shared/ontology/diff.ts");
+      const toDraft = async (): Promise<PackUpgradeResult> => {
+        const d = await updateDraft(ctx, a.id, (cur) => upgrade(cur));
+        const changes = reviewCount(diffDefs(data.published, d));
+        await record({ from, to: pack.version, changes });
+        return { status: "draft", from, to: pack.version, changes };
+      };
+      // 人确认过 / 人搭过的本体：升级一律进草稿评审（与 ensurePlatformPack 同一口径）；只有还没人确认过的默认本体直接生效
+      const fresh = data.settings?.defaultBasis?.state === "default";
+      if (!fresh || ctx.apiKeyId || !canPublishOf("core", a.permission)) return await toDraft();
+      const { publishDefinition } = await import("./publish.ts");
+      try {
+        await publishDefinition(ctx, a.id, { definition: { ...next, build: data.draft?.build }, keepDraft: (cur) => upgrade(cur), kind: "auto_apply", expectV: data.v });
+      } catch (e) {
+        if (e instanceof ApiError && e.code === "conflict") continue;
+        if (e instanceof ApiError && e.code === "publish_blocked") return await toDraft();
+        throw e;
+      }
+      await record();
+      log.info("数据包已升级", { platform, from, to: pack.version });
+      return { status: "published", from, to: pack.version };
+    } catch (e) {
+      if (e instanceof ApiError && e.code === "conflict" && attempt === 0) continue;
+      log.warn("数据包升级失败", { platform, err: e instanceof ApiError ? (e.code ?? e.message) : e instanceof Error ? e.message : String(e) });
+      return { status: "failed" };
+    }
+  }
+  return { status: "none" };
 }
 
 /**

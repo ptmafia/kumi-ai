@@ -206,7 +206,7 @@ const { casSettings } = await import("../server/landing-pages/seo.ts");
 const { recordHandoff, planSectionMetrics, SECTION_METRICS_DAYS } = await import("../server/plans/handoff.ts");
 const { sectionMetricRows } = await import("../server/plans/context.ts");
 const { parseHash: routeOf, toHash: hrefOf } = await import("../src/app/routes.ts");
-const { sectionDataRoute, sectionMetricView, sectionMetricsSource } = await import("../src/features/plans/outlineModel.ts");
+const { sectionDataRoute, sectionMetricView, sectionMetricsSource, unmatchedSections } = await import("../src/features/plans/outlineModel.ts");
 const { fmtPct, fmtSec } = await import("../src/features/landing-pages/editor/block-data/model.ts");
 
 const SECS = [{ id: "hero", name: "首屏" }, { id: "pain", name: "痛点" }, { id: "close", name: "收尾" }];
@@ -255,8 +255,10 @@ test("outline shows section metrics via handoffs：企划做成的页面上线�
   backend.blockData.set(blockKey(sid, page.url, "phone", "块-hero"), { impressions: 900, exits: 300, staySec: 3 });
   backend.blockData.set(blockKey(sid, page.url, "phone", "块-pain"), { impressions: 450, exits: 90, staySec: 6 });
   backend.blockData.set(blockKey(sid, page.url, "phone", "块-close"), { impressions: 60, exits: 60, staySec: 2 });
+  const q0 = dataQueries("page_block_metrics").length;
   const sm = await sectionMetrics(planId);
   assert.ok(sm, "有上线数据");
+  assert.equal(dataQueries("page_block_metrics").length - q0, 2, "先按上线日期定范围，每种设备只取一次");
   assert.deepEqual([sm.pageId, sm.pageName, sm.version, sm.device, sm.range.kind], [page.id, "lp.psm-main.com", 1, "phone", "since_version"]);
   assert.deepEqual(
     sm.sections.map((x: any) => [x.section, x.blockId, x.position, x.status]),
@@ -272,6 +274,9 @@ test("outline shows section metrics via handoffs：企划做成的页面上线�
   assert.equal(v.text, `曝光 ${fmtPct(sm.sections[1].impressionRate)} · 停留 ${fmtSec(sm.sections[1].avgStaySec)}`);
   assert.equal(sectionMetricView(sm, "收尾")!.note, "样本不足");
   assert.equal(sectionMetricView(sm, "企划之后改了名的段落"), null, "对不上区块的段落不显示");
+  // 企划之后改了段落名：出处行写「N 段已改名，对不上区块」
+  assert.equal(unmatchedSections(sm, ["首屏", "痛点", "收尾"]), 0);
+  assert.equal(unmatchedSections(sm, ["首屏 · 新名字", "痛点", "收尾（改）"]), 2);
   assert.match(sectionMetricsSource(sm), /^上线数据 · 落地页「lp\.psm-main\.com」第 1 版 · 这一版上线以来（.+ 起） · 手机$/);
   // 存回本体的「数据洞察」行：服务端现取的数，一段一条，没数的不记
   const rows = sectionMetricRows(sm, "zh");
@@ -285,7 +290,9 @@ test("numbers equal editor layer：点数字去的地址（编辑器数据层，
   // 这一版上线超过 14 天：近 14 天（自定义日期），编辑器按同一段日期取
   await age(page.id, 20 * 86_400_000);
   clearLiveCache();
+  const q0 = dataQueries("page_block_metrics").length;
   const sm = await sectionMetrics(planId);
+  assert.equal(dataQueries("page_block_metrics").length - q0, 2, "上线超过 14 天：直接按近 14 天取，每种设备一次");
   assert.equal(sm.range.kind, "custom");
   assert.equal(addDays(sm.range.to, -(SECTION_METRICS_DAYS - 1)), sm.range.from);
   assert.match(sectionMetricsSource(sm), /· 近 14 天 · 手机$/);

@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 import { resolveCoreCopyId, SECTION_PURPOSES, type AudienceGroup, type Outline, type OutlineSection, type PlanSectionMetrics, type SectionPurpose } from "../../../../shared/plans/schema.ts";
 import { planSectionMetrics } from "../api";
 import { gapText } from "../model";
-import { BULLET_HINT, COPY_FIELD_LABEL, COPY_FIELDS, moveSection, PURPOSE_LABEL, removeSectionPatch, reviewRows, sectionDataRoute, sectionMetricsSource, sectionMetricView, uniqueSectionName, type CopyField, type ReviewRow } from "../outlineModel";
+import { BULLET_HINT, COPY_FIELD_LABEL, COPY_FIELDS, moveSection, PURPOSE_LABEL, removeSectionPatch, reviewRows, sectionDataRoute, sectionMetricsSource, sectionMetricView, uniqueSectionName, unmatchedSections, type CopyField, type ReviewRow } from "../outlineModel";
 import { CardFrame, type CardReview } from "./Cards";
 import { usePlanEditor } from "./context";
 import { InlineText } from "./InlineText";
@@ -124,7 +124,7 @@ export function OutlineStep({ aiRunning, picked, onPick }: { aiRunning: boolean;
               <span className="min-w-0 flex-1" />
               {editable && <RegenerateMenu act="outline" disabled={aiRunning} />}
             </div>
-            {sm && <LiveDataSource sm={sm} />}
+            {sm && <LiveDataSource sm={sm} names={o.sections.map((x) => x.name)} />}
             <Board sections={o.sections} metrics={sm} />
           </>
         )}
@@ -247,7 +247,9 @@ function useSectionMetrics(planId: string, key: string): PlanSectionMetrics | nu
 }
 
 /** 构成上方的出处一行：哪一页、第几版、哪几天、哪种设备；去编辑器数据层、把这些数存回本体当数据洞察 */
-function LiveDataSource({ sm }: { sm: PlanSectionMetrics }) {
+function LiveDataSource({ sm, names }: { sm: PlanSectionMetrics; names: string[] }) {
+  // 页面上的块记着做页面时的段落名；企划之后改了名的段落对不上，如实说
+  const renamed = unmatchedSections(sm, names);
   const ed = usePlanEditor();
   const [saving, setSaving] = useState(false);
   const save = async () => {
@@ -261,8 +263,9 @@ function LiveDataSource({ sm }: { sm: PlanSectionMetrics }) {
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-md bg-surface-2 py-1.5 pr-1.5 pl-3" data-outline-live>
       <ChartNoAxesColumn aria-hidden className="size-4 shrink-0 text-ink-3" />
-      <span className="min-w-0 flex-1 text-caption text-ink-2" title={t("曝光率：打开页面的人里有多少看到了这一块；平均停留：看到的人在这一块平均停留多久。数字和编辑器的区块数据层同一份。")} data-outline-live-source>
+      <span className="min-w-0 flex-1 text-caption text-ink-2" data-outline-live-source>
         {sectionMetricsSource(sm)}
+        {renamed > 0 && <span className="text-warn-fg" data-outline-live-renamed>{t(" · {n} 段已改名，对不上区块", { n: renamed })}</span>}
       </span>
       <span className="flex shrink-0 items-center gap-0.5">
         <Button variant="ghost" size="sm" onClick={() => go(sectionDataRoute(sm))} data-outline-live-open>
@@ -276,6 +279,10 @@ function LiveDataSource({ sm }: { sm: PlanSectionMetrics }) {
           </Button>
         )}
       </span>
+      {/* 口径直接写出来（触屏、读屏都看得到），不只放在悬停提示里 */}
+      <p className="m-0 w-full pb-1 text-micro text-ink-3" data-outline-live-defs>
+        {t("曝光：打开页面的人里有多少看到了这一块；停留：看到的人在这一块平均停留多久。数字和编辑器的区块数据层同一份。")}
+      </p>
     </div>
   );
 }

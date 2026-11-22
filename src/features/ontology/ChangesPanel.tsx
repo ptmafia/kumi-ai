@@ -18,6 +18,8 @@ import { typeConsentLines } from "./ConsentsPanel";
 import { notifyConsentChanged, ONTOLOGY_CONSENT_EVENT } from "./importModel";
 import { ONTOLOGY_PENDING_EVENT, pendingFindingsLine } from "./driftModel";
 import type { OntologyDetail, Person } from "./types";
+import { packUpgradeNotices } from "../../../shared/ontology/pack-upgrade.ts";
+import { platformLabel } from "../../../shared/ontology/labels.ts";
 import { ReviewLogDrawer } from "./ReviewLogDrawer";
 import { pendingEmptyLine } from "./reviewLogModel";
 import type { CompareView } from "../../../shared/ontology/compare";
@@ -92,6 +94,22 @@ export function ChangesSection({ detail, me, people = [], onChanged, onBlocking 
         </Button>
       </div>
     ) : null;
+  // 数据包升级进了草稿（本体人确认过 / 人搭过时一律等人确认，default-core.ts upgradePlatformPack）：说清楚这一批是哪来的、在哪确认
+  const packNotes = packUpgradeNotices(detail.data).map((n) => (
+    <div key={n.platform} data-ontology-pack-upgrade={n.platform} className="flex flex-wrap items-center gap-2 rounded-lg border border-accent-ink/30 bg-accent-soft px-4 py-3">
+      <span className="min-w-0 flex-1 text-ui text-ink">
+        {(n.from
+          ? t("{platform} 数据包已升级（v{from} → v{to}），新增 {n} 项待确认", { platform: platformLabel(n.platform, n.platform), from: n.from, to: n.to, n: n.changes })
+          : t("{platform} 数据包已升级到 v{to}，新增 {n} 项待确认", { platform: platformLabel(n.platform, n.platform), to: n.to, n: n.changes })) +
+          t("：新加的类型和指标已放进草稿，已有的口径一项没改；发布后全团队按新的数据包取数。")}
+      </span>
+      {detail.canPublish && (
+        <Button size="sm" variant="secondary" onClick={() => go({ name: "ontologyCore", open: "publish" })} data-ontology-pack-upgrade-publish>
+          {t("去发布")}
+        </Button>
+      )}
+    </div>
+  ));
   const logButton =
     view && view.history > 0 ? (
       <Button size="sm" variant="ghost" onClick={() => setLogOpen(true)} data-ontology-review-log-open>
@@ -100,12 +118,13 @@ export function ChangesSection({ detail, me, people = [], onChanged, onBlocking 
       </Button>
     ) : null;
   const logDrawer = logOpen && <ReviewLogDrawer refId={ref} name={detail.name} people={people} onClose={() => setLogOpen(false)} />;
-  if (!view) return <>{confirmEl}{coreNote}</>;
+  if (!view) return <>{confirmEl}{coreNote}{packNotes}</>;
   if (!view.groups.length && !view.review && !view.findings.length)
     return (
       <>
         {confirmEl}
         {coreNote}
+        {packNotes}
         {/* 空的时候也留着入口（方案 A）：确认卡上确认过的口径改动已记为评审通过，谁、何时都查得到 */}
         <section data-ontology-changes-empty aria-labelledby="ontology-pending-empty" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-divider bg-surface px-4 py-3">
           <h2 id="ontology-pending-empty" className="m-0 shrink-0 text-ui font-semibold text-ink">
@@ -217,6 +236,7 @@ export function ChangesSection({ detail, me, people = [], onChanged, onBlocking 
     <section data-ontology-changes-pending className="flex flex-col gap-3 rounded-lg border border-warn-border bg-surface p-4">
       {confirmEl}
       {coreNote}
+      {packNotes}
       <SectionHead
         title={t("待处理 · {n} 项", { n: view.pending })}
         description={view.groups.length > 0 || view.review ? t("要人处理的本体变更：助手提出的指标口径、对象识别、分组和动作，评审通过才能发布；含个人信息的要工作空间所有者同意保存。") : undefined}

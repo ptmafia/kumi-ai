@@ -3054,5 +3054,8 @@ const dict: Record<string, string> = {
   "这个 Google Cloud 项目还没有 Google Ads API 的生产权限，只能读测试账号：到 Cloud Console「Google Ads API → 概览」申请基本权限（Basic access），批下来后不用改任何设置": "This Google Cloud project doesn't have production access to the Google Ads API yet, so it can only read test accounts: apply for Basic access under \"Google Ads API → Overview\" in the Cloud Console. Once approved, nothing else needs to change.",
   "Kumi 的 Shopify 应用缺少读取权限{scope}：在集成里点「在 Shopify 安装」重新安装，安装页上同意全部权限": "Kumi's Shopify app is missing a read permission{scope}: click \"Install on Shopify\" in the integration to reinstall, and approve every permission on the install page.",
   "这家店上 Kumi 的 Shopify 应用授权失效了（可能被卸载了）：在集成里点「在 Shopify 安装」重新安装": "Kumi's Shopify app authorization for this store is no longer valid (it may have been uninstalled): click \"Install on Shopify\" in the integration to reinstall.",
+  "{platform} 数据包已升级（v{from} → v{to}），新增 {n} 项待确认": "{platform} data pack upgraded (v{from} → v{to}): {n} new items to confirm",
+  "{platform} 数据包已升级到 v{to}，新增 {n} 项待确认": "{platform} data pack upgraded to v{to}: {n} new items to confirm",
+  "：新加的类型和指标已放进草稿，已有的口径一项没改；发布后全团队按新的数据包取数。": ". The new types and metrics are in the draft and none of your existing definitions changed; once published, the whole team gets data through the new pack.",
 };
 export default dict;

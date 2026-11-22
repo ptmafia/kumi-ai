@@ -115,7 +115,7 @@ export type Route =
   | { name: "evalSet"; setId: string }
   /** 本体：总览、公共本体、场景（id 是本体资产 id）；tab 缺省是概览 */
   | { name: "ontology" }
-  | { name: "ontologyCore"; tab?: OntologyTab; /** 对象页签：选中的类型与打开的对象；segment：只看这个分群（P1 N1） */ type?: string; oid?: string; segment?: string; /** 打开本体设置（值是要定位的设置项，空 = 只打开） */ settings?: string; /** 概览：打开「自动规则」抽屉并定位到这条规则（通知点开；P1 N5，抽屉由 N7 处理） */ rules?: string; /** 打开「用营销起步模板开始」（从集成抽屉回来时） */ start?: true; /** 打开就做的事（搭本体收尾给的链接）：发布 / 看待处理 */ open?: OntologyOpen }
+  | { name: "ontologyCore"; tab?: OntologyTab; /** 对象页签：选中的类型与打开的对象；segment：只看这个分群（P1 N1）；eq：打开时先加一个「属性 等于 值」的筛选（[属性, 值]，例如发布页「在本体里看」这页的区块） */ type?: string; oid?: string; segment?: string; eq?: [string, string]; /** 打开本体设置（值是要定位的设置项，空 = 只打开） */ settings?: string; /** 概览：打开「自动规则」抽屉并定位到这条规则（通知点开；P1 N5，抽屉由 N7 处理） */ rules?: string; /** 打开「用营销起步模板开始」（从集成抽屉回来时） */ start?: true; /** 打开就做的事（搭本体收尾给的链接）：发布 / 看待处理 */ open?: OntologyOpen }
   | { name: "ontologyScene"; id: string; tab?: OntologyTab; type?: string; oid?: string; segment?: string; rules?: string; open?: OntologyOpen }
   /** 评审单（交互卡片 §6.3） */
   | { name: "review"; reviewId: string }
@@ -450,8 +450,11 @@ function parse(raw: string): Route {
       const type = qs.get("type");
       const oid = qs.get("oid");
       const segment = qs.get("segment");
+      const eqRaw = qs.get("eq");
+      const eqCut = eqRaw ? eqRaw.indexOf(":") : -1;
+      const eq: [string, string] | null = eqRaw && eqCut > 0 && /^[a-z][a-z0-9_]{0,39}$/.test(eqRaw.slice(0, eqCut)) ? [eqRaw.slice(0, eqCut), eqRaw.slice(eqCut + 1).slice(0, 200)] : null;
       // 类型与对象只在对象页签（选中的类型、打开的对象）和关系页签（数据视图从哪个对象出发）里有意义；分群只在对象页签
-      const t = inList(ONTOLOGY_TABS, tab) && tab !== "overview" ? { tab, ...((tab === "objects" || tab === "links") && type ? { type, ...(oid ? { oid } : {}), ...(tab === "objects" && segment ? { segment } : {}) } : {}) } : {};
+      const t = inList(ONTOLOGY_TABS, tab) && tab !== "overview" ? { tab, ...((tab === "objects" || tab === "links") && type ? { type, ...(oid ? { oid } : {}), ...(tab === "objects" && segment ? { segment } : {}), ...(tab === "objects" && eq ? { eq } : {}) } : {}) } : {};
       // 本体设置只在公共本体上（场景用公共本体的设置）
       const settings = qs.get("settings");
       // 自动规则抽屉只在概览上（通知点开带 ?rules=<规则 id>）
@@ -533,7 +536,7 @@ export function backLabelKey(back: string): "chat" | "ontology" | "page" {
   return "page";
 }
 
-function ontologyQuery(r: { tab?: OntologyTab; type?: string; oid?: string; segment?: string; settings?: string; rules?: string; start?: true; open?: OntologyOpen }): string {
+function ontologyQuery(r: { tab?: OntologyTab; type?: string; oid?: string; segment?: string; eq?: [string, string]; settings?: string; rules?: string; start?: true; open?: OntologyOpen }): string {
   const p = new URLSearchParams();
   if ((!r.tab || r.tab === "overview") && r.rules) p.set("rules", r.rules);
   if (r.tab && r.tab !== "overview") {
@@ -542,6 +545,7 @@ function ontologyQuery(r: { tab?: OntologyTab; type?: string; oid?: string; segm
       p.set("type", r.type);
       if (r.oid) p.set("oid", r.oid);
       if (r.tab === "objects" && r.segment) p.set("segment", r.segment);
+      if (r.tab === "objects" && r.eq) p.set("eq", `${r.eq[0]}:${r.eq[1]}`);
     }
   }
   if (r.settings !== undefined) p.set("settings", r.settings);

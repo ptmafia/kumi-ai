@@ -321,6 +321,8 @@ const dict: Record<string, string> = {
   "只撤回了 {done} 笔，剩下 {left} 笔没撤成（页面在别处改过了）。请看一下现在的内容再改": "Undid {done} change(s); {left} couldn't be undone because the page was changed elsewhere. Check the current content before editing.",
   "页面体检做得太频繁了，{s} 秒后再试": "Page audits are running too often. Try again in {s} seconds",
   "区块指标": "Section metrics",
-  "已接上 {n} 个区块：每块的曝光率、平均停留、流失率和与上一版的对比在本体里，「今天」和自动规则能说「第 4 块流失率比上一版高 12 个百分点」。": "{n} sections connected: each section's impression rate, average time, exit rate, and comparison with the previous version are in the ontology, so Today and automated rules can say \"Section 4's exit rate is 12 points higher than the previous version\".",
+  "落地页「{name}」任何一块的流失率比上一版高 10 个百分点以上、且这一版曝光不少于 100 次时提醒我（落地页区块：metric('block_exit_rate_change') >= 10 && impressions >= 100 && page_id == \"{id}\"）": "Remind me when any section of landing page \"{name}\" has an exit rate 10+ points higher than the previous version and has been seen at least 100 times in this version (Landing page section: metric('block_exit_rate_change') >= 10 && impressions >= 100 && page_id == \"{id}\")",
+  "已接上 {n} 个区块：每块的曝光率、平均停留、流失率和与上一版的对比都在本体里，「今天」和自动规则能直接用（例如：哪一块流失率比上一版高 10 个百分点以上就提醒）。": "{n} sections connected: each section's impression rate, average time, exit rate and comparison with the previous version are in the ontology, ready for Today and automated rules (for example: remind me when a section's exit rate is 10+ points higher than the previous version).",
+  "建一条提醒": "Create a reminder",
 };
 export default dict;

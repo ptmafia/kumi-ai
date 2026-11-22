@@ -26,12 +26,21 @@ const ACTIONS: IntegrationAction[] = [
   ...KUMI_READ_ACTIONS,
 ] as IntegrationAction[];
 
-/** 调 Kumi 自己答的读动作（packs/ptengine.ts KUMI_READ_ACTIONS；权限按调用者） */
+/**
+ * 调 Kumi 自己答的读动作（packs/ptengine.ts KUMI_READ_ACTIONS；权限按调用者）。只看了一部分页面、有页面这次没取到时结果带 notice：
+ * 取数层把结果标成不完整并把这句话交给模型（「只看了最近更新的 N 个页面」「有 N 个页面这次没取到」）
+ */
 export async function callKumiAction(ctx: Context, action: string, input: Record<string, unknown>, o: { signal?: AbortSignal; maxBytes?: number }): Promise<IntegrationCallResult> {
   if (action !== BLOCK_ACTION) throw new ApiError(404, msg("集成「{name}」没有动作「{action}」"), { params: { name: "Ptengine", action }, code: "action_missing" });
-  const { blockRecords } = await import("../../landing-pages/ontology.ts");
-  const r = await blockRecords(ctx, { ...(typeof input.pageId === "string" && input.pageId ? { pageId: input.pageId } : {}), ...(o.signal ? { signal: o.signal } : {}) });
-  return toCallResult(200, r, o.maxBytes ?? Number.MAX_SAFE_INTEGER);
+  const { blockRecords, blockPagesMax } = await import("../../landing-pages/ontology.ts");
+  const ids = Array.isArray(input.pageIds) ? input.pageIds.filter((x): x is string => typeof x === "string" && !!x) : [];
+  const r = await blockRecords(ctx, { ...(ids.length ? { pageIds: ids } : {}), ...(o.signal ? { signal: o.signal } : {}) });
+  const out = toCallResult(200, { records: r.records }, o.maxBytes ?? Number.MAX_SAFE_INTEGER);
+  const notes = [
+    ...(r.truncated ? [{ message: msg("区块数据只看了最近更新的 {n} 个落地页；要看别的页，按落地页问"), params: { n: blockPagesMax() } }] : []),
+    ...(r.failed ? [{ message: msg("有 {n} 个落地页的区块数据这次没从 Ptengine 取到（稍后再问）"), params: { n: r.failed } }] : []),
+  ];
+  return notes.length ? { ...out, notices: notes } : out;
 }
 
 function asIntegration(p: LoadedProfile): SourceIntegration {

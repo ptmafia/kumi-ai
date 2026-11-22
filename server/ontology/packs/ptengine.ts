@@ -62,14 +62,16 @@ export const BLOCK_TYPE = "landing_page_block";
 export const BLOCK_ACTION = "List-Page-Blocks";
 /**
  * Kumi 自己答的 Ptengine 读动作（导入的档案、MCP 连接当成的集成都带上，调用不经档案 / MCP 分派：server/ontology/mcp-source.ts sourceCaller → server/integrations/ptengine/source.ts callKumiAction）：
- *   List-Page-Blocks { pageId? } → { records: [每个落地页 × 设备 × 区块一行] }
+ *   List-Page-Blocks { pageIds? } → { records: [每个落地页 × 设备 × 区块一行] }（按落地页筛选下推成 pageIds；只看了一部分页面时调用结果带 notice）
  */
 export const KUMI_READ_ACTIONS: readonly IntegrationAction[] = [
-  { name: BLOCK_ACTION, title: BLOCK_ACTION, description: "", method: "MCP" as never, path: "", input: { type: "object", properties: { pageId: { type: "string" } } }, effect: "read" } as IntegrationAction,
+  { name: BLOCK_ACTION, title: BLOCK_ACTION, description: "", method: "MCP" as never, path: "", input: { type: "object", properties: { pageIds: { type: "array", items: { type: "string" } } } }, effect: "read" } as IntegrationAction,
 ];
 export const isKumiReadAction = (action: string) => KUMI_READ_ACTIONS.some((a) => a.name === action);
 /** 区块 → 落地页（Kumi 官方模块的原生类型 landing_page，发布页面时建）：两边都在本体里才加（templates/index.ts withSiteLinks、landing-pages/ontology.ts） */
 export const BLOCK_PAGE_LINK = "landing_page_block_page";
+/** 两版都有数的区块（与上一版比时只算它们） */
+const BLOCK_COMPARABLE = "impressions > 0 && prev_impressions > 0";
 export function blockPageLink(tx: Tx): LinkDef {
   return {
     name: BLOCK_PAGE_LINK,
@@ -84,14 +86,12 @@ export function blockPageLink(tx: Tx): LinkDef {
   };
 }
 
-/** 区块数据状态（与编辑器数据层同一套：ok / low_sample / no_data / not_tracked，另有还没接上 Ptengine 区块数据、这次没取到） */
+/** 区块数据状态（与编辑器数据层同一套）。区块数据还没接上、这次没取到的页面不出行（取数结果里另有说明） */
 const blockStatusOptions = (tx: Tx) => [
   { value: "ok", label: tx(msg("block-status::正常")) },
   { value: "low_sample", label: tx(msg("block-status::样本不足")) },
   { value: "no_data", label: tx(msg("block-status::还没人看到")) },
   { value: "not_tracked", label: tx(msg("block-status::这台设备上没有")) },
-  { value: "not_connected", label: tx(msg("block-status::还没接上区块数据")) },
-  { value: "unavailable", label: tx(msg("block-status::这次没取到")) },
 ];
 
 function blockType(tx: Tx, integration: string): ObjectTypeDef {
@@ -109,7 +109,7 @@ function blockType(tx: Tx, integration: string): ObjectTypeDef {
         { value: "phone", label: tx(msg("手机")) },
       ],
     }),
-    prop(tx, "status", "single_select", msg("数据状态"), msg("这块现在的数可不可信：正常 / 样本不足（曝光不到 100 次）/ 还没人看到 / 这台设备上没有这块 / 还没接上区块数据 / 这次没取到。"), { options: blockStatusOptions(tx) }),
+    prop(tx, "status", "single_select", msg("数据状态"), msg("这块现在的数可不可信：正常 / 样本不足（曝光不到 100 次）/ 还没人看到 / 这台设备上没有这块。"), { options: blockStatusOptions(tx) }),
     n("impression_rate", msg("曝光率（%）"), msg("这台设备上打开页面的人里，有多少看到了这一块。")),
     n("avg_stay_seconds", msg("平均停留（秒）"), msg("看到这一块的人平均在这块停留了多少秒。")),
     n("exit_rate", msg("流失率（%）"), msg("看到这一块的人里，有多少在这一块离开了页面。")),
@@ -137,7 +137,7 @@ function blockType(tx: Tx, integration: string): ObjectTypeDef {
     title: tx(msg("落地页区块")),
     synonyms: ["区块", "落地页区块", "页面区块", "第几块", "block", "landing page section", "セクション", "LP セクション"],
     description: tx(
-      msg("Kumi 落地页上的每一块（从上往下第几块、叫什么、对应企划的哪一段），以及这一块在 PC / 手机上这一版上线以来的曝光率、平均停留、流失率和与上一版的对比（来自页面所在的 Ptengine 档案）。看「哪一块没留住人」「改版后哪块变差了」就用它。"),
+      msg("Kumi 落地页上的每一块（从上往下第几块、叫什么、对应企划的哪一段），以及这一块在 PC / 手机上这一版上线以来的曝光率、平均停留、流失率和与上一版的对比（来自页面所在的 Ptengine 档案）。只有区块数据已经接上的页面才有。看「哪一块没留住人」「改版后哪块变差了」就用它。"),
     ),
     kind: "entity",
     origin: "source",
@@ -154,6 +154,8 @@ function blockType(tx: Tx, integration: string): ObjectTypeDef {
         input: {},
         items: "/records",
         page: NONE,
+        // 按落地页筛（从落地页对象走到它的区块、问「这一页哪块…」）：只取这几页，不翻全部在线页面
+        filters: [{ property: "page_id", ops: ["in"], param: "/pageIds" }],
         map: Object.fromEntries(props.map((p) => [p.name, field(p.name)])),
       },
     ],
@@ -169,14 +171,16 @@ function blockMetrics(tx: Tx, o: PackFragmentInput): MetricDef[] {
     metric(tx, o, { ...base, name: "block_impression_rate", title: msg("区块曝光率"), synonyms: ["曝光率", "到达率", "看到这块的比例", "block reach", "到達率"], description: msg("这台设备上打开页面的人里有多少看到了这一块：曝光次数 ÷ 这台设备上的浏览量（这一版上线以来）。"), type: "ratio", numerator: "block_impressions", denominator: "block_device_pv", format: "percent" }),
     metric(tx, o, { ...base, name: "block_avg_stay", title: msg("区块平均停留（秒）"), synonyms: ["平均停留", "停留时间", "block dwell time", "滞在時間"], description: msg("看到这一块的人平均在这块停留多少秒：停留总时长 ÷ 曝光次数（这一版上线以来）。"), type: "ratio", numerator: "block_stay", denominator: "block_impressions", format: "number" }),
     metric(tx, o, { ...base, name: "block_prev_exit_rate", title: msg("上一版区块流失率"), synonyms: ["上一版流失率", "改版前流失率", "previous exit rate"], description: msg("上一版同一块的流失率：上一版流失次数 ÷ 上一版曝光次数（上一版在线那几天，覆盖前冻结的数）。"), type: "ratio", numerator: "block_prev_exits", denominator: "block_prev_impressions", format: "percent" }),
+    metric(tx, o, { ...base, name: "block_exit_rate_cmp", title: msg("区块流失率（与上一版同一批区块）"), synonyms: ["可比区块流失率", "comparable exit rate"], description: msg("只算两版都有数的区块的流失率（流失次数 ÷ 曝光次数）：和「上一版区块流失率（同一批区块）」放在一起比，新加的区块不会把这一版拉高或拉低。"), type: "ratio", numerator: "block_cmp_exits", denominator: "block_cmp_impressions", format: "percent" }),
+    metric(tx, o, { ...base, name: "block_prev_exit_rate_cmp", title: msg("上一版区块流失率（同一批区块）"), synonyms: ["可比上一版流失率"], description: msg("只算两版都有数的区块，上一版的流失率（上一版流失次数 ÷ 上一版曝光次数）。"), type: "ratio", numerator: "block_cmp_prev_exits", denominator: "block_cmp_prev_impressions", format: "percent" }),
     metric(tx, o, {
       ...base,
       name: "block_exit_rate_change",
       title: msg("区块流失率比上一版（百分点）"),
       synonyms: ["流失率变化", "比上一版高", "改版后流失率", "exit rate change"],
-      description: msg("这一版的区块流失率减上一版的，单位是百分点：12 表示比上一版高 12 个百分点。上一版没有这块（新加的）时没有数。"),
+      description: msg("这一版的区块流失率减上一版的，单位是百分点：12 表示比上一版高 12 个百分点。只算两版都有数的区块——按区块看是那一块自己的变化；按页面合计时是同一批区块合起来的变化，新加的区块不算在内。"),
       type: "derived",
-      expr: "(block_exit_rate - block_prev_exit_rate) * 100",
+      expr: "(block_exit_rate_cmp - block_prev_exit_rate_cmp) * 100",
       format: "number",
     }),
   ];
@@ -411,6 +415,11 @@ export const ptenginePack: PlatformPack = {
         { name: "block_stay", on: BLOCK_TYPE, agg: "sum", property: "stay_seconds", title: tx(msg("区块停留总时长（秒）")) },
         { name: "block_prev_impressions", on: BLOCK_TYPE, agg: "sum", property: "prev_impressions", title: tx(msg("上一版区块曝光次数")) },
         { name: "block_prev_exits", on: BLOCK_TYPE, agg: "sum", property: "prev_exits", title: tx(msg("上一版区块流失次数")) },
+        // 与上一版比：只算两版都有数的区块（新加的、这一版还没人看到的不进分子分母，按页面合计时也是同一批区块比）
+        { name: "block_cmp_impressions", on: BLOCK_TYPE, agg: "sum", property: "impressions", filter: BLOCK_COMPARABLE, title: tx(msg("区块曝光次数（两版都有数的区块）")) },
+        { name: "block_cmp_exits", on: BLOCK_TYPE, agg: "sum", property: "exits", filter: BLOCK_COMPARABLE, title: tx(msg("区块流失次数（两版都有数的区块）")) },
+        { name: "block_cmp_prev_impressions", on: BLOCK_TYPE, agg: "sum", property: "prev_impressions", filter: BLOCK_COMPARABLE, title: tx(msg("上一版区块曝光次数（两版都有数的区块）")) },
+        { name: "block_cmp_prev_exits", on: BLOCK_TYPE, agg: "sum", property: "prev_exits", filter: BLOCK_COMPARABLE, title: tx(msg("上一版区块流失次数（两版都有数的区块）")) },
       ],
       metrics: [
         simple("site_visits", msg("网站访问次数"), ["访问量", "访问次数", "会话数", "流量", "sessions", "visits", "セッション数", "訪問数"], msg("整个网站的访问次数（会话数），回答「网站来了多少访问」。"), "site_visits", site),

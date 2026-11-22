@@ -280,3 +280,9 @@ export function sectionDataRoute(sm: PlanSectionMetrics, blockId?: string): Rout
     at: { ...(blockId ? { block: blockId } : {}), device: sm.device, ...(sm.range.kind === "custom" ? { from: sm.range.from, to: sm.range.to } : {}) },
   };
 }
+
+/** 页面上记着段落、但构成里已经没有这个名字的块数（企划之后改了段落名、删了段落）：出处行写「N 段已改名，对不上区块」 */
+export function unmatchedSections(sm: PlanSectionMetrics, names: readonly string[]): number {
+  const have = new Set(names);
+  return new Set(sm.sections.filter((x) => !have.has(x.section)).map((x) => x.section)).size;
+}

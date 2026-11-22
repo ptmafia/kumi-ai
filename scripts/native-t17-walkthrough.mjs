@@ -271,6 +271,21 @@ const sid = `t17${randomBytes(3).toString("hex")}`;
   pages.plan = planId;
   // 没做成页面的企划（对照：构成照原样，什么都不多）
   pages.bare = await newPlan("夏季新品企划（还没做成页面）", ORDER.map((k) => SEC_NAME[k]));
+  // 数据包升级等人确认：模拟老工作空间（版本记录 2、有一个来源还是 v2 的写法），人搭过的本体 → 升级进草稿，本体页「待处理」说明
+  {
+    const { getOntology, saveDraft, writeOntology } = await import("../server/ontology/defs.ts");
+    const { publish } = await import("../server/ontology/publish.ts");
+    const { upgradePlatformPack } = await import("../server/ontology/default-core.ts");
+    const cur = await getOntology(ctx, "core");
+    const def = structuredClone(cur.data.published);
+    for (const t of def.types) if (t.name === "site_visit_daily") t.sources = t.sources.map((x) => ({ ...x, pack: { ...x.pack, version: "2" } }));
+    await saveDraft(ctx, "core", { definition: def, expectedDraftHash: cur.data.draftHash });
+    await publish(ctx, "core");
+    const a = await getOntology(ctx, "core", { need: "edit" });
+    await writeOntology(ctx, a, { settings: { ...a.data.settings, packs: { ptengine: { version: "2", at: 1 } } } });
+    const up = await upgradePlatformPack(ctx, "ptengine", "zh");
+    check("备数据：人搭过的本体升级数据包进草稿", up.status === "draft", JSON.stringify(up));
+  }
 }
 } else {
   // 真实账号：登录 + 只读导入
@@ -582,6 +597,23 @@ async function fakeUi() {
     await page.locator("[data-lp-onto-blocks]").scrollIntoViewIfNeeded();
     await sleep(300);
     await shot(page, `${w}-04-publish-ontology`);
+    // 「在本体里看」带这页的筛选；「建一条提醒」把条件预填进首页输入框（不自动发送）
+    if (w === 1440) {
+      await page.click("[data-lp-onto-blocks]");
+      await page.waitForFunction(() => location.hash.includes("eq=page_id"), null, { timeout: 15_000 });
+      await page.waitForFunction(() => document.body.textContent.includes("#4 中段"), null, { timeout: 60_000 }).catch(() => {});
+      const f = await page.evaluate(() => ({ chip: document.body.textContent.includes("落地页编号"), rows: document.body.textContent.includes("CICA 修护精华 · 试用装 · #1") }));
+      check("在本体里看：带这页的筛选（落地页编号 等于 这页）", f.chip && f.rows, JSON.stringify(f));
+      await shot(page, `${w}-04b-ontology-filtered`);
+      await page.goto(`${BASE}/#/landing-pages/${pages.main}/publish`);
+      await page.waitForSelector("[data-lp-onto-blocks-rule]", { timeout: 30_000 });
+      await page.click("[data-lp-onto-blocks-rule]");
+      const box = await page.waitForSelector("textarea", { timeout: 20_000 });
+      await sleep(600);
+      const v = await box.inputValue();
+      check("建一条提醒：条件预填进首页输入框（曝光不少于 100、比上一版高 10 个百分点）", v.includes("metric('block_exit_rate_change') >= 10 && impressions >= 100") && v.includes(pages.main), v.slice(0, 200));
+      await shot(page, `${w}-04c-rule-prefill`);
+    }
     if (w === 1440) {
       // 5. 本体里的「落地页区块」
       await page.goto(`${BASE}/#/ontology/core?tab=objects&type=landing_page_block`);
@@ -597,6 +629,27 @@ async function fakeUi() {
       const toast = await page.waitForSelector("[data-sonner-toast]", { timeout: 15_000 }).then((x) => x.textContent());
       check("存回本体：记成「市场与受众洞察」7 条", /已存回本体「市场与受众洞察」：新增 7 条/.test(toast ?? ""), toast);
       await shot(page, `${w}-06-saved-insights`);
+      // 口径直接写出来
+      check("出处行下写着曝光 / 停留的口径（不只在悬停提示里）", /曝光：打开页面的人里/.test((await page.textContent("[data-outline-live-defs]")) ?? ""), "");
+      // 本体页「待处理」：数据包升级说明
+      await page.goto(`${BASE}/#/ontology/core?open=pending`);
+      const note = await page.waitForSelector("[data-ontology-pack-upgrade]", { timeout: 30_000 }).then((x) => x.textContent()).catch(() => "");
+      check("本体页说明「Ptengine 数据包已升级（v2 → v3），新增 N 项待确认」", /Ptengine 数据包已升级（v2 → v3），新增 \d+ 项待确认/.test(note ?? ""), note);
+      await page.locator("[data-ontology-pack-upgrade]").scrollIntoViewIfNeeded().catch(() => {});
+      await shot(page, `${w}-08-pack-upgrade-pending`);
+      // 企划之后改了段落名：出处行写「N 段已改名，对不上区块」
+      const pr = await page.evaluate(async (id) => (await fetch(`/api/plans/${id}`)).json(), pages.plan);
+      const outline = { ...pr.draft.outline, sections: pr.draft.outline.sections.map((x, i) => (i === 1 ? { ...x, name: `${x.name}（改）` } : x)) };
+      await page.evaluate(async ([id, rev, o]) => fetch(`/api/plans/${id}/draft`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ baseRev: rev, outline: o }) }), [pages.plan, pr.draftRev, outline]);
+      await openPlan(page, pages.plan);
+      const ren = await page.waitForSelector("[data-outline-live-renamed]", { timeout: 20_000 }).then((x) => x.textContent()).catch(() => "");
+      check("段落改名后出处行写「1 段已改名，对不上区块」", /1 段已改名，对不上区块/.test(ren ?? ""), ren);
+      await page.evaluate(() => document.querySelector("[data-outline-count]")?.scrollIntoView({ block: "start" }));
+      await sleep(300);
+      await shot(page, `${w}-09-plan-renamed`);
+      // 改回去（后面的宽度、语言还要用原来的段落名）
+      const pr2 = await page.evaluate(async (id) => (await fetch(`/api/plans/${id}`)).json(), pages.plan);
+      await page.evaluate(async ([id, rev, o]) => fetch(`/api/plans/${id}/draft`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ baseRev: rev, outline: o }) }), [pages.plan, pr2.draftRev, pr.draft.outline]);
     }
     await c.close();
   }

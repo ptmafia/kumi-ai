@@ -300,6 +300,8 @@ Ptengine 数据包 v3（`PTENGINE_PACK_VERSION = "3"`）：
 | T11 | 一次性迁移脚本；文档与三语帮助站 | S | 全部 |
 | T12 | 收尾整改批次 3 留下的单站点痕迹：① `server/integrations/ptengine/init-tool.ts` 的 `forModel` 里「本体目前接的是「X」的数据（一个本体只接一个站点）」改成按站点清单说（这个档案在不在本体里、要加进来去设置）；② 落地页类型（`server/landing-pages/ontology.ts`）加外键关系 `landing_page.site → site.site_id`，删掉 `site_name` 副本（站点名经关系从站点实体取，改名不再要后台重写）、`lp_onto_rewrite` 只留按域名换档案那一种 | S | T3 |
 
+| T13 | 落地页区块（`landing_page_block`，原生接入 Task 17 已做）接到站点清单：① 区块行按本体的站点清单过滤（现在按调用者看得到、区块数据已接上的全部页面出，每行已带 `site` = 档案 sid）；来源 `List-Page-Blocks` 不按账户展开（页面本身决定站点），在 Kumi 里按清单筛；② 加外键 `landing_page_block.site → site.site_id`，`site_name` 改经关系取；③ 数据包版本：Task 17 已用掉 v3（`PTENGINE_PACK_VERSION = "3"`），本设计 §4.2 的「数据包 v3」顺延为 v4，升级走 `upgradePlatformPack`（版本记在设置 `packs`，人确认过的本体进草稿评审） | S | T3 |
+
 关键路径：T1 → T2 → T3 →（T4、T8、T9 并行）；T5、T7 可与 T2 并行。
 
 ## 12. 需要用户确认的问题（附推荐）

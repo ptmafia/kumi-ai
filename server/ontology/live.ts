@@ -207,6 +207,8 @@ export type LiveSourceReport = {
   via?: string;
   /** 截断时只取到一部分 / 完全没取到的日期（见 LiveCoverage） */
   gaps?: { partialDays: string[]; missingDays: string[] };
+  /** 来源自己说明的不完整（Kumi 自己答的读动作：只看了最近 N 页、有页面没取到）：结果标 truncated，说明进 warnings */
+  notices?: { message: string; params?: Params }[];
 };
 
 export type LiveAdjusted = { retries: number; rangeDays?: number; pageSize?: number };
@@ -1158,6 +1160,10 @@ async function runSource(
         return;
       }
       if (!res) return;
+      if (res.notices?.length) {
+        report.truncated = true;
+        report.notices = [...(report.notices ?? []), ...res.notices];
+      }
       const data = res.data;
       if (style === "offset" && s.page!.total && data && typeof data === "object") {
         const total = Number(getPointer(data, s.page!.total));
@@ -1569,6 +1575,7 @@ async function fetchLiveRaw(ctx: Context, rt: OntologyRuntime, t: ObjectTypeDef,
   const failed: LiveFailed[] = runs.filter((r) => r.report.failed).map((r) => ({ source: r.report.label, ...r.report.failed! }));
   if (failed.length) warnings.push(partialWarning(failed));
   for (const r of runs) if (r.report.error) warnings.push({ message: r.report.error.message, params: r.report.error.params });
+  for (const r of runs) for (const n of r.report.notices ?? []) warnings.push(n);
   const ratios = runs.filter((r) => r.report.truncated).map((r) => r.report.coverage?.ratio ?? null);
   const coverage: LiveCoverage = {
     rows: rows.length,

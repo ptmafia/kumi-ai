@@ -18,7 +18,7 @@ import { randomUUID } from "node:crypto";
 import { In, IsNull } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { AssetIntegrations, AssetMcps, AssetOntologies, Assets, OntoVersions } from "../db/entities.ts";
-import { mcpPlatformOf, STANDARD_PLATFORMS } from "../../shared/ontology/standard-actions.ts";
+import { mcpPlatformOf, sourcePlatform, STANDARD_PLATFORMS, type StandardPlatform } from "../../shared/ontology/standard-actions.ts";
 import { audit, fail, now, transaction, type Context } from "../store";
 import { getAsset, hydrateDetailRow, type LoadedAsset } from "../assets/repo";
 import type { Level } from "../assets/acl";
@@ -32,7 +32,7 @@ import { issue, type Issue } from "../../shared/ontology/issues.ts";
 import { scopedLint } from "../../shared/ontology/lint.ts";
 import { findType, resolveName, type NameScope } from "../../shared/ontology/names.ts";
 import { assignSlots } from "../../shared/ontology/slots.ts";
-import { emptyDef, isMetricReuse, type ChangeClass, type ChangeOp, type Layer, type MeasureDef, type MetricDef, type ObjectTypeDef, type OntologyAssetData, type OntologyDef } from "../../shared/ontology/types.ts";
+import { emptyDef, isMetricReuse, type ChangeClass, type ChangeOp, type Layer, type MeasureDef, type MetricDef, type ObjectTypeDef, type OntologyAssetData, type OntologyDef, type OntologySettings } from "../../shared/ontology/types.ts";
 import { moduleOnlyDef } from "../../shared/ontology/answer-first.ts";
 import { validateDef, type ExprCheck } from "../../shared/ontology/validate.ts";
 import { shapeIssues } from "../../shared/ontology/structure-check.ts";
@@ -43,6 +43,19 @@ import { publishedReviews, versionReviews } from "./review-log.ts";
 import type { VersionReview } from "../../shared/ontology/review-log.ts";
 import { boundAgents, canPublishOf, coreRow, lockOntology, ontologyData, resolveOntologyId, writeOntology } from "./defs.ts";
 import { KUMI_READ_ACTIONS } from "./packs/ptengine.ts";
+
+/** 已发布定义里有来源、还没有版本记录的数据包平台：补上当前版本的记录；都有记录时 null */
+function newPackRecords(def: OntologyDef, cur: OntologySettings["packs"], t: number, packs: readonly { platform: StandardPlatform; version: string }[]): OntologySettings["packs"] | null {
+  const out = { ...(cur ?? {}) };
+  let changed = false;
+  for (const p of packs) {
+    if (out[p.platform]) continue;
+    if (!def.types.some((x) => !x.retired && (x.sources ?? []).some((s) => sourcePlatform(s) === p.platform))) continue;
+    out[p.platform] = { version: p.version, at: t };
+    changed = true;
+  }
+  return changed ? out : null;
+}
 
 /**
  * default：先答后建——空的公共本体按数据包的默认口径自动生成后发布（server/ontology/default-core.ts）。只用于还没发布过、
@@ -632,6 +645,10 @@ async function publishLocked(ctx: Context, id: string, o: LockedOpts) {
     : o.kind === "default"
       ? { settings: { ...data.settings, defaultBasis: { state: "default" as const, platforms: o.platforms ?? [], at: t, v } } }
       : {};
+  // 平台第一次进已发布的公共本体：记下它数据包的版本（之后升级只认这份记录，default-core.ts upgradePlatformPack）。
+  // 现在的各条套用路径（默认本体、导入补套、模板、数据包工具）给的都是当前版本的片段，所以第一次发布时记当前版本；已有记录的不动
+  const packsNow = l.layer === "core" ? newPackRecords(publishedDef, ("settings" in settings ? settings.settings : data.settings)?.packs, t, (await import("./packs/index.ts")).PACKS) : null;
+  if (packsNow) Object.assign(settings, { settings: { ...("settings" in settings ? settings.settings : data.settings), packs: packsNow } });
   const asset = await writeOntology(ctx, l.a, { draft, draftHash: definitionHash(draft), published: publishedDef, publishedHash: hash, v, publishedAt: t, ...settings }, "edit", { trustRecent: true });
   const input: PublishCheckInput & { v: number } = { ctx, ontology: { id, name: l.a.name, layer: l.layer, slug: l.slug }, published: l.published, next: publishedDef, changes: check.plan.changes, core: l.core?.def ?? null, kind: o.kind, v };
   for (const fn of afterPublish) await fn(input);

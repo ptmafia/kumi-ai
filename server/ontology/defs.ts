@@ -515,7 +515,9 @@ export async function patchOntology(ctx: Context, ref: string, p: OntologyPatch)
     a = await transaction(async () => {
       await lockOntology(ctx, id);
       const cur = await getAsset(ctx, id, { need: "edit", kinds: ["ontology"] });
-      const settings = await changeSettings(ctx, cur, { ...(ontologyData(cur).settings ?? defaultSettings()), ...p.settings } as OntologySettings);
+      const curSettings = ontologyData(cur).settings ?? defaultSettings();
+      // 数据包版本记录只由服务端写（upgradePlatformPack），设置接口传来的不收
+      const settings = await changeSettings(ctx, cur, { ...curSettings, ...p.settings, packs: curSettings.packs } as OntologySettings);
       const out = await writeOntology(ctx, cur, { settings });
       if (!scenario) await syncScenarioSettings(ctx, settings);
       return out;

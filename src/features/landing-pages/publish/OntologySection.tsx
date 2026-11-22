@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { ArrowUpRight } from "lucide-react";
+import { ArrowUpRight, BellPlus } from "lucide-react";
 import type { LandingPageRecord } from "../../../../shared/landing-pages/api.ts";
 import { go } from "@/app/useRoute";
 import { Button } from "@/components/ui/button";
@@ -45,7 +45,7 @@ export function OntologySection({ record, canEdit, onRecord }: { record: Landing
             </Button>
           )}
         </SettingRow>
-        <BlockMetricsRow record={record} hasType={!!onto?.published.includes(BLOCK_TYPE_NAME)} />
+        <BlockMetricsRow record={record} hasType={!!onto?.published.includes(BLOCK_TYPE_NAME)} canEdit={canEdit} />
         <GoalRow record={record} canEdit={canEdit} onRecord={onRecord} />
         {ad && (
           <>
@@ -71,7 +71,7 @@ const BLOCK_TYPE_NAME = "landing_page_block";
  * 区块指标（Task 17）：本体里有「落地页区块」、这页的区块数据接上了（分析状态到了区块级，Ptengine 里放着线上这一版的区块配置）才显示，
  * 写接上了几个区块；没接上时不放这一行（「Ptengine 分析」那一区说清楚差什么），不放假数据。
  */
-function BlockMetricsRow({ record, hasType }: { record: LandingPageRecord; hasType: boolean }) {
+function BlockMetricsRow({ record, hasType, canEdit }: { record: LandingPageRecord; hasType: boolean; canEdit: boolean }) {
   const published = record.publishedVersion !== null;
   const [n, setN] = useState<number | null>(null);
   useEffect(() => {
@@ -86,12 +86,23 @@ function BlockMetricsRow({ record, hasType }: { record: LandingPageRecord; hasTy
     };
   }, [record.id, record.publishedVersion, hasType, published]);
   if (n === null) return null;
+  // 建提醒：和别处一样在对话里建（create_rule 出确认卡），这里替他把那句话写好、预填进首页输入框（不自动发送）。
+  // 条件：这页任何一块流失率比上一版高 10 个百分点以上、且这一版曝光不少于 100 次（样本不足的不提醒）
+  const ask = t("落地页「{name}」任何一块的流失率比上一版高 10 个百分点以上、且这一版曝光不少于 100 次时提醒我（落地页区块：metric('block_exit_rate_change') >= 10 && impressions >= 100 && page_id == \"{id}\"）", { name: record.name, id: record.id });
   return (
-    <SettingRow label={t("区块指标")} hint={t("已接上 {n} 个区块：每块的曝光率、平均停留、流失率和与上一版的对比在本体里，「今天」和自动规则能说「第 4 块流失率比上一版高 12 个百分点」。", { n })}>
-      <Button variant="ghost" size="sm" onClick={() => go({ name: "ontologyCore", tab: "objects", type: BLOCK_TYPE_NAME })} data-lp-onto-blocks={n}>
-        <ArrowUpRight />
-        {t("在本体里看")}
-      </Button>
+    <SettingRow label={t("区块指标")} hint={t("已接上 {n} 个区块：每块的曝光率、平均停留、流失率和与上一版的对比都在本体里，「今天」和自动规则能直接用（例如：哪一块流失率比上一版高 10 个百分点以上就提醒）。", { n })}>
+      <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+        {canEdit && (
+          <Button variant="secondary" size="sm" onClick={() => go({ name: "home", ask })} data-lp-onto-blocks-rule>
+            <BellPlus />
+            {t("建一条提醒")}
+          </Button>
+        )}
+        <Button variant="ghost" size="sm" onClick={() => go({ name: "ontologyCore", tab: "objects", type: BLOCK_TYPE_NAME, eq: ["page_id", record.id] })} data-lp-onto-blocks={n}>
+          <ArrowUpRight />
+          {t("在本体里看")}
+        </Button>
+      </div>
     </SettingRow>
   );
 }

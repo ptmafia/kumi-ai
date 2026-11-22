@@ -686,7 +686,6 @@ const dict: Record<string, string> = {
   "全部取消": "Uncheck all",
   "一项都不勾等于不要这份提案：在顶上点「丢弃」。": "Leaving everything unchecked means you don't want this proposal: select “Discard” at the top.",
   "保存后这段的加粗 / 强调会去掉": "Saving removes the bold / emphasis in this text",
-  "曝光率：打开页面的人里有多少看到了这一块；平均停留：看到的人在这一块平均停留多久。数字和编辑器的区块数据层同一份。": "Impression rate: how many people who opened the page saw this section. Average time: how long people who saw it stayed on it. The numbers are the same as in the editor's section data layer.",
   "在编辑器里看": "View in editor",
   "把每段的上线数据记成本体里的「数据洞察」，后续企划的诉求设计、构成能直接引用": "Save each section's live data as \"Data insights\" in the ontology so later plans' messaging and outlines can cite it",
   "上线数据 · 落地页「{page}」第 {v} 版 · {range} · {device}": "Live data · Landing page \"{page}\" v{v} · {range} · {device}",
@@ -698,6 +697,10 @@ const dict: Record<string, string> = {
   "样本不足": "Too few views",
   "{where}：曝光率 {rate}，平均停留 {stay}{note}。在编辑器里看这一块": "{where}: impression rate {rate}, average time {stay}{note}. View this section in the editor",
   "（曝光不到 100 次，样本不足）": " (seen fewer than 100 times, too few views)",
+  " · {n} 段已改名，对不上区块": " · {n} renamed, no longer matched to a page section",
+  "曝光：打开页面的人里有多少看到了这一块；停留：看到的人在这一块平均停留多久。数字和编辑器的区块数据层同一份。": "Seen: how many people who opened the page saw this section. Time: how long people who saw it stayed on it on average. The numbers are the same as in the editor's section data layer.",
+  "已存回本体「市场与受众洞察」：更新 {b} 条": "Saved to the ontology (Market & audience insights): {b} updated",
+  "已存回本体「市场与受众洞察」：新增 {a} 条": "Saved to the ontology (Market & audience insights): {a} added",
 };
 
 export default dict;

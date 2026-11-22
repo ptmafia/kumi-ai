@@ -389,21 +389,26 @@ export async function pagePlanBackground(ctx: Context, pageId: string): Promise<
 
 /** 构成旁的数字最多看多少天（这一版上线更久时取最近这么多天，含今天） */
 export const SECTION_METRICS_DAYS = 14;
+/** 最多看这份企划最近做的几页 */
+const SECTION_METRICS_PAGES = 5;
 const dayAdd = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
 /**
  * 构成的上线数据：这份企划做成的页面（plans.handoffs，最近做的在前）里，第一个在线、区块清单记着企划段落、区块数据已接上（分析状态到了区块级）的那页，
  * 每个企划段落对应区块的曝光率与平均停留。取数就是编辑器数据层那一份（landing-pages/block-metrics.ts blockMetrics：权限按调用者、5 分钟缓存跨节点失效）：
- * 这一版上线不到 SECTION_METRICS_DAYS 天用「这一版上线以来」，否则近 SECTION_METRICS_DAYS 天；设备取看到首屏的人多的那种。
+ * 先按这一版的上线日期（档案时区）定范围——上线不到 SECTION_METRICS_DAYS 天用「这一版上线以来」，否则近 SECTION_METRICS_DAYS 天——每种设备只取一次；设备取看到首屏的人多的那种。
+ * 最多看最近做的 SECTION_METRICS_PAGES 页。
  * 都没有（没做成页面、没上线、没接上区块数据、看不到、Ptengine 暂时没回答）→ null：构成照原样显示，不放假数据。
  */
 export async function planSectionMetrics(ctx: Context, planId: string): Promise<PlanSectionMetrics | null> {
   const p = await loadPlan(ctx, planId, "view");
   const { settingsOf } = await import("../landing-pages/seo.ts");
   const BM = await import("../landing-pages/block-metrics.ts");
-  for (const h of p.draft.handoffs.slice(0, 20)) {
+  const { PtengineProfiles } = await import("../db/entities.ts");
+  // 只看最近做的几页（一份企划通常一两页；每页最多两次取数）
+  for (const h of p.draft.handoffs.slice(0, SECTION_METRICS_PAGES)) {
     const row = await repo(LandingPages).findOne({ where: { id: h.pageId, workspaceId: ctx.workspaceId }, select: { id: true, settings: true, publishedVersion: true } });
-    if (!row?.publishedVersion || settingsOf(row).plan?.planAssetId !== p.row.id) continue;
+    if (!row?.publishedVersion || settingsOf(row).plan?.planAssetId !== p.row.id || !settingsOf(row).plan?.sections?.length) continue;
     let name = "";
     try {
       name = (await getAsset(asUser(ctx), row.id, { need: "view", kinds: ["landing_page"], withData: false })).name;
@@ -411,14 +416,18 @@ export async function planSectionMetrics(ctx: Context, planId: string): Promise<
       continue;
     }
     const st = await BM.analysisState(ctx, row.id).catch(() => null);
-    if (!st || st.level !== "blocks") continue;
+    if (!st || st.level !== "blocks" || !st.profile || !st.publishedAt) continue;
+    // 先按这一版的上线日期（档案时区）定范围，每种设备只取一次：上线不到 N 天用「这一版上线以来」，否则近 N 天
+    const prof = await repo(PtengineProfiles).findOne({ where: { id: st.profile.id, workspaceId: ctx.workspaceId }, select: { id: true, timeZone: true } });
+    const tz = prof?.timeZone || "UTC";
+    const today = BM.dayIn(Date.now(), tz);
+    const from = dayAdd(today, -(SECTION_METRICS_DAYS - 1));
+    const custom = BM.dayIn(st.publishedAt, tz) < from;
     type R = Awaited<ReturnType<typeof BM.blockMetrics>>;
     const pick: { r: R; top: number }[] = [];
     for (const device of ["pc", "phone"] as const) {
       try {
-        let r = await BM.blockMetrics(ctx, row.id, { device });
-        if (r.level !== "blocks" || !r.range) continue;
-        if (r.range.from < dayAdd(r.range.to, -(SECTION_METRICS_DAYS - 1))) r = await BM.blockMetrics(ctx, row.id, { device, range: "custom", from: dayAdd(r.range.to, -(SECTION_METRICS_DAYS - 1)), to: r.range.to });
+        const r = await BM.blockMetrics(ctx, row.id, custom ? { device, range: "custom", from, to: today } : { device });
         if (r.level !== "blocks" || !r.range || !r.blocks.some((b) => b.section)) continue;
         pick.push({ r, top: Math.max(0, ...r.blocks.map((b) => b.metrics?.impressions ?? 0)) });
       } catch (e) {

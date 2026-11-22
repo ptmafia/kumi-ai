@@ -7,6 +7,7 @@
  *
  *   CF_ACCOUNT_ID=... CF_API_TOKEN=... node scripts/cloudflare-publish-setup.mjs [--namespace kumi-apps] [--dispatcher kumi-dispatch]
  *     [--apps-domain apps.example.com --zone example.com]   # 子域名形式：每个应用一个来源（生产推荐）
+ *     [--domains-kv <KV 命名空间 id>]   # 客户自定义域名：把路径表 KV 绑成 DOMAINS（= Kumi 的 CF_DOMAINS_KV_NAMESPACE_ID；SaaS 区与全路径路由另配，见 docs/DEPLOY.md）
  * 给了 --zone 时自动建 *.<apps-domain> 的代理 DNS 记录（AAAA 100::）与路由 *.<apps-domain>/* → dispatch Worker，已存在就跳过。
  * 注意证书：Universal SSL 只覆盖 *.<zone> 一级；apps-domain 比 zone 深一级以上（如 *.apps.example.com）需要 Advanced Certificate Manager，
  * 或者直接用 zone 本身做 apps-domain（如单独为应用准备的域名 example-apps.com）。
@@ -33,6 +34,7 @@ const dispatcher = arg("dispatcher", "kumi-dispatch");
 const outbound = `${dispatcher}-outbound`;
 const appsDomain = arg("apps-domain", "");
 const zoneName = arg("zone", "");
+const domainsKv = arg("domains-kv", "");
 const root = process.env.CF_API_BASE || "https://api.cloudflare.com/client/v4";
 const base = root + `/accounts/${account}`;
 
@@ -115,6 +117,7 @@ await deploy(dispatcher, "worker.js", {
     { type: "dispatch_namespace", name: "DISPATCHER", namespace: ns, outbound: { worker: { service: outbound }, params: [{ name: "allow" }] } },
     { type: "secret_text", name: "KUMI_DISPATCH_SECRET", text: dispatchSecret },
     ...(appsDomain ? [{ type: "plain_text", name: "APPS_DOMAIN", text: appsDomain }] : []),
+    ...(domainsKv ? [{ type: "kv_namespace", name: "DOMAINS", namespace_id: domainsKv }] : []),
   ],
 });
 await api("POST", `/workers/scripts/${dispatcher}/subdomain`, JSON.stringify({ enabled: true, previews_enabled: false }), { "Content-Type": "application/json" });

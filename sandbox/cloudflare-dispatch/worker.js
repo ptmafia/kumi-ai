@@ -11,7 +11,15 @@
  *     https://<本 Worker>.<子域>.workers.dev/{name}/
  *
  * 绑定：DISPATCHER（dispatch_namespaces，outbound → kumi-dispatch-outbound，参数 allow）；KUMI_DISPATCH_SECRET（secret，应用工具调用验签）；
- * 可选变量 APPS_DOMAIN。普通访问的出网白名单为空，工具调用的白名单来自 Kumi 签名的 x-kumi-allow。
+ * 可选变量 APPS_DOMAIN；可选 KV 绑定 DOMAINS（客户自定义域名的路径表）。普通访问的出网白名单为空，工具调用的白名单来自 Kumi 签名的 x-kumi-allow。
+ *
+ * 客户自定义域名（设计 docs/superpowers/specs/2026-11-22-domains.md §3.6）：客户把 lp.brand.com CNAME 到 Kumi 的 SaaS 区，区上的全路径路由（通配主机 + 通配路径）指向本 Worker。
+ * 主机名不属于 APPS_DOMAIN、不是 workers.dev、也不是 IP / localhost 本身，并且绑了 DOMAINS 时，按 KV 键 host:<主机> 读路径表
+ * { v, ws, routes: { "/": "lp-…", "/spring": "lp-…" }, notFound }（Kumi 按库推导整份写入，server/domains/routes.ts），按路径最长前缀分给落地页脚本：
+ *   - 没有这个键 / 没有匹配的路由 → 中性 404（不带 Kumi 品牌，noindex）；
+ *   - 路径恰好等于某条路由、没有尾斜杠 → 301 补斜杠（页面里相对路径的图片、字体靠它，同 /s/:slug）；
+ *   - 去掉前缀后转给脚本，内部主机名同应用（<脚本>.apps.internal，边缘缓存按脚本隔离）；
+ *   - /__kumi/（签名通道）一律 404，出网白名单恒为空；/robots.txt 与 /sitemap.xml 本期出 404（上线清单里记着）。
  */
 /**
  * Kumi 发布的脚本名：a-<工作空间短哈希>-<应用名>（publishScriptName）、应用商店快照 s-<12 位 hex>（server/engine/apps/store.ts）、
@@ -66,13 +74,118 @@ async function verifyToolCall(request, env, name, path, body) {
   return ok ? allow : null;
 }
 
+/** 落地页脚本名（路径表里只认它，同 APP_NAME 的 lp- 部分） */
+const LP_NAME = /^lp-[a-z0-9](?:[a-z0-9-]{1,48}[a-z0-9])$/;
+
+/** 客户自定义域名：绑了 DOMAINS，且主机名不属于 APPS_DOMAIN、不是 workers.dev、不是 IP / localhost 本身（这些走原来的应用分发） */
+export function isCustomHost(host, appsDomain, hasDomains) {
+  if (!hasDomains || !host.includes(".")) return false;
+  if (appsDomain && (host === appsDomain || host.endsWith("." + appsDomain))) return false;
+  if (host === "workers.dev" || host.endsWith(".workers.dev")) return false;
+  // IPv4 字面量；IPv6 的 hostname 带方括号
+  if (/^[0-9.]+$/.test(host) || host.startsWith("[")) return false;
+  return true;
+}
+
+/**
+ * 路径表最长前缀匹配：根 / 匹配一切；/spring 匹配 /spring 与 /spring/…，不匹配 /spring-sale。
+ * 返回 { prefix, script, path }：path 是去掉前缀后转给脚本的路径；恰好等于非根路由（没有尾斜杠）时 path 为 null（要 301 补斜杠）。
+ */
+export function matchRoute(routes, pathname) {
+  let best;
+  for (const [prefix, script] of Object.entries(routes && typeof routes === "object" ? routes : {})) {
+    if (typeof script !== "string" || !LP_NAME.test(script) || !prefix.startsWith("/")) continue;
+    const hit = prefix === "/" || pathname === prefix || pathname.startsWith(prefix + "/");
+    if (hit && (!best || prefix.length > best.prefix.length)) best = { prefix, script };
+  }
+  if (!best) return undefined;
+  if (best.prefix === "/") return { ...best, path: pathname };
+  return { ...best, path: pathname === best.prefix ? null : pathname.slice(best.prefix.length) };
+}
+
+const safeDecode = (p) => {
+  try {
+    return decodeURIComponent(p);
+  } catch {
+    return p;
+  }
+};
+/** 签名通道：/__kumi 与 /__kumi/…（解码、不分大小写后再比，编码绕不过去） */
+const isKumiChannel = (p) => /^\/__kumi(?:\/|$)/i.test(safeDecode(p));
+
+/** 中性 404 / 503：不带 Kumi 品牌，noindex，不缓存（发布后马上能看到页面） */
+function neutral(status) {
+  const title = status === 404 ? "404 Not Found" : "503 Service Unavailable";
+  return new Response(`<!doctype html><html><head><meta charset="utf-8"><meta name="robots" content="noindex"><title>${title}</title></head><body><p>${title}</p></body></html>`, {
+    status,
+    headers: { "content-type": "text/html; charset=utf-8", "x-robots-tag": "noindex", "cache-control": "no-store" },
+  });
+}
+
+/** 客户自定义域名分支 */
+async function serveCustomHost(request, env, url, host) {
+  if (url.pathname === "/robots.txt" || url.pathname === "/sitemap.xml" || isKumiChannel(url.pathname)) return neutral(404);
+  let table;
+  try {
+    table = await env.DOMAINS.get(`host:${host}`, { type: "json", cacheTtl: 60 });
+  } catch (e) {
+    // 读不到 KV 或值不是 JSON（对账会按库重写）：503 让搜索引擎稍后再来，不当成页面没了
+    console.error(`domains: 读路径表 host:${host} 失败：${e && e.message}`);
+    return neutral(503);
+  }
+  const m = table ? matchRoute(table.routes, url.pathname) : undefined;
+  if (!m) return neutral(404);
+  if (m.path === null) return Response.redirect(`${url.origin}${m.prefix}/${url.search}`, 301);
+  if (isKumiChannel(m.path)) return neutral(404);
+  return dispatch(request, env, m.script, m.path, url.search, false);
+}
+
+/**
+ * 转给用户 Worker：换成每个脚本独立的内部主机名——边缘缓存按 URL 建键，路径模式下若都用本 Worker 的主机名，
+ * 不同应用的 "/" 会共用缓存（实测串内容、更新与下线迟迟不生效）。子域名模式与客户域名也统一换掉。
+ * apps：应用分发（子域名 / 路径形式）。只有它开放 /__kumi/ 应用工具调用（只认 Kumi 签过名的）；客户域名分支传 false。
+ */
+async function dispatch(request, env, name, pathname, search, apps) {
+  const inner = new URL(pathname + search, `https://${name}.apps.internal`);
+  const headers = new Headers(request.headers);
+  headers.delete("x-kumi-verified");
+  let allow = "[]";
+  let body;
+  if (apps && pathname.startsWith("/__kumi/")) {
+    // 工具调用：只认 Kumi 签过名的；白名单作为 outbound 参数，工具代码只能访问这些主机
+    body = await request.text();
+    const verified = await verifyToolCall(request, env, name, pathname, body);
+    if (verified === null) return new Response("forbidden", { status: 403 });
+    allow = verified;
+    headers.set("x-kumi-verified", "1");
+  }
+  const forward = new Request(inner.toString(), {
+    method: request.method,
+    headers,
+    ...(body !== undefined ? { body } : request.method === "GET" || request.method === "HEAD" ? {} : { body: request.body, duplex: "half" }),
+    redirect: "manual",
+  });
+  try {
+    return await env.DISPATCHER.get(name, {}, { outbound: { allow } }).fetch(forward);
+  } catch (e) {
+    if (String(e && e.message).includes("Worker not found")) {
+      // 客户域名上不露 Kumi 的说明（路由指向的脚本不在了：对账会按库修路径表）
+      if (!apps) return neutral(404);
+      return new Response("应用不存在或已停用", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
+    }
+    throw e;
+  }
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    const host = url.hostname.toLowerCase().replace(/\.$/, "");
     let name;
     const domain = (env.APPS_DOMAIN || "").toLowerCase();
-    if (domain && url.hostname.toLowerCase().endsWith("." + domain)) {
-      name = url.hostname.slice(0, -(domain.length + 1)).toLowerCase();
+    if (isCustomHost(host, domain, !!env.DOMAINS)) return serveCustomHost(request, env, url, host);
+    if (domain && host.endsWith("." + domain)) {
+      name = host.slice(0, -(domain.length + 1));
     } else {
       const t = appTargetOf(url, request.headers.get("referer"));
       if (!t) return new Response("Kumi apps", { status: 404 });
@@ -81,32 +194,6 @@ export default {
       url.pathname = t.path;
     }
     if (!/^[a-z0-9-]{1,63}$/.test(name)) return new Response("not found", { status: 404 });
-    // 转发给应用时换成每个应用独立的内部主机名：边缘缓存按 URL 建键，路径模式下若都用本 Worker 的主机名，
-    // 不同应用的 "/" 会共用缓存（实测串内容、更新与下线迟迟不生效）。子域名模式本来就各自独立，也统一换掉。
-    const inner = new URL(url.pathname + url.search, `https://${name}.apps.internal`);
-    const headers = new Headers(request.headers);
-    headers.delete("x-kumi-verified");
-    let allow = "[]";
-    let body;
-    if (url.pathname.startsWith("/__kumi/")) {
-      // 工具调用：只认 Kumi 签过名的；白名单作为 outbound 参数，工具代码只能访问这些主机
-      body = await request.text();
-      const verified = await verifyToolCall(request, env, name, url.pathname, body);
-      if (verified === null) return new Response("forbidden", { status: 403 });
-      allow = verified;
-      headers.set("x-kumi-verified", "1");
-    }
-    const forward = new Request(inner.toString(), {
-      method: request.method,
-      headers,
-      ...(body !== undefined ? { body } : request.method === "GET" || request.method === "HEAD" ? {} : { body: request.body, duplex: "half" }),
-      redirect: "manual",
-    });
-    try {
-      return await env.DISPATCHER.get(name, {}, { outbound: { allow } }).fetch(forward);
-    } catch (e) {
-      if (String(e && e.message).includes("Worker not found")) return new Response("应用不存在或已停用", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
-      throw e;
-    }
+    return dispatch(request, env, name, url.pathname, url.search, true);
   },
 };

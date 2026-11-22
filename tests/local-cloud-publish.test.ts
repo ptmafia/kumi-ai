@@ -32,6 +32,7 @@ edge = await startLocalEdge({
   scripts: cf.scripts,
   scriptsDir: dir,
   secret: SECRET,
+  readKv: (key) => cf.kvGet(key),
 });
 Object.assign(process.env, {
   CF_DISPATCH_SECRET: SECRET,
@@ -122,6 +123,13 @@ const app = await publishFilesAsApp(
   },
   { manifest, spa: true } as any,
 );
+// 客户自定义域名：两个落地页脚本 + 路径表 KV（根 / 与 /spring），由 workerd 里的分发 Worker 按最长前缀分发
+const { publishStaticSite } = await import("../server/engine/cloudflare-publish");
+const { putRoutes } = await import("../server/domains/kv.ts");
+const page = (title: string) => ({ "/index.html": Buffer.from(`<link rel="stylesheet" href="css/a.css"><h1>${title}</h1><img src="img/a.svg">`), "/css/a.css": Buffer.from(`h1{content:"${title}"}`), "/img/a.svg": Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg"><title>${title}</title></svg>`) });
+await publishStaticSite(cfg!, "lp-rootpage01", page("根页面"), {});
+await publishStaticSite(cfg!, "lp-springpage1", page("春季页面"), {});
+await putRoutes("lp.brand.localhost", { v: 1, ws: "local", routes: { "/": "lp-rootpage01", "/spring": "lp-springpage1" }, notFound: null }, { zoneId: "local-saas", kvNamespaceId: cf.kvNamespace, publish: { accountId: CF.accountId, apiToken: CF.token } });
 const ref = apps.refOf(app.id);
 await apps.autoInstallForCreator(ctx, ref, {});
 await apps.updateInstall(ctx, ref, { toolAgents: [agentId] });
@@ -219,6 +227,32 @@ test("出网白名单在 workerd 里真实生效：工具访问白名单外的�
   assert.equal(r.isError, false);
   assert.equal(r.value.status, 403);
   assert.match(r.value.body, /blocked\.example\.org/);
+});
+
+test("客户自定义域名（workerd）：*.localhost 按路径表最长前缀分给 lp-* 脚本，子资源去掉前缀；无尾斜杠 301；/__kumi/ 与未知主机中性 404", async () => {
+  const base = `http://lp.brand.localhost:${edge!.port}`;
+  const root = await fetch(`${base}/`);
+  assert.equal(root.status, 200);
+  assert.match(await root.text(), /根页面/);
+  assert.match(await (await fetch(`${base}/css/a.css`)).text(), /根页面/);
+  const spring = await fetch(`${base}/spring/`);
+  assert.equal(spring.status, 200);
+  assert.match(await spring.text(), /春季页面/);
+  assert.match(await (await fetch(`${base}/spring/img/a.svg`)).text(), /春季页面/);
+  assert.match(await (await fetch(`${base}/spring/css/a.css`)).text(), /春季页面/);
+  const redirect = await fetch(`${base}/spring?x=1`, { redirect: "manual" });
+  assert.equal(redirect.status, 301);
+  assert.equal(redirect.headers.get("location"), `${base}/spring/?x=1`);
+  for (const url of [`${base}/__kumi/tools/save`, `${base}/robots.txt`, `http://other.brand.localhost:${edge!.port}/`]) {
+    const r = await fetch(url, { method: url.includes("__kumi") ? "POST" : "GET", ...(url.includes("__kumi") ? { body: "{}" } : {}) });
+    assert.equal(r.status, 404, url);
+    assert.equal(r.headers.get("x-robots-tag"), "noindex");
+    assert.doesNotMatch(await r.text(), /kumi/i);
+  }
+  // 应用分发不受影响：子域名照旧，多个带静态资源的脚本各出各的内容（每个脚本单独的 Miniflare 实例）
+  assert.match(await (await fetch(`http://lp-springpage1.apps.localhost:${edge!.port}/`)).text(), /春季页面/);
+  assert.match(await (await fetch(`http://lp-rootpage01.apps.localhost:${edge!.port}/`)).text(), /根页面/);
+  assert.equal((await fetch(`http://a-00000000-nope.apps.localhost:${edge!.port}/`)).status, 404);
 });
 
 test("下线：脚本换成墓碑后所有路径 410", async () => {

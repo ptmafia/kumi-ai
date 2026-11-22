@@ -13,7 +13,7 @@ import { noteText } from "@/features/automations/model";
 
 export type NotificationItem = {
   id: string;
-  kind: "share" | "transfer" | "handover" | "role" | "setup_request" | "approval_pending" | "question_pending" | "review_requested" | "review_responded" | "review_closed" | "ontology_auto_apply" | "ontology_rule" | "ontology_rule_paused" | "automation" | "automation_paused" | "automation_takeover" | "run_as_changed" | "billing" | "integration_copied" | "provider_copied" | "ontology_sync" | "shopify_privacy" | "ptengine_reconnect" | "domain_active" | "domain_attention" | "domain_expired" | "domain_ptengine_reg";
+  kind: "share" | "transfer" | "handover" | "role" | "setup_request" | "approval_pending" | "question_pending" | "review_requested" | "review_responded" | "review_closed" | "ontology_auto_apply" | "ontology_rule" | "ontology_rule_paused" | "automation" | "automation_paused" | "automation_takeover" | "run_as_changed" | "billing" | "integration_copied" | "provider_copied" | "ontology_sync" | "shopify_privacy" | "ptengine_reconnect" | "domain_active" | "domain_attention" | "domain_expired" | "domain_ptengine_reg" | "domain_orphans";
   actorName: string;
   assetId: string | null;
   assetAvailable: boolean;
@@ -195,6 +195,9 @@ export function notificationText(n: Pick<NotificationItem, "kind" | "actorName" 
       return t("域名 {name} 7 天内没有完成验证，已过期：打开域名点「重新开始」", { name });
     case "domain_ptengine_reg":
       return t("域名 {name} 还没有登记进 Ptengine 档案的采集范围，这个域名上的页面暂时不会被 Ptengine 采集", { name });
+    case "domain_orphans":
+      // 发给平台管理员：每天的路径表对账发现区里有、Kumi 里没有对应域名的自定义主机名（server/domains/routes.ts），不会自动删
+      return t("自定义域名对账发现 {count} 个没有对应域名的主机名（{name}），没有自动删除：请查看服务端日志核对后手动处理", { count: n.data.count ?? 0, name });
     case "provider_copied": {
       // 另一位所有者把模型连接复制到了自己管理的工作空间（server/provider-copy.ts）：点开回到模型连接
       const workspace = n.data.wsName ?? "";

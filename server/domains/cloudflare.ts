@@ -212,6 +212,24 @@ export async function findHostname(host: string, cfg: DomainsCf = requireDomains
   }
 }
 
+/**
+ * 列出本区全部还能用的自定义主机名（对账用，每页 1000 翻页；已删除 / 正在删除的不算）。createdAt 是 Cloudflare 的建立时间（毫秒，读不到为 null）。
+ */
+export async function listHostnames(cfg: DomainsCf = requireDomainsCf()): Promise<(HostnameView & { createdAt: number | null })[]> {
+  const out: (HostnameView & { createdAt: number | null })[] = [];
+  for (let page = 1; ; page++) {
+    const path = hostnamesPath(cfg, `?per_page=${SEARCH_PAGE_SIZE}&page=${page}`);
+    const data = envelope(await cfRequest(cfg, "GET", path), "GET", path);
+    for (const h of Array.isArray(data.result) ? data.result : []) {
+      const view = toHostnameView(h);
+      if (HOSTNAME_DEAD.has(view.status)) continue;
+      const at = Date.parse(String(h?.created_at ?? ""));
+      out.push({ ...view, createdAt: Number.isFinite(at) ? at : null });
+    }
+    if (page >= (Number(data.result_info?.total_pages) || 1)) return out;
+  }
+}
+
 /** 本区里还能用的同名记录：已删除 / 正在删除的当作没有 */
 async function findLive(host: string, cfg: DomainsCf): Promise<HostnameView | undefined> {
   const h = await findHostname(host, cfg);

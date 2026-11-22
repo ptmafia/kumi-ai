@@ -296,8 +296,10 @@ await (await import("./landing-pages/import.ts")).registerImportJob();
 await (await import("./integrations/ptengine/profiles.ts")).registerRenewJob();
 // 重计算任务（server/cluster/heavy.ts）：没有 worker 角色的节点把落地页编译、图片转换排成定时任务种类 heavy，由 worker 节点认领
 await (await import("./cluster/heavy.ts")).registerHeavyJob();
-// 客户自定义域名的检测（domain_check：验证所有权、建自定义主机名、等证书、每天巡检、进回收站时释放主机名；server/domains/jobs.ts）
+// 客户自定义域名的后台任务（domain_check 检测、domain_sync 路径表重试、domain_reconcile 对账；server/domains/jobs.ts）
 (await import("./domains/jobs.ts")).registerDomainJobs();
+// 路径表对账（domain_reconcile，平台级每天一次；平台没配自定义域名时不建）
+void (await import("./domains/routes.ts")).ensureReconcileJob().catch((e) => log.error("登记域名对账任务失败", { err: e }));
 const { startScheduler, schedulerSettled } = await import("./engine/scheduler");
 const stopScheduler = worker ? startScheduler() : () => {};
 lifecycle.markReady();

@@ -12,11 +12,12 @@
  *   - DISPATCHER 绑定是垫片：分发 Worker 调 get(name, …, {outbound:{allow}}) 时，把应用名与白名单交给本进程，由本进程把请求转给
  *     「这个应用 × 这个白名单」对应的用户 Worker 实例（第一次用到时创建，outboundService 指向绑了 allow 的 outbound Worker）。
  *     结果与真实平台一致：浏览器访问（allow 为空）不能出网，工具调用只能访问签名里的主机。
- *   - 用户 Worker 在单独的 Miniflare 实例里；发布 / 下线 / 新白名单时重建这个实例（几百毫秒，期间在途的应用请求会断开）。
+ *   - 用户 Worker 各自在单独的 Miniflare 实例里（每个「脚本 × 白名单」一个，第一次用到时创建）；发布 / 下线时丢掉这个脚本的实例重建（几百毫秒，期间在途的请求会断开）。
  *   - 没有边缘缓存、没有生效延迟（真实平台更新约 1–2 分钟）。
  *   - 客户自定义域名的路径表 KV（绑定名 DOMAINS，设计 2026-11-22-domains.md §3.6）：垫片按 Workers KV 的 get(key, type | { type, cacheTtl })
- *     接口转回本进程，由 readKv 从模拟 API 的 KV（落盘的 kv.json）里读；没有边缘缓存，写完立即可见。客户域名用 *.localhost
- *     （浏览器解析到本机），例 http://lp.brand.localhost:8788/spring/。
+ *     接口转回本进程，由 readKv 从模拟 API 的 KV（落盘的 kv.json）里读；没有边缘缓存（cacheTtl 不生效），写完立即可见。客户域名用 *.localhost
+ *     （浏览器解析到本机），例 http://lp.brand.localhost:8788/spring/：不属于 apps.localhost 的 *.localhost 走分发 Worker 的自定义域名分支
+ *     （按路径表最长前缀分给 lp-* 脚本）；127.0.0.1 / ::1 / localhost 本身仍是路径形式的应用分发。
  */
 import { createServer } from "node:http";
 import { createHash } from "node:crypto";
@@ -87,77 +88,61 @@ export async function startLocalEdge(o) {
   const appsDomain = (o.appsDomain || "apps.localhost").toLowerCase();
   const log = o.log ?? (() => {});
   const outboundSource = readFileSync(join(DISPATCH_DIR, "outbound.js"), "utf8");
-  /** 已创建的用户 Worker 实例：`${脚本}--${白名单哈希}` → { script, allow } */
-  const variants = new Map();
+  /**
+   * 用户 Worker 实例：每个「脚本 × 白名单」一个 Miniflare（里面是这个用户 Worker 和绑了 allow 的 outbound Worker），第一次用到时创建。
+   * 不把多个用户 Worker 放进同一个 Miniflare：Miniflare 的静态资源存储服务在一个实例里只有一个（服务名固定），
+   * 同一实例里多个带静态资源的 Worker 会读到同一个目录（实测：两个落地页都返回先发布的那个）。
+   */
+  const instances = new Map(); // `${脚本}--${白名单哈希}` → { script, allow, mf: Promise<Miniflare> }
   const variantName = (script, allow) => `${script}--${hash(allow)}`;
 
-  const userWorkers = () => {
-    const workers = [];
-    const allows = new Set();
-    for (const [name, v] of variants) {
-      const s = o.scripts.get(v.script);
-      if (!s) continue;
-      allows.add(v.allow);
-      const dir = join(o.scriptsDir, v.script);
-      const w = {
-        name,
-        compatibilityDate: s.metadata.compatibility_date || "2025-09-01",
-        modulesRoot: join(dir, "modules"),
-        modules: Object.keys(s.modules).map((f) => ({
-          type: "ESModule",
-          path: join(dir, "modules", f),
-        })),
-        outboundService: `outbound--${hash(v.allow)}`,
+  const workersFor = (name, script, allow) => {
+    const s = o.scripts.get(script);
+    const dir = join(o.scriptsDir, script);
+    const w = {
+      name,
+      compatibilityDate: s.metadata.compatibility_date || "2025-09-01",
+      modulesRoot: join(dir, "modules"),
+      modules: Object.keys(s.modules).map((f) => ({
+        type: "ESModule",
+        path: join(dir, "modules", f),
+      })),
+      outboundService: "outbound",
+    };
+    // 只有 main_module 放第一个：Miniflare 把第一个模块当入口
+    w.modules.sort((a, b) => (a.path.endsWith("/" + s.metadata.main_module) ? -1 : b.path.endsWith("/" + s.metadata.main_module) ? 1 : 0));
+    if (s.metadata.assets) {
+      const binding = (s.metadata.bindings || []).find((b) => b.type === "assets")?.name || "ASSETS";
+      w.assets = {
+        directory: join(dir, "assets"),
+        binding,
+        routerConfig: { has_user_worker: true },
+        assetConfig: { ...(s.metadata.assets.config || {}) },
       };
-      // 只有 main_module 放第一个：Miniflare 把第一个模块当入口
-      w.modules.sort((a, b) => (a.path.endsWith("/" + s.metadata.main_module) ? -1 : b.path.endsWith("/" + s.metadata.main_module) ? 1 : 0));
-      if (s.metadata.assets) {
-        const binding = (s.metadata.bindings || []).find((b) => b.type === "assets")?.name || "ASSETS";
-        w.assets = {
-          directory: join(dir, "assets"),
-          binding,
-          routerConfig: { has_user_worker: true },
-          assetConfig: { ...(s.metadata.assets.config || {}) },
-        };
-      }
-      workers.push(w);
     }
-    for (const allow of allows)
-      workers.push({
-        name: `outbound--${hash(allow)}`,
-        compatibilityDate: "2025-09-01",
-        modules: [{ type: "ESModule", path: "outbound.js", contents: outboundSource }],
-        bindings: { allow },
-      });
-    // Miniflare 至少要有一个 Worker
-    if (!workers.length)
-      workers.push({
-        name: "kumi-local-empty",
-        modules: true,
-        script: "export default { fetch() { return new Response('empty', { status: 404 }); } };",
-      });
-    return workers;
+    return [w, { name: "outbound", compatibilityDate: "2025-09-01", modules: [{ type: "ESModule", path: "outbound.js", contents: outboundSource }], bindings: { allow } }];
   };
 
-  const users = new Miniflare({
-    host: "127.0.0.1",
-    port: 0,
-    workers: userWorkers(),
-  });
-  await users.ready;
-  // 重建串行进行；rebuilding 是最近一次重建的 Promise
-  let rebuilding = Promise.resolve();
-  const rebuild = () => {
-    rebuilding = rebuilding
-      .then(() =>
-        users.setOptions({
-          host: "127.0.0.1",
-          port: 0,
-          workers: userWorkers(),
-        }),
-      )
-      .catch((e) => log(`本地边缘：重建用户 Worker 失败：${e?.message || e}`));
-    return rebuilding;
+  const instanceFor = async (script, allow) => {
+    const name = variantName(script, allow);
+    let v = instances.get(name);
+    if (!v) {
+      const mf = new Miniflare({ host: "127.0.0.1", port: 0, workers: workersFor(name, script, allow) });
+      v = { script, allow, mf: mf.ready.then(() => mf) };
+      instances.set(name, v);
+      v.mf.catch((e) => {
+        if (instances.get(name) === v) instances.delete(name);
+        log(`本地边缘：创建用户 Worker ${script} 失败：${e?.message || e}`);
+        void mf.dispose().catch(() => {});
+      });
+    }
+    return { name, mf: await v.mf };
+  };
+  const disposeInstance = (name) => {
+    const v = instances.get(name);
+    if (!v) return Promise.resolve();
+    instances.delete(name);
+    return v.mf.then((mf) => mf.dispose()).catch(() => {});
   };
 
   const router = async (request) => {
@@ -170,14 +155,10 @@ export async function startLocalEdge(o) {
     const script = String(route?.name ?? "");
     const allow = String(route?.allow ?? "[]");
     if (!o.scripts.has(script)) return new Response("", { status: NOT_FOUND });
-    const name = variantName(script, allow);
-    if (!variants.has(name)) {
-      variants.set(name, { script, allow });
-      await rebuild();
-    } else await rebuilding;
+    const { name, mf } = await instanceFor(script, allow);
     const headers = new Headers(request.headers);
     headers.delete(ROUTE_HEADER);
-    const worker = await users.getWorker(name);
+    const worker = await mf.getWorker(name);
     return worker.fetch(request.url, {
       method: request.method,
       headers,
@@ -254,16 +235,15 @@ export async function startLocalEdge(o) {
     template: `http://{name}.${appsDomain}:${port}/`,
     /** 脚本有变化（发布 / 下线 / 删除）时调用：丢掉旧实例，下次访问按新内容创建 */
     async scriptChanged(script) {
-      for (const [name, v] of variants) if (v.script === script) variants.delete(name);
+      await Promise.all([...instances].filter(([, v]) => v.script === script).map(([name]) => disposeInstance(name)));
       // 浏览器访问用的实例先建好，第一次打开不用等
-      if (o.scripts.has(script)) variants.set(variantName(script, "[]"), { script, allow: "[]" });
-      await rebuild();
+      if (o.scripts.has(script)) await instanceFor(script, "[]").catch(() => {});
     },
     async close() {
       await new Promise((r) => v4.close(() => r()));
       await new Promise((r) => (v6.listening ? v6.close(() => r()) : r()));
       await dispatcher.dispose();
-      await users.dispose();
+      await Promise.all([...instances.keys()].map(disposeInstance));
     },
   };
 }

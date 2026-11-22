@@ -9,6 +9,8 @@ const run = promisify(execFile);
 
 async function mockCf(state: { routes: any[]; records: any[] }) {
   const seen: string[] = [];
+  /** 部署脚本时的请求体（multipart，含 metadata 的 bindings） */
+  const puts: Record<string, string> = {};
   const server = http.createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c as Buffer);
@@ -17,7 +19,7 @@ async function mockCf(state: { routes: any[]; records: any[] }) {
     seen.push(`${req.method} ${path.split("?")[0]}`);
     const ok = (result: unknown) => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ success: true, errors: [], result }));
     if (path.startsWith("/accounts/acc/workers/dispatch/namespaces") && req.method === "GET") return ok([{ namespace_name: "kumi-apps" }]);
-    if (path.startsWith("/accounts/acc/workers/scripts/") && req.method === "PUT") return ok({});
+    if (path.startsWith("/accounts/acc/workers/scripts/") && req.method === "PUT") return (puts[path.split("/").pop()!] = body), ok({});
     if (path.endsWith("/subdomain") && req.method === "POST") return ok({});
     if (path === "/accounts/acc/workers/subdomain") return ok({ subdomain: "acme" });
     if (path.startsWith("/zones?name=")) return ok([{ id: "zone1", name: "example.com" }]);
@@ -35,7 +37,7 @@ async function mockCf(state: { routes: any[]; records: any[] }) {
     res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ success: false, errors: [{ message: "unmocked " + path }] }));
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
-  return { base: `http://127.0.0.1:${(server.address() as any).port}/client/v4`, seen, close: () => server.close() };
+  return { base: `http://127.0.0.1:${(server.address() as any).port}/client/v4`, seen, puts, close: () => server.close() };
 }
 
 test("--apps-domain + --zone：建通配 DNS（代理）与 *.apps 路由指向分发 Worker；再跑一次不重复创建；打印子域名形式的地址模板", async () => {
@@ -77,6 +79,19 @@ test("--apps-domain 不在 --zone 下时直接报错；已有记录不是代理 
     } finally {
       cf2.close();
     }
+  } finally {
+    cf.close();
+  }
+});
+
+test("--domains-kv：分发 Worker 绑上路径表 KV（DOMAINS）；不给时不绑", async () => {
+  const cf = await mockCf({ routes: [], records: [] });
+  try {
+    const env = { ...process.env, CF_API_BASE: cf.base, CF_ACCOUNT_ID: "acc", CF_API_TOKEN: "t", CF_DISPATCH_SECRET: "s" };
+    await run(process.execPath, ["scripts/cloudflare-publish-setup.mjs"], { env });
+    assert.doesNotMatch(cf.puts["kumi-dispatch"]!, /"DOMAINS"/);
+    await run(process.execPath, ["scripts/cloudflare-publish-setup.mjs", "--domains-kv", "kv123"], { env });
+    assert.match(cf.puts["kumi-dispatch"]!, /\{"type":"kv_namespace","name":"DOMAINS","namespace_id":"kv123"\}/);
   } finally {
     cf.close();
   }

@@ -47,7 +47,8 @@ import { isApex, normalizeHostStrict } from "./host.ts";
 import { dnsRecords, verifyValue } from "./token.ts";
 import { lookup, type DnsLookup } from "./dns.ts";
 import { CfDomainError, deleteHostname, ensureHostname, isTransient, readHostname, reissue as cfReissue, type HostnameView } from "./cloudflare.ts";
-import { deleteRoutes, putRoutes, readRoutes } from "./kv.ts";
+import { deleteRoutes } from "./kv.ts";
+import { syncDomainRoutes } from "./routes.ts";
 
 export const DOMAIN_KIND = "domain" as const;
 export const CHECK_JOB = "domain_check";
@@ -342,12 +343,12 @@ async function checkOnce(workspaceId: string, id: string): Promise<number | null
 }
 
 /**
- * 第一次可用时，路径表 KV 里还没有这个主机就写一份空表（之后由路径表同步按库推导整份，Task 4）；已有就不动（不覆盖已发布的路由）。
- * 失败只记日志：Worker 读不到键时出中性 404，与空表效果相同。
+ * 连上（进 active）时按库整份写一次路径表（Task 4 syncDomainRoutes：KV 不通会排 domain_sync 重试）。整份推导会盖掉上一个持有者留下的旧值。
+ * 失败只记日志：Worker 读不到键时出中性 404。
  */
 async function ensureRoutesEntry(row: DomainRow): Promise<void> {
   try {
-    if ((await readRoutes(row.host)) === null) await putRoutes(row.host, { v: row.routesRev, ws: wsHash(row.workspaceId), routes: {}, notFound: null });
+    await syncDomainRoutes(row.id);
   } catch (e) {
     log.warn("[domains] 写空路径表失败", { domainId: row.id, err: e instanceof Error ? e.message : String(e) });
   }

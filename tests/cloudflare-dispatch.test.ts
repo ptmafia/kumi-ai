@@ -177,3 +177,115 @@ test("子域名形式：应用按主机名分发；工具调用同样验签（�
   assert.equal(calls.at(-1)!.verified, null);
   assert.equal(calls.at(-1)!.allow, "[]");
 });
+
+// ---- 客户自定义域名（设计 2026-11-22-domains.md §3.6；计划 Task 4）：主机名不属于 APPS_DOMAIN / workers.dev 时按 KV 路径表分给 lp-* 脚本 ----
+
+const ROOT = "lp-rootpage01";
+const SPRING = "lp-springpage1";
+const SALE = "lp-springsale1";
+function domainsEnv(tables: Record<string, unknown>, extra: Record<string, string> = { APPS_DOMAIN: "apps.acme.com" }) {
+  const reads: { key: string; opts: unknown }[] = [];
+  const base = envWith({ [ROOT]: ok, [SPRING]: ok, [SALE]: ok }, extra);
+  return {
+    ...base,
+    reads,
+    env: {
+      ...base.env,
+      DOMAINS: {
+        async get(key: string, opts: unknown) {
+          reads.push({ key, opts });
+          if (tables[key] instanceof Error) throw tables[key];
+          return tables[key] ?? null;
+        },
+      },
+    },
+  };
+}
+const TABLE = { v: 3, ws: "abc", routes: { "/": ROOT, "/spring": SPRING, "/spring-sale": SALE }, notFound: null };
+
+test("longest prefix with subresources：根 + /spring + /spring-sale 各自分发，img/、fonts/ 子资源去掉前缀后转给对应脚本（内部主机名按脚本隔离）", async () => {
+  const { env, seen, reads } = domainsEnv({ "host:lp.brand.com": TABLE });
+  for (const p of ["/", "/img/hero.webp", "/spring/", "/spring/img/a.webp", "/spring/fonts/x.woff2?v=2", "/spring-sale/", "/spring-sale/img/b.png", "/springer/"])
+    assert.equal((await worker.fetch(new Request(`https://LP.Brand.com${p}`), env)).status, 200, p);
+  assert.deepEqual(seen, [
+    `${ROOT} ${ROOT}.apps.internal/`,
+    `${ROOT} ${ROOT}.apps.internal/img/hero.webp`,
+    `${SPRING} ${SPRING}.apps.internal/`,
+    `${SPRING} ${SPRING}.apps.internal/img/a.webp`,
+    `${SPRING} ${SPRING}.apps.internal/fonts/x.woff2`,
+    `${SALE} ${SALE}.apps.internal/`,
+    `${SALE} ${SALE}.apps.internal/img/b.png`,
+    `${ROOT} ${ROOT}.apps.internal/springer/`,
+  ]);
+  // 每次请求只读一次 KV，带 60 秒边缘缓存；主机名小写
+  assert.equal(reads.length, 8);
+  assert.deepEqual(reads[0], { key: "host:lp.brand.com", opts: { type: "json", cacheTtl: 60 } });
+  // 没有根路由时，不在任何前缀下的路径 404；路由值不是 lp-* 脚本名的忽略
+  const noRoot = domainsEnv({ "host:lp.brand.com": { ...TABLE, routes: { "/spring": SPRING, "/evil": "a-49df791a-shop" } } });
+  assert.equal((await worker.fetch(new Request("https://lp.brand.com/other/"), noRoot.env)).status, 404);
+  assert.equal((await worker.fetch(new Request("https://lp.brand.com/evil/"), noRoot.env)).status, 404);
+  assert.deepEqual(noRoot.seen, []);
+});
+
+test("exact route without slash redirects：恰好等于非根路由时 301 补斜杠（保留查询串）；根路径不重定向", async () => {
+  const { env, seen } = domainsEnv({ "host:lp.brand.com": TABLE });
+  const r = await worker.fetch(new Request("https://lp.brand.com/spring?utm_source=x"), env);
+  assert.equal(r.status, 301);
+  assert.equal(r.headers.get("location"), "https://lp.brand.com/spring/?utm_source=x");
+  assert.equal((await worker.fetch(new Request("https://lp.brand.com/spring-sale"), env)).headers.get("location"), "https://lp.brand.com/spring-sale/");
+  assert.equal((await worker.fetch(new Request("https://lp.brand.com"), env)).status, 200);
+  assert.deepEqual(seen, [`${ROOT} ${ROOT}.apps.internal/`]);
+});
+
+test("__kumi blocked on custom hosts：/__kumi/…（含编码、大小写、路由前缀下面）一律 404，带签名也不转；转发不带 x-kumi-verified、出网白名单为空", async () => {
+  const { env, seen } = domainsEnv({ "host:lp.brand.com": TABLE });
+  const now = String(Date.now());
+  for (const p of ["/__kumi/tools/save", "/__kumi", "/spring/__kumi/tools/x", "/%5F%5Fkumi/tools/x", "/__KUMI/tools/x"]) {
+    const r = await worker.fetch(new Request(`https://lp.brand.com${p}`, { method: "POST", body: "{}", headers: { "x-kumi-sig": `t=${now},v=${"0".repeat(64)}`, "x-kumi-allow": "[]" } }), env);
+    assert.equal(r.status, 404, p);
+    assert.equal(r.headers.get("x-robots-tag"), "noindex");
+  }
+  assert.deepEqual(seen, []);
+  let got: { allow?: string; verified: string | null } | undefined;
+  const spy = {
+    ...env,
+    DISPATCHER: { get: (_n: string, _a: unknown, o: { outbound?: { allow?: string } }) => ({ fetch: async (req: Request) => ((got = { allow: o?.outbound?.allow, verified: req.headers.get("x-kumi-verified") }), ok()) }) },
+  };
+  await worker.fetch(new Request("https://lp.brand.com/spring/", { headers: { "x-kumi-verified": "1" } }), spy);
+  assert.deepEqual(got, { allow: "[]", verified: null });
+});
+
+test("unknown host neutral 404 noindex：没有路径表、robots.txt / sitemap.xml、路由指向的脚本不在都是不带品牌的 404；读 KV 出错 503", async () => {
+  const { env } = domainsEnv({ "host:lp.brand.com": { ...TABLE, routes: { "/": "lp-gonegone01" } }, "host:broken.brand.com": new Error("boom") });
+  for (const url of ["https://unknown.example.org/", "https://lp.brand.com/robots.txt", "https://lp.brand.com/sitemap.xml", "https://lp.brand.com/"]) {
+    const r = await worker.fetch(new Request(url), env);
+    assert.equal(r.status, 404, url);
+    assert.equal(r.headers.get("x-robots-tag"), "noindex");
+    assert.equal(r.headers.get("cache-control"), "no-store");
+    const html = await r.text();
+    assert.match(html, /<meta name="robots" content="noindex">/);
+    assert.doesNotMatch(html, /kumi|应用/i);
+  }
+  const err = await worker.fetch(new Request("https://broken.brand.com/"), env);
+  assert.equal(err.status, 503);
+  assert.equal(err.headers.get("x-robots-tag"), "noindex");
+});
+
+test("apps domain branch unchanged：绑了 DOMAINS 后，APPS_DOMAIN 子域名、workers.dev 与 127.0.0.1 / localhost 的路径形式照旧，不读 KV", async () => {
+  const { env, seen, reads } = domainsEnv({}, { APPS_DOMAIN: "apps.acme.com" });
+  const appEnv = { ...env, DISPATCHER: envWith({ [APP]: ok }).env.DISPATCHER };
+  assert.equal((await worker.fetch(new Request(`https://${APP}.apps.acme.com/about`), appEnv)).status, 200);
+  assert.equal((await worker.fetch(new Request(`${BASE}/${APP}/x`), appEnv)).status, 200);
+  assert.equal((await worker.fetch(new Request(`http://127.0.0.1:8788/${APP}/`), appEnv)).status, 200);
+  assert.equal((await worker.fetch(new Request(`http://localhost:8788/${APP}/`), appEnv)).status, 200);
+  assert.equal((await worker.fetch(new Request(`http://[::1]:8788/${APP}/`), appEnv)).status, 200);
+  assert.equal((await worker.fetch(new Request(`https://apps.acme.com/${APP}/`), appEnv)).status, 200);
+  const miss = await worker.fetch(new Request(`${BASE}/a-00000000-gone/`), env);
+  assert.match(await miss.text(), /不存在或已停用/);
+  assert.equal((await worker.fetch(new Request(`${BASE}/nothing`), env)).status, 404);
+  assert.equal(reads.length, 0);
+  assert.deepEqual(seen, ["a-00000000-gone a-00000000-gone.apps.internal/"]);
+  // 没绑 DOMAINS（平台没配自定义域名）时，任何主机都按原来的应用分发
+  const plain = envWith({ [APP]: ok });
+  assert.equal((await worker.fetch(new Request(`https://lp.brand.com/${APP}/`), plain.env)).status, 200);
+});

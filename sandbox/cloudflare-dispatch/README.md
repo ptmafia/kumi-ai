@@ -7,7 +7,7 @@ Kumi 把每个发布的应用上传成 dispatch namespace 里的一个用户 Wor
 
 ```bash
 CF_ACCOUNT_ID=... CF_API_TOKEN=... node scripts/cloudflare-publish-setup.mjs \
-  [--namespace kumi-apps] [--dispatcher kumi-dispatch] [--apps-domain apps.example.com]
+  [--namespace kumi-apps] [--dispatcher kumi-dispatch] [--apps-domain apps.example.com] [--domains-kv <路径表 KV 命名空间 id>]
 # 清理：同样的参数加 --teardown（只删本 Worker、namespace 里 Kumi 发布的 a-* 脚本与 namespace 本身）
 ```
 
@@ -21,6 +21,19 @@ CF_ACCOUNT_ID=... CF_API_TOKEN=... node scripts/cloudflare-publish-setup.mjs \
 
 生效时间（实测，Cloudflare 侧）：首次发布约 1 秒可访问；更新约 1–2 分钟；下线用"墓碑"版本覆盖（所有路径 410），约 1–2 分钟。
 直接删除脚本后旧内容会从边缘缓存继续返回 5 分钟以上，所以 Kumi 的下线不删除脚本。
+
+## 客户自定义域名（落地页发到客户自己的域名）
+
+客户把 `lp.brand.com` CNAME 到 Kumi 的 SaaS 区（Cloudflare for SaaS），区上配全路径路由（通配主机 + 通配路径）指向本 Worker。
+本 Worker 绑了 KV `DOMAINS`（初始化脚本加 `--domains-kv <命名空间 id>`，= Kumi 的 `CF_DOMAINS_KV_NAMESPACE_ID`）时，主机名不属于
+`APPS_DOMAIN`、不是 workers.dev、也不是 IP / localhost 本身的请求走自定义域名分支：
+
+- 读 KV 键 `host:<主机>`（`cacheTtl: 60`），值 `{ v, ws, routes: { "/": "lp-…", "/spring": "lp-…" }, notFound }` 由 Kumi 按库推导整份写入；
+- 按路径最长前缀匹配（`/spring` 不匹配 `/spring-sale`），去掉前缀后转给对应 `lp-*` 脚本（内部主机名同应用）；恰好等于路由、没有尾斜杠时 301 补斜杠；
+- 没有这个键 / 没有匹配的路由 / 脚本不在 → 中性 404（不带品牌，`noindex`）；读 KV 出错 503；`/__kumi/` 一律 404，出网白名单恒为空；
+- `/robots.txt`、`/sitemap.xml` 暂时 404。
+
+没绑 `DOMAINS` 时一切照旧。KV 全球最终一致，改路由后约 1 分钟各地生效。
 
 ## 应用工具（outbound Worker 与验签）
 

@@ -12,3 +12,9 @@ namespace = "kumi-apps"
 # [vars]
 # APPS_DOMAIN = "apps.example.com"
 # routes = [{ pattern = "*.apps.example.com/*", zone_name = "example.com" }]
+
+# 客户自定义域名（docs/superpowers/specs/2026-11-22-domains.md §3.6、§4.1）：路径表 KV 绑成 DOMAINS（id = Kumi 的 CF_DOMAINS_KV_NAMESPACE_ID），
+# 并在 SaaS 区上配 */* 路由指向本 Worker。不绑 DOMAINS 时自定义域名分支不生效，其余行为不变。
+# [[kv_namespaces]]
+# binding = "DOMAINS"
+# id = "<CF_DOMAINS_KV_NAMESPACE_ID>"

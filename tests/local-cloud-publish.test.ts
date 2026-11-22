@@ -127,12 +127,17 @@ const app = await publishFilesAsApp(
 const { publishStaticSite } = await import("../server/engine/cloudflare-publish");
 const { putRoutes } = await import("../server/domains/kv.ts");
 const page = (title: string) => ({ "/index.html": Buffer.from(`<link rel="stylesheet" href="css/a.css"><h1>${title}</h1><img src="img/a.svg">`), "/css/a.css": Buffer.from(`h1{content:"${title}"}`), "/img/a.svg": Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg"><title>${title}</title></svg>`) });
-await publishStaticSite(cfg!, "lp-rootpage01", page("根页面"), {});
-await publishStaticSite(cfg!, "lp-springpage1", page("春季页面"), {});
+await publishStaticSite(cfg!, "lpp-00000000000000000000000000000001", page("根页面"), {});
+await publishStaticSite(cfg!, "lpp-00000000000000000000000000000002", page("春季页面"), {});
 const kvCfg = { zoneId: "local-saas", kvNamespaceId: cf.kvNamespace, dispatchWorker: "kumi-dispatch", publish: { accountId: CF.accountId, apiToken: CF.token } };
 // 春季页同时用作这个域名的 404 页；go.brand.localhost 整个跳到 lp.brand.localhost
-await putRoutes("lp.brand.localhost", { routes: { "/": { script: "lp-rootpage01", lastmod: "2026-11-20T08:00:00Z" }, "/spring": { script: "lp-springpage1" }, "/hidden": { script: "lp-rootpage01", noindex: true } }, notFound: "lp-springpage1" }, { v: 1, h: "t" }, kvCfg);
+await putRoutes("lp.brand.localhost", { routes: { "/": { script: "lpp-00000000000000000000000000000001", lastmod: "2026-11-20T08:00:00Z" }, "/spring": { script: "lpp-00000000000000000000000000000002" }, "/hidden": { script: "lpp-00000000000000000000000000000001", noindex: true } }, notFound: "lpp-00000000000000000000000000000002" }, { v: 1, h: "t" }, kvCfg);
 await putRoutes("go.brand.localhost", { routes: {}, redirect: "lp.brand.localhost" }, { v: 1, h: "t" }, kvCfg);
+// 落地页的应用发布地址 lp-<slug> 经 alias:<slug> 找到按页面 id 稳定的脚本（第 1 期整改 A1）；春季页发在客户域名上：script: 键让应用发布地址 301 过去
+const { putKey } = await import("../server/domains/kv.ts");
+await putKey("alias:rootpage01", { script: "lpp-00000000000000000000000000000001" }, { h: "t" }, kvCfg);
+await putKey("alias:springpage1", { script: "lpp-00000000000000000000000000000002" }, { h: "t" }, kvCfg);
+await putKey("script:lpp-00000000000000000000000000000002", { to: "http://lp.brand.localhost/spring/" }, { h: "t" }, kvCfg);
 const ref = apps.refOf(app.id);
 await apps.autoInstallForCreator(ctx, ref, {});
 await apps.updateInstall(ctx, ref, { toolAgents: [agentId] });
@@ -232,7 +237,7 @@ test("出网白名单在 workerd 里真实生效：工具访问白名单外的�
   assert.match(r.value.body, /blocked\.example\.org/);
 });
 
-test("客户自定义域名（workerd）：*.localhost 按路径表最长前缀分给 lp-* 脚本，子资源去掉前缀；无尾斜杠 301；robots / sitemap 生成；没有的路径回域名自己的 404 页；整域跳转；/__kumi/ 与未知主机中性 404", async () => {
+test("客户自定义域名（workerd）：*.localhost 按路径表最长前缀分给 lpp-* 脚本，子资源去掉前缀；无尾斜杠 301；robots / sitemap 生成；没有的路径回域名自己的 404 页；整域跳转；/__kumi/ 与未知主机中性 404", async () => {
   const base = `http://lp.brand.localhost:${edge!.port}`;
   const root = await fetch(`${base}/`);
   assert.equal(root.status, 200);
@@ -269,9 +274,13 @@ test("客户自定义域名（workerd）：*.localhost 按路径表最长前缀�
     assert.equal(r.headers.get("x-robots-tag"), "noindex");
     assert.doesNotMatch(await r.text(), /kumi/i);
   }
-  // 应用分发不受影响：子域名照旧，多个带静态资源的脚本各出各的内容（每个脚本单独的 Miniflare 实例）
-  assert.match(await (await fetch(`http://lp-springpage1.apps.localhost:${edge!.port}/`)).text(), /春季页面/);
+  // 应用发布地址：lp-<slug> 经 alias 出页（每个脚本单独的 Miniflare 实例，各出各的内容）；发在客户域名上的 301 过去，保留子路径与查询串；脚本名不能直接访问
   assert.match(await (await fetch(`http://lp-rootpage01.apps.localhost:${edge!.port}/`)).text(), /根页面/);
+  const moved = await fetch(`http://lp-springpage1.apps.localhost:${edge!.port}/img/a.svg?v=1`, { redirect: "manual" });
+  assert.equal(moved.status, 301);
+  assert.equal(moved.headers.get("location"), "http://lp.brand.localhost/spring/img/a.svg?v=1");
+  assert.equal((await fetch(`http://lpp-00000000000000000000000000000001.apps.localhost:${edge!.port}/`)).status, 404);
+  assert.equal((await fetch(`http://lp-nosuchpage1.apps.localhost:${edge!.port}/`)).status, 404);
   assert.equal((await fetch(`http://a-00000000-nope.apps.localhost:${edge!.port}/`)).status, 404);
 });
 

@@ -7,6 +7,7 @@ import type { DomainListItem } from "../shared/domains/api.ts";
 import { HTTPS_EDGE } from "../shared/domains/path.ts";
 
 const item = (over: Partial<DomainListItem>): DomainListItem => ({
+  redirectHost: null,
   id: "domain_x",
   host: "lp.brand.co.uk",
   unicode: "lp.brand.co.uk",

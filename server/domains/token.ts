@@ -5,7 +5,7 @@
 import { createHmac } from "node:crypto";
 import { derivedKey } from "../store.ts";
 import { registrableDomain } from "./host.ts";
-import { VERIFY_RECORD_PREFIX, type DnsRecord } from "../../shared/domains/api.ts";
+import { VERIFY_RECORD_PREFIX, type DnsRecord, type DomainCfValidation } from "../../shared/domains/api.ts";
 
 /**
  * 统一成小写 ascii（punycode）主机名再算：同一个域名的 Unicode 写法、大小写、结尾的点都得到同一个 token。
@@ -37,16 +37,28 @@ function relative(host: string): string {
   return host === apex ? "" : host.slice(0, -(apex.length + 1));
 }
 
+/** 完整记录名在主域 DNS 后台里填的「主机记录」：_acme-challenge.lp.brand.com → _acme-challenge.lp；主域本身 → @ */
+function labelOf(name: string, host: string): string {
+  const apex = registrableDomain(host);
+  return name === apex ? "@" : name.endsWith(`.${apex}`) ? name.slice(0, -(apex.length + 1)) : name;
+}
+
 /**
- * 接入指引的两条记录，一次给全（用户登录一次 DNS 后台就能改完）：
- *   TXT   _kumi-verify.lp → kumi-verify=<token>
- *   CNAME lp              → <CF_SAAS_CNAME_TARGET>（根域名为 @，要靠 DNS 服务商的 ALIAS / CNAME 拉平）
+ * 接入指引的记录，一次给全（用户登录一次 DNS 后台就能改完）：
+ *   TXT   _kumi-verify.lp → kumi-verify=<token>                      （Kumi 的所有权验证）
+ *   预验证（validation.method = txt，C3）另加：
+ *   TXT   _cf-custom-hostname.lp → <域名服务给的值>                   （主机名预验证）
+ *   TXT   _acme-challenge.lp → <域名服务给的值>                       （证书预验证；值暂时没有时不列）
+ *   CNAME lp              → <CF_SAAS_CNAME_TARGET>（根域名为 @，要靠 DNS 服务商的 ALIAS / CNAME 拉平）；预验证时标 afterCert：证书签好再切
  */
-export function dnsRecords(workspaceId: string, rawHost: string, cnameTarget: string): DnsRecord[] {
+export function dnsRecords(workspaceId: string, rawHost: string, cnameTarget: string, validation: DomainCfValidation | null = null): DnsRecord[] {
   const host = asciiHost(rawHost);
   const rel = relative(host);
+  const txt = validation?.method === "txt";
   return [
-    { type: "TXT", name: `${VERIFY_RECORD_PREFIX}.${host}`, hostLabel: rel ? `${VERIFY_RECORD_PREFIX}.${rel}` : VERIFY_RECORD_PREFIX, value: verifyValue(workspaceId, host) },
-    { type: "CNAME", name: host, hostLabel: rel || "@", value: cnameTarget },
+    { type: "TXT", name: `${VERIFY_RECORD_PREFIX}.${host}`, hostLabel: rel ? `${VERIFY_RECORD_PREFIX}.${rel}` : VERIFY_RECORD_PREFIX, value: verifyValue(workspaceId, host), purpose: "verify" },
+    ...(txt && validation!.ownership ? [{ type: "TXT" as const, name: validation!.ownership.name, hostLabel: labelOf(validation!.ownership.name, host), value: validation!.ownership.value, purpose: "cf_ownership" as const }] : []),
+    ...(txt ? validation!.ssl.map((r) => ({ type: "TXT" as const, name: r.name, hostLabel: labelOf(r.name, host), value: r.value, purpose: "ssl" as const })) : []),
+    { type: "CNAME", name: host, hostLabel: rel || "@", value: cnameTarget, purpose: "cname", ...(txt ? { afterCert: true as const } : {}) },
   ];
 }

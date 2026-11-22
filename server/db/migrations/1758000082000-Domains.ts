@@ -3,6 +3,8 @@ import type { MigrationInterface, QueryRunner } from "typeorm";
 /**
  * 客户自定义域名（设计 docs/superpowers/specs/2026-11-22-domains.md §3.2；计划 2026-11-22-ptengine-native Task 1）：
  * - 新表 domains：资产类型 domain 的明细（id = 资产 id），同一工作空间同一主机名唯一（uq_domains_host）；
+ *   第 1 期整改（未上线，直接改本迁移）：verifySince（7 天计时起点，A7）、profileAssignedVia / At / By（档案归属来源，A7）、
+ *   redirectHost（整域跳转，C2）、notFoundPageId（自己的 404 页，C4）、cfValidation（自定义主机名的验证方式与记录，C3）；
  * - 新表 domain_claims：通过所有权验证的主机名认领（host 主键：谁先证明所有权谁得到）；
  * - landing_pages 加 domainId / path（发到客户域名时的域名与规范化路径；null = Kumi 默认地址），唯一索引 (domainId, path)
  *   （两种库的唯一索引里 NULL 互不相等，没发到域名的页面不冲突）；
@@ -32,6 +34,8 @@ export class Domains1758000082000 implements MigrationInterface {
           `"status" VARCHAR(16) NOT NULL, "ownershipAt" ${MS} NULL, "cfHostnameId" VARCHAR(64) NULL, "cfStatus" VARCHAR(32) NULL, "sslStatus" VARCHAR(32) NULL, ` +
           `"lastCheckAt" ${MS} NULL, "lastCheckCode" VARCHAR(32) NULL, "lastCheckDetail" TEXT NULL, "activeAt" ${MS} NULL, ` +
           `"ptengineReg" VARCHAR(16) NOT NULL DEFAULT 'none', "ptengineRegDomain" VARCHAR(253) NULL, "routesRev" INTEGER NOT NULL DEFAULT 0, ` +
+          `"verifySince" ${MS} NOT NULL, "profileAssignedVia" VARCHAR(16) NULL, "profileAssignedAt" ${MS} NULL, "profileAssignedBy" VARCHAR(64) NULL, ` +
+          `"redirectHost" VARCHAR(253) NULL, "notFoundPageId" VARCHAR(64) NULL, "cfValidation" TEXT NULL, ` +
           `"createdBy" VARCHAR(64) NOT NULL, "createdAt" ${MS} NOT NULL, "updatedAt" ${MS} NOT NULL)`,
       );
     await q.query(`CREATE UNIQUE INDEX IF NOT EXISTS uq_domains_host ON "domains"("workspaceId", "host")`);

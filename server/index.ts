@@ -291,7 +291,10 @@ await (await import("./plans/oneshot.ts")).registerPlanAiJob();
 await (await import("./images/generate.ts")).registerImageGenJob();
 // 代码标签改了以后边缘站点的重新部署（server/landing-pages/code.ts）：每次最多 200 页、结果留在任务行里，种类 lp_code_redeploy
 await (await import("./landing-pages/code.ts")).registerCodeRedeployJob();
-await (await import("./landing-pages/publish.ts")).registerRetireJob();
+// 删除域名「全部下线」后落地页边缘脚本的墓碑（server/landing-pages/publish.ts），种类 lp_script_down，键 = 页面 id
+await (await import("./landing-pages/publish.ts")).registerScriptDownJob();
+// 落地页应用发布地址的映射随工作空间应用发布开关增删（lp_alias_sweep，server/landing-pages/edge.ts）
+await (await import("./landing-pages/edge.ts")).registerAliasSweepJob();
 // 导入网页（server/landing-pages/import.ts）：解包、取样式与图片、转成 v4 初稿的后台任务，种类 lp_import（任务行的 payload 就是导入的状态，24 小时后删）
 await (await import("./landing-pages/import.ts")).registerImportJob();
 // Ptengine 档案连接凭证的续期（ptengine_renew，设计 2026-11-19 §15.2：服务端定时做，剩余有效期过半就续，多节点只一个节点写）

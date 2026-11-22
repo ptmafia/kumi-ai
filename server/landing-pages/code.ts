@@ -133,7 +133,7 @@ async function loadFolder(ctx: Context, folderId: string, need: "view" | "edit")
 /** 重新部署的范围：子树（目录 / 挪动的资产，按目录结构）或客户域名（按 landing_pages.domainId，server/domains 改所属档案后） */
 type RedeployScope = "subtree" | "domain";
 
-async function publishedIn(workspaceId: string, rootId: string, scope: RedeployScope = "subtree"): Promise<{ id: string; name: string; ownerId: string; host: string; slug: string }[]> {
+async function publishedIn(workspaceId: string, rootId: string, scope: RedeployScope): Promise<{ id: string; name: string; ownerId: string; host: string; slug: string }[]> {
   // 范围由调用方显式给（不按 id 前缀猜：域名资产被拖进 / 出目录时走子树语义，子树里没有页面）
   const ids = scope === "domain"
     ? (await repo(LandingPages).find({ where: { workspaceId, domainId: rootId }, select: { id: true } })).map((r) => r.id)
@@ -155,7 +155,7 @@ async function publishedIn(workspaceId: string, rootId: string, scope: RedeployS
 
 /** 受影响的已发布页面：总数、托管 / 边缘各多少、别人的（看得到的给名字，看不到的只给个数） */
 async function affectedOf(ctx: Context, folderId: string): Promise<AffectedPages> {
-  const pages = await publishedIn(ctx.workspaceId, folderId);
+  const pages = await publishedIn(ctx.workspaceId, folderId, "subtree");
   const others = pages.filter((p) => p.ownerId !== ctx.userId);
   const rows = others.length ? await repo(Assets).find({ where: { workspaceId: ctx.workspaceId, id: In(others.map((p) => p.id)) } }) : [];
   const perms = await permissionsOf(asUser(ctx), rows);
@@ -232,7 +232,7 @@ export async function saveFolderCode(ctx: Context, folderId: string, body: { sni
     affected: affected.total,
     others: affected.others.length + affected.othersMore + affected.othersHidden,
   });
-  await applyToSubtree(ctx, row.id, ui);
+  await applyToSubtree(ctx, row.id, ui, "subtree");
   return { ...(await folderCodeView(ctx, row.id)), changed: true };
 }
 
@@ -499,7 +499,7 @@ export async function applyToDomain(ctx: Context, domainId: string, ui: Locale):
 }
 
 /** 子树（文件夹或挪动的资产）：托管页清缓存；有边缘页时排一次后台重新部署（从头开始） */
-async function applyToSubtree(ctx: Context, rootId: string, ui: Locale, scope: RedeployScope = "subtree"): Promise<void> {
+async function applyToSubtree(ctx: Context, rootId: string, ui: Locale, scope: RedeployScope): Promise<void> {
   const pages = await publishedIn(ctx.workspaceId, rootId, scope);
   await forgetMany(pages.map((p) => p.id));
   const hosted = pages.filter((p) => p.host !== "edge").length;
@@ -544,20 +544,20 @@ async function retryScope(ctx: Context, rootId: string, scope: RedeployScope, mo
 
 /** 页面或目录挪了位置：继承链变了，同样让它们的线上代码跟上（失败只记日志，不挡移动） */
 export async function onSubtreeMoved(ctx: Context, assetId: string): Promise<void> {
-  const pages = await publishedIn(ctx.workspaceId, assetId);
+  const pages = await publishedIn(ctx.workspaceId, assetId, "subtree");
   if (!pages.length) return;
   const { userLocale } = await import("../forms/service.ts");
-  await applyToSubtree(ctx, assetId, await userLocale(ctx.userId).catch(() => "zh" as Locale));
+  await applyToSubtree(ctx, assetId, await userLocale(ctx.userId).catch(() => "zh" as Locale), "subtree");
 }
 
 // ── 后台重新部署任务 ───────────────────────────────────────────────────
 
 /** batchDone：这一批（一次「保存」或「继续」）已处理几页（按时间预算分几趟跑时累计，到 batchSize 就截断） */
-type Payload = { scopeId: string; /** 缺省 subtree（旧任务行） */ scope?: RedeployScope; by: string; ui: Locale; cursor: string | null; batchDone?: number; state: RedeployState };
+type Payload = { scopeId: string; scope: RedeployScope; by: string; ui: Locale; cursor: string | null; batchDone?: number; state: RedeployState };
 const parsePayload = (raw: string): Payload | null => {
   try {
     const p = JSON.parse(raw) as Payload;
-    return p && typeof p.scopeId === "string" && p.state && typeof p.state.status === "string" ? p : null;
+    return p && typeof p.scopeId === "string" && (p.scope === "subtree" || p.scope === "domain") && p.state && typeof p.state.status === "string" ? p : null;
   } catch {
     return null;
   }
@@ -606,7 +606,7 @@ export async function registerCodeRedeployJob(): Promise<void> {
         return true;
       };
       const ctx: Context = { ...sys, userId: p.by || "system" };
-      const all = (await publishedIn(sys.workspaceId, p.scopeId, p.scope ?? "subtree")).filter((x) => x.host === "edge");
+      const all = (await publishedIn(sys.workspaceId, p.scopeId, p.scope)).filter((x) => x.host === "edge");
       const rest = p.cursor ? all.filter((x) => x.id > p.cursor!) : all;
       if (p.state.status === "queued") {
         p.state.status = "running";

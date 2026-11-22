@@ -191,12 +191,12 @@ onPurge("file", async (ctx, a) => {
  * Ptengine 档案（设计 2026-11-19 §15.1、§15.2）：被本体用作 Ptengine 数据源时不能直接进回收站（409 profile_in_use，列出依赖）；
  * 彻底删除时连接凭证与续期任务一起删。回收站里的档案代理与取数一律当作不存在，续期照常（恢复后不用重新连接）。
  */
-onTrash("ptengine_profile", async (ctx, a) => {
+onTrash("ptengine_profile", async (ctx, a, o) => {
   const { assertProfileUnused } = await import("../integrations/ptengine/profiles.ts");
   await assertProfileUnused(ctx, a.id, a.name);
-  // 档案下还有域名就拦（设计 2026-11-22-domains §3.8）
+  // 档案下还有域名就拦（设计 2026-11-22-domains §3.8）；同一批一起进回收站的域名不算（删目录时档案与它的域名一起删）
   const { assertProfileHasNoDomains } = await import("../domains/service.ts");
-  await assertProfileHasNoDomains(ctx, a.id, a.name);
+  await assertProfileHasNoDomains(ctx, a.id, a.name, o.batch);
 });
 onPurge("ptengine_profile", async (ctx, a) => {
   const { purgeProfileRows } = await import("../integrations/ptengine/profiles.ts");
@@ -230,9 +230,9 @@ onPurge("domain", async (ctx, a) => {
 });
 
 /** 域名进回收站：下面有已发布页面就拦（409 domain_has_pages）；否则排一次检测去释放主机名。恢复时重新检测（主机名可能已被别人认领） */
-onTrash("domain", async (ctx, a) => {
+onTrash("domain", async (ctx, a, o) => {
   const { beforeTrashDomain } = await import("../domains/service.ts");
-  await beforeTrashDomain(ctx, a.id);
+  await beforeTrashDomain(ctx, a.id, o.batch);
 });
 onRestore("domain", async (ctx, a, o) => {
   const { beforeRestoreDomain } = await import("../domains/service.ts");

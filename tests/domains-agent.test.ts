@@ -390,8 +390,8 @@ test("domain_add 确认卡正文：主机名、档案、两条记录（可复制
     isApex: false,
     profile: { id: "ptengine_profile_x", name: "日本站" },
     records: [
-      { type: "TXT" as const, name: "_kumi-verify.xn--fsq.brand.com", hostLabel: "_kumi-verify.xn--fsq", value: "kumi-verify=abc" },
-      { type: "CNAME" as const, name: "xn--fsq.brand.com", hostLabel: "xn--fsq", value: TARGET },
+      { type: "TXT" as const, name: "_kumi-verify.xn--fsq.brand.com", hostLabel: "_kumi-verify.xn--fsq", value: "kumi-verify=abc", purpose: "verify" as const },
+      { type: "CNAME" as const, name: "xn--fsq.brand.com", hostLabel: "xn--fsq", value: TARGET, purpose: "cname" as const },
     ],
     registration: { state: "needs_action" as const, domain: "brand.com" },
   };

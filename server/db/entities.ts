@@ -502,6 +502,18 @@ export type DomainRow = {
   ptengineRegAt: number | null;
   ptengineRemindedAt: number | null;
   routesRev: number;
+  /** 7 天验证窗口与检测节奏的起点（添加 / 恢复 / 重新开始 / 重新签发时重置） */
+  verifySince: number;
+  /** 所属档案最近一次是怎么定的：manual 人为选择（含解绑）/ auto_init 导入档案后初始化自动归属；null = 从没定过（自动归属只认这种） */
+  profileAssignedVia: string | null;
+  profileAssignedAt: number | null;
+  profileAssignedBy: string | null;
+  /** C2：整域 301 到同一工作空间里的另一个域名（主机名）；设了就不能再发页面 */
+  redirectHost: string | null;
+  /** C4：这个域名自己的 404 页（发布在本域名上的落地页 id；页面下线 / 换域名时自动清空） */
+  notFoundPageId: string | null;
+  /** C3：自定义主机名的验证方式与要客户加的记录（JSON DomainCfValidation；建主机名时写，读回时更新） */
+  cfValidation: string | null;
   createdBy: string;
   createdAt: number;
   updatedAt: number;
@@ -2714,6 +2726,13 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       ptengineRegAt: ms({ nullable: true }),
       ptengineRemindedAt: ms({ nullable: true }),
       routesRev: int({ nullable: false, default: 0 }),
+      verifySince: ms({ nullable: false }),
+      profileAssignedVia: key({ length: 16, nullable: true }),
+      profileAssignedAt: ms({ nullable: true }),
+      profileAssignedBy: key({ length: 64, nullable: true }),
+      redirectHost: key({ length: 253, nullable: true }),
+      notFoundPageId: key({ length: 64, nullable: true }),
+      cfValidation: text({ nullable: true }),
       createdBy: key({ length: 64 }),
       createdAt: ms({ nullable: false }),
       updatedAt: ms({ nullable: false }),

@@ -3865,3 +3865,81 @@
     zh: "到域名详情里查看并调整。"
     en: "Review and adjust it in the domain details."
     ja: "ドメインの詳細で確認・調整してください。"
+- code: lp_domain_redirects
+  kind: api
+  status: 409
+  source: server/landing-pages/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "这个域名设置了跳转到另一个域名（details.redirectHost），整个域名 301 过去，不能再发布页面。"
+    en: "The domain redirects to another domain (details.redirectHost) as a whole, so pages can't be published on it."
+    ja: "このドメインは別のドメイン（details.redirectHost）へ丸ごとリダイレクトしているため、ページを公開できません。"
+  action:
+    zh: "发布到跳转目标那个域名，或先用 PUT /domains/:id/routing 取消跳转。"
+    en: "Publish to the redirect target instead, or remove the redirect with PUT /domains/:id/routing first."
+    ja: "リダイレクト先のドメインに公開するか、先に PUT /domains/:id/routing でリダイレクトを解除してください。"
+- code: domain_redirect_self
+  kind: api
+  status: 409
+  source: server/domains/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "跳转目标是这个域名自己。"
+    en: "The redirect target is the domain itself."
+    ja: "リダイレクト先がこのドメイン自身です。"
+  action:
+    zh: "选同一工作空间里的另一个域名。"
+    en: "Pick another domain in the same workspace."
+    ja: "同じワークスペースの別のドメインを選んでください。"
+- code: domain_redirect_target
+  kind: api
+  status: 409
+  source: server/domains/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "跳转目标不是这个工作空间里已连接或正在接入的域名（不存在、在回收站或已过期）。"
+    en: "The redirect target isn't a connected or in-progress domain in this workspace (missing, in the trash, or expired)."
+    ja: "リダイレクト先がこのワークスペースで接続済み・接続中のドメインではありません（存在しない、ゴミ箱にある、期限切れ）。"
+  action:
+    zh: "先把目标主机名作为域名接入同一工作空间（www 与根域都接入），再设跳转。"
+    en: "Add the target host as a domain in the same workspace first (add both www and the root domain), then set the redirect."
+    ja: "先にリダイレクト先のホスト名を同じワークスペースにドメインとして追加し（www とルートの両方）、それからリダイレクトを設定してください。"
+- code: domain_redirect_loop
+  kind: api
+  status: 409
+  source: server/domains/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "顺着目标域名的跳转会回到这个域名（互相跳转）。"
+    en: "Following the target's redirect leads back to this domain (a redirect loop)."
+    ja: "リダイレクト先のリダイレクトをたどるとこのドメインに戻ります（相互リダイレクト）。"
+  action:
+    zh: "先取消对方的跳转，或换一个目标。"
+    en: "Remove the other domain's redirect first, or pick another target."
+    ja: "先に相手側のリダイレクトを解除するか、別のリダイレクト先を選んでください。"
+- code: domain_redirects
+  kind: api
+  status: 409
+  source: server/domains/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "设了跳转的域名没有自己的页面，不能设 404 页。"
+    en: "A domain that redirects has no pages of its own, so it can't have a 404 page."
+    ja: "リダイレクトを設定したドメインには自分のページがないため、404 ページを設定できません。"
+  action:
+    zh: "先取消跳转（redirectHost: null），再设 404 页。"
+    en: "Remove the redirect (redirectHost: null) first, then set the 404 page."
+    ja: "先にリダイレクトを解除（redirectHost: null）してから 404 ページを設定してください。"
+- code: domain_not_found_page_invalid
+  kind: api
+  status: 409
+  source: server/domains/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "选作 404 的页面没有发布在这个域名上。"
+    en: "The page chosen as the 404 page isn't published on this domain."
+    ja: "404 ページに選んだページがこのドメインで公開されていません。"
+  action:
+    zh: "先把这一页发布到这个域名的某个路径，再设成 404 页。"
+    en: "Publish the page to a path on this domain first, then set it as the 404 page."
+    ja: "先にそのページをこのドメインのいずれかのパスに公開してから、404 ページに設定してください。"

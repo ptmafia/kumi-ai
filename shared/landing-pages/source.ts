@@ -44,7 +44,21 @@ export const BLANK_V4_HTML = blankV4Html();
 
 // ── 地址 ───────────────────────────────────────────────────────────────
 
-/** 地址标识：小写字母、数字、连字符，3–50 位，不以连字符开头或结尾（边缘发布的脚本名是 lp-<slug>，≤ 63） */
+/** 地址标识：小写字母、数字、连字符，3–50 位，不以连字符开头或结尾（应用发布地址里的名字是 lp-<slug>，≤ 63） */
 export const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{1,48}[a-z0-9])$/;
-export const edgeScriptName = (slug: string) => `lp-${slug}`;
+/**
+ * 应用发布地址里的名字：{name}.apps.<域名> / <分发 Worker>/{name}/ 的 {name} = lp-<slug>。它不是脚本名：分发 Worker 按边缘 KV 的
+ * alias:<slug> 找到页面的脚本（改 slug 只改这条映射，不重新部署脚本）。
+ */
+export const appsAddressName = (slug: string) => `lp-${slug}`;
+/** 落地页的边缘脚本名：按页面 id 稳定（lpp-<资产 id 的 32 位 hex>），换地址、改 slug、发到客户域名都是这一个脚本 */
+export const PAGE_SCRIPT_RE = /^lpp-[0-9a-f]{32}$/;
+const PAGE_ID_PREFIX = "landing_page_";
+export function pageScriptName(pageId: string): string {
+  const m = /^landing_page_([0-9a-f]{32})$/.exec(pageId);
+  if (!m) throw new Error(`不是落地页 id：${pageId}`);
+  return `lpp-${m[1]}`;
+}
+/** 脚本名 → 页面 id（对账时由 script: 键找回页面）；不是落地页脚本返回 null */
+export const pageIdOfScript = (name: string): string | null => (PAGE_SCRIPT_RE.test(name) ? `${PAGE_ID_PREFIX}${name.slice(4)}` : null);
 export const kumiHostedUrl = (base: string, slug: string) => `${base.replace(/\/+$/, "")}/s/${slug}/`;

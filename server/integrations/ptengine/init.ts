@@ -5,8 +5,8 @@
 //   已发布的落地页、新版分析（只读探测，CP-5）。
 //
 // 清单从库里推导，不存在进程内：档案行（连接状态、v5Status / v5CheckedAt）、domains、本体草稿、scheduled_jobs——
-//   初始化记录是一行定时任务（种类 ptengine_init，键 = 档案 id）：payload 记三个可恢复步骤（本体数据包 / 自动归属 / 新版分析探测）的状态与原因、
-//   自动归属过的域名（撤回时记 undoneAt）。步骤由定时任务执行：认领、心跳、崩溃接手由 scheduled_jobs 负责，另一个节点接着跑；
+//   初始化记录是一行定时任务（种类 ptengine_init，键 = 档案 id）：payload 只记三个可恢复步骤（本体数据包 / 自动归属 / 新版分析探测）的执行进度与原因；
+//   自动归属的结果记在域名行上（domains.profileAssignedVia = auto_init / At / By）：人为解绑、撤回过的（profileAssignedVia = manual）不再被归回。步骤由定时任务执行：认领、心跳、崩溃接手由 scheduled_jobs 负责，另一个节点接着跑；
 //   每一步幂等（归属是条件更新、探测只读、套包只增不删），进度按 payload 条件写（被「重试」改过就收手、马上按新的再跑）。
 //   重新部署复用 lp_code_redeploy（setDomainProfileIf → applyToDomain），进度按域名读 redeployState。
 // 部分失败：哪一步失败只影响哪一步，各自「重试」。全部结束后记录保留 30 天（这期间可撤回自动归属），之后清单照样按库推导、只是不再列自动归属。
@@ -30,13 +30,12 @@ const STEPS: PtengineInitStep[] = ["ontology", "assign", "v5"];
 
 type StepError = { source: string; params?: Params };
 type StepRec = { state: PtengineInitStepState; error: StepError | null; at: number };
-type Assigned = { domainId: string; host: string; at: number; /** 改成了的时间（之后被人解绑的不再归回） */ doneAt?: number | null; undoneAt?: number | null };
-type Payload = { v: 1; by: string; ui: Locale; startedAt: number; finishedAt: number | null; steps: Record<PtengineInitStep, StepRec>; assigned: Assigned[]; seq: number };
+type Payload = { v: 1; by: string; ui: Locale; startedAt: number; finishedAt: number | null; steps: Record<PtengineInitStep, StepRec>; seq: number };
 
 const parsePayload = (raw: string | null | undefined): Payload | null => {
   try {
     const p = JSON.parse(String(raw ?? "")) as Payload;
-    return p && p.v === 1 && p.steps && Array.isArray(p.assigned) ? p : null;
+    return p && p.v === 1 && p.steps ? p : null;
   } catch {
     return null;
   }
@@ -75,7 +74,6 @@ export async function startInit(ctx: Context, profileIds: string[], o: { ontolog
         assign: { state: "pending", error: null, at: t },
         v5: { state: "pending", error: null, at: t },
       },
-      assigned: [],
       seq: 1,
     };
     await ensureJob(ctx.workspaceId, INIT_JOB, id, schedulerNow(), payload);
@@ -107,63 +105,30 @@ async function matcher(profileDomains: string[]): Promise<(host: string) => bool
 }
 
 /**
- * 自动归属：工作空间里已有、还没归属档案、主域匹配的域名归到这个档案并重新部署它的页面（Q1）。以导入的人的身份做，对域名没有编辑权限的跳过。
- * 先在记录里写下要归属的域名、再条件改域名（崩溃后重跑：记下了但没改成的接着改；被别的档案抢先的去掉）；用户撤回过的（undoneAt）不再归属。
+ * 自动归属：工作空间里已有、从没定过档案（profileAssignedVia 为空）、主域匹配的域名归到这个档案并重新部署它的页面（Q1）。以导入的人的身份做，对域名没有编辑权限的跳过。
+ * 每一个都是条件更新（仍未归属且从没定过），崩溃后重跑幂等；人为解绑、撤回过的域名 profileAssignedVia = manual，不会被归回来。
  */
-async function runAssign(actor: Context | null, workspaceId: string, profileId: string, p: Payload, save: () => Promise<boolean>): Promise<"ok" | "stale"> {
+async function runAssign(actor: Context | null, workspaceId: string, profileId: string, ui: Locale): Promise<void> {
   const { platformDomainsConfig } = await import("../../engine/cloudflare-platform.ts");
-  if (!platformDomainsConfig()) return "ok";
+  if (!platformDomainsConfig()) return;
   if (!actor) fail(409, "导入这个档案的人已经不在工作空间里：请有编辑权限的人在档案详情里重试", undefined, { code: "ptengine_init_actor" });
   const row = await repo(PtengineProfiles).findOne({ where: { id: profileId, workspaceId } });
-  if (!row) return "ok";
+  if (!row) return;
   const match = await matcher(domainsOf(row));
   const alive = new Set((await repo(Assets).find({ where: { workspaceId, kind: "domain", deletedAt: IsNull() }, select: { id: true } })).map((a) => a.id));
-  const free = (await repo(Domains).find({ where: { workspaceId, profileAssetId: IsNull() }, select: { id: true, host: true } })).filter((d) => alive.has(d.id) && match(d.host));
-  // 撤回过的、归属过又被人在别处解绑的：不再归回
-  const undone = new Set(p.assigned.filter((a) => a.undoneAt || a.doneAt).map((a) => a.domainId));
+  const free = (await repo(Domains).find({ where: { workspaceId, profileAssetId: IsNull(), profileAssignedVia: IsNull() }, select: { id: true, host: true } })).filter((d) => alive.has(d.id) && match(d.host));
   const { setDomainProfileIf } = await import("../../domains/service.ts");
   let lastError: unknown = null;
   for (const d of free.sort((a, b) => a.host.localeCompare(b.host))) {
-    if (undone.has(d.id)) continue;
-    if (!p.assigned.some((a) => a.domainId === d.id)) {
-      p.assigned.push({ domainId: d.id, host: d.host, at: now(), doneAt: null, undoneAt: null });
-      if (!(await save())) return "stale";
-    }
-    let ok = false;
     try {
-      ok = await setDomainProfileIf(actor!, d.id, null, profileId, p.ui, "ptengine_init");
+      await setDomainProfileIf(actor!, d.id, null, profileId, ui, { via: "auto_init", audit: "ptengine_init", neverAssigned: true });
     } catch (e) {
       // 没有权限 / 域名刚被删：跳过这一个（不算失败）；其他错误记下、接着做别的，最后整步算失败可重试
       if (!(e instanceof ApiError && (e.status === 403 || e.status === 404))) lastError = e;
-      ok = false;
     }
-    if (ok) {
-      const rec = p.assigned.find((a) => a.domainId === d.id);
-      if (rec) rec.doneAt = now();
-      if (!(await save())) return "stale";
-    } else {
-      const cur = await repo(Domains).findOne({ where: { id: d.id, workspaceId }, select: { id: true, profileAssetId: true } });
-      if (cur?.profileAssetId === profileId) {
-        const rec = p.assigned.find((a) => a.domainId === d.id);
-        if (rec && !rec.doneAt) rec.doneAt = now();
-        if (!(await save())) return "stale";
-      } else if (!lastError) {
-        p.assigned = p.assigned.filter((a) => a.domainId !== d.id);
-        if (!(await save())) return "stale";
-      }
-    }
-  }
-  // 崩溃前改成了、还没来得及记 doneAt 的补上
-  const mine = new Set((await repo(Domains).find({ where: { workspaceId, profileAssetId: profileId }, select: { id: true } })).map((d) => d.id));
-  const late = p.assigned.filter((a) => !a.doneAt && !a.undoneAt && mine.has(a.domainId));
-  if (late.length) {
-    for (const a of late) a.doneAt = now();
-    if (!(await save())) return "stale";
   }
   if (lastError) throw lastError;
-  return "ok";
 }
-
 
 /**
  * 新版分析（ptengineV5）开通情况，只读探测（CP-5）：用档案凭证问一次 data-query（昨天的访问概况）——回 PROFILE_NOT_AUTHORIZED 即未开通，
@@ -220,9 +185,8 @@ export async function registerInitJob(): Promise<void> {
         if (!(await save())) return { nextRunAt: o.now };
         try {
           if (step === "ontology") await runOntology(actor, job.key, p.ui);
-          else if (step === "assign") {
-            if ((await runAssign(actor, sys.workspaceId, job.key, p, save)) === "stale") return { nextRunAt: o.now };
-          } else await probeV5(sys.workspaceId, job.key, { signal: o.signal });
+          else if (step === "assign") await runAssign(actor, sys.workspaceId, job.key, p.ui);
+          else await probeV5(sys.workspaceId, job.key, { signal: o.signal });
           p.steps[step] = { state: "done", error: null, at: now() };
         } catch (e) {
           if (o.signal.aborted) throw e;
@@ -268,7 +232,7 @@ async function mutatePayload(workspaceId: string, profileId: string, change: (p:
 const freshPayload = (ctx: Context, ui: Locale): Payload => {
   const t = now();
   const done: StepRec = { state: "done", error: null, at: t };
-  return { v: 1, by: ctx.userId, ui, startedAt: t, finishedAt: t, steps: { ontology: { ...done }, assign: { ...done }, v5: { ...done } }, assigned: [], seq: 1 };
+  return { v: 1, by: ctx.userId, ui, startedAt: t, finishedAt: t, steps: { ontology: { ...done }, assign: { ...done }, v5: { ...done } }, seq: 1 };
 };
 
 /** 「重试」/「重新检查」一步（编辑者以上、对档案有编辑权限）：标成待做、马上排给定时任务 */
@@ -294,41 +258,34 @@ export async function retryInitStep(ctx: Context, profileId: string, step: Pteng
 }
 
 /**
- * 撤回自动归属（redo = 撤销撤回）：档案的管理者（对档案 manage、编辑者以上、对域名 edit）。只在域名此刻还在这个档案（撤回）/ 仍未归属（撤销）时改，
- * 域名上的页面重新部署、追踪代码跟着去掉 / 加上；记录里记下 undoneAt（重试归属时不再把它归回来）。
+ * 撤回自动归属（redo = 撤销撤回）：档案的管理者（对档案 manage、编辑者以上、对域名 edit）。撤回：只在域名此刻还是自动归到这个档案时改成未归属
+ * （记成人为解绑 manual，之后重试归属不会再把它归回来）；撤销：只在域名仍未归属时归回这个档案（记成 auto_init）。
+ * 域名上的页面重新部署、追踪代码跟着去掉 / 加上。
  */
 export async function undoAssign(ctx: Context, profileId: string, domainId: string, redo: boolean, ui: Locale): Promise<PtengineInitView> {
   requireEdit(ctx);
   if (ctx.apiKeyId) fail(403, "导入 Ptengine 档案需要登录使用，不接受 API Key");
   await loadProfile(ctx, profileId, "manage");
+  const cur = await repo(Domains).findOne({ where: { id: domainId, workspaceId: ctx.workspaceId }, select: { id: true, host: true, profileAssetId: true, profileAssignedVia: true, profileAssignedAt: true } });
+  if (!cur) fail(404, "这个域名不是初始化时自动归到档案的，到域名详情里改所属档案", undefined, { code: "ptengine_init_not_assigned" });
+  const changed = () => fail(409, "这个域名的所属档案已经被改过了，到域名详情里查看", undefined, { code: "ptengine_init_changed" });
+  // 这个档案名下「已改回」的那一项（与清单同一个判断：初始化开始后被撤回 / 人为解绑、和档案同一主域、仍未归属）
   const job = await repo(ScheduledJobs).findOne({ where: { workspaceId: ctx.workspaceId, kind: INIT_JOB, key: profileId } });
-  const p = job ? parsePayload(job.payload) : null;
-  const rec = p?.assigned.find((a) => a.domainId === domainId);
-  if (!rec) fail(404, "这个域名不是初始化时自动归到档案的，到域名详情里改所属档案", undefined, { code: "ptengine_init_not_assigned" });
-  // 先记下撤回（重试归属这时撞上也不会把它归回来），再改域名；没改成就把记录退回去
-  const mark = (v: number | null) =>
-    mutatePayload(
-      ctx.workspaceId,
-      profileId,
-      (x) => {
-        const a = x.assigned.find((y) => y.domainId === domainId);
-        if (a) a.undoneAt = v;
-      },
-      () => freshPayload(ctx, ui),
-    );
-  const before = rec!.undoneAt ?? null;
-  await mark(redo ? null : now());
-  try {
-    const { setDomainProfileIf } = await import("../../domains/service.ts");
-    const changed = redo ? await setDomainProfileIf(ctx, domainId, null, profileId, ui, "ptengine_init_redo") : await setDomainProfileIf(ctx, domainId, profileId, null, ui, "ptengine_init_undo");
-    if (!changed) {
-      const cur = await repo(Domains).findOne({ where: { id: domainId, workspaceId: ctx.workspaceId }, select: { id: true, profileAssetId: true } });
-      const already = redo ? cur?.profileAssetId === profileId : cur?.profileAssetId == null;
-      if (!already) fail(409, "这个域名的所属档案已经被改过了，到域名详情里查看", undefined, { code: "ptengine_init_changed" });
-    }
-  } catch (e) {
-    await mark(before).catch(() => undefined);
-    throw e;
+  const startedAt = (job ? parsePayload(job.payload) : null)?.startedAt ?? Number.POSITIVE_INFINITY;
+  const p = await loadProfile(ctx, profileId, "view");
+  const reverted = cur!.profileAssetId == null && cur!.profileAssignedVia === "manual" && Number(cur!.profileAssignedAt ?? 0) >= startedAt && (await matcher(domainsOf(p.row)))(cur!.host);
+  const autoHere = cur!.profileAssetId === profileId && cur!.profileAssignedVia === "auto_init";
+  const { setDomainProfileIf } = await import("../../domains/service.ts");
+  if (redo) {
+    if (cur!.profileAssetId === profileId) return initView(ctx, profileId, ui);
+    if (cur!.profileAssetId != null) changed();
+    if (!reverted) fail(404, "这个域名不是初始化时自动归到档案的，到域名详情里改所属档案", undefined, { code: "ptengine_init_not_assigned" });
+    if (!(await setDomainProfileIf(ctx, domainId, null, profileId, ui, { via: "auto_init", audit: "ptengine_init_redo" }))) changed();
+  } else {
+    if (reverted) return initView(ctx, profileId, ui);
+    if (cur!.profileAssetId != null && cur!.profileAssetId !== profileId) changed();
+    if (!autoHere) fail(404, "这个域名不是初始化时自动归到档案的，到域名详情里改所属档案", undefined, { code: "ptengine_init_not_assigned" });
+    if (!(await setDomainProfileIf(ctx, domainId, profileId, null, ui, { via: "manual", audit: "ptengine_init_undo" }))) changed();
   }
   return initView(ctx, profileId, ui);
 }
@@ -412,7 +369,7 @@ export async function initView(ctx: Context, profileId: string, ui: Locale): Pro
   const { platformDomainsConfig } = await import("../../engine/cloudflare-platform.ts");
   const domainsOn = !!platformDomainsConfig();
   const liveDomainIds = new Set((await repo(Assets).find({ where: { workspaceId: ws, kind: "domain", deletedAt: IsNull() }, select: { id: true } })).map((a) => a.id));
-  const allDomains = (await repo(Domains).find({ where: { workspaceId: ws }, select: { id: true, host: true, profileAssetId: true, status: true } })).filter((d) => liveDomainIds.has(d.id));
+  const allDomains = (await repo(Domains).find({ where: { workspaceId: ws }, select: { id: true, host: true, profileAssetId: true, status: true, profileAssignedVia: true, profileAssignedAt: true } })).filter((d) => liveDomainIds.has(d.id));
   const bound = allDomains.filter((d) => d.profileAssetId === profileId).sort((a, b) => Number(b.status === "active") - Number(a.status === "active") || a.host.localeCompare(b.host));
   let domain: PtengineInitView["domain"];
   if (!domainsOn) domain = { state: "off" };
@@ -439,23 +396,25 @@ export async function initView(ctx: Context, profileId: string, ui: Locale): Pro
   const visibleLive = live.filter((r) => seen.has(r.id));
   const pages = { onProfile: visibleLive.filter((r) => r.domainId && boundIds.has(r.domainId)).length, onKumi: visibleLive.filter((r) => !r.domainId).length };
 
-  // 自动归属过的域名
+  // 自动归属过的域名（从域名行推导）：现在仍自动归在这个档案的；初始化开始之后被撤回 / 人为解绑、和这个档案同一主域、仍未归属的照实写「已改回」（可撤销）
   const { redeployState } = await import("../../landing-pages/code.ts");
-  const domainPerms = ctx.system ? null : await permissionsOf(ctx, await repo(Assets).find({ where: { workspaceId: ws, id: In((pl?.assigned ?? []).map((a) => a.domainId).concat("-")) } }));
+  const { registrableDomain } = await import("../../domains/host.ts");
+  const match = await matcher(domains);
+  const since = pl?.startedAt ?? Number.POSITIVE_INFINITY;
+  const candidates = allDomains.filter(
+    (d) => (d.profileAssetId === profileId && d.profileAssignedVia === "auto_init") || (d.profileAssetId == null && d.profileAssignedVia === "manual" && Number(d.profileAssignedAt ?? 0) >= since && match(d.host)),
+  );
+  const domainPerms = ctx.system ? null : await permissionsOf(ctx, await repo(Assets).find({ where: { workspaceId: ws, id: In(candidates.map((d) => d.id).concat("-")) } }));
   const assigned: PtengineInitView["assigned"] = [];
-  for (const a of pl?.assigned ?? []) {
-    const d = allDomains.find((x) => x.id === a.domainId);
-    if (!d) continue;
+  for (const d of candidates.sort((a, b) => a.host.localeCompare(b.host))) {
     if (domainPerms && !atLeast(domainPerms.get(d.id) ?? "none", "view")) continue;
-    // 还没改成（崩溃前只记下了意图、后台正在接着做）的不列；改成过、之后撤回或被人在别处解绑的照实写「已改回」
-    if (!a.doneAt && !a.undoneAt && d.profileAssetId !== profileId) continue;
-    const undone = !!a.undoneAt || d.profileAssetId !== profileId;
+    const undone = d.profileAssetId !== profileId;
     assigned.push({
       domainId: d.id,
       host: d.host,
       unicode: hostToUnicode(d.host),
-      matched: (await import("../../domains/host.ts")).registrableDomain(d.host),
-      at: a.at,
+      matched: registrableDomain(d.host),
+      at: Number(d.profileAssignedAt ?? 0),
       undone,
       pages: visibleLive.filter((r) => r.domainId === d.id).length,
       redeploy: undone ? null : redeployOf(await redeployState(ws, d.id, ctx)),

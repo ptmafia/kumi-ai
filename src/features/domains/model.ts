@@ -63,12 +63,13 @@ export type StatusCopy = {
 export const STATUS_LABEL: Record<DomainStatus, string> = {
   dns_pending: t("等待 DNS 设置"),
   issuing: t("证书签发中"),
+  cert_ready: t("证书已就绪，待切换 CNAME"),
   active: t("已连接"),
   attention: t("需要处理"),
   expired: t("已过期"),
 };
 
-const STATUS_TONE: Record<DomainStatus, Tone> = { dns_pending: "neutral", issuing: "info", active: "ok", attention: "err", expired: "neutral" };
+const STATUS_TONE: Record<DomainStatus, Tone> = { dns_pending: "neutral", issuing: "info", cert_ready: "info", active: "ok", attention: "err", expired: "neutral" };
 
 /** 需要处理的原因（按检测结果码；同一个码在列表与指引里同一个说法） */
 function attentionReason(code: DomainCheckCode | null): string {
@@ -125,10 +126,16 @@ export function statusCopy(d: StatusInput, o: { canEdit?: boolean; hasProfiles?:
       return { ...base, hint: checkSummary(d.checkDetail) ?? t("Kumi 会自动检测"), action: guide(t("看接入指引")) };
     }
     case "issuing":
+      // 预验证（主机名正在别处使用）：先等两条 TXT 通过，现在别动 CNAME；客户自己的 Cloudflare 区不支持预验证 → 直接切 CNAME
+      if (d.lastCheckCode === "CF_OWNERSHIP_PENDING" || d.lastCheckCode === "SSL_TXT_PENDING")
+        return { ...base, label: t("等待 TXT 验证"), hint: t("加好接入指引里的 TXT 记录；现在先别改 CNAME"), action: guide(t("看接入指引")) };
+      if (d.lastCheckCode === "PREVALIDATION_UNSUPPORTED") return { ...base, tone: "warn", hint: t("这个域名不能预验证：直接把 CNAME 切到 Kumi，几分钟内证书签好"), action: guide(t("看接入指引")) };
       // 所有权已证明、主机名已建，但 CNAME 还没指向 Kumi（或指向别的平台）：证书要等它
       if (d.checkDetail && d.checkDetail.cname !== "ok" && d.checkDetail.cname !== "a_record")
         return { ...base, label: t("等待 CNAME"), tone: d.checkDetail.cname === "wrong_target" ? "warn" : "neutral", hint: d.checkDetail.cname === "wrong_target" ? t("CNAME 指向了别处") : t("CNAME 还没检测到"), action: d.checkDetail.cname === "wrong_target" ? fix(t("怎么解除"), "cname-wrong-target") : guide(t("看接入指引")) };
       return { ...base, hint: t("通常几分钟，好了会通知你") };
+    case "cert_ready":
+      return { ...base, hint: t("证书已签好：现在把 CNAME 切到 Kumi，不会中断访问"), action: guide(t("看接入指引")) };
     case "active":
       if (!d.profileAssetId && canEdit && o.hasProfiles) return { ...base, hint: null, action: { kind: "bind_profile", label: t("归到一个档案") } };
       return base;

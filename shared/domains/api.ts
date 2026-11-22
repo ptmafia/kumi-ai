@@ -1,8 +1,11 @@
 // 域名（资产类型 domain，设计 docs/superpowers/specs/2026-11-22-domains.md §3.2–§3.5）前后端共用的取值与常量。
 import type { DomainEdge } from "./path.ts";
 
-/** 状态机（§3.4）：等待 DNS → 证书签发中 → 已连接；曾经可用后出问题 → 需要处理；7 天没完成所有权验证 → 已过期 */
-export const DOMAIN_STATUSES = ["dns_pending", "issuing", "active", "attention", "expired"] as const;
+/**
+ * 状态机（§3.4；第 1 期整改 C3 不停机迁移）：等待 DNS → 证书签发中 →（预验证：证书已签好，等客户切 CNAME → cert_ready）→ 已连接；
+ * 曾经可用后出问题 → 需要处理；7 天没完成（等待 DNS / 签发中 / 等切 CNAME）→ 已过期。
+ */
+export const DOMAIN_STATUSES = ["dns_pending", "issuing", "cert_ready", "active", "attention", "expired"] as const;
 export type DomainStatus = (typeof DOMAIN_STATUSES)[number];
 
 /** Ptengine 采集登记（§3.5）：没绑档案 / 档案的采集域名已覆盖 / Kumi 已登记 / 需要人去登记 / 登记失败 */
@@ -32,14 +35,38 @@ export const DOMAIN_CHECK_CODES = [
   "SSL_EXPIRED",
   "HOSTNAME_REJECTED",
   "HOSTNAME_BLOCKED",
+  // C3 预验证（主机名已在别处使用时：先用 TXT 验证主机名与证书，证书签好再切 CNAME）：
+  //   CF_OWNERSHIP_PENDING 主机名的 TXT（_cf-custom-hostname）还没验证通过；SSL_TXT_PENDING 证书的 TXT（_acme-challenge）还没验证通过；
+  //   CNAME_SWITCH_PENDING 证书已签好，CNAME 还没切到 Kumi（cert_ready 时）；PREVALIDATION_UNSUPPORTED 这个主机名在客户自己的 Cloudflare 区里，
+  //   不支持预验证（官方文档：pre-validation 不支持已在 Cloudflare 上的区）——只能直接切 CNAME（切换后几分钟内证书签好）
+  "CF_OWNERSHIP_PENDING",
+  "SSL_TXT_PENDING",
+  "CNAME_SWITCH_PENDING",
+  "PREVALIDATION_UNSUPPORTED",
 ] as const;
 export type DomainCheckCode = (typeof DOMAIN_CHECK_CODES)[number];
 
 /**
  * 接入指引里的一条 DNS 记录（记录值由服务端下发，前端不拼，同 Ptengine）：
  * name 是完整记录名；hostLabel 是在主域的 DNS 后台里填的「主机记录」（根域名为 @）。
+ * purpose：verify = Kumi 的所有权 TXT（_kumi-verify）；cf_ownership = 预验证的主机名 TXT（_cf-custom-hostname）；ssl = 预验证的证书 TXT（_acme-challenge）；
+ *   cname = 指向 Kumi 的 CNAME。afterCert：预验证时 CNAME 要等证书签好（status = cert_ready）再切，之前先别动（切了会中断现在的网站）。
+ * 证书 TXT 的值要等域名服务签发请求发出后才有（刚添加的几秒内可能还没有，界面显示「生成中」，检测时会补上）。
  */
-export type DnsRecord = { type: "TXT" | "CNAME"; name: string; hostLabel: string; value: string };
+export type DnsRecord = { type: "TXT" | "CNAME"; name: string; hostLabel: string; value: string; purpose: "verify" | "cf_ownership" | "ssl" | "cname"; afterCert?: true };
+
+/**
+ * 自定义主机名的验证方式（domains.cfValidation；C3）：http = 主机名与证书靠 CNAME 指过来后自动验证（新子域名，没有在用的网站）；
+ * txt = 预验证——添加时这个主机名已经在别处解析（CNAME 指向别处或有 A 记录，正在用的网站），先用两条 TXT 验证主机名与证书，证书签好再切 CNAME，不停机。
+ * ownership / ssl 是域名服务给的记录（ssl 可能暂时为空）。
+ */
+export type DomainCfValidation = {
+  method: "http" | "txt";
+  ownership: { name: string; value: string } | null;
+  ssl: { name: string; value: string }[];
+  /** 本来要预验证，但主机名在客户自己的 Cloudflare 区里不支持，已改成 http：客户直接切 CNAME（切换后几分钟内签好证书） */
+  prevalidationUnsupported?: true;
+};
 
 /** 资产列表里的冗余摘要（assets.summary，server/assets/codecs.ts summarize）：列表、⌘K 不读明细 */
 export type DomainSummary = { unicode: string; status: DomainStatus; ptengineReg: PtengineReg; profileAssetId: string | null };
@@ -67,8 +94,8 @@ export type DomainCheckDetail = {
   dnsFailed?: boolean;
 };
 
-/** 下一步该做什么（界面主按钮）：改 DNS / 等证书 / 发布页面 / 修 DNS / 重新签发 / 重新开始 / 联系支持 / 换个主机名 */
-export type DomainNextAction = "set_dns" | "wait" | "publish" | "fix_dns" | "reissue" | "restart" | "contact_support" | "resolve_conflict";
+/** 下一步该做什么（界面主按钮）：改 DNS / 等证书 / 切 CNAME（预验证的证书已签好）/ 发布页面 / 修 DNS / 重新签发 / 重新开始 / 联系支持 / 换个主机名 / 已设跳转（不发页面） */
+export type DomainNextAction = "set_dns" | "wait" | "switch_cname" | "publish" | "fix_dns" | "reissue" | "restart" | "contact_support" | "resolve_conflict" | "redirecting";
 
 /** 用着这个域名的已发布页面（看不到的页面只计数） */
 export type DomainPageRef = { id: string; name: string; path: string; url: string | null };
@@ -130,7 +157,18 @@ export type DomainView = {
   redeploy: import("../landing-pages/code.ts").RedeployState | null;
   /** Ptengine 采集登记的辅助信息（ptengineReg / ptengineRegDomain 之外） */
   ptengine: DomainPtengine;
+  /** C3：验证方式（http = 切 CNAME 后自动验证；txt = 预验证，证书签好再切 CNAME，不停机）；还没建主机名时按现在的 DNS 预估 */
+  validation: "http" | "txt";
+  /** C2：整域 301 到的主机（同一工作空间的另一个域名）；没设 null。设了就不能再发页面（发布报 lp_domain_redirects） */
+  redirectHost: string | null;
+  /** C2：跳到这个域名的别的域名（看得到的主机名） */
+  redirectedFrom: string[];
+  /** C4：这个域名自己的 404 页（发布在本域名上的页面）；没设 null。页面下线 / 换域名时自动清空 */
+  notFoundPage: { id: string; name: string; path: string } | null;
 };
+
+/** PUT /api/domains/:id/routing（编辑者 + 域名 edit）：给了的字段才改，null = 取消 */
+export type DomainRoutingInput = { redirectHost?: string | null; notFoundPageId?: string | null };
 
 /**
  * GET /api/domains：enabled = 平台配齐了自定义域名；used / limit 是这个工作空间的个数与上限；
@@ -154,6 +192,8 @@ export type DomainListItem = {
   checkDetail: DomainCheckDetail | null;
   nextAction: DomainNextAction;
   expiresAt: number | null;
+  /** C2：整域跳转到的主机；没设 null */
+  redirectHost: string | null;
 };
 export type DomainList = {
   enabled: boolean;

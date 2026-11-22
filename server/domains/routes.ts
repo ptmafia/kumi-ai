@@ -17,13 +17,13 @@ import { createHash, randomUUID } from "node:crypto";
 import { In, IsNull, MoreThan, Not } from "typeorm";
 import { getDataSource, repo } from "../db/data-source.ts";
 import { Assets, DomainClaims, Domains, LandingPages, LandingPageVersions, type DomainRow } from "../db/entities.ts";
-import { platformDomainsConfig } from "../engine/cloudflare-platform.ts";
+import { platformDomainsConfig, platformEdgeKv } from "../engine/cloudflare-platform.ts";
 import { ensureJob, getJob, schedulerNow } from "../engine/scheduler.ts";
 import { log } from "../log";
 import { DOMAIN_MAX_PAGES } from "../../shared/domains/api.ts";
-import { edgeScriptName } from "../../shared/landing-pages/source.ts";
-import { CfDomainError, checkDispatchBinding, isTransient, listHostnames, type DispatchBinding, type DomainsCf } from "./cloudflare.ts";
-import { deleteRoutes, HOST_PREFIX, listKeys, putRoutes, readKeyMeta, routesKey } from "./kv.ts";
+import { pageScriptName } from "../../shared/landing-pages/source.ts";
+import { CfDomainError, checkDispatchBinding, isTransient, listHostnames, type DispatchBinding } from "./cloudflare.ts";
+import { ALIAS_PREFIX, deleteKey, deleteRoutes, HOST_PREFIX, listKeys, putKey, putRoutes, readKeyMeta, routesKey, SCRIPT_PREFIX, type EdgeKvCf } from "./kv.ts";
 import { CHECK_JOB } from "./service.ts";
 
 export const SYNC_JOB = "domain_sync";
@@ -126,7 +126,7 @@ export async function derive(row: DomainRow, edge: DomainRouting = row as Domain
   let notFound: string | undefined;
   for (const p of shown) {
     const m = meta.get(p.id);
-    const script = edgeScriptName(p.slug);
+    const script = pageScriptName(p.id);
     routes[p.path!] = { script, ...(m?.noIndex ? { noindex: true as const } : {}), ...(m?.publishedAt != null ? { lastmod: isoSeconds(m.publishedAt) } : {}) };
     if (edge.notFoundPageId === p.id) notFound = script;
   }
@@ -157,42 +157,81 @@ class SyncBusy extends Error {
 type HostRun = { holder: string | null; outcome: "written" | "deleted" | "unchanged" | "gone" | "trashed"; v?: number; count?: number };
 
 /**
- * 同一个主机的同步合并排队（本进程）：最多「一个在跑 + 一个在等」，后来的共享那个在等的结果——在等的那次拿到锁之后才推导，
- * 一定包含它们之前的全部改库。compare（对账用）只有全部等待者都要求时才生效。
+ * 同一个 KV 键的同步合并排队（本进程）：最多「一个在跑 + 一个在等」，后来的共享那个在等的结果——在等的那次拿到锁之后才推导，
+ * 一定包含它们之前的全部改库。compare（对账用）只有全部等待者都要求时才生效。键：host:<主机>（路径表）、alias:<slug> / script:<脚本>（落地页，server/landing-pages/edge.ts）。
  */
 const inflight = new Map<string, { running: Promise<HostRun>; next?: { p: Promise<HostRun>; compare: boolean } }>();
-/** 当前调用栈正在为哪些主机同步（AsyncLocalStorage）：在同步里又要求同一主机的同步，排队等自己会死锁，改排 domain_sync */
+/** 当前调用栈正在为哪些键同步（AsyncLocalStorage）：在同步里又要求同一个键的同步，排队等自己会死锁，改排 domain_sync */
 const inRun = new AsyncLocalStorage<ReadonlySet<string>>();
 
-function scheduleHost(host: string, cfg: DomainsCf, compare: boolean): Promise<HostRun> {
-  if (inRun.getStore()?.has(host)) return Promise.reject(new SyncBusy(`同步 ${host} 时又要求同步它自己`));
-  const slot = inflight.get(host);
+function scheduleKey(key: string, cfg: EdgeKvCf, compare: boolean): Promise<HostRun> {
+  if (inRun.getStore()?.has(key)) return Promise.reject(new SyncBusy(`同步 ${key} 时又要求同步它自己`));
+  const slot = inflight.get(key);
   if (slot?.next) {
     slot.next.compare &&= compare;
     return slot.next.p;
   }
   const entry = { compare };
   const p: Promise<HostRun> = (slot ? slot.running.catch(() => undefined) : Promise.resolve()).then(() => {
-    const s = inflight.get(host);
+    const s = inflight.get(key);
     if (s?.next?.p === p) {
       s.running = p;
       s.next = undefined;
     }
-    return inRun.run(new Set([...(inRun.getStore() ?? []), host]), () => hostOnce(host, cfg, entry.compare));
+    return inRun.run(new Set([...(inRun.getStore() ?? []), key]), () => (key.startsWith(HOST_PREFIX) ? hostOnce(key.slice(HOST_PREFIX.length), cfg, entry.compare) : edgeKeyOnce(key, cfg, entry.compare)));
   });
   if (slot) slot.next = Object.assign(entry, { p });
-  else inflight.set(host, { running: p });
+  else inflight.set(key, { running: p });
   void p
     .finally(() => {
-      const s = inflight.get(host);
-      if (s && s.running === p && !s.next) inflight.delete(host);
+      const s = inflight.get(key);
+      if (s && s.running === p && !s.next) inflight.delete(key);
     })
     .catch(() => undefined);
   return p;
 }
 
+const scheduleHost = (host: string, cfg: EdgeKvCf, compare: boolean) => scheduleKey(routesKey(host), cfg, compare);
+
+const lockOpts = (what: string) => ({
+  ttlMs: SYNC_LOCK_TTL_MS,
+  waitMs: SYNC_LOCK_WAIT_MS,
+  busy: (): never => {
+    throw new SyncBusy(`${what} 正在由别的节点写`);
+  },
+});
+
+/** 键的哈希（写进 metadata.h，对账按它比，不读值） */
+const valueHash = (v: unknown): string => createHash("sha256").update(JSON.stringify(v)).digest("hex").slice(0, 16);
+
+/**
+ * 在跨节点锁（edge-kv:<键>）里写一次落地页的边缘键：按库推导（server/landing-pages/edge.ts deriveEdgeKey），该有就写、不该有就删。
+ * 锁被别的节点拿着、1 秒内拿不到 → SyncBusy。
+ */
+async function edgeKeyOnce(key: string, cfg: EdgeKvCf, compare: boolean): Promise<HostRun> {
+  const { withPublishLock } = await import("../engine/cloudflare-publish.ts");
+  const { deriveEdgeKey } = await import("../landing-pages/edge.ts");
+  return withPublishLock(
+    `edge-kv:${key}`,
+    undefined,
+    async (): Promise<HostRun> => {
+      const value = await deriveEdgeKey(key);
+      if (value === null) {
+        if (compare && (await readKeyMeta(key, cfg)) === undefined) return { holder: null, outcome: "unchanged" };
+        await deleteKey(key, cfg);
+        return { holder: null, outcome: "deleted" };
+      }
+      const h = valueHash(value);
+      if (compare && (await readKeyMeta(key, cfg))?.h === h) return { holder: null, outcome: "unchanged" };
+      await putKey(key, value, { h }, cfg);
+      return { holder: null, outcome: "written" };
+    },
+    lockOpts(key),
+  );
+}
+
 /** 在跨节点锁里写一次这个主机：按现在的认领推导（没人认领就删键）。锁被别的节点拿着、1 秒内拿不到 → SyncBusy */
-async function hostOnce(host: string, cfg: DomainsCf, compare: boolean): Promise<HostRun> {
+async function hostOnce(host: string, cfg: EdgeKvCf, compare: boolean): Promise<HostRun> {
   const { withPublishLock } = await import("../engine/cloudflare-publish.ts");
   return withPublishLock(
     `domain-routes:${host}`,
@@ -214,24 +253,22 @@ async function hostOnce(host: string, cfg: DomainsCf, compare: boolean): Promise
       await putRoutes(host, value, { v: row.routesRev, h }, cfg);
       return { holder: row.id, outcome: "written", v: row.routesRev, count };
     },
-    {
-      ttlMs: SYNC_LOCK_TTL_MS,
-      waitMs: SYNC_LOCK_WAIT_MS,
-      busy: () => {
-        throw new SyncBusy(`路径表 ${host} 正在由别的节点写`);
-      },
-    },
+    lockOpts(`路径表 ${host}`),
   );
 }
 
-/** domain_sync 的键：主机名可能长过任务键（120），用哈希；主机名放在 payload 里 */
-export const syncJobKey = (host: string) => `h:${createHash("sha256").update(host).digest("hex").slice(0, 32)}`;
+/** domain_sync 的键：KV 键可能长过任务键（120），用哈希；KV 键放在 payload 里 */
+export const keyJobKey = (key: string) => `k:${createHash("sha256").update(key).digest("hex").slice(0, 32)}`;
+/** 主机路径表的 domain_sync 任务键 */
+export const syncJobKey = (host: string) => keyJobKey(routesKey(host));
 
-/** 排一次这个主机的整份同步（平台级任务，键按主机）：payload 每次都换序号，任务正在跑时又要求同步，跑完 1 秒后再跑一次 */
-export async function queueHostSync(host: string, at: number = schedulerNow()): Promise<void> {
-  await ensureJob(RECONCILE_WORKSPACE, SYNC_JOB, syncJobKey(host), at, { host, seq: randomUUID() });
+/** 排一次这个 KV 键的整份同步（平台级任务，键按 KV 键）：payload 每次都换序号，任务正在跑时又要求同步，跑完 1 秒后再跑一次 */
+export async function queueKeySync(key: string, at: number = schedulerNow()): Promise<void> {
+  await ensureJob(RECONCILE_WORKSPACE, SYNC_JOB, keyJobKey(key), at, { key, seq: randomUUID() });
 }
 
+/** 排一次这个主机的路径表同步 */
+export const queueHostSync = (host: string, at: number = schedulerNow()) => queueKeySync(routesKey(host), at);
 /** 排一次这个域名所在主机的同步（调用方在事务里改了 landing_pages、又不能在事务里写 KV 时用：例如落地页进回收站的钩子） */
 export async function queueDomainSync(domainId: string): Promise<void> {
   const row = await repo(Domains).findOne({ where: { id: domainId }, select: { id: true, host: true } });
@@ -284,19 +321,41 @@ export async function syncDomainRoutes(domainId: string): Promise<SyncResult> {
   return { status: "skipped", reason: !asset ? "gone" : asset.deletedAt ? "trashed" : "not_claimed" };
 }
 
-/** domain_sync 任务一次（键按主机，payload.host）：写成或不用写 → 结束；暂时不通 / 别的节点在写 → 推迟（不算失败）；其它错误抛出，按定时任务的退避 */
-export async function runSyncJob(payload: string | null | undefined): Promise<number | null> {
-  const cfg = platformDomainsConfig();
-  if (!cfg) return null;
-  let host = "";
+/** 一个 KV 键该用哪份配置：主机路径表要配了客户域名；落地页的 alias: / script: 只要边缘路由 KV */
+const cfgFor = (key: string): EdgeKvCf | undefined => (key.startsWith(HOST_PREFIX) ? platformDomainsConfig() : platformEdgeKv());
+
+/**
+ * 同步一个落地页边缘键（alias:<slug> / script:<脚本>，server/landing-pages/edge.ts）：按库推导写或删。KV 出错或别的节点正在写时不抛：
+ * 排 domain_sync 并返回 queued；没配边缘路由 KV 返回 unconfigured；数据库错误照常抛出。
+ */
+export async function syncKey(key: string): Promise<{ status: "synced" | "unconfigured" } | { status: "queued"; retryAt: number }> {
+  const cfg = cfgFor(key);
+  if (!cfg) return { status: "unconfigured" };
   try {
-    host = String((JSON.parse(payload || "{}") as { host?: unknown }).host ?? "");
-  } catch {
-    host = "";
+    await scheduleKey(key, cfg, false);
+    return { status: "synced" };
+  } catch (e) {
+    if (!(e instanceof CfDomainError) && !(e instanceof SyncBusy)) throw e;
+    const retryAt = retryAtOf(e, schedulerNow());
+    await queueKeySync(key, retryAt);
+    log.warn("[edge] 边缘键没写成，稍后重试", { key, code: queuedCode(e), retryAt });
+    return { status: "queued", retryAt };
   }
-  if (!host) return null;
+}
+
+/** domain_sync 任务一次（键按 KV 键，payload.key）：写成或不用写 → 结束；暂时不通 / 别的节点在写 → 推迟（不算失败）；其它错误抛出，按定时任务的退避 */
+export async function runSyncJob(payload: string | null | undefined): Promise<number | null> {
+  let key = "";
   try {
-    await scheduleHost(host, cfg, false);
+    key = String((JSON.parse(payload || "{}") as { key?: unknown }).key ?? "");
+  } catch {
+    key = "";
+  }
+  if (!key) return null;
+  const cfg = cfgFor(key);
+  if (!cfg) return null;
+  try {
+    await scheduleKey(key, cfg, false);
     return null;
   } catch (e) {
     if (e instanceof SyncBusy || isTransient(e)) return retryAtOf(e, schedulerNow());
@@ -321,7 +380,9 @@ export type ReconcileReport = {
   orphans: string[];
   /** 库里登记了、区里却不在的自定义主机名（已排 domain_check） */
   missing: string[];
-  counts: { repaired: number; orphans: number; missing: number };
+  counts: { repaired: number; orphans: number; missing: number; repairedKeys: number };
+  /** 落地页的边缘键（alias:<slug> / script:<脚本>）重写或删除的（锁里现读后确实不一致的；最多 REPORT_LIST_MAX 个） */
+  repairedKeys: string[];
   /** 分发 Worker 的 DOMAINS 绑定 */
   binding: BindingStatus;
   /** 这次对账没处理成的（KV / 区 / 绑定检查暂时不通、别的节点正在写），下次再对 */
@@ -330,16 +391,57 @@ export type ReconcileReport = {
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+/**
+ * 落地页边缘键对账：按前缀枚举 alias: / script: 键（带 metadata.h），与库推导的（server/landing-pages/edge.ts expectedEdgeKeys）比哈希；
+ * 对不上、库里该有却没有、KV 里有库里却不该有的，进同一把键锁重推导并现读 metadata，确实不一致才写 / 删并记进 repaired。返回这次的错误数。
+ */
+async function reconcileEdgeKeys(kv: EdgeKvCf, repaired: string[]): Promise<number> {
+  let listed: Map<string, Record<string, unknown> | null>;
+  try {
+    listed = new Map([...(await listKeys(ALIAS_PREFIX, kv)), ...(await listKeys(SCRIPT_PREFIX, kv))].map((k) => [k.name, k.metadata]));
+  } catch (e) {
+    log.warn("[edge] 对账：列落地页边缘键失败", { err: errText(e) });
+    return 1;
+  }
+  const { expectedEdgeKeys } = await import("../landing-pages/edge.ts");
+  const suspects = new Set<string>();
+  const wanted = new Set<string>();
+  for await (const [key, value] of expectedEdgeKeys()) {
+    wanted.add(key);
+    if (listed.get(key)?.h !== valueHash(value)) suspects.add(key);
+  }
+  for (const key of listed.keys()) if (!wanted.has(key)) suspects.add(key);
+  let errors = 0;
+  for (const key of [...suspects].sort())
+    try {
+      const r = await scheduleKey(key, kv, true);
+      if (r.outcome === "written" || r.outcome === "deleted") repaired.push(key);
+    } catch (e) {
+      if (!(e instanceof CfDomainError) && !(e instanceof SyncBusy)) throw e;
+      errors++;
+      await queueKeySync(key, retryAtOf(e, schedulerNow()));
+    }
+  return errors;
+}
+
 /** 对账一次（domain_reconcile 的处理函数；测试直接调） */
 export async function reconcileDomains(): Promise<ReconcileReport | null> {
-  const cfg = platformDomainsConfig();
-  if (!cfg) return null;
+  const kv = platformEdgeKv();
+  if (!kv) return null;
   const t = schedulerNow();
+  const repairedKeys: string[] = [];
+  let errors = 0;
+  const cfg = platformDomainsConfig();
+  if (!cfg) {
+    // 没配客户域名：只对落地页的边缘键（只要边缘路由 KV）
+    errors += await reconcileEdgeKeys(kv, repairedKeys);
+    repairedKeys.sort();
+    return { startedAt: t, finishedAt: schedulerNow(), checked: 0, repaired: [], orphans: [], missing: [], counts: { repaired: 0, orphans: 0, missing: 0, repairedKeys: repairedKeys.length }, repairedKeys: repairedKeys.slice(0, REPORT_LIST_MAX), binding: "unknown", errors };
+  }
   const repaired: string[] = [];
   const orphans: string[] = [];
   const missing: string[] = [];
   let checked = 0;
-  let errors = 0;
   let binding: BindingStatus = "unknown";
   try {
     binding = await checkDispatchBinding(cfg);
@@ -387,9 +489,7 @@ export async function reconcileDomains(): Promise<ReconcileReport | null> {
       // 库里登记了自定义主机名、区里却不在：排一次检测，由状态机按名重建
       if (zone && row.cfHostnameId && claims.get(row.host) === row.id && !zoneIds.has(row.cfHostnameId)) {
         missing.push(row.host);
-        // 同 service.ts scheduleCheck：任务行不在时带上计时起点
-        const fresh = !(await getJob(row.workspaceId, CHECK_JOB, row.id));
-        await ensureJob(row.workspaceId, CHECK_JOB, row.id, t, fresh ? { since: t } : undefined);
+        await ensureJob(row.workspaceId, CHECK_JOB, row.id, t);
       }
     }
   }
@@ -405,6 +505,8 @@ export async function reconcileDomains(): Promise<ReconcileReport | null> {
       errors++;
       await queueHostSync(host, retryAtOf(e, schedulerNow()));
     }
+  // 落地页的边缘键（alias: / script:）
+  errors += await reconcileEdgeKeys(kv, repairedKeys);
   if (zone) for (const h of zone) if (known.get(h.id) !== h.hostname && (h.createdAt == null || t - h.createdAt >= ORPHAN_GRACE_MS)) orphans.push(h.hostname);
   for (const list of [repaired, orphans, missing]) list.sort();
   const report: ReconcileReport = {
@@ -414,17 +516,18 @@ export async function reconcileDomains(): Promise<ReconcileReport | null> {
     repaired: repaired.slice(0, REPORT_LIST_MAX),
     orphans: orphans.slice(0, REPORT_LIST_MAX),
     missing: missing.slice(0, REPORT_LIST_MAX),
-    counts: { repaired: repaired.length, orphans: orphans.length, missing: missing.length },
+    counts: { repaired: repaired.length, orphans: orphans.length, missing: missing.length, repairedKeys: repairedKeys.length },
+    repairedKeys: repairedKeys.sort().slice(0, REPORT_LIST_MAX),
     binding,
     errors,
   };
-  if (repaired.length || missing.length || orphans.length || errors || binding !== "ok") log.warn("[domains] 对账结果", { ...report, orphans: report.orphans.slice(0, 50) });
+  if (repaired.length || repairedKeys.length || missing.length || orphans.length || errors || binding !== "ok") log.warn("[domains] 对账结果", { ...report, orphans: report.orphans.slice(0, 50) });
   return report;
 }
 
 /** 确保平台级的对账任务在（server/index.ts 启动时调；已有就不动，不会因为重启把它提前） */
 export async function ensureReconcileJob(): Promise<void> {
-  if (!platformDomainsConfig()) return;
+  if (!platformEdgeKv()) return;
   if (await getJob(RECONCILE_WORKSPACE, RECONCILE_JOB, RECONCILE_KEY)) return;
   await ensureJob(RECONCILE_WORKSPACE, RECONCILE_JOB, RECONCILE_KEY, schedulerNow() + 10 * MIN);
 }

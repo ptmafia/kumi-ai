@@ -34,9 +34,25 @@ function publishHostOf(pub: PublishConfig): string {
 }
 
 /**
+ * 边缘路由 KV（CF_DOMAINS_KV_NAMESPACE_ID，分发 Worker 绑成 DOMAINS；scripts/cloudflare-publish-setup.mjs 按标题 kumi-domains 找或建并打印）：
+ *   alias:<slug>    应用发布地址 lp-<slug> → 落地页脚本（第 1 期整改 A1：脚本名按页面 id 稳定，改 slug 只改这条）
+ *   script:<脚本>   落地页发到客户域名后，应用发布地址 301 到的客户地址规范根
+ *   host:<主机>     客户域名的路径表（server/domains/routes.ts）
+ * 落地页发到应用发布地址要它（没有 alias 映射访客打不开）：应用发布配齐 + 这一项 → 落地页才走边缘，否则 Kumi 托管
+ * （生产环境配了应用发布却没配它会拒绝启动，server/config.ts）。
+ */
+export type EdgeKv = { kvNamespaceId: string; publish: PublishConfig };
+export function platformEdgeKv(): EdgeKv | undefined {
+  const publish = platformPublishConfig();
+  const kvNamespaceId = env("CF_DOMAINS_KV_NAMESPACE_ID");
+  return publish && kvNamespaceId ? { kvNamespaceId, publish } : undefined;
+}
+
+/**
  * 客户自定义域名（设计 docs/superpowers/specs/2026-11-22-domains.md §3.1、§4.1）：客户 CNAME → SaaS 区 → 分发 Worker → KV 路径表 → lp-<slug>。
- *   CF_SAAS_ZONE_ID（开了 Cloudflare for SaaS 的区）+ CF_SAAS_CNAME_TARGET（给客户的 CNAME 记录值，主机名）+ CF_DOMAINS_KV_NAMESPACE_ID（路径表 KV），
- *   再加应用发布配齐（页面就是 lp-<slug> 脚本）。缺一项返回 undefined：域名功能整体不显示（生产环境三项只配一部分会拒绝启动，server/config.ts）。
+ *   CF_SAAS_ZONE_ID（开了 Cloudflare for SaaS 的区）+ CF_SAAS_CNAME_TARGET（给客户的 CNAME 记录值，主机名），
+ *   再加边缘路由 KV（platformEdgeKv：应用发布 + CF_DOMAINS_KV_NAMESPACE_ID；页面就是按页面 id 的 lpp-… 脚本）。缺一项返回 undefined：域名功能整体不显示
+ *   （生产环境两项只配一项、或配了却没有边缘路由 KV 会拒绝启动，server/config.ts）。
  *   不新增密钥，沿用 CF_API_TOKEN。CF_DISPATCH_WORKER（可选，缺省 kumi-dispatch）是分发 Worker 的脚本名：每天对账时读它的绑定，确认 DOMAINS 绑着这个 KV。
  * reservedHosts：Kumi 自己的域名——Kumi 地址及其主域、应用发布域、SaaS 区、沙箱桥接与预览域、外部 MCP 界面的沙箱域（platformTrustedHosts 同一份）——
  *   它们与子域不能当客户域名添加；
@@ -46,11 +62,11 @@ function publishHostOf(pub: PublishConfig): string {
 export type PlatformDomains = { zoneId: string; cnameTarget: string; kvNamespaceId: string; dispatchWorker: string; publish: PublishConfig; reservedHosts: string[]; allowLocalhost: boolean; edge: DomainEdge };
 
 export function platformDomainsConfig(): PlatformDomains | undefined {
-  const zoneId = env("CF_SAAS_ZONE_ID"), kvNamespaceId = env("CF_DOMAINS_KV_NAMESPACE_ID");
+  const zoneId = env("CF_SAAS_ZONE_ID");
   const cnameTarget = env("CF_SAAS_CNAME_TARGET").toLowerCase().replace(/\.+$/, "");
-  const publish = platformPublishConfig();
+  const kv = platformEdgeKv();
   // i18n-ignore：结构 · CNAME 目标只收主机名（不带协议、端口、路径）
-  if (!zoneId || !kvNamespaceId || !publish || !/^(?!-)[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(cnameTarget)) return undefined;
+  if (!zoneId || !kv || !/^(?!-)[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(cnameTarget)) return undefined;
   const reserved = new Set<string>([cnameTarget, ...platformTrustedHosts()]);
   // SaaS 区（§4.1 建议直接用应用发布那个独立域名）：CNAME 目标所在的主域
   reserved.add(registrableDomain(cnameTarget));
@@ -68,6 +84,7 @@ export function platformDomainsConfig(): PlatformDomains | undefined {
   }
   reserved.delete("");
   const allowLocalhost = process.env.NODE_ENV !== "production" && cnameTarget.endsWith(".localhost");
+  const { kvNamespaceId, publish } = kv;
   return { zoneId, cnameTarget, kvNamespaceId, dispatchWorker: env("CF_DISPATCH_WORKER") || "kumi-dispatch", publish, reservedHosts: [...reserved], allowLocalhost, edge: allowLocalhost ? edgeFromTemplate(publish.urlTemplate) : HTTPS_EDGE };
 }
 

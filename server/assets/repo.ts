@@ -754,9 +754,11 @@ export const FOLDERABLE = new Set<AssetKind>(["folder", "page", "file", "message
 /** 能进回收站的类型（与 server/assets/api.ts 的 TRASHABLE 一致）；本体（场景、公共本体）删除后定义进回收站 30 天（设计 §6.4） */
 const TRASHABLE_KINDS = new Set<AssetKind>(["folder", "page", "file", "message", "conversation", "ontology", "form", "landing_page", "lp_component", "plan", "design_spec", "ptengine_profile", "domain"]);
 
-const trashHooks = new Map<AssetKind, ((ctx: Context, a: AssetMeta) => Promise<void>)[]>();
+/** batch：这次一起进回收站的全部资产 id（含自身；删目录时是目录与一起进回收站的内容），与恢复钩子对称：钩子据此排除同一批里一起删的依赖（例如档案与它的域名） */
+type TrashHook = (ctx: Context, a: AssetMeta, o: { batch: string[] }) => Promise<void>;
+const trashHooks = new Map<AssetKind, TrashHook[]>();
 /** 进回收站前的检查（例如会话在运行时不能删），抛错即中止整次操作 */
-export function onTrash(kind: AssetKind, hook: (ctx: Context, a: AssetMeta) => Promise<void>): void {
+export function onTrash(kind: AssetKind, hook: TrashHook): void {
   trashHooks.set(kind, [...(trashHooks.get(kind) ?? []), hook]);
 }
 
@@ -787,7 +789,8 @@ export async function trashAsset(ctx: Context, id: string): Promise<void> {
     // 锁内重读：同时的另一次已经把它移进回收站了
     if (self!.deletedAt) return;
     const doomed = [metaOf(self!), ...inside.filter((r) => !keepIds.has(r.id)).map(metaOf)];
-    for (const d of doomed) for (const hook of trashHooks.get(d.kind) ?? []) await hook(ctx, d);
+    const batch = doomed.map((d) => d.id);
+    for (const d of doomed) for (const hook of trashHooks.get(d.kind) ?? []) await hook(ctx, d, { batch });
     // 留下的内容里，上级目录也要进回收站的那些移回根目录
     const doomedIds = new Set(doomed.map((d) => d.id));
     const orphaned = keep.filter((r) => r.parentId && doomedIds.has(r.parentId)).map((r) => r.id);

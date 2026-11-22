@@ -76,17 +76,22 @@ function localCloudErrors(env: Env): string[] {
  * 生产环境只配了一部分（或配齐了但 CNAME 目标不是主机名、应用发布没配齐）多半是漏写，悄悄关掉域名功能会让已接入的客户域名全部失联，拒绝启动。
  */
 export function domainsConfigErrors(env: Env): string[] {
-  const keys = ["CF_SAAS_ZONE_ID", "CF_SAAS_CNAME_TARGET", "CF_DOMAINS_KV_NAMESPACE_ID"] as const;
-  const set = keys.filter((k) => String(env[k] ?? "").trim() !== "");
-  if (!set.length) return [];
-  if (set.length < keys.length)
-    return [`客户自定义域名的三项配置要么全配、要么全不配：现在配了 ${set.join("、")}，缺 ${keys.filter((k) => !set.includes(k)).join("、")}（scripts/cloudflare-publish-setup.mjs --saas-zone 会打印这三行）`];
+  const filled = (k: string) => String(env[k] ?? "").trim() !== "";
   const errors: string[] = [];
+  // 边缘路由 KV：落地页的应用发布地址（alias:<slug>）与客户域名路径表都在里面；配了应用发布却没配它，落地页会悄悄退回 Kumi 托管
+  const pub = ["CF_ACCOUNT_ID", "CF_API_TOKEN", "CF_PUBLISH_NAMESPACE", "CF_PUBLISH_URL_TEMPLATE"];
+  const pubMissing = pub.filter((k) => !filled(k));
+  if (!pubMissing.length && !filled("CF_DOMAINS_KV_NAMESPACE_ID"))
+    errors.push("配了应用发布但没配 CF_DOMAINS_KV_NAMESPACE_ID（边缘路由 KV：落地页的应用发布地址与客户域名路径表；scripts/cloudflare-publish-setup.mjs 会打印这一行）");
+  const keys = ["CF_SAAS_ZONE_ID", "CF_SAAS_CNAME_TARGET"] as const;
+  const set = keys.filter((k) => filled(k));
+  if (!set.length) return errors;
+  if (set.length < keys.length)
+    return [...errors, `客户自定义域名的两项配置要么全配、要么全不配：现在配了 ${set.join("、")}，缺 ${keys.filter((k) => !set.includes(k)).join("、")}（scripts/cloudflare-publish-setup.mjs --saas-zone 会打印这两行）`];
   const cname = String(env.CF_SAAS_CNAME_TARGET).trim().toLowerCase().replace(/\.+$/, "");
   // i18n-ignore：结构 · 同 platformDomainsConfig 的 CNAME 目标校验
   if (!/^(?!-)[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(cname)) errors.push(`CF_SAAS_CNAME_TARGET 要是主机名（不带协议、端口、路径），现在是 "${env.CF_SAAS_CNAME_TARGET}"`);
-  const pub = ["CF_ACCOUNT_ID", "CF_API_TOKEN", "CF_PUBLISH_NAMESPACE", "CF_PUBLISH_URL_TEMPLATE"].filter((k) => String(env[k] ?? "").trim() === "");
-  if (pub.length) errors.push(`开了客户自定义域名（CF_SAAS_*）但应用发布没配齐：缺 ${pub.join("、")}（客户域名上的页面就是应用发布的脚本）`);
+  if (pubMissing.length) errors.push(`开了客户自定义域名（CF_SAAS_*）但应用发布没配齐：缺 ${pubMissing.join("、")}（客户域名上的页面就是应用发布的脚本）`);
   return errors;
 }
 

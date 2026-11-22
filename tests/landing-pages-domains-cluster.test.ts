@@ -6,6 +6,7 @@
  */
 import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
+const { pageScriptName } = await import("../shared/landing-pages/source.ts");
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -146,7 +147,7 @@ test("concurrent publish two pages same domain (two nodes)", T, async () => {
   const results = await Promise.all(pages.map((p) => call(p.node.base, `/landing-pages/${p.id}/publish`, "POST", { domainId: id, path: p.path })));
   for (const r of results) assert.equal(r.status, 200, r.text);
   assert.ok(results.every((r) => r.body.routes === "synced" || r.body.routes === "queued"), results.map((r) => r.body.routes).join(","));
-  const want = Object.fromEntries(pages.map((p) => [p.path, `lp-${p.slug}`]));
+  const want = Object.fromEntries(pages.map((p) => [p.path, pageScriptName(p.id)]));
   // 撞上 KV 限流（queued）的由 domain_sync 稍后整份写好
   await until(async () => {
     const got: Record<string, string> = kv(host)?.routes ?? {};
@@ -165,7 +166,7 @@ test("concurrent publish two pages same domain (two nodes)", T, async () => {
   const loser = rx.status === 409 ? rx : ry;
   assert.equal(loser.body.code, "lp_path_taken");
   const winner = rx.status === 200 ? x : y;
-  await until(async () => (kv(host)?.routes?.["/race"] === `lp-${winner.slug}` ? true : undefined), 60_000, "/race 指向成功的那一页");
+  await until(async () => (kv(host)?.routes?.["/race"] === pageScriptName(winner.id) ? true : undefined), 60_000, "/race 指向成功的那一页");
   assert.equal(await repo(E.LandingPages).count({ where: { domainId: id, path: "/race" } }), 1);
   // 输的那页写库失败：版本的发布标记与发布时间和页面记录同一事务，一起回滚（没被记成发布过）
   const loserPage = rx.status === 200 ? y : x;

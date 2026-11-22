@@ -17,19 +17,30 @@
  * 客户自定义域名（设计 docs/superpowers/specs/2026-11-22-domains.md §3.6）：客户把 lp.brand.com CNAME 到 Kumi 的 SaaS 区，区上的全路径路由（通配主机 + 通配路径）指向本 Worker。
  * 主机名不属于 APPS_DOMAIN、不是 workers.dev、也不是 IP / localhost 本身，并且绑了 DOMAINS 时，按 KV 键 host:<主机> 读路径表
  * （Kumi 按库推导整份写入，server/domains/routes.ts）：
- *   { routes: { "/": { script: "lp-…", noindex?: true, lastmod?: "<ISO 时间>" }, "/spring": {…} }, notFound?: "lp-…", redirect?: "<主机>" }
+ *   { routes: { "/": { script: "lpp-…", noindex?: true, lastmod?: "<ISO 时间>" }, "/spring": {…} }, notFound?: "lpp-…", redirect?: "<主机>" }
  *   - redirect：整个域名 301 到那个主机（www ↔ 根域），保留路径与查询串，其余字段不看；
  *   - 按路径最长前缀分给落地页脚本；路径恰好等于某条路由、没有尾斜杠 → 301 补斜杠（页面里相对路径的图片、字体靠它，同 /s/:slug）；
  *   - 去掉前缀后转给脚本，内部主机名同应用（<脚本>.apps.internal，边缘缓存按脚本隔离）；
  *   - 没有匹配的路由、或页面里没有这个文件（脚本回 404）：有 notFound 就以 404 状态码返回那一页（它也要发布在本域名上），否则中性 404（不带 Kumi 品牌，noindex）；
  *   - /robots.txt 与 /sitemap.xml：根路由的页面自带（200）就用它的，否则按路径表生成（sitemap 跳过 noindex 与用作 404 的页面，lastmod 是发布时间）；
  *   - 没有这个键 → 中性 404；读 KV 出错 → 503；/__kumi/（签名通道）一律 404，出网白名单恒为空。
+ *
+ * 落地页的应用发布地址 lp-<slug>（第 1 期整改 A1 + C5）：脚本名按页面 id 稳定（lpp-<32 位 hex>），地址经 KV alias:<slug> → { script } 找到脚本；
+ * 页面发在客户域名上时 KV script:<脚本> → { to: 客户地址规范根 }，应用发布地址 301 过去（保留子路径与查询串）。没有 alias（未发布、已下线、
+ * 改了 slug、发在客户域名上而工作空间关了应用发布）→ 404。lpp-… 不能在应用发布地址上按脚本名直接访问。见 serveLandingAddress。
  */
 /**
- * Kumi 发布的脚本名：a-<工作空间短哈希>-<应用名>（publishScriptName）、应用商店快照 s-<12 位 hex>（server/engine/apps/store.ts）、
- * 落地页 lp-<slug>（shared/landing-pages/source.ts edgeScriptName，slug 规则同 SLUG_RE）
+ * 应用发布地址里能直接分发的脚本名：a-<工作空间短哈希>-<应用名>（publishScriptName）、应用商店快照 s-<12 位 hex>（server/engine/apps/store.ts）。
  */
-const APP_NAME = /^(?:a-[0-9a-f]{8}(?:-[a-z0-9-]{0,52})?|s-[0-9a-f]{12}|lp-[a-z0-9](?:[a-z0-9-]{1,48}[a-z0-9]))$/;
+const APP_NAME = /^(?:a-[0-9a-f]{8}(?:-[a-z0-9-]{0,52})?|s-[0-9a-f]{12})$/;
+/**
+ * 落地页的应用发布地址 lp-<slug>（shared/landing-pages/source.ts appsAddressName，slug 规则同 SLUG_RE）：不是脚本名，按 KV alias:<slug> 找脚本
+ * （第 1 期整改 A1：脚本名按页面 id 稳定，改 slug 只改这条映射）。
+ */
+const LP_ADDRESS = /^lp-([a-z0-9](?:[a-z0-9-]{1,48}[a-z0-9]))$/;
+/** 落地页脚本名 lpp-<32 位 hex>（pageScriptName）：只经 alias 或客户域名路径表到达，应用发布地址上直接写脚本名一律 404 */
+const LP_NAME = /^lpp-[0-9a-f]{32}$/;
+const isAddress = (n) => APP_NAME.test(n) || LP_ADDRESS.test(n);
 
 /**
  * 路径形式：/<应用>/x → {name, path:"/x"}（path 为 null 表示要补斜杠重定向）。以 / 开头的绝对路径
@@ -37,7 +48,7 @@ const APP_NAME = /^(?:a-[0-9a-f]{8}(?:-[a-z0-9-]{0,52})?|s-[0-9a-f]{12}|lp-[a-z0
  */
 export function appTargetOf(url, referer) {
   const m = /^\/([a-z0-9-]{1,63})(\/.*)?$/.exec(url.pathname);
-  if (m && APP_NAME.test(m[1])) return { name: m[1], path: m[2] ?? null };
+  if (m && isAddress(m[1])) return { name: m[1], path: m[2] ?? null };
   if (!referer) return undefined;
   let ref;
   try {
@@ -47,7 +58,7 @@ export function appTargetOf(url, referer) {
   }
   if (ref.origin !== url.origin) return undefined;
   const r = /^\/([a-z0-9-]{1,63})(?:\/|$)/.exec(ref.pathname);
-  return r && APP_NAME.test(r[1]) ? { name: r[1], path: url.pathname } : undefined;
+  return r && isAddress(r[1]) ? { name: r[1], path: url.pathname } : undefined;
 }
 
 const enc = new TextEncoder();
@@ -78,8 +89,6 @@ async function verifyToolCall(request, env, name, path, body) {
   return ok ? allow : null;
 }
 
-/** 落地页脚本名（路径表里只认它，同 APP_NAME 的 lp- 部分） */
-const LP_NAME = /^lp-[a-z0-9](?:[a-z0-9-]{1,48}[a-z0-9])$/;
 /** 跳转目标主机（redirect）：小写主机名，至少两段 */
 const HOST_NAME = /^(?=.{1,253}$)(?!-)[a-z0-9-]{1,63}(?:\.(?!-)[a-z0-9-]{1,63})+$/;
 
@@ -93,7 +102,7 @@ export function isCustomHost(host, appsDomain, hasDomains) {
   return true;
 }
 
-/** 路径表里的一条路由 { script, noindex?, lastmod? }；不合格式的（脚本名不是 lp-*、前缀不以 / 开头）忽略 */
+/** 路径表里的一条路由 { script, noindex?, lastmod? }；不合格式的（脚本名不是 lpp-*、前缀不以 / 开头）忽略 */
 function routeEntries(routes) {
   const out = [];
   for (const [prefix, r] of Object.entries(routes && typeof routes === "object" ? routes : {}))
@@ -243,6 +252,37 @@ function withPrefixedLocation(res, prefix, script, origin) {
   return out;
 }
 
+/** 应用发布地址上找不到的应用 / 落地页（与脚本不在同一句） */
+const gone = () => new Response("应用不存在或已停用", { status: 404, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
+
+/**
+ * 落地页的应用发布地址 lp-<slug>（子域名 lp-<slug>.<APPS_DOMAIN>/<子路径> 或路径形式 <本 Worker>/lp-<slug>/<子路径>）：
+ *   - KV alias:<slug> → { script }：没有（页面没发布 / 已下线 / 已删除、改了 slug、发在客户域名上而工作空间关了应用发布）→ 404；
+ *   - KV script:<脚本> → { to: 客户地址规范根 }：页面发在客户域名上 → 301 到 to + 子路径 + 查询串（应用发布地址不出重复内容）；
+ *   - 否则把子路径转给脚本（落地页没有工具调用：/__kumi/ 一律 404，出网白名单为空）。
+ * 没绑 DOMAINS → 404；读 KV 出错 → 503。路径形式恰好是 /lp-<slug>（没有尾斜杠）时：跳客户地址直接跳根，否则 302 补斜杠。
+ */
+async function serveLandingAddress(request, env, url, slug, name, path) {
+  if (!env.DOMAINS) return gone();
+  let alias;
+  let to;
+  try {
+    alias = await env.DOMAINS.get(`alias:${slug}`, { type: "json", cacheTtl: 60 });
+    if (alias && typeof alias.script === "string" && LP_NAME.test(alias.script)) {
+      const fwd = await env.DOMAINS.get(`script:${alias.script}`, { type: "json", cacheTtl: 60 });
+      to = fwd && typeof fwd.to === "string" && /^https?:\/\/[^/]+\/(?:.*\/)?$/.test(fwd.to) ? fwd.to : undefined;
+    }
+  } catch (e) {
+    console.error(`domains: 读落地页地址 alias:${slug} 失败：${e && e.message}`);
+    return neutral(503);
+  }
+  if (!alias || typeof alias.script !== "string" || !LP_NAME.test(alias.script)) return gone();
+  if (to) return Response.redirect(`${to}${(path ?? "/").replace(/^\//, "")}${url.search}`, 301);
+  if (path === null) return Response.redirect(`${url.origin}/${name}/${url.search}`, 302);
+  if (isKumiChannel(path)) return gone();
+  return dispatch(request, env, alias.script, path, url.search, false);
+}
+
 /**
  * 转给用户 Worker：换成每个脚本独立的内部主机名——边缘缓存按 URL 建键，路径模式下若都用本 Worker 的主机名，
  * 不同应用的 "/" 会共用缓存（实测串内容、更新与下线迟迟不生效）。子域名模式与客户域名也统一换掉。
@@ -290,16 +330,22 @@ export default {
     let name;
     const domain = (env.APPS_DOMAIN || "").toLowerCase();
     if (isCustomHost(host, domain, !!env.DOMAINS)) return serveCustomHost(request, env, url, host);
+    let path;
     if (domain && host.endsWith("." + domain)) {
       name = host.slice(0, -(domain.length + 1));
+      path = url.pathname;
     } else {
       const t = appTargetOf(url, request.headers.get("referer"));
       if (!t) return new Response("Kumi apps", { status: 404 });
       name = t.name;
-      if (t.path === null) return Response.redirect(`${url.origin}/${name}/${url.search}`, 302);
-      url.pathname = t.path;
+      path = t.path;
     }
     if (!/^[a-z0-9-]{1,63}$/.test(name)) return new Response("not found", { status: 404 });
-    return dispatch(request, env, name, url.pathname, url.search, true);
+    const lp = LP_ADDRESS.exec(name);
+    if (lp) return serveLandingAddress(request, env, url, lp[1], name, path);
+    if (path === null) return Response.redirect(`${url.origin}/${name}/${url.search}`, 302);
+    // 落地页脚本只经 alias / 客户域名路径表到达，不能按脚本名直接访问（否则绕过跳转与应用发布开关）
+    if (LP_NAME.test(name)) return gone();
+    return dispatch(request, env, name, path, url.search, true);
   },
 };

@@ -147,8 +147,8 @@ test("verify token differs per workspace", async () => {
   assert.notEqual(verifyToken("ws_b", "lp.brand.com"), a);
   assert.notEqual(verifyToken("ws_a", "lp2.brand.com"), a);
   assert.deepEqual(dnsRecords("ws_a", "lp.brand.co.uk", "domains.kumi-pages.com"), [
-    { type: "TXT", name: "_kumi-verify.lp.brand.co.uk", hostLabel: "_kumi-verify.lp", value: `kumi-verify=${verifyToken("ws_a", "lp.brand.co.uk")}` },
-    { type: "CNAME", name: "lp.brand.co.uk", hostLabel: "lp", value: "domains.kumi-pages.com" },
+    { type: "TXT", name: "_kumi-verify.lp.brand.co.uk", hostLabel: "_kumi-verify.lp", value: `kumi-verify=${verifyToken("ws_a", "lp.brand.co.uk")}`, purpose: "verify" },
+    { type: "CNAME", name: "lp.brand.co.uk", hostLabel: "lp", value: "domains.kumi-pages.com", purpose: "cname" },
   ]);
   // 统一成小写 ascii 再算：Unicode、大小写、结尾的点得到同一个 token；不合法的主机名直接抛错
   assert.equal(verifyToken("ws_a", "Bücher.DE."), verifyToken("ws_a", "xn--bcher-kva.de"));
@@ -233,10 +233,10 @@ test("domain asset purge clears claims", async () => {
   assert.equal(a.kind, "domain");
   assert.equal(a.visibility, "view");
   assert.deepEqual(a.summary, { unicode: "lp.brand.com", status: "active", ptengineReg: "none", profileAssetId: null });
-  await insertRow("domains", { id: a.id, workspaceId: ctx.workspaceId, host: "lp.brand.com", profileAssetId: null, status: "active", ptengineReg: "none", routesRev: 0, createdBy: ctx.userId, createdAt: t, updatedAt: t });
+  await insertRow("domains", { id: a.id, workspaceId: ctx.workspaceId, host: "lp.brand.com", profileAssetId: null, status: "active", ptengineReg: "none", routesRev: 0, verifySince: Date.now(), createdBy: ctx.userId, createdAt: t, updatedAt: t });
   await insertRow("domain_claims", { host: "lp.brand.com", domainId: a.id, workspaceId: ctx.workspaceId, createdAt: t });
   // 同一工作空间同一主机名只一行
-  await assert.rejects(insertRow("domains", { id: "domain_dup", workspaceId: ctx.workspaceId, host: "lp.brand.com", status: "dns_pending", ptengineReg: "none", routesRev: 0, createdBy: ctx.userId, createdAt: t, updatedAt: t }));
+  await assert.rejects(insertRow("domains", { id: "domain_dup", workspaceId: ctx.workspaceId, host: "lp.brand.com", status: "dns_pending", ptengineReg: "none", routesRev: 0, verifySince: Date.now(), createdBy: ctx.userId, createdAt: t, updatedAt: t }));
   // 认领：主机名全局只一行（谁先证明所有权谁得到）
   await assert.rejects(insertRow("domain_claims", { host: "lp.brand.com", domainId: "domain_other", workspaceId: "ws_other", createdAt: t }));
   // 一个未发布的页面挂着这个域名的路径；同一域名同一路径唯一，没挂域名的页面不冲突

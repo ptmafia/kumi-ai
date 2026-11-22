@@ -1200,6 +1200,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       settings.publish = { enabled: body.enabled };
       await repo(Workspaces).update({ id: ctx.workspaceId }, { settings: JSON.stringify(settings) });
       await audit(ctx, "settings.publish", ctx.workspaceId, { enabled: body.enabled });
+      // 发在客户域名上的落地页：应用发布地址的映射跟着开关有 / 没有（关掉后这些地址 404，客户域名照常；后台任务）
+      await (await import("./landing-pages/edge.ts")).sweepAliases(ctx.workspaceId);
       return send(res, await workspaceData(ctx));
     }
     if (parts[0] === "assets" && parts[1] && parts[2] === "publish" && method === "POST") {

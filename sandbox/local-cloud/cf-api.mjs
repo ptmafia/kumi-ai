@@ -16,6 +16,12 @@
  * （或选项 hostnameMode）整体改走某个分支，主机名第一段的前缀 fail- / taken- / caa- 只让这一个主机名走失败分支。
  * taken 照官方行为：多家 SaaS 可以同时持有同名主机名，建会成功，只是 CNAME 指向别家，一直停在 pending，
  * verification_errors 为 "custom hostname does not CNAME to this zone."（本区已有同名才回 1406）。
+ * 预验证（ssl.method = "txt"，官方「Pre-validation」与「TXT」证书验证页）：建好时回 ownership_verification（_cf-custom-hostname.<主机> = 值）、
+ * ssl.validation_records 先为空（官方：可能短暂为空，几秒后再 GET），之后的 GET 给 [{ txt_name: "_acme-challenge.<主机>", txt_value }]；
+ * 假 DNS 文件（选项 dnsFile 或 KUMI_FAKE_DNS_FILE，与 server/domains/dns.ts 同一份）里出现这两条 TXT 时主机名 / 证书各自变 active，不需要 CNAME；
+ * 第一段前缀 o2o- 模拟主机名在客户自己的 Cloudflare 区里（官方：预验证不支持）：TXT 不生效，verification_errors 是官方那句
+ * "None of the A or AAAA records are owned by this account and the pre-generated ownership validation token was not found."，
+ * CNAME 指到 CF_SAAS_CNAME_TARGET（选项 cnameTarget）后才按实时验证变 active。PATCH 重新验证时证书 TXT 的值换新（官方：记录在每次签发间可能变）。
  * Kumi 把 CF_API_BASE 指向它（生产环境设置 CF_API_BASE 会拒绝启动，server/config.ts）。
  *
  * 上线的脚本放在内存的 scripts 里；给了 dir 时同时落盘（<dir>/<脚本>/metadata.json、modules/、assets/），重启后还在，
@@ -133,6 +139,8 @@ function writeJson(file, value) {
  *   activateAfterMs?: number; // 建 / 重新验证后多久出结果（缺省 5000）
  *   dispatchWorker?: string;  // 分发 Worker 的脚本名（缺省 kumi-dispatch）
  *   dispatchBindings?: any[] | null; // 它的 bindings（缺省绑着 DOMAINS → kvNamespace；null = 脚本不存在）
+ *   dnsFile?: string;          // 假 DNS 文件（缺省 KUMI_FAKE_DNS_FILE）：预验证按它判断两条 TXT
+ *   cnameTarget?: string;      // CNAME 目标（缺省 CF_SAAS_CNAME_TARGET）：o2o- 主机名按它判断实时验证
  * }} o
  */
 export async function startFakeCloudflare(o) {
@@ -184,16 +192,38 @@ export async function startFakeCloudflare(o) {
     writeJson(kvFile, out);
   };
   const hostnameById = (id) => [...hostnames.values()].find((h) => h.id === id);
+  const dnsFile = o.dnsFile ?? process.env.KUMI_FAKE_DNS_FILE;
+  const readDns = () => (dnsFile ? readJson(dnsFile, {}) : {});
+  const cnameTarget = () => String(o.cnameTarget ?? process.env.CF_SAAS_CNAME_TARGET ?? "").toLowerCase();
+  /** 预验证（txt）的状态：按假 DNS 里的两条 TXT 推算（客户自己的 Cloudflare 区 o2o- 只认 CNAME 实时验证） */
+  const txtState = (h) => {
+    const dns = readDns();
+    const has = (name, value) => Array.isArray(dns[name]?.txt) && dns[name].txt.includes(value);
+    const o2o = h.hostname.split(".")[0].startsWith("o2o-");
+    const cnamed = !!cnameTarget() && dns[h.hostname]?.cname === cnameTarget() && Date.now() >= h.readyAt;
+    const owner = o2o ? cnamed : has(`_cf-custom-hostname.${h.hostname}`, h.id) || cnamed;
+    const ssl = owner && has(`_acme-challenge.${h.hostname}`, h.sslToken);
+    return { owner, ssl, o2o };
+  };
   /** 按官方返回结构渲染（状态在读的时候按时间推算：建 / 重新验证后 activateAfterMs 出结果） */
-  const renderHostname = (h) => {
+  const renderHostname = (h, fresh = false) => {
     const ready = Date.now() >= h.readyAt;
     let status = "pending";
     let sslStatus = "pending_validation";
     let validationErrors;
+    let verificationError = "custom hostname does not CNAME to this zone.";
+    const txt = h.ssl.method === "txt";
+    if (txt && !h.sslToken) h.sslToken = randomUUID().replaceAll("-", "");
     if (h.override) {
       status = h.override.status ?? status;
       sslStatus = h.override.sslStatus ?? sslStatus;
       validationErrors = h.override.validationErrors;
+    } else if (txt && (h.mode === "auto" || h.mode === "taken")) {
+      // 预验证：多家 SaaS 可以同时持有同名主机名（官方），别家占着（taken）也照样按 TXT 生效
+      const st = txtState(h);
+      if (st.owner) status = "active";
+      if (st.ssl) sslStatus = "active";
+      if (st.o2o) verificationError = "None of the A or AAAA records are owned by this account and the pre-generated ownership validation token was not found.";
     } else if (h.mode === "active" || (h.mode === "auto" && ready)) {
       status = "active";
       sslStatus = "active";
@@ -216,9 +246,11 @@ export async function startFakeCloudflare(o) {
         status: sslStatus,
         settings: h.ssl.settings ?? {},
         ...(validationErrors ? { validation_errors: validationErrors } : {}),
+        ...(txt ? { validation_records: fresh || sslStatus === "active" ? [] : [{ txt_name: `_acme-challenge.${h.hostname}`, txt_value: h.sslToken, status: "pending" }] } : {}),
       },
       ownership_verification: { type: "txt", name: `_cf-custom-hostname.${h.hostname}`, value: h.id },
-      ...(status === "pending" ? { verification_errors: ["custom hostname does not CNAME to this zone."] } : {}),
+      ownership_verification_http: { http_url: `http://${h.hostname}/.well-known/cf-custom-hostname-challenge/${h.id}`, http_body: h.id },
+      ...(status === "pending" ? { verification_errors: [verificationError] } : {}),
       created_at: h.created_at,
     };
   };
@@ -255,10 +287,10 @@ export async function startFakeCloudflare(o) {
       const mode = hostnameModeOf(hostname, hostnameMode);
       // 本区已有同名回 1406；别家 SaaS 持有同名不影响建（taken 分支建成功后一直 pending）
       if (hostnames.has(hostname)) return bad(res, 409, "Duplicate custom hostname found.", 1406);
-      const h = { id: randomUUID(), sslId: randomUUID(), hostname, mode, ssl, readyAt: Date.now() + activateAfterMs, created_at: new Date().toISOString() };
+      const h = { id: randomUUID(), sslId: randomUUID(), hostname, mode, ssl, readyAt: Date.now() + activateAfterMs, created_at: new Date().toISOString(), ...(ssl.method === "txt" ? { sslToken: randomUUID().replaceAll("-", "") } : {}) };
       hostnames.set(hostname, h);
       saveHostnames();
-      return ok(res, renderHostname(h));
+      return ok(res, renderHostname(h, true));
     }
     if (!id && req.method === "GET") {
       const q = url.searchParams.get("hostname");
@@ -279,7 +311,7 @@ export async function startFakeCloudflare(o) {
       const ssl = sslOf(JSON.parse(body.toString() || "{}"));
       if (!ssl) return bad(res, 400, "ssl.method 与 ssl.type 不合法（需要 http/txt/email 与 dv）", 1400);
       // 重新验证：清掉人为覆盖的状态，重新计时（失败分支的主机名到时仍然失败）
-      Object.assign(h, { ssl, override: undefined, readyAt: Date.now() + activateAfterMs });
+      Object.assign(h, { ssl, override: undefined, readyAt: Date.now() + activateAfterMs, sslToken: ssl.method === "txt" ? randomUUID().replaceAll("-", "") : undefined });
       saveHostnames();
       return ok(res, renderHostname(h));
     }

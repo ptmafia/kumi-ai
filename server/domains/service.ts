@@ -19,7 +19,7 @@ import { randomUUID } from "node:crypto";
 import { In, IsNull, Not } from "typeorm";
 import { afterCommit, getDataSource, repo } from "../db/data-source.ts";
 import type { PathError } from "../../shared/domains/path.ts";
-import { Assets, DomainClaims, Domains, LandingPages, ScheduledJobs, type DomainRow } from "../db/entities.ts";
+import { Assets, DomainClaims, Domains, LandingPages, type DomainRow } from "../db/entities.ts";
 import { ApiError, audit, fail, now, requireEdit, requireRun, transaction, type Context } from "../store";
 import { msg, type Locale } from "../../shared/i18n/index.ts";
 import { log } from "../log";
@@ -35,6 +35,7 @@ import { fullUrl, HTTPS_EDGE } from "../../shared/domains/path.ts";
 import {
   DOMAINS_PER_WORKSPACE,
   DOMAIN_VERIFY_WINDOW_MS,
+  type DomainCfValidation,
   type DomainCheckCode,
   type DomainCheckDetail,
   type DomainList,
@@ -47,7 +48,7 @@ import {
 import { isApex, normalizeHostStrict } from "./host.ts";
 import { dnsRecords, verifyValue } from "./token.ts";
 import { lookup, type DnsLookup } from "./dns.ts";
-import { CfDomainError, deleteHostname, ensureHostname, isTransient, readHostname, reissue as cfReissue, type HostnameView } from "./cloudflare.ts";
+import { CfDomainError, deleteHostname, ensureHostname, isTransient, readHostname, reissue as cfReissue, type HostnameView, type SslMethod } from "./cloudflare.ts";
 import { queueHostSync, syncDomainRoutes, syncHostRoutes } from "./routes.ts";
 
 export const DOMAIN_KIND = "domain" as const;
@@ -57,12 +58,17 @@ const CHECK_NOW_WINDOW_MS = 10_000;
 /** 一次检测的租约（跨节点）：同一域名同时只有一路在跑；进程崩溃时到期自动放开 */
 const CHECK_LEASE_MS = 90_000;
 const MIN = 60_000;
+/** 主机名被删后按名重建：转回签发中后多久再检测一次（新证书通常几十秒到几分钟） */
+const RECREATED_RECHECK_MS = 10_000;
 const HOUR = 60 * MIN;
 
 export const isDomainId = (id: unknown): id is string => typeof id === "string" && /^domain_[a-z0-9]{8,64}$/.test(id);
 
-/** since：7 天计时与节奏起点；trashedAt：进回收站时写入（改了 payload，正在跑的那一轮结束后马上再跑一次去释放主机名） */
-type JobPayload = { since?: number; trashedAt?: number };
+/**
+ * 检测任务的 payload 只用来叫醒正在跑的那一轮（jobs.ts 用 expectPayload：payload 变了，跑完马上再跑一次）：
+ * trashedAt 进回收站时写（去释放主机名）、restartedAt 重新计时（恢复 / 重新开始 / 重新签发）时写。7 天计时起点在 domains.verifySince。
+ */
+type JobPayload = { trashedAt?: number; restartedAt?: number };
 
 // ---------------------------------------------------------------- 小工具
 
@@ -136,25 +142,12 @@ const payloadOf = (raw: string | null | undefined): JobPayload => {
   }
 };
 
-/**
- * 7 天计时与节奏的起点（检测任务 payload.since）。读不到（任务行丢了、旧数据）不退回添加时间——那会让恢复 / 重新开始的域名立即过期——
- * 而是从现在重新计时并写回任务行，记日志。
- */
-async function sinceOf(row: DomainRow): Promise<number> {
-  const job = await getJob(row.workspaceId, CHECK_JOB, row.id);
-  const p = payloadOf(job?.payload);
-  if (Number.isFinite(p.since)) return Number(p.since);
-  const since = clock();
-  log.warn("[domains] 检测任务没有计时起点，从现在重新计时", { domainId: row.id, hasJob: !!job });
-  if (job) await repo(ScheduledJobs).update({ id: job.id }, { payload: JSON.stringify({ ...p, since }) });
-  return since;
-}
-
-/** 排（或提前）检测任务；restartWindow 时重新开始 7 天计时 */
+/** 排（或提前）检测任务。restartWindow：7 天计时从现在重新开始（写 domains.verifySince；调用方在同一事务里写域名行时一起提交） */
 async function scheduleCheck(workspaceId: string, id: string, at: number, o: { restartWindow?: boolean } = {}): Promise<void> {
-  // 任务行不在了（检测结束后删掉的）：新建时总带上计时起点
-  const fresh = o.restartWindow || !(await getJob(workspaceId, CHECK_JOB, id));
-  await ensureJob(workspaceId, CHECK_JOB, id, at, fresh ? ({ since: clock() } satisfies JobPayload) : undefined);
+  if (!o.restartWindow) return void (await ensureJob(workspaceId, CHECK_JOB, id, at));
+  const t = clock();
+  await repo(Domains).update({ id, workspaceId }, { verifySince: t });
+  await ensureJob(workspaceId, CHECK_JOB, id, at, { restartedAt: t } satisfies JobPayload);
 }
 
 /** DNS 查到的 → 逐条结果 */
@@ -164,6 +157,10 @@ export function diagnose(workspaceId: string, host: string, cnameTarget: string,
   const cname = look.cname === cnameTarget ? "ok" : look.cname ? "wrong_target" : look.a.length || look.aaaa.length ? "a_record" : "missing";
   return { ownership, cname, cnameValue: look.cname, a: [...look.a, ...look.aaaa].slice(0, 4), ...(look.failed ? { dnsFailed: true } : {}) };
 }
+
+/** 预验证时还差哪条：主机名的 TXT 没通过（客户自己的 Cloudflare 区不支持预验证另给原因码）/ 证书的 TXT 没通过 / 都过了 */
+const prevalidationCode = (hv: HostnameView): DomainCheckCode | null =>
+  hv.prevalidationUnsupported ? "PREVALIDATION_UNSUPPORTED" : hv.status !== "active" && hv.status !== "active_redeploying" ? "CF_OWNERSHIP_PENDING" : hv.sslStatus !== "active" ? "SSL_TXT_PENDING" : null;
 
 const cnameCode = (d: DomainCheckDetail): DomainCheckCode | null => (d.cname === "ok" ? null : d.cname === "wrong_target" ? "CNAME_WRONG_TARGET" : "CNAME_NOT_FOUND");
 
@@ -206,9 +203,9 @@ async function claimHost(row: DomainRow): Promise<"ok" | "taken" | "gone"> {
  * （锁里看到没人认领就删键，没写成由排下的任务接着做）。只有持有认领（建过自定义主机名）时才动 Cloudflare。
  */
 async function release(row: DomainRow, to: DomainStatus, from: DomainStatus): Promise<boolean> {
-  if (row.cfHostnameId) await deleteHostname(row.cfHostnameId, row.host);
+  if (row.cfHostnameId) await releaseHostname(row);
   const ok = await transaction(async () => {
-    const ok = await patchRow(row, { status: to, cfHostnameId: null, cfStatus: null, sslStatus: null }, from);
+    const ok = await patchRow(row, { status: to, cfHostnameId: null, cfStatus: null, sslStatus: null, cfValidation: null }, from);
     if (ok) {
       await repo(DomainClaims).delete({ host: row.host, domainId: row.id });
       await queueHostSync(row.host);
@@ -218,6 +215,62 @@ async function release(row: DomainRow, to: DomainStatus, from: DomainStatus): Pr
   });
   if (ok) await syncHostRoutes(row.host);
   return ok;
+}
+
+/**
+ * 删这个域名行登记的自定义主机名——除非别的域名行（别的工作空间也添加了同一个主机名、预验证时共用了本区这一个主机名）还登记着它：
+ * 那时只放掉自己的引用（调用方清 cfHostnameId），主机名留给对方。删不掉（暂时不通）照常抛出，由调用方推迟。
+ */
+async function releaseHostname(row: Pick<DomainRow, "id" | "host" | "cfHostnameId">, cfg?: PlatformDomains): Promise<void> {
+  if (!row.cfHostnameId) return;
+  const shared = await repo(Domains).count({ where: { cfHostnameId: row.cfHostnameId, id: Not(row.id) } });
+  if (shared) return;
+  await deleteHostname(row.cfHostnameId, row.host, cfg);
+}
+
+const parseValidation = (s: string | null): DomainCfValidation | null => {
+  if (!s) return null;
+  try {
+    const v = JSON.parse(s) as DomainCfValidation;
+    return v && (v.method === "http" || v.method === "txt") ? { method: v.method, ownership: v.ownership ?? null, ssl: Array.isArray(v.ssl) ? v.ssl : [], ...(v.prevalidationUnsupported ? { prevalidationUnsupported: true as const } : {}) } : null;
+  } catch {
+    return null;
+  }
+};
+
+/** 读回的主机名 → 要存的验证方式与记录（预验证的证书 TXT 刚建好时可能为空：读到了就补上，没读到保留上次的） */
+function validationOf(hv: HostnameView, prev: DomainCfValidation | null, fellBack = false): string {
+  const method: SslMethod = hv.sslMethod === "txt" ? "txt" : "http";
+  const v: DomainCfValidation = {
+    method,
+    ownership: method === "txt" ? (hv.ownership ?? prev?.ownership ?? null) : null,
+    ssl: method === "txt" ? (hv.sslRecords.length ? hv.sslRecords : (prev?.ssl ?? [])) : [],
+    ...(fellBack && method === "http" ? { prevalidationUnsupported: true as const } : {}),
+  };
+  return JSON.stringify(v);
+}
+
+/**
+ * C3：这次该用哪种验证方式。已经建过主机名的沿用；还没建的看 DNS：这个主机名现在已经解析到别处（CNAME 指向别处、或有 A / AAAA 记录 = 正在用的网站）
+ * → 预验证（txt：先加 TXT，证书签好再切 CNAME，不停机）；没有记录、或 CNAME 已经指向 Kumi → http（切 CNAME 后自动验证）。DNS 查询失败时按 http。
+ */
+function methodFor(row: DomainRow, detail: DomainCheckDetail): SslMethod {
+  const v = parseValidation(row.cfValidation);
+  if (v) return v.method;
+  if (detail.dnsFailed) return "http";
+  return detail.cname === "wrong_target" || detail.cname === "a_record" ? "txt" : "http";
+}
+
+/**
+ * CNAME 是否已经指向 Kumi：CNAME = 目标；或根域名做了 ALIAS / 拉平（只有 A / AAAA），且解析到的地址与 CNAME 目标的地址有交集。
+ * 预验证的证书签好之后据此从 cert_ready 进 active（之前访客还在原来的网站上）。
+ */
+async function pointsToKumi(detail: DomainCheckDetail, cnameTarget: string): Promise<boolean> {
+  if (detail.cname === "ok") return true;
+  if (detail.cname !== "a_record" || !detail.a.length) return false;
+  const t = await lookup(cnameTarget);
+  const ours = new Set([...t.a, ...t.aaaa]);
+  return detail.a.some((ip) => ours.has(ip));
 }
 
 // ---------------------------------------------------------------- 检测（后台任务与「立即检测」共用）
@@ -268,11 +321,11 @@ async function checkOnce(workspaceId: string, id: string): Promise<number | null
       return null;
     }
     if (row.status === "expired") return null;
-    const since = await sinceOf(row);
+    const since = Number(row.verifySince);
     const look = await lookup(row.host);
     const detail = diagnose(workspaceId, row.host, cfg.cnameTarget, look);
     const base: Partial<DomainRow> = { lastCheckAt: t, lastCheckDetail: JSON.stringify(detail) };
-    const pending = row.status === "dns_pending" || row.status === "issuing";
+    const pending = row.status === "dns_pending" || row.status === "issuing" || row.status === "cert_ready";
     if (pending && t - since >= DOMAIN_VERIFY_WINDOW_MS) {
       const from = row.status as DomainStatus;
       // 曾经连上过、或上面有已发布页面的不过期（过期会释放主机名，线上页面就没了）：转「需要处理」，留着主机名与认领
@@ -288,11 +341,35 @@ async function checkOnce(workspaceId: string, id: string): Promise<number | null
     }
     let hv: HostnameView | undefined;
     const from0 = row.status as DomainStatus;
-    // 还没有自定义主机名（等待 DNS；或恢复 / 过期转「需要处理」后没有主机名）：先验证所有权、认领，再建
+    const method = methodFor(row, detail);
+    const prevValidation = parseValidation(row.cfValidation);
+    // 还没有自定义主机名（等待 DNS；或恢复 / 过期转「需要处理」后没有主机名）：先验证所有权、认领，再建。
+    // 预验证（C3，主机名正在别处使用）：一添加就建（不等 Kumi 的 TXT），把域名服务给的两条 TXT 和 Kumi 的 TXT 一起给客户，一次改完 DNS；
+    // 别的工作空间已经认领了这个主机名就不建。同一主机名被几个工作空间同时添加时共用本区这一个主机名（释放时有人还登记着就不删）。
     if (from0 === "dns_pending" || !row.cfHostnameId) {
+      if (method === "txt" && from0 === "dns_pending") {
+        const claim0 = await repo(DomainClaims).findOneBy({ host: row.host });
+        if (claim0 && claim0.domainId !== row.id) {
+          await patchRow(row, { ...base, lastCheckCode: "HOSTNAME_TAKEN_KUMI" }, from0);
+          return t + nextDelay(from0, since, t)!;
+        }
+        try {
+          hv = row.cfHostnameId ? await readHostname(row.cfHostnameId, cfg) : undefined;
+          if (!hv) hv = (await ensureHostname(row.host, cfg, "txt")).hostname;
+        } catch (e) {
+          if (e instanceof CfDomainError && e.code === "HOSTNAME_REJECTED") {
+            await patchRow(row, { ...base, lastCheckCode: "HOSTNAME_REJECTED" }, from0);
+            return t + nextDelay(from0, since, t)!;
+          }
+          throw e;
+        }
+        if (!(await patchRow(row, { ...base, cfHostnameId: hv.id, cfStatus: clip32(hv.status), sslStatus: clip32(hv.sslStatus), cfValidation: validationOf(hv, prevValidation) }, from0))) return t + 15_000;
+      }
       if (detail.ownership !== "found") {
         // DNS 查询本身失败：不改检测结果码，只记这次的细节
         await patchRow(row, { ...base, ...(detail.dnsFailed || from0 !== "dns_pending" ? {} : { lastCheckCode: detail.ownership === "mismatch" ? "OWNERSHIP_MISMATCH" : "OWNERSHIP_NOT_FOUND" }) }, from0);
+        // 预验证的证书 TXT 刚建好时可能还没有值：几秒后再看一次补上（官方文档：validation_records 可能短暂为空）
+        if (hv && hv.sslMethod === "txt" && !hv.sslRecords.length) return t + 10_000;
         return t + nextDelay(from0, since, t)!;
       }
       const claim = await claimHost(row);
@@ -301,34 +378,58 @@ async function checkOnce(workspaceId: string, id: string): Promise<number | null
         await patchRow(row, { ...base, lastCheckCode: "HOSTNAME_TAKEN_KUMI" }, from0);
         return t + nextDelay(from0, since, t)!;
       }
-      try {
-        hv = (await ensureHostname(row.host, cfg)).hostname;
-      } catch (e) {
-        if (e instanceof CfDomainError && e.code === "HOSTNAME_REJECTED") {
-          await patchRow(row, { ...base, ownershipAt: row.ownershipAt ?? t, lastCheckCode: "HOSTNAME_REJECTED" }, from0);
-          return t + nextDelay(from0, since, t)!;
+      if (!hv) {
+        try {
+          hv = (await ensureHostname(row.host, cfg, method)).hostname;
+        } catch (e) {
+          if (e instanceof CfDomainError && e.code === "HOSTNAME_REJECTED") {
+            await patchRow(row, { ...base, ownershipAt: row.ownershipAt ?? t, lastCheckCode: "HOSTNAME_REJECTED" }, from0);
+            return t + nextDelay(from0, since, t)!;
+          }
+          throw e;
         }
-        throw e;
       }
       const next: DomainStatus = from0 === "dns_pending" ? "issuing" : from0;
-      const moved = await patchRow(row, { ...base, ownershipAt: row.ownershipAt ?? t, status: next, cfHostnameId: hv.id, cfStatus: clip32(hv.status), sslStatus: clip32(hv.sslStatus), lastCheckCode: cnameCode(detail) }, from0);
+      const moved = await patchRow(
+        row,
+        { ...base, ownershipAt: row.ownershipAt ?? t, status: next, cfHostnameId: hv.id, cfStatus: clip32(hv.status), sslStatus: clip32(hv.sslStatus), cfValidation: validationOf(hv, prevValidation), lastCheckCode: method === "txt" ? prevalidationCode(hv) : cnameCode(detail) },
+        from0,
+      );
       if (!moved) return t + 15_000;
     }
-    // issuing / active / attention：看 Cloudflare
+    // issuing / cert_ready / active / attention：看 Cloudflare
     if (!hv) {
       hv = await readHostname(row.cfHostnameId!, cfg);
       if (!hv) {
         // 主机名不在了：只有认领还是自己的才按名重建（期间被释放 / 被别人认领的不复活）
         const claim = await repo(DomainClaims).findOneBy({ host: row.host });
         if (claim?.domainId !== row.id) return t + nextDelay(from0, since, t)!;
-        hv = (await ensureHostname(row.host, cfg)).hostname;
+        hv = (await ensureHostname(row.host, cfg, method)).hostname;
+        // 按名重建的是新主机名（证书要重新签）：不再显示原来的状态——已连接 / 需要处理的转回「证书签发中」，马上再检测一次
+        if (hv.phase !== "active" && from0 !== "issuing") {
+          const moved = await patchRow(row, { ...base, status: "issuing", verifySince: t, cfHostnameId: hv.id, cfStatus: clip32(hv.status), sslStatus: clip32(hv.sslStatus), cfValidation: validationOf(hv, null), lastCheckCode: method === "txt" ? prevalidationCode(hv) : cnameCode(detail) }, from0);
+          return moved ? t + RECREATED_RECHECK_MS : t + 15_000;
+        }
       }
     }
-    const cf: Partial<DomainRow> = { ...base, cfHostnameId: hv.id, cfStatus: clip32(hv.status), sslStatus: clip32(hv.sslStatus) };
+    // 预验证不支持（主机名在客户自己的 Cloudflare 区里，官方文档）：改成 http 验证——客户直接切 CNAME，切过来后自动签证书
+    let fellBack = prevValidation?.prevalidationUnsupported === true;
+    if (hv.sslMethod === "txt" && hv.prevalidationUnsupported && from0 !== "active") {
+      hv = (await cfReissue(row.host, hv.id, cfg, "http")).hostname;
+      fellBack = true;
+    }
+    const cf: Partial<DomainRow> = { ...base, cfHostnameId: hv.id, cfStatus: clip32(hv.status), sslStatus: clip32(hv.sslStatus), cfValidation: validationOf(hv, prevValidation, fellBack) };
     const from = row.status as DomainStatus;
     const phase: string = hv.phase;
     const bad: Record<string, DomainCheckCode> = { moved: cnameCode(detail) ?? "CNAME_WRONG_TARGET", ssl_expired: "SSL_EXPIRED", ssl_failed: "SSL_FAILED", blocked: "HOSTNAME_BLOCKED", caa_blocked: "CAA_BLOCKED" };
     if (phase === "active") {
+      // 预验证：主机名与证书都已生效，但访客还在原来的网站上——CNAME 切过来之前停在「证书已就绪，等你切换 CNAME」（7 天计时重来）
+      if ((from === "issuing" || from === "cert_ready") && hv.sslMethod === "txt" && !(await pointsToKumi(detail, cfg.cnameTarget))) {
+        if (from === "issuing") {
+          if (await patchRow(row, { ...cf, status: "cert_ready", verifySince: t, lastCheckCode: "CNAME_SWITCH_PENDING" }, from)) await notifyTransition(row, "domain_cert_ready", null);
+        } else await patchRow(row, { ...cf, lastCheckCode: "CNAME_SWITCH_PENDING" }, from);
+        return t + nextDelay("cert_ready", Number(row.verifySince), t)!;
+      }
       if (from !== "active") {
         const first = row.activeAt == null;
         if (await patchRow(row, { ...cf, status: "active", activeAt: row.activeAt ?? t, lastCheckCode: null }, from)) {
@@ -338,16 +439,17 @@ async function checkOnce(workspaceId: string, id: string): Promise<number | null
       } else await patchRow(row, { ...cf, lastCheckCode: null }, from);
       return t + nextDelay("active", since, t)!;
     }
-    // 已连接之后只认这几种变化（续期期间短暂回 issuing、带 CAA 提示不降级）
-    const counts = from === "active" ? ["moved", "ssl_expired", "ssl_failed", "blocked"].includes(phase) : phase in bad && !(from === "issuing" && phase === "moved");
+    // 已连接之后只认这几种变化（续期期间短暂回 issuing、带 CAA 提示不降级）；预验证时客户还没切 CNAME，moved 不算
+    const counts = from === "active" ? ["moved", "ssl_expired", "ssl_failed", "blocked"].includes(phase) : phase in bad && !((from === "issuing" || from === "cert_ready") && phase === "moved");
     if (counts && from !== "attention") {
       const code = bad[phase]!;
       if (await patchRow(row, { ...cf, status: "attention", lastCheckCode: code }, from)) await notifyTransition(row, "domain_attention", code);
       return t + nextDelay("attention", since, t)!;
     }
-    // 没有状态变化：更新检测结果（签发中给 CNAME 诊断；需要处理时按当前 phase 更新原因）
+    // 没有状态变化：更新检测结果（签发中给 CNAME 诊断，预验证给哪条 TXT 还没通过；需要处理时按当前 phase 更新原因）
     const prev = row.lastCheckCode as DomainCheckCode | null;
-    const code = from === "attention" ? (bad[phase] ?? prev) : from === "issuing" ? (detail.dnsFailed ? prev : cnameCode(detail)) : prev;
+    const issuingCode = hv.sslMethod === "txt" ? prevalidationCode(hv) : detail.dnsFailed ? prev : fellBack && cnameCode(detail) ? "PREVALIDATION_UNSUPPORTED" : cnameCode(detail);
+    const code = from === "attention" ? (bad[phase] ?? prev) : from === "issuing" ? issuingCode : from === "cert_ready" ? "CNAME_SWITCH_PENDING" : prev;
     await patchRow(row, { ...cf, lastCheckCode: code }, from);
     return t + nextDelay(from, since, t)!;
   } catch (e) {
@@ -361,14 +463,16 @@ async function checkOnce(workspaceId: string, id: string): Promise<number | null
 }
 
 /**
- * 连上（进 active）时按库整份写一次路径表（Task 4 syncDomainRoutes：KV 不通会排 domain_sync 重试）。整份推导会盖掉上一个持有者留下的旧值。
- * 失败只记日志：Worker 读不到键时出中性 404。
+ * 连上（进 active）时按库整份写一次路径表（syncDomainRoutes：KV 不通 / 别的节点在写会自己排 domain_sync）。
+ * 别的错误（例如数据库一时出错）也不丢：排这个主机的 domain_sync 稍后整份写（Worker 读不到键之前出中性 404）。
  */
 async function ensureRoutesEntry(row: DomainRow): Promise<void> {
   try {
     await syncDomainRoutes(row.id);
   } catch (e) {
-    log.warn("[domains] 写空路径表失败", { domainId: row.id, err: e instanceof Error ? e.message : String(e) });
+    log.warn("[domains] 连上时写路径表失败，排后台重试", { domainId: row.id, err: e instanceof Error ? e.message : String(e) });
+    await queueHostSync(row.host).catch((err) => log.warn("[domains] 排路径表同步失败", { domainId: row.id, err: err instanceof Error ? err.message : String(err) }));
+    kickScheduler();
   }
 }
 
@@ -412,14 +516,17 @@ const parseDetail = (s: string | null): DomainCheckDetail | null => {
   }
 };
 
-export function nextActionOf(row: Pick<DomainRow, "status" | "lastCheckCode">): DomainNextAction {
+export function nextActionOf(row: Pick<DomainRow, "status" | "lastCheckCode"> & { redirectHost?: string | null }): DomainNextAction {
   switch (row.status) {
     case "dns_pending":
       return row.lastCheckCode === "HOSTNAME_TAKEN_KUMI" || row.lastCheckCode === "HOSTNAME_REJECTED" ? "resolve_conflict" : "set_dns";
     case "issuing":
-      return row.lastCheckCode === "CNAME_NOT_FOUND" || row.lastCheckCode === "CNAME_WRONG_TARGET" ? "set_dns" : "wait";
+      // 预验证：TXT 还没通过 → 去加 TXT；客户自己的 Cloudflare 区不支持预验证 → 直接切 CNAME（也是改 DNS）
+      return ["CNAME_NOT_FOUND", "CNAME_WRONG_TARGET", "CF_OWNERSHIP_PENDING", "SSL_TXT_PENDING", "PREVALIDATION_UNSUPPORTED"].includes(row.lastCheckCode ?? "") ? "set_dns" : "wait";
+    case "cert_ready":
+      return "switch_cname";
     case "active":
-      return "publish";
+      return row.redirectHost ? "redirecting" : "publish";
     case "attention":
       if (row.lastCheckCode === "HOSTNAME_BLOCKED") return "contact_support";
       // 曾连上过的域名 7 天没重新验证转来的：所有权记录没找到 → 设 DNS；被别的工作空间认领 / 不被接受 → 处理冲突
@@ -431,11 +538,10 @@ export function nextActionOf(row: Pick<DomainRow, "status" | "lastCheckCode">): 
   }
 }
 
-/** 还没连上时到什么时候过期（只读：任务行不在 / 没有计时起点时按现在算，不写库、不告警；写回只在检测里做） */
-function pendingExpiry(status: DomainStatus, payload: string | null | undefined): number | null {
-  if (status !== "dns_pending" && status !== "issuing") return null;
-  const ps = payloadOf(payload).since;
-  return (Number.isFinite(ps) ? Number(ps) : clock()) + DOMAIN_VERIFY_WINDOW_MS;
+/** 还没连上时到什么时候过期（7 天计时起点 domains.verifySince） */
+function pendingExpiry(row: Pick<DomainRow, "status" | "verifySince">): number | null {
+  if (row.status !== "dns_pending" && row.status !== "issuing" && row.status !== "cert_ready") return null;
+  return Number(row.verifySince) + DOMAIN_VERIFY_WINDOW_MS;
 }
 
 export async function domainView(ctx: Context, id: string): Promise<DomainView> {
@@ -449,7 +555,19 @@ export async function domainView(ctx: Context, id: string): Promise<DomainView> 
   }
   const { pages, hidden, offline } = await pagesOf(ctx, id);
   const job = await getJob(ctx.workspaceId, CHECK_JOB, id);
-  // 只读：任务行不在 / 没有计时起点时按现在算，不写库、不告警（写回只在检测里做）
+  // C3：已建主机名的按它的验证方式；还没建的按上次检测看到的 DNS 预估
+  const validation = parseValidation(row.cfValidation);
+  const lastDetail = parseDetail(row.lastCheckDetail);
+  const validationMethod: "http" | "txt" = validation?.method ?? (lastDetail ? methodFor(row, lastDetail) : "http");
+  // C2：跳到这个域名的别的域名（看得到的）；C4：自己的 404 页（看得到才给名字）
+  const fromRows = await repo(Domains).find({ where: { workspaceId: ctx.workspaceId, redirectHost: row.host }, select: { id: true, host: true } });
+  const fromVisible = fromRows.length ? await listAssets(ctx, { kinds: [DOMAIN_KIND] }) : [];
+  const redirectedFrom = fromRows.filter((r) => fromVisible.some((a) => a.id === r.id)).map((r) => r.host).sort();
+  let notFoundPage: DomainView["notFoundPage"] = null;
+  if (row.notFoundPageId) {
+    const pg = pages.find((p) => p.id === row.notFoundPageId);
+    notFoundPage = pg ? { id: pg.id, name: pg.name, path: pg.path } : null;
+  }
   const status = row.status as DomainStatus;
   return {
     id,
@@ -458,7 +576,7 @@ export async function domainView(ctx: Context, id: string): Promise<DomainView> 
     isApex: isApex(row.host),
     status,
     profile,
-    records: cfg ? dnsRecords(ctx.workspaceId, row.host, cfg.cnameTarget) : [],
+    records: cfg ? dnsRecords(ctx.workspaceId, row.host, cfg.cnameTarget, validation ?? { method: validationMethod, ownership: null, ssl: [] }) : [],
     check: { at: row.lastCheckAt == null ? null : Number(row.lastCheckAt), code: (row.lastCheckCode as DomainCheckCode | null) ?? null, detail: parseDetail(row.lastCheckDetail) },
     cert: { cfStatus: row.cfStatus, sslStatus: row.sslStatus },
     ownershipAt: row.ownershipAt == null ? null : Number(row.ownershipAt),
@@ -470,11 +588,15 @@ export async function domainView(ctx: Context, id: string): Promise<DomainView> 
     offlinePages: offline,
     nextAction: nextActionOf(row),
     nextCheckAt: job && status !== "expired" ? Number(job.nextRunAt) : null,
-    expiresAt: pendingExpiry(status, job?.payload),
+    expiresAt: pendingExpiry(row),
     permission: asset.permission as DomainView["permission"],
     createdAt: Number(row.createdAt),
     redeploy: await (await import("../landing-pages/code.ts")).redeployState(ctx.workspaceId, id, ctx),
     ptengine: await (await import("./ptengine-reg.ts")).ptengineOfView(ctx, row),
+    validation: validationMethod,
+    redirectHost: row.redirectHost,
+    redirectedFrom,
+    notFoundPage,
   };
 }
 
@@ -492,8 +614,6 @@ export async function listDomains(ctx: Context): Promise<DomainList> {
   if (!assets.length) return { enabled: true, items: [], used, limit: DOMAINS_PER_WORKSPACE, rules, edge: cfg.edge, ptengineApi, canAdd };
   const ids = assets.map((a) => a.id);
   const rows = new Map((await repo(Domains).find({ where: { workspaceId: ctx.workspaceId, id: In(ids) } })).map((r) => [r.id, r]));
-  // 还没连上的域名：7 天计时的起点在检测任务里（与 domainView 同一个读法；工作空间最多 20 个域名）
-  const jobs = new Map((await repo(ScheduledJobs).find({ where: { workspaceId: ctx.workspaceId, kind: CHECK_JOB, key: In(ids) }, select: { key: true, payload: true } })).map((j) => [j.key, j]));
   const counts = new Map<string, number>();
   for (const p of await repo(LandingPages).find({ where: { workspaceId: ctx.workspaceId, domainId: In(ids) }, select: { id: true, domainId: true, publishedVersion: true } }))
     if (p.publishedVersion && p.domainId) counts.set(p.domainId, (counts.get(p.domainId) ?? 0) + 1);
@@ -516,7 +636,8 @@ export async function listDomains(ctx: Context): Promise<DomainList> {
         checkAt: r.lastCheckAt == null ? null : Number(r.lastCheckAt),
         checkDetail: parseDetail(r.lastCheckDetail),
         nextAction: nextActionOf(r),
-        expiresAt: pendingExpiry(r.status as DomainStatus, jobs.get(a.id)?.payload),
+        expiresAt: pendingExpiry(r),
+        redirectHost: r.redirectHost,
       };
     })
     .sort((a, b) => a.host.localeCompare(b.host));
@@ -589,7 +710,7 @@ async function assertNotAdded(workspaceId: string, host: string, unicode: string
  * 按档案的采集域名算 Ptengine 登记（ptengine-reg.ts）；registerPtengine = 对话框里明确勾选了「登记进档案的采集范围」，开关打开时才真的登记。
  */
 export async function addDomain(ctx: Context, input: { host: string; profileAssetId?: string | null; registerPtengine?: boolean }): Promise<DomainView> {
-  const { host, unicode, profileAssetId, calc } = await checkAddDomain(ctx, input);
+  const { host, unicode, profileAssetId } = await checkAddDomain(ctx, input);
   const reg = await import("./ptengine-reg.ts");
   const id = `domain_${randomUUID().replaceAll("-", "")}`;
   const t = now();
@@ -598,6 +719,8 @@ export async function addDomain(ctx: Context, input: { host: string; profileAsse
     await lockTree(ctx.workspaceId);
     await assertNotAdded(ctx.workspaceId, host, unicode);
     assertUnderLimit(await countDomains(ctx.workspaceId));
+    // 登记状态在事务里按档案现在的采集域名重算（与 setProfileDomains 串行，见 regCalcLocked）
+    const calc = await regCalcLocked(ctx.workspaceId, host, profileAssetId);
     await createAsset(ctx, DOMAIN_KIND, host, { unicode, status: "dns_pending", ptengineReg: calc.reg, profileAssetId }, { id });
     await repo(Domains).insert({
       id,
@@ -619,11 +742,19 @@ export async function addDomain(ctx: Context, input: { host: string; profileAsse
       ptengineRegAt: clock(),
       ptengineRemindedAt: null,
       routesRev: 0,
+      verifySince: clock(),
+      // 添加时选了档案 = 人为选择（之后导入档案的自动归属不会再动它）；没选 = 从没定过
+      profileAssignedVia: profileAssetId ? "manual" : null,
+      profileAssignedAt: profileAssetId ? t : null,
+      profileAssignedBy: profileAssetId ? ctx.userId || "system" : null,
+      redirectHost: null,
+      notFoundPageId: null,
+      cfValidation: null,
       createdBy: ctx.userId || "system",
       createdAt: t,
       updatedAt: t,
     });
-    await scheduleCheck(ctx.workspaceId, id, clock(), { restartWindow: true });
+    await scheduleCheck(ctx.workspaceId, id, clock());
   });
   kickScheduler();
   await audit(ctx, "domain.added", id, { host, profileAssetId });
@@ -735,11 +866,11 @@ export async function setDomainProfile(ctx: Context, id: string, input: { profil
     fail(409, "这个域名上有 {n} 个已发布的页面，换档案后它们的 Ptengine 追踪代码会跟着换、重新部署", { n: all.length }, { code: "domain_profile_confirm", details: { pages, hidden } });
   const { applyToDomain } = await import("../landing-pages/code.ts");
   const reg = await import("./ptengine-reg.ts");
-  // Ptengine 登记按新档案的采集域名重算（换了档案总是重新计时提醒）
-  const calc = await reg.calcForProfile(ctx.workspaceId, row.host, next);
-  // 改档案与排重新部署在同一个事务里（后台任务 lp_code_redeploy，任务键 = 域名 id；进度在详情的 redeploy 里）
+  await profileTxHook?.();
+  // 改档案、按新档案的采集域名重算 Ptengine 登记（换了档案总是重新计时提醒）、排重新部署在同一个事务里（后台任务 lp_code_redeploy，任务键 = 域名 id；进度在详情的 redeploy 里）
   await transaction(async () => {
-    await patchRow(row, { profileAssetId: next, ...reg.regFields(null, calc, clock()) });
+    const calc = await regCalcLocked(ctx.workspaceId, row.host, next);
+    await patchRow(row, { profileAssetId: next, ...assignedBy(ctx, "manual"), ...reg.regFields(null, calc, clock()) });
     if (all.length) await applyToDomain(ctx, id, ui);
     await (await import("../landing-pages/ontology.ts")).scheduleRewrite(ctx.workspaceId, { domainId: id });
   });
@@ -747,6 +878,91 @@ export async function setDomainProfile(ctx: Context, id: string, input: { profil
   await audit(ctx, "domain.profile_changed", id, { host: row.host, profileAssetId: next });
   await reg.registerAfterBind(ctx, id, input.registerPtengine).catch((e) => log.warn("[domains] 换档案后登记 Ptengine 没成", { domainId: id, err: e instanceof Error ? e.message : String(e) }));
   return domainView(ctx, id);
+}
+
+/**
+ * 域名级的边缘设置（C2 整域跳转 / C4 自己的 404 页）：编辑者以上、对域名 edit。给了的字段才改（null = 取消）。
+ *   redirectHost：同一工作空间里另一个域名的主机名（已连接或接入中，不在回收站、没过期）；不能是自己、不能成环（顺着对方的跳转走回来）；
+ *     这个域名上还有在线页面时 409 domain_has_pages（先下线或换地址）；设了跳转就不再有 404 页。
+ *   notFoundPageId：发布在本域名上的在线页面（要能看到）；设了跳转的域名不能设。
+ * 同一事务改行并 routesRev + 1，提交后同步路径表（KV 里 redirect / notFound，Worker 行为见 sandbox/cloudflare-dispatch/worker.js）。
+ */
+export async function setDomainRouting(ctx: Context, id: string, input: { redirectHost?: string | null; notFoundPageId?: string | null }): Promise<DomainView> {
+  requireEdit(ctx);
+  requireConfig();
+  const { row } = await loadDomain(ctx, id, "edit");
+  const patch: Partial<DomainRow> = {};
+  if (input.redirectHost !== undefined) {
+    const target = input.redirectHost === null ? null : String(input.redirectHost).trim().toLowerCase().replace(/\.+$/, "");
+    if (target) await assertRedirectTarget(ctx, row, target);
+    patch.redirectHost = target || null;
+    if (target) patch.notFoundPageId = null;
+  }
+  if (input.notFoundPageId !== undefined) {
+    const pageId = input.notFoundPageId || null;
+    if (pageId) {
+      if (patch.redirectHost !== undefined ? patch.redirectHost : row.redirectHost)
+        fail(409, "这个域名设置了跳转，没有自己的页面，不能设 404 页：先取消跳转", undefined, { code: "domain_redirects" });
+      const { loadPage } = await import("../landing-pages/service.ts");
+      await loadPage(ctx, pageId, "view");
+      const live = await repo(LandingPages).findOne({ where: { id: pageId, workspaceId: ctx.workspaceId, domainId: id, publishedVersion: Not(IsNull()) }, select: { id: true } });
+      if (!live) fail(409, "404 页要选发布在这个域名上的页面", undefined, { code: "domain_not_found_page_invalid" });
+    }
+    patch.notFoundPageId = pageId;
+  }
+  if (!Object.keys(patch).length) return domainView(ctx, id);
+  const { bumpRoutesRev } = await import("./routes.ts");
+  await transaction(async () => {
+    await lockDomainRow(ctx.workspaceId, id);
+    // 锁内再确认：要设跳转时这个域名上没有在线页面（与发布串行）
+    if (patch.redirectHost) {
+      const live = await repo(LandingPages).count({ where: { workspaceId: ctx.workspaceId, domainId: id, publishedVersion: Not(IsNull()) } });
+      if (live) {
+        const { pages, hidden } = await pagesOf(ctx, id);
+        throw new ApiError(409, msg("这个域名上还有 {n} 个已发布的页面：设跳转前先把它们下线或换到别的地址"), { params: { n: live }, code: "domain_has_pages", details: { pages, hidden } });
+      }
+    }
+    if (patch.notFoundPageId) {
+      const live = await repo(LandingPages).exists({ where: { id: patch.notFoundPageId, workspaceId: ctx.workspaceId, domainId: id, publishedVersion: Not(IsNull()) } });
+      if (!live) fail(409, "404 页要选发布在这个域名上的页面", undefined, { code: "domain_not_found_page_invalid" });
+    }
+    await patchRow(row, patch);
+    await bumpRoutesRev(id);
+  });
+  await syncDomainRoutes(id).catch((e) => log.warn("[domains] 改跳转 / 404 页后同步路径表失败（已排后台重试）", { domainId: id, err: e instanceof Error ? e.message : String(e) }));
+  await audit(ctx, "domain.routing_changed", id, { host: row.host, ...patch });
+  return domainView(ctx, id);
+}
+
+/** 跳转目标：同一工作空间的另一个域名（已连接或接入中、不在回收站、没过期），不是自己，顺着它的跳转走不回来 */
+async function assertRedirectTarget(ctx: Context, row: DomainRow, target: string): Promise<void> {
+  const details = { redirectHost: target };
+  if (target === row.host) fail(409, "不能跳转到这个域名自己", undefined, { code: "domain_redirect_self", details });
+  const rows = await repo(Domains).find({ where: { workspaceId: ctx.workspaceId }, select: { id: true, host: true, status: true, redirectHost: true } });
+  const alive = new Set((await repo(Assets).find({ where: { workspaceId: ctx.workspaceId, kind: DOMAIN_KIND, deletedAt: IsNull() }, select: { id: true } })).map((a) => a.id));
+  const byHost = new Map(rows.filter((r) => alive.has(r.id)).map((r) => [r.host, r]));
+  const t = byHost.get(target);
+  if (!t || t.status === "expired") fail(409, "只能跳转到这个工作空间里另一个已连接或正在接入的域名", undefined, { code: "domain_redirect_target", details });
+  // 顺着目标的跳转走：走回自己就成环
+  const seen = new Set<string>([row.host]);
+  for (let cur: typeof t | undefined = t; cur?.redirectHost; cur = byHost.get(cur.redirectHost)) {
+    if (seen.has(cur.redirectHost)) fail(409, "{to} 已经跳转回这个域名了，不能互相跳转", { to: hostToUnicode(target) }, { code: "domain_redirect_loop", details });
+    seen.add(cur.redirectHost);
+  }
+}
+
+/** 域名进回收站 / 彻底删除时：别的域名跳到它的跳转取消（同一事务 bump，返回要同步的主机） */
+async function dropRedirectsTo(workspaceId: string, host: string): Promise<string[]> {
+  const from = await repo(Domains).find({ where: { workspaceId, redirectHost: host }, select: { id: true, host: true } });
+  if (!from.length) return [];
+  const { bumpRoutesRev, queueHostSync } = await import("./routes.ts");
+  await repo(Domains).update({ workspaceId, redirectHost: host }, { redirectHost: null, updatedAt: now() });
+  for (const d of from) {
+    await bumpRoutesRev(d.id);
+    await queueHostSync(d.host);
+  }
+  afterCommit(kickScheduler);
+  return from.map((d) => d.host);
 }
 
 /**
@@ -763,22 +979,51 @@ export async function redeployDomain(ctx: Context, id: string, mode: "retry" | "
 }
 
 /**
+ * 在当前事务里按档案的采集域名算 Ptengine 登记（添加 / 换档案共用）：pg 先锁住档案行再读 domains（带 domainsReadAt），与唯一写口
+ * setProfileDomains（事务第一句就是对同一行的条件更新）串行——它先提交就读到新列表；我们先提交，它随后的 resettleProfile 会把这个已归属的域名一起重算。
+ * sqlite 整个写事务本来串行。不在事务外算，免得并发时写进按旧列表算出来的结论。
+ */
+async function regCalcLocked(workspaceId: string, host: string, profileAssetId: string | null) {
+  const reg = await import("./ptengine-reg.ts");
+  if (profileAssetId && !isSqlite()) {
+    const { PtengineProfiles } = await import("../db/entities.ts");
+    await repo(PtengineProfiles).createQueryBuilder("p").where("p.id = :id AND p.workspaceId = :ws", { id: profileAssetId, ws: workspaceId }).setLock("pessimistic_write").getOne();
+  }
+  return reg.calcForProfile(workspaceId, host, profileAssetId);
+}
+
+/** 测试用：换档案的事务开始之前插一段（模拟这时别处刷新了档案的采集域名） */
+let profileTxHook: (() => Promise<void>) | undefined;
+export function _setProfileTxHookForTests(fn: typeof profileTxHook): void {
+  profileTxHook = fn;
+}
+
+/** 档案归属来源（domains.profileAssignedVia / At / By）：manual = 人为选择（含解绑、撤回自动归属），auto_init = 导入档案后的初始化自动归属 */
+export type ProfileAssignedVia = "manual" | "auto_init";
+const assignedBy = (ctx: Context, via: ProfileAssignedVia) => ({ profileAssignedVia: via, profileAssignedAt: now(), profileAssignedBy: ctx.userId || "system" });
+
+/**
  * 条件改所属档案（导入 Ptengine 档案后的自动归属与「撤回 / 撤销」，server/integrations/ptengine/init.ts）：
  * 只在域名此刻的档案还是 from（null = 未归属）时改成 to——两个节点、两个档案同时抢同一个未归属域名只有一路写上；
- * 撤回时域名已被别人换了档案就不动。编辑者以上、对域名 edit；写上后按新档案重算 Ptengine 登记，并在同一个事务里给域名上的
+ * neverAssigned：还要求这个域名从没定过档案（profileAssignedVia 为空）——自动归属用它，人为解绑过、撤回过的不会被归回来。
+ * 编辑者以上、对域名 edit；写上后记下归属来源，按新档案重算 Ptengine 登记，并在同一个事务里给域名上的
  * 已发布页面排重新部署（applyToDomain → lp_code_redeploy，追踪代码跟着换）。返回是否写上。
  */
-export async function setDomainProfileIf(ctx: Context, id: string, from: string | null, to: string | null, ui: Locale, via: string): Promise<boolean> {
+export async function setDomainProfileIf(ctx: Context, id: string, from: string | null, to: string | null, ui: Locale, o: { via: ProfileAssignedVia; audit: string; neverAssigned?: boolean }): Promise<boolean> {
   requireEdit(ctx);
   const { row } = await loadDomain(ctx, id, "edit");
   if ((row.profileAssetId ?? null) !== from || from === to) return false;
+  if (o.neverAssigned && row.profileAssignedVia) return false;
   const reg = await import("./ptengine-reg.ts");
-  const calc = await reg.calcForProfile(ctx.workspaceId, row.host, to);
-  const fields = { profileAssetId: to, ...reg.regFields(null, calc, clock()) };
   const { applyToDomain } = await import("../landing-pages/code.ts");
   let written = false;
+  await profileTxHook?.();
   await transaction(async () => {
-    const r = await repo(Domains).update({ id, workspaceId: ctx.workspaceId, profileAssetId: from === null ? IsNull() : from }, { ...fields, updatedAt: now() });
+    const calc = await regCalcLocked(ctx.workspaceId, row.host, to);
+    const fields = { profileAssetId: to, ...assignedBy(ctx, o.via), ...reg.regFields(null, calc, clock()) };
+    const where: Record<string, unknown> = { id, workspaceId: ctx.workspaceId, profileAssetId: from === null ? IsNull() : from };
+    if (o.neverAssigned) where.profileAssignedVia = IsNull();
+    const r = await repo(Domains).update(where, { ...fields, updatedAt: now() });
     if (!r.affected) return;
     written = true;
     Object.assign(row, fields);
@@ -789,7 +1034,7 @@ export async function setDomainProfileIf(ctx: Context, id: string, from: string 
   });
   if (!written) return false;
   kickScheduler();
-  await audit(ctx, "domain.profile_changed", id, { host: row.host, profileAssetId: to, via });
+  await audit(ctx, "domain.profile_changed", id, { host: row.host, profileAssetId: to, via: o.audit });
   return true;
 }
 
@@ -818,8 +1063,7 @@ export async function deleteDomain(ctx: Context, id: string, o: { takeDownAll?: 
   if (all.length) {
     if (!o.takeDownAll) throw hasPagesError(pages, hidden);
     if (hidden) fail(403, "这个域名上还有 {n} 个你看不到的已发布页面，不能替你下线：请页面的所有者先下线", { n: hidden }, { code: "domain_pages_forbidden" });
-    const { unpublishPage } = await import("../landing-pages/publish.ts");
-    for (const p of pages) await unpublishPage(ctx, p.id, ui);
+    await takeDownAll(ctx, row, pages, ui);
   }
   const { trashAsset } = await import("../assets/repo.ts");
   await trashAsset(ctx, id);
@@ -827,6 +1071,42 @@ export async function deleteDomain(ctx: Context, id: string, o: { takeDownAll?: 
   await audit(ctx, "domain.deleted", id, { host: row.host, tookDown: all.length });
   if (!removeVia) return {};
   return { ptengineRemove: await reg.removeAfterDelete(ctx, row, removeVia) };
+}
+
+/**
+ * 「全部下线后删除」：每页要能编辑；一个事务里锁住域名行、把这些页面标成下线并清掉地址（C4 的 404 页一起清）、routesRev + 1、
+ * 排每页边缘脚本的墓碑任务（lp_script_down）与应用发布地址的键同步；提交后同步路径表。旧脚本的下线在后台做，多节点可恢复。
+ */
+async function takeDownAll(ctx: Context, row: DomainRow, pages: DomainPageRef[], ui: Locale): Promise<void> {
+  const { loadPage } = await import("../landing-pages/service.ts");
+  for (const p of pages) await loadPage(ctx, p.id, "edit");
+  const P = await import("../landing-pages/publish.ts");
+  const E = await import("../landing-pages/edge.ts");
+  const { bumpRoutesRev } = await import("./routes.ts");
+  const ids = pages.map((p) => p.id);
+  const taken: { id: string; slug: string }[] = [];
+  await transaction(async () => {
+    await lockDomainRow(ctx.workspaceId, row.id);
+    const live = await repo(LandingPages).find({ where: { workspaceId: ctx.workspaceId, domainId: row.id, id: In(ids), publishedVersion: Not(IsNull()) }, select: { id: true, slug: true } });
+    if (!live.length) return;
+    await repo(LandingPages).update({ workspaceId: ctx.workspaceId, id: In(live.map((p) => p.id)) }, { publishedVersion: null, publishedUrl: null, domainId: null, path: null, updatedAt: now() });
+    await repo(Domains).update({ id: row.id, workspaceId: ctx.workspaceId }, { notFoundPageId: null, updatedAt: now() });
+    await bumpRoutesRev(row.id);
+    for (const p of live) {
+      await P.queueScriptDown(ctx.workspaceId, p.id);
+      await E.queuePageEdge(p);
+    }
+    taken.push(...live);
+  });
+  if (!taken.length) return;
+  await syncDomainRoutes(row.id).catch((e) => log.warn("[domains] 全部下线后同步路径表失败（已排后台重试）", { domainId: row.id, err: e instanceof Error ? e.message : String(e) }));
+  const { forgetHosted } = await import("../landing-pages/hosting.ts");
+  const { onPagePublished } = await import("../landing-pages/ontology.ts");
+  for (const p of taken) {
+    await E.syncPageEdge(p).catch(() => undefined);
+    await forgetHosted(p.id);
+    await onPagePublished(ctx, p.id, ui).catch((e) => log.warn("[domains] 更新本体里的落地页失败", { pageId: p.id, err: e instanceof Error ? e.message : String(e) }));
+  }
 }
 
 function hasPagesError(pages: DomainPageRef[], hidden: number): ApiError {
@@ -856,21 +1136,28 @@ export async function assertNoLivePagesLocked(workspaceId: string, id: string): 
 }
 
 /** 进回收站前（事务内）：先锁域名行（与发布串行），有已发布页面就拦；否则排一次检测，由它释放主机名（Cloudflare 调用不放在事务里） */
-export async function beforeTrashDomain(ctx: Context, id: string): Promise<void> {
+export async function beforeTrashDomain(ctx: Context, id: string, batch: string[] = [id]): Promise<void> {
   // 经资产回收站 / 删目录删除也要对所绑档案有编辑权限（同 deleteDomain，§3.8）；系统维护跳过
   if (!ctx.system) {
     const row = await repo(Domains).findOne({ where: { id, workspaceId: ctx.workspaceId }, select: { id: true, profileAssetId: true } });
     if (row) await assertBoundProfileEditable(ctx, row);
   }
   await lockDomainRow(ctx.workspaceId, id);
-  const { pages, hidden, all } = await pagesOf(ctx, id);
-  if (all.length) throw hasPagesError(pages, hidden);
+  // 同一批一起进回收站的页面不算（落地页自己的回收站钩子会把它们下线、清掉地址）
+  const together = new Set(batch);
+  const { pages, all } = await pagesOf(ctx, id);
+  const blocking = all.filter((p) => !together.has(p.id));
+  const shown = pages.filter((p) => !together.has(p.id));
+  if (blocking.length) throw hasPagesError(shown, blocking.length - shown.length);
   // 下线的页面记着的这个域名上的地址一起清掉（恢复上线时回到 Kumi 默认地址，不指向进了回收站的域名）
   await forgetPageAddresses(ctx.workspaceId, id);
+  // 别的域名跳到它的跳转一起取消（C2：不跳到进了回收站的域名）
+  const self = await repo(Domains).findOne({ where: { id, workspaceId: ctx.workspaceId }, select: { id: true, host: true } });
+  if (self) await dropRedirectsTo(ctx.workspaceId, self.host);
   // 改 payload（带 trashedAt）：这一刻正在跑的那一轮检测写回时发现 payload 变了，会马上再跑一次去释放（jobs.ts 用 expectPayload）
   const job = await getJob(ctx.workspaceId, CHECK_JOB, id);
   const p = payloadOf(job?.payload);
-  await ensureJob(ctx.workspaceId, CHECK_JOB, id, clock(), { since: Number.isFinite(p.since) ? p.since : clock(), trashedAt: clock() } satisfies JobPayload);
+  await ensureJob(ctx.workspaceId, CHECK_JOB, id, clock(), { ...p, trashedAt: clock() } satisfies JobPayload);
 }
 
 /** 从回收站恢复前（事务内）：上限、重新检测（主机名可能已被别人认领），7 天计时重来 */
@@ -896,6 +1183,7 @@ export async function beforePurgeDomain(workspaceId: string, id: string): Promis
   if (live) throw hasPagesError([], live);
   await forgetPageAddresses(workspaceId, id);
   const row = await repo(Domains).findOne({ where: { id, workspaceId } });
+  if (row) for (const h of await transaction(() => dropRedirectsTo(workspaceId, row.host))) await syncHostRoutes(h);
   if (row?.cfHostnameId) {
     const cfg = platformDomainsConfig();
     if (cfg) {
@@ -915,9 +1203,10 @@ async function forgetPageAddresses(workspaceId: string, domainId: string): Promi
   await repo(LandingPages).update({ workspaceId, domainId, publishedVersion: IsNull() }, { domainId: null, path: null });
 }
 
-/** 档案进回收站前：它下面还有域名就拦，列出这些域名 */
-export async function assertProfileHasNoDomains(ctx: Context, profileId: string, name: string): Promise<void> {
-  const rows = await repo(Domains).find({ where: { workspaceId: ctx.workspaceId, profileAssetId: profileId }, select: { id: true, host: true } });
+/** 档案进回收站前：它下面还有域名就拦，列出这些域名；batch = 同一批一起进回收站的资产（其中的域名不算） */
+export async function assertProfileHasNoDomains(ctx: Context, profileId: string, name: string, batch: string[] = []): Promise<void> {
+  const together = new Set(batch);
+  const rows = (await repo(Domains).find({ where: { workspaceId: ctx.workspaceId, profileAssetId: profileId }, select: { id: true, host: true } })).filter((r) => !together.has(r.id));
   if (!rows.length) return;
   const alive = await repo(Assets).find({ where: { workspaceId: ctx.workspaceId, id: In(rows.map((r) => r.id)), deletedAt: IsNull() }, select: { id: true } });
   const ids = new Set(alive.map((a) => a.id));

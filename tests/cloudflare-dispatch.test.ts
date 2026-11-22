@@ -68,13 +68,76 @@ test("商店快照的脚本名 s-<12 位 hex> 同样按路径分发（含 Refere
   assert.deepEqual(seen, [`${STORE} ${STORE}.apps.internal/`, `${STORE} ${STORE}.apps.internal/assets/x.js`]);
 });
 
-test("落地页的脚本名 lp-<slug> 同样按路径分发（含 Referer 兜底）；不合 slug 规则的 lp- 名 404", async () => {
+// ---- 落地页的应用发布地址（第 1 期整改 A1 + C5）：lp-<slug> 经 KV alias:<slug> 找到按页面 id 稳定的脚本 lpp-<hex>；发在客户域名上时 script:<脚本> 301 ----
+const PAGE = "lpp-" + "a".repeat(32);
+function lpEnv(kv: Record<string, unknown>, extra: Record<string, string> = {}) {
+  const base = envWith({ [PAGE]: ok }, extra);
+  const reads: string[] = [];
+  return {
+    ...base,
+    reads,
+    env: {
+      ...base.env,
+      DOMAINS: {
+        async get(key: string) {
+          reads.push(key);
+          if (kv[key] instanceof Error) throw kv[key];
+          return kv[key] ?? null;
+        },
+      },
+    },
+  };
+}
+
+test("落地页地址 lp-<slug>：路径形式与子域名形式都按 alias 找脚本（含 Referer 兜底）；没有 alias / 不合 slug 规则 / 没绑 KV → 404", async () => {
   const LP = "lp-rpn8x7hd8u";
-  const { env, seen } = envWith({ [LP]: ok });
+  const { env, seen, reads } = lpEnv({ "alias:rpn8x7hd8u": { script: PAGE } });
   assert.equal((await worker.fetch(new Request(`${BASE}/${LP}/`), env)).status, 200);
   assert.equal((await worker.fetch(new Request(`${BASE}/img/a.webp`, { headers: { referer: `${BASE}/${LP}/` } }), env)).status, 200);
-  assert.deepEqual(seen, [`${LP} ${LP}.apps.internal/`, `${LP} ${LP}.apps.internal/img/a.webp`]);
+  assert.deepEqual(seen, [`${PAGE} ${PAGE}.apps.internal/`, `${PAGE} ${PAGE}.apps.internal/img/a.webp`]);
+  assert.ok(reads.includes("alias:rpn8x7hd8u") && reads.includes(`script:${PAGE}`));
+  const bare = await worker.fetch(new Request(`${BASE}/${LP}?x=1`), env);
+  assert.equal(bare.status, 302);
+  assert.equal(bare.headers.get("location"), `${BASE}/${LP}/?x=1`);
   assert.equal((await worker.fetch(new Request(`${BASE}/lp-a/`), env)).status, 404);
+  const none = await worker.fetch(new Request(`${BASE}/lp-otherpage1/`), env);
+  assert.equal(none.status, 404);
+  assert.match(await none.text(), /不存在或已停用/);
+  // 子域名形式
+  const sub = lpEnv({ "alias:rpn8x7hd8u": { script: PAGE } }, { APPS_DOMAIN: "apps.acme.com" });
+  assert.equal((await worker.fetch(new Request(`https://${LP}.apps.acme.com/about/`), sub.env)).status, 200);
+  assert.deepEqual(sub.seen, [`${PAGE} ${PAGE}.apps.internal/about/`]);
+  // alias 值不是落地页脚本名的忽略；没绑 KV 一律 404
+  assert.equal((await worker.fetch(new Request(`${BASE}/${LP}/`), lpEnv({ "alias:rpn8x7hd8u": { script: APP } }).env)).status, 404);
+  assert.equal((await worker.fetch(new Request(`${BASE}/${LP}/`), envWith({ [PAGE]: ok }).env)).status, 404);
+});
+
+test("落地页脚本 lpp-<hex> 不能在应用发布地址上按脚本名直接访问；/__kumi/ 不开放；读 KV 出错 503", async () => {
+  const { env, seen } = lpEnv({ "alias:rpn8x7hd8u": { script: PAGE }, "alias:brokenpage": new Error("boom") }, { APPS_DOMAIN: "apps.acme.com" });
+  assert.equal((await worker.fetch(new Request(`${BASE}/${PAGE}/`), env)).status, 404);
+  assert.equal((await worker.fetch(new Request(`https://${PAGE}.apps.acme.com/`), env)).status, 404);
+  assert.equal((await worker.fetch(new Request(`https://lp-rpn8x7hd8u.apps.acme.com/__kumi/tools/x`, { method: "POST", body: "{}" }), env)).status, 404);
+  assert.equal(seen.length, 0);
+  assert.equal((await worker.fetch(new Request(`https://lp-brokenpage.apps.acme.com/`), env)).status, 503);
+});
+
+test("页面发在客户域名上：应用发布地址（子域名与路径形式）301 到客户地址，保留子路径与查询串；script: 值不合法时照常出页", async () => {
+  const kv = { "alias:rpn8x7hd8u": { script: PAGE }, [`script:${PAGE}`]: { to: "https://lp.brand.com/spring/" } };
+  const { env, seen } = lpEnv(kv, { APPS_DOMAIN: "apps.acme.com" });
+  const sub = await worker.fetch(new Request("https://lp-rpn8x7hd8u.apps.acme.com/img/a.png?v=2"), env);
+  assert.equal(sub.status, 301);
+  assert.equal(sub.headers.get("location"), "https://lp.brand.com/spring/img/a.png?v=2");
+  const root = await worker.fetch(new Request("https://lp-rpn8x7hd8u.apps.acme.com/"), env);
+  assert.equal(root.headers.get("location"), "https://lp.brand.com/spring/");
+  const path = lpEnv(kv);
+  const p1 = await worker.fetch(new Request(`${BASE}/lp-rpn8x7hd8u/fonts/x.woff2`), path.env);
+  assert.equal(p1.status, 301);
+  assert.equal(p1.headers.get("location"), "https://lp.brand.com/spring/fonts/x.woff2");
+  const p2 = await worker.fetch(new Request(`${BASE}/lp-rpn8x7hd8u?utm=1`), path.env);
+  assert.equal(p2.headers.get("location"), "https://lp.brand.com/spring/?utm=1");
+  assert.equal(seen.length + path.seen.length, 0, "跳转时不碰脚本");
+  const bad = lpEnv({ ...kv, [`script:${PAGE}`]: { to: "javascript:alert(1)" } }, { APPS_DOMAIN: "apps.acme.com" });
+  assert.equal((await worker.fetch(new Request("https://lp-rpn8x7hd8u.apps.acme.com/"), bad.env)).status, 200);
 });
 
 // ---- 应用工具调用（spec 2026-10-06 §8.3）：分发 Worker 验 Kumi 的签名，把出网白名单作为 outbound 参数传下去 ----
@@ -178,11 +241,11 @@ test("子域名形式：应用按主机名分发；工具调用同样验签（�
   assert.equal(calls.at(-1)!.allow, "[]");
 });
 
-// ---- 客户自定义域名（设计 2026-11-22-domains.md §3.6；计划 Task 4）：主机名不属于 APPS_DOMAIN / workers.dev 时按 KV 路径表分给 lp-* 脚本 ----
+// ---- 客户自定义域名（设计 2026-11-22-domains.md §3.6；计划 Task 4）：主机名不属于 APPS_DOMAIN / workers.dev 时按 KV 路径表分给 lpp-* 脚本 ----
 
-const ROOT = "lp-rootpage01";
-const SPRING = "lp-springpage1";
-const SALE = "lp-springsale1";
+const ROOT = "lpp-00000000000000000000000000000001";
+const SPRING = "lpp-00000000000000000000000000000002";
+const SALE = "lpp-00000000000000000000000000000003";
 function domainsEnv(tables: Record<string, unknown>, extra: Record<string, string> = { APPS_DOMAIN: "apps.acme.com" }) {
   const reads: { key: string; opts: unknown }[] = [];
   const base = envWith({ [ROOT]: ok, [SPRING]: ok, [SALE]: ok }, extra);
@@ -220,8 +283,8 @@ test("longest prefix with subresources：根 + /spring + /spring-sale 各自分�
   // 每次请求只读一次 KV，带 60 秒边缘缓存；主机名小写
   assert.equal(reads.length, 8);
   assert.deepEqual(reads[0], { key: "host:lp.brand.com", opts: { type: "json", cacheTtl: 60 } });
-  // 没有根路由时，不在任何前缀下的路径 404；路由值不是 lp-* 脚本名的忽略
-  const noRoot = domainsEnv({ "host:lp.brand.com": { routes: { "/spring": { script: SPRING }, "/evil": { script: "a-49df791a-shop" }, "/old": "lp-oldformat01" } } });
+  // 没有根路由时，不在任何前缀下的路径 404；路由值不是 lpp-* 脚本名的忽略（含旧的 lp-<slug> 写法）
+  const noRoot = domainsEnv({ "host:lp.brand.com": { routes: { "/spring": { script: SPRING }, "/evil": { script: "a-49df791a-shop" }, "/old": "lp-oldformat01", "/slugname": { script: "lp-springsale1" } } } });
   assert.equal((await worker.fetch(new Request("https://lp.brand.com/other/"), noRoot.env)).status, 404);
   assert.equal((await worker.fetch(new Request("https://lp.brand.com/evil/"), noRoot.env)).status, 404);
   assert.equal((await worker.fetch(new Request("https://lp.brand.com/old/"), noRoot.env)).status, 404, "路由值不是 { script } 的忽略");
@@ -257,7 +320,7 @@ test("__kumi blocked on custom hosts：/__kumi/…（含编码、大小写、路
 });
 
 test("unknown host neutral 404 noindex：没有路径表、路由指向的脚本不在都是不带品牌的 404；读 KV 出错 503", async () => {
-  const { env } = domainsEnv({ "host:lp.brand.com": { routes: { "/": { script: "lp-gonegone01" } } }, "host:broken.brand.com": new Error("boom") });
+  const { env } = domainsEnv({ "host:lp.brand.com": { routes: { "/": { script: "lpp-00000000000000000000000000000009" } } }, "host:broken.brand.com": new Error("boom") });
   for (const url of ["https://unknown.example.org/", "https://unknown.example.org/robots.txt", "https://lp.brand.com/"]) {
     const r = await worker.fetch(new Request(url), env);
     assert.equal(r.status, 404, url);
@@ -293,12 +356,12 @@ test("apps domain branch unchanged：绑了 DOMAINS 后，APPS_DOMAIN 子域名�
 
 test("// 开头的路径不换内部主机名：客户域名根路由、带前缀路由与应用子域名都还是原脚本的 <脚本>.apps.internal", async () => {
   const { env, seen } = domainsEnv({ "host:lp.brand.com": TABLE });
-  await worker.fetch(new Request("https://lp.brand.com//lp-springsale1.apps.internal/x"), env);
-  await worker.fetch(new Request("https://lp.brand.com/spring//lp-springsale1.apps.internal/x"), env);
+  await worker.fetch(new Request("https://lp.brand.com//lpp-00000000000000000000000000000003.apps.internal/x"), env);
+  await worker.fetch(new Request("https://lp.brand.com/spring//lpp-00000000000000000000000000000003.apps.internal/x"), env);
   const app = envWith({ [APP]: ok }, { APPS_DOMAIN: "apps.acme.com" });
-  await worker.fetch(new Request(`https://${APP}.apps.acme.com//lp-springsale1.apps.internal/x`), app.env);
-  assert.deepEqual(seen, [`${ROOT} ${ROOT}.apps.internal//lp-springsale1.apps.internal/x`, `${SPRING} ${SPRING}.apps.internal//lp-springsale1.apps.internal/x`]);
-  assert.deepEqual(app.seen, [`${APP} ${APP}.apps.internal//lp-springsale1.apps.internal/x`]);
+  await worker.fetch(new Request(`https://${APP}.apps.acme.com//lpp-00000000000000000000000000000003.apps.internal/x`), app.env);
+  assert.deepEqual(seen, [`${ROOT} ${ROOT}.apps.internal//lpp-00000000000000000000000000000003.apps.internal/x`, `${SPRING} ${SPRING}.apps.internal//lpp-00000000000000000000000000000003.apps.internal/x`]);
+  assert.deepEqual(app.seen, [`${APP} ${APP}.apps.internal//lpp-00000000000000000000000000000003.apps.internal/x`]);
 });
 
 test("带前缀路由下脚本回的跳转补回前缀：/ 开头的相对地址与内部地址都改成客户地址；根路由、// 与别的站点的不动", async () => {
@@ -362,7 +425,7 @@ test("redirect：整个域名 301 到另一个主机，保留路径与查询串�
 });
 
 test("notFound：没有匹配的路由、或页面里没有这个文件时，以 404 状态码返回这个域名自己的 404 页；插 <base> 让它的相对资源按它的路由加载；取不到退回中性 404", async () => {
-  const page404 = "lp-notfound01";
+  const page404 = "lpp-00000000000000000000000000000004";
   const html = '<!doctype html><html><head><meta charset="utf-8"><title>Lost</title></head><body><img src="img/x.png"></body></html>';
   const apps = {
     [SPRING]: (req: Request) => (new URL(req.url).pathname === "/" ? new Response("spring") : new Response("", { status: 404 })),
@@ -397,8 +460,8 @@ test("notFound：没有匹配的路由、或页面里没有这个文件时，以
   assert.equal(seenHeaders!.get("if-none-match"), null);
   assert.equal(seenHeaders!.get("if-modified-since"), null);
   assert.equal(seenHeaders!.get("accept"), "text/html");
-  // 404 页的脚本不在 / notFound 不是 lp-* / 404 页没发布在本域名上（没有路由，就不插 <base>）
-  const gone = await worker.fetch(new Request("https://lp.brand.com/x"), make({ ...table, notFound: "lp-gonegone01" }));
+  // 404 页的脚本不在 / notFound 不是 lpp-* / 404 页没发布在本域名上（没有路由，就不插 <base>）
+  const gone = await worker.fetch(new Request("https://lp.brand.com/x"), make({ ...table, notFound: "lpp-00000000000000000000000000000009" }));
   assert.equal(gone.status, 404);
   assert.match(await gone.text(), /404 Not Found/);
   assert.match(await (await worker.fetch(new Request("https://lp.brand.com/x"), make({ ...table, notFound: "a-49df791a-shop" }))).text(), /404 Not Found/);

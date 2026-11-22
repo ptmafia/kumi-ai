@@ -452,7 +452,7 @@ const dict: Record<string, string> = {
   "应用发布已关闭": "App publishing turned off",
   "把 Kumi 做好的应用发布上线，得到一个可以分享、也能嵌入到你们网站里的地址。": "Publish apps that Kumi builds and get an address you can share or embed in your own site.",
   "关闭应用发布？": "Turn off app publishing?",
-  "关闭后，Kumi 和成员都不能再发布新应用或更新已发布的应用。已经发布的应用仍然在线，需要时在资产库里逐个停用。": "Kumi and members won't be able to publish new apps or update published ones. Apps already published stay online; disable them one by one in the Library if needed.",
+  "关闭后，Kumi 和成员都不能再发布新应用或更新已发布的应用。已经发布的应用仍然在线，需要时在资产库里逐个停用。发到客户域名的落地页照常访问，但它们原来的应用发布地址不再跳转、直接打不开。": "Kumi and members won't be able to publish new apps or update published ones. Apps already published stay online; disable them one by one in the Library if needed. Landing pages on customer domains keep working, but their old app publishing addresses stop redirecting and no longer open.",
   "关闭应用发布": "Turn off app publishing",
   "打开后，对资产有「可管理」权限的人可以创建公开链接，拿到链接的任何人不用登录就能只读查看。关闭后所有公开链接暂时打不开，重新打开后未过期的会恢复。": "When on, people with \"Can manage\" on an asset can create public links, and anyone with the link can view it read-only without signing in. Turning it off pauses all public links; unexpired ones work again when you turn it back on.",
   "开启后，对资产有「可管理」权限的人可以为它创建公开链接（只有页面、文件这类能单独查看的内容能公开）。知道链接的任何人无需登录即可查看，请只分享可以公开的内容。": "When on, people with \"Can manage\" on an asset can create a public link for it (only content that can be viewed on its own, like pages and files, can be public). Anyone with the link can view it without signing in, so only share content that can be public.",

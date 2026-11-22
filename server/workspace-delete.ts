@@ -20,7 +20,7 @@
 // 删完后自己或别的成员没有任何工作空间了：按注册时的逻辑给他建一个（server/api.ts 登录 / 注册分支）。
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
-import { In, MoreThan, Not } from "typeorm";
+import { In, IsNull, MoreThan, Not } from "typeorm";
 import { z } from "zod";
 import { getDataSource, repo, tx } from "./db/data-source.ts";
 import {
@@ -319,8 +319,15 @@ export async function deleteWorkspace(
   await unpublishApps(workspaceId);
   // 客户自定义域名：释放自定义主机名（同应用下线：失败就不删）；删完库（认领随之删掉）再同步这些主机，路径表的键随之删掉
   const hosts = await (await import("./domains/service.ts")).releaseWorkspaceDomains(workspaceId);
+  // 落地页的应用发布地址（KV alias:<slug> / script:<脚本>）：删完库再同步，键随之删掉（每天的对账兜底）
+  const { LandingPages } = await import("./db/entities.ts");
+  const edgePages = await repo(LandingPages).find({ where: { workspaceId, publishedVersion: Not(IsNull()) }, select: { id: true, slug: true } });
   await closeLiveSessions(workspaceId, sessionIds);
   await deleteRows(ws!, userId, counts);
+  if (edgePages.length) {
+    const { syncPageEdge } = await import("./landing-pages/edge.ts");
+    for (const p of edgePages) await syncPageEdge(p).catch((e) => log.warn("删除工作空间：同步落地页地址失败（每天的对账会删掉残留的键）", { workspaceId, pageId: p.id, err: e }));
+  }
   if (hosts.length) {
     const { syncHostRoutes } = await import("./domains/routes.ts");
     for (const h of hosts) await syncHostRoutes(h).catch((e) => log.warn("删除工作空间：同步路径表失败（每天的对账会删掉残留的键）", { workspaceId, host: h, err: e }));

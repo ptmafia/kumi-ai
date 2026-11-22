@@ -312,23 +312,29 @@ test("publish to edge uses publishStaticSite", async () => {
     assert.equal(pub.status, 200, pub.text);
     assert.equal(pub.body.host, "edge");
     assert.equal(pub.body.url, `https://lp-${p.slug}.apps.example.com/`);
-    const site = platform.fake.scripts.get(`lp-${p.slug}`);
-    assert.ok(site, "发到了 lp-<slug>");
+    const { pageScriptName } = await import("../shared/landing-pages/source.ts");
+    const script = pageScriptName(p.id);
+    const site = platform.fake.scripts.get(script);
+    assert.ok(site, "发到了按页面 id 的脚本 lpp-<hex>");
     assert.ok(site.assets["/index.html"]);
     assert.ok(site.assets[`/img/${img.sha}.png`]);
-    const index = platform.fake.fetchApp(`lp-${p.slug}`, "/")!;
+    // 应用发布地址 lp-<slug> → 这个脚本（边缘 KV alias:<slug>）
+    assert.deepEqual(JSON.parse(platform.fake.kvGet(`alias:${p.slug}`)!), { script });
+    const index = platform.fake.fetchApp(script, "/")!;
     assert.equal(index.status, 200);
     assert.match(index.body, new RegExp(`img/${img.sha}\\.png`));
     assert.match(index.body, /\/api\/public\/landing-pages\//);
     // Kumi 托管不出边缘的页面
     assert.equal((await fetch(`${pagesBase}/s/${p.slug}/`)).status, 404);
-    // 改地址：发到新脚本、旧脚本写墓碑
+    // 改地址：同一个脚本按新地址重新部署，映射换成新 slug
     assert.equal((await app.request(`/landing-pages/${p.id}/address`, "POST", { slug: `edge-${p.slug}` })).status, 200);
-    assert.equal(platform.fake.fetchApp(`lp-${p.slug}`, "/")!.status, 410);
-    assert.equal(platform.fake.fetchApp(`lp-edge-${p.slug}`, "/")!.status, 200);
-    // 彻底删除：先下线边缘站点
+    assert.equal(platform.fake.kvGet(`alias:${p.slug}`), undefined);
+    assert.deepEqual(JSON.parse(platform.fake.kvGet(`alias:edge-${p.slug}`)!), { script });
+    assert.ok(platform.fake.fetchApp(script, "/")!.body.includes(`https://lp-edge-${p.slug}.apps.example.com/`));
+    // 彻底删除：先下线边缘站点，映射删掉
     await purgeAsset(owner, p.id);
-    assert.equal(platform.fake.fetchApp(`lp-edge-${p.slug}`, "/")!.status, 410);
+    assert.equal(platform.fake.fetchApp(script, "/")!.status, 410);
+    assert.equal(platform.fake.kvGet(`alias:edge-${p.slug}`), undefined);
     assert.equal(await countRows("landing_pages", { id: p.id }), 0);
     assert.equal(await countRows("module_media", { ownerAssetId: p.id }), 0);
   } finally {

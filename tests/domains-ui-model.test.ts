@@ -23,6 +23,7 @@ import { readFileSync } from "node:fs";
 import type { DomainListItem, DomainView } from "../shared/domains/api.ts";
 
 const item = (over: Partial<DomainListItem> = {}): DomainListItem => ({
+  redirectHost: null,
   id: "domain_1",
   host: "lp.brand.co.uk",
   unicode: "lp.brand.co.uk",
@@ -115,8 +116,8 @@ test("profile suggestion by registrable domain", () => {
 
 test("copy cells full names", () => {
   const rows = copyCells([
-    { type: "TXT", name: "_kumi-verify.spring.brandstore.com", hostLabel: "_kumi-verify.spring", value: "kumi-verify=8c1f2a9d0000000000000000000000ff" },
-    { type: "CNAME", name: "spring.brandstore.com", hostLabel: "spring", value: "domains.kumi-apps.io" },
+    { type: "TXT", name: "_kumi-verify.spring.brandstore.com", hostLabel: "_kumi-verify.spring", value: "kumi-verify=8c1f2a9d0000000000000000000000ff", purpose: "verify" as const },
+    { type: "CNAME", name: "spring.brandstore.com", hostLabel: "spring", value: "domains.kumi-apps.io", purpose: "cname" as const },
   ]);
   assert.equal(rows.length, 2);
   // 主机记录：显示与复制都是「主机记录」，悬停看完整记录名
@@ -130,7 +131,7 @@ test("copy cells full names", () => {
   assert.equal(rows[1].value.copy, "domains.kumi-apps.io");
   assert.deepEqual(rows.map((r) => r.purpose), ["证明所有权", "指向 Kumi"]);
   // 根域名的主机记录是 @
-  assert.equal(copyCells([{ type: "CNAME", name: "brand.com", hostLabel: "@", value: "x.example" }])[0].host.copy, "@");
+  assert.equal(copyCells([{ type: "CNAME", name: "brand.com", hostLabel: "@", value: "x.example", purpose: "cname" as const }])[0].host.copy, "@");
 });
 
 test("host input instant validation", () => {
@@ -200,8 +201,8 @@ test("group by profile, search and filters", () => {
 
 test("record checks, cert phase and host meta", () => {
   const records = [
-    { type: "TXT" as const, name: "_kumi-verify.lp.brand.com", hostLabel: "_kumi-verify.lp", value: "kumi-verify=abc" },
-    { type: "CNAME" as const, name: "lp.brand.com", hostLabel: "lp", value: "domains.kumi-apps.io" },
+    { type: "TXT" as const, name: "_kumi-verify.lp.brand.com", hostLabel: "_kumi-verify.lp", value: "kumi-verify=abc", purpose: "verify" as const },
+    { type: "CNAME" as const, name: "lp.brand.com", hostLabel: "lp", value: "domains.kumi-apps.io", purpose: "cname" as const },
   ];
   const view = (over: Partial<DomainView>): Pick<DomainView, "status" | "check" | "ownershipAt" | "records"> => ({ status: "dns_pending", check: { at: null, code: null, detail: null }, ownershipAt: null, records, ...over });
   assert.equal(recordChecks(view({})).TXT.label, "还没检测");

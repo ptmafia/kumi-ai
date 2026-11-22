@@ -3,21 +3,24 @@
  *
  * - 发哪一版：给了 version 就发那一版；没给就把草稿存成新版本再发（草稿和最新版本的源相同时直接用那一版，不重复存）。
  * - 阻止项（core 的 PUBLISH_BLOCKING_RULES + 找不到的图片 + 拼不出成品）不清不能发：409 lp_publish_blocked（details.blocking）。
- * - 托管：平台配齐且工作空间开了应用发布 → publishStaticSite 发到边缘（脚本名 lp-<slug>，index.html + img/* + fonts/*）；否则 Kumi 托管 GET /s/<slug>/。
+ * - 托管：平台配齐应用发布与边缘路由 KV、且工作空间开了应用发布 → publishStaticSite 发到边缘（脚本名按页面 id 稳定 lpp-<hex>，index.html + img/* + fonts/*；
+ *   对外地址 lp-<slug>.apps…，经 KV alias:<slug> 找到脚本，server/landing-pages/edge.ts）；否则 Kumi 托管 GET /s/<slug>/。
  * - 字体：上传 / 字体库字体在发布时子集化（server/fonts/publish.ts），结果记在版本行，产物带 fonts/<子集>.woff2。
  *   上一次发到边缘、这次换了地址或改用 Kumi 托管时，旧的边缘站点写墓碑下线（失败只记日志，新地址已经生效）。
- * - 改地址：没发布过只改 slug；已发布的把线上那一版发到新地址、旧地址下线。
+ * - 改地址：没发布过只改 slug；改 slug 只换 alias 映射（发在客户域名上的不重新部署；发在应用发布地址上的按新地址重新部署同一个脚本，canonical 跟上），
+ *   旧的应用发布地址随之 404。
  * - 下线（unpublish）：边缘写墓碑（不看工作空间开关），Kumi 托管的立即 404。彻底删除资产前也走这一步（server/assets/hooks.ts）。
  * - 发布 / 下线后更新本体里的「落地页」对象（失败只记日志）。
  * - 代码标签（code.ts）：边缘产物在部署时注入；改了代码时 redeployLive 用已发布的那一版重新部署（不出新版本）。
  * - 客户自定义域名（设计 2026-11-22-domains.md §3.3、§3.6；计划 Task 5）：发布 / 改地址带 { domainId, path }。
- *   - 发到域名：只要求平台配齐自定义域名（不看工作空间的应用发布开关），页面照样是 lp-<slug> 脚本，对外地址 = fullUrl(host, path, domainEdge())（生产 https://<host><path>/，本地云跟本地边缘的协议与端口；canonical / og:url 用它）；
+ *   - 发到域名：只要求平台配齐自定义域名（不看工作空间的应用发布开关），页面照样是同一个 lpp-<hex> 脚本，对外地址 = fullUrl(host, path, domainEdge())（生产 https://<host><path>/，本地云跟本地边缘的协议与端口；canonical / og:url 用它）；
  *     域名绑了档案就在 <head> 最前面注入档案的 Ptengine 追踪代码（代码标签里已有同一个 sid 的不注入；档案要重新连接时照样注入）。
  *   - 权限：对页面 edit、对域名至少 view；域名必须已连接（active，未进回收站）；路径非法 / 保留首段 400 lp_path_invalid，被在线页面占用 409 lp_path_taken
  *     （下线的页面只是记着地址：别人要用时让出）；每个域名最多 500 个在线页面。
  *   - 写库：同一事务里改 landing_pages（domainId / path / publishedUrl …）并让涉及的域名 routesRev + 1（server/domains/routes.ts），提交后 syncDomainRoutes；
  *     路径表写入暂时不成（KV 限流 / 不通）会排 domain_sync 稍后写好，发布照样成功，结果里 routes = "queued"（界面说「稍后生效」）。
- *   - 旧地址：原来在 /s/ 的 301 到客户地址（hosting.ts）；原来在别的域名 / 路径的旧路由删掉；回到 Kumi 默认地址时删路由。
+ *   - 旧地址：原来在 /s/ 的 301 到客户地址（hosting.ts）；原来在应用发布地址的 301 到客户地址（KV script:<脚本>，工作空间关了应用发布时 404）；
+ *     原来在别的域名 / 路径的旧路由删掉；回到 Kumi 默认地址时删路由。
  *   - 下线保留地址（恢复上线回到原地址）；进回收站、彻底删除清掉地址。不传地址的发布照现在的绑定发；不在域名上的页面与原来逐字节一致。
  */
 import { createHash } from "node:crypto";
@@ -27,7 +30,7 @@ import { fail, now, transaction, type Context } from "../store";
 import { publicBaseUrl } from "../oauth.ts";
 import { log } from "../log";
 import { msg, type Locale } from "../../shared/i18n/index.ts";
-import { edgeScriptName, kumiHostedUrl, SLUG_RE } from "../../shared/landing-pages/source.ts";
+import { appsAddressName, kumiHostedUrl, pageScriptName, SLUG_RE } from "../../shared/landing-pages/source.ts";
 import type { LandingPageHost } from "../../shared/landing-pages/api.ts";
 import { blockerText, COMPILER_VERSION, compileFor, compilePage } from "./compile.ts";
 import { createVersion, issuesOf, loadPage, versionCompiled, versionRow, versionSource } from "./service.ts";
@@ -85,7 +88,7 @@ const PATH_ERROR_TEXT: Record<PathError, string> = {
   too_long: msg("路径太长了（最多 255 个字符）"),
 };
 
-/** 平台配齐了自定义域名时的发布配置（页面照样是 lp-<slug> 脚本）；没配齐 409 */
+/** 平台配齐了自定义域名时的发布配置（页面照样是 lpp-<hex> 脚本）；没配齐 409 */
 async function domainPublishConfig() {
   const { platformDomainsConfig } = await import("../engine/cloudflare-platform.ts");
   const cfg = platformDomainsConfig();
@@ -109,6 +112,7 @@ export async function placementFor(ctx: Context, row: LandingPageRow, target: Ad
   // 原址：页面现在记着的域名与路径，且页面在线或发布过（从没发布过的草稿记着的地址不算原址）
   const sameAddress = id === row.domainId && path === row.path && (!!row.publishedVersion || (await repo(LandingPageVersions).exists({ where: { pageId: row.id, published: 1 } })));
   if (!domainAllows(d, sameAddress)) await domainNotReady(d);
+  if (d.redirectHost) await domainRedirects(d);
   return { domainId: d.id, host: d.host, path, profileAssetId: d.profileAssetId, sameAddress, attention: d.status === "attention" ? { code: d.lastCheckCode } : null };
 }
 
@@ -136,10 +140,18 @@ async function checkPlacement(row: LandingPageRow, place: Placement): Promise<st
   if (!already) {
     const { IsNull, Not } = await import("typeorm");
     const n = await repo(LandingPages).count({ where: { domainId: place.domainId, publishedVersion: Not(IsNull()) } });
-    if (n >= DOMAIN_MAX_PAGES) fail(409, "这个域名下已经有 {n} 个在线页面，到上限了：先下线不用的页面", { n: DOMAIN_MAX_PAGES }, { code: "lp_domain_full", details: { limit: DOMAIN_MAX_PAGES } });
+    if (n >= DOMAIN_MAX_PAGES) domainFull();
   }
   return holder && holder.id !== row.id ? holder.id : null;
 }
+
+const domainFull = (): never => fail(409, "这个域名下已经有 {n} 个在线页面，到上限了：先下线不用的页面", { n: DOMAIN_MAX_PAGES }, { code: "lp_domain_full", details: { limit: DOMAIN_MAX_PAGES } });
+
+/** C2：设了「跳转到另一个域名」的域名整域 301，不能再发页面（就地错误码 lp_domain_redirects，details 带跳转目标） */
+const domainRedirects = async (d: { id: string; host: string; redirectHost: string | null }): Promise<never> => {
+  const { hostToUnicode } = await import("../../shared/domains/host.ts");
+  return fail(409, "域名 {host} 设置了跳转到 {to}，不能再发布页面：先取消跳转，或者发布到 {to}", { host: hostToUnicode(d.host), to: hostToUnicode(d.redirectHost ?? "") }, { code: "lp_domain_redirects", details: { domainId: d.id, redirectHost: d.redirectHost } });
+};
 
 const pathTaken = (place: Pick<Placement, "host" | "path">): never =>
   fail(409, "{url} 已经有别的页面在用了，换一个路径", { url: fullUrl(place.host, place.path, domainEdge()) }, { code: "lp_path_taken", details: { path: place.path } });
@@ -169,6 +181,13 @@ async function writeRow(ctx: Context, row: LandingPageRow, patch: Partial<Landin
         const asset = d ? await repo(Assets).findOne({ where: { id: d.id, workspaceId: ctx.workspaceId }, select: { id: true, deletedAt: true } }) : null;
         if (!d || !asset || asset.deletedAt) fail(404, "找不到资产，或资产不属于当前工作空间");
         if (!domainAllows(d!, o.place.sameAddress)) await domainNotReady(d!);
+        if (d!.redirectHost) await domainRedirects(d!);
+        // 每个域名的在线页面上限：锁住域名行之后再数一次（并发发布不会超；这页本来就在这个域名上在线的不算新增）
+        if (!(row.publishedVersion && row.domainId === d!.id)) {
+          const { IsNull, Not } = await import("typeorm");
+          const n = await repo(LandingPages).count({ where: { domainId: d!.id, publishedVersion: Not(IsNull()), id: Not(row.id) } });
+          if (n >= DOMAIN_MAX_PAGES) domainFull();
+        }
         liveProfile = d!.profileAssetId;
       }
       if (o.release)
@@ -176,6 +195,8 @@ async function writeRow(ctx: Context, row: LandingPageRow, patch: Partial<Landin
       if (o.cas) await markPublished(ctx, row, patch);
       else await repo(LandingPages).update({ id: row.id, workspaceId: ctx.workspaceId }, { ...patch, updatedAt: now() });
       if (o.publishVersion !== undefined) await repo(LandingPageVersions).update({ pageId: row.id, version: o.publishVersion }, { published: 1, publishedAt: now() });
+      // C4：页面下线或离开原来的域名时，它若是那个域名的 404 页就清掉（路径表随 bump 重写）
+      if (before && before !== after) await clearNotFoundPage(before, row.id);
       for (const id of touched) await bumpRoutesRev(id);
     });
   } catch (e) {
@@ -207,6 +228,20 @@ async function writeRow(ctx: Context, row: LandingPageRow, patch: Partial<Landin
   return out;
 }
 
+/** C4：这一页不再发布在 domainId 上时，域名的 404 页若是它就清掉（调用方在改 landing_pages 的事务里、bump 之前调） */
+export async function clearNotFoundPage(domainId: string, pageId: string): Promise<void> {
+  const { Domains } = await import("../db/entities.ts");
+  await repo(Domains).update({ id: domainId, notFoundPageId: pageId }, { notFoundPageId: null, updatedAt: now() });
+}
+
+/** 落地页走边缘的应用发布配置：平台配齐应用发布与边缘路由 KV、且工作空间开了应用发布；否则 undefined（Kumi 托管） */
+export async function landingEdgeFor(ctx: Context) {
+  const { publishSettingsFor } = await import("../engine/cloudflare-publish.ts");
+  const { platformEdgeKv } = await import("../engine/cloudflare-platform.ts");
+  const cfg = await publishSettingsFor(ctx);
+  return cfg && platformEdgeKv() ? cfg : undefined;
+}
+
 /** 边缘产物（发到客户域名、重新部署共用）：按这一版存下的成品与 SEO 快照、现在的代码标签；headStart 是 <head> 最前面的追踪代码 */
 async function edgePage(workspaceId: string, row: LandingPageRow, v: LandingPageVersionRow, pageUrl: string, code: CodeParts, headStart: string | null) {
   const seo = { snapshot: await versionSnapshot(v), pageUrl, icon32Sha: v.icon32Sha ?? null, icon180Sha: v.icon180Sha ?? null };
@@ -217,8 +252,8 @@ async function edgePage(workspaceId: string, row: LandingPageRow, v: LandingPage
   return compilePage(source, row.id, { document: (await versionCompiled(v)) ?? "", issues: issuesOf(v), seo, fonts, code, headStart });
 }
 
-/** 发到客户域名：lp-<slug> 脚本（不看工作空间开关），对外地址是客户地址，按域名所绑档案注入追踪代码 */
-async function deployToDomain(ctx: Context, row: LandingPageRow, v: LandingPageVersionRow, slug: string, ui: Locale, place: Placement): Promise<{ url: string; host: LandingPageHost; tracking: TrackingState }> {
+/** 发到客户域名：页面的 lpp-<hex> 脚本（不看工作空间开关），对外地址是客户地址，按域名所绑档案注入追踪代码 */
+async function deployToDomain(ctx: Context, row: LandingPageRow, v: LandingPageVersionRow, ui: Locale, place: Placement): Promise<{ url: string; host: LandingPageHost; tracking: TrackingState }> {
   const cfg = await domainPublishConfig();
   const { publishStaticSite } = await import("../engine/cloudflare-publish.ts");
   const C = await import("./code.ts");
@@ -227,19 +262,19 @@ async function deployToDomain(ctx: Context, row: LandingPageRow, v: LandingPageV
   const pageUrl = fullUrl(place.host, place.path, domainEdge());
   const page = await edgePage(ctx.workspaceId, row, v, pageUrl, code, t.snippet);
   if (page.blocking.length) blocked(page.blocking, ui);
-  await publishStaticSite(cfg, edgeScriptName(slug), page.files, { spa: false });
+  await publishStaticSite(cfg, pageScriptName(row.id), page.files, { spa: false });
   return { url: pageUrl, host: "edge", tracking: t.state };
 }
 
-/** 上一次的部署下线：边缘写墓碑；Kumi 托管的不用做什么（按现在的 slug / 状态出页面） */
-async function takeDown(prev: { host: string; slug: string }): Promise<void> {
+/** 上一次的部署下线：边缘脚本写墓碑（KV 边缘缓存里的旧映射在 1 分钟内也只能拿到墓碑）；Kumi 托管的不用做什么（按现在的 slug / 状态出页面） */
+async function takeDown(prev: { host: string; id: string }): Promise<void> {
   if (prev.host !== "edge") return;
   const { platformPublishConfig } = await import("../engine/cloudflare-platform.ts");
   const cfg = platformPublishConfig();
   // 平台关了应用发布：边缘副本下不了线。不能当作已下线继续（彻底删除 / 回收会留下没人管的线上页面），报错让调用方决定
   if (!cfg) fail(503, "平台已关闭应用发布，暂时没法下线发布在外的落地页，请联系平台管理员", undefined, { code: "lp_takedown_unavailable" });
   const { unpublishScript } = await import("../engine/cloudflare-publish.ts");
-  await unpublishScript(cfg, edgeScriptName(prev.slug));
+  await unpublishScript(cfg, pageScriptName(prev.id));
 }
 
 const blocked = (rules: string[], ui: Locale): never =>
@@ -247,11 +282,11 @@ const blocked = (rules: string[], ui: Locale): never =>
 
 /** 把一版发到 slug 对应的地址（按现在的托管选择；给了 place 发到客户域名），返回地址与托管方式；不改库 */
 async function deploy(ctx: Context, row: LandingPageRow, v: LandingPageVersionRow, slug: string, ui: Locale, place: Placement | null = null): Promise<{ url: string; host: LandingPageHost; tracking?: TrackingState }> {
-  if (place) return deployToDomain(ctx, row, v, slug, ui, place);
-  const { publishSettingsFor, publishStaticSite, publishedUrl } = await import("../engine/cloudflare-publish.ts");
-  const cfg = await publishSettingsFor(ctx);
+  if (place) return deployToDomain(ctx, row, v, ui, place);
+  const { publishStaticSite, publishedUrl } = await import("../engine/cloudflare-publish.ts");
+  const cfg = await landingEdgeFor(ctx);
   // 发布这一版存下的成品与 SEO 快照（重新编译只发生在存版本时：发布草稿会先存一个新版本）；对外地址先算好（og:image 绝对地址、canonical 要用）
-  const pageUrl = cfg ? publishedUrl(cfg, edgeScriptName(slug)) : kumiHostedUrl(publicBaseUrl(), slug);
+  const pageUrl = cfg ? publishedUrl(cfg, appsAddressName(slug)) : kumiHostedUrl(publicBaseUrl(), slug);
   const seo = { snapshot: await versionSnapshot(v), pageUrl, icon32Sha: v.icon32Sha ?? null, icon180Sha: v.icon180Sha ?? null };
   const source = await versionSource(v);
   // 字体：这一版没算过就子集化一次并记在版本行（server/fonts/publish.ts）；托管页出页、回滚、重新发布都用记下的
@@ -263,8 +298,8 @@ async function deploy(ctx: Context, row: LandingPageRow, v: LandingPageVersionRo
   const page = await compilePage(source, row.id, { document: (await versionCompiled(v)) ?? "", issues: issuesOf(v), seo, fonts, code });
   if (page.blocking.length) blocked(page.blocking, ui);
   if (cfg) {
-    const r = await publishStaticSite(cfg, edgeScriptName(slug), page.files, { spa: false });
-    return { url: r.url ?? pageUrl, host: "edge" };
+    await publishStaticSite(cfg, pageScriptName(row.id), page.files, { spa: false });
+    return { url: pageUrl, host: "edge" };
   }
   return { url: pageUrl, host: "kumi" };
 }
@@ -277,28 +312,31 @@ export async function redeployLive(ctx: Context, pageId: string): Promise<void> 
   for (let attempt = 0; attempt < 3; attempt++) {
     const row = await repo(LandingPages).findOneBy({ id: pageId, workspaceId: ctx.workspaceId });
     if (!row?.publishedVersion || row.host !== "edge") return;
-    const { publishSettingsFor, publishStaticSite, publishedUrl } = await import("../engine/cloudflare-publish.ts");
+    const { publishStaticSite, publishedUrl } = await import("../engine/cloudflare-publish.ts");
     // 发到客户域名的：只要求平台配齐自定义域名；地址与追踪代码按域名（与它所绑的档案）现在的样子
     const { Domains } = await import("../db/entities.ts");
     const dom = row.domainId ? await repo(Domains).findOne({ where: { id: row.domainId, workspaceId: ctx.workspaceId }, select: { id: true, host: true, profileAssetId: true } }) : null;
     // 记着的域名不在了：不能退回应用发布地址部署（canonical / 追踪代码都会错）
     if (row.domainId && !dom) fail(409, "页面所在的客户域名已经不在了，没法重新部署：请把页面换到别的地址", undefined, { code: "lp_domain_missing" });
-    const cfg = dom ? (await import("../engine/cloudflare-platform.ts")).platformDomainsConfig()?.publish : await publishSettingsFor(ctx);
+    const cfg = dom ? (await import("../engine/cloudflare-platform.ts")).platformDomainsConfig()?.publish : await landingEdgeFor(ctx);
     if (!cfg && dom) fail(503, "自定义域名暂时不可用，发布在客户域名上的页面暂时没法更新代码", undefined, { code: "lp_redeploy_unavailable" });
     if (!cfg) fail(503, "工作空间的应用发布已关闭，发布在外的页面暂时没法更新代码", undefined, { code: "lp_redeploy_unavailable" });
     const v = await repo(LandingPageVersions).findOneBy({ pageId: row.id, version: row.publishedVersion });
     if (!v) fail(404, "找不到线上的那一版");
-    const pageUrl = dom ? fullUrl(dom.host, row.path ?? "/", domainEdge()) : publishedUrl(cfg!, edgeScriptName(row.slug));
+    const pageUrl = dom ? fullUrl(dom.host, row.path ?? "/", domainEdge()) : publishedUrl(cfg!, appsAddressName(row.slug));
     const C = await import("./code.ts");
     const code = (await C.effectiveCodeFor(ctx.workspaceId, row)).parts;
     const headStart = dom ? (await C.trackingFor(ctx.workspaceId, dom.profileAssetId, code)).snippet : null;
     const page = await edgePage(ctx.workspaceId, row, v!, pageUrl, code, headStart);
     if (!page.html) fail(409, "线上的那一版没有成品，没法重新部署");
-    await publishStaticSite(cfg!, edgeScriptName(row.slug), page.files, { spa: false });
+    await publishStaticSite(cfg!, pageScriptName(row.id), page.files, { spa: false });
     const after = await repo(LandingPages).findOne({ where: { id: row.id }, select: { id: true, publishedVersion: true, slug: true, host: true, domainId: true, path: true } });
     if (after && after.publishedVersion === row.publishedVersion && after.slug === row.slug && after.host === row.host && (after.domainId ?? null) === (row.domainId ?? null) && (after.path ?? null) === (row.path ?? null)) return;
-    // 期间改了地址 / 下线 / 换了托管：刚传上去的旧地址站点不能留着（写墓碑），再按最新状态来一遍
-    if (!after || after.slug !== row.slug || !after.publishedVersion || after.host !== "edge") await takeDown({ host: "edge", slug: row.slug }).catch((e) => log.warn("[landing-pages] 重新部署期间地址变了，旧地址没能下线", { err: e instanceof Error ? e.message : String(e) }));
+    // 期间下线 / 换了托管：刚传上去的内容不能留着（写墓碑）；改了地址的按最新状态再来一遍（同一个脚本，地址与 canonical 跟上）
+    if (!after || !after.publishedVersion || after.host !== "edge") {
+      await takeDown({ host: "edge", id: row.id }).catch((e) => log.warn("[landing-pages] 重新部署期间页面下线了，刚传上去的内容没能撤下", { err: e instanceof Error ? e.message : String(e) }));
+      return;
+    }
   }
 }
 
@@ -342,7 +380,7 @@ export async function publishPage(ctx: Context, id: string, o: { version?: numbe
     const sameSeo = !!latestSnap && snapshotKey(latestSnap) === snapshotKey(await snapshotFor(ctx, row));
     v = latest && latest.sourceSha === row.draftSha && latest.compiledSha === compiledSha && latest.compilerVersion === COMPILER_VERSION && sameSeo ? latest : await createVersion(ctx, row, row.draft, o.note ?? null, c);
   }
-  const prev = { host: row.publishedVersion ? row.host : "", slug: row.slug };
+  const prev = { host: row.publishedVersion ? row.host : "", id: row.id };
   const d = await deploy(ctx, row, v, row.slug, ui, place);
   let routes: Awaited<ReturnType<typeof writeRow>> = null;
   // 不在域名上、也不离开域名：与原来完全一样
@@ -353,6 +391,7 @@ export async function publishPage(ctx: Context, id: string, o: { version?: numbe
   // 涉及客户域名：版本发布时间与页面记录同一事务写（路径表的 lastmod 要读到它；写库失败一起回滚）
   else routes = await writeRow(ctx, row, { publishedVersion: v.version, publishedUrl: d.url, host: d.host, domainId: place?.domainId ?? null, path: place?.path ?? null }, { cas: true, release, place, publishVersion: v.version });
   if (prev.host === "edge" && d.host !== "edge") await takeDown(prev).catch((e) => log.warn("[landing-pages] 旧的边缘站点没能下线", { err: e instanceof Error ? e.message : String(e) }));
+  await syncPageEdge(row);
   const { forgetHosted } = await import("./hosting.ts");
   await forgetHosted(row.id);
   await (await import("./components.ts")).recomputeUsage(ctx.workspaceId, row.id).catch(() => undefined);
@@ -371,16 +410,23 @@ const placedResult = (place: Placement | null, routes: Awaited<ReturnType<typeof
       }
     : {};
 
-/** 下线（在客户域名上的：删路由；页面记着的地址保留，恢复上线回到原地址） */
+/** 下线（在客户域名上的：删路由；页面记着的地址保留，恢复上线回到原地址）。应用发布地址（alias）与跳转（script）键随之删掉 */
 export async function unpublishPage(ctx: Context, id: string, ui: Locale): Promise<void> {
   const { row } = await loadPage(ctx, id, "edit");
   if (!row.publishedVersion) fail(400, "落地页还没有发布", undefined, { code: "lp_not_published" });
-  await takeDown({ host: row.host, slug: row.slug });
+  await takeDown({ host: row.host, id: row.id });
   if (row.domainId) await writeRow(ctx, row, { publishedVersion: null, publishedUrl: null }, { cas: true });
   else await markPublished(ctx, row, { publishedVersion: null, publishedUrl: null });
+  await syncPageEdge(row);
   const { forgetHosted } = await import("./hosting.ts");
   await forgetHosted(row.id);
   await afterChange(ctx, row.id, ui);
+}
+
+/** 页面的边缘键同步（server/landing-pages/edge.ts）：失败不影响调用方（已排后台重试） */
+async function syncPageEdge(row: { id: string; slug: string }, oldSlugs: string[] = []): Promise<void> {
+  const E = await import("./edge.ts");
+  await E.syncPageEdge(row, oldSlugs).catch((e) => log.warn("[landing-pages] 同步应用发布地址失败", { pageId: row.id, err: e instanceof Error ? e.message : String(e) }));
 }
 
 /** 恢复上线（Agent 的 resume）：重新发布最近一次发布过的版本（地址照页面记着的） */
@@ -392,9 +438,10 @@ export async function republishLast(ctx: Context, id: string, ui: Locale): Promi
 }
 
 /**
- * 改地址。slug：没发布过只改 slug；已发布的把线上那一版发到新地址、旧地址下线（在客户域名上的，路由跟着换脚本）。
- * domainId / path：换到客户域名的某个路径或回到 Kumi 默认地址（domainId: null）；没发布过只记下地址，已发布的把线上那一版发过去、旧路由删掉。
- * 返回发到新地址的结果（只记下地址 / 没变时 null）。
+ * 改地址。slug：没发布过只改 slug；已发布的只换应用发布地址的映射（KV alias:<新> → 同一个脚本、删 alias:<旧>，旧地址随之 404）——
+ * 发在客户域名上的不重新部署（对外地址是客户地址，与 slug 无关）；发在应用发布地址上的按新地址把线上那一版重新部署到同一个脚本（canonical 跟上）；
+ * Kumi 托管的照新地址出页。domainId / path：换到客户域名的某个路径或回到 Kumi 默认地址（domainId: null）；没发布过只记下地址，
+ * 已发布的把线上那一版发过去、旧路由删掉。返回发到新地址的结果（只记下地址 / 没变 / 只换了映射时 null）。
  */
 export async function changeAddress(ctx: Context, id: string, input: { slug?: string } & AddressTarget, ui: Locale): Promise<PublishResult | null> {
   if (input.slug === undefined) return changeDomainAddress(ctx, id, input, ui);
@@ -403,24 +450,25 @@ export async function changeAddress(ctx: Context, id: string, input: { slug?: st
   const { row } = await loadPage(ctx, id, "edit");
   if (row.slug === next) return null;
   if (await repo(LandingPages).exists({ where: { slug: next } })) fail(409, "这个地址已经被占用了，换一个试试", undefined, { code: "slug_taken" });
-  if (!row.publishedVersion) {
+  // 没发布过、或发在客户域名上：只改 slug（客户域名上的地址不变，应用发布地址的映射跟着换）
+  if (!row.publishedVersion || row.domainId) {
     await setSlug(ctx, row, next, {});
+    if (row.publishedVersion) {
+      await syncPageEdge({ id: row.id, slug: next }, [row.slug]);
+      await afterChange(ctx, row.id, ui);
+    }
     return null;
   }
-  // 在客户域名上：脚本换名，路由跟着换（同一事务 routesRev + 1）
-  const place = row.domainId ? await placementFor(ctx, row, {}) : null;
   const v = await versionRow(ctx, row, row.publishedVersion);
-  const d = await deploy(ctx, row, v, next, ui, place);
-  let routes: Awaited<ReturnType<typeof writeRow>> = null;
-  if (place) routes = await writeRow(ctx, row, { slug: next, publishedUrl: d.url, host: d.host }, { cas: true, conflict: "slug", place });
-  else await setSlug(ctx, row, next, { publishedUrl: d.url, host: d.host });
-  // 在客户域名上：旧脚本一律交给 lp_retire_script——等路径表切到新脚本、再过一个 KV 边缘缓存 TTL 才写墓碑（路径表这次没写成时路由还指着旧脚本）
-  if (place) await scheduleRetire(ctx.workspaceId, row.slug, place.domainId);
-  else await takeDown({ host: row.host, slug: row.slug }).catch((e) => log.warn("[landing-pages] 旧地址没能下线", { err: e instanceof Error ? e.message : String(e) }));
+  const d = await deploy(ctx, row, v, next, ui, null);
+  await setSlug(ctx, row, next, { publishedUrl: d.url, host: d.host });
+  // 工作空间期间关了应用发布：这次改成了 Kumi 托管，边缘脚本写墓碑
+  if (row.host === "edge" && d.host !== "edge") await takeDown({ host: "edge", id: row.id }).catch((e) => log.warn("[landing-pages] 旧地址没能下线", { err: e instanceof Error ? e.message : String(e) }));
+  await syncPageEdge({ id: row.id, slug: next }, [row.slug]);
   const { forgetHosted } = await import("./hosting.ts");
   await forgetHosted(row.id);
   await afterChange(ctx, row.id, ui);
-  return { version: v.version, url: d.url, host: d.host, ...placedResult(place, routes, d.tracking) };
+  return { version: v.version, url: d.url, host: d.host };
 }
 
 async function changeDomainAddress(ctx: Context, id: string, input: AddressTarget, ui: Locale): Promise<PublishResult | null> {
@@ -438,7 +486,8 @@ async function changeDomainAddress(ctx: Context, id: string, input: AddressTarge
   const d = await deploy(ctx, row, v, row.slug, ui, place);
   const routes = await writeRow(ctx, row, { ...where, publishedUrl: d.url, host: d.host }, { cas: true, release, place });
   // 从客户域名 / 应用发布地址回到 Kumi 托管：边缘脚本写墓碑
-  if (row.host === "edge" && d.host !== "edge") await takeDown({ host: "edge", slug: row.slug }).catch((e) => log.warn("[landing-pages] 旧的边缘站点没能下线", { err: e instanceof Error ? e.message : String(e) }));
+  if (row.host === "edge" && d.host !== "edge") await takeDown({ host: "edge", id: row.id }).catch((e) => log.warn("[landing-pages] 旧的边缘站点没能下线", { err: e instanceof Error ? e.message : String(e) }));
+  await syncPageEdge(row);
   const { forgetHosted } = await import("./hosting.ts");
   await forgetHosted(row.id);
   await afterChange(ctx, row.id, ui);
@@ -457,7 +506,7 @@ async function setSlug(ctx: Context, row: LandingPageRow, slug: string, patch: P
 
 /**
  * 进回收站 = 下线：边缘写墓碑（失败就不进回收站）、清掉线上版本；从回收站恢复后保持未发布。
- * 在客户域名上的同时清掉地址并让域名 routesRev + 1；这个钩子跑在回收站的事务里，路径表由 domain_sync 在提交后写（不在事务里写 KV）。
+ * 在客户域名上的同时清掉地址并让域名 routesRev + 1；这个钩子跑在回收站的事务里，路径表与应用发布地址的键由 domain_sync 在提交后写（不在事务里写 KV）。
  */
 export async function takeDownForTrash(ctx: Context, pageId: string): Promise<void> {
   const row = await repo(LandingPages).findOneBy({ id: pageId, workspaceId: ctx.workspaceId });
@@ -467,16 +516,18 @@ export async function takeDownForTrash(ctx: Context, pageId: string): Promise<vo
     if (row.domainId) await repo(LandingPages).update({ id: row.id, workspaceId: ctx.workspaceId }, { domainId: null, path: null });
     return;
   }
-  await takeDown({ host: row.host, slug: row.slug });
+  await takeDown({ host: row.host, id: row.id });
   if (row.domainId) {
     const { bumpRoutesRev, queueDomainSync } = await import("../domains/routes.ts");
     await repo(LandingPages).update({ id: row.id, workspaceId: ctx.workspaceId }, { publishedVersion: null, publishedUrl: null, domainId: null, path: null, updatedAt: now() });
+    await clearNotFoundPage(row.domainId, row.id);
     await bumpRoutesRev(row.domainId);
     await queueDomainSync(row.domainId);
     // 钩子在回收站的事务里：提交后再叫醒定时任务（提交前叫醒看不到这条任务）
     const { kickScheduler } = await import("../engine/scheduler.ts");
     (await import("../db/data-source.ts")).afterCommit(kickScheduler);
   } else await repo(LandingPages).update({ id: row.id, workspaceId: ctx.workspaceId }, { publishedVersion: null, publishedUrl: null, updatedAt: now() });
+  await (await import("./edge.ts")).queuePageEdge(row);
   const { forgetHosted } = await import("./hosting.ts");
   await forgetHosted(row.id);
   try {
@@ -487,94 +538,55 @@ export async function takeDownForTrash(ctx: Context, pageId: string): Promise<vo
   }
 }
 
-/** 彻底删除前（事务外）：已发布到边缘的先下线（失败就不删，免得留下没人管的线上页面）；在客户域名上的删路由 */
+/** 彻底删除前（事务外）：已发布到边缘的先下线（失败就不删，免得留下没人管的线上页面）；在客户域名上的删路由；应用发布地址的键删掉 */
 export async function takeDownForPurge(workspaceId: string, pageId: string): Promise<void> {
   const row = await repo(LandingPages).findOneBy({ id: pageId, workspaceId });
   if (!row?.publishedVersion) return;
-  await takeDown({ host: row.host, slug: row.slug });
+  await takeDown({ host: row.host, id: row.id });
   if (row.domainId) await writeRow({ workspaceId, userId: "", role: "owner", system: true }, row, { publishedVersion: null, publishedUrl: null, domainId: null, path: null });
+  else await repo(LandingPages).update({ id: row.id, workspaceId }, { publishedVersion: null, publishedUrl: null, updatedAt: now() });
+  await syncPageEdge(row);
 }
 
-// ── 改 slug 后旧脚本的延后下线（在客户域名上的页面）──────────────────
+// ── 删除域名「全部下线」的边缘脚本下线（后台，多节点可恢复）──────────────────
 
-/** 任务种类：键 = 旧脚本名 lp-<旧 slug>，payload { domainId, slug, attempt?, switchedAt? } */
-export const RETIRE_JOB = "lp_retire_script";
-/** 路由还没切走时的轮询：15 秒起指数退避，上限 5 分钟 */
-const RETIRE_RETRY_MS = 15_000;
-const RETIRE_RETRY_MAX_MS = 5 * 60_000;
-/** 分发 Worker 读路径表的边缘缓存（cacheTtl 60 秒）：读源确认切走后再等这么久才写墓碑 */
-const KV_EDGE_TTL_MS = 60_000;
+/** 任务种类：键 = 页面 id，payload {}。页面已标成下线（库里），这里给它的边缘脚本写墓碑 */
+export const SCRIPT_DOWN_JOB = "lp_script_down";
 
-type RetirePayload = { domainId?: string; slug?: string; attempt?: number; switchedAt?: number };
-
-async function scheduleRetire(workspaceId: string, slug: string, domainId: string): Promise<void> {
+/** 事务里排：提交后由定时任务给这一页的边缘脚本写墓碑 */
+export async function queueScriptDown(workspaceId: string, pageId: string): Promise<void> {
   const { ensureJob, schedulerNow, kickScheduler } = await import("../engine/scheduler.ts");
-  await ensureJob(workspaceId, RETIRE_JOB, edgeScriptName(slug), schedulerNow() + 5_000, { domainId, slug } satisfies RetirePayload);
-  kickScheduler();
+  await ensureJob(workspaceId, SCRIPT_DOWN_JOB, pageId, schedulerNow());
+  (await import("../db/data-source.ts")).afterCommit(kickScheduler);
 }
 
 /**
- * 一次（多节点：scheduled_jobs 认领，崩溃后别的节点接着做）：
- *   - 旧 slug 已被别的「已发布、发在边缘」的页面用上 → 不动（那是它的脚本），结束；被草稿 / Kumi 托管的页面占着照常下线；
- *   - 平台没配应用发布或自定义域名 → 下不了线也查不了路径表，结束；
- *   - 路径表（读源）里还有路由指着旧脚本、值坏了、读不到 → 退避后再看（读到限流按它的 retryAfterMs）；
- *   - 切走了 → 记下时间，再等一个边缘缓存 TTL 才写墓碑；写完再查一次 slug，期间被已发布页面用上就给那页重新部署（把墓碑盖回去）。
+ * 一次：页面又上线了（期间被重新发布）→ 不动；平台关了应用发布 → 写不了，结束（记日志）；否则写墓碑。
+ * 写完再看一次：这期间页面被重新发布到边缘 → 按现在的状态重新部署（盖掉刚写的墓碑）。出错抛出，按定时任务的退避重试。
  */
-export async function runRetireJob(payload: string): Promise<{ nextRunAt: number | null; payload?: RetirePayload }> {
-  let p: RetirePayload = {};
-  try {
-    p = JSON.parse(payload || "{}");
-  } catch {
-    return { nextRunAt: null };
-  }
-  if (!p.slug || !SLUG_RE.test(p.slug)) return { nextRunAt: null };
-  const slug = p.slug;
-  const { schedulerNow } = await import("../engine/scheduler.ts");
-  const now0 = schedulerNow();
-  const liveOwner = () => repo(LandingPages).findOne({ where: { slug }, select: { id: true, workspaceId: true, publishedVersion: true, host: true } }).then((r) => (r?.publishedVersion && r.host === "edge" ? r : null));
-  if (await liveOwner()) return { nextRunAt: null };
-  const { platformPublishConfig, platformDomainsConfig } = await import("../engine/cloudflare-platform.ts");
-  if (!platformPublishConfig()) return { nextRunAt: null };
-  const backoff = (ms?: number) => {
-    const attempt = (p.attempt ?? 0) + 1;
-    const wait = ms ?? Math.min(RETIRE_RETRY_MS * 2 ** (attempt - 1), RETIRE_RETRY_MAX_MS);
-    return { nextRunAt: now0 + wait, payload: { domainId: p.domainId, slug, attempt } };
+export async function runScriptDown(workspaceId: string, pageId: string): Promise<void> {
+  const live = async () => {
+    const r = await repo(LandingPages).findOne({ where: { id: pageId, workspaceId }, select: { id: true, publishedVersion: true, host: true } });
+    return !!(r?.publishedVersion && r.host === "edge");
   };
-  const { Domains } = await import("../db/entities.ts");
-  const d = p.domainId ? await repo(Domains).findOne({ where: { id: p.domainId }, select: { id: true, host: true } }) : null;
-  if (d) {
-    const cfg = platformDomainsConfig();
-    if (!cfg) return { nextRunAt: null };
-    try {
-      const { readRoutes } = await import("../domains/kv.ts");
-      const v = await readRoutes<{ routes?: Record<string, { script?: string }> }>(d.host, cfg);
-      // 坏值（KV_BAD_VALUE）：对账会按库重写，先别下线
-      if (typeof v === "symbol") return backoff();
-      if (v && Object.values(v.routes ?? {}).some((r) => r?.script === edgeScriptName(slug))) return backoff();
-    } catch (e) {
-      const { CfDomainError } = await import("../domains/cloudflare.ts");
-      log.warn("[landing-pages] 读路径表失败，稍后再下线旧脚本", { slug, err: e instanceof Error ? e.message : String(e) });
-      return backoff(e instanceof CfDomainError && e.retryAfterMs ? Math.max(e.retryAfterMs, 1_000) : undefined);
-    }
+  if (await live()) return;
+  const { platformPublishConfig } = await import("../engine/cloudflare-platform.ts");
+  if (!platformPublishConfig()) {
+    log.warn("[landing-pages] 平台关了应用发布，边缘脚本没能下线", { pageId });
+    return;
   }
-  // 已切走：先等边缘缓存过期
-  if (!p.switchedAt) return { nextRunAt: now0 + KV_EDGE_TTL_MS, payload: { domainId: p.domainId, slug, switchedAt: now0 } };
-  if (now0 < p.switchedAt + KV_EDGE_TTL_MS) return { nextRunAt: p.switchedAt + KV_EDGE_TTL_MS, payload: p };
-  await takeDown({ host: "edge", slug });
-  // 写墓碑期间这个 slug 被已发布页面用上了：给它重新部署（盖掉刚写的墓碑）
-  const owner = await liveOwner();
-  if (owner) await redeployLive({ workspaceId: owner.workspaceId, userId: "", role: "owner", system: true }, owner.id).catch((e) => log.warn("[landing-pages] 旧脚本名被新页面用上，重新部署失败", { pageId: owner.id, err: e instanceof Error ? e.message : String(e) }));
-  return { nextRunAt: null };
+  await takeDown({ host: "edge", id: pageId });
+  if (await live()) await redeployLive({ workspaceId, userId: "", role: "owner", system: true }, pageId).catch((e) => log.warn("[landing-pages] 下线期间页面又上线了，重新部署失败", { pageId, err: e instanceof Error ? e.message : String(e) }));
 }
 
 /** 登记任务种类（server/index.ts 启动时调用；worker 节点认领） */
-export async function registerRetireJob(): Promise<void> {
+export async function registerScriptDownJob(): Promise<void> {
   const { registerJobKind } = await import("../engine/scheduler.ts");
-  registerJobKind(RETIRE_JOB, {
+  registerJobKind(SCRIPT_DOWN_JOB, {
     timeoutMs: 60_000,
-    async handler(_ctx, job) {
-      const r = await runRetireJob(job.payload);
-      return r.payload ? { nextRunAt: r.nextRunAt, payload: r.payload } : { nextRunAt: r.nextRunAt };
+    async handler(ctx, job) {
+      await runScriptDown(ctx.workspaceId, job.key);
+      return { nextRunAt: null };
     },
   });
 }

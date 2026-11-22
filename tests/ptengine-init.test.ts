@@ -6,6 +6,7 @@
  */
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
+const { pageScriptName } = await import("../shared/landing-pages/source.ts");
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -69,7 +70,7 @@ const { initCounts, initItems, initBusy } = await import("../shared/ptengine.ts"
 registerDomainJobs();
 await registerCodeRedeployJob();
 await registerInitJob();
-await (await import("../server/landing-pages/publish.ts")).registerRetireJob();
+await (await import("../server/landing-pages/publish.ts")).registerScriptDownJob();
 
 let T = Date.now();
 _setSchedulerClock(() => T);
@@ -255,8 +256,8 @@ test("auto-assign matching domain then undo restores", async () => {
   assert.equal(u2.status, 409, u2.text);
   assert.equal(u2.body.code, "ptengine_init_changed");
   assert.equal((await repo(Domains).findOneBy({ id: d }))!.profileAssetId, idX);
-  const recAfter = JSON.parse((await repo(ScheduledJobs).findOneBy({ workspaceId: ws, kind: INIT_JOB, key: id }))!.payload).assigned.find((a: any) => a.domainId === d);
-  assert.ok(!recAfter.undoneAt, "撤回没改成：先记下的 undoneAt 退回去");
+  const rowAfter = (await repo(Domains).findOneBy({ id: d }))!;
+  assert.equal(rowAfter.profileAssignedVia, "auto_init", "撤回没改成：归属来源不动（记在域名行上）");
   // 不是初始化自动归属的域名：不给撤回
   const plain = await addDomain("plain.unrelated-c.com");
   assert.equal((await app.request(`/ptengine/profiles/${id}/init/undo`, "POST", { domainId: plain })).status, 404);
@@ -271,7 +272,7 @@ test("pages on profile domain redeployed with tracking", async () => {
   const kumiPage = await newPage("Kumi 地址上的页");
   assert.equal((await app.request(`/landing-pages/${kumiPage.id}/publish`, "POST", {})).status, 200);
   const sid = addProfile("D 站", ["www.brand-d.com"]);
-  const before = fake.fetchApp(`lp-${p.slug}`, "/")!.body;
+  const before = fake.fetchApp(pageScriptName(p.id), "/")!.body;
   assert.ok(!before.includes(`js.ptengine.example/${sid}.js`), "归属前没有追踪代码");
 
   const id = (await importSids([sid])).imported[0].assetId;
@@ -279,7 +280,7 @@ test("pages on profile domain redeployed with tracking", async () => {
   await drain();
   const job = await repo(ScheduledJobs).findOneBy({ workspaceId: ws, kind: "lp_code_redeploy", key: d });
   assert.ok(job, "复用 lp_code_redeploy（键 = 域名 id）");
-  const html = fake.fetchApp(`lp-${p.slug}`, "/")!.body;
+  const html = fake.fetchApp(pageScriptName(p.id), "/")!.body;
   assert.ok(html.includes(`js.ptengine.example/${sid}.js`), "重新部署后带上追踪代码");
   const v = await view(id);
   assert.equal(v.assigned.length, 1);
@@ -293,7 +294,7 @@ test("pages on profile domain redeployed with tracking", async () => {
   // 撤回：页面重新部署、去掉追踪代码
   assert.equal((await app.request(`/ptengine/profiles/${id}/init/undo`, "POST", { domainId: d })).status, 200);
   await drain();
-  assert.ok(!fake.fetchApp(`lp-${p.slug}`, "/")!.body.includes(`js.ptengine.example/${sid}.js`), "撤回后去掉追踪代码");
+  assert.ok(!fake.fetchApp(pageScriptName(p.id), "/")!.body.includes(`js.ptengine.example/${sid}.js`), "撤回后去掉追踪代码");
 });
 
 test("v5 probe marks not enabled on PROFILE_NOT_AUTHORIZED", async () => {
@@ -347,11 +348,11 @@ test("checklist derived from db after restart", async () => {
   assert.equal(v2.connection.status, "reconnect");
   assert.equal(v2.domain.state, "connected");
   assert.equal(initItems(v2).find((i) => i.key === "connection")?.tone, "failed");
-  // 初始化记录过了保留期被删：清单照样按库推导，只是不再列自动归属
+  // 初始化记录过了保留期被删：清单照样按库推导，自动归属记在域名行上，照样列出
   await repo(ScheduledJobs).delete({ id: job.id });
   const v3 = await view(id);
   assert.equal(v3.startedAt, null);
-  assert.deepEqual(v3.assigned, []);
+  assert.deepEqual(v3.assigned.map((a: any) => [a.host, a.undone]), [["www2.brand-f.com", false]]);
   assert.equal(v3.v5.state, "not_enabled");
   assert.equal(v3.domain.state, "connected");
   await repo(PtengineProfiles).update({ id }, { status: "connected" });

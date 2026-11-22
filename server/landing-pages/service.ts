@@ -23,7 +23,7 @@ import { staleRev } from "../modules/adapter.ts";
 import { recordRevision } from "../modules/revisions.ts";
 import { getBlobText, putBlob } from "../blobs/store.ts";
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
-import { blankV4Html, edgeScriptName, kumiHostedUrl } from "../../shared/landing-pages/source.ts";
+import { appsAddressName, blankV4Html, kumiHostedUrl } from "../../shared/landing-pages/source.ts";
 import type { LandingPageCheck, LandingPageHost, LandingPageIssue, LandingPageRecord, LandingPageSettings, LandingPageSummary, LandingPageVersionInfo } from "../../shared/landing-pages/api.ts";
 import type { LandingPageSeo, SeoPatch } from "../../shared/landing-pages/seo.ts";
 import { core } from "./core.ts";
@@ -66,11 +66,11 @@ export { normalizeSettings, settingsOf };
 
 export const hostOf = (row: Pick<LandingPageRow, "host" | "publishedVersion">): LandingPageHost | null => (row.publishedVersion && (row.host === "edge" || row.host === "kumi") ? row.host : null);
 
-/** 现在发布会用哪种托管、发到哪：平台配齐且工作空间开了应用发布 → 边缘，否则 Kumi 托管 */
+/** 现在发布会用哪种托管、发到哪：平台配齐应用发布与边缘路由 KV、且工作空间开了应用发布 → 边缘（应用发布地址 lp-<slug>），否则 Kumi 托管 */
 export async function plannedHost(ctx: Context, slug: string, base: string): Promise<{ host: LandingPageHost; url: string }> {
-  const { publishSettingsFor, publishedUrl } = await import("../engine/cloudflare-publish.ts");
-  const cfg = await publishSettingsFor(ctx);
-  return cfg ? { host: "edge", url: publishedUrl(cfg, edgeScriptName(slug)) } : { host: "kumi", url: kumiHostedUrl(base, slug) };
+  const { publishedUrl } = await import("../engine/cloudflare-publish.ts");
+  const cfg = await (await import("./publish.ts")).landingEdgeFor(ctx);
+  return cfg ? { host: "edge", url: publishedUrl(cfg, appsAddressName(slug)) } : { host: "kumi", url: kumiHostedUrl(base, slug) };
 }
 
 /** 页面记着的客户域名地址（域名明细还在时）；没有 null */

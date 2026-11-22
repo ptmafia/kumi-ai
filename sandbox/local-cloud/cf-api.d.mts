@@ -8,7 +8,7 @@ export type FakeCfHostname = {
   id: string;
   hostname: string;
   status: string;
-  ssl: { id: string; type: "dv"; method: string; status: string; settings: Record<string, unknown>; validation_errors?: { message: string }[] };
+  ssl: { id: string; type: "dv"; method: string; status: string; settings: Record<string, unknown>; validation_errors?: { message: string }[]; validation_records?: { txt_name: string; txt_value: string; status: string }[] };
   ownership_verification: { type: "txt"; name: string; value: string };
   verification_errors?: string[];
   created_at: string;
@@ -61,4 +61,7 @@ export function startFakeCloudflare(o: {
   /** 分发 Worker 的脚本名（缺省 kumi-dispatch）与 bindings（缺省 DOMAINS → kvNamespace；null = 脚本不存在） */
   dispatchWorker?: string;
   dispatchBindings?: any[] | null;
+  /** 假 DNS 文件（缺省 KUMI_FAKE_DNS_FILE）与 CNAME 目标（缺省 CF_SAAS_CNAME_TARGET）：预验证（ssl.method = txt）按它们推算状态 */
+  dnsFile?: string;
+  cnameTarget?: string;
 }): Promise<FakeCf>;

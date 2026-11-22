@@ -5,6 +5,7 @@
 //   PATCH  /api/domains/:id                   { profileAssetId, confirm?, registerPtengine? } → 详情（有已发布页面时先 409 domain_profile_confirm）
 //   DELETE /api/domains/:id?takeDownAll=1&removeFromProfile=1 → { ok, ptengineRemove? }（有已发布页面时 409 domain_has_pages）
 //   POST   /api/domains/:id/check | reissue | restart → 详情
+//   PUT    /api/domains/:id/routing           { redirectHost?: 主机 | null, notFoundPageId?: 页面 id | null } → 详情（C2 整域跳转 / C4 自己的 404 页）
 //   GET    /api/domains/:id/path-check?path=&pageId= → { path, status }（路径实时检查：available / taken / invalid / reserved / too_long）
 //   POST   /api/domains/:id/redeploy { mode: retry | continue } → 详情（换档案后页面的重新部署：重试 / 继续）
 //   POST   /api/domains/:id/ptengine/recheck  → 详情 + recheck（Ptengine 档案设置里看到了 / 没看到）
@@ -13,7 +14,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { parse, type Context } from "../store";
 import { requestLocale } from "../locale.ts";
-import { addDomain, checkDomainPath, checkNow, deleteDomain, domainView, isDomainId, listDomains, redeployDomain, reissueDomain, restartDomain, setDomainProfile } from "./service.ts";
+import { addDomain, checkDomainPath, checkNow, deleteDomain, domainView, isDomainId, listDomains, redeployDomain, reissueDomain, restartDomain, setDomainProfile, setDomainRouting } from "./service.ts";
 import { recheckRegistration, registerTrackingDomain } from "./ptengine-reg.ts";
 
 type Helpers = { send: (res: ServerResponse, data: unknown, status?: number) => void; json: (req: IncomingMessage, max?: number) => Promise<any> };
@@ -44,6 +45,10 @@ export async function handleDomainsApi(req: IncomingMessage, res: ServerResponse
       return send(res, { ok: true, ...r }), true;
     }
     return false;
+  }
+  if (parts.length === 3 && parts[2] === "routing" && method === "PUT") {
+    const b = parse(z.object({ redirectHost: z.string().max(253).nullable().optional(), notFoundPageId: assetRef.nullable().optional() }).strict(), await json(req, 4 * 1024));
+    return send(res, await setDomainRouting(ctx, id, b)), true;
   }
   if (parts.length === 3 && parts[2] === "path-check" && method === "GET") {
     const q = parse(z.object({ path: z.string().max(1000), pageId: z.string().max(80).optional() }), { path: url.searchParams.get("path") ?? "", ...(url.searchParams.get("pageId") ? { pageId: url.searchParams.get("pageId") } : {}) });

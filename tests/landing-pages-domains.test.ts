@@ -69,7 +69,11 @@ const { encrypt } = await import("../server/store");
 const { _setSchedulerClock, _tickSchedulerOnce } = await import("../server/engine/scheduler.ts");
 registerDomainJobs();
 await registerCodeRedeployJob();
-await (await import("../server/landing-pages/publish.ts")).registerRetireJob();
+await (await import("../server/landing-pages/publish.ts")).registerScriptDownJob();
+await (await import("../server/landing-pages/edge.ts")).registerAliasSweepJob();
+const { pageScriptName } = await import("../shared/landing-pages/source.ts");
+/** 页面的边缘脚本（按页面 id 稳定） */
+const sc = (p: { id: string }) => pageScriptName(p.id);
 
 let T = Date.now();
 _setSchedulerClock(() => T);
@@ -126,20 +130,14 @@ const kv = (host: string) => {
   return { ...raw, raw, v: fake.kvMeta(`host:${host}`)?.v, routes: Object.fromEntries(Object.entries(raw.routes as Record<string, { script: string }>).map(([k, r]) => [k, r.script])) };
 };
 const rowOf = async (id: string) => (await repo(LandingPages).findOneBy({ id }))!;
-const siteHtml = (slug: string) => fake.fetchApp(`lp-${slug}`, "/")!;
+const siteHtml = (p: { id: string }) => fake.fetchApp(sc(p), "/")!;
+/** 应用发布地址（路径形式，经分发 Worker 的 alias 分支） */
+const appsAddr = (slug: string, sub = "") => edge.request(`http://127.0.0.1/lp-${slug}/${sub}`);
+const setSwitch = async (enabled: boolean) => assert.equal((await app.request("/settings/publish", "PATCH", { enabled })).status, 200);
 const count = (s: string, needle: string) => s.split(needle).length - 1;
 async function drain(): Promise<void> {
   for (let i = 0; i < 50 && (await _tickSchedulerOnce(T)) > 0; i++);
 }
-/** 旧脚本的延后下线（lp_retire_script：路由切走后再等 60 秒边缘缓存）：推时钟直到旧脚本写了墓碑 */
-async function retireUntil410(slug: string): Promise<void> {
-  for (let i = 0; i < 12 && fake.fetchApp(`lp-${slug}`, "/")?.status !== 410; i++) {
-    T += 61_000;
-    await drain();
-  }
-  assert.equal(fake.fetchApp(`lp-${slug}`, "/")!.status, 410);
-}
-
 test("root and two subpaths do not cross：根 / 、/spring、/spring-sale 各出各的页面，根路径在库里存 /", async () => {
   const host = "lp.cross-a.com";
   const d = await activeDomain(host);
@@ -157,7 +155,7 @@ test("root and two subpaths do not cross：根 / 、/spring、/spring-sale 各�
   assert.equal(A.domainId, d);
   assert.equal(A.publishedUrl, `https://${host}/`);
   assert.equal((await rowOf(b.id)).publishedUrl, `https://${host}/spring/`);
-  assert.deepEqual(kv(host).routes, { "/": `lp-${a.slug}`, "/spring": `lp-${b.slug}`, "/spring-sale": `lp-${c.slug}` });
+  assert.deepEqual(kv(host).routes, { "/": sc(a), "/spring": sc(b), "/spring-sale": sc(c) });
   // 每条路由带线上那一版的发布时间（sitemap 的 lastmod）；没关收录的不带 noindex
   for (const r of Object.values(kv(host).raw.routes) as { noindex?: boolean; lastmod?: string }[]) {
     assert.match(r.lastmod!, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
@@ -184,12 +182,12 @@ test("canonical uses customer url：canonical、og:url 写客户地址；用户�
   const d = await activeDomain(host);
   const p = await newPage("规范地址页");
   assert.equal((await publish(p.id, { domainId: d, path: "/c" })).status, 200);
-  const html = siteHtml(p.slug).body;
+  const html = siteHtml(p).body;
   assert.ok(html.includes(`<link rel="canonical" href="https://${host}/c/">`), html.slice(0, 800));
   assert.ok(html.includes(`<meta property="og:url" content="https://${host}/c/">`));
   assert.equal((await app.request(`/landing-pages/${p.id}/settings`, "PUT", { settings: { seo: { canonical: "https://brand.example/main" } } })).status, 200);
   assert.equal((await publish(p.id)).status, 200);
-  assert.ok(siteHtml(p.slug).body.includes(`<link rel="canonical" href="https://brand.example/main">`));
+  assert.ok(siteHtml(p).body.includes(`<link rel="canonical" href="https://brand.example/main">`));
   assert.equal((await rowOf(p.id)).publishedUrl, `https://${host}/c/`, "不传地址时照现在的绑定发布");
 });
 
@@ -202,7 +200,7 @@ test("path conflict unique per domain：同一域名同一路径只给一个在�
   assert.equal(taken.status, 409, taken.text);
   assert.equal(taken.body.code, "lp_path_taken");
   assert.equal((await rowOf(b.id)).publishedVersion, null, "冲突时什么都没发出去");
-  assert.equal(fake.scripts.has(`lp-${b.slug}`), false);
+  assert.equal(fake.scripts.has(sc(b)), false);
   assert.equal((await publish(c.id, { domainId: d2, path: "/sale" })).status, 200);
   // 改地址撞上同样拦
   assert.equal((await app.request(`/landing-pages/${b.id}/address`, "POST", { domainId: d1, path: "/sale" })).body.code, "lp_path_taken");
@@ -213,7 +211,7 @@ test("path conflict unique per domain：同一域名同一路径只给一个在�
   const A = await rowOf(a.id);
   assert.equal(A.domainId, null);
   assert.equal(A.path, null);
-  assert.deepEqual(kv("lp.conflict-a.com").routes, { "/sale": `lp-${b.slug}` });
+  assert.deepEqual(kv("lp.conflict-a.com").routes, { "/sale": sc(b) });
 });
 
 test("reserved first segment rejected：__kumi、.well-known 与非法字符就地报错", async () => {
@@ -247,14 +245,14 @@ test("hosted slug 301 after moving to domain：/s/<slug>/ 与子资源 301 到�
   const img = await fetch(`${pagesBase}/s/${p.slug}/img/${sha}.png`, { redirect: "manual" });
   assert.equal(img.status, 301);
   assert.equal(img.headers.get("location"), `https://${host}/moved/img/${sha}.png`);
-  assert.ok(siteHtml(p.slug).body.includes("搬家页"), "页面发到了 lp-<slug>");
+  assert.ok(siteHtml(p).body.includes("搬家页"), "页面发到了按页面 id 的脚本");
   // 换回 Kumi 默认地址：路由删掉，/s/ 重新出页，边缘脚本下线
   const back = await app.request(`/landing-pages/${p.id}/address`, "POST", { domainId: null });
   assert.equal(back.status, 200, back.text);
   assert.equal(back.body.host, "kumi");
   assert.deepEqual(kv(host).routes, {});
   assert.equal((await fetch(`${pagesBase}/s/${p.slug}/`)).status, 200);
-  assert.equal(siteHtml(p.slug).status, 410);
+  assert.equal(siteHtml(p).status, 410);
 });
 
 test("change path removes old route：改路径、换域名后旧路由消失（旧地址 404），新地址生效", async () => {
@@ -267,27 +265,27 @@ test("change path removes old route：改路径、换域名后旧路由消失（
   assert.equal((await edge.request(`https://${h1}/old/`)).status, 200);
   const r = await app.request(`/landing-pages/${p.id}/address`, "POST", { domainId: d1, path: "/new" });
   assert.equal(r.status, 200, r.text);
-  assert.deepEqual(kv(h1).routes, { "/new": `lp-${p.slug}` });
+  assert.deepEqual(kv(h1).routes, { "/new": sc(p) });
   assert.equal((await edge.request(`https://${h1}/old/`)).status, 404);
   assert.equal((await edge.request(`https://${h1}/new/`)).status, 200);
-  assert.ok(siteHtml(p.slug).body.includes(`https://${h1}/new/`), "canonical 跟着新地址");
+  assert.ok(siteHtml(p).body.includes(`https://${h1}/new/`), "canonical 跟着新地址");
   // 换到另一个域名
   assert.equal((await app.request(`/landing-pages/${p.id}/address`, "POST", { domainId: d2, path: "/" })).status, 200);
   assert.deepEqual(kv(h1).routes, {});
-  assert.deepEqual(kv(h2).routes, { "/": `lp-${p.slug}` });
-  // 改 slug：脚本换名，路由跟着换，旧脚本下线
+  assert.deepEqual(kv(h2).routes, { "/": sc(p) });
+  // 改 slug：同一个脚本，路由不变、不重新部署
+  const uploads = fake.calls.filter((c) => c.method === "PUT" && c.path.includes("/scripts/")).length;
   const r2 = await app.request(`/landing-pages/${p.id}/address`, "POST", { slug: `re-${p.slug}` });
   assert.equal(r2.status, 200, r2.text);
-  assert.deepEqual(kv(h2).routes, { "/": `lp-re-${p.slug}` });
-  // 路由已切走也要等一个边缘缓存 TTL 才写墓碑
-  assert.equal(siteHtml(p.slug).status, 200);
-  await retireUntil410(p.slug);
+  assert.deepEqual(kv(h2).routes, { "/": sc(p) });
+  assert.equal(fake.calls.filter((c) => c.method === "PUT" && c.path.includes("/scripts/")).length, uploads, "改 slug 不重新部署");
+  assert.equal(siteHtml(p).status, 200);
   assert.equal((await rowOf(p.id)).publishedUrl, `https://${h2}/`);
   // 没发布的页面：只记下地址，不部署
   const q = await newPage("未发布");
   assert.equal((await app.request(`/landing-pages/${q.id}/address`, "POST", { domainId: d1, path: "/later" })).status, 200);
   assert.equal((await rowOf(q.id)).path, "/later");
-  assert.equal(fake.scripts.has(`lp-${q.slug}`), false);
+  assert.equal(fake.scripts.has(sc(q)), false);
   assert.deepEqual(kv(h1).routes, {});
   const pub = await publish(q.id);
   assert.equal(pub.body.url, `https://${h1}/later/`);
@@ -300,19 +298,19 @@ test("unpublish and trash remove route and tombstone：下线 / 进回收站删�
   assert.equal((await publish(a.id, { domainId: d, path: "/a" })).status, 200);
   assert.equal((await publish(b.id, { domainId: d, path: "/b" })).status, 200);
   assert.equal((await app.request(`/landing-pages/${a.id}/unpublish`, "POST")).status, 200);
-  assert.deepEqual(kv(host).routes, { "/b": `lp-${b.slug}` });
-  assert.equal(siteHtml(a.slug).status, 410);
+  assert.deepEqual(kv(host).routes, { "/b": sc(b) });
+  assert.equal(siteHtml(a).status, 410);
   // 恢复上线（Agent 的 resume）：回到原地址
   const { republishLast } = await import("../server/landing-pages/publish.ts");
   const again = await republishLast(ctx, a.id, "zh");
   assert.equal(again.url, `https://${host}/a/`);
-  assert.equal(kv(host).routes["/a"], `lp-${a.slug}`);
+  assert.equal(kv(host).routes["/a"], sc(a));
   // 进回收站：下线、清绑定
   assert.equal((await app.request(`/assets/${b.id}`, "DELETE")).status, 200);
   // 回收站钩子在事务里：路径表由 domain_sync 在提交后写
   await drain();
-  assert.deepEqual(kv(host).routes, { "/a": `lp-${a.slug}` });
-  assert.equal(siteHtml(b.slug).status, 410);
+  assert.deepEqual(kv(host).routes, { "/a": sc(a) });
+  assert.equal(siteHtml(b).status, 410);
   const B = await rowOf(b.id);
   assert.equal(B.domainId, null);
   assert.equal(B.publishedVersion, null);
@@ -320,7 +318,7 @@ test("unpublish and trash remove route and tombstone：下线 / 进回收站删�
   const { purgeAsset } = await import("../server/assets/repo.ts");
   await purgeAsset(ctx, a.id);
   assert.deepEqual(kv(host).routes, {});
-  assert.equal(siteHtml(a.slug).status, 410);
+  assert.equal(siteHtml(a).status, 410);
   // 域名下没有已发布页面了：能删；下线页面记着的这个域名上的地址一起清掉
   const c = await newPage("只记着地址");
   assert.equal((await app.request(`/landing-pages/${c.id}/address`, "POST", { domainId: d, path: "/c" })).status, 200);
@@ -337,7 +335,7 @@ test("tracking injected once per sid, skipped when code tag has same sid：<head
   const r = await publish(p.id, { domainId: d, path: "/" });
   assert.equal(r.status, 200, r.text);
   assert.equal(r.body.tracking, "injected");
-  let html = siteHtml(p.slug).body;
+  let html = siteHtml(p).body;
   assert.equal(count(html, `${prof.sid}.js`), 1, html.slice(0, 600));
   assert.match(html, new RegExp(`<head[^>]*>\\s*<!-- Ptengine Tag -->\\s*<script src="https://js\\.ptengine\\.example/${prof.sid}\\.js"></script>`));
   // Agent 发布确认卡（module_publish 预览）写明发到客户域名、装哪个档案的追踪代码
@@ -353,7 +351,7 @@ test("tracking injected once per sid, skipped when code tag has same sid：<head
     baseHash: code.body.hash,
   });
   assert.equal(put.status, 200, put.text);
-  html = siteHtml(p.slug).body;
+  html = siteHtml(p).body;
   assert.equal(count(html, `${prof.sid}.js`), 1);
   assert.ok(html.includes(`js.ptengine.jp/${prof.sid}.js`));
   assert.ok(!html.includes(`js.ptengine.example/${prof.sid}.js`));
@@ -361,7 +359,7 @@ test("tracking injected once per sid, skipped when code tag has same sid：<head
   // 代码标签里是别的 sid：照常注入本档案的
   await repo(LandingPages).update({ id: p.id }, { settings: JSON.stringify({ ...JSON.parse((await rowOf(p.id)).settings), code: { snippets: [{ id: "pt2", name: "x", enabled: true, type: "custom", position: "head", code: `<script src="https://js.ptengine.jp/sOTHER.js"></script>` }], disabledInherited: [] } }) });
   assert.equal((await publish(p.id)).body.tracking, "injected");
-  assert.equal(count(siteHtml(p.slug).body, `${prof.sid}.js`), 1);
+  assert.equal(count(siteHtml(p).body, `${prof.sid}.js`), 1);
 });
 
 test("no tracking without profile：域名没绑档案不注入；Kumi 托管 / 应用发布地址也不注入", async () => {
@@ -369,7 +367,7 @@ test("no tracking without profile：域名没绑档案不注入；Kumi 托管 / 
   const p = await newPage("无档案");
   const r = await publish(p.id, { domainId: d, path: "/" });
   assert.equal(r.body.tracking, "none");
-  assert.ok(!siteHtml(p.slug).body.includes("Ptengine Tag"));
+  assert.ok(!siteHtml(p).body.includes("Ptengine Tag"));
   const q = await newPage("托管页");
   const rq = await publish(q.id);
   assert.equal(rq.body.tracking, undefined, "不发到域名时结果不带这个字段（与原来一致）");
@@ -381,7 +379,7 @@ test("tracking still injected when profile needs reconnect：档案需要重新�
   const d = await activeDomain("lp.reconn-a.com", prof.id);
   const p = await newPage("重连页");
   assert.equal((await publish(p.id, { domainId: d, path: "/" })).body.tracking, "injected");
-  assert.equal(count(siteHtml(p.slug).body, `${prof.sid}.js`), 1);
+  assert.equal(count(siteHtml(p).body, `${prof.sid}.js`), 1);
 });
 
 test("domain publish ignores workspace publish switch but needs platform config：不看工作空间开关；平台没配齐 409", async () => {
@@ -450,7 +448,7 @@ test("redeploy after code change keeps domain url：改代码标签、换档案�
   const put = await app.request(`/landing-pages/${p.id}/code`, "PUT", { snippets: [{ id: "g1", name: "统计", enabled: true, type: "custom", position: "bodyEnd", code: "<script>window.__kumiTest=1</script>" }], baseHash: code.body.hash });
   assert.equal(put.status, 200, put.text);
   assert.equal(put.body.apply.status, "done", JSON.stringify(put.body.apply));
-  let html = siteHtml(p.slug).body;
+  let html = siteHtml(p).body;
   assert.ok(html.includes("window.__kumiTest=1"));
   assert.ok(html.includes(`<link rel="canonical" href="https://${host}/r/">`));
   assert.equal(count(html, `${p1.sid}.js`), 1);
@@ -460,7 +458,7 @@ test("redeploy after code change keeps domain url：改代码标签、换档案�
   assert.equal(ch.status, 200, ch.text);
   T += 1000;
   await drain();
-  html = siteHtml(p.slug).body;
+  html = siteHtml(p).body;
   assert.equal(count(html, `${p2.sid}.js`), 1, html.slice(0, 500));
   assert.equal(count(html, `${p1.sid}.js`), 0);
   assert.ok(html.includes(`https://${host}/r/`));
@@ -505,7 +503,7 @@ test("kv rate limited publish returns pending：路径表写入撞上限流不�
   assert.equal((await rowOf(p.id)).publishedUrl, `https://${host}/later/`);
   T = r.body.routesRetryAt + 1;
   await drain();
-  assert.deepEqual(kv(host).routes, { "/later": `lp-${p.slug}` });
+  assert.deepEqual(kv(host).routes, { "/later": sc(p) });
 });
 
 test("form origins check：页面内嵌表单设了允许来源时报告是否已含客户域名，加进去后变成已允许", async () => {
@@ -599,43 +597,6 @@ test("attention allowed only at same address：原址重发放行并带 domainSt
   await repo(Domains).update({ id: d }, { status: "active", lastCheckCode: null });
 });
 
-test("slug change keeps old script until routes switch：路径表写入撞限流时旧脚本先不写墓碑，路由切到新脚本后再下线", async () => {
-  const { host, id: d } = shared!;
-  const p = await newPage("改名页");
-  assert.equal((await publish(p.id, { domainId: d, path: "/" })).status, 200);
-  const before = kv(host).routes;
-  const R = await import("../server/domains/routes.ts");
-  R._setSyncHookForTests(async (stage, did) => {
-    if (stage === "beforePut" && did === d) fake.rateLimitNext(1, 30);
-  });
-  let r: Awaited<ReturnType<typeof publish>>;
-  try {
-    r = await app.request(`/landing-pages/${p.id}/address`, "POST", { slug: `nx-${p.slug}` });
-  } finally {
-    R._setSyncHookForTests(undefined);
-  }
-  assert.equal(r.status, 200, r.text);
-  assert.equal(r.body.publish.routes, "queued");
-  // 路由还指着旧脚本：旧脚本照常出页
-  assert.deepEqual(kv(host).routes, before);
-  assert.equal(before["/"], `lp-${p.slug}`);
-  assert.equal(siteHtml(p.slug).status, 200);
-  assert.equal(siteHtml(`nx-${p.slug}`).status, 200);
-  assert.equal((await edge.request(`https://${host}/`)).status, 200);
-  // 旧脚本的延后下线任务先跑：路由没切，不动
-  T += 6_000;
-  await drain();
-  assert.equal(siteHtml(p.slug).status, 200);
-  // 到点路径表写好，之后旧脚本下线
-  T = r.body.publish.routesRetryAt + 1;
-  await drain();
-  assert.equal(kv(host).routes["/"], `lp-nx-${p.slug}`);
-  // 刚切走：边缘缓存还没过期，旧脚本仍在
-  assert.equal(siteHtml(p.slug).status, 200);
-  await retireUntil410(p.slug);
-  assert.equal((await edge.request(`https://${host}/`)).status, 200);
-});
-
 test("ptengine tag dedupe rules：注释里提到不算，<script src> 与旧版 setAccount 写法算", async () => {
   const { hasPtengineTag } = await import("../server/landing-pages/code.ts");
   assert.equal(hasPtengineTag(`<script src="https://js.ptengine.jp/sab1.js"></script>`, "sab1"), true);
@@ -645,35 +606,6 @@ test("ptengine tag dedupe rules：注释里提到不算，<script src> 与旧版
   assert.equal(hasPtengineTag(`<script src="https://js.ptengine.jp/sab12.js"></script>`, "sab1"), false);
   assert.equal(hasPtengineTag(`<script>window._pt_sp_2=[];_pt_sp_2.push('setAccount,sab1');</script>`, "sab1"), true);
   assert.equal(hasPtengineTag(`<script>_pt_sp_2.push('setAccount,sab12');</script>`, "sab1"), false);
-});
-
-test("retire leaves old script to a live edge page, tombstones otherwise：旧 slug 被草稿占着照常下线，被已发布页面用上就不动", async () => {
-  const { host, id: d } = shared!;
-  const a = await newPage("退役甲");
-  assert.equal((await publish(a.id, { domainId: d, path: "/ra" })).status, 200);
-  const oldA = a.slug;
-  assert.equal((await app.request(`/landing-pages/${a.id}/address`, "POST", { slug: `ra-${oldA}` })).status, 200);
-  // 草稿页拿走旧 slug：照常写墓碑
-  const c = await newPage("草稿占位");
-  assert.equal((await app.request(`/landing-pages/${c.id}/address`, "POST", { slug: oldA })).status, 200);
-  await retireUntil410(oldA);
-  assert.equal(kv(host).routes["/ra"], `lp-ra-${oldA}`);
-  // 另一页改名，旧 slug 被一个发布到域名的页面用上：不动
-  const b = await newPage("退役乙");
-  assert.equal((await publish(b.id, { domainId: d, path: "/rb" })).status, 200);
-  const oldB = b.slug;
-  assert.equal((await app.request(`/landing-pages/${b.id}/address`, "POST", { slug: `rb-${oldB}` })).status, 200);
-  const e = await newPage("接手");
-  assert.equal((await app.request(`/landing-pages/${e.id}/address`, "POST", { slug: oldB })).status, 200);
-  assert.equal((await publish(e.id, { domainId: d, path: "/re" })).status, 200);
-  for (let i = 0; i < 6; i++) {
-    T += 61_000;
-    await drain();
-  }
-  assert.equal(siteHtml(oldB).status, 200);
-  assert.ok(siteHtml(oldB).body.includes("接手"));
-  const { getJob } = await import("../server/engine/scheduler.ts");
-  assert.equal(await getJob(ws, "lp_retire_script", `lp-${oldB}`), null, "任务已结束");
 });
 
 test("draft address is not same address：从没发布过的草稿记着的地址不算原址，域名需要处理时不放行", async () => {
@@ -753,5 +685,211 @@ test("path check is read-only and exact：在线页面占着 taken（自己不�
     assert.ok([403, 404].includes((await q("/x", "", editor)).status));
   } finally {
     await repo(Assets).update({ id: d }, { visibility: "view" });
+  }
+});
+
+// ---- 第 1 期整改 A1 + C5：脚本名按页面 id 稳定，应用发布地址经 alias 分发、在客户域名上 301；A12 / C2 / C4 / A4 ----
+
+/** 每个工作空间最多 20 个域名：前面用例的域名直接标进回收站腾名额（只改资产行，不跑钩子；这些用例不再用它们） */
+async function freeDomainSlots(): Promise<void> {
+  const { IsNull } = await import("typeorm");
+  await repo(Assets).update({ workspaceId: ws, kind: "domain", deletedAt: IsNull() }, { deletedAt: Date.now() });
+}
+const aliasOf = (slug: string) => (fake.kvGet(`alias:${slug}`) === undefined ? undefined : JSON.parse(fake.kvGet(`alias:${slug}`)!));
+const scriptKeyOf = (p: { id: string }) => (fake.kvGet(`script:${sc(p)}`) === undefined ? undefined : JSON.parse(fake.kvGet(`script:${sc(p)}`)!));
+
+test("apps address follows the page（A1 + C5）：应用发布地址经 alias 出页；发到客户域名后 301（保留子路径与查询串）；改 slug 只换映射不重新部署；关应用发布后 404；下线删键", async () => {
+  await freeDomainSlots();
+  await setSwitch(true);
+  try {
+    const host = "lp.apps301-a.com";
+    const d = await activeDomain(host);
+    const p = await newPage("应用地址页");
+    // 先发到应用发布地址：alias → 页面脚本，没有 script 键
+    const first = await publish(p.id);
+    assert.equal(first.status, 200, first.text);
+    assert.equal(first.body.host, "edge");
+    assert.equal(first.body.url, `https://lp-${p.slug}.apps.kumi-lpdom.dev/`);
+    assert.deepEqual(aliasOf(p.slug), { script: sc(p) });
+    assert.equal(scriptKeyOf(p), undefined);
+    const own = await appsAddr(p.slug);
+    assert.equal(own.status, 200);
+    assert.ok((await own.text()).includes("应用地址页"));
+    assert.equal((await edge.request(`http://127.0.0.1/${sc(p)}/`)).status, 404, "脚本名不能直接访问");
+    // 发到客户域名：同一个脚本，script 键 → 客户地址规范根，应用发布地址 301
+    const moved = await app.request(`/landing-pages/${p.id}/address`, "POST", { domainId: d, path: "/apps" });
+    assert.equal(moved.status, 200, moved.text);
+    assert.deepEqual(scriptKeyOf(p), { to: `https://${host}/apps/` });
+    const r301 = await appsAddr(p.slug, "img/a.png?utm=1");
+    assert.equal(r301.status, 301);
+    assert.equal(r301.headers.get("location"), `https://${host}/apps/img/a.png?utm=1`);
+    assert.equal((await edge.request(`https://${host}/apps/`)).status, 200);
+    // 改 slug：不重新部署，旧地址 404，新地址 301
+    const uploads = fake.calls.filter((c) => c.method === "PUT" && c.path.includes("/scripts/")).length;
+    const old = p.slug;
+    const next = `nx-${old}`;
+    assert.equal((await app.request(`/landing-pages/${p.id}/address`, "POST", { slug: next })).status, 200);
+    assert.equal(fake.calls.filter((c) => c.method === "PUT" && c.path.includes("/scripts/")).length, uploads, "改 slug 不重新部署");
+    assert.equal(aliasOf(old), undefined);
+    assert.deepEqual(aliasOf(next), { script: sc(p) });
+    assert.equal((await appsAddr(old)).status, 404);
+    assert.equal((await appsAddr(next)).status, 301);
+    // 关掉应用发布：客户域名照常，应用发布地址的映射由后台任务删掉 → 404
+    await setSwitch(false);
+    await drain();
+    assert.equal(aliasOf(next), undefined);
+    assert.equal((await appsAddr(next)).status, 404);
+    assert.equal((await edge.request(`https://${host}/apps/`)).status, 200);
+    // 重新打开：映射回来
+    await setSwitch(true);
+    await drain();
+    assert.equal((await appsAddr(next)).status, 301);
+    // 下线：alias 与 script 键都删掉
+    assert.equal((await app.request(`/landing-pages/${p.id}/unpublish`, "POST")).status, 200);
+    assert.equal(aliasOf(next), undefined);
+    assert.equal(scriptKeyOf(p), undefined);
+    // 应用发布地址上的页面改 slug：同一个脚本按新地址重新部署（canonical 跟上），旧地址 404
+    const q = await newPage("只在应用地址");
+    assert.equal((await publish(q.id)).status, 200);
+    const qOld = q.slug;
+    const ch = await app.request(`/landing-pages/${q.id}/address`, "POST", { slug: `q2-${qOld}` });
+    assert.equal(ch.status, 200, ch.text);
+    assert.equal(ch.body.publish.url, `https://lp-q2-${qOld}.apps.kumi-lpdom.dev/`);
+    assert.ok(siteHtml(q).body.includes(`https://lp-q2-${qOld}.apps.kumi-lpdom.dev/`), "canonical 是新地址");
+    assert.equal((await appsAddr(qOld)).status, 404);
+    assert.equal((await appsAddr(`q2-${qOld}`)).status, 200);
+  } finally {
+    await setSwitch(false);
+    await drain();
+  }
+});
+
+test("edge keys reconcile（A1）：对账按前缀枚举 alias: / script: 键，改坏的按库重写、没人要的删掉", async () => {
+  await freeDomainSlots();
+  await setSwitch(true);
+  try {
+    const host = "lp.edgerec-a.com";
+    const d = await activeDomain(host);
+    const p = await newPage("对账页");
+    assert.equal((await publish(p.id, { domainId: d, path: "/rec" })).status, 200);
+    const R = await import("../server/domains/routes.ts");
+    const { putKey, deleteKey } = await import("../server/domains/kv.ts");
+    await putKey(`alias:${p.slug}`, { script: "lpp-" + "d".repeat(32) }, { h: "bad" });
+    await deleteKey(`script:${sc(p)}`);
+    await putKey("alias:nobody-owns-this", { script: "lpp-" + "e".repeat(32) }, { h: "x" });
+    const r = (await R.reconcileDomains())!;
+    assert.deepEqual(r.repairedKeys.filter((k) => k.includes(p.slug) || k.includes(sc(p)) || k.includes("nobody")).sort(), [`alias:${p.slug}`, "alias:nobody-owns-this", `script:${sc(p)}`].sort());
+    assert.deepEqual(aliasOf(p.slug), { script: sc(p) });
+    assert.deepEqual(scriptKeyOf(p), { to: `https://${host}/rec/` });
+    assert.equal(aliasOf("nobody-owns-this"), undefined);
+    assert.deepEqual((await R.reconcileDomains())!.repairedKeys.filter((k) => k.includes(p.slug)), [], "第二次都对上了");
+  } finally {
+    await setSwitch(false);
+    await drain();
+  }
+});
+
+test("delete domain takes down all in one transaction（A12）：一个事务标下线、路径表 bump，旧脚本墓碑由后台任务写", async () => {
+  await freeDomainSlots();
+  const host = "lp.bulkdown-a.com";
+  const d = await activeDomain(host);
+  const [a, b] = [await newPage("批量甲"), await newPage("批量乙")];
+  assert.equal((await publish(a.id, { domainId: d, path: "/a" })).status, 200);
+  assert.equal((await publish(b.id, { domainId: d, path: "/b" })).status, 200);
+  const rev0 = (await repo(Domains).findOneBy({ id: d }))!.routesRev;
+  const del = await app.request(`/domains/${d}?takeDownAll=1`, "DELETE");
+  assert.equal(del.status, 200, del.text);
+  for (const p of [a, b]) {
+    const row = await rowOf(p.id);
+    assert.equal(row.publishedVersion, null);
+    assert.equal(row.domainId, null);
+  }
+  assert.equal((await repo(Domains).findOneBy({ id: d }))!.routesRev, rev0 + 1, "一次 bump");
+  const { getJob } = await import("../server/engine/scheduler.ts");
+  assert.ok(await getJob(ws, "lp_script_down", a.id), "旧脚本下线交给后台");
+  await drain();
+  assert.equal(siteHtml(a).status, 410);
+  assert.equal(siteHtml(b).status, 410);
+  assert.equal(await getJob(ws, "lp_script_down", a.id), null);
+});
+
+test("redirect domain（C2）：只能跳到同一工作空间的另一个域名，不能跳自己、不能成环；有在线页面不能设；设了不能再发页面；目标进回收站自动取消", async () => {
+  await freeDomainSlots();
+  const [ha, hb, hc] = ["www.redir-a.com", "redir-a.com", "lp.redir-c.com"];
+  const [da, db, dc] = [await activeDomain(ha), await activeDomain(hb), await activeDomain(hc)];
+  const put = (id: string, body: Record<string, unknown>, as?: any) => app.request(`/domains/${id}/routing`, "PUT", body, as);
+  assert.equal((await put(da, { redirectHost: ha })).body.code, "domain_redirect_self");
+  assert.equal((await put(da, { redirectHost: "unknown.example.com" })).body.code, "domain_redirect_target");
+  const ok = await put(da, { redirectHost: hb });
+  assert.equal(ok.status, 200, ok.text);
+  assert.equal(ok.body.redirectHost, hb);
+  assert.equal(ok.body.nextAction, "redirecting");
+  assert.deepEqual(kv(ha).raw, { routes: {}, redirect: hb });
+  assert.deepEqual((await app.request(`/domains/${db}`)).body.redirectedFrom, [ha]);
+  // 成环
+  assert.equal((await put(db, { redirectHost: ha })).body.code, "domain_redirect_loop");
+  // 设了跳转的域名不能发页面
+  const p = await newPage("跳转域名上的页");
+  const r = await publish(p.id, { domainId: da, path: "/" });
+  assert.equal(r.status, 409, r.text);
+  assert.equal(r.body.code, "lp_domain_redirects");
+  // 有在线页面的域名不能设跳转
+  assert.equal((await publish(p.id, { domainId: dc, path: "/" })).status, 200);
+  const busy = await put(dc, { redirectHost: hb });
+  assert.equal(busy.status, 409);
+  assert.equal(busy.body.code, "domain_has_pages");
+  // 查看者不能改
+  const viewer = await app.addMember("viewer");
+  assert.equal((await put(da, { redirectHost: null }, viewer)).status, 403);
+  // 目标进回收站：跳转自动取消，路径表跟着改
+  assert.equal((await app.request(`/domains/${db}`, "DELETE")).status, 200);
+  await drain();
+  assert.equal((await repo(Domains).findOneBy({ id: da }))!.redirectHost, null);
+  assert.equal(kv(ha).raw.redirect, undefined);
+});
+
+test("own 404 page（C4）：只能选发布在本域名上的页面；下线 / 换域名时自动清空", async () => {
+  await freeDomainSlots();
+  const host = "lp.own404-a.com";
+  const d = await activeDomain(host);
+  const other = await activeDomain("lp.own404-b.com");
+  const [home, lost, elsewhere] = [await newPage("首页"), await newPage("走丢了"), await newPage("别处")];
+  assert.equal((await publish(home.id, { domainId: d, path: "/" })).status, 200);
+  assert.equal((await publish(lost.id, { domainId: d, path: "/lost" })).status, 200);
+  assert.equal((await publish(elsewhere.id, { domainId: other, path: "/" })).status, 200);
+  const put = (body: Record<string, unknown>) => app.request(`/domains/${d}/routing`, "PUT", body);
+  assert.equal((await put({ notFoundPageId: elsewhere.id })).body.code, "domain_not_found_page_invalid");
+  const ok = await put({ notFoundPageId: lost.id });
+  assert.equal(ok.status, 200, ok.text);
+  assert.deepEqual(ok.body.notFoundPage, { id: lost.id, name: "走丢了", path: "/lost" });
+  assert.equal(kv(host).raw.notFound, sc(lost));
+  const miss = await edge.request(`https://${host}/no/such/page`);
+  assert.equal(miss.status, 404);
+  assert.ok((await miss.text()).includes("走丢了"));
+  // 换到别的域名：自动清空
+  assert.equal((await app.request(`/landing-pages/${lost.id}/address`, "POST", { domainId: other, path: "/lost" })).status, 200);
+  assert.equal((await repo(Domains).findOneBy({ id: d }))!.notFoundPageId, null);
+  assert.equal(kv(host).raw.notFound, undefined);
+  // 下线：自动清空
+  assert.equal((await put({ notFoundPageId: home.id })).status, 200);
+  assert.equal((await app.request(`/landing-pages/${home.id}/unpublish`, "POST")).status, 200);
+  assert.equal((await repo(Domains).findOneBy({ id: d }))!.notFoundPageId, null);
+});
+
+test("500 pages per domain checked in the write transaction（A4）：到上限后发布就地 409", async () => {
+  await freeDomainSlots();
+  const host = "lp.full-a.com";
+  const d = await activeDomain(host);
+  const { DOMAIN_MAX_PAGES } = await import("../shared/domains/api.ts");
+  const t = Date.now();
+  const rows = Array.from({ length: DOMAIN_MAX_PAGES }, (_, i) => ({ id: `landing_page_${i.toString(16).padStart(32, "0")}`, workspaceId: ws, draftSha: "x", draftSize: 0, draftRev: 1, slug: `full-${i}-x`, publishedVersion: 1, publishedUrl: null, host: "edge", settings: "{}", domainId: d, path: `/f${i}`, updatedAt: t }));
+  for (let i = 0; i < rows.length; i += 100) await repo(LandingPages).insert(rows.slice(i, i + 100));
+  try {
+    const p = await newPage("第 501 页");
+    const r = await publish(p.id, { domainId: d, path: "/over" });
+    assert.equal(r.status, 409, r.text);
+    assert.equal(r.body.code, "lp_domain_full");
+  } finally {
+    await repo(LandingPages).delete({ domainId: d, draftSha: "x" });
   }
 });

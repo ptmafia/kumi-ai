@@ -134,6 +134,8 @@ test("init steps resume on other node", T, async () => {
   assert.equal(v.body.assign.state, "done");
   assert.deepEqual(v.body.assigned.map((a: any) => [a.domainId, a.undone]), [[domainId, false]]);
   assert.ok(v.body.finishedAt);
-  // 归属只写了一次（没有因为重跑重复归属 / 重复记录）
-  assert.equal(JSON.parse(job.payload).assigned.length, 1);
+  // 归属记在域名行上（初始化记录只留执行进度）；重跑幂等，只写了一次
+  assert.equal(JSON.parse(job.payload).assigned, undefined);
+  assert.equal((await repo(E.Domains).findOneBy({ id: domainId }))?.profileAssignedVia, "auto_init");
+  assert.equal(await repo(E.Audit).count({ where: { target: domainId, action: "domain.profile_changed" } }), 1, "只归属了一次");
 });

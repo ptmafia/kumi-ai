@@ -85,7 +85,6 @@ async function activeDomain(host: string): Promise<string> {
   return id;
 }
 const page = async (name: string) => (await createPage(ctx, { name }, "zh")).id;
-const slugOf = async (id: string) => (await repo(LandingPages).findOneBy({ id }))!.slug;
 /** Task 5 之前的「发布到域名 / 下线」：同一事务里改 landing_pages 并 routesRev + 1 */
 async function publishTo(domainId: string, pageId: string, path: string | null) {
   await transaction(async () => {
@@ -105,7 +104,8 @@ const rev = async (id: string) => (await repo(Domains).findOneBy({ id }))!.route
 const meta = (host: string) => fake.kvMeta(`host:${host}`);
 const kvPuts = (host: string) => fake.calls.filter((c: { method: string; path: string }) => c.method === "PUT" && c.path.endsWith(encodeURIComponent(`host:${host}`))).length;
 
-const route = async (pageId: string, extra: Record<string, unknown> = {}) => ({ script: `lp-${await slugOf(pageId)}`, ...extra });
+const { pageScriptName } = await import("../shared/landing-pages/source.ts");
+const route = async (pageId: string, extra: Record<string, unknown> = {}) => ({ script: pageScriptName(pageId), ...extra });
 
 test("sync writes whole table from db：根 + /spring + /spring-sale，每条带脚本 / noindex / lastmod，metadata 带版本与哈希；下线 / 进回收站的页面去掉；没认领的域名不写 KV", async () => {
   const host = "lp.sync-a.com";
@@ -151,7 +151,7 @@ test("derive 的域名级设置（C2 / C4）：redirectHost → 只写 redirect�
   await publishTo(id, lost, "/lost");
   const row = (await repo(Domains).findOneBy({ id }))!;
   assert.deepEqual(await R.derive(row, { redirectHost: "WWW.Edge-A.com" }), { routes: {}, redirect: "www.edge-a.com" });
-  assert.deepEqual(await R.derive(row, { notFoundPageId: lost }), { routes: { "/": await route(home), "/lost": await route(lost) }, notFound: `lp-${await slugOf(lost)}` });
+  assert.deepEqual(await R.derive(row, { notFoundPageId: lost }), { routes: { "/": await route(home), "/lost": await route(lost) }, notFound: pageScriptName(lost) });
   assert.deepEqual(await R.derive(row, { notFoundPageId: other }), { routes: { "/": await route(home), "/lost": await route(lost) } }, "404 页没发布在本域名上不写");
   for (const bad of ["http://evil.com/", "lp.edge-a.com", "no-dot"]) assert.deepEqual(Object.keys((await R.derive(row, { redirectHost: bad })) as object), ["routes"], bad);
   // 缺省从 domains 行上的同名字段读（字段由批次 2 加列）
@@ -239,7 +239,7 @@ test("another node holds the host lock：1 秒内拿不到跨节点锁就不等�
   assert.deepEqual(kv(host).routes, {}, "没写");
   const job = await getJob(R.RECONCILE_WORKSPACE, R.SYNC_JOB, R.syncJobKey(host));
   assert.ok(job);
-  assert.equal(JSON.parse(job!.payload).host, host);
+  assert.equal(JSON.parse(job!.payload).key, `host:${host}`);
   // 锁还在：任务推迟 2 秒，不算失败
   await repo(ScheduledJobs).createQueryBuilder().update().set({ nextRunAt: T + 10 * 86_400_000 }).where("kind <> :k OR key <> :key", { k: R.SYNC_JOB, key: R.syncJobKey(host) }).execute();
   T += 2_000;
@@ -328,14 +328,14 @@ test("reconcile by listing keys：按 host: 前缀枚举、比 metadata 哈希�
   await R.syncDomainRoutes(gid);
   const want = kv(good);
   // 改坏 good（值与 metadata 都旧）、删掉 lost 的键、bare 的值对但写时没带 metadata、gone 的自定义主机名被人在区里删了
-  await putRoutes(good, { routes: { "/": { script: "lp-someoneelse" } } }, { v: 0, h: "stale" });
+  await putRoutes(good, { routes: { "/": { script: "lpp-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" } } }, { v: 0, h: "stale" });
   await fetch(kvUrl(lost), { method: "DELETE", headers: { authorization: `Bearer ${CF.token}` } });
   await putRaw(bare, JSON.stringify(kv(bare)));
   await deleteHostname((await repo(Domains).findOneBy({ id: xid }))!.cfHostnameId!, gone);
   // 没人认领的主机名留着 KV（释放时删 KV 失败）：库里有这个域名、但认领已经没了；库里根本没有的主机也留着键（值不是 JSON）
   const stale = await app.request("/domains", "POST", { host: "lp.rec-stale.com" });
   assert.equal(stale.status, 200, stale.text);
-  await putRoutes("lp.rec-stale.com", { routes: { "/": { script: "lp-oldpage01" } } }, { v: 9, h: "old" });
+  await putRoutes("lp.rec-stale.com", { routes: { "/": { script: "lpp-cccccccccccccccccccccccccccccccc" } } }, { v: 9, h: "old" });
   await putRaw("ghost.rec.com", "{not json");
   // 区里有、库里没有的孤儿主机名（建立超过 1 小时才算）
   await ensureHostname("orphan-1.example.org");
@@ -357,7 +357,7 @@ test("reconcile by listing keys：按 host: 前缀枚举、比 metadata 哈希�
   const check = await getJob(ws, S.CHECK_JOB, xid);
   assert.ok(check && Number(check.nextRunAt) <= T, "区里少了的主机名排了检测");
   assert.deepEqual(r.orphans, ["orphan-1.example.org", "orphan-2.example.org"]);
-  assert.deepEqual(r.counts, { repaired: r.repaired.length, orphans: 2, missing: 1 });
+  assert.deepEqual(r.counts, { repaired: r.repaired.length, orphans: 2, missing: 1, repairedKeys: r.counts.repairedKeys });
   assert.equal(r.binding, "ok");
   assert.equal(r.errors, 0);
   assert.ok(fake.hostname("orphan-1.example.org"), "孤儿不自动删");

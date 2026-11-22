@@ -1,7 +1,10 @@
 // 客户自定义域名的 Cloudflare for SaaS 适配（设计 docs/superpowers/specs/2026-11-22-domains.md §3.3、§3.4、§3.9）。
 //
 // 请求形状照官方文档（developers.cloudflare.com/api/resources/custom_hostnames/）：
-//   POST   /zones/{zone}/custom_hostnames            {hostname, ssl:{method:"http", type:"dv", settings:{min_tls_version:"1.2"}}}
+//   POST   /zones/{zone}/custom_hostnames            {hostname, ssl:{method:"http" | "txt", type:"dv", settings:{min_tls_version:"1.2"}}}
+//          txt = 预验证（C3，官方「Pre-validation」）：返回 ownership_verification {type:"txt", name:"_cf-custom-hostname.<主机>", value} 与
+//          ssl.validation_records[{txt_name, txt_value}]（刚建好可能为空，几秒后再 GET）；两条 TXT 都在时主机名与证书就生效，不需要 CNAME 先指过来；
+//          续期时若已 CNAME 过来且经 Cloudflare 代理，官方会自动改用 HTTP 验证。主机名属于客户自己的 Cloudflare 区时预验证不支持。
 //   GET    /zones/{zone}/custom_hostnames?hostname.exact=&per_page=1000  （精确匹配；仍按 hostname 再比对一次）
 //   GET    /zones/{zone}/custom_hostnames/{id}
 //   PATCH  /zones/{zone}/custom_hostnames/{id}       {ssl:{…同上}}：触发重新验证 / 重新签发
@@ -50,9 +53,29 @@ export const isTransient = (e: unknown): e is CfDomainError => e instanceof CfDo
  *   blocked      主机名被 Cloudflare 封禁（blocked / pending_blocked / test_blocked）：重新签发没用，不给这个动作
  */
 export type HostnamePhase = "issuing" | "active" | "moved" | "ssl_expired" | "ssl_failed" | "caa_blocked" | "blocked";
-export type HostnameView = { id: string; hostname: string; status: string; sslStatus: string; phase: HostnamePhase; errors: string[] };
+/**
+ * sslMethod：证书的验证方式（http / txt）；ownership：主机名的预验证 TXT（ownership_verification，官方返回 _cf-custom-hostname.<主机> 与值）；
+ * sslRecords：证书的 TXT 验证记录（ssl.validation_records 里的 txt_name / txt_value；刚建好时可能为空，要再 GET 一次，官方文档原话）；
+ * prevalidationUnsupported：主机名在客户自己的 Cloudflare 区里，预验证不支持（verification_errors 里官方的那句，见 PREVALIDATION_UNSUPPORTED_RE）。
+ */
+export type HostnameView = {
+  id: string;
+  hostname: string;
+  status: string;
+  sslStatus: string;
+  phase: HostnamePhase;
+  errors: string[];
+  sslMethod: string;
+  ownership: { name: string; value: string } | null;
+  sslRecords: { name: string; value: string }[];
+  prevalidationUnsupported: boolean;
+};
 
-const SSL_SETTINGS = { method: "http", type: "dv", settings: { min_tls_version: "1.2" } } as const;
+/** 证书验证方式（C3）：http = CNAME 指过来后自动验证；txt = 预验证（先加 TXT，证书签好再切 CNAME） */
+export type SslMethod = "http" | "txt";
+const sslSettings = (method: SslMethod) => ({ method, type: "dv", settings: { min_tls_version: "1.2" } }) as const;
+/** 官方「Hostname validation → Error codes」页的原文：主机名属于已在 Cloudflare 上的区时预验证的 TXT 不生效（没命中 = 按普通「还没验证」处理，只是少一句原因） */
+const PREVALIDATION_UNSUPPORTED_RE = /none of the a or aaaa records are owned by this account/i; // i18n-ignore：结构 · Cloudflare 返回的固定英文错误文本；没命中时照常按「主机名还没验证」处理，只是少一句原因
 const HOSTNAME_ACTIVE = new Set(["active", "active_redeploying"]);
 /** 已删除或正在删除：按名找到这样的记录当作没有（重建时等它删完） */
 const HOSTNAME_DEAD = new Set(["deleted", "pending_deletion", "test_failed"]);
@@ -93,7 +116,24 @@ export function toHostnameView(h: any): HostnameView {
   else if (SSL_DEAD.has(sslStatus) || sslStatus.endsWith("_timed_out")) phase = "ssl_failed";
   else if (HOSTNAME_ACTIVE.has(status) && SSL_ACTIVE.has(sslStatus)) phase = "active";
   else phase = "issuing";
-  return { id: String(h?.id ?? ""), hostname: String(h?.hostname ?? ""), status, sslStatus, phase, errors };
+  const ov = h?.ownership_verification;
+  const ownership = ov && typeof ov.name === "string" && typeof ov.value === "string" ? { name: String(ov.name).toLowerCase().replace(/\.$/, ""), value: String(ov.value) } : null;
+  const sslRecords = (Array.isArray(h?.ssl?.validation_records) ? h.ssl.validation_records : [])
+    .filter((r: any) => typeof r?.txt_name === "string" && typeof r?.txt_value === "string" && r.txt_value)
+    .map((r: any) => ({ name: String(r.txt_name).toLowerCase().replace(/\.$/, ""), value: String(r.txt_value) }));
+  const verification = (Array.isArray(h?.verification_errors) ? h.verification_errors : []).map(String);
+  return {
+    id: String(h?.id ?? ""),
+    hostname: String(h?.hostname ?? ""),
+    status,
+    sslStatus,
+    phase,
+    errors,
+    sslMethod: String(h?.ssl?.method ?? ""),
+    ownership,
+    sslRecords,
+    prevalidationUnsupported: verification.some((m: string) => PREVALIDATION_UNSUPPORTED_RE.test(m)),
+  };
 }
 
 /** 平台配置（没配齐时调用即是程序错误：域名功能在没配齐时整体不显示） */
@@ -128,7 +168,7 @@ export type CfResponse = { status: number; json: any; text: string };
  *   - 其余状态原样返回（由调用方判 404 / 业务拒绝），不抛。
  */
 export async function cfRequest(
-  cfg: DomainsCf,
+  cfg: { publish: { apiToken: string } },
   method: string,
   path: string,
   body?: { json?: unknown; text?: string; contentType?: string; form?: FormData },
@@ -242,11 +282,11 @@ async function findLive(host: string, cfg: DomainsCf): Promise<HostnameView | un
  * 建的时候回 1406（本区已有同名）：再查一次，找到就沿用（上一次 POST 已生效但回包丢了、或另一个节点刚建好）；
  * 仍找不到（例如旧记录还在删除中）按暂时不通 CF_UNAVAILABLE，下一轮再找再建。被别家 SaaS 占用不会走到这里（见文件头）。
  */
-export async function ensureHostname(host: string, cfg: DomainsCf = requireDomainsCf()): Promise<{ hostname: HostnameView; created: boolean }> {
+export async function ensureHostname(host: string, cfg: DomainsCf = requireDomainsCf(), method: SslMethod = "http"): Promise<{ hostname: HostnameView; created: boolean }> {
   const existing = await findLive(host, cfg);
   if (existing) return { hostname: existing, created: false };
   const path = hostnamesPath(cfg);
-  const res = await cfRequest(cfg, "POST", path, { json: { hostname: host, ssl: SSL_SETTINGS } });
+  const res = await cfRequest(cfg, "POST", path, { json: { hostname: host, ssl: sslSettings(method) } });
   if (res.status < 300 && res.json?.success === true) return { hostname: toHostnameView(res.json.result), created: true };
   const codes = errorCodes(res);
   if (codes.includes(1406)) {
@@ -275,16 +315,16 @@ export async function readHostname(id: string, cfg: DomainsCf = requireDomainsCf
  * 重新签发（补 Ptengine 缺的恢复路径，§3.4）：先 PATCH 带同样的 ssl 设置触发重新验证；PATCH 被拒（主机名已不在、或 Cloudflare 不接受）
  * 就删掉重建。返回新的视图（重建时 id 会变，调用方要写回 cfHostnameId）。限流 / 不可用照常抛出，由调用方推迟。
  */
-export async function reissue(host: string, id: string, cfg: DomainsCf = requireDomainsCf()): Promise<{ hostname: HostnameView; recreated: boolean }> {
+export async function reissue(host: string, id: string, cfg: DomainsCf = requireDomainsCf(), method: SslMethod = "http"): Promise<{ hostname: HostnameView; recreated: boolean }> {
   const path = hostnamesPath(cfg, `/${enc(id)}`);
-  const res = await cfRequest(cfg, "PATCH", path, { json: { ssl: SSL_SETTINGS } });
+  const res = await cfRequest(cfg, "PATCH", path, { json: { ssl: sslSettings(method) } });
   if (res.status < 300 && res.json?.success === true) {
     const view = toHostnameView(res.json.result);
     if (view.hostname === host) return { hostname: view, recreated: false };
   }
   console.warn(`[domains] 重新验证主机名 ${host} 失败（HTTP ${res.status}），删掉重建`);
   await deleteHostname(id, host, cfg);
-  const { hostname } = await ensureHostname(host, cfg);
+  const { hostname } = await ensureHostname(host, cfg, method);
   return { hostname, recreated: true };
 }
 

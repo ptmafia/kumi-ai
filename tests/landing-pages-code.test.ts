@@ -5,6 +5,7 @@
  */
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
+const { pageScriptName } = await import("../shared/landing-pages/source.ts");
 import { createServer } from "node:http";
 import { setupTestDb, teardownTestDb, countRows, findRow, findRows, updateRows, deleteRows } from "./helpers/db.ts";
 import { startApp } from "./helpers/scripted-model.ts";
@@ -304,7 +305,7 @@ test("edge redeploy truncates at 200 and continues", async () => {
     assert.equal(s1.status, "truncated", JSON.stringify(s1));
     assert.equal(s1.processed, 2);
     assert.equal(s1.ok, 2);
-    const live = ps.map((p) => platform.fake.fetchApp(`lp-${p.slug}`, "/")!.body.includes("GTM-EDGE1"));
+    const live = ps.map((p) => platform.fake.fetchApp(pageScriptName(p.id), "/")!.body.includes("GTM-EDGE1"));
     assert.equal(live.filter(Boolean).length, 2, "这一批只部署了 2 页");
     // 继续：处理剩下的
     const cont = await app.request(`/landing-pages/folder-code/${f}/redeploy`, "POST", { mode: "continue" });
@@ -314,7 +315,7 @@ test("edge redeploy truncates at 200 and continues", async () => {
     const s2 = (await app.request(`/landing-pages/folder-code/${f}`)).body.redeploy;
     assert.equal(s2.status, "done", JSON.stringify(s2));
     assert.equal(s2.processed, 3);
-    for (const p of ps) assert.match(platform.fake.fetchApp(`lp-${p.slug}`, "/")!.body, /GTM-EDGE1/);
+    for (const p of ps) assert.match(platform.fake.fetchApp(pageScriptName(p.id), "/")!.body, /GTM-EDGE1/);
     // 不出新版本
     assert.equal(await countRows("landing_page_versions", { pageId: ps[0]!.id }), versions);
     // 没有可继续的了

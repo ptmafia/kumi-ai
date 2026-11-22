@@ -374,7 +374,7 @@ async function leaveDomainLines(row: LandingPageRow, ui: Locale): Promise<string
 }
 
 /**
- * 发到客户域名的确认卡多几行：旧地址（/s/ 301 过来；别的客户域名上的旧地址下线；应用发布地址仍可访问，canonical 指向新地址）、
+ * 发到客户域名的确认卡多几行：旧地址（/s/ 301 过来；别的客户域名上的旧地址下线；应用发布地址 301 过来）、
  * 追踪代码（装哪个档案的 / 代码标签里已有 / 没绑档案）
  */
 async function domainPreviewLines(ctx: Context, row: LandingPageRow, place: { profileAssetId: string | null }, url: string, ui: Locale): Promise<string[]> {
@@ -385,8 +385,8 @@ async function domainPreviewLines(ctx: Context, row: LandingPageRow, place: { pr
         ? translate(ui, msg("原来的 Kumi 地址会 301 跳转到新地址，印出去的链接不会失效"))
         : row.domainId
           ? translate(ui, msg("原来的地址 {url} 会下线"), { url: row.publishedUrl })
-          : // 应用发布地址与客户域名是同一个 lp-<slug> 脚本：旧地址照样能打开（noindex / 301 记在上线清单）
-            translate(ui, msg("原来的应用发布地址仍可访问，搜索引擎的正式地址指向新地址")),
+          : // 应用发布地址经 KV script:<脚本> 301 到客户地址（server/landing-pages/edge.ts）
+            translate(ui, msg("原来的应用发布地址会 301 到新地址")),
     );
   else if (!row.domainId || !row.publishedVersion) out.push(translate(ui, msg("Kumi 默认地址会 301 跳转到这个地址")));
   const C = await import("./code.ts");

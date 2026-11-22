@@ -13,7 +13,7 @@ import { noteText } from "@/features/automations/model";
 
 export type NotificationItem = {
   id: string;
-  kind: "share" | "transfer" | "handover" | "role" | "setup_request" | "approval_pending" | "question_pending" | "review_requested" | "review_responded" | "review_closed" | "ontology_auto_apply" | "ontology_rule" | "ontology_rule_paused" | "automation" | "automation_paused" | "automation_takeover" | "run_as_changed" | "billing" | "integration_copied" | "provider_copied" | "ontology_sync" | "shopify_privacy" | "ptengine_reconnect" | "domain_active" | "domain_attention" | "domain_expired" | "domain_ptengine_reg";
+  kind: "share" | "transfer" | "handover" | "role" | "setup_request" | "approval_pending" | "question_pending" | "review_requested" | "review_responded" | "review_closed" | "ontology_auto_apply" | "ontology_rule" | "ontology_rule_paused" | "automation" | "automation_paused" | "automation_takeover" | "run_as_changed" | "billing" | "integration_copied" | "provider_copied" | "ontology_sync" | "shopify_privacy" | "ptengine_reconnect" | "domain_active" | "domain_cert_ready" | "domain_attention" | "domain_expired" | "domain_ptengine_reg";
   actorName: string;
   assetId: string | null;
   assetAvailable: boolean;
@@ -186,6 +186,9 @@ export function notificationText(n: Pick<NotificationItem, "kind" | "actorName" 
     case "domain_active":
       // 客户自定义域名（server/domains）：第一次连上、需要处理、7 天没完成验证已过期、Ptengine 采集登记仍未生效；点开去域名详情
       return t("域名 {name} 已连接，可以把落地页发布上去了", { name });
+    case "domain_cert_ready":
+      // 预验证（C3）：证书签好了，访客还在原来的网站上，该把 CNAME 切到 Kumi
+      return t("域名 {name} 的 HTTPS 证书已经签好：现在把 CNAME 切到 Kumi，切换不会中断访问", { name });
     case "domain_attention":
       if (n.data.reason === "SSL_EXPIRED") return t("域名 {name} 的 HTTPS 证书已过期，页面暂时打不开：打开域名点「重新签发」", { name });
       if (n.data.reason === "SSL_FAILED" || n.data.reason === "CAA_BLOCKED") return t("域名 {name} 的 HTTPS 证书没能签发：打开域名看原因，修好后点「重新签发」", { name });

@@ -99,6 +99,6 @@ export function fixBlockText(b: { n: number; name: string; metrics: BlockMetricV
     }
   }
   return parts.length
-    ? t("根据区块数据改第 {n} 块「{name}」：{data}（{scope}）", { n: b.n, name: b.name, data: parts.join(t("，")), scope })
-    : t("根据区块数据改第 {n} 块「{name}」（{scope}）", { n: b.n, name: b.name, scope });
+    ? t("根据区块数据给第 {n} 块「{name}」出改进建议：{data}（{scope}）", { n: b.n, name: b.name, data: parts.join(t("，")), scope })
+    : t("根据区块数据给第 {n} 块「{name}」出改进建议（{scope}）", { n: b.n, name: b.name, scope });
 }

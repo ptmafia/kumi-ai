@@ -698,8 +698,11 @@ async function fakeUi() {
     check(`${tag}：检视面板「这块的数据」底部有「让 AI 改这块」`, true);
     if (w === 1440) {
       await suggestFlow(page, tag, pages.main, { why: true });
-      // 让 AI 改这块：带上这块的数字与范围（模型再取一遍）
+      // 让 AI 改这块：带上这块的数字与范围（模型再取一遍）。AI 抽屉盖在数据条上，先收起；点了之后抽屉自己打开
+      await page.click("[data-lp-ai-toggle]");
+      await sleep(500);
       await page.click('[data-lp-data-bar-ai="cta"]');
+      await page.waitForSelector("[data-ai-panel] [data-composer-root]", { timeout: 15_000 });
       await sleep(1500);
       const sent = await page.evaluate(() => [...document.querySelectorAll("[data-ai-panel] [data-user-message], [data-ai-panel] [data-message-role='user']")].map((e) => e.textContent).at(-1) ?? "");
       console.log("让 AI 改这块 发出的话：", sent.slice(0, 200));

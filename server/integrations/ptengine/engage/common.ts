@@ -52,6 +52,8 @@ export interface EngageImpl {
   updateRates(ctx: Context, p: LoadedProfile, d: EngageDetail, rates: { control: number; variant: number }): Promise<void>;
   /** 只换版本 B 的改动（草稿阶段版本 B 改了；版本 id、名字、流量不变） */
   updateChanges(ctx: Context, p: LoadedProfile, d: EngageDetail, changes: unknown[]): Promise<void>;
+  /** 只换绑定的转化目标（发布编排的「绑定目标」一步回读对不上时补写；Task 22） */
+  bindGoals(ctx: Context, p: LoadedProfile, d: EngageDetail, goals: EngageCreateInput["goals"]): Promise<void>;
   report(ctx: Context, p: LoadedProfile, d: EngageDetail, q: EngageReportQuery): Promise<EngageReport>;
   previewKey(ctx: Context, p: LoadedProfile, d: EngageDetail, changes: unknown[] | null): Promise<{ previewKey: string; inlineFlag: boolean }>;
 }

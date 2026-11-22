@@ -25,13 +25,15 @@
  *                 体验记录（A/B 测试，计划 Task 21；backend src/components/engagev4 与 engagev5 按真实语义建模，依据见 server/integrations/ptengine/engage/*.ts 文件头）：
  *                   GraphQL createEngageV4（入参不压缩、input.id 当主键、强制 trafficMode AVERAGE、不收 goals）/ updateEngageV4（gzip + base64，带 versions 整表替换）/
  *                   getEngageV4（按 id、不比对 sid，不存在 500 PTX_SERVICE_ERROR）/ queryEngageV4ListWithIds（按档案 + id）/ queryHarnessExperienceList（按档案、5.0）/
- *                   publishEngageV4（不存在或 schedule 不对 400 BAD_REQUEST；5.0 INLINE 空版本拒绝）/ pauseEngageV4（按 sid 查、恒回 true）/ stopOtherVersionTraffic /
+ *                   publishEngageV4（不存在或 schedule 不对 400 BAD_REQUEST；5.0 INLINE 空版本拒绝）/ pauseEngageV4（按 sid 查、恒回 true）/
+ *                   deleteEngageV4（按 header sid + id 软删除 deletedAt——和状态 DELETED 是两回事——之后列表、详情都取不到，同一 id 再建撞主键；回 { count }）/ stopOtherVersionTraffic /
  *                   previewKey（JSON 字符串）/ getMultiVersionDetailReport（4.0 A/B 分析）；角色：建 OWNER / ADMIN / ANALYZER / PUBLISHER，发布 / 停止不含 ANALYZER（403 PTX_FORBIDDEN）；
  *                   engagePlanLimit 里的档案建 / 发布回 HTTP 200 + 平铺 PTX_PACKAGE_LIMIT_ERROR（common.exception.ts:336-349）；
  *                   REST /api/v1/experience/：assemble_experience（幂等键 → 固定 id、对照组恒为第一版、白名单外的改动丢掉）、assemble_experience/status、update_experience、
  *                   update_experience_rates、update_experience_creatives（整表重建、按 versionId 沿用 id）、preview_inline_version、experience/:id（请求头 sid 不是记录的 → 404 PTX_PROFILE_ACCESS_DENIED，origin/develop 语义）；
  *                   请求头 sid 要在账号能看到的档案里（ProfileMemberGuard）；data-query experience_abtest_report（raw：versionId、versionName、versionRate、viewUU、每个目标四列，
- *                   column_meta 带 goalId）；engageFail 可脚本化下一次（或几次）某个字段 / 路径回错；
+ *                   column_meta 带 goalId）；engageFail 可脚本化下一次（或几次）某个字段 / 路径回错；engageDelay 让某个字段 / 路径先卡一会儿；
+ *                   engageMangle 在写完之后改记录（模拟 Ptengine 吞掉改动、目标没写上）；
  *   POST /renewAuthToken：有效令牌 → 新令牌（计数、可加延迟）；无效 → 401 PTX_UNAUTHORIZED；
  *   POST /api/v1/data-query：traffic_insight（与假 MCP 同一份数据，tests/helpers/fake-ptengine-mcp.ts trafficInsight）；
  *                 page_block_metrics / page_insight（按 2026-11-22 测试环境实测的返回形状：results[0] = { title, source, columns（列标题）, rows,
@@ -40,7 +42,8 @@
  *                 与 backend landing-page-blocks.handler.ts 一致；没有配置时 rows 空 + issues）；页面级来自 pageData；转化目标 conversions 出 goal_<id>_count / _rate；
  *                 参数照真实校验：pageUrls 恰好一个完整网址、deviceType 必填、timeRange custom 要 startTime + endTime（否则 INVALID_PARAMS）；
  *                 v5Off 里的档案回 403 PROFILE_NOT_AUTHORIZED（没开通新版分析，CP-5）；dataQueryError 可脚本化下一次（或几次）回错；
- *   POST /api/v1/data-query/catalog：goals；
+ *   GraphQL getGoalsConfig(profileId)：goal 表里的 ptx 目标（content 是 JSON 字符串，写了 event 的是事件目标）；
+ *   POST /api/v1/data-query/catalog：goals（catalog-shaping.ts 的形状：ptx 目标带 trigger { type, raw: { condition, value, where } }，写了 event 的是事件目标）；
  *   GET  /stream/sse：text/event-stream，分几块、每块之间停一下（测透传不缓冲）；
  *   其余路径：回显 { method, path, headers, body }。
  * 令牌是三段式（中间段是 { iat, exp, aid } 的 base64url），valid 集合里的才认。
@@ -63,6 +66,8 @@ export type FakeEngage = {
   id: string; sid: string; name: string; status: "DRAFT" | "RUNNING" | "PAUSE" | "SCHEDULED" | "DELETED"; engageVersion: "4.0" | "5.0"; engageType: string; enableABTest: boolean;
   trafficMode: string; antiFlicker: boolean; hasSync: boolean; baseURL: string; conditions: any; usergroups: any[]; schedule: any; goals: { id: string; mode: string; source?: string }[];
   versions: FakeEngageVersion[]; firstRunTime: number | null; context?: any;
+  /** deleteEngageV4 的软删除时间（typeorm softDelete：之后按 id / 列表都查不到） */
+  deletedAt?: number;
 };
 export type BackendCall = { method: string; path: string; headers: Record<string, string | string[] | undefined>; body: any; raw: string };
 
@@ -110,7 +115,8 @@ export type FakeBackend = {
   seedSlpo: (c: Omit<FakeSlpoConfig, "id" | "blocks"> & { blocks: Omit<FakeSlpoBlock, "id">[] }) => FakeSlpoConfig;
   /** 数据（traffic_insight） */
   data: Pick<FakePtengine, "rows" | "today">;
-  goals: { goal_id: string; name: string }[];
+  /** 档案的转化目标（List-Catalog kind=goals）：event 写了 = 由这个事件触发的目标（trigger.type event），source 不写 = ptx */
+  goals: { goal_id: string; name: string; event?: string; source?: "ptx" | "pti"; where?: unknown[] }[];
   /** setHeatMapWithToken 存下的热图配置（键 = 令牌） */
   heatmapLinks: Map<string, any>;
   /** setHeatMapWithToken 回的「原始地址」（键 = handleUrl(currentUrl)；真实服务按访问记录查出最常见的原始写法） */
@@ -129,6 +135,10 @@ export type FakeBackend = {
   engagePlanLimit: Set<string>;
   /** 下一次（或几次）某个体验记录接口（GraphQL 字段名或 REST 路径最后一段）回这个 HTTP 状态与错误码（平铺形状） */
   engageFail: { op: string; status: number; code: string; times: number } | null;
+  /** 下一次（或几次）某个体验记录接口先卡这么久再回答（模拟 Ptengine 慢 / 节点在这一步被杀） */
+  engageDelay: { op: string; ms: number; times: number } | null;
+  /** 体验记录写完之后改它一下（模拟 Ptengine 把改动吞了、目标没写上……）；op = GraphQL 字段名或 REST 路径最后一段 */
+  engageMangle: ((op: string, e: FakeEngage) => void) | null;
   /** A/B 报告数据（按版本 id）：曝光 UU 与目标达成 UU */
   abData: Map<string, { views: number; conversions: number }>;
   /** 签一个令牌（测试用：直接造过期 / 快过半的） */
@@ -182,6 +192,8 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
     assembleKeys: new Map(),
     engagePlanLimit: new Set(),
     engageFail: null,
+    engageDelay: null,
+    engageMangle: null,
     abData: new Map(),
     goals: [
       { goal_id: "goal-lead-1", name: "表单提交" },
@@ -297,6 +309,17 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
     if (--f.times <= 0) state.engageFail = null;
     err(res, f.status, f.code);
     return true;
+  };
+  /** 脚本化的慢：命中就先等 */
+  const engageDelayed = async (op: string): Promise<void> => {
+    const d = state.engageDelay;
+    if (!d || d.op !== op) return;
+    if (--d.times <= 0) state.engageDelay = null;
+    await new Promise((r) => setTimeout(r, d.ms));
+  };
+  const mangle = (op: string, id: unknown) => {
+    const e = state.engages.get(String(id ?? ""));
+    if (e && state.engageMangle) state.engageMangle(op, e);
   };
   const sanitize = (changes: unknown) => (Array.isArray(changes) ? changes.filter((c: any) => INLINE_SAFE.has(Number(c?.type))) : []);
   const engageOut = (e: FakeEngage) => ({ ...e, goals: e.goals.map((g) => ({ id: g.id })), versions: e.versions.map((v) => ({ ...v, terminals: v.terminals.map((t) => ({ ...t })) })) });
@@ -439,13 +462,20 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
         }
         return json(res, 200, { data: { updateSlpoConfig: true } });
       }
+      // 档案的转化目标（goal.resolver.ts getGoalsConfig：只过登录；goal 表 = ptx 目标，content 是 JSON 字符串）
+      if (/\bgetGoalsConfig\s*\(/.test(q)) {
+        const sid = String(body?.variables?.profileId ?? "");
+        const content = (g: (typeof state.goals)[number]) => JSON.stringify(g.event ? { type: "event", condition: "==", value: [g.event], ...(g.where ? { where: g.where } : {}) } : { type: "url", condition: "[()]", value: ["/thanks"] });
+        return json(res, 200, { data: { getGoalsConfig: state.goals.filter((g) => (g.source ?? "ptx") === "ptx").map((g) => ({ id: g.goal_id, sid, name: g.name, content: content(g), status: 1 })) } });
+      }
       // 体验记录（GraphQL）
-      const em = /\b(createEngageV4|updateEngageV4|getEngageV4|queryEngageV4ListWithIds|queryHarnessExperienceList|publishEngageV4|pauseEngageV4|stopOtherVersionTraffic|previewKey|getMultiVersionDetailReport)\s*\(/.exec(q);
+      const em = /\b(createEngageV4|updateEngageV4|getEngageV4|queryEngageV4ListWithIds|queryHarnessExperienceList|publishEngageV4|pauseEngageV4|deleteEngageV4|stopOtherVersionTraffic|previewKey|getMultiVersionDetailReport)\s*\(/.exec(q);
       if (em) {
         const field = em[1]!;
         const v = body?.variables ?? {};
         const sid = String(req.headers.sid ?? "");
         const ok = (data: unknown) => json(res, 200, { data: { [field]: data } });
+        await engageDelayed(field);
         if (engageFailed(res, field)) return;
         // RolesGuard：要 uid + sid 头、账号在这个档案里有角色
         if (!memberOf(auth.aid, sid)) return err(res, 403, "PTX_FORBIDDEN", "This resource forbidden your access");
@@ -464,6 +494,7 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
             firstRunTime: null,
           };
           state.engages.set(id, e);
+          mangle(field, id);
           return ok({ id, sid, engageVersion: e.engageVersion, status: e.status });
         }
         if (field === "updateEngageV4") {
@@ -481,20 +512,22 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
           if (Array.isArray(i.goals)) e.goals = i.goals.map((g: any) => ({ id: String(g.id), mode: String(g.mode ?? "impression") }));
           if (Array.isArray(i.versions)) e.versions = i.versions.map((x: any) => ({ id: String(x.id), name: String(x.name ?? ""), rate: Number(x.rate ?? 0), controlGroup: !!x.controlGroup, terminals: (x.terminals ?? []).map((t: any) => ({ id: String(t.id), type: Number(t.type), status: t.status ?? 1, inline: t.inline ?? [] })) }));
           if (e.status === "RUNNING") e.hasSync = false;
+          mangle(field, e.id);
           return ok(true);
         }
         if (field === "getEngageV4") {
           const e = state.engages.get(String(v.id));
-          if (!e) return err(res, 500, "PTX_SERVICE_ERROR", "Cannot read properties of null (reading 'id')");
+          // 软删除的取不到（typeorm 默认不查 deletedAt 不为空的行）
+          if (!e || e.deletedAt) return err(res, 500, "PTX_SERVICE_ERROR", "Cannot read properties of null (reading 'id')");
           return ok(engageOut(e));
         }
         if (field === "queryEngageV4ListWithIds") {
           const ids = new Set((v.engageIdList ?? []).map(String));
-          return ok([...state.engages.values()].filter((e) => e.sid === String(v.profileId) && ids.has(e.id)).map((e) => ({ engageConfig: { id: e.id } })));
+          return ok([...state.engages.values()].filter((e) => e.sid === String(v.profileId) && ids.has(e.id) && !e.deletedAt).map((e) => ({ engageConfig: { id: e.id } })));
         }
         if (field === "queryHarnessExperienceList") {
           if (String(v.profileId) !== sid) return err(res, 404, "PTX_PROFILE_ACCESS_DENIED");
-          return ok([...state.engages.values()].filter((e) => e.sid === sid && e.engageVersion !== "4.0").map((e) => ({ id: e.id, sid: e.sid, name: e.name, status: e.status, engageVersion: e.engageVersion, engageType: e.engageType })));
+          return ok([...state.engages.values()].filter((e) => e.sid === sid && e.engageVersion !== "4.0" && !e.deletedAt).map((e) => ({ id: e.id, sid: e.sid, name: e.name, status: e.status, engageVersion: e.engageVersion, engageType: e.engageType })));
         }
         if (field === "publishEngageV4") {
           const e = state.engages.get(String(v.id));
@@ -511,6 +544,13 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
           const e = state.engages.get(String(v.id));
           if (e && e.sid === sid && (e.status === "RUNNING" || e.status === "SCHEDULED")) e.status = e.firstRunTime ? "PAUSE" : "DRAFT";
           return ok(true);
+        }
+        if (field === "deleteEngageV4") {
+          // engagev4.service.ts deleteEngageV4：按 header sid + id 找，找到就软删除（运行中的同步下线）；回 { count: 档案里还剩几条 }
+          if (!["OWNER", "ADMIN", "ANALYZER", "PUBLISHER"].includes(role)) return err(res, 403, "PTX_FORBIDDEN", "This resource forbidden your access");
+          const e = state.engages.get(String(v.id));
+          if (e && e.sid === sid && !e.deletedAt) e.deletedAt = Date.now();
+          return ok({ count: [...state.engages.values()].filter((x) => x.sid === sid && !x.deletedAt).length });
         }
         if (field === "stopOtherVersionTraffic") {
           const e = state.engages.get(String(v.input?.id));
@@ -566,12 +606,13 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
     if (xm) {
       const op = xm[1]!.startsWith("experience/") ? "experience" : xm[1]!;
       const sid = String(req.headers.sid ?? "");
+      await engageDelayed(op);
       if (engageFailed(res, op)) return;
       if (!sid) return err(res, 400, "PTX_DATA_FORMAT_ERROR", "sid header is required");
       if (!memberOf(auth.aid, sid)) return err(res, 404, "PTX_PROFILE_ACCESS_DENIED");
       const harness = (id: unknown, allowed: string[]) => {
         const e = state.engages.get(String(id ?? ""));
-        if (!e || e.status === "DELETED") return { error: () => err(res, 404, "PTX_DATA_FORMAT_ERROR", `experience ${id} not found`) };
+        if (!e || e.status === "DELETED" || e.deletedAt) return { error: () => err(res, 404, "PTX_DATA_FORMAT_ERROR", `experience ${id} not found`) };
         if (e.sid !== sid) return { error: () => err(res, 404, "PTX_PROFILE_ACCESS_DENIED") };
         if (e.engageVersion !== "5.0") return { error: () => err(res, 400, "PTX_DATA_FORMAT_ERROR", `experience ${id} is not 5.0`) };
         if (!allowed.includes(e.status)) return { error: () => err(res, 400, "PTX_DATA_FORMAT_ERROR", `experience ${id} is ${e.status}; only ${allowed.join(",")} can be updated in this phase`) };
@@ -627,6 +668,7 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
           goals: [], versions: vs, firstRunTime: null, context: b.context ?? null,
         });
         if (key) state.assembleKeys.set(`${sid}:${key}`, id);
+        mangle(op, id);
         return json(res, 200, { experienceDraftId: id });
       }
       if (op === "update_experience") {
@@ -641,6 +683,7 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
           if (e.status === "RUNNING") e.hasSync = false;
         }
         if (Array.isArray(patch.goalBindings)) e.goals = patch.goalBindings.map((g: any) => ({ id: String(g.id), mode: g.mode === "interaction" ? "interaction" : "impression", source: g.source === "pti" ? "pti" : "ptx" }));
+        mangle(op, e.id);
         return json(res, 200, { updated: true, experienceId: e.id });
       }
       if (op === "update_experience_rates") {
@@ -685,6 +728,7 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
         e.versions = vs;
         e.trafficMode = rates ? "CUSTOM" : "AVERAGE";
         if (e.status === "RUNNING") e.hasSync = false;
+        mangle(op, e.id);
         return json(res, 200, { updated: true, experienceId: e.id, versionCount: vs.length });
       }
       // preview_inline_version
@@ -746,7 +790,24 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
       return json(res, 201, { status: "success", trace_id: "tq_1", intent: { type: "scenario" }, results: [r] });
     }
     if (url.pathname === "/api/v1/data-query/catalog" && req.method === "POST") {
-      if (body?.kind === "goals") return json(res, 200, { status: "success", kind: "goals", goals: state.goals.map((g) => ({ ...g, source: "ptx", description: null })) });
+      if (body?.kind === "goals")
+        return json(res, 200, {
+          status: "success",
+          kind: "goals",
+          // catalog-shaping.ts shapePtxGoalRow / shapePtiConversionRow
+          goals: state.goals.map((g) => ({
+            goal_id: g.goal_id,
+            name: g.name,
+            source: g.source ?? "ptx",
+            description: null,
+            trigger:
+              g.source === "pti"
+                ? { type: g.event ? "event" : "url", summary: g.name, raw: null }
+                : g.event
+                  ? { type: "event", summary: g.event, raw: { condition: "==", value: [g.event], sub_type: null, where: g.where ?? null, aggregate_type: null, aggregate_property: null } }
+                  : { type: "url", summary: g.name, raw: { condition: "[()]", value: ["/thanks"], sub_type: null, where: null, aggregate_type: null, aggregate_property: null } },
+          })),
+        });
       return json(res, 200, { status: "success", kind: body?.kind, rows: [] });
     }
     if (url.pathname === "/stream/sse") {

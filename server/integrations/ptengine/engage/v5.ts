@@ -70,6 +70,10 @@ export const v5: EngageImpl = {
     return { engageId: id, replayed: r.idempotentReplay === true };
   },
 
+  async bindGoals(ctx, p, d, goals) {
+    await rest(ctx, p, { method: "POST", path: V5_PATHS.update, body: { experienceId: d.id, patch: { goalBindings: goals.map((g) => ({ id: g.id, source: g.source ?? "ptx", mode: g.mode ?? "impression" })) } } });
+  },
+
   async status(ctx, p, idemKey) {
     const r = await rest<{ state?: unknown; experienceDraftId?: unknown }>(ctx, p, { method: "GET", path: V5_PATHS.assembleStatus, query: { idempotencyKey: v5IdemKey(p.row.sid, idemKey) } });
     if (r.state === "done" && typeof r.experienceDraftId === "string") return { state: "done", engageId: r.experienceDraftId };

@@ -753,5 +753,8 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
   // 区块数据（server/landing-pages/block-tools.ts）：读每个区块的上线数据、把有证据的改动方案交给用户（建议卡上采用 = 一笔可撤回修订）
   const { compileBlockTools } = await import("../landing-pages/block-tools.ts");
   const blockTools = await compileBlockTools(tc, kit);
-  return [...base, figmaRead, componentSave, importPage, ...domainTools, ...blockTools] as unknown as KumiTool<ToolContext>[];
+  // A/B 测试（server/abtests/tools.ts）：查看 / 新建 / 改草稿设置直接执行，发布走 forced 确认卡；跟着 landing-page-analysis 按需（与区块数据工具同一组）
+  const { compileAbTestTools } = await import("../abtests/tools.ts");
+  const abTestTools = await compileAbTestTools(tc, kit);
+  return [...base, figmaRead, componentSave, importPage, ...domainTools, ...blockTools, ...abTestTools] as unknown as KumiTool<ToolContext>[];
 }

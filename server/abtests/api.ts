@@ -35,13 +35,14 @@ export async function handleAbTestsApi(req: IncomingMessage, res: ServerResponse
   const id = decodeURIComponent(parts[1]);
   const sub = parts[2];
   const S = await import("./service.ts");
-  if (parts.length === 2 && method === "GET") return send(res, await S.abTestView(ctx, id)), true;
+  if (parts.length === 2 && method === "GET") return send(res, await S.abTestView(ctx, id, requestLocale(req))), true;
   if (parts.length === 2 && method === "PATCH") {
     // 设置 schema 是 strict 的、没有受众：带 audience 之类多余的键 400（service 里再按 shared/abtests/schema.ts 校验每一项）
     const b = parse(z.object({ name: z.string().max(200).optional(), settings: z.record(z.unknown()).optional() }).strict(), await json(req, 16 * 1024));
     const { abTestSettingsPatchSchema } = await import("../../shared/abtests/schema.ts");
     const settings = b.settings ? parse(abTestSettingsPatchSchema, b.settings) : undefined;
-    return send(res, await S.updateAbTest(ctx, id, { ...(b.name !== undefined ? { name: b.name } : {}), ...(settings ? { settings } : {}) })), true;
+    await S.updateAbTest(ctx, id, { ...(b.name !== undefined ? { name: b.name } : {}), ...(settings ? { settings } : {}) });
+    return send(res, await S.abTestView(ctx, id, requestLocale(req))), true;
   }
   if (parts.length === 3 && sub === "variant" && method === "GET") return send(res, await S.getVariant(ctx, id)), true;
   if (parts.length === 3 && sub === "variant" && method === "PUT") {
@@ -58,6 +59,23 @@ export async function handleAbTestsApi(req: IncomingMessage, res: ServerResponse
     return send(res, await S.undoVariantRevision(ctx, id, rev)), true;
   }
   if (parts.length === 3 && sub === "changes" && method === "GET") return send(res, await S.abTestChanges(ctx, id)), true;
+  // 发布（Task 22，server/abtests/publish.ts）：确认卡 → 人确认后开始 → 失败时重试 / 放弃
+  if (parts.length === 3 && sub === "publish-plan" && method === "GET") {
+    const { publishPlan } = await import("./publish.ts");
+    return send(res, await publishPlan(ctx, id, requestLocale(req))), true;
+  }
+  if (sub === "publish" && method === "POST" && (parts.length === 3 || (parts.length === 4 && (parts[3] === "retry" || parts[3] === "discard")))) {
+    const P = await import("./publish.ts");
+    const ui = requestLocale(req);
+    if (parts.length === 3) {
+      const b = parse(z.object({ fingerprint: z.string().min(8).max(64) }).strict(), await json(req, 1024));
+      await P.startPublish(ctx, id, b.fingerprint, ui);
+    } else {
+      parse(z.object({}).strict(), (await json(req, 1024)) ?? {});
+      await (parts[3] === "retry" ? P.retryPublish(ctx, id, ui) : P.discardPublish(ctx, id, ui));
+    }
+    return send(res, await S.abTestView(ctx, id, ui)), true;
+  }
   if (parts.length === 3 && sub === "align" && method === "POST") {
     const b = parse(z.object({ resolutions: z.record(z.string().max(64), z.enum(["keep_b", "take_live"])).optional() }).strict(), (await json(req, 64 * 1024)) ?? {});
     const { alignAbTest } = await import("./align.ts");

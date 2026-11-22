@@ -281,7 +281,8 @@ export type ForwardRequest = {
 export const INTERNAL_GRAPHQL_FIELDS = {
   // getProfileNpPackageInfo：A/B 测试前提检查读档案套餐（server/abtests/prereq.ts，只认 NP_PACKAGE_AB_QUERY 这一份文档）
   // getEngageV4 / queryEngageV4ListWithIds / queryHarnessExperienceList / getMultiVersionDetailReport：A/B 测试的体验记录读（engage/wire.ts 的固定文档）
-  query: new Set(["profileTrackingDomains", "getSlpoConfigs", "getProfileNpPackageInfo", "getEngageV4", "queryEngageV4ListWithIds", "queryHarnessExperienceList", "getMultiVersionDetailReport"]),
+  // getGoalsConfig：A/B 测试的目标映射读档案的转化目标（4.0 记录只能绑 goal 表里的；engage/wire.ts GOALS_CONFIG_QUERY）
+  query: new Set(["profileTrackingDomains", "getSlpoConfigs", "getProfileNpPackageInfo", "getEngageV4", "queryEngageV4ListWithIds", "queryHarnessExperienceList", "getMultiVersionDetailReport", "getGoalsConfig"]),
   mutation: new Set([
     "addProfileTrackingDomain",
     "removeProfileTrackingDomain",
@@ -293,6 +294,7 @@ export const INTERNAL_GRAPHQL_FIELDS = {
     "updateEngageV4",
     "publishEngageV4",
     "pauseEngageV4",
+    "deleteEngageV4",
     "stopOtherVersionTraffic",
     "previewKey",
   ]),
@@ -344,6 +346,7 @@ const INTERNAL_WRITE_GATES: Record<string, { gate: () => void; body?: (query: st
   updateEngageV4: { gate: abtestWriteGate, body: engageMutationProblem },
   publishEngageV4: { gate: abtestWriteGate, body: engageMutationProblem },
   pauseEngageV4: { gate: abtestWriteGate, body: engageMutationProblem },
+  deleteEngageV4: { gate: abtestWriteGate, body: engageMutationProblem },
   stopOtherVersionTraffic: { gate: abtestWriteGate, body: engageMutationProblem },
   previewKey: { gate: abtestWriteGate, body: engageMutationProblem },
 };

@@ -145,6 +145,12 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   // 落地页搭建：区块数据与有证据的改动建议（server/landing-pages/block-tools.ts）
   ptengine_page_blocks: (a) => ({ kind: "tool", kindLabel: moduleKind("landing_page"), name: a.device === "phone" ? t("读取区块数据（手机）") : t("读取区块数据") }),
   lp_block_suggest: (a) => ({ kind: "tool", kindLabel: moduleKind("landing_page"), name: Array.isArray(a.suggestions) && a.suggestions.length ? t("给出 {n} 条区块数据建议", { n: a.suggestions.length }) : t("给出区块数据建议") }),
+  // 落地页搭建：A/B 测试（server/abtests/tools.ts）
+  abtest_status: () => ({ kind: "tool", kindLabel: t("kind::A/B 测试"), name: t("查看 A/B 测试") }),
+  abtest_create: () => ({ kind: "tool", kindLabel: t("kind::A/B 测试"), name: t("新建 A/B 测试") }),
+  abtest_update: () => ({ kind: "tool", kindLabel: t("kind::A/B 测试"), name: t("改 A/B 测试设置") }),
+  abtest_publish: () => ({ kind: "tool", kindLabel: t("kind::A/B 测试"), name: t("发布 A/B 测试") }),
+  abtest_discard: () => ({ kind: "tool", kindLabel: t("kind::A/B 测试"), name: t("放弃发布 A/B 测试") }),
   // 企划搭建：联网调研（server/engine/web-tools.ts）；不写搜索服务的名字
   web_search: (a) => ({ kind: "tool", kindLabel: "", name: str(a.query) ? t("联网搜索：{query}", { query: str(a.query) }) : t("联网搜索") }),
   web_fetch: (a) => ({ kind: "tool", kindLabel: "", name: hostOf(a.url) ? t("读取网页：{host}", { host: hostOf(a.url) }) : t("读取网页") }),

@@ -26,7 +26,7 @@
 import { createHash } from "node:crypto";
 import { repo } from "../db/data-source.ts";
 import { LandingPages, LandingPageVersions, type LandingPageRow, type LandingPageVersionRow } from "../db/entities.ts";
-import { fail, now, transaction, type Context } from "../store";
+import { ApiError, fail, now, transaction, type Context } from "../store";
 import { publicBaseUrl } from "../oauth.ts";
 import { log } from "../log";
 import { msg, type Locale } from "../../shared/i18n/index.ts";
@@ -258,10 +258,10 @@ export async function landingEdgeFor(ctx: Context) {
 }
 
 /**
- * 边缘产物（发到客户域名、重新部署共用）：按这一版存下的成品与 SEO 快照、现在的代码标签；headStart 是 <head> 最前面的追踪代码。
+ * 边缘产物（发到客户域名、重新部署共用）：按这一版存下的成品与 SEO 快照、现在的代码标签；<head> 最前面是域名所绑档案的追踪代码（profileAssetId，没绑为 null）。
  * 页面挂着进入发布的 A/B 测试时按并集编译（server/abtests/union.ts：原版成品带上版本 B 要用的样式、组件脚本、动效与图片）；没有时与原来逐字节一致。
  */
-async function edgePage(ctx: Context, row: LandingPageRow, v: LandingPageVersionRow, pageUrl: string, code: CodeParts, headStart: string | null, ui: Locale) {
+async function edgePage(ctx: Context, row: LandingPageRow, v: LandingPageVersionRow, pageUrl: string, code: CodeParts, profileAssetId: string | null, ui: Locale) {
   const workspaceId = ctx.workspaceId;
   const seo = { snapshot: await versionSnapshot(v), pageUrl, icon32Sha: v.icon32Sha ?? null, icon180Sha: v.icon180Sha ?? null };
   const source = await versionSource(v);
@@ -272,7 +272,12 @@ async function edgePage(ctx: Context, row: LandingPageRow, v: LandingPageVersion
   const union = await (await import("../abtests/union.ts")).unionPartsFor(ctx, row.id, source, document);
   // 版本 B 的问题（找不到的图片、编译失败）：进入发布之后才拦，并说明是版本 B 的问题（草稿阶段不并集，不影响原版发布）
   if (union?.issues.length) variantBlocked(union.issues.map((i) => i.rule), ui);
-  return compilePage(source, row.id, { document, issues: issuesOf(v), seo, fonts, code, headStart, union });
+  // 追踪代码放在 <head> 最前面（同步加载）：挂着进入发布的 A/B 测试时一律放——Ptengine SDK 的防闪烁要它在页面渲染前就加载（ptengine-sdk hooks/antiFlicker.ts），
+  // 代码标签里已经有同一个档案的追踪代码（code_tag）也照放：位置可能在后面，SDK 重复加载时后一个自己中断（bootstrap「ptengine repeat」），不会重复采集
+  const C = await import("./code.ts");
+  const t = await C.trackingFor(workspaceId, profileAssetId, code, { force: !!union });
+  const page = await compilePage(source, row.id, { document, issues: issuesOf(v), seo, fonts, code, headStart: t.snippet, union });
+  return { ...page, tracking: t.state };
 }
 
 /** 发到客户域名：页面的 lpp-<hex> 脚本（不看工作空间开关），对外地址是客户地址，按域名所绑档案注入追踪代码 */
@@ -281,12 +286,11 @@ async function deployToDomain(ctx: Context, row: LandingPageRow, v: LandingPageV
   const { publishStaticSite } = await import("../engine/cloudflare-publish.ts");
   const C = await import("./code.ts");
   const code = (await C.effectiveCodeFor(ctx.workspaceId, row)).parts;
-  const t = await C.trackingFor(ctx.workspaceId, place.profileAssetId, code);
   const pageUrl = fullUrl(place.host, place.path, domainEdge());
-  const page = await edgePage(ctx, row, v, pageUrl, code, t.snippet, ui);
+  const page = await edgePage(ctx, row, v, pageUrl, code, place.profileAssetId, ui);
   if (page.blocking.length) blocked(page.blocking, ui);
   await publishStaticSite(cfg, pageScriptName(row.id), page.files, { spa: false });
-  return { url: pageUrl, host: "edge", tracking: t.state };
+  return { url: pageUrl, host: "edge", tracking: page.tracking };
 }
 
 /** 上一次的部署下线：边缘脚本写墓碑（KV 边缘缓存里的旧映射在 1 分钟内也只能拿到墓碑）；Kumi 托管的不用做什么（按现在的 slug / 状态出页面） */
@@ -310,6 +314,16 @@ const variantBlocked = (rules: string[], ui: Locale): never =>
 async function assertNoLiveTest(ctx: Context, pageId: string): Promise<void> {
   const t = await (await import("../abtests/union.ts")).liveTestOf(ctx.workspaceId, pageId);
   if (t) fail(409, "这页正在 A/B 测试：结束或推全之后再发布新版本、换地址或下线", undefined, { code: "abtest_page_live", details: { id: t.id, status: t.status } });
+}
+
+/**
+ * 记线上版本时被进入发布的 A/B 测试拦下（abtest_page_live，见 markPublished）：这次已经部署 / 下线了的边缘内容要撤回——按库里的线上版本重新部署一次
+ * （测试进入发布，自动按并集编译），然后照样把错误抛给调用方。别的错误原样抛。
+ */
+async function restoreFrozen(ctx: Context, pageId: string, e: unknown): Promise<never> {
+  if (e instanceof ApiError && e.code === "abtest_page_live")
+    await redeployLive({ ...ctx, system: true }, pageId).catch((err) => log.warn("[landing-pages] 页面正在 A/B 测试，撤回刚才的部署失败", { pageId, err: err instanceof Error ? err.message : String(err) }));
+  throw e;
 }
 
 const blocked = (rules: string[], ui: Locale): never =>
@@ -361,8 +375,7 @@ export async function redeployLive(ctx: Context, pageId: string, ui: Locale = "z
     const pageUrl = dom ? fullUrl(dom.host, row.path ?? "/", domainEdge()) : publishedUrl(cfg!, appsAddressName(row.slug));
     const C = await import("./code.ts");
     const code = (await C.effectiveCodeFor(ctx.workspaceId, row)).parts;
-    const headStart = dom ? (await C.trackingFor(ctx.workspaceId, dom.profileAssetId, code)).snippet : null;
-    const page = await edgePage(ctx, row, v!, pageUrl, code, headStart, ui);
+    const page = await edgePage(ctx, row, v!, pageUrl, code, dom?.profileAssetId ?? null, ui);
     if (!page.html) fail(409, "线上的那一版没有成品，没法重新部署");
     await publishStaticSite(cfg!, pageScriptName(row.id), page.files, { spa: false });
     const after = await repo(LandingPages).findOne({ where: { id: row.id }, select: { id: true, publishedVersion: true, slug: true, host: true, domainId: true, path: true } });
@@ -379,12 +392,26 @@ export async function redeployLive(ctx: Context, pageId: string, ui: Locale = "z
   }
 }
 
-/** 记下新的线上版本：只在线上版本还是读到的那个时写（并发发布时后到的 409 stale_rev） */
+/**
+ * 记下新的线上版本：只在线上版本还是读到的那个时写（并发发布时后到的 409 stale_rev）。
+ * 换版本 / 地址 / 下线时还要核对页面没有进入发布的 A/B 测试：先锁住页面行（pg；sqlite 单写者）再查——与「测试转入发布」（server/abtests/service.ts transitionAbTest
+ * 同样先锁页面行、核对线上版本还是对照组）串行，前面的 assertNoLiveTest 只是快速失败，这里才是定论。被拦下时这次已经部署出去的内容由调用方撤回（restoreFrozen）。
+ */
 async function markPublished(ctx: Context, row: LandingPageRow, patch: Partial<LandingPageRow>): Promise<void> {
-  const qb = repo(LandingPages).createQueryBuilder().update().set({ ...patch, updatedAt: now() }).where(`id = :id AND "workspaceId" = :ws`, { id: row.id, ws: ctx.workspaceId });
-  if (row.publishedVersion == null) qb.andWhere(`"publishedVersion" IS NULL`);
-  else qb.andWhere(`"publishedVersion" = :pv`, { pv: row.publishedVersion });
-  if (!(await qb.execute()).affected) {
+  const frozen =
+    ("publishedVersion" in patch && (patch.publishedVersion ?? null) !== (row.publishedVersion ?? null)) ||
+    ("domainId" in patch && (patch.domainId ?? null) !== (row.domainId ?? null)) ||
+    ("path" in patch && (patch.path ?? null) !== (row.path ?? null));
+  const { getDataSource } = await import("../db/data-source.ts");
+  const affected = await transaction(async () => {
+    if (getDataSource().options.type !== "better-sqlite3") await repo(LandingPages).createQueryBuilder("lp").setLock("pessimistic_write").where("lp.id = :id", { id: row.id }).getOne();
+    if (frozen) await assertNoLiveTest(ctx, row.id);
+    const qb = repo(LandingPages).createQueryBuilder().update().set({ ...patch, updatedAt: now() }).where(`id = :id AND "workspaceId" = :ws`, { id: row.id, ws: ctx.workspaceId });
+    if (row.publishedVersion == null) qb.andWhere(`"publishedVersion" IS NULL`);
+    else qb.andWhere(`"publishedVersion" = :pv`, { pv: row.publishedVersion });
+    return (await qb.execute()).affected;
+  });
+  if (!affected) {
     const { staleRev } = await import("../modules/adapter.ts");
     const cur = await repo(LandingPages).findOne({ where: { id: row.id, workspaceId: ctx.workspaceId }, select: { id: true, draftRev: true } });
     log.warn("[landing-pages] 已经部署出去，但记录线上版本时被别的发布抢先了（线上以最后一次部署为准）", { pageId: row.id, patch: { publishedVersion: patch.publishedVersion, host: patch.host } });
@@ -427,12 +454,16 @@ export async function publishPage(ctx: Context, id: string, o: { version?: numbe
   const d = await deploy(ctx, row, v, row.slug, ui, place);
   let routes: Awaited<ReturnType<typeof writeRow>> = null;
   // 不在域名上、也不离开域名：与原来完全一样
-  if (!place && !row.domainId) {
-    await markPublished(ctx, row, { publishedVersion: v.version, publishedUrl: d.url, host: d.host });
-    await repo(LandingPageVersions).update({ pageId: row.id, version: v.version }, await liveFields(row, v.version, d.url));
+  try {
+    if (!place && !row.domainId) {
+      await markPublished(ctx, row, { publishedVersion: v.version, publishedUrl: d.url, host: d.host });
+      await repo(LandingPageVersions).update({ pageId: row.id, version: v.version }, await liveFields(row, v.version, d.url));
+    }
+    // 涉及客户域名：版本发布时间与页面记录同一事务写（路径表的 lastmod 要读到它；写库失败一起回滚）
+    else routes = await writeRow(ctx, row, { publishedVersion: v.version, publishedUrl: d.url, host: d.host, domainId: place?.domainId ?? null, path: place?.path ?? null }, { cas: true, release, place, publishVersion: v.version });
+  } catch (e) {
+    await restoreFrozen(ctx, row.id, e);
   }
-  // 涉及客户域名：版本发布时间与页面记录同一事务写（路径表的 lastmod 要读到它；写库失败一起回滚）
-  else routes = await writeRow(ctx, row, { publishedVersion: v.version, publishedUrl: d.url, host: d.host, domainId: place?.domainId ?? null, path: place?.path ?? null }, { cas: true, release, place, publishVersion: v.version });
   if (prev.host === "edge" && d.host !== "edge") await takeDown(prev).catch((e) => log.warn("[landing-pages] 旧的边缘站点没能下线", { err: e instanceof Error ? e.message : String(e) }));
   await syncPageEdge(row);
   const { forgetHosted } = await import("./hosting.ts");
@@ -459,8 +490,12 @@ export async function unpublishPage(ctx: Context, id: string, ui: Locale): Promi
   if (!row.publishedVersion) fail(400, "落地页还没有发布", undefined, { code: "lp_not_published" });
   await assertNoLiveTest(ctx, row.id);
   await takeDown({ host: row.host, id: row.id });
-  if (row.domainId) await writeRow(ctx, row, { publishedVersion: null, publishedUrl: null }, { cas: true });
-  else await markPublished(ctx, row, { publishedVersion: null, publishedUrl: null });
+  try {
+    if (row.domainId) await writeRow(ctx, row, { publishedVersion: null, publishedUrl: null }, { cas: true });
+    else await markPublished(ctx, row, { publishedVersion: null, publishedUrl: null });
+  } catch (e) {
+    await restoreFrozen(ctx, row.id, e);
+  }
   await syncPageEdge(row);
   const { forgetHosted } = await import("./hosting.ts");
   await forgetHosted(row.id);
@@ -537,7 +572,7 @@ async function changeDomainAddress(ctx: Context, id: string, input: AddressTarge
   }
   const v = await versionRow(ctx, row, row.publishedVersion);
   const d = await deploy(ctx, row, v, row.slug, ui, place);
-  const routes = await writeRow(ctx, row, { ...where, publishedUrl: d.url, host: d.host }, { cas: true, release, place });
+  const routes = await writeRow(ctx, row, { ...where, publishedUrl: d.url, host: d.host }, { cas: true, release, place }).catch((e) => restoreFrozen(ctx, row.id, e));
   // 从客户域名 / 应用发布地址回到 Kumi 托管：边缘脚本写墓碑
   if (row.host === "edge" && d.host !== "edge") await takeDown({ host: "edge", id: row.id }).catch((e) => log.warn("[landing-pages] 旧的边缘站点没能下线", { err: e instanceof Error ? e.message : String(e) }));
   await syncPageEdge(row);

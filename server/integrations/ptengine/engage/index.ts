@@ -1,14 +1,14 @@
 /**
  * Ptengine 体验记录适配器（计划 docs/superpowers/plans/2026-11-22-ptengine-native.md Task 21；检查点 CP-13、CP-15）：A/B 测试在 Ptengine 里是一条 INLINE 体验记录
  * （对照组 + 版本 B）。同一组方法按 ab_tests 行上的 engageVersion 分派到 v5.ts / v4.ts（第 5 期站内触达复用，届时再加 deliveryReport）：
- *   create / status / updateRates / updateChanges / publish / pause / stopOthers / detail / list / abReport / preview
+ *   create / status / updateRates / updateChanges / bindGoals / publish / pause / stopOthers / remove / detail / list / abReport / preview
  *
  * 每次调用都先做这几道（任何一道不过都不发请求）：
  *   1. 写的方法先看开关 PTENGINE_ABTEST_WRITE（默认关；关着时零调用，proxy.ts 里每个写字段 / 路径再挡一次）；
  *   2. 双重校验之一——Kumi 资产记录：按测试资产 id 重新从库里读 ab_tests 行，调用方给的 engageId / sid / 档案 / 代际必须与库里一致；
  *      档案按调用者的 Kumi 权限读（写要档案 edit，读要 view），档案的 sid 必须是行上的 sid（伪造的 sid 拒绝）；
  *   3. 5.0：名单（PTENGINE_V5_PUBLISH_SIDS）外的 sid 不建、不发布、不改流量、不推全、不签预览（Ptengine 的 5.0 发布门控只在前端，后端不校验，不能绕过灰度）；
- *      停止（pause）不受名单限制——名单收回时进行中的测试仍要能停下；
+ *      停止（pause）与删除草稿（remove，放弃发布）不受名单限制——名单收回时进行中的测试仍要能停下、没发出去的草稿仍要能收回；
  *   4. 双重校验之二——Ptengine 那边：对已有记录的每次写之前先按档案查列表，记录 id 必须在这个 sid 名下（4.0 queryEngageV4ListWithIds、5.0 queryHarnessExperienceList）。
  *   5. 对已有记录的写（停止除外）先读详情：在 Ptengine 里被删了 → abtest_engage_not_found；被改过（不是 Kumi 建的形状）→ abtest_engage_mismatch（edited_in_ptengine），不盖掉人的改动。
  * 写都记审计 ab_test.engage（成功 ok、失败 failed（带 Ptengine 错误码）、前置校验没过 refused）。错误映射见 common.ts engageError；凭证失效走 proxy.ts（档案标「需要重新连接」、409 ptengine_reconnect）。
@@ -21,7 +21,7 @@ import { ptengineV5PublishSids } from "../../../config.ts";
 import { wireChangesProblem } from "../../../../shared/abtests/diff.ts";
 import { abtestWriteGate } from "../proxy.ts";
 import { loadProfile, type LoadedProfile } from "../profiles.ts";
-import { ENGAGE_ID_RE, PAUSE_MUTATION, PUBLISH_MUTATION, STOP_OTHERS_MUTATION } from "./wire.ts";
+import { DELETE_MUTATION, ENGAGE_ID_RE, PAUSE_MUTATION, PUBLISH_MUTATION, STOP_OTHERS_MUTATION } from "./wire.ts";
 import { asStatus, engageMismatch, gql, type EngageCreated, type EngageCreateInput, type EngageCreateState, type EngageDetail, type EngageImpl, type EngageListItem, type EngageReport, type EngageReportQuery, type EngageStatus } from "./common.ts";
 import { v5 } from "./v5.ts";
 import { v4 } from "./v4.ts";
@@ -33,8 +33,8 @@ export type EngageTarget = Pick<AbTestRow, "id" | "engageId" | "sid" | "profileA
 
 const impl = (v: AbTestRow["engageVersion"]): EngageImpl => (v === "v5" ? v5 : v4);
 
-type Op = "create" | "status" | "updateRates" | "updateChanges" | "publish" | "pause" | "stopOthers" | "detail" | "list" | "abReport" | "preview";
-const WRITES = new Set<Op>(["create", "updateRates", "updateChanges", "publish", "pause", "stopOthers", "preview"]);
+type Op = "create" | "status" | "updateRates" | "updateChanges" | "bindGoals" | "publish" | "pause" | "stopOthers" | "remove" | "detail" | "list" | "abReport" | "preview";
+const WRITES = new Set<Op>(["create", "updateRates", "updateChanges", "bindGoals", "publish", "pause", "stopOthers", "remove", "preview"]);
 
 function notListed(sid: string): never {
   fail(409, "这个档案不在 Ptengine 新版 A/B 测试的发布名单里，Kumi 不会替它发布", undefined, { code: "abtest_v5_not_listed", details: { sid } });
@@ -49,7 +49,7 @@ async function prepare(ctx: Context, t: EngageTarget, op: Op): Promise<{ row: Ab
   if (row!.sid !== t.sid || row!.profileAssetId !== t.profileAssetId || row!.engageVersion !== t.engageVersion || (row!.engageId ?? null) !== (t.engageId ?? null)) throw engageMismatch("asset_record");
   const p = await loadProfile(ctx, row!.profileAssetId, write ? "edit" : "view");
   if (p.row.sid !== row!.sid) throw engageMismatch("sid");
-  if (row!.engageVersion === "v5" && write && op !== "pause" && !ptengineV5PublishSids().has(row!.sid)) notListed(row!.sid);
+  if (row!.engageVersion === "v5" && write && op !== "pause" && op !== "remove" && !ptengineV5PublishSids().has(row!.sid)) notListed(row!.sid);
   return { row: row!, p };
 }
 
@@ -163,6 +163,18 @@ export async function updateChanges(ctx: Context, t: EngageTarget, changes: unkn
   });
 }
 
+/** 换绑定的转化目标（发布编排「绑定目标」一步回读对不上时补写）：只在 Ptengine 那边还是草稿时 */
+export async function bindGoals(ctx: Context, t: EngageTarget, goals: EngageCreateInput["goals"]): Promise<void> {
+  return writeOp(ctx, t, "bindGoals", async () => {
+    if (!Array.isArray(goals) || !goals.length || goals.length > 4) fail(400, "转化目标不对", undefined, { code: "invalid_goal" });
+    const { row, p } = await prepare(ctx, t, "bindGoals");
+    const id = await owned(ctx, row, p);
+    const d = await writableDetail(ctx, row, p, id);
+    if (d.status !== "DRAFT") fail(409, "Ptengine 里这个 A/B 测试已经不是草稿了，转化目标不能再换", undefined, { code: "abtest_engage_not_draft", details: { status: d.status } });
+    await audited(ctx, row, "bindGoals", () => impl(row.engageVersion).bindGoals(ctx, p, d, goals), () => ({ goals: goals.map((g) => g.id) }));
+  });
+}
+
 /** 发布（对真实访客生效） */
 export async function publish(ctx: Context, t: EngageTarget): Promise<{ status: EngageStatus }> {
   return writeOp(ctx, t, "publish", async () => {
@@ -199,6 +211,25 @@ export async function pause(ctx: Context, t: EngageTarget): Promise<{ status: En
       },
       (r) => ({ status: r.status }),
     );
+  });
+}
+
+/**
+ * 删掉 Kumi 建的记录（放弃发布：删 Ptengine 里还没对访客生效的草稿；Task 22）。deleteEngageV4 是软删除、按 header sid + id 找，运行中的会同步下线；
+ * 回读列表确认已经不在这个档案名下。在 Ptengine 里被改过也照样删（这条记录是 Kumi 为这个测试建的，放弃发布就是不要它了）；已经不在了当作删过了。
+ */
+export async function remove(ctx: Context, t: EngageTarget): Promise<void> {
+  return writeOp(ctx, t, "remove", async () => {
+    const { row, p } = await prepare(ctx, t, "remove");
+    const id = row.engageId;
+    if (!id) fail(409, "这个 A/B 测试还没有在 Ptengine 里建记录", undefined, { code: "abtest_engage_missing" });
+    if (!ENGAGE_ID_RE.test(id!)) throw engageMismatch("engage_id");
+    const g = impl(row.engageVersion);
+    if (!(await g.owns(ctx, p, id!))) return;
+    await audited(ctx, row, "remove", async () => {
+      await gql<unknown>(ctx, p, DELETE_MUTATION, { id }, "deleteEngageV4");
+      if (await g.owns(ctx, p, id!)) throw engageMismatch("deleted");
+    });
   });
 }
 
@@ -253,4 +284,4 @@ export function previewUrl(baseUrl: string, key: string, o: { antiFlicker: boole
   return `${head}${head.includes("?") ? "&" : "?"}${q}${hash !== undefined ? `#${hash}` : ""}`;
 }
 
-export const engage = { create, status, detail, list, updateRates, updateChanges, publish, pause, stopOthers, abReport, preview };
+export const engage = { create, status, detail, list, updateRates, updateChanges, bindGoals, publish, pause, stopOthers, remove, abReport, preview };

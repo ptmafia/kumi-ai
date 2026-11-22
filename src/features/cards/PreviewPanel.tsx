@@ -34,6 +34,8 @@ import { LearnPreview } from "@/features/learn/LearnCard";
 import { ModulePublishPreview, type ModulePublishPreviewData } from "@/features/modules/ModulePublishPreview";
 import { DomainAddPreview } from "@/features/modules/DomainAddPreview";
 import type { DomainAddPreviewData } from "../../../shared/domains/agent-card";
+import { PublishCard } from "@/features/abtests/PublishCard";
+import type { AbPublishPlan } from "../../../shared/abtests/publish.ts";
 import type { LearnCardData } from "../../../shared/learn.ts";
 
 /** 影响面的一项：数量、金额、比例、时间按界面语言格式化；查数失败写「没能取到」 */
@@ -88,6 +90,8 @@ export function PreviewPanel(p: { preview: PreviewView; args: Record<string, unk
   // 添加客户自定义域名（domain_add，server/domains/tools.ts）：主机名、档案、两条 DNS 记录、Ptengine 登记情况
   // 卡上可以「换一个」档案（只在能修改时给，editable /profileAssetId）
   if (p.preview.component === "domain_add") return <DomainAddPreview data={p.preview.data as unknown as DomainAddPreviewData} args={p.args} onArgs={p.editing ? p.onArgs : undefined} />;
+  // 发布 A/B 测试（abtest_publish，server/abtests/tools.ts）：与编辑器测试设置里的发布对话框同一份正文（并集重新发布、档案、比例、改了哪几块、目标、提醒）
+  if (p.preview.component === "abtest_publish") return <PublishCard plan={p.preview.data as unknown as AbPublishPlan} />;
   return <ChannelPreview {...p} preview={p.preview as PreviewView & { component: PreviewComponent }} />;
 }
 

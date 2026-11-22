@@ -124,7 +124,7 @@
 - **本月 PV 用量接口到位后在发布页加一行**〔Ptengine 答复后〕（检查点 CP-6 / PQ-9，计划 Task 10 / 14）：现在没有读「档案本月 PV 用量 / 上限」的接口，发布页「Ptengine 分析」与导入完成页只写「这页的访问计入档案「X」的月 PV 配额」，不显示数字。接口到位后：核对它只读、按 sid 取数，加进 `proxy.ts` 的读白名单（或服务端内部读），在「Ptengine 分析」脚注显示「本月已用 N / 上限 M」，接近上限（例如 80%）时提示；超了整个档案停采（设计 §7 风险 2）要明说。
 - **页面分析的流式读接口加回白名单前先做归属校验**〔做 Ptengine 热图 AI 分析时〕（沿用上面「代理本期只读」一条）：`/api/page-analysis/{block-insight,ai-analysis/single,ai-analysis/compare}/stream` 现在不在 `READ_REST` 里。要加回时：block-insight 按 summaryId / blockId 取数，Ptengine 不比对 sid——先经代理读出这个 summary 属于本档案（同一档案、同一地址）再放行，ai-analysis 的 `input.sid` / `inputs[].sid` 逐个核对；这三个接口会消耗 Ptengine AI 额度，界面要说明会计 Ptengine 额度（设计 §3.4）；补越权失败用例（别的档案的 summaryId 403）。第 2 期 Kumi 用自己的模型读 Ptengine 原始数据，没有用到它们。
 
-### CP-14 待授权的测试环境写操作（第 1、2 期汇总）
+### CP-14 待授权的测试环境写操作（第 1–3 期汇总）
 
 对 Ptengine 测试环境的写操作都要用户先授权，只做最小改动，做完把写了什么列进报告。没授权前全部只在假后端验证（走查脚本 `scripts/native-p1-walkthrough.mjs` / `scripts/native-p2-walkthrough.mjs`）。
 
@@ -134,7 +134,9 @@
 | 2 | 第 2 期 | 用一个测试档案、一个测试页面：发布一次（建 PC / 手机两份 page-analysis 配置并写区块）、改版再发布一次（整份覆盖）、换路径一次（旧地址删 Kumi 的块）；需要时接管一次已有配置 | page-analysis 的写法与坐标只在假后端按源码建模过（PQ-6）；打开 `PTENGINE_BLOCK_CONFIG_WRITE` 的前提 | 这个测试档案里这一两个测试地址的区块配置（`page_config_index` / `page_block_config`），不动别的地址、不动元素配置 | 本节「测试环境验证后打开写区块配置的开关」 |
 | 3 | 第 2 期 | 对一个有数据的测试页面调一次 `setHeatMapWithToken`（Kumi「打开热图」），浏览器打开回来的链接 | 令牌区域前缀、配置形状、SDK 叠加只在假后端建模过；顺带核对叠加层与 Kumi 的区块数字（PQ-28）；打开 `PTENGINE_HEATMAP_LINK` 的前提 | 往 `heatmap_config_data_cache` 加一行（键 = 令牌），不改档案设置；生成的是长期有效的分享链接，目前无法作废（PQ-27） | 本节「测试环境真实生成一次热图链接后打开热图深链开关」 |
 
-第 3 期（A/B 测试写体验记录）的待授权项见本节「测试环境验证后打开 A/B 测试写 Ptengine 体验记录的开关」。
+| 4 | 第 3 期 | **测试环境真实发布一次 A/B 测试（4.0 与 5.0 各一次）**：用一个测试档案（5.0 用名单内的测试档案）、一个不会有真实流量的测试页面，走 Kumi 的完整发布——确认卡 → 后台编排（并集重新部署 → 改动清单 → `createEngageV4` / `assemble_experience` 建草稿 → 回读改动条数 → 绑定转化目标 → `publishEngageV4` 发布）；再走一次失败后「放弃发布」（`deleteEngageV4` 删草稿）；最后 `pauseEngageV4` 停掉 | 编排、幂等键找回、回读、目标绑定（CP-8：`goalBindings` / 4.0 `goals` 与 List-Catalog / `getGoalsConfig` 的目标 id 是同一套）、删除草稿只在假后端按源码建模过；打开 `PTENGINE_ABTEST_WRITE` 的前提 | 这个测试档案里 Kumi 建的 2–3 条体验记录（发布的那条停掉、放弃的那条软删除），测试页面的成品按并集重新部署（访客看到的正文不变）；不建、不改转化目标（目标要先在 Ptengine 里有：由事件 `kumi_form_submit` 或按钮埋点名触发） | 本节「测试环境验证后打开 A/B 测试写 Ptengine 体验记录的开关」、`tests/abtests-publish.test.ts` |
+
+第 3 期（A/B 测试写体验记录）的其余待授权项见本节「测试环境验证后打开 A/B 测试写 Ptengine 体验记录的开关」。
 
 ## 8. Kumi 作为 MCP 服务端
 

@@ -335,3 +335,5 @@
   why: 执行服务（桥接 Worker）还没部署成带离线沙箱 MeasureSandbox 的版本（server/engine/sandbox-env.ts openSandboxEnv）；只有落地页区块坐标测量这个后台任务会请求离线沙箱，结果记成区块配置的 measure_unavailable，不出现在用户或调用方的请求里
 - code: measure_timeout
   why: 落地页区块坐标测量的失败分类（server/landing-pages/block-measure.ts MeasureFailed），只在后台任务里计入连续失败、最终写进区块配置状态的 reason，不是 HTTP 错误码
+- code: error
+  why: A/B 测试发布编排记在行上的兜底错误码（server/abtests/publish.ts storedError：不是 ApiError 的异常），只在 publish.failed.code 里出现、按 message 展示，不是 HTTP 错误码

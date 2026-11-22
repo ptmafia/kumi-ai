@@ -19,7 +19,7 @@ import { createAsset, getAsset, patchAsset } from "../assets/repo.ts";
 import { lockTree } from "../assets/paths.ts";
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import { AB_TEST_ACTIVE, AB_TEST_LIVE, abTestSettingsPatchSchema, canTransition, defaultAbSettings, settingsOfRow, trafficProblem, type AbEngageVersion, type AbGoal, type AbTestSettings, type AbTestSettingsPatch, type AbTestStatus } from "../../shared/abtests/schema.ts";
-import type { AbChangedBlock, AbTestError, AbTestSummary, AbTestView, AbVariantSource } from "../../shared/abtests/api.ts";
+import type { AbChangedBlock, AbTestSummary, AbTestView, AbVariantSource } from "../../shared/abtests/api.ts";
 import type { BlockSuggestion } from "../../shared/landing-pages/block-suggestions.ts";
 import type { AbDiffProblem } from "../../shared/abtests/diff.ts";
 import type { LandingPageIssue } from "../../shared/landing-pages/api.ts";
@@ -54,22 +54,13 @@ async function rewriteSummary(workspaceId: string, r: Pick<AbTestRow, "id" | "pa
   await repo(Assets).update({ id: r.id, workspaceId }, { summary: JSON.stringify(summarize(AB_TEST_KIND, summaryData(r))), updatedAt: now() });
 }
 
-const errorOf = (raw: string | null): AbTestError | null => {
-  if (!raw) return null;
-  try {
-    const e = JSON.parse(raw) as AbTestError;
-    return e && typeof e.code === "string" ? e : null;
-  } catch {
-    return null;
-  }
-};
-
 function summaryOf(name: string, r: AbTestRow): AbTestSummary {
   return { id: r.id, name, pageId: r.pageId, status: r.status as AbTestStatus, engageVersion: r.engageVersion as AbEngageVersion, createdAt: Number(r.createdAt), updatedAt: Number(r.updatedAt) };
 }
 
-export async function abTestView(ctx: Context, id: string): Promise<AbTestView> {
+export async function abTestView(ctx: Context, id: string, ui: Locale = "zh"): Promise<AbTestView> {
   const { asset, row } = await loadAbTest(ctx, id, "view");
+  const { errorView, progressOf } = await import("./publish.ts");
   const prof = await repo(Assets).findOne({ where: { id: row.profileAssetId, workspaceId: ctx.workspaceId }, select: { id: true, name: true, deletedAt: true } });
   const { LandingPages } = await import("../db/entities.ts");
   const page = await repo(LandingPages).findOne({ where: { id: row.pageId, workspaceId: ctx.workspaceId }, select: { id: true, publishedVersion: true } });
@@ -77,7 +68,8 @@ export async function abTestView(ctx: Context, id: string): Promise<AbTestView> 
   return {
     ...summaryOf(asset.name, row),
     stage: row.stage,
-    error: errorOf(row.error),
+    error: errorView(row.error, ui),
+    publish: progressOf(row, ui),
     settings: settingsOfRow(row.settings),
     profile: { id: row.profileAssetId, sid: row.sid, name: prof && !prof.deletedAt ? prof.name : null },
     engageId: row.engageId,
@@ -252,6 +244,10 @@ export async function updateAbTest(ctx: Context, id: string, patch: { name?: str
 export async function transitionAbTest(workspaceId: string, id: string, from: AbTestStatus, to: AbTestStatus, patch: Partial<Pick<AbTestRow, "stage" | "error" | "engageId" | "idemKey" | "publishedAt" | "endedAt">> = {}): Promise<boolean> {
   if (!canTransition(from, to)) throw new Error(`A/B 测试不能从 ${from} 转到 ${to}`);
   const ended = !AB_TEST_ACTIVE.includes(to);
+  // 开始对外写（草稿 → 发布中）：对照组（baseVersion）必须还是线上那一版。与「发布原版新版本」（server/landing-pages/publish.ts markPublished）串行——
+  // 两边都先锁住页面行（pg：SELECT … FOR UPDATE；sqlite 单写者），锁内的条件读到的是对方提交之后的状态：
+  // 原版先发布了新版本 → 这里条件不成立、返回 false（调用方报 abtest_base_outdated，先对齐）；这里先转入发布 → 原版的发布看到进入发布的测试、409 abtest_page_live
+  const going = from === "draft" && to === "publishing";
   const write = () =>
     repo(AbTests)
       .createQueryBuilder()
@@ -264,18 +260,26 @@ export async function transitionAbTest(workspaceId: string, id: string, from: Ab
           ? `NOT EXISTS (SELECT 1 FROM "assets" ta WHERE ta.id = "ab_tests".id AND ta."deletedAt" IS NOT NULL) AND EXISTS (SELECT 1 FROM "assets" pa WHERE pa.id = "ab_tests"."pageId" AND pa."deletedAt" IS NULL)`
           : "1 = 1",
       )
+      .andWhere(going ? `EXISTS (SELECT 1 FROM "landing_pages" lp WHERE lp.id = "ab_tests"."pageId" AND lp."publishedVersion" = "ab_tests"."baseVersion")` : "1 = 1")
       .execute();
+  const lockPage = async () => {
+    const { getDataSource } = await import("../db/data-source.ts");
+    if (getDataSource().options.type === "better-sqlite3") return;
+    const t = await repo(AbTests).findOne({ where: { id, workspaceId }, select: { id: true, pageId: true } });
+    const { LandingPages } = await import("../db/entities.ts");
+    if (t) await repo(LandingPages).createQueryBuilder("lp").setLock("pessimistic_write").where("lp.id = :id", { id: t.pageId }).getOne();
+  };
   // 从草稿出发时拿目录结构锁（与进回收站、恢复、彻底删除同一把，server/assets/paths.ts lockTree）：锁内的条件读到的是它们提交之后的状态，
-  // 「测试 / 页面刚进回收站」与「开始发布」不会交错
-  const r = from === "draft" ? await transaction(async () => (await lockTree(workspaceId), await write())) : await write();
+  // 「测试 / 页面刚进回收站」与「开始发布」不会交错；转入发布时再锁页面行（见上）
+  const r = from === "draft" ? await transaction(async () => (await lockTree(workspaceId), going ? await lockPage() : undefined, await write())) : await write();
   if (!r.affected) return false;
   const row = await repo(AbTests).findOne({ where: { id, workspaceId }, select: { id: true, pageId: true, status: true, engageVersion: true } });
   if (row) await rewriteSummary(workspaceId, row);
   return true;
 }
 
-/** 同一状态里记阶段 / 错误（条件写：状态还是 status 才写） */
-export async function noteAbTestStage(workspaceId: string, id: string, status: AbTestStatus, stage: string | null, error: AbTestError | null): Promise<boolean> {
+/** 同一状态里记阶段 / 错误（条件写：状态还是 status 才写）。error 是发布编排记的（server/abtests/publish.ts：错误码、源文案与参数、哪一步、时间），视图按语言翻译 */
+export async function noteAbTestStage(workspaceId: string, id: string, status: AbTestStatus, stage: string | null, error: Record<string, unknown> | object | null): Promise<boolean> {
   const r = await repo(AbTests).update({ id, workspaceId, status }, { stage, error: error ? JSON.stringify(error) : null, updatedAt: now() });
   return !!r.affected;
 }

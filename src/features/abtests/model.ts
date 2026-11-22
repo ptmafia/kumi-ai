@@ -8,12 +8,6 @@ import type { AbDiffProblem } from "../../../shared/abtests/diff.ts";
 import type { LandingPageIssue } from "../../../shared/landing-pages/api.ts";
 import { AB_DEFAULT_WIN_RULE, AB_TEST_ACTIVE, trafficProblem, type AbGoal, type AbTestSettings, type AbTestStatus, type AbTraffic } from "../../../shared/abtests/schema.ts";
 
-/**
- * 临时标志：发布 A/B 测试（确认卡 + 可恢复编排）在 Task 22 接上。没接上之前不放「发布测试…」按钮——设置抽屉照常给发布前检查，
- * 不留点了没反应的按钮。Task 22 接上发布动作时把这个标志连同判断一起删掉（不是改成 true 留着）。
- */
-export const ABTEST_PUBLISH_READY = false;
-
 export const AB_STATUS_LABEL: Record<AbTestStatus, string> = {
   draft: t("abtest::草稿"),
   publishing: t("abtest::发布中"),

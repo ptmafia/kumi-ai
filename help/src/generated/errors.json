@@ -19,7 +19,52 @@
         "ja": "「新しい公開バージョンに揃える」（POST /ab-tests/:id/align）を実行してください。バージョン B の変更がブロック単位で新しいバージョンに再適用され、競合するブロックは一覧で判断できます。揃える操作は取り消せる変更です。"
       },
       "foundIn": [
-        "server/abtests/diff.ts"
+        "server/abtests/diff.ts",
+        "server/abtests/publish.ts"
+      ]
+    },
+    {
+      "code": "abtest_cannot_discard",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/abtests/publish.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "只有发布失败、停在某一步时才能放弃发布（还在跑的不能半路放弃，已经在测试中的要停止）。",
+        "en": "You can only discard a publish that failed and stopped at a step (a running publish can't be abandoned midway; a test already running must be stopped instead).",
+        "ja": "公開を取りやめられるのは、失敗してステップで止まっているときだけです（実行中の公開は途中で取りやめられず、テスト中のものは停止してください）。"
+      },
+      "action": {
+        "zh": "等发布停下再放弃；测试中的用「停止」。",
+        "en": "Wait until the publish stops, then discard; for a running test use Stop.",
+        "ja": "公開が止まってから取りやめてください。テスト中のものは「停止」を使います。"
+      },
+      "foundIn": [
+        "server/abtests/publish.ts"
+      ]
+    },
+    {
+      "code": "abtest_changes_problem",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/abtests/publish.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "生成改动这一步发现版本 B 写不成 Ptengine 的改动（太大、定位不到、块里有脚本……），停在这一步。",
+        "en": "At the change-list step, version B couldn't be turned into Ptengine changes (too large, can't be located, a section contains a script…); publishing stopped here.",
+        "ja": "変更リストのステップで、バージョン B を Ptengine の変更にできませんでした（大きすぎる、特定できない、ブロックにスクリプトがあるなど）。ここで止まりました。"
+      },
+      "action": {
+        "zh": "放弃发布，按原因改好版本 B 再发布。",
+        "en": "Discard the publish, fix version B as described, then publish again.",
+        "ja": "公開を取りやめ、理由に沿ってバージョン B を直してから公開し直してください。"
+      },
+      "foundIn": [
+        "server/abtests/publish.ts"
       ]
     },
     {
@@ -63,6 +108,7 @@
         "ja": "details.retryAfter 秒後に再試行してください。再試行しても重複作成されません。"
       },
       "foundIn": [
+        "server/abtests/publish.ts",
         "server/integrations/ptengine/engage/common.ts"
       ]
     },
@@ -266,6 +312,270 @@
       ]
     },
     {
+      "code": "abtest_goal_gone",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/abtests/goals.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "选的 Ptengine 转化目标在档案里已经不在了。",
+        "en": "The selected Ptengine conversion goal no longer exists in the profile.",
+        "ja": "選んだ Ptengine のコンバージョン目標はプロファイルにもうありません。"
+      },
+      "action": {
+        "zh": "重新选一个（details.goals）。",
+        "en": "Pick another one (details.goals).",
+        "ja": "選び直してください（details.goals）。"
+      },
+      "foundIn": [
+        "server/abtests/goals.ts"
+      ]
+    },
+    {
+      "code": "abtest_goal_missing",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/abtests/goals.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "测试还没有转化目标。",
+        "en": "The test has no conversion goal yet.",
+        "ja": "テストにコンバージョン目標がまだありません。"
+      },
+      "action": {
+        "zh": "在测试设置里选一个目标（details.goals 是档案里能选的）。",
+        "en": "Pick a goal in the test settings (details.goals lists the profile's options).",
+        "ja": "テスト設定で目標を選んでください（details.goals がプロファイルで選べる目標です）。"
+      },
+      "foundIn": [
+        "server/abtests/goals.ts"
+      ]
+    },
+    {
+      "code": "abtest_goal_missing_button",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/abtests/goals.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "目标里的按钮在其中一个版本里不在了。",
+        "en": "The goal's button is missing from one of the versions.",
+        "ja": "目標のボタンが一方のバージョンにありません。"
+      },
+      "action": {
+        "zh": "换一个两个版本都有的按钮当目标。",
+        "en": "Use a button both versions have as the goal.",
+        "ja": "両方のバージョンにあるボタンを目標にしてください。"
+      },
+      "foundIn": [
+        "server/abtests/goals.ts"
+      ]
+    },
+    {
+      "code": "abtest_goal_no_track",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/abtests/goals.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "目标是点击某个按钮，但这个按钮没有埋点名，访客点它不会发给 Ptengine。",
+        "en": "The goal is a button click, but the button has no tracking name, so clicks aren't sent to Ptengine.",
+        "ja": "目標はボタンのクリックですが、そのボタンに計測名がないため、クリックが Ptengine に送られません。"
+      },
+      "action": {
+        "zh": "给按钮加上埋点（两个版本同名），或从档案已有的转化目标里选一个。",
+        "en": "Add tracking to the button (same name in both versions), or pick one of the profile's existing conversion goals.",
+        "ja": "ボタンに計測を追加する（両バージョンで同じ名前）か、プロファイルの既存のコンバージョン目標を選んでください。"
+      },
+      "foundIn": [
+        "server/abtests/goals.ts"
+      ]
+    },
+    {
+      "code": "abtest_goal_none",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/abtests/goals.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "档案里一个能绑定的转化目标都没有（CP-8 兜底：Kumi 不替人在 Ptengine 建目标）。details.event 是页面目标对应的事件。",
+        "en": "The profile has no conversion goal that can be linked (CP-8 fallback: Kumi doesn't create goals in Ptengine on your behalf). details.event is the event the page goal maps to.",
+        "ja": "プロファイルに紐付けられるコンバージョン目標が 1 つもありません（CP-8 の代替策：Kumi は Ptengine に目標を代わりに作成しません）。details.event がページ目標に対応するイベントです。"
+      },
+      "action": {
+        "zh": "在 Ptengine 建一个以 details.event 这个事件触发的转化目标，再回来发布。",
+        "en": "Create a conversion goal in Ptengine triggered by the event in details.event, then come back and publish.",
+        "ja": "Ptengine で details.event のイベントをトリガーにしたコンバージョン目標を作成してから、戻って公開してください。"
+      },
+      "foundIn": [
+        "server/abtests/goals.ts"
+      ]
+    },
+    {
+      "code": "abtest_goal_track_differs",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/abtests/goals.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "目标按钮在两个版本里的埋点名不一样，比不出达成率。",
+        "en": "The goal button has different tracking names in the two versions, so conversion rates can't be compared.",
+        "ja": "目標のボタンの計測名が 2 つのバージョンで異なるため、コンバージョン率を比較できません。"
+      },
+      "action": {
+        "zh": "把两个版本里这个按钮的埋点名改成一样。",
+        "en": "Give the button the same tracking name in both versions.",
+        "ja": "両バージョンでボタンの計測名を同じにしてください。"
+      },
+      "foundIn": [
+        "server/abtests/goals.ts"
+      ]
+    },
+    {
+      "code": "abtest_goal_unbound",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/abtests/publish.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "回读发现 Ptengine 里的测试没有绑上转化目标（补写过一次），没有发布。",
+        "en": "Reading back showed the test in Ptengine isn't linked to the conversion goal (it was rewritten once), so nothing was published.",
+        "ja": "読み戻した結果、Ptengine 上のテストにコンバージョン目標が紐付いていません（一度書き直し済み）。公開していません。"
+      },
+      "action": {
+        "zh": "稍后重试；目标在 Ptengine 里被删了的话换一个目标（放弃发布后改设置）。",
+        "en": "Retry later; if the goal was deleted in Ptengine, pick another goal (discard, then change the settings).",
+        "ja": "しばらくしてから再試行してください。目標が Ptengine で削除された場合は別の目標を選んでください（取りやめてから設定を変更）。"
+      },
+      "foundIn": [
+        "server/abtests/publish.ts"
+      ]
+    },
+    {
+      "code": "abtest_goal_unmapped",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/abtests/goals.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "页面目标对应的 ptengine.track 事件（details.event）在档案里还没有对应的转化目标；档案里有别的目标可以选（details.goals）。",
+        "en": "The ptengine.track event for the page goal (details.event) has no matching conversion goal in the profile yet; other goals in the profile can be chosen (details.goals).",
+        "ja": "ページ目標に対応する ptengine.track イベント（details.event）に一致するコンバージョン目標がプロファイルにまだありません。プロファイルの他の目標を選べます（details.goals）。"
+      },
+      "action": {
+        "zh": "在 Ptengine 建一个由这个事件触发的目标，或改用档案里已有的一个目标。",
+        "en": "Create a goal triggered by this event in Ptengine, or switch to one of the profile's existing goals.",
+        "ja": "Ptengine でこのイベントをトリガーにした目標を作成するか、プロファイルの既存の目標に切り替えてください。"
+      },
+      "foundIn": [
+        "server/abtests/goals.ts"
+      ]
+    },
+    {
+      "code": "abtest_goal_unsupported",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/abtests/goals.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "选的是 Ptengine 新版分析的转化（PTI），这个档案的 A/B 测试走 4.0，只能绑转化目标（goal 表）。",
+        "en": "The selection is a conversion from Ptengine's new analytics (PTI); this profile's A/B tests use 4.0 and can only link conversion goals (the goal table).",
+        "ja": "選んだのは Ptengine 新版分析のコンバージョン（PTI）です。このプロファイルの A/B テストは 4.0 を使うため、コンバージョン目標（goal テーブル）しか紐付けられません。"
+      },
+      "action": {
+        "zh": "换一个转化目标（details.goals）。",
+        "en": "Choose a conversion goal instead (details.goals).",
+        "ja": "コンバージョン目標を選び直してください（details.goals）。"
+      },
+      "foundIn": [
+        "server/abtests/goals.ts"
+      ]
+    },
+    {
+      "code": "abtest_goals_unavailable",
+      "kind": "api",
+      "status": 502,
+      "source": [
+        "server/abtests/goals.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "这次没能读到档案的转化目标列表（Ptengine 没回答或回了错误；details.upstream）。",
+        "en": "Couldn't read the profile's conversion goal list this time (Ptengine didn't answer or returned an error; details.upstream).",
+        "ja": "今回はプロファイルのコンバージョン目標の一覧を読み込めませんでした（Ptengine が応答しないかエラーを返しました。details.upstream）。"
+      },
+      "action": {
+        "zh": "稍后重新打开确认卡或重试。",
+        "en": "Reopen the confirmation card or retry later.",
+        "ja": "しばらくしてから確認カードを開き直すか再試行してください。"
+      },
+      "foundIn": [
+        "server/abtests/goals.ts"
+      ]
+    },
+    {
+      "code": "abtest_idem_missing",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/abtests/publish.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "发布中的测试没有幂等键（异常数据），不能安全地在 Ptengine 建草稿。",
+        "en": "The publishing test has no idempotency key (unexpected data), so a draft can't be created in Ptengine safely.",
+        "ja": "公開中のテストに冪等キーがありません（想定外のデータ）。Ptengine に下書きを安全に作成できません。"
+      },
+      "action": {
+        "zh": "放弃发布，再重新发布一次。",
+        "en": "Discard the publish and publish again.",
+        "ja": "公開を取りやめてから、もう一度公開してください。"
+      },
+      "foundIn": [
+        "server/abtests/publish.ts"
+      ]
+    },
+    {
+      "code": "abtest_login_required",
+      "kind": "api",
+      "status": 403,
+      "source": [
+        "server/abtests/publish.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "发布、重试、放弃发布 A/B 测试要登录使用：Ptengine 新版接口的写操作不接受 API Key。",
+        "en": "Publishing, retrying or discarding an A/B test requires a signed-in user: writes to Ptengine's new APIs don't accept API keys.",
+        "ja": "A/B テストの公開・再試行・取りやめにはログインが必要です。Ptengine 新版 API への書き込みは API キーを受け付けません。"
+      },
+      "action": {
+        "zh": "在 Kumi 界面里登录后操作，或在对话里让 Kumi 发布（会出确认卡）。",
+        "en": "Sign in to Kumi and do it there, or ask Kumi in a conversation (a confirmation card will appear).",
+        "ja": "Kumi にログインして操作するか、会話で Kumi に依頼してください（確認カードが表示されます）。"
+      },
+      "foundIn": [
+        "server/abtests/publish.ts"
+      ]
+    },
+    {
       "code": "abtest_not_draft",
       "kind": "api",
       "status": 409,
@@ -284,7 +594,30 @@
         "ja": "実行中の配信割合の変更・停止・全体反映はテストパネルで行ってください（確認が必要です）。"
       },
       "foundIn": [
+        "server/abtests/publish.ts",
         "server/abtests/service.ts"
+      ]
+    },
+    {
+      "code": "abtest_not_failed",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/abtests/publish.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "这个 A/B 测试现在没有停在某一步的发布，用不着重试。",
+        "en": "This A/B test has no publish stopped at a step, so there's nothing to retry.",
+        "ja": "この A/B テストにはステップで止まった公開がないため、再試行は不要です。"
+      },
+      "action": {
+        "zh": "刷新看测试现在的状态。",
+        "en": "Refresh to see the test's current status.",
+        "ja": "更新してテストの現在の状態を確認してください。"
+      },
+      "foundIn": [
+        "server/abtests/publish.ts"
       ]
     },
     {
@@ -358,6 +691,28 @@
       ]
     },
     {
+      "code": "abtest_page_not_live",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/abtests/publish.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "编排做到一半时发现页面不在线上、或线上不是测试的原版（不在客户域名上了），停在这一步，没有对访客生效。",
+        "en": "Midway through, the page turned out not to be live, or the live page isn't the test's original (it's no longer on the customer domain); publishing stopped at this step without affecting visitors.",
+        "ja": "処理の途中でページが公開されていない、または公開中のページがテストのオリジナルでない（顧客ドメインにない）ことが分かり、このステップで止まりました。訪問者には影響していません。"
+      },
+      "action": {
+        "zh": "把页面重新发布到绑了档案的域名后重试，或放弃发布。",
+        "en": "Publish the page to the profile-linked domain again and retry, or discard the publish.",
+        "ja": "ページをプロファイルに紐付いたドメインに公開し直して再試行するか、公開を取りやめてください。"
+      },
+      "foundIn": [
+        "server/abtests/publish.ts"
+      ]
+    },
+    {
       "code": "abtest_page_running",
       "kind": "api",
       "status": 409,
@@ -377,6 +732,28 @@
       },
       "foundIn": [
         "server/abtests/service.ts"
+      ]
+    },
+    {
+      "code": "abtest_plan_changed",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/abtests/publish.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "确认之后、开始之前，确认卡上的内容变了（版本 B、设置、档案、改动清单或目标），不按旧卡发布。details.plan 是新的确认卡。",
+        "en": "Between confirming and starting, the card's content changed (version B, settings, profile, change list or goal), so Kumi didn't publish from the old card. details.plan is the new card.",
+        "ja": "確認してから開始するまでに、カードの内容（バージョン B、設定、プロファイル、変更リスト、目標）が変わったため、古いカードでは公開しませんでした。details.plan が新しい確認カードです。"
+      },
+      "action": {
+        "zh": "看一遍新的确认卡，再用它的 fingerprint 确认发布。",
+        "en": "Review the new card, then confirm the publish with its fingerprint.",
+        "ja": "新しい確認カードを確認し、その fingerprint で公開を確定してください。"
+      },
+      "foundIn": [
+        "server/abtests/publish.ts"
       ]
     },
     {
@@ -421,6 +798,94 @@
       },
       "foundIn": [
         "server/abtests/service.ts"
+      ]
+    },
+    {
+      "code": "abtest_publish_actor",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/abtests/publish.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "发起这次发布的人已经不在工作空间里，后台编排不能替他继续写 Ptengine。",
+        "en": "The person who started this publish is no longer in the workspace, so the background run can't keep writing to Ptengine on their behalf.",
+        "ja": "この公開を始めた人がワークスペースにいないため、バックグラウンド処理がその人の代わりに Ptengine へ書き込みを続けられません。"
+      },
+      "action": {
+        "zh": "请有编辑权限的人点「重试」（以他的身份接着做）或放弃发布。",
+        "en": "Ask someone with edit access to click Retry (continuing as them) or discard the publish.",
+        "ja": "編集権限のある人が「再試行」（その人として続行）するか、公開を取りやめてください。"
+      },
+      "foundIn": [
+        "server/abtests/publish.ts"
+      ]
+    },
+    {
+      "code": "abtest_publish_blocked",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/abtests/publish.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "发布确认卡上有阻止项（details.blocking：前提、档案权限、改动清单、转化目标、写开关……），这次没有发布。",
+        "en": "The publish confirmation card has blockers (details.blocking: prerequisites, profile access, change list, conversion goal, write switch…), so nothing was published.",
+        "ja": "公開確認カードにブロック項目があります（details.blocking：前提条件、プロファイル権限、変更リスト、コンバージョン目標、書き込みスイッチなど）。公開していません。"
+      },
+      "action": {
+        "zh": "按 details.blocking 逐条处理（每条有原因与改法），再打开确认卡发布。",
+        "en": "Fix each item in details.blocking (each has a reason and a fix), then open the confirmation card again and publish.",
+        "ja": "details.blocking の各項目（理由と対処が書かれています）を解消してから、確認カードを開き直して公開してください。"
+      },
+      "foundIn": [
+        "server/abtests/publish.ts"
+      ]
+    },
+    {
+      "code": "abtest_publishing",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/abtests/publish.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "这个 A/B 测试正在后台发布（还没停在哪一步）：不能再开始一次、也不能半路放弃。",
+        "en": "This A/B test is being published in the background and hasn't stopped at a step: you can't start another publish or discard it midway.",
+        "ja": "この A/B テストはバックグラウンドで公開中で、どのステップでも止まっていません。もう一度公開を始めることも、途中で取りやめることもできません。"
+      },
+      "action": {
+        "zh": "等这一次做完（GET /ab-tests/:id 的 publish 看进度）；停在某一步时再重试或放弃发布。",
+        "en": "Wait for this run to finish (see publish in GET /ab-tests/:id); if it stops at a step, retry or discard then.",
+        "ja": "今回の処理が終わるまでお待ちください（GET /ab-tests/:id の publish で進捗を確認できます）。ステップで止まったら再試行するか公開を取りやめてください。"
+      },
+      "foundIn": [
+        "server/abtests/publish.ts"
+      ]
+    },
+    {
+      "code": "abtest_readback_mismatch",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/abtests/publish.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "回读 Ptengine 里版本 B 的改动条数和 Kumi 写的不一致（已经重写过一次），没有发布。details 里是两边的条数。",
+        "en": "The number of version B changes read back from Ptengine doesn't match what Kumi wrote (it was rewritten once already), so nothing was published. details has both counts.",
+        "ja": "Ptengine から読み戻したバージョン B の変更数が Kumi の書き込みと一致しません（一度書き直し済み）。公開していません。details に双方の件数があります。"
+      },
+      "action": {
+        "zh": "稍后重试；一直对不上就放弃发布并联系平台管理员。",
+        "en": "Retry later; if it keeps mismatching, discard the publish and contact a platform admin.",
+        "ja": "しばらくしてから再試行してください。一致しないままなら公開を取りやめ、プラットフォーム管理者に連絡してください。"
+      },
+      "foundIn": [
+        "server/abtests/publish.ts"
       ]
     },
     {
@@ -3235,6 +3700,7 @@
         "ja": "Ptengine のコンバージョン目標一覧から ID を取ってください。"
       },
       "foundIn": [
+        "server/integrations/ptengine/engage/index.ts",
         "server/landing-pages/block-metrics.ts"
       ]
     },

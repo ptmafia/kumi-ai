@@ -5,6 +5,8 @@
  * 不认识的工具返回 null：审批卡照旧显示参数键值表。
  */
 import { standardReadOnlyPlatform } from "../../../shared/connect-first.ts";
+import { publishCardSummary } from "@/features/abtests/PublishCard";
+import type { AbPublishPlan } from "../../../shared/abtests/publish.ts";
 import { modulePublishSummary, type ModulePublishPreviewData } from "@/features/modules/ModulePublishPreview";
 import { type IntegrationAction, type IntegrationConfig, type Resource } from "../../../shared/types";
 import { batchVerb } from "../cards/bodies/ontologyActionModel";
@@ -328,6 +330,14 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
     // 档案在卡上直接「换一个」（inlineEdit），改了主按钮仍是「添加」
     return { title: host ? t("添加域名 {host}", { host }) : t("添加域名"), facts: [], code: [], confirm: t("添加"), confirmEdited: t("添加"), inlineEdit: true };
   },
+  // 发布 A/B 测试（server/abtests/tools.ts）：正文是 PublishCard（与编辑器的发布对话框同一份），标题写测试名，主按钮「发布测试」/ 接着上次的「接着发布」
+  abtest_publish: (_a, _resources, preview) => {
+    const d = preview?.component === "abtest_publish" && isObj(preview.data) ? (preview.data as Partial<AbPublishPlan>) : null;
+    const s = publishCardSummary(d ? { name: d.name ?? "", resumeFrom: d.resumeFrom ?? null } : null);
+    return { title: s.title, facts: [], code: [], confirm: s.confirm };
+  },
+  // 放弃一次失败的 A/B 测试发布：删掉 Ptengine 里的草稿、页面恢复只有原版、测试回到草稿
+  abtest_discard: () => ({ title: t("放弃发布 A/B 测试"), facts: [t("删掉 Ptengine 里还没对访客生效的草稿"), t("页面恢复成只有原版"), t("测试回到草稿，版本 B 与设置都留着")], code: [], confirm: t("放弃发布") }),
   // 改已发布落地页的代码标签（module_edit { code }，server/modules/tools.ts）：同一种确认卡（ModulePublishPreview，action code）；别的 module_edit 不用确认
   module_edit: (_a, _resources, preview) => {
     const d = preview?.component === "module_publish" && isObj(preview.data) ? (preview.data as Partial<ModulePublishPreviewData>) : null;

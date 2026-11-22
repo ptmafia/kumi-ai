@@ -1,6 +1,6 @@
 ---
 name: landing-page-analysis
-description: 按上线数据改落地页：用户要根据区块数据给建议、让 AI 改某块、问哪块流失多时用。ptengine_page_blocks 读数，写 2–3 条有证据的诊断，用 lp_block_suggest 交出可撤回的改动。
+description: 按上线数据改落地页、做 A/B 测试：根据区块数据给建议、让 AI 改某块、问哪块流失多、建或发布 A/B 测试时用。ptengine_page_blocks 读数，lp_block_suggest 交可撤回的改动。
 metadata:
   builtin: "true"
   version: "1.0"
@@ -53,3 +53,8 @@ metadata:
 - 用户明确说「按第 2 条改」「就用第一条」：直接 `module_edit { id, baseRev, suggestion: { step: 那次 lp_block_suggest 的步骤编号, key: "s2" } }`，与卡上的「采用」是同一笔（记来源与依据、可撤回、卡片显示已采用），不要自己重写改动。用户要的改法和建议不一样时才用普通的 `module_edit`。
 - 用户采用后又问效果：改动要发布、再积累一段数据才看得出，建议发布后过几天按「这一版上线以来」再看。
 - 卡上写「这些地方被改过了」：说明建议是按旧内容写的，重新 `module_read` + `ptengine_page_blocks` 再给。
+
+## 5. 做成 A/B 测试
+
+用户想先测再定（「做个 A/B 测试」「先测一下哪个好」）时，按 `references/abtests.md`：建测试 → 在版本 B 里改（`module_edit` 带 `variant: "b"`）→ 设目标与假设 → 用户要发布时 `abtest_publish`（一定出确认卡）。
+

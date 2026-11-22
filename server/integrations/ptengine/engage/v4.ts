@@ -136,6 +136,11 @@ export const v4: EngageImpl = {
     return { engageId: id, replayed: exists };
   },
 
+  async bindGoals(ctx, p, d, goals) {
+    const ok = await gql<boolean>(ctx, p, V4_UPDATE_MUTATION, { gzipBase64Input: gzipBase64({ id: d.id, goals: goals.map((g) => ({ id: g.id, mode: g.mode ?? "impression" })) }) }, "updateEngageV4");
+    if (ok !== true) throw engageMismatch("update");
+  },
+
   async status(ctx, p, idemKey) {
     const id = v4EngageId(p.row.sid, idemKey);
     return (await this.owns(ctx, p, id)) ? { state: "done", engageId: id } : { state: "none" };

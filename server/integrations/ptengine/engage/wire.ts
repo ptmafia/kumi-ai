@@ -8,9 +8,12 @@
  *   queryEngageV4ListWithIds(profileId, engageIdList)  按档案查这几个 id 在不在（4.0 归属校验、幂等建草稿的「建没建成」）
  *   queryHarnessExperienceList(profileId)              5.0 列表（engage_version 不是 3.0 / 4.0 的，按档案）
  *   getMultiVersionDetailReport(where)   4.0 A/B 分析（每个版本的曝光 UU、目标达成、提升、胜率）
+ *   getGoalsConfig(profileId)            档案的转化目标（goal 表；4.0 记录只能绑这些，A/B 测试的目标映射用，Task 22）
  *   createEngageV4(input)                4.0 建草稿（入参不压缩；goals / trafficMode / 判胜门槛 create 不收，接着 updateEngageV4 写）
  *   updateEngageV4(gzipBase64Input)      4.0 改（gzip + base64；带 versions 时整表替换）
  *   publishEngageV4(id) / pauseEngageV4(id) / stopOtherVersionTraffic(input)  两代共用（5.0 的记录也走这三个）
+ *   deleteEngageV4(id)                   两代共用：软删除（按 header sid + id 找，engagev4.service.ts:1506-1560；运行中的会同步下线）——
+ *                                        Kumi 只在「放弃发布」时删自己建的、还没对访客生效的草稿（Task 22）
  *   previewKey(data)                     4.0 预览 key（isNotInEditor: true 从库里取已保存的版本）
  * REST（5.0，backend src/components/engagev5/engagev5.controller.ts；前缀 /api/v1/experience/）：
  *   POST assemble_experience、GET assemble_experience/status、POST update_experience、POST update_experience_rates、POST update_experience_creatives、
@@ -25,10 +28,14 @@ export const ENGAGE_LIST_IDS_QUERY = "query queryEngageV4ListWithIds($profileId:
 export const HARNESS_LIST_QUERY = "query queryHarnessExperienceList($profileId: String!) { queryHarnessExperienceList(profileId: $profileId) { id sid name status engageVersion engageType } }";
 export const V4_REPORT_QUERY =
   "query getMultiVersionDetailReport($where: EngageV4QueryInput) { getMultiVersionDetailReport(where: $where) { versionId versionRate name isControl view engageGoalCount engageGoalRate uplift bestRate isBestVersion } }";
+/** 档案的转化目标（ptx goal 表，goal.resolver.ts getGoalsConfig：只过 AuthenticationGuard，不要新版分析权限）——4.0 记录能绑的只有这些（Task 22 目标映射） */
+export const GOALS_CONFIG_QUERY = "query getGoalsConfig($profileId: String!) { getGoalsConfig(profileId: $profileId) { id sid name content status } }";
 export const V4_CREATE_MUTATION = "mutation createEngageV4($input: CreateEngageV4Input!) { createEngageV4(input: $input) { id sid engageVersion status } }";
 export const V4_UPDATE_MUTATION = "mutation updateEngageV4($gzipBase64Input: String!) { updateEngageV4(gzipBase64Input: $gzipBase64Input) }";
 export const PUBLISH_MUTATION = "mutation publishEngageV4($id: ID!) { publishEngageV4(id: $id) { id status } }";
 export const PAUSE_MUTATION = "mutation pauseEngageV4($id: ID!) { pauseEngageV4(id: $id) }";
+/** 返回类型 EngageV4 只有 count（engagev4.resolver.ts:87-97：删完数一下档案里还剩几条），删没删成以列表回读为准 */
+export const DELETE_MUTATION = "mutation deleteEngageV4($id: ID!) { deleteEngageV4(id: $id) { count } }";
 export const STOP_OTHERS_MUTATION = "mutation stopOtherVersionTraffic($input: EngageV4StopOtherVersionTrafficInput!) { stopOtherVersionTraffic(input: $input) }";
 export const PREVIEW_KEY_MUTATION = "mutation previewKey($data: PreviewEngagement!) { previewKey(data: $data) }";
 
@@ -78,6 +85,7 @@ export const ENGAGE_READ_DOCS: Record<string, string> = {
   queryEngageV4ListWithIds: ENGAGE_LIST_IDS_QUERY,
   queryHarnessExperienceList: HARNESS_LIST_QUERY,
   getMultiVersionDetailReport: V4_REPORT_QUERY,
+  getGoalsConfig: GOALS_CONFIG_QUERY,
 };
 
 /** 4.0 一个版本：对照组没有终端（id 是 uuid 或老前端的 `${记录 id}_control_group`）；版本 B 两个终端（PC 2 / 手机 1）、开着、inline 是 Kumi 的改动清单 */
@@ -119,7 +127,7 @@ export function decodeGzipBase64(s: unknown): unknown {
 export function engageMutationProblem(query: string, variables: Record<string, unknown>): string | null {
   const keys = Object.keys(variables);
   const one = (k: string) => keys.length === 1 && keys[0] === k;
-  if (query === PUBLISH_MUTATION || query === PAUSE_MUTATION) return one("id") && isId(variables.id) ? null : "id";
+  if (query === PUBLISH_MUTATION || query === PAUSE_MUTATION || query === DELETE_MUTATION) return one("id") && isId(variables.id) ? null : "id";
   if (query === STOP_OTHERS_MUTATION) {
     const i = variables.input;
     return one("input") && isObj(i) && onlyKeys(i, ["id", "versionId"]) && isId(i.id) && (isId(i.versionId) || i.versionId === `${i.id}_control_group`) ? null : "input";

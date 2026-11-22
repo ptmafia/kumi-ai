@@ -16,13 +16,17 @@ import { displayHost } from "@/features/domains/model";
 import { usePageGoal } from "@/features/landing-pages/usePageGoal";
 import { goalLabel, KUMI_FORM_SUBMIT } from "@/features/landing-pages/publish/ptengineModel";
 import { ctaButtons, hasKumiForm } from "./dom";
-import { ABTEST_PUBLISH_READY, AB_STATUS_LABEL, type AbVariantHealth, goalHint, goalOptions, goalValue, prePublishChecks, publishBlocked, trafficFromB, trafficLine, type AbCheck } from "./model";
+import { PublishDialog } from "./PublishDialog";
+import { PublishProgress } from "./PublishProgress";
+import { notifyAbTestsChanged } from "./useAbTests";
+import { AB_STATUS_LABEL, type AbVariantHealth, goalHint, goalOptions, goalValue, prePublishChecks, publishBlocked, trafficFromB, trafficLine, type AbCheck } from "./model";
 
 /**
  * 测试设置（编辑器右侧，和「页面检查」同一列，不跳页；设计 §4.2，静态稿 p3-02）：
  * 测试名与假设（从 AI 建议做成的测试已按建议预填）、流量（滑杆只拖版本 B，合计永远 100%）、转化目标（页面上的表单 / 按钮 + 档案里的 Ptengine 转化目标）、
  * 判胜条件、防闪烁；只读的「对象：全部访客」与档案一行（由域名推出）。草稿时改动自动保存（乐观更新，失败回滚）；发布后只读。
- * 下面是发布前检查：阻止项给就地修复的按钮，提醒不挡发布。「发布测试…」在 Task 22 接上（ABTEST_PUBLISH_READY）。
+ * 下面是发布前检查：阻止项给就地修复的按钮，提醒不挡发布。「发布测试…」打开发布确认卡（PublishDialog，与 Agent 的确认卡同一份）；
+ * 确认后顶上是发布进度（PublishProgress：逐步打勾，失败时给原因、「重试」「放弃发布」），这期间设置只读。
  */
 export function AbTestSettingsDrawer({
   test,
@@ -38,7 +42,6 @@ export function AbTestSettingsDrawer({
   onFixPrereq,
   onPublishOriginal,
   onDelete,
-  onPublish,
   health,
   onAlign,
   aligning,
@@ -63,11 +66,13 @@ export function AbTestSettingsDrawer({
   /** 对齐到新的线上版本 */
   onAlign: () => void;
   aligning: boolean;
-  /** 发布动作（Task 22 传入；没有时不放按钮） */
-  onPublish?: () => void;
 }) {
+  // 发布开始后到编辑器重新取到之前，用发布接口与进度轮询拿到的那一份（更新的为准）
+  const [live, setLive] = useState<AbTestView | null>(null);
+  const view = live && live.id === test.id && live.updatedAt >= test.updatedAt ? live : test;
+  const [publishing, setPublishing] = useState(false);
   const s = test.settings;
-  const draft = test.status === "draft";
+  const draft = view.status === "draft" && !view.publish;
   const editable = canEdit && draft;
   const root = useRef<HTMLElement>(null);
   // 打开时焦点移进抽屉，关掉时还给打开它的按钮（与页面检查同一种做法）
@@ -190,13 +195,14 @@ export function AbTestSettingsDrawer({
     <aside ref={root} tabIndex={-1} aria-label={t("测试设置")} className="flex min-h-0 w-full flex-1 flex-col bg-surface outline-none" data-abtest-settings={test.id}>
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-divider pr-2 pl-4">
         <span className="text-ui font-medium text-ink">{t("测试设置")}</span>
-        <span className="min-w-0 flex-1 truncate text-micro text-ink-3">{draft ? (editable ? t("草稿 · 改动自动保存") : t("草稿 · 只能查看")) : AB_STATUS_LABEL[test.status]}</span>
+        <span className="min-w-0 flex-1 truncate text-micro text-ink-3">{draft ? (editable ? t("草稿 · 改动自动保存") : t("草稿 · 只能查看")) : AB_STATUS_LABEL[view.status]}</span>
         <Button variant="ghost" size="icon-sm" aria-label={t("关闭测试设置")} onClick={onClose} data-abtest-settings-close>
           <X />
         </Button>
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-3">
-        {!draft && (
+        {view.publish && <PublishProgress test={view} canEdit={canEdit} onChange={setLive} />}
+        {!draft && !view.publish && (
           <p role="status" className="m-0 rounded-md bg-surface-2 px-3 py-2 text-caption text-ink-2">
             {t("测试已经发布，设置在这里只能查看。")}
           </p>
@@ -363,13 +369,24 @@ export function AbTestSettingsDrawer({
             {t("删除测试")}
           </Button>
         )}
-        {ABTEST_PUBLISH_READY && onPublish && editable && (
-          <Button size="sm" disabled={blocked} title={blocked ? t("先处理发布前检查里的阻止项") : undefined} onClick={onPublish} data-abtest-publish>
+        {editable && (
+          <Button size="sm" disabled={blocked} title={blocked ? t("先处理发布前检查里的阻止项") : undefined} onClick={() => setPublishing(true)} data-abtest-publish>
             <Send />
             {t("发布测试…")}
           </Button>
         )}
       </div>
+      {publishing && (
+        <PublishDialog
+          testId={test.id}
+          onClose={() => setPublishing(false)}
+          onStarted={(v) => {
+            setLive(v);
+            notifyAbTestsChanged(v.pageId);
+          }}
+          onEditB={onEditB}
+        />
+      )}
     </aside>
   );
 }

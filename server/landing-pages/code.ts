@@ -462,14 +462,15 @@ export type TrackingState = "injected" | "code_tag" | "none";
 
 /**
  * 发到客户域名的页面要注入的追踪代码：域名绑了档案就注入这个档案的（档案需要重新连接时照样注入：JS 是公开的，不依赖凭证）；
- * 代码标签里已经有同一个 sid 的就不注入（code_tag）；没绑档案 none。
+ * 代码标签里已经有同一个 sid 的就不注入（code_tag；force 时照样注入，见下）；没绑档案 none。
  */
-export async function trackingFor(workspaceId: string, profileAssetId: string | null, code: CodeParts | null): Promise<{ snippet: string | null; state: TrackingState; profile: { id: string; sid: string } | null }> {
+export async function trackingFor(workspaceId: string, profileAssetId: string | null, code: CodeParts | null, o: { force?: boolean } = {}): Promise<{ snippet: string | null; state: TrackingState; profile: { id: string; sid: string } | null }> {
   if (!profileAssetId) return { snippet: null, state: "none", profile: null };
   const p = await repo(PtengineProfiles).findOne({ where: { id: profileAssetId, workspaceId }, select: { id: true, sid: true, area: true } });
   if (!p) return { snippet: null, state: "none", profile: null };
   const profile = { id: p.id, sid: p.sid };
-  if (code && hasPtengineTag(`${code.head}\n${code.bodyStart}\n${code.bodyEnd}`, p.sid)) return { snippet: null, state: "code_tag", profile };
+  // force：页面挂着进入发布的 A/B 测试（server/landing-pages/publish.ts edgePage）——追踪代码必须在 <head> 最前面，代码标签里有也照放
+  if (!o.force && code && hasPtengineTag(`${code.head}\n${code.bodyStart}\n${code.bodyEnd}`, p.sid)) return { snippet: null, state: "code_tag", profile };
   const { trackingSnippet } = await import("../integrations/ptengine/client.ts");
   return { snippet: trackingSnippet(p.sid, p.area), state: "injected", profile };
 }

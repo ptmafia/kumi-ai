@@ -21,10 +21,17 @@
  *                                                       （baseVersion，发布时的对照组）与版本 B 的顶层区块；problems / issues = 版本 B 现在发布不了的原因（改动清单的问题、版本 B 自己的阻止项），
  *                                                       草稿阶段不影响原版发布、在测试侧提示；对照组过时（baseOutdated）时 problems / issues 为空，先对齐）
  *   POST   /api/ab-tests/:id/align   { resolutions? }     → AbAlignResult（把版本 B 对齐到新的线上版本；冲突块列出让人决定 keep_b / take_live；一笔可撤回的修订）
+ *   GET    /api/ab-tests/:id/publish-plan                 → AbPublishPlan（发布确认卡：改了哪几块、并集重新发布说明、档案、比例、目标、提醒与阻止项、指纹；编辑者以上 + 页面 edit；
+ *                                                       草稿 → 这次发布，发布停在某一步失败 → 接着做（resumeFrom）；正在发布 409 abtest_publishing，别的状态 409 abtest_not_draft）
+ *   POST   /api/ab-tests/:id/publish { fingerprint }      → AbTestView（人确认后开始发布：卡上内容变了 409 abtest_plan_changed（details.plan 是新卡）；有阻止项 409 abtest_publish_blocked；
+ *                                                       要登录使用，API Key 403 abtest_login_required；原版刚发布了新版本 409 abtest_base_outdated。后台编排 lp_abtest_publish，进度看 publish）
+ *   POST   /api/ab-tests/:id/publish/retry                → AbTestView（发布 / 放弃发布停在某一步失败：从那一步接着做；没有失败 409 abtest_not_failed）
+ *   POST   /api/ab-tests/:id/publish/discard              → AbTestView（放弃发布：删掉 Ptengine 里的草稿（建过的话）、测试回到草稿、页面恢复单版；只在发布失败时，409 abtest_cannot_discard）
  * 回收站、彻底删除走资产接口（/api/assets/:id …）：进行中的（发布中 / 测试中 / 推全中）409 abtest_running；分享、转移所有权 400 abtest_visibility_follows_page。
  */
 import type { AnalysisAction, AnalysisStateKind } from "../landing-pages/block-metrics.ts";
 import type { AbEngageVersion, AbTestSettings, AbTestStatus } from "./schema.ts";
+import type { AbPublishProgress } from "./publish.ts";
 
 /**
  * 前提检查不满足的原因（按检查顺序，取第一个）：
@@ -87,7 +94,10 @@ export type AbTestSummary = {
 export type AbTestView = AbTestSummary & {
   /** 进行中各阶段的位置（publishing / promoting 等后台步骤） */
   stage: string | null;
+  /** 最近一次发布 / 放弃发布停下的原因（按请求的界面语言） */
   error: AbTestError | null;
+  /** 发布进度（发布中、或放弃发布的最后一步还没做完时；别的时候 null，shared/abtests/publish.ts） */
+  publish: AbPublishProgress | null;
   settings: AbTestSettings;
   profile: { id: string; sid: string; name: string | null };
   /** Ptengine 体验记录的编号（发布后才有） */

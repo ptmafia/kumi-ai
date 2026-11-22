@@ -16,6 +16,7 @@ import { AB_STATUS_LABEL, prereqView, variantTabLabel } from "./model";
 import { useNewAbTest } from "./NewAbTestEntry";
 import type { AbTests } from "./useAbTests";
 import { useAlign } from "./AlignDialog";
+import { PublishProgress } from "./PublishProgress";
 import { RefreshCw } from "lucide-react";
 
 /**
@@ -66,6 +67,7 @@ export function AbTestSection({ ab, record, canEdit, onPublish, onPickDomain }: 
                 ? t("{changes}。改版本 B 不影响访客；发布测试前访客只看到原版。", { changes: variantTabLabel(ab.changes?.length ?? null) })
                 : t("{changes}。", { changes: variantTabLabel(ab.changes?.length ?? null) })}
             </p>
+            {test.publish && <PublishProgress test={test} canEdit={canEdit} onChange={ab.adopt} />}
             {ab.health?.baseOutdated && (
               <p className="m-0 text-caption text-warn-fg" data-lp-abtest-outdated>
                 {ab.health.publishedVersion

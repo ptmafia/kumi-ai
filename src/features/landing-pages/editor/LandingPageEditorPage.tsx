@@ -4,6 +4,7 @@ import { LayoutPanelTop } from "lucide-react";
 import type { ElementInfo } from "@ptengine/lp-editor";
 import type { Bootstrap } from "../../../../shared/types";
 import type { LandingPageTab } from "@/app/routes";
+import { LP_EDITOR_DATA_LAYER } from "@/app/routes";
 import { go, replaceRoute } from "@/app/useRoute";
 import { usePageTitle } from "@/app/pageTitle";
 import { EmptyState } from "@/components/EmptyState";
@@ -33,6 +34,9 @@ import { useLpEditor } from "./useLpEditor";
 import { useFontAutoResolve } from "./fonts/useFontAutoResolve";
 import { VersionsDrawer } from "./VersionsDrawer";
 import { QuickImageGen, type QuickImageTarget } from "./quick-image/QuickImageGen";
+import { DataStrip, LANE_W, laneShown, useDataLayer } from "./block-data/DataLayer";
+import { DataLane } from "./block-data/BlockDataBar";
+import { BlockDataCard } from "./block-data/BlockDataCard";
 
 /** 宽于 WIDE 时 AI 面板占右边一列，否则盖在画布上（顶栏「AI」开关）；窄于 COMPACT 时顶栏插入组收成菜单、次要按钮只留图标 */
 const WIDE = 1180;
@@ -64,7 +68,20 @@ function measureElement(handle: { focusFrame(): string }, ptId: string): { width
  * 顶栏 · 左栏（图层 / 组件 / 字体 / 代码）· 双帧画布（PC 1920 / 手机 375 + 预览帧；浮动工具条、右键菜单、富文本工具条、帧栏、检视面板）· 右侧 AI 面板。
  * 草稿自动保存、⌘Z 撤销（含 AI 应用的那一步）；AI 一轮进行中画布锁定（只能看、能停止）；别处改过（409）提示重新载入。
  */
-export function LandingPageEditorPage({ id, tab = "edit", data, refresh }: { id: string; tab?: LandingPageTab; data: Bootstrap; refresh: () => Promise<void> }) {
+export function LandingPageEditorPage({
+  id,
+  tab = "edit",
+  dataLayer = false,
+  data,
+  refresh,
+}: {
+  id: string;
+  tab?: LandingPageTab;
+  /** 开着「区块数据」层（地址 #/landing-pages/<id>/edit/data；开关同步回地址，刷新、分享链接都保持） */
+  dataLayer?: boolean;
+  data: Bootstrap;
+  refresh: () => Promise<void>;
+}) {
   const ed = useLpEditor(id, data.workspace.role);
   const { handle, session, record, draft } = ed;
   usePageTitle(record?.name);
@@ -90,6 +107,54 @@ export function LandingPageEditorPage({ id, tab = "edit", data, refresh }: { id:
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
   const [quickImage, setQuickImage] = useState<QuickImageTarget | null>(null);
+
+  // 区块数据层（Task 15）：默认关；开关写进地址（发布页「在编辑器里看区块数据」直接带着打开）
+  const dataOn = dataLayer && tab !== "preview";
+  const setDataOn = useCallback((on: boolean) => replaceRoute({ name: "landingPageEdit", id, ...(on ? { section: LP_EDITOR_DATA_LAYER } : {}) }), [id]);
+  const dataToggleRef = useRef<HTMLButtonElement>(null);
+  const closeData = useCallback(() => {
+    setDataOn(false);
+    handle?.highlight(null);
+    // 焦点回到顶栏的开关（关掉时焦点所在的数据条已经不在了）
+    requestAnimationFrame(() => dataToggleRef.current?.focus());
+  }, [setDataOn, handle]);
+  // 数据层那一条有多高（检视面板停在画布容器外侧、从容器顶往上补齐这一段，仍占满整列高度；--lp-strip-h）
+  const [stripH, setStripH] = useState(0);
+  const stripRo = useRef<ResizeObserver | null>(null);
+  const setStripHost = useCallback((el: HTMLDivElement | null) => {
+    stripRo.current?.disconnect();
+    stripRo.current = null;
+    if (!el) return;
+    setStripH(el.offsetTop);
+    if (typeof ResizeObserver === "undefined") return;
+    // 下一帧再写（在 ResizeObserver 回调里同步改布局会触发「loop completed with undelivered notifications」）
+    stripRo.current = new ResizeObserver(() => requestAnimationFrame(() => setStripH(el.offsetTop)));
+    stripRo.current.observe(el);
+  }, []);
+  const dl = useDataLayer({ pageId: id, on: dataOn && !!session, session, onClose: closeData, flush: draft.flush });
+  // D 开关数据层（画布外与画布帧里都认；输入框、富文本、对话框里不认）；画布外的 Esc 关掉它（画布里的 Esc 仍是编辑器自己的「退一层」）
+  useEffect(() => {
+    if (!handle || preview) return;
+    const typing = (el: EventTarget | null) => el instanceof Element && !!el.closest("input, textarea, select, [contenteditable='true'], [contenteditable=''], [data-composer-root], [role='dialog'], [role='menu']");
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+      if ((e.key === "d" || e.key === "D") && !e.repeat && !typing(e.target) && !handle.rteActive()) {
+        e.preventDefault();
+        if (dataOn) closeData();
+        else setDataOn(true);
+      } else if (e.key === "Escape" && dataOn && e.currentTarget === document && (e.target === document.body || (e.target instanceof Element && !!e.target.closest("[data-lp-topbar]")))) {
+        e.preventDefault();
+        closeData();
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    const docs = (["pc", "mobile"] as const).map((d) => handle.frame(d)?.document).filter((d): d is Document => !!d);
+    for (const d of docs) d.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      for (const d of docs) d.removeEventListener("keydown", onKey);
+    };
+  }, [handle, preview, dataOn, closeData, setDataOn]);
 
   // Kumi 表单组件的画布预览：只回答画布里 kumi-form 壳的子帧
   const handleRef = useRef(handle);
@@ -217,6 +282,7 @@ export function LandingPageEditorPage({ id, tab = "edit", data, refresh }: { id:
   const reserve = inspectorOpen && (width >= FOUR_COLUMNS || !aiDocked || checkOpen);
   // 窄时右边的 AI / 页面检查是盖在画布上的抽屉：和检视面板互斥（开一个关另一个），免得叠在一起
   const closeInspector = () => handle?.inspector().open && handle.closeInspector();
+  const lane = !preview && laneShown(dl) ? LANE_W : 0;
   const showAi = ed.canEdit && !preview;
   const aiPanel = showAi ? (
     <AiPanel
@@ -270,6 +336,7 @@ export function LandingPageEditorPage({ id, tab = "edit", data, refresh }: { id:
         onPublish={() => void draft.flush().then(() => go({ name: "landingPageEdit", id, tab: "publish" }), () => go({ name: "landingPageEdit", id, tab: "publish" }))}
         onData={() => (void draft.flush().catch(() => {}), go({ name: "landingPageEdit", id, tab: "data" }))}
         canPublish={ed.canEdit}
+        dataToggle={{ on: dataOn, onToggle: () => (dataOn ? closeData() : setDataOn(true)), ref: dataToggleRef }}
         aiToggle={
           showAi && !wide
             ? {
@@ -303,22 +370,35 @@ export function LandingPageEditorPage({ id, tab = "edit", data, refresh }: { id:
           />
         )}
         <div className={cn("relative min-h-0 min-w-0 flex-1 bg-canvas", preview && "hidden")} data-lp-canvas>
-          {/* 检视面板停靠在画布容器右缘外侧（src/styles/base.css）：够宽时画布让出一列给它；AI 面板停靠在右边时它盖在 AI 面板上 */}
-          <div className="absolute inset-y-0 left-0" style={{ right: reserve ? INSPECTOR_W : 0 }}>
-            <div ref={ed.setContainer} className="h-full w-full" style={{ "--lp-inspector-w": `${reserve ? INSPECTOR_W : AI_W}px` } as React.CSSProperties} data-lp-canvas-mount />
-            {/* 快捷出图卡片：浮在画布右上角（不盖检视面板，它在画布容器外侧） */}
-            {quickImage && session && !preview && (
-              <QuickImageGen
-                key={quickImage.ptId}
-                session={session}
-                target={quickImage}
-                pageId={id}
-                designSpecId={record.settings.designSpecId ?? null}
-                locked={ed.locked}
-                onClose={() => setQuickImage(null)}
-                onPickFromLibrary={() => (setQuickImage(null), setMedia({ kind: "image", mode: "replace" }))}
-              />
-            )}
+          {/* 检视面板停靠在画布容器右缘外侧（src/styles/base.css）：够宽时画布让出一列给它；AI 面板停靠在右边时它盖在 AI 面板上。
+              区块数据层打开时：画布上方一条（时间范围、状态提示），画布右边让出一栏数据条（检视面板停在数据条外侧，--lp-lane-w） */}
+          <div className="absolute inset-y-0 left-0 flex flex-col" style={{ right: reserve ? INSPECTOR_W : 0 }}>
+            {dl.on && <DataStrip dl={dl} compact={compact} />}
+            <div className="relative min-h-0 flex-1" ref={setStripHost}>
+              {/* 数据条在 DOM 里排在画布前面：Tab 从上面那一条直接到各块的数据条，再进画布（画布帧里的 Tab 归编辑器自己） */}
+              {lane > 0 && <DataLane dl={dl} />}
+              <div className="absolute inset-y-0 left-0" style={{ right: lane }}>
+                <div
+                  ref={ed.setContainer}
+                  className="h-full w-full"
+                  style={{ "--lp-inspector-w": `${reserve ? INSPECTOR_W : AI_W}px`, "--lp-lane-w": `${lane}px`, "--lp-strip-h": `${stripH}px` } as React.CSSProperties}
+                  data-lp-canvas-mount
+                />
+                {/* 快捷出图卡片：浮在画布右上角（不盖检视面板与数据条，它们在画布容器外侧） */}
+                {quickImage && session && !preview && (
+                  <QuickImageGen
+                    key={quickImage.ptId}
+                    session={session}
+                    target={quickImage}
+                    pageId={id}
+                    designSpecId={record.settings.designSpecId ?? null}
+                    locked={ed.locked}
+                    onClose={() => setQuickImage(null)}
+                    onPickFromLibrary={() => (setQuickImage(null), setMedia({ kind: "image", mode: "replace" }))}
+                  />
+                )}
+              </div>
+            </div>
           </div>
           {!session && !ed.rejection && (
             <div className="absolute inset-0 flex items-center justify-center">
@@ -345,7 +425,7 @@ export function LandingPageEditorPage({ id, tab = "edit", data, refresh }: { id:
             </div>
           ))}
       </div>
-      {session && <CanvasSlots session={session} host={host} locked={ed.locked} busy={ed.aiRunning} readOnly={ed.readOnly} />}
+      {session && <CanvasSlots session={session} host={host} locked={ed.locked} busy={ed.aiRunning} readOnly={ed.readOnly} inspectorTop={dl.on ? <BlockDataCard dl={dl} /> : null} />}
       {handle && <SaveComponentDialog handle={handle} ptId={saveComp} onClose={() => setSaveComp(null)} onSaved={() => (setComponentsKey((k) => k + 1), setLeftTab("components"))} />}
       <MediaDialog pageId={id} kind={media?.kind ?? null} mode={media?.mode ?? "insert"} onClose={() => setMedia(null)} onPick={onMediaPick} designSpecId={record.settings.designSpecId ?? null} />
       <VersionsDrawer pageId={id} open={versionsOpen} onClose={() => setVersionsOpen(false)} canEdit={ed.canEdit} flush={draft.flush} onRestored={ed.reload} />

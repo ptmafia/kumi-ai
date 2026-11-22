@@ -139,6 +139,7 @@ export async function handleLandingPagesApi(req: IncomingMessage, res: ServerRes
   }
   if (parts.length === 3 && sub === "versions" && method === "GET") return send(res, { versions: await listVersions(ctx, id) }), true;
   if (parts.length === 5 && sub === "versions" && parts[4] === "html" && method === "GET") return send(res, await versionHtml(ctx, id, Number(parts[3]))), true;
+  if (parts.length === 5 && sub === "versions" && parts[4] === "source" && method === "GET") return send(res, await (await import("./service.ts")).versionSourceOf(ctx, id, Number(parts[3]))), true;
   if (parts.length === 5 && sub === "versions" && parts[4] === "restore" && method === "POST") return send(res, await restoreVersion(ctx, id, Number(parts[3]), ui)), true;
   if (parts.length === 3 && sub === "check" && method === "GET") return send(res, await (await import("./service.ts")).checkPage(ctx, id, ui)), true;
   if (parts.length === 3 && sub === "publish" && method === "POST") {

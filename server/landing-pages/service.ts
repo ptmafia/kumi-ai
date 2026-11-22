@@ -481,6 +481,12 @@ export async function versionRow(ctx: Context, row: LandingPageRow, version: num
   return v!;
 }
 
+/** 某一版的源（编辑器数据层按区块比对「画布上改过哪几块」用；与成品同一读权限） */
+export async function versionSourceOf(ctx: Context, id: string, version: number): Promise<{ source: string }> {
+  const { row } = await loadPage(ctx, id);
+  return { source: await versionSource(await versionRow(ctx, row, version)) };
+}
+
 /**
  * 某一版的成品（预览用）：版本里存下的成品原样给，读的时候从不重编（重编会把组件的新内容、读的人的可见性带进已发布的版本）；
  * 只有「存为版本」与发布（按操作人）会编出新成品。没有成品时 409

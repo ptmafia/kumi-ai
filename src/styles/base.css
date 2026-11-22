@@ -710,10 +710,11 @@
   overflow: hidden !important;
 }
 [data-lp-canvas-mount] > [data-pt-panel] {
-  left: 100% !important;
-  top: 0 !important;
+  /* 区块数据层打开时：停在数据条那一栏外侧（--lp-lane-w），并往上补齐画布上方那一条的高度（--lp-strip-h），仍占满整列 */
+  left: calc(100% + var(--lp-lane-w, 0px)) !important;
+  top: calc(-1 * var(--lp-strip-h, 0px)) !important;
   width: var(--lp-inspector-w, 300px) !important;
-  height: 100% !important;
+  height: calc(100% + var(--lp-strip-h, 0px)) !important;
   max-height: none !important;
   border: 0 !important;
   border-left: 1px solid var(--color-divider) !important;

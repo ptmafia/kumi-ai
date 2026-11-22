@@ -1,4 +1,5 @@
-import { ArrowLeft, BarChart3, ClipboardCheck, Eye, History, Monitor, PanelRight, PencilLine, Redo2, Send, Smartphone, TriangleAlert, Undo2 } from "lucide-react";
+import type { Ref } from "react";
+import { ArrowLeft, BarChart3, ChartBarDecreasing, ClipboardCheck, Eye, History, Monitor, PanelRight, PencilLine, Redo2, Send, Smartphone, TriangleAlert, Undo2 } from "lucide-react";
 import type { Device, LpEditorHandle } from "@ptengine/lp-editor";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -11,7 +12,7 @@ import { PreviewFramesButton } from "./PreviewFrames";
 
 /**
  * 落地页编辑器顶栏（静态稿 06）：← 落地页、名称、保存状态、阻止发布计数、撤销 / 重做、插入组、PC / 手机（焦点帧）、＋ 画布、
- * 页面检查、预览、版本、数据、发布…、AI 面板开关（窄时）。宽度不够时（compact）插入组收成一个菜单，次要按钮只留图标。
+ * 「区块数据」开关（与 PC / 手机同一行，默认关；Task 15）、页面检查、预览、版本、数据、发布…、AI 面板开关（窄时）。宽度不够时（compact）插入组收成一个菜单，次要按钮只留图标。
  */
 export function TopBar(p: {
   name: string;
@@ -35,6 +36,8 @@ export function TopBar(p: {
   onData: () => void;
   canPublish: boolean;
   aiToggle?: { open: boolean; onToggle: () => void };
+  /** 区块数据层开关（画布上每个区块旁显示 Ptengine 数据；快捷键 D） */
+  dataToggle?: { on: boolean; onToggle: () => void; ref?: Ref<HTMLButtonElement> };
 }) {
   const s = saveText(p.status, p.saveError);
   const focus: Device | null = p.handle?.focusFrame() ?? null;
@@ -106,6 +109,22 @@ export function TopBar(p: {
             ))}
           </div>
           <PreviewFramesButton handle={p.handle} widths={p.previewFrames} compact={p.compact} />
+          {p.dataToggle && (
+            <Button
+              ref={p.dataToggle.ref}
+              variant={p.dataToggle.on ? "primary" : "ghost"}
+              size={icon}
+              aria-pressed={p.dataToggle.on}
+              aria-keyshortcuts="D"
+              aria-label={t("区块数据")}
+              title={p.dataToggle.on ? t("关闭区块数据（D）") : t("区块数据：在画布上看每个区块的曝光率、停留和流失（D）")}
+              onClick={p.dataToggle.onToggle}
+              data-lp-data-toggle={p.dataToggle.on ? "on" : "off"}
+            >
+              <ChartBarDecreasing />
+              {!p.compact && t("区块数据")}
+            </Button>
+          )}
         </div>
       )}
       {!p.preview && (

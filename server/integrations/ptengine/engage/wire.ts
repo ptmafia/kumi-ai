@@ -16,7 +16,7 @@
  *   POST assemble_experience、GET assemble_experience/status、POST update_experience、POST update_experience_rates、POST update_experience_creatives、
  *   POST preview_inline_version、GET experience/:id
  */
-import { gunzipSync } from "node:zlib";
+import { safeGunzip } from "../../../engine/safe-zip.ts";
 import { wireChangesProblem } from "../../../../shared/abtests/diff.ts";
 
 export const ENGAGE_DETAIL_QUERY =
@@ -109,7 +109,7 @@ const V4_UPDATE_KEYS = ["id", "trafficMode", "versions", "goals", "antiFlicker",
 export function decodeGzipBase64(s: unknown): unknown {
   if (typeof s !== "string" || s.length > 3 * 1024 * 1024) return null;
   try {
-    return JSON.parse(gunzipSync(Buffer.from(s, "base64"), { maxOutputLength: 2 * 1024 * 1024 }).toString("utf8"));
+    return JSON.parse(safeGunzip(Buffer.from(s, "base64"), 2 * 1024 * 1024).toString("utf8"));
   } catch {
     return null;
   }

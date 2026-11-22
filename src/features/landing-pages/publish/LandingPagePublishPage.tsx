@@ -15,6 +15,7 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { t } from "@/lib/i18n";
+import { scrollMotion } from "@/lib/motion";
 import { Section } from "@/features/forms/publish/ui";
 import { checkLandingPage, landingVersions, publishLandingPage, unpublishLandingPage, updateLandingSettings } from "../api";
 import { hostingLabel, LP_STATUS } from "../model";
@@ -96,7 +97,7 @@ export function LandingPagePublishPage({ record, canEdit, section: rawSection, o
   const requestPublish = () => {
     const blocking = check ? check.blocking.filter((b) => b.rule !== TITLE_RULE).length : null;
     if (blocking === 0) return setPublishOpen(true);
-    document.querySelector("[data-lp-publish-check]")?.scrollIntoView({ behavior: "smooth", block: "center" });
+    document.querySelector("[data-lp-publish-check]")?.scrollIntoView({ behavior: scrollMotion(), block: "center" });
     toast.info(blocking === null ? t("发布前检查还没做完，稍等一下") : t("先处理发布前检查里的问题"));
   };
   return (

@@ -7,11 +7,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { AlarmClock, AppWindow, Blocks, Bot, BookOpen, Brain, Cable, ClipboardCheck, ClipboardList, Cpu, Earth, File, FileArchive, FileAudio, FileCode, FileImage, FileSpreadsheet, FileText, FileVideoCamera, Folder, LayoutPanelTop, LayoutTemplate, Lightbulb, ListChecks, MessageSquareText, MessagesSquare, Network, Palette, PanelLeftDashed, PanelsTopLeft, Presentation, Radar, Server, Table2, Wrench } from "lucide-react";
+import { AlarmClock, AppWindow, Blocks, Bot, BookOpen, Brain, Cable, ClipboardCheck, ClipboardList, Cpu, Earth, File, FileArchive, FileAudio, FileCode, FileImage, FileSpreadsheet, FileText, FileVideoCamera, Folder, LayoutPanelTop, LayoutTemplate, Lightbulb, ListChecks, MessageSquareText, MessagesSquare, Network, Palette, PanelLeftDashed, PanelsTopLeft, Presentation, Radar, Server, SquareSplitHorizontal, Table2, Wrench } from "lucide-react";
 import { AssetTypeIcon, FILE_ICON, KIND_ICON, assetIcon, fileIconKind } from "../src/features/assets/assetIcon.ts";
 import type { AssetKind } from "../shared/types.ts";
 
-const ALL_KINDS: AssetKind[] = ["folder", "page", "file", "app", "message", "table", "conversation", "agent", "skill", "tool", "mcp", "integration", "provider", "memory", "template", "evalset", "review", "ontology", "automation", "ui_config", "form", "landing_page", "lp_component", "plan", "design_spec", "ptengine_profile", "domain"];
+const ALL_KINDS: AssetKind[] = ["folder", "page", "file", "app", "message", "table", "conversation", "agent", "skill", "tool", "mcp", "integration", "provider", "memory", "template", "evalset", "review", "ontology", "automation", "ui_config", "form", "landing_page", "lp_component", "plan", "design_spec", "ptengine_profile", "domain", "ab_test"];
 
 test("每种资产类型都有自己的图标，互不相同", () => {
   assert.deepEqual(Object.keys(KIND_ICON).sort(), [...ALL_KINDS].sort());
@@ -45,6 +45,7 @@ test("每种资产类型都有自己的图标，互不相同", () => {
       design_spec: Palette,
       ptengine_profile: Radar,
       domain: Earth,
+      ab_test: SquareSplitHorizontal,
     },
   );
   assert.equal(new Set(Object.values(KIND_ICON)).size, ALL_KINDS.length, "两种类型用了同一个图标");

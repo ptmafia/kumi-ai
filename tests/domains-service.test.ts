@@ -543,6 +543,52 @@ test("check now while background check running：后台正在检测时立即检�
   assert.equal((await app.request(`/domains/${id}/check`, "POST")).status, 200);
 });
 
+test("moving a domain into a folder does not redeploy its pages：域名资产拖进目录走子树语义，不排 lp_code_redeploy、不动重新部署进度", async () => {
+  const host = "lp.move-a.com";
+  const id = await activeDomain(host);
+  const page = await app.request("/landing-pages", "POST", { name: "移动页" });
+  await repo(LandingPages).update({ id: page.body.id }, { publishedVersion: 1, host: "edge", domainId: id, path: "/", publishedUrl: `https://${host}/` });
+  const folder = await createAsset(ctx, "folder", "移动目录", {});
+  await patchAsset(ctx, id, { parentId: folder.id });
+  await patchAsset(ctx, id, { parentId: null });
+  assert.equal(await getJob(ws, "lp_code_redeploy", id), null);
+  assert.equal((await S.domainView(ctx, id)).redeploy, null);
+  await repo(LandingPages).update({ id: page.body.id }, { publishedVersion: null, domainId: null, path: null });
+});
+
+test("trash during a running check reruns at once：检测进行中进回收站，那一轮写回后马上再跑去释放主机名", async () => {
+  const host = "lp.midtrash-a.com";
+  const id = await activeDomain(host);
+  await drain();
+  await repo(ScheduledJobs).update({ workspaceId: ws, kind: S.CHECK_JOB, key: id }, { nextRunAt: T });
+  // 读主机名时被限流 1 秒（请求内等一次再试）：检测这段时间里进回收站
+  fake.rateLimitNext(1, 1);
+  const running = _tickSchedulerOnce(T);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal((await app.request(`/assets/${id}`, "DELETE")).status, 200);
+  await running;
+  const job = await getJob(ws, S.CHECK_JOB, id);
+  assert.ok(job && Number(job.nextRunAt) <= T + 1000, "马上再跑");
+  T += 1000;
+  await drain();
+  assert.equal(fake.hostname(host), undefined);
+  assert.equal(await repo(DomainClaims).findOneBy({ host }), null);
+});
+
+test("delete or rebind needs edit on the bound profile：没有所绑档案编辑权限时删除（含资产回收站路径）与换档案都 403", async () => {
+  const editor = await app.addMember("editor");
+  const profile = await seedProfile("受限站");
+  const r = await add("lp.boundperm-a.com", {}, editor);
+  assert.equal(r.status, 200, r.text);
+  await repo(Domains).update({ id: r.body.id }, { profileAssetId: profile });
+  assert.equal((await app.request(`/domains/${r.body.id}`, "DELETE", undefined, editor)).status, 403);
+  assert.equal((await app.request(`/assets/${r.body.id}`, "DELETE", undefined, editor)).status, 403);
+  assert.equal((await app.request(`/domains/${r.body.id}`, "PATCH", { profileAssetId: null }, editor)).status, 403);
+  // 有权限的人（所有者）能删
+  await repo(Domains).update({ id: r.body.id }, { profileAssetId: null });
+  assert.equal((await app.request(`/domains/${r.body.id}`, "DELETE", undefined, editor)).status, 200);
+});
+
 test("limit 20 per workspace：最多 20 个（不含回收站），满了 409；回收站里的恢复时也算", async () => {
   // 目录里有一个域名在回收站：满了以后随目录恢复也算上限
   const parked = await S.addDomain(ctx, { host: "lp.parked-a.com" });

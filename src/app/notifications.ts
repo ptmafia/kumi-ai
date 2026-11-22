@@ -190,6 +190,10 @@ export function notificationText(n: Pick<NotificationItem, "kind" | "actorName" 
       if (n.data.reason === "SSL_EXPIRED") return t("域名 {name} 的 HTTPS 证书已过期，页面暂时打不开：打开域名点「重新签发」", { name });
       if (n.data.reason === "SSL_FAILED" || n.data.reason === "CAA_BLOCKED") return t("域名 {name} 的 HTTPS 证书没能签发：打开域名看原因，修好后点「重新签发」", { name });
       if (n.data.reason === "HOSTNAME_BLOCKED") return t("域名 {name} 被停用了，页面打不开：请联系 Kumi 支持", { name });
+      if (n.data.reason === "OWNERSHIP_NOT_FOUND" || n.data.reason === "OWNERSHIP_MISMATCH") return t("域名 {name} 7 天内没有重新完成所有权验证：打开域名，按接入指引检查 TXT 记录", { name });
+      if (n.data.reason === "HOSTNAME_TAKEN_KUMI") return t("域名 {name} 已被另一个 Kumi 工作空间接入：确认这个域名归谁使用后再处理", { name });
+      if (n.data.reason === "HOSTNAME_REJECTED") return t("域名 {name} 不能接入：打开域名查看原因", { name });
+      if (n.data.reason !== "CNAME_NOT_FOUND" && n.data.reason !== "CNAME_WRONG_TARGET" && n.data.reason) return t("域名 {name} 需要处理：打开域名查看原因", { name });
       return t("域名 {name} 的 CNAME 不再指向 Kumi，页面打不开了：打开域名按提示修改 DNS", { name });
     case "domain_expired":
       return t("域名 {name} 7 天内没有完成验证，已过期：打开域名点「重新开始」", { name });

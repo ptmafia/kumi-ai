@@ -39,5 +39,9 @@ const dict: Record<string, string> = {
   "域名 {name} 还没有登记进 Ptengine 档案的采集范围，这个域名上的页面暂时不会被 Ptengine 采集": "The domain {name} isn't registered in the Ptengine profile's tracked domains yet, so Ptengine won't track pages on it for now",
   "自定义域名对账发现 {count} 个没有对应域名的主机名（{name}），没有自动删除：请查看服务端日志核对后手动处理": "Custom domain reconciliation found {count} hostnames with no matching domain ({name}). They weren't deleted automatically. Check the server logs and clean them up manually",
   "先按接入指引修改 DNS：CNAME 指向 Kumi 之后会自动恢复，不需要重新签发": "Update DNS as shown in the setup guide first. Once the CNAME points to Kumi it recovers automatically, so there's no need to reissue",
+  "域名 {name} 7 天内没有重新完成所有权验证：打开域名，按接入指引检查 TXT 记录": "The domain {name} wasn't re-verified within 7 days. Open the domain and check the TXT record as shown in the setup guide",
+  "域名 {name} 已被另一个 Kumi 工作空间接入：确认这个域名归谁使用后再处理": "The domain {name} is connected by another Kumi workspace. Confirm who should use it before taking action",
+  "域名 {name} 不能接入：打开域名查看原因": "The domain {name} can't be connected. Open the domain to see why",
+  "域名 {name} 需要处理：打开域名查看原因": "The domain {name} needs attention. Open the domain to see why",
 };
 export default dict;

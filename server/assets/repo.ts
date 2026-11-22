@@ -845,6 +845,8 @@ export async function restoreAsset(ctx: Context, id: string): Promise<LoadedAsse
     }
   });
   if (rooted) await afterMoved(ctx, [a.id]);
+  // 恢复钩子在事务里排的后台任务（例如域名重新检测）：提交后叫醒一次定时任务循环（pg 下提交前别的连接看不到）
+  (await import("../engine/scheduler.ts")).kickScheduler();
   return reload(ctx, id);
 }
 

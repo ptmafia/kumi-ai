@@ -28,7 +28,7 @@ import { lockTree } from "../assets/paths";
 import { notify, type NotificationKind } from "../assets/notifications.ts";
 import { platformDomainsConfig, type PlatformDomains } from "../engine/cloudflare-platform.ts";
 import { ensureJob, getJob, kickScheduler, removeJob, schedulerNow } from "../engine/scheduler.ts";
-import { giveBack, peekRate, rateLimit, tryAcquire } from "../cluster/ratelimit.ts";
+import { giveBack, rateLimit, tryAcquire } from "../cluster/ratelimit.ts";
 import { hostToUnicode, isHostError, type HostError } from "../../shared/domains/host.ts";
 import { fullUrl } from "../../shared/domains/path.ts";
 import {
@@ -335,7 +335,8 @@ async function checkOnce(workspaceId: string, id: string): Promise<number | null
     return t + nextDelay(from, since, t)!;
   } catch (e) {
     if (isTransient(e)) {
-      await patchRow(row, { lastCheckAt: t, lastCheckCode: "CF_UNAVAILABLE" }, row.status as DomainStatus).catch(() => undefined);
+      // 「需要处理」时保留原因（否则界面的下一步会从重新签发变成改 DNS）
+      await patchRow(row, { lastCheckAt: t, ...(row.status === "attention" ? {} : { lastCheckCode: "CF_UNAVAILABLE" as const }) }, row.status as DomainStatus).catch(() => undefined);
       return t + Math.max(e.retryAfterMs ?? MIN, 10_000);
     }
     throw e;
@@ -397,6 +398,9 @@ export function nextActionOf(row: Pick<DomainRow, "status" | "lastCheckCode">): 
       return "publish";
     case "attention":
       if (row.lastCheckCode === "HOSTNAME_BLOCKED") return "contact_support";
+      // 曾连上过的域名 7 天没重新验证转来的：所有权记录没找到 → 设 DNS；被别的工作空间认领 / 不被接受 → 处理冲突
+      if (row.lastCheckCode === "OWNERSHIP_NOT_FOUND" || row.lastCheckCode === "OWNERSHIP_MISMATCH") return "set_dns";
+      if (row.lastCheckCode === "HOSTNAME_TAKEN_KUMI" || row.lastCheckCode === "HOSTNAME_REJECTED") return "resolve_conflict";
       return row.lastCheckCode === "SSL_FAILED" || row.lastCheckCode === "SSL_EXPIRED" || row.lastCheckCode === "CAA_BLOCKED" ? "reissue" : "fix_dns";
     default:
       return "restart";
@@ -414,7 +418,9 @@ export async function domainView(ctx: Context, id: string): Promise<DomainView> 
   }
   const { pages, hidden } = await pagesOf(ctx, id);
   const job = await getJob(ctx.workspaceId, CHECK_JOB, id);
-  const since = await sinceOf(row);
+  // 只读：任务行不在 / 没有计时起点时按现在算，不写库、不告警（写回只在检测里做）
+  const ps = payloadOf(job?.payload).since;
+  const since = Number.isFinite(ps) ? Number(ps) : clock();
   const status = row.status as DomainStatus;
   return {
     id,
@@ -546,19 +552,23 @@ export async function checkNow(ctx: Context, id: string): Promise<DomainView> {
   requireRun(ctx);
   requireConfig();
   await loadDomain(ctx, id, "view");
-  // 后台正在检测这个域名：不占「立即检测」的名额，直接说正在检测
-  const busy = () => fail(409, "正在检测这个域名，请稍后再试", undefined, { code: "domain_busy" });
-  if ((await peekRate(`domain-check-run:${id}`)).n > 0) busy();
-  const rl = await rateLimit(`domain-check:${id}`, 1, CHECK_NOW_WINDOW_MS);
-  if (!rl.ok) fail(429, "刚检测过，{n} 秒后可以再检测一次", { n: rl.retryAfter }, { code: "domain_check_throttled", details: { retryAfter: rl.retryAfter } });
-  let r: CheckOutcome;
+  // 先拿租约再扣名额：后台正在检测这个域名时直接说正在检测，不占「立即检测」的名额
+  const lease = `domain-check-run:${id}`;
+  if (!(await tryAcquire(lease, 1, CHECK_LEASE_MS))) fail(409, "正在检测这个域名，请稍后再试", undefined, { code: "domain_busy" });
+  let next: number | null;
   try {
-    r = await runCheck(ctx.workspaceId, id);
-  } catch (e) {
-    log.warn("[domains] 立即检测失败", { domainId: id, err: e instanceof Error ? e.message : String(e) });
-    fail(502, "证书与域名服务调用失败，请稍后再试", undefined, { code: "domain_service_error" });
+    const rl = await rateLimit(`domain-check:${id}`, 1, CHECK_NOW_WINDOW_MS);
+    if (!rl.ok) fail(429, "刚检测过，{n} 秒后可以再检测一次", { n: rl.retryAfter }, { code: "domain_check_throttled", details: { retryAfter: rl.retryAfter } });
+    try {
+      next = await checkOnce(ctx.workspaceId, id);
+    } catch (e) {
+      log.warn("[domains] 立即检测失败", { domainId: id, err: e instanceof Error ? e.message : String(e) });
+      fail(502, "证书与域名服务调用失败，请稍后再试", undefined, { code: "domain_service_error" });
+    }
+  } finally {
+    await giveBack(lease).catch(() => undefined);
   }
-  if (!r!.ran) busy();
+  const r = { nextRunAt: next! };
   if (r!.nextRunAt === null) await removeJob(ctx.workspaceId, CHECK_JOB, id);
   else await scheduleCheck(ctx.workspaceId, id, r!.nextRunAt);
   return domainView(ctx, id);
@@ -691,6 +701,11 @@ function hasPagesError(pages: DomainPageRef[], hidden: number): ApiError {
 
 /** 进回收站前（事务内）：有已发布页面就拦；否则排一次检测，由它释放主机名（Cloudflare 调用不放在事务里） */
 export async function beforeTrashDomain(ctx: Context, id: string): Promise<void> {
+  // 经资产回收站 / 删目录删除也要对所绑档案有编辑权限（同 deleteDomain，§3.8）；系统维护跳过
+  if (!ctx.system) {
+    const row = await repo(Domains).findOne({ where: { id, workspaceId: ctx.workspaceId }, select: { id: true, profileAssetId: true } });
+    if (row) await assertBoundProfileEditable(ctx, row);
+  }
   const { pages, hidden, all } = await pagesOf(ctx, id);
   if (all.length) throw hasPagesError(pages, hidden);
   // 改 payload（带 trashedAt）：这一刻正在跑的那一轮检测写回时发现 payload 变了，会马上再跑一次去释放（jobs.ts 用 expectPayload）

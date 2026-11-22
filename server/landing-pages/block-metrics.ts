@@ -12,26 +12,30 @@
 //   - 页面级：page_insight（同一地址、全部设备）。区块配置不是 written 时只有它。
 //   - 时间：默认「这一版上线以来」（这一版 publishedAt 那天到今天，档案时区；Ptengine 只收日期，两端都含）。选了更早的起点时标 spansVersions：
 //     更早的访问也按这一版的区块位置算。
-//   - 上一版对比：页面级按上一版在线的日期实时取；区块级用冻结的数据——改版写入新的区块配置之前，后台任务先把上一版的区块数据冻结一份
-//     （freezeVersionMetrics，供 blocks.ts runBlockConfig 在覆盖 / 离开旧配置之前调用），写入后 Ptengine 就只能按新坐标算了。
+//   - 上一版对比：页面级按上一版在线的日期实时取（上一版不在同一地址时不给）；区块级用冻结的数据——改版写入新的区块配置之前，后台任务先把上一版的
+//     区块数据冻结一份（freezeVersionMetrics，blocks.ts runBlockConfig 在覆盖 / 离开旧配置之前调用；冻结带上档案的转化目标，存原始计数），
+//     写入后 Ptengine 就只能按新坐标算了。冻结按「版本 + 这段在线的起点」认：同一版回滚后再上线会重新冻结覆盖。
+//   - 档案标着未开通新版分析且检查已久：取数时顺带只读探测一次；对档案有 view 的人也能手动只读重新检查（共享限流）。
 //   - 缓存：同参数 5 分钟（server/ontology/live-cache.ts，同查询合并），键不含调用者（权限先查过，数据人人相同）；
 //     「刷新」按作用域 lp:<页面 id> 失效，经跨节点失效通道让所有节点一起丢掉这页的缓存。
 import { repo } from "../db/data-source.ts";
-import { Assets, Domains, LandingPageBlockConfigs, LandingPages, LandingPageVersions, PtengineProfiles, Users, type DomainRow, type LandingPageBlockConfigRow, type LandingPageRow, type LandingPageVersionRow } from "../db/entities.ts";
+import { Assets, Domains, LandingPageBlockConfigs, LandingPages, LandingPageVersions, Memberships, PtengineProfiles, Users, type DomainRow, type LandingPageBlockConfigRow, type LandingPageRow, type LandingPageVersionRow } from "../db/entities.ts";
 import { getBlobText, putBlob } from "../blobs/store.ts";
 import { ApiError, fail, now, requireEdit, ROLE_RANK, type Context } from "../store";
 import { getAsset, type LoadedAsset } from "../assets/repo.ts";
 import { log } from "../log";
+import { rateLimit } from "../cluster/ratelimit.ts";
 import { cacheGet, cacheKeyOf, cachePut, invalidateLiveScope, liveGeneration, liveScopeGeneration, singleFlight } from "../ontology/live-cache.ts";
 import { loadProfile, noteV5Status, ptengineAppUrl, type LoadedProfile } from "../integrations/ptengine/profiles.ts";
 import { profileQuery, type ProfileQueryResult } from "../integrations/ptengine/source.ts";
 import { blockConfigWriteEnabled } from "../integrations/ptengine/proxy.ts";
-import { BLOCK_CONFIG_JOB, ptengineUrlKey, queueBlockConfig, versionBlocks, type BlockConfigSnapshot } from "./blocks.ts";
+import { BLOCK_CONFIG_JOB, MEASURE_FAILS_MAX, ptengineUrlKey, queueBlockConfig, versionBlocks, type BlockConfigSnapshot } from "./blocks.ts";
 import {
   BLOCK_DATA_DELAY_MIN,
   BLOCK_LOW_SAMPLE,
   BLOCK_METRICS_CACHE_MS,
   BLOCK_RANGE_MAX_DAYS,
+  V5_RECHECK_STALE_MIN,
   type AnalysisAction,
   type AnalysisActionKind,
   type AnalysisLevel,
@@ -45,6 +49,7 @@ import {
   type BlockRangeKind,
   type BlockStatus,
   type FrozenBlockMetrics,
+  type FrozenBlockRow,
   type PageMetricValues,
 } from "../../shared/landing-pages/block-metrics.ts";
 
@@ -110,9 +115,19 @@ async function resolve(ctx: Context, pageId: string): Promise<Resolved> {
     }
   }
   const config = await repo(LandingPageBlockConfigs).findOneBy({ pageId: p.id, workspaceId: ws });
+  // 域名：看得到（view）才给 id、才能打开 / 重新检查；不能做时找域名所有者
+  const domAsset = domain ? await getAsset(asUser(ctx), domain.id, { need: "view", withData: false }).catch(() => null) : null;
+  const domOwnerId = domain ? (domAsset?.ownerId ?? (await repo(Assets).findOne({ where: { id: domain.id, workspaceId: ws }, select: { id: true, ownerId: true } }))?.ownerId) : null;
 
   const pageOwner = async () => ({ name: (await nameOf(asset.ownerId)) ?? "" });
   const profileOwner = async () => ({ name: (await nameOf(profAsset?.ownerId)) ?? "" });
+  const domainOwner = async () => ({ name: (await nameOf(domOwnerId)) ?? "" });
+  /** 看不到档案时找谁：页面所有者（就是自己时找工作空间所有者）——档案所有者是谁也属于看不到的信息 */
+  const accessContact = async () => {
+    if (asset.ownerId && asset.ownerId !== ctx.userId) return pageOwner();
+    const o = await repo(Memberships).findOne({ where: { workspaceId: ws, role: "owner" }, select: { userId: true } });
+    return { name: (await nameOf(o?.userId)) ?? "" };
+  };
   const editor = ROLE_RANK[ctx.role] >= ROLE_RANK.editor;
   const pageEdit = canEdit(asset.permission) && editor;
   // 写 Ptengine 档案（接管 / 重新写区块配置）：要登录（不收 API Key）、编辑者以上、对页面与档案都有 edit——与 blocks.ts 的写入身份同一口径
@@ -130,7 +145,7 @@ async function resolve(ctx: Context, pageId: string): Promise<Resolved> {
     url: p.publishedVersion ? p.publishedUrl : null,
     publishedAt: version?.publishedAt == null ? null : Number(version.publishedAt),
     draftChanged: !!version && version.sourceSha !== p.draftSha,
-    domain: domain ? { id: domain.id, host: domain.host } : null,
+    domain: domain ? { id: domAsset ? domain.id : null, host: domain.host } : null,
     profile: profile ? { id: profile.asset.id, name: profile.asset.name, sid: profile.row.sid } : null,
     readyAt: null as number | null,
     pending: false,
@@ -148,24 +163,25 @@ async function resolve(ctx: Context, pageId: string): Promise<Resolved> {
 
   if (!p.publishedVersion || !version) return out("not_published", "none", [await action("publish", pageEdit)]);
   if (!domain) return out("kumi_address", "none", [await action("publish_to_domain", pageEdit)]);
-  if (domain.status !== "active") return out("domain_issue", "none", [await action("open_domain", true)]);
+  if (domain.status !== "active") return out("domain_issue", "none", [await action("open_domain", !!domAsset, {}, domainOwner)]);
   if (!profAsset || profAsset.deletedAt) {
-    const domEdit = editor && (await getAsset(asUser(ctx), domain.id, { need: "edit", withData: false }).then(() => true).catch(() => false));
-    return out("no_profile", "none", [await action("choose_profile", domEdit, { api: `/domains/${domain.id}` })]);
+    const domEdit = editor && canEdit(domAsset?.permission);
+    return out("no_profile", "none", [await action("choose_profile", domEdit, domEdit ? { api: `/domains/${domain.id}` } : {}, domainOwner)]);
   }
-  if (hidden || !profile) return out("no_access", "none", [await action("request_access", false, {}, profileOwner)]);
+  if (hidden || !profile) return out("no_access", "none", [await action("request_access", false, {}, accessContact)]);
   const prof = profile;
   if (prof.row.status !== "connected" || !prof.row.secret)
     return out("reconnect", "none", [await action("reconnect", prof.asset.permission === "manage" && !ctx.apiKeyId, {}, profileOwner)], { reason: prof.row.statusReason ?? null });
   if (domain.ptengineReg !== "covered")
     return out("awaiting_registration", "none", [
       await action("open_ptengine_settings", true, { href: ptengineAppUrl(prof.row.sid) }),
-      await action("recheck_registration", ROLE_RANK[ctx.role] >= ROLE_RANK.member && !ctx.apiKeyId, { api: `/domains/${domain.id}/ptengine/recheck` }),
+      await action("recheck_registration", !!domAsset && ROLE_RANK[ctx.role] >= ROLE_RANK.member && !ctx.apiKeyId, domAsset ? { api: `/domains/${domain.id}/ptengine/recheck` } : {}, domainOwner),
     ]);
   if (prof.row.v5Status === "not_enabled")
     return out("v5_not_enabled", "none", [
       await action("enable_v5", true, { href: ptengineAppUrl(prof.row.sid) }),
-      await action("recheck_v5", profEdit, { api: `/ptengine/profiles/${prof.asset.id}/init/retry` }, profileOwner),
+      // 只读探测：对档案有 view 就能点（走到这里已经看得到档案）
+      await action("recheck_v5", true, { api: `/landing-pages/${p.id}/analysis/recheck` }),
     ]);
 
   // 页面级从这里起就能取；区块级看区块配置写没写进去（只有 written 表示 Ptengine 的 page_block_config 里有 Kumi 写的配置）
@@ -178,12 +194,15 @@ async function resolve(ctx: Context, pageId: string): Promise<Resolved> {
     return out("blocks_pending", "page", pending ? [] : [await writeAct()], { pending });
   }
   const cfg = config!;
-  if (cfg.status === "computed") return out("blocks_waiting_ptengine", "page", []);
-  if (cfg.status === "conflict") return out("blocks_conflict", "page", [await action("takeover_blocks", pageEdit && profEdit, { api: `/landing-pages/${p.id}/block-config/takeover` }, profileOwner)]);
-  if (cfg.status === "denied") return out("blocks_denied", "page", [await writeAct()], { reason: cfg.reason });
-  if (cfg.status !== "written") return out("blocks_failed", "page", [await writeAct()], { reason: cfg.status === "reconnect" ? "reconnect" : (cfg.reason ?? null) });
+  // Ptengine 里现在放着的是不是线上这一版的配置（writtenVersion / writtenConfigSha，Task 12：之后落的 denied / reconnect / conflict 不改它们）——
+  // 是的话即使最近一次写入没成，区块数据照样能取
+  const live = cfg.writtenVersion === p.publishedVersion && !!cfg.writtenConfigSha && !!cfg.writtenAt;
+  const level: AnalysisLevel = live && cfg.blocks > 0 ? "blocks" : "page";
+  if (cfg.status === "computed") return out("blocks_waiting_ptengine", level, []);
+  if (cfg.status === "conflict") return out("blocks_conflict", level, [await action("takeover_blocks", pageEdit && profEdit, { api: `/landing-pages/${p.id}/block-config/takeover` }, profileOwner)]);
+  if (cfg.status === "denied") return out("blocks_denied", level, [await writeAct()], { reason: cfg.reason });
+  if (cfg.status !== "written") return out("blocks_failed", level, [await writeAct()], { reason: cfg.status === "reconnect" ? "reconnect" : (cfg.reason ?? null) });
 
-  const level: AnalysisLevel = cfg.blocks > 0 ? "blocks" : "page";
   const since = Math.max(Number(version.publishedAt ?? 0), Number(cfg.writtenAt ?? 0));
   const readyAt = since + BLOCK_DATA_DELAY_MIN * 60_000;
   const extra = { blocks: cfg.blocks };
@@ -193,6 +212,31 @@ async function resolve(ctx: Context, pageId: string): Promise<Resolved> {
 
 /** 一页的分析状态（发布页、编辑器、Agent 共用）：对页面有 view 才能看 */
 export async function analysisState(ctx: Context, pageId: string): Promise<AnalysisState> {
+  return (await resolve(ctx, pageId)).state;
+}
+
+/** 同一个档案的「重新检查新版分析」多久最多一次（跨节点共享） */
+const V5_RECHECK_WINDOW_MS = 60_000;
+
+/**
+ * 只读重新检查档案的新版分析开通情况（POST /api/landing-pages/:id/analysis/recheck；对页面与档案有 view 即可）：只在 v5_not_enabled 时探测
+ * （与导入后初始化同一个只读探测 init.ts probeV5，结果写回档案），同一档案每分钟最多一次（跨节点）。auto：取区块数据时顺带的，被限流或探测失败都不报错。
+ */
+export async function recheckV5(ctx: Context, pageId: string, o: { auto?: boolean } = {}): Promise<AnalysisState> {
+  const r = await resolve(ctx, pageId);
+  if (r.state.state !== "v5_not_enabled" || !r.profile) return r.state;
+  const rl = await rateLimit(`lp-v5-recheck:${r.profile.asset.id}`, 1, V5_RECHECK_WINDOW_MS);
+  if (!rl.ok) {
+    if (o.auto) return r.state;
+    fail(429, "刚检查过，{n} 秒后可以再检查一次", { n: rl.retryAfter }, { code: "lp_v5_recheck_throttled", details: { retryAfter: rl.retryAfter } });
+  }
+  try {
+    const { probeV5 } = await import("../integrations/ptengine/init.ts");
+    await probeV5(ctx.workspaceId, r.profile.asset.id);
+  } catch (e) {
+    if (!o.auto) throw e;
+    log.warn("[landing-pages] 顺带检查新版分析没成功", { pageId, err: e instanceof ApiError ? e.code : e instanceof Error ? e.message : String(e) });
+  }
   return (await resolve(ctx, pageId)).state;
 }
 
@@ -228,9 +272,13 @@ const num = (v: unknown): number => {
 };
 const timeRange = (from: string, to: string) => ({ key: "custom", startTime: from, endTime: to });
 
+const r4 = (x: number) => Math.round(x * 10_000) / 10_000;
+/** 一行的列取值器（按 metadata.column_meta 的列名） */
+const cols = (r: ProfileQueryResult) => (n: string) => r.columns.indexOf(n);
+
 /** page_block_metrics 的行 → 块名 → 指标 */
 function blockRowsByName(r: ProfileQueryResult, goal: string | null): Map<string, BlockMetricValues> {
-  const at = (n: string) => r.columns.indexOf(n);
+  const at = cols(r);
   const [iName, iImp, iImpRate, iExit, iExitRate, iStay] = ["blockName", "impressionNumber", "impressionRate", "exitNumber", "exitRate", "avgStayTime"].map(at);
   const iCv = goal ? at(`goal_${goal}_rate`) : -1;
   const out = new Map<string, BlockMetricValues>();
@@ -248,10 +296,48 @@ function blockRowsByName(r: ProfileQueryResult, goal: string | null): Map<string
   }
   return out;
 }
+/** page_block_metrics 的行 → 块名 → 冻结用的原始计数（设备浏览数由曝光率反推；各转化目标的次数与比率） */
+function frozenRowsByName(r: ProfileQueryResult, goals: string[]): Map<string, Omit<FrozenBlockRow, "id">> {
+  const at = cols(r);
+  const [iName, iImp, iImpRate, iExit, iExitRate, iStay] = ["blockName", "impressionNumber", "impressionRate", "exitNumber", "exitRate", "avgStayTime"].map(at);
+  const out = new Map<string, Omit<FrozenBlockRow, "id">>();
+  if (iName < 0) return out;
+  for (const row of r.rows) {
+    if (!Array.isArray(row)) continue;
+    const imp = num(row[iImp]);
+    const exits = num(row[iExit]);
+    const ir = num(row[iImpRate]);
+    const er = num(row[iExitRate]);
+    const devicePv = ir > 0 ? Math.round(imp / ir) : er > 0 ? Math.round(exits / er) : null;
+    const g: Record<string, { count: number; rate: number }> = {};
+    for (const id of goals) {
+      const ic = at(`goal_${id}_count`);
+      const ir2 = at(`goal_${id}_rate`);
+      if (ic >= 0 || ir2 >= 0) g[id] = { count: num(row[ic]), rate: num(row[ir2]) };
+    }
+    out.set(String(row[iName]), { impressions: imp, exits, avgStaySec: num(row[iStay]), devicePv, goals: g });
+  }
+  return out;
+}
+/** 冻结的一块 → 指标（比率按原始计数重算；转化率取这个目标冻结时的比率，没冻结这个目标为 null） */
+const frozenValues = (f: FrozenBlockRow, goal: string | null): BlockMetricValues => ({
+  impressions: f.impressions,
+  impressionRate: f.devicePv ? r4(f.impressions / f.devicePv) : 0,
+  avgStaySec: f.avgStaySec,
+  exits: f.exits,
+  exitRate: f.devicePv ? r4(f.exits / f.devicePv) : 0,
+  conversionRate: goal ? (f.goals[goal]?.rate ?? null) : null,
+});
 /** 回答里列出的、这个设备上配置了的块名（metadata.configuredBlocks：没有访问记录的块也在里面） */
 function configuredNames(r: ProfileQueryResult, device: BlockDevice): Set<string> {
   const list = Array.isArray(r.metadata.configuredBlocks) ? (r.metadata.configuredBlocks as { deviceType?: unknown; blockName?: unknown }[]) : [];
   return new Set(list.filter((b) => String(b?.deviceType ?? "") === device).map((b) => String(b?.blockName ?? "")));
+}
+/** Ptengine 认不出这个转化目标时会在 metadata.warnings 里列出它的编号（按编号判断，不认文字） */
+function rejectUnknownGoal(r: ProfileQueryResult, goal: string | null): void {
+  if (!goal) return;
+  const warnings = Array.isArray(r.metadata.warnings) ? r.metadata.warnings.map(String) : [];
+  if (warnings.some((w) => w.includes(goal))) fail(400, "转化目标的编号不对", undefined, { code: "invalid_goal" });
 }
 /** page_insight 的第一行 → 页面级指标 */
 function pageMetricsOf(r: ProfileQueryResult, goal: string | null): PageMetricValues {
@@ -267,7 +353,6 @@ function averageOf(list: BlockMetricValues[]): BlockMetricValues | null {
   const sum = (f: (m: BlockMetricValues) => number) => list.reduce((s, m) => s + f(m), 0);
   const imp = sum((m) => m.impressions);
   const cvs = list.map((m) => m.conversionRate).filter((c): c is number => c !== null);
-  const r4 = (x: number) => Math.round(x * 10_000) / 10_000;
   return {
     impressions: Math.round(imp / n),
     impressionRate: r4(sum((m) => m.impressionRate) / n),
@@ -293,12 +378,23 @@ async function liveVersions(ws: string, pageId: string): Promise<LandingPageVers
   return rows.filter((v) => v.publishedAt != null).sort((a, b) => Number(a.publishedAt) - Number(b.publishedAt));
 }
 
+/**
+ * 一版在线的日期段（档案时区，两端都含）：从它上线那天到下一版上线那天；跨两天以上时结束日取下一版上线的前一天（不和下一版混在同一天），
+ * 只在线了一天以内时结束日就是那天、overlap = true。没有下一版（下线了 / 换了地址）到 endMs 那天。
+ */
+function liveSpan(startMs: number, nextMs: number | null, endMs: number, tz: string): { from: string; to: string; overlap: boolean } {
+  const from = dayIn(startMs, tz);
+  if (nextMs == null) return { from, to: dayIn(endMs, tz), overlap: false };
+  const nextDay = dayIn(nextMs, tz);
+  return nextDay > from ? { from, to: addDays(nextDay, -1), overlap: false } : { from, to: nextDay, overlap: true };
+}
+
 export type BlockMetricsQuery = { range?: BlockRangeKind; from?: string; to?: string; version?: number; device: BlockDevice; goal?: string | null; fresh?: boolean };
 const GOAL_RE = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\d{1,20})$/i;
 
 /**
  * 区块数据（对页面有 view、对档案有 view）。状态不能取数时返回 level none（带状态与下一步）；Ptengine 暂时出错时抛（界面给「重试」）。
- * 取数时发现档案没开通新版分析 / 凭证失效：记到档案上，按新的状态返回 level none。
+ * 取数时发现档案没开通新版分析 / 凭证失效：记到档案上，按新的状态返回 level none。档案标着没开通、且检查已久时，先顺带只读探测一次。
  */
 export async function blockMetrics(ctx: Context, pageId: string, q: BlockMetricsQuery): Promise<BlockMetricsResult> {
   const device: BlockDevice = q.device === "phone" ? "phone" : "pc";
@@ -340,7 +436,12 @@ const empty = (state: AnalysisState, device: BlockDevice, goal: string | null, f
 });
 
 async function compute(ctx: Context, pageId: string, q: BlockMetricsQuery & { device: BlockDevice; goal: string | null; range: BlockRangeKind }): Promise<BlockMetricsResult> {
-  const r = await resolve(ctx, pageId);
+  let r = await resolve(ctx, pageId);
+  // 档案标着没开通新版分析、且很久没检查：顺带只读探测一次（开通了就接着取数，不用人去点「重新检查」）
+  if (r.state.state === "v5_not_enabled" && r.profile && now() - Number(r.profile.row.v5CheckedAt ?? 0) > V5_RECHECK_STALE_MIN * 60_000) {
+    await recheckV5(ctx, pageId, { auto: true });
+    r = await resolve(ctx, pageId);
+  }
   const { state } = r;
   if (state.level === "none" || !r.profile || !r.version) return empty(state, q.device, q.goal);
   const ws = ctx.workspaceId;
@@ -349,6 +450,7 @@ async function compute(ctx: Context, pageId: string, q: BlockMetricsQuery & { de
   const p = r.profile;
   const tz = p.row.timeZone || "UTC";
   const url = r.page.publishedUrl!;
+  const urlKey = ptengineUrlKey(url);
   const today = dayIn(now(), tz);
   const versions = await liveVersions(ws, pageId);
   const want = q.version ?? r.page.publishedVersion!;
@@ -359,11 +461,13 @@ async function compute(ctx: Context, pageId: string, q: BlockMetricsQuery & { de
   const startDay = dayIn(Number(tv.publishedAt), tz);
   const after = versions.find((v) => Number(v.publishedAt) > Number(tv.publishedAt) && v.version !== tv.version);
   const before = [...versions].reverse().find((v) => Number(v.publishedAt) < Number(tv.publishedAt) && v.version !== tv.version);
-
-  // 时间范围：以前的版本只看它在线的那几天
-  let from = startDay;
-  let to = isCurrent ? today : dayIn(Number(after?.publishedAt ?? now()), tz);
   if (!isCurrent && q.range !== "since_version") fail(400, "看以前的版本时只能看它在线的那段时间", undefined, { code: "invalid_range" });
+  // 以前的版本：它在线的那几天、它当时的地址
+  const tvUrl = isCurrent ? url : (tv.liveUrl ?? url);
+
+  let from = startDay;
+  let to = today;
+  if (!isCurrent) ({ from, to } = liveSpan(Number(tv.publishedAt), after ? Number(after.publishedAt) : null, now(), tz));
   if (isCurrent && q.range === "7d") from = addDays(today, -6);
   if (isCurrent && q.range === "30d") from = addDays(today, -29);
   if (isCurrent && q.range === "custom") {
@@ -391,16 +495,19 @@ async function compute(ctx: Context, pageId: string, q: BlockMetricsQuery & { de
   };
   const seen = (at: number) => (acc.fetchedAt = Math.min(acc.fetchedAt ?? at, at));
   const pending: Promise<unknown>[] = [];
-  if (isCurrent && state.level === "blocks" && r.config) {
-    const snap = await readJson<BlockConfigSnapshot>(ws, r.config.configSha);
+  if (isCurrent && state.level === "blocks" && r.config?.writtenConfigSha) {
+    const geometry = r.config.writtenConfigSha;
+    const snap = await readJson<BlockConfigSnapshot>(ws, geometry);
     const geo = snap?.devices?.[SNAPSHOT_DEVICE[q.device]]?.blocks ?? [];
     const idByName = new Map(geo.map((b) => [b.name, b.id]));
     pending.push(
-      cachedQuery(ctx, p, pageId, "page_block_metrics", { pageUrls: [url], deviceType: [q.device], timeRange: timeRange(from, to), ...conv }, r.config.configSha).then(({ value, at }) => {
+      cachedQuery(ctx, p, pageId, "page_block_metrics", { pageUrls: [url], deviceType: [q.device], timeRange: timeRange(from, to), ...conv }, geometry).then(({ value, at }) => {
+        rejectUnknownGoal(value, q.goal);
         seen(at);
         const names = configuredNames(value, q.device);
+        // Ptengine 里这个设备没有任何区块配置（被删了）/ 有配置但一块都对不上（被人改过）：退到页面级，不伪造区块数字（CP-4）
+        if (!names.size) return void (acc.fallback = "no_config");
         const matched = [...idByName.keys()].filter((n) => names.has(n));
-        // 一块都对不上（配置被人在 Ptengine 里改过 / 删了）：退到页面级，不伪造区块数字（CP-4）
         if (!matched.length) return void (acc.fallback = "unmatched");
         const rows = blockRowsByName(value, q.goal);
         const byId = new Map<string, BlockMetricValues>();
@@ -418,24 +525,25 @@ async function compute(ctx: Context, pageId: string, q: BlockMetricsQuery & { de
     if (!dev) acc.fallback = "frozen_missing";
     else {
       acc.fallback = null;
-      acc.byId = new Map(dev.rows.map(({ id, ...m }) => [id, { ...m, conversionRate: null }]));
+      acc.byId = new Map(dev.rows.map((f) => [f.id, frozenValues(f, q.goal)]));
       const rowIds = new Set(dev.rows.map((x) => x.id));
       acc.tracked = new Set(list.blocks.filter((b) => dev.configured.includes(b.name) || rowIds.has(b.id)).map((b) => b.id));
       acc.fetchedAt = frozen!.frozenAt;
     }
   }
-  // 页面级（全部设备）：这一版 + 上一版在线的那几天
+  // 页面级（全部设备）：这一版 + 上一版在线的那几天（上一版在同一个地址时）
   pending.push(
-    cachedQuery(ctx, p, pageId, "page_insight", { pageUrls: [url], timeRange: timeRange(from, to), ...conv }, null).then(({ value, at }) => {
+    cachedQuery(ctx, p, pageId, "page_insight", { pageUrls: [tvUrl], timeRange: timeRange(from, to), ...conv }, null).then(({ value, at }) => {
+      rejectUnknownGoal(value, q.goal);
       seen(at);
       acc.page = pageMetricsOf(value, q.goal);
     }),
   );
-  const prevFrom = before ? dayIn(Number(before.publishedAt), tz) : null;
-  const prevTo = before ? startDay : null;
-  if (before)
+  const prevSpan = before ? liveSpan(Number(before.publishedAt), Number(tv.publishedAt), now(), tz) : null;
+  const prevSameUrl = !!before?.liveUrl && ptengineUrlKey(before.liveUrl) === ptengineUrlKey(tvUrl);
+  if (before && prevSameUrl)
     pending.push(
-      cachedQuery(ctx, p, pageId, "page_insight", { pageUrls: [url], timeRange: timeRange(prevFrom!, prevTo!), ...conv }, null).then(({ value }) => {
+      cachedQuery(ctx, p, pageId, "page_insight", { pageUrls: [tvUrl], timeRange: timeRange(prevSpan!.from, prevSpan!.to), ...conv }, null).then(({ value }) => {
         acc.prevPage = pageMetricsOf(value, q.goal);
       }),
     );
@@ -443,9 +551,10 @@ async function compute(ctx: Context, pageId: string, q: BlockMetricsQuery & { de
   // 取到了就说明开通了新版分析（与只读探测同两列；没变不写）
   await noteV5Status(ws, p.row, "enabled");
 
-  // 上一版的区块数据（冻结的）
-  const prevFrozen = before ? await readJson<FrozenBlockMetrics>(ws, before.blockMetricsSha) : null;
-  const prevRows = new Map((prevFrozen?.devices?.[q.device]?.rows ?? []).map(({ id, ...m }) => [id, { ...m, conversionRate: null } as BlockMetricValues]));
+  // 上一版的区块数据（冻结的）：是它最近这段在线、而且在现在这个地址上的才拿来比
+  const prevFrozenRaw = before ? await readJson<FrozenBlockMetrics>(ws, before.blockMetricsSha) : null;
+  const prevFrozen = prevFrozenRaw?.devices && prevFrozenRaw.since === Number(before!.publishedAt) && ptengineUrlKey(prevFrozenRaw.url) === ptengineUrlKey(tvUrl) ? prevFrozenRaw : null;
+  const prevRows = new Map((prevFrozen?.devices?.[q.device]?.rows ?? []).map((f) => [f.id, frozenValues(f, q.goal)]));
 
   const byId = acc.byId;
   const level: AnalysisLevel = byId ? "blocks" : "page";
@@ -469,7 +578,7 @@ async function compute(ctx: Context, pageId: string, q: BlockMetricsQuery & { de
     blocks,
     average: averageOf(withData),
     page: pageNow,
-    previous: before ? { version: before.version, from: prevFrom!, to: prevTo!, page: acc.prevPage, average: averageOf([...prevRows.values()]), frozenAt: prevFrozen?.devices ? prevFrozen.frozenAt : null } : null,
+    previous: before ? { version: before.version, from: prevSpan!.from, to: prevSpan!.to, overlap: prevSpan!.overlap, page: acc.prevPage, average: averageOf([...prevRows.values()]), frozenAt: prevFrozen ? prevFrozen.frozenAt : null } : null,
     draftChanged: state.draftChanged,
     insufficient: level === "blocks" ? withData.every((m) => m.impressions < BLOCK_LOW_SAMPLE) : (pageNow?.pv ?? 0) < BLOCK_LOW_SAMPLE,
     fetchedAt: acc.fetchedAt,
@@ -478,54 +587,101 @@ async function compute(ctx: Context, pageId: string, q: BlockMetricsQuery & { de
 
 // ── 冻结上一版的区块数据（blocks.ts runBlockConfig 在覆盖 / 离开旧配置前调） ─────────────────────────────────
 
-/** 暂时性的（Ptengine 5xx / 限流 / 超时 / 连不上）：抛出交给后台任务重试，配置先不覆盖 */
-const transient = (e: unknown): boolean => {
-  if (!(e instanceof ApiError)) return true;
-  if (e.code === "ptengine_query_failed") return Number((e.details as { status?: unknown } | undefined)?.status ?? 0) >= 500 || e.status === 429;
-  return e.status === 429 || e.status >= 500;
-};
+/**
+ * 冻结遇到可重试的错误、还没到次数上限：调用方（lp_block_config）这次不覆盖、不清理，按任务 payload 的 fails 退避后带 attempt = fails 再调。
+ * 到上限时冻结自己记 unavailable: "transient_exhausted" 并正常返回，调用方接着写新配置（不让上一版的数据挡住新版上线）。
+ */
+export class FreezeTransient extends Error {
+  constructor(readonly upstream: unknown) {
+    super("区块数据暂时没冻结成，稍后重试");
+    this.name = "FreezeTransient";
+  }
+}
+/** 冻结一起带上的转化目标最多几个（每个目标 Ptengine 要多跑一条 CV 查询） */
+const FREEZE_GOALS_MAX = 20;
+/** Kumi 表单提交的事件名：同名的转化目标排在最前 */
+const KUMI_FORM_SUBMIT = "kumi_form_submit";
+
+/** 错误能不能重试（Ptengine 信封的 retry 判断见 source.ts upstreamRetry；连不上 / 超时 / 限流 / 名额满可以；别的不用） */
+function retryOf(e: unknown): "yes" | "once" | "no" {
+  if (!(e instanceof ApiError)) return "yes";
+  if (e.code === "ptengine_query_failed") return ((e.details as { retry?: "yes" | "once" | "no" } | undefined)?.retry ?? "no") as "yes" | "once" | "no";
+  return e.status === 429 || e.status >= 500 ? "yes" : "no";
+}
+
+/** 档案的转化目标（List-Catalog kind=goals），Kumi 表单提交在前、最多 FREEZE_GOALS_MAX 个；取不到时给原因 */
+async function freezeGoals(ctx: Context, p: LoadedProfile): Promise<{ goals: string[]; unavailable?: string }> {
+  try {
+    const { callProfileJson } = await import("../integrations/ptengine/proxy.ts");
+    const r = await callProfileJson(ctx, p, { kind: "rest", method: "POST", path: "/api/v1/data-query/catalog", body: { profile_id: p.row.sid, kind: "goals", params: {} } });
+    const j = r.json as { status?: unknown; goals?: unknown; error?: { code?: unknown } } | null;
+    if (r.status >= 300 || j?.status !== "success" || !Array.isArray(j.goals)) return { goals: [], unavailable: String(j?.error?.code ?? `http_${r.status}`).slice(0, 64) };
+    const list = (j.goals as { goal_id?: unknown; id?: unknown; name?: unknown }[]).map((g) => ({ id: String(g?.goal_id ?? g?.id ?? ""), name: String(g?.name ?? "") })).filter((g) => GOAL_RE.test(g.id));
+    list.sort((a, b) => Number(b.name === KUMI_FORM_SUBMIT) - Number(a.name === KUMI_FORM_SUBMIT));
+    return { goals: list.slice(0, FREEZE_GOALS_MAX).map((g) => g.id) };
+  } catch (e) {
+    return { goals: [], unavailable: (e instanceof ApiError ? String(e.code ?? e.status) : "error").slice(0, 64) };
+  }
+}
 
 /**
- * 把 cfg（写进 Ptengine 的那一版）的区块数据冻结到那一版的 blockMetricsSha：PC、手机各取一次 page_block_metrics，时间是那一版上线那天到
- * 下一版上线那天（没有下一版 = 今天；档案时区），块名按那份配置快照对回块 id。已冻结过的不再取。
- * 档案要重新连接时什么都不做（配置也不会被覆盖，连上后再冻结）；档案没开通新版分析等取不了的，记下原因（不再重复取）；暂时性错误抛出。
+ * 把 cfg（写进 Ptengine 的那一版）的区块数据冻结到那一版的 blockMetricsSha：PC、手机各取一次 page_block_metrics（带档案的转化目标），存原始计数，
+ * 块名按那份配置快照对回块 id。日期是那一版这段在线的日子（liveSpan）。按「版本 + 这段在线的起点（publishedAt）」认：已冻结的同一段不再取；
+ * 同一版回滚后再上线（起点变了）重新冻结、覆盖旧的。
+ * - 档案要重新连接（库里已标、或取数时凭证被拒）：记 unavailable: "reconnect"、不抛（调用方的写入也会停在 reconnect、不覆盖）；这个原因不算定论，连上后再冻结。
+ * - 调用方（blocks.ts runBlockConfig）按 writtenVersion / writtenConfigSha 认「Ptengine 里放着的上一版」再调；可以带 attempt = 任务的连续失败次数，
+ *   不带时按第一次算（INTERNAL_ERROR 也会抛，由调用方的次数上限放行）。
+ * - 可重试的错误（连不上、超时、限流、Ptengine UPSTREAM_ERROR / TIMEOUT / LLM_ERROR，或信封 retryable: true；INTERNAL_ERROR 只重试一次）：
+ *   没到上限（attempt + 1 < MEASURE_FAILS_MAX）抛 FreezeTransient；到了记 unavailable: "transient_exhausted" 并返回。
+ * - 取不了的（未开通新版分析、参数错误等）：记 unavailable 原因并返回。调用方据此放行写入。
  */
-export async function freezeVersionMetrics(workspaceId: string, cfg: Pick<LandingPageBlockConfigRow, "pageId" | "version" | "profileAssetId" | "sid" | "url" | "configSha">): Promise<void> {
+export async function freezeVersionMetrics(workspaceId: string, cfg: Pick<LandingPageBlockConfigRow, "pageId" | "version" | "profileAssetId" | "sid" | "url" | "configSha">, o: { attempt?: number } = {}): Promise<void> {
   const v = await repo(LandingPageVersions).findOneBy({ pageId: cfg.pageId, version: cfg.version, workspaceId });
-  if (!v || v.blockMetricsSha || v.publishedAt == null) return;
+  if (!v || v.publishedAt == null) return;
+  const since = Number(v.publishedAt);
+  const old = await readJson<FrozenBlockMetrics>(workspaceId, v.blockMetricsSha);
+  // 同一段已冻结过就不再取；只有「当时档案要重新连接」不算定论（配置也没被覆盖），连上后再冻结
+  if (old && old.since === since && old.unavailable !== "reconnect") return;
   const sys = sysCtx(workspaceId);
   const p = await loadProfile(sys, cfg.profileAssetId, "view").catch(() => null);
-  if (p && (p.row.status !== "connected" || !p.row.secret)) return;
   const tz = p?.row.timeZone || "UTC";
   const versions = await liveVersions(workspaceId, cfg.pageId);
-  const next = versions.find((x) => Number(x.publishedAt) > Number(v.publishedAt) && x.version !== v.version);
-  const from = dayIn(Number(v.publishedAt), tz);
-  const to = dayIn(Number(next?.publishedAt ?? now()), tz);
-  const base = { v: 1 as const, version: v.version, sid: cfg.sid, url: cfg.url, from, to, frozenAt: now() };
+  const next = versions.find((x) => Number(x.publishedAt) > since && x.version !== v.version);
+  const span = liveSpan(since, next ? Number(next.publishedAt) : null, now(), tz);
+  const base = { v: 1 as const, version: v.version, sid: cfg.sid, url: cfg.url, since, ...span, frozenAt: now(), goals: [] as string[] };
   const store = async (f: FrozenBlockMetrics) => {
     const { sha } = await putBlob(workspaceId, JSON.stringify(f));
-    await repo(LandingPageVersions).createQueryBuilder().update().set({ blockMetricsSha: sha }).where(`"pageId" = :p AND version = :v AND "blockMetricsSha" IS NULL`, { p: cfg.pageId, v: v.version }).execute();
+    // 条件写：期间别的节点已经写过同一段就不覆盖
+    const q = repo(LandingPageVersions).createQueryBuilder().update().set({ blockMetricsSha: sha }).where(`"pageId" = :p AND version = :v`, { p: cfg.pageId, v: v.version });
+    if (v.blockMetricsSha) q.andWhere(`"blockMetricsSha" = :old`, { old: v.blockMetricsSha });
+    else q.andWhere(`"blockMetricsSha" IS NULL`);
+    await q.execute();
   };
+  // 档案要重新连接：记下原因、不抛（调用方的写入也会停在 reconnect、不覆盖；连上后再冻结，见上）
+  if (p && (p.row.status !== "connected" || !p.row.secret)) return store({ ...base, unavailable: "reconnect" });
   const snap = await readJson<BlockConfigSnapshot>(workspaceId, cfg.configSha);
   if (!p || p.row.sid !== cfg.sid || !snap?.devices) return store({ ...base, unavailable: !p || p.row.sid !== cfg.sid ? "profile_gone" : "no_geometry" });
+  const attempt = Math.max(0, Math.floor(o.attempt ?? 0));
   try {
+    const goals = await freezeGoals(sys, p);
     const devices = {} as NonNullable<FrozenBlockMetrics["devices"]>;
     for (const device of ["pc", "phone"] as const) {
-      const r = await profileQuery(sys, p, "page_block_metrics", { pageUrls: [cfg.url], deviceType: [device], timeRange: timeRange(from, to) });
+      const r = await profileQuery(sys, p, "page_block_metrics", { pageUrls: [cfg.url], deviceType: [device], timeRange: timeRange(span.from, span.to), ...(goals.goals.length ? { conversions: goals.goals } : {}) });
       const idByName = new Map(snap.devices[SNAPSHOT_DEVICE[device]].blocks.map((b) => [b.name, b.id]));
-      const rows = blockRowsByName(r, null);
       devices[device] = {
         configured: [...configuredNames(r, device)].filter((n) => idByName.has(n)),
-        rows: [...rows].filter(([n]) => idByName.has(n)).map(([n, { conversionRate: _c, ...m }]) => ({ id: idByName.get(n)!, ...m })),
+        rows: [...frozenRowsByName(r, goals.goals)].filter(([n]) => idByName.has(n)).map(([n, f]) => ({ id: idByName.get(n)!, ...f })),
       };
     }
-    await store({ ...base, devices });
+    await store({ ...base, goals: goals.goals, ...(goals.unavailable ? { goalsUnavailable: goals.unavailable } : {}), devices });
   } catch (e) {
-    if (e instanceof ApiError && e.code === "ptengine_reconnect") return;
-    if (transient(e)) throw e;
-    const code = e instanceof ApiError ? String(e.code ?? e.status) : "error";
+    if (e instanceof ApiError && e.code === "ptengine_reconnect") return store({ ...base, unavailable: "reconnect" });
+    const retry = retryOf(e);
+    if ((retry === "yes" && attempt + 1 < MEASURE_FAILS_MAX) || (retry === "once" && attempt === 0)) throw new FreezeTransient(e);
+    const upstream = e instanceof ApiError ? String((e.details as { upstream?: unknown } | undefined)?.upstream ?? "") : "";
+    const code = retry !== "no" ? "transient_exhausted" : e instanceof ApiError ? upstream || String(e.code ?? e.status) : "error";
     if (e instanceof ApiError && e.code === "ptengine_v5_off") await noteV5Status(workspaceId, p.row, "not_enabled");
-    log.warn("[landing-pages] 上一版的区块数据没能冻结", { pageId: cfg.pageId, version: v.version, code });
+    log.warn("[landing-pages] 上一版的区块数据没能冻结", { pageId: cfg.pageId, version: v.version, code, attempt });
     await store({ ...base, unavailable: code.slice(0, 64) });
   }
 }

@@ -2940,6 +2940,19 @@
     zh: "range=custom 时 from、to 都写成 YYYY-MM-DD；看以前的版本时不传 range。"
     en: "With range=custom, give both from and to as YYYY-MM-DD. For an earlier version, leave out range."
     ja: "range=custom では from と to を YYYY-MM-DD で指定してください。以前のバージョンでは range を省略してください。"
+- code: lp_v5_recheck_throttled
+  kind: api
+  status: 429
+  source: server/landing-pages/block-metrics.ts
+  troubleshoot: null
+  meaning:
+    zh: "这个 Ptengine 档案刚检查过新版分析的开通情况（同一档案每分钟最多一次）；details.retryAfter 是还要等几秒。"
+    en: "This Ptengine profile's new-analytics status was just checked (at most once a minute per profile). details.retryAfter is the number of seconds to wait."
+    ja: "この Ptengine プロファイルの新しい分析の有効状況はさきほど確認したばかりです（プロファイルごとに 1 分に 1 回まで）。details.retryAfter は待つ秒数です。"
+  action:
+    zh: "等 details.retryAfter 秒后再检查。"
+    en: "Check again after details.retryAfter seconds."
+    ja: "details.retryAfter 秒待ってから再確認してください。"
 - code: invalid_goal
   kind: api
   status: 400

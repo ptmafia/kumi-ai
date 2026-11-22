@@ -128,7 +128,7 @@ test("cache shared and invalidated across nodes", T, async () => {
     },
   };
   const configSha = (await putBlob(ws, JSON.stringify(snap))).sha;
-  await repo(E.LandingPageBlockConfigs).insert({ pageId, workspaceId: ws, version, profileAssetId: profileId, sid, url, inputSha: "x", configSha, blocks: 2, status: "written", reason: null, requestedBy: owner, writtenAt: t - 3_600_000, takeoverBy: null, takeoverAt: null, updatedAt: t });
+  await repo(E.LandingPageBlockConfigs).insert({ pageId, workspaceId: ws, version, profileAssetId: profileId, sid, url, inputSha: "x", configSha, blocks: 2, status: "written", reason: null, requestedBy: owner, writtenAt: t - 3_600_000, writtenVersion: version, writtenConfigSha: configSha, takeoverBy: null, takeoverAt: null, updatedAt: t });
   backend.seedSlpo({ profileId: sid, url, deviceType: "PC", name: "缓存页", blocks: snap.devices.PC.blocks.map((b) => ({ name: b.name, yStart: b.yStart, yEnd: b.yEnd, elements: [{ selector: `[data-pt-block="${b.id}"]`, content: b.name, bottom: b.yEnd }] })) });
   backend.blockData.set(`${sid}|${handleUrl(url)}|pc|首屏`, { impressions: 500, exits: 50, staySec: 4 });
   backend.blockData.set(`${sid}|${handleUrl(url)}|pc|痛点`, { impressions: 300, exits: 90, staySec: 9 });

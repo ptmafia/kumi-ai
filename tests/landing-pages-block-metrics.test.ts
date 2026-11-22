@@ -67,6 +67,8 @@ const M = await import("../server/landing-pages/block-measure.ts");
 const { _setSchedulerClock, _tickSchedulerOnce } = await import("../server/engine/scheduler.ts");
 const { _resetRateLimitsForTests } = await import("../server/cluster/ratelimit.ts");
 const { clearLiveCache } = await import("../server/ontology/live-cache.ts");
+const { getBlobText } = await import("../server/blobs/store.ts");
+const { upstreamRetry } = await import("../server/integrations/ptengine/source.ts");
 const { BLOCK_DATA_DELAY_MIN } = await import("../shared/landing-pages/block-metrics.ts");
 registerDomainJobs();
 await registerCodeRedeployJob();
@@ -235,7 +237,7 @@ test("seven states derived correctly：Kumi 地址 / 域名没绑档案 / 等待
   s = await analysis(id);
   assert.equal(s.state, "v5_not_enabled");
   assert.deepEqual(s.actions.map((a: any) => [a.kind, a.allowed]), [["enable_v5", true], ["recheck_v5", true]]);
-  assert.equal(s.actions[1].api, `/ptengine/profiles/${prof.id}/init/retry`);
+  assert.equal(s.actions[1].api, `/landing-pages/${id}/analysis/recheck`);
   await repo(PtengineProfiles).update({ id: prof.id }, { v5Status: "enabled" });
 
   // 开通了：区块配置写进去后先是「采集中」（readyAt = 写入 + BLOCK_DATA_DELAY_MIN），过了这段时间就绪
@@ -394,6 +396,7 @@ test("metrics mapped by data-pt-block with page average：Ptengine 按块名返�
   const sid = p.prof.sid;
   backend.devicePv.set(`${sid}|${handleUrl(p.url)}|pc`, 1000);
   const goal = "3941887a-ec17-4dc5-919e-777a2dd2ad0b";
+  backend.goals.push({ goal_id: goal, name: "购买" });
   backend.blockData.set(blockKey(sid, p.url, "pc", "首屏"), { impressions: 1000, exits: 200, staySec: 4, cv: { [goal]: 0.05 } });
   backend.blockData.set(blockKey(sid, p.url, "pc", "痛点"), { impressions: 600, exits: 150, staySec: 8, cv: { [goal]: 0.08 } });
   backend.blockData.set(blockKey(sid, p.url, "pc", "行动"), { impressions: 300, exits: 30, staySec: 12, cv: { [goal]: 0.2 } });
@@ -425,6 +428,10 @@ test("metrics mapped by data-pt-block with page average：Ptengine 按块名返�
   assert.equal(g.average.conversionRate, 0.11);
   assert.deepEqual(dataQueries("page_block_metrics").at(-1)!.body.params.conversions, [goal]);
   assert.equal((await app.request(`/landing-pages/${p.id}/block-metrics?device=pc&goal=x;drop`)).body.code, "invalid_goal");
+  // Ptengine 认不出的转化目标（metadata.warnings 列出编号）→ 400 invalid_goal
+  const unknown = await app.request(`/landing-pages/${p.id}/block-metrics?device=pc&goal=0b8a7c6d-0000-4000-8000-000000000000`);
+  assert.equal(unknown.status, 400, unknown.text);
+  assert.equal(unknown.body.code, "invalid_goal");
   // 手机：配置里的是手机那份（同名块），这段时间没人看到 → no_data
   const ph = await metrics(p.id, "device=phone");
   assert.equal(ph.level, "blocks");
@@ -510,9 +517,9 @@ test("falls back to page level when blocks unmatched：Ptengine 里的区块被�
   // 区块配置被删光（issues：没有任何区块配置）同样退到页面级
   for (const [k, c] of backend.slpo) if (c.profileId === sid) backend.slpo.delete(k);
   r = await metrics(p.id, "device=pc&fresh=1");
-  assert.equal(r.fallback, "unmatched");
-  // 区块配置冲突待定：页面级，原因是状态
-  await repo(LandingPageBlockConfigs).update({ pageId: p.id }, { status: "conflict" });
+  assert.equal(r.fallback, "no_config", "Ptengine 里一份配置都没有，与对不上区分开");
+  // 区块配置冲突待定、Ptengine 里也不是这一版的配置：页面级，原因是状态
+  await repo(LandingPageBlockConfigs).update({ pageId: p.id }, { status: "conflict", writtenVersion: null, writtenConfigSha: null });
   backend.calls.length = 0;
   r = await metrics(p.id, "device=pc");
   assert.equal(r.level, "page");
@@ -615,7 +622,9 @@ test("freeze before overwrite survives a reconnect in between：上一版写进 
     const mid = (await repo(LandingPageBlockConfigs).findOneBy({ pageId: p.id }))!;
     assert.equal(mid.status, "reconnect");
     assert.equal(mid.writtenVersion, 1, "Ptengine 里仍是第 1 版的配置");
-    assert.equal((await repo(LandingPageVersions).findOneBy({ pageId: p.id, version: 1 }))!.blockMetricsSha ?? null, null, "档案要重新连接时不冻结");
+    const marker = JSON.parse(await getBlobText(ws, (await repo(LandingPageVersions).findOneBy({ pageId: p.id, version: 1 }))!.blockMetricsSha!));
+    assert.equal(marker.unavailable, "reconnect", "档案要重新连接时只记原因、不取数");
+    assert.equal(marker.devices, undefined);
     // 连上之后：先冻结第 1 版，再写第 2 版
     await repo(PtengineProfiles).update({ id: p.prof.id }, { status: "connected", statusReason: null });
     await B.queueBlockConfig({ workspaceId: ws, userId: owner, role: "owner" }, p.id);
@@ -626,7 +635,8 @@ test("freeze before overwrite survives a reconnect in between：上一版写进 
   const st = (await repo(LandingPageBlockConfigs).findOneBy({ pageId: p.id }))!;
   assert.equal(st.status, "written");
   assert.equal(st.writtenVersion, 2);
-  assert.ok((await repo(LandingPageVersions).findOneBy({ pageId: p.id, version: 1 }))!.blockMetricsSha, "覆盖前冻结了第 1 版");
+  const frozen1 = JSON.parse(await getBlobText(ws, (await repo(LandingPageVersions).findOneBy({ pageId: p.id, version: 1 }))!.blockMetricsSha!));
+  assert.ok(frozen1.devices, "连上后覆盖前重新冻结了第 1 版（reconnect 不算定论）");
   await age(p.id);
   const r = await metrics(p.id, "device=pc");
   assert.equal(r.version, 2);
@@ -675,3 +685,157 @@ test("freeze hook gating：开关关着时不冻结（也不覆盖）；冻结�
     setSwitch(false);
   }
 });
+
+test("publishedAt only restarts when the live version changes：原样再发布不重置采集中；v1 → v2 → v1 回滚是一段新的在线，冻结按「版本 + 这段起点」重新冻结覆盖", async () => {
+  const p = await readyPage("lp.bm-rollback.com");
+  const at1 = Number((await repo(LandingPageVersions).findOneBy({ pageId: p.id, version: 1 }))!.publishedAt);
+  // 原样再发布：同一版，上线时间不动，状态仍是就绪（不回到采集中）
+  const again = await publishOk(p.id);
+  assert.equal(again.version, 1);
+  assert.equal(Number((await repo(LandingPageVersions).findOneBy({ pageId: p.id, version: 1 }))!.publishedAt), at1);
+  assert.equal((await analysis(p.id)).state, "ready");
+  const v1 = (await repo(LandingPageVersions).findOneBy({ pageId: p.id, version: 1 }))!;
+  assert.equal(v1.liveUrl, p.url);
+  // 改版 v2（覆盖前冻结 v1，起点 at1）
+  await editPage(p.id, p.url, [{ id: "hero", name: "首屏" }, { id: "pain", name: "痛点改" }]);
+  setSwitch(true);
+  try {
+    await publishOk(p.id);
+    await drain();
+    const f1 = JSON.parse(await getBlobText(ws, (await repo(LandingPageVersions).findOneBy({ pageId: p.id, version: 1 }))!.blockMetricsSha!));
+    assert.equal(f1.since, at1);
+    // 回滚到 v1：v1 的上线时间重新起算
+    await new Promise((r) => setTimeout(r, 5));
+    await publishOk(p.id, { version: 1 });
+    await drain();
+    const at1b = Number((await repo(LandingPageVersions).findOneBy({ pageId: p.id, version: 1 }))!.publishedAt);
+    assert.ok(at1b > at1, "回滚是新的一段在线");
+    assert.equal((await repo(LandingPageBlockConfigs).findOneBy({ pageId: p.id }))!.writtenVersion, 1);
+    // 再发 v2：覆盖前按 v1 这一段（起点 at1b）重新冻结，覆盖旧的
+    await new Promise((r) => setTimeout(r, 5));
+    await publishOk(p.id, { version: 2 });
+    await drain();
+    const f1b = JSON.parse(await getBlobText(ws, (await repo(LandingPageVersions).findOneBy({ pageId: p.id, version: 1 }))!.blockMetricsSha!));
+    assert.equal(f1b.since, at1b);
+  } finally {
+    setSwitch(false);
+  }
+});
+
+test("previous only at the same address：上一版不在现在这个地址 → 不给上一版页面级与区块级对比", async () => {
+  const p = await readyPage("lp.bm-moved.com");
+  backend.blockData.set(blockKey(p.prof.sid, p.url, "pc", "首屏"), { impressions: 500, exits: 50, staySec: 4 });
+  await editPage(p.id, p.url, [{ id: "hero", name: "首屏" }, { id: "pain", name: "痛点" }, { id: "faq", name: "常见问题" }]);
+  setSwitch(true);
+  try {
+    await publishOk(p.id, { domainId: p.domainId, path: "/moved" });
+    await drain();
+  } finally {
+    setSwitch(false);
+  }
+  await age(p.id);
+  const r = await metrics(p.id, "device=pc");
+  assert.equal(r.version, 2);
+  assert.equal(r.previous.version, 1);
+  assert.equal(r.previous.page, null, "上一版在别的地址");
+  assert.equal(r.previous.frozenAt, null);
+  assert.ok(r.blocks.every((b: any) => b.previous === null));
+});
+
+test("freeze keeps raw counts with profile goals：冻结带档案转化目标（Kumi 表单提交在前、最多 20 个），上一版区块对比也有转化率；只在线一天以内的上一版标 overlap", async () => {
+  const p = await readyPage("lp.bm-freeze-goals.com");
+  const sid = p.prof.sid;
+  const g = "7f1c2b9e-1111-4222-8333-944455556666";
+  backend.goals.push({ goal_id: g, name: "kumi_form_submit" });
+  backend.devicePv.set(`${sid}|${handleUrl(p.url)}|pc`, 2000);
+  backend.blockData.set(blockKey(sid, p.url, "pc", "首屏"), { impressions: 1000, exits: 100, staySec: 5, cv: { [g]: 0.04 } });
+  await editPage(p.id, p.url, [{ id: "hero", name: "首屏" }, { id: "faq", name: "常见问题" }]);
+  setSwitch(true);
+  try {
+    await publishOk(p.id);
+    await drain();
+  } finally {
+    setSwitch(false);
+  }
+  const f = JSON.parse(await getBlobText(ws, (await repo(LandingPageVersions).findOneBy({ pageId: p.id, version: 1 }))!.blockMetricsSha!));
+  assert.equal(f.goals[0], g, "Kumi 表单提交排在最前");
+  assert.ok(f.goals.length <= 20);
+  const hero = f.devices.pc.rows.find((x: any) => x.id === "hero");
+  assert.deepEqual([hero.impressions, hero.exits, hero.devicePv, hero.goals[g]], [1000, 100, 2000, { count: 40, rate: 0.04 }]);
+  await age(p.id);
+  const r = await metrics(p.id, `device=pc&goal=${g}`);
+  const prev = r.blocks.find((b: any) => b.id === "hero").previous;
+  assert.deepEqual([prev.impressionRate, prev.exitRate, prev.conversionRate], [0.5, 0.05, 0.04]);
+  // 两版在同一天上线：上一版的日期就是那一天，标 overlap
+  assert.equal(r.previous.overlap, true);
+  assert.equal(r.previous.from, r.previous.to);
+});
+
+test("freeze retry rules：UPSTREAM_ERROR 可重试到上限后记 transient_exhausted；INTERNAL_ERROR 只重试一次；参数错误直接记上游错误码；信封 retryable 优先", async () => {
+  assert.equal(upstreamRetry({ status: "error", error: { code: "INTERNAL_ERROR", retryable: false } }, 201), "no");
+  assert.equal(upstreamRetry({ status: "error", error: { code: "INVALID_PARAMS", retryable: true } }, 201), "yes");
+  assert.equal(upstreamRetry({ status: "error", error: { code: "UPSTREAM_ERROR" } }, 201), "yes");
+  assert.equal(upstreamRetry({ status: "error", error: { code: "TIMEOUT" } }, 201), "yes");
+  assert.equal(upstreamRetry({ status: "error", error: { code: "LLM_ERROR" } }, 201), "yes");
+  assert.equal(upstreamRetry({ status: "error", error: { code: "INTERNAL_ERROR" } }, 201), "once");
+  assert.equal(upstreamRetry({ status: "error", error: { code: "INVALID_PARAMS" } }, 201), "no");
+  const run = async (host: string, code: string, attempts: number[]) => {
+    const p = await readyPage(host);
+    const st = (await repo(LandingPageBlockConfigs).findOneBy({ pageId: p.id }))!;
+    const cfg = { pageId: p.id, version: st.writtenVersion!, profileAssetId: st.profileAssetId, sid: st.sid, url: st.url, configSha: st.writtenConfigSha! };
+    const out: string[] = [];
+    for (const attempt of attempts) {
+      backend.dataQueryError = { status: 201, code, times: 1, sid: p.prof.sid };
+      try {
+        await BM.freezeVersionMetrics(ws, cfg, { attempt });
+        const sha = (await repo(LandingPageVersions).findOneBy({ pageId: p.id, version: 1 }))!.blockMetricsSha;
+        out.push(sha ? JSON.parse(await getBlobText(ws, sha)).unavailable : "none");
+      } catch (e: any) {
+        out.push(e.name);
+      } finally {
+        backend.dataQueryError = null;
+      }
+    }
+    return out;
+  };
+  assert.deepEqual(await run("lp.bm-retry-up.com", "UPSTREAM_ERROR", [0, B.MEASURE_FAILS_MAX - 1]), ["FreezeTransient", "transient_exhausted"]);
+  assert.deepEqual(await run("lp.bm-retry-int.com", "INTERNAL_ERROR", [0, 1]), ["FreezeTransient", "transient_exhausted"]);
+  assert.deepEqual(await run("lp.bm-retry-bad.com", "INVALID_PARAMS", [0]), ["INVALID_PARAMS"]);
+});
+
+test("v5 recheck and domain visibility：档案标着未开通且检查已久 → 取数时顺带只读探测；对档案有 view 的人能手动只读重新检查（每分钟一次）；看不到域名的人拿不到域名 id、打开域名时该找域名所有者", async () => {
+  const p = await readyPage("lp.bm-v5.com");
+  await repo(PtengineProfiles).update({ id: p.prof.id }, { v5Status: "not_enabled", v5CheckedAt: Date.now() - 3_600_000 });
+  const r = await metrics(p.id, "device=pc");
+  assert.equal(r.state.state, "ready", "顺带探测后发现已开通");
+  assert.equal((await repo(PtengineProfiles).findOneBy({ id: p.prof.id }))!.v5Status, "enabled");
+  // 刚检查过（检查时间新）就不顺带探测
+  await repo(PtengineProfiles).update({ id: p.prof.id }, { v5Status: "not_enabled", v5CheckedAt: Date.now() });
+  assert.equal((await metrics(p.id, "device=pc")).state.state, "v5_not_enabled");
+  // 查看者手动只读重新检查
+  await shareAsset(ctx, p.id, { visibility: "view" });
+  const viewer = await app.addMember("viewer");
+  await _resetRateLimitsForTests("lp-v5-recheck");
+  const s = await analysis(p.id, viewer);
+  assert.deepEqual(s.actions.map((a: any) => [a.kind, a.allowed, a.api ?? null]), [["enable_v5", true, null], ["recheck_v5", true, `/landing-pages/${p.id}/analysis/recheck`]]);
+  const rc = await app.request(`/landing-pages/${p.id}/analysis/recheck`, "POST", {}, viewer);
+  assert.equal(rc.status, 200, rc.text);
+  assert.equal(rc.body.state, "ready");
+  await repo(PtengineProfiles).update({ id: p.prof.id }, { v5Status: "not_enabled", v5CheckedAt: Date.now() });
+  const again = await app.request(`/landing-pages/${p.id}/analysis/recheck`, "POST", {}, viewer);
+  assert.equal(again.status, 429);
+  assert.equal(again.body.code, "lp_v5_recheck_throttled");
+  await repo(PtengineProfiles).update({ id: p.prof.id }, { v5Status: "enabled" });
+  // 域名设成私有：查看者只看到主机名；域名不可用时「打开域名」不能做、该找域名所有者
+  await shareAsset(ctx, p.domainId, { visibility: "private" });
+  const hidden = await analysis(p.id, viewer);
+  assert.deepEqual(hidden.domain, { id: null, host: "lp.bm-v5.com" });
+  await repo(Domains).update({ id: p.domainId }, { status: "attention" });
+  const di = await analysis(p.id, viewer);
+  assert.equal(di.state, "domain_issue");
+  assert.deepEqual(di.actions.map((a: any) => [a.kind, a.allowed]), [["open_domain", false]]);
+  assert.ok(di.actions[0].contact.name);
+  assert.deepEqual((await analysis(p.id)).actions.map((a: any) => [a.kind, a.allowed]), [["open_domain", true]]);
+  await repo(Domains).update({ id: p.domainId }, { status: "active" });
+});
+

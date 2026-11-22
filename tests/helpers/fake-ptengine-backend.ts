@@ -155,6 +155,9 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
     if (tr && tr.key === "custom" && (!tr.startTime || !tr.endTime)) return { error: 'params.timeRange: key="custom" requires BOTH startTime and endTime' };
     if (tr && tr.key === "custom" && String(tr.endTime) < String(tr.startTime)) return { error: "params.timeRange: endTime is before startTime" };
     const goals: string[] = Array.isArray(params?.conversions) ? params.conversions.map(String) : [];
+    // 认不出的转化目标：与 backend 一样照常回答，在 metadata.warnings 里列出编号
+    const unknownGoals = goals.filter((g) => !state.goals.some((x) => x.goal_id === g));
+    const goalWarnings = unknownGoals.length ? { warnings: [`未识别的转化 id(需用 List-Catalog(kind=goals) 里的 goal/CV id):${unknownGoals.join(", ")}`] } : {};
     const goalMeta = goals.flatMap((g) => [{ name: `goal_${g}_count`, label: `${g} Count` }, { name: `goal_${g}_rate`, label: `${g} Rate` }]);
     const timeRange = tr?.key === "custom" ? { start: `${tr.startTime} 00:00:00`, endExclusive: `${tr.endTime} 24:00:00` } : { start: "", endExclusive: "" };
     const pack = (title: string, meta: { name: string; label: string }[], rows: unknown[][], extra: Record<string, unknown>) => ({
@@ -177,7 +180,7 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
         if (!d) return [];
         return [[u, d.visits, d.pv, d.visitors, d.visits, 0.5, 0, 0, d.bounceRate, 0, 0, d.exitRate, d.avgDuration, 1, ...goals.flatMap((g) => [Math.round((d.cv?.[g] ?? 0) * d.visitors), d.cv?.[g] ?? 0])]];
       });
-      return pack(`Landing pages (${urls.length} URLs)`, [...meta, ...goalMeta], rows, {});
+      return pack(`Landing pages (${urls.length} URLs)`, [...meta, ...goalMeta], rows, { ...goalWarnings });
     }
     const devices: string[] = Array.isArray(params?.deviceType) ? params.deviceType.map((d: unknown) => (/^(pc|desktop)$/i.test(String(d)) ? "pc" : /^(phone|mobile)$/i.test(String(d)) ? "phone" : String(d).toLowerCase())) : [];
     if (!devices.length) return { error: "params.deviceType: Required" };
@@ -202,7 +205,7 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
       }
     }
     if (!configured.length) for (const dev of devices) issues.push({ pageUrl: url, deviceType: dev, message: `页面「${url}」在设备 ${dev} 、配置桶 engage_version='' 下**没有任何区块配置**` });
-    return pack("Landing page blocks (1 URLs)", [...meta, ...goalMeta], rows, { configuredBlocks: configured, ...(issues.length ? { issues } : {}) });
+    return pack("Landing page blocks (1 URLs)", [...meta, ...goalMeta], rows, { configuredBlocks: configured, ...(issues.length ? { issues } : {}), ...goalWarnings });
   };
   const sign = (aid: string, iat: number, exp: number) => {
     const t = `h.${Buffer.from(JSON.stringify({ aid, iat, exp, n: randomUUID() })).toString("base64url")}.s`;

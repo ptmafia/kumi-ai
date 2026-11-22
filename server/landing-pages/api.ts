@@ -153,6 +153,11 @@ export async function handleLandingPagesApi(req: IncomingMessage, res: ServerRes
   }
   // Ptengine 分析状态与区块数据（block-metrics.ts；对页面 view，取数还要对档案 view）。区块配置写不进去时以调用者身份重写一次（denied / failed / 需要触发）
   if (parts.length === 3 && sub === "analysis" && method === "GET") return send(res, await (await import("./block-metrics.ts")).analysisState(ctx, id)), true;
+  // 只读重新检查档案的新版分析开通情况（对页面与档案有 view；同一档案每分钟一次，跨节点）
+  if (parts.length === 4 && sub === "analysis" && parts[3] === "recheck" && method === "POST") {
+    parse(z.object({}).strict(), (await json(req, 1024)) ?? {});
+    return send(res, await (await import("./block-metrics.ts")).recheckV5(ctx, id)), true;
+  }
   if (parts.length === 3 && sub === "block-metrics" && method === "GET") {
     // 只收这些参数：站点（sid）从页面所在域名的档案推出来，调用方不能指定
     const q = parse(

@@ -465,7 +465,7 @@ test("redeploy after code change keeps domain url：改代码标签、换档案�
   assert.equal((await app.request(`/domains/${d}`)).body.redeploy.status, "done");
 });
 
-test("published version records publishedAt：每次发布这一版都写发布时间", async () => {
+test("published version records publishedAt：上线时写发布时间与地址；原样再发布同一版不重置（Task 13 评审 I4：只在线上版本真的换了时起算）", async () => {
   const d = await activeDomain("lp.pubat-a.com");
   const p = await newPage("发布时间");
   const before = Date.now();
@@ -473,9 +473,10 @@ test("published version records publishedAt：每次发布这一版都写发布�
   const v1 = await repo(LandingPageVersions).findOneBy({ pageId: p.id, version: r.body.version });
   assert.ok(Number(v1!.publishedAt) >= before, String(v1!.publishedAt));
   await new Promise((res) => setTimeout(res, 5));
+  assert.equal(v1!.liveUrl, "https://lp.pubat-a.com/");
   await publish(p.id, { version: r.body.version });
   const v1b = await repo(LandingPageVersions).findOneBy({ pageId: p.id, version: r.body.version });
-  assert.ok(Number(v1b!.publishedAt) > Number(v1!.publishedAt));
+  assert.equal(Number(v1b!.publishedAt), Number(v1!.publishedAt), "同一版原样再发布不重置");
   // 不发到域名的发布也写
   const q = await newPage("托管发布时间");
   const rq = await publish(q.id);

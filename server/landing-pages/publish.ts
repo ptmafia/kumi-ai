@@ -161,6 +161,16 @@ const pathTaken = (place: Pick<Placement, "host" | "path">): never =>
  * cas：按线上版本条件写（发布、改地址用 markPublished）；release：让出路径的下线页面（只在它仍未发布时清掉它记着的地址）。
  * 返回新地址所在域名的同步结果（没有就 null）。
  */
+/**
+ * 发布时给这一版记的上线信息：地址每次都记（liveUrl）；上线时间 publishedAt 只在线上版本真的换了（之前不是这一版在线 / 下线后再上线 / 从没记过）时更新——
+ * 原样再发布、换地址重新发布同一版不重置「这一版上线以来」与「采集中」；回滚到旧版本是一段新的在线，重新起算（区块数据冻结按「版本 + 这段起点」认）。
+ */
+async function liveFields(row: Pick<LandingPageRow, "id" | "publishedVersion">, version: number, url: string | null): Promise<{ published: number; liveUrl: string | null; publishedAt?: number }> {
+  const cur = await repo(LandingPageVersions).findOne({ where: { pageId: row.id, version }, select: { pageId: true, version: true, publishedAt: true } });
+  const restart = row.publishedVersion !== version || cur?.publishedAt == null;
+  return { published: 1, liveUrl: url, ...(restart ? { publishedAt: now() } : {}) };
+}
+
 async function writeRow(ctx: Context, row: LandingPageRow, patch: Partial<LandingPageRow>, o: { cas?: boolean; release?: string | null; conflict?: "path" | "slug"; place?: Placement | null; /** 发布：同一事务里给这一版记发布时间（提交后同步路径表时 lastmod 读得到；写库失败一起回滚） */ publishVersion?: number } = {}): Promise<{ status: "synced" | "queued" | "skipped"; retryAt?: number } | null> {
   const before = row.publishedVersion ? (row.domainId ?? null) : null;
   const next = { ...row, ...patch };
@@ -199,7 +209,7 @@ async function writeRow(ctx: Context, row: LandingPageRow, patch: Partial<Landin
         await repo(LandingPages).createQueryBuilder().update().set({ domainId: null, path: null }).where(`id = :id AND "workspaceId" = :ws AND "publishedVersion" IS NULL`, { id: o.release, ws: ctx.workspaceId }).execute();
       if (o.cas) await markPublished(ctx, row, patch);
       else await repo(LandingPages).update({ id: row.id, workspaceId: ctx.workspaceId }, { ...patch, updatedAt: now() });
-      if (o.publishVersion !== undefined) await repo(LandingPageVersions).update({ pageId: row.id, version: o.publishVersion }, { published: 1, publishedAt: now() });
+      if (o.publishVersion !== undefined) await repo(LandingPageVersions).update({ pageId: row.id, version: o.publishVersion }, await liveFields(row, o.publishVersion, next.publishedUrl ?? null));
       // C4：页面下线或离开原来的域名时，它若是那个域名的 404 页就清掉（路径表随 bump 重写）
       if (before && before !== after) await clearNotFoundPage(before, row.id);
       for (const id of touched) await bumpRoutesRev(id);
@@ -397,7 +407,7 @@ export async function publishPage(ctx: Context, id: string, o: { version?: numbe
   // 不在域名上、也不离开域名：与原来完全一样
   if (!place && !row.domainId) {
     await markPublished(ctx, row, { publishedVersion: v.version, publishedUrl: d.url, host: d.host });
-    await repo(LandingPageVersions).update({ pageId: row.id, version: v.version }, { published: 1, publishedAt: now() });
+    await repo(LandingPageVersions).update({ pageId: row.id, version: v.version }, await liveFields(row, v.version, d.url));
   }
   // 涉及客户域名：版本发布时间与页面记录同一事务写（路径表的 lastmod 要读到它；写库失败一起回滚）
   else routes = await writeRow(ctx, row, { publishedVersion: v.version, publishedUrl: d.url, host: d.host, domainId: place?.domainId ?? null, path: place?.path ?? null }, { cas: true, release, place, publishVersion: v.version });

@@ -76,16 +76,26 @@ test("delete 404 counts as success", async () => {
   assert.ok(fake.hostname("keep.brand.com"));
 });
 
-test("taken maps to HOSTNAME_TAKEN_EXTERNAL", async () => {
-  await rejectsWith(ensureHostname("taken-lp.brand.com", cfg), "HOSTNAME_TAKEN_EXTERNAL");
-  assert.equal(fake.hostname("taken-lp.brand.com"), undefined);
-  // 整体模式 taken 同理
-  fake.setHostnameMode("taken");
-  try {
-    await rejectsWith(ensureHostname("lp.other-platform.com", cfg), "HOSTNAME_TAKEN_EXTERNAL");
-  } finally {
-    fake.setHostnameMode("auto");
-  }
+test("taken by another platform stays pending, 1406 means same zone", async () => {
+  // 官方行为：别家 SaaS 持有同名时照样建成功，只是 CNAME 指向别家，一直 pending（由状态机结合 DNS 诊断解释）
+  const t = await ensureHostname("taken-lp.brand.com", cfg);
+  assert.equal(t.created, true);
+  await sleep(ACTIVATE_MS + 50);
+  const v = await readHostname(t.hostname.id, cfg);
+  assert.equal(v?.phase, "issuing");
+  assert.equal(v?.status, "pending");
+  assert.ok(v?.errors.some((m) => /does not CNAME to this zone/.test(m)));
+  // POST 已生效但回包丢了 → 操作内重试 POST → 1406 → 再查找到并沿用，不会建出两个
+  fake.loseResponseNext(1, "POST");
+  const lost = await ensureHostname("lp.lost-reply.com", cfg);
+  assert.equal(lost.created, false);
+  assert.equal(lost.hostname.id, fake.hostname("lp.lost-reply.com")?.id);
+  assert.ok(fake.calls.filter((c) => c.method === "POST" && c.path.endsWith("/custom_hostnames")).length >= 2);
+  // 1406 而本区找不到可用的同名（旧记录还在删除中）→ 暂时不通，下一轮再找再建
+  await ensureHostname("lp.deleting.com", cfg);
+  fake.setHostname("lp.deleting.com", { status: "pending_deletion" });
+  const e406 = await rejectsWith(ensureHostname("lp.deleting.com", cfg), "CF_UNAVAILABLE");
+  assert.equal(isTransient(e406), true);
   // 主机名不被接受（1407）
   const e = await rejectsWith(ensureHostname("bad_host.brand.com", cfg), "HOSTNAME_REJECTED");
   assert.equal(isTransient(e), false);
@@ -152,6 +162,7 @@ test("reissue patches then recreates on failure", async () => {
 
 test("hostname phases cover moved expired caa and failed", async () => {
   const caa = await ensureHostname("caa-lp.brand.com", cfg);
+  const blocked = await ensureHostname("lp.blocked.com", cfg);
   const failed = await ensureHostname("fail-lp.brand.com", cfg);
   const moved = await ensureHostname("lp.moved.com", cfg);
   await sleep(ACTIVATE_MS + 50);
@@ -164,6 +175,16 @@ test("hostname phases cover moved expired caa and failed", async () => {
   assert.equal((await readHostname(moved.hostname.id, cfg))?.phase, "moved");
   fake.setHostname("lp.moved.com", { status: "active", sslStatus: "expired" });
   assert.equal((await readHostname(moved.hostname.id, cfg))?.phase, "ssl_expired");
+  // 封禁单独一类（重新签发没用）
+  fake.setHostname("lp.blocked.com", { status: "pending_blocked" });
+  assert.equal((await readHostname(blocked.hostname.id, cfg))?.phase, "blocked");
+  // 多视角 CAA 检查错误、DNSSEC 错误不算 CAA 被挡，原文留在 errors 里
+  for (const message of ["multiple perspective CAA check error: timeout", "dnssec: bogus"]) {
+    fake.setHostname("lp.blocked.com", { status: "pending", sslStatus: "pending_validation", validationErrors: [{ message }] });
+    const d = await readHostname(blocked.hostname.id, cfg);
+    assert.equal(d?.phase, "issuing", message);
+    assert.ok(d?.errors.includes(message));
+  }
   // Cloudflare 新增的未知状态按「还在进行」处理
   fake.setHostname("lp.moved.com", { status: "something_new", sslStatus: "something_new" });
   assert.equal((await readHostname(moved.hostname.id, cfg))?.phase, "issuing");
@@ -218,7 +239,7 @@ test("fake dns file refused in production", async () => {
     const { validateConfig } = await import("../server/config.ts");
     assert.match(validateConfig({ NODE_ENV: "production", KUMI_PUBLIC_URL: "https://kumi.example.com", KUMI_FAKE_DNS_FILE: file }).errors.join(), /KUMI_FAKE_DNS_FILE/);
     process.env.NODE_ENV = "test";
-    assert.deepEqual(await lookup("nothing.example.org"), { txt: [], cname: null, a: [] });
+    assert.deepEqual(await lookup("nothing.example.org"), { txt: [], cname: null, a: [], aaaa: [], failed: false });
     // 没设置时用公共解析器（1.1.1.1 / 8.8.8.8）
     delete process.env.KUMI_FAKE_DNS_FILE;
     assert.deepEqual((dnsResolver() as any).getServers(), ["1.1.1.1", "8.8.8.8"]);
@@ -240,19 +261,30 @@ test("txt accepted on apex too", async () => {
       "_kumi-verify.brand.co.uk": { txt: [["kumi-verify=", "apex-token"]] },
       "_KUMI-VERIFY.LP.BRAND.CO.UK.": { txt: [" kumi-verify=host-token ", "kumi-verify=apex-token"] },
       "lp.brand.co.uk": { cname: "Domains.Kumi-Pages.com.", a: ["192.0.2.1"] },
-      "www.brand.co.uk": { txt: ["ignored"], a: ["203.0.113.5"] },
+      "www.brand.co.uk": { txt: ["ignored"], a: ["203.0.113.5"], aaaa: ["2001:db8::5"] },
+      "down.brand.co.uk": { servfail: true },
     }),
   );
   const r = fileResolver(file);
-  assert.deepEqual(await lookup("lp.brand.co.uk", r), { txt: ["kumi-verify=host-token", "kumi-verify=apex-token"], cname: "domains.kumi-pages.com", a: ["192.0.2.1"] });
+  assert.deepEqual(await lookup("lp.brand.co.uk", r), {
+    txt: ["kumi-verify=host-token", "kumi-verify=apex-token"],
+    cname: "domains.kumi-pages.com",
+    a: ["192.0.2.1"],
+    aaaa: [],
+    failed: false,
+  });
   // 子域名自己没有记录时，主域上的同名记录也算
   assert.deepEqual((await lookup("shop.brand.co.uk", r)).txt, ["kumi-verify=apex-token"]);
   // 主机本身的 TXT 不算（只认 _kumi-verify 记录）；A 记录（可能做了拉平）照实给出
   const apex = await lookup("www.brand.co.uk", r);
-  assert.deepEqual(apex, { txt: ["kumi-verify=apex-token"], cname: null, a: ["203.0.113.5"] });
+  assert.deepEqual(apex, { txt: ["kumi-verify=apex-token"], cname: null, a: ["203.0.113.5"], aaaa: ["2001:db8::5"], failed: false });
   // 根域名：主机就是主域，只查一个名字
-  assert.deepEqual(await lookup("brand.co.uk", r), { txt: ["kumi-verify=apex-token"], cname: null, a: [] });
+  assert.deepEqual(await lookup("brand.co.uk", r), { txt: ["kumi-verify=apex-token"], cname: null, a: [], aaaa: [], failed: false });
+  // 查询本身失败（SERVFAIL / 超时）与「没有记录」区分开
+  const down = await lookup("down.brand.co.uk", r);
+  assert.equal(down.failed, true);
+  assert.equal(down.cname, null);
   // 文件改了立即生效（每次查询重读）
   writeFileSync(file, JSON.stringify({ "lp.brand.co.uk": { cname: "elsewhere.example.net" } }));
-  assert.deepEqual(await lookup("lp.brand.co.uk", r), { txt: [], cname: "elsewhere.example.net", a: [] });
+  assert.deepEqual(await lookup("lp.brand.co.uk", r), { txt: [], cname: "elsewhere.example.net", a: [], aaaa: [], failed: false });
 });

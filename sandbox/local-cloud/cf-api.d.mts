@@ -19,6 +19,8 @@ export type FakeCf = {
   dropNext(n: number): void;
   /** 接下来 n 个请求返回 HTTP status（模拟 429 限流 / 5xx），可带响应头（如 Retry-After） */
   failNext(n: number, status: number, headers?: Record<string, string>): void;
+  /** 接下来 n 个（给了 method 就只算这种方法的）请求照常处理（已生效），但回包丢失（直接断开连接） */
+  loseResponseNext(n: number, method?: string): void;
   /** 接下来 n 个请求回 429（可带 Retry-After 秒数） */
   rateLimitNext(n: number, retryAfterSeconds?: number): void;
   calls: { method: string; path: string }[];

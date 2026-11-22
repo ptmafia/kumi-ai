@@ -3,7 +3,7 @@
 // 库是唯一数据源，这里只负责读写（整份值由 Task 4 的 syncDomainRoutes 按库推导）。
 //
 // 请求形状照官方 Workers KV 文档（developers.cloudflare.com/api/resources/kv/subresources/namespaces/subresources/values/）：
-//   PUT    /accounts/{account}/storage/kv/namespaces/{ns}/values/{key}   请求体就是值
+//   PUT    /accounts/{account}/storage/kv/namespaces/{ns}/values/{key}   请求体就是值（application/octet-stream）
 //   GET    同上                                                         回原文（不是 JSON 信封），没有这个键 404
 //   DELETE 同上
 // 键名要 URL 编码（host:… 里的冒号）。刚写完 Kumi 自查直接读源（这里的 readRoutes），不走边缘缓存。
@@ -16,7 +16,7 @@ const valuePath = (cfg: DomainsCf, host: string) =>
 
 export async function putRoutes(host: string, value: unknown, cfg: DomainsCf = requireDomainsCf()): Promise<void> {
   const path = valuePath(cfg, host);
-  envelope(await cfRequest(cfg, "PUT", path, { text: JSON.stringify(value) }), "PUT", path);
+  envelope(await cfRequest(cfg, "PUT", path, { text: JSON.stringify(value), contentType: "application/octet-stream" }), "PUT", path);
 }
 
 /** 删掉这个主机的路径表（主机名释放、域名删除时）；本来就没有也算成功 */

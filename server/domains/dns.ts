@@ -3,7 +3,8 @@
 //     每次 5 秒超时、共试 2 次（同 Ptengine iam-service src/v2/domain/domain/clients/node-dns.ts）；
 //   - 本地云与测试：KUMI_FAKE_DNS_FILE 指向一个 JSON（主机 → { txt, cname, a }），每次查询重新读文件，改完立即生效。
 //     生产环境设置了这个变量就拒绝启动（server/config.ts），这里再拦一次。
-// 查不到、解析失败都当成「没有这条记录」（判定以证书与域名服务的状态为准，DNS 结果只用来给出人话诊断与所有权验证）。
+// 查不到当成「没有这条记录」；解析器超时 / SERVFAIL / 拒绝等查询失败另记 failed，诊断时说「暂时查不到」而不是「没有设置」
+// （判定以证书与域名服务的状态为准，DNS 结果只用来给出人话诊断与所有权验证）。
 import { promises as dns } from "node:dns";
 import { readFileSync } from "node:fs";
 import { registrableDomain } from "./host.ts";
@@ -13,10 +14,17 @@ export type DnsResolver = {
   resolveTxt(host: string): Promise<string[][]>;
   resolveCname(host: string): Promise<string[]>;
   resolve4(host: string): Promise<string[]>;
+  resolve6(host: string): Promise<string[]>;
 };
 
-/** 一次检测看到的记录：txt 是 _kumi-verify.<host> 与主域上同名记录的值（分段已拼接）；cname 是第一跳；a 是 A 记录 */
-export type DnsLookup = { txt: string[]; cname: string | null; a: string[] };
+/**
+ * 一次检测看到的记录：txt 是 _kumi-verify.<host> 与主域上同名记录的值（分段已拼接）；cname 是第一跳；a / aaaa 是 A / AAAA 记录
+ * （有地址记录而没有 CNAME：可能做了拉平，或指向了别处）；failed = 有查询不是「没有记录」而是查询本身失败。
+ */
+export type DnsLookup = { txt: string[]; cname: string | null; a: string[]; aaaa: string[]; failed: boolean };
+
+/** 「没有这条记录 / 没有这个名字」：正常结果，不算查询失败 */
+const NO_RECORD = new Set(["ENODATA", "ENOTFOUND"]);
 
 export const PUBLIC_RESOLVERS = ["1.1.1.1", "8.8.8.8"];
 const TIMEOUT_MS = 5_000;
@@ -24,31 +32,34 @@ const TRIES = 2;
 
 const norm = (h: string) => h.trim().toLowerCase().replace(/\.+$/, "");
 
-type FakeRecords = Record<string, { txt?: (string | string[])[]; cname?: string; a?: string[] }>;
+type FakeRecords = Record<string, { txt?: (string | string[])[]; cname?: string; a?: string[]; aaaa?: string[]; servfail?: boolean }>;
 
-/** 假 DNS 文件的解析器：主机名不分大小写、去尾点；没有的记录按 ENODATA 处理 */
+/** 假 DNS 文件的解析器：主机名不分大小写、去尾点；没有的记录按 ENODATA 处理；"servfail": true 模拟这个名字查询失败 */
 export function fileResolver(file: string): DnsResolver {
   const read = (host: string) => {
     const all = JSON.parse(readFileSync(file, "utf8") || "{}") as FakeRecords;
     const key = Object.keys(all).find((k) => norm(k) === norm(host));
     return key ? all[key] : undefined;
   };
-  const nodata = (host: string) => Object.assign(new Error(`queryX ENODATA ${host}`), { code: "ENODATA" });
+  const get = <K extends "txt" | "cname" | "a" | "aaaa">(host: string, k: K) => {
+    const rec = read(host);
+    if (rec?.servfail) throw Object.assign(new Error(`query ESERVFAIL ${host}`), { code: "ESERVFAIL" });
+    const v = rec?.[k];
+    if (!v || (Array.isArray(v) && !v.length)) throw Object.assign(new Error(`query ENODATA ${host}`), { code: "ENODATA" });
+    return v as NonNullable<FakeRecords[string][K]>;
+  };
   return {
     async resolveTxt(host) {
-      const r = read(host)?.txt;
-      if (!r?.length) throw nodata(host);
-      return r.map((v) => (Array.isArray(v) ? v : [v]));
+      return get(host, "txt").map((v) => (Array.isArray(v) ? v : [v]));
     },
     async resolveCname(host) {
-      const r = read(host)?.cname;
-      if (!r) throw nodata(host);
-      return [r];
+      return [get(host, "cname")];
     },
     async resolve4(host) {
-      const r = read(host)?.a;
-      if (!r?.length) throw nodata(host);
-      return r;
+      return get(host, "a");
+    },
+    async resolve6(host) {
+      return get(host, "aaaa");
     },
   };
 }
@@ -68,7 +79,6 @@ export function dnsResolver(): DnsResolver {
   return fileResolver(file);
 }
 
-const settle = async <T>(p: Promise<T>, fallback: T): Promise<T> => p.catch(() => fallback);
 
 /**
  * 查一次检测要用的记录。TXT 同时查 _kumi-verify.<host> 与主域上的同名记录 _kumi-verify.<主域>（同 Ptengine：
@@ -78,11 +88,18 @@ export async function lookup(host: string, resolver: DnsResolver = dnsResolver()
   const h = norm(host);
   const apex = registrableDomain(h);
   const names = [...new Set([`${VERIFY_RECORD_PREFIX}.${h}`, ...(apex && apex !== h ? [`${VERIFY_RECORD_PREFIX}.${apex}`] : [])])];
-  const [txts, cname, a] = await Promise.all([
-    Promise.all(names.map((n) => settle(resolver.resolveTxt(n), [] as string[][]))),
-    settle(resolver.resolveCname(h), [] as string[]),
-    settle(resolver.resolve4(h), [] as string[]),
+  let failed = false;
+  const settle = <T>(p: Promise<T[]>): Promise<T[]> =>
+    p.catch((e) => {
+      if (!NO_RECORD.has(String(e?.code ?? ""))) failed = true;
+      return [];
+    });
+  const [txts, cname, a, aaaa] = await Promise.all([
+    Promise.all(names.map((n) => settle(resolver.resolveTxt(n)))),
+    settle(resolver.resolveCname(h)),
+    settle(resolver.resolve4(h)),
+    settle(resolver.resolve6(h)),
   ]);
   const txt = [...new Set(txts.flat().map((chunks) => chunks.join("").trim()).filter(Boolean))];
-  return { txt, cname: cname[0] ? norm(cname[0]) : null, a };
+  return { txt, cname: cname[0] ? norm(cname[0]) : null, a, aaaa, failed };
 }

@@ -5,12 +5,14 @@
  *   PUT  /accounts/:a/workers/dispatch/namespaces/:ns/scripts/:s   (multipart：metadata + 模块)
  *   DELETE /accounts/:a/workers/dispatch/namespaces/:ns/scripts/:s
  * 客户自定义域名（docs/superpowers/specs/2026-11-22-domains.md §4.3）另模拟 Cloudflare for SaaS 与 Workers KV：
- *   POST/GET /zones/:zone/custom_hostnames（GET 支持 ?hostname= 包含匹配、?id=、per_page/page）
+ *   POST/GET /zones/:zone/custom_hostnames（GET 支持 ?hostname= 包含匹配、?hostname.exact= 精确匹配、?id=、per_page ≤ 1000 / page）
  *   GET/PATCH/DELETE /zones/:zone/custom_hostnames/:id（PATCH 带 ssl = 重新验证）
  *   PUT/GET/DELETE /zones/:zone/custom_hostnames/fallback_origin
  *   PUT/GET/DELETE /accounts/:a/storage/kv/namespaces/:ns/values/:key（GET 回原文，不是 JSON 信封）
  * 主机名状态：默认建后 activateAfterMs（5 秒）证书与主机名一起变 active；LOCAL_CLOUD_HOSTNAME_MODE=pending|failed|taken|active|caa
  * （或选项 hostnameMode）整体改走某个分支，主机名第一段的前缀 fail- / taken- / caa- 只让这一个主机名走失败分支。
+ * taken 照官方行为：多家 SaaS 可以同时持有同名主机名，建会成功，只是 CNAME 指向别家，一直停在 pending，
+ * verification_errors 为 "custom hostname does not CNAME to this zone."（本区已有同名才回 1406）。
  * Kumi 把 CF_API_BASE 指向它（生产环境设置 CF_API_BASE 会拒绝启动，server/config.ts）。
  *
  * 上线的脚本放在内存的 scripts 里；给了 dir 时同时落盘（<dir>/<脚本>/metadata.json、modules/、assets/），重启后还在，
@@ -191,6 +193,8 @@ export async function startFakeCloudflare(o) {
     } else if (h.mode === "failed" && ready) {
       sslStatus = "validation_timed_out";
       validationErrors = [{ message: "Timed out validating the certificate (simulated)" }];
+    } else if (h.mode === "taken") {
+      // 一直 pending（CNAME 指向别家），verification_errors 见下
     } else if (h.mode === "caa" && ready) {
       validationErrors = [{ message: "caa_error: CAA records on the domain do not allow the certificate authority to issue (simulated)" }];
     }
@@ -207,7 +211,7 @@ export async function startFakeCloudflare(o) {
         ...(validationErrors ? { validation_errors: validationErrors } : {}),
       },
       ownership_verification: { type: "txt", name: `_cf-custom-hostname.${h.hostname}`, value: h.id },
-      ...(status === "pending" ? { verification_errors: ["custom hostname does not CNAME to this zone. (simulated)"] } : {}),
+      ...(status === "pending" ? { verification_errors: ["custom hostname does not CNAME to this zone."] } : {}),
       created_at: h.created_at,
     };
   };
@@ -242,8 +246,8 @@ export async function startFakeCloudflare(o) {
       const ssl = sslOf(json);
       if (!ssl) return bad(res, 400, "ssl.method 与 ssl.type 不合法（需要 http/txt/email 与 dv）", 1400);
       const mode = hostnameModeOf(hostname, hostnameMode);
-      // 本区已有同名，或模拟「已在别的平台（别的 SaaS 区）使用」：官方都回 1406
-      if (hostnames.has(hostname) || mode === "taken") return bad(res, 409, "Duplicate custom hostname found.", 1406);
+      // 本区已有同名回 1406；别家 SaaS 持有同名不影响建（taken 分支建成功后一直 pending）
+      if (hostnames.has(hostname)) return bad(res, 409, "Duplicate custom hostname found.", 1406);
       const h = { id: randomUUID(), sslId: randomUUID(), hostname, mode, ssl, readyAt: Date.now() + activateAfterMs, created_at: new Date().toISOString() };
       hostnames.set(hostname, h);
       saveHostnames();
@@ -251,9 +255,12 @@ export async function startFakeCloudflare(o) {
     }
     if (!id && req.method === "GET") {
       const q = url.searchParams.get("hostname");
+      const exact = url.searchParams.get("hostname.exact");
       const qid = url.searchParams.get("id");
-      const all = [...hostnames.values()].filter((h) => (q ? h.hostname.includes(q.toLowerCase()) : true) && (qid ? h.id === qid : true));
-      const perPage = Math.min(50, Math.max(5, Number(url.searchParams.get("per_page")) || 20));
+      const all = [...hostnames.values()].filter(
+        (h) => (q ? h.hostname.includes(q.toLowerCase()) : true) && (exact ? h.hostname === exact.toLowerCase() : true) && (qid ? h.id === qid : true),
+      );
+      const perPage = Math.min(1000, Math.max(5, Number(url.searchParams.get("per_page")) || 20));
       const page = Math.max(1, Number(url.searchParams.get("page")) || 1);
       const items = all.slice((page - 1) * perPage, page * perPage).map(renderHostname);
       return ok(res, items, { result_info: { page, per_page: perPage, count: items.length, total_count: all.length, total_pages: Math.max(1, Math.ceil(all.length / perPage)) } });
@@ -318,6 +325,7 @@ export async function startFakeCloudflare(o) {
     await o.onChange?.(name);
   };
   let drops = 0;
+  let loses = { n: 0, method: undefined };
   let fails = { n: 0, status: 500, headers: {} };
   const server = createServer(async (req, res) => {
     // 模拟网络层断开（实测本机到 api.cloudflare.com 偶发 fetch failed）：不回任何响应直接断开
@@ -331,6 +339,15 @@ export async function startFakeCloudflare(o) {
     const body = Buffer.concat(chunks);
     const url = new URL(req.url, "http://x");
     calls.push({ method: req.method, path: url.pathname });
+    // 模拟「请求已生效、回包丢了」：照常处理，但不回响应直接断开
+    if (loses.n > 0 && (!loses.method || loses.method === req.method)) {
+      loses.n--;
+      res.writeHead = () => res;
+      res.end = () => {
+        req.socket.destroy();
+        return res;
+      };
+    }
     if (fails.n > 0) {
       fails.n--;
       res.writeHead(fails.status, {
@@ -426,6 +443,9 @@ export async function startFakeCloudflare(o) {
     },
     failNext(n, status, headers = {}) {
       fails = { n, status, headers };
+    },
+    loseResponseNext(n, method) {
+      loses = { n, method };
     },
     rateLimitNext(n, retryAfterSeconds) {
       fails = { n, status: 429, headers: retryAfterSeconds === undefined ? {} : { "retry-after": String(retryAfterSeconds) } };

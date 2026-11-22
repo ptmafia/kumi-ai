@@ -11,7 +11,7 @@
  *      另有客户自定义域名用的自定义主机名与路径表 KV（落在 DATA_DIR/local-cloud/hostnames.json、kv.json）；
  *   3. 本地边缘：workerd 里跑真实的分发 Worker、outbound Worker 与上传的应用（http://<应用>.apps.localhost:8788/），
  *      分发 Worker 的 DOMAINS 绑定读上面的 KV，客户域名用 *.localhost（例 http://lp.brand.localhost:8788/spring/）。
- * 域名检测用的 DNS 是 DATA_DIR/local-cloud/dns.json（KUMI_FAKE_DNS_FILE，主机 → { txt, cname, a }，改完立即生效）；
+ * 域名检测用的 DNS 是 DATA_DIR/local-cloud/dns.json（KUMI_FAKE_DNS_FILE，主机 → { txt, cname, a, aaaa, servfail }，改完立即生效）；
  * 主机名状态默认建后 5 秒生效，LOCAL_CLOUD_HOSTNAME_MODE=pending|failed|taken|caa|active 或主机名前缀 fail- / taken- / caa- 走失败分支。
  * 应用工具回调 Kumi 走本机（KUMI_PUBLIC_URL=http://127.0.0.1:<Kumi 端口>），不需要 cloudflared 隧道。
  * NODE_ENV=production 时拒绝启动；Kumi 在生产环境也拒绝这些本机地址（server/config.ts）——上线必须用 Cloudflare 账号。
@@ -140,7 +140,7 @@ console.log(`
   发布 API  ${cf.base}
   应用地址  ${edge.template}   （workerd：分发 Worker + outbound 白名单 + 静态资源）
   客户域名  用 *.localhost（例 lp.brand.localhost），CNAME 目标 ${CNAME_TARGET}；浏览器打开 http://lp.brand.localhost:${edgePort}/
-  假 DNS    ${dnsFile}   （主机 → { "txt": [...], "cname": "...", "a": [...] }）
+  假 DNS    ${dnsFile}   （主机 → { "txt": [...], "cname": "...", "a": [...], "aaaa": [...], "servfail": true }）
   数据      ${stateDir}
 `);
 

@@ -2,15 +2,17 @@
 //
 // 请求形状照官方文档（developers.cloudflare.com/api/resources/custom_hostnames/）：
 //   POST   /zones/{zone}/custom_hostnames            {hostname, ssl:{method:"http", type:"dv", settings:{min_tls_version:"1.2"}}}
-//   GET    /zones/{zone}/custom_hostnames?hostname=  （按名过滤不是精确匹配，翻页后精确比对）
+//   GET    /zones/{zone}/custom_hostnames?hostname.exact=&per_page=1000  （精确匹配；仍按 hostname 再比对一次）
 //   GET    /zones/{zone}/custom_hostnames/{id}
 //   PATCH  /zones/{zone}/custom_hostnames/{id}       {ssl:{…同上}}：触发重新验证 / 重新签发
 //   DELETE /zones/{zone}/custom_hostnames/{id}
-// 业务拒绝码出自官方「Custom hostname status codes」：1406 重复（本区已有同名的不算，见 ensureHostname）、1407–1411 主机名不被接受、
-// 1404 / 1405 配额（参照 Ptengine 边缘线 iam-service src/components/page/edge/cloudflare-edge.client.ts）。
+// 业务拒绝码出自官方「Custom hostname status codes」：1407–1411 主机名不被接受、1404 / 1405 配额（参照 Ptengine 边缘线
+// iam-service src/components/page/edge/cloudflare-edge.client.ts）。1406「重复」只表示本区已有同名（例如上一次 POST 已生效但回包丢了），
+// 不代表被别家占用：多家 SaaS 可以同时持有同名主机名，被别家占用时 POST 照样成功，只是一直停在 pending，
+// verification_errors 为 "custom hostname does not CNAME to this zone."——由状态机结合 DNS 诊断（CNAME 指向别处）向用户解释。
 //
 // 全部调用幂等：建之前先按名查；删按 id 删、404 当成功。出错归类成 CfDomainError.code：
-//   HOSTNAME_TAKEN_EXTERNAL（已在别的平台 / 别的 SaaS 区使用）、HOSTNAME_REJECTED（主机名不被接受或配额）、
+//   HOSTNAME_REJECTED（主机名不被接受或配额）、
 //   CF_RATE_LIMITED（429，带 retryAfterMs）、CF_UNAVAILABLE（5xx / 网络错误 / 超时）、CF_ERROR（凭据或其它 4xx，配置问题）。
 // 「暂时不通」（isTransient）由调用方推迟到下一轮，不改域名状态。证书层面的 CAA_BLOCKED / SSL_FAILED 不是错误，在 HostnameView.phase 里。
 //
@@ -20,7 +22,7 @@ import { platformDomainsConfig, type PlatformDomains } from "../engine/cloudflar
 
 export type DomainsCf = Pick<PlatformDomains, "zoneId" | "kvNamespaceId"> & { publish: { accountId: string; apiToken: string } };
 
-export type CfDomainErrorCode = "HOSTNAME_TAKEN_EXTERNAL" | "HOSTNAME_REJECTED" | "CF_RATE_LIMITED" | "CF_UNAVAILABLE" | "CF_ERROR";
+export type CfDomainErrorCode = "HOSTNAME_REJECTED" | "CF_RATE_LIMITED" | "CF_UNAVAILABLE" | "CF_ERROR";
 
 export class CfDomainError extends Error {
   constructor(
@@ -43,22 +45,24 @@ export const isTransient = (e: unknown): e is CfDomainError => e instanceof CfDo
  *   active       主机名与证书都已生效
  *   moved        曾经生效，CNAME 不再指向 Kumi（Cloudflare 报 moved）
  *   ssl_expired  证书过期
- *   ssl_failed   证书签发失败 / 验证超时，或主机名被 Cloudflare 停用、删除
- *   caa_blocked  CAA 记录不允许签发机构（validation_errors 里带 caa）
+ *   ssl_failed   证书签发失败 / 验证超时，或主机名已被删除
+ *   caa_blocked  CAA 记录不允许签发机构（validation_errors 里带 caa；「multiple perspective CAA check error」与 dnssec 错误不算，原文在 errors）
+ *   blocked      主机名被 Cloudflare 封禁（blocked / pending_blocked / test_blocked）：重新签发没用，不给这个动作
  */
-export type HostnamePhase = "issuing" | "active" | "moved" | "ssl_expired" | "ssl_failed" | "caa_blocked";
+export type HostnamePhase = "issuing" | "active" | "moved" | "ssl_expired" | "ssl_failed" | "caa_blocked" | "blocked";
 export type HostnameView = { id: string; hostname: string; status: string; sslStatus: string; phase: HostnamePhase; errors: string[] };
 
 const SSL_SETTINGS = { method: "http", type: "dv", settings: { min_tls_version: "1.2" } } as const;
 const HOSTNAME_ACTIVE = new Set(["active", "active_redeploying"]);
-const HOSTNAME_DEAD = new Set(["deleted", "blocked", "pending_deletion", "pending_blocked", "test_failed", "test_blocked"]);
+/** 已删除或正在删除：按名找到这样的记录当作没有（重建时等它删完） */
+const HOSTNAME_DEAD = new Set(["deleted", "pending_deletion", "test_failed"]);
+const HOSTNAME_BLOCKED = new Set(["blocked", "pending_blocked", "test_blocked"]);
 const SSL_ACTIVE = new Set(["active", "pending_expiration"]);
 const SSL_DEAD = new Set(["deleted", "pending_deletion", "deactivating", "inactive"]);
-/** 官方业务拒绝码 → 归类（1406 另外处理：本区已有同名的按「沿用」） */
+/** 官方业务拒绝码（1406 另外处理：本区已有同名，找到就沿用） */
 const REJECT_CODES: Record<number, CfDomainErrorCode> = {
   1404: "HOSTNAME_REJECTED",
   1405: "HOSTNAME_REJECTED",
-  1406: "HOSTNAME_TAKEN_EXTERNAL",
   1407: "HOSTNAME_REJECTED",
   1408: "HOSTNAME_REJECTED",
   1409: "HOSTNAME_REJECTED",
@@ -69,7 +73,7 @@ const REJECT_CODES: Record<number, CfDomainErrorCode> = {
 const CALL_TIMEOUT_MS = 10_000;
 /** 429 的 Retry-After 不超过它就在请求里等一次再试，更长的交给调用方按 retryAfterMs 推迟 */
 const MAX_INLINE_WAIT_MS = 3_000;
-const SEARCH_PAGE_SIZE = 50;
+const SEARCH_PAGE_SIZE = 1000;
 
 export function toHostnameView(h: any): HostnameView {
   const status = String(h?.status ?? "");
@@ -78,10 +82,11 @@ export function toHostnameView(h: any): HostnameView {
     ...(Array.isArray(h?.ssl?.validation_errors) ? h.ssl.validation_errors : []).map((e: any) => String(e?.message ?? "")),
     ...(Array.isArray(h?.verification_errors) ? h.verification_errors : []).map(String),
   ].filter(Boolean);
-  // i18n-ignore：结构 · Cloudflare 返回的 CAA 错误文本
-  const caa = errors.some((m) => /\bcaa\b/i.test(m));
+  // i18n-ignore：结构 · Cloudflare 返回的固定英文错误文本；没命中时按「签发中」显示，原文仍在 errors 里供诊断
+  const caa = errors.some((m) => /\bcaa\b/i.test(m) && !/multiple perspective|dnssec/i.test(m)); // i18n-ignore：结构 · 同上
   let phase: HostnamePhase;
   if (status === "moved") phase = "moved";
+  else if (HOSTNAME_BLOCKED.has(status)) phase = "blocked";
   else if (HOSTNAME_DEAD.has(status)) phase = "ssl_failed";
   else if (sslStatus === "expired") phase = "ssl_expired";
   else if (caa) phase = "caa_blocked";
@@ -122,7 +127,12 @@ export type CfResponse = { status: number; json: any; text: string };
  *   - 429：Retry-After ≤ 3 秒就等一次再试，否则（或再次 429）抛 CF_RATE_LIMITED 带 retryAfterMs；
  *   - 其余状态原样返回（由调用方判 404 / 业务拒绝），不抛。
  */
-export async function cfRequest(cfg: DomainsCf, method: string, path: string, body?: { json?: unknown; text?: string }): Promise<CfResponse> {
+export async function cfRequest(
+  cfg: DomainsCf,
+  method: string,
+  path: string,
+  body?: { json?: unknown; text?: string; contentType?: string },
+): Promise<CfResponse> {
   let waitedFor429 = false;
   for (let attempt = 0; ; attempt++) {
     let r: Response;
@@ -131,7 +141,7 @@ export async function cfRequest(cfg: DomainsCf, method: string, path: string, bo
         method,
         headers: {
           Authorization: `Bearer ${cfg.publish.apiToken}`,
-          ...(body?.json !== undefined ? { "Content-Type": "application/json" } : body?.text !== undefined ? { "Content-Type": "text/plain" } : {}),
+          ...(body?.json !== undefined ? { "Content-Type": "application/json" } : body?.text !== undefined ? { "Content-Type": body.contentType ?? "text/plain" } : {}),
         },
         ...(body?.json !== undefined ? { body: JSON.stringify(body.json) } : body?.text !== undefined ? { body: body.text } : {}),
         signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
@@ -191,10 +201,10 @@ function failed(res: CfResponse, method: string, path: string): never {
 
 const hostnamesPath = (cfg: DomainsCf, suffix = "") => `/zones/${enc(cfg.zoneId)}/custom_hostnames${suffix}`;
 
-/** 按名精确查（官方按名过滤是包含匹配，同名的不一定在第一页：翻页后精确比对）；没有返回 undefined */
+/** 按名精确查（hostname.exact，每页 1000；仍逐条比对 hostname，翻页兜底）；没有返回 undefined */
 export async function findHostname(host: string, cfg: DomainsCf = requireDomainsCf()): Promise<HostnameView | undefined> {
   for (let page = 1; ; page++) {
-    const path = hostnamesPath(cfg, `?hostname=${enc(host)}&per_page=${SEARCH_PAGE_SIZE}&page=${page}`);
+    const path = hostnamesPath(cfg, `?hostname.exact=${enc(host)}&per_page=${SEARCH_PAGE_SIZE}&page=${page}`);
     const data = envelope(await cfRequest(cfg, "GET", path), "GET", path);
     const hit = (Array.isArray(data.result) ? data.result : []).find((h: any) => h?.hostname === host);
     if (hit) return toHostnameView(hit);
@@ -202,27 +212,34 @@ export async function findHostname(host: string, cfg: DomainsCf = requireDomains
   }
 }
 
+/** 本区里还能用的同名记录：已删除 / 正在删除的当作没有 */
+async function findLive(host: string, cfg: DomainsCf): Promise<HostnameView | undefined> {
+  const h = await findHostname(host, cfg);
+  return h && !HOSTNAME_DEAD.has(h.status) ? h : undefined;
+}
+
 /**
  * 确保本区有这个主机名的自定义主机名（幂等：先查，有就沿用；没有才建）。返回视图与是否本次新建。
- * 建的时候 Cloudflare 回 1406（重复）而本区查不到同名的 → 已在别的平台使用：HOSTNAME_TAKEN_EXTERNAL；
- * 本区查得到（并发的另一个节点刚建好）→ 沿用。
+ * 建的时候回 1406（本区已有同名）：再查一次，找到就沿用（上一次 POST 已生效但回包丢了、或另一个节点刚建好）；
+ * 仍找不到（例如旧记录还在删除中）按暂时不通 CF_UNAVAILABLE，下一轮再找再建。被别家 SaaS 占用不会走到这里（见文件头）。
  */
 export async function ensureHostname(host: string, cfg: DomainsCf = requireDomainsCf()): Promise<{ hostname: HostnameView; created: boolean }> {
-  const existing = await findHostname(host, cfg);
+  const existing = await findLive(host, cfg);
   if (existing) return { hostname: existing, created: false };
   const path = hostnamesPath(cfg);
   const res = await cfRequest(cfg, "POST", path, { json: { hostname: host, ssl: SSL_SETTINGS } });
   if (res.status < 300 && res.json?.success === true) return { hostname: toHostnameView(res.json.result), created: true };
-  const reject = errorCodes(res)
-    .map((c) => REJECT_CODES[c])
-    .find(Boolean);
-  if (reject === "HOSTNAME_TAKEN_EXTERNAL") {
-    const raced = await findHostname(host, cfg);
+  const codes = errorCodes(res);
+  if (codes.includes(1406)) {
+    const raced = await findLive(host, cfg);
     if (raced) return { hostname: raced, created: false };
+    console.warn(`[domains] 建主机名 ${host} 回 1406，但本区没找到可用的同名记录，下一轮重试`);
+    throw new CfDomainError("CF_UNAVAILABLE", "证书与域名服务暂时没有就绪，稍后自动重试", res.status);
   }
+  const reject = codes.map((c) => REJECT_CODES[c]).find(Boolean);
   if (reject) {
-    console.warn(`[domains] Cloudflare 拒绝建主机名 ${host}：${errorCodes(res).join(",")}`);
-    throw new CfDomainError(reject, reject === "HOSTNAME_TAKEN_EXTERNAL" ? "这个域名正在别的平台使用" : "这个域名不能接入", res.status);
+    console.warn(`[domains] Cloudflare 拒绝建主机名 ${host}：${codes.join(",")}`);
+    throw new CfDomainError(reject, "这个域名不能接入", res.status);
   }
   return failed(res, "POST", path);
 }

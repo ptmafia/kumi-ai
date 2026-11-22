@@ -485,7 +485,8 @@ export async function reconcileDomains(): Promise<ReconcileReport | null> {
     for (const row of rows) {
       checked++;
       seen.add(row.host);
-      if (row.cfHostnameId) known.set(row.cfHostnameId, row.host);
+      // 只认持有认领那一行登记的主机名（主机名只属于认领方；别的行留着的旧引用不算「库里有」）
+      if (row.cfHostnameId && claims.get(row.host) === row.id) known.set(row.cfHostnameId, row.host);
       if (keys) {
         const holder = claims.get(row.host);
         if (holder === row.id) {

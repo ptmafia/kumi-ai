@@ -335,16 +335,19 @@ export async function deleteWorkspace(
   };
   await unpublishApps(workspaceId);
   // 客户自定义域名：释放自定义主机名（同应用下线：失败就不删）；删完库（认领随之删掉）再同步这些主机，路径表的键随之删掉
-  const hosts = await (await import("./domains/service.ts")).releaseWorkspaceDomains(workspaceId);
   // 落地页的应用发布地址（KV alias:<slug> / script:<脚本>）：删完库再同步，键随之删掉（每天的对账兜底）
   const { LandingPages } = await import("./db/entities.ts");
   const edgePages = await repo(LandingPages).find({ where: { workspaceId, publishedVersion: Not(IsNull()) }, select: { id: true, slug: true, host: true } });
-  // 发在边缘的落地页脚本（lpp-<hex>）先写墓碑（同应用下线：失败就不删，免得留下没人管的线上页面；评审 M-7）
+  // 先给发在边缘的落地页脚本（lpp-<hex>）写墓碑，再释放域名（同应用下线：失败就不删，免得留下没人管的线上页面；评审 M-7）——
+  // 反过来的话墓碑失败时主机名已经释放了，工作空间却还在
   await unpublishLandingScripts(edgePages.filter((p) => p.host === "edge"));
+  const hosts = await (await import("./domains/service.ts")).releaseWorkspaceDomains(workspaceId);
   await closeLiveSessions(workspaceId, sessionIds);
   await deleteRows(ws!, userId, counts);
   if (edgePages.length) {
-    const { syncPageEdge } = await import("./landing-pages/edge.ts");
+    const { syncPageEdge, coolSlug } = await import("./landing-pages/edge.ts");
+    // 应用发布地址上用过的 slug 释放后同样冷却 60 秒（各地缓存的旧映射先过期，评审 M-6）
+    for (const p of edgePages) if (p.host === "edge") await coolSlug(p.slug).catch(() => undefined);
     for (const p of edgePages) await syncPageEdge(p).catch((e) => log.warn("删除工作空间：同步落地页地址失败（每天的对账会删掉残留的键）", { workspaceId, pageId: p.id, err: e }));
   }
   if (hosts.length) {

@@ -902,3 +902,31 @@ test("500 pages per domain checked in the write transaction（A4）：到上限�
     await repo(LandingPages).delete({ domainId: d, draftSha: "x" });
   }
 });
+
+test("script down retries redeploy with backoff（评审 M-5）：墓碑写完页面又上线、重新部署失败时按 15 秒起退避重试，不丢", async () => {
+  await freeDomainSlots();
+  const host = "lp.downretry-a.com";
+  const d = await activeDomain(host);
+  const p = await newPage("退避重试页");
+  assert.equal((await publish(p.id, { domainId: d, path: "/r" })).status, 200);
+  const P = await import("../server/landing-pages/publish.ts");
+  const { schedulerNow } = await import("../server/engine/scheduler.ts");
+  // 让重新部署失败一次：线上那一版的版本行暂时拿走
+  const row = await rowOf(p.id);
+  const ver = (await repo(LandingPageVersions).findOneBy({ pageId: p.id, version: row.publishedVersion! }))!;
+  await repo(LandingPageVersions).delete({ pageId: p.id, version: ver.version });
+  try {
+    const r = await P.runScriptDown(ws, p.id, JSON.stringify({ down: true }));
+    assert.deepEqual(r.payload, { down: true, attempt: 1 });
+    assert.equal(r.nextRunAt, schedulerNow() + 15_000);
+    const r2 = await P.runScriptDown(ws, p.id, JSON.stringify(r.payload));
+    assert.deepEqual(r2.payload, { down: true, attempt: 2 });
+    assert.equal(r2.nextRunAt, schedulerNow() + 30_000, "翻倍");
+  } finally {
+    await repo(LandingPageVersions).insert(ver);
+  }
+  // 版本回来：重新部署成功，任务结束
+  const ok = await P.runScriptDown(ws, p.id, JSON.stringify({ down: true, attempt: 2 }));
+  assert.equal(ok.nextRunAt, null);
+  assert.equal(siteHtml(p).status, 200);
+});

@@ -478,8 +478,9 @@ export type PtengineProfileRow = {
 /**
  * 客户自定义域名（迁移 1758000082000-Domains，设计 docs/superpowers/specs/2026-11-22-domains.md §3.2）：资产类型 domain 的明细（id = 资产 id，资产名 = 主机名）。
  * host 是小写 punycode（同一工作空间唯一）；profileAssetId 是所属 Ptengine 档案（最多一个，可空：用户确认 Q1）。
- * status：dns_pending / issuing / active / attention / expired（shared/domains/api.ts）；cfHostnameId / cfStatus / sslStatus 是自定义主机名的原样状态（排查用）；
- * lastCheck* 是最近一次检测的结果码与细节；ptengineReg：none / covered / registered / needs_action / failed，ptengineRegDomain 是要登记或已登记的主域（covered 时是命中的那条采集域名）；
+ * status：dns_pending / issuing / cert_ready / active / attention / expired（shared/domains/api.ts）；cfHostnameId / cfStatus / sslStatus 是自定义主机名的原样状态（排查用；cfHostnameId 只记在持有主机名认领的那一行）；
+ * lastCheck* 是最近一次检测的结果码与细节；ptengineReg 是覆盖状态：none / covered / needs_action / failed，「是不是 Kumi 登记的」另记 ptengineRegisteredAt；
+ * ptengineRegDomain 是要登记或已登记的主域（covered 时是命中的那条采集域名）；
  * ptengineRegAt 是 ptengineReg 最近一次变化的时间、ptengineRemindedAt 是 needs_action 的 24 小时提醒发过的时间（迁移 1758000082100）；
  * routesRev 是路径表版本（写 KV 的乐观锁，每次改这个域名下的页面路由 +1）。
  */

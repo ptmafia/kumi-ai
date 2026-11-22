@@ -56,7 +56,7 @@ const kumiPort = Number(get("PORT") || 3008);
 const ACCOUNT = "local";
 const NAMESPACE = "kumi-apps-local";
 const SAAS_ZONE = "local-saas";
-const DOMAINS_KV = "kumi-edge-local";
+const EDGE_KV_TITLE = "kumi-edge-local";
 // 给客户的 CNAME 记录值：在 .localhost 下，Kumi 据此允许客户域名也用 *.localhost（server/engine/cloudflare-platform.ts）
 const CNAME_TARGET = "domains.apps.localhost";
 const dnsFile = join(stateDir, "dns.json");
@@ -91,7 +91,7 @@ const cf = await startFakeCloudflare({
   port: apiPort,
   onChange: (s) => edge?.scriptChanged(s),
   zoneId: SAAS_ZONE,
-  kvNamespace: DOMAINS_KV,
+  kvNamespace: EDGE_KV_TITLE,
   stateDir,
 });
 edge = await startLocalEdge({
@@ -125,7 +125,7 @@ const env = {
   CF_DISPATCH_SECRET: state.dispatchSecret,
   CF_SAAS_ZONE_ID: SAAS_ZONE,
   CF_SAAS_CNAME_TARGET: CNAME_TARGET,
-  CF_EDGE_KV_NAMESPACE_ID: DOMAINS_KV,
+  CF_EDGE_KV_NAMESPACE_ID: EDGE_KV_TITLE,
   KUMI_FAKE_DNS_FILE: dnsFile,
   KUMI_PUBLIC_URL: `http://127.0.0.1:${kumiPort}`,
   KUMI_PUBLIC_TUNNEL: "",

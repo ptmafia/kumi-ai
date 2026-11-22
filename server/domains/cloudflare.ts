@@ -312,20 +312,19 @@ export async function readHostname(id: string, cfg: DomainsCf = requireDomainsCf
 }
 
 /**
- * 重新签发（补 Ptengine 缺的恢复路径，§3.4）：先 PATCH 带同样的 ssl 设置触发重新验证；PATCH 被拒（主机名已不在、或 Cloudflare 不接受）
- * 就删掉重建。返回新的视图（重建时 id 会变，调用方要写回 cfHostnameId）。限流 / 不可用照常抛出，由调用方推迟。
+ * 重新验证（补 Ptengine 缺的恢复路径，§3.4）：PATCH 带同样（或换成的）ssl 设置触发重新验证 / 重新签发。返回新的视图；
+ * PATCH 被拒（主机名已不在、或 Cloudflare 不接受）返回 null——删掉重建由调用方经 service.ts dropHostname 做（删主机名只有那一个入口，要求持有认领）。
+ * 限流 / 不可用照常抛出，由调用方推迟。
  */
-export async function reissue(host: string, id: string, cfg: DomainsCf = requireDomainsCf(), method: SslMethod = "http"): Promise<{ hostname: HostnameView; recreated: boolean }> {
+export async function revalidate(host: string, id: string, cfg: DomainsCf = requireDomainsCf(), method: SslMethod = "http"): Promise<HostnameView | null> {
   const path = hostnamesPath(cfg, `/${enc(id)}`);
   const res = await cfRequest(cfg, "PATCH", path, { json: { ssl: sslSettings(method) } });
   if (res.status < 300 && res.json?.success === true) {
     const view = toHostnameView(res.json.result);
-    if (view.hostname === host) return { hostname: view, recreated: false };
+    if (view.hostname === host) return view;
   }
-  console.warn(`[domains] 重新验证主机名 ${host} 失败（HTTP ${res.status}），删掉重建`);
-  await deleteHostname(id, host, cfg);
-  const { hostname } = await ensureHostname(host, cfg, method);
-  return { hostname, recreated: true };
+  console.warn(`[domains] 重新验证主机名 ${host} 失败（HTTP ${res.status}），交给调用方删掉重建`);
+  return null;
 }
 
 /**

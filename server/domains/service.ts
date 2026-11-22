@@ -48,7 +48,7 @@ import {
 import { isApex, normalizeHostStrict } from "./host.ts";
 import { dnsRecords, verifyValue } from "./token.ts";
 import { lookup, type DnsLookup } from "./dns.ts";
-import { CfDomainError, deleteHostname, ensureHostname, isTransient, readHostname, reissue as cfReissue, type HostnameView, type SslMethod } from "./cloudflare.ts";
+import { CfDomainError, deleteHostname, ensureHostname, isTransient, readHostname, revalidate, type HostnameView, type SslMethod } from "./cloudflare.ts";
 import { queueHostSync, syncDomainRoutes, syncHostRoutes } from "./routes.ts";
 
 export const DOMAIN_KIND = "domain" as const;
@@ -223,14 +223,22 @@ async function release(row: DomainRow, to: DomainStatus, from: DomainStatus): Pr
 /**
  * 自定义主机名的生命周期跟着主机名认领走（评审 C-1）：只有持有 domain_claims 的那一行能建 / 删 / 重建本区的这个主机名，
  * 没认领的行不记 cfHostnameId（认领之后才建，被别的工作空间认领时清掉自己的引用）。
- * 删主机名的唯一入口（释放 / 过期 / 彻底删除 / 删工作空间 / 重新签发删后重建）：本行持有认领、且没有别的行登记着同一个主机名才删；
- * 否则一律不碰域名服务（调用方只清自己的引用）。删不掉（暂时不通）照常抛出，由调用方推迟。
+ * 删主机名的唯一入口（释放 / 过期 / 彻底删除 / 删工作空间 / 重新签发与改验证方式的删后重建）：本行持有认领才删（主机名只属于认领方）；
+ * 不持有就不碰域名服务（调用方只清自己的引用）。删不掉（暂时不通）照常抛出，由调用方推迟。
  */
 export async function dropHostname(row: Pick<DomainRow, "id" | "host" | "cfHostnameId">, cfg?: PlatformDomains): Promise<void> {
   if (!row.cfHostnameId || !(await holdsClaim(row))) return;
-  const others = await repo(Domains).count({ where: { cfHostnameId: row.cfHostnameId, id: Not(row.id) } });
-  if (others) return;
   await deleteHostname(row.cfHostnameId, row.host, cfg);
+}
+
+/**
+ * 重新验证这一行登记的主机名（调用方已确认持有认领）：PATCH 触发重新验证；被拒（主机名不在了 / 不接受）就经 dropHostname 删掉、按名重建。
+ */
+async function reissueHostname(row: Pick<DomainRow, "id" | "host" | "cfHostnameId">, method: SslMethod, cfg: PlatformDomains): Promise<HostnameView> {
+  const v = await revalidate(row.host, row.cfHostnameId!, cfg, method);
+  if (v) return v;
+  await dropHostname(row, cfg);
+  return (await ensureHostname(row.host, cfg, method)).hostname;
 }
 
 /** 这一行此刻持有这个主机名的认领 */
@@ -404,8 +412,9 @@ async function checkOnce(workspaceId: string, id: string): Promise<number | null
     }
     // 预验证不支持（主机名在客户自己的 Cloudflare 区里，官方文档）：改成 http 验证——客户直接切 CNAME，切过来后自动签证书
     let fellBack = prevValidation?.prevalidationUnsupported === true;
-    if (hv.sslMethod === "txt" && hv.prevalidationUnsupported && from0 !== "active") {
-      hv = (await cfReissue(row.host, hv.id, cfg, "http")).hostname;
+    // 换验证方式会改主机名：只有持有认领的那一行才做（评审 C-1）
+    if (hv.sslMethod === "txt" && hv.prevalidationUnsupported && from0 !== "active" && (await holdsClaim(row))) {
+      hv = await reissueHostname({ ...row, cfHostnameId: hv.id }, "http", cfg);
       fellBack = true;
     }
     const cf: Partial<DomainRow> = { ...base, cfHostnameId: hv.id, cfStatus: clip32(hv.status), sslStatus: clip32(hv.sslStatus), cfValidation: validationOf(hv, prevValidation, fellBack) };
@@ -828,7 +837,7 @@ export async function reissueDomain(ctx: Context, id: string): Promise<DomainVie
     const method: SslMethod = prev?.method ?? "http";
     let hv: HostnameView;
     try {
-      hv = row.cfHostnameId ? (await cfReissue(row.host, row.cfHostnameId, cfg, method)).hostname : (await ensureHostname(row.host, cfg, method)).hostname;
+      hv = row.cfHostnameId ? await reissueHostname(row, method, cfg) : (await ensureHostname(row.host, cfg, method)).hostname;
     } catch (e) {
       serviceBusy(e);
     }

@@ -9,7 +9,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startFakeCloudflare } from "./helpers/fake-cloudflare.ts";
-import { CfDomainError, deleteHostname, ensureHostname, isTransient, readHostname, reissue, type DomainsCf } from "../server/domains/cloudflare.ts";
+import { CfDomainError, deleteHostname, ensureHostname, isTransient, readHostname, revalidate, type DomainsCf } from "../server/domains/cloudflare.ts";
 import { deleteRoutes, listKeys, putRoutes, readRoutes } from "../server/domains/kv.ts";
 import { dnsResolver, fileResolver, lookup, publicResolver } from "../server/domains/dns.ts";
 
@@ -136,28 +136,22 @@ test("rate limited honors retry-after", async () => {
   fake.failNext(0, 200);
 });
 
-test("reissue patches then recreates on failure", async () => {
+test("revalidate patches, returns null when rejected（删后重建交给 service.ts dropHostname）", async () => {
   const { hostname } = await ensureHostname("lp.reissue.com", cfg);
   fake.setHostname("lp.reissue.com", { sslStatus: "validation_timed_out" });
   assert.equal((await readHostname(hostname.id, cfg))?.phase, "ssl_failed");
   // PATCH 成功：同一个 id，重新进入签发
-  const patched = await reissue("lp.reissue.com", hostname.id, cfg);
-  assert.equal(patched.recreated, false);
-  assert.equal(patched.hostname.id, hostname.id);
-  assert.equal(patched.hostname.phase, "issuing");
+  const patched = await revalidate("lp.reissue.com", hostname.id, cfg);
+  assert.equal(patched?.id, hostname.id);
+  assert.equal(patched?.phase, "issuing");
   assert.ok(fake.calls.some((c) => c.method === "PATCH" && c.path.endsWith(`/custom_hostnames/${hostname.id}`)));
-  // PATCH 被拒：删掉重建，id 变了，旧的不在了
+  // PATCH 被拒：返回 null，适配层自己不删（删主机名只经 service.ts dropHostname，要求持有认领）
   fake.failNext(1, 400);
-  const rebuilt = await reissue("lp.reissue.com", hostname.id, cfg);
-  assert.equal(rebuilt.recreated, true);
-  assert.notEqual(rebuilt.hostname.id, hostname.id);
-  assert.equal(await readHostname(hostname.id, cfg), undefined);
-  assert.equal(fake.hostname("lp.reissue.com")?.id, rebuilt.hostname.id);
-  // 主机名已被删（PATCH 404）：同样重建
-  await deleteHostname(rebuilt.hostname.id, undefined, cfg);
-  const again = await reissue("lp.reissue.com", rebuilt.hostname.id, cfg);
-  assert.equal(again.recreated, true);
-  assert.ok(fake.hostname("lp.reissue.com"));
+  assert.equal(await revalidate("lp.reissue.com", hostname.id, cfg), null);
+  assert.equal(fake.hostname("lp.reissue.com")?.id, hostname.id, "没有删");
+  // 主机名已被删（PATCH 404）：同样返回 null
+  await deleteHostname(hostname.id, undefined, cfg);
+  assert.equal(await revalidate("lp.reissue.com", hostname.id, cfg), null);
 });
 
 test("hostname phases cover moved expired caa and failed", async () => {

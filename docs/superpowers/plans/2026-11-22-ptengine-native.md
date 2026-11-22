@@ -123,7 +123,7 @@
   - `isApex(host)`；`parentDomains(host)`；`registrableDomain(host)`（tldts）；`coveredBy(host, profileDomains)`（与 SDK 同一口径）。
 - `shared/domains/path.ts`：`normalizePath`（补前导 `/`、合并 `//`、去尾 `/`、根 `/`）；`validatePath`（`/^\/[a-zA-Z0-9\-_/]*$/`、保留首段 `__kumi`、`.well-known`）；`fullUrl(host, path)`。
 - `server/domains/token.ts`：`verifyToken(workspaceId, host)` = HMAC(主密钥, `domain-verify:v1:<ws>:<host>`) 前 32 位；`dnsRecords(host)` 生成 TXT 与 CNAME 两条（记录值由服务端下发）。
-- `platformDomainsConfig()`：`CF_SAAS_ZONE_ID`、`CF_SAAS_CNAME_TARGET`、`CF_DOMAINS_KV_NAMESPACE_ID` 加应用发布配置，缺一项就返回 undefined（域名功能整体不显示）。
+- `platformDomainsConfig()`：`CF_SAAS_ZONE_ID`、`CF_SAAS_CNAME_TARGET`、`CF_EDGE_KV_NAMESPACE_ID` 加应用发布配置，缺一项就返回 undefined（域名功能整体不显示）。
 - 常量 `DOMAINS_PER_WORKSPACE = 20`（Q3），进现有用量统计。
 
 **测试**（`tests/domains-rules.test.ts`、`tests/db-entities.test.ts`）：
@@ -490,8 +490,8 @@
   8. 多节点：双实例并发发布、并发检测、检测任务重启后接着跑（跑 `tests/*-cluster.test.ts`，并在两个本地实例上手动复现一次）。
   9. 三语、两宽、键盘全流程。
 - `docs/LAUNCH-CHECKLIST.md` 新增「域名」一节，标〔上线前〕：
-  - 在真实 SaaS 区开 Cloudflare for SaaS、fallback origin、CNAME 目标、`*/*` 路由、KV 命名空间绑定 `DOMAINS`、API 令牌加三项权限；
-  - 环境变量 `CF_SAAS_ZONE_ID` / `CF_SAAS_CNAME_TARGET` / `CF_DOMAINS_KV_NAMESPACE_ID`；
+  - 在真实 SaaS 区开 Cloudflare for SaaS、fallback origin、CNAME 目标、`*/*` 路由、KV 命名空间绑定 `EDGE_KV`、API 令牌加三项权限；
+  - 环境变量 `CF_SAAS_ZONE_ID` / `CF_SAAS_CNAME_TARGET` / `CF_EDGE_KV_NAMESPACE_ID`；
   - 真实测试域名全链路走查（灰云、橙云、根域名拉平各一次，≤ 15 分钟）；
   - 费用核对（前 100 个免费）；
   - PQ-1 接口到位后打开 `PTENGINE_TRACKING_DOMAINS_API` 的步骤与验证；

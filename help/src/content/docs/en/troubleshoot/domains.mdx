@@ -40,7 +40,7 @@ For agents: `validation` is `txt`. Result codes go `OWNERSHIP_NOT_FOUND` → `CF
 
 <Anchor id="prevalidation-unsupported" />
 
-**Why this happens**: the domain's DNS service doesn't support pre-validation (for example, the domain is hosted on the same network as the certificate service Kumi uses), so the certificate can't be issued before you switch the CNAME. Kumi has switched to the direct flow automatically.
+**Why this happens**: the domain's DNS service doesn't support issuing the certificate in advance (for example, the domain is hosted on the same network as the certificate service Kumi uses), so the certificate can't be issued before you switch the CNAME. Kumi has switched to the direct flow automatically.
 
 **What to do**:
 1. When traffic is low, replace the hostname's record with the CNAME in the setup guide.
@@ -162,12 +162,12 @@ For agents: `status` is `expired`, `nextAction` is `restart`.
 **Why this happens**: under **Access settings** in the domain details you can **Redirect to another domain** for the whole domain (commonly to pick one of www and the root domain; 301, path kept). A domain that redirects can't host pages, so:
 
 - You can't set a redirect while the domain still has live pages. Unpublish them or move them to another address first.
-- You can only redirect to another **Connected** domain in the same workspace that doesn't redirect itself. Two domains can't redirect to each other.
+- You can only redirect to another **Connected** domain in the same workspace that doesn't redirect itself. If other domains already redirect to this one, it can't redirect too (the dropdown is locked and names them). Kumi doesn't chain redirects, so visitors are redirected at most once.
 - In the publish page's address dropdown, a redirecting domain is grayed out and says **Redirects to …**.
 
 **What to do**: click **Stop redirecting** in the domain details (a redirect you just set can also be undone from the notice), or publish the page to the redirect target. If the target domain is deleted, the redirect is removed automatically.
 
-For agents: `PUT /api/domains/:id/routing` errors `domain_redirect_self`, `domain_redirect_target`, `domain_redirect_loop`, `domain_has_pages` (`details.pages`). Publishing to a redirecting domain returns `lp_domain_redirects`.
+For agents: `PUT /api/domains/:id/routing` errors `domain_redirect_self`, `domain_redirect_target`, `domain_redirect_chain` (the target redirects too, `details.next`), `domain_redirected_here` (other domains redirect here, `details.from`), `domain_has_pages` (`details.pages`). Publishing to a redirecting domain returns `lp_domain_redirects`.
 
 ## 404 page
 

@@ -1397,22 +1397,22 @@
       ]
     },
     {
-      "code": "domain_redirect_loop",
+      "code": "domain_redirect_chain",
       "kind": "api",
       "status": 409,
       "source": [
         "server/domains/service.ts"
       ],
-      "troubleshoot": null,
+      "troubleshoot": "troubleshoot/domains",
       "meaning": {
-        "zh": "顺着目标域名的跳转会回到这个域名（互相跳转）。",
-        "en": "Following the target's redirect leads back to this domain (a redirect loop).",
-        "ja": "リダイレクト先のリダイレクトをたどるとこのドメインに戻ります（相互リダイレクト）。"
+        "zh": "跳转目标自己也在跳转（details.next 是它跳到的域名）：访客会连跳两次，Kumi 不允许连跳。",
+        "en": "The redirect target redirects too (details.next is where it goes). Visitors would be redirected twice, and Kumi doesn't allow chains.",
+        "ja": "リダイレクト先自体もリダイレクトしています（details.next がその先）。訪問者が 2 回リダイレクトされるため、Kumi では連続リダイレクトを許可していません。"
       },
       "action": {
-        "zh": "先取消对方的跳转，或换一个目标。",
-        "en": "Remove the other domain's redirect first, or pick another target.",
-        "ja": "先に相手側のリダイレクトを解除するか、別のリダイレクト先を選んでください。"
+        "zh": "直接选最终的域名（details.next）作为跳转目标。",
+        "en": "Choose the final domain (details.next) as the target directly.",
+        "ja": "最終的なドメイン（details.next）を直接リダイレクト先に選んでください。"
       },
       "foundIn": [
         "server/domains/service.ts"
@@ -1457,6 +1457,28 @@
         "zh": "先把目标主机名作为域名接入同一工作空间并连上（www 与根域都接入），再设跳转。",
         "en": "Add the target host as a domain in the same workspace and get it connected first (add both www and the root domain), then set the redirect.",
         "ja": "先にリダイレクト先のホスト名を同じワークスペースにドメインとして追加して接続し（www とルートの両方）、それからリダイレクトを設定してください。"
+      },
+      "foundIn": [
+        "server/domains/service.ts"
+      ]
+    },
+    {
+      "code": "domain_redirected_here",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/domains/service.ts"
+      ],
+      "troubleshoot": "troubleshoot/domains",
+      "meaning": {
+        "zh": "已经有别的域名跳转到这个域名（details.from）：这个域名再跳转就成了连跳。",
+        "en": "Other domains already redirect to this one (details.from). Redirecting this domain too would create a chain.",
+        "ja": "別のドメインがすでにこのドメインにリダイレクトしています（details.from）。このドメインもリダイレクトすると連続リダイレクトになります。"
+      },
+      "action": {
+        "zh": "先把 details.from 里的域名改成直接跳到新的目标，或取消它们的跳转。",
+        "en": "First point the domains in details.from straight to the new target, or remove their redirects.",
+        "ja": "先に details.from のドメインのリダイレクト先を新しい行き先に直接変えるか、リダイレクトを解除してください。"
       },
       "foundIn": [
         "server/domains/service.ts"

@@ -40,7 +40,7 @@ DNS 只能在你的域名服务商那里改，这一步 Kumi 替不了你；其�
 
 <Anchor id="prevalidation-unsupported" />
 
-**为什么会这样**：这个域名的 DNS 服务不支持预验证（例如域名就托管在 Kumi 所用证书服务的同一家网络上），没法在切 CNAME 之前签好证书。Kumi 已自动改成直接切换的方式。
+**为什么会这样**：这个域名的 DNS 服务不支持提前签发证书（例如域名就托管在 Kumi 所用证书服务的同一家网络上），没法在切 CNAME 之前签好证书。Kumi 已自动改成直接切换的方式。
 
 **怎么办**：
 1. 挑访问少的时候，把这个主机名的记录换成接入指引里的 CNAME。
@@ -162,12 +162,12 @@ DNS 只能在你的域名服务商那里改，这一步 Kumi 替不了你；其�
 **为什么会这样**：域名详情的 **访问设置** 里可以把整个域名 **跳转到另一个域名**（常用于 www 与根域名二选一，301、保留路径）。设了跳转的域名上不能发页面，所以：
 
 - 这个域名上还有在线页面时设不了跳转——先把它们下线或换到别的地址。
-- 只能跳到同一工作空间里另一个 **已连接**、自己不再跳转的域名；两个域名不能互相跳。
+- 只能跳到同一工作空间里另一个 **已连接**、自己不再跳转的域名；已经有别的域名跳到这里时，这个域名不能再跳（下拉锁住并写明是哪些域名）——Kumi 不做连跳，访客最多跳一次。
 - 发布页的地址下拉里，设了跳转的域名灰着，写着 **跳转到 …**。
 
 **怎么办**：在域名详情里点 **取消跳转**（刚设的也可以在提示里撤销），或者把页面发到跳转的目标域名。目标域名被删掉时，跳转自动取消。
 
-给 Agent：`PUT /api/domains/:id/routing` 的错误码 `domain_redirect_self`、`domain_redirect_target`、`domain_redirect_loop`、`domain_has_pages`（`details.pages`）；往设了跳转的域名发布报 `lp_domain_redirects`。
+给 Agent：`PUT /api/domains/:id/routing` 的错误码 `domain_redirect_self`、`domain_redirect_target`、`domain_redirect_chain`（目标自己在跳转，`details.next`）、`domain_redirected_here`（已有域名跳到这里，`details.from`）、`domain_has_pages`（`details.pages`）；往设了跳转的域名发布报 `lp_domain_redirects`。
 
 ## 404 页
 

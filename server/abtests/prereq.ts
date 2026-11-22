@@ -12,8 +12,9 @@
  *      Ptengine 前端按「没有 A/B 权限」处理：usePlanLimit.tsx:206-229 useABTest = ptxPrivilege?.useCampaignAbTest、ExperienceTypeSelect.vue:58-80 弹升级）。
  *      false / null → abtest_plan_excludes_ab（动作：到 Ptengine 升级、重新检查）；Ptengine 没回答或回错 → abtest_plan_unchecked（reason = Ptengine 错误码，可重新检查）。
  *      注意 Ptengine 后端建体验记录时并不强制这一项（privilege.check.guard.ts:56-63 旧套餐跳过 USE_AB_TEST、新套餐只验 CREATE_CAMPAIGN），所以 Kumi 自己守住。
- *      结果按档案缓存 10 分钟（每个节点各一份，「重新检查」经跨节点失效通道让所有节点一起丢掉，同一档案每分钟最多一次）；
+ *      结果按档案缓存 10 分钟（没读到的只缓存 30 秒）（每个节点各一份，「重新检查」经跨节点失效通道让所有节点一起丢掉，同一档案每分钟最多一次）；
  *   4. 档案能发布 A/B：engageVersionFor（下）——名单内走 5.0，名单外走 4.0，都不行 → abtest_profile_cannot_publish。
+ *      名单内但新版分析还没探测过（v5Status 为空）先只读探测一次；探测不成 → abtest_profile_cannot_publish（reason v5_unchecked，给「重新检查」）。
  */
 import { ApiError, fail, ROLE_RANK, type Context } from "../store";
 import { log } from "../log";
@@ -27,10 +28,9 @@ import type { LoadedProfile } from "../integrations/ptengine/profiles.ts";
 
 /** 读套餐的缓存时长与「重新检查」的间隔 */
 export const AB_PLAN_CACHE_MS = 10 * 60_000;
+/** 没读到（Ptengine 回错 / 不通）的结论只缓存这么久：入口反复打开时不连着打 Ptengine，又能很快重试 */
+export const AB_PLAN_FAIL_CACHE_MS = 30_000;
 const AB_PLAN_RECHECK_WINDOW_MS = 60_000;
-
-/** 读档案套餐的文档（逐字固定；只取 A/B 一项） */
-export const AB_PLAN_QUERY = "query getProfileNpPackageInfo($profileId: String!) { getProfileNpPackageInfo(profileId: $profileId) { sid ptxPrivilege { useCampaignAbTest } } }";
 
 /**
  * 接口代际（设计 §4.7；CP-15）：档案在 5.0 发布名单（PTENGINE_V5_PUBLISH_SIDS，与 Ptengine 前端门控 VITE_EXPERIENCE_PUBLISH_SIDS 同步）里、
@@ -76,8 +76,8 @@ async function planOf(ctx: Context, p: LoadedProfile): Promise<Plan> {
     log.warn("[abtests] 读档案套餐没成功", { profileId: p.asset.id, err: e.code });
     plan = { state: "unchecked", reason: e.code ?? `HTTP_${e.status}`, at };
   }
-  // 判不出的不缓存（下次再试）
-  if (plan.state !== "unchecked") cachePut(ws, key, plan, { at, ttlMs: AB_PLAN_CACHE_MS, gen, scope, scopeGen });
+  // 判不出的只短缓存（30 秒后再试；「重新检查」随时清掉）
+  cachePut(ws, key, plan, { at, ttlMs: plan.state === "unchecked" ? AB_PLAN_FAIL_CACHE_MS : AB_PLAN_CACHE_MS, gen, scope, scopeGen });
   return plan;
 }
 
@@ -101,6 +101,8 @@ export async function abTestPrereq(ctx: Context, pageId: string): Promise<AbTest
 
 /** 重新读档案套餐（同一档案每分钟一次，跨节点）：所有节点丢掉这个档案的套餐缓存，再检查一次 */
 export async function recheckAbPlan(ctx: Context, pageId: string): Promise<AbTestPrereq> {
+  // 会去调 Ptengine：成员以上（查看者只看结论，与 recheck_plan 动作的 allowed 一致）
+  if (ROLE_RANK[ctx.role] < ROLE_RANK.member) fail(403, "查看者不能重新检查，请联系工作空间的成员或管理者");
   const { analysisState } = await import("../landing-pages/block-metrics.ts");
   const state = await analysisState(ctx, pageId);
   if (state.profile) {
@@ -130,11 +132,23 @@ async function prereqFrom(ctx: Context, state: AnalysisState): Promise<AbTestPre
     return blocked("abtest_profile_reconnect", again.reason, again.actions);
   }
   const { ptengineAppUrl } = await import("../integrations/ptengine/profiles.ts");
-  const recheck: AbPrereqAction = { kind: "recheck_plan", allowed: ROLE_RANK[ctx.role] >= ROLE_RANK.member || !!ctx.apiKeyId, api: `/landing-pages/${state.pageId}/ab-test-prereq/recheck`, contact: null };
+  const recheck: AbPrereqAction = { kind: "recheck_plan", allowed: ROLE_RANK[ctx.role] >= ROLE_RANK.member, api: `/landing-pages/${state.pageId}/ab-test-prereq/recheck`, contact: null };
   const planAt = { planCheckedAt: plan.at };
   if (plan.state === "excluded") return blocked("abtest_plan_excludes_ab", plan.reason, [{ kind: "upgrade_plan", allowed: true, href: ptengineAppUrl(p.row.sid), contact: null }, recheck], planAt);
   if (plan.state === "unchecked") return blocked("abtest_plan_unchecked", plan.reason, [recheck], planAt);
-  const v = engageVersionFor(p.row.sid, p.row.v5Status ?? null);
+  // 名单内、还没探测过新版分析（导入时探测失败或更早导入的）：先只读探测一次（与导入初始化同一个 probeV5），判不出就拦住、引导重新检查
+  let v5Status = p.row.v5Status ?? null;
+  if (v5Status === null && ptengineV5PublishSids().has(p.row.sid)) {
+    try {
+      const { probeV5 } = await import("../integrations/ptengine/init.ts");
+      v5Status = await probeV5(ctx.workspaceId, p.asset.id);
+    } catch (e) {
+      if (!(e instanceof ApiError)) throw e;
+      log.warn("[abtests] 名单内档案的新版分析探测没成功", { profileId: p.asset.id, err: e.code });
+      return blocked("abtest_profile_cannot_publish", "v5_unchecked", [recheck], planAt);
+    }
+  }
+  const v = engageVersionFor(p.row.sid, v5Status);
   if (!v.version) {
     // 名单内但没开通新版分析：开通后就能走 5.0（动作与分析状态的 v5_not_enabled 同一套）；4.0 关着的没有能自助的动作
     const actions: AbPrereqAction[] =

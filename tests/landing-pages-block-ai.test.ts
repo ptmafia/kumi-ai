@@ -636,3 +636,47 @@ test("做成 A/B 测试（计划 Task 19）：从一条建议新建测试——�
   assert.equal(nope.body.code, "suggestion_not_found");
   assert.deepEqual((await app.request(`/landing-pages/${p.id}/ab-tests`)).body.tests, []);
 });
+
+test("版本 B 经编辑层（计划 Task 19）：module_read / module_edit / module_undo 带 variant: b 只读写版本 B——修订记在测试名下（会话、AI），撤回回到线上版，原版草稿与原版修订一个都不动", async () => {
+  const p = await readyPage("lp.bai-variant.com");
+  const t = await app.request(`/landing-pages/${p.id}/ab-tests`, "POST", {});
+  assert.equal(t.status, 200, t.text);
+  const before = await page(p.id);
+  const pageRevs = (await revisionsOf(p.id)).length;
+  const out: Record<string, any> = {};
+  script = calls(
+    [
+      [{ name: "module_read", args: { id: p.id, variant: "b" }, id: "c_vr" }],
+      [{ name: "module_edit", args: (o: Record<string, any>) => ({ id: p.id, variant: "b", baseRev: o.c_vr.rev, label: "改首屏标题", change: [{ op: "set", id: "hero-t", text: "版本 B 的标题" }] }), id: "c_ve" }],
+      [{ name: "module_edit", args: (o: Record<string, any>) => ({ id: p.id, variant: "b", baseRev: o.c_ve.rev, label: "改标题", change: { settings: { title: "B" } } }), id: "c_vs" }],
+      [{ name: "module_undo", args: { id: p.id, variant: "b" }, id: "c_vu" }],
+    ],
+    out,
+  );
+  const { sessionId, runId } = await start(p.id, "在版本 B 里把首屏标题改成「版本 B 的标题」，然后撤回", undefined, null);
+  const done = await app.waitRun(runId);
+  assert.equal(done.status, "completed", done.error);
+  assert.equal(out.c_vr.ok, true, JSON.stringify(out.c_vr));
+  assert.equal(out.c_vr.rev, 1);
+  assert.equal(out.c_vr.content.variant, "b");
+  assert.equal(out.c_ve.ok, true, JSON.stringify(out.c_ve));
+  assert.equal(out.c_ve.rev, 2);
+  assert.equal(out.c_ve.variant, "b");
+  assert.equal(out.c_ve.abTestId, t.body.id);
+  // 共用项在版本 B 上被拒（不出确认卡、什么都不写）
+  assert.equal(out.c_vs.ok, false);
+  assert.equal(out.c_vs.error, "abtest_variant_shared");
+  assert.equal(out.c_vu.ok, true, JSON.stringify(out.c_vu));
+  assert.equal(out.c_vu.rev, 3);
+  assert.equal(out.c_vu.undone, "改首屏标题");
+  const v = (await app.request(`/ab-tests/${t.body.id}/variant`)).body;
+  assert.doesNotMatch(v.source, /版本 B 的标题/);
+  const revs = await revisionsOf(t.body.id);
+  assert.deepEqual(revs.map((r) => [r.rev, r.label, r.source, r.sessionId]), [[2, "改首屏标题", "ai", sessionId], [3, "撤回：改首屏标题", "ai", sessionId]]);
+  // 原版：草稿、修订号、修订记录都没动（撤回没有把版本 B 的快照写进原版）
+  const after = await page(p.id);
+  assert.equal(after.draftRev, before.draftRev);
+  assert.equal(after.draft, before.draft);
+  assert.equal((await revisionsOf(p.id)).length, pageRevs);
+  assert.doesNotMatch(after.draft, /版本 B 的标题/);
+});

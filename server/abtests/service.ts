@@ -16,6 +16,7 @@ import { AbTests, Assets, ModuleRevisions, type AbTestRow } from "../db/entities
 import { putBlob } from "../blobs/store.ts";
 import { audit, authorize, fail, now, requireEdit, transaction, type Context } from "../store";
 import { createAsset, getAsset, patchAsset } from "../assets/repo.ts";
+import { lockTree } from "../assets/paths.ts";
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import { AB_TEST_ACTIVE, AB_TEST_LIVE, abTestSettingsPatchSchema, canTransition, defaultAbSettings, settingsOfRow, trafficProblem, type AbEngageVersion, type AbGoal, type AbTestSettings, type AbTestSettingsPatch, type AbTestStatus } from "../../shared/abtests/schema.ts";
 import type { AbChangedBlock, AbTestError, AbTestSummary, AbTestView, AbVariantSource } from "../../shared/abtests/api.ts";
@@ -243,12 +244,22 @@ export async function updateAbTest(ctx: Context, id: string, patch: { name?: str
 export async function transitionAbTest(workspaceId: string, id: string, from: AbTestStatus, to: AbTestStatus, patch: Partial<Pick<AbTestRow, "stage" | "error" | "engageId" | "idemKey" | "publishedAt" | "endedAt">> = {}): Promise<boolean> {
   if (!canTransition(from, to)) throw new Error(`A/B 测试不能从 ${from} 转到 ${to}`);
   const ended = !AB_TEST_ACTIVE.includes(to);
-  const r = await repo(AbTests)
-    .createQueryBuilder()
-    .update()
-    .set({ ...patch, status: to, updatedAt: now(), ...(ended ? { activePageId: null, endedAt: patch.endedAt ?? now() } : {}) })
-    .where(`id = :id AND "workspaceId" = :ws AND status = :from`, { id, ws: workspaceId, from })
-    .execute();
+  const write = () =>
+    repo(AbTests)
+      .createQueryBuilder()
+      .update()
+      .set({ ...patch, status: to, updatedAt: now(), ...(ended ? { activePageId: null, endedAt: patch.endedAt ?? now() } : {}) })
+      .where(`id = :id AND "workspaceId" = :ws AND status = :from`, { id, ws: workspaceId, from })
+      // 从草稿出发（开始对外写）：测试与它的页面都不在回收站里才转
+      .andWhere(
+        from === "draft"
+          ? `NOT EXISTS (SELECT 1 FROM "assets" ta WHERE ta.id = "ab_tests".id AND ta."deletedAt" IS NOT NULL) AND EXISTS (SELECT 1 FROM "assets" pa WHERE pa.id = "ab_tests"."pageId" AND pa."deletedAt" IS NULL)`
+          : "1 = 1",
+      )
+      .execute();
+  // 从草稿出发时拿目录结构锁（与进回收站、恢复、彻底删除同一把，server/assets/paths.ts lockTree）：锁内的条件读到的是它们提交之后的状态，
+  // 「测试 / 页面刚进回收站」与「开始发布」不会交错
+  const r = from === "draft" ? await transaction(async () => (await lockTree(workspaceId), await write())) : await write();
   if (!r.affected) return false;
   const row = await repo(AbTests).findOne({ where: { id, workspaceId }, select: { id: true, pageId: true, status: true, engageVersion: true } });
   if (row) await rewriteSummary(workspaceId, row);
@@ -285,12 +296,17 @@ export async function saveVariant(ctx: Context, id: string, baseRev: number, raw
   let source = checkedSource(raw);
   const { localizeSource } = await import("../landing-pages/media.ts");
   source = (await localizeSource(ctx, row.pageId, source, cur.source)).source;
-  const what = sharedProblem(cur.source, source);
-  if (what) sharedRefusal(what);
-  const rev = await writeVariantDraft(ctx, row, baseRev, source);
+  // 只收区块：交来的外壳（<head>、页面根元素）要与原版现在的一致——字体地址先按同一个主机比（下发时按访问地址改写过）；
+  // 不一致多半是原版的共用部分刚被改过（编辑器里拿的是旧外壳），请刷新；要改共用部分在原版里改
+  const { rebaseFontUrls } = await import("../../shared/fonts/files.ts");
+  const norm = (x: string) => rebaseFontUrls(x, "http://kumi.invalid");
+  const what = sharedProblem(norm(cur.source), norm(source));
+  if (what) fail(409, "原版的共用部分刚被改过，请刷新后再改（版本 B 只保存区块；SEO、代码标签、字体、主题请在原版里改）", undefined, { code: "abtest_shell_changed", details: { what } });
+  const stored = composeVariant(cur.source, source);
+  const rev = await writeVariantDraft(ctx, row, baseRev, stored);
   const { recordRevision } = await import("../modules/revisions.ts");
   await recordRevision(ctx, { assetId: row.id, rev, label: translate(ui, msg("编辑器里的修改")), source: "user", snapshot: cur.source });
-  return { rev, ...(source !== raw ? { source } : {}) };
+  return { rev, ...(stored !== raw ? { source: stored } : {}) };
 }
 
 /** 撤回版本 B 的一笔修订（之后又有改动时拒绝）；撤回那一笔记同一个来源 */
@@ -310,11 +326,22 @@ export async function undoVariantRevision(ctx: Context, id: string, rev: number)
   return getVariant(ctx, row.id);
 }
 
-/** 「B 改了」：原版现在的草稿 vs 版本 B */
+/**
+ * 「B 改了」：建测试时的线上版本（baseVersion）vs 版本 B——发布时对照组就是线上版本（不是原版现在的草稿），
+ * 所以原版草稿里没发布的改动不算「B 改了」（Task 22 的发布前检查要提醒「原版有没发布的改动」）
+ */
 export async function abTestChanges(ctx: Context, id: string): Promise<AbChangedBlock[]> {
   const { row } = await loadAbTest(ctx, id, "view");
-  const { draft } = await originalDraft(ctx.workspaceId, row.pageId);
-  return changedBlocks(draft, (await variantSource(row)).source);
+  return changedBlocks(await baseSourceOf(row), (await variantSource(row)).source);
+}
+
+/** 建测试时的线上版本的源（版本 B 从它复制；发布时的对照组） */
+export async function baseSourceOf(row: Pick<AbTestRow, "workspaceId" | "pageId" | "baseVersion">): Promise<string> {
+  const { LandingPageVersions } = await import("../db/entities.ts");
+  const v = await repo(LandingPageVersions).findOne({ where: { pageId: row.pageId, version: row.baseVersion, workspaceId: row.workspaceId }, select: { pageId: true, version: true, workspaceId: true, sourceSha: true } });
+  if (!v) fail(404, "找不到这个测试的基线版本", undefined, { code: "abtest_not_found" });
+  const { versionSource } = await import("../landing-pages/service.ts");
+  return versionSource(v!);
 }
 
 // ── 回收站与彻底删除（server/assets/hooks.ts 登记）────────────
@@ -325,10 +352,11 @@ function running(status: string): never {
 
 /** 测试进回收站：进行中的拦下；草稿与结束的让出这一页 */
 export async function beforeTrashAbTest(ctx: Context, id: string): Promise<void> {
-  const row = await repo(AbTests).findOneBy({ id, workspaceId: ctx.workspaceId });
-  if (!row) return;
-  if (AB_TEST_LIVE.includes(row.status as AbTestStatus)) running(row.status);
-  await repo(AbTests).update({ id, workspaceId: ctx.workspaceId }, { activePageId: null });
+  // 条件写：状态不在进行中才让出这一页；0 行 = 正在进行（或已被并发转走）→ 拦下（回收站在目录结构锁里，与从草稿出发的转移串行）
+  const r = await repo(AbTests).update({ id, workspaceId: ctx.workspaceId, status: Not(In([...AB_TEST_LIVE])) }, { activePageId: null });
+  if (r.affected) return;
+  const row = await repo(AbTests).findOne({ where: { id, workspaceId: ctx.workspaceId }, select: { id: true, status: true } });
+  if (row) running(row.status);
 }
 
 /** 从回收站恢复：草稿重新占这一页（这一页已有别的没结束的测试 → 409 abtest_page_busy） */
@@ -337,7 +365,13 @@ export async function beforeRestoreAbTest(ctx: Context, id: string): Promise<voi
   if (!row || !AB_TEST_ACTIVE.includes(row.status as AbTestStatus)) return;
   const other = await repo(AbTests).findOne({ where: { workspaceId: ctx.workspaceId, activePageId: row.pageId, id: Not(row.id) }, select: { id: true } });
   if (other) busy(other.id);
-  await repo(AbTests).update({ id, workspaceId: ctx.workspaceId }, { activePageId: row.pageId });
+  try {
+    await repo(AbTests).update({ id, workspaceId: ctx.workspaceId }, { activePageId: row.pageId });
+  } catch (e) {
+    // 并发里别的测试刚占了这一页（唯一索引）：pg 的事务这时已中止，不再查是哪一个
+    if (isUniqueViolation(e)) busy("");
+    throw e;
+  }
 }
 
 /** 测试彻底删除：明细行与版本 B 的修订（对象存储里的草稿与快照由保留期回收） */

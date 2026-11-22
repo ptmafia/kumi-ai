@@ -64,7 +64,6 @@ const { _resetRateLimitsForTests } = await import("../server/cluster/ratelimit.t
 const { clearLiveCache } = await import("../server/ontology/live-cache.ts");
 const { getBlobText } = await import("../server/blobs/store.ts");
 const { landingPageAdapter } = await import("../server/landing-pages/adapter.ts");
-const { recordRevision } = await import("../server/modules/revisions.ts");
 const AB = await import("../server/abtests/service.ts");
 const { engageVersionFor } = await import("../server/abtests/prereq.ts");
 const { changedBlocks, composeVariant } = await import("../server/abtests/variant.ts");
@@ -235,7 +234,16 @@ test("prereq order and actions：Kumi 地址 / 没绑档案 / 等待登记 / 需
   assert.equal(p.reason, "PTX_SERVICE_ERROR");
   assert.deepEqual(p.actions.map((a: any) => a.kind), ["recheck_plan"]);
   backend.packages.delete(prof.sid);
-  assert.equal((await prereq(id)).ok, true, "判不出的不缓存，下次再读");
+  const before = pkgCalls().length;
+  assert.equal((await prereq(id)).code, "abtest_plan_unchecked", "没读到的结论短缓存 30 秒");
+  assert.equal(pkgCalls().length, before);
+  clearLiveCache();
+  assert.equal((await prereq(id)).ok, true, "过了短缓存就重新读");
+  // 查看者不能重新检查（会去调 Ptengine）
+  const viewer = await app.addMember("viewer");
+  await app.request(`/assets/${id}/sharing`, "PUT", { visibility: "view" });
+  const vr = await app.request(`/landing-pages/${id}/ab-test-prereq/recheck`, "POST", {}, viewer);
+  assert.equal(vr.status, 403);
 
   // 不在 5.0 名单里、4.0 关着 → 这个档案还不能发布 A/B 测试
   process.env.PTENGINE_ABTEST_V4 = "off";
@@ -279,8 +287,24 @@ test("engage version v5 for listed sid else v4 else blocked：名单内走 5.0�
   const p = await readyPage("lp.ab-v5.com");
   process.env.PTENGINE_V5_PUBLISH_SIDS = `other01,${p.prof.sid}`;
   try {
+    // 名单内、还没探测过新版分析：先只读探测一次（data-query traffic_insight），开通了才走 5.0
+    assert.equal((await repo(PtengineProfiles).findOneBy({ id: p.prof.id }))!.v5Status, null);
     let pr = await prereq(p.id);
     assert.equal(pr.engageVersion, "v5");
+    assert.equal((await repo(PtengineProfiles).findOneBy({ id: p.prof.id }))!.v5Status, "enabled");
+    // 探测不成（Ptengine 回错）：拦住、引导重新检查；探测到没开通：退 4.0
+    const q = await readyPage("lp.ab-v5probe.com");
+    process.env.PTENGINE_V5_PUBLISH_SIDS = `${p.prof.sid},${q.prof.sid}`;
+    backend.dataQueryError = { status: 500, code: "PTX_SERVICE_ERROR", times: 1, sid: q.prof.sid };
+    pr = await prereq(q.id);
+    assert.equal(pr.code, "abtest_profile_cannot_publish");
+    assert.equal(pr.reason, "v5_unchecked");
+    assert.deepEqual(pr.actions.map((a: any) => a.kind), ["recheck_plan"]);
+    backend.v5Off.add(q.prof.sid);
+    pr = await prereq(q.id);
+    assert.equal(pr.engageVersion, "v4");
+    assert.equal((await repo(PtengineProfiles).findOneBy({ id: q.prof.id }))!.v5Status, "not_enabled");
+    process.env.PTENGINE_V5_PUBLISH_SIDS = `other01,${p.prof.sid}`;
     // 名单内但没开通新版分析、4.0 关着：给开通与重新检查
     await repo(PtengineProfiles).update({ id: p.prof.id }, { v5Status: "not_enabled" });
     process.env.PTENGINE_ABTEST_V4 = "off";
@@ -366,6 +390,8 @@ test("variant edits never touch original draft：版本 B 从线上版复制；�
   const t = await createTest(p.id);
   let v = await variantOf(t.id);
   assert.ok(!v.source.includes('data-pt-id="faq"'), "版本 B 是线上版，不含没发布的块");
+  // 「B 改了」的基线是建测试时的线上版本：原版草稿里没发布的块不算版本 B 的改动
+  assert.deepEqual((await app.request(`/ab-tests/${t.id}/changes`)).body.blocks, []);
   const before = await pageRow(p.id);
   const beforeDraft = await getBlobText(ws, before.draftSha);
 
@@ -430,15 +456,24 @@ test("shared settings rejected on variant：SEO、代码标签、字体、主题
   await assert.rejects(landingPageAdapter.read(ctx, p.id, { variant: "b", part: "theme" }), (e: any) => e.code === "abtest_variant_shared" && e.details?.what === "theme");
   // 编辑器保存时改了主题 / <head>
   const v = await variantOf(t.id);
+  // 编辑器保存只收区块：交来的外壳和原版现在的不一样 → 409「原版的共用部分刚被改过，请刷新」，什么都不写
   const themed = await app.request(`/ab-tests/${t.id}/variant`, "PUT", { baseRev: 1, source: v.source.replace(THEME, "@theme { --color-brand: #0f0; }") });
-  assert.equal(themed.status, 400);
-  assert.equal(themed.body.code, "abtest_variant_shared");
+  assert.equal(themed.status, 409);
+  assert.equal(themed.body.code, "abtest_shell_changed");
   assert.equal(themed.body.details.what, "theme");
   const titled = await app.request(`/ab-tests/${t.id}/variant`, "PUT", { baseRev: 1, source: v.source.replace("<title>lp.ab-shared.com</title>", "<title>B 的标题</title>") });
-  assert.equal(titled.status, 400);
+  assert.equal(titled.body.code, "abtest_shell_changed");
   assert.equal(titled.body.details.what, "head");
-  const row = (await repo(AbTests).findOneBy({ id: t.id }))!;
-  assert.equal(row.variantDraftRev, 1, "什么都没写");
+  // 原版在编辑器打开之后改了主题：拿旧外壳交 → 同样提示刷新；刷新后照常保存
+  const g = await app.request(`/landing-pages/${p.id}`);
+  assert.equal((await app.request(`/landing-pages/${p.id}/draft`, "PUT", { baseRev: g.body.draftRev, source: g.body.draft.replace(THEME, "@theme { --color-brand: #00f; }") })).status, 200);
+  const stale = await app.request(`/ab-tests/${t.id}/variant`, "PUT", { baseRev: 1, source: v.source.replace("首屏</h2>", "首屏 B</h2>") });
+  assert.equal(stale.body.code, "abtest_shell_changed");
+  const fresh = await variantOf(t.id);
+  const saved = await app.request(`/ab-tests/${t.id}/variant`, "PUT", { baseRev: 1, source: fresh.source.replace("首屏</h2>", "首屏 B</h2>") });
+  assert.equal(saved.status, 200, saved.text);
+  assert.match((await variantOf(t.id)).source, /--color-brand: #00f/);
+  assert.equal((await repo(AbTests).findOneBy({ id: t.id }))!.variantDraftRev, 2, "被拦的几次什么都没写，只有刷新后那一次");
   // 原版的同样改动照常生效（只在版本 B 上拦）
   const s = await landingPageAdapter.applyChange(ctx, p.id, (await pageRow(p.id)).draftRev, { settings: { title: "原版标题" } }, "改标题");
   assert.ok(s.rev > 0);
@@ -466,50 +501,35 @@ test("variant stale rev rejected：版本 B 的修订号过期 409 stale_rev（�
   assert.equal(locked.body.code, "abtest_variant_locked");
 });
 
-test("variant revision undoable：版本 B 的修订记在测试名下（AI 与编辑器两种），撤回回到改之前、记同一个来源；之后又有改动时拒绝", async () => {
+test("variant revision undoable（编辑器一侧）：版本 B 的修订记在测试名下，撤回回到改之前；之后又有改动时拒绝、撤回那一笔不能再撤（经 module_edit / module_undo 的 AI 一侧见 landing-pages-block-ai「版本 B 经编辑层」）", async () => {
   const p = await readyPage("lp.ab-undo.com");
   const t = await createTest(p.id);
   const v1 = await variantOf(t.id);
-  // AI 改一笔（工具层照 revisionAssetId 记修订，origin 记来源建议）
-  const snap = await landingPageAdapter.snapshot(ctx, p.id, undefined, { variant: "b" });
-  assert.equal(snap.revisionAssetId, t.id);
-  assert.equal(snap.rev, 1);
-  const r = await landingPageAdapter.applyChange(ctx, p.id, 1, [{ op: "delete", id: "pain" }], "删掉痛点块", { variant: "b" });
-  await recordRevision(ctx, { assetId: r.revisionAssetId!, rev: r.rev, label: "删掉痛点块", source: "ai", snapshot: snap.snapshot, origin: "lpbs:c1:s1" });
-  assert.ok(!(await variantOf(t.id)).source.includes('data-pt-id="pain"'));
-  // 编辑器再改一笔
+  const pageBefore = await pageRow(p.id);
+  // 编辑器改两笔
+  const a = await app.request(`/ab-tests/${t.id}/variant`, "PUT", { baseRev: 1, source: v1.source.replace("痛点</h2>", "痛点 B</h2>") });
+  assert.equal(a.status, 200, a.text);
   const v2 = await variantOf(t.id);
-  const put = await app.request(`/ab-tests/${t.id}/variant`, "PUT", { baseRev: 2, source: v2.source.replace("行动</h2>", "马上试用</h2>") });
-  assert.equal(put.status, 200, put.text);
+  const b = await app.request(`/ab-tests/${t.id}/variant`, "PUT", { baseRev: 2, source: v2.source.replace("行动</h2>", "马上试用</h2>") });
+  assert.equal(b.status, 200, b.text);
   // 撤回第 2 笔：后面还有第 3 笔 → 拒绝
   const blocked = await app.request(`/ab-tests/${t.id}/variant/revisions/2/undo`, "POST", {});
   assert.equal(blocked.status, 409);
   assert.equal(blocked.body.code, "undo_blocked");
-  // 依次撤回第 3、第 2 笔：回到最初
   const u3 = await app.request(`/ab-tests/${t.id}/variant/revisions/3/undo`, "POST", {});
   assert.equal(u3.status, 200, u3.text);
   assert.equal(u3.body.rev, 4);
   assert.match(u3.body.source, /行动<\/h2>/);
-  // 第 2 笔之后有第 3、4 笔（撤回也是一笔）→ 先撤回撤回不了第 2 笔
+  assert.match(u3.body.source, /痛点 B<\/h2>/);
+  // 撤回也是一笔：第 2 笔现在撤不了；撤回那一笔本身不能再撤
   assert.equal((await app.request(`/ab-tests/${t.id}/variant/revisions/2/undo`, "POST", {})).body.code, "undo_blocked");
-  const revs = await repo(ModuleRevisions).find({ where: { assetId: t.id }, order: { rev: "ASC" } });
-  assert.deepEqual(revs.map((x) => [x.rev, x.label, x.source]), [[2, "删掉痛点块", "ai"], [3, "编辑器里的修改", "user"], [4, "撤回：编辑器里的修改", "user"]]);
-  // 撤回过的那一笔不能再撤回；撤回那一笔本身也不能撤回
   assert.equal((await app.request(`/ab-tests/${t.id}/variant/revisions/4/undo`, "POST", {})).body.code, "revision_not_found");
-  // 只剩 AI 那一笔在最上面时（新建一个测试重来一遍）：撤回回到线上版，origin 记同一个
-  const p2 = await readyPage("lp.ab-undo2.com");
-  const t2 = await createTest(p2.id);
-  const s2 = await landingPageAdapter.snapshot(ctx, p2.id, undefined, { variant: "b" });
-  const r2 = await landingPageAdapter.applyChange(ctx, p2.id, 1, [{ op: "move", id: "cta", parentId: "root", index: 0 }], "行动块提前", { variant: "b" });
-  await recordRevision(ctx, { assetId: t2.id, rev: r2.rev, label: "行动块提前", source: "ai", snapshot: s2.snapshot, origin: "lpbs:c9:s2" });
-  const u = await app.request(`/ab-tests/${t2.id}/variant/revisions/2/undo`, "POST", {});
-  assert.equal(u.status, 200, u.text);
-  assert.equal(u.body.source, (await variantOf(t2.id)).source);
-  assert.deepEqual(changedBlocks((await app.request(`/landing-pages/${p2.id}`)).body.draft, u.body.source), []);
-  const last = (await repo(ModuleRevisions).find({ where: { assetId: t2.id }, order: { rev: "DESC" }, take: 1 }))[0]!;
-  assert.equal(last.label, "撤回：行动块提前");
-  assert.equal(last.origin, "lpbs:c9:s2");
-  void v1;
+  const revs = await repo(ModuleRevisions).find({ where: { assetId: t.id }, order: { rev: "ASC" } });
+  assert.deepEqual(revs.map((x) => [x.rev, x.label, x.source]), [[2, "编辑器里的修改", "user"], [3, "编辑器里的修改", "user"], [4, "撤回：编辑器里的修改", "user"]]);
+  // 原版一个字节都没动
+  const pageAfter = await pageRow(p.id);
+  assert.equal(pageAfter.draftSha, pageBefore.draftSha);
+  assert.equal(pageAfter.draftRev, pageBefore.draftRev);
 });
 
 test("settings schema has no audience：设置里没有受众（strict，带 audience 400）；流量合计必须 100%；只在草稿时能改，条件写", async () => {
@@ -596,14 +616,26 @@ test("ab test visibility follows page：看不到页面就看不到测试（详�
 test("trash and purge ab test asset：草稿进回收站 / 恢复 / 彻底删除（明细与版本 B 修订一起删）；进行中的拦下；页面有进行中的测试不能进回收站；彻底删除页面时测试一起删", async () => {
   const p = await readyPage("lp.ab-trash.com");
   const t = await createTest(p.id);
-  const snap = await landingPageAdapter.snapshot(ctx, p.id, undefined, { variant: "b" });
-  const r = await landingPageAdapter.applyChange(ctx, p.id, 1, [{ op: "set", id: "hero-t", text: "B" }], "改", { variant: "b" });
-  await recordRevision(ctx, { assetId: t.id, rev: r.rev, label: "改", source: "ai", snapshot: snap.snapshot });
+  const v = await variantOf(t.id);
+  assert.equal((await app.request(`/ab-tests/${t.id}/variant`, "PUT", { baseRev: 1, source: v.source.replace("首屏</h2>", "B</h2>") })).status, 200);
+  assert.equal(await repo(ModuleRevisions).count({ where: { assetId: t.id } }), 1);
+  // 不能单独转移（可见范围跟随页面）
+  await app.addMember("editor");
+  const toUser = (await repo(Memberships).findOneBy({ workspaceId: ws, role: "editor" }))!.userId;
+  const tr = await app.request(`/assets/${t.id}/transfer`, "POST", { toUserId: toUser });
+  assert.equal(tr.status, 400, tr.text);
+  assert.equal(tr.body.code, "abtest_visibility_follows_page");
   // 回收站列表里能看到（页面所有者能管理）
   assert.equal((await app.request(`/assets/${t.id}`, "DELETE")).status, 200);
   const trash = await app.request(`/assets?scope=trash&kind=ab_test`);
   assert.ok(trash.body.items.some((x: any) => x.id === t.id));
+  // 在回收站里的测试不能开始发布（从草稿出发的转移核对测试与页面都不在回收站里）
+  assert.equal(await AB.transitionAbTest(ws, t.id, "draft", "publishing"), false);
   assert.equal((await app.request(`/assets/${t.id}/restore`, "POST", {})).status, 200);
+  // 页面在回收站里：同样不能开始发布
+  await repo(Assets).update({ id: p.id }, { deletedAt: Date.now() });
+  assert.equal(await AB.transitionAbTest(ws, t.id, "draft", "publishing"), false);
+  await repo(Assets).update({ id: p.id }, { deletedAt: null });
   // 进行中的：测试不能进回收站、不能彻底删除；页面也不能进回收站
   assert.equal(await AB.transitionAbTest(ws, t.id, "draft", "publishing"), true);
   assert.equal(await AB.transitionAbTest(ws, t.id, "publishing", "running"), true);

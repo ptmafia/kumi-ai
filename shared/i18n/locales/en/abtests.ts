@@ -22,5 +22,9 @@ const dict: Record<string, string> = {
   "A/B 测试还在进行中：先停止或推全，再删除": "The A/B test is still running. Stop it or roll out a version before deleting it",
   "「{name}」上的 A/B 测试还在进行中：先停止或推全，再删除页面": "The A/B test on \"{name}\" is still running. Stop it or roll out a version before deleting the page",
   "A/B 测试的可见范围跟随它的落地页：要让别人看到，请分享落地页": "Who can see an A/B test follows its landing page. To give someone access, share the landing page",
+  "A/B 测试的可见范围跟随它的落地页：要交给别人，请转移落地页": "Who owns an A/B test follows its landing page. To hand it over, transfer the landing page",
+  "原版的共用部分刚被改过，请刷新后再改（版本 B 只保存区块；SEO、代码标签、字体、主题请在原版里改）": "The shared parts of the original were just changed. Refresh and try again (version B saves only blocks; change SEO, code tags, fonts and the theme in the original)",
+  "查看者不能重新检查，请联系工作空间的成员或管理者": "Viewers can't recheck. Ask a member or admin of the workspace",
+  "找不到这个测试的基线版本": "The baseline version of this test can't be found",
 };
 export default dict;

@@ -41,6 +41,7 @@
         "ja": "先に A/B テストを作成してください（POST /landing-pages/:id/ab-tests）。"
       },
       "foundIn": [
+        "server/abtests/service.ts",
         "server/abtests/variant.ts"
       ]
     },
@@ -155,6 +156,28 @@
       ]
     },
     {
+      "code": "abtest_shell_changed",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/abtests/service.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "保存版本 B 时交来的外壳（<head>、主题、字体、SEO 与分享、代码标签、页面根元素）和原版现在的不一样：多半是原版的共用部分刚被改过、编辑器里还是旧的。版本 B 只保存区块，这次什么都没写；details.what 是哪一项（fonts / theme / head）。",
+        "en": "The shell sent with version B (<head>, theme, fonts, SEO and sharing, code tags, page root) doesn't match the original's current one — most likely the original's shared parts were just changed and the editor still has the old ones. Version B saves only blocks, so nothing was saved. details.what says which part (fonts / theme / head).",
+        "ja": "バージョン B の保存で送られた外枠（<head>、テーマ、フォント、SEO と共有、コードタグ、ページのルート要素）がオリジナルの現在のものと一致しません。オリジナルの共通部分が変更されたばかりで、エディタが古いままの可能性が高いです。バージョン B はブロックだけを保存するため、何も保存していません。details.what がどの部分か（fonts / theme / head）を示します。"
+      },
+      "action": {
+        "zh": "重新载入版本 B（GET /ab-tests/:id/variant）再改；要改共用部分在原版里改。",
+        "en": "Reload version B (GET /ab-tests/:id/variant) and edit again. Change shared parts in the original.",
+        "ja": "バージョン B を読み込み直して（GET /ab-tests/:id/variant）から編集してください。共通部分はオリジナルで変更してください。"
+      },
+      "foundIn": [
+        "server/abtests/service.ts"
+      ]
+    },
+    {
       "code": "abtest_traffic_sum",
       "kind": "api",
       "status": 400,
@@ -225,20 +248,22 @@
       "kind": "api",
       "status": 400,
       "source": [
-        "server/assets/repo.ts"
+        "server/assets/repo.ts",
+        "server/assets/ownership.ts"
       ],
       "troubleshoot": null,
       "meaning": {
-        "zh": "A/B 测试的可见范围跟随它的落地页，不能单独分享。",
-        "en": "Who can see an A/B test follows its landing page; the test can't be shared on its own.",
-        "ja": "A/B テストの公開範囲はランディングページに従うため、テストだけを共有することはできません。"
+        "zh": "A/B 测试的可见范围跟随它的落地页，不能单独分享或转移所有权。",
+        "en": "Who can see an A/B test follows its landing page; the test can't be shared or transferred on its own.",
+        "ja": "A/B テストの公開範囲はランディングページに従うため、テストだけを共有したり所有権を移したりすることはできません。"
       },
       "action": {
-        "zh": "分享落地页：能看页面的人就能看测试，能改页面的人就能改测试。",
+        "zh": "分享或转移落地页：能看页面的人就能看测试，能改页面的人就能改测试。",
         "en": "Share the landing page instead: people who can view the page can view the test, and people who can edit the page can edit the test.",
         "ja": "代わりにランディングページを共有してください。ページを閲覧できる人はテストも閲覧でき、編集できる人はテストも編集できます。"
       },
       "foundIn": [
+        "server/assets/ownership.ts",
         "server/assets/repo.ts"
       ]
     },

@@ -158,12 +158,13 @@ onTrash("landing_page", async (ctx, a) => {
   await (await import("../landing-pages/publish.ts")).takeDownForTrash(ctx, a.id);
 });
 onPurge("landing_page", async (ctx, a) => {
-  // 它的 A/B 测试一起彻底删除（测试的可见范围跟随页面，页面没了测试也没有意义）；有进行中的先拦下
+  // 有进行中的 A/B 测试先拦下（真实访客还在被分到两个版本）
   const AB = await import("../abtests/service.ts");
   await AB.assertPageHasNoLiveTest(ctx, a.id, a.name);
-  await AB.purgePageAbTests(ctx, a.id);
   // 已发布到边缘的先下线（失败就不删，免得留下没人管的线上页面）；Kumi 托管的随行删除即 404
   await (await import("../landing-pages/publish.ts")).takeDownForPurge(ctx.workspaceId, a.id);
+  // 下线成功之后再删它的 A/B 测试（测试的可见范围跟随页面，页面没了测试也没有意义）；下线失败时测试还在，可以重试
+  await AB.purgePageAbTests(ctx, a.id);
   await purgeModuleRows(ctx.workspaceId, a.id, async () => {
     const ws = ctx.workspaceId;
     await repo(LandingPageStats).delete({ workspaceId: ws, pageId: a.id });

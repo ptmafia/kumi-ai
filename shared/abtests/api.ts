@@ -4,7 +4,7 @@
  *
  * 登录或 API Key + 工作空间；A/B 测试的可见范围跟随它的落地页（看不到页面就看不到测试，能改页面才能改测试）；写 = 编辑者以上。
  *   GET    /api/landing-pages/:id/ab-test-prereq          → AbTestPrereq（对页面 view）：按顺序给出第一个不满足的原因与下一步动作
- *   POST   /api/landing-pages/:id/ab-test-prereq/recheck  {} → AbTestPrereq（重新读档案套餐；同一档案每分钟一次，跨节点，429 abtest_plan_recheck_throttled）
+ *   POST   /api/landing-pages/:id/ab-test-prereq/recheck  {} → AbTestPrereq（成员以上；重新读档案套餐；同一档案每分钟一次，跨节点，429 abtest_plan_recheck_throttled）
  *   GET    /api/landing-pages/:id/ab-tests                → { tests: AbTestSummary[] }（这一页的测试，新的在前；看不到的、在回收站里的不列）
  *   POST   /api/landing-pages/:id/ab-tests                { from?: { sessionId, stepId, key } } → AbTestView（新建：版本 B 从线上版复制；
  *                                                         from = 第 2 期 AI 区块建议，版本 B 预填它的改动、名称与假设取建议的标题与依据；
@@ -14,10 +14,11 @@
  *                                                         流量合计不是 100% 400 abtest_traffic_sum；不是草稿 409 abtest_not_draft）
  *   GET    /api/ab-tests/:id/variant                      → AbVariantSource（版本 B 的整份源：<head>、页面设置这些两版共用的部分取原版现在的）
  *   PUT    /api/ab-tests/:id/variant                      { baseRev, source } → { rev, source? }（编辑器保存版本 B：只能改块的内容、增删块、移动块；
- *                                                         动了两版共用的部分 400 abtest_variant_shared（details.what）；修订号过期 409 stale_rev；不是草稿 409 abtest_variant_locked）
+ *                                                         只收区块：交来的外壳与原版现在的不一致 409 abtest_shell_changed（details.what，多半是原版的共用部分刚被改过，刷新）；
+ *                                                         修订号过期 409 stale_rev；不是草稿 409 abtest_variant_locked）
  *   POST   /api/ab-tests/:id/variant/revisions/:rev/undo  → AbVariantSource（撤回版本 B 的一笔修订：之后又有改动 409 undo_blocked）
- *   GET    /api/ab-tests/:id/changes                      → { blocks: AbChangedBlock[] }（「B 改了」：按 data-pt-id 对比原版现在的草稿与版本 B 的顶层区块）
- * 回收站、彻底删除走资产接口（/api/assets/:id …）：进行中的（发布中 / 测试中 / 推全中）409 abtest_running；分享 400 abtest_visibility_follows_page。
+ *   GET    /api/ab-tests/:id/changes                      → { blocks: AbChangedBlock[] }（「B 改了」：按 data-pt-id 对比建测试时的线上版本（baseVersion，发布时的对照组）与版本 B 的顶层区块）
+ * 回收站、彻底删除走资产接口（/api/assets/:id …）：进行中的（发布中 / 测试中 / 推全中）409 abtest_running；分享、转移所有权 400 abtest_visibility_follows_page。
  */
 import type { AnalysisAction, AnalysisStateKind } from "../landing-pages/block-metrics.ts";
 import type { AbEngageVersion, AbTestSettings, AbTestStatus } from "./schema.ts";
@@ -29,7 +30,8 @@ import type { AbEngageVersion, AbTestSettings, AbTestStatus } from "./schema.ts"
  *   abtest_profile_reconnect 档案需要重新连接；
  *   abtest_plan_excludes_ab 档案的 Ptengine 套餐不含 A/B 测试（useCampaignAbTest；reason no_package = Ptengine 里查不到这个档案的套餐）；
  *   abtest_plan_unchecked 这次没能读到套餐（Ptengine 没回答或回了错误；reason = Ptengine 的错误码），可重试；
- *   abtest_profile_cannot_publish 这个档案还不能发布 A/B 测试（reason v4_off：不在 5.0 发布名单里且 4.0 关着；v5_not_enabled：在名单里但没开通新版分析、4.0 又关着）。
+ *   abtest_profile_cannot_publish 这个档案还不能发布 A/B 测试（reason v4_off：不在 5.0 发布名单里且 4.0 关着；v5_not_enabled：在名单里但没开通新版分析、4.0 又关着；
+ *     v5_unchecked：在名单里、新版分析还没探测过，这次只读探测也没成功——给「重新检查」）。
  */
 export const AB_PREREQ_CODES = [
   "abtest_not_on_domain",
@@ -53,7 +55,7 @@ export type AbTestPrereq = {
   ok: boolean;
   /** 第一个不满足的原因；ok 时 null */
   code: AbPrereqCode | null;
-  /** 原因的细分（分析状态名 / no_package / Ptengine 错误码 / v4_off / v5_not_enabled / 档案的 statusReason） */
+  /** 原因的细分（分析状态名 / no_package / Ptengine 错误码 / v4_off / v5_not_enabled / v5_unchecked / 档案的 statusReason） */
   reason: string | null;
   /** 第一个是主按钮；allowed = 调用者自己能不能做，不能做时 contact 是该找谁 */
   actions: AbPrereqAction[];

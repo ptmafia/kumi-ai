@@ -33,7 +33,7 @@ import { OFFICIAL_MODULES, moduleById, moduleOf, type ModuleId } from "../../sha
 import { getAsset, rowOf } from "../assets/repo.ts";
 import type { Level } from "../assets/acl.ts";
 import { getModuleSettings } from "./settings.ts";
-import { adapterFor, staleRev, type ModuleAdapter, type ModulePublishAction, type ModulePublishTarget } from "./adapter.ts";
+import { adapterFor, staleRev, type ModuleAdapter, type ModulePart, type ModulePublishAction, type ModulePublishTarget } from "./adapter.ts";
 import { isUndoRevision, lastAiRevision, recordRevision, revisionSnapshot, revisionsAfter, UNDO_LABEL_PREFIX } from "./revisions.ts";
 // 各模块的适配器在模块加载时注册：编辑层工具编译时一定看得到它们
 import "../forms/adapter.ts";
@@ -166,6 +166,8 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
   // 改已发布落地页的代码标签（module_edit { code }）：改了当场对线上生效，与发布一样一律走确认卡（Solo、免确认名单都不放行）；没发布的照常免确认
   const liveCodeEdit = async (raw: unknown): Promise<{ id: string; name: string; url: string | null; change: { snippets?: unknown; disabledInherited?: unknown } } | null> => {
     const p = (raw ?? {}) as Partial<EditP>;
+    // 版本 B 上的代码改动会被适配器拒绝（两版共用），不出确认卡
+    if (p.variant) return null;
     let change: unknown = p.change;
     if (typeof change === "string") {
       try {
@@ -186,8 +188,9 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
   };
   // 撤回 AI 对已发布落地页代码标签的改动（module_undo，最近一笔是代码快照）：同样改线上代码，同样走确认卡
   const liveCodeUndo = async (raw: unknown): Promise<{ id: string; name: string; url: string | null; label: string } | null> => {
-    const p = (raw ?? {}) as { id?: unknown };
-    if (typeof p.id !== "string") return null;
+    const p = (raw ?? {}) as { id?: unknown; variant?: unknown };
+    // 版本 B 的撤回只改版本 B（代码标签两版共用、版本 B 上改不了），不出确认卡
+    if (typeof p.id !== "string" || p.variant) return null;
     const row = await rowOf(tc.ctx, p.id);
     if (!row || row.kind !== "landing_page") return null;
     const last = await lastAiRevision(row.id, tc.sessionId);
@@ -276,9 +279,13 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
     name: Type.String({ minLength: 1, maxLength: 120, description: "名字，业务人员一看就懂（例如「双 11 报名表」「新品首发落地页」）" }),
     initial: Type.Optional(Type.Unknown({ description: "可选的初始内容（见技能说明）。表单：整份 EditableForm；落地页：一份完整的 v4 页面 HTML 字符串（带 <html lang>、主题块与区块的骨架）。不给就建一份空白的" })),
   });
+  // 落地页 A/B 测试的版本 B（同一页的修订分支，server/abtests/variant.ts）：只在落地页搭建里有这个参数
+  // i18n-ignore：给模型看的参数说明
+  const variantParam: Record<string, TSchema> = lpTools ? { variant: Type.Optional(Type.Literal("b", { description: "落地页 A/B 测试的版本 B：写 \"b\" 就读 / 改 / 撤回这一页现在的版本 B（修订号是版本 B 自己的）。版本 B 只改块的内容、增删块、移动块；SEO、代码标签、字体、主题两版共用，在原版里改" })) } : {};
   const readParams = Type.Object({
     id: idParam,
     part: Type.Optional(Type.String({ maxLength: 200, description: "只读一部分（模块自己定义：落地页可写某个 data-pt-id 取它的完整 HTML，theme 取主题块，settings 取 SEO 与分享设置和预检，fonts 取本页字体、没加载的字体与字体库，code 取继承来的与本页的代码标签；企划可写 messaging / outline / wireframe / intake / brief / brief:wireframe / candidate:<幕>）；不写读全部可编辑部分" })),
+    ...variantParam,
   });
   const editParams = Type.Object({
     id: idParam,
@@ -295,8 +302,9 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
         }
       : {}),
     change: Type.Optional(Type.Unknown({ description: "改动本身。表单：改好的整份 EditableForm；落地页：ops 数组（见技能说明），或 { settings: { title?, description?, keywords?, og?, noIndex?, canonical? } } 改 SEO 与分享（页面标题必填），或 { fonts: { add?: [{ family, source?, weights? }], resolveMissing? } } 声明字体，或 { code: { snippets?, disabledInherited? } } 整份改本页代码标签（已发布的页面会出确认卡）；企划：{ act, objects, request? } 写成一幕的待采用候选（对象协议见企划技能），或 { intake: {...} } 改输入" })),
+    ...variantParam,
   });
-  const undoParams = Type.Object({ id: idParam });
+  const undoParams = Type.Object({ id: idParam, ...variantParam });
   const publishParams = Type.Object({
     id: idParam,
     action: Type.Union([Type.Literal("publish"), Type.Literal("pause"), Type.Literal("resume")], { description: "publish 发布当前草稿（新版本）/ pause 暂停收集或下线 / resume 恢复" }),
@@ -323,8 +331,18 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
   });
 
   type CreateP = { module: ModuleId; name: string; initial?: unknown };
-  type ReadP = { id: string; part?: string };
-  type EditP = { id: string; baseRev: number; label?: string; change?: unknown; suggestion?: { step: string; key: string } };
+  type ReadP = { id: string; part?: string; variant?: "b" };
+  type EditP = { id: string; baseRev: number; label?: string; change?: unknown; suggestion?: { step: string; key: string }; variant?: "b" };
+  type UndoP = { id: string; variant?: "b" };
+  /** 版本 B 只有落地页有；其余模块带了 variant 拒绝 */
+  const partOf = (loc: Located, variant: unknown): ModulePart | undefined => {
+    if (variant === undefined || variant === null) return undefined;
+    // i18n-ignore：给模型看的拒绝原因
+    if (loc.module !== "landing_page" || variant !== "b") throw new Refusal("variant 只用于落地页 A/B 测试的版本 B（写 \"b\"）。", { error: "invalid_variant" });
+    return { variant: "b" };
+  };
+  /** 版本 B 的事件按测试的资产 id 发（打开着的原版编辑器不认领，不会把版本 B 的改动套到原版画布上） */
+  const eventLoc = (loc: Located, revisionAssetId: string | undefined): Located => (revisionAssetId && revisionAssetId !== loc.id ? { ...loc, id: revisionAssetId } : loc);
   type PublishP = { id: string; action: ModulePublishAction; note?: string; domainId?: string | null; path?: string };
   type StatsP = { id: string; period?: { from: string; to: string } };
 
@@ -426,7 +444,8 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
     executionMode: "sequential",
     execute: guarded<ReadP>(async (p, t) => {
       const loc = await locate(t.ctx, p.id, "view");
-      const r = await loc.adapter.read(asUser(t.ctx), loc.id, p.part ? { part: p.part } : undefined);
+      const part = partOf(loc, p.variant);
+      const r = await loc.adapter.read(asUser(t.ctx), loc.id, p.part || part ? { ...(p.part ? { part: p.part } : {}), ...part } : undefined);
       return ok({ id: loc.id, module: loc.module, name: loc.name, rev: r.rev, content: r.content });
     }),
   };
@@ -444,8 +463,11 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
       await requireEditor(t.ctx);
       const loc = await locate(t.ctx, p.id, "edit");
       const ctx = asUser(t.ctx);
+      const part = partOf(loc, p.variant);
       // 采用建议卡上的一条（区块数据建议）：与卡上的「采用」同一个函数（来源与依据、碰到的块被改过拒绝、origin 让卡片显示已采用）
       if (p.suggestion) {
+        // i18n-ignore：给模型看的拒绝原因
+        if (part) throw new Refusal("suggestion 只采用到原版。要把建议做成 A/B 测试，请用户在建议卡上点「做成 A/B 测试」。", { error: "invalid_variant" });
         // i18n-ignore：给模型看的拒绝原因
         if (loc.module !== "landing_page") throw new Refusal("suggestion 只用于落地页的区块数据建议。");
         const { longStepId } = await import("../engine/step-ids.ts");
@@ -460,13 +482,15 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
       if (p.change === undefined || !p.label) throw new Refusal("module_edit 要写 label 与 change（采用区块数据建议时改写 suggestion）。", { error: "invalid_change" });
       const label = p.label;
       const change = changeOf(p.change, loc.module);
-      const before = await loc.adapter.snapshot(ctx, loc.id, change);
+      const before = await loc.adapter.snapshot(ctx, loc.id, change, part);
       if (before.rev !== p.baseRev) staleRev(before.rev);
-      const r = await loc.adapter.applyChange(ctx, loc.id, p.baseRev, change, label, { sessionId: t.sessionId });
+      const r = await loc.adapter.applyChange(ctx, loc.id, p.baseRev, change, label, { sessionId: t.sessionId, ...part });
+      // 修订记在哪份资产下：版本 B 记在 A/B 测试名下（revisionAssetId），其余是这份资产
+      const revAsset = r.revisionAssetId ?? before.revisionAssetId ?? loc.id;
       // 写成了待采用候选（企划）：定稿没变，不记修订；采用时才是一笔修订
-      if (!r.candidate) await recordRevision(t.ctx, { assetId: loc.id, rev: r.rev, label, source: "ai", snapshot: before.snapshot, sessionId: t.sessionId });
-      emitEdited(t, loc, r.rev, p.baseRev, label, r.event);
-      return ok({ id: loc.id, module: loc.module, rev: r.rev, summary: r.summary, ...(r.candidate ? { candidate: r.candidate } : {}) });
+      if (!r.candidate) await recordRevision(t.ctx, { assetId: revAsset, rev: r.rev, label, source: "ai", snapshot: before.snapshot, sessionId: t.sessionId });
+      emitEdited(t, eventLoc(loc, revAsset), r.rev, p.baseRev, label, { ...r.event, ...(part ? { pageId: loc.id } : {}) });
+      return ok({ id: loc.id, module: loc.module, rev: r.rev, summary: r.summary, ...(part ? { variant: "b", abTestId: revAsset } : {}), ...(r.candidate ? { candidate: r.candidate } : {}) });
     }),
   };
 
@@ -476,27 +500,30 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
     description: "撤回这个对话里最近一笔 AI 改动（回到它之前的样子）。之后有人在编辑器里手改过、或又有别的改动时会被拒绝，按结果里的说明告诉用户。",
     parameters: undoParams,
     executionMode: "sequential",
-    execute: guarded<{ id: string }>(async (p, t) => {
+    execute: guarded<UndoP>(async (p, t) => {
       await requireEditor(t.ctx);
       const loc = await locate(t.ctx, p.id, "edit");
       const ctx = asUser(t.ctx);
+      const part = partOf(loc, p.variant);
+      // 版本 B 的修订记在 A/B 测试名下：先问适配器是哪一份
+      const revAsset = part ? ((await loc.adapter.snapshot(ctx, loc.id, undefined, part)).revisionAssetId ?? loc.id) : loc.id;
       // i18n-ignore：给模型看的拒绝原因（工具结果）
-      const last = await lastAiRevision(loc.id, t.sessionId);
+      const last = await lastAiRevision(revAsset, t.sessionId);
       if (!last) throw new Refusal("这个对话里还没有 AI 改过它，没有可以撤回的。");
       if (isUndoRevision(last)) throw new Refusal("最近一笔已经撤回过了。还要改的话用 module_edit 直接改。");
-      const later = await revisionsAfter(t.ctx.workspaceId, loc.id, last.rev);
+      const later = await revisionsAfter(t.ctx.workspaceId, revAsset, last.rev);
       if (later.some((r) => r.source === "user"))
         throw new Refusal("撤回不了：AI 改完之后有人在编辑器里手动改过。告诉用户可以在编辑器里用撤销或修订记录回去，或者说清要怎么改、你用 module_edit 改。");
       // 撤回的这一笔快照是什么形状（落地页：整份源 / SEO 设置 / 代码标签），撤回前的快照就记同一种（这样「期间只有设置改动」的判断仍然成立）
       const lastSnap = await revisionSnapshot(last);
-      const cur = await loc.adapter.snapshot(ctx, loc.id, { $undoOf: lastSnap });
+      const cur = await loc.adapter.snapshot(ctx, loc.id, { $undoOf: lastSnap }, part);
       if (later.length || cur.rev !== last.rev) throw new Refusal(`撤回不了：这一笔之后又有改动（现在是第 ${cur.rev} 版）。先 module_read 看现在的内容，再用 module_edit 改。`, { currentRev: cur.rev });
-      const r = await loc.adapter.restore(ctx, loc.id, lastSnap, last.rev);
+      const r = await loc.adapter.restore(ctx, loc.id, lastSnap, last.rev, part);
       const label = UNDO_LABEL_PREFIX + last.label;
-      // 企划：这一笔是撤回，记 restoredFrom（编辑器的 ⌘Z / ⌘⇧Z 沿这条链走，不会把 Agent 的撤回又撤掉）
-      await recordRevision(t.ctx, { assetId: loc.id, rev: r.rev, label, source: "ai", snapshot: cur.snapshot, sessionId: t.sessionId, ...(loc.module === "plan" ? { restoredFrom: last.rev } : {}) });
-      emitEdited(t, loc, r.rev, last.rev, label, r.event);
-      return ok({ id: loc.id, module: loc.module, rev: r.rev, undone: last.label });
+      // 企划：这一笔是撤回，记 restoredFrom（编辑器的 ⌘Z / ⌘⇧Z 沿这条链走，不会把 Agent 的撤回又撤掉）；撤回那一笔记同一个来源
+      await recordRevision(t.ctx, { assetId: revAsset, rev: r.rev, label, source: "ai", snapshot: cur.snapshot, sessionId: t.sessionId, ...(loc.module === "plan" ? { restoredFrom: last.rev } : {}), ...(last.origin ? { origin: last.origin } : {}) });
+      emitEdited(t, eventLoc(loc, revAsset), r.rev, last.rev, label, { ...r.event, ...(part ? { pageId: loc.id } : {}) });
+      return ok({ id: loc.id, module: loc.module, rev: r.rev, undone: last.label, ...(part ? { variant: "b", abTestId: revAsset } : {}) });
     }),
   };
 

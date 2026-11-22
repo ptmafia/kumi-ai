@@ -56,6 +56,11 @@ export async function transferAsset(ctx: Context, id: string, o: { toUserId: str
   if (ctx.apiKeyId) fail(403, "API Key 不能转移所有权");
   const row = await rowOf(ctx, id, true);
   if (!row) fail(404, "找不到资产，或资产不属于当前工作空间");
+  // A/B 测试的可见范围跟随它的落地页（server/assets/acl.ts）：所有者不决定谁能看、谁能改，转移没有意义，请转移落地页
+  if (row!.kind === "ab_test") {
+    if ((await permissionOf(ctx, row!)) === "none") fail(404, "找不到资产，或资产不属于当前工作空间");
+    fail(400, "A/B 测试的可见范围跟随它的落地页：要交给别人，请转移落地页", undefined, { code: "abtest_visibility_follows_page" });
+  }
   const isOwner = row!.ownerId === ctx.userId;
   if (!isOwner && ctx.role !== "owner") {
     // 看不到的不暴露存在性

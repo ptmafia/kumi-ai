@@ -103,6 +103,8 @@ export interface PageCodeView {
   canEdit: boolean;
   published: boolean;
   host: LandingPageHost | null;
+  /** 页面实际的地址：发布了是线上地址，没发布是发布会发到的地址；kumi = Kumi 托管（/s/，沙箱里跑，代码标签读写不了 Cookie） */
+  address: { kumi: boolean; url: string };
 }
 
 /**

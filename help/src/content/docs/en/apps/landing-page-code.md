@@ -81,7 +81,7 @@ Every action (add, edit, delete, drag, toggle) saves immediately; a failure reve
 ## Things to know
 
 - **Code doesn't follow versions**: page code, like folder code, takes effect immediately; rolling back to an old version keeps the current code.
-- **Third-party code can't use cookies on Kumi-hosted pages**: Kumi-hosted pages run in an isolated environment; with code tags, https scripts may load, but third-party code reading or writing cookies or local storage fails, so analytics may undercount. Publishing on your own domain removes this limit.
+- **Third-party code can't use cookies on Kumi-hosted pages**: Kumi-hosted pages run in an isolated environment; with code tags, https scripts may load, but third-party code reading or writing cookies or local storage fails, so analytics may undercount. Publishing on your own domain removes this limit. While the page is on a Kumi address, the editor's Code panel says so too.
 - **Parent folders you can't see**: without view access to a parent folder, you only see "You don't have access to this folder, so its name and code are hidden".
 - **Only new or changed tags are validated**: old saved tags pass as they are, so one bad old entry doesn't block the whole save.
 - **"Managed by the system"**: tags with a lock are maintained by the system and can't be edited, deleted or dragged.

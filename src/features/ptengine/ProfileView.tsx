@@ -9,16 +9,9 @@ import { formatFullTime, formatTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { ptengineProfile, type PtengineProfileDetail } from "./api";
 import { PtengineLoginDialog } from "./PtengineLoginDialog";
+import { reconnectReason } from "./reasons";
 import { InitCard } from "./InitChecklist";
 import { ProfileDomains } from "@/features/domains/ProfileDomains";
-
-/** 连接失效的原因说人话 */
-function reasonText(reason: string | null): string {
-  if (reason === "expired") return t("连接凭证过期了（一段时间没能续上）。");
-  if (reason === "renew_failed") return t("续期时 Ptengine 不再接受这份凭证：登录的账号可能改了密码、被停用，或不再能访问这个档案。");
-  if (reason === "rejected") return t("Ptengine 不再接受这份凭证：登录的账号可能改了密码、被停用，或不再能访问这个档案。");
-  return "";
-}
 
 /**
  * Ptengine 档案详情（资产详情页的正文，src/features/assets/OtherAssetPage.tsx；设计 2026-11-19 §15）：
@@ -52,7 +45,7 @@ export function ProfileView({ assetId, onChanged }: { assetId: string; onChanged
           <TriangleAlert />
           <AlertTitle>{t("连接已失效，本体和 Agent 暂时取不到这个档案的数据")}</AlertTitle>
           <AlertDescription className="flex flex-col items-start gap-2">
-            <span>{[reasonText(d.statusReason), d.canReconnect ? t("重新登录一次 Ptengine 就能恢复。") : t("请档案的管理者重新连接。")].filter(Boolean).join("")}</span>
+            <span>{[reconnectReason(d.statusReason), d.canReconnect ? t("重新登录一次 Ptengine 就能恢复。") : t("请档案的管理者重新连接。")].filter(Boolean).join("")}</span>
             {d.canReconnect && (
               <Button size="sm" onClick={() => setReconnecting(true)} data-pt-reconnect>
                 <RefreshCw />

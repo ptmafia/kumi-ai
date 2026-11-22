@@ -20,7 +20,9 @@ import { checkLandingPage, landingVersions, publishLandingPage, unpublishLanding
 import { hostingLabel, LP_STATUS } from "../model";
 import { AddressSection, type PendingAddress } from "./AddressSection";
 import { ExportsSection, VersionsSection } from "./MoreSections";
-import { OntologySection, SiteData } from "./OntologySection";
+import { OntologySection } from "./OntologySection";
+import { PtengineSection } from "./PtengineSection";
+import { useDomainList } from "@/features/domains/DomainList";
 import { PlanSection } from "./PlanSection";
 import { PageAudit } from "./PageAudit";
 import { SeoSection } from "./SeoSection";
@@ -34,7 +36,7 @@ const TITLE_RULE = "SEO_TITLE_MISSING";
 
 /**
  * 落地页的发布页（设计 docs/superpowers/specs/2026-11-18-official-modules-design.md §8「发布」、§14，静态稿 07）：
- * 顶部状态与「发布 / 下线」；下面三个分区：地址与版本（缺省，原来的发布页：左栏 地址 · 发布前检查 · 版本；右栏 这页在本体里 · 网站数据 · 其他出口）、
+ * 顶部状态与「发布 / 下线」；下面三个分区：地址与版本（缺省，原来的发布页：左栏 地址 · 发布前检查 · 版本；右栏 企划 · 这页在本体里 · Ptengine 分析 · 其他出口）、
  * SEO 与分享（设计 2026-11-19 §2）、页面体检（纯展示）。
  * 发布 = 把草稿存成新版本（服务端编译成品）再发出去；有阻止发布项时不能发——页面标题没填除外：发布框里预填建议标题，确认即填上并发布（步数不变）。
  */
@@ -84,10 +86,21 @@ export function LandingPagePublishPage({ record, canEdit, section: rawSection, o
   // 发布过、现在下线了：和「从没发布过」说法不同
   const everPublished = !!versions?.some((v) => v.published);
   const titleMissing = !record.settings.seo.title.trim();
+  // 域名列表取一次：地址行用，Ptengine 分析区也要知道这个部署能不能发到客户域名
+  const domains = useDomainList(true);
+  // 发布框开合提到这里：Ptengine 分析区「发布」也打开它；「发布到我的域名」让地址行滚到眼前并展开域名下拉
+  const [publishOpen, setPublishOpen] = useState(false);
+  const [pickRequest, setPickRequest] = useState(0);
+  const requestPublish = () => {
+    const blocking = check ? check.blocking.filter((b) => b.rule !== TITLE_RULE).length : null;
+    if (blocking === 0) return setPublishOpen(true);
+    document.querySelector("[data-lp-publish-check]")?.scrollIntoView({ behavior: "smooth", block: "center" });
+    toast.info(blocking === null ? t("发布前检查还没做完，稍等一下") : t("先处理发布前检查里的问题"));
+  };
   return (
     <div className="min-h-0 flex-1 overflow-y-auto" data-lp-publish-page={section}>
       <div className="mx-auto flex w-full max-w-[1120px] min-w-0 flex-col gap-4 px-4 pt-5 pb-16 md:px-6">
-        <PublishBar record={record} canEdit={canEdit} check={check} everPublished={everPublished} pending={pending} onRecord={onRecord} onChanged={changed} onResult={setResult} />
+        <PublishBar record={record} canEdit={canEdit} check={check} everPublished={everPublished} pending={pending} open={publishOpen} setOpen={setPublishOpen} onRecord={onRecord} onChanged={changed} onResult={setResult} />
         <Tabs value={section} onValueChange={(v) => replaceRoute({ name: "landingPageEdit", id: record.id, tab: "publish", ...(v === "main" ? {} : { section: v }) })}>
           <TabsList aria-label={t("发布设置")}>
             {LP_PUBLISH_SECTIONS.map((s) => (
@@ -101,14 +114,14 @@ export function LandingPagePublishPage({ record, canEdit, section: rawSection, o
         {section === "main" && (
           <div className="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-2">
             <div className="flex min-w-0 flex-col gap-4">
-              <AddressSection record={record} canEdit={canEdit} onRecord={onRecord} result={result} onResult={setResult} onPending={setPending} />
+              <AddressSection record={record} canEdit={canEdit} onRecord={onRecord} result={result} onResult={setResult} onPending={setPending} domains={domains} pickRequest={pickRequest} />
               <CheckSection record={record} canEdit={canEdit} check={check} error={checkError} onRetry={() => void loadCheck()} onRecord={onRecord} />
               <VersionsSection record={record} list={versions} error={versionsError} canEdit={canEdit} blocked={(check?.blocking.length ?? 0) > 0} onChanged={changed} onResult={setResult} />
             </div>
             <div className="flex min-w-0 flex-col gap-4">
               <PlanSection record={record} />
               <OntologySection record={record} canEdit={canEdit} onRecord={onRecord} />
-              <SiteData record={record} />
+              <PtengineSection record={record} domainsEnabled={domains.enabled} onPublish={requestPublish} onPickDomain={() => setPickRequest((n) => n + 1)} />
               <ExportsSection record={record} canEdit={canEdit} />
             </div>
           </div>
@@ -121,8 +134,7 @@ export function LandingPagePublishPage({ record, canEdit, section: rawSection, o
 }
 
 /** 顶部：状态、线上第几版、草稿有没有没发布的修改；打开页面、下线、发布 */
-function PublishBar({ record, canEdit, check, everPublished, pending, onRecord, onChanged, onResult }: { record: LandingPageRecord; canEdit: boolean; check: LandingPageCheck | null; everPublished: boolean; pending: PendingAddress | null; onRecord: (r: LandingPageRecord) => void; onChanged: () => Promise<void>; onResult: (r: LandingPagePublishResult) => void }) {
-  const [open, setOpen] = useState(false);
+function PublishBar({ record, canEdit, check, everPublished, pending, open, setOpen, onRecord, onChanged, onResult }: { record: LandingPageRecord; canEdit: boolean; check: LandingPageCheck | null; everPublished: boolean; pending: PendingAddress | null; open: boolean; setOpen: (v: boolean) => void; onRecord: (r: LandingPageRecord) => void; onChanged: () => Promise<void>; onResult: (r: LandingPagePublishResult) => void }) {
   // 页面标题没填不算挡住发布按钮：发布框里当场补上
   const blocking = check ? check.blocking.filter((b) => b.rule !== TITLE_RULE).length : null;
   const [offline, setOffline] = useState(false);

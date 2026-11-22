@@ -6,6 +6,7 @@ import { api, post, put } from "@/api";
 import type { components } from "@ptengine/lp-editor-core";
 import type { LandingPageAiCheck, LandingPageAiTaskStarted, LandingPageCheck, LandingPageFormOrigins, LandingPageMedia, LandingPagePublishResult, LandingPageRecord, LandingPageSettings, LandingPageStats, LandingPageSummary, LandingPageVersionInfo, PageAudit } from "../../../shared/landing-pages/api.ts";
 import type { AiCheckKind, SeoPatch } from "../../../shared/landing-pages/seo.ts";
+import type { AnalysisState, BlockDevice, BlockMetricsResult, BlockRangeKind } from "../../../shared/landing-pages/block-metrics.ts";
 import { landingRow } from "./model";
 
 const enc = encodeURIComponent;
@@ -43,6 +44,36 @@ export const copyLandingToAssets = (id: string, version?: number) => post<{ id: 
 export const landingZipPath = (id: string, version?: number) => `/landing-pages/${enc(id)}/zip${version ? `?version=${version}` : ""}`;
 /** 最近 N 天（含今天，按工作空间时区，由服务端定首尾） */
 export const landingStats = (id: string, days: number) => api<LandingPageStats>(`/landing-pages/${enc(id)}/stats?days=${days}`);
+
+// ── Ptengine 分析（server/landing-pages/block-metrics.ts、blocks.ts；发布页 publish/PtengineSection、编辑器数据层共用） ──
+/** 分析状态与下一步动作（只读库，便宜；每个动作带 allowed / contact） */
+export const landingAnalysis = (id: string) => api<AnalysisState>(`/landing-pages/${enc(id)}/analysis`);
+/** 只读重新检查档案的新版分析开通情况（同一档案每分钟一次，超了 429 lp_v5_recheck_throttled） */
+export const recheckLandingAnalysis = (id: string) => post<AnalysisState>(`/landing-pages/${enc(id)}/analysis/recheck`, {});
+/** 区块 / 页面数据（同参数 5 分钟缓存；fresh 让所有节点丢掉这页的缓存后重取） */
+export const landingBlockMetrics = (id: string, q: { device: BlockDevice; range?: BlockRangeKind; from?: string; to?: string; version?: number; goal?: string | null; fresh?: boolean }) => {
+  const p = new URLSearchParams({ device: q.device });
+  if (q.range) p.set("range", q.range);
+  if (q.from) p.set("from", q.from);
+  if (q.to) p.set("to", q.to);
+  if (q.version) p.set("version", String(q.version));
+  if (q.goal) p.set("goal", q.goal);
+  if (q.fresh) p.set("fresh", "1");
+  return api<BlockMetricsResult>(`/landing-pages/${enc(id)}/block-metrics?${p}`, { timeoutMs: 60_000 });
+};
+/** 区块配置冲突时接管：按这一版的区块整份覆盖 Ptengine 里这个地址已有的区块配置（明确确认 + 审计） */
+export const takeoverLandingBlocks = (id: string) => post<{ status: string }>(`/landing-pages/${enc(id)}/block-config/takeover`, { confirm: true });
+/** 以自己的身份重新写区块配置（发布人没有权限 / 写失败 / 需要触发时） */
+export const retryLandingBlocks = (id: string) => post<AnalysisState>(`/landing-pages/${enc(id)}/block-config/retry`, {});
+
+/** 转化目标编号（与服务端 block-metrics.ts GOAL_RE 一致：uuid 或数字） */
+const GOAL_ID = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\d{1,20})$/i;
+/** 档案的转化目标（经只读代理调 Ptengine List-Catalog kind=goals；转化率按其中一个目标算） */
+export async function profileGoals(profileId: string, sid: string): Promise<{ id: string; name: string }[]> {
+  const j = await post<{ status?: string; goals?: { goal_id?: unknown; id?: unknown; name?: unknown }[] }>(`/ptengine/${enc(profileId)}/rest/api/v1/data-query/catalog`, { profile_id: sid, kind: "goals", params: {} });
+  if (j?.status !== "success" || !Array.isArray(j.goals)) throw new Error(String((j as { error?: { message?: unknown } })?.error?.message ?? "goals"));
+  return j.goals.map((g) => ({ id: String(g?.goal_id ?? g?.id ?? ""), name: String(g?.name ?? "") })).filter((g) => GOAL_ID.test(g.id));
+}
 
 /** 上传一张图片（原始字节）：存成图片资产并登记到这份页面，返回图片资产地址 /api/files/<图片>/<sha>.<ext> */
 export const uploadLandingMedia = (id: string, file: Blob) =>

@@ -10,7 +10,6 @@ import { cn } from "@/lib/utils";
 import { useOntologyTypes } from "@/features/forms/publish/DataSection";
 import { Section, SettingRow } from "@/features/forms/publish/ui";
 import { updateLandingSettings } from "../api";
-import { displayHost } from "@/features/domains/model";
 import { adMatchRow, lpOntologyStatus } from "../model";
 
 /**
@@ -93,24 +92,5 @@ function GoalRow({ record, canEdit, onRecord }: { record: LandingPageRecord; can
         data-lp-goal
       />
     </SettingRow>
-  );
-}
-
-/**
- * 网站数据：「数据」页是 Kumi 自己记的打开、CTA 点击与表单提交；访问、点击、热图在 Ptengine 里看——页面发到绑了档案的客户域名就自动带上追踪代码
- * （采集状态写在「地址」里）。
- */
-export function SiteData({ record }: { record: LandingPageRecord }) {
-  return (
-    <section aria-labelledby="lp-site-data" className="flex min-w-0 flex-col gap-1.5 rounded-lg border border-border-soft bg-surface px-4 py-3" data-lp-site-data={record.domain ? "domain" : "kumi"}>
-      <h3 id="lp-site-data" className="m-0 text-ui font-medium text-ink">
-        {t("网站数据")}
-      </h3>
-      <p className="m-0 text-caption text-ink-3">
-        {record.domain
-          ? t("页面在 {host} 上，自动带着域名所属 Ptengine 档案的追踪代码：访问、点击、热图在 Ptengine 里看。这里的「数据」是 Kumi 自己记的打开、CTA 点击和表单提交。", { host: displayHost(record.domain.host).primary })
-          : t("「数据」里是 Kumi 自己记的打开、CTA 点击和表单提交。把页面发到绑了 Ptengine 档案的域名后，自动带上追踪代码，访问、点击、热图在 Ptengine 里看。")}
-      </p>
-    </section>
   );
 }

@@ -114,6 +114,8 @@ export function AddressSection({
   result,
   onResult,
   onPending,
+  domains,
+  pickRequest = 0,
 }: {
   record: LandingPageRecord;
   canEdit: boolean;
@@ -121,8 +123,11 @@ export function AddressSection({
   result: LandingPagePublishResult | null;
   onResult: (r: LandingPagePublishResult | null) => void;
   onPending: (p: PendingAddress | null) => void;
+  /** 域名列表（页面取一次，Ptengine 分析区也要知道能不能发到客户域名） */
+  domains: ReturnType<typeof useDomainList>;
+  /** 每加 1：滚到地址行、展开域名下拉并把焦点放上去（Ptengine 分析区「发布到我的域名」） */
+  pickRequest?: number;
 }) {
-  const domains = useDomainList(true);
   if (!domains.data)
     return (
       <Section title={t("地址")} description={t("PC 与手机同一个地址，按屏幕宽度切换。")}>
@@ -139,7 +144,7 @@ export function AddressSection({
       </Section>
     );
   if (!domains.enabled) return <KumiAddress record={record} canEdit={canEdit} onRecord={onRecord} />;
-  return <DomainAddress record={record} canEdit={canEdit} onRecord={onRecord} items={domains.data.items} edge={domains.data.edge} atLimit={domains.data.used >= domains.data.limit} canAdd={domains.data.canAdd} reload={domains.reload} result={result} onResult={onResult} onPending={onPending} />;
+  return <DomainAddress record={record} canEdit={canEdit} onRecord={onRecord} items={domains.data.items} edge={domains.data.edge} atLimit={domains.data.used >= domains.data.limit} canAdd={domains.data.canAdd} reload={domains.reload} result={result} onResult={onResult} onPending={onPending} pickRequest={pickRequest} />;
 }
 
 function DomainAddress({
@@ -154,10 +159,12 @@ function DomainAddress({
   result,
   onResult,
   onPending,
+  pickRequest,
 }: {
   record: LandingPageRecord;
   canEdit: boolean;
   onRecord: (r: LandingPageRecord) => void;
+  pickRequest: number;
   items: DomainListItem[];
   edge: DomainEdge;
   atLimit: boolean;
@@ -184,6 +191,14 @@ function DomainAddress({
   // 路径实时检查（GET /domains/:id/path-check，防抖）：这一个域名 + 路径的结论
   const [check, setCheck] = useState<{ domainId: string; path: string; status: DomainPathCheck["status"] } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  // 「发布到我的域名」：滚到地址行（平滑、停在视口中间）并展开域名下拉（下拉自己把焦点放进选项）
+  const rowRef = useRef<HTMLDivElement>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  useEffect(() => {
+    if (!pickRequest) return;
+    rowRef.current?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" });
+    setPickerOpen(true);
+  }, [pickRequest]);
 
   // 保存了 / 别处改了地址：草稿换成页面记着的
   const reset = useCallback(() => {
@@ -360,10 +375,12 @@ function DomainAddress({
   const profileOf = domainView?.profile ?? null;
   return (
     <Section title={t("地址")} description={t("PC 与手机同一个地址，按屏幕宽度切换。")}>
-      <div className="flex min-w-0 flex-col gap-2" data-lp-address data-lp-address-mode="domain">
+      <div ref={rowRef} className="flex min-w-0 scroll-mt-20 flex-col gap-2" data-lp-address data-lp-address-mode="domain">
         {canEdit && (
           <DomainPathField
             ref={inputRef}
+            open={pickerOpen}
+            onOpenChange={setPickerOpen}
             options={options}
             value={domainId}
             onValue={pickDomain}

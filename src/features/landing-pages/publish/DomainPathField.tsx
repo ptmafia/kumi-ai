@@ -34,8 +34,11 @@ export const DomainPathField = forwardRef<
     disabled?: boolean;
     /** 选 Kumi 地址时右边没有可改的名字（导入审阅：页面还没建好）：输入框只读、写这句 */
     kumiPlaceholder?: string;
+    /** 下拉开合（发布页「发布到我的域名」从外面展开）；不给 = 自己管 */
+    open?: boolean;
+    onOpenChange?: (open: boolean) => void;
   }
->(function DomainPathField({ options, value, onValue, onAdd, kumiHint, profileName, input, onInput, onKeyDown, invalid, describedBy, disabled, kumiPlaceholder }, ref) {
+>(function DomainPathField({ options, value, onValue, onAdd, kumiHint, profileName, input, onInput, onKeyDown, invalid, describedBy, disabled, kumiPlaceholder, open, onOpenChange }, ref) {
   const selected = value ? [...options.usable, ...options.pending].find((o) => o.id === value) : null;
   // 选好之后焦点落到路径格（下拉关闭时 Radix 默认把焦点还给触发器）；选「添加域名…」时不抢（对话框自己管焦点）
   const inputRef = useRef<HTMLInputElement>(null);
@@ -46,6 +49,7 @@ export const DomainPathField = forwardRef<
       <Select
         value={value ?? KUMI}
         disabled={disabled}
+        {...(onOpenChange ? { open: !!open, onOpenChange } : {})}
         onValueChange={(v) => {
           if (v === ADD) return onAdd?.();
           picked.current = true;

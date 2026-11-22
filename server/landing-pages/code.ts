@@ -282,8 +282,10 @@ export async function effectiveCodeFor(workspaceId: string, row: Pick<LandingPag
 }
 
 export async function pageCodeView(ctx: Context, pageId: string): Promise<PageCodeView> {
-  const { loadPage } = await import("./service.ts");
+  const { loadPage, plannedFor } = await import("./service.ts");
   const { asset, row } = await loadPage(ctx, pageId);
+  // 页面实际在哪：发布了是线上地址，没发布是发布会发到的地址（Kumi 托管 /s/ 跑在沙箱里，代码标签读写不了 Cookie）
+  const address = row.publishedVersion && row.publishedUrl ? { kumi: row.host !== "edge", url: row.publishedUrl } : await plannedFor(ctx, row, (await import("../oauth.ts")).publicBaseUrl()).then((p) => ({ kumi: p.host === "kumi", url: p.url }));
   const own = pageCodeOf(row);
   const { inherited } = mergeCode(await chainOf(ctx.workspaceId, row.id, ctx), own);
   return {
@@ -294,6 +296,7 @@ export async function pageCodeView(ctx: Context, pageId: string): Promise<PageCo
     canEdit: atLeast(asset.permission, "edit") && (ctx.role === "owner" || ctx.role === "editor"),
     published: !!row.publishedVersion,
     host: row.publishedVersion ? (row.host === "edge" ? "edge" : "kumi") : null,
+    address,
   };
 }
 

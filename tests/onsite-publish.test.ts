@@ -1132,6 +1132,11 @@ test("workspace delete cancels slow Ptengine delete：删工作空间时删 Pten
     await repo(OnsiteMessages).update({ id: r.id }, { status: "stopped", stage: null, error: null });
     if (r.engageId && backend.engages.get(r.engageId)) backend.engages.get(r.engageId)!.status = "PAUSE";
   }
+  // 前面用例留下的记录（Kumi 这边是草稿 / 已停止）在 Ptengine 里也都是停止：只有卡住的那一条删不掉
+  for (const r of await repo(OnsiteMessages).find({ where: { workspaceId: ws } })) {
+    const e = r.engageId ? backend.engages.get(r.engageId) : undefined;
+    if (e && !e.deletedAt && e.status !== "DELETED") e.status = "PAUSE";
+  }
   await stopInflightRuns();
   await repo(Runs).update({ workspaceId: ws } as any, { status: "failed" } as any);
   await repo(ScheduledJobs).delete({ workspaceId: ws } as any);

@@ -5985,6 +5985,19 @@
     zh: "点「重试」。"
     en: "Click Retry."
     ja: "「再試行」を押してください。"
+- code: onsite_discard_unknown
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "现在读不到 Ptengine 里这条的状态，不能确定访客看不到，所以不能放弃这次发布。"
+    en: "Can't read this message's status in Ptengine right now, so it can't be confirmed that visitors don't see it; the publish can't be discarded."
+    ja: "Ptengine での状態を今は読み取れず、訪問者に表示されていないか確認できないため、今回の公開は取りやめられません。"
+  action:
+    zh: "稍后再点「放弃」或「重试」；要立刻撤下就停止这条站内触达。"
+    en: "Try \"Discard\" or \"Retry\" again later; to take it down right away, stop the on-site message."
+    ja: "しばらくしてから「取りやめ」か「再試行」をもう一度押してください。すぐに取り下げる場合は Web 接客を停止してください。"
 - code: onsite_readback_mismatch
   kind: api
   status: 409

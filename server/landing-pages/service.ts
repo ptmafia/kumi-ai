@@ -128,6 +128,9 @@ export async function pageRecord(ctx: Context, p: LoadedPage, base: string): Pro
     const { adMatchFor } = await import("./ontology.ts");
     const m = await adMatchFor(ctx.workspaceId, out.url).catch(() => null);
     if (m) out.adMatch = m;
+    // 投在这一页上的站内触达：下线 / 换地址对话框写明会怎样（server/onsite/publish.ts pageAddressChanged）
+    const onsite = await (await import("../onsite/publish.ts")).onsiteOnPageFor(ctx, row.id).catch(() => []);
+    if (onsite.length) out.onsite = onsite;
   }
   return out;
 }

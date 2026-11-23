@@ -43,6 +43,7 @@ import type { AbDeletePlan, AbKeepPlan, AbPromotePlan } from "../../../shared/ab
 import { PublishCard as OnsitePublishCard } from "@/features/onsite/PublishCard";
 import { UpdateCard as OnsiteUpdateCard } from "@/features/onsite/UpdateCard";
 import { StopCard as OnsiteStopCard } from "@/features/onsite/StopCard";
+import { ActionCard as OnsiteActionCard } from "@/features/onsite/ActionCard";
 import type { OnsitePlan } from "../../../shared/onsite/publish.ts";
 import type { LearnCardData } from "../../../shared/learn.ts";
 
@@ -111,6 +112,8 @@ export function PreviewPanel(p: { preview: PreviewView; args: Record<string, unk
   if (p.preview.component === "onsite_publish") return <OnsitePublishCard plan={p.preview.data as unknown as OnsitePlan} />;
   if (p.preview.component === "onsite_update") return <OnsiteUpdateCard plan={p.preview.data as unknown as OnsitePlan} />;
   if (p.preview.component === "onsite_stop") return <OnsiteStopCard plan={p.preview.data as unknown as OnsitePlan} />;
+  // 停在某一步后接着做 / 放弃、删除（onsite_job / onsite_delete）
+  if (p.preview.component === "onsite_job" || p.preview.component === "onsite_delete") return <OnsiteActionCard plan={p.preview.data as unknown as OnsitePlan} />;
   return <ChannelPreview {...p} preview={p.preview as PreviewView & { component: PreviewComponent }} />;
 }
 

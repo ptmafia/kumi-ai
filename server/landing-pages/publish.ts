@@ -430,11 +430,12 @@ async function markPublished(ctx: Context, row: LandingPageRow, patch: Partial<L
     log.warn("[landing-pages] 已经部署出去，但记录线上版本时被别的发布抢先了（线上以最后一次部署为准）", { pageId: row.id, patch: { publishedVersion: patch.publishedVersion, host: patch.host } });
     staleRev(cur?.draftRev ?? row.draftRev);
   }
-  // 地址变了（换域名 / 路径、下线）：投放到这一页的站内触达跟着新地址更新 Ptengine 的页面规则（server/onsite/publish.ts followPageAddress；后台、可恢复，不影响这次发布）
+  // 地址变了（换域名 / 路径、下线、离开客户域名）：投在这一页上的站内触达按现在的地址对齐——跟着新地址更新 Ptengine 的页面规则，或（页面不在客户域名上了）停止 / 从规则里去掉这一页
+  // （server/onsite/publish.ts pageAddressChanged；对话框与 module_publish 确认卡事先写明了这些后果；后台、可恢复，不影响这次发布）
   const unpublished = "publishedVersion" in patch && patch.publishedVersion == null && row.publishedVersion != null;
   if (placeChanged || unpublished) {
     const { userLocale } = await import("../forms/service.ts");
-    await (await import("../onsite/publish.ts")).followPageAddress(ctx, row.id, await userLocale(ctx.userId).catch(() => "zh" as Locale)).catch((e) => log.warn("[landing-pages] 页面换了地址，站内触达没排上跟着更新", { pageId: row.id, err: e instanceof Error ? e.message : String(e) }));
+    await (await import("../onsite/publish.ts")).pageAddressChanged(ctx, row.id, await userLocale(ctx.userId).catch(() => "zh" as Locale)).catch((e) => log.warn("[landing-pages] 页面换了地址，站内触达没排上跟着更新", { pageId: row.id, err: e instanceof Error ? e.message : String(e) }));
   }
 }
 

@@ -23,14 +23,14 @@ export const ONSITE_LIVE: readonly OnsiteStatus[] = ["publishing", "scheduled", 
  *   draft → publishing（人确认发布卡后）；publishing → scheduled | live（发布成功，按排期）| draft（第一次发布、还没在 Ptengine 建成就失败，退回草稿可重试）
  *   | stopped（停止后「重新开始」又没发成，回到已停止）；
  *   scheduled → live（到开始时间，同步）| updating | stopped；live → updating | stopped（停止或排期结束，同步）；
- *   updating → live | scheduled（更新投放完成或失败回原状态，错误记在行上）；stopped → publishing（「重新开始」，再走发布卡）。
+ *   updating → live | scheduled（更新投放完成或放弃后恢复）| stopped（更新停在某一步时直接停止、恢复时记录已不在或排期已过）；stopped → publishing（「重新开始」，再走发布卡）。
  */
 export const ONSITE_TRANSITIONS: Readonly<Record<OnsiteStatus, readonly OnsiteStatus[]>> = {
   draft: ["publishing"],
   publishing: ["scheduled", "live", "draft", "stopped"],
   scheduled: ["live", "updating", "stopped"],
   live: ["updating", "stopped"],
-  updating: ["live", "scheduled"],
+  updating: ["live", "scheduled", "stopped"],
   stopped: ["publishing"],
 };
 export const canOnsiteTransition = (from: OnsiteStatus, to: OnsiteStatus): boolean => ONSITE_TRANSITIONS[from].includes(to);

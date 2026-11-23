@@ -70,7 +70,17 @@ async function endedInPtengine(actor: Context, row: OnsiteMessageRow, code: "ons
   const S = await import("./service.ts");
   const ps = parsePublished(row.publishedSpec);
   const source = code === "onsite_schedule_ended" ? T.ended : code === "onsite_deleted_in_ptengine" ? T.deletedThere : T.stoppedThere;
-  const ok = await S.transitionOnsite(row.workspaceId, row.id, row.status as OnsiteStatus, "stopped", { stage: null, error: JSON.stringify({ code, message: source, stage: null, at: now() }), drift: null, ...(code === "onsite_deleted_in_ptengine" ? { engageId: null } : {}) });
+  // 只在没有步骤在做时转（读详情到这里之间被人开始了停止 / 更新：交给那一步）；记录没了清掉 engageId、幂等键进下一代（再发布建新记录）
+  const { nextIdem } = await import("./publish.ts");
+  const ok = await S.transitionOnsite(
+    row.workspaceId,
+    row.id,
+    row.status as OnsiteStatus,
+    "stopped",
+    { stage: null, error: JSON.stringify({ code, message: source, stage: null, at: now() }), drift: null, ...(code === "onsite_deleted_in_ptengine" ? { engageId: null, idemKey: nextIdem(row.id, row.idemKey) } : {}) },
+    null,
+    { stageNull: true },
+  );
   if (!ok) return;
   await audit(actor, "onsite_message.ended", row.id, { code, engageId: row.engageId }).catch(() => undefined);
   if (ps?.eventPages.length) {
@@ -353,13 +363,16 @@ export async function adoptPtengine(ctx: Context, id: string, ui: Locale) {
   if (problem) fail(409, T.cannotAdopt, { fields: translate(ui, FIELD.pages) }, { code: "onsite_drift_unadoptable", details: { fields: ["pages"], problem } });
   // 上一次生效的内容换成 Ptengine 现在这一份（关键字段与完整内容都按回读的）
   const key = keyOfDetail(d);
-  const nextPs: PublishedSpec = { ...ps!, rules, audience, name: name ?? ps!.name, key, at: now() };
+  const pageRefs = kumiPagesOf(rules);
+  // 带页面触发脚本的页跟着改过的出现时机 / 页面走（变了的页排重新部署：加上 / 去掉脚本）
+  const eventPages = rules.start.kind === "page_event" ? pageRefs : [];
+  const { kumiPageUrls } = await import("./rules.ts");
+  const nextPs: PublishedSpec = { ...ps!, rules, audience, pageRefs, eventPages, pageUrls: await kumiPageUrls(ctx.workspaceId, pageRefs), name: name ?? ps!.name, key, at: now() };
   const { putBlob } = await import("../blobs/store.ts");
   const { getBlobText } = await import("../blobs/store.ts");
   const old = row.publishedInputSha ? (JSON.parse(await getBlobText(ctx.workspaceId, row.publishedInputSha)) as Record<string, unknown>) : {};
   const input = { ...old, name: d.name, conditions: d.conditions, usergroups: d.usergroups, trigger: d.trigger, schedule: d.schedule, terminals: d.terminals.map((t) => ({ type: t.type, status: t.status, layout: Array.isArray(t.popup) ? t.popup[0] : null })) };
   const inputSha = (await putBlob(ctx.workspaceId, JSON.stringify(input))).sha;
-  const pageRefs = kumiPagesOf(rules);
   const r = await repo(OnsiteMessages)
     .createQueryBuilder()
     .update()
@@ -372,5 +385,10 @@ export async function adoptPtengine(ctx: Context, id: string, ui: Locale) {
     await patchAsset({ ...ctx, trusted: false }, row.id, { name });
   }
   await audit(ctx, "onsite_message.drift_adopted", row.id, { fields }).catch(() => undefined);
+  const redeploy = [...new Set([...ps!.eventPages, ...eventPages])].filter((p) => ps!.eventPages.includes(p) !== eventPages.includes(p));
+  if (redeploy.length) {
+    const { queuePageRedeploy } = await import("../landing-pages/code.ts");
+    for (const pageId of redeploy) await queuePageRedeploy({ ...ctx, system: true }, pageId, ui);
+  }
   return onsiteView(ctx, id, ui);
 }

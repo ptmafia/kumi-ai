@@ -507,7 +507,7 @@ test("kumi page rule follows address change：Kumi 页的规则只记页面，�
   assert.deepEqual(t2.ok && t2.value.conditions, [{ when: [{ type: "CombinedPage", condition: "==", value: RULES.exactPageUrl(url2) }] }]);
   // 投放中的那几条由发布编排在换地址后排更新投放（列得出来）
   await repo(OnsiteMessages).update({ id: d.id }, { status: "live" });
-  assert.deepEqual(await SR.liveOnsiteForPage(ws, page), [d.id]);
+  assert.deepEqual((await (await import("../server/onsite/publish.ts")).onsiteOnPage(ws, page)).map((o) => [o.id, o.onlyThisPage]), [[d.id, true]]);
   await repo(OnsiteMessages).update({ id: d.id }, { status: "draft" });
   // 改规则：再加一页（两页都要在档案域名上），pageRefs 跟着
   const page2 = await newPage("第二页");

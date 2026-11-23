@@ -6,6 +6,7 @@ import type { DomainListItem, DomainPathCheck } from "../../../../shared/domains
 import type { DomainEdge } from "../../../../shared/domains/path.ts";
 import { SLUG_RE } from "../../../../shared/landing-pages/source.ts";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { OnsiteImpact } from "./OnsiteImpact";
 import { CopyButton } from "@/components/CopyButton";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -543,6 +544,14 @@ function DomainAddress({
                     ? t("本体里有 {n} 个广告的落地页还是旧地址，换过去后会打不开：先在广告平台把落地页改成新地址", { n: record.adMatch.count })
                     : t("本体里有 {n} 个广告的落地页还是旧地址，能跳转，但建议在广告平台改成新地址", { n: record.adMatch.count })}
                   {targetUrl && <CopyButton text={targetUrl} label={t("复制新地址")} />}
+                </dd>
+              </>
+            )}
+            {!!record.onsite?.length && current && (
+              <>
+                <dt className="text-ink-3">{t("站内触达")}</dt>
+                <dd className="m-0 min-w-0">
+                  <OnsiteImpact record={record} kind={domainId ? "follow" : "leave"} />
                 </dd>
               </>
             )}

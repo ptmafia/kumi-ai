@@ -359,6 +359,8 @@ export async function transitionOnsite(
   to: OnsiteStatus,
   patch: Partial<Pick<OnsiteMessageRow, "stage" | "error" | "engageId" | "engageVersion" | "idemKey" | "publishedRev" | "publishedAt" | "stoppedAt" | "publishedSpec" | "publishedInputSha" | "drift" | "rules" | "audience" | "personaRef" | "pageRefs">> = {},
   expect: OnsiteExpect | null = null,
+  /** stageNull：只在行上没有步骤在做时转（同步发现 Ptengine 里停了：别的编排正在做时不抢）；at：步骤与错误还是读到的那一份才转（放弃停在半路的发布） */
+  o: { stageNull?: boolean; at?: { stage: string | null; error: string | null } } = {},
 ): Promise<boolean> {
   if (!canOnsiteTransition(from, to)) throw new Error(`站内触达不能从 ${from} 转到 ${to}`);
   const starting = from === "draft" || from === "stopped";
@@ -379,6 +381,8 @@ export async function transitionOnsite(
           : "1 = 1",
         expect ? { xrev: expect.creativeRev, xrules: expect.rules, xaud: expect.audience, xname: expect.name } : {},
       )
+      .andWhere(o.stageNull ? "stage IS NULL" : "1 = 1")
+      .andWhere(o.at ? `COALESCE(stage, '') = :atStage AND COALESCE(error, '') = :atError` : "1 = 1", o.at ? { atStage: o.at.stage ?? "", atError: o.at.error ?? "" } : {})
       .execute();
   const r = starting ? await transaction(async () => (await lockTree(workspaceId), await write())) : await write();
   if (!r.affected) return false;

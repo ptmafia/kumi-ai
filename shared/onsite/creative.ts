@@ -348,6 +348,11 @@ export function onsiteStructureProblem(doc: Document): { rule: "ONSITE_COMPONENT
 export const COUPON_ATTR = "data-onsite-coupon";
 
 /** 表单在弹窗里的地址（发布成 iframe；CP-22）：带 channel=popup 与这条站内触达的 id（填写页把 onsite 记进答卷的来源信息） */
+/** 创意里嵌的 Kumi 表单（库组件 kumi-form 的容器 data-form = 表单编号；编出来换成表单页 iframe） */
+export function formCodesIn(source: string): string[] {
+  return [...source.matchAll(/data-form=(?:"([^"]+)"|'([^']+)')/g)].map((m) => (m[1] ?? m[2])!);
+}
+
 export function onsiteFormSrc(base: string, code: string, onsiteId: string): string {
   return `${base.replace(/\/+$/, "")}/f/${encodeURIComponent(code)}?channel=popup&onsite=${encodeURIComponent(onsiteId)}`;
 }

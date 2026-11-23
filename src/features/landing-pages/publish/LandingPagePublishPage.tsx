@@ -24,6 +24,7 @@ import { AddressSection, type PendingAddress } from "./AddressSection";
 import { ExportsSection, VersionsSection } from "./MoreSections";
 import { OntologySection } from "./OntologySection";
 import { PtengineSection } from "./PtengineSection";
+import { OnsiteImpact } from "./OnsiteImpact";
 import { useDomainList } from "@/features/domains/DomainList";
 import { PlanSection } from "./PlanSection";
 import { PageAudit } from "./PageAudit";
@@ -196,7 +197,12 @@ function PublishBar({ record, canEdit, check, everPublished, pending, open, setO
         open={offline}
         onClose={() => setOffline(false)}
         title={t("下线这个落地页？")}
-        description={t("下线后地址打不开，广告点进来会看到「找不到页面」。版本和数据都保留，随时可以再发布。")}
+        description={
+          <>
+            {t("下线后地址打不开，广告点进来会看到「找不到页面」。版本和数据都保留，随时可以再发布。")}
+            <OnsiteImpact record={record} kind="pause" className="mt-2 flex flex-col gap-1 text-caption text-warn-fg" />
+          </>
+        }
         confirmLabel={t("下线")}
         tone="danger"
         blockedReason={pageLive?.address ?? null}
@@ -295,6 +301,7 @@ function PublishDialog({ open, onOpenChange, record, again, pending, suggestedTi
                 : t("本体里有 {n} 个广告的落地页还是旧地址，能跳转，但建议在广告平台改成新地址", { n: record.adMatch.count })}
             </p>
           )}
+          {moving && record.domain && <OnsiteImpact record={record} kind={pending!.target!.domainId ? "follow" : "leave"} />}
           {pending?.slugPending && <p className="m-0 text-caption text-warn-fg">{t("地址里的名字还没保存：这次仍发到上面的地址，名字在「地址」里保存后再换。")}</p>}
           <div className="flex flex-col gap-1">
             <Label htmlFor="lp-publish-note" className="text-caption text-ink-2">

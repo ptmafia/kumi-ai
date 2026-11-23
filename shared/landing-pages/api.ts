@@ -214,6 +214,11 @@ export interface LandingPageRecord {
   permission: string;
   updatedAt: number;
   adMatch?: LandingPageAdMatch;
+  /**
+   * 投在这一页上的站内触达（在线时才有；没有时不返回）：下线 / 离开客户域名时 onlyThisPage 的会停止、其余的从投放页面里去掉这一页；换到别的客户域名地址时跟着更新。
+   * 看不到的那几条 name = null。
+   */
+  onsite?: { id: string; name: string | null; onlyThisPage: boolean }[];
   /** 页面记着的设计规范（settings.designSpecId 指向的那套）；没有或看不到时 null */
   designSpec: LandingPageDesignSpec | null;
   /** 来自企划（做成页面）；不是从企划来的为 null */

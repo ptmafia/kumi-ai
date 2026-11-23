@@ -3,7 +3,9 @@
  *   onsite_draft    建草稿 / 改草稿（人群、投放规则、名称）——不影响访客，直接执行、可撤回；只给 id 时返回这条现在的样子
  *   onsite_publish  发布（一条或企划里的 N 条）：forced 确认卡（tc.forced：Solo、免确认名单都不放行），卡与界面的发布对话框同一份（server/onsite/publish.ts publishPlan）
  *   onsite_update   更新投放（投放中改人群 / 页面 / 出现时机 / 频次 / 排期，或把在 Ptengine 里被改过的盖回）：forced 确认卡，只列改动、人群 / 页面变了高亮
- *   onsite_stop     停止投放：forced 确认卡
+ *   onsite_stop     停止投放（投放中 / 已排期，或发布 / 更新停在某一步失败时接替它）：forced 确认卡
+ *   onsite_job      发布 / 更新 / 停止停在某一步失败后：retry 从那一步接着做 / discard 放弃（发布回到草稿，更新恢复成上一次生效的）——forced 确认卡
+ *   onsite_delete   删除（只草稿 / 已停止；移到回收站）：forced 确认卡
  * 有阻止项时不出卡、原因交给模型；确认后执行前核对卡上的指纹（期间内容变了 → 不做，让模型重新出卡）；之后最多等 10 秒给结果。
  * 什么时候有：站内触达的技能 onsite-messaging 绑定在这次运行里（站内触达的搭建会话）时编译，跟着这个技能按需激活（DeferredGroup family "skill"）：
  * 首轮不进、系统提示词不变；用户用芯片 / 斜杠选了这个技能、或模型 load_skill / read_skill_file 它时激活。用法写在技能 SKILL.md。
@@ -28,9 +30,11 @@ export const ONSITE_TOOL_LABELS = {
   onsite_publish: "发布站内触达",
   onsite_update: "更新投放",
   onsite_stop: "停止站内触达",
+  onsite_job: "接着做 / 放弃站内触达的发布",
+  onsite_delete: "删除站内触达",
 } as const;
-/** 影响真实访客：一律人确认（Solo、免确认名单都不放行） */
-const FORCED = new Set<string>(["onsite_publish", "onsite_update", "onsite_stop"]);
+/** 影响真实访客 / 删除：一律人确认（Solo、免确认名单都不放行） */
+const FORCED = new Set<string>(["onsite_publish", "onsite_update", "onsite_stop", "onsite_job", "onsite_delete"]);
 type Name = keyof typeof ONSITE_TOOL_LABELS;
 
 type Kit = {
@@ -67,7 +71,7 @@ async function onsiteForModel(ctx: Context, id: string) {
     ...(v.siteUrl ? { siteUrl: v.siteUrl } : {}),
     creativeRev: v.creativeRev,
     publishedRev: v.publishedRev,
-    ...(v.progress ? { progress: { action: v.progress.action, stage: v.progress.stage, running: v.progress.running, ...(v.progress.failed ? { failed: v.progress.failed.message, canDiscard: v.progress.canDiscard } : {}) } } : {}),
+    ...(v.progress ? { progress: { action: v.progress.action, stage: v.progress.stage, running: v.progress.running, ...(v.progress.failed ? { failed: v.progress.failed.message, canDiscard: v.progress.canDiscard, canStop: v.progress.canStop } : {}) } } : {}),
     ...(v.drift ? { editedInPtengine: v.drift.fields } : {}),
     ...(v.error && !v.progress ? { lastNote: v.error.message } : {}),
   };
@@ -95,9 +99,13 @@ export async function compileOnsiteTools(tc: ToolContext, kit: Kit): Promise<Kum
   tc.forced.set("onsite_update", async () => "更新投放会改变真实访客看到的内容、人群或时机，要用户先确认");
   // i18n-ignore：给模型看的说明（确认卡上的原因）
   tc.forced.set("onsite_stop", async () => "停止会让访客不再看到这条站内触达，要用户先确认");
+  // i18n-ignore：给模型看的说明（确认卡上的原因）
+  tc.forced.set("onsite_job", async () => "接着做 / 放弃这次发布会改变 Ptengine 里的投放，要用户先确认");
+  // i18n-ignore：给模型看的说明（确认卡上的原因）
+  tc.forced.set("onsite_delete", async () => "删除站内触达要用户先确认");
 
   /** 确认卡（与界面的对话框同一份）；有阻止项不出卡、原因交给模型 */
-  const preview = (component: "onsite_publish" | "onsite_update" | "onsite_stop", plan: (raw: Record<string, unknown>, ui: Locale) => Promise<OnsitePlan>) => async (raw: unknown): Promise<PreviewView> => {
+  const preview = (component: "onsite_publish" | "onsite_update" | "onsite_stop" | "onsite_job" | "onsite_delete", plan: (raw: Record<string, unknown>, ui: Locale) => Promise<OnsitePlan>) => async (raw: unknown): Promise<PreviewView> => {
     const p = (raw ?? {}) as Record<string, unknown>;
     let card: OnsitePlan;
     try {
@@ -122,6 +130,9 @@ export async function compileOnsiteTools(tc: ToolContext, kit: Kit): Promise<Kum
     return card;
   }));
   tc.previews.set("onsite_stop", preview("onsite_stop", async (p, ui) => (await P()).stopPlan(asUser(tc.ctx), String(p.id ?? ""), ui)));
+  const opOf = (p: Record<string, unknown>): "retry" | "discard" => (p.op === "discard" ? "discard" : "retry");
+  tc.previews.set("onsite_job", preview("onsite_job", async (p, ui) => (await P()).jobPlan(asUser(tc.ctx), String(p.id ?? ""), opOf(p), ui)));
+  tc.previews.set("onsite_delete", preview("onsite_delete", async (p, ui) => (await P()).deletePlan(asUser(tc.ctx), String(p.id ?? ""), ui)));
 
   const ok = (v: unknown) => kit.textResult({ ok: true, ...(v as object) });
   const refused = (message: string, extra: Record<string, unknown> = {}) => ({ ...kit.textResult({ ok: false, ...extra, message }), isError: true }) as AgentToolResult<Record<string, never>>;
@@ -165,19 +176,23 @@ export async function compileOnsiteTools(tc: ToolContext, kit: Kit): Promise<Kum
       await new Promise((res) => setTimeout(res, 400));
     }
   };
-  // i18n-ignore：给模型看的说明
-  const nextOf = (m: Awaited<ReturnType<typeof onsiteForModel>>): string =>
-    m.progress?.failed
-      ? `停在「${m.progress.stage}」这一步：${m.progress.failed}。访客看到的没有变化。告诉用户原因；用户要重试就再调一次同一个工具（从这一步接着做）。`
-      : m.progress
-        ? "还在后台做（访客看到的还没变）。告诉用户正在进行、通常一分钟内完成，可以在编辑页看进度。"
-        : m.status === "live"
-          ? "已经在投放：符合条件的访客通常几分钟内就会看到。告诉用户结果。"
-          : m.status === "scheduled"
-            ? "已排期：到开始时间 Ptengine 自动开始投放。告诉用户结果。"
-            : m.status === "stopped"
-              ? "已停止：访客不会再看到它，数据保留；要再投放就用 onsite_publish（会再出确认卡）。"
-              : "告诉用户结果。";
+  // i18n-ignore：给模型看的说明（按这条现在实际能走的路给提示）
+  const nextOf = (m: Awaited<ReturnType<typeof onsiteForModel>>): string => {
+    const pg = m.progress;
+    if (pg?.failed) {
+      const seen = pg.action === "publish" ? "访客还看不到它" : pg.action === "stop" ? "访客可能还看得到它（还没停下来）" : "访客看到的还是上一次生效的那一份";
+      const ways = ["onsite_job { op: retry } 从这一步接着做"];
+      if (pg.canDiscard) ways.push(pg.action === "publish" ? "onsite_job { op: discard } 放弃这次发布（回到草稿 / 已停止）" : "onsite_job { op: discard } 放弃这次改动（恢复成上一次生效的）");
+      if (pg.canStop) ways.push("onsite_stop 直接停止投放");
+      return `停在「${pg.stage}」这一步：${pg.failed}。${seen}。告诉用户原因，问他怎么处理：${ways.join("；")}（都会出确认卡）。`;
+    }
+    if (pg) return "还在后台做（访客看到的还没变）。告诉用户正在进行、通常一分钟内完成，可以在编辑页看进度。";
+    if (m.status === "live") return "已经在投放：符合条件的访客通常几分钟内就会看到。告诉用户结果。之后要改用 onsite_update，要停用 onsite_stop。";
+    if (m.status === "scheduled") return "已排期：到开始时间 Ptengine 自动开始投放。告诉用户结果。";
+    if (m.status === "stopped") return "已停止：访客不会再看到它，数据保留；要再投放就用 onsite_publish，不要了用 onsite_delete（都会出确认卡）。";
+    if (m.status === "draft") return "回到了草稿（访客看不到）：可以改好后再 onsite_publish，或 onsite_delete 删掉。";
+    return "告诉用户结果。";
+  };
 
   // ── 草稿（直接执行）─────────────────────────────
 
@@ -222,7 +237,9 @@ export async function compileOnsiteTools(tc: ToolContext, kit: Kit): Promise<Kum
         await loadOnsite(asUser(t.ctx), id, "edit");
         await patchAsset(asUser(t.ctx), id, { name: p.name.trim() });
       }
-      return ok({ onsite: await onsiteForModel(t.ctx, id) });
+      const m = await onsiteForModel(t.ctx, id);
+      // 停在某一步 / 还在做：一并给出能走的路（模型常先 onsite_draft { id } 看现状）
+      return ok({ onsite: m, ...(m.progress ? { next: nextOf(m) } : {}) });
     }),
   };
 
@@ -294,7 +311,43 @@ export async function compileOnsiteTools(tc: ToolContext, kit: Kit): Promise<Kum
     }),
   };
 
-  const tools = [draft, publish, update, stop];
+  // i18n-ignore：给模型看的参数说明
+  const jobParams = Type.Object({ id: idParam, op: Type.Union([Type.Literal("retry"), Type.Literal("discard")], { description: "retry 从停下的那一步接着做；discard 放弃（发布回到草稿 / 已停止，更新恢复成上一次生效的）" }) });
+  const job = {
+    name: "onsite_job",
+    label: ONSITE_TOOL_LABELS.onsite_job,
+    // i18n-ignore：给模型看的工具说明
+    description: "发布 / 更新投放 / 停止停在某一步失败之后用：retry 接着做，discard 放弃（progress.canDiscard 为 true 时才行）。出确认卡。",
+    parameters: jobParams,
+    executionMode: "sequential",
+    execute: guarded<{ id: string; op: "retry" | "discard" }>(async (p, t, callId) => {
+      const fingerprint = await confirmedFingerprint(t, callId);
+      // i18n-ignore：给模型看的拒绝原因
+      if (!fingerprint) throw new Refusal("这次没有经过确认卡，没有做。再调一次 onsite_job，等用户在确认卡上确认。", { error: "not_confirmed" });
+      await (await P()).startJob(asUser(t.ctx), p.id, p.op === "discard" ? "discard" : "retry", fingerprint, await userUi(t.ctx)).catch(changed);
+      await settle(t.ctx, p.id);
+      const m = await onsiteForModel(t.ctx, p.id);
+      return ok({ onsite: m, next: nextOf(m) });
+    }),
+  };
+  const del = {
+    name: "onsite_delete",
+    label: ONSITE_TOOL_LABELS.onsite_delete,
+    // i18n-ignore：给模型看的工具说明
+    description: "删除站内触达（只草稿或已停止的；移到回收站，30 天内可恢复）。投放中的先 onsite_stop。出确认卡。",
+    parameters: Type.Object({ id: idParam }),
+    executionMode: "sequential",
+    execute: guarded<{ id: string }>(async (p, t, callId) => {
+      const fingerprint = await confirmedFingerprint(t, callId);
+      // i18n-ignore：给模型看的拒绝原因
+      if (!fingerprint) throw new Refusal("这次删除没有经过确认卡，没有做。再调一次 onsite_delete，等用户在确认卡上确认。", { error: "not_confirmed" });
+      await (await P()).startDelete(asUser(t.ctx), p.id, fingerprint, await userUi(t.ctx)).catch(changed);
+      // i18n-ignore：给模型看的说明
+      return ok({ id: p.id, next: "已移到回收站（访客本来就看不到）：30 天内可以在回收站恢复。告诉用户结果。" });
+    }),
+  };
+
+  const tools = [draft, publish, update, stop, job, del];
   // 按需：跟着技能 onsite-messaging 来（用芯片 / 斜杠选了这个技能时首轮就有）
   if (tc.invokedSkill !== ONSITE_MESSAGING_NAME) {
     const meta = tools.map((x) => ({ name: x.name, title: x.label, description: x.description }));

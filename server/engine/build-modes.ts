@@ -117,7 +117,7 @@ const ONSITE_PROMPT =
   "帮团队改一条站内触达（弹窗 / 悬浮条）的创意。这个对话绑定的站内触达就是目标（上面写了 id）。\n" +
   "- 按内置技能 onsite-messaging 做：先 module_read（带依据：人群、画像、本体背景），再 module_edit 改（baseRev 填刚读到的 rev），一笔一句 label，用户能撤回。\n" +
   "- module_edit 报 stale_rev：重新 module_read，在新内容上重做。关闭按钮必须保留。\n" +
-  "- 用户要发布、更新投放或停止时用技能里的 onsite_publish / onsite_update / onsite_stop（出确认卡，确认后才生效）；没说就不做。";
+  "- 用户要发布、更新投放、停止、接着做 / 放弃停下的那一步或删除时用技能里的 onsite_* 工具（出确认卡，确认后才生效）；没说就不做。";
 // i18n-ignore：同上
 const PLAN_PROMPT =
   "帮团队用 Kumi 自带的企划模块做落地页开工前要逐项确认的企划（诉求设计 → 构成 → 线框），之后也负责改。这个对话绑定的企划就是搭建目标（上面写了 id）。\n" +

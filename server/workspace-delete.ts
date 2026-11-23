@@ -146,10 +146,15 @@ async function assertNoLiveAbTests(workspaceId: string): Promise<void> {
 async function assertNoLiveOnsite(workspaceId: string): Promise<void> {
   const { OnsiteMessages } = await import("./db/entities.ts");
   const { ONSITE_LIVE } = await import("../shared/onsite/schema.ts");
-  const live = await repo(OnsiteMessages).find({ where: { workspaceId, status: In([...ONSITE_LIVE]) }, select: { id: true } });
+  const live = await repo(OnsiteMessages).find({ where: { workspaceId, status: In([...ONSITE_LIVE]) }, select: { id: true, status: true, stage: true, error: true, engageId: true } });
   if (!live.length) return;
   const names = (await repo(Assets).find({ where: { id: In(live.slice(0, CHUNK).map((t) => t.id)), workspaceId }, select: { id: true, name: true } })).map((a) => a.name);
-  fail(409, "有 {n} 条站内触达还在投放（{names}），请先停止，再删除工作空间", { n: live.length, names: names.slice(0, 3).join(" · ") + (names.length > 3 ? " …" : "") }, { code: "workspace_onsite_live", details: { items: live.map((t) => t.id) } });
+  const params = { n: live.length, names: names.slice(0, 3).join(" · ") + (names.length > 3 ? " …" : "") };
+  // 停在发布中途、Ptengine 里还没开始投放的（还没建记录，或停在建 / 核对记录那几步）：没有可停的，要的是「放弃」
+  const early = new Set(["publish:compile", "publish:record", "publish:verify"]);
+  const stuck = live.filter((r) => r.status === "publishing" && r.error && (!r.engageId || early.has(r.stage ?? "")));
+  if (stuck.length) fail(409, "有 {n} 条站内触达还在投放或停在发布中途（{names}）：投放中的先停止，停在发布中途的在编辑页点「放弃」，再删除工作空间", params, { code: "workspace_onsite_live", details: { items: live.map((t) => t.id), discard: stuck.map((t) => t.id) } });
+  fail(409, "有 {n} 条站内触达还在投放（{names}），请先停止，再删除工作空间", params, { code: "workspace_onsite_live", details: { items: live.map((t) => t.id) } });
 }
 
 /** 草稿 / 已停止的站内触达在 Ptengine 里还有 Kumi 建的记录：与 A/B 测试同一做法，删库之前同步尽力删（每条最多等 5 秒），删不掉不拦，返回还剩几条 */

@@ -28,6 +28,7 @@ import { ONSITE_KIND, type OnsiteForm } from "../../shared/onsite/schema.ts";
 import {
   CLOSE_SELECTOR,
   decodeCreative,
+  formCodesIn,
   encodeCreative,
   hasCloseButton,
   withPlacement,
@@ -392,3 +393,14 @@ export const onsiteCreativeAdapter: ModuleAdapter<unknown> = {
 registerModuleDocument(ONSITE_KIND, onsiteCreativeAdapter);
 
 export type { OnsiteBasis };
+
+/**
+ * 答卷来源核对（server/forms/public.ts）：meta.onsite 写的那条站内触达在同一个工作空间、创意里嵌的就是这份表单才算——
+ * 弹窗里的 Kumi 表单按 Kumi 答卷给站内触达计数（不进 Ptengine 施策报告），来源要可信。
+ */
+export async function onsiteEmbedsForm(workspaceId: string, onsiteId: string, formCode: string): Promise<boolean> {
+  const row = await repo(OnsiteMessages).findOne({ where: { id: onsiteId, workspaceId }, select: { id: true, creativeSha: true } });
+  if (!row?.creativeSha) return false;
+  const doc = decodeCreative(await getBlobText(workspaceId, row.creativeSha).catch(() => ""));
+  return !!doc && formCodesIn(doc.source).includes(formCode);
+}

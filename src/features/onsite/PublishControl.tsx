@@ -84,6 +84,12 @@ export function PublishControl({ id, canEdit, compact, refreshKey }: { id: strin
           {!compact && (status === "draft" ? t("发布…") : t("重新开始…"))}
         </Button>
       )}
+      {canEdit && p?.failed && p.canStop && (
+        <Button size={icon} variant="secondary" onClick={() => setDialog({ kind: "stop", id })} aria-label={t("停止…")} title={compact ? t("停止…") : t("不接着做了，直接停止投放")} data-onsite-stop>
+          <Pause />
+          {!compact && t("停止…")}
+        </Button>
+      )}
       {canEdit && !p && live && (
         <>
           <Button size={icon} variant="secondary" onClick={() => setDialog({ kind: "stop", id })} aria-label={t("停止…")} title={compact ? t("停止…") : undefined} data-onsite-stop>

@@ -13,6 +13,7 @@ import { deleteCardSummary, keepCardSummary, promoteCardSummary } from "@/featur
 import { publishCardSummary as onsitePublishSummary } from "@/features/onsite/PublishCard";
 import { updateCardSummary as onsiteUpdateSummary } from "@/features/onsite/UpdateCard";
 import { stopCardSummary as onsiteStopSummary } from "@/features/onsite/StopCard";
+import { actionCardSummary as onsiteActionSummary } from "@/features/onsite/ActionCard";
 import type { OnsitePlan } from "../../../shared/onsite/publish.ts";
 import type { AbDeletePlan, AbKeepPlan, AbPromotePlan } from "../../../shared/abtests/promote.ts";
 import { modulePublishSummary, type ModulePublishPreviewData } from "@/features/modules/ModulePublishPreview";
@@ -387,6 +388,16 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
   onsite_stop: (_a, _resources, preview) => {
     const d = preview?.component === "onsite_stop" && isObj(preview.data) ? (preview.data as Partial<OnsitePlan>) : null;
     const s = onsiteStopSummary(d ? { items: d.items ?? [] } : null);
+    return { title: s.title, facts: [], code: [], confirm: s.confirm, tone: "danger" as const };
+  },
+  onsite_job: (a, _resources, preview) => {
+    const d = preview?.component === "onsite_job" && isObj(preview.data) ? (preview.data as Partial<OnsitePlan>) : null;
+    const s = onsiteActionSummary({ action: d?.action ?? (a.op === "discard" ? "discard" : "retry"), items: d?.items ?? [] });
+    return { title: s.title, facts: [], code: [], confirm: s.confirm, ...(s.danger ? { tone: "danger" as const } : {}) };
+  },
+  onsite_delete: (_a, _resources, preview) => {
+    const d = preview?.component === "onsite_delete" && isObj(preview.data) ? (preview.data as Partial<OnsitePlan>) : null;
+    const s = onsiteActionSummary({ action: "delete", items: d?.items ?? [] });
     return { title: s.title, facts: [], code: [], confirm: s.confirm, tone: "danger" as const };
   },
   // 改已发布落地页的代码标签（module_edit { code }，server/modules/tools.ts）：同一种确认卡（ModulePublishPreview，action code）；别的 module_edit 不用确认

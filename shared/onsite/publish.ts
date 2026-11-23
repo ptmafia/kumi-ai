@@ -78,7 +78,8 @@ export type OnsiteBlock = { id: string | null; code: string; text: string; detai
 
 /** 确认卡（发布 / 更新投放 / 停止） */
 export type OnsitePlan = {
-  action: "publish" | "update" | "stop";
+  /** delete 删除（只草稿 / 已停止）；retry / discard 停在某一步时接着做 / 放弃（Agent 的 onsite_job） */
+  action: "publish" | "update" | "stop" | "delete" | "retry" | "discard";
   items: OnsiteCardItem[];
   /** 所属档案（批量时各条可能不同：每条一个，去重） */
   profiles: { id: string; name: string; sid: string }[];
@@ -93,6 +94,8 @@ export type OnsitePlan = {
   blocking: OnsiteBlock[];
   /** 上次停在哪一步（失败后接着做）；新的一次 null */
   resumeFrom: OnsiteStage | null;
+  /** 删除 / 接着做 / 放弃卡上的几件事（服务端按语言写好） */
+  facts?: string[];
   fingerprint: string;
 };
 
@@ -106,6 +109,8 @@ export type OnsiteProgress = {
   running: boolean;
   /** 失败时能不能放弃（发布：回到草稿 / 已停止；更新：回到原来的投放；停止、Ptengine 里其实已经在投放的不能放弃） */
   canDiscard: boolean;
+  /** 失败时能不能直接停止（停止接替这一步：更新 / 跟着地址更新 / 恢复停在半路，投放中重新部署失败，发布停在半路且 Ptengine 里已经建了记录；停止本身失败只给重试） */
+  canStop: boolean;
 };
 
 /** 「在 Ptengine 里被改过」：同步时比对关键字段（类型、人群、页面规则、出现时机、排期、两端信封、名称、状态之外） */

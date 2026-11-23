@@ -9,14 +9,15 @@
  *   form_idle   开始填表 N 秒没提交：第一次聚焦到页面上的 Kumi 表单开始计时（表单在 shadow DOM 里，focusin 会冒到宿主），N 秒内没收到 kumi_form_submit → 弹出；
  *   click       点了某个按钮（data-pt-id）→ 弹出。
  * 每条每次打开页面最多触发一次（之后不再出现由 Ptengine 的频次与收起条件管）；SDK 还没加载好时每 200ms 再试，最多 10 秒。
- * 只在这条投放中（已排期 / 投放中 / 更新投放中，记录 id 已有）时注入；停止后再部署时不再有（发布编排的 redeploy 一步，server/onsite/publish.ts）。
+ * 只在这条投放中（已排期 / 投放中 / 更新投放中，记录 id 已有）时注入，按上一次生效的那一份（publishedSpec：确认了还没生效的更新、放弃了的更新都不影响页面）；
+ * 停止后再部署时不再有（发布编排的 redeploy 一步，server/onsite/publish.ts）。
  * 没有这样的站内触达时返回 null：页面产物与原来逐字节一致。
  */
 import { In } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { OnsiteMessages } from "../db/entities.ts";
-import { jsonOfRow } from "../../shared/onsite/schema.ts";
-import { parseRules, type OnsitePageEvent } from "../../shared/onsite/rules.ts";
+import type { OnsitePageEvent } from "../../shared/onsite/rules.ts";
+import { parsePublished } from "./publish.ts";
 
 /** 注入脚本时算「在投放」的状态（发布中还没对访客生效；停止后不带） */
 const TRIGGER_LIVE = ["scheduled", "live", "updating"];
@@ -29,13 +30,13 @@ export type PageTrigger = { id: string; event: OnsitePageEvent };
 
 /** 这一页上投放中的「页面事件」站内触达（按记录 id 排好，产物稳定） */
 export async function pageTriggers(workspaceId: string, pageId: string): Promise<PageTrigger[]> {
-  const rows = await repo(OnsiteMessages).find({ where: { workspaceId, status: In(TRIGGER_LIVE) }, select: { id: true, engageId: true, rules: true, pageRefs: true } });
+  const rows = await repo(OnsiteMessages).find({ where: { workspaceId, status: In(TRIGGER_LIVE) }, select: { id: true, engageId: true, publishedSpec: true } });
   const out: PageTrigger[] = [];
   for (const r of rows) {
-    if (!r.engageId || !UUID.test(r.engageId) || !jsonOfRow<string[]>(r.pageRefs, []).includes(pageId)) continue;
-    const rules = parseRules(r.rules);
-    if (rules?.start.kind !== "page_event") continue;
-    const e = rules.start.event;
+    const ps = parsePublished(r.publishedSpec);
+    if (!r.engageId || !UUID.test(r.engageId) || !ps?.eventPages.includes(pageId)) continue;
+    if (ps.rules.start.kind !== "page_event") continue;
+    const e = ps.rules.start.event;
     if ((e.type === "block_idle" && !PT_ID.test(e.blockId)) || (e.type === "click" && !PT_ID.test(e.elementId))) continue;
     out.push({ id: r.engageId, event: e });
   }

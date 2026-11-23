@@ -426,6 +426,23 @@ async function ui() {
     const bar = await page.innerText("[data-onsite-publish-control]");
     check("顶栏变成「投放中」+「停止…」「更新投放…」", /投放中/.test(bar) && !!(await page.$("[data-onsite-stop]")) && !!(await page.$("[data-onsite-update]")), bar);
     await shot(page, `${w}-04-topbar-live`);
+    // ── 评审修正：落地页「下线」确认框写明投在这一页上的站内触达会同时停止（确认下线 = 确认停止）；取消什么都不做
+    {
+      const lp = await c.newPage();
+      await lp.goto(`${BASE}/#/landing-pages/${pageR.id}/publish`);
+      await lp.waitForSelector("[data-lp-unpublish]", { timeout: 30_000 });
+      await lp.click("[data-lp-unpublish]");
+      await lp.waitForSelector("[data-lp-onsite-impact='pause']", { timeout: 10_000 });
+      await sleep(300);
+      await shot(lp, `${w}-04b-unpublish-onsite`);
+      const ut = await lp.innerText("[role='alertdialog']");
+      check(`${w}：下线确认框写明「下线会同时停止投在这一页上的 1 条站内触达：「填表停下时的提醒」」`, /下线会同时停止投在这一页上的 1 条站内触达：「填表停下时的提醒」/.test(ut), ut.slice(0, 400));
+      check(`${w}：下线确认框完整、不溢出`, (await fullyVisible(lp, "[role='alertdialog']")).ok, JSON.stringify(await fullyVisible(lp, "[role='alertdialog']")));
+      await lp.keyboard.press("Escape");
+      await sleep(300);
+      check(`${w}：Esc 取消下线，页面还在线、站内触达还在投放`, !(await lp.$("[role='alertdialog']")) && (await api(lp, `/onsite-messages/${O.event}`)).body.status === "live");
+      await lp.close();
+    }
     // ── 停止：停止卡（页面事件写明会去掉触发代码）→ 已停止，页面产物与之前逐字节一致
     await page.click("[data-onsite-stop]");
     await page.waitForSelector("[data-onsite-stop-card]");
@@ -495,6 +512,7 @@ async function ui() {
     await sleep(400);
     await shot(page, "1280-07-failed");
     check("1280：失败的进度完整", (await fullyVisible(page, "[data-onsite-dialog]")).ok);
+    check("停在半路（Ptengine 里已经建了记录）：顶栏同时给「停止…」", !!(await page.$("[data-onsite-stop]")));
     await page.setViewportSize({ width: 1440, height: 900 });
     ptb.engageMangle = null;
     await page.click("[data-onsite-retry]");

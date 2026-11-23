@@ -335,6 +335,8 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
 
   async publishPreview(ctx, id, action, target) {
     const { row } = await loadPage(ctx, id, "edit");
+    // 投在这一页上的站内触达：下线 / 离开客户域名会停止（或从投放页面里去掉这一页），换到别的客户域名地址会跟着更新（server/onsite/publish.ts pageAddressChanged）
+    const O = () => import("../onsite/publish.ts");
     const ui = await userLocale(ctx.userId);
     // 这次发到别的客户域名地址（只随 publish；Agent 的 module_publish 带 domainId / path）：地址按目标算，旧地址怎么处理照页面现在的
     const moving = action === "publish" && !!target?.domainId;
@@ -353,11 +355,15 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
     // 发到客户域名：旧地址怎么处理、装不装 Ptengine 追踪代码（确认卡上写清楚）
     const domainLines = place ? await domainPreviewLines(ctx, row, place, planned.url, ui) : toKumi ? await leaveDomainLines(row, ui) : [];
     if (addr?.place?.attention) domainLines.push(translate(ui, msg("域名需要处理：发布后访客暂时可能打不开")));
+    if (action === "publish" && row.publishedVersion && row.domainId) {
+      if (toKumi) domainLines.push(...(await (await O()).onsitePageLines(ctx, row.id, "leave", ui)));
+      else if (moving && addr?.place && (addr.place.domainId !== row.domainId || addr.place.path !== row.path)) domainLines.push(...(await (await O()).onsitePageLines(ctx, row.id, "move", ui)));
+    }
     // 应用发布地址经边缘 KV 的映射找到页面（各地缓存 1 分钟）：第一次上线或换了地址时说清楚
     if (!place && planned.host === "edge" && planned.url !== row.publishedUrl) domainLines.push(translate(ui, msg("应用发布地址最多 1 分钟内在各地生效")));
     if (action === "pause") {
       if (!row.publishedVersion) return { summary: [], blocking: [translate(ui, msg("落地页还没有发布"))] };
-      return { url: row.publishedUrl ?? undefined, summary: [translate(ui, msg("下线后这个地址就打不开了，随时可以重新发布"))], blocking: [] };
+      return { url: row.publishedUrl ?? undefined, summary: [translate(ui, msg("下线后这个地址就打不开了，随时可以重新发布")), ...(await (await O()).onsitePageLines(ctx, row.id, "pause", ui))], blocking: [] };
     }
     if (action === "resume") {
       if (row.publishedVersion) return { url: row.publishedUrl ?? undefined, summary: [], blocking: [translate(ui, msg("落地页已经在线上了"))] };

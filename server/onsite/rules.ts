@@ -5,7 +5,7 @@
  *   规则过 schema 与 rulesProblem；Kumi 页要看得到；人群核对（本体人群是「人群」且属于这条的档案、画像在企划里、条件只收那几种）。
  *   pageRefs 与规则里的 Kumi 页同步；客户站网址换了检测结论回到「未检测」。条件写（状态 + 读到时的 updatedAt）。返回与正在投放的几条的冲突。
  * - Kumi 页的规则只记页面 id：翻译时按页面现在的地址生成完全匹配（onsiteEngageTargeting），页面换地址后下一次发布 / 更新自动跟着走；
- *   投放中的那几条由 Task 29 在页面换地址后排「更新投放」（liveOnsiteForPage 列出它们）。
+ *   投放中的那几条在页面换地址 / 下线后由发布编排对齐（server/onsite/publish.ts onsiteOnPage / pageAddressChanged）。
  * - 冲突（onsiteConflictsFor）：拿同一档案里正在投放（发布中 / 已排期 / 投放中 / 更新中）的几条比——同页同人群的弹窗提醒，同页同位置的悬浮条阻止。
  * - 企划里批量建（createForPersonas）：一个画像一条（CP-20：版本级人群 Ptengine 还不下发），共用投到哪、形式与出现时机，各自的人群是画像（已关联的人群一起带上）。
  */
@@ -158,7 +158,7 @@ export async function kumiPageUrls(workspaceId: string, pageIds: string[]): Prom
  * 这条现在的规则 + 人群翻成 Ptengine 体验记录字段（Task 29 发布 / 更新投放、回读比对用；纯翻译在 shared/onsite/rules.ts engageTargeting）。
  * Kumi 页按现在的地址（页面换地址后跟着走）；时区按档案；人群读坏 / 规则读坏 / 人群对象没了给原因码。
  */
-export async function onsiteEngageTargeting(workspaceId: string, row: OnsiteMessageRow, at: number = Date.now()): Promise<TranslateResult> {
+export async function onsiteEngageTargeting(workspaceId: string, row: OnsiteMessageRow, at: number = Date.now(), urls?: Record<string, string | null>): Promise<TranslateResult> {
   const rules = parseRules(row.rules);
   if (!rules) return { ok: false, problem: { code: "onsite_rules_invalid" } };
   const audience = parseAudience(row.audience);
@@ -166,13 +166,7 @@ export async function onsiteEngageTargeting(workspaceId: string, row: OnsiteMess
   const ra = await resolveAudience(workspaceId, audience, row.sid);
   if (!ra.ok) return { ok: false, problem: { code: ra.code } };
   const prof = await repo(PtengineProfiles).findOne({ where: { id: row.profileAssetId, workspaceId }, select: { id: true, timeZone: true } });
-  return engageTargeting(rules, row.form as OnsiteForm, ra.audience, { pageUrls: await kumiPageUrls(workspaceId, kumiPagesOf(rules)), timeZone: prof?.timeZone || "Asia/Tokyo", now: at });
-}
-
-/** 正在投放、规则里有这一页的几条（页面换地址 / 下线时 Task 29 排更新投放用） */
-export async function liveOnsiteForPage(workspaceId: string, pageId: string): Promise<string[]> {
-  const rows = await repo(OnsiteMessages).find({ where: { workspaceId, status: In([...ONSITE_LIVE]) }, select: { id: true, pageRefs: true } });
-  return rows.filter((r) => jsonOfRow<string[]>(r.pageRefs, []).includes(pageId)).map((r) => r.id);
+  return engageTargeting(rules, row.form as OnsiteForm, ra.audience, { pageUrls: urls ?? (await kumiPageUrls(workspaceId, kumiPagesOf(rules))), timeZone: prof?.timeZone || "Asia/Tokyo", now: at });
 }
 
 // ── 冲突 ─────────────────────────────────────────────────────────

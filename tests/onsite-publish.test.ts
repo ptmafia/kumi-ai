@@ -835,3 +835,234 @@ test("trigger script runs in the page：开始填表 N 秒没提交 → ptengine
   for (const x of [a, b, c]) x.dom.window.close();
   assert.equal(triggerScript([]), null, "没有页面事件触达：不注入");
 });
+
+// ── 评审修正（Task 29 review）─────────────────────────────────────────────
+
+/** 发布在客户域名上的一个 Kumi 页 */
+async function domainPage(domainId: string, path: string, name: string): Promise<{ id: string; url: string }> {
+  const PAGE = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="lpx-format" content="4"><title>${name}</title>` +
+    `<style type="text/tailwindcss" data-pt-id="theme">@theme { }</style></head><body data-pt-id="root">` +
+    `<section data-pt-id="hero" data-pt-name="首屏"><div data-pt-type="container" data-pt-id="hero-c" class="min-h-[120px]"><h2 data-pt-type="text" data-pt-id="hero-t">${name}</h2></div></section></body></html>`;
+  const pg = await app.request("/landing-pages", "POST", { name });
+  assert.equal((await app.request(`/landing-pages/${pg.body.id}/draft`, "PUT", { baseRev: pg.body.draftRev, source: PAGE })).status, 200);
+  const pub = await app.request(`/landing-pages/${pg.body.id}/publish`, "POST", { domainId, path });
+  assert.equal(pub.status, 200, pub.text);
+  return { id: pg.body.id as string, url: String(pub.body.url).replace(/[?#].*$/, "") };
+}
+const pageCond = (e: any) => e.conditions.map((c: any) => c.when[0].value);
+
+test("page address change follows with confirmer and unpublish stops：换地址跟着更新（用上一次确认的人，他不在了用改页面的人并审计）；下线时只投这一页的停止、还投在别的页的只去掉这一页；对话框数据与 module_publish 卡写明", async () => {
+  const prof = await seedProfile("下线档案", []);
+  const domainId = await activeDomain("lp.kumi-osp-move.com", prof.id);
+  const p1 = await domainPage(domainId, "/one", "第一页");
+  const p2 = await domainPage(domainId, "/two", "第二页");
+  // A 只投第一页；B 投两页
+  const a = (await app.request("/onsite-messages", "POST", { start: "sentence", brief: "只投第一页", target: { pageId: p1.id }, name: "只投第一页" })).body.id as string;
+  const b = (await app.request("/onsite-messages", "POST", { start: "sentence", brief: "投两页", target: { pageId: p1.id }, name: "投两页" })).body.id as string;
+  const vb = await view(b);
+  assert.equal((await app.request(`/onsite-messages/${b}/targeting`, "PUT", { rules: { ...vb.rules, pages: [{ kind: "kumi_page", pageId: p1.id }, { kind: "kumi_page", pageId: p2.id }] } })).status, 200);
+  for (const id of [a, b]) await writeCreative(id, "看看这一页");
+  await publish([a, b]);
+  const [la, lb] = [await pump(a), await pump(b)];
+  assert.equal(la.status, "live");
+  assert.equal(lb.status, "live");
+  assert.deepEqual(pageCond(engageOf(lb.engageId)!), [p1.url, p2.url]);
+  // 页面数据：投在这一页上的几条（对话框用）
+  const rec = (await app.request(`/landing-pages/${p1.id}`)).body;
+  assert.deepEqual(rec.onsite.map((o: any) => [o.name, o.onlyThisPage]).sort(), [["只投第一页", true], ["投两页", false]]);
+  // module_publish 卡：换地址 / 下线写明
+  const { landingPageAdapter } = await import("../server/landing-pages/adapter.ts");
+  const mv = await landingPageAdapter.publishPreview!(ctx, p1.id, "publish", { domainId, path: "/one-moved" });
+  assert.ok(mv.summary.some((l) => l.startsWith("这一页上有 2 条站内触达会跟着新地址更新")), mv.summary.join(" | "));
+  const off = await landingPageAdapter.publishPreview!(ctx, p1.id, "pause");
+  assert.ok(off.summary.includes("下线会同时停止投在这一页上的 1 条站内触达：「只投第一页」"), off.summary.join(" | "));
+  assert.ok(off.summary.includes("「投两页」还投在别的页面：只从投放页面里去掉这一页"), off.summary.join(" | "));
+  // module_publish 换地址一律 forced：Solo 下也停在确认卡，卡上写明站内触达会跟着更新；拒绝 = 不换
+  script = calls([{ name: "module_publish", args: { id: p1.id, action: "publish", domainId, path: "/one-moved" } }], [], [], false);
+  const mc = await withSolo(async () => {
+    const runId = await startRun(a, "把第一页换到 /one-moved", { approvalMode: "solo" });
+    return { runId, card: await approve(runId, "module_publish") };
+  });
+  assert.ok(mc.card.act.preview.data.summary.some((l: string) => l.startsWith("这一页上有 2 条站内触达会跟着新地址更新")), JSON.stringify(mc.card.act.preview.data.summary));
+  assert.equal((await app.request(`/actions/${mc.card.act.id}/decision`, "POST", { approved: false })).status, 200);
+  await app.waitRun(mc.runId);
+  // 换地址：A 的确认人（publishedSpec.by）是 owner；把 B 的确认人改成已经不在的人 → 用改页面的人并审计
+  const psB = JSON.parse((await rowOf(b)).publishedSpec!);
+  assert.equal(psB.by, owner, "记下确认的人");
+  await repo(OnsiteMessages).update({ id: b }, { publishedSpec: JSON.stringify({ ...psB, by: "usr_gone" }) });
+  const moved = await app.request(`/landing-pages/${p1.id}/publish`, "POST", { domainId, path: "/one-moved" });
+  assert.equal(moved.status, 200, moved.text);
+  const url1b = String(moved.body.url).replace(/[?#].*$/, "");
+  const [ma, mb] = [await pump(a), await pump(b)];
+  assert.equal(ma.status, "live", JSON.stringify(ma.progress));
+  assert.equal(mb.status, "live", JSON.stringify(mb.progress));
+  assert.deepEqual(pageCond(engageOf(la.engageId)!), [url1b]);
+  assert.deepEqual(pageCond(engageOf(lb.engageId)!), [url1b, p2.url]);
+  const fa = await repo(Audit).findOne({ where: { target: a, action: "onsite_message.follow" }, order: { seq: "DESC" } as any });
+  const fb = await repo(Audit).findOne({ where: { target: b, action: "onsite_message.follow" }, order: { seq: "DESC" } as any });
+  assert.equal(JSON.parse(fa!.detail).by, owner);
+  assert.equal(JSON.parse(fb!.detail).confirmerGone, true, "确认人不在了：用改页面的人，审计记下");
+  assert.equal(JSON.parse((await rowOf(a)).publishedSpec!).pageUrls[p1.id], url1b, "记下新地址");
+  // 下线第一页：A 停止、B 只去掉第一页（不排注定失败的跟着更新）
+  const un = await app.request(`/landing-pages/${p1.id}/unpublish`, "POST", {});
+  assert.equal(un.status, 200, un.text);
+  const [sa, sb] = [await pump(a), await pump(b)];
+  assert.equal(sa.status, "stopped", JSON.stringify(sa.progress));
+  assert.equal(engageOf(la.engageId)!.status, "PAUSE");
+  assert.equal(sb.status, "live", JSON.stringify(sb.progress));
+  assert.deepEqual(sb.rules.pages, [{ kind: "kumi_page", pageId: p2.id }]);
+  assert.deepEqual(pageCond(engageOf(lb.engageId)!), [p2.url]);
+  assert.equal(await repo(Audit).count({ where: { target: a, action: "onsite_message.stop" } }), 1);
+});
+
+test("stop from failed update and discard checks Ptengine：更新停在半路可以直接停止；放弃停在「开始投放」的发布时当场读 Ptengine——在投放 / 读不到只给重试；恢复时记录没了或排期已过按已停止收尾；记录没了再发布换下一代幂等键", async () => {
+  // 更新停在半路 → 停止卡（forced 同一份）→ 已停止
+  const id = await siteOnsite("更新半路停止", "popup", "更新半路", "/update-stop");
+  await publish([id]);
+  const v = await pump(id);
+  const audience = { source: "condition", conditions: [{ field: "device", values: ["mobile"] }] };
+  const up = (await app.request(`/onsite-messages/${id}/update-plan`, "POST", { audience })).body;
+  backend.engageFail = { op: "publishEngageV4", status: 502, code: "PTX_SERVICE_ERROR", times: 1 };
+  await app.request(`/onsite-messages/${id}/update`, "POST", { audience, fingerprint: up.fingerprint });
+  const f = await pump(id);
+  assert.equal(f.status, "updating");
+  assert.equal(f.progress.canStop, true);
+  const sp = await app.request(`/onsite-messages/${id}/stop-plan`);
+  assert.equal(sp.status, 200, sp.text);
+  assert.equal((await app.request(`/onsite-messages/${id}/stop`, "POST", { fingerprint: sp.body.fingerprint })).status, 200);
+  const s = await pump(id);
+  assert.equal(s.status, "stopped", JSON.stringify(s.progress));
+  assert.equal(engageOf(v.engageId)!.status, "PAUSE");
+
+  // 放弃发布：停在「开始投放」，之后 Ptengine 其实在投放 → 拒绝；读不到 → 拒绝；确实没在投放 → 回到草稿
+  const id2 = await siteOnsite("放弃要核对", "popup", "放弃要核对", "/discard-check");
+  backend.engageFail = { op: "publishEngageV4", status: 502, code: "PTX_SERVICE_ERROR", times: 1 };
+  await publish([id2]);
+  const v2 = await pump(id2);
+  assert.equal(v2.progress.stage, "publish");
+  assert.equal(v2.progress.canDiscard, true);
+  engageOf(v2.engageId)!.status = "RUNNING";
+  assert.equal((await app.request(`/onsite-messages/${id2}/job/discard`, "POST", {})).body.code, "onsite_cannot_discard");
+  engageOf(v2.engageId)!.status = "DRAFT";
+  backend.engageFail = { op: "getEngageV4", status: 502, code: "PTX_SERVICE_ERROR", times: 1 };
+  assert.equal((await app.request(`/onsite-messages/${id2}/job/discard`, "POST", {})).body.code, "onsite_discard_unknown");
+  backend.engageFail = null;
+  assert.equal((await app.request(`/onsite-messages/${id2}/job/discard`, "POST", {})).status, 200);
+  assert.equal((await view(id2)).status, "draft");
+
+  // 恢复时记录已经不在：按已停止收尾，engageId 清掉，幂等键进下一代；再发布建一条新的（不撞软删除的旧主键）
+  const id3 = await siteOnsite("恢复时没了", "popup", "恢复时没了", "/revert-gone");
+  await publish([id3]);
+  const v3 = await pump(id3);
+  assert.equal((await rowOf(id3)).idemKey, `${id3}.1`);
+  const up3 = (await app.request(`/onsite-messages/${id3}/update-plan`, "POST", { audience })).body;
+  backend.engageFail = { op: "publishEngageV4", status: 502, code: "PTX_SERVICE_ERROR", times: 1 };
+  await app.request(`/onsite-messages/${id3}/update`, "POST", { audience, fingerprint: up3.fingerprint });
+  assert.equal((await pump(id3)).status, "updating");
+  engageOf(v3.engageId)!.deletedAt = Date.now();
+  assert.equal((await app.request(`/onsite-messages/${id3}/job/discard`, "POST", {})).status, 200);
+  const g = await pump(id3);
+  assert.equal(g.status, "stopped", JSON.stringify(g.progress));
+  assert.deepEqual(g.audience, { source: "all" }, "Kumi 的人群回到上一次生效的");
+  const r3 = await rowOf(id3);
+  assert.equal(r3.engageId, null);
+  assert.equal(r3.idemKey, `${id3}.2`);
+  await publish([id3]);
+  const again = await pump(id3);
+  assert.equal(again.status, "live", JSON.stringify(again.progress));
+  assert.notEqual(again.engageId, v3.engageId, "新建了一条");
+
+  // 恢复时上一次那一份的排期已经结束：按已停止收尾
+  const id4 = await siteOnsite("恢复时到期", "popup", "恢复时到期", "/revert-ended");
+  await publish([id4]);
+  await pump(id4);
+  const up4 = (await app.request(`/onsite-messages/${id4}/update-plan`, "POST", { audience })).body;
+  backend.engageFail = { op: "publishEngageV4", status: 502, code: "PTX_SERVICE_ERROR", times: 1 };
+  await app.request(`/onsite-messages/${id4}/update`, "POST", { audience, fingerprint: up4.fingerprint });
+  assert.equal((await pump(id4)).status, "updating");
+  const ps4 = JSON.parse((await rowOf(id4)).publishedSpec!);
+  ps4.rules.schedule.end = "2020-01-01T00:00";
+  await repo(OnsiteMessages).update({ id: id4 }, { publishedSpec: JSON.stringify(ps4) });
+  assert.equal((await app.request(`/onsite-messages/${id4}/job/discard`, "POST", {})).status, 200);
+  assert.equal((await pump(id4)).status, "stopped");
+});
+
+test("onsite_job and onsite_delete are forced cards：停在某一步后 Agent 用 onsite_job 接着做 / 放弃、onsite_delete 删除草稿——Solo 下也停在确认卡，确认后执行；nextOf 按实际能走的路提示", async () => {
+  const id = await siteOnsite("Agent 接着做", "popup", "Agent 接着做", "/agent-job");
+  backend.engageFail = { op: "publishEngageV4", status: 502, code: "PTX_SERVICE_ERROR", times: 1 };
+  await publish([id]);
+  assert.equal((await pump(id)).progress.stage, "publish");
+  const results: string[] = [];
+  script = calls([{ name: "onsite_draft", args: { id } }, { name: "onsite_job", args: { id, op: "retry" } }], results);
+  const { runId, card } = await withSolo(async () => {
+    const runId = await startRun(id, "上次没发出去，接着做", { approvalMode: "solo" });
+    return { runId, card: await approve(runId, "onsite_job") };
+  });
+  assert.equal(card.act.preview.data.action, "retry");
+  assert.ok(card.act.preview.data.facts.some((f: string) => f.includes("从停下的那一步接着做")), JSON.stringify(card.act.preview.data.facts));
+  assert.equal((await rowOf(id)).status, "publishing", "没确认不做");
+  assert.equal((await app.request(`/actions/${card.act.id}/decision`, "POST", { approved: true })).status, 200);
+  for (let i = 0; i < 500 && (await rowOf(id)).error; i++) await new Promise((res) => setTimeout(res, 20));
+  const done = app.waitRun(runId);
+  assert.equal((await pump(id)).status, "live");
+  await done;
+  assert.match(results.join("\n"), /onsite_job \{ op: retry \}/, "失败时的提示给出实际能走的路");
+  // 删除：只草稿 / 已停止；Solo 下也出卡，确认后移到回收站
+  const d = await siteOnsite("Agent 删除", "popup", "Agent 删除", "/agent-delete");
+  script = calls([{ name: "onsite_delete", args: { id: d } }]);
+  const del = await withSolo(async () => {
+    const runId2 = await startRun(d, "这条不要了", { approvalMode: "solo" });
+    return { runId2, card: await approve(runId2, "onsite_delete") };
+  });
+  assert.equal(del.card.act.preview.data.action, "delete");
+  assert.ok(del.card.act.preview.data.facts[0].includes("移到回收站"));
+  assert.equal((await app.request(`/actions/${del.card.act.id}/decision`, "POST", { approved: true })).status, 200);
+  await app.waitRun(del.runId2);
+  const { Assets } = await import("../server/db/entities.ts");
+  assert.ok((await repo(Assets).findOneBy({ id: d }))!.deletedAt, "移到了回收站");
+  // 投放中的删不了：不出卡
+  const pl = await app.request(`/onsite-messages/${id}`);
+  assert.equal(pl.body.status, "live");
+  await assert.rejects((await import("../server/onsite/publish.ts")).deletePlan(ctx, id, "zh"), (e: any) => e.code === "onsite_live");
+});
+
+test("popup form goal counts Kumi responses：目标是弹窗里嵌的 Kumi 表单时不绑 Ptengine 目标、不拦、卡上写明按 Kumi 答卷计数；答卷的 meta.onsite 核对是同一工作空间、嵌的就是这份表单", async () => {
+  const { createBlankForm, createEnding, createQuestion, createStep } = await import("../shared/forms/form.ts");
+  const def = createBlankForm("zh-CN", "弹窗表单");
+  const s1 = createStep(1);
+  s1.items.push(createQuestion("text", "name"));
+  def.steps = [s1];
+  def.endings = [createEnding()];
+  const f = await app.request("/forms", "POST", { name: "弹窗表单", def });
+  assert.equal(f.status, 200, f.text);
+  assert.equal((await app.request(`/forms/${f.body.id}/publish`, "POST", {})).status, 200);
+  const code = (await app.request(`/forms/${f.body.id}`)).body.code as string;
+  // 创意里嵌这份表单，目标 = 这份表单
+  const id = await siteOnsite("弹窗表单目标", "popup", "留下联系方式", "/form-goal");
+  const c = (await app.request(`/onsite-messages/${id}/creative`)).body;
+  const src = String(c.source).replace("</h2>", `</h2><div class="kumi-form-embed" data-form="${code}"></div>`);
+  assert.equal((await app.request(`/onsite-messages/${id}/creative`, "PUT", { baseRev: c.rev, source: src, envelope: c.envelope })).status, 200);
+  const v = await view(id);
+  assert.equal((await app.request(`/onsite-messages/${id}/targeting`, "PUT", { rules: { ...v.rules, goal: { kind: "form", formId: f.body.id } } })).status, 200);
+  backend.goals.splice(0, backend.goals.length);
+  try {
+    const card = (await publishPlan([id])).body;
+    assert.deepEqual(card.blocking, [], JSON.stringify(card.blocking));
+    assert.ok(card.warnings.includes("目标是弹窗里的 Kumi 表单：按 Kumi 收到的答卷计数，不进 Ptengine 施策报告"), JSON.stringify(card.warnings));
+    const n = backend.calls.length;
+    await publish([id]);
+    assert.equal((await pump(id)).status, "live");
+    assert.ok(callsOf(n, "updateEngageV4").map(updateInputOf).every((x) => !x.goals?.length), "不绑 Ptengine 目标");
+  } finally {
+    backend.goals.splice(0, backend.goals.length, FORM_GOAL);
+  }
+  // 答卷来源：嵌了这份表单的那条才记 meta.onsite；别的 id 去掉
+  const other = await siteOnsite("没嵌表单", "popup", "没嵌", "/no-form");
+  const send = (onsite: string) => fetch(`${app.base}/api/public/forms/${code}/responses`, { method: "POST", headers: { "content-type": "application/json", origin: app.base }, body: JSON.stringify({ answers: { name: "王" }, meta: { onsite } }) }).then(async (r) => ({ status: r.status, body: (await r.json()) as any }));
+  const { FormResponses } = await import("../server/db/entities.ts");
+  const ok1 = await send(id);
+  assert.equal(ok1.status, 200, JSON.stringify(ok1.body));
+  assert.equal(JSON.parse((await repo(FormResponses).findOneBy({ id: ok1.body.responseId }))!.meta).onsite, id);
+  const ok2 = await send(other);
+  assert.equal(JSON.parse((await repo(FormResponses).findOneBy({ id: ok2.body.responseId }))!.meta).onsite, undefined, "那条没嵌这份表单：不记");
+});

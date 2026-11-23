@@ -19,7 +19,7 @@ import type { ModuleEditedEvent } from "@/features/modules/moduleEvents";
 import { t } from "@/lib/i18n";
 import type { ApiError } from "@/lib/apiClient";
 import { getAbVariant, saveAbVariant } from "@/features/abtests/api";
-import { shellOf } from "@/features/abtests/dom";
+import { shellOf, touchedBlocks } from "@/features/abtests/dom";
 import { checkLandingPage, getLandingPage, landingComponentsCatalog, saveLandingDraft } from "../api";
 import { aiLockNext, beforeSend as planBeforeSend, editedAction, type AiLock, type AiLockEvent } from "./controller";
 import { createStore, mediaRewriteOps, openEditor, type EditorSession } from "./editorHost";
@@ -166,6 +166,9 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0],
   const canEditRef = useRef(false);
   canEditRef.current = canEditRole(role) && (record?.permission === "edit" || record?.permission === "manage");
   const reverting = useRef(false);
+  /** 测试进行中原版里锁定的块（id → 名字；Task 23）：一步编辑动了它们就当场撤回并说明（服务端写草稿时同样拒绝，abtest_block_locked） */
+  const lockedRef = useRef<Map<string, { name: string; base: string | null }> | null>(null);
+  const setLockedBlocks = useCallback((m: Map<string, { name: string; base: string | null }> | null) => void (lockedRef.current = m && m.size ? m : null), []);
 
   // ── 挂编辑器 ──
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
@@ -224,6 +227,26 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0],
         duration: 8000,
       });
       return;
+    }
+    // 原版：测试进行中的块两版都锁定——这一步动了它们，当场撤回，就地说明
+    const locked = lockedRef.current;
+    if (!loadedFor.current && locked && editorHtml.current !== null) {
+      // 改回对照组的样子（测试开始前草稿里改过、现在还原）不算动
+      const hit = touchedBlocks(editorHtml.current, html, new Set(locked.keys()), new Map([...locked].map(([id, x]) => [id, x.base])));
+      if (hit.length) {
+        reverting.current = true;
+        try {
+          s.handle.undo();
+        } finally {
+          reverting.current = false;
+        }
+        toast(t("「{name}」正在 A/B 测试中，两个版本都不能改", { name: hit.map((id) => locked.get(id)?.name || id).join(t("、")) }), {
+          id: "lp-abtest-locked",
+          description: t("停止或推全之后再改；没在测试中的块照常改，发布后两个版本一起变。"),
+          duration: 8000,
+        });
+        return;
+      }
     }
     editorHtml.current = html;
     draft.setValue(html);
@@ -522,8 +545,9 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0],
       endPreview,
       loadedTestId,
       sharedRejected,
+      setLockedBlocks,
     }),
-    [id, record, loadError, draft, session, tick, rejection, canEdit, readOnly, aiRunning, locked, viewer, beforeSend, setAiRunning, sendFailed, panelDetached, onEdited, reload, check, refreshCheck, missingComponents, provideLibrary, aiRequest, askAi, applySource, previewing, setPreviewing, setPreviewGuard, revertApplied, variant, switching, switchFailed, retrySwitch, endPreview, loadedTestId, sharedRejected],
+    [id, record, loadError, draft, session, tick, rejection, canEdit, readOnly, aiRunning, locked, viewer, beforeSend, setAiRunning, sendFailed, panelDetached, onEdited, reload, check, refreshCheck, missingComponents, provideLibrary, aiRequest, askAi, applySource, previewing, setPreviewing, setPreviewGuard, revertApplied, variant, switching, switchFailed, retrySwitch, endPreview, loadedTestId, sharedRejected, setLockedBlocks],
   );
 }
 

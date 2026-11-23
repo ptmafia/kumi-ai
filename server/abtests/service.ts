@@ -84,7 +84,19 @@ export async function abTestView(ctx: Context, id: string, ui: Locale = "zh"): P
     publishedVersion,
     // 只有草稿会对齐：进入发布后线上版本不能再变（publish.ts assertNoLiveTest）
     baseOutdated: row.status === "draft" && publishedVersion != null && publishedVersion !== row.baseVersion,
+    running: (await import("./running.ts")).runningOf(row, ui, targetBOf(row.error)),
+    conclusion: (await import("./report.ts")).conclusionOf(row.conclusion),
   };
+}
+
+/** 改流量停在某一步失败时，这次要改成的比例（记在错误的 args 上） */
+function targetBOf(raw: string | null): number | null {
+  try {
+    const b = (JSON.parse(raw ?? "null") as { args?: { b?: unknown } } | null)?.args?.b;
+    return typeof b === "number" ? b : null;
+  } catch {
+    return null;
+  }
 }
 
 /** 一页的测试（新的在前；页面 view；在回收站里的不列） */
@@ -246,7 +258,7 @@ export async function transitionAbTest(
   id: string,
   from: AbTestStatus,
   to: AbTestStatus,
-  patch: Partial<Pick<AbTestRow, "stage" | "error" | "engageId" | "idemKey" | "publishedAt" | "endedAt">> = {},
+  patch: Partial<Pick<AbTestRow, "stage" | "error" | "engageId" | "idemKey" | "publishedAt" | "endedAt" | "conclusion">> = {},
   /** 开始发布时：确认卡上看到的版本 B 修订号、设置原文与测试名——确认之后任何一样被改过（版本 B 写入会加修订号、设置写入会换原文）都不转，调用方退回新卡 */
   expect?: { variantRev: number; settings: string; name: string },
 ): Promise<boolean> {

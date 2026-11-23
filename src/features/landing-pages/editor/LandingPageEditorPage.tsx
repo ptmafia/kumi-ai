@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { LayoutPanelTop, MessageCircleQuestion, Settings2, Sparkles, SquareSplitHorizontal } from "lucide-react";
+import { LayoutPanelTop, Lock, MessageCircleQuestion, Settings2, Sparkles, SquareSplitHorizontal } from "lucide-react";
 import type { ElementInfo } from "@ptengine/lp-editor";
 import type { Bootstrap } from "../../../../shared/types";
 import type { LandingPageTab } from "@/app/routes";
@@ -54,7 +54,7 @@ import { useAlign, VariantHealthBar } from "@/features/abtests/AlignDialog";
 import { AbTestHostContext, type AbTestHost } from "@/features/abtests/host";
 import { CanvasMarks, type AbMark } from "@/features/abtests/CanvasMarks";
 import { changeLabel } from "@/features/abtests/model";
-import { blockIn } from "@/features/abtests/dom";
+import { blockHtml, blockIn } from "@/features/abtests/dom";
 import { restoreAbTest, trashAbTest } from "@/features/abtests/api";
 import type { AbTestPrereq } from "../../../../shared/abtests/api.ts";
 import type { LayerAbMarks } from "./left/LayersPanel";
@@ -207,7 +207,20 @@ function EditorBody({
     if (shownB && draft.status === "saved" && !draft.loading) refreshChanges();
   }, [shownB, draft.rev, draft.status, draft.loading, refreshChanges]);
   const abChanges = abTest ? ab.changes : null;
-  // 画布与图层上的标记：版本 B 里「B 改了 / B 新增 / B 挪了位置」；原版里被 B 改过的块「B 有另一版」、B 删掉的块「B 里删掉了」
+  // 测试进入发布后（发布中 / 测试中 / 推全中）：测试中的块（B 改了 / 删了 / 挪了的）在原版里也锁定（Task 23）；没在测试中的块照常改，发布后两个版本一起变
+  const abLive = !!abTest && (abTest.status === "publishing" || abTest.status === "running" || abTest.status === "promoting");
+  const lockedBlocks = useMemo(() => (abLive && abChanges ? new Map(abChanges.filter((c) => c.change !== "added").map((c) => [c.id, c.name || c.id])) : null), [abLive, abChanges]);
+  const setLockedBlocks = ed.setLockedBlocks;
+  const baselineOf = ab.baseline;
+  useEffect(() => {
+    if (!lockedBlocks) return void setLockedBlocks(null);
+    // 先锁上（还没取到对照组时不允许任何改动落到这些块上），取到对照组之后「改回对照组的样子」放行
+    setLockedBlocks(new Map([...lockedBlocks].map(([id, name]) => [id, { name, base: null }])));
+    let live = true;
+    void baselineOf().then((src) => live && src && setLockedBlocks(new Map([...lockedBlocks].map(([id, name]) => [id, { name, base: blockHtml(src, id) }]))));
+    return () => void (live = false);
+  }, [lockedBlocks, setLockedBlocks, baselineOf]);
+  // 画布与图层上的标记：版本 B 里「B 改了 / B 新增 / B 挪了位置」；原版里被 B 改过的块「B 有另一版」、B 删掉的块「B 里删掉了」；测试进行中原版里的这些块「测试中 · 停止或推全后可改」
   const canvasMarks: AbMark[] = useMemo(
     () =>
       !abChanges || tab === "preview" || ed.switching
@@ -217,17 +230,19 @@ function EditorBody({
               ? c.change === "removed"
                 ? []
                 : [{ id: c.id, label: changeLabel(c, "b"), tone: c.change === "added" ? "added" : "changed" }]
-              : c.change === "modified" || c.change === "removed"
-                ? [{ id: c.id, label: changeLabel(c, "original"), tone: "other" }]
-                : [],
+              : lockedBlocks?.has(c.id)
+                ? [{ id: c.id, label: t("测试中 · 停止或推全后可改"), tone: "locked" }]
+                : c.change === "modified" || c.change === "removed"
+                  ? [{ id: c.id, label: changeLabel(c, "original"), tone: "other" }]
+                  : [],
           ),
-    [abChanges, shownB, tab, ed.switching],
+    [abChanges, shownB, tab, ed.switching, lockedBlocks],
   );
   // 原版里改了一块被 B 改过的块：就地说一句「版本 B 里这块不会跟着变」（每块一次）
   const warnedBlocks = useRef(new Set<string>());
   const draftValue = draft.value;
   useEffect(() => {
-    if (shownB || variant || !abChanges?.length || !handle || draft.status !== "dirty") return;
+    if (shownB || variant || abLive || !abChanges?.length || !handle || draft.status !== "dirty") return;
     const target = handle.selection();
     const block = target ? blockIn(handle.frame(handle.focusFrame())?.document, target, new Set(handle.layerItems().map((i) => i.ptId))) : null;
     const c = block ? abChanges.find((x) => x.id === block && x.change === "modified") : undefined;
@@ -568,6 +583,24 @@ function EditorBody({
   useEffect(() => {
     if (!abTest) setAbOpen(false);
   }, [abTest]);
+  // 「✦ 让 AI 写」测试名与假设（Task 23）：在 AI 面板里发出（带 landing-page-analysis 技能，AI 读改动清单后用 abtest_update 写回）；这一轮结束后重取测试，提示回到测试设置看
+  const hypoAsked = useRef(false);
+  const askHypothesis = useCallback(() => {
+    hypoAsked.current = true;
+    setAbOpen(false);
+    askAi(t("按版本 B 的改动给这个 A/B 测试写测试名和假设"), true, LP_ANALYSIS_NAME);
+    setAiOpen(true);
+  }, [askAi]);
+  const aiWasRunning = useRef(false);
+  useEffect(() => {
+    const was = aiWasRunning.current;
+    aiWasRunning.current = ed.aiRunning;
+    if (!was || ed.aiRunning || !hypoAsked.current) return;
+    hypoAsked.current = false;
+    void ab.reload().then((v) => {
+      if (v?.settings.hypothesis) toast.success(t("测试名和假设写好了"), { action: { label: t("看测试设置"), onClick: () => setAbOpen(true) } });
+    });
+  }, [ed.aiRunning]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (ed.loadError)
     return (
@@ -650,6 +683,8 @@ function EditorBody({
         health={ab.health}
         onAlign={align.run}
         aligning={align.busy}
+        onAskAi={ed.canEdit ? askHypothesis : undefined}
+        onAdopt={ab.adopt}
       />
     ) : null;
   // 测试设置在窄屏也停成一列（画布让位，不盖住画布与浮动工具条）；窄屏打开检视面板时它照常收起
@@ -846,11 +881,24 @@ function EditorBody({
             </div>
           ))}
       </div>
-      {session && <CanvasSlots session={session} host={host} locked={ed.locked} busy={ed.aiRunning} readOnly={ed.readOnly} toolbarExtra={abChanges && handle && shownB ? <AbToolbarActions handle={handle} view={view} changes={abChanges} editable={ed.canEdit && !ed.locked} baseline={ab.baseline} originalDraft={record.draft ?? null} /> : null}
+      {session && <CanvasSlots session={session} host={host} locked={ed.locked} busy={ed.aiRunning} readOnly={ed.readOnly} toolbarExtra={
+            abChanges && handle && shownB ? (
+              <AbToolbarActions handle={handle} view={view} changes={abChanges} editable={ed.canEdit && !ed.locked} baseline={ab.baseline} originalDraft={record.draft ?? null} />
+            ) : selectedTop && lockedBlocks?.has(selectedTop) ? (
+              // 测试进行中，选中的是测试中的块：工具条上就地写「测试中 · 锁定」（改它会当场撤回）
+              <>
+                <span aria-hidden className="mx-0.5 h-4 w-px bg-divider" />
+                <span className="flex h-7 items-center gap-1 px-1.5 text-caption font-medium text-warn-fg" title={t("这块正在 A/B 测试中，两个版本都锁定：停止或推全之后再改")} data-abtest-tool="locked">
+                  <Lock aria-hidden className="size-3.5" />
+                  {t("测试中 · 锁定")}
+                </span>
+              </>
+            ) : null
+          }
           inspectorTop={
             <>
               {dl.on && <BlockDataCard dl={dl} onAskAi={ed.canEdit ? fixBlock : undefined} />}
-              {abChanges && handle && <AbBlockCard handle={handle} view={view} changes={abChanges} editable={shownB && ed.canEdit && !ed.locked} baseline={ab.baseline} originalDraft={record.draft ?? null} />}
+              {abChanges && handle && <AbBlockCard handle={handle} view={view} changes={abChanges} editable={shownB && ed.canEdit && !ed.locked} baseline={ab.baseline} originalDraft={record.draft ?? null} live={abLive} originalEditable={!shownB && ed.canEdit && !ed.locked} />}
             </>
           }
         />

@@ -19,7 +19,8 @@ export { blockConfigWriteEnabled };
 
 export type SlpoDevice = (typeof SLPO_DEVICES)[number];
 export type SlpoBlockInput = { name: string; yStart: number; yEnd: number; selector: string };
-export type BlockConfigInput = { url: string; name: string; devices: Record<SlpoDevice, SlpoBlockInput[]>; takeover?: boolean };
+/** engageVersion：写进 A/B 测试版本 B 的配置桶（Ptengine 体验记录里版本 B 的编号；不给 = 页面本身的配置） */
+export type BlockConfigInput = { url: string; name: string; devices: Record<SlpoDevice, SlpoBlockInput[]>; takeover?: boolean; engageVersion?: string };
 export type BlockConfigWritten = { configs: { device: SlpoDevice; id: number; created: boolean; blocks: number }[] };
 type ExistingBlock = { id?: unknown; name?: unknown; elements?: { selector?: unknown }[] | null };
 type Existing = { id: number; profileId: string; deviceType: string; blocks: ExistingBlock[] };
@@ -50,9 +51,9 @@ async function gql<T>(ctx: Context, p: LoadedProfile, query: string, variables: 
 }
 
 /** 这个地址在两个设备上的现有配置（没有为 null）；回来的配置必须都是这个档案的 */
-export async function readConfigs(ctx: Context, p: LoadedProfile, url: string): Promise<Record<SlpoDevice, Existing | null>> {
+export async function readConfigs(ctx: Context, p: LoadedProfile, url: string, engageVersion?: string): Promise<Record<SlpoDevice, Existing | null>> {
   const sid = p.row.sid;
-  const list = (await gql<unknown[] | null>(ctx, p, SLPO_CONFIGS_QUERY, { where: SLPO_DEVICES.map((deviceType) => ({ profileId: sid, url, deviceType })) }, "getSlpoConfigs")) ?? [];
+  const list = (await gql<unknown[] | null>(ctx, p, SLPO_CONFIGS_QUERY, { where: SLPO_DEVICES.map((deviceType) => ({ profileId: sid, url, deviceType, ...(engageVersion ? { engageVersion } : {}) })) }, "getSlpoConfigs")) ?? [];
   const out = { PC: null, MOBILE: null } as Record<SlpoDevice, Existing | null>;
   for (const raw of list) {
     const c = raw as { id?: unknown; profileId?: unknown; deviceType?: unknown; blocks?: unknown };
@@ -68,7 +69,7 @@ export async function readConfigs(ctx: Context, p: LoadedProfile, url: string): 
 export async function writeBlockConfig(ctx: Context, p: LoadedProfile, input: BlockConfigInput): Promise<BlockConfigWritten> {
   const sid = p.row.sid;
   const name = (input.name || input.url).slice(0, 120);
-  const existing = await readConfigs(ctx, p, input.url);
+  const existing = await readConfigs(ctx, p, input.url, input.engageVersion);
   // 先把两个设备的冲突都查完再写（不写一半）
   if (!input.takeover && SLPO_DEVICES.some((d) => existing[d]?.blocks.some((b) => !isKumiBlock(b)))) throw new BlockConfigError("CONFLICT");
   const configs: BlockConfigWritten["configs"] = [];
@@ -76,11 +77,11 @@ export async function writeBlockConfig(ctx: Context, p: LoadedProfile, input: Bl
     let id = existing[device]?.id;
     const created = id === undefined;
     if (id === undefined) {
-      const made = await gql<{ id?: unknown; profileId?: unknown } | null>(ctx, p, SLPO_CREATE_MUTATION, { input: { profileId: sid, url: input.url, deviceType: device, name } }, "createSlpoConfig");
+      const made = await gql<{ id?: unknown; profileId?: unknown } | null>(ctx, p, SLPO_CREATE_MUTATION, { input: { profileId: sid, url: input.url, deviceType: device, name, ...(input.engageVersion ? { engageVersion: input.engageVersion } : {}) } }, "createSlpoConfig");
       if (!made || typeof made.id !== "number" || made.profileId !== sid) throw new BlockConfigError("FOREIGN_CONFIG");
       id = made.id;
       // createSlpoConfig 遇到同键已有的配置（这期间别人刚建的）会把那份返回来：重读一次，有不是 Kumi 写的区块就当冲突
-      const again = (await readConfigs(ctx, p, input.url))[device];
+      const again = (await readConfigs(ctx, p, input.url, input.engageVersion))[device];
       if (again && again.id !== id) throw new BlockConfigError("FOREIGN_CONFIG");
       if (!input.takeover && again?.blocks.some((b) => !isKumiBlock(b))) throw new BlockConfigError("CONFLICT");
     }

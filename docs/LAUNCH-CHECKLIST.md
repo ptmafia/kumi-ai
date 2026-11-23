@@ -136,7 +136,15 @@
 
 | 4 | 第 3 期 | **测试环境真实发布一次 A/B 测试（4.0 与 5.0 各一次）**：用一个测试档案（5.0 用名单内的测试档案）、一个不会有真实流量的测试页面，走 Kumi 的完整发布——确认卡 → 后台编排（并集重新部署 → 改动清单 → `createEngageV4` / `assemble_experience` 建草稿 → 回读改动条数 → 绑定转化目标 → `publishEngageV4` 发布）；再走一次失败后「放弃发布」（`deleteEngageV4` 删草稿）；最后 `pauseEngageV4` 停掉 | 编排、幂等键找回、回读、目标绑定（CP-8：`goalBindings` / 4.0 `goals` 与 List-Catalog / `getGoalsConfig` 的目标 id 是同一套）、删除草稿只在假后端按源码建模过；打开 `PTENGINE_ABTEST_WRITE` 的前提 | 这个测试档案里 Kumi 建的 2–3 条体验记录（发布的那条停掉、放弃的那条软删除），测试页面的成品按并集重新部署（访客看到的正文不变）；不建、不改转化目标（目标要先在 Ptengine 里有：由事件 `kumi_form_submit` 或按钮埋点名触发） | 本节「测试环境验证后打开 A/B 测试写 Ptengine 体验记录的开关」、`tests/abtests-publish.test.ts` |
 
+| 5 | 第 3 期 | 在第 4 项发布出去的测试上：**改一次流量**（`updateEngageV4` / `update_experience_rates` 保存 → `publishEngageV4` 生效）、**停止一次**（`pauseEngageV4`，回读是停止）；开着写区块配置开关时再看一次版本 B 的区块配置桶（`createSlpoConfig` 带 `engageVersion` = 版本 B 的编号 → `updateSlpoConfig`） | 运行中的记录「保存后再发布才生效」、停止后 SDK 不再下发、`page_block_metrics` 按 `experienceId + versionIds` 读到版本 B 自己的配置桶，都只在假后端按源码建模过（计划 Task 23） | 同上测试档案里那一条体验记录的流量与状态；版本 B 的配置桶只在这个测试地址上 | 本节下面「A/B 测试进行中」 |
+
 第 3 期（A/B 测试写体验记录）的其余待授权项见本节「测试环境验证后打开 A/B 测试写 Ptengine 体验记录的开关」。
+
+- **A/B 测试进行中**（计划 Task 23）：
+  - **判胜口径（CP-12 / PQ-16）**：Kumi 用自己实现的严格口径（`shared/abtests/winrule.ts`，照 Ptengine 前端 `winnerRule.ts`：每版看到 ≥ 100 人、每版达成 ≥ max(30, 设定)、天数 ≥ 设定、领先版本胜率 ≥ 门槛），算在原始报告上；Ptengine 答复后对齐（老后端的 30 来自环境变量 `AB_TEST_LEAST_CONVERSION_THRESHOLD`，答复不同时只改 `AB_MIN_GOAL_UU` / `AB_MIN_VISITORS`）。
+  - **在 Ptengine 打开报告（CP-16 / PQ-20）**：4.0 记录都给老界面 `<界面主机>/app/<sid>/experience/<id>/abTest`；5.0 记录只在档案开了新版分析（CP-5 的只读探测 `v5Status = enabled`）时给新界面 `<界面主机>/ai/<sid>/experience/<id>`。新界面的 Experience 模块还按邮箱白名单灰度（frontend-base `ExperienceGate`，`VITE_EXPERIENCE_EMAILS`），没在名单里的账号点开是 404——答复后改显示条件（`server/abtests/report.ts ptengineReportUrl`）。
+  - **日成绩同步频率**：`ABTEST_DAILY_INTERVAL_MS` 默认一小时（最近两天不定稿）；测试多了之后按 Ptengine 代理的共享限流（每个档案每分钟 300 次）复核：一个测试一次同步 = 整段 1 次 + 没定稿的日子各 1 次报告查询。
+  - **版本 B 的区块配置**：跟着 `PTENGINE_BLOCK_CONFIG_WRITE` 一起开（页面本身的配置写成后，`lp_block_config` 再按版本 B 自己的坐标写进版本 B 的配置桶）；测试结束后桶里的配置留着（Ptengine 里按版本看历史报告要用），不清理。
 
 ## 8. Kumi 作为 MCP 服务端
 

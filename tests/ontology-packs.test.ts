@@ -344,7 +344,7 @@ test("合并两个广告包：campaign 只有一个类型、两个来源；平�
   for (const p of ["shopify", "ga4", "ptengine"] as StandardPlatform[]) d = mergeDefs(d, frag(p));
   assert.deepEqual(validate(d), []);
   assert.deepEqual(lintDef(d).filter((i) => i.severity === "error" || i.code === "lint_no_description"), []);
-  assert.deepEqual(d.types.map((t) => t.name).sort(), ["ad_account", "ad_spend_daily", "campaign", "campaign_landing", "campaign_param", "campaign_visit_daily", "channel_visit_daily", "customer", "goal_conversion_daily", "landing_page_block", "landing_page_daily", "landing_page_visit_daily", "order", "product", "product_variant", "session_daily", "shop", "site_visit_daily"]);
+  assert.deepEqual(d.types.map((t) => t.name).sort(), ["ab_test", "ab_test_daily", "ab_test_variant", "ad_account", "ad_spend_daily", "campaign", "campaign_landing", "campaign_param", "campaign_visit_daily", "channel_visit_daily", "customer", "goal_conversion_daily", "landing_page_block", "landing_page_daily", "landing_page_visit_daily", "order", "product", "product_variant", "session_daily", "shop", "site_visit_daily"]);
 });
 
 test("合并进已有公共本体：不改用户写的标题和说明、已有指标不覆盖；只补缺的属性、来源、选项；产出变更（ChangeOp）", () => {
@@ -451,7 +451,16 @@ test("Ptengine：业务名指标（访问次数、跳出率按访问加权、留
   assert.deepEqual(d.links.map((l) => [l.from, l.to, l.foreignKey]), [
     ["campaign_visit_daily", "campaign_param", { from: ["utm_campaign"], to: ["utm_campaign"] }],
     ["goal_conversion_daily", "campaign_param", { from: ["utm_campaign"], to: ["utm_campaign"] }],
+    // A/B 测试（v4，Task 23）：测试版本 → A/B 测试、测试日成绩 → 测试版本
+    ["ab_test_variant", "ab_test", { from: ["test_id"], to: ["test_id"] }],
+    ["ab_test_daily", "ab_test_variant", { from: ["test_id", "variant"], to: ["test_id", "variant"] }],
   ]);
+  // A/B 测试三个类型是 Kumi 原生类型（Kumi 自己写对象，server/abtests/ontology.ts），不绑来源、不要求集成里有动作
+  for (const n of ["ab_test", "ab_test_variant", "ab_test_daily"]) {
+    const t = d.types.find((x) => x.name === n)!;
+    assert.deepEqual([t.origin, t.storage, t.sources ?? []], ["native", "stored", []], n);
+  }
+  assert.equal(d.types.find((x) => x.name === "ab_test")!.owner?.property, "owner", "判出胜者的提醒发给负责人（建测试的人）");
   assert.deepEqual(d.actions, [], "Ptengine MCP 只开放读取：不预设动作");
   // 站点从 List-Profiles 里选；目标从 List-Catalog(goals) 里选，参数要先有站点
   const site = packOf("ptengine").settings.find((x) => x.key === "ptengine_profile_id")!;

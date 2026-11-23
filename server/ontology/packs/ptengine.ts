@@ -10,6 +10,9 @@
 // 来源是 Kumi 自己答的读动作 List-Page-Blocks（server/integrations/ptengine/source.ts → server/landing-pages/ontology.ts blockRecords）：
 // 按页面所在域名的档案经服务端内部调用取数（server/landing-pages/block-metrics.ts blockMetrics，与编辑器数据层同一份数），每行带「站点」（档案 sid），
 // 不依赖本体设置里选的那一个站点——一个本体接多个档案（C1，2026-11-22-ontology-multi-site.md）时照样按站点分。
+// A/B 测试（v4，计划 2026-11-22-ptengine-native Task 23；设计 §4.5）：「A/B 测试」「测试版本」「测试日成绩」三个 Kumi 原生类型（Kumi 自己写对象，
+// 写法与「落地页每日数据」相同：server/abtests/ontology.ts 的可恢复定时任务 abtest_daily 按 Ptengine 的 A/B 报告写；对象编号由测试 + 版本 + 日期定，重跑幂等）。
+// 每行带「站点」（档案 sid，C1 的 site.site_id）；「A/B 测试 → 落地页」两边都在本体里才连（templates/index.ts withSiteLinks、landing-pages/ontology.ts）。
 // 写类能力（站内弹窗、A/B、个性化）Ptengine MCP 现在还没开放：数据包不预设动作；平台在 MCP 里加了写类工具后，
 // 连接测试刷新出工具清单，就能用 ptengine.<工具名> 绑成本体动作（走确认卡，见 shared/ontology/standard-actions.ts mcpWriteRef）。
 import { msg } from "../../../shared/i18n/index.ts";
@@ -18,7 +21,7 @@ import type { IntegrationAction } from "../../../shared/types.ts";
 import { metric, prop, txOf, type Tx } from "./build.ts";
 import type { PackFragmentInput, PlatformPack } from "./types.ts";
 
-export const PTENGINE_PACK_VERSION = "3";
+export const PTENGINE_PACK_VERSION = "4";
 const pack = { platform: "ptengine" as const, version: PTENGINE_PACK_VERSION };
 const NONE = { style: "none" as const, param: "" };
 
@@ -186,6 +189,178 @@ function blockMetrics(tx: Tx, o: PackFragmentInput): MetricDef[] {
   ];
 }
 
+// ── A/B 测试（v4）──────────────────────────────────────────────────────
+
+export const AB_TEST_TYPE = "ab_test";
+export const AB_VARIANT_TYPE = "ab_test_variant";
+export const AB_DAILY_TYPE = "ab_test_daily";
+/** A/B 测试 → 落地页（两边都在本体里才加） */
+export const AB_PAGE_LINK = "ab_test_page";
+export function abTestPageLink(tx: Tx): LinkDef {
+  return {
+    name: AB_PAGE_LINK,
+    from: AB_TEST_TYPE,
+    to: "landing_page",
+    title: tx(msg("link-verb::测的是")),
+    inverseTitle: tx(msg("link-verb::有")),
+    cardinality: "many_to_one",
+    basis: "foreign_key",
+    foreignKey: { from: ["page_id"], to: ["page_id"] },
+    description: tx(msg("每个 A/B 测试按落地页编号对应到它测的落地页；从落地页就能看到做过哪些测试、结论是什么。")),
+  };
+}
+
+const variantOptions = (tx: Tx) => [
+  { value: "control", label: tx(msg("abtest-variant::原版")) },
+  { value: "b", label: tx(msg("abtest-variant::版本 B")) },
+];
+
+function abTestTypes(tx: Tx): { types: ObjectTypeDef[]; links: LinkDef[] } {
+  const n = (name: string, title: string, description: string, extra: Partial<PropertyDef> = {}) => prop(tx, name, "number", title, description, extra);
+  const site = [
+    prop(tx, "site_name", "text", msg("所属站点"), msg("测试所在的站点（Ptengine 档案）的名字。")),
+    prop(tx, "site", "identifier", msg("站点编号"), msg("所属站点在 Ptengine 里的档案编号（技术细节，按站点筛选、关联时用）。"), { index: true }),
+  ];
+  const testId = prop(tx, "test_id", "identifier", msg("A/B 测试编号"), msg("A/B 测试在 Kumi 资产库里的编号，ab_test_ 开头（技术细节）。"), { required: true, index: true });
+  const test: ObjectTypeDef = {
+    name: AB_TEST_TYPE,
+    title: tx(msg("A/B 测试")),
+    synonyms: ["A/B 测试", "AB 测试", "测试", "A/B test", "split test", "A/Bテスト"],
+    description: tx(
+      msg("Kumi 落地页上做的 A/B 测试：测的是哪个落地页、为什么觉得版本 B 会更好（假设）、按哪个转化目标比、现在测到第几天、判出胜者了没有、结论是什么。看「哪个测试有结果了」「这页测过什么」就用它。"),
+    ),
+    kind: "entity",
+    origin: "native",
+    storage: "stored",
+    primaryKey: ["test_id"],
+    titleProperty: "name",
+    owner: { property: "owner" },
+    properties: [
+      prop(tx, "name", "text", msg("测试名"), msg("A/B 测试的名字。"), { required: true, index: true }),
+      prop(tx, "page_name", "text", msg("落地页"), msg("测的是哪个 Kumi 落地页。"), { index: true, synonyms: ["落地页", "LP", "landing page"] }),
+      prop(tx, "status", "single_select", msg("状态"), msg("草稿（还没发布，访客看不到版本 B）→ 测试中（真实访客按比例分到两个版本）→ 已推全 / 保留原版 / 已停止。"), {
+        options: [
+          { value: "draft", label: tx(msg("abtest::草稿")) },
+          { value: "publishing", label: tx(msg("abtest::发布中")) },
+          { value: "running", label: tx(msg("abtest::测试中")) },
+          { value: "promoting", label: tx(msg("abtest::推全中")) },
+          { value: "promoted", label: tx(msg("abtest::已推全")) },
+          { value: "kept", label: tx(msg("abtest::保留原版")) },
+          { value: "stopped", label: tx(msg("abtest::已停止")) },
+        ],
+      }),
+      prop(tx, "hypothesis", "text", msg("假设"), msg("为什么觉得版本 B 会更好。")),
+      prop(tx, "goal", "text", msg("转化目标"), msg("两个版本比的是哪个转化目标（例如 Kumi 表单提交、点击「领取试用装」）。")),
+      prop(tx, "judgement", "single_select", msg("判胜进度"), msg("样本不足（有版本曝光不到 100 人或达成不够）/ 等胜率或天数（样本够了，胜率或测试天数还没到）/ 判出胜者（判胜条件全部满足）。"), {
+        options: [
+          { value: "insufficient", label: tx(msg("abtest-judge::样本不足")) },
+          { value: "pending", label: tx(msg("abtest-judge::等胜率或天数")) },
+          { value: "winner", label: tx(msg("abtest-judge::判出胜者")) },
+        ],
+      }),
+      prop(tx, "winner", "single_select", msg("胜出版本"), msg("判出胜者时是哪个版本；还没判出时为空。"), { options: variantOptions(tx) }),
+      prop(tx, "leader", "single_select", msg("现在领先"), msg("胜率最高的版本（还没判出胜者时只说明趋势，不是结论）。"), { options: variantOptions(tx) }),
+      n("win_rate", msg("胜率（%）"), msg("领先版本比另一个更好的把握（Ptengine 算的胜率）；每个版本曝光满 100 人才有。")),
+      n("uplift", msg("提升（%）"), msg("版本 B 的达成率比原版高多少（相对值）：12 表示高 12%，负数表示更低。")),
+      n("days", msg("已测天数"), msg("从发布那天到今天（结束了到结束那天）一共几天，首尾都算，按档案时区。"), { min: 0 }),
+      n("estimate_days", msg("预计还需天数"), msg("按现在每天的曝光与达成速度，还要几天才够判胜的样本与天数；胜率要看两个版本真实差多少，估不出。")),
+      n("traffic_b", msg("版本 B 流量（%）"), msg("真实访客里分给版本 B 的比例，剩下的看原版。")),
+      prop(tx, "conclusion", "single_select", msg("结论"), msg("测试结束时记的结论：版本 B 胜出 / 原版胜出 / 未判出胜者。"), {
+        options: [
+          { value: "b_won", label: tx(msg("abtest-conclusion::版本 B 胜出")) },
+          { value: "control_won", label: tx(msg("abtest-conclusion::原版胜出")) },
+          { value: "no_winner", label: tx(msg("abtest-conclusion::未判出胜者")) },
+        ],
+      }),
+      prop(tx, "started_at", "datetime", msg("开始时间"), msg("发布给真实访客的时间。")),
+      prop(tx, "ended_at", "datetime", msg("结束时间"), msg("停止、推全或保留原版的时间。")),
+      prop(tx, "owner", "user", msg("负责人"), msg("建这个测试的人；判出胜者的提醒发给他。")),
+      ...site,
+      testId,
+      prop(tx, "page_id", "identifier", msg("落地页编号"), msg("落地页在 Kumi 资产库里的编号，landing_page_ 开头（技术细节；按落地页筛选用「落地页」名字更直观）。"), { index: true }),
+      prop(tx, "plan_id", "identifier", msg("企划编号"), msg("页面是从哪份企划做出来的（技术细节）；不是从企划做的为空。")),
+    ],
+  };
+  const variant: ObjectTypeDef = {
+    name: AB_VARIANT_TYPE,
+    title: tx(msg("测试版本")),
+    synonyms: ["测试版本", "版本 B", "原版", "对照组", "variant", "テストパターン"],
+    description: tx(msg("A/B 测试里的两个版本（原版、版本 B）从发布到今天的成绩：多少人看到、多少人达成、达成率、比原版提升多少、胜率。比两个版本谁好就用它。")),
+    kind: "entity",
+    origin: "native",
+    storage: "stored",
+    primaryKey: ["test_id", "variant"],
+    titleProperty: "label",
+    properties: [
+      prop(tx, "label", "text", msg("版本"), msg("哪个测试的哪个版本，例如「首屏信赖诉求 · 版本 B」。")),
+      prop(tx, "test_name", "text", msg("测试名"), msg("属于哪个 A/B 测试。"), { index: true }),
+      prop(tx, "variant", "single_select", msg("版本"), msg("原版（对照组）或版本 B。"), { options: variantOptions(tx) }),
+      n("traffic", msg("流量（%）"), msg("真实访客里分给这个版本的比例。")),
+      n("visitors", msg("曝光人数"), msg("从发布到今天看到这个版本的人数（去重）。"), { min: 0 }),
+      n("conversions", msg("达成人数"), msg("看到这个版本、又完成了转化目标的人数（去重）。"), { min: 0 }),
+      n("conversion_rate", msg("达成率（%）"), msg("达成人数 ÷ 曝光人数。")),
+      n("uplift", msg("提升（%）"), msg("版本 B 的达成率比原版高多少（相对值）；原版为空。")),
+      n("win_rate", msg("胜率（%）"), msg("这个版本比另一个更好的把握（Ptengine 算的）；每个版本曝光满 100 人才有。")),
+      prop(tx, "is_winner", "boolean", msg("胜出"), msg("判胜条件全部满足、这个版本胜出。")),
+      ...site,
+      testId,
+    ],
+  };
+  const daily: ObjectTypeDef = {
+    name: AB_DAILY_TYPE,
+    title: tx(msg("测试日成绩")),
+    synonyms: ["测试日成绩", "A/B 测试每天", "每日成绩", "daily test results", "日別テスト成績"],
+    description: tx(msg("A/B 测试每个版本每天的成绩：这一天多少人看到、多少人达成、达成率。看「版本 B 这几天是不是一直比原版好」「哪天开始拉开差距」就用它。")),
+    kind: "event",
+    origin: "native",
+    storage: "stored",
+    primaryKey: ["test_id", "variant", "day"],
+    titleProperty: "label",
+    timeProperty: "day",
+    properties: [
+      prop(tx, "label", "text", msg("日成绩"), msg("哪个测试、哪个版本、哪一天。")),
+      prop(tx, "test_name", "text", msg("测试名"), msg("属于哪个 A/B 测试。"), { index: true }),
+      prop(tx, "variant", "single_select", msg("版本"), msg("原版（对照组）或版本 B。"), { options: variantOptions(tx) }),
+      prop(tx, "day", "date", msg("日期"), msg("哪一天（档案时区）。"), { required: true }),
+      n("visitors", msg("曝光人数"), msg("这一天看到这个版本的人数（当天去重；跨天来过的同一个人每天各算一次）。"), { min: 0 }),
+      n("conversions", msg("达成人数"), msg("这一天看到这个版本、又完成了转化目标的人数（当天去重）。"), { min: 0 }),
+      n("conversion_rate", msg("达成率（%）"), msg("这一天的达成人数 ÷ 曝光人数。")),
+      ...site,
+      testId,
+    ],
+  };
+  const link = (name: string, from: string, to: string, keys: string[], description: string): LinkDef => ({
+    name,
+    from,
+    to,
+    title: tx(msg("link-verb::属于")),
+    inverseTitle: tx(msg("link-verb::有")),
+    cardinality: "many_to_one",
+    basis: "foreign_key",
+    foreignKey: { from: keys, to: keys },
+    description: tx(description),
+  });
+  return {
+    types: [test, variant, daily],
+    links: [
+      link("ab_test_variant_test", AB_VARIANT_TYPE, AB_TEST_TYPE, ["test_id"], msg("每个测试版本按测试编号对应到它的 A/B 测试。")),
+      link("ab_test_daily_variant", AB_DAILY_TYPE, AB_VARIANT_TYPE, ["test_id", "variant"], msg("每天的成绩按测试编号与版本对应到测试版本。")),
+    ],
+  };
+}
+
+/** A/B 测试的指标：按版本看的达成率（从发布到今天，没有时间维度）与每天的成绩 */
+function abMetrics(tx: Tx, o: PackFragmentInput): MetricDef[] {
+  const variantDims = [AB_VARIANT_TYPE, "test_name", "variant", "site"];
+  const dailyDims = ["test_name", "variant", "site", "date"];
+  return [
+    metric(tx, o, { name: "ab_conversion_rate", title: msg("测试版本达成率"), synonyms: ["达成率", "转化率", "测试转化率", "conversion rate", "CV 率"], description: msg("A/B 测试每个版本从发布到今天的达成率：达成人数 ÷ 曝光人数（都是去重的人数）。"), type: "ratio", numerator: "ab_conversions", denominator: "ab_visitors", dimensions: variantDims, perspective: "platform", format: "percent", grains: [] }),
+    metric(tx, o, { name: "ab_daily_visitors", title: msg("每日测试曝光人数"), synonyms: ["每天曝光", "daily visitors"], description: msg("A/B 测试每个版本每天看到的人数（当天去重）。"), type: "simple", measure: "ab_daily_visitors", dimensions: dailyDims, perspective: "platform", format: "number" }),
+    metric(tx, o, { name: "ab_daily_conversions", title: msg("每日测试达成人数"), synonyms: ["每天达成", "daily conversions"], description: msg("A/B 测试每个版本每天达成转化目标的人数（当天去重）。"), type: "simple", measure: "ab_daily_conversions", dimensions: dailyDims, perspective: "platform", format: "number" }),
+    metric(tx, o, { name: "ab_daily_conversion_rate", title: msg("每日测试达成率"), synonyms: ["每天达成率", "daily conversion rate"], description: msg("A/B 测试每个版本每天的达成率：当天的达成人数 ÷ 当天的曝光人数。"), type: "ratio", numerator: "ab_daily_conversions", denominator: "ab_daily_visitors", dimensions: dailyDims, perspective: "platform", format: "percent" }),
+  ];
+}
+
 export const ptenginePack: PlatformPack = {
   platform: "ptengine",
   version: PTENGINE_PACK_VERSION,
@@ -227,6 +402,7 @@ export const ptenginePack: PlatformPack = {
     const visits = visitProps(tx);
     const utm = () => prop(tx, "utm_campaign", "text", msg("活动参数（UTM）"), msg("访问带的 utm_campaign（广告给落地页加的活动参数）；没带参数的访问记为 (not set)。"), { synonyms: ["UTM", "utm_campaign", "活动参数", "キャンペーンパラメータ"] });
     const daily = (x: Omit<ObjectTypeDef, "kind" | "origin" | "storage" | "timeProperty">): ObjectTypeDef => ({ ...x, kind: "event", origin: "source", storage: "live", timeProperty: "visit_date" });
+    const ab = abTestTypes(tx);
     const types: ObjectTypeDef[] = [
       daily({
         name: "site_visit_daily",
@@ -334,6 +510,7 @@ export const ptenginePack: PlatformPack = {
         sources: [s({ id: "ptengine_utm_campaigns", input: query({ dimension: "campaign", timeRange: { key: "lastDays", days: 90 }, limit: 1000 }), map: { utm_campaign: dimValue("/campaign"), sessions_90d: "/sessions" } })],
       },
       blockType(tx, o.integration),
+      ...ab.types,
     ];
     const daily_dims = (...xs: string[]) => [...xs, "date"];
     const ratio = (name: string, title: string, synonyms: string[], description: string, numerator: string, denominator: string, dimensions: string[], format: "percent" | "number" = "percent") =>
@@ -369,6 +546,7 @@ export const ptenginePack: PlatformPack = {
           foreignKey: { from: ["utm_campaign"], to: ["utm_campaign"] },
           description: tx(msg("每天的留资 / 转化按活动参数自动对应到活动参数（UTM）。")),
         },
+        ...ab.links,
       ],
       constraints: [],
       guidance: [
@@ -393,6 +571,16 @@ export const ptenginePack: PlatformPack = {
             ),
           ),
           triggers: ["区块", "第几块", "流失率", "曝光率", "停留", "block", "セクション", "離脱"],
+        },
+        {
+          name: "ptengine_abtest_note",
+          on: AB_TEST_TYPE,
+          text: tx(
+            msg(
+              "A/B 测试判出胜者要同时满足：每个版本曝光满 100 人、每个版本达成人数不少于判胜条件（至少 30）、测试天数够、领先版本的胜率达到门槛。没判出时只能说「现在领先」，不能说谁赢了。「测试版本」里的人数是从发布到今天去重的；「测试日成绩」是每天各自去重的，几天相加会比去重的人数多，算整段的达成率用「测试版本」。提升是相对值（版本 B 的达成率 ÷ 原版的 − 1）。",
+            ),
+          ),
+          triggers: ["A/B", "测试", "版本 B", "胜出", "胜率", "达成率", "A/Bテスト"],
         },
       ],
       measures: [
@@ -420,6 +608,10 @@ export const ptenginePack: PlatformPack = {
         { name: "block_cmp_exits", on: BLOCK_TYPE, agg: "sum", property: "exits", filter: BLOCK_COMPARABLE, title: tx(msg("区块流失次数（两版都有数的区块）")) },
         { name: "block_cmp_prev_impressions", on: BLOCK_TYPE, agg: "sum", property: "prev_impressions", filter: BLOCK_COMPARABLE, title: tx(msg("上一版区块曝光次数（两版都有数的区块）")) },
         { name: "block_cmp_prev_exits", on: BLOCK_TYPE, agg: "sum", property: "prev_exits", filter: BLOCK_COMPARABLE, title: tx(msg("上一版区块流失次数（两版都有数的区块）")) },
+        { name: "ab_visitors", on: AB_VARIANT_TYPE, agg: "sum", property: "visitors", title: tx(msg("测试曝光人数")) },
+        { name: "ab_conversions", on: AB_VARIANT_TYPE, agg: "sum", property: "conversions", title: tx(msg("测试达成人数")) },
+        { name: "ab_daily_visitors", on: AB_DAILY_TYPE, agg: "sum", property: "visitors", title: tx(msg("每日测试曝光人数")) },
+        { name: "ab_daily_conversions", on: AB_DAILY_TYPE, agg: "sum", property: "conversions", title: tx(msg("每日测试达成人数")) },
       ],
       metrics: [
         simple("site_visits", msg("网站访问次数"), ["访问量", "访问次数", "会话数", "流量", "sessions", "visits", "セッション数", "訪問数"], msg("整个网站的访问次数（会话数），回答「网站来了多少访问」。"), "site_visits", site),
@@ -436,6 +628,7 @@ export const ptenginePack: PlatformPack = {
         simple("goal_conversions", msg("留资数"), ["留资", "线索数", "转化人数", "表单提交数", "leads", "conversions", "リード数", "CV 数"], msg("完成「留资 / 转化目标」的人数（按天、按活动参数相加），回答「来了多少线索」。"), "goal_converters", campaign),
         ratio("goal_conversion_rate", msg("留资率"), ["转化率", "留资转化率", "lead rate", "conversion rate", "CVR", "CV 率"], msg("来过网站的人里有多少完成了留资 / 转化目标：留资数 ÷ 活跃访客。"), "goal_converters", "goal_active_visitors", campaign),
         ...blockMetrics(tx, o),
+        ...abMetrics(tx, o),
       ],
       actions: [],
     };

@@ -182,6 +182,8 @@ export const SLPO_CONFIGS_QUERY =
 export const SLPO_CREATE_MUTATION = "mutation createSlpoConfig($input: PageAnalysisConfigInput!) { createSlpoConfig(input: $input) { id profileId url deviceType } }";
 export const SLPO_SAVE_MUTATION = "mutation updateSlpoConfig($input: PageAnalysisConfigSavingInput!) { updateSlpoConfig(input: $input) }";
 export const SLPO_DELETE_BLOCKS_MUTATION = "mutation deletePageAnalysisBE($input: [PageAnalysisConfigSavingInput!]!) { deletePageAnalysisBE(input: $input) }";
+// i18n-ignore：结构 · Ptengine 体验记录版本编号（uuid；A/B 测试版本 B 的区块配置桶 engageVersion；没命中就拒绝）
+export const ENGAGE_VERSION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** 区块配置写哪几种设备（Ptengine DeviceEnum） */
 export const SLPO_DEVICES = ["PC", "MOBILE"] as const;
 /** 一份配置最多多少块（Kumi 页面的顶层区块） */
@@ -211,12 +213,14 @@ export function blockConfigInputProblem(query: string, variables: Record<string,
   const create = query === SLPO_CREATE_MUTATION;
   if (!create && query !== SLPO_SAVE_MUTATION) return "document";
   if (!plainObj(input)) return "input";
-  const allowed = create ? ["profileId", "url", "deviceType", "name"] : ["id", "name", "blocks"];
+  // engageVersion：A/B 测试版本 B 的配置桶（Ptengine 体验记录里版本 B 的编号，page-analysis.service.ts:388 / :594-632 按它分桶；Task 23）
+  const allowed = create ? ["profileId", "url", "deviceType", "name", "engageVersion"] : ["id", "name", "blocks"];
   if (Object.keys(input).some((k) => !allowed.includes(k))) return "field";
   if (input.name !== undefined && (typeof input.name !== "string" || input.name.length > 120)) return "name";
   if (create) {
     if (typeof input.profileId !== "string" || typeof input.url !== "string" || !/^https?:\/\//.test(input.url) || input.url.length > 2048) return "target";
     if (!(SLPO_DEVICES as readonly unknown[]).includes(input.deviceType)) return "device";
+    if (input.engageVersion !== undefined && !(typeof input.engageVersion === "string" && ENGAGE_VERSION_ID_RE.test(input.engageVersion))) return "engage_version";
     return null;
   }
   if (!isInt(input.id)) return "id";
@@ -313,11 +317,14 @@ export async function ptengineRenew(token: string, signal?: AbortSignal): Promis
   return r.body.token;
 }
 
-/** 区块配置查询的正文检查：只认 SLPO_CONFIGS_QUERY，where 每项只有 profileId / url / deviceType（不收 blockScreenshot：带了 Ptengine 会截图并回写库） */
+/** 区块配置查询的正文检查：只认 SLPO_CONFIGS_QUERY，where 每项只有 profileId / url / deviceType / engageVersion（版本 B 的配置桶）（不收 blockScreenshot：带了 Ptengine 会截图并回写库） */
 export function blockConfigQueryProblem(query: string, variables: Record<string, unknown>): string | null {
   if (query !== SLPO_CONFIGS_QUERY) return "document";
   const keys = Object.keys(variables);
   if (keys.length !== 1 || keys[0] !== "where" || !Array.isArray(variables.where) || !variables.where.length || variables.where.length > 4) return "variables";
-  for (const w of variables.where) if (!plainObj(w) || Object.keys(w).some((k) => !["profileId", "url", "deviceType"].includes(k))) return "where";
+  for (const w of variables.where) {
+    if (!plainObj(w) || Object.keys(w).some((k) => !["profileId", "url", "deviceType", "engageVersion"].includes(k))) return "where";
+    if (w.engageVersion !== undefined && !(typeof w.engageVersion === "string" && ENGAGE_VERSION_ID_RE.test(w.engageVersion))) return "where";
+  }
   return null;
 }

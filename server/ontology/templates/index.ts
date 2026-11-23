@@ -13,7 +13,7 @@ import type { StandardPlatform } from "../../../shared/ontology/standard-actions
 import { emptyDef, isMetricReuse, type MetricDef, type OntologyDef } from "../../../shared/ontology/types.ts";
 import { referencedMetrics } from "../../../shared/ontology/version.ts";
 import { packOf, withoutActions } from "../packs/index.ts";
-import { BLOCK_PAGE_LINK, BLOCK_TYPE, blockPageLink } from "../packs/ptengine.ts";
+import { AB_PAGE_LINK, AB_TEST_TYPE, abTestPageLink, BLOCK_PAGE_LINK, BLOCK_TYPE, blockPageLink } from "../packs/ptengine.ts";
 import { b2bTemplate } from "./b2b.ts";
 import { dtcTemplate } from "./dtc.ts";
 import type { ActionPick, MarketingTemplate, PlatformRole, TemplateBuild, TemplateId, TemplateObject, TemplateQuestion } from "./types.ts";
@@ -310,6 +310,8 @@ export function withSiteLinks(def: OntologyDef, locale?: Locale): OntologyDef {
     });
   // 落地页区块（Ptengine 数据包 v3）→ Kumi 落地页（发布页面时建的原生类型）
   if (has(BLOCK_TYPE) && has("landing_page") && !def.links.some((l) => l.name === BLOCK_PAGE_LINK)) def.links.push(blockPageLink(tx));
+  // A/B 测试（Ptengine 数据包 v4）→ Kumi 落地页
+  if (has(AB_TEST_TYPE) && has("landing_page") && !def.links.some((l) => l.name === AB_PAGE_LINK)) def.links.push(abTestPageLink(tx));
   return def;
 }
 

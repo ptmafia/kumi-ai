@@ -31,7 +31,7 @@ import { SeoSection } from "./SeoSection";
 import { AbTestSection } from "@/features/abtests/AbTestSection";
 import { useAbTests } from "@/features/abtests/useAbTests";
 import { AbPageLiveContext } from "@/features/abtests/host";
-import { AB_TEST_LIVE } from "../../../../shared/abtests/schema.ts";
+import { abPageLive } from "@/features/abtests/model";
 
 /** 发布页的分区（#/landing-pages/:id/publish[/seo|/audit]）：缺省「地址与版本」就是原来的发布页 */
 export const LP_PUBLISH_SECTIONS = ["main", "seo", "audit"] as const;
@@ -98,9 +98,9 @@ export function LandingPagePublishPage({ record, canEdit, section: rawSection, o
   const [publishOpen, setPublishOpen] = useState(false);
   const [pickRequest, setPickRequest] = useState(0);
   const clearPick = useCallback(() => setPickRequest(0), []);
-  // 这页的 A/B 测试（「A/B 测试」小节与下面的冻结说明共用）：进入发布后（发布中 / 测试中 / 推全中）发布新版本、换地址、下线都不行（Task 21）
+  // 这页的 A/B 测试（「A/B 测试」小节与下面的说明共用）：进入发布后换地址、下线都不行；测试中照常发布新版本（测试中的块两版都锁定），发布中 / 推全中 / 正在改流量或停止时也不能发布（Task 21、23）
   const ab = useAbTests(record.id);
-  const pageLive = ab.test && AB_TEST_LIVE.includes(ab.test.status) ? t("这页正在 A/B 测试：结束或推全之后再发布新版本、换地址或下线") : null;
+  const pageLive = abPageLive(ab.test);
   const requestPublish = () => {
     const blocking = check ? check.blocking.filter((b) => b.rule !== TITLE_RULE).length : null;
     if (blocking === 0) return setPublishOpen(true);
@@ -188,7 +188,7 @@ function PublishBar({ record, canEdit, check, everPublished, pending, open, setO
       )}
       {pageLive && (canEdit || published) && (
         <p className="m-0 w-full text-caption text-warn-fg" data-lp-publish-live>
-          {pageLive}
+          {pageLive.note}
         </p>
       )}
       {canEdit && <PublishDialog open={open} onOpenChange={setOpen} record={record} again={offlineNow} pending={pending} suggestedTitle={check?.suggestedTitle ?? record.name} onRecord={onRecord} onDone={onChanged} onResult={onResult} />}
@@ -199,7 +199,7 @@ function PublishBar({ record, canEdit, check, everPublished, pending, open, setO
         description={t("下线后地址打不开，广告点进来会看到「找不到页面」。版本和数据都保留，随时可以再发布。")}
         confirmLabel={t("下线")}
         tone="danger"
-        blockedReason={pageLive}
+        blockedReason={pageLive?.address ?? null}
         errorPrefix={t("没能下线：")}
         onConfirm={async () => {
           await unpublishLandingPage(record.id);
@@ -247,13 +247,13 @@ function PublishDialog({ open, onOpenChange, record, again, pending, suggestedTi
       await onDone();
     } catch (e) {
       const err = e as { code?: string; message: string };
-      if (err.code === "abtest_page_live") setRefused(err.message);
+      if (err.code === "abtest_page_live" || err.code === "abtest_block_locked") setRefused(err.message);
       else toast.error(err.message);
     } finally {
       setBusy(false);
     }
   };
-  const live = refused ?? pageLive;
+  const live = refused ?? (pending?.target ? pageLive?.address : pageLive?.version) ?? null;
   return (
     <Dialog open={open} onOpenChange={(v) => !busy && onOpenChange(v)}>
       <DialogContent size="md">

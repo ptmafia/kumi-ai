@@ -39,10 +39,12 @@ const BUSY_RETRY_MS = 5_000;
 const BUSY_MAX_WAITS = 12;
 
 type Payload = { v: 1; by: string; ui: Locale; action: "publish" | "discard"; seq: number; waits: number };
-const parsePayload = (raw: string | null | undefined): Payload | null => {
+/** 同一个任务种类也跑测试中的改流量 / 停止（server/abtests/running.ts；键都是测试 id，同一个测试的这些操作串行） */
+type AnyPayload = Payload | import("./running.ts").RunningPayload;
+const parsePayload = (raw: string | null | undefined): AnyPayload | null => {
   try {
-    const p = JSON.parse(String(raw ?? "")) as Payload;
-    return p && p.v === 1 && (p.action === "publish" || p.action === "discard") && typeof p.by === "string" ? p : null;
+    const p = JSON.parse(String(raw ?? "")) as AnyPayload;
+    return p && p.v === 1 && (p.action === "publish" || p.action === "discard" || p.action === "traffic" || p.action === "stop") && typeof p.by === "string" ? p : null;
   } catch {
     return null;
   }
@@ -481,7 +483,11 @@ async function runPublish(sys: Context, key: string, p: Payload, signal: AbortSi
     }
   }
   const ok = await S.transitionAbTest(sys.workspaceId, row.id, "publishing", "running", { stage: null, error: null, publishedAt: now() });
-  if (ok) await audit({ ...actor }, "ab_test.published", row.id, { engageId: row.engageId, engageVersion: row.engageVersion, sid: row.sid }).catch(() => undefined);
+  if (ok) {
+    await audit({ ...actor }, "ab_test.published", row.id, { engageId: row.engageId, engageVersion: row.engageVersion, sid: row.sid }).catch(() => undefined);
+    // 测试中：日成绩开始同步、判出胜者的提醒规则、版本 B 的区块配置（Task 23；都不影响发布结果）
+    await (await import("./ontology.ts")).onAbTestRunning(actor, row.id, p.ui).catch((e) => log.warn("[abtests] 测试开始后的本体与提醒没接上", { id: row!.id, err: e instanceof Error ? e.message : String(e) }));
+  }
   return { nextRunAt: null };
 }
 
@@ -544,8 +550,12 @@ export async function registerAbTestPublishJob(): Promise<void> {
     async handler(sys, job, o) {
       const p = parsePayload(job.payload);
       if (!p) return { nextRunAt: null };
-      if (p.action === "discard") return runDiscard(sys, job.key, p, o.signal);
-      return runPublish(sys, job.key, p, o.signal);
+      if (p.action === "traffic" || p.action === "stop") {
+        const R = await import("./running.ts");
+        return p.action === "traffic" ? R.runTraffic(sys, job.key, p, o.signal) : R.runStop(sys, job.key, p, o.signal);
+      }
+      if (p.action === "discard") return runDiscard(sys, job.key, p as Payload, o.signal);
+      return runPublish(sys, job.key, p as Payload, o.signal);
     },
   });
 }

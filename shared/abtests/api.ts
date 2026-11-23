@@ -27,11 +27,16 @@
  *                                                       要登录使用，API Key 403 abtest_login_required；原版刚发布了新版本 409 abtest_base_outdated。后台编排 lp_abtest_publish，进度看 publish）
  *   POST   /api/ab-tests/:id/publish/retry                → AbTestView（发布 / 放弃发布停在某一步失败：从那一步接着做；没有失败 409 abtest_not_failed）
  *   POST   /api/ab-tests/:id/publish/discard              → AbTestView（放弃发布：删掉 Ptengine 里的草稿（建过的话）、测试回到草稿、页面恢复单版；只在发布失败时，409 abtest_cannot_discard）
+ *   GET    /api/ab-tests/:id/report[?refresh=1]           → AbTestReport（进行中的报告与判胜、区块成绩按版本切、在 Ptengine 打开报告；契约见 shared/abtests/report.ts）
+ *   GET    /api/ab-tests/:id/traffic-plan?b=N             → AbTrafficPlan（改流量的确认卡）；POST /api/ab-tests/:id/traffic { b, fingerprint } → AbTestView；POST …/traffic/cancel → AbTestView
+ *   GET    /api/ab-tests/:id/stop-plan                    → AbStopPlan（停止的确认卡）；POST /api/ab-tests/:id/stop { fingerprint, conclusion } → AbTestView
+ *   POST   /api/ab-tests/:id/running/retry                → AbTestView（改流量 / 停止停在某一步失败：从那一步接着做）
  * 回收站、彻底删除走资产接口（/api/assets/:id …）：进行中的（发布中 / 测试中 / 推全中）409 abtest_running；分享、转移所有权 400 abtest_visibility_follows_page。
  */
 import type { AnalysisAction, AnalysisStateKind } from "../landing-pages/block-metrics.ts";
 import type { AbEngageVersion, AbTestSettings, AbTestStatus } from "./schema.ts";
 import type { AbPublishProgress } from "./publish.ts";
+import type { AbConclusion, AbRunningProgress } from "./report.ts";
 
 /**
  * 前提检查不满足的原因（按检查顺序，取第一个）：
@@ -117,6 +122,10 @@ export type AbTestView = AbTestSummary & {
   /** 页面现在的线上版本；草稿阶段原版发布了新版本时与 baseVersion 不同（baseOutdated），要先「对齐到新的线上版本」（POST /ab-tests/:id/align） */
   publishedVersion: number | null;
   baseOutdated: boolean;
+  /** 测试中改流量 / 停止的进度（shared/abtests/report.ts；别的时候 null） */
+  running: AbRunningProgress | null;
+  /** 测试结论（停止时可选记「未判出胜者」；Task 24 推全 / 保留原版记谁胜出） */
+  conclusion: AbConclusion | null;
 };
 
 /** 对齐到新线上版本时的冲突块：both_changed 两边都改了 / removed_live 新线上版本里删了这块 / id_taken 新线上版本里已有同 id 的块 */

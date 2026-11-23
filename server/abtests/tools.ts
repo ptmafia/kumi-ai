@@ -7,6 +7,9 @@
  *                   有阻止项时不出卡、原因交给模型；确认后执行前核对卡上的指纹（期间版本 B / 设置 / 档案 / 目标变了 → 不发布，让模型重新出卡）；
  *                   发布失败停在某一步时再调一次 = 从那一步接着做（同样要确认）
  *   abtest_discard  放弃一次失败的发布（forced 确认卡，Solo 也要人确认）：删掉 Ptengine 里的草稿、页面恢复只有原版、测试回到草稿
+ *   abtest_traffic  测试中改流量（forced 确认卡；卡与界面的改流量对话框同一份，server/abtests/running.ts trafficPlan；Task 23）
+ *   abtest_stop     停止测试（forced 确认卡：停掉 Ptengine 里的投放、页面恢复只有原版、可选记结论「未判出胜者」；stopPlan；Task 23）
+ * abtest_status 在测试中 / 结束后多给报告摘要（每个版本的曝光、达成、达成率、提升、胜率与判胜进度，server/abtests/report.ts）；abtest_update 写假设前先看 changeSummary（改了哪几块的人话）。
  * 什么时候有：落地页搭建里（compileModuleTools 的 lpTools），跟着技能 landing-page-analysis 按需激活（family "skill"）：首轮不进，落地页搭建的首轮工具数与系统提示词不变；
  * 用户用芯片 / 斜杠选了这个技能时首轮就有。用法写在技能的 references/abtests.md，工具说明只一句话。
  * 一律以运行用户本人的权限操作（去掉运行内部的 trusted）：编辑者以上、对页面 edit；发布还要对档案 edit、登录使用。
@@ -23,7 +26,9 @@ import { abGoalSchema, abWinRuleSchema, type AbTestSettingsPatch } from "../../s
 import type { AbPublishPlan } from "../../shared/abtests/publish.ts";
 
 /** 服务端步骤名（审批、事件用；会话里的步骤名由前端 conversation/labels.ts 生成） */
-export const ABTEST_TOOL_LABELS = { abtest_status: "查看 A/B 测试", abtest_create: "新建 A/B 测试", abtest_update: "改 A/B 测试设置", abtest_publish: "发布 A/B 测试", abtest_discard: "放弃发布 A/B 测试" } as const;
+export const ABTEST_TOOL_LABELS = { abtest_status: "查看 A/B 测试", abtest_create: "新建 A/B 测试", abtest_update: "改 A/B 测试设置", abtest_publish: "发布 A/B 测试", abtest_discard: "放弃发布 A/B 测试", abtest_traffic: "改 A/B 测试流量", abtest_stop: "停止 A/B 测试" } as const;
+/** 对真实访客生效 / 删 Ptengine 记录：一律人确认（Solo、免确认名单都不放行） */
+const FORCED = new Set<string>(["abtest_publish", "abtest_discard", "abtest_traffic", "abtest_stop"]);
 type Name = keyof typeof ABTEST_TOOL_LABELS;
 
 type Kit = {
@@ -68,6 +73,34 @@ async function testForModel(ctx: Context, id: string) {
   const S = await import("./service.ts");
   const v = await S.abTestView(asUser(ctx), id, "zh");
   const ch = await S.abTestChanges(asUser(ctx), id);
+  // 改了哪几块的人话（「「首屏」限时 ¥99 → 敏感肌也安心」；写假设、测试名时照它写）：草稿时按现在的版本 B 现算，算不出（对照组过时、版本 B 有问题）就不给
+  let changeSummary: string[] | null = null;
+  try {
+    const { abTestChangeList } = await import("./diff.ts");
+    const { summaryLines } = await import("../../shared/abtests/diff.ts");
+    const { loadAbTest } = await import("./service.ts");
+    changeSummary = summaryLines((await abTestChangeList(asUser(ctx), (await loadAbTest(asUser(ctx), id, "view")).row)).entries, "zh");
+  } catch {
+    changeSummary = null;
+  }
+  let report: Record<string, unknown> | null = null;
+  if (!["draft", "publishing"].includes(v.status)) {
+    const { abTestReport } = await import("./report.ts");
+    const r = await abTestReport(asUser(ctx), id, "zh").catch(() => null);
+    if (r?.judgement)
+      report = {
+        days: r.judgement.days,
+        verdict: r.judgement.status,
+        winner: r.judgement.winner,
+        leader: r.judgement.leader,
+        versions: r.judgement.versions.map((x) => ({ version: x.key === "b" ? "版本 B" : "原版", visitors: x.visitors, conversions: x.conversions, rate: x.rate, uplift: x.uplift, winRate: r.judgement!.winRateAvailable ? x.winRate : null, visitorsShort: x.visitorsShort, conversionsShort: x.conversionsShort })),
+        conditions: r.judgement.conditions,
+        estimateDays: r.judgement.estimateDays,
+        ...(r.blocks?.headline ? { blockHeadline: r.blocks.headline } : {}),
+        goal: r.goal?.name ?? null,
+      };
+    else if (r) report = { state: r.state, problem: r.problem?.message ?? null };
+  }
   return {
     id: v.id,
     name: v.name,
@@ -77,9 +110,13 @@ async function testForModel(ctx: Context, id: string) {
     settings: v.settings,
     variantRev: v.variantRev,
     changedBlocks: ch.blocks.map((b) => ({ id: b.id, name: b.name, change: b.change })),
+    ...(changeSummary ? { changeSummary } : {}),
     ...(v.baseOutdated ? { baseOutdated: true } : {}),
     ...(v.publish ? { publish: v.publish } : {}),
-    ...(v.error && !v.publish ? { lastError: v.error } : {}),
+    ...(v.running ? { running: v.running } : {}),
+    ...(v.conclusion ? { conclusion: v.conclusion } : {}),
+    ...(report ? { report } : {}),
+    ...(v.error && !v.publish && !v.running ? { lastError: v.error } : {}),
   };
 }
 
@@ -100,7 +137,7 @@ const pageRef = Type.String({ maxLength: 80, description: "落地页的资产 id
 export async function compileAbTestTools(tc: ToolContext, kit: Kit): Promise<KumiTool<ToolContext>[]> {
   for (const name of Object.keys(ABTEST_TOOL_LABELS) as Name[]) {
     tc.labels.set(name, ABTEST_TOOL_LABELS[name]);
-    tc.approvalPolicy.set(name, () => name === "abtest_publish" || name === "abtest_discard");
+    tc.approvalPolicy.set(name, () => FORCED.has(name));
     kit.markIdempotent(tc, name, name === "abtest_status");
   }
   // 发布对真实访客生效：一律人确认（Solo、免确认名单都不放行）
@@ -109,6 +146,10 @@ export async function compileAbTestTools(tc: ToolContext, kit: Kit): Promise<Kum
   // 放弃发布要删 Ptengine 里的记录：同样一律人确认
   // i18n-ignore：给模型看的说明（确认卡上的原因）
   tc.forced.set("abtest_discard", async () => "放弃发布会删掉 Ptengine 里的 A/B 测试草稿，要用户先确认");
+  // i18n-ignore：给模型看的说明（确认卡上的原因）
+  tc.forced.set("abtest_traffic", async () => "改测试中的流量会改变真实访客分到两个版本的比例，要用户先确认");
+  // i18n-ignore：给模型看的说明（确认卡上的原因）
+  tc.forced.set("abtest_stop", async () => "停止测试会停掉 Ptengine 里的投放、页面恢复只有原版，要用户先确认");
 
   /** 确认卡（与界面的发布对话框同一份）；有阻止项不出卡、原因交给模型 */
   (tc.previews ??= new Map()).set("abtest_publish", async (raw: unknown): Promise<PreviewView> => {
@@ -132,6 +173,30 @@ export async function compileAbTestTools(tc: ToolContext, kit: Kit): Promise<Kum
     return { component: "abtest_publish", data: plan as unknown as Record<string, unknown>, impact: [], editable: [], schema: {}, fields: {}, warnings: [] };
   });
 
+  /** 改流量 / 停止的确认卡（与界面的对话框同一份）；有阻止项不出卡、原因交给模型 */
+  const runningPreview = (component: "abtest_traffic" | "abtest_stop") => async (raw: unknown): Promise<PreviewView> => {
+    const p = (raw ?? {}) as { id?: unknown; trafficB?: unknown };
+    let plan: { blocking: { code: string; text: string }[]; testId: string };
+    try {
+      const id = await testIdOf(tc.ctx, String(p.id ?? ""));
+      const R = await import("./running.ts");
+      plan = component === "abtest_traffic" ? await R.trafficPlan(asUser(tc.ctx), id, Number(p.trafficB), await userUi(tc.ctx)) : await R.stopPlan(asUser(tc.ctx), id, await userUi(tc.ctx));
+    } catch (e) {
+      if (e instanceof Refusal) throw new CallRefused(JSON.stringify({ ok: false, ...e.extra, message: e.message }));
+      if (e instanceof ApiError) throw new CallRefused(JSON.stringify({ ok: false, ...(e.code ? { error: e.code } : {}), message: zh(e) }));
+      throw e;
+    }
+    if (plan.blocking.length) {
+      const R = await import("./running.ts");
+      const zhPlan = component === "abtest_traffic" ? await R.trafficPlan(asUser(tc.ctx), plan.testId, Number(p.trafficB), "zh") : await R.stopPlan(asUser(tc.ctx), plan.testId, "zh");
+      // i18n-ignore：给模型看的拒绝原因
+      throw new CallRefused(JSON.stringify({ ok: false, error: "abtest_running_blocked", blocking: zhPlan.blocking, message: "现在做不了（没有出确认卡）：按 blocking 告诉用户原因；要用户在 Ptengine 或界面里做的照原因说，不要换个写法硬试。" }));
+    }
+    return { component, data: plan as unknown as Record<string, unknown>, impact: [], editable: [], schema: {}, fields: {}, warnings: [] };
+  };
+  tc.previews.set("abtest_traffic", runningPreview("abtest_traffic"));
+  tc.previews.set("abtest_stop", runningPreview("abtest_stop"));
+
   const ok = (v: unknown) => kit.textResult({ ok: true, ...(v as object) });
   const refused = (message: string, extra: Record<string, unknown> = {}) => ({ ...kit.textResult({ ok: false, ...extra, message }), isError: true }) as AgentToolResult<Record<string, never>>;
   const guarded =
@@ -154,7 +219,8 @@ export async function compileAbTestTools(tc: ToolContext, kit: Kit): Promise<Kum
     const until = Date.now() + ms;
     for (;;) {
       const r = await repo(AbTests).findOne({ where: { id, workspaceId: ctx.workspaceId }, select: { id: true, status: true, error: true, stage: true } });
-      if (!r || r.error || (r.status !== "publishing" && !(r.status === "draft" && r.stage === "discard_redeploy")) || Date.now() > until) return;
+      const busy = r && !r.error && (r.status === "publishing" || (r.status === "draft" && r.stage === "discard_redeploy") || ["traffic_save", "traffic_publish", "stop_pause", "stop_redeploy"].includes(r.stage ?? ""));
+      if (!busy || Date.now() > until) return;
       await new Promise((res) => setTimeout(res, 400));
     }
   };
@@ -235,7 +301,7 @@ export async function compileAbTestTools(tc: ToolContext, kit: Kit): Promise<Kum
       if (p.winRule !== undefined) {
         const w = abWinRuleSchema.safeParse(p.winRule);
         // i18n-ignore：给模型看的拒绝原因
-        if (!w.success) throw new Refusal("winRule 的范围不对：minConversions 1–1000000、minDays 1–365、minWinRate 50–99.9。", { error: "invalid_win_rule" });
+        if (!w.success) throw new Refusal("winRule 的范围不对：minConversions 30–1000000、minDays 1–365、minWinRate 50–99.9。", { error: "invalid_win_rule" });
         settings.winRule = w.data;
       }
       const { updateAbTest } = await import("./service.ts");
@@ -304,7 +370,76 @@ export async function compileAbTestTools(tc: ToolContext, kit: Kit): Promise<Kum
     }),
   };
 
-  const tools = [status, create, update, publish, discard];
+  /** 确认卡上的指纹（这次调用的确认记录）：没经过确认卡就不做 */
+  const confirmedFingerprint = async (t: ToolContext, callId: string): Promise<string> => {
+    const { repo } = await import("../db/data-source.ts");
+    const { Actions } = await import("../db/entities.ts");
+    const act = await repo(Actions).findOne({ where: { workspaceId: t.ctx.workspaceId, runId: t.runId, toolCallId: callId }, select: { id: true, preview: true } });
+    try {
+      return String((JSON.parse(act?.preview ?? "null") as { data?: { fingerprint?: unknown } } | null)?.data?.fingerprint ?? "");
+    } catch {
+      return "";
+    }
+  };
+  const changed = (e: unknown) => {
+    // i18n-ignore：给模型看的拒绝原因
+    if (e instanceof ApiError && e.code === "abtest_plan_changed") throw new Refusal("用户确认之后测试变了（刚被改过或已经停了），确认卡上写的已经不对，这次没有做。告诉用户这个变化，需要的话再调一次出新的确认卡。", { error: "abtest_plan_changed" });
+    throw e;
+  };
+
+  const traffic = {
+    name: "abtest_traffic",
+    label: ABTEST_TOOL_LABELS.abtest_traffic,
+    // i18n-ignore：给模型看的工具说明
+    description: "改测试中的 A/B 测试流量（真实访客分到版本 B 的比例）：出确认卡，用户确认后后台保存并让新比例生效。",
+    parameters: Type.Object({
+      id: testRef,
+      // i18n-ignore：给模型看的参数说明
+      trafficB: Type.Integer({ minimum: 1, maximum: 99, description: "版本 B 的新流量百分比（原版 = 100 − 它）" }),
+    }),
+    executionMode: "sequential",
+    execute: guarded<{ id: string; trafficB: number }>(async (p, t, callId) => {
+      const id = await testIdOf(t.ctx, String(p.id ?? ""));
+      const fingerprint = await confirmedFingerprint(t, callId);
+      // i18n-ignore：给模型看的拒绝原因
+      if (!fingerprint) throw new Refusal("这次改流量没有经过确认卡，没有做。再调一次 abtest_traffic，等用户在确认卡上确认。", { error: "not_confirmed" });
+      const R = await import("./running.ts");
+      await R.startTraffic(asUser(t.ctx), id, Number(p.trafficB), fingerprint, await userUi(t.ctx)).catch(changed);
+      await settle(t.ctx, id);
+      const test = await testForModel(t.ctx, id);
+      // i18n-ignore：给模型看的说明
+      const next = test.running?.failed ? `改流量停在「${test.running.stage}」这一步：${test.running.failed.message}。告诉用户原因；用户可以在测试面板里重试。` : test.running ? "还在后台改（通常几秒内完成）：告诉用户正在生效。" : `已改：版本 B ${test.settings.traffic.b}%、原版 ${test.settings.traffic.control}%，之后进来的访客按新比例分。`;
+      return ok({ test, next });
+    }),
+  };
+
+  const stop = {
+    name: "abtest_stop",
+    label: ABTEST_TOOL_LABELS.abtest_stop,
+    // i18n-ignore：给模型看的工具说明
+    description: "停止测试中的 A/B 测试：停掉 Ptengine 里的投放、页面恢复只有原版，可选记结论「未判出胜者」。出确认卡。判出胜者时不要用它收尾（推全或保留原版另有做法）。",
+    parameters: Type.Object({
+      id: testRef,
+      // i18n-ignore：给模型看的参数说明
+      conclusion: Type.Optional(Type.Boolean({ description: "记一条结论「未判出胜者」（默认 true）" })),
+    }),
+    executionMode: "sequential",
+    execute: guarded<{ id: string; conclusion?: boolean }>(async (p, t, callId) => {
+      const id = await testIdOf(t.ctx, String(p.id ?? ""));
+      const fingerprint = await confirmedFingerprint(t, callId);
+      // i18n-ignore：给模型看的拒绝原因
+      if (!fingerprint) throw new Refusal("这次停止没有经过确认卡，没有做。再调一次 abtest_stop，等用户在确认卡上确认。", { error: "not_confirmed" });
+      const R = await import("./running.ts");
+      await R.startStop(asUser(t.ctx), id, fingerprint, p.conclusion !== false, await userUi(t.ctx)).catch(changed);
+      await settle(t.ctx, id);
+      const test = await testForModel(t.ctx, id);
+      // i18n-ignore：给模型看的说明
+      const next = test.running?.failed ? `停止停在「${test.running.stage}」这一步：${test.running.failed.message}。告诉用户原因；用户可以在测试面板里重试。` : test.status === "stopped" ? "已停止：Ptengine 里不再分流，页面恢复只有原版。" : "还在后台停（通常几秒内完成）。";
+      return ok({ test, next });
+    }),
+  };
+
+  const tools = [status, create, update, publish, discard, traffic, stop];
   // 按需：跟着技能 landing-page-analysis 来（与区块数据工具同一组；用芯片 / 斜杠选了这个技能时首轮就有）
   if (tc.invokedSkill !== LP_ANALYSIS_NAME) {
     const meta = tools.map((x) => ({ name: x.name, title: x.label, description: x.description }));

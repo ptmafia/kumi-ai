@@ -164,15 +164,17 @@ const MIME: Record<string, string> = { html: "text/html; charset=utf-8", png: "i
  * 按发布地址的路径前缀放（线上静态资源只带 content-type，照样只给它）；页面里的 Kumi 表单由本进程的公开端处理函数事先生成嵌入脚本、
  * 填写页（与访客打开时同一个地址参数）与填写页里的图片，响应头照公开端的原样（CSP 等）透传。
  */
-export async function measureInputOf(workspaceId: string, i: { pageId: string; version: number; pageUrl: string }): Promise<import("./block-measure.ts").MeasureInput> {
+export async function measureInputOf(workspaceId: string, i: { pageId: string; version: number; pageUrl: string; variant?: { source: string; document: string } }): Promise<import("./block-measure.ts").MeasureInput> {
   const v = await repo(LandingPageVersions).findOneBy({ workspaceId, pageId: i.pageId, version: i.version });
   if (!v) throw new Error(`找不到第 ${i.version} 版`);
   const { issuesOf, versionCompiled, versionSource } = await import("./service.ts");
   const { compilePage, mediaShasOf } = await import("./compile.ts");
   const { fontsForVersion } = await import("../fonts/publish.ts");
-  const source = await versionSource(v);
-  const fonts = await fontsForVersion(workspaceId, v, source, await mediaShasOf(workspaceId, i.pageId));
-  const page = await compilePage(source, i.pageId, { document: (await versionCompiled(v)) ?? "", issues: issuesOf(v), fonts, code: null, headStart: null });
+  const versionSrc = await versionSource(v);
+  const fonts = await fontsForVersion(workspaceId, v, versionSrc, await mediaShasOf(workspaceId, i.pageId));
+  // A/B 测试的版本 B（Task 23）：版本 B 的整份源与它的成品（外壳、字体与这一版相同），量版本 B 自己的区块坐标
+  const source = i.variant?.source ?? versionSrc;
+  const page = await compilePage(source, i.pageId, { document: i.variant ? i.variant.document : ((await versionCompiled(v)) ?? ""), issues: i.variant ? [] : issuesOf(v), fonts, code: null, headStart: null });
   if (!page.html) throw new Error("这一版没有成品");
   const base = new URL(i.pageUrl);
   const prefix = base.pathname.endsWith("/") ? base.pathname : `${base.pathname}/`;
@@ -488,6 +490,85 @@ export async function runBlockConfig(workspaceId: string, pageId: string, payloa
 }
 
 /**
+ * 版本 B 的区块配置（计划 Task 23「区块成绩按版本切」）：页面挂着测试中的 A/B 测试、页面本身的区块配置已经写进 Ptengine（written）时，
+ * 把版本 B 的区块按它自己的坐标写进这条体验记录版本 B 的配置桶（engageVersion = 版本 B 在 Ptengine 里的编号；backend page-analysis.service.ts:388、:594-632 按它分桶，
+ * composite-query experience-version-scope.ts：INLINE 的版本 B 读这个桶）。不写的话 Ptengine 拿页面本身的坐标去算版本 B，块高不同就算错。
+ * - 以写页面配置的同一个人的身份（writerFor：编辑者以上、对档案 edit），同一个开关 PTENGINE_BLOCK_CONFIG_WRITE；
+ * - 幂等：输入（地址、线上版本、版本 B 的编号与区块清单、版本 B 草稿）没变不再测、不再写；快照记在 ab_tests.variantBlocksSha（只在测试还在测试中时写）；
+ * - 这个桶里有不是 Kumi 写的区块（有人在 Ptengine 里给这个版本配过）→ 不覆盖、记日志；测量失败只记日志（区块成绩按版本切只是解释层）；Ptengine 暂时不通抛出，交给 lp_block_config 退避重试。
+ */
+export async function syncVariantBlockConfig(workspaceId: string, pageId: string): Promise<"none" | "unchanged" | "written" | "skipped"> {
+  const { AbTests } = await import("../db/entities.ts");
+  const test = await repo(AbTests).findOne({ where: { workspaceId, activePageId: pageId, status: "running" } });
+  const cfg = await repo(LandingPageBlockConfigs).findOne({ where: { pageId, workspaceId } });
+  if (!test?.engageId || cfg?.status !== "written" || cfg.version == null) return "none";
+  const page = await repo(LandingPages).findOne({ where: { id: pageId, workspaceId }, select: { id: true, publishedVersion: true, publishedUrl: true } });
+  if (!page?.publishedUrl || page.publishedVersion !== cfg.version || test.baseVersion !== cfg.version) return "none";
+  const w = await writerFor(cfg.requestedBy, workspaceId, cfg.profileAssetId);
+  if ("denied" in w || w.p.row.sid !== test.sid) return "skipped";
+  const { engage } = await import("../integrations/ptengine/engage/index.ts");
+  const d = await engage.detail(w.user, test);
+  const bVer = d.versions.find((x) => !x.control);
+  if (!bVer) return "skipped";
+  const { versionSource } = await import("./service.ts");
+  const { compileFor } = await import("./compile.ts");
+  const { composeVariant, variantStored } = await import("../abtests/variant.ts");
+  const v = await repo(LandingPageVersions).findOneBy({ workspaceId, pageId, version: cfg.version });
+  if (!v) return "none";
+  const source = composeVariant(await versionSource(v), await variantStored(test));
+  const out = await compileFor(w.user, source);
+  if (!out.document) {
+    log.warn("[landing-pages] 版本 B 编不出来，没写它的区块配置", { pageId, testId: test.id });
+    return "skipped";
+  }
+  const list = blockListOf(out.blocks);
+  const asset = await repo(Assets).findOne({ where: { id: pageId, workspaceId }, select: { id: true, name: true } });
+  const base: BlockConfigSnapshot & { engageVersion: string; inputSha?: string } = { sid: test.sid, url: page.publishedUrl, version: cfg.version, name: `${(asset?.name ?? "").slice(0, 110)} · B`, blocks: list.blocks.map((b) => ({ id: b.id, name: b.name, selector: b.selector })), engageVersion: bVer.id };
+  const inputSha = sha(JSON.stringify({ ...base, variant: test.variantDraftSha }));
+  if (test.variantBlocksSha) {
+    try {
+      if ((JSON.parse(await getBlobText(workspaceId, test.variantBlocksSha)) as { inputSha?: string }).inputSha === inputSha) return "unchanged";
+    } catch {
+      /* 快照读不到：重写 */
+    }
+  }
+  let measured: MeasureResult;
+  try {
+    const { measureBlocks } = await import("./block-measure.ts");
+    measured = await measureBlocks(() => measureInputOf(workspaceId, { pageId, version: cfg.version!, pageUrl: page.publishedUrl!, variant: { source, document: out.document } }));
+  } catch (e) {
+    log.warn("[landing-pages] 版本 B 的区块坐标这次没量成", { pageId, testId: test.id, err: e instanceof Error ? `${e.name}: ${e.message}` : String(e) });
+    return "skipped";
+  }
+  const byId = new Map(base.blocks.map((b) => [b.id, b]));
+  const devices = Object.fromEntries(
+    (["PC", "MOBILE"] as const).map((dv) => {
+      const m = measured[dv];
+      return [dv, { width: m.width, height: m.height, stable: m.stable, blocks: m.blocks.filter((b) => byId.has(b.id)).sort((a, b) => a.yStart - b.yStart).map((b) => ({ id: b.id, name: byId.get(b.id)!.name, yStart: b.yStart, yEnd: b.yEnd })) }];
+    }),
+  ) as NonNullable<BlockConfigSnapshot["devices"]>;
+  const { writeBlockConfig, BlockConfigError } = await import("../integrations/ptengine/blocks.ts");
+  try {
+    await writeBlockConfig(w.user, w.p, {
+      url: base.url,
+      name: base.name,
+      engageVersion: bVer.id,
+      devices: { PC: devices.PC.blocks.map((b) => ({ ...b, selector: blockSelector(b.id) })), MOBILE: devices.MOBILE.blocks.map((b) => ({ ...b, selector: blockSelector(b.id) })) },
+    });
+  } catch (e) {
+    if (e instanceof BlockConfigError) {
+      log.warn("[landing-pages] 版本 B 的区块配置没写", { pageId, testId: test.id, code: e.code });
+      return "skipped";
+    }
+    throw e;
+  }
+  const snapSha = (await putBlob(workspaceId, JSON.stringify({ ...base, devices, inputSha }))).sha;
+  await repo(AbTests).update({ id: test.id, workspaceId, status: "running" }, { variantBlocksSha: snapSha });
+  await audit(w.user, "landing_page.block_config", pageId, { profileAssetId: cfg.profileAssetId, sid: test.sid, url: base.url, version: base.version, blocks: base.blocks.length, result: "written", abTestId: test.id, engageVersion: bVer.id });
+  return "written";
+}
+
+/**
  * 接管冲突的区块配置（Task 14 的界面「接管」；明确操作 + 审计）：对页面 edit、编辑者以上（不收 API Key）、对档案 edit；只在状态是 conflict 时记下接管并排一次写入，
  * 否则原样返回现在的状态（重复点、别处已处理）。返回状态。
  */
@@ -585,6 +666,8 @@ export async function registerBlockConfigJob(): Promise<void> {
       const r = await runBlockConfig(ctx.workspaceId, job.key, job.payload);
       // 推迟重排：连续失败数记进 payload；期间又有新的发布（payload 被换）就按新的马上再跑
       if (r.retry) return { nextRunAt: r.retry.at, payload: { ...parse<JobPayload>(job.payload), fails: r.retry.fails }, expectPayload: job.payload };
+      // 页面本身的配置写好了、页面挂着测试中的 A/B 测试：版本 B 的配置桶也写上（开关关着时 runBlockConfig 停在 computed，这里什么都不做）
+      if (r.status === "written") await syncVariantBlockConfig(ctx.workspaceId, job.key);
       return { nextRunAt: null };
     },
   });

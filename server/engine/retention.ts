@@ -260,8 +260,9 @@ const moduleContentShas = (): [unknown, string[], string[]][] => [
   // 企划草稿与待采用候选（迁移 1758000081500，server/plans/service.ts）
   [Plans, ["draftSha"], ["id"]],
   [PlanCandidates, ["contentSha"], ["planId", "act"]],
-  // A/B 测试的版本 B 草稿（迁移 1758000083500，server/abtests/variant.ts）；它的修订快照在 module_revisions
-  [AbTests, ["variantDraftSha"], ["id"]],
+  // A/B 测试的版本 B 草稿（迁移 1758000083500，server/abtests/variant.ts）；它的修订快照在 module_revisions；
+  // 版本 B 在 Ptengine 里的区块配置快照（迁移 1758000083900，server/landing-pages/blocks.ts）
+  [AbTests, ["variantDraftSha", "variantBlocksSha"], ["id"]],
 ];
 
 /** 单条超过阈值、正文转存进对象存储的载荷列（server/blobs/payload.ts）：库里那一格是 {"$blob":"<sha>",…} */

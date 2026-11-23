@@ -369,7 +369,9 @@ for (const v of ["v5", "v4"] as const)
       assert.ok(engagesOf(r.url).every((e) => e.status !== "RUNNING"), `${stage}：没有对访客生效`);
       assert.ok(engagesOf(r.url).length <= 1);
       assert.equal(publishes(n), stage === "publish" ? 1 : 0, `${stage}：没调发布（publish 那一步只有被 Ptengine 拒的那一次）`);
-      // 页面冻结：原版的新版本发不了（对照组不能变）
+      // 页面冻结：发布中原版的新版本发不了（对照组不能变；测试中只改没在测试中的块才能发，Task 23）
+      const dr = await app.request(`/landing-pages/${r.pageId}`);
+      assert.equal((await app.request(`/landing-pages/${r.pageId}/draft`, "PUT", { baseRev: dr.body.draftRev, source: (dr.body.draft as string).replace(">立即领取</a>", ">马上领取</a>") })).status, 200);
       const frozen = await app.request(`/landing-pages/${r.pageId}/publish`, "POST", { note: "x" });
       assert.equal(frozen.body?.code, "abtest_page_live", `${stage}：${frozen.text}`);
       // 重试：从这一步接着做

@@ -54,3 +54,19 @@ export function ctaButtons(html: string, skipBlocks: ReadonlySet<string>): { id:
   }
   return out;
 }
+
+/**
+ * 测试进行中原版里锁定的块（Task 23）：这一步编辑之前 / 之后这些顶层区块的整段 HTML 有没有变（改回对照组的样子不算）；变了的返回它们的 id（没有时空数组）。
+ * 只在页面挂着进入发布的测试、有锁定的块时才调（每一步各解析一次两份源）。
+ */
+export function touchedBlocks(before: string, after: string, ids: ReadonlySet<string>, base: ReadonlyMap<string, string | null> = new Map()): string[] {
+  if (!ids.size) return [];
+  const pick = (html: string) => {
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    return new Map(Array.from(doc.body.children).filter((c) => ids.has(c.getAttribute("data-pt-id") ?? "")).map((c) => [c.getAttribute("data-pt-id")!, c.outerHTML]));
+  };
+  const a = pick(before);
+  const b = pick(after);
+  // 改回对照组的样子（base：对照组里这一块的整段 HTML）不算动
+  return [...ids].filter((id) => a.get(id) !== b.get(id) && (base.get(id) == null || b.get(id) !== base.get(id)));
+}

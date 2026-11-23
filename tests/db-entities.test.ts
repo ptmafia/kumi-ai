@@ -70,6 +70,7 @@ test("共 131 张表", () => {
   // landing_page_block_configs 加 keptBy / keptAt（迁移 1758000082800，计划 Task 14，冲突时「保留」记在服务端，数量不变）
   // module_revisions 加 origin（迁移 1758000083100，计划 Task 16，修订来自哪条区块数据建议，数量不变）
   // A/B 测试 ab_tests（迁移 1758000083500，计划 Task 19，资产类型 ab_test 的明细，132 → 133）
+  // ab_tests 加 conclusion / variantBlocksSha（迁移 1758000083900，计划 Task 23，测试结论与版本 B 的区块配置快照，数量不变）
   assert.equal(buildEntities("better-sqlite3").length, 133);
 });
 

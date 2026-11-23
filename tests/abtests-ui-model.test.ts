@@ -12,6 +12,8 @@ import { editorContextBlock, scrubEditorContext, stripEditorContextBlock } from 
 import { splitUserContent } from "../shared/references.ts";
 import en from "../shared/i18n/locales/en/abtests.ts";
 import ja from "../shared/i18n/locales/ja/abtests.ts";
+import enRunning from "../shared/i18n/locales/en/abtestsRunning.ts";
+import jaRunning from "../shared/i18n/locales/ja/abtestsRunning.ts";
 
 const ROOT = new URL("../", import.meta.url).pathname;
 
@@ -176,6 +178,8 @@ test("copy never says experiment", () => {
   const zh = files.flatMap(sourceStrings);
   assert.ok(zh.length > 100, `只扫到 ${zh.length} 条，扫描没生效`);
   const bad = /实验|体验|試験|実験|体験|experiment|experience/i;
-  const hits = [...zh, ...Object.keys(en), ...Object.values(en), ...Object.keys(ja), ...Object.values(ja)].filter((s) => bad.test(s));
+  // 进行中（Task 23）的文案在 abtestsRunning 模块
+  const dicts = [en, ja, enRunning, jaRunning];
+  const hits = [...zh, ...dicts.flatMap((d) => [...Object.keys(d), ...Object.values(d)])].filter((s) => bad.test(s));
   assert.deepEqual(hits, []);
 });

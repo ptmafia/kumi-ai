@@ -304,6 +304,9 @@ await (await import("./integrations/ptengine/profiles.ts")).registerRenewJob();
 await (await import("./integrations/ptengine/init.ts")).registerInitJob();
 // 发布 A/B 测试（server/abtests/publish.ts）：并集重新部署 → 改动清单 → 建草稿 → 回读 → 绑目标 → 发布，逐步可恢复，种类 lp_abtest_publish，键 = 测试 id
 await (await import("./abtests/publish.ts")).registerAbTestPublishJob();
+// A/B 测试的日成绩与本体（server/abtests/ontology.ts）：按 Ptengine 的 A/B 报告写「A/B 测试」「测试版本」「测试日成绩」，可恢复，种类 abtest_daily，键 = 测试 id；
+// 同时登记「A/B 测试判出胜者」提醒通知上的「打开测试」
+await (await import("./abtests/ontology.ts")).registerAbTestDailyJob();
 // 重计算任务（server/cluster/heavy.ts）：没有 worker 角色的节点把落地页编译、图片转换排成定时任务种类 heavy，由 worker 节点认领
 await (await import("./cluster/heavy.ts")).registerHeavyJob();
 // 客户自定义域名的后台任务（domain_check 检测、domain_sync 路径表重试、domain_reconcile 对账；server/domains/jobs.ts）

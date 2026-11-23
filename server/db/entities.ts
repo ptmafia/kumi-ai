@@ -570,6 +570,10 @@ export type AbTestRow = {
   updatedAt: number;
   publishedAt: number | null;
   endedAt: number | null;
+  /** 测试结论 JSON（shared/abtests/report.ts AbConclusion；迁移 1758000083900） */
+  conclusion?: string | null;
+  /** 版本 B 在 Ptengine 里的区块配置快照（对象存储哈希；迁移 1758000083900） */
+  variantBlocksSha?: string | null;
 };
 /**
  * 落地页组件（迁移 1758000080300-LpComponents，设计 §16）：资产类型 lp_component 的明细表 lp_components（id = 资产 id = locatorId），
@@ -3170,6 +3174,8 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       updatedAt: ms({ nullable: false }),
       publishedAt: ms({ nullable: true }),
       endedAt: ms({ nullable: true }),
+      conclusion: text({ nullable: true }),
+      variantBlocksSha: key({ length: 64, nullable: true }),
     },
     indices: [
       { name: "uq_ab_tests_active", columns: ["activePageId"], unique: true },

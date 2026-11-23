@@ -29,6 +29,7 @@ import { UiConfigAssetView } from "../ui-config/UiConfigAssetView";
 import { DesignSpecView } from "@/features/design-spec/DesignSpecView";
 import { ProfileView } from "@/features/ptengine/ProfileView";
 import { DomainView } from "@/features/domains/DomainView";
+import { AbTestAssetView } from "@/features/abtests/AbTestAssetView";
 
 const ARTIFACT_KINDS = new Set(["page", "file", "app"]);
 type Detail = { asset: LibraryItem; data: any; ancestors: { id: string; name: string }[] };
@@ -101,7 +102,7 @@ export function OtherAssetPage({ assetId, data: boot, refresh }: { assetId: stri
   const back = () => go(ancestors.length ? { name: "assets", folderId: ancestors[ancestors.length - 1].id } : { name: "assets" });
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header data-slot="page-bar" data-page-width={asset.kind === "table" ? undefined : asset.kind === "design_spec" || asset.kind === "domain" ? "standard" : "reading"} className="flex items-center gap-2 border-b border-divider px-3 py-3 sm:px-6">
+      <header data-slot="page-bar" data-page-width={asset.kind === "table" ? undefined : asset.kind === "design_spec" || asset.kind === "domain" || asset.kind === "ab_test" ? "standard" : "reading"} className="flex items-center gap-2 border-b border-divider px-3 py-3 sm:px-6">
         <Button variant="ghost" size="icon-sm" aria-label={t("返回资产库")} onClick={back}>
           <ArrowLeft />
         </Button>
@@ -193,6 +194,9 @@ export function OtherAssetPage({ assetId, data: boot, refresh }: { assetId: stri
         ) : asset.kind === "domain" ? (
           // 域名：状态与接入指引、Ptengine 采集、这个域名下的页面、归属与历史、删除（src/features/domains/DomainView.tsx）
           <DomainView assetId={asset.id} onChanged={load} onDeleted={back} />
+        ) : asset.kind === "ab_test" ? (
+          // A/B 测试：测的是哪页、假设与目标、进行中 / 结束后的报告与动作（与发布页「A/B 测试」小节同一份，src/features/abtests/AbTestAssetView.tsx）
+          <AbTestAssetView assetId={asset.id} />
         ) : asset.kind === "template" ? (
           <TemplateBody data={data} canUse={canEditRole(boot.workspace.role)} onUse={() => setUsingTemplate(true)} />
         ) : (

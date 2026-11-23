@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import type { AbChangedBlock, AbTestPrereq, AbTestView } from "../../../shared/abtests/api.ts";
+import type { AbChangedBlock, AbTestPrereq, AbTestSummary, AbTestView } from "../../../shared/abtests/api.ts";
 import type { AbTestSettingsPatch } from "../../../shared/abtests/schema.ts";
 import type { ApiError } from "@/lib/apiClient";
 import { t } from "@/lib/i18n";
@@ -26,6 +26,8 @@ export type AbTests = {
   loaded: boolean;
   /** 没结束的测试（完整视图）；没有为 null */
   test: AbTestView | null;
+  /** 没有没结束的测试时，最近一个已经结束的（发布页「上次的 A/B 测试 · 看结果」）；有没结束的或从没测过为 null */
+  last: AbTestSummary | null;
   changes: AbChangedBlock[] | null;
   /** 版本 B 现在发布不了的原因与对照组是否过时（GET /ab-tests/:id/changes 的其余字段）；没取到为 null */
   health: Omit<AbChanges, "blocks"> | null;
@@ -46,6 +48,7 @@ export type AbTests = {
 export function useAbTests(pageId: string): AbTests {
   const [loaded, setLoaded] = useState(false);
   const [test, setTest] = useState<AbTestView | null>(null);
+  const [last, setLast] = useState<AbTestSummary | null>(null);
   const [changes, setChanges] = useState<AbChangedBlock[] | null>(null);
   const [health, setHealth] = useState<Omit<AbChanges, "blocks"> | null>(null);
   const [prereq, setPrereq] = useState<AbTestPrereq | null>(null);
@@ -72,6 +75,7 @@ export function useAbTests(pageId: string): AbTests {
     try {
       const { tests } = await listPageAbTests(pageId);
       const active = tests.find(isActiveTest) ?? null;
+      setLast(active ? null : (tests.find((x) => !isActiveTest(x)) ?? null));
       const v = active ? await getAbTest(active.id) : null;
       testRef.current = v;
       confirmed.current = v;
@@ -94,6 +98,8 @@ export function useAbTests(pageId: string): AbTests {
 
   const adopt = useCallback(
     (v: AbTestView) => {
+      // 测试结束了（停止了）：这一页没有没结束的测试了，重新取（「上次的 A/B 测试」那一行）
+      if (!isActiveTest(v)) return void reload();
       testRef.current = v;
       confirmed.current = v;
       setTest(v);
@@ -101,7 +107,7 @@ export function useAbTests(pageId: string): AbTests {
       setLoaded(true);
       void loadChanges(v.id);
     },
-    [loadChanges],
+    [loadChanges, reload],
   );
 
   // 「B 改了」随版本 B 保存变：停 500ms 再取（自动保存很频繁）
@@ -185,5 +191,5 @@ export function useAbTests(pageId: string): AbTests {
     return base.current.src;
   }, [pageId]);
 
-  return { loaded, test, changes, health, prereq, reload, adopt, refreshChanges, refreshPrereq, setPrereq, patch, baseline };
+  return { loaded, test, last, changes, health, prereq, reload, adopt, refreshChanges, refreshPrereq, setPrereq, patch, baseline };
 }

@@ -8,6 +8,7 @@ import type { AbAlignResult, AbChangedBlock, AbTestPrereq, AbTestSummary, AbTest
 import type { AbDiffProblem } from "../../../shared/abtests/diff.ts";
 import type { LandingPageIssue } from "../../../shared/landing-pages/api.ts";
 import type { AbTestSettingsPatch } from "../../../shared/abtests/schema.ts";
+import type { AbStopPlan, AbTestReport, AbTrafficPlan } from "../../../shared/abtests/report.ts";
 
 const enc = encodeURIComponent;
 
@@ -37,3 +38,12 @@ export const trashAbTest = (id: string) => del(`/assets/${enc(id)}`);
 /** 刚建好就撤回：彻底删掉（不留回收站条目） */
 export const purgeAbTest = (id: string) => del(`/assets/${enc(id)}?purge=1`);
 export const restoreAbTest = (id: string) => post(`/assets/${enc(id)}/restore`);
+
+// ── 进行中（Task 23；契约 shared/abtests/report.ts） ──
+export const getAbTestReport = (id: string, refresh = false) => api<AbTestReport>(`/ab-tests/${enc(id)}/report${refresh ? "?refresh=1" : ""}`);
+export const abTrafficPlan = (id: string, b: number) => api<AbTrafficPlan>(`/ab-tests/${enc(id)}/traffic-plan?b=${b}`);
+export const startAbTraffic = (id: string, b: number, fingerprint: string) => post<AbTestView>(`/ab-tests/${enc(id)}/traffic`, { b, fingerprint });
+export const cancelAbTraffic = (id: string) => post<AbTestView>(`/ab-tests/${enc(id)}/traffic/cancel`, {});
+export const abStopPlan = (id: string) => api<AbStopPlan>(`/ab-tests/${enc(id)}/stop-plan`);
+export const startAbStop = (id: string, fingerprint: string, conclusion: boolean) => post<AbTestView>(`/ab-tests/${enc(id)}/stop`, { fingerprint, conclusion });
+export const retryAbRunning = (id: string) => post<AbTestView>(`/ab-tests/${enc(id)}/running/retry`, {});

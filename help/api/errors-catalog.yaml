@@ -4788,3 +4788,81 @@
     zh: "换一个两个版本都有的按钮当目标。"
     en: "Use a button both versions have as the goal."
     ja: "両方のバージョンにあるボタンを目標にしてください。"
+- code: abtest_block_locked
+  kind: api
+  status: 409
+  source: server/abtests/live.ts
+  troubleshoot: null
+  meaning:
+    zh: "这页的 A/B 测试正在进行，这一笔改动（或要发布的这一版）动了测试中的块（版本 B 改了、删了或挪了的块）。测试中的块两个版本都锁定。details.blocks 是这些块的 data-pt-id。"
+    en: "This page's A/B test is running and the change (or the version being published) touches blocks in the test (blocks version B changed, removed or moved). Those blocks are locked in both versions. details.blocks lists their data-pt-id."
+    ja: "このページの A/B テストが実行中で、この変更（または公開しようとしているバージョン）がテスト中のブロック（バージョン B で変更・削除・移動したブロック）に触れています。テスト中のブロックは両方のバージョンでロックされます。details.blocks はそのブロックの data-pt-id です。"
+  action:
+    zh: "把这些块改回线上版本（对照组）的样子再保存或发布；要改它们，先停止或推全测试。没在测试中的块照常改，发布后两个版本一起变。"
+    en: "Restore those blocks to the live (control) version before saving or publishing. To change them, stop or roll out the test first. Blocks outside the test can be edited as usual, and both versions update when you publish."
+    ja: "それらのブロックを公開中のバージョン（対照群）の内容に戻してから保存・公開してください。変更するには、先にテストを停止するか全体反映してください。テスト対象外のブロックは通常どおり編集でき、公開すると両方のバージョンに反映されます。"
+- code: abtest_report_throttled
+  kind: api
+  status: 429
+  source: server/abtests/report.ts
+  troubleshoot: null
+  meaning:
+    zh: "这个 A/B 测试的报告刚刷新过：每个测试每分钟只能强制刷新一次（跨节点计数）。不带 refresh 的读取照常走 10 分钟的缓存。"
+    en: "This A/B test's report was just refreshed: each test can be force-refreshed once a minute (counted across nodes). Reads without refresh still use the 10-minute cache."
+    ja: "この A/B テストのレポートはさきほど更新されました。強制更新はテストごとに 1 分に 1 回までです（ノード間で共有して数えます）。refresh なしの取得はこれまでどおり 10 分間のキャッシュを使います。"
+  action:
+    zh: "等 retryAfter 秒后再刷新，或直接读（不带 refresh=1）。"
+    en: "Refresh again after retryAfter seconds, or read without refresh=1."
+    ja: "retryAfter 秒後にもう一度更新するか、refresh=1 を付けずに取得してください。"
+- code: abtest_running_busy
+  kind: api
+  status: 409
+  source: server/abtests/running.ts
+  troubleshoot: null
+  meaning:
+    zh: "这个 A/B 测试正在改流量或停止（后台还在做），不能同时开始另一个操作。"
+    en: "This A/B test is changing traffic or stopping (still running in the background), so another operation can't start at the same time."
+    ja: "この A/B テストは配信割合の変更か停止の途中（バックグラウンドで実行中）のため、別の操作を同時に開始できません。"
+  action:
+    zh: "等这一次做完（看测试视图的 running），再开始下一步；它停在某一步失败时可以重试。"
+    en: "Wait for it to finish (see running in the test view), then start the next step. If it stopped at a step, retry it."
+    ja: "完了するまで待ってから（テストビューの running を確認）次の操作を始めてください。途中で止まった場合は再試行できます。"
+- code: abtest_running_blocked
+  kind: api
+  status: 409
+  source: server/abtests/running.ts
+  troubleshoot: null
+  meaning:
+    zh: "改流量或停止现在做不了：确认卡上有阻止项（测试不在测试中、写开关关着、要登录使用、对档案没有编辑权限、档案要重新连接……）。details.blocking 列出每一项。"
+    en: "Changing traffic or stopping can't be done now: the confirmation card has blocking items (the test isn't running, writes are switched off, sign-in is required, no edit access to the profile, the profile needs reconnecting…). details.blocking lists each one."
+    ja: "配信割合の変更や停止は今は実行できません。確認カードに阻止項目があります（テストが実行中でない、書き込みスイッチがオフ、ログインが必要、プロファイルの編集権限がない、プロファイルの再接続が必要など）。details.blocking に各項目があります。"
+  action:
+    zh: "按 details.blocking 逐项处理，再重新取确认卡。"
+    en: "Resolve each item in details.blocking, then get the confirmation card again."
+    ja: "details.blocking の各項目を解消してから、確認カードを取得し直してください。"
+- code: abtest_cannot_cancel
+  kind: api
+  status: 409
+  source: server/abtests/running.ts
+  troubleshoot: null
+  meaning:
+    zh: "只有改流量停在「在 Ptengine 保存新比例」这一步失败时才能撤销（那时新比例还没保存）；保存之后只能重试让它生效。"
+    en: "A traffic change can only be cancelled while it's stopped at \"Save the new split in Ptengine\" (the new split isn't saved yet). After it's saved, retry to apply it."
+    ja: "配信割合の変更を取り消せるのは「Ptengine に新しい割合を保存」で失敗して止まっているときだけです（新しい割合はまだ保存されていません）。保存後は再試行して反映してください。"
+  action:
+    zh: "用 POST /api/ab-tests/:id/running/retry 接着做；要回到原来的比例，做完后再改一次流量。"
+    en: "Continue with POST /api/ab-tests/:id/running/retry; to go back to the old split, change traffic again after it finishes."
+    ja: "POST /api/ab-tests/:id/running/retry で続けてください。元の割合に戻すには、完了後にもう一度配信割合を変更してください。"
+- code: abtest_pause_unconfirmed
+  kind: api
+  status: 502
+  source: server/abtests/running.ts
+  troubleshoot: null
+  meaning:
+    zh: "停止 A/B 测试时让 Ptengine 停止投放了，但回读这条记录还不是停止状态。测试在 Kumi 里还算进行中，页面没有改动。"
+    en: "Stopping the A/B test asked Ptengine to stop delivery, but reading the record back didn't show it stopped. In Kumi the test still counts as running and the page wasn't changed."
+    ja: "A/B テストの停止で Ptengine に配信停止を依頼しましたが、読み直したレコードはまだ停止状態ではありませんでした。Kumi ではテストはまだ実行中として扱い、ページは変更していません。"
+  action:
+    zh: "稍后在测试面板里点「重试」（从停投放这一步接着做）。"
+    en: "Retry from the test panel later (it continues from stopping delivery)."
+    ja: "しばらくしてからテストパネルで「再試行」してください（配信停止の手順から続けます）。"

@@ -265,6 +265,12 @@ async function resolveFontsInSource(ctx: Context, source: string): Promise<strin
 
 /** 条件写草稿：修订号还是 baseRev 才写（一条 UPDATE），修订号 +1；0 行 → staleRev(现在的修订号)。返回新修订号 */
 export async function writeDraft(ctx: Context, id: string, baseRev: number, source: string): Promise<number> {
+  // 页面挂着进入发布的 A/B 测试：测试中的块两版都锁定（这一笔动了它们 → 409 abtest_block_locked；没有测试时只多一次按页面的查询）
+  const { liveTestOfPage, assertLockedUntouched } = await import("../abtests/live.ts");
+  if (await liveTestOfPage(ctx.workspaceId, id)) {
+    const cur = await repo(LandingPages).findOne({ where: { id, workspaceId: ctx.workspaceId }, select: { id: true, draftSha: true } });
+    if (cur?.draftSha) await assertLockedUntouched(ctx, id, await getBlobText(ctx.workspaceId, cur.draftSha), source, await (await import("../forms/service.ts")).userLocale(ctx.userId).catch(() => "zh" as const));
+  }
   // 先把内容存进对象存储，再条件更新 sha（修订号语义不变；没写成的内容由保留期回收）
   const ref = await putBlob(ctx.workspaceId, source);
   const r = await repo(LandingPages)

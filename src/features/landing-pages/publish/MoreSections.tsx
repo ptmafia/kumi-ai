@@ -26,10 +26,10 @@ export function VersionsSection({ record, list, error, canEdit, blocked, onChang
   const [drawer, setDrawer] = useState(false);
   const [rollback, setRollback] = useState<number | null>(null);
   const live = record.publishedVersion;
-  // 这页正在 A/B 测试：换版本不行（Task 21 的 409 abtest_page_live），就地写原因
+  // 这页正在 A/B 测试：发布中 / 推全中 / 正在改流量或停止时换版本不行（409 abtest_page_live）；测试中可以换，碰到测试中的块服务端会拒（abtest_block_locked）
   const pageLive = useAbPageLive();
   const publish = async (v: number) => {
-    if (pageLive) return void toast.info(pageLive, { id: "lp-page-live" });
+    if (pageLive?.version) return void toast.info(pageLive.version, { id: "lp-page-live" });
     setBusy(v);
     try {
       const r = await publishLandingPage(record.id, { version: v });
@@ -57,7 +57,7 @@ export function VersionsSection({ record, list, error, canEdit, blocked, onChang
     >
       {pageLive && canEdit && (
         <p className="m-0 text-caption text-warn-fg" data-lp-versions-live>
-          {pageLive}
+          {pageLive.version ?? pageLive.note}
         </p>
       )}
       <div data-lp-publish-versions>
@@ -116,7 +116,7 @@ export function VersionsSection({ record, list, error, canEdit, blocked, onChang
         confirmLabel={t("换成第 {v} 版", { v: rollback ?? 0 })}
         tone="danger"
         errorPrefix={t("没能发布：")}
-        blockedReason={pageLive}
+        blockedReason={pageLive?.version ?? null}
         onConfirm={async () => {
           if (rollback === null) return;
           const r = await publishLandingPage(record.id, { version: rollback });

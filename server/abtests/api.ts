@@ -76,6 +76,36 @@ export async function handleAbTestsApi(req: IncomingMessage, res: ServerResponse
     }
     return send(res, await S.abTestView(ctx, id, ui)), true;
   }
+  // 进行中（Task 23，server/abtests/report.ts、running.ts）：报告、改流量、停止
+  if (parts.length === 3 && sub === "report" && method === "GET") {
+    const { abTestReport } = await import("./report.ts");
+    const url = new URL(req.url || "/", "http://x");
+    return send(res, await abTestReport(ctx, id, requestLocale(req), { refresh: url.searchParams.get("refresh") === "1" })), true;
+  }
+  if (parts.length === 3 && sub === "traffic-plan" && method === "GET") {
+    const { trafficPlan } = await import("./running.ts");
+    const b = Number(new URL(req.url || "/", "http://x").searchParams.get("b"));
+    return send(res, await trafficPlan(ctx, id, b, requestLocale(req))), true;
+  }
+  if (parts.length === 3 && sub === "stop-plan" && method === "GET") {
+    const { stopPlan } = await import("./running.ts");
+    return send(res, await stopPlan(ctx, id, requestLocale(req))), true;
+  }
+  if (method === "POST" && ((parts.length === 3 && (sub === "traffic" || sub === "stop")) || (parts.length === 4 && ((sub === "traffic" && parts[3] === "cancel") || (sub === "running" && parts[3] === "retry"))))) {
+    const R = await import("./running.ts");
+    const ui = requestLocale(req);
+    if (parts.length === 3 && sub === "traffic") {
+      const b = parse(z.object({ b: z.number().int().min(1).max(99), fingerprint: z.string().min(8).max(64) }).strict(), await json(req, 1024));
+      await R.startTraffic(ctx, id, b.b, b.fingerprint, ui);
+    } else if (parts.length === 3) {
+      const b = parse(z.object({ fingerprint: z.string().min(8).max(64), conclusion: z.boolean() }).strict(), await json(req, 1024));
+      await R.startStop(ctx, id, b.fingerprint, b.conclusion, ui);
+    } else {
+      parse(z.object({}).strict(), (await json(req, 1024)) ?? {});
+      await (sub === "traffic" ? R.cancelTraffic(ctx, id) : R.retryRunning(ctx, id, ui));
+    }
+    return send(res, await S.abTestView(ctx, id, ui)), true;
+  }
   if (parts.length === 3 && sub === "align" && method === "POST") {
     const b = parse(z.object({ resolutions: z.record(z.string().max(64), z.enum(["keep_b", "take_live"])).optional() }).strict(), (await json(req, 64 * 1024)) ?? {});
     const { alignAbTest } = await import("./align.ts");

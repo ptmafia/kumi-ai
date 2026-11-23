@@ -18,6 +18,10 @@ type Props = {
   baseline: () => Promise<string | null>;
   /** 原版现在的草稿（这一块在草稿里也改过时多一句说明）；没有为 null */
   originalDraft: string | null;
+  /** 测试进入发布了：测试中的块两个版本都锁定（Task 23） */
+  live?: boolean;
+  /** 能改原版（测试进行中时，草稿里这块和线上不同可以「还原成线上版本」） */
+  originalEditable?: boolean;
 };
 
 /**
@@ -111,7 +115,7 @@ export function AbBlockCard(p: Props) {
   useEffect(() => {
     let live = true;
     setDraftChanged(false);
-    if (view !== "b" || !b.block || !p.originalDraft || changeKind !== "modified") return;
+    if (!(view === "b" || (p.live && changeKind !== "added")) || !b.block || !p.originalDraft || (view === "b" && changeKind !== "modified")) return;
     const id = b.block;
     const draft = p.originalDraft;
     void p.baseline().then((src) => {
@@ -121,10 +125,30 @@ export function AbBlockCard(p: Props) {
       setDraftChanged(!!a && !!d && a !== d);
     });
     return () => void (live = false);
-  }, [view, b.block, changeKind, p.originalDraft]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [view, b.block, changeKind, p.originalDraft, p.live]); // eslint-disable-line react-hooks/exhaustive-deps
   const c = b.change;
   if (!c || !b.block) return null;
   if (view === "original") {
+    // 测试进行中：测试中的块（改了 / 删了 / 挪了）两个版本都锁定
+    if (p.live && c.change !== "added")
+      return (
+        <Shell title={t("测试中 · 停止或推全后可改")} name={c.name}>
+          <p className="m-0 text-micro text-ink-3">{t("这块正在 A/B 测试中，两个版本都锁定：改了会让两个版本比的不再是同一件事。停止或推全之后再改；没在测试中的块照常改，发布后两个版本一起变。")}</p>
+          {draftChanged && (
+            <>
+              <p className="m-0 text-micro text-warn-fg" data-abtest-draft-changed>
+                {t("草稿里这块和线上版本不一样（测试开始前改的）：要发布新版本，先把它还原成线上版本。")}
+              </p>
+              {p.originalEditable && (
+                <Button size="sm" variant="secondary" className="self-start" onClick={() => void b.revert()} data-abtest-revert-original>
+                  <RotateCcw />
+                  {t("还原成线上版本")}
+                </Button>
+              )}
+            </>
+          )}
+        </Shell>
+      );
     // 只挪了位置的块内容跟着原版走，不用提醒；新增的块原版里没有
     if (c.change !== "modified" && c.change !== "removed") return null;
     return (

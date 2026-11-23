@@ -306,3 +306,19 @@ export function goalHint(g: AbGoal | null): string {
   if (g.kind === "cta_click") return t("访客点这个按钮记一次达成（两个版本里都有这个按钮）。");
   return t("按档案里这个 Ptengine 转化目标算每个版本的达成。");
 }
+
+// ── 测试进行中时发布页的说明（Task 23） ──
+
+/**
+ * 发布页「这页正在 A/B 测试」的说明（host.ts AbPageLive）：没有进入发布的测试 → null。
+ * 测试中、没在改流量 / 停止：可以照常发布新版本（测试中的块两版都锁定，发布后版本 B 跟着其余部分一起变），换地址、下线不行；
+ * 发布中 / 推全中 / 正在改流量或停止：发布新版本也要等这一步做完。
+ */
+export function abPageLive(test: { status: AbTestStatus; stage: string | null } | null): import("./host").AbPageLive | null {
+  if (!test || !(["publishing", "running", "promoting"] as AbTestStatus[]).includes(test.status)) return null;
+  const address = t("这页正在 A/B 测试：结束或推全之后再换地址或下线");
+  if (test.status === "running" && !test.stage)
+    return { note: t("这页正在 A/B 测试：可以照常发布新版本，测试中的块两个版本都锁定，发布后版本 B 跟着其余部分一起变；换地址、下线要等结束或推全之后。"), address, version: null };
+  const version = test.status === "publishing" ? t("这页的 A/B 测试正在发布：等发布做完再发布新版本、换地址或下线") : test.status === "promoting" ? t("这页的 A/B 测试正在推全：等推全做完再发布新版本、换地址或下线") : t("这页的 A/B 测试正在改流量或停止：等这一步做完再发布新版本、换地址或下线");
+  return { note: version, address: version, version };
+}

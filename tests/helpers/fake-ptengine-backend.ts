@@ -58,7 +58,8 @@ export type FakeAccount = { email: string; password: string; aid: string; uid: s
 export type FakeTrackingDomain = { domain: string; primaryDomain: string; protocolType: number };
 export type FakeProfile = { sid: string; name: string; area: "JP" | "EN"; domain: string; primaryDomain: string; timeZone: string };
 export type FakeSlpoBlock = { id: number; name: string; yStart: number; yEnd: number; elements: { selector: string; content: string; bottom: number }[] };
-export type FakeSlpoConfig = { id: number; profileId: string; url: string; deviceType: string; name: string; blocks: FakeSlpoBlock[] };
+/** engageVersion：配置桶（'' = 页面本身；A/B 测试版本 B 的配置桶是版本编号，page-analysis.service.ts:388） */
+export type FakeSlpoConfig = { id: number; profileId: string; url: string; deviceType: string; name: string; blocks: FakeSlpoBlock[]; engageVersion?: string };
 /** Ptengine 的地址规范化（lp-optimize.service.ts handleUrl） */
 export const handleUrl = (url: string) => (url || "").replace(/\s+/g, "").replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/[?#][\s\S]*/, "").replace(/\/$/, "");
 export type FakeEngageTerminal = { id: string; type: number; status: number; inline: any[] };
@@ -142,8 +143,14 @@ export type FakeBackend = {
   engageFailAfter: string | null;
   /** 体验记录写完之后改它一下（模拟 Ptengine 把改动吞了、目标没写上……）；op = GraphQL 字段名或 REST 路径最后一段 */
   engageMangle: ((op: string, e: FakeEngage) => void) | null;
-  /** A/B 报告数据（按版本 id）：曝光 UU 与目标达成 UU */
-  abData: Map<string, { views: number; conversions: number }>;
+  /**
+   * A/B 报告数据（按版本 id）：曝光 UU 与目标达成 UU。days（YYYY-MM-DD → 那一天的数）给了时报告按请求的日期范围相加（日成绩按天取）；
+   * 胜率：对照组 1 − abProb、版本 B abProb（缺省 0.8）；任一版本曝光不到 100 时不算（null，与 Ptengine 一样）
+   */
+  abData: Map<string, { views: number; conversions: number; days?: Record<string, { views: number; conversions: number }> }>;
+  abProb: number;
+  /** A/B 区块数据（按版本 id × 设备 × 块名，page_block_metrics 带 experienceId 时用） */
+  abBlockData: Map<string, { impressions: number; exits: number; staySec: number }>;
   /** 签一个令牌（测试用：直接造过期 / 快过半的） */
   sign: (aid: string, iatSec: number, expSec: number) => string;
   close: () => Promise<void>;
@@ -199,6 +206,8 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
     engageFailAfter: null,
     engageMangle: null,
     abData: new Map(),
+    abProb: 0.8,
+    abBlockData: new Map(),
     goals: [
       { goal_id: "goal-lead-1", name: "表单提交" },
       { goal_id: "goal-buy-1", name: "checkout_completed" },
@@ -263,8 +272,30 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
     const configured: { versionId: string; pageUrl: string; deviceType: string; blockName: string }[] = [];
     const issues: { pageUrl: string; deviceType: string; message: string }[] = [];
     const rows: unknown[][] = [];
+    const cfgOf = (dev: string, bucket: string) => [...state.slpo.values()].find((c) => c.profileId === sid && c.url === handleUrl(url) && c.deviceType === (dev === "pc" ? "PC" : "MOBILE") && (c.engageVersion ?? "") === bucket);
+    // 按 A/B 测试的版本拆（experienceId + versionIds，landing-page-blocks.handler.ts）：对照组读页面本身的桶 ''，INLINE 的版本 B 读以版本编号为键的桶；行前置 versionId / versionName / isControlGroup
+    const exp = params?.experienceId ? state.engages.get(String(params.experienceId)) : null;
+    if (params?.experienceId) {
+      if (!exp || exp.sid !== sid) return { error: `Experience not found in this profile: ${params.experienceId}` };
+      const wanted: string[] = Array.isArray(params.versionIds) ? params.versionIds.map(String) : exp.versions.map((v) => v.id);
+      const vmeta = [{ name: "versionId", label: "versionId" }, { name: "versionName", label: "Version" }, { name: "isControlGroup", label: "Control" }, ...meta];
+      for (const v of exp.versions.filter((x) => wanted.includes(x.id))) {
+        const bucket = v.controlGroup ? "" : v.id;
+        for (const dev of devices) {
+          const blocks = [...(cfgOf(dev, bucket)?.blocks ?? [])].sort((a, b) => a.yStart - b.yStart);
+          for (const b of blocks) configured.push({ versionId: v.id, pageUrl: url, deviceType: dev, blockName: b.name });
+          for (const b of blocks) {
+            const d = state.abBlockData.get(`${v.id}|${dev}|${b.name}`);
+            if (!d) continue;
+            const r4 = (x: number) => Math.round(x * 10_000) / 10_000;
+            rows.push([v.id, v.name, v.controlGroup, url, dev, b.name, `https://img.example/${b.id}.jpg`, d.impressions, r4(d.impressions / 1000), d.exits, r4(d.impressions ? d.exits / d.impressions : 0), d.staySec]);
+          }
+        }
+      }
+      return pack("Landing page blocks by version (1 URLs)", vmeta, rows, { configuredBlocks: configured });
+    }
     for (const dev of devices) {
-      const cfg = [...state.slpo.values()].find((c) => c.profileId === sid && c.url === handleUrl(url) && c.deviceType === (dev === "pc" ? "PC" : "MOBILE"));
+      const cfg = cfgOf(dev, "");
       const blocks = [...(cfg?.blocks ?? [])].sort((a, b) => a.yStart - b.yStart);
       for (const b of blocks) configured.push({ versionId: "", pageUrl: url, deviceType: dev, blockName: b.name });
       const pv = state.devicePv.get(`${sid}|${handleUrl(url)}|${dev}`) ?? 1000;
@@ -294,6 +325,17 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
     res.end(JSON.stringify(body));
   };
   const err = (res: any, status: number, code: string, message = code) => json(res, status, { code, message, status: "error", httpStatus: status });
+
+  /** 一个版本在一段日期里的 A/B 数（给了 days 按日期相加；没给按总数） */
+  const abIn = (id: string, range: { start: string; end: string }): { views: number; conversions: number } => {
+    const d = state.abData.get(id);
+    if (!d) return { views: 0, conversions: 0 };
+    if (!d.days) return { views: d.views, conversions: d.conversions };
+    let views = 0;
+    let conversions = 0;
+    for (const [day, x] of Object.entries(d.days)) if ((!range.start || day >= range.start) && (!range.end || day <= range.end)) (views += x.views), (conversions += x.conversions);
+    return { views, conversions };
+  };
 
   // ── 体验记录（engagev4 / engagev5 语义）────────────────────────
   const INLINE_SAFE = new Set([53, 54, 55, 56]);
@@ -430,15 +472,15 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
           return json(res, 502, { message: "bad gateway" });
         }
         const v = body?.variables ?? {};
-        const keyOf = (c: { profileId: string; url: string; deviceType: string }) => `${c.profileId}|${handleUrl(c.url)}|${c.deviceType}`;
-        const find = (w: any) => [...state.slpo.values()].find((c) => keyOf(c) === keyOf({ profileId: String(w.profileId), url: String(w.url), deviceType: String(w.deviceType) }));
+        const keyOf = (c: { profileId: string; url: string; deviceType: string; engageVersion?: string }) => `${c.profileId}|${handleUrl(c.url)}|${c.deviceType}|${c.engageVersion ?? ""}`;
+        const find = (w: any) => [...state.slpo.values()].find((c) => keyOf(c) === keyOf({ profileId: String(w.profileId), url: String(w.url), deviceType: String(w.deviceType), engageVersion: String(w.engageVersion ?? "") }));
         if (lm[1] === "getSlpoConfigs") {
           const where = Array.isArray(v.where) ? v.where : [];
           const out: any[] = [];
           for (const w of where) {
             if (w?.blockScreenshot) state.screenshotWrites++;
             const c = find(w);
-            if (c) out.push({ id: c.id, name: c.name, profileId: c.profileId, url: w.url, originalUrl: c.url, deviceType: c.deviceType, engageVersion: "", historyHeatmap: "", blocks: c.blocks.map((b) => ({ id: b.id, name: b.name, yStart: b.yStart, yEnd: b.yEnd, elements: b.elements })) });
+            if (c) out.push({ id: c.id, name: c.name, profileId: c.profileId, url: w.url, originalUrl: c.url, deviceType: c.deviceType, engageVersion: c.engageVersion ?? "", historyHeatmap: "", blocks: c.blocks.map((b) => ({ id: b.id, name: b.name, yStart: b.yStart, yEnd: b.yEnd, elements: b.elements })) });
           }
           if (state.slpoForeign) out.push({ id: 999_999, name: "x", profileId: "site0009", url: where[0]?.url ?? "", originalUrl: "", deviceType: where[0]?.deviceType ?? "PC", engageVersion: "", historyHeatmap: "", blocks: [] });
           return json(res, 200, { data: { getSlpoConfigs: out } });
@@ -447,7 +489,7 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
           const input = v.input ?? {};
           if (input.blocks?.length && !input.blockScreenshot) return json(res, 200, { data: null, errors: [{ message: "Cannot read properties of undefined (reading 'url')", extensions: { code: "INTERNAL_SERVER_ERROR" } }] });
           const hit = find(input);
-          const c = hit ?? { id: slpoSeq++, profileId: String(input.profileId), url: handleUrl(String(input.url)), deviceType: String(input.deviceType), name: String(input.name ?? ""), blocks: [] };
+          const c = hit ?? { id: slpoSeq++, profileId: String(input.profileId), url: handleUrl(String(input.url)), deviceType: String(input.deviceType), name: String(input.name ?? ""), blocks: [], engageVersion: String(input.engageVersion ?? "") };
           state.slpo.set(c.id, c);
           return json(res, 200, { data: { createSlpoConfig: { id: c.id, profileId: c.profileId, url: c.url, deviceType: c.deviceType } } });
         }
@@ -578,22 +620,25 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
           if (!e || !ver) return ok("engage not found");
           return ok(JSON.stringify({ previewKey: `v4-${randomUUID()}`, inlineFlag: ver.terminals.some((t) => t.inline.length > 0), redirectFlag: false }));
         }
-        // getMultiVersionDetailReport（4.0 A/B 分析）
+        // getMultiVersionDetailReport（4.0 A/B 分析；日期 YYYY/MM/DD）
         const w = v.where ?? {};
         const e = state.engages.get(String(w.engageID));
         if (!e || e.sid !== String(w.profileId)) return ok([]);
         if (w.goalID && !e.goals.some((g) => g.id === String(w.goalID))) return ok(null);
         const base = e.versions[0];
+        const range = { start: String(w.startTime ?? "").replace(/\//g, "-"), end: String(w.endTime ?? "").replace(/\//g, "-") };
+        const data = (id: string) => abIn(id, range);
         const rateOf = (id: string) => {
-          const d = state.abData.get(id);
-          return d && d.views ? d.conversions / d.views : 0;
+          const d = data(id);
+          return d.views ? d.conversions / d.views : 0;
         };
+        const probOk = e.versions.every((x) => data(x.id).views >= 100);
         return ok(
           e.versions.map((x) => {
-            const d = state.abData.get(x.id) ?? { views: 0, conversions: 0 };
+            const d = data(x.id);
             const r = rateOf(x.id);
             const b = base ? rateOf(base.id) : 0;
-            return { versionId: x.id, versionRate: x.rate, name: x.name, isControl: x.controlGroup ? 1 : 0, view: d.views, engageGoalCount: d.conversions, engageGoalRate: r, uplift: x === base ? null : b ? (r - b) / b : null, bestRate: x.controlGroup ? 0.2 : 0.8, isBestVersion: !x.controlGroup };
+            return { versionId: x.id, versionRate: x.rate, name: x.name, isControl: x.controlGroup ? 1 : 0, view: d.views, engageGoalCount: d.conversions, engageGoalRate: r, uplift: x === base ? 0 : b ? (r - b) / b : null, bestRate: probOk ? (x.controlGroup ? 1 - state.abProb : state.abProb) : 0, isBestVersion: false };
           }),
         );
       }
@@ -777,16 +822,20 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
         const goals = e.goals.map((g) => ({ id: g.id, name: state.goals.find((x) => x.goal_id === g.id)?.name ?? g.id }));
         const meta: any[] = [{ name: "versionId", label: "versionId" }, { name: "versionName", label: "パターン名" }, { name: "versionRate", label: "Traffic" }, { name: "viewUU", label: "表示UU" }];
         for (const g of goals) for (const [suf, label] of [["goalUU", "ゴール到達UU"], ["goalRate", "ゴール率"], ["uplift", "成績"], ["probabilityToBeBest", "勝率"]]) meta.push({ name: `${g.name}-${suf}`, label: `${g.name}-${label}`, goalId: g.id, goalName: g.name });
+        const tr = body?.params?.timeRange;
+        const range = tr?.key === "custom" ? { start: String(tr.startTime), end: String(tr.endTime) } : { start: "", end: "" };
+        const data = (id: string) => abIn(id, range);
         const rateOf = (id: string) => {
-          const d = state.abData.get(id);
-          return d && d.views ? d.conversions / d.views : 0;
+          const d = data(id);
+          return d.views ? d.conversions / d.views : 0;
         };
         const control = e.versions.find((x) => x.controlGroup);
+        const probOk = e.versions.every((x) => data(x.id).views >= 100);
         const rows = [...e.versions].sort((a, b) => Number(b.controlGroup) - Number(a.controlGroup)).map((x) => {
-          const d = state.abData.get(x.id) ?? { views: 0, conversions: 0 };
+          const d = data(x.id);
           const r = rateOf(x.id);
           const c = control ? rateOf(control.id) : 0;
-          return [x.id, x.name, x.rate, d.views, ...goals.flatMap(() => [d.conversions, r, x.controlGroup ? null : c ? (r - c) / c : null, d.views ? (x.controlGroup ? 0.2 : 0.8) : null])];
+          return [x.id, x.name, x.rate, d.views, ...goals.flatMap(() => [d.conversions, r, x.controlGroup ? null : c ? (r - c) / c : null, probOk ? (x.controlGroup ? 1 - state.abProb : state.abProb) : null])];
         });
         return json(res, 201, { status: "success", trace_id: "tq_ab", results: [{ title: "A/B", source: "composite", columns: meta.map((m) => m.label), rows, row_count: rows.length, metadata: { experience_id: e.id, enable_ab_test: e.enableABTest, column_meta: meta } }] });
       }

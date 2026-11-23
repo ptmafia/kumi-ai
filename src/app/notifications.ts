@@ -19,7 +19,7 @@ export type NotificationItem = {
   assetAvailable: boolean;
   /** 点不开的原因：资产删了 / 你现在看不到了（撤销了分享、换了角色） */
   unavailable?: "deleted" | "no_access";
-  data: { name?: string; /** approval_pending：工具名（N9a-2，认得的工具按界面语言写名字） */ tool?: string; assetKind?: string; permission?: string; count?: number; viaLink?: boolean; role?: string; previous?: string; transfer?: boolean; topic?: string; settings?: string; workspace?: boolean; reason?: string; file?: string; rows?: number; v?: number; title?: string; ruleId?: string; outcome?: string; /** ontology_rule（P1 N5）：命中的对象（最多 20 个）与类型标题；ontology_rule_paused：暂停原因的句子 */ items?: { oid: string; title: string }[]; typeTitle?: string; sessionId?: string; note?: { message: string; params?: Record<string, string | number> }; /** ontology_rule（P1 N6）：这次除了通知还做了什么（只有创建者的那条有） */ response?: { prepared?: number; done?: number; review?: number; analysis?: boolean; action?: string; expired?: boolean }; /** billing 通知的事件（server/assets/notifications.ts 的 BillingNotificationEvent） */ event?: string; /** billing 的 invoice_overdue（B5）：付款通知书 14 天未到账、已回到原来的套餐 */ /** billing 的 trial_ending（B10）：试用还剩几天 */ days?: number; /** billing 发给平台管理员的（B10：models_paused、reconcile_mismatch）：哪个工作空间 */ admin?: boolean; wsName?: string; workspaceId?: string; /** automation（按时间的自动化）：这次的结果 done / failed / skipped、摘要、存到资产库的报告 */ status?: string; summary?: string; reportId?: string; /** integration_copied：带走了工作空间凭据；provider_copied：带走了 API Key */ credentials?: boolean; /** automation_takeover：工作空间所有者删除了（不是接管） */ deleted?: boolean; /** run_as_changed：怎么换的（edit 改了要做的事 / run 确认后立刻运行 / takeover 接管） */ via?: string; /** billing 的 credits_forecast（B 定价透明）：预计用完时间、周期结束、用得最多的来源；to = "usage" 是发给编辑者的（点开去「用量」） */ runOutAt?: number; periodEnd?: number; source?: string; to?: string; /** ontology_sync：回填完后已在原对话（sessionId）里接着回答 */ continued?: boolean; /** shopify_privacy：哪家店、哪个客户（只有编号） */ shop?: string; customer?: string; /** domain_ptengine_reg：要登记的主域 */ domain?: string };
+  data: { name?: string; /** approval_pending：工具名（N9a-2，认得的工具按界面语言写名字） */ tool?: string; assetKind?: string; permission?: string; count?: number; viaLink?: boolean; role?: string; previous?: string; transfer?: boolean; topic?: string; settings?: string; workspace?: boolean; reason?: string; file?: string; rows?: number; v?: number; title?: string; ruleId?: string; outcome?: string; /** ontology_rule（P1 N5）：命中的对象（最多 20 个）与类型标题；ontology_rule_paused：暂停原因的句子 */ items?: { oid: string; title: string; /** 对象就是 Kumi 的一个资产时（A/B 测试）：直接打开它，intent 是打开后要做的事（Task 23） */ asset?: { kind: string; id: string; intent?: string } }[]; typeTitle?: string; sessionId?: string; note?: { message: string; params?: Record<string, string | number> }; /** ontology_rule（P1 N6）：这次除了通知还做了什么（只有创建者的那条有） */ response?: { prepared?: number; done?: number; review?: number; analysis?: boolean; action?: string; expired?: boolean }; /** billing 通知的事件（server/assets/notifications.ts 的 BillingNotificationEvent） */ event?: string; /** billing 的 invoice_overdue（B5）：付款通知书 14 天未到账、已回到原来的套餐 */ /** billing 的 trial_ending（B10）：试用还剩几天 */ days?: number; /** billing 发给平台管理员的（B10：models_paused、reconcile_mismatch）：哪个工作空间 */ admin?: boolean; wsName?: string; workspaceId?: string; /** automation（按时间的自动化）：这次的结果 done / failed / skipped、摘要、存到资产库的报告 */ status?: string; summary?: string; reportId?: string; /** integration_copied：带走了工作空间凭据；provider_copied：带走了 API Key */ credentials?: boolean; /** automation_takeover：工作空间所有者删除了（不是接管） */ deleted?: boolean; /** run_as_changed：怎么换的（edit 改了要做的事 / run 确认后立刻运行 / takeover 接管） */ via?: string; /** billing 的 credits_forecast（B 定价透明）：预计用完时间、周期结束、用得最多的来源；to = "usage" 是发给编辑者的（点开去「用量」） */ runOutAt?: number; periodEnd?: number; source?: string; to?: string; /** ontology_sync：回填完后已在原对话（sessionId）里接着回答 */ continued?: boolean; /** shopify_privacy：哪家店、哪个客户（只有编号） */ shop?: string; customer?: string; /** domain_ptengine_reg：要登记的主域 */ domain?: string };
   createdAt: number;
   read: boolean;
 };
@@ -268,9 +268,12 @@ export function notificationTarget(n: Pick<NotificationItem, "kind" | "assetId" 
   if (n.kind === "billing") return { name: "settings", tab: "billing" };
   if (n.kind === "role") return n.data.role === "owner" ? { name: "settings", tab: "members" } : null;
   if (!n.assetId || !n.assetAvailable) return null;
-  // 自动规则（P1 N5）：有 Agent 分析 / 准备动作的会话就去会话，否则去本体概览并打开「自动规则」抽屉（?rules=）
+  // 自动规则（P1 N5）：有 Agent 分析 / 准备动作的会话就去会话，否则去本体概览并打开「自动规则」抽屉（?rules=）；
+  // 只提醒了一个、且它就是 Kumi 的一个资产（A/B 测试判出胜者，Task 23）：直接打开那个资产（带 intent 时停在结论处）
   if ((n.kind === "ontology_rule" || n.kind === "ontology_rule_paused" || n.kind === "run_as_changed") && n.data.ruleId) {
     if (n.data.sessionId) return { name: "chat", sessionId: n.data.sessionId };
+    const one = n.kind === "ontology_rule" ? ruleItemAsset(n) : null;
+    if (one) return { name: "asset", assetId: one.id, ...(one.intent === "promote" || one.intent === "keep" ? { intent: one.intent } : {}) };
     return { name: "ontologyScene", id: n.assetId, rules: n.data.ruleId };
   }
   // 按需同步（S）：回填完、已在原对话里接着回答的去那个对话；其余（出错、暂停、没人在等的回填完）去公共本体概览并打开「同步到 Kumi 的数据」
@@ -285,11 +288,23 @@ export const badgeText = (n: number) => (n > 99 ? "99+" : String(n));
 /** 通知铃铛上的红点：没有未读不显示；1–9 显示数字，更多显示 9+（红点只有 16px 宽） */
 export const bellBadge = (n: number): string | null => (n <= 0 ? null : n > 9 ? "9+" : String(n));
 
-/** 自动规则通知上的按钮（P1 N7）：提醒 →「看看」「静默 7 天」「不再提醒我」；到期提醒 →「看看」「续期」；规则暂停的通知只有点开 */
-export type RuleNoticeAction = "open" | "snooze" | "mute" | "renew";
+/** 自动规则的提醒只提醒了一个对象、它就是 Kumi 的一个资产（A/B 测试）时，那个资产；否则 null */
+export function ruleItemAsset(n: Pick<NotificationItem, "data">): { kind: string; id: string; intent?: string } | null {
+  const items = n.data.items ?? [];
+  return items.length === 1 && (Number(n.data.count) || 1) === 1 && items[0]!.asset ? items[0]!.asset : null;
+}
+
+/**
+ * 自动规则通知上的按钮（P1 N7）：提醒 →「看看」「静默 7 天」「不再提醒我」；到期提醒 →「看看」「续期」；规则暂停的通知只有点开。
+ * A/B 测试判出胜者（Task 23）：「看看」换成「推全版本 B」/「保留原版并结束」/「看测试」，直接打开这个测试的结论处。
+ */
+export type RuleNoticeAction = "open" | "snooze" | "mute" | "renew" | "promote" | "keep" | "asset";
 export function ruleNoticeActions(n: Pick<NotificationItem, "kind" | "data" | "assetAvailable">): RuleNoticeAction[] {
   if (!n.data.ruleId || n.assetAvailable === false) return [];
-  if (n.kind === "ontology_rule") return ["open", "snooze", "mute"];
+  if (n.kind === "ontology_rule") {
+    const a = ruleItemAsset(n);
+    return [a ? (a.intent === "promote" ? "promote" : a.intent === "keep" ? "keep" : "asset") : "open", "snooze", "mute"];
+  }
   if (n.kind === "ontology_rule_paused" && n.data.reason === "expiring") return ["open", "renew"];
   return [];
 }

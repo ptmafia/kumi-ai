@@ -259,7 +259,7 @@ Ptengine 数据包 v3（`PTENGINE_PACK_VERSION = "3"`）：
 | 期 | 影响 | 要改的 |
 |---|---|---|
 | 第 2 期 区块数据 | 页面的区块数据**必须**按页面所在域名的档案取，而不是「本体的站点」——没有 C1 时日本站页面的区块数据取不到 | 区块指标类型带 `site`；来源 `profileId` 取自页面（落地页 → 域名 → 档案），不按清单展开；落地页对象加「站点」关系（域名归属档案 = 站点） |
-| 第 3 期 A/B 测试 | `ab_tests` 已记 sid；「测试日成绩」带 `site`；设计里已有「A/B 测试 → 站点」关系，现在有了真实的站点类型可连 | 关系目标改为本设计的 `site` 类型 |
+| 第 3 期 A/B 测试 | `ab_tests` 已记 sid；本体「A/B 测试」「测试版本」「测试日成绩」（原生接入 Task 23，数据包 v4）每行都带 `site`（档案 sid）与 `site_name`，不读设置里的单个站点；设计里已有「A/B 测试 → 站点」关系，现在有了真实的站点类型可连 | 加外键 `ab_test.site → site.site_id`（另两个类型经 `ab_test` 走到站点），`site_name` 改经关系取 |
 | 第 5 期 站内触达 | 每条触达属于一个档案；从本体人群出发时人群要限定在那个站点（Ptengine 访客身份按档案）；日成绩带 `site` | 新建触达时「投到哪」决定站点；人群预览只数该站点的访客 |
 | 「今天」广告落地页信号（`siteSignals`） | 活动访问按活动参数对齐：活动只落在自己的站点，跨站相加不失真；全站访问骤降检查要按站点（不然日本站埋点坏了会被英国站淹没） | 全站骤降按站点判断，信号文案点名站点 |
 | 网站 × 广告指标（`withSiteMetrics`） | 点击到站率等按活动参数归因，汇总跨站 | 无需改口径；出处写站点 |
@@ -300,7 +300,7 @@ Ptengine 数据包 v3（`PTENGINE_PACK_VERSION = "3"`）：
 | T11 | 一次性迁移脚本；文档与三语帮助站 | S | 全部 |
 | T12 | 收尾整改批次 3 留下的单站点痕迹：① `server/integrations/ptengine/init-tool.ts` 的 `forModel` 里「本体目前接的是「X」的数据（一个本体只接一个站点）」改成按站点清单说（这个档案在不在本体里、要加进来去设置）；② 落地页类型（`server/landing-pages/ontology.ts`）加外键关系 `landing_page.site → site.site_id`，删掉 `site_name` 副本（站点名经关系从站点实体取，改名不再要后台重写）、`lp_onto_rewrite` 只留按域名换档案那一种 | S | T3 |
 
-| T13 | 落地页区块（`landing_page_block`，原生接入 Task 17 已做）接到站点清单：① 区块行按本体的站点清单过滤（现在按调用者看得到、区块数据已接上的全部页面出，每行已带 `site` = 档案 sid）；来源 `List-Page-Blocks` 不按账户展开（页面本身决定站点），在 Kumi 里按清单筛；② 加外键 `landing_page_block.site → site.site_id`，`site_name` 改经关系取；③ 数据包版本：Task 17 已用掉 v3（`PTENGINE_PACK_VERSION = "3"`），本设计 §4.2 的「数据包 v3」顺延为 v4，升级走 `upgradePlatformPack`（版本记在设置 `packs`，人确认过的本体进草稿评审） | S | T3 |
+| T13 | 落地页区块（`landing_page_block`，原生接入 Task 17 已做）接到站点清单：① 区块行按本体的站点清单过滤（现在按调用者看得到、区块数据已接上的全部页面出，每行已带 `site` = 档案 sid）；来源 `List-Page-Blocks` 不按账户展开（页面本身决定站点），在 Kumi 里按清单筛；② 加外键 `landing_page_block.site → site.site_id`，`site_name` 改经关系取；③ 数据包版本：Task 17 已用掉 v3、原生接入 Task 23（A/B 测试三个类型）已用掉 v4（`PTENGINE_PACK_VERSION = "4"`），本设计 §4.2 的「数据包 v3」顺延为 v5，升级走 `upgradePlatformPack`（版本记在设置 `packs`，人确认过的本体进草稿评审） | S | T3 |
 
 关键路径：T1 → T2 → T3 →（T4、T8、T9 并行）；T5、T7 可与 T2 并行。
 

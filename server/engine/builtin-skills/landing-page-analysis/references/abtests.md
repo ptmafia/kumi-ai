@@ -13,9 +13,23 @@
   - `hypothesis`：一两句「为什么觉得版本 B 会更好」（用户的语言），新建后按改动替用户写上。
   - `trafficB`：版本 B 的流量百分比（原版 = 100 − 它，默认 50）。
   - `goal`：`{ "kind": "form_submit" }`（页面上的 Kumi 表单提交）/ `{ "kind": "cta_click", "ptId": "按钮的 data-pt-id" }`（点这个按钮；两个版本里都要有、带同一个埋点名）/ `{ "kind": "ptengine_goal", "goalId": "…" }`（档案里已有的转化目标）。
-  - `winRule`：`{ minConversions, minDays, minWinRate }`，默认每版至少 100 次达成、至少 7 天、胜率 ≥ 95%。没有特别理由不要调低。
+  - `winRule`：`{ minConversions, minDays, minWinRate }`，默认每版至少 100 次达成、至少 7 天、胜率 ≥ 95%（达成不能低于 30）。没有特别理由不要调低。
 - `abtest_publish { id }`：发布。**一定出确认卡**（真实访客会被分到两个版本，Solo 也一样），卡上写明页面会按两个版本的并集重新发布一次、在哪个档案发布、流量比例、改了哪几块、目标。有阻止项时不出卡、结果里给 `blocking`。用户确认后后台发布（并集重新部署 → 改动清单 → 在 Ptengine 建草稿 → 核对 → 绑目标 → 发布），通常一分钟内完成，发布后通常几分钟内生效。
 - `abtest_discard { id }`：放弃一次失败的发布（删掉 Ptengine 里的草稿、页面恢复只有原版、测试回到草稿，版本 B 与设置都留着）。要确认。
+- `abtest_traffic { id, trafficB }`：测试中改流量（版本 B 的新百分比）。**一定出确认卡**；之后进来的访客按新比例分。
+- `abtest_stop { id, conclusion? }`：停止测试（停掉 Ptengine 里的投放、页面恢复只有原版；`conclusion` 默认记一条「未判出胜者」）。**一定出确认卡**。判出胜者时不用它收尾。
+
+## 写测试名与假设
+
+用户让你写（或在测试设置里点了「让 AI 写」）：先 `abtest_status`，照 `changeSummary`（版本 B 改了哪几块的人话，例如「「首屏」限时 ¥99 → 敏感肌也安心」）写，再 `abtest_update { id, name, hypothesis }`。
+- 假设一两句、用户的语言：版本 B 改了什么 → 为什么觉得访客会因此更多完成转化目标（`settings.goal`）→ 看哪个数（达成率）。只写改了的那几块，不编页面上没有的内容、不写数字承诺。
+- 测试名短（20 字以内），点出改的是哪一块、换成了什么诉求，例如「首屏：价格诉求 → 信赖诉求」。
+- 用户已经写过假设时只在他要你改时改。
+
+## 测试中
+
+- `abtest_status` 多给 `report`：`versions`（原版 / 版本 B 的曝光人数 `visitors`、达成人数 `conversions`、达成率 `rate`、提升 `uplift`、胜率 `winRate`；样本不够时 `visitorsShort` / `conversionsShort` 是还差多少）、`verdict`（`insufficient` 样本不足 / `pending` 等胜率或天数 / `winner` 判出胜者）、`conditions`（天数、每版曝光、每版达成、胜率逐项的现在值与门槛）、`estimateDays`（按现在的速度还要几天够样本与天数）、`blockHeadline`（哪一块两个版本的流失率差得最多，百分点）。
+- 说结果：样本不足时说还差多少、大约还要几天，不说谁赢；`pending` 时只能说「现在领先」；`winner` 才说胜出。提升是相对值（版本 B 的达成率比原版高百分之几），流失率差写百分点。
 
 ## 做法
 
@@ -36,5 +50,5 @@
 ## 规则
 
 - 用户没说要发布时不调 `abtest_publish`；建测试、改版本 B、改设置都不会影响访客，可以直接做。
-- 测试发布后版本 B 与设置都锁定；改流量、停止、推全不在这里（之后在测试面板操作）。
+- 测试发布后版本 B 与设置都锁定，原版里测试中的块也锁定（`module_edit` 改到它们会被拒，`abtest_block_locked`）；别的块照常改，发布后两个版本一起变。
 - 从区块数据建议做成测试时，用户在建议卡上点「做成 A/B 测试」即可（版本 B 预填这条建议的改动）；用户在对话里说「把第 2 条做成 A/B 测试」时，`abtest_create` 后用 `module_edit` 带 `variant: "b"` 把那条建议的改动写进版本 B。

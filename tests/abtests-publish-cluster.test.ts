@@ -177,7 +177,8 @@ test("publish job resumes on other node and confirms once", T, async () => {
   assert.equal(backend.calls.filter((c) => /publishEngageV4\s*\(/.test(String(c.body?.query ?? ""))).length, 1, "只发布了一次");
   assert.equal(await repo(E.Audit).count({ where: { target: id, action: "ab_test.publish" } }), 1, "确认只有一次");
   assert.equal(await repo(E.Audit).count({ where: { target: id, action: "ab_test.published" } }), 1);
-  assert.equal(await repo(E.ScheduledJobs).countBy({ workspaceId: ws, kind: "lp_abtest_publish", key: id }), 0, "编排做完删掉了任务");
+  // 转入测试中之后编排还要接上日成绩、提醒规则与区块配置（Task 23）才收尾：等任务删掉
+  await until(async () => ((await repo(E.ScheduledJobs).countBy({ workspaceId: ws, kind: "lp_abtest_publish", key: id })) === 0 ? true : undefined), 30_000, "编排做完删掉了任务");
   // 页面照常显示原版正文，并集样式在，追踪代码在 <head> 最前面
   const { pageScriptName } = await import("../shared/landing-pages/source.ts");
   const html = fake.fetchApp(pageScriptName(p.body.id), "/index.html")!.body;

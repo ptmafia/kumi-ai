@@ -2,13 +2,15 @@
  * 画布上的「B 改了」标记（设计 §4.1，静态稿 p3-01：紫框 + 右上角角标；Task 20 评审 I5）：画在画布外面的一层覆盖层上，不往画布帧里放任何东西——
  * 与数据层的数据条（block-data/BlockDataBar.tsx useBlockBoxes）同一套宿主定位：按帧的屏幕位置 × 缩放量出每块，
  * 相机（帧的 transform）、帧内容、窗口大小变了一帧内重新量。版本 B 里改过的块实线框、新增的虚线框；原版里被 B 改过的块点线框写「B 有另一版」。
+ * 测试进行中（Task 23）原版里锁定的块用提醒色框与角标「测试中 · 停止或推全后可改」。
  * 覆盖层不接收指针（点到的仍是画布）；选中的块不画角标，免得和浮动工具条叠在一起。
  */
 import { useCallback, useEffect, useState } from "react";
 import type { LpEditorHandle } from "@ptengine/lp-editor";
 import { cn } from "@/lib/utils";
 
-export type AbMark = { id: string; label: string; tone: "changed" | "added" | "other" };
+/** locked：测试进行中原版里锁定的块（Task 23：测试中 · 停止或推全后可改） */
+export type AbMark = { id: string; label: string; tone: "changed" | "added" | "other" | "locked" };
 type Box = { id: string; frame: "pc" | "mobile"; left: number; top: number; width: number; height: number };
 
 const sel = (id: string) => `[data-pt-id="${id.replace(/["\\]/g, "\\$&")}"]`;
@@ -87,11 +89,11 @@ export function CanvasMarks({ handle, marks, selected, tick }: { handle: LpEdito
             key={`${b.frame}:${b.id}`}
             data-abtest-mark={b.id}
             data-abtest-mark-frame={b.frame}
-            className={cn("absolute rounded-xs border-2 border-accent-ink", m.tone === "added" && "border-dashed", m.tone === "other" && "border-dotted border-accent-ink/70")}
+            className={cn("absolute rounded-xs border-2 border-accent-ink", m.tone === "added" && "border-dashed", m.tone === "other" && "border-dotted border-accent-ink/70", m.tone === "locked" && "border-warn-fg/70 bg-warn-surface/20")}
             style={{ left: b.left, top: b.top, width: b.width, height: b.height }}
           >
             {selected !== b.id && b.height >= 20 && b.width >= 60 && (
-              <span className={cn("absolute top-1 right-1 rounded-full px-1.5 text-micro leading-4 font-medium whitespace-nowrap", m.tone === "other" ? "border border-accent-ink/40 bg-surface text-accent-ink" : "border border-accent-ink bg-accent-soft text-accent-ink")}>{m.label}</span>
+              <span title={m.label} className={cn("absolute top-1 right-1 max-w-[calc(100%-8px)] truncate rounded-full px-1.5 text-micro leading-4 font-medium whitespace-nowrap", m.tone === "locked" ? "border border-warn-fg/50 bg-warn-surface text-warn-fg" : m.tone === "other" ? "border border-accent-ink/40 bg-surface text-accent-ink" : "border border-accent-ink bg-accent-soft text-accent-ink")}>{m.label}</span>
             )}
           </div>
         );

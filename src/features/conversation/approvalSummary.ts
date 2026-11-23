@@ -7,6 +7,8 @@
 import { standardReadOnlyPlatform } from "../../../shared/connect-first.ts";
 import { publishCardSummary } from "@/features/abtests/PublishCard";
 import type { AbPublishPlan } from "../../../shared/abtests/publish.ts";
+import type { AbStopPlan, AbTrafficPlan } from "../../../shared/abtests/report.ts";
+import { stopCardSummary, trafficCardSummary } from "@/features/abtests/RunningCards";
 import { modulePublishSummary, type ModulePublishPreviewData } from "@/features/modules/ModulePublishPreview";
 import { type IntegrationAction, type IntegrationConfig, type Resource } from "../../../shared/types";
 import { batchVerb } from "../cards/bodies/ontologyActionModel";
@@ -338,6 +340,17 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
   },
   // 放弃一次失败的 A/B 测试发布：删掉 Ptengine 里的草稿、页面恢复只有原版、测试回到草稿
   abtest_discard: () => ({ title: t("放弃发布 A/B 测试"), facts: [t("删掉 Ptengine 里还没对访客生效的草稿"), t("页面恢复成只有原版"), t("测试回到草稿，版本 B 与设置都留着")], code: [], confirm: t("放弃发布") }),
+  // 测试中改流量 / 停止（server/abtests/tools.ts，Task 23）：正文是 TrafficCard / StopCard（与面板上的对话框同一份）
+  abtest_traffic: (_a, _resources, preview) => {
+    const d = preview?.component === "abtest_traffic" && isObj(preview.data) ? (preview.data as Partial<AbTrafficPlan>) : null;
+    const s = trafficCardSummary(d ? { name: d.name ?? "" } : null);
+    return { title: s.title, facts: [], code: [], confirm: s.confirm };
+  },
+  abtest_stop: (_a, _resources, preview) => {
+    const d = preview?.component === "abtest_stop" && isObj(preview.data) ? (preview.data as Partial<AbStopPlan>) : null;
+    const s = stopCardSummary(d ? { name: d.name ?? "" } : null);
+    return { title: s.title, facts: [], code: [], confirm: s.confirm, tone: "danger" as const };
+  },
   // 改已发布落地页的代码标签（module_edit { code }，server/modules/tools.ts）：同一种确认卡（ModulePublishPreview，action code）；别的 module_edit 不用确认
   module_edit: (_a, _resources, preview) => {
     const d = preview?.component === "module_publish" && isObj(preview.data) ? (preview.data as Partial<ModulePublishPreviewData>) : null;

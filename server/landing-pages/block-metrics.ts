@@ -741,3 +741,68 @@ export async function retryBlockConfig(ctx: Context, pageId: string): Promise<An
   kickScheduler();
   return (await resolve(ctx, pageId)).state;
 }
+
+// ── A/B 测试：区块成绩按版本切（计划 Task 23；设计 §4.3「区块成绩」）─────────────────────────────────
+
+/**
+ * 两个版本各自的区块成绩：page_block_metrics 带 experienceId + versionIds（backend data-query README「page_block_metrics … 可选 experienceId(+versionIds) 按实验版本拆分，
+ * 每个版本读自己的 page_config_index.engage_version 配置桶、只统计该版本曝光过的 PV」；composite-query landing-page-analysis/experience-version-scope.ts：
+ * 对照组读页面本身的配置桶 ''，INLINE 的版本 B 读以它的版本编号为键的配置桶），行前置 versionId。
+ * 对照组的块名按页面这一版写进去的配置快照（landing_page_block_configs.writtenConfigSha）对回 data-pt-block，版本 B 的按 Kumi 写进版本 B 配置桶的快照（ab_tests.variantBlocksSha，
+ * blocks.ts syncVariantBlockConfig）。两台设备都取（同一份 5 分钟缓存），给曝光多的那台；差最大的、两边曝光都够 100 的那块当标题。
+ * 只是解释层：没接上 / 版本 B 还没有配置 / 没取到都只返回状态，不伪造数字。
+ */
+export async function variantBlockMetrics(
+  ctx: Context,
+  row: { id: string; pageId: string; variantBlocksSha?: string | null },
+  detail: { id: string; versions: { id: string; control: boolean }[] },
+  range: { start: string; end: string },
+): Promise<import("../../shared/abtests/report.ts").AbBlockExplain> {
+  type Explain = import("../../shared/abtests/report.ts").AbBlockExplain;
+  const none = (state: Explain["state"]): Explain => ({ state, device: null, rows: [], headline: null });
+  const r = await resolve(ctx, row.pageId);
+  if (r.state.level !== "blocks" || !r.profile || !r.config?.writtenConfigSha || !r.page.publishedUrl) return none("not_tracked");
+  const control = detail.versions.find((v) => v.control);
+  const b = detail.versions.find((v) => !v.control);
+  if (!control || !b) return none("unavailable");
+  if (!row.variantBlocksSha) return none("no_variant_config");
+  const ws = ctx.workspaceId;
+  const cSnap = await readJson<BlockConfigSnapshot>(ws, r.config.writtenConfigSha);
+  const bSnap = await readJson<BlockConfigSnapshot>(ws, row.variantBlocksSha);
+  if (!cSnap?.devices || !bSnap?.devices) return none("no_variant_config");
+  const geometry = `${r.config.writtenConfigSha}|${row.variantBlocksSha}`;
+  const list = r.version ? ((await versionBlocks(r.version))?.blocks ?? []) : [];
+  const nameOfId = new Map([...list.map((x) => [x.id, x.name] as const), ...bSnap.blocks.map((x) => [x.id, x.name] as const)]);
+  const order = [...list.map((x) => x.id), ...bSnap.blocks.map((x) => x.id).filter((id) => !list.some((x) => x.id === id))];
+  const perDevice = await Promise.all(
+    (["pc", "phone"] as const).map(async (device) => {
+      const { value } = await cachedQuery(ctx, r.profile!, row.pageId, "page_block_metrics", { pageUrls: [r.page.publishedUrl!], deviceType: [device], timeRange: timeRange(range.start, range.end), experienceId: detail.id, versionIds: [control.id, b.id] }, geometry);
+      const iVer = value.columns.indexOf("versionId");
+      const split = (versionId: string): ProfileQueryResult => ({ ...value, rows: value.rows.filter((x) => Array.isArray(x) && String(x[iVer]) === versionId) });
+      const idsOf = (snap: BlockConfigSnapshot) => new Map((snap.devices?.[SNAPSHOT_DEVICE[device]]?.blocks ?? []).map((x) => [x.name, x.id]));
+      const toIds = (byName: Map<string, BlockMetricValues>, ids: Map<string, string>) => new Map([...byName].filter(([n]) => ids.has(n)).map(([n, m]) => [ids.get(n)!, m]));
+      const c = iVer < 0 ? new Map<string, BlockMetricValues>() : toIds(blockRowsByName(split(control.id), null), idsOf(cSnap));
+      const v = iVer < 0 ? new Map<string, BlockMetricValues>() : toIds(blockRowsByName(split(b.id), null), idsOf(bSnap));
+      const total = [...c.values()].reduce((n, m) => n + m.impressions, 0);
+      return { device, c, v, total };
+    }),
+  );
+  const pick = perDevice.reduce((a, x) => (x.total > a.total ? x : a));
+  if (!pick.c.size && !pick.v.size) return { ...none("ready"), device: pick.device };
+  const rows: Explain["rows"] = order
+    .filter((id) => pick.c.has(id) || pick.v.has(id))
+    .map((id) => {
+      const c = pick.c.get(id);
+      const v = pick.v.get(id);
+      return {
+        blockId: id,
+        name: nameOfId.get(id) ?? id,
+        control: c ? { impressions: c.impressions, exitRate: c.exitRate } : null,
+        b: v ? { impressions: v.impressions, exitRate: v.exitRate } : null,
+        exitDelta: c && v && c.impressions > 0 && v.impressions > 0 ? Math.round((v.exitRate - c.exitRate) * 1000) / 10 : null,
+      };
+    });
+  const strong = rows.filter((x) => x.exitDelta !== null && x.control!.impressions >= BLOCK_LOW_SAMPLE && x.b!.impressions >= BLOCK_LOW_SAMPLE);
+  const top = strong.reduce<(typeof strong)[number] | null>((a, x) => (!a || Math.abs(x.exitDelta!) > Math.abs(a.exitDelta!) ? x : a), null);
+  return { state: "ready", device: pick.device, rows, headline: top && top.exitDelta !== 0 ? { blockId: top.blockId, name: top.name, delta: top.exitDelta! } : null };
+}

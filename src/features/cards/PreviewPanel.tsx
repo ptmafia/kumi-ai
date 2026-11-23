@@ -36,6 +36,8 @@ import { DomainAddPreview } from "@/features/modules/DomainAddPreview";
 import type { DomainAddPreviewData } from "../../../shared/domains/agent-card";
 import { PublishCard } from "@/features/abtests/PublishCard";
 import type { AbPublishPlan } from "../../../shared/abtests/publish.ts";
+import { StopCard, TrafficCard } from "@/features/abtests/RunningCards";
+import type { AbStopPlan, AbTrafficPlan } from "../../../shared/abtests/report.ts";
 import type { LearnCardData } from "../../../shared/learn.ts";
 
 /** 影响面的一项：数量、金额、比例、时间按界面语言格式化；查数失败写「没能取到」 */
@@ -92,6 +94,9 @@ export function PreviewPanel(p: { preview: PreviewView; args: Record<string, unk
   if (p.preview.component === "domain_add") return <DomainAddPreview data={p.preview.data as unknown as DomainAddPreviewData} args={p.args} onArgs={p.editing ? p.onArgs : undefined} />;
   // 发布 A/B 测试（abtest_publish，server/abtests/tools.ts）：与编辑器测试设置里的发布对话框同一份正文（并集重新发布、档案、比例、改了哪几块、目标、提醒）
   if (p.preview.component === "abtest_publish") return <PublishCard plan={p.preview.data as unknown as AbPublishPlan} />;
+  // 测试中改流量 / 停止（Task 23）：与面板上的对话框同一份正文
+  if (p.preview.component === "abtest_traffic") return <TrafficCard plan={p.preview.data as unknown as AbTrafficPlan} />;
+  if (p.preview.component === "abtest_stop") return <StopCard plan={p.preview.data as unknown as AbStopPlan} />;
   return <ChannelPreview {...p} preview={p.preview as PreviewView & { component: PreviewComponent }} />;
 }
 

@@ -296,6 +296,8 @@ Kumi 自己的工具在确认卡上用专门的预览组件（`PreviewView.compo
 | `module_publish` | `module_publish`（已发布落地页的代码标签改动 `module_edit` / `module_undo` 同一张卡） | 发布 / 暂停 / 恢复表单或落地页（下文） |
 | `domain_add` | `domain_add` | 添加客户自定义域名（下文） |
 | `abtest_publish` | `abtest_publish` | 发布 A/B 测试（下文） |
+| `abtest_traffic` | `abtest_traffic` | 测试中改 A/B 测试的流量（下文） |
+| `abtest_stop` | `abtest_stop` | 停止 A/B 测试（下文） |
 
 #### 本体变更清单（ontology_changes）
 
@@ -379,6 +381,15 @@ Kumi 自己的工具在确认卡上用专门的预览组件（`PreviewView.compo
 - **确认后**：执行前从这次调用的确认记录（`actions.preview`）取出卡上的指纹，与现在的确认卡比对：确认之后版本 B、设置、档案、改动清单或目标变了就不按旧卡发布（结果 `abtest_plan_changed`，让模型重新出卡）。之后排后台编排 `lp_abtest_publish`（并集重新部署 → 改动清单 → 建草稿 → 回读 → 绑目标 → 发布），工具等最多 10 秒看结果：测试中 / 停在某一步（原因）/ 还在后台跑，各有给模型的 `next`。
 - **标题与按钮**：「发布 A/B 测试「…」」/「发布测试」；接着上次的写「接着发布」。
 - **界面**：编辑器测试设置的「发布测试…」打开同一张卡（对话框，阻止项就地给改法，目标对不上时就地从档案已有的目标里选）；确认后测试设置顶上是发布进度（`src/features/abtests/PublishProgress.tsx`：六步逐步打勾，失败的一步写原因并给「重试」「放弃发布」，页面照常显示原版）。
+
+#### A/B 测试改流量 / 停止的确认卡（abtest_traffic、abtest_stop）
+
+测试中改流量、停止都对真实访客生效（计划 2026-11-22-ptengine-native Task 23，`server/abtests/{tools,running}.ts`），登记在 `tc.forced`：Solo 与免确认名单都不放行。
+
+- **数据**：`abtest_traffic` 是 `shared/abtests/report.ts` 的 `AbTrafficPlan`（`trafficPlan`），`abtest_stop` 是 `AbStopPlan`（`stopPlan`），按用户界面语言生成——**与测试面板上「改流量…」「停止测试…」的对话框是同一份**（正文组件 `src/features/abtests/RunningCards.tsx` 的 `TrafficCard` / `StopCard`）。有阻止项（不在测试中、写开关关着、要登录使用、对档案没有编辑权限、档案要重新连接、比例和现在一样）时不出卡、原因交给模型。
+- **内容**：改流量——「原版 50% · 版本 B 50% → 原版 70% · 版本 B 30%」、之后进来的访客按新比例分（已分好的不变）、在哪个 Ptengine 档案生效与页面地址；停止——Ptengine 里这个测试停止投放、页面恢复成只有原版（单版重新部署）、已测几天、在哪个档案；已经判出胜者时提醒推全 / 保留原版更合适。
+- **确认后**：执行前取这次调用的确认记录里卡上的指纹与现在的卡比对，变了不做（`abtest_plan_changed`）；之后排后台 `lp_abtest_publish`（action traffic：保存 → 重新发布让它生效；action stop：停投放 → 测试转「已停止」、可选记结论「未判出胜者」（工具参数 `conclusion`，默认记）→ 单版重新部署），工具等最多 10 秒看结果。
+- **标题与按钮**：「改 A/B 测试「…」的流量」/「改流量」；「停止 A/B 测试「…」」/「停止测试」（危险色）。
 
 #### 区块数据建议卡（lp_block_suggest）
 

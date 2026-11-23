@@ -59,7 +59,8 @@ export type AbTraffic = z.infer<typeof abTrafficSchema>;
 
 export const abWinRuleSchema = z
   .object({
-    minConversions: z.number().int().min(1).max(1_000_000),
+    // 下限 30：Ptengine 判胜固定要求每版至少 30 个达成（shared/abtests/winrule.ts AB_MIN_GOAL_UU），设得更低也判不出
+    minConversions: z.number().int().min(30).max(1_000_000),
     minDays: z.number().int().min(1).max(365),
     minWinRate: z.number().min(50).max(99.9),
   })

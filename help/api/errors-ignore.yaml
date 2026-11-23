@@ -337,3 +337,9 @@
   why: 落地页区块坐标测量的失败分类（server/landing-pages/block-measure.ts MeasureFailed），只在后台任务里计入连续失败、最终写进区块配置状态的 reason，不是 HTTP 错误码
 - code: error
   why: A/B 测试发布编排记在行上的兜底错误码（server/abtests/publish.ts storedError：不是 ApiError 的异常），只在 publish.failed.code 里出现、按 message 展示，不是 HTTP 错误码
+- code: abtest_profile_no_access
+  why: A/B 测试报告（GET /api/ab-tests/:id/report）里 problem.code 的取值（状态 unavailable 时说明原因），报告本身照常 200 返回，不是错误码
+- code: abtest_not_running
+  why: 改流量 / 停止确认卡（traffic-plan / stop-plan）blocking 里的一项的 code，卡照常 200 返回；真正开始时是 abtest_running_blocked
+- code: abtest_traffic_same
+  why: 改流量确认卡 blocking 里的一项的 code（新比例和现在一样），卡照常 200 返回；真正开始时是 abtest_running_blocked

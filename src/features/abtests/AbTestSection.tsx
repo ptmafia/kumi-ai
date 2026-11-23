@@ -17,12 +17,15 @@ import { useNewAbTest } from "./NewAbTestEntry";
 import type { AbTests } from "./useAbTests";
 import { useAlign } from "./AlignDialog";
 import { PublishProgress } from "./PublishProgress";
+import { AbTestView } from "./AbTestView";
 import { RefreshCw } from "lucide-react";
 
 /**
  * 发布页「地址与版本」里的「A/B 测试」小节（紧跟「版本」；设计 §4.1，静态稿 p3-01 入口 1）：
  *   还没有测试——一句话说清 A/B 测试做什么 +「新建 A/B 测试」（前提不满足时按钮照常在，点开说明原因并给同一个按钮）+ 档案与地址一行；
- *   有没结束的测试——名称、状态、版本 B 改了几处 +「在编辑器里打开版本 B」。进行中的面板在 Task 23 接上。
+ *   草稿 / 发布中——名称、状态、版本 B 改了几处 +「在编辑器里打开版本 B」；
+ *   测试中 / 推全中——进行中面板（AbTestView：报告、判胜进度、区块成绩、改流量、停止、在 Ptengine 打开报告；与资产详情同一份，Task 23）；
+ *   最近一个测试已结束、还没有新的——一行「上次的 A/B 测试「…」已停止 · 看结果」。
  */
 export function AbTestSection({ ab, record, canEdit, onPublish, onPickDomain }: { ab: AbTests; record: LandingPageRecord; canEdit: boolean; onPublish: () => void; onPickDomain: () => void }) {
   const align = useAlign({ testId: ab.test?.id ?? null, onDone: () => void ab.reload() });
@@ -53,6 +56,20 @@ export function AbTestSection({ ab, record, canEdit, onPublish, onPickDomain }: 
       <div data-lp-abtest={test ? test.status : ab.loaded ? "none" : "loading"} className="flex min-w-0 flex-col gap-2.5">
         {!ab.loaded ? (
           <Skeleton className="h-12" />
+        ) : test && (test.status === "running" || test.status === "promoting") ? (
+          <>
+            <div className="flex min-w-0 items-center gap-2">
+              <SquareSplitHorizontal aria-hidden className="size-4 shrink-0 text-accent-ink" />
+              <span data-user-content className="min-w-0 flex-1 truncate text-ui font-medium text-ink" title={test.name}>
+                {test.name}
+              </span>
+              <Button size="sm" variant="ghost" onClick={() => go({ name: "asset", assetId: test.id })} data-lp-abtest-detail>
+                <ArrowUpRight />
+                {t("详情")}
+              </Button>
+            </div>
+            <AbTestView test={test} canEdit={canEdit} onChange={ab.adopt} />
+          </>
         ) : test ? (
           <>
             <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -109,6 +126,16 @@ export function AbTestSection({ ab, record, canEdit, onPublish, onPickDomain }: 
               ) : null}
             </div>
             {!canEdit && <p className="m-0 text-caption text-ink-3">{t("新建 A/B 测试要这个页面的编辑权限。")}</p>}
+            {ab.last && (
+              <p className="m-0 flex min-w-0 flex-wrap items-center gap-x-1.5 text-caption text-ink-3" data-lp-abtest-last={ab.last.status}>
+                <span className="min-w-0 truncate">
+                  {t("上次的 A/B 测试「{name}」{status}", { name: ab.last.name, status: AB_STATUS_LABEL[ab.last.status] })}
+                </span>
+                <button type="button" className="relative hit-area rounded-xs text-accent-ink outline-none hover:underline focus-visible:shadow-focus" onClick={() => go({ name: "asset", assetId: ab.last!.id })}>
+                  {t("看结果")}
+                </button>
+              </p>
+            )}
           </>
         )}
       </div>

@@ -23,7 +23,7 @@ import type { LinkDef, ObjectTypeDef, OntologyDef, PropertyDef } from "../../sha
 import { keyOf, objectId } from "../../shared/ontology/ids.ts";
 import type { LandingPageAdMatch } from "../../shared/landing-pages/api.ts";
 import { settingsOf } from "./service.ts";
-import { BLOCK_PAGE_LINK, BLOCK_TYPE, blockPageLink } from "../ontology/packs/ptengine.ts";
+import { AB_PAGE_LINK, AB_TEST_TYPE, abTestPageLink, BLOCK_PAGE_LINK, BLOCK_TYPE, blockPageLink } from "../ontology/packs/ptengine.ts";
 
 export const PAGE_TYPE = "landing_page";
 export const DAILY_TYPE = "landing_page_daily_stats";
@@ -94,6 +94,8 @@ const withType = (def: OntologyDef, type: ObjectTypeDef, link?: LinkDef, locale:
   let links = !link || def.links.some((l) => l.name === link.name) || !def.types.concat(type).some((t) => t.name === link.to) ? def.links : [...def.links, link];
   // 本体里已有 Ptengine 数据包的「落地页区块」：连上「落地页」（区块按落地页编号对应到它所在的页面）
   if (types.some((t) => t.name === PAGE_TYPE) && types.some((t) => t.name === BLOCK_TYPE) && !links.some((l) => l.name === BLOCK_PAGE_LINK)) links = [...links, blockPageLink((s) => translate(locale, s))];
+  // Ptengine 数据包 v4 的「A/B 测试」：同样连上「落地页」
+  if (types.some((t) => t.name === PAGE_TYPE) && types.some((t) => t.name === AB_TEST_TYPE) && !links.some((l) => l.name === AB_PAGE_LINK)) links = [...links, abTestPageLink((s) => translate(locale, s))];
   return { ...def, types, links };
 };
 
@@ -185,6 +187,24 @@ async function upsert(env: Env, typeName: string, value: Record<string, unknown>
   }
   const changed = Object.fromEntries(Object.entries(v).filter(([k, x]) => (x === null ? cur[k] !== undefined && cur[k] !== null : cur[k] !== x)));
   if (Object.keys(changed).length) await updateObject(env.ctx, env.rt, oid, changed);
+}
+
+/**
+ * 写一批 Kumi 原生类型的对象（与「落地页每日数据」同一种写法：对象编号由主键定、只改变了的属性、类型还没发布或不是原生类型就跳过）。
+ * A/B 测试的「A/B 测试」「测试版本」「测试日成绩」（server/abtests/ontology.ts）也走这里。返回写了的类型。
+ */
+export async function upsertNativeObjects(workspaceId: string, items: { type: string; value: Record<string, unknown> }[]): Promise<Set<string>> {
+  const { loadInstanceRuntime, catalogOf } = await import("../ontology/catalog.ts");
+  const rt = await loadInstanceRuntime(workspaceId);
+  const cat = catalogOf(rt);
+  const types = new Map<string, ObjectTypeDef>();
+  for (const { type } of items) {
+    const t = cat.types.get(type);
+    if (t && t.def.origin === "native" && t.def.storage === "stored") types.set(type, t.def);
+  }
+  const env: Env = { ctx: sysCtx(workspaceId), rt, types };
+  for (const it of items) if (types.has(it.type)) await upsert(env, it.type, it.value);
+  return new Set(types.keys());
 }
 
 /**

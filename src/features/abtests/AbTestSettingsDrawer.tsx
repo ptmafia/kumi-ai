@@ -18,6 +18,7 @@ import { goalLabel, KUMI_FORM_SUBMIT } from "@/features/landing-pages/publish/pt
 import { ctaButtons, hasKumiForm } from "./dom";
 import { PublishDialog } from "./PublishDialog";
 import { PublishProgress } from "./PublishProgress";
+import { AbTestView as RunningView } from "./AbTestView";
 import { notifyAbTestsChanged } from "./useAbTests";
 import { AB_STATUS_LABEL, type AbVariantHealth, goalHint, goalOptions, goalValue, prePublishChecks, publishBlocked, trafficFromB, trafficLine, type AbCheck } from "./model";
 
@@ -45,6 +46,8 @@ export function AbTestSettingsDrawer({
   health,
   onAlign,
   aligning,
+  onAskAi,
+  onAdopt,
 }: {
   test: AbTestView;
   changes: AbChangedBlock[] | null;
@@ -66,6 +69,10 @@ export function AbTestSettingsDrawer({
   /** 对齐到新的线上版本 */
   onAlign: () => void;
   aligning: boolean;
+  /** 「✦ 让 AI 写」：让 AI 按版本 B 的改动写测试名与假设（在 AI 面板里发出，AI 用 abtest_update 写回；Task 23） */
+  onAskAi?: () => void;
+  /** 进行中面板里拿到的新视图（改流量、停止之后）交给编辑器 */
+  onAdopt?: (v: AbTestView) => void;
 }) {
   // 发布开始后到编辑器重新取到之前，用发布接口与进度轮询拿到的那一份（更新的为准）
   const [live, setLive] = useState<AbTestView | null>(null);
@@ -203,9 +210,17 @@ export function AbTestSettingsDrawer({
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-3">
         {view.publish && <PublishProgress test={view} canEdit={canEdit} onChange={setLive} />}
         {!draft && !view.publish && (
-          <p role="status" className="m-0 rounded-md bg-surface-2 px-3 py-2 text-caption text-ink-2">
-            {t("测试已经发布，设置在这里只能查看。")}
-          </p>
+          <section aria-label={t("测试结果")} className="flex min-w-0 flex-col gap-2 border-b border-divider pb-4" data-abtest-drawer-running>
+            <RunningView
+              test={view}
+              canEdit={canEdit}
+              onChange={(v) => {
+                setLive(v);
+                onAdopt?.(v);
+              }}
+            />
+            <p className="m-0 text-micro text-ink-3">{t("测试已经发布，下面的设置只能查看；流量在上面改。")}</p>
+          </section>
         )}
         <Field label={t("测试名")} htmlFor={ids.name}>
           <Input id={ids.name} value={name} maxLength={200} disabled={!editable} onChange={(e) => setName(e.target.value)} onBlur={() => saveName()} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} data-abtest-name />
@@ -214,12 +229,27 @@ export function AbTestSettingsDrawer({
           label={t("假设")}
           htmlFor={ids.hypo}
           aside={
-            test.origin?.startsWith("lpbs:") ? (
-              <span className="flex items-center gap-1 text-micro text-accent-ink">
-                <Sparkles aria-hidden className="size-3" />
-                {t("按 AI 建议写的，可改")}
-              </span>
-            ) : null
+            <span className="flex min-w-0 flex-1 items-center justify-end gap-2">
+              {test.origin?.startsWith("lpbs:") && (
+                <span className="flex items-center gap-1 text-micro text-ink-3">
+                  <Sparkles aria-hidden className="size-3" />
+                  {t("按 AI 建议写的，可改")}
+                </span>
+              )}
+              {editable && onAskAi && (
+                <button
+                  type="button"
+                  onClick={onAskAi}
+                  disabled={!changes?.length}
+                  title={!changes?.length ? t("先在版本 B 里改要测的块，AI 照改动写") : t("让 AI 按版本 B 的改动写测试名和假设")}
+                  className="relative hit-area flex shrink-0 items-center gap-1 rounded-xs text-micro font-medium text-accent-ink outline-none hover:underline focus-visible:shadow-focus disabled:text-ink-3 disabled:no-underline"
+                  data-abtest-ai-hypothesis
+                >
+                  <Sparkles aria-hidden className="size-3" />
+                  {t("让 AI 写")}
+                </button>
+              )}
+            </span>
           }
         >
           <Textarea
@@ -431,7 +461,7 @@ function WinRuleFields({ rule, disabled, onSave }: { rule: AbWinRule; disabled: 
     const next = { minConversions: Number(v.minConversions), minDays: Number(v.minDays), minWinRate: Number(v.minWinRate) };
     const r = abWinRuleSchema.safeParse(next);
     if (!r.success) {
-      setErr(t("每版达成 1–1000000 次、运行 1–365 天、胜率 50–99.9%。"));
+      setErr(t("每版达成 30–1000000 次、运行 1–365 天、胜率 50–99.9%。"));
       setV({ minConversions: String(rule.minConversions), minDays: String(rule.minDays), minWinRate: String(rule.minWinRate) });
       return;
     }

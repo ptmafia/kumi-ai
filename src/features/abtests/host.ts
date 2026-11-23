@@ -23,8 +23,12 @@ export const AbTestHostContext = createContext<AbTestHost | null>(null);
 export const useAbTestHost = () => useContext(AbTestHostContext);
 
 /**
- * 这页正在 A/B 测试（发布中 / 测试中 / 推全中）时，发布新版本、换地址、下线都不行（Task 21：服务端 409 abtest_page_live）：
- * 发布页把那句说明放进这个上下文，地址区与下线的确认框就地写出来、确认按钮不可用。没有时 null。
+ * 这页正在 A/B 测试（发布中 / 测试中 / 推全中）时发布页的说明（服务端 409 abtest_page_live / abtest_block_locked）：
+ *   note    就地写在发布栏、版本小节上的一句话；
+ *   address 换地址、下线为什么不行（地址与下线的确认框就地写出来、确认按钮不可用）；
+ *   version 发布新版本、换版本为什么不行；测试中（没在改流量 / 停止）时为 null——可以照常发布，测试中的块两版都锁定，服务端核对没碰到它们（Task 23）。
+ * 没有进入发布的测试时整个是 null。
  */
-export const AbPageLiveContext = createContext<string | null>(null);
+export type AbPageLive = { note: string; address: string; version: string | null };
+export const AbPageLiveContext = createContext<AbPageLive | null>(null);
 export const useAbPageLive = () => useContext(AbPageLiveContext);

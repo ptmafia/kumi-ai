@@ -557,7 +557,7 @@ function DomainAddress({
         confirmLabel={t("发到新地址")}
         tone={old?.breaks ? "danger" : "primary"}
         errorPrefix={t("没能改地址：")}
-        blockedReason={pageLive}
+        blockedReason={pageLive?.address ?? null}
         onConfirm={save}
       />
     </Section>
@@ -759,7 +759,7 @@ function AddressDialog({ open, onOpenChange, record, published, onRecord }: { op
         confirmLabel={t("发到新地址")}
         tone="danger"
         errorPrefix={t("没能改地址：")}
-        blockedReason={pageLive}
+        blockedReason={pageLive?.address ?? null}
         onConfirm={save}
       />
     </>

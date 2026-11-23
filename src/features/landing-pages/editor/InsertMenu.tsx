@@ -4,6 +4,8 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { t } from "@/lib/i18n";
 import { insertItems, type InsertItem } from "./controller";
+import { onsiteInsertItems, type OnsiteInsertItem } from "./onsiteModel";
+import { Ticket, ClipboardList } from "lucide-react";
 
 export type MediaKind = "image" | "video" | "gif";
 
@@ -21,7 +23,8 @@ function placementHint(handle: LpEditorHandle | null, kind: InsertKind): string 
  * 一律按选区落点插入（lp-editor insertAt，落点由包算），插完选中新元素；图片 / 视频 / 动图先问地址（上传或链接）；图形进拖画模式。
  * 窄时（compact）整组收成一个「插入」菜单。
  */
-export function InsertMenu({ handle, disabled, compact, onMedia }: { handle: LpEditorHandle | null; disabled: boolean; compact: boolean; onMedia: (kind: MediaKind) => void }) {
+export function InsertMenu({ handle, disabled, compact, onMedia, onsite }: { handle: LpEditorHandle | null; disabled: boolean; compact: boolean; onMedia: (kind: MediaKind) => void; /** 弹窗画布：只给弹窗组件集（onsiteModel.ts） */ onsite?: (item: OnsiteInsertItem) => void }) {
+  if (onsite) return <OnsiteInsertMenu disabled={disabled} compact={compact} onPick={onsite} />;
   const items = insertItems();
   const run = (item: InsertItem) => {
     if (!handle) return;
@@ -117,6 +120,70 @@ export function InsertMenu({ handle, disabled, compact, onMedia }: { handle: LpE
           <DropdownMenuSeparator />
           <DropdownMenuLabel className="text-micro font-medium text-ink-3">{t("组件")}</DropdownMenuLabel>
           {menuItems(more.filter((i) => i.group === "component"))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  );
+}
+
+const ONSITE_ICONS: Record<string, typeof Type> = { h2: Heading, h3: Heading, p: Type, button: MousePointerClick, image: Image, coupon: Ticket, form: ClipboardList, container: Square };
+
+/**
+ * 弹窗画布的插入组（计划 2026-11-22-ptengine-native Task 27）：标题、正文、按钮、图片四个平铺，优惠码、Kumi 表单、小标题、容器在「＋」里；窄时整组收成「插入」菜单。
+ * 区块、图形、视频、选项卡这类不在（弹窗组件集，shared/onsite/creative.ts）。
+ */
+function OnsiteInsertMenu({ disabled, compact, onPick }: { disabled: boolean; compact: boolean; onPick: (item: OnsiteInsertItem) => void }) {
+  const items = onsiteInsertItems();
+  const row = (i: OnsiteInsertItem) => {
+    const Icon = ONSITE_ICONS[i.key] ?? Plus;
+    return (
+      <DropdownMenuItem key={i.key} data-lp-insert={i.key} onSelect={() => onPick(i)}>
+        <Icon />
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span>{i.label}</span>
+          <span className="text-micro text-ink-3">{i.hint}</span>
+        </span>
+      </DropdownMenuItem>
+    );
+  };
+  if (compact)
+    return (
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="secondary" size="sm" disabled={disabled} data-lp-insert-menu>
+            <Plus />
+            {t("插入")}
+            <ChevronDown className="size-3.5" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="w-60">
+          {items.map(row)}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    );
+  const flat = items.filter((i) => ["h2", "p", "button", "image"].includes(i.key));
+  const more = items.filter((i) => !flat.includes(i));
+  return (
+    <div role="group" aria-label={t("插入")} className="flex shrink-0 items-center rounded-md bg-surface-2 p-0.5" data-lp-insert-group="onsite">
+      {flat.map((i) => {
+        const Icon = ONSITE_ICONS[i.key] ?? Plus;
+        return (
+          <Button key={i.key} variant="ghost" size="sm" disabled={disabled} data-lp-insert={i.key} onClick={() => onPick(i)} title={i.hint}>
+            <Icon />
+            {i.label}
+          </Button>
+        );
+      })}
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="sm" disabled={disabled} data-lp-insert-menu="more" title={t("优惠码、Kumi 表单、小标题、容器")}>
+            <Plus />
+            {t("更多")}
+            <ChevronDown className="size-3.5" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="w-60">
+          {more.map(row)}
         </DropdownMenuContent>
       </DropdownMenu>
     </div>

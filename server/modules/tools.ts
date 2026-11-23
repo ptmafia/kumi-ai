@@ -29,16 +29,17 @@ import { emit } from "../runtime.ts";
 import { ApiError, authorize, fail, requireEdit, type Context } from "../store";
 import { msg, translate } from "../../shared/i18n/index.ts";
 import { isKumiConfig } from "../../shared/assistant.ts";
-import { OFFICIAL_MODULES, moduleById, moduleOf, type ModuleId } from "../../shared/modules/registry.ts";
+import { OFFICIAL_MODULES, moduleById, moduleOf, moduleOfAsset, type ModuleId } from "../../shared/modules/registry.ts";
 import { getAsset, rowOf } from "../assets/repo.ts";
 import type { Level } from "../assets/acl.ts";
 import { getModuleSettings } from "./settings.ts";
-import { adapterFor, staleRev, type ModuleAdapter, type ModulePart, type ModulePublishAction, type ModulePublishTarget } from "./adapter.ts";
+import { adapterFor, adapterForKind, staleRev, type ModuleAdapter, type ModulePart, type ModulePublishAction, type ModulePublishTarget } from "./adapter.ts";
 import { isUndoRevision, lastAiRevision, recordRevision, revisionSnapshot, revisionsAfter, UNDO_LABEL_PREFIX } from "./revisions.ts";
 // 各模块的适配器在模块加载时注册：编辑层工具编译时一定看得到它们
 import "../forms/adapter.ts";
 import "../landing-pages/adapter.ts";
 import "../plans/adapter.ts";
+import "../onsite/creative.ts";
 
 /** 模块的叫法连在一起（「落地页 / 表单 / 企划」，注册表顺序） */
 const MODULE_NOUNS = OFFICIAL_MODULES.map((m) => m.toolLabel).join(" / ");
@@ -93,18 +94,21 @@ class Refusal extends Error {
   }
 }
 
-type Located = { id: string; module: ModuleId; name: string; adapter: ModuleAdapter<unknown> };
+/** kind：资产类型（模块自己的，或模块的另一种文档，例如落地页模块的站内触达创意 onsite_message） */
+type Located = { id: string; module: ModuleId; kind: string; name: string; adapter: ModuleAdapter<unknown> };
 
 /** 找到这份资产、核对模块开着、适配器在、权限够 */
 async function locate(ctx: Context, id: string, need: Level): Promise<Located> {
   const row = await rowOf(ctx, String(id ?? ""));
-  const module = row ? moduleOf(row.kind) : null;
+  const module = row ? moduleOfAsset(row.kind) : null;
   if (!row || !module) fail(404, "找不到这份表单或落地页，或它不属于当前工作空间", undefined, { code: "not_found" });
   const on = await getModuleSettings(ctx.workspaceId);
   if (!on[module]) moduleDisabled(module);
   // 没有权限一律 404、只有查看权限时 403（与资产库同一套规则）
-  await getAsset(asUser(ctx), row.id, { need, kinds: [module], withData: false });
-  return { id: row.id, module, name: row.name, adapter: requireAdapter(module) };
+  await getAsset(asUser(ctx), row.id, { need, kinds: [row.kind as ModuleId], withData: false });
+  const adapter = adapterForKind(row.kind, module);
+  if (!adapter) fail(503, "这个模块现在还用不了", undefined, { code: "module_unavailable", details: { module } });
+  return { id: row.id, module, kind: row.kind, name: row.name, adapter: adapter! };
 }
 
 function moduleDisabled(module: ModuleId): never {
@@ -234,7 +238,9 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
     const data = { assetId: live.id, module: "landing_page", name: live.name, action: "code", ...(live.url ? { url: live.url } : {}), summary, blocking: [] };
     return { component: "module_publish", data, impact: [], editable: [], schema: {}, fields: {}, warnings: [] };
   });
-  const lpTools = cfg[moduleById("landing_page").editorFlag] === true && !!on.landing_page;
+  // 这个搭建会话改的是站内触达的创意（落地页模块的另一种文档）：落地页专有的工具（Figma、组件库、导入原页、A/B 版本参数）不挂
+  const onsiteBuild = (await import("../engine/target-skills.ts")).isOnsiteBuild(tc.build);
+  const lpTools = cfg[moduleById("landing_page").editorFlag] === true && !!on.landing_page && !onsiteBuild;
   const planTools = cfg[moduleById("plan").editorFlag] === true && !!on.plan;
   if (planTools)
     for (const name of Object.keys(PLAN_TOOL_LABELS) as (keyof typeof PLAN_TOOL_LABELS)[]) {
@@ -353,10 +359,10 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
   const partOf = (loc: Located, variant: unknown, t: ToolContext, o: { explicitOnly?: boolean } = {}): ModulePart | undefined => {
     if (variant === undefined || variant === null) {
       const ec = t.editorContext;
-      return !o.explicitOnly && loc.module === "landing_page" && ec?.view === "b" && ec.assetId === loc.id ? { variant: "b" } : undefined;
+      return !o.explicitOnly && loc.kind === "landing_page" && ec?.view === "b" && ec.assetId === loc.id ? { variant: "b" } : undefined;
     }
     // i18n-ignore：给模型看的拒绝原因
-    if (loc.module !== "landing_page" || (variant !== "b" && variant !== "original")) throw new Refusal("variant 只用于落地页 A/B 测试：\"b\" 是版本 B，\"original\" 是原版。", { error: "invalid_variant" });
+    if (loc.kind !== "landing_page" || (variant !== "b" && variant !== "original")) throw new Refusal("variant 只用于落地页 A/B 测试：\"b\" 是版本 B，\"original\" 是原版。", { error: "invalid_variant" });
     return variant === "b" ? { variant: "b" } : undefined;
   };
   /** 版本 B 的事件按测试的资产 id 发（打开着的原版编辑器不认领，不会把版本 B 的改动套到原版画布上） */
@@ -396,7 +402,7 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
   function publishTarget(loc: Located, p: PublishP): ModulePublishTarget | undefined {
     if (p.domainId === undefined && p.path === undefined) return undefined;
     // i18n-ignore：给模型看的拒绝原因
-    if (loc.module !== "landing_page" || p.action !== "publish") throw new Refusal("domainId / path 只用于落地页的 publish（换发布地址）；暂停、恢复和表单不要带。", { error: "invalid_target" });
+    if (loc.kind !== "landing_page" || p.action !== "publish") throw new Refusal("domainId / path 只用于落地页的 publish（换发布地址）；暂停、恢复和表单不要带。", { error: "invalid_target" });
     // i18n-ignore：给模型看的拒绝原因
     if (p.domainId === null && p.path !== undefined) throw new Refusal("发回 Kumi 默认地址（domainId: null）时不带 path：Kumi 地址由页面的 slug 决定。", { error: "invalid_target" });
     if (p.domainId === null) return { domainId: null };
@@ -446,7 +452,7 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
       if (b) t.build = b;
       // 企划：目标定下来了，这次运行就挂上它的类型技能与品味技能（server/plans/skills.ts）
       if (module === "plan" && t.effectiveCfg && t.build) {
-        t.effectiveCfg = await (await import("../plans/skills.ts")).withPlanSkills(t.ctx, t.effectiveCfg, t.build);
+        t.effectiveCfg = await (await import("../engine/target-skills.ts")).withTargetSkills(t.ctx, t.effectiveCfg, t.build);
         const { builtinSkillsFor } = await import("../engine/builtin-skills.ts");
         for (const s of await builtinSkillsFor(t.ctx, t.effectiveCfg)) if (!t.skills.some((x) => x.id === s.id)) t.skills.push(s);
       }
@@ -488,7 +494,7 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
         // i18n-ignore：给模型看的拒绝原因
         if (part) throw new Refusal("suggestion 只采用到原版。要把建议做成 A/B 测试，请用户在建议卡上点「做成 A/B 测试」。", { error: "invalid_variant" });
         // i18n-ignore：给模型看的拒绝原因
-        if (loc.module !== "landing_page") throw new Refusal("suggestion 只用于落地页的区块数据建议。");
+        if (loc.kind !== "landing_page") throw new Refusal("suggestion 只用于落地页的区块数据建议。");
         const { longStepId } = await import("../engine/step-ids.ts");
         const { adoptBlockSuggestion } = await import("../landing-pages/block-tools.ts");
         const ui = await (await import("../forms/service.ts")).userLocale(t.ctx.userId);
@@ -672,7 +678,7 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
       let pageId: string | null = null;
       if (page) {
         const loc = await locate(t.ctx, page, "edit");
-        if (loc.module !== "landing_page") throw new Refusal("pageId 要是一份落地页。");
+        if (loc.kind !== "landing_page") throw new Refusal("pageId 要是一份落地页。");
         pageId = loc.id;
       }
       const { readFigma, figmaConnection, figmaNodesWanted } = await import("../landing-pages/figma.ts");
@@ -711,7 +717,7 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
       const page = targetPage(t, p.pageId);
       if (!page) throw new Refusal("这个对话还没有在做的落地页：写 pageId。");
       const loc = await locate(t.ctx, page, "view");
-      if (loc.module !== "landing_page") throw new Refusal("pageId 要是一份落地页。");
+      if (loc.kind !== "landing_page") throw new Refusal("pageId 要是一份落地页。");
       const { readImportPage } = await import("../landing-pages/import.ts");
       const r = await readImportPage(asUser(t.ctx), loc.id, p.section);
       // i18n-ignore：给模型看的说明

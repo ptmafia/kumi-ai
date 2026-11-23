@@ -89,6 +89,12 @@ export function formPublishEntry(base: string): CatalogEntry {
   };
 }
 
+/**
+ * 站内触达弹窗里的 Kumi 表单（计划 2026-11-22-ptengine-native Task 27，CP-22）：编译时只出一个带 data-form 的空容器、不带脚本——
+ * 弹窗由 Ptengine 的追踪代码渲染，不跑组件脚本；容器随后由 server/onsite/envelope.ts 换成表单页的 iframe（地址带 onsite=<这条的 id>）。
+ */
+export const FORM_POPUP_ENTRY: CatalogEntry = { id: FORM_COMPONENT_ID, settings: FORM_SETTINGS, html: '<div class="kumi-form-embed"></div>', css: "", js: "" };
+
 const parseJson = <T,>(s: unknown, fallback: T): T => {
   if (typeof s !== "string") return (s as T) ?? fallback;
   try {

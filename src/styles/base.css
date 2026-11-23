@@ -740,6 +740,13 @@
 [data-lp-canvas-mount] > [data-pt-panel] [data-pt-panel-handle] {
   cursor: default !important;
 }
+/*
+ * 站内触达的弹窗画布（editor/onsite，计划 2026-11-22-ptengine-native Task 27）：帧透明，底下是目标页面的底图（OnsiteBackdrop），
+ * 弹窗 / 悬浮条（帧里的信封外壳）按真实尺寸叠在页面上。
+ */
+[data-lp-onsite-canvas] [data-pt-frame] {
+  background: transparent !important;
+}
 /* 「看改动」的预览层（block-data/previewCanvas.ts）：与用户画布同一套专注布局——只露焦点那一帧 */
 [data-lp-preview-canvas][data-lp-focus-only="pc"] [data-pt-frame]:not([data-pt-frame="pc"]),
 [data-lp-preview-canvas][data-lp-focus-only="pc"] [data-pt-frame-bar]:not([data-pt-frame-bar="pc"]),

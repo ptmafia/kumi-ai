@@ -46,6 +46,8 @@ export function builtinSkill(ctx: Pick<Context, "workspaceId">, name: string): R
 type BuiltinFlags = Pick<AgentConfig, "skillCreator" | "sandboxTools"> & Partial<Pick<AgentConfig, "appCreator" | "integrationCreator" | "ontologyCreator" | "mcpCreator" | "agentCreator" | "interactiveUi" | ModuleEditorFlag>> & {
     /** 企划搭建时按目标企划挂的类型 / 品味技能（运行时写进有效配置、不存，server/plans/skills.ts） */
     planSkills?: readonly string[];
+    /** 落地页搭建的目标是站内触达的创意（运行时写进有效配置、不存，server/engine/target-skills.ts） */
+    onsiteCreative?: boolean;
   };
 
 /** 工作空间条件（执行环境、应用发布）。只有「能做应用」开着时才查——其余内置技能不看它。 */

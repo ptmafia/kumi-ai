@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import type { DraftStatus } from "@/features/modules/draftMachine";
 import { saveText } from "@/features/forms/editor/EditorTopBar";
 import { InsertMenu, type MediaKind } from "./InsertMenu";
+import type { OnsiteInsertItem } from "./onsiteModel";
 import { PreviewFramesButton } from "./PreviewFrames";
 
 /**
@@ -181,6 +182,112 @@ export function TopBar(p: {
           </DropdownMenuContent>
         </DropdownMenu>
       )}
+      {p.aiToggle && !p.preview && (
+        <Button variant={p.aiToggle.open ? "primary" : "secondary"} size="sm" aria-pressed={p.aiToggle.open} onClick={p.aiToggle.onToggle} data-lp-ai-toggle>
+          <PanelRight />
+          {t("AI")}
+        </Button>
+      )}
+    </header>
+  );
+}
+
+/**
+ * 弹窗画布的顶栏（mode: "onsite"，计划 2026-11-22-ptengine-native Task 27；静态稿 p5-03）：← 站内触达、名称、形式、保存状态、撤销 / 重做、
+ * 弹窗组件集的插入组、PC 1440 / 手机 375（焦点帧）、「弹窗设置」（位置、遮罩、尺寸、外观）、「检查」（发布前检查，带阻止数）、预览、AI（窄时）。
+ * 发布、投放、数据在站内触达的编辑页上（Task 29 / 30），这里不放没接上的按钮。
+ */
+export function OnsiteTopBar(p: {
+  name: string;
+  formLabel: string;
+  handle: LpEditorHandle | null;
+  status: DraftStatus;
+  saveError: string | null;
+  showSave: boolean;
+  canUndo: boolean;
+  canRedo: boolean;
+  editable: boolean;
+  preview: boolean;
+  compact: boolean;
+  blocking: number;
+  onBack: () => void;
+  onInsert: (item: OnsiteInsertItem) => void;
+  settings: { open: boolean; onToggle: () => void };
+  check: { open: boolean; onToggle: () => void };
+  onPreview: () => void;
+  canEdit: boolean;
+  aiToggle?: { open: boolean; onToggle: () => void };
+}) {
+  const s = saveText(p.status, p.saveError);
+  const focus: Device | null = p.handle?.focusFrame() ?? null;
+  const icon = p.compact ? "icon-sm" : "sm";
+  return (
+    <header data-slot="page-bar" aria-label={t("站内触达编辑器")} className="flex h-12 shrink-0 items-center gap-2 border-b border-divider bg-surface px-3" data-lp-topbar data-lp-onsite-topbar>
+      <Button variant="ghost" size={icon} aria-label={t("返回资产库")} onClick={p.onBack}>
+        <ArrowLeft />
+        {!p.compact && t("站内触达")}
+      </Button>
+      <span className="shrink-0 rounded-full bg-surface-2 px-2 py-0.5 text-micro text-ink-3" data-onsite-form-label>
+        {p.formLabel}
+      </span>
+      <h1 className="m-0 max-w-[220px] min-w-0 shrink truncate text-ui font-medium text-ink" title={p.name}>
+        {p.name}
+      </h1>
+      {p.showSave && (
+        <span role="status" data-save-status={p.status} className={cn("flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-micro", s.tone === "warn" ? "bg-warn-bg text-warn-fg" : "bg-surface-2 text-ink-3")}>
+          {s.tone === "busy" && <Spinner className="size-3" />}
+          {p.compact && s.tone === "ok" ? t("已保存") : s.text}
+        </span>
+      )}
+      {!p.preview && (
+        <>
+          <div className="ml-1 flex shrink-0 items-center">
+            <Button variant="ghost" size="icon-sm" aria-label={t("撤销（⌘Z）")} title={t("撤销（⌘Z）")} disabled={!p.canUndo} onClick={() => p.handle?.undo()} data-lp-undo>
+              <Undo2 />
+            </Button>
+            <Button variant="ghost" size="icon-sm" aria-label={t("重做（⇧⌘Z）")} title={t("重做（⇧⌘Z）")} disabled={!p.canRedo} onClick={() => p.handle?.redo()} data-lp-redo>
+              <Redo2 />
+            </Button>
+          </div>
+          <InsertMenu handle={p.handle} disabled={!p.editable} compact={p.compact} onMedia={() => undefined} onsite={p.onInsert} />
+        </>
+      )}
+      <div className="min-w-0 flex-1" />
+      {!p.preview && p.handle && (
+        <div role="radiogroup" aria-label={t("在哪一端改")} className="inline-flex shrink-0 rounded-md bg-surface-2 p-0.5">
+          {(["pc", "mobile"] as const).map((d) => (
+            <button
+              key={d}
+              type="button"
+              role="radio"
+              aria-checked={focus === d}
+              title={d === "pc" ? t("PC 端（1440）：弹窗按真实尺寸叠在页面上") : t("手机端（375）：默认底部小弹窗，不带遮罩")}
+              onClick={() => p.handle?.setFocusFrame(d)}
+              data-lp-focus={d}
+              className={cn("relative hit-area flex items-center gap-1 rounded-xs px-2 py-0.5 text-caption text-ink-3 outline-none transition-colors duration-fast hover:text-ink focus-visible:shadow-focus", focus === d && "bg-surface font-medium text-ink")}
+            >
+              {d === "pc" ? <Monitor aria-hidden className="size-3.5" /> : <Smartphone aria-hidden className="size-3.5" />}
+              {!p.compact && (d === "pc" ? "PC 1440" : t("手机 375"))}
+            </button>
+          ))}
+        </div>
+      )}
+      {!p.preview && (
+        <Button variant={p.settings.open ? "primary" : "secondary"} size={icon} aria-pressed={p.settings.open} aria-label={t("弹窗设置")} title={t("位置、遮罩、尺寸、外观")} onClick={p.settings.onToggle} data-onsite-settings-toggle>
+          <Settings2 />
+          {!p.compact && t("弹窗设置")}
+        </Button>
+      )}
+      {!p.preview && (
+        <Button variant={p.check.open ? "primary" : "secondary"} size={icon} aria-pressed={p.check.open} aria-label={p.blocking ? t("检查：{n} 项阻止发布", { n: p.blocking }) : t("检查")} title={t("发布前检查")} onClick={p.check.onToggle} data-onsite-check-toggle={p.blocking}>
+          {p.blocking ? <TriangleAlert className="text-warn-fg" /> : <ClipboardCheck />}
+          {!p.compact && (p.blocking ? t("{n} 项阻止发布", { n: p.blocking }) : t("检查"))}
+        </Button>
+      )}
+      <Button variant={p.preview ? "primary" : "secondary"} size={icon} aria-label={p.preview ? (p.canEdit ? t("回到编辑") : t("退出预览")) : t("预览")} onClick={p.onPreview} data-lp-preview>
+        {p.preview ? p.canEdit ? <PencilLine /> : <X /> : <Eye />}
+        {!p.compact && (p.preview ? (p.canEdit ? t("回到编辑") : t("退出预览")) : t("预览"))}
+      </Button>
       {p.aiToggle && !p.preview && (
         <Button variant={p.aiToggle.open ? "primary" : "secondary"} size="sm" aria-pressed={p.aiToggle.open} onClick={p.aiToggle.onToggle} data-lp-ai-toggle>
           <PanelRight />

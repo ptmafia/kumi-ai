@@ -178,7 +178,8 @@ function contextFromLocation(): Record<string, string> {
         ctx.page_url = location.href.slice(0, 1000);
         if (document.referrer) ctx.referrer = document.referrer.slice(0, 1000);
         const q = new URLSearchParams(location.search);
-        for (const [k, v] of q) if ((k.startsWith('utm_') || k === 'src') && v) ctx[k] = v.slice(0, 200);
+        // onsite：从站内触达的弹窗里填的（弹窗里的表单页地址带 onsite=<那条站内触达的 id>，server/onsite/envelope.ts）
+        for (const [k, v] of q) if ((k.startsWith('utm_') || k === 'src' || k === 'onsite') && v) ctx[k] = v.slice(0, 200);
     } catch { /* 拿不到就不带 */ }
     return ctx;
 }

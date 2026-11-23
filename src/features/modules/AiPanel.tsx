@@ -63,6 +63,8 @@ type Props = {
   editorContext?: EditorContext | null;
   contextChip?: ComposerContextChip | null;
   copy?: PanelCopy | null;
+  /** 新建会话的名字（不给按模块：「改落地页「…」」）；站内触达的弹窗画布给「改站内触达「…」」 */
+  sessionTitle?: string;
 };
 
 /** 输入框上方的一个能力芯片：label 是芯片上的字，onPick 由编辑器决定发什么（通常是带上下文的一句话） */
@@ -99,7 +101,7 @@ export type PanelRequest = { id: number; text: string; send: boolean; skill?: st
 
 /** 面板上随模块变的几句话（栏头、还没有会话时的说明、输入框占位） */
 /** 还没有会话时的说明与输入框占位（宿主可以换：落地页看版本 B 时说版本 B） */
-export type PanelCopy = { title: string; description: string; placeholder: string };
+export type PanelCopy = { title: string; description: string; placeholder: string; /** 栏头的一句（不给按模块） */ subtitle?: string };
 function panelCopy(module: ModuleId): { subtitle: string; title: string; description: string; placeholder: string } {
   if (module === "form")
     return { subtitle: t("这份表单的会话"), title: t("让 AI 改这份表单"), description: t("加题、改措辞、按答案跳转、补译文……说一句就改，改动当场出现在中间的预览里，⌘Z 能撤回。"), placeholder: t("改什么，或者问它…") };
@@ -145,14 +147,14 @@ function usePanelRequest(request: PanelRequest | null | undefined, value: string
  * 绑定这份资产的**同一个 Kumi 会话**的紧凑视图——消息流、卡片、输入框、停止都是会话页的同一套部件（useConversation + Transcript + Composer，
  * 与 Agent 编辑器的调试窄栏同一种排法），不是另一套聊天。顶部「历史」切换这个人在这份资产上的其他对话、或新开一段。
  */
-export function AiPanel({ assetId, assetName, module, data, refresh, onBeforeSend, onEdited, onRunStateChange, onSendFailed, onDetached, request, extra, onAttention, chips, notice, editedAssetId, editorContext, contextChip, copy }: Props) {
+export function AiPanel({ assetId, assetName, module, data, refresh, onBeforeSend, onEdited, onRunStateChange, onSendFailed, onDetached, request, extra, onAttention, chips, notice, editedAssetId, editorContext, contextChip, copy, sessionTitle }: Props) {
   const { state, switchTo, startNew, ensure, reload } = useModuleSession(module, assetId);
   // AI 改好的一笔交给编辑器：只认这份资产（moduleEvents 按 id 过滤）
   const edited = useRef(onEdited);
   edited.current = onEdited;
   const claim = editedAssetId ?? assetId;
   useEffect(() => onModuleEdited(claim, (e) => edited.current?.(e)), [claim]);
-  const subtitle = panelCopy(module).subtitle;
+  const subtitle = copy?.subtitle ?? panelCopy(module).subtitle;
   return (
     <aside aria-label={t("AI 面板")} data-ai-panel={module} className="flex min-h-0 w-full flex-1 flex-col bg-surface">
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-divider pr-2 pl-4">
@@ -185,7 +187,7 @@ export function AiPanel({ assetId, assetName, module, data, refresh, onBeforeSen
       ) : state.sessionId ? (
         <PanelConversation key={state.sessionId} sessionId={state.sessionId} data={data} refresh={refresh} onBeforeSend={onBeforeSend} onRunStateChange={onRunStateChange} onDetached={onDetached} module={module} request={request} onAttention={onAttention} chips={chips} notice={notice} editorContext={editorContext} contextChip={contextChip} copy={copy} />
       ) : (
-        <PanelStart module={module} onBeforeSend={onBeforeSend} onSendFailed={onSendFailed} request={request} chips={chips} notice={notice} contextChip={contextChip} copy={copy} start={() => ensure(module === "landing_page" ? t("改落地页「{name}」", { name: assetName }) : t("改「{name}」", { name: assetName }))} />
+        <PanelStart module={module} onBeforeSend={onBeforeSend} onSendFailed={onSendFailed} request={request} chips={chips} notice={notice} contextChip={contextChip} copy={copy} start={() => ensure(sessionTitle ?? (module === "landing_page" ? t("改落地页「{name}」", { name: assetName }) : t("改「{name}」", { name: assetName })))} />
       )}
     </aside>
   );

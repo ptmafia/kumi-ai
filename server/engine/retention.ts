@@ -10,7 +10,7 @@
 // 多个对象同时跑也安全（删除幂等）；默认每 6 小时一次（带抖动），由 server/index.ts 在就绪后启动。
 import { In, IsNull, LessThan, Like, MoreThan, Not } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { AbTests, Actions, AssetDesignSpecs, AssetOntologies, Messages, OntoVersions, SessionCommits, AppTokens, AssetApps, AssetFiles, AssetMcps, AssetPages, AssetSkills, AssetTemplates, Assets, AssetVersions, EvalResults, AuthSessions, EmailVerifications, Events, Forms, FormVersions, Idempotency, Invites, LandingPages, LandingPageBlockConfigs, LandingPageVersions, LpComponents, ModuleMedia, ModuleRevisions, OAuthStates, PlanCandidates, Plans, OntoSyncRuns, RunCommands, Runs, SessionUploads, Spans, SystemMeta } from "../db/entities.ts";
+import { AbTests, Actions, AssetDesignSpecs, AssetOntologies, Messages, OntoVersions, SessionCommits, AppTokens, AssetApps, AssetFiles, AssetMcps, AssetPages, AssetSkills, AssetTemplates, Assets, AssetVersions, EvalResults, AuthSessions, EmailVerifications, Events, Forms, FormVersions, Idempotency, Invites, LandingPages, LandingPageBlockConfigs, LandingPageVersions, LpComponents, ModuleMedia, ModuleRevisions, OAuthStates, OnsiteMessages, PlanCandidates, Plans, OntoSyncRuns, RunCommands, Runs, SessionUploads, Spans, SystemMeta } from "../db/entities.ts";
 import { now, type Context } from "../store";
 import { blobMtime, deleteBlob, deleteBlobKey, listBlobs } from "../blobs/store.ts";
 import { PAYLOAD_PREFIX, payloadSha } from "../blobs/payload.ts";
@@ -263,6 +263,8 @@ const moduleContentShas = (): [unknown, string[], string[]][] => [
   // A/B 测试的版本 B 草稿（迁移 1758000083500，server/abtests/variant.ts）；它的修订快照在 module_revisions；
   // 版本 B 在 Ptengine 里的区块配置快照（迁移 1758000083900，server/landing-pages/blocks.ts）
   [AbTests, ["variantDraftSha", "variantBlocksSha"], ["id"]],
+  // 站内触达的创意（弹窗画布文档，计划 2026-11-22-ptengine-native Task 27，server/onsite/creative.ts）；它的修订快照在 module_revisions
+  [OnsiteMessages, ["creativeSha"], ["id"]],
 ];
 
 /** 单条超过阈值、正文转存进对象存储的载荷列（server/blobs/payload.ts）：库里那一格是 {"$blob":"<sha>",…} */

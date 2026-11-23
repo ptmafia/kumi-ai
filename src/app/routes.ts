@@ -137,6 +137,8 @@ export type Route =
   | { name: "landingPageNew"; spec?: string; /** 「导入网页」：way=import 选中导入；import=<导入 id> 看这次导入的进度 / 审阅 */ way?: "import"; import?: string }
   /** section：发布页的分区（tab = publish）；编辑器（不给 tab）里是打开时要开着的层——"data" = 区块数据层（LP_EDITOR_DATA_LAYER） */
   | { name: "landingPageEdit"; id: string; tab?: LandingPageTab; section?: string; at?: LpDataAt }
+  /** 站内触达的创意（落地页编辑器的弹窗画布，计划 2026-11-22-ptengine-native Task 27）：#/onsite-messages/<id>[/preview] */
+  | { name: "onsiteEdit"; id: string; tab?: "preview" }
   /** 企划（第三个官方模块）：列表 #/plans、新建 #/plans/new、编辑 #/plans/<id>[/<step>] */
   | { name: "plans" }
   | { name: "planNew" }
@@ -273,6 +275,8 @@ export function toHash(r: Route): string {
       const at = !r.tab && r.section === LP_EDITOR_DATA_LAYER && r.at ? new URLSearchParams({ ...(r.at.block ? { block: r.at.block } : {}), ...(r.at.device ? { device: r.at.device } : {}), ...(r.at.from && r.at.to ? { from: r.at.from, to: r.at.to } : {}) }).toString() : "";
       return `#/landing-pages/${e(r.id)}${r.tab && r.tab !== "edit" ? `/${r.tab}${r.section ? `/${e(r.section)}` : ""}` : r.section ? `/edit/${e(r.section)}` : ""}${at ? `?${at}` : ""}`;
     }
+    case "onsiteEdit":
+      return `#/onsite-messages/${e(r.id)}${r.tab === "preview" ? "/preview" : ""}`;
     case "plans":
       return "#/plans";
     case "planNew":
@@ -501,6 +505,10 @@ function parse(raw: string): Route {
       const section = (tab === "publish" || (tab === "preview" && seg[3] === LP_EDITOR_VARIANT_B) || (seg[2] === "edit" && !tab)) && seg[3] && /^[a-z0-9_-]{1,40}$/.test(seg[3]) ? seg[3] : undefined;
       const at = !tab && section === LP_EDITOR_DATA_LAYER ? lpDataAt(query) : null;
       return { name: "landingPageEdit", id: seg[1], ...(tab ? { tab } : {}), ...(section ? { section } : {}), ...(at ? { at } : {}) };
+    }
+    case "onsite-messages": {
+      if (!seg[1]) return { name: "assets" };
+      return { name: "onsiteEdit", id: seg[1], ...(seg[2] === "preview" ? { tab: "preview" as const } : {}) };
     }
     case "plans": {
       if (!seg[1]) return { name: "plans" };

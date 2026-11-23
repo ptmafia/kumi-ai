@@ -5452,6 +5452,136 @@
     zh: "每个画像只选一次。"
     en: "Choose each persona once."
     ja: "各ペルソナを 1 回だけ選んでください。"
+- code: onsite_close_required
+  kind: api
+  status: 400
+  source: server/onsite/creative.ts
+  troubleshoot: null
+  meaning:
+    zh: "站内触达的创意里没有右上角的关闭按钮（data-pt-id 为 pt-close、动作是关闭弹窗）。访客要能随时关掉弹窗，这个按钮不能删、不能改成别的动作。"
+    en: "The on-site message's creative has no close button (data-pt-id pt-close with the close-popup action). Visitors must be able to close the popup, so it can't be deleted or given another action."
+    ja: "Web 接客のクリエイティブに右上の閉じるボタン（data-pt-id が pt-close で、動作がポップアップを閉じる）がありません。訪問者がいつでも閉じられるよう、削除や別の動作への変更はできません。"
+  action:
+    zh: "保留关闭按钮（可改样式与位置），再保存。"
+    en: "Keep the close button (its style and position can change) and save again."
+    ja: "閉じるボタンを残して（スタイルと位置は変更可）保存し直してください。"
+- code: onsite_component_not_allowed
+  kind: api
+  status: 400
+  source: server/onsite/creative.ts
+  troubleshoot: null
+  meaning:
+    zh: "创意里用了弹窗组件集以外的东西（视频、图形、选项卡、轮播、倒计时、页内表单、组件库里的组件、iframe 或多个区块）；details.what 是哪一种，details.ptId 是哪个元素。"
+    en: "The creative uses something outside the popup component set (video, shapes, tabs, carousel, countdown, page form, a library component, an iframe or several sections); details.what says which and details.ptId where."
+    ja: "クリエイティブにポップアップで使えない要素（動画、図形、タブ、カルーセル、カウントダウン、ページ内フォーム、コンポーネントライブラリの部品、iframe、複数セクション）があります。details.what が種類、details.ptId が要素です。"
+  action:
+    zh: "只用标题、正文、图片、按钮、优惠码、Kumi 表单和容器。"
+    en: "Use only headings, body text, images, buttons, coupons, a Kumi form and containers."
+    ja: "見出し、本文、画像、ボタン、クーポン、Kumi フォーム、コンテナだけを使ってください。"
+- code: onsite_invalid_creative
+  kind: api
+  status: 400
+  source: server/onsite/creative.ts
+  troubleshoot: null
+  meaning:
+    zh: "创意不是弹窗画布的文档格式，或没通过 v4 校验（脚本、内联样式、视口单位、结构等）；details.rule 是哪一条。"
+    en: "The creative isn't in the popup canvas format, or fails v4 validation (scripts, inline styles, viewport units, structure…); details.rule says which."
+    ja: "クリエイティブがポップアップキャンバスの形式ではないか、v4 の検証（スクリプト、インラインスタイル、ビューポート単位、構造など）を通過していません。details.rule が該当ルールです。"
+  action:
+    zh: "在编辑器里改，或按 details.rule 改正后再交。"
+    en: "Edit it in the editor, or fix what details.rule points to and submit again."
+    ja: "エディターで編集するか、details.rule に沿って直してから送り直してください。"
+- code: onsite_creative_unreadable
+  kind: api
+  status: 500
+  source: server/onsite/creative.ts
+  troubleshoot: null
+  meaning:
+    zh: "这条站内触达存下的创意（或要撤回到的那一版）读不出来。"
+    en: "The stored creative of this on-site message (or the version to undo to) can't be read."
+    ja: "この Web 接客の保存済みクリエイティブ（または戻したいバージョン）を読み込めません。"
+  action:
+    zh: "联系平台管理员。"
+    en: "Contact your platform admin."
+    ja: "プラットフォーム管理者に連絡してください。"
+- code: onsite_create_elsewhere
+  kind: api
+  status: 400
+  source: server/onsite/creative.ts
+  troubleshoot: null
+  meaning:
+    zh: "站内触达不用 module_create 建。"
+    en: "On-site messages aren't created with module_create."
+    ja: "Web 接客は module_create では作成しません。"
+  action:
+    zh: "在资产库「新建 › 站内触达」或从本体人群、企划画像出发新建。"
+    en: "Create one from “New › On-site messaging” in the asset library, or from an ontology segment or plan persona."
+    ja: "アセットライブラリの「新規作成 › Web 接客」か、オントロジーのセグメントや企画のペルソナから作成してください。"
+- code: onsite_publish_elsewhere
+  kind: api
+  status: 400
+  source: server/onsite/creative.ts
+  troubleshoot: null
+  meaning:
+    zh: "站内触达的发布不经 module_publish：发布、更新投放、停止都有自己的确认卡。"
+    en: "On-site messages aren't published via module_publish; publishing, updating delivery and stopping each have their own confirmation card."
+    ja: "Web 接客は module_publish では公開しません。公開・配信の更新・停止にはそれぞれ確認カードがあります。"
+  action:
+    zh: "在站内触达的编辑页右上角「发布…」。"
+    en: "Use “Publish…” at the top right of the on-site message's editor page."
+    ja: "Web 接客の編集ページ右上の「公開…」を使ってください。"
+- code: onsite_ai_no_model
+  kind: api
+  status: 409
+  source: server/onsite/generate.ts
+  troubleshoot: null
+  meaning:
+    zh: "生成站内触达草稿时，工作空间还没有能用的模型连接。"
+    en: "The workspace has no usable model connection for generating the on-site message draft."
+    ja: "Web 接客の下書きを生成するためのモデル接続がワークスペースにありません。"
+  action:
+    zh: "在设置里连一个模型后重试。"
+    en: "Connect a model in Settings and retry."
+    ja: "設定でモデルを接続してから再試行してください。"
+- code: onsite_ai_failed
+  kind: api
+  status: 502
+  source: server/onsite/generate.ts
+  troubleshoot: null
+  meaning:
+    zh: "生成站内触达草稿时模型没回答（超时、出错）。什么都没写。"
+    en: "The model didn't answer while generating the on-site message draft (timeout or error). Nothing was written."
+    ja: "Web 接客の下書き生成中にモデルが応答しませんでした（タイムアウトやエラー）。何も書き込んでいません。"
+  action:
+    zh: "重试。"
+    en: "Retry."
+    ja: "再試行してください。"
+- code: onsite_ai_invalid
+  kind: api
+  status: 502
+  source: server/onsite/generate.ts
+  troubleshoot: null
+  meaning:
+    zh: "AI 交的草稿两次都不合格（依据引用了不存在的对象、文案超长、位置或规则建议不对……）；details.problems 是哪几处。什么都没写。"
+    en: "The AI draft failed validation twice (evidence cited objects that don't exist, copy too long, wrong position or rule suggestion…); details.problems lists them. Nothing was written."
+    ja: "AI の下書きが 2 回とも基準を満たしませんでした（存在しないオブジェクトを根拠にした、文案が長すぎる、位置やルール提案が不正など）。details.problems が該当箇所です。何も書き込んでいません。"
+  action:
+    zh: "重试；一直不行时补充一句话说明再生成。"
+    en: "Retry; if it keeps failing, add a sentence of guidance and generate again."
+    ja: "再試行してください。続く場合はひと言補足を入れて生成し直してください。"
+- code: onsite_position_in_rules
+  kind: api
+  status: 400
+  source: server/onsite/creative.ts
+  troubleshoot: null
+  meaning:
+    zh: "弹窗 / 悬浮条的位置是投放规则的一项（rules.placement，冲突检查按它判），不在创意的弹窗设置里改。"
+    en: "The popup / sticky bar position is part of the delivery rules (rules.placement, used by the conflict check), not the creative's popup settings."
+    ja: "ポップアップ／固定バーの位置は配信ルールの一部（rules.placement、競合チェックに使用）で、クリエイティブのポップアップ設定では変更しません。"
+  action:
+    zh: "改这条的投放规则（PUT /onsite-messages/:id/targeting 的 rules.placement）。"
+    en: "Change the message's delivery rules (rules.placement in PUT /onsite-messages/:id/targeting)."
+    ja: "配信ルール（PUT /onsite-messages/:id/targeting の rules.placement）を変更してください。"
 - code: onsite_rules_host_not_covered
   kind: api
   status: 400

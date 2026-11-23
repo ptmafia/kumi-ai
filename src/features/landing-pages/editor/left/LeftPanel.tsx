@@ -29,7 +29,10 @@ export function LeftPanel({
   className,
   variant,
   abMarks,
+  only,
 }: {
+  /** 只给这几个页签（弹窗画布只有图层：组件库、字体、代码标签在弹窗里用不上，计划 2026-11-22-ptengine-native Task 27）；不给 = 全部 */
+  only?: LeftTab[];
   /** 正在看版本 B：字体、代码页签换成就地说明 */
   variant?: { onOriginal: () => void };
   /** 图层上的「B 改了」标记（原版里是「B 有另一版」） */
@@ -49,12 +52,12 @@ export function LeftPanel({
   className?: string;
 }) {
   useSyncExternalStore(session.tick.subscribe, session.tick.get);
-  const tabs: [LeftTab, string][] = [
+  const tabs = ([
     ["layers", t("图层")],
     ["components", t("组件")],
     ["fonts", t("字体")],
     ["code", t("代码")],
-  ];
+  ] as [LeftTab, string][]).filter(([k]) => !only || only.includes(k));
   return (
     <div className={cn("flex min-h-0 shrink-0 flex-col border-r border-divider bg-surface", className)} data-lp-left={tab} data-toast-avoid>
       <div role="tablist" aria-label={t("左栏")} className="flex h-10 shrink-0 items-end gap-1 border-b border-divider px-2">

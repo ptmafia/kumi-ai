@@ -272,6 +272,8 @@ onTrash("onsite_message", async (ctx, a) => {
 });
 onPurge("onsite_message", async (ctx, a) => {
   await (await import("../onsite/service.ts")).purgeOnsiteRows(ctx, a.id);
+  // 创意里图片的引用登记（访客读图 /o/<id>/img/… 按它，server/onsite/creative.ts）：这条没了就不再出图，字节交给保留期回收
+  await repo(ModuleMedia).delete({ workspaceId: ctx.workspaceId, ownerAssetId: a.id });
 });
 
 /** 落地页组件（设计 §16）：明细随资产删；引用记录一起删（还引用它的落地页在页面检查里报组件找不到） */

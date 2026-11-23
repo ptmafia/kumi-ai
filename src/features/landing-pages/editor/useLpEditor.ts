@@ -9,6 +9,9 @@
  *   - A/B 测试的版本 B（variant，计划 2026-11-22-ptengine-native Task 20）：同一个编辑器换成读写版本 B（GET / PUT /ab-tests/:id/variant）。
  *     切换前宿主先 flush；切换时整份载入（撤销栈清空）、期间锁住。版本 B 只存区块：一步编辑动到了外壳（字体、主题颜色……两版共用）当场撤回并说明；
  *     服务端回 409 abtest_shell_changed（原版的共用部分刚被改过）时记下 sharedRejected，横幅说明并给重新载入。
+ *   - 弹窗画布（onsite，计划 2026-11-22-ptengine-native Task 27）：同一个编辑器读写站内触达的创意（GET / PUT /onsite-messages/:id/creative）。
+ *     草稿值是 { source, envelope, backdrop } 的 JSON（onsiteDraft.ts）；帧与外壳换成弹窗画布（onsite/onsiteHost.ts），信封改动经 commitEnvelope 进撤销栈。
+ *     关闭按钮删掉、放进弹窗组件集以外的东西：当场撤回并说明（服务端同样拒收）。库组件只认 Kumi 表单。
  */
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
@@ -25,6 +28,10 @@ import { aiLockNext, beforeSend as planBeforeSend, editedAction, type AiLock, ty
 import { createStore, mediaRewriteOps, openEditor, type EditorSession } from "./editorHost";
 import { FORM_COMPONENT_ID, kumiFormCanvasEntry } from "./kumiFormComponent";
 import { createLibraryRequests } from "./libraryRequests";
+import { getOnsiteCreative, checkOnsiteCreative, saveOnsiteCreative } from "@/features/onsite/api";
+import { hasCloseButton, onsiteStructureProblem, type OnsiteCheck, type OnsiteCreativeView } from "../../../../shared/onsite/creative.ts";
+import { onsiteEnvelopeHost } from "./onsite/onsiteHost";
+import { decodeOnsiteDraft, encodeOnsiteDraft, sameEnvelope } from "./onsite/onsiteDraft";
 
 /** 编辑器错误码 → 给人看的提示（只提示用户动作被拒的几类；其余记日志） */
 function errorToast(code: string): string | null {
@@ -72,8 +79,13 @@ const emptyStore = createStore(0);
 /** 发出去后运行一直没起来时的兜底解锁（正常情况下锁跟着运行的真实开始 / 结束走） */
 const SAFETY_MS = 120_000;
 
-export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0], variant: LpVariant = null) {
+export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0], variant: LpVariant = null, onsite = false) {
   const [record, setRecord] = useState<LandingPageRecord | null>(null);
+  /** 弹窗画布：这条站内触达的创意视图（名字、形式、权限、依据、目标） */
+  const [onsiteView, setOnsiteView] = useState<OnsiteCreativeView | null>(null);
+  /** 点了弹窗空白处：宿主打开「弹窗设置」 */
+  const blankClick = useRef<() => void>(() => {});
+  const setBlankClick = useCallback((fn: () => void) => void (blankClick.current = fn), []);
   const [loadError, setLoadError] = useState<{ status?: number; message: string } | null>(null);
   const [session, setSession] = useState<EditorSession | null>(null);
   const [rejection, setRejection] = useState<{ rule: string; message: string } | null>(null);
@@ -103,6 +115,12 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0],
   const [sharedRejected, setSharedRejected] = useState<string | null>(null);
   const load = useCallback(async () => {
     try {
+      if (onsite) {
+        const c = await getOnsiteCreative(id);
+        setOnsiteView(c);
+        setLoadError(null);
+        return { rev: c.rev, value: encodeOnsiteDraft({ source: c.source, envelope: c.envelope, backdrop: c.backdrop }) };
+      }
       const v = variantRef.current;
       if (v) {
         const [r, b] = await Promise.all([getLandingPage(id), getAbVariant(v.testId)]);
@@ -123,9 +141,15 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0],
       setLoadError({ status: err.status, message: err.message ?? "" });
       throw e;
     }
-  }, [id]);
+  }, [id, onsite]);
   const save = useCallback(
     async (baseRev: number, source: string) => {
+      if (onsite) {
+        const d = decodeOnsiteDraft(source);
+        const r = await saveOnsiteCreative(id, { baseRev, source: d.source, envelope: d.envelope, backdrop: d.backdrop });
+        if (r.source && r.source !== d.source) rewritten.current = r.source;
+        return { rev: r.rev };
+      }
       const testId = loadedFor.current;
       if (testId) {
         try {
@@ -142,11 +166,12 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0],
       if (r.source && r.source !== source) rewritten.current = r.source;
       return { rev: r.rev };
     },
-    [id],
+    [id, onsite],
   );
   const draft = useModuleDraft<string>(load, save);
 
-  const canEdit = canEditRole(role) && (record?.permission === "edit" || record?.permission === "manage") && (!variant || variant.editable);
+  const permission = onsite ? onsiteView?.permission : record?.permission;
+  const canEdit = canEditRole(role) && (permission === "edit" || permission === "manage") && (!variant || variant.editable);
   /** 正在换版本（原版 ↔ 版本 B）：载入新的那一份之前锁住，不让改动落到半路 */
   const [switching, setSwitching] = useState(false);
   /** 换版本后要整份载入一次（两份源一样时也要：撤销栈不能跨版本） */
@@ -164,7 +189,7 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0],
   viewerRef.current = viewer;
   /** 对页面有编辑权限（版本 B 只读是因为测试发布了，不是因为只能查看） */
   const canEditRef = useRef(false);
-  canEditRef.current = canEditRole(role) && (record?.permission === "edit" || record?.permission === "manage");
+  canEditRef.current = canEditRole(role) && (permission === "edit" || permission === "manage");
   const reverting = useRef(false);
   /** 测试进行中原版里锁定的块（id → 名字；Task 23）：一步编辑动了它们就当场撤回并说明（服务端写草稿时同样拒绝，abtest_block_locked） */
   const lockedRef = useRef<Map<string, { name: string; base: string | null }> | null>(null);
@@ -182,6 +207,13 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0],
     async (ids: string[]) => {
       const todo = libraryAsked.current.want(ids, !!sessionRef.current);
       if (!todo.length) return;
+      // 弹窗画布只认 Kumi 表单（组件库里的组件能带脚本，弹窗里不放）
+      if (onsite) {
+        const missing = todo.filter((x) => x !== FORM_COMPONENT_ID);
+        sessionRef.current?.handle.provideLibraryComponents({ entries: todo.includes(FORM_COMPONENT_ID) ? { [FORM_COMPONENT_ID]: kumiFormCanvasEntry() } : {}, missing });
+        if (missing.length) setMissingComponents((m) => [...new Set([...m, ...missing])]);
+        return;
+      }
       try {
         const answer = await landingComponentsCatalog(id, todo);
         const entries = { ...answer.entries };
@@ -194,8 +226,22 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0],
         sessionRef.current?.handle.provideLibraryComponents({ entries: {}, missing: todo });
       }
     },
-    [id],
+    [id, onsite],
   );
+
+  /** 撤回刚才那一步（查看者、版本 B 动了外壳、弹窗画布删了关闭按钮……）：撤回期间的文档变化不当成改动 */
+  const revertStep = useCallback(() => {
+    const s = sessionRef.current;
+    if (!s) return;
+    reverting.current = true;
+    try {
+      s.handle.undo();
+    } finally {
+      reverting.current = false;
+    }
+  }, []);
+  /** 弹窗画布：草稿值里除了源与信封的那一份（底图） */
+  const backdropRef = useRef<OnsiteCreativeView["backdrop"]>(null);
 
   /** 文档变了：读源交给草稿（AI 应用 / 地址改写期间不算手动改动） */
   const onDocChange = useCallback(() => {
@@ -208,10 +254,29 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0],
       } finally {
         reverting.current = false;
       }
-      toast(loadedFor.current && canEditRef.current ? t("A/B 测试正在发布或已经发布，版本 B 现在不能改，改动没有保留") : t("你只能查看这个落地页，改动没有保留"), { id: "lp-viewer-revert" });
+      toast(onsite ? t("你只能查看这条站内触达，改动没有保留") : loadedFor.current && canEditRef.current ? t("A/B 测试正在发布或已经发布，版本 B 现在不能改，改动没有保留") : t("你只能查看这个落地页，改动没有保留"), { id: "lp-viewer-revert" });
       return;
     }
     const html = s.handle.getHtml();
+    if (onsite) {
+      // 弹窗画布：关闭按钮必须在、只放弹窗组件集（服务端同一条规则，这里当场撤回并说明，不等保存被拒）
+      const doc = new DOMParser().parseFromString(html, "text/html");
+      if (!hasCloseButton(doc.body)) {
+        revertStep();
+        toast(t("关闭按钮必须保留"), { id: "onsite-close-required", description: t("访客要能随时关掉弹窗：可以改它的样式和位置，不能删。"), duration: 6000 });
+        return;
+      }
+      if (onsiteStructureProblem(doc)) {
+        revertStep();
+        toast(t("这个放不进弹窗"), { id: "onsite-component", description: t("弹窗里只能放标题、正文、图片、按钮、优惠码、Kumi 表单和关闭按钮。"), duration: 6000 });
+        return;
+      }
+      const value = encodeOnsiteDraft({ source: html, envelope: s.handle.envelope(), backdrop: backdropRef.current });
+      if (value === editorHtml.current) return;
+      editorHtml.current = value;
+      draft.setValue(value);
+      return;
+    }
     if (html === editorHtml.current) return;
     // 版本 B：这一步动了两版共用的外壳（字体、主题颜色、<head>）——当场撤回，就地说明在原版里改
     if (loadedFor.current && baseShell.current !== null && shellOf(html) !== baseShell.current) {
@@ -254,12 +319,16 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0],
   const docChange = useRef(onDocChange);
   docChange.current = onDocChange;
 
+  /** 弹窗画布换信封（外面换了：AI 改了弹窗设置、撤回、重新载入）要整个重开编辑器（信封只能经 commitEnvelope 进历史） */
+  const [remount, setRemount] = useState(0);
   useEffect(() => {
     if (!container || value === null || opened.current) return;
     opened.current = true;
     let alive = true;
     let made: EditorSession | null = null;
-    void openEditor(container, value, {
+    const od = onsite ? decodeOnsiteDraft(value) : null;
+    if (od) backdropRef.current = od.backdrop;
+    void openEditor(container, od ? od.source : value, {
       onDocChange: () => docChange.current(),
       onLibraryNeeded: (ids) => void provideLibrary(ids),
       onError: (e) => {
@@ -267,14 +336,14 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0],
         if (msg) toast.error(msg);
         else console.warn(`[lp-editor] ${e.code}: ${e.message}`);
       },
-    }).then((r) => {
+    }, od ? onsiteEnvelopeHost(od.envelope, () => blankClick.current()) : null).then((r) => {
       if (!alive) {
         if ("session" in r) r.session.destroy();
         return;
       }
       if ("rejection" in r) return setRejection(r.rejection);
       made = r.session;
-      editorHtml.current = r.session.handle.getHtml();
+      editorHtml.current = od ? encodeOnsiteDraft({ source: r.session.handle.getHtml(), envelope: r.session.handle.envelope(), backdrop: od.backdrop }) : r.session.handle.getHtml();
       baseShell.current = shellOf(editorHtml.current);
       sessionRef.current = r.session;
       setSession(r.session);
@@ -292,14 +361,35 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0],
       libraryAsked.current.reset();
       setSession(null);
     };
-    // 只在容器就位、第一次拿到草稿时挂一次；之后草稿变化走下面的同步
-  }, [container, value === null]); // eslint-disable-line react-hooks/exhaustive-deps
+    // 只在容器就位、第一次拿到草稿时挂一次；之后草稿变化走下面的同步（弹窗画布换了信封时 remount 重开）
+  }, [container, value === null, remount]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 草稿被外面换了（重载、版本恢复、冲突后重新载入）：整份载入编辑器（撤销栈清空）
   useEffect(() => {
     const s = session;
     if (!s || value === null || (value === editorHtml.current && !forceLoad.current)) return;
     forceLoad.current = false;
+    if (onsite) {
+      const d = decodeOnsiteDraft(value);
+      backdropRef.current = d.backdrop;
+      // 只换了底图：编辑器不动
+      if (d.source === s.handle.getHtml() && sameEnvelope(d.envelope, s.handle.envelope())) return void (editorHtml.current = value);
+      // 信封变了：整个重开（撤销栈清空，同落地页整份载入）
+      if (!sameEnvelope(d.envelope, s.handle.envelope())) {
+        editorHtml.current = null;
+        opened.current = false;
+        s.destroy();
+        sessionRef.current = null;
+        setSession(null);
+        setRemount((n) => n + 1);
+        return;
+      }
+      editorHtml.current = value;
+      libraryAsked.current.reset();
+      setMissingComponents([]);
+      s.handle.load(d.source);
+      return;
+    }
     editorHtml.current = value;
     libraryAsked.current.reset();
     setMissingComponents([]);
@@ -341,7 +431,7 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0],
     rewritten.current = null;
     const ops = mediaRewriteOps(s.handle.getHtml(), src);
     if (ops === null) {
-      editorHtml.current = src;
+      editorHtml.current = onsite ? encodeOnsiteDraft({ source: src, envelope: s.handle.envelope(), backdrop: backdropRef.current }) : src;
       s.handle.load(src);
       return;
     }
@@ -424,7 +514,7 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0],
         applying.current = false;
       }
       if (!applied) return void reload().catch(() => {});
-      const html = h.getHtml();
+      const html = onsite ? encodeOnsiteDraft({ source: h.getHtml(), envelope: h.envelope(), backdrop: backdropRef.current }) : h.getHtml();
       editorHtml.current = html;
       draft.adopt(e.rev, html);
     },
@@ -445,7 +535,7 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0],
       } finally {
         applying.current = false;
       }
-      const html = h.getHtml();
+      const html = onsite ? encodeOnsiteDraft({ source: h.getHtml(), envelope: h.envelope(), backdrop: backdropRef.current }) : h.getHtml();
       editorHtml.current = html;
       draft.adopt(rev, html);
     },
@@ -479,13 +569,16 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0],
 
   // ── 页面检查（服务端：阻止发布项，草稿存好后刷新） ──
   const [check, setCheck] = useState<LandingPageCheck | null>(null);
+  /** 弹窗画布的发布前检查（服务端编译信封后算：大小、图片、脚本、关闭按钮、对比度、手机遮罩、表单） */
+  const [onsiteCheck, setOnsiteCheck] = useState<OnsiteCheck | null>(null);
   const refreshCheck = useCallback(async () => {
     try {
+      if (onsite) return void setOnsiteCheck(await checkOnsiteCreative(id));
       setCheck(await checkLandingPage(id));
     } catch {
       /* 检查失败不挡编辑：下次保存后再取 */
     }
-  }, [id]);
+  }, [id, onsite]);
   useEffect(() => {
     // 页面检查是原版草稿的（服务端只查原版）：在版本 B 里不取
     if (draft.status !== "saved" || draft.loading || variantRef.current) return;
@@ -501,6 +594,19 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0],
     reqSeq.current += 1;
     setAiRequest({ id: reqSeq.current, text, send, ...(skill ? { skill } : {}) });
   }, []);
+
+  /** 弹窗画布：换底图（客户站的截图；null 去掉）——进草稿、随下一次自动保存存下，不进编辑器的撤销栈 */
+  const setBackdrop = useCallback(
+    (image: string | null) => {
+      const s = sessionRef.current;
+      if (!onsite || !s) return;
+      backdropRef.current = { image };
+      const value = encodeOnsiteDraft({ source: s.handle.getHtml(), envelope: s.handle.envelope(), backdrop: backdropRef.current });
+      editorHtml.current = value;
+      draft.setValue(value);
+    },
+    [onsite, draft],
+  );
 
   const tick = useSyncExternalStore(session?.tick.subscribe ?? emptyStore.subscribe, session?.tick.get ?? emptyStore.get);
 
@@ -546,8 +652,14 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0],
       loadedTestId,
       sharedRejected,
       setLockedBlocks,
+      onsite,
+      onsiteView,
+      setOnsiteView,
+      onsiteCheck,
+      setBlankClick,
+      setBackdrop,
     }),
-    [id, record, loadError, draft, session, tick, rejection, canEdit, readOnly, aiRunning, locked, viewer, beforeSend, setAiRunning, sendFailed, panelDetached, onEdited, reload, check, refreshCheck, missingComponents, provideLibrary, aiRequest, askAi, applySource, previewing, setPreviewing, setPreviewGuard, revertApplied, variant, switching, switchFailed, retrySwitch, endPreview, loadedTestId, sharedRejected, setLockedBlocks],
+    [onsite, onsiteView, onsiteCheck, setBlankClick, setBackdrop, id, record, loadError, draft, session, tick, rejection, canEdit, readOnly, aiRunning, locked, viewer, beforeSend, setAiRunning, sendFailed, panelDetached, onEdited, reload, check, refreshCheck, missingComponents, provideLibrary, aiRequest, askAi, applySource, previewing, setPreviewing, setPreviewGuard, revertApplied, variant, switching, switchFailed, retrySwitch, endPreview, loadedTestId, sharedRejected, setLockedBlocks],
   );
 }
 

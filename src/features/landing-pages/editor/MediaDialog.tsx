@@ -20,7 +20,7 @@ export async function uploadImage(_pageId: string, file: File): Promise<string> 
  * 插入 / 替换图片、视频、动图：图片和动图用统一选图器（上传、贴地址、资产库里已有的图；src/features/images/ImagePicker.tsx），
  * 步数与原来一样（选文件就上传并用上）；视频只能贴 https 地址（不进资产库）。
  */
-export function MediaDialog(props: { pageId: string; kind: MediaKind | null; mode: "insert" | "replace"; onClose: () => void; onPick: (url: string) => void; designSpecId?: string | null }) {
+export function MediaDialog(props: { pageId: string; kind: MediaKind | null; mode: "insert" | "replace"; onClose: () => void; onPick: (url: string) => void; designSpecId?: string | null; /** 换掉默认标题（弹窗画布「上传网站截图」） */ title?: string }) {
   const { kind, mode, onClose, onPick } = props;
   if (kind !== "video")
     return (
@@ -28,7 +28,7 @@ export function MediaDialog(props: { pageId: string; kind: MediaKind | null; mod
         open={kind !== null}
         onClose={onClose}
         onPick={(img) => onPick(img.url)}
-        title={kind === "gif" ? t("插入动图") : mode === "replace" ? t("替换图片") : t("插入图片")}
+        title={props.title ?? (kind === "gif" ? t("插入动图") : mode === "replace" ? t("替换图片") : t("插入图片"))}
         // 「生成」页签：ownerAssetId 只用于权限与计量来源（出的图归发起人，用上时才登记为页面引用）；可用页面的设计规范配色
         generate={{ ownerAssetId: props.pageId, designSpecId: props.designSpecId ?? null }}
       />

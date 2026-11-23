@@ -13,7 +13,7 @@ import { fail, requireRun, type Context } from "../store";
 import { getAsset } from "../assets/repo.ts";
 import { parseSessionBuild } from "../../shared/assistant.ts";
 import { getModuleSettings } from "./settings.ts";
-import type { ModuleId } from "../../shared/modules/registry.ts";
+import { assetKindsOf, type ModuleId } from "../../shared/modules/registry.ts";
 
 /** 面板「历史」最多列几个 */
 const HISTORY_MAX = 20;
@@ -45,7 +45,8 @@ export async function moduleSession(ctx: Context, module: ModuleId, assetId: str
   requireRun(ctx);
   if (ctx.role === "viewer" || ctx.role === "member") fail(403, "搭建要编辑者及以上权限，请联系工作空间所有者");
   if (!(await getModuleSettings(ctx.workspaceId))[module]) fail(403, "这个模块已在工作空间设置里关闭，请所有者打开后再用", undefined, { code: "module_disabled", details: { module } });
-  const asset = await getAsset({ ...ctx, trusted: false }, assetId, { need: "edit", kinds: [module], withData: false });
+  // 模块自己的资产，或模块的另一种文档（落地页模块的站内触达创意，shared/modules/registry.ts documentKinds）
+  const asset = await getAsset({ ...ctx, trusted: false }, assetId, { need: "edit", kinds: assetKindsOf(module), withData: false });
   const sessions = await boundSessions(ctx, module, asset.id);
   return { session: sessions[0] ?? null, sessions };
 }

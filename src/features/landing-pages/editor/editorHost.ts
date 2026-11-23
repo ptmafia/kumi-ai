@@ -109,8 +109,14 @@ const div = (attr: string) => {
   return el;
 };
 
+/**
+ * 弹窗画布（mode: "onsite"，计划 2026-11-22-ptengine-native Task 27）：帧换成 PC 1440 / 手机 375、带信封（弹窗设置，commitEnvelope 进撤销栈），
+ * renderEnvelope 在帧里画遮罩与弹窗盒子（editor/onsite/onsiteHost.ts）。不给时与落地页完全一样。
+ */
+export type EnvelopeHost = { frames: FrameSpec[]; envelope: unknown; renderEnvelope: (documentNode: HTMLElement, frame: FrameSpec, envelope: unknown) => Node };
+
 /** 挂一个编辑器到 container：source 是 v4 源；拒开时不挂（container 保持空） */
-export async function openEditor(container: HTMLElement, source: string, events: EditorEvents = {}): Promise<OpenResult> {
+export async function openEditor(container: HTMLElement, source: string, events: EditorEvents = {}, envelopeHost: EnvelopeHost | null = null): Promise<OpenResult> {
   const tick = createStore(0);
   const bump = () => queueMicrotask(() => tick.set((n) => n + 1));
   const hover = createStore<string | null>(null);
@@ -133,8 +139,10 @@ export async function openEditor(container: HTMLElement, source: string, events:
   const setSlots = (fn: (s: SlotState) => SlotState) => queueMicrotask(() => slots.set(fn));
 
   const handle = createEditor({
+    ...(envelopeHost ? { envelope: envelopeHost.envelope } : {}),
     host: {
-      frames: FRAME_SPECS,
+      frames: envelopeHost?.frames ?? FRAME_SPECS,
+      ...(envelopeHost ? { renderEnvelope: envelopeHost.renderEnvelope } : {}),
       uiSlots: {
         toolbar: (ctx: ToolbarSlotContext) => {
           setSlots((s) => (s.toolbar && JSON.stringify(s.toolbar) === JSON.stringify(ctx) ? s : { ...s, toolbar: ctx }));

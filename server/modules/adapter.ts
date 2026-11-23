@@ -71,6 +71,20 @@ export function adapterFor(id: ModuleId): ModuleAdapter<any> | undefined {
   return adapters.get(id);
 }
 
+/**
+ * 模块的「另一种文档」（shared/modules/registry.ts documentKinds）：资产类型不同、由同一个模块的编辑器与 AI 编辑层改。
+ * 站内触达的创意（onsite_message，server/onsite/creative.ts）是落地页模块的一种文档：module_read / module_edit / module_undo 按资产类型找到它的适配器，
+ * 模块开关、搭建会话、权限都按所属模块（落地页）算。
+ */
+const documents = new Map<string, ModuleAdapter<any>>();
+export function registerModuleDocument(kind: string, a: ModuleAdapter<any>): void {
+  documents.set(kind, a);
+}
+/** 资产类型 → 适配器：模块自己的资产走模块适配器，模块的另一种文档走它登记的适配器；都不是 undefined */
+export function adapterForKind(kind: string, module: ModuleId): ModuleAdapter<any> | undefined {
+  return kind === module ? adapters.get(module) : documents.get(kind);
+}
+
 /** 测试用：撤掉一个模块的适配器 */
 export function _unregisterModuleAdapterForTests(id: ModuleId): void {
   adapters.delete(id);

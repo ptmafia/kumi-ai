@@ -2,7 +2,7 @@
  * 官方模块的匿名路由（设计 docs/superpowers/specs/2026-11-18-official-modules-design.md §9）：集中在这一张分派表里，只认白名单路径。
  * - /api/public/forms/* 由 server/api.ts 在 ensureOrigin（CSRF 检查）之前调用：外站跨域提交不带 Kumi 的 Cookie，也不按 Cookie 认人。
  * - /api/public/landing-pages/*（落地页数据信标）同样在 ensureOrigin 之前由 server/api.ts 调用。
- * - /f/*（表单页）与 /s/*（Kumi 托管的落地页）由 server/index.ts 在交给前端之前调用。
+ * - /f/*（表单页）、/s/*（Kumi 托管的落地页）与 /o/*（站内触达弹窗里的图片）由 server/index.ts 在交给前端之前调用。
  * 每个处理函数自己回响应头（CORS、CSP、noindex），不读也不发 Cookie。
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -34,6 +34,8 @@ const ROUTES: Route[] = [
   // 网站图标两档（版本里生成的 32 / 180 PNG）
   { methods: PAGE, path: /^\/s\/([a-z0-9-]+)\/(favicon-32\.png|apple-touch-icon\.png)$/, handle: async (req, res, m) => (await hosting()).handleHostedIcon(req, res, m[1]!, m[2]!) },
   { methods: PAGE, path: /^\/s\//, handle: async (req, res) => (await hosting()).handleHostedNotFound(req, res) },
+  // 站内触达弹窗里的图片（访客在客户站上看到的弹窗从这里读图，server/onsite/creative.ts handleOnsiteImage）
+  { methods: PAGE, path: /^\/o\/([A-Za-z0-9_-]{1,80})\/img\/([^/]+)$/, handle: async (req, res, m) => (await import("../onsite/creative.ts")).handleOnsiteImage(req, res, m[1]!, m[2]!) },
   // 落地页数据信标（server/landing-pages/beacon.ts）
   { methods: ["POST", "OPTIONS"], path: /^\/api\/public\/landing-pages\/([^/]+)\/events$/, handle: async (req, res, m) => (await import("../landing-pages/beacon.ts")).handleBeacon(req, res, m[1]!) },
 ];

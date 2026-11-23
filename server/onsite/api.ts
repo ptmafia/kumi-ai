@@ -42,6 +42,8 @@ export async function handleOnsiteApi(req: IncomingMessage, res: ServerResponse,
     return send(res, await (await import("./rules.ts")).linkPersonaSegment(ctx, b, requestLocale(req))), true;
   }
   if (!parts[1]) return false;
+  // 创意、画布底图、AI 生成草稿（Task 27，server/onsite/creative-api.ts）
+  if (await (await import("./creative-api.ts")).handleOnsiteCreativeApi(req, res, ctx, parts, method, h)) return true;
   const id = decodeURIComponent(parts[1]);
   if (parts.length === 2 && method === "GET") return send(res, await S.onsiteView(ctx, id, requestLocale(req))), true;
   if (parts.length === 3 && parts[2] === "prereq" && method === "GET") return send(res, await (await import("./prereq.ts")).onsitePrereq(ctx, id)), true;

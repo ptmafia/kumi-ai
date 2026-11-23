@@ -70,6 +70,40 @@ export async function compileSource(source: string, deps: ComponentDeps): Promis
 }
 
 /**
+ * 站内触达的弹窗 / 悬浮条（计划 2026-11-22-ptengine-native Task 27）：同一条编译链，源是片段型文档（core.wrap 过的三层树）。
+ * 校验同落地页（已知组件、class 能否编译、组件依赖），另按片段型宿主开两条——整份只有一个区块（singleSection）、不许视口单位（allowVhUnits: false：
+ * 弹窗比视口小，vh 按整个浏览器算会全错）；用了弹窗组件集以外的东西由调用方（server/onsite/envelope.ts）按 shared/onsite/creative.ts 拦。
+ * 导出前 unwrap（去掉合成的 section / container 两层），成品不加区块标记；样式是 Tailwind 按用到的 class 现编的子集。
+ * html 是导出的整份文档（调用方取 body），css / js 原样给出（调用方查脚本、改写 :root）。
+ */
+export type CompiledPopup = { html: string; css: string; js: string; issues: LandingPageIssue[] };
+export async function compilePopupSource(source: string, deps: ComponentDeps): Promise<CompiledPopup> {
+  await requireGolden();
+  const failed = (issues: LandingPageIssue[], reason: string): CompiledPopup => ({ html: "", css: "", js: "", issues: [...issues, { rule: "COMPILE_FAILED", params: { reason: reason.slice(0, 200) }, blocking: true, severity: "error" }] });
+  const doc = core.parse(source);
+  if (core.validate(doc).issues.some((i) => i.rule === "FORMAT_MISSING")) return failed([], "FORMAT_MISSING");
+  core.normalize(doc);
+  const answers = await core.compile.canCompile([...core.collectClasses(doc)], themeOf(doc));
+  const comp = componentIssues(doc, deps);
+  const issues = [
+    ...core
+      .validate(doc, { knownComponentsOnly: true, singleSection: true, allowVhUnits: false, canCompileClass: (c) => answers.get(c) === true, components: { catalog: deps.catalog } })
+      .issues.filter((i) => !(i.rule === "COMPONENT_UNKNOWN" && i.params?.component === "lib"))
+      .map(plainIssue),
+    ...comp,
+  ];
+  if (comp.some((i) => i.rule === "COMPONENT_MISSING")) return { html: "", css: "", js: "", issues };
+  prepareForms(doc, deps.forms);
+  try {
+    const fragment = core.parse(core.serialize(core.unwrap(doc)));
+    const out = await core.exportDocument(fragment, { components: { catalog: deps.catalog } });
+    return { html: out.html, css: out.css, js: out.js, issues };
+  } catch (e) {
+    return failed(issues, String((e as { code?: unknown })?.code ?? (e instanceof Error ? e.message : String(e))));
+  }
+}
+
+/**
  * 按 ctx 的可见性取好引用的组件，再编译。编译吃 CPU（jsdom + 样式编译）：本节点有 worker 角色（默认 all）时就地编译，
  * 否则交给 worker 节点（server/cluster/heavy.ts，入参是源与取好的组件，结果与就地编译相同）。
  */

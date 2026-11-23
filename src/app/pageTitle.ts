@@ -93,6 +93,8 @@ export function routeTitleName(route: Route, data: Pick<Bootstrap, "recentSessio
     case "landingPageNew":
     case "landingPageEdit":
       return t("kind::落地页");
+    case "onsiteEdit":
+      return t("kind::站内触达");
     case "plans":
     case "planNew":
     case "planEdit":

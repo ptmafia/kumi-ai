@@ -42,7 +42,7 @@ import {
   Workspaces,
 } from "./db/entities.ts";
 import { DETAIL_TABLE, SECRET_KINDS } from "./assets/codecs.ts";
-import { authorize, dataDir, fail, id, now, parse, requireOwner, workspaces } from "./store";
+import { authorize, dataDir, fail, id, now, parse, requireOwner, workspaces, type Context } from "./store";
 import { translate, type Locale } from "../shared/i18n/index.ts";
 import { log } from "./log";
 
@@ -130,6 +130,40 @@ async function assertIdle(workspaceId: string): Promise<void> {
   const jobs = await repo(ScheduledJobs).count({ where: { workspaceId, status: "running", heartbeatAt: MoreThan(fresh) } });
   const evals = await repo(EvalResults).count({ where: { workspaceId, status: "running", heartbeatAt: MoreThan(fresh) } });
   if (jobs || evals) fail(409, "工作空间里有后台任务正在执行（自动化、自动规则检查或评估），请过几分钟再删除", undefined, { code: "workspace_busy", details: { sessions: [] } });
+}
+
+/** 有进行中的 A/B 测试（发布中 / 测试中 / 推全中）：真实访客还在被分到两个版本，先停止或推全（删了工作空间就没人能停了） */
+async function assertNoLiveAbTests(workspaceId: string): Promise<void> {
+  const { AbTests } = await import("./db/entities.ts");
+  const { AB_TEST_LIVE } = await import("../shared/abtests/schema.ts");
+  const live = await repo(AbTests).find({ where: { workspaceId, status: In([...AB_TEST_LIVE]) }, select: { id: true } });
+  if (!live.length) return;
+  const names = (await repo(Assets).find({ where: { id: In(live.slice(0, CHUNK).map((t) => t.id)), workspaceId }, select: { id: true, name: true } })).map((a) => a.name);
+  fail(409, "有 {n} 个 A/B 测试还在进行（{names}），请先在测试面板里停止或推全，再删除工作空间", { n: live.length, names: names.slice(0, 3).join(" · ") + (names.length > 3 ? " …" : "") }, { code: "workspace_abtest_running", details: { tests: live.map((t) => t.id) } });
+}
+
+/**
+ * 已停止 / 草稿的 A/B 测试在 Ptengine 里还有 Kumi 建的记录：删库之前同步尽力删（每条最多等 5 秒，经内部写门禁、只删草稿 / 已停止的）。
+ * 删不掉不拦（工作空间照删）；返回还剩几条，写进返回值与平台审计，提示用户可以在 Ptengine 里删。
+ */
+async function removeAbTestRecords(workspaceId: string, userId: string): Promise<number> {
+  const { AbTests } = await import("./db/entities.ts");
+  const rows = await repo(AbTests).find({ where: { workspaceId, engageId: Not(IsNull()) }, select: { id: true, sid: true, engageId: true, profileAssetId: true, engageVersion: true } });
+  if (!rows.length) return 0;
+  const { engage } = await import("./integrations/ptengine/engage/index.ts");
+  const sys: Context = { workspaceId, userId, role: "owner", system: true };
+  let left = 0;
+  for (const r of rows) {
+    const ok = await Promise.race([
+      engage.removeRecord(sys, { testId: r.id, sid: r.sid, engageId: r.engageId!, profileAssetId: r.profileAssetId, engageVersion: r.engageVersion }).then(
+        () => true,
+        () => false,
+      ),
+      new Promise<boolean>((res) => setTimeout(() => res(false), 5_000).unref?.()),
+    ]);
+    if (!ok) left++;
+  }
+  return left;
 }
 
 /** 线上付款的订阅还在续费：先取消，否则删了工作空间还会继续扣款 */
@@ -317,7 +351,7 @@ export async function deleteWorkspace(
   workspaceId: string,
   body: unknown,
   o: { lang: Locale; timezone?: string },
-): Promise<{ deleted: WorkspaceRef; next: WorkspaceRef }> {
+): Promise<{ deleted: WorkspaceRef; next: WorkspaceRef; ptengineRecordsLeft: number }> {
   const ctx = await authorize(userId, workspaceId);
   requireOwner(ctx);
   const b = parse(z.object({ confirmName: z.string().max(200) }), body ?? {});
@@ -326,6 +360,7 @@ export async function deleteWorkspace(
   if (b.confirmName !== ws!.name) fail(400, "输入的名称和工作空间名称不一致", undefined, { code: "workspace_name_mismatch" });
   await assertNoLiveSubscription(workspaceId);
   await assertIdle(workspaceId);
+  await assertNoLiveAbTests(workspaceId);
   const members = (await repo(Memberships).find({ where: { workspaceId }, select: { userId: true } })).map((x) => x.userId);
   const sessionIds = (await repo(Sessions).find({ where: { workspaceId }, select: { id: true } })).map((s) => s.id);
   const counts = {
@@ -343,7 +378,9 @@ export async function deleteWorkspace(
   await unpublishLandingScripts(edgePages.filter((p) => p.host === "edge"));
   const hosts = await (await import("./domains/service.ts")).releaseWorkspaceDomains(workspaceId);
   await closeLiveSessions(workspaceId, sessionIds);
-  await deleteRows(ws!, userId, counts);
+  // A/B 测试在 Ptengine 里的记录：尽力删，剩几条写进平台审计与返回值（删不掉不拦）
+  const ptengineRecordsLeft = await removeAbTestRecords(workspaceId, userId);
+  await deleteRows(ws!, userId, { ...counts, ptengineRecordsLeft });
   if (edgePages.length) {
     const { syncPageEdge, coolSlug } = await import("./landing-pages/edge.ts");
     // 应用发布地址上用过的 slug 释放后同样冷却 60 秒（各地缓存的旧映射先过期，评审 M-6）
@@ -364,5 +401,5 @@ export async function deleteWorkspace(
     await ensureSomeWorkspace(m, lang).catch((e) => log.warn("删除工作空间：给成员补建工作空间失败", { userId: m, err: e }));
   }
   const next = await ensureSomeWorkspace(userId, o.lang, o.timezone);
-  return { deleted: { id: ws!.id, name: ws!.name }, next: next! };
+  return { deleted: { id: ws!.id, name: ws!.name }, next: next!, ptengineRecordsLeft };
 }

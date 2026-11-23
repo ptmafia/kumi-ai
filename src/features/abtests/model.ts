@@ -128,10 +128,7 @@ export function prereqView(p: AbTestPrereq, o: { host: string | null; url: strin
       break;
     case "abtest_plan_excludes_ab":
       title = t("这个档案还不能发布 A/B 测试");
-      body =
-        p.reason === "no_package"
-          ? t("在 Ptengine 里查不到档案「{profile}」的套餐，按不含 A/B 测试处理。升级或确认套餐后回到这里重新检查。", { profile })
-          : t("档案「{profile}」的 Ptengine 套餐不含 A/B 测试。升级后回到这里就能新建。", { profile });
+      body = t("档案「{profile}」的 Ptengine 套餐不含 A/B 测试。升级后回到这里就能新建。", { profile });
       break;
     case "abtest_plan_unchecked":
       title = t("这次没能确认档案的套餐");

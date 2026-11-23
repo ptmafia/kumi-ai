@@ -306,6 +306,8 @@ await (await import("./integrations/ptengine/init.ts")).registerInitJob();
 await (await import("./abtests/publish.ts")).registerAbTestPublishJob();
 // A/B 测试收尾（server/abtests/promote.ts）：推全（写回 → 单版重新发布 → 过渡 → 等生效 → 停记录 → 结论）、保留原版并结束、撤回推全，逐步可恢复，种类 lp_abtest_promote，键 = 测试 id
 await (await import("./abtests/promote.ts")).registerAbTestPromoteJob();
+// 彻底删除 A/B 测试后删掉 Ptengine 里 Kumi 建的记录（server/abtests/remote-delete.ts）：可恢复、失败退避，种类 abtest_remote_delete，键 = 记录 id
+await (await import("./abtests/remote-delete.ts")).registerRemoteDeleteJob();
 // A/B 测试结论回流（server/abtests/learning.ts）：结束的测试的结论作为背景信息的一个来源，find_context 按页面 / 商品 / 企划 / 区块检索
 await (await import("./abtests/learning.ts")).registerAbLearningProvider();
 // A/B 测试的日成绩与本体（server/abtests/ontology.ts）：按 Ptengine 的 A/B 报告写「A/B 测试」「测试版本」「测试日成绩」，可恢复，种类 abtest_daily，键 = 测试 id；

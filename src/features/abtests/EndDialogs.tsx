@@ -11,7 +11,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { t } from "@/lib/i18n";
 import type { AbTestView } from "../../../shared/abtests/api.ts";
 import type { AbDeletePlan, AbKeepPlan, AbPromotePlan, AbUndoPromotePlan } from "../../../shared/abtests/promote.ts";
-import { abDeletePlan, abKeepPlan, abPromotePlan, abUndoPlan, deleteAbTestNow, startAbKeep, startAbPromote, startAbUndo } from "./api";
+import { abDeletePlan, abKeepPlan, abPromotePlan, abUndoPlan, deleteAbTestNow, exitAbEnd, startAbKeep, startAbPromote, startAbUndo } from "./api";
 import { DeleteCard, deleteCardSummary, KeepCard, keepCardSummary, PromoteCard, promoteCardSummary } from "./PromoteCard";
 
 type Err = { code?: string; message?: string; details?: { plan?: unknown } };
@@ -177,7 +177,7 @@ export function UndoPromoteDialog({ test, onClose, onStarted }: { test: AbTestVi
             <>
               <span className="flex items-start gap-2">
                 <Undo2 aria-hidden className="mt-0.5 size-3.5 shrink-0 text-ink-3" />
-                <span className="min-w-0 break-words">{t("落地页「{page}」从第 {to} 版（版本 B）回到原版第 {from} 版，草稿也写回原版（修订历史里能找回）。", { page: plan.page.name, to: plan.promotedVersion, from: plan.originalVersion })}</span>
+                <span className="min-w-0 break-words">{t("落地页「{page}」从第 {to} 版（版本 B）回到原版第 {from} 版；草稿里推全改了的块也换回原版，推全之后你在草稿里做的别的改动留着（修订历史里能找回）。", { page: plan.page.name, to: plan.promotedVersion, from: plan.originalVersion })}</span>
               </span>
               <span>{t("A/B 测试不会重新开始，结论照样留着。")}</span>
               {plan.blocking.map((b) => (
@@ -242,5 +242,27 @@ export function DeleteTestZone({ test, onDeleted }: { test: AbTestView; onDelete
       </Button>
       {open && <DeleteAbTestDialog test={test} onClose={() => setOpen(false)} onDeleted={onDeleted} />}
     </section>
+  );
+}
+
+/** 收尾失败时的其他出口（都要人确认，写清后果）：跳过等待接着停掉测试 / 放弃推全回到测试中 / 不撤回了 */
+export function EndExitDialog({ test, exit, onClose, onDone }: { test: AbTestView; exit: "skip_wait" | "abandon" | "cancel_undo"; onClose: () => void; onDone: (v: AbTestView) => void }) {
+  const copy =
+    exit === "skip_wait"
+      ? { title: t("跳过等待，接着停掉测试？"), body: t("还没确认新页面已经在各地生效。现在停掉 Ptengine 里的测试，还拿到旧页面的访客会看到原版，直到他们那里的缓存更新（通常几分钟）。页面一直能正常访问。"), confirm: t("跳过等待，接着做"), tone: "primary" as const }
+      : exit === "abandon"
+        ? { title: t("放弃这次推全？"), body: t("页面还是原来的样子，A/B 测试回到测试中（访客照常分到两个版本）；草稿里刚写进去的版本 B 一并撤回（之后有人改过草稿就留着，可在修订历史里撤回）。之后还可以再推全。"), confirm: t("放弃推全"), tone: "primary" as const }
+        : { title: t("不撤回推全了？"), body: t("页面保持现在的样子，测试仍是已推全。之后还可以再撤回（页面没再发布新版本时）。"), confirm: t("不撤回了"), tone: "primary" as const };
+  return (
+    <ConfirmDialog
+      open
+      onClose={onClose}
+      tone={copy.tone}
+      title={copy.title}
+      confirmLabel={copy.confirm}
+      errorPrefix={t("没能完成：")}
+      onConfirm={async () => onDone(await exitAbEnd(test.id, exit === "skip_wait" ? "skip-wait" : exit === "abandon" ? "abandon" : "cancel-undo"))}
+      description={<span data-abtest-exit-dialog={exit}>{copy.body}</span>}
+    />
   );
 }

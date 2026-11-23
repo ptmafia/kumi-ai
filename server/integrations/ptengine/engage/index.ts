@@ -238,6 +238,29 @@ export async function remove(ctx: Context, t: EngageTarget, o: { ended?: boolean
   });
 }
 
+/**
+ * 删掉一条已经和 Kumi 测试行脱钩的记录（测试已彻底删除 / 工作空间删除时：调用方带着当时的 sid、记录 id、档案、代际）。经内部写门禁；
+ * 档案按调用者权限读、sid 必须对得上；只删草稿 / 已停止的（在投放的 409 abtest_engage_not_draft）；已经不在这个档案名下 / 已删当作删过。审计记在测试 id 上。
+ */
+export async function removeRecord(ctx: Context, rec: { testId: string; sid: string; engageId: string; profileAssetId: string; engageVersion: string }): Promise<void> {
+  const t = { id: rec.testId, engageId: rec.engageId, sid: rec.sid, profileAssetId: rec.profileAssetId, engageVersion: rec.engageVersion } as EngageTarget;
+  return writeOp(ctx, t, "remove", async () => {
+    abtestWriteGate();
+    const p = await loadProfile(ctx, rec.profileAssetId, "edit");
+    if (p.row.sid !== rec.sid) throw engageMismatch("sid");
+    if (!ENGAGE_ID_RE.test(rec.engageId)) throw engageMismatch("engage_id");
+    const g = impl(rec.engageVersion as AbTestRow["engageVersion"]);
+    if (!(await g.owns(ctx, p, rec.engageId))) return;
+    const d = await g.detail(ctx, p, rec.engageId);
+    if (d.status === "DELETED") return;
+    if (d.status !== "DRAFT" && d.status !== "PAUSE") fail(409, "Ptengine 里这个 A/B 测试已经不是草稿了，不能删：已经在投放的要先停止", undefined, { code: "abtest_engage_not_draft", details: { status: d.status } });
+    await audited(ctx, { ...t, workspaceId: ctx.workspaceId } as unknown as AbTestRow, "remove", async () => {
+      await gql<unknown>(ctx, p, DELETE_MUTATION, { id: rec.engageId }, "deleteEngageV4");
+      if (await g.owns(ctx, p, rec.engageId)) throw engageMismatch("deleted");
+    });
+  });
+}
+
 /** 推全过渡：只留一个版本、100% 流量（stopOtherVersionTraffic；找不到时 Ptengine 回 false） */
 export async function stopOthers(ctx: Context, t: EngageTarget, keep: "control" | "variant"): Promise<void> {
   return writeOp(ctx, t, "stopOthers", async () => {
@@ -289,4 +312,4 @@ export function previewUrl(baseUrl: string, key: string, o: { antiFlicker: boole
   return `${head}${head.includes("?") ? "&" : "?"}${q}${hash !== undefined ? `#${hash}` : ""}`;
 }
 
-export const engage = { create, status, detail, list, updateRates, updateChanges, bindGoals, publish, pause, stopOthers, remove, abReport, preview };
+export const engage = { create, status, detail, list, updateRates, updateChanges, bindGoals, publish, pause, stopOthers, remove, removeRecord, abReport, preview };

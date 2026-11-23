@@ -47,7 +47,8 @@ import type { AbEndProgress } from "./promote.ts";
  *   abtest_not_on_domain 页面没发布在档案域名上（还没发布 / 发在 Kumi 地址 / 域名出问题；reason = 分析状态）；
  *   abtest_no_profile 域名没绑档案 / 看不到域名所属的档案；abtest_awaiting_registration 等 Ptengine 登记采集域名；
  *   abtest_profile_reconnect 档案需要重新连接；
- *   abtest_plan_excludes_ab 档案的 Ptengine 套餐不含 A/B 测试（useCampaignAbTest；reason no_package = Ptengine 里查不到这个档案的套餐）；
+ *   abtest_plan_excludes_ab 档案的 Ptengine 套餐不含 A/B 测试（新套餐 useCampaignAbTest / 旧套餐 useABTest，server/integrations/ptengine/package.ts ptxPackageOf，与站内触达共用；
+ *     旧套餐表里也查不到时按 Ptengine 旧规则放行，建记录时 PTX_PACKAGE_LIMIT_ERROR 由发布编排映射）；
  *   abtest_plan_unchecked 这次没能读到套餐（Ptengine 没回答或回了错误；reason = Ptengine 的错误码），可重试；
  *   abtest_profile_cannot_publish 这个档案还不能发布 A/B 测试（reason v4_off：不在 5.0 发布名单里且 4.0 关着；v5_not_enabled：在名单里但没开通新版分析、4.0 又关着；
  *     v5_unchecked：在名单里、新版分析还没探测过，这次只读探测也没成功——给「重新检查」）。
@@ -74,7 +75,7 @@ export type AbTestPrereq = {
   ok: boolean;
   /** 第一个不满足的原因；ok 时 null */
   code: AbPrereqCode | null;
-  /** 原因的细分（分析状态名 / no_package / Ptengine 错误码 / v4_off / v5_not_enabled / v5_unchecked / 档案的 statusReason） */
+  /** 原因的细分（分析状态名 / Ptengine 错误码 / v4_off / v5_not_enabled / v5_unchecked / 档案的 statusReason） */
   reason: string | null;
   /** 第一个是主按钮；allowed = 调用者自己能不能做，不能做时 contact 是该找谁 */
   actions: AbPrereqAction[];

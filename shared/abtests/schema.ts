@@ -24,7 +24,8 @@ export const AB_TEST_TRANSITIONS: Readonly<Record<AbTestStatus, readonly AbTestS
   publishing: ["running", "draft"],
   // 推全走 promoting（写回修订 → 过渡 → 等生效 → 停记录 → 写结论，逐步可恢复）；保留原版 / 停止的后台步骤记在 stage 上
   running: ["promoting", "kept", "stopped"],
-  promoting: ["promoted"],
+  // 推全写回 / 重新发布停在某一步、页面还是原版时可以放弃推全：回到测试中（Ptengine 里的测试一直在投放）
+  promoting: ["promoted", "running"],
   promoted: [],
   kept: [],
   stopped: [],

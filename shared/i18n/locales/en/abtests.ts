@@ -136,7 +136,6 @@ const dict: Record<string, string> = {
   "档案需要重新连接": "The profile needs to be reconnected",
   "档案「{profile}」需要重新连接，暂时不能新建或发布 A/B 测试。": "Profile \"{profile}\" needs to be reconnected. Until then you can't create or publish A/B tests.",
   "这个档案还不能发布 A/B 测试": "This profile can't publish A/B tests yet",
-  "在 Ptengine 里查不到档案「{profile}」的套餐，按不含 A/B 测试处理。升级或确认套餐后回到这里重新检查。": "Ptengine has no plan on record for profile \"{profile}\", so it's treated as not including A/B tests. Upgrade or confirm the plan, then come back and check again.",
   "档案「{profile}」的 Ptengine 套餐不含 A/B 测试。升级后回到这里就能新建。": "Profile \"{profile}\"'s Ptengine plan doesn't include A/B tests. Upgrade, then come back here to create one.",
   "这次没能确认档案的套餐": "Couldn't confirm the profile's plan this time",
   "Ptengine 暂时没有回答（{code}），不知道档案「{profile}」的套餐含不含 A/B 测试。稍后重新检查。": "Ptengine didn't respond ({code}), so we don't know whether profile \"{profile}\"'s plan includes A/B tests. Check again later.",

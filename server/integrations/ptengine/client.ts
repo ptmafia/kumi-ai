@@ -174,13 +174,6 @@ export const NP_PACKAGE_PTX_QUERY =
 export const PTX_LEGACY_PACKAGE_QUERY =
   "query getProfilePackage($profileId: String!) { getProfilePackage(profileId: $profileId, skipMonthlyActiveUsers: true) { sid privilege { campaigns useABTest } usage { campaigns } } }";
 /**
- * 档案套餐里的 A/B 测试权限（计划 Task 19，server/abtests/prereq.ts）：backend np-package.resolver.ts:67-71 getProfileNpPackageInfo(profileId) →
- * np-package.service.ts:270-322（按主档案查；没有套餐记录时返回 null），只取 ptxPrivilege.useCampaignAbTest（np-package.service.ts:616 = USE_CAMPAIGN_ABTEST === 1）。
- * 内部只读：不在代理白名单里（整份结果含价格、用量），callInternalGraphql 只认逐字一致的这一份文档。
- */
-export const NP_PACKAGE_AB_QUERY = "query getProfileNpPackageInfo($profileId: String!) { getProfileNpPackageInfo(profileId: $profileId) { sid ptxPrivilege { useCampaignAbTest } } }";
-
-/**
  * 区块配置（Ptengine page-analysis，backend src/components/page-analysis；计划 Task 12 评审修正、检查点 CP-4）：
  * Ptengine 的区块分析（composite-query landing-page-blocks.handler.ts loadBlockConfigs → getPageAnalysisConfigs）读 page_config_index / page_block_config，
  * 曝光与流失按每块的 yStart / yEnd 算；一份配置 = 档案 × 规范化地址（handleUrl：去协议、去 www.、去 ?#、去尾斜杠）× 设备 × engageVersion '' × historyHeatmap ''。

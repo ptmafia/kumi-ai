@@ -645,6 +645,28 @@
       ]
     },
     {
+      "code": "abtest_no_exit",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/abtests/promote.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "推全 / 撤回推全的这个出口（跳过等待、放弃推全、不撤回了）只在停在对应的那一步时可用，现在不在那一步。",
+        "en": "This exit for a rollout or undo (skip the wait, abandon the rollout, keep the rollout) is only available when stopped at the matching step, and it isn't now.",
+        "ja": "全体反映・取り消しのこの操作（待機のスキップ、全体反映の中止、取り消しをやめる）は該当するステップで止まっている場合だけ使えますが、今はそのステップではありません。"
+      },
+      "action": {
+        "zh": "刷新测试面板，按现在的进度操作（通常是「重试」）。",
+        "en": "Refresh the test panel and act on the current progress (usually Retry).",
+        "ja": "テストパネルを更新し、現在の進行状況に合わせて操作してください（通常は「再試行」）。"
+      },
+      "foundIn": [
+        "server/abtests/promote.ts"
+      ]
+    },
+    {
       "code": "abtest_not_draft",
       "kind": "api",
       "status": 409,
@@ -760,6 +782,7 @@
         "ja": "そのテストを引き続き使うか、終了またはゴミ箱に移してから新規作成・復元してください。"
       },
       "foundIn": [
+        "server/abtests/promote.ts",
         "server/abtests/service.ts"
       ]
     },
@@ -8769,6 +8792,28 @@
       },
       "foundIn": [
         "server/automations/service.ts"
+      ]
+    },
+    {
+      "code": "workspace_abtest_running",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/workspace-delete.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "工作空间里还有进行中的 A/B 测试（发布中、测试中或推全中），真实访客还在被分到两个版本；删了工作空间就没人能停了。details.tests 是这些测试。",
+        "en": "The workspace still has A/B tests in progress (publishing, running or rolling out), so real visitors are still being split; deleting the workspace would leave nobody able to stop them. details.tests lists them.",
+        "ja": "ワークスペースに進行中の A/B テスト（公開中・テスト中・全体反映中）があり、実際の訪問者がまだ振り分けられています。ワークスペースを削除すると誰も停止できなくなります。details.tests が該当テストです。"
+      },
+      "action": {
+        "zh": "在各测试面板里停止或推全，再删除工作空间。",
+        "en": "Stop or roll out each test from its test panel, then delete the workspace.",
+        "ja": "各テストパネルで停止するか全体反映してから、ワークスペースを削除してください。"
+      },
+      "foundIn": [
+        "server/workspace-delete.ts"
       ]
     },
     {

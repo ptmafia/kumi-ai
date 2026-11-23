@@ -221,12 +221,22 @@ test("prereq order and actions：Kumi 地址 / 没绑档案 / 等待登记 / 需
   assert.equal(again.status, 429);
   assert.equal(again.body.code, "abtest_plan_recheck_throttled");
 
-  // 查不到套餐（null）→ 不含；Ptengine 回错 → 没读到（不缓存，可重试）
+  // 新套餐体系里没有这个档案（null）→ 读旧套餐（与站内触达同一份 ptxPackageOf）：useABTest false → 不含；true → 可以；
+  // 旧套餐表里也没有 → 按 Ptengine 旧规则放行（建记录时 PTX_PACKAGE_LIMIT_ERROR 再兜底）；Ptengine 回错 → 没读到（不缓存，可重试）
   backend.packages.set(prof.sid, null);
+  backend.legacyPackages.set(prof.sid, { campaigns: -1, useABTest: false });
   clearLiveCache();
   p = await prereq(id);
   assert.equal(p.code, "abtest_plan_excludes_ab");
-  assert.equal(p.reason, "no_package");
+  assert.equal(p.reason, null);
+  backend.legacyPackages.set(prof.sid, { campaigns: -1, useABTest: true });
+  clearLiveCache();
+  assert.equal((await prereq(id)).ok, true, "旧套餐含 A/B");
+  backend.legacyPackages.delete(prof.sid);
+  clearLiveCache();
+  assert.equal((await prereq(id)).ok, true, "旧套餐表里也没有：按旧规则放行");
+  assert.ok(backend.calls.some((c) => /getProfilePackage\s*\(/.test(String(c.body?.query ?? ""))), "读了旧套餐");
+  backend.packages.set(prof.sid, { useCampaignAbTest: true });
   clearLiveCache();
   backend.packageFail = "PTX_SERVICE_ERROR";
   p = await prereq(id);

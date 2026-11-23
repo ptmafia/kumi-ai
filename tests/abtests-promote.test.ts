@@ -89,6 +89,7 @@ await (await import("../server/landing-pages/edge.ts")).registerAliasSweepJob();
 await P.registerAbTestPublishJob();
 const PR = await import("../server/abtests/promote.ts");
 await PR.registerAbTestPromoteJob();
+await (await import("../server/abtests/remote-delete.ts")).registerRemoteDeleteJob();
 await (await import("../server/abtests/learning.ts")).registerAbLearningProvider();
 // 回读线上 HTML：走本进程的分发 Worker（客户域名 → KV 路由 → 页面脚本），与线上同一条路
 PR._setLiveFetchForTests(async (url) => (await edge.request(url)).text());
@@ -431,13 +432,15 @@ test("promote resumes after crash at each step：每一步做完（或做到一�
     const pv = (await rowOf(t.testId)).promotedVersion!;
     assert.equal(await promoteRevs(), 1);
     // 1. 写修订做完（新版本存了、草稿写了）、还没记下推全版本就崩了：重做时认出已经存过的那一版、草稿已经是版本 B，不再存、不再记修订
+    // 而且草稿写了、修订还没记就崩了：重做时补记这一笔（撤回才有依据）
+    await repo(ModuleRevisions).delete({ workspaceId: ws, assetId: t.pageId, origin: `abtest_promote:${t.testId}` } as any);
     await repo(AbTests).update({ id: t.testId }, { stage: "promote_write", promotedVersion: null, error: null });
     await requeue(t.testId);
     const atSettle = await pumpEnd(t.testId, { untilStage: "promote_settle" });
     assert.equal(atSettle.end.stage, "promote_settle", JSON.stringify(atSettle.end));
     assert.ok(atSettle.end.waitUntil > Date.now(), "回读看到新标记之后在等生效常量");
     assert.equal(await versionsOf(), v0, "新版本只存了一次");
-    assert.equal(await promoteRevs(), 1, "草稿修订只记一次");
+    assert.equal(await promoteRevs(), 1, "草稿修订补记了一笔、只有一笔");
     assert.equal((await rowOf(t.testId)).promotedVersion, pv);
     assert.equal((await pageRow(t.pageId)).publishedVersion, pv);
     // 2. 重新发布做完、还没往下走就崩了：再发布同一版（线上版本不变）
@@ -488,33 +491,86 @@ test("promote resumes after crash at each step：每一步做完（或做到一�
   }
 });
 
-test("promote skips transition when stopOthers unsupported：5.0 记录上 Ptengine 不接受 stopOtherVersionTraffic（CP-9）→ 跳过过渡、照常停记录与写结论；4.0 上同样的失败停在这一步等重试", async () => {
-  const t5 = await runningTest("sk5", "v5");
-  await winner(t5, "b");
-  backend.engageFail = { op: "stopOtherVersionTraffic", status: 400, code: "PTX_ENGAGE_VERSION_UNSUPPORTED", times: 1 } as any;
-  const n = backend.calls.length;
-  await startPromote(t5.testId);
-  const d5 = await pumpEnd(t5.testId);
-  assert.equal(d5.status, "promoted", JSON.stringify(d5.end));
-  assert.equal(await repo(Audit).count({ where: { target: t5.testId, action: "ab_test.promote_transition_skipped" } }), 1);
-  assert.equal(variantOf(backend.engages.get(t5.engageId)!).rate, 0.5, "过渡没做");
-  assert.equal(backend.engages.get(t5.engageId)!.status, "PAUSE");
-  assert.ok(writesSince(n).includes("pauseEngageV4"));
-
-  const t4 = await runningTest("sk4", "v4");
+test("promote skips transition when stopOthers unsupported：过渡（stopOtherVersionTraffic）只要不是鉴权 / 网络类失败就跳过并记审计（5.0 不支持 CP-9、4.0 回 4xx 同样），照常停记录与写结论；网络类失败停在这一步、重试做完；已经停了的记录不再写停止", async () => {
+  for (const v of ["v5", "v4"] as const) {
+    const t = await runningTest(`sk-${v}`, v);
+    await winner(t, "b");
+    backend.engageFail = { op: "stopOtherVersionTraffic", status: 400, code: "PTX_ENGAGE_VERSION_UNSUPPORTED", times: 1 } as any;
+    const n = backend.calls.length;
+    await startPromote(t.testId);
+    const d = await pumpEnd(t.testId);
+    assert.equal(d.status, "promoted", `${v} ${JSON.stringify(d.end)}`);
+    assert.equal(await repo(Audit).count({ where: { target: t.testId, action: "ab_test.promote_transition_skipped" } }), 1);
+    assert.equal(variantOf(backend.engages.get(t.engageId)!).rate, 0.5, "过渡没做");
+    assert.equal(backend.engages.get(t.engageId)!.status, "PAUSE");
+    assert.ok(writesSince(n).includes("pauseEngageV4"));
+  }
+  // 网络类失败（Ptengine 502）：停在过渡、记录还在投放；重试做完
+  const t4 = await runningTest("sk4-net", "v4");
   await winner(t4, "b");
-  backend.engageFail = { op: "stopOtherVersionTraffic", status: 400, code: "PTX_ENGAGE_VERSION_UNSUPPORTED", times: 1 } as any;
+  backend.engageFail = { op: "stopOtherVersionTraffic", status: 502, code: "PTX_SERVICE_ERROR", times: 5 } as any;
   await startPromote(t4.testId);
   const f4 = await pumpEnd(t4.testId);
   assert.equal(f4.status, "promoting");
   assert.equal(f4.end.failed.stage, "promote_transition");
-  assert.equal(f4.end.failed.code, "abtest_engage_rejected");
+  assert.equal(f4.end.failed.code, "abtest_engage_unavailable");
+  assert.deepEqual(f4.end.exits, [], "重试就是出口");
   assert.equal(backend.engages.get(t4.engageId)!.status, "RUNNING", "停在过渡，记录还在投放");
+  backend.engageFail = null;
+  // 期间有人在 Ptengine 里把记录停了：停记录那一步先读详情，已经停了就不再写
+  backend.engages.get(t4.engageId)!.status = "PAUSE";
+  const n2 = backend.calls.length;
   const r = await app.request(`/ab-tests/${t4.testId}/end/retry`, "POST", {});
   assert.equal(r.status, 200, r.text);
   const d4 = await pumpEnd(t4.testId);
   assert.equal(d4.status, "promoted");
-  assert.equal(variantOf(backend.engages.get(t4.engageId)!).rate, 1);
+  assert.ok(!writesSince(n2).includes("pauseEngageV4"), "已经停了不再写停止");
+});
+
+test("promote exits never leave the page frozen：回读一直看不到新页面 → 卡上「跳过等待」（人确认）接着停记录；写回 / 重新发布没做成、页面还是原版 → 「放弃推全」回到测试中、草稿里刚写的版本 B 撤回；日成绩截到确认推全那一刻", async () => {
+  // 1. 回读看不到新页面（客户地址打不开）：约 10 分钟后停在「等新页面生效」，给 skip_wait
+  const t = await runningTest("ex-skip", "v4");
+  await winner(t, "b");
+  PR._setLiveFetchForTests(async () => "");
+  const confirmedAt = Date.now();
+  try {
+    await startPromote(t.testId);
+    const f = await pumpEnd(t.testId);
+    assert.equal(f.end.failed.stage, "promote_settle", JSON.stringify(f.end));
+    assert.equal(f.end.failed.code, "abtest_promote_not_live");
+    assert.deepEqual(f.end.exits, ["skip_wait"]);
+    assert.equal(backend.engages.get(t.engageId)!.status, "RUNNING", "没确认生效就不停记录");
+  } finally {
+    PR._setLiveFetchForTests(async (url) => (await edge.request(url)).text());
+  }
+  const sk = await app.request(`/ab-tests/${t.testId}/end/skip-wait`, "POST", {});
+  assert.equal(sk.status, 200, sk.text);
+  const d = await pumpEnd(t.testId);
+  assert.equal(d.status, "promoted");
+  assert.equal(await repo(Audit).count({ where: { target: t.testId, action: "ab_test.promote_skip_wait" } }), 1);
+  assert.ok(Number(d.endedAt) >= confirmedAt && Number(d.endedAt) < confirmedAt + 5_000, "测试的结束时间是确认推全那一刻（不含之后的过渡与等待）");
+  assert.equal((await app.request(`/ab-tests/${t.testId}/end/skip-wait`, "POST", {})).status, 409, "不在那一步时没有这个出口");
+
+  // 2. 重新发布一直失败、页面还是原版：放弃推全 → 回到测试中，草稿撤回推全前
+  const t2 = await runningTest("ex-abandon", "v4");
+  const draftBefore = await draftOf(t2.pageId);
+  await startPromote(t2.testId);
+  fake.failNext(1, 400);
+  const f2 = await pumpEnd(t2.testId);
+  assert.equal(f2.end.failed.stage, "promote_deploy", JSON.stringify(f2.end));
+  assert.deepEqual(f2.end.exits, ["abandon"]);
+  assert.ok((await draftOf(t2.pageId)).includes(">敏感肌也安心<"), "写回那一步把版本 B 写进了草稿");
+  const ab = await app.request(`/ab-tests/${t2.testId}/end/abandon`, "POST", {});
+  assert.equal(ab.status, 200, ab.text);
+  assert.equal(ab.body.status, "running");
+  assert.equal(ab.body.end, null);
+  assert.equal(ab.body.promotedVersion, null);
+  assert.equal(await draftOf(t2.pageId), draftBefore, "草稿回到推全前");
+  assert.equal(backend.engages.get(t2.engageId)!.status, "RUNNING", "测试照常进行");
+  assert.equal(await PR.promoteJobOf(ws, t2.testId), null);
+  // 之后还能再推全
+  await startPromote(t2.testId);
+  assert.equal((await pumpEnd(t2.testId)).status, "promoted");
 });
 
 test("promoted build hides duplicate data-pt-id and next publish drops it：推全那一版带去重样式（版本 B 新加的块在过渡窗口里被 SDK 再插一次时第二个隐藏），推全结束后的任何部署都不再带", async () => {
@@ -650,6 +706,9 @@ test("undo promote restores original without restarting test：撤回推全 = �
   await startPromote(t.testId);
   assert.equal((await pumpEnd(t.testId)).status, "promoted");
   const base = (await rowOf(t.testId)).baseVersion;
+  // 推全之后在草稿里改了别的块（没发布）：撤回时按块重放，这处改动留着
+  const pd = await pageRow(t.pageId);
+  assert.equal((await app.request(`/landing-pages/${t.pageId}/draft`, "PUT", { baseRev: pd.draftRev, source: (await draftOf(t.pageId)).replace(">立即领取<", ">马上领取<") })).status, 200);
   const plan = (await app.request(`/ab-tests/${t.testId}/undo-plan`)).body;
   assert.deepEqual(plan.blocking, []);
   assert.equal(plan.originalVersion, base);
@@ -663,7 +722,9 @@ test("undo promote restores original without restarting test：撤回推全 = �
   assert.equal(done.conclusion.kind, "b_won", "结论留着");
   assert.equal((await pageRow(t.pageId)).publishedVersion, base, "线上回到原版那一版");
   assert.ok(bodyOf(site(t.pageId)).includes(">首屏标题<") && !site(t.pageId).includes("data-kumi-promote"));
-  assert.equal(await draftOf(t.pageId), await versionSrc(t.pageId, base), "草稿写回原版");
+  const after = await draftOf(t.pageId);
+  assert.ok(after.includes(">首屏标题<") && after.includes(">痛点<") && !after.includes(">敏感肌也安心<"), "推全改了的块换回原版");
+  assert.ok(after.includes(">马上领取<"), "推全之后在草稿里做的别的改动留着");
   const revs = (await repo(ModuleRevisions).find({ where: { workspaceId: ws, assetId: t.pageId } })).filter((x: any) => x.origin === `abtest_unpromote:${t.testId}`);
   assert.equal(revs.length, 1);
   assert.deepEqual(writesSince(n), [], "撤回只动页面，Ptengine 不动、测试不重新开始");
@@ -679,6 +740,28 @@ test("undo promote restores original without restarting test：撤回推全 = �
   const u2 = (await app.request(`/ab-tests/${t2.testId}/undo-plan`)).body;
   assert.equal(u2.blocking[0].code, "abtest_undo_page_changed");
   assert.equal((await app.request(`/ab-tests/${t2.testId}/promote/undo`, "POST", { fingerprint: u2.fingerprint })).status, 409);
+  // 同一页推全后又建了一个测试：撤回会把它正在比的原版换掉 → 不给撤回
+  const t3 = await runningTest("undo3", "v4");
+  await startPromote(t3.testId);
+  assert.equal((await pumpEnd(t3.testId)).status, "promoted");
+  const nt = await app.request(`/landing-pages/${t3.pageId}/ab-tests`, "POST", {});
+  assert.equal(nt.status, 200, nt.text);
+  const u3 = (await app.request(`/ab-tests/${t3.testId}/undo-plan`)).body;
+  assert.equal(u3.blocking[0].code, "abtest_page_busy");
+  await app.request(`/assets/${nt.body.id}?purge=1`, "DELETE");
+  // 确认撤回之后、后台做之前页面又发布了：后台再核对一次，不撤，停在这一步；「不撤回了」收尾
+  const u3b = (await app.request(`/ab-tests/${t3.testId}/undo-plan`)).body;
+  assert.deepEqual(u3b.blocking, []);
+  assert.equal((await app.request(`/ab-tests/${t3.testId}/promote/undo`, "POST", { fingerprint: u3b.fingerprint })).status, 200);
+  const p3 = await pageRow(t3.pageId);
+  await repo(LandingPages).update({ id: t3.pageId }, { publishedVersion: (await LS.createVersion(ctx as any, p3, await draftOf(t3.pageId), null)).version });
+  const f3 = await pumpEnd(t3.testId);
+  assert.equal(f3.end.failed.code, "abtest_undo_page_changed");
+  assert.deepEqual(f3.end.exits, ["cancel_undo"]);
+  const cu = await app.request(`/ab-tests/${t3.testId}/end/cancel-undo`, "POST", {});
+  assert.equal(cu.status, 200, cu.text);
+  assert.equal(cu.body.end, null);
+  assert.equal(cu.body.undoneAt, null);
 });
 
 test("compile returns to single version after end：保留原版 / 停止之后与没做测试时逐字节一致；推全之后重新部署与没有这个测试时的同一版逐字节一致（不并集、不带去重样式、追踪代码回到平常的位置）", async () => {
@@ -757,6 +840,19 @@ test("conclusion retrievable in new plan session：结论按页面 / 企划 / �
   // 问到别的商品：只给对得上的（不混进来）
   const other = await findIn("plan", pl.body.id, { objects: ["完全无关的商品"], types: ["abtest.conclusion"] });
   assert.ok(!other.entries.some((e: any) => e.id === `abtest:${t.testId}`));
+  // 读的人是英文界面：字段名、结果、类别名、引用格式都是英文（那一句话是写结论时的语言）
+  const { Users } = await import("../server/db/entities.ts");
+  await repo(Users).update({ id: owner }, { locale: "en" } as any);
+  try {
+    const en = await findContext(ctx as any, (await runtime()) as any, { objects: ["CICA 修护精华"], types: ["abtest.conclusion"] });
+    const e = en.entries.find((x: any) => x.id === `abtest:${t.testId}`)!;
+    assert.equal(e.typeTitle, "A/B test conclusions");
+    assert.equal(e.fields.Result, "Version B won");
+    assert.equal(e.fields.Products, "CICA 修护精华");
+    assert.match(e.cite, /^"「CICA 试用装」.+" \(A\/B test conclusions, .+; source: A\/B test ".+"\)$/);
+  } finally {
+    await repo(Users).update({ id: owner }, { locale: "zh" } as any);
+  }
   // 看不到页面的人：查不到
   const { addMember } = await import("./helpers/apps.ts");
   const m = await addMember(ws, `u_t24_member_${Date.now()}`, "member");
@@ -789,7 +885,9 @@ test("delete requires stop first：进行中的删除卡给阻止项、接口 40
   assert.ok(await repo(ScheduledJobs).findOne({ where: { workspaceId: ws, kind: "lp_block_cleanup" } }), "排了版本 B 区块配置的清理");
   assert.ok(!(await findContext(ctx as any, (await runtime()) as any, { types: ["abtest.conclusion"] })).entries.some((e: any) => e.id === `abtest:${t.testId}`), "结论随测试删除");
   assert.equal((await app.request(`/ab-tests/${t.testId}/delete-plan`)).status, 404);
-  // 回收站里彻底删除（资产接口）：同样删 Ptengine 里的记录；Ptengine 暂时不可用时整个删除不做
+  assert.equal(await PR.promoteJobOf(ws, t.testId), null);
+  assert.equal(await repo(ScheduledJobs).countBy({ workspaceId: ws, kind: "abtest_remote_delete", key: t.engageId }), 0, "同步删成了就不排后台任务");
+  // 回收站里彻底删除（资产接口）：Kumi 这边照删；Ptengine 暂时不可用时那条记录交给后台任务，失败退避后再删成
   const t2 = await runningTest("del2", "v4");
   const sp = (await app.request(`/ab-tests/${t2.testId}/stop-plan`)).body;
   await app.request(`/ab-tests/${t2.testId}/stop`, "POST", { fingerprint: sp.fingerprint, conclusion: true });
@@ -797,9 +895,69 @@ test("delete requires stop first：进行中的删除卡给阻止项、接口 40
   assert.equal((await rowOf(t2.testId)).status, "stopped");
   assert.equal(JSON.parse((await rowOf(t2.testId)).conclusion!).record.action, "stopped", "停止并记结论也写背景记录");
   backend.engageFail = { op: "deleteEngageV4", status: 502, code: "PTX_SERVICE_ERROR", times: 1 } as any;
-  const blocked = await app.request(`/assets/${t2.testId}?purge=1`, "DELETE");
-  assert.equal(blocked.status, 502, blocked.text);
-  assert.equal(await repo(AbTests).countBy({ id: t2.testId }), 1, "删不掉 Ptengine 记录时整个删除不做");
-  assert.equal((await app.request(`/assets/${t2.testId}?purge=1`, "DELETE")).status, 200);
-  assert.ok(backend.engages.get(t2.engageId)!.deletedAt);
+  const purged = await app.request(`/assets/${t2.testId}?purge=1`, "DELETE");
+  assert.equal(purged.status, 200, purged.text);
+  assert.equal(await repo(AbTests).countBy({ id: t2.testId }), 0, "Kumi 这边照删");
+  const job = await repo(ScheduledJobs).findOneBy({ workspaceId: ws, kind: "abtest_remote_delete", key: t2.engageId });
+  assert.ok(job, "Ptengine 那条排了后台删除");
+  await sched._tickSchedulerOnce(Date.now() + 1000);
+  const j1 = await repo(ScheduledJobs).findOneBy({ id: job!.id });
+  assert.ok(j1 && Number(j1.nextRunAt) > Date.now() + 30_000, "失败退避");
+  assert.ok(!backend.engages.get(t2.engageId)!.deletedAt);
+  await sched._tickSchedulerOnce(Date.now() + 10 * 60_000);
+  assert.ok(backend.engages.get(t2.engageId)!.deletedAt, "退避后删成");
+  assert.equal(await repo(ScheduledJobs).countBy({ id: job!.id }), 0);
+  assert.equal(await repo(Audit).count({ where: { target: t2.testId, action: "ab_test.remote_deleted" } }), 1);
+  // 写开关关着：后台任务放弃并记审计（不无限重试）
+  const t3 = await runningTest("del3", "v4");
+  const kp3 = (await app.request(`/ab-tests/${t3.testId}/keep-plan`)).body;
+  await app.request(`/ab-tests/${t3.testId}/keep`, "POST", { fingerprint: kp3.fingerprint });
+  assert.equal((await pumpEnd(t3.testId)).status, "kept");
+  process.env.PTENGINE_ABTEST_WRITE = "off";
+  try {
+    const dp3 = (await app.request(`/ab-tests/${t3.testId}/delete-plan`)).body;
+    assert.deepEqual(dp3.blocking, [], "写开关关着也能删 Kumi 这边");
+    assert.equal((await app.request(`/ab-tests/${t3.testId}/delete`, "POST", { fingerprint: dp3.fingerprint })).status, 200);
+    await sched._tickSchedulerOnce(Date.now() + 1000);
+  } finally {
+    process.env.PTENGINE_ABTEST_WRITE = "on";
+  }
+  assert.equal(await repo(ScheduledJobs).countBy({ workspaceId: ws, kind: "abtest_remote_delete", key: t3.engageId }), 0);
+  const ab = await repo(Audit).findOne({ where: { target: t3.testId, action: "ab_test.remote_delete_abandoned" } });
+  assert.equal(JSON.parse(ab!.detail).reason, "ptengine_abtest_write_off");
+});
+
+test("workspace delete with ab tests：有进行中的 A/B 测试时拦下（先停止）；已停止 / 草稿的在 Ptengine 里的记录删库前尽力删，删不掉不拦，剩几条写进返回值与平台审计（这条放最后：删掉的是整个测试工作空间）", async () => {
+  const { AbTests: AT } = await import("../server/db/entities.ts");
+  const { In } = await import("typeorm");
+  await runningTest("wsdel-live", "v4");
+  const k = await runningTest("wsdel-kept", "v4");
+  const kp = (await app.request(`/ab-tests/${k.testId}/keep-plan`)).body;
+  await app.request(`/ab-tests/${k.testId}/keep`, "POST", { fingerprint: kp.fingerprint });
+  assert.equal((await pumpEnd(k.testId)).status, "kept");
+  const live = await repo(AT).find({ where: { workspaceId: ws, status: In(["publishing", "running", "promoting"]) } });
+  const { Workspaces, Runs } = await import("../server/db/entities.ts");
+  const name = (await repo(Workspaces).findOneBy({ id: ws }))!.name;
+  // 前面用例里等确认的会话先收掉（删除工作空间要求没有在跑的运行）
+  await stopInflightRuns();
+  await repo(Runs).update({ workspaceId: ws } as any, { status: "failed" } as any);
+  await repo(ScheduledJobs).delete({ workspaceId: ws } as any);
+  const r1 = await app.request(`/workspaces/${ws}`, "DELETE", { confirmName: name });
+  assert.equal(r1.status, 409, r1.text);
+  assert.equal(r1.body.code, "workspace_abtest_running");
+  // 都停下（Ptengine 里也是停止）：再删——一条删不掉（Ptengine 502），不拦，剩 1 条
+  for (const t of live) {
+    await repo(AT).update({ id: t.id }, { status: "stopped", activePageId: null, stage: null });
+    if (t.engageId && backend.engages.get(t.engageId)) backend.engages.get(t.engageId)!.status = "PAUSE";
+  }
+  await repo(ScheduledJobs).delete({ workspaceId: ws } as any);
+  const withRecord = (await repo(AT).find({ where: { workspaceId: ws } })).filter((t) => t.engageId && backend.engages.get(t.engageId) && !backend.engages.get(t.engageId)!.deletedAt);
+  assert.ok(withRecord.length >= 2);
+  backend.engageFail = { op: "deleteEngageV4", status: 502, code: "PTX_SERVICE_ERROR", times: 1 } as any;
+  const r2 = await app.request(`/workspaces/${ws}`, "DELETE", { confirmName: name });
+  assert.equal(r2.status, 200, r2.text);
+  assert.equal(r2.body.ptengineRecordsLeft, 1);
+  assert.equal(withRecord.filter((t) => !backend.engages.get(t.engageId!)!.deletedAt).length, 1, "其余都删了");
+  const platform = await repo(Audit).find({ where: { workspaceId: "_platform" } });
+  assert.ok(platform.some((a) => a.target === ws && JSON.parse(a.detail).ptengineRecordsLeft === 1), "平台审计记了剩几条");
 });

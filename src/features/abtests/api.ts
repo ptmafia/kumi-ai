@@ -57,5 +57,7 @@ export const startAbKeep = (id: string, fingerprint: string) => post<AbTestView>
 export const abUndoPlan = (id: string) => api<AbUndoPromotePlan>(`/ab-tests/${enc(id)}/undo-plan`);
 export const startAbUndo = (id: string, fingerprint: string) => post<AbTestView>(`/ab-tests/${enc(id)}/promote/undo`, { fingerprint });
 export const retryAbEnd = (id: string) => post<AbTestView>(`/ab-tests/${enc(id)}/end/retry`, {});
+/** 收尾失败时的其他出口（AbEndProgress.exits）：跳过等待 / 放弃推全 / 不撤回了 */
+export const exitAbEnd = (id: string, exit: "skip-wait" | "abandon" | "cancel-undo") => post<AbTestView>(`/ab-tests/${enc(id)}/end/${exit}`, {});
 export const abDeletePlan = (id: string) => api<AbDeletePlan>(`/ab-tests/${enc(id)}/delete-plan`);
 export const deleteAbTestNow = (id: string, fingerprint: string) => post<{ deleted: true }>(`/ab-tests/${enc(id)}/delete`, { fingerprint });

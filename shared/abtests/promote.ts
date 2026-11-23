@@ -7,6 +7,7 @@
  *   GET  /api/ab-tests/:id/keep-plan       → AbKeepPlan（保留原版并结束的确认卡：Ptengine 里停止投放；页面恢复只有原版；结论写进本体）
  *   POST /api/ab-tests/:id/keep { fingerprint }     → AbTestView（后台 action keep）
  *   POST /api/ab-tests/:id/end/retry       → AbTestView（推全 / 保留原版 / 撤回推全停在某一步失败：从那一步接着做）
+ *   POST /api/ab-tests/:id/end/skip-wait | abandon | cancel-undo → AbTestView（失败时的其他出口，见 AbEndProgress.exits；都在界面上经确认）
  *   GET  /api/ab-tests/:id/undo-plan       → AbUndoPromotePlan（撤回推全的确认卡：页面写回原版并重新发布；测试不会重新开始）
  *   POST /api/ab-tests/:id/promote/undo { fingerprint } → AbTestView（后台 action undo）
  *   GET  /api/ab-tests/:id/delete-plan     → AbDeletePlan（删除测试的确认卡：不可逆；进行中的要先停止）
@@ -63,6 +64,12 @@ export type AbEndProgress = {
   failed: { stage: AbEndStage; code: string; message: string } | null;
   running: boolean;
   waitUntil: number | null;
+  /**
+   * 失败停下时除「重试」之外的出口（都要人确认）：skip_wait 回读一直看不到新页面时跳过等待、接着停掉 Ptengine 里的测试（POST …/end/skip-wait）；
+   * abandon 推全写回 / 重新发布没做成、页面还是原版时放弃推全、回到测试中（POST …/end/abandon，草稿里刚写的版本 B 一并撤回）；
+   * cancel_undo 撤回推全没做成时不撤了（POST …/end/cancel-undo，测试仍是已推全）
+   */
+  exits: ("skip_wait" | "abandon" | "cancel_undo")[];
 };
 
 /** 卡上的判胜数（现在的报告；取不到为 null）：胜出的是谁、胜率（胜出 / 领先版本的，0–1）、版本 B 相对原版的提升（0.12 = +12%）、测了几天 */

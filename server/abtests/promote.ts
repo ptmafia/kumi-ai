@@ -54,6 +54,9 @@ const T = {
   noManage: msg("只有这个落地页的所有者或工作空间所有者能删除 A/B 测试"),
   apiKey: msg("删除 A/B 测试要登录 Kumi 使用（不接受 API Key）"),
   loginRequired: msg("改 A/B 测试要登录 Kumi 使用（不接受 API Key）"),
+  noExit: msg("现在不能这样做：只有停在对应的那一步时才可以"),
+  abandonLabel: msg("放弃推全：草稿回到推全前"),
+  otherTest: msg("这个落地页现在有另一个没结束的 A/B 测试：撤回推全会把它正在比的原版换掉。先把那个测试结束或删掉，再撤回"),
 };
 
 async function requireEditor(ctx: Context): Promise<void> {
@@ -98,21 +101,17 @@ export async function promoteDedupStyle(workspaceId: string, pageId: string, ver
 }
 
 /** 线上 HTML 里有没有推全这一版的标记（回读；测试换成本地边缘） */
-let liveFetch: (url: string) => Promise<string> = async (url) => {
+const defaultLiveFetch = async (url: string): Promise<string> => {
   const { safeFetch, readLimited } = await import("../network.ts");
   const u = new URL(url);
   u.searchParams.set("kumi_check", Date.now().toString(36));
   const r = await safeFetch(u.toString(), { method: "GET", headers: { "cache-control": "no-cache", accept: "text/html" }, timeoutMs: 15_000 });
   return r.ok ? await readLimited(r, 4_000_000) : "";
 };
+let liveFetch = defaultLiveFetch;
+/** 测试换成本地边缘；不传恢复原样 */
 export function _setLiveFetchForTests(f: ((url: string) => Promise<string>) | undefined): void {
-  liveFetch =
-    f ??
-    (async (url) => {
-      const { safeFetch, readLimited } = await import("../network.ts");
-      const r = await safeFetch(url, { method: "GET", headers: { "cache-control": "no-cache" }, timeoutMs: 15_000 });
-      return r.ok ? await readLimited(r, 4_000_000) : "";
-    });
+  liveFetch = f ?? defaultLiveFetch;
 }
 const hasMarker = (html: string, version: number) => html.includes(`data-kumi-promote="${version}"`);
 
@@ -131,7 +130,7 @@ const storedError = (stage: AbEndStage, e: unknown, args: Record<string, unknown
 };
 
 /** 测试视图里推全 / 保留原版 / 撤回推全的进度（stage 是这三种操作的某一步时；别的时候 null） */
-export async function endOf(row: Pick<AbTestRow, "id" | "workspaceId" | "status" | "stage" | "error">, ui: Locale): Promise<AbEndProgress | null> {
+export async function endOf(row: Pick<AbTestRow, "id" | "workspaceId" | "status" | "stage" | "error" | "pageId" | "baseVersion">, ui: Locale): Promise<AbEndProgress | null> {
   const action = endActionOf(row.stage);
   if (!action) return null;
   const stage = row.stage as AbEndStage;
@@ -151,7 +150,14 @@ export async function endOf(row: Pick<AbTestRow, "id" | "workspaceId" | "status"
     const p = parsePayload(job?.payload);
     if (p?.verifiedAt) waitUntil = p.verifiedAt + settleMs();
   }
-  return { action, stage, done: order.slice(0, order.indexOf(stage)) as AbEndStage[], failed, running: !failed, waitUntil };
+  const exits: AbEndProgress["exits"] = [];
+  if (failed && stage === "promote_settle" && failed.code === "abtest_promote_not_live") exits.push("skip_wait");
+  if (failed && (stage === "promote_write" || stage === "promote_deploy")) {
+    const page = await repo(LandingPages).findOne({ where: { id: row.pageId, workspaceId: row.workspaceId }, select: { id: true, publishedVersion: true } });
+    if (page?.publishedVersion === row.baseVersion) exits.push("abandon");
+  }
+  if (failed && action === "undo") exits.push("cancel_undo");
+  return { action, stage, done: order.slice(0, order.indexOf(stage)) as AbEndStage[], failed, running: !failed, waitUntil, exits };
 }
 
 // ── 确认卡 ─────────────────────────────────────────
@@ -259,6 +265,11 @@ export async function undoPlan(ctx: Context, id: string, ui: Locale): Promise<Ab
   if (row.status !== "promoted" || row.undoneAt != null || row.promotedVersion == null) blocking.push({ code: "abtest_not_promoted", text: translate(ui, T.notPromoted) });
   else if (row.stage && !resuming) blocking.push({ code: "abtest_running_busy", text: translate(ui, T.busy) });
   else if (!resuming && page?.publishedVersion !== row.promotedVersion) blocking.push({ code: "abtest_undo_page_changed", text: translate(ui, T.undoPageChanged, { now: page?.publishedVersion ?? "—", version: row.baseVersion }) });
+  // 同一页已经有别的没结束的测试（推全后又建的）：它的对照组是现在的线上版本，撤回推全会把它正在比的原版换掉
+  if (!blocking.length) {
+    const other = await repo(AbTests).findOne({ where: { workspaceId: ctx.workspaceId, activePageId: row.pageId }, select: { id: true } });
+    if (other && other.id !== row.id) blocking.push({ code: "abtest_page_busy", text: translate(ui, T.otherTest) });
+  }
   return {
     testId: row.id,
     name: asset.name,
@@ -273,7 +284,8 @@ export async function undoPlan(ctx: Context, id: string, ui: Locale): Promise<Ab
 
 // ── 开始 / 重试 ─────────────────────────────────────
 
-type Payload = { v: 1; by: string; ui: Locale; action: AbEndAction; seq: number; waits: number; numbers?: AbResultNumbers; verifiedAt?: number };
+/** confirmedAt：人确认收尾的那一刻——测试的结束时间按它算（之后的过渡与等生效里版本 B 已是 100%，不算进测试成绩） */
+type Payload = { v: 1; by: string; ui: Locale; action: AbEndAction; seq: number; waits: number; numbers?: AbResultNumbers; verifiedAt?: number; confirmedAt?: number };
 function parsePayload(raw: string | null | undefined): Payload | null {
   try {
     const p = JSON.parse(String(raw ?? "")) as Payload;
@@ -306,7 +318,7 @@ export async function startPromote(ctx: Context, id: string, fingerprint: string
     const ok = await transitionAbTest(ctx.workspaceId, row.id, "running", "promoting", { stage: "promote_write", error: null }, undefined, { variantRev: row.variantDraftRev, baseVersion: row.baseVersion });
     if (!ok) planChanged(await promotePlan(ctx, id, ui));
   }
-  await queue(ctx.workspaceId, row.id, { by: ctx.userId, ui, action: "promote", numbers: plan.result });
+  await queue(ctx.workspaceId, row.id, { by: ctx.userId, ui, action: "promote", numbers: plan.result, confirmedAt: plan.resumeFrom ? (argsOf(row.error).confirmedAt ?? now()) : now() });
   await audit(ctx, "ab_test.promote", row.id, { fingerprint, resumeFrom: plan.resumeFrom, result: plan.result }).catch(() => undefined);
 }
 
@@ -328,7 +340,7 @@ export async function startKeep(ctx: Context, id: string, fingerprint: string, u
       .execute();
     if (!r.affected) planChanged(await keepPlan(ctx, id, ui));
   }
-  await queue(ctx.workspaceId, row.id, { by: ctx.userId, ui, action: "keep", numbers: plan.result });
+  await queue(ctx.workspaceId, row.id, { by: ctx.userId, ui, action: "keep", numbers: plan.result, confirmedAt: plan.resumeFrom ? (argsOf(row.error).confirmedAt ?? now()) : now() });
   await audit(ctx, "ab_test.keep", row.id, { fingerprint, resumeFrom: plan.resumeFrom, result: plan.result }).catch(() => undefined);
 }
 
@@ -360,21 +372,72 @@ export async function retryEnd(ctx: Context, id: string, ui: Locale): Promise<vo
   const p = await endOf(row, ui);
   if (!p?.failed) fail(409, T.notFailed, undefined, { code: "abtest_not_failed" });
   if (p!.action !== "undo" && ctx.apiKeyId) fail(403, T.loginRequired, undefined, { code: "abtest_login_required" });
-  let numbers: AbResultNumbers | undefined;
-  try {
-    numbers = (JSON.parse(row.error ?? "null") as StoredError | null)?.args?.numbers as AbResultNumbers | undefined;
-  } catch {
-    numbers = undefined;
-  }
+  const a = argsOf(row.error);
   const r = await repo(AbTests).update({ id: row.id, workspaceId: ctx.workspaceId, status: row.status, stage: row.stage! }, { error: null, updatedAt: now() });
   if (!r.affected) fail(409, T.busy, undefined, { code: "abtest_running_busy" });
-  await queue(ctx.workspaceId, row.id, { by: ctx.userId, ui, action: p!.action, ...(numbers ? { numbers } : {}) });
+  await queue(ctx.workspaceId, row.id, { by: ctx.userId, ui, action: p!.action, ...(a.numbers ? { numbers: a.numbers } : {}), ...(a.confirmedAt ? { confirmedAt: a.confirmedAt } : {}) });
   await audit(ctx, "ab_test.end_retry", row.id, { action: p!.action, stage: p!.stage }).catch(() => undefined);
+}
+
+/** 失败时记在错误上的这次操作的参数（判胜数、确认时间） */
+function argsOf(raw: string | null): { numbers?: AbResultNumbers; confirmedAt?: number } {
+  try {
+    const a = (JSON.parse(raw ?? "null") as StoredError | null)?.args ?? {};
+    return { ...(a.numbers ? { numbers: a.numbers as AbResultNumbers } : {}), ...(typeof a.confirmedAt === "number" ? { confirmedAt: a.confirmedAt } : {}) };
+  } catch {
+    return {};
+  }
+}
+
+/** 失败出口之一：回读一直看不到新页面时，人确认后跳过等待、接着停掉 Ptengine 里的测试 */
+export async function skipWait(ctx: Context, id: string, ui: Locale): Promise<void> {
+  const { row } = await loadForEnd(ctx, id);
+  if (ctx.apiKeyId) fail(403, T.loginRequired, undefined, { code: "abtest_login_required" });
+  const p = await endOf(row, ui);
+  if (!p?.exits.includes("skip_wait")) fail(409, T.noExit, undefined, { code: "abtest_no_exit" });
+  const a = argsOf(row.error);
+  const r = await repo(AbTests).update({ id: row.id, workspaceId: ctx.workspaceId, status: "promoting", stage: "promote_settle" }, { stage: "promote_pause", error: null, updatedAt: now() });
+  if (!r.affected) fail(409, T.busy, undefined, { code: "abtest_running_busy" });
+  await queue(ctx.workspaceId, row.id, { by: ctx.userId, ui, action: "promote", ...(a.numbers ? { numbers: a.numbers } : {}), ...(a.confirmedAt ? { confirmedAt: a.confirmedAt } : {}) });
+  await audit(ctx, "ab_test.promote_skip_wait", row.id, {}).catch(() => undefined);
+}
+
+/** 失败出口之一：写回 / 重新发布没做成、页面还是原版时放弃推全——草稿里刚写的版本 B 撤回（之后没人再改过才撤），测试回到测试中 */
+export async function abandonPromote(ctx: Context, id: string, ui: Locale): Promise<void> {
+  const { row } = await loadForEnd(ctx, id);
+  const p = await endOf(row, ui);
+  if (!p?.exits.includes("abandon")) fail(409, T.noExit, undefined, { code: "abtest_no_exit" });
+  const { ModuleRevisions } = await import("../db/entities.ts");
+  const rev = await repo(ModuleRevisions).findOne({ where: { workspaceId: ctx.workspaceId, assetId: row.pageId, origin: `abtest_promote:${row.id}` }, order: { rev: "DESC" } });
+  const page = await repo(LandingPages).findOne({ where: { id: row.pageId, workspaceId: ctx.workspaceId }, select: { id: true, draftRev: true, draftSha: true } });
+  if (rev && page && page.draftRev === rev.rev) {
+    const R = await import("../modules/revisions.ts");
+    const { writeDraft, withDraft } = await import("../landing-pages/service.ts");
+    const full = await repo(LandingPages).findOneBy({ id: row.pageId, workspaceId: ctx.workspaceId });
+    const current = (await withDraft(full!)).draft;
+    const nrev = await writeDraft(ctx, row.pageId, page.draftRev, await R.revisionSnapshot(rev));
+    await R.recordRevision(ctx, { assetId: row.pageId, rev: nrev, label: translate(ui, T.abandonLabel), source: "user", snapshot: current, origin: `abtest_unpromote:${row.id}` });
+  }
+  const { transitionAbTest } = await import("./service.ts");
+  if (!(await transitionAbTest(ctx.workspaceId, row.id, "promoting", "running", { stage: null, error: null, promotedVersion: null }))) fail(409, T.busy, undefined, { code: "abtest_running_busy" });
+  const { removeJob } = await import("../engine/scheduler.ts");
+  await removeJob(ctx.workspaceId, PROMOTE_JOB, row.id).catch(() => undefined);
+  await audit(ctx, "ab_test.promote_abandoned", row.id, { stage: row.stage }).catch(() => undefined);
+}
+
+/** 失败出口之一：撤回推全没做成时不撤了（测试仍是已推全，页面保持现在的样子） */
+export async function cancelUndo(ctx: Context, id: string, ui: Locale): Promise<void> {
+  const { row } = await loadForEnd(ctx, id);
+  const p = await endOf(row, ui);
+  if (!p?.exits.includes("cancel_undo")) fail(409, T.noExit, undefined, { code: "abtest_no_exit" });
+  const r = await repo(AbTests).update({ id: row.id, workspaceId: ctx.workspaceId, status: "promoted", stage: row.stage! }, { stage: null, error: null, updatedAt: now() });
+  if (!r.affected) fail(409, T.busy, undefined, { code: "abtest_running_busy" });
+  await audit(ctx, "ab_test.promote_undo_cancelled", row.id, { stage: row.stage }).catch(() => undefined);
 }
 
 // ── 删除测试 ───────────────────────────────────────
 
-/** 删除测试的确认卡（不可逆）：进行中的要先停止；Ptengine 里还有记录时一起删（经内部写门禁），删不了的原因写在 blocking */
+/** 删除测试的确认卡（不可逆）：进行中的要先停止；Ptengine 里还有记录时随后删除（经内部写门禁的后台任务） */
 export async function deletePlan(ctx: Context, id: string, ui: Locale): Promise<AbDeletePlan> {
   await requireEditor(ctx);
   const { loadAbTest } = await import("./service.ts");
@@ -385,11 +448,8 @@ export async function deletePlan(ctx: Context, id: string, ui: Locale): Promise<
   if (AB_TEST_LIVE.includes(row.status as AbTestStatus)) blocking.push({ code: "abtest_running", text: translate(ui, T.liveDelete) });
   // Ptengine 里的记录：档案还在 Kumi 里才删得了（档案不在了记录留在 Ptengine，卡上不说要删）
   const prof = row.engageId ? await repo(Assets).findOne({ where: { id: row.profileAssetId, workspaceId: ctx.workspaceId }, select: { id: true, deletedAt: true } }) : null;
+  // Ptengine 那条随后由后台删（server/abtests/remote-delete.ts）：暂时删不掉不挡 Kumi 这边
   const remote = !!row.engageId && !!prof && !prof.deletedAt;
-  if (remote && !AB_TEST_LIVE.includes(row.status as AbTestStatus)) {
-    const { commonBlocks } = await import("./running.ts");
-    for (const b of (await commonBlocks(ctx, row, ui)).blocking) if (!blocking.some((x) => x.code === b.code)) blocking.push(b);
-  }
   const page = await repo(Assets).findOne({ where: { id: row.pageId, workspaceId: ctx.workspaceId }, select: { id: true, name: true, deletedAt: true } });
   const { hasLearning } = await import("./learning.ts");
   return {
@@ -405,13 +465,29 @@ export async function deletePlan(ctx: Context, id: string, ui: Locale): Promise<
 }
 
 /**
- * 人确认后删除测试：彻底删除测试资产（server/assets/repo.ts purgeAsset → hooks → service.ts purgeAbTestRows：删 Ptengine 里的记录、排清理版本 B 的区块配置、删明细与修订）。
+ * 人确认后删除测试：Ptengine 里的记录先同步试删一次，再彻底删除测试资产（server/assets/repo.ts purgeAsset → hooks → service.ts purgeAbTestRows：
+ * 没删成的 Ptengine 记录排后台删除、排清理版本 B 的区块配置、删明细与修订）。
  * 不可逆，不进回收站。
  */
 export async function deleteAbTest(ctx: Context, id: string, fingerprint: string, ui: Locale): Promise<void> {
   const plan = await deletePlan(ctx, id, ui);
   if (plan.blocking.length) blockedBy(plan.blocking);
   if (fingerprint !== plan.fingerprint) planChanged(plan);
+  // Ptengine 那条先同步试一次（短超时）：成了就不再排后台任务；没成照常删 Kumi 这边，由彻底删除的钩子排后台删除
+  if (plan.remote) {
+    const row = await repo(AbTests).findOneBy({ id, workspaceId: ctx.workspaceId });
+    if (row?.engageId) {
+      const { engage } = await import("../integrations/ptengine/engage/index.ts");
+      const okNow = await Promise.race([
+        engage.remove({ ...ctx, trusted: false }, row, { ended: true }).then(
+          () => true,
+          () => false,
+        ),
+        new Promise<boolean>((r) => setTimeout(() => r(false), 8_000).unref?.()),
+      ]);
+      if (okNow) await repo(AbTests).update({ id, workspaceId: ctx.workspaceId, engageId: row.engageId }, { engageId: null });
+    }
+  }
   const { purgeAsset } = await import("../assets/repo.ts");
   await purgeAsset({ ...ctx, trusted: false }, id);
   await audit(ctx, "ab_test.delete", id, { name: plan.name, remote: plan.remote, status: plan.status }).catch(() => undefined);
@@ -457,7 +533,14 @@ async function writeDraftAs(actor: Context, pageId: string, base: string, target
       const keep = Object.fromEntries(changedBlocks(base, target).map((c) => [c.id, "keep_b" as const]));
       next = replayVariant(base, current, target, keep).source;
     }
-    if (next === current) return;
+    if (next === current) {
+      // 上次写了草稿、还没记修订就崩了：补记一笔（快照 = 写之前的样子，就是 base），撤回才有依据
+      const { ModuleRevisions } = await import("../db/entities.ts");
+      if (!(await repo(ModuleRevisions).exists({ where: { workspaceId: actor.workspaceId, assetId: pageId, origin } }))) {
+        await recordRevision(actor, { assetId: pageId, rev: page!.draftRev, label, source: "user", snapshot: base, origin }).catch((e) => log.warn("[abtests] 补记修订失败", { pageId, err: e instanceof Error ? e.message : String(e) }));
+      }
+      return;
+    }
     try {
       const rev = await writeDraft(actor, pageId, page!.draftRev, next);
       await recordRevision(actor, { assetId: pageId, rev, label, source: "user", snapshot: current, origin });
@@ -490,13 +573,14 @@ async function promotedVersionOf(actor: Context, row: AbTestRow, source: string,
   return v.version;
 }
 
-/** 过渡那一步能跳过的失败（CP-9）：5.0 记录上 Ptengine 不支持 stopOtherVersionTraffic / 不在新版发布名单里；或记录在 Ptengine 里被人改过（只是过渡，停记录照常做） */
-function transitionSkippable(row: AbTestRow, e: unknown): boolean {
+/**
+ * 过渡那一步（只是让还拿到旧成品的访客也看到版本 B）：除了鉴权与网络这类重试就会好的失败，一律跳过并记审计（两代都是）——
+ * 5.0 上 Ptengine 不支持（CP-9）、不在新版名单、记录在 Ptengine 里被人改过、回 false……都不该挡住停记录。
+ */
+const RETRY_CODES = new Set(["ptengine_reconnect", "abtest_engage_forbidden", "abtest_engage_unavailable", "abtest_engage_busy", "abtest_login_required"]);
+function transitionSkippable(e: unknown): boolean {
   if (!(e instanceof ApiError)) return false;
-  const what = (e.details as { what?: unknown } | undefined)?.what;
-  if (e.code === "abtest_engage_mismatch" && what === "edited_in_ptengine") return true;
-  if (row.engageVersion !== "v5") return false;
-  return e.code === "abtest_v5_not_listed" || e.code === "abtest_engage_rejected" || (e.code === "abtest_engage_mismatch" && what === "stop_others");
+  return !RETRY_CODES.has(e.code ?? "") && e.status !== 401 && e.status !== 403 && e.status < 500 && e.status !== 429;
 }
 
 type StepOut = { wait: number; payload: Partial<Payload> } | void;
@@ -534,7 +618,7 @@ async function promoteStage(actor: Context, row: AbTestRow, stage: AbPromoteStag
       try {
         await engage.stopOthers(actor, row, "variant");
       } catch (e) {
-        if (!transitionSkippable(row, e)) throw e;
+        if (!transitionSkippable(e)) throw e;
         log.info("[abtests] 推全过渡跳过（CP-9）", { id: row.id, engageVersion: row.engageVersion, code: (e as ApiError).code });
         await audit(actor, "ab_test.promote_transition_skipped", row.id, { engageVersion: row.engageVersion, code: (e as ApiError).code }).catch(() => undefined);
       }
@@ -555,6 +639,9 @@ async function promoteStage(actor: Context, row: AbTestRow, stage: AbPromoteStag
       return;
     }
     case "promote_pause": {
+      // 已经停了（上次停下了、回包丢了 / 有人在 Ptengine 里停了）就不再写
+      const before = await engage.detail(actor, row);
+      if (before.status === "PAUSE" || before.status === "DELETED") return;
       const r = await engage.pause(actor, row);
       if (r.status !== "PAUSE" && r.status !== "DELETED") fail(502, T.pausedNot, { status: r.status }, { code: "abtest_pause_unconfirmed" });
       return;
@@ -568,7 +655,7 @@ async function promoteStage(actor: Context, row: AbTestRow, stage: AbPromoteStag
 async function conclude(actor: Context, row: AbTestRow, p: Payload, to: "promoted" | "kept"): Promise<AbConclusion> {
   const numbers = p.numbers ?? (await resultNumbers(actor, row.id, p.ui));
   const { learningOf, conclusionKindOf } = await import("./learning.ts");
-  const record = await learningOf({ ...row, endedAt: row.endedAt ?? now() }, numbers, to, p.ui);
+  const record = await learningOf({ ...row, endedAt: row.endedAt ?? p.confirmedAt ?? now() }, numbers, to, p.ui);
   return { kind: conclusionKindOf(numbers), note: null, by: p.by, at: now(), record };
 }
 
@@ -583,7 +670,7 @@ async function afterEnd(workspaceId: string, id: string, ui: Locale): Promise<vo
 async function runPromote(sys: Context, key: string, p: Payload, signal: AbortSignal) {
   let row = await repo(AbTests).findOneBy({ id: key, workspaceId: sys.workspaceId });
   if (!row || row.status !== "promoting" || row.error || !isPromoteStage(row.stage)) return { nextRunAt: null };
-  const args = { numbers: p.numbers ?? null };
+  const args = { numbers: p.numbers ?? null, confirmedAt: p.confirmedAt ?? null };
   const actor = await actorOf(sys.workspaceId, p.by);
   if (!actor) return failAt(row, row.stage, new ApiError(409, T.actorGone, { code: "abtest_publish_actor" }), args);
   for (const stage of AB_PROMOTE_STAGES.slice(AB_PROMOTE_STAGES.indexOf(row.stage as AbPromoteStage))) {
@@ -595,7 +682,7 @@ async function runPromote(sys: Context, key: string, p: Payload, signal: AbortSi
       if (stage === "promote_record") {
         const conclusion = await conclude(actor, row, p, "promoted");
         const { transitionAbTest } = await import("./service.ts");
-        if (!(await transitionAbTest(sys.workspaceId, row.id, "promoting", "promoted", { stage: null, error: null, conclusion: JSON.stringify(conclusion) }))) return { nextRunAt: null };
+        if (!(await transitionAbTest(sys.workspaceId, row.id, "promoting", "promoted", { stage: null, error: null, conclusion: JSON.stringify(conclusion), endedAt: p.confirmedAt ?? now() }))) return { nextRunAt: null };
         await audit(actor, "ab_test.promoted", row.id, { engageId: row.engageId, promotedVersion: row.promotedVersion, conclusion: conclusion.kind }).catch(() => undefined);
         await afterEnd(sys.workspaceId, row.id, p.ui);
         return { nextRunAt: null };
@@ -614,21 +701,24 @@ async function runPromote(sys: Context, key: string, p: Payload, signal: AbortSi
 async function runKeep(sys: Context, key: string, p: Payload, signal: AbortSignal) {
   let row = await repo(AbTests).findOneBy({ id: key, workspaceId: sys.workspaceId });
   if (!row || row.error || !isKeepStage(row.stage)) return { nextRunAt: null };
-  const args = { numbers: p.numbers ?? null };
+  const args = { numbers: p.numbers ?? null, confirmedAt: p.confirmedAt ?? null };
   const actor = await actorOf(sys.workspaceId, p.by);
   if (row.status === "running" && row.stage === "keep_pause") {
     if (!actor) return failAt(row, "keep_pause", new ApiError(409, T.actorGone, { code: "abtest_publish_actor" }), args);
     try {
       const { engage } = await import("../integrations/ptengine/engage/index.ts");
-      const r = await engage.pause(actor, row);
-      if (r.status !== "PAUSE" && r.status !== "DELETED") fail(502, T.pausedNot, { status: r.status }, { code: "abtest_pause_unconfirmed" });
+      const before = await engage.detail(actor, row);
+      if (before.status !== "PAUSE" && before.status !== "DELETED") {
+        const r = await engage.pause(actor, row);
+        if (r.status !== "PAUSE" && r.status !== "DELETED") fail(502, T.pausedNot, { status: r.status }, { code: "abtest_pause_unconfirmed" });
+      }
     } catch (e) {
       if (signal.aborted) throw e;
       return failAt(row, "keep_pause", e, args);
     }
     const { transitionAbTest } = await import("./service.ts");
     // 测试结束：让出这一页（页面解冻），之后的重新部署按单版编译
-    if (!(await transitionAbTest(sys.workspaceId, row.id, "running", "kept", { stage: "keep_redeploy", error: null }))) return { nextRunAt: null };
+    if (!(await transitionAbTest(sys.workspaceId, row.id, "running", "kept", { stage: "keep_redeploy", error: null, endedAt: p.confirmedAt ?? now() }))) return { nextRunAt: null };
     row = await reread(row);
     await audit(actor, "ab_test.kept", row.id, { engageId: row.engageId }).catch(() => undefined);
   }
@@ -665,11 +755,19 @@ async function runUndo(sys: Context, key: string, p: Payload, signal: AbortSigna
   if (!actor) return failAt(row, row.stage, new ApiError(409, T.actorGone, { code: "abtest_publish_actor" }), {});
   if (row.stage === "undo_write") {
     try {
+      // 确认之后页面又发布过：不撤（会把之后的改动也撤掉）
+      const page = await repo(LandingPages).findOne({ where: { id: row.pageId, workspaceId: row.workspaceId }, select: { id: true, publishedVersion: true } });
+      if (page?.publishedVersion !== row.promotedVersion) fail(409, T.undoPageChanged, { now: page?.publishedVersion ?? "—", version: row.baseVersion }, { code: "abtest_undo_page_changed" });
       const { versionSource } = await import("../landing-pages/service.ts");
-      const v = await repo(LandingPageVersions).findOneBy({ pageId: row.pageId, version: row.baseVersion, workspaceId: row.workspaceId });
-      if (!v) fail(404, "找不到这个测试的基线版本", undefined, { code: "abtest_not_found" });
-      const original = await versionSource(v!);
-      await writeDraftAs(actor, row.pageId, original, original, translate(p.ui, T.undoLabel, { version: row.baseVersion }), `abtest_unpromote:${row.id}`, false);
+      const ver = async (version: number) => {
+        const v = await repo(LandingPageVersions).findOneBy({ pageId: row!.pageId, version, workspaceId: row!.workspaceId });
+        if (!v) fail(404, "找不到这个测试的基线版本", undefined, { code: "abtest_not_found" });
+        return versionSource(v!);
+      };
+      const original = await ver(row.baseVersion);
+      const promoted = await ver(row.promotedVersion!);
+      // 草稿按块重放：推全改了的块换回原版的，推全之后在草稿里做的别的改动留着
+      await writeDraftAs(actor, row.pageId, promoted, original, translate(p.ui, T.undoLabel, { version: row.baseVersion }), `abtest_unpromote:${row.id}`, true);
     } catch (e) {
       if (signal.aborted) throw e;
       return failAt(row, "undo_write", e, {});
@@ -680,6 +778,9 @@ async function runUndo(sys: Context, key: string, p: Payload, signal: AbortSigna
   }
   if (signal.aborted) throw signal.reason ?? new Error("aborted");
   try {
+    // 重新发布前再核对一次：线上仍是推全那一版（或上次已经发布了原版、回包丢了）才发
+    const page = await repo(LandingPages).findOne({ where: { id: row.pageId, workspaceId: row.workspaceId }, select: { id: true, publishedVersion: true } });
+    if (page?.publishedVersion !== row.promotedVersion && page?.publishedVersion !== row.baseVersion) fail(409, T.undoPageChanged, { now: page?.publishedVersion ?? "—", version: row.baseVersion }, { code: "abtest_undo_page_changed" });
     const { publishPage } = await import("../landing-pages/publish.ts");
     await publishPage(actor, row.pageId, { version: row.baseVersion }, p.ui);
   } catch (e) {

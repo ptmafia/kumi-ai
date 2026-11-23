@@ -7,29 +7,23 @@
  *      还没发布 / Kumi 地址 / 域名出问题 → abtest_not_on_domain；域名没绑档案 / 看不到档案 → abtest_no_profile；等 Ptengine 登记 → abtest_awaiting_registration；
  *      动作原样沿用分析状态的（allowed / contact / api / href 同一套）；
  *   2. 档案连接正常（分析状态 reconnect；读套餐时凭证被拒也落到这里）→ abtest_profile_reconnect；
- *   3. 档案套餐含 A/B 测试：以档案连接凭证经内部只读 GraphQL 读 getProfileNpPackageInfo(profileId).ptxPrivilege.useCampaignAbTest
- *      （Ptengine backend np-package.resolver.ts:67-71 → np-package.service.ts:270-322 queryProfilePackageInfo；查不到套餐时返回 null，
- *      Ptengine 前端按「没有 A/B 权限」处理：usePlanLimit.tsx:206-229 useABTest = ptxPrivilege?.useCampaignAbTest、ExperienceTypeSelect.vue:58-80 弹升级）。
- *      false / null → abtest_plan_excludes_ab（动作：到 Ptengine 升级、重新检查）；Ptengine 没回答或回错 → abtest_plan_unchecked（reason = Ptengine 错误码，可重新检查）。
- *      注意 Ptengine 后端建体验记录时并不强制这一项（privilege.check.guard.ts:56-63 旧套餐跳过 USE_AB_TEST、新套餐只验 CREATE_CAMPAIGN），所以 Kumi 自己守住。
- *      结果按档案缓存 10 分钟（没读到的只缓存 30 秒）（每个节点各一份，「重新检查」经跨节点失效通道让所有节点一起丢掉，同一档案每分钟最多一次）；
+ *   3. 档案套餐含 A/B 测试：读套餐用 server/integrations/ptengine/package.ts ptxPackageOf（与站内触达共用一份：固定文档、按档案缓存 10 分钟、没读到 30 秒、跨节点失效）——
+ *      新套餐 ptxPrivilege.useCampaignAbTest、旧套餐 privilege.useABTest（Ptengine 前端 usePlanLimit.tsx checkOldAuth / ExperienceTypeSelect.vue:58-83 同一口径）。
+ *      读到且不含 → abtest_plan_excludes_ab（动作：到 Ptengine 升级、重新检查）；没读到 → abtest_plan_unchecked（reason = Ptengine 错误码，可重新检查）；
+ *      旧套餐表里也查不到（legacy_unknown）→ 按 Ptengine 旧规则放行，建记录时 PTX_PACKAGE_LIMIT_ERROR 映射成 abtest_engage_plan。
+ *      Ptengine 后端建体验记录时并不强制 A/B 这一项（privilege.check.guard.ts:43-75），所以 Kumi 自己守住。「重新检查」同一档案每分钟一次，fresh 读让所有节点丢掉缓存；
  *   4. 档案能发布 A/B：engageVersionFor（下）——名单内走 5.0，名单外走 4.0，都不行 → abtest_profile_cannot_publish。
  *      名单内但新版分析还没探测过（v5Status 为空）先只读探测一次；探测不成 → abtest_profile_cannot_publish（reason v5_unchecked，给「重新检查」）。
  */
 import { ApiError, fail, ROLE_RANK, type Context } from "../store";
 import { log } from "../log";
 import { rateLimit } from "../cluster/ratelimit.ts";
-import { cacheGet, cachePut, invalidateLiveScope, liveGeneration, liveScopeGeneration } from "../ontology/live-cache.ts";
 import { ptengineAbtestV4, ptengineV5PublishSids } from "../config.ts";
 import type { AbPrereqAction, AbPrereqCode, AbTestPrereq } from "../../shared/abtests/api.ts";
 import type { AbEngageVersion } from "../../shared/abtests/schema.ts";
 import type { AnalysisState, AnalysisStateKind } from "../../shared/landing-pages/block-metrics.ts";
-import type { LoadedProfile } from "../integrations/ptengine/profiles.ts";
 
-/** 读套餐的缓存时长与「重新检查」的间隔 */
-export const AB_PLAN_CACHE_MS = 10 * 60_000;
-/** 没读到（Ptengine 回错 / 不通）的结论只缓存这么久：入口反复打开时不连着打 Ptengine，又能很快重试 */
-export const AB_PLAN_FAIL_CACHE_MS = 30_000;
+/** 「重新检查」套餐的间隔（套餐本身的读取与缓存在 server/integrations/ptengine/package.ts ptxPackageOf，站内触达与 A/B 测试共用一份） */
 const AB_PLAN_RECHECK_WINDOW_MS = 60_000;
 
 /**
@@ -42,43 +36,6 @@ export function engageVersionFor(sid: string, v5Status: string | null, env: Node
   if (listed && v5Status !== "not_enabled") return { version: "v5", reason: null };
   if (ptengineAbtestV4(env)) return { version: "v4", reason: null };
   return { version: null, reason: listed ? "v5_not_enabled" : "v4_off" };
-}
-
-type Plan = { state: "included" | "excluded" | "unchecked"; reason: string | null; at: number };
-
-const planScope = (profileId: string) => `abplan:${profileId}`;
-
-/** 档案套餐里有没有 A/B 测试（缓存 AB_PLAN_CACHE_MS）。凭证被拒时 forward 已把档案标成需要重新连接并抛 ptengine_reconnect，这里原样抛出 */
-async function planOf(ctx: Context, p: LoadedProfile): Promise<Plan> {
-  const ws = ctx.workspaceId;
-  const scope = planScope(p.asset.id);
-  const key = `abplan:${ws}:${p.asset.id}:${p.row.sid}`;
-  const hit = cacheGet<Plan>(key);
-  if (hit) return hit.value;
-  const gen = liveGeneration(ws);
-  const scopeGen = liveScopeGeneration(ws, scope);
-  const at = Date.now();
-  let plan: Plan;
-  try {
-    const { callInternalGraphql } = await import("../integrations/ptengine/proxy.ts");
-    const { errorCodeOf, NP_PACKAGE_AB_QUERY } = await import("../integrations/ptengine/client.ts");
-    const r = await callInternalGraphql(ctx, p, { query: NP_PACKAGE_AB_QUERY, variables: { profileId: p.row.sid } });
-    const body = r.json as { data?: { getProfileNpPackageInfo?: { ptxPrivilege?: { useCampaignAbTest?: unknown } | null } | null } } | null;
-    const code = errorCodeOf(body);
-    if (r.status >= 400 || code || !body || !("data" in body)) plan = { state: "unchecked", reason: code || `HTTP_${r.status}`, at };
-    else {
-      const info = body.data?.getProfileNpPackageInfo ?? null;
-      plan = info === null ? { state: "excluded", reason: "no_package", at } : info.ptxPrivilege?.useCampaignAbTest === true ? { state: "included", reason: null, at } : { state: "excluded", reason: null, at };
-    }
-  } catch (e) {
-    if (e instanceof ApiError && e.code === "ptengine_reconnect") throw e;
-    if (!(e instanceof ApiError)) throw e;
-    log.warn("[abtests] 读档案套餐没成功", { profileId: p.asset.id, err: e.code });
-    plan = { state: "unchecked", reason: e.code ?? `HTTP_${e.status}`, at };
-  }
-  // 判不出的只短缓存（30 秒后再试；「重新检查」随时清掉）
-  cachePut(ws, key, plan, { at, ttlMs: plan.state === "unchecked" ? AB_PLAN_FAIL_CACHE_MS : AB_PLAN_CACHE_MS, gen, scope, scopeGen });
-  return plan;
 }
 
 /** 分析状态 → 前两步的原因码（不在表里的状态说明前两步都满足了：块数据只是解释层，不是硬依赖） */
@@ -108,12 +65,11 @@ export async function recheckAbPlan(ctx: Context, pageId: string): Promise<AbTes
   if (state.profile) {
     const rl = await rateLimit(`abplan-recheck:${state.profile.id}`, 1, AB_PLAN_RECHECK_WINDOW_MS);
     if (!rl.ok) fail(429, "刚检查过，{n} 秒后可以再检查一次", { n: rl.retryAfter }, { code: "abtest_plan_recheck_throttled", details: { retryAfter: rl.retryAfter } });
-    await invalidateLiveScope(ctx.workspaceId, planScope(state.profile.id));
   }
-  return prereqFrom(ctx, state);
+  return prereqFrom(ctx, state, { fresh: !!state.profile });
 }
 
-async function prereqFrom(ctx: Context, state: AnalysisState): Promise<AbTestPrereq> {
+async function prereqFrom(ctx: Context, state: AnalysisState, o: { fresh?: boolean } = {}): Promise<AbTestPrereq> {
   const base = { pageId: state.pageId, analysis: state.state, profile: state.profile, planCheckedAt: null as number | null };
   const blocked = (code: AbPrereqCode, reason: string | null, actions: AbPrereqAction[], extra: Partial<AbTestPrereq> = {}): AbTestPrereq => ({ ...base, ok: false, code, reason, actions, engageVersion: null, ...extra });
   const step = STEP_OF[state.state];
@@ -121,9 +77,10 @@ async function prereqFrom(ctx: Context, state: AnalysisState): Promise<AbTestPre
   // 走到这里档案看得到、连接正常
   const { loadProfile } = await import("../integrations/ptengine/profiles.ts");
   const p = await loadProfile(ctx, state.profile!.id, "view");
-  let plan: Plan;
+  let plan: Awaited<ReturnType<typeof import("../integrations/ptengine/package.ts").ptxPackageOf>>;
   try {
-    plan = await planOf(ctx, p);
+    const { ptxPackageOf } = await import("../integrations/ptengine/package.ts");
+    plan = await ptxPackageOf(ctx, p, { fresh: o.fresh });
   } catch (e) {
     if (!(e instanceof ApiError && e.code === "ptengine_reconnect")) throw e;
     // 读套餐时凭证被拒：档案已标成需要重新连接，按分析状态重新推一次（动作与发布页一致）
@@ -134,7 +91,9 @@ async function prereqFrom(ctx: Context, state: AnalysisState): Promise<AbTestPre
   const { ptengineAppUrl } = await import("../integrations/ptengine/profiles.ts");
   const recheck: AbPrereqAction = { kind: "recheck_plan", allowed: ROLE_RANK[ctx.role] >= ROLE_RANK.member, api: `/landing-pages/${state.pageId}/ab-test-prereq/recheck`, contact: null };
   const planAt = { planCheckedAt: plan.at };
-  if (plan.state === "excluded") return blocked("abtest_plan_excludes_ab", plan.reason, [{ kind: "upgrade_plan", allowed: true, href: ptengineAppUrl(p.row.sid), contact: null }, recheck], planAt);
+  // 读到套餐（新套餐 useCampaignAbTest / 旧套餐 useABTest）且不含 A/B → 去升级；没读到 → 可重新检查；
+  // 旧套餐体系里查不到这个档案的套餐（legacy_unknown）：按 Ptengine 旧规则放行，建记录时 PTX_PACKAGE_LIMIT_ERROR 由发布编排映射成 abtest_engage_plan
+  if (plan.state === "read" && !plan.pkg.abTest) return blocked("abtest_plan_excludes_ab", null, [{ kind: "upgrade_plan", allowed: true, href: ptengineAppUrl(p.row.sid), contact: null }, recheck], planAt);
   if (plan.state === "unchecked") return blocked("abtest_plan_unchecked", plan.reason, [recheck], planAt);
   // 名单内、还没探测过新版分析（导入时探测失败或更早导入的）：先只读探测一次（与导入初始化同一个 probeV5），判不出就拦住、引导重新检查
   let v5Status = p.row.v5Status ?? null;

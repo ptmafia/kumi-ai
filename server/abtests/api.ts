@@ -112,12 +112,12 @@ export async function handleAbTestsApi(req: IncomingMessage, res: ServerResponse
     const ui = requestLocale(req);
     return send(res, await (sub === "promote-plan" ? E.promotePlan(ctx, id, ui) : sub === "keep-plan" ? E.keepPlan(ctx, id, ui) : sub === "undo-plan" ? E.undoPlan(ctx, id, ui) : E.deletePlan(ctx, id, ui))), true;
   }
-  if (method === "POST" && ((parts.length === 3 && (sub === "promote" || sub === "keep" || sub === "delete")) || (parts.length === 4 && ((sub === "promote" && parts[3] === "undo") || (sub === "end" && parts[3] === "retry"))))) {
+  if (method === "POST" && ((parts.length === 3 && (sub === "promote" || sub === "keep" || sub === "delete")) || (parts.length === 4 && ((sub === "promote" && parts[3] === "undo") || (sub === "end" && ["retry", "skip-wait", "abandon", "cancel-undo"].includes(parts[3]!)))))) {
     const E = await import("./promote.ts");
     const ui = requestLocale(req);
     if (sub === "end") {
       parse(z.object({}).strict(), (await json(req, 1024)) ?? {});
-      await E.retryEnd(ctx, id, ui);
+      await (parts[3] === "retry" ? E.retryEnd(ctx, id, ui) : parts[3] === "skip-wait" ? E.skipWait(ctx, id, ui) : parts[3] === "abandon" ? E.abandonPromote(ctx, id, ui) : E.cancelUndo(ctx, id, ui));
       return send(res, await S.abTestView(ctx, id, ui)), true;
     }
     const b = parse(z.object({ fingerprint: z.string().min(8).max(64) }).strict(), await json(req, 1024));

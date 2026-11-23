@@ -21,7 +21,7 @@ import type { AbTestView as AbTestViewData } from "../../../shared/abtests/api.t
 import { AB_RUNNING_STAGE_LABEL, AB_STOP_STAGES, AB_TRAFFIC_STAGES, type AbTestReport } from "../../../shared/abtests/report.ts";
 import { cancelAbTraffic, getAbTest, getAbTestReport, retryAbEnd, retryAbRunning } from "./api";
 import { AB_END_STAGE_LABEL, endStagesOf } from "../../../shared/abtests/promote.ts";
-import { KeepDialog, PromoteDialog, UndoPromoteDialog } from "./EndDialogs";
+import { EndExitDialog, KeepDialog, PromoteDialog, UndoPromoteDialog } from "./EndDialogs";
 import { AB_STATUS_LABEL } from "./model";
 import { stepDot } from "./PublishCard";
 import { StopDialog, TrafficDialog } from "./RunningDialogs";
@@ -529,6 +529,7 @@ function EndedNote({ test, canEdit, onUndo }: { test: AbTestViewData; canEdit: b
 function EndProgress({ test, canEdit, onChange }: { test: AbTestViewData; canEdit: boolean; onChange: (v: AbTestViewData) => void }) {
   const p = test.end!;
   const [busy, setBusy] = useState(false);
+  const [exit, setExit] = useState<"skip_wait" | "abandon" | "cancel_undo" | null>(null);
   const [, tick] = useState(0);
   useEffect(() => {
     if (!p.waitUntil) return;
@@ -585,8 +586,24 @@ function EndProgress({ test, canEdit, onChange }: { test: AbTestViewData; canEdi
             {busy ? <Spinner className="size-3.5" /> : <RotateCcw />}
             {t("重试")}
           </Button>
+          {p.exits.includes("skip_wait") && (
+            <Button size="sm" variant="secondary" onClick={() => setExit("skip_wait")} disabled={busy} data-abtest-end-exit="skip_wait">
+              {t("跳过等待…")}
+            </Button>
+          )}
+          {p.exits.includes("abandon") && (
+            <Button size="sm" variant="secondary" onClick={() => setExit("abandon")} disabled={busy} data-abtest-end-exit="abandon">
+              {t("放弃推全…")}
+            </Button>
+          )}
+          {p.exits.includes("cancel_undo") && (
+            <Button size="sm" variant="secondary" onClick={() => setExit("cancel_undo")} disabled={busy} data-abtest-end-exit="cancel_undo">
+              {t("不撤回了…")}
+            </Button>
+          )}
         </div>
       )}
+      {exit && <EndExitDialog test={test} exit={exit} onClose={() => setExit(null)} onDone={onChange} />}
       {failed && !canEdit && <p className="m-0 text-caption text-ink-3">{t("请有这个页面编辑权限的人重试。")}</p>}
     </section>
   );

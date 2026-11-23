@@ -265,7 +265,7 @@ export async function transitionAbTest(
   id: string,
   from: AbTestStatus,
   to: AbTestStatus,
-  patch: Partial<Pick<AbTestRow, "stage" | "error" | "engageId" | "idemKey" | "publishedAt" | "endedAt" | "conclusion">> = {},
+  patch: Partial<Pick<AbTestRow, "stage" | "error" | "engageId" | "idemKey" | "publishedAt" | "endedAt" | "conclusion" | "promotedVersion">> = {},
   /** 开始发布时：确认卡上看到的版本 B 修订号、设置原文与测试名——确认之后任何一样被改过（版本 B 写入会加修订号、设置写入会换原文）都不转，调用方退回新卡 */
   expect?: { variantRev: number; settings: string; name: string },
   /**
@@ -440,19 +440,16 @@ export async function beforeRestoreAbTest(ctx: Context, id: string): Promise<voi
 }
 
 /**
- * 测试彻底删除（删除测试、回收站里彻底删除、彻底删除落地页时连带）：Ptengine 里 Kumi 建的记录（草稿 / 已停止的；经内部写门禁，engage.remove）、
- * 明细行与版本 B 的修订（对象存储里的草稿与快照由保留期回收）、Ptengine 里版本 B 的区块配置（排清理）。结论（背景信息）在明细行上，随之删除。
- * Ptengine 里的记录删不掉（开关关着、档案要重新连接、Ptengine 暂时不可用、没有权限）时整个删除不做、原因照抛；档案已经不在 Kumi 里时记录留在 Ptengine。
+ * 测试彻底删除（删除测试、回收站里彻底删除、彻底删除落地页时连带）：明细行与版本 B 的修订（对象存储里的草稿与快照由保留期回收）、
+ * Ptengine 里版本 B 的区块配置（排清理）、Ptengine 里 Kumi 建的记录（排可恢复的后台删除 abtest_remote_delete：经内部写门禁、只删草稿 / 已停止的，
+ * Ptengine 暂时不可用不挡 Kumi 这边的删除，server/abtests/remote-delete.ts）。结论（背景信息）在明细行上，随之删除。
  */
 export async function purgeAbTestRows(ctx: Context, id: string): Promise<void> {
   const row = await repo(AbTests).findOneBy({ id, workspaceId: ctx.workspaceId });
   if (row && AB_TEST_LIVE.includes(row.status as AbTestStatus)) running(row.status);
   if (row?.engageId) {
-    const prof = await repo(Assets).findOne({ where: { id: row.profileAssetId, workspaceId: ctx.workspaceId }, select: { id: true, deletedAt: true } });
-    if (prof && !prof.deletedAt) {
-      const { engage } = await import("../integrations/ptengine/engage/index.ts");
-      await engage.remove({ ...ctx, trusted: false }, row, { ended: true });
-    }
+    const { queueRemoteDelete } = await import("./remote-delete.ts");
+    await queueRemoteDelete(ctx.workspaceId, { testId: row.id, sid: row.sid, engageId: row.engageId, profileAssetId: row.profileAssetId, engageVersion: row.engageVersion, by: ctx.userId || "system" });
   }
   // 版本 B 在 Ptengine 里的那一桶区块配置：排清理（快照在对象存储里，行删掉之前读）
   if (row?.variantBlocksSha) await (await import("../landing-pages/blocks.ts")).queueVariantBlockCleanup(ctx.workspaceId, row).catch((e) => log.warn("[abtests] 版本 B 的区块配置清理没排上", { id, err: e instanceof Error ? e.message : String(e) }));

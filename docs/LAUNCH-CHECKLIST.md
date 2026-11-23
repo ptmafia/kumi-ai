@@ -150,7 +150,8 @@
 - **A/B 测试收尾**（计划 Task 24）：
   - **推全过渡（CP-9 / PQ-13）**：按源码（backend origin/develop f06a8bb16 `engagev4.resolver.ts:344-362`、`engagev4.service.ts:2876-2997`）`stopOtherVersionTraffic` 不分代际——改 `ptx_engage_version` 的比例、改 Redis 里的投放数据并排同步任务、重建 SDK 文件（`syncJsCode`），5.0 记录同样走得通；但 5.0 新界面（frontend-base / experience）没有这个入口，Ptengine 没确认过。Kumi 照调，5.0 记录上 Ptengine 不接受（回 4xx 或 false）、不在新版发布名单、或记录在 Ptengine 被人改过时跳过过渡（审计 `ab_test.promote_transition_skipped`，窗口里拿到旧成品的对照组访客可能看到原版几分钟）。答复后：能用就删掉跳过分支（`server/abtests/promote.ts transitionSkippable`），不能用就保持。
   - **生效等待（CP-11 / PQ-15）**：`ABTEST_PROMOTE_SETTLE_MS` 默认 5 分钟（回读线上 HTML 看到推全这一版的标记 `data-kumi-promote` 之后再等）；Ptengine 答复 SDK 配置的生效延迟（`addEngageV4SyncTask` → 各地缓存）后改常量。回读走客户域名本身（`?kumi_check=` 绕过缓存），约 10 分钟看不到停在这一步（`abtest_promote_not_live`），不往下停记录。
-  - **删除测试**：彻底删除（删除测试、回收站里彻底删除、彻底删除落地页时连带）都会删掉 Ptengine 里 Kumi 建的记录（草稿 / 已停止的，`deleteEngageV4`，软删除），删不掉时整个删除不做；档案已经不在 Kumi 里时记录留在 Ptengine。
+  - **删除测试**：彻底删除（删除测试、回收站里彻底删除、彻底删除落地页时连带）后，Ptengine 里 Kumi 建的记录（草稿 / 已停止的，`deleteEngageV4`，软删除）由可恢复的后台任务 `abtest_remote_delete` 删（退避重试，写开关关着、档案不在了或 12 次不成就放弃并审计 `ab_test.remote_delete_abandoned`——上线后按这条审计看有没有残留）。删除工作空间时尽力同步删，剩几条写进平台审计（`ptengineRecordsLeft`）并提示用户去 Ptengine 删。
+  - **出口**：推全过渡除鉴权 / 网络类失败一律跳过；回读一直看不到新页面时测试面板给「跳过等待…」；写回 / 重新发布没做成时给「放弃推全…」——任何失败都不会让页面一直冻结在推全中。
 
 ## 8. Kumi 作为 MCP 服务端
 

@@ -78,6 +78,8 @@ export async function learningOf(row: AbTestRow, numbers: AbResultNumbers, actio
       log.warn("[abtests] 结论没读到企划的商品", { id: row.id, err: e instanceof Error ? e.message : String(e) });
     }
   }
+  // 不是企划做成的页面：按投到这一页的广告活动找主推商品（活动落地页 → 「活动主推商品」对照表 / 商品页链接名；与库存提醒同一套，限时、取不到就空着）
+  if (!products.length) products = await adProducts(ws, row).catch(() => []);
   // 改了哪几块（块名）与改了什么（「「首屏」旧 → 新」）
   const { baseSourceOf } = await import("./service.ts");
   const { changedBlocks, composeVariant, variantStored } = await import("./variant.ts");
@@ -101,12 +103,64 @@ export async function learningOf(row: AbTestRow, numbers: AbResultNumbers, actio
   return { ...l, sentence: sentenceOf({ ...l, name }, ui) };
 }
 
+/** 投到这一页的广告活动（Meta 的活动落地页去掉查询串后就是这一页的地址）各自的主推商品名；最多等 6 秒 */
+async function adProducts(workspaceId: string, row: AbTestRow): Promise<string[]> {
+  const { LandingPages } = await import("../db/entities.ts");
+  const page = await repo(LandingPages).findOne({ where: { id: row.pageId, workspaceId }, select: { id: true, publishedUrl: true } });
+  if (!page?.publishedUrl) return [];
+  const bare = (u: string) => {
+    try {
+      const x = new URL(u);
+      return `${x.origin}${x.pathname.replace(/\/+$/, "")}`.toLowerCase();
+    } catch {
+      return "";
+    }
+  };
+  const target = bare(page.publishedUrl);
+  const sys = { workspaceId, userId: row.createdBy, role: "owner", system: true } as Context;
+  const work = (async () => {
+    const { getOntology } = await import("../ontology/defs.ts");
+    const { loadRuntime } = await import("../ontology/runtime.ts");
+    const rt = await loadRuntime(sys, { ids: [(await getOntology(sys, "core")).id], actions: [] });
+    if (!rt.types.has("campaign_landing")) return [];
+    const { fetchLive } = await import("../ontology/live.ts");
+    const r = await fetchLive(sys, rt, "campaign_landing", {});
+    const campaigns = r.rows.filter((x) => bare(String(x.landing_url ?? "")) === target).map((x) => ({ id: x.campaign_id ? String(x.campaign_id) : null, name: String(x.campaign_name ?? "") }));
+    if (!campaigns.length) return [];
+    const { campaignStock } = await import("../ontology/context/stock.ts");
+    const st = await campaignStock(sys, rt, campaigns.slice(0, 20));
+    return [...new Set(st.items.flatMap((i) => i.products.map((p) => p.title)).filter(Boolean))].slice(0, 6);
+  })();
+  return Promise.race([work.catch(() => [] as string[]), new Promise<string[]>((res) => setTimeout(() => res([]), 6_000).unref?.())]);
+}
+
 // ── 检索（find_context 的一个来源）─────────────────────────────
 
-const RESULT_TEXT: Record<AbConclusion["kind"], string> = { b_won: "版本 B 胜出", control_won: "原版胜出", no_winner: "未判出胜者" };
-const ACTION_TEXT: Record<AbLearning["action"], string> = { promoted: "已推全版本 B", kept: "保留了原版", stopped: "停止（没有推全）" };
-const TYPE_TITLE = "A/B 测试结论";
-const USAGE = "做企划的诉求设计、改落地页、提新的 A/B 测试假设前，先看同一页面 / 商品 / 区块以前测过什么、谁赢了：不重复测已经有结论的改法，沿着赢的方向提。";
+// 条目按读的人的界面语言写（字段名、结果、收尾方式、类别名、用途、引用格式）；那一句话是写结论时按发起人语言写好的
+const RESULT_TEXT: Record<AbConclusion["kind"], string> = { b_won: msg("abtest-conclusion::版本 B 胜出"), control_won: msg("abtest-conclusion::原版胜出"), no_winner: msg("abtest-conclusion::未判出胜者") };
+const ACTION_TEXT: Record<AbLearning["action"], string> = { promoted: msg("abtest-learning::已推全版本 B"), kept: msg("abtest-learning::保留了原版"), stopped: msg("abtest-learning::停止（没有推全）") };
+const TYPE_TITLE = msg("abtest-learning::A/B 测试结论");
+const USAGE = msg("abtest-learning::做企划的诉求设计、改落地页、提新的 A/B 测试假设前，先看同一页面 / 商品 / 区块以前测过什么、谁赢了：不重复测已经有结论的改法，沿着赢的方向提。");
+const F = {
+  page: msg("abtest-learning::页面"),
+  plan: msg("abtest-learning::企划"),
+  products: msg("abtest-learning::商品"),
+  blocks: msg("abtest-learning::改了哪几块"),
+  changes: msg("abtest-learning::改了什么"),
+  hypothesis: msg("abtest-learning::假设"),
+  result: msg("abtest-learning::结果"),
+  action: msg("abtest-learning::收尾"),
+  winRate: msg("abtest-learning::胜率"),
+  uplift: msg("abtest-learning::版本 B 相对原版的达成率"),
+  days: msg("abtest-learning::测了几天"),
+  goal: msg("abtest-learning::转化目标"),
+  note: msg("abtest-learning::备注"),
+  undone: msg("abtest-learning::推全已撤回"),
+  undoneText: msg("abtest-learning::页面回到了原版（测试结论不变）"),
+  pageType: msg("abtest-learning::落地页"),
+  label: msg("abtest-learning::A/B 测试「{name}」"),
+  cite: msg("abtest-learning::「{sentence}」（{type}{when}；来源：{label}）"),
+};
 /** 一次最多看多少条结束的测试（新的在前） */
 const SCAN_MAX = 300;
 
@@ -132,30 +186,33 @@ async function visibleLearnings(ctx: Context): Promise<Hit[]> {
 
 const fmt = (d: string | null) => (d ? `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}` : "");
 
-function entryOf(h: Hit, why: ContextEntry["why"]): ContextEntry {
+function entryOf(h: Hit, why: ContextEntry["why"], ui: Locale): ContextEntry {
   const l = h.c.record;
   const r = l.result;
+  const k = (s: string) => translate(ui, s);
+  const sep = translate(ui, msg("、"));
   const fields: Record<string, unknown> = {
-    页面: l.page.name,
-    ...(l.plan ? { 企划: l.plan.name } : {}),
-    ...(l.products.length ? { 商品: l.products.join("、") } : {}),
-    ...(l.blocks.length ? { 改了哪几块: l.blocks.join("、") } : {}),
-    ...(l.changes.length ? { 改了什么: l.changes } : {}),
-    ...(l.hypothesis ? { 假设: l.hypothesis } : {}),
-    结果: RESULT_TEXT[h.c.kind],
-    收尾: ACTION_TEXT[l.action],
-    ...(r.winRate != null ? { 胜率: pct(r.winRate) } : {}),
-    ...(r.uplift != null ? { 版本B相对原版的达成率: signed(r.uplift) } : {}),
-    ...(r.days != null ? { 测了几天: r.days } : {}),
-    ...(l.goal ? { 转化目标: l.goal } : {}),
-    ...(h.c.note ? { 备注: h.c.note } : {}),
+    [k(F.page)]: l.page.name,
+    ...(l.plan ? { [k(F.plan)]: l.plan.name } : {}),
+    ...(l.products.length ? { [k(F.products)]: l.products.join(sep) } : {}),
+    ...(l.blocks.length ? { [k(F.blocks)]: l.blocks.join(sep) } : {}),
+    ...(l.changes.length ? { [k(F.changes)]: l.changes } : {}),
+    ...(l.hypothesis ? { [k(F.hypothesis)]: l.hypothesis } : {}),
+    [k(F.result)]: k(RESULT_TEXT[h.c.kind]),
+    [k(F.action)]: k(ACTION_TEXT[l.action]),
+    ...(h.row.undoneAt ? { [k(F.undone)]: k(F.undoneText) } : {}),
+    ...(r.winRate != null ? { [k(F.winRate)]: pct(r.winRate) } : {}),
+    ...(r.uplift != null ? { [k(F.uplift)]: signed(r.uplift) } : {}),
+    ...(r.days != null ? { [k(F.days)]: r.days } : {}),
+    ...(l.goal ? { [k(F.goal)]: l.goal } : {}),
+    ...(h.c.note ? { [k(F.note)]: h.c.note } : {}),
   };
-  const relates = [{ type: "落地页", title: l.page.name }, ...(l.plan ? [{ type: "企划", title: l.plan.name }] : []), ...l.products.map((p) => ({ type: "商品", title: p }))];
-  const when = l.from ? `${fmt(l.from)}–${fmt(l.to)}` : "";
-  const label = `A/B 测试「${h.name}」`;
+  const relates = [{ type: k(F.pageType), title: l.page.name }, ...(l.plan ? [{ type: k(F.plan), title: l.plan.name }] : []), ...l.products.map((p) => ({ type: k(F.products), title: p }))];
+  const when = l.from ? `${translate(ui, msg("，"))}${fmt(l.from)}–${fmt(l.to)}` : "";
+  const label = translate(ui, F.label, { name: h.name });
   return {
     type: AB_LEARNING_TYPE,
-    typeTitle: TYPE_TITLE,
+    typeTitle: k(TYPE_TITLE),
     kind: "fact",
     id: `abtest:${h.row.id}`,
     title: l.sentence,
@@ -164,13 +221,14 @@ function entryOf(h: Hit, why: ContextEntry["why"]): ContextEntry {
     relates,
     source: { label, at: Number(h.c.at) || null },
     why,
-    cite: `「${l.sentence}」（${TYPE_TITLE}${when ? `，${when}` : ""}；来源：${label}）`,
+    cite: translate(ui, F.cite, { sentence: l.sentence, type: k(TYPE_TITLE), when, label }),
   };
 }
 
 /** 检索：objects 对页面 / 企划 / 商品 / 区块名（双向包含，不分大小写与全半角）；ids 点名；keywords 与原话只决定是否标 keyword（排序），不过滤 */
 export async function findLearnings(ctx: Context, q: ContextQuery): Promise<ContextEntry[]> {
-  if (q.types?.length && !q.types.some((n) => n === AB_LEARNING_TYPE || n === TYPE_TITLE)) return [];
+  const ui = await readerLocale(ctx);
+  if (q.types?.length && !q.types.some((n) => n === AB_LEARNING_TYPE || n === translate(ui, TYPE_TITLE) || n === translate("zh", TYPE_TITLE))) return [];
   const explicit = !!q.types?.length;
   const hits = await visibleLearnings(ctx);
   const ids = new Set((q.ids ?? []).filter((x) => x.startsWith("abtest:")));
@@ -193,7 +251,7 @@ export async function findLearnings(ctx: Context, q: ContextQuery): Promise<Cont
       why.push("time");
     }
     if (!why.length) why.push("standing");
-    out.push(entryOf(h, why));
+    out.push(entryOf(h, why, ui));
   }
   return out;
 }
@@ -203,11 +261,17 @@ export async function registerAbLearningProvider(): Promise<void> {
   const { registerContextProvider } = await import("../ontology/context/retrieve.ts");
   registerContextProvider({
     id: AB_LEARNING_TYPE,
-    title: TYPE_TITLE,
-    usage: USAGE,
+    title: (ui) => translate(ui, TYPE_TITLE),
+    usage: (ui) => translate(ui, USAGE),
+    locale: readerLocale,
     find: (ctx, _rt, q) => findLearnings(ctx, q),
-    count: async (ctx) => (await visibleLearnings(ctx)).length,
   });
+}
+
+/** 读的人的界面语言（运行用户本人；系统身份按中文） */
+async function readerLocale(ctx: Context): Promise<Locale> {
+  if (!ctx.userId || ctx.userId === "system") return "zh";
+  return (await import("../forms/service.ts")).userLocale(ctx.userId).catch(() => "zh" as Locale);
 }
 
 /** 一个测试有没有写进本体的结论（删除确认卡说明「结论随测试一起删除」） */

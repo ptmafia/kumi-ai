@@ -168,8 +168,8 @@ export function DeleteCard({ plan }: { plan: AbDeletePlan }) {
           {t("不进回收站，删了找不回来。")}
         </Row>
         {plan.remote && (
-          <Row icon={<Square />} title={t("Ptengine 里这条测试记录一起删掉")}>
-            {t("在 Ptengine 里也看不到这个测试和它的报告了。")}
+          <Row icon={<Square />} title={t("Ptengine 里这条测试记录随后删除")}>
+            {t("Kumi 这边马上删；Ptengine 里的记录在后台删（暂时删不掉会自动再试），之后在 Ptengine 里也看不到这个测试和它的报告了。")}
           </Row>
         )}
         {plan.conclusion && (

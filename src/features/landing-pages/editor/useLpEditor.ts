@@ -83,6 +83,9 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0],
   const [record, setRecord] = useState<LandingPageRecord | null>(null);
   /** 弹窗画布：这条站内触达的创意视图（名字、形式、权限、依据、目标） */
   const [onsiteView, setOnsiteView] = useState<OnsiteCreativeView | null>(null);
+  /** AI 改了位置（投放规则）：宿主页给提示与撤回 */
+  const placementNotice = useRef<(after: string, before: string | null) => void>(() => {});
+  const setPlacementNotice = useCallback((fn: (after: string, before: string | null) => void) => void (placementNotice.current = fn), []);
   /** 点了弹窗空白处：宿主打开「弹窗设置」 */
   const blankClick = useRef<() => void>(() => {});
   const setBlankClick = useCallback((fn: () => void) => void (blankClick.current = fn), []);
@@ -541,6 +544,14 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0],
         if (e.rev <= draft.rev) return;
         if (e.baseRev !== draft.rev || draft.status !== "saved") return void reload().catch(() => {});
         pendingEnvelope.current = resolveFrame(frameEnv);
+        // AI 同一笔改了位置（写进投放规则）：位置不在信封历史里，宿主马上就地重画，宿主页给提示（带撤回）
+        const ev = e as { placement?: string; placementBefore?: string };
+        if (ev.placement) {
+          const pos = resolveFrame(frameEnv).position;
+          positionRef.current = pos;
+          hostRef.current?.setPosition(pos);
+          placementNotice.current(ev.placement, ev.placementBefore ?? null);
+        }
         const v = encodeOnsiteDraft({ source: s.handle.getHtml(), envelope: envNow(s.handle), backdrop: backdropRef.current });
         editorHtml.current = v;
         draft.adopt(e.rev, v);
@@ -715,8 +726,9 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0],
       setBlankClick,
       setBackdrop,
       setPosition,
+      setPlacementNotice,
     }),
-    [onsite, onsiteView, onsiteCheck, setBlankClick, setBackdrop, setPosition, id, record, loadError, draft, session, tick, rejection, canEdit, readOnly, aiRunning, locked, viewer, beforeSend, setAiRunning, sendFailed, panelDetached, onEdited, reload, check, refreshCheck, missingComponents, provideLibrary, aiRequest, askAi, applySource, previewing, setPreviewing, setPreviewGuard, revertApplied, variant, switching, switchFailed, retrySwitch, endPreview, loadedTestId, sharedRejected, setLockedBlocks],
+    [onsite, onsiteView, onsiteCheck, setBlankClick, setBackdrop, setPosition, setPlacementNotice, id, record, loadError, draft, session, tick, rejection, canEdit, readOnly, aiRunning, locked, viewer, beforeSend, setAiRunning, sendFailed, panelDetached, onEdited, reload, check, refreshCheck, missingComponents, provideLibrary, aiRequest, askAi, applySource, previewing, setPreviewing, setPreviewGuard, revertApplied, variant, switching, switchFailed, retrySwitch, endPreview, loadedTestId, sharedRejected, setLockedBlocks],
   );
 }
 

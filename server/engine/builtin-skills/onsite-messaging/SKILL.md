@@ -1,6 +1,6 @@
 ---
 name: onsite-messaging
-description: 改站内触达（弹窗 / 悬浮条）的创意：改文案、出三版、按画像换语气、调遮罩与外观时用。module_read 读结构与依据，module_edit 交可撤回的改动。
+description: 改站内触达（弹窗 / 悬浮条）的创意：改文案、出三版、按画像换语气、调遮罩、位置与外观时用。module_read 读结构与依据，module_edit 交可撤回的改动。
 metadata:
   builtin: "true"
   version: "1.0"
@@ -22,7 +22,8 @@ metadata:
 
 `module_edit { id, baseRev, label, change }`，一笔一句 label（用户的语言，例如「标题改温和一点」），每笔都能撤回：
 - 改文字：`[{"op":"set","id":"pt-headline","text":"这一批试用装，留给还在犹豫的你"}]`。op 与落地页同一套（set / insert / replace / move / delete），样式只用 class，不写 style、不写脚本。
-- 改弹窗设置：`{ "frame": { "maskVisible": false, "pcWidth": 400 } }`。位置（居中 / 右下角、顶部 / 底部）是投放规则的一项，不在这里改：告诉用户在「弹窗设置」或「投放」里选。
+- 改弹窗设置：`{ "frame": { "maskVisible": false, "pcWidth": 400 } }`。
+- 改位置：`{ "placement": "bottom_right" }`（弹窗 center / bottom_right，悬浮条 top / bottom；可与 frame 同一笔）。位置是投放规则的一项：写进规则，不在撤销里——改完告诉用户「位置随投放规则保存，可在提示里撤回」。投放中的不能改（会被拒，告诉用户走「更新投放」）。
   手机端：`mobilePosition` 4 居中 / 7 底部（默认 7，底部小弹窗），`mobileMask` 保持 false——手机上全屏遮罩会被发布前检查拦下。
   另有 `pcWidth`、`mobileWidth`（null = 自动）、`bg`、`radius`、`padding`、`shadow`、`maskOpacity`。
 - 只能放：标题、正文、图片、按钮（链接 / 关闭 / 跳到页面某块 `#锚点` / 打开表单页）、优惠码、Kumi 表单、容器。不放视频、轮播、选项卡、倒计时、别的组件。

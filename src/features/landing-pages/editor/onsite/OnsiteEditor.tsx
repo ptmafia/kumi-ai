@@ -272,6 +272,20 @@ export function OnsiteEditor({ id, preview, data, refresh }: { id: string; previ
     },
     [id, ed],
   );
+  // AI 改了位置（写进投放规则）：同一句提示，撤回 = 把规则改回
+  useEffect(
+    () =>
+      ed.setPlacementNotice((after, before) => {
+        setPositionState(POSITION_OF_PLACEMENT[after] ?? null);
+        toast.success(t("AI 改了位置"), {
+          ...ONSITE_TOAST,
+          id: "onsite-placement",
+          description: t("位置随投放规则保存，不在 ⌘Z 里"),
+          ...(before ? { action: { label: t("undo::撤回"), onClick: () => void writePlacement(before as "center").catch((e: Error) => toast.error(t("位置没改成：{error}", { error: e.message }), ONSITE_TOAST)) } } : {}),
+        });
+      }),
+    [ed, writePlacement],
+  );
   const pickPlacement = useCallback(
     async (p: Pos) => {
       const before = positionNow === null ? null : PLACEMENT_OF_POSITION[positionNow];

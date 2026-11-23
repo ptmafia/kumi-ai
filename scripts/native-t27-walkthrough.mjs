@@ -321,6 +321,7 @@ let lastPage = null;
 try {
   browser = await chromium.launch({ executablePath: CHROME, headless: true });
   await ui();
+  if (MODEL) await modelUi();
 } catch (e) {
   failed = true;
   if (lastPage) await lastPage.screenshot({ path: join(OUT, "fail.png") }).catch(() => {});
@@ -720,4 +721,87 @@ async function ui() {
   check("英文界面：顶栏没有残留中文", !/[一-鿿]/.test(enText.replace(/试用装只剩 300 份/, "")), enText);
   await shot(en.page, "en-01-popup-canvas");
   await en.c.close();
+}
+
+/**
+ * 真实模型（T27_MODEL=1，先 source ~/.kumi-test-model.env）：用户先手改一笔（圆角），再让 AI「遮罩关掉、换到右下角、按钮改大一点」。断言：
+ * 这一轮里位置先就地换到右下角（写进规则、有提示带撤回），遮罩等这一轮结束才写进信封；编辑器不重开；AI 那一步 ⌘Z 撤得回；用户此前的历史还在。
+ */
+async function modelUi() {
+  const { c, page } = await openCtx(1440, 900);
+  await openOnsite(page, popup.id);
+  const frameDoc = () => page.evaluate(() => {
+    const d = document.querySelector('[data-lp-onsite-canvas] iframe[data-pt-frame="pc"]').contentDocument;
+    const box = d.querySelector("[data-pt-popup]");
+    return { mask: d.querySelector("[data-pt-popup-mask]").style.background, radius: box.style.borderRadius };
+  });
+  // 用户先手改一笔：圆角 16 → 4（进撤销栈）
+  await page.click("[data-onsite-settings-toggle]");
+  await page.waitForSelector("[data-onsite-settings]");
+  const radius = page.locator('[data-onsite-settings] input[aria-label="圆角"]');
+  await radius.fill("4");
+  await radius.press("Enter");
+  await sleep(600);
+  check("真实模型前：用户手改圆角 4px", (await frameDoc()).radius === "4px", JSON.stringify(await frameDoc()));
+  await waitSaved(page);
+  await page.click("[data-onsite-settings-toggle]");
+  await page.evaluate(() => document.querySelector('[data-lp-onsite-canvas] iframe[data-pt-frame="pc"]').setAttribute("data-walk-marker", "ai"));
+  const revBefore = Number((await pgQuery(`SELECT "creativeRev" FROM onsite_messages WHERE id = $1`, [popup.id]))[0].creativeRev);
+  // 发给 AI
+  const box = page.locator("[data-composer-root] textarea");
+  await box.fill("把遮罩关掉、换到右下角、按钮改大一点");
+  await box.press("Enter");
+  // 这一轮进行中：每 400ms 看一次画布与库
+  const seen = { midMaskStill: false, movedMid: false, toast: "" };
+  const t0 = Date.now();
+  let finished = false;
+  while (Date.now() - t0 < 360_000) {
+    await sleep(400);
+    const runs = await pgQuery(`SELECT status FROM runs WHERE "workspaceId" = $1 ORDER BY "createdAt" DESC LIMIT 1`, [ws]);
+    const st = runs[0]?.status;
+    const fd = await frameDoc();
+    const row = (await pgQuery(`SELECT "creativeRev", rules FROM onsite_messages WHERE id = $1`, [popup.id]))[0];
+    const placed = JSON.parse(row.rules).placement === "bottom_right";
+    const toastNow = await page.evaluate(() => [...document.querySelectorAll("[data-sonner-toast]")].map((t) => t.textContent).join(" | "));
+    if (/AI 改了位置/.test(toastNow)) seen.toast = toastNow;
+    if (st === "running" && Number(row.creativeRev) > revBefore && /rgba/.test(fd.mask)) seen.midMaskStill = true;
+    if (st === "running" && placed) {
+      const br = await frameRect(page, "[data-pt-popup]");
+      const f = await rectOf(page, '[data-lp-onsite-canvas] iframe[data-pt-frame="pc"]');
+      if (br && f && f.right - br.right < 40) seen.movedMid = true;
+    }
+    if (st && st !== "running" && st !== "queued" && Date.now() - t0 > 3000) {
+      finished = true;
+      break;
+    }
+  }
+  await sleep(1500);
+  const after = await frameDoc();
+  const row = (await pgQuery(`SELECT "creativeRev", rules FROM onsite_messages WHERE id = $1`, [popup.id]))[0];
+  const same = await page.evaluate(() => document.querySelector('[data-lp-onsite-canvas] iframe[data-pt-frame="pc"]')?.getAttribute("data-walk-marker") === "ai");
+  const br = await frameRect(page, "[data-pt-popup]");
+  const f = await rectOf(page, '[data-lp-onsite-canvas] iframe[data-pt-frame="pc"]');
+  console.log("  AI 这一轮：", JSON.stringify({ finished, seen, after, rev: row.creativeRev, rules: JSON.parse(row.rules).placement }));
+  check("真实模型：这一轮结束了，AI 改了创意（修订号变大）", finished && Number(row.creativeRev) > revBefore, JSON.stringify({ finished, rev: row.creativeRev, revBefore }));
+  check("真实模型：位置写进投放规则（bottom_right），画布就地换到右下角，并有「AI 改了位置」提示带撤回", JSON.parse(row.rules).placement === "bottom_right" && f.right - br.right < 40 && /AI 改了位置/.test(seen.toast) && /撤回/.test(seen.toast), JSON.stringify({ seen, br, f }));
+  check("真实模型：遮罩在这一轮里没动（库里已改、画布还是原样），结束后才写进信封（关掉了）", seen.midMaskStill && /transparent/.test(after.mask), JSON.stringify({ seen, after }));
+  check("真实模型：编辑器没重开（同一个帧元素），用户的圆角仍是 4px", same && after.radius === "4px", JSON.stringify({ same, after }));
+  await shot(page, "1440-20-ai-frame-after");
+  // AI 那一步撤得回：第一下撤回遮罩（解锁后写进信封的那一步）
+  await page.click("[data-lp-undo]");
+  await sleep(700);
+  const u1 = await frameDoc();
+  check("真实模型：⌘Z 第一下撤回 AI 关遮罩那一步（遮罩回来）", /rgba/.test(u1.mask), JSON.stringify(u1));
+  // 再往回撤（AI 的按钮改动若是另一步），直到用户的圆角改动也撤掉：历史还在
+  let radiusBack = false;
+  for (let i = 0; i < 6 && !radiusBack; i++) {
+    const can = await page.$eval("[data-lp-undo]", (b) => !b.disabled);
+    if (!can) break;
+    await page.click("[data-lp-undo]");
+    await sleep(500);
+    radiusBack = (await frameDoc()).radius === "16px";
+  }
+  check("真实模型：AI 之前用户那一笔（圆角 4px）还在撤销历史里，继续 ⌘Z 回到 16px", radiusBack, JSON.stringify(await frameDoc()));
+  await shot(page, "1440-21-ai-undo-history");
+  await c.close();
 }

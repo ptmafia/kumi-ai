@@ -42,7 +42,7 @@ import {
   type OnsiteCreativeView,
 } from "../../shared/onsite/creative.ts";
 import { registerModuleDocument, staleRev, type ModuleAdapter } from "../modules/adapter.ts";
-import { parseRules } from "../../shared/onsite/rules.ts";
+import { ONSITE_PLACEMENTS, parseRules } from "../../shared/onsite/rules.ts";
 
 const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
 const userLocale = async (userId: string): Promise<Locale> => (await import("../forms/service.ts")).userLocale(userId);
@@ -268,6 +268,12 @@ function outlineOfCreative(doc: Document): Node[] {
   return [walk(doc.body)];
 }
 
+/** module_edit 的 change 里要改的位置（{ placement: "center" | "bottom_right" | "top" | "bottom" }，可与 frame 一起给） */
+const placementChange = (change: unknown): string | null => {
+  const p = change && typeof change === "object" && !Array.isArray(change) ? (change as { placement?: unknown }).placement : undefined;
+  return typeof p === "string" ? p : null;
+};
+
 /** module_edit 的 change 是不是改信封（{ frame: {…} }） */
 const frameChange = (change: unknown): Record<string, unknown> | null => {
   const c = change && typeof change === "object" && !Array.isArray(change) ? (change as { frame?: unknown }).frame : undefined;
@@ -303,7 +309,7 @@ export const onsiteCreativeAdapter: ModuleAdapter<unknown> = {
         outline: outlineOfCreative(doc),
         basis: c.doc.basis ? { line: c.doc.basis.line, evidence: c.doc.basis.evidence.map((e) => e.label) } : null,
         // i18n-ignore：给模型看的说明
-        note: "这是站内触达（弹窗 / 悬浮条）的创意，按技能 onsite-messaging 改：change 是作用在这份源上的 op 数组（与落地页同一套），或 { frame: {...} } 改位置、遮罩、宽度、背景、圆角、内边距。关闭按钮（data-pt-href=popup:close）必须保留。",
+        note: "这是站内触达（弹窗 / 悬浮条）的创意，按技能 onsite-messaging 改：change 是作用在这份源上的 op 数组（与落地页同一套），或 { frame: {...} } 改遮罩、宽度、背景、圆角、内边距，或 { placement } 改位置（写进投放规则）。关闭按钮（data-pt-href=popup:close）必须保留。",
       },
     };
   },
@@ -313,14 +319,31 @@ export const onsiteCreativeAdapter: ModuleAdapter<unknown> = {
     const cur = await loadCreative(ctx, id, "edit", ui);
     if (cur.rev !== baseRev) staleRev(cur.rev);
     const fc = frameChange(change);
-    if (fc) {
-      // 位置是投放规则的一项（rules.placement）：不在创意里改
+    const pc = placementChange(change);
+    if (fc || pc) {
+      // 位置是投放规则的一项（rules.placement，与冲突检查同一份）：用 { placement } 改，写进规则（只在草稿 / 已停止），不进创意修订、不在撤销里
       // i18n-ignore：给模型看的拒绝原因
-      if ("position" in fc) fail(400, "弹窗 / 悬浮条的位置是投放规则的一项：在编辑页的「投放」里改（或用户在「弹窗设置」里选），不在创意里改", undefined, { code: "onsite_position_in_rules" });
-      const envelope = resolveFrame({ ...cur.doc.envelope, ...fc });
+      if (fc && "position" in fc) fail(400, "位置不在 frame 里改：用 { placement: \"center\" | \"bottom_right\" }（悬浮条 \"top\" | \"bottom\"）写进投放规则", undefined, { code: "onsite_position_in_rules" });
+      let placement: { before: string; after: string } | null = null;
+      if (pc) {
+        const form = cur.row.form as OnsiteForm;
+        // i18n-ignore：给模型看的拒绝原因
+        if (!ONSITE_PLACEMENTS[form].includes(pc)) fail(400, "这种形式的位置只能是 {list}", { list: ONSITE_PLACEMENTS[form].join(" / ") }, { code: "onsite_position_in_rules" });
+        const rules = parseRules(cur.row.rules);
+        if (!rules) fail(409, "这条的投放规则读不出来，先在「投放」里改好规则", undefined, { code: "onsite_rules_invalid" });
+        if (rules!.placement !== pc) {
+          await (await import("./rules.ts")).setOnsiteTargeting(ctx, id, { rules: { ...rules!, placement: pc as never } }, ui);
+          placement = { before: rules!.placement, after: pc };
+        }
+      }
+      const envelope = resolveFrame({ ...cur.doc.envelope, ...(fc ?? {}) });
       const w = await writeCreative(ctx, id, baseRev, { ...cur.doc, envelope }, { label, source: "ai", sessionId: meta?.sessionId ?? null, record: false });
-      const changed = Object.keys(fc).filter((k) => JSON.stringify((cur.doc.envelope as Record<string, unknown>)[k]) !== JSON.stringify((envelope as Record<string, unknown>)[k]));
-      return { rev: w.rev, summary: changed.length ? [translate(ui, msg("改了弹窗设置：{list}"), { list: changed.join("、") })] : [translate(ui, "没有变化")], event: { frame: true, envelope: w.doc.envelope } };
+      const changed = Object.keys(fc ?? {}).filter((k) => JSON.stringify((cur.doc.envelope as Record<string, unknown>)[k]) !== JSON.stringify((envelope as Record<string, unknown>)[k]));
+      const summary = [
+        ...(changed.length ? [translate(ui, msg("改了弹窗设置：{list}"), { list: changed.join("、") })] : []),
+        ...(placement ? [translate(ui, msg("位置改成了 {placement}：写进投放规则，不在撤销里"), { placement: placement.after })] : []),
+      ];
+      return { rev: w.rev, summary: summary.length ? summary : [translate(ui, "没有变化")], event: { frame: true, envelope: w.doc.envelope, ...(placement ? { placement: placement.after, placementBefore: placement.before } : {}) } };
     }
     const { requireGolden } = await import("../landing-pages/core.ts");
     await requireGolden();

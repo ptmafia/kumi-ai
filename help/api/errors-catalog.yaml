@@ -5575,13 +5575,13 @@
   source: server/onsite/creative.ts
   troubleshoot: null
   meaning:
-    zh: "弹窗 / 悬浮条的位置是投放规则的一项（rules.placement，冲突检查按它判），不在创意的弹窗设置里改。"
-    en: "The popup / sticky bar position is part of the delivery rules (rules.placement, used by the conflict check), not the creative's popup settings."
-    ja: "ポップアップ／固定バーの位置は配信ルールの一部（rules.placement、競合チェックに使用）で、クリエイティブのポップアップ設定では変更しません。"
+    zh: "弹窗 / 悬浮条的位置是投放规则的一项（rules.placement，冲突检查按它判）：不在 frame 里改，或给的位置与这一条的形式对不上（弹窗 center / bottom_right，悬浮条 top / bottom）。"
+    en: "The popup / sticky bar position is part of the delivery rules (rules.placement, used by the conflict check): it isn't changed in frame, or the given position doesn't fit this format (popup center / bottom_right, sticky bar top / bottom)."
+    ja: "ポップアップ／固定バーの位置は配信ルールの一部（rules.placement、競合チェックに使用）です。frame では変更しないか、指定した位置がこの形式に合っていません（ポップアップ center / bottom_right、固定バー top / bottom）。"
   action:
-    zh: "改这条的投放规则（PUT /onsite-messages/:id/targeting 的 rules.placement）。"
-    en: "Change the message's delivery rules (rules.placement in PUT /onsite-messages/:id/targeting)."
-    ja: "配信ルール（PUT /onsite-messages/:id/targeting の rules.placement）を変更してください。"
+    zh: "用 module_edit 的 { placement } 改（写进投放规则，只在草稿 / 已停止），或改这条的投放规则（PUT /onsite-messages/:id/targeting）。"
+    en: "Use { placement } in module_edit (written to the delivery rules; draft / stopped only), or change the message's delivery rules (PUT /onsite-messages/:id/targeting)."
+    ja: "module_edit の { placement } で変更する（配信ルールに書き込み、下書き／停止中のみ）か、配信ルール（PUT /onsite-messages/:id/targeting）を変更してください。"
 - code: onsite_rules_host_not_covered
   kind: api
   status: 400

@@ -115,7 +115,6 @@ const dict: Record<string, string> = {
   "投放中的位置在「更新投放」里改": "While it's live, change the position in “Update delivery”",
   "位置改好了": "Position updated",
   "位置没改成：{error}": "The position wasn't changed: {error}",
-  "弹窗 / 悬浮条的位置是投放规则的一项：在编辑页的「投放」里改（或用户在「弹窗设置」里选），不在创意里改": "The popup / sticky bar position is part of the delivery rules: change it under “Delivery” on the editor page (or pick it in “Popup settings”), not in the creative",
   "这条站内触达的会话": "This on-site message's chat",
   "画布看法": "Canvas view",
   "聚焦弹窗：按真实大小看弹窗，露出周围的页面": "Focus popup: see the popup at real size with the page around it",
@@ -126,5 +125,10 @@ const dict: Record<string, string> = {
   "悬浮条悬浮在页面上，不推开页面内容。位置随投放规则保存，不在 ⌘Z 里。": "The sticky bar floats over the page and doesn't push the content. Position is saved with the delivery rules, not in ⌘Z.",
   "弹窗按真实尺寸叠在页面上。位置随投放规则保存，不在 ⌘Z 里。": "The popup sits on the page at its real size. Position is saved with the delivery rules, not in ⌘Z.",
   "链接只能是 https:// 开头的网址、#锚点、mailto: 或 tel:": "Links can only be a URL starting with https://, a #anchor, mailto: or tel:",
+  "AI 改了位置": "AI changed the position",
+  "位置改成了 {placement}：写进投放规则，不在撤销里": "Changed the position to {placement}: saved in the delivery rules, not in undo",
+  "位置不在 frame 里改：用 { placement: \"center\" | \"bottom_right\" }（悬浮条 \"top\" | \"bottom\"）写进投放规则": "Position isn't changed in frame: use { placement: \"center\" | \"bottom_right\" } (sticky bar \"top\" | \"bottom\"), which is written to the delivery rules",
+  "这种形式的位置只能是 {list}": "For this format the position can only be {list}",
+  "这条的投放规则读不出来，先在「投放」里改好规则": "This message's delivery rules can't be read. Fix the rules under “Delivery” first",
 };
 export default dict;

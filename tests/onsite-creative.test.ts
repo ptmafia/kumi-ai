@@ -477,6 +477,13 @@ test("creative revision undoable", async () => {
   const { onsiteCreativeAdapter: A } = await import("../server/onsite/creative.ts");
   const r6 = (await creative(id)).rev;
   await assert.rejects(() => A.applyChange(ctx, id, r6, { frame: { position: 8 } }, "挪位置"), (e: any) => e.code === "onsite_position_in_rules");
+  // { placement } 写进投放规则（不进信封），事件带新旧位置给编辑器提示；形式不配的位置被拒
+  await assert.rejects(() => A.applyChange(ctx, id, r6, { placement: "top" }, "挪位置"), (e: any) => e.code === "onsite_position_in_rules");
+  const moved = await A.applyChange(ctx, id, r6, { placement: "bottom_right", frame: { maskVisible: false } }, "右下角、关遮罩");
+  assert.equal((moved.event as any).placement, "bottom_right");
+  assert.equal((moved.event as any).placementBefore, "center");
+  assert.equal((moved.event as any).envelope.maskVisible, false);
+  assert.equal(JSON.parse((await repo(OnsiteMessages).findOneBy({ id }))!.rules as string).placement, "bottom_right");
 });
 
 test("提示词预算：站内触达的搭建会话系统提示词 ≤ 8,100 tokens、不比落地页搭建长；onsite-messaging 按需加载（在技能目录里、不进系统提示正文），落地页专有工具与技能不挂", async (t) => {

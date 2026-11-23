@@ -6,7 +6,10 @@
  *
  * 这里给发到客户域名的 Kumi 页编一小段脚本（server/landing-pages/publish.ts edgePage 注入在 </body> 前）：
  *   block_idle  看完某块 N 秒没点：这一块露出一半以上连续 N 秒、期间没点过它里面的东西 → 弹出；
- *   form_idle   开始填表 N 秒没提交：第一次聚焦到页面上的 Kumi 表单开始计时（表单在 shadow DOM 里，focusin 会冒到宿主），N 秒内没收到 kumi_form_submit → 弹出；
+ *   form_idle   开始填表 N 秒没提交：第一次聚焦到页面上的 Kumi 表单开始计时，N 秒内没收到 kumi_form_submit → 弹出。
+ *               Kumi 页上的表单是 embed.js 挂的跨源 iframe：点进 iframe 时宿主页上没有 focusin（Chrome 只给宿主 window 一个 blur），
+ *               所以同时听 window blur，下一拍看 document.activeElement 是不是 .kumi-form-embed 里的 iframe（Task 33 真实浏览器走查发现只听 focusin 永远不触发）；
+ *               focusin 留着给不在 iframe 里的表单；
  *   click       点了某个按钮（data-pt-id）→ 弹出。
  * 每条每次打开页面最多触发一次（之后不再出现由 Ptengine 的频次与收起条件管）；SDK 还没加载好时每 200ms 再试，最多 10 秒。
  * 只在这条投放中（已排期 / 投放中 / 更新投放中，记录 id 已有）时注入，按上一次生效的那一份（publishedSpec：确认了还没生效的更新、放弃了的更新都不影响页面）；
@@ -51,7 +54,8 @@ const RUNTIME =
   // 点击、开始填表挂在 document 上，脚本一执行就生效；看某块要等这一块在 DOM 里
   "C.forEach(function(c){var done=false;function fire(){if(done)return;done=true;show(c.i)}" +
   "if(c.t==='click'){d.addEventListener('click',function(ev){var t=ev.target;if(t&&t.closest&&t.closest(sel(c.e)))fire()},true);return}" +
-  "if(c.t==='form_idle'){var tm=null;d.addEventListener('focusin',function(ev){var t=ev.target;if(done||tm!==null||!t||!t.closest||!t.closest('.kumi-form-embed'))return;tm=setTimeout(fire,c.s*1000)},true);" +
+  "if(c.t==='form_idle'){var tm=null;var start=function(t){if(done||tm!==null||!t||!t.closest||!t.closest('.kumi-form-embed'))return;tm=setTimeout(fire,c.s*1000)};" +
+  "d.addEventListener('focusin',function(ev){start(ev.target)},true);w.addEventListener('blur',function(){setTimeout(function(){var a=d.activeElement;if(a&&a.tagName==='IFRAME')start(a)},0)});" +
   "w.addEventListener('kumi_form_submit',function(){if(tm!==null)clearTimeout(tm);done=true});return}" +
   "if(c.t==='block_idle'){var watch=function(){var el=d.querySelector(sel(c.b));if(!el||!w.IntersectionObserver)return;var bt=null;" +
   "el.addEventListener('click',function(){done=true;if(bt!==null)clearTimeout(bt)},true);" +

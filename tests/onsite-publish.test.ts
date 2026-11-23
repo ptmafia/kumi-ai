@@ -832,6 +832,20 @@ test("trigger script runs in the page：开始填表 N 秒没提交 → ptengine
   c.w.document.getElementById("inner").click();
   await wait(600);
   assert.deepEqual(c.shown, [B], "SDK 晚到：等它加载好再调");
+  // 页面上的 Kumi 表单是跨源 iframe（embed.js）：点进去时宿主页没有 focusin，只有 window blur、activeElement 变成那个 iframe
+  const f = new JSDOM(`<!DOCTYPE html><body><div class="kumi-form-embed" data-form="f1"><iframe id="ff"></iframe></div><iframe id="other"></iframe>${script}</body>`, { runScripts: "dangerously" });
+  const fw = f.window as any;
+  const fshown: string[] = [];
+  fw.ptengine = { showPopup: (id: string) => fshown.push(id) };
+  fw.document.getElementById("other").focus();
+  fw.dispatchEvent(new fw.FocusEvent("blur"));
+  await wait(1300);
+  assert.deepEqual(fshown, [], "焦点进了别的 iframe：不算开始填表");
+  fw.document.getElementById("ff").focus();
+  fw.dispatchEvent(new fw.FocusEvent("blur"));
+  await wait(1300);
+  assert.deepEqual(fshown, [A], "焦点进了表单 iframe（只有 window blur）：1 秒没提交就弹");
+  f.window.close();
   for (const x of [a, b, c]) x.dom.window.close();
   assert.equal(triggerScript([]), null, "没有页面事件触达：不注入");
 });

@@ -111,7 +111,7 @@ The **A/B test** section on the Publish page and the test's asset details show t
 - **Change traffic…**: drag the slider to a new split and confirm.
 - **Stop test…**: visitors see only the original; you can also **Record a conclusion: no winner**.
 - **View version B on your site**: opens version B on your live page in a new tab. Only you see it, and the visitor split isn't affected.
-- **Open report in Ptengine**: see the same test in Ptengine. 4.0 tests always have this button; tests on the new version only show it when the profile has Ptengine's new analytics turned on, because otherwise Ptengine can't open them.
+- **Open report in Ptengine**: see the same test in Ptengine. 4.0 tests always have this button; tests on the new version don't — Ptengine's current interface can't show them yet. It will be added once Ptengine opens that up.
 - **Updated** time and refresh: the panel reads results straight from Ptengine and is at most 10 minutes old when you open it; refresh fetches the latest (once a minute). The daily results in your ontology sync every hour.
 
 Once a winner is found, the person who created the test gets a notification, "A/B test found a winner", with **Roll out version B** right on it (or **Keep the original and end** when the original wins). The alert is an ordinary automated rule in your ontology and, like other rules, is checked once a day (9:00 by default, in the ontology's time zone), so the notification arrives by the next morning at the latest. **Manage alert** on the panel lets you change the check time or turn it off. Each test is only alerted once.
@@ -208,7 +208,7 @@ The page has published a new version since the rollout, and undoing would replac
 
 <details><summary>Why is "Open report in Ptengine" missing?</summary>
 
-Reports for tests on the new version only open in profiles with Ptengine's new analytics turned on. When it isn't, Kumi hides the button so you don't open a page you can't see. The results in the Kumi panel are just as complete.
+Tests on the new version can't be viewed in Ptengine's current interface yet (that part of the new interface is only open inside Ptengine), so the button would lead to a page that won't open — Kumi doesn't show it. The results in the Kumi panel are just as complete; the button will be added once Ptengine opens it up.
 </details>
 
 <details><summary>Why can't I change the win probability and days for a new-version test?</summary>

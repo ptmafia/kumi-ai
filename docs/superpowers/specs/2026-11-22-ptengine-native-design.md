@@ -245,6 +245,7 @@
   - 动作：改流量（确认卡）、停止（确认卡）、在 Ptengine 打开报告。
 - **报告只读 A/B 层**：5.0 记录读 `experience_abtest_report`，4.0 记录读 4.0 的 A/B 分析接口；加按版本切的 `page_block_metrics`。不读 `experience_report`（那是站内触达的整体报告）。判胜一律用 Kumi 的严格口径（PQ-16），两代数字口径一致。
 - 「在 Ptengine 打开报告」只对能在 Ptengine 里看到这条记录的人显示：4.0 记录都能看到；5.0 记录在老界面看不到，只对开了 5.0 模块的账号显示（PQ-20）。
+  - 修正（Task 33，11-24）：新界面（frontend-base apps/x）的 Experience 区按登录邮箱白名单放行（`ExperienceGate` + `VITE_EXPERIENCE_EMAILS`，origin/develop 生产与 staging 都是 `@ptmind.com`），名单外 404，Kumi 也判断不了谁在名单里——5.0 记录一律不给这个按钮（A/B 与站内触达同一条），PQ-20 答复「对外开放」后再加回。
 - 编辑器：测试中的块两版都锁定（「测试中 · 停止或推全后可改」），其余块照常可改，发布后两版一起变。
 - 自动规则：「A/B 测试判出胜者」提醒（已有规则机制），通知里直接给「推全版本 B」。
 

@@ -198,7 +198,7 @@ export async function onsiteAbReport(ctx: Context, id: string, ui: Locale, o: { 
   const tz = p.row.timeZone || "UTC";
   const range = (await abRange(row, tz))!;
   const { ptengineReportUrl } = await import("../abtests/report.ts");
-  const out: OnsiteAbReport = { ...base, range: { ...range, timeZone: tz }, openInPtengine: await ptengineReportUrl({ engageVersion: row.engageVersion ?? "v4", engageId: row.engageId, sid: row.sid }, p.row) };
+  const out: OnsiteAbReport = { ...base, range: { ...range, timeZone: tz }, openInPtengine: await ptengineReportUrl({ engageVersion: row.engageVersion ?? "v4", engageId: row.engageId, sid: row.sid }) };
   if (o.refresh) {
     const rl = await rateLimit(`onsite-ab-refresh:${row.id}`, 1, REFRESH_WINDOW_MS);
     if (!rl.ok) throw new ApiError(429, T.refreshThrottled, { params: { n: rl.retryAfter }, code: "onsite_ab_report_throttled", retryAfter: rl.retryAfter });

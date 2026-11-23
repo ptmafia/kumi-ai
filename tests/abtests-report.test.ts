@@ -666,15 +666,14 @@ test("traffic change and stop require confirmation：改流量、停止都出确
   assert.ok(obj.ended_at);
 });
 
-test("open-in-ptengine visibility by engage version：4.0 记录都给（老界面 /app/<sid>/experience/<id>/abTest）；5.0 记录只对开了新版分析的档案给（/ai/<sid>/experience/<id>）", async () => {
+test("open-in-ptengine visibility by engage version：4.0 记录都给（老界面 /app/<sid>/experience/<id>/abTest）；5.0 记录不给（老界面看不到 5.0 记录，新界面的 Experience 区按邮箱白名单放行、客户打开是 404，开没开新版分析都一样）", async () => {
   const v4 = await runningTest("open4", "v4");
   const u4 = (await report(v4.testId)).body.openInPtengine as string;
   assert.ok(u4.endsWith(`/app/${v4.prof.sid}/experience/${v4.engageId}/abTest`), u4);
   const v5 = await runningTest("open5", "v5", { site: "open5" });
-  const u5 = (await report(v5.testId)).body.openInPtengine as string;
-  assert.ok(u5.endsWith(`/ai/${v5.prof.sid}/experience/${v5.engageId}`), u5);
+  assert.equal((await report(v5.testId)).body.openInPtengine, null, "开了新版分析的档案也不给");
   await repo(PtengineProfiles).update({ id: v5.prof.id }, { v5Status: "not_enabled" });
-  assert.equal((await report(v5.testId)).body.openInPtengine, null, "老界面看不到 5.0 记录：没开新版分析的不给");
+  assert.equal((await report(v5.testId)).body.openInPtengine, null, "没开新版分析的不给");
   await repo(PtengineProfiles).update({ id: v5.prof.id }, { v5Status: "enabled" });
 });
 

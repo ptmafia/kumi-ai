@@ -61,7 +61,7 @@ export type AbTestReport = {
   traffic: { control: number; b: number };
   judgement: AbJudgement | null;
   blocks: AbBlockExplain | null;
-  /** 在 Ptengine 打开报告（CP-16：4.0 记录都给；5.0 记录只对开了新版分析的档案给）；不给为 null */
+  /** 在 Ptengine 打开报告（CP-16：4.0 记录都给；5.0 记录不给——新界面的 Experience 区按邮箱白名单放行，客户打开是 404）；不给为 null */
   openInPtengine: string | null;
   conclusion: AbConclusion | null;
   /** 「A/B 测试判出胜者」提醒规则（公共本体里那一条模板规则；还没建为 null）：面板上写「判出胜者时提醒你 · 管理提醒」 */

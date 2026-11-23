@@ -5,8 +5,9 @@
  *   目标 = Ptengine 里这条记录绑着的目标（详情 goals[0]，发布编排「绑定目标」那一步绑的，与 Kumi 设置里的目标同一个）；日期 = 发布那天到今天（结束了到结束那天），档案时区、含两端。
  * - 判胜按 CP-12 的严格口径（shared/abtests/winrule.ts judgeAbTest）：曝光、达成用 Ptengine 的原始 UU，达成率与提升 Kumi 自己算，胜率取 Ptengine 算的。
  * - 区块成绩按版本切（server/landing-pages/block-metrics.ts variantBlockMetrics）只是解释层：取不到不影响报告。
- * - 在 Ptengine 打开报告（CP-16）：4.0 记录都给（老界面 /app/<sid>/experience/<id>/abTest）；5.0 记录在老界面看不到，只对开了新版分析的档案给
- *   （新界面 /ai/<sid>/experience/<id>，档案行上 CP-5 的只读探测结果 v5Status = enabled）。
+ * - 在 Ptengine 打开报告（CP-16）：4.0 记录都给（老界面 /app/<sid>/experience/<id>/abTest）；5.0 记录不给——老界面看不到 5.0 记录（PQ-20），
+ *   新界面（frontend-base apps/x）的 Experience 区按登录邮箱白名单放行（ExperienceGate + VITE_EXPERIENCE_EMAILS，origin/develop 生产与 staging 都是 @ptmind.com），
+ *   名单外一律 404，Kumi 也看不出谁在名单里（Task 33 核对；之前按 CP-5 探测 v5Status 给的 /ai/<sid>/experience/<id> 对客户打不开）。Ptengine 对外开放后再加回。
  * - 缓存：同一个测试、同一段日期 10 分钟（server/ontology/live-cache.ts，作用域 ab:<测试 id>，跨节点失效）；「刷新」每个测试每分钟一次（跨节点计数）。
  * 权限：对页面 view（测试的可见范围跟随页面）；对档案还要 view 才有数（看不到档案时说明原因，不给数）。
  */
@@ -67,14 +68,12 @@ export async function abTestPreviewLink(ctx: Context, id: string): Promise<{ url
 }
 
 /** 在 Ptengine 打开报告的地址（CP-16）；不给时 null */
-export async function ptengineReportUrl(row: Pick<AbTestRow, "engageVersion" | "engageId" | "sid">, p: Pick<LoadedProfile["row"], "v5Status">): Promise<string | null> {
-  if (!row.engageId) return null;
-  if (row.engageVersion === "v5" && p.v5Status !== "enabled") return null;
+export async function ptengineReportUrl(row: Pick<AbTestRow, "engageVersion" | "engageId" | "sid">): Promise<string | null> {
+  if (!row.engageId || row.engageVersion !== "v4") return null;
   const { ptengineAppUrl } = await import("../integrations/ptengine/profiles.ts");
-  // ptengineAppUrl = <界面主机>/<sid>：老界面挂在 /app/、新界面挂在 /ai/（ptengine-frontend apps/base .env VITE_BASE_URL、frontend-base apps/x .env VITE_BASE_URL）
+  // ptengineAppUrl = <界面主机>/<sid>：老界面挂在 /app/（ptengine-frontend apps/base .env VITE_BASE_URL）
   const origin = ptengineAppUrl(row.sid).replace(/\/[^/]+$/, "");
-  const id = encodeURIComponent(row.engageId);
-  return row.engageVersion === "v4" ? `${origin}/app/${row.sid}/experience/${id}/abTest` : `${origin}/ai/${row.sid}/experience/${id}`;
+  return `${origin}/app/${row.sid}/experience/${encodeURIComponent(row.engageId)}/abTest`;
 }
 
 /** Ptengine 的报告 → 判胜的输入（对照组 / 版本 B；Ptengine 回来的版本对不上 Kumi 建的形状时只取认得出的两个） */
@@ -180,7 +179,7 @@ export async function abTestReport(ctx: Context, id: string, ui: Locale, o: { re
   }
   const tz = p.row.timeZone || "UTC";
   const range = (await reportRange(row, tz))!;
-  const out: AbTestReport = { ...base, range: { ...range, timeZone: tz }, rebases: await rebasesView(row, tz), openInPtengine: await ptengineReportUrl(row, p.row) };
+  const out: AbTestReport = { ...base, range: { ...range, timeZone: tz }, rebases: await rebasesView(row, tz), openInPtengine: await ptengineReportUrl(row) };
   if (o.refresh) {
     const rl = await rateLimit(`ab-report-refresh:${row.id}`, 1, REFRESH_WINDOW_MS);
     if (!rl.ok) throw new ApiError(429, T.refreshThrottled, { params: { n: rl.retryAfter }, code: "abtest_report_throttled", retryAfter: rl.retryAfter });

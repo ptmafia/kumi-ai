@@ -168,14 +168,15 @@ async function changesOf(row: OnsiteMessageRow, tz: string): Promise<OnsiteRepor
   return out;
 }
 
-/** 在 Ptengine 打开施策报告：4.0 老界面 /app/<sid>/experience/<id>/report；5.0 只对开了新版分析的档案给 */
-async function ptengineUrl(row: OnsiteMessageRow, p: LoadedProfile): Promise<string | null> {
-  if (!row.engageId) return null;
-  if (row.engageVersion === "v5" && p.row.v5Status !== "enabled") return null;
+/**
+ * 在 Ptengine 打开施策报告：4.0 老界面 /app/<sid>/experience/<id>/report；5.0 不给——新界面的 Experience 区按登录邮箱白名单放行
+ * （frontend-base apps/x ExperienceGate + VITE_EXPERIENCE_EMAILS，生产与 staging 都是 @ptmind.com），客户打开是 404（Task 33 核对，同 A/B 的 ptengineReportUrl）
+ */
+async function ptengineUrl(row: OnsiteMessageRow): Promise<string | null> {
+  if (!row.engageId || row.engageVersion === "v5") return null;
   const { ptengineAppUrl } = await import("../integrations/ptengine/profiles.ts");
   const origin = ptengineAppUrl(row.sid).replace(/\/[^/]+$/, "");
-  const id = encodeURIComponent(row.engageId);
-  return row.engageVersion === "v5" ? `${origin}/ai/${row.sid}/experience/${id}` : `${origin}/app/${row.sid}/experience/${id}/report`;
+  return `${origin}/app/${row.sid}/experience/${encodeURIComponent(row.engageId)}/report`;
 }
 
 const canEditOf = (ctx: Context, permission: string) => !ctx.apiKeyId && ctx.role !== "viewer" && ctx.role !== "member" && (permission === "edit" || permission === "manage");
@@ -221,7 +222,7 @@ export async function onsiteReport(ctx: Context, id: string, ui: Locale, o: { pe
   }
   const tz = p.row.timeZone || "UTC";
   const range = (await reportRange(row, tz, period))!;
-  const out: OnsiteReport = { ...base, range: { ...range, timeZone: tz }, openInPtengine: await ptengineUrl(row, p), changes: (await changesOf(row, tz)).filter((c) => c.day >= range.start && c.day <= range.end) };
+  const out: OnsiteReport = { ...base, range: { ...range, timeZone: tz }, openInPtengine: await ptengineUrl(row), changes: (await changesOf(row, tz)).filter((c) => c.day >= range.start && c.day <= range.end) };
   if (o.refresh) {
     const rl = await rateLimit(`onsite-report-refresh:${row.id}`, 1, REFRESH_WINDOW_MS);
     if (!rl.ok) throw new ApiError(429, T.refreshThrottled, { params: { n: rl.retryAfter }, code: "onsite_report_throttled", retryAfter: rl.retryAfter });

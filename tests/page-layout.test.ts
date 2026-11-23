@@ -88,6 +88,10 @@ const ROUTES: Record<string, { layout: Layout; files?: Files; why?: string }> = 
     files: { "src/features/landing-pages/editor/TopBar.tsx": "full", "src/features/landing-pages/LandingPageOutside.tsx": "full" },
     why: "落地页编辑器是工作区（左图层 / 组件 / 字体 / 代码、中间双帧画布、右 AI 会话），顶栏管整个工作区；发布 / 数据页用同一条顶栏，正文自带居中列",
   },
+  onsiteEdit: {
+    layout: "full",
+    why: "站内触达的编辑页用落地页编辑器同一套外壳（src/features/landing-pages/editor/TopBar.tsx 的站内触达顶栏，已归在 landingPageEdit）：创意是弹窗画布工作区，投放 / 数据页签盖在画布上、正文自带居中列",
+  },
   // 企划：列表用模块列表骨架；新建是标准列；编辑器是工作区（中间一幕、右 AI 会话）
   plans: { layout: "wide", files: { "src/features/modules/ModuleListPage.tsx": "wide" } },
   planNew: { layout: "standard", files: { "src/features/plans/PlanNewPage.tsx": "standard" } },

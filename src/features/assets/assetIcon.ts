@@ -29,6 +29,7 @@ import {
   LayoutPanelTop,
   LayoutTemplate,
   ListChecks,
+  Megaphone,
   Lightbulb,
   MessageSquareText,
   MessagesSquare,
@@ -83,6 +84,8 @@ export const KIND_ICON: Record<AssetKind, LucideIcon> = {
   domain: Earth,
   // A/B 测试（同一页的原版与版本 B 对比；不用烧瓶：界面不出现「实验」的意象）
   ab_test: SquareSplitHorizontal,
+  // 站内触达（弹窗 / 悬浮条：对站内访客说话；与「消息」的对话气泡区分开）
+  onsite_message: Megaphone,
 };
 
 export type FileIconKind = "archive" | "pdf" | "document" | "spreadsheet" | "presentation" | "image" | "code" | "audio" | "video" | "text" | "generic";

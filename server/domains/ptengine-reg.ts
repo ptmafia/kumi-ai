@@ -180,6 +180,17 @@ async function readProfileDomains(ctx: Context, p: LoadedProfile): Promise<ReadD
 }
 
 /**
+ * 重新读档案此刻的采集域名并写回档案（唯一写口 setProfileDomains，顺带重算这个档案下的域名）：站内触达前提检查的「重新检查」用（server/onsite/prereq.ts，
+ * 客户站网址的主机名不在采集范围时）。调用方负责限流与权限；连接失效 / 账号看不到档案时返回原因，不写。
+ */
+export async function refreshProfileDomains(ctx: Context, p: LoadedProfile): Promise<ReadDomains | { result: "reconnect" | "not_visible" }> {
+  const readAt = await domainsReadClock();
+  const read = await readProfileDomains(ctx, p);
+  if (!("result" in read)) await setProfileDomains(ctx.workspaceId, p.asset.id, read, readAt);
+  return read;
+}
+
+/**
  * 档案的采集域名写进库之后（只由唯一写口 profiles.ts setProfileDomains 在它的事务里调）：这个档案下的域名逐个重算（needs_action / covered 之间变化）。
  * Kumi 登记过的也一样按列表算：Ptengine 那边删掉了这个主域就退回 needs_action（清掉 ptengineRegisteredAt）并重新计时提醒；
  * failed 只在算出 covered 时才改（否则保留「重试登记」）。条件写，带读取时间条件（readAt）。

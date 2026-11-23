@@ -752,9 +752,9 @@ export function assertAppAuthor(ctx: Context, a: Pick<AssetMeta, "kind" | "owner
  * 其中 Agent、技能、工具、MCP、系统集成、应用、模板、评估集不能进回收站（删除即彻底删除）：目录里有它们时目录不能删
  * （见 trashAsset），不会被连带删掉、绕过各自的引用检查与清理（资产终审 I2）。
  */
-export const FOLDERABLE = new Set<AssetKind>(["folder", "page", "file", "message", "conversation", "app", "template", "evalset", "agent", "skill", "tool", "mcp", "integration", "form", "landing_page", "lp_component", "plan", "design_spec", "ptengine_profile", "domain"]);
+export const FOLDERABLE = new Set<AssetKind>(["folder", "page", "file", "message", "conversation", "app", "template", "evalset", "agent", "skill", "tool", "mcp", "integration", "form", "landing_page", "lp_component", "plan", "design_spec", "ptengine_profile", "domain", "onsite_message"]);
 /** 能进回收站的类型（与 server/assets/api.ts 的 TRASHABLE 一致）；本体（场景、公共本体）删除后定义进回收站 30 天（设计 §6.4） */
-const TRASHABLE_KINDS = new Set<AssetKind>(["folder", "page", "file", "message", "conversation", "ontology", "form", "landing_page", "lp_component", "plan", "design_spec", "ptengine_profile", "domain", "ab_test"]);
+const TRASHABLE_KINDS = new Set<AssetKind>(["folder", "page", "file", "message", "conversation", "ontology", "form", "landing_page", "lp_component", "plan", "design_spec", "ptengine_profile", "domain", "ab_test", "onsite_message"]);
 
 /** batch：这次一起进回收站的全部资产 id（含自身；删目录时是目录与一起进回收站的内容），与恢复钩子对称：钩子据此排除同一批里一起删的依赖（例如档案与它的域名） */
 type TrashHook = (ctx: Context, a: AssetMeta, o: { batch: string[] }) => Promise<void>;

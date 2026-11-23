@@ -117,6 +117,8 @@ export const ptengineAbtestV4 = (env: Env = process.env): boolean => {
   const v = String(env.PTENGINE_ABTEST_V4 ?? "").trim();
   return v === "" || SWITCH_ON.test(v);
 };
+/** 站内触达走 5.0（CP-18 / CP-19；默认关：v1 一律 4.0，server/onsite/prereq.ts onsiteEngageVersionFor） */
+export const ptengineOnsiteV5 = (env: Env = process.env): boolean => SWITCH_ON.test(String(env.PTENGINE_ONSITE_V5 ?? "").trim());
 /** 配错就拒绝启动：档案编号只能是字母数字（与导入时的校验一致），开关只能是 on / off 一类写法——写错会悄悄把 A/B 测试导到别的代际 */
 export function abtestConfigErrors(env: Env): string[] {
   const errors: string[] = [];
@@ -125,6 +127,8 @@ export function abtestConfigErrors(env: Env): string[] {
   if (bad.length) errors.push(`PTENGINE_V5_PUBLISH_SIDS 里只能写 Ptengine 档案编号（字母数字，逗号分隔）：${bad.slice(0, 5).join("、")} 不对`);
   const v4 = String(env.PTENGINE_ABTEST_V4 ?? "").trim();
   if (v4 && !SWITCH_ON.test(v4) && !SWITCH_OFF.test(v4)) errors.push(`PTENGINE_ABTEST_V4 只能是 on / off（现在是 "${v4}"）`);
+  const onsite = String(env.PTENGINE_ONSITE_V5 ?? "").trim();
+  if (onsite && !SWITCH_ON.test(onsite) && !SWITCH_OFF.test(onsite)) errors.push(`PTENGINE_ONSITE_V5 只能是 on / off（现在是 "${onsite}"）`);
   return errors;
 }
 

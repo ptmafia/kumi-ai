@@ -5847,6 +5847,270 @@
       ]
     },
     {
+      "code": "onsite_brief_required",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/onsite/service.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "从「一句话」新建站内触达时没有写那一句（brief）。",
+        "en": "Creating an on-site message from a sentence, but the sentence (brief) is missing.",
+        "ja": "「ひとこと」から Web 接客を作成するのに、その一文（brief）がありません。"
+      },
+      "action": {
+        "zh": "写一句「想对谁、在什么时候、说什么」，或改从本体人群 / 企划画像出发。",
+        "en": "Write one line on who to talk to, when and what to say — or start from an ontology segment or plan persona instead.",
+        "ja": "「誰に・いつ・何を伝えるか」を一文で書くか、オントロジーのセグメント / 企画のペルソナから始めてください。"
+      },
+      "foundIn": [
+        "server/onsite/service.ts"
+      ]
+    },
+    {
+      "code": "onsite_invalid_url",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/onsite/service.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "客户站网址不对：只收 http(s) 的公开地址，不收 IP、localhost、带端口或账号信息的地址。",
+        "en": "The site URL isn't valid: only public http(s) addresses are accepted — no IPs, localhost, ports or credentials.",
+        "ja": "サイトの URL が正しくありません。公開されている http(s) のアドレスのみ受け付け、IP・localhost・ポートや認証情報付きのものは受け付けません。"
+      },
+      "action": {
+        "zh": "填要投放的页面地址，例如 https://www.example.com/sale。",
+        "en": "Enter the address of the page to run on, for example https://www.example.com/sale.",
+        "ja": "配信するページのアドレスを入力してください（例：https://www.example.com/sale）。"
+      },
+      "foundIn": [
+        "server/onsite/service.ts"
+      ]
+    },
+    {
+      "code": "onsite_live",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/onsite/service.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "这条站内触达正在发布、已排期、投放中或更新投放中，不能移到回收站或彻底删除（details.status）。",
+        "en": "This on-site message is publishing, scheduled, live or being updated, so it can't be moved to the trash or deleted (details.status).",
+        "ja": "この Web 接客は公開中・予約中・配信中・更新中のため、ゴミ箱への移動や完全削除はできません（details.status）。"
+      },
+      "action": {
+        "zh": "先停止投放，再删除。",
+        "en": "Stop it first, then delete it.",
+        "ja": "先に配信を停止してから削除してください。"
+      },
+      "foundIn": [
+        "server/onsite/service.ts"
+      ]
+    },
+    {
+      "code": "onsite_no_profile_available",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/onsite/service.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "工作空间里没有你能用的 Ptengine 档案，站内触达没有档案可以投。",
+        "en": "There's no Ptengine profile you can use in this workspace, so there's nowhere to run the on-site message.",
+        "ja": "このワークスペースに使える Ptengine プロファイルがなく、Web 接客を配信する先がありません。"
+      },
+      "action": {
+        "zh": "先导入一个 Ptengine 档案（或请档案的所有者分享给你），再新建。",
+        "en": "Import a Ptengine profile first (or ask its owner to share one with you), then create it.",
+        "ja": "先に Ptengine プロファイルを取り込む（またはオーナーに共有を依頼する）してから作成してください。"
+      },
+      "foundIn": [
+        "server/onsite/service.ts"
+      ]
+    },
+    {
+      "code": "onsite_persona_not_found",
+      "kind": "api",
+      "status": 404,
+      "source": [
+        "server/onsite/service.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "企划里没有这个名字的画像（可能被改名或删除）。",
+        "en": "The plan has no persona with that name (it may have been renamed or deleted).",
+        "ja": "企画にその名前のペルソナがありません（名前の変更か削除の可能性があります）。"
+      },
+      "action": {
+        "zh": "刷新企划后重新选画像。",
+        "en": "Refresh the plan and choose the persona again.",
+        "ja": "企画を再読み込みしてペルソナを選び直してください。"
+      },
+      "foundIn": [
+        "server/onsite/service.ts"
+      ]
+    },
+    {
+      "code": "onsite_profile_hidden",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/onsite/service.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "页面（或网址）所在的域名绑定的 Ptengine 档案你看不到，站内触达只能投在这个档案上，所以建不了。",
+        "en": "The page's (or URL's) domain is bound to a Ptengine profile you can't see. The on-site message can only run on that profile, so it can't be created.",
+        "ja": "ページ（または URL）のドメインに紐づく Ptengine プロファイルを閲覧できません。Web 接客はそのプロファイルでしか配信できないため作成できません。"
+      },
+      "action": {
+        "zh": "请档案的所有者把档案分享给你（至少可查看），再新建。",
+        "en": "Ask the profile's owner to share it with you (at least view access), then create it again.",
+        "ja": "プロファイルのオーナーに共有（少なくとも閲覧）を依頼してから作成し直してください。"
+      },
+      "foundIn": [
+        "server/onsite/service.ts"
+      ]
+    },
+    {
+      "code": "onsite_profile_mismatch",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/onsite/service.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "选的档案与推出来的不一致（页面所在域名属于别的档案；details.profile），或不在可选的候选里（details.candidates）。一条站内触达属于且只属于一个档案。",
+        "en": "The chosen profile doesn't match the derived one (the page's domain belongs to another profile; details.profile), or isn't one of the candidates (details.candidates). An on-site message belongs to exactly one profile.",
+        "ja": "選んだプロファイルが判定結果と一致しない（ページのドメインは別のプロファイルに属する。details.profile）か、候補にありません（details.candidates）。Web 接客は 1 つのプロファイルにのみ属します。"
+      },
+      "action": {
+        "zh": "不传 profileId（推得出时会自动用它），或从 details.candidates 里选。",
+        "en": "Leave out profileId (it's used automatically when derivable), or pick one from details.candidates.",
+        "ja": "profileId を省略する（判定できる場合は自動で使われます）か、details.candidates から選んでください。"
+      },
+      "foundIn": [
+        "server/onsite/service.ts"
+      ]
+    },
+    {
+      "code": "onsite_profile_required",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/onsite/service.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "从页面 / 网址推不出档案（没有域名绑定、采集域名都不覆盖，或有多个档案覆盖），要人选一个；details.candidates 是可选的档案。",
+        "en": "The profile can't be derived from the page or URL (no bound domain, no covering tracking domain, or several profiles cover it), so one must be chosen; details.candidates lists the options.",
+        "ja": "ページ / URL からプロファイルを判定できません（紐づくドメインがない、計測ドメインがカバーしていない、または複数がカバーしている）。details.candidates から選んでください。"
+      },
+      "action": {
+        "zh": "带上 profileId（取自 details.candidates）重新提交。",
+        "en": "Submit again with profileId taken from details.candidates.",
+        "ja": "details.candidates の profileId を付けて送り直してください。"
+      },
+      "foundIn": [
+        "server/onsite/service.ts"
+      ]
+    },
+    {
+      "code": "onsite_recheck_throttled",
+      "kind": "api",
+      "status": 429,
+      "source": [
+        "server/onsite/prereq.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "同一个档案的站内触达前提刚重新检查过（每分钟一次）；details.retryAfter 是还要等几秒。",
+        "en": "The on-site messaging prerequisites for this profile were just rechecked (once a minute); details.retryAfter is the seconds to wait.",
+        "ja": "このプロファイルの Web 接客の前提条件は再確認したばかりです（1 分に 1 回）。details.retryAfter は待つ秒数です。"
+      },
+      "action": {
+        "zh": "等 details.retryAfter 秒后再点「重新检查」。",
+        "en": "Wait details.retryAfter seconds, then recheck.",
+        "ja": "details.retryAfter 秒待ってから再確認してください。"
+      },
+      "foundIn": [
+        "server/onsite/prereq.ts"
+      ]
+    },
+    {
+      "code": "onsite_ref_mismatch",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/onsite/service.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "起点与引用对不上：从本体人群出发要带 { ontologyId, oid }，从企划画像出发要带 { planId, name }，一句话起点不带引用。",
+        "en": "The starting point and reference don't match: a segment start needs { ontologyId, oid }, a persona start needs { planId, name }, and a sentence start takes no reference.",
+        "ja": "開始点と参照が一致しません。セグメントからは { ontologyId, oid }、ペルソナからは { planId, name } が必要で、ひとことからは参照を指定しません。"
+      },
+      "action": {
+        "zh": "按 start 的取值带上对应的 ref。",
+        "en": "Send the ref that matches the start value.",
+        "ja": "start の値に合った ref を指定してください。"
+      },
+      "foundIn": [
+        "server/onsite/service.ts"
+      ]
+    },
+    {
+      "code": "onsite_segment_not_found",
+      "kind": "api",
+      "status": 404,
+      "source": [
+        "server/onsite/service.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "选的本体人群对象不在了（被删除，或不属于这个本体）。",
+        "en": "The chosen ontology segment no longer exists (deleted, or not in that ontology).",
+        "ja": "選んだオントロジーのセグメントがありません（削除されたか、そのオントロジーに属していません）。"
+      },
+      "action": {
+        "zh": "刷新后重新选一个人群。",
+        "en": "Refresh and choose a segment again.",
+        "ja": "再読み込みしてセグメントを選び直してください。"
+      },
+      "foundIn": [
+        "server/onsite/service.ts"
+      ]
+    },
+    {
+      "code": "onsite_target_required",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/onsite/api.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "预判档案归属（GET /onsite-messages/profile-for）要带 pageId 或 url 其中一个（不能都不带，也不能都带）。",
+        "en": "Checking which profile a target belongs to (GET /onsite-messages/profile-for) needs exactly one of pageId or url.",
+        "ja": "所属プロファイルの事前判定（GET /onsite-messages/profile-for）には pageId か url のどちらか一方が必要です。"
+      },
+      "action": {
+        "zh": "Kumi 落地页传 pageId，客户站传 url（以 https:// 开头的页面地址）。",
+        "en": "Pass pageId for a Kumi landing page, or url (a page address starting with https://) for your own site.",
+        "ja": "Kumi のランディングページなら pageId、自社サイトなら url（https:// で始まるページのアドレス）を渡してください。"
+      },
+      "foundIn": [
+        "server/onsite/api.ts"
+      ]
+    },
+    {
       "code": "ontology_ambiguous",
       "kind": "api",
       "status": null,
@@ -6404,6 +6668,28 @@
       },
       "foundIn": [
         "server/domains/service.ts"
+      ]
+    },
+    {
+      "code": "profile_has_live_onsite",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/onsite/service.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "Ptengine 档案下还有发布中 / 已排期 / 投放中 / 更新投放中的站内触达（details.ids）；档案进了回收站就停不掉它们，所以拦下。",
+        "en": "The Ptengine profile still has on-site messages that are publishing, scheduled, live or updating (details.ids); once the profile is in the trash they can't be stopped, so this is blocked.",
+        "ja": "Ptengine プロファイルに公開中・予約中・配信中・更新中の Web 接客が残っています（details.ids）。プロファイルをゴミ箱に移すと停止できなくなるためブロックしています。"
+      },
+      "action": {
+        "zh": "先停止这些站内触达，再把档案移到回收站。",
+        "en": "Stop those on-site messages first, then move the profile to the trash.",
+        "ja": "先にそれらの Web 接客を停止してから、プロファイルをゴミ箱に移してください。"
+      },
+      "foundIn": [
+        "server/onsite/service.ts"
       ]
     },
     {

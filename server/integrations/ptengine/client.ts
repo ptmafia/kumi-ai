@@ -162,6 +162,14 @@ export const REMOVE_TRACKING_DOMAIN_MUTATION =
  * np-package.service.ts:270-322（按主档案查；没有套餐记录时返回 null），只取 ptxPrivilege.useCampaignAbTest（np-package.service.ts:616 = USE_CAMPAIGN_ABTEST === 1）。
  * 内部只读：不在代理白名单里（整份结果含价格、用量），callInternalGraphql 只认逐字一致的这一份文档。
  */
+/**
+ * 站内触达的前提检查读档案套餐（server/integrations/ptengine/package.ts，计划 Task 26）：只取站内触达用得到的几项权限与用量——
+ * 施策数上限 campaigns（CREATE_CAMPAIGN，-1 不限）与已用、按人群投放 useCampaignUserGroupAndSession、JS 触发 useCampaignJSTrigger、A/B useCampaignAbTest、
+ * 本月投放人数配额 monthlyCampaignViewUsers 与已用（backend np-package.graphql:298-319 PtxPrivilegeType、:339-343 PtxPrivilegeUsageType，:162-183 NpProfilePackageInfoType；
+ * np-package.service.ts:609-633 buildPtxPrivilegeType、:392-404 buildPtxPrivilegeUsageType）。不取价格、账单那些。
+ */
+export const NP_PACKAGE_PTX_QUERY =
+  "query getProfileNpPackageInfo($profileId: String!) { getProfileNpPackageInfo(profileId: $profileId) { sid ptxPrivilege { campaigns useCampaignAbTest useCampaignUserGroupAndSession useCampaignJSTrigger monthlyCampaignViewUsers } ptxPrivilegeUsage { campaigns monthlyCampaignViewUsers } } }";
 export const NP_PACKAGE_AB_QUERY = "query getProfileNpPackageInfo($profileId: String!) { getProfileNpPackageInfo(profileId: $profileId) { sid ptxPrivilege { useCampaignAbTest } } }";
 
 /**

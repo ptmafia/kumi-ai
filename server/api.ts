@@ -906,6 +906,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     // A/B 测试（资产 ab_test，计划 2026-11-22-ptengine-native Task 19）：详情、草稿设置、版本 B 的读写与撤回、「B 改了」（server/abtests/api.ts，契约 shared/abtests/api.ts）；
     // 前提检查与新建挂在落地页下（/landing-pages/:id/ab-test-prereq、/landing-pages/:id/ab-tests）
     if (parts[0] === "ab-tests" && (await (await import("./abtests/api.ts")).handleAbTestsApi(req, res, ctx, parts, method!, { send, json }))) return;
+    // 站内触达（资产 onsite_message，计划 2026-11-22-ptengine-native Task 26）：建草稿、档案归属预判、详情、前提检查（server/onsite/api.ts，契约 shared/onsite/api.ts）
+    if (parts[0] === "onsite-messages" && (await (await import("./onsite/api.ts")).handleOnsiteApi(req, res, ctx, parts, method!, url, { send, json }))) return;
     // 企划（资产 plan，设计 2026-11-19 §5、§5.4）：草稿 / 候选与采用 / 修订 / 一次性 AI 能力 / 存回本体 / 前提信息摘要（server/plans/api.ts）
     if (parts[0] === "plans" && (await (await import("./plans/api.ts")).handlePlansApi(req, res, ctx, parts, method!, { send, json }))) return;
     // 设计规范（资产 design_spec，设计 2026-11-19 §4）：列表、新建（官网 / 手册解析、手填）、保存、重新解析、回到某一版（server/design-spec/api.ts，契约 shared/design-spec/api.ts）

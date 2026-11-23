@@ -205,6 +205,8 @@ onTrash("ptengine_profile", async (ctx, a, o) => {
   // 档案下还有域名就拦（设计 2026-11-22-domains §3.8）；同一批一起进回收站的域名不算（删目录时档案与它的域名一起删）
   const { assertProfileHasNoDomains } = await import("../domains/service.ts");
   await assertProfileHasNoDomains(ctx, a.id, a.name, o.batch);
+  // 档案下还有投放中的站内触达就拦（进了回收站就停不掉了；server/onsite/service.ts）
+  await (await import("../onsite/service.ts")).assertProfileHasNoLiveOnsite(ctx, a.id, a.name);
 });
 onPurge("ptengine_profile", async (ctx, a) => {
   const { purgeProfileRows } = await import("../integrations/ptengine/profiles.ts");
@@ -259,6 +261,17 @@ onRestore("ab_test", async (ctx, a) => {
 });
 onPurge("ab_test", async (ctx, a) => {
   await (await import("../abtests/service.ts")).purgeAbTestRows(ctx, a.id);
+});
+
+/**
+ * 站内触达（计划 2026-11-22-ptengine-native Task 26，设计 §9.13）：发布中 / 已排期 / 投放中 / 更新投放中的不能进回收站、不能彻底删除（先停止）；
+ * 彻底删除时明细与创意的修订一起删。
+ */
+onTrash("onsite_message", async (ctx, a) => {
+  await (await import("../onsite/service.ts")).beforeTrashOnsite(ctx, a.id);
+});
+onPurge("onsite_message", async (ctx, a) => {
+  await (await import("../onsite/service.ts")).purgeOnsiteRows(ctx, a.id);
 });
 
 /** 落地页组件（设计 §16）：明细随资产删；引用记录一起删（还引用它的落地页在页面检查里报组件找不到） */

@@ -1,0 +1,148 @@
+/**
+ * 站内触达的接口契约（server/onsite/api.ts 与界面（Task 30）共用；计划 2026-11-22-ptengine-native Task 26，设计 §9）。
+ * 资产类型 onsite_message（类型名「站内触达」/ Web 接客 / On-site messaging），默认工作空间成员可编辑（可改可见范围），进回收站。
+ *
+ * 登录或 API Key + 工作空间；读 = 对这条有 view；写 = 编辑者以上 + 对这条 edit。
+ *   GET    /api/onsite-messages/profile-for?pageId=… | ?url=…  → OnsiteProfileFor（新建对话框预判：这条会落到哪个档案；推不出时给候选让人选）
+ *   POST   /api/onsite-messages   CreateOnsiteInput            → OnsiteView（建草稿，不调 Ptengine；编辑者以上、对页面 / 档案 view；
+ *                                                               推不出档案 409 onsite_profile_required（details.candidates）；选的档案与推出的不一致 400 onsite_profile_mismatch；
+ *                                                               工作空间里一个能用的档案都没有 409 onsite_no_profile_available）
+ *   GET    /api/onsite-messages/:id                             → OnsiteView
+ *   GET    /api/onsite-messages/:id/prereq                      → OnsitePrereq（按顺序给出第一个不满足的原因与下一步动作）
+ *   POST   /api/onsite-messages/:id/prereq/recheck  {}          → OnsitePrereq（成员以上；重新读档案套餐、客户站网址时重新读档案的采集域名；
+ *                                                               同一档案每分钟一次，跨节点，429 onsite_recheck_throttled）
+ * 回收站、彻底删除走资产接口（/api/assets/:id …）：发布中 / 已排期 / 投放中 / 更新投放中的 409 onsite_live（先停止）。
+ */
+import type { AnalysisAction, AnalysisStateKind } from "../landing-pages/block-metrics.ts";
+import type { OnsiteAudience, OnsiteEngageVersion, OnsiteForm, OnsiteNeeds, OnsitePersonaRef, OnsiteSiteCheck, OnsiteStart, OnsiteStatus } from "./schema.ts";
+
+/**
+ * 前提检查不满足的原因（按检查顺序，取第一个）：
+ *   onsite_no_profile 档案不在了 / 在回收站 / 看不到（reason missing | trashed | no_access）；
+ *   onsite_profile_reconnect 档案需要重新连接（reason = 档案的 statusReason）；
+ *   onsite_plan_unchecked 这次没能读到档案套餐（Ptengine 没回答或回错；reason = 错误码），可重新检查；
+ *   onsite_plan_excludes_onsite 套餐不能建站内触达（reason no_package：Ptengine 里查不到这个档案的套餐；no_campaigns：施策数上限是 0）；
+ *   onsite_plan_campaign_limit 施策数到上限（还没在 Ptengine 建记录时才查：Ptengine 前端 usage < limit 才能新建，-1 不限）；
+ *   onsite_plan_excludes_audience 选了人群但套餐不含按人群投放（useCampaignUserGroupAndSession）——可改成全部访客；
+ *   onsite_plan_excludes_js_trigger 出现时机是页面事件但套餐不含 JS 触发（useCampaignJSTrigger）；
+ *   onsite_plan_excludes_ab 做成了 A/B 测试但套餐不含 A/B（useCampaignAbTest）；
+ *   onsite_page_missing 投放的 Kumi 页不在了 / 在回收站 / 看不到；
+ *   onsite_page_not_on_domain Kumi 页没发布在档案域名上（reason = 分析状态：not_published / kumi_address / domain_issue）；
+ *   onsite_page_no_profile 页面所在域名没绑档案 / 看不到那个档案（reason = 分析状态 no_profile / no_access）；
+ *   onsite_page_other_profile 页面所在域名属于别的档案（这条属于且只属于建草稿时定下的档案）；
+ *   onsite_awaiting_registration 主机名不在档案的采集范围（Kumi 页：域名等 Ptengine 登记；客户站：网址的主机名没被档案采集域名覆盖）；
+ *   onsite_site_unchecked 客户站还没检测追踪代码（检测由 Task 28 接上）；onsite_site_no_tracking 客户站页面里没找到这个档案的追踪代码。
+ */
+export const ONSITE_PREREQ_CODES = [
+  "onsite_no_profile",
+  "onsite_profile_reconnect",
+  "onsite_plan_unchecked",
+  "onsite_plan_excludes_onsite",
+  "onsite_plan_campaign_limit",
+  "onsite_plan_excludes_audience",
+  "onsite_plan_excludes_js_trigger",
+  "onsite_plan_excludes_ab",
+  "onsite_page_missing",
+  "onsite_page_not_on_domain",
+  "onsite_page_no_profile",
+  "onsite_page_other_profile",
+  "onsite_awaiting_registration",
+  "onsite_site_unchecked",
+  "onsite_site_no_tracking",
+] as const;
+export type OnsitePrereqCode = (typeof ONSITE_PREREQ_CODES)[number];
+
+type Contact = { name: string } | null;
+/**
+ * 下一步动作：Kumi 页的几步沿用落地页分析状态的动作（同一套 kind / allowed / contact / api / href）；其余：
+ *   upgrade_plan 到 Ptengine 升级套餐（href）；recheck_plan 重新检查（api，成员以上）；reconnect 重新连接档案（档案 manage）；request_access 要档案的查看权限；
+ *   restore_profile 到回收站恢复档案；use_all_visitors 人群改成全部访客；change_trigger 换一个出现时机；turn_off_ab 不做 A/B 测试（这三项改的是这条草稿，要对它 edit）；
+ *   open_ptengine_settings 打开 Ptengine 档案设置（手动登记采集域名）；check_site 检测客户站追踪代码；install_tracking 安装说明；mark_installed 「我已通过标签管理器安装」
+ *   （后三项由 Task 28 接上接口，api 在那之前为空）。allowed = 调用者自己能不能做，不能做时 contact 是该找谁。
+ */
+export type OnsitePrereqAction =
+  | AnalysisAction
+  | { kind: "upgrade_plan" | "open_ptengine_settings"; allowed: boolean; href: string; contact?: null }
+  | { kind: "recheck_plan"; allowed: boolean; api: string; contact?: Contact }
+  | { kind: "restore_profile" | "use_all_visitors" | "change_trigger" | "turn_off_ab" | "check_site" | "install_tracking" | "mark_installed"; allowed: boolean; api?: string; contact?: Contact };
+
+/** 档案套餐里与站内触达有关的几项（getProfileNpPackageInfo.ptxPrivilege / ptxPrivilegeUsage；Ptengine backend np-package.service.ts buildPtxPrivilegeType） */
+export type OnsitePlanCaps = {
+  /** 施策数上限（CREATE_CAMPAIGN；-1 不限）与已用（countEngageByProfileId） */
+  campaigns: number | null;
+  campaignsUsed: number | null;
+  audience: boolean;
+  jsTrigger: boolean;
+  abTest: boolean;
+  /** 本月投放人数配额（曝光人数，monthlyCampaignViewUsers；-1 不限）与已用——发布确认卡上写「曝光计入档案的月投放人数配额」 */
+  monthlyViewUsers: number | null;
+  monthlyViewUsersUsed: number | null;
+};
+
+export type OnsiteTargetView =
+  | { kind: "page"; pageId: string; name: string | null; analysis: AnalysisStateKind | null; url: string | null }
+  | { kind: "url"; url: string; host: string; covered: boolean; siteCheck: OnsiteSiteCheck | null };
+
+export type OnsitePrereq = {
+  id: string;
+  ok: boolean;
+  code: OnsitePrereqCode | null;
+  /** 原因的细分（missing / trashed / no_access / 分析状态名 / no_package / no_campaigns / Ptengine 错误码 / statusReason） */
+  reason: string | null;
+  /** 第一个是主按钮 */
+  actions: OnsitePrereqAction[];
+  /** 能发布时走哪一代接口（v1 = v4；开关 PTENGINE_ONSITE_V5 打开且档案在 5.0 发布名单、开通了新版分析时 v5）；不能发布时 null */
+  engageVersion: OnsiteEngageVersion | null;
+  profile: { id: string; name: string; sid: string } | null;
+  target: OnsiteTargetView;
+  /** 这条用到了哪些要套餐另外开的能力 */
+  needs: OnsiteNeeds;
+  /** 套餐（没走到这一步、或没读到时 null） */
+  plan: OnsitePlanCaps | null;
+  planCheckedAt: number | null;
+};
+
+/** 新建对话框预判：页面 / 网址会落到哪个档案（derived = 推出来的；candidates = 推不出或推出多个时让人选的） */
+export type OnsiteProfileFor = {
+  profile: { id: string; name: string; sid: string } | null;
+  /** page_domain 页面所在域名绑的档案 / site_domain 网址的主机名是工作空间里绑了档案的域名 / covered 主机名被档案采集域名覆盖 / only 只有这一个档案 / null 推不出 */
+  via: "page_domain" | "site_domain" | "covered" | "only" | null;
+  candidates: { id: string; name: string; sid: string }[];
+};
+
+export type OnsiteError = { stage: string | null; code: string; message: string; at: number };
+
+export type OnsiteSummary = {
+  id: string;
+  name: string;
+  form: OnsiteForm;
+  status: OnsiteStatus;
+  profileAssetId: string;
+  createdAt: number;
+  updatedAt: number;
+};
+
+export type OnsiteView = OnsiteSummary & {
+  start: OnsiteStart;
+  brief: string | null;
+  audience: OnsiteAudience;
+  personaRef: OnsitePersonaRef | null;
+  /** 投放的 Kumi 页（规则里的 Kumi 页面，Task 28 维护）；客户站时为空 */
+  pageRefs: string[];
+  siteUrl: string | null;
+  siteCheck: OnsiteSiteCheck | null;
+  /** 投放规则（形状由 Task 28 shared/onsite/rules.ts 定义；新建时只有 pages） */
+  rules: unknown;
+  profile: { id: string; sid: string; name: string | null };
+  engageId: string | null;
+  engageVersion: OnsiteEngageVersion | null;
+  /** 创意的修订号（Task 27；0 = 还没有创意）与已投放的修订号 */
+  creativeRev: number;
+  publishedRev: number | null;
+  stage: string | null;
+  error: OnsiteError | null;
+  createdBy: string;
+  publishedAt: number | null;
+  stoppedAt: number | null;
+  permission: "view" | "edit" | "manage";
+};

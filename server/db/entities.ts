@@ -584,6 +584,41 @@ export type AbTestRow = {
   undoneAt?: number | null;
 };
 /**
+ * 站内触达（迁移 1758000085100，计划 2026-11-22-ptengine-native Task 26，设计 §9）：资产类型 onsite_message 的明细（id = 资产 id）。
+ * profileAssetId / sid 建草稿时定下、之后不变（属于且只属于一个档案）；engageId / engageVersion 第一次发布时才有；status 条件写（shared/onsite/schema.ts）；
+ * audience / personaRef / pageRefs / rules 是 JSON；创意在对象存储（creativeSha，Task 27）；siteCheck 由 Task 28 写；idemKey 唯一（Task 29）。
+ */
+export type OnsiteMessageRow = {
+  id: string;
+  workspaceId: string;
+  profileAssetId: string;
+  sid: string;
+  engageId: string | null;
+  engageVersion: string | null;
+  form: string;
+  status: string;
+  stage: string | null;
+  error: string | null;
+  start: string;
+  brief: string | null;
+  audience: string;
+  personaRef: string | null;
+  pageRefs: string;
+  siteUrl: string | null;
+  siteCheck: string | null;
+  siteCheckedAt: number | null;
+  rules: string;
+  creativeSha: string | null;
+  creativeRev: number;
+  publishedRev: number | null;
+  idemKey: string | null;
+  createdBy: string;
+  createdAt: number;
+  updatedAt: number;
+  publishedAt: number | null;
+  stoppedAt: number | null;
+};
+/**
  * 落地页组件（迁移 1758000080300-LpComponents，设计 §16）：资产类型 lp_component 的明细表 lp_components（id = 资产 id = locatorId），
  * 存 v4 库组件的目录项（html / css / js、设置项 JSON、默认设置 JSON）；改组件按资产版本留历史。
  * landing_page_components 记落地页引用了哪些组件 / 表单（保存草稿、发布时按源里的库组件壳重算）。
@@ -793,6 +828,7 @@ export let PtengineProfiles: EntitySchema<PtengineProfileRow>;
 export let Domains: EntitySchema<DomainRow>;
 export let DomainClaims: EntitySchema<DomainClaimRow>;
 export let AbTests: EntitySchema<AbTestRow>;
+export let OnsiteMessages: EntitySchema<OnsiteMessageRow>;
 export let LearnItems: EntitySchema<LearnItemRow>;
 export let Suggestions: EntitySchema<SuggestionRow>;
 export let SuggestionHits: EntitySchema<SuggestionHitRow>;
@@ -3195,6 +3231,45 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       { name: "idx_ab_tests_page", columns: ["workspaceId", "pageId"] },
     ],
   });
+  OnsiteMessages = new EntitySchema<OnsiteMessageRow>({
+    name: "onsite_messages",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ length: 64 }),
+      profileAssetId: key({ length: 64 }),
+      sid: key({ length: 32 }),
+      engageId: key({ length: 64, nullable: true }),
+      engageVersion: key({ length: 8, nullable: true }),
+      form: key({ length: 16 }),
+      status: key({ length: 16 }),
+      stage: key({ length: 32, nullable: true }),
+      error: text({ nullable: true }),
+      start: key({ length: 16 }),
+      brief: text({ nullable: true }),
+      audience: text({ nullable: false }),
+      personaRef: text({ nullable: true }),
+      pageRefs: text({ nullable: false }),
+      siteUrl: key({ length: 2048, nullable: true }),
+      siteCheck: key({ length: 16, nullable: true }),
+      siteCheckedAt: ms({ nullable: true }),
+      rules: text({ nullable: false }),
+      creativeSha: key({ length: 64, nullable: true }),
+      creativeRev: int({ nullable: false, default: 0 }),
+      publishedRev: int({ nullable: true }),
+      idemKey: key({ length: 128, nullable: true }),
+      createdBy: key({ length: 64 }),
+      createdAt: ms({ nullable: false }),
+      updatedAt: ms({ nullable: false }),
+      publishedAt: ms({ nullable: true }),
+      stoppedAt: ms({ nullable: true }),
+    },
+    indices: [
+      { name: "uq_onsite_messages_idem", columns: ["idemKey"], unique: true },
+      { name: "idx_onsite_messages_profile", columns: ["workspaceId", "profileAssetId"] },
+      { name: "idx_onsite_messages_status", columns: ["workspaceId", "status"] },
+    ],
+  });
+
 
   return [Users, AuthSessions, Workspaces, Memberships, Sessions, Runs,
     Messages, Events, Actions, ApiKeys, OAuthStates, Audit, Idempotency,
@@ -3204,7 +3279,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     AssetOntologies, OntoVersions, OntoObjects, OntoLinks, OntoExtensions, OntoObjectVersions, OntoViolations,
     OntoIdentities, OntoSyncStates, OntoSyncRuns, OntoQuarantine, OntoConsents, OntoSuppressions,
     ScheduledJobs, OntoOwners, OntoRules, OntoRuleStates, OntoRuleRuns, OntoGaps, OntoAliases, Automations, AutomationRuns,
-    Forms, FormVersions, FormResponses, FormReports, FormShopifySync, LandingPages, LandingPageVersions, LandingPageStats, LandingPageBlockConfigs, ModuleMedia, ModuleRevisions, LpComponents, LandingPageComponents, Plans, PlanCandidates, AssetDesignSpecs, PtengineProfiles, Domains, DomainClaims, AbTests,
+    Forms, FormVersions, FormResponses, FormReports, FormShopifySync, LandingPages, LandingPageVersions, LandingPageStats, LandingPageBlockConfigs, ModuleMedia, ModuleRevisions, LpComponents, LandingPageComponents, Plans, PlanCandidates, AssetDesignSpecs, PtengineProfiles, Domains, DomainClaims, AbTests, OnsiteMessages,
     OAuthClients, OAuthRequests, OAuthCodes, OAuthGrants, OAuthTokens, McpConfirmations,
     BillingSubscriptions, CreditBalances, CreditGrants, CreditLedger, UsageEvents, ModelPrices, BillingInvoices, TrialClaims, BillingCatalog, RateWindows, SessionUploads];
 }

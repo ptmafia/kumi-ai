@@ -71,7 +71,8 @@ test("共 131 张表", () => {
   // module_revisions 加 origin（迁移 1758000083100，计划 Task 16，修订来自哪条区块数据建议，数量不变）
   // A/B 测试 ab_tests（迁移 1758000083500，计划 Task 19，资产类型 ab_test 的明细，132 → 133）
   // ab_tests 加 conclusion / variantBlocksSha（迁移 1758000083900，计划 Task 23，测试结论与版本 B 的区块配置快照，数量不变）
-  assert.equal(buildEntities("better-sqlite3").length, 133);
+  // 站内触达 onsite_messages（迁移 1758000085100，计划 Task 26，资产类型 onsite_message 的明细，133 → 134）
+  assert.equal(buildEntities("better-sqlite3").length, 134);
 });
 
 test("messages 与 audit 以自增 seq 为主键，id 降为唯一列", () => {

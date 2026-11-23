@@ -20,8 +20,9 @@
  *                   按令牌存一份配置（heatmapLinks，pageInfo.currentUrl 换成原始地址），回原始地址（heatmapOrigin 按 handleUrl 给，没有就原样回 currentUrl）；
  *                   heatmapFail 让下一次回 errors；
  *                 档案套餐 getProfileNpPackageInfo(profileId)（backend np-package.resolver.ts:67-71 → np-package.service.ts:270-322，按真实语义建模）：只要登录、
- *                   不比对账号能不能看这个档案（真实服务也只过 AuthenticationGuard）；packages 里没写的档案按含 A/B（useCampaignAbTest: true），
- *                   写成 null 的回 null（Ptengine 里查不到套餐记录）；packageFail 让下一次回 errors；
+ *                   不比对账号能不能看这个档案（真实服务也只过 AuthenticationGuard）；packages 里没写的档案按全开（A/B、按人群投放、JS 触发都有，施策数不限 -1），
+ *                   写了的按项覆盖（FakePackage），写成 null 的回 null（Ptengine 里查不到套餐记录）；只回文档里取了的字段（与 GraphQL 一样）；
+ *                   ptxPrivilegeUsage.campaigns = 这个档案没删的体验记录数（countEngageByProfileId），campaignsUsed 写了就用它；packageFail 让下一次回 errors；
  *                 体验记录（A/B 测试，计划 Task 21；backend src/components/engagev4 与 engagev5 按真实语义建模，依据见 server/integrations/ptengine/engage/*.ts 文件头）：
  *                   GraphQL createEngageV4（入参不压缩、input.id 当主键、强制 trafficMode AVERAGE、不收 goals）/ updateEngageV4（gzip + base64，带 versions 整表替换）/
  *                   getEngageV4（按 id、不比对 sid，不存在 500 PTX_SERVICE_ERROR）/ queryEngageV4ListWithIds（按档案 + id）/ queryHarnessExperienceList（按档案、5.0）/
@@ -70,6 +71,18 @@ export type FakeEngage = {
   versions: FakeEngageVersion[]; firstRunTime: number | null; context?: any;
   /** deleteEngageV4 的软删除时间（typeorm softDelete：之后按 id / 列表都查不到） */
   deletedAt?: number;
+};
+/** 档案套餐里假后端建模的几项（ptxPrivilege 与 ptxPrivilegeUsage；backend np-package.service.ts buildPtxPrivilegeType / buildPtxPrivilegeUsageType） */
+export type FakePackage = {
+  useCampaignAbTest?: boolean;
+  useCampaignUserGroupAndSession?: boolean;
+  useCampaignJSTrigger?: boolean;
+  /** 施策数上限（-1 不限） */
+  campaigns?: number;
+  /** 已用施策数（不写 = 这个档案没删的体验记录数） */
+  campaignsUsed?: number;
+  monthlyCampaignViewUsers?: number;
+  monthlyCampaignViewUsersUsed?: number;
 };
 export type BackendCall = { method: string; path: string; headers: Record<string, string | string[] | undefined>; body: any; raw: string };
 
@@ -125,8 +138,8 @@ export type FakeBackend = {
   heatmapOrigin: Map<string, string>;
   /** 下一次 setHeatMapWithToken 回这个错误码（200 + errors） */
   heatmapFail: string | null;
-  /** 档案套餐（按 sid）：没写的按 { useCampaignAbTest: true }；null = 查不到套餐记录 */
-  packages: Map<string, { useCampaignAbTest: boolean } | null>;
+  /** 档案套餐（按 sid）：没写的按全开；写了的按项覆盖；null = 查不到套餐记录 */
+  packages: Map<string, FakePackage | null>;
   /** 下一次 getProfileNpPackageInfo 回这个错误码（200 + errors） */
   packageFail: string | null;
   /** 体验记录（按 id） */
@@ -446,8 +459,26 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
           return json(res, 200, { data: null, errors: [{ message: code, extensions: { code } }] });
         }
         const sid = String(body?.variables?.profileId ?? "");
-        const pkg = state.packages.has(sid) ? state.packages.get(sid)! : { useCampaignAbTest: true };
-        return json(res, 200, { data: { getProfileNpPackageInfo: pkg === null ? null : { sid, ptxPrivilege: { useCampaignAbTest: pkg.useCampaignAbTest } } } });
+        const pkg = state.packages.has(sid) ? state.packages.get(sid)! : {};
+        if (pkg === null) return json(res, 200, { data: { getProfileNpPackageInfo: null } });
+        const used = pkg.campaignsUsed ?? [...state.engages.values()].filter((e) => e.sid === sid && !e.deletedAt).length;
+        const full = {
+          ptxPrivilege: {
+            campaigns: pkg.campaigns ?? -1,
+            useCampaignAbTest: pkg.useCampaignAbTest ?? true,
+            useCampaignUserGroupAndSession: pkg.useCampaignUserGroupAndSession ?? true,
+            useCampaignJSTrigger: pkg.useCampaignJSTrigger ?? true,
+            monthlyCampaignViewUsers: pkg.monthlyCampaignViewUsers ?? -1,
+          },
+          ptxPrivilegeUsage: { campaigns: used, monthlyCampaignViewUsers: pkg.monthlyCampaignViewUsersUsed ?? 0 },
+        };
+        // 只回文档里取了的字段（GraphQL 选择集）
+        const out: Record<string, unknown> = { sid };
+        for (const g of ["ptxPrivilege", "ptxPrivilegeUsage"] as const) {
+          const m = new RegExp(`${g}\\s*\\{([^}]*)\\}`).exec(q);
+          if (m) out[g] = Object.fromEntries(Object.entries(full[g]).filter(([k]) => new RegExp(`\\b${k}\\b`).test(m[1])));
+        }
+        return json(res, 200, { data: { getProfileNpPackageInfo: out } });
       }
       // 热图深链：按令牌存配置、回原始地址
       if (/\bsetHeatMapWithToken\s*\(/.test(q)) {

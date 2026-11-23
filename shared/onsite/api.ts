@@ -11,10 +11,22 @@
  *   GET    /api/onsite-messages/:id/prereq                      → OnsitePrereq（按顺序给出第一个不满足的原因与下一步动作）
  *   POST   /api/onsite-messages/:id/prereq/recheck  {}          → OnsitePrereq（成员以上；重新读档案套餐、客户站网址时重新读档案的采集域名；
  *                                                               同一档案每分钟一次，跨节点，429 onsite_recheck_throttled）
+ * 人群与规则（Task 28）：
+ *   GET    /api/onsite-messages/audiences?profileId=…[&fresh=1]  → OnsiteAudienceList（档案的人群 = 本体「人群」对象；档案 view；一分钟内最多读一次 Ptengine）
+ *   PUT    /api/onsite-messages/:id/targeting  OnsiteTargetingInput → OnsiteTargetingResult（草稿 / 已停止时改人群、规则、客户站网址；编辑者以上 + edit；
+ *                                                               投放中的走「更新投放」确认卡，Task 29）
+ *   POST   /api/onsite-messages/:id/site-check  {}              → OnsiteSiteCheckResult（抓一次客户站页面找追踪代码；本地 / 内网地址 400 onsite_site_private）
+ *   POST   /api/onsite-messages/:id/site-check/manual { installed } → OnsiteSiteCheckResult（「我已通过标签管理器安装」）
+ *   POST   /api/onsite-messages/personas  OnsitePersonaBatchInput → { items: OnsiteView[] }（企划里「给所有画像做站内触达」：一个画像一条，共用页面与出现时机）
+ *   POST   /api/onsite-messages/persona-suggestions { planId, persona, profileId } → OnsitePersonaSuggestions（AI 推荐 1–3 个人群 + 依据，或一组条件人群；只读）
+ *   POST   /api/onsite-messages/persona-link { planId, persona, segment | null, onsiteId? } → { planRev, changed, view? }
+ *                                                               （采用推荐：画像记下关联 = 一笔可撤回的企划修订；给了 onsiteId 时这条的人群一并改成画像 + 这个人群）
  * 回收站、彻底删除走资产接口（/api/assets/:id …）：发布中 / 已排期 / 投放中 / 更新投放中的 409 onsite_live（先停止）。
  */
+import { z } from "zod";
 import type { AnalysisAction, AnalysisStateKind } from "../landing-pages/block-metrics.ts";
-import type { OnsiteAudience, OnsiteEngageVersion, OnsiteForm, OnsiteNeeds, OnsitePersonaRef, OnsiteSiteCheck, OnsiteStart, OnsiteStatus } from "./schema.ts";
+import { ONSITE_FORMS, onsiteAudienceSchema, onsiteTargetSchema, personaRefSchema, segmentRefSchema, type OnsiteAudience, type OnsiteEngageVersion, type OnsiteForm, type OnsiteNeeds, type OnsitePersonaRef, type OnsiteSegmentRef, type OnsiteSiteCheck, type OnsiteStart, type OnsiteStatus } from "./schema.ts";
+import { rulesSchema, startSchema, type OnsiteCondition, type OnsiteConflict, type OnsiteRules } from "./rules.ts";
 
 /**
  * 前提检查不满足的原因（按检查顺序，取第一个）：
@@ -33,16 +45,27 @@ import type { OnsiteAudience, OnsiteEngageVersion, OnsiteForm, OnsiteNeeds, Onsi
  *   onsite_page_no_profile 页面所在域名没绑档案 / 看不到那个档案（reason = 分析状态 no_profile / no_access）；
  *   onsite_page_other_profile 页面所在域名属于别的档案（这条属于且只属于建草稿时定下的档案）；
  *   onsite_awaiting_registration 主机名不在档案的采集范围（Kumi 页：域名等 Ptengine 登记；客户站：网址的主机名没被档案采集域名覆盖）；
- *   onsite_site_unchecked 客户站还没检测追踪代码（检测由 Task 28 接上）；onsite_site_no_tracking 客户站页面里没找到这个档案的追踪代码。
+ *   onsite_site_unchecked 客户站还没检测追踪代码；onsite_site_no_tracking 客户站页面里没找到这个档案的追踪代码。
+ * Task 28 加的（人群与规则）：
+ *   onsite_rules_invalid 这条的规则读不出来或互相矛盾（reason = 规则的原因码 onsite_rules_*）；
+ *   onsite_persona_unlinked 从画像出发、还没选人群（画像没关联人群：选一个推荐的人群或改成条件人群）；
+ *   onsite_segment_missing 人群对象没了（Ptengine 里删了分群 / 本体里删了）；onsite_segment_not_audience 选的对象不是「人群」；
+ *   onsite_segment_other_profile 人群属于别的档案（访客身份按档案算）；
+ *   onsite_sticky_slot_taken 同一页同一位置已经有一条悬浮条在投放（同一位置只能有一条；同页同人群的弹窗只提醒，见 conflicts）。
  */
 export const ONSITE_PREREQ_CODES = [
   "onsite_audience_invalid",
+  "onsite_rules_invalid",
   "onsite_no_profile",
   "onsite_profile_reconnect",
   "onsite_plan_unchecked",
   "onsite_plan_excludes_onsite",
   "onsite_plan_campaign_limit",
   "onsite_plan_excludes_audience",
+  "onsite_persona_unlinked",
+  "onsite_segment_missing",
+  "onsite_segment_not_audience",
+  "onsite_segment_other_profile",
   "onsite_plan_excludes_js_trigger",
   "onsite_plan_excludes_ab",
   "onsite_page_missing",
@@ -52,6 +75,7 @@ export const ONSITE_PREREQ_CODES = [
   "onsite_awaiting_registration",
   "onsite_site_unchecked",
   "onsite_site_no_tracking",
+  "onsite_sticky_slot_taken",
 ] as const;
 export type OnsitePrereqCode = (typeof ONSITE_PREREQ_CODES)[number];
 
@@ -60,14 +84,15 @@ type Contact = { name: string } | null;
  * 下一步动作：Kumi 页的几步沿用落地页分析状态的动作（同一套 kind / allowed / contact / api / href）；其余：
  *   upgrade_plan 到 Ptengine 升级套餐（href）；recheck_plan 重新检查（api，成员以上）；reconnect 重新连接档案（档案 manage）；request_access 要档案的查看权限；
  *   restore_profile 到回收站恢复档案；use_all_visitors 人群改成全部访客；change_trigger 换一个出现时机；turn_off_ab 不做 A/B 测试（这三项改的是这条草稿，要对它 edit）；
- *   open_ptengine_settings 打开 Ptengine 档案设置（手动登记采集域名）；check_site 检测客户站追踪代码；install_tracking 安装说明；mark_installed 「我已通过标签管理器安装」
- *   （后三项由 Task 28 接上接口，api 在那之前为空）。allowed = 调用者自己能不能做，不能做时 contact 是该找谁。
+ *   choose_audience 换一个人群（画像没关联 / 人群没了 / 属于别的档案；api = 档案的人群列表）；edit_rules 改投放规则；change_placement 换位置或先停掉占位的那条；
+ *   open_ptengine_settings 打开 Ptengine 档案设置（手动登记采集域名）；check_site 检测客户站追踪代码（api）；install_tracking 安装说明；mark_installed 「我已通过标签管理器安装」（api）。
+ *   allowed = 调用者自己能不能做，不能做时 contact 是该找谁。
  */
 export type OnsitePrereqAction =
   | AnalysisAction
   | { kind: "upgrade_plan" | "open_ptengine_settings"; allowed: boolean; href: string; contact?: null }
   | { kind: "recheck_plan"; allowed: boolean; api: string; contact?: Contact }
-  | { kind: "restore_profile" | "use_all_visitors" | "change_trigger" | "turn_off_ab" | "check_site" | "install_tracking" | "mark_installed"; allowed: boolean; api?: string; contact?: Contact };
+  | { kind: "restore_profile" | "use_all_visitors" | "change_trigger" | "turn_off_ab" | "check_site" | "install_tracking" | "mark_installed" | "choose_audience" | "edit_rules" | "change_placement"; allowed: boolean; api?: string; contact?: Contact };
 
 /** 档案套餐里与站内触达有关的几项（getProfileNpPackageInfo.ptxPrivilege / ptxPrivilegeUsage；Ptengine backend np-package.service.ts buildPtxPrivilegeType） */
 export type OnsitePlanCaps = {
@@ -107,6 +132,8 @@ export type OnsitePrereq = {
   /** 套餐读到哪一步：read 读到了 / legacy_unknown 旧套餐体系且查不到（按旧规则放行）/ unchecked 没读到 / null 没走到这一步 */
   planState: "read" | "legacy_unknown" | "unchecked" | null;
   planCheckedAt: number | null;
+  /** 与正在投放的几条的冲突（同页同人群的弹窗：提醒；同页同位置的悬浮条：阻止，原因码 onsite_sticky_slot_taken）；没走到这一步时空 */
+  conflicts: OnsiteConflict[];
 };
 
 /** 新建对话框预判：页面 / 网址会落到哪个档案（derived = 推出来的；candidates = 推不出或推出多个时让人选的） */
@@ -153,3 +180,71 @@ export type OnsiteView = OnsiteSummary & {
   stoppedAt: number | null;
   permission: "view" | "edit" | "manage";
 };
+
+// ── 人群与规则（Task 28）──────────────────────────────────────────────
+
+/** 档案里的一个人群（本体「人群」对象 = Ptengine 分群）。规模（近 7 天访客）本体里还没有对应指标，不给数字 */
+export type OnsiteAudienceItem = { ref: OnsiteSegmentRef; name: string; rule: string | null; segmentId: string };
+export type OnsiteAudienceList = {
+  profile: { id: string; name: string; sid: string };
+  /** ready 本体里有「人群」类型；pending 类型还在本体草稿里等能发布公共本体的人发布（这时列表为空） */
+  ontology: "ready" | "pending";
+  items: OnsiteAudienceItem[];
+  /** 这次没能从 Ptengine 读到最新的分群（错误码，例如 ptengine_reconnect）：列表是本体里已有的 */
+  stale: string | null;
+};
+
+export type OnsitePersonaSuggestions = {
+  profile: { id: string; name: string; sid: string };
+  /** 画像现在关联的人群（有就直接用它） */
+  linked: { persona: string; segment: OnsiteSegmentRef; name: string } | null;
+  /** AI 推荐的 1–3 个（附一句依据：画像 JTBD ↔ 人群条件） */
+  segments: (OnsiteAudienceItem & { reason: string })[];
+  /** 人群都对不上时，按画像给的一组条件人群（只用能准确翻译的条件） */
+  conditions: { conditions: OnsiteCondition[]; reason: string } | null;
+  ontology: "ready" | "pending";
+  stale: string | null;
+};
+
+export type OnsiteSiteCheckResult = {
+  /** 行上的结论：found 找到了 / missing 没找到 / manual 人说已通过标签管理器安装 / null 未检测 */
+  siteCheck: OnsiteSiteCheck | null;
+  checkedAt: number | null;
+  /** 这一次的结果：unreachable = 页面打不开（结论不变，reason 是原因：timeout / HTTP_404 / too_many_redirects / refused …） */
+  outcome: OnsiteSiteCheck | "unreachable" | null;
+  reason: string | null;
+  /** 页面里有 Google 跟踪代码管理器：没找到时提示「可能装在标签管理器里」 */
+  tagManager: boolean;
+};
+
+/** 改人群 / 规则 / 客户站网址（草稿或已停止时；给了哪项改哪项）。baseUpdatedAt：读到时的 updatedAt，期间被别人改过 409 onsite_stale */
+export const onsiteTargetingSchema = z
+  .object({
+    baseUpdatedAt: z.number().int().optional(),
+    audience: onsiteAudienceSchema.optional(),
+    rules: rulesSchema.optional(),
+    siteUrl: z.string().min(1).max(2048).optional(),
+  })
+  .strict();
+export type OnsiteTargetingInput = z.infer<typeof onsiteTargetingSchema>;
+export type OnsiteTargetingResult = { view: OnsiteView; conflicts: OnsiteConflict[] };
+
+/** 企划里批量建（一个画像一条；共用投到哪、形式、出现时机） */
+export const onsitePersonaBatchSchema = z
+  .object({
+    planId: personaRefSchema.shape.planId,
+    personas: z.array(z.string().min(1).max(80)).min(1).max(10),
+    target: onsiteTargetSchema,
+    profileId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
+    form: z.enum(ONSITE_FORMS).optional(),
+    start: startSchema.optional(),
+  })
+  .strict();
+export type OnsitePersonaBatchInput = z.infer<typeof onsitePersonaBatchSchema>;
+
+export const onsitePersonaSuggestSchema = z.object({ planId: personaRefSchema.shape.planId, persona: z.string().min(1).max(80), profileId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/) }).strict();
+export const onsitePersonaLinkSchema = z
+  .object({ planId: personaRefSchema.shape.planId, persona: z.string().min(1).max(80), segment: segmentRefSchema.nullable(), onsiteId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional() })
+  .strict();
+
+export type { OnsiteRules };

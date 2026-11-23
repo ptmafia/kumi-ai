@@ -5,7 +5,7 @@
  * - 建草稿（createOnsiteDraft）：三个起点——本体人群（segment）/ 企划画像（persona）/ 一句话（sentence）；不调 Ptengine、不影响访客。
  *   档案由页面所在域名或客户站网址推出（profileFor：页面 → 域名 → 档案；网址 → 工作空间里绑了档案的同名域名 → 采集域名覆盖它的档案（coveredBy，与 Ptengine SDK 同口径）
  *   → 只有一个档案时就是它）；推不出或推出多个时要人选（409 onsite_profile_required，details.candidates），选了不一致的拒绝（400 onsite_profile_mismatch）。
- *   创意（Task 27）、人群解析与规则（Task 28）之后补上；新建时规则只有页面。
+ *   新建时规则按形式给默认值（shared/onsite/rules.ts defaultRules）；本体人群起点核对「是人群、属于推出的档案」，画像起点带上画像已关联的人群（Task 28）。
  * - 状态转移（transitionOnsite）一律条件写，只按 shared/onsite/schema.ts 的转移表放行；阶段与错误记在行上，资产摘要同步改写。
  * - 回收站：发布中 / 已排期 / 投放中 / 更新投放中的不能进回收站、不能彻底删除（409 onsite_live，先停止）；档案有这样的站内触达时也不能进回收站。
  */
@@ -36,6 +36,7 @@ import {
   type OnsiteStatus,
   type OnsiteTarget,
 } from "../../shared/onsite/schema.ts";
+import { defaultRules } from "../../shared/onsite/rules.ts";
 import type { OnsiteError, OnsiteProfileFor, OnsiteSummary, OnsiteView } from "../../shared/onsite/api.ts";
 
 const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
@@ -204,6 +205,7 @@ async function checkedStart(ctx: Context, input: CreateOnsiteInput): Promise<{ a
   if (input.start === "segment") {
     const r = segmentRefSchema.safeParse(input.ref);
     if (!r.success) fail(400, "从本体人群出发要选一个人群", undefined, { code: "onsite_ref_mismatch" });
+    // 是不是「人群」、属于不属于推出的档案：推出档案后核对（checkStartAgainstProfile）
     await getAsset(asUser(ctx), r.data!.ontologyId, { need: "view", kinds: ["ontology"], withData: false });
     const o = await repo(OntoObjects).findOne({ where: { id: r.data!.oid, workspaceId: ctx.workspaceId, ontologyId: r.data!.ontologyId }, select: { id: true, deletedAt: true } });
     if (!o || o.deletedAt) fail(404, "找不到这个人群：可能已被删除，刷新后再选", undefined, { code: "onsite_segment_not_found" });
@@ -215,7 +217,20 @@ async function checkedStart(ctx: Context, input: CreateOnsiteInput): Promise<{ a
   const plan = await loadPlan(ctx, r.data!.planId, "view");
   if (!plan.draft.messaging.personas.some((p) => p.name === r.data!.name)) fail(404, "企划里没有画像「{name}」：可能已被改名或删除，刷新后再选", { name: r.data!.name }, { code: "onsite_persona_not_found" });
   const persona = { planId: plan.asset.id, name: r.data!.name };
-  return { audience: { source: "persona", persona, segment: null }, personaRef: persona, label: persona.name };
+  // 画像已经关联了人群：先带上（属于不属于这条的档案，推出档案后核对；不属于就当作还没关联）
+  const linked = (plan.draft.personaAudiences ?? []).find((x) => x.persona === persona.name)?.segment ?? null;
+  return { audience: { source: "persona", persona, segment: linked }, personaRef: persona, label: persona.name };
+}
+
+/** 起点里的人群核对档案（Task 26 评审 M4）：本体人群要是「人群」且属于这条的档案；画像关联的人群不属于这个档案时不带（发布前要选） */
+async function audienceForProfile(workspaceId: string, a: OnsiteAudience, sid: string): Promise<OnsiteAudience> {
+  const { resolveSegment, failSegment } = await import("./audience.ts");
+  if (a.source === "segment") {
+    const r = await resolveSegment(workspaceId, a.segment, sid);
+    if (!r.ok) failSegment(r.code);
+  }
+  if (a.source === "persona" && a.segment && !(await resolveSegment(workspaceId, a.segment, sid)).ok) return { ...a, segment: null };
+  return a;
 }
 
 /**
@@ -245,8 +260,9 @@ export async function createOnsiteDraft(ctx: Context, raw: CreateOnsiteInput, ui
     if (!r.candidates.length) fail(409, "工作空间里还没有能用的 Ptengine 档案：先导入一个档案，再做站内触达", undefined, { code: "onsite_no_profile_available" });
     fail(409, "看不出这条要投在哪个档案上：请选一个档案", undefined, { code: "onsite_profile_required", details: { candidates: r.candidates } });
   }
+  const audience = await audienceForProfile(ctx.workspaceId, start.audience, profile!.sid);
   const form: OnsiteForm = input.form ?? "popup";
-  const pages = r.pageId ? [{ kind: "kumi_page", pageId: r.pageId }] : [{ kind: "url", match: "equals", value: r.siteUrl! }];
+  const rules = defaultRules(form, r.pageId ? [{ kind: "kumi_page", pageId: r.pageId }] : [{ kind: "url", match: "equals", value: r.siteUrl! }]);
   const name = (input.name ?? (start.label ? translate(ui, msg("「{name}」的站内触达"), { name: start.label }) : input.start === "sentence" ? input.brief! : translate(ui, msg("站内触达草稿")))).slice(0, 200);
   const t = now();
   let id = "";
@@ -266,13 +282,13 @@ export async function createOnsiteDraft(ctx: Context, raw: CreateOnsiteInput, ui
       error: null,
       start: input.start,
       brief: input.brief || null,
-      audience: JSON.stringify(start.audience),
+      audience: JSON.stringify(audience),
       personaRef: start.personaRef ? JSON.stringify(start.personaRef) : null,
       pageRefs: JSON.stringify(r.pageId ? [r.pageId] : []),
       siteUrl: r.siteUrl,
       siteCheck: null,
       siteCheckedAt: null,
-      rules: JSON.stringify({ pages }),
+      rules: JSON.stringify(rules),
       creativeSha: null,
       creativeRev: 0,
       publishedRev: null,

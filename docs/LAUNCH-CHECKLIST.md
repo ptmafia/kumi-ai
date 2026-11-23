@@ -123,6 +123,12 @@
 - **区块数据延迟常量按 Ptengine 答复调**〔Ptengine 答复后〕（检查点 CP-3 / PQ-7，计划 Task 13）：`shared/landing-pages/block-metrics.ts` 的 `BLOCK_DATA_DELAY_MIN = 30`——区块配置写进去（或这一版上线）后多少分钟内算「采集中」，发布页与编辑器写「通常 N 分钟后有区块数据」、到点自动刷新都用它。Ptengine 答复「从采集到区块数据可查要多久、当天数据何时稳定」后改这个常量（文案不用改）；同时确认「这一版上线以来」按档案时区按日取数时，上线当天发布前的访问也会计入（Ptengine 只收日期）是否可以接受。
 - **本月 PV 用量接口到位后在发布页加一行**〔Ptengine 答复后〕（检查点 CP-6 / PQ-9，计划 Task 10 / 14）：现在没有读「档案本月 PV 用量 / 上限」的接口，发布页「Ptengine 分析」与导入完成页只写「这页的访问计入档案「X」的月 PV 配额」，不显示数字。接口到位后：核对它只读、按 sid 取数，加进 `proxy.ts` 的读白名单（或服务端内部读），在「Ptengine 分析」脚注显示「本月已用 N / 上限 M」，接近上限（例如 80%）时提示；超了整个档案停采（设计 §7 风险 2）要明说。
 - **页面分析的流式读接口加回白名单前先做归属校验**〔做 Ptengine 热图 AI 分析时〕（沿用上面「代理本期只读」一条）：`/api/page-analysis/{block-insight,ai-analysis/single,ai-analysis/compare}/stream` 现在不在 `READ_REST` 里。要加回时：block-insight 按 summaryId / blockId 取数，Ptengine 不比对 sid——先经代理读出这个 summary 属于本档案（同一档案、同一地址）再放行，ai-analysis 的 `input.sid` / `inputs[].sid` 逐个核对；这三个接口会消耗 Ptengine AI 额度，界面要说明会计 Ptengine 额度（设计 §3.4）；补越权失败用例（别的档案的 summaryId 403）。第 2 期 Kumi 用自己的模型读 Ptengine 原始数据，没有用到它们。
+- **站内触达的人群与规则：真实投放前核对的几项**〔测试环境写授权后，随第 5 期真实验收（设计 §9.16 第 2 条）〕（计划 Task 28；规则翻译在 `shared/onsite/rules.ts engageTargeting`，依据 Ptengine origin/develop 源码，分群列表形状已用测试账号只读核对）：
+  - **国家 / 地区的取值**：条件人群的 `country` 原样下发 Ptengine 词表里的值（界面从档案词表里选）；backend 测试里同时出现 `JP` 与 `United States` 两种写法，真实投放前在测试环境核对 collector 存的是哪种，必要时界面只允许从词表选。
+  - **「每 N 天 1 次」「N 秒后自动收起」没有提供**：Ptengine 存得下 `day` / `closeDay` 频次，但 SDK 只执行 `session`，collector 是否执行无法从源码确认；SDK 也没有自动收起。Ptengine 答复投放端执行这两项后再加进规则（`rulesSchema`）。
+  - **想离开时（exit intent）投到全部设备**：Ptengine 的触发条件是记录级、多个条件取先到的，没法按设备分开；现在写成「想离开」或「停留 N 秒」先到者，电脑上停留 N 秒也会出现（翻译结果的 notes 里如实标出，界面要说明）。若要电脑只按想离开、手机按停留，需要拆成两条（只 PC / 只手机），或等 Ptengine 支持按终端的触发。
+  - **5.0 的人群编号**：`PTENGINE_ONSITE_V5` 打开前，本体「人群」要改为同步 5.0 的分群（`userSegments`，user_segment 表，与 4.0 usergroup 表不是同一套编号），`v5AudienceNode` 才能直接用 `userSegmentId`。
+  - **人群规模**：本体里还没有「人群近 7 天访客」指标，选择器与确认卡不显示数字（设计：没有就不显示）。Ptengine 若提供按分群的访客数读法（`getUserGroupConfigs` 的 users / actives 口径待确认），再接成指标。
 
 ### CP-14 待授权的测试环境写操作（第 1–3 期汇总）
 

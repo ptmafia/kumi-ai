@@ -343,3 +343,15 @@
   why: 改流量 / 停止确认卡（traffic-plan / stop-plan）blocking 里的一项的 code，卡照常 200 返回；真正开始时是 abtest_running_blocked
 - code: abtest_traffic_same
   why: 改流量确认卡 blocking 里的一项的 code（新比例和现在一样），卡照常 200 返回；真正开始时是 abtest_running_blocked
+- code: onsite_audience_invalid
+  why: 站内触达前提检查的原因码（shared/onsite/api.ts ONSITE_PREREQ_CODES，OnsitePrereq.code）：这条的人群在库里读不出来，界面按码显示并给「改成全部访客」，不是 HTTP 错误码
+- code: onsite_rules_invalid
+  why: 站内触达前提检查的原因码（OnsitePrereq.code，reason 是规则的问题码）与翻译失败码：规则读不出来或互相矛盾，界面按码显示并给「改投放规则」，不是 HTTP 错误码
+- code: onsite_persona_unlinked
+  why: 站内触达前提检查的原因码（OnsitePrereq.code）：从画像出发还没选人群，界面给「选人群」（AI 推荐），不是 HTTP 错误码
+- code: onsite_segment_missing
+  why: 站内触达前提检查的原因码（OnsitePrereq.code）与人群解析结果：人群对象没了（Ptengine 里删了分群），界面给「换人群 / 全部访客」；建草稿、改人群时对外报 onsite_segment_not_found
+- code: onsite_rules_end_passed
+  why: 投放规则翻译成 Ptengine 字段时的问题码（shared/onsite/rules.ts engageTargeting）：排期结束时间已过，由发布编排（Task 29）按步骤记在行上并给「改排期」，不是 HTTP 错误码
+- code: onsite_rules_page_unpublished
+  why: 投放规则翻译成 Ptengine 字段时的问题码：规则里的 Kumi 页还没发布在客户域名上（前提检查先给 onsite_page_not_on_domain），由发布编排记在行上，不是 HTTP 错误码

@@ -2,13 +2,16 @@
  * 站内触达的前提检查（计划 2026-11-22-ptengine-native Task 26；设计 §9.7、§9.9、§9.16-8；检查点 CP-18）。与 A/B 测试的 abTestPrereq、落地页的 analysisState 同一个风格：
  * 按顺序取第一个不满足的，给原因码（shared/onsite/api.ts ONSITE_PREREQ_CODES）与下一步动作（allowed = 调用者自己能不能做，不能做时 contact 是该找谁）。
  *
+ *   0. 人群与规则严格读（读坏 → onsite_audience_invalid / onsite_rules_invalid；规则互相矛盾也是 onsite_rules_invalid，reason = 问题码）；
  *   1. 档案：在、不在回收站、调用者看得到 → onsite_no_profile（reason missing / trashed / no_access）；
+ *   1b. 人群（Task 28）：画像还没选人群 → onsite_persona_unlinked；人群对象没了 / 不是人群 / 属于别的档案 → onsite_segment_missing / _not_audience / _other_profile；
  *   2. 档案连接正常 → onsite_profile_reconnect（读套餐时凭证被拒也落到这里）；
  *   3. 套餐（server/integrations/ptengine/package.ts，以档案连接凭证内部只读）：没读到 → onsite_plan_unchecked；查不到套餐 / 施策数上限是 0 → onsite_plan_excludes_onsite；
  *      还没在 Ptengine 建记录且施策数到上限 → onsite_plan_campaign_limit；这条用到的能力套餐不含 → onsite_plan_excludes_audience / _js_trigger / _ab（onsiteNeeds）；
  *   4. 投放目标——Kumi 页：复用落地页的分析状态（页面在档案域名上、域名绑的就是这个档案、等 Ptengine 登记），动作原样沿用；
- *      客户站：主机名在档案采集范围（coveredBy，与 Ptengine SDK 同口径；工作空间里同名域名绑了这个档案时按它的登记状态）→ 追踪代码检测（Task 28 写 siteCheck；
+ *      客户站：主机名在档案采集范围（coveredBy，与 Ptengine SDK 同口径；工作空间里同名域名绑了这个档案时按它的登记状态）→ 追踪代码检测（server/onsite/sitecheck.ts 写 siteCheck；
  *      还没检测是「未检测」而不是放行）。
+ *   4b. 冲突（Task 28）：同页同位置已有投放中的悬浮条 → onsite_sticky_slot_taken；同页同人群的弹窗只放进 conflicts 提醒。
  *   5. 接口代际：v1 一律 4.0；开关 PTENGINE_ONSITE_V5 打开、档案在 5.0 发布名单且开通了新版分析时 5.0（onsiteEngageVersionFor）。
  */
 import { ApiError, fail, ROLE_RANK, type Context } from "../store";
@@ -18,7 +21,9 @@ import { getAsset } from "../assets/repo.ts";
 import { rateLimit } from "../cluster/ratelimit.ts";
 import { ptengineOnsiteV5, ptengineV5PublishSids } from "../config.ts";
 import { coveredBy } from "../../shared/domains/host.ts";
-import { jsonOfRow, onsiteNeeds, parseAudience, type OnsiteEngageVersion, type OnsiteSiteCheck } from "../../shared/onsite/schema.ts";
+import { jsonOfRow, onsiteNeeds, parseAudience, type OnsiteEngageVersion, type OnsiteForm, type OnsiteSiteCheck } from "../../shared/onsite/schema.ts";
+import { parseRules, rulesProblem, type OnsiteConflict } from "../../shared/onsite/rules.ts";
+import { resolveAudience } from "./audience.ts";
 import type { OnsitePlanCaps, OnsitePrereq, OnsitePrereqAction, OnsitePrereqCode, OnsiteTargetView } from "../../shared/onsite/api.ts";
 import type { AnalysisStateKind } from "../../shared/landing-pages/block-metrics.ts";
 import type { LoadedProfile } from "../integrations/ptengine/profiles.ts";
@@ -84,10 +89,10 @@ export async function recheckOnsitePrereq(ctx: Context, id: string): Promise<Ons
 
 async function prereqOf(ctx: Context, asset: Awaited<ReturnType<typeof getAsset>>, row: OnsiteMessageRow, o: { fresh?: boolean }): Promise<OnsitePrereq> {
   const ws = ctx.workspaceId;
-  const rules = jsonOfRow<unknown>(row.rules, {});
-  // 人群严格读：读坏了给原因码拒绝，绝不当成全部访客
+  // 规则与人群严格读：读坏了给原因码拒绝，绝不当成「全部页面 / 全部访客」投出去
+  const rules = parseRules(row.rules);
   const audience = parseAudience(row.audience);
-  const needs = onsiteNeeds(audience ?? { source: "all" }, rules);
+  const needs = onsiteNeeds(audience ?? { source: "all" }, rules ?? {});
   const editor = ROLE_RANK[ctx.role] >= ROLE_RANK.editor;
   const member = ROLE_RANK[ctx.role] >= ROLE_RANK.member;
   const msgEdit = editor && canEdit(asset.permission);
@@ -99,6 +104,7 @@ async function prereqOf(ctx: Context, asset: Awaited<ReturnType<typeof getAsset>
   let plan: OnsitePlanCaps | null = null;
   let planCheckedAt: number | null = null;
   let planState: OnsitePrereq["planState"] = null;
+  let conflicts: OnsiteConflict[] = [];
   const out = (code: OnsitePrereqCode | null, reason: string | null, actions: OnsitePrereqAction[], engageVersion: OnsiteEngageVersion | null = null): OnsitePrereq => ({
     id: row.id,
     ok: code === null,
@@ -112,6 +118,7 @@ async function prereqOf(ctx: Context, asset: Awaited<ReturnType<typeof getAsset>
     plan,
     planState,
     planCheckedAt,
+    conflicts,
   });
   const recheck: OnsitePrereqAction = { kind: "recheck_plan", allowed: member, api: `/onsite-messages/${row.id}/prereq/recheck`, contact: member ? null : await nameOf(asset.ownerId) };
   /** 看不到档案时找谁：这条的所有者（就是自己时找工作空间所有者） */
@@ -122,7 +129,11 @@ async function prereqOf(ctx: Context, asset: Awaited<ReturnType<typeof getAsset>
   };
 
   // 0. 这条自己的人群读不出来（库里那一格坏了）：先改人群
-  if (!audience) return out("onsite_audience_invalid", null, [{ kind: "use_all_visitors", allowed: msgEdit, contact: msgEdit ? null : await nameOf(asset.ownerId) }]);
+  const editAction = async (kind: "use_all_visitors" | "edit_rules" | "choose_audience" | "change_placement", api?: string): Promise<OnsitePrereqAction> => ({ kind, allowed: msgEdit, ...(api ? { api } : {}), contact: msgEdit ? null : await nameOf(asset.ownerId) });
+  if (!audience) return out("onsite_audience_invalid", null, [await editAction("use_all_visitors")]);
+  if (!rules) return out("onsite_rules_invalid", null, [await editAction("edit_rules")]);
+  const bad = rulesProblem(rules, row.form as OnsiteForm);
+  if (bad) return out("onsite_rules_invalid", bad.code, [await editAction("edit_rules")]);
 
   // 1. 档案
   const profAsset = await repo(Assets).findOne({ where: { id: row.profileAssetId, workspaceId: ws }, select: { id: true, ownerId: true, deletedAt: true } });
@@ -144,6 +155,10 @@ async function prereqOf(ctx: Context, asset: Awaited<ReturnType<typeof getAsset>
   profile = { id: p.asset.id, name: p.asset.name, sid: p.row.sid };
   const reconnect = async (pr: LoadedProfile) =>
     out("onsite_profile_reconnect", pr.row.statusReason ?? null, [{ kind: "reconnect", allowed: pr.asset.permission === "manage" && !ctx.apiKeyId, contact: pr.asset.permission === "manage" && !ctx.apiKeyId ? null : await profileOwner() }]);
+
+  // 1b. 人群：本体人群要还在、是「人群」、属于这个档案；画像要选好人群
+  const ra = await resolveAudience(ws, audience, p.row.sid);
+  if (!ra.ok) return out(ra.code as OnsitePrereqCode, null, [await editAction("choose_audience", `/onsite-messages/audiences?profileId=${encodeURIComponent(p.asset.id)}`), await editAction("use_all_visitors")]);
 
   // 2. 连接
   if (p.row.status !== "connected" || !p.row.secret) return reconnect(p);
@@ -177,20 +192,29 @@ async function prereqOf(ctx: Context, asset: Awaited<ReturnType<typeof getAsset>
 
   // 4. 投放目标
   if (target.kind === "page") {
+    // 规则里的每一页都要满足（第一个不满足的那页放进 target）
     const { analysisState } = await import("../landing-pages/block-metrics.ts");
-    let state;
-    try {
-      state = await analysisState(ctx, target.pageId);
-    } catch (e) {
-      if (!(e instanceof ApiError && (e.status === 403 || e.status === 404))) throw e;
-      return out("onsite_page_missing", null, []);
+    for (const pageId of pages) {
+      let state;
+      try {
+        state = await analysisState(ctx, pageId);
+      } catch (e) {
+        if (!(e instanceof ApiError && (e.status === 403 || e.status === 404))) throw e;
+        target = { kind: "page", pageId, name: null, analysis: null, url: null };
+        return out("onsite_page_missing", null, []);
+      }
+      const name = (await repo(Assets).findOne({ where: { id: pageId, workspaceId: ws }, select: { id: true, name: true } }))?.name ?? null;
+      target = { kind: "page", pageId, name, analysis: state.state, url: state.url };
+      // 页面所在域名绑的是别的档案：这条属于且只属于建草稿时定下的档案
+      if (state.profile && state.profile.id !== p.asset.id) return out("onsite_page_other_profile", null, []);
+      const step = PAGE_STEP[state.state];
+      if (step) return out(step, step === "onsite_profile_reconnect" ? state.reason : state.state, state.actions);
     }
-    const name = (await repo(Assets).findOne({ where: { id: target.pageId, workspaceId: ws }, select: { id: true, name: true } }))?.name ?? null;
-    target = { kind: "page", pageId: target.pageId, name, analysis: state.state, url: state.url };
-    // 页面所在域名绑的是别的档案：这条属于且只属于建草稿时定下的档案
-    if (state.profile && state.profile.id !== p.asset.id) return out("onsite_page_other_profile", null, []);
-    const step = PAGE_STEP[state.state];
-    if (step) return out(step, step === "onsite_profile_reconnect" ? state.reason : state.state, state.actions);
+    if (pages.length > 1) {
+      const first = pages[0]!;
+      const st = await analysisState(ctx, first);
+      target = { kind: "page", pageId: first, name: (await repo(Assets).findOne({ where: { id: first, workspaceId: ws }, select: { id: true, name: true } }))?.name ?? null, analysis: st.state, url: st.url };
+    }
   } else {
     const host = target.host;
     const dom = host ? await repo(Domains).findOne({ where: { host, workspaceId: ws }, select: { id: true, profileAssetId: true, ptengineReg: true } }) : null;
@@ -207,11 +231,21 @@ async function prereqOf(ctx: Context, asset: Awaited<ReturnType<typeof getAsset>
       return out("onsite_awaiting_registration", "host_not_covered", [{ kind: "open_ptengine_settings", allowed: true, href: ptengineAppUrl(p.row.sid), contact: null }, recheck]);
     }
     target = { ...target, covered: true };
-    // 客户站追踪代码检测（Task 28 写 siteCheck 并接上 check_site / mark_installed 的接口）：还没检测是「未检测」，不当作通过
-    if (target.siteCheck === null) return out("onsite_site_unchecked", null, [{ kind: "check_site", allowed: msgEdit, contact: msgEdit ? null : await nameOf(asset.ownerId) }]);
+    // 客户站追踪代码检测（server/onsite/sitecheck.ts 写 siteCheck）：还没检测是「未检测」，不当作通过
+    const siteApi = `/onsite-messages/${row.id}/site-check`;
+    if (target.siteCheck === null) return out("onsite_site_unchecked", null, [{ kind: "check_site", allowed: msgEdit, api: siteApi, contact: msgEdit ? null : await nameOf(asset.ownerId) }]);
     if (target.siteCheck === "missing")
-      return out("onsite_site_no_tracking", null, [{ kind: "install_tracking", allowed: true, contact: null }, { kind: "mark_installed", allowed: msgEdit, contact: msgEdit ? null : await nameOf(asset.ownerId) }]);
+      return out("onsite_site_no_tracking", null, [
+        { kind: "install_tracking", allowed: true, contact: null },
+        { kind: "mark_installed", allowed: msgEdit, api: `${siteApi}/manual`, contact: msgEdit ? null : await nameOf(asset.ownerId) },
+        { kind: "check_site", allowed: msgEdit, api: siteApi, contact: msgEdit ? null : await nameOf(asset.ownerId) },
+      ]);
   }
+
+  // 4b. 冲突：同页同位置的悬浮条阻止；同页同人群的弹窗只提醒（放在 conflicts 里）
+  const { onsiteConflictsFor } = await import("./rules.ts");
+  conflicts = await onsiteConflictsFor(ws, row);
+  if (conflicts.some((c) => c.level === "block")) return out("onsite_sticky_slot_taken", null, [await editAction("change_placement")]);
 
   // 5. 接口代际
   return out(null, null, [], (row.engageVersion as OnsiteEngageVersion | null) ?? onsiteEngageVersionFor(p.row.sid, p.row.v5Status));

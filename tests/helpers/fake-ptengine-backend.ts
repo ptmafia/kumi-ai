@@ -146,6 +146,8 @@ export type FakeBackend = {
   legacyPackages: Map<string, { campaigns: number; useABTest: boolean; campaignsUsed?: number }>;
   /** 下一次 getProfileNpPackageInfo 回这个错误码（200 + errors） */
   packageFail: string | null;
+  /** 档案的分群（按 sid；getUserGroupListByProfileId 按请求头 sid 取，backend usergroup.graphql:45-57、:68；source "default" 是自带的「全部访客」） */
+  userGroups: Map<string, { id: string; name: string; source?: string; description?: string; status?: number }[]>;
   /** 体验记录（按 id） */
   engages: Map<string, FakeEngage>;
   /** 5.0 幂等键 → 记录 id（键 = sid:key） */
@@ -218,6 +220,7 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
     packages: new Map(),
     legacyPackages: new Map(),
     packageFail: null,
+    userGroups: new Map(),
     engages: new Map(),
     assembleKeys: new Map(),
     engagePlanLimit: new Set(),
@@ -484,6 +487,13 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
           if (m) out[g] = Object.fromEntries(Object.entries(full[g]).filter(([k]) => new RegExp(`\\b${k}\\b`).test(m[1])));
         }
         return json(res, 200, { data: { getProfileNpPackageInfo: out } });
+      }
+      // 档案的分群（不带参数，按请求头 sid；只回状态有效的）
+      if (/\bgetUserGroupListByProfileId\b/.test(q)) {
+        const sid = String(req.headers.sid ?? "");
+        // 形状按测试环境只读核对（2026-11-23）：status 是数字 1、content 是对象、description 没写时是空串；一个档案可能有多个 source "default"
+        const list = (state.userGroups.get(sid) ?? []).filter((g) => (g.status ?? 1) === 1);
+        return json(res, 200, { data: { getUserGroupListByProfileId: list.map((g) => ({ id: g.id, name: g.name, source: g.source ?? "custom", content: { logic: "and" }, description: g.description ?? "", status: g.status ?? 1 })) } });
       }
       // 旧套餐（新套餐体系里没有的档案）
       if (/\bgetProfilePackage\s*\(/.test(q)) {

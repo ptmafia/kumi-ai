@@ -6,9 +6,10 @@
  * - 状态：draft 草稿（不影响访客，可删）→ publishing 发布中 → scheduled 已排期 | live 投放中 → updating 更新投放中 → stopped 已停止。
  *   转移一律条件写（WHERE status = 原状态，server/onsite/service.ts transitionOnsite）；阶段与错误记在行上（onsite_messages.stage / error）。
  * - 一条 = 一个人群 + 一份创意 + 一组投放规则；属于且只属于一个档案（由页面所在域名或客户站网址推出，推不出时才选）。
- * - 人群与规则的完整写法由 Task 28（shared/onsite/rules.ts）定义；这里只定人群来源与引用、页面目标，以及前提检查要看的「这条用到了哪些套餐能力」。
+ * - 规则与条件人群的写法在 shared/onsite/rules.ts（Task 28）；这里定人群来源与引用、页面目标，以及前提检查要看的「这条用到了哪些套餐能力」。
  */
 import { z } from "zod";
+import { conditionsSchema, type OnsiteCondition } from "./rules.ts";
 
 export const ONSITE_KIND = "onsite_message" as const;
 
@@ -59,7 +60,7 @@ export const personaRefSchema = z.object({ planId: assetId, name: z.string().min
 export type OnsitePersonaRef = z.infer<typeof personaRefSchema>;
 
 /**
- * 人群（设计 §9.7；一条一个人群）：全部访客 / 本体人群 / 企划画像（关联了人群时 segment 有值）/ 条件人群（条件由 Task 28 定义与校验）。
+ * 人群（设计 §9.7；一条一个人群）：全部访客 / 本体人群 / 企划画像（segment = 这条用的人群：建草稿时带上画像已关联的，采用推荐时同时写进这条与画像）/ 条件人群。
  * 除全部访客外都要档案套餐含按人群投放（useCampaignUserGroupAndSession：Ptengine 的「分群」与「访问条件」两种定向都由它管，
  * ptengine-frontend apps/experience/src/components/campaign/setting/CampaignSetting.vue:321-333 USE_CAMPAIN_USERGROUPS / USE_CAMPAIN_SESSION 都映射到它）。
  */
@@ -67,7 +68,7 @@ export type OnsiteAudience =
   | { source: "all" }
   | { source: "segment"; segment: OnsiteSegmentRef }
   | { source: "persona"; persona: OnsitePersonaRef; segment: OnsiteSegmentRef | null }
-  | { source: "condition"; conditions: unknown[] };
+  | { source: "condition"; conditions: OnsiteCondition[] };
 
 /** 页面目标：Kumi 落地页（页面换地址后规则跟着走，Task 28）或客户站网址 */
 export const onsiteTargetSchema = z.union([z.object({ pageId: assetId }).strict(), z.object({ url: z.string().min(1).max(2048) }).strict()]);
@@ -112,9 +113,11 @@ const audienceSchema = z.union([
   z.object({ source: z.literal("all") }).strict(),
   z.object({ source: z.literal("segment"), segment: segmentRefSchema }).strict(),
   z.object({ source: z.literal("persona"), persona: personaRefSchema, segment: segmentRefSchema.nullable() }).strict(),
-  // 条件的写法由 Task 28 定义与校验；这里只认外形
-  z.object({ source: z.literal("condition"), conditions: z.array(z.unknown()) }).strict(),
+  // 条件人群：只收 Kumi 能确定翻译的几种条件（shared/onsite/rules.ts conditionSchema）
+  z.object({ source: z.literal("condition"), conditions: conditionsSchema }).strict(),
 ]);
+/** 人群的写法（改人群的接口、Agent 工具共用） */
+export const onsiteAudienceSchema = audienceSchema;
 
 /**
  * 严格读人群（前提检查、发布用）：库里那一格不是合法的人群就返回 null——调用方给原因码拒绝（onsite_audience_invalid），

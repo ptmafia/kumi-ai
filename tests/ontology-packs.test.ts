@@ -344,7 +344,7 @@ test("合并两个广告包：campaign 只有一个类型、两个来源；平�
   for (const p of ["shopify", "ga4", "ptengine"] as StandardPlatform[]) d = mergeDefs(d, frag(p));
   assert.deepEqual(validate(d), []);
   assert.deepEqual(lintDef(d).filter((i) => i.severity === "error" || i.code === "lint_no_description"), []);
-  assert.deepEqual(d.types.map((t) => t.name).sort(), ["ab_test", "ab_test_daily", "ab_test_variant", "ad_account", "ad_spend_daily", "campaign", "campaign_landing", "campaign_param", "campaign_visit_daily", "channel_visit_daily", "customer", "goal_conversion_daily", "landing_page_block", "landing_page_daily", "landing_page_visit_daily", "order", "product", "product_variant", "session_daily", "shop", "site_visit_daily"]);
+  assert.deepEqual(d.types.map((t) => t.name).sort(), ["ab_test", "ab_test_daily", "ab_test_variant", "ad_account", "ad_spend_daily", "audience_segment", "campaign", "campaign_landing", "campaign_param", "campaign_visit_daily", "channel_visit_daily", "customer", "goal_conversion_daily", "landing_page_block", "landing_page_daily", "landing_page_visit_daily", "order", "product", "product_variant", "session_daily", "shop", "site_visit_daily"]);
 });
 
 test("合并进已有公共本体：不改用户写的标题和说明、已有指标不覆盖；只补缺的属性、来源、选项；产出变更（ChangeOp）", () => {

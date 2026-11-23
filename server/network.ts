@@ -89,6 +89,8 @@ export async function validateUrl(value: string) {
     fail(
       400,
       "这个地址在本地或内网，不能直接访问。如需连接，请联系平台管理员放行。",
+      undefined,
+      { code: "private_address" },
     );
   return { url: u!, addresses };
 }

@@ -13,6 +13,9 @@
 // A/B 测试（v4，计划 2026-11-22-ptengine-native Task 23；设计 §4.5）：「A/B 测试」「测试版本」「测试日成绩」三个 Kumi 原生类型（Kumi 自己写对象，
 // 写法与「落地页每日数据」相同：server/abtests/ontology.ts 的可恢复定时任务 abtest_daily 按 Ptengine 的 A/B 报告写；对象编号由测试 + 版本 + 日期定，重跑幂等）。
 // 每行带「站点」（档案 sid，C1 的 site.site_id）；「A/B 测试 → 落地页」两边都在本体里才连（templates/index.ts withSiteLinks、landing-pages/ontology.ts）。
+// 人群（v5，计划 2026-11-22-ptengine-native Task 28；设计 §9.7）：「人群」= 档案里的 Ptengine 分群（Ptengine 在访客浏览器之外按访问行为判定谁属于它），
+// Kumi 原生类型、每行带「站点」（档案 sid）与分群编号，主键 [site, segment_id]（两个站点不会撞键，C1 的 site.site_id 可直接外键连）；
+// 由 server/onsite/audience.ts 从档案的分群列表同步（只读 Ptengine），站内触达按它投放（USER_GROUP），企划画像可以关联它。
 // 写类能力（站内弹窗、A/B、个性化）Ptengine MCP 现在还没开放：数据包不预设动作；平台在 MCP 里加了写类工具后，
 // 连接测试刷新出工具清单，就能用 ptengine.<工具名> 绑成本体动作（走确认卡，见 shared/ontology/standard-actions.ts mcpWriteRef）。
 import { msg } from "../../../shared/i18n/index.ts";
@@ -21,7 +24,7 @@ import type { IntegrationAction } from "../../../shared/types.ts";
 import { metric, prop, txOf, type Tx } from "./build.ts";
 import type { PackFragmentInput, PlatformPack } from "./types.ts";
 
-export const PTENGINE_PACK_VERSION = "4";
+export const PTENGINE_PACK_VERSION = "5";
 const pack = { platform: "ptengine" as const, version: PTENGINE_PACK_VERSION };
 const NONE = { style: "none" as const, param: "" };
 
@@ -187,6 +190,32 @@ function blockMetrics(tx: Tx, o: PackFragmentInput): MetricDef[] {
       format: "number",
     }),
   ];
+}
+
+// ── 人群（v5）──────────────────────────────────────────────────────
+
+export const AUDIENCE_TYPE = "audience_segment";
+export function audienceType(tx: Tx): ObjectTypeDef {
+  return {
+    name: AUDIENCE_TYPE,
+    title: tx(msg("audience::人群")),
+    synonyms: ["人群", "分群", "受众", "访客分群", "segment", "audience", "user group", "セグメント", "オーディエンス", "ユーザーグループ"],
+    description: tx(
+      msg("网站访客里按访问行为圈出来的一群人（Ptengine 分群，例如「来过 2 次以上、看过试用装、没提交表单」）：谁属于这个人群由 Ptengine 在访客访问时判定。对某一群人说话（站内触达的弹窗 / 悬浮条）、企划画像对应到真实访客，就用它。"),
+    ),
+    kind: "entity",
+    origin: "native",
+    storage: "stored",
+    primaryKey: ["site", "segment_id"],
+    titleProperty: "name",
+    properties: [
+      prop(tx, "name", "text", msg("audience::人群名"), msg("人群在 Ptengine 里的名字。"), { required: true, index: true }),
+      prop(tx, "rule", "text", msg("audience::条件"), msg("这群人是怎么圈出来的（Ptengine 分群的说明，例如「来过 ≥ 2 次 · 看过 CICA 试用装 · 没提交领取表单」）；Ptengine 里没写说明时为空。")),
+      prop(tx, "site_name", "text", msg("所属站点"), msg("这个人群属于哪个站点（Ptengine 档案）：访客身份按站点算，一个人群只在它的站点上有效。")),
+      prop(tx, "site", "identifier", msg("站点编号"), msg("所属站点在 Ptengine 里的档案编号（技术细节，按站点筛选、关联时用）。"), { required: true, index: true }),
+      prop(tx, "segment_id", "identifier", msg("分群编号"), msg("这个人群在 Ptengine 里的分群编号（技术细节，投放时按它引用）。"), { required: true }),
+    ],
+  };
 }
 
 // ── A/B 测试（v4）──────────────────────────────────────────────────────
@@ -513,6 +542,7 @@ export const ptenginePack: PlatformPack = {
       },
       blockType(tx, o.integration),
       ...ab.types,
+      audienceType(tx),
     ];
     const daily_dims = (...xs: string[]) => [...xs, "date"];
     const ratio = (name: string, title: string, synonyms: string[], description: string, numerator: string, denominator: string, dimensions: string[], format: "percent" | "number" = "percent") =>

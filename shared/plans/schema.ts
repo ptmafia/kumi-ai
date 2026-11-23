@@ -142,7 +142,12 @@ export type WireframeSection = { name: string; html: string };
 export type Wireframe = { sections: WireframeSection[]; inputDigest?: string };
 
 export type PlanHandoff = { pageId: string; planRev: number; at: number; act: PlanAct };
-export type PlanDraft = { v: 1; intake: PlanIntake; messaging: Messaging; outline: Outline; wireframe: Wireframe; handoffs: PlanHandoff[] };
+/**
+ * 画像 ↔ 人群（计划 2026-11-22-ptengine-native Task 28；设计 §9.7、§9.13）：画像对应到本体里的哪个「人群」（Ptengine 分群）。可选——没有关联时不写这一项，企划与原来一样。
+ * 站内触达从画像出发时用它；关联 / 取消是一笔企划修订（可撤回）。按画像名对应（画像在企划里按名字唯一）；画像不在了，关联随之不算。
+ */
+export type PersonaAudience = { persona: string; segment: { ontologyId: string; oid: string }; name: string };
+export type PlanDraft = { v: 1; intake: PlanIntake; messaging: Messaging; outline: Outline; wireframe: Wireframe; handoffs: PlanHandoff[]; personaAudiences?: PersonaAudience[] };
 export type PlanActContent = { messaging: Messaging; outline: Outline; wireframe: Wireframe };
 
 /**
@@ -371,7 +376,29 @@ export function emptyDraft(lang: PlanLang = "zh"): PlanDraft {
 
 export function normalizeDraft(raw: unknown, fallbackLang: PlanLang = "zh"): PlanDraft {
   const d = obj(raw);
-  return { v: 1, intake: normalizeIntake(d.intake, fallbackLang), messaging: normalizeMessaging(d.messaging), outline: normalizeOutline(d.outline), wireframe: normalizeWireframe(d.wireframe), handoffs: normalizeHandoffs(d.handoffs) };
+  const messaging = normalizeMessaging(d.messaging);
+  const out: PlanDraft = { v: 1, intake: normalizeIntake(d.intake, fallbackLang), messaging, outline: normalizeOutline(d.outline), wireframe: normalizeWireframe(d.wireframe), handoffs: normalizeHandoffs(d.handoffs) };
+  const links = normalizePersonaAudiences(d.personaAudiences, messaging.personas);
+  if (links.length) out.personaAudiences = links;
+  return out;
+}
+
+// i18n-ignore：结构 · 资产 / 本体对象编号的字符集（与语言无关）
+const REF_ID_RE = /^[A-Za-z0-9_:-]{1,128}$/;
+/** 画像 ↔ 人群：只留现在还在的画像、每个画像一条、编号合法的 */
+export function normalizePersonaAudiences(raw: unknown, personas: Persona[]): PersonaAudience[] {
+  const names = new Set(personas.map((p) => p.name));
+  const out: PersonaAudience[] = [];
+  for (const x of arr(raw)) {
+    const o = obj(x);
+    const seg = obj(o.segment);
+    const persona = str(o.persona, LIM.name);
+    const ontologyId = str(seg.ontologyId, 128);
+    const oid = str(seg.oid, 128);
+    if (!names.has(persona) || !REF_ID_RE.test(ontologyId) || !REF_ID_RE.test(oid) || out.some((y) => y.persona === persona)) continue;
+    out.push({ persona, segment: { ontologyId, oid }, name: str(o.name, 200) });
+  }
+  return out;
 }
 
 export function parseDraft(text: string | null | undefined, fallbackLang: PlanLang = "zh"): PlanDraft {

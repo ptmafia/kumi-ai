@@ -337,3 +337,37 @@ export function ptengineAppUrl(sid: string, env: NodeJS.ProcessEnv = process.env
   if (/\.ptengine\.jp$/i.test(host)) return `https://x.ptengine.jp/${sid}`;
   return `https://x.ptengine.com/${sid}`;
 }
+
+// ── 档案的分群列表（只读；计划 2026-11-22-ptengine-native Task 28，站内触达的人群）──────────────
+
+/**
+ * 4.0 体验记录按人群投放引用的分群（usergroup 表）：getUserGroupListByProfileId 不带参数，按请求头的 sid 取这个档案状态有效（status '1'）的分群
+ * （backend src/components/usergroup/usergroup.graphql:45-57、:68，usergroup.resolver.ts:54-59，usergroup.service.ts:506-508；
+ * 老前端的人群选择 apps/base/src/models/experience/useUserGroups.ts:48-69 用同一份）。source === "default" 是 Ptengine 自带的「全部访客」，不算人群。
+ * 只经服务端内部读（proxy.ts callInternalGraphql，只认这份固定文档），浏览器与 Agent 调不到。
+ */
+export const USER_GROUP_LIST_QUERY = "query getUserGroupListByProfileId { getUserGroupListByProfileId { id name source content description status } }";
+
+export type ProfileSegment = { id: string; name: string; rule: string | null };
+
+/** 读档案的分群（不含「全部访客」）；凭证被拒原样抛 ptengine_reconnect，Ptengine 回错抛 502 ptengine_segments_failed */
+export async function readProfileSegments(ctx: Context, p: LoadedProfile): Promise<ProfileSegment[]> {
+  const { callInternalGraphql } = await import("./proxy.ts");
+  const { errorCodeOf } = await import("./client.ts");
+  const r = await callInternalGraphql(ctx, p, { query: USER_GROUP_LIST_QUERY, variables: {} });
+  const body = r.json as { data?: { getUserGroupListByProfileId?: unknown } | null } | null;
+  const code = errorCodeOf(body);
+  const list = body?.data?.getUserGroupListByProfileId;
+  if (r.status >= 400 || code || !Array.isArray(list)) throw new ApiError(502, msg("没能读到 Ptengine 档案的分群列表（{code}），稍后重试"), { params: { code: code || `HTTP_${r.status}` }, code: "ptengine_segments_failed" });
+  const out: ProfileSegment[] = [];
+  for (const g of list as Record<string, unknown>[]) {
+    if (!g || typeof g !== "object") continue;
+    const id = typeof g.id === "string" || typeof g.id === "number" ? String(g.id) : "";
+    const name = typeof g.name === "string" ? g.name.trim() : "";
+    if (!id || !name || g.source === "default" || (g.status !== undefined && g.status !== null && String(g.status) !== "1")) continue;
+    // 说明：description 是人写的说明；没有时不拿 content（条件的内部 JSON，业务人员看不懂）
+    const rule = typeof g.description === "string" && g.description.trim() ? g.description.trim().slice(0, 500) : null;
+    out.push({ id: id.slice(0, 128), name: name.slice(0, 200), rule });
+  }
+  return out;
+}

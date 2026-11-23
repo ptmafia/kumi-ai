@@ -5153,3 +5153,302 @@
     zh: "在各测试面板里停止或推全，再删除工作空间。"
     en: "Stop or roll out each test from its test panel, then delete the workspace."
     ja: "各テストパネルで停止するか全体反映してから、ワークスペースを削除してください。"
+- code: private_address
+  kind: api
+  status: 400
+  source: server/network.ts
+  troubleshoot: null
+  meaning:
+    zh: "连接外部服务（集成、MCP、模型、网页读取）时，地址解析到了本地或内网（127.x、10.x、192.168.x 等）：Kumi 不会访问这类地址。"
+    en: "The address resolves to a local or private network address (127.x, 10.x, 192.168.x and so on); Kumi won't connect to it."
+    ja: "アドレスがローカルまたは社内ネットワーク（127.x、10.x、192.168.x など）に解決されました。Kumi はこうしたアドレスに接続しません。"
+  action:
+    zh: "换成公开可访问的地址；确实要连内网服务时请平台管理员放行（ALLOW_PRIVATE_INTEGRATIONS）。"
+    en: "Use a publicly reachable address; to connect to an internal service, ask the platform admin to allow it (ALLOW_PRIVATE_INTEGRATIONS)."
+    ja: "公開されているアドレスを使ってください。社内サービスに接続する場合はプラットフォーム管理者に許可を依頼してください（ALLOW_PRIVATE_INTEGRATIONS）。"
+- code: ptengine_segments_failed
+  kind: api
+  status: 502
+  source: server/integrations/ptengine/profiles.ts
+  troubleshoot: null
+  meaning:
+    zh: "读 Ptengine 档案的分群列表时 Ptengine 回了错误（params.code 是错误码）；站内触达的人群列表这次没更新。"
+    en: "Ptengine returned an error when reading the profile's segments (params.code); the on-site messaging segment list wasn't refreshed this time."
+    ja: "Ptengine プロファイルのセグメント一覧の取得でエラーが返りました（params.code）。今回はセグメント一覧が更新されていません。"
+  action:
+    zh: "稍后重试；一直失败时到 Ptengine 确认档案状态。"
+    en: "Try again later; if it keeps failing, check the profile in Ptengine."
+    ja: "しばらくしてから再試行してください。続く場合は Ptengine でプロファイルの状態を確認してください。"
+- code: onsite_profile_required_param
+  kind: api
+  status: 400
+  source: server/onsite/api.ts
+  troubleshoot: null
+  meaning:
+    zh: "查档案的人群（GET /onsite-messages/audiences）没带 profileId。"
+    en: "GET /onsite-messages/audiences was called without profileId."
+    ja: "GET /onsite-messages/audiences に profileId がありません。"
+  action:
+    zh: "带上 profileId（Ptengine 档案资产 id）。"
+    en: "Pass profileId (the Ptengine profile asset ID)."
+    ja: "profileId（Ptengine プロファイルの資産 ID）を付けてください。"
+- code: onsite_segment_not_audience
+  kind: api
+  status: 400
+  source: server/onsite/audience.ts
+  troubleshoot: null
+  meaning:
+    zh: "选的本体对象不是「人群」（Ptengine 分群）：站内触达只能投给人群对象。"
+    en: "The chosen ontology object isn't an Audience segment (a Ptengine segment); on-site messages can only target audience segments."
+    ja: "選んだオントロジーのオブジェクトは「セグメント」（Ptengine セグメント）ではありません。Web 接客の配信先はセグメントだけです。"
+  action:
+    zh: "从 GET /onsite-messages/audiences 列出的人群里选。"
+    en: "Pick one from GET /onsite-messages/audiences."
+    ja: "GET /onsite-messages/audiences の一覧から選んでください。"
+- code: onsite_segment_other_profile
+  kind: api
+  status: 400
+  source: server/onsite/audience.ts
+  troubleshoot: null
+  meaning:
+    zh: "人群属于别的 Ptengine 档案：访客身份按档案算，一条站内触达只能用它所属档案的人群。"
+    en: "The segment belongs to another Ptengine profile; visitors are identified per profile, so a message can only use segments of its own profile."
+    ja: "セグメントが別の Ptengine プロファイルのものです。訪問者はプロファイルごとに識別されるため、Web 接客は自分のプロファイルのセグメントだけ使えます。"
+  action:
+    zh: "用这条所属档案的人群（GET /onsite-messages/audiences?profileId=<这条的档案>）。"
+    en: "Use a segment of this message's profile (GET /onsite-messages/audiences?profileId=<its profile>)."
+    ja: "この Web 接客のプロファイルのセグメントを使ってください（GET /onsite-messages/audiences?profileId=<プロファイル>）。"
+- code: onsite_suggest_unavailable
+  kind: api
+  status: 409
+  source: server/onsite/audience.ts
+  troubleshoot: null
+  meaning:
+    zh: "工作空间没有可用的模型，没法按画像推荐人群。"
+    en: "No model is available in the workspace, so segments can't be suggested for the persona."
+    ja: "ワークスペースに利用できるモデルがないため、ペルソナに合うセグメントを提案できません。"
+  action:
+    zh: "直接从人群列表里选，或先配置模型。"
+    en: "Pick from the segment list, or set up a model first."
+    ja: "セグメント一覧から選ぶか、先にモデルを設定してください。"
+- code: onsite_suggest_failed
+  kind: api
+  status: 502
+  source: server/onsite/audience.ts
+  troubleshoot: null
+  meaning:
+    zh: "按画像推荐人群时模型没有给出可用的结果（出错或回答格式不对）。"
+    en: "The model didn't return a usable suggestion (error or malformed answer)."
+    ja: "ペルソナに合うセグメントの提案で、モデルが使える結果を返しませんでした（エラーまたは形式不正）。"
+  action:
+    zh: "稍后重试，或直接从人群列表里选。"
+    en: "Try again later, or pick from the segment list."
+    ja: "しばらくしてから再試行するか、一覧から選んでください。"
+- code: onsite_site_not_url
+  kind: api
+  status: 400
+  source: server/onsite/sitecheck.ts
+  troubleshoot: null
+  meaning:
+    zh: "这条站内触达投在 Kumi 落地页上：没有客户站网址，不用检测追踪代码，也不能填客户站网址。"
+    en: "This on-site message runs on Kumi landing pages: it has no website URL to check and doesn't take one."
+    ja: "この Web 接客は Kumi のランディングページに配信します。自社サイトの URL は不要で、確認もしません。"
+  action:
+    zh: "Kumi 页的追踪代码由 Kumi 注入，看前提检查即可。"
+    en: "Kumi injects the tracking code on Kumi pages; check the prerequisites instead."
+    ja: "Kumi ページのトラッキングコードは Kumi が挿入します。前提チェックを確認してください。"
+- code: onsite_site_url_required
+  kind: api
+  status: 400
+  source: server/onsite/rules.ts
+  troubleshoot: null
+  meaning:
+    zh: "把投放页面换成客户站地址时，这条还没有用来检测追踪代码的网址。"
+    en: "Switching to website pages needs a page URL to check for the tracking code."
+    ja: "自社サイトのアドレスに切り替えるには、トラッキングコードを確認するページ URL が必要です。"
+  action:
+    zh: "同时带上 siteUrl。"
+    en: "Send siteUrl in the same request."
+    ja: "同じリクエストで siteUrl を送ってください。"
+- code: onsite_site_check_throttled
+  kind: api
+  status: 429
+  source: server/onsite/sitecheck.ts
+  troubleshoot: null
+  meaning:
+    zh: "同一条站内触达检测追踪代码太频繁（每分钟 6 次）；details.retryAfter 是还要等几秒。"
+    en: "Tracking-code checks for this message are too frequent (6 per minute); details.retryAfter is the wait in seconds."
+    ja: "この Web 接客のトラッキングコード確認が多すぎます（1 分に 6 回まで）。details.retryAfter が待ち秒数です。"
+  action:
+    zh: "等 retryAfter 秒后再检测。"
+    en: "Wait retryAfter seconds, then check again."
+    ja: "retryAfter 秒待ってから確認してください。"
+- code: onsite_site_private
+  kind: api
+  status: 400
+  source: server/onsite/sitecheck.ts
+  troubleshoot: null
+  meaning:
+    zh: "客户站网址解析到本地或内网地址：Kumi 不会去访问它（与读网页同一条安全规则），一个请求都不发。"
+    en: "The website URL resolves to a local or private address; Kumi won't visit it (same safety rule as web reading) and sends no request."
+    ja: "自社サイトの URL がローカルまたは社内ネットワークに解決されます。Kumi はアクセスしません（Web 読み込みと同じ安全ルール）。"
+  action:
+    zh: "填写公开可访问的页面网址。"
+    en: "Enter a publicly reachable page URL."
+    ja: "公開されているページの URL を入力してください。"
+- code: onsite_site_changed
+  kind: api
+  status: 409
+  source: server/onsite/sitecheck.ts
+  troubleshoot: null
+  meaning:
+    zh: "检测或标记期间这条的客户站网址被改了，这次结果作废。"
+    en: "The website URL changed during the check, so this result was discarded."
+    ja: "確認中に自社サイトの URL が変更されたため、今回の結果は破棄されました。"
+  action:
+    zh: "刷新后按新的网址重新检测。"
+    en: "Refresh and check the new URL."
+    ja: "再読み込みして新しい URL で確認してください。"
+- code: onsite_rules_mixed_pages
+  kind: api
+  status: 400
+  source: server/onsite/rules.ts
+  troubleshoot: null
+  meaning:
+    zh: "一条站内触达的页面规则混了 Kumi 落地页与客户站地址：一条只投一种。"
+    en: "The page rules mix Kumi landing pages and website addresses; one message targets one kind."
+    ja: "ページ条件に Kumi のランディングページと自社サイトのアドレスが混在しています。1 つの Web 接客は 1 種類だけです。"
+  action:
+    zh: "拆成两条，或只留一种页面。"
+    en: "Split it into two messages, or keep one kind of page."
+    ja: "2 つに分けるか、1 種類のページだけにしてください。"
+- code: onsite_rules_exclude_kumi
+  kind: api
+  status: 400
+  source: server/onsite/rules.ts
+  troubleshoot: null
+  meaning:
+    zh: "排除地址只用于客户站；投到 Kumi 落地页时按页面精确投放，不收排除。"
+    en: "Exclusions only apply to website targets; Kumi landing pages are targeted exactly."
+    ja: "除外アドレスは自社サイトだけに使えます。Kumi のランディングページはページ単位で正確に配信します。"
+  action:
+    zh: "去掉 exclude。"
+    en: "Remove exclude."
+    ja: "exclude を外してください。"
+- code: onsite_rules_page_event_site
+  kind: api
+  status: 400
+  source: server/onsite/rules.ts
+  troubleshoot: null
+  meaning:
+    zh: "出现时机「页面里发生某件事」只用于 Kumi 落地页（Kumi 往页面里注入触发代码）；客户站不能用。"
+    en: "The “when something happens on the page” trigger only works on Kumi landing pages (Kumi injects the trigger code)."
+    ja: "「ページで何かが起きたとき」は Kumi のランディングページでのみ使えます（Kumi がトリガーコードを挿入します）。"
+  action:
+    zh: "换成秒数 / 滚动 / 想离开 / 无操作，或投到 Kumi 落地页。"
+    en: "Use seconds / scroll / exit intent / inactivity, or target a Kumi landing page."
+    ja: "秒数 / スクロール / 離脱 / 無操作に変えるか、Kumi のランディングページに配信してください。"
+- code: onsite_rules_duplicate_page
+  kind: api
+  status: 400
+  source: server/onsite/rules.ts
+  troubleshoot: null
+  meaning:
+    zh: "页面规则里同一条写了两次。"
+    en: "The same page rule appears twice."
+    ja: "同じページ条件が 2 回あります。"
+  action:
+    zh: "去掉重复的那条。"
+    en: "Remove the duplicate."
+    ja: "重複を削除してください。"
+- code: onsite_rules_bad_url
+  kind: api
+  status: 400
+  source: server/onsite/rules.ts
+  troubleshoot: null
+  meaning:
+    zh: "「等于」「开头是」的地址不完整（要以 http(s):// 开头）；params.value 是那条地址。"
+    en: "An “equals” or “starts with” address isn't a full URL (must start with http(s)://); params.value is the address."
+    ja: "「一致」「前方一致」のアドレスが完全ではありません（http(s):// で始まる必要があります）。params.value が該当アドレスです。"
+  action:
+    zh: "写完整地址；只想按片段匹配时用「包含」。"
+    en: "Write the full URL, or use “contains” for a fragment."
+    ja: "完全なアドレスにするか、部分一致には「含む」を使ってください。"
+- code: onsite_rules_placement
+  kind: api
+  status: 400
+  source: server/onsite/rules.ts
+  troubleshoot: null
+  meaning:
+    zh: "位置与形式对不上：弹窗只能在中间或右下角，悬浮条只能在顶部或底部。"
+    en: "The placement doesn't fit the format: popups go center or bottom right, sticky bars top or bottom."
+    ja: "位置が形式に合いません。ポップアップは中央か右下、固定バーは上部か下部です。"
+  action:
+    zh: "按形式选位置。"
+    en: "Pick a placement that fits the format."
+    ja: "形式に合った位置を選んでください。"
+- code: onsite_rules_bad_time
+  kind: api
+  status: 400
+  source: server/onsite/rules.ts
+  troubleshoot: null
+  meaning:
+    zh: "排期的时间不是合法的当地时间（YYYY-MM-DDTHH:mm）；params.value 是那个值。"
+    en: "A schedule time isn't a valid local time (YYYY-MM-DDTHH:mm); params.value is the value."
+    ja: "スケジュールの日時が正しい現地時刻（YYYY-MM-DDTHH:mm）ではありません。params.value が該当値です。"
+  action:
+    zh: "按档案时区写 YYYY-MM-DDTHH:mm。"
+    en: "Use YYYY-MM-DDTHH:mm in the profile's time zone."
+    ja: "プロファイルのタイムゾーンで YYYY-MM-DDTHH:mm と書いてください。"
+- code: onsite_rules_end_before_start
+  kind: api
+  status: 400
+  source: server/onsite/rules.ts
+  troubleshoot: null
+  meaning:
+    zh: "排期的结束时间不晚于开始时间。"
+    en: "The schedule's end isn't later than its start."
+    ja: "スケジュールの終了が開始より後になっていません。"
+  action:
+    zh: "把结束时间改到开始之后，或不设结束。"
+    en: "Move the end after the start, or leave it open."
+    ja: "終了を開始より後にするか、終了を設定しないでください。"
+- code: onsite_live_edit
+  kind: api
+  status: 409
+  source: server/onsite/rules.ts
+  troubleshoot: null
+  meaning:
+    zh: "这条站内触达正在投放（或发布中 / 更新中）：人群、页面、规则不能直接改，改动影响真实访客，要走「更新投放」确认卡。"
+    en: "This message is running (or publishing / updating); audience, pages and rules can't be edited directly because changes affect real visitors — use the Update delivery confirmation card."
+    ja: "この Web 接客は配信中（または公開中 / 更新中）です。実際の訪問者に影響するため、セグメント・ページ・ルールは「配信を更新」の確認カードから変更してください。"
+  action:
+    zh: "用「更新投放」；或先停止再改。"
+    en: "Use Update delivery, or stop it first."
+    ja: "「配信を更新」を使うか、先に停止してください。"
+- code: onsite_stale
+  kind: api
+  status: 409
+  source: server/onsite/rules.ts
+  troubleshoot: null
+  meaning:
+    zh: "读到之后这条站内触达被别人改过（或已开始发布），这次改动没写。"
+    en: "The message changed (or started publishing) since you read it, so this change wasn't saved."
+    ja: "読み込んだ後にこの Web 接客が変更された（または公開が始まった）ため、今回の変更は保存されていません。"
+  action:
+    zh: "刷新后再改（带新的 baseUpdatedAt）。"
+    en: "Refresh and edit again with the new baseUpdatedAt."
+    ja: "再読み込みして新しい baseUpdatedAt で変更してください。"
+- code: onsite_persona_duplicate
+  kind: api
+  status: 400
+  source: server/onsite/rules.ts
+  troubleshoot: null
+  meaning:
+    zh: "批量建站内触达时同一个画像选了两次（一个画像一条）。"
+    en: "The same persona was chosen twice in a batch (one message per persona)."
+    ja: "一括作成で同じペルソナが 2 回選ばれています（ペルソナごとに 1 件）。"
+  action:
+    zh: "每个画像只选一次。"
+    en: "Choose each persona once."
+    ja: "各ペルソナを 1 回だけ選んでください。"

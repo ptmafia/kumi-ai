@@ -68,6 +68,7 @@ const OS = await import("../server/onsite/service.ts");
 const { onsiteEngageVersionFor } = await import("../server/onsite/prereq.ts");
 const { abtestConfigErrors } = await import("../server/config.ts");
 const { ONSITE_TRANSITIONS, canOnsiteTransition } = await import("../shared/onsite/schema.ts");
+const { defaultRules } = await import("../shared/onsite/rules.ts");
 registerDomainJobs();
 await registerCodeRedeployJob();
 await (await import("../server/landing-pages/publish.ts")).registerScriptDownJob();
@@ -150,7 +151,7 @@ test("draft from segment persona sentence：三个起点各建一条草稿（不
   // 本体人群（本体资产 + 一个人群对象）
   const onto = await createAsset(ctx, "ontology", "营销本体", { layer: "scenario", slug: "mkt", draft: { types: [{ name: "segment", title: "人群" }], links: [], constraints: [], guidance: [], measures: [], metrics: [], actions: [] }, published: null, v: 0, settings: {} });
   const t0 = Date.now();
-  await repo(OntoObjects).insert({ id: "oo_seg_returning", workspaceId: ws, ontologyId: onto.id, type: "segment", key: "returning", value: "{}", valueHash: "h", origin: "native", sources: "[]", version: 1, createdAt: t0, updatedAt: t0, createdBy: owner, updatedBy: owner });
+  await repo(OntoObjects).insert({ id: "oo_seg_returning", workspaceId: ws, ontologyId: onto.id, type: "audience_segment", key: "returning", value: JSON.stringify({ name: "回访", site: prof.sid, segment_id: "ug-returning" }), valueHash: "h", origin: "native", sources: "[]", version: 1, createdAt: t0, updatedAt: t0, createdBy: owner, updatedBy: owner });
   const seg = await create({ start: "segment", ref: { ontologyId: onto.id, oid: "oo_seg_returning" }, target: { url: "https://www.brand-uk.com/trial" } });
   assert.equal(seg.status, "draft");
   assert.equal(seg.start, "segment");
@@ -160,7 +161,7 @@ test("draft from segment persona sentence：三个起点各建一条草稿（不
   assert.equal(seg.profile.sid, prof.sid);
   assert.equal(seg.siteUrl, "https://www.brand-uk.com/trial");
   assert.deepEqual(seg.pageRefs, []);
-  assert.deepEqual(seg.rules, { pages: [{ kind: "url", match: "equals", value: "https://www.brand-uk.com/trial" }] });
+  assert.deepEqual(seg.rules, defaultRules("popup", [{ kind: "url", match: "equals", value: "https://www.brand-uk.com/trial" }]));
   assert.equal(seg.creativeRev, 0);
   assert.equal(seg.engageId, null);
   assert.equal(seg.engageVersion, null);
@@ -253,7 +254,7 @@ test("profile derived from page domain or url：页面 → 域名的档案；网
   assert.equal(onPage.profile.id, A.id);
   assert.deepEqual(onPage.pageRefs, [page]);
   assert.equal(onPage.siteUrl, null);
-  assert.deepEqual(onPage.rules, { pages: [{ kind: "kumi_page", pageId: page }] });
+  assert.deepEqual(onPage.rules, defaultRules("popup", [{ kind: "kumi_page", pageId: page }]));
   // 选了别的档案：属于且只属于一个档案
   const mis = await app.request("/onsite-messages", "POST", { start: "sentence", brief: "x", target: { pageId: page }, profileId: B.id });
   assert.equal(mis.status, 400);
@@ -341,7 +342,7 @@ test("prereq reasons and actions：档案不在 / 回收站 / 看不到 / 需要
   await repo(OnsiteMessages).update({ id: site.id }, { siteCheck: "missing" });
   pr = await prereq(site.id);
   assert.equal(pr.code, "onsite_site_no_tracking");
-  assert.deepEqual(kinds(pr), ["install_tracking", "mark_installed"]);
+  assert.deepEqual(kinds(pr), ["install_tracking", "mark_installed", "check_site"]);
   for (const ok of ["found", "manual"]) {
     await repo(OnsiteMessages).update({ id: site.id }, { siteCheck: ok });
     pr = await prereq(site.id);
@@ -449,6 +450,12 @@ test("package capability gates：查不到套餐 / 施策数 0 / 施策数到上
   const P = await seedProfile("套餐站", ["pkg.com"]);
   const m = await create({ start: "sentence", brief: "x", target: { url: "https://pkg.com/" } });
   await repo(OnsiteMessages).update({ id: m.id }, { siteCheck: "found" });
+  // 这个档案的一个人群（本体「人群」对象，Task 28）
+  const tx0 = Date.now();
+  await repo(OntoObjects).insert({ id: "oo_x", workspaceId: ws, ontologyId: "ontology_x", type: "audience_segment", key: "x", value: JSON.stringify({ name: "回访", site: P.sid, segment_id: "ug-x" }), valueHash: "h", origin: "native", sources: "[]", version: 1, createdAt: tx0, updatedAt: tx0, createdBy: owner, updatedBy: owner });
+  const siteRules = defaultRules("popup", [{ kind: "url", match: "equals", value: "https://pkg.com/" }]);
+  // 页面事件只用在 Kumi 页上（规则里是 Kumi 页；目标那一步在套餐之后，这里只看套餐）
+  const eventRules = { ...defaultRules("popup", [{ kind: "kumi_page", pageId: "landing_page_x" }]), start: { kind: "page_event", event: { type: "form_idle", seconds: 20 } } };
   const check = async (setup: () => void | Promise<void>) => {
     await setup();
     clearLiveCache();
@@ -461,13 +468,13 @@ test("package capability gates：查不到套餐 / 施策数 0 / 施策数到上
   assert.equal(pr.plan, null);
   // 旧套餐读得到：按旧套餐映射——按人群投放、JS 触发旧规则不设门；A/B 看 useABTest；施策数同口径
   backend.legacyPackages.set(P.sid, { campaigns: 5, useABTest: false });
-  await repo(OnsiteMessages).update({ id: m.id }, { audience: JSON.stringify({ source: "segment", segment: { ontologyId: "ontology_x", oid: "oo_x" } }), rules: JSON.stringify({ pages: [], start: { kind: "page_event" } }) });
+  await repo(OnsiteMessages).update({ id: m.id }, { audience: JSON.stringify({ source: "segment", segment: { ontologyId: "ontology_x", oid: "oo_x" } }), rules: JSON.stringify(eventRules) });
   pr = await check(() => undefined);
   assert.equal(pr.ok, true, JSON.stringify(pr));
   assert.equal(pr.planState, "read");
   assert.equal(pr.plan.scheme, "legacy");
   assert.deepEqual([pr.plan.audience, pr.plan.jsTrigger, pr.plan.abTest, pr.plan.campaigns, pr.plan.monthlyViewUsers], [true, true, false, 5, null]);
-  await repo(OnsiteMessages).update({ id: m.id }, { rules: JSON.stringify({ pages: [], ab: { enabled: true } }) });
+  await repo(OnsiteMessages).update({ id: m.id }, { rules: JSON.stringify({ ...siteRules, ab: { enabled: true } }) });
   pr = await check(() => undefined);
   assert.equal(pr.code, "onsite_plan_excludes_ab", "旧套餐的 A/B 按 useABTest");
   backend.legacyPackages.set(P.sid, { campaigns: 5, useABTest: true });
@@ -481,7 +488,7 @@ test("package capability gates：查不到套餐 / 施策数 0 / 施策数到上
   assert.equal(pr.code, "onsite_plan_excludes_onsite");
   assert.equal(pr.reason, "no_campaigns");
   backend.legacyPackages.delete(P.sid);
-  await repo(OnsiteMessages).update({ id: m.id }, { audience: JSON.stringify({ source: "all" }), rules: JSON.stringify({ pages: [] }) });
+  await repo(OnsiteMessages).update({ id: m.id }, { audience: JSON.stringify({ source: "all" }), rules: JSON.stringify(siteRules) });
   // A/B 测试共用同一份读法：旧套餐的 abTest 来自 useABTest，查不到旧套餐是 legacy_unknown（不是「不含」）
   {
     const { ptxPackageOf } = await import("../server/integrations/ptengine/package.ts");
@@ -543,19 +550,19 @@ test("package capability gates：查不到套餐 / 施策数 0 / 施策数到上
   await repo(Assets).update({ id: m.id }, { visibility: "edit" });
   await repo(OnsiteMessages).update({ id: m.id }, { audience: JSON.stringify({ source: "all" }) });
   // 页面事件触发（Task 28 写 rules.start.kind = page_event）→ JS 触发
-  await repo(OnsiteMessages).update({ id: m.id }, { rules: JSON.stringify({ pages: [], start: { kind: "page_event" } }) });
+  await repo(OnsiteMessages).update({ id: m.id }, { rules: JSON.stringify(eventRules) });
   pr = await check(() => undefined);
   assert.equal(pr.code, "onsite_plan_excludes_js_trigger");
   assert.deepEqual(kinds(pr), ["upgrade_plan", "change_trigger", "recheck_plan"]);
   // 做成 A/B（Task 32 写 rules.ab.enabled）→ A/B
-  await repo(OnsiteMessages).update({ id: m.id }, { rules: JSON.stringify({ pages: [], ab: { enabled: true } }) });
+  await repo(OnsiteMessages).update({ id: m.id }, { rules: JSON.stringify({ ...siteRules, ab: { enabled: true } }) });
   pr = await check(() => undefined);
   assert.equal(pr.code, "onsite_plan_excludes_ab");
   assert.deepEqual(kinds(pr), ["upgrade_plan", "turn_off_ab", "recheck_plan"]);
   pr = await check(() => void backend.packages.set(P.sid, {}));
   assert.equal(pr.ok, true);
   assert.deepEqual(pr.needs, { audience: false, jsTrigger: false, abTest: true });
-  await repo(OnsiteMessages).update({ id: m.id }, { rules: JSON.stringify({ pages: [] }) });
+  await repo(OnsiteMessages).update({ id: m.id }, { rules: JSON.stringify(siteRules) });
   // 没读到（Ptengine 回错）→ 可重新检查；结论短缓存，重新检查让所有节点丢掉缓存再读；同一档案每分钟一次；查看者不能
   pr = await check(() => void (backend.packageFail = "PTX_SERVICE_ERROR"));
   assert.equal(pr.code, "onsite_plan_unchecked");

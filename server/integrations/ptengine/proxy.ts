@@ -27,7 +27,7 @@ import { safeFetch } from "../../network.ts";
 import { giveBack, rateLimit, tryAcquire } from "../../cluster/ratelimit.ts";
 import { msg } from "../../../shared/i18n/index.ts";
 import { blockConfigInputProblem, blockConfigQueryProblem, errorCodeOf, NP_PACKAGE_PTX_QUERY, PTX_LEGACY_PACKAGE_QUERY, isAuthFailure, PTENGINE_TIMEOUT_MS, ptengineBackendUrl, PtengineError, ptengineProfiles } from "./client.ts";
-import { loadProfile, onCredentialRejected, profileToken, type LoadedProfile } from "./profiles.ts";
+import { loadProfile, onCredentialRejected, profileToken, USER_GROUP_LIST_QUERY, type LoadedProfile } from "./profiles.ts";
 import { heatmapLinkInputProblem } from "./heatmap.ts";
 import { randomUUID } from "node:crypto";
 import { ENGAGE_ID_RE, ENGAGE_READ_DOCS, engageMutationProblem, V5_IDEM_RE, V5_PATHS, v5BodyProblem } from "./engage/wire.ts";
@@ -283,7 +283,8 @@ export const INTERNAL_GRAPHQL_FIELDS = {
   // getProfilePackage：旧套餐体系的档案读旧套餐（package.ts，只认 PTX_LEGACY_PACKAGE_QUERY）
   // getEngageV4 / queryEngageV4ListWithIds / queryHarnessExperienceList / getMultiVersionDetailReport：A/B 测试的体验记录读（engage/wire.ts 的固定文档）
   // getGoalsConfig：A/B 测试的目标映射读档案的转化目标（4.0 记录只能绑 goal 表里的；engage/wire.ts GOALS_CONFIG_QUERY）
-  query: new Set(["profileTrackingDomains", "getSlpoConfigs", "getProfileNpPackageInfo", "getProfilePackage", "getEngageV4", "queryEngageV4ListWithIds", "queryHarnessExperienceList", "getMultiVersionDetailReport", "getGoalsConfig"]),
+  // getUserGroupListByProfileId：站内触达的人群读档案的分群列表（profiles.ts readProfileSegments，只认 USER_GROUP_LIST_QUERY）
+  query: new Set(["profileTrackingDomains", "getSlpoConfigs", "getProfileNpPackageInfo", "getProfilePackage", "getUserGroupListByProfileId", "getEngageV4", "queryEngageV4ListWithIds", "queryHarnessExperienceList", "getMultiVersionDetailReport", "getGoalsConfig"]),
   mutation: new Set([
     "addProfileTrackingDomain",
     "removeProfileTrackingDomain",
@@ -306,6 +307,8 @@ const INTERNAL_READ_CHECKS: Record<string, (query: string, variables: Record<str
   // 套餐：整份结果含价格与账单，只收这两份固定文档（只取 A/B 一项 / 只取站内触达用得到的几项权限与用量）
   getProfileNpPackageInfo: (query) => (query === NP_PACKAGE_PTX_QUERY ? null : "query"),
   getProfilePackage: (query) => (query === PTX_LEGACY_PACKAGE_QUERY ? null : "query"),
+  // 分群列表：只收固定文档（不带参数，按请求头的 sid）
+  getUserGroupListByProfileId: (query) => (query === USER_GROUP_LIST_QUERY ? null : "query"),
   // 体验记录读：只认固定文档
   ...Object.fromEntries(Object.entries(ENGAGE_READ_DOCS).map(([f, doc]) => [f, (query: string) => (query === doc ? null : "query")])),
 };

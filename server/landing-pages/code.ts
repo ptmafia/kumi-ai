@@ -447,18 +447,33 @@ async function forgetMany(ids: string[]): Promise<void> {
 const TAG_URL_MAX = 512;
 const TAG_HEAD_MAX = 1024;
 
-/** HTML 注释的区间 [开始, 结束)（indexOf 循环，线性）；没闭合的注释到结尾（浏览器同样把后面都当注释） */
+/**
+ * HTML 注释的区间 [开始, 结束)（按浏览器的规则：`<!--` 开始，`-->` 或 `--!>` 结束；`<!-->`、`<!--->` 立即结束；没闭合的到结尾）。
+ * 两种结束标记各记一个「下一个出现的位置」，只在越过它时往后再找一次——每个字符最多被找过常数次，整体线性。
+ */
 function commentRanges(code: string): [number, number][] {
   const out: [number, number][] = [];
+  let endA = -2; // 下一个 "-->" 的位置（-1 = 后面没有了，-2 = 还没找）
+  let endB = -2; // 下一个 "--!>" 的位置
+  const next = (cur: number, mark: string, from: number) => (cur === -1 ? -1 : cur >= from ? cur : code.indexOf(mark, from));
   let i = code.indexOf("<!--");
   while (i >= 0) {
-    const end = code.indexOf("-->", i + 4);
-    if (end < 0) {
-      out.push([i, code.length]);
-      break;
+    let end: number;
+    if (code.startsWith(">", i + 4)) end = i + 5;
+    else if (code.startsWith("->", i + 4)) end = i + 6;
+    else {
+      endA = next(endA, "-->", i + 4);
+      endB = next(endB, "--!>", i + 4);
+      const a = endA < 0 ? Infinity : endA + 3;
+      const b = endB < 0 ? Infinity : endB + 4;
+      end = Math.min(a, b);
+      if (end === Infinity) {
+        out.push([i, code.length]);
+        break;
+      }
     }
-    out.push([i, end + 3]);
-    i = code.indexOf("<!--", end + 3);
+    out.push([i, end]);
+    i = code.indexOf("<!--", end);
   }
   return out;
 }
@@ -479,12 +494,14 @@ function inRanges(ranges: [number, number][], pos: number): boolean {
 
 const isWord = (c: string | undefined) => !!c && /[A-Za-z0-9_]/.test(c);
 const isSpace = (c: string | undefined) => c === " " || c === "\t" || c === "\n" || c === "\r" || c === "\f";
-const isUrlStop = (c: string) => c === '"' || c === "'" || c === ">" || isSpace(c);
+/** 地址的边界：引号、>、空白，以及不带引号写法里紧挨着地址的 =（src=https://…） */
+const isUrlStop = (c: string) => c === '"' || c === "'" || c === ">" || c === "=" || isSpace(c);
 
 /**
  * 命中点 at（lower 里「/<sid>.js」的位置）是不是某个 <script … src="…ptengine…/<sid>.js"> 的地址：
  * 往回找地址开头（遇到引号、空白、> 停，最多 TAG_URL_MAX），地址里要有 ptengine；地址前面是 src\s*=\s*["']?，src 前不是字母数字；
  * 再往回 TAG_HEAD_MAX 内找最近的 <script，<script 后面不是字母数字，它与 src 之间没有 >。每一步都有上限，整体线性。
+ * 超过上限的不认：地址长于 TAG_URL_MAX（512）、<script 到 src 隔了 TAG_HEAD_MAX（1024）以上的写法当作没有追踪代码。调用方给的内容要自己先截断（客户站检测只扫前 256KB）。
  */
 function scriptSrcAt(lower: string, at: number): boolean {
   let start = at;

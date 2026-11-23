@@ -676,6 +676,14 @@ test("tracking tag scan is linear：代码标签与客户站共用的追踪代�
     `<!-- a --><script src="https://js.ptengine.jp/sab1.js"></script>`,
     `<script>window._pt_sp_2=[];_pt_sp_2.push('setAccount,sab1');</script>`,
     `<script>_pt_sp_2.push('setAccount , sab1')</script>`,
+    // 不带引号、= 后紧跟地址
+    `<script src=https://js.ptengine.jp/sab1.js></script>`,
+    `<script src=//js.ptengine.jp/sab1.js></script>`,
+    `<script async src=https://js.ptengine.com/sab1.js></script>`,
+    // 注释按浏览器规则结束：--!>、<!-->、<!---> 之后的代码不在注释里
+    `<!-- x --!><script src="https://js.ptengine.jp/sab1.js"></script>`,
+    `<!--><script src="https://js.ptengine.jp/sab1.js"></script>`,
+    `<!---><script src="https://js.ptengine.jp/sab1.js"></script>`,
   ];
   const no = [
     `<!-- <script src="https://js.ptengine.jp/sab1.js"></script> -->`,
@@ -687,6 +695,10 @@ test("tracking tag scan is linear：代码标签与客户站共用的追踪代�
     `<script><p data-src="x"> https://js.ptengine.jp/sab1.js</script>`,
     `<script>_pt_sp_2.push('setAccount,sab12');</script>`,
     `<!-- setAccount,sab1 -->`,
+    `<!-- a -- b <script src="https://js.ptengine.jp/sab1.js"></script> --!>`,
+    // 超过窗口上限的不认（地址 512、标签头 1024）
+    `<script src="https://js.ptengine.jp/${"a".repeat(600)}/sab1.js"></script>`,
+    `<script ${"x".repeat(1100)} src="https://js.ptengine.jp/sab1.js"></script>`,
   ];
   for (const c of yes) assert.equal(hasPtengineTag(c, sid), true, c);
   for (const c of no) assert.equal(hasPtengineTag(c, sid), false, c);
@@ -699,6 +711,9 @@ test("tracking tag scan is linear：代码标签与客户站共用的追踪代�
     "命中点 + 长地址": ("x".repeat(600) + "/sab1.js ").repeat(N / 610),
     "注释开头重复": "<!--".repeat(N / 4) + `<script src="https://js.ptengine.jp/sab1.js">`,
     "注释成对重复": "<!---->".repeat(N / 7) + "/sab1.js",
+    "注释开头 + 一个结尾": "<!-- ".repeat(N / 5) + "--!>",
+    "立即结束的注释重复": "<!-->".repeat(N / 5) + "<!--->".repeat(N / 6),
+    "不带引号 src= 重复": "<script " + "src=src=".repeat(N / 8) + "/sab1.js",
     "setAccount 重复": "setAccount".repeat(N / 10),
     "setAccount + 空白": ("setAccount" + " ".repeat(200) + ",").repeat(N / 211),
     "引号与空白交错": "<script src='\" ".repeat(N / 15),

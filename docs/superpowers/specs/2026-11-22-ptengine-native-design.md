@@ -348,9 +348,12 @@
 
 **卡住第 5 期（站内触达，§9.17 有兜底）**
 - PQ-22：5.0 何时支持不带对照组的纯投放体验（`hasControl` 可为 false、`enableABTest=false`）？在此之前「对照组流量 0%」会不会影响报告与计费（`monthlyCampaignViewUsers`）？4.0 记录能否经 data-query 的 `experience_report` 查，还是只能用 4.0 施策报告接口？——兜底：v1 走 4.0 `createEngageV4`（POPUP / STICKY_BAR），报告读 4.0 施策报告。
+  - 验证（11-24，Task 33，测试环境只读）：4.0 施策报告三个读法在一条真实弹窗记录上核对过——合计、按天（只回有数的日子，Kumi 补 0）、按设备（`terminalType` 的 name 是数字字符串 `"2"`）都与 Kumi 的读法一致；5.0 `experience_report` 没有可读的 Kumi 记录，未核。
 - PQ-23：5.0 弹窗发布（`VITE_EXPERIENCE_PUBLISH_POPUP_SIDS`，生产为空）与空白弹窗灰度 `features.POPUP` 何时对外开放？
 - PQ-24：版本级 `personalization_user` 何时下发到 SDK / collector？——兜底：一个画像一条。
 - PQ-25：Kumi 产出的弹窗信封（`PopupLayout`：`widgetNodes{html, css, commonStyle}` + `widgetSettings`）直接写进 4.0 `createEngageV4` 可以吗（不带 Silex 源文件）？5.0 带 `widgetLayout` 时对 `@ptengine/lp-editor` 版本有什么要求（5.0 锁 `1.0.0-alpha.30` / core `alpha.26`）？信封有没有大小上限？SDK 弹窗里能否放 iframe（Kumi 表单）？4.0 弹窗的预览参数是什么？
+  - 验证（11-24，Task 33，测试环境只读，没写过 Kumi 的信封）：测试账号 15 个档案里 4.0 弹窗 / 悬浮条 446 条，抽样 32 条 Ptengine 自己编辑器写的——信封都是 `widgets[] → widgetNodes{commonStyle, css, html}`（较早的没有 commonStyle）+ `widgetSettings`（至少 `position`、`showMask`，新编辑器另有 `height` / `hideShadow` / `stickyMode` / `editorType` / `engageType` / `id`），部分带 `widgetLayout`、`version`。Kumi 写的键（`widgetNodes{html, css, commonStyle: ""}`、`widgetSettings{position, showMask, stickyMode, height, hideShadow, clickMaskClosePopup}`）是它的子集；SDK（ptengine-sdk origin/develop `popupRender.ts:408-430`）只拿 `version` 加入场动画，`commonStyle` 为空时渲染进 body（不进 shadow DOM）。有 1 条 Ptengine 自己的弹窗信封里带 iframe（已停止）——说明存得下，SDK 里是否渲染、Kumi 的信封是否被 4.0 接受仍要 CP-14 第 9、12 项真实写一次才算验过（CP-21 / CP-22 未验，待授权）。
+  - 本地（Task 33，真实 Chrome + 本地边缘成品 + 访客 SDK 替身）：弹窗里的 Kumi 表单 iframe 渲染、提交、线索带来源都通过；发现并修了「开始填表 N 秒没提交」在 Kumi 页上永远不触发（表单是跨源 iframe，宿主页没有 focusin），见第 5 期验收。
 - PQ-26：Web接客表单的回答与自动推送，Kumi 能否读取？——v1 不需要（只用 Kumi 表单），以后要支持「在 Ptengine 里做的弹窗」时再接。
 
 **转告（不卡 Kumi，Kumi 侧已兜住）**

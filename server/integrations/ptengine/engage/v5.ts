@@ -175,7 +175,7 @@ type DqResult = { rows?: unknown[][]; metadata?: { column_meta?: Record<string, 
 
 export async function v5DeliveryReport(call: DataQueryCall, errorOf: (status: number, body: unknown) => Error, p: LoadedProfile, engageId: string, q: DeliveryQuery): Promise<DeliveryReport> {
   const one = async (dimension: string | null) => {
-    const r = await call({ profile_id: p.row.sid, scenario: "experience_report", source: "kumi-onsite", include_debug: false, params: { experienceId: engageId, timeRange: { key: "custom", startTime: q.start, endTime: q.end }, ...(dimension ? { dimension } : {}) } });
+    const r = await call({ profile_id: p.row.sid, scenario: "experience_report", source: "kumi-onsite", include_debug: false, params: { experienceId: engageId, timeRange: { key: "custom", startTime: q.start, endTime: q.end }, limit: 400, ...(dimension ? { dimension } : {}) } });
     const body = r.json as { status?: unknown; results?: DqResult[] } | null;
     if (r.status >= 300 || !body || body.status !== "success") throw errorOf(r.status >= 300 ? r.status : 200, body);
     const res = body.results?.[0];
@@ -194,6 +194,8 @@ export async function v5DeliveryReport(call: DataQueryCall, errorOf: (status: nu
     const key = col("dimensionValue");
     return (Array.isArray(res?.rows) ? res!.rows! : []).map((row) => ({ key: key >= 0 ? String(row[key] ?? "") : "", n: numbers(row) }));
   };
+  // limit 400：按天的行数可能超过默认的 100 行（投放超过 100 天）；daysBetween 最多 400 天
+  if (q.totalsOnly) return { totals: (await one(null))[0]?.n ?? emptyNumbers(q.goalIds), days: [], devices: { pc: emptyNumbers(q.goalIds), mobile: emptyNumbers(q.goalIds), other: null } };
   const [total, byDay, byDevice] = await Promise.all([one(null), one("date"), one("terminalType")]);
   const days = new Map(byDay.map((r) => [dayOf(r.key), r.n] as const));
   const devices = { pc: emptyNumbers(q.goalIds), mobile: emptyNumbers(q.goalIds), other: null as DeliveryNumbers | null };

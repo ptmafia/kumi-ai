@@ -96,10 +96,16 @@ export type OnsitePlan = {
   resumeFrom: OnsiteStage | null;
   /** 删除 / 接着做 / 放弃卡上的几件事（服务端按语言写好） */
   facts?: string[];
-  /** 停止卡：停止时记不记一条结论（Agent 的 onsite_stop 带 conclusion，默认记；界面在对话框里勾选）。不进指纹（Task 31） */
+  /**
+   * 停止卡：停止时记不记一条结论（Task 31；Agent 的 onsite_stop 带 conclusion，默认不记、用户明确要记才带；卡上与对话框里都能改勾选）。
+   * 记不记进指纹（指纹末尾 .c1 / .c0，stopFingerprint）：确认的是哪一种就做哪一种。曝光不到 ONSITE_MIN_SAMPLE 人时勾了也不记（回 small_sample）
+   */
   conclusion?: { record: boolean; note: string | null };
   fingerprint: string;
 };
+
+/** 停止卡的指纹：内容指纹 + 记不记结论（卡上 / 对话框里改了勾选，按改后的算） */
+export const stopFingerprint = (fingerprint: string, record: boolean): string => `${fingerprint.replace(/\.c[01]$/, "")}.c${record ? 1 : 0}`;
 
 /** 进度（发布 / 更新 / 停止在后台一步步做；没在做也没停在某一步时 null） */
 export type OnsiteProgress = {

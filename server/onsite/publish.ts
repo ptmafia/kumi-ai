@@ -38,6 +38,7 @@ import {
   parseStage,
   stageKey,
   stagesOf,
+  stopFingerprint,
   type OnsiteBlock,
   type OnsiteCardItem,
   type OnsiteChange,
@@ -621,11 +622,12 @@ function stopPages(row: OnsiteMessageRow): string[] {
 }
 
 /** 停止的确认卡（投放中 / 已排期，或发布 / 更新停在某一步失败）：停掉 Ptengine 里的投放；有页面事件触发时会重新发布这些页去掉触发代码 */
-export async function stopPlan(ctx: Context, id: string, ui: Locale): Promise<OnsitePlan> {
-  return (await stopPlanOf(ctx, id, ui)).plan;
+/** 停止卡；c = 停止时记不记结论（默认不记）与备注，进指纹（stopFingerprint） */
+export async function stopPlan(ctx: Context, id: string, ui: Locale, c: { record?: boolean; note?: string | null } = {}): Promise<OnsitePlan> {
+  return (await stopPlanOf(ctx, id, ui, c)).plan;
 }
 
-async function stopPlanOf(ctx: Context, id: string, ui: Locale): Promise<{ plan: OnsitePlan; row: OnsiteMessageRow }> {
+async function stopPlanOf(ctx: Context, id: string, ui: Locale, c: { record?: boolean; note?: string | null } = {}): Promise<{ plan: OnsitePlan; row: OnsiteMessageRow }> {
   const { row, name } = await loadEditable(ctx, id);
   if (!stoppable(row)) {
     if (parseStage(row.stage)) fail(409, row.error ? T.jobPending : T.busy, undefined, { code: row.error ? "onsite_job_pending" : "onsite_busy" });
@@ -642,8 +644,10 @@ async function stopPlanOf(ctx: Context, id: string, ui: Locale): Promise<{ plan:
   const tz = (await repo(PtengineProfiles).findOne({ where: { id: row.profileAssetId, workspaceId: row.workspaceId }, select: { id: true, timeZone: true } }))?.timeZone || "Asia/Tokyo";
   const item = await itemOf(row, name, ps?.copy ?? null, { rules, audience, timeZone: tz }, [], ui);
   item.pageEvent = stopPages(row).length > 0;
-  const plan: Omit<OnsitePlan, "fingerprint"> = { action: "stop", items: [item], profiles: [profile], quota: null, engageVersion: (row.engageVersion as "v4" | "v5" | null) ?? null, changes: [], resync: false, warnings: [], blocking, resumeFrom: null };
-  return { plan: { ...plan, fingerprint: fingerprintOf(["stop", row.id, row.status, row.stage, row.error, row.engageId, row.publishedSpec, await urlsOf(row.workspaceId, ps ? JSON.stringify(ps.rules) : row.rules)]) }, row };
+  const record = c.record === true;
+  const conclusion = { record, note: record && c.note?.trim() ? c.note.trim().slice(0, 500) : null };
+  const plan: Omit<OnsitePlan, "fingerprint"> = { action: "stop", items: [item], profiles: [profile], quota: null, engageVersion: (row.engageVersion as "v4" | "v5" | null) ?? null, changes: [], resync: false, warnings: [], blocking, resumeFrom: null, conclusion };
+  return { plan: { ...plan, fingerprint: stopFingerprint(fingerprintOf(["stop", row.id, row.status, row.stage, row.error, row.engageId, row.publishedSpec, await urlsOf(row.workspaceId, ps ? JSON.stringify(ps.rules) : row.rules)]), record) }, row };
 }
 
 // ── 开始 / 重试 / 放弃 ─────────────────────────────────
@@ -719,16 +723,17 @@ export async function startUpdate(ctx: Context, id: string, input: Omit<OnsiteTa
  * 确认停止 → 记下「停止」这一步并排任务。条件写绑定卡上看到的那一份：状态、步骤与错误（停在半路的那一步）、记录 id、上一次生效的内容。
  * 停在半路的发布 / 更新：停止接替它（那一步不再做）。
  */
-export async function startStop(ctx: Context, id: string, fingerprint: string, ui: Locale, o: { conclusion?: boolean; note?: string | null } = {}): Promise<{ learning: "recorded" | "no_data" | "unavailable" | "off" }> {
+export async function startStop(ctx: Context, id: string, fingerprint: string, ui: Locale, o: { conclusion?: boolean; note?: string | null } = {}): Promise<{ learning: "recorded" | "no_data" | "small_sample" | "unavailable" | "off" }> {
   if (ctx.apiKeyId) fail(403, T.apiKey, undefined, { code: "onsite_login_required" });
-  const { plan, row } = await stopPlanOf(ctx, id, ui);
+  const record = o.conclusion === true;
+  const { plan, row } = await stopPlanOf(ctx, id, ui, { record, note: o.note ?? null });
   blockedFail(plan);
   if (fingerprint !== plan.fingerprint) fail(409, T.planChanged, undefined, { code: "onsite_plan_changed", details: { plan } });
-  if (!(await markStop(row))) fail(409, T.planChanged, undefined, { code: "onsite_plan_changed", details: { plan: await stopPlan(ctx, id, ui).catch(() => null) } });
+  if (!(await markStop(row))) fail(409, T.planChanged, undefined, { code: "onsite_plan_changed", details: { plan: await stopPlan(ctx, id, ui, { record, note: o.note ?? null }).catch(() => null) } });
   await queue(ctx.workspaceId, row.id, { by: ctx.userId, ui, action: "stop", rev: row.creativeRev, eventPages: stopPages(row) });
-  await audit(ctx, "onsite_message.stop", row.id, { fingerprint, from: row.stage, conclusion: o.conclusion !== false }).catch(() => undefined);
-  // 停止时记一条结论（默认记；Task 31）：那一刻的数冻结，尽力而为——没有曝光、数取不到都不挡停止（之后可以在数据页签手动记）
-  if (o.conclusion === false || !row.engageId || row.publishedAt == null) return { learning: "off" };
+  await audit(ctx, "onsite_message.stop", row.id, { fingerprint, from: row.stage, conclusion: record }).catch(() => undefined);
+  // 停止时记一条结论（勾了才记；Task 31）：那一刻的数冻结，尽力而为——没有曝光、曝光不到 100 人、数取不到都不挡停止（之后可以在数据页签手动记）
+  if (!record || !row.engageId || row.publishedAt == null) return { learning: "off" };
   const r = await (await import("./learning.ts")).recordStopLearning(ctx, row, o.note ?? null, ui);
   return { learning: r.learning ? "recorded" : (r.skipped ?? "unavailable") };
 }

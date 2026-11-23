@@ -388,7 +388,8 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
   onsite_stop: (_a, _resources, preview) => {
     const d = preview?.component === "onsite_stop" && isObj(preview.data) ? (preview.data as Partial<OnsitePlan>) : null;
     const s = onsiteStopSummary(d ? { items: d.items ?? [] } : null);
-    return { title: s.title, facts: [], code: [], confirm: s.confirm, tone: "danger" as const };
+    // 「记一条结论」在卡上直接勾（inlineEdit），改了主按钮仍是「停止投放」
+    return { title: s.title, facts: [], code: [], confirm: s.confirm, confirmEdited: s.confirm, inlineEdit: true, tone: "danger" as const };
   },
   onsite_job: (a, _resources, preview) => {
     const d = preview?.component === "onsite_job" && isObj(preview.data) ? (preview.data as Partial<OnsitePlan>) : null;

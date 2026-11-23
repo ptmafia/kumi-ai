@@ -5,7 +5,9 @@
 //     样本少「数据还少，先不下结论」（AI 解读按钮不可用）；24 小时没有曝光的提醒；取数失败就地重试；
 //     AI 解读 → 两条建议（依据的数由服务端填）→ 采用文案（toast：撤回 / 更新投放…）→ 撤回；时机建议在投放中打开「更新投放」卡；
 //     记一条结论（备注）→ 结论列表；停止对话框里「停止时记一条结论」（默认勾）；
-//     首页「今天」：原有卡片（主推库存）不变，多一张站内触达方案卡（「生成草稿」/「不需要」）；「不需要」拿掉；「生成草稿」→ 打开编辑页、只是草稿；
+//     首页「今天」：原有卡片（主推库存）不变；库存卡显示着时不出推销同一商品的方案卡，库存卡今天不看了才出（文案不写件数，「生成草稿」/「不需要」）；
+//     「不需要」拿掉；「生成草稿」→ 打开编辑页、只是草稿；这条投放中商品卖完 →「卖完了，停掉它」；
+//     评审补拍：目标格「Ptengine 目标：」、五格等高、按天表格的目标列、「按设备」、档案要重新连接时「去重新连接」、样本少时「曝光满 100 人才能记」、停止对话框写明不到 100 人不记；
 //     1440 / 1024 两宽；表单回复列表写来源站内触达。
 // 用法：生产构建到 .superpowers/t31-dist（vite build --outDir .superpowers/t31-dist/client；esbuild server/index.ts → .superpowers/t31-dist/server.js），
 //   再 node --import tsx scripts/native-t31-walkthrough.mjs。环境变量：T31_OUT（默认 ~/Downloads/kumi-mockups/ptengine-native/impl-t31）、T31_PORT（默认 3228）、T31_DIST、CHROME_PATH、T31_PG。
@@ -92,7 +94,7 @@ model.setScript("t31-agent", (i) => {
     return { text: JSON.stringify({ items: [{ title: "标题别催促", why: "关掉的人偏多，「最后机会」像在催", evidence: ["metric:closeRate", "metric:clickRate"], change: { kind: "copy", texts: [{ id: "pt-headline", after: "换季泛红？先用 7 天再说" }] } }, { title: "滚到一半再出现", why: "刚进来就弹出，手机上更多人直接关掉", evidence: ["metric:mobileClickRate", "metric:closeRate"], change: { kind: "timing", start: { kind: "scroll", percent: 50 } } }] }) };
   if (/You write on-site messages/.test(i.system)) {
     const ids = [...i.lastUser.matchAll(/- id: (\S+)\n(?:(?!- id:)[\s\S])*?(?=\n- id:|$)/g)].filter((m) => !m[0].includes("(context only")).map((m) => m[1]);
-    return { text: JSON.stringify({ headline: "CICA 修护精华只剩 300 件", body: "换季泛红？先领 7 天试用装", cta: "领取试用装", dismiss: "先不用", rules: { start: { kind: "delay", seconds: 5 }, frequency: "per_visit", device: "all", placement: "center" }, basis: "主推商品库存低", evidence: ids.slice(0, 1) }) };
+    return { text: JSON.stringify({ headline: "CICA 修护精华库存不多了", body: "换季泛红？先领 7 天试用装", cta: "领取试用装", dismiss: "先不用", rules: { start: { kind: "delay", seconds: 5 }, frequency: "per_visit", device: "all", placement: "center" }, basis: "主推商品库存低", evidence: ids.slice(0, 1) }) };
   }
   return { text: "好的" };
 });
@@ -229,6 +231,8 @@ await repo(OnsiteMessages).update({ id: O.c.id }, { publishedAt: Date.now() - 25
   await detectOnsiteProposals(ctx, rt, day(0), { now: Date.now() }, out);
   O.todayItems = verifiedItems(out, Date.now());
   O.proposal = O.todayItems.find((x) => x.kind === "onsite");
+  O.stockKey = O.todayItems.find((x) => x.kind === "stock")?.key;
+  O.stock = stock;
   if (!O.proposal) throw new Error("没检测出方案卡");
   await repo(HomeToday).delete({ workspaceId: ws, userId: ownerId });
   await repo(HomeToday).insert({ workspaceId: ws, userId: ownerId, prefs: "{}", seenAt: Date.now(), createdAt: Date.now(), fullAt: Date.now(), items: JSON.stringify(O.todayItems), partial: 0, gaps: null, pulse: null, computedAt: Date.now() });
@@ -433,12 +437,15 @@ async function ui() {
     const tabs = await page.innerText("body");
     check(`${w}：编辑页顶栏有「数据」页签，打开就是数据`, /创意/.test(tabs) && /投放/.test(tabs) && (await page.$("[data-onsite-data=ready]")) !== null, tabs.slice(0, 200));
     const kpis = await page.$$eval("[data-onsite-kpi]", (xs) => xs.map((x) => [x.getAttribute("data-onsite-kpi"), x.innerText.replace(/\s+/g, " ")]));
-    check(`${w}：五格大数：曝光人数、点击率、关闭率、表单提交、目标达成率（Ptengine 目标名）`, kpis.length === 5 && /表单提交/.test(kpis[4][1] + kpis[3][1]) && /表单提交 · /.test(kpis.find((k) => k[0] === "goal")[1]), JSON.stringify(kpis));
+    check(`${w}：五格大数：曝光人数、点击率、关闭率、表单提交、目标达成率（目标名前写「Ptengine 目标：」，不和「表单提交」那格撞名）`, kpis.length === 5 && /表单提交/.test(kpis[4][1] + kpis[3][1]) && /Ptengine 目标：表单提交 · /.test(kpis.find((k) => k[0] === "goal")[1]), JSON.stringify(kpis));
+    const hs = await page.$$eval("[data-onsite-kpi]", (xs) => xs.map((x) => Math.round(x.getBoundingClientRect().height)));
+    const tops = await page.$$eval("[data-onsite-kpi]", (xs) => xs.map((x) => Math.round(x.getBoundingClientRect().top)));
+    check(`${w}：同一行的大数格等高`, hs.every((h, i) => hs.every((h2, j) => tops[i] !== tops[j] || h === h2)), JSON.stringify({ hs, tops }));
     const svgs = await page.$$eval("[data-onsite-trend] svg[role=img]", (xs) => xs.map((x) => x.getAttribute("aria-label")));
     check(`${w}：按天两张图（每天曝光人数、每天点击率——一图一个量，不做双轴）`, svgs.length === 2 && svgs.includes("每天曝光人数") && svgs.includes("每天点击率"), JSON.stringify(svgs));
     check(`${w}：点击率连续下降标出（最近 4 天一天比一天低）`, /点击率连续 4 天下降/.test(await page.innerText("[data-onsite-trend]")));
     const dev = await page.innerText("[data-onsite-devices]");
-    check(`${w}：电脑 / 手机（平板等另一行），差得多时写一句`, /电脑/.test(dev) && /手机/.test(dev) && /平板等/.test(dev) && /手机上的点击率明显低于电脑/.test(dev), dev.slice(0, 300));
+    check(`${w}：有平板等时小节叫「按设备」（电脑 / 手机 / 平板等各一行），差得多时写一句`, /^按设备/.test(dev.trim()) && /电脑/.test(dev) && /手机/.test(dev) && /平板等/.test(dev) && /手机上的点击率明显低于电脑/.test(dev), dev.slice(0, 300));
     const ov = await noOverflow(page);
     check(`${w}：数据页签没有横向溢出`, ov.ok, JSON.stringify(ov));
     await shot(page, `${w}-01-data`);
@@ -456,7 +463,9 @@ async function ui() {
       // 表格视图
       await page.click("[data-onsite-trend-table-toggle]");
       await sleep(300);
-      check("按天的表格视图（新的在前）", (await page.$$("[data-onsite-trend] tbody tr")).length === 8);
+      const th = await page.$$eval("[data-onsite-trend] thead th", (xs) => xs.map((x) => [x.textContent, x.getAttribute("scope")]));
+      const cap = await page.$eval("[data-onsite-trend] table caption", (x) => x.textContent).catch(() => "");
+      check("按天的表格视图（新的在前）：有目标列、表头 scope=col、行头 scope=row、caption", (await page.$$("[data-onsite-trend] tbody tr")).length === 8 && th.some((x) => x[0] === "目标达成") && th.every((x) => x[1] === "col") && (await page.$$("[data-onsite-trend] tbody th[scope=row]")).length === 8 && /目标达成/.test(cap), JSON.stringify({ th, cap }));
       await shot(page, "1440-04-table");
       await page.click("[data-onsite-trend-table-toggle]");
       // AI 解读：键盘 Tab 到按钮 → 两条建议
@@ -525,7 +534,7 @@ async function ui() {
       }
       await page.waitForSelector("[data-onsite-stop-conclusion]", { timeout: 30_000 });
       await sleep(300);
-      check("停止对话框：「停止时记一条结论」默认勾上、可写备注", (await page.getAttribute("[data-onsite-stop-conclusion]", "data-onsite-stop-conclusion")) === "on");
+      check("停止对话框：「停止时记一条结论」默认勾上、可写备注；写明曝光不到 100 人时不记", (await page.getAttribute("[data-onsite-stop-conclusion]", "data-onsite-stop-conclusion")) === "on" && /曝光不到 100 人时不记/.test(await page.innerText("[data-onsite-stop-min-sample]")));
       const sv = await fullyVisible(page, "[data-onsite-dialog]");
       check("停止对话框完整在视口里", sv.ok, JSON.stringify(sv));
       await shot(page, "1440-10-stop-conclusion");
@@ -538,7 +547,19 @@ async function ui() {
     const { c, page } = await openCtx(1280, 800);
     await dataTab(page, O.b.id);
     check("样本少：「数据还少，先不下结论」，AI 解读按钮不可用", !!(await page.$("[data-onsite-small-sample]")) && (await page.isDisabled("[data-onsite-insights-run]")));
+    check("样本少：「记一条结论…」不可用，旁边写明「曝光满 100 人才能记」", (await page.isDisabled("[data-onsite-learning-add]")) && /曝光满 100 人才能记/.test(await page.innerText("[data-onsite-learning-min]")));
     await shot(page, "1280-11-small-sample");
+    // 档案要重新连接：就地写明、给「去重新连接」（打开档案详情）
+    await pgQuery("UPDATE ptengine_profiles SET status = 'reconnect' WHERE id = $1", [uk.id]);
+    await page.click("[data-onsite-refresh]");
+    await page.waitForSelector("[data-onsite-data=reconnect]", { timeout: 30_000 });
+    await sleep(300);
+    check("档案要重新连接：写明原因、给「去重新连接」", /档案需要重新连接/.test(await page.innerText("[data-onsite-data-problem]")) && !!(await page.$("[data-onsite-data-reconnect]")));
+    await shot(page, "1280-11b-reconnect");
+    await page.click("[data-onsite-data-reconnect]");
+    await page.waitForURL((u) => String(u).includes(uk.id), { timeout: 15_000 }).catch(() => {});
+    check("「去重新连接」打开档案详情", page.url().includes(uk.id), page.url());
+    await pgQuery("UPDATE ptengine_profiles SET status = 'connected' WHERE id = $1", [uk.id]);
     await dataTab(page, O.c.id);
     check("24 小时没有曝光：提醒可能没装上追踪代码", /投放 24 小时还没有一个人看到它/.test(await page.innerText("[data-onsite-quiet]")));
     await shot(page, "1280-12-quiet");
@@ -556,7 +577,21 @@ async function ui() {
     ptb.engageFail = null;
     await c.close();
   }
-  // ── 3. 首页「今天」：原有卡片不变 + 方案卡（1024 只看；1440 再点「生成草稿」）
+  // ── 3. 首页「今天」：库存卡（主按钮「准备暂停」广告）显示着时不出推销同一商品的方案卡
+  {
+    const { c, page } = await openCtx(1440, 900);
+    await home(page);
+    await page.waitForSelector("[data-today-item=stock]", { timeout: 60_000 });
+    await sleep(500);
+    const stock = await page.innerText("[data-today-item=stock]");
+    check("原有的主推库存卡片照旧（标题、按钮「看看」「准备暂停」）", /主推商品「CICA 修护精华」库存低：可售 300 件/.test(stock) && /看看/.test(stock) && /准备暂停/.test(stock), stock);
+    check("库存卡显示着：不出推销同一商品的站内触达方案卡（不一边劝停广告一边推它）", !(await page.$("[data-today-item=onsite]")));
+    await page.evaluate(() => document.querySelector("[data-home-today]")?.scrollIntoView({ block: "start" }));
+    await shot(page, "1440-14b-today-stock-only");
+    await c.close();
+  }
+  // 库存卡今天不看了（「今天先不看」）：方案卡出来（1024 只看；1440 再点「生成草稿」）
+  await pgQuery("UPDATE home_today SET prefs = $1 WHERE \"userId\" = $2", [JSON.stringify({ muted: [], kinds: {}, dismissed: { [O.stockKey]: day(0) } }), ownerId]);
   for (const [w, h] of [
     [1024, 768],
     [1440, 900],
@@ -565,10 +600,8 @@ async function ui() {
     await home(page);
     await page.waitForSelector("[data-today-item=onsite]", { timeout: 60_000 });
     await sleep(500);
-    const stock = await page.innerText("[data-today-item=stock]");
-    check(`${w}：原有的主推库存卡片照旧（标题、按钮「看看」「准备暂停」）`, /主推商品「CICA 修护精华」库存低：可售 300 件/.test(stock) && /看看/.test(stock) && /准备暂停/.test(stock), stock);
     const card = await page.innerText("[data-today-item=onsite]");
-    check(`${w}：站内触达方案卡：页面 + 人群 + 一句文案 + 依据，「生成草稿」/「不需要」`, /在「CICA 修护精华 试用装」对全部访客弹一句「CICA 修护精华只剩 300 件」/.test(card) && /依据/.test(card) && /生成草稿/.test(card) && /不需要/.test(card), card);
+    check(`${w}：站内触达方案卡：页面 + 人群 + 一句文案（不写件数）+ 依据，「生成草稿」/「不需要」`, /在「CICA 修护精华 试用装」对全部访客弹一句「CICA 修护精华库存不多了」/.test(card) && !/300/.test(card) && /依据/.test(card) && /生成草稿/.test(card) && /不需要/.test(card), card);
     const vis = await fullyVisible(page, "[data-today-item=onsite]");
     check(`${w}：方案卡完整、不溢出`, vis.ok, JSON.stringify(vis));
     await page.evaluate(() => document.querySelector("[data-home-today]")?.scrollIntoView({ block: "start" }));
@@ -589,13 +622,38 @@ async function ui() {
       await shot(page, "1440-16-proposal-draft");
       await home(page);
       await sleep(1500);
-      check("方案卡从「今天」拿掉，库存卡还在", !(await page.$("[data-today-item=onsite]")) && !!(await page.$("[data-today-item=stock]")));
+      check("方案卡从「今天」拿掉", !(await page.$("[data-today-item=onsite]")));
+      O.drafted = id;
     }
     await c.close();
   }
-  // 「不需要」= 今天先不看（另一个人的视角不需要：同一份数据放回去再点）
+  // 按方案卡建的这条投放中，商品卖完了：「卖完了，停掉它」（只提醒，不自动停）
+  if (O.drafted) {
+    await pgQuery("UPDATE onsite_messages SET status = 'live' WHERE id = $1", [O.drafted]);
+    const { detectOnsiteProposals } = await import("../server/onsite/proposals.ts");
+    const { loadRuntime } = await import("../server/ontology/runtime.ts");
+    const { verifiedItems } = await import("../server/today/service.ts");
+    const rt = await loadRuntime(ctx, { ids: [(await getOntology(ctx, "core")).id] });
+    const out = [{ ...O.stock, level: "out", available: 0, at: Date.now() }];
+    await detectOnsiteProposals(ctx, rt, day(0), { now: Date.now() }, out);
+    await pgQuery("UPDATE home_today SET items = $1, prefs = '{}' WHERE \"userId\" = $2", [JSON.stringify(verifiedItems(out, Date.now())), ownerId]);
+    const { c, page } = await openCtx(1440, 900);
+    await home(page);
+    await page.waitForSelector("[data-today-item=onsite]", { timeout: 60_000 });
+    await sleep(500);
+    const so = await page.innerText("[data-today-item=onsite]");
+    check("卖完了：「「CICA 修护精华」卖完了，站内触达「…」还在推它」+「停掉它」（让 Kumi 出停止确认卡）", /「CICA 修护精华」卖完了，站内触达「.+」还在推它/.test(so) && /停掉它/.test(so), so);
+    const vis = await fullyVisible(page, "[data-today-item=onsite]");
+    check("卖完提醒完整、不溢出", vis.ok, JSON.stringify(vis));
+    await page.evaluate(() => document.querySelector("[data-home-today]")?.scrollIntoView({ block: "start" }));
+    await shot(page, "1440-17-today-sold-out");
+    check("只提醒，不自动停", (await pgQuery("SELECT status FROM onsite_messages WHERE id = $1", [O.drafted])).at(0).status === "live");
+    await pgQuery("UPDATE onsite_messages SET status = 'draft' WHERE id = $1", [O.drafted]);
+    await c.close();
+  }
+  // 「不需要」= 今天先不看（另一个人的视角不需要：同一份数据放回去再点；库存卡今天不看了）
   {
-    await pgQuery("UPDATE home_today SET items = $1 WHERE \"userId\" = $2", [JSON.stringify(O.todayItems), ownerId]);
+    await pgQuery("UPDATE home_today SET items = $1, prefs = $3 WHERE \"userId\" = $2", [JSON.stringify(O.todayItems), ownerId, JSON.stringify({ muted: [], kinds: {}, dismissed: { [O.stockKey]: day(0) } })]);
     const { c, page } = await openCtx(1440, 900);
     await home(page);
     await page.waitForSelector("[data-today-item=onsite]", { timeout: 60_000 });

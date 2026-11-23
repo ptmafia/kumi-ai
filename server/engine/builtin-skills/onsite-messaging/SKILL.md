@@ -54,7 +54,7 @@ metadata:
 - `onsite_draft { id, audience?, rules?, name? }`：改草稿 / 已停止的人群、规则（整份 rules，先看 `onsite_draft { id }` 返回的现在的再改）、名称，直接生效、访客看不到；不写 id 是新建草稿。投放中的会被拒，改用 onsite_update。
 - `onsite_publish { ids }`：发布（一条，或企划里给几个画像各建的 N 条一起，一张卡）。
 - `onsite_update { id, audience?, rules?, resync? }`：投放中改人群 / 页面 / 时机 / 频次 / 排期，或把改过的创意投出去（不带 audience / rules）；这条「在 Ptengine 里被改过」时，用户要用 Kumi 的设置盖回就带 `resync: true`。
-- `onsite_stop { id }`：停止（数据保留，之后 onsite_publish 重新开始）；更新投放停在某一步时也可以直接停止。停止时默认把效果记成一条结论（用户说不用记时带 `conclusion: false`；用户说了原因写进 `note`）。
+- `onsite_stop { id }`：停止（数据保留，之后 onsite_publish 重新开始）；更新投放停在某一步时也可以直接停止。用户明确要把效果记下来时带 `conclusion: true`（默认不记；曝光不到 100 人时勾了也不记），用户说了原因写进 `note`；用户也可以在确认卡上改记不记。
 - `onsite_job { id, op }`：发布 / 更新投放 / 停止停在某一步失败后，`op: "retry"` 从那一步接着做，`op: "discard"` 放弃（发布回到草稿，更新恢复成上一次生效的；`progress.canDiscard` 为 true 时才行）。
 - `onsite_delete { id }`：删除草稿或已停止的（移到回收站，30 天内可恢复）；投放中的先停止。
 - `onsite_report`：见上「看数据、给建议」（只读）。

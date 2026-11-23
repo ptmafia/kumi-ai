@@ -370,6 +370,9 @@ test("small sample message：曝光不到 100 人时 smallSample（「数据还�
   await freshCache();
   const got = await app.request(`/onsite-messages/${a.id}/insights`, "POST", {});
   assert.equal(got.status, 200, got.text);
+  // 每条每分钟解读一次（跨节点计数）
+  const again = await app.request(`/onsite-messages/${a.id}/insights`, "POST", {});
+  assert.deepEqual([again.status, again.body.code], [429, "onsite_insights_throttled"]);
   const [copy, timing] = got.body.items;
   assert.deepEqual([copy.change.kind, timing.change.kind], ["copy", "timing"]);
   assert.deepEqual(copy.evidence.map((e: any) => [e.metric, e.value]), [["closeRate", "54%"], ["clickRate", "7.6%"]], "依据的数由服务端从报告填");
@@ -378,9 +381,12 @@ test("small sample message：曝光不到 100 人时 smallSample（「数据还�
   // 采用文案：一笔创意修订（可撤回），不发布、Ptengine 零写入
   const n = backend.calls.length;
   const rev0 = (await rowOf(a.id)).creativeRev;
-  const ad = await app.request(`/onsite-messages/${a.id}/insights/${copy.key}/adopt`, "POST", {});
-  assert.equal(ad.status, 200, ad.text);
+  // 两个人同时点「采用」：先占住这条的那一个写修订，另一个 409，不会写出两笔
+  const two = await Promise.all([1, 2].map(() => app.request(`/onsite-messages/${a.id}/insights/${copy.key}/adopt`, "POST", {})));
+  assert.deepEqual(two.map((x) => x.status).sort(), [200, 409], JSON.stringify(two.map((x) => x.text)));
+  const ad = two.find((x) => x.status === 200)!;
   assert.equal(ad.body.rev, rev0 + 1);
+  assert.equal((await rowOf(a.id)).creativeRev, rev0 + 1, "只写了一笔修订");
   assert.match((await app.request(`/onsite-messages/${a.id}/creative`)).body.source, /给换季的皮肤留一份试用装/);
   assert.equal((await rowOf(a.id)).status, "live", "投放中照旧，访客看到的没变");
   assert.equal(writesSince(n).length, 0);
@@ -388,11 +394,19 @@ test("small sample message：曝光不到 100 人时 smallSample（「数据还�
   const live = await app.request(`/onsite-messages/${a.id}/insights/${timing.key}/adopt`, "POST", {});
   assert.deepEqual([live.status, live.body.code], [409, "onsite_insight_live"]);
   assert.deepEqual(live.body.details.input.rules.start, { kind: "scroll", percent: 50 });
-  // 撤回文案
+  // 撤回文案（先撤回，下面的更新投放会把这次文案一起带上）
   const un = await app.request(`/onsite-messages/${a.id}/insights/${copy.key}/undo`, "POST", {});
   assert.equal(un.status, 200, un.text);
   assert.match((await app.request(`/onsite-messages/${a.id}/creative`)).body.source, /试用装只剩 300 份/);
   assert.equal(un.body.view.items[0].status, "undone");
+  // 时机建议走更新投放卡：确认之后（行上已经是建议的出现时机）再调 adopt 记成已采用
+  const up = await app.request(`/onsite-messages/${a.id}/update-plan`, "POST", live.body.details.input);
+  assert.equal(up.status, 200, up.text);
+  assert.equal((await app.request(`/onsite-messages/${a.id}/update`, "POST", { ...live.body.details.input, fingerprint: up.body.fingerprint })).status, 200);
+  const marked = await app.request(`/onsite-messages/${a.id}/insights/${timing.key}/adopt`, "POST", {});
+  assert.equal(marked.status, 200, marked.text);
+  assert.equal(marked.body.view.items.find((x: any) => x.key === timing.key).status, "adopted");
+  await pump(a.id);
 });
 
 // ── 日成绩、提醒 ─────────────────────────────────────────
@@ -453,6 +467,7 @@ test("no impressions in 24h reminder fires once：投放满 24 小时还没有�
   const at = (await rowOf(a.id)).quietAt;
   assert.ok(at);
   assert.ok((await objectsOf(ONSITE_TYPE, a.id))[0].no_views_alert_at);
+  assert.equal((await report(a.id)).body.quiet, true, "还是 0 曝光：数据页签提醒");
   const id = await coreId();
   const day = 86_400_000;
   await R.checkDueRules(ctx, id, Date.now() + day);
@@ -468,12 +483,14 @@ test("no impressions in 24h reminder fires once：投放满 24 小时还没有�
   assert.equal(notes.length, 1, "只提醒一次");
   assert.equal(notes[0]!.n.userId, owner, "发给负责人（建这条的人）");
   assert.deepEqual(notes[0]!.d.items.map((x: any) => x.asset), [{ kind: "onsite_message", id: a.id, intent: "data" }]);
-  assert.equal((await report(a.id)).body.quiet, true);
+  // 有了曝光：提醒时间留着（本体 no_views_alert_at 不清），但数据页签与 onsite_report 不再说「没有曝光」
+  const now = (await report(a.id)).body;
+  assert.deepEqual([now.quiet, now.totals.views], [false, 3]);
 });
 
 // ── 结论、线索 ─────────────────────────────────────────
 
-test("conclusion retrievable by segment persona page：停止卡上默认记一条结论（那一刻的数冻结 + 一句话，挂到人群 / 画像 / 页面）、手动「记一条结论」；find_context 按人群 / 画像 / 页面名找得到（企划诉求设计、Agent 提方案用）；看不到这条的人查不到；删掉一条", async () => {
+test("conclusion retrievable by segment persona page：停止卡上勾了「记一条结论」时记一条（那一刻的数冻结 + 一句话，挂到人群 / 画像 / 页面）、手动「记一条结论」；find_context 按人群 / 画像 / 页面名找得到（企划诉求设计、Agent 提方案用）；看不到这条的人查不到；删掉一条", async () => {
   const a = await liveOnsite("换季挽留", { path: "/cica-learn" });
   // 人群（本体「人群」对象）与画像挂上（投放中改人群要走更新投放卡；这里只验检索，直接写行）
   await upsertNativeObjects(ws, [{ type: AUDIENCE_TYPE, value: { name: "回访的换季敏感", rule: "来过 ≥ 2 次", site: site.sid, site_name: "英国站", segment_id: "g-777" } }]);
@@ -486,9 +503,14 @@ test("conclusion retrievable by segment persona page：停止卡上默认记一�
   const man = await app.request(`/onsite-messages/${a.id}/learnings`, "POST", { note: "库存比折扣更能推人" });
   assert.equal(man.status, 200, man.text);
   assert.match(man.body.sentence, /^对「回访的换季敏感」人群，在「https:\/\/shop\.kumi-osr\.com\/cica-learn」，进入页面 5 秒后弹出「试用装只剩 300 份」：3 天曝光 400 人，点击率 11\.3%$/);
-  // 停止时（默认）记一条
-  const sp = await app.request(`/onsite-messages/${a.id}/stop-plan`);
-  const st = await app.request(`/onsite-messages/${a.id}/stop`, "POST", { fingerprint: sp.body.fingerprint });
+  // 停止时勾了「记一条结论」才记：记不记进指纹（不勾的卡的指纹不能拿来记）
+  const sp0 = await app.request(`/onsite-messages/${a.id}/stop-plan`);
+  assert.deepEqual([sp0.body.conclusion.record, sp0.body.fingerprint.endsWith(".c0")], [false, true]);
+  const mism = await app.request(`/onsite-messages/${a.id}/stop`, "POST", { fingerprint: sp0.body.fingerprint, conclusion: true });
+  assert.deepEqual([mism.status, mism.body.code], [409, "onsite_plan_changed"]);
+  const sp = await app.request(`/onsite-messages/${a.id}/stop-plan?conclusion=1`);
+  assert.equal(sp.body.fingerprint, sp0.body.fingerprint.replace(/\.c0$/, ".c1"));
+  const st = await app.request(`/onsite-messages/${a.id}/stop`, "POST", { fingerprint: sp.body.fingerprint, conclusion: true });
   assert.equal(st.status, 200, st.text);
   assert.equal(st.body.learning, "recorded");
   const rep = (await report(a.id)).body;
@@ -517,6 +539,73 @@ test("conclusion retrievable by segment persona page：停止卡上默认记一�
   const lid = rep.learnings[1].id;
   assert.equal((await app.request(`/onsite-messages/${a.id}/learnings/${lid}`, "DELETE")).status, 200);
   assert.deepEqual((await report(a.id)).body.learnings.map((l: any) => l.trigger), ["stop"]);
+});
+
+test("conclusion skipped for small sample：曝光不到 100 人不记结论（与 A/B 判胜同一门槛）——手动 409 onsite_learning_small_sample、停止时回 small_sample；Agent 的 onsite_stop 默认不记，用户在确认卡上勾上（改参数）后按改后的指纹执行", async () => {
+  const a = await liveOnsite("样本少不记");
+  await startedAgo(a.id, 86_400_000);
+  setData(a.engageId, { [today()]: { pc: { views: 50, clicks: 6, closes: 3 }, mobile: { views: 20, clicks: 1, closes: 2 } } });
+  await freshCache();
+  const man = await app.request(`/onsite-messages/${a.id}/learnings`, "POST", { note: null });
+  assert.deepEqual([man.status, man.body.code], [409, "onsite_learning_small_sample"]);
+  // Agent：默认不记；卡上能改「记一条结论」
+  const results: string[] = [];
+  script = calls([{ name: "onsite_stop", args: { id: a.id } }], results);
+  const runId = await startRun(a.id, "先停掉这条");
+  const { act } = await approve(runId, "onsite_stop");
+  assert.deepEqual([act.preview.data.conclusion.record, String(act.preview.data.fingerprint).endsWith(".c0")], [false, true], "默认不记，指纹按不记算");
+  assert.deepEqual(act.preview.editable, ["/conclusion", "/note"]);
+  const d = await app.request(`/actions/${act.id}/decision`, "POST", { approved: true, args: { id: a.id, conclusion: true, note: "试试看" } });
+  assert.equal(d.status, 200, d.text);
+  const done = app.waitRun(runId);
+  assert.equal((await pump(a.id)).status, "stopped");
+  await done;
+  const out = JSON.parse(results.at(-1)!.slice(results.at(-1)!.indexOf("{")));
+  assert.deepEqual([out.ok, out.learning], [true, "small_sample"], "勾了也不记：曝光不到 100 人");
+  assert.match(out.next, /不到 100 人/);
+  assert.equal((await rowOf(a.id)).learnings, null);
+  const audits = (await repo(Audit).find({ where: { workspaceId: ws, target: a.id, action: "onsite_message.stop" } })).map((x) => JSON.parse(x.detail ?? "{}"));
+  assert.equal(audits.at(-1).conclusion, true, "执行的是卡上改后的那一种");
+});
+
+test("reminders do not repeat across update：「更新投放中」也算在投放——点击率连续下降的提醒在更新投放前后不重复通知", async () => {
+  const a = await liveOnsite("更新不重复");
+  await startedAgo(a.id, 4 * 86_400_000);
+  const days = [3, 2, 1, 0].map((n) => addDays(today(), -n));
+  const clicks = [12, 10, 8, 6];
+  const job = async () => (await sched.getJob(ws, O.ONSITE_DAILY_JOB, a.id))!.payload;
+  // 先是平稳的（对象建出来时不符合），之后点击率连续下降
+  setData(a.engageId, Object.fromEntries(days.map((d) => [d, { pc: { views: 100, clicks: 10, closes: 5 } }])));
+  await freshCache();
+  await O.runOnsiteDaily(ws, a.id, await job());
+  setData(a.engageId, Object.fromEntries(days.map((d, i) => [d, { pc: { views: 100, clicks: clicks[i]!, closes: 5 } }])));
+  const tpl = JSON.stringify(R.RULE_TEMPLATES.onsite_ctr_falling.when);
+  const rule = (await repo(OntoRules).find({ where: { workspaceId: ws } })).find((r) => r.when === tpl)!;
+  const id = await coreId();
+  const day = 86_400_000;
+  // 前面的测试已经把规则的下一次检查推到几天后：从更晚的时间开始
+  const base = Date.now() + 10 * day;
+  // 每次触发记在规则的运行记录里（通知会把同一规则 1 小时内的合并成一条，按通知数看不出重复）
+  const { OntoRuleRuns } = await import("../server/db/entities.ts");
+  const oid = (await repo(OntoObjects).find({ where: { workspaceId: ws, type: ONSITE_TYPE } })).find((o) => JSON.parse(o.value).onsite_id === a.id)!.id;
+  const notes = async () => (await repo(OntoRuleRuns).find({ where: { workspaceId: ws, ruleId: rule.id } })).filter((r) => (JSON.parse(r.fired ?? "{}").objects ?? []).some((x: any) => x.oid === oid));
+  await freshCache();
+  await O.runOnsiteDaily(ws, a.id, await job());
+  assert.equal((await objectsOf(ONSITE_TYPE, a.id))[0].ctr_down_days, 3);
+  await R.checkDueRules(ctx, id, base + day);
+  assert.equal((await notes()).length, 1, "连续 3 天下降：提醒一次");
+  // 更新投放中：本体状态 updating，仍符合（不从符合掉出去）
+  await repo(OM).update({ id: a.id }, { status: "updating" });
+  await freshCache();
+  await O.runOnsiteDaily(ws, a.id, await job());
+  assert.equal((await objectsOf(ONSITE_TYPE, a.id))[0].status, "updating");
+  await R.checkDueRules(ctx, id, base + 2 * day);
+  // 更新完回到投放中：不再提醒
+  await repo(OM).update({ id: a.id }, { status: "live" });
+  await freshCache();
+  await O.runOnsiteDaily(ws, a.id, await job());
+  await R.checkDueRules(ctx, id, base + 3 * day);
+  assert.equal((await notes()).length, 1, "更新投放前后不重复通知");
 });
 
 test("form reply carries onsite source：弹窗 iframe 里的 Kumi 表单提交 → 答卷 meta.onsite；表单回复列表与详情写来源站内触达（名字只给看得到它的人），本体「表单答卷」「线索」带来源站内触达；数据页签的表单提交按 Kumi 答卷数（目标是这份表单时达成 = 答卷）", async () => {
@@ -563,9 +652,10 @@ test("form reply carries onsite source：弹窗 iframe 里的 Kumi 表单提交 
   const { writeResponseObjects } = await import("../server/forms/ontology.ts");
   await writeResponseObjects(ws, r1.body.responseId);
   const resp = (await repo(OntoObjects).find({ where: { workspaceId: ws, type: "form_response" } })).map((o) => JSON.parse(o.value)).find((x: any) => x.response_id === r1.body.responseId);
-  if (resp) assert.deepEqual([resp.source_onsite, resp.onsite_id], ["领取弹窗", id]);
+  // 只存编号（名字跟着那条站内触达的可见范围，不写进本体）
+  if (resp) assert.deepEqual([resp.onsite_id, "source_onsite" in resp], [id, false]);
   const lead = (await repo(OntoObjects).find({ where: { workspaceId: ws, type: "lead" } })).map((o) => JSON.parse(o.value)).find((x: any) => x.email === "wang@example.com");
-  if (lead) assert.equal(lead.source_onsite, "领取弹窗");
+  if (lead) assert.deepEqual([lead.source_onsite_id, JSON.stringify(lead).includes("领取弹窗")], [id, false]);
   assert.ok(resp || lead, "本体里至少有答卷或线索（类型已发布）");
   // 数据页签：表单提交 = Kumi 答卷数（按设备），目标是这份表单 → 达成 = 答卷
   await startedAgo(id, 86_400_000);
@@ -607,7 +697,8 @@ test("today proposal card never auto-creates：本体信号（主推商品库存
   assert.ok(it, "数字都有出处");
   const { todayView } = await import("../shared/today.ts");
   const tv = todayView(it, { tr: (s, p) => (s.replace(/^today::/, "").replace(/\{(\w+)\}/g, (_, k) => String((p as any)?.[k] ?? ""))), locale: "zh", now: Date.now() });
-  assert.equal(tv.title, "在「CICA 修护精华 试用装」对全部访客弹一句「CICA 修护精华只剩 300 件」");
+  assert.equal(tv.title, "在「CICA 修护精华 试用装」对全部访客弹一句「CICA 修护精华库存不多了」", "不写具体件数");
+  assert.doesNotMatch(`${tv.title}${tv.detail}`, /300/);
   assert.deepEqual(tv.actions.map((a: any) => [a.id, "draft" in a, "dismiss" in a]), [["draft", true, false], ["dismiss", false, true]]);
   // 查看者：这一类不出
   const vOut: any[] = [stock];
@@ -618,19 +709,49 @@ test("today proposal card never auto-creates：本体信号（主推商品库存
   await repo(HomeToday).insert({ workspaceId: ws, userId: owner, prefs: "{}", seenAt: Date.now(), createdAt: Date.now(), fullAt: Date.now(), items: JSON.stringify(items), partial: 0, gaps: null, pulse: null, computedAt: Date.now() } as any);
   const forged = await app.request("/onsite-messages/proposals/draft", "POST", { key: "onsite:stock:landing_page_x:伪造" });
   assert.deepEqual([forged.status, forged.body.code], [404, "onsite_proposal_gone"], "只认服务端存的卡");
+  // 同一张卡上的库存卡（「准备暂停」广告）显示着：不出推销方案卡；那张库存卡今天不看了才出
+  const { pickToday, emptyTodayPrefs } = await import("../shared/today.ts");
+  const stockKey = items.find((x) => x.kind === "stock")!.key;
+  assert.equal(pickToday(items, emptyTodayPrefs(), today()).some((x) => x.kind === "onsite"), false, "库存卡在：不一边劝停广告一边推它");
+  assert.equal(pickToday(items, { ...emptyTodayPrefs(), dismissed: { [stockKey]: today() } }, today()).some((x) => x.kind === "onsite"), true);
   const m = backend.calls.length;
-  const made = await app.request("/onsite-messages/proposals/draft", "POST", { key: it.key });
-  assert.equal(made.status, 200, made.text);
+  // 连点两次（或两个节点）：先条件拿掉卡的那一次才建，只建一条
+  const before = await repo(OM).count({ where: { workspaceId: ws } });
+  const both = await Promise.all([1, 2].map(() => app.request("/onsite-messages/proposals/draft", "POST", { key: it.key })));
+  assert.deepEqual(both.map((x) => x.status).sort(), [200, 404], JSON.stringify(both.map((x) => x.text)));
+  assert.equal(await repo(OM).count({ where: { workspaceId: ws } }), before + 1, "只建了一条草稿");
+  const made = both.find((x) => x.status === 200)!;
   assert.equal(made.body.generated, true);
   const row = await rowOf(made.body.id);
   assert.deepEqual([row.status, row.engageId, JSON.parse(row.pageRefs)], ["draft", null, [pg.body.id]], "只是草稿，不发布");
-  assert.match(String(row.brief), /只剩 300 件/);
+  assert.match(String(row.brief), /库存不多了/);
+  assert.doesNotMatch(String(row.brief), /300/, "草稿的要求里也不写件数");
+  assert.equal(JSON.parse(String(row.origin)).handle, "cica-serum", "记下按哪件商品建的");
   assert.equal(writesSince(m).length, 0, "生成草稿不写 Ptengine");
   assert.equal(JSON.parse((await repo(HomeToday).findOneBy({ workspaceId: ws, userId: owner }))!.items).some((x: any) => x.key === it.key), false, "卡从「今天」拿掉");
   // 这页上有草稿了：下一次检测不再提
   const again: any[] = [stock];
   await detectOnsiteProposals(ctx, rt, today(), { now: Date.now() }, again);
   assert.equal(again.length, 1);
+  // 按方案卡建的这条投放中，商品卖完了：「今天」提醒停掉（不自动停）；还有货时不提醒
+  await repo(OM).update({ id: made.body.id }, { status: "live" });
+  const soldOut = { ...stock, level: "out" as const, available: 0 };
+  const so: any[] = [soldOut];
+  await detectOnsiteProposals(ctx, rt, today(), { now: Date.now() }, so);
+  const soCard = so.find((x) => x.kind === "onsite");
+  assert.deepEqual([soCard?.signal, soCard?.onsite?.id], ["sold_out", made.body.id]);
+  const soItem = verifiedItems(so, Date.now()).find((x) => x.kind === "onsite")!;
+  const sv = todayView(soItem, { tr: (s, p) => (s.replace(/^today::/, "").replace(/\{(\w+)\}/g, (_, k) => String((p as any)?.[k] ?? ""))), locale: "zh", now: Date.now() });
+  assert.match(sv.title, /^「CICA 修护精华」卖完了，站内触达「.+」还在推它$/);
+  assert.match(String((sv.actions[0] as any).prompt), /停掉，先给我确认$/);
+  assert.equal((await rowOf(made.body.id)).status, "live", "只提醒，不自动停");
+  const lowAgain: any[] = [stock];
+  await detectOnsiteProposals(ctx, rt, today(), { now: Date.now() }, lowAgain);
+  assert.equal(lowAgain.some((x) => x.signal === "sold_out"), false, "还有货：不提醒");
+  const vSo: any[] = [soldOut];
+  await detectOnsiteProposals({ ...ctx, role: "viewer" }, rt, today(), { now: Date.now() }, vSo);
+  assert.equal(vSo.length, 1, "查看者不出");
+  await repo(OM).update({ id: made.body.id }, { status: "draft" });
   // 查看者不能生成
   const viewer = await app.addMember("viewer");
   assert.equal((await app.request("/onsite-messages/proposals/draft", "POST", { key: it.key }, viewer)).status, 404);

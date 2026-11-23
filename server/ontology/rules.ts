@@ -1311,9 +1311,10 @@ const roundValues = (v: Record<string, number | null>): Record<string, number | 
 export const RULE_TEMPLATES = {
   // 按「判出胜者时间」（第一次判出时记下、之后不清掉）而不是「判胜进度」：数据波动让进度在判出 / 没判出之间来回时也只提醒一次
   ab_test_winner: { when: { where: "status == 'running' && winner_found_at != null", type: "ab_test", crossing: true } as RuleWhen, then: [{ notify: ["owner"] }] as RuleThen[] },
-  // 站内触达（server/onsite/ontology.ts；Task 31）：点击率连续 3 天下降（按天、曝光够的日子）；发布 24 小时后还没有曝光（客户站可能没装上追踪代码，每一轮投放只提醒一次）
-  onsite_ctr_falling: { when: { where: "status == 'live' && ctr_down_days >= 3", type: "onsite_message", crossing: true } as RuleWhen, then: [{ notify: ["owner"] }] as RuleThen[] },
-  onsite_no_views: { when: { where: "status == 'live' && no_views_alert_at != null", type: "onsite_message", crossing: true } as RuleWhen, then: [{ notify: ["owner"] }] as RuleThen[] },
+  // 站内触达（server/onsite/ontology.ts；Task 31）：点击率连续 3 天下降（按天、曝光够的日子）；发布 24 小时后还没有曝光（客户站可能没装上追踪代码，每一轮投放只提醒一次）。
+  // 「更新投放中」也算在投放（访客照样看得到）：只写 live 时更新投放前后会从不符合变回符合，crossing 又提醒一次
+  onsite_ctr_falling: { when: { where: "(status == 'live' || status == 'updating') && ctr_down_days >= 3", type: "onsite_message", crossing: true } as RuleWhen, then: [{ notify: ["owner"] }] as RuleThen[] },
+  onsite_no_views: { when: { where: "(status == 'live' || status == 'updating') && no_views_alert_at != null", type: "onsite_message", crossing: true } as RuleWhen, then: [{ notify: ["owner"] }] as RuleThen[] },
 } as const;
 export type RuleTemplateKey = keyof typeof RULE_TEMPLATES;
 

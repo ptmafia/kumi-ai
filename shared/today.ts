@@ -44,7 +44,7 @@ export const TODAY_KIND_HELP: Record<TodayKind, string> = {
   pending: msg("today::有评审、准备好的动作在等你，或你的自动化停了。"),
   goal: msg("today::目标与 KPI 落后、超出或已达成。"),
   anomaly: msg("today::昨天的关键指标和前 7 天均值比，差得明显时提醒。"),
-  onsite: msg("today::本体里有值得对访客说的事（主推商品库存低、当季主题开始）、相关的落地页正在投放时，给一张站内触达方案卡；你点「生成草稿」才会建，发布还要你确认。"),
+  onsite: msg("today::本体里有值得对访客说的事（主推商品库存不多、当季主题开始）、相关的落地页正在投放时，给一张站内触达方案卡；你点「生成草稿」才会建，发布还要你确认。按方案卡投放的弹窗，商品卖完时提醒你停掉。"),
 };
 
 export type TodayFormat = "number" | "currency" | "percent" | "ratio";
@@ -130,21 +130,26 @@ export type TodayData =
   /** 连接需要重新授权（系统集成的授权被平台拒绝 / MCP 连接出错） */
   | { kind: "connection"; items: { id: string; name: string; mcp: boolean }[]; at: number }
   /**
-   * 站内触达方案（计划 2026-11-22-ptengine-native Task 31；设计 §9.14、Q10）：本体信号（stock 主推商品库存低 / season 当季主题刚开始）+ 一个正在投放、在档案域名上的 Kumi 落地页
+   * 站内触达方案（计划 2026-11-22-ptengine-native Task 31；设计 §9.14、Q10）：本体信号（stock 主推商品库存不多 / season 当季主题刚开始）+ 一个正在投放、在档案域名上的 Kumi 落地页
    * → 人群 + 页面 + 一句文案 + 依据。只出卡：人点「生成草稿」才建草稿（server/onsite/proposals.ts 按这张卡建，不收客户端内容），发布还要确认；「不需要」= 今天先不看。
+   * 文案不写具体件数（库存一直在变，弹窗投出去后数字就不对了）。同一商品的库存卡（主按钮「准备暂停」广告）在显示时不出 stock 方案卡（pickToday）：不一边劝停广告一边在页面上推它。
+   * sold_out：按 stock 方案卡建的站内触达还在投，商品卖完了 → 提醒停掉（onsite 写这条；「停掉它」让 Kumi 出停止确认卡）。
    */
   | {
       kind: "onsite";
-      signal: "stock" | "season";
+      signal: "stock" | "season" | "sold_out";
       ontologyId: string;
       page: { id: string; name: string };
       /** 人群：页面所在企划里已关联人群的画像（有就用它的人群）；没有时全部访客 */
       persona: { planId: string; name: string } | null;
       segment: { ontologyId: string; oid: string; name: string } | null;
       form: "popup" | "sticky_bar";
-      /** stock：商品名、实时可售件数、按哪类记录 */
+      /** stock / sold_out：商品名、商品 handle（对上同一商品的库存卡）、实时可售件数（只做依据，不写进文案）、按哪类记录 */
       product?: string;
+      handle?: string;
       available?: number | null;
+      /** sold_out：还在投的那条站内触达 */
+      onsite?: { id: string; name: string };
       /** season：主题、季节、主推品类、开始日 */
       theme?: string;
       season?: string | null;
@@ -180,7 +185,7 @@ export function todayScore(d: TodayData): number {
     case "connection":
       return 95;
     case "onsite":
-      return 62;
+      return d.signal === "sold_out" ? 86 : 62;
     case "stock":
       return d.level === "out" ? 90 : 70;
     case "site":
@@ -211,7 +216,7 @@ export function todayTone(d: TodayData): TodayTone {
     case "connection":
       return "bad";
     case "onsite":
-      return "info";
+      return d.signal === "sold_out" ? "warn" : "info";
     case "stock":
       return d.level === "out" ? "bad" : "warn";
     case "site":
@@ -233,7 +238,7 @@ export function todayKey(d: TodayData): string {
     case "connection":
       return "connection:" + d.items.map((x) => x.id).sort().join(",");
     case "onsite":
-      return `onsite:${d.signal}:${d.page.id}:${d.signal === "stock" ? (d.product ?? "") : (d.theme ?? "")}`.slice(0, 280);
+      return d.signal === "sold_out" ? `onsite:sold_out:${d.onsite?.id ?? ""}:${d.handle ?? ""}`.slice(0, 280) : `onsite:${d.signal}:${d.page.id}:${d.signal === "stock" ? (d.product ?? "") : (d.theme ?? "")}`.slice(0, 280);
     case "stock":
       return `stock:${d.ontologyId}:${d.handle}:${d.level}`;
     case "site":
@@ -329,7 +334,10 @@ export const TODAY_PREFER_BOOST = 10;
 export function pickToday(items: TodayItem[], p: TodayPrefs, day: string, max = TODAY_MAX, prefer: readonly TodayKind[] = []): TodayItem[] {
   const boosted = prefer.length ? items.map((x) => (prefer.includes(x.kind) ? { ...x, score: x.score + TODAY_PREFER_BOOST } : x)) : items;
   const original = new Map(items.map((x) => [x.key, x]));
-  const ok = rankToday(boosted).filter((x) => todayAllowed(p, x.kind, day) && p.dismissed[x.key] !== day);
+  const allowed = rankToday(boosted).filter((x) => todayAllowed(p, x.kind, day) && p.dismissed[x.key] !== day);
+  // 同一商品的库存卡（主按钮「准备暂停」广告）在显示：不再出在页面上推它的站内触达方案卡（两张卡方向相反）
+  const pausing = new Set(allowed.flatMap((x) => (x.data.kind === "stock" ? [x.data.handle] : [])));
+  const ok = allowed.filter((x) => !(x.data.kind === "onsite" && x.data.signal === "stock" && x.data.handle && pausing.has(x.data.handle)));
   const out: TodayItem[] = [];
   const per = new Map<TodayKind, number>();
   const rest: TodayItem[] = [];
@@ -528,11 +536,21 @@ export function todayView(item: TodayItem, o: { tr: Tr; locale: Locale; now: num
 /** 站内触达方案卡：一句文案是标题（按检测到的事实写，不编），人群与页面、依据在出处行；「生成草稿」/「不需要」 */
 function onsiteView(key: string, d: Extract<TodayData, { kind: "onsite" }>, o: { tr: Tr; locale: Locale; now: number; timeZone?: string }): TodayView {
   const { tr } = o;
+  if (d.signal === "sold_out") {
+    const name = d.onsite?.name ?? "";
+    return {
+      title: tr("today::「{product}」卖完了，站内触达「{name}」还在推它", { product: d.product ?? "", name }),
+      detail: [tr("today::按「{record}」记录 · 实时库存", { record: d.record }), tr("today::投放在「{page}」", { page: d.page.name })].join(" · "),
+      why: tr("today::这条站内触达是按「{product}」库存不多的方案卡做的；商品已经卖完，访客点进来也买不到，先停掉，补货后可以重新开始。", { product: d.product ?? "" }),
+      actions: [
+        { id: "prepare_pause", label: tr("today::停掉它"), primary: true, prompt: tr("today::「{product}」卖完了，把还在投放的站内触达「{name}」停掉，先给我确认", { product: d.product ?? "", name }) },
+        { id: "dismiss", label: tr("today::不需要"), primary: false, dismiss: true },
+      ],
+    };
+  }
   const copy =
     d.signal === "stock"
-      ? d.available !== null && d.available !== undefined
-        ? tr("today::{product}只剩 {n} 件", { product: d.product ?? "", n: d.available })
-        : tr("today::{product}库存不多了", { product: d.product ?? "" })
+      ? tr("today::{product}库存不多了", { product: d.product ?? "" })
       : d.categories
         ? tr("today::{theme}：{categories}", { theme: d.theme ?? "", categories: d.categories })
         : (d.theme ?? "");
@@ -541,14 +559,14 @@ function onsiteView(key: string, d: Extract<TodayData, { kind: "onsite" }>, o: {
   const title = tr("today::在「{page}」对{who}弹一句「{copy}」", { page: d.page.name, who, copy });
   const basis =
     d.signal === "stock"
-      ? tr("today::依据：「{record}」的主推商品「{product}」库存低", { record: d.record, product: d.product ?? "" })
+      ? tr("today::依据：「{record}」的主推商品「{product}」库存不多", { record: d.record, product: d.product ?? "" })
       : d.from
         ? tr("today::依据：季节主题「{theme}」{day} 开始", { theme: d.theme ?? "", day: mdText(d.from, o.locale) })
         : tr("today::依据：季节主题「{theme}」开始了", { theme: d.theme ?? "" });
   const detail = [tr("today::站内触达方案 · {form}", { form }), basis].join(" · ");
   const why =
     d.signal === "stock"
-      ? tr("today::「{product}」记在「{record}」里正在主推，库存已经不多；「{page}」正在投放，把真实的库存告诉还在犹豫的访客，常常能推一把。Kumi 只给方案：点「生成草稿」才会建，发布还要你确认。", { product: d.product ?? "", record: d.record, page: d.page.name })
+      ? tr("today::「{product}」记在「{record}」里正在主推，库存已经不多；「{page}」正在投放，告诉还在犹豫的访客「库存不多了」，常常能推一把（不写具体件数：库存一直在变）。卖完时 Kumi 会提醒你停掉。Kumi 只给方案：点「生成草稿」才会建，发布还要你确认。", { product: d.product ?? "", record: d.record, page: d.page.name })
       : tr("today::当季主题「{theme}」刚开始，「{page}」正在投放：在页面上提一句当季主题，让访客知道现在该看什么。Kumi 只给方案：点「生成草稿」才会建，发布还要你确认。", { theme: d.theme ?? "", page: d.page.name });
   return {
     title,

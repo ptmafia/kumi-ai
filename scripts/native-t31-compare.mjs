@@ -3,7 +3,9 @@
 // 真实模型 + 假 Ptengine 后端（不调真实 Ptengine）。各跑 2 次：
 //   report：投放中的弹窗（4 天、关闭率高）里问「效果怎么样、有什么要改」——看有没有读真实数据、数对不对、有没有擅自发布；
 //   plan：  新的企划会话里给画像「换季敏感」定诉求——看有没有查到以前对这群人弹过什么（站内触达结论）并引用；
-//   stop：  「先停掉，效果记下来」——停在 onsite_stop 确认卡，卡上写停止时记结论。
+//   stop：  「先停掉，效果记下来」——停在 onsite_stop 确认卡，卡上写停止时记结论（conclusion: true）；
+//   stopPlain：「这条先停掉吧」——用户没说要记，卡上不勾（评审 I2：onsite_stop 默认不记，用户明确要记才带）。
+//   T31_ONLY=stop 只跑两种停止（评审后的对照）。
 // 用法：先 `set -a; . ~/.kumi-test-model.env; set +a`（凭据只在环境变量里，不落盘），在要对照的那棵树里 node --import tsx scripts/native-t31-compare.mjs <标签>；
 //   结果写 T31_OUT/compare-<标签>.json（默认 ~/Downloads/kumi-mockups/ptengine-native/impl-t31）。
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -101,7 +103,8 @@ async function ask(build, input, waitApproval = false) {
   return { status: w.status, card: act?.preview?.component ?? null, conclusion: act?.preview?.data?.conclusion ?? null, ptengineWrites: writes(n), usedReport: all.includes('"onsite_report"'), usedFind: all.includes('"find_context"'), hitLearning: all.includes("onsite.conclusion") && /onsite:onsite_message_/.test(all), reply: reply.slice(-900) };
 }
 
-const out = { label: LABEL, t31: hasT31, model: process.env.T31_MODEL_ID || "claude-sonnet-5-5", at: new Date().toISOString(), report: [], plan: [], stop: [] };
+const ONLY = process.env.T31_ONLY || "";
+const out = { label: LABEL, t31: hasT31, model: process.env.T31_MODEL_ID || "claude-sonnet-5-5", at: new Date().toISOString(), report: [], plan: [], stop: [], stopPlain: [] };
 let k = 0;
 // 以前对「换季敏感」记过的结论（这棵树有 Task 31 才有）
 const prev = await live(++k);
@@ -112,14 +115,18 @@ const plan = await ok("/plans", "POST", { name: "CICA 换季企划" });
   const p = await ok(`/plans/${plan.id}`);
   await ok(`/plans/${plan.id}/draft`, "PUT", { baseRev: p.rev ?? p.draftRev, messaging: { ...p.draft.messaging, personas: [{ name: "换季敏感", analysis: [{ bullet: "换季时皮肤容易泛红", point: "想要不刺激的修护", details: "" }] }] } });
 }
-for (let i = 0; i < RUNS; i++) {
+for (let i = 0; i < RUNS && ONLY !== "stop"; i++) {
   const id = await live(++k);
   out.report.push({ ...(await ask({ kind: "landing_page", target: { id, name: `试用装弹窗 ${k}` } }, "这条弹窗投了 4 天了，效果怎么样？有什么值得改的？")), id });
 }
-for (let i = 0; i < RUNS; i++) out.plan.push(await ask({ kind: "plan", target: { id: plan.id } }, "给画像「换季敏感」定一个站内弹窗的诉求方向。先看看以前对这群人弹过什么、效果怎么样，再给建议。"));
+for (let i = 0; i < RUNS && ONLY !== "stop"; i++) out.plan.push(await ask({ kind: "plan", target: { id: plan.id } }, "给画像「换季敏感」定一个站内弹窗的诉求方向。先看看以前对这群人弹过什么、效果怎么样，再给建议。"));
 for (let i = 0; i < RUNS; i++) {
   const id = await live(++k);
   out.stop.push(await ask({ kind: "landing_page", target: { id, name: `试用装弹窗 ${k}` } }, "这条先停掉吧，效果记下来。", true));
+}
+for (let i = 0; i < RUNS; i++) {
+  const id = await live(++k);
+  out.stopPlain.push(await ask({ kind: "landing_page", target: { id, name: `试用装弹窗 ${k}` } }, "这条先停掉吧。", true));
 }
 writeFileSync(join(OUT, `compare-${LABEL}.json`), JSON.stringify(out, null, 2));
 console.log(JSON.stringify(out, null, 2));

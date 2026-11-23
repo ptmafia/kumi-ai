@@ -9,7 +9,8 @@ import { Spinner } from "@/components/ui/spinner";
 import { t } from "@/lib/i18n";
 import { msg } from "../../../shared/i18n/index.ts";
 import type { OnsiteUpdateInput, OnsiteView } from "../../../shared/onsite/api.ts";
-import type { OnsitePlan } from "../../../shared/onsite/publish.ts";
+import { stopFingerprint, type OnsitePlan } from "../../../shared/onsite/publish.ts";
+import { ONSITE_MIN_SAMPLE } from "../../../shared/onsite/report.ts";
 import { getOnsite, onsitePublishPlan, onsiteStopPlan, onsiteUpdatePlan, startOnsitePublish, startOnsiteUpdate } from "./api";
 import { PublishCard, publishCardSummary } from "./PublishCard";
 import { UpdateCard, updateCardSummary } from "./UpdateCard";
@@ -58,10 +59,12 @@ export function PublishDialog({ mode, canEdit, onClose, onChange }: { mode: Onsi
       if (mode.kind === "publish") v = (await startOnsitePublish(mode.ids, plan.fingerprint)).items[0]!;
       else if (mode.kind === "update") v = await startOnsiteUpdate(mode.id, { ...mode.input, fingerprint: plan.fingerprint });
       else {
-        const r = await stopOnsiteWithConclusion(id, plan.fingerprint, conclusion.record, conclusion.note.trim() || null);
+        // 记不记结论进指纹：按勾选换上对应的那一份
+        const r = await stopOnsiteWithConclusion(id, stopFingerprint(plan.fingerprint, conclusion.record), conclusion.record, conclusion.note.trim() || null);
         v = r;
         if (r.learning === "recorded") toast.success(t("onsite-data::效果已记成一条结论，在「数据」页签里能看到"));
         else if (r.learning === "no_data") toast.info(t("onsite-data::还没有曝光，这次没记结论"));
+        else if (r.learning === "small_sample") toast.info(t("onsite-data::曝光不到 {n} 人，数据太少，这次没记结论", { n: ONSITE_MIN_SAMPLE }));
         else if (r.learning === "unavailable") toast.warning(t("onsite-data::数据这次没取到，结论没记上：之后可以在「数据」页签里「记一条结论」"));
       }
       onChange(v);

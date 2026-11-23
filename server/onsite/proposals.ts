@@ -10,12 +10,16 @@
  *   不分大小写与全半角，双向包含）。这页上已经有站内触达在做或在投（草稿、发布中、已排期、投放中、更新中）就不再提。
  * - 人群：页面来源企划里已关联人群的画像（有就用它的人群），否则全部访客。形式：弹窗。
  * - 只给编辑者以上（建草稿要编辑权限；查看者、成员看不到这一类）。一次最多 2 张。
- * - 「生成草稿」：按服务端存的那一条（home_today.items 里这个人的这张卡）建草稿——不收客户端给的人群、页面、文案；建好让 AI 生成（失败草稿照样留着，编辑页里能重试），
- *   这张卡从「今天」拿掉。
+ * - 文案不写具体件数（「库存不多了」：库存一直在变，弹窗投出去后数字就不对了）。同一商品的库存卡（主按钮「准备暂停」广告）显示着时不出 stock 方案卡（shared/today.ts pickToday）。
+ * - 「生成草稿」：按服务端存的那一条（home_today.items 里这个人的这张卡）建草稿——不收客户端给的人群、页面、文案。先条件写把这张卡从「今天」拿掉
+ *   （两次点击 / 两个节点只有一个拿得到，不会建出两条），再建草稿（建失败把卡放回去）、记下 origin（按哪张卡、哪件商品），然后让 AI 生成（失败草稿照样留着，编辑页里能重试）。
+ * - 卖完提醒（sold_out）：按 stock 方案卡建的站内触达还在投放（含更新投放中、已排期），这次库存检测说那件商品缺货了 → 出一张「卖完了，停掉它」（这个人能编辑那条才出），
+ *   「停掉它」让 Kumi 出停止确认卡，不自动停。
  */
 import { In, IsNull, Not } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { Assets, Domains, HomeToday, LandingPages, OnsiteMessages, OntoObjects } from "../db/entities.ts";
+import type { OnsiteMessageRow } from "../db/entities.ts";
 import { audit, fail, type Context } from "../store";
 import { log } from "../log";
 import { translate, type Locale } from "../../shared/i18n/index.ts";
@@ -30,6 +34,10 @@ export const ONSITE_PROPOSALS_MAX = 2;
 /** 季节主题开始后几天内还提 */
 const SEASON_FRESH_DAYS = 3;
 const IN_WORK = ["draft", "publishing", "scheduled", "live", "updating"];
+/** 访客还看得到（或马上会看到）的状态：卖完提醒看这些 */
+const SHOWING = ["scheduled", "live", "updating"];
+/** onsite_messages.origin：「今天」方案卡建的 */
+export type OnsiteOrigin = { kind: "today_proposal"; signal: "stock" | "season"; key: string; product?: string | null; handle?: string | null; ontologyId: string };
 
 type Page = { id: string; name: string; planId: string | null; subjects: string[]; persona: Onsite["persona"]; segment: Onsite["segment"] };
 
@@ -90,8 +98,9 @@ export async function detectOnsiteProposals(ctx: Context, rt: OntologyRuntime, t
   const signals: { kind: "stock" | "season"; words: string[]; data: Partial<Onsite> }[] = [];
   for (const d of out) {
     if (d.kind !== "stock" || d.level !== "low" || d.available === 0) continue;
-    signals.push({ kind: "stock", words: [d.product, d.handle], data: { product: d.product, available: d.available, record: d.record, ontologyId: d.ontologyId } });
+    signals.push({ kind: "stock", words: [d.product, d.handle], data: { product: d.product, handle: d.handle, available: d.available, record: d.record, ontologyId: d.ontologyId } });
   }
+  await detectSoldOut(ctx, o, out).catch((e) => log.warn("[onsite] 卖完提醒检测失败", { err: e instanceof Error ? e.message : String(e) }));
   // 季节主题刚开始（背景信息模板 season_theme；用户照模板建的同名类型也算）
   const { rowsOf } = await import("../ontology/context/retrieve.ts");
   const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
@@ -124,24 +133,85 @@ export async function detectOnsiteProposals(ctx: Context, rt: OntologyRuntime, t
 }
 
 /**
- * 「生成草稿」（POST /onsite-messages/proposals/draft { key }）：编辑者以上。按这个人「今天」里存的那张卡建草稿（起点：画像 / 一句话，投到那个页面），
- * 再让 AI 生成（失败草稿照样留着：编辑页里能重试）；这张卡从「今天」拿掉。卡不在了（过期、被重算掉）404 onsite_proposal_gone。
+ * 卖完提醒：按 stock 方案卡建的站内触达还在投，这次库存检测说那件商品缺货（level out / 可售 0）→ 出一张 sold_out（这个人能编辑那条才出）。
  */
-export async function draftFromProposal(ctx: Context, key: string, ui: Locale): Promise<{ id: string; generated: boolean }> {
+async function detectSoldOut(ctx: Context, o: { now: number }, out: TodayData[]): Promise<void> {
+  const soldOut = new Map<string, Extract<TodayData, { kind: "stock" }>>();
+  for (const d of out) if (d.kind === "stock" && (d.level === "out" || d.available === 0)) soldOut.set(d.handle, d);
+  if (!soldOut.size) return;
+  const ws = ctx.workspaceId;
+  const rows = (await repo(OnsiteMessages).find({ where: { workspaceId: ws, status: In(SHOWING), origin: Not(IsNull()) }, select: { id: true, origin: true, pageRefs: true, form: true } })).flatMap((r) => {
+    const og = jsonOfRow<OnsiteOrigin | null>(r.origin, null);
+    const s = og?.kind === "today_proposal" && og.signal === "stock" && og.handle ? soldOut.get(og.handle) : undefined;
+    return s ? [{ r, s }] : [];
+  });
+  if (!rows.length) return;
+  const pageIds = rows.flatMap((x) => jsonOfRow<string[]>(x.r.pageRefs, []).slice(0, 1));
+  const assets = await repo(Assets).find({ where: { id: In([...rows.map((x) => x.r.id), ...pageIds]), workspaceId: ws, deletedAt: IsNull() }, select: { id: true, kind: true, ownerId: true, visibility: true, summary: true, name: true } });
+  const { permissionsOf, atLeast } = await import("../assets/acl.ts");
+  const perms = await permissionsOf({ ...ctx, trusted: false }, assets as never);
+  const names = new Map(assets.map((a) => [a.id, a.name]));
+  for (const { r, s } of rows) {
+    if (!atLeast(perms.get(r.id) ?? "none", "edit")) continue;
+    const pid = jsonOfRow<string[]>(r.pageRefs, [])[0] ?? "";
+    out.push({ kind: "onsite", signal: "sold_out", ontologyId: s.ontologyId, page: { id: pid, name: names.get(pid) ?? pid }, persona: null, segment: null, form: (r as Pick<OnsiteMessageRow, "form">).form === "sticky_bar" ? "sticky_bar" : "popup", product: s.product, handle: s.handle, available: s.available, onsite: { id: r.id, name: names.get(r.id) ?? r.id }, record: s.record, at: o.now });
+  }
+}
+
+/** 从「今天」里条件拿掉这张卡（items 还是读到的那一份；并发时重读再来，最多 3 次）；卡不在了返回 null */
+async function takeCard(ctx: Context, key: string): Promise<TodayItem | null> {
+  for (let i = 0; i < 3; i++) {
+    const row = await repo(HomeToday).findOneBy({ workspaceId: ctx.workspaceId, userId: ctx.userId });
+    const items = jsonOfRow<TodayItem[]>(row?.items, []);
+    const item = items.find((x) => x.key === key && x.kind === "onsite" && (x.data as Onsite).signal !== "sold_out");
+    if (!row || !item) return null;
+    const r = await repo(HomeToday)
+      .createQueryBuilder()
+      .update()
+      .set({ items: JSON.stringify(items.filter((x) => x.key !== key)) })
+      .where(`"workspaceId" = :ws AND "userId" = :u AND items = :old`, { ws: ctx.workspaceId, u: ctx.userId, old: row.items })
+      .execute();
+    if (r.affected) return item;
+  }
+  return null;
+}
+
+/** 建草稿失败：把卡放回去（还没被重算掉、还不在时；尽力而为） */
+async function putBack(ctx: Context, item: TodayItem): Promise<void> {
   const row = await repo(HomeToday).findOneBy({ workspaceId: ctx.workspaceId, userId: ctx.userId });
   const items = jsonOfRow<TodayItem[]>(row?.items, []);
-  const item = items.find((x) => x.key === key && x.kind === "onsite");
+  if (!row || items.some((x) => x.key === item.key)) return;
+  await repo(HomeToday)
+    .createQueryBuilder()
+    .update()
+    .set({ items: JSON.stringify([...items, item]) })
+    .where(`"workspaceId" = :ws AND "userId" = :u AND items = :old`, { ws: ctx.workspaceId, u: ctx.userId, old: row.items })
+    .execute();
+}
+
+/**
+ * 「生成草稿」（POST /onsite-messages/proposals/draft { key }）：编辑者以上。先条件写把这张卡从「今天」拿掉（拿到了才建：两次点击只建一条），
+ * 按卡建草稿（起点：画像 / 一句话，投到那个页面；失败把卡放回去）、记下 origin，再让 AI 生成（失败草稿照样留着：编辑页里能重试）。
+ * 卡不在了（过期、被重算掉、已经建过）404 onsite_proposal_gone。拿掉不算「忽略」，不影响这一类的出现频率。
+ */
+export async function draftFromProposal(ctx: Context, key: string, ui: Locale): Promise<{ id: string; generated: boolean }> {
+  if (ctx.role === "viewer" || ctx.role === "member" || ctx.apiKeyId) fail(404, "这张方案卡已经不在「今天」里了：刷新首页看看", undefined, { code: "onsite_proposal_gone" });
+  const item = await takeCard(ctx, key);
   if (!item) fail(404, "这张方案卡已经不在「今天」里了：刷新首页看看", undefined, { code: "onsite_proposal_gone" });
   const d = item!.data as Onsite;
   const v = todayView(item!, { tr: (s, p) => translate(ui, s, p), locale: ui, now: Date.now() });
   const brief = `${v.title}。${v.detail}`.slice(0, 1000);
   const { createOnsiteDraft } = await import("./service.ts");
-  const view = await createOnsiteDraft(ctx, { start: d.persona ? "persona" : "sentence", ...(d.persona ? { ref: d.persona } : {}), brief, target: { pageId: d.page.id }, form: d.form }, ui);
+  let view: Awaited<ReturnType<typeof createOnsiteDraft>>;
+  try {
+    view = await createOnsiteDraft(ctx, { start: d.persona ? "persona" : "sentence", ...(d.persona ? { ref: d.persona } : {}), brief, target: { pageId: d.page.id }, form: d.form }, ui);
+  } catch (e) {
+    await putBack(ctx, item!).catch(() => undefined);
+    throw e;
+  }
+  const origin: OnsiteOrigin = { kind: "today_proposal", signal: d.signal === "season" ? "season" : "stock", key, product: d.product ?? null, handle: d.handle ?? null, ontologyId: d.ontologyId };
+  await repo(OnsiteMessages).update({ id: view.id, workspaceId: ctx.workspaceId }, { origin: JSON.stringify(origin) });
   await audit(ctx, "onsite_message.from_proposal", view.id, { key, signal: d.signal, page: d.page.id }).catch(() => undefined);
-  // 这张卡做过了：从「今天」里拿掉（不算「忽略」，不影响这一类的出现频率）
-  await repo(HomeToday)
-    .update({ workspaceId: ctx.workspaceId, userId: ctx.userId }, { items: JSON.stringify(items.filter((x) => x.key !== key)) })
-    .catch(() => undefined);
   let generated = false;
   try {
     const { generateOnsiteDraft } = await import("./generate.ts");

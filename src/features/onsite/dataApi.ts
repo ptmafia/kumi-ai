@@ -15,6 +15,6 @@ export const getOnsiteInsights = (id: string) => api<OnsiteInsightsView | null>(
 export const generateOnsiteInsights = (id: string) => post<OnsiteInsightsView>(`/onsite-messages/${enc(id)}/insights`, {});
 export const adoptOnsiteInsight = (id: string, key: string, baseRev?: number) => post<{ rev: number | null; label: string; view: OnsiteInsightsView | null }>(`/onsite-messages/${enc(id)}/insights/${enc(key)}/adopt`, baseRev === undefined ? {} : { baseRev });
 export const undoOnsiteInsight = (id: string, key: string) => post<{ rev: number | null; view: OnsiteInsightsView | null }>(`/onsite-messages/${enc(id)}/insights/${enc(key)}/undo`, {});
-/** 停止并（默认）记一条结论：learning = recorded / no_data（没有曝光，不记）/ unavailable（数没取到）/ off（没勾） */
+/** 停止并（勾了时）记一条结论：fingerprint 按勾选算（stopFingerprint）；learning = recorded / no_data（没有曝光）/ small_sample（曝光不到 100 人）/ unavailable（数没取到）/ off（没勾） */
 export const stopOnsiteWithConclusion = (id: string, fingerprint: string, conclusion: boolean, note: string | null) =>
-  post<OnsiteView & { learning?: "recorded" | "no_data" | "unavailable" | "off" }>(`/onsite-messages/${enc(id)}/stop`, { fingerprint, conclusion, note });
+  post<OnsiteView & { learning?: "recorded" | "no_data" | "small_sample" | "unavailable" | "off" }>(`/onsite-messages/${enc(id)}/stop`, { fingerprint, conclusion, note });

@@ -111,7 +111,18 @@ export function PreviewPanel(p: { preview: PreviewView; args: Record<string, unk
   // 站内触达的发布 / 更新投放 / 停止（onsite_publish / onsite_update / onsite_stop，Task 29）：与编辑页的对话框同一份正文
   if (p.preview.component === "onsite_publish") return <OnsitePublishCard plan={p.preview.data as unknown as OnsitePlan} />;
   if (p.preview.component === "onsite_update") return <OnsiteUpdateCard plan={p.preview.data as unknown as OnsitePlan} />;
-  if (p.preview.component === "onsite_stop") return <OnsiteStopCard plan={p.preview.data as unknown as OnsitePlan} />;
+  // 停止卡上「记一条结论」可改（editable /conclusion /note，记不记进指纹）：能改时是勾选，改不了按（改后的）参数只读一行
+  if (p.preview.component === "onsite_stop") {
+    const plan = p.preview.data as unknown as OnsitePlan;
+    const record = p.args.conclusion === true;
+    const note = typeof p.args.note === "string" ? p.args.note : "";
+    return (
+      <OnsiteStopCard
+        plan={{ ...plan, conclusion: { record, note: record && note.trim() ? note.trim() : null } }}
+        conclusion={p.editing ? { record, note, onChange: (v) => p.onArgs({ ...p.args, conclusion: v.record, note: v.record && v.note ? v.note : undefined }) } : undefined}
+      />
+    );
+  }
   // 停在某一步后接着做 / 放弃、删除（onsite_job / onsite_delete）
   if (p.preview.component === "onsite_job" || p.preview.component === "onsite_delete") return <OnsiteActionCard plan={p.preview.data as unknown as OnsitePlan} />;
   return <ChannelPreview {...p} preview={p.preview as PreviewView & { component: PreviewComponent }} />;

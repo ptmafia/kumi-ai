@@ -59,8 +59,7 @@ export function responseType(locale: UiLocale = "zh"): ObjectTypeDef {
       p(locale, "nps_score", "number", msg("NPS 分"), msg("表单里有 NPS 题时的打分（0–10）。"), { min: 0, max: 10 }),
       p(locale, "rating_score", "number", msg("满意度分"), msg("表单里有评分题时的打分（第一道评分题）。"), { min: 0 }),
       p(locale, "source", "text", msg("来源"), msg("答卷从哪来：链接、网页内嵌、弹窗或接口。"), { index: true }),
-      p(locale, "source_onsite", "text", msg("来源站内触达"), msg("从哪条站内触达（网页上的弹窗 / 悬浮条）里提交的；不是从站内触达来的为空。"), { index: true }),
-      p(locale, "onsite_id", "identifier", msg("站内触达编号"), msg("来源站内触达在 Kumi 资产库里的编号（技术细节）。")),
+      p(locale, "onsite_id", "identifier", msg("来源站内触达编号"), msg("从哪条站内触达（网页上的弹窗 / 悬浮条）里提交的：那条站内触达在 Kumi 资产库里的编号，onsite_message_ 开头；不是从站内触达来的为空。只存编号：名字跟着那条站内触达的可见范围，在资产库里看。"), { index: true }),
       p(locale, "locale", "text", msg("填写语言"), msg("填写人看到的表单语言，例如 zh-CN、en-US。")),
       p(locale, "summary", "long_text", msg("答案摘要"), msg("各题的回答（题目：答案），不含邮箱和电话。")),
     ],
@@ -87,7 +86,7 @@ export function leadType(locale: UiLocale = "zh"): ObjectTypeDef {
       p(locale, "phone", "phone", msg("电话"), msg("填写人留下的电话。"), { pii: "contact" }),
       p(locale, "source_form", "text", msg("来源表单"), msg("第一次留下联系方式的表单。"), { index: true }),
       p(locale, "source_form_id", "identifier", msg("来源表单编号"), msg("来源表单在 Kumi 资产库里的编号。")),
-      p(locale, "source_onsite", "text", msg("来源站内触达"), msg("第一次留下联系方式时是从哪条站内触达（弹窗 / 悬浮条）里提交的；不是从站内触达来的为空。"), { index: true }),
+      p(locale, "source_onsite_id", "identifier", msg("来源站内触达编号"), msg("第一次留下联系方式时是从哪条站内触达（弹窗 / 悬浮条）里提交的：那条站内触达在资产库里的编号；不是从站内触达来的为空。只存编号，名字在资产库里看。")),
       p(locale, "first_submitted_at", "datetime", msg("首次提交时间"), msg("这个人第一次在表单里留下联系方式的时间。")),
     ],
   };
@@ -243,7 +242,7 @@ async function writeRow(env: WriteEnv, row: FormResponseRow): Promise<string | n
   const { ctx, rt, rType, lType, workspaceId } = env;
   const answers = JSON.parse(row.answers || "{}") as Answers;
   const submittedAt = new Date(row.updatedAt).toISOString();
-  // 从站内触达的弹窗里提交的（meta.onsite，提交时核对过来源）：记那条站内触达的名字（Task 31）
+  // 从站内触达的弹窗里提交的（meta.onsite，提交时核对过来源）：只记那条站内触达的编号（Task 31）——本体对象给能看本体的人看，名字跟着那条资产的可见范围，不写进来
   const onsiteId = (() => {
     try {
       const m = JSON.parse(row.meta || "{}") as Record<string, unknown>;
@@ -252,7 +251,6 @@ async function writeRow(env: WriteEnv, row: FormResponseRow): Promise<string | n
       return null;
     }
   })();
-  const onsiteName = onsiteId ? ((await repo((await import("../db/entities.ts")).Assets).findOne({ where: { id: onsiteId, workspaceId }, select: { id: true, name: true } }))?.name ?? null) : null;
   let rOid: string | null = null;
   let lOid: string | null = null;
 
@@ -266,7 +264,6 @@ async function writeRow(env: WriteEnv, row: FormResponseRow): Promise<string | n
       nps_score: firstNumber(def, answers, "nps"),
       rating_score: firstNumber(def, answers, "rating"),
       source: row.source,
-      source_onsite: onsiteName,
       onsite_id: onsiteId,
       locale: row.locale,
       summary: answerSummary(def, answers),
@@ -281,7 +278,7 @@ async function writeRow(env: WriteEnv, row: FormResponseRow): Promise<string | n
   if (lType) {
     const c = contactOf(def, answers);
     if (c.email || c.phone) {
-      const value = fit(lType.def, { lead_key: leadKeyOf(c.email, c.phone), name: c.name, email: c.email, phone: c.phone, source_form: env.formName, source_form_id: row.formId, source_onsite: onsiteName, first_submitted_at: submittedAt });
+      const value = fit(lType.def, { lead_key: leadKeyOf(c.email, c.phone), name: c.name, email: c.email, phone: c.phone, source_form: env.formName, source_form_id: row.formId, source_onsite_id: onsiteId, first_submitted_at: submittedAt });
       const key = keyOf(lType.def, value);
       if (key !== null) {
         lOid = objectId(workspaceId, lType.name, key);

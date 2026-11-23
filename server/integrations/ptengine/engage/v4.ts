@@ -261,6 +261,10 @@ export async function v4DeliveryReport(run: GqlRun, p: LoadedProfile, engageId: 
     }
     return out;
   };
+  if (q.totalsOnly) {
+    const metrics = await run<V4Metrics[] | null>(V4_DELIVERY_METRICS_QUERY, { where: { ...base, multiVersion: false } }, "getEngageV4MetricsReport");
+    return { totals: v4Numbers(Array.isArray(metrics) ? metrics[0] : null, q.goalIds), days: [], devices: { pc: emptyNumbers(q.goalIds), mobile: emptyNumbers(q.goalIds), other: null } };
+  }
   const [metrics, insight, views, clicks, closes, ...goalCurves] = await Promise.all([
     run<V4Metrics[] | null>(V4_DELIVERY_METRICS_QUERY, { where: { ...base, multiVersion: false } }, "getEngageV4MetricsReport"),
     run<V4Metrics[] | null>(V4_DELIVERY_INSIGHT_QUERY, { where: { ...base, versionId: "", funName: "terminalType", filter: null } }, "getEngageV4InsightReport"),

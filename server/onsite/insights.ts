@@ -4,19 +4,20 @@
  *
  * - 素材（只读，按调用者权限）：与数据页签同一份数（server/onsite/report.ts：合计、PC / 手机、最近 14 天、点击率连续下降、目标）、创意里的文字（data-pt-id → 文字）、
  *   现在的出现时机与频次、人群、档案里能选的人群（本体「人群」对象，真实的对象 id）、以前对同一人群 / 画像 / 页面记过的结论（find_context 的 onsite.conclusion）。
- * - 数据少（曝光不到 100 人）不调模型：返回空、smallSample = true（页签写「数据还少，先不下结论」）。
+ * - 数据少（曝光不到 100 人）不调模型：返回空、smallSample = true（页签写「数据还少，先不下结论」）。每条每分钟最多解读一次（跨节点计数，429 onsite_insights_throttled）。
  * - 三种建议：copy（按 data-pt-id 换文字，id 必须是创意里有文字的元素）/ timing（出现时机整项或频次，按规则 schema 与形式核对）/ audience（换成档案里的一个人群对象）。
  *   依据：模型只交「哪个指标 / 哪个对象」（metric:clickRate、object:<id>），数字由服务端从报告里填，不让模型写数。
  * - 存：onsite_messages.insights（最近一次；采用时从这里取，不收客户端给的改动）。
  * - 采用：copy = 一笔创意修订（source ai、标签「数据建议：…」、origin onsite-insight:<key>，可撤回：POST …/insights/:key/undo 恢复那一笔之前的创意，之后又改过就拒绝）；
  *   timing / audience：草稿 / 已停止时直接改规则（同 PUT targeting，记下改前的那一份，撤回换回去）；投放中 / 已排期 409 onsite_insight_live，界面用视图里的 input
- *   打开「更新投放」确认卡（服务端照常核对）。不自动发布。
+ *   打开「更新投放」确认卡（服务端照常核对），确认之后界面再调一次 adopt：行上的规则 / 人群已经是建议的那一份时记成已采用。不自动发布。
+ *   采用时先条件写占住这条建议（两个人同时点只有一个成），再写修订 / 规则；写失败把状态退回。
  */
 import { randomUUID } from "node:crypto";
 import { IsNull } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { OnsiteMessages, OntoObjects, type OnsiteMessageRow } from "../db/entities.ts";
-import { audit, fail, now, type Context } from "../store";
+import { ApiError, audit, fail, now, type Context } from "../store";
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import { jsonOfRow, onsiteAudienceSchema, type OnsiteAudience } from "../../shared/onsite/schema.ts";
 import { ONSITE_FREQUENCIES, parseRules, rulesProblem, startSchema, type OnsiteRules } from "../../shared/onsite/rules.ts";
@@ -32,6 +33,7 @@ const T = {
   live: msg("这条正在投放：改出现时机或人群要走「更新投放」并确认"),
   undoBlocked: msg("撤回不了：这一笔之后又有改动。请直接修改"),
   label: msg("数据建议：{title}"),
+  throttled: msg("刚刚解读过，{n} 秒后再试"),
 };
 /** 模型可见的指标（依据）：服务端按报告填数 */
 const METRICS = ["views", "clickRate", "closeRate", "submitRate", "goalRate", "pcClickRate", "mobileClickRate", "ctrDownDays"] as const;
@@ -257,6 +259,9 @@ export async function insightsView(ctx: Context, id: string): Promise<OnsiteInsi
 export async function generateInsights(ctx: Context, id: string, ui: Locale): Promise<OnsiteInsightsView> {
   const { loadOnsite } = await import("./service.ts");
   const { row } = await loadOnsite(ctx, id, "edit");
+  const { rateLimit } = await import("../cluster/ratelimit.ts");
+  const rl = await rateLimit(`onsite-insights:${row.id}`, 1, 60_000);
+  if (!rl.ok) throw new ApiError(429, T.throttled, { params: { n: rl.retryAfter }, code: "onsite_insights_throttled", retryAfter: rl.retryAfter });
   const R = await import("./report.ts");
   const r = await R.onsiteReport(ctx, id, ui, { period: "all" });
   if (r.state === "not_started" || (r.state === "ready" && !r.totals)) fail(409, T.notReady, undefined, { code: "onsite_insight_not_ready" });
@@ -336,11 +341,45 @@ export async function generateInsights(ctx: Context, id: string, ui: Locale): Pr
   return save(st);
 }
 
-/** 改一条建议的状态（条件写：insights 还是读到的那一份） */
-async function setItem(row: OnsiteMessageRow, st: Stored, key: string, patch: Partial<Stored["items"][number]>): Promise<void> {
+/** 改一条建议的状态（条件写：insights 还是读到的那一份 old）；返回写进去的那一份（之后再改按它条件写） */
+async function setItem(row: Pick<OnsiteMessageRow, "id" | "workspaceId">, old: string | null, st: Stored, key: string, patch: Partial<Stored["items"][number]>): Promise<{ raw: string; st: Stored }> {
   const next: Stored = { ...st, items: st.items.map((x) => (x.key === key ? { ...x, ...patch } : x)) };
-  const r = await repo(OnsiteMessages).createQueryBuilder().update().set({ insights: JSON.stringify(next) }).where(`id = :id AND "workspaceId" = :ws AND insights = :old`, { id: row.id, ws: row.workspaceId, old: row.insights }).execute();
+  const raw = JSON.stringify(next);
+  const r = await repo(OnsiteMessages).createQueryBuilder().update().set({ insights: raw }).where(`id = :id AND "workspaceId" = :ws AND insights = :old`, { id: row.id, ws: row.workspaceId, old }).execute();
   if (!r.affected) fail(409, "这条站内触达刚被改过，刷新后再试", undefined, { code: "onsite_stale" });
+  return { raw, st: next };
+}
+
+/**
+ * 先占住这条建议（条件写成 adopted），再做改动；改动失败把状态退回原样（条件写：还是占住的那一份）。
+ * 两个人同时点「采用」只有一个占得到，另一个 409，不会写出两笔修订。done 返回占住之后要补的字段（修订号、改前的那一份）。
+ */
+async function claimThen<T>(row: OnsiteMessageRow, st: Stored, key: string, work: () => Promise<{ value: T; patch: Partial<Stored["items"][number]> }>): Promise<T> {
+  const claimed = await setItem(row, row.insights, st, key, { status: "adopted", rev: null });
+  let out: { value: T; patch: Partial<Stored["items"][number]> };
+  try {
+    out = await work();
+  } catch (e) {
+    const orig = st.items.find((x) => x.key === key)!;
+    await setItem(row, claimed.raw, claimed.st, key, { status: orig.status, rev: orig.rev }).catch(() => undefined);
+    throw e;
+  }
+  if (Object.keys(out.patch).length) await setItem(row, claimed.raw, claimed.st, key, out.patch).catch(() => undefined);
+  return out.value;
+}
+
+/** 投放中采用时机 / 人群建议：更新投放确认之后（行上的规则 / 人群已经是建议的那一份）才算采用 */
+function reflected(row: OnsiteMessageRow, change: OnsiteInsightChange): boolean {
+  if (change.kind === "timing") {
+    const rules = parseRules(row.rules);
+    if (!rules) return false;
+    return change.start !== undefined ? JSON.stringify(rules.start) === JSON.stringify(change.start) : rules.frequency === change.frequency;
+  }
+  if (change.kind === "audience") {
+    const a = jsonOfRow<OnsiteAudience | null>(row.audience, null);
+    return (a?.source === "segment" || a?.source === "persona") && !!a.segment && a.segment.oid === change.segment.oid;
+  }
+  return false;
 }
 
 /** 采用一条建议（POST …/insights/:key/adopt { baseRev }）：文案 = 一笔可撤回的创意修订；时机 / 人群 = 草稿时直接改规则，投放中 409 onsite_insight_live（走更新投放卡） */
@@ -363,19 +402,28 @@ export async function adoptInsight(ctx: Context, id: string, key: string, baseRe
       if (!el || el.children.length || (el.textContent ?? "").replace(/\s+/g, " ").trim() !== t.before) fail(409, T.stale, undefined, { code: "onsite_insight_stale" });
       el!.textContent = t.after;
     }
-    const w = await writeCreative(ctx, id, rev, { ...cur.doc, source: core.serialize(doc) }, { label, source: "ai", origin: `onsite-insight:${key}` });
-    const fresh = (await repo(OnsiteMessages).findOneBy({ id: row.id, workspaceId: row.workspaceId }))!;
-    await setItem(fresh, st!, key, { status: "adopted", rev: w.rev });
+    const source = core.serialize(doc);
+    const w = await claimThen(row, st!, key, async () => {
+      const r = await writeCreative(ctx, id, rev, { ...cur.doc, source }, { label, source: "ai", origin: `onsite-insight:${key}` });
+      return { value: r, patch: { rev: r.rev } };
+    });
     await audit(ctx, "onsite_message.insight_adopt", row.id, { key, kind: "copy", rev: w.rev }).catch(() => undefined);
     return { rev: w.rev, label, view: await insightsView(ctx, id) };
   }
   const input = inputOf(row, it!.change);
   if (!input) fail(409, "这条的投放规则读不出来，先在「投放」里改好", undefined, { code: "onsite_rules_invalid" });
-  if (row.status !== "draft" && row.status !== "stopped") fail(409, T.live, undefined, { code: "onsite_insight_live", details: { input } });
+  if (row.status !== "draft" && row.status !== "stopped") {
+    // 投放中：要走「更新投放」确认卡；确认之后（行上已经是建议的那一份）界面再调一次，这里只记「已采用」（撤回也要走更新投放，不留改前的那一份）
+    if (!reflected(row, it!.change)) fail(409, T.live, undefined, { code: "onsite_insight_live", details: { input } });
+    await claimThen(row, st!, key, async () => ({ value: null, patch: {} }));
+    await audit(ctx, "onsite_message.insight_adopt", row.id, { key, kind: it!.change.kind, via: "update" }).catch(() => undefined);
+    return { rev: null, label, view: await insightsView(ctx, id) };
+  }
   const { setOnsiteTargeting } = await import("./rules.ts");
-  await setOnsiteTargeting(ctx, id, { ...input, baseUpdatedAt: Number(row.updatedAt) }, ui);
-  const fresh = (await repo(OnsiteMessages).findOneBy({ id: row.id, workspaceId: row.workspaceId }))!;
-  await setItem(fresh, st!, key, { status: "adopted", rev: null, prev: { ...(input.rules ? { rules: row.rules } : {}), ...(input.audience ? { audience: row.audience } : {}) } });
+  await claimThen(row, st!, key, async () => {
+    await setOnsiteTargeting(ctx, id, { ...input!, baseUpdatedAt: Number(row.updatedAt) }, ui);
+    return { value: null, patch: { prev: { ...(input!.rules ? { rules: row.rules } : {}), ...(input!.audience ? { audience: row.audience } : {}) } } };
+  });
   await audit(ctx, "onsite_message.insight_adopt", row.id, { key, kind: it!.change.kind }).catch(() => undefined);
   return { rev: null, label, view: await insightsView(ctx, id) };
 }
@@ -398,8 +446,7 @@ export async function undoInsight(ctx: Context, id: string, key: string, ui: Loc
     if (!before) fail(409, T.undoBlocked, undefined, { code: "undo_blocked" });
     const { writeCreative } = await import("./creative.ts");
     const w = await writeCreative(ctx, id, row.creativeRev, before!, { label: UNDO_LABEL_PREFIX + rec!.label, source: "ai", origin: `onsite-insight:${key}` });
-    const fresh = (await repo(OnsiteMessages).findOneBy({ id: row.id, workspaceId: row.workspaceId }))!;
-    await setItem(fresh, st!, key, { status: "undone", rev: null });
+    await setItem(row, row.insights, st!, key, { status: "undone", rev: null });
     return { rev: w.rev, view: await insightsView(ctx, id) };
   }
   const prev = it!.prev;
@@ -407,7 +454,6 @@ export async function undoInsight(ctx: Context, id: string, key: string, ui: Loc
   if (row.status !== "draft" && row.status !== "stopped") fail(409, T.live, undefined, { code: "onsite_insight_live" });
   const { setOnsiteTargeting } = await import("./rules.ts");
   await setOnsiteTargeting(ctx, id, { ...(prev!.rules ? { rules: JSON.parse(prev!.rules) } : {}), ...(prev!.audience ? { audience: JSON.parse(prev!.audience) } : {}), baseUpdatedAt: Number(row.updatedAt) }, ui);
-  const fresh = (await repo(OnsiteMessages).findOneBy({ id: row.id, workspaceId: row.workspaceId }))!;
-  await setItem(fresh, st!, key, { status: "undone", prev: null });
+  await setItem(row, row.insights, st!, key, { status: "undone", prev: null });
   return { rev: null, view: await insightsView(ctx, id) };
 }

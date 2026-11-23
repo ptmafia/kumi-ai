@@ -1,7 +1,7 @@
 /**
  * 站内触达的结论回流（计划 docs/superpowers/plans/2026-11-22-ptengine-native.md Task 31；设计 §9.11「结论」）。做法同 A/B 测试结论（server/abtests/learning.ts）：
  *
- * - 写：停止时（停止卡上「记一条结论」，默认勾上）或数据页签手动「记一条结论」时，把那一刻的数冻结成一条记录（OnsiteLearning），存在 onsite_messages.learnings：
+ * - 写：停止时（停止卡上勾了「记一条结论」：对话框默认勾、Agent 的 onsite_stop 用户明确要记才带）或数据页签手动「记一条结论」时（曝光满 100 人才记），把那一刻的数冻结成一条记录（OnsiteLearning），存在 onsite_messages.learnings：
  *   人群（本体人群对象）、企划画像、页面、形式、文案、何时出现、曝光 / 点击率 / 关闭率 / 表单提交 / 目标达成率、投放天数，加一句按记的人语言写好的话——
  *   「对「回访的换季敏感」人群，在「CICA 页」，想离开时弹出「试用装只剩 300 份」：14 天曝光 3,400 人，点击率 12%，表单提交 214 条（提交率 6.3%）」。
  *   可以带一句人写的备注；记错了可以删掉（DELETE …/learnings/:lid）。一条站内触达最多 20 条，多了丢最早的。
@@ -19,7 +19,7 @@ import { log } from "../log";
 import { LOCALE_TAG, msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import { audienceForDisplay, jsonOfRow, type OnsitePersonaRef } from "../../shared/onsite/schema.ts";
 import { parseRules } from "../../shared/onsite/rules.ts";
-import { learningSentence, ONSITE_LEARNINGS_MAX, pctText, type OnsiteLearning, type OnsiteLearningView, type OnsiteReport } from "../../shared/onsite/report.ts";
+import { learningSentence, ONSITE_LEARNINGS_MAX, ONSITE_MIN_SAMPLE, pctText, type OnsiteLearning, type OnsiteLearningView, type OnsiteReport } from "../../shared/onsite/report.ts";
 import { overlaps, type ContextEntry, type ContextQuery } from "../../shared/ontology/context.ts";
 import { fold } from "../../shared/text/fold.ts";
 
@@ -27,6 +27,7 @@ export const ONSITE_LEARNING_TYPE = "onsite.conclusion";
 
 const T = {
   noData: msg("这条站内触达还没有数据，先不记结论：等有了曝光再记"),
+  smallSample: msg("曝光不到 {n} 人，数据还少，先不记结论：结论会被企划和以后的方案当依据，样本太少容易带偏"),
   notPublished: msg("这条站内触达还没投放过，没有可以记的结论"),
   notFound: msg("找不到这条结论，可能已经删掉了"),
   unavailable: msg("这次没能从 Ptengine 取到数据，结论没记上：稍后在数据页签里「记一条结论」"),
@@ -130,7 +131,8 @@ async function currentNumbers(ctx: Context, row: OnsiteMessageRow, ui: Locale) {
 }
 
 /**
- * 手动「记一条结论」（POST /onsite-messages/:id/learnings）：编辑者以上 + 这条 edit；投放过、有曝光才记（没有数的结论没有用）。
+ * 手动「记一条结论」（POST /onsite-messages/:id/learnings）：编辑者以上 + 这条 edit；投放过、曝光满 ONSITE_MIN_SAMPLE 人才记（与 A/B 测试判胜同一个门槛：
+ * 结论会被企划与以后的方案当依据，样本太少容易带偏；没有曝光 409 onsite_learning_no_data，不到 100 人 409 onsite_learning_small_sample）。
  */
 export async function recordLearning(ctx: Context, id: string, input: { note?: string | null }, ui: Locale): Promise<OnsiteLearningView> {
   const { loadOnsite } = await import("./service.ts");
@@ -144,6 +146,7 @@ export async function recordLearning(ctx: Context, id: string, input: { note?: s
     fail(502, T.unavailable, undefined, { code: "onsite_learning_unavailable" });
   }
   if (!c!.totals || c!.totals.views <= 0) fail(409, T.noData, undefined, { code: "onsite_learning_no_data" });
+  if (c!.totals!.views < ONSITE_MIN_SAMPLE) fail(409, T.smallSample, { n: ONSITE_MIN_SAMPLE }, { code: "onsite_learning_small_sample" });
   const l = await learningOf(ctx, row, c!, { trigger: "manual", note: input.note ?? null }, ui);
   await appendLearning(row, l);
   await audit(ctx, "onsite_message.learning", row.id, { learning: l.id, trigger: "manual" }).catch(() => undefined);
@@ -151,12 +154,14 @@ export async function recordLearning(ctx: Context, id: string, input: { note?: s
 }
 
 /**
- * 停止时记的结论（startStop 确认之后调；默认勾上）：尽力而为——没有曝光不记、数取不到不记（返回原因，停止照常），之后可以在数据页签手动记。
+ * 停止时记的结论（startStop 确认之后调；勾了才记）：尽力而为——没有曝光（no_data）、曝光不到 ONSITE_MIN_SAMPLE 人（small_sample）、数取不到（unavailable）
+ * 都不记（返回原因，停止照常），之后可以在数据页签手动记。
  */
-export async function recordStopLearning(ctx: Context, row: OnsiteMessageRow, note: string | null, ui: Locale): Promise<{ learning: OnsiteLearning | null; skipped: "no_data" | "unavailable" | null }> {
+export async function recordStopLearning(ctx: Context, row: OnsiteMessageRow, note: string | null, ui: Locale): Promise<{ learning: OnsiteLearning | null; skipped: "no_data" | "small_sample" | "unavailable" | null }> {
   try {
     const c = await currentNumbers(ctx, row, ui);
     if (!c.totals || c.totals.views <= 0) return { learning: null, skipped: "no_data" };
+    if (c.totals.views < ONSITE_MIN_SAMPLE) return { learning: null, skipped: "small_sample" };
     const l = await learningOf(ctx, row, c, { trigger: "stop", note }, ui);
     await appendLearning(row, l);
     await audit(ctx, "onsite_message.learning", row.id, { learning: l.id, trigger: "stop" }).catch(() => undefined);

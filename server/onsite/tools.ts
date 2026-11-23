@@ -23,7 +23,7 @@ import { translate, type Locale } from "../../shared/i18n/index.ts";
 import { ONSITE_MESSAGING_NAME } from "../../shared/builtin-skills.ts";
 import { onsiteAudienceSchema } from "../../shared/onsite/schema.ts";
 import { rulesSchema } from "../../shared/onsite/rules.ts";
-import type { OnsitePlan } from "../../shared/onsite/publish.ts";
+import { stopFingerprint, type OnsitePlan } from "../../shared/onsite/publish.ts";
 
 /** 服务端步骤名（审批、事件用；会话里的步骤名由前端 conversation/labels.ts 生成） */
 export const ONSITE_TOOL_LABELS = {
@@ -114,6 +114,8 @@ const planForModel = (p: OnsitePlan) => ({
 
 // i18n-ignore：给模型看的参数说明
 const idParam = Type.String({ maxLength: 80, description: "站内触达的资产 id" });
+// i18n-ignore：给模型看的参数说明
+const stopParams = Type.Object({ id: idParam, conclusion: Type.Optional(Type.Boolean({ description: "true = 停止时把效果记成一条结论（默认不记；只在用户明确要记下来时带）" })), note: Type.Optional(Type.String({ maxLength: 500, description: "结论的备注（用户说了原因时写）" })) });
 
 export async function compileOnsiteTools(tc: ToolContext, kit: Kit): Promise<KumiTool<ToolContext>[]> {
   for (const name of Object.keys(ONSITE_TOOL_LABELS) as Name[]) {
@@ -132,8 +134,8 @@ export async function compileOnsiteTools(tc: ToolContext, kit: Kit): Promise<Kum
   // i18n-ignore：给模型看的说明（确认卡上的原因）
   tc.forced.set("onsite_delete", async () => "删除站内触达要用户先确认");
 
-  /** 确认卡（与界面的对话框同一份）；有阻止项不出卡、原因交给模型 */
-  const preview = (component: "onsite_publish" | "onsite_update" | "onsite_stop" | "onsite_job" | "onsite_delete", plan: (raw: Record<string, unknown>, ui: Locale) => Promise<OnsitePlan>) => async (raw: unknown): Promise<PreviewView> => {
+  /** 确认卡（与界面的对话框同一份）；有阻止项不出卡、原因交给模型。edit：卡上能改的参数（停止卡的「记一条结论」勾选与备注） */
+  const preview = (component: "onsite_publish" | "onsite_update" | "onsite_stop" | "onsite_job" | "onsite_delete", plan: (raw: Record<string, unknown>, ui: Locale) => Promise<OnsitePlan>, edit?: { editable: string[]; schema: Record<string, unknown> }) => async (raw: unknown): Promise<PreviewView> => {
     const p = (raw ?? {}) as Record<string, unknown>;
     let card: OnsitePlan;
     try {
@@ -147,7 +149,7 @@ export async function compileOnsiteTools(tc: ToolContext, kit: Kit): Promise<Kum
       // i18n-ignore：给模型看的拒绝原因
       throw new CallRefused(JSON.stringify({ ok: false, error: "onsite_blocked", ...planForModel(zhCard), message: "现在做不了（没有出确认卡）：按 blocking 逐条处理——能用 onsite_draft / module_edit 改的直接改，要用户在 Ptengine 或界面里做的（套餐、追踪代码、档案权限、把页面发布到域名）照原因告诉用户，处理完再调。" }));
     }
-    return { component, data: card as unknown as Record<string, unknown>, impact: [], editable: [], schema: {}, fields: {}, warnings: [] };
+    return { component, data: card as unknown as Record<string, unknown>, impact: [], editable: edit?.editable ?? [], schema: edit?.schema ?? {}, fields: {}, warnings: [] };
   };
   const P = () => import("./publish.ts");
   const ids = (p: Record<string, unknown>) => (Array.isArray(p.ids) ? p.ids.map(String) : []);
@@ -157,8 +159,11 @@ export async function compileOnsiteTools(tc: ToolContext, kit: Kit): Promise<Kum
     const { patch: _p, row: _r, name: _n, ...card } = await (await P()).updatePlan(asUser(tc.ctx), String(p.id ?? ""), updateInput(p), ui);
     return card;
   }));
-  // 停止卡上写明停止时记不记结论（默认记；不进指纹）
-  tc.previews.set("onsite_stop", preview("onsite_stop", async (p, ui) => ({ ...(await (await P()).stopPlan(asUser(tc.ctx), String(p.id ?? ""), ui)), conclusion: { record: p.conclusion !== false, note: typeof p.note === "string" && p.note.trim() ? p.note.trim().slice(0, 500) : null } })));
+  // 停止卡上写明停止时记不记结论（默认不记，用户明确要记才带 conclusion: true）；卡上能改勾选与备注（editable），记不记进指纹
+  tc.previews.set(
+    "onsite_stop",
+    preview("onsite_stop", async (p, ui) => (await P()).stopPlan(asUser(tc.ctx), String(p.id ?? ""), ui, { record: p.conclusion === true, note: typeof p.note === "string" ? p.note : null }), { editable: ["/conclusion", "/note"], schema: stopParams as unknown as Record<string, unknown> }),
+  );
   const opOf = (p: Record<string, unknown>): "retry" | "discard" => (p.op === "discard" ? "discard" : "retry");
   tc.previews.set("onsite_job", preview("onsite_job", async (p, ui) => (await P()).jobPlan(asUser(tc.ctx), String(p.id ?? ""), opOf(p), ui)));
   tc.previews.set("onsite_delete", preview("onsite_delete", async (p, ui) => (await P()).deletePlan(asUser(tc.ctx), String(p.id ?? ""), ui)));
@@ -326,19 +331,30 @@ export async function compileOnsiteTools(tc: ToolContext, kit: Kit): Promise<Kum
     name: "onsite_stop",
     label: ONSITE_TOOL_LABELS.onsite_stop,
     // i18n-ignore：给模型看的工具说明
-    description: "停止投放这条站内触达（数据保留，之后可以再发布）。停止时默认把效果记成一条结论（conclusion: false 不记，note 是一句备注）。出确认卡。",
+    description: "停止投放这条站内触达（数据保留，之后可以再发布）。用户明确说要把效果记下来时带 conclusion: true（默认不记；曝光不到 100 人时勾了也不记），note 是用户说的原因。出确认卡，用户可以在卡上改记不记。",
     // i18n-ignore：给模型看的参数说明
-    parameters: Type.Object({ id: idParam, conclusion: Type.Optional(Type.Boolean({ description: "停止时记一条结论（默认 true）" })), note: Type.Optional(Type.String({ maxLength: 500, description: "结论的备注（用户说了原因时写）" })) }),
+    parameters: stopParams,
     executionMode: "sequential",
     execute: guarded<{ id: string; conclusion?: boolean; note?: string }>(async (p, t, callId) => {
-      const fingerprint = await confirmedFingerprint(t, callId);
+      const confirmed = await confirmedFingerprint(t, callId);
       // i18n-ignore：给模型看的拒绝原因
-      if (!fingerprint) throw new Refusal("这次停止没有经过确认卡，没有做。再调一次 onsite_stop，等用户在确认卡上确认。", { error: "not_confirmed" });
-      const r = await (await P()).startStop(asUser(t.ctx), p.id, fingerprint, await userUi(t.ctx), { conclusion: p.conclusion !== false, note: p.note ?? null }).catch(changed);
+      if (!confirmed) throw new Refusal("这次停止没有经过确认卡，没有做。再调一次 onsite_stop，等用户在确认卡上确认。", { error: "not_confirmed" });
+      // 用户在卡上改了「记一条结论」（p 是改后的参数）：确认的就是改后的那一种
+      const record = p.conclusion === true;
+      const r = await (await P()).startStop(asUser(t.ctx), p.id, stopFingerprint(confirmed, record), await userUi(t.ctx), { conclusion: record, note: p.note ?? null }).catch(changed);
       await settle(t.ctx, p.id);
       const m = await onsiteForModel(t.ctx, p.id);
       // i18n-ignore：给模型看的说明
-      const learned = r.learning === "recorded" ? "效果已记成一条结论（以后企划、提方案时 find_context 查得到）。" : r.learning === "no_data" ? "还没有曝光，没有记结论。" : r.learning === "unavailable" ? "数据这次没取到，结论没记上：用户可以之后在数据页签「记一条结论」。" : "";
+      const learned =
+        r.learning === "recorded"
+          ? "效果已记成一条结论（以后企划、提方案时 find_context 查得到）。"
+          : r.learning === "no_data"
+            ? "还没有曝光，没有记结论。"
+            : r.learning === "small_sample"
+              ? "曝光不到 100 人，数据太少，没有记结论（样本太少的结论会带偏以后的企划）。"
+              : r.learning === "unavailable"
+                ? "数据这次没取到，结论没记上：用户可以之后在数据页签「记一条结论」。"
+                : "";
       return ok({ onsite: m, learning: r.learning, next: `${nextOf(m)}${learned}` });
     }),
   };

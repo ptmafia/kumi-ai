@@ -139,7 +139,6 @@ const dict: Record<string, string> = {
   "画像的 JTBD 和诉求一起带进来": "Brings the persona's JTBD and appeal along",
   "「给第一次来的人一个免运费的顶部条」": "“A free-shipping top bar for first-time visitors”",
   "搜索档案": "Search profiles",
-  "近 7 天：曝光 · 点击率 · 表单提交": "Last 7 days: impressions · click rate · form submits",
   "档案「{name}」需要重新连接：投放照常进行，数据暂时不更新，也不能修改。": "Profile “{name}” needs to be reconnected. Messages keep running, but data won't update and they can't be changed until then.",
   "请联系 {name}": "Contact {name}",
   "档案「{name}」的 Ptengine 套餐不含站内触达（或已达到可投放数量上限）。已有的草稿保留，升级后就能发布。": "The Ptengine plan of profile “{name}” doesn't include on-site messaging (or its limit is reached). Existing drafts are kept and can be published after upgrading.",

@@ -140,7 +140,8 @@ export type DeliveryNumbers = { views: number; clicks: number; closes: number; s
  */
 export type DeliveryReport = { totals: DeliveryNumbers; days: ({ day: string } & DeliveryNumbers)[]; devices: { pc: DeliveryNumbers; mobile: DeliveryNumbers; other: DeliveryNumbers | null } };
 /** 日期 YYYY-MM-DD（档案时区，含两端）；goalIds = 这条绑的 Ptengine 目标 */
-export type DeliveryQuery = { start: string; end: string; goalIds: string[] };
+/** totalsOnly：只要合计（资产库「近 7 天」：4.0 只查 MetricsReport 一次、5.0 只查不分维度的一次；按天、按设备为空） */
+export type DeliveryQuery = { start: string; end: string; goalIds: string[]; totalsOnly?: boolean };
 
 export const emptyNumbers = (goalIds: string[] = []): DeliveryNumbers => ({ views: 0, clicks: 0, closes: 0, submits: 0, goals: goalIds.map((goalId) => ({ goalId, conversions: 0 })) });
 /** 一段日子（含两端） */

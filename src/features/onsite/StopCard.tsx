@@ -5,6 +5,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
 import { t } from "@/lib/i18n";
 import { ONSITE_CARD_NOTE, type OnsiteBlock, type OnsitePlan } from "../../../shared/onsite/publish.ts";
+import { ONSITE_MIN_SAMPLE } from "../../../shared/onsite/report.ts";
 import { ImpactLine, ItemFields, PlanNotes } from "./PublishCard";
 
 export function stopCardSummary(p: Pick<OnsitePlan, "items"> | null): { title: string; confirm: string } {
@@ -12,7 +13,10 @@ export function stopCardSummary(p: Pick<OnsitePlan, "items"> | null): { title: s
   return { title: name ? t("停止投放「{name}」？", { name }) : t("停止投放？"), confirm: t("停止投放") };
 }
 
-/** 停止时记一条结论（Task 31）：对话框里可勾选、写备注；Agent 的卡上只读（plan.conclusion，来自 onsite_stop 的参数） */
+/**
+ * 停止时记一条结论（Task 31）：对话框里与会话的确认卡上都能勾选、写备注（卡上改的是 onsite_stop 的参数 conclusion / note，记不记进指纹）；
+ * 不能改时（已确认、没有权限）只读一行（plan.conclusion）。曝光不到 100 人时勾了也不记（服务端回 small_sample）。
+ */
 export type StopConclusion = { record: boolean; note: string; onChange: (v: { record: boolean; note: string }) => void };
 
 export function StopCard({ plan, blockingSlot, conclusion }: { plan: OnsitePlan; blockingSlot?: (b: OnsiteBlock) => ReactNode; conclusion?: StopConclusion }) {
@@ -26,14 +30,15 @@ export function StopCard({ plan, blockingSlot, conclusion }: { plan: OnsitePlan;
       {conclusion ? (
         <div className="flex flex-col gap-2 rounded-md bg-surface-2 px-3 py-2" data-onsite-stop-conclusion={conclusion.record ? "on" : "off"}>
           <div className="flex items-start gap-2">
-            <Checkbox id={`${id}-c`} className="mt-0.5" checked={conclusion.record} onCheckedChange={(v) => conclusion.onChange({ record: v === true, note: conclusion.note })} />
+            <Checkbox id={`${id}-c`} className="mt-0.5" checked={conclusion.record} onCheckedChange={(v) => conclusion.onChange({ record: v === true, note: conclusion.note })} data-onsite-stop-conclude />
             <label htmlFor={`${id}-c`} className="flex min-w-0 cursor-pointer flex-col gap-0.5">
               <span className="text-ui text-ink">{t("onsite-data::停止时记一条结论")}</span>
-              <span className="text-caption text-ink-3">{t("onsite-data::把对谁、在哪、什么时候说了什么和效果写成一句话，以后做企划、对同一人群提方案时会用到。没有曝光时不记。")}</span>
+              <span className="text-caption text-ink-3">{t("onsite-data::把对谁、在哪、什么时候说了什么和效果写成一句话，以后做企划、对同一人群提方案时会用到。")}</span>
+              <span className="text-caption text-ink-3" data-onsite-stop-min-sample>{t("onsite-data::曝光不到 {n} 人时不记：数据太少，结论容易把以后的企划带偏。", { n: ONSITE_MIN_SAMPLE })}</span>
             </label>
           </div>
           {conclusion.record && (
-            <Textarea aria-label={t("onsite-data::结论的备注（可选）")} value={conclusion.note} maxLength={500} rows={2} placeholder={t("onsite-data::备注（可选）：你觉得为什么是这个结果")} onChange={(e) => conclusion.onChange({ record: true, note: e.target.value })} />
+            <Textarea aria-label={t("onsite-data::结论的备注（可选）")} value={conclusion.note} maxLength={500} rows={2} placeholder={t("onsite-data::备注（可选）：你觉得为什么是这个结果")} onChange={(e) => conclusion.onChange({ record: true, note: e.target.value })} data-onsite-stop-note />
           )}
         </div>
       ) : plan.conclusion ? (

@@ -60,7 +60,7 @@ export async function handleOnsiteApi(req: IncomingMessage, res: ServerResponse,
     const b = parse(z.object({ ids: idsSchema }).strict(), await json(req, 4 * 1024));
     return send(res, await (await P()).publishPlan(ctx, b.ids, requestLocale(req))), true;
   }
-  // 资产库「站内触达」专用列：近 7 天三项（Task 31；读本体日成绩与 Kumi 答卷，不调 Ptengine）
+  // 资产库「站内触达」专用列：近 7 天三项（Task 31；读日成绩同步每小时算好的 recentStats，与数据页签近 7 天同一口径；还没同步过时只数 Kumi 答卷；不调 Ptengine）
   if (parts.length === 2 && parts[1] === "stats" && method === "GET") {
     const ids = (url.searchParams.get("ids") ?? "").split(",").filter((x) => /^[A-Za-z0-9_-]{1,64}$/.test(x)).slice(0, 100);
     return send(res, { items: await (await import("./report.ts")).onsiteStats(ctx, ids) }), true;
@@ -108,9 +108,10 @@ export async function handleOnsiteApi(req: IncomingMessage, res: ServerResponse,
     await (await P()).startUpdate(ctx, id, input, fingerprint, requestLocale(req));
     return send(res, await S.onsiteView(ctx, id, requestLocale(req))), true;
   }
-  if (parts.length === 3 && parts[2] === "stop-plan" && method === "GET") return send(res, await (await P()).stopPlan(ctx, id, requestLocale(req))), true;
+  // ?conclusion=1：停止时记结论的那张卡（记不记进指纹；Task 31）
+  if (parts.length === 3 && parts[2] === "stop-plan" && method === "GET") return send(res, await (await P()).stopPlan(ctx, id, requestLocale(req), { record: url.searchParams.get("conclusion") === "1" })), true;
   if (parts.length === 3 && parts[2] === "stop" && method === "POST") {
-    // conclusion / note（Task 31）：停止时记一条结论（默认记）与一句备注
+    // conclusion / note（Task 31）：停止时记一条结论（不带 = 不记；要与确认的指纹一致）与一句备注
     const b = parse(z.object({ fingerprint: z.string().min(1).max(64), conclusion: z.boolean().optional(), note: z.string().max(500).nullable().optional() }).strict(), await json(req, 4096));
     const r = await (await P()).startStop(ctx, id, b.fingerprint, requestLocale(req), { conclusion: b.conclusion, note: b.note ?? null });
     return send(res, { ...(await S.onsiteView(ctx, id, requestLocale(req))), learning: r.learning }), true;

@@ -46,6 +46,7 @@ import { Spinner } from "@/components/ui/spinner";
 import {
   Table,
   TableBody,
+  TableCaption,
   TableCell,
   TableHead,
   TableHeader,
@@ -54,6 +55,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { locale, t } from "@/lib/i18n";
+import { go } from "@/app/useRoute";
 import { formatFullTime, formatTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Chart } from "@/features/cards/charts/Chart";
@@ -343,6 +345,16 @@ function Body({
                 {t("onsite-data::重试")}
               </Button>
             )}
+            {r.state === "reconnect" && r.profileId && (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => go({ name: "asset", assetId: r.profileId! })}
+                data-onsite-data-reconnect
+              >
+                {t("onsite-data::去重新连接")}
+              </Button>
+            )}
           </AlertDescription>
         </Alert>
         <Learnings report={r} onReload={onReload} />
@@ -435,7 +447,7 @@ function Tile({
   return (
     <div
       data-onsite-kpi={attr}
-      className="flex min-w-0 flex-col gap-1 rounded-lg border border-border-soft bg-surface px-3.5 py-3"
+      className="flex h-full min-w-0 flex-col gap-1 rounded-lg border border-border-soft bg-surface px-3.5 py-3"
     >
       <span className="truncate text-caption text-ink-3">{label}</span>
       <span className="text-title font-semibold text-ink tabular-nums">
@@ -447,6 +459,9 @@ function Tile({
     </div>
   );
 }
+
+/** 目标名：Ptengine 目标前加「Ptengine 目标：」（目标名常和 KPI 撞名，例如也叫「表单提交」）；Kumi 表单本来就写着「Kumi 表单「…」提交」 */
+const goalLabel = (g: NonNullable<OnsiteReport["goal"]>) => (g.source === "ptengine" ? t("onsite-data::Ptengine 目标：{name}", { name: g.label }) : g.label);
 
 function Kpis({ report: r }: { report: OnsiteReport }) {
   const t0 = r.totals!;
@@ -508,7 +523,7 @@ function Kpis({ report: r }: { report: OnsiteReport }) {
           sub={
             r.goal
               ? t("onsite-data::{label} · {n} 人", {
-                  label: r.goal.label,
+                  label: goalLabel(r.goal),
                   n: n0(r.goal.conversions),
                 })
               : t("onsite-data::没设转化目标（在「投放」里设）")
@@ -625,29 +640,39 @@ function DaysTable({ report: r }: { report: OnsiteReport }) {
   return (
     <div className="max-h-80 min-w-0 overflow-auto rounded-md border border-border-soft">
       <Table>
+        <TableCaption className="sr-only">
+          {t("onsite-data::按天的曝光人数、点击率、关闭率、表单提交{goal}，新的在前", {
+            goal: r.goal ? t("onsite-data::与目标达成") : "",
+          })}
+        </TableCaption>
         <TableHeader>
           <TableRow>
-            <TableHead>{t("onsite-data::日期")}</TableHead>
-            <TableHead className="text-right">
+            <TableHead scope="col">{t("onsite-data::日期")}</TableHead>
+            <TableHead scope="col" className="text-right">
               {t("onsite-data::曝光人数")}
             </TableHead>
-            <TableHead className="text-right">
+            <TableHead scope="col" className="text-right">
               {t("onsite-data::点击率")}
             </TableHead>
-            <TableHead className="text-right">
+            <TableHead scope="col" className="text-right">
               {t("onsite-data::关闭率")}
             </TableHead>
-            <TableHead className="text-right">
+            <TableHead scope="col" className="text-right">
               {t("onsite-data::表单提交")}
             </TableHead>
+            {r.goal && (
+              <TableHead scope="col" className="text-right" title={goalLabel(r.goal)} data-onsite-days-goal>
+                {t("onsite-data::目标达成")}
+              </TableHead>
+            )}
           </TableRow>
         </TableHeader>
         <TableBody>
           {[...r.days].reverse().map((d) => (
             <TableRow key={d.day}>
-              <TableCell className="whitespace-nowrap tabular-nums">
+              <TableHead scope="row" className="h-auto py-2.5 text-ui font-normal text-ink tabular-nums">
                 {d.day}
-              </TableCell>
+              </TableHead>
               <TableCell className="text-right tabular-nums">
                 {n0(d.views)}
               </TableCell>
@@ -660,6 +685,11 @@ function DaysTable({ report: r }: { report: OnsiteReport }) {
               <TableCell className="text-right tabular-nums">
                 {n0(d.submits)}
               </TableCell>
+              {r.goal && (
+                <TableCell className="text-right tabular-nums">
+                  {d.goal === null ? "—" : n0(d.goal)}
+                </TableCell>
+              )}
             </TableRow>
           ))}
         </TableBody>
@@ -691,30 +721,31 @@ function Devices({ report: r }: { report: OnsiteReport }) {
         ? "pc"
         : "mobile"
       : null;
+  // 有平板等时小节叫「按设备」（不只电脑 / 手机）
+  const title = d.other ? t("onsite-data::按设备") : t("onsite-data::电脑 / 手机");
   return (
     <section
-      aria-label={t("onsite-data::电脑 / 手机")}
+      aria-label={title}
       className="flex min-w-0 flex-col gap-3 rounded-lg border border-border-soft bg-surface p-4"
       data-onsite-devices
     >
-      <h3 className="m-0 text-ui font-medium text-ink">
-        {t("onsite-data::电脑 / 手机")}
-      </h3>
+      <h3 className="m-0 text-ui font-medium text-ink">{title}</h3>
       <div className="min-w-0 overflow-x-auto">
         <Table>
+          <TableCaption className="sr-only">{t("onsite-data::每种设备的曝光人数、点击率、关闭率、表单提交")}</TableCaption>
           <TableHeader>
             <TableRow>
-              <TableHead>{t("onsite-data::设备")}</TableHead>
-              <TableHead className="text-right">
+              <TableHead scope="col">{t("onsite-data::设备")}</TableHead>
+              <TableHead scope="col" className="text-right">
                 {t("onsite-data::曝光人数")}
               </TableHead>
-              <TableHead className="text-right">
+              <TableHead scope="col" className="text-right">
                 {t("onsite-data::点击率")}
               </TableHead>
-              <TableHead className="text-right">
+              <TableHead scope="col" className="text-right">
                 {t("onsite-data::关闭率")}
               </TableHead>
-              <TableHead className="text-right">
+              <TableHead scope="col" className="text-right">
                 {t("onsite-data::表单提交")}
               </TableHead>
             </TableRow>
@@ -722,7 +753,7 @@ function Devices({ report: r }: { report: OnsiteReport }) {
           <TableBody>
             {rows.map(([label, x]) => (
               <TableRow key={label}>
-                <TableCell className="whitespace-nowrap">{label}</TableCell>
+                <TableHead scope="row" className="h-auto py-2.5 text-ui font-normal text-ink">{label}</TableHead>
                 <TableCell className="text-right tabular-nums">
                   {n0(x.views)}
                 </TableCell>
@@ -867,6 +898,8 @@ function Insights({
   const [acting, setActing] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dialog, setDialog] = useState<OnsiteDialogMode | null>(null);
+  /** 从哪条建议打开的「更新投放」卡：确认之后把这条记成已采用 */
+  const [updateFor, setUpdateFor] = useState<string | null>(null);
   useEffect(() => {
     void getOnsiteInsights(r.id).then(setData, () => setData(null));
   }, [r.id]);
@@ -882,10 +915,22 @@ function Insights({
       setBusy(false);
     }
   };
-  const openUpdate = (input: OnsiteUpdateInput | null) =>
-    view && setDialog({ kind: "update", id: view.id, input: input ?? {} });
+  const openUpdate = (input: OnsiteUpdateInput | null, key: string | null = null) => {
+    if (!view) return;
+    setUpdateFor(key);
+    setDialog({ kind: "update", id: view.id, input: input ?? {} });
+  };
+  /** 更新投放确认了（行上已经是建议的那一份）：服务端核对后记成已采用 */
+  const markAdopted = async (key: string) => {
+    try {
+      const res = await adoptOnsiteInsight(r.id, key);
+      if (res.view) setData(res.view);
+    } catch {
+      /* 更新还没带上这条（例如确认前又改了设置）：保持「采用」可点 */
+    }
+  };
   const adopt = async (it: OnsiteInsightsView["items"][number]) => {
-    if (it.change.kind !== "copy" && live) return openUpdate(it.input);
+    if (it.change.kind !== "copy" && live) return openUpdate(it.input, it.key);
     setActing(it.key);
     try {
       const res = await adoptOnsiteInsight(r.id, it.key);
@@ -926,7 +971,7 @@ function Insights({
         details?: { input?: OnsiteUpdateInput };
       };
       if (err.code === "onsite_insight_live")
-        openUpdate(err.details?.input ?? it.input);
+        openUpdate(err.details?.input ?? it.input, it.key);
       else toast.error(err.message ?? t("onsite-data::没能采用"));
     } finally {
       setActing(null);
@@ -1095,9 +1140,15 @@ function Insights({
         <PublishDialog
           mode={dialog}
           canEdit={r.canEdit}
-          onClose={() => setDialog(null)}
+          onClose={() => (setDialog(null), setUpdateFor(null))}
           onChange={(v) => {
             onChange(v);
+            // 更新投放开始了（或做完）：这条建议记成已采用（只记一次）
+            if (updateFor && (v.status === "updating" || v.status === "live")) {
+              const key = updateFor;
+              setUpdateFor(null);
+              void markAdopted(key);
+            }
           }}
         />
       )}
@@ -1119,8 +1170,9 @@ function Learnings({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [del, setDel] = useState<OnsiteLearningView | null>(null);
+  // 曝光满 ONSITE_MIN_SAMPLE 人才记（与停止时同一个门槛：样本太少的结论会带偏以后的企划）
   const canRecord =
-    r.canEdit && r.state === "ready" && !!r.totals && r.totals.views > 0;
+    r.canEdit && r.state === "ready" && !!r.totals && r.totals.views >= ONSITE_MIN_SAMPLE;
   const save = async () => {
     setBusy(true);
     setError(null);
@@ -1156,17 +1208,22 @@ function Learnings({
           )}
         </span>
         {r.canEdit && (
-          <Button
-            size="sm"
-            variant="secondary"
-            className="ml-auto"
-            disabled={!canRecord}
-            title={!canRecord ? t("onsite-data::有了曝光才能记") : undefined}
-            onClick={() => setOpen(true)}
-            data-onsite-learning-add
-          >
-            {t("onsite-data::记一条结论…")}
-          </Button>
+          <span className="ml-auto inline-flex items-center gap-2">
+            {!canRecord && r.state === "ready" && (
+              <span className="text-caption text-ink-3" data-onsite-learning-min>
+                {t("onsite-data::曝光满 {n} 人才能记", { n: ONSITE_MIN_SAMPLE })}
+              </span>
+            )}
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={!canRecord}
+              onClick={() => setOpen(true)}
+              data-onsite-learning-add
+            >
+              {t("onsite-data::记一条结论…")}
+            </Button>
+          </span>
         )}
       </div>
       {r.learnings.length ? (
@@ -1221,7 +1278,7 @@ function Learnings({
         </ul>
       ) : (
         <p className="m-0 text-caption text-ink-3">
-          {t("onsite-data::还没有结论。停止时默认会记一条，也可以现在手动记。")}
+          {t("onsite-data::还没有结论。停止时可以顺手记一条（曝光满 100 人才记），也可以现在手动记。")}
         </p>
       )}
       <Dialog open={open} onOpenChange={(o) => !busy && setOpen(o)}>

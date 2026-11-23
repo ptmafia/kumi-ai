@@ -192,7 +192,7 @@ export function OnsiteList({ query, onClearQuery, canWrite, me, initialProfile, 
           {/* 「近 7 天」一列窄时收起，说明跟着收起 */}
           <span className="max-[1199px]:hidden">
             {filtered && " · "}
-            {t("近 7 天：曝光 · 点击率 · 表单提交")}
+            {t("onsite-data::近 7 天：曝光 · 点击率 · 表单提交（每小时更新）")}
           </span>
         </span>
       </div>

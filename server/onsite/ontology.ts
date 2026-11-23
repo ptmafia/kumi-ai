@@ -6,6 +6,8 @@
  *   每次：整段报告（这一轮开始投放那天到今天，server/onsite/report.ts，与数据页签同一份数）→ 写「站内触达」（属性 + 合计 + 点击率连续下降天数 + 没有曝光的提醒时间）
  *   → 还没定稿的日子写「触达日成绩」（对象编号由站内触达 + 日期定，重跑幂等）。最近两天的数 Ptengine 还会变，不定稿、下一次再写；定稿到哪天记在任务 payload（done）。
  *   投放中每小时一次（ONSITE_DAILY_INTERVAL_MS）；停止后再跑到停止那天定稿为止，然后任务删掉。以确认发布的人的身份读（不在了用建这条的人）。
+ *   读取预算（每条投放中的站内触达每小时一次同步）：4.0 整段 = 合计 1 + 按设备 1 + 按天曝光 / 点击 / 关闭 3 + 每个绑定目标 1，「近 7 天」再加合计 1（投放不满 7 天时不加），
+ *   即没有目标时 6 次只读 GraphQL；5.0 = 记录归属核对 1 + 合计 / 按天 / 按设备 3，「近 7 天」再加核对 1 + 合计 1。同一段日子 10 分钟内的重复读走缓存。
  * - 「24 小时没有曝光」：同一个任务里判断——投放中、这一轮开始投放已满 24 小时、曝光人数还是 0 → 条件写 onsite_messages.quietAt（只在为空或早于这一轮的 publishedAt 时写，
  *   多节点 / 重跑只记一次）；「站内触达」对象的「没有曝光提醒时间」读它，规则按它从空变成有值提醒（crossing）——每一轮投放只提醒一次。客户站可能没装上追踪代码。
  * - 本体还没有这两个类型时（数据包升级被权限挡住、进了草稿没发布）：每次同步前先试着升级（与 A/B 测试同一套：没有本体编辑权限时用系统身份放进草稿，只增不删、人确认过的本体
@@ -214,17 +216,17 @@ export async function onsiteObject(row: OnsiteMessageRow, c: Pick<OnsiteReport, 
 }
 
 /**
- * 「24 小时没有曝光」：投放中、这一轮开始投放已满 24 小时、曝光还是 0 → 记下时间（条件写：为空或早于这一轮的 publishedAt 时才写，多节点 / 重跑只记一次）。
+ * 「24 小时没有曝光」：投放中（含更新投放中）、这一轮开始投放已满 24 小时、曝光还是 0 → 记下时间（条件写：为空或早于这一轮的 publishedAt 时才写，多节点 / 重跑只记一次）。
  * 返回现在行上的 quietAt
  */
 export async function markQuiet(row: OnsiteMessageRow, views: number, at = now()): Promise<number | null> {
-  if (row.status !== "live" || row.publishedAt == null || views > 0 || at - Number(row.publishedAt) < ONSITE_QUIET_AFTER_MS) return row.quietAt;
+  if ((row.status !== "live" && row.status !== "updating") || row.publishedAt == null || views > 0 || at - Number(row.publishedAt) < ONSITE_QUIET_AFTER_MS) return row.quietAt;
   if (row.quietAt != null && Number(row.quietAt) >= Number(row.publishedAt)) return row.quietAt;
   await repo(OnsiteMessages)
     .createQueryBuilder()
     .update()
     .set({ quietAt: at })
-    .where(`id = :id AND "workspaceId" = :ws AND status = 'live' AND "publishedAt" = :pub AND ("quietAt" IS NULL OR "quietAt" < :pub)`, { id: row.id, ws: row.workspaceId, pub: row.publishedAt })
+    .where(`id = :id AND "workspaceId" = :ws AND status IN ('live', 'updating') AND "publishedAt" = :pub AND ("quietAt" IS NULL OR "quietAt" < :pub)`, { id: row.id, ws: row.workspaceId, pub: row.publishedAt })
     .execute();
   return (await repo(OnsiteMessages).findOne({ where: { id: row.id, workspaceId: row.workspaceId }, select: { id: true, quietAt: true } }))?.quietAt ?? null;
 }
@@ -260,10 +262,11 @@ export async function runOnsiteDaily(workspaceId: string, id: string, payload: s
     wrote.quiet = true;
     row = { ...row, quietAt };
   }
-  // 「近 7 天」三项（资产库专用列）：与数据页签「近 7 天」同一口径——Ptengine 7 天去重人数 + 同一段日子的 Kumi 答卷
+  // 「近 7 天」三项（资产库专用列）：与数据页签「近 7 天」同一口径——Ptengine 7 天去重人数 + 同一段日子的 Kumi 答卷。
+  // 读取预算：投放不满 7 天时就是上面那一份（不再读）；否则只读合计（4.0 一次 MetricsReport / 5.0 一次不分维度的查询），不读按天、按设备
   try {
     const r7 = (await R.reportRange(row, tz, "7d"))!;
-    const c7 = await R.composeReport(row, await R.rawDelivery(actor, row, r7, R.boundGoals(row)), r7, tz, ui);
+    const c7 = r7.start === range.start && r7.end === range.end ? c : await R.composeReport(row, await R.rawDelivery(actor, row, r7, R.boundGoals(row), { totalsOnly: true }), r7, tz, ui);
     const t7 = c7.totals!;
     await repo(OnsiteMessages).update({ id: row.id, workspaceId }, { recentStats: JSON.stringify({ views: t7.views, clicks: t7.clicks, clickRate: t7.clickRate, submits: t7.submits, start: r7.start, end: r7.end, at: now() }) });
   } catch (e) {

@@ -9,7 +9,8 @@
  *   POST   /api/onsite-messages/:id/insights/:key/adopt { baseRev }       → { rev, label }（采用文案建议 = 一笔可撤回的创意修订；规则 / 人群建议由界面打开「更新投放」或改草稿）
  *   POST   /api/onsite-messages/:id/insights/:key/undo  { rev }           → { rev }（撤回采用的那一笔）
  *   POST   /api/onsite-messages/proposals/draft { key }                   → { id }（「今天」方案卡「生成草稿」：按服务端存的那张卡建草稿并生成，不收客户端给的内容）
- * 停止卡（POST …/:id/stop）多收 { conclusion?: boolean, note?: string }：停止时记一条结论（默认记；没有曝光时不记）。
+ * 停止卡（POST …/:id/stop）多收 { conclusion?: boolean, note?: string }：停止时记一条结论（不带 = 不记；记不记进指纹 stopFingerprint；曝光不到 100 人不记，回 learning: small_sample）。
+ * GET …/:id/stop-plan?conclusion=1 出「记结论」的那张卡（指纹按它算）。
  *
  * 数从哪来（CP-18 / CP-22 / CP-23）：曝光、点击、关闭、按天、按设备读 Ptengine（4.0 施策报告 / 5.0 experience_report，同一形状）；
  * 表单提交按 Kumi 收到的答卷数（form_responses.meta.onsite = 这条，提交时核对过来源）——弹窗里的 Kumi 表单在 iframe 里，Ptengine 记不到；
@@ -73,6 +74,8 @@ export type OnsiteReport = {
   ontology: { state: "draft" | "missing"; publishers: string[]; canPublish: boolean } | null;
   /** 在 Ptengine 打开施策报告（4.0 老界面）；5.0 只对开了新版的档案给 */
   openInPtengine: string | null;
+  /** 投放用的档案（资产 id；档案要重新连接时「去重新连接」打开它） */
+  profileId: string;
   fetchedAt: number;
 };
 

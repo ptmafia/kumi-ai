@@ -69,10 +69,11 @@ const targetOf = (r: OnsiteMessageRow) => ({ id: r.id, engageId: r.engageId, sid
 type Raw = { report: DeliveryReport; goalName: string | null; at: number };
 
 /** 一段日期的原始报告（缓存、同查询合并） */
-export async function rawDelivery(ctx: Context, row: OnsiteMessageRow, range: { start: string; end: string }, goalIds: string[]): Promise<Raw> {
+export async function rawDelivery(ctx: Context, row: OnsiteMessageRow, range: { start: string; end: string }, goalIds: string[], o: { totalsOnly?: boolean } = {}): Promise<Raw> {
   const ws = ctx.workspaceId;
   const scope = reportScopeOf(row.id);
-  const key = `onsiterep:${cacheKeyOf({ ws, id: row.id, engageId: row.engageId, range, goalIds })}`;
+  const totalsOnly = o.totalsOnly === true;
+  const key = `onsiterep:${cacheKeyOf({ ws, id: row.id, engageId: row.engageId, range, goalIds, totalsOnly })}`;
   const hit = cacheGet<Raw>(key);
   if (hit) return hit.value;
   const gen = liveGeneration(ws);
@@ -83,7 +84,7 @@ export async function rawDelivery(ctx: Context, row: OnsiteMessageRow, range: { 
     undefined,
     async () => {
       const { onsiteEngage } = await import("../integrations/ptengine/engage/onsite.ts");
-      const report = await onsiteEngage.deliveryReport(ctx, targetOf(row), { start: range.start, end: range.end, goalIds });
+      const report = await onsiteEngage.deliveryReport(ctx, targetOf(row), { start: range.start, end: range.end, goalIds, totalsOnly });
       let goalName: string | null = null;
       if (goalIds[0]) {
         const { loadProfile } = await import("../integrations/ptengine/profiles.ts");
@@ -204,6 +205,7 @@ export async function onsiteReport(ctx: Context, id: string, ui: Locale, o: { pe
     canEdit: canEditOf(ctx, String(asset.permission)),
     ontology: null,
     openInPtengine: null,
+    profileId: row.profileAssetId,
     fetchedAt: now(),
   };
   if (!row.engageId || row.publishedAt == null) return base;
@@ -235,7 +237,9 @@ export async function onsiteReport(ctx: Context, id: string, ui: Locale, o: { pe
     if (code === "ptengine_reconnect") return { ...out, state: "reconnect", problem: { code, message: translate(ui, T.reconnect, { name: p.asset.name }) } };
     return { ...out, state: "unavailable", problem: { code, message: e instanceof ApiError && e.status < 500 && e.code?.startsWith("onsite_engage") ? translate(ui, e.source, e.params) : translate(ui, T.unavailable) } };
   }
-  return { ...out, ...(await composeReport(row, raw, range, tz, ui)), state: "ready", fetchedAt: raw.at };
+  const c = await composeReport(row, raw, range, tz, ui);
+  // 「24 小时没有曝光」只在现在还是 0 曝光时写（提醒记下的时间不清，但有了曝光就不再说没装上）；数据页签与 onsite_report 工具共用这一个字段
+  return { ...out, ...c, quiet: out.quiet && (c.totals?.views ?? 0) === 0, state: "ready", fetchedAt: raw.at };
 }
 
 /** Ptengine 的数 + Kumi 的答卷 → 页签上的数（日成绩同步也用它） */

@@ -7,7 +7,7 @@ import { Check } from "lucide-react";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { AbJudgement } from "../../../shared/abtests/winrule.ts";
-import { conditionView, DASH, estimateLine, verdictLine, versionCells, type VariantNames } from "./reportModel";
+import { conditionView, DASH, defaultVariantNames, estimateLine, verdictLine, versionCells, type VariantNames } from "./reportModel";
 
 export type RunningPanelProps = {
   judgement: AbJudgement;
@@ -76,7 +76,7 @@ export function RunningPanel({ judgement: j, traffic, names, resultRef, resultId
 /** 两个版本的数：行是指标、列是两个版本（窄也放得下）；样本不足的版本下面写还差多少 */
 function VersionsTable({ judgement: j, traffic, names }: { judgement: AbJudgement; traffic: { control: number; b: number }; names?: VariantNames }) {
   const cols = j.versions.map((v) => ({ v, c: versionCells(v, j) }));
-  const nameOf = (k: "control" | "b") => (names ? names[k] : k === "b" ? t("abtest-variant::版本 B") : t("abtest-variant::原版"));
+  const nameOf = (k: "control" | "b") => (names ?? defaultVariantNames())[k];
   const rows: { key: string; label: string; cell: (x: (typeof cols)[number]) => string }[] = [
     { key: "visitors", label: t("看到的人"), cell: (x) => x.c.visitors },
     { key: "conversions", label: t("达成"), cell: (x) => x.c.conversions },

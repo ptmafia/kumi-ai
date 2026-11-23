@@ -750,6 +750,7 @@ const END = {
   insufficient: msg("样本还不够：每版至少 100 人看到、达成数也要够才判得出胜者"),
   notWinner: msg("留下的不是胜出的那一版（「{winner}」胜出）"),
   noWinnerYet: msg("还没判出胜者：现在结束，留下的就是你选的这一版"),
+  pending2: msg("这条有还没投出去的创意改动，或在 Ptengine 里被改过：先更新投放或放弃没投出去的改动，再结束 A/B 测试"),
 };
 const pctText = (x: number | null | undefined) => (typeof x === "number" && Number.isFinite(x) ? `${Math.round(x * 1000) / 10}%` : "—");
 const signedPct = (x: number | null | undefined) => (typeof x === "number" && Number.isFinite(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(Math.round(x * 1000) / 10)}%` : "—");
@@ -778,6 +779,8 @@ async function endAbPlanOf(ctx: Context, id: string, keep: OnsiteAbKeep, ui: Loc
   const { loadProfile } = await import("../integrations/ptengine/profiles.ts");
   if (!(await loadProfile(ctx, row.profileAssetId, "edit").then(() => true, () => false))) blocking.push({ id: row.id, code: "onsite_profile_no_edit", text: translate(ui, T.profileNoEdit, { name: profile.name }) });
   if (ab.kind === "holdout" && keep === "control") blocking.push({ id: row.id, code: "onsite_ab_keep_control", text: translate(ui, END.keepControl) });
+  // 有没投出去的创意改动（改了原版或版本 B）或在 Ptengine 里被改过：结束时写进去的就不是访客现在看到、判胜比的那两版——先处理
+  if (row.creativeRev !== ps.creativeRev || jsonOfRow<OnsiteDrift | null>(row.drift, null)?.fields.length) blocking.push({ id: row.id, code: "onsite_ab_end_pending", text: translate(ui, END.pending2) });
   const names = ONSITE_AB_VARIANT_LABEL[ab.kind];
   const keepLabel = translate(ui, names[keep]);
   // 现在的判胜（与数据页签同一份）与这次会记的结论

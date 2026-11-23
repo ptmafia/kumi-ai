@@ -698,6 +698,8 @@ export async function callInternalGraphql(ctx: Context, p: LoadedProfile, r: { q
     if (!w) denied(shape.fields[0]!);
     w!.gate();
     if (w!.body?.(r.query, vars)) denied(shape.fields[0]!);
+    // 删版本并整份重写（站内触达结束 A/B）：profileId 必须就是这个档案的 sid（Ptengine resolver 也核对请求头 sid；下面的通用站点编号核对之外再明确挡一次）
+    if (shape.fields[0] === "deleteAndUpdateEngageVersions" && vars.profileId !== p.row.sid) rejectSid(p);
     if (!ctx.system) {
       if (ctx.apiKeyId) fail(403, "写 Ptengine 档案需要登录使用，不接受 API Key");
       if (w!.need === "view") await loadProfile(ctx, p.asset.id, "view");

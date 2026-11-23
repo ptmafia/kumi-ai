@@ -110,11 +110,11 @@ function reportForModel(r: import("../../shared/onsite/report.ts").OnsiteReport)
 }
 
 /** 给模型看的 A/B（短）：哪种、两个版本的数、判胜条件、结论与下一步；没开 A/B 为 null */
-function abForModel(r: import("../../shared/onsite/ab.ts").OnsiteAbReport) {
+function abForModel(r: import("../../shared/onsite/ab.ts").OnsiteAbReport, ui: Locale, L: Record<string, Record<"control" | "b", string>>) {
   if (!r.kind) return null;
   const j = r.judgement;
-  // i18n-ignore：给模型看的说明（版本叫法按 shared/onsite/ab.ts：holdout 对照组 = 不显示、b = 显示；creative 对照组 = 原版、b = 版本 B）
-  const names = r.kind === "holdout" ? { control: "不显示（对照组）", b: "显示" } : { control: "原版", b: "版本 B" };
+  // 版本叫法按用户的界面语言（与他在数据页签上看到的同一个词，shared/onsite/ab.ts ONSITE_AB_VARIANT_LABEL）
+  const names = { control: translate(ui, L[r.kind]!.control), b: translate(ui, L[r.kind]!.b) };
   // i18n-ignore：给模型看的说明
   if (r.state !== "ready" || !j) return { kind: r.kind, names, state: r.state, ...(r.problem ? { problem: r.problem.message } : {}), next: r.state === "not_started" ? "A/B 测试还没开始（开着 A/B 的规则还没投放出去）。" : "这次没取到 A/B 的数，稍后再看。" };
   const winnerName = j.winner ? names[j.winner] : null;
@@ -123,7 +123,7 @@ function abForModel(r: import("../../shared/onsite/ab.ts").OnsiteAbReport) {
     j.status !== "winner"
       ? "还没判出胜者：只报数和还差什么，不下结论。用户坚持现在收尾时，onsite_ab_end 留下他选的那一版（卡上会写明还没判出）。"
       : r.kind === "holdout" && j.winner === "control"
-        ? "「不显示」胜出：这条站内触达没有帮上忙。建议停止它（onsite_stop，用户要记下来时带 conclusion: true）；不要建议留下「不显示」。"
+        ? `「${names.control}」（对照组，不显示这条）胜出：这条站内触达没有帮上忙。建议停止它（onsite_stop，用户要记下来时带 conclusion: true）；不要建议留下「${names.control}」。`
         : `「${winnerName}」胜出：建议用 onsite_ab_end { keep: "${j.winner}" } 结束测试、留下它继续投放（会出确认卡，结论自动写进本体）。`;
   return {
     kind: r.kind,
@@ -446,7 +446,9 @@ export async function compileOnsiteTools(tc: ToolContext, kit: Kit): Promise<Kum
     executionMode: "parallel",
     execute: guarded<{ id: string; period?: "all" | "30d" | "7d" }>(async (p, t) => {
       const r = await (await import("./report.ts")).onsiteReport(asUser(t.ctx), p.id, "zh", { period: p.period ?? "all" });
-      const ab = abForModel(await (await import("./abtest.ts")).onsiteAbReport(asUser(t.ctx), p.id, "zh"));
+      const ui = await userUi(t.ctx);
+      const { ONSITE_AB_VARIANT_LABEL } = await import("../../shared/onsite/ab.ts");
+      const ab = abForModel(await (await import("./abtest.ts")).onsiteAbReport(asUser(t.ctx), p.id, ui), ui, ONSITE_AB_VARIANT_LABEL);
       return ok({ ...reportForModel(r), ...(ab ? { abTest: ab } : {}) });
     }),
   };

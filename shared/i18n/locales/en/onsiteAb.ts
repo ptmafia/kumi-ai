@@ -101,5 +101,9 @@ const dict: Record<string, string> = {
   "onsite-stage::让结束生效": "Apply the change",
   "onsite-learning::{sentence}；{ab}": "{sentence}; {ab}",
   "onsite-data::结束 A/B 测试时记的": "Recorded when the A/B test ended",
+  "A/B 测试变了：从更新生效那一刻重新算这一轮的天数和数据，之前的数不算进去。": "The A/B test changed: this round's days and data restart from the moment the update takes effect; earlier numbers don't count.",
+  "这条站内触达没有做「两版创意」的 A/B 测试，没有版本 B：先在投放页签打开「做成 A/B 测试」选「两版创意」": "This on-site message isn't a two-creative A/B test, so there's no version B. Turn on “Make an A/B test” on the Targeting tab and choose “Two creatives” first.",
+  "这条有还没投出去的创意改动，或在 Ptengine 里被改过：先更新投放或放弃没投出去的改动，再结束 A/B 测试": "This message has creative edits that aren't delivered yet, or it was changed in Ptengine. Update delivery or discard the undelivered edits, then end the A/B test.",
+  "弹窗设置与位置两版共用：切回「原版」改，两版一起生效": "Popup settings and position are shared by both versions. Switch back to “Original” to change them; both versions update.",
 };
 export default dict;

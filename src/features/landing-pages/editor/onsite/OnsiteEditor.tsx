@@ -327,12 +327,15 @@ export function OnsiteEditor({ id, preview, data, refresh, shell }: { id: string
   );
   const fixMobileMask = useCallback(() => {
     if (!handle) return;
+    if (variantB) return void toast.info(t("弹窗设置与位置两版共用：切回「原版」改，两版一起生效"), ONSITE_TOAST);
     handle.commitEnvelope(resolveFrame({ ...resolveFrame(handle.envelope()), mobileMask: false, mobilePosition: POSITION_BOTTOM_CENTER }));
-  }, [handle]);
+  }, [handle, variantB]);
 
   // 位置是投放规则的一项（rules.placement，Task 28）：选了就改规则（草稿 / 已停止时），再重新载入创意（信封里的位置跟着规则）
   const [placing, setPlacing] = useState(false);
-  const placementLock = view && view.status !== "draft" && view.status !== "stopped" ? t("投放中的位置在「更新投放」里改") : null;
+  // 版本 B：弹窗设置、位置、底图两版共用（服务端版本 B 保存沿用原版的、AI 在版本 B 上改被拒）——这里也只读，说明指向原版
+  const sharedLock = variantB ? t("弹窗设置与位置两版共用：切回「原版」改，两版一起生效") : null;
+  const placementLock = sharedLock ?? (view && view.status !== "draft" && view.status !== "stopped" ? t("投放中的位置在「更新投放」里改") : null);
   const writePlacement = useCallback(
     async (placement: "center" | "bottom_right" | "top" | "bottom") => {
       const cur = await getOnsite(id);
@@ -456,7 +459,7 @@ export function OnsiteEditor({ id, preview, data, refresh, shell }: { id: string
   ) : null;
   const rightPanel =
     side === "settings" && handle && !preview ? (
-      <OnsiteSettingsPanel handle={handle} editable={ed.canEdit && !ed.locked} onClose={() => setSide(null)} placement={{ onPick: (p) => void pickPlacement(p), busy: placing, locked: placementLock, position: positionNow }} />
+      <OnsiteSettingsPanel handle={handle} editable={ed.canEdit && !ed.locked && !variantB} onClose={() => setSide(null)} placement={{ onPick: (p) => void pickPlacement(p), busy: placing, locked: placementLock, position: positionNow }} />
     ) : side === "check" && handle && !preview ? (
       <OnsiteCheckPanel check={ed.onsiteCheck} handle={handle} editable={ed.canEdit && !ed.locked} onClose={() => setSide(null)} onFixMobileMask={fixMobileMask} onFormToButton={(p) => void formToButton(p)} />
     ) : null;
@@ -508,7 +511,7 @@ export function OnsiteEditor({ id, preview, data, refresh, shell }: { id: string
               data-lp-onsite-canvas
               data-lp-focus-only={focus}
             />
-            {backdrop.view?.kind === "site" && ed.canEdit && !preview && (
+            {backdrop.view?.kind === "site" && ed.canEdit && !preview && !variantB && (
               <div className="pointer-events-auto absolute bottom-3 left-3 z-30 flex items-center gap-2 rounded-md border border-border-soft bg-surface px-2 py-1 shadow-pop" data-onsite-shot>
                 <span className="text-micro text-ink-3">{view.backdrop?.image ? t("底图是你上传的网站截图") : t("底图是示意：上传一张网站截图，看弹窗在真实页面上的样子")}</span>
                 <Button size="sm" variant="secondary" onClick={() => setShotPick(true)} data-onsite-shot-upload>

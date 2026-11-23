@@ -18,7 +18,9 @@ export function updateCardSummary(p: (Pick<OnsitePlan, "items" | "resync"> & Par
 
 export function UpdateCard({ plan, blockingSlot }: { plan: OnsitePlan; blockingSlot?: (b: OnsiteBlock) => ReactNode }) {
   const item = plan.items[0];
-  const scope = plan.changes.some((c) => c.highlight);
+  // 「人群或页面变了」只在这两项真的变了时说；A/B 测试那一行另说一句
+  const scope = plan.changes.some((c) => c.highlight && (c.field === "audience" || c.field === "pages"));
+  const abChanged = plan.action !== "end_ab" && plan.changes.some((c) => c.field === "ab");
   return (
     <div className="flex min-w-0 flex-col gap-3 rounded-md border border-divider bg-surface p-3" data-onsite-update-card={item?.id}>
       {item && (
@@ -57,6 +59,11 @@ export function UpdateCard({ plan, blockingSlot }: { plan: OnsitePlan; blockingS
         </ul>
       )}
       {scope && plan.action !== "end_ab" && <p className="m-0 text-caption text-warn-fg">{t("人群或页面变了：之前的数据保留，之后的数据按新的设置算，数据页签里会标出分界。")}</p>}
+      {abChanged && (
+        <p className="m-0 text-caption text-warn-fg" data-onsite-update-ab-note>
+          {t("A/B 测试变了：从更新生效那一刻重新算这一轮的天数和数据，之前的数不算进去。")}
+        </p>
+      )}
       {plan.action === "end_ab" && !!plan.facts?.length && (
         <ul className="m-0 flex list-none flex-col gap-1 p-0 text-caption text-ink-2" data-onsite-ab-end-facts>
           {plan.facts.map((f, i) => (

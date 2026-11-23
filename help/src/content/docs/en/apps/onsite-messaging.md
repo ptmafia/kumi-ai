@@ -121,7 +121,7 @@ While it's live, turning the A/B test on, changing it or turning it off goes thr
 
 Once it starts, the top of the **Data** tab shows the A/B test panel: a one-line verdict (not enough data yet / waiting on win probability or days / who won) with an estimate of days left, each version's viewers, conversions, conversion rate, uplift and win probability, and progress on each winner condition. The person who created the message is notified once when a winner is found. To wrap up:
 
-- **Keep "X" and continue…**: ends the A/B test and keeps only the winning version, and the message keeps running (it doesn't stop). If you keep version B of two creatives, version B becomes the message's creative (one revision you can undo on the Creative tab).
+- **Keep "X" and continue…**: ends the A/B test and keeps only the winning version, and the message keeps running (it doesn't stop). If you keep version B of two creatives, version B becomes the message's creative (one revision you can undo on the Creative tab; after undoing, **Update delivery** again for visitors to see it). You can't end the test while there are creative edits that aren't delivered yet: update delivery or discard them first.
 - **Not showing it did better**: the message isn't helping, so the panel suggests **Stop this on-site message…** (the stop card records a learning by default). Hide itself can't be kept running.
 
 When there's enough data, the learning (who won, by how much, which version you kept) is saved to the ontology so the AI finds it when you plan or propose next time. If either version has fewer than 100 viewers, nothing is recorded, so a tiny sample doesn't skew later decisions.

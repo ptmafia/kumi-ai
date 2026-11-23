@@ -132,9 +132,29 @@ async function revisionImageShas(workspaceId: string, id: string): Promise<Set<s
   return new Set(texts.flatMap((t) => imageRefsIn(t).map((r) => r.sha)));
 }
 
+/**
+ * 版本 B 只在做「两版创意」时能改：规则里是两版创意；投放中 / 已排期的投放规则改动先留在界面本地（还没投出去），以那时 Ptengine 里在跑的为准也放行——
+ * 版本 B 本身不影响访客，更新投放卡会核对（规则里没有两版创意时版本 B 不会写进 Ptengine）。
+ */
+function assertVariantAllowed(row: OnsiteMessageRow): void {
+  if (parseRules(row.rules)?.ab.enabled && (parseRules(row.rules)!.ab as { kind?: string }).kind === "creative") return;
+  if (row.status === "live" || row.status === "scheduled") return;
+  fail(409, "这条站内触达没有做「两版创意」的 A/B 测试，没有版本 B：先在投放页签打开「做成 A/B 测试」选「两版创意」", undefined, { code: "onsite_variant_off" });
+}
+
+/** 访客看得到版本 B 吗：现在在 Ptengine 里跑着的是两版创意（上一次生效的规则） */
+const variantLive = (row: Pick<OnsiteMessageRow, "publishedSpec">): boolean => {
+  try {
+    const ab = (JSON.parse(row.publishedSpec ?? "null") as { rules?: { ab?: { enabled?: boolean; kind?: string } } } | null)?.rules?.ab;
+    return !!ab?.enabled && ab.kind === "creative";
+  } catch {
+    return false;
+  }
+};
+
 const imageText = (doc: OnsiteCreativeDoc) => [doc.source, doc.variant?.source ?? "", doc.backdrop?.image ?? ""].join("\n");
-/** 访客可能看到的源（原版 + 版本 B）：访客读图、答卷来源核对按它 */
-export const visitorSources = (doc: Pick<OnsiteCreativeDoc, "source" | "variant"> | null): string[] => (doc ? [doc.source, ...(doc.variant ? [doc.variant.source] : [])] : []);
+/** 访客可能看到的源：原版，加上 Ptengine 里正跑着两版创意时的版本 B（live 不给 = 只看文档）——访客读图、答卷来源核对按它 */
+export const visitorSources = (doc: Pick<OnsiteCreativeDoc, "source" | "variant"> | null, live = true): string[] => (doc ? [doc.source, ...(doc.variant && live ? [doc.variant.source] : [])] : []);
 
 export type WriteOptions = { label: string; source: "user" | "ai"; sessionId?: string | null; record?: boolean; origin?: string | null };
 
@@ -180,10 +200,12 @@ export async function writeCreative(ctx: Context, id: string, baseRev: number, n
  */
 export async function saveCreative(ctx: Context, id: string, input: { baseRev: number; source: string; envelope: unknown; backdrop?: OnsiteBackdrop | null; variant?: "b" }, ui: Locale): Promise<{ rev: number; source?: string }> {
   const cur = await loadCreative(ctx, id, "edit", ui);
+  if (input.variant === "b") assertVariantAllowed(cur.row);
   const backdrop = input.backdrop === undefined ? cur.doc.backdrop : (decodeCreative(encodeCreative({ ...cur.doc, backdrop: input.backdrop }))?.backdrop ?? null);
   const b = input.variant === "b";
+  // 版本 B：弹窗设置（信封）与底图两版共用，版本 B 视图的保存沿用原版的（与 AI 在版本 B 上改 frame 被拒同一条）
   const next: OnsiteCreativeDoc = b
-    ? { ...cur.doc, envelope: resolveFrame(input.envelope), backdrop, variant: { source: input.source } }
+    ? { ...cur.doc, variant: { source: input.source } }
     : { source: input.source, envelope: resolveFrame(input.envelope), basis: cur.doc.basis, backdrop, variant: cur.doc.variant };
   const w = await writeCreative(ctx, id, input.baseRev, next, { label: translate(ui, b ? msg("在编辑器里修改版本 B") : msg("在编辑器里修改")), source: "user" });
   await audit(ctx, "onsite_message.creative_save", id, { rev: w.rev, ...(b ? { variant: "b" } : {}) }).catch(() => undefined);
@@ -276,9 +298,9 @@ export async function creativeBackdrop(ctx: Context, id: string): Promise<Onsite
  */
 export async function handleOnsiteImage(req: IncomingMessage, res: ServerResponse, id: string, file: string): Promise<void> {
   const m = IMAGE_FILE_RE.exec(file);
-  const row = m ? await repo(OnsiteMessages).findOne({ where: { id }, select: { id: true, workspaceId: true, creativeSha: true } }) : null;
+  const row = m ? await repo(OnsiteMessages).findOne({ where: { id }, select: { id: true, workspaceId: true, creativeSha: true, publishedSpec: true } }) : null;
   // 只出现行创意的源里引用到的图：画布底图（客户站截图）同样登记在这条名下（防回收、协作者能看），但它不是访客该看到的东西
-  const inSource = row?.creativeSha ? await getBlobText(row.workspaceId, row.creativeSha).then((t) => imageRefsIn(visitorSources(decodeCreative(t)).join("\n")).some((r) => r.sha === m![1] && r.ext === m![2]), () => false) : false;
+  const inSource = row?.creativeSha ? await getBlobText(row.workspaceId, row.creativeSha).then((t) => imageRefsIn(visitorSources(decodeCreative(t), variantLive(row!)).join("\n")).some((r) => r.sha === m![1] && r.ext === m![2]), () => false) : false;
   const media = inSource ? await repo(ModuleMedia).findOne({ where: { workspaceId: row!.workspaceId, ownerAssetId: row!.id, sha256: m![1]! } }) : null;
   const ok = media && IMAGE_EXT[media.mime] === m![2] ? media : null;
   const bytes = ok ? await readStoredBytes({ workspaceId: row!.workspaceId } as Context, ok.sha256).catch(() => null) : null;
@@ -383,6 +405,7 @@ export const onsiteCreativeAdapter: ModuleAdapter<unknown> = {
     const b = meta?.variant === "b";
     const ui = await userLocale(ctx.userId);
     const cur = await loadCreative(ctx, id, "edit", ui);
+    if (b) assertVariantAllowed(cur.row);
     if (cur.rev !== baseRev) staleRev(cur.rev);
     const fc = frameChange(change);
     const pc = placementChange(change);
@@ -467,8 +490,8 @@ export type { OnsiteBasis };
  * 弹窗里的 Kumi 表单按 Kumi 答卷给站内触达计数（不进 Ptengine 施策报告），来源要可信。
  */
 export async function onsiteEmbedsForm(workspaceId: string, onsiteId: string, formCode: string): Promise<boolean> {
-  const row = await repo(OnsiteMessages).findOne({ where: { id: onsiteId, workspaceId }, select: { id: true, creativeSha: true } });
+  const row = await repo(OnsiteMessages).findOne({ where: { id: onsiteId, workspaceId }, select: { id: true, creativeSha: true, publishedSpec: true } });
   if (!row?.creativeSha) return false;
   const doc = decodeCreative(await getBlobText(workspaceId, row.creativeSha).catch(() => ""));
-  return !!doc && visitorSources(doc).some((src) => formCodesIn(src).includes(formCode));
+  return !!doc && visitorSources(doc, variantLive(row)).some((src) => formCodesIn(src).includes(formCode));
 }

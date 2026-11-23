@@ -475,6 +475,17 @@ async function ui() {
     const tb = await topbarFits(page);
     check(`${w}：顶栏放得下（页签、版本切换、发布区都在视口里）`, tb.ok, JSON.stringify(tb));
     await shot(page, `${w}-04-variant-b`);
+    if (w === 1440) {
+      // 版本 B 视图打开弹窗设置：两版共用，只读，说明指向原版（与服务端沿用原版信封、AI 在版本 B 上改被拒同一条）
+      await page.click("[data-onsite-settings-toggle]");
+      await page.waitForSelector("[data-onsite-settings]", { timeout: 10_000 });
+      await sleep(300);
+      const st = await page.innerText("[data-onsite-settings]");
+      check(`${w}：版本 B 里打开弹窗设置：只读（位置置灰），写明「两版共用：切回「原版」改」`, !!(await page.$("[data-onsite-settings] [data-onsite-placement-locked]")) && /两版共用：切回「原版」改/.test(st), st.slice(0, 300));
+      await shot(page, `${w}-04b-variant-b-settings-shared`);
+      await page.click("[data-onsite-settings-toggle]");
+      await sleep(300);
+    }
     // ⌥B 切回原版
     await page.mouse.click(5, 300).catch(() => {});
     await page.keyboard.press("Alt+KeyB");
@@ -515,6 +526,7 @@ async function ui() {
     await sleep(500);
     const card = await cardText(page);
     check("更新投放卡：「A/B 测试」一项高亮（不做 A/B 测试 → 显示 vs 不显示：不显示 50% · 显示 50%；胜率 ≥ 95%…）", (await page.getAttribute("[data-onsite-dialog] [data-change=ab]", "data-highlight")) === "true" && /不做 A\/B 测试/.test(card) && /显示 vs 不显示：不显示 50% · 显示 50%/.test(card), card.slice(0, 600));
+    check("更新投放卡：只改了 A/B 时不说「人群或页面变了」，另起一句「A/B 测试变了：从更新生效那一刻重新算…」", !/人群或页面变了/.test(card) && /A\/B 测试变了：从更新生效那一刻重新算/.test(await page.innerText("[data-onsite-dialog] [data-onsite-update-ab-note]").catch(() => "")), card.slice(0, 800));
     const fv = await fullyVisible(page, "[data-onsite-dialog]");
     check("更新投放卡完整在视口里", fv.ok, JSON.stringify(fv));
     await shot(page, "1440-07-live-ab-update-card");

@@ -344,9 +344,20 @@ test("show vs hide control group payload：显示 vs 不显示 = 一个放弹窗
   assert.equal(v2.ab, null);
   assert.equal((await rowOf(id)).abStartedAt, null);
   assert.equal(engageOf(v2.engageId)!.status, "RUNNING", "记录照常投放");
+  // 删版本并整份重写的门禁：profileId 必须是这个档案的 sid（别的档案的不放行，不发到 Ptengine）
+  const lp = await loadProfile(ctx, site.id, "edit");
+  const k = backend.calls.length;
+  await assert.rejects(callInternalGraphql(ctx, lp, { query: W.DELETE_UPDATE_MUTATION, variables: { ...del, profileId: "other-site-sid" } }, { purpose: "onsite" }), (e: any) => e.code === "ptengine_sid_mismatch");
+  assert.equal(backend.calls.length, k);
 });
 
 test("two creatives variant revision：两版创意的版本 B 是同一条的创意修订——没有 / 和原版一样时卡上阻止；编辑器与 AI（module_edit variant b）改的是版本 B、同一个修订号与修订历史、可撤回；两个版本都放弹窗、各自两端信封，版本 B 套同一个外框", async () => {
+  // 规则不是两版创意：没有版本 B——界面保存与 AI（module_edit variant b）都拒绝
+  const plain = await siteOnsite("不做 A/B");
+  const pc = (await app.request(`/onsite-messages/${plain}/creative`)).body;
+  const off = await app.request(`/onsite-messages/${plain}/creative`, "PUT", { baseRev: pc.rev, source: pc.source, envelope: pc.envelope, variant: "b" });
+  assert.equal(off.body.code, "onsite_variant_off", off.text);
+  await assert.rejects(onsiteCreativeAdapter.applyChange(ctx, plain, pc.rev, [{ op: "set", id: "x", text: "y" }], "改版本 B", { variant: "b" } as never), (e: any) => e.code === "onsite_variant_off");
   const id = await abDraft("两版创意", "creative");
   let p = (await publishPlan([id])).body;
   assert.ok(p.blocking.some((b: any) => b.code === "onsite_ab_variant_missing"), JSON.stringify(p.blocking));
@@ -365,6 +376,10 @@ test("two creatives variant revision：两版创意的版本 B 是同一条的�
   assert.match(c1.variant.source, /换季也安心的试用装/);
   const revRow = await repo(ModuleRevisions).findOneBy({ assetId: id, rev });
   assert.equal(revRow!.label, "在编辑器里修改版本 B");
+  // 版本 B 视图的保存：弹窗设置两版共用，沿用原版的（带来的信封不算）
+  const sv = await app.request(`/onsite-messages/${id}/creative`, "PUT", { baseRev: c1.rev, source: c1.variant.source, envelope: { ...c1.envelope, mask: !c1.envelope.mask, width: 777 }, variant: "b" });
+  assert.equal(sv.status, 200, sv.text);
+  assert.deepEqual((await app.request(`/onsite-messages/${id}/creative`)).body.envelope, c1.envelope);
   // AI：module_edit variant b 只改版本 B（同一套 ops）；弹窗设置两版共用，在版本 B 上改拒绝
   const before = await onsiteCreativeAdapter.read(ctx, id, { variant: "b" } as never);
   assert.equal((before.content as any).variant, "b");
@@ -399,6 +414,7 @@ test("two creatives variant revision：两版创意的版本 B 是同一条的�
   // 访客读图 / 表单来源：版本 B 里的也算（visitorSources）
   const { visitorSources } = await import("../server/onsite/creative.ts");
   assert.equal(visitorSources({ source: "a", variant: { source: "b" } }).length, 2);
+  assert.equal(visitorSources({ source: "a", variant: { source: "b" } }, false).length, 1, "Ptengine 里没在跑两版创意：版本 B 不对访客");
   // 投放中改版本 B：走更新投放（只列「弹窗内容」）
   await writeVariant(id, "换季也安心 · 只剩 300 份");
   const plan = (await app.request(`/onsite-messages/${id}/update-plan`, "POST", {})).body;
@@ -574,7 +590,22 @@ test("keep winner continues delivery via stop-test：「保留胜出版本继续
   const ap = (await app.request(`/onsite-messages/${again}/ab-end-plan?keep=b`)).body;
   await writeVariant(again, "又改了一版");
   const bad = await app.request(`/onsite-messages/${again}/ab-end`, "POST", { keep: "b", fingerprint: ap.fingerprint });
-  assert.equal(bad.body.code, "onsite_plan_changed");
+  assert.equal(bad.body.code, "onsite_blocked");
+  // 投放中又改了版本 B（还没投出去）：结束写进去的就不是访客在看、在比的那两版——卡上阻止，先更新投放或放弃改动
+  assert.ok(bad.body.details.blocking.some((b: any) => b.code === "onsite_ab_end_pending"), JSON.stringify(bad.body.details));
+  const pend = (await app.request(`/onsite-messages/${again}/ab-end-plan?keep=b`)).body;
+  assert.ok(pend.blocking.some((b: any) => b.code === "onsite_ab_end_pending" && /先更新投放或放弃没投出去的改动/.test(b.text)), JSON.stringify(pend.blocking));
+  assert.equal((await rowOf(again)).status, "live", "没动");
+  // 先更新投放（改动投出去）后就能结束
+  const upd = (await app.request(`/onsite-messages/${again}/update-plan`, "POST", {})).body;
+  assert.equal((await app.request(`/onsite-messages/${again}/update`, "POST", { fingerprint: upd.fingerprint })).status, 200);
+  assert.equal((await pump(again)).status, "live");
+  assert.ok(!(await app.request(`/onsite-messages/${again}/ab-end-plan?keep=b`)).body.blocking.some((b: any) => b.code === "onsite_ab_end_pending"));
+  // 在 Ptengine 里被改过（drift）：同样阻止
+  await repo(OnsiteMessages).update({ id: again }, { drift: JSON.stringify({ fields: ["audience"], at: Date.now() }) });
+  const dr = (await app.request(`/onsite-messages/${again}/ab-end-plan?keep=b`)).body;
+  assert.ok(dr.blocking.some((b: any) => b.code === "onsite_ab_end_pending"), JSON.stringify(dr.blocking));
+  await repo(OnsiteMessages).update({ id: again }, { drift: null });
 });
 
 test("hide wins suggests stop：显示 vs 不显示里「不显示」胜出 = 这条没有帮上忙——留下「不显示」被拒（对照组不能留下）、Agent 的 onsite_report 建议停止而不是留下；停止时（勾了记结论）结论写明「不显示反而更好」", async () => {
@@ -606,7 +637,7 @@ test("hide wins suggests stop：显示 vs 不显示里「不显示」胜出 = �
   assert.ok(raw, JSON.stringify(results).slice(0, 2000));
   const out = JSON.parse(raw.slice(raw.indexOf("{")));
   assert.equal(out.abTest.winner, "control");
-  assert.equal(out.abTest.names.control, "不显示（对照组）");
+  assert.equal(out.abTest.names.control, "不显示", "版本叫法按用户界面语言，与数据页签同一个词");
   assert.match(out.abTest.next, /onsite_stop/);
   assert.doesNotMatch(out.abTest.next, /onsite_ab_end/);
   // 停止并记结论：结论带上 A/B（不显示反而更好）

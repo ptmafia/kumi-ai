@@ -5893,6 +5893,28 @@
       ]
     },
     {
+      "code": "onsite_ab_end_pending",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/onsite/publish.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "这条站内触达有还没投出去的创意改动（原版或版本 B），或在 Ptengine 里被改过：现在结束，写进去的就不是访客正在看、正在比的那两版。",
+        "en": "This on-site message has creative edits that aren't delivered yet (original or version B), or it was changed in Ptengine. Ending now would write versions that differ from the ones visitors are seeing and being compared on.",
+        "ja": "この Web 接客には未配信のクリエイティブ変更（元のバージョンまたはバージョン B）があるか、Ptengine 側で変更されています。今終了すると、訪問者が見て比較しているものとは違うバージョンが書き込まれます。"
+      },
+      "action": {
+        "zh": "先更新投放或放弃没投出去的改动，再结束 A/B 测试。",
+        "en": "Update delivery or discard the undelivered edits first, then end the A/B test.",
+        "ja": "先に配信を更新するか未配信の変更を破棄してから、A/B テストを終了してください。"
+      },
+      "foundIn": [
+        "server/onsite/publish.ts"
+      ]
+    },
+    {
       "code": "onsite_ab_goal_required",
       "kind": "api",
       "status": 409,
@@ -8205,6 +8227,28 @@
       },
       "foundIn": [
         "server/integrations/ptengine/engage/onsite.ts"
+      ]
+    },
+    {
+      "code": "onsite_variant_off",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/onsite/creative.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "这条站内触达没有做「两版创意」的 A/B 测试，所以没有版本 B 可以改。",
+        "en": "This on-site message isn't set up as a two-creative A/B test, so there's no version B to edit.",
+        "ja": "この Web 接客は「2 つのクリエイティブ」の A/B テストになっていないため、編集できるバージョン B はありません。"
+      },
+      "action": {
+        "zh": "在投放页签打开「做成 A/B 测试」选「两版创意」，再改版本 B；否则直接改原版（module_edit 不带 variant）。",
+        "en": "Turn on Make an A/B test on the Targeting tab and choose Two creatives, then edit version B. Otherwise edit the original (module_edit without variant).",
+        "ja": "配信タブで「A/B テストにする」をオンにして「2 つのクリエイティブ」を選んでからバージョン B を編集してください。そうでなければオリジナルを編集します（variant なしの module_edit）。"
+      },
+      "foundIn": [
+        "server/onsite/creative.ts"
       ]
     },
     {

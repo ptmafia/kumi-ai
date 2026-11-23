@@ -11,8 +11,8 @@
  * 权限：对页面 view（测试的可见范围跟随页面）；对档案还要 view 才有数（看不到档案时说明原因，不给数）。
  */
 import { repo } from "../db/data-source.ts";
-import { AbTests, Assets, type AbTestRow } from "../db/entities.ts";
-import { ApiError, now, type Context } from "../store";
+import { AbTests, Assets, LandingPages, type AbTestRow } from "../db/entities.ts";
+import { ApiError, fail, now, type Context } from "../store";
 import { log } from "../log";
 import { rateLimit } from "../cluster/ratelimit.ts";
 import { cacheGet, cacheKeyOf, cachePut, invalidateLiveScope, liveGeneration, liveScopeGeneration, singleFlight } from "../ontology/live-cache.ts";
@@ -35,6 +35,7 @@ const T = {
   unavailable: msg("这次没能从 Ptengine 取到报告，稍后重试"),
   reconnect: msg("档案「{name}」需要重新连接，重新连接后才能看报告"),
   refreshThrottled: msg("刚刚刷新过，{n} 秒后再试"),
+  previewUnavailable: msg("测试在投放时才能在网站上看版本 B"),
 };
 
 /** 某一刻在这个时区是哪天（YYYY-MM-DD） */
@@ -49,6 +50,20 @@ export async function reportRange(row: Pick<AbTestRow, "publishedAt" | "endedAt"
   const start = await dayOf(Number(row.publishedAt), tz);
   const end = await dayOf(row.endedAt != null ? Number(row.endedAt) : at, tz);
   return { start, end: end < start ? start : end };
+}
+
+/**
+ * 在网站上看版本 B（设计 §4.8-1）：测试中时请 Ptengine 签一个预览 key（5.0 preview_inline_version / 4.0 previewKey，适配器 engage.preview），
+ * 拼成页面线上地址 + 预览参数——打开的人在真实页面上看到版本 B（并集成品 + SDK 叠改动，与分到版本 B 的访客同一份），访客分流不受影响。
+ * 只有能改这个测试的人（编辑者、页面 edit、档案 edit）能要；不在测试中 409 abtest_preview_unavailable。
+ */
+export async function abTestPreviewLink(ctx: Context, id: string): Promise<{ url: string }> {
+  const { loadAbTest } = await import("./service.ts");
+  const { row } = await loadAbTest(ctx, id, "edit");
+  const page = row.status === "running" && row.engageId ? await repo(LandingPages).findOne({ where: { id: row.pageId, workspaceId: ctx.workspaceId }, select: { id: true, publishedUrl: true } }) : null;
+  if (!page?.publishedUrl) fail(409, T.previewUnavailable, undefined, { code: "abtest_preview_unavailable" });
+  const { engage } = await import("../integrations/ptengine/engage/index.ts");
+  return { url: (await engage.preview(ctx, row, { baseUrl: page!.publishedUrl! })).url };
 }
 
 /** 在 Ptengine 打开报告的地址（CP-16）；不给时 null */

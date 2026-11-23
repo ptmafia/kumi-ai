@@ -8,7 +8,7 @@
 // 界面只叫「A/B 测试 / 测试」。
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { ArrowUpRight, Bell, Check, FileUp, Gauge, History, NotebookPen, RefreshCw, RotateCcw, Square, Undo2, X } from "lucide-react";
+import { ArrowUpRight, Bell, Check, Eye, FileUp, Gauge, History, NotebookPen, RefreshCw, RotateCcw, Square, Undo2, X } from "lucide-react";
 import { StatusPill } from "@/components/StatusPill";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -19,7 +19,7 @@ import { formatListTime } from "@/lib/format";
 import { go } from "@/app/useRoute";
 import type { AbTestView as AbTestViewData } from "../../../shared/abtests/api.ts";
 import { AB_RUNNING_STAGE_LABEL, AB_STOP_STAGES, AB_TRAFFIC_STAGES, type AbTestReport } from "../../../shared/abtests/report.ts";
-import { cancelAbTraffic, getAbTest, getAbTestReport, retryAbEnd, retryAbRunning } from "./api";
+import { abTestPreviewLink, cancelAbTraffic, getAbTest, getAbTestReport, retryAbEnd, retryAbRunning } from "./api";
 import { AB_END_STAGE_LABEL, endStagesOf } from "../../../shared/abtests/promote.ts";
 import { EndExitDialog, KeepDialog, PromoteDialog, UndoPromoteDialog } from "./EndDialogs";
 import { AB_STATUS_LABEL } from "./model";
@@ -237,6 +237,7 @@ export function AbTestView({ test, canEdit, onChange, intent, resultActions }: {
             </Button>
           </>
         )}
+        {live && canEdit && <PreviewBButton testId={test.id} />}
         {report?.openInPtengine && (
           <Button size="sm" variant="ghost" asChild>
             <a href={report.openInPtengine} target="_blank" rel="noreferrer" data-abtest-open-ptengine>
@@ -606,5 +607,35 @@ function EndProgress({ test, canEdit, onChange }: { test: AbTestViewData; canEdi
       {exit && <EndExitDialog test={test} exit={exit} onClose={() => setExit(null)} onDone={onChange} />}
       {failed && !canEdit && <p className="m-0 text-caption text-ink-3">{t("请有这个页面编辑权限的人重试。")}</p>}
     </section>
+  );
+}
+
+/**
+ * 「在网站上看版本 B」：Ptengine 签一个只给自己看的预览地址，在真实页面上看版本 B（与分到版本 B 的访客看到的同一份），访客分流不受影响。
+ * 先同步开一个空白标签（不被浏览器拦弹窗），拿到地址再跳过去；失败时关掉它并说明。
+ */
+function PreviewBButton({ testId }: { testId: string }) {
+  const [busy, setBusy] = useState(false);
+  const open = async () => {
+    const w = window.open("", "_blank");
+    setBusy(true);
+    try {
+      const { url } = await abTestPreviewLink(testId);
+      if (w) {
+        w.opener = null;
+        w.location.href = url;
+      } else window.open(url, "_blank", "noopener");
+    } catch (e) {
+      w?.close();
+      toast.error((e as { message?: string })?.message ?? t("没能打开版本 B 的预览，稍后重试"));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Button size="sm" variant="ghost" onClick={() => void open()} disabled={busy} title={t("在真实页面上看版本 B，只有你看得到，不影响访客分流")} data-abtest-preview-b>
+      {busy ? <Spinner className="size-3.5" /> : <Eye />}
+      {t("在网站上看版本 B")}
+    </Button>
   );
 }

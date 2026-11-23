@@ -28,6 +28,7 @@
  *   POST   /api/ab-tests/:id/publish/retry                → AbTestView（发布 / 放弃发布停在某一步失败：从那一步接着做；没有失败 409 abtest_not_failed）
  *   POST   /api/ab-tests/:id/publish/discard              → AbTestView（放弃发布：删掉 Ptengine 里的草稿（建过的话）、测试回到草稿、页面恢复单版；只在发布失败时，409 abtest_cannot_discard）
  *   GET    /api/ab-tests/:id/report[?refresh=1]           → AbTestReport（进行中的报告与判胜、区块成绩按版本切、在 Ptengine 打开报告；契约见 shared/abtests/report.ts）
+ *   POST   /api/ab-tests/:id/preview                      → { url }（测试中：在网站上看版本 B 的预览地址，Ptengine 签的预览 key；不在测试中 409 abtest_preview_unavailable）
  *   GET    /api/ab-tests/:id/traffic-plan?b=N             → AbTrafficPlan（改流量的确认卡）；POST /api/ab-tests/:id/traffic { b, fingerprint } → AbTestView；POST …/traffic/cancel → AbTestView
  *   GET    /api/ab-tests/:id/stop-plan                    → AbStopPlan（停止的确认卡）；POST /api/ab-tests/:id/stop { fingerprint, conclusion } → AbTestView
  *   POST   /api/ab-tests/:id/running/retry                → AbTestView（改流量 / 停止停在某一步失败：从那一步接着做）

@@ -82,6 +82,11 @@ export async function handleAbTestsApi(req: IncomingMessage, res: ServerResponse
     const url = new URL(req.url || "/", "http://x");
     return send(res, await abTestReport(ctx, id, requestLocale(req), { refresh: url.searchParams.get("refresh") === "1" })), true;
   }
+  if (parts.length === 3 && sub === "preview" && method === "POST") {
+    parse(z.object({}).strict(), (await json(req, 1024)) ?? {});
+    const { abTestPreviewLink } = await import("./report.ts");
+    return send(res, await abTestPreviewLink(ctx, id)), true;
+  }
   if (parts.length === 3 && sub === "traffic-plan" && method === "GET") {
     const { trafficPlan } = await import("./running.ts");
     const b = Number(new URL(req.url || "/", "http://x").searchParams.get("b"));

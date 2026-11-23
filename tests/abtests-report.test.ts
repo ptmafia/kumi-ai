@@ -678,6 +678,31 @@ test("open-in-ptengine visibility by engage version：4.0 记录都给（老界�
   await repo(PtengineProfiles).update({ id: v5.prof.id }, { v5Status: "enabled" });
 });
 
+test("preview link for version B while running：测试中时「在网站上看版本 B」= 页面线上地址 + Ptengine 签的预览 key（两代各一）；草稿 / 结束后 409；查看者拿不到", async () => {
+  for (const v of ["v4", "v5"] as const) {
+    const t = await runningTest(`preview-${v}`, v, v === "v5" ? { site: "preview5" } : {});
+    const page = (await repo((await import("../server/db/entities.ts")).LandingPages).findOneBy({ id: t.pageId }))!;
+    const n = backend.calls.length;
+    const r = await app.request(`/ab-tests/${t.testId}/preview`, "POST", {});
+    assert.equal(r.status, 200, r.text);
+    const u = new URL(r.body.url);
+    assert.equal(`${u.origin}${u.pathname}`, String(page.publishedUrl).replace(/\?.*$/, ""), r.body.url);
+    assert.match(u.searchParams.get("preview_ptx_token") ?? "", /^v\d+-/);
+    assert.equal(u.searchParams.get("pt_sid"), t.prof.sid);
+    assert.equal(u.searchParams.get("hasInline"), "1");
+    const calls = backend.calls.slice(n);
+    assert.ok(v === "v4" ? calls.some((c) => /previewKey\s*\(/.test(String(c.body?.query ?? ""))) : calls.some((c) => /preview_inline_version/.test(c.path)), JSON.stringify(calls.map((c) => c.path)));
+    // 预览不改记录：版本、流量、状态都不动
+    assert.equal(backend.engages.get(t.engageId)!.status, "RUNNING");
+    const viewer = await app.addMember("viewer");
+    assert.ok([403, 404].includes((await app.request(`/ab-tests/${t.testId}/preview`, "POST", {}, viewer)).status));
+  }
+  const d = await readyTest("preview-draft", "v4");
+  const r = await app.request(`/ab-tests/${d.testId}/preview`, "POST", {});
+  assert.equal(r.status, 409, r.text);
+  assert.equal(r.body.code, "abtest_preview_unavailable");
+});
+
 test("report hidden without page view：看不到页面的人看不到报告（404）；看得到页面但档案没共享给他：不给数，说明原因", async () => {
   const t = await runningTest("acl", "v4");
   const viewer = await app.addMember("viewer");

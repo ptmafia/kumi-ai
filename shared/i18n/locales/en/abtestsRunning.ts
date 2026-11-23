@@ -255,5 +255,9 @@ const dict: Record<string, string> = {
   "测试期间原版发布": "Original published during test",
   "测试进行中原版又发布过的版本与日期（例如「第 5 版（2026-11-20）」）：从那天起两个版本里没在测试的块都换成了新内容，前后的数据不完全可比。没有为空。": "Versions of the original published while the test was running, with dates (e.g. \"version 5 (2026-11-20)\"): from then on, blocks not in the test changed in both versions, so data before and after isn't fully comparable. Empty if none.",
   "挨着版本 B 新块": "Next to version B's new block",
+  "在网站上看版本 B": "View version B on your site",
+  "在真实页面上看版本 B，只有你看得到，不影响访客分流": "See version B on the live page. Only you see it; visitor split isn't affected.",
+  "没能打开版本 B 的预览，稍后重试": "Couldn't open the version B preview. Try again later.",
+  "测试在投放时才能在网站上看版本 B": "You can view version B on your site only while the test is running",
 };
 export default dict;

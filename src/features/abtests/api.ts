@@ -42,6 +42,8 @@ export const restoreAbTest = (id: string) => post(`/assets/${enc(id)}/restore`);
 
 // ── 进行中（Task 23；契约 shared/abtests/report.ts） ──
 export const getAbTestReport = (id: string, refresh = false) => api<AbTestReport>(`/ab-tests/${enc(id)}/report${refresh ? "?refresh=1" : ""}`);
+/** 在网站上看版本 B：测试中时 Ptengine 签的预览地址（只给打开的人看，访客分流不受影响） */
+export const abTestPreviewLink = (id: string) => post<{ url: string }>(`/ab-tests/${enc(id)}/preview`, {});
 export const abTrafficPlan = (id: string, b: number) => api<AbTrafficPlan>(`/ab-tests/${enc(id)}/traffic-plan?b=${b}`);
 export const startAbTraffic = (id: string, b: number, fingerprint: string) => post<AbTestView>(`/ab-tests/${enc(id)}/traffic`, { b, fingerprint });
 export const cancelAbTraffic = (id: string) => post<AbTestView>(`/ab-tests/${enc(id)}/traffic/cancel`, {});

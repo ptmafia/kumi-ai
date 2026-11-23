@@ -298,6 +298,9 @@ Kumi 自己的工具在确认卡上用专门的预览组件（`PreviewView.compo
 | `abtest_publish` | `abtest_publish` | 发布 A/B 测试（下文） |
 | `abtest_traffic` | `abtest_traffic` | 测试中改 A/B 测试的流量（下文） |
 | `abtest_stop` | `abtest_stop` | 停止 A/B 测试（下文） |
+| `abtest_promote` | `abtest_promote` | 推全版本 B（下文） |
+| `abtest_keep_original` | `abtest_keep_original` | 保留原版并结束（下文） |
+| `abtest_delete` | `abtest_delete` | 删除 A/B 测试（下文，不可逆） |
 
 #### 本体变更清单（ontology_changes）
 
@@ -390,6 +393,17 @@ Kumi 自己的工具在确认卡上用专门的预览组件（`PreviewView.compo
 - **内容**：改流量——「原版 50% · 版本 B 50% → 原版 70% · 版本 B 30%」、之后进来的访客按新比例分（已分好的不变）、在哪个 Ptengine 档案生效与页面地址；停止——Ptengine 里这个测试停止投放、页面恢复成只有原版（单版重新部署）、已测几天、在哪个档案、这次记不记结论（会话里的卡按工具参数 `conclusion` 写「记一条结论：未判出胜者」或「不记结论」；对话框里是勾选）；已经判出胜者时提醒推全 / 保留原版更合适、停止不会记结论——这时工具带 `conclusion: true` 不出卡（`abtest_stop_has_winner`），服务端同样拒。
 - **确认后**：执行前取这次调用的确认记录里卡上的指纹与现在的卡比对，变了不做（`abtest_plan_changed`）；之后排后台 `lp_abtest_publish`（action traffic：保存 → 重新发布让它生效；action stop：停投放 → 测试转「已停止」、可选记结论「未判出胜者」（工具参数 `conclusion`，默认不记）→ 单版重新部署），工具等最多 10 秒看结果。
 - **标题与按钮**：「改 A/B 测试「…」的流量」/「改流量」；「停止 A/B 测试「…」」/「停止测试」（危险色）。
+
+#### A/B 测试收尾的确认卡（abtest_promote、abtest_keep_original、abtest_delete）
+
+推全、保留原版并结束都对真实访客生效，删除测试不可逆（计划 2026-11-22-ptengine-native Task 24，`server/abtests/{tools,promote}.ts`），三个都登记在 `tc.forced`：Solo 与免确认名单都不放行。
+
+- **数据**：`shared/abtests/promote.ts` 的 `AbPromotePlan`（`promotePlan`）/ `AbKeepPlan`（`keepPlan`）/ `AbDeletePlan`（`deletePlan`），按用户界面语言生成——**与测试面板上的「推全版本 B…」「保留原版并结束…」对话框、资产详情的「删除测试…」是同一份**（正文组件 `src/features/abtests/PromoteCard.tsx` 的 `PromoteCard` / `KeepCard` / `DeleteCard`；MCP Apps 的确认卡也打包它们）。有阻止项（不在测试中、正在改流量或停止、写开关关着、要登录使用、档案没有编辑权限或要重新连接；删除：进行中、不是页面所有者 / 工作空间所有者）时不出卡，原因交给模型。
+- **推全卡内容**（三件事）：判胜数一行（「版本 B 胜出 · 胜率 97% · 版本 B 达成率 +12% · 测了 9 天」，还没判出时写谁领先）；① 版本 B 写成页面的新修订并重新发布（线上第 N 版 → 新的一版，就是版本 B；访客直接拿到版本 B，不再靠浏览器里叠改动、没有闪烁；改了哪几块；可撤回、测试不会重新开始）；② Ptengine 里这个测试停止投放（先让所有访客都看到版本 B、等新页面在各地生效约 5 分钟后停掉，数据都留着）；③ 结论写进本体（那一句话原样）。提醒：还没判出胜者、判出原版胜出、原版草稿里有没发布的改动（推全后它们留在草稿里）。5.0 上过渡不可用时跳过，卡上不提（设计 §4.4）。
+- **保留原版卡内容**：Ptengine 里停止投放；页面恢复成只有原版（单版重新部署，和没做测试时一样）；结论写进本体。判出版本 B 胜出时提醒「会放弃这次提升」。
+- **删除卡内容**：删掉这个 A/B 测试和它的版本 B（不进回收站）；Ptengine 里这条记录一起删掉（有记录时）；写进本体的结论一起删掉（有结论时）；落地页不受影响。
+- **确认后**：执行前取这次调用的确认记录里卡上的指纹与现在的卡比对，变了不做（`abtest_plan_changed`）；推全 / 保留原版排后台 `lp_abtest_promote`（步骤见 API.md「A/B 测试收尾」），工具等最多 10 秒看结果（推全约 5 分钟，结果里 `end` 是进度）；删除马上做完。
+- **标题与按钮**：「推全 A/B 测试「…」的版本 B」/「推全版本 B」（接着上次：「接着推全」）；「保留原版并结束 A/B 测试「…」」/「保留原版并结束」；「删除 A/B 测试「…」」/「删除测试」（危险色）。
 
 #### 区块数据建议卡（lp_block_suggest）
 

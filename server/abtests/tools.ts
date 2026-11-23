@@ -9,6 +9,9 @@
  *   abtest_discard  放弃一次失败的发布（forced 确认卡，Solo 也要人确认）：删掉 Ptengine 里的草稿、页面恢复只有原版、测试回到草稿
  *   abtest_traffic  测试中改流量（forced 确认卡；卡与界面的改流量对话框同一份，server/abtests/running.ts trafficPlan；Task 23）
  *   abtest_stop     停止测试（forced 确认卡：停掉 Ptengine 里的投放、页面恢复只有原版、可选记结论「未判出胜者」；stopPlan；Task 23）
+ *   abtest_promote  推全版本 B（forced 确认卡：版本 B 写成页面并重新发布、Ptengine 里停止投放、结论写进本体；server/abtests/promote.ts promotePlan；Task 24）
+ *   abtest_keep_original  保留原版并结束（forced 确认卡：停止投放、页面恢复只有原版、结论写进本体；keepPlan）
+ *   abtest_delete   删除测试（forced 确认卡，不可逆：连同 Ptengine 里的记录与结论；进行中的先停止；deletePlan）
  * abtest_status 在测试中 / 结束后多给报告摘要（每个版本的曝光、达成、达成率、提升、胜率与判胜进度，server/abtests/report.ts）；abtest_update 写假设前先看 changeSummary（改了哪几块的人话）。
  * 什么时候有：落地页搭建里（compileModuleTools 的 lpTools），跟着技能 landing-page-analysis 按需激活（family "skill"）：首轮不进，落地页搭建的首轮工具数与系统提示词不变；
  * 用户用芯片 / 斜杠选了这个技能时首轮就有。用法写在技能的 references/abtests.md，工具说明只一句话。
@@ -24,11 +27,23 @@ import { translate, type Locale } from "../../shared/i18n/index.ts";
 import { LP_ANALYSIS_NAME } from "../../shared/builtin-skills.ts";
 import { abGoalSchema, abWinRuleSchema, type AbTestSettingsPatch } from "../../shared/abtests/schema.ts";
 import type { AbPublishPlan } from "../../shared/abtests/publish.ts";
+import { endActionOf } from "../../shared/abtests/promote.ts";
 
 /** 服务端步骤名（审批、事件用；会话里的步骤名由前端 conversation/labels.ts 生成） */
-export const ABTEST_TOOL_LABELS = { abtest_status: "查看 A/B 测试", abtest_create: "新建 A/B 测试", abtest_update: "改 A/B 测试设置", abtest_publish: "发布 A/B 测试", abtest_discard: "放弃发布 A/B 测试", abtest_traffic: "改 A/B 测试流量", abtest_stop: "停止 A/B 测试" } as const;
+export const ABTEST_TOOL_LABELS = {
+  abtest_status: "查看 A/B 测试",
+  abtest_create: "新建 A/B 测试",
+  abtest_update: "改 A/B 测试设置",
+  abtest_publish: "发布 A/B 测试",
+  abtest_discard: "放弃发布 A/B 测试",
+  abtest_traffic: "改 A/B 测试流量",
+  abtest_stop: "停止 A/B 测试",
+  abtest_promote: "推全版本 B",
+  abtest_keep_original: "保留原版并结束",
+  abtest_delete: "删除 A/B 测试",
+} as const;
 /** 对真实访客生效 / 删 Ptengine 记录：一律人确认（Solo、免确认名单都不放行） */
-const FORCED = new Set<string>(["abtest_publish", "abtest_discard", "abtest_traffic", "abtest_stop"]);
+const FORCED = new Set<string>(["abtest_publish", "abtest_discard", "abtest_traffic", "abtest_stop", "abtest_promote", "abtest_keep_original", "abtest_delete"]);
 type Name = keyof typeof ABTEST_TOOL_LABELS;
 
 type Kit = {
@@ -115,9 +130,31 @@ async function testForModel(ctx: Context, id: string) {
     ...(v.publish ? { publish: v.publish } : {}),
     ...(v.running ? { running: v.running } : {}),
     ...(v.conclusion ? { conclusion: v.conclusion } : {}),
+    ...(v.end ? { end: v.end } : {}),
+    ...(v.promotedVersion != null ? { promotedVersion: v.promotedVersion, ...(v.undoneAt ? { promoteUndone: true } : {}) } : {}),
     ...(report ? { report } : {}),
-    ...(v.error && !v.publish && !v.running ? { lastError: v.error } : {}),
+    ...(v.error && !v.publish && !v.running && !v.end ? { lastError: v.error } : {}),
   };
+}
+
+/** 这一页以前的测试（结束的、新的在前，最多 5 个）与结论那一句（写进本体的背景记录） */
+async function pageHistory(ctx: Context, pageId: string, except: string | null) {
+  const { repo } = await import("../db/data-source.ts");
+  const { AbTests, Assets } = await import("../db/entities.ts");
+  const { In, IsNull } = await import("typeorm");
+  const { AB_TEST_ENDED } = await import("../../shared/abtests/schema.ts");
+  const rows = (await repo(AbTests).find({ where: { workspaceId: ctx.workspaceId, pageId, status: In([...AB_TEST_ENDED]) }, order: { endedAt: "DESC" }, take: 6 })).filter((r) => r.id !== except).slice(0, 5);
+  if (!rows.length) return [];
+  const names = new Map((await repo(Assets).find({ where: { id: In(rows.map((r) => r.id)), workspaceId: ctx.workspaceId, deletedAt: IsNull() }, select: { id: true, name: true } })).map((a) => [a.id, a.name]));
+  const { conclusionOf } = await import("./report.ts");
+  // i18n-ignore：给模型看的状态名
+  const STATUS: Record<string, string> = { promoted: "已推全版本 B", kept: "保留了原版", stopped: "已停止" };
+  return rows
+    .filter((r) => names.has(r.id))
+    .map((r) => {
+      const c = conclusionOf(r.conclusion);
+      return { id: r.id, name: names.get(r.id)!, status: STATUS[r.status] ?? r.status, conclusion: c?.record?.sentence ?? null, result: c?.kind ?? null, ...(c?.record?.changes.length ? { changes: c.record.changes } : {}), ...(r.undoneAt ? { promoteUndone: true } : {}) };
+    });
 }
 
 const planForModel = (p: AbPublishPlan) => ({
@@ -150,6 +187,12 @@ export async function compileAbTestTools(tc: ToolContext, kit: Kit): Promise<Kum
   tc.forced.set("abtest_traffic", async () => "改测试中的流量会改变真实访客分到两个版本的比例，要用户先确认");
   // i18n-ignore：给模型看的说明（确认卡上的原因）
   tc.forced.set("abtest_stop", async () => "停止测试会停掉 Ptengine 里的投放、页面恢复只有原版，要用户先确认");
+  // i18n-ignore：给模型看的说明（确认卡上的原因）
+  tc.forced.set("abtest_promote", async () => "推全会把版本 B 写成页面并重新发布、停掉 Ptengine 里的测试、把结论写进本体，要用户先确认");
+  // i18n-ignore：给模型看的说明（确认卡上的原因）
+  tc.forced.set("abtest_keep_original", async () => "保留原版并结束会停掉 Ptengine 里的测试、页面恢复只有原版、把结论写进本体，要用户先确认");
+  // i18n-ignore：给模型看的说明（确认卡上的原因）
+  tc.forced.set("abtest_delete", async () => "删除 A/B 测试不可撤回（连同 Ptengine 里的记录与结论），要用户先确认");
 
   /** 确认卡（与界面的发布对话框同一份）；有阻止项不出卡、原因交给模型 */
   (tc.previews ??= new Map()).set("abtest_publish", async (raw: unknown): Promise<PreviewView> => {
@@ -203,6 +246,30 @@ export async function compileAbTestTools(tc: ToolContext, kit: Kit): Promise<Kum
   tc.previews.set("abtest_traffic", runningPreview("abtest_traffic"));
   tc.previews.set("abtest_stop", runningPreview("abtest_stop"));
 
+  /** 推全 / 保留原版 / 删除的确认卡（与界面的对话框同一份，server/abtests/promote.ts）；有阻止项不出卡、原因交给模型 */
+  const endPreview = (component: "abtest_promote" | "abtest_keep_original" | "abtest_delete") => async (raw: unknown): Promise<PreviewView> => {
+    const p = (raw ?? {}) as { id?: unknown };
+    const E = await import("./promote.ts");
+    const planFor = (id: string, ui: Locale) => (component === "abtest_promote" ? E.promotePlan(asUser(tc.ctx), id, ui) : component === "abtest_keep_original" ? E.keepPlan(asUser(tc.ctx), id, ui) : E.deletePlan(asUser(tc.ctx), id, ui));
+    let plan: { blocking: { code: string; text: string }[]; testId: string };
+    try {
+      plan = await planFor(await testIdOf(tc.ctx, String(p.id ?? "")), await userUi(tc.ctx));
+    } catch (e) {
+      if (e instanceof Refusal) throw new CallRefused(JSON.stringify({ ok: false, ...e.extra, message: e.message }));
+      if (e instanceof ApiError) throw new CallRefused(JSON.stringify({ ok: false, ...(e.code ? { error: e.code } : {}), message: zh(e) }));
+      throw e;
+    }
+    if (plan.blocking.length) {
+      const zhPlan = await planFor(plan.testId, "zh");
+      // i18n-ignore：给模型看的拒绝原因
+      throw new CallRefused(JSON.stringify({ ok: false, error: "abtest_running_blocked", blocking: zhPlan.blocking, message: "现在做不了（没有出确认卡）：按 blocking 告诉用户原因；进行中的测试要删除先停止或推全，要用户在 Ptengine 或界面里做的照原因说，不要换个写法硬试。" }));
+    }
+    return { component, data: plan as unknown as Record<string, unknown>, impact: [], editable: [], schema: {}, fields: {}, warnings: [] };
+  };
+  tc.previews.set("abtest_promote", endPreview("abtest_promote"));
+  tc.previews.set("abtest_keep_original", endPreview("abtest_keep_original"));
+  tc.previews.set("abtest_delete", endPreview("abtest_delete"));
+
   const ok = (v: unknown) => kit.textResult({ ok: true, ...(v as object) });
   const refused = (message: string, extra: Record<string, unknown> = {}) => ({ ...kit.textResult({ ok: false, ...extra, message }), isError: true }) as AgentToolResult<Record<string, never>>;
   const guarded =
@@ -225,7 +292,7 @@ export async function compileAbTestTools(tc: ToolContext, kit: Kit): Promise<Kum
     const until = Date.now() + ms;
     for (;;) {
       const r = await repo(AbTests).findOne({ where: { id, workspaceId: ctx.workspaceId }, select: { id: true, status: true, error: true, stage: true } });
-      const busy = r && !r.error && (r.status === "publishing" || (r.status === "draft" && r.stage === "discard_redeploy") || ["traffic_save", "traffic_publish", "stop_pause", "stop_redeploy"].includes(r.stage ?? ""));
+      const busy = r && !r.error && (r.status === "publishing" || (r.status === "draft" && r.stage === "discard_redeploy") || ["traffic_save", "traffic_publish", "stop_pause", "stop_redeploy"].includes(r.stage ?? "") || (!!r.stage && !!endActionOf(r.stage) && r.stage !== "promote_settle"));
       if (!busy || Date.now() > until) return;
       await new Promise((res) => setTimeout(res, 400));
     }
@@ -239,14 +306,24 @@ export async function compileAbTestTools(tc: ToolContext, kit: Kit): Promise<Kum
     parameters: Type.Object({ id: testRef }),
     executionMode: "sequential",
     execute: guarded<{ id: string }>(async (p, t) => {
-      const id = await testIdOf(t.ctx, String(p.id ?? ""));
+      let id = "";
+      try {
+        id = await testIdOf(t.ctx, String(p.id ?? ""));
+      } catch (e) {
+        // 这一页现在没有测试：照样给以前测过什么（结束的测试与结论），提新测试、写假设时用得上
+        if (!(e instanceof Refusal) || e.extra.error !== "no_test") throw e;
+        const history = await pageHistory(t.ctx, String(p.id ?? ""), null);
+        // i18n-ignore：给模型看的说明
+        return ok({ test: null, history, next: history.length ? "这页现在没有进行中的 A/B 测试；history 是以前的测试与结论（谁赢了、改的是哪几块）。提新测试或假设时先参考它们：不重复测已经有结论的改法，沿着赢的方向提，引用时照 conclusion 写。新建用 abtest_create。" : "这页现在没有 A/B 测试，以前也没测过。新建用 abtest_create。" });
+      }
       const test = await testForModel(t.ctx, id);
       let plan: ReturnType<typeof planForModel> | null = null;
       if (test.status === "draft" || (test.status === "publishing" && test.publish?.failed && test.publish.action === "publish")) {
         const { publishPlan } = await import("./publish.ts");
         plan = await publishPlan(asUser(t.ctx), id, "zh").then(planForModel).catch(() => null);
       }
-      return ok({ test, ...(plan ? { publishCheck: plan } : {}) });
+      const history = await pageHistory(t.ctx, test.pageId, id);
+      return ok({ test, ...(plan ? { publishCheck: plan } : {}), ...(history.length ? { history } : {}) });
     }),
   };
 
@@ -445,7 +522,62 @@ export async function compileAbTestTools(tc: ToolContext, kit: Kit): Promise<Kum
     }),
   };
 
-  const tools = [status, create, update, publish, discard, traffic, stop];
+  const endNext = (test: Awaited<ReturnType<typeof testForModel>>) => {
+    const e = (test as { end?: { action: string; stage: string; failed: { message: string } | null; waitUntil: number | null } | null }).end;
+    // i18n-ignore：给模型看的说明
+    if (e?.failed) return `停在「${e.stage}」这一步：${e.failed.message}。告诉用户原因；用户可以在测试面板里重试。`;
+    // i18n-ignore：给模型看的说明
+    if (e?.action === "promote") return "推全在后台进行：版本 B 已经或正在写成页面并重新发布；之后让所有访客看到版本 B、等新页面在各地生效（约 5 分钟）、停掉 Ptengine 里的测试、把结论写进本体。告诉用户正在推全、可以在测试面板看进度；结束后页面就是版本 B。";
+    // i18n-ignore：给模型看的说明
+    if (e) return "还在后台收尾（通常几秒内完成）。";
+    // i18n-ignore：给模型看的说明
+    if (test.status === "promoted") return "已推全：页面现在就是版本 B，Ptengine 里的测试已停止，结论已写进本体（以后 find_context 查得到）。";
+    // i18n-ignore：给模型看的说明
+    if (test.status === "kept") return "已保留原版并结束：Ptengine 里的测试已停止，页面恢复只有原版，结论已写进本体。";
+    return "";
+  };
+  const endTool = (name: "abtest_promote" | "abtest_keep_original", description: string) => ({
+    name,
+    label: ABTEST_TOOL_LABELS[name],
+    description,
+    parameters: Type.Object({ id: testRef }),
+    executionMode: "sequential",
+    execute: guarded<{ id: string }>(async (p, t, callId) => {
+      const id = await testIdOf(t.ctx, String(p.id ?? ""));
+      const fingerprint = await confirmedFingerprint(t, callId);
+      // i18n-ignore：给模型看的拒绝原因
+      if (!fingerprint) throw new Refusal(`这次没有经过确认卡，没有做。再调一次 ${name}，等用户在确认卡上确认。`, { error: "not_confirmed" });
+      const E = await import("./promote.ts");
+      await (name === "abtest_promote" ? E.startPromote : E.startKeep)(asUser(t.ctx), id, fingerprint, await userUi(t.ctx)).catch(changed);
+      await settle(t.ctx, id);
+      const test = await testForModel(t.ctx, id);
+      return ok({ test, next: endNext(test) });
+    }),
+  });
+  // i18n-ignore：给模型看的工具说明
+  const promote = endTool("abtest_promote", "推全版本 B（判出版本 B 胜出后收尾）：版本 B 写成页面的新版本并重新发布、Ptengine 里的测试停止投放、结论写进本体。出确认卡；之后在后台逐步完成（约 5 分钟），页面修订可撤回。");
+  // i18n-ignore：给模型看的工具说明
+  const keep = endTool("abtest_keep_original", "保留原版并结束（原版胜出或没有差异时收尾）：Ptengine 里的测试停止投放、页面恢复只有原版、结论写进本体。出确认卡。");
+  const remove = {
+    name: "abtest_delete",
+    label: ABTEST_TOOL_LABELS.abtest_delete,
+    // i18n-ignore：给模型看的工具说明
+    description: "删除 A/B 测试（不可撤回）：连同 Ptengine 里的记录、版本 B 与结论一起删掉。进行中的测试要先停止或推全。出确认卡。",
+    parameters: Type.Object({ id: testRef }),
+    executionMode: "sequential",
+    execute: guarded<{ id: string }>(async (p, t, callId) => {
+      const id = await testIdOf(t.ctx, String(p.id ?? ""));
+      const fingerprint = await confirmedFingerprint(t, callId);
+      // i18n-ignore：给模型看的拒绝原因
+      if (!fingerprint) throw new Refusal("这次删除没有经过确认卡，没有做。再调一次 abtest_delete，等用户在确认卡上确认。", { error: "not_confirmed" });
+      const E = await import("./promote.ts");
+      await E.deleteAbTest(asUser(t.ctx), id, fingerprint, await userUi(t.ctx)).catch(changed);
+      // i18n-ignore：给模型看的说明
+      return ok({ deleted: id, next: "已删除：这个 A/B 测试、它在 Ptengine 里的记录和结论都没了。" });
+    }),
+  };
+
+  const tools = [status, create, update, publish, discard, traffic, stop, promote, keep, remove];
   // 按需：跟着技能 landing-page-analysis 来（与区块数据工具同一组；用芯片 / 斜杠选了这个技能时首轮就有）
   if (tc.invokedSkill !== LP_ANALYSIS_NAME) {
     const meta = tools.map((x) => ({ name: x.name, title: x.label, description: x.description }));

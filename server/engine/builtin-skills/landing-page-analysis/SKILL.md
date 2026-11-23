@@ -56,5 +56,5 @@ metadata:
 
 ## 5. 做成 A/B 测试
 
-用户想先测再定（「做个 A/B 测试」「先测一下哪个好」）时，按 `references/abtests.md`：建测试 → 在版本 B 里改（`module_edit` 带 `variant: "b"`）→ 设目标与假设 → 用户要发布时 `abtest_publish`（一定出确认卡）。
+用户想先测再定（「做个 A/B 测试」「先测一下哪个好」）时，按 `references/abtests.md`：建测试 → 在版本 B 里改（`module_edit` 带 `variant: "b"`）→ 设目标与假设 → 用户要发布时 `abtest_publish`（一定出确认卡）。提新测试或假设前先看这一页以前测过什么（`abtest_status` 的 `history`：谁赢了、改的是哪几块），不重复测已经有结论的改法；判出胜者后的推全 / 保留原版也在 `references/abtests.md`。
 

@@ -31,12 +31,16 @@
  *   GET    /api/ab-tests/:id/traffic-plan?b=N             → AbTrafficPlan（改流量的确认卡）；POST /api/ab-tests/:id/traffic { b, fingerprint } → AbTestView；POST …/traffic/cancel → AbTestView
  *   GET    /api/ab-tests/:id/stop-plan                    → AbStopPlan（停止的确认卡）；POST /api/ab-tests/:id/stop { fingerprint, conclusion } → AbTestView
  *   POST   /api/ab-tests/:id/running/retry                → AbTestView（改流量 / 停止停在某一步失败：从那一步接着做）
- * 回收站、彻底删除走资产接口（/api/assets/:id …）：进行中的（发布中 / 测试中 / 推全中）409 abtest_running；分享、转移所有权 400 abtest_visibility_follows_page。
+ *   推全版本 B / 保留原版并结束 / 撤回推全 / 删除测试：GET …/promote-plan、keep-plan、undo-plan、delete-plan → 确认卡；POST …/promote、keep、promote/undo { fingerprint } → AbTestView；
+ *                                                       POST …/delete { fingerprint } → { deleted: true }；POST …/end/retry → AbTestView（契约见 shared/abtests/promote.ts）
+ * 回收站、彻底删除也走资产接口（/api/assets/:id …）：进行中的（发布中 / 测试中 / 推全中）409 abtest_running；彻底删除时 Ptengine 里 Kumi 建的记录一起删（删不掉时整个删除不做）；
+ * 分享、转移所有权 400 abtest_visibility_follows_page。
  */
 import type { AnalysisAction, AnalysisStateKind } from "../landing-pages/block-metrics.ts";
 import type { AbEngageVersion, AbTestSettings, AbTestStatus } from "./schema.ts";
 import type { AbPublishProgress } from "./publish.ts";
 import type { AbConclusion, AbRunningProgress } from "./report.ts";
+import type { AbEndProgress } from "./promote.ts";
 
 /**
  * 前提检查不满足的原因（按检查顺序，取第一个）：
@@ -124,8 +128,14 @@ export type AbTestView = AbTestSummary & {
   baseOutdated: boolean;
   /** 测试中改流量 / 停止的进度（shared/abtests/report.ts；别的时候 null） */
   running: AbRunningProgress | null;
-  /** 测试结论（停止时可选记「未判出胜者」；Task 24 推全 / 保留原版记谁胜出） */
+  /** 测试结论（停止时可选记「未判出胜者」；推全 / 保留原版记谁胜出，record 是写进本体的背景记录） */
   conclusion: AbConclusion | null;
+  /** 推全 / 保留原版 / 撤回推全的进度（shared/abtests/promote.ts；别的时候 null） */
+  end: AbEndProgress | null;
+  /** 推全写成的页面版本（推全写回之后才有） */
+  promotedVersion: number | null;
+  /** 撤回推全完成的时间（页面回到原版；测试不会重新开始） */
+  undoneAt: number | null;
 };
 
 /** 对齐到新线上版本时的冲突块：both_changed 两边都改了 / removed_live 新线上版本里删了这块 / id_taken 新线上版本里已有同 id 的块 */

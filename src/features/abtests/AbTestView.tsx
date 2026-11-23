@@ -1,12 +1,14 @@
 // A/B 测试进行中 / 结束后的完整视图（计划 2026-11-22-ptengine-native Task 23；设计 §4.3）：发布页「A/B 测试」小节、A/B 测试资产详情、编辑器测试设置顶上是同一份。
 //   结论一句（样本不足 / 等胜率或天数 / 判出胜者）与估计还需几天 → 两个版本的数（看到的人、达成、达成率、提升、胜率；样本不足时「—」并说还差多少）
 //   → 判胜条件逐项进度（天数、每版看到的人、每版达成、胜率）→ 区块成绩按版本切（解释层）→ 动作：改流量…、停止测试…、在 Ptengine 打开报告、刷新；
-//   改流量 / 停止在后台做时显示进度（失败给原因与「重试」）。判出胜者的结论处带锚点 data-abtest-result（提醒通知「推全版本 B / 保留原版并结束」打开到这里；
-//   推全 / 保留原版的按钮由 Task 24 经 resultActions 放进来）。窄（测试设置一列）与宽（资产详情）都按一列排，表格是「指标 × 两个版本」，320px 也放得下。
+//   改流量 / 停止在后台做时显示进度（失败给原因与「重试」）。判出胜者的结论处带锚点 data-abtest-result（提醒通知「推全版本 B / 保留原版并结束」打开到这里，
+//   intent 直接打开对应的确认对话框）；结论框里是收尾的按钮（Task 24：判出版本 B 胜出 → 推全版本 B… 为主、保留原版并结束…；原版胜出 → 保留原版并结束… 为主；
+//   还没判出 → 「也可以现在收尾」两个小按钮）。推全 / 保留原版 / 撤回推全在后台做时显示逐步进度（等新页面生效时写还要等多久）；结束后写页面现在是哪一版、结论那一句、
+//   已推全的给「撤回推全…」。窄（测试设置一列）与宽（资产详情）都按一列排，表格是「指标 × 两个版本」，320px 也放得下。
 // 界面只叫「A/B 测试 / 测试」。
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { ArrowUpRight, Bell, Check, Gauge, History, RefreshCw, RotateCcw, Square, Undo2, X } from "lucide-react";
+import { ArrowUpRight, Bell, Check, FileUp, Gauge, History, NotebookPen, RefreshCw, RotateCcw, Square, Undo2, X } from "lucide-react";
 import { StatusPill } from "@/components/StatusPill";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -17,7 +19,9 @@ import { formatListTime } from "@/lib/format";
 import { go } from "@/app/useRoute";
 import type { AbTestView as AbTestViewData } from "../../../shared/abtests/api.ts";
 import { AB_RUNNING_STAGE_LABEL, AB_STOP_STAGES, AB_TRAFFIC_STAGES, type AbTestReport } from "../../../shared/abtests/report.ts";
-import { cancelAbTraffic, getAbTest, getAbTestReport, retryAbRunning } from "./api";
+import { cancelAbTraffic, getAbTest, getAbTestReport, retryAbEnd, retryAbRunning } from "./api";
+import { AB_END_STAGE_LABEL, endStagesOf } from "../../../shared/abtests/promote.ts";
+import { KeepDialog, PromoteDialog, UndoPromoteDialog } from "./EndDialogs";
 import { AB_STATUS_LABEL } from "./model";
 import { stepDot } from "./PublishCard";
 import { StopDialog, TrafficDialog } from "./RunningDialogs";
@@ -30,7 +34,7 @@ export function AbTestView({ test, canEdit, onChange, intent, resultActions }: {
   const [report, setReport] = useState<AbTestReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [dialog, setDialog] = useState<"traffic" | "stop" | null>(null);
+  const [dialog, setDialog] = useState<"traffic" | "stop" | "promote" | "keep" | "undo" | null>(null);
   const load = useCallback(
     async (refresh = false) => {
       try {
@@ -46,20 +50,26 @@ export function AbTestView({ test, canEdit, onChange, intent, resultActions }: {
   // 状态变了（停止了、改了流量）重新取报告
   useEffect(() => void load(), [load, test.status, test.settings.traffic.b]);
 
-  // 改流量 / 停止在后台跑：轮询测试视图；停下就告诉发布页 / 编辑器重新取
+  // 改流量 / 停止 / 收尾在后台跑：轮询测试视图；停下就告诉发布页 / 编辑器重新取
   const run = test.running;
+  const end = test.end;
+  const polling = !!run?.running || !!end?.running;
   useEffect(() => {
-    if (!run?.running) return;
+    if (!polling) return;
     let stop = false;
     const timer = window.setInterval(async () => {
       try {
         const v = await getAbTest(test.id);
         if (stop) return;
         onChange(v);
-        if (!v.running?.running) {
+        if (!v.running?.running && !v.end?.running) {
           notifyAbTestsChanged(v.pageId);
-          if (!v.running && v.status === "stopped") toast.success(t("A/B 测试已停止：页面恢复成只有原版"));
-          else if (!v.running && run.action === "traffic") toast.success(t("流量已改：原版 {c}% · 版本 B {b}%", { c: v.settings.traffic.control, b: v.settings.traffic.b }));
+          if (end) {
+            if (!v.end && end.action === "promote" && v.status === "promoted") toast.success(t("已推全：页面现在就是版本 B，结论已写进本体"));
+            else if (!v.end && end.action === "keep" && v.status === "kept") toast.success(t("已保留原版并结束：结论已写进本体"));
+            else if (!v.end && end.action === "undo" && v.undoneAt) toast.success(t("已撤回推全：页面回到原版"));
+          } else if (!v.running && v.status === "stopped") toast.success(t("A/B 测试已停止：页面恢复成只有原版"));
+          else if (!v.running && run?.action === "traffic") toast.success(t("流量已改：原版 {c}% · 版本 B {b}%", { c: v.settings.traffic.control, b: v.settings.traffic.b }));
         }
       } catch {
         /* 下一次再取 */
@@ -69,15 +79,20 @@ export function AbTestView({ test, canEdit, onChange, intent, resultActions }: {
       stop = true;
       window.clearInterval(timer);
     };
-  }, [run?.running, test.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [polling, test.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // 提醒通知带来的：滚到结论处并给焦点
+  // 提醒通知带来的：滚到结论处并给焦点；能收尾时直接打开对应的确认对话框（只开一次，确认仍要人点）
   const resultRef = useRef<HTMLDivElement>(null);
+  const intentOpened = useRef(false);
   useEffect(() => {
     if (!intent || !report?.judgement) return;
     resultRef.current?.scrollIntoView({ block: "center" });
     resultRef.current?.focus({ preventScroll: true });
-  }, [intent, report?.judgement]);
+    if (!intentOpened.current && canEdit && test.status === "running" && !test.stage && (intent === "promote" || intent === "keep")) {
+      intentOpened.current = true;
+      setDialog(intent);
+    }
+  }, [intent, report?.judgement]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const refresh = async () => {
     setRefreshing(true);
@@ -85,7 +100,7 @@ export function AbTestView({ test, canEdit, onChange, intent, resultActions }: {
     setRefreshing(false);
   };
   const live = test.status === "running";
-  const busy = !!run && !run.failed;
+  const busy = (!!run && !run.failed) || !!end;
   const j = report?.judgement ?? null;
   const verdict = j ? verdictLine(j) : null;
   const estimate = j ? estimateLine(j) : null;
@@ -103,15 +118,28 @@ export function AbTestView({ test, canEdit, onChange, intent, resultActions }: {
             {t("目标「{name}」", { name: report.goal.name ?? report.goal.id })}
           </span>
         )}
-        <span>{t("原版 {c}% · 版本 B {b}%", { c: test.settings.traffic.control, b: test.settings.traffic.b })}</span>
+        {/* 推全中（过渡后版本 B 已是 100%）不写测试时的比例，免得误会还在分流 */}
+        {test.status !== "promoting" && <span>{t("原版 {c}% · 版本 B {b}%", { c: test.settings.traffic.control, b: test.settings.traffic.b })}</span>}
       </div>
 
       {run && <RunningProgress test={test} canEdit={canEdit} onChange={onChange} />}
+      {end && <EndProgress test={test} canEdit={canEdit} onChange={onChange} />}
+
+      <EndedNote test={test} canEdit={canEdit} onUndo={() => setDialog("undo")} />
 
       {conclusion && (
-        <p className="m-0 text-caption text-ink-2" data-abtest-conclusion={test.conclusion?.kind}>
-          {t("结论：{label}", { label: conclusion })}
-        </p>
+        <div className="flex min-w-0 flex-col gap-0.5" data-abtest-conclusion={test.conclusion?.kind}>
+          <p className="m-0 text-caption text-ink-2">{t("结论：{label}", { label: conclusion })}</p>
+          {test.conclusion?.record && (
+            <p className="m-0 flex min-w-0 items-start gap-1.5 text-caption text-ink-3" data-abtest-learning>
+              <NotebookPen aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+              <span className="min-w-0 break-words">
+                <span data-user-content>{test.conclusion.record.sentence}</span>
+                {t("（已写进本体：以后做企划、改落地页、提新假设时查得到）")}
+              </span>
+            </p>
+          )}
+        </div>
       )}
 
       {!!report?.rebases.length && (
@@ -158,6 +186,7 @@ export function AbTestView({ test, canEdit, onChange, intent, resultActions }: {
                 </span>
               )}
               {resultActions?.(report)}
+              {live && canEdit && !end && <EndActions winner={j!.winner} onPick={setDialog} disabled={busy} />}
             </div>
           )}
           {j && <VersionsTable report={report} />}
@@ -242,6 +271,9 @@ export function AbTestView({ test, canEdit, onChange, intent, resultActions }: {
       {report?.ontology && <OntologyNote note={report.ontology} />}
       {dialog === "traffic" && <TrafficDialog test={test} onClose={() => setDialog(null)} onStarted={onChange} />}
       {dialog === "stop" && <StopDialog test={test} onClose={() => setDialog(null)} onStarted={onChange} />}
+      {dialog === "promote" && <PromoteDialog test={test} onClose={() => setDialog(null)} onStarted={onChange} />}
+      {dialog === "keep" && <KeepDialog test={test} onClose={() => setDialog(null)} onStarted={onChange} />}
+      {dialog === "undo" && <UndoPromoteDialog test={test} onClose={() => setDialog(null)} onStarted={onChange} />}
     </div>
   );
 }
@@ -422,6 +454,137 @@ function RunningProgress({ test, canEdit, onChange }: { test: AbTestViewData; ca
               {t("不改了")}
             </Button>
           )}
+        </div>
+      )}
+      {failed && !canEdit && <p className="m-0 text-caption text-ink-3">{t("请有这个页面编辑权限的人重试。")}</p>}
+    </section>
+  );
+}
+
+/** 结论框里的收尾按钮：判出版本 B 胜出 → 推全为主；原版胜出 → 保留原版为主；还没判出 → 一行小按钮（也能现在收尾，卡上会提醒） */
+function EndActions({ winner, onPick, disabled }: { winner: "control" | "b" | null; onPick: (d: "promote" | "keep") => void; disabled: boolean }) {
+  if (!winner)
+    return (
+      <p className="m-0 mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-caption text-ink-3" data-abtest-end-actions="early">
+        <span>{t("也可以现在收尾：")}</span>
+        <Button size="sm" variant="ghost" onClick={() => onPick("promote")} disabled={disabled} data-abtest-promote>
+          {t("推全版本 B…")}
+        </Button>
+        <Button size="sm" variant="ghost" onClick={() => onPick("keep")} disabled={disabled} data-abtest-keep>
+          {t("保留原版并结束…")}
+        </Button>
+      </p>
+    );
+  const promote = (
+    <Button key="promote" size="sm" variant={winner === "b" ? "primary" : "secondary"} onClick={() => onPick("promote")} disabled={disabled} data-abtest-promote>
+      <FileUp />
+      {t("推全版本 B…")}
+    </Button>
+  );
+  const keep = (
+    <Button key="keep" size="sm" variant={winner === "b" ? "secondary" : "primary"} onClick={() => onPick("keep")} disabled={disabled} data-abtest-keep>
+      {t("保留原版并结束…")}
+    </Button>
+  );
+  return (
+    <div className="mt-2 flex min-w-0 flex-wrap items-center gap-2" data-abtest-end-actions={winner}>
+      {winner === "b" ? [promote, keep] : [keep, promote]}
+    </div>
+  );
+}
+
+/** 结束后的说明：页面现在是哪一版；已推全的给「撤回推全…」，撤回过的写清测试不会重新开始 */
+function EndedNote({ test, canEdit, onUndo }: { test: AbTestViewData; canEdit: boolean; onUndo: () => void }) {
+  if (test.end?.action !== "undo" && test.end) return null;
+  if (test.status === "promoted") {
+    if (test.undoneAt)
+      return (
+        <p className="m-0 flex min-w-0 items-start gap-1.5 rounded-md bg-surface-2 px-3 py-2 text-caption text-ink-2" data-abtest-ended="undone">
+          <Undo2 aria-hidden className="mt-0.5 size-3.5 shrink-0 text-ink-3" />
+          <span className="min-w-0 break-words">{t("推全已撤回：页面回到原版第 {v} 版。这个测试不会重新开始，结论照样留着。", { v: test.baseVersion })}</span>
+        </p>
+      );
+    return (
+      <div className="flex min-w-0 flex-wrap items-center gap-2 rounded-md border border-ok-fg/30 bg-ok-bg px-3 py-2" data-abtest-ended="promoted">
+        <span className="min-w-0 flex-1 text-caption break-words text-ink">{t("已推全：页面现在就是版本 B（第 {v} 版），访客不再被分流，Ptengine 里的测试已停止。", { v: test.promotedVersion ?? "—" })}</span>
+        {canEdit && !test.end && (
+          <Button size="sm" variant="secondary" onClick={onUndo} data-abtest-undo>
+            <Undo2 />
+            {t("撤回推全…")}
+          </Button>
+        )}
+      </div>
+    );
+  }
+  if (test.status === "kept" && !test.end)
+    return (
+      <p className="m-0 rounded-md bg-surface-2 px-3 py-2 text-caption text-ink-2" data-abtest-ended="kept">
+        {t("已保留原版并结束：页面只有原版，Ptengine 里的测试已停止。")}
+      </p>
+    );
+  return null;
+}
+
+/** 推全 / 保留原版 / 撤回推全的进度：逐步打勾；等新页面生效时写大约还要多久；失败写原因并给「重试」 */
+function EndProgress({ test, canEdit, onChange }: { test: AbTestViewData; canEdit: boolean; onChange: (v: AbTestViewData) => void }) {
+  const p = test.end!;
+  const [busy, setBusy] = useState(false);
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (!p.waitUntil) return;
+    const timer = window.setInterval(() => tick((n) => n + 1), 15_000);
+    return () => window.clearInterval(timer);
+  }, [p.waitUntil]);
+  const order = endStagesOf(p.action);
+  const failed = p.failed;
+  const retry = async () => {
+    setBusy(true);
+    try {
+      onChange(await retryAbEnd(test.id));
+    } catch (e) {
+      toast.error((e as { message?: string })?.message ?? t("没能完成这一步，稍后重试"));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const verb = p.action === "promote" ? t("推全") : p.action === "keep" ? t("保留原版并结束") : t("撤回推全");
+  const title = failed ? t("{verb}停在了「{stage}」", { verb, stage: t(AB_END_STAGE_LABEL[failed.stage]) }) : p.action === "promote" ? t("正在推全版本 B…") : p.action === "keep" ? t("正在保留原版并结束…") : t("正在撤回推全…");
+  const minutes = p.waitUntil ? Math.max(1, Math.ceil((p.waitUntil - Date.now()) / 60_000)) : null;
+  return (
+    <section aria-label={t("进度")} className={failed ? "flex min-w-0 flex-col gap-2 rounded-md border border-err-border bg-err-surface p-3" : "flex min-w-0 flex-col gap-2 rounded-md border border-divider bg-surface-2 p-3"} data-abtest-end={failed ? "failed" : "running"} data-abtest-end-action={p.action}>
+      <div className="flex min-w-0 items-center gap-2">
+        {!failed && <Spinner className="size-3.5 shrink-0" />}
+        <span role="status" aria-live="polite" className={failed ? "min-w-0 text-ui font-medium break-words text-err-fg" : "min-w-0 text-ui font-medium break-words text-ink"}>
+          {title}
+        </span>
+      </div>
+      <ol className="m-0 flex list-none flex-col gap-1.5 p-0">
+        {order.map((s) => {
+          const state = p.done.includes(s) ? "done" : s === p.stage ? (failed ? "failed" : "current") : "todo";
+          return (
+            <li key={s} className="flex min-w-0 items-start gap-2" data-stage={s} data-state={state}>
+              <span aria-hidden className={stepDot(state)}>
+                {state === "done" ? <Check className="size-2.5" /> : state === "failed" ? <X className="size-2.5" /> : state === "current" ? <span className="size-1.5 rounded-full bg-ink" /> : null}
+              </span>
+              <span className={state === "todo" ? "min-w-0 text-caption text-ink-3" : "min-w-0 text-caption text-ink"}>
+                {t(AB_END_STAGE_LABEL[s])}
+                {state === "current" && s === "promote_settle" && minutes != null && <span className="text-ink-3">{t("（大约还要 {n} 分钟）", { n: minutes })}</span>}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+      {!failed && p.action === "promote" && <p className="m-0 text-caption text-ink-3">{t("页面一直能正常访问；可以离开这一页，做完会在这里显示结果。")}</p>}
+      {failed && <p className="m-0 text-caption break-words text-err-fg">{failed.message}</p>}
+      {failed && p.action === "promote" && (
+        <p className="m-0 text-caption text-ink-2">{p.done.includes("promote_deploy") ? t("页面已经是版本 B；重试会接着做剩下的几步。") : t("页面还是原来的样子，访客照常分到两个版本；重试会从这一步接着做。")}</p>
+      )}
+      {failed && canEdit && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" onClick={() => void retry()} disabled={busy} data-abtest-end-retry>
+            {busy ? <Spinner className="size-3.5" /> : <RotateCcw />}
+            {t("重试")}
+          </Button>
         </div>
       )}
       {failed && !canEdit && <p className="m-0 text-caption text-ink-3">{t("请有这个页面编辑权限的人重试。")}</p>}

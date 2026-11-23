@@ -72,8 +72,8 @@ export function runningOf(row: Pick<AbTestRow, "status" | "stage" | "error">, ui
   return { action: isTrafficStage(stage) ? "traffic" : "stop", stage, done: order.slice(0, order.indexOf(stage)), failed, running: !failed, targetB };
 }
 
-/** 卡上共用的阻止项：开关、API Key、档案编辑权限、档案连接 */
-async function commonBlocks(ctx: Context, row: AbTestRow, ui: Locale): Promise<{ blocking: { code: string; text: string }[]; profileName: string; url: string | null }> {
+/** 卡上共用的阻止项：开关、API Key、档案编辑权限、档案连接（推全 / 保留原版的卡也用，server/abtests/promote.ts） */
+export async function commonBlocks(ctx: Context, row: AbTestRow, ui: Locale): Promise<{ blocking: { code: string; text: string }[]; profileName: string; url: string | null }> {
   const blocking: { code: string; text: string }[] = [];
   const block = (code: string, source: string, params?: Params) => blocking.push({ code, text: translate(ui, source, params) });
   const prof = await repo(Assets).findOne({ where: { id: row.profileAssetId, workspaceId: ctx.workspaceId }, select: { id: true, name: true } });
@@ -302,7 +302,15 @@ export async function runStop(sys: Context, key: string, p: RunningPayload, sign
       if (signal.aborted) throw e;
       return failAt(row, "stop_pause", e, args);
     }
-    const conclusion: AbConclusion | null = p.conclusion ? { kind: "no_winner", note: null, by: p.by, at: now() } : null;
+    // 记结论时连同写进本体的背景记录（那一刻的数冻结；server/abtests/learning.ts）
+    let conclusion: AbConclusion | null = null;
+    if (p.conclusion) {
+      const { resultNumbers } = await import("./promote.ts");
+      const { learningOf } = await import("./learning.ts");
+      const numbers = await resultNumbers(actor!, row.id, p.ui);
+      const record = await learningOf(row, { ...numbers, winner: null }, "stopped", p.ui).catch((e) => (log.warn("[abtests] 结论的背景记录没写成", { id: row!.id, err: e instanceof Error ? e.message : String(e) }), null));
+      conclusion = { kind: "no_winner", note: null, by: p.by, at: now(), record };
+    }
     const { transitionAbTest } = await import("./service.ts");
     // 测试结束：让出这一页（页面解冻），之后的重新部署按单版编译
     if (!(await transitionAbTest(sys.workspaceId, row.id, "running", "stopped", { stage: "stop_redeploy", error: null, ...(conclusion ? { conclusion: JSON.stringify(conclusion) } : {}) }))) return { nextRunAt: null };

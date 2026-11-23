@@ -72,11 +72,13 @@ export async function liveTestOf(workspaceId: string, pageId: string) {
 
 /**
  * 这一页现在要不要并集编译、编出来是什么：没有进入发布的测试 → null（照单版发布）。
- * versionSource / versionDocument：要部署的这一版的源与存下的成品。编译按 ctx 的可见性取组件（与发布同一套）。
+ * versionSource / versionDocument / version：要部署的这一版的源、存下的成品与版本号（推全写成的那一版不并集）。编译按 ctx 的可见性取组件（与发布同一套）。
  */
-export async function unionPartsFor(ctx: Context, pageId: string, versionSource: string, versionDocument: string): Promise<UnionParts | null> {
+export async function unionPartsFor(ctx: Context, pageId: string, versionSource: string, versionDocument: string, version: number): Promise<UnionParts | null> {
   const t = await liveTestOf(ctx.workspaceId, pageId);
   if (!t || !versionDocument) return null;
+  // 推全写成的那一版（版本 B 已经在源里）：按单版部署，带去重样式（server/abtests/promote.ts promoteDedupStyle），不再并集
+  if (t.status === "promoting" && t.promotedVersion != null && t.promotedVersion === version) return null;
   const stored = await variantStored(t);
   const variantSource = composeVariant(versionSource, stored);
   const { compileFor, mediaShasOf, pageIssues } = await import("../landing-pages/compile.ts");

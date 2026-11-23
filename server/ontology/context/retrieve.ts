@@ -20,8 +20,17 @@ import { duplicateGroups, SIMILAR_TEXT } from "./similar.ts";
 import type { TrustRecord } from "../../../shared/ontology/trust.ts";
 import { campaignStock, findProduct, productCatalog, splitNames, stockSentence, type CampaignRef, type StockResult } from "./stock.ts";
 
-/** 外部事件等其他来源（feat/ctx-signals）：给同一个查询，返回同一种条目 */
-export type ContextProvider = { id: string; title: string; find: (ctx: Context, rt: OntologyRuntime, q: ContextQuery, o: { signal?: AbortSignal; today: string }) => Promise<ContextEntry[]> };
+/**
+ * 其他来源（A/B 测试结论 server/abtests/learning.ts 等）：给同一个查询，返回同一种条目。
+ * usage / count 给了时这一类出现在结果的 types 里（Kumi 知道有这一类、一共几条、什么时候用）。
+ */
+export type ContextProvider = {
+  id: string;
+  title: string;
+  find: (ctx: Context, rt: OntologyRuntime, q: ContextQuery, o: { signal?: AbortSignal; today: string }) => Promise<ContextEntry[]>;
+  usage?: string;
+  count?: (ctx: Context) => Promise<number>;
+};
 const providers = new Map<string, ContextProvider>();
 export function registerContextProvider(p: ContextProvider): () => void {
   providers.set(p.id, p);
@@ -360,7 +369,11 @@ export async function findContext(ctx: Context, rt: OntologyRuntime, q: ContextQ
   for (const p of providers.values()) {
     try {
       const got = await p.find(ctx, rt, q, { signal: o.signal, today });
-      for (const e of got) (external ||= !!e.external), entries.push({ ...e, score: (e.why.includes("object") ? 4 : 0) + (e.why.includes("time") ? 1 : 0), sortDate: e.time?.to || e.time?.from || "" });
+      for (const e of got) (external ||= !!e.external), entries.push({ ...e, score: (e.why.includes("id") ? 10 : 0) + (e.why.includes("object") ? 4 : 0) + (e.why.includes("keyword") ? 2 : 0) + (e.why.includes("time") ? 1 : 0), sortDate: e.time?.to || e.time?.from || "" });
+      if (p.count && p.usage && !types.some((x) => x.name === p.id)) {
+        const count = await p.count(ctx).catch(() => got.length);
+        if (count > 0 || got.length) types.push({ name: p.id, title: p.title, kind: "fact", usage: p.usage, count: Math.max(count, got.length), returned: 0 });
+      }
     } catch (e) {
       errors.push(`${p.title}：${e instanceof Error ? e.message : String(e)}`);
     }

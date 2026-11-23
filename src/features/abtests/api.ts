@@ -9,6 +9,7 @@ import type { AbDiffProblem } from "../../../shared/abtests/diff.ts";
 import type { LandingPageIssue } from "../../../shared/landing-pages/api.ts";
 import type { AbTestSettingsPatch } from "../../../shared/abtests/schema.ts";
 import type { AbStopPlan, AbTestReport, AbTrafficPlan } from "../../../shared/abtests/report.ts";
+import type { AbDeletePlan, AbKeepPlan, AbPromotePlan, AbUndoPromotePlan } from "../../../shared/abtests/promote.ts";
 
 const enc = encodeURIComponent;
 
@@ -47,3 +48,14 @@ export const cancelAbTraffic = (id: string) => post<AbTestView>(`/ab-tests/${enc
 export const abStopPlan = (id: string) => api<AbStopPlan>(`/ab-tests/${enc(id)}/stop-plan`);
 export const startAbStop = (id: string, fingerprint: string, conclusion: boolean) => post<AbTestView>(`/ab-tests/${enc(id)}/stop`, { fingerprint, conclusion });
 export const retryAbRunning = (id: string) => post<AbTestView>(`/ab-tests/${enc(id)}/running/retry`, {});
+
+// ── 收尾（Task 24；契约 shared/abtests/promote.ts） ──
+export const abPromotePlan = (id: string) => api<AbPromotePlan>(`/ab-tests/${enc(id)}/promote-plan`);
+export const startAbPromote = (id: string, fingerprint: string) => post<AbTestView>(`/ab-tests/${enc(id)}/promote`, { fingerprint });
+export const abKeepPlan = (id: string) => api<AbKeepPlan>(`/ab-tests/${enc(id)}/keep-plan`);
+export const startAbKeep = (id: string, fingerprint: string) => post<AbTestView>(`/ab-tests/${enc(id)}/keep`, { fingerprint });
+export const abUndoPlan = (id: string) => api<AbUndoPromotePlan>(`/ab-tests/${enc(id)}/undo-plan`);
+export const startAbUndo = (id: string, fingerprint: string) => post<AbTestView>(`/ab-tests/${enc(id)}/promote/undo`, { fingerprint });
+export const retryAbEnd = (id: string) => post<AbTestView>(`/ab-tests/${enc(id)}/end/retry`, {});
+export const abDeletePlan = (id: string) => api<AbDeletePlan>(`/ab-tests/${enc(id)}/delete-plan`);
+export const deleteAbTestNow = (id: string, fingerprint: string) => post<{ deleted: true }>(`/ab-tests/${enc(id)}/delete`, { fingerprint });

@@ -6,7 +6,7 @@
 
 ## 工具
 
-- `abtest_status { id }`：`id` 写落地页 id 或测试 id。返回测试的状态（`draft` 草稿 / `publishing` 发布中 / `running` 测试中 …）、设置、`changedBlocks`（版本 B 改了哪些块）、`publish`（发布进度：在哪一步、失败原因），草稿时还有 `publishCheck`（能不能发布：`blocking` 阻止项、`warnings` 提醒、`summary` 改动的人话）。
+- `abtest_status { id }`：`id` 写落地页 id 或测试 id。这一页以前结束的测试与结论在 `history`（页面现在没有测试时 `test` 为 null，只给 `history`）。返回测试的状态（`draft` 草稿 / `publishing` 发布中 / `running` 测试中 …）、设置、`changedBlocks`（版本 B 改了哪些块）、`publish`（发布进度：在哪一步、失败原因），草稿时还有 `publishCheck`（能不能发布：`blocking` 阻止项、`warnings` 提醒、`summary` 改动的人话）。
 - `abtest_create { id: 落地页 id }`：新建测试，版本 B 先复制线上版本（原版不动、不影响访客，用户可在界面撤回）。
 - 改版本 B：`module_read { id: 落地页 id, variant: "b" }` 读、`module_edit { id, baseRev, change, variant: "b" }` 改、`module_undo { id, variant: "b" }` 撤回。版本 B 只能改块的内容、增删块、挪块；SEO、代码标签、字体、主题两版共用，要改在原版里改（版本 B 上会被拒）。只改要测的那一两处：改得越多越说不清是哪处起了作用。
 - `abtest_update { id, name?, hypothesis?, trafficB?, goal?, winRule?, antiFlicker? }`：改草稿设置，直接生效、不影响访客。
@@ -18,6 +18,13 @@
 - `abtest_discard { id }`：放弃一次失败的发布（删掉 Ptengine 里的草稿、页面恢复只有原版、测试回到草稿，版本 B 与设置都留着）。要确认。
 - `abtest_traffic { id, trafficB }`：测试中改流量（版本 B 的新百分比）。**一定出确认卡**；之后进来的访客按新比例分。
 - `abtest_stop { id, conclusion? }`：停止测试（停掉 Ptengine 里的投放、页面恢复只有原版）。默认不记结论；用户说了「没测出差别」之类才带 `conclusion: true` 记一条「未判出胜者」。**一定出确认卡**。判出胜者时不用它收尾、也不能记「未判出胜者」：告诉用户谁胜出，推全版本 B 或保留原版并结束更合适。
+- `abtest_promote { id }`：推全版本 B（版本 B 写成页面的新版本并重新发布 → 让所有访客看到版本 B → 等新页面生效约 5 分钟 → 停掉 Ptengine 里的测试 → 结论写进本体）。**一定出确认卡**；之后在后台做，结果里 `end` 是进度。
+- `abtest_keep_original { id }`：保留原版并结束（停掉 Ptengine 里的测试 → 页面恢复只有原版 → 结论写进本体）。**一定出确认卡**。
+- `abtest_delete { id }`：删除测试，不可撤回（连同 Ptengine 里的记录、版本 B 与结论）。进行中的要先停止或推全。**一定出确认卡**；用户明确说要删才用。
+
+## 以前测过什么
+
+提新的测试或假设前，先看以前的结论（结束的测试会自动写进本体：哪块改成了什么、谁赢了、胜率、提升）：这一页的在 `abtest_status { id: 落地页 id }` 的 `history` 里；同一个商品在别的页面上测过的用 `find_context { objects: [商品名], types: ["abtest.conclusion"] }` 查。已经有结论的改法不重复测，沿着赢的方向提；说的时候照 `conclusion` / `cite` 引用。没有结论就直接提。
 
 ## 写测试名与假设
 
@@ -31,9 +38,15 @@
 - `abtest_status` 多给 `report`：`versions`（原版 / 版本 B 的曝光人数 `visitors`、达成人数 `conversions`、达成率 `rate`、提升 `uplift`、胜率 `winRate`；样本不够时 `visitorsShort` / `conversionsShort` 是还差多少）、`verdict`（`insufficient` 样本不足 / `pending` 等胜率或天数 / `winner` 判出胜者）、`conditions`（天数、每版曝光、每版达成、胜率逐项的现在值与门槛）、`estimateDays`（按现在的速度还要几天够样本与天数）、`blockHeadline`（哪一块两个版本的流失率差得最多，百分点）。
 - 说结果：样本不足时说还差多少、大约还要几天，不说谁赢；`pending` 时只能说「现在领先」；`winner` 才说胜出。提升是相对值（版本 B 的达成率比原版高百分之几），流失率差写百分点。
 
+## 收尾
+
+- 判出版本 B 胜出、用户要用上它：`abtest_promote`。原版胜出、或用户决定不改：`abtest_keep_original`。没判出胜者、用户只想停：`abtest_stop`。用户没说要收尾时不主动调。
+- 不用「停测」（关掉 A/B、只留版本 B 继续投放）收尾：推全会把版本 B 写回页面，之后不再靠浏览器里叠改动。
+- 推全后页面修订可撤回（用户在测试面板点「撤回推全」：页面写回原版并重新发布，测试不会重新开始）。
+
 ## 做法
 
-1. 用户说「把首屏换成 X 做个 A/B 测试」：`abtest_status { id: 落地页 id }` 看有没有测试；没有就 `abtest_create`。已有草稿就接着用它（同一页只能有一个）。
+1. 用户说「把首屏换成 X 做个 A/B 测试」：`abtest_status { id: 落地页 id }` 看有没有测试；没有就 `abtest_create`。已有草稿就接着用它（同一页只能有一个）。用户让你出主意测什么时，先按「以前测过什么」查结论。
 2. `module_read` 带 `variant: "b"` 拿结构与 `rev`，`module_edit` 带 `variant: "b"` 改要测的块（原版不动）。
 3. `abtest_update` 写上假设；目标没有时设一个：页面有 Kumi 表单用 `form_submit`，否则用主要 CTA 按钮的 `cta_click`；用户说了用哪个就用哪个。
 4. 用户要发布时 `abtest_publish`。被拦下时按 `blocking` 逐条处理：

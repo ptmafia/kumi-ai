@@ -62,7 +62,8 @@ function blocksOf(source: string, ids: string[]): Map<string, string | null> {
 /** 原版这一笔写入有没有动测试中的块（writeDraft 之前调；没有进入发布的测试时什么都不做）。before = 现在的草稿 */
 export async function assertLockedUntouched(ctx: Context, pageId: string, before: string, after: string, ui: Locale = "zh"): Promise<void> {
   const t = await liveTestOfPage(ctx.workspaceId, pageId);
-  if (!t) return;
+  // 推全中：测试已经结束比较（推全把版本 B 写进草稿也走这里），不再锁块；线上版本在推全做完之前仍冻结（prepareLiveRebase 只放行测试中）
+  if (!t || t.status === "promoting") return;
   const locked = await lockedBlocks(t);
   if (!locked.length) return;
   const ids = locked.map((b) => b.id);

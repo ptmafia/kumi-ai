@@ -108,6 +108,7 @@
         "ja": "公開を取りやめ、理由に沿ってバージョン B を直してから公開し直してください。"
       },
       "foundIn": [
+        "server/abtests/promote.ts",
         "server/abtests/publish.ts"
       ]
     },
@@ -131,6 +132,28 @@
       },
       "foundIn": [
         "server/integrations/ptengine/engage/index.ts"
+      ]
+    },
+    {
+      "code": "abtest_delete_forbidden",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/abtests/promote.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "删除测试的确认卡阻止项：只有落地页的所有者或工作空间所有者能删除 A/B 测试（删除不可撤回，还会删掉 Ptengine 里的记录与结论）。",
+        "en": "Blocking reason on the delete card: only the landing page's owner or the workspace owner can delete an A/B test (deletion can't be undone and also removes the Ptengine record and the conclusion).",
+        "ja": "削除カードのブロック理由：A/B テストを削除できるのはランディングページの所有者かワークスペースの所有者だけです（削除は取り消せず、Ptengine の記録と結論も削除されます）。"
+      },
+      "action": {
+        "zh": "请页面的所有者或工作空间所有者删除。",
+        "en": "Ask the page owner or the workspace owner to delete it.",
+        "ja": "ページの所有者かワークスペースの所有者に削除を依頼してください。"
+      },
+      "foundIn": [
+        "server/abtests/promote.ts"
       ]
     },
     {
@@ -616,6 +639,7 @@
         "ja": "Kumi にログインして操作するか、会話で Kumi に依頼してください（確認カードが表示されます）。"
       },
       "foundIn": [
+        "server/abtests/promote.ts",
         "server/abtests/publish.ts",
         "server/abtests/running.ts"
       ]
@@ -662,6 +686,7 @@
         "ja": "更新してテストの現在の状態を確認してください。"
       },
       "foundIn": [
+        "server/abtests/promote.ts",
         "server/abtests/publish.ts",
         "server/abtests/running.ts"
       ]
@@ -688,9 +713,32 @@
         "server/abtests/align.ts",
         "server/abtests/diff.ts",
         "server/abtests/live.ts",
+        "server/abtests/promote.ts",
         "server/abtests/service.ts",
         "server/abtests/variant.ts",
         "server/integrations/ptengine/engage/index.ts"
+      ]
+    },
+    {
+      "code": "abtest_not_promoted",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/abtests/promote.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "撤回推全的确认卡阻止项：这个 A/B 测试没有推全，或推全已经撤回过了。",
+        "en": "Blocking reason on the undo-rollout card: this A/B test wasn't rolled out, or the rollout was already undone.",
+        "ja": "全体反映の取り消しカードのブロック理由：この A/B テストは全体反映されていないか、全体反映はすでに取り消されています。"
+      },
+      "action": {
+        "zh": "不用撤回；要换页面版本请在发布页选版本重新发布。",
+        "en": "Nothing to undo; to change the page version, republish a version from the Publish page.",
+        "ja": "取り消しは不要です。ページの版を変えるには公開ページで版を選んで公開し直してください。"
+      },
+      "foundIn": [
+        "server/abtests/promote.ts"
       ]
     },
     {
@@ -735,6 +783,7 @@
       },
       "foundIn": [
         "server/abtests/live.ts",
+        "server/abtests/promote.ts",
         "server/landing-pages/publish.ts"
       ]
     },
@@ -757,6 +806,7 @@
         "ja": "ページをプロファイルに紐付いたドメインに公開し直して再試行するか、公開を取りやめてください。"
       },
       "foundIn": [
+        "server/abtests/promote.ts",
         "server/abtests/publish.ts"
       ]
     },
@@ -801,6 +851,7 @@
         "ja": "しばらくしてからテストパネルで「再試行」してください（配信停止の手順から続けます）。"
       },
       "foundIn": [
+        "server/abtests/promote.ts",
         "server/abtests/running.ts"
       ]
     },
@@ -823,6 +874,7 @@
         "ja": "新しい確認カードを確認し、その fingerprint で公開を確定してください。"
       },
       "foundIn": [
+        "server/abtests/promote.ts",
         "server/abtests/publish.ts",
         "server/abtests/running.ts"
       ]
@@ -872,6 +924,28 @@
       ]
     },
     {
+      "code": "abtest_promote_not_live",
+      "kind": "api",
+      "status": 502,
+      "source": [
+        "server/abtests/promote.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "推全时版本 B 已经写成页面并重新发布，但约 10 分钟内回读线上页面都没看到推全的这一版（边缘还没生效或页面地址暂时打不开）。Ptengine 里的测试还没停，访客照常能访问页面。",
+        "en": "During the rollout, version B was saved to the page and republished, but reading the live page back for about 10 minutes never showed the rolled-out version (the edge hasn't updated yet or the address was unreachable). The test in Ptengine hasn't been stopped, and visitors can still reach the page.",
+        "ja": "全体反映でバージョン B をページに反映して公開し直しましたが、約 10 分間公開中のページを読み直しても全体反映した版が確認できませんでした（エッジへの反映がまだか、アドレスに一時的にアクセスできません）。Ptengine のテストはまだ停止しておらず、訪問者は通常どおりページを表示できます。"
+      },
+      "action": {
+        "zh": "确认页面地址能正常打开后，在测试面板里点「重试」（从「等新页面在各地生效」接着做）。",
+        "en": "Check that the page address opens normally, then retry from the test panel (it continues from waiting for the new page to go live).",
+        "ja": "ページのアドレスが正常に開けることを確認してから、テストパネルで「再試行」してください（新しいページの反映待ちから続けます）。"
+      },
+      "foundIn": [
+        "server/abtests/promote.ts"
+      ]
+    },
+    {
       "code": "abtest_publish_actor",
       "kind": "api",
       "status": 409,
@@ -890,6 +964,7 @@
         "ja": "編集権限のある人が「再試行」（その人として続行）するか、公開を取りやめてください。"
       },
       "foundIn": [
+        "server/abtests/promote.ts",
         "server/abtests/publish.ts",
         "server/abtests/running.ts"
       ]
@@ -1001,6 +1076,7 @@
         "ja": "先に停止するか全体反映してから削除してください。"
       },
       "foundIn": [
+        "server/abtests/promote.ts",
         "server/abtests/service.ts"
       ]
     },
@@ -1023,6 +1099,7 @@
         "ja": "details.blocking の各項目を解消してから、確認カードを取得し直してください。"
       },
       "foundIn": [
+        "server/abtests/promote.ts",
         "server/abtests/running.ts"
       ]
     },
@@ -1045,6 +1122,7 @@
         "ja": "完了するまで待ってから（テストビューの running を確認）次の操作を始めてください。途中で止まった場合は再試行できます。"
       },
       "foundIn": [
+        "server/abtests/promote.ts",
         "server/abtests/running.ts"
       ]
     },
@@ -1114,6 +1192,28 @@
         "server/abtests/running.ts",
         "server/abtests/service.ts",
         "server/integrations/ptengine/engage/index.ts"
+      ]
+    },
+    {
+      "code": "abtest_undo_page_changed",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/abtests/promote.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "撤回推全的确认卡阻止项：推全之后页面又发布过新版本，撤回推全会把之后的改动一起撤掉，所以不提供。",
+        "en": "Blocking reason on the undo-rollout card: the page was published again after the rollout, and undoing would also revert those later changes, so it isn't offered.",
+        "ja": "全体反映の取り消しカードのブロック理由：全体反映のあとにページが公開し直されており、取り消すとその後の変更も戻ってしまうため提供していません。"
+      },
+      "action": {
+        "zh": "要回到原版，在发布页选测试前的那一版（卡上写着第几版）重新发布。",
+        "en": "To return to the original, republish the pre-test version (shown on the card) from the Publish page.",
+        "ja": "オリジナルに戻すには、公開ページでテスト前の版（カードに記載）を選んで公開し直してください。"
+      },
+      "foundIn": [
+        "server/abtests/promote.ts"
       ]
     },
     {

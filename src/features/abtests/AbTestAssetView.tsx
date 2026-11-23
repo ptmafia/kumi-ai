@@ -16,6 +16,8 @@ import { getAbTest } from "./api";
 import { AbTestView } from "./AbTestView";
 import { PublishProgress } from "./PublishProgress";
 import { AB_STATUS_LABEL } from "./model";
+import { DeleteTestZone } from "./EndDialogs";
+import { notifyAbTestsChanged } from "./useAbTests";
 
 export function AbTestAssetView({ assetId }: { assetId: string }) {
   const route = useRoute();
@@ -98,6 +100,15 @@ export function AbTestAssetView({ assetId }: { assetId: string }) {
           </div>
           {test.publish && <PublishProgress test={test} canEdit={canEdit} onChange={setTest} />}
         </section>
+      )}
+      {test.permission === "manage" && (
+        <DeleteTestZone
+          test={test}
+          onDeleted={() => {
+            notifyAbTestsChanged(test.pageId);
+            go({ name: "assets" });
+          }}
+        />
       )}
     </div>
   );

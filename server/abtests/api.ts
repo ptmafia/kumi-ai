@@ -106,6 +106,28 @@ export async function handleAbTestsApi(req: IncomingMessage, res: ServerResponse
     }
     return send(res, await S.abTestView(ctx, id, ui)), true;
   }
+  // 收尾（Task 24，server/abtests/promote.ts）：推全、保留原版并结束、撤回推全、删除测试——都是确认卡 → 带指纹确认
+  if (parts.length === 3 && method === "GET" && (sub === "promote-plan" || sub === "keep-plan" || sub === "undo-plan" || sub === "delete-plan")) {
+    const E = await import("./promote.ts");
+    const ui = requestLocale(req);
+    return send(res, await (sub === "promote-plan" ? E.promotePlan(ctx, id, ui) : sub === "keep-plan" ? E.keepPlan(ctx, id, ui) : sub === "undo-plan" ? E.undoPlan(ctx, id, ui) : E.deletePlan(ctx, id, ui))), true;
+  }
+  if (method === "POST" && ((parts.length === 3 && (sub === "promote" || sub === "keep" || sub === "delete")) || (parts.length === 4 && ((sub === "promote" && parts[3] === "undo") || (sub === "end" && parts[3] === "retry"))))) {
+    const E = await import("./promote.ts");
+    const ui = requestLocale(req);
+    if (sub === "end") {
+      parse(z.object({}).strict(), (await json(req, 1024)) ?? {});
+      await E.retryEnd(ctx, id, ui);
+      return send(res, await S.abTestView(ctx, id, ui)), true;
+    }
+    const b = parse(z.object({ fingerprint: z.string().min(8).max(64) }).strict(), await json(req, 1024));
+    if (sub === "delete") {
+      await E.deleteAbTest(ctx, id, b.fingerprint, ui);
+      return send(res, { deleted: true }), true;
+    }
+    await (sub === "keep" ? E.startKeep(ctx, id, b.fingerprint, ui) : parts.length === 4 ? E.startUndo(ctx, id, b.fingerprint, ui) : E.startPromote(ctx, id, b.fingerprint, ui));
+    return send(res, await S.abTestView(ctx, id, ui)), true;
+  }
   if (parts.length === 3 && sub === "align" && method === "POST") {
     const b = parse(z.object({ resolutions: z.record(z.string().max(64), z.enum(["keep_b", "take_live"])).optional() }).strict(), (await json(req, 64 * 1024)) ?? {});
     const { alignAbTest } = await import("./align.ts");

@@ -431,8 +431,9 @@ export type PreviewView = {
  *  learn：学一下（save_learnings，data 是 shared/learn.ts 的 LearnCardData：学到的 N 条，勾选框改参数 skip）；
  *  module_publish：发布 / 暂停 / 恢复表单或落地页（module_publish，data 是 server/modules/tools.ts 的 { assetId, module, name, action, note?, url?, summary, blocking }）；
  *  domain_add：添加客户自定义域名（domain_add，data 是 shared/domains/agent-card.ts 的 DomainAddPreviewData：主机名、档案、两条 DNS 记录、Ptengine 登记情况）；
- *  abtest_publish：发布 A/B 测试（abtest_publish，data 是 shared/abtests/publish.ts 的 AbPublishPlan：改了哪几块、并集重新发布、档案、比例、目标、提醒；与界面的发布对话框同一份） */
-  component: PreviewComponent | "review" | "app_publish" | "ontology_changes" | "ontology_enable_action" | "ontology_rule" | "integration_save" | "benchmark_save" | "ontology_publish" | "automation" | "agent_save" | "external_signals" | "ui_config" | "ontology_sync" | "learn" | "module_publish" | "domain_add" | "abtest_publish" | "abtest_traffic" | "abtest_stop";
+ *  abtest_publish：发布 A/B 测试（abtest_publish，data 是 shared/abtests/publish.ts 的 AbPublishPlan：改了哪几块、并集重新发布、档案、比例、目标、提醒；与界面的发布对话框同一份）；
+ *  abtest_promote / abtest_keep_original / abtest_delete：推全版本 B / 保留原版并结束 / 删除测试（data 是 shared/abtests/promote.ts 的 AbPromotePlan / AbKeepPlan / AbDeletePlan；与界面的对话框同一份） */
+  component: PreviewComponent | "review" | "app_publish" | "ontology_changes" | "ontology_enable_action" | "ontology_rule" | "integration_save" | "benchmark_save" | "ontology_publish" | "automation" | "agent_save" | "external_signals" | "ui_config" | "ontology_sync" | "learn" | "module_publish" | "domain_add" | "abtest_publish" | "abtest_traffic" | "abtest_stop" | "abtest_promote" | "abtest_keep_original" | "abtest_delete";
   data: Record<string, unknown>;
   impact: { label: string; value: unknown; format?: PreviewImpactFormat; failed?: boolean }[];
   editable: string[];

@@ -149,6 +149,8 @@ export type FakeBackend = {
    */
   abData: Map<string, { views: number; conversions: number; days?: Record<string, { views: number; conversions: number }> }>;
   abProb: number;
+  /** 按版本 id 指定胜率（有的版本用它，没有的照 abProb 算）：同一个假后端里同时要「版本 B 胜出」与「原版胜出」的两个测试时用 */
+  abProbBy: Map<string, number>;
   /** A/B 区块数据（按版本 id × 设备 × 块名，page_block_metrics 带 experienceId 时用） */
   abBlockData: Map<string, { impressions: number; exits: number; staySec: number }>;
   /** 签一个令牌（测试用：直接造过期 / 快过半的） */
@@ -207,6 +209,7 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
     engageMangle: null,
     abData: new Map(),
     abProb: 0.8,
+    abProbBy: new Map(),
     abBlockData: new Map(),
     goals: [
       { goal_id: "goal-lead-1", name: "表单提交" },
@@ -641,7 +644,7 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
             const d = data(x.id);
             const r = rateOf(x.id);
             const b = base ? rateOf(base.id) : 0;
-            return { versionId: x.id, versionRate: x.rate, name: x.name, isControl: x.controlGroup ? 1 : 0, view: d.views, engageGoalCount: d.conversions, engageGoalRate: r, uplift: x === base ? 0 : b ? (r - b) / b : null, bestRate: probOk ? (x.controlGroup ? 1 - state.abProb : state.abProb) : 0, isBestVersion: false };
+            return { versionId: x.id, versionRate: x.rate, name: x.name, isControl: x.controlGroup ? 1 : 0, view: d.views, engageGoalCount: d.conversions, engageGoalRate: r, uplift: x === base ? 0 : b ? (r - b) / b : null, bestRate: probOk ? (state.abProbBy.get(x.id) ?? (x.controlGroup ? 1 - state.abProb : state.abProb)) : 0, isBestVersion: false };
           }),
         );
       }
@@ -838,7 +841,7 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
           const d = data(x.id);
           const r = rateOf(x.id);
           const c = control ? rateOf(control.id) : 0;
-          return [x.id, x.name, x.rate, d.views, ...goals.flatMap(() => [d.conversions, r, x.controlGroup ? null : c ? (r - c) / c : null, probOk ? (x.controlGroup ? 1 - state.abProb : state.abProb) : null])];
+          return [x.id, x.name, x.rate, d.views, ...goals.flatMap(() => [d.conversions, r, x.controlGroup ? null : c ? (r - c) / c : null, probOk ? (state.abProbBy.get(x.id) ?? (x.controlGroup ? 1 - state.abProb : state.abProb)) : null])];
         });
         return json(res, 201, { status: "success", trace_id: "tq_ab", results: [{ title: "A/B", source: "composite", columns: meta.map((m) => m.label), rows, row_count: rows.length, metadata: { experience_id: e.id, enable_ab_test: e.enableABTest, column_meta: meta } }] });
       }

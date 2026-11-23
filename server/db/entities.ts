@@ -578,6 +578,10 @@ export type AbTestRow = {
   wonAt?: number | null;
   /** 测试期间原版发布过的新版本 JSON [{ from, to, at }]（迁移 1758000083900） */
   rebases?: string | null;
+  /** 推全时版本 B 写成的页面版本（迁移 1758000084300） */
+  promotedVersion?: number | null;
+  /** 撤回推全完成的时间（毫秒；迁移 1758000084300） */
+  undoneAt?: number | null;
 };
 /**
  * 落地页组件（迁移 1758000080300-LpComponents，设计 §16）：资产类型 lp_component 的明细表 lp_components（id = 资产 id = locatorId），
@@ -3182,6 +3186,8 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       variantBlocksSha: key({ length: 64, nullable: true }),
       wonAt: ms({ nullable: true }),
       rebases: text({ nullable: true }),
+      promotedVersion: int({ nullable: true }),
+      undoneAt: ms({ nullable: true }),
     },
     indices: [
       { name: "uq_ab_tests_active", columns: ["activePageId"], unique: true },

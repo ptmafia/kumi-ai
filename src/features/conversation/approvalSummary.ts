@@ -9,6 +9,8 @@ import { publishCardSummary } from "@/features/abtests/PublishCard";
 import type { AbPublishPlan } from "../../../shared/abtests/publish.ts";
 import type { AbStopPlan, AbTrafficPlan } from "../../../shared/abtests/report.ts";
 import { stopCardSummary, trafficCardSummary } from "@/features/abtests/RunningCards";
+import { deleteCardSummary, keepCardSummary, promoteCardSummary } from "@/features/abtests/PromoteCard";
+import type { AbDeletePlan, AbKeepPlan, AbPromotePlan } from "../../../shared/abtests/promote.ts";
 import { modulePublishSummary, type ModulePublishPreviewData } from "@/features/modules/ModulePublishPreview";
 import { type IntegrationAction, type IntegrationConfig, type Resource } from "../../../shared/types";
 import { batchVerb } from "../cards/bodies/ontologyActionModel";
@@ -349,6 +351,22 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
   abtest_stop: (_a, _resources, preview) => {
     const d = preview?.component === "abtest_stop" && isObj(preview.data) ? (preview.data as Partial<AbStopPlan>) : null;
     const s = stopCardSummary(d ? { name: d.name ?? "" } : null);
+    return { title: s.title, facts: [], code: [], confirm: s.confirm, tone: "danger" as const };
+  },
+  // A/B 测试收尾（server/abtests/tools.ts，Task 24）：正文是 PromoteCard / KeepCard / DeleteCard（与测试面板上的对话框同一份）
+  abtest_promote: (_a, _resources, preview) => {
+    const d = preview?.component === "abtest_promote" && isObj(preview.data) ? (preview.data as Partial<AbPromotePlan>) : null;
+    const s = promoteCardSummary(d ? { name: d.name ?? "", resumeFrom: d.resumeFrom ?? null } : null);
+    return { title: s.title, facts: [], code: [], confirm: s.confirm };
+  },
+  abtest_keep_original: (_a, _resources, preview) => {
+    const d = preview?.component === "abtest_keep_original" && isObj(preview.data) ? (preview.data as Partial<AbKeepPlan>) : null;
+    const s = keepCardSummary(d ? { name: d.name ?? "", resumeFrom: d.resumeFrom ?? null } : null);
+    return { title: s.title, facts: [], code: [], confirm: s.confirm };
+  },
+  abtest_delete: (_a, _resources, preview) => {
+    const d = preview?.component === "abtest_delete" && isObj(preview.data) ? (preview.data as Partial<AbDeletePlan>) : null;
+    const s = deleteCardSummary(d ? { name: d.name ?? "" } : null);
     return { title: s.title, facts: [], code: [], confirm: s.confirm, tone: "danger" as const };
   },
   // 改已发布落地页的代码标签（module_edit { code }，server/modules/tools.ts）：同一种确认卡（ModulePublishPreview，action code）；别的 module_edit 不用确认

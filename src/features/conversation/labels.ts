@@ -153,6 +153,9 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   abtest_discard: () => ({ kind: "tool", kindLabel: t("kind::A/B 测试"), name: t("放弃发布 A/B 测试") }),
   abtest_traffic: () => ({ kind: "tool", kindLabel: t("kind::A/B 测试"), name: t("改 A/B 测试流量") }),
   abtest_stop: () => ({ kind: "tool", kindLabel: t("kind::A/B 测试"), name: t("停止 A/B 测试") }),
+  abtest_promote: () => ({ kind: "tool", kindLabel: t("kind::A/B 测试"), name: t("推全版本 B") }),
+  abtest_keep_original: () => ({ kind: "tool", kindLabel: t("kind::A/B 测试"), name: t("保留原版并结束") }),
+  abtest_delete: () => ({ kind: "tool", kindLabel: t("kind::A/B 测试"), name: t("删除 A/B 测试") }),
   // 企划搭建：联网调研（server/engine/web-tools.ts）；不写搜索服务的名字
   web_search: (a) => ({ kind: "tool", kindLabel: "", name: str(a.query) ? t("联网搜索：{query}", { query: str(a.query) }) : t("联网搜索") }),
   web_fetch: (a) => ({ kind: "tool", kindLabel: "", name: hostOf(a.url) ? t("读取网页：{host}", { host: hostOf(a.url) }) : t("读取网页") }),

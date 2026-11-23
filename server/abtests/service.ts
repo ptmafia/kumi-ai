@@ -87,6 +87,9 @@ export async function abTestView(ctx: Context, id: string, ui: Locale = "zh"): P
     baseOutdated: row.status === "draft" && publishedVersion != null && publishedVersion !== row.baseVersion,
     running: (await import("./running.ts")).runningOf(row, ui, targetBOf(row.error)),
     conclusion: (await import("./report.ts")).conclusionOf(row.conclusion),
+    end: await (await import("./promote.ts")).endOf(row, ui),
+    promotedVersion: row.promotedVersion ?? null,
+    undoneAt: row.undoneAt == null ? null : Number(row.undoneAt),
   };
 }
 
@@ -265,6 +268,11 @@ export async function transitionAbTest(
   patch: Partial<Pick<AbTestRow, "stage" | "error" | "engageId" | "idemKey" | "publishedAt" | "endedAt" | "conclusion">> = {},
   /** 开始发布时：确认卡上看到的版本 B 修订号、设置原文与测试名——确认之后任何一样被改过（版本 B 写入会加修订号、设置写入会换原文）都不转，调用方退回新卡 */
   expect?: { variantRev: number; settings: string; name: string },
+  /**
+   * 开始推全（running → promoting，server/abtests/promote.ts）：确认卡上的版本 B 修订号与对照组；没有别的操作在跑（stage 为空，或改流量停在某一步失败）。
+   * 与「测试中发布原版新版本」（publish.ts markPublished → live.ts applyLiveRebase）串行：同样先锁页面行，锁内条件读到的是对方提交之后的状态。
+   */
+  promote?: { variantRev: number; baseVersion: number },
 ): Promise<boolean> {
   if (!canTransition(from, to)) throw new Error(`A/B 测试不能从 ${from} 转到 ${to}`);
   const ended = !AB_TEST_ACTIVE.includes(to);
@@ -289,6 +297,10 @@ export async function transitionAbTest(
         expect ? `"variantDraftRev" = :xrev AND "settings" = :xsettings AND EXISTS (SELECT 1 FROM "assets" na WHERE na.id = "ab_tests".id AND na.name = :xname)` : "1 = 1",
         expect ? { xrev: expect.variantRev, xsettings: expect.settings, xname: expect.name } : {},
       )
+      .andWhere(
+        promote ? `"variantDraftRev" = :prev AND "baseVersion" = :pbase AND (stage IS NULL OR (stage IN ('traffic_save', 'traffic_publish') AND error IS NOT NULL))` : "1 = 1",
+        promote ? { prev: promote.variantRev, pbase: promote.baseVersion } : {},
+      )
       .execute();
   const lockPage = async () => {
     const { getDataSource } = await import("../db/data-source.ts");
@@ -299,7 +311,7 @@ export async function transitionAbTest(
   };
   // 从草稿出发时拿目录结构锁（与进回收站、恢复、彻底删除同一把，server/assets/paths.ts lockTree）：锁内的条件读到的是它们提交之后的状态，
   // 「测试 / 页面刚进回收站」与「开始发布」不会交错；转入发布时再锁页面行（见上）
-  const r = from === "draft" ? await transaction(async () => (await lockTree(workspaceId), going ? await lockPage() : undefined, await write())) : await write();
+  const r = from === "draft" ? await transaction(async () => (await lockTree(workspaceId), going ? await lockPage() : undefined, await write())) : promote ? await transaction(async () => (await lockPage(), await write())) : await write();
   if (!r.affected) return false;
   const row = await repo(AbTests).findOne({ where: { id, workspaceId }, select: { id: true, pageId: true, status: true, engageVersion: true } });
   if (row) await rewriteSummary(workspaceId, row);
@@ -427,10 +439,21 @@ export async function beforeRestoreAbTest(ctx: Context, id: string): Promise<voi
   }
 }
 
-/** 测试彻底删除：明细行与版本 B 的修订（对象存储里的草稿与快照由保留期回收）、Ptengine 里版本 B 的区块配置（排清理） */
+/**
+ * 测试彻底删除（删除测试、回收站里彻底删除、彻底删除落地页时连带）：Ptengine 里 Kumi 建的记录（草稿 / 已停止的；经内部写门禁，engage.remove）、
+ * 明细行与版本 B 的修订（对象存储里的草稿与快照由保留期回收）、Ptengine 里版本 B 的区块配置（排清理）。结论（背景信息）在明细行上，随之删除。
+ * Ptengine 里的记录删不掉（开关关着、档案要重新连接、Ptengine 暂时不可用、没有权限）时整个删除不做、原因照抛；档案已经不在 Kumi 里时记录留在 Ptengine。
+ */
 export async function purgeAbTestRows(ctx: Context, id: string): Promise<void> {
   const row = await repo(AbTests).findOneBy({ id, workspaceId: ctx.workspaceId });
   if (row && AB_TEST_LIVE.includes(row.status as AbTestStatus)) running(row.status);
+  if (row?.engageId) {
+    const prof = await repo(Assets).findOne({ where: { id: row.profileAssetId, workspaceId: ctx.workspaceId }, select: { id: true, deletedAt: true } });
+    if (prof && !prof.deletedAt) {
+      const { engage } = await import("../integrations/ptengine/engage/index.ts");
+      await engage.remove({ ...ctx, trusted: false }, row, { ended: true });
+    }
+  }
   // 版本 B 在 Ptengine 里的那一桶区块配置：排清理（快照在对象存储里，行删掉之前读）
   if (row?.variantBlocksSha) await (await import("../landing-pages/blocks.ts")).queueVariantBlockCleanup(ctx.workspaceId, row).catch((e) => log.warn("[abtests] 版本 B 的区块配置清理没排上", { id, err: e instanceof Error ? e.message : String(e) }));
   await transaction(async () => {

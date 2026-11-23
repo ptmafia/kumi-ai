@@ -138,13 +138,19 @@
 
 | 5 | 第 3 期 | 在第 4 项发布出去的测试上：**改一次流量**（`updateEngageV4` / `update_experience_rates` 保存 → `publishEngageV4` 生效）、**停止一次**（`pauseEngageV4`，回读是停止）；开着写区块配置开关时再看一次版本 B 的区块配置桶（`createSlpoConfig` 带 `engageVersion` = 版本 B 的编号 → `updateSlpoConfig`） | 运行中的记录「保存后再发布才生效」、停止后 SDK 不再下发、`page_block_metrics` 按 `experienceId + versionIds` 读到版本 B 自己的配置桶，都只在假后端按源码建模过（计划 Task 23） | 同上测试档案里那一条体验记录的流量与状态；版本 B 的配置桶只在这个测试地址上 | 本节下面「A/B 测试进行中」 |
 
+| 6 | 第 3 期 | **测试环境推全一次（4.0 / 5.0 各一）**：在第 4 项发布出去、判出（或手动收尾）的测试上走 Kumi 的推全——确认卡 → 后台编排（版本 B 写成新版本并单版重新发布 → `stopOtherVersionTraffic` 过渡 → 回读线上 HTML + 等生效 → `pauseEngageV4` 停记录 → 结论写进本体）；再在另一条测试上走一次「保留原版并结束」与「删除测试」（`deleteEngageV4` 删已停止的记录） | 过渡（5.0 上能不能用，CP-9）、停记录后 SDK 不再下发（验收 §4.8-6：浏览器里没有改动、没有防闪烁遮罩，过渡窗口内新块不重复）、生效延迟（CP-11）都只在假后端 / 本地边缘上验证过 | 同上测试档案里这两条体验记录的流量、状态与删除；测试页面多一个版本 | 本节「A/B 测试收尾」 |
+
 第 3 期（A/B 测试写体验记录）的其余待授权项见本节「测试环境验证后打开 A/B 测试写 Ptengine 体验记录的开关」。
 
 - **A/B 测试进行中**（计划 Task 23）：
   - **判胜口径（CP-12 / PQ-16）**：Kumi 用自己实现的严格口径（`shared/abtests/winrule.ts`，照 Ptengine 前端 `winnerRule.ts`：每版看到 ≥ 100 人、每版达成 ≥ max(30, 设定)、天数 ≥ 设定、领先版本胜率 ≥ 门槛），算在原始报告上；Ptengine 答复后对齐（老后端的 30 来自环境变量 `AB_TEST_LEAST_CONVERSION_THRESHOLD`，答复不同时只改 `AB_MIN_GOAL_UU` / `AB_MIN_VISITORS`）。4.0 发布时把胜率门槛与天数写成记录上的 `calculateConfidence` / `calculateDays`（Ptengine 自己的报告同一口径）；**5.0 记录没有写这两项的入口**（Ptengine 建记录时写默认 95 / 7，前端 5.0 配置页也没有修改入口）：Kumi 对 v5 测试把胜率门槛与天数固定为 95% / 7 天（`shared/abtests/schema.ts AB_V5_FIXED_WIN`），设置里只读、改它们 400 `abtest_v5_win_rule_fixed`，面板、本体与提醒按同一口径判——问 Ptengine 能否给 `update_experience` 开放这两项；开放后去掉固定、在发布编排「建草稿」后写一次。
   - **在 Ptengine 打开报告（CP-16 / PQ-20）**：4.0 记录都给老界面 `<界面主机>/app/<sid>/experience/<id>/abTest`；5.0 记录只在档案开了新版分析（CP-5 的只读探测 `v5Status = enabled`）时给新界面 `<界面主机>/ai/<sid>/experience/<id>`。新界面的 Experience 模块还按邮箱白名单灰度（frontend-base `ExperienceGate`，`VITE_EXPERIENCE_EMAILS`），没在名单里的账号点开是 404——答复后改显示条件（`server/abtests/report.ts ptengineReportUrl`）。
   - **日成绩同步频率**：`ABTEST_DAILY_INTERVAL_MS` 默认一小时（最近两天不定稿）；测试多了之后按 Ptengine 代理的共享限流（每个档案每分钟 300 次）复核：一个测试一次同步 = 整段 1 次 + 没定稿的日子各 1 次报告查询。
-  - **版本 B 的区块配置**：跟着 `PTENGINE_BLOCK_CONFIG_WRITE` 一起开（页面本身的配置写成后，`lp_block_config` 再按版本 B 自己的坐标写进版本 B 的配置桶）；测试结束后桶里的配置留着（Ptengine 里按版本看历史报告要用），不清理。
+  - **版本 B 的区块配置**：跟着 `PTENGINE_BLOCK_CONFIG_WRITE` 一起开（页面本身的配置写成后，`lp_block_config` 再按版本 B 自己的坐标写进版本 B 的配置桶）；测试结束后桶里的配置留着（Ptengine 里按版本看历史报告要用），彻底删除测试时排清理。
+- **A/B 测试收尾**（计划 Task 24）：
+  - **推全过渡（CP-9 / PQ-13）**：按源码（backend origin/develop f06a8bb16 `engagev4.resolver.ts:344-362`、`engagev4.service.ts:2876-2997`）`stopOtherVersionTraffic` 不分代际——改 `ptx_engage_version` 的比例、改 Redis 里的投放数据并排同步任务、重建 SDK 文件（`syncJsCode`），5.0 记录同样走得通；但 5.0 新界面（frontend-base / experience）没有这个入口，Ptengine 没确认过。Kumi 照调，5.0 记录上 Ptengine 不接受（回 4xx 或 false）、不在新版发布名单、或记录在 Ptengine 被人改过时跳过过渡（审计 `ab_test.promote_transition_skipped`，窗口里拿到旧成品的对照组访客可能看到原版几分钟）。答复后：能用就删掉跳过分支（`server/abtests/promote.ts transitionSkippable`），不能用就保持。
+  - **生效等待（CP-11 / PQ-15）**：`ABTEST_PROMOTE_SETTLE_MS` 默认 5 分钟（回读线上 HTML 看到推全这一版的标记 `data-kumi-promote` 之后再等）；Ptengine 答复 SDK 配置的生效延迟（`addEngageV4SyncTask` → 各地缓存）后改常量。回读走客户域名本身（`?kumi_check=` 绕过缓存），约 10 分钟看不到停在这一步（`abtest_promote_not_live`），不往下停记录。
+  - **删除测试**：彻底删除（删除测试、回收站里彻底删除、彻底删除落地页时连带）都会删掉 Ptengine 里 Kumi 建的记录（草稿 / 已停止的，`deleteEngageV4`，软删除），删不掉时整个删除不做；档案已经不在 Kumi 里时记录留在 Ptengine。
 
 ## 8. Kumi 作为 MCP 服务端
 

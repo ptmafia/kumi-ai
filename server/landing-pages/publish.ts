@@ -171,7 +171,7 @@ async function liveFields(row: Pick<LandingPageRow, "id" | "publishedVersion">, 
   return { published: 1, liveUrl: url, ...(restart ? { publishedAt: now() } : {}) };
 }
 
-async function writeRow(ctx: Context, row: LandingPageRow, patch: Partial<LandingPageRow>, o: { cas?: boolean; release?: string | null; conflict?: "path" | "slug"; place?: Placement | null; /** 发布：同一事务里给这一版记发布时间（提交后同步路径表时 lastmod 读得到；写库失败一起回滚） */ publishVersion?: number; /** 测试中发布原版新版本：版本 B 跟着重放（abtests/live.ts） */ rebase?: LiveRebase | null } = {}): Promise<{ status: "synced" | "queued" | "skipped"; retryAt?: number } | null> {
+async function writeRow(ctx: Context, row: LandingPageRow, patch: Partial<LandingPageRow>, o: { cas?: boolean; release?: string | null; conflict?: "path" | "slug"; place?: Placement | null; /** 发布：同一事务里给这一版记发布时间（提交后同步路径表时 lastmod 读得到；写库失败一起回滚） */ publishVersion?: number; /** 测试中发布原版新版本：版本 B 跟着重放（abtests/live.ts） */ rebase?: LiveRebase | null; /** 推全写回（abtests/promote.ts） */ promote?: PromoteRelease | null } = {}): Promise<{ status: "synced" | "queued" | "skipped"; retryAt?: number } | null> {
   const before = row.publishedVersion ? (row.domainId ?? null) : null;
   const next = { ...row, ...patch };
   const after = next.publishedVersion ? (next.domainId ?? null) : null;
@@ -207,7 +207,7 @@ async function writeRow(ctx: Context, row: LandingPageRow, patch: Partial<Landin
       }
       if (o.release)
         await repo(LandingPages).createQueryBuilder().update().set({ domainId: null, path: null }).where(`id = :id AND "workspaceId" = :ws AND "publishedVersion" IS NULL`, { id: o.release, ws: ctx.workspaceId }).execute();
-      if (o.cas) await markPublished(ctx, row, patch, o.rebase ?? null);
+      if (o.cas) await markPublished(ctx, row, patch, o.rebase ?? null, o.promote ?? null);
       else await repo(LandingPages).update({ id: row.id, workspaceId: ctx.workspaceId }, { ...patch, updatedAt: now() });
       if (o.publishVersion !== undefined) await repo(LandingPageVersions).update({ pageId: row.id, version: o.publishVersion }, await liveFields(row, o.publishVersion, next.publishedUrl ?? null));
       // C4：页面下线或离开原来的域名时，它若是那个域名的 404 页就清掉（路径表随 bump 重写）
@@ -269,14 +269,17 @@ async function edgePage(ctx: Context, row: LandingPageRow, v: LandingPageVersion
   const { mediaShasOf } = await import("./compile.ts");
   const fonts = await fontsForVersion(workspaceId, v, source, await mediaShasOf(workspaceId, row.id));
   const document = (await versionCompiled(v)) ?? "";
-  const union = await (await import("../abtests/union.ts")).unionPartsFor(ctx, row.id, source, document);
+  const union = await (await import("../abtests/union.ts")).unionPartsFor(ctx, row.id, source, document, v.version);
   // 版本 B 的问题（找不到的图片、编译失败）：进入发布之后才拦，并说明是版本 B 的问题（草稿阶段不并集，不影响原版发布）
   if (union?.issues.length) variantBlocked(union.issues.map((i) => i.rule), ui);
   // 追踪代码放在 <head> 最前面（同步加载）：挂着进入发布的 A/B 测试时一律放——Ptengine SDK 的防闪烁要它在页面渲染前就加载（ptengine-sdk hooks/antiFlicker.ts），
   // 代码标签里已经有同一个档案的追踪代码（code_tag）也照放：位置可能在后面，SDK 重复加载时后一个自己中断（bootstrap「ptengine repeat」），不会重复采集
   const C = await import("./code.ts");
   const t = await C.trackingFor(workspaceId, profileAssetId, code, { force: !!union });
-  const page = await compilePage(source, row.id, { document, issues: issuesOf(v), seo, fonts, code, headStart: t.snippet, union });
+  // 推全那一版（测试还在推全中）：一次性的去重样式（同一 data-pt-id 的第二个块隐藏，server/abtests/promote.ts）；推全结束后的任何部署都不再带
+  const dedup = union ? null : await (await import("../abtests/promote.ts")).promoteDedupStyle(workspaceId, row.id, v.version, source);
+  const headStart = [t.snippet, dedup].filter(Boolean).join("\n") || null;
+  const page = await compilePage(source, row.id, { document, issues: issuesOf(v), seo, fonts, code, headStart, union });
   return { ...page, tracking: t.state };
 }
 
@@ -305,6 +308,8 @@ async function takeDown(prev: { host: string; id: string }): Promise<void> {
 }
 
 type LiveRebase = import("../abtests/live.ts").LiveRebase;
+/** 推全写回：这次发布的是推全把版本 B 写成的那一版（server/abtests/promote.ts） */
+type PromoteRelease = { testId: string; version: number };
 
 const variantBlocked = (rules: string[], ui: Locale): never =>
   fail(409, "这页正在 A/B 测试，版本 B 有 {count} 项问题，页面没法按两个版本部署：{items}。请在版本 B 里处理", { count: rules.length, items: [...new Set(rules)].map((r) => blockerText(ui, r)).join("；") }, { code: "abtest_variant_blocked", details: { blocking: [...new Set(rules)].map((rule) => ({ rule, text: blockerText(ui, rule) })) } });
@@ -401,7 +406,7 @@ export async function redeployLive(ctx: Context, pageId: string, ui: Locale = "z
  * 换版本 / 地址 / 下线时还要核对页面没有进入发布的 A/B 测试：先锁住页面行（pg；sqlite 单写者）再查——与「测试转入发布」（server/abtests/service.ts transitionAbTest
  * 同样先锁页面行、核对线上版本还是对照组）串行，前面的 assertNoLiveTest 只是快速失败，这里才是定论。被拦下时这次已经部署出去的内容由调用方撤回（restoreFrozen）。
  */
-async function markPublished(ctx: Context, row: LandingPageRow, patch: Partial<LandingPageRow>, rebase: LiveRebase | null = null): Promise<void> {
+async function markPublished(ctx: Context, row: LandingPageRow, patch: Partial<LandingPageRow>, rebase: LiveRebase | null = null, promote: PromoteRelease | null = null): Promise<void> {
   const versionChanged = "publishedVersion" in patch && (patch.publishedVersion ?? null) !== (row.publishedVersion ?? null);
   const placeChanged = ("domainId" in patch && (patch.domainId ?? null) !== (row.domainId ?? null)) || ("path" in patch && (patch.path ?? null) !== (row.path ?? null));
   const { getDataSource } = await import("../db/data-source.ts");
@@ -409,6 +414,8 @@ async function markPublished(ctx: Context, row: LandingPageRow, patch: Partial<L
     if (getDataSource().options.type !== "better-sqlite3") await repo(LandingPages).createQueryBuilder("lp").setLock("pessimistic_write").where("lp.id = :id", { id: row.id }).getOne();
     // 测试中只换版本（地址不变、不是下线）且事先算好了版本 B 的重放：锁内条件写版本 B 与对照组（写不成 = 期间测试变了 → 冻结）；其余照旧冻结
     if (versionChanged && !placeChanged && patch.publishedVersion != null && rebase && rebase.toVersion === patch.publishedVersion) await (await import("../abtests/live.ts")).applyLiveRebase(ctx, rebase);
+    // 推全写回（测试推全中、正在发布版本 B 写成的那一版）：锁内核对测试还在这一步、要记的就是推全那一版；别的照旧冻结
+    else if (versionChanged && !placeChanged && patch.publishedVersion != null && promote && promote.version === patch.publishedVersion) await (await import("../abtests/promote.ts")).assertPromoteRelease(ctx, promote);
     else if (versionChanged || placeChanged) await assertNoLiveTest(ctx, row.id);
     const qb = repo(LandingPages).createQueryBuilder().update().set({ ...patch, updatedAt: now() }).where(`id = :id AND "workspaceId" = :ws`, { id: row.id, ws: ctx.workspaceId });
     if (row.publishedVersion == null) qb.andWhere(`"publishedVersion" IS NULL`);
@@ -435,7 +442,7 @@ async function afterChange(ctx: Context, pageId: string, ui: Locale): Promise<vo
 }
 
 /** 发布：给了 version 发那一版，否则草稿（和最新版本的源相同时复用那一版）。domainId / path 见 AddressTarget */
-export async function publishPage(ctx: Context, id: string, o: { version?: number; note?: string } & AddressTarget, ui: Locale): Promise<PublishResult> {
+export async function publishPage(ctx: Context, id: string, o: { version?: number; note?: string; /** 推全写回：发布推全把版本 B 写成的那一版（server/abtests/promote.ts，只由推全编排传） */ promote?: PromoteRelease } & AddressTarget, ui: Locale): Promise<PublishResult> {
   const { row } = await loadPage(ctx, id, "edit");
   // 地址先校验（不合格时不存新版本、不部署）
   const place = await placementFor(ctx, row, o);
@@ -455,18 +462,19 @@ export async function publishPage(ctx: Context, id: string, o: { version?: numbe
     v = latest && latest.sourceSha === row.draftSha && latest.compiledSha === compiledSha && latest.compilerVersion === COMPILER_VERSION && sameSeo ? latest : await createVersion(ctx, row, row.draft, o.note ?? null, c);
   }
   // 测试中发布新版本：先算好版本 B 怎么跟着变（测试中的块动了 / 改动清单会变就在部署之前拒绝）
-  const rebase = v.version !== row.publishedVersion ? await (await import("../abtests/live.ts")).prepareLiveRebase(ctx, row.id, v, ui) : null;
+  const promote = o.promote && o.promote.version === v.version ? o.promote : null;
+  const rebase = v.version !== row.publishedVersion && !promote ? await (await import("../abtests/live.ts")).prepareLiveRebase(ctx, row.id, v, ui) : null;
   const prev = { host: row.publishedVersion ? row.host : "", id: row.id };
   const d = await deploy(ctx, row, v, row.slug, ui, place);
   let routes: Awaited<ReturnType<typeof writeRow>> = null;
   // 不在域名上、也不离开域名：与原来完全一样
   try {
     if (!place && !row.domainId) {
-      await markPublished(ctx, row, { publishedVersion: v.version, publishedUrl: d.url, host: d.host }, rebase);
+      await markPublished(ctx, row, { publishedVersion: v.version, publishedUrl: d.url, host: d.host }, rebase, promote);
       await repo(LandingPageVersions).update({ pageId: row.id, version: v.version }, await liveFields(row, v.version, d.url));
     }
     // 涉及客户域名：版本发布时间与页面记录同一事务写（路径表的 lastmod 要读到它；写库失败一起回滚）
-    else routes = await writeRow(ctx, row, { publishedVersion: v.version, publishedUrl: d.url, host: d.host, domainId: place?.domainId ?? null, path: place?.path ?? null }, { cas: true, release, place, publishVersion: v.version, rebase });
+    else routes = await writeRow(ctx, row, { publishedVersion: v.version, publishedUrl: d.url, host: d.host, domainId: place?.domainId ?? null, path: place?.path ?? null }, { cas: true, release, place, publishVersion: v.version, rebase, promote });
   } catch (e) {
     await restoreFrozen(ctx, row.id, e, ui);
   }

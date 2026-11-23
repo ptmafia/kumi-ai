@@ -29,8 +29,11 @@ export const AB_RUNNING_STAGE_LABEL: Record<AbTrafficStage | AbStopStage, string
   stop_redeploy: msg("abtest-stage::页面恢复成只有原版"),
 };
 
-/** 测试结论：no_winner 未判出胜者（停止时可选记一条）；Task 24 的推全 / 保留原版另记 b_won / control_won */
-export type AbConclusion = { kind: "no_winner" | "b_won" | "control_won"; note: string | null; by: string; at: number };
+/**
+ * 测试结论：kind 是数据给的结果（b_won 版本 B 胜出 / control_won 原版胜出 / no_winner 未判出胜者）；怎么收尾的看测试状态（已推全 / 已保留原版 / 已停止）。
+ * record：写进本体的背景记录（shared/abtests/promote.ts AbLearning：那一刻的数冻结在这里，find_context 按页面 / 商品 / 改了哪几块检索得到）。
+ */
+export type AbConclusion = { kind: "no_winner" | "b_won" | "control_won"; note: string | null; by: string; at: number; record?: import("./promote.ts").AbLearning | null };
 
 /**
  * 区块成绩按版本切（第 2 期区块数据的解释层，page_block_metrics 带 experienceId + versionIds）：两个版本都有数的区块，流失率差几个百分点。

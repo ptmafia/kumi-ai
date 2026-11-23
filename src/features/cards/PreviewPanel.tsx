@@ -38,6 +38,8 @@ import { PublishCard } from "@/features/abtests/PublishCard";
 import type { AbPublishPlan } from "../../../shared/abtests/publish.ts";
 import { StopCard, TrafficCard } from "@/features/abtests/RunningCards";
 import type { AbStopPlan, AbTrafficPlan } from "../../../shared/abtests/report.ts";
+import { DeleteCard, KeepCard, PromoteCard } from "@/features/abtests/PromoteCard";
+import type { AbDeletePlan, AbKeepPlan, AbPromotePlan } from "../../../shared/abtests/promote.ts";
 import type { LearnCardData } from "../../../shared/learn.ts";
 
 /** 影响面的一项：数量、金额、比例、时间按界面语言格式化；查数失败写「没能取到」 */
@@ -97,6 +99,10 @@ export function PreviewPanel(p: { preview: PreviewView; args: Record<string, unk
   // 测试中改流量 / 停止（Task 23）：与面板上的对话框同一份正文
   if (p.preview.component === "abtest_traffic") return <TrafficCard plan={p.preview.data as unknown as AbTrafficPlan} />;
   if (p.preview.component === "abtest_stop") return <StopCard plan={p.preview.data as unknown as AbStopPlan} />;
+  // A/B 测试收尾（abtest_promote / abtest_keep_original / abtest_delete，Task 24）：与测试面板上的对话框同一份正文
+  if (p.preview.component === "abtest_promote") return <PromoteCard plan={p.preview.data as unknown as AbPromotePlan} />;
+  if (p.preview.component === "abtest_keep_original") return <KeepCard plan={p.preview.data as unknown as AbKeepPlan} />;
+  if (p.preview.component === "abtest_delete") return <DeleteCard plan={p.preview.data as unknown as AbDeletePlan} />;
   return <ChannelPreview {...p} preview={p.preview as PreviewView & { component: PreviewComponent }} />;
 }
 

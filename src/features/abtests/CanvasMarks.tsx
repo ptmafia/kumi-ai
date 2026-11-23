@@ -10,7 +10,7 @@ import type { LpEditorHandle } from "@ptengine/lp-editor";
 import { cn } from "@/lib/utils";
 
 /** locked：测试进行中原版里锁定的块（Task 23：测试中 · 停止或推全后可改） */
-export type AbMark = { id: string; label: string; tone: "changed" | "added" | "other" | "locked" };
+export type AbMark = { id: string; label: string; tone: "changed" | "added" | "other" | "locked" | "anchor"; /** 悬停说明（默认同 label） */ title?: string; /** 图层里的短说法（默认同 label：图层一行窄，长说法会把块名挤没） */ short?: string };
 type Box = { id: string; frame: "pc" | "mobile"; left: number; top: number; width: number; height: number };
 
 const sel = (id: string) => `[data-pt-id="${id.replace(/["\\]/g, "\\$&")}"]`;
@@ -89,11 +89,11 @@ export function CanvasMarks({ handle, marks, selected, tick }: { handle: LpEdito
             key={`${b.frame}:${b.id}`}
             data-abtest-mark={b.id}
             data-abtest-mark-frame={b.frame}
-            className={cn("absolute rounded-xs border-2 border-accent-ink", m.tone === "added" && "border-dashed", m.tone === "other" && "border-dotted border-accent-ink/70", m.tone === "locked" && "border-warn-fg/70 bg-warn-surface/20")}
+            className={cn("absolute rounded-xs border-2 border-accent-ink", m.tone === "added" && "border-dashed", m.tone === "other" && "border-dotted border-accent-ink/70", m.tone === "locked" && "border-warn-fg/70 bg-warn-surface/20", m.tone === "anchor" && "border-dotted border-warn-fg/60")}
             style={{ left: b.left, top: b.top, width: b.width, height: b.height }}
           >
             {selected !== b.id && b.height >= 20 && b.width >= 60 && (
-              <span title={m.label} className={cn("absolute top-1 right-1 max-w-[calc(100%-8px)] truncate rounded-full px-1.5 text-micro leading-4 font-medium whitespace-nowrap", m.tone === "locked" ? "border border-warn-fg/50 bg-warn-surface text-warn-fg" : m.tone === "other" ? "border border-accent-ink/40 bg-surface text-accent-ink" : "border border-accent-ink bg-accent-soft text-accent-ink")}>{m.label}</span>
+              <span title={m.title ?? m.label} className={cn("absolute top-1 right-1 max-w-[calc(100%-8px)] truncate rounded-full px-1.5 text-micro leading-4 font-medium whitespace-nowrap", m.tone === "locked" || m.tone === "anchor" ? "border border-warn-fg/50 bg-warn-surface text-warn-fg" : m.tone === "other" ? "border border-accent-ink/40 bg-surface text-accent-ink" : "border border-accent-ink bg-accent-soft text-accent-ink")}>{m.label}</span>
             )}
           </div>
         );

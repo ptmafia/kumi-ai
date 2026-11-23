@@ -55,6 +55,8 @@ export type OntologyDetail = {
   core: { id: string; v: number } | null;
   /** 场景：公共本体「待处理」里有几项（场景里改公共本体的条目拆进了公共本体草稿） */
   corePending?: number;
+  /** 数据包升级在草稿里等发布、自己不能发布时：能发布公共本体的人（名字） */
+  packPublishers?: string[];
   /** 正在用的集成动作（Agent 选中、没过期的自动规则用到）：「能读，不能改」只看这些（P1 N6） */
   actionsInUse?: string[];
 };

@@ -25,7 +25,7 @@ export const updateAbTest = (id: string, body: { name?: string; settings?: AbTes
 export const getAbVariant = (id: string) => api<AbVariantSource>(`/ab-tests/${enc(id)}/variant`);
 export const saveAbVariant = (id: string, baseRev: number, source: string) => put<{ rev: number; source?: string }>(`/ab-tests/${enc(id)}/variant`, { baseRev, source });
 /** 「B 改了」与版本 B 现在发布不了的原因（problems 改动清单的问题 / issues 版本 B 自己的阻止项）；对照组过时（baseOutdated）时先对齐 */
-export type AbChanges = { blocks: AbChangedBlock[]; baseOutdated: boolean; publishedVersion: number | null; problems: AbDiffProblem[]; issues: LandingPageIssue[] };
+export type AbChanges = { blocks: AbChangedBlock[]; /** 版本 B 新加 / 挪了的块挨着的原版块（for = 挨着它的那几块的名字） */ anchors: { id: string; name: string; for: string[] }[]; baseOutdated: boolean; publishedVersion: number | null; problems: AbDiffProblem[]; issues: LandingPageIssue[] };
 export const abTestChanges = (id: string) => api<AbChanges>(`/ab-tests/${enc(id)}/changes`);
 /** 把版本 B 对齐到新的线上版本（冲突块给 keep_b / take_live；有没决定的冲突时什么都不写、返回冲突清单） */
 export const alignAbTest = (id: string, resolutions: Record<string, "keep_b" | "take_live"> = {}) => post<AbAlignResult>(`/ab-tests/${enc(id)}/align`, { resolutions });

@@ -262,7 +262,8 @@ export type BlockConfigSnapshot = {
 
 /** fails：连续测量失败次数（超时 / 崩溃 / 保存返回 false），新的发布（ensureJob 换 payload）从 0 算 */
 type JobPayload = { by?: string | null; seq?: string; fails?: number };
-type CleanupPayload = { profileAssetId: string; sid: string; url: string; by: string | null };
+/** engageVersion：A/B 测试版本 B 的那一桶（按 Ptengine 里版本 B 的编号分桶，测试专有） */
+type CleanupPayload = { profileAssetId: string; sid: string; url: string; by: string | null; engageVersion?: string };
 
 const parse = <T extends object>(s: string | null | undefined): Partial<T> => {
   try {
@@ -297,6 +298,26 @@ export async function queueBlockConfig(ctx: Context, pageId: string): Promise<vo
   } catch (e) {
     log.warn("[landing-pages] 排区块配置失败", { pageId, err: e instanceof Error ? e.message : String(e) });
   }
+}
+
+/**
+ * 清掉 A/B 测试版本 B 在 Ptengine 里的那一桶区块（syncVariantBlockConfig 写的，按版本 B 的编号分桶）：排一次清理任务（与旧地址清理同一个任务种类，可恢复）。
+ * 测试结束后这桶留着（结束后报告照样能按版本看区块）；删除测试时调（purgeAbTestRows；Task 24 若有别的删除路径同样调）。没写过返回 false
+ */
+export async function queueVariantBlockCleanup(workspaceId: string, test: { variantBlocksSha?: string | null; profileAssetId: string; createdBy: string; pageId: string }): Promise<boolean> {
+  if (!test.variantBlocksSha) return false;
+  let snap: { sid?: string; url?: string; engageVersion?: string };
+  try {
+    snap = JSON.parse(await getBlobText(workspaceId, test.variantBlocksSha)) as typeof snap;
+  } catch {
+    return false;
+  }
+  if (!snap.sid || !snap.url || !snap.engageVersion) return false;
+  const cfg = await repo(LandingPageBlockConfigs).findOne({ where: { pageId: test.pageId, workspaceId }, select: { pageId: true, requestedBy: true } });
+  const { ensureJob, schedulerNow, kickScheduler } = await import("../engine/scheduler.ts");
+  await ensureJob(workspaceId, BLOCK_CLEANUP_JOB, sha(`${snap.sid}\n${ptengineUrlKey(snap.url)}\n${snap.engageVersion}`), schedulerNow(), { profileAssetId: test.profileAssetId, sid: snap.sid, url: snap.url, by: cfg?.requestedBy ?? test.createdBy, engageVersion: snap.engageVersion } satisfies CleanupPayload);
+  kickScheduler();
+  return true;
 }
 
 /** 旧档案旧地址上 Kumi 写的区块：排清理（键按档案 + 地址；同一个目标排多次只跑一次） */
@@ -626,8 +647,9 @@ export async function runBlockCleanup(workspaceId: string, payload: string | nul
   if (!p.sid || !p.url || !p.profileAssetId) return { deleted: null };
   const { blockConfigWriteEnabled, deleteKumiBlocks } = await import("../integrations/ptengine/blocks.ts");
   if (!blockConfigWriteEnabled()) return { deleted: null };
-  // 那个地址（按 Ptengine 的地址规范化比较）还有 Kumi 页面在用（任何工作空间：同一个档案可能导入进了多个工作空间）：不删
-  const same = await repo(LandingPageBlockConfigs).find({ where: { sid: p.sid }, select: { pageId: true, url: true } });
+  // 那个地址（按 Ptengine 的地址规范化比较）还有 Kumi 页面在用（任何工作空间：同一个档案可能导入进了多个工作空间）：不删。
+  // 版本 B 的那一桶是测试专有的（键带版本 B 的编号），地址还在用也照删
+  const same = p.engageVersion ? [] : await repo(LandingPageBlockConfigs).find({ where: { sid: p.sid }, select: { pageId: true, url: true } });
   if (same.some((r) => ptengineUrlKey(r.url) === ptengineUrlKey(p.url!))) return { deleted: null };
   const prof = await repo(PtengineProfiles).findOne({ where: { id: p.profileAssetId, workspaceId }, select: { id: true, sid: true } });
   if (!prof || prof.sid !== p.sid) return { deleted: null };
@@ -637,13 +659,13 @@ export async function runBlockCleanup(workspaceId: string, payload: string | nul
     return { deleted: null };
   }
   try {
-    const deleted = await deleteKumiBlocks(w.user, w.p, p.url);
-    await audit(w.user, "landing_page.block_config_cleanup", prof.id, { sid: p.sid, url: p.url, result: "deleted", deleted });
+    const deleted = await deleteKumiBlocks(w.user, w.p, p.url, p.engageVersion);
+    await audit(w.user, "landing_page.block_config_cleanup", prof.id, { sid: p.sid, url: p.url, ...(p.engageVersion ? { engageVersion: p.engageVersion } : {}), result: "deleted", deleted });
     return { deleted };
   } catch (e) {
     if (transient(e)) throw e;
     const code = String((e as { code?: unknown }).code ?? (e instanceof Error ? e.message : e)).slice(0, 64);
-    await audit(w.user, "landing_page.block_config_cleanup", prof.id, { sid: p.sid, url: p.url, result: "failed", code });
+    await audit(w.user, "landing_page.block_config_cleanup", prof.id, { sid: p.sid, url: p.url, ...(p.engageVersion ? { engageVersion: p.engageVersion } : {}), result: "failed", code });
     return { deleted: null };
   }
 }

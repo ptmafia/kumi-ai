@@ -101,7 +101,9 @@ export function ChangesSection({ detail, me, people = [], onChanged, onBlocking 
         {(n.from
           ? t("{platform} 数据包已升级（v{from} → v{to}），新增 {n} 项待确认", { platform: platformLabel(n.platform, n.platform), from: n.from, to: n.to, n: n.changes })
           : t("{platform} 数据包已升级到 v{to}，新增 {n} 项待确认", { platform: platformLabel(n.platform, n.platform), to: n.to, n: n.changes })) +
-          t("：新加的类型和指标已放进草稿，已有的口径一项没改；发布后全团队按新的数据包取数。")}
+          t("：新加的类型和指标已放进草稿，已有的口径一项没改；发布后全团队按新的数据包取数。") +
+          (n.platform === "ptengine" && Number(n.to) >= 4 && !(n.from && Number(n.from) >= 4) ? t("A/B 测试的日成绩和「判出胜者」提醒也等这次发布，发布后从每个测试的第一天补齐。") : "") +
+          (!detail.canPublish ? (detail.packPublishers?.length ? t("请能发布公共本体的人发布：{names}。", { names: detail.packPublishers.join(t("、")) }) : t("请工作空间所有者发布。")) : "")}
       </span>
       {detail.canPublish && (
         <Button size="sm" variant="secondary" onClick={() => go({ name: "ontologyCore", open: "publish" })} data-ontology-pack-upgrade-publish>

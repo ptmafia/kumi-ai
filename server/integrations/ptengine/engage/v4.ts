@@ -130,8 +130,9 @@ export const v4: EngageImpl = {
       );
       if (!made || made.id !== id || made.sid !== p.row.sid || made.engageVersion !== "4.0") throw engageMismatch("created");
     }
-    // create 不收 trafficMode / 目标（service 强制 AVERAGE）：再写一次（重放时也写，结果一样）
-    const ok = await gql<boolean>(ctx, p, V4_UPDATE_MUTATION, { gzipBase64Input: gzipBase64({ id, trafficMode: "CUSTOM", goals: input.goals.map((g) => ({ id: g.id, mode: g.mode ?? "impression" })) }) }, "updateEngageV4");
+    // create 不收 trafficMode / 目标 / 判胜条件（service 强制 AVERAGE、写默认 95 / 7）：再写一次（重放时也写，结果一样）
+    const rule = input.winRule ? { calculateConfidence: Math.round(input.winRule.confidence), calculateDays: Math.round(input.winRule.days) } : {};
+    const ok = await gql<boolean>(ctx, p, V4_UPDATE_MUTATION, { gzipBase64Input: gzipBase64({ id, trafficMode: "CUSTOM", goals: input.goals.map((g) => ({ id: g.id, mode: g.mode ?? "impression" })), ...rule }) }, "updateEngageV4");
     if (ok !== true) throw engageMismatch("update");
     return { engageId: id, replayed: exists };
   },

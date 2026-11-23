@@ -1071,6 +1071,28 @@
       ]
     },
     {
+      "code": "abtest_stop_has_winner",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/abtests/running.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "这个 A/B 测试已经判出胜者，停止时不能记结论「未判出胜者」。details.winner 是胜出的版本。",
+        "en": "This A/B test already has a winner, so stopping can't record the conclusion \"no winner\". details.winner is the winning version.",
+        "ja": "この A/B テストはすでに勝者が判定されているため、停止時に結論「勝者なし」は記録できません。details.winner が勝ったバージョンです。"
+      },
+      "action": {
+        "zh": "停止时不记结论（conclusion: false），或用推全版本 B / 保留原版并结束来收尾。",
+        "en": "Stop without a conclusion (conclusion: false), or finish by rolling out version B / keeping the original and ending.",
+        "ja": "結論を記録せずに停止する（conclusion: false）か、バージョン B の全体反映 / オリジナルを維持して終了で締めくくってください。"
+      },
+      "foundIn": [
+        "server/abtests/running.ts"
+      ]
+    },
+    {
       "code": "abtest_traffic_sum",
       "kind": "api",
       "status": 400,

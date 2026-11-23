@@ -668,6 +668,9 @@ export async function setRuleFollow(ctx: Context, id: string, o: { follow?: bool
 export async function deleteRule(ctx: Context, id: string): Promise<void> {
   const { rule, asset } = await ruleOrFail(ctx, id);
   await assertManage(ctx, rule, asset);
+  // 删的是自动建的模板规则：记进本体设置，之后不再自动建回
+  const tplKey = templateKeyOf(rule.when);
+  if (tplKey) await markTemplateOff(ctx.workspaceId, rule.ontologyId, tplKey).catch((e) => log.warn("[rules] 没记下删掉的模板规则", { id, err: e instanceof Error ? e.message : String(e) }));
   await tx(async () => {
     await repo(OntoRuleStates).delete({ workspaceId: ctx.workspaceId, ruleId: id });
     await repo(OntoRuleRuns).delete({ workspaceId: ctx.workspaceId, ruleId: id });
@@ -1304,16 +1307,46 @@ const roundValues = (v: Record<string, number | null>): Record<string, number | 
  *   同一个测试只提醒一次（crossing）；通知上给「推全版本 B」/「保留原版并结束」直接打开这个测试的结论处。
  */
 export const RULE_TEMPLATES = {
-  ab_test_winner: { when: { where: "status == 'running' && judgement == 'winner'", type: "ab_test", crossing: true } as RuleWhen, then: [{ notify: ["owner"] }] as RuleThen[] },
+  // 按「判出胜者时间」（第一次判出时记下、之后不清掉）而不是「判胜进度」：数据波动让进度在判出 / 没判出之间来回时也只提醒一次
+  ab_test_winner: { when: { where: "status == 'running' && winner_found_at != null", type: "ab_test", crossing: true } as RuleWhen, then: [{ notify: ["owner"] }] as RuleThen[] },
 } as const;
 export type RuleTemplateKey = keyof typeof RULE_TEMPLATES;
 
-/** 公共本体里确保有这条模板规则（以 ctx 的身份建；已经有条件相同的就返回它的 id）。类型还没发布等建不了的情况返回 null（不抛） */
+/** 这条规则的条件是不是某个模板的（条件逐字相同） */
+function templateKeyOf(when: RuleWhen): RuleTemplateKey | null {
+  const w = JSON.stringify(when);
+  return (Object.keys(RULE_TEMPLATES) as RuleTemplateKey[]).find((k) => JSON.stringify(RULE_TEMPLATES[k].when) === w) ?? null;
+}
+
+/** 本体设置 ruleTemplatesOff 记下这个模板（系统身份写：删规则的人不一定能改本体设置） */
+async function markTemplateOff(workspaceId: string, ontologyId: string, key: RuleTemplateKey): Promise<void> {
+  const { lockOntology, writeOntology } = await import("./defs.ts");
+  const { transaction } = await import("../store");
+  const sys: Context = { workspaceId, userId: "", role: "owner", system: true };
+  await transaction(async () => {
+    await lockOntology(sys, ontologyId);
+    const cur = await getAsset(sys, ontologyId, { kinds: ["ontology"] });
+    const s0 = ontologyData(cur).settings;
+    if (!s0 || (s0.ruleTemplatesOff ?? []).includes(key)) return;
+    await writeOntology(sys, cur, { settings: { ...s0, ruleTemplatesOff: [...(s0.ruleTemplatesOff ?? []), key] } }, "edit");
+  });
+}
+
+/**
+ * 公共本体里确保有这条模板规则（以 ctx 的身份建；已经有条件相同的就返回它的 id）。类型还没发布等建不了的情况返回 null（不抛）；
+ * 人删掉过（本体设置 ruleTemplatesOff）就不再建，返回 null
+ */
 export async function ensureRuleTemplate(ctx: Context, key: RuleTemplateKey, title: string): Promise<string | null> {
   const tpl = RULE_TEMPLATES[key];
   let ontologyId: string;
   try {
     ontologyId = await resolveOntologyId(ctx, "core");
+  } catch {
+    return null;
+  }
+  try {
+    const a = await getAsset({ ...ctx, system: true }, ontologyId, { kinds: ["ontology"] });
+    if ((ontologyData(a).settings?.ruleTemplatesOff ?? []).includes(key)) return null;
   } catch {
     return null;
   }

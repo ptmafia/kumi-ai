@@ -4,7 +4,8 @@
  * 照 Ptengine 前端 experience/src/views/experience/report/abtest/utils/winnerRule.ts（judgeWinner，origin/develop 35292a5），它逐条对齐老后端
  * engagev4-report.service.ts calculateBestVersion（backend origin/develop f06a8bb16 :1373-1412）：
  *   - 曝光人数为 0 的版本不参与；有效版本少于 2 个不判；
- *   - 候选 = 参与版本里胜率最高的一个（并列取靠前的：对照组在前）；
+ *   - 样本不够（有版本曝光 / 达成不到门槛）直接「样本不足」，不找候选、不说谁领先；
+ *   - 候选 = 参与版本里胜率最高的一个（并列取靠前的：对照组在前；胜率缺的版本跳过）；
  *   - 判出胜者 = 候选胜率 ≥ 设定的胜率门槛
  *              且 每个版本曝光人数 ≥ 100（AB_MIN_VISITORS：Ptengine 胜率列的样本门槛 PROB_MIN_SAMPLE，metrics.ts:245）
  *              且 每个版本达成人数 ≥ max(30, 设定的「每版至少达成」)（Ptengine 固定 30：AB_TEST_LEAST_CONVERSION_THRESHOLD / WIN_MIN_GOAL_UU；
@@ -98,13 +99,15 @@ export function judgeAbTest(input: { rows: readonly AbReportRow[]; rule: AbWinRu
   const minVisitors = scope.length ? Math.min(...scope.map((v) => v.visitors)) : 0;
   const minConv = scope.length ? Math.min(...scope.map((v) => v.conversions)) : 0;
   const sampleMet = valid.length >= 2 && scope.every((v) => v.visitorsShort === 0 && v.conversionsShort === 0);
-  const winRateAvailable = valid.length >= 2 && minVisitors >= AB_MIN_VISITORS && valid.every((v) => finite(v.winRate));
-  // 候选：胜率最高（并列取靠前的，同老后端 findMaxBy 的 prev >= curr）
+  const winRateAvailable = valid.length >= 2 && minVisitors >= AB_MIN_VISITORS && valid.some((v) => finite(v.winRate));
+  // 候选只在样本够了之后才找（Ptengine judgeWinner：样本不够直接 insufficient、没有候选）：胜率最高，并列取靠前的（同老后端 findMaxBy 的 prev >= curr）；
+  // 胜率缺的版本跳过
   let best: AbVersionResult | null = null;
   let tied = false;
-  if (winRateAvailable)
+  if (sampleMet)
     for (const v of valid) {
-      if (!best || v.winRate! > best.winRate!) {
+      if (!finite(v.winRate)) continue;
+      if (!best || v.winRate > best.winRate!) {
         best = v;
         tied = false;
       } else if (v.winRate === best.winRate) tied = true;

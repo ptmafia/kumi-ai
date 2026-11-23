@@ -145,9 +145,15 @@ export async function abTestReport(ctx: Context, id: string, ui: Locale, o: { re
     openInPtengine: null,
     conclusion: conclusionOf(row.conclusion),
     reminder: await reminderOf(ctx.workspaceId),
+    rebases: await rebasesView(row, "UTC"),
+    ontology: null,
     fetchedAt: now(),
   };
   if (!REPORTED.includes(row.status as AbTestStatus) || !row.engageId || row.publishedAt == null) return base;
+  {
+    const { abOntologyNote } = await import("./ontology.ts");
+    base.ontology = await abOntologyNote(ctx).catch(() => null);
+  }
   const { loadProfile } = await import("../integrations/ptengine/profiles.ts");
   let p: LoadedProfile;
   try {
@@ -159,7 +165,7 @@ export async function abTestReport(ctx: Context, id: string, ui: Locale, o: { re
   }
   const tz = p.row.timeZone || "UTC";
   const range = (await reportRange(row, tz))!;
-  const out: AbTestReport = { ...base, range: { ...range, timeZone: tz }, openInPtengine: await ptengineReportUrl(row, p.row) };
+  const out: AbTestReport = { ...base, range: { ...range, timeZone: tz }, rebases: await rebasesView(row, tz), openInPtengine: await ptengineReportUrl(row, p.row) };
   if (o.refresh) {
     const rl = await rateLimit(`ab-report-refresh:${row.id}`, 1, REFRESH_WINDOW_MS);
     if (!rl.ok) throw new ApiError(429, T.refreshThrottled, { params: { n: rl.retryAfter }, code: "abtest_report_throttled", retryAfter: rl.retryAfter });
@@ -184,6 +190,15 @@ export async function abTestReport(ctx: Context, id: string, ui: Locale, o: { re
     blocks = { state: "unavailable", device: null, rows: [], headline: null };
   }
   return { ...out, state: "ready", goal: raw.goalId ? { id: raw.goalId, name: raw.goalName } : null, judgement, blocks, fetchedAt: raw.at };
+}
+
+/** 测试期间原版发布过的新版本（第几版、哪天） */
+async function rebasesView(row: AbTestRow, tz: string): Promise<AbTestReport["rebases"]> {
+  const { rebasesOf } = await import("./live.ts");
+  const list = rebasesOf(row.rebases);
+  if (!list.length) return [];
+  const { dayIn } = await import("../landing-pages/block-metrics.ts");
+  return list.map((r) => ({ version: r.to, day: dayIn(r.at, tz) }));
 }
 
 /** 公共本体里的「A/B 测试判出胜者」规则（模板）：有就给 id */

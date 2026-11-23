@@ -185,7 +185,14 @@ async function testPage(name, domainId, path, o = {}) {
   if (o.noTest) return { pageId: r.id };
   const t = await ok(`/landing-pages/${r.id}/ab-tests`, "POST", {});
   const v = await ok(`/ab-tests/${t.id}/variant`);
-  await ok(`/ab-tests/${t.id}/variant`, "PUT", { baseRev: v.rev, source: v.source.replace(">限时 ¥99 试用 7 天<", ">敏感肌也安心的 7 天<").replace(">换季又泛红？<", ">泛红的那几天，也能用<") });
+  let vsrc = v.source.replace(">限时 ¥99 试用 7 天<", ">敏感肌也安心的 7 天<").replace(">换季又泛红？<", ">泛红的那几天，也能用<");
+  // 版本 B 在「成分证据」后面加一块「用户口碑」（编辑器原版里「成分证据」标「版本 B 新块挨着这块」）
+  if (o.addBlock) {
+    const at = vsrc.search(/<section\b[^>]*data-pt-id="close"/);
+    if (at < 0) throw new Error("版本 B 里找不到「收尾 CTA」");
+    vsrc = vsrc.slice(0, at) + '<section data-pt-id="voice" data-pt-name="用户口碑" class="py-12 px-6"><div data-pt-type="container" data-pt-id="voice-c" class="mx-auto max-w-[960px]"><h2 data-pt-type="text" data-pt-id="voice-t" class="text-[24px] font-bold text-[#041d47]">92% 的人说泛红少了</h2></div></section>' + vsrc.slice(at);
+  }
+  await ok(`/ab-tests/${t.id}/variant`, "PUT", { baseRev: v.rev, source: vsrc });
   await ok(`/ab-tests/${t.id}`, "PATCH", { ...(o.draft ? {} : { name: o.testName ?? "首屏换成信赖诉求" }), settings: { goal: { kind: "cta_click", ptId: "close-b" }, ...(o.draft ? {} : { hypothesis: "敏感肌用户更在意安心，而不是价格" }) } });
   if (o.draft) return { pageId: r.id, testId: t.id };
   const plan = await ok(`/ab-tests/${t.id}/publish-plan`);
@@ -228,7 +235,7 @@ M._setBlockMeasurerForTests(async (input) => {
 P.win = await testPage("CICA 夏季主推 · 胜出", dUk, "/win", { testName: "首屏：价格诉求 → 信赖诉求" });
 for (let i = 0; i < 12; i++) await sched._tickSchedulerOnce(Date.now() + 1_000 * (i + 1));
 delete process.env.PTENGINE_BLOCK_CONFIG_WRITE;
-P.lock = await testPage("CICA 锁定走查", dUk, "/lock", { testName: "测试中的块锁定" });
+P.lock = await testPage("CICA 锁定走查", dUk, "/lock", { testName: "测试中的块锁定", addBlock: true });
 P.stop = await testPage("CICA 改流量与停止", dUk, "/stop", { testName: "改流量后停止" });
 P.draft = await testPage("CICA 草稿测试", dUk, "/draft", { draft: true });
 P.plain = await testPage("普通发布页", dUk, "/plain", { noTest: true });
@@ -510,7 +517,8 @@ async function ui() {
     await page.waitForSelector("[data-abtest-mark]", { timeout: 30_000 });
     await sleep(800);
     const marks = await page.$$eval("[data-abtest-mark]", (els) => [...new Set(els.map((e) => `${e.getAttribute("data-abtest-mark")}:${e.textContent}`))]);
-    check(`${w}：原版里测试中的块（首屏、烦恼）标「测试中 · 停止或推全后可改」`, marks.some((m) => m.startsWith("hero:测试中")) && marks.some((m) => m.startsWith("pain:测试中")) && !marks.some((m) => m.startsWith("proof:")), JSON.stringify(marks));
+    check(`${w}：原版里测试中的块（首屏、烦恼）标「测试中 · 停止或推全后可改」`, marks.some((m) => m.startsWith("hero:测试中")) && marks.some((m) => m.startsWith("pain:测试中")) && !marks.some((m) => m.startsWith("proof:测试中")), JSON.stringify(marks));
+    check(`${w}：版本 B 新块挨着的原版块（成分证据）标「版本 B 新块挨着这块 · 别删或挪走」，悬停写是哪一块`, marks.includes("proof:版本 B 新块挨着这块 · 别删或挪走") && /用户口碑/.test(await page.getAttribute("[data-abtest-mark='proof'] span[title]", "title").catch(() => "")), JSON.stringify(marks));
     await shot(page, `${w}-05-editor-locked`);
     if (w === 1440) {
       // 在画布上改首屏标题：当场撤回、就地说明
@@ -550,6 +558,14 @@ async function ui() {
       const vb = (await api(page, `/ab-tests/${P.lock.testId}/variant`)).body.source;
       check("版本 B 跟着其余部分一起变（成分证据跟上，首屏还是 B 的）", vb.includes("香料为零！") && vb.includes(">敏感肌也安心的 7 天<"), "");
       await shot(page, "1440-05d-publish-live-note");
+      // 测试面板标注「测试期间原版发布过第 N 版（日期）」（同一地址：重新载入，取发布后的报告）
+      await page.reload();
+      await page.waitForSelector("[data-lp-abtest]", { timeout: 60_000 });
+      await page.waitForSelector("[data-abtest-rebases]", { timeout: 60_000 }).catch(() => {});
+      const rb = await page.innerText("[data-abtest-rebases]").catch(() => "");
+      check("测试面板标注「测试期间原版发布过第 2 版（日期）」：没在测试中的块两个版本都换成了新内容", new RegExp(`测试期间原版发布过 第 ${pub.body?.version} 版（\\d{4}-\\d{2}-\\d{2}）`).test(rb), rb);
+      await page.locator("[data-abtest-rebases]").scrollIntoViewIfNeeded().catch(() => {});
+      await shot(page, "1440-11-rebases");
     }
     await c.close();
   }
@@ -607,6 +623,21 @@ async function ui() {
     await c.close();
   }
 
+  // ── 7b. 判出胜者的测试点「停止测试…」：卡上提醒推全 / 保留原版更合适、停止不会记结论，不给「记一条结论」的勾选
+  {
+    const { c, page } = await openCtx(1440, 900);
+    await publishPage(page, P.win.pageId);
+    await page.waitForSelector("[data-abtest-report='ready']", { timeout: 60_000 });
+    await page.click("[data-abtest-stop]");
+    await page.waitForSelector("[data-abtest-stop-dialog] [data-abtest-stop-winner]", { timeout: 30_000 });
+    await sleep(300);
+    const sc = await page.innerText("[data-abtest-stop-dialog]");
+    check("判出胜者时停止：卡上写「推全比停止更合适。停止不会记结论」，没有「记一条结论」的勾选", /推全比停止更合适。停止不会记结论/.test(sc) && !(await page.$("[data-abtest-stop-conclude]")), sc);
+    await shot(page, "1440-12-stop-winner");
+    await page.keyboard.press("Escape");
+    await c.close();
+  }
+
   // ── 8. 草稿测试设置：「✦ 让 AI 写」→ AI 写回测试名与假设
   {
     const { c, page } = await openCtx(1440, 900);
@@ -653,6 +684,43 @@ async function ui() {
     await sleep(800);
     check("原主线：没有测试的页面编辑器没有锁定标记、仍是「发布…」", !(await page.$("[data-abtest-mark]")) && !!(await page.$("[data-lp-publish-open], button:has-text('发布')")), "");
     await shot(page, "1440-10b-mainline-editor");
+    await c.close();
+  }
+
+  // ── 11. 本体里还没有 A/B 测试类型（数据包升级在公共本体草稿里等发布）：测试面板写明原因与谁能处理 → 去本体发布 → 本体页「待处理」那一行
+  {
+    const { getOntology, saveDraft, lockOntology, writeOntology } = await import("../server/ontology/defs.ts");
+    const { publish } = await import("../server/ontology/publish.ts");
+    const { getAsset } = await import("../server/assets/repo.ts");
+    const cur = (await getOntology(ctx, "core")).data;
+    const refsAb = (x) => /"ab_test(_variant|_daily)?"/.test(JSON.stringify(x)) || /^(ab_|ptengine_abtest)/.test(String(x?.name ?? ""));
+    const stripped = Object.fromEntries(Object.entries(cur.published).map(([k, v]) => [k, Array.isArray(v) ? v.filter((x) => !refsAb(x)) : v]));
+    await saveDraft(ctx, "core", { definition: stripped, expectedDraftHash: cur.draftHash });
+    await publish(ctx, "core");
+    const sys = { workspaceId: ws, userId: "", role: "owner", system: true };
+    const coreId = (await getOntology(ctx, "core")).id;
+    const { transaction } = await import("../server/store");
+    await transaction(async () => {
+      await lockOntology(sys, coreId);
+      const a = await getAsset(sys, coreId, { kinds: ["ontology"] });
+      await writeOntology(sys, a, { settings: { ...a.data.settings, packs: { ...a.data.settings.packs, ptengine: { version: "3", at: Date.now() } } } }, "edit");
+    });
+    await O.ensureAbOntology(ctx, "zh");
+    const { invalidateLiveCache } = await import("../server/ontology/live-cache.ts");
+    invalidateLiveCache(ws);
+    await sleep(1500);
+    const { c, page } = await openCtx(1440, 900);
+    await publishPage(page, P.few.pageId);
+    await page.waitForSelector("[data-abtest-ontology='draft']", { timeout: 60_000 }).catch(() => {});
+    const note = await page.innerText("[data-abtest-ontology]").catch(() => "");
+    check("本体里还没有 A/B 测试类型：测试面板写明日成绩与「判出胜者」提醒为什么还没开始（在公共本体草稿里等发布），能发布的人看到「去本体发布」", /在公共本体草稿里等发布/.test(note) && /去本体发布/.test(note), note);
+    await page.locator("[data-abtest-ontology]").scrollIntoViewIfNeeded().catch(() => {});
+    await shot(page, "1440-13-ontology-note");
+    await page.click("[data-abtest-ontology-open]");
+    await page.waitForSelector("[data-ontology-pack-upgrade='ptengine']", { timeout: 60_000 }).catch(() => {});
+    const row = await page.innerText("[data-ontology-pack-upgrade='ptengine']").catch(() => "");
+    check("本体页「待处理」的数据包升级那一行写明 A/B 测试的日成绩与提醒也等这次发布", /A\/B 测试的日成绩和「判出胜者」提醒也等这次发布/.test(row), row);
+    await shot(page, "1440-13b-ontology-pending");
     await c.close();
   }
 }

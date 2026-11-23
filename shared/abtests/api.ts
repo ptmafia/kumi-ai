@@ -17,7 +17,7 @@
  *                                                         只收区块：交来的外壳与原版现在的不一致 409 abtest_shell_changed（details.what，多半是原版的共用部分刚被改过，刷新）；
  *                                                         修订号过期 409 stale_rev；不是草稿 409 abtest_variant_locked）
  *   POST   /api/ab-tests/:id/variant/revisions/:rev/undo  → AbVariantSource（撤回版本 B 的一笔修订：之后又有改动 409 undo_blocked）
- *   GET    /api/ab-tests/:id/changes                      → { blocks: AbChangedBlock[], baseOutdated, publishedVersion, problems, issues }（「B 改了」：按 data-pt-id 对比建测试时的线上版本
+ *   GET    /api/ab-tests/:id/changes                      → { blocks: AbChangedBlock[], anchors（版本 B 新加 / 挪了的块挨着的原版块）, baseOutdated, publishedVersion, problems, issues }（「B 改了」：按 data-pt-id 对比建测试时的线上版本
  *                                                       （baseVersion，发布时的对照组）与版本 B 的顶层区块；problems / issues = 版本 B 现在发布不了的原因（改动清单的问题、版本 B 自己的阻止项），
  *                                                       草稿阶段不影响原版发布、在测试侧提示；对照组过时（baseOutdated）时 problems / issues 为空，先对齐）
  *   POST   /api/ab-tests/:id/align   { resolutions? }     → AbAlignResult（把版本 B 对齐到新的线上版本；冲突块列出让人决定 keep_b / take_live；一笔可撤回的修订）

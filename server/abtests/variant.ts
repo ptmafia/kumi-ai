@@ -148,6 +148,33 @@ function lisIndexes(seq: number[]): Set<number> {
 }
 
 /** 原版 base 与版本 B variant（整份源）之间按 data-pt-id 比出的区块改动，按版本 B 里的顺序（删掉的排在最后） */
+/**
+ * 版本 B 新加 / 挪了的块挨着的原版块（改动清单里插入 / 挪动写的参照块，同 diff.ts anchorOf：前一个元素是区块就跟在它后面，
+ * 否则在后一个两边都有、自己没挪的块前面）。测试中在原版里删掉或挪走这些块，版本 B 的改动就对不上（编辑器上就地提醒）。
+ */
+export function anchorBlocks(base: string, variant: string): { id: string; name: string; for: string[] }[] {
+  const changes = changedBlocks(base, variant);
+  const kind = new Map(changes.map((c) => [c.id, c]));
+  const v = topBlocks(core.parse(variant));
+  const vIds = new Set(v.map((el) => el.getAttribute("data-pt-id")!));
+  const bIds = new Set(topBlocks(core.parse(base)).map((el) => el.getAttribute("data-pt-id")!));
+  const out = new Map<string, { id: string; name: string; for: string[] }>();
+  for (const el of v) {
+    const id = el.getAttribute("data-pt-id")!;
+    const c = kind.get(id);
+    if (!c || (c.change !== "added" && !c.moved)) continue;
+    const prev = el.previousElementSibling?.getAttribute("data-pt-id");
+    const next = el.nextElementSibling?.getAttribute("data-pt-id");
+    const anchor = prev && vIds.has(prev) ? prev : next && vIds.has(next) && bIds.has(next) && !kind.get(next)?.moved ? next : null;
+    // 参照块自己也是版本 B 新加的：原版里没有它，原版改不到
+    if (!anchor || !bIds.has(anchor)) continue;
+    const a = out.get(anchor) ?? { id: anchor, name: blockName(v.find((x) => x.getAttribute("data-pt-id") === anchor)!), for: [] };
+    a.for.push(c.name);
+    out.set(anchor, a);
+  }
+  return [...out.values()];
+}
+
 export function changedBlocks(base: string, variant: string): AbChangedBlock[] {
   const b = topBlocks(core.parse(base));
   const v = topBlocks(core.parse(variant));

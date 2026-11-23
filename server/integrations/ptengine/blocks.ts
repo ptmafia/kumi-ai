@@ -95,8 +95,8 @@ export async function writeBlockConfig(ctx: Context, p: LoadedProfile, input: Bl
 }
 
 /** 删掉这个地址上 Kumi 写的区块（别人配的不动）；返回删了几块 */
-export async function deleteKumiBlocks(ctx: Context, p: LoadedProfile, url: string): Promise<number> {
-  const existing = await readConfigs(ctx, p, url);
+export async function deleteKumiBlocks(ctx: Context, p: LoadedProfile, url: string, engageVersion?: string): Promise<number> {
+  const existing = await readConfigs(ctx, p, url, engageVersion);
   const input = SLPO_DEVICES.flatMap((d) => {
     const c = existing[d];
     const blocks = (c?.blocks ?? []).filter((b) => isKumiBlock(b) && typeof b.id === "number").map((b) => ({ id: b.id as number, name: typeof b.name === "string" ? b.name : "" }));

@@ -407,6 +407,7 @@ async function runStage(actor: Context, row: AbTestRow, stage: AbPublishStage, u
         rates: { control: settings.traffic.control / 100, variant: settings.traffic.b / 100 },
         goals: [{ id: goal.ptengine.id, source: goal.ptengine.source }],
         antiFlicker: settings.antiFlicker,
+        winRule: { confidence: settings.winRule.minWinRate, days: settings.winRule.minDays },
         idemKey: row.idemKey!,
       });
       return setEngageId(row, made.engageId);

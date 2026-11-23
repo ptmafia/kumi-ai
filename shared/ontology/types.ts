@@ -459,6 +459,10 @@ export type OntologySettings = {
    * upgrade：最近一次升级进了草稿等人确认（从哪版到哪版、几项），本体页「待处理」与「等你处理」据此说明。只由服务端写
    */
   packs?: Partial<Record<Platform, PackRecord>>;
+  /**
+   * 人删掉过的规则模板（server/ontology/rules.ts RULE_TEMPLATES 的键，例如 ab_test_winner）：删了就记下，之后不再自动建回。只由服务端写
+   */
+  ruleTemplatesOff?: string[];
 };
 
 /** 一个平台的数据包版本记录（OntologySettings.packs） */

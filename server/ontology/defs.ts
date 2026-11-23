@@ -293,8 +293,21 @@ export async function presentOntology(ctx: Context, a: LoadedAsset): Promise<Ont
     boundAgents: (await boundAgents(ctx, [a.id])).map(({ id, name }) => ({ id, name })),
     core,
     ...(corePending !== undefined ? { corePending } : {}),
+    ...(await packPublishersOf(ctx, a.id, data, canPublishOf(data.layer, a.permission))),
     actionsInUse: await actionsInUseOf(ctx, data),
   };
+}
+
+/** 数据包升级在草稿里等发布、看的人自己不能发布时：谁能发布（名字；「待处理」那一行写明找谁） */
+async function packPublishersOf(ctx: Context, id: string, data: OntologyAssetData, canPublish: boolean): Promise<{ packPublishers?: string[] }> {
+  if (canPublish || data.layer !== "core") return {};
+  const { packUpgradeNotices } = await import("../../shared/ontology/pack-upgrade.ts");
+  if (!packUpgradeNotices(data).length) return {};
+  const { ontologyPublishers } = await import("./review-guard.ts");
+  const ids = await ontologyPublishers(ctx, id).catch(() => [] as string[]);
+  const { Users } = await import("../db/entities.ts");
+  const users = ids.length ? await repo(Users).find({ where: { id: In(ids.slice(0, 20)) }, select: { id: true, name: true } }) : [];
+  return { packPublishers: users.map((u) => u.name).filter(Boolean) };
 }
 
 /** 已发布定义里正在用的集成动作（Agent 选中的全名、自动规则里写的名字都认）；没有集成动作时不查 */
@@ -516,8 +529,8 @@ export async function patchOntology(ctx: Context, ref: string, p: OntologyPatch)
       await lockOntology(ctx, id);
       const cur = await getAsset(ctx, id, { need: "edit", kinds: ["ontology"] });
       const curSettings = ontologyData(cur).settings ?? defaultSettings();
-      // 数据包版本记录只由服务端写（upgradePlatformPack），设置接口传来的不收
-      const settings = await changeSettings(ctx, cur, { ...curSettings, ...p.settings, packs: curSettings.packs } as OntologySettings);
+      // 数据包版本记录、删掉过的规则模板只由服务端写（upgradePlatformPack / deleteRule），设置接口传来的不收
+      const settings = await changeSettings(ctx, cur, { ...curSettings, ...p.settings, packs: curSettings.packs, ruleTemplatesOff: curSettings.ruleTemplatesOff } as OntologySettings);
       const out = await writeOntology(ctx, cur, { settings });
       if (!scenario) await syncScenarioSettings(ctx, settings);
       return out;

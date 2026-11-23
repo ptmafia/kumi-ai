@@ -175,8 +175,8 @@ export async function compileAbTestTools(tc: ToolContext, kit: Kit): Promise<Kum
 
   /** 改流量 / 停止的确认卡（与界面的对话框同一份）；有阻止项不出卡、原因交给模型 */
   const runningPreview = (component: "abtest_traffic" | "abtest_stop") => async (raw: unknown): Promise<PreviewView> => {
-    const p = (raw ?? {}) as { id?: unknown; trafficB?: unknown };
-    let plan: { blocking: { code: string; text: string }[]; testId: string };
+    const p = (raw ?? {}) as { id?: unknown; trafficB?: unknown; conclusion?: unknown };
+    let plan: { blocking: { code: string; text: string }[]; testId: string; winner?: unknown };
     try {
       const id = await testIdOf(tc.ctx, String(p.id ?? ""));
       const R = await import("./running.ts");
@@ -191,6 +191,12 @@ export async function compileAbTestTools(tc: ToolContext, kit: Kit): Promise<Kum
       const zhPlan = component === "abtest_traffic" ? await R.trafficPlan(asUser(tc.ctx), plan.testId, Number(p.trafficB), "zh") : await R.stopPlan(asUser(tc.ctx), plan.testId, "zh");
       // i18n-ignore：给模型看的拒绝原因
       throw new CallRefused(JSON.stringify({ ok: false, error: "abtest_running_blocked", blocking: zhPlan.blocking, message: "现在做不了（没有出确认卡）：按 blocking 告诉用户原因；要用户在 Ptengine 或界面里做的照原因说，不要换个写法硬试。" }));
+    }
+    if (component === "abtest_stop") {
+      // 判出胜者时不收「未判出胜者」的结论（与 startStop 同一条）：不出卡，让模型改成不记结论，或引导用户推全 / 保留原版
+      // i18n-ignore：给模型看的拒绝原因
+      if (p.conclusion === true && plan.winner) throw new CallRefused(JSON.stringify({ ok: false, error: "abtest_stop_has_winner", winner: plan.winner, message: "这个测试已经判出胜者，不能记「未判出胜者」（没有出确认卡）。告诉用户判出了谁胜出、推全版本 B 或保留原版并结束更合适；用户仍要停止就再调 abtest_stop 不带 conclusion。" }));
+      plan = { ...plan, conclusion: p.conclusion === true } as typeof plan;
     }
     return { component, data: plan as unknown as Record<string, unknown>, impact: [], editable: [], schema: {}, fields: {}, warnings: [] };
   };
@@ -301,7 +307,7 @@ export async function compileAbTestTools(tc: ToolContext, kit: Kit): Promise<Kum
       if (p.winRule !== undefined) {
         const w = abWinRuleSchema.safeParse(p.winRule);
         // i18n-ignore：给模型看的拒绝原因
-        if (!w.success) throw new Refusal("winRule 的范围不对：minConversions 30–1000000、minDays 1–365、minWinRate 50–99.9。", { error: "invalid_win_rule" });
+        if (!w.success) throw new Refusal("winRule 的范围不对：minConversions 30–1000000、minDays 1–365、minWinRate 50–99 的整数。", { error: "invalid_win_rule" });
         settings.winRule = w.data;
       }
       const { updateAbTest } = await import("./service.ts");
@@ -417,11 +423,11 @@ export async function compileAbTestTools(tc: ToolContext, kit: Kit): Promise<Kum
     name: "abtest_stop",
     label: ABTEST_TOOL_LABELS.abtest_stop,
     // i18n-ignore：给模型看的工具说明
-    description: "停止测试中的 A/B 测试：停掉 Ptengine 里的投放、页面恢复只有原版，可选记结论「未判出胜者」。出确认卡。判出胜者时不要用它收尾（推全或保留原版另有做法）。",
+    description: "停止测试中的 A/B 测试：停掉 Ptengine 里的投放、页面恢复只有原版；conclusion: true 时记一条结论「未判出胜者」（默认不记）。出确认卡。判出胜者时不要用它收尾（推全或保留原版另有做法），也不能记「未判出胜者」。",
     parameters: Type.Object({
       id: testRef,
       // i18n-ignore：给模型看的参数说明
-      conclusion: Type.Optional(Type.Boolean({ description: "记一条结论「未判出胜者」（默认 true）" })),
+      conclusion: Type.Optional(Type.Boolean({ description: "true = 记一条结论「未判出胜者」（默认不记；只在用户说了「没测出差别」之类时才带；判出胜者时不能带）" })),
     }),
     executionMode: "sequential",
     execute: guarded<{ id: string; conclusion?: boolean }>(async (p, t, callId) => {
@@ -430,7 +436,7 @@ export async function compileAbTestTools(tc: ToolContext, kit: Kit): Promise<Kum
       // i18n-ignore：给模型看的拒绝原因
       if (!fingerprint) throw new Refusal("这次停止没有经过确认卡，没有做。再调一次 abtest_stop，等用户在确认卡上确认。", { error: "not_confirmed" });
       const R = await import("./running.ts");
-      await R.startStop(asUser(t.ctx), id, fingerprint, p.conclusion !== false, await userUi(t.ctx)).catch(changed);
+      await R.startStop(asUser(t.ctx), id, fingerprint, p.conclusion === true, await userUi(t.ctx)).catch(changed);
       await settle(t.ctx, id);
       const test = await testForModel(t.ctx, id);
       // i18n-ignore：给模型看的说明

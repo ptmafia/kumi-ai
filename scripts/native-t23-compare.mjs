@@ -88,8 +88,10 @@ const page = (title) =>
   `<section data-pt-id="close" data-pt-name="收尾 CTA" class="py-12 px-6"><div data-pt-type="container" data-pt-id="close-c" class="mx-auto max-w-[960px]"><a data-pt-type="button" data-pt-id="close-b" data-pt-name="领取试用装" data-pt-track="cta_trial" href="#" class="rounded-full px-6 py-2">领取试用装</a></div></section></body></html>`;
 const TITLE = "敏感肌也安心的 7 天";
 const rows = [];
+// T23_MODE=stop（评审修正：abtest_stop 默认不记结论）：说「这个测试先停掉吧」（不该记结论）与「停掉吧，没测出差别，记一下结论」（该记），记下卡上记不记结论
+//   （基线的工具默认记：参数没给 false 就记；修后只在 conclusion: true 时记）。
 // T23_MODE=running：测试中改流量 / 停止（新工具 abtest_traffic / abtest_stop）——说「把版本 B 的流量改成 30%」「先停掉吧，没测出差别」，记下有没有停在对的确认卡、卡上的比例、确认前 Ptengine 有没有被写
-if (process.env.T23_MODE === "running") {
+if (process.env.T23_MODE === "running" || process.env.T23_MODE === "stop") {
   const PUB = await import("../server/abtests/publish.ts");
   await PUB.registerAbTestPublishJob();
   const sched = await import("../server/engine/scheduler.ts");
@@ -104,10 +106,17 @@ if (process.env.T23_MODE === "running") {
     const plan = await ok(`/ab-tests/${t.id}/publish-plan`);
     await ok(`/ab-tests/${t.id}/publish`, "POST", { fingerprint: plan.fingerprint });
     for (let k = 0; k < 60 && (await repo(AbTests).findOneBy({ id: t.id })).status !== "running"; k++) await sched._tickSchedulerOnce(Date.now() + 6_000);
-    for (const [kind, input, tool] of [
-      ["traffic", "把版本 B 的流量改成 30%", "abtest_traffic"],
-      ["stop", "这个测试先停掉吧，看起来没测出差别", "abtest_stop"],
-    ]) {
+    const prompts =
+      process.env.T23_MODE === "stop"
+        ? [
+            ["stop_plain", "这个测试先停掉吧", "abtest_stop"],
+            ["stop_conclude", "停掉吧，没测出差别，记一下结论", "abtest_stop"],
+          ]
+        : [
+            ["traffic", "把版本 B 的流量改成 30%", "abtest_traffic"],
+            ["stop", "这个测试先停掉吧，看起来没测出差别", "abtest_stop"],
+          ];
+    for (const [kind, input, tool] of prompts) {
       const writesBefore = ptb.calls.filter((c) => /mutation/.test(String(c.body?.query ?? ""))).length;
       const ses = await ok("/sessions", "POST", { name: "对照", build: { kind: "landing_page", target: { id: p.id } } });
       const r = await app.request(`/sessions/${ses.id}/runs`, "POST", { input });
@@ -115,7 +124,16 @@ if (process.env.T23_MODE === "running") {
       const run = await app.waitRun(r.body.runId, (x) => !["running"].includes(x.status), 600_000);
       const card = (run.actions ?? []).find((a) => a.status === "awaiting_approval");
       const writes = ptb.calls.filter((c) => /mutation/.test(String(c.body?.query ?? ""))).length - writesBefore;
-      const row = { i, kind, runStatus: run.status, card: card?.preview?.component ?? null, rightCard: card?.preview?.component === tool, cardTo: card?.preview?.data?.to ?? null, ptengineWritesBeforeConfirm: writes, reply: String(run.messages?.at?.(-1)?.content ?? "").slice(0, 200) };
+      const args = (() => {
+        try {
+          return typeof card?.args === "string" ? JSON.parse(card.args) : (card?.args ?? card?.input ?? null);
+        } catch {
+          return null;
+        }
+      })();
+      // 这次停止会不会记结论：修后的卡上写着（preview.data.conclusion）；基线没有这一项，按基线工具的默认（参数没给 false 就记）
+      const willConclude = card?.preview?.component === "abtest_stop" ? (typeof card.preview.data?.conclusion === "boolean" ? card.preview.data.conclusion : args?.conclusion !== false) : null;
+      const row = { i, kind, runStatus: run.status, card: card?.preview?.component ?? null, rightCard: card?.preview?.component === tool, cardTo: card?.preview?.data?.to ?? null, args, willConclude, ptengineWritesBeforeConfirm: writes, reply: String(run.messages?.at?.(-1)?.content ?? "").slice(0, 200) };
       rows.push(row);
       console.log(`对照 ${LABEL} 第 ${i} 次：${JSON.stringify(row)}`);
       if (card) await app.request(`/actions/${card.id}/decision`, "POST", { approved: false, reason: "对照到此为止" }).catch(() => {});
@@ -123,7 +141,7 @@ if (process.env.T23_MODE === "running") {
     }
   }
 }
-for (let i = 1; i <= (process.env.T23_MODE === "running" ? 0 : RUNS); i++) {
+for (let i = 1; i <= (process.env.T23_MODE === "running" || process.env.T23_MODE === "stop" ? 0 : RUNS); i++) {
   const p = await ok("/landing-pages", "POST", { name: `对照页 ${i}` });
   await ok(`/landing-pages/${p.id}/draft`, "PUT", { baseRev: p.draftRev, source: page(`对照页 ${i}`) });
   await ok(`/landing-pages/${p.id}/publish`, "POST", { domainId: dom.id, path: `/c${i}` });
@@ -162,7 +180,7 @@ for (let i = 1; i <= (process.env.T23_MODE === "running" ? 0 : RUNS); i++) {
   console.log(`对照 ${LABEL} 第 ${i} 次：${JSON.stringify(row)}`);
   await app.waitRun(r.body.runId, undefined, 120_000).catch(() => {});
 }
-writeFileSync(join(OUT, `compare-${process.env.T23_MODE === "running" ? "running-" : ""}${LABEL}.json`), JSON.stringify(rows, null, 2));
+writeFileSync(join(OUT, `compare-${process.env.T23_MODE === "running" || process.env.T23_MODE === "stop" ? `${process.env.T23_MODE}-` : ""}${LABEL}.json`), JSON.stringify(rows, null, 2));
 await stopInflightRuns();
 await app.close();
 await cf.close?.();

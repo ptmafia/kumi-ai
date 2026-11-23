@@ -39,6 +39,7 @@ const T = {
   notFailed: msg("这个 A/B 测试现在没有停在某一步的操作，不用重试"),
   cannotCancel: msg("只有停在「保存新比例」这一步时才能撤销改流量"),
   actorGone: msg("发起的人已经不在工作空间里了：请有编辑权限的人重新操作"),
+  hasWinner: msg("这个测试已经判出胜者，不能记「未判出胜者」：停止时不记结论，或用推全 / 保留原版来收尾"),
   pausedNot: msg("Ptengine 里这个 A/B 测试还没有停下（状态 {status}），稍后重试"),
   failedUnknown: msg("这一步没有完成，稍后重试"),
   deployFailed: msg("页面这次没能重新部署（发布服务暂时没有完成），稍后重试"),
@@ -180,9 +181,10 @@ export async function stopPlan(ctx: Context, id: string, ui: Locale): Promise<Ab
   };
 }
 
-/** 人确认后开始停止；conclusion = 记一条结论「未判出胜者」 */
+/** 人确认后开始停止；conclusion = 记一条结论「未判出胜者」（判出胜者时不收：409 abtest_stop_has_winner） */
 export async function startStop(ctx: Context, id: string, fingerprint: string, conclusion: boolean, ui: Locale): Promise<void> {
   const plan = await stopPlan(ctx, id, ui);
+  if (conclusion && plan.winner) fail(409, T.hasWinner, undefined, { code: "abtest_stop_has_winner", details: { winner: plan.winner } });
   if (plan.blocking.length) fail(409, T.blocked, { items: plan.blocking.map((x) => x.text).join("；") }, { code: "abtest_running_blocked", details: { blocking: plan.blocking } });
   if (fingerprint !== plan.fingerprint) fail(409, T.planChanged, undefined, { code: "abtest_plan_changed", details: { plan } });
   const r = await repo(AbTests)

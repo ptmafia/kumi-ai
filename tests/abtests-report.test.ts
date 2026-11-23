@@ -339,6 +339,12 @@ test("strict win rule thresholds：照 Ptengine winnerRule.ts——每版看到 
   // 还没有一个达成：估不出
   assert.equal(W.judgeAbTest({ rows: rows([50, 0, null], [50, 0, null]), rule, days: 2 }).estimateDays, null);
   assert.equal(W.testDays("2026-11-20", "2026-11-23"), 4, "首尾两天都算");
+  // 样本不够时不找候选（Ptengine judgeWinner：直接 insufficient）：胜率有数也不说谁领先、胜率条件没有现在值
+  const early = W.judgeAbTest({ rows: rows([200, 10, 0.1], [200, 40, 0.9]), rule, days: 3 });
+  assert.deepEqual([early.status, early.leader, early.conditions.find((c) => c.kind === "win_rate")!.current], ["insufficient", null, null]);
+  // 胜率缺的版本跳过（不让整列不可用）
+  const half = W.judgeAbTest({ rows: rows([1000, 100, null], [1000, 150, 0.97]), rule, days: 7 });
+  assert.deepEqual([half.status, half.winner], ["winner", "b"]);
 });
 
 test("insufficient sample shows dash and remaining：样本不够时每版照写看到的人与达成，提升、胜率写「—」并说还差多少；判胜条件逐项给现在 / 门槛与估计天数（两代各一）", async () => {
@@ -483,16 +489,37 @@ test("win reminder fires once：测试开始时建好「A/B 测试判出胜者�
   const day = 86_400_000;
   await R.checkDueRules(ctx, id, Date.now() + day);
   await R.checkDueRules(ctx, id, Date.now() + 2 * day);
+  assert.ok(obj.winner_found_at, "第一次判出胜者的时间记下了");
+  // 数据波动：胜率掉回 90%（等胜率）→ 判胜进度变回去，但「判出胜者时间」不清掉；再回到 97% 也不再提醒
+  backend.abProb = 0.9;
+  await freshCache();
   await O.runAbDaily(ws, t.testId, (await sched.getJob(ws, O.ABTEST_DAILY_JOB, t.testId))!.payload);
+  const flipped = (await objectsOf(AB_TEST_TYPE, t.testId))[0];
+  assert.deepEqual([flipped.judgement, flipped.winner_found_at], ["pending", obj.winner_found_at]);
   await R.checkDueRules(ctx, id, Date.now() + 3 * day);
+  backend.abProb = 0.97;
+  await freshCache();
+  await O.runAbDaily(ws, t.testId, (await sched.getJob(ws, O.ABTEST_DAILY_JOB, t.testId))!.payload);
+  await R.checkDueRules(ctx, id, Date.now() + 4 * day);
+  assert.equal((await rowOf(t.testId)).wonAt, Date.parse(obj.winner_found_at), "行上记的就是第一次的时间");
   const list = await notes();
-  assert.equal(list.length, 1, "同一个测试只提醒一次");
+  assert.equal(list.length, 1, "同一个测试只提醒一次（判胜进度来回也一样）");
   assert.equal(list[0].count, 1);
   assert.equal(list[0].type, AB_TEST_TYPE);
   assert.deepEqual(list[0].items[0].asset, { kind: "ab_test", id: t.testId, intent: "promote" }, "通知上直接打开这个测试、停在结论处");
   const n = (await repo(Notifications).find({ where: { workspaceId: ws, kind: "ontology_rule" } })).find((x) => JSON.parse(x.data).ruleId === rules[0]!.id)!;
   assert.equal(n.userId, owner, "发给建测试的人（负责人）");
-  void t2;
+  // 人删掉这条模板规则：记进本体设置，之后的同步、新测试都不再建回
+  assert.equal((await app.request(`/ontology/rules/${rules[0]!.id}`, "DELETE")).status, 200);
+  assert.deepEqual((await getOntology(ctx, "core")).data.settings?.ruleTemplatesOff, ["ab_test_winner"]);
+  await O.runAbDaily(ws, t2.testId, (await sched.getJob(ws, O.ABTEST_DAILY_JOB, t2.testId))!.payload);
+  assert.equal(await O.ensureAbOntology(ctx, "zh"), true);
+  assert.equal((await repo(OntoRules).find({ where: { workspaceId: ws } })).filter((r) => r.when === tpl).length, 0, "删掉的模板规则不再自动建回");
+  assert.equal((await report(t2.testId)).body.reminder, null);
+  // 设置接口传来的不收（只由服务端写）
+  const put = await app.request(`/ontology/${id}`, "PATCH", { settings: { ruleTemplatesOff: [] } });
+  assert.ok(put.status < 500, put.text);
+  assert.deepEqual((await getOntology(ctx, "core")).data.settings?.ruleTemplatesOff, ["ab_test_winner"]);
 });
 
 test("locked blocks reject edits on both variants：测试中改原版里测试中的块 409（编辑器保存、AI 改都一样），版本 B 整个只读；别的块照常改，发布新版本后版本 B 跟着变、Ptengine 里的改动清单不用动；动了测试中的块的版本发不出去", async () => {
@@ -538,6 +565,10 @@ test("locked blocks reject edits on both variants：测试中改原版里测试�
   assert.ok(!backend.calls.slice(n0).some((c) => /updateEngageV4|update_experience_creatives/.test(String(c.body?.query ?? c.path ?? ""))), "Ptengine 里的改动清单不用动");
   const live = site(t.pageId);
   assert.ok(live.includes(">马上领取<") && live.includes(">首屏标题<"), "线上原版是新版本");
+  // 报告与本体标注「测试期间原版发布过第 N 版」
+  assert.deepEqual((await report(t.testId)).body.rebases.map((x: any) => x.version), [pub.body.version]);
+  const tobj = (await objectsOf(AB_TEST_TYPE, t.testId))[0];
+  assert.ok(String(tobj?.original_releases ?? "").includes(`第 ${pub.body.version} 版`), JSON.stringify(tobj));
   // 换地址、下线照旧不行
   const off = await app.request(`/landing-pages/${t.pageId}/unpublish`, "POST", {});
   assert.equal(off.body.code, "abtest_page_live");
@@ -580,6 +611,36 @@ test("traffic change and stop require confirmation：改流量、停止都出确
   assert.deepEqual(e.versions.map((x: any) => [x.controlGroup, x.rate]).sort(), [[false, 0.3], [true, 0.7]]);
   const order = backend.calls.slice(n).map((c) => /\b(updateEngageV4|publishEngageV4)\s*\(/.exec(String(c.body?.query ?? ""))?.[1]).filter(Boolean);
   assert.deepEqual(order, ["updateEngageV4", "publishEngageV4"], "先保存、再发布让它生效");
+  // 判出胜者时不收「未判出胜者」：服务端拒（409 abtest_stop_has_winner），Agent 的卡也不出；不记结论照常能停
+  await startedDaysAgo(t.testId, 8);
+  backend.abData.set(t.control, { views: 2000, conversions: 200 });
+  backend.abData.set(t.b, { views: 2000, conversions: 260 });
+  backend.abProb = 0.97;
+  await freshCache();
+  const wp = (await app.request(`/ab-tests/${t.testId}/stop-plan`)).body;
+  assert.equal(wp.winner, "b");
+  const refused = await app.request(`/ab-tests/${t.testId}/stop`, "POST", { fingerprint: wp.fingerprint, conclusion: true });
+  assert.equal(refused.status, 409, refused.text);
+  assert.equal(refused.body.code, "abtest_stop_has_winner");
+  {
+    const res: string[] = [];
+    script = calls([{ name: "abtest_stop", args: { id: t.pageId, conclusion: true } }], res);
+    const w = await app.waitRun(await startRun(t.pageId, "停掉，记没测出差别"), (x) => x.status !== "running");
+    assert.ok(!w.actions.some((a: any) => a.status === "awaiting_approval"), "不出卡");
+    assert.ok(res.some((r) => r.includes("abtest_stop_has_winner")), res.join("\n"));
+  }
+  {
+    script = calls([{ name: "abtest_stop", args: { id: t.pageId } }]);
+    const w = await app.waitRun(await startRun(t.pageId, "停掉"), (x) => x.status !== "running");
+    const act = w.actions.find((a: any) => a.status === "awaiting_approval");
+    assert.equal(act.preview.data.conclusion, false, "工具默认不记结论，卡上照写");
+    await app.request(`/actions/${act.id}/decision`, "POST", { approved: false, reason: "先不用" });
+  }
+  await startedDaysAgo(t.testId, 0);
+  backend.abData.delete(t.control);
+  backend.abData.delete(t.b);
+  backend.abProb = 0.8;
+  await freshCache();
   // 停止：停投放这一步失败 → 停在那一步、测试还在进行 → 重试做完
   backend.engageFail = { op: "pauseEngageV4", status: 502, code: "PTX_SERVICE_ERROR", times: 1 } as any;
   const sp = (await app.request(`/ab-tests/${t.testId}/stop-plan`)).body;
@@ -660,8 +721,120 @@ test("区块成绩按版本切：开关打开后 Kumi 把版本 B 的区块写�
     assert.equal(RM.blockHeadline({ ...r.blocks, device: "phone", headline: { blockId: "hero", name: "首屏", delta: -9 } }), "版本 B 的「首屏」流失率低 9 个百分点（手机）");
     const phone = await (await import("../server/landing-pages/block-metrics.ts")).variantBlockMetrics(ctx, row, { id: t.engageId, versions: [{ id: t.control, control: true }, { id: t.b, control: false }] }, { start: today(), end: today() });
     assert.equal(phone.state, "ready");
+    // 删除测试：版本 B 那一桶由 Kumi 写的区块排清理并删掉；页面本身的配置不动
+    const sp = (await app.request(`/ab-tests/${t.testId}/stop-plan`)).body;
+    assert.equal((await app.request(`/ab-tests/${t.testId}/stop`, "POST", { fingerprint: sp.fingerprint, conclusion: false })).status, 200);
+    for (let i = 0; i < 20 && (await rowOf(t.testId)).stage; i++) await sched._tickSchedulerOnce(Date.now() + 1000);
+    assert.equal((await rowOf(t.testId)).status, "stopped");
+    const { purgeAsset } = await import("../server/assets/repo.ts");
+    await purgeAsset({ ...ctx, system: true }, t.testId);
+    const cleanup = (await repo(ScheduledJobs).find({ where: { workspaceId: ws, kind: B.BLOCK_CLEANUP_JOB } })).find((j) => JSON.parse(j.payload ?? "{}").engageVersion === t.b);
+    assert.ok(cleanup, "删除测试时排了版本 B 那一桶的清理");
+    await B.runBlockCleanup(ws, cleanup!.payload);
+    assert.ok([...backend.slpo.values()].filter((c) => c.engageVersion === t.b).every((c) => c.blocks.length === 0), "版本 B 那一桶的区块删掉了");
+    assert.ok([...backend.slpo.values()].some((c) => (c.engageVersion ?? "") === "" && c.blocks.length), "页面本身的配置不动");
   } finally {
     delete process.env.PTENGINE_BLOCK_CONFIG_WRITE;
     M._setBlockMeasurerForTests(null);
   }
+});
+
+test("评审修正：判胜条件逐项退回默认、胜率门槛与天数写进 4.0 记录（与 Ptengine calculateConfidence / calculateDays 一致）；改动清单差异按种类分开；版本 B 新块挨着的原版块", async () => {
+  const S = await import("../shared/abtests/schema.ts");
+  // 库里旧数据里「每版至少达成」不合法（低于 30）：只把这一项退回默认，人设的天数与胜率门槛留着
+  assert.deepEqual(S.settingsOfRow(JSON.stringify({ winRule: { minConversions: 10, minDays: 14, minWinRate: 97 } })).winRule, { minConversions: 100, minDays: 14, minWinRate: 97 });
+  assert.equal(S.abWinRuleSchema.safeParse({ minConversions: 100, minDays: 7, minWinRate: 95.5 }).success, false, "胜率门槛是整数（Ptengine 存 tinyint）");
+  // 4.0 发布：判胜条件写成记录上的 calculateConfidence / calculateDays
+  const r = await readyTest("calc", "v4");
+  assert.equal((await app.request(`/ab-tests/${r.testId}`, "PATCH", { settings: { winRule: { minConversions: 100, minDays: 14, minWinRate: 97 } } })).status, 200);
+  await publish(r.testId);
+  const done = await pump(r.testId);
+  assert.equal(done.status, "running");
+  const e = backend.engages.get(done.engageId)!;
+  assert.deepEqual([e.calculateConfidence, e.calculateDays], [97, 14]);
+  // 差异种类：结构一样、只是 HTML 变了 → 返回内容变了的块；结构不同 → null
+  const L = await import("../server/abtests/live.ts");
+  const content = (sel: string, html: string, mode = 0) => ({ type: 54, elementContent: { identifier: { type: 1, string: sel }, selector: { type: 1, string: sel }, continueUndo: { type: 8, boolean: false }, html: { type: 1, string: html }, mode } });
+  const a = [content('[data-pt-id="hero"]', '<section data-pt-id="hero">旧</section>'), content('[data-pt-id="pain"]', '<section data-pt-id="new1">新块</section>', 4)];
+  assert.deepEqual(L.outputOnlyChanged(a, [content('[data-pt-id="hero"]', '<section data-pt-id="hero" class="x">旧</section>'), a[1]]), ["hero"]);
+  assert.deepEqual(L.outputOnlyChanged(a, [a[0], content('[data-pt-id="pain"]', '<section data-pt-id="new1">新块 2</section>', 4)]), ["new1"], "插入写的是锚点，取新块自己的编号");
+  assert.equal(L.outputOnlyChanged(a, [a[0], content('[data-pt-id="cta"]', '<section data-pt-id="new1">新块</section>', 4)]), null, "锚点换了：结构不同");
+  assert.equal(L.outputOnlyChanged(a, [a[0]]), null);
+  // 版本 B 新块挨着的原版块（测试中在原版里删掉或挪走它会让改动清单对不上）
+  const V = await import("../server/abtests/variant.ts");
+  const base = PAGE("x");
+  const variant = base.replace('<section data-pt-id="cta"', '<section data-pt-id="proof" data-pt-name="口碑"><h2>口碑</h2></section><section data-pt-id="cta"');
+  assert.deepEqual(V.anchorBlocks(base, variant), [{ id: "pain", name: "痛点", for: ["口碑"] }]);
+  const ch = await app.request(`/ab-tests/${r.testId}/changes`);
+  assert.deepEqual(ch.body.anchors, [], "只改了块、没加块：没有参照块");
+  // 接口：版本 B 加了一块（草稿时）→ anchors 写出它挨着的原版块
+  const r2 = await readyTest("anchor", "v4");
+  const vs = await app.request(`/ab-tests/${r2.testId}/variant`);
+  const added = (vs.body.source as string).replace('<section data-pt-id="cta"', '<section data-pt-id="proof" data-pt-name="口碑"><h2>口碑</h2></section><section data-pt-id="cta"');
+  assert.notEqual(added, vs.body.source, "版本 B 里找得到「行动」块");
+  assert.equal((await app.request(`/ab-tests/${r2.testId}/variant`, "PUT", { baseRev: vs.body.rev, source: added })).status, 200);
+  assert.deepEqual((await app.request(`/ab-tests/${r2.testId}/changes`)).body.anchors, [{ id: "pain", name: "痛点", for: ["口碑"] }]);
+});
+
+test("本体还没有 A/B 测试类型：测试面板与本体页写明原因与谁能处理；发布的人不能改本体时系统把数据包升级放进草稿；类型发布后日成绩自动补齐（结束了的测试也补）", async () => {
+  const t = await runningTest("onto-note", "v4");
+  const { Users } = await import("../server/db/entities.ts");
+  const ownerName = (await repo(Users).findOneBy({ id: owner }))!.name;
+  // 公共本体去掉 A/B 测试的三个类型（模拟升级被拒掉）
+  const AB = new Set([AB_TEST_TYPE, AB_VARIANT_TYPE, AB_DAILY_TYPE]);
+  const cur = (await getOntology(ctx, "core")).data;
+  const pub = cur.published!;
+  const refsAb = (x: unknown) => /"ab_test(_variant|_daily)?"/.test(JSON.stringify(x)) || /^(ab_|ptengine_abtest)/.test(String((x as any)?.name ?? ""));
+  const stripped = Object.fromEntries(Object.entries(pub).map(([k, v]) => [k, Array.isArray(v) ? v.filter((x) => !refsAb(x)) : v])) as typeof pub;
+  await saveDraft(ctx, "core", { definition: stripped, expectedDraftHash: cur.draftHash });
+  await publishOntology(ctx, "core");
+  await freshCache();
+  const missing = (await report(t.testId)).body.ontology;
+  assert.deepEqual(missing, { state: "missing", publishers: [ownerName], canPublish: true });
+  // 数据包记录是旧版本、发布的人（编辑者）对公共本体没有编辑权限：系统身份把升级放进草稿
+  const editorsBefore = new Set((await repo(Memberships).find({ where: { workspaceId: ws, role: "editor" } })).map((m) => m.userId));
+  const edCookie = await app.addMember("editor");
+  const edId = (await repo(Memberships).find({ where: { workspaceId: ws, role: "editor" } })).find((m) => !editorsBefore.has(m.userId))!.userId;
+  const edCtx = { workspaceId: ws, userId: edId, role: "editor" as const };
+  {
+    const { lockOntology, writeOntology } = await import("../server/ontology/defs.ts");
+    const { getAsset } = await import("../server/assets/repo.ts");
+    const { transaction } = await import("../server/store");
+    const sys = { workspaceId: ws, userId: "", role: "owner" as const, system: true };
+    const id = await coreId();
+    await transaction(async () => {
+      await lockOntology(sys, id);
+      const a = await getAsset(sys, id, { kinds: ["ontology"] });
+      const s0 = (a.data as any).settings;
+      await writeOntology(sys, a, { settings: { ...s0, packs: { ...s0.packs, ptengine: { version: "3", at: Date.now() } } } } as never, "edit");
+    });
+  }
+  assert.equal(await O.ensureAbOntology(edCtx, "zh"), false);
+  const draft = (await getOntology(ctx, "core")).data.draft!;
+  assert.ok(draft.types.some((x: any) => x.name === AB_TEST_TYPE), "升级进了草稿");
+  const drafted = (await report(t.testId)).body.ontology;
+  assert.deepEqual([drafted.state, drafted.canPublish, drafted.publishers], ["draft", true, [ownerName]]);
+  await updateRows("assets", { id: t.pageId }, { visibility: "view" });
+  const asEditor = (await report(t.testId, edCookie)).body.ontology;
+  assert.deepEqual([asEditor?.state, asEditor?.canPublish, asEditor?.publishers], ["draft", false, [ownerName]], "不能发布的人看到找谁");
+  await updateRows("assets", { id: t.pageId }, { visibility: "private" });
+  const detail = await app.request(`/ontology/core`, "GET", undefined, edCookie);
+  assert.equal(detail.status, 200, detail.text);
+  assert.equal(detail.body.canPublish, false);
+  assert.deepEqual(detail.body.packPublishers, [ownerName], "本体页「待处理」写明找谁发布");
+  // 先停掉测试（结束了的也要补）；再发布本体 → 发布过的测试都排一次同步 → 日成绩补齐
+  const sp = (await app.request(`/ab-tests/${t.testId}/stop-plan`)).body;
+  assert.equal((await app.request(`/ab-tests/${t.testId}/stop`, "POST", { fingerprint: sp.fingerprint, conclusion: false })).status, 200);
+  for (let i = 0; i < 20 && (await rowOf(t.testId)).stage; i++) await sched._tickSchedulerOnce(Date.now() + 1000);
+  const idle = await O.runAbDaily(ws, t.testId, (await sched.getJob(ws, O.ABTEST_DAILY_JOB, t.testId))?.payload);
+  assert.equal(idle.nextRunAt, null, "结束了、本体里没有类型：先不等");
+  await sched.removeJob(ws, O.ABTEST_DAILY_JOB, t.testId);
+  await publishOntology(ctx, "core");
+  const job = await sched.getJob(ws, O.ABTEST_DAILY_JOB, t.testId);
+  assert.ok(job, "类型发布后排了同步");
+  await freshCache();
+  await O.runAbDaily(ws, t.testId, job!.payload);
+  assert.equal((await objectsOf(AB_TEST_TYPE, t.testId))[0]?.status, "stopped");
+  assert.ok((await objectsOf(AB_DAILY_TYPE, t.testId)).length >= 2, "日成绩从第一天补上");
+  assert.equal((await report(t.testId)).body.ontology, null);
 });

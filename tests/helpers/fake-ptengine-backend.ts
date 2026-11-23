@@ -66,7 +66,7 @@ export type FakeEngageTerminal = { id: string; type: number; status: number; inl
 export type FakeEngageVersion = { id: string; name: string; rate: number; controlGroup: boolean; terminals: FakeEngageTerminal[] };
 export type FakeEngage = {
   id: string; sid: string; name: string; status: "DRAFT" | "RUNNING" | "PAUSE" | "SCHEDULED" | "DELETED"; engageVersion: "4.0" | "5.0"; engageType: string; enableABTest: boolean;
-  trafficMode: string; antiFlicker: boolean; hasSync: boolean; baseURL: string; conditions: any; usergroups: any[]; schedule: any; goals: { id: string; mode: string; source?: string }[];
+  trafficMode: string; antiFlicker: boolean; calculateConfidence?: number; calculateDays?: number; hasSync: boolean; baseURL: string; conditions: any; usergroups: any[]; schedule: any; goals: { id: string; mode: string; source?: string }[];
   versions: FakeEngageVersion[]; firstRunTime: number | null; context?: any;
   /** deleteEngageV4 的软删除时间（typeorm softDelete：之后按 id / 列表都查不到） */
   deletedAt?: number;
@@ -562,6 +562,9 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
           if (Array.isArray(i.versions) && i.versions.filter((x: any) => x.controlGroup).length > 1) return err(res, 400, "PTX_ENGAGE_MULTIPLE_CONTROL_GROUP");
           if (i.trafficMode) e.trafficMode = i.trafficMode;
           if (typeof i.antiFlicker === "boolean") e.antiFlicker = i.antiFlicker;
+          // 老后端：给了才改（engagev4.service.ts if (data.calculateConfidence) …）
+          if (i.calculateConfidence) e.calculateConfidence = Number(i.calculateConfidence);
+          if (i.calculateDays) e.calculateDays = Number(i.calculateDays);
           if (Array.isArray(i.goals)) e.goals = i.goals.map((g: any) => ({ id: String(g.id), mode: String(g.mode ?? "impression") }));
           if (Array.isArray(i.versions)) e.versions = i.versions.map((x: any) => ({ id: String(x.id), name: String(x.name ?? ""), rate: Number(x.rate ?? 0), controlGroup: !!x.controlGroup, terminals: (x.terminals ?? []).map((t: any) => ({ id: String(t.id), type: Number(t.type), status: t.status ?? 1, inline: t.inline ?? [] })) }));
           if (e.status === "RUNNING") e.hasSync = false;

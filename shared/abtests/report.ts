@@ -63,8 +63,19 @@ export type AbTestReport = {
   conclusion: AbConclusion | null;
   /** 「A/B 测试判出胜者」提醒规则（公共本体里那一条模板规则；还没建为 null）：面板上写「判出胜者时提醒你 · 管理提醒」 */
   reminder: { ruleId: string; ontologyId: string } | null;
+  /** 测试期间原版发布过的新版本（版本 B 里没在测试的块跟着换了）：第几版、哪天（档案时区；取不到档案时按 UTC） */
+  rebases: { version: number; day: string }[];
+  /** 日成绩与判出胜者提醒还没接上本体时的原因与谁能处理；接上了为 null */
+  ontology: AbOntologyNote | null;
   fetchedAt: number;
 };
+
+/**
+ * 「A/B 测试」类型还没进已发布的公共本体（日成绩写不进去、判出胜者的提醒建不了）：
+ * draft = Ptengine 数据包升级在公共本体草稿里等发布；missing = 草稿里也没有（升级被拒掉、或本体里还没有 Ptengine 数据包）。
+ * publishers = 能发布公共本体的人（名字）；canPublish = 看的人自己能发布（给「去本体发布」）
+ */
+export type AbOntologyNote = { state: "draft" | "missing"; publishers: string[]; canPublish: boolean };
 
 /** 改流量的确认卡（界面对话框与 Agent 的 forced 确认卡同一份） */
 export type AbTrafficPlan = {
@@ -90,6 +101,8 @@ export type AbStopPlan = {
   days: number | null;
   blocking: { code: string; text: string }[];
   fingerprint: string;
+  /** 会话里 Agent 的确认卡：这次停止会不会记结论「未判出胜者」（按工具参数，默认不记）；界面对话框里由勾选决定，不带这一项 */
+  conclusion?: boolean;
 };
 
 /** 测试视图里改流量 / 停止的进度（与发布进度同一种写法：AbTestView.running） */

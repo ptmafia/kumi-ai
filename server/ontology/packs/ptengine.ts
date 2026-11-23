@@ -272,6 +272,8 @@ function abTestTypes(tx: Tx): { types: ObjectTypeDef[]; links: LinkDef[] } {
           { value: "no_winner", label: tx(msg("abtest-conclusion::未判出胜者")) },
         ],
       }),
+      prop(tx, "winner_found_at", "datetime", msg("判出胜者时间"), msg("第一次判出胜者的时间；之后数据波动、判胜进度变回去也不清掉（判出胜者的提醒按它对每个测试只发一次）。还没判出过为空。")),
+      prop(tx, "original_releases", "text", msg("测试期间原版发布"), msg("测试进行中原版又发布过的版本与日期（例如「第 5 版（2026-11-20）」）：从那天起两个版本里没在测试的块都换成了新内容，前后的数据不完全可比。没有为空。")),
       prop(tx, "started_at", "datetime", msg("开始时间"), msg("发布给真实访客的时间。")),
       prop(tx, "ended_at", "datetime", msg("结束时间"), msg("停止、推全或保留原版的时间。")),
       prop(tx, "owner", "user", msg("负责人"), msg("建这个测试的人；判出胜者的提醒发给他。")),

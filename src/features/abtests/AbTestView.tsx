@@ -6,7 +6,7 @@
 // 界面只叫「A/B 测试 / 测试」。
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { ArrowUpRight, Bell, Check, Gauge, RefreshCw, RotateCcw, Square, Undo2, X } from "lucide-react";
+import { ArrowUpRight, Bell, Check, Gauge, History, RefreshCw, RotateCcw, Square, Undo2, X } from "lucide-react";
 import { StatusPill } from "@/components/StatusPill";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -111,6 +111,15 @@ export function AbTestView({ test, canEdit, onChange, intent, resultActions }: {
       {conclusion && (
         <p className="m-0 text-caption text-ink-2" data-abtest-conclusion={test.conclusion?.kind}>
           {t("结论：{label}", { label: conclusion })}
+        </p>
+      )}
+
+      {!!report?.rebases.length && (
+        <p className="m-0 flex min-w-0 items-start gap-1.5 text-caption text-ink-2" data-abtest-rebases={report.rebases.length}>
+          <History aria-hidden className="mt-0.5 size-3.5 shrink-0 text-ink-3" />
+          <span className="min-w-0 break-words">
+            {t("测试期间原版发布过 {list}：从那天起两个版本里没在测试的块都换成了新内容，测试中的块没变。", { list: report.rebases.map((r) => t("第 {version} 版（{day}）", { version: r.version, day: r.day })).join(t("、")) })}
+          </span>
         </p>
       )}
 
@@ -230,8 +239,29 @@ export function AbTestView({ test, canEdit, onChange, intent, resultActions }: {
           </button>
         </p>
       )}
+      {report?.ontology && <OntologyNote note={report.ontology} />}
       {dialog === "traffic" && <TrafficDialog test={test} onClose={() => setDialog(null)} onStarted={onChange} />}
       {dialog === "stop" && <StopDialog test={test} onClose={() => setDialog(null)} onStarted={onChange} />}
+    </div>
+  );
+}
+
+/** 日成绩与判出胜者提醒还没接上本体：原因、谁能处理；自己能发布时给「去本体发布」 */
+function OntologyNote({ note }: { note: NonNullable<AbTestReport["ontology"]> }) {
+  const who = note.publishers.length ? t("能发布公共本体的人：{names}。", { names: note.publishers.join(t("、")) }) : t("工作空间所有者能发布公共本体。");
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-2 rounded-md border border-warn-border bg-warn-surface px-3 py-2" data-abtest-ontology={note.state}>
+      <span className="min-w-0 flex-1 text-caption break-words text-ink">
+        {note.state === "draft"
+          ? t("这个测试的日成绩和「判出胜者」提醒还没开始：本体里的「A/B 测试」类型在公共本体草稿里等发布（Ptengine 数据包升级）。发布后从测试第一天补齐。")
+          : t("这个测试的日成绩和「判出胜者」提醒还没开始：公共本体里没有「A/B 测试」类型（Ptengine 数据包的这次升级被拒掉了，或本体里还没有 Ptengine 的数据）。")}{" "}
+        {note.canPublish ? null : who}
+      </span>
+      {note.canPublish && (
+        <Button size="sm" variant="secondary" onClick={() => go({ name: "ontologyCore", open: note.state === "draft" ? "publish" : "pending" })} data-abtest-ontology-open>
+          {note.state === "draft" ? t("去本体发布") : t("去本体看看")}
+        </Button>
+      )}
     </div>
   );
 }

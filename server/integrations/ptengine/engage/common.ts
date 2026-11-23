@@ -28,6 +28,8 @@ export type EngageCreateInput = {
   rates: { control: number; variant: number };
   goals: { id: string; source?: "ptx" | "pti"; mode?: "impression" | "interaction" }[];
   antiFlicker: boolean;
+  /** 判胜条件里的胜率门槛（%）与天数：4.0 写成记录上的 calculateConfidence / calculateDays，Ptengine 自己的报告与 Kumi 同一口径；5.0 没有这两项的写入口（Ptengine 按默认 95% / 7 天） */
+  winRule?: { confidence: number; days: number };
   /** Kumi 的幂等键（资产 id + 版本修订号）；同一个键重试不会多建 */
   idemKey: string;
 };

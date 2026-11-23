@@ -15,6 +15,7 @@ import { isUniqueViolation, repo } from "../db/data-source.ts";
 import { AbTests, Assets, ModuleRevisions, type AbTestRow } from "../db/entities.ts";
 import { putBlob } from "../blobs/store.ts";
 import { audit, authorize, fail, now, requireEdit, transaction, type Context } from "../store";
+import { log } from "../log";
 import { createAsset, getAsset, patchAsset } from "../assets/repo.ts";
 import { lockTree } from "../assets/paths.ts";
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
@@ -368,17 +369,20 @@ export async function undoVariantRevision(ctx: Context, id: string, rev: number)
  * 「B 改了」：建测试时的线上版本（baseVersion）vs 版本 B——发布时对照组就是线上版本（不是原版现在的草稿），
  * 所以原版草稿里没发布的改动不算「B 改了」（Task 22 的发布前检查要提醒「原版有没发布的改动」）
  */
-export async function abTestChanges(ctx: Context, id: string): Promise<{ blocks: AbChangedBlock[]; baseOutdated: boolean; publishedVersion: number | null; problems: AbDiffProblem[]; issues: LandingPageIssue[] }> {
+export async function abTestChanges(ctx: Context, id: string): Promise<{ blocks: AbChangedBlock[]; anchors: { id: string; name: string; for: string[] }[]; baseOutdated: boolean; publishedVersion: number | null; problems: AbDiffProblem[]; issues: LandingPageIssue[] }> {
   const { row } = await loadAbTest(ctx, id, "view");
-  const blocks = changedBlocks(await baseSourceOf(row), (await variantSource(row)).source);
+  const baseSrc = await baseSourceOf(row);
+  const variantSrc = (await variantSource(row)).source;
+  const blocks = changedBlocks(baseSrc, variantSrc);
+  const anchors = (await import("./variant.ts")).anchorBlocks(baseSrc, variantSrc);
   const { LandingPages } = await import("../db/entities.ts");
   const page = await repo(LandingPages).findOne({ where: { id: row.pageId, workspaceId: ctx.workspaceId }, select: { id: true, publishedVersion: true } });
   const publishedVersion = page?.publishedVersion ?? null;
   const { abTestChangeList, baseOutdated } = await import("./diff.ts");
-  if (baseOutdated(row, publishedVersion)) return { blocks, baseOutdated: true, publishedVersion, problems: [], issues: [] };
+  if (baseOutdated(row, publishedVersion)) return { blocks, anchors, baseOutdated: true, publishedVersion, problems: [], issues: [] };
   // 版本 B 现在发布不了的原因（草稿阶段不影响原版发布，在测试侧提示）
   const list = await abTestChangeList(ctx, row);
-  return { blocks, baseOutdated: false, publishedVersion, problems: list.problems, issues: list.issues };
+  return { blocks, anchors, baseOutdated: false, publishedVersion, problems: list.problems, issues: list.issues };
 }
 
 /** 建测试时的线上版本的源（版本 B 从它复制；发布时的对照组） */
@@ -420,10 +424,12 @@ export async function beforeRestoreAbTest(ctx: Context, id: string): Promise<voi
   }
 }
 
-/** 测试彻底删除：明细行与版本 B 的修订（对象存储里的草稿与快照由保留期回收） */
+/** 测试彻底删除：明细行与版本 B 的修订（对象存储里的草稿与快照由保留期回收）、Ptengine 里版本 B 的区块配置（排清理） */
 export async function purgeAbTestRows(ctx: Context, id: string): Promise<void> {
   const row = await repo(AbTests).findOneBy({ id, workspaceId: ctx.workspaceId });
   if (row && AB_TEST_LIVE.includes(row.status as AbTestStatus)) running(row.status);
+  // 版本 B 在 Ptengine 里的那一桶区块配置：排清理（快照在对象存储里，行删掉之前读）
+  if (row?.variantBlocksSha) await (await import("../landing-pages/blocks.ts")).queueVariantBlockCleanup(ctx.workspaceId, row).catch((e) => log.warn("[abtests] 版本 B 的区块配置清理没排上", { id, err: e instanceof Error ? e.message : String(e) }));
   await transaction(async () => {
     await repo(ModuleRevisions).delete({ workspaceId: ctx.workspaceId, assetId: id });
     await repo(AbTests).delete({ id, workspaceId: ctx.workspaceId });

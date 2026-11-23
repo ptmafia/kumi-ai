@@ -141,7 +141,7 @@
 第 3 期（A/B 测试写体验记录）的其余待授权项见本节「测试环境验证后打开 A/B 测试写 Ptengine 体验记录的开关」。
 
 - **A/B 测试进行中**（计划 Task 23）：
-  - **判胜口径（CP-12 / PQ-16）**：Kumi 用自己实现的严格口径（`shared/abtests/winrule.ts`，照 Ptengine 前端 `winnerRule.ts`：每版看到 ≥ 100 人、每版达成 ≥ max(30, 设定)、天数 ≥ 设定、领先版本胜率 ≥ 门槛），算在原始报告上；Ptengine 答复后对齐（老后端的 30 来自环境变量 `AB_TEST_LEAST_CONVERSION_THRESHOLD`，答复不同时只改 `AB_MIN_GOAL_UU` / `AB_MIN_VISITORS`）。
+  - **判胜口径（CP-12 / PQ-16）**：Kumi 用自己实现的严格口径（`shared/abtests/winrule.ts`，照 Ptengine 前端 `winnerRule.ts`：每版看到 ≥ 100 人、每版达成 ≥ max(30, 设定)、天数 ≥ 设定、领先版本胜率 ≥ 门槛），算在原始报告上；Ptengine 答复后对齐（老后端的 30 来自环境变量 `AB_TEST_LEAST_CONVERSION_THRESHOLD`，答复不同时只改 `AB_MIN_GOAL_UU` / `AB_MIN_VISITORS`）。4.0 发布时把胜率门槛与天数写成记录上的 `calculateConfidence` / `calculateDays`（Ptengine 自己的报告同一口径）；**5.0 记录没有写这两项的入口**（Ptengine 建记录时写默认 95 / 7，前端 5.0 配置页也没有修改入口）：用户把判胜条件改成别的值时，在 Ptengine 里打开的 5.0 报告仍按 95% / 7 天判——问 Ptengine 是否给 `update_experience` 加这两项，加了就在发布编排「建草稿」后写一次。
   - **在 Ptengine 打开报告（CP-16 / PQ-20）**：4.0 记录都给老界面 `<界面主机>/app/<sid>/experience/<id>/abTest`；5.0 记录只在档案开了新版分析（CP-5 的只读探测 `v5Status = enabled`）时给新界面 `<界面主机>/ai/<sid>/experience/<id>`。新界面的 Experience 模块还按邮箱白名单灰度（frontend-base `ExperienceGate`，`VITE_EXPERIENCE_EMAILS`），没在名单里的账号点开是 404——答复后改显示条件（`server/abtests/report.ts ptengineReportUrl`）。
   - **日成绩同步频率**：`ABTEST_DAILY_INTERVAL_MS` 默认一小时（最近两天不定稿）；测试多了之后按 Ptengine 代理的共享限流（每个档案每分钟 300 次）复核：一个测试一次同步 = 整段 1 次 + 没定稿的日子各 1 次报告查询。
   - **版本 B 的区块配置**：跟着 `PTENGINE_BLOCK_CONFIG_WRITE` 一起开（页面本身的配置写成后，`lp_block_config` 再按版本 B 自己的坐标写进版本 B 的配置桶）；测试结束后桶里的配置留着（Ptengine 里按版本看历史报告要用），不清理。

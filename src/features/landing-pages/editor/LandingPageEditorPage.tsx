@@ -235,8 +235,15 @@ function EditorBody({
                 : c.change === "modified" || c.change === "removed"
                   ? [{ id: c.id, label: changeLabel(c, "original"), tone: "other" }]
                   : [],
+          ).concat(
+            // 测试进行中，原版里版本 B 新块挨着的块：内容照常改，删掉或挪走会让版本 B 的改动对不上（发布新版本时被拦下）
+            !shownB && abLive
+              ? (ab.health?.anchors ?? [])
+                  .filter((a) => !lockedBlocks?.has(a.id))
+                  .map((a): AbMark => ({ id: a.id, label: t("版本 B 新块挨着这块 · 别删或挪走"), short: t("挨着版本 B 新块"), title: t("版本 B 的「{names}」挨着这块放：这块的内容照常改，删掉或挪走它会让版本 B 的改动对不上，测试中的页面就发布不了", { names: a.for.join(t("、")) }), tone: "anchor" }))
+              : [],
           ),
-    [abChanges, shownB, tab, ed.switching, lockedBlocks],
+    [abChanges, shownB, tab, ed.switching, lockedBlocks, abLive, ab.health?.anchors],
   );
   // 原版里改了一块被 B 改过的块：就地说一句「版本 B 里这块不会跟着变」（每块一次）
   const warnedBlocks = useRef(new Set<string>());
@@ -254,7 +261,7 @@ function EditorBody({
   const selection = handle?.selection() ?? null;
   const selectedTop = selection && handle && canvasMarks.length ? blockIn(handle.frame(handle.focusFrame())?.document, selection, new Set(handle.layerItems().map((i) => i.ptId))) : null;
   const layerMarks: LayerAbMarks | undefined = useMemo(
-    () => (abChanges ? { byId: new Map(canvasMarks.map((m) => [m.id, m.label])), removed: shownB ? abChanges.filter((c) => c.change === "removed").map((c) => ({ id: c.id, name: c.name })) : [] } : undefined),
+    () => (abChanges ? { byId: new Map(canvasMarks.map((m) => [m.id, m.short ?? m.label])), removed: shownB ? abChanges.filter((c) => c.change === "removed").map((c) => ({ id: c.id, name: c.name })) : [] } : undefined),
     [abChanges, canvasMarks, shownB],
   );
   const toPublish = useCallback(() => {

@@ -61,8 +61,9 @@ export const abWinRuleSchema = z
   .object({
     // 下限 30：Ptengine 判胜固定要求每版至少 30 个达成（shared/abtests/winrule.ts AB_MIN_GOAL_UU），设得更低也判不出
     minConversions: z.number().int().min(30).max(1_000_000),
+    // 天数与胜率门槛就是 Ptengine 记录上的 calculateDays / calculateConfidence（4.0 发布时写过去，两边判胜同一口径）：Ptengine 存整数（tinyint，百分数）
     minDays: z.number().int().min(1).max(365),
-    minWinRate: z.number().min(50).max(99.9),
+    minWinRate: z.number().int().min(50).max(99),
   })
   .strict();
 export type AbWinRule = z.infer<typeof abWinRuleSchema>;
@@ -92,6 +93,17 @@ export function defaultAbSettings(goal: AbGoal | null): AbTestSettings {
   return { hypothesis: "", traffic: { ...AB_DEFAULT_TRAFFIC }, goal, winRule: { ...AB_DEFAULT_WIN_RULE }, antiFlicker: true };
 }
 
+/** 判胜条件逐项读：哪一项不合法只把那一项退回默认，人设的其余几项（天数、胜率门槛）留着 */
+function winRuleOf(raw: unknown, d: AbWinRule): AbWinRule {
+  const r = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const shape = abWinRuleSchema.shape;
+  const one = <K extends keyof AbWinRule>(k: K): AbWinRule[K] => {
+    const x = shape[k].safeParse(r[k]);
+    return x.success ? (x.data as AbWinRule[K]) : d[k];
+  };
+  return { minConversions: one("minConversions"), minDays: one("minDays"), minWinRate: one("minWinRate") };
+}
+
 /** 库里的设置读出来：坏数据按默认补齐（不让一行坏数据拖垮列表）；多余的键丢掉 */
 export function settingsOfRow(raw: string | null | undefined): AbTestSettings {
   let v: unknown = null;
@@ -111,7 +123,7 @@ export function settingsOfRow(raw: string | null | undefined): AbTestSettings {
     hypothesis: pick(z.string().max(2000), o.hypothesis, base.hypothesis),
     traffic: pick(abTrafficSchema, o.traffic, base.traffic),
     goal: pick(abGoalSchema.nullable(), o.goal, null),
-    winRule: pick(abWinRuleSchema, o.winRule, base.winRule),
+    winRule: winRuleOf(o.winRule, base.winRule),
     antiFlicker: pick(z.boolean(), o.antiFlicker, true),
   };
 }

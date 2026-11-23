@@ -493,7 +493,7 @@ function WinRuleFields({ rule, disabled, onSave }: { rule: AbWinRule; disabled: 
       <span className="text-caption font-medium text-ink">{t("判胜条件")}</span>
       {row("minConversions", t("每个版本至少达成"), t("次"), "1")}
       {row("minDays", t("至少运行"), t("天"), "1")}
-      {row("minWinRate", t("胜率达到"), "%", "0.1")}
+      {row("minWinRate", t("胜率达到"), "%", "1")}
       <p className="m-0 text-micro text-ink-3">{t("胜率：按现在的数据，一个版本比另一个更好的把握有多大。门槛越高越不容易判错，要的样本也越多。")}</p>
       <p className={cn("m-0 text-micro", err ? "text-err-fg" : "text-ink-3")} role={err ? "alert" : undefined}>
         {err ?? t("这些条件都满足才判出胜者。")}

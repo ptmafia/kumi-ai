@@ -439,7 +439,7 @@ test("Ptengine：表格（columns + rows）摊成按列名取值的记录；按�
   assert.equal(src("ptengine_site_daily").rangeChunkDays, undefined, "按日期分组的整段取（标准动作 31 天一块）");
 });
 
-test("Ptengine：业务名指标（访问次数、跳出率按访问加权、留资数 / 留资率）；活动参数（UTM）是实体，按天的活动访问与留资都连到它；没有预设写动作", () => {
+test("Ptengine：业务名指标（访问次数、跳出率按访问加权、留资数 / 留资率）；活动参数（UTM）是实体，按天的活动访问与留资都连到它；没有预设写动作", async () => {
   const d = frag("ptengine");
   const m = (n: string) => metricsOf(d).find((x) => x.name === n)!;
   assert.deepEqual([m("site_bounce_rate").numerator, m("site_bounce_rate").denominator], ["site_bounced", "site_visits"]);
@@ -461,6 +461,9 @@ test("Ptengine：业务名指标（访问次数、跳出率按访问加权、留
     assert.deepEqual([t.origin, t.storage, t.sources ?? []], ["native", "stored", []], n);
   }
   assert.equal(d.types.find((x) => x.name === "ab_test")!.owner?.property, "owner", "判出胜者的提醒发给负责人（建测试的人）");
+  // 数据包升级的「待处理」说明靠这张表认出只带原生类型的升级（shared/ontology/pack-upgrade.ts）
+  const { PACK_NATIVE_TYPES } = await import("../shared/ontology/pack-upgrade.ts");
+  assert.deepEqual([...(PACK_NATIVE_TYPES.ptengine ?? [])].sort(), d.types.filter((x) => x.origin === "native").map((x) => x.name).sort());
   assert.deepEqual(d.actions, [], "Ptengine MCP 只开放读取：不预设动作");
   // 站点从 List-Profiles 里选；目标从 List-Catalog(goals) 里选，参数要先有站点
   const site = packOf("ptengine").settings.find((x) => x.key === "ptengine_profile_id")!;

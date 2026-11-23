@@ -162,7 +162,7 @@ export function LayersPanel({ session, locked, componentsKey, abMarks }: { sessi
             >
               <span className="min-w-0 flex-1 truncate">{labelOf(item)}</span>
               {depth === 0 && abMarks?.byId.get(item.ptId) && (
-                <span className="ml-1 shrink-0 text-micro font-normal text-accent-ink" data-lp-layer-ab={item.ptId}>
+                <span className="ml-1 max-w-[65%] min-w-0 shrink-0 truncate text-micro font-normal text-accent-ink" title={abMarks.byId.get(item.ptId)} data-lp-layer-ab={item.ptId}>
                   {abMarks.byId.get(item.ptId)}
                 </span>
               )}

@@ -4827,6 +4827,19 @@
     zh: "等这一次做完（看测试视图的 running），再开始下一步；它停在某一步失败时可以重试。"
     en: "Wait for it to finish (see running in the test view), then start the next step. If it stopped at a step, retry it."
     ja: "完了するまで待ってから（テストビューの running を確認）次の操作を始めてください。途中で止まった場合は再試行できます。"
+- code: abtest_stop_has_winner
+  kind: api
+  status: 409
+  source: server/abtests/running.ts
+  troubleshoot: null
+  meaning:
+    zh: "这个 A/B 测试已经判出胜者，停止时不能记结论「未判出胜者」。details.winner 是胜出的版本。"
+    en: "This A/B test already has a winner, so stopping can't record the conclusion \"no winner\". details.winner is the winning version."
+    ja: "この A/B テストはすでに勝者が判定されているため、停止時に結論「勝者なし」は記録できません。details.winner が勝ったバージョンです。"
+  action:
+    zh: "停止时不记结论（conclusion: false），或用推全版本 B / 保留原版并结束来收尾。"
+    en: "Stop without a conclusion (conclusion: false), or finish by rolling out version B / keeping the original and ending."
+    ja: "結論を記録せずに停止する（conclusion: false）か、バージョン B の全体反映 / オリジナルを維持して終了で締めくくってください。"
 - code: abtest_running_blocked
   kind: api
   status: 409

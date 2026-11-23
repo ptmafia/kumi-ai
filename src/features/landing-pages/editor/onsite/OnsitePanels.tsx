@@ -139,12 +139,15 @@ export function OnsiteSettingsPanel({ handle, editable, onClose, placement }: { 
     <SidePanel title={t("弹窗设置")} attr="data-onsite-settings" onClose={onClose}>
       <fieldset disabled={!editable} className="m-0 min-w-0 border-0 p-0">
         <Section title={t("出现位置")} hint={placement.locked ?? (sticky ? t("悬浮条悬浮在页面上，不推开页面内容。位置随投放规则保存，不在 ⌘Z 里。") : t("弹窗按真实尺寸叠在页面上。位置随投放规则保存，不在 ⌘Z 里。"))}>
-          <Segmented<Pos>
-            aria-label={t("出现位置")}
-            value={POS_OF[f.position] ?? "center"}
-            onChange={(v) => !placement.busy && !placement.locked && placement.onPick(v)}
-            options={sticky ? [{ value: "top", label: t("顶部") }, { value: "bottom", label: t("底部") }] : [{ value: "center", label: t("居中") }, { value: "br", label: t("右下角") }]}
-          />
+          {/* 投放中：位置在「更新投放」里改——选项置灰点不动，说明在提示行 */}
+          <fieldset disabled={!!placement.locked} data-onsite-placement-locked={placement.locked ? "" : undefined} className={cn("m-0 min-w-0 border-0 p-0", placement.locked && "opacity-60")}>
+            <Segmented<Pos>
+              aria-label={t("出现位置")}
+              value={POS_OF[f.position] ?? "center"}
+              onChange={(v) => !placement.busy && !placement.locked && placement.onPick(v)}
+              options={sticky ? [{ value: "top", label: t("顶部") }, { value: "bottom", label: t("底部") }] : [{ value: "center", label: t("居中") }, { value: "br", label: t("右下角") }]}
+            />
+          </fieldset>
         </Section>
         {!sticky && (
           <Section title={t("遮罩（PC）")} hint={t("遮罩盖住页面、让访客先看弹窗；点遮罩关闭更友好。")}>

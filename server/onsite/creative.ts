@@ -324,7 +324,7 @@ export const onsiteCreativeAdapter: ModuleAdapter<unknown> = {
       // 位置是投放规则的一项（rules.placement，与冲突检查同一份）：用 { placement } 改，写进规则（只在草稿 / 已停止），不进创意修订、不在撤销里
       // i18n-ignore：给模型看的拒绝原因
       if (fc && "position" in fc) fail(400, "位置不在 frame 里改：用 { placement: \"center\" | \"bottom_right\" }（悬浮条 \"top\" | \"bottom\"）写进投放规则", undefined, { code: "onsite_position_in_rules" });
-      let placement: { before: string; after: string } | null = null;
+      let placement: { before: string; after: string; at: number } | null = null;
       if (pc) {
         const form = cur.row.form as OnsiteForm;
         // i18n-ignore：给模型看的拒绝原因
@@ -332,18 +332,21 @@ export const onsiteCreativeAdapter: ModuleAdapter<unknown> = {
         const rules = parseRules(cur.row.rules);
         if (!rules) fail(409, "这条的投放规则读不出来，先在「投放」里改好规则", undefined, { code: "onsite_rules_invalid" });
         if (rules!.placement !== pc) {
-          await (await import("./rules.ts")).setOnsiteTargeting(ctx, id, { rules: { ...rules!, placement: pc as never } }, ui);
-          placement = { before: rules!.placement, after: pc };
+          const r = await (await import("./rules.ts")).setOnsiteTargeting(ctx, id, { rules: { ...rules!, placement: pc as never } }, ui);
+          placement = { before: rules!.placement, after: pc, at: r.view.updatedAt };
         }
       }
       const envelope = resolveFrame({ ...cur.doc.envelope, ...(fc ?? {}) });
-      const w = await writeCreative(ctx, id, baseRev, { ...cur.doc, envelope }, { label, source: "ai", sessionId: meta?.sessionId ?? null, record: false });
       const changed = Object.keys(fc ?? {}).filter((k) => JSON.stringify((cur.doc.envelope as Record<string, unknown>)[k]) !== JSON.stringify((envelope as Record<string, unknown>)[k]));
+      // 位置事件走自己的序号（规则的 updatedAt），不占创意修订号：只改位置不写创意、不记修订
+      const placed = placement ? { placement: placement.after, placementBefore: placement.before, placementAt: placement.at } : {};
       const summary = [
         ...(changed.length ? [translate(ui, msg("改了弹窗设置：{list}"), { list: changed.join("、") })] : []),
         ...(placement ? [translate(ui, msg("位置改成了 {placement}：写进投放规则，不在撤销里"), { placement: placement.after })] : []),
       ];
-      return { rev: w.rev, summary: summary.length ? summary : [translate(ui, "没有变化")], event: { frame: true, envelope: w.doc.envelope, ...(placement ? { placement: placement.after, placementBefore: placement.before } : {}) } };
+      if (!changed.length) return { rev: cur.rev, summary: summary.length ? summary : [translate(ui, "没有变化")], event: placed };
+      const w = await writeCreative(ctx, id, baseRev, { ...cur.doc, envelope }, { label, source: "ai", sessionId: meta?.sessionId ?? null, record: false });
+      return { rev: w.rev, summary, event: { frame: true, envelope: w.doc.envelope, ...placed } };
     }
     const { requireGolden } = await import("../landing-pages/core.ts");
     await requireGolden();

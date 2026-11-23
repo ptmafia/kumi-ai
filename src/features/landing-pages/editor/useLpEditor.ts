@@ -29,7 +29,7 @@ import { createStore, mediaRewriteOps, openEditor, type EditorSession } from "./
 import { FORM_COMPONENT_ID, kumiFormCanvasEntry } from "./kumiFormComponent";
 import { createLibraryRequests } from "./libraryRequests";
 import { getOnsiteCreative, checkOnsiteCreative, saveOnsiteCreative } from "@/features/onsite/api";
-import { hasCloseButton, onsiteStructureProblem, resolveFrame, type OnsiteCheck, type OnsiteCreativeView, type OnsiteFrame } from "../../../../shared/onsite/creative.ts";
+import { hasCloseButton, onsiteStructureProblem, POSITION_OF_PLACEMENT, resolveFrame, type OnsiteCheck, type OnsiteCreativeView, type OnsiteFrame } from "../../../../shared/onsite/creative.ts";
 import { onsiteEnvelopeHost, type OnsiteHost } from "./onsite/onsiteHost";
 import { decodeOnsiteDraft, encodeOnsiteDraft, sameEnvelope } from "./onsite/onsiteDraft";
 
@@ -84,6 +84,7 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0],
   /** 弹窗画布：这条站内触达的创意视图（名字、形式、权限、依据、目标） */
   const [onsiteView, setOnsiteView] = useState<OnsiteCreativeView | null>(null);
   /** AI 改了位置（投放规则）：宿主页给提示与撤回 */
+  const placementSeen = useRef(0);
   const placementNotice = useRef<(after: string, before: string | null) => void>(() => {});
   const setPlacementNotice = useCallback((fn: (after: string, before: string | null) => void) => void (placementNotice.current = fn), []);
   /** 点了弹窗空白处：宿主打开「弹窗设置」 */
@@ -540,18 +541,22 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0],
       const s = sessionRef.current;
       // 弹窗画布：AI 改了弹窗设置（{ frame }，事件带新信封）——接得上就先接修订号与草稿值，信封等这一轮结束、解锁后 commitEnvelope（进撤销栈），不重开编辑器
       const frameEnv = onsite ? (e as { envelope?: unknown }).envelope : undefined;
-      if (frameEnv && s) {
-        if (e.rev <= draft.rev) return;
-        if (e.baseRev !== draft.rev || draft.status !== "saved") return void reload().catch(() => {});
-        pendingEnvelope.current = resolveFrame(frameEnv);
-        // AI 同一笔改了位置（写进投放规则）：位置不在信封历史里，宿主马上就地重画，宿主页给提示（带撤回）
-        const ev = e as { placement?: string; placementBefore?: string };
-        if (ev.placement) {
-          const pos = resolveFrame(frameEnv).position;
+      // AI 改了位置（写进投放规则，序号是规则的 updatedAt，不占创意修订号）：位置不在信封历史里，宿主马上就地重画，宿主页给提示（带撤回）
+      const ev = e as { placement?: string; placementBefore?: string; placementAt?: number };
+      if (onsite && ev.placement && typeof ev.placementAt === "number" && ev.placementAt > placementSeen.current) {
+        placementSeen.current = ev.placementAt;
+        const pos = POSITION_OF_PLACEMENT[ev.placement];
+        if (pos !== undefined) {
           positionRef.current = pos;
           hostRef.current?.setPosition(pos);
           placementNotice.current(ev.placement, ev.placementBefore ?? null);
         }
+      }
+      if (onsite && ev.placement && !frameEnv) return;
+      if (frameEnv && s) {
+        if (e.rev <= draft.rev) return;
+        if (e.baseRev !== draft.rev || draft.status !== "saved") return void reload().catch(() => {});
+        pendingEnvelope.current = resolveFrame(frameEnv);
         const v = encodeOnsiteDraft({ source: s.handle.getHtml(), envelope: envNow(s.handle), backdrop: backdropRef.current });
         editorHtml.current = v;
         draft.adopt(e.rev, v);

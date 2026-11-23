@@ -512,8 +512,8 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
       const r = await loc.adapter.applyChange(ctx, loc.id, p.baseRev, change, label, { sessionId: t.sessionId, ...part });
       // 修订记在哪份资产下：版本 B 记在 A/B 测试名下（revisionAssetId），其余是这份资产
       const revAsset = r.revisionAssetId ?? before.revisionAssetId ?? loc.id;
-      // 写成了待采用候选（企划）：定稿没变，不记修订；采用时才是一笔修订
-      if (!r.candidate) await recordRevision(t.ctx, { assetId: revAsset, rev: r.rev, label, source: "ai", snapshot: before.snapshot, sessionId: t.sessionId });
+      // 写成了待采用候选（企划）：定稿没变，不记修订；采用时才是一笔修订。修订号没动（例如站内触达只改了投放规则里的位置）同样不记
+      if (!r.candidate && r.rev !== before.rev) await recordRevision(t.ctx, { assetId: revAsset, rev: r.rev, label, source: "ai", snapshot: before.snapshot, sessionId: t.sessionId });
       emitEdited(t, eventLoc(loc, revAsset), r.rev, p.baseRev, label, { ...r.event, ...(part ? { pageId: loc.id } : {}) });
       return ok({ id: loc.id, module: loc.module, rev: r.rev, summary: r.summary, ...(part ? { variant: "b", abTestId: revAsset } : {}), ...(r.candidate ? { candidate: r.candidate } : {}) });
     }),

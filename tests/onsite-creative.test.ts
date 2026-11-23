@@ -484,6 +484,35 @@ test("creative revision undoable", async () => {
   assert.equal((moved.event as any).placementBefore, "center");
   assert.equal((moved.event as any).envelope.maskVisible, false);
   assert.equal(JSON.parse((await repo(OnsiteMessages).findOneBy({ id }))!.rules as string).placement, "bottom_right");
+  assert.equal(typeof (moved.event as any).placementAt, "number", "位置事件有自己的序号（规则的 updatedAt）");
+  // 只改位置：不写创意、修订号不动、不新增修订（经 module_edit 工具层）；事件只带位置，不带信封
+  const revN = (await creative(id)).rev;
+  const revsN = await repo(ModuleRevisions).count({ where: { assetId: id } });
+  const only = await A.applyChange(ctx, id, revN, { placement: "center" }, "回到居中");
+  assert.equal(only.rev, revN);
+  assert.equal((only.event as any).envelope, undefined);
+  assert.equal((only.event as any).placementBefore, "bottom_right");
+  const out3: Record<string, any> = {};
+  script = calls([[{ name: "module_edit", args: { id, baseRev: revN, label: "换到右下角", change: { placement: "bottom_right" } }, id: "m1" }]], out3);
+  await app.waitRun((await start(id, "换到右下角")).runId);
+  assert.equal(out3.m1.ok, true, JSON.stringify(out3.m1));
+  assert.equal(out3.m1.rev, revN, "修订号只在创意内容变化时增加");
+  assert.equal((await creative(id)).rev, revN);
+  assert.equal(await repo(ModuleRevisions).count({ where: { assetId: id } }), revsN, "只改位置不新增修订");
+  assert.equal(JSON.parse((await repo(OnsiteMessages).findOneBy({ id }))!.rules as string).placement, "bottom_right");
+  // 投放中：module_edit { placement } 被拒（与界面同一条 onsite_live_edit），规则不动；界面那条路径（PUT targeting）同样被拒
+  await repo(OnsiteMessages).update({ id }, { status: "live" });
+  const out4: Record<string, any> = {};
+  script = calls([[{ name: "module_edit", args: { id, baseRev: revN, label: "回到居中", change: { placement: "center" } }, id: "m2" }]], out4);
+  await app.waitRun((await start(id, "回到居中")).runId);
+  assert.equal(out4.m2.ok, false, JSON.stringify(out4.m2));
+  assert.equal(out4.m2.error, "onsite_live_edit", JSON.stringify(out4.m2));
+  const view = (await app.request(`/onsite-messages/${id}`)).body;
+  const put = await app.request(`/onsite-messages/${id}/targeting`, "PUT", { baseUpdatedAt: view.updatedAt, rules: { ...view.rules, placement: "center" } });
+  assert.equal(put.status, 409);
+  assert.equal(put.body.code, "onsite_live_edit");
+  assert.equal(JSON.parse((await repo(OnsiteMessages).findOneBy({ id }))!.rules as string).placement, "bottom_right", "投放中位置没动");
+  await repo(OnsiteMessages).update({ id }, { status: "draft" });
 });
 
 test("提示词预算：站内触达的搭建会话系统提示词 ≤ 8,100 tokens、不比落地页搭建长；onsite-messaging 按需加载（在技能目录里、不进系统提示正文），落地页专有工具与技能不挂", async (t) => {

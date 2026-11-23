@@ -321,6 +321,7 @@ let lastPage = null;
 try {
   browser = await chromium.launch({ executablePath: CHROME, headless: true });
   await ui();
+  await liveLockUi();
   if (MODEL) await modelUi();
 } catch (e) {
   failed = true;
@@ -721,6 +722,38 @@ async function ui() {
   check("英文界面：顶栏没有残留中文", !/[一-鿿]/.test(enText.replace(/试用装只剩 300 份/, "")), enText);
   await shot(en.page, "en-01-popup-canvas");
   await en.c.close();
+}
+
+/** 投放中：弹窗设置里的「出现位置」置灰点不动、提示行写明去「更新投放」；界面调的同一个接口（PUT targeting）409 onsite_live_edit；规则不动 */
+async function liveLockUi() {
+  const before = JSON.parse((await pgQuery(`SELECT rules FROM onsite_messages WHERE id = $1`, [popup.id]))[0].rules).placement;
+  await pgQuery(`UPDATE onsite_messages SET status = 'live' WHERE id = $1`, [popup.id]);
+  const { c, page } = await openCtx(1440, 900);
+  try {
+    await openOnsite(page, popup.id);
+    await page.click("[data-onsite-settings-toggle]");
+    await page.waitForSelector("[data-onsite-settings]");
+    const st = await page.evaluate(() => {
+      const fs = document.querySelector("[data-onsite-settings] [data-onsite-placement-locked]");
+      return { locked: !!fs, disabled: !!fs?.disabled, radiosDisabled: [...(fs?.querySelectorAll("[role=radio]") ?? [])].every((b) => b.matches(":disabled")), hint: document.querySelector("[data-onsite-settings]").textContent.includes("投放中的位置在「更新投放」里改") };
+    });
+    const other = before === "center" ? "右下角" : "居中";
+    await page.click(`[data-onsite-settings] [role=radio]:has-text("${other}")`, { force: true }).catch(() => {});
+    await sleep(1200);
+    const toast = await page.evaluate(() => [...document.querySelectorAll("[data-sonner-toast]")].map((t) => t.textContent).join(" | "));
+    const put = await page.evaluate(async ({ id, ws }) => {
+      const h = { "content-type": "application/json", "x-workspace-id": ws };
+      const v = await (await fetch(`/api/onsite-messages/${id}`, { headers: h })).json();
+      const r = await fetch(`/api/onsite-messages/${id}/targeting`, { method: "PUT", headers: h, body: JSON.stringify({ baseUpdatedAt: v.updatedAt, rules: { ...v.rules, placement: v.rules.placement === "center" ? "bottom_right" : "center" } }) });
+      return { status: r.status, code: (await r.json().catch(() => ({}))).code };
+    }, { id: popup.id, ws });
+    const after = JSON.parse((await pgQuery(`SELECT rules FROM onsite_messages WHERE id = $1`, [popup.id]))[0].rules).placement;
+    check("投放中：「出现位置」置灰点不动、提示行写明在「更新投放」里改；点了没有「位置改好了」；界面调的接口 409 onsite_live_edit；规则没动", st.locked && st.disabled && st.radiosDisabled && st.hint && !/位置改好了/.test(toast) && put.status === 409 && put.code === "onsite_live_edit" && after === before, JSON.stringify({ st, toast, put, before, after }));
+    await shot(page, "1440-22-live-placement-locked");
+  } finally {
+    await pgQuery(`UPDATE onsite_messages SET status = 'draft' WHERE id = $1`, [popup.id]);
+    await c.close();
+  }
 }
 
 /**

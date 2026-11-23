@@ -180,6 +180,8 @@ async function writeRow(ctx: Context, row: LandingPageRow, patch: Partial<Landin
   const { isUniqueViolation, getDataSource } = await import("../db/data-source.ts");
   /** 事务里读到的域名所绑档案（部署时按 place.profileAssetId 注入的追踪代码可能已经过时） */
   let liveProfile: string | null | undefined;
+  /** markPublished 记下的「地址变了 / 下线了」：提交之后再让站内触达对齐 */
+  let moved = false;
   try {
     await transaction(async () => {
       // 先按 id 顺序锁住涉及的全部域名行（pg；发到的、下线 / 离开的）：与改 404 页 / 设跳转 / 删除域名串行（评审 M-4）
@@ -207,7 +209,7 @@ async function writeRow(ctx: Context, row: LandingPageRow, patch: Partial<Landin
       }
       if (o.release)
         await repo(LandingPages).createQueryBuilder().update().set({ domainId: null, path: null }).where(`id = :id AND "workspaceId" = :ws AND "publishedVersion" IS NULL`, { id: o.release, ws: ctx.workspaceId }).execute();
-      if (o.cas) await markPublished(ctx, row, patch, o.rebase ?? null, o.promote ?? null);
+      if (o.cas) moved = await markPublished(ctx, row, patch, o.rebase ?? null, o.promote ?? null);
       else await repo(LandingPages).update({ id: row.id, workspaceId: ctx.workspaceId }, { ...patch, updatedAt: now() });
       if (o.publishVersion !== undefined) await repo(LandingPageVersions).update({ pageId: row.id, version: o.publishVersion }, await liveFields(row, o.publishVersion, next.publishedUrl ?? null));
       // C4：页面下线或离开原来的域名时，它若是那个域名的 404 页就清掉（路径表随 bump 重写）
@@ -223,6 +225,7 @@ async function writeRow(ctx: Context, row: LandingPageRow, patch: Partial<Landin
     }
     throw e;
   }
+  if (moved) await followAddress(ctx, row.id);
   let out: { status: "synced" | "queued" | "skipped"; retryAt?: number } | null = null;
   // 提交后逐个域名同步：一个出错（数据库也好）不影响另一个，改排 domain_sync 稍后整份写
   for (const id of touched) {
@@ -407,8 +410,9 @@ export async function redeployLive(ctx: Context, pageId: string, ui: Locale = "z
  * 记下新的线上版本：只在线上版本还是读到的那个时写（并发发布时后到的 409 stale_rev）。
  * 换版本 / 地址 / 下线时还要核对页面没有进入发布的 A/B 测试：先锁住页面行（pg；sqlite 单写者）再查——与「测试转入发布」（server/abtests/service.ts transitionAbTest
  * 同样先锁页面行、核对线上版本还是对照组）串行，前面的 assertNoLiveTest 只是快速失败，这里才是定论。被拦下时这次已经部署出去的内容由调用方撤回（restoreFrozen）。
+ * 返回地址是否变了（换域名 / 路径、下线）：变了的由调用方在事务提交之后调 followAddress。
  */
-async function markPublished(ctx: Context, row: LandingPageRow, patch: Partial<LandingPageRow>, rebase: LiveRebase | null = null, promote: PromoteRelease | null = null): Promise<void> {
+async function markPublished(ctx: Context, row: LandingPageRow, patch: Partial<LandingPageRow>, rebase: LiveRebase | null = null, promote: PromoteRelease | null = null): Promise<boolean> {
   const versionChanged = "publishedVersion" in patch && (patch.publishedVersion ?? null) !== (row.publishedVersion ?? null);
   const placeChanged = ("domainId" in patch && (patch.domainId ?? null) !== (row.domainId ?? null)) || ("path" in patch && (patch.path ?? null) !== (row.path ?? null));
   const { getDataSource } = await import("../db/data-source.ts");
@@ -430,13 +434,20 @@ async function markPublished(ctx: Context, row: LandingPageRow, patch: Partial<L
     log.warn("[landing-pages] 已经部署出去，但记录线上版本时被别的发布抢先了（线上以最后一次部署为准）", { pageId: row.id, patch: { publishedVersion: patch.publishedVersion, host: patch.host } });
     staleRev(cur?.draftRev ?? row.draftRev);
   }
-  // 地址变了（换域名 / 路径、下线、离开客户域名）：投在这一页上的站内触达按现在的地址对齐——跟着新地址更新 Ptengine 的页面规则，或（页面不在客户域名上了）停止 / 从规则里去掉这一页
-  // （server/onsite/publish.ts pageAddressChanged；对话框与 module_publish 确认卡事先写明了这些后果；后台、可恢复，不影响这次发布）
+  // 地址变了（换域名 / 路径、下线、离开客户域名）：由调用方在事务提交之后调 followAddress（站内触达按现在的地址对齐）
   const unpublished = "publishedVersion" in patch && patch.publishedVersion == null && row.publishedVersion != null;
-  if (placeChanged || unpublished) {
-    const { userLocale } = await import("../forms/service.ts");
-    await (await import("../onsite/publish.ts")).pageAddressChanged(ctx, row.id, await userLocale(ctx.userId).catch(() => "zh" as Locale)).catch((e) => log.warn("[landing-pages] 页面换了地址，站内触达没排上跟着更新", { pageId: row.id, err: e instanceof Error ? e.message : String(e) }));
-  }
+  return placeChanged || unpublished;
+}
+
+/**
+ * 页面地址变了之后（事务已提交）：投在这一页上的站内触达按现在的地址对齐——跟着新地址更新 Ptengine 的页面规则，或（页面不在客户域名上了）停止 / 从规则里去掉这一页
+ * （server/onsite/publish.ts pageAddressChanged；对话框与 module_publish 确认卡事先写明了这些后果；没对齐的排可恢复任务，不影响这次发布）。
+ * 不能在写页面行的事务里调：对齐要读提交后的地址，出错也不能连累发布（pg 事务会被置为 aborted）。
+ */
+async function followAddress(ctx: Context, pageId: string): Promise<void> {
+  const { userLocale } = await import("../forms/service.ts");
+  const ui = await userLocale(ctx.userId).catch(() => "zh" as Locale);
+  await (await import("../onsite/publish.ts")).followPageAddress(ctx, pageId, ui);
 }
 
 async function afterChange(ctx: Context, pageId: string, ui: Locale): Promise<void> {
@@ -479,7 +490,7 @@ export async function publishPage(ctx: Context, id: string, o: { version?: numbe
   // 不在域名上、也不离开域名：与原来完全一样
   try {
     if (!place && !row.domainId) {
-      await markPublished(ctx, row, { publishedVersion: v.version, publishedUrl: d.url, host: d.host }, rebase, promote);
+      if (await markPublished(ctx, row, { publishedVersion: v.version, publishedUrl: d.url, host: d.host }, rebase, promote)) await followAddress(ctx, row.id);
       await repo(LandingPageVersions).update({ pageId: row.id, version: v.version }, await liveFields(row, v.version, d.url));
     }
     // 涉及客户域名：版本发布时间与页面记录同一事务写（路径表的 lastmod 要读到它；写库失败一起回滚）
@@ -516,7 +527,7 @@ export async function unpublishPage(ctx: Context, id: string, ui: Locale): Promi
   await takeDown({ host: row.host, id: row.id });
   try {
     if (row.domainId) await writeRow(ctx, row, { publishedVersion: null, publishedUrl: null }, { cas: true });
-    else await markPublished(ctx, row, { publishedVersion: null, publishedUrl: null });
+    else if (await markPublished(ctx, row, { publishedVersion: null, publishedUrl: null })) await followAddress(ctx, row.id);
   } catch (e) {
     await restoreFrozen(ctx, row.id, e, ui);
   }

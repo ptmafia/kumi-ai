@@ -930,6 +930,46 @@ test("page address change follows with confirmer and unpublish stops：换地址
   assert.equal(await repo(Audit).count({ where: { target: a, action: "onsite_message.stop" } }), 1);
 });
 
+test("page address follow runs after commit and recovers：对齐在写页面行的事务提交之后做——对齐时数据库报错（注入触发器）发布照样成功、地址写进库，排上可恢复任务 onsite_page_follow，之后再对齐跟上新地址", async () => {
+  const prof = await seedProfile("对齐出错档案", []);
+  const domainId = await activeDomain("lp.kumi-osp-follow.com", prof.id);
+  const p = await domainPage(domainId, "/follow", "对齐出错页");
+  const id = (await app.request("/onsite-messages", "POST", { start: "sentence", brief: "对齐出错", target: { pageId: p.id }, name: "对齐出错" })).body.id as string;
+  await writeCreative(id, "看看这一页");
+  await publish([id]);
+  const live = await pump(id);
+  assert.equal(live.status, "live");
+  // 注入：改站内触达行一律报错（reconcilePages 的状态迁移写不进去）
+  const { getDataSource } = await import("../server/db/data-source.ts");
+  const ds = getDataSource();
+  const pgDb = ds.options.type !== "better-sqlite3";
+  if (pgDb) {
+    await ds.query(`CREATE OR REPLACE FUNCTION kumi_test_onsite_boom() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'injected onsite failure'; END $$ LANGUAGE plpgsql`);
+    await ds.query(`CREATE TRIGGER kumi_test_onsite_boom BEFORE UPDATE ON onsite_messages FOR EACH ROW EXECUTE FUNCTION kumi_test_onsite_boom()`);
+  } else await ds.query(`CREATE TRIGGER kumi_test_onsite_boom BEFORE UPDATE ON onsite_messages BEGIN SELECT RAISE(ABORT, 'injected onsite failure'); END`);
+  let moved: Awaited<ReturnType<typeof app.request>>;
+  try {
+    moved = await app.request(`/landing-pages/${p.id}/publish`, "POST", { domainId, path: "/follow-moved" });
+  } finally {
+    await ds.query(pgDb ? `DROP TRIGGER kumi_test_onsite_boom ON onsite_messages` : `DROP TRIGGER kumi_test_onsite_boom`);
+    if (pgDb) await ds.query(`DROP FUNCTION kumi_test_onsite_boom()`);
+  }
+  assert.equal(moved.status, 200, moved.text);
+  const url = String(moved.body.url).replace(/[?#].*$/, "");
+  const { LandingPages } = await import("../server/db/entities.ts");
+  assert.equal((await repo(LandingPages).findOneBy({ id: p.id }))!.path, "/follow-moved", "页面行已提交");
+  assert.equal((await rowOf(id)).status, "live", "当场没对齐上");
+  const job = await repo(ScheduledJobs).findOne({ where: { workspaceId: ws, kind: "onsite_page_follow", key: p.id } });
+  assert.ok(job && job.nextRunAt > Date.now(), "排上稍后再对齐");
+  // 到点：再对齐一次 → 跟着新地址更新
+  await sched._tickSchedulerOnce(job!.nextRunAt + 1_000);
+  assert.equal(await repo(ScheduledJobs).count({ where: { workspaceId: ws, kind: "onsite_page_follow", key: p.id } }), 0, "对齐上了，任务删掉");
+  const f = await pump(id);
+  assert.equal(f.status, "live", JSON.stringify(f.progress));
+  assert.deepEqual(pageCond(engageOf(live.engageId)!), [url]);
+  assert.equal(JSON.parse((await rowOf(id)).publishedSpec!).pageUrls[p.id], url);
+});
+
 test("stop from failed update and discard checks Ptengine：更新停在半路可以直接停止；放弃停在「开始投放」的发布时当场读 Ptengine——在投放 / 读不到只给重试；恢复时记录没了或排期已过按已停止收尾；记录没了再发布换下一代幂等键", async () => {
   // 更新停在半路 → 停止卡（forced 同一份）→ 已停止
   const id = await siteOnsite("更新半路停止", "popup", "更新半路", "/update-stop");

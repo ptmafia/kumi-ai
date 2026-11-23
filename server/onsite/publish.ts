@@ -59,7 +59,7 @@ import {
 } from "../../shared/onsite/publish.ts";
 import type { OnsiteTargetingInput } from "../../shared/onsite/api.ts";
 import type { OnsiteRecordInput, OnsiteEngageDetail, OnsiteEngageTarget } from "../integrations/ptengine/engage/onsite.ts";
-import { ONSITE_JOB, ONSITE_SYNC_JOB } from "./jobs.ts";
+import { ONSITE_JOB, ONSITE_PAGE_FOLLOW_JOB, ONSITE_SYNC_JOB } from "./jobs.ts";
 
 const JOB_TIMEOUT_MS = 5 * 60_000;
 
@@ -1149,14 +1149,37 @@ export async function onsitePageLines(ctx: Context, pageId: string, kind: "move"
 }
 
 /**
- * 页面换了地址 / 下线 / 离开了客户域名（server/landing-pages/publish.ts markPublished 之后）：投在这一页上的几条按现在的页面地址对齐（reconcilePages）。
+ * 页面换了地址 / 下线 / 离开了客户域名（server/landing-pages/publish.ts 写页面行的事务提交之后）：投在这一页上的几条按现在的页面地址对齐（reconcilePages）。
  * 页面对话框与 module_publish 确认卡已经写明影响（「会跟着新地址更新」/「下线会同时停止它们」），人确认的就是这些后果：
  *   跟着更新用上一次确认发布 / 更新的人的身份写 Ptengine（他不在工作空间了用改页面的人，并审计）；下线导致的停止用下线的人。
+ * 有哪一条没对齐上（读写出错）就整页排一次可恢复任务 onsite_page_follow 稍后再对齐（对齐按当时的地址比对，重复做无副作用）。不抛错：不影响这次发布。
  */
-export async function pageAddressChanged(ctx: Context, pageId: string, ui: Locale): Promise<void> {
-  for (const o of await onsiteOnPage(ctx.workspaceId, pageId)) {
-    await reconcilePages(ctx.workspaceId, o.id, { userId: ctx.userId, ui, pageId }).catch((e) => log.warn("[onsite] 页面换了地址，这条没排上对齐", { id: o.id, pageId, err: e instanceof Error ? e.message : String(e) }));
+export async function followPageAddress(ctx: Context, pageId: string, ui: Locale): Promise<void> {
+  try {
+    await pageAddressChanged(ctx.workspaceId, pageId, { userId: ctx.userId, ui });
+  } catch (e) {
+    log.warn("[onsite] 页面换了地址，站内触达没对齐上，排后台再对齐", { pageId, err: e instanceof Error ? e.message : String(e) });
+    const { ensureJob, schedulerNow } = await import("../engine/scheduler.ts");
+    await ensureJob(ctx.workspaceId, ONSITE_PAGE_FOLLOW_JOB, pageId, schedulerNow() + PAGE_FOLLOW_RETRY_MS, { by: ctx.userId, ui } satisfies PageFollowPayload).catch((err) =>
+      log.warn("[onsite] 排页面地址对齐任务失败", { pageId, err: err instanceof Error ? err.message : String(err) }),
+    );
   }
+}
+
+type PageFollowPayload = { by: string; ui: Locale };
+/** 当场没对齐上时多久之后再试（再失败由定时任务按它的退避重试） */
+const PAGE_FOLLOW_RETRY_MS = 60_000;
+
+/** 投在这一页上的每一条都试一次；有没对齐上的，全部试完后抛出第一个错误 */
+async function pageAddressChanged(workspaceId: string, pageId: string, mover: { userId: string; ui: Locale }): Promise<void> {
+  let first: unknown = null;
+  for (const o of await onsiteOnPage(workspaceId, pageId)) {
+    await reconcilePages(workspaceId, o.id, { ...mover, pageId }).catch((e) => {
+      log.warn("[onsite] 页面换了地址，这条没对齐上", { id: o.id, pageId, err: e instanceof Error ? e.message : String(e) });
+      first ??= e;
+    });
+  }
+  if (first) throw first;
 }
 
 /**
@@ -1511,6 +1534,16 @@ export async function registerOnsitePublishJob(): Promise<void> {
       const p = parsePayload(job.payload);
       if (!p) return { nextRunAt: null };
       return runJob(sys, job.key, p, o.signal);
+    },
+  });
+  // 页面换地址后当场没对齐上的：再对齐一次（出错抛出，按定时任务的退避重试）
+  registerJobKind(ONSITE_PAGE_FOLLOW_JOB, {
+    timeoutMs: 60_000,
+    async handler(sys, job) {
+      const p = jsonOfRow<Partial<PageFollowPayload>>(job.payload, {});
+      if (typeof p.by !== "string" || !p.by) return { nextRunAt: null };
+      await pageAddressChanged(sys.workspaceId, job.key, { userId: p.by, ui: p.ui ?? "zh" });
+      return { nextRunAt: null };
     },
   });
 }

@@ -19,13 +19,14 @@ export const ONSITE_LIVE: readonly OnsiteStatus[] = ["publishing", "scheduled", 
 
 /**
  * 合法的状态转移（服务端 transitionOnsite 只按这张表放行）：
- *   draft → publishing（人确认发布卡后）；publishing → scheduled | live（发布成功，按排期）| draft（还没在 Ptengine 建成就失败，退回草稿可重试）；
+ *   draft → publishing（人确认发布卡后）；publishing → scheduled | live（发布成功，按排期）| draft（第一次发布、还没在 Ptengine 建成就失败，退回草稿可重试）
+ *   | stopped（停止后「重新开始」又没发成，回到已停止）；
  *   scheduled → live（到开始时间，同步）| updating | stopped；live → updating | stopped（停止或排期结束，同步）；
  *   updating → live | scheduled（更新投放完成或失败回原状态，错误记在行上）；stopped → publishing（「重新开始」，再走发布卡）。
  */
 export const ONSITE_TRANSITIONS: Readonly<Record<OnsiteStatus, readonly OnsiteStatus[]>> = {
   draft: ["publishing"],
-  publishing: ["scheduled", "live", "draft"],
+  publishing: ["scheduled", "live", "draft", "stopped"],
   scheduled: ["live", "updating", "stopped"],
   live: ["updating", "stopped"],
   updating: ["live", "scheduled"],
@@ -107,21 +108,32 @@ export function onsiteNeeds(audience: OnsiteAudience, rules: unknown): OnsiteNee
   return { audience: audience.source !== "all", jsTrigger: start.kind === "page_event", abTest: ab.enabled === true };
 }
 
-/** 库里的人群读出来：坏数据按全部访客（不让一行坏数据拖垮列表） */
-export function audienceOfRow(raw: string | null | undefined): OnsiteAudience {
-  let v: unknown = null;
+const audienceSchema = z.union([
+  z.object({ source: z.literal("all") }).strict(),
+  z.object({ source: z.literal("segment"), segment: segmentRefSchema }).strict(),
+  z.object({ source: z.literal("persona"), persona: personaRefSchema, segment: segmentRefSchema.nullable() }).strict(),
+  // 条件的写法由 Task 28 定义与校验；这里只认外形
+  z.object({ source: z.literal("condition"), conditions: z.array(z.unknown()) }).strict(),
+]);
+
+/**
+ * 严格读人群（前提检查、发布用）：库里那一格不是合法的人群就返回 null——调用方给原因码拒绝（onsite_audience_invalid），
+ * 绝不能把读坏的人群当成「全部访客」投出去。
+ */
+export function parseAudience(raw: string | null | undefined): OnsiteAudience | null {
+  let v: unknown;
   try {
-    v = JSON.parse(raw || "null");
+    v = JSON.parse(raw ?? "");
   } catch {
-    v = null;
+    return null;
   }
-  const o = v && typeof v === "object" ? (v as Record<string, unknown>) : {};
-  const seg = segmentRefSchema.safeParse(o.segment);
-  if (o.source === "segment" && seg.success) return { source: "segment", segment: seg.data };
-  const per = personaRefSchema.safeParse(o.persona);
-  if (o.source === "persona" && per.success) return { source: "persona", persona: per.data, segment: seg.success ? seg.data : null };
-  if (o.source === "condition" && Array.isArray(o.conditions)) return { source: "condition", conditions: o.conditions };
-  return { source: "all" };
+  const r = audienceSchema.safeParse(v);
+  return r.success ? (r.data as OnsiteAudience) : null;
+}
+
+/** 宽松读人群（只给展示）：读坏了按全部访客显示，不让一行坏数据拖垮详情；前提检查与发布一律用 parseAudience */
+export function audienceForDisplay(raw: string | null | undefined): OnsiteAudience {
+  return parseAudience(raw) ?? { source: "all" };
 }
 
 /** 库里的 JSON 列读出来（坏数据给默认值） */

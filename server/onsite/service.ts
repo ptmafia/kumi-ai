@@ -9,9 +9,9 @@
  * - 状态转移（transitionOnsite）一律条件写，只按 shared/onsite/schema.ts 的转移表放行；阶段与错误记在行上，资产摘要同步改写。
  * - 回收站：发布中 / 已排期 / 投放中 / 更新投放中的不能进回收站、不能彻底删除（409 onsite_live，先停止）；档案有这样的站内触达时也不能进回收站。
  */
-import { In } from "typeorm";
+import { In, IsNull } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { Assets, Domains, ModuleRevisions, OntoObjects, OnsiteMessages, type OnsiteMessageRow } from "../db/entities.ts";
+import { Assets, Domains, ModuleRevisions, OntoObjects, OnsiteMessages, PtengineProfiles, type OnsiteMessageRow } from "../db/entities.ts";
 import { audit, authorize, fail, now, requireEdit, transaction, type Context } from "../store";
 import { createAsset, getAsset } from "../assets/repo.ts";
 import { lockTree } from "../assets/paths.ts";
@@ -20,7 +20,7 @@ import { coveredBy, isHostError, normalizeHost } from "../../shared/domains/host
 import {
   ONSITE_KIND,
   ONSITE_LIVE,
-  audienceOfRow,
+  audienceForDisplay,
   canOnsiteTransition,
   createOnsiteSchema,
   jsonOfRow,
@@ -74,12 +74,13 @@ function errorView(raw: string | null, ui: Locale): OnsiteError | null {
 
 export async function onsiteView(ctx: Context, id: string, ui: Locale = "zh"): Promise<OnsiteView> {
   const { asset, row } = await loadOnsite(ctx, id, "view");
-  const prof = await repo(Assets).findOne({ where: { id: row.profileAssetId, workspaceId: ctx.workspaceId }, select: { id: true, name: true, deletedAt: true } });
+  // 档案名只给看得到档案的人（看不到、在回收站里、不在了都是 null）
+  const prof = await getAsset(asUser(ctx), row.profileAssetId, { need: "view", kinds: ["ptengine_profile"], withData: false }).catch(() => null);
   return {
     ...summaryOf(asset.name, row),
     start: row.start as OnsiteStart,
     brief: row.brief,
-    audience: audienceOfRow(row.audience),
+    audience: audienceForDisplay(row.audience),
     personaRef: (() => {
       const r = personaRefSchema.safeParse(jsonOfRow(row.personaRef, null));
       return r.success ? r.data : null;
@@ -88,7 +89,7 @@ export async function onsiteView(ctx: Context, id: string, ui: Locale = "zh"): P
     siteUrl: row.siteUrl,
     siteCheck: (row.siteCheck as OnsiteSiteCheck | null) ?? null,
     rules: jsonOfRow<unknown>(row.rules, {}),
-    profile: { id: row.profileAssetId, sid: row.sid, name: prof && !prof.deletedAt ? prof.name : null },
+    profile: { id: row.profileAssetId, sid: row.sid, name: prof?.name ?? null },
     engageId: row.engageId,
     engageVersion: (row.engageVersion as OnsiteEngageVersion | null) ?? null,
     creativeRev: row.creativeRev,
@@ -131,44 +132,58 @@ export function normalizeSiteUrl(raw: string): { url: string; host: string } {
 
 /**
  * 这个目标落到哪个档案（新建对话框预判与建草稿共用；只读库，不调 Ptengine）：
- *   页面 → 页面所在域名绑的档案；网址 → 工作空间里同名域名绑的档案 → 采集域名覆盖这个主机名的档案（只有一个时）；都推不出时只有一个能看到的档案就是它。
+ *   页面 → 页面所在域名绑的档案；推不出（页面还没发布到域名 / 域名没绑档案）时只有一个能看到的档案就是它，否则让人选。
+ *   网址 → 工作空间里同名域名绑的档案（在回收站里的不算）→ 采集域名覆盖这个主机名的档案（coveredBy；看不到的档案也算进来）：
+ *   恰好一个能看到的档案覆盖 → 它；覆盖它的档案里有调用者看不到的 → hidden（不能替人猜）；推不出（第三方站点、谁都不覆盖、多个覆盖）→ profile: null + 候选，让人确认，
+ *   **不用「工作空间里只有一个档案」兜底**——客户站网址可能根本不是这个档案的站点。
  */
 export async function profileFor(ctx: Context, target: OnsiteTarget): Promise<Resolved> {
-  const { visibleProfiles } = await import("../integrations/ptengine/profiles.ts");
+  const { visibleProfiles, domainsOf } = await import("../integrations/ptengine/profiles.ts");
   const visible = await visibleProfiles(ctx);
   const brief = (p: (typeof visible)[number]): ProfileBrief => ({ id: p.asset.id, name: p.asset.name, sid: p.row.sid });
-  let pageId: string | null = null;
-  let siteUrl: string | null = null;
-  let domainProfile: string | null = null;
-  let via: "page_domain" | "site_domain" = "page_domain";
-  let covering: typeof visible = [];
+  const visibleIds = new Set(visible.map((p) => p.asset.id));
+  /** 档案在、不在回收站，调用者看不看得到 */
+  const standing = async (id: string): Promise<"visible" | "hidden" | "gone"> => {
+    if (visibleIds.has(id)) return "visible";
+    const a = await repo(Assets).findOne({ where: { id, workspaceId: ctx.workspaceId }, select: { id: true, deletedAt: true } });
+    return a && !a.deletedAt ? "hidden" : "gone";
+  };
   if ("pageId" in target) {
     const { loadPage } = await import("../landing-pages/service.ts");
     const { row } = await loadPage(ctx, target.pageId, "view");
-    pageId = row.id;
-    if (row.domainId) domainProfile = (await repo(Domains).findOne({ where: { id: row.domainId, workspaceId: ctx.workspaceId }, select: { id: true, profileAssetId: true } }))?.profileAssetId ?? null;
-  } else {
-    const s = normalizeSiteUrl(target.url);
-    siteUrl = s.url;
-    via = "site_domain";
-    domainProfile = (await repo(Domains).findOne({ where: { host: s.host, workspaceId: ctx.workspaceId }, select: { id: true, profileAssetId: true } }))?.profileAssetId ?? null;
-    if (!domainProfile) {
-      const { domainsOf } = await import("../integrations/ptengine/profiles.ts");
-      covering = visible.filter((p) => coveredBy(s.host, domainsOf(p.row)));
+    const base = { pageId: row.id, siteUrl: null };
+    const bound = row.domainId ? ((await repo(Domains).findOne({ where: { id: row.domainId, workspaceId: ctx.workspaceId }, select: { id: true, profileAssetId: true } }))?.profileAssetId ?? null) : null;
+    if (bound) {
+      const st = await standing(bound);
+      if (st === "visible") {
+        const p = brief(visible.find((x) => x.asset.id === bound)!);
+        return { ...base, profile: p, via: "page_domain", candidates: [p], hidden: false };
+      }
+      if (st === "hidden") return { ...base, profile: null, via: "page_domain", candidates: [], hidden: true };
     }
+    if (visible.length === 1) return { ...base, profile: brief(visible[0]), via: "only", candidates: [brief(visible[0])], hidden: false };
+    return { ...base, profile: null, via: null, candidates: visible.map(brief), hidden: false };
   }
-  const base = { pageId, siteUrl };
-  if (domainProfile) {
-    const p = visible.find((x) => x.asset.id === domainProfile);
-    // 域名绑的档案在回收站里：当作推不出（下面让人选）；看不到（没分享给调用者）：推出来了但不能用
-    const prof = await repo(Assets).findOne({ where: { id: domainProfile, workspaceId: ctx.workspaceId }, select: { id: true, deletedAt: true } });
-    if (p) return { ...base, profile: brief(p), via, candidates: [brief(p)], hidden: false };
-    if (prof && !prof.deletedAt) return { ...base, profile: null, via, candidates: [], hidden: true };
+  const s = normalizeSiteUrl(target.url);
+  const base = { pageId: null, siteUrl: s.url };
+  const bound = (await repo(Domains).findOne({ where: { host: s.host, workspaceId: ctx.workspaceId }, select: { id: true, profileAssetId: true } }))?.profileAssetId ?? null;
+  if (bound) {
+    const st = await standing(bound);
+    if (st === "visible") {
+      const p = brief(visible.find((x) => x.asset.id === bound)!);
+      return { ...base, profile: p, via: "site_domain", candidates: [p], hidden: false };
+    }
+    if (st === "hidden") return { ...base, profile: null, via: "site_domain", candidates: [], hidden: true };
   }
-  if (covering.length === 1) return { ...base, profile: brief(covering[0]), via: "covered", candidates: [brief(covering[0])], hidden: false };
-  if (covering.length > 1) return { ...base, profile: null, via: null, candidates: covering.map(brief), hidden: false };
-  if (visible.length === 1) return { ...base, profile: brief(visible[0]), via: "only", candidates: [brief(visible[0])], hidden: false };
-  return { ...base, profile: null, via: null, candidates: visible.map(brief), hidden: false };
+  // 采集域名覆盖：工作空间里所有不在回收站的档案都算（看不到的也算——命中了就不能替人猜）
+  const all = await repo(PtengineProfiles).find({ where: { workspaceId: ctx.workspaceId }, select: { id: true, domains: true } });
+  const live = await repo(Assets).find({ where: { workspaceId: ctx.workspaceId, kind: "ptengine_profile", deletedAt: IsNull() }, select: { id: true } });
+  const liveIds = new Set(live.map((a) => a.id));
+  const covering = all.filter((r) => liveIds.has(r.id) && coveredBy(s.host, domainsOf(r)));
+  if (covering.some((r) => !visibleIds.has(r.id))) return { ...base, profile: null, via: null, candidates: [], hidden: true };
+  const seen = visible.filter((p) => covering.some((r) => r.id === p.asset.id));
+  if (seen.length === 1) return { ...base, profile: brief(seen[0]), via: "covered", candidates: [brief(seen[0])], hidden: false };
+  return { ...base, profile: null, via: null, candidates: (seen.length ? seen : visible).map(brief), hidden: false };
 }
 
 /** 新建对话框预判（GET /onsite-messages/profile-for） */
@@ -212,7 +227,10 @@ export async function createOnsiteDraft(ctx: Context, raw: CreateOnsiteInput, ui
   const input = createOnsiteSchema.parse(raw);
   const start = await checkedStart(ctx, input);
   const r = await profileFor(ctx, input.target);
-  if (r.hidden) fail(409, "这个页面所在的域名属于一个你看不到的 Ptengine 档案：请向档案的所有者要查看权限", undefined, { code: "onsite_profile_hidden" });
+  if (r.hidden) {
+    if (r.pageId) fail(409, "这个页面所在的域名属于一个你看不到的 Ptengine 档案：请向档案的所有者要查看权限", undefined, { code: "onsite_profile_hidden", details: { target: "page" } });
+    fail(409, "这个网址属于一个你看不到的 Ptengine 档案（它的域名或采集范围包含这个网址）：请向档案的所有者要查看权限", undefined, { code: "onsite_profile_hidden", details: { target: "url" } });
+  }
   let profile = r.profile;
   if (input.profileId) {
     // 推出来了：选的必须一致（属于且只属于一个档案）；推不出：必须是候选之一
@@ -327,9 +345,11 @@ export async function beforeTrashOnsite(ctx: Context, id: string): Promise<void>
  * Ptengine 里 Kumi 建的记录（停止后的）由 Task 29 在这里经内部写门禁一起删（engage 适配器），删不掉时整个删除不做。
  */
 export async function purgeOnsiteRows(ctx: Context, id: string): Promise<void> {
-  const row = await repo(OnsiteMessages).findOneBy({ id, workspaceId: ctx.workspaceId });
-  if (row && ONSITE_LIVE.includes(row.status as OnsiteStatus)) live(row.status);
+  // 状态读与删除在目录结构锁的同一个事务里：与「从已停止重新开始」（transitionOnsite 也在这把锁里核对）串行，不会删掉刚转进发布的那条
   await transaction(async () => {
+    await lockTree(ctx.workspaceId);
+    const row = await repo(OnsiteMessages).findOne({ where: { id, workspaceId: ctx.workspaceId }, select: { id: true, status: true } });
+    if (row && ONSITE_LIVE.includes(row.status as OnsiteStatus)) live(row.status);
     await repo(ModuleRevisions).delete({ workspaceId: ctx.workspaceId, assetId: id });
     await repo(OnsiteMessages).delete({ id, workspaceId: ctx.workspaceId });
   });

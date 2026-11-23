@@ -948,14 +948,14 @@
 
 **Files**：
 - 新建：`server/onsite/{service,prereq,api}.ts`、`shared/onsite/{schema,api}.ts`
-- 新迁移：`onsite_messages`（id = 资产 id、workspaceId、profileAssetId、sid、engageId、engageVersion、kind `popup|sticky_bar`、status、creativeSha、creativeRev、rules（JSON）、audience（来源 + 引用）、personaRef、pageRefs、publishedRev、idemKey、阶段与错误、时间戳）
+- 新迁移：`onsite_messages`（id = 资产 id、workspaceId、profileAssetId、sid、engageId、engageVersion、form `popup|sticky_bar`（形式；不叫 kind，免得与资产类型混淆）、status、creativeSha、creativeRev、rules（JSON）、audience（来源 + 引用）、personaRef、pageRefs、publishedRev、idemKey、阶段与错误、时间戳）
 - 改：`server/assets/{codecs,repo,api,hooks}.ts`（资产类型 `onsite_message`，类型名「站内触达」，默认工作空间可见，进回收站）、`src/features/assets/{assetIcon,library}.ts`、`src/app/assetRoute.ts`、`server/config.ts` + `.env.example`（`PTENGINE_ONSITE_V5`，默认关）、`docs/API.md`、`docs/DATABASE.md`
 
 **Produces**：
 - `createOnsiteDraft(ctx, { start: "segment" | "persona" | "sentence", ref?, target: { pageId } | { url } })`：建草稿资产（不调 Ptengine）。
 - 档案归属：由页面所在域名或客户站网址推出（`coveredBy`）；推不出时要求选择；一条属于且只属于一个档案。
 - `onsitePrereq(ctx, draft)`：档案连接、套餐能力（`campaigns`、`useCampaignUserGroupAndSession`、`useCampaignJSTrigger`、`useCampaignAbTest`，读不到时按 Ptengine 返回的错误映射）、Kumi 页在档案域名上（复用 `analysisState`）、客户站追踪代码（Task 28）、主机名在采集范围。每项给原因码与动作。
-- 状态：`draft → publishing → scheduled | live → updating → stopped`，阶段与错误记在行上。
+- 状态：`draft → publishing → scheduled | live → updating → stopped`，阶段与错误记在行上。转移表（`shared/onsite/schema.ts ONSITE_TRANSITIONS`）：draft→publishing；publishing→scheduled | live | draft（第一次发布没建成）| stopped（停止后重新开始又没发成）；scheduled→live | updating | stopped；live→updating | stopped；updating→live | scheduled；stopped→publishing。
 
 **测试**（`tests/onsite-model.test.ts`）：
 - `draft from segment persona sentence`

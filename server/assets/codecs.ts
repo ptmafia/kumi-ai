@@ -116,10 +116,10 @@ export function defaultVisibility(kind: AssetKind, data: any): Visibility {
     case "ptengine_profile":
     // 客户域名（设计 2026-11-22-domains §3.8）：看得到就能把页面发上去（发布要求对页面 edit、对域名 view）；改档案、删除要编辑权限
     case "domain":
-      return "view";
-    // 站内触达（设计 §9.13）：投放是团队协作的营销资产，默认工作空间成员可编辑（查看者按角色封顶只读），可改可见范围；发布 / 停止另有确认卡
+    // 站内触达（设计 §9.13「默认工作空间可见」）：团队都能看到哪些弹窗 / 悬浮条在对访客说话（避免同页同人群重复投放），
+    // 但它直接影响真实访客——改与发布要显式给到编辑权限 + 编辑者以上，与 A/B 测试（跟随页面）、落地页（默认私有）同样不让「人人可改」成为默认
     case "onsite_message":
-      return "edit";
+      return "view";
     default:
       return "private";
   }

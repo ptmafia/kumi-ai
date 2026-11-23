@@ -167,7 +167,7 @@ test("draft from segment persona sentence：三个起点各建一条草稿（不
   assert.equal(seg.name, "站内触达草稿");
   const row = (await repo(Assets).findOneBy({ id: seg.id }))!;
   assert.equal(row.kind, "onsite_message");
-  assert.equal(row.visibility, "edit", "默认工作空间成员可编辑");
+  assert.equal(row.visibility, "view", "默认工作空间成员可查看（改与发布要显式给编辑权限）");
   assert.deepEqual(JSON.parse(row.summary!), { form: "popup", status: "draft", profileAssetId: prof.id });
   // 人群对象不在 / 删了：404；起点与引用对不上：400
   const gone = await app.request("/onsite-messages", "POST", { start: "segment", ref: { ontologyId: onto.id, oid: "oo_nope" }, target: { url: "https://brand-uk.com/" } });
@@ -220,7 +220,18 @@ test("draft from segment persona sentence：三个起点各建一条草稿（不
   assert.equal(seen.body.permission, "view", "查看者按角色封顶只读");
   const editor = await app.addMember("editor");
   const ed = await app.request(`/onsite-messages/${sen.id}`, "GET", undefined, editor);
-  assert.equal(ed.body.permission, "edit");
+  assert.equal(ed.body.permission, "view", "编辑者也只是能看：要改得有人显式给编辑权限");
+  assert.equal((await app.request(`/assets/${sen.id}/sharing`, "PUT", { visibility: "edit" })).status, 200);
+  assert.equal((await app.request(`/onsite-messages/${sen.id}`, "GET", undefined, editor)).body.permission, "edit");
+  // 第三方站点（谁的采集域名都不覆盖）：就算工作空间只有一个档案也不替人猜，要人确认
+  const third = await app.request("/onsite-messages", "POST", { start: "sentence", brief: "x", target: { url: "https://thirdparty-shop.net/" } });
+  assert.equal(third.status, 409, third.text);
+  assert.equal(third.body.code, "onsite_profile_required");
+  assert.deepEqual(third.body.details.candidates.map((c: any) => c.id), [prof.id]);
+  const pfThird = (await app.request(`/onsite-messages/profile-for?url=${encodeURIComponent("https://thirdparty-shop.net/")}`)).body;
+  assert.equal(pfThird.profile, null);
+  assert.equal(pfThird.via, null);
+  assert.equal((await create({ start: "sentence", brief: "x", target: { url: "https://thirdparty-shop.net/" }, profileId: prof.id })).profile.id, prof.id);
   // 资产库里列得出来（「类型」筛选此时还不出现站内触达，Task 30 接）
   const listed = await app.request(`/assets?kind=onsite_message&flat=1`);
   assert.ok((listed.body.items as any[]).some((x) => x.id === sen.id));
@@ -292,6 +303,23 @@ test("profile derived from page domain or url：页面 → 域名的档案；网
   const hid = await app.request("/onsite-messages", "POST", { start: "sentence", brief: "x", target: { pageId: hp } }, editor);
   assert.equal(hid.status, 409, hid.text);
   assert.equal(hid.body.code, "onsite_profile_hidden");
+  assert.equal(hid.body.details.target, "page");
+  // 看不到的档案的采集域名覆盖这个网址：同样不能用（不替人猜）；网址的说法不同
+  const hidUrl = await app.request("/onsite-messages", "POST", { start: "sentence", brief: "x", target: { url: "https://shop.secret.com/" } }, editor);
+  assert.equal(hidUrl.status, 409, hidUrl.text);
+  assert.equal(hidUrl.body.code, "onsite_profile_hidden");
+  assert.equal(hidUrl.body.details.target, "url");
+  const hidEn = await app.request("/onsite-messages", "POST", { start: "sentence", brief: "x", target: { url: "https://shop.secret.com/" } }, { ...editor, headers: { "x-locale": "en" } });
+  assert.match(hidEn.body.message ?? hidEn.body.error ?? hidEn.text, /This URL belongs to a Ptengine profile you can't see/);
+  // 同名域名绑的档案在回收站里：不算，往下按采集域名覆盖推（这里 D 站覆盖 → D）
+  const T = await seedProfile("回收站里的站", []);
+  const D = await seedProfile("D 站", ["binned-host.com"]);
+  await activeDomain("lp.binned-host.com", T.id);
+  await repo(Assets).update({ id: T.id }, { deletedAt: Date.now() });
+  const viaBin = (await app.request(`/onsite-messages/profile-for?url=${encodeURIComponent("https://lp.binned-host.com/")}`)).body;
+  assert.equal(viaBin.profile.id, D.id);
+  assert.equal(viaBin.via, "covered");
+  await repo(Assets).update({ id: T.id }, { deletedAt: null });
   // 看不到的页面：404
   const priv = await newPage("私有页");
   assert.equal((await app.request("/onsite-messages", "POST", { start: "sentence", brief: "x", target: { pageId: priv } }, editor)).status, 404);
@@ -395,6 +423,9 @@ test("prereq reasons and actions：档案不在 / 回收站 / 看不到 / 需要
   pr = await prereq(site.id, editor);
   assert.equal(pr.code, "onsite_no_profile");
   assert.equal(pr.reason, "no_access");
+  const hiddenView = (await app.request(`/onsite-messages/${site.id}`, "GET", undefined, editor)).body;
+  assert.equal(hiddenView.profile.name, null, "看不到档案的人拿不到档案名");
+  assert.equal((await app.request(`/onsite-messages/${site.id}`)).body.profile.name, "前提站");
   assert.deepEqual(pr.actions.map((a: any) => [a.kind, a.allowed]), [["request_access", false]]);
   await repo(Assets).update({ id: P.id }, { visibility: "view", deletedAt: Date.now() });
   pr = await prereq(site.id);
@@ -423,13 +454,58 @@ test("package capability gates：查不到套餐 / 施策数 0 / 施策数到上
     clearLiveCache();
     return prereq(m.id);
   };
-  // 查不到套餐
+  // 新套餐体系里没有这个档案（getProfileNpPackageInfo 返回 null）≠ 没权限：旧套餐也查不到 → 按旧规则放行（不说「升级」）
   let pr = await check(() => void backend.packages.set(P.sid, null));
-  assert.equal(pr.code, "onsite_plan_excludes_onsite");
-  assert.equal(pr.reason, "no_package");
-  assert.deepEqual(kinds(pr), ["upgrade_plan", "recheck_plan"]);
-  assert.match(pr.actions[0].href, new RegExp(P.sid));
+  assert.equal(pr.ok, true, JSON.stringify(pr));
+  assert.equal(pr.planState, "legacy_unknown");
   assert.equal(pr.plan, null);
+  // 旧套餐读得到：按旧套餐映射——按人群投放、JS 触发旧规则不设门；A/B 看 useABTest；施策数同口径
+  backend.legacyPackages.set(P.sid, { campaigns: 5, useABTest: false });
+  await repo(OnsiteMessages).update({ id: m.id }, { audience: JSON.stringify({ source: "segment", segment: { ontologyId: "ontology_x", oid: "oo_x" } }), rules: JSON.stringify({ pages: [], start: { kind: "page_event" } }) });
+  pr = await check(() => undefined);
+  assert.equal(pr.ok, true, JSON.stringify(pr));
+  assert.equal(pr.planState, "read");
+  assert.equal(pr.plan.scheme, "legacy");
+  assert.deepEqual([pr.plan.audience, pr.plan.jsTrigger, pr.plan.abTest, pr.plan.campaigns, pr.plan.monthlyViewUsers], [true, true, false, 5, null]);
+  await repo(OnsiteMessages).update({ id: m.id }, { rules: JSON.stringify({ pages: [], ab: { enabled: true } }) });
+  pr = await check(() => undefined);
+  assert.equal(pr.code, "onsite_plan_excludes_ab", "旧套餐的 A/B 按 useABTest");
+  backend.legacyPackages.set(P.sid, { campaigns: 5, useABTest: true });
+  pr = await check(() => undefined);
+  assert.equal(pr.ok, true);
+  backend.legacyPackages.set(P.sid, { campaigns: 2, campaignsUsed: 2, useABTest: true });
+  pr = await check(() => undefined);
+  assert.equal(pr.code, "onsite_plan_campaign_limit");
+  backend.legacyPackages.set(P.sid, { campaigns: 0, useABTest: true });
+  pr = await check(() => undefined);
+  assert.equal(pr.code, "onsite_plan_excludes_onsite");
+  assert.equal(pr.reason, "no_campaigns");
+  backend.legacyPackages.delete(P.sid);
+  await repo(OnsiteMessages).update({ id: m.id }, { audience: JSON.stringify({ source: "all" }), rules: JSON.stringify({ pages: [] }) });
+  // A/B 测试共用同一份读法：旧套餐的 abTest 来自 useABTest，查不到旧套餐是 legacy_unknown（不是「不含」）
+  {
+    const { ptxPackageOf } = await import("../server/integrations/ptengine/package.ts");
+    const { loadProfile } = await import("../server/integrations/ptengine/profiles.ts");
+    const lp = await loadProfile(ctx, P.id, "view");
+    clearLiveCache();
+    assert.equal((await ptxPackageOf(ctx, lp)).state, "legacy_unknown");
+    backend.legacyPackages.set(P.sid, { campaigns: -1, useABTest: true });
+    const r = await ptxPackageOf(ctx, lp, { fresh: true });
+    assert.ok(r.state === "read" && r.pkg.scheme === "legacy" && r.pkg.abTest === true && r.pkg.campaigns === -1);
+    backend.packages.set(P.sid, { useCampaignAbTest: false });
+    const n = await ptxPackageOf(ctx, lp, { fresh: true });
+    assert.ok(n.state === "read" && n.pkg.scheme === "np" && n.pkg.abTest === false, "新套餐体系按 useCampaignAbTest");
+    backend.legacyPackages.delete(P.sid);
+  }
+  // 人群读不出来（库里那一格坏了）：先拦，不当成全部访客；详情照常显示
+  await repo(OnsiteMessages).update({ id: m.id }, { audience: '{"source":"segment"}' });
+  pr = await check(() => void backend.packages.set(P.sid, {}));
+  assert.equal(pr.code, "onsite_audience_invalid");
+  assert.deepEqual(kinds(pr), ["use_all_visitors"]);
+  assert.deepEqual((await app.request(`/onsite-messages/${m.id}`)).body.audience, { source: "all" }, "展示宽松读");
+  await repo(OnsiteMessages).update({ id: m.id }, { audience: "not json" });
+  assert.equal((await check(() => undefined)).code, "onsite_audience_invalid");
+  await repo(OnsiteMessages).update({ id: m.id }, { audience: JSON.stringify({ source: "all" }) });
   // 施策数上限 0
   pr = await check(() => void backend.packages.set(P.sid, { campaigns: 0 }));
   assert.equal(pr.code, "onsite_plan_excludes_onsite");
@@ -590,6 +666,9 @@ test("purge clears row：草稿彻底删除连同明细与创意修订一起删�
   assert.equal(await OS.transitionOnsite(ws, m2.id, "draft", "publishing"), true);
   assert.equal(await OS.transitionOnsite(ws, m2.id, "publishing", "live"), true);
   assert.equal(await OS.transitionOnsite(ws, m2.id, "live", "stopped"), true);
+  // 停止后「重新开始」又没发成：回到已停止
+  assert.equal(await OS.transitionOnsite(ws, m2.id, "stopped", "publishing"), true);
+  assert.equal(await OS.transitionOnsite(ws, m2.id, "publishing", "stopped"), true);
   assert.equal((await app.request(`/assets/${m2.id}?purge=1`, "DELETE")).status, 200);
   assert.equal(await repo(OnsiteMessages).count({ where: { id: m2.id } }), 0);
   // 草稿不拦档案进回收站

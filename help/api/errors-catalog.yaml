@@ -5029,9 +5029,9 @@
   source: server/onsite/service.ts
   troubleshoot: null
   meaning:
-    zh: "页面（或网址）所在的域名绑定的 Ptengine 档案你看不到，站内触达只能投在这个档案上，所以建不了。"
-    en: "The page's (or URL's) domain is bound to a Ptengine profile you can't see. The on-site message can only run on that profile, so it can't be created."
-    ja: "ページ（または URL）のドメインに紐づく Ptengine プロファイルを閲覧できません。Web 接客はそのプロファイルでしか配信できないため作成できません。"
+    zh: "站内触达要投的目标属于一个你看不到的 Ptengine 档案，所以建不了（details.target）：page = 页面所在的域名绑定了这个档案；url = 网址的主机名是绑定了这个档案的域名，或在这个档案的采集范围里。"
+    en: "The target belongs to a Ptengine profile you can't see, so the on-site message can't be created (details.target): page = the page's domain is bound to that profile; url = the URL's host is a domain bound to that profile, or is in that profile's tracking scope."
+    ja: "配信先が閲覧できない Ptengine プロファイルに属しているため作成できません（details.target）。page = ページのドメインがそのプロファイルに紐づいている、url = URL のホストがそのプロファイルに紐づくドメインか、その計測範囲に含まれています。"
   action:
     zh: "请档案的所有者把档案分享给你（至少可查看），再新建。"
     en: "Ask the profile's owner to share it with you (at least view access), then create it again."
@@ -5068,7 +5068,7 @@
   source: server/onsite/service.ts
   troubleshoot: null
   meaning:
-    zh: "从页面 / 网址推不出档案（没有域名绑定、采集域名都不覆盖，或有多个档案覆盖），要人选一个；details.candidates 是可选的档案。"
+    zh: "从页面 / 网址推不出档案（页面没发布到绑了档案的域名、网址是第三方站点或没有档案的采集域名覆盖它、有多个档案覆盖），要人确认选一个；details.candidates 是可选的档案。"
     en: "The profile can't be derived from the page or URL (no bound domain, no covering tracking domain, or several profiles cover it), so one must be chosen; details.candidates lists the options."
     ja: "ページ / URL からプロファイルを判定できません（紐づくドメインがない、計測ドメインがカバーしていない、または複数がカバーしている）。details.candidates から選んでください。"
   action:

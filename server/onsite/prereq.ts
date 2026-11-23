@@ -18,7 +18,7 @@ import { getAsset } from "../assets/repo.ts";
 import { rateLimit } from "../cluster/ratelimit.ts";
 import { ptengineOnsiteV5, ptengineV5PublishSids } from "../config.ts";
 import { coveredBy } from "../../shared/domains/host.ts";
-import { audienceOfRow, jsonOfRow, onsiteNeeds, type OnsiteEngageVersion, type OnsiteSiteCheck } from "../../shared/onsite/schema.ts";
+import { jsonOfRow, onsiteNeeds, parseAudience, type OnsiteEngageVersion, type OnsiteSiteCheck } from "../../shared/onsite/schema.ts";
 import type { OnsitePlanCaps, OnsitePrereq, OnsitePrereqAction, OnsitePrereqCode, OnsiteTargetView } from "../../shared/onsite/api.ts";
 import type { AnalysisStateKind } from "../../shared/landing-pages/block-metrics.ts";
 import type { LoadedProfile } from "../integrations/ptengine/profiles.ts";
@@ -55,6 +55,7 @@ async function nameOf(userId: string | null | undefined): Promise<{ name: string
 }
 
 const capsOf = (pkg: PtxPackage): OnsitePlanCaps => ({
+  scheme: pkg.scheme,
   campaigns: pkg.campaigns,
   campaignsUsed: pkg.campaignsUsed,
   audience: pkg.audience,
@@ -84,7 +85,9 @@ export async function recheckOnsitePrereq(ctx: Context, id: string): Promise<Ons
 async function prereqOf(ctx: Context, asset: Awaited<ReturnType<typeof getAsset>>, row: OnsiteMessageRow, o: { fresh?: boolean }): Promise<OnsitePrereq> {
   const ws = ctx.workspaceId;
   const rules = jsonOfRow<unknown>(row.rules, {});
-  const needs = onsiteNeeds(audienceOfRow(row.audience), rules);
+  // 人群严格读：读坏了给原因码拒绝，绝不当成全部访客
+  const audience = parseAudience(row.audience);
+  const needs = onsiteNeeds(audience ?? { source: "all" }, rules);
   const editor = ROLE_RANK[ctx.role] >= ROLE_RANK.editor;
   const member = ROLE_RANK[ctx.role] >= ROLE_RANK.member;
   const msgEdit = editor && canEdit(asset.permission);
@@ -95,6 +98,7 @@ async function prereqOf(ctx: Context, asset: Awaited<ReturnType<typeof getAsset>
   let profile: OnsitePrereq["profile"] = null;
   let plan: OnsitePlanCaps | null = null;
   let planCheckedAt: number | null = null;
+  let planState: OnsitePrereq["planState"] = null;
   const out = (code: OnsitePrereqCode | null, reason: string | null, actions: OnsitePrereqAction[], engageVersion: OnsiteEngageVersion | null = null): OnsitePrereq => ({
     id: row.id,
     ok: code === null,
@@ -106,6 +110,7 @@ async function prereqOf(ctx: Context, asset: Awaited<ReturnType<typeof getAsset>
     target,
     needs,
     plan,
+    planState,
     planCheckedAt,
   });
   const recheck: OnsitePrereqAction = { kind: "recheck_plan", allowed: member, api: `/onsite-messages/${row.id}/prereq/recheck`, contact: member ? null : await nameOf(asset.ownerId) };
@@ -115,6 +120,9 @@ async function prereqOf(ctx: Context, asset: Awaited<ReturnType<typeof getAsset>
     const m = await repo(Memberships).findOne({ where: { workspaceId: ws, role: "owner" }, select: { userId: true } });
     return nameOf(m?.userId);
   };
+
+  // 0. 这条自己的人群读不出来（库里那一格坏了）：先改人群
+  if (!audience) return out("onsite_audience_invalid", null, [{ kind: "use_all_visitors", allowed: msgEdit, contact: msgEdit ? null : await nameOf(asset.ownerId) }]);
 
   // 1. 档案
   const profAsset = await repo(Assets).findOne({ where: { id: row.profileAssetId, workspaceId: ws }, select: { id: true, ownerId: true, deletedAt: true } });
@@ -151,18 +159,21 @@ async function prereqOf(ctx: Context, asset: Awaited<ReturnType<typeof getAsset>
     return reconnect(await loadProfile(ctx, p.asset.id, "view"));
   }
   planCheckedAt = read.at;
+  planState = read.state;
   const upgrade: OnsitePrereqAction = { kind: "upgrade_plan", allowed: true, href: ptengineAppUrl(p.row.sid), contact: null };
   if (read.state === "unchecked") return out("onsite_plan_unchecked", read.reason, [recheck]);
-  if (read.state === "no_package") return out("onsite_plan_excludes_onsite", "no_package", [upgrade, recheck]);
-  const pkg = read.pkg;
-  plan = capsOf(pkg);
-  if (pkg.campaigns === 0) return out("onsite_plan_excludes_onsite", "no_campaigns", [upgrade, recheck]);
-  // 施策数只在还没在 Ptengine 建记录时查（建过的再发布 / 更新不占新名额；Ptengine 编辑时按 usage <= limit）
-  if (!row.engageId && !canCreateCampaign(pkg)) return out("onsite_plan_campaign_limit", null, [upgrade, recheck]);
-  const editAct = async (kind: "use_all_visitors" | "change_trigger" | "turn_off_ab"): Promise<OnsitePrereqAction> => ({ kind, allowed: msgEdit, contact: msgEdit ? null : await nameOf(asset.ownerId) });
-  if (needs.audience && !pkg.audience) return out("onsite_plan_excludes_audience", null, [upgrade, await editAct("use_all_visitors"), recheck]);
-  if (needs.jsTrigger && !pkg.jsTrigger) return out("onsite_plan_excludes_js_trigger", null, [upgrade, await editAct("change_trigger"), recheck]);
-  if (needs.abTest && !pkg.abTest) return out("onsite_plan_excludes_ab", null, [upgrade, await editAct("turn_off_ab"), recheck]);
+  // 旧套餐体系、旧套餐表里也查不到：按 Ptengine 旧规则放行（建记录时 PTX_PACKAGE_LIMIT_ERROR 由发布编排映射原因码），不说成「套餐不含」
+  if (read.state === "read") {
+    const pkg = read.pkg;
+    plan = capsOf(pkg);
+    if (pkg.campaigns === 0) return out("onsite_plan_excludes_onsite", "no_campaigns", [upgrade, recheck]);
+    // 施策数只在还没在 Ptengine 建记录时查（建过的再发布 / 更新不占新名额；Ptengine 编辑时按 usage <= limit）
+    if (!row.engageId && !canCreateCampaign(pkg)) return out("onsite_plan_campaign_limit", null, [upgrade, recheck]);
+    const editAct = async (kind: "use_all_visitors" | "change_trigger" | "turn_off_ab"): Promise<OnsitePrereqAction> => ({ kind, allowed: msgEdit, contact: msgEdit ? null : await nameOf(asset.ownerId) });
+    if (needs.audience && !pkg.audience) return out("onsite_plan_excludes_audience", null, [upgrade, await editAct("use_all_visitors"), recheck]);
+    if (needs.jsTrigger && !pkg.jsTrigger) return out("onsite_plan_excludes_js_trigger", null, [upgrade, await editAct("change_trigger"), recheck]);
+    if (needs.abTest && !pkg.abTest) return out("onsite_plan_excludes_ab", null, [upgrade, await editAct("turn_off_ab"), recheck]);
+  }
 
   // 4. 投放目标
   if (target.kind === "page") {

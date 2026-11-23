@@ -13,6 +13,7 @@ const dict: Record<string, string> = {
   从企划画像出发要选一个画像: "Starting from a plan persona needs a persona",
   "企划里没有画像「{name}」：可能已被改名或删除，刷新后再选": "The plan has no persona “{name}”. It may have been renamed or deleted; refresh and choose again",
   "这个页面所在的域名属于一个你看不到的 Ptengine 档案：请向档案的所有者要查看权限": "This page's domain belongs to a Ptengine profile you can't see. Ask the profile's owner for view access",
+  "这个网址属于一个你看不到的 Ptengine 档案（它的域名或采集范围包含这个网址）：请向档案的所有者要查看权限": "This URL belongs to a Ptengine profile you can't see (its domain or tracking scope covers this URL). Ask the profile's owner for view access",
   "这个页面属于档案「{name}」，站内触达只能投在它所属的档案上": "This page belongs to the profile “{name}”. An on-site message can only run on the profile it belongs to",
   "选的档案不在可选范围里：请从列出的档案里选": "That profile isn't one of the options. Choose one of the listed profiles",
   "工作空间里还没有能用的 Ptengine 档案：先导入一个档案，再做站内触达": "There's no Ptengine profile you can use in this workspace yet. Import a profile first, then create the on-site message",

@@ -26,7 +26,7 @@ import { ApiError, fail, requireEdit, type Context } from "../../store";
 import { safeFetch } from "../../network.ts";
 import { giveBack, rateLimit, tryAcquire } from "../../cluster/ratelimit.ts";
 import { msg } from "../../../shared/i18n/index.ts";
-import { blockConfigInputProblem, blockConfigQueryProblem, errorCodeOf, NP_PACKAGE_AB_QUERY, NP_PACKAGE_PTX_QUERY, isAuthFailure, PTENGINE_TIMEOUT_MS, ptengineBackendUrl, PtengineError, ptengineProfiles } from "./client.ts";
+import { blockConfigInputProblem, blockConfigQueryProblem, errorCodeOf, NP_PACKAGE_AB_QUERY, NP_PACKAGE_PTX_QUERY, PTX_LEGACY_PACKAGE_QUERY, isAuthFailure, PTENGINE_TIMEOUT_MS, ptengineBackendUrl, PtengineError, ptengineProfiles } from "./client.ts";
 import { loadProfile, onCredentialRejected, profileToken, type LoadedProfile } from "./profiles.ts";
 import { heatmapLinkInputProblem } from "./heatmap.ts";
 import { randomUUID } from "node:crypto";
@@ -280,9 +280,10 @@ export type ForwardRequest = {
  */
 export const INTERNAL_GRAPHQL_FIELDS = {
   // getProfileNpPackageInfo：A/B 测试 / 站内触达的前提检查读档案套餐（server/abtests/prereq.ts 只认 NP_PACKAGE_AB_QUERY、server/integrations/ptengine/package.ts 只认 NP_PACKAGE_PTX_QUERY）
+  // getProfilePackage：旧套餐体系的档案读旧套餐（package.ts，只认 PTX_LEGACY_PACKAGE_QUERY）
   // getEngageV4 / queryEngageV4ListWithIds / queryHarnessExperienceList / getMultiVersionDetailReport：A/B 测试的体验记录读（engage/wire.ts 的固定文档）
   // getGoalsConfig：A/B 测试的目标映射读档案的转化目标（4.0 记录只能绑 goal 表里的；engage/wire.ts GOALS_CONFIG_QUERY）
-  query: new Set(["profileTrackingDomains", "getSlpoConfigs", "getProfileNpPackageInfo", "getEngageV4", "queryEngageV4ListWithIds", "queryHarnessExperienceList", "getMultiVersionDetailReport", "getGoalsConfig"]),
+  query: new Set(["profileTrackingDomains", "getSlpoConfigs", "getProfileNpPackageInfo", "getProfilePackage", "getEngageV4", "queryEngageV4ListWithIds", "queryHarnessExperienceList", "getMultiVersionDetailReport", "getGoalsConfig"]),
   mutation: new Set([
     "addProfileTrackingDomain",
     "removeProfileTrackingDomain",
@@ -304,6 +305,7 @@ const INTERNAL_READ_CHECKS: Record<string, (query: string, variables: Record<str
   getSlpoConfigs: blockConfigQueryProblem,
   // 套餐：整份结果含价格与账单，只收这两份固定文档（只取 A/B 一项 / 只取站内触达用得到的几项权限与用量）
   getProfileNpPackageInfo: (query) => (query === NP_PACKAGE_AB_QUERY || query === NP_PACKAGE_PTX_QUERY ? null : "query"),
+  getProfilePackage: (query) => (query === PTX_LEGACY_PACKAGE_QUERY ? null : "query"),
   // 体验记录读：只认固定文档
   ...Object.fromEntries(Object.entries(ENGAGE_READ_DOCS).map(([f, doc]) => [f, (query: string) => (query === doc ? null : "query")])),
 };

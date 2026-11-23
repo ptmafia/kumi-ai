@@ -21,7 +21,9 @@
  *                   heatmapFail 让下一次回 errors；
  *                 档案套餐 getProfileNpPackageInfo(profileId)（backend np-package.resolver.ts:67-71 → np-package.service.ts:270-322，按真实语义建模）：只要登录、
  *                   不比对账号能不能看这个档案（真实服务也只过 AuthenticationGuard）；packages 里没写的档案按全开（A/B、按人群投放、JS 触发都有，施策数不限 -1），
- *                   写了的按项覆盖（FakePackage），写成 null 的回 null（Ptengine 里查不到套餐记录）；只回文档里取了的字段（与 GraphQL 一样）；
+ *                   写了的按项覆盖（FakePackage），写成 null 的回 null（这个档案不在新套餐体系里）；只回文档里取了的字段（与 GraphQL 一样）；
+ *                 旧套餐 getProfilePackage(profileId, skipMonthlyActiveUsers)（backend package.resolver.ts:47-53 → package.service.ts:653-733）：legacyPackages 里写了的
+ *                   回 privilege { campaigns, useABTest } / usage { campaigns（不写 = 没删的体验记录数） }，没写的 privilege / usage 为 null（旧套餐表里也没有）；
  *                   ptxPrivilegeUsage.campaigns = 这个档案没删的体验记录数（countEngageByProfileId），campaignsUsed 写了就用它；packageFail 让下一次回 errors；
  *                 体验记录（A/B 测试，计划 Task 21；backend src/components/engagev4 与 engagev5 按真实语义建模，依据见 server/integrations/ptengine/engage/*.ts 文件头）：
  *                   GraphQL createEngageV4（入参不压缩、input.id 当主键、强制 trafficMode AVERAGE、不收 goals）/ updateEngageV4（gzip + base64，带 versions 整表替换）/
@@ -140,6 +142,8 @@ export type FakeBackend = {
   heatmapFail: string | null;
   /** 档案套餐（按 sid）：没写的按全开；写了的按项覆盖；null = 查不到套餐记录 */
   packages: Map<string, FakePackage | null>;
+  /** 旧套餐（按 sid，getProfilePackage）：没写的 privilege 为 null */
+  legacyPackages: Map<string, { campaigns: number; useABTest: boolean; campaignsUsed?: number }>;
   /** 下一次 getProfileNpPackageInfo 回这个错误码（200 + errors） */
   packageFail: string | null;
   /** 体验记录（按 id） */
@@ -212,6 +216,7 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
     heatmapOrigin: new Map(),
     heatmapFail: null,
     packages: new Map(),
+    legacyPackages: new Map(),
     packageFail: null,
     engages: new Map(),
     assembleKeys: new Map(),
@@ -479,6 +484,13 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
           if (m) out[g] = Object.fromEntries(Object.entries(full[g]).filter(([k]) => new RegExp(`\\b${k}\\b`).test(m[1])));
         }
         return json(res, 200, { data: { getProfileNpPackageInfo: out } });
+      }
+      // 旧套餐（新套餐体系里没有的档案）
+      if (/\bgetProfilePackage\s*\(/.test(q)) {
+        const sid = String(body?.variables?.profileId ?? "");
+        const old = state.legacyPackages.get(sid);
+        const used = old?.campaignsUsed ?? [...state.engages.values()].filter((e) => e.sid === sid && !e.deletedAt).length;
+        return json(res, 200, { data: { getProfilePackage: { sid, privilege: old ? { campaigns: old.campaigns, useABTest: old.useABTest } : null, usage: old ? { campaigns: used } : null } } });
       }
       // 热图深链：按令牌存配置、回原始地址
       if (/\bsetHeatMapWithToken\s*\(/.test(q)) {

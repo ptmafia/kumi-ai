@@ -18,10 +18,12 @@ import type { OnsiteAudience, OnsiteEngageVersion, OnsiteForm, OnsiteNeeds, Onsi
 
 /**
  * 前提检查不满足的原因（按检查顺序，取第一个）：
+ *   onsite_audience_invalid 这条的人群读不出来（库里那一格坏了：前提检查与发布严格读，绝不当成全部访客）；
  *   onsite_no_profile 档案不在了 / 在回收站 / 看不到（reason missing | trashed | no_access）；
  *   onsite_profile_reconnect 档案需要重新连接（reason = 档案的 statusReason）；
  *   onsite_plan_unchecked 这次没能读到档案套餐（Ptengine 没回答或回错；reason = 错误码），可重新检查；
- *   onsite_plan_excludes_onsite 套餐不能建站内触达（reason no_package：Ptengine 里查不到这个档案的套餐；no_campaigns：施策数上限是 0）；
+ *   onsite_plan_excludes_onsite 套餐不能建站内触达（reason no_campaigns：施策数上限是 0）。旧套餐体系的档案按旧套餐读（施策数、useABTest；按人群投放与 JS 触发旧规则不设门），
+ *     旧套餐也查不到时按 Ptengine 旧规则放行（planState legacy_unknown），建记录时 PTX_PACKAGE_LIMIT_ERROR 由发布编排映射原因码——不会说成「套餐不含」；
  *   onsite_plan_campaign_limit 施策数到上限（还没在 Ptengine 建记录时才查：Ptengine 前端 usage < limit 才能新建，-1 不限）；
  *   onsite_plan_excludes_audience 选了人群但套餐不含按人群投放（useCampaignUserGroupAndSession）——可改成全部访客；
  *   onsite_plan_excludes_js_trigger 出现时机是页面事件但套餐不含 JS 触发（useCampaignJSTrigger）；
@@ -34,6 +36,7 @@ import type { OnsiteAudience, OnsiteEngageVersion, OnsiteForm, OnsiteNeeds, Onsi
  *   onsite_site_unchecked 客户站还没检测追踪代码（检测由 Task 28 接上）；onsite_site_no_tracking 客户站页面里没找到这个档案的追踪代码。
  */
 export const ONSITE_PREREQ_CODES = [
+  "onsite_audience_invalid",
   "onsite_no_profile",
   "onsite_profile_reconnect",
   "onsite_plan_unchecked",
@@ -68,6 +71,8 @@ export type OnsitePrereqAction =
 
 /** 档案套餐里与站内触达有关的几项（getProfileNpPackageInfo.ptxPrivilege / ptxPrivilegeUsage；Ptengine backend np-package.service.ts buildPtxPrivilegeType） */
 export type OnsitePlanCaps = {
+  /** 哪套套餐体系：np 新套餐 / legacy 旧套餐（旧套餐没有按人群投放、JS 触发的门，也没有月投放人数配额） */
+  scheme: "np" | "legacy";
   /** 施策数上限（CREATE_CAMPAIGN；-1 不限）与已用（countEngageByProfileId） */
   campaigns: number | null;
   campaignsUsed: number | null;
@@ -97,8 +102,10 @@ export type OnsitePrereq = {
   target: OnsiteTargetView;
   /** 这条用到了哪些要套餐另外开的能力 */
   needs: OnsiteNeeds;
-  /** 套餐（没走到这一步、或没读到时 null） */
+  /** 套餐（没走到这一步、没读到、旧套餐也查不到时 null） */
   plan: OnsitePlanCaps | null;
+  /** 套餐读到哪一步：read 读到了 / legacy_unknown 旧套餐体系且查不到（按旧规则放行）/ unchecked 没读到 / null 没走到这一步 */
+  planState: "read" | "legacy_unknown" | "unchecked" | null;
   planCheckedAt: number | null;
 };
 

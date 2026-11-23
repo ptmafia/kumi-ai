@@ -129,7 +129,7 @@
   - **国家 / 地区的取值**：条件人群的 `country` 原样下发 Ptengine 词表里的值（界面从档案词表里选）；backend 测试里同时出现 `JP` 与 `United States` 两种写法，真实投放前在测试环境核对 collector 存的是哪种，必要时界面只允许从词表选。
   - **「每 N 天 1 次」「N 秒后自动收起」没有提供**：Ptengine 存得下 `day` / `closeDay` 频次，但 SDK 只执行 `session`，collector 是否执行无法从源码确认；SDK 也没有自动收起。Ptengine 答复投放端执行这两项后再加进规则（`rulesSchema`）。
   - **想离开时（exit intent）投到全部设备**：Ptengine 的触发条件是记录级、多个条件取先到的，没法按设备分开；现在写成「想离开」或「停留 N 秒」先到者，电脑上停留 N 秒也会出现（翻译结果的 notes 里如实标出，界面要说明）。若要电脑只按想离开、手机按停留，需要拆成两条（只 PC / 只手机），或等 Ptengine 支持按终端的触发。
-  - **5.0 的人群编号**：站内触达开放 5.0 之前，本体「人群」要改为同步 5.0 的分群（`userSegments`，user_segment 表，与 4.0 usergroup 表不是同一套编号），`v5AudienceNode` 才能直接用 `userSegmentId`。
+  - **5.0 的人群编号**：站内触达开放 5.0 之前，本体「人群」要改为同步 5.0 的分群（`userSegments`，user_segment 表，与 4.0 usergroup 表不是同一套编号），恢复的 5.0 人群节点才能直接用 `userSegmentId`。
   - **人群规模**：本体里还没有「人群近 7 天访客」指标，选择器与确认卡不显示数字（设计：没有就不显示）。Ptengine 若提供按分群的访客数读法（`getUserGroupConfigs` 的 users / actives 口径待确认），再接成指标。
 
 ### CP-14 待授权的测试环境写操作（第 1–5 期汇总；第 4 期暂缓，没有写操作）
@@ -163,13 +163,13 @@
   | 检查点 | 现在怎么做（兜底） | 旁证 / 状态 | 答复后改哪里 |
   |---|---|---|---|
   | CP-17 整页边缘分流 LPO（PQ-21） | 不做，只记录答复 | 未答复 | 答复「还做」时另起设计，不在第 5 期范围 |
-  | CP-18 5.0 建不出纯投放、4.0 记录的报告读法（PQ-22） | 站内触达只走 4.0 `createEngageV4`（POPUP / STICKY_BAR、`isABTest: false`），报告读 4.0 施策报告；5.0 写一律 `onsite_v5_unavailable`，不用「对照组 0%」冒充 | 4.0 施策报告的读法已在测试环境真实弹窗记录上只读核对（上面「站内触达的数据」①②③） | 见下面「站内触达开放 5.0 的条件」 |
+  | CP-18 5.0 建不出纯投放、4.0 记录的报告读法（PQ-22） | 站内触达只走 4.0 `createEngageV4`（POPUP / STICKY_BAR、`isABTest: false`），报告读 4.0 施策报告；代码里没有 5.0 路径，不用「对照组 0%」冒充 | 4.0 施策报告的读法已在测试环境真实弹窗记录上只读核对（上面「站内触达的数据」①②③） | 见下面「站内触达开放 5.0 的条件」 |
   | CP-19 5.0 弹窗发布名单、`features.POPUP`（PQ-23） | 同 CP-18 走 4.0 | 未答复 | 开放后随 CP-18 一起切 |
   | CP-20 版本级人群不下发（PQ-24） | 一个画像一条，企划里批量建（一张卡） | 未答复 | 下发后再评估「一条多画像」（要改创意的版本结构，不是改常量） |
   | CP-21 信封 / lp-editor 版本 / 大小上限 / 4.0 预览（PQ-25） | 只写与编辑器同形的 `widgets[] → widgetNodes{html, css, commonStyle: ""} + widgetSettings`（不依赖编辑器源文档）；大小上限 `ONSITE_ENVELOPE_MAX_BYTES` = 128KB（`shared/onsite/creative.ts`，发布前检查与 `proxy.ts` 写门禁共用）；发布前只给画布预览 | 测试环境抽样 32 条 Ptengine 自己写的 4.0 弹窗 / 悬浮条：信封都是同一形状（`widgetNodes{commonStyle, css, html}` 或 `{css, html}`、`widgetSettings` 至少 `position` / `showMask`），Kumi 写的键是它的子集（不写 `version`：SDK 只拿它加入场动画）；**Kumi 的信封还没在真实 4.0 上写过一次**（CP-14 第 9 项） | 答复给出上限时改 `ONSITE_ENVELOPE_MAX_BYTES`；给出 4.0 预览参数时加「在网站上预览」 |
   | CP-22 SDK 弹窗里能否放 iframe（Kumi 表单）（PQ-25） | 弹窗里的 Kumi 表单写成表单页 iframe（带 `onsite=<id>`）；编辑器同时给「按钮 → 打开表单页 / 跳到落地页表单区」，发布前检查提示 `ONSITE_FORM_IFRAME` | 测试环境里有 Ptengine 自己的弹窗信封带 iframe（存得下）；本地真实 Chrome + SDK 替身：弹窗里 iframe 表单渲染、提交、线索带来源都通过；真实 SDK 未验（CP-14 第 12 项） | 真实 SDK 不渲染 iframe 时：发布前检查把 `ONSITE_FORM_IFRAME` 升为阻止并引导改成按钮 |
   | CP-23 读 Ptengine 原生弹窗表单与自动推送（PQ-26） | v1 只用 Kumi 表单，线索直接进 Kumi | 不需要答复也能上线 | 以后要支持「在 Ptengine 里做的弹窗」时再接 |
-  - **站内触达开放 5.0 的条件**（现在没有开关、一律走 4.0；五条都满足后再加按档案切 5.0 的开关，以及发布时附 5.0 编辑器源文档 `widgetLayout`）：① PQ-22 答复 5.0 能建不带对照组的纯投放（`hasControl` 可为 false、`enableABTest=false`），或书面确认「对照组 0%」不影响施策报告与 `monthlyCampaignViewUsers` 计费；② PQ-23 答复 5.0 弹窗发布对 Kumi 试点档案开放（`VITE_EXPERIENCE_PUBLISH_POPUP_SIDS` / `features.POPUP`）；③ 本体「人群」改为同步 5.0 的分群（`userSegments`，见上面「站内触达的人群与规则」）；④ CP-14 第 9 项在 5.0 名单内的测试档案上同样走一遍（建、回读、发布、更新、停止、删除）并核对 data-query `experience_report` 的读法；⑤ 「在 Ptengine 打开」对 5.0 记录仍不给（CP-16），帮助站写明。开放后站内触达的可选 A/B 仍只走 4.0（Task 32 的门禁不变）。
+  - **站内触达开放 5.0 的条件**（现在没有开关、一律走 4.0，5.0 的代码已删掉不留死路径；五条都满足后按 git 历史 04f7bb0c 恢复读取底子——报告读 data-query `experience_report`（`v5DeliveryReport`）、人群节点 `v5AudienceNode`、发布时附的编辑器源文档 `widgetLayout`、按档案切 5.0 的开关与接口代际选择，再接上 5.0 的写）：① PQ-22 答复 5.0 能建不带对照组的纯投放（`hasControl` 可为 false、`enableABTest=false`），或书面确认「对照组 0%」不影响施策报告与 `monthlyCampaignViewUsers` 计费；② PQ-23 答复 5.0 弹窗发布对 Kumi 试点档案开放（`VITE_EXPERIENCE_PUBLISH_POPUP_SIDS` / `features.POPUP`）；③ 本体「人群」改为同步 5.0 的分群（`userSegments`，见上面「站内触达的人群与规则」）；④ CP-14 第 9 项在 5.0 名单内的测试档案上同样走一遍（建、回读、发布、更新、停止、删除）并核对 data-query `experience_report` 的读法；⑤ 「在 Ptengine 打开」对 5.0 记录仍不给（CP-16），帮助站写明。开放后站内触达的可选 A/B 仍只走 4.0（Task 32 的门禁不变）。
   - **`PTENGINE_ONSITE_WRITE` 打开条件**：见本节「测试环境验证后打开站内触达写开关」——CP-14 第 9 项做完且 `hasSync`、回读规范化核对过；第 11、12 项至少在 Chrome 电脑 / 手机各走一次，弹窗里 iframe 表单真实渲染（CP-22），否则先把表单改成按钮再开。
   - **信封大小**：`ONSITE_ENVELOPE_MAX_BYTES` = 128KB 是 Kumi 定的（Ptengine 没有公开上限）；真实写一次（第 9 项）时顺带看 Ptengine 存下的信封与 Kumi 算的字节数是否一致（`updateEngageV4` 是 gzip + base64，存下的是原文）。PQ-25 答复前不放大。
   - **月投放人数配额提示**：发布 / 批量发布卡写「访客看到一次，就计入档案「X」在 Ptengine 套餐里每月能触达的人数」，新套餐读得到 `monthlyCampaignViewUsers` 时附「本月已用 N / M 人」（同一档案的批量卡也给，提交 a81818e5）；旧套餐（`scheme: legacy`）与读不到时只写那句话。上线前向 Ptengine 确认：已用数是不是本月口径、多久更新；用满之后 SDK 是停止投放还是照投超额计费——停止投放时要在卡上「接近上限（例如 80%）」提醒、用满时阻止发布并说明，现在两者都没做（没有依据前不猜）。

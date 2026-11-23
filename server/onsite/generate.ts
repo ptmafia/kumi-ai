@@ -238,7 +238,7 @@ export async function generateOnsiteDraft(ctx: Context, id: string, input: { bas
   };
   // 位置是投放规则的一项：模型建议的 placement 记在依据的规则建议里（投放页签「采用建议」时一起采用），信封的位置跟着这一条现在的规则
   const envelope = blank.envelope;
-  const w = await writeCreative(ctx, id, input.baseRev, { source: core.serialize(doc), envelope, basis, backdrop: cur.doc.backdrop }, { label: translate(ui, msg("AI 生成草稿")), source: "ai" });
+  const w = await writeCreative(ctx, id, input.baseRev, { source: core.serialize(doc), envelope, basis, backdrop: cur.doc.backdrop, variant: cur.doc.variant }, { label: translate(ui, msg("AI 生成草稿")), source: "ai" });
   if (adopt) {
     const { writeTargeting } = await import("./rules.ts");
     await writeTargeting(ctx.workspaceId, id, ["draft"], { rules: JSON.stringify({ ...rulesNow!, start: suggestion!.start, frequency: suggestion!.frequency, device: suggestion!.device }) }).catch(() => false);

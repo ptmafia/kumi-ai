@@ -1,6 +1,6 @@
 // A/B 测试进行中 / 结束后的完整视图（计划 2026-11-22-ptengine-native Task 23；设计 §4.3）：发布页「A/B 测试」小节、A/B 测试资产详情、编辑器测试设置顶上是同一份。
 //   结论一句（样本不足 / 等胜率或天数 / 判出胜者）与估计还需几天 → 两个版本的数（看到的人、达成、达成率、提升、胜率；样本不足时「—」并说还差多少）
-//   → 判胜条件逐项进度（天数、每版看到的人、每版达成、胜率）→ 区块成绩按版本切（解释层）→ 动作：改流量…、停止测试…、在 Ptengine 打开报告、刷新；
+//   → 判胜条件逐项进度（天数、每版看到的人、每版达成、胜率；这三段是 RunningPanel，站内触达的数据页签复用同一个组件）→ 区块成绩按版本切（解释层）→ 动作：改流量…、停止测试…、在 Ptengine 打开报告、刷新；
 //   改流量 / 停止在后台做时显示进度（失败给原因与「重试」）。判出胜者的结论处带锚点 data-abtest-result（提醒通知「推全版本 B / 保留原版并结束」打开到这里，
 //   intent 直接打开对应的确认对话框）；结论框里是收尾的按钮（Task 24：判出版本 B 胜出 → 推全版本 B… 为主、保留原版并结束…；原版胜出 → 保留原版并结束… 为主；
 //   还没判出 → 「也可以现在收尾」两个小按钮）。推全 / 保留原版 / 撤回推全在后台做时显示逐步进度（等新页面生效时写还要等多久）；结束后写页面现在是哪一版、结论那一句、
@@ -26,7 +26,8 @@ import { AB_STATUS_LABEL } from "./model";
 import { stepDot } from "./PublishCard";
 import { StopDialog, TrafficDialog } from "./RunningDialogs";
 import { notifyAbTestsChanged } from "./useAbTests";
-import { blockHeadline, blockStateNote, conclusionLabel, conditionView, DASH, estimateLine, pctText, variantName, verdictLine, versionCells } from "./reportModel";
+import { blockHeadline, blockStateNote, conclusionLabel, pctText } from "./reportModel";
+import { RunningPanel } from "./RunningPanel";
 
 const POLL_MS = 1500;
 
@@ -102,8 +103,6 @@ export function AbTestView({ test, canEdit, onChange, intent, resultActions }: {
   const live = test.status === "running";
   const busy = (!!run && !run.failed) || !!end;
   const j = report?.judgement ?? null;
-  const verdict = j ? verdictLine(j) : null;
-  const estimate = j ? estimateLine(j) : null;
   const headline = blockHeadline(report?.blocks ?? null);
   const blockNote = blockStateNote(report?.blocks ?? null);
   const conclusion = conclusionLabel(test.conclusion);
@@ -168,50 +167,20 @@ export function AbTestView({ test, canEdit, onChange, intent, resultActions }: {
         </div>
       ) : report.state === "not_started" ? null : (
         <>
-          {verdict && (
-            <div
-              ref={resultRef}
-              tabIndex={-1}
-              id={`abtest-result-${test.id}`}
-              className={cn("flex min-w-0 flex-col gap-1 rounded-md border p-3 outline-none focus-visible:shadow-focus", verdict.tone === "ok" ? "border-ok-fg/30 bg-ok-bg" : verdict.tone === "info" ? "border-divider bg-info-bg" : "border-divider bg-surface-2", intent && "shadow-focus")}
-              data-abtest-result={j!.status}
-            >
-              <span className="text-ui font-medium text-ink" role="status">
-                {verdict.title}
-              </span>
-              <span className="text-caption text-ink-2">{verdict.detail}</span>
-              {estimate && (
-                <span className="text-caption text-ink-3" data-abtest-estimate>
-                  {estimate}
-                </span>
-              )}
-              {resultActions?.(report)}
-              {live && canEdit && !end && <EndActions winner={j!.winner} onPick={setDialog} disabled={busy} />}
-            </div>
-          )}
-          {j && <VersionsTable report={report} />}
           {j && (
-            <section aria-label={t("判胜条件")} className="flex min-w-0 flex-col gap-1.5" data-abtest-conditions>
-              <h4 className="m-0 text-caption font-medium text-ink">{t("判胜条件 · 都满足才判出胜者")}</h4>
-              <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-                {j.conditions.map((c) => {
-                  const v = conditionView(c);
-                  return (
-                    <li key={v.key} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1" data-abtest-condition={v.key} data-met={v.met}>
-                      <span className="flex min-w-0 items-center gap-1.5 text-caption text-ink-2">
-                        {v.met ? <Check aria-hidden className="size-3.5 shrink-0 text-ok-fg" /> : <span aria-hidden className="size-3.5 shrink-0" />}
-                        <span className="truncate">{v.label}</span>
-                        <span className="sr-only">{v.met ? t("（已满足）") : t("（未满足）")}</span>
-                      </span>
-                      <span className="text-caption text-ink tabular-nums">{v.value}</span>
-                      <span aria-hidden className="col-span-2 h-1 overflow-hidden rounded-full bg-surface-2">
-                        <span className={cn("block h-full rounded-full", v.met ? "bg-ok-fg" : "bg-data-1")} style={{ width: `${Math.round(v.ratio * 100)}%` }} />
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
+            <RunningPanel
+              judgement={j}
+              traffic={report.traffic}
+              resultRef={resultRef}
+              resultId={`abtest-result-${test.id}`}
+              highlight={!!intent}
+              actions={
+                <>
+                  {resultActions?.(report)}
+                  {live && canEdit && !end && <EndActions winner={j.winner} onPick={setDialog} disabled={busy} />}
+                </>
+              }
+            />
           )}
           {(headline || blockNote) && (
             <section aria-label={t("区块成绩")} className="flex min-w-0 flex-col gap-1" data-abtest-blocks={report.blocks?.state}>
@@ -294,65 +263,6 @@ function OntologyNote({ note }: { note: NonNullable<AbTestReport["ontology"]> })
         <Button size="sm" variant="secondary" onClick={() => go({ name: "ontologyCore", open: note.state === "draft" ? "publish" : "pending" })} data-abtest-ontology-open>
           {note.state === "draft" ? t("去本体发布") : t("去本体看看")}
         </Button>
-      )}
-    </div>
-  );
-}
-
-/** 两个版本的数：行是指标、列是两个版本（窄也放得下）；样本不足的版本下面写还差多少 */
-function VersionsTable({ report }: { report: AbTestReport }) {
-  const j = report.judgement!;
-  const cols = j.versions.map((v) => ({ v, c: versionCells(v, j) }));
-  const traffic = (k: "control" | "b") => `${k === "b" ? report.traffic.b : report.traffic.control}%`;
-  const rows: { key: string; label: string; cell: (x: (typeof cols)[number]) => string }[] = [
-    { key: "visitors", label: t("看到的人"), cell: (x) => x.c.visitors },
-    { key: "conversions", label: t("达成"), cell: (x) => x.c.conversions },
-    { key: "rate", label: t("达成率"), cell: (x) => x.c.rate },
-    { key: "uplift", label: t("提升"), cell: (x) => x.c.uplift },
-    { key: "win_rate", label: t("胜率"), cell: (x) => x.c.winRate },
-    { key: "traffic", label: t("流量"), cell: (x) => traffic(x.v.key) },
-  ];
-  const shorts = cols.filter((x) => x.c.short);
-  return (
-    <div className="flex min-w-0 flex-col gap-1.5">
-      <table className="w-full min-w-0 table-fixed border-collapse text-caption" data-abtest-versions>
-        <caption className="sr-only">{t("两个版本的成绩")}</caption>
-        <thead>
-          <tr className="border-b border-divider">
-            <th scope="col" className="w-[38%] py-1.5 pr-2 text-left font-normal text-ink-3">
-              <span className="sr-only">{t("指标")}</span>
-            </th>
-            {cols.map((x) => (
-              <th key={x.v.key} scope="col" className={cn("py-1.5 pl-2 text-right font-medium", x.v.key === "b" ? "text-accent-ink" : "text-ink")} data-abtest-col={x.v.key}>
-                {variantName(x.v.key)}
-                {j.winner === x.v.key && <span className="ml-1 text-ok-fg">{t("· 胜出")}</span>}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.key} className="border-b border-divider last:border-b-0" data-abtest-row={r.key}>
-              <th scope="row" className="truncate py-1.5 pr-2 text-left font-normal text-ink-2">
-                {r.label}
-              </th>
-              {cols.map((x) => {
-                const v = r.cell(x);
-                return (
-                  <td key={x.v.key} className={cn("py-1.5 pl-2 text-right tabular-nums", v === DASH ? "text-ink-3" : "text-ink")} data-abtest-cell={`${r.key}:${x.v.key}`}>
-                    {v}
-                  </td>
-                );
-              })}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {shorts.length > 0 && (
-        <p className="m-0 text-micro text-ink-3" data-abtest-short>
-          {shorts.map((x) => t("{version}：{short}", { version: variantName(x.v.key), short: x.c.short })).join(t("；"))}
-          {t("（「—」是样本还不够，先不算）")}
-        </p>
       )}
     </div>
   );

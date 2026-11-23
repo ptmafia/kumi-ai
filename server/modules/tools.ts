@@ -287,7 +287,8 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
     name: Type.String({ minLength: 1, maxLength: 120, description: "名字，业务人员一看就懂（例如「双 11 报名表」「新品首发落地页」）" }),
     initial: Type.Optional(Type.Unknown({ description: "可选的初始内容（见技能说明）。表单：整份 EditableForm；落地页：一份完整的 v4 页面 HTML 字符串（带 <html lang>、主题块与区块的骨架）。不给就建一份空白的" })),
   });
-  // 落地页 A/B 测试的版本 B（同一页的修订分支，server/abtests/variant.ts）：只在落地页搭建里有这个参数
+  // 落地页 A/B 测试的版本 B（同一页的修订分支，server/abtests/variant.ts）：只在落地页搭建里有这个参数；
+  // 站内触达搭建里是 A/B「两版创意」的版本 B（创意文档的 variant，server/onsite/creative.ts；Task 32）
   // i18n-ignore：给模型看的参数说明
   const variantParam: Record<string, TSchema> = lpTools
     ? {
@@ -298,7 +299,15 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
           }),
         ),
       }
-    : {};
+    : onsiteBuild
+      ? {
+          variant: Type.Optional(
+            Type.Union([Type.Literal("b"), Type.Literal("original")], {
+              description: "A/B「两版创意」：\"b\" 读 / 改版本 B 的文案图片（还没有时从原版复制），\"original\" 是原版；不写按用户在编辑器里看的那一版。弹窗设置与位置两版共用，在原版里改",
+            }),
+          ),
+        }
+      : {};
   const readParams = Type.Object({
     id: idParam,
     part: Type.Optional(Type.String({ maxLength: 200, description: "只读一部分（模块自己定义：落地页可写某个 data-pt-id 取它的完整 HTML，theme 取主题块，settings 取 SEO 与分享设置和预检，fonts 取本页字体、没加载的字体与字体库，code 取继承来的与本页的代码标签；企划可写 messaging / outline / wireframe / intake / brief / brief:wireframe / candidate:<幕>）；不写读全部可编辑部分" })),
@@ -357,12 +366,14 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
    * 人在编辑器里看着这一页的版本 B → 版本 B），确定性默认、不猜意图；都没有就是原版。版本 B 只有落地页有，其余模块带了 variant 拒绝。
    */
   const partOf = (loc: Located, variant: unknown, t: ToolContext, o: { explicitOnly?: boolean } = {}): ModulePart | undefined => {
+    // 有版本 B 的：落地页（A/B 测试）、站内触达（A/B「两版创意」，Task 32）
+    const variants = loc.kind === "landing_page" || loc.kind === "onsite_message";
     if (variant === undefined || variant === null) {
       const ec = t.editorContext;
-      return !o.explicitOnly && loc.kind === "landing_page" && ec?.view === "b" && ec.assetId === loc.id ? { variant: "b" } : undefined;
+      return !o.explicitOnly && variants && ec?.view === "b" && ec.assetId === loc.id ? { variant: "b" } : undefined;
     }
     // i18n-ignore：给模型看的拒绝原因
-    if (loc.kind !== "landing_page" || (variant !== "b" && variant !== "original")) throw new Refusal("variant 只用于落地页 A/B 测试：\"b\" 是版本 B，\"original\" 是原版。", { error: "invalid_variant" });
+    if (!variants || (variant !== "b" && variant !== "original")) throw new Refusal("variant 只用于落地页的 A/B 测试与站内触达的「两版创意」：\"b\" 是版本 B，\"original\" 是原版。", { error: "invalid_variant" });
     return variant === "b" ? { variant: "b" } : undefined;
   };
   /** 版本 B 的事件按测试的资产 id 发（打开着的原版编辑器不认领，不会把版本 B 的改动套到原版画布上） */

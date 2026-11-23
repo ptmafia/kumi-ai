@@ -71,13 +71,13 @@ export function VariantSwitch({ view, changes, onChange, blocked }: { view: Vari
 /**
  * 正在编辑版本 B 时顶栏下的一行（静态稿 p3-01）：只改要测的块、两版共用的东西在原版里改、⌥B 切换。
  */
-export function VariantBar({ onOriginal }: { onOriginal: () => void }) {
+export function VariantBar({ onOriginal, note }: { onOriginal: () => void; /** 这一行后半句（站内触达的两版创意：只改文案、图片和按钮；弹窗设置与位置两版共用，Task 32） */ note?: string }) {
   return (
     <div role="status" data-abtest-bar className="flex shrink-0 items-center gap-2 border-b border-accent-ink/25 bg-accent-soft px-4 py-1.5 text-caption text-accent-ink">
       <SquareSplitHorizontal aria-hidden className="size-3.5 shrink-0" />
       <span className="min-w-0 flex-1 truncate">
         <span className="font-medium">{t("正在编辑版本 B")}</span>
-        {t("：只改要测的块，没改的块两版一样；SEO、代码标签、字体、主题两版共用，在原版里改。")}
+        {note ?? t("：只改要测的块，没改的块两版一样；SEO、代码标签、字体、主题两版共用，在原版里改。")}
       </span>
       <button type="button" onClick={onOriginal} className="relative hit-area shrink-0 rounded-xs text-caption text-accent-ink underline-offset-2 outline-none hover:underline focus-visible:shadow-focus" data-abtest-bar-original>
         {t("回到原版")}

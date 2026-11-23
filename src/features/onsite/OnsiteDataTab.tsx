@@ -75,6 +75,7 @@ import {
   type OnsitePeriod,
   type OnsiteReport,
 } from "../../../shared/onsite/report.ts";
+import { OnsiteAbPanel } from "./AbPanel";
 import { getOnsite } from "./api";
 import {
   adoptOnsiteInsight,
@@ -127,6 +128,9 @@ export function OnsiteDataTab({
   const [own, setOwn] = useState<OnsiteView | null>(null);
   const view = given ?? own;
   const seq = useRef(0);
+  // A/B 面板出现过就一直挂着（结束 A/B 后面板自己收起，确认对话框还要留着显示「已结束」）
+  const abShown = useRef(false);
+  if (view?.ab) abShown.current = true;
 
   const load = useCallback(
     async (refresh = false) => {
@@ -230,6 +234,9 @@ export function OnsiteDataTab({
             )}
           </div>
         </header>
+
+        {/* 可选 A/B（Task 32）：开着时进行中面板在最上面（复用第 3 期 RunningPanel），收尾按钮在结论框里 */}
+        {view && (view.ab || abShown.current) && <OnsiteAbPanel view={view} canEdit={!!report?.canEdit} onChange={(v) => (given === undefined ? setOwn(v) : onChange?.(v))} onEnded={() => void load()} />}
 
         {loading && !report ? (
           <Loading />
@@ -1253,7 +1260,9 @@ function Learnings({
                   {[
                     l.trigger === "stop"
                       ? t("onsite-data::停止时记的")
-                      : t("onsite-data::手动记的"),
+                      : l.trigger === "ab_end"
+                        ? t("onsite-data::结束 A/B 测试时记的")
+                        : t("onsite-data::手动记的"),
                     l.byName,
                     formatTime(l.at),
                   ]

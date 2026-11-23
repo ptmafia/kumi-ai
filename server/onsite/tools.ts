@@ -6,7 +6,10 @@
  *   onsite_stop     停止投放（投放中 / 已排期，或发布 / 更新停在某一步失败时接替它）：forced 确认卡
  *   onsite_job      发布 / 更新 / 停止停在某一步失败后：retry 从那一步接着做 / discard 放弃（发布回到草稿，更新恢复成上一次生效的）——forced 确认卡
  *   onsite_delete   删除（只草稿 / 已停止；移到回收站）：forced 确认卡
- *   onsite_report   只读：这条的数据（曝光、点击率、关闭率、Kumi 表单提交、目标达成率、按天、PC / 手机）与记过的结论（Task 31；与数据页签同一份）
+ *   onsite_report   只读：这条的数据（曝光、点击率、关闭率、Kumi 表单提交、目标达成率、按天、PC / 手机）与记过的结论（Task 31；与数据页签同一份）；
+ *                   开着可选 A/B 时多给 A/B 的判胜（Task 32；与数据页签顶上的面板同一份）
+ *   onsite_ab_end   结束可选 A/B、留下一版继续投放（「保留胜出版本继续投放」= 停测；Task 32）：forced 确认卡，与数据页签的对话框同一份（server/onsite/publish.ts endAbPlan）。
+ *                   开 / 改 / 关 A/B 本身是投放规则 rules.ab 的一项：草稿用 onsite_draft、投放中用 onsite_update；两版创意的版本 B 用 module_edit { variant: "b" } 改。
  * 有阻止项时不出卡、原因交给模型；确认后执行前核对卡上的指纹（期间内容变了 → 不做，让模型重新出卡）；之后最多等 10 秒给结果。
  * 什么时候有：站内触达的技能 onsite-messaging 绑定在这次运行里（站内触达的搭建会话）时编译，跟着这个技能按需激活（DeferredGroup family "skill"）：
  * 首轮不进、系统提示词不变；用户用芯片 / 斜杠选了这个技能、或模型 load_skill / read_skill_file 它时激活。用法写在技能 SKILL.md。
@@ -34,9 +37,10 @@ export const ONSITE_TOOL_LABELS = {
   onsite_job: "接着做 / 放弃站内触达的发布",
   onsite_delete: "删除站内触达",
   onsite_report: "看站内触达的数据",
+  onsite_ab_end: "结束站内触达的 A/B 测试",
 } as const;
 /** 影响真实访客 / 删除：一律人确认（Solo、免确认名单都不放行） */
-const FORCED = new Set<string>(["onsite_publish", "onsite_update", "onsite_stop", "onsite_job", "onsite_delete"]);
+const FORCED = new Set<string>(["onsite_publish", "onsite_update", "onsite_stop", "onsite_job", "onsite_delete", "onsite_ab_end"]);
 type Name = keyof typeof ONSITE_TOOL_LABELS;
 
 type Kit = {
@@ -105,6 +109,38 @@ function reportForModel(r: import("../../shared/onsite/report.ts").OnsiteReport)
   };
 }
 
+/** 给模型看的 A/B（短）：哪种、两个版本的数、判胜条件、结论与下一步；没开 A/B 为 null */
+function abForModel(r: import("../../shared/onsite/ab.ts").OnsiteAbReport) {
+  if (!r.kind) return null;
+  const j = r.judgement;
+  // i18n-ignore：给模型看的说明（版本叫法按 shared/onsite/ab.ts：holdout 对照组 = 不显示、b = 显示；creative 对照组 = 原版、b = 版本 B）
+  const names = r.kind === "holdout" ? { control: "不显示（对照组）", b: "显示" } : { control: "原版", b: "版本 B" };
+  // i18n-ignore：给模型看的说明
+  if (r.state !== "ready" || !j) return { kind: r.kind, names, state: r.state, ...(r.problem ? { problem: r.problem.message } : {}), next: r.state === "not_started" ? "A/B 测试还没开始（开着 A/B 的规则还没投放出去）。" : "这次没取到 A/B 的数，稍后再看。" };
+  const winnerName = j.winner ? names[j.winner] : null;
+  // i18n-ignore：给模型看的说明（收尾的路）
+  const next =
+    j.status !== "winner"
+      ? "还没判出胜者：只报数和还差什么，不下结论。用户坚持现在收尾时，onsite_ab_end 留下他选的那一版（卡上会写明还没判出）。"
+      : r.kind === "holdout" && j.winner === "control"
+        ? "「不显示」胜出：这条站内触达没有帮上忙。建议停止它（onsite_stop，用户要记下来时带 conclusion: true）；不要建议留下「不显示」。"
+        : `「${winnerName}」胜出：建议用 onsite_ab_end { keep: "${j.winner}" } 结束测试、留下它继续投放（会出确认卡，结论自动写进本体）。`;
+  return {
+    kind: r.kind,
+    names,
+    state: r.state,
+    range: r.range,
+    goal: r.goal?.name ?? r.goal?.id ?? null,
+    traffic: r.traffic,
+    status: j.status,
+    winner: j.winner,
+    versions: j.versions.map((v) => ({ key: v.key, name: names[v.key], visitors: v.visitors, conversions: v.conversions, ratePct: pct1(v.rate), upliftPct: v.key === "b" ? pct1(v.uplift) : null, winRatePct: pct1(v.winRate), short: v.visitorsShort || v.conversionsShort ? { visitors: v.visitorsShort, conversions: v.conversionsShort } : undefined })),
+    conditions: j.conditions.map((c) => ({ kind: c.kind, current: c.current, target: c.target, met: c.met })),
+    ...(j.estimateDays !== null && j.status !== "winner" ? { estimateDays: j.estimateDays } : {}),
+    next,
+  };
+}
+
 const planForModel = (p: OnsitePlan) => ({
   canConfirm: !p.blocking.length,
   blocking: p.blocking.map((b) => ({ ...(b.id ? { id: b.id } : {}), code: b.code, text: b.text })),
@@ -133,9 +169,11 @@ export async function compileOnsiteTools(tc: ToolContext, kit: Kit): Promise<Kum
   tc.forced.set("onsite_job", async () => "接着做 / 放弃这次发布会改变 Ptengine 里的投放，要用户先确认");
   // i18n-ignore：给模型看的说明（确认卡上的原因）
   tc.forced.set("onsite_delete", async () => "删除站内触达要用户先确认");
+  // i18n-ignore：给模型看的说明（确认卡上的原因）
+  tc.forced.set("onsite_ab_end", async () => "结束 A/B 测试会改变真实访客看到的内容（只留一版继续投放），要用户先确认");
 
   /** 确认卡（与界面的对话框同一份）；有阻止项不出卡、原因交给模型。edit：卡上能改的参数（停止卡的「记一条结论」勾选与备注） */
-  const preview = (component: "onsite_publish" | "onsite_update" | "onsite_stop" | "onsite_job" | "onsite_delete", plan: (raw: Record<string, unknown>, ui: Locale) => Promise<OnsitePlan>, edit?: { editable: string[]; schema: Record<string, unknown> }) => async (raw: unknown): Promise<PreviewView> => {
+  const preview = (component: "onsite_publish" | "onsite_update" | "onsite_stop" | "onsite_job" | "onsite_delete" | "onsite_ab_end", plan: (raw: Record<string, unknown>, ui: Locale) => Promise<OnsitePlan>, edit?: { editable: string[]; schema: Record<string, unknown> }) => async (raw: unknown): Promise<PreviewView> => {
     const p = (raw ?? {}) as Record<string, unknown>;
     let card: OnsitePlan;
     try {
@@ -167,6 +205,8 @@ export async function compileOnsiteTools(tc: ToolContext, kit: Kit): Promise<Kum
   const opOf = (p: Record<string, unknown>): "retry" | "discard" => (p.op === "discard" ? "discard" : "retry");
   tc.previews.set("onsite_job", preview("onsite_job", async (p, ui) => (await P()).jobPlan(asUser(tc.ctx), String(p.id ?? ""), opOf(p), ui)));
   tc.previews.set("onsite_delete", preview("onsite_delete", async (p, ui) => (await P()).deletePlan(asUser(tc.ctx), String(p.id ?? ""), ui)));
+  const keepOf = (p: Record<string, unknown>): "control" | "b" => (p.keep === "control" ? "control" : "b");
+  tc.previews.set("onsite_ab_end", preview("onsite_ab_end", async (p, ui) => (await P()).endAbPlan(asUser(tc.ctx), String(p.id ?? ""), keepOf(p), ui)));
 
   const ok = (v: unknown) => kit.textResult({ ok: true, ...(v as object) });
   const refused = (message: string, extra: Record<string, unknown> = {}) => ({ ...kit.textResult({ ok: false, ...extra, message }), isError: true }) as AgentToolResult<Record<string, never>>;
@@ -406,11 +446,34 @@ export async function compileOnsiteTools(tc: ToolContext, kit: Kit): Promise<Kum
     executionMode: "parallel",
     execute: guarded<{ id: string; period?: "all" | "30d" | "7d" }>(async (p, t) => {
       const r = await (await import("./report.ts")).onsiteReport(asUser(t.ctx), p.id, "zh", { period: p.period ?? "all" });
-      return ok(reportForModel(r));
+      const ab = abForModel(await (await import("./abtest.ts")).onsiteAbReport(asUser(t.ctx), p.id, "zh"));
+      return ok({ ...reportForModel(r), ...(ab ? { abTest: ab } : {}) });
     }),
   };
 
-  const tools = [draft, publish, update, stop, job, del, report];
+  // ── 结束可选 A/B（forced 确认卡，Task 32）─────────────────────────────
+  // i18n-ignore：给模型看的参数说明
+  const abEndParams = Type.Object({ id: idParam, keep: Type.Union([Type.Literal("b"), Type.Literal("control")], { description: "留下哪一版继续投放：\"b\" = 显示（显示 vs 不显示）/ 版本 B（两版创意）；\"control\" = 原版（只用于两版创意；「不显示」不能留下，要不再显示就 onsite_stop）" }) });
+  const abEnd = {
+    name: "onsite_ab_end",
+    label: ONSITE_TOOL_LABELS.onsite_ab_end,
+    // i18n-ignore：给模型看的工具说明
+    description: "结束站内触达的 A/B 测试、只留一版继续投放（Ptengine 里关掉 A/B、记录照常投放；两版创意留下版本 B 时它成为这条的创意；样本够时结论自动写进本体）。先用 onsite_report 看 abTest 判出谁胜出。出确认卡。",
+    parameters: abEndParams,
+    executionMode: "sequential",
+    execute: guarded<{ id: string; keep: "control" | "b" }>(async (p, t, callId) => {
+      const fingerprint = await confirmedFingerprint(t, callId);
+      // i18n-ignore：给模型看的拒绝原因
+      if (!fingerprint) throw new Refusal("这次没有经过确认卡，没有做。再调一次 onsite_ab_end，等用户在确认卡上确认。", { error: "not_confirmed" });
+      await (await P()).startEndAb(asUser(t.ctx), p.id, p.keep === "control" ? "control" : "b", fingerprint, await userUi(t.ctx)).catch(changed);
+      await settle(t.ctx, p.id);
+      const m = await onsiteForModel(t.ctx, p.id);
+      // i18n-ignore：给模型看的说明
+      return ok({ onsite: m, next: m.progress ? nextOf(m) : "A/B 测试已结束，留下的这一版继续投放；样本够时结论已写进本体（以后企划、提方案时 find_context 查得到）。告诉用户结果。" });
+    }),
+  };
+
+  const tools = [draft, publish, update, stop, job, del, report, abEnd];
   // 按需：跟着技能 onsite-messaging 来（用芯片 / 斜杠选了这个技能时首轮就有）
   if (tc.invokedSkill !== ONSITE_MESSAGING_NAME) {
     const meta = tools.map((x) => ({ name: x.name, title: x.label, description: x.description }));

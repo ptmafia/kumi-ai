@@ -106,7 +106,16 @@ export async function onsiteView(ctx: Context, id: string, ui: Locale = "zh"): P
     progress: (await import("./publish.ts")).progressOf(row, ui),
     drift: jsonOfRow<OnsiteView["drift"]>(row.drift, null),
     syncedAt: row.syncedAt == null ? null : Number(row.syncedAt),
+    ab: await abViewOf(row),
   };
+}
+
+/** 现在在 Ptengine 里跑着的可选 A/B（Task 32；按上一次生效的规则） */
+async function abViewOf(row: OnsiteMessageRow): Promise<OnsiteView["ab"]> {
+  const P = await import("./publish.ts");
+  const ab = (await import("../../shared/onsite/rules.ts")).abOf(P.parsePublished(row.publishedSpec)?.rules);
+  if (!ab) return null;
+  return { kind: ab.kind, startedAt: row.abStartedAt == null ? null : Number(row.abStartedAt), wonAt: row.abWonAt == null ? null : Number(row.abWonAt), ending: P.abEndOf(row.abEnd)?.keep ?? null };
 }
 
 // ── 档案归属 ───────────────────────────────────────────────
@@ -321,6 +330,9 @@ export async function prepareOnsiteDraft(ctx: Context, raw: CreateOnsiteInput, u
       recentStats: null,
       insights: null,
       origin: null,
+      abStartedAt: null,
+      abWonAt: null,
+      abEnd: null,
     } satisfies Omit<OnsiteMessageRow, "id" | "workspaceId">,
   };
 }
@@ -363,7 +375,7 @@ export async function transitionOnsite(
   id: string,
   from: OnsiteStatus,
   to: OnsiteStatus,
-  patch: Partial<Pick<OnsiteMessageRow, "stage" | "error" | "engageId" | "engageVersion" | "idemKey" | "publishedRev" | "publishedAt" | "stoppedAt" | "publishedSpec" | "publishedInputSha" | "drift" | "rules" | "audience" | "personaRef" | "pageRefs">> = {},
+  patch: Partial<Pick<OnsiteMessageRow, "stage" | "error" | "engageId" | "engageVersion" | "idemKey" | "publishedRev" | "publishedAt" | "stoppedAt" | "publishedSpec" | "publishedInputSha" | "drift" | "rules" | "audience" | "personaRef" | "pageRefs" | "abStartedAt" | "abWonAt" | "abEnd">> = {},
   expect: OnsiteExpect | null = null,
   /** stageNull：只在行上没有步骤在做时转（同步发现 Ptengine 里停了：别的编排正在做时不抢）；at：步骤与错误还是读到的那一份才转（放弃停在半路的发布） */
   o: { stageNull?: boolean; at?: { stage: string | null; error: string | null } } = {},

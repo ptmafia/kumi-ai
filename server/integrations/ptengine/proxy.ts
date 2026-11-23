@@ -302,6 +302,8 @@ export const INTERNAL_GRAPHQL_FIELDS = {
     "previewKey",
     // 站内触达的排期发布（指定了将来的开始时间；只给用途 onsite，A/B 测试不用）
     "saveAndScheduleEngageV4",
+    // 站内触达结束可选 A/B：删掉没胜出的版本并整份重写（只给用途 onsite，Task 32）
+    "deleteAndUpdateEngageVersions",
   ]),
 } as const;
 /** 内部读里要逐字核对正文的字段（带某些参数就有写副作用的） */
@@ -332,7 +334,7 @@ export const abtestWriteGate = (): void => {
 };
 /**
  * 站内触达写 Ptengine 投放记录的开关（计划 Task 29、检查点 CP-14：经授权在测试环境把弹窗与悬浮条各走通一遍——建 → 回读 → 发布 → 更新 → 停止——后才打开；默认关）。
- * 关着时任何路径都不调站内触达的写接口（createEngageV4 / updateEngageV4 / publishEngageV4 / saveAndScheduleEngageV4 / pauseEngageV4 / deleteEngageV4），与 A/B 测试的开关各管各的。
+ * 关着时任何路径都不调站内触达的写接口（createEngageV4 / updateEngageV4 / deleteAndUpdateEngageVersions / publishEngageV4 / saveAndScheduleEngageV4 / pauseEngageV4 / deleteEngageV4），与 A/B 测试的开关各管各的。
  */
 export const onsiteWriteEnabled = (env: NodeJS.ProcessEnv = process.env): boolean => /^(on|true|1|yes)$/i.test(String(env.PTENGINE_ONSITE_WRITE ?? "").trim());
 export const onsiteWriteGate = (): void => {
@@ -369,11 +371,12 @@ const INTERNAL_WRITE_GATES: Record<string, { gate: () => void; body?: (query: st
   previewKey: { gate: abtestWriteGate, body: engageMutationProblem },
 };
 /**
- * 用途 onsite（站内触达，server/integrations/ptengine/engage/onsite.ts 声明）的体验记录写：同一组字段换成站内触达的开关与正文检查（类型 POPUP / STICKY_BAR、不开 A/B……）。
+ * 用途 onsite（站内触达，server/integrations/ptengine/engage/onsite.ts 声明）的体验记录写：同一组字段换成站内触达的开关与正文检查（类型 POPUP / STICKY_BAR、版本结构……）；
+ * deleteAndUpdateEngageVersions 只给站内触达（结束可选 A/B 只留胜出的版本，Task 32）。
  * 用途由服务端调用方写死在代码里（不来自请求）；A/B 测试的写照旧走上面那张表，两个开关互不放行。
  */
 const ONSITE_WRITE_GATES: Record<string, { gate: () => void; body?: (query: string, variables: Record<string, unknown>) => string | null; need?: "view" | "edit" }> = Object.fromEntries(
-  ["createEngageV4", "updateEngageV4", "publishEngageV4", "saveAndScheduleEngageV4", "pauseEngageV4", "deleteEngageV4"].map((f) => [f, { gate: onsiteWriteGate, body: onsiteMutationProblem }]),
+  ["createEngageV4", "updateEngageV4", "deleteAndUpdateEngageVersions", "publishEngageV4", "saveAndScheduleEngageV4", "pauseEngageV4", "deleteEngageV4"].map((f) => [f, { gate: onsiteWriteGate, body: onsiteMutationProblem }]),
 );
 
 /** 校验：不在白名单里的拒绝、站点编号不对的拒绝；返回日志 / 审计用的标签 */

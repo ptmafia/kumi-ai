@@ -15,7 +15,7 @@
  *   deleteEngageV4(id)                   两代共用：软删除（按 header sid + id 找，engagev4.service.ts:1506-1560；运行中的会同步下线）——
  *                                        Kumi 只在「放弃发布」时删自己建的、还没对访客生效的草稿（Task 22）
  *   previewKey(data)                     4.0 预览 key（isNotInEditor: true 从库里取已保存的版本）
- * 站内触达（计划 Task 29；POPUP / STICKY_BAR、isABTest: false，engage_version '4.0'）另用：
+ * 站内触达（计划 Task 29；POPUP / STICKY_BAR，engage_version '4.0'；可选 A/B 见 Task 32）另用：
  *   施策报告（计划 Task 31，report/engagev4-report.graphql；老前端 apps/base/src/pages/experience/views/report/ExperienceOverview.vue 同一组）：
  *   getEngageV4MetricsReport(where) 整段合计（曝光 UU、点击 / 关闭 / 提交 UU、每个目标的达成 UU）、getEngageV4CurveData(where) 按天一个指标的曲线（userCount）、
  *   getEngageV4InsightReport(where) 按维度拆（funName terminalType：PC 2 / 手机 1 / 平板 4）；
@@ -47,7 +47,13 @@ export const STOP_OTHERS_MUTATION = "mutation stopOtherVersionTraffic($input: En
 export const PREVIEW_KEY_MUTATION = "mutation previewKey($data: PreviewEngagement!) { previewKey(data: $data) }";
 /** 站内触达的详情：回读核对与「在 Ptengine 里被改过」比对要的字段（engagev4.graphql:40-102） */
 export const ONSITE_DETAIL_QUERY =
-  "query getEngageV4($id: ID!) { getEngageV4(id: $id) { id sid name status engageVersion engageType enableABTest hasSync firstRunTime schedule conditions trigger usergroups { type value } goals { id } versions { id name rate controlGroup terminals { id type status popup stickybar } } } }";
+  "query getEngageV4($id: ID!) { getEngageV4(id: $id) { id sid name status engageVersion engageType enableABTest trafficMode calculateConfidence calculateDays hasSync firstRunTime schedule conditions trigger usergroups { type value } goals { id } versions { id name rate controlGroup terminals { id type status popup stickybar } } } }";
+/**
+ * 删掉几个版本并整份重写（engagev4.graphql deleteAndUpdateEngageVersions；resolver :304-333：profileId 要等于请求头 sid，先 saveDeletedVersionConfigs 存下有数据的被删版本，
+ * 再 updateEngageV4）——站内触达结束 A/B 只留胜出版本时用（老前端 ExperienceCreative.vue handleCloseAbtest 同一个接口）
+ */
+export const DELETE_UPDATE_MUTATION =
+  "mutation deleteAndUpdateEngageVersions($profileId: String!, $engageId: ID!, $versionIds: [ID!]!, $gzipBase64Input: String!) { deleteAndUpdateEngageVersions(profileId: $profileId, engageId: $engageId, versionIds: $versionIds, gzipBase64Input: $gzipBase64Input) }";
 /** 站内触达的施策报告（4.0，只读；Task 31）：合计、按天曲线、按设备 */
 export const V4_DELIVERY_METRICS_QUERY = "query getEngageV4MetricsReport($where: EngageV4QueryInput!) { getEngageV4MetricsReport(where: $where) { engageView engageClick engageClose engageSubmit goal { goalId number } } }";
 export const V4_DELIVERY_CURVE_QUERY = "query getEngageV4CurveData($where: EngageV4QueryInput!) { getEngageV4CurveData(where: $where) { id data { date userCount } } }";
@@ -282,11 +288,9 @@ function onsiteTargetingProblem(i: Record<string, unknown>): string | null {
   if (!Array.isArray(sch) || sch.length !== 1 || !isObj(sch[0]) || !Array.isArray(sch[0].versionData) || sch[0].versionData.length !== 1 || !isObj(sch[0].versionData[0]) || sch[0].versionData[0].type !== "Dater") return "schedule";
   return null;
 }
-/** 版本：恰好一个、不是对照组、流量 1；两个终端（PC 2 / 手机 1），各放一份弹窗信封（关着的一端也带上，开关在 status） */
-function onsiteVersionsProblem(versions: unknown): string | null {
-  if (!Array.isArray(versions) || versions.length !== 1) return "versions";
-  const v = versions[0];
-  if (!isObj(v) || !onlyKeys(v, ["id", "name", "rate", "controlGroup", "terminals"]) || !isId(v.id) || !strOk(v.name, 120) || v.rate !== 1 || v.controlGroup !== false || !Array.isArray(v.terminals) || v.terminals.length !== 2) return "version";
+/** 一个放弹窗的版本：两个终端（PC 2 / 手机 1），各放一份弹窗信封（关着的一端也带上，开关在 status） */
+function onsiteShownProblem(v: Record<string, unknown>): string | null {
+  if (!isId(v.id) || !strOk(v.name, 120) || v.controlGroup !== false || !Array.isArray(v.terminals) || v.terminals.length !== 2) return "version";
   const types = new Set<unknown>();
   for (const t of v.terminals) {
     if (!isObj(t) || !onlyKeys(t, ["id", "type", "status", "popup", "engageVersionID"]) || !isId(t.id) || (t.type !== 1 && t.type !== 2) || (t.status !== 0 && t.status !== 1) || t.engageVersionID !== v.id) return "terminal";
@@ -295,13 +299,54 @@ function onsiteVersionsProblem(versions: unknown): string | null {
   }
   return types.size === 2 ? null : "terminal_types";
 }
+/**
+ * 版本：不做 A/B 恰好一个（不是对照组、流量 1）；做 A/B 恰好两个（Task 32）——显示 vs 不显示 = 一个放弹窗的 + 对照组（id `${记录 id}_control_group`、没有终端），
+ * 两版创意 = 两个放弹窗的；流量都在 (0, 1) 之间、合计 1。ab = 这次是不是 A/B（建记录看 isABTest、改看 enableABTest），要与版本数一致。
+ */
+function onsiteVersionsProblem(versions: unknown, engageId: string, ab: boolean): string | null {
+  if (!Array.isArray(versions) || versions.length !== (ab ? 2 : 1)) return "versions";
+  for (const v of versions) if (!isObj(v) || !onlyKeys(v, ["id", "name", "rate", "controlGroup", "terminals"])) return "version";
+  const vs = versions as Record<string, unknown>[];
+  if (!ab) return vs[0]!.rate !== 1 ? "version" : onsiteShownProblem(vs[0]!);
+  const controls = vs.filter((v) => v.controlGroup === true);
+  if (controls.length > 1) return "control";
+  for (const v of vs) {
+    if (typeof v.rate !== "number" || !(v.rate > 0 && v.rate < 1)) return "rates";
+    if (v.controlGroup === true) {
+      if (v.id !== `${engageId}_control_group` || !strOk(v.name, 120) || !Array.isArray(v.terminals) || v.terminals.length) return "control_terminals";
+      continue;
+    }
+    const p = onsiteShownProblem(v);
+    if (p) return p;
+  }
+  if (new Set(vs.map((v) => v.id)).size !== 2) return "version_ids";
+  return Math.abs(vs.reduce((n, v) => n + (v.rate as number), 0) - 1) > 0.001 ? "rates" : null;
+}
+/** 开着 A/B 时 update 的另几项：流量模式 CUSTOM、判胜门槛（整数，与 Kumi 判胜条件 schema 同一范围）；不开 A/B 时这几项不写 */
+function onsiteAbFieldsProblem(i: Record<string, unknown>, ab: boolean): string | null {
+  if (!ab) return i.trafficMode !== undefined || i.calculateConfidence !== undefined || i.calculateDays !== undefined ? "ab_fields" : null;
+  if (i.trafficMode !== "CUSTOM") return "traffic";
+  if (!(Number.isInteger(i.calculateConfidence) && (i.calculateConfidence as number) >= 50 && (i.calculateConfidence as number) <= 99)) return "calculateConfidence";
+  if (!(Number.isInteger(i.calculateDays) && (i.calculateDays as number) >= 1 && (i.calculateDays as number) <= 365)) return "calculateDays";
+  return null;
+}
 const ONSITE_TYPES = ["POPUP", "STICKY_BAR"];
 const ONSITE_CREATE_KEYS = ["id", "name", "engageType", "isABTest", "engageVersion", "schedule", "conditions", "usergroups", "trigger", "versions", "templateSource", "antiFlicker"];
-const ONSITE_UPDATE_KEYS = ["id", "name", "engageType", "schedule", "conditions", "usergroups", "trigger", "versions", "goals"];
+const ONSITE_UPDATE_KEYS = ["id", "name", "engageType", "schedule", "conditions", "usergroups", "trigger", "versions", "goals", "enableABTest", "trafficMode", "calculateConfidence", "calculateDays"];
+
+/** 解开的 update 正文（updateEngageV4 与 deleteAndUpdateEngageVersions 同一份检查） */
+function onsiteUpdateInputProblem(i: unknown): string | null {
+  if (!isObj(i) || !onlyKeys(i, ONSITE_UPDATE_KEYS) || !isId(i.id)) return "input";
+  if (!ONSITE_TYPES.includes(String(i.engageType)) || typeof i.name !== "string" || !i.name.trim() || i.name.length > 250) return "basic";
+  if (i.goals !== undefined && !goalsOk(i.goals, ["id", "mode"])) return "goals";
+  if (typeof i.enableABTest !== "boolean") return "ab";
+  return onsiteAbFieldsProblem(i, i.enableABTest) ?? onsiteTargetingProblem(i) ?? onsiteVersionsProblem(i.versions, i.id as string, i.enableABTest);
+}
 
 /**
  * 站内触达写的正文检查（proxy.ts 用途 onsite 的内部写）：文档逐字、变量只有这些；建 / 改只收 Kumi 会写的字段——
- * 类型 POPUP / STICKY_BAR、不开 A/B、4.0、一个版本两个终端各一份信封（没有脚本、不超 128KB）、页面规则 / 人群 / 触发 / 排期是 Kumi 的写法。有问题返回说明。
+ * 类型 POPUP / STICKY_BAR、4.0、不做 A/B 时一个版本 / 做 A/B 时两个（显示 vs 不显示：加对照组；两版创意：两个放弹窗的），每个放弹窗的版本两个终端各一份信封
+ * （没有脚本、不超 128KB）、页面规则 / 人群 / 触发 / 排期是 Kumi 的写法；删版本只经 deleteAndUpdateEngageVersions（被删的是 uuid 或这条的对照组、不在新版本里）。有问题返回说明。
  */
 export function onsiteMutationProblem(query: string, variables: Record<string, unknown>): string | null {
   const keys = Object.keys(variables);
@@ -311,17 +356,26 @@ export function onsiteMutationProblem(query: string, variables: Record<string, u
     const i = variables.input;
     if (!one("input") || !isObj(i)) return "input";
     if (!onlyKeys(i, ONSITE_CREATE_KEYS)) return "field";
-    if (!isId(i.id) || typeof i.name !== "string" || !i.name.trim() || i.name.length > 250 || !ONSITE_TYPES.includes(String(i.engageType)) || i.isABTest !== false || i.engageVersion !== "4.0" || i.antiFlicker !== false) return "basic";
+    if (!isId(i.id) || typeof i.name !== "string" || !i.name.trim() || i.name.length > 250 || !ONSITE_TYPES.includes(String(i.engageType)) || typeof i.isABTest !== "boolean" || i.engageVersion !== "4.0" || i.antiFlicker !== false) return "basic";
     if (!isObj(i.templateSource) || Object.keys(i.templateSource).length) return "template";
-    return onsiteTargetingProblem(i) ?? onsiteVersionsProblem(i.versions);
+    return onsiteTargetingProblem(i) ?? onsiteVersionsProblem(i.versions, i.id as string, i.isABTest);
   }
   if (query === V4_UPDATE_MUTATION) {
     if (!one("gzipBase64Input")) return "variables";
+    return onsiteUpdateInputProblem(decodeGzipBase64(variables.gzipBase64Input));
+  }
+  if (query === DELETE_UPDATE_MUTATION) {
+    if (keys.length !== 4 || !["profileId", "engageId", "versionIds", "gzipBase64Input"].every((k) => keys.includes(k))) return "variables";
+    if (typeof variables.profileId !== "string" || !isId(variables.engageId)) return "target";
     const i = decodeGzipBase64(variables.gzipBase64Input);
-    if (!isObj(i) || !onlyKeys(i, ONSITE_UPDATE_KEYS) || !isId(i.id)) return "input";
-    if (!ONSITE_TYPES.includes(String(i.engageType)) || typeof i.name !== "string" || !i.name.trim() || i.name.length > 250) return "basic";
-    if (i.goals !== undefined && !goalsOk(i.goals, ["id", "mode"])) return "goals";
-    return onsiteTargetingProblem(i) ?? onsiteVersionsProblem(i.versions);
+    const bad = onsiteUpdateInputProblem(i);
+    if (bad) return bad;
+    const body = i as Record<string, unknown>;
+    if (body.id !== variables.engageId) return "target";
+    const keep = new Set((body.versions as { id: string }[]).map((v) => v.id));
+    const ids = variables.versionIds;
+    if (!Array.isArray(ids) || !ids.length || ids.length > 2 || !ids.every((x) => (isId(x) || x === `${body.id}_control_group`) && !keep.has(x as string))) return "version_ids";
+    return null;
   }
   return "document";
 }

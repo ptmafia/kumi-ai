@@ -19,6 +19,8 @@
 // 站内触达（v6，计划 2026-11-22-ptengine-native Task 31；设计 §9.11）：「站内触达」「触达日成绩」两个 Kumi 原生类型（server/onsite/ontology.ts 的可恢复定时任务 onsite_daily
 // 按 Ptengine 施策报告 + Kumi 答卷写，写法与 A/B 测试日成绩相同）；关系 触达日成绩 → 站内触达、站内触达 → 人群（[site, segment_id]）、站内触达 → 落地页（两边都在时）。
 // 每行带「站点」（档案 sid）。画像、转化目标、客户站网址是属性（画像是企划里的，不是本体对象；C1 的站点实体按 site 外键连）。
+// 站内触达的可选 A/B（v7，计划 2026-11-22-ptengine-native Task 32；设计 §9.12）：「站内触达」多三个属性——A/B 测试（显示 vs 不显示 / 两版创意）、A/B 结果、
+// A/B 判出胜者时间（每一轮只记第一次，「判出胜者」提醒按它只发一次；server/onsite/ontology.ts）。
 // 写类能力（站内弹窗、A/B、个性化）Ptengine MCP 现在还没开放：数据包不预设动作；平台在 MCP 里加了写类工具后，
 // 连接测试刷新出工具清单，就能用 ptengine.<工具名> 绑成本体动作（走确认卡，见 shared/ontology/standard-actions.ts mcpWriteRef）。
 import { msg } from "../../../shared/i18n/index.ts";
@@ -27,7 +29,7 @@ import type { IntegrationAction } from "../../../shared/types.ts";
 import { metric, prop, txOf, type Tx } from "./build.ts";
 import type { PackFragmentInput, PlatformPack } from "./types.ts";
 
-export const PTENGINE_PACK_VERSION = "6";
+export const PTENGINE_PACK_VERSION = "7";
 const pack = { platform: "ptengine" as const, version: PTENGINE_PACK_VERSION };
 const NONE = { style: "none" as const, param: "" };
 
@@ -297,6 +299,14 @@ function onsiteTypes(tx: Tx): { types: ObjectTypeDef[]; links: LinkDef[] } {
       n("goal_rate", msg("目标达成率（%）"), msg("完成转化目标的人数 ÷ 曝光人数；没设目标为空。")),
       n("ctr_down_days", msg("点击率连续下降天数"), msg("按天看点击率，连续几天比前一天低（只算一天曝光满 30 人的日子）；没在下降为 0。"), { min: 0 }),
       prop(tx, "no_views_alert_at", "datetime", msg("没有曝光提醒时间"), msg("这一轮开始投放满 24 小时还没有一个人看到它时记下的时间（客户站可能没装上追踪代码），每一轮只记一次；之后有了曝光也保留，现在有没有曝光看「曝光人数」。")),
+      prop(tx, "ab_kind", "single_select", msg("A/B 测试"), msg("这条在做的 A/B 测试：显示 vs 不显示（一部分访客不显示，测它有没有用）或两版创意（两版文案比哪个好）；没在做为空。"), {
+        options: [
+          { value: "holdout", label: tx(msg("onsite-ab::显示 vs 不显示")) },
+          { value: "creative", label: tx(msg("onsite-ab::两版创意")) },
+        ],
+      }),
+      prop(tx, "ab_result", "text", msg("A/B 结果"), msg("A/B 测试现在的结论（样本还不够 / 还在等胜率或天数 / 谁胜出、胜率多少）。")),
+      prop(tx, "ab_winner_found_at", "datetime", msg("A/B 判出胜者时间"), msg("这一轮 A/B 测试第一次判出胜者的时间（只记第一次）；「判出胜者」的提醒按它发一次。")),
       prop(tx, "started_at", "datetime", msg("开始投放时间"), msg("这一轮开始投放的时间（停止后重新开始投放时更新）。")),
       prop(tx, "stopped_at", "datetime", msg("停止时间"), msg("停止投放的时间；还在投放为空。")),
       prop(tx, "owner", "user", msg("负责人"), msg("建这条站内触达的人；点击率下降、没有曝光的提醒发给他。")),

@@ -73,6 +73,7 @@ test("共 131 张表", () => {
   // ab_tests 加 conclusion / variantBlocksSha（迁移 1758000083900，计划 Task 23，测试结论与版本 B 的区块配置快照，数量不变）
   // 站内触达 onsite_messages（迁移 1758000085100，计划 Task 26，资产类型 onsite_message 的明细，133 → 134）
   // onsite_messages 加 publishedSpec / drift / syncedAt（迁移 1758000085500，计划 Task 29，发布与「在 Ptengine 里被改过」比对，数量不变）
+  // onsite_messages 加 abStartedAt / abWonAt（迁移 1758000086200，计划 Task 32，站内触达的可选 A/B，数量不变）
   assert.equal(buildEntities("better-sqlite3").length, 134);
 });
 

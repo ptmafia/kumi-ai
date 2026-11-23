@@ -57,6 +57,7 @@ export const BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
   "onsite_job",
   "onsite_delete",
   "onsite_report",
+  "onsite_ab_end",
   "web_search",
   "web_fetch",
   "ptengine_query",

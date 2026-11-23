@@ -634,6 +634,12 @@ export type OnsiteMessageRow = {
   insights: string | null;
   /** 从哪来（JSON：「今天」方案卡建的记下卡与商品，商品卖完时提醒停掉；迁移 1758000085950） */
   origin: string | null;
+  /** 这一轮 A/B 测试开始生效的时刻（Task 32，迁移 1758000086200；结束测试 / 停止后清空） */
+  abStartedAt: number | null;
+  /** 这一轮第一次判出胜者的时刻（条件写只记一次：「判出胜者」提醒只发一次） */
+  abWonAt: number | null;
+  /** 正在结束 A/B：人确认的留下哪一版与冻结的结论（JSON { keep, learning }；做完 / 放弃后清空） */
+  abEnd: string | null;
 };
 /**
  * 落地页组件（迁移 1758000080300-LpComponents，设计 §16）：资产类型 lp_component 的明细表 lp_components（id = 资产 id = locatorId），
@@ -3288,6 +3294,9 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       recentStats: text({ nullable: true }),
       insights: text({ nullable: true }),
       origin: text({ nullable: true }),
+      abStartedAt: ms({ nullable: true }),
+      abWonAt: ms({ nullable: true }),
+      abEnd: text({ nullable: true }),
     },
     indices: [
       { name: "uq_onsite_messages_idem", columns: ["idemKey"], unique: true },

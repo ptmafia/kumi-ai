@@ -21,7 +21,7 @@ import { gzipSync } from "node:zlib";
 import type { Context } from "../../../store";
 import type { LoadedProfile } from "../profiles.ts";
 import { ENGAGE_DETAIL_QUERY, ENGAGE_LIST_IDS_QUERY, pageRuleUrl, PREVIEW_KEY_MUTATION, V4_CREATE_MUTATION, V4_DELIVERY_CURVE_QUERY, V4_DELIVERY_INSIGHT_QUERY, V4_DELIVERY_METRICS_QUERY, V4_REPORT_QUERY, V4_UPDATE_MUTATION } from "./wire.ts";
-import { asStatus, dayOf, daysBetween, editedInPtengine, emptyNumbers, engageMismatch, gql, num, numOrNull, variantChanges, type DeliveryNumbers, type DeliveryQuery, type DeliveryReport, type EngageDetail, type EngageImpl, type EngageReport } from "./common.ts";
+import { asStatus, dayOf, daysBetween, editedInPtengine, emptyNumbers, engageMismatch, gql, num, numOrNull, variantChanges, type DeliveryNumbers, type DeliveryQuery, type DeliveryReport, type EngageDetail, type EngageImpl, type EngageReport, type EngageReportQuery } from "./common.ts";
 
 /** 固定的 uuid（档案 + Kumi 幂等键 → sha256 前 16 字节，按 RFC 4122 标成 v5 形状） */
 export function v4EngageId(sid: string, idemKey: string): string {
@@ -187,24 +187,7 @@ export const v4: EngageImpl = {
   },
 
   async report(ctx, p, d, q) {
-    const fmt = (s: string | undefined, fallback: Date) => (s ?? fallback.toISOString().slice(0, 10)).replace(/-/g, "/");
-    const rows = await gql<{ versionId?: unknown; versionRate?: unknown; name?: unknown; isControl?: unknown; view?: unknown; engageGoalCount?: unknown; engageGoalRate?: unknown; uplift?: unknown; bestRate?: unknown }[] | null>(
-      ctx,
-      p,
-      V4_REPORT_QUERY,
-      { where: { profileId: p.row.sid, engageID: d.id, startTime: fmt(q.start, new Date(Date.now() - 90 * 86_400_000)), endTime: fmt(q.end, new Date()), ...(q.goalId ? { goalID: q.goalId, multiBaseGoal: "engageGoal" } : { multiBaseGoal: "engageView" }), showDelVersions: false } },
-      "getMultiVersionDetailReport",
-    );
-    return {
-      versions: (Array.isArray(rows) ? rows : []).map((r) => ({
-        id: String(r?.versionId ?? ""),
-        name: String(r?.name ?? ""),
-        control: num(r?.isControl) === 1,
-        rate: num(r?.versionRate),
-        views: num(r?.view),
-        goals: q.goalId ? [{ goalId: q.goalId, conversions: num(r?.engageGoalCount), rate: num(r?.engageGoalRate), uplift: numOrNull(r?.uplift), probability: numOrNull(r?.bestRate) }] : [],
-      })),
-    } satisfies EngageReport;
+    return v4AbReport((query, variables, field) => gql(ctx, p, query, variables, field), p, d.id, q);
   },
 
   async previewKey(ctx, p, d) {
@@ -222,6 +205,30 @@ export const v4: EngageImpl = {
     return { previewKey: r.previewKey, inlineFlag: r.inlineFlag === true };
   },
 };
+
+/**
+ * 4.0 A/B 分析（落地页 A/B 与站内触达的可选 A/B 共用，计划 Task 23 / Task 32）：getMultiVersionDetailReport(where)，日期 YYYY/MM/DD、multiBaseGoal engageGoal + goalID
+ * （老前端 ExperienceAbtest.vue:1069-1089）；每个版本 view（曝光 UU）、engageGoalCount / engageGoalRate、uplift、bestRate（胜率）、isControl。
+ * run = 调用方的只读 GraphQL（落地页 A/B 走 A/B 的门禁，站内触达走站内触达的）。
+ */
+export async function v4AbReport(run: GqlRun, p: LoadedProfile, engageId: string, q: EngageReportQuery): Promise<EngageReport> {
+  const fmt = (s: string | undefined, fallback: Date) => (s ?? fallback.toISOString().slice(0, 10)).replace(/-/g, "/");
+  const rows = await run<{ versionId?: unknown; versionRate?: unknown; name?: unknown; isControl?: unknown; view?: unknown; engageGoalCount?: unknown; engageGoalRate?: unknown; uplift?: unknown; bestRate?: unknown }[] | null>(
+    V4_REPORT_QUERY,
+    { where: { profileId: p.row.sid, engageID: engageId, startTime: fmt(q.start, new Date(Date.now() - 90 * 86_400_000)), endTime: fmt(q.end, new Date()), ...(q.goalId ? { goalID: q.goalId, multiBaseGoal: "engageGoal" } : { multiBaseGoal: "engageView" }), showDelVersions: false } },
+    "getMultiVersionDetailReport",
+  );
+  return {
+    versions: (Array.isArray(rows) ? rows : []).map((r) => ({
+      id: String(r?.versionId ?? ""),
+      name: String(r?.name ?? ""),
+      control: num(r?.isControl) === 1,
+      rate: num(r?.versionRate),
+      views: num(r?.view),
+      goals: q.goalId ? [{ goalId: q.goalId, conversions: num(r?.engageGoalCount), rate: num(r?.engageGoalRate), uplift: numOrNull(r?.uplift), probability: numOrNull(r?.bestRate) }] : [],
+    })),
+  } satisfies EngageReport;
+}
 
 // ── 站内触达的施策报告（计划 Task 31；CP-18：v1 站内触达走 4.0，报告读 4.0 施策报告）──────────────
 /**

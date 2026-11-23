@@ -1307,6 +1307,8 @@ const roundValues = (v: Record<string, number | null>): Record<string, number | 
  *   同一个测试只提醒一次（crossing）；通知上给「推全版本 B」/「保留原版并结束」直接打开这个测试的结论处。
  *   onsite_ctr_falling / onsite_no_views：站内触达点击率连续下降、24 小时没有曝光（server/onsite/ontology.ts；Task 31）——「站内触达」对象刚变成符合时提醒负责人（建这条的人），
  *   通知上「看看」打开这条的数据页签。
+ *   onsite_ab_winner：站内触达的可选 A/B 判出胜者（server/onsite/ontology.ts；Task 32）——同 ab_test_winner 按「A/B 判出胜者时间」（每一轮只记第一次），
+ *   通知上「看看」打开这条的数据页签（顶上就是 A/B 的结论与收尾按钮）。
  */
 export const RULE_TEMPLATES = {
   // 按「判出胜者时间」（第一次判出时记下、之后不清掉）而不是「判胜进度」：数据波动让进度在判出 / 没判出之间来回时也只提醒一次
@@ -1315,6 +1317,8 @@ export const RULE_TEMPLATES = {
   // 「更新投放中」也算在投放（访客照样看得到）：只写 live 时更新投放前后会从不符合变回符合，crossing 又提醒一次
   onsite_ctr_falling: { when: { where: "(status == 'live' || status == 'updating') && ctr_down_days >= 3", type: "onsite_message", crossing: true } as RuleWhen, then: [{ notify: ["owner"] }] as RuleThen[] },
   onsite_no_views: { when: { where: "(status == 'live' || status == 'updating') && no_views_alert_at != null", type: "onsite_message", crossing: true } as RuleWhen, then: [{ notify: ["owner"] }] as RuleThen[] },
+  // 站内触达的可选 A/B 判出胜者（Task 32）：这一轮第一次判出时记下的时间（abWonAt），只提醒一次
+  onsite_ab_winner: { when: { where: "(status == 'live' || status == 'updating') && ab_winner_found_at != null", type: "onsite_message", crossing: true } as RuleWhen, then: [{ notify: ["owner"] }] as RuleThen[] },
 } as const;
 export type RuleTemplateKey = keyof typeof RULE_TEMPLATES;
 

@@ -1,6 +1,8 @@
 // 站内触达的「更新投放」确认卡（计划 2026-11-22-ptengine-native Task 29；设计 §9.10、§9.18 Q9；静态稿 p5-05「更新投放卡」）。
 // 投放中改人群 / 页面 / 出现时机 / 频次 / 排期 / 文案都走这张卡（Agent 的 onsite_update 与编辑页的对话框同一份）：只列改动，人群或页面变了高亮，
 // 并写明「之前的数据保留，之后按新的算」；在 Ptengine 里被改过、用 Kumi 的设置盖回时（resync）也列在这里。文字由服务端写好。
+// 结束可选 A/B（Task 32，action end_ab；Agent 的 onsite_ab_end 与数据页签的对话框同一份）也是这张卡：改了什么（A/B 测试 → 只留哪一版、两版创意留下版本 B 时的文案）
+// + 现在的判胜结论 + 结论记不记（facts，服务端写好）。
 import { ArrowRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { t } from "@/lib/i18n";
@@ -8,8 +10,9 @@ import { cn } from "@/lib/utils";
 import { ONSITE_CARD_NOTE, type OnsiteBlock, type OnsitePlan } from "../../../shared/onsite/publish.ts";
 import { ImpactLine, PlanNotes } from "./PublishCard";
 
-export function updateCardSummary(p: Pick<OnsitePlan, "items" | "resync"> | null): { title: string; confirm: string } {
+export function updateCardSummary(p: (Pick<OnsitePlan, "items" | "resync"> & Partial<Pick<OnsitePlan, "action" | "ab">>) | null): { title: string; confirm: string } {
   const name = p?.items[0]?.name ?? "";
+  if (p?.action === "end_ab") return { title: name ? t("结束「{name}」的 A/B 测试？", { name }) : t("结束这条站内触达的 A/B 测试？"), confirm: p.ab ? t("结束测试，留下「{name}」", { name: p.ab.keepLabel }) : t("结束测试") };
   return { title: name ? t("更新投放中的「{name}」？", { name }) : t("更新投放中的站内触达？"), confirm: p?.resync ? t("用 Kumi 的设置重新发布") : t("更新投放") };
 }
 
@@ -53,9 +56,18 @@ export function UpdateCard({ plan, blockingSlot }: { plan: OnsitePlan; blockingS
           ))}
         </ul>
       )}
-      {scope && <p className="m-0 text-caption text-warn-fg">{t("人群或页面变了：之前的数据保留，之后的数据按新的设置算，数据页签里会标出分界。")}</p>}
+      {scope && plan.action !== "end_ab" && <p className="m-0 text-caption text-warn-fg">{t("人群或页面变了：之前的数据保留，之后的数据按新的设置算，数据页签里会标出分界。")}</p>}
+      {plan.action === "end_ab" && !!plan.facts?.length && (
+        <ul className="m-0 flex list-none flex-col gap-1 p-0 text-caption text-ink-2" data-onsite-ab-end-facts>
+          {plan.facts.map((f, i) => (
+            <li key={i} className={cn("[overflow-wrap:anywhere]", i === 0 && "font-medium text-ink")} data-user-content={i > 0 || undefined}>
+              {f}
+            </li>
+          ))}
+        </ul>
+      )}
       <PlanNotes plan={plan} blockingSlot={blockingSlot} />
-      <ImpactLine text={t(ONSITE_CARD_NOTE.update)} />
+      <ImpactLine text={plan.action === "end_ab" ? t("影响真实访客：确认后访客不再分组，都看到留下的这一版，通常几分钟内生效。") : t(ONSITE_CARD_NOTE.update)} />
     </div>
   );
 }

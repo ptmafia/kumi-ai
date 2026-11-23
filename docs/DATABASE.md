@@ -142,6 +142,7 @@ esbuild 打包，glob 在打包后找不到迁移文件）。`synchronize` 在�
 - `1758000085500-OnsitePublish`：站内触达的发布、更新投放、停止（计划 2026-11-22-ptengine-native Task 29）——`onsite_messages` 加 `publishedSpec`（最近一次写进 Ptengine 并生效的内容：比对用的关键字段、人群、规则、创意修订号、文案、带页面事件触发脚本的页；几 KB，信封只记哈希）、`publishedInputSha`（那一次写进 Ptengine 的完整内容在对象存储里的哈希：放弃一次没做完的更新时把 Ptengine 原样恢复；保留期按这一列登记）、`drift`（同步时发现在 Ptengine 里被改过的字段 `{ fields, at }`）、`syncedAt`（最近一次同步时间）。列已在就跳过，可重复执行。
 - `1758000085900-OnsiteReport`：站内触达的数据、结论与回流（计划 2026-11-22-ptengine-native Task 31）——`onsite_messages` 加 `learnings`（记下的结论 JSON 数组：停止时或手动记，那一刻的数冻结 + 一句话 + 人群 / 画像 / 页面；一条最多 20 条，`find_context` 的来源 `onsite.conclusion`）、`quietAt`（「24 小时没有曝光」第一次判出的时间，条件写只记一次；早于这一轮 `publishedAt` 的不算）、`recentStats`（「近 7 天」三项，日成绩同步时按数据页签「近 7 天」同一口径算好，资产库专用列读它）、`insights`（AI 解读的最近一次：建议、依据、每条的状态，采用时从这里取）。列已在就跳过，可重复执行。
 - `1758000085950-OnsiteOrigin`：`onsite_messages` 加 `origin`（可空 JSON `{ kind: today_proposal, signal, key, product, handle, ontologyId }`：「今天」方案卡「生成草稿」建的记下按哪张卡、哪件商品；投放中商品卖完时「今天」提醒停掉；复制为新草稿不带）。列已在就跳过，可重复执行。
+- `1758000086200-OnsiteAbTest`：`onsite_messages` 加 `abStartedAt`（这一轮可选 A/B 开始生效的时刻：开着 A/B 的发布 / 更新投放做完时写，换方式 / 换版本时重算，结束 A/B 后清空；报告的日期范围与天数按它）、`abWonAt`（这一轮第一次判出胜者的时刻，条件写只记一次，本体「A/B 判出胜者时间」与「判出胜者」提醒按它只发一次）、`abEnd`（正在结束 A/B 时人确认的那一份 JSON `{ keep, learning }`：留下哪一版、确认那一刻冻结的结论；后台步骤与重试按它做，做完 / 放弃 / 停止后清空）（计划 2026-11-22-ptengine-native Task 32）。列已在就跳过，可重复执行。
 - `1758000081400-LandingPageSeoBlobs`：版本的 SEO 快照搬进对象存储（`settings` → `settingsSha` + `settingsSize`，搬完删旧列）；发布过但没有快照的版本按页面现在的设置补一份（老页面不会一律显示「有没发布的修改」）。可重复执行。
 
 **评估**

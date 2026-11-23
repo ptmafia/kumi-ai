@@ -50,7 +50,7 @@ metadata:
 
 ## 投放与发布
 
-加载这个技能后有七个工具（发布、更新投放、停止、接着做 / 放弃、删除只在用户要求时用）：
+加载这个技能后有八个工具（发布、更新投放、停止、接着做 / 放弃、删除、结束 A/B 只在用户要求时用）：
 - `onsite_draft { id, audience?, rules?, name? }`：改草稿 / 已停止的人群、规则（整份 rules，先看 `onsite_draft { id }` 返回的现在的再改）、名称，直接生效、访客看不到；不写 id 是新建草稿。投放中的会被拒，改用 onsite_update。
 - `onsite_publish { ids }`：发布（一条，或企划里给几个画像各建的 N 条一起，一张卡）。
 - `onsite_update { id, audience?, rules?, resync? }`：投放中改人群 / 页面 / 时机 / 频次 / 排期，或把改过的创意投出去（不带 audience / rules）；这条「在 Ptengine 里被改过」时，用户要用 Kumi 的设置盖回就带 `resync: true`。
@@ -60,6 +60,14 @@ metadata:
 - `onsite_report`：见上「看数据、给建议」（只读）。
 
 都出确认卡：卡上有形式、文案、人群、页面、时机、频次、排期、档案；有阻止项时不出卡、结果里写原因（能用 onsite_draft / module_edit 改的直接改，套餐、追踪代码、档案权限、页面没发布到域名这类告诉用户）。确认后在后台做，结果里 `next` 写了怎么跟用户说、停在某一步时能走哪几条路（照它问用户，不替用户选）。没确认前不要说「已发布」。
+
+## A/B 测试（可选）
+
+拿不准这条有没有用、或哪版文案更好时，可以做成 A/B 测试——是投放规则里的 `ab` 一项（草稿用 onsite_draft，投放中用 onsite_update，整份 rules 里改它）：
+- `{ enabled: true, kind: "holdout", traffic: { control, b }, winRule: { minConversions, minDays, minWinRate } }` 显示 vs 不显示：对照组（control）不显示，测它到底有没有用；`kind: "creative"` 两版创意：control 是原版、b 是版本 B。流量两边合计 100；判胜条件默认每版 100 个达成、7 天、胜率 95%。关掉写 `{ enabled: false }`。
+- 判胜按 Ptengine 的转化目标：rules.goal 要是档案的转化目标（或页面上的 Kumi 表单）；弹窗里嵌的 Kumi 表单不行。
+- 两版创意的版本 B 用 `module_edit { variant: "b" }` 改（文案、图片、按钮；还没有时从原版复制）；弹窗设置与位置两版共用，在原版改。
+- 结果看 `onsite_report` 的 `abTest`，照它的 `next` 说。判出胜者后：留下胜出的那一版继续投放用 `onsite_ab_end { id, keep: "b" | "control" }`（确认卡；样本够时结论自动进本体）；「不显示」胜出说明这条没帮上忙，建议 `onsite_stop`（用户要记下来带 `conclusion: true`），不要留下「不显示」。
 
 ## 不做
 

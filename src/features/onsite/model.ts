@@ -207,7 +207,7 @@ export function audiencePickerState(current: OnsiteAudience, list: OnsiteAudienc
 
 // ── 投放页签 ────────────────────────────────────────────────────────
 
-export type RulesField = "pages" | "exclude" | "start" | "schedule" | "placement" | "goal";
+export type RulesField = "pages" | "exclude" | "start" | "schedule" | "placement" | "goal" | "ab";
 export type RulesIssue = { field: RulesField; index?: number; message: string };
 
 const RULE_CODE_FIELD: Record<string, RulesField> = {
@@ -219,6 +219,7 @@ const RULE_CODE_FIELD: Record<string, RulesField> = {
   onsite_rules_placement: "placement",
   onsite_rules_bad_time: "schedule",
   onsite_rules_end_before_start: "schedule",
+  onsite_rules_ab_traffic: "ab",
 };
 
 /**
@@ -264,6 +265,7 @@ const RULE_PROBLEM_TEXT: Record<string, () => string> = {
   onsite_rules_placement: () => t("位置和形式对不上"),
   onsite_rules_bad_time: () => t("时间不对"),
   onsite_rules_end_before_start: () => t("结束时间要晚于开始时间"),
+  onsite_rules_ab_traffic: () => t("A/B 测试两边的流量加起来要是 100%"),
 };
 
 /** AI 的规则建议和现在的规则哪几项不一样（「采用建议」只在有不同时给） */
@@ -294,6 +296,7 @@ export function pendingChanges(saved: { audience: OnsiteAudience; rules: OnsiteR
   if (saved.rules.device !== local.rules.device) out.push(t("设备"));
   if (saved.rules.placement !== local.rules.placement) out.push(t("位置"));
   if (!same(saved.rules.goal, local.rules.goal)) out.push(t("目标"));
+  if (!same(saved.rules.ab, local.rules.ab)) out.push(t("A/B 测试"));
   return out;
 }
 

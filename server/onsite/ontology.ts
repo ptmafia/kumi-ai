@@ -13,6 +13,8 @@
  * - 本体还没有这两个类型时（数据包升级被权限挡住、进了草稿没发布）：每次同步前先试着升级（与 A/B 测试同一套：没有本体编辑权限时用系统身份放进草稿，只增不删、人确认过的本体
  *   一律等人发布）；原因与谁能处理写在数据页签（onsiteOntologyNote）。公共本体发布出这两个类型时（onPublished）把投放过的站内触达都排一次同步，日成绩补齐。
  * - 提醒：类型发布了才确保两条模板规则（只建一次；人删过就不再建）。通知上「看看」打开这条站内触达的数据页签（registerRuleItemLinker）。
+ * - 可选 A/B（Task 32）：开着 A/B 的，同一个任务里再读一次 A/B 报告（server/onsite/abtest.ts，与数据页签顶上的面板同一份）判胜——
+ *   第一次判出胜者条件写 abWonAt（只记一次），「站内触达」写「A/B 测试」「A/B 结果」「A/B 判出胜者时间」；模板规则 onsite_ab_winner 按判出胜者时间提醒负责人一次。
  */
 import { randomUUID } from "node:crypto";
 import { repo } from "../db/data-source.ts";
@@ -23,6 +25,7 @@ import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import { audienceForDisplay, jsonOfRow, type OnsitePersonaRef } from "../../shared/onsite/schema.ts";
 import { parseRules } from "../../shared/onsite/rules.ts";
 import { ONSITE_QUIET_AFTER_MS, type OnsiteReport } from "../../shared/onsite/report.ts";
+import type { AbJudgement } from "../../shared/abtests/winrule.ts";
 import { ONSITE_DAILY_TYPE, ONSITE_TYPE } from "../ontology/packs/ptengine.ts";
 
 export const ONSITE_DAILY_JOB = "onsite_daily";
@@ -49,6 +52,7 @@ const pct = (x: number | null | undefined, digits = 1) => (typeof x === "number"
 const iso = (ms: number | null | undefined) => (ms == null ? null : new Date(Number(ms)).toISOString());
 
 const L = {
+  abTitle: msg("站内触达的 A/B 测试判出胜者"),
   ctrTitle: msg("站内触达点击率连续下降"),
   quietTitle: msg("站内触达 24 小时没有曝光"),
   all: msg("全部访客"),
@@ -103,6 +107,7 @@ export async function ensureOnsiteOntology(actor: Context, ui: Locale): Promise<
     const { ensureRuleTemplate } = await import("../ontology/rules.ts");
     await ensureRuleTemplate(actor, "onsite_ctr_falling", translate(ui, L.ctrTitle)).catch((e) => log.warn("[onsite] 点击率下降的提醒规则没建上", { err: err(e) }));
     await ensureRuleTemplate(actor, "onsite_no_views", translate(ui, L.quietTitle)).catch((e) => log.warn("[onsite] 没有曝光的提醒规则没建上", { err: err(e) }));
+    await ensureRuleTemplate(actor, "onsite_ab_winner", translate(ui, L.abTitle)).catch((e) => log.warn("[onsite] A/B 判出胜者的提醒规则没建上", { err: err(e) }));
     return true;
   } catch (e) {
     log.warn("[onsite] 本体类型检查失败", { err: err(e) });
@@ -192,13 +197,17 @@ async function describeRow(row: OnsiteMessageRow, ui: Locale): Promise<Record<st
   };
 }
 
-/** 「站内触达」的值（c 为 null = 还没取到报告：只写这条本身的属性） */
-export async function onsiteObject(row: OnsiteMessageRow, c: Pick<OnsiteReport, "totals" | "goal" | "ctrDownDays"> | null, ui: Locale): Promise<Record<string, unknown>> {
+/** 「站内触达」的值（c 为 null = 还没取到报告：只写这条本身的属性；ab = 这一轮 A/B 的判胜，没开 / 没取到为 null） */
+export async function onsiteObject(row: OnsiteMessageRow, c: Pick<OnsiteReport, "totals" | "goal" | "ctrDownDays"> | null, ui: Locale, ab: { kind: "holdout" | "creative"; judgement: AbJudgement | null } | null = null): Promise<Record<string, unknown>> {
   const base = await describeRow(row, ui);
   const quiet = row.quietAt != null && row.publishedAt != null && Number(row.quietAt) >= Number(row.publishedAt);
+  const { abResultText } = await import("../../shared/onsite/ab.ts");
   return {
     ...base,
     no_views_alert_at: quiet ? iso(row.quietAt) : null,
+    ab_kind: ab?.kind ?? null,
+    ab_result: ab?.judgement ? abResultText(ui, ab.kind, ab.judgement) : null,
+    ab_winner_found_at: ab && row.abStartedAt != null && row.abWonAt != null ? iso(row.abWonAt) : null,
     ...(c?.totals
       ? {
           views: c.totals.views,
@@ -272,8 +281,25 @@ export async function runOnsiteDaily(workspaceId: string, id: string, payload: s
   } catch (e) {
     log.warn("[onsite] 近 7 天三项没算出来", { id, err: e instanceof Error ? e.message : String(e) });
   }
+  // 可选 A/B（Task 32）：判胜（与数据页签顶上的面板同一份），第一次判出胜者只记一次；取不到不挡日成绩
+  let ab: { kind: "holdout" | "creative"; judgement: AbJudgement | null } | null = null;
+  const A = await import("./abtest.ts");
+  const live = A.liveAbOf(row);
+  if (live && row.abStartedAt != null) {
+    ab = { kind: live.ab.kind, judgement: null };
+    try {
+      const r = await A.abJudge(actor, row, tz);
+      if (r) {
+        ab.judgement = r.judgement;
+        const wonAt = await A.markAbWon(row, r.judgement);
+        if (wonAt !== row.abWonAt) row = { ...row, abWonAt: wonAt };
+      }
+    } catch (e) {
+      log.warn("[onsite] A/B 判胜这次没取到", { id, err: e instanceof ApiError ? e.code : e instanceof Error ? e.message : String(e) });
+    }
+  }
   const { upsertNativeObjects } = await import("../landing-pages/ontology.ts");
-  const written = await upsertNativeObjects(workspaceId, [{ type: ONSITE_TYPE, value: await onsiteObject(row, c, ui) }]);
+  const written = await upsertNativeObjects(workspaceId, [{ type: ONSITE_TYPE, value: await onsiteObject(row, c, ui, ab) }]);
   if (written.has(ONSITE_TYPE)) wrote.message = 1;
   // 还没定稿的日子写「触达日成绩」（定稿的不再重写）
   const today = (await import("../landing-pages/block-metrics.ts")).dayIn(Date.now(), tz);

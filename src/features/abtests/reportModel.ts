@@ -6,6 +6,9 @@ import { AB_MIN_VISITORS, type AbCondition, type AbJudgement, type AbVariantKey,
 
 export const DASH = "—";
 export const variantName = (k: AbVariantKey) => (k === "b" ? t("abtest-variant::版本 B") : t("abtest-variant::原版"));
+/** 两个版本的叫法（落地页 A/B：原版 / 版本 B；站内触达的可选 A/B：不显示 / 显示 或 原版 / 版本 B，Task 32）——已经按界面语言翻好 */
+export type VariantNames = { control: string; b: string };
+export const defaultVariantNames = (): VariantNames => ({ control: variantName("control"), b: variantName("b") });
 
 const int = (n: number) => n.toLocaleString();
 /** 百分数（输入 0–1） */
@@ -50,8 +53,9 @@ export function conditionView(c: AbCondition): { key: AbCondition["kind"]; label
   }
 }
 
-/** 面板顶上那一句结论 */
-export function verdictLine(j: AbJudgement): { title: string; detail: string; tone: "ok" | "info" | "neutral" } {
+/** 面板顶上那一句结论（names 给了按它称呼两个版本：站内触达的可选 A/B） */
+export function verdictLine(j: AbJudgement, names?: VariantNames): { title: string; detail: string; tone: "ok" | "info" | "neutral" } {
+  if (names) return namedVerdict(j, names);
   if (j.status === "winner" && j.winner) {
     const w = j.versions.find((v) => v.key === j.winner)!;
     const b = j.versions.find((v) => v.key === "b");
@@ -65,6 +69,27 @@ export function verdictLine(j: AbJudgement): { title: string; detail: string; to
     const p = pctText(j.versions.find((v) => v.key === j.leader)?.winRate);
     const lead = j.leader === "b" ? t("现在版本 B 领先（胜率 {p}），还不是结论。", { p }) : j.leader === "control" ? t("现在原版领先（胜率 {p}），还不是结论。", { p }) : t("两个版本现在差不多。");
     return { title: t("样本够了，还在等胜率或天数"), detail: lead, tone: "info" };
+  }
+  return { title: t("样本还不够，先别下结论"), detail: t("每个版本至少要 {n} 人看到、达成数也要够，Ptengine 才会算胜率。", { n: AB_MIN_VISITORS }), tone: "neutral" };
+}
+
+function namedVerdict(j: AbJudgement, n: VariantNames): { title: string; detail: string; tone: "ok" | "info" | "neutral" } {
+  if (j.status === "winner" && j.winner) {
+    const w = j.versions.find((v) => v.key === j.winner)!;
+    const b = j.versions.find((v) => v.key === "b");
+    return {
+      title: t("「{name}」胜出", { name: n[j.winner] }),
+      detail:
+        j.winner === "b"
+          ? t("胜率 {p}，「{b}」的达成率比「{control}」{u}。判胜条件全部满足。", { p: pctText(w.winRate), b: n.b, control: n.control, u: upliftText(b?.uplift) })
+          : t("「{control}」的胜率 {p}，「{b}」的达成率 {u}。判胜条件全部满足。", { p: pctText(w.winRate), b: n.b, control: n.control, u: upliftText(b?.uplift) }),
+      tone: "ok",
+    };
+  }
+  if (j.status === "pending") {
+    const leader = j.leader ? n[j.leader] : null;
+    const p = pctText(j.versions.find((v) => v.key === j.leader)?.winRate);
+    return { title: t("样本够了，还在等胜率或天数"), detail: leader ? t("现在「{name}」领先（胜率 {p}），还不是结论。", { name: leader, p }) : t("两个版本现在差不多。"), tone: "info" };
   }
   return { title: t("样本还不够，先别下结论"), detail: t("每个版本至少要 {n} 人看到、达成数也要够，Ptengine 才会算胜率。", { n: AB_MIN_VISITORS }), tone: "neutral" };
 }

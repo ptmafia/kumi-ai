@@ -7,6 +7,8 @@
  *   - 右栏：AI 面板（顶上固定一行依据；芯片「出三版文案」「按画像换语气」，用 onsite-messaging 技能发）/「弹窗设置」/「检查」三者互斥；
  *   - 检视面板顶上：按钮「点了做什么」、Kumi 表单「改成按钮」、关闭按钮的说明。
  * 发布、投放规则、数据在站内触达的编辑页（Task 29 / 30 的外壳「创意 | 投放」）里接上；这里不放没接上的按钮。
+ * A/B「两版创意」（Task 32）：外壳给了 variant 时顶栏页签旁出「原版 | 版本 B」（复用落地页的 VariantSwitch，⌥B 切换），看版本 B 时画布读写创意文档里的版本 B
+ * （useLpEditor 的 variant），顶栏下一行说明「只改文案、图片和按钮；弹窗设置与位置两版共用」；AI 面板的消息带编辑器上下文（看哪一版，module_edit 默认改那一版）。
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { OnsiteUpdateInput, OnsiteView } from "../../../../../shared/onsite/api.ts";
@@ -40,6 +42,7 @@ import { OnsiteBackdrop, useBackdrop } from "./OnsiteBackdrop";
 import { BasisStrip, OnsiteCheckPanel, OnsiteElementCard, OnsiteSettingsPanel, PLACEMENT_OF, formButtonHtml, type Pos } from "./OnsitePanels";
 import { getOnsite, setOnsiteTargeting } from "@/features/onsite/api";
 import { OnsitePreview } from "../PreviewPane";
+import { VariantBar, VariantSwitch } from "@/features/abtests/VariantSwitch";
 
 const WIDE = 1180;
 const COMPACT = 1500;
@@ -109,10 +112,21 @@ function placeCamera(handle: LpEditorHandle, el: HTMLElement, device: "pc" | "mo
  * 站内触达编辑页的外壳（src/features/onsite/OnsiteEditorPage.tsx，Task 30）给的：顶栏页签「创意 | 投放 | 数据」、不在「创意」时盖在画布上的那一页（投放 / 数据），
  * 发布区要带上的「投放」页签里还没投出去的改动。画布一直挂着（换页签不重开编辑器、撤销历史还在），被盖住时不可聚焦（inert）。
  */
-export type OnsiteShell = { tabs: ReactNode; pane: ReactNode | null; updateInput?: OnsiteUpdateInput | null; refreshKey?: number; onView?: (v: OnsiteView) => void; hideUpdate?: boolean };
+export type OnsiteShell = {
+  tabs: ReactNode;
+  pane: ReactNode | null;
+  updateInput?: OnsiteUpdateInput | null;
+  refreshKey?: number;
+  onView?: (v: OnsiteView) => void;
+  hideUpdate?: boolean;
+  /** A/B「两版创意」（Task 32）：现在看哪一版、换版本（不给 = 没做两版创意，顶栏没有切换） */
+  variant?: { view: "original" | "b"; onChange: (v: "original" | "b") => void };
+};
 
 export function OnsiteEditor({ id, preview, data, refresh, shell }: { id: string; preview: boolean; data: Bootstrap; refresh: () => Promise<void>; shell?: OnsiteShell }) {
-  const ed = useLpEditor(id, data.workspace.role, null, true);
+  const variantB = shell?.variant?.view === "b";
+  const edVariant = useMemo(() => (variantB ? { testId: "b", editable: true } : null), [variantB]);
+  const ed = useLpEditor(id, data.workspace.role, edVariant, true);
   const { handle, session, draft } = ed;
   const view = ed.onsiteView;
   usePageTitle(view?.name);
@@ -142,6 +156,42 @@ export function OnsiteEditor({ id, preview, data, refresh, shell }: { id: string
   }, [paneOpen, handle]);
   // 底图换了（客户站上传截图）：存下后取一次
   const [shotPick, setShotPick] = useState(false);
+
+  // A/B「两版创意」换版本（Task 32）：先把这一版没存的改动存好（存不上就不切），收起选中与检视面板，再换路由（画布整份载入另一版）
+  const switchBlocked = ed.aiRunning ? t("AI 正在改，等这一轮结束再切换版本") : null;
+  const switchVariant = useCallback(
+    async (v: "original" | "b") => {
+      const sv = shell?.variant;
+      if (!sv || v === sv.view || (ed.switching && !ed.switchFailed)) return;
+      if (switchBlocked) return void toast.info(switchBlocked, { id: "onsite-variant-blocked", ...ONSITE_TOAST });
+      if (draft.status !== "conflict" && !ed.switchFailed) {
+        try {
+          await draft.flush();
+        } catch (e) {
+          return void toast.error(t("你的修改还没存好，先不切换：{error}", { error: (e as Error).message }), ONSITE_TOAST);
+        }
+      }
+      handle?.clearSelection();
+      if (handle?.inspector().open) handle.closeInspector();
+      sv.onChange(v);
+    },
+    [shell?.variant, ed.switching, ed.switchFailed, switchBlocked, draft, handle],
+  );
+  const switchRef = useRef(switchVariant);
+  switchRef.current = switchVariant;
+  // ⌥B：在原版 / 版本 B 之间切（与落地页编辑器同一个键；输入框、富文本里不抢）
+  useEffect(() => {
+    if (!shell?.variant || preview) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (paneRef.current || !e.altKey || e.metaKey || e.ctrlKey || e.isComposing || e.code !== "KeyB" || e.repeat) return;
+      const el = e.target as HTMLElement | null;
+      if (el?.closest?.("input, textarea, select, [contenteditable='true'], [data-composer-root]") || handle?.rteActive()) return;
+      e.preventDefault();
+      void switchRef.current(shell.variant!.view === "b" ? "original" : "b");
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [shell?.variant, preview, handle]);
 
   // 点弹窗空白处：打开「弹窗设置」
   useEffect(() => ed.setBlankClick(() => !preview && setSide("settings")), [ed, preview]);
@@ -399,6 +449,7 @@ export function OnsiteEditor({ id, preview, data, refresh, shell }: { id: string
       request={ed.aiRequest}
       chips={chips}
       sessionTitle={t("改站内触达「{name}」", { name: view.name })}
+      editorContext={shell?.variant ? { module: "landing_page", kind: "onsite_message", assetId: id, view: variantB ? "b" : "original" } : null}
       copy={{ subtitle: t("这条站内触达的会话"), title: t("让 AI 改这条站内触达"), description: t("改文案、出三版、按画像换语气、调外观……说一句就改，改动当场出现在画布上，⌘Z 能撤回。"), placeholder: t("改哪一块，或者说想要的感觉…") }}
       extra={<BasisStrip basis={view.basis} />}
     />
@@ -438,8 +489,10 @@ export function OnsiteEditor({ id, preview, data, refresh, shell }: { id: string
         publish={!preview ? <PublishControl id={id} canEdit={ed.canEdit} compact={false} updateInput={shell?.updateInput ?? null} refreshKey={shell?.refreshKey} onView={shell?.onView} hideUpdate={shell?.hideUpdate} /> : undefined}
         tabs={shell?.tabs}
         creative={!paneOpen}
+        variant={shell?.variant ? <VariantSwitch view={shell.variant.view} changes={null} onChange={(v) => void switchVariant(v)} blocked={switchBlocked} /> : undefined}
       />
-      <EditorBanner ed={ed} hasTest={false} onOriginal={() => undefined} abLock={null} />
+      <EditorBanner ed={ed} hasTest={!!shell?.variant} onOriginal={() => void switchVariant("original")} abLock={null} />
+      {variantB && !paneOpen && !preview && <VariantBar onOriginal={() => void switchVariant("original")} note={t("：只改文案、图片和按钮，没改的地方两版一样；弹窗设置与位置两版共用，在原版里改。")} />}
       {paneOpen && <div className="absolute inset-x-0 top-12 bottom-0 z-50 flex min-h-0 flex-col bg-canvas" data-onsite-pane>{shell!.pane}</div>}
       <div className="relative flex min-h-0 flex-1" inert={paneOpen || undefined}>
         {session && !preview && <LeftPanel pageId={id} session={session} tab="layers" onTab={() => undefined} only={["layers"]} locked={ed.locked} busy={ed.aiRunning} componentsKey={0} onSaveSelection={() => undefined} onApplySource={() => null} className={compact ? "w-[232px]" : "w-[256px]"} />}

@@ -199,6 +199,11 @@ export type OnsiteView = OnsiteSummary & {
   drift: OnsiteDrift | null;
   /** 最近一次与 Ptengine 同步状态的时间 */
   syncedAt: number | null;
+  /**
+   * 现在在 Ptengine 里跑着的可选 A/B（Task 32；上一次发布 / 更新写进去的那一份，不是本地还没投出去的改动）：哪种、这一轮从什么时候开始、第一次判出胜者的时间、
+   * 正在结束时留下哪一版（结束做完前）；没在跑为 null
+   */
+  ab: { kind: "holdout" | "creative"; startedAt: number | null; wonAt: number | null; ending: "control" | "b" | null } | null;
 };
 
 // ── 人群与规则（Task 28）──────────────────────────────────────────────

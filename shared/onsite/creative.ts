@@ -219,7 +219,11 @@ export type OnsiteRuleSuggestion = {
 /** 画布底图（只在编辑器里用）：客户站上传的一张截图（图片资产地址） */
 export type OnsiteBackdrop = { image: string | null };
 
-export type OnsiteCreativeDoc = { source: string; envelope: OnsiteFrame; basis: OnsiteBasis | null; backdrop: OnsiteBackdrop | null };
+/**
+ * variant：A/B 测试「两版创意」的版本 B（计划 Task 32；设计 §9.12）——同一条触达的创意修订：只有片段源自己一份，信封（位置、遮罩、尺寸）、依据、底图与原版共用；
+ * 和原版存在同一份文档里（同一个修订号、同一条修订历史，撤回 / 保留期都跟着原版）。没做「两版创意」时为 null。
+ */
+export type OnsiteCreativeDoc = { source: string; envelope: OnsiteFrame; basis: OnsiteBasis | null; backdrop: OnsiteBackdrop | null; variant: { source: string } | null };
 
 /**
  * 创意接口（server/onsite/creative-api.ts）：读 = 对这条 view；写 = 编辑者以上 + 对这条 edit。
@@ -246,12 +250,14 @@ export type OnsiteCreativeView = {
   target: { kind: "page"; pageId: string } | { kind: "url"; url: string };
   /** 创意里嵌的 Kumi 表单（调用者看得到的；投放页签「目标」用） */
   forms?: { id: string; name: string }[];
+  /** A/B「两版创意」的版本 B（只有源；没有为 null） */
+  variant: { source: string } | null;
 };
 export type OnsiteBackdropView = { kind: "page"; pageId: string; name: string | null; html: string | null } | { kind: "site"; url: string; image: string | null };
 
 /** 存进对象存储的那一份（也是 module_revisions 的快照）：前两项与 Ptengine popupDoc 同形，后两项 Kumi 自己的 */
 export function encodeCreative(doc: OnsiteCreativeDoc): string {
-  return JSON.stringify({ kind: ONSITE_DOC_KIND, v: ONSITE_DOC_VERSION, source: doc.source, envelope: doc.envelope, basis: doc.basis, backdrop: doc.backdrop });
+  return JSON.stringify({ kind: ONSITE_DOC_KIND, v: ONSITE_DOC_VERSION, source: doc.source, envelope: doc.envelope, basis: doc.basis, backdrop: doc.backdrop, ...(doc.variant ? { variant: { source: doc.variant.source } } : {}) });
 }
 
 /** 解不出来（不是这一种、版本不认识、没有源）返回 null */
@@ -260,7 +266,8 @@ export function decodeCreative(raw: unknown, form?: OnsiteForm): OnsiteCreativeD
   try {
     const p = JSON.parse(raw) as Record<string, unknown>;
     if (p?.kind !== ONSITE_DOC_KIND || p.v !== ONSITE_DOC_VERSION || typeof p.source !== "string" || !p.source) return null;
-    return { source: p.source, envelope: resolveFrame(p.envelope, form), basis: basisOf(p.basis), backdrop: backdropOf(p.backdrop) };
+    const v = p.variant as { source?: unknown } | null | undefined;
+    return { source: p.source, envelope: resolveFrame(p.envelope, form), basis: basisOf(p.basis), backdrop: backdropOf(p.backdrop), variant: v && typeof v.source === "string" && v.source ? { source: v.source } : null };
   } catch {
     return null;
   }

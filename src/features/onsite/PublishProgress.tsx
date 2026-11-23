@@ -25,9 +25,9 @@ const stepDot = (state: "done" | "current" | "failed" | "todo") =>
     state === "todo" && "border-divider bg-surface text-ink-3",
   );
 
-const TITLE: Record<OnsiteJobAction, string> = { publish: msg("正在开始投放…"), update: msg("正在更新投放…"), follow: msg("页面换了地址，正在跟着更新…"), revert: msg("正在恢复成上一次的内容…"), stop: msg("正在停止投放…") };
-const FAILED: Record<OnsiteJobAction, string> = { publish: msg("发布停在了「{stage}」"), update: msg("更新投放停在了「{stage}」"), follow: msg("跟着新地址更新停在了「{stage}」"), revert: msg("恢复停在了「{stage}」"), stop: msg("停止停在了「{stage}」") };
-const DONE: Record<OnsiteJobAction, string> = { publish: msg("已开始投放：通常几分钟内生效"), update: msg("已更新投放：通常几分钟内生效"), follow: msg("已按新地址更新投放"), revert: msg("已恢复成上一次的内容"), stop: msg("已停止投放：访客不会再看到它") };
+const TITLE: Record<OnsiteJobAction, string> = { publish: msg("正在开始投放…"), update: msg("正在更新投放…"), follow: msg("页面换了地址，正在跟着更新…"), revert: msg("正在恢复成上一次的内容…"), stop: msg("正在停止投放…"), end: msg("正在结束 A/B 测试…") };
+const FAILED: Record<OnsiteJobAction, string> = { publish: msg("发布停在了「{stage}」"), update: msg("更新投放停在了「{stage}」"), follow: msg("跟着新地址更新停在了「{stage}」"), revert: msg("恢复停在了「{stage}」"), stop: msg("停止停在了「{stage}」"), end: msg("结束 A/B 测试停在了「{stage}」") };
+const DONE: Record<OnsiteJobAction, string> = { publish: msg("已开始投放：通常几分钟内生效"), update: msg("已更新投放：通常几分钟内生效"), follow: msg("已按新地址更新投放"), revert: msg("已恢复成上一次的内容"), stop: msg("已停止投放：访客不会再看到它"), end: msg("A/B 测试已结束：留下的这一版继续投放") };
 /** 访客那边现在的样子（失败 / 进行中都写明） */
 const VISITORS: Record<OnsiteJobAction, string> = {
   publish: msg("访客还看不到这条站内触达。"),
@@ -35,6 +35,7 @@ const VISITORS: Record<OnsiteJobAction, string> = {
   follow: msg("访客看到的还是原来的设置。"),
   revert: msg("访客看到的还是更新前的内容。"),
   stop: msg("这条还在对访客投放。"),
+  end: msg("A/B 测试还在进行：访客照旧分成两组。"),
 };
 
 /**

@@ -14,6 +14,9 @@
  * - AI 编辑层（server/modules/tools.ts）：站内触达是落地页模块的一种文档（shared/modules/registry.ts documentKinds），module_read / module_edit / module_undo
  *   认它的资产 id。change = op 数组（与落地页同一套 ops，作用在创意源上）或 { frame: {…信封字段} }（位置、遮罩、宽度、背景、圆角、内边距）；
  *   发布不经 module_publish（站内触达的发布与确认卡在 Task 29）。
+ * - A/B「两版创意」的版本 B（计划 Task 32；doc.variant）：同一份文档里的另一份片段源（信封、依据、底图与原版共用）。编辑器 PUT 带 variant: "b"、
+ *   AI 的 module_read / module_edit / module_undo 带 variant "b"（或人在编辑器里正看着版本 B）读写它；还没有版本 B 时第一次改它从原版复制一份再改。
+ *   同一个修订号、同一条修订历史（撤回一笔回到改之前的整份文档，两版一起）；校验、图片登记、访客读图两版都算。
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { repo } from "../db/data-source.ts";
@@ -79,7 +82,7 @@ export async function blankCreative(ctx: Context, form: OnsiteForm, ui: Locale):
     const el = doc.querySelector('style[data-pt-id="theme"]');
     if (el) el.textContent = (await import("../../shared/design-spec/theme.ts")).themeWithSpec(el.textContent ?? "", spec.spec.fields).theme;
   }
-  return { source: core.serialize(doc), envelope: resolveFrame({}, form), basis: null, backdrop: null };
+  return { source: core.serialize(doc), envelope: resolveFrame({}, form), basis: null, backdrop: null, variant: null };
 }
 
 /** 读这条的创意（按它自己的可见范围）；还没写过时给空白的（rev 0） */
@@ -98,9 +101,16 @@ export async function loadCreative(ctx: Context, id: string, need: "view" | "edi
 
 /** 校验一份创意（写之前）：解得出、是片段型文档、有关闭动作、只用弹窗组件集、没有致命问题 */
 export async function checkedCreative(doc: OnsiteCreativeDoc): Promise<OnsiteCreativeDoc> {
+  await checkSource(doc.source);
+  if (doc.variant) await checkSource(doc.variant.source);
+  return { ...doc, envelope: resolveFrame(doc.envelope) };
+}
+
+/** 一份片段源的校验（原版与版本 B 同一套） */
+async function checkSource(source: string): Promise<void> {
   const { core } = await import("../landing-pages/core.ts");
   const { fatalIssues, execUrlInTree } = await import("../landing-pages/ops.ts");
-  const d = core.parse(doc.source);
+  const d = core.parse(source);
   // 可执行内容（脚本、事件属性）与可执行地址（javascript: / vbscript: / data:text/html，夹空白控制字符也算；href、data-pt-href、src…）：与落地页保存同一句
   const exec = core.guards.rejectExecutableContent(d) ?? (execUrlInTree(d) ? { code: "SCRIPT_FORBIDDEN", ptId: undefined } : null);
   if (exec) fail(400, "这份创意没通过校验（{rule}），没有保存", { rule: "SCRIPT_FORBIDDEN" }, { code: "onsite_invalid_creative", details: { rule: "SCRIPT_FORBIDDEN", ...(exec.ptId ? { ptId: exec.ptId } : {}) } });
@@ -111,7 +121,6 @@ export async function checkedCreative(doc: OnsiteCreativeDoc): Promise<OnsiteCre
   if (p) fail(400, "弹窗里只能放标题、正文、图片、按钮、优惠码、Kumi 表单和关闭按钮", undefined, { code: "onsite_component_not_allowed", details: { rule: p.rule, ptId: p.ptId, what: p.what } });
   const fatal = [...fatalIssues(d), ...core.validate(d, { singleSection: true, allowVhUnits: false }).issues.filter((i) => ["STRUCTURE", "UNIT_FORBIDDEN", "INLINE_STYLE", "SCRIPT_FORBIDDEN"].includes(i.rule))];
   if (fatal.length) fail(400, "这份创意没通过校验（{rule}），没有保存", { rule: fatal[0]!.rule }, { code: "onsite_invalid_creative", details: { rule: fatal[0]!.rule, ...(fatal[0]!.ptId ? { ptId: fatal[0]!.ptId } : {}) } });
-  return { ...doc, envelope: resolveFrame(doc.envelope) };
 }
 
 /** 引用的图片要保留的（各修订快照里用到的）：重算引用时不删（撤回要用） */
@@ -123,7 +132,9 @@ async function revisionImageShas(workspaceId: string, id: string): Promise<Set<s
   return new Set(texts.flatMap((t) => imageRefsIn(t).map((r) => r.sha)));
 }
 
-const imageText = (doc: OnsiteCreativeDoc) => [doc.source, doc.backdrop?.image ?? ""].join("\n");
+const imageText = (doc: OnsiteCreativeDoc) => [doc.source, doc.variant?.source ?? "", doc.backdrop?.image ?? ""].join("\n");
+/** 访客可能看到的源（原版 + 版本 B）：访客读图、答卷来源核对按它 */
+export const visitorSources = (doc: Pick<OnsiteCreativeDoc, "source" | "variant"> | null): string[] => (doc ? [doc.source, ...(doc.variant ? [doc.variant.source] : [])] : []);
 
 export type WriteOptions = { label: string; source: "user" | "ai"; sessionId?: string | null; record?: boolean; origin?: string | null };
 
@@ -138,8 +149,9 @@ export async function writeCreative(ctx: Context, id: string, baseRev: number, n
   if (before.rev !== baseRev) staleRev(before.rev);
   const { localizeSource } = await import("../landing-pages/media.ts");
   const localized = await localizeSource(asUser(ctx), id, next.source, before.doc.source);
+  const localizedB = next.variant ? await localizeSource(asUser(ctx), id, next.variant.source, before.doc.variant?.source ?? before.doc.source) : null;
   // 位置只在投放规则里（rules.placement）：写进对象存储的信封按规则收口，信封里给的位置不算数
-  const checked = await checkedCreative({ ...next, source: localized.source });
+  const checked = await checkedCreative({ ...next, source: localized.source, variant: localizedB ? { source: localizedB.source } : null });
   const doc = { ...checked, envelope: placed(before.row, checked.envelope) };
   const blob = await putBlob(ctx.workspaceId, encodeCreative(doc));
   const r = await repo(OnsiteMessages)
@@ -162,13 +174,21 @@ export async function writeCreative(ctx: Context, id: string, baseRev: number, n
   return { rev, doc, before };
 }
 
-/** 编辑器保存（PUT /onsite-messages/:id/creative）：编辑器只改源、信封、底图；依据（AI 写的）保留现在的 */
-export async function saveCreative(ctx: Context, id: string, input: { baseRev: number; source: string; envelope: unknown; backdrop?: OnsiteBackdrop | null }, ui: Locale): Promise<{ rev: number; source?: string }> {
+/**
+ * 编辑器保存（PUT /onsite-messages/:id/creative）：编辑器只改源、信封、底图；依据（AI 写的）保留现在的。
+ * variant "b"：改的是 A/B「两版创意」的版本 B（信封、底图两版共用，照样能改）；还没有版本 B 时这一笔就建出来。
+ */
+export async function saveCreative(ctx: Context, id: string, input: { baseRev: number; source: string; envelope: unknown; backdrop?: OnsiteBackdrop | null; variant?: "b" }, ui: Locale): Promise<{ rev: number; source?: string }> {
   const cur = await loadCreative(ctx, id, "edit", ui);
-  const next: OnsiteCreativeDoc = { source: input.source, envelope: resolveFrame(input.envelope), basis: cur.doc.basis, backdrop: input.backdrop === undefined ? cur.doc.backdrop : (decodeCreative(encodeCreative({ ...cur.doc, backdrop: input.backdrop }))?.backdrop ?? null) };
-  const w = await writeCreative(ctx, id, input.baseRev, next, { label: translate(ui, msg("在编辑器里修改")), source: "user" });
-  await audit(ctx, "onsite_message.creative_save", id, { rev: w.rev }).catch(() => undefined);
-  return { rev: w.rev, ...(w.doc.source !== input.source ? { source: w.doc.source } : {}) };
+  const backdrop = input.backdrop === undefined ? cur.doc.backdrop : (decodeCreative(encodeCreative({ ...cur.doc, backdrop: input.backdrop }))?.backdrop ?? null);
+  const b = input.variant === "b";
+  const next: OnsiteCreativeDoc = b
+    ? { ...cur.doc, envelope: resolveFrame(input.envelope), backdrop, variant: { source: input.source } }
+    : { source: input.source, envelope: resolveFrame(input.envelope), basis: cur.doc.basis, backdrop, variant: cur.doc.variant };
+  const w = await writeCreative(ctx, id, input.baseRev, next, { label: translate(ui, b ? msg("在编辑器里修改版本 B") : msg("在编辑器里修改")), source: "user" });
+  await audit(ctx, "onsite_message.creative_save", id, { rev: w.rev, ...(b ? { variant: "b" } : {}) }).catch(() => undefined);
+  const saved = b ? (w.doc.variant?.source ?? input.source) : w.doc.source;
+  return { rev: w.rev, ...(saved !== input.source ? { source: saved } : {}) };
 }
 
 /** 视图（GET /onsite-messages/:id/creative） */
@@ -187,7 +207,8 @@ export async function creativeView(ctx: Context, id: string, ui: Locale): Promis
     basis: c.doc.basis,
     backdrop: c.doc.backdrop,
     target: pageId ? { kind: "page" as const, pageId } : { kind: "url" as const, url: c.row.siteUrl ?? "" },
-    forms: await embeddedForms(ctx, c.doc.source),
+    forms: await embeddedForms(ctx, visitorSources(c.doc).join("\n")),
+    variant: c.doc.variant,
   };
 }
 
@@ -208,10 +229,12 @@ async function embeddedForms(ctx: Context, source: string): Promise<{ id: string
 }
 
 /** 发布前检查 + 两端信封（GET …/creative/check、…/creative/envelope；Task 29 的发布编排同样调 buildEnvelope） */
-export async function creativeEnvelope(ctx: Context, id: string, o: { v5?: boolean } = {}) {
+export async function creativeEnvelope(ctx: Context, id: string, o: { v5?: boolean; variant?: boolean } = {}) {
   const c = await loadCreative(ctx, id, "view");
   const { buildEnvelope } = await import("./envelope.ts");
-  return buildEnvelope(ctx, id, c.doc, { rev: c.rev, name: c.name, form: c.row.form as OnsiteForm, v5: o.v5 });
+  // 版本 B：同一个信封套版本 B 的源（还没有版本 B 时就是原版的复制）
+  const doc = o.variant ? { ...c.doc, source: c.doc.variant?.source ?? c.doc.source } : c.doc;
+  return buildEnvelope(ctx, id, doc, { rev: c.rev, name: c.name, form: c.row.form as OnsiteForm, v5: o.v5 });
 }
 
 /**
@@ -255,7 +278,7 @@ export async function handleOnsiteImage(req: IncomingMessage, res: ServerRespons
   const m = IMAGE_FILE_RE.exec(file);
   const row = m ? await repo(OnsiteMessages).findOne({ where: { id }, select: { id: true, workspaceId: true, creativeSha: true } }) : null;
   // 只出现行创意的源里引用到的图：画布底图（客户站截图）同样登记在这条名下（防回收、协作者能看），但它不是访客该看到的东西
-  const inSource = row?.creativeSha ? await getBlobText(row.workspaceId, row.creativeSha).then((t) => imageRefsIn(decodeCreative(t)?.source ?? "").some((r) => r.sha === m![1] && r.ext === m![2]), () => false) : false;
+  const inSource = row?.creativeSha ? await getBlobText(row.workspaceId, row.creativeSha).then((t) => imageRefsIn(visitorSources(decodeCreative(t)).join("\n")).some((r) => r.sha === m![1] && r.ext === m![2]), () => false) : false;
   const media = inSource ? await repo(ModuleMedia).findOne({ where: { workspaceId: row!.workspaceId, ownerAssetId: row!.id, sha256: m![1]! } }) : null;
   const ok = media && IMAGE_EXT[media.mime] === m![2] ? media : null;
   const bytes = ok ? await readStoredBytes({ workspaceId: row!.workspaceId } as Context, ok.sha256).catch(() => null) : null;
@@ -328,9 +351,10 @@ export const onsiteCreativeAdapter: ModuleAdapter<unknown> = {
   async read(ctx, id, q) {
     const c = await loadCreative(ctx, id, "view");
     const { core } = await import("../landing-pages/core.ts");
-    const doc = core.parse(c.doc.source);
+    const b = q?.variant === "b";
+    // 版本 B 还没有时读到的是原版的复制（第一次改它时就建出来）
+    const doc = core.parse(b ? (c.doc.variant?.source ?? c.doc.source) : c.doc.source);
     const part = q?.part?.trim();
-    if (q?.variant) fail(400, "variant 只用于落地页 A/B 测试", undefined, { code: "invalid_variant" });
     if (part === "frame") return { rev: c.rev, content: { form: c.row.form, frame: c.doc.envelope } };
     if (part === "theme") return { rev: c.rev, content: { theme: doc.querySelector('style[data-pt-id="theme"]')?.textContent ?? "" } };
     if (part) {
@@ -347,18 +371,23 @@ export const onsiteCreativeAdapter: ModuleAdapter<unknown> = {
         theme: doc.querySelector('style[data-pt-id="theme"]')?.textContent ?? "",
         outline: outlineOfCreative(doc),
         basis: c.doc.basis ? { line: c.doc.basis.line, evidence: c.doc.basis.evidence.map((e) => e.label) } : null,
+        ...(b ? { variant: "b", variantExists: !!c.doc.variant } : c.doc.variant ? { hasVariantB: true } : {}),
         // i18n-ignore：给模型看的说明
-        note: "这是站内触达（弹窗 / 悬浮条）的创意，按技能 onsite-messaging 改：change 是作用在这份源上的 op 数组（与落地页同一套），或 { frame: {...} } 改遮罩、宽度、背景、圆角、内边距，或 { placement } 改位置（写进投放规则）。关闭按钮（data-pt-href=popup:close）必须保留。",
+        note: b
+          ? "这是站内触达 A/B「两版创意」的版本 B：只改文案、图片、按钮这些内容（op 数组，与原版同一套写法）；弹窗设置与位置两版共用，在原版里改。关闭按钮必须保留。"
+          : "这是站内触达（弹窗 / 悬浮条）的创意，按技能 onsite-messaging 改：change 是作用在这份源上的 op 数组（与落地页同一套），或 { frame: {...} } 改遮罩、宽度、背景、圆角、内边距，或 { placement } 改位置（写进投放规则）。关闭按钮（data-pt-href=popup:close）必须保留。",
       },
     };
   },
   async applyChange(ctx, id, baseRev, change, label, meta) {
-    if (meta?.variant) fail(400, "variant 只用于落地页 A/B 测试", undefined, { code: "invalid_variant" });
+    const b = meta?.variant === "b";
     const ui = await userLocale(ctx.userId);
     const cur = await loadCreative(ctx, id, "edit", ui);
     if (cur.rev !== baseRev) staleRev(cur.rev);
     const fc = frameChange(change);
     const pc = placementChange(change);
+    // i18n-ignore：给模型看的拒绝原因
+    if (b && (fc || pc)) fail(400, "弹窗设置与位置是原版和版本 B 共用的：不带 variant（在原版上）改，两版一起生效", undefined, { code: "onsite_variant_shared" });
     if (fc || pc) {
       // 位置是投放规则的一项（rules.placement，与冲突检查同一份）：用 { placement } 改，写进规则（只在草稿 / 已停止），不进创意修订、不在撤销里
       // i18n-ignore：给模型看的拒绝原因
@@ -392,16 +421,19 @@ export const onsiteCreativeAdapter: ModuleAdapter<unknown> = {
     const { applyOps, OPS_EXAMPLE, OPS_SHAPE } = await import("../landing-pages/ops.ts");
     const { opsOf, opsSummary } = await import("../landing-pages/adapter.ts");
     const { localizeOps } = await import("../landing-pages/media.ts");
-    const r = applyOps(cur.doc.source, await localizeOps(asUser(ctx), id, opsOf(change), cur.doc.source));
+    const base = b ? (cur.doc.variant?.source ?? cur.doc.source) : cur.doc.source;
+    const r = applyOps(base, await localizeOps(asUser(ctx), id, opsOf(change), base));
     if (!r.ok) {
       const shape = r.code === "INVALID_OPS" || r.code === "INVALID_OP" ? { expected: OPS_SHAPE, example: OPS_EXAMPLE } : {};
       fail(400, "这笔改动没有生效：第 {n} 步没通过校验（{code}），整笔都没有改", { n: r.index + 1, code: r.code }, { code: "invalid_ops", details: { index: r.index, rule: r.code, ...(r.ptId ? { ptId: r.ptId } : {}), ...(r.params ? { params: r.params } : {}), ...shape } });
     }
-    const w = await writeCreative(ctx, id, baseRev, { ...cur.doc, source: r.source }, { label, source: "ai", sessionId: meta?.sessionId ?? null, record: false });
+    const w = await writeCreative(ctx, id, baseRev, b ? { ...cur.doc, variant: { source: r.source } } : { ...cur.doc, source: r.source }, { label, source: "ai", sessionId: meta?.sessionId ?? null, record: false });
+    const saved = b ? w.doc.variant?.source : w.doc.source;
+    const tag = b ? { variant: "b" } : {};
     // 外链图片被改写过：编辑器整份载入（推给它的 op 与库里不一致）
-    if (w.doc.source !== r.source) return { rev: w.rev, summary: opsSummary(ui, r.ops), event: { reload: true } };
+    if (saved !== r.source) return { rev: w.rev, summary: opsSummary(ui, r.ops), event: { reload: true, ...tag } };
     const summary = opsSummary(ui, r.ops);
-    return { rev: w.rev, summary: summary.length ? summary : [translate(ui, "没有变化")], event: { ops: r.ops } };
+    return { rev: w.rev, summary: summary.length ? summary : [translate(ui, "没有变化")], event: { ops: r.ops, ...tag } };
   },
   async snapshot(ctx, id) {
     const c = await loadCreative(ctx, id, "view");
@@ -438,5 +470,5 @@ export async function onsiteEmbedsForm(workspaceId: string, onsiteId: string, fo
   const row = await repo(OnsiteMessages).findOne({ where: { id: onsiteId, workspaceId }, select: { id: true, creativeSha: true } });
   if (!row?.creativeSha) return false;
   const doc = decodeCreative(await getBlobText(workspaceId, row.creativeSha).catch(() => ""));
-  return !!doc && formCodesIn(doc.source).includes(formCode);
+  return !!doc && visitorSources(doc).some((src) => formCodesIn(src).includes(formCode));
 }

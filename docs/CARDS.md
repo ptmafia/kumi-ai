@@ -405,7 +405,7 @@ Kumi 自己的工具在确认卡上用专门的预览组件（`PreviewView.compo
 - **确认后**：执行前取这次调用的确认记录里卡上的指纹与现在的卡比对，变了不做（`abtest_plan_changed`）；推全 / 保留原版排后台 `lp_abtest_promote`（步骤见 API.md「A/B 测试收尾」），工具等最多 10 秒看结果（推全约 5 分钟，结果里 `end` 是进度）；删除马上做完。
 - **标题与按钮**：「推全 A/B 测试「…」的版本 B」/「推全版本 B」（接着上次：「接着推全」）；「保留原版并结束 A/B 测试「…」」/「保留原版并结束」；「删除 A/B 测试「…」」/「删除测试」（危险色）。
 
-#### 站内触达的确认卡（onsite_publish、onsite_update、onsite_stop、onsite_job、onsite_delete）
+#### 站内触达的确认卡（onsite_publish、onsite_update、onsite_stop、onsite_job、onsite_delete、onsite_ab_end）
 
 发布（开始投放 / 排期）、更新投放（投放中改人群、页面、出现时机、频次、排期、文案，或把在 Ptengine 里被改过的盖回）、停止都对真实访客生效（计划 2026-11-22-ptengine-native Task 29，设计 §9.10，`server/onsite/{tools,publish}.ts`）；停在某一步失败后的接着做 / 放弃（`onsite_job { id, op: retry | discard }`）与删除（`onsite_delete`，只草稿 / 已停止，移到回收站）同样改变投放或删除资产。五个都登记在 `tc.forced`：Solo 与免确认名单都不放行。建 / 改草稿（`onsite_draft`：人群、规则、名称）与改创意（`module_edit`）不影响访客，直接执行。六个工具跟着技能 onsite-messaging 按需激活（站内触达的搭建会话；首轮不进、系统提示词不变）。删除：投放中的不能删（先停止）；界面里草稿 / 已停止的走资产的回收站与彻底删除（ConfirmDialog），Ptengine 里的记录在彻底删除时交给后台清理。
 
@@ -417,6 +417,8 @@ Kumi 自己的工具在确认卡上用专门的预览组件（`PreviewView.compo
 - **确认后**：执行前取这次调用的确认记录里卡上的指纹，与现在的卡比对，并在状态转换的同一条条件写里核对卡上那一份（创意修订号、人群、规则、名称）——期间变了不做（`onsite_plan_changed`）。之后排后台 `onsite_publish`（编译 → 建 / 更新记录 → 回读核对 → 发布 → 有页面事件时重新部署页面；停止：停投放 → 重新部署），工具等最多 10 秒看结果，各有给模型的 `next`（停在某一步时按这条实际能走的路列出：onsite_job retry / discard、onsite_stop；onsite_draft { id } 看现状时也带）。
 - **标题与按钮**：「开始投放这条站内触达？」/「开始投放」（批量「开始投放 N 条站内触达？」/「开始投放 N 条」，接着上次「接着发布」）；「更新投放中的「…」？」/「更新投放」（resync：「用 Kumi 的设置重新发布」）；「停止投放「…」？」/「停止投放」（危险色）。
 - **界面**：编辑页顶栏右侧状态（草稿 / 发布中 / 已排期 / 投放中 / 更新投放中 / 已停止，停在某一步时标红、点开看进度）+ 主按钮；对话框确认后接着显示进度（`src/features/onsite/PublishProgress.tsx`：逐步打勾，失败写原因并给「重试」与「放弃发布 / 放弃更新」，写明访客看到的有没有变；能停止时顶栏同时给「停止…」）；「在 Ptengine 里被改过」给「用 Kumi 的设置重新发布…」（更新投放卡）与「以 Ptengine 为准更新 Kumi…」（ConfirmDialog，只改 Kumi 自己的设置）。
+
+- **结束可选 A/B（onsite_ab_end，计划 Task 32）**：「保留胜出版本继续投放」= 停测——卡与数据页签「保留『X』继续投放…」的对话框同一份（`OnsitePlan` action `end_ab`，正文用更新投放卡 `UpdateCard`）：改了什么（「A/B 测试」→「结束 A/B 测试，只留『X』继续投放」，两版创意留下版本 B 时多一行「弹窗内容」原文案 → 版本 B 的文案）、第一行是现在的判胜（「『版本 B』胜出：胜率 98%，……」/ 还没判出）、结论会不会写进本体（样本不够不记）、提醒（留下的不是胜出的那一版、还没判出胜者）；「不显示」不能留下（阻止项，引导停止）。forced：Solo、免确认名单都不放行；确认后执行前核对卡上的指纹（期间改过版本 B、规则 → `onsite_plan_changed`）。
 
 #### 区块数据建议卡（lp_block_suggest）
 

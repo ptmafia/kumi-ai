@@ -14,7 +14,10 @@
  *   device     全部 / 只电脑 / 只手机。
  *   placement  出现的位置：弹窗 center / bottom_right，悬浮条 top / bottom（创意编译用；同一位置两条悬浮条阻止）。
  *   goal       可选目标：Kumi 表单提交（发布编排映射成档案的转化目标）/ 档案已有的转化目标。
- *   ab         做成 A/B 测试（Task 32；前提检查按它要 A/B 套餐）。
+ *   ab         做成 A/B 测试（Task 32；前提检查按它要 A/B 套餐）：关 { enabled: false }，或开 { enabled: true, kind, traffic, winRule }——
+ *              kind holdout「显示 vs 不显示」（对照组不显示，测这条到底有没有用）/ creative「两版创意」（版本 B 是同一条的创意修订，存在创意文档的 variant 里）；
+ *              流量（对照组 / 版本 B 的百分比，合计 100）与判胜条件就是第 3 期 A/B 的同一套 schema（shared/abtests/schema.ts abTrafficSchema / abWinRuleSchema）。
+ *              对照组 = 「不显示」（holdout）/ 原版（creative）；版本 B = 「显示」（holdout）/ 版本 B（creative）。
  *
  * 条件人群（OnsiteCondition[]，全部满足）：只收 Kumi 能确定翻译的一小组——新访客 / 回访、流量来源、UTM、着陆页、设备、国家 / 地区。
  * 更复杂的条件在 Ptengine 里建分群（回来就是本体里的一个人群）。
@@ -36,6 +39,7 @@
  */
 import { z } from "zod";
 import type { OnsiteForm } from "./schema.ts";
+import { AB_DEFAULT_TRAFFIC, AB_DEFAULT_WIN_RULE, abTrafficSchema, abWinRuleSchema, type AbTraffic, type AbWinRule } from "../abtests/schema.ts";
 
 // i18n-ignore：结构 · 资产编号字符集（与语言无关）
 const assetId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
@@ -77,6 +81,20 @@ export type OnsiteDevice = (typeof ONSITE_DEVICES)[number];
 export const ONSITE_PLACEMENTS: Readonly<Record<OnsiteForm, readonly string[]>> = { popup: ["center", "bottom_right"], sticky_bar: ["top", "bottom"] };
 export type OnsitePlacement = "center" | "bottom_right" | "top" | "bottom";
 
+/** 可选 A/B 的两种（设计 §9.12）：显示 vs 不显示 / 两版创意 */
+export const ONSITE_AB_KINDS = ["holdout", "creative"] as const;
+export type OnsiteAbKind = (typeof ONSITE_AB_KINDS)[number];
+export const onsiteAbSchema = z.union([
+  z.object({ enabled: z.literal(false) }).strict(),
+  z.object({ enabled: z.literal(true), kind: z.enum(ONSITE_AB_KINDS), traffic: abTrafficSchema, winRule: abWinRuleSchema }).strict(),
+]);
+export type OnsiteAb = z.infer<typeof onsiteAbSchema>;
+export type OnsiteAbOn = { enabled: true; kind: OnsiteAbKind; traffic: AbTraffic; winRule: AbWinRule };
+/** 开着的 A/B（关着为 null） */
+export const abOf = (r: Pick<OnsiteRules, "ab"> | null | undefined): OnsiteAbOn | null => (r?.ab.enabled ? (r.ab as OnsiteAbOn) : null);
+/** 打开 A/B 时的默认：流量各一半、判胜条件与落地页 A/B 同一套默认（第 3 期） */
+export const defaultAb = (kind: OnsiteAbKind): OnsiteAbOn => ({ enabled: true, kind, traffic: { ...AB_DEFAULT_TRAFFIC }, winRule: { ...AB_DEFAULT_WIN_RULE } });
+
 export const rulesSchema = z
   .object({
     pages: z.array(pageRuleSchema).min(1).max(20),
@@ -88,7 +106,7 @@ export const rulesSchema = z
     device: z.enum(ONSITE_DEVICES),
     placement: z.enum(["center", "bottom_right", "top", "bottom"]),
     goal: z.union([z.null(), z.object({ kind: z.literal("form"), formId: assetId }).strict(), z.object({ kind: z.literal("ptengine_goal"), goalId: z.string().min(1).max(64) }).strict()]),
-    ab: z.object({ enabled: z.boolean() }).strict(),
+    ab: onsiteAbSchema,
   })
   .strict();
 export type OnsiteRules = z.infer<typeof rulesSchema>;
@@ -150,6 +168,8 @@ export function rulesProblem(r: OnsiteRules, form: OnsiteForm): RulesProblem | n
   if (!ONSITE_PLACEMENTS[form].includes(r.placement)) return { code: "onsite_rules_placement" };
   for (const t of [r.schedule.start, r.schedule.end]) if (t && !validLocal(t)) return { code: "onsite_rules_bad_time", params: { value: t } };
   if (r.schedule.start && r.schedule.end && r.schedule.end <= r.schedule.start) return { code: "onsite_rules_end_before_start" };
+  const ab = abOf(r);
+  if (ab && ab.traffic.control + ab.traffic.b !== 100) return { code: "onsite_rules_ab_traffic" };
   return null;
 }
 

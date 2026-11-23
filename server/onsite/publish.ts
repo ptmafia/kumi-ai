@@ -20,6 +20,13 @@
  * - 投放中改人群 / 页面 / 规则只走「更新投放」（setOnsiteTargeting 对投放中的拒绝）；改创意随时可以，发布 / 更新进行中不能改（server/onsite/creative.ts）。
  * - 页面换了地址（server/landing-pages/publish.ts markPublished 之后）：投放到这一页的几条排 follow（不出卡：是人改页面地址的后果，内容就是人确认过的那一份）。
  * 权限：编辑者以上、对这条 edit、对档案 edit；要登录使用（不收 API Key）。开关 PTENGINE_ONSITE_WRITE 关着时确认卡写明发布不了、零调用。
+ *
+ * 可选 A/B（计划 Task 32；设计 §9.12；契约 shared/onsite/ab.ts）：规则里开着 A/B 时，同一套发布 / 更新投放把记录写成两个版本（显示 vs 不显示 = 加对照组；
+ * 两版创意 = 原版 + 版本 B，版本 B 的信封套同一个外框、换成创意文档 variant 的源），流量与判胜门槛写进记录；开 / 关 / 改 A/B 都是一次「更新投放」（卡上列「A/B 测试」这一项）。
+ * 前提：要有 Ptengine 转化目标（判胜按它；弹窗里的 Kumi 表单进不了 Ptengine）、两版创意的版本 B 要有且和原版不一样——不满足时卡上是阻止项。
+ * 结束 A/B（「保留胜出版本继续投放」= 停测）：确认卡 endAbPlan / startEndAb（Agent 的 onsite_ab_end 同一份，forced）→ 后台动作 end（步骤同更新投放）：
+ * 记录只留下那一版（Ptengine deleteAndUpdateEngageVersions），两版创意留下版本 B 时它成为这条的创意（一笔可撤回的修订），结论（确认那一刻冻结）在做完时写进 learnings。
+ * 「不显示」不能留下：卡上阻止、引导停止这条站内触达。
  */
 import { createHash } from "node:crypto";
 import { In, IsNull } from "typeorm";
@@ -29,7 +36,9 @@ import { ApiError, audit, authorize, fail, now, requireEdit, type Context } from
 import { log } from "../log";
 import { msg, translate, type Locale, type Params } from "../../shared/i18n/index.ts";
 import { jsonOfRow, parseAudience, type OnsiteAudience, type OnsiteForm, type OnsiteStatus } from "../../shared/onsite/schema.ts";
-import { kumiPagesOf, parseRules, type OnsiteRules } from "../../shared/onsite/rules.ts";
+import { abOf, kumiPagesOf, parseRules, type OnsiteAbOn, type OnsiteRules } from "../../shared/onsite/rules.ts";
+import { abText, ONSITE_AB_VARIANT_LABEL, type OnsiteAbKeep } from "../../shared/onsite/ab.ts";
+import type { OnsiteLearning } from "../../shared/onsite/report.ts";
 import { audienceText, deviceText, formLabel, frequencyText, noteText, pageLines, scheduleText, startText } from "../../shared/onsite/describe.ts";
 import {
   ONSITE_CARD_NOTE,
@@ -58,11 +67,17 @@ const JOB_TIMEOUT_MS = 5 * 60_000;
 export const ONSITE_BUSY: readonly OnsiteStatus[] = ["publishing", "updating"];
 
 type Payload = { v: 1; by: string; ui: Locale; action: OnsiteJobAction; rev: number; at: number; eventPages: string[]; seq: number };
+/** 正在结束 A/B（onsite_messages.abEnd）：留下哪一版、确认那一刻冻结的结论（做完时写进 learnings，放弃了就不写；样本不够时为 null） */
+export type AbEndState = { keep: OnsiteAbKeep; learning: OnsiteLearning | null };
+export const abEndOf = (raw: string | null | undefined): AbEndState | null => {
+  const v = jsonOfRow<AbEndState | null>(raw, null);
+  return v && (v.keep === "control" || v.keep === "b") ? v : null;
+};
 type QueueInput = Omit<Payload, "v" | "seq" | "at"> & { at?: number };
 const parsePayload = (raw: string | null | undefined): Payload | null => {
   try {
     const p = JSON.parse(String(raw ?? "")) as Payload;
-    return p && p.v === 1 && typeof p.by === "string" && ["publish", "update", "follow", "revert", "stop"].includes(p.action) ? p : null;
+    return p && p.v === 1 && typeof p.by === "string" && ["publish", "update", "follow", "revert", "stop", "end"].includes(p.action) ? p : null;
   } catch {
     return null;
   }
@@ -117,6 +132,7 @@ const T = {
     placement: msg("onsite-field::位置"),
     name: msg("onsite-field::名称"),
     goal: msg("onsite-field::目标"),
+    ab: msg("onsite-field::A/B 测试"),
     ptengine: msg("onsite-field::投放结构"),
   } as Record<OnsiteChange["field"], string>,
   sep: msg("onsite-list::、"),
@@ -152,8 +168,8 @@ const storedError = (stage: string, e: unknown): StoredError => {
 
 // ── 生效的内容与比对 ─────────────────────────────────────────────
 
-/** 比对用的关键字段（写进去的与回读的按同一种写法规范化） */
-export type OnsiteKey = { engageType: string; name: string; conditions: string; usergroups: string; start: string; stop: string; schedule: string; terminals: string; creative: string; goals: string; structure: string };
+/** 比对用的关键字段（写进去的与回读的按同一种写法规范化）；ab = A/B 开关与判胜门槛，structure = 版本（id、是不是对照组、流量），creative / terminals 按版本列 */
+export type OnsiteKey = { engageType: string; name: string; conditions: string; usergroups: string; start: string; stop: string; schedule: string; terminals: string; creative: string; goals: string; structure: string; ab: string };
 
 /** 最近一次写进 Ptengine 并生效的投放内容（onsite_messages.publishedSpec） */
 export type PublishedSpec = {
@@ -174,6 +190,8 @@ export type PublishedSpec = {
   /** 确认这一份的人（跟着页面地址更新时用他的身份写 Ptengine） */
   by: string;
   at: number;
+  /** Ptengine 里的版本 id（记录 id 换了就不再沿用）：a = 原版 / 唯一的版本，b = 两版创意的版本 B（Task 32） */
+  versionIds: { engageId: string; a: string; b: string | null };
 };
 export const parsePublished = (raw: string | null | undefined): PublishedSpec | null => {
   const v = jsonOfRow<PublishedSpec | null>(raw, null);
@@ -213,11 +231,25 @@ const normFreq = (v: unknown) => {
 };
 const daterOf = (sch: unknown) => canon(asArr(asArr(sch)[0]?.versionData).filter((d) => d.type === "Dater").map((d) => (Array.isArray(d.value) ? d.value.map(String) : [])));
 const termsOf = (t: { type: number; status: number; popup: unknown }[]) => [...t].sort((a, b) => a.type - b.type);
+const r4 = (x: number) => Math.round(x * 10_000) / 10_000;
+type KeyVersion = { id: string; control: boolean; rate: number; terminals: { type: number; status: number; popup: unknown }[] };
+/** 版本的三项：结构（id、对照组、流量）、两端开关、两端信封哈希（放弹窗的版本按 id 排好） */
+function versionKeys(vs: KeyVersion[], stray: boolean): Pick<OnsiteKey, "structure" | "terminals" | "creative"> {
+  const shown = [...vs].filter((v) => !v.control).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const one = shown.length === 1;
+  const tag = (id: string) => (one ? "" : `${id}=`);
+  return {
+    structure: `${vs.map((v) => `${v.id}:${v.control ? 1 : 0}:${r4(v.rate)}`).sort().join(",")}${stray ? "+stickybar" : ""}`,
+    terminals: shown.map((v) => `${tag(v.id)}${termsOf(v.terminals).map((t) => `${t.type}:${t.status}`).join(",")}`).join(";"),
+    creative: shown.map((v) => `${tag(v.id)}${termsOf(v.terminals).map((t) => `${t.type}:${sha(canon(t.popup))}`).join(",")}`).join(";"),
+  };
+}
 
-/** 写进去的内容 → 比对用的关键字段 */
-export function keyOfInput(i: OnsiteRecordInput): OnsiteKey {
+/** 写进去的内容 → 比对用的关键字段（engageId：对照组的 id 由它定） */
+export async function keyOfInput(i: OnsiteRecordInput, engageId: string): Promise<OnsiteKey> {
   const trig = (i.trigger ?? {}) as Record<string, unknown>;
-  const terms = termsOf(i.terminals.map((t) => ({ type: t.type, status: t.status, popup: [t.layout] })));
+  const { versionsOf } = await import("../integrations/ptengine/engage/onsite.ts");
+  const vs = versionsOf(engageId, i).map((v) => ({ id: v.id, control: v.controlGroup, rate: v.rate, terminals: (v.terminals as { type: number; status: number; popup: unknown }[]).map((t) => ({ type: t.type, status: t.status, popup: t.popup })) }));
   return {
     engageType: i.engageType,
     name: i.name,
@@ -226,17 +258,15 @@ export function keyOfInput(i: OnsiteRecordInput): OnsiteKey {
     start: normItems(trig.start),
     stop: `${normItems(trig.stop)}|${normFreq(trig.frequency)}`,
     schedule: daterOf(i.schedule),
-    terminals: terms.map((t) => `${t.type}:${t.status}`).join(","),
-    creative: terms.map((t) => `${t.type}:${sha(canon(t.popup))}`).join(","),
+    ...versionKeys(vs, false),
     goals: i.goals.map((g) => g.id).sort().join(","),
-    structure: "1/0",
+    ab: i.ab ? `on:${i.ab.winRule.minWinRate}:${i.ab.winRule.minDays}` : "off",
   };
 }
 /** 回读的详情 → 比对用的关键字段（悬浮条也落在 popup 列表；stickybar 里有东西 = 在 Ptengine 里改过） */
 export function keyOfDetail(d: OnsiteEngageDetail): OnsiteKey {
   const trig = (d.trigger ?? {}) as Record<string, unknown>;
-  const terms = termsOf(d.terminals.map((t) => ({ type: t.type, status: t.status, popup: t.popup })));
-  const stray = d.terminals.some((t) => Array.isArray(t.stickybar) && t.stickybar.length > 0);
+  const stray = d.versionList.some((v) => v.terminals.some((t) => Array.isArray(t.stickybar) && t.stickybar.length > 0));
   return {
     engageType: d.engageType,
     name: d.name,
@@ -245,10 +275,9 @@ export function keyOfDetail(d: OnsiteEngageDetail): OnsiteKey {
     start: normItems(trig.start),
     stop: `${normItems(trig.stop)}|${normFreq(trig.frequency)}`,
     schedule: daterOf(d.schedule),
-    terminals: terms.map((t) => `${t.type}:${t.status}`).join(","),
-    creative: terms.map((t) => `${t.type}:${sha(canon(t.popup))}`).join(","),
+    ...versionKeys(d.versionList, stray),
     goals: [...d.goals].sort().join(","),
-    structure: `${d.versions}/${d.controls}${stray ? "+stickybar" : ""}`,
+    ab: d.enableABTest ? `on:${d.calculateConfidence ?? ""}:${d.calculateDays ?? ""}` : "off",
   };
 }
 /** 两份关键字段不一样的地方（按卡上的字段名） */
@@ -263,13 +292,14 @@ export function diffKeys(a: OnsiteKey, b: OnsiteKey): OnsiteChange["field"][] {
   if (a.schedule !== b.schedule) out.add("schedule");
   if (a.terminals !== b.terminals) out.add("device");
   if (a.goals !== b.goals) out.add("goal");
+  if (a.ab !== b.ab) out.add("ab");
   if (a.structure !== b.structure) out.add("ptengine");
   return [...out];
 }
 
 // ── 这一次要写的内容 ─────────────────────────────────────────────
 
-type Spec = { input: OnsiteRecordInput; key: OnsiteKey; copy: string | null; eventPages: string[]; pageUrls: Record<string, string | null>; startsLater: boolean; rev: number; warnings: { rule: string; params?: Record<string, unknown> }[] };
+type Spec = { input: OnsiteRecordInput; key: OnsiteKey; copy: string | null; eventPages: string[]; pageUrls: Record<string, string | null>; startsLater: boolean; rev: number; warnings: { rule: string; params?: Record<string, unknown> }[]; versionIds: PublishedSpec["versionIds"] };
 
 const targetOf = (r: OnsiteMessageRow): OnsiteEngageTarget => ({ id: r.id, engageId: r.engageId, sid: r.sid, profileAssetId: r.profileAssetId, engageVersion: r.engageVersion });
 
@@ -311,24 +341,60 @@ async function goalsOf(actor: Context, row: OnsiteMessageRow, rules: OnsiteRules
   return { goals: [{ id: g!.id, mode: "impression" }], warnings: [{ rule: "ONSITE_GOAL_ANY_FORM" }] };
 }
 
+/** 这条在 Ptengine 里的记录 id（还没建时按幂等键算出来的那一个：发布时就建它） */
+async function engageIdOf(row: OnsiteMessageRow): Promise<string> {
+  if (row.engageId) return row.engageId;
+  const { onsiteRecordId } = await import("../integrations/ptengine/engage/onsite.ts");
+  return onsiteRecordId(row.sid, row.idemKey ?? `${row.id}.1`);
+}
+
+/**
+ * 这一次的版本 id：原版沿用上一次生效的（同一条记录时；没有就按记录 id 派生）；结束 A/B 留下两版创意的版本 B 时，它就是新的原版；
+ * 两版创意的版本 B 沿用这一轮的（上一次生效的也是两版创意），否则按这一次的时刻新派生一个（不和以前结束的测试混数）。
+ */
+async function versionIdsOf(row: OnsiteMessageRow, ab: OnsiteAbOn | null, at: number, keep: OnsiteAbKeep | undefined): Promise<PublishedSpec["versionIds"]> {
+  const engageId = await engageIdOf(row);
+  const E = await import("../integrations/ptengine/engage/onsite.ts");
+  const prev = parsePublished(row.publishedSpec)?.versionIds;
+  const same = prev && prev.engageId === engageId ? prev : null;
+  let a = same?.a ?? E.onsiteVersionId(engageId);
+  if (keep === "b" && same?.b) a = same.b;
+  const prevCreative = parsePublished(row.publishedSpec)?.rules.ab;
+  const b = ab?.kind === "creative" ? (same?.b && prevCreative?.enabled && prevCreative.kind === "creative" ? same.b : E.onsiteVersionBId(a, at)) : null;
+  return { engageId, a, b };
+}
+
+const AB_T = {
+  goal: msg("A/B 测试按 Ptengine 里的转化目标判胜：在「目标」里选档案的转化目标（或页面上的 Kumi 表单）。弹窗里嵌的 Kumi 表单的提交进不了 Ptengine，对照组也没有弹窗可点"),
+  variantMissing: msg("「两版创意」还没有版本 B：在创意页签切到「版本 B」改出另一版"),
+  variantSame: msg("版本 B 和原版一模一样：在创意页签切到「版本 B」改出不一样的地方"),
+  variantBlocked: msg("版本 B 没通过发布前检查（{n} 项）：在创意页签切到「版本 B」处理"),
+};
+
 /**
  * 这一次要写进 Ptengine 的内容（只读：编译信封、翻译规则、解析目标）。at = 这一次的时刻（排期「立即开始」按它写，同一次的各步算出的一样）。
- * revert：取上一次生效的完整内容（对象存储）。
+ * revert：取上一次生效的完整内容（对象存储）。end（结束 A/B）：规则里的 A/B 已经关掉；keep = 留下哪一版（两版创意留下版本 B 时用版本 B 的源）。
  */
-async function specOf(actor: Context, row: OnsiteMessageRow, rev: number, at: number, action: OnsiteJobAction): Promise<Spec> {
+async function specOf(actor: Context, row: OnsiteMessageRow, rev: number, at: number, action: OnsiteJobAction, keep?: OnsiteAbKeep): Promise<Spec> {
   if (action === "revert") {
     const ps = parsePublished(row.publishedSpec);
     if (!ps || !row.publishedInputSha) fail(409, T.nothingStored, undefined, { code: "onsite_revert_unavailable" });
     const { getBlobText } = await import("../blobs/store.ts");
     const input = JSON.parse(await getBlobText(row.workspaceId, row.publishedInputSha!)) as OnsiteRecordInput;
-    return { input, key: ps!.key, copy: ps!.copy, eventPages: ps!.eventPages, pageUrls: ps!.pageUrls, startsLater: ps!.startsLater, rev: ps!.creativeRev, warnings: [] };
+    return { input, key: ps!.key, copy: ps!.copy, eventPages: ps!.eventPages, pageUrls: ps!.pageUrls, startsLater: ps!.startsLater, rev: ps!.creativeRev, warnings: [], versionIds: ps!.versionIds };
   }
   const { loadCreative } = await import("./creative.ts");
   const c = await loadCreative(actor, row.id, "view");
-  if (c.rev !== rev) fail(409, T.creativeChanged, undefined, { code: "onsite_plan_changed" });
+  // 结束 A/B 留下两版创意的版本 B：这一次投的就是版本 B 的源（做完时它成为这条的创意）；已经换上了（做完前崩溃、重做）时修订号多 1、版本 B 没了
+  const prevAb = action === "end" ? abOf(parsePublished(row.publishedSpec)?.rules) : null;
+  const keepB = action === "end" && keep === "b" && prevAb?.kind === "creative";
+  const promoted = keepB && !c.doc.variant && c.rev === rev + 1;
+  if (c.rev !== rev && !promoted) fail(409, T.creativeChanged, undefined, { code: "onsite_plan_changed" });
   if (c.blank) fail(409, T.empty, undefined, { code: "onsite_creative_empty" });
   const rules = parseRules(row.rules);
   if (!rules) fail(409, PREREQ.onsite_rules_invalid!, undefined, { code: "onsite_rules_invalid" });
+  const ab = abOf(rules);
+  const doc = keepB && c.doc.variant ? { ...c.doc, source: c.doc.variant.source, variant: null } : c.doc;
   const { onsiteEngageTargeting, kumiPageUrls } = await import("./rules.ts");
   // 页面地址读一次：写进 Ptengine 的规则与记下的地址是同一份（之后换地址按它比对）
   const pageUrls = await kumiPageUrls(row.workspaceId, kumiPagesOf(rules!));
@@ -336,11 +402,25 @@ async function specOf(actor: Context, row: OnsiteMessageRow, rev: number, at: nu
   if (!tr.ok) fail(409, problemSource(tr.problem.code), tr.problem.params, { code: tr.problem.code });
   const t = (tr as Extract<typeof tr, { ok: true }>).value;
   const { buildEnvelope } = await import("./envelope.ts");
-  const env = await buildEnvelope(actor, row.id, c.doc, { rev: c.rev, name: c.name, form: row.form as OnsiteForm, v5: false, trigger: { start: t.trigger.start, stop: t.trigger.stop } });
+  const envOpts = { rev: c.rev, name: c.name, form: row.form as OnsiteForm, v5: false, trigger: { start: t.trigger.start, stop: t.trigger.stop } };
+  const env = await buildEnvelope(actor, row.id, doc, envOpts);
   const blocks = env.check.items.filter((i) => i.severity === "block");
   if (blocks.length || !env.layouts) fail(409, T.creativeBlocked, { n: Math.max(1, blocks.length) }, { code: "onsite_creative_blocked", details: { items: blocks } });
+  // 两版创意：版本 B 要有、和原版不一样、也过发布前检查（同一个外框、换成版本 B 的源）
+  let envB: typeof env | null = null;
+  if (ab?.kind === "creative") {
+    if (!c.doc.variant) fail(409, AB_T.variantMissing, undefined, { code: "onsite_ab_variant_missing" });
+    if (c.doc.variant!.source === c.doc.source) fail(409, AB_T.variantSame, undefined, { code: "onsite_ab_variant_same" });
+    envB = await buildEnvelope(actor, row.id, { ...c.doc, source: c.doc.variant!.source }, envOpts);
+    const blocksB = envB.check.items.filter((i) => i.severity === "block");
+    if (blocksB.length || !envB.layouts) fail(409, AB_T.variantBlocked, { n: Math.max(1, blocksB.length) }, { code: "onsite_ab_variant_blocked", details: { items: blocksB } });
+  }
   const profileName = (await repo(Assets).findOne({ where: { id: row.profileAssetId, workspaceId: row.workspaceId }, select: { id: true, name: true } }))?.name ?? row.sid;
-  const g = await goalsOf(actor, row, rules!, profileName, c.doc.source);
+  const g = await goalsOf(actor, row, rules!, profileName, doc.source);
+  // A/B 判胜按记录上绑的 Ptengine 目标（与落地页 A/B 同一口径）：没有就做不了
+  if (ab && !g.goals.length) fail(409, AB_T.goal, undefined, { code: "onsite_ab_goal_required" });
+  const versionIds = await versionIdsOf(row, ab, at, keep);
+  const terms = (e: typeof env) => t.terminals.map((x) => ({ type: x.type, status: x.status, layout: x.type === 2 ? e.layouts!.pc : e.layouts!.mobile }));
   const input: OnsiteRecordInput = {
     name: c.name,
     engageType: row.form === "sticky_bar" ? "STICKY_BAR" : "POPUP",
@@ -348,18 +428,21 @@ async function specOf(actor: Context, row: OnsiteMessageRow, rev: number, at: nu
     usergroups: t.usergroups,
     trigger: t.trigger,
     schedule: t.schedule,
-    terminals: t.terminals.map((x) => ({ type: x.type, status: x.status, layout: x.type === 2 ? env.layouts!.pc : env.layouts!.mobile })),
+    terminals: terms(env),
     goals: g.goals,
+    versionIds: { a: versionIds.a, b: versionIds.b },
+    ab: ab ? { kind: ab.kind, traffic: ab.traffic, winRule: { minDays: ab.winRule.minDays, minWinRate: ab.winRule.minWinRate }, terminalsB: envB ? terms(envB) : null } : null,
   };
   return {
     input,
-    key: keyOfInput(input),
-    copy: await copyOf(c.doc.source),
+    key: await keyOfInput(input, versionIds.engageId),
+    copy: await copyOf(doc.source),
     eventPages: t.jsTrigger ? kumiPagesOf(rules!) : [],
     pageUrls,
     startsLater: t.startsLater,
     rev: c.rev,
     warnings: [...env.check.items.filter((i) => i.severity === "warn").map((i) => ({ rule: i.rule, params: i.params })), ...g.warnings],
+    versionIds,
   };
 }
 
@@ -567,6 +650,8 @@ async function changesOf(row: OnsiteMessageRow, name: string, ps: PublishedSpec,
   add("placement", formLabel(ui, row.form as OnsiteForm, ps.rules.placement), formLabel(ui, row.form as OnsiteForm, next.rules.placement));
   add("name", ps.name, name);
   add("goal", canon(ps.rules.goal), canon(next.rules.goal));
+  // A/B 测试（Task 32）：开 / 关 / 换方式 / 改流量或判胜条件——访客被分成几组、看到什么都变了，高亮
+  if (canon(ps.rules.ab) !== canon(next.rules.ab)) out.push({ field: "ab", label: translate(ui, T.fieldNames.ab), before: abText(ui, ps.rules.ab), after: abText(ui, next.rules.ab), highlight: true });
   return out;
 }
 
@@ -648,6 +733,107 @@ async function stopPlanOf(ctx: Context, id: string, ui: Locale, c: { record?: bo
   const conclusion = { record, note: record && c.note?.trim() ? c.note.trim().slice(0, 500) : null };
   const plan: Omit<OnsitePlan, "fingerprint"> = { action: "stop", items: [item], profiles: [profile], quota: null, engageVersion: (row.engageVersion as "v4" | "v5" | null) ?? null, changes: [], resync: false, warnings: [], blocking, resumeFrom: null, conclusion };
   return { plan: { ...plan, fingerprint: stopFingerprint(fingerprintOf(["stop", row.id, row.status, row.stage, row.error, row.engageId, row.publishedSpec, await urlsOf(row.workspaceId, ps ? JSON.stringify(ps.rules) : row.rules)]), record) }, row };
+}
+
+// ── 结束可选 A/B（Task 32）─────────────────────────────────
+
+const END = {
+  off: msg("这条现在没有在做 A/B 测试"),
+  keepControl: msg("「不显示」不能留下继续投放：要不再给访客看这条，就停止这条站内触达"),
+  after: msg("结束 A/B 测试，只留「{name}」继续投放"),
+  promote: msg("版本 B 成为这条的创意（一笔修订，能在创意页签撤销）"),
+  learn: msg("结论写进本体：「{sentence}」"),
+  noLearn: msg("A/B 测试的样本还不够（每版至少 100 人看到、达成数也要够），这次不记结论"),
+  noData: msg("A/B 测试的数这次没取到：结束照常，结论不记"),
+  winner: msg("「{winner}」胜出：胜率 {p}，「{b}」的目标达成率比「{control}」{u}"),
+  pending: msg("样本够了，还在等胜率或天数：现在还不是结论"),
+  insufficient: msg("样本还不够：每版至少 100 人看到、达成数也要够才判得出胜者"),
+  notWinner: msg("留下的不是胜出的那一版（「{winner}」胜出）"),
+  noWinnerYet: msg("还没判出胜者：现在结束，留下的就是你选的这一版"),
+};
+const pctText = (x: number | null | undefined) => (typeof x === "number" && Number.isFinite(x) ? `${Math.round(x * 1000) / 10}%` : "—");
+const signedPct = (x: number | null | undefined) => (typeof x === "number" && Number.isFinite(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(Math.round(x * 1000) / 10)}%` : "—");
+
+type EndPrepared = { plan: OnsitePlan; row: OnsiteMessageRow; name: string };
+
+/**
+ * 结束 A/B 的确认卡（界面「保留胜出版本继续投放…」/ Agent 的 onsite_ab_end 同一份，forced）：投放中 / 已排期、开着 A/B、没有步骤在做。
+ * 写明：A/B 测试 → 只留哪一版继续投放、两版创意留下版本 B 时它成为这条的创意、现在的判胜结论、这次记不记结论（样本不够不记）。「不显示」不能留下（阻止，引导停止）。
+ */
+export async function endAbPlan(ctx: Context, id: string, keep: OnsiteAbKeep, ui: Locale): Promise<OnsitePlan> {
+  return (await endAbPlanOf(ctx, id, keep, ui)).plan;
+}
+
+async function endAbPlanOf(ctx: Context, id: string, keep: OnsiteAbKeep, ui: Locale): Promise<EndPrepared> {
+  const { row, name } = await loadEditable(ctx, id);
+  if (ONSITE_BUSY.includes(row.status as OnsiteStatus) || (row.stage && parseStage(row.stage))) fail(409, row.error ? T.jobPending : T.busy, undefined, { code: row.error ? "onsite_job_pending" : "onsite_busy" });
+  if (row.status !== "live" && row.status !== "scheduled") fail(409, T.notLive, undefined, { code: "onsite_not_live", details: { status: row.status } });
+  const A = await import("./abtest.ts");
+  const live = A.liveAbOf(row);
+  if (!live) fail(409, END.off, undefined, { code: "onsite_ab_off" });
+  const { ab, ps } = live!;
+  const blocking = await commonBlocks(ctx, ui);
+  const profAsset = await repo(Assets).findOne({ where: { id: row.profileAssetId, workspaceId: row.workspaceId }, select: { id: true, name: true } });
+  const profile = { id: row.profileAssetId, name: profAsset?.name ?? row.sid, sid: row.sid };
+  const { loadProfile } = await import("../integrations/ptengine/profiles.ts");
+  if (!(await loadProfile(ctx, row.profileAssetId, "edit").then(() => true, () => false))) blocking.push({ id: row.id, code: "onsite_profile_no_edit", text: translate(ui, T.profileNoEdit, { name: profile.name }) });
+  if (ab.kind === "holdout" && keep === "control") blocking.push({ id: row.id, code: "onsite_ab_keep_control", text: translate(ui, END.keepControl) });
+  const names = ONSITE_AB_VARIANT_LABEL[ab.kind];
+  const keepLabel = translate(ui, names[keep]);
+  // 现在的判胜（与数据页签同一份）与这次会记的结论
+  const tz = (await repo(PtengineProfiles).findOne({ where: { id: row.profileAssetId, workspaceId: row.workspaceId }, select: { id: true, timeZone: true } }))?.timeZone || "Asia/Tokyo";
+  let verdict = translate(ui, END.noData);
+  const facts: string[] = [];
+  const warnings: string[] = [];
+  let learning = false;
+  try {
+    const j = await A.abJudge(ctx, row, tz);
+    if (j) {
+      const v = j.judgement;
+      const w = v.winner ? v.versions.find((x) => x.key === v.winner) : null;
+      verdict =
+        v.status === "winner" && v.winner
+          ? translate(ui, END.winner, { winner: translate(ui, names[v.winner]), p: pctText(w?.winRate), b: translate(ui, names.b), control: translate(ui, names.control), u: signedPct(v.versions.find((x) => x.key === "b")?.uplift) })
+          : translate(ui, v.status === "pending" ? END.pending : END.insufficient);
+      if (v.status === "winner" && v.winner && v.winner !== keep) warnings.push(translate(ui, END.notWinner, { winner: translate(ui, names[v.winner]) }));
+      if (v.status !== "winner") warnings.push(translate(ui, END.noWinnerYet));
+      const { abEndLearning } = await import("./learning.ts");
+      const l = await abEndLearning(ctx, row, keep, ui).catch(() => null);
+      learning = !!l;
+      facts.push(l ? translate(ui, END.learn, { sentence: l.sentence }) : translate(ui, END.noLearn));
+    } else facts.push(translate(ui, END.noLearn));
+  } catch {
+    facts.push(translate(ui, END.noData));
+  }
+  const changes: OnsiteChange[] = [{ field: "ab", label: translate(ui, T.fieldNames.ab), before: abText(ui, ab), after: translate(ui, END.after, { name: keepLabel }), highlight: true }];
+  if (ab.kind === "creative" && keep === "b") {
+    const { loadCreative } = await import("./creative.ts");
+    const c = await loadCreative(asUser(ctx), row.id, "view");
+    changes.push({ field: "creative", label: translate(ui, T.fieldNames.creative), before: ps.copy ?? "—", after: c.doc.variant ? ((await copyOf(c.doc.variant.source)) ?? translate(ui, T.changeCreative)) : translate(ui, T.changeCreative), highlight: false });
+    facts.push(translate(ui, END.promote));
+  }
+  const item = await itemOf(row, name, ps.copy, { rules: ps.rules, audience: ps.audience, timeZone: tz }, [], ui);
+  const plan: Omit<OnsitePlan, "fingerprint"> = { action: "end_ab", items: [item], profiles: [profile], quota: null, engageVersion: (row.engageVersion as "v4" | "v5" | null) ?? null, changes, resync: false, warnings, blocking, resumeFrom: null, facts: [verdict, ...facts], ab: { kind: ab.kind, keep, keepLabel, verdict, learning } };
+  return { plan: { ...plan, fingerprint: fingerprintOf(["end_ab", row.id, row.status, row.creativeRev, row.rules, row.audience, name, row.engageId, row.publishedSpec, keep, await urlsOf(row.workspaceId, row.rules)]) }, row, name };
+}
+
+/**
+ * 确认结束 A/B：卡上那一份还在（条件写绑定创意修订号、规则、人群、名称、没有步骤在做）→ 更新投放中，规则里的 A/B 关掉、记下留哪一版与那一刻冻结的结论（abEnd）→ 排后台动作 end。
+ * Ptengine 在做完那一步之前一直按两个版本投放；失败可重试或放弃（放弃 = 恢复成 A/B 还在跑的那一份）。
+ */
+export async function startEndAb(ctx: Context, id: string, keep: OnsiteAbKeep, fingerprint: string, ui: Locale): Promise<void> {
+  if (ctx.apiKeyId) fail(403, T.apiKey, undefined, { code: "onsite_login_required" });
+  const { plan, row, name } = await endAbPlanOf(ctx, id, keep, ui);
+  blockedFail(plan);
+  if (fingerprint !== plan.fingerprint) fail(409, T.planChanged, undefined, { code: "onsite_plan_changed", details: { plan } });
+  const rules = parseRules(row.rules)!;
+  const { abEndLearning } = await import("./learning.ts");
+  const learning = plan.ab?.learning ? await abEndLearning(ctx, row, keep, ui).catch(() => null) : null;
+  const S = await import("./service.ts");
+  const write: Parameters<typeof S.transitionOnsite>[4] = { stage: stageKey("end", "compile"), error: null, rules: JSON.stringify({ ...rules, ab: { enabled: false } }), abEnd: JSON.stringify({ keep, learning } satisfies AbEndState) };
+  if (!(await S.transitionOnsite(ctx.workspaceId, row.id, row.status as OnsiteStatus, "updating", write, expectOf(row, name), { stageNull: true }))) fail(409, T.planChanged, undefined, { code: "onsite_plan_changed", details: { plan: await endAbPlan(ctx, id, keep, ui).catch(() => null) } });
+  await queue(ctx.workspaceId, row.id, { by: ctx.userId, ui, action: "end", rev: row.creativeRev, eventPages: parsePublished(row.publishedSpec)?.eventPages ?? [] });
+  await audit(ctx, "onsite_message.ab_end", row.id, { fingerprint, keep, learning: !!learning }).catch(() => undefined);
 }
 
 // ── 开始 / 重试 / 放弃 ─────────────────────────────────
@@ -1020,7 +1206,7 @@ export function progressOf(row: Pick<OnsiteMessageRow, "status" | "stage" | "err
   const order = stagesOf(s.action);
   const e = jsonOfRow<StoredError | null>(row.error, null);
   const failed = e && typeof e.code === "string" ? { stage: s.stage, code: e.code, message: e.message ? translate(ui, e.message, e.params) : e.code, liveInPtengine: liveOf(row.error) } : null;
-  const canDiscard = !!failed && !failed.liveInPtengine && s.stage !== "redeploy" && (s.action === "publish" || s.action === "update" || s.action === "follow");
+  const canDiscard = !!failed && !failed.liveInPtengine && s.stage !== "redeploy" && (s.action === "publish" || s.action === "update" || s.action === "follow" || s.action === "end");
   const canStop = !!failed && s.action !== "stop" && (row.status === "live" || row.status === "scheduled" || row.status === "updating" || (row.status === "publishing" && !!row.engageId));
   return { action: s.action, stage: s.stage, stages: [...order], done: order.slice(0, order.indexOf(s.stage)), failed, running: !failed, canDiscard, canStop };
 }
@@ -1058,6 +1244,12 @@ async function setEngageId(row: OnsiteMessageRow, engageId: string): Promise<Ons
 async function finish(actor: Context, row: OnsiteMessageRow, p: Payload, spec: Spec, d: OnsiteEngageDetail): Promise<OnsiteMessageRow> {
   const S = await import("./service.ts");
   const to: OnsiteStatus = d.status === "SCHEDULED" ? "scheduled" : "live";
+  const ending = p.action === "end" ? abEndOf(row.abEnd) : null;
+  // 结束 A/B 留下两版创意的版本 B：版本 B 成为这条的创意（一笔可撤回的修订；更新投放中创意被锁，只有这一步能写；崩溃重做时已经写过就跳过），生效的修订号跟上
+  if (ending?.keep === "b" && abOf(parsePublished(row.publishedSpec)?.rules)?.kind === "creative") {
+    const rev = await promoteVariant(actor, row, p.ui);
+    if (rev !== null) spec = { ...spec, rev };
+  }
   const redeploy = [...new Set([...p.eventPages, ...spec.eventPages])];
   let publishedSpec = row.publishedSpec;
   let inputSha = row.publishedInputSha;
@@ -1067,10 +1259,16 @@ async function finish(actor: Context, row: OnsiteMessageRow, p: Payload, spec: S
     const rules = parseRules(row.rules)!;
     // 确认的人：发布 / 更新 = 这次确认的人；跟着页面地址更新 = 沿用上一次确认的人
     const by = p.action === "follow" ? (parsePublished(row.publishedSpec)?.by ?? p.by) : p.by;
-    const ps: PublishedSpec = { v: 1, name: spec.input.name, creativeRev: spec.rev, copy: spec.copy, rules, audience: parseAudience(row.audience) ?? { source: "all" }, personaRef: row.personaRef, pageRefs: jsonOfRow<string[]>(row.pageRefs, []), key: spec.key, eventPages: spec.eventPages, pageUrls: spec.pageUrls, startsLater: spec.startsLater, by, at: now() };
+    const ps: PublishedSpec = { v: 1, name: spec.input.name, creativeRev: spec.rev, copy: spec.copy, rules, audience: parseAudience(row.audience) ?? { source: "all" }, personaRef: row.personaRef, pageRefs: jsonOfRow<string[]>(row.pageRefs, []), key: spec.key, eventPages: spec.eventPages, pageUrls: spec.pageUrls, startsLater: spec.startsLater, by, at: now(), versionIds: spec.versionIds };
     publishedSpec = JSON.stringify(ps);
   }
   const ps = parsePublished(publishedSpec);
+  // A/B 这一轮从什么时候算（Task 32）：开始投放、或这次把 A/B 打开 / 换了方式 / 换了版本时从现在起算，判出胜者的时间清掉；关掉了都清空；别的更新沿用
+  const before = parsePublished(row.publishedSpec);
+  const abNow = abOf(ps?.rules);
+  const abBefore = p.action === "publish" ? null : abOf(before?.rules);
+  const newRound = !!abNow && (!abBefore || abBefore.kind !== abNow.kind || before?.versionIds.b !== ps?.versionIds.b || before?.versionIds.a !== ps?.versionIds.a || before?.versionIds.engageId !== ps?.versionIds.engageId);
+  const abPatch = !abNow ? { abStartedAt: null, abWonAt: null } : newRound ? { abStartedAt: now(), abWonAt: null } : {};
   const patch: Parameters<typeof S.transitionOnsite>[4] = {
     stage: redeploy.length ? stageKey(p.action, "redeploy") : null,
     error: null,
@@ -1080,15 +1278,44 @@ async function finish(actor: Context, row: OnsiteMessageRow, p: Payload, spec: S
     ...(p.action === "publish" ? { publishedAt: now(), publishedRev: spec.rev } : p.action === "revert" ? {} : { publishedRev: spec.rev }),
     // 放弃更新：Kumi 的人群与规则回到上一次生效的那一份
     ...(p.action === "revert" && ps ? { rules: JSON.stringify(ps.rules), audience: JSON.stringify(ps.audience), personaRef: ps.personaRef, pageRefs: JSON.stringify(ps.pageRefs) } : {}),
+    ...abPatch,
+    // 结束 A/B 做完 / 放弃更新恢复：清掉正在结束的那一份
+    ...(p.action === "end" || p.action === "revert" ? { abEnd: null } : {}),
   };
   const from = row.status as OnsiteStatus;
   if (!(await S.transitionOnsite(row.workspaceId, row.id, from, to, patch))) return reread(row);
-  await audit(actor, p.action === "publish" ? "onsite_message.published" : p.action === "revert" ? "onsite_message.reverted" : "onsite_message.updated", row.id, { engageId: row.engageId, status: to, rev: spec.rev }).catch(() => undefined);
+  await audit(actor, p.action === "publish" ? "onsite_message.published" : p.action === "revert" ? "onsite_message.reverted" : p.action === "end" ? "onsite_message.ab_ended" : "onsite_message.updated", row.id, { engageId: row.engageId, status: to, rev: spec.rev, ...(ending ? { keep: ending.keep } : {}) }).catch(() => undefined);
+  // 结束 A/B：确认那一刻冻结的结论写进 learnings（样本不够时卡上已经写明不记、这里是 null）
+  if (ending?.learning) await (await import("./learning.ts")).appendLearningOnce(row, ending.learning).catch((e: unknown) => log.warn("[onsite] 结束 A/B 的结论没记上", { id: row.id, err: e instanceof Error ? e.message : String(e) }));
   const { scheduleOnsiteSync } = await import("./sync.ts");
   await scheduleOnsiteSync(row.workspaceId, row.id, p.by).catch((e) => log.warn("[onsite] 同步任务没排上", { id: row.id, err: e instanceof Error ? e.message : String(e) }));
   // 日成绩进本体与两条提醒（Task 31）：本体类型 / 规则、马上同步一次
   await (await import("./ontology.ts")).onOnsiteLive(actor, row.id, p.ui).catch((e) => log.warn("[onsite] 日成绩同步没排上", { id: row.id, err: e instanceof Error ? e.message : String(e) }));
   return reread(row);
+}
+
+/**
+ * 两版创意留下版本 B：创意文档的原版换成版本 B 的源、去掉版本 B（一笔修订，撤销能回到两版都在的那一份）。
+ * 更新投放中写创意被锁（writeCreative 拒 onsite_busy），这里直接按修订号条件写；版本 B 已经没了（重做）就跳过。
+ */
+async function promoteVariant(actor: Context, row: OnsiteMessageRow, ui: Locale): Promise<number | null> {
+  const { loadCreative } = await import("./creative.ts");
+  const c = await loadCreative(actor, row.id, "view");
+  if (!c.doc.variant) return c.rev;
+  const { encodeCreative } = await import("../../shared/onsite/creative.ts");
+  const { putBlob } = await import("../blobs/store.ts");
+  const next = { ...c.doc, source: c.doc.variant.source, variant: null };
+  const blob = await putBlob(row.workspaceId, encodeCreative(next));
+  const r = await repo(OnsiteMessages)
+    .createQueryBuilder()
+    .update()
+    .set({ creativeSha: blob.sha, creativeRev: () => `"creativeRev" + 1`, updatedAt: now() })
+    .where(`id = :id AND "workspaceId" = :ws AND "creativeRev" = :rev AND status = 'updating'`, { id: row.id, ws: row.workspaceId, rev: c.rev })
+    .execute();
+  if (!r.affected) return null;
+  const { recordRevision } = await import("../modules/revisions.ts");
+  await recordRevision(actor, { assetId: row.id, rev: c.rev + 1, label: translate(ui, msg("结束 A/B 测试：留下版本 B 作为这条的创意")), source: "user", snapshot: encodeCreative(c.doc), origin: "onsite_ab_end" });
+  return c.rev + 1;
 }
 
 /** 重新部署这些 Kumi 页（排 lp_code_redeploy：任务在库里，崩溃 / 换节点照样做完） */
@@ -1099,7 +1326,7 @@ async function redeployPages(actor: Context, pages: string[], ui: Locale): Promi
 
 async function runPublishLike(actor: Context, row: OnsiteMessageRow, p: Payload, stage: OnsiteStage, specCache: { v: Spec | null }): Promise<OnsiteMessageRow> {
   const { onsiteEngage } = await import("../integrations/ptengine/engage/onsite.ts");
-  const spec = async () => (specCache.v ??= await specOf(actor, row, p.rev, p.at, p.action));
+  const spec = async () => (specCache.v ??= await specOf(actor, row, p.rev, p.at, p.action, p.action === "end" ? abEndOf(row.abEnd)?.keep : undefined));
   switch (stage) {
     case "compile":
       await spec();
@@ -1160,7 +1387,9 @@ async function runStopStage(actor: Context, row: OnsiteMessageRow, p: Payload, s
   }
   const S = await import("./service.ts");
   const pages = [...new Set([...p.eventPages, ...stopPages(row)])];
-  if (!(await S.transitionOnsite(row.workspaceId, row.id, row.status as OnsiteStatus, "stopped", { stage: pages.length ? stageKey("stop", "redeploy") : null, error: null, drift: null, ...(gone ? { engageId: null, idemKey: nextIdem(row.id, row.idemKey) } : {}) }))) return reread(row);
+  // 停在半路的结束 A/B 被停止接替：那一份不再做（规则里的 A/B 回到上一次生效的，abEnd 清掉）
+  const endingAb = abEndOf(row.abEnd) ? { abEnd: null, ...(parsePublished(row.publishedSpec) ? { rules: JSON.stringify(parsePublished(row.publishedSpec)!.rules) } : {}) } : {};
+  if (!(await S.transitionOnsite(row.workspaceId, row.id, row.status as OnsiteStatus, "stopped", { stage: pages.length ? stageKey("stop", "redeploy") : null, error: null, drift: null, ...endingAb, ...(gone ? { engageId: null, idemKey: nextIdem(row.id, row.idemKey) } : {}) }))) return reread(row);
   await audit(actor, "onsite_message.stopped", row.id, { engageId: row.engageId, gone }).catch(() => undefined);
   const { removeJob } = await import("../engine/scheduler.ts");
   await removeJob(row.workspaceId, ONSITE_SYNC_JOB, row.id);
@@ -1188,7 +1417,7 @@ async function endRevert(actor: Context, row: OnsiteMessageRow, p: Payload, why:
   const pages = [...new Set([...p.eventPages, ...stopPages(row)])];
   const back = ps ? { rules: JSON.stringify(ps.rules), audience: JSON.stringify(ps.audience), personaRef: ps.personaRef, pageRefs: JSON.stringify(ps.pageRefs) } : {};
   const gone = why === "gone" ? { engageId: null, idemKey: nextIdem(row.id, row.idemKey) } : {};
-  if (!(await S.transitionOnsite(row.workspaceId, row.id, "updating", "stopped", { stage: pages.length ? stageKey("revert", "redeploy") : null, error: null, drift: null, ...back, ...gone }))) return reread(row);
+  if (!(await S.transitionOnsite(row.workspaceId, row.id, "updating", "stopped", { stage: pages.length ? stageKey("revert", "redeploy") : null, error: null, drift: null, abEnd: null, ...back, ...gone }))) return reread(row);
   await audit(actor, "onsite_message.stopped", row.id, { engageId: row.engageId, reason: why === "gone" ? "revert_record_gone" : "revert_schedule_ended" }).catch(() => undefined);
   const { removeJob } = await import("../engine/scheduler.ts");
   await removeJob(row.workspaceId, ONSITE_SYNC_JOB, row.id);

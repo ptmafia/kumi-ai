@@ -3,10 +3,11 @@
 // 右边：「这条会这样投放」一句话、冲突提示、AI 为什么这样建议（采用建议）、发布前还差什么（前提检查）。
 // 草稿 / 已停止：改了就存（同一份规则写口 PUT /targeting，带读到时的 updatedAt），⌘Z / 「撤销」一步步撤回；
 // 投放中 / 已排期：改动先留在本地，底部一条「还没投出去的改动 · 放弃 · 更新投放…」，确认卡（PublishDialog update）上逐条列出。
-// 「做成 A/B 测试」由 Task 32 接上，之前不显示。
+// 「目标」卡之后是「A/B 测试」卡（Task 32；AbCard）：开关 +「显示 vs 不显示 / 两版创意」+ 流量 + 判胜条件（复用第 3 期的 TrafficSplit / WinRuleFields），
+// 两版创意给「编辑版本 B」；套餐不含 A/B（useCampaignAbTest）时开关不可开、写明并给升级。与别的规则一样：草稿改了就存，投放中先留在本地、「更新投放…」确认。
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { CircleCheck, ExternalLink, Plus, RefreshCw, RotateCcw, Sparkles, Trash2, TriangleAlert, Undo2, Users } from "lucide-react";
+import { CircleCheck, ExternalLink, Plus, RefreshCw, RotateCcw, Sparkles, SquareSplitHorizontal, Trash2, TriangleAlert, Undo2, Users } from "lucide-react";
 import { go } from "@/app/useRoute";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -19,7 +20,11 @@ import { Combobox } from "@/components/Combobox";
 import { locale, t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { conditionsText, noteText } from "../../../shared/onsite/describe.ts";
-import { ONSITE_PLACEMENTS, defaultRules, rulesSchema, type OnsitePageRule, type OnsiteRules, type OnsiteStartRule } from "../../../shared/onsite/rules.ts";
+import { ONSITE_AB_KINDS, ONSITE_PLACEMENTS, abOf, defaultAb, defaultRules, rulesSchema, type OnsiteAbKind, type OnsitePageRule, type OnsiteRules, type OnsiteStartRule } from "../../../shared/onsite/rules.ts";
+import { ONSITE_AB_KIND_DESC, ONSITE_AB_KIND_LABEL, ONSITE_AB_VARIANT_LABEL } from "../../../shared/onsite/ab.ts";
+import { AB_DEFAULT_TRAFFIC } from "../../../shared/abtests/schema.ts";
+import { TrafficSplit, WinRuleFields } from "@/features/abtests/SettingsFields";
+import { Switch } from "@/components/ui/switch";
 import { ONSITE_CARD_NOTE, ONSITE_PREREQ_TEXT } from "../../../shared/onsite/publish.ts";
 import type { OnsiteAudience, OnsiteForm } from "../../../shared/onsite/schema.ts";
 import type { OnsiteAudienceList, OnsitePrereq, OnsiteProfileState, OnsiteUpdateInput, OnsiteView } from "../../../shared/onsite/api.ts";
@@ -115,11 +120,28 @@ function NumberField({ value, onChange, min, max, label, suffix, disabled, step 
   );
 }
 
-export function RulesPanel({ view, onView, canEdit, onPending }: { view: OnsiteView; onView: (v: OnsiteView) => void; canEdit: boolean; onPending: (input: OnsiteUpdateInput | null) => void }) {
+export function RulesPanel({
+  view,
+  onView,
+  canEdit,
+  onPending,
+  pending: pendingInit,
+  onEditVariant,
+}: {
+  view: OnsiteView;
+  onView: (v: OnsiteView) => void;
+  canEdit: boolean;
+  onPending: (input: OnsiteUpdateInput | null) => void;
+  /** 投放中还没投出去的改动（换到别的页签再回来时接着用，不丢；Task 32：开两版创意后去改版本 B 再回来） */
+  pending?: OnsiteUpdateInput | null;
+  /** 去创意页签改 A/B「两版创意」的版本 B */
+  onEditVariant?: () => void;
+}) {
   const form = view.form as OnsiteForm;
   const parsed = rulesSchema.safeParse(view.rules);
   const saved: Targeting | null = parsed.success ? { audience: view.audience, rules: parsed.data } : null;
-  const [local, setLocal] = useState<Targeting | null>(saved);
+  const live0 = view.status === "live" || view.status === "scheduled";
+  const [local, setLocal] = useState<Targeting | null>(() => (saved && live0 && pendingInit ? { audience: pendingInit.audience ?? saved.audience, rules: pendingInit.rules ?? saved.rules } : saved));
   const history = useRef<Targeting[]>([]);
   const future = useRef<Targeting[]>([]);
   const busy = !!view.progress;
@@ -144,8 +166,10 @@ export function RulesPanel({ view, onView, canEdit, onPending }: { view: OnsiteV
   useEffect(() => void loadPrereq(), [loadPrereq, view.updatedAt, view.status]);
   const [basis, setBasis] = useState<OnsiteBasis | null>(null);
   const [forms, setForms] = useState<{ id: string; name: string }[]>([]);
+  /** A/B「两版创意」的版本 B：还没有 / 和原版一样 / 有不同（null 还在取） */
+  const [variantState, setVariantState] = useState<"missing" | "same" | "ready" | null>(null);
   useEffect(() => {
-    getOnsiteCreative(view.id).then((c) => (setBasis(c.basis), setForms(c.forms ?? [])), () => undefined);
+    getOnsiteCreative(view.id).then((c) => (setBasis(c.basis), setForms(c.forms ?? []), setVariantState(!c.variant ? "missing" : c.variant.source === c.source ? "same" : "ready")), () => undefined);
   }, [view.id, view.creativeRev]);
   const [tz, setTz] = useState<string | null>(null);
   useEffect(() => {
@@ -513,6 +537,32 @@ export function RulesPanel({ view, onView, canEdit, onPending }: { view: OnsiteV
           </Card>
 
           <GoalCard r={r} forms={forms} goals={goals} editable={editable} onChange={(goal) => change((c) => ({ ...c, rules: { ...c.rules, goal } }))} />
+
+          <AbCard
+            r={r}
+            forms={forms}
+            editable={editable}
+            planAb={plan ? plan.abTest : null}
+            profileName={view.profile.name ?? "—"}
+            ptengineUrl={profile?.ptengineUrl ?? null}
+            variantState={variantState}
+            ending={view.ab?.ending ?? null}
+            issues={issues}
+            onChange={(ab) => change((c) => ({ ...c, rules: { ...c.rules, ab } }))}
+            onEditVariant={
+              onEditVariant
+                ? async () => {
+                    // 草稿：还没存的那一笔（刚选了两版创意）先存上，再去创意页签（编辑页按存下的规则给「原版 | 版本 B」）
+                    if (pendingSave.current && direct && local) {
+                      clearTimeout(pendingSave.current);
+                      pendingSave.current = null;
+                      await doSave(local);
+                    }
+                    onEditVariant();
+                  }
+                : undefined
+            }
+          />
         </div>
 
         {/* 右栏：这条会这样投放、冲突、AI 的建议、发布前还差什么 */}
@@ -607,7 +657,7 @@ export function RulesPanel({ view, onView, canEdit, onPending }: { view: OnsiteV
             <section role="note" className="flex flex-col gap-2 rounded-lg border border-border-soft bg-surface p-3 text-caption" data-onsite-prereq={prereq.code}>
               <h2 className="m-0 text-caption font-semibold text-ink">{t("发布前还差一步")}</h2>
               <p className="m-0 text-ink-2">{prereqLine}</p>
-              <PrereqActions prereq={prereq} onAudience={() => setPicker(true)} onAll={() => change((c) => ({ ...c, audience: { source: "all" } }))} onRecheck={async () => setPrereq(await recheckOnsitePrereq(view.id))} editable={editable} />
+              <PrereqActions prereq={prereq} onAudience={() => setPicker(true)} onAll={() => change((c) => ({ ...c, audience: { source: "all" } }))} onRecheck={async () => setPrereq(await recheckOnsitePrereq(view.id))} editable={editable} onAbOff={() => change((c) => ({ ...c, rules: { ...c.rules, ab: { enabled: false } } }))} />
             </section>
           )}
         </aside>
@@ -924,7 +974,168 @@ function GoalCard({ r, forms, goals, editable, onChange }: { r: OnsiteRules; for
   );
 }
 
-function PrereqActions({ prereq, onAudience, onAll, onRecheck, editable }: { prereq: OnsitePrereq; onAudience: () => void; onAll: () => void; onRecheck: () => Promise<void>; editable: boolean }) {
+/**
+ * 「A/B 测试」（Task 32；设计 §9.12）：开关「做成 A/B 测试」+ 两种（显示 vs 不显示 / 两版创意）+ 流量 + 判胜条件（复用第 3 期的 TrafficSplit / WinRuleFields）。
+ * 判胜按 Ptengine 里的转化目标：「目标」不是档案的转化目标或页面上的 Kumi 表单时就地说明（发布 / 更新投放卡上同样阻止）。
+ * 两版创意：写明版本 B 的状态（还没有 / 和原版一样 / 有不同）并给「编辑版本 B」。套餐不含 A/B 时开关不能打开（已经开着的可以关），写明并给升级。
+ */
+function AbCard({
+  r,
+  forms,
+  editable,
+  planAb,
+  profileName,
+  ptengineUrl,
+  variantState,
+  ending,
+  issues,
+  onChange,
+  onEditVariant,
+}: {
+  r: OnsiteRules;
+  forms: { id: string; name: string }[];
+  editable: boolean;
+  /** 档案套餐含不含 A/B（null 没读到，不拦） */
+  planAb: boolean | null;
+  profileName: string;
+  ptengineUrl: string | null;
+  variantState: "missing" | "same" | "ready" | null;
+  /** 正在结束 A/B（只留一版）：做完之前不能改 */
+  ending: "control" | "b" | null;
+  issues: RulesIssue[];
+  onChange: (ab: OnsiteRules["ab"]) => void;
+  onEditVariant?: () => void | Promise<void>;
+}) {
+  const ab = abOf(r);
+  const swId = useId();
+  const trafficId = useId();
+  const kindName = useId();
+  const lastKind = useRef<OnsiteAbKind>(ab?.kind ?? "holdout");
+  if (ab) lastKind.current = ab.kind;
+  const [traffic, setTraffic] = useState(ab?.traffic ?? { ...AB_DEFAULT_TRAFFIC });
+  useEffect(() => setTraffic(ab?.traffic ?? { ...AB_DEFAULT_TRAFFIC }), [ab?.traffic.b, ab?.traffic.control]); // eslint-disable-line react-hooks/exhaustive-deps
+  const excluded = planAb === false;
+  const can = editable && !ending;
+  const goalOk = r.goal?.kind === "ptengine_goal" || (r.goal?.kind === "form" && !forms.some((f) => f.id === (r.goal as { formId: string }).formId));
+  const names = (k: OnsiteAbKind) => ({ control: t(ONSITE_AB_VARIANT_LABEL[k].control), b: t(ONSITE_AB_VARIANT_LABEL[k].b) });
+  return (
+    <section aria-labelledby="onsite-rules-ab" className="flex min-w-0 flex-col gap-3 rounded-lg border border-border-soft bg-surface p-4" data-onsite-rules-card="onsite-rules-ab" data-onsite-ab-card={ab?.kind ?? "off"}>
+      <header className="flex min-w-0 items-start gap-3">
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <h2 id="onsite-rules-ab" className="m-0 text-ui font-semibold text-ink">
+            <label htmlFor={swId} className={cn(can && !(excluded && !ab) ? "cursor-pointer" : "cursor-default")}>
+              {t("做成 A/B 测试")}
+            </label>
+          </h2>
+          <span className="text-caption text-ink-3">{t("可选 · 拿不准时让数据决定：访客分成两组，判出胜者再收尾")}</span>
+        </span>
+        <Switch
+          id={swId}
+          checked={!!ab}
+          disabled={!can || (excluded && !ab)}
+          onCheckedChange={(on) => onChange(on ? defaultAb(lastKind.current) : { enabled: false })}
+          title={excluded && !ab ? t("档案的 Ptengine 套餐不含 A/B 测试") : ending ? t("正在结束 A/B 测试，做完之后再改") : undefined}
+          className="mt-0.5"
+          data-onsite-ab-switch
+        />
+      </header>
+
+      {excluded && (
+        <div role="note" className="flex min-w-0 flex-wrap items-center gap-2 rounded-md bg-surface-2 px-3 py-2 text-caption text-ink-2" data-onsite-ab-excluded>
+          <span className="min-w-0 flex-1 break-words">
+            {ab ? t("档案「{name}」的 Ptengine 套餐不含 A/B 测试：关掉 A/B 测试才能发布，或到 Ptengine 升级套餐。", { name: profileName }) : t("档案「{name}」的 Ptengine 套餐不含 A/B 测试：到 Ptengine 升级套餐后就能打开。", { name: profileName })}
+          </span>
+          {ptengineUrl && (
+            <Button size="sm" variant="secondary" asChild>
+              <a href={ptengineUrl} target="_blank" rel="noreferrer noopener">
+                <ExternalLink />
+                {t("到 Ptengine 升级")}
+              </a>
+            </Button>
+          )}
+        </div>
+      )}
+
+      {ab && (
+        <>
+          <div role="radiogroup" aria-label={t("A/B 测试比什么")} className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2" data-onsite-ab-kinds>
+            {ONSITE_AB_KINDS.map((k) => {
+              const on = ab.kind === k;
+              const id = `${kindName}-${k}`;
+              return (
+                <label
+                  key={k}
+                  htmlFor={id}
+                  className={cn("flex min-w-0 cursor-pointer gap-2 rounded-md border p-3 transition-colors duration-fast", on ? "border-ink bg-surface-2" : "border-border-soft hover:border-border-strong", !can && "cursor-default opacity-70")}
+                  data-onsite-ab-kind={k}
+                  data-on={on || undefined}
+                >
+                  <input id={id} type="radio" name={kindName} className="mt-0.5 size-4 shrink-0 accent-ink" checked={on} disabled={!can} onChange={() => can && onChange({ ...ab, kind: k })} />
+                  <span className="flex min-w-0 flex-col gap-0.5">
+                    <span className="text-ui font-medium text-ink">{t(ONSITE_AB_KIND_LABEL[k])}</span>
+                    <span className="text-caption text-ink-3">{t(ONSITE_AB_KIND_DESC[k])}</span>
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+
+          {ab.kind === "creative" && (
+            <div className={cn("flex min-w-0 flex-wrap items-center gap-2 rounded-md px-3 py-2 text-caption", variantState === "ready" ? "bg-surface-2 text-ink-2" : "bg-warn-surface text-warn-fg")} data-onsite-ab-variant={variantState ?? "loading"}>
+              {variantState === null ? (
+                <Skeleton className="h-3 w-40" />
+              ) : (
+                <span className="min-w-0 flex-1 break-words">
+                  {variantState === "ready" ? t("版本 B 已经改好：和原版有不同。") : variantState === "same" ? t("版本 B 和原版还一模一样：改出不一样的地方才能发布。") : t("还没有版本 B：从原版复制一份，改文案或图片。")}
+                </span>
+              )}
+              {onEditVariant && (
+                <Button size="sm" variant={variantState === "ready" ? "ghost" : "secondary"} onClick={onEditVariant} data-onsite-ab-edit-variant>
+                  <SquareSplitHorizontal />
+                  {variantState === "ready" ? t("看版本 B") : t("编辑版本 B")}
+                </Button>
+              )}
+            </div>
+          )}
+
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <label htmlFor={trafficId} className="text-caption font-medium text-ink">
+              {t("流量分配")}
+            </label>
+            <TrafficSplit
+              id={trafficId}
+              traffic={traffic}
+              editable={can}
+              names={names(ab.kind)}
+              onChange={setTraffic}
+              onCommit={(tr) => {
+                setTraffic(tr);
+                if (tr.b !== ab.traffic.b || tr.control !== ab.traffic.control) onChange({ ...ab, traffic: tr });
+              }}
+            />
+            <Issue issues={issues} field="ab" />
+          </div>
+
+          {!goalOk && (
+            <p role="alert" className="m-0 flex min-w-0 items-start gap-1.5 text-caption text-warn-fg" data-onsite-ab-goal>
+              <TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+              <span className="min-w-0 break-words">
+                {r.goal?.kind === "form"
+                  ? t("A/B 测试按 Ptengine 里的转化目标判胜：弹窗里嵌的 Kumi 表单的提交进不了 Ptengine。在上面的「目标」里选档案的转化目标（或页面上的 Kumi 表单）。")
+                  : t("A/B 测试按 Ptengine 里的转化目标判胜：先在上面的「目标」里选一个档案的转化目标（或页面上的 Kumi 表单）。")}
+              </span>
+            </p>
+          )}
+
+          <WinRuleFields rule={ab.winRule} disabled={!can} fixed={false} onSave={(winRule) => onChange({ ...ab, winRule })} />
+          <p className="m-0 text-caption text-ink-3">{t("判出胜者时提醒建这条的人；看结果、留下胜出的那一版继续投放，都在「数据」页签。")}</p>
+        </>
+      )}
+    </section>
+  );
+}
+
+function PrereqActions({ prereq, onAudience, onAll, onRecheck, editable, onAbOff }: { prereq: OnsitePrereq; onAudience: () => void; onAll: () => void; onRecheck: () => Promise<void>; editable: boolean; /** 套餐不含 A/B：「不做 A/B 测试」（Task 32） */ onAbOff?: () => void }) {
   const [busy, setBusy] = useState(false);
   return (
     <span className="flex flex-wrap gap-2">
@@ -964,6 +1175,12 @@ function PrereqActions({ prereq, onAudience, onAll, onRecheck, editable }: { pre
           return (
             <Button key={i} size="sm" variant="secondary" onClick={onAudience}>
               {t("选人群")}
+            </Button>
+          );
+        if (ac.kind === "turn_off_ab" && editable && onAbOff)
+          return (
+            <Button key={i} size="sm" variant="ghost" onClick={onAbOff}>
+              {t("不做 A/B 测试")}
             </Button>
           );
         if (ac.kind === "use_all_visitors" && editable)

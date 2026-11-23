@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { adoptSuggestion, audiencePickerState, countByState, filterItems, generateBlocker, listColumns, metricCell, pendingChanges, rulesProblems, startPrefill, suggestionDiff } from "../src/features/onsite/model.ts";
-import { defaultRules, type OnsiteRules } from "../shared/onsite/rules.ts";
+import { defaultAb, defaultRules, type OnsiteRules } from "../shared/onsite/rules.ts";
 import type { OnsiteAudienceList, OnsiteListItem } from "../shared/onsite/api.ts";
 
 const page = (id: string, name: string | null, url: string | null = null) => ({ id, name, url });
@@ -70,7 +70,7 @@ test("list columns from rows", () => {
   sched.rules = { ...sched.rules!, schedule: { start: "2026-11-27T09:00", end: null } };
   assert.equal(listColumns(sched, { multiProfile: false }).status.label, "已排期 · 11-27");
   const ab = row();
-  ab.rules = { ...ab.rules!, ab: { enabled: true } };
+  ab.rules = { ...ab.rules!, ab: defaultAb("holdout") };
   assert.equal(listColumns(ab, { multiProfile: false }).status.label, "投放中 · A/B");
   assert.deepEqual(listColumns(row({ progress: { action: "update", running: false, failed: true }, error: { code: "x", message: "回读不一致" } }), { multiProfile: false }).status, { label: "停在了某一步", tone: "err", title: "回读不一致" });
   assert.equal(listColumns(row({ drift: true }), { multiProfile: false }).status.tone, "warn");

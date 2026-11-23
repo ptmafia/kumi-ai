@@ -21,6 +21,7 @@ import { audienceForDisplay, jsonOfRow, type OnsitePersonaRef } from "../../shar
 import { parseRules } from "../../shared/onsite/rules.ts";
 import { learningSentence, ONSITE_LEARNINGS_MAX, ONSITE_MIN_SAMPLE, pctText, type OnsiteLearning, type OnsiteLearningView, type OnsiteReport } from "../../shared/onsite/report.ts";
 import { overlaps, type ContextEntry, type ContextQuery } from "../../shared/ontology/context.ts";
+import { abLearningClause, type OnsiteAbKeep, type OnsiteAbLearning } from "../../shared/onsite/ab.ts";
 import { fold } from "../../shared/text/fold.ts";
 
 export const ONSITE_LEARNING_TYPE = "onsite.conclusion";
@@ -71,7 +72,7 @@ export async function subjectsOfRow(row: OnsiteMessageRow): Promise<Pick<OnsiteL
 }
 
 /** 那一刻的数（数据页签同一份：report.ts） → 冻结成一条结论 */
-export async function learningOf(ctx: Context, row: OnsiteMessageRow, c: Pick<OnsiteReport, "totals" | "goal" | "range" | "days">, o: { trigger: OnsiteLearning["trigger"]; note: string | null }, ui: Locale): Promise<OnsiteLearning> {
+export async function learningOf(ctx: Context, row: OnsiteMessageRow, c: Pick<OnsiteReport, "totals" | "goal" | "range" | "days">, o: { trigger: OnsiteLearning["trigger"]; note: string | null; ab?: OnsiteAbLearning | null }, ui: Locale): Promise<OnsiteLearning> {
   const t = c.totals!;
   const subjects = await subjectsOfRow(row);
   const rules = parseRules(row.rules);
@@ -99,6 +100,7 @@ export async function learningOf(ctx: Context, row: OnsiteMessageRow, c: Pick<On
     },
     from: c.range?.start ?? null,
     to: c.range?.end ?? null,
+    ab: o.ab ?? null,
   };
   const sentence = learningSentence({ ...l, audience: subjects.audience, startText: l.start ?? "" }, (s, p) => translate(ui, s, p), numberText);
   return { ...l, sentence };
@@ -119,15 +121,37 @@ async function appendLearning(row: OnsiteMessageRow, l: OnsiteLearning): Promise
   fail(409, "这条站内触达正在被别人修改，稍后重试", undefined, { code: "onsite_busy" });
 }
 
+/** 追加一条已经冻结好的结论（结束 A/B 做完时；同一条重做不重复记） */
+export async function appendLearningOnce(row: OnsiteMessageRow, l: OnsiteLearning): Promise<void> {
+  const cur = (await repo(OnsiteMessages).findOneBy({ id: row.id, workspaceId: row.workspaceId })) ?? row;
+  if (learningsOf(cur).some((x) => x.id === l.id)) return;
+  await appendLearning(cur, l);
+}
+
 /** 取那一刻的数（与数据页签同一份）；取不到抛 */
-async function currentNumbers(ctx: Context, row: OnsiteMessageRow, ui: Locale) {
+async function currentNumbers(ctx: Context, row: OnsiteMessageRow, ui: Locale, kept: OnsiteAbKeep | null = null) {
   const { loadProfile } = await import("../integrations/ptengine/profiles.ts");
   const p = await loadProfile(ctx, row.profileAssetId, "view");
   const tz = p.row.timeZone || "UTC";
   const R = await import("./report.ts");
   const range = (await R.reportRange(row, tz))!;
   const raw = await R.rawDelivery(ctx, row, range, R.boundGoals(row));
-  return { ...(await R.composeReport(row, raw, range, tz, ui)), range: { ...range, timeZone: tz } };
+  // 这一轮开着 A/B（Task 32）：同一刻的判胜也冻结进来（样本不够时不带）
+  const A = await import("./abtest.ts");
+  const j = A.liveAbOf(row) && row.abStartedAt != null ? await A.abJudge(ctx, row, tz, { goalName: true }) : null;
+  const ab = j ? A.abLearningOf(j.judgement, j.live, j.goal.name, kept) : null;
+  return { ...(await R.composeReport(row, raw, range, tz, ui)), range: { ...range, timeZone: tz }, ab, abJudged: !!j };
+}
+
+/**
+ * 结束 A/B 时的结论（确认卡与确认时算；那一刻的数冻结，做完时才写进 learnings）：A/B 样本不够（每版曝光不到 100 人、达成不到门槛）时不记（null）。
+ * 取数出错抛（确认卡上写「数这次没取到」，结论不记、结束照常）。
+ */
+export async function abEndLearning(ctx: Context, row: OnsiteMessageRow, keep: OnsiteAbKeep, ui: Locale): Promise<OnsiteLearning | null> {
+  const c = await currentNumbers(ctx, row, ui, keep);
+  // 小样本按 A/B 的口径（judgeAbTest insufficient：有版本曝光不到 100 人或达成不到门槛 → abLearningOf 给 null），不再看整条的曝光
+  if (!c.ab) return null;
+  return learningOf(ctx, row, c, { trigger: "ab_end", note: null, ab: c.ab }, ui);
 }
 
 /**
@@ -147,7 +171,7 @@ export async function recordLearning(ctx: Context, id: string, input: { note?: s
   }
   if (!c!.totals || c!.totals.views <= 0) fail(409, T.noData, undefined, { code: "onsite_learning_no_data" });
   if (c!.totals!.views < ONSITE_MIN_SAMPLE) fail(409, T.smallSample, { n: ONSITE_MIN_SAMPLE }, { code: "onsite_learning_small_sample" });
-  const l = await learningOf(ctx, row, c!, { trigger: "manual", note: input.note ?? null }, ui);
+  const l = await learningOf(ctx, row, c!, { trigger: "manual", note: input.note ?? null, ab: c!.ab }, ui);
   await appendLearning(row, l);
   await audit(ctx, "onsite_message.learning", row.id, { learning: l.id, trigger: "manual" }).catch(() => undefined);
   return (await learningsView({ learnings: JSON.stringify([l]) }))[0]!;
@@ -162,7 +186,7 @@ export async function recordStopLearning(ctx: Context, row: OnsiteMessageRow, no
     const c = await currentNumbers(ctx, row, ui);
     if (!c.totals || c.totals.views <= 0) return { learning: null, skipped: "no_data" };
     if (c.totals.views < ONSITE_MIN_SAMPLE) return { learning: null, skipped: "small_sample" };
-    const l = await learningOf(ctx, row, c, { trigger: "stop", note }, ui);
+    const l = await learningOf(ctx, row, c, { trigger: "stop", note, ab: c.ab }, ui);
     await appendLearning(row, l);
     await audit(ctx, "onsite_message.learning", row.id, { learning: l.id, trigger: "stop" }).catch(() => undefined);
     return { learning: l, skipped: null };
@@ -215,6 +239,7 @@ const F = {
   goal: msg("onsite-learning::目标达成率"),
   days: msg("onsite-learning::投放天数"),
   note: msg("onsite-learning::备注"),
+  ab: msg("onsite-learning::A/B 测试"),
   popup: msg("弹窗"),
   sticky: msg("悬浮条"),
   label: msg("onsite-learning::站内触达「{name}」"),
@@ -261,6 +286,7 @@ function entryOf(h: Hit, why: ContextEntry["why"], ui: Locale): ContextEntry {
     ...(n.submits ? { [k(F.submits)]: n.submits, [k(F.submitRate)]: pctText(n.submitRate) } : {}),
     ...(n.goal ? { [k(F.goal)]: `${n.goal.label} ${pctText(n.goal.rate)}` } : {}),
     [k(F.days)]: n.days,
+    ...(l.ab ? { [k(F.ab)]: abLearningClause(l.ab, (s, p) => translate(ui, s, p)) } : {}),
     ...(l.note ? { [k(F.note)]: l.note } : {}),
   };
   const relates = [

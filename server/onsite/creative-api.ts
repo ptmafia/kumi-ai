@@ -12,6 +12,8 @@ const saveBody = z
     source: z.string().min(1).max(512 * 1024),
     envelope: z.record(z.unknown()),
     backdrop: z.object({ image: z.string().max(400).nullable() }).strict().nullable().optional(),
+    /** A/B「两版创意」的版本 B（Task 32） */
+    variant: z.literal("b").optional(),
   })
   .strict();
 const generateBody = z.object({ brief: z.string().trim().max(1000).optional(), baseRev: z.number().int().min(0) }).strict();
@@ -25,7 +27,8 @@ export async function handleOnsiteCreativeApi(req: IncomingMessage, res: ServerR
   const C = await import("./creative.ts");
   if (sub === "creative" && parts.length === 3 && method === "GET") return h.send(res, await C.creativeView(ctx, id, ui)), true;
   if (sub === "creative" && parts.length === 3 && method === "PUT") return h.send(res, await C.saveCreative(ctx, id, parse(saveBody, await h.json(req, 640 * 1024)), ui)), true;
-  if (sub === "creative" && parts.length === 4 && parts[3] === "check" && method === "GET") return h.send(res, (await C.creativeEnvelope(ctx, id)).check), true;
+  // ?variant=b：A/B「两版创意」的版本 B 的发布前检查（编辑器看着版本 B 时）
+  if (sub === "creative" && parts.length === 4 && parts[3] === "check" && method === "GET") return h.send(res, (await C.creativeEnvelope(ctx, id, { variant: new URL(req.url ?? "/", "http://x").searchParams.get("variant") === "b" })).check), true;
   if (sub === "creative" && parts.length === 4 && parts[3] === "envelope" && method === "GET") {
     const { ptengineOnsiteV5 } = await import("../config.ts");
     return h.send(res, await C.creativeEnvelope(ctx, id, { v5: ptengineOnsiteV5() })), true;

@@ -108,7 +108,25 @@ To change copy, audience or rules while it's live, use **Update delivery…** in
 
 If someone changed the message's settings directly in Ptengine, the top bar says **Changed in Ptengine** and offers two fixes: republish with Kumi's settings, or update Kumi to match Ptengine.
 
-### 5. Manage them in the Library
+### 5. Not sure? Make it an A/B test
+
+When you're not sure a popup helps at all, or which of two messages works better, don't guess. On the **Targeting** tab, below the target, turn on **Make an A/B test** and let Ptengine split visitors into two groups:
+
+- **Show vs. hide**: some visitors (the control group) don't see it, and you compare whether people who see it complete the goal more often. It answers "does this on-site message actually help?"
+- **Two creatives**: version B is another version of the copy or images for the same message. Click **Edit version B** (or switch to **Version B** at the top of the Creative tab, ⌥B) and change only copy, images and buttons; position, overlay and size are shared. You can also tell the AI "change version B's headline to…".
+
+Traffic (half each by default) and winner criteria (by default at least 100 conversions per version, at least 7 days, 95% win probability) work the same as [A/B tests on landing pages](/en/apps/ab-tests/). Winners are judged by a Ptengine conversion goal, so the target has to be one of the profile's conversion goals (or a Kumi form on the page). Submissions from the Kumi form inside the popup don't reach Ptengine, so they can't decide a winner. If the profile's Ptengine plan doesn't include A/B tests, the switch is disabled with an explanation and **Upgrade in Ptengine**.
+
+While it's live, turning the A/B test on, changing it or turning it off goes through the **Update delivery…** card like any other change, with the A/B test line highlighted.
+
+Once it starts, the top of the **Data** tab shows the A/B test panel: a one-line verdict (not enough data yet / waiting on win probability or days / who won) with an estimate of days left, each version's viewers, conversions, conversion rate, uplift and win probability, and progress on each winner condition. The person who created the message is notified once when a winner is found. To wrap up:
+
+- **Keep "X" and continue…**: ends the A/B test and keeps only the winning version, and the message keeps running (it doesn't stop). If you keep version B of two creatives, version B becomes the message's creative (one revision you can undo on the Creative tab).
+- **Not showing it did better**: the message isn't helping, so the panel suggests **Stop this on-site message…** (the stop card records a learning by default). Hide itself can't be kept running.
+
+When there's enough data, the learning (who won, by how much, which version you kept) is saved to the ontology so the AI finds it when you plan or propose next time. If either version has fewer than 100 viewers, nothing is recorded, so a tiny sample doesn't skew later decisions.
+
+### 6. Manage them in the Library
 
 Set **Type** to **On-site messaging** in the Library to get dedicated columns: **On-site messaging** (format, copy, timing and frequency), **Audience**, **Runs on**, **Last 7 days** (impressions · click rate · form submits, loaded separately) and **Status**. With several profiles you can filter by **Profile** and each row shows the profile name; with one profile it's hidden. When the numbers aren't there yet, the cell says why (not delivered yet, temporarily unavailable, waiting for the first sync). The row menu has **Targeting**, **Duplicate as draft**, **Stop delivering…** and **Move to trash** (stop a live one first). If a profile needs to be reconnected or its plan doesn't include on-site messaging, the list says so above with **Reconnect** / **Upgrade in Ptengine**.
 

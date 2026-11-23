@@ -17,9 +17,10 @@ import type { OnsiteEngageVersion, OnsiteForm, OnsiteStatus } from "./schema.ts"
 
 /**
  * 后台编排的动作：publish 发布（草稿 / 已停止 → 投放）、update 更新投放、follow 页面换了地址后跟着更新（不出卡：是人改页面地址的后果）、
- * revert 放弃一次没做完的更新（把 Ptengine 恢复成上一次生效的内容，Kumi 的设置回到那一份；不出卡：恢复的是人之前确认过的）、stop 停止
+ * revert 放弃一次没做完的更新（把 Ptengine 恢复成上一次生效的内容，Kumi 的设置回到那一份；不出卡：恢复的是人之前确认过的）、stop 停止、
+ * end 结束可选 A/B（Task 32：只留胜出的版本继续投放——步骤同更新投放；两版创意留下版本 B 时它成为这条的创意）
  */
-export const ONSITE_JOB_ACTIONS = ["publish", "update", "follow", "revert", "stop"] as const;
+export const ONSITE_JOB_ACTIONS = ["publish", "update", "follow", "revert", "stop", "end"] as const;
 export type OnsiteJobAction = (typeof ONSITE_JOB_ACTIONS)[number];
 
 /** 发布 / 更新投放的步骤 */
@@ -45,6 +46,7 @@ export const ONSITE_STAGE_LABEL: Record<OnsiteJobAction, Record<string, string>>
   follow: { compile: msg("onsite-stage::按新地址编译"), record: msg("onsite-stage::把新地址写进 Ptengine"), verify: msg("onsite-stage::核对人群、页面和弹窗内容"), publish: msg("onsite-stage::让新地址生效"), redeploy: msg("onsite-stage::重新发布页面（加上 / 去掉触发代码）") },
   revert: { compile: msg("onsite-stage::取出上一次生效的内容"), record: msg("onsite-stage::把 Ptengine 恢复成上一次的内容"), verify: msg("onsite-stage::核对人群、页面和弹窗内容"), publish: msg("onsite-stage::让恢复的内容生效"), redeploy: msg("onsite-stage::重新发布页面（加上 / 去掉触发代码）") },
   stop: { pause: msg("onsite-stage::停止投放"), redeploy: msg("onsite-stage::重新发布页面（去掉触发代码）") },
+  end: { compile: msg("onsite-stage::按留下的版本编译"), record: msg("onsite-stage::在 Ptengine 结束 A/B 测试、只留这一版"), verify: msg("onsite-stage::核对人群、页面和弹窗内容"), publish: msg("onsite-stage::让结束生效"), redeploy: msg("onsite-stage::重新发布页面（加上 / 去掉触发代码）") },
 };
 
 /** 卡上的一条（批量发布时列 N 条） */
@@ -72,14 +74,14 @@ export type OnsiteCardItem = {
 };
 
 /** 更新投放卡上的一项改动；highlight = 人群或页面变了（卡上高亮） */
-export type OnsiteChange = { field: "audience" | "pages" | "creative" | "start" | "frequency" | "device" | "schedule" | "placement" | "name" | "goal" | "ptengine"; label: string; before: string; after: string; highlight: boolean };
+export type OnsiteChange = { field: "audience" | "pages" | "creative" | "start" | "frequency" | "device" | "schedule" | "placement" | "name" | "goal" | "ab" | "ptengine"; label: string; before: string; after: string; highlight: boolean };
 
 export type OnsiteBlock = { id: string | null; code: string; text: string; details?: Record<string, unknown> };
 
 /** 确认卡（发布 / 更新投放 / 停止） */
 export type OnsitePlan = {
-  /** delete 删除（只草稿 / 已停止）；retry / discard 停在某一步时接着做 / 放弃（Agent 的 onsite_job） */
-  action: "publish" | "update" | "stop" | "delete" | "retry" | "discard";
+  /** delete 删除（只草稿 / 已停止）；retry / discard 停在某一步时接着做 / 放弃（Agent 的 onsite_job）；end_ab 结束可选 A/B、留下一版继续投放（Task 32） */
+  action: "publish" | "update" | "stop" | "delete" | "retry" | "discard" | "end_ab";
   items: OnsiteCardItem[];
   /** 所属档案（批量时各条可能不同：每条一个，去重） */
   profiles: { id: string; name: string; sid: string }[];
@@ -101,6 +103,10 @@ export type OnsitePlan = {
    * 记不记进指纹（指纹末尾 .c1 / .c0，stopFingerprint）：确认的是哪一种就做哪一种。曝光不到 ONSITE_MIN_SAMPLE 人时勾了也不记（回 small_sample）
    */
   conclusion?: { record: boolean; note: string | null };
+  /**
+   * 结束 A/B 卡（Task 32）：哪种、留下哪一版（名字按看卡的人的语言）、现在的判胜结论一句、这次会不会记结论（样本不够不记）
+   */
+  ab?: { kind: "holdout" | "creative"; keep: "control" | "b"; keepLabel: string; verdict: string; learning: boolean };
   fingerprint: string;
 };
 

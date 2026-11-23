@@ -1,13 +1,12 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { CircleAlert, CircleCheck, CircleX, Send, Sparkles, Trash2, X } from "lucide-react";
 import type { AbChangedBlock, AbTestPrereq, AbTestView } from "../../../shared/abtests/api.ts";
-import { AB_DEFAULT_TRAFFIC, AB_V5_FIXED_WIN, abWinRuleSchema, type AbGoal, type AbWinRule } from "../../../shared/abtests/schema.ts";
+import { AB_DEFAULT_TRAFFIC, type AbGoal } from "../../../shared/abtests/schema.ts";
 import type { LandingPageRecord } from "../../../shared/landing-pages/api.ts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { t } from "@/lib/i18n";
@@ -20,7 +19,8 @@ import { PublishDialog } from "./PublishDialog";
 import { PublishProgress } from "./PublishProgress";
 import { AbTestView as RunningView } from "./AbTestView";
 import { notifyAbTestsChanged } from "./useAbTests";
-import { AB_STATUS_LABEL, type AbVariantHealth, goalHint, goalOptions, goalValue, prePublishChecks, publishBlocked, trafficFromB, trafficLine, type AbCheck } from "./model";
+import { TrafficSplit, WinRuleFields } from "./SettingsFields";
+import { AB_STATUS_LABEL, type AbVariantHealth, goalHint, goalOptions, goalValue, prePublishChecks, publishBlocked, trafficFromB, type AbCheck } from "./model";
 
 /**
  * 测试设置（编辑器右侧，和「页面检查」同一列，不跳页；设计 §4.2，静态稿 p3-02）：
@@ -267,40 +267,15 @@ export function AbTestSettingsDrawer({
           />
         </Field>
         <Field label={t("流量分配")} htmlFor={ids.traffic}>
-          <div className="flex items-center gap-2 text-caption text-ink tabular-nums" aria-hidden>
-            <span className="flex flex-1 items-center justify-between rounded-md border border-border-soft px-2.5 py-1">
-              {t("原版")}
-              <span className="font-medium">{traffic.control}%</span>
-            </span>
-            <span className="flex flex-1 items-center justify-between rounded-md border border-accent-ink/30 px-2.5 py-1">
-              {t("版本 B")}
-              <span className="font-medium text-accent-ink">{traffic.b}%</span>
-            </span>
-          </div>
-          <Slider
+          <TrafficSplit
             id={ids.traffic}
-            min={1}
-            max={99}
-            step={1}
-            value={[traffic.b]}
-            disabled={!editable}
-            aria-label={t("版本 B 分到的流量")}
-            aria-valuetext={t("原版 {c}%，版本 B {b}%", { c: traffic.control, b: traffic.b })}
-            onValueChange={(v) => setB(trafficFromB(v[0]).b)}
-            onValueCommit={(v) => {
-              const tr = trafficFromB(v[0]);
+            traffic={traffic}
+            editable={editable}
+            onChange={(tr) => setB(tr.b)}
+            onCommit={(tr) => {
               if (tr.b !== s.traffic.b || tr.control !== s.traffic.control) void onPatch({ settings: { traffic: tr } });
             }}
-            data-abtest-traffic
           />
-          <p className="m-0 flex flex-wrap items-center gap-x-2 text-micro text-ink-3">
-            <span className="min-w-0 flex-1">{trafficLine(traffic)}</span>
-            {editable && (traffic.b !== AB_DEFAULT_TRAFFIC.b || traffic.control !== AB_DEFAULT_TRAFFIC.control) && (
-              <button type="button" className="relative hit-area rounded-xs text-micro text-accent-ink outline-none hover:underline focus-visible:shadow-focus" onClick={() => void onPatch({ settings: { traffic: { ...AB_DEFAULT_TRAFFIC } } })}>
-                {t("改回 50 / 50")}
-              </button>
-            )}
-          </p>
         </Field>
         <Field label={t("转化目标")} htmlFor={ids.goal}>
           <Select value={goalValue(s.goal) || undefined} onValueChange={setGoal} disabled={!editable}>
@@ -449,62 +424,6 @@ function ReadRow({ label, children }: { label: string; children: ReactNode }) {
     <div className="flex min-w-0 flex-col gap-0.5">
       <span className="text-caption font-medium text-ink">{label}</span>
       <span className="text-micro text-ink-3">{children}</span>
-    </div>
-  );
-}
-
-/** 判胜条件三项：每项失焦 / 回车时校验，合法才存；不合法就地说范围并回到原值 */
-function WinRuleFields({ rule, disabled, fixed, onSave }: { rule: AbWinRule; disabled: boolean; /** 新版（5.0）测试：胜率门槛与天数由 Ptengine 固定，只读 */ fixed: boolean; onSave: (r: AbWinRule) => void }) {
-  const [v, setV] = useState({ minConversions: String(rule.minConversions), minDays: String(rule.minDays), minWinRate: String(rule.minWinRate) });
-  const [err, setErr] = useState<string | null>(null);
-  useEffect(() => setV({ minConversions: String(rule.minConversions), minDays: String(rule.minDays), minWinRate: String(rule.minWinRate) }), [rule.minConversions, rule.minDays, rule.minWinRate]);
-  const commit = () => {
-    const next = { minConversions: Number(v.minConversions), minDays: Number(v.minDays), minWinRate: Number(v.minWinRate) };
-    const r = abWinRuleSchema.safeParse(next);
-    if (!r.success) {
-      setErr(t("每版达成 30–1000000 次、运行 1–365 天、胜率 50–99%（整数）。"));
-      setV({ minConversions: String(rule.minConversions), minDays: String(rule.minDays), minWinRate: String(rule.minWinRate) });
-      return;
-    }
-    setErr(null);
-    if (r.data.minConversions !== rule.minConversions || r.data.minDays !== rule.minDays || r.data.minWinRate !== rule.minWinRate) onSave(r.data);
-  };
-  const row = (k: keyof typeof v, label: string, unit: string, step: string) => (
-    <label className="flex items-center gap-3 text-caption text-ink-2">
-      <span className="min-w-0 flex-1">{label}</span>
-      <span className="flex w-28 items-center gap-1">
-        <Input
-          type="number"
-          inputMode="decimal"
-          step={step}
-          value={v[k]}
-          disabled={disabled || (fixed && k !== "minConversions")}
-          title={fixed && k !== "minConversions" ? t("新版测试的判胜门槛由 Ptengine 固定") : undefined}
-          onChange={(e) => setV((x) => ({ ...x, [k]: e.target.value }))}
-          onBlur={commit}
-          onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-          className="h-7 text-right text-caption tabular-nums"
-          data-abtest-winrule={k}
-        />
-        <span className="w-6 shrink-0 text-micro text-ink-3">{unit}</span>
-      </span>
-    </label>
-  );
-  return (
-    <div className="flex min-w-0 flex-col gap-1.5">
-      <span className="text-caption font-medium text-ink">{t("判胜条件")}</span>
-      {row("minConversions", t("每个版本至少达成"), t("次"), "1")}
-      {row("minDays", t("至少运行"), t("天"), "1")}
-      {row("minWinRate", t("胜率达到"), "%", "1")}
-      {fixed && (
-        <p className="m-0 text-micro text-ink-3" data-abtest-winrule-fixed>
-          {t("新版测试的判胜门槛由 Ptengine 固定：胜率 {rate}%、至少 {days} 天（与 Ptengine 里的报告同一口径）；每版至少达成可以改。", { rate: AB_V5_FIXED_WIN.minWinRate, days: AB_V5_FIXED_WIN.minDays })}
-        </p>
-      )}
-      <p className="m-0 text-micro text-ink-3">{t("胜率：按现在的数据，一个版本比另一个更好的把握有多大。门槛越高越不容易判错，要的样本也越多。")}</p>
-      <p className={cn("m-0 text-micro", err ? "text-err-fg" : "text-ink-3")} role={err ? "alert" : undefined}>
-        {err ?? t("这些条件都满足才判出胜者。")}
-      </p>
     </div>
   );
 }

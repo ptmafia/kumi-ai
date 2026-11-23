@@ -1,7 +1,8 @@
 // 站内触达的编辑页（计划 2026-11-22-ptengine-native Task 30；设计 §9.4「编辑」；静态稿 p5-03 / p5-04 / p5-06）：落地页编辑器同一套外壳，
 // 顶栏页签「创意 | 投放」，投放后多「数据」（内容是 Task 31 的 OnsiteDataTab），右上发布区（PublishControl）。
 // 「创意」= 弹窗画布（OnsiteEditor）；「投放」「数据」盖在画布上，画布一直挂着——换页签不重开编辑器、撤销历史还在。
-// 路由 #/onsite-messages/<id>[/rules|/data|/preview]（换页签用 replaceRoute，返回键回到上一个页面而不是上一个页签）。
+// 路由 #/onsite-messages/<id>[/rules|/data|/preview|/b]（换页签用 replaceRoute，返回键回到上一个页面而不是上一个页签）。
+// A/B「两版创意」（Task 32）：规则里（含投放中还没投出去的改动）是两版创意、或创意里已经有版本 B 时，创意页签顶上出「原版 | 版本 B」，/b 看版本 B。
 import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
 import { replaceRoute } from "@/app/useRoute";
 import type { OnsiteTab } from "@/app/routes";
@@ -13,6 +14,7 @@ import type { Bootstrap } from "../../../shared/types";
 import type { OnsiteUpdateInput, OnsiteView } from "../../../shared/onsite/api.ts";
 import { OnsiteEditor } from "@/features/landing-pages/editor/onsite/OnsiteEditor";
 import { getOnsite } from "./api";
+import { abOf, rulesSchema } from "../../../shared/onsite/rules.ts";
 import { RulesPanel } from "./RulesPanel";
 
 /** 「数据」页签（Task 31 OnsiteDataTab：曝光、点击率、按天、电脑 / 手机、AI 解读、结论）：按需加载 */
@@ -30,6 +32,15 @@ export function OnsiteEditorPage({ id, tab, data, refresh }: { id: string; tab?:
   useEffect(() => void reload(), [reload]);
   const showData = hasData(view);
   const current: "creative" | "rules" | "data" = tab === "rules" ? "rules" : tab === "data" && showData ? "data" : "creative";
+  // 两版创意：按规则（投放中先看还没投出去的那一份）；结束测试正在做（只留一版）时不再给版本 B
+  const effRules = rulesSchema.safeParse(pendingUpdate?.rules ?? view?.rules);
+  const creativeAb = effRules.success && abOf(effRules.data)?.kind === "creative" && !view?.ab?.ending;
+  const variantView: "original" | "b" = creativeAb && tab === "b" ? "b" : "original";
+  // 规则里没有两版创意了却还在 /b：回到原版
+  useEffect(() => {
+    if (view && tab === "b" && !creativeAb) replaceRoute({ name: "onsiteEdit", id });
+  }, [view, tab, creativeAb, id]);
+  const variant = useMemo(() => (creativeAb ? { view: variantView, onChange: (v: "original" | "b") => replaceRoute({ name: "onsiteEdit", id, ...(v === "b" ? { tab: "b" as const } : {}) }) } : undefined), [creativeAb, variantView, id]);
   const canEdit = canEditRole(data.workspace.role) && (view?.permission === "edit" || view?.permission === "manage");
 
   const tabs = useMemo(
@@ -51,7 +62,7 @@ export function OnsiteEditorPage({ id, tab, data, refresh }: { id: string; tab?:
   const pane =
     current === "rules" ? (
       view ? (
-        <RulesPanel key={id} view={view} onView={setView} canEdit={canEdit} onPending={setPendingUpdate} />
+        <RulesPanel key={id} view={view} onView={setView} canEdit={canEdit} onPending={setPendingUpdate} pending={pendingUpdate} onEditVariant={() => replaceRoute({ name: "onsiteEdit", id, tab: "b" })} />
       ) : (
         <div className="flex min-h-0 flex-1 items-center justify-center">
           <Spinner label={t("正在加载…")} />
@@ -69,5 +80,5 @@ export function OnsiteEditorPage({ id, tab, data, refresh }: { id: string; tab?:
       </Suspense>
     ) : null;
 
-  return <OnsiteEditor key={creativeKey} id={id} preview={tab === "preview"} data={data} refresh={refresh} shell={{ tabs, pane, updateInput: pendingUpdate, refreshKey: view?.updatedAt, onView: setView, hideUpdate: current === "rules" && !!pendingUpdate }} />;
+  return <OnsiteEditor key={creativeKey} id={id} preview={tab === "preview"} data={data} refresh={refresh} shell={{ tabs, pane, updateInput: pendingUpdate, refreshKey: view?.updatedAt, onView: setView, hideUpdate: current === "rules" && !!pendingUpdate, variant }} />;
 }

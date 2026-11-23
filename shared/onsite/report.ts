@@ -18,6 +18,7 @@
  */
 import { msg } from "../i18n/index.ts";
 import type { OnsiteUpdateInput } from "./api.ts";
+import { abLearningClause } from "./ab.ts";
 
 /** 曝光人数少于这个数时「数据还少，先不下结论」（与 A/B 判胜每版至少 100 人同一个门槛，shared/abtests/winrule.ts PROB_MIN_SAMPLE） */
 export const ONSITE_MIN_SAMPLE = 100;
@@ -85,7 +86,8 @@ export type OnsiteStats = { id: string; views: number | null; clickRate: number 
 /** 一条结论（停止时或手动记的；那一刻的数冻结） */
 export type OnsiteLearning = {
   id: string;
-  trigger: "stop" | "manual";
+  /** stop 停止时、manual 手动、ab_end 结束 A/B 时（Task 32） */
+  trigger: "stop" | "manual" | "ab_end";
   at: number;
   by: string;
   /** 一句话（记的人的语言）：「对「回访的换季敏感」人群，在「CICA 页」离开时弹出「试用装只剩 300 份」：点击率 12%，提交率 6.2%，14 天 214 条线索」 */
@@ -101,6 +103,8 @@ export type OnsiteLearning = {
   numbers: { views: number; clickRate: number | null; closeRate: number | null; submits: number; submitRate: number | null; goal: { label: string; rate: number | null } | null; days: number };
   from: string | null;
   to: string | null;
+  /** 这一轮开着 A/B 时的结果（Task 32；样本不够时不带，那一句只写整条的数） */
+  ab?: import("./ab.ts").OnsiteAbLearning | null;
 };
 export type OnsiteLearningView = OnsiteLearning & { byName: string | null };
 
@@ -166,10 +170,11 @@ export const LEARNING_TEXT = {
   numbers: msg("onsite-learning::{days} 天曝光 {views} 人，点击率 {ctr}"),
   submits: msg("onsite-learning::，表单提交 {submits} 条（提交率 {sr}）"),
   goal: msg("onsite-learning::，「{goal}」达成率 {gr}"),
+  ab: msg("onsite-learning::{sentence}；{ab}"),
 } as const;
 
 /** 写成一句话（tr = 服务端 translate 绑定语言 / 界面 t）：「对「回访的换季敏感」人群，在「CICA 页」，想离开时弹出「试用装只剩 300 份」：14 天曝光 3,400 人，点击率 12%，表单提交 214 条（提交率 6.3%）」 */
-export function learningSentence(l: Pick<OnsiteLearning, "segment" | "persona" | "pages" | "form" | "copy" | "numbers"> & { audience: "all" | "segment" | "persona" | "condition"; startText: string }, tr: (s: string, p?: Record<string, string | number>) => string, numberText: (n: number) => string = String): string {
+export function learningSentence(l: Pick<OnsiteLearning, "segment" | "persona" | "pages" | "form" | "copy" | "numbers" | "ab"> & { audience: "all" | "segment" | "persona" | "condition"; startText: string }, tr: (s: string, p?: Record<string, string | number>) => string, numberText: (n: number) => string = String): string {
   const L = LEARNING_TEXT;
   const who = l.segment ? tr(L.segment, { name: l.segment.name }) : l.persona ? tr(L.persona, { name: l.persona.name }) : l.audience === "condition" ? tr(L.condition) : tr(L.all);
   const first = l.pages[0]?.name;
@@ -180,5 +185,7 @@ export function learningSentence(l: Pick<OnsiteLearning, "segment" | "persona" |
   let numbers = tr(L.numbers, { days: n.days, views: numberText(n.views), ctr: pctText(n.clickRate) });
   if (n.submits > 0) numbers += tr(L.submits, { submits: numberText(n.submits), sr: pctText(n.submitRate) });
   if (n.goal && n.goal.rate !== null) numbers += tr(L.goal, { goal: n.goal.label, gr: pctText(n.goal.rate) });
-  return tr(L.sentence, { who, where, when: l.startText, what, numbers });
+  const sentence = tr(L.sentence, { who, where, when: l.startText, what, numbers });
+  // 这一轮开着 A/B（Task 32）：接上 A/B 的结论（谁胜出、提升多少、留下了哪一版）
+  return l.ab ? tr(L.ab, { sentence, ab: abLearningClause(l.ab, tr) }) : sentence;
 }

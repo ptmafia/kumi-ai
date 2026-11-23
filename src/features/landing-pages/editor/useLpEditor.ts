@@ -11,6 +11,7 @@
  *     服务端回 409 abtest_shell_changed（原版的共用部分刚被改过）时记下 sharedRejected，横幅说明并给重新载入。
  *   - 弹窗画布（onsite，计划 2026-11-22-ptengine-native Task 27）：同一个编辑器读写站内触达的创意（GET / PUT /onsite-messages/:id/creative）。
  *     草稿值是 { source, envelope, backdrop } 的 JSON（onsiteDraft.ts）；帧与外壳换成弹窗画布（onsite/onsiteHost.ts），信封改动经 commitEnvelope 进撤销栈。
+ *     A/B「两版创意」的版本 B（Task 32；variant 给了时）：同一份创意文档里的版本 B 源（还没有时是原版的复制），保存带 variant: "b"；信封、底图两版共用。
  *     关闭按钮删掉、放进弹窗组件集以外的东西：当场撤回并说明（服务端同样拒收）。库组件只认 Kumi 表单。
  */
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -123,7 +124,11 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0],
         const c = await getOnsiteCreative(id);
         setOnsiteView(c);
         setLoadError(null);
-        return { rev: c.rev, value: encodeOnsiteDraft({ source: c.source, envelope: c.envelope, backdrop: c.backdrop }) };
+        // 版本 B（Task 32）：同一个修订号，源换成版本 B 的（还没有时从原版复制，第一次保存就建出来）
+        const b = !!variantRef.current;
+        loadedFor.current = b ? "b" : null;
+        setLoadedTestId(b ? "b" : null);
+        return { rev: c.rev, value: encodeOnsiteDraft({ source: b ? (c.variant?.source ?? c.source) : c.source, envelope: c.envelope, backdrop: c.backdrop }) };
       }
       const v = variantRef.current;
       if (v) {
@@ -150,7 +155,7 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0],
     async (baseRev: number, source: string) => {
       if (onsite) {
         const d = decodeOnsiteDraft(source);
-        const r = await saveOnsiteCreative(id, { baseRev, source: d.source, envelope: d.envelope, backdrop: d.backdrop });
+        const r = await saveOnsiteCreative(id, { baseRev, source: d.source, envelope: d.envelope, backdrop: d.backdrop, ...(loadedFor.current ? { variant: "b" as const } : {}) });
         if (r.source && r.source !== d.source) rewritten.current = r.source;
         return { rev: r.rev };
       }
@@ -539,6 +544,8 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0],
       // 正在看改动：先退出对照，再应用这一笔（不叠在旧的预览上）
       previewGuard.current?.();
       const s = sessionRef.current;
+      // 弹窗画布的两版创意共用一个修订号（Task 32）：AI 改的是另一版时，画布上这一版整份重载（接上新修订号，不把那一版的 op 套到这一版上）
+      if (onsite && ((e as { variant?: string }).variant === "b") !== !!loadedFor.current && e.rev > draft.rev) return void reload().catch(() => {});
       // 弹窗画布：AI 改了弹窗设置（{ frame }，事件带新信封）——接得上就先接修订号与草稿值，信封等这一轮结束、解锁后 commitEnvelope（进撤销栈），不重开编辑器
       const frameEnv = onsite ? (e as { envelope?: unknown }).envelope : undefined;
       // AI 改了位置（写进投放规则，序号是规则的 updatedAt，不占创意修订号）：位置不在信封历史里，宿主马上就地重画，宿主页给提示（带撤回）
@@ -637,15 +644,15 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0],
   const [onsiteCheck, setOnsiteCheck] = useState<OnsiteCheck | null>(null);
   const refreshCheck = useCallback(async () => {
     try {
-      if (onsite) return void setOnsiteCheck(await checkOnsiteCreative(id));
+      if (onsite) return void setOnsiteCheck(await checkOnsiteCreative(id, variantRef.current ? "b" : undefined));
       setCheck(await checkLandingPage(id));
     } catch {
       /* 检查失败不挡编辑：下次保存后再取 */
     }
   }, [id, onsite]);
   useEffect(() => {
-    // 页面检查是原版草稿的（服务端只查原版）：在版本 B 里不取
-    if (draft.status !== "saved" || draft.loading || variantRef.current) return;
+    // 页面检查是原版草稿的（服务端只查原版）：落地页的版本 B 里不取；弹窗画布的版本 B 查版本 B
+    if (draft.status !== "saved" || draft.loading || (variantRef.current && !onsite)) return;
     const timer = setTimeout(() => void refreshCheck(), 400);
     return () => clearTimeout(timer);
   }, [draft.rev, draft.status, draft.loading, refreshCheck]);

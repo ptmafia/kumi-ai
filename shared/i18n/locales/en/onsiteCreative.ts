@@ -98,7 +98,6 @@ const dict: Record<string, string> = {
   "这份创意没通过校验（{rule}），没有保存": "This creative didn't pass validation ({rule}) and wasn't saved",
   "在编辑器里修改": "Edited in the editor",
   "站内触达不用 module_create 建：在资产库「新建 › 站内触达」或从本体人群 / 企划画像出发新建": "On-site messages aren't created with module_create. Create one from “New › On-site messaging” in the asset library, or from an ontology segment or plan persona",
-  "variant 只用于落地页 A/B 测试": "variant is only for landing page A/B tests",
   "改了弹窗设置：{list}": "Changed popup settings: {list}",
   "这一版创意读不出来，撤回不了": "This version of the creative can't be read, so it can't be undone",
   "站内触达的发布在编辑页右上角「发布…」（会出发布确认卡），不经 module_publish": "On-site messages are published from “Publish…” at the top right of the editor page (with a confirmation card), not via module_publish",

@@ -474,7 +474,7 @@ test("package capability gates：查不到套餐 / 施策数 0 / 施策数到上
   assert.equal(pr.planState, "read");
   assert.equal(pr.plan.scheme, "legacy");
   assert.deepEqual([pr.plan.audience, pr.plan.jsTrigger, pr.plan.abTest, pr.plan.campaigns, pr.plan.monthlyViewUsers], [true, true, false, 5, null]);
-  await repo(OnsiteMessages).update({ id: m.id }, { rules: JSON.stringify({ ...siteRules, ab: { enabled: true } }) });
+  await repo(OnsiteMessages).update({ id: m.id }, { rules: JSON.stringify({ ...siteRules, ab: { enabled: true, kind: "holdout", traffic: { control: 50, b: 50 }, winRule: { minConversions: 100, minDays: 7, minWinRate: 95 } } }) });
   pr = await check(() => undefined);
   assert.equal(pr.code, "onsite_plan_excludes_ab", "旧套餐的 A/B 按 useABTest");
   backend.legacyPackages.set(P.sid, { campaigns: 5, useABTest: true });
@@ -555,7 +555,7 @@ test("package capability gates：查不到套餐 / 施策数 0 / 施策数到上
   assert.equal(pr.code, "onsite_plan_excludes_js_trigger");
   assert.deepEqual(kinds(pr), ["upgrade_plan", "change_trigger", "recheck_plan"]);
   // 做成 A/B（Task 32 写 rules.ab.enabled）→ A/B
-  await repo(OnsiteMessages).update({ id: m.id }, { rules: JSON.stringify({ ...siteRules, ab: { enabled: true } }) });
+  await repo(OnsiteMessages).update({ id: m.id }, { rules: JSON.stringify({ ...siteRules, ab: { enabled: true, kind: "holdout", traffic: { control: 50, b: 50 }, winRule: { minConversions: 100, minDays: 7, minWinRate: 95 } } }) });
   pr = await check(() => undefined);
   assert.equal(pr.code, "onsite_plan_excludes_ab");
   assert.deepEqual(kinds(pr), ["upgrade_plan", "turn_off_ab", "recheck_plan"]);

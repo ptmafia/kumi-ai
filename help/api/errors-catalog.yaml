@@ -6297,3 +6297,120 @@
     zh: "刷新首页；要做可以从资产库新建站内触达。"
     en: "Refresh the home page, or create an on-site message from the library."
     ja: "ホームを再読み込みするか、ライブラリから Web 接客を新規作成してください。"
+- code: onsite_rules_ab_traffic
+  kind: api
+  status: 400
+  source: server/onsite/rules.ts
+  troubleshoot: null
+  meaning:
+    zh: "站内触达的 A/B 测试两边的流量（对照组 / 版本 B 的百分比）加起来不是 100%。"
+    en: "The two traffic shares of the on-site message's A/B test (control / version B, in percent) don't add up to 100%."
+    ja: "Web 接客の A/B テストの 2 つの配信割合（対照グループ／バージョン B、パーセント）の合計が 100% になっていません。"
+  action:
+    zh: "把两边改成合计 100%（例如 50 / 50），或用投放页签里的流量滑杆。"
+    en: "Make the two shares add up to 100% (for example 50 / 50), or use the traffic slider on the Targeting tab."
+    ja: "合計 100% になるように変更する（例：50 / 50）か、配信タブの配信割合スライダーを使ってください。"
+- code: onsite_variant_shared
+  kind: api
+  status: 400
+  source: server/onsite/creative.ts
+  troubleshoot: null
+  meaning:
+    zh: "A/B「两版创意」里，弹窗设置（遮罩、宽度、背景、圆角、内边距）与位置是原版和版本 B 共用的，不能只在版本 B 上改。"
+    en: "In a two-creative A/B test, popup settings (overlay, width, background, corners, padding) and position are shared by the original and version B, so they can't be changed on version B alone."
+    ja: "A/B テストの「2 つのクリエイティブ」では、ポップアップ設定（マスク・幅・背景・角丸・余白）と位置はオリジナルとバージョン B で共通のため、バージョン B だけでは変更できません。"
+  action:
+    zh: "在原版上改（module_edit 不带 variant，或编辑器切回「原版」），两版一起生效；版本 B 只改文案、图片和按钮。"
+    en: "Change it on the original (module_edit without variant, or switch the editor back to Original); both versions update. On version B, change only copy, images, and buttons."
+    ja: "オリジナルで変更してください（variant なしの module_edit、またはエディターを「オリジナル」に戻す）。両方に反映されます。バージョン B では文言・画像・ボタンだけを変更します。"
+- code: onsite_ab_variant_missing
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "这条站内触达做的是「两版创意」A/B 测试，但还没有版本 B：发布 / 更新投放卡上是阻止项。"
+    en: "This on-site message runs a two-creative A/B test but has no version B yet; it blocks the publish / update card."
+    ja: "この Web 接客は「2 つのクリエイティブ」の A/B テストですが、まだバージョン B がありません。公開／配信更新カードでブロックされます。"
+  action:
+    zh: "在创意页签切到「版本 B」（或 module_edit 带 variant: \"b\"）改出另一版，再发布。"
+    en: "Switch to Version B on the Creative tab (or use module_edit with variant: \"b\") and make the other version, then publish."
+    ja: "クリエイティブタブで「バージョン B」に切り替える（または variant: \"b\" 付きの module_edit）で別バージョンを作ってから公開してください。"
+- code: onsite_ab_variant_same
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "「两版创意」的版本 B 和原版一模一样，比不出差别：发布 / 更新投放卡上是阻止项。"
+    en: "Version B of the two-creative test is identical to the original, so there's nothing to compare; it blocks the publish / update card."
+    ja: "「2 つのクリエイティブ」のバージョン B がオリジナルとまったく同じで比較になりません。公開／配信更新カードでブロックされます。"
+  action:
+    zh: "在版本 B 里改出不一样的文案或图片，再发布。"
+    en: "Change the copy or images in version B, then publish."
+    ja: "バージョン B の文言や画像を変えてから公開してください。"
+- code: onsite_ab_variant_blocked
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "「两版创意」的版本 B 没通过发布前检查（大小、图片地址、关闭按钮、可执行内容……），details.items 列出是哪几项。"
+    en: "Version B of the two-creative test failed the pre-publish check (size, image URLs, close button, executable content…); details.items lists which."
+    ja: "「2 つのクリエイティブ」のバージョン B が公開前チェック（サイズ・画像 URL・閉じるボタン・実行可能な内容など）を通りませんでした。details.items に項目があります。"
+  action:
+    zh: "编辑器切到「版本 B」，在「检查」里逐项处理后再发布。"
+    en: "Switch the editor to Version B and fix each item under Check, then publish."
+    ja: "エディターで「バージョン B」に切り替え、「チェック」の項目を処理してから公開してください。"
+- code: onsite_ab_goal_required
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "站内触达的 A/B 测试按 Ptengine 里的转化目标判胜，这条的目标不是 Ptengine 的转化目标：没设目标，或目标是弹窗里嵌的 Kumi 表单（它的提交进不了 Ptengine，对照组也没有弹窗可点）。"
+    en: "On-site A/B tests pick a winner by a Ptengine conversion goal, and this message's goal isn't one: no goal is set, or the goal is the Kumi form inside the popup (its submissions don't reach Ptengine, and the control group has no popup to click)."
+    ja: "Web 接客の A/B テストは Ptengine のコンバージョン目標で勝者を判定しますが、この Web 接客の目標がそうなっていません。目標が未設定か、ポップアップ内の Kumi フォーム（送信が Ptengine に届かず、対照グループにはポップアップもない）になっています。"
+  action:
+    zh: "在投放页签「目标」里选档案已有的转化目标（或页面上的 Kumi 表单），或关掉 A/B 测试。"
+    en: "Under Target on the Targeting tab, choose one of the profile's conversion goals (or a Kumi form on the page), or turn off the A/B test."
+    ja: "配信タブの「目標」でプロファイルのコンバージョン目標（またはページ上の Kumi フォーム）を選ぶか、A/B テストをオフにしてください。"
+- code: onsite_ab_off
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "这条站内触达现在没有在跑 A/B 测试（没开、还没投放出去，或已经结束），没有可以结束的测试。"
+    en: "This on-site message isn't running an A/B test right now (not on, not delivered yet, or already ended), so there's no test to end."
+    ja: "この Web 接客では現在 A/B テストが実行されていません（未設定・未配信・終了済み）。終了するテストはありません。"
+  action:
+    zh: "刷新数据页签；要做 A/B 测试在投放页签打开「做成 A/B 测试」并更新投放。"
+    en: "Refresh the Data tab. To run an A/B test, turn on Make an A/B test on the Targeting tab and update delivery."
+    ja: "データタブを再読み込みしてください。A/B テストを行うには配信タブで「A/B テストにする」をオンにして配信を更新します。"
+- code: onsite_ab_keep_control
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "「显示 vs 不显示」的对照组（不显示）不能留下继续投放（Ptengine 结束 A/B 时对照组不可选）：「不显示」胜出说明这条站内触达没有帮上忙。"
+    en: "The control group (Hide) of a show-vs-hide test can't be kept running (Ptengine doesn't allow keeping the control when ending an A/B test). If Hide won, this on-site message isn't helping."
+    ja: "「表示 vs 非表示」の対照グループ（非表示）を残して配信を続けることはできません（Ptengine は A/B 終了時に対照グループを選べません）。「非表示」が勝った場合、この Web 接客は効果がないということです。"
+  action:
+    zh: "停止这条站内触达（停止卡上勾「记一条结论」把结果记下来），或留下「显示」继续投放。"
+    en: "Stop this on-site message (tick Record a learning on the stop card to save the result), or keep Show running."
+    ja: "この Web 接客を停止する（停止カードで「結論を記録」にチェックして結果を残す）か、「表示」を残して配信を続けてください。"
+- code: onsite_ab_report_throttled
+  kind: api
+  status: 429
+  source: server/onsite/abtest.ts
+  troubleshoot: null
+  meaning:
+    zh: "刚刚刷新过这条站内触达的 A/B 测试数据：每条每分钟只从 Ptengine 重新取一次（各节点合计）。"
+    en: "This message's A/B test data was just refreshed; each message re-fetches from Ptengine at most once a minute (across all servers)."
+    ja: "この Web 接客の A/B テストのデータはさきほど更新されました。Ptengine からの再取得は 1 件につき 1 分に 1 回までです（全サーバー合計）。"
+  action:
+    zh: "等 retryAfter 秒再刷新；平时 10 分钟内的数直接用缓存。"
+    en: "Wait retryAfter seconds; otherwise cached data from the last 10 minutes is used."
+    ja: "retryAfter 秒待ってから更新してください。通常は直近 10 分のキャッシュを使います。"

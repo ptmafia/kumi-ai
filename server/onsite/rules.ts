@@ -50,6 +50,8 @@ export function rulesFail(code: string, params?: Record<string, string | number>
       fail(400, "这个位置和形式对不上：弹窗在中间或右下角，悬浮条在顶部或底部", undefined, { code: "onsite_rules_placement" });
     case "onsite_rules_bad_time":
       fail(400, "时间「{value}」不对", params, { code: "onsite_rules_bad_time" });
+    case "onsite_rules_ab_traffic":
+      fail(400, "A/B 测试两边的流量加起来要是 100%", undefined, { code: "onsite_rules_ab_traffic" });
     default:
       fail(400, "结束时间要晚于开始时间", undefined, { code: "onsite_rules_end_before_start" });
   }

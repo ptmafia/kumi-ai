@@ -176,6 +176,8 @@ export type FakeBackend = {
   abProb: number;
   /** 按版本 id 指定胜率（有的版本用它，没有的照 abProb 算）：同一个假后端里同时要「版本 B 胜出」与「原版胜出」的两个测试时用 */
   abProbBy: Map<string, number>;
+  /** deleteAndUpdateEngageVersions 存下的被删版本（saveDeletedVersionConfigs；站内触达结束 A/B 只留胜出的版本，Task 32） */
+  deletedVersions: (FakeEngageVersion & { engageId: string })[];
   /** A/B 区块数据（按版本 id × 设备 × 块名，page_block_metrics 带 experienceId 时用） */
   abBlockData: Map<string, { impressions: number; exits: number; staySec: number }>;
   /**
@@ -242,6 +244,7 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
     abData: new Map(),
     abProb: 0.8,
     abProbBy: new Map(),
+    deletedVersions: [],
     abBlockData: new Map(),
     onsiteData: new Map(),
     goals: [
@@ -628,7 +631,7 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
         return json(res, 200, { data: { getEngageV4CurveData: [{ name: "Kumi", id: e.id, data }] } });
       }
       // 体验记录（GraphQL）
-      const em = /\b(createEngageV4|updateEngageV4|getEngageV4|queryEngageV4ListWithIds|queryHarnessExperienceList|publishEngageV4|saveAndScheduleEngageV4|pauseEngageV4|deleteEngageV4|stopOtherVersionTraffic|previewKey|getMultiVersionDetailReport)\s*\(/.exec(q);
+      const em = /\b(createEngageV4|updateEngageV4|deleteAndUpdateEngageVersions|getEngageV4|queryEngageV4ListWithIds|queryHarnessExperienceList|publishEngageV4|saveAndScheduleEngageV4|pauseEngageV4|deleteEngageV4|stopOtherVersionTraffic|previewKey|getMultiVersionDetailReport)\s*\(/.exec(q);
       if (em) {
         const field = em[1]!;
         const v = body?.variables ?? {};
@@ -646,7 +649,7 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
         if (!memberOf(auth.aid, sid)) return err(res, 403, "PTX_FORBIDDEN", "This resource forbidden your access");
         const role = roleOf(auth.aid);
         if (["publishEngageV4", "saveAndScheduleEngageV4", "pauseEngageV4", "stopOtherVersionTraffic"].includes(field) && !["OWNER", "ADMIN", "PUBLISHER"].includes(role)) return err(res, 403, "PTX_FORBIDDEN", "This resource forbidden your access");
-        if (["createEngageV4", "updateEngageV4"].includes(field) && !["OWNER", "ADMIN", "ANALYZER", "PUBLISHER"].includes(role)) return err(res, 403, "PTX_FORBIDDEN", "This resource forbidden your access");
+        if (["createEngageV4", "updateEngageV4", "deleteAndUpdateEngageVersions"].includes(field) && !["OWNER", "ADMIN", "ANALYZER", "PUBLISHER"].includes(role)) return err(res, 403, "PTX_FORBIDDEN", "This resource forbidden your access");
         if ((field === "createEngageV4" || field === "publishEngageV4") && state.engagePlanLimit.has(sid)) return err(res, 200, "PTX_PACKAGE_LIMIT_ERROR", "Package exceeds the limit");
         if (field === "createEngageV4") {
           const i = v.input ?? {};
@@ -663,15 +666,26 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
           mangle(field, id);
           return ok({ id, sid, engageVersion: e.engageVersion, status: e.status });
         }
-        if (field === "updateEngageV4") {
+        if (field === "updateEngageV4" || field === "deleteAndUpdateEngageVersions") {
           let i: any;
           try {
             i = JSON.parse(gunzipSync(Buffer.from(String(v.gzipBase64Input ?? ""), "base64")).toString());
           } catch {
             return err(res, 500, "PTX_SERVICE_ERROR", "incorrect header check");
           }
+          // deleteAndUpdateEngageVersions（engagev4.resolver.ts:304-333）：profileId 要等于请求头 sid；记录都在这个档案下；先存下被删版本的配置（有数据的，报告里还看得到），再整份改
+          if (field === "deleteAndUpdateEngageVersions") {
+            if (String(v.profileId) !== sid) return err(res, 403, "PTX_PROFILE_ACCESS_DENIED", "profile access denied");
+            const target = state.engages.get(String(v.engageId));
+            if (!target || target.sid !== sid || String(i.id) !== target.id) return err(res, 403, "PTX_PROFILE_ACCESS_DENIED", "engage not in profile");
+            for (const vid of (v.versionIds ?? []).map(String)) {
+              const old = target.versions.find((x) => x.id === vid);
+              if (old && target.status !== "DRAFT") state.deletedVersions.push({ engageId: target.id, ...old });
+            }
+          }
           const e = state.engages.get(String(i.id));
           if (!e) return ok(false);
+          if (typeof i.enableABTest === "boolean") e.enableABTest = i.enableABTest;
           if (Array.isArray(i.versions) && i.versions.filter((x: any) => x.controlGroup).length > 1) return err(res, 400, "PTX_ENGAGE_MULTIPLE_CONTROL_GROUP");
           if (i.trafficMode) e.trafficMode = i.trafficMode;
           if (typeof i.antiFlicker === "boolean") e.antiFlicker = i.antiFlicker;

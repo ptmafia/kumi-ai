@@ -1757,6 +1757,13 @@ async function relayNextRun(workspaceId: string, agentId: string, sessionId: str
 
 /** 编辑器上下文的校验：发送人看得到这一页；版本 B 时测试属于这一页、还没结束（不对 400） */
 async function checkEditorContext(ctx: Context, c: EditorContext): Promise<void> {
+  // 站内触达的弹窗画布（Task 32）：这条看得到就行（版本 B 在它自己的创意文档里）
+  if (c.kind === "onsite_message") {
+    const { loadOnsite } = await import("../onsite/service.ts");
+    await loadOnsite(ctx, c.assetId, "view");
+    if (c.abTestId) fail(400, "站内触达的编辑器上下文不带测试 id");
+    return;
+  }
   const { loadPage } = await import("../landing-pages/service.ts");
   await loadPage(ctx, c.assetId, "view");
   if (!c.abTestId) return;

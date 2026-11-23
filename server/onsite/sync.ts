@@ -36,6 +36,7 @@ const T = {
   sep: msg("onsite-list::、"),
 };
 const FIELD: Record<OnsiteChange["field"], string> = {
+  ab: msg("onsite-field::A/B 测试"),
   audience: msg("onsite-field::人群"),
   pages: msg("onsite-field::页面"),
   creative: msg("onsite-field::弹窗内容"),

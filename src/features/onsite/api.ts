@@ -4,6 +4,7 @@
  */
 import { api, post, put } from "@/api";
 import type { OnsiteStats } from "../../../shared/onsite/report.ts";
+import type { OnsiteAbKeep, OnsiteAbReport } from "../../../shared/onsite/ab.ts";
 import type {
   OnsiteAudienceList,
   OnsiteInterpretation,
@@ -28,8 +29,9 @@ import type { OnsiteBackdrop, OnsiteBackdropView, OnsiteBasis, OnsiteCheck, Onsi
 const enc = encodeURIComponent;
 
 export const getOnsiteCreative = (id: string) => api<OnsiteCreativeView>(`/onsite-messages/${enc(id)}/creative`);
-export const saveOnsiteCreative = (id: string, body: { baseRev: number; source: string; envelope: unknown; backdrop?: OnsiteBackdrop | null }) => put<{ rev: number; source?: string }>(`/onsite-messages/${enc(id)}/creative`, body);
-export const checkOnsiteCreative = (id: string) => api<OnsiteCheck>(`/onsite-messages/${enc(id)}/creative/check`);
+/** variant "b"：A/B「两版创意」的版本 B（Task 32；还没有时这一笔建出来） */
+export const saveOnsiteCreative = (id: string, body: { baseRev: number; source: string; envelope: unknown; backdrop?: OnsiteBackdrop | null; variant?: "b" }) => put<{ rev: number; source?: string }>(`/onsite-messages/${enc(id)}/creative`, body);
+export const checkOnsiteCreative = (id: string, variant?: "b") => api<OnsiteCheck>(`/onsite-messages/${enc(id)}/creative/check${variant === "b" ? "?variant=b" : ""}`);
 export type OnsiteEnvelopeView = { engageType: "POPUP"; popupType: "popup"; layouts: { pc: OnsiteLayout; mobile: OnsiteLayout } | null; bytes: number; check: OnsiteCheck };
 export type OnsiteLayout = { popupId: string; widgets: { widgetNodes: { html: string; css: string; commonStyle: string } }[] };
 export const onsiteEnvelope = (id: string) => api<OnsiteEnvelopeView>(`/onsite-messages/${enc(id)}/creative/envelope`);
@@ -58,6 +60,14 @@ export const discardOnsiteJob = (id: string) => post<OnsiteView>(`/onsite-messag
 /** 立即同步状态与「在 Ptengine 里被改过」；以 Ptengine 为准更新 Kumi */
 export const syncOnsite = (id: string) => post<OnsiteView>(`/onsite-messages/${enc(id)}/sync`, {});
 export const adoptOnsiteDrift = (id: string) => post<OnsiteView>(`/onsite-messages/${enc(id)}/drift/adopt`, {});
+
+// ── 可选 A/B（Task 32；契约 shared/onsite/ab.ts）──────────────────
+
+/** 进行中面板（数据页签顶上） */
+export const getOnsiteAbReport = (id: string, refresh = false) => api<OnsiteAbReport>(`/onsite-messages/${enc(id)}/ab-report${refresh ? "?refresh=1" : ""}`);
+/** 结束 A/B 的确认卡（留下 control / b）与带指纹开始 */
+export const onsiteAbEndPlan = (id: string, keep: OnsiteAbKeep) => api<OnsitePlan>(`/onsite-messages/${enc(id)}/ab-end-plan?keep=${keep}`);
+export const startOnsiteAbEnd = (id: string, keep: OnsiteAbKeep, fingerprint: string) => post<OnsiteView>(`/onsite-messages/${enc(id)}/ab-end`, { keep, fingerprint });
 
 // ── 资产库列表、新建对话框、各处入口、投放页签（Task 30；契约 shared/onsite/api.ts「资产库列表…」一节）──────────────────
 

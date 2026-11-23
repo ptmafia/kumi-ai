@@ -146,6 +146,15 @@ export async function handleOnsiteApi(req: IncomingMessage, res: ServerResponse,
     const key = decodeURIComponent(parts[3]!);
     return send(res, parts[4] === "adopt" ? await I.adoptInsight(ctx, id, key, b.baseRev ?? -1, requestLocale(req)) : await I.undoInsight(ctx, id, key, requestLocale(req))), true;
   }
+  // 可选 A/B（Task 32，server/onsite/abtest.ts、publish.ts endAbPlan / startEndAb；契约 shared/onsite/ab.ts）：进行中面板、结束 A/B（留下一版继续投放）
+  if (parts.length === 3 && parts[2] === "ab-report" && method === "GET") return send(res, await (await import("./abtest.ts")).onsiteAbReport(ctx, id, requestLocale(req), { refresh: url.searchParams.get("refresh") === "1" })), true;
+  const keepOf = (v: unknown) => parse(z.enum(["control", "b"]), v);
+  if (parts.length === 3 && parts[2] === "ab-end-plan" && method === "GET") return send(res, await (await P()).endAbPlan(ctx, id, keepOf(url.searchParams.get("keep")), requestLocale(req))), true;
+  if (parts.length === 3 && parts[2] === "ab-end" && method === "POST") {
+    const b = parse(z.object({ keep: z.enum(["control", "b"]), fingerprint: z.string().min(1).max(64) }).strict(), await json(req, 1024));
+    await (await P()).startEndAb(ctx, id, b.keep, b.fingerprint, requestLocale(req));
+    return send(res, await S.onsiteView(ctx, id, requestLocale(req))), true;
+  }
   if (parts.length === 4 && parts[2] === "job" && (parts[3] === "retry" || parts[3] === "discard") && method === "POST") {
     parse(z.object({}).strict(), (await json(req, 1024)) ?? {});
     await (await P())[parts[3] === "retry" ? "retryJob" : "discardJob"](ctx, id, requestLocale(req));

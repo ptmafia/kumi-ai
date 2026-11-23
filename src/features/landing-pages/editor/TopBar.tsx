@@ -224,6 +224,8 @@ export function OnsiteTopBar(p: {
   /** 编辑页的页签「创意 | 投放 | 数据」（Task 30）；不在「创意」时只留返回、形式、名字、页签与发布区 */
   tabs?: ReactNode;
   creative?: boolean;
+  /** A/B「两版创意」的「原版 | 版本 B」（Task 32）：只在创意页签、不在预览时 */
+  variant?: ReactNode;
 }) {
   const s = saveText(p.status, p.saveError);
   const focus: Device | null = p.handle?.focusFrame() ?? null;
@@ -261,6 +263,7 @@ export function OnsiteTopBar(p: {
         </>
       )}
       {p.tabs && !p.preview && <div className={cn("shrink-0", p.creative === false && "ml-2")}>{p.tabs}</div>}
+      {p.variant && tools && <div className="shrink-0">{p.variant}</div>}
       <div className="min-w-0 flex-1" />
       {tools && p.handle && (
         <div role="radiogroup" aria-label={t("在哪一端改")} className="inline-flex shrink-0 rounded-md bg-surface-2 p-0.5">

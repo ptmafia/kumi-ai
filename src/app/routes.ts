@@ -42,7 +42,8 @@ export const FORM_TABS = ["edit", "logic", "theme", "languages", "preview", "pub
 export type FormTab = (typeof FORM_TABS)[number];
 export const LANDING_PAGE_TABS = ["edit", "preview", "publish", "data"] as const;
 /** 站内触达编辑页的页签（不给 = 创意）：投放、数据（投放后才有）、创意的预览 */
-export const ONSITE_TABS = ["rules", "data", "preview"] as const;
+/** b：创意页签看 A/B「两版创意」的版本 B（Task 32；#/onsite-messages/<id>/b） */
+export const ONSITE_TABS = ["rules", "data", "preview", "b"] as const;
 export type OnsiteTab = (typeof ONSITE_TABS)[number];
 /** 编辑器打开时开着区块数据层（#/landing-pages/<id>/edit/data；发布页「在编辑器里看区块数据」→ 编辑器数据层 Task 15 读 route.section） */
 export const LP_EDITOR_DATA_LAYER = "data";
@@ -147,7 +148,7 @@ export type Route =
   /** section：发布页的分区（tab = publish）；编辑器（不给 tab）里是打开时要开着的层——"data" = 区块数据层（LP_EDITOR_DATA_LAYER） */
   | { name: "landingPageEdit"; id: string; tab?: LandingPageTab; section?: string; at?: LpDataAt }
   /**
-   * 站内触达的编辑页（计划 2026-11-22-ptengine-native Task 27 / 30）：#/onsite-messages/<id>[/rules|/data|/preview]——
+   * 站内触达的编辑页（计划 2026-11-22-ptengine-native Task 27 / 30 / 32）：#/onsite-messages/<id>[/rules|/data|/preview|/b]（b = 创意页签看 A/B「两版创意」的版本 B）——
    * 顶栏「创意 | 投放」（投放后多「数据」）；不给 tab 是创意（落地页编辑器的弹窗画布），preview 是创意的预览
    */
   | { name: "onsiteEdit"; id: string; tab?: OnsiteTab }

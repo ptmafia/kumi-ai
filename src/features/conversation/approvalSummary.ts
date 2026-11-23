@@ -391,6 +391,11 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
     // 「记一条结论」在卡上直接勾（inlineEdit），改了主按钮仍是「停止投放」
     return { title: s.title, facts: [], code: [], confirm: s.confirm, confirmEdited: s.confirm, inlineEdit: true, tone: "danger" as const };
   },
+  onsite_ab_end: (_a, _resources, preview) => {
+    const d = preview?.component === "onsite_ab_end" && isObj(preview.data) ? (preview.data as Partial<OnsitePlan>) : null;
+    const s = onsiteUpdateSummary(d ? { items: d.items ?? [], resync: false, action: "end_ab", ab: d.ab } : null);
+    return { title: s.title, facts: [], code: [], confirm: s.confirm };
+  },
   onsite_job: (a, _resources, preview) => {
     const d = preview?.component === "onsite_job" && isObj(preview.data) ? (preview.data as Partial<OnsitePlan>) : null;
     const s = onsiteActionSummary({ action: d?.action ?? (a.op === "discard" ? "discard" : "retry"), items: d?.items ?? [] });

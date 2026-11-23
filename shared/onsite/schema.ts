@@ -39,7 +39,7 @@ export const canOnsiteTransition = (from: OnsiteStatus, to: OnsiteStatus): boole
 export const ONSITE_FORMS = ["popup", "sticky_bar"] as const;
 export type OnsiteForm = (typeof ONSITE_FORMS)[number];
 
-/** 接口代际：第一次发布时按前提检查定下（v1 走 4.0，开关 PTENGINE_ONSITE_V5 打开且档案能走 5.0 时才 v5；CP-18） */
+/** 接口代际：第一次发布时按前提检查定下（一律 4.0；5.0 等 PQ-22 / 23 答复后再开放，CP-18） */
 export const ONSITE_ENGAGE_VERSIONS = ["v4", "v5"] as const;
 export type OnsiteEngageVersion = (typeof ONSITE_ENGAGE_VERSIONS)[number];
 

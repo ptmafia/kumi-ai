@@ -7,7 +7,6 @@ process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "localhost,127.0.0.1";
 process.env.INTEGRATION_TIMEOUT_MS = "5000";
 delete process.env.PTENGINE_V5_PUBLISH_SIDS;
-delete process.env.PTENGINE_ONSITE_V5;
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";

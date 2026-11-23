@@ -441,7 +441,7 @@ export function engageTargeting(r: OnsiteRules, form: OnsiteForm, audience: Reso
 /**
  * 5.0 assemble 的人群节点（backend engagev5/assemble-tool.service.ts:128-167 buildUsergroups：userSegmentId / segmentDefinition 二选一）。
  * 5.0 的分群编号指 user_segment 表，与 4.0 的 usergroup 表不是同一套：本体「人群」现在同步的是 4.0 的分群，拿它当 userSegmentId 会投给别的人群或投不出去——
- * 所以按分群投放一律翻不了（onsite_v5_segment_unsupported，发布编排记到行上、绝不静默误投）；PTENGINE_ONSITE_V5 打开前要先同步 5.0 的分群（userSegments，上线清单）。
+ * 所以按分群投放一律翻不了（onsite_v5_segment_unsupported，发布编排记到行上、绝不静默误投）；开放 5.0 之前要先同步 5.0 的分群（userSegments，上线清单）。
  * 「着陆页开头是」5.0 没有对应的比较符：onsite_v5_condition_unsupported。
  */
 export function v5AudienceNode(a: ResolvedAudience): { ok: true; node: Record<string, unknown> } | { ok: false; problem: RulesProblem } {

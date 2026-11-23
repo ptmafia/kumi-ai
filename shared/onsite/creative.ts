@@ -5,8 +5,7 @@
  * 写法照 Ptengine 5.0 弹窗编辑器（experience 仓库 src/popup-editor/popup/{popupSettings,popupHost,popupExport,popupDoc}.ts，2026-11-19 origin/develop）：
  * - 信封字段与取值、收口规则（resolvePopupSettings）、位置编号（九宫格 0–8 + 吸顶 9 + 吸底 10）、遮罩填充、盒子样式与它逐字一致——
  *   画布外壳、成品外壳、AI 补丁都从同一份值读；Kumi 只多两项手机端的取值（mobilePosition / mobileMask），Ptengine 的收口会忽略它们。
- * - 存法同 popupDoc：`{ kind: "popup-editor", v: 1, source, envelope }`。PTENGINE_ONSITE_V5 打开时这串原样写进 PopupLayout.widgetLayout，
- *   Ptengine 5.0 的弹窗编辑器能直接打开 Kumi 做的创意；Kumi 另存依据（basis，AI 生成时的「为什么这样投」与引用的本体对象）与画布底图（backdrop），不进信封。
+ * - 存法同 popupDoc：`{ kind: "popup-editor", v: 1, source, envelope }`（与 Ptengine 5.0 弹窗编辑器同形；站内触达只走 4.0，PopupLayout.widgetLayout 恒为空串）；Kumi 另存依据（basis，AI 生成时的「为什么这样投」与引用的本体对象）与画布底图（backdrop），不进信封。
  *
  * Kumi v1 的形式（设计 §9.3）：弹窗 = 居中（4）/ 右下角（8）；悬浮条 = 顶部（9）/ 底部（10），悬浮在页面上、不推开页面内容。
  * 手机端：弹窗默认底部小弹窗（7）、不带遮罩——全屏遮罩在手机上被发布前检查拦下（搜索引擎对移动端侵入式插页降权）。
@@ -17,7 +16,7 @@ import { startSchema } from "./rules.ts";
 export const ONSITE_DOC_KIND = "popup-editor";
 const ONSITE_DOC_VERSION = 1;
 
-/** 信封（CP-21：发布到 Ptengine 的 PopupLayout 只取 html / css / commonStyle + widgetSettings；5.0 时附 widgetLayout） */
+/** 信封（CP-21：发布到 Ptengine 的 PopupLayout 只取 html / css / commonStyle + widgetSettings） */
 export type OnsiteFrame = {
   /** 九宫格 0–8（行优先）+ 吸顶 9 + 吸底 10；Kumi 只用 4 / 8 / 9 / 10 */
   position: number;
@@ -272,9 +271,6 @@ export function decodeCreative(raw: unknown, form?: OnsiteForm): OnsiteCreativeD
     return null;
   }
 }
-
-/** Ptengine 5.0 的 widgetLayout（只含源文档与信封，Ptengine 弹窗编辑器 decodePopupDoc 认这一份） */
-export const widgetLayoutOf = (doc: Pick<OnsiteCreativeDoc, "source" | "envelope">) => JSON.stringify({ kind: ONSITE_DOC_KIND, v: ONSITE_DOC_VERSION, source: doc.source, envelope: doc.envelope });
 
 function basisOf(v: unknown): OnsiteBasis | null {
   if (!v || typeof v !== "object") return null;

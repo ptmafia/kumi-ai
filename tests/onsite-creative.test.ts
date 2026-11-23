@@ -3,7 +3,6 @@
  * 信封形状对照 Ptengine backend src/components/engagev5/creative-popup.adapter.ts（及其 spec）与 experience 仓库 popupExport.ts 的规则写成夹具；
  * 假模型（completeOnce 替身、脚本模型）。不调用任何 Ptengine 接口。sqlite 与 pg 都跑。
  */
-delete process.env.PTENGINE_ONSITE_V5;
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "localhost,127.0.0.1";
 import test, { after } from "node:test";
@@ -165,19 +164,8 @@ test("envelope shape matches ptengine adapter fixture", async () => {
   assert.equal((await creative(id)).envelope.position, 8, "信封里交的位置不算数");
   assert.equal((await repo(OnsiteMessages).findOneBy({ id }))!.form, "popup");
   await app.request(`/onsite-messages/${id}/targeting`, "PUT", { rules: { ...view.rules, placement: "center" } });
-  // 5.0：附编辑器源文档（Ptengine decodePopupDoc 认的那一份：kind popup-editor、v 1、source、envelope）
-  process.env.PTENGINE_ONSITE_V5 = "true";
-  try {
-    const v5 = await envelope(id);
-    const wl = JSON.parse(v5.layouts.pc.widgetLayout);
-    assert.equal(wl.kind, "popup-editor");
-    assert.equal(wl.v, 1);
-    assert.match(wl.source, /data-pt-wrap/);
-    assert.equal(wl.envelope.position, 4);
-    assert.equal(wl.basis, undefined, "Kumi 自己的依据不进信封");
-  } finally {
-    delete process.env.PTENGINE_ONSITE_V5;
-  }
+  // 站内触达只走 4.0：不附编辑器源文档（5.0 等 PQ-22 / 23 答复后再加）
+  assert.equal((await envelope(id)).layouts.pc.widgetLayout, "");
   // 保留期：创意登记在 onsite_messages.creativeSha，不被回收
   const row = await repo(OnsiteMessages).findOneBy({ id });
   assert.ok(row!.creativeSha);

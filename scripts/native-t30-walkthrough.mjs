@@ -73,7 +73,6 @@ Object.assign(process.env, {
   PTENGINE_TRACKING_JS_HOST: "https://js.ptengine.example",
   PTENGINE_ONSITE_WRITE: "on",
 });
-delete process.env.PTENGINE_ONSITE_V5;
 const { startFakeCloudflare } = await import("../tests/helpers/fake-cloudflare.ts");
 const { startFakeBackend } = await import("../tests/helpers/fake-ptengine-backend.ts");
 const cf = await startFakeCloudflare({ ...CF, activateAfterMs: 3_600_000, hostnameMode: "auto" });

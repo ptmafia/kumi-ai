@@ -11,7 +11,6 @@ process.env.PRIVATE_INTEGRATION_HOSTS = "localhost,127.0.0.1";
 process.env.INTEGRATION_TIMEOUT_MS = "5000";
 delete process.env.PTENGINE_BLOCK_CONFIG_WRITE;
 delete process.env.PTENGINE_V5_PUBLISH_SIDS;
-delete process.env.PTENGINE_ONSITE_V5;
 delete process.env.PTENGINE_ABTEST_WRITE;
 process.env.PTENGINE_ONSITE_WRITE = "on";
 import test, { after, beforeEach } from "node:test";

@@ -12,14 +12,13 @@
  *      客户站：主机名在档案采集范围（coveredBy，与 Ptengine SDK 同口径；工作空间里同名域名绑了这个档案时按它的登记状态）→ 追踪代码检测（server/onsite/sitecheck.ts 写 siteCheck；
  *      还没检测是「未检测」而不是放行）。
  *   4b. 冲突（Task 28）：同页同位置已有投放中的悬浮条 → onsite_sticky_slot_taken；同页同人群的弹窗只放进 conflicts 提醒。
- *   5. 接口代际：v1 一律 4.0；开关 PTENGINE_ONSITE_V5 打开、档案在 5.0 发布名单且开通了新版分析时 5.0（onsiteEngageVersionFor）。
+ *   5. 接口代际：一律 4.0（createEngageV4 POPUP / STICKY_BAR、isABTest: false）。5.0 建不出不带对照组的纯投放（PQ-22）、弹窗发布名单为空（PQ-23），答复之前不留切到 5.0 的开关。
  */
 import { ApiError, fail, ROLE_RANK, type Context } from "../store";
 import { repo } from "../db/data-source.ts";
 import { Assets, Domains, Memberships, Users, type OnsiteMessageRow } from "../db/entities.ts";
 import { getAsset } from "../assets/repo.ts";
 import { rateLimit } from "../cluster/ratelimit.ts";
-import { ptengineOnsiteV5, ptengineV5PublishSids } from "../config.ts";
 import { coveredBy } from "../../shared/domains/host.ts";
 import { jsonOfRow, onsiteNeeds, parseAudience, type OnsiteEngageVersion, type OnsiteForm, type OnsiteSiteCheck } from "../../shared/onsite/schema.ts";
 import { parseRules, rulesProblem, type OnsiteConflict } from "../../shared/onsite/rules.ts";
@@ -31,14 +30,6 @@ import type { PtxPackage } from "../integrations/ptengine/package.ts";
 import { loadOnsite, normalizeSiteUrl } from "./service.ts";
 
 const ONSITE_RECHECK_WINDOW_MS = 60_000;
-
-/**
- * 接口代际（CP-18 / CP-19）：开关关着一律 v4（createEngageV4 POPUP / STICKY_BAR、isABTest: false）；开着时档案在 5.0 发布名单（PTENGINE_V5_PUBLISH_SIDS）
- * 且开通了新版分析（5.0 的报告走 data-query，要 ptengineV5）才 v5。不用「对照组 0%」冒充纯投放。
- */
-export function onsiteEngageVersionFor(sid: string, v5Status: string | null | undefined, env: NodeJS.ProcessEnv = process.env): OnsiteEngageVersion {
-  return ptengineOnsiteV5(env) && ptengineV5PublishSids(env).has(sid) && v5Status === "enabled" ? "v5" : "v4";
-}
 
 /** 分析状态 → 投放目标那一步的原因码（不在表里的说明页面这一侧都满足了：区块数据只是解释层；新版分析没开通不影响 4.0 投放） */
 const PAGE_STEP: Partial<Record<AnalysisStateKind, OnsitePrereqCode>> = {
@@ -254,5 +245,5 @@ async function prereqOf(ctx: Context, asset: Awaited<ReturnType<typeof getAsset>
   if (conflicts.some((c) => c.level === "block")) return out("onsite_sticky_slot_taken", null, [await editAction("change_placement")]);
 
   // 5. 接口代际
-  return out(null, null, [], (row.engageVersion as OnsiteEngageVersion | null) ?? onsiteEngageVersionFor(p.row.sid, p.row.v5Status));
+  return out(null, null, [], (row.engageVersion as OnsiteEngageVersion | null) ?? "v4");
 }

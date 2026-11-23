@@ -8,7 +8,6 @@ process.env.PRIVATE_INTEGRATION_HOSTS = "localhost,127.0.0.1";
 process.env.INTEGRATION_TIMEOUT_MS = "5000";
 delete process.env.PTENGINE_BLOCK_CONFIG_WRITE;
 delete process.env.PTENGINE_V5_PUBLISH_SIDS;
-delete process.env.PTENGINE_ONSITE_V5;
 delete process.env.PTENGINE_TRACKING_DOMAINS_API;
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
@@ -65,8 +64,6 @@ const { encrypt } = await import("../server/store");
 const { _resetRateLimitsForTests } = await import("../server/cluster/ratelimit.ts");
 const { clearLiveCache } = await import("../server/ontology/live-cache.ts");
 const OS = await import("../server/onsite/service.ts");
-const { onsiteEngageVersionFor } = await import("../server/onsite/prereq.ts");
-const { abtestConfigErrors } = await import("../server/config.ts");
 const { ONSITE_TRANSITIONS, canOnsiteTransition } = await import("../shared/onsite/schema.ts");
 const { defaultRules } = await import("../shared/onsite/rules.ts");
 registerDomainJobs();
@@ -584,14 +581,13 @@ test("package capability gates：查不到套餐 / 施策数 0 / 施策数到上
   const pkgCall = backend.calls.filter((c) => /getProfileNpPackageInfo/.test(c.raw)).pop()!;
   const { NP_PACKAGE_PTX_QUERY } = await import("../server/integrations/ptengine/client.ts");
   assert.equal(pkgCall.body.query, NP_PACKAGE_PTX_QUERY);
-  // 接口代际（CP-18）：开关默认关 → v4；开着且档案在 5.0 名单、开通了新版分析 → v5
-  assert.equal(onsiteEngageVersionFor(P.sid, "enabled", {}), "v4");
-  assert.equal(onsiteEngageVersionFor(P.sid, "enabled", { PTENGINE_ONSITE_V5: "on", PTENGINE_V5_PUBLISH_SIDS: P.sid }), "v5");
-  assert.equal(onsiteEngageVersionFor(P.sid, "not_enabled", { PTENGINE_ONSITE_V5: "on", PTENGINE_V5_PUBLISH_SIDS: P.sid }), "v4");
-  assert.equal(onsiteEngageVersionFor(P.sid, null, { PTENGINE_ONSITE_V5: "on", PTENGINE_V5_PUBLISH_SIDS: P.sid }), "v4");
-  assert.equal(onsiteEngageVersionFor(P.sid, "enabled", { PTENGINE_ONSITE_V5: "on", PTENGINE_V5_PUBLISH_SIDS: "other" }), "v4");
-  assert.deepEqual(abtestConfigErrors({ PTENGINE_ONSITE_V5: "maybe" }), [`PTENGINE_ONSITE_V5 只能是 on / off（现在是 "maybe"）`]);
-  assert.deepEqual(abtestConfigErrors({ PTENGINE_ONSITE_V5: "off" }), []);
+  // 接口代际（CP-18）：一律 4.0——档案在 5.0 发布名单里也不走 5.0（PQ-22 / 23 答复前没有切换开关）
+  process.env.PTENGINE_V5_PUBLISH_SIDS = P.sid;
+  try {
+    assert.equal((await prereq(m.id)).engageVersion, "v4");
+  } finally {
+    delete process.env.PTENGINE_V5_PUBLISH_SIDS;
+  }
 });
 
 test("visibility and trash（越权）：可见范围是自己的（私有后别人 404、可分享）；进回收站 / 恢复；投放中的不能进回收站、不能彻底删除，档案也不能；从草稿出发的转移核对不在回收站；转移表与条件写", async () => {

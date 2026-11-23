@@ -133,7 +133,7 @@ export type OnsitePrereq = {
   reason: string | null;
   /** 第一个是主按钮 */
   actions: OnsitePrereqAction[];
-  /** 能发布时走哪一代接口（v1 = v4；开关 PTENGINE_ONSITE_V5 打开且档案在 5.0 发布名单、开通了新版分析时 v5）；不能发布时 null */
+  /** 能发布时走哪一代接口（一律 v4；5.0 等 PQ-22 / 23 答复）；不能发布时 null */
   engageVersion: OnsiteEngageVersion | null;
   profile: { id: string; name: string; sid: string } | null;
   target: OnsiteTargetView;

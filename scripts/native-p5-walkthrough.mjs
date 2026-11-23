@@ -455,7 +455,6 @@ async function fakePhase() {
   };
   Object.assign(process.env, SHARED_ENV);
   delete process.env.PTENGINE_ABTEST_WRITE;
-  delete process.env.PTENGINE_ONSITE_V5;
   const GOAL = { goal_id: randomUUID(), name: "领取试用装", event: "cta_trial" };
   ptb.goals.splice(0, ptb.goals.length, GOAL, { goal_id: randomUUID(), name: "表单提交", event: "kumi_form_submit" });
 

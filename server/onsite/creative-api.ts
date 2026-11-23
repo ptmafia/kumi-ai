@@ -29,10 +29,7 @@ export async function handleOnsiteCreativeApi(req: IncomingMessage, res: ServerR
   if (sub === "creative" && parts.length === 3 && method === "PUT") return h.send(res, await C.saveCreative(ctx, id, parse(saveBody, await h.json(req, 640 * 1024)), ui)), true;
   // ?variant=b：A/B「两版创意」的版本 B 的发布前检查（编辑器看着版本 B 时）
   if (sub === "creative" && parts.length === 4 && parts[3] === "check" && method === "GET") return h.send(res, (await C.creativeEnvelope(ctx, id, { variant: new URL(req.url ?? "/", "http://x").searchParams.get("variant") === "b" })).check), true;
-  if (sub === "creative" && parts.length === 4 && parts[3] === "envelope" && method === "GET") {
-    const { ptengineOnsiteV5 } = await import("../config.ts");
-    return h.send(res, await C.creativeEnvelope(ctx, id, { v5: ptengineOnsiteV5() })), true;
-  }
+  if (sub === "creative" && parts.length === 4 && parts[3] === "envelope" && method === "GET") return h.send(res, await C.creativeEnvelope(ctx, id)), true;
   if (sub === "backdrop" && parts.length === 3 && method === "GET") return h.send(res, await C.creativeBackdrop(ctx, id)), true;
   if (sub === "generate" && parts.length === 3 && method === "POST") {
     const b = parse(generateBody, (await h.json(req, 8 * 1024)) ?? {});

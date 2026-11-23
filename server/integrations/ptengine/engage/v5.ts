@@ -162,7 +162,7 @@ export const v5: EngageImpl = {
   },
 };
 
-// ── 站内触达的报告（计划 Task 31；开关 PTENGINE_ONSITE_V5 打开、5.0 记录时用）──────────────
+// ── 站内触达的报告（计划 Task 31；5.0 记录时用——站内触达现在只建 4.0，PQ-22 / 23 答复后开放 5.0 再接上）──────────────
 /**
  * 只读源码依据（backend src/components/ai-platform/data-query/scenario-registry/scenarios/experience-report.scenario.ts、services/experience-report.service.ts）：
  * POST /api/v1/data-query scenario experience_report（整条体验合计，不分版本）。结果 columns / rows / metadata.column_meta：viewUU、[clickUU / closeUU]（弹窗类）、[submitUU]（有表单）、

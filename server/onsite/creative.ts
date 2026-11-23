@@ -251,12 +251,12 @@ async function embeddedForms(ctx: Context, source: string): Promise<{ id: string
 }
 
 /** 发布前检查 + 两端信封（GET …/creative/check、…/creative/envelope；Task 29 的发布编排同样调 buildEnvelope） */
-export async function creativeEnvelope(ctx: Context, id: string, o: { v5?: boolean; variant?: boolean } = {}) {
+export async function creativeEnvelope(ctx: Context, id: string, o: { variant?: boolean } = {}) {
   const c = await loadCreative(ctx, id, "view");
   const { buildEnvelope } = await import("./envelope.ts");
   // 版本 B：同一个信封套版本 B 的源（还没有版本 B 时就是原版的复制）
   const doc = o.variant ? { ...c.doc, source: c.doc.variant?.source ?? c.doc.source } : c.doc;
-  return buildEnvelope(ctx, id, doc, { rev: c.rev, name: c.name, form: c.row.form as OnsiteForm, v5: o.v5 });
+  return buildEnvelope(ctx, id, doc, { rev: c.rev, name: c.name, form: c.row.form as OnsiteForm });
 }
 
 /**

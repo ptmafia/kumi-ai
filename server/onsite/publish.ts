@@ -402,7 +402,7 @@ async function specOf(actor: Context, row: OnsiteMessageRow, rev: number, at: nu
   if (!tr.ok) fail(409, problemSource(tr.problem.code), tr.problem.params, { code: tr.problem.code });
   const t = (tr as Extract<typeof tr, { ok: true }>).value;
   const { buildEnvelope } = await import("./envelope.ts");
-  const envOpts = { rev: c.rev, name: c.name, form: row.form as OnsiteForm, v5: false, trigger: { start: t.trigger.start, stop: t.trigger.stop } };
+  const envOpts = { rev: c.rev, name: c.name, form: row.form as OnsiteForm, trigger: { start: t.trigger.start, stop: t.trigger.stop } };
   const env = await buildEnvelope(actor, row.id, doc, envOpts);
   const blocks = env.check.items.filter((i) => i.severity === "block");
   if (blocks.length || !env.layouts) fail(409, T.creativeBlocked, { n: Math.max(1, blocks.length) }, { code: "onsite_creative_blocked", details: { items: blocks } });

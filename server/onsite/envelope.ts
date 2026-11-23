@@ -13,7 +13,7 @@
  *   （`fromEditor`：「编辑器产物的吸顶 / 吸底仍是 popup：盒子的 fixed 定位与遮罩都画在 html 里，SDK 按 popup 渲染（stickyMode 'float'）」，
  *   spec「keeps pos-sticky-* as a float popup instead of a stickybar」）。Kumi 的 html 就是自画 fixed 盒子的编辑器产物，4.0 / 5.0 两代都这样落；
  *   只有不带编辑器源文档的历史 AI 创意才走 stickybar + inject（推开页面，v1 不做，设计 §9.3）。
- * - widgetLayout：PTENGINE_ONSITE_V5 打开时附编辑器源文档（shared/onsite/creative.ts widgetLayoutOf，Ptengine 5.0 弹窗编辑器能打开）；4.0 恒为空串。
+ * - widgetLayout：恒为空串（站内触达只走 4.0；5.0 的编辑器源文档等 PQ-22 / 23 答复、开放 5.0 纯投放后再加）。
  * - 两端各一份（4.0 的 PC / 手机两个 terminal）：手机端用手机的位置与遮罩（shared/onsite/creative.ts frameFor），其余同一份成品。
  *
  * Kumi 自己的改写：Kumi 表单（库组件 kumi-form）写成表单页的 iframe（地址带 onsite=<这条的 id>，CP-22）；图片资产地址换成 Kumi 的公开地址
@@ -46,7 +46,6 @@ import {
   maskShown,
   onsiteFormSrc,
   onsiteStructureProblem,
-  widgetLayoutOf,
   type OnsiteCheck,
   type OnsiteCheckItem,
   type OnsiteCreativeDoc,
@@ -183,13 +182,13 @@ const seedOf = (id: string) => id.replace(/^onsite_message_/, "").slice(0, 16);
 
 /**
  * 编译一份创意：成品 + 两端信封 + 发布前检查。只读（不写库、不调 Ptengine）；按调用者的可见性取表单。
- * o.v5：PTENGINE_ONSITE_V5 打开且这条走 5.0 时附 widgetLayout；o.trigger：Task 29 发布时传 Task 28 规则翻出的触发条件。
+ * o.trigger：Task 29 发布时传 Task 28 规则翻出的触发条件。
  */
 export async function buildEnvelope(
   ctx: Context,
   id: string,
   doc: OnsiteCreativeDoc,
-  o: { rev: number; name: string; form: OnsiteForm; v5?: boolean; trigger?: PopupTrigger; base?: string },
+  o: { rev: number; name: string; form: OnsiteForm; trigger?: PopupTrigger; base?: string },
 ): Promise<OnsiteEnvelope> {
   const base = (o.base ?? publicBaseUrl()).replace(/\/+$/, "");
   const frame = doc.envelope;
@@ -274,8 +273,6 @@ export async function buildEnvelope(
 
   const css2 = rewritePopupCss(css);
   const seed = seedOf(id);
-  // 5.0 的编辑器源文档：图片同样换成公开地址（Ptengine 的编辑器与访客都读得到）；Kumi 表单是 Kumi 的库组件，Ptengine 弹窗编辑器打开时画缺失占位（CP-21 已注明）
-  const widgetLayout = o.v5 ? widgetLayoutOf({ source: doc.source.replace(REF, (_m, sha: string, ext: string) => publicImg(sha, ext)), envelope: doc.envelope }) : "";
   const layoutFor = (device: "pc" | "mobile"): PopupLayout => {
     const s = frameFor(frame, device);
     const showMask = maskShown(s);
@@ -284,7 +281,7 @@ export async function buildEnvelope(
       popupName: o.name.trim().slice(0, 200) || "Kumi",
       popupHasError: false,
       popupHasForm: false,
-      widgetLayout,
+      widgetLayout: "",
       widgets: [
         {
           widgetId: `pt_${seed}`,

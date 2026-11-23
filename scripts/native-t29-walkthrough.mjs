@@ -388,7 +388,7 @@ async function ui() {
     const txt = await cardText(page);
     check(
       `${w}：发布卡写明形式 + 一句文案、人群、页面（Kumi 页名 + 地址）、何时出现（开始填表 20 秒没提交）、频次、设备、排期（档案时区）、档案与月投放人数配额、会重新发布页面加触发代码、影响真实访客；没有阻止项`,
-      /弹窗 · 居中/.test(txt) && /还有疑问？/.test(txt) && /全部访客/.test(txt) && /CICA 试用装页（lp\.cica-onsite\.com\/trial/.test(txt) && /开始填表 20 秒没提交/.test(txt) && /每次访问最多 1 次/.test(txt) && /电脑和手机/.test(txt) && /Europe\/London/.test(txt) && /月投放人数配额/.test(txt) && /加上一小段触发代码/.test(txt) && /影响真实访客/.test(txt) && !(await page.$("[data-onsite-plan-blocking]")),
+      /弹窗 · 居中/.test(txt) && /还有疑问？/.test(txt) && /全部访客/.test(txt) && /CICA 试用装页（lp\.cica-onsite\.com\/trial/.test(txt) && /开始填表 20 秒没提交/.test(txt) && /每次访问最多 1 次/.test(txt) && /电脑和手机/.test(txt) && /Europe\/London/.test(txt) && /每月能触达的人数/.test(txt) && /加上一小段触发代码/.test(txt) && /影响真实访客/.test(txt) && !(await page.$("[data-onsite-plan-blocking]")),
       txt.slice(0, 800),
     );
     const vis = await fullyVisible(page, "[data-onsite-dialog]");
@@ -608,7 +608,8 @@ async function ui() {
     await sleep(800);
     await shot(page, "1440-12-chat-batch-card");
     const bt = await page.evaluate(() => document.querySelectorAll("[data-onsite-publish-card]")[document.querySelectorAll("[data-onsite-publish-card]").length - 1]?.closest("[data-approval-card], [role=group], article, section")?.innerText ?? "");
-    check("批量：一张卡列 2 条（各自的名字、文案），共用的页面与出现时机写一次；标题「开始投放 2 条站内触达？」", /开始投放 2 条站内触达？/.test(bt) && /换季敏感/.test(bt) && /成分党/.test(bt) && /共用页面与出现时机/.test(bt), bt.slice(0, 600));
+    // Task 30 复核改成一行一条（文案、人群），标题与形式不重复写，共用的页面与出现时机在下面写一次
+    check("批量：一张卡一行一条（各自的文案、人群），共用的页面与出现时机写一次；标题「开始投放 2 条站内触达？」", /开始投放 2 条站内触达[？?]/.test(bt) && /换季泛红？先用 7 天再说/.test(bt) && /CICA 92%，检测报告可查/.test(bt) && (bt.match(/何时出现/g) ?? []).length === 1 && (bt.match(/页面/g) ?? []).length >= 1, bt.slice(0, 600));
     await api(page, "/settings/assistant", "PUT", { permissions: { approval: "ask" } });
     await c.close();
   }

@@ -526,7 +526,7 @@ async function ui() {
       await page.goto(`${BASE}/#/onsite-messages/${O.a.id}`);
       await page.waitForSelector("[data-onsite-publish-control]", { timeout: 60_000 });
       await sleep(600);
-      const stopBtn = page.getByRole("button", { name: "停止…" });
+      const stopBtn = page.getByRole("button", { name: "停止投放…" });
       if (await stopBtn.count()) await stopBtn.first().click();
       else {
         await page.click("[data-onsite-publish-control] button[aria-haspopup]");

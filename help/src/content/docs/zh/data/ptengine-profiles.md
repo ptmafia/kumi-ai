@@ -4,7 +4,7 @@ description: 在 Kumi 里登录一次 Ptengine，把要用的档案（被采集�
 type: how-to
 audience: human
 assets: [connection, ontology]
-capabilities: [D15]
+capabilities: [D15, D16]
 philosophy: [answer-first, your-permissions, everything-is-an-asset]
 roles: [owner, editor]
 verified: 2026-11-22@c198fe24
@@ -35,6 +35,8 @@ verified: 2026-11-22@c198fe24
    公共本体里还没有 Ptengine 的数据（例如先做了落地页或表单、本体里只有它们自动加的类型）时，导入会顺带套上 Ptengine 数据包：本体还没人搭过就按默认口径直接接上，回到首页就是「Ptengine 接好了，现在就能问」，和新空间一样；本体是人搭过的，数据包放进本体草稿，提示「站点已选好，Ptengine 数据包已放进本体草稿：需要你在本体里确认 N 项改动并发布，之后就能从 Ptengine 取数」，点 **去本体确认** 发布即可。
    只导入了一个时有 **打开档案**。
 
+   这一步同时是一份初始化清单：Kumi 在后台把本体、追踪代码、域名、新版分析一项项准备好，标出哪几项需要你做，见 [导入档案后完成初始化](/zh/data/ptengine-setup/)。
+
 ## Kumi 做什么，你做什么
 
 | Kumi 做 | 你做 |
@@ -54,7 +56,7 @@ verified: 2026-11-22@c198fe24
 - **连接状态**：**已连接**（「用 {邮箱} 的 Ptengine 账号连接，凭证自动续期」），或 **需要重新连接**（写明原因：凭证过期、或 Ptengine 不再接受这份凭证——登录的账号可能改了密码、被停用，或不再能访问这个档案）。
 - **档案编号**（可复制）、**区域**（全球（EN）/ 日本（JP））、**时区**、**连接账号**、**最近连接**。
 - **采集域名**：来自 Ptengine，只有这些域名上的访问会被采集；要增减在 Ptengine 的档案设置里改。重新连接、再导入一次这个档案、或在域名详情里点 **已在 Ptengine 添加，重新检查** 后这里更新，绑在这个档案上的域名的 Ptengine 登记情况跟着重算。
-- **初始化**：导入后 Kumi 在后台做的几件事——把 Ptengine 数据包放进本体、把同一主域的已有域名归到这个档案、检查新版分析有没有开通——做到哪了。没做完的可以逐项 **重试**；也可以点 **在对话里接着完成**，或直接对 Kumi 说「接着完成「X」的初始化」：Kumi 会读这份清单、重试能重试的步骤，再告诉你还剩什么。撤回自动归属、重新连接仍在这张卡片和档案详情里做。
+- **初始化**：导入后 Kumi 在后台做的几件事做到哪了——本体接上 Ptengine 数据、追踪代码、推荐的落地页域名、把同一主域的已有域名归到这个档案、检查新版分析有没有开通。标着「需要你」的去处理，没做完的逐项 **重试**，也可以点 **在对话里接着完成**。每一项的意思和怎么处理，见 [导入档案后完成初始化](/zh/data/ptengine-setup/)。
 - **追踪代码**：放进网站每个页面的 `<head>` 里，Ptengine 才能采集访问、点击和热图；点 **复制代码**。
 - **用在哪**：哪个本体把它当 Ptengine 数据源；还没有时写「在本体设置里把「Ptengine 站点」选成这个档案就能用上」。
 - **在 Ptengine 打开**。
@@ -123,6 +125,7 @@ Kumi 需要时会「查 Ptengine」（只读）；同时有几个档案时，它
 
 ## 相关文章
 - [连接 Ptengine](/zh/data/ptengine/)
+- [导入档案后完成初始化](/zh/data/ptengine-setup/)
 - [连接与能力：系统集成、MCP、数据包、读与写](/zh/data/connections-overview/)
 - [什么是本体：让 Kumi 懂你的生意](/zh/ontology/what-is-ontology/)
 - [给落地页加代码标签](/zh/apps/landing-page-code/)

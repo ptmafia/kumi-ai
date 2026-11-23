@@ -12,7 +12,7 @@ verified: 2026-11-22
 
 import Anchor from "@components/Anchor.astro";
 
-Publishing landing pages on your own domain (such as `lp.brand.com`) takes three steps: **Add domain** under **Library → Domain**, add one TXT and one CNAME record in DNS as the setup guide shows, then wait for Kumi to verify them and issue the certificate. If the domain is already in use (it points to another site), Kumi switches to a no-downtime flow: add only TXT records first, and switch the CNAME once the certificate is ready. Kumi checks automatically and notifies you when it's done. When something is stuck, the domain list in the Library and the setup guide say where. **How to fix** or **How to resolve** opens the setup guide, and **See detailed steps** next to it opens the matching heading on this page. Each heading is the exact text on screen.
+Publishing landing pages on your own domain (such as `lp.brand.com`) takes three steps: **Add domain** under **Library → Domain**, add one TXT and one CNAME record in DNS as the setup guide shows, then wait for Kumi to verify them and issue the certificate. If the domain is already in use (it points to another site), Kumi switches to a no-downtime flow: add only TXT records first, and switch the CNAME once the certificate is ready. Kumi checks automatically and notifies you when it's done. When something is stuck, the domain list in the Library and the setup guide say where. **How to fix** or **How to resolve** opens the setup guide, and **See detailed steps** next to it opens the matching heading on this page. Each heading is the exact text on screen. For why to use your own domain and the full steps to add one and publish, see [Publish landing pages on your own domain](/en/apps/custom-domains/).
 
 Only you can change DNS at your domain provider; Kumi can't do that step for you. Checking, issuing the certificate and recovering are automatic. Check these 3 things first:
 
@@ -213,6 +213,7 @@ For agents: error code `profile_has_domains`; `details.domains` lists each domai
 
 ## Related articles
 
+- [Publish landing pages on your own domain](/en/apps/custom-domains/): adding a domain, DNS, publishing, changing addresses and the domain details
 - [Turn ad clicks into results with landing pages](/en/apps/landing-pages/): picking a domain when publishing, and what happens to the old address when you change it
 - [Import Ptengine profiles](/en/data/ptengine-profiles/): profiles, tracked domains and the tracking code
 - [Error codes](/en/dev/ref/errors/)

@@ -4,7 +4,7 @@ description: Sign in to Ptengine once in Kumi and import the profiles (tracked s
 type: how-to
 audience: human
 assets: [connection, ontology]
-capabilities: [D15]
+capabilities: [D15, D16]
 philosophy: [answer-first, your-permissions, everything-is-an-asset]
 roles: [owner, editor]
 verified: 2026-11-22@c198fe24
@@ -35,6 +35,8 @@ Compared with [Connect Ptengine](/en/data/ptengine/) (via MCP, authorized per ac
    If the shared ontology has no Ptengine data yet (for example you made landing pages or forms first, so it only has the types they added), the import also applies the Ptengine data pack: if nobody has built the ontology yet, it's connected with default definitions right away, and the home page shows "Ptengine connected — ask away", just like a new workspace; if the ontology was built by someone, the pack goes into the ontology draft with "The site is selected and the Ptengine data pack has been added to the ontology draft: review and publish N changes in the ontology, then data can come from Ptengine" — click **Review in ontology** and publish.
    When you imported just one, there's **Open profile**.
 
+   This step is also a setup checklist: Kumi gets the ontology, tracking code, domains and new analytics ready in the background and marks the items that need you; see [Finish setup after importing a profile](/en/data/ptengine-setup/).
+
 ## What Kumi does, what you do
 
 | Kumi does | You do |
@@ -54,7 +56,7 @@ Open a profile in the Library:
 - **Connection status**: **Connected** ("Connected with the Ptengine account {email}; the credential renews automatically"), or **Needs reconnecting** with the reason (the credential expired, or Ptengine no longer accepts it — the account may have changed its password, been deactivated, or lost access to the profile).
 - **Profile ID** (copyable), **Region** (Global (EN) / Japan (JP)), **Time zone**, **Connected account**, **Last connected**.
 - **Tracked domains**: from Ptengine — only visits on these domains are tracked. To add or remove one, change it in the profile settings in Ptengine. The list updates when you reconnect, import this profile again, or click **Added in Ptengine, check again** on a domain, and the Ptengine registration of the domains assigned to this profile is recalculated with it.
-- **Setup**: how far the things Kumi does in the background after import have got — putting the Ptengine data pack into the ontology, assigning existing domains with the same root domain to this profile, and checking whether the new analytics is enabled. Anything unfinished can be retried item by item; you can also click **Continue in chat**, or just tell Kumi "finish setting up X": Kumi reads this checklist, retries what can be retried, and tells you what's left. Withdrawing an automatic assignment and reconnecting are still done here and in the profile details.
+- **Setup**: how far the things Kumi does in the background after import have got — connecting the ontology to Ptengine data, the tracking code, a suggested domain for landing pages, assigning existing domains with the same root domain to this profile, and checking whether the new analytics is enabled. Handle the items marked "Needs you", retry unfinished ones item by item, or click **Continue in chat**. What each item means and what to do: [Finish setup after importing a profile](/en/data/ptengine-setup/).
 - **Tracking tag**: add it to the `<head>` of every page on the site so Ptengine can track visits, clicks, and heatmaps; click **Copy code**.
 - **Used in**: which ontology uses it as its Ptengine data source; if none, "Choose this profile as the "Ptengine site" in the ontology settings to use it".
 - **Open in Ptengine**.
@@ -123,6 +125,7 @@ Yes. Run **Import Ptengine profiles…** again and sign in with the other accoun
 
 ## Related articles
 - [Connect Ptengine](/en/data/ptengine/)
+- [Finish setup after importing a profile](/en/data/ptengine-setup/)
 - [Connections: integrations, MCP, data packs, read and write](/en/data/connections-overview/)
 - [What is an ontology: helping Kumi understand your business](/en/ontology/what-is-ontology/)
 - [Add code tags to landing pages](/en/apps/landing-page-code/)

@@ -16,7 +16,7 @@ Why it works this way: version B isn't a separate page but a revision branch of 
 
 :::note[Before you start]
 - **Who can do this**: **Editors** and above who can edit the landing page. Publishing, changing traffic, stopping and rolling out also need edit access to the Ptengine profile behind the page's domain. People who can only view the page can see the test and its results but can't change them.
-- **The page must be on your own domain**: the page is already [published to your domain](/en/apps/landing-pages/), the domain belongs to a Ptengine profile, and the profile is connected (see [Import Ptengine profiles](/en/data/ptengine-profiles/)). Pages on a Kumi address can't be A/B tested, because Ptengine does the split in your visitors' browsers on your site.
+- **The page must be on your own domain**: the page is already [published to your domain](/en/apps/custom-domains/), the domain belongs to a Ptengine profile, and the profile is connected (see [Import Ptengine profiles](/en/data/ptengine-profiles/)). Pages on a Kumi address can't be A/B tested, because Ptengine does the split in your visitors' browsers on your site.
 - **The profile's Ptengine plan includes A/B tests.**
 - **One test per page at a time**: start the next one after the current test has ended (rolled out, original kept, or stopped) or been deleted.
 :::
@@ -50,7 +50,7 @@ Kumi creates the test, edits version B and writes the hypothesis right away (non
 
 - **Publish page**: the landing page's **Publish** page has an **A/B test** section that says "Test a change before you commit…" along with which profile and address the test will use. Click **New A/B test**.
 - **Editor**: in the top bar, **⋯ → New A/B test**.
-- **Block data suggestions**: every suggestion on the card the AI writes from your block data has **Make an A/B test**. When you're not sure whether to adopt a suggestion outright, use it to create a test: version B already contains the suggested change, and the test name and hypothesis come from the suggestion.
+- **Block data suggestions**: every suggestion on the card the AI writes from your [section data](/en/apps/block-data/) has **Make an A/B test**. When you're not sure whether to adopt a suggestion outright, use it to create a test: version B already contains the suggested change, and the test name and hypothesis come from the suggestion.
 
 If the page isn't ready, the entry point is still there with a line explaining why. Clicking it opens a dialog whose title says exactly what's in the way (for example "Publish the page to your domain first", "This profile can't publish A/B tests yet", "The profile needs to be reconnected"), with the button that fixes it: **Publish to my domain**, **Upgrade in Ptengine**, **Check again** and so on. If it isn't something you can fix, the dialog says who can.
 
@@ -158,7 +158,7 @@ People who can't see the landing page can't find its test conclusions either, an
 
 ## How it relates to Ptengine
 
-- The A/B test is created in the Ptengine profile behind the page's domain, and Ptengine splits the traffic and calculates the win probability. In Ptengine it's an experience record with an A/B test, named after your test in Kumi.
+- The A/B test is created in the Ptengine profile behind the page's domain, and Ptengine splits the traffic and calculates the win probability. In Ptengine you'll find an A/B test record with the same name as your test in Kumi.
 - Profiles on Ptengine's list for the new A/B tests use the new version; all others use Ptengine 4.0 A/B tests. This is decided when the test is created and doesn't change. Both look and are judged the same way in Kumi.
 - Kumi's winner criteria are stricter than win probability alone: each version needs at least 100 visitors, at least the set number of conversions and the set number of days, plus the win probability threshold, before a winner is called. Ptengine's own reports follow its rules; the Kumi panel doesn't compare against them item by item.
 - After a rollout, the test in Ptengine is stopped and the page itself is the winning version — it no longer depends on swapping content in the browser, which is better for loading speed and search engines.
@@ -168,7 +168,7 @@ People who can't see the landing page can't find its test conclusions either, an
 
 <details><summary>"New A/B test" says "Publish the page to your domain first"?</summary>
 
-Ptengine splits the traffic in your visitors' browsers on your own site, so A/B tests only run on your own domain. Click **Publish to my domain** in the dialog, pick your domain in the address row and publish once, then come back. If you haven't connected a domain yet, add one in the Library first; see [Turn ad clicks into results with landing pages](/en/apps/landing-pages/).
+Ptengine splits the traffic in your visitors' browsers on your own site, so A/B tests only run on your own domain. Click **Publish to my domain** in the dialog, pick your domain in the address row and publish once, then come back. If you haven't connected a domain yet, add one in the Library first; see [Publish landing pages on your own domain](/en/apps/custom-domains/).
 </details>
 
 <details><summary>It says "This profile can't publish A/B tests yet"?</summary>

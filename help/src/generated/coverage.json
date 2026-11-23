@@ -1087,6 +1087,17 @@
       ]
     },
     {
+      "id": "D16",
+      "name": "导入 Ptengine 档案后的初始化清单：档案与凭证、本体数据包、追踪代码、推荐域名、同一主域已有域名自动归属与撤回、Kumi 地址上的页面、新版分析检查、重试、在对话里接着完成、档案详情「初始化」卡",
+      "audience": "both",
+      "concept": [
+        "data/ptengine-profiles"
+      ],
+      "how_to": [
+        "data/ptengine-setup"
+      ]
+    },
+    {
       "id": "P01",
       "name": "应用是什么、全部应用页（探索 / 我的 / 已安装）",
       "audience": "both",
@@ -1285,6 +1296,9 @@
       "concept": [
         "apps/landing-pages"
       ],
+      "how_to": [
+        "apps/custom-domains"
+      ],
       "troubleshooting": [
         "troubleshoot/domains"
       ]
@@ -1309,6 +1323,17 @@
       ],
       "how_to": [
         "apps/onsite-messaging"
+      ]
+    },
+    {
+      "id": "P20",
+      "name": "落地页区块数据：编辑器区块数据层（打开方式、每块曝光率 / 平均停留 / 流失率 / 转化率、标红、设备、时间范围与看上一版、转化目标、刷新、状态提示与未就绪说明）、AI 按区块数据给建议（证据、看改动、采用与撤回、做成 A/B 测试、先按页面内容给建议）、区块数据进本体与提醒",
+      "audience": "human",
+      "concept": [
+        "apps/landing-pages"
+      ],
+      "how_to": [
+        "apps/block-data"
       ]
     },
     {

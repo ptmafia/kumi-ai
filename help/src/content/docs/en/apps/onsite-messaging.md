@@ -17,7 +17,7 @@ Why it works this way: an on-site message is an asset in the Library, next to yo
 :::note[Before you start]
 - **Who can do this**: workspace **Editors** and above with edit access to the on-site message; publishing, updating and stopping also need edit access to its Ptengine profile. On-site messages are visible to workspace members by default (the team should know what visitors are being told), and you can change that.
 - **You need a Ptengine profile**: popups and sticky bars are shown by the profile's tracking code in the visitor's browser, so [import a Ptengine profile](/en/data/ptengine-profiles/) first. With no profile, none of the entry points appear.
-- **Where it runs**: Kumi landing pages must be [published to your domain](/en/apps/landing-pages/) and the domain must belong to the profile. Pages on your own site need the profile's tracking code. You can always draft first; Kumi checks before publishing.
+- **Where it runs**: Kumi landing pages must be [published to your domain](/en/apps/custom-domains/) and the domain must belong to the profile. Pages on your own site need the profile's tracking code. You can always draft first; Kumi checks before publishing.
 - **The profile's Ptengine plan includes on-site messaging**. Segment targeting and page-event triggers need the matching plan features; if they're missing, Kumi explains and offers an alternative.
 :::
 

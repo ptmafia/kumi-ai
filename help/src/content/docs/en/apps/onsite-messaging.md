@@ -102,7 +102,7 @@ A few notes:
 
 Drafts and stopped messages save as you change them (undo step by step with ⌘Z or **Undo**). For a live message, changes stay local: a bar at the bottom lists what hasn't gone live, and **Update delivery…** makes it reach visitors after you confirm; or **Discard changes**.
 
-Conflicts show up on the right: if the same page already has a live popup for the same group (or all visitors), you're told both may show in one visit; **Stagger: show this one at half scroll** (or on exit intent) separates them in one click. If the same page already has a sticky bar in the same position, you can't publish and get **Move to bottom** / **Open that one**. Anything still missing before publishing (the plan lacks segment targeting, your site lacks the code, the page isn't on your domain) is listed on the right with a button.
+Conflicts show up on the right: if the same page already has a live popup for the same group (or all visitors), you're told both may show in one visit; **Stagger: show this one at half scroll** (or on exit intent) moves this one's timing so the two no longer overlap. If the same page already has a sticky bar in the same position, you can't publish and get **Move to bottom** / **Open that one**. Anything still missing before publishing (the plan lacks segment targeting, your site lacks the code, the page isn't on your domain) is listed on the right with a button.
 
 ### 4. Publish, update delivery, stop
 
@@ -169,7 +169,7 @@ Set **Type** to **On-site messaging** in the Library to get dedicated columns: *
 
 <details><summary>Why can't a popup have a full-screen mask on phones?</summary>
 
-Search engines rank down pages with intrusive interstitials on mobile, and visitors dislike them. Phones get a small bottom popup by default; the pre-publish checks block a full-screen mask on phones, and **Checks** turns it into a bottom popup in one click.
+Search engines rank down pages with intrusive interstitials on mobile, and visitors dislike them. Phones get a small bottom popup by default; the pre-publish checks block a full-screen mask on phones, and **Checks** can switch it to a bottom popup.
 </details>
 
 <details><summary>My site has the code, but Kumi says it isn't there?</summary>

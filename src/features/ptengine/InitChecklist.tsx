@@ -179,7 +179,7 @@ function rowsOf(v: PtengineInitView, h: Handlers, busyKey: string | null, opts: 
         tone: "info",
         title: t("{host} 已改回「未归属档案」", { host: a.unicode }),
         desc: a.pages ? t("上面的页面会重新部署、去掉追踪代码") : undefined,
-        actions: v.canUndo ? [{ label: busyKey === key ? t("正在撤销…") : t("撤销"), run: () => h.undo(a.domainId, a.unicode, true), kind: "link", disabled: busyKey === key }] : [],
+        actions: v.canUndo ? [{ label: busyKey === key ? t("正在撤销…") : t("undo::撤销"), run: () => h.undo(a.domainId, a.unicode, true), kind: "link", disabled: busyKey === key }] : [],
       });
       continue;
     }
@@ -393,7 +393,7 @@ export function InitGroups({
         else if (!redo)
           toast.success(t("{host} 已改回「未归属档案」，上面的页面会重新部署、去掉追踪代码", { host }), {
             action: {
-              label: t("撤销"),
+              label: t("undo::撤销"),
               onClick: () =>
                 void ptengineInitUndo(v.profileId, domainId, true).then(put, (e: Error) => {
                   toast.error(e.message);

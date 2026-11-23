@@ -10,7 +10,7 @@ roles: [owner, editor]
 verified: 2026-11-22@c198fe24
 ---
 
-做完这一篇，你的工作空间会有一个或几个 Ptengine 档案资产，Kumi 直接用它们回答网站的访问、来源、落地页和留资问题。例如同一个运营同时负责英国站和日本站：在 Kumi 里登录一次 Ptengine，勾上「CICA Lab UK」和「CICA Lab JP」两个档案导入；公共本体当场接上第一个档案的数据，问「上周日本站哪个落地页跳出最多」时 Kumi 直接从 Ptengine 取数。之后团队里的人能不能用这两个档案的数据，看的是它们在 Kumi 里的分享范围，不用每人各自去登录 Ptengine。
+做完这一篇，你的工作空间会有一个或几个 Ptengine 档案资产，Kumi 直接用它们回答网站的访问、来源、落地页和留资问题。例如同一个运营同时负责英国站和日本站：在 Kumi 里登录一次 Ptengine，勾上「CICA Lab UK」和「CICA Lab JP」两个档案导入；公共本体当场接上第一个档案（英国站）的数据；问「上周日本站哪个落地页跳出最多」这种另一个档案的问题时，Kumi 用「查 Ptengine」按日本站那个档案直接取数（本体一次只接一个档案，要让本体换成日本站，在本体设置里换，见下文）。之后团队里的人能不能用这两个档案的数据，看的是它们在 Kumi 里的分享范围，不用每人各自去登录 Ptengine。
 
 和 [连接 Ptengine](/zh/data/ptengine/)（走 MCP、按账号授权）比，导入档案是更直接的接法：Ptengine 是 Kumi 的同门产品，Kumi 直接调 Ptengine 的读接口，不需要另装工具、选工具。档案成为资产后（见 [一切都是资产](/zh/philosophy/everything-is-an-asset/)），它能进目录、能分享、能在资产库里看到连接状态；Ptengine 登录只用在导入这一刻，之后谁能看、能用，全部按 Kumi 的权限来（见 [一个 Kumi，按你的权限做事](/zh/philosophy/your-permissions/)）。导入后本体当场就能答，不用先搭一整套东西（见 [先答后建](/zh/philosophy/answer-first/)）。
 

@@ -107,7 +107,7 @@ function ForwardSection({ record, canEdit, onRecord }: { record: FormRecord; can
         disabled={!canEdit || busy || (!cur.enabled && (!f.url.trim() || !urlOk))}
         onChange={(v) => void commit({ ...f, enabled: v }, v ? t("已开启转发") : t("已关闭转发"))}
       />
-      <SettingRow label={t("地址")} htmlFor="forward-url">
+      <SettingRow label={t("url::地址")} htmlFor="forward-url">
         <Select value={f.method} disabled={!canEdit} onValueChange={(v) => setF({ ...f, method: v as Forward["method"] })}>
           <SelectTrigger aria-label={t("请求方法")} className="w-24">
             <SelectValue />

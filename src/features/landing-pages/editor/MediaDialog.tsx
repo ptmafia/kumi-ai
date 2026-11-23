@@ -60,7 +60,7 @@ function VideoDialog({ kind, mode, onClose, onPick }: { kind: MediaKind | null; 
               submitUrl();
             }}
           >
-            <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://" aria-label={t("地址")} data-lp-media-url />
+            <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://" aria-label={t("url::地址")} data-lp-media-url />
             <Button type="submit" variant="secondary" disabled={!url.trim()}>
               {t("用这个地址")}
             </Button>

@@ -9,7 +9,7 @@
 //   自动归属的结果记在域名行上（domains.profileAssignedVia = auto_init / At / By）：人为解绑、撤回过的（profileAssignedVia = manual）不再被归回。步骤由定时任务执行：认领、心跳、崩溃接手由 scheduled_jobs 负责，另一个节点接着跑；
 //   每一步幂等（归属是条件更新、探测只读、套包只增不删），进度按 payload 条件写（被「重试」改过就收手、马上按新的再跑）。
 //   重新部署复用 lp_code_redeploy（setDomainProfileIf → applyToDomain），进度按域名读 redeployState。
-// 部分失败：哪一步失败只影响哪一步，各自「重试」。全部结束后记录保留 30 天（这期间可撤回自动归属），之后清单照样按库推导、只是不再列自动归属。
+// 部分失败：哪一步失败只影响哪一步，各自「重试」。全部结束后任务记录保留 30 天（这期间对话里能「接着完成」）；清单始终按库推导，自动归属的域名一直列着、随时可撤回 / 撤销。
 import { In, IsNull } from "typeorm";
 import { repo } from "../../db/data-source.ts";
 import { Assets, Domains, LandingPages, Memberships, PtengineProfiles, ScheduledJobs } from "../../db/entities.ts";

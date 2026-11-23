@@ -160,7 +160,7 @@ export async function handleLandingPagesApi(req: IncomingMessage, res: ServerRes
     const b = parse(z.object({ keep: z.boolean() }).strict(), await json(req, 1024));
     return send(res, await (await import("./blocks.ts")).keepBlockConfig(ctx, id, b.keep)), true;
   }
-  // 页面级热图深链（开关 PTENGINE_HEATMAP_LINK；对页面与档案 view、要登录；heatmap.ts）
+  // 页面级热图深链（开关 PTENGINE_HEATMAP_LINK；对页面 edit、对档案 view，要登录；heatmap.ts）
   if (parts.length === 3 && sub === "heatmap-link" && method === "POST") {
     const b = parse(z.object({ device: z.enum(["pc", "phone"]) }).strict(), await json(req, 1024));
     return send(res, await (await import("./heatmap.ts")).heatmapLink(ctx, id, b.device, ui)), true;

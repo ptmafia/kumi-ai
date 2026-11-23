@@ -25,7 +25,7 @@ const dict: Record<string, string> = {
   "采集域名": "Tracked domains",
   "Ptengine 里还没有登记采集域名。": "No tracked domains are registered in Ptengine yet.",
   "来自 Ptengine：只有这些域名上的访问会被采集。要增减，在 Ptengine 的档案设置里改，重新连接后这里会更新。": "From Ptengine: only visits on these domains are tracked. To add or remove one, change it in the profile settings in Ptengine; this list updates when you reconnect.",
-  "追踪代码": "Tracking tag",
+  "追踪代码": "Tracking code",
   "放进网站每个页面的 <head> 里，Ptengine 才能采集访问、点击和热图。": "Add it to the <head> of every page on the site so Ptengine can track visits, clicks, and heatmaps.",
   "本体的 Ptengine 数据源": "Ptengine data source for the ontology",
   "还没有本体用它取数。在本体设置里把「Ptengine 站点」选成这个档案就能用上。": "No ontology gets data from it yet. Choose this profile as the \"Ptengine site\" in the ontology settings to use it.",

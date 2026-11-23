@@ -89,10 +89,10 @@ Domains already in your workspace that aren't assigned to any profile and share 
 - "It shares the root domain cicalab.jp, so it was assigned to this profile automatically. Adding the tracking code to its pages (2)" → when done, "Its pages now include the tracking code".
 - If some pages didn't get it, the row says "Pages that didn't get the tracking code: N — retry from the domain details" and has **Retry update** (with many pages it works in batches and shows **Continue updating**).
 - If the domain isn't connected yet, it says "It isn't connected yet — it takes effect once DNS is set up as the guide shows", with **View setup guide**.
-- If you don't want it: click **Withdraw**. The domain goes back to "No profile", and its pages are redeployed without the tracking code. After withdrawing, **Revoke** puts it back. Domains you've withdrawn, or whose profile you changed yourself, are never auto-assigned again.
+- If you don't want it: click **Withdraw**. The domain goes back to "No profile", and its pages are redeployed without the tracking code. After withdrawing, **Undo** puts it back. Domains you've withdrawn, or whose profile you changed yourself, are never auto-assigned again.
 - If someone moved it to another profile in the domain details after setup, the row says "lp.cicalab.jp was moved to another profile". You can't undo that here; change it back in the domain details.
 
-Only domains the importer can edit are assigned; the rest are skipped. You can withdraw and revoke in this checklist at any time, and a domain's profile can also be changed directly in its details.
+Only domains the importer can edit are assigned; the rest are skipped. You can withdraw and undo in this checklist at any time, and a domain's profile can also be changed directly in its details.
 
 ### Pages on Kumi addresses
 

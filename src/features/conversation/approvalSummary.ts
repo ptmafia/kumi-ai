@@ -127,7 +127,7 @@ const ACTION_FIELD_LABEL: Record<IntegrationActionField, string> = {
   title: msg("名称"),
   description: msg("说明"),
   method: msg("请求方式"),
-  path: msg("地址"),
+  path: msg("field::地址"),
   input: msg("参数"),
   query: msg("查询参数"),
   effect: msg("读写"),

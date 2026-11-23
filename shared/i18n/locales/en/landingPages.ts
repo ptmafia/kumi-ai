@@ -129,5 +129,7 @@ const dict: Record<string, string> = {
   "这一版没有上线过": "This version was never live.",
   "看以前的版本时只能看它在线的那段时间": "For an earlier version, you can only view the period it was live.",
   "时间范围最长 {n} 天": "The date range can be at most {n} days.",
+  // 网址意义上的「地址」（落地页发布页地址小节、图片网址、表单转发网址、本体落地页的网址属性）；不带语境的「地址」是开票地址
+  "url::地址": "Address",
 };
 export default dict;

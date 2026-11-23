@@ -135,7 +135,7 @@ export function AddressSection({
 }) {
   if (!domains.data)
     return (
-      <Section title={t("地址")} description={t("PC 与手机同一个地址，按屏幕宽度切换。")}>
+      <Section title={t("url::地址")} description={t("PC 与手机同一个地址，按屏幕宽度切换。")}>
         {domains.error ? (
           <p role="alert" className="m-0 flex flex-wrap items-center gap-2 text-caption text-err-fg" data-lp-address-load-error>
             {t("地址设置没取到：{error}", { error: domains.error })}
@@ -344,7 +344,7 @@ function DomainAddress({
       else
         toast.success(t("地址已改好"), {
           action: {
-            label: t("撤销"),
+            label: t("undo::撤销"),
             onClick: () =>
               void (async () => {
                 let back: Awaited<ReturnType<typeof changeLandingAddress>> | null = null;
@@ -402,7 +402,7 @@ function DomainAddress({
   const attention = record.domain && selected?.id === current && selected.status === "attention" ? selected : null;
   const profileOf = domainView?.profile ?? null;
   return (
-    <Section title={t("地址")} description={t("PC 与手机同一个地址，按屏幕宽度切换。")}>
+    <Section title={t("url::地址")} description={t("PC 与手机同一个地址，按屏幕宽度切换。")}>
       <div ref={rowRef} className="flex min-w-0 scroll-mt-20 flex-col gap-2" data-lp-address data-lp-address-mode="domain">
         {canEdit && (
           <DomainPathField
@@ -649,7 +649,7 @@ function KumiAddress({ record, canEdit, onRecord }: { record: LandingPageRecord;
   const moving = published && record.host !== record.planned.host;
   return (
     <Section
-      title={t("地址")}
+      title={t("url::地址")}
       description={published ? t("PC 与手机同一个地址，按屏幕宽度切换。") : t("发布后在这个地址打开；PC 与手机同一个地址。")}
       actions={
         canEdit && (

@@ -48,7 +48,7 @@ export function pageType(locale: Locale = "zh"): ObjectTypeDef {
     properties: [
       p(locale, "page_id", "identifier", msg("落地页编号"), msg("落地页在 Kumi 资产库里的编号。"), { required: true }),
       p(locale, "name", "text", msg("名称"), msg("落地页的名字。"), { required: true, index: true }),
-      p(locale, "url", "link", msg("地址"), msg("落地页发布后的网址。")),
+      p(locale, "url", "link", msg("url::地址"), msg("落地页发布后的网址。")),
       p(locale, "version", "number", msg("当前版本"), msg("线上的是第几版。"), { min: 0 }),
       p(locale, "published_at", "datetime", msg("发布时间"), msg("最近一次发布的时间。")),
       p(locale, "online", "boolean", msg("是否在线"), msg("页面现在能不能打开（下线后为否）。")),

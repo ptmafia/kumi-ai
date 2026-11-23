@@ -61,7 +61,7 @@ export function DomainRouting({ view, onView }: { view: DomainView; onView: (v: 
       });
       toast.success(done(v), {
         action: {
-          label: t("撤销"),
+          label: t("undo::撤销"),
           onClick: () =>
             void setDomainRouting(view.id, undo).then(
               (back) => {

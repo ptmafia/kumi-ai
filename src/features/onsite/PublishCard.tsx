@@ -192,7 +192,10 @@ export function PublishCard({ plan, blockingSlot }: { plan: OnsitePlan; blocking
               {profile && (
                 <Field label={t("档案")}>
                   <span data-user-content>{profile.name}</span>
-                  <span className="block text-ink-3">{t(ONSITE_CARD_NOTE.quota, { name: profile.name })}</span>
+                  <span className="block text-ink-3" data-onsite-quota>
+                    {t(ONSITE_CARD_NOTE.quota, { name: profile.name })}
+                    {plan.quota?.limit != null && plan.quota.limit >= 0 && t("（本月已用 {used} / {limit} 人）", { used: (plan.quota.used ?? 0).toLocaleString(), limit: plan.quota.limit.toLocaleString() })}
+                  </span>
                 </Field>
               )}
             </dl>

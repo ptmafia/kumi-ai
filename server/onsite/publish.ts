@@ -608,7 +608,8 @@ async function publishPlanOf(ctx: Context, ids: string[], ui: Locale): Promise<{
     prepared.push(await prepareItem(ctx, row, name, ui, null));
   }
   const blocking = [...(await commonBlocks(ctx, ui)), ...prepared.flatMap((p) => p.blocking)];
-  const quota = prepared.length === 1 ? prepared[0]!.quota : null;
+  // 配额按档案：批量里都是同一个档案时照样给（卡上「本月已用 N / M 人」），跨档案时不给数字
+  const quota = prepared.length && prepared.every((p) => p.profile.id === prepared[0]!.profile.id) ? prepared[0]!.quota : null;
   const plan: Omit<OnsitePlan, "fingerprint"> = {
     action: "publish",
     items: prepared.map((p) => p.item),

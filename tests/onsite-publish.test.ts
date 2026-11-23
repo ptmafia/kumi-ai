@@ -751,6 +751,7 @@ test("batch publish from plan lists N items：企划里给几个画像各建一�
   const p = (await publishPlan([a, b])).body;
   assert.equal(p.items.length, 2);
   assert.deepEqual(p.items.map((x: any) => x.copy), ["换季泛红？先用 7 天再说", "CICA 92%，检测报告可查"]);
+  assert.ok(p.quota && "limit" in p.quota, "同一个档案的批量卡也带月投放人数配额（卡上写本月已用 / 上限）");
   assert.equal((await app.request("/onsite-messages/publish", "POST", { ids: [a, b], fingerprint: p.fingerprint })).status, 200);
   assert.equal((await pump(a)).status, "live");
   assert.equal((await pump(b)).status, "live");

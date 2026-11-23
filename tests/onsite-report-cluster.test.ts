@@ -134,8 +134,21 @@ test("daily sync writes ontology once across nodes", T, async () => {
   await until(async () => ((await dailyOf(a.id)).length === days.length ? true : undefined), 120_000, "日成绩写满 5 天");
   await until(async () => ((await repo(E.OnsiteMessages).findOneBy({ id: q.id }))?.quietAt ? true : undefined), 60_000, "没曝光的那条记下了 quietAt");
   const quietAt = (await repo(E.OnsiteMessages).findOneBy({ id: q.id }))!.quietAt;
-  // 再跑几轮（每 2 秒一次，两个节点都在认领）
-  await sleep(8_000);
+  // 再跑几轮，两个节点都在认领。按事件等、不按时间睡：任务每 2 秒到点，但调度器空闲时 30 秒才轮询一次（IDLE_POLL_MS），到点的任务要等某个节点下一次轮询才认领；
+  // 报告又在每个节点上按「这条 + 这段日期」缓存 10 分钟（线上日成绩每小时一次，每次都是新读）——观察期间不停让这两条的缓存失效（跨节点），
+  // 等到每条都又真读了 Ptengine 几次，下面的「不重复」「不重叠」才有东西可看
+  const readsOf = (id: string) => metricsCalls(before).filter((c) => c.body?.variables?.where?.engageID === id).length;
+  const a0 = readsOf(a.engageId);
+  const q0 = readsOf(q.engageId);
+  await until(
+    async () => {
+      await invalidateLiveScope(ws, `onsite:${a.id}`);
+      await invalidateLiveScope(ws, `onsite:${q.id}`);
+      return readsOf(a.engageId) >= a0 + 2 && readsOf(q.engageId) >= q0 + 2 ? true : undefined;
+    },
+    180_000,
+    "两条都又同步了两轮",
+  );
   assert.equal((await dailyOf(a.id)).length, days.length, "触达日成绩不重复");
   assert.equal((await repo(E.OntoObjects).find({ where: { workspaceId: ws, type: ONSITE_TYPE } })).map((o) => JSON.parse(o.value)).filter((v: any) => v.onsite_id === a.id).length, 1);
   assert.equal((await repo(E.OnsiteMessages).findOneBy({ id: q.id }))!.quietAt, quietAt, "没有曝光只记一次");
@@ -143,7 +156,6 @@ test("daily sync writes ontology once across nodes", T, async () => {
     const xs = metricsCalls(from).filter((c) => c.body?.variables?.where?.engageID === id).map((c) => c.at!).sort((x, y) => x - y);
     return xs.some((t, i) => i > 0 && t - xs[i - 1]! < 1_400);
   };
-  assert.ok(metricsCalls(before).length >= 4, "两个节点都在跑同步");
   assert.equal(overlapped(a.engageId, before), false, "同一条的同步同一时刻只有一个节点在跑");
   assert.equal(overlapped(q.engageId, before), false);
   // 跑到一半认领它的节点被杀：另一个节点回收过期认领接着写，对象不重复

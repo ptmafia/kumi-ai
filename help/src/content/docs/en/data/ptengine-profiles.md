@@ -17,7 +17,7 @@ Compared with [Connect Ptengine](/en/data/ptengine/) (via MCP, authorized per ac
 :::note[Before you start]
 - **Who can do this**: workspace **Owners** and **Editors** can import (the Library's **New** menu only shows for them). Reconnecting needs manage access to the profile (whoever imported it, or someone it's shared with as "Can manage"). Using a profile's data only needs being able to see it.
 - **You need**: the email and password of a current Ptengine account. If you sign in to Ptengine with Google, set a password in Ptengine first; legacy Ptengine Insight accounts can't be used.
-- **Reads data, writes only for Kumi landing pages**: Kumi reads Ptengine data. The only things it writes to Ptengine concern Kumi landing pages — a page's block configuration when the page is published to the profile's domain, and A/B tests you confirm on a confirmation card (see [Run an A/B test on a landing page](/en/apps/ab-tests/)). Other pages on your site, pop-ups and the profile's tracking settings aren't changed.
+- **Reads data, writes only what Kumi made**: Kumi reads Ptengine data. The only things it writes to Ptengine are things made in Kumi — a page's block configuration when the page is published to the profile's domain, A/B tests you confirm on a confirmation card (see [Run an A/B test on a landing page](/en/apps/ab-tests/)), and on-site messages you confirm for delivery (popups and sticky bars made in Kumi; see [Say different things to different people with on-site messaging](/en/apps/onsite-messaging/)). Other pages on your site, popups you built yourself in Ptengine and the profile's tracking settings aren't changed.
 - You sign in on the Kumi web page; API keys can't import.
 :::
 
@@ -97,7 +97,7 @@ When Ptengine refuses a renewal (for example, the importer changed their passwor
 - **Profiles in Trash can't be used**: after restoring, no reconnect is needed (unless the credentials expired meanwhile).
 - **Site not imported**: if the site chosen in ontology settings isn't an imported profile and there's no MCP connection, you're told to "Import it from the asset library (New → Import Ptengine profiles), or switch to an imported site in the ontology settings".
 - **Tracking tag**: when a Kumi landing page is published to a domain that belongs to the profile, the profile's tracking tag is added automatically — you don't need to place it. Pages on your site that Kumi didn't make still need it installed as Ptengine describes.
-- **Only the landing page side can be changed through Kumi**: block configuration (written when you publish) and A/B tests (every step needs your confirmation). Domain registration, profile settings, and experiences and pop-ups on other pages of your site can't be changed through Kumi yet.
+- **Only what Kumi made can be changed through Kumi**: landing page block configuration (written when you publish), A/B tests and on-site messages (starting, updating and stopping delivery all need your confirmation). Domain registration, profile settings, other pages of your site themselves, and popups you built yourself in Ptengine can't be changed through Kumi yet.
 
 ## FAQ
 

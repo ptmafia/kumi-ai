@@ -7,7 +7,7 @@ assets: [app, ontology]
 capabilities: [P19]
 philosophy: [one-gate, assets-as-context, everything-is-an-asset]
 roles: [owner, editor]
-verified: 2026-11-23@76abfa79
+verified: 2026-11-24@c20abec3
 ---
 
 After this page you can show the right line, at the right moment, to a specific group of visitors on your landing pages or site. For example: the ontology says only 300 CICA trial kits are left, and the "Seasonal sensitive · returning, not claimed" segment came back 1,240 times this week but rarely claimed. On the CICA trial page, when they're about to leave, a popup says "This batch of trial kits is saved for you" with a short email form. You say one sentence, AI drafts it, you take a look and publish. Ptengine decides in the visitor's browser who belongs to the segment and when to show it, so only they see it.
@@ -31,7 +31,9 @@ In a landing page's AI panel, a plan session or any conversation:
 
 > Publish this popup.
 
-Kumi creates drafts and changes copy, audience and rules directly (nothing reaches visitors, and it can be undone). Publishing, updating delivery and stopping show a confirmation card in the conversation that says who sees it, on which pages and when; nothing happens until you click—even if you turned on auto-approve in **Kumi assistant** settings.
+> How did this popup do this week?
+
+Kumi creates drafts, changes copy, audience and rules, and reads the data directly (nothing reaches visitors, and it can be undone). Everything to do with delivery—starting it, updating it, stopping it, retrying or abandoning a step that got stuck, ending an A/B test—plus deleting, shows a confirmation card in the conversation that says who sees it, on which pages and when; nothing happens until you click, even if you turned on auto-approve in **Kumi assistant** settings. When you ask Kumi to stop a message, it doesn't record a learning by default; only when you say something like "stop it and record how it did" does it tick **Record a learning when stopping** on the stop card. You can also tick or untick it yourself on the card and add a note.
 
 ## What Kumi does and what you do
 
@@ -68,6 +70,8 @@ For all personas, the dialog lists them with checkboxes; **Generate N drafts** w
 
 Drafts don't reach visitors and can be deleted.
 
+**Kumi also suggests them**: when the ontology has something worth telling visitors, Home "Today" shows an **On-site message ideas** card—a featured product you track is running low, or a seasonal theme just started—as long as a related Kumi landing page is live on your domain and doesn't already have an on-site message. The card says which page, who (the persona from the page's source plan that's linked to a segment, otherwise all visitors), the one-liner and the evidence. The copy only says stock is running low, never a count (stock keeps changing, so a number would soon be wrong). While the stock alert for the same product is showing (its main button is **Prepare to pause** for the ads), this card doesn't appear, so you're never pausing ads and promoting the product at once. Only **Generate draft** creates a draft and has AI write it; nothing is published automatically, and publishing still needs your confirmation. **Not needed** hides it for today. If a message created from such a card is live when the product sells out, "Today" says "“X” sold out, but on-site message “Y” is still promoting it", and **Stop it** has Kumi show a stop confirmation card—it never stops on its own.
+
 ### 2. Creative: edit the popup itself
 
 The editor is the same as the landing page editor: tabs **Creative | Targeting** at the top (plus **Data** once it has run) and **Publish…** on the right.
@@ -92,7 +96,7 @@ A few notes:
 - **On exit intent** only works on desktop; on phones it shows after a dwell time instead, and the screen says so.
 - If a **plan persona** isn't linked to a Ptengine segment yet, click **Let AI suggest segments**: AI compares the persona's JTBD with the profile's segments, picks at most two and says why each fits; if none does, use **Build from the persona**. **Use it and link it to the persona** records the link in the plan (you can undo it) so next time the persona uses it directly. **Rule-based segments** only use conditions Kumi can translate exactly (new or returning, source and UTM, landing page, device, country or region); for anything finer, create a segment in Ptengine and pick it here.
 - **When something happens on the page**: on publishing, Kumi republishes the page with a small trigger snippet and removes it again after stopping.
-- When the **goal** is the Kumi form in the popup, it's counted from responses Kumi receives (attributed to this message), not in the Ptengine campaign report.
+- When the **goal** is the Kumi form in the popup, it's counted from responses Kumi receives (attributed to this message), not in the Ptengine campaign report. When it's a Kumi form that's already on the page (not in the popup), it's tracked as a Ptengine conversion goal that counts submissions of any Kumi form on that page. The confirmation card says which applies.
 - When drafting, AI suggests timing, frequency and devices from this message's audience, page, format and real data, and applies them for you. **Why AI suggests this** on the right shows the reasoning; **Restore my settings** goes back to what you had, and you can **Apply suggestion** again later.
 - If the copy asks visitors to leave an email or sign up, AI puts one of your published Kumi forms in the popup; without a suitable form, the copy doesn't make that promise.
 
@@ -108,6 +112,13 @@ To change copy, audience or rules while it's live, use **Update delivery…** in
 
 If someone changed the message's settings directly in Ptengine, the top bar says **Changed in Ptengine** and offers two fixes: republish with Kumi's settings, or update Kumi to match Ptengine.
 
+**When a page moves or goes offline**, on-site messages delivered on a Kumi landing page follow the page, without asking you again:
+
+- **New address** (for example from the Kumi address to your domain, or a new path): messages on the page update their delivery to the new address automatically, acting as the person who last confirmed publishing or updating the message (or the person who changed the page, if that person has left the workspace).
+- **Taken offline**, or moved off your domain: messages delivered only on this page stop automatically (data is kept and you can **Restart…** later); messages also delivered on other pages just drop this page and keep running.
+
+The landing page's take-offline confirmation, the publish dialog and the address confirmation spell out the impact first, for example "Taking the page offline also stops 1 on-site messages delivered on it: “Reminder when form filling stalls”" or "2 on-site messages on this page will be updated to the new address: …"; when you ask Kumi to change the address in a conversation, the confirmation card says the same. If a message is in the middle of publishing or updating, it catches up once that step finishes.
+
 ### 5. Not sure? Make it an A/B test
 
 When you're not sure a popup helps at all, or which of two messages works better, don't guess. On the **Targeting** tab, below the target, turn on **Make an A/B test** and let Ptengine split visitors into two groups:
@@ -121,12 +132,36 @@ While it's live, turning the A/B test on, changing it or turning it off goes thr
 
 Once it starts, the top of the **Data** tab shows the A/B test panel: a one-line verdict (not enough data yet / waiting on win probability or days / who won) with an estimate of days left, each version's viewers, conversions, conversion rate, uplift and win probability, and progress on each winner condition. The person who created the message is notified once when a winner is found. To wrap up:
 
-- **Keep "X" and continue…**: ends the A/B test and keeps only the winning version, and the message keeps running (it doesn't stop). If you keep version B of two creatives, version B becomes the message's creative (one revision you can undo on the Creative tab; after undoing, **Update delivery** again for visitors to see it). You can't end the test while there are creative edits that aren't delivered yet: update delivery or discard them first.
+- **Keep "X" and continue…**: ends the A/B test and keeps only the winning version, and the message keeps running (it doesn't stop). If you keep version B of two creatives, version B becomes the message's creative (one revision you can undo on the Creative tab; after undoing, **Update delivery** again for visitors to see it). You can't end the test while there are changes that aren't delivered yet, or while the message has been changed in Ptengine: **Update delivery** or discard the pending changes first. You can also tell Kumi "keep version B and keep it running" and it shows a card to end the A/B test.
 - **Not showing it did better**: the message isn't helping, so the panel suggests **Stop this on-site message…** (the stop card records a learning by default). Hide itself can't be kept running.
 
-When there's enough data, the learning (who won, by how much, which version you kept) is saved to the ontology so the AI finds it when you plan or propose next time. If either version has fewer than 100 viewers, nothing is recorded, so a tiny sample doesn't skew later decisions.
+When there's enough data, the learning (who won, by how much, which version you kept) is saved to the ontology so the AI finds it when you plan or propose next time. If either version has fewer than 100 viewers, or too few conversions, nothing is recorded, so a tiny sample doesn't skew later decisions.
 
-### 6. Manage them in the Library
+### 6. Read the data and record learnings
+
+Once a message has been delivered, its editor gets a **Data** tab that answers "is this popup working for this audience?". At the top, pick **Since launch / Last 30 days / Last 7 days**; below is a row of five numbers:
+
+| Metric | How it's counted |
+|---|---|
+| **Viewers** | People who saw it (unique) |
+| **Click rate** | People who clicked a button in it ÷ viewers |
+| **Close rate** | People who closed it ÷ viewers (lower is better) |
+| **Form submissions** | Responses Kumi received from this message, with the submit rate; if the message has no Kumi form, it says so |
+| **Goal rate** | Without a goal it says "No conversion goal (set one under Delivery)"; a Ptengine conversion goal is prefixed with "Ptengine goal:" |
+
+**Where the numbers come from**, just below, explains the sources once: views, clicks and closes come from Ptengine; form submissions are the responses Kumi received (the popup's form lives in Kumi, and its responses, leads and notifications carry this message as their source); when the goal is the Kumi form in the popup, conversions = Kumi responses and don't appear in the Ptengine campaign report. So if the numbers differ from Ptengine's campaign report, go by the source stated here. Further down are **By day** (a trend once the message has run for two days, switchable to **Table**; each day counts unique people separately, so adding days exceeds the total, and Ptengine may still fill in the last two days), **By device** (desktop / mobile) and **Changes during delivery**; **Open report in Ptengine** is at the top right.
+
+Ptengine's numbers update about every hour; **Refresh data** fetches them again right away. Notices you may see:
+
+- **Not enough data yet—hold off on conclusions**: under 100 viewers the numbers will still move as more visitors arrive; watch them rather than changing things.
+- **24 hours since launch and no one has seen it**: shown only while views are still 0. Usually the page doesn't have this profile's tracking code (if it's installed through a tag manager, make sure that's published), or the page address or audience rules don't match. The creator is also notified once; as soon as there are views, the notice goes away.
+- **Click rate down N days in a row** (from 3 days): the creator is notified once as well.
+
+**Ask AI to review** reads the message's data, copy, audience and past learnings and gives one or two suggestions—swap a piece of copy, change timing or frequency, or switch to another segment—each with the numbers behind it. **Apply** makes one draft change you can undo; for a live message, visitors don't see it until you confirm **Update delivery…**. Under 100 viewers, AI doesn't review.
+
+A **learning** freezes how the message did into one sentence in the ontology, for example "To the 'returning, seasonal sensitive skin' audience, on the 'CICA page', on exit intent, showed 'Only 300 trial kits left': 3,400 viewers in 14 days, 12% click rate, 214 form submissions". Kumi finds it the next time you plan or propose. There are three ways to record one: tick **Record a learning when stopping** in the stop dialog (ticked by default in the editor; unticked by default when Kumi stops it from a conversation), **Record a learning…** by hand on the Data tab, or automatically when an A/B test ends. All need at least 100 viewers: when stopping with fewer, nothing is recorded even if ticked (the notice says why), and the manual button is disabled with "Needs 100+ views to record". If one is wrong, **Delete this learning**.
+
+### 7. Manage them in the Library
 
 Set **Type** to **On-site messaging** in the Library to get dedicated columns: **On-site messaging** (format, copy, timing and frequency), **Audience**, **Runs on**, **Last 7 days** (impressions · click rate · form submits, loaded separately) and **Status**. With several profiles you can filter by **Profile** and each row shows the profile name; with one profile it's hidden. When the numbers aren't there yet, the cell says why (not delivered yet, temporarily unavailable, waiting for the first sync). The row menu has **Targeting**, **Duplicate as draft**, **Stop delivering…** and **Move to trash** (stop a live one first). If a profile needs to be reconnected or its plan doesn't include on-site messaging, the list says so above with **Reconnect** / **Upgrade in Ptengine**.
 
@@ -145,6 +180,11 @@ If the code is installed through a tag manager (such as GTM), it isn't visible i
 <details><summary>The audience says the segment type is still a draft?</summary>
 
 Someone who can publish the shared ontology needs to publish the "Audience segment" type once; after that, the profile's Ptengine segments appear here. Until then, use **One sentence** or a **rule-based segment**.
+</details>
+
+<details><summary>I ticked "Record a learning" when stopping. Why wasn't it recorded?</summary>
+
+With fewer than 100 viewers nothing is recorded, and the notice after stopping says so—a learning from a tiny sample would skew later plans and proposals. The stop still takes effect and the data is kept. If you restart delivery and it reaches 100 viewers, use **Record a learning…** on the Data tab.
 </details>
 
 <details><summary>I want different messages for several personas on the same page.</summary>

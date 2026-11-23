@@ -32,6 +32,11 @@ export function OnsiteEditorPage({ id, tab, data, refresh }: { id: string; tab?:
   useEffect(() => void reload(), [reload]);
   const showData = hasData(view);
   const current: "creative" | "rules" | "data" = tab === "rules" ? "rules" : tab === "data" && showData ? "data" : "creative";
+  // 换到「投放」「数据」时重新读这一条：创意页签里改文案（手改或 AI）会写创意、带动这一条的 updatedAt，
+  // 投放页签存规则按 updatedAt 条件写——拿进页面时读到的旧值去存会被当成「别处改过」而没存上（Task 33 走查：AI 改完标题再换人群）
+  useEffect(() => {
+    if (current !== "creative") void reload();
+  }, [current, reload]);
   // 两版创意：按规则（投放中先看还没投出去的那一份）；结束测试正在做（只留一版）时不再给版本 B
   const effRules = rulesSchema.safeParse(pendingUpdate?.rules ?? view?.rules);
   const creativeAb = effRules.success && abOf(effRules.data)?.kind === "creative" && !view?.ab?.ending;

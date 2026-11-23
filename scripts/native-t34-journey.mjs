@@ -347,6 +347,8 @@ try {
   if (domV.ptengineReg !== "covered") {
     // CP-1 / CP-14 第 1 项：把这个主机登记进测试档案的采集域名是对测试环境的写，未授权——Kumi 照实给「需要你在 Ptengine 里登记」；这里按已登记往下走
     note(`Ptengine 采集：${domV.ptengineReg}（这个主机不在测试档案的采集域名里，Kumi 正确提示要去 Ptengine 登记；登记是测试环境写操作、未授权，按已登记继续）`);
+    await page.goto(`${BASE}/#/assets/${dom.id}`);
+    await sleep(2500);
     await shot("domain-needs-registration");
     await pgq(`UPDATE domains SET "ptengineReg" = 'covered' WHERE id = $1`, [dom.id]);
   }

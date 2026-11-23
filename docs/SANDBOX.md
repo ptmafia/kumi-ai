@@ -91,6 +91,14 @@ sandbox-runtime 不可用（平台不支持、缺依赖）时执行服务**拒�
 
 桥接 Worker 启动容器时用 `enableInternet: true`：**沙箱可以访问外网**（`npm install`、`pip install`、调用公开 API 都可以），目前**没有出站白名单**，出站也不经过 Kumi 的 `safeFetch`。容器跑在执行服务那边，访问不到 Kumi 服务端所在的内网。要限制出站需要改桥接 Worker（是否加白名单记在 [LAUNCH-CHECKLIST.md](LAUNCH-CHECKLIST.md)）。
 
+## 离线沙箱
+
+给 Kumi 自己跑不可信内容的后台任务用（现在只有落地页区块坐标测量，`server/landing-pages/block-measure.ts`；DEPLOY.md「区块坐标测量」），不给模型用：
+
+- **Cloudflare**：桥接 Worker 的第二个容器类 `MeasureSandbox`（`src/index.js`），单独的镜像 `Dockerfile.measure`（Node + chromium-headless-shell + `measure/runner.mjs`）、单独的实例规格（`basic`，1 GiB 内存），启动时 `enableInternet: false`，不注入环境变量，不开预览。
+- **本机**：本地执行器的离线会话，命令在同一个镜像的 `docker run --network none` 容器里跑（只读挂载会话目录、只有 `/tmp` 可写、内存 / 进程数 / CPU 上限、去掉全部能力、非 root；`npm run build:measure-image` 构建镜像）。只收 `argv`，`/env/close {destroy: true}` 时连会话目录一起删。
+- 离线沙箱与普通会话的 id、目录互不相通。
+
 ## 沙箱里没有哪些凭据
 
 沙箱里只有模型自己写进去的东西，以及 Kumi 同步进去的技能包、附件与应用源码。`tests/engine-sandbox-tools.test.ts` 的「凭据核查」用例覆盖 Kumi 发给执行服务的全部请求：
@@ -139,7 +147,7 @@ metadata:
 
 | 请求 | 说明 |
 |---|---|
-| `/env/open {key}` → `{envId, cwd}` | `key` 是 `workspaceId/sessionId`；同一个 key 复用同一个沙箱。`cwd` 是工作目录 `/workspace`。 |
+| `/env/open {key, offline?}` → `{envId, cwd, offline?}` | `key` 是 `workspaceId/sessionId`；同一个 key 复用同一个沙箱。`cwd` 是工作目录 `/workspace`。`offline: true` 开**离线沙箱**（见下文「离线沙箱」）：envId 带 `off--` 前缀、回应确认 `offline: true`（Kumi 没看到确认就不用）。 |
 | `/env/exec {envId, command \| argv, cwd?, env?, timeout?, maxOutputBytes?, spill?}` | `command` 经沙箱的 shell 执行；`argv`（字符串数组）直接启动 `argv[0]`，参数原样传入、不经 shell 解析，程序不存在返回 `spawn_error`。`timeout` 单位秒。成功 `{ok:true, value:{exitCode, stdout, stderr, truncated, omitted:{stdout, stderr}, spillPath?}}`；超时 / 中止 / 无法启动 `{ok:false, error:{code:"timeout"\|"aborted"\|"spawn_error"\|"unknown", message, spillPath?}}`。stdout / stderr 各自只保留尾部 `maxOutputBytes`，被截掉的头部以 `omitted.<流>: {bytes, newlines, endsWithNewline}` 报告（Kumi 据此统计输出窗口省略的量）。`spill: {afterBytes, afterLines}`：合并输出超过任一阈值时，完整输出写到沙箱里的临时文件，路径放在 `spillPath`。调用方断开连接时执行服务杀掉这条命令。 |
 | `/env/fs {envId, op, path, …}` | `op` ∈ `read` / `readLines` / `readBinary` / `write` / `append` / `truncate {size}` / `flush` / `rename` / `info` / `list` / `scan` / `exists` / `mkdir` / `remove` / `tempDir` / `tempFile` / `canonical` / `absolute` / `join`。失败 `{ok:false, error:{code, message, path?}}`，`code` 取 pi 的 `FileErrorCode`。`scan {targets:[{path, recursive?, exclude?:{hidden?, names?}}], maxEntries?}` → `{entries:[{path, kind, size, mtimeMs, ino}], truncated}`：目标本身跟随符号链接，是目录时列出其下条目（`recursive` 时整棵树、不跟随下面的符号链接，`exclude` 的名字与隐藏条目不列）；Kumi 的 `watch` 每 `SANDBOX_WATCH_POLL_MS` 用它取一次快照比对。 |
 | `/env/expose {envId, port}` → `{url}` | 沙箱里监听 `port`（绑定 0.0.0.0）的服务的预览地址。 |

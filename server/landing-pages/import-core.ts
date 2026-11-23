@@ -75,9 +75,12 @@ export type ConvertOutput = {
   stats: { sections: number; texts: number; images: number; buttons: number; elements: number; truncated: boolean; styles: boolean };
 };
 
+import type { isPlainWrapperStyle as PlainWrapperStyle } from "./wrapper.ts";
+
 /* eslint-disable */
 export type UnzipInput = { bytes: Uint8Array; allowed: Record<string, number>; maxEntry: number; maxTotal: number };
-export function importCore(JSDOM: any, fflate?: any) {
+/** isPlainWrapperStyle：普通包裹层的判定（server/landing-pages/wrapper.ts，与落地页顶层区块同一条规则）；按参数传进来，worker 里同样按 toString 注入 */
+export function importCore(JSDOM: any, fflate: any, isPlainWrapperStyle: typeof PlainWrapperStyle) {
   // ── 小工具 ───────────────────────────────────────────────────────────
   const INLINE = new Set(["a", "abbr", "b", "bdi", "bdo", "br", "cite", "code", "data", "dfn", "em", "i", "kbd", "mark", "q", "s", "samp", "small", "span", "strong", "sub", "sup", "time", "u", "var", "wbr", "font", "label", "del", "ins", "big", "tt", "nobr"]);
   const SKIP = new Set(["script", "style", "noscript", "template", "link", "meta", "title", "base", "head", "object", "embed", "audio", "map", "area", "dialog", "slot", "param", "source", "track", "option", "datalist", "optgroup"]);
@@ -1140,11 +1143,8 @@ export function importCore(JSDOM: any, fflate?: any) {
     const bodyFamily = familyOf(bodyStyle.fontFamily);
     if (bodyFamily) stackOf.set(bodyFamily, bodyStyle.fontFamily);
     const blockKids = (el: Element) => Array.from(el.children).filter((c) => !SKIP.has(c.localName) && !hidden(c, css(c)) && (hasText(c) || containsMedia(c) || /url\(/.test(css(c).backgroundImage ?? "")));
-    const plainWrapper = (el: Element) => {
-      const s = css(el);
-      // i18n-ignore：结构 · HTML / CSS 的标签名、属性、关键字与地址格式（与语言无关；没命中按普通内容处理）
-      return !toHex(s.backgroundColor) && !/url\(|gradient/.test(s.backgroundImage ?? "") && !(px(s.borderTopWidth) > 0) && !isLayout(s);
-    };
+    // 与落地页顶层区块同一条规则（server/landing-pages/wrapper.ts，参数传入）
+    const plainWrapper = (el: Element) => isPlainWrapperStyle(css(el), (v) => !!toHex(v));
     let roots: Element[] = body ? [body] : [];
     for (let guard = 0; guard < 12; guard++) {
       if (roots.length !== 1) break;

@@ -317,7 +317,7 @@ function ManualEntry({
             <div role="alert" data-answer-first-setup-error className="flex flex-col gap-1.5 rounded-md bg-warn-surface px-3 py-2 text-caption text-warn-fg">
               <p className="m-0">{t("编号先不用改，卡在平台那边：{reason}", { reason: setupError })}</p>
               {m.integrationId && (
-                <Button type="button" size="sm" variant="secondary" className="self-start" onClick={() => openIntegration(m.integrationId!)}>
+                <Button size="sm" variant="secondary" className="self-start" onClick={() => openIntegration(m.integrationId!)}>
                   {t("打开集成")}
                 </Button>
               )}

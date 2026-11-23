@@ -1,7 +1,7 @@
 # 生产部署
 
 这份文档说明怎样把 Kumi 作为多租户 SaaS 跑在生产环境，并做到**发布更新时服务不中断**。
-本地开发不需要读这一篇（`npm run dev` 即可；没有 Cloudflare 账号也要调执行服务与应用发布时用 `npm run dev:local-cloud`，见 [SANDBOX.md](SANDBOX.md)「本机开发」与 [APPS.md](APPS.md)「本地开发」）。**上线必须使用 Cloudflare 账号**：执行服务与应用发布在生产环境不能指向本机或本地模拟（见「不能在生产设置」）。
+本地开发不需要读这一篇（`npm run dev` 即可；没有 Cloudflare 账号也要调执行服务、应用发布与客户自定义域名时用 `npm run dev:local-cloud`，见 [SANDBOX.md](SANDBOX.md)「本机开发」与 [APPS.md](APPS.md)「本地开发」：自定义主机名、边缘 KV 与 DNS 都有本地模拟，客户域名用 `*.localhost`）。**上线必须使用 Cloudflare 账号**：执行服务与应用发布在生产环境不能指向本机或本地模拟（见「不能在生产设置」）。
 
 ## 1. 部署形态
 
@@ -59,7 +59,10 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 
 - `KUMI_PUBLIC_TUNNEL`（本地开发用的 cloudflared 临时隧道）、`APP_TOOL_URL_TEMPLATE`（把应用工具调用改发到本机）；
 - `CF_API_BASE`（把 Cloudflare API 换成本地模拟）、`KUMI_LOCAL_CLOUD`（`npm run dev:local-cloud` 的标记，与 `CF_API_BASE` 都由它自动注入，不要手写）、`LOCAL_EXECUTOR_UNSAFE`（本地执行器的无隔离开关）；
-- `CF_SANDBOX_URL`、`CF_PUBLISH_URL_TEMPLATE` 不是 https，或指向本机 / 回环 / `*.localhost` / 内网地址。
+- `CF_SANDBOX_URL`、`CF_PUBLISH_URL_TEMPLATE` 不是 https，或指向本机 / 回环 / `*.localhost` / 内网地址；
+- `CF_SAAS_CNAME_TARGET` 指向本机 / `*.localhost` / 内网地址，`KUMI_FAKE_DNS_FILE`（域名检测的假 DNS，本地云与测试专用）。
+
+配错会**拒绝启动**的：配了应用发布四项却没配边缘 KV `CF_EDGE_KV_NAMESPACE_ID`（落地页的应用发布地址要它）；客户自定义域名的 `CF_SAAS_ZONE_ID` / `CF_SAAS_CNAME_TARGET` 只配了一项（要么都配、要么都不配），或配了但 CNAME 目标不是主机名、应用发布没配齐。
 
 不该在生产设置、但不拦的：`KUMI_TUNNEL_BIN`、`DB_LOGGING`（会把 SQL 参数打进日志）、`KUMI_TELEMETRY_STDOUT`，以及下文「开发与排障」里的开关。
 
@@ -133,6 +136,7 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 |---|---|
 | `CF_SANDBOX_URL` / `CF_SANDBOX_TOKEN` / `CF_SANDBOX_PREVIEW_DOMAIN` | 执行服务（沙箱），部署 `sandbox/cloudflare-executor` 后填。唯一的执行服务：配了以后所有工作空间都用它（工作空间里只读），不配时 Agent 不能执行命令、运行技能脚本、做应用。沙箱能访问外网、没有出站白名单，里面没有平台或租户的凭据，见 [SANDBOX.md](SANDBOX.md) |
 | `CF_ACCOUNT_ID` / `CF_API_TOKEN` / `CF_PUBLISH_NAMESPACE` / `CF_PUBLISH_URL_TEMPLATE` / `CF_DISPATCH_SECRET` | 应用发布（Workers for Platforms）与应用工具验签；`scripts/cloudflare-publish-setup.mjs` 建 namespace 与分发 Worker 后打印这几行。生产用子域名形式的 `CF_PUBLISH_URL_TEMPLATE`（`https://{name}.apps.<域名>/`，与 Kumi 不同站），见 [APPS.md](APPS.md)「已知限制」 |
+| `CF_SAAS_ZONE_ID` / `CF_SAAS_CNAME_TARGET` / `CF_EDGE_KV_NAMESPACE_ID` / `CF_DISPATCH_WORKER` | 边缘 KV 与客户自定义域名（设计 `docs/superpowers/specs/2026-11-22-domains.md` §4.1、第 1 期整改 A1 / C3）：`CF_EDGE_KV_NAMESPACE_ID` 是边缘 KV，**跟应用发布一起配**——落地页的应用发布地址 `lp-<slug>.apps…` 经 `alias:<slug>` 找到按页面 id 稳定的脚本 `lpp-<hex>`（改 slug 只改映射），页面发到客户域名后 `script:<脚本>` 让应用发布地址 301 到客户地址；工作空间关了「应用发布」后，发在客户域名上的页面的应用发布地址 404（客户域名照常）。生产环境配了应用发布却没配它拒绝启动（没有它落地页会退回 Kumi 托管）。客户域名另要开了 Cloudflare for SaaS 的区（建议就是应用发布的那个独立域名）与给客户的 CNAME 记录值（主机名，例 `domains.<区>`），这两项要么都配、要么都不配：生产环境只配一项、CNAME 目标不是主机名、或开了却没配齐应用发布，都拒绝启动（`server/config.ts domainsConfigErrors`）；不配时域名功能整体不显示。主机名已在别处使用（正在跑的网站）时 Kumi 走预验证：建自定义主机名时 `ssl.method = txt`，给客户 `_cf-custom-hostname` 与 `_acme-challenge` 两条 TXT，证书签好再提示切 CNAME，不停机；续期时若已 CNAME 过来，Cloudflare 自动改用 HTTP 验证（官方文档）。`CF_DISPATCH_WORKER` 是分发 Worker 的脚本名（缺省 `kumi-dispatch`），每天对账时读它的绑定。不新增密钥：`CF_API_TOKEN` 另加该区 SSL and Certificates:Edit、DNS:Edit、Workers Routes:Edit、Zone:Read，账号 Workers KV Storage:Edit。Kumi 地址、应用发布域、SaaS 区及其子域不能当客户域名添加。**配置全部由初始化脚本幂等完成**：`scripts/cloudflare-publish-setup.mjs` 每次部署都给分发 Worker 显式绑边缘 KV（`EDGE_KV`；KV 取 `CF_EDGE_KV_NAMESPACE_ID`，没有就按标题 `kumi-edge` 找或新建并打印 id），加 `--saas-zone <区>` 时再在该区建 `fallback.<区>` 代理 A 记录（192.0.2.0）并设为自定义主机名的回源、建 `domains.<区>` 代理 CNAME 作 CNAME 目标、建全路径路由（通配主机 + 通配路径）指向分发 Worker（该区回源已经是别的地址时报错退出，确认这个区只给 Kumi 用后加 `--force` 才覆盖），最后打印这几行。**预发与生产要用各自的 KV 与分发 Worker**：同一个 Cloudflare 账号里部署两套时，预发加 `--kv-title kumi-edge-staging --dispatcher kumi-dispatch-staging`（以及自己的 `--namespace`、`--saas-zone`），`.env` 里 `CF_DISPATCH_WORKER` 跟着写预发的名字；共用一个 KV 会让两边按各自的库互相覆盖、对账互删对方的键。路径表由 Kumi 按库推导整份写入（`server/domains/routes.ts`；每条路由带脚本、noindex、lastmod，另有域名级的 `redirect` 与 `notFound`），一次写按 KV 键进行：本进程同一个键的同步合并排队（最多一个在跑、一个在等），跨节点用 `publish_locks`（路径表键 `domain-routes:<主机>`，落地页的 `alias:` / `script:` 键 `edge-kv:<键>`）串行，1 秒内拿不到就排 `domain_sync`（平台级、键按 KV 键，payload `{ key, seq }`）稍后写；KV 不通也排 `domain_sync` 重试。释放 / 彻底删除 / 删工作空间先提交删认领再同步这个主机，键随之删掉。平台级任务 `domain_reconcile`（配了边缘 KV 就建）每天按前缀枚举 KV 键（`host:` / `alias:` / `script:`）、比 metadata 里的哈希（不逐个读值）修 KV、删没人要的键，检查分发 Worker 是否绑着这个 KV，列出区里有、库里没有的孤儿主机名（不自动删）；报告存在任务行里，平台管理「域名健康」查看并可立即对账（`PLATFORM_ADMIN_USER_IDS` / `PLATFORM_ADMIN_EMAILS`）。客户域名上的 `/robots.txt` 与 `/sitemap.xml` 由分发 Worker 按路径表生成（跳过关了收录的页面）；没有的路径、页面里没有的文件出这个域名自己的 404 页或中性 404（noindex、不缓存）。还没连上过的域名（等 DNS、签发中、证书已就绪但没切 CNAME）不写路径表，连上时整份写一次。部署完在平台管理「域名健康」点「立即对账」，分发服务配置显示「正常」才算配好；真实测试域名的走查与费用核对见 [LAUNCH-CHECKLIST.md](LAUNCH-CHECKLIST.md) §2「客户自定义域名」。分发 Worker 只挂在应用发布域与 SaaS 区上，不要挂在 Kumi 自己的其他主机名上（那些主机名会被当成客户域名去查路径表，出中性 404）。落地页发到客户域名只要求这一行与应用发布配齐，不受工作空间「应用发布」开关限制（页面是按页面 id 稳定的 `lpp-<hex>` 脚本，与应用发布地址同一个）；域名绑了 Ptengine 档案时页面 `<head>` 最前面注入档案的追踪代码（JS 主机见下方 `PTENGINE_TRACKING_JS_HOST`）。并发发布撞上 KV 同键每秒 1 次的写入上限时，发布照常成功、路径表由 `domain_sync` 稍后整份写好（几秒内生效）；worker 节点要在跑定时任务（`KUMI_ROLES` 含 worker）这些任务才会执行 |
 | `APP_INVOKE_PER_MINUTE` | 每个应用每个用户每分钟调用 Kumi 能力的次数，默认 120（按实例计数） |
 | `APP_DATA_MAX_BYTES` / `APP_TABLE_MAX_ROWS` | 每个应用在每个空间的数据总量（默认 20 MB）/ 每张数据表的行数（默认 5 万）。这是「内部」套餐的值，也是所有套餐的全局上限：套餐值更小时按套餐（402 提示升级），到了这里照旧 413 |
 | `APP_TOOL_TIMEOUT_MS` | 应用工具单次调用超时，默认 30000 |
@@ -270,12 +274,25 @@ Kumi 只用 Stripe Checkout（收卡）与 Customer Portal（换卡、看 Stripe
 | `PTENGINE_LOGIN_PER_10MIN` | 10 | 在 Kumi 里登录 Ptengine：每人、每个邮箱 10 分钟内最多几次（失败也计，跨节点共享） |
 | `PTENGINE_PROXY_WORKSPACE_PER_MIN` / `PTENGINE_PROXY_PROFILE_PER_MIN` | 600 / 300 | 经 Kumi 调 Ptengine（代理、本体取数、Agent 的 `ptengine_query`）每分钟上限：每个工作空间合计 / 每个档案（跨节点共享） |
 | `PTENGINE_PROXY_WORKSPACE_INFLIGHT` | 20 | 每个工作空间同时在途的 Ptengine 请求数（跨节点共享，超了 429 `ptengine_busy`） |
+| `PTENGINE_TRACKING_DOMAINS_API` | off | Ptengine 登记采集域名的接口开关（域名调研 §5，Ptengine 还没上线）。关着时客户域名不在档案采集范围就只引导手动添加 + 「重新检查」，任何代码路径都不调写接口；Ptengine 上线接口、测试环境验证后改成 `on`（LAUNCH-CHECKLIST §7）。打开后添加域名时的勾选、「登记 / 重试登记」、删除时「同时从档案移除」才会经档案凭证调用 |
+| `PTENGINE_BLOCK_CONFIG_WRITE` | off | 写 Ptengine 区块配置（检查点 CP-4 / CP-14）。关着时页面发到绑了档案的客户域名后，`lp_block_config` 只按顶层区块算出区块清单（状态 `computed`），不测坐标、不起浏览器、不调 Ptengine；打开后在执行服务的离线沙箱里量 PC 1440 / 手机 375 坐标，以发布人的身份（编辑者以上 + 档案 edit）写 page-analysis 区块配置（地址上已有别人配的区块时不写、等人接管），挂着测试中 A/B 的页面连版本 B 的配置桶一起写。**打开条件**：CP-14 第 2 项经授权在测试环境做完、离线沙箱出口自检通过（见下方「区块坐标测量」）、Ptengine 对 PQ-6 没有相反答复（LAUNCH-CHECKLIST §7） |
+| `PTENGINE_HEATMAP_LINK` | off | 页面级热图深链（CP-14 第 3 项）。关着时发布页「Ptengine 分析」给「在 Ptengine 打开」档案首页；打开后「打开热图」由服务端以档案凭证调 `setHeatMapWithToken` 生成**长期有效、目前无法作废**的分享链接（PQ-27），所以要页面编辑权限。测试环境真实生成一次并核对后打开 |
+| `PTENGINE_HEATMAP_AREA` | 按界面主机推 | 热图令牌的区域前缀（一位小写字母或数字）；不填按 `PTENGINE_APP_URL` 推出的界面主机查表（devx 测试 `1`、.jp 生产 `4`、.com 生产 `5`，查不到用 `5`）。Ptengine 换区域编码时才填 |
+| `PTENGINE_V5_PUBLISH_SIDS` | 空 | 与 Ptengine 5.0 发布名单（Ptengine 前端门控）同步的档案编号，逗号分隔，只能是字母数字（写错拒绝启动）。名单内且开通了新版分析的档案，A/B 测试走 5.0（站内触达不看名单，一律 4.0）；名单外 Kumi 绝不调 5.0 发布（Ptengine 后端不校验名单）。Ptengine 每次改名单后当天同步（CP-15，负责人见 LAUNCH-CHECKLIST §7） |
+| `PTENGINE_ABTEST_V4` | on | 名单外的档案 A/B 测试走 4.0（`createEngageV4` INLINE、`isABTest: true`）。只能写 on / off（写错拒绝启动）；Ptengine 答复「4.0 不可以」时改 off，名单外档案的前提检查给「这个档案还不能发布 A/B 测试」 |
+| `PTENGINE_ABTEST_WRITE` | off | A/B 测试写 Ptengine 体验记录（4.0 `createEngageV4` / `updateEngageV4`、两代共用的发布 / 停止 / 过渡 / 预览、5.0 `/api/v1/experience/` 写接口）。关着时零调用（适配器先挡、代理每个写字段再挡），确认卡写明发布不了；并集编译、改动清单、读回照常。CP-14 第 4–7 项经授权在测试环境 4.0 / 5.0 各走通后打开 |
+| `PTENGINE_ONSITE_WRITE` | off | 站内触达写 Ptengine 投放记录（`createEngageV4` / `updateEngageV4` / `publishEngageV4` / `saveAndScheduleEngageV4` / `pauseEngageV4` / `deleteEngageV4`）。关着时零调用，确认卡写明还没打开，草稿 / 创意 / 规则照常可改；与 `PTENGINE_ABTEST_WRITE` 各管各的。CP-14 第 9 项做完、第 11、12 项至少 Chrome 电脑 / 手机各走一次后打开 |
+| `ABTEST_DAILY_INTERVAL_MS` | 3600000 | 测试中多久按 Ptengine A/B 报告写一次本体「A/B 测试」「测试版本」「测试日成绩」（可恢复任务 `abtest_daily`，最近两天不定稿；小于 1000 用默认） |
+| `ABTEST_PROMOTE_SETTLE_MS` / `ABTEST_PROMOTE_READBACK_MS` | 300000 / 15000 | 推全时回读线上 HTML 看到推全这一版后再等多久才停 Ptengine 里的测试（CP-11，答复后改）/ 回读间隔（40 次看不到就停在这一步，给「跳过等待」）。本地联调客户域名是 `*.localhost` 时回读要 `ALLOW_PRIVATE_INTEGRATIONS=true` 并在 `PRIVATE_INTEGRATION_HOSTS` 写上客户域名 |
+| `ONSITE_SYNC_INTERVAL_MS` | 600000 | 投放中 / 已排期的站内触达多久与 Ptengine 同步一次状态与「在 Ptengine 里被改过」（任务 `onsite_sync`，最少 60000） |
+| `ONSITE_DAILY_INTERVAL_MS` | 3600000 | 站内触达日成绩多久写一次本体（任务 `onsite_daily`，含「24 小时没有曝光」判断；小于 1000 用默认） |
+| `KUMI_BLOCK_PAGES_MAX` | 50 | 本体「落地页区块」一次最多看几个区块数据已接上的落地页（按最近更新；超出时结果写明「只看了最近 N 页」；取数另受上面的共享限流） |
 
 档案连接凭证（Ptengine JWT）用主密钥加密存在 `ptengine_profiles.secret`，多节点时各节点的 `KUMI_ENCRYPTION_KEY` 必须一致（登录票据也用它加解密）。续期是定时任务 `ptengine_renew`（worker 认领，剩余有效期过半就续），不依赖成员是否在用。
 
 ### 定时任务（多实例）
 
-自动规则的检查、本体的每日任务（检查变化、整理改进建议、补基准题、自动规则到期提醒）、变更前后对比、自动规则的每日汇总邮件、按时间的自动化、首页「今天」、后台记忆整理、计费的每小时检查、落地页每日数据写进本体（`lp_daily`）、重计算任务（`heavy`）跑在通用定时任务上（`server/engine/scheduler.ts`，表 `scheduled_jobs`，各模块用 `registerJobKind` 登记）。**每个有 worker 角色的实例（缺省 `all` 就是每个实例）都启动定时任务，不用指定「主实例」**：
+自动规则的检查、本体的每日任务（检查变化、整理改进建议、补基准题、自动规则到期提醒）、变更前后对比、自动规则的每日汇总邮件、按时间的自动化、首页「今天」、后台记忆整理、计费的每小时检查、落地页每日数据写进本体（`lp_daily`）、域名换档案 / 档案改名后重写本体里的落地页对象（`lp_onto_rewrite`）、客户域名 / 区块数据 / A/B 测试 / 站内触达的后台任务（`domain_check`、`domain_sync`、`domain_reconcile`、`lp_alias_sweep`、`lp_script_down`、`lp_block_config`、`lp_block_cleanup`、`lp_abtest_publish`、`lp_abtest_promote`、`abtest_daily`、`abtest_remote_delete`、`onsite_publish`、`onsite_sync`、`onsite_daily`、`onsite_remote_delete`、`onsite_page_follow`、`ptengine_init`，见 [MODULES.md](MODULES.md)「Ptengine 原生四块速查」）、重计算任务（`heavy`）跑在通用定时任务上（`server/engine/scheduler.ts`，表 `scheduled_jobs`，各模块用 `registerJobKind` 登记）。**每个有 worker 角色的实例（缺省 `all` 就是每个实例）都启动定时任务，不用指定「主实例」**：
 
 - 认领是条件更新（`status = 'idle' AND nextRunAt <= now` 才改成 `running` 并写上实例 id），同一个任务同一时刻只会有一个实例在跑；
 - 跑的时候写心跳；实例崩溃 / 被杀后心跳过期（`SCHEDULER_STALE_MS`），别的实例把它放回再跑；连续中断或出错 3 次推迟 1 小时并记 `lastError`；
@@ -286,6 +303,7 @@ Kumi 只用 Stripe Checkout（收卡）与 Customer Portal（换卡、看 Stripe
 |---|---|---|
 | `SCHEDULER_CONCURRENCY` | 4 | 每个实例同时跑几个定时任务 |
 | `SCHEDULER_STALE_MS` | 180000 | 多久没心跳视为实例失联 |
+| `SCHEDULER_IDLE_POLL_MS` | 30000 | 空闲时多久轮询一次到点的任务（最小 200；线上用缺省，多节点测试调短） |
 | `LP_DAILY_SYNC_DELAY_MS` | 30000 | 落地页信标之后多久把这一天的数据写进本体（同一页面同一天在这段时间里只写一次；记在 `scheduled_jobs`，节点重启不丢） |
 
 ### 多节点与按角色部署
@@ -316,6 +334,7 @@ Kumi 只用 Stripe Checkout（收卡）与 Customer Portal（换卡、看 Stripe
 
 - 缺省 `all` = 三种都做，和不分角色时完全一样。节点收到不属于自己角色的路径回 404（`code: not_on_this_node`），说明负载均衡分流配错了。
 - **重计算任务**（`server/cluster/heavy.ts`）：落地页编译（保存检查、存版本、发布）与服务端图片转 WebP 在 worker 上做。有 worker 角色的节点就地算（没有额外开销）；没有的节点把任务写进 `scheduled_jobs`（种类 `heavy`）并通知 worker，等结果回来（`HEAVY_WAIT_MS`，缺省 120000；一个 worker 都没有时到点报错）。入参与结果超过 64 KB 的走对象存储。worker 上重计算有单独的名额（`HEAVY_CONCURRENCY`，缺省 2，不占 `SCHEDULER_CONCURRENCY`、先于其他定时任务认领），心跳更勤，`HEAVY_STALE_MS`（缺省 30000，要短于 `HEAVY_WAIT_MS`）没心跳就换一个 worker 重跑。
+- **区块坐标测量不在 Kumi 节点上跑**：写 Ptengine 区块配置前要用浏览器量落地页各区块的坐标，页面里有客户与第三方脚本，所以浏览器只在执行服务的**离线沙箱**里跑（见下方「区块坐标测量」），Kumi 的镜像与 worker 节点里没有浏览器。
 - 健康检查三种角色都有；`readyz` 照常检查前端产物在不在（镜像里都有）。
 
 负载均衡按路径分流到不同节点组即可分开扩容（公开流量以后也可以整体放到边缘）。示例（nginx）：
@@ -335,6 +354,30 @@ server {
 ```
 
 什么时候拆：某类负载开始影响其他负载时（公开流量被刷、Agent 运行拖慢接口），只改部署配置（`KUMI_ROLES` 与分流规则），不改代码。小规模可以先 `web,public` + `worker` 两组。
+
+### 区块坐标测量（离线沙箱）
+
+开关 `PTENGINE_BLOCK_CONFIG_WRITE` 打开后，落地页发到绑了档案的客户域名时，后台任务要先量各顶层区块在 PC 1440 / 手机 375 下的纵坐标（Ptengine 区块分析按 yStart / yEnd 算曝光与流失）。页面会执行客户与第三方的脚本（库组件、表单嵌入、选项卡 / 折叠初始化），不能在持有全部租户密钥的 Kumi 进程旁边跑。**隔离边界**：
+
+| | |
+|---|---|
+| 在哪跑 | 执行服务的离线沙箱：桥接 Worker 的 `MeasureSandbox` 容器类（`sandbox/cloudflare-executor`，单独的镜像 `Dockerfile.measure`、单独的实例规格 `basic`，每个实例一台虚机）。Kumi 的 worker 只把「资源包」写进沙箱、读回坐标、用完销毁（`server/landing-pages/block-measure.ts`），从不在自己的进程 / 身份 / 容器里执行页面脚本 |
+| 网络 | 网络层没有出口：容器以 `enableInternet: false` 启动。浏览器层再关一遍：所有请求经拦截只回资源包里的、WebSocket 关闭、域名解析全部 NOTFOUND、死代理、WebRTC 禁非代理 UDP、关预取 / 预连接 / 后台联网（`measure/runner.mjs`） |
+| 凭据与数据 | 容器启动时不注入任何环境变量，没有数据卷；资源包里只有成品（index.html、img、fonts、网站图标）与 Kumi 表单的公开资源（embed.js、填写页、表单图片），代码标签与追踪代码不进测量 |
+| 内存 | 实例规格 `basic`（1 GiB）是硬上限；Chromium 只开一个渲染进程（`--renderer-process-limit=1`），V8 堆 `MEASURE_RENDERER_HEAP_MB`（缺省 512），测量脚本 Node 堆 `MEASURE_NODE_HEAP_MB`（缺省 256） |
+| 时间 | 一次测量的总预算 `MEASURE_TIMEOUT_MS`（缺省 45000），沙箱里每一步只用剩余预算，到点关浏览器；执行命令再加 15 秒兜底 |
+| 名额 | 全集群同时最多 `MEASURE_CONCURRENCY`（缺省 2，独立租约，到期自动失效）个测量，拿不到立即推迟重排、不占调度名额；连续 3 次超时 / 崩溃落 `failed`（`measure_timeout` / `measure_crash`）并审计 |
+| Chromium 沙箱 | 关着，由容器级隔离（每个实例一台虚机、无出网、无凭据）代替 |
+
+**出口自检**（`server/landing-pages/measure-probe.ts`）：在离线沙箱里直接（不经浏览器）试四条出口——`fetch https://example.com`、`fetch http://1.1.1.1`、UDP 53 发 DNS 查询到 1.1.1.1 并等回包、`fetch http://169.254.169.254`（云实例元数据）——全部失败才算通过。结果存库（`system_meta` 的 `measure_probe`），平台管理「域名健康」页显示并可「立即自检」（`GET` / `POST /api/admin/measure-probe`）。测量前最近一次自检没通过或超过 24 小时（`MEASURE_PROBE_MAX_AGE_MS`）就先补测一次（全集群只一个节点在测），仍不通过就拒绝测量，区块配置记 `measure_unavailable`，原因在健康页。名额用独立租约（`publish_locks` 的 `lp-measure:<i>`：占用插行、释放删行、到期自动失效），先拿名额再准备资源包。
+
+部署：桥接 Worker 要部署成带 `MeasureSandbox` 的版本（`wrangler.jsonc` 里第二个容器类与 `v2` 迁移，`npx wrangler deploy` 会构建 `Dockerfile.measure`）。旧版桥接不认离线参数，Kumi 发现回应里没有 `offline: true` 就拒绝使用（区块配置记 `measure_unavailable`），不会退回能上网的普通沙箱。`KUMI_MEASURE_RUNNER` 可改测量脚本在沙箱里的路径（缺省 `/opt/kumi-measure/runner.mjs`）。
+
+**镜像与系统库**：`Dockerfile.measure` 基于 `node:22-bookworm-slim`，不用 playwright 的 `--with-deps`，只装 `ldd` 核对出来缺的 20 个共享库对应的 17 个包（`libx11-6 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxrandr2 libxcb1 libxkbcommon0 libasound2 libatk1.0-0 libatspi2.0-0 libdbus-1-3 libexpat1 libgbm1 libglib2.0-0 libnspr4 libnss3`），外加 `fontconfig`、`fonts-liberation`、`fonts-noto-cjk`、`fonts-noto-color-emoji`（没有字体时文字高度会量错）；构建时先断言浏览器二进制在、再用 `ldd` 核一遍，缺库就构建失败。实测浏览器 316MB、CJK 字体 89MB、其余库约 28MB（未压缩）。
+
+**Chromium 升级节奏**：`measure/package.json` 的 `playwright-core` 与 Kumi 根 `package.json` 的开发依赖保持同一版本；每月跟一次 Playwright 的稳定版（Chromium 安全修复随之更新），有 Chromium 高危漏洞公告时当周升级。升级时重新构建 `Dockerfile.measure`（构建里的 `ldd` 核对会报出新缺的库，补进清单），在测试环境跑一次 `tests/landing-pages-blocks.test.ts` 的真实 Chromium 用例，再部署桥接 Worker。
+
+**本机开发 / 测试**：本地执行器的离线会话用同一个镜像，命令在 `docker run --network none`（只读挂载会话目录、只有 `/tmp` 可写、内存 1 GiB 不给交换、最多 512 个进程、去掉全部能力、禁止提权、非 root）里跑（`sandbox/local-executor/server.mjs offlineDockerArgs`）。先构建镜像：`npm run build:measure-image`（镜像名 `LOCAL_MEASURE_IMAGE`，缺省 `kumi-measure:local`）；没有镜像或 Docker 时测量记 `measure_unavailable` 并提示构建，真实 Chromium 的测试跳过。macOS 的 sandbox-runtime 不能承载 Chromium（它要注册 Mach 服务），所以离线会话用容器而不是 sandbox-runtime。
 
 ### 其他调优项
 
@@ -356,6 +399,7 @@ server {
 | `EVAL_CONCURRENCY` / `EVAL_STALE_MS` / `EVAL_RETRY_BACKOFF_MS` | 3 / 180000 / 30000 | 评估：每个实例同时执行的条目数 / 卡住多久重新排队（本实例重启后自己遗留的条目启动时立即重新排队）/ 运行并发满或排空时延后多久 |
 | `EVAL_JUDGE_TIMEOUT_MS` / `EVAL_JUDGE_RETRY_BACKOFF_MS` | 180000 / 2000 | 评判模型单次调用的总时限（到时该指标记「评判超时（N 秒）」）/ 连接中断、5xx、429 时重试 2 次的退避基数 |
 | `DB_LOCK_WARN_MS` | 5000 | sqlite 等进程内数据库锁超过多久打印告警 |
+| `KUMI_STREAM_IDLE_MS` | 180000 | 模型流式回应连续这么久没有任何事件就中止这次请求、按可重试错误处理（重试一次仍不回应则运行失败、释放会话）；`0` = 关掉 |
 
 ### 开发与排障（生产不要设）
 
@@ -371,6 +415,12 @@ server {
 | `KUMI_MEMORY_CONSOLIDATION=off` | 不做后台记忆整理（只给发布门槛的数据副本用，`scripts/gate/real-env.mjs`）；个人记忆的注入与「记住…」不受影响 |
 | `KUMI_PUBLIC_TUNNEL=cloudflared` / `KUMI_TUNNEL_BIN` / `APP_TOOL_URL_TEMPLATE` | 用真实 Cloudflare 账号调试本机 Kumi，见 [APPS.md](APPS.md)「本地开发」 |
 | `LOCAL_SANDBOX_ALLOWED_DOMAINS` / `LOCAL_SANDBOX_DENY_READ` / `LOCAL_EXECUTOR_UNSAFE` / `LOCAL_CLOUD_*_PORT` | 本地执行器与本地云，见 [SANDBOX.md](SANDBOX.md)「本机开发」 |
+| `npm run dev:local-cloud`（`scripts/dev-local-cloud.mjs`）自动注入的 `KUMI_LOCAL_CLOUD`、`CF_API_BASE`、`CF_SANDBOX_*`、`CF_ACCOUNT_ID` / `CF_API_TOKEN` / `CF_PUBLISH_*` / `CF_DISPATCH_SECRET`、`CF_SAAS_ZONE_ID` / `CF_SAAS_CNAME_TARGET` / `CF_EDGE_KV_NAMESPACE_ID`、`KUMI_FAKE_DNS_FILE` | 本地云：sandbox-runtime 隔离的执行服务 + 模拟的 Cloudflare API（应用发布、自定义主机名、边缘 KV、分发 Worker 设置）+ workerd 本地边缘，客户域名用 `*.localhost`；`-- --no-dev` 只打印这几行。不要手写进生产 `.env`（生产设置 `KUMI_LOCAL_CLOUD` / `CF_API_BASE` / `KUMI_FAKE_DNS_FILE` 或指向本机都拒绝启动），见 [APPS.md](APPS.md)「本地开发」 |
+| `KUMI_FAKE_DNS_FILE` | 域名检测读这个 JSON 当 DNS（主机 → `{ txt, cname, a, aaaa, servfail }`，改完立即生效）；本地云注入 `DATA_DIR/local-cloud/dns.json`，测试也用它。生产设置拒绝启动 |
+| `LOCAL_CLOUD_HOSTNAME_MODE` | 本地云模拟的自定义主机名结果：缺省 `auto`（建后 5 秒生效，主机名第一段前缀 `fail-` / `taken-` / `caa-` 走失败分支），或固定 `pending` / `failed` / `taken` / `caa` / `active` |
+| `PTENGINE_INIT_TOOL_WAIT_MS` | Agent 工具 `ptengine_init` 重试后最多等多久看结果，缺省 8000；只给测试调短（`tests/ptengine-init-tool.test.ts` 设 0） |
+| `SCHEDULER_IDLE_POLL_MS` | 见上文「定时任务」；多节点测试调短（`tests/onsite-report-cluster.test.ts` 设 300），线上用缺省 |
+| `KUMI_CHROMIUM_PATH` | 不是 Kumi 读的：离线测量脚本 `sandbox/cloudflare-executor/measure/runner.mjs` 在镜像外手动调试时指定 Chromium 路径；镜像里不设 |
 | `KUMI_TELEMETRY_STDOUT=1` / `KUMI_RUN_TIMING=1` / `KUMI_DEBUG_TITLE` / `DB_LOGGING=true` | 运行追踪打到标准输出 / 运行启动耗时打一行日志 / 会话标题调试日志 / 打印 SQL（带参数） |
 | `STRIPE_TEST_SECRET_KEY` | 只给 `tests/billing-stripe-live.test.ts` 用；不设时这个测试跳过 |
 | `GOOGLE_FONTS_API_KEY` | 只给 `npm run gen:google-fonts`（`scripts/gen-google-fonts-catalog.mjs`）用：重新生成编辑器「添加字体 → Google 字体」的目录快照 `shared/fonts/googleFontsCatalog.json`（构建期生成、提交进仓库，运行时不读这个变量、不访问 Google 字体接口） |
@@ -422,7 +472,7 @@ Kubernetes 示例见 [`deploy/k8s/kumi.yaml`](../deploy/k8s/kumi.yaml)（Statefu
 
 ## 7. 密钥与备份
 
-- 主密钥：生产用 `KUMI_ENCRYPTION_KEY`。它加密模型连接、工具、MCP、系统集成（工作空间凭据与每个人的凭据）、技能环境变量的值。库里记着主密钥指纹，启动时核对；对不上（卷没挂、换了卷、只恢复了数据库）直接拒绝启动并说明原因。**不要**删掉 `system_meta` 里的指纹来绕过——那只会让密钥再也解不开。
+- 主密钥：生产用 `KUMI_ENCRYPTION_KEY`。它加密模型连接、工具、MCP、系统集成（工作空间凭据与每个人的凭据）、技能环境变量的值。库里记着主密钥指纹，启动时核对；对不上（卷没挂、换了卷、只恢复了数据库）直接拒绝启动并说明原因。**不要**删掉 `system_meta` 里的指纹来绕过——那只会让密钥再也解不开。换主密钥（轮换）后，客户域名的所有权验证 TXT 记录值（`kumi-verify=…`，由主密钥派生、不入库）会跟着变：还在等待验证的域名要按接入指引里的新值改一次 TXT；已经验证通过的不受影响（认领已在库里）。
 - 备份：数据库用 PITR；`DATA_DIR`（没用环境变量时的 `.encryption-key`；`BLOB_STORE=fs` 时还有资产、附件、技能包文件的内容）与对象存储的桶（`BLOB_STORE=s3`，建议开版本控制）在数据库快照之后打快照。内容按 sha 寻址、不会被覆盖，所以这个顺序是安全的。
 - 恢复演练：在独立环境用同一个 `KUMI_ENCRYPTION_KEY` 恢复数据库与卷，`/api/readyz` 为 200 且能读出模型连接的密钥即为成功。
 

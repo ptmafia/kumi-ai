@@ -68,30 +68,31 @@ export function SaveComponentDialog({ handle, ptId, onClose, onSaved }: { handle
           <DialogTitle>{t("保存到组件库")}</DialogTitle>
           <DialogDescription>{t("存一份拷贝，页面里这一块不变。别的落地页从左栏「组件」里插入它；分享到工作空间后同事也能用。")}</DialogDescription>
         </DialogHeader>
-        <DialogBody>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void save();
-            }}
-          >
+        <form
+          className="contents"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void save();
+          }}
+        >
+          <DialogBody>
             <Input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder={t("组件名，例如 信赖徽章条")} aria-label={t("组件名")} maxLength={120} disabled={busy} data-lp-component-name />
-          </form>
-          {error && (
-            <p role="alert" className="m-0 text-caption text-err-fg">
-              {error}
-            </p>
-          )}
-        </DialogBody>
-        <DialogFooter>
-          <Button variant="ghost" onClick={onClose} disabled={busy}>
-            {t("取消")}
-          </Button>
-          <Button onClick={() => void save()} disabled={busy || !name.trim()} data-lp-component-save>
-            {busy && <Spinner className="size-3.5" />}
-            {t("保存")}
-          </Button>
-        </DialogFooter>
+            {error && (
+              <p role="alert" className="m-0 text-caption text-err-fg">
+                {error}
+              </p>
+            )}
+          </DialogBody>
+          <DialogFooter>
+            <Button variant="ghost" onClick={onClose} disabled={busy}>
+              {t("取消")}
+            </Button>
+            <Button type="submit" disabled={busy || !name.trim()} data-lp-component-save>
+              {busy && <Spinner className="size-3.5" />}
+              {t("保存")}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );

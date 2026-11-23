@@ -94,6 +94,7 @@ metadata:
 ### 数据从哪来
 
 - **在用的平台有数据包**（Meta、Google Ads、Shopify、GA4、Ptengine）：用数据包（`apply_platform_pack`），这部分照模板流程。Ptengine 走 MCP：缺连接时下一步是 `build_mcp`，`load_skill mcp-creator` 接它官方的 MCP 服务，不建系统集成。
+- **已导入的 Ptengine 档案**：导入后的初始化（本体数据包、把已有域名归到档案、新版分析检查）有没做完的，用 `ptengine_init` 看清单（它和 `ptengine_query` 在 `load_integration` 的「Ptengine 档案」里，先加载）；用户要接着完成时带 `retry` 重试结果里列出的步骤（同界面的「重试」，不出确认卡），再按结果转述。撤回自动归属、重新连接、确认本体草稿只能在界面做：告诉用户去档案详情的「初始化」卡片或本体页。
 - **平台没有数据包**（小红书、抖音、B 站、内部 CRM 的接口……）：在这个对话里 `load_skill integration-creator`，按平台文档建集成和**读动作**（动作名小写下划线，例如 `list_notes`；不造轮子，凭据只在集成页面填）→ `save_integration`（用户确认）→ 用户连接、发布 → `propose_type_from_data { integration, action, input }` 从一页样本长出**来源类型**（实时、不存副本，只能放进公共本体）。看结果里的 `source.mapped`（按新映射取出的值）确认每个属性取对了，`source.page` 是分页建议（游标 / 页码 / 偏移，依据写在 `pageWhy`）。保存后用 `sample_source { integration, action, type }` 再验一次。
 - **内部数据**（达人名单、合作记录、门店活动表、社群成员表……）：请用户在输入框上传 CSV / Excel，或者从资产库选表格（`list_import_files` 列出来，用 `ask_user` 让用户选）→ `propose_type_from_data { file }`。
 - 周报 / 投放汇总表不是要长成类型的数据，是口径的依据：用 `read_weekly_report`。
@@ -186,6 +187,8 @@ metadata:
 - 账户列表取不到（`list_ad_accounts` 返回空列表，用系统用户 token 连接时常见）：不要卡住，也不要猜编号；用 `ask_user` 出一道填空题请用户填（字段名就写设置键，例如 `meta_account_id`，`type: "string"`，说明里写去哪找），拿到后写进公共本体的设置。
 
 ## 各工具怎么用
+
+**首轮没有的工具**：接入数据的 `save_integration` / `get_integration` / `test_integration` 跟着 `load_skill integration-creator` 一起加上，`save_mcp` / `list_mcp_tools` / `enable_mcp_tools` 跟着 `load_skill mcp-creator`；用户明确要提醒、记背景信息、改界面、执行本体动作时，先 `load_integration`（「自动规则、自动化与界面」「背景信息」「本体动作」）。
 
 - `get_ontology { id? }`：每一步开始前、改完后读。`errors` 要清零才能发布；`warnings` 里的「缺业务说明」要补；`build` 是进度；`reconcile` 是最近一次对账。
 - `list_sources`：第 2 步，以及每次接通一个平台之后。

@@ -366,13 +366,21 @@ export type RuleNoticeData = {
   typeTitle?: string;
   event: "enter" | "leave";
   count: number;
-  /** 最多 RULE_NOTIFY_LIST_MAX 个；values 是这次检查算出的数（「metric:<指标>@<期间>」/「daysInRow:…」→ 值），首页「今天」与对话复用它，不重算 */
-  items: { oid: string; title: string; values?: Record<string, number | null> }[];
+  /**
+   * 最多 RULE_NOTIFY_LIST_MAX 个；values 是这次检查算出的数（「metric:<指标>@<期间>」/「daysInRow:…」→ 值），首页「今天」与对话复用它，不重算；
+   * asset：对象就是 Kumi 的一个资产时（A/B 测试等，server/ontology/rules.ts registerRuleItemLinker）直接打开它，intent 是打开后要做的事（promote 推全版本 B / keep 保留原版并结束）
+   */
+  items: { oid: string; title: string; values?: Record<string, number | null>; asset?: RuleItemAsset }[];
+  /** 对象的类型名（有类型时） */
+  type?: string;
   /** N6：有 Agent 分析 / 准备动作时的会话（只给创建者的那条带：会话是创建者的） */
   sessionId?: string;
   /** N6：这次除了通知还做了什么（只给创建者的那条带）；expired = 准备的动作过期了、没有执行 */
   response?: RuleNoticeResponse;
 };
+
+/** 规则命中的对象对应的 Kumi 资产（通知上「打开」直接去那个资产；intent 是去了之后要做的事） */
+export type RuleItemAsset = { kind: string; id: string; intent?: string };
 
 /** 通知里「这次做了什么」：准备了几个等确认、自动执行了几个、提交了几个评审、有没有请 Agent 分析；action = 动作标题 */
 export type RuleNoticeResponse = { prepared?: number; done?: number; review?: number; analysis?: boolean; action?: string; expired?: boolean };

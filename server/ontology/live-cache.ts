@@ -5,6 +5,8 @@
 // - 同查询合并（single-flight）：同一个键正在取时，后来的调用等同一次取数；某个调用方取消只让它自己退出，全部取消才真正中止取数。
 // - 写操作后失效：任何写动作（集成的 effect: write，包括本体动作）调用前后都清掉这个工作空间的缓存，并让正在取的结果不再写入缓存。
 //   多节点：经跨节点失效通道（server/cluster/invalidate.ts，通道 live）让所有节点一起清；本节点同步清，时序与单节点一样。
+// - 按作用域失效：带 scope 写入的结果（落地页区块数据，server/landing-pages/block-metrics.ts，scope = lp:<页面 id>）还能按作用域单独清（通道 live-scope），
+//   用于「刷新」这一页的数据时所有节点一起丢掉这页的缓存，不影响工作空间里别的缓存。
 // - 按平台限流：同一工作空间对同一个集成同时在途的调用不超过 livePlatformConcurrency()（默认 6）；平台限流（429 / Meta 限流码）后
 //   这个集成进入退避（1、2、4、8 秒），其余调用等退避结束再发，成功一次后清零。推测 / 预取最多占一半名额、排队时排在正常取数后面。
 // - 取数的来源（边想边取，feat/ux-prefetch，server/engine/prefetch.ts）：user = 工具 / 接口的正常取数；speculative = 模型还在想时按这句话
@@ -112,7 +114,7 @@ export function stableJson(v: unknown): string {
 
 export const cacheKeyOf = (parts: unknown) => createHash("sha256").update(stableJson(parts)).digest("base64url");
 
-type Entry = { ws: string; value: unknown; at: number; expires: number; rows: number; origin?: LiveOrigin; ms?: number };
+type Entry = { ws: string; value: unknown; at: number; expires: number; rows: number; origin?: LiveOrigin; ms?: number; scope?: string };
 const store = new Map<string, Entry>();
 let storedRows = 0;
 const drop = (key: string) => {
@@ -123,7 +125,7 @@ const drop = (key: string) => {
 };
 /** 每个工作空间的写操作代数：取数开始时记下，写入缓存时代数变了就不写（取数途中发生过写操作） */
 const generation = new Map<string, number>();
-type Flight = { ws: string; promise: Promise<unknown>; ac: AbortController; waiters: number; origin: LiveOrigin; startedAt: number; sinks: Set<LiveProgressSink> };
+type Flight = { ws: string; promise: Promise<unknown>; ac: AbortController; waiters: number; origin: LiveOrigin; startedAt: number; sinks: Set<LiveProgressSink>; scope?: string };
 const inflight = new Map<string, Flight>();
 
 export const liveGeneration = (ws: string) => generation.get(ws) ?? 0;
@@ -142,12 +144,16 @@ export function cacheGet<T>(key: string, now = Date.now()): { value: T; at: numb
   return { value: e.value as T, at: e.at, ...(e.origin ? { origin: e.origin } : {}), ...(e.ms !== undefined ? { ms: e.ms } : {}) };
 }
 
-/** 写入缓存；gen 是取数开始时的写操作代数（变了就不写）；rows 是这份结果的行数（算内存上限用） */
-export function cachePut(ws: string, key: string, value: unknown, o: { at: number; ttlMs: number; gen: number; rows?: number; origin?: LiveOrigin; ms?: number }): void {
+/**
+ * 写入缓存；gen 是取数开始时的写操作代数（变了就不写）；rows 是这份结果的行数（算内存上限用）。
+ * scope：这条属于哪个作用域（例如某个落地页的区块数据 lp:<页面 id>），可以按作用域单独失效（invalidateLiveScope）；scopeGen 是取数开始时这个作用域的代数（变了就不写）。
+ */
+export function cachePut(ws: string, key: string, value: unknown, o: { at: number; ttlMs: number; gen: number; rows?: number; origin?: LiveOrigin; ms?: number; scope?: string; scopeGen?: number }): void {
   const rows = o.rows ?? 0;
   if (o.ttlMs <= 0 || liveGeneration(ws) !== o.gen || rows > LIVE_CACHE_MAX_ROWS) return;
+  if (o.scope !== undefined && liveScopeGeneration(ws, o.scope) !== (o.scopeGen ?? 0)) return;
   drop(key);
-  store.set(key, { ws, value, at: o.at, expires: o.at + o.ttlMs, rows, ...(o.origin && o.origin.kind !== "user" ? { origin: o.origin } : {}), ...(o.ms !== undefined ? { ms: o.ms } : {}) });
+  store.set(key, { ws, value, at: o.at, expires: o.at + o.ttlMs, rows, ...(o.origin && o.origin.kind !== "user" ? { origin: o.origin } : {}), ...(o.ms !== undefined ? { ms: o.ms } : {}), ...(o.scope !== undefined ? { scope: o.scope } : {}) });
   storedRows += rows;
   while (store.size > MAX_ENTRIES || storedRows > LIVE_CACHE_MAX_ROWS) drop(store.keys().next().value!);
 }
@@ -165,6 +171,28 @@ onInvalidate("live", invalidateLocal);
 /** 写操作前后：清掉这个工作空间的缓存与正在合并的取数（之后的调用重新取），正在取的结果不再写入缓存；别的节点经失效通道一起清 */
 export function invalidateLiveCache(ws: string): void {
   void invalidate("live", ws);
+}
+
+// ---------------------------------------------------------------- 按作用域失效（某个落地页的区块数据：「刷新」时所有节点一起丢掉这页的缓存）
+
+/** 每个「工作空间 + 作用域」的失效代数：取数开始时记下，写入缓存时代数变了就不写 */
+const scopeGenerations = new Map<string, number>();
+const scopeKey = (ws: string, scope: string) => `${ws}\n${scope}`;
+export const liveScopeGeneration = (ws: string, scope: string) => scopeGenerations.get(scopeKey(ws, scope)) ?? 0;
+
+/** 本节点清掉一个作用域（null = 全部作用域：失效通道断过线时）的缓存与正在合并的取数 */
+function invalidateScopeLocal(k: string | null): void {
+  const hit = (ws: string, scope: string | undefined) => scope !== undefined && (k === null || scopeKey(ws, scope) === k);
+  if (k === null) for (const sk of scopeGenerations.keys()) scopeGenerations.set(sk, scopeGenerations.get(sk)! + 1);
+  else scopeGenerations.set(k, (scopeGenerations.get(k) ?? 0) + 1);
+  for (const [key, e] of [...store]) if (hit(e.ws, e.scope)) drop(key);
+  for (const [key, f] of inflight) if (hit(f.ws, f.scope)) inflight.delete(key);
+}
+onInvalidate("live-scope", invalidateScopeLocal);
+
+/** 某个作用域失效：本节点立即清，别的节点经失效通道清；正在取的结果不再写入缓存 */
+export function invalidateLiveScope(ws: string, scope: string): Promise<void> {
+  return invalidate("live-scope", scopeKey(ws, scope));
 }
 
 /** 全部清掉（测试、基准用） */
@@ -281,12 +309,12 @@ export function flightOf(key: string): { origin: LiveOrigin; startedAt: number }
  * sink：这个调用方的分步进度（合并进别人发起的取数时也收得到；run 拿到的 progress 推给所有还在等的调用方）。
  * 发起这次取数的来源（推测 / 预取 / 正常）按当前 liveOrigin() 记在这次取数上。
  */
-export function singleFlight<T>(ws: string, key: string, signal: AbortSignal | undefined, run: (signal: AbortSignal, progress: LiveProgressSink) => Promise<T>, sink?: LiveProgressSink): Promise<T> {
+export function singleFlight<T>(ws: string, key: string, signal: AbortSignal | undefined, run: (signal: AbortSignal, progress: LiveProgressSink) => Promise<T>, sink?: LiveProgressSink, o: { scope?: string } = {}): Promise<T> {
   if (signal?.aborted) return Promise.reject(signal.reason ?? abortError());
   let f = inflight.get(key);
   if (!f) {
     const ac = new AbortController();
-    const flight: Flight = { ws, ac, waiters: 0, promise: Promise.resolve(), origin: liveOrigin(), startedAt: Date.now(), sinks: new Set() };
+    const flight: Flight = { ws, ac, waiters: 0, promise: Promise.resolve(), origin: liveOrigin(), startedAt: Date.now(), sinks: new Set(), ...(o.scope !== undefined ? { scope: o.scope } : {}) };
     const progress: LiveProgressSink = (p) => {
       for (const s of flight.sinks)
         try {

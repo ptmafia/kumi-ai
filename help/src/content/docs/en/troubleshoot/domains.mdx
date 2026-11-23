@@ -1,0 +1,219 @@
+---
+title: Domain won't connect, certificate not issued, profile can't be deleted
+description: When your own domain is stuck on "Waiting for CNAME", "Needs attention" or "Expired", is in use by another workspace, its certificate couldn't be issued or expired, or a Ptengine profile can't go to the trash because it still has domains, find the cause and the next step by the exact message on screen.
+type: troubleshooting
+audience: both
+assets: [app, connection]
+capabilities: [P17]
+philosophy: [answer-first, your-permissions]
+roles: [owner, editor]
+verified: 2026-11-22
+---
+
+import Anchor from "@components/Anchor.astro";
+
+Publishing landing pages on your own domain (such as `lp.brand.com`) takes three steps: **Add domain** under **Library → Domain**, add one TXT and one CNAME record in DNS as the setup guide shows, then wait for Kumi to verify them and issue the certificate. If the domain is already in use (it points to another site), Kumi switches to a no-downtime flow: add only TXT records first, and switch the CNAME once the certificate is ready. Kumi checks automatically and notifies you when it's done. When something is stuck, the domain list in the Library and the setup guide say where. **How to fix** or **How to resolve** opens the setup guide, and **See detailed steps** next to it opens the matching heading on this page. Each heading is the exact text on screen. For why to use your own domain and the full steps to add one and publish, see [Publish landing pages on your own domain](/en/apps/custom-domains/).
+
+Only you can change DNS at your domain provider; Kumi can't do that step for you. Checking, issuing the certificate and recovering are automatic. Check these 3 things first:
+
+1. **You edited the records for this hostname**: in the setup guide, **Host** is just the prefix (such as `lp`). Some providers want the full name; hover a record to see it.
+2. **The CNAME has no proxy or acceleration**: if your DNS provider has such a switch (such as an orange cloud), set this CNAME to DNS only.
+3. **No other CDN or proxy in front**: with one, the certificate can't be issued.
+
+## Waiting for TXT verification · Certificate ready, switch the CNAME
+
+<Anchor id="prevalidation" />
+
+**Why this happens**: when you added it, the domain already pointed elsewhere (a live site). Switching the CNAME right away would show visitors a certificate error until the certificate is issued. So Kumi verifies with TXT records and issues the certificate first, then asks you to switch the CNAME, with no downtime. The records appear in steps:
+
+1. At first there's only Kumi's TXT record (proves ownership) and a CNAME marked **Switch after the certificate is ready**. The other two TXT records say **Shown after ownership is verified**.
+2. Once ownership is verified, the status becomes **Waiting for TXT verification** and the **Verify hostname** TXT record appears. The **Verify certificate** TXT record says **Generating** and usually appears within a minute. Add both.
+3. When both TXT records are found and the certificate is issued, the status becomes **Certificate ready, switch the CNAME** and Kumi notifies you. Replace the hostname's current record with the CNAME in the guide (and delete any A records on the same hostname), then click **Switched, check now**.
+
+**What to do**: in steps 1 and 2, only add TXT records and leave the CNAME alone; your site stays up. Switching in step 3 causes no downtime, and the domain becomes **Connected** within minutes.
+
+**Still not working**: if you don't switch the CNAME within 7 days of the certificate being ready, the domain expires. Start over to try again.
+
+For agents: `validation` is `txt`. Result codes go `OWNERSHIP_NOT_FOUND` → `CF_OWNERSHIP_PENDING` → `SSL_TXT_PENDING` (`nextAction` is `set_dns`) → status `cert_ready` with result code `CNAME_SWITCH_PENDING` (`nextAction` is `switch_cname`). Records that haven't appeared yet are listed in `pendingRecords`; the pre-validated CNAME has `afterCert: true`.
+
+## This domain can't get its certificate in advance
+
+<Anchor id="prevalidation-unsupported" />
+
+**Why this happens**: the domain's DNS service doesn't support issuing the certificate in advance (for example, the domain is hosted on the same network as the certificate service Kumi uses), so the certificate can't be issued before you switch the CNAME. Kumi has switched to the direct flow automatically.
+
+**What to do**:
+1. When traffic is low, replace the hostname's record with the CNAME in the setup guide.
+2. Click **Check now**. The certificate is issued within a few minutes; until then, opening it over https may show a certificate error.
+
+For agents: result code `PREVALIDATION_UNSUPPORTED`, status `issuing`, `nextAction` is `set_dns`, and `validation` becomes `http`.
+
+## Waiting for CNAME · CNAME points elsewhere
+
+<Anchor id="cname-wrong-target" />
+
+**Why this happens**: the TXT record proved the domain is yours, but the CNAME still points to the previous service (an old site builder, another CDN). The certificate can only be issued once the CNAME points to Kumi. If a connected domain shows **Needs attention · CNAME no longer points to Kumi**, someone changed the CNAME later and the pages on the domain can't be opened for now.
+
+**What to do**:
+1. Open the setup guide (the link next to the status in the list, or **View setup guide** in the row menu) and copy the CNAME **Value**.
+2. At your domain provider, change this hostname's CNAME to that value. Don't keep an A record on the same hostname.
+3. Back in Kumi, click **Check now**. Once it's fixed Kumi recovers automatically; no reissue needed.
+
+**Still not working**: DNS changes sometimes take tens of minutes to take effect. Each record in the guide shows its check result and the value actually found, so you can see what's still wrong.
+
+For agents: result code `CNAME_WRONG_TARGET` / `CNAME_NOT_FOUND`. When it happens after the domain was connected, `nextAction` is `fix_dns`, and reissuing is rejected with `domain_fix_dns_first`.
+
+## In use by another Kumi workspace
+
+<Anchor id="hostname-taken" />
+
+**Why this happens**: whoever proves ownership in DNS first gets the hostname. Another Kumi workspace has already verified it and is using it (perhaps another workspace a colleague created, or a previous agency).
+
+**What to do**:
+1. If that workspace is also yours, delete the domain there under **Library → Domain**, then come back and click **Check now**.
+2. If you don't know whose it is, or they can't delete it: use a different subdomain (such as `go.brand.com`). Delete this one here and add the new one.
+
+**Still not working**: after they delete it, releasing the hostname can take a few minutes.
+
+For agents: result code `HOSTNAME_TAKEN_KUMI`, `nextAction` is `resolve_conflict`. If it's already taken when you add it, adding fails with `domain_taken_kumi`.
+
+## In use on another platform
+
+<Anchor id="hostname-taken-external" />
+
+**Why this happens**: the CNAME already points to Kumi, but the domain is still connected to another platform (for example a Ptengine landing page or another site builder). A domain can only be live on one platform at a time, so Kumi can't issue its certificate until the other platform lets go. Kumi reports this when the certificate still can't be issued 15 minutes after the CNAME points to Kumi.
+
+**What to do**:
+1. On the other platform (for example Ptengine's landing page domain settings), delete this domain.
+2. Come back to Kumi and click **Check now**. Once the other platform releases it, Kumi finishes issuing the certificate automatically. You don't need to add the domain again.
+3. If visitors still need the pages on the other platform, build and publish the pages in Kumi first, then delete the domain there. Expect a few minutes of downtime; to avoid any downtime, see "Waiting for TXT verification" above (issue the certificate in Kumi first, then switch the CNAME).
+
+**Still not working**: a CNAME you just changed can take a few more minutes. If nothing changes more than an hour after the other platform deleted it, contact Kumi support.
+
+For agents: result code `HOSTNAME_TAKEN_EXTERNAL` (the status stays `issuing`), `nextAction` is `resolve_conflict`.
+
+## This domain can't be connected
+
+<Anchor id="hostname-rejected" />
+
+**Why this happens**: Kumi checked the name against its rules when you added it, but the certificate side still doesn't accept this hostname (its format or quota isn't accepted).
+
+**What to do**:
+1. Use a different subdomain (such as `go.brand.com`): delete this one and add the new one.
+2. If that still fails, contact Kumi support with the domain.
+
+For agents: result code `HOSTNAME_REJECTED`, `nextAction` is `resolve_conflict`.
+
+## Certificate couldn't be issued
+
+<Anchor id="cert-failed" />
+
+**Why this happens**: the validation request couldn't reach the domain while issuing the certificate. Most often the CNAME has the DNS provider's proxy or acceleration on, or another CDN sits in front.
+
+**What to do**:
+1. Set the CNAME to DNS only and remove any other CDN or proxy.
+2. Click **Reissue** in the setup guide.
+
+For agents: result code `SSL_FAILED`, `nextAction` is `reissue`.
+
+## A CAA record in DNS doesn't allow the certificate to be issued
+
+<Anchor id="caa-blocked" />
+
+**Why this happens**: the domain (or a parent domain) has a CAA record that only allows specific certificate authorities, and the one Kumi uses isn't among them.
+
+**What to do**:
+1. The setup guide lists the CAA values to add (each can be copied). Add them at whichever level the CAA record is, keeping the existing ones.
+2. Click **Reissue**.
+
+For agents: result code `CAA_BLOCKED`, `nextAction` is `reissue`.
+
+## Certificate expired
+
+<Anchor id="cert-expired" />
+
+**Why this happens**: the certificate couldn't renew automatically, usually because the CNAME pointed elsewhere for a while. The pages on the domain can't be opened for now.
+
+**What to do**:
+1. Make sure the CNAME still points to Kumi (the value is in the setup guide).
+2. Click **Reissue**.
+
+For agents: result code `SSL_EXPIRED`, `nextAction` is `reissue`.
+
+## Ownership not verified
+
+<Anchor id="ownership" />
+
+**Why this happens**: a domain that was connected needs its ownership verified again periodically, and the TXT record was removed or its value changed.
+
+**What to do**: add the TXT record back as the setup guide shows (you can copy both the host and the value), then click **Check now**.
+
+For agents: result code `OWNERSHIP_NOT_FOUND` / `OWNERSHIP_MISMATCH`, `nextAction` is `set_dns`.
+
+## Disabled
+
+<Anchor id="hostname-blocked" />
+
+**Why this happens**: the domain was disabled under platform policy. Reissuing won't help.
+
+**What to do**: contact Kumi support with the domain.
+
+For agents: result code `HOSTNAME_BLOCKED`, `nextAction` is `contact_support`.
+
+## Expired · Not verified within 7 days
+
+<Anchor id="expired" />
+
+**Why this happens**: DNS wasn't set up within 7 days of adding the domain, so Kumi stopped checking and released it.
+
+**What to do**: click **Start over** in the setup guide and set up DNS as the records show. The 7 days start again.
+
+For agents: `status` is `expired`, `nextAction` is `restart`.
+
+## Can't set a redirect · Can't publish on the domain
+
+<Anchor id="redirect" />
+
+**Why this happens**: under **Access settings** in the domain details you can **Redirect to another domain** for the whole domain (commonly to pick one of www and the root domain; 301, path kept). A domain that redirects can't host pages, so:
+
+- You can't set a redirect while the domain still has live pages. Unpublish them or move them to another address first.
+- You can only redirect to another **Connected** domain in the same workspace that doesn't redirect itself. If other domains already redirect to this one, it can't redirect too (the dropdown is locked and names them). Kumi doesn't chain redirects, so visitors are redirected at most once.
+- In the publish page's address dropdown, a redirecting domain is grayed out and says **Redirects to …**.
+
+**What to do**: click **Stop redirecting** in the domain details (a redirect you just set can also be undone from the notice), or publish the page to the redirect target. If the target domain is deleted, the redirect is removed automatically.
+
+For agents: `PUT /api/domains/:id/routing` errors `domain_redirect_self`, `domain_redirect_target`, `domain_redirect_chain` (the target redirects too, `details.next`), `domain_redirected_here` (other domains redirect here, `details.from`), `domain_has_pages` (`details.pages`). Publishing to a redirecting domain returns `lp_domain_redirects`.
+
+## 404 page
+
+<Anchor id="not-found-page" />
+
+**Why this happens**: each domain can use one page published on it as its **404 page**. Visitors opening a path that doesn't exist see it, with a 404 status code; the page still opens at its own address and is left out of the sitemap. Without one, a neutral 404 page (no branding) is shown.
+
+**What to do**:
+1. The 404 page can only be a page published on this domain. If the dropdown is grayed out, publish a page to this domain first.
+2. When the chosen page is unpublished, moved to another address or trashed, it goes back to the **Default 404 page** automatically. Pick another one if you need to.
+3. A domain that redirects has no pages of its own, so it has no 404 page.
+
+For agents: error codes `domain_not_found_page_invalid` and `domain_redirects`. `notFoundPage` being `null` in the details means the default 404 page.
+
+## Deal with the profile's domains first
+
+<Anchor id="profile-has-domains" />
+
+**Why this happens**: domains belong to a profile. Pages on them carry the profile's tracking code and count toward its data, so a profile that still has domains can't go straight to the trash. When you move such a profile to the trash, Kumi opens this dialog listing its domains.
+
+**What to do**:
+1. Handle each one in the dialog: **Change profile…** to move it to another profile (or **No profile**), or **Delete…**. If a domain has published pages, changing the profile redeploys them in the background, and deleting requires unpublishing them all first.
+2. Once the list is empty, click **Move to Trash**. The profile goes to the trash (you can restore it within 30 days).
+
+**Still not working**: domains marked as ones you can't see need their owner to handle them or share them with you.
+
+For agents: error code `profile_has_domains`; `details.domains` lists each domain's `id` and `name`.
+
+## Related articles
+
+- [Publish landing pages on your own domain](/en/apps/custom-domains/): adding a domain, DNS, publishing, changing addresses and the domain details
+- [Turn ad clicks into results with landing pages](/en/apps/landing-pages/): picking a domain when publishing, and what happens to the old address when you change it
+- [Import Ptengine profiles](/en/data/ptengine-profiles/): profiles, tracked domains and the tracking code
+- [Error codes](/en/dev/ref/errors/)

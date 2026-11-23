@@ -29,6 +29,7 @@ import {
   LayoutPanelTop,
   LayoutTemplate,
   ListChecks,
+  Megaphone,
   Lightbulb,
   MessageSquareText,
   MessagesSquare,
@@ -37,6 +38,8 @@ import {
   Presentation,
   Network,
   Radar,
+  Earth,
+  SquareSplitHorizontal,
   Palette,
   Server,
   Table2,
@@ -77,6 +80,12 @@ export const KIND_ICON: Record<AssetKind, LucideIcon> = {
   design_spec: Palette,
   // Ptengine 档案（被采集的站点：热图、访问、转化的数据来源）
   ptengine_profile: Radar,
+  // 客户自定义域名（落地页发到客户自己的地址）；不用 Globe：资产列表里 Globe 是「公开」的可见范围标记
+  domain: Earth,
+  // A/B 测试（同一页的原版与版本 B 对比；不用烧瓶：界面不出现「实验」的意象）
+  ab_test: SquareSplitHorizontal,
+  // 站内触达（弹窗 / 悬浮条：对站内访客说话；与「消息」的对话气泡区分开）
+  onsite_message: Megaphone,
 };
 
 export type FileIconKind = "archive" | "pdf" | "document" | "spreadsheet" | "presentation" | "image" | "code" | "audio" | "video" | "text" | "generic";

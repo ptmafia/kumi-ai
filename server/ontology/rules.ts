@@ -33,7 +33,7 @@ import { computeMetric, findMetric, type GroupValue } from "./metrics.ts";
 import { onPublished } from "./publish.ts";
 import { ownerOf, registerMemberRemoved } from "./owners.ts";
 import { recordOf } from "./target.ts";
-import { dateInZone, exprCalls, parseExpr, ExprError } from "../../shared/ontology/expr.ts";
+import { dateInZone, exprCalls, exprRefs, parseExpr, ExprError } from "../../shared/ontology/expr.ts";
 import { resolvePeriod } from "../../shared/ontology/time.ts";
 import { resolveName, scopedName } from "../../shared/ontology/names.ts";
 import { dimensionLabel, segmentCondition } from "../../shared/ontology/readable.ts";
@@ -280,6 +280,7 @@ async function validateDraft(ctx: Context, ontologyId: string, draft: RuleDraft)
     when = { metric: { ...rest, name: metric.name, ...(m.crossing === true ? { crossing: true } : {}) } };
   } else if ("where" in when) {
     const seg = adHocSegment(rt, ontologyId, when.where, when.type);
+    propertyCheck(rt, seg);
     perObjectCheck(rt, ontologyId, seg);
     when = { where: when.where, type: when.type, ...(when.crossing === true ? { crossing: true } : {}) };
   }
@@ -334,6 +335,29 @@ function perObjectCheck(rt: OntologyRuntime, ontologyId: string, seg: RuntimeSeg
       details: { types },
     });
   }
+}
+
+/**
+ * 临时条件里直接写的属性要是规则挂的类型的属性：写了不存在的名字（例如把关系那头的类型名「landing_page」当属性比）求值时永远是空、规则从不提醒，
+ * 出卡前退回，写明能用哪些属性（真实模型走查 Task 17：「落地页区块」上写 landing_page == '页面名'，应写 page_name）。文案写显示名，details 给模型看属性名
+ */
+function propertyCheck(rt: OntologyRuntime, seg: RuntimeSegment): void {
+  let props: string[];
+  try {
+    props = exprRefs(parseExpr(seg.def.where)).props;
+  } catch {
+    return;
+  }
+  const t = rt.types.get(seg.on);
+  if (!t) return;
+  const own = t.properties.filter((p) => !p.retired);
+  const unknown = props.filter((n) => !own.some((p) => p.name === n) && !(n === "owner" && t.owner));
+  if (!unknown.length) return;
+  throw new ApiError(400, msg("条件里的「{names}」不是「{type}」的属性：能用的属性有 {props}"), {
+    params: { names: unknown.join("、"), type: t.title || seg.on, props: own.slice(0, 30).map((p) => p.title || p.name).join("、") },
+    code: "rule_unknown_property",
+    details: { properties: own.map((p) => ({ name: p.name, title: p.title })) },
+  });
 }
 
 /** 临时条件（where + type）当成一个不进本体的分群求值（同一套求值） */
@@ -644,6 +668,9 @@ export async function setRuleFollow(ctx: Context, id: string, o: { follow?: bool
 export async function deleteRule(ctx: Context, id: string): Promise<void> {
   const { rule, asset } = await ruleOrFail(ctx, id);
   await assertManage(ctx, rule, asset);
+  // 删的是自动建的模板规则：记进本体设置，之后不再自动建回
+  const tplKey = templateKeyOf(rule.when);
+  if (tplKey) await markTemplateOff(ctx.workspaceId, rule.ontologyId, tplKey).catch((e) => log.warn("[rules] 没记下删掉的模板规则", { id, err: e instanceof Error ? e.message : String(e) }));
   await tx(async () => {
     await repo(OntoRuleStates).delete({ workspaceId: ctx.workspaceId, ruleId: id });
     await repo(OntoRuleRuns).delete({ workspaceId: ctx.workspaceId, ruleId: id });
@@ -1271,10 +1298,94 @@ async function recipientsOf(rule: RuleRecord, fired: RuleFired[], asset: LoadedA
 const roundValues = (v: Record<string, number | null>): Record<string, number | null> =>
   Object.fromEntries(Object.entries(v).slice(0, 6).map(([k, x]) => [k, typeof x === "number" &&Number.isFinite(x) ? Math.round(x * 1e4) / 1e4 : null]));
 
+// ---------------------------------------------------------------- 规则模板与通知上的资产
+
+/**
+ * 规则模板：Kumi 预置的自动规则（条件固定、挂在 Kumi 自己写对象的原生类型上），由对应功能在合适的时候建一次（ensureRuleTemplate），之后与人建的规则完全一样
+ * （抽屉里能看、能改、能暂停 / 删；通知上能静默、「不再提醒我」）。认它是不是已经建了：公共本体里有没有条件逐字相同的规则。
+ *   ab_test_winner：A/B 测试判出胜者（server/abtests/ontology.ts；计划 2026-11-22-ptengine-native Task 23）——「A/B 测试」对象刚变成「测试中且判出胜者」时提醒它的负责人（建测试的人），
+ *   同一个测试只提醒一次（crossing）；通知上给「推全版本 B」/「保留原版并结束」直接打开这个测试的结论处。
+ *   onsite_ctr_falling / onsite_no_views：站内触达点击率连续下降、24 小时没有曝光（server/onsite/ontology.ts；Task 31）——「站内触达」对象刚变成符合时提醒负责人（建这条的人），
+ *   通知上「看看」打开这条的数据页签。
+ *   onsite_ab_winner：站内触达的可选 A/B 判出胜者（server/onsite/ontology.ts；Task 32）——同 ab_test_winner 按「A/B 判出胜者时间」（每一轮只记第一次），
+ *   通知上「看看」打开这条的数据页签（顶上就是 A/B 的结论与收尾按钮）。
+ */
+export const RULE_TEMPLATES = {
+  // 按「判出胜者时间」（第一次判出时记下、之后不清掉）而不是「判胜进度」：数据波动让进度在判出 / 没判出之间来回时也只提醒一次
+  ab_test_winner: { when: { where: "status == 'running' && winner_found_at != null", type: "ab_test", crossing: true } as RuleWhen, then: [{ notify: ["owner"] }] as RuleThen[] },
+  // 站内触达（server/onsite/ontology.ts；Task 31）：点击率连续 3 天下降（按天、曝光够的日子）；发布 24 小时后还没有曝光（客户站可能没装上追踪代码，每一轮投放只提醒一次）。
+  // 「更新投放中」也算在投放（访客照样看得到）：只写 live 时更新投放前后会从不符合变回符合，crossing 又提醒一次
+  onsite_ctr_falling: { when: { where: "(status == 'live' || status == 'updating') && ctr_down_days >= 3", type: "onsite_message", crossing: true } as RuleWhen, then: [{ notify: ["owner"] }] as RuleThen[] },
+  onsite_no_views: { when: { where: "(status == 'live' || status == 'updating') && no_views_alert_at != null", type: "onsite_message", crossing: true } as RuleWhen, then: [{ notify: ["owner"] }] as RuleThen[] },
+  // 站内触达的可选 A/B 判出胜者（Task 32）：这一轮第一次判出时记下的时间（abWonAt），只提醒一次
+  onsite_ab_winner: { when: { where: "(status == 'live' || status == 'updating') && ab_winner_found_at != null", type: "onsite_message", crossing: true } as RuleWhen, then: [{ notify: ["owner"] }] as RuleThen[] },
+} as const;
+export type RuleTemplateKey = keyof typeof RULE_TEMPLATES;
+
+/** 这条规则的条件是不是某个模板的（条件逐字相同） */
+function templateKeyOf(when: RuleWhen): RuleTemplateKey | null {
+  const w = JSON.stringify(when);
+  return (Object.keys(RULE_TEMPLATES) as RuleTemplateKey[]).find((k) => JSON.stringify(RULE_TEMPLATES[k].when) === w) ?? null;
+}
+
+/** 本体设置 ruleTemplatesOff 记下这个模板（系统身份写：删规则的人不一定能改本体设置） */
+async function markTemplateOff(workspaceId: string, ontologyId: string, key: RuleTemplateKey): Promise<void> {
+  const { lockOntology, writeOntology } = await import("./defs.ts");
+  const { transaction } = await import("../store");
+  const sys: Context = { workspaceId, userId: "", role: "owner", system: true };
+  await transaction(async () => {
+    await lockOntology(sys, ontologyId);
+    const cur = await getAsset(sys, ontologyId, { kinds: ["ontology"] });
+    const s0 = ontologyData(cur).settings;
+    if (!s0 || (s0.ruleTemplatesOff ?? []).includes(key)) return;
+    await writeOntology(sys, cur, { settings: { ...s0, ruleTemplatesOff: [...(s0.ruleTemplatesOff ?? []), key] } }, "edit");
+  });
+}
+
+/**
+ * 公共本体里确保有这条模板规则（以 ctx 的身份建；已经有条件相同的就返回它的 id）。类型还没发布等建不了的情况返回 null（不抛）；
+ * 人删掉过（本体设置 ruleTemplatesOff）就不再建，返回 null
+ */
+export async function ensureRuleTemplate(ctx: Context, key: RuleTemplateKey, title: string): Promise<string | null> {
+  const tpl = RULE_TEMPLATES[key];
+  let ontologyId: string;
+  try {
+    ontologyId = await resolveOntologyId(ctx, "core");
+  } catch {
+    return null;
+  }
+  try {
+    const a = await getAsset({ ...ctx, system: true }, ontologyId, { kinds: ["ontology"] });
+    if ((ontologyData(a).settings?.ruleTemplatesOff ?? []).includes(key)) return null;
+  } catch {
+    return null;
+  }
+  const want = JSON.stringify(tpl.when);
+  const same = (await repo(OntoRules).find({ where: { workspaceId: ctx.workspaceId, ontologyId }, select: { id: true, when: true } })).find((r) => r.when === want);
+  if (same) return same.id;
+  try {
+    // baseline: []：这一刻已经符合的对象不当作「第一次检查只记下」——模板建好之后第一次检查就照常按「刚变成符合」提醒
+    return (await createRule(ctx, ontologyId, { title, when: tpl.when, then: [...tpl.then] }, { mode: "api", baseline: [] })).id;
+  } catch (e) {
+    // 类型还没发布（数据包升级进了草稿）、没有本体权限、套餐不含自动规则……：这次不建，下次再试
+    if (e instanceof ApiError) return null;
+    throw e;
+  }
+}
+
+/** 命中的对象 → 它对应的 Kumi 资产（按类型登记；通知上「打开」直接去那个资产） */
+export type RuleItemLinker = (workspaceId: string, oids: string[]) => Promise<Map<string, { kind: string; id: string; intent?: string }>>;
+const itemLinkers = new Map<string, RuleItemLinker>();
+export function registerRuleItemLinker(type: string, fn: RuleItemLinker): void {
+  itemLinkers.set(type, fn);
+}
+
 /** 一条通知；同一规则同一收件人 1 小时内还没读的合并（照评审回复的合并写法） */
 async function notifyFired(rule: RuleRecord, userId: string, items: RuleFired[], asset: LoadedAsset, runId: string, hits: Hits, event: "enter" | "leave", now: number, extra: Pick<RuleNoticeData, "sessionId" | "response"> = {}): Promise<void> {
   // 对象编号与这次的数一起存（首页「今天」的「准备暂停」按编号出确认卡、「看看」直接用这次的数，不再让人找编号、不重算）
-  const list = items.map((f) => ({ oid: f.oid, title: f.title, ...(f.values && Object.keys(f.values).length ? { values: roundValues(f.values) } : {}) }));
+  const linker = hits.type ? itemLinkers.get(hits.type) : undefined;
+  const links = linker ? await linker(rule.workspaceId, items.slice(0, RULE_NOTIFY_LIST_MAX).map((f) => f.oid)).catch(() => new Map()) : new Map();
+  const list = items.map((f) => ({ oid: f.oid, title: f.title, ...(f.values && Object.keys(f.values).length ? { values: roundValues(f.values) } : {}), ...(links.has(f.oid) ? { asset: links.get(f.oid) } : {}) }));
   // 通知的 createdAt 是墙上时间（notify 写的），合并窗口也按墙上时间算
   const wall = Date.now();
   try {
@@ -1295,7 +1406,7 @@ async function notifyFired(rule: RuleRecord, userId: string, items: RuleFired[],
   } catch (e) {
     log.warn("合并自动规则通知失败", { err: e });
   }
-  const data: RuleNoticeData = { name: asset.name, assetKind: "ontology", ruleId: rule.id, runId, title: rule.title, ...(hits.typeTitle ? { typeTitle: hits.typeTitle } : {}), event, count: list.length, items: list.slice(0, RULE_NOTIFY_LIST_MAX), ...extra };
+  const data: RuleNoticeData = { name: asset.name, assetKind: "ontology", ruleId: rule.id, runId, title: rule.title, ...(hits.typeTitle ? { typeTitle: hits.typeTitle } : {}), ...(hits.type ? { type: hits.type } : {}), event, count: list.length, items: list.slice(0, RULE_NOTIFY_LIST_MAX), ...extra };
   await notify({ workspaceId: rule.workspaceId, userId, actorId: "system", kind: "ontology_rule", assetId: rule.ontologyId, data });
 }
 

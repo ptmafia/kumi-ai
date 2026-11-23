@@ -13,13 +13,13 @@ import { noteText } from "@/features/automations/model";
 
 export type NotificationItem = {
   id: string;
-  kind: "share" | "transfer" | "handover" | "role" | "setup_request" | "approval_pending" | "question_pending" | "review_requested" | "review_responded" | "review_closed" | "ontology_auto_apply" | "ontology_rule" | "ontology_rule_paused" | "automation" | "automation_paused" | "automation_takeover" | "run_as_changed" | "billing" | "integration_copied" | "provider_copied" | "ontology_sync" | "shopify_privacy" | "ptengine_reconnect";
+  kind: "share" | "transfer" | "handover" | "role" | "setup_request" | "approval_pending" | "question_pending" | "review_requested" | "review_responded" | "review_closed" | "ontology_auto_apply" | "ontology_rule" | "ontology_rule_paused" | "automation" | "automation_paused" | "automation_takeover" | "run_as_changed" | "billing" | "integration_copied" | "provider_copied" | "ontology_sync" | "shopify_privacy" | "ptengine_reconnect" | "domain_active" | "domain_cert_ready" | "domain_attention" | "domain_expired" | "domain_ptengine_reg";
   actorName: string;
   assetId: string | null;
   assetAvailable: boolean;
   /** 点不开的原因：资产删了 / 你现在看不到了（撤销了分享、换了角色） */
   unavailable?: "deleted" | "no_access";
-  data: { name?: string; /** approval_pending：工具名（N9a-2，认得的工具按界面语言写名字） */ tool?: string; assetKind?: string; permission?: string; count?: number; viaLink?: boolean; role?: string; previous?: string; transfer?: boolean; topic?: string; settings?: string; workspace?: boolean; reason?: string; file?: string; rows?: number; v?: number; title?: string; ruleId?: string; outcome?: string; /** ontology_rule（P1 N5）：命中的对象（最多 20 个）与类型标题；ontology_rule_paused：暂停原因的句子 */ items?: { oid: string; title: string }[]; typeTitle?: string; sessionId?: string; note?: { message: string; params?: Record<string, string | number> }; /** ontology_rule（P1 N6）：这次除了通知还做了什么（只有创建者的那条有） */ response?: { prepared?: number; done?: number; review?: number; analysis?: boolean; action?: string; expired?: boolean }; /** billing 通知的事件（server/assets/notifications.ts 的 BillingNotificationEvent） */ event?: string; /** billing 的 invoice_overdue（B5）：付款通知书 14 天未到账、已回到原来的套餐 */ /** billing 的 trial_ending（B10）：试用还剩几天 */ days?: number; /** billing 发给平台管理员的（B10：models_paused、reconcile_mismatch）：哪个工作空间 */ admin?: boolean; wsName?: string; workspaceId?: string; /** automation（按时间的自动化）：这次的结果 done / failed / skipped、摘要、存到资产库的报告 */ status?: string; summary?: string; reportId?: string; /** integration_copied：带走了工作空间凭据；provider_copied：带走了 API Key */ credentials?: boolean; /** automation_takeover：工作空间所有者删除了（不是接管） */ deleted?: boolean; /** run_as_changed：怎么换的（edit 改了要做的事 / run 确认后立刻运行 / takeover 接管） */ via?: string; /** billing 的 credits_forecast（B 定价透明）：预计用完时间、周期结束、用得最多的来源；to = "usage" 是发给编辑者的（点开去「用量」） */ runOutAt?: number; periodEnd?: number; source?: string; to?: string; /** ontology_sync：回填完后已在原对话（sessionId）里接着回答 */ continued?: boolean; /** shopify_privacy：哪家店、哪个客户（只有编号） */ shop?: string; customer?: string };
+  data: { name?: string; /** approval_pending：工具名（N9a-2，认得的工具按界面语言写名字） */ tool?: string; assetKind?: string; permission?: string; count?: number; viaLink?: boolean; role?: string; previous?: string; transfer?: boolean; topic?: string; settings?: string; workspace?: boolean; reason?: string; file?: string; rows?: number; v?: number; title?: string; ruleId?: string; outcome?: string; /** ontology_rule（P1 N5）：命中的对象（最多 20 个）与类型标题；ontology_rule_paused：暂停原因的句子 */ items?: { oid: string; title: string; /** 对象就是 Kumi 的一个资产时（A/B 测试）：直接打开它，intent 是打开后要做的事（Task 23） */ asset?: { kind: string; id: string; intent?: string } }[]; typeTitle?: string; sessionId?: string; note?: { message: string; params?: Record<string, string | number> }; /** ontology_rule（P1 N6）：这次除了通知还做了什么（只有创建者的那条有） */ response?: { prepared?: number; done?: number; review?: number; analysis?: boolean; action?: string; expired?: boolean }; /** billing 通知的事件（server/assets/notifications.ts 的 BillingNotificationEvent） */ event?: string; /** billing 的 invoice_overdue（B5）：付款通知书 14 天未到账、已回到原来的套餐 */ /** billing 的 trial_ending（B10）：试用还剩几天 */ days?: number; /** billing 发给平台管理员的（B10：models_paused、reconcile_mismatch）：哪个工作空间 */ admin?: boolean; wsName?: string; workspaceId?: string; /** automation（按时间的自动化）：这次的结果 done / failed / skipped、摘要、存到资产库的报告 */ status?: string; summary?: string; reportId?: string; /** integration_copied：带走了工作空间凭据；provider_copied：带走了 API Key */ credentials?: boolean; /** automation_takeover：工作空间所有者删除了（不是接管） */ deleted?: boolean; /** run_as_changed：怎么换的（edit 改了要做的事 / run 确认后立刻运行 / takeover 接管） */ via?: string; /** billing 的 credits_forecast（B 定价透明）：预计用完时间、周期结束、用得最多的来源；to = "usage" 是发给编辑者的（点开去「用量」） */ runOutAt?: number; periodEnd?: number; source?: string; to?: string; /** ontology_sync：回填完后已在原对话（sessionId）里接着回答 */ continued?: boolean; /** shopify_privacy：哪家店、哪个客户（只有编号） */ shop?: string; customer?: string; /** domain_ptengine_reg：要登记的主域 */ domain?: string };
   createdAt: number;
   read: boolean;
 };
@@ -183,6 +183,26 @@ export function notificationText(n: Pick<NotificationItem, "kind" | "actorName" 
     case "ptengine_reconnect":
       // Ptengine 档案的连接失效了（server/integrations/ptengine/profiles.ts）：点开去档案详情重新连接
       return t("Ptengine 档案「{name}」的连接失效了，本体和 Agent 暂时取不到它的数据：打开档案点「重新连接」，登录一次 Ptengine 就能恢复", { name });
+    case "domain_active":
+      // 客户自定义域名（server/domains）：第一次连上、需要处理、7 天没完成验证已过期、Ptengine 采集登记仍未生效；点开去域名详情
+      return t("域名 {name} 已连接，可以把落地页发布上去了", { name });
+    case "domain_cert_ready":
+      // 预验证（C3）：证书签好了，访客还在原来的网站上，该把 CNAME 切到 Kumi
+      return t("域名 {name} 的 HTTPS 证书已经签好：现在把 CNAME 切到 Kumi，切换不会中断访问", { name });
+    case "domain_attention":
+      if (n.data.reason === "SSL_EXPIRED") return t("域名 {name} 的 HTTPS 证书已过期，页面暂时打不开：打开域名点「重新签发」", { name });
+      if (n.data.reason === "SSL_FAILED" || n.data.reason === "CAA_BLOCKED") return t("域名 {name} 的 HTTPS 证书没能签发：打开域名看原因，修好后点「重新签发」", { name });
+      if (n.data.reason === "HOSTNAME_BLOCKED") return t("域名 {name} 被停用了，页面打不开：请联系 Kumi 支持", { name });
+      if (n.data.reason === "OWNERSHIP_NOT_FOUND" || n.data.reason === "OWNERSHIP_MISMATCH") return t("域名 {name} 7 天内没有重新完成所有权验证：打开域名，按接入指引检查 TXT 记录", { name });
+      if (n.data.reason === "HOSTNAME_TAKEN_KUMI") return t("域名 {name} 已被另一个 Kumi 工作空间接入：确认这个域名归谁使用后再处理", { name });
+      if (n.data.reason === "HOSTNAME_REJECTED") return t("域名 {name} 不能接入：打开域名查看原因", { name });
+      if (n.data.reason !== "CNAME_NOT_FOUND" && n.data.reason !== "CNAME_WRONG_TARGET" && n.data.reason) return t("域名 {name} 需要处理：打开域名查看原因", { name });
+      return t("域名 {name} 的 CNAME 不再指向 Kumi，页面打不开了：打开域名按提示修改 DNS", { name });
+    case "domain_expired":
+      return t("域名 {name} 7 天内没有完成验证，已过期：打开域名点「重新开始」", { name });
+    case "domain_ptengine_reg":
+      // 添加 / 换档案 24 小时后仍是 needs_action（server/domains/ptengine-reg.ts）；CP-2：只说档案设置里没看到，不断言一定没在采集
+      return t("Ptengine 档案设置里还没看到 {domain}：域名 {name} 上的页面可能不会被 Ptengine 采集。在档案设置里添加 {domain} 后，打开域名点「已在 Ptengine 添加，重新检查」", { name, domain: n.data.domain || name });
     case "provider_copied": {
       // 另一位所有者把模型连接复制到了自己管理的工作空间（server/provider-copy.ts）：点开回到模型连接
       const workspace = n.data.wsName ?? "";
@@ -248,9 +268,12 @@ export function notificationTarget(n: Pick<NotificationItem, "kind" | "assetId" 
   if (n.kind === "billing") return { name: "settings", tab: "billing" };
   if (n.kind === "role") return n.data.role === "owner" ? { name: "settings", tab: "members" } : null;
   if (!n.assetId || !n.assetAvailable) return null;
-  // 自动规则（P1 N5）：有 Agent 分析 / 准备动作的会话就去会话，否则去本体概览并打开「自动规则」抽屉（?rules=）
+  // 自动规则（P1 N5）：有 Agent 分析 / 准备动作的会话就去会话，否则去本体概览并打开「自动规则」抽屉（?rules=）；
+  // 只提醒了一个、且它就是 Kumi 的一个资产（A/B 测试判出胜者，Task 23）：直接打开那个资产（带 intent 时停在结论处）
   if ((n.kind === "ontology_rule" || n.kind === "ontology_rule_paused" || n.kind === "run_as_changed") && n.data.ruleId) {
     if (n.data.sessionId) return { name: "chat", sessionId: n.data.sessionId };
+    const one = n.kind === "ontology_rule" ? ruleItemAsset(n) : null;
+    if (one) return { name: "asset", assetId: one.id, ...(one.intent === "promote" || one.intent === "keep" ? { intent: one.intent } : {}) };
     return { name: "ontologyScene", id: n.assetId, rules: n.data.ruleId };
   }
   // 按需同步（S）：回填完、已在原对话里接着回答的去那个对话；其余（出错、暂停、没人在等的回填完）去公共本体概览并打开「同步到 Kumi 的数据」
@@ -265,11 +288,23 @@ export const badgeText = (n: number) => (n > 99 ? "99+" : String(n));
 /** 通知铃铛上的红点：没有未读不显示；1–9 显示数字，更多显示 9+（红点只有 16px 宽） */
 export const bellBadge = (n: number): string | null => (n <= 0 ? null : n > 9 ? "9+" : String(n));
 
-/** 自动规则通知上的按钮（P1 N7）：提醒 →「看看」「静默 7 天」「不再提醒我」；到期提醒 →「看看」「续期」；规则暂停的通知只有点开 */
-export type RuleNoticeAction = "open" | "snooze" | "mute" | "renew";
+/** 自动规则的提醒只提醒了一个对象、它就是 Kumi 的一个资产（A/B 测试）时，那个资产；否则 null */
+export function ruleItemAsset(n: Pick<NotificationItem, "data">): { kind: string; id: string; intent?: string } | null {
+  const items = n.data.items ?? [];
+  return items.length === 1 && (Number(n.data.count) || 1) === 1 && items[0]!.asset ? items[0]!.asset : null;
+}
+
+/**
+ * 自动规则通知上的按钮（P1 N7）：提醒 →「看看」「静默 7 天」「不再提醒我」；到期提醒 →「看看」「续期」；规则暂停的通知只有点开。
+ * A/B 测试判出胜者（Task 23）：「看看」换成「推全版本 B」/「保留原版并结束」/「看测试」，直接打开这个测试的结论处。
+ */
+export type RuleNoticeAction = "open" | "snooze" | "mute" | "renew" | "promote" | "keep" | "asset";
 export function ruleNoticeActions(n: Pick<NotificationItem, "kind" | "data" | "assetAvailable">): RuleNoticeAction[] {
   if (!n.data.ruleId || n.assetAvailable === false) return [];
-  if (n.kind === "ontology_rule") return ["open", "snooze", "mute"];
+  if (n.kind === "ontology_rule") {
+    const a = ruleItemAsset(n);
+    return [a ? (a.intent === "promote" ? "promote" : a.intent === "keep" ? "keep" : "asset") : "open", "snooze", "mute"];
+  }
   if (n.kind === "ontology_rule_paused" && n.data.reason === "expiring") return ["open", "renew"];
   return [];
 }

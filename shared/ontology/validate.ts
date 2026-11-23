@@ -486,6 +486,8 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
    */
   function dimensionOk(t: ObjectTypeDef, dim: string): boolean {
     if (dim === "date" || hasProp(t, dim)) return true;
+    // 按度量所在的类型自己分组（「区块流失率」按「落地页区块」逐个看；取数侧 metrics.ts resolveDimension 的 self）
+    if (dim === t.name || parseName(t.name).local === dim) return true;
     const hop1 = neighbours(t);
     const reach = [...hop1, ...hop1.flatMap(([, n]) => neighbours(n))];
     const tries: [string, string | null][] = [[dim, null]];

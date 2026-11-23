@@ -41,6 +41,7 @@ import { unitOf, type OntologyRuntime } from "./runtime.ts";
 import { canNotifyOthers, computeHits, ruleEdges, ruleOwnersOf, ruleQuota, stepStates, zonedTime, type EdgeState, type Hits } from "./rules.ts";
 import type { DailySource } from "./segments.ts";
 import { schedulerNow } from "../engine/scheduler.ts";
+import { metricTimeless, runtimeTimeLookup } from "../../shared/ontology/metric-time.ts";
 
 /** 试跑最多花多长时间（逐天算的部分） */
 export const BACKTEST_BUDGET_MS = 40_000;
@@ -57,6 +58,8 @@ const STOCK_NOW_UNITS = msg("现在可售 {n} 件，{state}");
 const STOCK_STATE_MET = msg("已满足条件");
 const STOCK_STATE_UNMET = msg("不满足条件");
 const STOCK_NOW_MATCHED = msg("现在符合条件的有 {n} 个");
+/** 条件里的数不按天算（挂的类型没有时间属性、用到的指标都不按期间算：落地页区块是这一版上线以来的累计）：回放过去 30 天只会把今天的数重复 30 遍 */
+const TIMELESS_NOW = msg("这条规则看的是现在的累计数，没有按天的历史，没法按过去 30 天回测；{now}");
 const STOCK_NOW_NONE = msg("现在没有符合条件的");
 
 // ---------------------------------------------------------------- 试跑
@@ -296,13 +299,26 @@ export async function rulePreview(ctx: Context, p: RulePreviewInput): Promise<Pr
   const condText = whereText ?? ("segment" in w ? (p.rt.segments?.get(w.segment)?.def.where ?? null) : null);
   const condExpr = condText ? tryParseExpr(condText) : null;
   const stockOnly = !!condExpr && "expr" in condExpr && exprCalls(condExpr.expr).stock;
+  const timelessOnly = (() => {
+    if (!condExpr || !("expr" in condExpr) || !("where" in w || "segment" in w)) return false;
+    const on = "where" in w ? w.type : p.rt.segments?.get(w.segment)?.def.on;
+    const t = on ? (p.rt.types.get(on) ?? [...p.rt.types.values()].find((x) => x.name.endsWith(`.${on}`))) : undefined;
+    if (!t || t.timeProperty) return false;
+    const look = runtimeTimeLookup(p.rt);
+    return exprCalls(condExpr.expr).metrics.every((c) => {
+      const m = look.metric(c.name);
+      return !!m && metricTimeless(m, look);
+    }) && exprCalls(condExpr.expr).daysInRow.length === 0;
+  })();
   if (!p.sentenceOnly && !("gap" in w)) {
     const user = asUser(ctx);
     try {
       const hits = await computeHits(user, p.rt, { when: w, ontologyId: p.ontologyId, createdBy: p.createdBy, lastCheckAt: null }, p.tz, now, p.signal);
       current = { count: hits.oids.size, titles: [...hits.oids].slice(0, CURRENT_MAX).map((oid) => hits.titles.get(oid) ?? oid), truncated: hits.truncated, ...(ruleByState(w, p.draft.then) ? { byState: true as const } : {}) };
       rememberBaseline(p.sessionId, p.ontologyId, w, [...hits.oids]);
-      if (stockOnly) {
+      if (timelessOnly && !stockOnly) {
+        backtest = { currentOnly: { message: TIMELESS_NOW, params: { now: hits.oids.size > 0 ? { message: STOCK_NOW_MATCHED, params: { n: hits.oids.size } } : { message: STOCK_NOW_NONE } } } };
+      } else if (stockOnly) {
         const one = watching?.length === 1 && typeof watching[0].stock === "number" ? watching[0] : null;
         const met = hits.oids.size > 0;
         const nowMsg: TextMsg = one

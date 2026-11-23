@@ -18,6 +18,7 @@
  */
 import { keepNumberWithUnit, LOCALE_TAG, msg, translate, type Locale, type Params } from "../i18n/index.ts";
 import { tryParseExpr, type Expr } from "./expr.ts";
+import { metricTimeless, type MetricTimeLookup } from "./metric-time.ts";
 import { PLATFORM_LABELS } from "./labels.ts";
 import { sourcePlatform } from "./standard-actions.ts";
 import { lastNDays } from "./time.ts";
@@ -904,6 +905,16 @@ const IN_ROW: Record<string, string> = {
 };
 
 /** 条件里的一段 → 短句；认不出返回 null（整句回退） */
+/** 指标 / 度量 / 类型按名字查（本体与公共本体）：metric-time.ts 判断指标的数按不按期间算 */
+function timeLookup(def: OntologyDef, core: OntologyDef | null): MetricTimeLookup {
+  const all = [def, ...(core ? [core] : [])];
+  return {
+    metric: (n) => metricDefOf(def, core, n)?.def,
+    measure: (n) => all.flatMap((d) => d.measures).find((x) => x.name === n),
+    type: (n) => all.flatMap((d) => d.types).find((x) => x.name === n),
+  };
+}
+
 function segmentCond(e: Expr, seg: Pick<SegmentDef, "on" | "window">, cat: ReadableCatalog): Phrase | null {
   const { def, core } = cat;
   const ty = typeDefOf(def, core, seg.on);
@@ -980,7 +991,10 @@ function segmentCond(e: Expr, seg: Pick<SegmentDef, "on" | "window">, cat: Reada
       const p = l.args[1]?.k === "lit" ? String((l.args[1] as { v: unknown }).v) : seg.window && seg.window !== "cumulative" ? seg.window : SEGMENT_DEFAULT_WINDOW;
       const value = valueArg(r, ty);
       if (!metric || value === null) return null;
-      return P(METRIC_CMP[op], { period: periodArg(p), metric, value });
+      // 没有日期维度的指标（落地页区块「这一版上线以来」、此刻的库存）：数不按期间算，句子里不写「最近 7 天」
+      const md = l.args[0]?.k === "lit" && typeof l.args[0].v === "string" ? metricDefOf(def, core, l.args[0].v)?.def : null;
+      const timeless = !!md && metricTimeless(md, timeLookup(def, core));
+      return P(METRIC_CMP[op], { period: timeless ? "" : periodArg(p), metric, value });
     }
     // daysBetween(prop, today()) <= n：「创建时间在最近 7 天内」
     if (l.k === "call" && l.fn === "daysBetween" && l.args[1]?.k === "call" && l.args[1].fn === "today" && r.k === "lit" && typeof r.v === "number" && (op === "<=" || op === "<")) {

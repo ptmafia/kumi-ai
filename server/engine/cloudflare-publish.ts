@@ -461,11 +461,17 @@ export async function publishFilesAsApp(
 /** 应用的发布锁键（与按名字发布的键一致） */
 const appLockKey = (workspaceId: string, app: Resource<AppAssetData>) => publishLockKey(workspaceId, app.data.ownerId, app.data.nameKey ?? nameKeyOf(app.name));
 
-/** 进程内先排队（不用轮询数据库），再拿跨实例的数据库锁（多实例部署下另一个实例也可能在处理同一个应用）。 */
-async function withPublishLock<T>(lockKey: string, signal: AbortSignal | undefined, fn: () => Promise<T>): Promise<T> {
+/** 锁的有效期、等多久、等不到时抛什么（缺省：应用发布的 10 分钟 / PUBLISH_LOCK_WAIT_MS / 409「这个应用正在发布中」） */
+export type PublishLockOptions = { ttlMs?: number; waitMs?: number; busy?: () => never };
+
+/**
+ * 进程内先排队（不用轮询数据库），再拿跨实例的数据库锁（多实例部署下另一个实例也可能在处理同一个应用）。
+ * 客户域名的路径表同步（server/domains/routes.ts）也用它按域名串行写 KV，锁键加前缀 domain-routes: 与应用的哈希键分开。
+ */
+export async function withPublishLock<T>(lockKey: string, signal: AbortSignal | undefined, fn: () => Promise<T>, opts: PublishLockOptions = {}): Promise<T> {
   const prev = publishLocks.get(lockKey) ?? Promise.resolve();
   const run = prev.catch(() => {}).then(async () => {
-    const release = await acquirePublishLock(lockKey, signal);
+    const release = await acquirePublishLock(lockKey, signal, opts);
     try {
       return await fn();
     } finally {
@@ -489,27 +495,31 @@ const PUBLISH_LOCK_TTL_MS = 10 * 60_000;
  * 拿跨实例发布锁（publish_locks 主键裁决）。别人持有未过期的锁时轮询等待（PUBLISH_LOCK_WAIT_MS，默认 2 分钟），
  * 等不到报 409；过期的锁（持锁实例崩溃）直接清掉接管。返回释放函数（只删自己持有的那一行）。
  */
-async function acquirePublishLock(lockKey: string, signal?: AbortSignal): Promise<() => Promise<void>> {
+async function acquirePublishLock(lockKey: string, signal?: AbortSignal, opts: PublishLockOptions = {}): Promise<() => Promise<void>> {
   const holder = `${INSTANCE_ID}:${randomBytes(6).toString("hex")}`;
-  const waitMs = Number(process.env.PUBLISH_LOCK_WAIT_MS) > 0 ? Number(process.env.PUBLISH_LOCK_WAIT_MS) : 2 * 60_000;
+  const waitMs = opts.waitMs ?? (Number(process.env.PUBLISH_LOCK_WAIT_MS) > 0 ? Number(process.env.PUBLISH_LOCK_WAIT_MS) : 2 * 60_000);
+  const ttlMs = opts.ttlMs ?? PUBLISH_LOCK_TTL_MS;
   const deadline = Date.now() + waitMs;
   for (;;) {
     signal?.throwIfAborted();
     const t = Date.now();
     await repo(PublishLocks).delete({ lockKey, expiresAt: LessThan(t) });
     try {
-      await repo(PublishLocks).insert({ lockKey, holder, expiresAt: t + PUBLISH_LOCK_TTL_MS });
+      await repo(PublishLocks).insert({ lockKey, holder, expiresAt: t + ttlMs });
       return async () => {
         await repo(PublishLocks)
           .delete({ lockKey, holder })
           .then(() => undefined)
-          .catch((e) => console.warn(`[publish] 释放发布锁失败（${PUBLISH_LOCK_TTL_MS / 60_000} 分钟后自动过期）：` + (e instanceof Error ? e.message : String(e))));
+          .catch((e) => console.warn(`[publish] 释放发布锁失败（${Math.ceil(ttlMs / 60_000)} 分钟后自动过期）：` + (e instanceof Error ? e.message : String(e))));
       };
     } catch (e) {
       // 撞主键 = 别人持有；其它错误（库不可用等）原样抛出
       if (!isUniqueViolation(e) && !(await repo(PublishLocks).findOne({ where: { lockKey } }))) throw e;
     }
-    if (Date.now() >= deadline) fail(409, "这个应用正在发布中（可能在另一个窗口），请稍后重试");
+    if (Date.now() >= deadline) {
+      opts.busy?.();
+      fail(409, "这个应用正在发布中（可能在另一个窗口），请稍后重试");
+    }
     await sleep(150 + Math.floor(Math.random() * 150), signal);
   }
 }

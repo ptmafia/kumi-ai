@@ -13,6 +13,7 @@ import type { StandardPlatform } from "../../../shared/ontology/standard-actions
 import { emptyDef, isMetricReuse, type MetricDef, type OntologyDef } from "../../../shared/ontology/types.ts";
 import { referencedMetrics } from "../../../shared/ontology/version.ts";
 import { packOf, withoutActions } from "../packs/index.ts";
+import { AB_PAGE_LINK, AB_TEST_TYPE, abTestPageLink, BLOCK_PAGE_LINK, BLOCK_TYPE, blockPageLink, ONSITE_PAGE_LINK, ONSITE_TYPE, onsitePageLink } from "../packs/ptengine.ts";
 import { b2bTemplate } from "./b2b.ts";
 import { dtcTemplate } from "./dtc.ts";
 import type { ActionPick, MarketingTemplate, PlatformRole, TemplateBuild, TemplateId, TemplateObject, TemplateQuestion } from "./types.ts";
@@ -278,6 +279,7 @@ export function withSiteMetrics(def: OntologyDef, o: { locale?: Locale; timezone
  * 网站分析（Ptengine）和别的平台之间的关系（两边都接了才有）：
  * - 落地页访问 → Shopify 商品：落地页是商品页时按商品链接名对上（哪个商品页接住了流量、有没有货）；
  * - 广告活动的落地页 → 活动参数（UTM）：Meta 活动落地页带的 utm_campaign 对上网站上的活动参数，从广告活动就能查到它带来的访问和留资。
+ * - 落地页区块 → 落地页（Kumi 官方模块的原生类型）：从落地页就能看到它的各个区块和区块数据。
  */
 export function withSiteLinks(def: OntologyDef, locale?: Locale): OntologyDef {
   const has = (n: string) => def.types.some((t) => t.name === n);
@@ -306,6 +308,11 @@ export function withSiteLinks(def: OntologyDef, locale?: Locale): OntologyDef {
       foreignKey: { from: ["utm_campaign"], to: ["utm_campaign"] },
       description: tx(msg("广告活动的落地页带的活动参数（utm_campaign）自动对应到网站上的活动参数；从广告活动就能查到它带来的访问和留资。")),
     });
+  // 落地页区块（Ptengine 数据包 v3）→ Kumi 落地页（发布页面时建的原生类型）
+  if (has(BLOCK_TYPE) && has("landing_page") && !def.links.some((l) => l.name === BLOCK_PAGE_LINK)) def.links.push(blockPageLink(tx));
+  // A/B 测试（Ptengine 数据包 v4）→ Kumi 落地页
+  if (has(AB_TEST_TYPE) && has("landing_page") && !def.links.some((l) => l.name === AB_PAGE_LINK)) def.links.push(abTestPageLink(tx));
+  if (has(ONSITE_TYPE) && has("landing_page") && !def.links.some((l) => l.name === ONSITE_PAGE_LINK)) def.links.push(onsitePageLink(tx));
   return def;
 }
 

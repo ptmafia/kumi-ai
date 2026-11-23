@@ -622,6 +622,8 @@ export async function patchAsset(ctx: Context, id: string, p: { name?: string; d
   const fields: Partial<AssetRow> = { updatedAt: now(), updatedBy: ctx.userId || "system" };
   if (p.name !== undefined) {
     const name = p.name.trim();
+    // 域名：资产名就是主机名（docs/superpowers/specs/2026-11-22-domains.md §3.2），改名会让列表、发布地址对不上
+    if (a.kind === "domain" && name !== a.name) fail(400, "域名的名称就是主机名，不能修改");
     if (!name || name.length > 200) fail(400, "名称要是 1–200 个字符");
     fields.name = name;
   }
@@ -652,6 +654,8 @@ export async function shareAsset(
   const a = await getAsset(ctx, id, { need: "manage", withData: false });
   assertAppAuthor(ctx, a);
   assertNotPlatformManaged(ctx, a);
+  // A/B 测试的可见范围跟随它的落地页（server/assets/acl.ts）：自己的可见性与授权不起作用，单独分享会让人误以为给了权限
+  if (a.kind === "ab_test") fail(400, "A/B 测试的可见范围跟随它的落地页：要让别人看到，请分享落地页", undefined, { code: "abtest_visibility_follows_page" });
   if (ctx.role === "viewer") fail(403, "查看者不能分享");
   let before = new Map<string, Level>();
   await transaction(async () => {
@@ -748,13 +752,15 @@ export function assertAppAuthor(ctx: Context, a: Pick<AssetMeta, "kind" | "owner
  * 其中 Agent、技能、工具、MCP、系统集成、应用、模板、评估集不能进回收站（删除即彻底删除）：目录里有它们时目录不能删
  * （见 trashAsset），不会被连带删掉、绕过各自的引用检查与清理（资产终审 I2）。
  */
-export const FOLDERABLE = new Set<AssetKind>(["folder", "page", "file", "message", "conversation", "app", "template", "evalset", "agent", "skill", "tool", "mcp", "integration", "form", "landing_page", "lp_component", "plan", "design_spec", "ptengine_profile"]);
+export const FOLDERABLE = new Set<AssetKind>(["folder", "page", "file", "message", "conversation", "app", "template", "evalset", "agent", "skill", "tool", "mcp", "integration", "form", "landing_page", "lp_component", "plan", "design_spec", "ptengine_profile", "domain", "onsite_message"]);
 /** 能进回收站的类型（与 server/assets/api.ts 的 TRASHABLE 一致）；本体（场景、公共本体）删除后定义进回收站 30 天（设计 §6.4） */
-const TRASHABLE_KINDS = new Set<AssetKind>(["folder", "page", "file", "message", "conversation", "ontology", "form", "landing_page", "lp_component", "plan", "design_spec", "ptengine_profile"]);
+const TRASHABLE_KINDS = new Set<AssetKind>(["folder", "page", "file", "message", "conversation", "ontology", "form", "landing_page", "lp_component", "plan", "design_spec", "ptengine_profile", "domain", "ab_test", "onsite_message"]);
 
-const trashHooks = new Map<AssetKind, ((ctx: Context, a: AssetMeta) => Promise<void>)[]>();
+/** batch：这次一起进回收站的全部资产 id（含自身；删目录时是目录与一起进回收站的内容），与恢复钩子对称：钩子据此排除同一批里一起删的依赖（例如档案与它的域名） */
+type TrashHook = (ctx: Context, a: AssetMeta, o: { batch: string[] }) => Promise<void>;
+const trashHooks = new Map<AssetKind, TrashHook[]>();
 /** 进回收站前的检查（例如会话在运行时不能删），抛错即中止整次操作 */
-export function onTrash(kind: AssetKind, hook: (ctx: Context, a: AssetMeta) => Promise<void>): void {
+export function onTrash(kind: AssetKind, hook: TrashHook): void {
   trashHooks.set(kind, [...(trashHooks.get(kind) ?? []), hook]);
 }
 
@@ -785,7 +791,8 @@ export async function trashAsset(ctx: Context, id: string): Promise<void> {
     // 锁内重读：同时的另一次已经把它移进回收站了
     if (self!.deletedAt) return;
     const doomed = [metaOf(self!), ...inside.filter((r) => !keepIds.has(r.id)).map(metaOf)];
-    for (const d of doomed) for (const hook of trashHooks.get(d.kind) ?? []) await hook(ctx, d);
+    const batch = doomed.map((d) => d.id);
+    for (const d of doomed) for (const hook of trashHooks.get(d.kind) ?? []) await hook(ctx, d, { batch });
     // 留下的内容里，上级目录也要进回收站的那些移回根目录
     const doomedIds = new Set(doomed.map((d) => d.id));
     const orphaned = keep.filter((r) => r.parentId && doomedIds.has(r.parentId)).map((r) => r.id);
@@ -810,9 +817,11 @@ async function afterMoved(ctx: Context, ids: string[]): Promise<void> {
   }
 }
 
-const restoreHooks = new Map<AssetKind, ((ctx: Context, a: AssetMeta) => Promise<void>)[]>();
-/** 从回收站恢复前的处理（例如场景换回原标识），抛错即中止恢复 */
-export function onRestore(kind: AssetKind, hook: (ctx: Context, a: AssetMeta) => Promise<void>): void {
+/** batch：这次一起恢复的全部资产 id（含自身；恢复目录时是目录与一起进回收站的内容），钩子按它算上限等 */
+type RestoreHook = (ctx: Context, a: AssetMeta, o: { batch: string[] }) => Promise<void>;
+const restoreHooks = new Map<AssetKind, RestoreHook[]>();
+/** 从回收站恢复前的处理（例如场景换回原标识），抛错即中止恢复。恢复目录时，一起恢复的每一项也跑自己类型的钩子 */
+export function onRestore(kind: AssetKind, hook: RestoreHook): void {
   restoreHooks.set(kind, [...(restoreHooks.get(kind) ?? []), hook]);
 }
 
@@ -823,8 +832,15 @@ export async function restoreAsset(ctx: Context, id: string): Promise<LoadedAsse
   let rooted = false;
   await transaction(async () => {
     await lockTree(ctx.workspaceId);
-    for (const hook of restoreHooks.get(a.kind) ?? []) await hook(ctx, a);
-    const together = a.kind === "folder" ? (await descendantRows(ctx, a.id, true)).filter((r) => Number(r.deletedAt) === Number(a.deletedAt)).map((r) => r.id) : [];
+    const togetherRows = a.kind === "folder" ? (await descendantRows(ctx, a.id, true)).filter((r) => Number(r.deletedAt) === Number(a.deletedAt)) : [];
+    const together = togetherRows.map((r) => r.id);
+    const batch = [a.id, ...together];
+    // 锁内、清 deletedAt 之前：自身与一起恢复的每一项都跑各自类型的钩子（目录里的域名要重新排检测、计上限）
+    for (const hook of restoreHooks.get(a.kind) ?? []) await hook(ctx, a, { batch });
+    for (const r of togetherRows) {
+      const m = metaOf(r);
+      for (const hook of restoreHooks.get(m.kind) ?? []) await hook(ctx, m, { batch });
+    }
     // 上级目录已经不在了（被删或在回收站）：放回根目录
     const parent = a.parentId ? await rowOf(ctx, a.parentId) : null;
     await repo(Assets).update({ id: In([a.id, ...together]), workspaceId: ctx.workspaceId }, { deletedAt: null, updatedAt: now() });
@@ -834,6 +850,8 @@ export async function restoreAsset(ctx: Context, id: string): Promise<LoadedAsse
     }
   });
   if (rooted) await afterMoved(ctx, [a.id]);
+  // 恢复钩子在事务里排的后台任务（例如域名重新检测）：提交后叫醒一次定时任务循环（pg 下提交前别的连接看不到）
+  (await import("../engine/scheduler.ts")).kickScheduler();
   return reload(ctx, id);
 }
 

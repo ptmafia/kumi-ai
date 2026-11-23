@@ -1,6 +1,6 @@
 ---
 name: lp-generation
-description: 用 Kumi 自带的落地页模块做高转化的投放落地页（direct-response LP），并负责改、发布和看数据。带一套落地页策略库：28 种区块、行业 × 流量温度的数量规则、七拍叙事、地域与行业知识、配色与排版惯例。当用户要新建或修改落地页、活动页、LP，或问落地页的打开、点击、提交数据时使用。先出结构用 ask_user 确认，再 module_create + 逐块 module_edit；改之前先 module_read；发布只用 module_publish（用户确认）；数字只转述 module_stats。照 Figma 设计稿还原时改用 lp-figma。
+description: 用 Kumi 自带的落地页模块做高转化投放落地页并负责改、发布、看数据；带策略库（28 种区块、行业 × 流量温度的数量规则、七拍叙事、地域与行业知识、配色排版）。新建或修改落地页 / LP、问打开点击提交数据时用：先 ask_user 确认结构，再 module_create + 逐块 module_edit；改前 module_read；发布只用 module_publish；数字只转述 module_stats。
 metadata:
   builtin: "true"
   version: "1.0"
@@ -20,7 +20,8 @@ metadata:
 - `module_undo { id }`：撤回这个对话里最近一笔 AI 改动。
 - `lp_component_save { id?, name, html, css?, js?, settings? }`：把带交互 / 要复用的部件存成组件资产，返回 `shell`，再 `module_edit` 插进去（`references/v4-format.md` §6）。
 - `figma_read { url, nodeId? }`：读 Figma 设计稿（按 `lp-figma` 技能做）。
-- `module_publish { id, action, note? }`：发布 / 暂停 / 恢复，一律出确认卡，用户确认后才生效。
+- `module_publish { id, action, note?, domainId?, path? }`：发布 / 暂停 / 恢复，一律出确认卡，用户确认后才生效。发到客户自己的域名带 `domainId` / `path`。
+- `domain_status { id? }` / `domain_add { host, profileAssetId? }`：查看 / 添加客户自己的域名（添加出确认卡）。发到自己的域名的做法读 `references/domains.md`。
 - `module_stats { id, period? }`：按天的打开、点击（按埋点名）、提交，程序算好的数。
 
 ## 最先读

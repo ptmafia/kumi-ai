@@ -165,7 +165,7 @@ function RenameDialog({
             <Input value={name} onChange={(e) => setName(e.target.value)} required maxLength={120} aria-label={t("会话名称")} autoFocus />
         </DialogBody>
           <DialogFooter>
-            <Button type="button" variant="secondary" onClick={onClose} disabled={busy}>
+            <Button variant="secondary" onClick={onClose} disabled={busy}>
               {t("取消")}
             </Button>
             <Button type="submit" disabled={busy || !name.trim()}>

@@ -7,6 +7,8 @@
 import { msg } from "../i18n/index.ts";
 
 export type ModuleId = "form" | "landing_page" | "plan";
+/** 模块另一种文档的资产类型（与 server/assets/codecs.ts ASSET_KINDS 一致） */
+export type AssetKindName = "onsite_message";
 /** 搭建模式打开的有效配置开关（AgentConfig 上同名字段；只有 Kumi 的搭建模式会打开，Agent 没有这些开关） */
 export type ModuleEditorFlag = "formEditor" | "landingPageEditor" | "planEditor";
 
@@ -28,12 +30,17 @@ export type OfficialModule = {
   url: (id: string) => string;
   /** 给模型看、服务端步骤名里的叫法（中文原文，不进字典） */
   toolLabel: string;
+  /**
+   * 这个模块的编辑器与 AI 编辑层还改哪些资产类型（同一个编辑器的另一种文档）：落地页模块改站内触达的创意（弹窗画布，计划 2026-11-22-ptengine-native Task 27）。
+   * 搭建会话、模块开关、module_* 工具按所属模块算；这些类型不进模块的入口与列表。
+   */
+  documentKinds?: readonly AssetKindName[];
 };
 
 const hash = (base: string) => (id: string) => `#/${base}/${encodeURIComponent(id)}`;
 
 export const OFFICIAL_MODULES: readonly OfficialModule[] = [
-  { id: "landing_page", assetKind: "landing_page", name: msg("落地页"), description: msg("一句话生成投放落地页，可视化改、一键发布"), icon: "landing_page", listRoute: "landingPages", buildKind: "landing_page", editorFlag: "landingPageEditor", url: hash("landing-pages"), toolLabel: "落地页" },
+  { id: "landing_page", assetKind: "landing_page", name: msg("落地页"), description: msg("一句话生成投放落地页，可视化改、一键发布"), icon: "landing_page", listRoute: "landingPages", buildKind: "landing_page", editorFlag: "landingPageEditor", url: hash("landing-pages"), toolLabel: "落地页", documentKinds: ["onsite_message"] },
   { id: "form", assetKind: "form", name: msg("表单"), description: msg("问卷、线索收集与报名，答卷直接进本体"), icon: "form", listRoute: "forms", buildKind: "form", editorFlag: "formEditor", url: hash("forms"), toolLabel: "表单" },
   { id: "plan", assetKind: "plan", name: msg("企划"), description: msg("先想清楚给谁、卖什么、凭什么，再交给落地页或表单"), icon: "plan", listRoute: "plans", buildKind: "plan", editorFlag: "planEditor", url: hash("plans"), toolLabel: "企划" },
 ];
@@ -45,6 +52,18 @@ export const MODULE_EDITOR_FLAGS: readonly ModuleEditorFlag[] = OFFICIAL_MODULES
 export function moduleOf(kind: string): ModuleId | null {
   return (MODULE_IDS as readonly string[]).includes(kind) ? (kind as ModuleId) : null;
 }
+
+/** 资产类型 → 由哪个模块改（模块自己的类型，或某个模块的 documentKinds）；都不是返回 null */
+export function moduleOfAsset(kind: string): ModuleId | null {
+  return moduleOf(kind) ?? OFFICIAL_MODULES.find((m) => (m.documentKinds as readonly string[] | undefined)?.includes(kind))?.id ?? null;
+}
+/** 一个模块能改的资产类型（自己的 + documentKinds） */
+export const assetKindsOf = (id: ModuleId): (ModuleId | AssetKindName)[] => {
+  const m = OFFICIAL_MODULES.find((x) => x.id === id)!;
+  return [m.assetKind, ...(m.documentKinds ?? [])];
+};
+/** 站内触达创意的资产 id（资产 id 带类型前缀，与语言无关的确定性判断）：搭建模式按它换成站内触达的做法与技能 */
+export const isOnsiteAssetId = (id: string | null | undefined): boolean => typeof id === "string" && id.startsWith("onsite_message_");
 
 /** 模块的注册条目（id 一定是注册过的） */
 export const moduleById = (id: ModuleId): OfficialModule => OFFICIAL_MODULES.find((m) => m.id === id)!;

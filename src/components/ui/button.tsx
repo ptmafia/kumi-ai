@@ -4,8 +4,9 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 // 实心按钮禁用时不再整体降透明度（白字落在半透明深色上只有 ~2.9:1，日文设计评审 #8）：
-// 换成浅底 + ink-3 文字，一眼看得出不可用，文字仍可读（selected 上 ~4.2:1）
-const FILLED_DISABLED = "disabled:bg-selected disabled:text-ink-3 disabled:opacity-100";
+// 换成浅底 + ink-2 文字，一眼看得出不可用，文字对比度够正文标准（selected 上浅色 5.3:1、深色 6.9:1；ink-3 只有 4.1:1）。
+// 变成禁用时不做颜色过渡：从深底白字渐变到浅底深字的中途两者几乎同色，文字会短暂看不见（批次 4b 评审 I4）
+const FILLED_DISABLED = "disabled:bg-selected disabled:text-ink-2 disabled:opacity-100 disabled:transition-none";
 const INK = `bg-ink text-ink-inverse hover:bg-ink/90 ${FILLED_DISABLED}`;
 const DANGER = `bg-err-fg text-ink-inverse hover:bg-err-fg/90 ${FILLED_DISABLED}`;
 
@@ -38,11 +39,17 @@ export const buttonVariants = cva(
   },
 );
 
+/**
+ * 默认 type="button"：表单里的按钮只有写明 type="submit" 才提交（原生 <button> 默认是 submit，
+ * 表单里随手放的「取消」「显示密码」「重试」会被点击或回车误触发提交）。asChild 时由子元素自己决定，
+ * 不往 <a> 等元素上塞 type。全仓约束见 scripts/lint-form-buttons.mjs（npm run lint）。
+ */
 export function Button({
   className,
   variant,
   size,
   asChild = false,
+  type,
   ...props
 }: React.ComponentProps<"button"> &
   VariantProps<typeof buttonVariants> & { asChild?: boolean }) {
@@ -50,6 +57,7 @@ export function Button({
   return (
     <Comp
       data-slot="button"
+      type={asChild ? type : (type ?? "button")}
       className={cn(buttonVariants({ variant, size }), className)}
       {...props}
     />

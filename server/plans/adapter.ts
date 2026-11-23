@@ -109,6 +109,8 @@ export const planAdapter: ModuleAdapter<PlanChange> = {
         materials: pc.material,
         materialHasData: pc.hasData,
         messaging: d.messaging,
+        // 画像 ↔ 本体人群（站内触达用；没有关联时不出现）
+        ...(d.personaAudiences?.length ? { personaAudiences: d.personaAudiences } : {}),
         outline: d.outline,
         wireframe: wireframeBrief(d),
         outlineGuide: { preferences: renderPreferences(d.outline.preferences), methodology },

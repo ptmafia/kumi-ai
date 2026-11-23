@@ -10,6 +10,7 @@ import type { CandidateItemOp } from "../../../../shared/plans/ops.ts";
 import { COMPETITOR_KIND_LABEL, FACET_DESC, FACET_TITLE, OP_LABEL, orderedRows, pointTitle, rowKeys } from "../model";
 import { usePlanEditor } from "./context";
 import { InlineText } from "./InlineText";
+import { OnsitePersonaMenu } from "@/features/onsite/Touchpoints";
 
 /** 卡片在候选审阅里的样子：新增 / 修改 / 删除标记、这一项采不采用、改了哪几栏、可以看原来的 */
 export type CardReview = { op: CandidateItemOp; checked: boolean; onToggle: (v: boolean) => void; changed: string[]; before?: ReactNode; disabled?: boolean };
@@ -160,14 +161,28 @@ export function PersonaCardView({ persona, index, review, evidence }: { persona:
   const job = persona.analysis.find((p) => p.key === "situation");
   const rest = persona.analysis.filter((p) => p !== job);
   const jobIdx = job ? persona.analysis.indexOf(job) : -1;
+  // 画像关联了 Ptengine 人群（站内触达采用 AI 推荐时记下，计划 2026-11-22-ptengine-native Task 28 / 30）：卡上写明；没有关联时卡片与原来一样
+  const linked = index !== null ? (ed.record.draft.personaAudiences ?? []).find((x) => x.persona === persona.name) : undefined;
   return (
     <CardFrame
       testId={`persona:${persona.name}`}
       title={persona.name}
-      badge={evidence}
+      badge={
+        <>
+          {evidence}
+          {linked && (
+            <span className="rounded-full bg-ok-bg px-2 py-0.5 text-micro text-ok-fg" title={t("关联的 Ptengine 人群：{name}", { name: linked.name })} data-persona-audience>
+              {t("已关联人群")}
+            </span>
+          )}
+          {index !== null && <OnsitePersonaMenu planId={ed.record.id} persona={persona.name} all={ed.record.draft.messaging.personas.map((p) => p.name)} />}
+        </>
+      }
       review={review}
       actions={
-        index !== null && <CardActions refine={() => ed.openRefine({ kind: "persona", name: persona.name }, t("AI 修改画像「{name}」", { name: persona.name }))} save={() => ed.saveToOntology({ kind: "persona", name: persona.name })} />
+        index !== null && (
+          <CardActions refine={() => ed.openRefine({ kind: "persona", name: persona.name }, t("AI 修改画像「{name}」", { name: persona.name }))} save={() => ed.saveToOntology({ kind: "persona", name: persona.name })} />
+        )
       }
     >
       {job && (

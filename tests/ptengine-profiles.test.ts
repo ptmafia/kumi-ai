@@ -281,7 +281,7 @@ test("sid in header or body outside profile rejected：头、查询串（qs 写�
   assert.equal(await bad("/graphql", { query: "query Q($x: String!) { listFilter(sid: $x) { name } }", variables: { x: "site0009" } }), "ptengine_sid_mismatch");
   assert.equal(await bad("/graphql", { query: "query Q($x: String!) { getHeatMapData(input: { sid: $x }) { baseData { pv } } }", variables: { x: "site0009" } }), "ptengine_sid_mismatch");
   assert.equal(await bad("/graphql", { query: "query Q($x: String!) { getHeatMapPageMetricsReport(input: [{ sid: $x }]) { pv } }", variables: { x: "site0009" } }), "ptengine_sid_mismatch");
-  assert.equal(await bad("/graphql", { query: "query Q($x: [String!]) { getLpoConfigs(where: [{ profileId: $x }]) { name } }", variables: { x: ["site0001", "site0009"] } }), "ptengine_sid_mismatch");
+  assert.equal(await bad("/graphql", { query: "query Q($x: [String!]) { getPtiHeatMapUrlList(input: { profileId: $x }) { url } }", variables: { x: ["site0001", "site0009"] } }), "ptengine_sid_mismatch");
   assert.equal(await bad("/graphql", { query: "query Q($x: String) { listFilter(sid: $x) { name } }" }), "ptengine_sid_mismatch", "变量没给也拒绝");
   assert.equal(await bad("/graphql", { query: "query Q($x: String) { listFilter(sid: $x) { name } }", variables: { x: { a: 1 } } }), "ptengine_sid_mismatch");
   // 站点编号字面量里带反斜杠转义（安全评审 N-M3）

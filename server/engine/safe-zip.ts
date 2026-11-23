@@ -2,6 +2,7 @@
 // 先只读中央目录（不解压）：条目数、单个条目与合计的解压后大小超过上限就拒绝，一个字节都不解；
 // 通过以后流式解压，按实际解压出来的字节计数（目录里的大小可以造假），单个条目或合计一超就停。
 // 技能包上传另有同样做法的流式限量（server/skills.ts，上限更小），不走这里。
+import { gunzipSync } from "node:zlib";
 import { Unzip, UnzipInflate, unzipSync } from "fflate";
 
 const envInt = (k: string, d: number) => {
@@ -209,4 +210,12 @@ export function zipDirectory(bytes: Uint8Array, maxEntries = ZIP_MAX_ENTRIES): Z
     p += 46 + nameLen + extraLen + commentLen;
   }
   return out;
+}
+
+/**
+ * 限量解开 gzip（不是 ZIP 包：单个压缩流，例如 Ptengine 4.0 updateEngageV4 的 gzip + base64 入参）。
+ * 解出来超过 maxBytes 就停（zlib 的 maxOutputLength 按实际输出计数），坏数据或超限都抛错，由调用方决定怎么报。
+ */
+export function safeGunzip(bytes: Uint8Array, maxBytes: number): Buffer {
+  return gunzipSync(bytes, { maxOutputLength: maxBytes });
 }

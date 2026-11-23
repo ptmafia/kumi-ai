@@ -19,7 +19,7 @@ import { createHash } from "node:crypto";
 import { In, IsNull } from "typeorm";
 import { JSDOM } from "jsdom";
 import { repo } from "../db/data-source.ts";
-import { AssetPaths, Assets, LandingPages, ScheduledJobs, Users, type LandingPageRow } from "../db/entities.ts";
+import { AssetPaths, Assets, LandingPages, PtengineProfiles, ScheduledJobs, Users, type LandingPageRow } from "../db/entities.ts";
 import { audit, fail, now, requireEdit, type Context } from "../store";
 import { log } from "../log";
 import { getBlobText, putBlob } from "../blobs/store.ts";
@@ -130,8 +130,14 @@ async function loadFolder(ctx: Context, folderId: string, need: "view" | "edit")
 }
 
 /** 子树里已发布的落地页（资产没进回收站）：受影响的页面、要清托管缓存 / 重新部署的页面都从这里来 */
-async function publishedIn(workspaceId: string, rootId: string): Promise<{ id: string; name: string; ownerId: string; host: string; slug: string }[]> {
-  const ids = (await subtree(rootId)).map((n) => n.assetId);
+/** 重新部署的范围：子树（目录 / 挪动的资产，按目录结构）或客户域名（按 landing_pages.domainId，server/domains 改所属档案后） */
+type RedeployScope = "subtree" | "domain";
+
+async function publishedIn(workspaceId: string, rootId: string, scope: RedeployScope): Promise<{ id: string; name: string; ownerId: string; host: string; slug: string }[]> {
+  // 范围由调用方显式给（不按 id 前缀猜：域名资产被拖进 / 出目录时走子树语义，子树里没有页面）
+  const ids = scope === "domain"
+    ? (await repo(LandingPages).find({ where: { workspaceId, domainId: rootId }, select: { id: true } })).map((r) => r.id)
+    : (await subtree(rootId)).map((n) => n.assetId);
   const out: { id: string; name: string; ownerId: string; host: string; slug: string }[] = [];
   for (let i = 0; i < ids.length; i += 500) {
     const chunk = ids.slice(i, i + 500);
@@ -149,7 +155,7 @@ async function publishedIn(workspaceId: string, rootId: string): Promise<{ id: s
 
 /** 受影响的已发布页面：总数、托管 / 边缘各多少、别人的（看得到的给名字，看不到的只给个数） */
 async function affectedOf(ctx: Context, folderId: string): Promise<AffectedPages> {
-  const pages = await publishedIn(ctx.workspaceId, folderId);
+  const pages = await publishedIn(ctx.workspaceId, folderId, "subtree");
   const others = pages.filter((p) => p.ownerId !== ctx.userId);
   const rows = others.length ? await repo(Assets).find({ where: { workspaceId: ctx.workspaceId, id: In(others.map((p) => p.id)) } }) : [];
   const perms = await permissionsOf(asUser(ctx), rows);
@@ -226,7 +232,7 @@ export async function saveFolderCode(ctx: Context, folderId: string, body: { sni
     affected: affected.total,
     others: affected.others.length + affected.othersMore + affected.othersHidden,
   });
-  await applyToSubtree(ctx, row.id, ui);
+  await applyToSubtree(ctx, row.id, ui, "subtree");
   return { ...(await folderCodeView(ctx, row.id)), changed: true };
 }
 
@@ -276,8 +282,10 @@ export async function effectiveCodeFor(workspaceId: string, row: Pick<LandingPag
 }
 
 export async function pageCodeView(ctx: Context, pageId: string): Promise<PageCodeView> {
-  const { loadPage } = await import("./service.ts");
+  const { loadPage, plannedFor } = await import("./service.ts");
   const { asset, row } = await loadPage(ctx, pageId);
+  // 页面实际在哪：发布了是线上地址，没发布是发布会发到的地址（Kumi 托管 /s/ 跑在沙箱里，代码标签读写不了 Cookie）
+  const address = row.publishedVersion && row.publishedUrl ? { kumi: row.host !== "edge", url: row.publishedUrl } : await plannedFor(ctx, row, (await import("../oauth.ts")).publicBaseUrl()).then((p) => ({ kumi: p.host === "kumi", url: p.url }));
   const own = pageCodeOf(row);
   const { inherited } = mergeCode(await chainOf(ctx.workspaceId, row.id, ctx), own);
   return {
@@ -288,6 +296,7 @@ export async function pageCodeView(ctx: Context, pageId: string): Promise<PageCo
     canEdit: atLeast(asset.permission, "edit") && (ctx.role === "owner" || ctx.role === "editor"),
     published: !!row.publishedVersion,
     host: row.publishedVersion ? (row.host === "edge" ? "edge" : "kumi") : null,
+    address,
   };
 }
 
@@ -432,6 +441,134 @@ async function forgetMany(ids: string[]): Promise<void> {
   for (const id of ids) await invalidate("lp", id);
 }
 
+// ── 客户域名上的 Ptengine 追踪代码（设计 2026-11-22-domains.md §3.3、§3.5）──────────
+
+/** 追踪代码地址的最大长度、<script 标签头的最大长度（找命中点附近时只往回看这么远：真实写法远小于它，也让每个命中点的工作量有上限） */
+const TAG_URL_MAX = 512;
+const TAG_HEAD_MAX = 1024;
+
+/**
+ * HTML 注释的区间 [开始, 结束)（按浏览器的规则：`<!--` 开始，`-->` 或 `--!>` 结束；`<!-->`、`<!--->` 立即结束；没闭合的到结尾）。
+ * 两种结束标记各记一个「下一个出现的位置」，只在越过它时往后再找一次——每个字符最多被找过常数次，整体线性。
+ */
+function commentRanges(code: string): [number, number][] {
+  const out: [number, number][] = [];
+  let endA = -2; // 下一个 "-->" 的位置（-1 = 后面没有了，-2 = 还没找）
+  let endB = -2; // 下一个 "--!>" 的位置
+  const next = (cur: number, mark: string, from: number) => (cur === -1 ? -1 : cur >= from ? cur : code.indexOf(mark, from));
+  let i = code.indexOf("<!--");
+  while (i >= 0) {
+    let end: number;
+    if (code.startsWith(">", i + 4)) end = i + 5;
+    else if (code.startsWith("->", i + 4)) end = i + 6;
+    else {
+      endA = next(endA, "-->", i + 4);
+      endB = next(endB, "--!>", i + 4);
+      const a = endA < 0 ? Infinity : endA + 3;
+      const b = endB < 0 ? Infinity : endB + 4;
+      end = Math.min(a, b);
+      if (end === Infinity) {
+        out.push([i, code.length]);
+        break;
+      }
+    }
+    out.push([i, end]);
+    i = code.indexOf("<!--", end);
+  }
+  return out;
+}
+
+/** 位置在不在某个注释里（区间有序，二分） */
+function inRanges(ranges: [number, number][], pos: number): boolean {
+  let lo = 0;
+  let hi = ranges.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const [a, b] = ranges[mid]!;
+    if (pos < a) hi = mid - 1;
+    else if (pos >= b) lo = mid + 1;
+    else return true;
+  }
+  return false;
+}
+
+const isWord = (c: string | undefined) => !!c && /[A-Za-z0-9_]/.test(c);
+const isSpace = (c: string | undefined) => c === " " || c === "\t" || c === "\n" || c === "\r" || c === "\f";
+/** 地址的边界：引号、>、空白，以及不带引号写法里紧挨着地址的 =（src=https://…） */
+const isUrlStop = (c: string) => c === '"' || c === "'" || c === ">" || c === "=" || isSpace(c);
+
+/**
+ * 命中点 at（lower 里「/<sid>.js」的位置）是不是某个 <script … src="…ptengine…/<sid>.js"> 的地址：
+ * 往回找地址开头（遇到引号、空白、> 停，最多 TAG_URL_MAX），地址里要有 ptengine；地址前面是 src\s*=\s*["']?，src 前不是字母数字；
+ * 再往回 TAG_HEAD_MAX 内找最近的 <script，<script 后面不是字母数字，它与 src 之间没有 >。每一步都有上限，整体线性。
+ * 超过上限的不认：地址长于 TAG_URL_MAX（512）、<script 到 src 隔了 TAG_HEAD_MAX（1024）以上的写法当作没有追踪代码。调用方给的内容要自己先截断（客户站检测只扫前 256KB）。
+ */
+function scriptSrcAt(lower: string, at: number): boolean {
+  let start = at;
+  const floor = Math.max(0, at - TAG_URL_MAX);
+  while (start > floor && !isUrlStop(lower[start - 1]!)) start--;
+  if (start > 0 && start === floor && !isUrlStop(lower[start - 1]!)) return false;
+  if (lower.slice(start, at).indexOf("ptengine") < 0) return false;
+  let k = start - 1;
+  if (lower[k] === '"' || lower[k] === "'") k--;
+  let n = 0;
+  while (k >= 0 && isSpace(lower[k]) && n++ < 64) k--;
+  if (lower[k] !== "=") return false;
+  k--;
+  n = 0;
+  while (k >= 0 && isSpace(lower[k]) && n++ < 64) k--;
+  if (k < 2 || lower.slice(k - 2, k + 1) !== "src" || isWord(lower[k - 3])) return false;
+  const headFrom = Math.max(0, k - 2 - TAG_HEAD_MAX);
+  const head = lower.slice(headFrom, k - 2);
+  const s = head.lastIndexOf("<script");
+  if (s < 0 || isWord(head[s + 7])) return false;
+  return head.indexOf(">", s) < 0;
+}
+
+/**
+ * 这段代码里有没有同一个档案（sid）的 Ptengine 追踪代码（同 Ptengine track-events 的去重口径）。代码标签与客户站检测（server/onsite/sitecheck.ts）共用：
+ * 两边都是用户给的内容，一律线性扫描、不用回溯正则（Task 28 评审 C1：原来的正则在病态输入上会灾难性回溯）。
+ *   ① <script … src=".../ptengine.../<sid>.js">（js.ptengine.jp / .com / 测试环境；大小写不敏感，.js 后面不能接字母数字）；
+ *   ② 旧版写法 _pt_sp_2.push('setAccount,<sid>')（setAccount\s*,\s*<sid>，sid 后面不能接字母数字）。
+ * 注释里的不算（注释区间用 indexOf 循环找，没闭合的注释到结尾）。
+ */
+export function hasPtengineTag(code: string, sid: string): boolean {
+  if (!sid || !code) return false;
+  const comments = commentRanges(code);
+  const lower = code.toLowerCase();
+  const needle = `/${sid.toLowerCase()}.js`;
+  for (let i = lower.indexOf(needle); i >= 0; i = lower.indexOf(needle, i + 1)) {
+    if (isWord(lower[i + needle.length]) || inRanges(comments, i)) continue;
+    if (scriptSrcAt(lower, i)) return true;
+  }
+  for (let i = code.indexOf("setAccount"); i >= 0; i = code.indexOf("setAccount", i + 10)) {
+    let k = i + 10;
+    while (isSpace(code[k])) k++;
+    if (code[k] !== ",") continue;
+    k++;
+    while (isSpace(code[k])) k++;
+    if (code.startsWith(sid, k) && !isWord(code[k + sid.length]) && !inRanges(comments, i)) return true;
+  }
+  return false;
+}
+
+export type TrackingState = "injected" | "code_tag" | "none";
+
+/**
+ * 发到客户域名的页面要注入的追踪代码：域名绑了档案就注入这个档案的（档案需要重新连接时照样注入：JS 是公开的，不依赖凭证）；
+ * 代码标签里已经有同一个 sid 的就不注入（code_tag；force 时照样注入，见下）；没绑档案 none。
+ */
+export async function trackingFor(workspaceId: string, profileAssetId: string | null, code: CodeParts | null, o: { force?: boolean } = {}): Promise<{ snippet: string | null; state: TrackingState; profile: { id: string; sid: string } | null }> {
+  if (!profileAssetId) return { snippet: null, state: "none", profile: null };
+  const p = await repo(PtengineProfiles).findOne({ where: { id: profileAssetId, workspaceId }, select: { id: true, sid: true, area: true } });
+  if (!p) return { snippet: null, state: "none", profile: null };
+  const profile = { id: p.id, sid: p.sid };
+  // force：页面挂着进入发布的 A/B 测试（server/landing-pages/publish.ts edgePage）——追踪代码必须在 <head> 最前面，代码标签里有也照放
+  if (!o.force && code && hasPtengineTag(`${code.head}\n${code.bodyStart}\n${code.bodyEnd}`, p.sid)) return { snippet: null, state: "code_tag", profile };
+  const { trackingSnippet } = await import("../integrations/ptengine/client.ts");
+  return { snippet: trackingSnippet(p.sid, p.area), state: "injected", profile };
+}
+
 /** 一页：托管的清缓存（出页即新代码）；边缘的当场用已发布版本重新部署 */
 export async function applyToPage(ctx: Context, pageId: string, ui: Locale): Promise<RedeployState | null> {
   const row = await repo(LandingPages).findOne({ where: { id: pageId, workspaceId: ctx.workspaceId }, select: { id: true, publishedVersion: true, host: true } });
@@ -451,9 +588,26 @@ export async function applyToPage(ctx: Context, pageId: string, ui: Locale): Pro
   }
 }
 
+/**
+ * 一个客户域名上的全部已发布页面（server/domains 改所属档案后）：同子树的做法——托管页清缓存、边缘页排后台重新部署（任务键 = 域名 id），
+ * 结果用 redeployState(workspaceId, domainId) 读。
+ */
+export async function applyToDomain(ctx: Context, domainId: string, ui: Locale): Promise<void> {
+  await applyToSubtree(ctx, domainId, ui, "domain");
+}
+
+/**
+ * 一页按库里的线上版本重新部署（排 lp_code_redeploy，键 = 页面 id：任务在库里，崩溃 / 换节点照样做完）。
+ * 用在「原版的新版本刚部署出去、记线上版本时被进入发布的 A/B 测试拦下」（publish.ts restoreFrozen）：边缘上要撤回成库里那一版（并集）。
+ */
+export async function queuePageRedeploy(ctx: Context, pageId: string, ui: Locale): Promise<void> {
+  await applyToSubtree(ctx, pageId, ui, "subtree");
+  (await import("../engine/scheduler.ts")).kickScheduler();
+}
+
 /** 子树（文件夹或挪动的资产）：托管页清缓存；有边缘页时排一次后台重新部署（从头开始） */
-async function applyToSubtree(ctx: Context, rootId: string, ui: Locale): Promise<void> {
-  const pages = await publishedIn(ctx.workspaceId, rootId);
+async function applyToSubtree(ctx: Context, rootId: string, ui: Locale, scope: RedeployScope): Promise<void> {
+  const pages = await publishedIn(ctx.workspaceId, rootId, scope);
   await forgetMany(pages.map((p) => p.id));
   const hosted = pages.filter((p) => p.host !== "edge").length;
   const edge = pages.filter((p) => p.host === "edge").length;
@@ -462,18 +616,28 @@ async function applyToSubtree(ctx: Context, rootId: string, ui: Locale): Promise
   if (!edge) {
     // 没有要重新部署的：上一次的结果（可能是失败 / 截断）已经过时，换成「已是最新」
     await removeJob(ctx.workspaceId, REDEPLOY_JOB, rootId);
-    await ensureJob(ctx.workspaceId, REDEPLOY_JOB, rootId, schedulerNow() + RESULT_TTL_MS, { scopeId: rootId, by: ctx.userId, ui, cursor: null, state: empty(seq, hosted) } satisfies Payload);
+    await ensureJob(ctx.workspaceId, REDEPLOY_JOB, rootId, schedulerNow() + RESULT_TTL_MS, { scopeId: rootId, scope, by: ctx.userId, ui, cursor: null, state: empty(seq, hosted) } satisfies Payload);
     return;
   }
   const state: RedeployState = { status: "queued", total: edge, processed: 0, ok: 0, failed: [], hosted, startedAt: now(), finishedAt: null, seq };
-  await ensureJob(ctx.workspaceId, REDEPLOY_JOB, rootId, schedulerNow(), { scopeId: rootId, by: ctx.userId, ui, cursor: null, state } satisfies Payload);
+  await ensureJob(ctx.workspaceId, REDEPLOY_JOB, rootId, schedulerNow(), { scopeId: rootId, scope, by: ctx.userId, ui, cursor: null, state } satisfies Payload);
 }
 
 /** 「重试」（从头再部署一遍）/「继续」（截断后接着处理下一批） */
 export async function retryRedeploy(ctx: Context, folderId: string, mode: "retry" | "continue", ui: Locale): Promise<RedeployState | null> {
   const { row } = await loadFolder(ctx, folderId, "edit");
+  return retryScope(ctx, row.id, "subtree", mode, ui);
+}
+
+/** 客户域名上的页面换档案后的重新部署：「重试」/「继续」（权限由调用方 server/domains/service.ts redeployDomain 查） */
+export async function retryDomainRedeploy(ctx: Context, domainId: string, mode: "retry" | "continue", ui: Locale): Promise<RedeployState | null> {
+  return retryScope(ctx, domainId, "domain", mode, ui);
+}
+
+async function retryScope(ctx: Context, rootId: string, scope: RedeployScope, mode: "retry" | "continue", ui: Locale): Promise<RedeployState | null> {
+  const row = { id: rootId };
   if (mode === "retry") {
-    await applyToSubtree(ctx, row.id, ui);
+    await applyToSubtree(ctx, row.id, ui, scope);
     return redeployState(ctx.workspaceId, row.id, ctx);
   }
   const { getJob, ensureJob, schedulerNow } = await import("../engine/scheduler.ts");
@@ -487,20 +651,20 @@ export async function retryRedeploy(ctx: Context, folderId: string, mode: "retry
 
 /** 页面或目录挪了位置：继承链变了，同样让它们的线上代码跟上（失败只记日志，不挡移动） */
 export async function onSubtreeMoved(ctx: Context, assetId: string): Promise<void> {
-  const pages = await publishedIn(ctx.workspaceId, assetId);
+  const pages = await publishedIn(ctx.workspaceId, assetId, "subtree");
   if (!pages.length) return;
   const { userLocale } = await import("../forms/service.ts");
-  await applyToSubtree(ctx, assetId, await userLocale(ctx.userId).catch(() => "zh" as Locale));
+  await applyToSubtree(ctx, assetId, await userLocale(ctx.userId).catch(() => "zh" as Locale), "subtree");
 }
 
 // ── 后台重新部署任务 ───────────────────────────────────────────────────
 
 /** batchDone：这一批（一次「保存」或「继续」）已处理几页（按时间预算分几趟跑时累计，到 batchSize 就截断） */
-type Payload = { scopeId: string; by: string; ui: Locale; cursor: string | null; batchDone?: number; state: RedeployState };
+type Payload = { scopeId: string; scope: RedeployScope; by: string; ui: Locale; cursor: string | null; batchDone?: number; state: RedeployState };
 const parsePayload = (raw: string): Payload | null => {
   try {
     const p = JSON.parse(raw) as Payload;
-    return p && typeof p.scopeId === "string" && p.state && typeof p.state.status === "string" ? p : null;
+    return p && typeof p.scopeId === "string" && (p.scope === "subtree" || p.scope === "domain") && p.state && typeof p.state.status === "string" ? p : null;
   } catch {
     return null;
   }
@@ -549,7 +713,7 @@ export async function registerCodeRedeployJob(): Promise<void> {
         return true;
       };
       const ctx: Context = { ...sys, userId: p.by || "system" };
-      const all = (await publishedIn(sys.workspaceId, p.scopeId)).filter((x) => x.host === "edge");
+      const all = (await publishedIn(sys.workspaceId, p.scopeId, p.scope)).filter((x) => x.host === "edge");
       const rest = p.cursor ? all.filter((x) => x.id > p.cursor!) : all;
       if (p.state.status === "queued") {
         p.state.status = "running";
@@ -562,9 +726,12 @@ export async function registerCodeRedeployJob(): Promise<void> {
       const batch = rest.slice(0, Math.max(0, batchSize - (p.batchDone ?? 0)));
       const started = Date.now();
       const { redeployLive } = await import("./publish.ts");
+      let done = 0;
       for (const page of batch) {
         if (o.signal.aborted) throw o.signal.reason ?? new Error("aborted");
-        if (Date.now() - started > timeBudgetMs) return { nextRunAt: o.now, expectPayload: text };
+        // 每一趟至少处理一页再看时间预算：否则机器慢时（进入循环前就超了预算）每趟都零进度、无限重跑
+        if (done > 0 && Date.now() - started > timeBudgetMs) return { nextRunAt: o.now, expectPayload: text };
+        done++;
         try {
           await redeployLive(ctx, page.id);
           p.state.ok++;

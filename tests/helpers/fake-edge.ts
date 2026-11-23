@@ -2,6 +2,8 @@
  * 本地「边缘」：用真实的分发 Worker（sandbox/cloudflare-dispatch/worker.js）+ fake-cloudflare 里上传的脚本模块
  * （Kumi 的包装器 worker.js + 应用的 tools.js）在 Node 里执行，模拟 Workers for Platforms 的请求链路。
  * 出网白名单（outbound Worker）在这里不生效——那一层在真实账号上验证。
+ * 客户自定义域名的边缘 KV（绑定 EDGE_KV）读 fake-cloudflare 的 KV（Workers KV 的 get(key, type | { type })）；
+ * 本地址是 127.0.0.1（路径形式的应用分发），客户域名用 request("https://lp.brand.com/…") 直接打分发 Worker 的自定义域名分支。
  */
 import http from "node:http";
 import { createHash } from "node:crypto";
@@ -37,8 +39,17 @@ export async function startFakeEdge(fake: FakeCf, secret: string) {
     return mod.fetch(req, { ASSETS: assets });
   }
 
+  const EDGE_KV = {
+    async get(key: string, opts?: string | { type?: string; cacheTtl?: number }) {
+      const v = fake.kvGet(key);
+      if (v === undefined) return null;
+      const type = (typeof opts === "string" ? opts : opts?.type) || "text";
+      return type === "json" ? JSON.parse(v) : v;
+    },
+  };
   const env = {
     KUMI_DISPATCH_SECRET: secret,
+    EDGE_KV,
     DISPATCHER: {
       get: (name: string, _args: unknown, opts?: { outbound?: { allow?: string } }) => ({ fetch: (r: Request) => runScript(name, r, opts?.outbound?.allow ?? "") }),
     },
@@ -62,5 +73,7 @@ export async function startFakeEdge(fake: FakeCf, secret: string) {
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const base = `http://127.0.0.1:${(server.address() as any).port}`;
-  return { base, template: `${base}/{name}/`, outboundSeen, close: () => new Promise<void>((r) => server.close(() => r())) };
+  /** 不经 HTTP 直接按任意地址请求分发 Worker（客户自定义域名：https://lp.brand.com/spring/，Host 由地址决定） */
+  const request = (url: string, init?: RequestInit): Promise<Response> => dispatcher.fetch(new Request(url, { redirect: "manual", ...init }), env);
+  return { base, template: `${base}/{name}/`, outboundSeen, request, close: () => new Promise<void>((r) => server.close(() => r())) };
 }

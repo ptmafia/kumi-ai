@@ -85,9 +85,11 @@ const connectQuestion = {
 test("构建会话：盘点缺 Meta → 同一个对话里用集成构建按标准读动作接通 → 回到本体：盘点、取样画像、试算、对账、进度", async () => {
   const seen: Record<string, any> = {};
   let tools: string[] = [];
+  let afterSkill: string[] = [];
   script = (i) => {
     const n = i.toolResults.length;
     const last = n ? i.toolResults[n - 1].content : "";
+    if (n === 3) afterSkill = i.tools;
     if (n === 0) {
       tools = i.tools;
       return { calls: [{ id: "c_prog", name: "update_build_progress", args: { step: 2, decisions: [{ id: "business", title: "业务形态", choice: "DTC 电商", recommended: "DTC 电商" }, { id: "revenue_basis", title: "收入按哪种口径算", recommended: "不含税不含运费" }] } }] };
@@ -137,7 +139,9 @@ test("构建会话：盘点缺 Meta → 同一个对话里用集成构建按标�
   let run = await app.waitRun(runId, (x) => x.status === "awaiting_approval" || !["running"].includes(x.status));
   assert.equal(run.status, "awaiting_approval", run.error);
   for (const t of ONTOLOGY_BUILDER_TOOLS) assert.ok(tools.includes(t), `有 ${t}`);
-  for (const t of ["save_integration", "get_integration", "test_integration", "load_skill", "run_ontology_checks", "save_benchmark_questions"]) assert.ok(tools.includes(t), `有 ${t}`);
+  for (const t of ["load_skill", "run_ontology_checks", "save_benchmark_questions", "reconcile_totals"]) assert.ok(tools.includes(t), `有 ${t}`);
+  // 接入数据的工具跟着 integration-creator：首轮没有，load_skill 之后就有（deferred-tools.ts ONTOLOGY_BUILD_SKILL_TOOLS）
+  for (const t of ["save_integration", "get_integration", "test_integration"]) assert.ok(!tools.includes(t) && afterSkill.includes(t), `${t} 跟着 load_skill integration-creator 才有`);
   // 在会话里发布（效果图 05）：搭建模式里有 publish_ontology（要人确认）；同意存储仍不在会话里
   assert.ok(tools.includes("publish_ontology"), "有 publish_ontology");
   assert.ok(!tools.includes("grant_consent"), "没有 grant_consent");

@@ -47,13 +47,14 @@ const FormsListPage = page(() => import("@/features/forms/FormsListPage"), "Form
 const FormNewPage = page(() => import("@/features/forms/FormNewPage"), "FormNewPage");
 const FormEditorPage = page(() => import("@/features/forms/editor/FormEditorPage"), "FormEditorPage");
 const LandingPageEditorPage = page(() => import("@/features/landing-pages/editor/LandingPageEditorPage"), "LandingPageEditorPage");
+const OnsiteEditorPage = page(() => import("@/features/onsite/OnsiteEditorPage"), "OnsiteEditorPage");
 const LandingPagesListPage = page(() => import("@/features/landing-pages/LandingPagesListPage"), "LandingPagesListPage");
 const LandingPageNewPage = page(() => import("@/features/landing-pages/LandingPageNewPage"), "LandingPageNewPage");
 const LandingPageOutside = page(() => import("@/features/landing-pages/LandingPageOutside"), "LandingPageOutside");
 const PlansListPage = page(() => import("@/features/plans/PlansListPage"), "PlansListPage");
 const PlanNewPage = page(() => import("@/features/plans/PlanNewPage"), "PlanNewPage");
 const PlanEditorPage = page(() => import("@/features/plans/editor/PlanEditorPage"), "PlanEditorPage");
-import type { Route } from "./routes";
+import { LP_EDITOR_DATA_LAYER, LP_EDITOR_VARIANT_B, type Route } from "./routes";
 import { canEdit } from "./permissions";
 import { AskKumiCreateRedirect } from "./AskKumiCreateRedirect";
 import { AskPrefillRedirect } from "./AskPrefillRedirect";
@@ -106,7 +107,7 @@ function RouteSwitch({
     case "connections":
       return <ConnectionsPage key={`${ws}/${route.q ?? ""}`} tab={route.tab} id={route.id} q={route.q} back={route.back} data={data} refresh={refresh} />;
     case "assets":
-      return <AssetsPage key={`${route.folderId ?? "root"}:${route.q ?? ""}`} data={data} folderId={route.folderId} initialQuery={route.q} refresh={refresh} />;
+      return <AssetsPage key={`${route.folderId ?? "root"}:${route.q ?? ""}:${route.kind ?? ""}:${route.profile ?? ""}`} data={data} folderId={route.folderId} initialQuery={route.q} initialKind={route.kind} initialProfile={route.profile} refresh={refresh} />;
     case "images":
       return <ImageLibraryPage key={`${ws}:${route.trash ? "trash" : "all"}`} data={data} trash={!!route.trash} openId={route.id} />;
     case "asset":
@@ -128,6 +129,8 @@ function RouteSwitch({
       return <SettingsPage key={ws} tab="quality" data={data} refresh={refresh} />;
     case "pilot":
       return <SettingsPage key={ws} tab="pilot" data={data} refresh={refresh} />;
+    case "domainHealth":
+      return <SettingsPage key={ws} tab="domain-health" data={data} refresh={refresh} />;
     case "evalRun":
       return <EvalRunPage key={route.runId} runId={route.runId} canEdit={canEdit(data.workspace.role)} me={{ userId: data.user.id, isOwner: data.workspace.role === "owner" }} />;
     case "evalSet":
@@ -135,7 +138,7 @@ function RouteSwitch({
     case "ontology":
       return <OntologyPage key={ws} data={data} />;
     case "ontologyCore":
-      return <OntologyDetailPage key={`${ws}/core`} ontologyRef="core" tab={route.tab} type={route.type} oid={route.oid} segment={route.segment} settings={route.settings} rules={route.rules} start={route.start} open={route.open} data={data} />;
+      return <OntologyDetailPage key={`${ws}/core`} ontologyRef="core" tab={route.tab} type={route.type} oid={route.oid} segment={route.segment} eq={route.eq} settings={route.settings} rules={route.rules} start={route.start} open={route.open} data={data} />;
     case "ontologyScene":
       return <OntologyDetailPage key={route.id} ontologyRef={route.id} tab={route.tab} type={route.type} oid={route.oid} segment={route.segment} rules={route.rules} open={route.open} data={data} />;
     case "review":
@@ -155,7 +158,10 @@ function RouteSwitch({
     case "landingPageEdit":
       // 编辑器与预览；发布与数据是另一组页面（顶栏「发布 | 数据」）
       if (route.tab === "publish" || route.tab === "data") return <LandingPageOutside key={`${ws}/${route.id}`} id={route.id} tab={route.tab} section={route.section} data={data} />;
-      return <LandingPageEditorPage key={`${ws}/${route.id}`} id={route.id} tab={route.tab} data={data} refresh={refresh} />;
+      return <LandingPageEditorPage key={`${ws}/${route.id}`} id={route.id} tab={route.tab} dataLayer={!route.tab && route.section === LP_EDITOR_DATA_LAYER} variantB={route.section === LP_EDITOR_VARIANT_B} dataAt={route.at} data={data} refresh={refresh} />;
+    case "onsiteEdit":
+      // 站内触达的编辑页：顶栏「创意 | 投放 | 数据」，创意 = 落地页编辑器的弹窗画布模式（计划 2026-11-22-ptengine-native Task 27 / 30）
+      return <OnsiteEditorPage key={`${ws}/${route.id}`} id={route.id} tab={route.tab} data={data} refresh={refresh} />;
     case "landingPages":
       return <LandingPagesListPage key={ws} data={data} />;
     case "landingPageNew":

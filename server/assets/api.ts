@@ -100,7 +100,7 @@ export async function emptyTrash(ctx: Context, before: number): Promise<{ purged
 type Helpers = { send: (res: ServerResponse, body: unknown, status?: number) => void; json: (req: IncomingMessage, max: number) => Promise<unknown> };
 
 /** 回收站里可以恢复的类型；其余类型删除即彻底删除（有引用或外部副作用：发布的应用、Agent 的会话……） */
-export const TRASHABLE = new Set<AssetKind>(["folder", "page", "file", "message", "conversation", "ontology", "form", "landing_page", "lp_component", "plan", "design_spec", "ptengine_profile"]);
+export const TRASHABLE = new Set<AssetKind>(["folder", "page", "file", "message", "conversation", "ontology", "form", "landing_page", "lp_component", "plan", "design_spec", "ptengine_profile", "domain", "ab_test", "onsite_message"]);
 
 async function ownerNames(ids: string[]): Promise<Map<string, string>> {
   const uniq = [...new Set(ids.filter(Boolean))];
@@ -465,6 +465,8 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
     const a = await patchAsset(ctx, id, b);
     // 会话的名字同时在会话表里（侧栏、会话页显示的是它）
     if (a.kind === "conversation" && b.name) await repo(Sessions).update({ id, workspaceId: ctx.workspaceId }, { name: a.name });
+    // Ptengine 档案改名：本体里落地页对象的「所属站点」名字跟着变（后台重写，可恢复；server/landing-pages/ontology.ts）
+    if (a.kind === "ptengine_profile" && b.name) await (await import("../landing-pages/ontology.ts")).scheduleRewrite(ctx.workspaceId, { profileId: id });
     await audit(ctx, "asset.update", id, { ...(b.parentId !== undefined ? { moved: true, sharing: b.sharing ?? "follow" } : {}), ...(b.name ? { name: b.name } : {}) });
     h.send(res, await presentOne(ctx, a));
     return true;

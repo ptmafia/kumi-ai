@@ -115,7 +115,23 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   module_read: () => ({ kind: "tool", kindLabel: moduleKind(), name: t("读取当前内容") }),
   module_edit: (a) => ({ kind: "tool", kindLabel: moduleKind(), name: plain(a.label) || t("修改内容") }),
   module_undo: () => ({ kind: "tool", kindLabel: moduleKind(), name: t("撤回上一笔修改") }),
-  module_publish: (a) => ({ kind: "tool", kindLabel: moduleKind(), name: a.action === "pause" ? t("module::暂停") : a.action === "resume" ? t("module::恢复") : t("module::发布") }),
+  // 发布带目标地址：domainId = null 发回 Kumi 默认地址；域名 id 发到客户域名（参数里只有 id 与路径，主机名在确认卡上）
+  module_publish: (a) => ({
+    kind: "tool",
+    kindLabel: moduleKind(),
+    name:
+      a.action === "pause"
+        ? t("module::暂停")
+        : a.action === "resume"
+          ? t("module::恢复")
+          : a.domainId === null
+            ? t("发布到 Kumi 默认地址")
+            : str(a.domainId)
+              ? str(a.path)
+                ? t("发布到客户域名的 {path}", { path: str(a.path) })
+                : t("发布到客户域名")
+              : t("module::发布"),
+  }),
   module_stats: () => ({ kind: "tool", kindLabel: moduleKind(), name: t("查看数据") }),
   module_adopt: () => ({ kind: "tool", kindLabel: moduleKind("plan"), name: t("采用候选") }),
   module_handoff: (a) => ({ kind: "tool", kindLabel: moduleKind("plan"), name: a.mode === "update" ? t("更新已做的那页") : t("做成页面") }),
@@ -123,6 +139,32 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   figma_read: () => ({ kind: "tool", kindLabel: moduleKind("landing_page"), name: t("读取 Figma 设计稿") }),
   import_page: (a) => ({ kind: "tool", kindLabel: moduleKind("landing_page"), name: typeof a.section === "number" ? t("对照原页第 {n} 个区块", { n: a.section + 1 }) : t("读取导入的原页") }),
   lp_component_save: (a) => ({ kind: "tool", kindLabel: moduleKind("landing_page"), name: str(a.name) ? t("保存组件「{name}」", { name: str(a.name) }) : t("保存组件") }),
+  // 落地页搭建：客户自定义域名（server/domains/tools.ts）
+  domain_add: (a) => ({ kind: "tool", kindLabel: t("kind::域名"), name: str(a.host) ? t("添加域名 {host}", { host: str(a.host) }) : t("添加域名") }),
+  domain_status: (a) => ({ kind: "tool", kindLabel: t("kind::域名"), name: str(a.id) && !/^domain_/.test(str(a.id)) ? t("查看域名 {host}", { host: str(a.id) }) : t("查看域名") }),
+  // 落地页搭建：区块数据与有证据的改动建议（server/landing-pages/block-tools.ts）
+  ptengine_page_blocks: (a) => ({ kind: "tool", kindLabel: moduleKind("landing_page"), name: a.device === "phone" ? t("读取区块数据（手机）") : t("读取区块数据") }),
+  lp_block_suggest: (a) => ({ kind: "tool", kindLabel: moduleKind("landing_page"), name: Array.isArray(a.suggestions) && a.suggestions.length ? t("给出 {n} 条区块数据建议", { n: a.suggestions.length }) : t("给出区块数据建议") }),
+  // 落地页搭建：A/B 测试（server/abtests/tools.ts）
+  abtest_status: () => ({ kind: "tool", kindLabel: t("kind::A/B 测试"), name: t("查看 A/B 测试") }),
+  abtest_create: () => ({ kind: "tool", kindLabel: t("kind::A/B 测试"), name: t("新建 A/B 测试") }),
+  abtest_update: () => ({ kind: "tool", kindLabel: t("kind::A/B 测试"), name: t("改 A/B 测试设置") }),
+  abtest_publish: () => ({ kind: "tool", kindLabel: t("kind::A/B 测试"), name: t("发布 A/B 测试") }),
+  abtest_discard: () => ({ kind: "tool", kindLabel: t("kind::A/B 测试"), name: t("放弃发布 A/B 测试") }),
+  abtest_traffic: () => ({ kind: "tool", kindLabel: t("kind::A/B 测试"), name: t("改 A/B 测试流量") }),
+  abtest_stop: () => ({ kind: "tool", kindLabel: t("kind::A/B 测试"), name: t("停止 A/B 测试") }),
+  abtest_promote: () => ({ kind: "tool", kindLabel: t("kind::A/B 测试"), name: t("推全版本 B") }),
+  abtest_keep_original: () => ({ kind: "tool", kindLabel: t("kind::A/B 测试"), name: t("保留原版并结束") }),
+  abtest_delete: () => ({ kind: "tool", kindLabel: t("kind::A/B 测试"), name: t("删除 A/B 测试") }),
+  // 站内触达（server/onsite/tools.ts，Task 29）
+  onsite_draft: (a) => ({ kind: "tool", kindLabel: t("kind::站内触达"), name: str(a.id) ? t("改站内触达草稿") : t("建站内触达草稿") }),
+  onsite_publish: (a) => ({ kind: "tool", kindLabel: t("kind::站内触达"), name: Array.isArray(a.ids) && a.ids.length > 1 ? t("发布 {n} 条站内触达", { n: a.ids.length }) : t("发布站内触达") }),
+  onsite_update: () => ({ kind: "tool", kindLabel: t("kind::站内触达"), name: t("更新投放") }),
+  onsite_stop: () => ({ kind: "tool", kindLabel: t("kind::站内触达"), name: t("停止站内触达") }),
+  onsite_job: (a) => ({ kind: "tool", kindLabel: t("kind::站内触达"), name: a.op === "discard" ? t("放弃站内触达的发布 / 更新") : t("接着做站内触达的发布 / 更新") }),
+  onsite_delete: () => ({ kind: "tool", kindLabel: t("kind::站内触达"), name: t("删除站内触达") }),
+  onsite_report: () => ({ kind: "tool", kindLabel: t("kind::站内触达"), name: t("看站内触达的数据") }),
+  onsite_ab_end: (a) => ({ kind: "tool", kindLabel: t("kind::站内触达"), name: a.keep === "control" ? t("结束 A/B 测试，留下原版") : t("结束 A/B 测试，留下胜出的一版") }),
   // 企划搭建：联网调研（server/engine/web-tools.ts）；不写搜索服务的名字
   web_search: (a) => ({ kind: "tool", kindLabel: "", name: str(a.query) ? t("联网搜索：{query}", { query: str(a.query) }) : t("联网搜索") }),
   web_fetch: (a) => ({ kind: "tool", kindLabel: "", name: hostOf(a.url) ? t("读取网页：{host}", { host: hostOf(a.url) }) : t("读取网页") }),
@@ -143,6 +185,7 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   // Kumi 查自己的帮助中心（server/engine/read-help.ts）
   read_help: () => ({ kind: "tool", kindLabel: "", name: t("查帮助中心") }),
   ptengine_query: () => ({ kind: "tool", kindLabel: "", name: t("查 Ptengine") }),
+  ptengine_init: (a) => ({ kind: "tool", kindLabel: "", name: Array.isArray(a.retry) && a.retry.length ? t("重试 Ptengine 档案初始化") : t("查看 Ptengine 档案初始化") }),
   // 会话里 @ 的资产：结果回来后 model.ts 再按结果换成「读取「名字」」「…：n 个结果」
   // 读取资产：@ 的内容，或（Agent 开着「读取工作空间资产」时）当前用户有权查看的任何资产
   read_reference: (a) => ({ kind: "reference", kindLabel: t("kind::资产"), name: referenceStepName("read_reference", a, undefined)! }),

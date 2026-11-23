@@ -46,6 +46,8 @@ import {
   type LandingPageImportLink,
   type RawScript,
 } from "../../shared/landing-pages/import.ts";
+import type { ImportDomainSuggestion } from "../../shared/landing-pages/import.ts";
+import { isPlainWrapperStyle } from "./wrapper.ts";
 import { importCore, type UnzipInput, type ConvertInput, type ConvertOutput, type CoreAsset, type DiscoverInput, type DiscoverOutput, type StructureSection } from "./import-core.ts";
 
 export const IMPORT_JOB = "lp_import";
@@ -77,7 +79,7 @@ const coreWorkerSource = () =>
 const { parentPort, workerData } = require("node:worker_threads");
 const { JSDOM } = require(workerData.jsdom);
 const fflate = require(workerData.fflate);
-const core = (${importCore.toString()})(JSDOM, fflate);
+const core = (${importCore.toString()})(JSDOM, fflate, ${isPlainWrapperStyle.toString()});
 parentPort.on("message", (m) => {
   try { parentPort.postMessage({ ok: true, out: core[m.op](m.input) }); }
   catch (e) { parentPort.postMessage({ ok: false, error: String(e && e.message || e) }); }
@@ -309,7 +311,42 @@ function viewOf(id: string, p: Payload, ui: Locale): ImportView {
 
 export async function getImport(ctx: Context, id: string, ui: Locale): Promise<ImportView> {
   const { p } = await loadOwn(ctx, id);
-  return viewOf(id, p, ui);
+  const suggestion = await domainSuggestionFor(ctx, p).catch((e) => void log.warn("[lp-import] 域名建议没算出来", { err: e instanceof Error ? e.message : String(e) }));
+  return { ...viewOf(id, p, ui), ...(suggestion ? { domainSuggestion: suggestion } : {}) };
+}
+
+/**
+ * 导入网页审阅：源网址的主机就是工作空间的某个客户域名（或与它同一个主域）时，建议发到那里、沿用原路径（审阅页预选，转成页面后记在页面上）。
+ * 只看调用人看得到的、没过期的域名；同一主域有多个时先挑已连接的。原路径去掉结尾的 index.html，不合路径规则时 path 为 null。
+ */
+async function domainSuggestionFor(ctx: Context, p: Payload): Promise<ImportDomainSuggestion | null> {
+  if (p.source.kind !== "url" || !p.source.url || p.status !== "ready") return null;
+  let u: URL;
+  try {
+    u = new URL(p.source.url);
+  } catch {
+    return null;
+  }
+  const { listDomains } = await import("../domains/service.ts");
+  const list = await listDomains(ctx);
+  if (!list.enabled) return null;
+  const live = list.items.filter((d) => d.status !== "expired");
+  if (!live.length) return null;
+  const host = u.hostname.toLowerCase().replace(/\.$/, "");
+  const { registrableDomain } = await import("../domains/host.ts");
+  const exact = live.find((d) => d.host === host) ?? null;
+  const reg = registrableDomain(host);
+  const pick =
+    exact ??
+    live
+      .filter((d) => registrableDomain(d.host) === reg)
+      .sort((a, b) => Number(b.status === "active") - Number(a.status === "active") || a.host.localeCompare(b.host))[0] ??
+    null;
+  if (!pick) return null;
+  const { normalizePath, validatePath } = await import("../../shared/domains/path.ts");
+  // i18n-ignore：结构 · 网址路径结尾的首页文件名 index.html（没命中就按原路径建议）
+  const path = normalizePath(u.pathname.replace(/\/index\.html?$/i, "/"));
+  return { domainId: pick.id, host: pick.host, unicode: pick.unicode, status: pick.status, exact: !!exact, path: validatePath(path) ? null : path };
 }
 
 /** 我最近的导入（没转成页面、没过期的；最多 10 条） */

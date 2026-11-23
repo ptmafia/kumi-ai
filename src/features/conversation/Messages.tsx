@@ -1,7 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import type { AgentAvatar as AvatarValue } from "../../../shared/agent-avatar.ts";
 import { formatBytes, isPreviewImage } from "../../../shared/attachments";
-import { AppWindow, BookOpen, BookmarkCheck, BookmarkPlus, CornerDownRight, Download, ListPlus, MoreHorizontal, RotateCcw } from "lucide-react";
+import { AppWindow, BookOpen, BookmarkCheck, BookmarkPlus, CornerDownRight, Download, ListPlus, MoreHorizontal, RotateCcw, SquareSplitHorizontal } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { AttachmentIcon } from "./AttachmentIcon";
@@ -62,9 +62,11 @@ export type UserMessageProps = {
   onOpenReference?: (r: ReferenceRef) => void;
   /** 这条消息点名由谁回答（会话里 @ 点名 Agent）：气泡上方的「@ 名字」；gone = Agent 已删除或看不到（灰色） */
   mention?: { name: string; color?: string; avatar?: AvatarValue; gone?: boolean };
+  /** 在落地页编辑器看 A/B 测试的版本 B 时发的：气泡上方的「在版本 B 里」 */
+  editorB?: boolean;
 };
 
-export function UserMessage({ text, skill, createdAt, siblings, label, fromApp, onSwitch, onEdit, onLabel, images, imageSrc, files, onDownloadFile, fileSrc, references, referenceAvailable, onOpenReference, mention }: UserMessageProps) {
+export function UserMessage({ text, skill, createdAt, siblings, label, fromApp, onSwitch, onEdit, onLabel, images, imageSrc, files, onDownloadFile, fileSrc, references, referenceAvailable, onOpenReference, mention, editorB }: UserMessageProps) {
   const [zoomed, setZoomed] = useState<{ id: string; name: string } | null>(null);
   const imageFiles = (files ?? []).filter((f) => isPreviewImage(f.mimeType));
   const otherFiles = (files ?? []).filter((f) => !isPreviewImage(f.mimeType));
@@ -81,6 +83,12 @@ export function UserMessage({ text, skill, createdAt, siblings, label, fromApp, 
   return (
     <div className="group flex flex-col items-end gap-1">
       {label && <span className="rounded-xs bg-surface-2 px-1.5 py-0.5 text-micro text-ink-3">{label}</span>}
+      {editorB && (
+        <span className="inline-flex items-center gap-1 rounded-xs bg-accent-soft px-1.5 py-0.5 text-micro text-accent-ink" data-user-editor="b">
+          <SquareSplitHorizontal aria-hidden className="size-3" />
+          {t("在版本 B 里")}
+        </span>
+      )}
       {fromApp && (
         <span className="inline-flex items-center gap-1 text-micro text-ink-3">
           <AppWindow aria-hidden className="size-3" />

@@ -11,7 +11,8 @@
  *                  昨天 vs 前 7 天均值，|变化| ≥ 15% 且 |z| ≥ 2（样本标准差）；前 7 天至少 5 天有值、均值不为 0；
  *     - goal       「目标与 KPI」里今天生效的目标：落后（时间过了 20% 以后）、超出、按节奏会超出、已达成；
  *     - stock      今天生效的「主推」类记录对上的商品：缺货 / 有款式缺货 / 低于低库存阈值；
- *     - site       广告落地页（./site.ts）：广告还在花、活动带来的访问跳出率飙升，或点了广告却没到网站（广告平台与 Ptengine 都接了才有）。
+ *     - site       广告落地页（./site.ts）：广告还在花、活动带来的访问跳出率飙升，或点了广告却没到网站（广告平台与 Ptengine 都接了才有）；
+ *     - onsite     站内触达方案卡（server/onsite/proposals.ts）：主推商品库存低 / 当季主题刚开始，对上一个在档案域名上投放的 Kumi 落地页——只出卡，人点「生成草稿」才建。
  * 一个检测出错不影响别的，结果里 partial = true（「有的数据这次没取到」）。
  */
 import { In, IsNull, MoreThan, MoreThanOrEqual } from "typeorm";
@@ -487,6 +488,11 @@ export async function detectData(ctx: Context, now: number, o: { signal?: AbortS
   await run("site", async () => {
     const { detectSite } = await import("./site.ts");
     await detectSite(ctx, rt, yesterday, { signal: o.signal, now }, items, (e, x) => note(sink, "site", e, x));
+  });
+  // 站内触达方案卡（server/onsite/proposals.ts，Task 31）：用上面库存检测的结果与当季主题，对上一个在投放的 Kumi 落地页；只出卡、不建
+  await run("onsite", async () => {
+    const { detectOnsiteProposals } = await import("../onsite/proposals.ts");
+    await detectOnsiteProposals(ctx, rt, today, { now }, items);
   });
   const gaps = mergeTodayGaps(sink.gaps);
   return { items, partial: gaps.length > 0 || !!o.signal?.aborted, errors, gaps, ontologies: ids.length, pulse };

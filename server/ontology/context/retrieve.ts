@@ -7,6 +7,7 @@
 // - 策略、进行中的目标：总是给（给建议必须符合策略；目标给出实际值、达成率和差距）。
 // 只读；每条都带来源（对话录入 / 上传的文件 / 同步的表格或页面）和录入时间，Kumi 引用时照写，没有条目就不说。
 import { ApiError, type Context } from "../../store";
+import type { Locale } from "../../../shared/i18n/index.ts";
 import { addDays, resolvePeriod, type DateRange, type Period } from "../../../shared/ontology/time.ts";
 import { dateInZone, ExprError } from "../../../shared/ontology/expr.ts";
 import { CONTEXT_ENTRIES_MAX, CONTEXT_SOURCE_PROP, contextRole, isContextType, overlaps, textLang, type ContextEntry, type ContextQuery, type ContextWhy } from "../../../shared/ontology/context.ts";
@@ -20,8 +21,19 @@ import { duplicateGroups, SIMILAR_TEXT } from "./similar.ts";
 import type { TrustRecord } from "../../../shared/ontology/trust.ts";
 import { campaignStock, findProduct, productCatalog, splitNames, stockSentence, type CampaignRef, type StockResult } from "./stock.ts";
 
-/** 外部事件等其他来源（feat/ctx-signals）：给同一个查询，返回同一种条目 */
-export type ContextProvider = { id: string; title: string; find: (ctx: Context, rt: OntologyRuntime, q: ContextQuery, o: { signal?: AbortSignal; today: string }) => Promise<ContextEntry[]> };
+/**
+ * 其他来源（A/B 测试结论 server/abtests/learning.ts 等）：给同一个查询，返回同一种条目。
+ * usage 给了时这一类出现在结果的 types 里（Kumi 知道有这一类、查到几条、什么时候用）。
+ */
+export type ContextProvider = {
+  id: string;
+  /** 类别名（给了 locale 时按读的人的语言） */
+  title: string | ((ui: Locale) => string);
+  find: (ctx: Context, rt: OntologyRuntime, q: ContextQuery, o: { signal?: AbortSignal; today: string }) => Promise<ContextEntry[]>;
+  /** 给了时这一类出现在结果的 types 里（条数 = 这次查到的条数） */
+  usage?: string | ((ui: Locale) => string);
+  locale?: (ctx: Context) => Promise<Locale>;
+};
 const providers = new Map<string, ContextProvider>();
 export function registerContextProvider(p: ContextProvider): () => void {
   providers.set(p.id, p);
@@ -360,9 +372,14 @@ export async function findContext(ctx: Context, rt: OntologyRuntime, q: ContextQ
   for (const p of providers.values()) {
     try {
       const got = await p.find(ctx, rt, q, { signal: o.signal, today });
-      for (const e of got) (external ||= !!e.external), entries.push({ ...e, score: (e.why.includes("object") ? 4 : 0) + (e.why.includes("time") ? 1 : 0), sortDate: e.time?.to || e.time?.from || "" });
+      for (const e of got) (external ||= !!e.external), entries.push({ ...e, score: (e.why.includes("id") ? 10 : 0) + (e.why.includes("object") ? 4 : 0) + (e.why.includes("keyword") ? 2 : 0) + (e.why.includes("time") ? 1 : 0), sortDate: e.time?.to || e.time?.from || "" });
+      if (p.usage && got.length && !types.some((x) => x.name === p.id)) {
+        const ui = p.locale ? await p.locale(ctx).catch(() => "zh" as Locale) : "zh";
+        const text = (v: string | ((u: Locale) => string)) => (typeof v === "function" ? v(ui) : v);
+        types.push({ name: p.id, title: text(p.title), kind: "fact", usage: text(p.usage), count: got.length, returned: 0 });
+      }
     } catch (e) {
-      errors.push(`${p.title}：${e instanceof Error ? e.message : String(e)}`);
+      errors.push(`${typeof p.title === "function" ? p.title("zh") : p.title}：${e instanceof Error ? e.message : String(e)}`);
     }
   }
   entries.sort((a, b) => b.score - a.score || b.sortDate.localeCompare(a.sortDate));

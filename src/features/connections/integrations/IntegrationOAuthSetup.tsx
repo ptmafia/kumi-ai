@@ -179,7 +179,7 @@ function ShopStep({ resource, canEdit, onChanged }: { resource: Resource; canEdi
           </FormRow>
           <FormActions>
             {!placeholder && (
-              <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setEditing(false)}>
+              <Button size="sm" variant="ghost" disabled={busy} onClick={() => setEditing(false)}>
                 {t("取消")}
               </Button>
             )}

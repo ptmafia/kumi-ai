@@ -266,17 +266,17 @@ function GroupingRuleDialog({ def, member, target, targets, onClose, onDone }: {
           )}
         </DialogBody>
         <DialogFooter>
-          <Button type="button" variant="secondary" disabled={busy === "confirm"} onClick={guard.requestClose}>
+          <Button variant="secondary" disabled={busy === "confirm"} onClick={guard.requestClose}>
             {t("取消")}
           </Button>
           {targets.length > 0 &&
             (preview ? (
-              <Button type="button" disabled={!!busy} onClick={() => void confirm()} data-ontology-grouping-confirm>
+              <Button disabled={!!busy} onClick={() => void confirm()} data-ontology-grouping-confirm>
                 {busy === "confirm" && <Spinner />}
                 {picked.size ? t("确认，关联 {n} 个", { n: picked.size }) : t("只保存规则")}
               </Button>
             ) : (
-              <Button type="button" disabled={!value.trim() || !!problem || !targetKey || !!busy} onClick={() => void runPreview()} data-ontology-grouping-preview-run>
+              <Button disabled={!value.trim() || !!problem || !targetKey || !!busy} onClick={() => void runPreview()} data-ontology-grouping-preview-run>
                 {busy === "preview" ? <Spinner /> : <Eye />}
                 {t("预览命中")}
               </Button>

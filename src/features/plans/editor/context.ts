@@ -29,8 +29,8 @@ export type PlanEditor = {
   openSource: (target: TextTarget) => void;
   /** AI 改写一段文字（可读指定网页） */
   openRewrite: (target: TextTarget) => void;
-  /** 前提信息卡存回本体 */
-  saveToOntology: (b: { kind: "persona"; name: string } | { kind: "card"; facet: "competitor" | "channel" | "goal" | "data" }) => Promise<void>;
+  /** 前提信息卡（与构成的上线数据）存回本体 */
+  saveToOntology: (b: { kind: "persona"; name: string } | { kind: "card"; facet: "competitor" | "channel" | "goal" | "data" } | { kind: "section_metrics" }) => Promise<void>;
   selected: string | null;
   select: (key: string | null) => void;
 };

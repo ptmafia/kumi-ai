@@ -73,6 +73,31 @@ for (let i = 0; i < 25; i++) {
   await repoMod.trashAsset(users.find((u) => u.userId === row.ownerId)!, id).catch(() => undefined);
 }
 
+// A/B 测试（计划 2026-11-22-ptengine-native Task 19）：权限跟随来源落地页——页面随机放进目录、随机可见性 / 授权 / 回收站；
+// 测试自己也随机写可见性与授权（不应起作用）、随机进回收站。内存规则与 SQL 同样逐条对照
+const { AbTests, AssetGrants } = await import("../server/db/entities.ts");
+const pages: string[] = [];
+for (let i = 0; i < 20; i++) {
+  const by = pick(users.slice(0, 3));
+  const live = (await repo(Assets).find({ where: { workspaceId: ws, kind: "folder" }, select: { id: true, deletedAt: true } })).filter((f) => !f.deletedAt).map((f) => f.id);
+  const parent = rnd() < 0.6 && live.length ? pick(live) : null;
+  const canPut = parent ? atLeast((await permissionsOf(by, [await repo(Assets).findOneByOrFail({ id: parent }) as any])).get(parent) ?? "none", "edit") : true;
+  const pg = await repoMod.createAsset(by, "landing_page", `落地页${i}`, {}, { parentId: canPut ? parent : null, visibility: pick(["private", "private", "view", "edit"]) as any });
+  pages.push(pg.id);
+  if (rnd() < 0.4) await repoMod.shareAsset(by, pg.id, { grants: [{ userId: pick(users.filter((u) => u.userId !== by.userId)).userId, permission: pick(["view", "edit", "manage"]) as any }] });
+}
+for (let i = 0; i < 40; i++) {
+  const by = pick(users.slice(0, 3));
+  const pageId = pick(pages);
+  const t = await repoMod.createAsset(by, "ab_test", `A/B 测试${i} 周报`, { pageId, status: "draft", engageVersion: "v4" }, { visibility: pick(["private", "view", "edit"]) as any });
+  const at = Date.now();
+  await repo(AbTests).insert({ id: t.id, workspaceId: ws, pageId, activePageId: null, profileAssetId: "p", sid: "s", engageId: null, engageVersion: "v4", status: "draft", stage: null, error: null, variantDraftSha: "x", variantDraftSize: 0, variantDraftRev: 1, baseVersion: 1, settings: "{}", idemKey: null, planId: null, origin: null, createdBy: by.userId, createdAt: at, updatedAt: at, publishedAt: null, endedAt: null });
+  // 测试自己的授权（分享接口会拒绝，这里直接写库）：不应起作用
+  if (rnd() < 0.3) await repo(AssetGrants).insert({ assetId: t.id, userId: pick(users).userId, permission: pick(["view", "edit", "manage"]), grantedBy: by.userId, createdAt: at });
+  if (rnd() < 0.15) await repo(Assets).update({ id: t.id }, { deletedAt: at });
+}
+for (const id of pages) if (rnd() < 0.2) await repo(Assets).update({ id }, { deletedAt: Date.now() });
+
 /** 内存规则的结果：读出空间里全部资产，逐个算权限 */
 async function expected(ctx: any, scope: "all" | "mine" | "shared" | "trash", extra: { parentId?: string | null; q?: string; kinds?: string[] } = {}) {
   let rows = await repo(Assets).find({ where: { workspaceId: ws } });
@@ -97,6 +122,10 @@ test("数据库侧过滤与内存权限规则逐条一致（各身份 × 各范�
     assert.deepEqual([...inFolder].sort(), [...(await expected(ctx, "all", { parentId: folder }))].sort(), `${label} / 目录`);
     const root = new Set((await repoMod.listAssets(ctx, { parentId: null })).map((a) => a.id));
     assert.deepEqual([...root].sort(), [...(await expected(ctx, "all", { parentId: null }))].sort(), `${label} / 根目录`);
+    // 只列 A/B 测试 / 只列能编辑的（新建应用「选素材」那种）同样一致
+    const tests = new Set((await repoMod.listAssets(ctx, { kinds: ["ab_test"] })).map((a) => a.id));
+    assert.deepEqual([...tests].sort(), [...(await expected(ctx, "all", { kinds: ["ab_test"] }))].sort(), `${label} / A/B 测试`);
+    assert.ok(tests.size > 0 || label === "viewer" || label.startsWith("key"), `${label} 应该至少看到一个 A/B 测试`);
     for (const q of ["周报", "100%", "_done", "plan"]) {
       const found = new Set((await repoMod.listAssets(ctx, { q })).map((a) => a.id));
       assert.deepEqual([...found].sort(), [...(await expected(ctx, "all", { q }))].sort(), `${label} / 搜索 ${q}`);

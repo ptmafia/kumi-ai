@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { Copy, Download, History, Send } from "lucide-react";
-import type { LandingPageRecord, LandingPageVersionInfo } from "../../../../shared/landing-pages/api.ts";
+import type { LandingPagePublishResult, LandingPageRecord, LandingPageVersionInfo } from "../../../../shared/landing-pages/api.ts";
 import { download } from "@/api";
 import { go } from "@/app/useRoute";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -12,6 +12,7 @@ import { formatFullTime, formatListTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { Section, SettingRow } from "@/features/forms/publish/ui";
 import { copyLandingToAssets, landingZipPath, publishLandingPage } from "../api";
+import { useAbPageLive } from "@/features/abtests/host";
 import { VersionsDrawer } from "../editor/VersionsDrawer";
 
 const SHOWN = 5;
@@ -20,15 +21,19 @@ const SHOWN = 5;
  * 版本（静态稿 07 左下）：最近几版（谁、什么时候、说明、线上 / 发布过 / 有阻止项），没在线上、能发的版本可以直接「发布这一版」（回退到旧版也是这样）；
  * 「全部版本」打开和编辑器同一个版本抽屉（预览成品、回到这一版）。
  */
-export function VersionsSection({ record, list, error, canEdit, blocked, onChanged }: { record: LandingPageRecord; list: LandingPageVersionInfo[] | null; error: string; canEdit: boolean; blocked: boolean; onChanged: () => Promise<void> }) {
+export function VersionsSection({ record, list, error, canEdit, blocked, onChanged, onResult }: { record: LandingPageRecord; list: LandingPageVersionInfo[] | null; error: string; canEdit: boolean; blocked: boolean; onChanged: () => Promise<void>; onResult?: (r: LandingPagePublishResult) => void }) {
   const [busy, setBusy] = useState<number | null>(null);
   const [drawer, setDrawer] = useState(false);
   const [rollback, setRollback] = useState<number | null>(null);
   const live = record.publishedVersion;
+  // 这页正在 A/B 测试：发布中 / 推全中 / 正在改流量或停止时换版本不行（409 abtest_page_live）；测试中可以换，碰到测试中的块服务端会拒（abtest_block_locked）
+  const pageLive = useAbPageLive();
   const publish = async (v: number) => {
+    if (pageLive?.version) return void toast.info(pageLive.version, { id: "lp-page-live" });
     setBusy(v);
     try {
       const r = await publishLandingPage(record.id, { version: v });
+      onResult?.(r);
       toast.success(t("已发布第 {v} 版", { v: r.version }), { description: r.url });
       await onChanged();
     } catch (e) {
@@ -50,6 +55,11 @@ export function VersionsSection({ record, list, error, canEdit, blocked, onChang
         </Button>
       }
     >
+      {pageLive && canEdit && (
+        <p className="m-0 text-caption text-warn-fg" data-lp-versions-live>
+          {pageLive.version ?? pageLive.note}
+        </p>
+      )}
       <div data-lp-publish-versions>
         {error ? (
           <p role="alert" className="m-0 text-caption text-err-fg">
@@ -106,9 +116,11 @@ export function VersionsSection({ record, list, error, canEdit, blocked, onChang
         confirmLabel={t("换成第 {v} 版", { v: rollback ?? 0 })}
         tone="danger"
         errorPrefix={t("没能发布：")}
+        blockedReason={pageLive?.version ?? null}
         onConfirm={async () => {
           if (rollback === null) return;
           const r = await publishLandingPage(record.id, { version: rollback });
+          onResult?.(r);
           toast.success(t("已发布第 {v} 版", { v: r.version }), { description: r.url });
           await onChanged();
         }}
@@ -117,7 +129,7 @@ export function VersionsSection({ record, list, error, canEdit, blocked, onChang
   );
 }
 
-/** 其他出口（静态稿 07 右下）：下载 ZIP 自托管、复制成品到资产库；自定义域名晚点（记在上线清单里） */
+/** 其他出口（静态稿 07 右下）：下载 ZIP 自托管、复制成品到资产库（自定义域名并进了「地址」） */
 export function ExportsSection({ record, canEdit }: { record: LandingPageRecord; canEdit: boolean }) {
   const [zipping, setZipping] = useState(false);
   const [copying, setCopying] = useState(false);
@@ -161,9 +173,6 @@ export function ExportsSection({ record, canEdit }: { record: LandingPageRecord;
           </Button>
         </SettingRow>
       )}
-      <SettingRow label={t("自定义域名")} hint={t("用自己的域名打开这个落地页，上线时提供。")}>
-        <span className="rounded-full border border-dashed border-border-strong px-2 py-0.5 text-micro text-ink-3">{t("晚点")}</span>
-      </SettingRow>
     </Section>
   );
 }

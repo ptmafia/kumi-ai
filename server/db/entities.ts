@@ -410,8 +410,19 @@ export type FormResponseRow = { id: string; formId: string; workspaceId: string;
  */
 export type FormShopifySyncRow = { id: string; workspaceId: string; formId: string; responseId: string; integrationId: string | null; email: string | null; plan: string; state: string; attempts: number; lastError: string | null; customerId: string | null; createdCustomer: boolean; test: boolean; nextAt: number | null; createdAt: number; updatedAt: number; sentAt: number | null };
 export type FormReportRow = { id: string; formId: string; workspaceId: string; title: string; spec: string; result: string; markdown: string; createdAt: number };
-export type LandingPageRow = { id: string; workspaceId: string; /** 草稿源在对象存储里 */ draftSha: string; draftSize: number; draftRev: number; slug: string; publishedVersion: number | null; publishedUrl: string | null; host: string; settings: string; updatedAt: number };
-export type LandingPageVersionRow = { pageId: string; version: number; workspaceId: string; /** 源与成品在对象存储里 */ sourceSha: string; sourceSize: number; compiledSha: string | null; compiledSize: number | null; compilerVersion: string; issues: string; /** 信标收的 key 白名单 { click, submit }（迁移 1758000080300） */ trackKeys: string | null; /** SEO 与分享的快照（shared/landing-pages/seo.ts SeoSnapshot，JSON 在对象存储里；迁移 1758000081400）与网站图标两档（对象存储 sha） */ settingsSha?: string | null; settingsSize?: number | null; icon32Sha?: string | null; icon180Sha?: string | null; /** 发布产物带的字体清单 JSON（shared/fonts/files.ts PublishedFont[]；迁移 1758000081800）；没有字体或还没发布过为 null */ fonts?: string | null; note: string | null; createdBy: string; createdAt: number; published: number };
+export type LandingPageRow = { id: string; workspaceId: string; /** 草稿源在对象存储里 */ draftSha: string; draftSize: number; draftRev: number; slug: string; publishedVersion: number | null; publishedUrl: string | null; host: string; settings: string; /** 发到客户域名（迁移 1758000082000）：域名资产 id 与规范化后的路径（根路径 /）；null = Kumi 默认地址。(domainId, path) 唯一 */ domainId?: string | null; path?: string | null; updatedAt: number };
+export type LandingPageVersionRow = { pageId: string; version: number; workspaceId: string; /** 源与成品在对象存储里 */ sourceSha: string; sourceSize: number; compiledSha: string | null; compiledSize: number | null; compilerVersion: string; issues: string; /** 信标收的 key 白名单 { click, submit }（迁移 1758000080300） */ trackKeys: string | null; /** SEO 与分享的快照（shared/landing-pages/seo.ts SeoSnapshot，JSON 在对象存储里；迁移 1758000081400）与网站图标两档（对象存储 sha） */ settingsSha?: string | null; settingsSize?: number | null; icon32Sha?: string | null; icon180Sha?: string | null; /** 发布产物带的字体清单 JSON（shared/fonts/files.ts PublishedFont[]；迁移 1758000081800）；没有字体或还没发布过为 null */ fonts?: string | null; /** 最近一次发布这一版的时间（迁移 1758000082000；之前发布的为 null）：「这一版上线以来」的数据从这里起算 */ publishedAt?: number | null; /** 这一版的 SEO 快照关闭了搜索引擎收录（1 / 0；迁移 1758000082300）：客户域名的 sitemap 跳过它 */ noIndex?: number; /** 这一版的区块清单 JSON（server/landing-pages/blocks.ts PageBlockList）在对象存储里的 sha；没有区块为 null（迁移 1758000082500） */ blocksSha?: string | null; /** 这一版的区块数据冻结在对象存储里的 sha（shared/landing-pages/block-metrics.ts FrozenBlockMetrics；改版写入新的区块配置前冻结，迁移 1758000082700）；没冻结为 null */ blockMetricsSha?: string | null; /** 这一版最近一次上线的地址（迁移 1758000082700；与 publishedAt 同时写，换地址重新发布时更新）：「与上一版对比」只比同一地址的 */ liveUrl?: string | null; note: string | null; createdBy: string; createdAt: number; published: number };
+/**
+ * 落地页的 Ptengine 区块配置（迁移 1758000082500，计划 2026-11-22-ptengine-native Task 12；server/landing-pages/blocks.ts）：一页一行，记最近一次算出 / 写进档案的区块配置。
+ * inputSha：这次的输入（档案、地址、版本、区块清单、页面名）摘要，没变且已有结论时不重新测量；configSha：配置快照（对象存储，含档案 sid、页面地址、版本、各设备每块的 id / name / yStart / yEnd）；
+ * status computed（开关关着只算了区块，不测坐标）/ written（Ptengine 的 page_block_config 里有这份区块配置）/ conflict（这个地址已有不是 Kumi 写的区块，等人选接管或保留）/
+ * denied（发布的人不是编辑者或对档案没有 edit，reason 写原因）/ reconnect（档案要重新连接）/ failed（最终失败，reason 是错误码或 measure_unavailable）；
+ * requestedBy：以谁的身份写；writtenAt：在当前档案 + 地址上写成的时间（换了档案 / 地址就清掉，旧地址排清理）；
+ * writtenVersion / writtenConfigSha：Ptengine 里现在放着的是哪一版、哪份配置快照（之后的 denied / reconnect / conflict 等结论不动它们，覆盖前据此冻结上一版的区块数据）；
+ * takeoverBy / takeoverAt：接管冲突配置的人与时间。
+ * 页面不在绑了档案的客户域名上时没有这一行。
+ */
+export type LandingPageBlockConfigRow = { pageId: string; workspaceId: string; version: number; profileAssetId: string; sid: string; url: string; inputSha: string; configSha: string; blocks: number; status: string; reason: string | null; requestedBy: string | null; writtenAt: number | null; writtenVersion: number | null; writtenConfigSha: string | null; takeoverBy: string | null; takeoverAt: number | null; /** 冲突时选了「保留」原有配置的人与时间（迁移 1758000082800；保留期间不写入） */ keptBy?: string | null; keptAt?: number | null; updatedAt: number };
 export type LandingPageStatRow = { pageId: string; day: string; kind: string; key: string; workspaceId: string; count: number };
 /** fileAssetId：这张图对应的图片资产（file 资产，迁移 1758000080500；旧行为空，图片资产化后由迁移脚本补上） */
 export type ModuleMediaRow = { id: string; workspaceId: string; ownerAssetId: string; sha256: string; mime: string; bytes: number; fileAssetId: string | null; createdAt: number; /** 源里最后一次出现的时间（迁移 1758000080600；按源重算引用时的删除余地按它算），旧行为空 */ seenAt?: number | null };
@@ -469,6 +480,166 @@ export type PtengineProfileRow = {
   connectedBy: string;
   connectedAt: number;
   updatedAt: number;
+  /** 新版分析开通情况（迁移 1758000082200，CP-5 只读探测）：enabled / not_enabled；null = 还没探测过 */
+  v5Status?: string | null;
+  v5CheckedAt?: number | null;
+  /** 库里这份采集域名是什么时候开始从 Ptengine 读的（迁移 1758000082450；profiles.ts setProfileDomains 只收读得更晚的）；null = 导入后还没经写口写过 */
+  domainsReadAt?: number | null;
+};
+/**
+ * 客户自定义域名（迁移 1758000082000-Domains，设计 docs/superpowers/specs/2026-11-22-domains.md §3.2）：资产类型 domain 的明细（id = 资产 id，资产名 = 主机名）。
+ * host 是小写 punycode（同一工作空间唯一）；profileAssetId 是所属 Ptengine 档案（最多一个，可空：用户确认 Q1）。
+ * status：dns_pending / issuing / cert_ready / active / attention / expired（shared/domains/api.ts）；cfHostnameId / cfStatus / sslStatus 是自定义主机名的原样状态（排查用；cfHostnameId 只记在持有主机名认领的那一行）；
+ * lastCheck* 是最近一次检测的结果码与细节；ptengineReg 是覆盖状态：none / covered / needs_action / failed，「是不是 Kumi 登记的」另记 ptengineRegisteredAt；
+ * ptengineRegDomain 是要登记或已登记的主域（covered 时是命中的那条采集域名）；
+ * ptengineRegAt 是 ptengineReg 最近一次变化的时间、ptengineRemindedAt 是 needs_action 的 24 小时提醒发过的时间（迁移 1758000082100）；
+ * routesRev 是路径表版本（写 KV 的乐观锁，每次改这个域名下的页面路由 +1）。
+ */
+export type DomainRow = {
+  id: string;
+  workspaceId: string;
+  host: string;
+  profileAssetId: string | null;
+  status: string;
+  ownershipAt: number | null;
+  cfHostnameId: string | null;
+  cfStatus: string | null;
+  sslStatus: string | null;
+  lastCheckAt: number | null;
+  lastCheckCode: string | null;
+  lastCheckDetail: string | null;
+  activeAt: number | null;
+  ptengineReg: string;
+  ptengineRegDomain: string | null;
+  ptengineRegAt: number | null;
+  ptengineRemindedAt: number | null;
+  routesRev: number;
+  /** 7 天验证窗口与检测节奏的起点（添加 / 恢复 / 重新开始 / 重新签发时重置） */
+  verifySince: number;
+  /** 所属档案最近一次是怎么定的：manual 人为选择（含解绑）/ auto_init 导入档案后初始化自动归属；null = 从没定过（自动归属只认这种） */
+  profileAssignedVia: string | null;
+  profileAssignedAt: number | null;
+  profileAssignedBy: string | null;
+  /** 初始化自动归属（只由 server/integrations/ptengine/init.ts 写，人为操作不清）：自动归到的档案与时间。清单的「自动归属 / 已改回 / 已改到别处 / 撤销」都按它判断 */
+  autoProfileId: string | null;
+  autoAssignedAt: number | null;
+  /** Kumi 经 Ptengine 接口把主域登记进档案的时间（null = 不是 Kumi 登记的）：删除时能否「同时从档案移除」看它；覆盖状态在 ptengineReg */
+  ptengineRegisteredAt: number | null;
+  /** C2：整域 301 到同一工作空间里的另一个域名（主机名）；设了就不能再发页面 */
+  redirectHost: string | null;
+  /** C4：这个域名自己的 404 页（发布在本域名上的落地页 id；页面下线 / 换域名时自动清空） */
+  notFoundPageId: string | null;
+  /** C3：自定义主机名的验证方式与要客户加的记录（JSON DomainCfValidation；建主机名时写，读回时更新） */
+  cfValidation: string | null;
+  createdBy: string;
+  createdAt: number;
+  updatedAt: number;
+};
+/**
+ * 主机名认领（同一迁移）：只有通过所有权验证（TXT）的域名占用主机名——验证通过时插一行，主键冲突就说明被别的工作空间占了（HOSTNAME_TAKEN_KUMI）。
+ * 谁先证明所有权谁得到，避免抢注；用认领表代替部分唯一索引，sqlite 与 pg 写法一致。过期、彻底删除时释放。
+ */
+export type DomainClaimRow = { host: string; domainId: string; workspaceId: string; createdAt: number };
+/**
+ * A/B 测试（迁移 1758000083500，计划 2026-11-22-ptengine-native Task 19，设计 §4.5）：资产类型 ab_test 的明细（id = 资产 id）。
+ * activePageId 只在没结束、也不在回收站时等于 pageId（唯一：同一页同时只有一个，CP-11）；版本 B 草稿在对象存储（variantDraftSha），variantDraftRev 条件写；
+ * profileAssetId / sid / engageVersion 建测试时定下、之后不变；settings 是 shared/abtests/schema.ts 的设置 JSON；stage / error 是进行中阶段与最近一次错误。
+ */
+export type AbTestRow = {
+  id: string;
+  workspaceId: string;
+  pageId: string;
+  activePageId: string | null;
+  profileAssetId: string;
+  sid: string;
+  engageId: string | null;
+  engageVersion: string;
+  status: string;
+  stage: string | null;
+  error: string | null;
+  variantDraftSha: string;
+  variantDraftSize: number;
+  variantDraftRev: number;
+  baseVersion: number;
+  settings: string;
+  idemKey: string | null;
+  planId: string | null;
+  origin: string | null;
+  createdBy: string;
+  createdAt: number;
+  updatedAt: number;
+  publishedAt: number | null;
+  endedAt: number | null;
+  /** 测试结论 JSON（shared/abtests/report.ts AbConclusion；迁移 1758000083900） */
+  conclusion?: string | null;
+  /** 版本 B 在 Ptengine 里的区块配置快照（对象存储哈希；迁移 1758000083900） */
+  variantBlocksSha?: string | null;
+  /** 第一次判出胜者的时间（毫秒；迁移 1758000083900） */
+  wonAt?: number | null;
+  /** 测试期间原版发布过的新版本 JSON [{ from, to, at }]（迁移 1758000083900） */
+  rebases?: string | null;
+  /** 推全时版本 B 写成的页面版本（迁移 1758000084300） */
+  promotedVersion?: number | null;
+  /** 撤回推全完成的时间（毫秒；迁移 1758000084300） */
+  undoneAt?: number | null;
+};
+/**
+ * 站内触达（迁移 1758000085100，计划 2026-11-22-ptengine-native Task 26，设计 §9）：资产类型 onsite_message 的明细（id = 资产 id）。
+ * profileAssetId / sid 建草稿时定下、之后不变（属于且只属于一个档案）；engageId / engageVersion 第一次发布时才有；status 条件写（shared/onsite/schema.ts）；
+ * audience / personaRef / pageRefs / rules 是 JSON；创意在对象存储（creativeSha，Task 27）；siteCheck 由 Task 28 写；idemKey 唯一（Task 29）。
+ */
+export type OnsiteMessageRow = {
+  id: string;
+  workspaceId: string;
+  profileAssetId: string;
+  sid: string;
+  engageId: string | null;
+  engageVersion: string | null;
+  form: string;
+  status: string;
+  stage: string | null;
+  error: string | null;
+  start: string;
+  brief: string | null;
+  audience: string;
+  personaRef: string | null;
+  pageRefs: string;
+  siteUrl: string | null;
+  siteCheck: string | null;
+  siteCheckedAt: number | null;
+  rules: string;
+  creativeSha: string | null;
+  creativeRev: number;
+  publishedRev: number | null;
+  idemKey: string | null;
+  createdBy: string;
+  createdAt: number;
+  updatedAt: number;
+  publishedAt: number | null;
+  stoppedAt: number | null;
+  /** 最近一次写进 Ptengine 并生效的投放内容（JSON，server/onsite/publish.ts PublishedSpec；迁移 1758000085500） */
+  publishedSpec: string | null;
+  /** 那一次写进 Ptengine 的完整内容在对象存储里的哈希（放弃更新时原样恢复；保留期登记） */
+  publishedInputSha: string | null;
+  /** 同步时发现 Ptengine 里被改过的字段（JSON { fields, at }） */
+  drift: string | null;
+  syncedAt: number | null;
+  /** 记下的结论（JSON 数组，server/onsite/learning.ts；迁移 1758000085900） */
+  learnings: string | null;
+  /** 「24 小时没有曝光」第一次判出的时间（条件写只记一次；早于这一轮的 publishedAt 不算） */
+  quietAt: number | null;
+  /** 「近 7 天」三项（JSON，与数据页签近 7 天同一口径；日成绩同步时写，资产库专用列读） */
+  recentStats: string | null;
+  /** AI 解读的最近一次结果（JSON，server/onsite/insights.ts） */
+  insights: string | null;
+  /** 从哪来（JSON：「今天」方案卡建的记下卡与商品，商品卖完时提醒停掉；迁移 1758000085950） */
+  origin: string | null;
+  /** 这一轮 A/B 测试开始生效的时刻（Task 32，迁移 1758000086200；结束测试 / 停止后清空） */
+  abStartedAt: number | null;
+  /** 这一轮第一次判出胜者的时刻（条件写只记一次：「判出胜者」提醒只发一次） */
+  abWonAt: number | null;
+  /** 正在结束 A/B：人确认的留下哪一版与冻结的结论（JSON { keep, learning }；做完 / 放弃后清空） */
+  abEnd: string | null;
 };
 /**
  * 落地页组件（迁移 1758000080300-LpComponents，设计 §16）：资产类型 lp_component 的明细表 lp_components（id = 资产 id = locatorId），
@@ -477,7 +648,7 @@ export type PtengineProfileRow = {
  */
 export type LpComponentDetailRow = { id: string; workspaceId: string; /** 代码在对象存储里 */ htmlSha: string; htmlSize: number; cssSha: string; cssSize: number; jsSha: string; jsSize: number; settingsSchema: string; defaultSettings: string; thumbnail: string | null; updatedAt: number };
 export type LandingPageComponentRow = { pageId: string; componentId: string; workspaceId: string };
-export type ModuleRevisionRow = { assetId: string; rev: number; workspaceId: string; label: string; source: string; /** 快照在对象存储里 */ snapshotSha: string; snapshotSize: number; sessionId: string | null; createdAt: number; /** 这一笔是「回到第 N 笔之前」写出来的（撤回 / 重做；迁移 1758000081600） */ restoredFrom?: number | null };
+export type ModuleRevisionRow = { assetId: string; rev: number; workspaceId: string; label: string; source: string; /** 快照在对象存储里 */ snapshotSha: string; snapshotSize: number; sessionId: string | null; createdAt: number; /** 这一笔是「回到第 N 笔之前」写出来的（撤回 / 重做；迁移 1758000081600） */ restoredFrom?: number | null; /** 从哪条建议来的（区块数据建议的采用与撤回，迁移 1758000083100） */ origin?: string | null };
 /**
  * 学一下（迁移 1758000079200-LearnItems，server/learn/）：学到的一条一行，同一次学一下同一个 batchId；idx 是确认卡上的序号。
  * input 是模型给的那一条（shared/learn.ts LearnItemInput，JSON）；target 是写进了哪（JSON，撤回按它）；personalId 是成员的团队条目先给他自己写的那条个人记忆。
@@ -668,6 +839,7 @@ export let FormShopifySync: EntitySchema<FormShopifySyncRow>;
 export let LandingPages: EntitySchema<LandingPageRow>;
 export let LandingPageVersions: EntitySchema<LandingPageVersionRow>;
 export let LandingPageStats: EntitySchema<LandingPageStatRow>;
+export let LandingPageBlockConfigs: EntitySchema<LandingPageBlockConfigRow>;
 export let ModuleMedia: EntitySchema<ModuleMediaRow>;
 export let ModuleRevisions: EntitySchema<ModuleRevisionRow>;
 export let LpComponents: EntitySchema<LpComponentDetailRow>;
@@ -676,6 +848,10 @@ export let Plans: EntitySchema<PlanRow>;
 export let PlanCandidates: EntitySchema<PlanCandidateRow>;
 export let AssetDesignSpecs: EntitySchema<DesignSpecDetailRow>;
 export let PtengineProfiles: EntitySchema<PtengineProfileRow>;
+export let Domains: EntitySchema<DomainRow>;
+export let DomainClaims: EntitySchema<DomainClaimRow>;
+export let AbTests: EntitySchema<AbTestRow>;
+export let OnsiteMessages: EntitySchema<OnsiteMessageRow>;
 export let LearnItems: EntitySchema<LearnItemRow>;
 export let Suggestions: EntitySchema<SuggestionRow>;
 export let SuggestionHits: EntitySchema<SuggestionHitRow>;
@@ -2463,11 +2639,14 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       publishedUrl: text({ nullable: true }),
       host: key({ length: 16 }),
       settings: text({ nullable: false }),
+      domainId: key({ length: 64, nullable: true }),
+      path: key({ length: 255, nullable: true }),
       updatedAt: ms({ nullable: false }),
     },
     indices: [
       { name: "uq_landing_pages_slug", columns: ["slug"], unique: true },
       { name: "idx_landing_pages_ws", columns: ["workspaceId"] },
+      { name: "uq_landing_pages_domain_path", columns: ["domainId", "path"], unique: true },
     ],
   });
   LandingPageVersions = new EntitySchema<LandingPageVersionRow>({
@@ -2488,10 +2667,40 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       icon32Sha: key({ length: 64, nullable: true }),
       icon180Sha: key({ length: 64, nullable: true }),
       fonts: text({ nullable: true }),
+      publishedAt: ms({ nullable: true }),
+      noIndex: int({ nullable: false, default: 0 }),
+      blocksSha: key({ length: 64, nullable: true }),
+      blockMetricsSha: key({ length: 64, nullable: true }),
+      liveUrl: text({ nullable: true }),
       note: text({ nullable: true }),
       createdBy: key({ length: 64 }),
       createdAt: ms({ nullable: false }),
       published: int({ nullable: false, default: 0 }),
+    },
+  });
+  LandingPageBlockConfigs = new EntitySchema<LandingPageBlockConfigRow>({
+    name: "landing_page_block_configs",
+    columns: {
+      pageId: key({ primary: true, length: 64 }),
+      workspaceId: key({ length: 64 }),
+      version: int({ nullable: false }),
+      profileAssetId: key({ length: 64 }),
+      sid: key({ length: 32 }),
+      url: text({ nullable: false }),
+      inputSha: key({ length: 64 }),
+      configSha: key({ length: 64 }),
+      blocks: int({ nullable: false, default: 0 }),
+      status: key({ length: 16 }),
+      reason: key({ length: 64, nullable: true }),
+      requestedBy: key({ length: 64, nullable: true }),
+      writtenAt: ms({ nullable: true }),
+      writtenVersion: int({ nullable: true }),
+      writtenConfigSha: key({ length: 64, nullable: true }),
+      takeoverBy: key({ length: 64, nullable: true }),
+      takeoverAt: ms({ nullable: true }),
+      keptBy: key({ length: 64, nullable: true }),
+      keptAt: ms({ nullable: true }),
+      updatedAt: ms({ nullable: false }),
     },
   });
   LandingPageStats = new EntitySchema<LandingPageStatRow>({
@@ -2538,6 +2747,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       sessionId: key({ nullable: true, length: 64 }),
       createdAt: ms({ nullable: false }),
       restoredFrom: int({ nullable: true }),
+      origin: key({ nullable: true, length: 160 }),
     },
   });
   LpComponents = new EntitySchema<LpComponentDetailRow>({
@@ -2636,11 +2846,64 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       connectedBy: key({ length: 64 }),
       connectedAt: ms({ nullable: false }),
       updatedAt: ms({ nullable: false }),
+      v5Status: key({ length: 16, nullable: true }),
+      v5CheckedAt: ms({ nullable: true }),
+      domainsReadAt: ms({ nullable: true }),
     },
     indices: [
       { name: "uq_ptengine_profiles_sid", columns: ["workspaceId", "sid"], unique: true },
       { name: "idx_ptengine_profiles_renew", columns: ["status", "tokenExpiresAt"] },
     ],
+  });
+  Domains = new EntitySchema<DomainRow>({
+    name: "domains",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ length: 64 }),
+      host: key({ length: 253 }),
+      profileAssetId: key({ length: 64, nullable: true }),
+      status: key({ length: 16 }),
+      ownershipAt: ms({ nullable: true }),
+      cfHostnameId: key({ length: 64, nullable: true }),
+      cfStatus: key({ length: 32, nullable: true }),
+      sslStatus: key({ length: 32, nullable: true }),
+      lastCheckAt: ms({ nullable: true }),
+      lastCheckCode: key({ length: 32, nullable: true }),
+      lastCheckDetail: text({ nullable: true }),
+      activeAt: ms({ nullable: true }),
+      ptengineReg: key({ length: 16, default: "none" }),
+      ptengineRegDomain: key({ length: 253, nullable: true }),
+      ptengineRegAt: ms({ nullable: true }),
+      ptengineRemindedAt: ms({ nullable: true }),
+      routesRev: int({ nullable: false, default: 0 }),
+      verifySince: ms({ nullable: false }),
+      profileAssignedVia: key({ length: 16, nullable: true }),
+      profileAssignedAt: ms({ nullable: true }),
+      profileAssignedBy: key({ length: 64, nullable: true }),
+      autoProfileId: key({ length: 64, nullable: true }),
+      autoAssignedAt: ms({ nullable: true }),
+      ptengineRegisteredAt: ms({ nullable: true }),
+      redirectHost: key({ length: 253, nullable: true }),
+      notFoundPageId: key({ length: 64, nullable: true }),
+      cfValidation: text({ nullable: true }),
+      createdBy: key({ length: 64 }),
+      createdAt: ms({ nullable: false }),
+      updatedAt: ms({ nullable: false }),
+    },
+    indices: [
+      { name: "uq_domains_host", columns: ["workspaceId", "host"], unique: true },
+      { name: "idx_domains_profile", columns: ["workspaceId", "profileAssetId"] },
+    ],
+  });
+  DomainClaims = new EntitySchema<DomainClaimRow>({
+    name: "domain_claims",
+    columns: {
+      host: key({ primary: true, length: 253 }),
+      domainId: key({ length: 64 }),
+      workspaceId: key({ length: 64 }),
+      createdAt: ms({ nullable: false }),
+    },
+    indices: [{ name: "idx_domain_claims_domain", columns: ["domainId"] }],
   });
 
   LearnItems = new EntitySchema<LearnItemRow>({
@@ -2951,6 +3214,98 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     },
   });
 
+  AbTests = new EntitySchema<AbTestRow>({
+    name: "ab_tests",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ length: 64 }),
+      pageId: key({ length: 64 }),
+      activePageId: key({ length: 64, nullable: true }),
+      profileAssetId: key({ length: 64 }),
+      sid: key({ length: 32 }),
+      engageId: key({ length: 64, nullable: true }),
+      engageVersion: key({ length: 8 }),
+      status: key({ length: 16 }),
+      stage: key({ length: 32, nullable: true }),
+      error: text({ nullable: true }),
+      variantDraftSha: key({ length: 64 }),
+      variantDraftSize: int({ nullable: false, default: 0 }),
+      variantDraftRev: int({ nullable: false, default: 1 }),
+      baseVersion: int({ nullable: false }),
+      settings: text({ nullable: false }),
+      idemKey: key({ length: 128, nullable: true }),
+      planId: key({ length: 64, nullable: true }),
+      origin: key({ length: 160, nullable: true }),
+      createdBy: key({ length: 64 }),
+      createdAt: ms({ nullable: false }),
+      updatedAt: ms({ nullable: false }),
+      publishedAt: ms({ nullable: true }),
+      endedAt: ms({ nullable: true }),
+      conclusion: text({ nullable: true }),
+      variantBlocksSha: key({ length: 64, nullable: true }),
+      wonAt: ms({ nullable: true }),
+      rebases: text({ nullable: true }),
+      promotedVersion: int({ nullable: true }),
+      undoneAt: ms({ nullable: true }),
+    },
+    indices: [
+      { name: "uq_ab_tests_active", columns: ["activePageId"], unique: true },
+      { name: "uq_ab_tests_idem", columns: ["idemKey"], unique: true },
+      { name: "idx_ab_tests_page", columns: ["workspaceId", "pageId"] },
+    ],
+  });
+  OnsiteMessages = new EntitySchema<OnsiteMessageRow>({
+    name: "onsite_messages",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ length: 64 }),
+      profileAssetId: key({ length: 64 }),
+      sid: key({ length: 32 }),
+      engageId: key({ length: 64, nullable: true }),
+      engageVersion: key({ length: 8, nullable: true }),
+      form: key({ length: 16 }),
+      status: key({ length: 16 }),
+      stage: key({ length: 32, nullable: true }),
+      error: text({ nullable: true }),
+      start: key({ length: 16 }),
+      brief: text({ nullable: true }),
+      audience: text({ nullable: false }),
+      personaRef: text({ nullable: true }),
+      pageRefs: text({ nullable: false }),
+      siteUrl: key({ length: 2048, nullable: true }),
+      siteCheck: key({ length: 16, nullable: true }),
+      siteCheckedAt: ms({ nullable: true }),
+      rules: text({ nullable: false }),
+      creativeSha: key({ length: 64, nullable: true }),
+      creativeRev: int({ nullable: false, default: 0 }),
+      publishedRev: int({ nullable: true }),
+      idemKey: key({ length: 128, nullable: true }),
+      createdBy: key({ length: 64 }),
+      createdAt: ms({ nullable: false }),
+      updatedAt: ms({ nullable: false }),
+      publishedAt: ms({ nullable: true }),
+      stoppedAt: ms({ nullable: true }),
+      publishedSpec: text({ nullable: true }),
+      publishedInputSha: key({ length: 64, nullable: true }),
+      drift: text({ nullable: true }),
+      syncedAt: ms({ nullable: true }),
+      learnings: text({ nullable: true }),
+      quietAt: ms({ nullable: true }),
+      recentStats: text({ nullable: true }),
+      insights: text({ nullable: true }),
+      origin: text({ nullable: true }),
+      abStartedAt: ms({ nullable: true }),
+      abWonAt: ms({ nullable: true }),
+      abEnd: text({ nullable: true }),
+    },
+    indices: [
+      { name: "uq_onsite_messages_idem", columns: ["idemKey"], unique: true },
+      { name: "idx_onsite_messages_profile", columns: ["workspaceId", "profileAssetId"] },
+      { name: "idx_onsite_messages_status", columns: ["workspaceId", "status"] },
+    ],
+  });
+
+
   return [Users, AuthSessions, Workspaces, Memberships, Sessions, Runs,
     Messages, Events, Actions, ApiKeys, OAuthStates, Audit, Idempotency,
     InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, SessionOwners, AppInstalls, StoreListings, AppTokens, SessionReferences, SessionUiContext, McpUiResources, PublishLocks, Invites, EmailVerifications, SystemMeta, UserMemories, SessionDigests, HomeToday, DecisionReceipts, LearnItems, Suggestions, SuggestionHits, Onboarding, IntegrationUsage, QualityDaily, McpHealth, SkillEnvValues, SkillEnvConsents,
@@ -2959,7 +3314,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     AssetOntologies, OntoVersions, OntoObjects, OntoLinks, OntoExtensions, OntoObjectVersions, OntoViolations,
     OntoIdentities, OntoSyncStates, OntoSyncRuns, OntoQuarantine, OntoConsents, OntoSuppressions,
     ScheduledJobs, OntoOwners, OntoRules, OntoRuleStates, OntoRuleRuns, OntoGaps, OntoAliases, Automations, AutomationRuns,
-    Forms, FormVersions, FormResponses, FormReports, FormShopifySync, LandingPages, LandingPageVersions, LandingPageStats, ModuleMedia, ModuleRevisions, LpComponents, LandingPageComponents, Plans, PlanCandidates, AssetDesignSpecs, PtengineProfiles,
+    Forms, FormVersions, FormResponses, FormReports, FormShopifySync, LandingPages, LandingPageVersions, LandingPageStats, LandingPageBlockConfigs, ModuleMedia, ModuleRevisions, LpComponents, LandingPageComponents, Plans, PlanCandidates, AssetDesignSpecs, PtengineProfiles, Domains, DomainClaims, AbTests, OnsiteMessages,
     OAuthClients, OAuthRequests, OAuthCodes, OAuthGrants, OAuthTokens, McpConfirmations,
     BillingSubscriptions, CreditBalances, CreditGrants, CreditLedger, UsageEvents, ModelPrices, BillingInvoices, TrialClaims, BillingCatalog, RateWindows, SessionUploads];
 }

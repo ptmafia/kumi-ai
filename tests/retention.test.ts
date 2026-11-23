@@ -124,3 +124,19 @@ test("文件正文回收：没有任何资产（含历史版本、回收站）�
   assert.equal(await countRows("blob_holders", { workspaceId: "ws_ret", sha: h("c") }), 0, "正文删了，持有记录一并删");
   assert.equal(await countRows("blob_holders", { workspaceId: "ws_ret", sha: h("a") }), 1, "还在的正文持有记录保留");
 });
+
+test("站内触达的创意（onsite_messages.creativeSha，计划 2026-11-22-ptengine-native Task 27）：还登记着就不回收，行删了才放掉", async () => {
+  const { putBlob } = await import("../server/blobs/store.ts");
+  const { releaseBlob } = await import("../server/engine/retention.ts");
+  const blob = await putBlob("ws_ret", JSON.stringify({ kind: "popup-editor", v: 1, source: "<!-- t27 -->", envelope: {} }));
+  const t = now();
+  const { repo } = await import("../server/db/data-source.ts");
+  const { OnsiteMessages } = await import("../server/db/entities.ts");
+  await repo(OnsiteMessages).insert({
+    id: "onsite_message_ret", workspaceId: "ws_ret", profileAssetId: "ptengine_profile_x", sid: "sid", form: "popup", status: "draft", start: "sentence",
+    audience: '{"source":"all"}', pageRefs: "[]", rules: "{}", creativeSha: blob.sha, creativeRev: 1, createdBy: "u_ret", createdAt: t, updatedAt: t,
+  } as never);
+  assert.equal(await releaseBlob("ws_ret", blob.sha), false, "创意还在用");
+  await repo(OnsiteMessages).delete({ id: "onsite_message_ret" });
+  assert.equal(await releaseBlob("ws_ret", blob.sha), true, "行删了：放掉");
+});

@@ -261,7 +261,7 @@ export function ProviderDrawer({
             </DropdownMenu>
           ) : labels.start ? (
             // 故意先不连通（服务还没部署好）时用：不测试，直接保存
-            <Button type="submit" form="provider-form" variant="ghost" disabled={!canSubmit || !!busy}>
+            <Button type="submit" form="provider-form" variant="ghost" disabled={!canSubmit || !!busy} data-provider-save-anyway>
               {busy === "save" && <Spinner aria-hidden className="size-3.5" />}
               {busy === "save" ? t("保存中…") : labels.start}
             </Button>
@@ -289,7 +289,8 @@ export function ProviderDrawer({
                 {labels.secondary}
               </Button>
               {/* 主按钮：先测试，通过了才保存（用户决定 2026-10-09）；没有改动时只测已保存的配置 */}
-              <Button disabled={!canRunTest} onClick={() => void saveAndTest()}>
+              {/* 回车与点它一样（表单的默认按钮）：先测试再保存 */}
+              <Button type="submit" form="provider-form" disabled={!canRunTest}>
                 {busy === "test" && <Spinner aria-hidden className="size-3.5" />}
                 {busy === "test" ? t("测试中…") : labels.primary}
               </Button>
@@ -327,17 +328,17 @@ export function ProviderDrawer({
             )}
           </div>
         )}
+        {/* form-submit: only-if !readOnly, !done — 只读时不能改；测试通过且没有改动时底栏换成下一步（让 Agent 改用它），回车不再重测 */}
         <form
           id="provider-form"
           noValidate
           onSubmit={(e) => {
             e.preventDefault();
-            // 只读、没有改动、忙碌中、正在关闭时不该发起请求（按 Enter 会走到这里）
-            if (!canSubmit) return;
-            // 按 Enter 与点主按钮一致：先测试再保存；点「仍然保存」（submitter 是左下那个按钮）才直接保存
+            // 点「仍然保存」（左下那个按钮）才直接保存；回车与点主按钮一致：先测试再保存（没有改动时只测已保存的配置）
             const via = (e.nativeEvent as SubmitEvent).submitter;
-            if (via && via.getAttribute("form") === "provider-form") void save().then((saved) => saved && onClose());
-            else void saveAndTest();
+            if (via?.hasAttribute("data-provider-save-anyway")) {
+              if (canSubmit) void save().then((saved) => saved && onClose());
+            } else if (!readOnly && canRunTest) void saveAndTest();
           }}
         >
           <ProviderFields builtinCatalog={builtinCatalog} draft={draft} errors={errors} onChange={setDraft} isNew={!shown} hasSecret={carry.keepsSecret} secretNote={carry.note} readOnly={readOnly} catalogue={catalogue} />

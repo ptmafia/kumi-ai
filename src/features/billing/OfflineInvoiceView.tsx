@@ -83,7 +83,7 @@ export function OfflineInvoiceView({ data, className }: { data: OfflineInvoice; 
       </p>
       <div data-offline-invoice-actions className="flex flex-wrap gap-2">
         <CopyButton text={offlineInvoiceText(data)} className="border-border-strong" />
-        <Button type="button" variant="ghost" size="sm" onClick={() => window.print()}>
+        <Button variant="ghost" size="sm" onClick={() => window.print()}>
           <Printer />
           {t("打印")}
         </Button>

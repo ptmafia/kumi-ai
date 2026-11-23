@@ -34,6 +34,16 @@ export function sandboxIdOf(key) {
   return id || null;
 }
 
+/**
+ * 离线沙箱（/env/open 带 offline: true）：单独的容器类 MeasureSandbox（enableInternet: false、单独的镜像与实例规格），给跑不可信页面的任务
+ * （Kumi 落地页区块坐标测量）。id 带 off-- 前缀——sandboxIdOf 会把连续的非字母数字压成一个连字符，普通会话的 id 不可能出现 --，两类沙箱不会撞上。
+ */
+export const OFFLINE_PREFIX = "off--";
+export const offlineIdOf = (base) => (OFFLINE_PREFIX + base).slice(0, 63).replace(/-+$/, "");
+export const isOfflineId = (id) => /^off--[a-z0-9](?:[a-z0-9-]{0,56}[a-z0-9])?$/.test(String(id || ""));
+/** envId 合法：普通会话（sandboxIdOf 的产物）或离线沙箱 */
+const isEnvId = (id) => isOfflineId(id) || (!!id && sandboxIdOf(id) === id);
+
 function absIn(p) {
   const raw = String(p ?? "").startsWith("/") ? String(p) : `${HOME}/${String(p ?? "").replace(/^\.\//, "")}`;
   const parts = [];
@@ -330,16 +340,19 @@ export async function handleEnvRequest(request, deps) {
       return json(200, { status: r?.status === "alive" ? "alive" : "gone", timeoutApplied: !!r?.timeoutApplied });
     }
     if (url.pathname === "/env/open") {
-      const id = sandboxIdOf(body.key);
-      if (!id) return json(400, { error: "key 非法" });
+      const base = sandboxIdOf(body.key);
+      if (!base) return json(400, { error: "key 非法" });
+      const offline = body.offline === true;
+      const id = offline ? offlineIdOf(base) : base;
       const sb = deps.getSandbox(id);
       // 工作目录可能还不存在（镜像没建）：在 / 下创建，不能以它自己为 cwd
       const mk = await sh(sb, `mkdir -p ${HOME}`, { cwd: "/" });
       if (mk.exitCode !== 0) return json(500, { error: `创建工作目录失败：${mk.stderr}` });
-      return json(200, { envId: id, cwd: HOME });
+      // 回应里确认 offline：Kumi 据此确认拿到的是离线沙箱（旧版桥接不认这个参数）
+      return json(200, { envId: id, cwd: HOME, ...(offline ? { offline: true } : {}) });
     }
-    const id = sandboxIdOf(body.envId);
-    if (!id || id !== String(body.envId)) return json(404, { error: "envId 不存在" });
+    const id = String(body.envId || "");
+    if (!isEnvId(id)) return json(404, { error: "envId 不存在" });
     const sb = deps.getSandbox(id);
     switch (url.pathname) {
       case "/env/close":
@@ -350,6 +363,7 @@ export async function handleEnvRequest(request, deps) {
       case "/env/exec":
         return json(200, await execOp(sb, body));
       case "/env/expose": {
+        if (isOfflineId(id)) return json(400, { error: "离线沙箱不能开预览" });
         const port = Number(body.port);
         if (!Number.isInteger(port) || port < 1024 || port > 65535) return json(400, { error: "port 需为 1024–65535 的整数" });
         if (typeof deps.previewUrl !== "function") return json(501, { error: "这个执行服务不支持端口预览" });

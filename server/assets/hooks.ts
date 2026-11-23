@@ -2,7 +2,7 @@
 // 由 server/api.ts 在启动时导入一次完成登记；资产层（repo.ts）不直接依赖这些业务模块，避免循环引用。
 import { IsNull, Not } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { Assets, FormReports, FormResponses, FormShopifySync, Forms, FormVersions, IntegrationCredentials, LandingPageComponents, LandingPages, LandingPageStats, LandingPageVersions, ModuleMedia, ModuleRevisions, Plans, PlanCandidates, Sessions, TableRows, Workspaces } from "../db/entities.ts";
+import { Assets, DomainClaims, Domains, FormReports, FormResponses, FormShopifySync, Forms, FormVersions, IntegrationCredentials, LandingPageComponents, LandingPages, LandingPageStats, LandingPageVersions, ModuleMedia, ModuleRevisions, Plans, PlanCandidates, Sessions, TableRows, Workspaces } from "../db/entities.ts";
 import { fail, now, transaction, type Context } from "../store";
 import { lockTree } from "./paths";
 import { assistantSettingsOf } from "../../shared/assistant.ts";
@@ -153,14 +153,22 @@ onPurge("form", (ctx, a) =>
 );
 /** 落地页进回收站 = 下线（边缘与 Kumi 托管一致）；恢复后保持未发布 */
 onTrash("landing_page", async (ctx, a) => {
+  // 有进行中的 A/B 测试（真实访客正被分到两个版本）就不能下线，先停止或推全（server/abtests/service.ts）
+  await (await import("../abtests/service.ts")).assertPageHasNoLiveTest(ctx, a.id, a.name);
   await (await import("../landing-pages/publish.ts")).takeDownForTrash(ctx, a.id);
 });
 onPurge("landing_page", async (ctx, a) => {
+  // 有进行中的 A/B 测试先拦下（真实访客还在被分到两个版本）
+  const AB = await import("../abtests/service.ts");
+  await AB.assertPageHasNoLiveTest(ctx, a.id, a.name);
   // 已发布到边缘的先下线（失败就不删，免得留下没人管的线上页面）；Kumi 托管的随行删除即 404
   await (await import("../landing-pages/publish.ts")).takeDownForPurge(ctx.workspaceId, a.id);
+  // 下线成功之后再删它的 A/B 测试（测试的可见范围跟随页面，页面没了测试也没有意义）；下线失败时测试还在，可以重试
+  await AB.purgePageAbTests(ctx, a.id);
   await purgeModuleRows(ctx.workspaceId, a.id, async () => {
     const ws = ctx.workspaceId;
     await repo(LandingPageStats).delete({ workspaceId: ws, pageId: a.id });
+    await (await import("../landing-pages/blocks.ts")).dropBlockConfig(ws, a.id);
     await repo(LandingPageComponents).delete({ workspaceId: ws, pageId: a.id });
     await repo(LandingPageVersions).delete({ workspaceId: ws, pageId: a.id });
     await repo(LandingPages).delete({ workspaceId: ws, id: a.id });
@@ -191,13 +199,81 @@ onPurge("file", async (ctx, a) => {
  * Ptengine 档案（设计 2026-11-19 §15.1、§15.2）：被本体用作 Ptengine 数据源时不能直接进回收站（409 profile_in_use，列出依赖）；
  * 彻底删除时连接凭证与续期任务一起删。回收站里的档案代理与取数一律当作不存在，续期照常（恢复后不用重新连接）。
  */
-onTrash("ptengine_profile", async (ctx, a) => {
+onTrash("ptengine_profile", async (ctx, a, o) => {
   const { assertProfileUnused } = await import("../integrations/ptengine/profiles.ts");
   await assertProfileUnused(ctx, a.id, a.name);
+  // 档案下还有域名就拦（设计 2026-11-22-domains §3.8）；同一批一起进回收站的域名不算（删目录时档案与它的域名一起删）
+  const { assertProfileHasNoDomains } = await import("../domains/service.ts");
+  await assertProfileHasNoDomains(ctx, a.id, a.name, o.batch);
+  // 档案下还有投放中的站内触达就拦（进了回收站就停不掉了；server/onsite/service.ts）
+  await (await import("../onsite/service.ts")).assertProfileHasNoLiveOnsite(ctx, a.id, a.name);
 });
 onPurge("ptengine_profile", async (ctx, a) => {
   const { purgeProfileRows } = await import("../integrations/ptengine/profiles.ts");
   await purgeProfileRows(ctx.workspaceId, a.id);
+});
+
+/**
+ * 客户自定义域名（docs/superpowers/specs/2026-11-22-domains.md §3.2、§3.8）彻底删除：明细与主机名认领一起删（释放主机名），
+ * 落地页上对它的引用清掉（回到 Kumi 默认地址）。下面还有已发布页面时进回收站就被拦（server/domains），走到这里的只剩未发布的引用。
+ */
+onPurge("domain", async (ctx, a) => {
+  const ws = ctx.workspaceId;
+  // 还持有自定义主机名就先释放（事务外调 Cloudflare；失败就不删），删检测任务
+  const { beforePurgeDomain } = await import("../domains/service.ts");
+  await beforePurgeDomain(ws, a.id);
+  const { assertNoLivePagesLocked } = await import("../domains/service.ts");
+  const { queueHostSync, syncHostRoutes } = await import("../domains/routes.ts");
+  const held = await repo(DomainClaims).find({ where: { workspaceId: ws, domainId: a.id }, select: { host: true } });
+  await transaction(async () => {
+    // 锁住域名行再确认没有已发布页面：与落地页发布（同样锁这一行）串行
+    await assertNoLivePagesLocked(ws, a.id);
+    await repo(LandingPages).update({ workspaceId: ws, domainId: a.id }, { domainId: null, path: null });
+    // 先删 domains 行再删认领：检测写认领时锁着 domains 行（server/domains/service.ts claimHost），这里删行要等它提交，
+    // 之后删认领的语句能看到它刚插的认领——不会留下孤儿认领
+    await repo(Domains).delete({ workspaceId: ws, id: a.id });
+    await repo(DomainClaims).delete({ workspaceId: ws, domainId: a.id });
+    // 删认领与排路径表同步同一事务提交：提交后路径表的键一定会被删掉（下面先直接同步一次，没写成由任务接着做）
+    for (const c of held) await queueHostSync(c.host);
+  });
+  for (const c of held) await syncHostRoutes(c.host);
+});
+
+/** 域名进回收站：下面有已发布页面就拦（409 domain_has_pages）；否则排一次检测去释放主机名。恢复时重新检测（主机名可能已被别人认领） */
+onTrash("domain", async (ctx, a, o) => {
+  const { beforeTrashDomain } = await import("../domains/service.ts");
+  await beforeTrashDomain(ctx, a.id, o.batch);
+});
+onRestore("domain", async (ctx, a, o) => {
+  const { beforeRestoreDomain } = await import("../domains/service.ts");
+  await beforeRestoreDomain(ctx, a.id, o.batch);
+});
+
+/**
+ * A/B 测试（计划 2026-11-22-ptengine-native Task 19）：进行中的（发布中 / 测试中 / 推全中）不能进回收站、不能彻底删除（先停止）；
+ * 进回收站让出这一页（同一页同时只能有一个没结束的测试），恢复时这一页又有了别的测试就拒绝；彻底删除时明细与版本 B 的修订一起删。
+ */
+onTrash("ab_test", async (ctx, a) => {
+  await (await import("../abtests/service.ts")).beforeTrashAbTest(ctx, a.id);
+});
+onRestore("ab_test", async (ctx, a) => {
+  await (await import("../abtests/service.ts")).beforeRestoreAbTest(ctx, a.id);
+});
+onPurge("ab_test", async (ctx, a) => {
+  await (await import("../abtests/service.ts")).purgeAbTestRows(ctx, a.id);
+});
+
+/**
+ * 站内触达（计划 2026-11-22-ptengine-native Task 26，设计 §9.13）：发布中 / 已排期 / 投放中 / 更新投放中的不能进回收站、不能彻底删除（先停止）；
+ * 彻底删除时明细与创意的修订一起删。
+ */
+onTrash("onsite_message", async (ctx, a) => {
+  await (await import("../onsite/service.ts")).beforeTrashOnsite(ctx, a.id);
+});
+onPurge("onsite_message", async (ctx, a) => {
+  await (await import("../onsite/service.ts")).purgeOnsiteRows(ctx, a.id);
+  // 创意里图片的引用登记（访客读图 /o/<id>/img/… 按它，server/onsite/creative.ts）：这条没了就不再出图，字节交给保留期回收
+  await repo(ModuleMedia).delete({ workspaceId: ctx.workspaceId, ownerAssetId: a.id });
 });
 
 /** 落地页组件（设计 §16）：明细随资产删；引用记录一起删（还引用它的落地页在页面检查里报组件找不到） */

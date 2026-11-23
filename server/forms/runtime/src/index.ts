@@ -178,7 +178,8 @@ function contextFromLocation(): Record<string, string> {
         ctx.page_url = location.href.slice(0, 1000);
         if (document.referrer) ctx.referrer = document.referrer.slice(0, 1000);
         const q = new URLSearchParams(location.search);
-        for (const [k, v] of q) if ((k.startsWith('utm_') || k === 'src') && v) ctx[k] = v.slice(0, 200);
+        // onsite：从站内触达的弹窗里填的（弹窗里的表单页地址带 onsite=<那条站内触达的 id>，server/onsite/envelope.ts）
+        for (const [k, v] of q) if ((k.startsWith('utm_') || k === 'src' || k === 'onsite') && v) ctx[k] = v.slice(0, 200);
     } catch { /* 拿不到就不带 */ }
     return ctx;
 }
@@ -436,13 +437,14 @@ export function mountSurvey(container: HTMLElement, opts: MountOptions): SurveyH
     }
 
     /**
-     * 内置事件 `kumi-form:<trigger>`（提交、完成一步）：嵌入时在宿主页面派发 CustomEvent、推 dataLayer，有 ptengine.track 时也调用。
+     * 内置事件 `kumi_form_submit` / `kumi_form_step_complete`：嵌入时在宿主页面派发 CustomEvent、推 dataLayer，有 ptengine.track 时也调用。
+     * 三路同一个名字；Kumi 落地页在客户域名上的表单提交也是这一个事件（落地页信标只管埋点点击，不重复发表单提交，见 server/landing-pages/compile.ts beaconScript）。
      * 不带答案（答案里可能有联系方式；要带答案的用自定义事件）。
      */
     function emitBuiltin(trigger: 'submit' | 'step_complete'): void {
         if (!live || !opts.embedded) return;
         const detail: SurveyEventDetail = { formId: code, responseId, trigger, step: stepIndex + 1, locale, answers: {} };
-        toParent({ type: 'event', name: `kumi-form:${trigger}`, detail, targets: { window: true, dataLayer: true, ptengine: true, parent: false } }, true);
+        toParent({ type: 'event', name: `kumi_form_${trigger}`, detail, targets: { window: true, dataLayer: true, ptengine: true, parent: false } }, true);
     }
 
     /**

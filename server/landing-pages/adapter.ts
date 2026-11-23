@@ -14,16 +14,21 @@
  *   part = code 读继承来的（来自哪个文件夹、本页停用了没有）与页面自己的。文件夹上的代码不经 Agent 改（用户在资产库文件夹的「代码标签设置」里改）。
  * - restore（撤回）推整份源，编辑器整份换上；设置快照换回设置；代码快照换回代码。
  * - publish：publish 发布草稿 / pause 下线 / resume 重新发布最近一次发布的版本。确认卡给将发布的地址、托管方式、版本说明与阻止项。
+ * - 版本 B（part / meta 带 variant: "b"，计划 2026-11-22-ptengine-native Task 19，server/abtests/variant.ts）：读写这一页现在的 A/B 测试的版本 B——
+ *   修订号是版本 B 自己的（条件写在 variantDraftRev 上，只在草稿时），只能改块的内容、增删块、移动块；SEO、代码标签、字体、主题两版共用，
+ *   改它们（或 op 碰到 <head>、页面根元素）整笔拒绝 400 abtest_variant_shared；修订记在测试的资产 id 下（revisionAssetId），可撤回。
  * 模块加载时注册；server/modules/tools.ts 静态 import 这个文件。
  */
-import { fail } from "../store";
+import { fail, type Context } from "../store";
+import { repo } from "../db/data-source.ts";
+import { Assets, type LandingPageRow } from "../db/entities.ts";
 import { publicBaseUrl } from "../oauth.ts";
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import { registerModuleAdapter, staleRev, type ModuleAdapter } from "../modules/adapter.ts";
 import { core, requireGolden } from "./core.ts";
 import { applyOps, opCounts, OPS_EXAMPLE, OPS_SHAPE } from "./ops.ts";
 import { blockerText, blockingRules, compileFor, mediaShasOf, pageIssues, syncPageImages } from "./compile.ts";
-import { createPage, loadPage, plannedHost, seoIssues, writeDraft } from "./service.ts";
+import { createPage, domainPlacementOf, loadPage, plannedFor, plannedHost, seoIssues, writeDraft } from "./service.ts";
 import { casSettings, designSpecLogoUrl, parseSettingsSnapshot, seoChangeSummary, settingsOf, settingsSnapshot, writeSeoChange } from "./seo.ts";
 import { preflightOf } from "../../shared/landing-pages/seo.ts";
 
@@ -142,7 +147,7 @@ export function outlineOf(source: string): { lang: string | null; theme: string;
   return { lang: doc.documentElement.getAttribute("lang"), theme: doc.querySelector('style[data-pt-id="theme"]')?.textContent ?? "", sections, truncated };
 }
 
-function opsSummary(ui: Locale, ops: Parameters<typeof opCounts>[0]): string[] {
+export function opsSummary(ui: Locale, ops: Parameters<typeof opCounts>[0]): string[] {
   const c = opCounts(ops);
   const out: string[] = [];
   if (c.insert) out.push(translate(ui, msg("新增 {n} 处"), { n: c.insert }));
@@ -162,6 +167,7 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
   },
 
   async read(ctx, id, q) {
+    if (q?.variant === "b") return readVariant(ctx, id, q.part?.trim());
     const { row } = await loadPage(ctx, id);
     const part = q?.part?.trim();
     if (!part) {
@@ -192,7 +198,8 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
     return { rev: row.draftRev, content: { id: part, html: core.serialize(el!) } };
   },
 
-  async applyChange(ctx, id, baseRev, change, label) {
+  async applyChange(ctx, id, baseRev, change, label, meta) {
+    if (meta?.variant === "b") return applyVariant(ctx, id, baseRev, change);
     const cc = codeChange(change);
     if (cc) {
       const { row } = await loadPage(ctx, id, "edit");
@@ -260,7 +267,14 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
     return { rev, summary: summary.length ? summary : [translate(ui, "没有变化")], event: { ops: r.ops } };
   },
 
-  async snapshot(ctx, id, change) {
+  async snapshot(ctx, id, change, part) {
+    if (part?.variant === "b") {
+      await loadPage(ctx, id);
+      const V = await import("../abtests/variant.ts");
+      const t = await V.requireActiveTest(ctx.workspaceId, id);
+      const v = await V.variantSource(t);
+      return { rev: v.rev, snapshot: v.source, revisionAssetId: t.id };
+    }
     const { row } = await loadPage(ctx, id);
     // 撤回前（module_undo 传 { $undoOf: 被撤那一笔的快照 }）：记和它同一种快照
     const undoOf = change && typeof change === "object" && typeof (change as { $undoOf?: unknown }).$undoOf === "string" ? (change as { $undoOf: string }).$undoOf : null;
@@ -271,7 +285,18 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
     return { rev: row.draftRev, snapshot: row.draft };
   },
 
-  async restore(ctx, id, snapshot, baseRev) {
+  async restore(ctx, id, snapshot, baseRev, part) {
+    if (part?.variant === "b") {
+      await loadPage(ctx, id, "edit");
+      const V = await import("../abtests/variant.ts");
+      const t = await V.requireActiveTest(ctx.workspaceId, id);
+      V.assertVariantEditable(t);
+      if (t.variantDraftRev !== baseRev) staleRev(t.variantDraftRev);
+      // 快照是那时版本 B 的整份源：只取它的区块，外壳（两版共用）永远是原版现在的
+      const rev = await V.writeVariantDraft(ctx, t, baseRev, snapshot);
+      const source = V.composeVariant((await V.originalDraft(ctx.workspaceId, id)).draft, snapshot);
+      return { rev, event: { variant: "b", source: (await import("../../shared/fonts/files.ts")).rebaseFontUrls(source, publicBaseUrl()) }, revisionAssetId: t.id };
+    }
     const { row } = await loadPage(ctx, id, "edit");
     if (row.draftRev !== baseRev) staleRev(row.draftRev);
     const C = await import("./code.ts");
@@ -296,38 +321,62 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
     return { rev, event: { source: (await import("../../shared/fonts/files.ts")).rebaseFontUrls(snapshot, publicBaseUrl()) } };
   },
 
-  async publish(ctx, id, action, note) {
+  async publish(ctx, id, action, note, target) {
     const ui = await userLocale(ctx.userId);
     const P = await import("./publish.ts");
     if (action === "pause") {
       await P.unpublishPage(ctx, id, ui);
       return { status: "draft" };
     }
-    const r = action === "resume" ? await P.republishLast(ctx, id, ui) : await P.publishPage(ctx, id, { ...(note ? { note } : {}) }, ui);
+    // target：这次发到别的地址（Agent 的 module_publish 带 domainId / path）；不给照页面记着的地址
+    const r = action === "resume" ? await P.republishLast(ctx, id, ui) : await P.publishPage(ctx, id, { ...(note ? { note } : {}), ...(target ?? {}) }, ui);
     return { url: r.url, version: r.version, status: "published" };
   },
 
-  async publishPreview(ctx, id, action) {
+  async publishPreview(ctx, id, action, target) {
     const { row } = await loadPage(ctx, id, "edit");
+    // 投在这一页上的站内触达：下线 / 离开客户域名会停止（或从投放页面里去掉这一页），换到别的客户域名地址会跟着更新（server/onsite/publish.ts pageAddressChanged）
+    const O = () => import("../onsite/publish.ts");
     const ui = await userLocale(ctx.userId);
-    const planned = await plannedHost(ctx, row.slug, publicBaseUrl());
-    const hostLine = translate(ui, planned.host === "edge" ? msg("发布到工作空间的应用发布地址") : msg("由 Kumi 托管"));
+    // 这次发到别的客户域名地址（只随 publish；Agent 的 module_publish 带 domainId / path）：地址按目标算，旧地址怎么处理照页面现在的
+    const moving = action === "publish" && !!target?.domainId;
+    // domainId = null（Agent 的 module_publish）：这次发回 Kumi 默认地址、离开客户域名——不做域名地址校验，确认卡写明旧客户地址怎么处理
+    const toKumi = action === "publish" && target?.domainId === null;
+    // 发布 / 恢复上线前的地址校验与真正发布同一套（域名状态、域名权限、路径、占用）：不满足时确认卡直接给阻止项，而不是确认后才 409
+    const addr = (moving || (row.domainId && !toKumi)) && action !== "pause" ? await (await import("./publish.ts")).previewPlacement(ctx, row, ui, moving ? target : {}) : null;
+    const addrBlocking = addr?.blocking ? [addr.blocking] : [];
+    const { fullUrl } = await import("../../shared/domains/path.ts");
+    const place = moving ? (addr?.place ? { id: addr.place.domainId, host: addr.place.host, path: addr.place.path, profileAssetId: addr.place.profileAssetId } : null) : toKumi ? null : await domainPlacementOf(row);
+    const domain = place ? { domain: { id: place.id, profileAssetId: place.profileAssetId } } : {};
+    const planned = moving && place ? { host: "edge" as const, url: fullUrl(place.host, place.path, (await import("../engine/cloudflare-platform.ts")).domainEdge()) } : toKumi ? await plannedHost(ctx, row.slug, publicBaseUrl()) : await plannedFor(ctx, row, publicBaseUrl());
+    const hostLine = place
+      ? translate(ui, msg("发布到客户域名 {host}"), { host: (await import("../../shared/domains/host.ts")).hostToUnicode(place.host) })
+      : translate(ui, planned.host === "edge" ? msg("发布到工作空间的应用发布地址") : msg("由 Kumi 托管"));
+    // 发到客户域名：旧地址怎么处理、装不装 Ptengine 追踪代码（确认卡上写清楚）
+    const domainLines = place ? await domainPreviewLines(ctx, row, place, planned.url, ui) : toKumi ? await leaveDomainLines(row, ui) : [];
+    if (addr?.place?.attention) domainLines.push(translate(ui, msg("域名需要处理：发布后访客暂时可能打不开")));
+    if (action === "publish" && row.publishedVersion && row.domainId) {
+      if (toKumi) domainLines.push(...(await (await O()).onsitePageLines(ctx, row.id, "leave", ui)));
+      else if (moving && addr?.place && (addr.place.domainId !== row.domainId || addr.place.path !== row.path)) domainLines.push(...(await (await O()).onsitePageLines(ctx, row.id, "move", ui)));
+    }
+    // 应用发布地址经边缘 KV 的映射找到页面（各地缓存 1 分钟）：第一次上线或换了地址时说清楚
+    if (!place && planned.host === "edge" && planned.url !== row.publishedUrl) domainLines.push(translate(ui, msg("应用发布地址最多 1 分钟内在各地生效")));
     if (action === "pause") {
       if (!row.publishedVersion) return { summary: [], blocking: [translate(ui, msg("落地页还没有发布"))] };
-      return { url: row.publishedUrl ?? undefined, summary: [translate(ui, msg("下线后这个地址就打不开了，随时可以重新发布"))], blocking: [] };
+      return { url: row.publishedUrl ?? undefined, summary: [translate(ui, msg("下线后这个地址就打不开了，随时可以重新发布")), ...(await (await O()).onsitePageLines(ctx, row.id, "pause", ui))], blocking: [] };
     }
     if (action === "resume") {
       if (row.publishedVersion) return { url: row.publishedUrl ?? undefined, summary: [], blocking: [translate(ui, msg("落地页已经在线上了"))] };
-      return { url: planned.url, summary: [hostLine, translate(ui, msg("重新发布最近一次发布的版本"))], blocking: [] };
+      return { url: planned.url, summary: [hostLine, translate(ui, msg("重新发布最近一次发布的版本")), ...domainLines], blocking: addrBlocking, ...domain };
     }
     const c = await compileFor(ctx, row.draft);
     const rules = blockingRules([...c.issues, ...pageIssues(row.draft, await mediaShasOf(ctx.workspaceId, row.id)), ...seoIssues(settingsOf(row).seo)]);
-    const summary = [hostLine, row.publishedVersion ? translate(ui, msg("把现在的草稿存成新版本并替换线上的第 {version} 版"), { version: row.publishedVersion }) : translate(ui, msg("首次发布：把现在的草稿存成第一个线上版本"))];
+    const summary = [hostLine, row.publishedVersion ? translate(ui, msg("把现在的草稿存成新版本并替换线上的第 {version} 版"), { version: row.publishedVersion }) : translate(ui, msg("首次发布：把现在的草稿存成第一个线上版本")), ...domainLines];
     // 页面引用了却没加载的字体：提醒一句，不挡发布（编辑器打开时会按字体库 → Google 字体自动补，Agent 可以 module_edit { fonts: { resolveMissing: true } }）
     const { missingFontsOf } = await import("../../shared/fonts/usage.ts");
     const missing = missingFontsOf(core.parse(row.draft)).map((m) => m.family);
     if (missing.length) summary.push(translate(ui, msg("这些字体没有加载，访客会看到默认字体：{list}"), { list: missing.slice(0, 6).join("、") }));
-    return { url: planned.url, summary, blocking: rules.map((r) => blockerText(ui, r)) };
+    return { url: planned.url, summary, blocking: [...addrBlocking, ...rules.map((r) => blockerText(ui, r))], ...domain };
   },
 
   async stats(ctx, id, period) {
@@ -335,5 +384,90 @@ export const landingPageAdapter: ModuleAdapter<unknown> = {
     return pageStats(ctx, id, period ?? {});
   },
 };
+
+/** 版本 B 的读（part 同原版：不给 = 结构摘要，data-pt-id = 局部完整 HTML；主题、字体、代码标签、SEO 与分享两版共用，请读原版） */
+async function readVariant(ctx: Context, id: string, part: string | undefined): Promise<{ rev: number; content: unknown }> {
+  await loadPage(ctx, id);
+  const V = await import("../abtests/variant.ts");
+  if (part === "theme" || part === "fonts" || part === "code" || part === "settings") V.sharedRefusal(part === "settings" ? "seo" : part);
+  const t = await V.requireActiveTest(ctx.workspaceId, id);
+  const v = await V.variantSource(t);
+  const { rebaseFontUrls } = await import("../../shared/fonts/files.ts");
+  const source = rebaseFontUrls(v.source, publicBaseUrl());
+  if (!part) return { rev: v.rev, content: { variant: "b", abTestId: t.id, ...outlineOf(source) } };
+  const el = core.guards.findById(core.parse(source), part);
+  if (!el) fail(404, "页面里没有 data-pt-id 为「{id}」的元素", { id: part.slice(0, 80) }, { code: "part_not_found" });
+  return { rev: v.rev, content: { variant: "b", abTestId: t.id, id: part, html: core.serialize(el!) } };
+}
+
+/** 版本 B 的一笔改动：只收 op 数组；SEO / 代码标签 / 字体改动与碰到 <head>、页面根元素的 op 一律拒绝（两版共用） */
+async function applyVariant(ctx: Context, id: string, baseRev: number, change: unknown): Promise<Awaited<ReturnType<ModuleAdapter<unknown>["applyChange"]>>> {
+  const V = await import("../abtests/variant.ts");
+  if (codeChange(change)) V.sharedRefusal("code");
+  if (settingsChange(change)) V.sharedRefusal("seo");
+  if (fontsChange(change)) V.sharedRefusal("fonts");
+  await requireGolden();
+  await loadPage(ctx, id, "edit");
+  const t = await V.requireActiveTest(ctx.workspaceId, id);
+  V.assertVariantEditable(t);
+  if (t.variantDraftRev !== baseRev) staleRev(t.variantDraftRev);
+  const cur = await V.variantSource(t);
+  const { localizeOps } = await import("./media.ts");
+  const r = applyOps(cur.source, await localizeOps(ctx, id, opsOf(change), cur.source));
+  if (!r.ok) {
+    const shape = r.code === "INVALID_OPS" || r.code === "INVALID_OP" ? { expected: OPS_SHAPE, example: OPS_EXAMPLE } : {};
+    fail(400, "这笔改动没有生效：第 {n} 步没通过校验（{code}），整笔都没有改", { n: r.index + 1, code: r.code }, { code: "invalid_ops", details: { index: r.index, rule: r.code, ...(r.ptId ? { ptId: r.ptId } : {}), ...(r.params ? { params: r.params } : {}), ...shape } });
+  }
+  const what = V.sharedProblem(cur.source, r.source);
+  if (what) V.sharedRefusal(what);
+  const rev = await V.writeVariantDraft(ctx, t, baseRev, r.source);
+  const ui = await userLocale(ctx.userId);
+  const summary = opsSummary(ui, r.ops);
+  return { rev, summary: summary.length ? summary : [translate(ui, "没有变化")], event: { variant: "b", ops: r.ops }, revisionAssetId: t.id };
+}
+
+/**
+ * 发回 Kumi 默认地址（module_publish 的 domainId = null）时确认卡多几行：页面现在在客户域名上的，旧客户地址下线（访客打开是 404，
+ * 印出去的链接、广告要换成新地址）；Ptengine 追踪代码跟着域名所属的档案，回到 Kumi 地址后不再自动装。不在客户域名上的什么都不加。
+ */
+async function leaveDomainLines(row: LandingPageRow, ui: Locale): Promise<string[]> {
+  const place = await domainPlacementOf(row);
+  if (!place) return [];
+  const { fullUrl } = await import("../../shared/domains/path.ts");
+  const { hostToUnicode } = await import("../../shared/domains/host.ts");
+  const old = row.publishedVersion && row.publishedUrl ? row.publishedUrl : fullUrl(place.host, place.path, (await import("../engine/cloudflare-platform.ts")).domainEdge());
+  const out = [
+    row.publishedVersion
+      ? translate(ui, msg("离开客户域名 {host}：原来的地址 {url} 会下线，访客打开会看到 404；印出去的链接和广告要换成新地址"), { host: hostToUnicode(place.host), url: old })
+      : translate(ui, msg("不再使用客户域名 {host} 上记着的地址 {url}，这个路径会让出来"), { host: hostToUnicode(place.host), url: old }),
+  ];
+  if (place.profileAssetId) out.push(translate(ui, msg("Ptengine 追踪代码跟着域名所属的档案：回到 Kumi 地址后不再自动装，需要时在代码标签里加")));
+  return out;
+}
+
+/**
+ * 发到客户域名的确认卡多几行：旧地址（/s/ 301 过来；别的客户域名上的旧地址下线；应用发布地址 301 过来）、
+ * 追踪代码（装哪个档案的 / 代码标签里已有 / 没绑档案）
+ */
+async function domainPreviewLines(ctx: Context, row: LandingPageRow, place: { profileAssetId: string | null }, url: string, ui: Locale): Promise<string[]> {
+  const out: string[] = [];
+  if (row.publishedVersion && row.publishedUrl && row.publishedUrl !== url)
+    out.push(
+      row.host === "kumi"
+        ? translate(ui, msg("原来的 Kumi 地址会 301 跳转到新地址，印出去的链接不会失效"))
+        : row.domainId
+          ? translate(ui, msg("原来的地址 {url} 会下线"), { url: row.publishedUrl })
+          : // 应用发布地址经 KV script:<脚本> 301 到客户地址（server/landing-pages/edge.ts）
+            translate(ui, msg("原来的应用发布地址会 301 到新地址")),
+    );
+  else if (!row.domainId || !row.publishedVersion) out.push(translate(ui, msg("Kumi 默认地址会 301 跳转到这个地址")));
+  const C = await import("./code.ts");
+  const t = await C.trackingFor(ctx.workspaceId, place.profileAssetId, (await C.effectiveCodeFor(ctx.workspaceId, row)).parts);
+  const name = t.profile ? ((await repo(Assets).findOne({ where: { id: t.profile.id }, select: { id: true, name: true } }))?.name ?? "") : "";
+  if (t.state === "injected") out.push(translate(ui, msg("页面会装上 Ptengine 档案「{name}」的追踪代码"), { name }));
+  else if (t.state === "code_tag") out.push(translate(ui, msg("代码标签里已经有档案「{name}」的 Ptengine 追踪代码，不重复安装"), { name }));
+  else out.push(translate(ui, msg("这个域名没有绑定 Ptengine 档案，不装追踪代码")));
+  return out;
+}
 
 registerModuleAdapter(landingPageAdapter);

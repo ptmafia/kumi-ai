@@ -106,49 +106,32 @@ export function scopedBase(ctx: Context, f: ListFilter): SelectQueryBuilder<Asse
   }
   if (skipsAll(ctx, f.kinds)) return qb;
 
-  // 只读配置类免检（运行内部）：配置类直接放行，其余照常过滤
-  const trustedConfig = ctx.trusted ? "a.kind IN (:...configKinds)" : "1 = 0";
-  const ownerRole = ctx.role === "owner" && !ctx.apiKeyId ? "(a.kind IN (:...ownerKinds) OR a.visibility <> 'private')" : "1 = 0";
   const me = ctx.userId || "-"; // 没有用户（系统维护）时不会走到这里；占位不能用 NUL，pg 不接受
-  if (scope === "trash") {
+  // 一个资产（别名 al）看得到 / 能编辑 / 能管理的条件（与 acl.ts 同一套规则）。A/B 测试按它的来源落地页算（acl.ts 文件头），所以条件写成别名的函数
+  const access = (al: string): string => {
+    const own = ctx.role === "owner" && !ctx.apiKeyId ? `(${al}.kind IN (:...ownerKinds) OR ${al}.visibility <> 'private')` : "1 = 0";
+    const chain = (cond: string) =>
+      qb
+        .subQuery()
+        .select("1")
+        .from("asset_paths", "p")
+        .innerJoin("assets", "f", "f.id = p.ancestorId")
+        .leftJoin("asset_grants", "g", "g.assetId = p.ancestorId AND g.userId = :me")
+        .where(`p.assetId = ${al}.id`)
+        .andWhere(cond)
+        .getQuery();
     // 回收站：只列能管理的。角色封顶低于 manage（查看者、编辑者 Key）时为空
-    if (roleCap(ctx) !== "manage") qb.andWhere("1 = 0");
-    const sub = qb
-      .subQuery()
-      .select("1")
-      .from("asset_paths", "p")
-      .innerJoin("assets", "f", "f.id = p.ancestorId")
-      .leftJoin("asset_grants", "g", "g.assetId = p.ancestorId AND g.userId = :me")
-      .where("p.assetId = a.id")
-      .andWhere("(f.ownerId = :me OR g.permission = 'manage')")
-      .getQuery();
-    qb.andWhere(`(${ownerRole} OR EXISTS ${sub})`, { me, ownerKinds: OWNER_MANAGED });
-  } else if (f.need === "edit") {
+    if (scope === "trash") return roleCap(ctx) !== "manage" ? "1 = 0" : `(${own} OR EXISTS ${chain("(f.ownerId = :me OR g.permission = 'manage')")})`;
     // 能编辑：资产本身或上级目录归我、给我的授权是编辑 / 管理、对全员可编辑；所有者角色的管理规则同上。角色封顶只到查看（查看者）时为空。
     // 成员角色对配置类只能查看（acl.ts roleCap）：这里只用于内容类
-    if (roleCap(ctx) === "view") qb.andWhere("1 = 0");
-    const sub = qb
-      .subQuery()
-      .select("1")
-      .from("asset_paths", "p")
-      .innerJoin("assets", "f", "f.id = p.ancestorId")
-      .leftJoin("asset_grants", "g", "g.assetId = p.ancestorId AND g.userId = :me")
-      .where("p.assetId = a.id")
-      .andWhere("(f.ownerId = :me OR g.permission IN ('edit', 'manage') OR f.visibility = 'edit')")
-      .getQuery();
-    qb.andWhere(`(${ownerRole} OR EXISTS ${sub})`, { me, ownerKinds: OWNER_MANAGED });
-  } else {
-    const sub = qb
-      .subQuery()
-      .select("1")
-      .from("asset_paths", "p")
-      .innerJoin("assets", "f", "f.id = p.ancestorId")
-      .leftJoin("asset_grants", "g", "g.assetId = p.ancestorId AND g.userId = :me")
-      .where("p.assetId = a.id")
-      .andWhere("(f.ownerId = :me OR g.userId IS NOT NULL OR f.visibility IN (:...visible))")
-      .getQuery();
-    qb.andWhere(`(${trustedConfig} OR ${ownerRole} OR EXISTS ${sub})`, { me, visible: VISIBLE, configKinds: CONFIG_LIKE, ownerKinds: OWNER_MANAGED });
-  }
+    if (f.need === "edit") return roleCap(ctx) === "view" ? "1 = 0" : `(${own} OR EXISTS ${chain("(f.ownerId = :me OR g.permission IN ('edit', 'manage') OR f.visibility = 'edit')")})`;
+    // 只读配置类免检（运行内部）：配置类直接放行，其余照常过滤
+    const trustedConfig = ctx.trusted ? `${al}.kind IN (:...configKinds)` : "1 = 0";
+    return `(${trustedConfig} OR ${own} OR EXISTS ${chain("(f.ownerId = :me OR g.userId IS NOT NULL OR f.visibility IN (:...visible))")})`;
+  };
+  // A/B 测试：来源落地页（不在回收站里）满足同一条件才算
+  const viaPage = `EXISTS (SELECT 1 FROM "ab_tests" xt INNER JOIN "assets" xp ON xp.id = xt."pageId" WHERE xt.id = a.id AND xp.kind = 'landing_page' AND xp."deletedAt" IS NULL AND ${access("xp")})`;
+  qb.andWhere(`((a.kind <> 'ab_test' AND ${access("a")}) OR (a.kind = 'ab_test' AND ${viaPage}))`, { me, visible: VISIBLE, configKinds: CONFIG_LIKE, ownerKinds: OWNER_MANAGED });
   // API Key 限定了 Agent：范围外的 Agent、范围外 Agent 的会话不可见
   if (ctx.agentScope?.length) {
     const sessions = qb.subQuery().select("1").from("sessions", "s").where("s.id = a.id").andWhere("s.agentId IN (:...agentScope)").getQuery();

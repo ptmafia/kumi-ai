@@ -67,6 +67,12 @@ import en_designSpec from "./en/designSpec.ts";
 import ja_designSpec from "./ja/designSpec.ts";
 import en_ptengine from "./en/ptengine.ts";
 import ja_ptengine from "./ja/ptengine.ts";
+import en_domains from "./en/domains.ts";
+import ja_domains from "./ja/domains.ts";
+import en_domainsUi from "./en/domainsUi.ts";
+import ja_domainsUi from "./ja/domainsUi.ts";
+import en_ptengineInit from "./en/ptengineInit.ts";
+import ja_ptengineInit from "./ja/ptengineInit.ts";
 import en_fonts from "./en/fonts.ts";
 import ja_fonts from "./ja/fonts.ts";
 import en_lpCode from "./en/lpCode.ts";
@@ -83,6 +89,30 @@ import en_lpEditor from "./en/lpEditor.ts";
 import ja_lpEditor from "./ja/lpEditor.ts";
 import en_lpFigma from "./en/lpFigma.ts";
 import ja_lpFigma from "./ja/lpFigma.ts";
+import en_lpBlockAi from "./en/lpBlockAi.ts";
+import ja_lpBlockAi from "./ja/lpBlockAi.ts";
+import en_abtests from "./en/abtests.ts";
+import ja_abtests from "./ja/abtests.ts";
+import en_abtestsEngage from "./en/abtestsEngage.ts";
+import ja_abtestsEngage from "./ja/abtestsEngage.ts";
+import en_abtestsPublish from "./en/abtestsPublish.ts";
+import ja_abtestsPublish from "./ja/abtestsPublish.ts";
+import en_abtestsRunning from "./en/abtestsRunning.ts";
+import ja_abtestsRunning from "./ja/abtestsRunning.ts";
+import en_abtestsPromote from "./en/abtestsPromote.ts";
+import ja_abtestsPromote from "./ja/abtestsPromote.ts";
+import en_onsite from "./en/onsite.ts";
+import ja_onsite from "./ja/onsite.ts";
+import en_onsiteCreative from "./en/onsiteCreative.ts";
+import ja_onsiteCreative from "./ja/onsiteCreative.ts";
+import en_onsitePublish from "./en/onsitePublish.ts";
+import ja_onsitePublish from "./ja/onsitePublish.ts";
+import en_onsiteData from "./en/onsiteData.ts";
+import ja_onsiteData from "./ja/onsiteData.ts";
+import en_onsiteAb from "./en/onsiteAb.ts";
+import ja_onsiteAb from "./ja/onsiteAb.ts";
+import en_onsiteUi from "./en/onsiteUi.ts";
+import ja_onsiteUi from "./ja/onsiteUi.ts";
 import en_lpPages from "./en/lpPages.ts";
 import ja_lpPages from "./ja/lpPages.ts";
 import en_formsPublish from "./en/formsPublish.ts";
@@ -97,13 +127,13 @@ import en_suggestions from "./en/suggestions.ts";
 import ja_suggestions from "./ja/suggestions.ts";
 
 const merge = (...ds: Record<string, string>[]) => Object.assign({}, ...ds) as Record<string, string>;
-export const MODULES = ["common", "app", "components", "auth", "home", "sessions", "conversation", "agents", "connections", "assets", "apps", "settings", "server", "evals", "cards", "reviews", "mention", "agentCreate", "tables", "ontology", "billing", "memory", "assistant", "automations", "mcp", "mcpUi", "today", "fastAnswer", "uiConfig", "onboarding", "decisions", "learn", "suggestions", "officialModules", "formsPublish", "landingPages", "lpFigma", "lpEditor", "lpPages", "images", "designSpec", "imageGen", "plans", "plansUi", "fonts", "lpCode", "lpImport", "ptengine"] as const;
+export const MODULES = ["common", "app", "components", "auth", "home", "sessions", "conversation", "agents", "connections", "assets", "apps", "settings", "server", "evals", "cards", "reviews", "mention", "agentCreate", "tables", "ontology", "billing", "memory", "assistant", "automations", "mcp", "mcpUi", "today", "fastAnswer", "uiConfig", "onboarding", "decisions", "learn", "suggestions", "officialModules", "formsPublish", "landingPages", "lpFigma", "lpEditor", "lpPages", "images", "designSpec", "imageGen", "plans", "plansUi", "fonts", "lpCode", "lpImport", "ptengine", "domains", "domainsUi", "ptengineInit", "lpBlockAi", "abtests", "abtestsEngage", "abtestsPublish", "abtestsRunning", "abtestsPromote", "onsite", "onsiteCreative", "onsitePublish", "onsiteUi", "onsiteData", "onsiteAb"] as const;
 export const DICTS: Record<"en" | "ja", Record<string, string>> = {
-  en: merge(en_common, en_app, en_components, en_auth, en_home, en_sessions, en_conversation, en_agents, en_connections, en_assets, en_apps, en_settings, en_server, en_evals, en_cards, en_reviews, en_mention, en_agentCreate, en_tables, en_ontology, en_billing, en_memory, en_assistant, en_automations, en_mcp, en_mcpUi, en_today, en_fastAnswer, en_uiConfig, en_onboarding, en_decisions, en_learn, en_suggestions, en_officialModules, en_formsPublish, en_landingPages, en_lpFigma, en_lpEditor, en_lpPages, en_images, en_designSpec, en_imageGen, en_plans, en_plansUi, en_fonts, en_lpCode, en_lpImport, en_ptengine),
-  ja: merge(ja_common, ja_app, ja_components, ja_auth, ja_home, ja_sessions, ja_conversation, ja_agents, ja_connections, ja_assets, ja_apps, ja_settings, ja_server, ja_evals, ja_cards, ja_reviews, ja_mention, ja_agentCreate, ja_tables, ja_ontology, ja_billing, ja_memory, ja_assistant, ja_automations, ja_mcp, ja_mcpUi, ja_today, ja_fastAnswer, ja_uiConfig, ja_onboarding, ja_decisions, ja_learn, ja_suggestions, ja_officialModules, ja_formsPublish, ja_landingPages, ja_lpFigma, ja_lpEditor, ja_lpPages, ja_images, ja_designSpec, ja_imageGen, ja_plans, ja_plansUi, ja_fonts, ja_lpCode, ja_lpImport, ja_ptengine),
+  en: merge(en_common, en_app, en_components, en_auth, en_home, en_sessions, en_conversation, en_agents, en_connections, en_assets, en_apps, en_settings, en_server, en_evals, en_cards, en_reviews, en_mention, en_agentCreate, en_tables, en_ontology, en_billing, en_memory, en_assistant, en_automations, en_mcp, en_mcpUi, en_today, en_fastAnswer, en_uiConfig, en_onboarding, en_decisions, en_learn, en_suggestions, en_officialModules, en_formsPublish, en_landingPages, en_lpFigma, en_lpEditor, en_lpPages, en_images, en_designSpec, en_imageGen, en_plans, en_plansUi, en_fonts, en_lpCode, en_lpImport, en_ptengine, en_domains, en_domainsUi, en_ptengineInit, en_lpBlockAi, en_abtests, en_abtestsEngage, en_abtestsPublish, en_abtestsRunning, en_abtestsPromote, en_onsite, en_onsiteCreative, en_onsitePublish, en_onsiteUi, en_onsiteData, en_onsiteAb),
+  ja: merge(ja_common, ja_app, ja_components, ja_auth, ja_home, ja_sessions, ja_conversation, ja_agents, ja_connections, ja_assets, ja_apps, ja_settings, ja_server, ja_evals, ja_cards, ja_reviews, ja_mention, ja_agentCreate, ja_tables, ja_ontology, ja_billing, ja_memory, ja_assistant, ja_automations, ja_mcp, ja_mcpUi, ja_today, ja_fastAnswer, ja_uiConfig, ja_onboarding, ja_decisions, ja_learn, ja_suggestions, ja_officialModules, ja_formsPublish, ja_landingPages, ja_lpFigma, ja_lpEditor, ja_lpPages, ja_images, ja_designSpec, ja_imageGen, ja_plans, ja_plansUi, ja_fonts, ja_lpCode, ja_lpImport, ja_ptengine, ja_domains, ja_domainsUi, ja_ptengineInit, ja_lpBlockAi, ja_abtests, ja_abtestsEngage, ja_abtestsPublish, ja_abtestsRunning, ja_abtestsPromote, ja_onsite, ja_onsiteCreative, ja_onsitePublish, ja_onsiteUi, ja_onsiteData, ja_onsiteAb),
 };
 /** 按模块（静态检查用：同一条源文案不能在一个语言的两个模块里给出不同译文） */
 export const BY_MODULE: Record<"en" | "ja", Record<string, Record<string, string>>> = {
-  en: { common: en_common, app: en_app, components: en_components, auth: en_auth, home: en_home, sessions: en_sessions, conversation: en_conversation, agents: en_agents, agentCreate: en_agentCreate, connections: en_connections, assets: en_assets, apps: en_apps, settings: en_settings, server: en_server, evals: en_evals, cards: en_cards, reviews: en_reviews, mention: en_mention, tables: en_tables, ontology: en_ontology, billing: en_billing, memory: en_memory, assistant: en_assistant, automations: en_automations, mcp: en_mcp, mcpUi: en_mcpUi, fastAnswer: en_fastAnswer, uiConfig: en_uiConfig, onboarding: en_onboarding, decisions: en_decisions, learn: en_learn, suggestions: en_suggestions, officialModules: en_officialModules, formsPublish: en_formsPublish, landingPages: en_landingPages, lpFigma: en_lpFigma, lpEditor: en_lpEditor, lpPages: en_lpPages, images: en_images, designSpec: en_designSpec, imageGen: en_imageGen, plans: en_plans, plansUi: en_plansUi, fonts: en_fonts, lpCode: en_lpCode, lpImport: en_lpImport, ptengine: en_ptengine },
-  ja: { common: ja_common, app: ja_app, components: ja_components, auth: ja_auth, home: ja_home, sessions: ja_sessions, conversation: ja_conversation, agents: ja_agents, agentCreate: ja_agentCreate, connections: ja_connections, assets: ja_assets, apps: ja_apps, settings: ja_settings, server: ja_server, evals: ja_evals, cards: ja_cards, reviews: ja_reviews, mention: ja_mention, tables: ja_tables, ontology: ja_ontology, billing: ja_billing, memory: ja_memory, assistant: ja_assistant, automations: ja_automations, mcp: ja_mcp, mcpUi: ja_mcpUi, fastAnswer: ja_fastAnswer, uiConfig: ja_uiConfig, onboarding: ja_onboarding, decisions: ja_decisions, learn: ja_learn, suggestions: ja_suggestions, officialModules: ja_officialModules, formsPublish: ja_formsPublish, landingPages: ja_landingPages, lpFigma: ja_lpFigma, lpEditor: ja_lpEditor, lpPages: ja_lpPages, images: ja_images, designSpec: ja_designSpec, imageGen: ja_imageGen, plans: ja_plans, plansUi: ja_plansUi, fonts: ja_fonts, lpCode: ja_lpCode, lpImport: ja_lpImport, ptengine: ja_ptengine },
+  en: { common: en_common, app: en_app, components: en_components, auth: en_auth, home: en_home, sessions: en_sessions, conversation: en_conversation, agents: en_agents, agentCreate: en_agentCreate, connections: en_connections, assets: en_assets, apps: en_apps, settings: en_settings, server: en_server, evals: en_evals, cards: en_cards, reviews: en_reviews, mention: en_mention, tables: en_tables, ontology: en_ontology, billing: en_billing, memory: en_memory, assistant: en_assistant, automations: en_automations, mcp: en_mcp, mcpUi: en_mcpUi, fastAnswer: en_fastAnswer, uiConfig: en_uiConfig, onboarding: en_onboarding, decisions: en_decisions, learn: en_learn, suggestions: en_suggestions, officialModules: en_officialModules, formsPublish: en_formsPublish, landingPages: en_landingPages, lpFigma: en_lpFigma, lpEditor: en_lpEditor, lpPages: en_lpPages, images: en_images, designSpec: en_designSpec, imageGen: en_imageGen, plans: en_plans, plansUi: en_plansUi, fonts: en_fonts, lpCode: en_lpCode, lpImport: en_lpImport, ptengine: en_ptengine, domains: en_domains, domainsUi: en_domainsUi, ptengineInit: en_ptengineInit, lpBlockAi: en_lpBlockAi, abtests: en_abtests, abtestsEngage: en_abtestsEngage, abtestsPublish: en_abtestsPublish, abtestsRunning: en_abtestsRunning, abtestsPromote: en_abtestsPromote, onsite: en_onsite, onsiteCreative: en_onsiteCreative, onsitePublish: en_onsitePublish, onsiteUi: en_onsiteUi, onsiteData: en_onsiteData, onsiteAb: en_onsiteAb },
+  ja: { common: ja_common, app: ja_app, components: ja_components, auth: ja_auth, home: ja_home, sessions: ja_sessions, conversation: ja_conversation, agents: ja_agents, agentCreate: ja_agentCreate, connections: ja_connections, assets: ja_assets, apps: ja_apps, settings: ja_settings, server: ja_server, evals: ja_evals, cards: ja_cards, reviews: ja_reviews, mention: ja_mention, tables: ja_tables, ontology: ja_ontology, billing: ja_billing, memory: ja_memory, assistant: ja_assistant, automations: ja_automations, mcp: ja_mcp, mcpUi: ja_mcpUi, fastAnswer: ja_fastAnswer, uiConfig: ja_uiConfig, onboarding: ja_onboarding, decisions: ja_decisions, learn: ja_learn, suggestions: ja_suggestions, officialModules: ja_officialModules, formsPublish: ja_formsPublish, landingPages: ja_landingPages, lpFigma: ja_lpFigma, lpEditor: ja_lpEditor, lpPages: ja_lpPages, images: ja_images, designSpec: ja_designSpec, imageGen: ja_imageGen, plans: ja_plans, plansUi: ja_plansUi, fonts: ja_fonts, lpCode: ja_lpCode, lpImport: ja_lpImport, ptengine: ja_ptengine, domains: ja_domains, domainsUi: ja_domainsUi, ptengineInit: ja_ptengineInit, lpBlockAi: ja_lpBlockAi, abtests: ja_abtests, abtestsEngage: ja_abtestsEngage, abtestsPublish: ja_abtestsPublish, abtestsRunning: ja_abtestsRunning, abtestsPromote: ja_abtestsPromote, onsite: ja_onsite, onsiteCreative: ja_onsiteCreative, onsitePublish: ja_onsitePublish, onsiteUi: ja_onsiteUi, onsiteData: ja_onsiteData, onsiteAb: ja_onsiteAb },
 };

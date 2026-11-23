@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Monitor, Smartphone, Tablet } from "lucide-react";
 import type { LpEditorHandle } from "@ptengine/lp-editor";
 import { apiFetch } from "@/api";
@@ -7,6 +7,8 @@ import { Segmented } from "@/components/ui/segmented";
 import { Spinner } from "@/components/ui/spinner";
 import { t } from "@/lib/i18n";
 import { exportErrorText } from "./libraryRequests";
+import { onsiteEnvelope, type OnsiteEnvelopeView } from "@/features/onsite/api";
+import { previewBaseHtml } from "../../../../shared/onsite/creative.ts";
 
 /** 预览里内联的字体：单个最多 12MB、合计最多 24MB（data: 地址进沙箱 srcdoc，太大会拖垮预览）；超出的不内联 */
 const FONT_FILE_MAX = 12 * 1024 * 1024;
@@ -125,6 +127,109 @@ export function PreviewPane({ handle, pageId }: { handle: LpEditorHandle; pageId
         ) : (
           <div className="h-full max-w-full shrink-0 overflow-hidden rounded-md border border-border-soft bg-paper shadow-pop" style={{ width: WIDTHS[width] }}>
             <AssetFrame title={t("落地页预览")} content={html} />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** 弹窗成品里的图片是 Kumi 的公开地址（/o/<id>/img/…，访客匿名读）：预览的沙箱拦外部请求，取回来换成 data: 地址 */
+async function inlinePublicImages(html: string): Promise<string> {
+  // i18n-ignore：结构——匹配弹窗图片的公开地址；没命中就原样
+  const re = /https?:\/\/[^\s"'()<>]+\/o\/[A-Za-z0-9_-]+\/img\/[a-f0-9]{64}\.(?:png|jpg|gif|webp|avif)/g;
+  const urls = [...new Set(html.match(re) ?? [])];
+  const map = new Map<string, string>();
+  await Promise.all(
+    urls.map(async (u) => {
+      try {
+        const r = await fetch(u, { credentials: "omit" });
+        if (r.ok) map.set(u, await dataUrlOf(await r.blob()));
+      } catch {
+        /* 取不到就留原地址 */
+      }
+    }),
+  );
+  return html.replace(re, (m) => map.get(m) ?? m);
+}
+
+/**
+ * 站内触达的预览（弹窗画布的「预览」，计划 2026-11-22-ptengine-native Task 27）：发布时的成品——两端信封里的 html / css（与投放同一份），
+ * 叠在目标页面上看；PC / 手机切换看两端各自的位置与遮罩。在网站上预览（投放平台的预览方式）等它确认后再接（PQ-25），这里只给画布预览。
+ */
+export function OnsitePreview({ id, backdrop }: { id: string; backdrop: { html: string | null; shot: string | null } }) {
+  const [env, setEnv] = useState<OnsiteEnvelopeView | null>(null);
+  const [error, setError] = useState("");
+  const [device, setDevice] = useState<"pc" | "mobile">("pc");
+  const [doc, setDoc] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    onsiteEnvelope(id).then((e) => alive && setEnv(e), (e: Error) => alive && setError(e.message));
+    return () => void (alive = false);
+  }, [id]);
+  useEffect(() => {
+    const L = env?.layouts?.[device];
+    if (!L) return;
+    let alive = true;
+    const w = L.widgets[0]!.widgetNodes;
+    const base = backdrop.html ?? previewBaseHtml(backdrop.shot);
+    const popup = `<style>${w.css}</style><div id="engage_${L.popupId}">${w.html}</div>`;
+    void inlinePublicImages(popup).then((p) => {
+      if (!alive) return;
+      const at = base.search(/<\/body>/i);
+      setDoc(at >= 0 ? base.slice(0, at) + p + base.slice(at) : base + p);
+    });
+    return () => void (alive = false);
+  }, [env, device, backdrop.html, backdrop.shot]);
+  const blocked = env?.check.items.filter((i) => i.severity === "block").length ?? 0;
+  const vw = device === "pc" ? 1440 : 375;
+  const [avail, setAvail] = useState(1440);
+  const area = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = area.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => setAvail(el.clientWidth - 32));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const fit = Math.min(1, Math.max(0.2, avail / vw));
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-canvas" data-lp-preview-pane data-onsite-preview>
+      <div className="flex h-11 shrink-0 items-center justify-center border-b border-divider bg-surface">
+        <Segmented
+          aria-label={t("预览哪一端")}
+          value={device}
+          onChange={setDevice}
+          options={[
+            { value: "pc", label: <span className="flex items-center gap-1"><Monitor className="size-3.5" />PC</span> },
+            { value: "mobile", label: <span className="flex items-center gap-1"><Smartphone className="size-3.5" />{t("手机")}</span> },
+          ]}
+        />
+      </div>
+      {blocked > 0 && (
+        <p role="status" className="m-0 shrink-0 border-b border-warn-border bg-warn-bg px-4 py-1.5 text-center text-caption text-warn-fg">
+          {t("还有 {n} 项阻止发布：在「检查」里看", { n: blocked })}
+        </p>
+      )}
+      <div ref={area} className="flex min-h-0 flex-1 justify-center overflow-auto p-4">
+        {error ? (
+          <p role="alert" className="m-auto text-ui text-err-fg">
+            {t("预览没生成：{error}", { error })}
+          </p>
+        ) : env && !env.layouts ? (
+          <p role="alert" className="m-auto text-ui text-err-fg">
+            {t("弹窗没能生成成品：在「检查」里看原因")}
+          </p>
+        ) : doc === null ? (
+          <div className="m-auto">
+            <Spinner label={t("正在生成预览…")} />
+          </div>
+        ) : (
+          // 真实视口宽：PC 1440（与画布同宽）、手机 375；放不下时整体等比缩小（不改视口宽，弹窗的位置与断点和线上一样）
+          <div className="h-full shrink-0 overflow-hidden rounded-md border border-border-soft bg-paper shadow-pop" style={{ width: vw * fit, height: "100%" }}>
+            <div style={{ width: vw, height: `${100 / fit}%`, transform: `scale(${fit})`, transformOrigin: "0 0" }}>
+              <AssetFrame title={t("站内触达预览")} content={doc} />
+            </div>
           </div>
         )}
       </div>

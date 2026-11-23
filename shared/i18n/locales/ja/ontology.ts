@@ -3053,5 +3053,9 @@ const dict: Record<string, string> = {
   "这个 Google Cloud 项目还没有 Google Ads API 的生产权限，只能读测试账号：到 Cloud Console「Google Ads API → 概览」申请基本权限（Basic access），批下来后不用改任何设置": "この Google Cloud プロジェクトにはまだ Google Ads API の本番アクセス権がなく、テストアカウントしか読めません。Cloud Console の「Google Ads API → 概要」で Basic アクセスを申請してください。承認されれば設定の変更は不要です",
   "Kumi 的 Shopify 应用缺少读取权限{scope}：在集成里点「在 Shopify 安装」重新安装，安装页上同意全部权限": "Kumi の Shopify アプリに読み取り権限が足りません{scope}。連携の「Shopify にインストール」から入れ直し、インストール画面ですべての権限を許可してください",
   "这家店上 Kumi 的 Shopify 应用授权失效了（可能被卸载了）：在集成里点「在 Shopify 安装」重新安装": "このストアでの Kumi の Shopify アプリの認証が無効になりました（アンインストールされた可能性があります）。連携の「Shopify にインストール」から入れ直してください",
+  "{platform} 数据包已升级（v{from} → v{to}），新增 {n} 项待确认": "{platform} データパックを更新しました（v{from} → v{to}）。確認待ちの追加 {n} 件",
+  "{platform} 数据包已升级到 v{to}，新增 {n} 项待确认": "{platform} データパックを v{to} に更新しました。確認待ちの追加 {n} 件",
+  "：新加的类型和指标已放进草稿，已有的口径一项没改；发布后全团队按新的数据包取数。": "：新しいタイプと指標は下書きに入っており、既存の定義は一つも変えていません。公開するとチーム全体が新しいデータパックで取得します。",
+  "条件里的「{names}」不是「{type}」的属性：能用的属性有 {props}": "条件の「{names}」は「{type}」のプロパティではありません。使えるプロパティ：{props}",
 };
 export default dict;

@@ -61,6 +61,8 @@ export type BuildInput = {
   pendingReferences?: ReferenceRef[] | null;
   /** 随待发送输入一起的点名（会话里 @ 点名 Agent） */
   pendingMention?: MentionRef | null;
+  /** 待发送的那条带的编辑器上下文是版本 B：乐观显示「在版本 B 里」 */
+  pendingEditorB?: boolean;
   /**
    * 最后一次已结束的运行（I5，由 lastSettledRun 选出）：它的失败或停止原因只在 runs 表里，
    * 重新打开会话后没有任何事件会再带来它。failed + error → 补一个 kind:run 的错误项；
@@ -234,7 +236,7 @@ function stepInterval(
 }
 
 export function buildTurns(input: BuildInput): Turn[] {
-  const { messages, running, partial, tools, approvals, notices, error, errorKind, label, pendingUser, pendingAttachments, pendingReferences, pendingMention, lastRun } = input;
+  const { messages, running, partial, tools, approvals, notices, error, errorKind, label, pendingUser, pendingAttachments, pendingReferences, pendingMention, pendingEditorB, lastRun } = input;
   const turns: Turn[] = [];
   const stepById = new Map<string, StepMeta>();
   /** 同一条 assistant 消息里，各 toolCall 的 id 按出现顺序排列（fix F3 算耗时用）。 */
@@ -270,6 +272,7 @@ export function buildTurns(input: BuildInput): Turn[] {
           ...(parts.refs.length ? { references: parts.refs } : {}),
           ...(parts.reviewResult ? { reviewResult: parts.reviewResult } : {}),
           ...(parts.mention ? { mention: parts.mention } : {}),
+          ...(parts.editor?.view === "b" ? { editorB: true } : {}),
           ...(parts.syncDone ? { syncDone: parts.syncDone } : {}),
           createdAt: m.createdAt,
           ...(m.siblings ? { siblings: m.siblings } : {}),
@@ -413,6 +416,7 @@ export function buildTurns(input: BuildInput): Turn[] {
         ...(pendingAttachments?.length ? { files: pendingAttachments } : {}),
         ...(pendingReferences?.length ? { references: pendingReferences } : {}),
         ...(pendingMention ? { mention: pendingMention } : {}),
+        ...(pendingEditorB ? { editorB: true } : {}),
       },
       items: [],
       running: false,

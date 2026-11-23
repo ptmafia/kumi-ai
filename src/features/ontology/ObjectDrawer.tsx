@@ -26,6 +26,12 @@ import { COUNT_OBJ, VERSION_OP_LABEL, columnsOf, manualLinksFor, objectTitle, ve
 import { TechDetails, UserText } from "./parts";
 import { msg } from "../../../shared/i18n/index.ts";
 import { ProblemNote } from "./ProblemNote";
+import { OnsiteSegmentSection } from "@/features/onsite/Touchpoints";
+
+/** Ptengine 数据包里的「人群」类型（server/ontology/packs/ptengine.ts AUDIENCE_TYPE） */
+const AUDIENCE_SEGMENT_TYPE = "audience_segment";
+/** 人群对象里给机器用的编号（档案 sid、分群编号）：收进「技术细节」 */
+const AUDIENCE_TECH = ["site", "segment_id"];
 import type { ObjectRow, ObjectViolation, OntologyDetail, Person, RelatedGroup } from "./types";
 
 /**
@@ -65,6 +71,7 @@ export function ObjectDrawer({
 }) {
   const ty = bt.type;
   const isNative = ty.origin === "native";
+  const isAudience = bt.name.split(".").pop() === AUDIENCE_SEGMENT_TYPE;
   const columns = useMemo(() => columnsOf(ty, bt.extension), [ty, bt.extension]);
   const [row, setRow] = useState<ObjectRow | null>(isNative ? null : given);
   const [liveAt, setLiveAt] = useState(fetchedAt);
@@ -219,10 +226,10 @@ export function ObjectDrawer({
                 <dl className="m-0 grid grid-cols-[minmax(6rem,max-content)_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-ui">
                   {ty.owner && <OwnerRow bt={bt} row={row} people={people} me={me} canEdit={detail.canEdit} peerTitle={ownerPeer} onChanged={(r) => { setRow(r); onChanged(); }} />}
                   <AliasRow oid={oid} />
-                  {columns.filter((c) => !(ty.owner?.property && c.name === ty.owner.property)).map((c) => (
+                  {columns.filter((c) => !(ty.owner?.property && c.name === ty.owner.property) && !(isAudience && AUDIENCE_TECH.includes(c.name))).map((c) => (
                     <div key={c.name} className="contents">
                       <dt data-user-content className="text-ink-3">
-                        {c.title}
+                        {isAudience && c.name === "site_name" ? t("档案") : c.title}
                       </dt>
                       <dd data-user-content className="m-0 min-w-0 break-words text-ink">
                         <Cell col={c} value={row[c.name]} users={users} />
@@ -232,6 +239,9 @@ export function ObjectDrawer({
                 </dl>
                 {ty.properties.some((p) => p.pii === "contact" || p.pii === "personal") && <p className="m-0 text-caption text-ink-3">{t("联系方式和个人信息已打码。")}</p>}
               </section>
+
+              {/* 人群对象（Ptengine 分群）：对这个人群做站内触达 + 投给它的站内触达（计划 2026-11-22-ptengine-native Task 30） */}
+              {isAudience && <OnsiteSegmentSection oid={oid} name={title} sid={typeof row.site === "string" ? row.site : null} />}
 
               {/* 出处 */}
               <section className="flex flex-col gap-2">
@@ -261,6 +271,7 @@ export function ObjectDrawer({
                 </dl>
                 <TechDetails
                   rows={[
+                    ...(isAudience ? columns.filter((c) => AUDIENCE_TECH.includes(c.name)).map((c) => ({ label: c.title, value: String(row[c.name] ?? "") })) : []),
                     { label: t("来源里的编号"), value: isNative ? "" : String(row._key ?? "") },
                     { label: t("来源标识"), value: isNative ? "" : String(row._source ?? "") },
                     { label: t("对象 ID"), value: row._oid },

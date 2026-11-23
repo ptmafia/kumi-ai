@@ -258,6 +258,8 @@ const TABLE_ENTITY = {
   plan_candidates: "PlanCandidates",
   asset_design_specs: "AssetDesignSpecs",
   ptengine_profiles: "PtengineProfiles",
+  domains: "Domains",
+  domain_claims: "DomainClaims",
   landing_page_components: "LandingPageComponents",
 } as const;
 export type TableName = keyof typeof TABLE_ENTITY;

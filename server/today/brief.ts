@@ -66,8 +66,8 @@ export type TodayBrief = {
   notFound?: boolean;
 };
 
-/** 指标标题：按名字找（传进来的查找函数；找不到用名字本身） */
-export type MetricInfo = (name: string) => { title: string; format?: string } | null;
+/** 指标标题：按名字找（传进来的查找函数；找不到用名字本身）。timeless：指标的数不按期间算（落到的度量所在类型都没有时间属性，metric-time.ts；例如落地页区块「这一版上线以来」、此刻的库存），列名不带期间、保留单位括注 */
+export type MetricInfo = (name: string) => { title: string; format?: string; timeless?: boolean } | null;
 
 /** 「metric:platform_roas@yesterday」→ 列名「ROAS（昨天）」；「daysInRow:platform_roas<1」→「ROAS < 1 连续天数」 */
 export function columnOf(key: string, metric: MetricInfo, locale: Locale): BriefColumn | null {
@@ -75,6 +75,8 @@ export function columnOf(key: string, metric: MetricInfo, locale: Locale): Brief
   const m = /^metric:([^@]+)@(.+)$/.exec(key);
   if (m) {
     const info = metric(m[1]);
+    const f0 = info?.format;
+    if (info?.timeless) return { key, label: info.title, format: f0 === "currency" || f0 === "percent" || f0 === "ratio" ? f0 : "number" };
     const title = plainMetricTitle(info?.title ?? m[1].split(".").pop()!);
     const preset = /^(today|yesterday|this_week|last_week|this_month|last_month|last_\d+_days)$/.test(m[2]) ? periodPhrase(m[2] as FastPeriod, locale) : m[2].replace("~", "–");
     const f = info?.format;

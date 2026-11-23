@@ -15,8 +15,9 @@ import { formatFullTime, formatListTime, formatTime } from "@/lib/format";
 import { MarkdownBody } from "../conversation/Messages";
 import { CardView } from "../cards/CardView";
 import { CardEnvContext } from "../cards/CardImage";
-import { KIND_LABEL, TRASHABLE, canEditItem, canTransfer, deleteCopy, openRoute, publicLinksEnabled, trashWithoutConfirm, type LibraryItem } from "./library";
+import { KIND_LABEL, TRASHABLE, canEditItem, canTransfer, deleteCopy, followsParentAccess, openRoute, publicLinksEnabled, trashWithoutConfirm, type LibraryItem } from "./library";
 import { ExposureLabel, NameChip, toastTrashed } from "./assetUi";
+import { ProfileTrashDialog, profileDomainsBlock, type ProfileDomainsBlock } from "@/features/domains/ProfileTrashDialog";
 import { ShareDialog } from "./ShareDialog";
 import { TransferDialog } from "./TransferDialog";
 import { CreateAppDialog } from "../apps/CreateAppDialog";
@@ -27,6 +28,8 @@ import { LpComponentView } from "@/features/landing-pages/components/LpComponent
 import { UiConfigAssetView } from "../ui-config/UiConfigAssetView";
 import { DesignSpecView } from "@/features/design-spec/DesignSpecView";
 import { ProfileView } from "@/features/ptengine/ProfileView";
+import { DomainView } from "@/features/domains/DomainView";
+import { AbTestAssetView } from "@/features/abtests/AbTestAssetView";
 
 const ARTIFACT_KINDS = new Set(["page", "file", "app"]);
 type Detail = { asset: LibraryItem; data: any; ancestors: { id: string; name: string }[] };
@@ -46,6 +49,8 @@ export function OtherAssetPage({ assetId, data: boot, refresh }: { assetId: stri
   const [transferring, setTransferring] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  // Ptengine 档案下还有域名（409 profile_has_domains）：专门的对话框列出域名，处理完接着移到回收站
+  const [profileBlock, setProfileBlock] = useState<ProfileDomainsBlock | null>(null);
   const [usingTemplate, setUsingTemplate] = useState(false);
   const load = useCallback(() => {
     api<Detail>(`/assets/${assetId}`)
@@ -89,10 +94,15 @@ export function OtherAssetPage({ assetId, data: boot, refresh }: { assetId: stri
     if (TRASHABLE.includes(asset.kind)) toastTrashed(asset, () => go({ name: "asset", assetId: asset.id }));
     back();
   };
+  const trashFailed = (e: unknown) => {
+    const block = asset.kind === "ptengine_profile" ? profileDomainsBlock(e, { id: asset.id, name: asset.name }) : null;
+    if (block) setProfileBlock(block);
+    else toast.error(t("删除失败：{error}", { error: (e as Error).message }));
+  };
   const back = () => go(ancestors.length ? { name: "assets", folderId: ancestors[ancestors.length - 1].id } : { name: "assets" });
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header data-slot="page-bar" data-page-width={asset.kind === "table" ? undefined : asset.kind === "design_spec" ? "standard" : "reading"} className="flex items-center gap-2 border-b border-divider px-3 py-3 sm:px-6">
+      <header data-slot="page-bar" data-page-width={asset.kind === "table" ? undefined : asset.kind === "design_spec" || asset.kind === "domain" || asset.kind === "ab_test" ? "standard" : "reading"} className="flex items-center gap-2 border-b border-divider px-3 py-3 sm:px-6">
         <Button variant="ghost" size="icon-sm" aria-label={t("返回资产库")} onClick={back}>
           <ArrowLeft />
         </Button>
@@ -113,20 +123,24 @@ export function OtherAssetPage({ assetId, data: boot, refresh }: { assetId: stri
         )}
         {asset.permission === "manage" && (
           <>
-            <Button variant="ghost" size="sm" onClick={() => setSharing(true)}>
-              <Share2 />
-              {t("分享")}
-            </Button>
-            <Button
+            {/* A/B 测试的可见范围跟随落地页：不单独分享 */}
+            {!followsParentAccess(asset.kind) && (
+              <Button variant="ghost" size="sm" onClick={() => setSharing(true)}>
+                <Share2 />
+                {t("分享")}
+              </Button>
+            )}
+            {/* 域名的删除在详情里（有已发布页面时要先列出页面、可全部下线后删除），页头不再放 */}
+            {asset.kind !== "domain" && <Button
               variant="ghost"
               size="sm"
               onClick={() =>
                 // 能恢复的不弹确认，提示里带「撤销」
-                trashWithoutConfirm(asset) ? void removeAsset().catch((e) => toast.error(t("删除失败：{error}", { error: (e as Error).message }))) : setDeleting(true)
+                trashWithoutConfirm(asset) ? void removeAsset().catch(trashFailed) : setDeleting(true)
               }
             >
               {deleteCopy(asset).confirmLabel}
-            </Button>
+            </Button>}
           </>
         )}
         {(renamable || transferable) && (
@@ -176,7 +190,13 @@ export function OtherAssetPage({ assetId, data: boot, refresh }: { assetId: stri
           />
         ) : asset.kind === "ptengine_profile" ? (
           // Ptengine 档案：连接状态与重新连接、采集域名、追踪代码、用在哪（src/features/ptengine/ProfileView.tsx）
-          <ProfileView assetId={asset.id} onChanged={load} />
+          <ProfileView assetId={asset.id} onChanged={load} canWrite={canEditRole(boot.workspace.role)} />
+        ) : asset.kind === "domain" ? (
+          // 域名：状态与接入指引、Ptengine 采集、这个域名下的页面、归属与历史、删除（src/features/domains/DomainView.tsx）
+          <DomainView assetId={asset.id} onChanged={load} onDeleted={back} />
+        ) : asset.kind === "ab_test" ? (
+          // A/B 测试：测的是哪页、假设与目标、进行中 / 结束后的报告与动作（与发布页「A/B 测试」小节同一份，src/features/abtests/AbTestAssetView.tsx）
+          <AbTestAssetView assetId={asset.id} />
         ) : asset.kind === "template" ? (
           <TemplateBody data={data} canUse={canEditRole(boot.workspace.role)} onUse={() => setUsingTemplate(true)} />
         ) : (
@@ -213,6 +233,7 @@ export function OtherAssetPage({ assetId, data: boot, refresh }: { assetId: stri
           }}
         />
       )}
+      {profileBlock && <ProfileTrashDialog block={profileBlock} canWrite={canEditRole(boot.workspace.role)} onClose={() => setProfileBlock(null)} onTrash={removeAsset} />}
       <ConfirmDialog
         open={deleting}
         onClose={() => setDeleting(false)}

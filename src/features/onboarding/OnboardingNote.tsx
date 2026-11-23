@@ -282,7 +282,7 @@ function TodayControls({ time, ob, skip }: { time: string; ob: OnboardingApi; sk
           {busy === "accept" && <Spinner aria-hidden className="size-3.5" />}
           {t("就这个时间")}
         </Button>
-        <Button type="button" variant="ghost" size="sm" onClick={() => setEditing(false)}>
+        <Button variant="ghost" size="sm" onClick={() => setEditing(false)}>
           {t("取消")}
         </Button>
       </form>

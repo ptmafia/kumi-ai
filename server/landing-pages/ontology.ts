@@ -4,13 +4,16 @@
  * - 类型：发布时（发布人是登录的编辑者）确保公共本体里有原生类型「落地页」(landing_page) 与「落地页每日数据」(landing_page_daily_stats，
  *   按页面关联「落地页」)，照 server/forms/ontology.ts：已发布就不动；发布人能发布公共本体就直接发布这一项，否则写进草稿等能发布的人发布。
  *   本体里已有同键的原生类型就复用（写入时只填它有的属性）。每日数据不用 landing_page_daily 这个键：GA4 数据包已经用它表示「每日落地页访问」（数据源类型，不能写）。
- * - 写对象：发布 / 下线 / 改地址后写「落地页」（名称、地址、当前版本、发布时间、是否在线、托管方式、转化目标）；
+ * - 写对象：发布 / 下线 / 改地址后写「落地页」（名称、地址、当前版本、发布时间、是否在线、托管方式、域名、所属站点、转化目标）；
+ *   写法区分「不动」（undefined）与「清空」（null）：下线、离开客户域名后托管方式 / 域名 / 站点等清掉，不留旧值。
+ *   所属站点存 Ptengine 档案的 sid（site，与本体多站点设计 2026-11-22-ontology-multi-site.md 的站点实体 site.site_id 同一个键，将来直接按外键关系连上），
+ *   档案名只用于显示（site_name）；域名换档案、档案改名后由后台任务 lp_onto_rewrite 重写受影响页面的对象（可恢复，scheduleRewrite）。
  *   信标按节流把当天的打开 / 点击 / 提交写成「落地页每日数据」（类型已发布、是原生类型才写；幂等：对象 id 由页面 + 日期定）。
  * - 广告落地页匹配（adMatchFor）：本体里已存的对象有「链接」属性与已发布地址同主机同路径时，算对上了；没有就不返回（界面不显示这一行）。
  */
 import { randomUUID } from "node:crypto";
 import { repo } from "../db/data-source.ts";
-import { Assets, LandingPages, LandingPageStats, OntoObjects } from "../db/entities.ts";
+import { Assets, LandingPages, LandingPageStats, OntoObjects, PtengineProfiles } from "../db/entities.ts";
 import { log } from "../log";
 import { ExpiringMap } from "../rate-window.ts";
 import { onInvalidate } from "../cluster/invalidate.ts";
@@ -20,6 +23,7 @@ import type { LinkDef, ObjectTypeDef, OntologyDef, PropertyDef } from "../../sha
 import { keyOf, objectId } from "../../shared/ontology/ids.ts";
 import type { LandingPageAdMatch } from "../../shared/landing-pages/api.ts";
 import { settingsOf } from "./service.ts";
+import { AB_PAGE_LINK, AB_TEST_TYPE, abTestPageLink, BLOCK_PAGE_LINK, BLOCK_TYPE, blockPageLink, ONSITE_PAGE_LINK, ONSITE_TYPE, onsitePageLink } from "../ontology/packs/ptengine.ts";
 
 export const PAGE_TYPE = "landing_page";
 export const DAILY_TYPE = "landing_page_daily_stats";
@@ -35,7 +39,7 @@ export function pageType(locale: Locale = "zh"): ObjectTypeDef {
     name: PAGE_TYPE,
     title: T(msg("落地页")),
     synonyms: [T(msg("落地页")), "landing page", "ランディングページ", "LP"],
-    description: T(msg("用 Kumi 做的落地页：叫什么、发布在哪个地址、线上是第几版、什么时候发布的、转化目标是什么。")),
+    description: T(msg("用 Kumi 做的落地页：叫什么、发布在哪个地址（客户自己的域名或 Kumi 地址）、访问数据计入哪个站点（Ptengine 档案）、线上是第几版、什么时候发布的、转化目标是什么。")),
     kind: "entity",
     origin: "native",
     storage: "stored",
@@ -44,11 +48,14 @@ export function pageType(locale: Locale = "zh"): ObjectTypeDef {
     properties: [
       p(locale, "page_id", "identifier", msg("落地页编号"), msg("落地页在 Kumi 资产库里的编号。"), { required: true }),
       p(locale, "name", "text", msg("名称"), msg("落地页的名字。"), { required: true, index: true }),
-      p(locale, "url", "link", msg("地址"), msg("落地页发布后的网址。")),
+      p(locale, "url", "link", msg("url::地址"), msg("落地页发布后的网址。")),
       p(locale, "version", "number", msg("当前版本"), msg("线上的是第几版。"), { min: 0 }),
       p(locale, "published_at", "datetime", msg("发布时间"), msg("最近一次发布的时间。")),
       p(locale, "online", "boolean", msg("是否在线"), msg("页面现在能不能打开（下线后为否）。")),
-      p(locale, "host", "text", msg("托管方式"), msg("页面发在哪：Kumi 托管，或工作空间的应用发布地址。")),
+      p(locale, "host", "text", msg("托管方式"), msg("页面发在哪：客户自己的域名（domain）、Kumi 托管（kumi），或工作空间的应用发布地址（edge）。")),
+      p(locale, "domain", "text", msg("域名"), msg("页面发布所在的客户域名（例如 lp.brand.com）；发在 Kumi 地址时为空。"), { index: true }),
+      p(locale, "site_name", "text", msg("所属站点"), msg("页面所在域名归属的站点（Ptengine 档案）的名字：这个页面的访问数据计入这个站点。发在 Kumi 地址或已下线时为空。")),
+      p(locale, "site", "identifier", msg("站点编号"), msg("所属站点在 Ptengine 里的档案编号（技术细节，按站点筛选、关联时用）。"), { index: true }),
       p(locale, "goal", "text", msg("转化目标"), msg("这个落地页希望访客做什么（例如领取试用装、预约）。")),
     ],
   };
@@ -82,11 +89,17 @@ function dailyLink(locale: Locale): LinkDef {
   return { name: DAILY_LINK, from: DAILY_TYPE, to: PAGE_TYPE, title: translate(locale, msg("落地页")), inverseTitle: translate(locale, msg("每日数据")), cardinality: "many_to_one", basis: "foreign_key", foreignKey: { from: ["page_id"], to: ["page_id"] } };
 }
 
-const withType = (def: OntologyDef, type: ObjectTypeDef, link?: LinkDef): OntologyDef => ({
-  ...def,
-  types: def.types.some((t) => t.name === type.name) ? def.types : [...def.types, type],
-  links: !link || def.links.some((l) => l.name === link.name) || !def.types.concat(type).some((t) => t.name === link.to) ? def.links : [...def.links, link],
-});
+const withType = (def: OntologyDef, type: ObjectTypeDef, link?: LinkDef, locale: Locale = "zh"): OntologyDef => {
+  const types = def.types.some((t) => t.name === type.name) ? def.types : [...def.types, type];
+  let links = !link || def.links.some((l) => l.name === link.name) || !def.types.concat(type).some((t) => t.name === link.to) ? def.links : [...def.links, link];
+  // 本体里已有 Ptengine 数据包的「落地页区块」：连上「落地页」（区块按落地页编号对应到它所在的页面）
+  if (types.some((t) => t.name === PAGE_TYPE) && types.some((t) => t.name === BLOCK_TYPE) && !links.some((l) => l.name === BLOCK_PAGE_LINK)) links = [...links, blockPageLink((s) => translate(locale, s))];
+  // Ptengine 数据包 v4 的「A/B 测试」：同样连上「落地页」
+  if (types.some((t) => t.name === PAGE_TYPE) && types.some((t) => t.name === AB_TEST_TYPE) && !links.some((l) => l.name === AB_PAGE_LINK)) links = [...links, abTestPageLink((s) => translate(locale, s))];
+  // Ptengine 数据包 v6 的「站内触达」：同样连上「落地页」
+  if (types.some((t) => t.name === PAGE_TYPE) && types.some((t) => t.name === ONSITE_TYPE) && !links.some((l) => l.name === ONSITE_PAGE_LINK)) links = [...links, onsitePageLink((s) => translate(locale, s))];
+  return { ...def, types, links };
+};
 
 /** 公共本体里确保两个类型；published = 都已发布（能写对象了）。没有编辑权限时什么都不改 */
 export async function ensureLandingPageTypes(ctx: Context, locale: Locale = "zh"): Promise<{ published: boolean; reason?: string }> {
@@ -107,14 +120,14 @@ export async function ensureLandingPageTypes(ctx: Context, locale: Locale = "zh"
     const data = ontologyData(a);
     if (data.published?.types.some((t) => t.name === type.name && !t.retired)) continue;
     const toDraft = async (r: string) => {
-      await updateDraft(ctx, a.id, (d) => withType(d, type, link));
+      await updateDraft(ctx, a.id, (d) => withType(d, type, link, locale));
       reason ??= r;
     };
     if (!data.published || !data.v) await toDraft("not_published");
     else if (!canPublishOf("core", a.permission)) await toDraft("cannot_publish");
     else
       try {
-        await publishDefinition(ctx, a.id, { definition: { ...withType(data.published, type, link), build: data.draft?.build }, keepDraft: (cur) => withType(cur, type, link), kind: "auto_apply", expectV: data.v });
+        await publishDefinition(ctx, a.id, { definition: { ...withType(data.published, type, link, locale), build: data.draft?.build }, keepDraft: (cur) => withType(cur, type, link, locale), kind: "auto_apply", expectV: data.v });
       } catch (e) {
         if (e instanceof ApiError && (e.code === "publish_blocked" || e.code === "conflict")) await toDraft("blocked");
         else throw e;
@@ -140,49 +153,142 @@ async function envOf(workspaceId: string): Promise<Env | null> {
   return types.size ? { ctx: sysCtx(workspaceId), rt, types } : null;
 }
 
+/**
+ * 只留类型里有的属性；undefined = 不动（不写这一项），null / 空串 = 清空（写成 null，updateObject 按 patch 删掉这一项）
+ */
 function fit(t: ObjectTypeDef, value: Record<string, unknown>): Record<string, unknown> {
   const names = new Set(t.properties.filter((x) => !x.retired).map((x) => x.name));
-  return Object.fromEntries(Object.entries(value).filter(([k, v]) => names.has(k) && v !== null && v !== undefined && v !== ""));
+  return Object.fromEntries(Object.entries(value).filter(([k, v]) => names.has(k) && v !== undefined).map(([k, v]) => [k, v === "" ? null : v]));
 }
 
-/** 写一个对象：没有就建，有就只改变了的属性 */
-async function upsert(env: Env, typeName: string, value: Record<string, unknown>): Promise<void> {
+const filled = (v: Record<string, unknown>) => Object.fromEntries(Object.entries(v).filter(([, x]) => x !== null));
+
+/**
+ * 写一个对象：没有就建（清空的项不写），有就只改变了的属性（清空 = 现在有值、要变成没有）。
+ * onlyExisting：只改已有的对象，没有不建（后台重写用：页面从没进过本体的不因为换档案而多出一个对象）
+ */
+async function upsert(env: Env, typeName: string, value: Record<string, unknown>, o: { onlyExisting?: boolean } = {}): Promise<void> {
   const def = env.types.get(typeName);
   if (!def) return;
   const v = fit(def, value);
-  const key = keyOf(def, v);
+  const key = keyOf(def, filled(v));
   if (key === null) return;
   const workspaceId = env.ctx.workspaceId;
   const oid = objectId(workspaceId, typeName, key);
   const { insertObject, updateObject } = await import("../ontology/objects.ts");
-  const o = await repo(OntoObjects).findOne({ where: { workspaceId, id: oid }, select: { id: true, value: true, deletedAt: true } });
-  if (!o || (o.deletedAt !== null && o.deletedAt !== undefined)) return void (await insertObject(env.ctx, env.rt, typeName, v));
+  const row = await repo(OntoObjects).findOne({ where: { workspaceId, id: oid }, select: { id: true, value: true, deletedAt: true } });
+  if (!row || (row.deletedAt !== null && row.deletedAt !== undefined)) {
+    if (!o.onlyExisting) await insertObject(env.ctx, env.rt, typeName, filled(v));
+    return;
+  }
   let cur: Record<string, unknown> = {};
   try {
-    cur = JSON.parse(o.value) as Record<string, unknown>;
+    cur = JSON.parse(row.value) as Record<string, unknown>;
   } catch {
     /* 坏数据按全改 */
   }
-  const changed = Object.fromEntries(Object.entries(v).filter(([k, x]) => cur[k] !== x));
+  const changed = Object.fromEntries(Object.entries(v).filter(([k, x]) => (x === null ? cur[k] !== undefined && cur[k] !== null : cur[k] !== x)));
   if (Object.keys(changed).length) await updateObject(env.ctx, env.rt, oid, changed);
 }
 
-/** 「落地页」对象（发布、下线、改地址后） */
-export async function writePageObject(workspaceId: string, pageId: string): Promise<void> {
+/**
+ * 写一批 Kumi 原生类型的对象（与「落地页每日数据」同一种写法：对象编号由主键定、只改变了的属性、类型还没发布或不是原生类型就跳过）。
+ * A/B 测试的「A/B 测试」「测试版本」「测试日成绩」（server/abtests/ontology.ts）也走这里。返回写了的类型。
+ */
+export async function upsertNativeObjects(workspaceId: string, items: { type: string; value: Record<string, unknown> }[]): Promise<Set<string>> {
+  const { loadInstanceRuntime, catalogOf } = await import("../ontology/catalog.ts");
+  const rt = await loadInstanceRuntime(workspaceId);
+  const cat = catalogOf(rt);
+  const types = new Map<string, ObjectTypeDef>();
+  for (const { type } of items) {
+    const t = cat.types.get(type);
+    if (t && t.def.origin === "native" && t.def.storage === "stored") types.set(type, t.def);
+  }
+  const env: Env = { ctx: sysCtx(workspaceId), rt, types };
+  for (const it of items) if (types.has(it.type)) await upsert(env, it.type, it.value);
+  return new Set(types.keys());
+}
+
+/**
+ * 「落地页」对象（发布、下线、改地址后；域名换档案 / 档案改名后由 lp_onto_rewrite 带 onlyExisting 重写）。
+ * 每一项都给值：不在线、不在客户域名上时托管方式 / 域名 / 站点写 null（清空旧值）。
+ */
+export async function writePageObject(workspaceId: string, pageId: string, o: { onlyExisting?: boolean } = {}): Promise<void> {
   const env = await envOf(workspaceId);
   if (!env?.types.has(PAGE_TYPE)) return;
   const row = await repo(LandingPages).findOneBy({ id: pageId, workspaceId });
   const asset = await repo(Assets).findOne({ where: { id: pageId }, select: { id: true, name: true } });
   if (!row || !asset) return;
-  await upsert(env, PAGE_TYPE, {
-    page_id: row.id,
-    name: asset.name,
-    url: row.publishedUrl,
-    version: row.publishedVersion,
-    published_at: row.publishedVersion ? new Date(row.updatedAt).toISOString() : null,
-    online: !!row.publishedVersion,
-    host: row.publishedVersion ? (row.host === "edge" ? "edge" : "kumi") : null,
-    goal: settingsOf(row).goal,
+  // 发在客户域名上：域名与它所属的站点（Ptengine 档案：存 sid；名字只用于显示，档案在回收站里时不显示名字）
+  const { domainPlacementOf } = await import("./service.ts");
+  const place = row.publishedVersion ? await domainPlacementOf(row) : null;
+  let site: string | null = null;
+  let siteName: string | null = null;
+  if (place?.profileAssetId) {
+    const pr = await repo(PtengineProfiles).findOne({ where: { id: place.profileAssetId, workspaceId }, select: { id: true, sid: true } });
+    const pa = pr ? await repo(Assets).findOne({ where: { id: pr.id, workspaceId }, select: { id: true, name: true, deletedAt: true } }) : null;
+    site = pr?.sid ?? null;
+    siteName = pa && !pa.deletedAt ? pa.name : null;
+  }
+  const { hostToUnicode } = await import("../../shared/domains/host.ts");
+  await upsert(
+    env,
+    PAGE_TYPE,
+    {
+      page_id: row.id,
+      name: asset.name,
+      url: row.publishedUrl,
+      version: row.publishedVersion,
+      published_at: row.publishedVersion ? new Date(row.updatedAt).toISOString() : null,
+      online: !!row.publishedVersion,
+      host: row.publishedVersion ? (place ? "domain" : row.host === "edge" ? "edge" : "kumi") : null,
+      domain: place ? hostToUnicode(place.host) : null,
+      site,
+      site_name: siteName,
+      goal: settingsOf(row).goal,
+    },
+    o,
+  );
+}
+
+// ── 域名换档案 / 档案改名后重写（可恢复） ─────────────────────────────────
+// 定时任务 lp_onto_rewrite（键 = domain:<域名 id> 或 profile:<档案 id>）：在改档案的同一个事务里排（scheduleRewrite），崩溃 / 重启后由任意 worker 接着做；
+// 每次排带新的序号（payload.seq），跑的过程中又被要求就放回空闲、稍后再跑一次（rerunDelayMs），不漏最后一次改动。
+
+const REWRITE_JOB = "lp_onto_rewrite";
+
+/** 排一次重写：域名换了档案（domainId）或档案改了名（profileId）。可以在事务里调 */
+export async function scheduleRewrite(workspaceId: string, target: { domainId: string } | { profileId: string }): Promise<void> {
+  const { ensureJob, schedulerNow } = await import("../engine/scheduler.ts");
+  const key = "domainId" in target ? `domain:${target.domainId}` : `profile:${target.profileId}`;
+  await ensureJob(workspaceId, REWRITE_JOB, key, schedulerNow(), { seq: randomUUID() });
+  (await import("../db/data-source.ts")).afterCommit((await import("../engine/scheduler.ts")).kickScheduler);
+}
+
+/** 这个键下受影响的页面：域名上的页面 / 档案下所有域名上的页面 */
+async function pagesFor(workspaceId: string, key: string): Promise<string[]> {
+  const [kind, id] = [key.slice(0, key.indexOf(":")), key.slice(key.indexOf(":") + 1)];
+  let domainIds: string[] = [];
+  if (kind === "domain") domainIds = [id];
+  else if (kind === "profile") {
+    const { Domains } = await import("../db/entities.ts");
+    domainIds = (await repo(Domains).find({ where: { workspaceId, profileAssetId: id }, select: { id: true } })).map((d) => d.id);
+  }
+  if (!domainIds.length) return [];
+  const { In } = await import("typeorm");
+  return (await repo(LandingPages).find({ where: { workspaceId, domainId: In(domainIds) }, select: { id: true } })).map((r) => r.id);
+}
+
+/** 登记定时任务种类 lp_onto_rewrite（server/index.ts 启动时调用；只有 worker 节点认领） */
+export async function registerRewriteJob(): Promise<void> {
+  const { registerJobKind } = await import("../engine/scheduler.ts");
+  registerJobKind(REWRITE_JOB, {
+    timeoutMs: 120_000,
+    rerunDelayMs: 1_000,
+    async handler(ctx, job) {
+      for (const id of await pagesFor(ctx.workspaceId, job.key)) await writePageObject(ctx.workspaceId, id, { onlyExisting: true });
+      return { nextRunAt: null };
+    },
   });
 }
 
@@ -197,13 +303,15 @@ export async function writeDailyObject(workspaceId: string, pageId: string, day:
   await upsert(env, DAILY_TYPE, { page_id: pageId, page_name: asset.name, day, views: sum("view"), clicks: sum("click"), submits: sum("submit") });
 }
 
-/** 发布后：确保类型、写「落地页」，补写最近 30 天的每日数据。失败只记日志 */
+/** 发布后：确保类型（Ptengine 数据包旧了顺带升级）、写「落地页」，补写最近 30 天的每日数据。失败只记日志 */
 export async function onPagePublished(ctx: Context, pageId: string, locale: Locale): Promise<void> {
   try {
     await ensureLandingPageTypes(ctx, locale);
   } catch (e) {
     log.warn("[landing-pages] 确保本体类型失败", { err: e instanceof Error ? e.message : String(e) });
   }
+  // 本体里的 Ptengine 数据包是旧版本：顺带升级（v3 带「落地页区块」；只增不删，已有指标不动，default-core.ts upgradePlatformPack）
+  await (await import("../ontology/default-core.ts")).upgradePlatformPack(ctx, "ptengine", locale);
   await writePageObject(ctx.workspaceId, pageId);
   await backfillDaily(ctx.workspaceId, pageId);
 }
@@ -319,6 +427,132 @@ export async function flushDailySyncs(): Promise<void> {
     await repo(ScheduledJobs).delete({ id: j.id });
   }
   scheduled.clear();
+}
+
+// ── 落地页区块（本体的实时类型「落地页区块」，Ptengine 数据包 v3 的读动作 List-Page-Blocks）───────────
+
+/** 一次最多看多少个页面（区块数据接上了的在线页面，按最近更新排；超出时结果带说明「只看了最近 N 页」）：默认 50，KUMI_BLOCK_PAGES_MAX 可调 */
+export function blockPagesMax(): number {
+  const v = Number(process.env.KUMI_BLOCK_PAGES_MAX);
+  return Number.isFinite(v) && v >= 1 ? Math.floor(v) : 50;
+}
+/**
+ * 同时取几个页面的区块数据。每页两种设备、各 1–3 次 Ptengine 查询（都有 5 分钟缓存，跨节点失效）；冷缓存时的总量另受 Ptengine 代理的共享限流约束
+ * （proxy.ts：每个工作空间每分钟 PTENGINE_PROXY_WORKSPACE_PER_MIN、每个档案 PTENGINE_PROXY_PROFILE_PER_MIN、同时在途 PTENGINE_PROXY_WORKSPACE_INFLIGHT，跨节点计数），
+ * 超了的页面算「这次没取到」，结果里说明
+ */
+const BLOCK_PAGES_CONCURRENCY = 4;
+
+const pct1 = (x: number | null | undefined) => (typeof x === "number" && Number.isFinite(x) ? Math.round(x * 1000) / 10 : null);
+const r1 = (x: number | null | undefined) => (typeof x === "number" && Number.isFinite(x) ? Math.round(x * 10) / 10 : null);
+
+export type BlockRecordsResult = { records: Record<string, unknown>[]; truncated: boolean; pages: number; failed: number };
+
+/**
+ * 区块对象：调用者看得到、区块数据已经接上（Ptengine 里放着线上这一版的区块配置）的在线 Kumi 落地页 × 设备（PC / 手机）× 线上这一版的顶层区块一行
+ * （类型定义 server/ontology/packs/ptengine.ts blockType）。区块属性（区块名、第几块、选择器、对应企划段落）来自版本的区块清单（blocks.ts versionBlocks）；
+ * 区块数据按页面所在域名的档案经服务端内部调用取（block-metrics.ts blockMetrics，「这一版上线以来」、与编辑器数据层同一份数），权限按调用者（看不到页面 / 档案的不出）。
+ * 区块数据还没接上的页面不出行（「落地页区块」是看区块数据用的；页面接到哪一步在发布页「Ptengine 分析」）；这次取数出错的页面也不出行，记进 failed。
+ * pageIds：只看这几页（本体按落地页筛选时下推）。每行带站点（档案 sid）：一个本体接多个档案时按站点分。
+ */
+export async function blockRecords(ctx: Context, o: { pageIds?: string[]; signal?: AbortSignal } = {}): Promise<BlockRecordsResult> {
+  const { In, IsNull, Not } = await import("typeorm");
+  const { LandingPageBlockConfigs } = await import("../db/entities.ts");
+  const want = o.pageIds?.length ? o.pageIds.slice(0, 200) : null;
+  const configs = await repo(LandingPageBlockConfigs).find({ where: { workspaceId: ctx.workspaceId, writtenConfigSha: Not(IsNull()), ...(want ? { pageId: In(want) } : {}) } as never, select: { pageId: true } });
+  if (!configs.length) return { records: [], truncated: false, pages: 0, failed: 0 };
+  const rows = await repo(LandingPages).find({
+    where: { workspaceId: ctx.workspaceId, id: In(configs.map((c) => c.pageId)), publishedVersion: Not(IsNull()) } as never,
+    select: { id: true, updatedAt: true },
+    order: { updatedAt: "DESC" },
+    take: blockPagesMax() + 1,
+  });
+  const truncated = rows.length > blockPagesMax();
+  const pages = rows.slice(0, blockPagesMax());
+  const out: Record<string, unknown>[][] = new Array(pages.length);
+  let failed = 0;
+  let next = 0;
+  // 标题里写设备（同一块 PC、手机各一行，名单里要分得开）：按调用者的界面语言
+  const { Users } = await import("../db/entities.ts");
+  const { normalizeLocale } = await import("../../shared/i18n/index.ts");
+  const loc = normalizeLocale((await repo(Users).findOne({ where: { id: ctx.userId }, select: { id: true, locale: true } }).catch(() => null))?.locale ?? "") ?? "zh";
+  const phoneWord = translate(loc, msg("手机"));
+  const worker = async () => {
+    while (next < pages.length) {
+      if (o.signal?.aborted) return;
+      const i = next++;
+      out[i] = await pageBlockRecords(ctx, pages[i].id, phoneWord).catch((e) => {
+        log.warn("[landing-pages] 区块对象没取到", { pageId: pages[i].id, err: e instanceof Error ? e.message : String(e) });
+        failed++;
+        return [];
+      });
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(BLOCK_PAGES_CONCURRENCY, pages.length) }, worker));
+  return { records: out.flat(), truncated, pages: pages.length, failed };
+}
+
+/** 一页的区块行；看不到、区块数据没接上时空数组；Ptengine 这次没回答时抛（调用方记进 failed） */
+async function pageBlockRecords(ctx: Context, pageId: string, phoneWord: string): Promise<Record<string, unknown>[]> {
+  const BM = await import("./block-metrics.ts");
+  const { ApiError } = await import("../store");
+  let state: Awaited<ReturnType<typeof BM.analysisState>>;
+  try {
+    state = await BM.analysisState(ctx, pageId);
+  } catch (e) {
+    if (e instanceof ApiError && (e.status === 404 || e.status === 403)) return [];
+    throw e;
+  }
+  if (!state.version || state.level !== "blocks") return [];
+  const { LandingPageVersions } = await import("../db/entities.ts");
+  const { versionBlocks } = await import("./blocks.ts");
+  const v = await repo(LandingPageVersions).findOne({ where: { workspaceId: ctx.workspaceId, pageId, version: state.version }, select: { pageId: true, workspaceId: true, blocksSha: true } });
+  const list = v ? ((await versionBlocks(v))?.blocks ?? []) : [];
+  if (!list.length) return [];
+  const asset = await repo(Assets).findOne({ where: { id: pageId, workspaceId: ctx.workspaceId }, select: { id: true, name: true } });
+  const pageName = asset?.name ?? "";
+  const common = { page_id: pageId, page_name: pageName, version: state.version, site: state.profile?.sid ?? null, site_name: state.profile?.name ?? null };
+  const out: Record<string, unknown>[] = [];
+  for (const device of ["pc", "phone"] as const) {
+    const res = await BM.blockMetrics(ctx, pageId, { device });
+    // 这台设备退到了整页数据（Ptengine 里这个设备没有区块配置 / 块名对不上）：这台设备不出行
+    if (res.level !== "blocks") continue;
+    const byId = new Map(res.blocks.map((b) => [b.id, b]));
+    list.forEach((b, i) => {
+      const pos = i + 1;
+      const m = byId.get(b.id);
+      if (!m) return;
+      const cur = m.metrics;
+      const prev = m.previous;
+      out.push({
+        ...common,
+        device,
+        block_id: b.id,
+        position: pos,
+        block_name: b.name,
+        label: `${pageName} · #${pos}${b.name && b.name !== `#${pos}` ? ` ${b.name}` : ""} · ${device === "phone" ? phoneWord : "PC"}`,
+        selector: b.selector,
+        section: b.section,
+        status: m.status,
+        is_new: m.isNew,
+        since: res.range?.from ?? null,
+        impressions: cur?.impressions ?? null,
+        device_pv: cur && cur.impressionRate > 0 ? Math.round(cur.impressions / cur.impressionRate) : null,
+        exits: cur?.exits ?? null,
+        stay_seconds: cur ? r1(cur.avgStaySec * cur.impressions) : null,
+        impression_rate: pct1(cur?.impressionRate),
+        avg_stay_seconds: r1(cur?.avgStaySec),
+        exit_rate: pct1(cur?.exitRate),
+        prev_impressions: prev?.impressions ?? null,
+        prev_exits: prev?.exits ?? null,
+        prev_impression_rate: pct1(prev?.impressionRate),
+        prev_avg_stay_seconds: r1(prev?.avgStaySec),
+        prev_exit_rate: pct1(prev?.exitRate),
+        exit_rate_change: cur && prev && prev.impressions > 0 && cur.impressions > 0 ? Math.round((cur.exitRate - prev.exitRate) * 1000) / 10 : null,
+      });
+    });
+  }
+  return out;
 }
 
 // ── 广告落地页匹配 ─────────────────────────────────────────────────────

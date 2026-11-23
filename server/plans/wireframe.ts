@@ -5,6 +5,7 @@
  *     不允许的响应式前缀等结构错误；存之前做两处确定性修正（sm: → md:；只有文字的元素没写 data-pt-type 时补 text、裸 <button> 补 button）。
  *     不写 data-pt-id（那是编辑器分配的；存进去复制区块时会撞）。占位图（data-pt-placeholder）在线框里是正常的，不算问题。
  */
+import { planSectionsOf } from "../landing-pages/blocks.ts";
 import { containerDepth, isWrapLayer, layerOf, MAX_CONTAINER_DEPTH } from "@ptengine/lp-editor-core";
 import { core } from "../landing-pages/core.ts";
 import { applyOps, execUrlInTree } from "../landing-pages/ops.ts";
@@ -166,11 +167,13 @@ export function flattenDeepContainers(doc: Document): number {
  * 交接给落地页的整页源（「做成页面」，Task 11）：公共骨架 + 各块 → 规范化（补 id）→ 展平超深容器。
  * 图位占位（data-pt-placeholder、data-pt-image-prompt）原样保留；设计规范由建页时套用（server/design-spec/landing.ts）。
  */
-export function handoffSource(sections: { html: string }[], o: { lang?: string; title?: string } = {}): { source: string; flattened: number } {
+export function handoffSource(sections: { html: string; name?: string }[], o: { lang?: string; title?: string } = {}): { source: string; flattened: number; sections: { block: string; name: string }[] } {
   const doc = core.parse(wireframeDocument(sections, o));
   core.normalize(doc);
   const flattened = flattenDeepContainers(doc);
-  return { source: core.serialize(doc), flattened };
+  // 企划段落 ↔ 页面顶层区块（线框第 i 块就是第 i 个顶层区块；存版本时进区块清单，server/landing-pages/blocks.ts）
+  const names = sections.map((s) => s.name ?? "");
+  return { source: core.serialize(doc), flattened, sections: names.every(Boolean) ? planSectionsOf(doc, names) : [] };
 }
 
 /**

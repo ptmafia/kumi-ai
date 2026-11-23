@@ -120,7 +120,7 @@ export function AccountBody({ user, platformAdmin }: { user: Bootstrap["user"]; 
             <span className="min-w-0 truncate text-ink">{user.email}</span>
             <EmailStatus verified={user.emailVerified === true} />
             {!editingEmail && (
-              <Button type="button" variant="link" className="text-caption" onClick={() => setEditingEmail(true)}>
+              <Button variant="link" className="text-caption" onClick={() => setEditingEmail(true)}>
                 {t("修改")}
               </Button>
             )}
@@ -230,7 +230,7 @@ function EmailStatus({ verified }: { verified: boolean }) {
       {sent ? (
         <span className="text-ink-3">{t("已发送")}</span>
       ) : (
-        <Button type="button" variant="link" className="text-caption" disabled={sending} onClick={() => void resend()}>
+        <Button variant="link" className="text-caption" disabled={sending} onClick={() => void resend()}>
           {sending ? t("发送中…") : t("重新发送")}
         </Button>
       )}
@@ -277,7 +277,7 @@ function ChangeEmailForm({ current, onDone }: { current: string; onDone: () => v
         {(a) => <Input {...a} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />}
       </FormRow>
       <FormActions>
-        <Button type="button" variant="ghost" onClick={onDone}>
+        <Button variant="ghost" onClick={onDone}>
           {t("取消")}
         </Button>
         <Button type="submit" variant="secondary" disabled={saving || !email.trim() || !password}>

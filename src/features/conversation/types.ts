@@ -206,6 +206,8 @@ export type Turn = {
     reviewResult?: import("../../../shared/reviews").ReviewResultBlock;
     /** 这条消息点名由谁回答（点名块解析而来，shared/mention.ts）：气泡上方的「@ Y」 */
     mention?: MentionRef;
+    /** 这条消息是在落地页编辑器看 A/B 测试的版本 B 时发的（编辑器上下文块解析而来，shared/editor-context.ts）：气泡上方的「在版本 B 里」 */
+    editorB?: boolean;
     /** 回填完以后 Kumi 接着回答（<sync_done> 块解析而来，shared/sync-done.ts）：画成居中的系统提示，不画成用户气泡 */
     syncDone?: import("../../../shared/sync-done").SyncDoneInfo;
   } | null;

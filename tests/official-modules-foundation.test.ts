@@ -107,6 +107,8 @@ test("module routes round-trip through hash", async () => {
     ["#/landing-pages/lp_1/data", { name: "landingPageEdit", id: "lp_1", tab: "data" }],
     // 发布页的分区（SEO 与分享、页面体检）
     ["#/landing-pages/lp_1/publish/seo", { name: "landingPageEdit", id: "lp_1", tab: "publish", section: "seo" }],
+    // 编辑器打开时开着区块数据层（发布页「在编辑器里看区块数据」）
+    ["#/landing-pages/lp_1/edit/data", { name: "landingPageEdit", id: "lp_1", section: "data" }],
   ];
   for (const [hash, route] of cases) {
     assert.deepEqual(parseHash(hash), route, hash);

@@ -14,6 +14,8 @@
  *   脚本只认成品里那几段（组件脚本 + 平台信标）的哈希，外加 Kumi 自己的源（表单内嵌）。
  * - 代码标签（文件夹继承 + 页面自己的，code.ts）在出页时注入，改了即时生效、不用重新发布；有代码标签的页面 CSP 放开 https 脚本（pageCsp relaxed，仍在沙箱里）。
  *   第三方代码跑在不透明源里，读写 Cookie / localStorage 会失败（统计类脚本可能计不全）；以后落地页走客户自己的域名（设计 §15）就没有这个限制。
+ * - 页面发到了客户自定义域名（设计 2026-11-22-domains.md §3.3「旧地址」）：/s/<slug>/ 与它下面的图片、字体、图标一律 301 到客户地址（带上查询串），
+ *   物料上印过的链接不失效；换回 Kumi 默认地址后照常出页（301 只缓存 5 分钟）。发布 / 改地址时经 lp 通道失效。
  */
 import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -105,6 +107,26 @@ async function hostedRow(slug: string) {
   return row;
 }
 
+/** 发到了客户域名的页面（已发布、资产在）：返回客户地址；否则 null */
+async function movedUrl(slug: string): Promise<string | null> {
+  if (!SLUG_RE.test(slug)) return null;
+  const row = await repo(LandingPages).findOne({ where: { slug }, select: { id: true, publishedVersion: true, publishedUrl: true, domainId: true } });
+  if (!row?.publishedVersion || !row.domainId || !row.publishedUrl) return null;
+  const a = await repo(Assets).findOne({ where: { id: row.id }, select: { id: true, deletedAt: true } });
+  if (!a || (a.deletedAt !== null && a.deletedAt !== undefined)) return null;
+  return row.publishedUrl;
+}
+
+/** /s/<slug>/<suffix> → 客户地址 + suffix（带查询串）；不是发到客户域名的页面返回 false */
+async function redirectIfMoved(req: IncomingMessage, res: ServerResponse, slug: string, suffix: string): Promise<boolean> {
+  const url = await movedUrl(slug);
+  if (!url) return false;
+  const q = (req.url ?? "").indexOf("?");
+  res.writeHead(301, { Location: `${url}${suffix}${q >= 0 ? (req.url ?? "").slice(q) : ""}`, "Cache-Control": "public, max-age=300", "X-Robots-Tag": "noindex" });
+  res.end();
+  return true;
+}
+
 function notFound(req: IncomingMessage, res: ServerResponse): void {
   const ui = requestLocale(req);
   const title = translate(ui, msg("找不到这个页面"));
@@ -139,6 +161,7 @@ export async function handleHostedPage(req: IncomingMessage, res: ServerResponse
   let hit = cached(key);
   if (!hit) {
     const row = await hostedRow(slug);
+    if (!row && (await redirectIfMoved(req, res, slug, ""))) return;
     const v = row ? await repo(LandingPageVersions).findOneBy({ pageId: row.id, version: row.publishedVersion! }) : null;
     if (!row || !v) return notFound(req, res);
     // 版本里存下的成品原样出（读的时候从不重编）
@@ -179,6 +202,7 @@ export async function handleHostedPage(req: IncomingMessage, res: ServerResponse
 export async function handleHostedIcon(req: IncomingMessage, res: ServerResponse, slug: string, file: string): Promise<void> {
   const which = file === ICON_FILES.s32 ? "icon32Sha" : file === ICON_FILES.s180 ? "icon180Sha" : null;
   const row = which ? await hostedRow(slug) : null;
+  if (which && !row && (await redirectIfMoved(req, res, slug, file))) return;
   const v = row ? await repo(LandingPageVersions).findOne({ where: { pageId: row.id, version: row.publishedVersion! }, select: { pageId: true, version: true, icon32Sha: true, icon180Sha: true } }) : null;
   const sha = v ? v[which!] : null;
   const bytes = sha ? await readStoredBytes({ workspaceId: row!.workspaceId } as Context, sha).catch(() => null) : null;
@@ -198,6 +222,7 @@ export async function handleHostedIcon(req: IncomingMessage, res: ServerResponse
 export async function handleHostedImage(req: IncomingMessage, res: ServerResponse, slug: string, file: string): Promise<void> {
   const m = IMAGE_FILE_RE.exec(file);
   const row = m ? await hostedRow(slug) : null;
+  if (m && !row && (await redirectIfMoved(req, res, slug, `img/${file}`))) return;
   const found = row ? await repo(ModuleMedia).findOne({ where: { workspaceId: row.workspaceId, ownerAssetId: row.id, sha256: m![1]! } }) : null;
   // 扩展名要和存下的类型一致，按存下的类型回
   const media = found && IMAGE_EXT[found.mime] === m![2] ? found : null;
@@ -221,6 +246,7 @@ export async function handleHostedImage(req: IncomingMessage, res: ServerRespons
 export async function handleHostedFont(req: IncomingMessage, res: ServerResponse, slug: string, file: string): Promise<void> {
   const m = FONT_FILE_RE.exec(file);
   const row = m ? await hostedRow(slug) : null;
+  if (m && !row && (await redirectIfMoved(req, res, slug, `fonts/${file}`))) return;
   const v = row ? await repo(LandingPageVersions).findOne({ where: { pageId: row.id, version: row.publishedVersion! }, select: { pageId: true, version: true, fonts: true } }) : null;
   const listed = v ? ((await import("../fonts/publish.ts")).versionFonts(v) ?? []).some((f) => f.file === file) : false;
   const bytes = listed ? await readStoredBytes({ workspaceId: row!.workspaceId } as Context, m![1]!).catch(() => null) : null;

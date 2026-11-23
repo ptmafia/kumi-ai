@@ -293,6 +293,18 @@ Kumi 自己的工具在确认卡上用专门的预览组件（`PreviewView.compo
 | `automation` | `create_automation` / `update_automation`（MCP 服务端的同名写工具同一张卡） | 按时间的自动化（下文） |
 | `external_signals` | `setup_external_signals` / `collect_external_signals` | 会访问哪些外部来源（天气、节假日、新闻） |
 | `ui_config` | `update_ui_config` | 修改界面（下文） |
+| `module_publish` | `module_publish`（已发布落地页的代码标签改动 `module_edit` / `module_undo` 同一张卡） | 发布 / 暂停 / 恢复表单或落地页（下文） |
+| `domain_add` | `domain_add` | 添加客户自定义域名（下文） |
+| `abtest_publish` | `abtest_publish` | 发布 A/B 测试（下文） |
+| `abtest_traffic` | `abtest_traffic` | 测试中改 A/B 测试的流量（下文） |
+| `abtest_stop` | `abtest_stop` | 停止 A/B 测试（下文） |
+| `abtest_promote` | `abtest_promote` | 推全版本 B（下文） |
+| `abtest_keep_original` | `abtest_keep_original` | 保留原版并结束（下文） |
+| `abtest_delete` | `abtest_delete` | 删除 A/B 测试（下文，不可逆） |
+| `onsite_publish` / `onsite_update` / `onsite_stop` | 同名工具 | 发布 / 更新投放 / 停止站内触达（下文） |
+| `onsite_job` / `onsite_delete` | 同名工具 | 停在某一步后接着做 / 放弃、删除站内触达（下文） |
+| `onsite_ab_end` | `onsite_ab_end` | 结束站内触达的 A/B、留下一版继续投放（下文） |
+| （通用卡） | `abtest_discard` | 放弃一次失败的 A/B 发布：没有专门组件，标题与事实行在 `approvalSummary.ts`（下文「发布 A/B 测试」） |
 
 #### 本体变更清单（ontology_changes）
 
@@ -344,6 +356,81 @@ Kumi 自己的工具在确认卡上用专门的预览组件（`PreviewView.compo
 - **迷你前后对比**：改到的那一区（侧栏 / 首页「今天」）各一组「现在 / 改后」，宽处左右并排、窄于 30rem 上下排。侧栏一栏里「新会话」「等你处理」「会话…」「工作空间」灰字照画（不可改，只是让人认出这是侧栏），中间是提上来的项；首页一栏是板块（一个都不显示时写「（不显示「今天」）」）。新增绿底 ＋、移动蓝底 ⇅、去掉红底 － 加删除线（只出现在「现在」那边），每项另有读屏文字「（新增）」之类，不只靠颜色；下面一行图例只列这张卡用到的。
 - **标题与按钮**（`src/features/ui-config/model.ts` 的 `uiConfigSummary`）：「修改界面：你的侧栏和首页」（只改了一区时写那一区）/「修改团队默认界面：侧栏」，主按钮「应用」；撤回「撤回界面修改」/「撤回团队默认界面的上一次修改」，按钮「撤回」；恢复「恢复团队默认界面」，按钮「恢复」。没有可改的字段：要换说法就带理由拒绝，Kumi 按理由重新出卡。
 - **不出卡**：参数不合法（不可改部件、不认识或不存在的项、侧栏超过 6 个、成员改团队默认、改完和现在一样、没有可撤回 / 可恢复的）时预览 `CallRefused`，原因交给模型。
+
+#### 发布表单 / 落地页与发到客户域名（module_publish）
+
+`module_publish`（`server/modules/tools.ts`，只在表单 / 落地页搭建里）一律出确认卡，登记在 `tc.forced`：Solo 与免确认名单都不放行。预览（`data` 是 `{ assetId, module, name, action, note?, url?, summary, blocking }`，前端 `src/features/modules/ModulePublishPreview.tsx`）由适配器的 `publishPreview` 按用户界面语言写好；有阻止项时不出卡、原因交给模型。
+
+- **发到客户域名**：落地页的 `publish` 可以带 `domainId` / `path`（「把这页发到 lp.brand.co.uk/spring」）。卡上 `url` 是客户地址，`summary` 写「发布到客户域名 X」、原来的地址怎么处理（Kumi 地址 301 跳转 / 原来的客户地址下线 / 应用发布地址仍可访问）、装哪个 Ptengine 档案的追踪代码（或代码标签里已有、没绑档案不装）。地址校验与真正发布同一套（`server/landing-pages/publish.ts previewPlacement`：域名状态、域名权限、路径、占用），不满足时不出卡。`data.domain` 记预览时的域名与它绑的档案：确认后执行前从这次调用的确认记录（`actions.preview`）取出比对，域名换了档案（卡上的追踪代码不对了）就不发布，结果 `domain_profile_changed` 让模型重新出卡。暂停 / 恢复、表单带 `domainId` 时拒绝。不带时照页面记着的地址，与以前一样。
+- **发回 Kumi 默认地址**：落地页的 `publish` 带 `domainId: null`（「不用自己的域名了，发回 Kumi 地址」，不带 `path`）。卡上 `url` 是 Kumi 地址，页面现在在客户域名上时 `summary` 写「离开客户域名 X：原来的地址 … 会下线，访客打开会看到 404；印出去的链接和广告要换成新地址」，域名绑了档案时再写追踪代码不再自动装；不做域名地址校验。已经在 Kumi 地址上的不加这些行。
+- **标题与按钮**：发布的标题带目标地址「发布「…」到 主机/路径」（`url` 去掉协议与结尾的 `/`；没有地址时「发布「…」」），按钮「发布」；暂停、恢复、更新线上代码各自的说法（`modulePublishSummary`）。步骤名同样带目标：`domainId: null` 写「发布到 Kumi 默认地址」，带域名 id 写「发布到客户域名（的 /路径）」（参数里只有 id，主机名在卡上）。
+
+#### 在对话里接着完成 Ptengine 档案初始化（ptengine_init）
+
+`ptengine_init`（`server/integrations/ptengine/init-tool.ts`）不出确认卡：读清单免确认；`retry: [ontology | assign | v5]` 与档案详情「初始化」卡片的「重试 / 重新检查」是同一个函数（编辑者以上 + 档案编辑权限，查看者只能看，结果里 `retry` 为空并写明原因），只是把幂等的后台步骤重新排上，等最多 8 秒看结果、还在跑就带着「进行中」返回。按需挂载：Kumi 自己的对话、登录使用、运行者看得到还有初始化记录（导入后 30 天内）的档案才有；挂上时也不进首轮——与 `ptengine_query` 一起记成 `load_integration` 目录里的「Ptengine 档案」一组，模型先加载再调（首轮工具 ≤ 40 不破），系统提示词不加说明（工具说明一句话，用法在 ontology-builder 技能里）。结果每一项写状态与能做什么：能在这里重试的步骤列在 `retry`；撤回自动归属、重新连接、确认本体草稿、添加域名写明去界面哪里。档案详情的「初始化」卡片在还有没完成的项、调用者能重试时给 **在对话里接着完成**（预填「接着完成 Ptengine 档案「X」的初始化」）。
+
+#### 添加客户自定义域名的确认卡（domain_add）
+
+`domain_add`（`server/domains/tools.ts`，落地页搭建里、平台配齐了自定义域名才有；`domain_status` 是免确认的读工具）。预览由 `server/domains/service.ts checkAddDomain` 生成（与资产库添加对话框、`POST /api/domains` 同一套检查：编辑者以上、选了档案要对档案有 edit、格式、别的工作空间已认领、本空间重复、上限），不满足时不出卡、原因交给模型；确认后调 `addDomain`。
+
+- **内容**（`shared/domains/agent-card.ts` 的 `DomainAddPreviewData`，前端 `src/features/modules/DomainAddPreview.tsx`）：主机名（IDN 另写 ascii）、绑定的 Ptengine 档案（没绑写「不绑定：发布到这个域名的页面不装追踪代码」；旁边「换一个」——确认卡的「修改后执行」，`editable: ["/profileAssetId"]`、`inlineEdit`，下拉只让选有编辑权限的档案或「不绑定」，登记情况按新档案的采集域名当场重算，改了主按钮仍是「添加」；只有这一项能改，改主机名 400）、两条 DNS 记录（与资产库接入指引同一张表 `RecordsTable`：TXT 证明所有权、CNAME 指向 Kumi；主机记录与值各带复制按钮，值由服务端下发；窄处每条竖排、格子前写名字）、根域名时提示要 CNAME 拉平、Ptengine 登记情况（档案设置里已经有 / 还要加上哪个主域）、「记录生效后自动检测并签发 HTTPS 证书，7 天内没连上自动释放」。不写底层服务商名。
+- **复制按钮**：读屏名称带记录类型（「复制 TXT 主机记录」）。`domain_status` 列出的档案带 `permission`，技能只选有编辑权限的；查看不存在与看不到的域名同一句拒绝。
+- **确认后**：工具结果带域名 id、状态、两条记录与登记情况；结果里给模型的说明（`next`）与技能 lp-generation `references/domains.md` 都写明结果卡已显示记录，回复里不复述、只说下一步（小对照：改前 2/2 复述、改后 0/2）。在这一步后面挂结果卡（`TOOL_CARDS.domain_add` → `src/features/domains/DomainAddedCard.tsx`，与「已新建落地页」卡同一种挂法）：就是资产库的接入指引（进度、两条记录可复制、逐条检测结果、证书 / 冲突 / 过期、Ptengine 采集登记与「已在 Ptengine 添加，重新检查」），接入中每 15 秒刷新、可「立即检测」，连上后撒花一次；三条提示收起，「打开详情」进域名详情。不用 `CARD_RESULT_TOOLS`（那是结果本身是 show_card 卡片的工具）。
+- **确认方式**：要确认，不在 `tc.forced` 里（添加本身不对外生效：所有权验证通过前不占用主机名）；不在卡上登记 Ptengine 采集域名（写 Ptengine 的登记只在资产库的域名里明确勾选）。
+- **标题与按钮**：「添加域名 lp.brand.com」/「添加」。
+
+#### 发布 A/B 测试的确认卡（abtest_publish）
+
+`abtest_publish`（`server/abtests/tools.ts`，落地页搭建里跟着技能 landing-page-analysis 按需激活，与 `abtest_status` / `abtest_create` / `abtest_update` / `abtest_discard` 一组；用法在技能的 `references/abtests.md`）一律出确认卡，登记在 `tc.forced`：Solo 与免确认名单都不放行（真实访客会被分到两个版本）。建测试、改版本 B、改草稿设置不影响访客，直接执行；`abtest_discard`（放弃一次失败的发布，要删 Ptengine 里的草稿）同样登记在 `tc.forced`；服务端只删还是草稿的记录（不是草稿 409 `abtest_engage_not_draft`），停在「发布」这一步而 Ptengine 里其实已在投放时不能放弃、只给「重试」。
+
+- **数据**：`data` 是 `shared/abtests/publish.ts` 的 `AbPublishPlan`，由 `server/abtests/publish.ts publishPlan` 按用户界面语言生成——**与编辑器测试设置里「发布测试…」的发布对话框是同一份**（同一个正文组件 `src/features/abtests/PublishCard.tsx`）。有阻止项（`blocking`）时不出卡、原因交给模型（结果里带可改选的转化目标 `goals`）。
+- **内容**（从上到下）：页面会按两个版本的并集重新发布一次（样式、图片、组件脚本；访客照常看到原版，版本 B 由 Ptengine 在浏览器里换上）；A/B 测试在 Ptengine 档案『…』发布，真实访客按设定比例分到两个版本（比例条）；改了哪几块（人话，「首屏」旧 → 新，`shared/abtests/diff.ts summaryLines`）；转化目标与它绑的 Ptengine 目标（页面目标按 `ptengine.track` 事件对上的写「对应 Ptengine 目标『…』」，CP-8）；「发布后通常几分钟内生效」（CP-11）；提醒（原版有没发布的改动、没写假设、防闪烁关着、胜率门槛低、没确认到套餐）；接着上次失败的发布时写「从『…』这一步接着做」。
+- **确认后**：执行前从这次调用的确认记录（`actions.preview`）取出卡上的指纹，与现在的确认卡比对：确认之后版本 B、设置、档案、改动清单或目标变了就不按旧卡发布（结果 `abtest_plan_changed`，让模型重新出卡）。之后排后台编排 `lp_abtest_publish`（并集重新部署 → 改动清单 → 建草稿 → 回读 → 绑目标 → 发布），工具等最多 10 秒看结果：测试中 / 停在某一步（原因）/ 还在后台跑，各有给模型的 `next`。
+- **标题与按钮**：「发布 A/B 测试「…」」/「发布测试」；接着上次的写「接着发布」。
+- **界面**：编辑器测试设置的「发布测试…」打开同一张卡（对话框，阻止项就地给改法，目标对不上时就地从档案已有的目标里选）；确认后测试设置顶上是发布进度（`src/features/abtests/PublishProgress.tsx`：六步逐步打勾，失败的一步写原因并给「重试」「放弃发布」，页面照常显示原版）。
+
+#### A/B 测试改流量 / 停止的确认卡（abtest_traffic、abtest_stop）
+
+测试中改流量、停止都对真实访客生效（计划 2026-11-22-ptengine-native Task 23，`server/abtests/{tools,running}.ts`），登记在 `tc.forced`：Solo 与免确认名单都不放行。
+
+- **数据**：`abtest_traffic` 是 `shared/abtests/report.ts` 的 `AbTrafficPlan`（`trafficPlan`），`abtest_stop` 是 `AbStopPlan`（`stopPlan`），按用户界面语言生成——**与测试面板上「改流量…」「停止测试…」的对话框是同一份**（正文组件 `src/features/abtests/RunningCards.tsx` 的 `TrafficCard` / `StopCard`）。有阻止项（不在测试中、写开关关着、要登录使用、对档案没有编辑权限、档案要重新连接、比例和现在一样）时不出卡、原因交给模型。
+- **内容**：改流量——「原版 50% · 版本 B 50% → 原版 70% · 版本 B 30%」、之后进来的访客按新比例分（已分好的不变）、在哪个 Ptengine 档案生效与页面地址；停止——Ptengine 里这个测试停止投放、页面恢复成只有原版（单版重新部署）、已测几天、在哪个档案、这次记不记结论（会话里的卡按工具参数 `conclusion` 写「记一条结论：未判出胜者」或「不记结论」；对话框里是勾选）；已经判出胜者时提醒推全 / 保留原版更合适、停止不会记结论——这时工具带 `conclusion: true` 不出卡（`abtest_stop_has_winner`），服务端同样拒。
+- **确认后**：执行前取这次调用的确认记录里卡上的指纹与现在的卡比对，变了不做（`abtest_plan_changed`）；之后排后台 `lp_abtest_publish`（action traffic：保存 → 重新发布让它生效；action stop：停投放 → 测试转「已停止」、可选记结论「未判出胜者」（工具参数 `conclusion`，默认不记）→ 单版重新部署），工具等最多 10 秒看结果。
+- **标题与按钮**：「改 A/B 测试「…」的流量」/「改流量」；「停止 A/B 测试「…」」/「停止测试」（危险色）。
+
+#### A/B 测试收尾的确认卡（abtest_promote、abtest_keep_original、abtest_delete）
+
+推全、保留原版并结束都对真实访客生效，删除测试不可逆（计划 2026-11-22-ptengine-native Task 24，`server/abtests/{tools,promote}.ts`），三个都登记在 `tc.forced`：Solo 与免确认名单都不放行。
+
+- **数据**：`shared/abtests/promote.ts` 的 `AbPromotePlan`（`promotePlan`）/ `AbKeepPlan`（`keepPlan`）/ `AbDeletePlan`（`deletePlan`），按用户界面语言生成——**与测试面板上的「推全版本 B…」「保留原版并结束…」对话框、资产详情的「删除测试…」是同一份**（正文组件 `src/features/abtests/PromoteCard.tsx` 的 `PromoteCard` / `KeepCard` / `DeleteCard`；MCP Apps 的确认卡也打包它们）。有阻止项（不在测试中、正在改流量或停止、写开关关着、要登录使用、档案没有编辑权限或要重新连接；删除：进行中、不是页面所有者 / 工作空间所有者、要登录使用）时不出卡，原因交给模型。
+- **推全卡内容**（三件事）：判胜数一行（「版本 B 胜出 · 胜率 97% · 版本 B 达成率 +12% · 测了 9 天」，还没判出时写谁领先）；① 版本 B 写成页面的新修订并重新发布（线上第 N 版 → 新的一版，就是版本 B；访客直接拿到版本 B，不再靠浏览器里叠改动、没有闪烁；改了哪几块；可撤回、测试不会重新开始）；② Ptengine 里这个测试停止投放（先让所有访客都看到版本 B、等新页面在各地生效约 5 分钟后停掉，数据都留着）；③ 结论写进本体（那一句话原样）。提醒：还没判出胜者、判出原版胜出、原版草稿里有没发布的改动（推全后它们留在草稿里）。5.0 上过渡不可用时跳过，卡上不提（设计 §4.4）。
+- **保留原版卡内容**：Ptengine 里停止投放；页面恢复成只有原版（单版重新部署，和没做测试时一样）；结论写进本体。判出版本 B 胜出时提醒「会放弃这次提升」。
+- **删除卡内容**：删掉这个 A/B 测试和它的版本 B（不进回收站）；Ptengine 里这条记录随后删除（有记录时；后台删，暂时删不掉会自动再试，不挡 Kumi 这边）；写进本体的结论一起删掉（有结论时）；落地页不受影响。
+- **确认后**：执行前取这次调用的确认记录里卡上的指纹与现在的卡比对，变了不做（`abtest_plan_changed`）；推全 / 保留原版排后台 `lp_abtest_promote`（步骤见 API.md「A/B 测试收尾」），工具等最多 10 秒看结果（推全约 5 分钟，结果里 `end` 是进度）；删除马上做完。
+- **标题与按钮**：「推全 A/B 测试「…」的版本 B」/「推全版本 B」（接着上次：「接着推全」）；「保留原版并结束 A/B 测试「…」」/「保留原版并结束」；「删除 A/B 测试「…」」/「删除测试」（危险色）。
+
+#### 站内触达的确认卡（onsite_publish、onsite_update、onsite_stop、onsite_job、onsite_delete、onsite_ab_end）
+
+发布（开始投放 / 排期）、更新投放（投放中改人群、页面、出现时机、频次、排期、文案，或把在 Ptengine 里被改过的盖回）、停止都对真实访客生效（计划 2026-11-22-ptengine-native Task 29，设计 §9.10，`server/onsite/{tools,publish}.ts`）；停在某一步失败后的接着做 / 放弃（`onsite_job { id, op: retry | discard }`）与删除（`onsite_delete`，只草稿 / 已停止，移到回收站）同样改变投放或删除资产。这五个与下文的 `onsite_ab_end` 都登记在 `tc.forced`：Solo 与免确认名单都不放行。建 / 改草稿（`onsite_draft`：人群、规则、名称）与改创意（`module_edit`）不影响访客，直接执行。连同免确认的 `onsite_draft`、`onsite_report`，八个工具跟着技能 onsite-messaging 按需激活（站内触达的搭建会话；首轮不进、系统提示词不变）。删除：投放中的不能删（先停止）；界面里草稿 / 已停止的走资产的回收站与彻底删除（ConfirmDialog），Ptengine 里的记录在彻底删除时交给后台清理。
+
+- **数据**：`shared/onsite/publish.ts` 的 `OnsitePlan`（`publishPlan` / `updatePlan` / `stopPlan`），文字按看卡的人的界面语言由服务端写好——**与编辑页顶栏「发布… / 更新投放… / 停止…」的对话框是同一份**（正文组件 `src/features/onsite/{PublishCard,UpdateCard,StopCard}.tsx`；MCP Apps 的确认卡也打包它们）。有阻止项（写开关关着、要登录使用、对档案没有编辑权限、前提检查不满足、创意没写或没过发布前检查、规则翻译不了、目标对不上、没有改动……）时不出卡、原因交给模型。
+- **发布卡内容**：每条——形式（弹窗 · 居中 / 悬浮条 · 顶部…）+ 一句文案、人群（名 + 规模；本体里还没有规模指标时只有名字）、页面（逐条）、何时出现（翻译时做的替换如「手机上换成停留 N 秒」如实写出）、频次与之后不再出现、设备、排期（档案时区）、档案 +「曝光计入档案的月投放人数配额」（读到时写本月已用）；企划里批量时列 N 条（各条名字、文案、人群，共用的页面与时机写一次）；出现时机是页面事件时写「开始投放后 Kumi 会重新发布这个页面，加上一小段触发代码」；提醒（同页另有投放中的弹窗、表单 iframe 待确认、文字对比度、套餐没确认到）；底部「影响真实访客」。接着上次失败的发布时写「从那一步接着做」。
+- **更新投放卡**：只列改动（字段、改前 → 改后），人群或页面变了高亮并写「之前的数据保留，之后按新的设置算」；resync 时一行「在 Ptengine 里被改过的…会改回 Kumi 的设置」；没有改动时阻止（`onsite_no_changes`）。
+- **停止卡**：形式、文案、人群；页面事件时写「停止后会重新发布这个页面，去掉触发代码」；「访客不会再看到它，数据保留，之后可以重新开始（再确认一次）」。投放中 / 已排期之外，更新投放停在某一步、发布停在某一步且 Ptengine 里已经建了记录时也出（停止接替那一步）。停止时记一条结论（Task 31）：编辑页对话框里是勾选框「停止时记一条结论」+ 可选备注（默认勾上，旁边写「曝光不到 100 人时不记」）；Agent 的 `onsite_stop` 用户明确要记才带 `conclusion: true`（默认不记）/ `note`，会话的确认卡上同一个勾选框与备注可以直接改（editable `/conclusion`、`/note`，inlineEdit，主按钮不变）；改不了时（已确认、没有权限）只读一行。记不记进指纹（`OnsitePlan.conclusion`，`stopFingerprint` 末尾 `.c1` / `.c0`）：确认的是哪一种就做哪一种。结论尽力而为：没有曝光、曝光不到 100 人、数取不到都不挡停止，回包 `learning` 写记没记上（`small_sample` 时提示「数据太少，这次没记」）。
+- **接着做 / 放弃 / 删除卡**（`OnsitePlan.action` retry / discard / delete，正文组件 `src/features/onsite/ActionCard.tsx`）：这一条的形式、文案、人群 + 会怎样（`facts`：从哪一步接着做、上次停下的原因；放弃回到草稿 / 已停止或恢复成上一次生效的；移到回收站、30 天内可恢复、Ptengine 里的记录彻底删除时一起删）；放弃停在「开始投放」的发布时当场读 Ptengine，在投放或读不到写成阻止项（不出卡）。标题「接着做「…」停下的那一步？」/「接着做」；「放弃「…」这一次的发布 / 更新？」/「放弃」（危险色）；「删除站内触达「…」？」/「移到回收站」（危险色）。
+- **确认后**：执行前取这次调用的确认记录里卡上的指纹，与现在的卡比对，并在状态转换的同一条条件写里核对卡上那一份（创意修订号、人群、规则、名称）——期间变了不做（`onsite_plan_changed`）。之后排后台 `onsite_publish`（编译 → 建 / 更新记录 → 回读核对 → 发布 → 有页面事件时重新部署页面；停止：停投放 → 重新部署），工具等最多 10 秒看结果，各有给模型的 `next`（停在某一步时按这条实际能走的路列出：onsite_job retry / discard、onsite_stop；onsite_draft { id } 看现状时也带）。
+- **标题与按钮**：「开始投放这条站内触达？」/「开始投放」（批量「开始投放 N 条站内触达？」/「开始投放 N 条」，接着上次「接着发布」）；「更新投放中的「…」？」/「更新投放」（resync：「用 Kumi 的设置重新发布」）；「停止投放「…」？」/「停止投放」（危险色）。
+- **界面**：编辑页顶栏右侧状态（草稿 / 发布中 / 已排期 / 投放中 / 更新投放中 / 已停止，停在某一步时标红、点开看进度）+ 主按钮；对话框确认后接着显示进度（`src/features/onsite/PublishProgress.tsx`：逐步打勾，失败写原因并给「重试」与「放弃发布 / 放弃更新」，写明访客看到的有没有变；能停止时顶栏同时给「停止…」）；「在 Ptengine 里被改过」给「用 Kumi 的设置重新发布…」（更新投放卡）与「以 Ptengine 为准更新 Kumi…」（ConfirmDialog，只改 Kumi 自己的设置）。
+
+- **结束可选 A/B（onsite_ab_end，计划 Task 32）**：「保留胜出版本继续投放」= 停测——卡与数据页签「保留『X』继续投放…」的对话框同一份（`OnsitePlan` action `end_ab`，正文用更新投放卡 `UpdateCard`）：改了什么（「A/B 测试」→「结束 A/B 测试，只留『X』继续投放」，两版创意留下版本 B 时多一行「弹窗内容」原文案 → 版本 B 的文案）、第一行是现在的判胜（「『版本 B』胜出：胜率 98%，……」/ 还没判出）、结论会不会写进本体（样本不够不记）、提醒（留下的不是胜出的那一版、还没判出胜者）；「不显示」不能留下（阻止项，引导停止）。forced：Solo、免确认名单都不放行；确认后执行前核对卡上的指纹（期间改过版本 B、规则 → `onsite_plan_changed`）。
+
+#### 区块数据建议卡（lp_block_suggest）
+
+落地页搭建里按区块数据给的改动建议（计划 2026-11-22-ptengine-native Task 16，`server/landing-pages/block-tools.ts`）：不出确认卡（交建议不改页面），结果的 `details` 是 `shared/landing-pages/block-suggestions.ts` 的 `BlockSuggestionsDetails`，在这一步后面挂建议卡（`TOOL_CARDS.lp_block_suggest` → `src/features/landing-pages/editor/block-data/BlockSuggestionsCard.tsx`，与「已新建落地页」卡同一种挂法）。
+
+- **内容**：数据来源一行（设备 · 第 N 版上线以来 / 按页面内容）；每条建议的标题、证据（第几块、哪项、数值、与全页平均或上一版——数字由服务端从区块数据里取，模型只写块 id、指标、跟谁比）、为什么、改动摘要；卡尾一句「用 Kumi 的模型读 Ptengine 的原始数据，不消耗 Ptengine 的 AI 额度。采用后可以撤回，不会自动发布。」
+- **动作**（用户点，不经模型；卡片动作的「只发消息」规则之外的例外，同域名接入卡的「立即检测」）：在编辑器的 AI 面板里时「看改动」（画布上面另开一层只读预览，逐处强调，不写草稿、不动撤销历史）、「采用」（`POST /landing-pages/:id/block-suggestions/adopt`，一笔可撤回修订，toast「已改 · 撤回」）、「撤回」（已采用的）；证据行悬停时在画布上描出那一块。会话页里只给「在编辑器里打开」。状态（已采用 / 已撤回 / 碰到的块改过了）读 `GET /landing-pages/:id/block-suggestions`；碰到的块改过了给「按现在的内容重新给建议」（用技能 landing-page-analysis 再发一次）。用户在对话里说「按第 N 条改」时，模型用 `module_edit` 的 `suggestion: { step, key }` 采用，与卡上的按钮同一笔。「做成 A/B 测试」见 Task 20（建议卡上的按钮）与上面的 A/B 测试工具。
+- **给模型的结果**：一句「建议卡已经显示……不要逐条复述」与每条的标题、改动摘要。
 
 ## 6. 向用户提问（ask_user）
 

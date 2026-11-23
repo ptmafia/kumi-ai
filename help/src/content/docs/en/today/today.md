@@ -63,6 +63,7 @@ The top row of "Today" says "Yesterday 10/24", with one cell per metric below it
 | **Rule alerts** | When an automated rule you created or that alerts you fired in the last 24 hours | "2 campaigns: ROAS below 1.5 for 3 days in a row" · "From your alerts · {time}" |
 | **Goal progress** | When goals and KPIs are behind, over, or met | "ROAS 2.1, still short of the 2.5 goal" · ""November ROAS" · 6 days left · about 2.2 by the end at the current pace" |
 | **Metric changes** | When a key metric yesterday differs clearly from its 7-day average | "Yesterday's spend was ¥24,600, 30% above the 7-day average of ¥18,900" |
+| **On-site message ideas** | After Ptengine is connected and a profile imported: a featured product is running low or a seasonal theme just started, a related Kumi landing page is live on your domain, and that page has no on-site message yet; or the product behind a message created from such a card sells out | "On “CICA trial”, tell all visitors: “CICA Repair Serum is running low”" · "On-site message ideas · Popup · Based on: …"; "“CICA Repair Serum” sold out, but on-site message “Stock reminder” is still promoting it" |
 
 How items are ordered: each one gets a fixed score (0–100), and higher scores come first. Kumi doesn't pick them on the spot.
 
@@ -71,12 +72,14 @@ How items are ordered: each one gets a fixed score (0–100), and higher scores 
 | Connection needs reauthorization (nothing can be fetched until it's fixed) | 95 |
 | Featured product out of stock | 90 |
 | Automated rule has prepared an action | 88 |
+| Product behind an on-site message from an idea card sold out | 86 |
 | Ad landing pages: clicks not reaching the site | 85 |
 | Ad landing pages: bounce rate jumped while ads keep spending | 80 |
 | Goal behind, or going to exceed a limit | 75–85, higher the further off the goal |
 | Metric change | 55–80, higher the further from normal, plus 5 if it got worse |
 | Automated rule alert only | 72 |
 | Featured product running low | 70 |
+| On-site message idea | 62 |
 | Goal met | 35 |
 
 Ties are ordered by category, in the order of the "What appears" table above.
@@ -92,6 +95,7 @@ The bar for a metric change: compared with the 7-day average, yesterday changed 
 | Metric changes | How far yesterday was below (or above) the 7-day average, beyond the usual swing (Kumi only flags changes over 15% that are also more than twice the usual variation) |
 | Rule alerts | Which automated rule's conditions were met; you can pause or edit the rule any time in Automations |
 | Featured product stock | Which featured-product record lists this product; if ads keep promoting it while stock runs out, that budget is wasted |
+| On-site message ideas | Which featured-product record and which low-stock product, or which seasonal theme started on which day. The copy never states a count (stock keeps changing). Kumi only suggests: a draft is created only when you click **Generate draft**, and publishing still needs your confirmation. While the stock alert for the same product (main button **Prepare to pause**) is showing, this card doesn't appear |
 | Goal progress | Which goal your team recorded; Kumi checks progress daily and says whether it's been reached, is over the limit, will go over, or hasn't kept up |
 | Connections to re-authorize | The platform rejected Kumi's authorization; until you reconnect, Kumi can't get any of these numbers |
 | Ad landing pages | Ads haven't slowed down but visitors from the campaign leave faster than usual; or ads got clicks but the site recorded far fewer visits (the page may be down, or the campaign parameter was lost on the way) |
@@ -124,6 +128,9 @@ How campaigns are matched: by the campaign parameter (utm_campaign) actually car
 | **See why** | Sends "Yesterday's spend was …, … above the 7-day average. Why?" to Kumi for analysis |
 | **See what to adjust** | Sends "How is the goal going now? How far off is it, and what should we adjust?" to Kumi |
 | **Prepare to pause** | Shows a confirmation card that prepares all the campaigns on the list to be paused at once; you can untick some, then click allow |
+| **Generate draft** | On-site message idea card: creates an on-site message draft with the card's audience, page and line, and opens the editor once AI has written it. Nothing is published automatically; see [Say different things to different people with on-site messaging](/en/apps/onsite-messaging/) |
+| **Stop it** | When the product behind an on-site message from an idea card sells out: Kumi shows a card to stop that message, and it stops only after you confirm |
+| **Not needed** | On-site message idea card: hides this card for today |
 | **Ready — in Waiting for you** | Replaces the buttons above when every object in a rule alert or landing-page item already has a prepared action in "Waiting for you"; opens "Waiting for you" |
 | **Review and confirm** | Opens the conversation containing the action the rule prepared |
 | **Re-authorize** | Opens the corresponding connection in **Connections** |

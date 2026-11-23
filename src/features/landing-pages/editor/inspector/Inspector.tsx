@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { X } from "lucide-react";
 import type { InspectorTab, LpEditorHandle } from "@ptengine/lp-editor";
 import { Button } from "@/components/ui/button";
@@ -17,7 +18,7 @@ const tabName = (tab: InspectorTab) => (tab === "style" ? t("样式") : tab === 
  * 检视面板（inspectorSlot，静态稿 06 右栏的「样式 / 动画 / 动作 / 设置」）：包画面板外壳，Kumi 把它停靠成画布右边一列（src/styles/base.css）；
  * 内容由这里画——标题栏（元素名 · ×；带 data-pt-panel-handle 让包不再画自己的把手）、四个页签（对这个元素不适用的置灰）、页签内容。
  */
-export function Inspector({ handle, locked, readOnly, busy, tick }: { handle: LpEditorHandle; locked: boolean; readOnly: boolean; busy: boolean; tick: number }) {
+export function Inspector({ handle, locked, readOnly, busy, tick, top }: { handle: LpEditorHandle; locked: boolean; readOnly: boolean; busy: boolean; tick: number; /** 页签内容上方的一块（数据层打开时的「这块的数据」） */ top?: ReactNode }) {
   const view = handle.inspector();
   if (!view.open || !view.tab || !view.targetId) return null;
   const kind = view.targetKind ?? "";
@@ -56,6 +57,7 @@ export function Inspector({ handle, locked, readOnly, busy, tick }: { handle: Lp
       </div>
       {/* 只能查看（查看者、冲突待重载）时页签照样能切、能看，改页面的控件一律不可用 */}
       <fieldset disabled={locked} className="m-0 min-h-0 min-w-0 flex-1 overflow-y-auto border-0 p-0" role="tabpanel">
+        {top}
         <InspectorLocked.Provider value={locked}>
           {view.tab === "style" && <StylePanel handle={handle} tick={tick} readOnly={readOnly} />}
           {view.tab === "animation" && <AnimationPanel handle={handle} />}

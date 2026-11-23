@@ -31,6 +31,13 @@ export const FORM_DESIGNER_NAME = "form-designer";
 export const LP_GENERATION_NAME = "lp-generation";
 /** 照 Figma 还原落地页（与 lp-generation 一起，落地页搭建打开） */
 export const LP_FIGMA_NAME = "lp-figma";
+/** 按上线数据改落地页（区块数据 → 有证据的诊断 → 可撤回的改动；与 lp-generation 一起，落地页搭建打开） */
+export const LP_ANALYSIS_NAME = "landing-page-analysis";
+/**
+ * 站内触达（弹窗 / 悬浮条）创意的做法：落地页搭建的目标是站内触达时（计划 2026-11-22-ptengine-native Task 27，server/engine/target-skills.ts 写 cfg.onsiteCreative），
+ * 落地页这一组换成它（落地页的三份技能用不上，目录也不长）；平时不在目录里，按需加载。
+ */
+export const ONSITE_MESSAGING_NAME = "onsite-messaging";
 /** 企划的三份内置技能（每一幕一份，设计 2026-11-19 §5.2；企划搭建模式打开）：总流程与诉求设计在 plan-messaging */
 export const PLAN_SKILL_NAMES = ["plan-messaging", "plan-outline", "plan-wireframe"] as const;
 /**
@@ -41,7 +48,7 @@ export const PLAN_VARIANT_SKILLS = ["lp-type-site", "lp-type-long-form", "lp-typ
 /** 交互卡片的五个内置技能（docs/superpowers/specs/2026-10-08-interactive-ui-design.md §4） */
 export const INTERACTIVE_SKILL_NAMES = ["kumi-cards", "marketing-dashboard", "channel-preview", "creative-review", "campaign-brief"] as const;
 /** 全部内置技能的名字，含只在 Kumi 搭建里出现的 mcp-creator（用户 / Agent 不能新建或导入同名技能，server/skills.ts） */
-export const ALL_BUILTIN_SKILL_NAMES: readonly string[] = [SKILL_CREATOR_NAME, APP_CREATOR_NAME, INTEGRATION_CREATOR_NAME, MCP_CREATOR_NAME, AGENT_CREATOR_NAME, ONTOLOGY_BUILDER_NAME, ...INTERACTIVE_SKILL_NAMES, FORM_DESIGNER_NAME, LP_GENERATION_NAME, LP_FIGMA_NAME, ...PLAN_SKILL_NAMES, ...PLAN_VARIANT_SKILLS];
+export const ALL_BUILTIN_SKILL_NAMES: readonly string[] = [SKILL_CREATOR_NAME, APP_CREATOR_NAME, INTEGRATION_CREATOR_NAME, MCP_CREATOR_NAME, AGENT_CREATOR_NAME, ONTOLOGY_BUILDER_NAME, ...INTERACTIVE_SKILL_NAMES, FORM_DESIGNER_NAME, LP_GENERATION_NAME, LP_FIGMA_NAME, LP_ANALYSIS_NAME, ...PLAN_SKILL_NAMES, ...PLAN_VARIANT_SKILLS, ONSITE_MESSAGING_NAME];
 /**
  * 是不是平台内置技能（安全复审 M）：名字在内置清单里、且由系统安装（frontmatter.metadata.builtin = "true"）。
  * 只看 metadata 不够——导入的技能可以自己写这个标记（导入时会剥掉，server/skills.ts）。前后端、Kumi 有效配置都用这一个判定。
@@ -52,7 +59,7 @@ export function isBuiltinSkillRecord(s: { name?: unknown; data?: unknown } | nul
 }
 
 /** 决定带哪些内置技能的 Agent 开关（缺省：交互卡片按开，其余按关） */
-export type BuiltinFlags = { skillCreator?: boolean; appCreator?: boolean; sandboxTools?: boolean; integrationCreator?: boolean; ontologyCreator?: boolean; mcpCreator?: boolean; agentCreator?: boolean; interactiveUi?: boolean; planSkills?: readonly string[] } & Partial<Record<ModuleEditorFlag, boolean>>;
+export type BuiltinFlags = { skillCreator?: boolean; appCreator?: boolean; sandboxTools?: boolean; integrationCreator?: boolean; ontologyCreator?: boolean; mcpCreator?: boolean; agentCreator?: boolean; interactiveUi?: boolean; planSkills?: readonly string[]; /** 落地页搭建的目标是站内触达的创意 */ onsiteCreative?: boolean } & Partial<Record<ModuleEditorFlag, boolean>>;
 /** 工作空间条件：sandbox = 配好了执行环境；publish = 平台配好且本工作空间开通了应用发布 */
 export type BuiltinEnv = { sandbox: boolean; publish: boolean };
 
@@ -75,7 +82,7 @@ export const KUMI_BUILTIN_GROUPS: readonly { id: "mcpCreator" | "agentCreator" |
   { id: "mcpCreator", skills: [MCP_CREATOR_NAME] },
   { id: "agentCreator", skills: [AGENT_CREATOR_NAME] },
   { id: "formEditor", skills: [FORM_DESIGNER_NAME] },
-  { id: "landingPageEditor", skills: [LP_GENERATION_NAME, LP_FIGMA_NAME] },
+  { id: "landingPageEditor", skills: [LP_GENERATION_NAME, LP_FIGMA_NAME, LP_ANALYSIS_NAME] },
   { id: "planEditor", skills: PLAN_SKILL_NAMES },
 ];
 
@@ -95,7 +102,8 @@ export const groupActive = (cfg: BuiltinFlags, id: BuiltinGroupId, env: BuiltinE
 /** 这个 Agent 现在带哪些内置技能（顺序固定：技能构建、应用构建、集成构建、本体构建、交互卡片五个；Kumi 接入 MCP 时最后加 mcp-creator） */
 export function builtinNamesFor(cfg: BuiltinFlags, env: BuiltinEnv): string[] {
   const variants = cfg.planEditor === true ? PLAN_VARIANT_SKILLS.filter((n) => cfg.planSkills?.includes(n)) : [];
-  return [...BUILTIN_GROUPS.filter((g) => groupActive(cfg, g.id, env)).flatMap((g) => g.skills), ...KUMI_BUILTIN_GROUPS.filter((g) => cfg[g.id] === true).flatMap((g) => g.skills), ...variants];
+  const kumi = KUMI_BUILTIN_GROUPS.filter((g) => cfg[g.id] === true).flatMap((g) => (g.id === "landingPageEditor" && cfg.onsiteCreative === true ? [ONSITE_MESSAGING_NAME] : g.skills));
+  return [...BUILTIN_GROUPS.filter((g) => groupActive(cfg, g.id, env)).flatMap((g) => g.skills), ...kumi, ...variants];
 }
 
 /** 勾 / 取消一组内置技能 = 改它的开关（勾应用构建 = 打开能做应用，一并打开沙箱） */

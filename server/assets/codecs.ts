@@ -6,12 +6,13 @@ import { skillTitleFromBody } from "../../shared/skill-title.ts";
 import { isBuiltinSkillRecord } from "../../shared/builtin-skills.ts";
 import { pendingOverview } from "../../shared/ontology/changes.ts";
 import { upgradeDef } from "../../shared/ontology/upgrade.ts";
+import { DOMAIN_STATUSES, PTENGINE_REG_STATES } from "../../shared/domains/api.ts";
 
-export const ASSET_KINDS = ["folder", "file", "page", "app", "skill", "agent", "tool", "mcp", "provider", "memory", "conversation", "message", "table", "template", "evalset", "integration", "review", "ontology", "automation", "ui_config", "form", "landing_page", "lp_component", "plan", "design_spec", "ptengine_profile"] as const;
+export const ASSET_KINDS = ["folder", "file", "page", "app", "skill", "agent", "tool", "mcp", "provider", "memory", "conversation", "message", "table", "template", "evalset", "integration", "review", "ontology", "automation", "ui_config", "form", "landing_page", "lp_component", "plan", "design_spec", "ptengine_profile", "domain", "ab_test", "onsite_message"] as const;
 export type AssetKind = (typeof ASSET_KINDS)[number];
 
 /** 对外的资源类型（Resource.kind）：page / file / app 合成 artifact 类型族（data.format 区分），其余与资产类型相同 */
-export type WireKind = "agent" | "skill" | "tool" | "mcp" | "memory" | "provider" | "artifact" | "folder" | "conversation" | "message" | "table" | "template" | "evalset" | "integration" | "review" | "ontology" | "automation" | "ui_config" | "form" | "landing_page" | "lp_component" | "plan" | "design_spec" | "ptengine_profile";
+export type WireKind = "agent" | "skill" | "tool" | "mcp" | "memory" | "provider" | "artifact" | "folder" | "conversation" | "message" | "table" | "template" | "evalset" | "integration" | "review" | "ontology" | "automation" | "ui_config" | "form" | "landing_page" | "lp_component" | "plan" | "design_spec" | "ptengine_profile" | "domain" | "ab_test" | "onsite_message";
 
 export const wireKindOf = (kind: AssetKind): WireKind => (kind === "page" || kind === "file" || kind === "app" ? "artifact" : kind);
 
@@ -61,6 +62,13 @@ export const DETAIL_TABLE: Record<AssetKind, DetailTable> = {
   design_spec: "asset_design_specs",
   // Ptengine 档案（设计 §14、§15）：sid、区域、连接账号、采集域名、加密的档案连接凭证在 ptengine_profiles（server/integrations/ptengine，id = 资产 id）
   ptengine_profile: null,
+  // 客户自定义域名（docs/superpowers/specs/2026-11-22-domains.md §3.2）：主机名、所属档案、状态、检测结果、Ptengine 登记、路径表版本在 domains（server/domains，id = 资产 id，资产名 = 主机名）
+  domain: null,
+  // A/B 测试（计划 2026-11-22-ptengine-native Task 19，设计 §4.5）：来源页面、档案、接口代际、状态、版本 B 草稿（对象存储）在 ab_tests（server/abtests，id = 资产 id，资产名 = 测试名）；
+  // 可见范围跟随来源页面（server/assets/acl.ts、query.ts），自己的可见性 / 授权不起作用、也不能单独分享
+  ab_test: null,
+  // 站内触达（计划 2026-11-22-ptengine-native Task 26，设计 §9）：档案、形式、状态、人群、页面、规则、创意（对象存储）在 onsite_messages（server/onsite，id = 资产 id，资产名 = 这条的名字）
+  onsite_message: null,
 };
 export const CONFIG_KINDS = new Set<AssetKind>(["agent", "skill", "tool", "mcp", "provider", "memory", "integration", "ontology"]);
 /** 明细表带 secret 列的配置类（本体的定义里没有密钥，asset_ontologies 没有 secret 列） */
@@ -106,6 +114,11 @@ export function defaultVisibility(kind: AssetKind, data: any): Visibility {
       return "edit";
     // Ptengine 档案（设计 §15.2）：和系统集成一样，工作空间成员都能用它的数据（本体、Agent 只读），只有管理者能重新连接、移到回收站
     case "ptengine_profile":
+    // 客户域名（设计 2026-11-22-domains §3.8）：看得到就能把页面发上去（发布要求对页面 edit、对域名 view）；改档案、删除要编辑权限
+    case "domain":
+    // 站内触达（设计 §9.13「默认工作空间可见」）：团队都能看到哪些弹窗 / 悬浮条在对访客说话（避免同页同人群重复投放），
+    // 但它直接影响真实访客——改与发布要显式给到编辑权限 + 编辑者以上，与 A/B 测试（跟随页面）、落地页（默认私有）同样不让「人人可改」成为默认
+    case "onsite_message":
       return "view";
     default:
       return "private";
@@ -424,8 +437,28 @@ export function summarize(kind: AssetKind, data: any): Record<string, unknown> {
         colors: (Array.isArray(data?.colors) ? data.colors : []).slice(0, 8).map((c: any) => str(c?.hex)).filter(Boolean),
       };
     case "ptengine_profile":
-      // 列表、⌘K 不读明细：档案编号（sid）、区域、连接状态、主域名（server/integrations/ptengine/profiles.ts 状态变了会重写）
-      return { sid: str(data?.sid), area: str(data?.area), status: data?.status === "reconnect" ? "reconnect" : "connected", domain: str(data?.domain) };
+      // 列表、⌘K 不读明细：档案编号（sid）、区域、连接状态、采集域名（server/integrations/ptengine/profiles.ts profileSummary 是唯一写法，状态 / 采集域名变了会重写）
+      return {
+        sid: str(data?.sid),
+        area: str(data?.area),
+        status: data?.status === "reconnect" ? "reconnect" : "connected",
+        // 采集域名前 20 个（资产列表副标题取第一个、添加域名对话框的档案选择器显示、按域名推荐档案）
+        domains: (Array.isArray(data?.domains) ? data.domains : []).map(str).filter(Boolean).slice(0, 20),
+      };
+    case "domain":
+      // 列表、⌘K 不读明细（shared/domains/api.ts DomainSummary）：Unicode 写法、状态、Ptengine 登记、所属档案（server/domains 状态变了会重写）
+      return {
+        unicode: str(data?.unicode),
+        status: (DOMAIN_STATUSES as readonly string[]).includes(data?.status) ? data.status : "dns_pending",
+        ptengineReg: (PTENGINE_REG_STATES as readonly string[]).includes(data?.ptengineReg) ? data.ptengineReg : "none",
+        profileAssetId: str(data?.profileAssetId) || null,
+      };
+    case "ab_test":
+      // 列表、⌘K 不读明细：来源页面、状态、接口代际（server/abtests/service.ts 状态变了会重写）
+      return { pageId: str(data?.pageId), status: str(data?.status) || "draft", engageVersion: data?.engageVersion === "v5" ? "v5" : "v4" };
+    case "onsite_message":
+      // 列表、⌘K 不读明细：形式、状态、所属档案（server/onsite/service.ts 状态变了会重写）
+      return { form: data?.form === "sticky_bar" ? "sticky_bar" : "popup", status: str(data?.status) || "draft", profileAssetId: str(data?.profileAssetId) || null };
     case "automation":
       // 列表 / 搜索显示计划（「每周一 10:00」）；状态与最近一次在 automations 表
       return { trigger: "time", schedule: data?.schedule ?? null };

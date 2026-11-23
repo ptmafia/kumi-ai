@@ -127,3 +127,10 @@ test("限流等待和段数一起推来时：等待结束前显示等待，结�
   assert.equal(announceText(p, T0 + 1000), "Meta 限流，稍后继续");
   assert.equal(announceText(p, T0 + 4000), "正在从 Meta 取数…");
 });
+
+test("rowLabel 是纯文本：行内代码的反引号、加粗记号不进细条（流式到一半只剩半个反引号也不露出，Task 8 评审 M9）", async () => {
+  const { rowLabel } = await import("../src/features/conversation/workLayout.ts");
+  const row = (text: string) => ({ text, steps: [] }) as never;
+  assert.equal(rowLabel(row("域名 `")), "域名");
+  assert.equal(rowLabel(row("域名 `shop.brand.com` **已添加**。")), "域名 shop.brand.com 已添加");
+});

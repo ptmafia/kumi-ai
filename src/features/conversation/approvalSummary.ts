@@ -5,6 +5,17 @@
  * 不认识的工具返回 null：审批卡照旧显示参数键值表。
  */
 import { standardReadOnlyPlatform } from "../../../shared/connect-first.ts";
+import { publishCardSummary } from "@/features/abtests/PublishCard";
+import type { AbPublishPlan } from "../../../shared/abtests/publish.ts";
+import type { AbStopPlan, AbTrafficPlan } from "../../../shared/abtests/report.ts";
+import { stopCardSummary, trafficCardSummary } from "@/features/abtests/RunningCards";
+import { deleteCardSummary, keepCardSummary, promoteCardSummary } from "@/features/abtests/PromoteCard";
+import { publishCardSummary as onsitePublishSummary } from "@/features/onsite/PublishCard";
+import { updateCardSummary as onsiteUpdateSummary } from "@/features/onsite/UpdateCard";
+import { stopCardSummary as onsiteStopSummary } from "@/features/onsite/StopCard";
+import { actionCardSummary as onsiteActionSummary } from "@/features/onsite/ActionCard";
+import type { OnsitePlan } from "../../../shared/onsite/publish.ts";
+import type { AbDeletePlan, AbKeepPlan, AbPromotePlan } from "../../../shared/abtests/promote.ts";
 import { modulePublishSummary, type ModulePublishPreviewData } from "@/features/modules/ModulePublishPreview";
 import { type IntegrationAction, type IntegrationConfig, type Resource } from "../../../shared/types";
 import { batchVerb } from "../cards/bodies/ontologyActionModel";
@@ -116,7 +127,7 @@ const ACTION_FIELD_LABEL: Record<IntegrationActionField, string> = {
   title: msg("名称"),
   description: msg("说明"),
   method: msg("请求方式"),
-  path: msg("地址"),
+  path: msg("field::地址"),
   input: msg("参数"),
   query: msg("查询参数"),
   effect: msg("读写"),
@@ -320,6 +331,80 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
     const d = preview?.component === "module_publish" && isObj(preview.data) ? (preview.data as Partial<ModulePublishPreviewData>) : null;
     const s = modulePublishSummary(d);
     return { title: s.title, facts: [], code: [], confirm: s.confirm };
+  },
+  // 添加客户自定义域名（server/domains/tools.ts）：正文是 DomainAddPreview（主机名、档案、两条 DNS 记录、Ptengine 登记），标题写主机名，主按钮「添加」
+  domain_add: (a, _resources, preview) => {
+    const d = preview?.component === "domain_add" && isObj(preview.data) ? (preview.data as { unicode?: unknown }) : null;
+    const host = str(d?.unicode) || str(a.host);
+    // 档案在卡上直接「换一个」（inlineEdit），改了主按钮仍是「添加」
+    return { title: host ? t("添加域名 {host}", { host }) : t("添加域名"), facts: [], code: [], confirm: t("添加"), confirmEdited: t("添加"), inlineEdit: true };
+  },
+  // 发布 A/B 测试（server/abtests/tools.ts）：正文是 PublishCard（与编辑器的发布对话框同一份），标题写测试名，主按钮「发布测试」/ 接着上次的「接着发布」
+  abtest_publish: (_a, _resources, preview) => {
+    const d = preview?.component === "abtest_publish" && isObj(preview.data) ? (preview.data as Partial<AbPublishPlan>) : null;
+    const s = publishCardSummary(d ? { name: d.name ?? "", resumeFrom: d.resumeFrom ?? null } : null);
+    return { title: s.title, facts: [], code: [], confirm: s.confirm };
+  },
+  // 放弃一次失败的 A/B 测试发布：删掉 Ptengine 里的草稿、页面恢复只有原版、测试回到草稿
+  abtest_discard: () => ({ title: t("放弃发布 A/B 测试"), facts: [t("删掉 Ptengine 里还没对访客生效的草稿"), t("页面恢复成只有原版"), t("测试回到草稿，版本 B 与设置都留着")], code: [], confirm: t("放弃发布") }),
+  // 测试中改流量 / 停止（server/abtests/tools.ts，Task 23）：正文是 TrafficCard / StopCard（与面板上的对话框同一份）
+  abtest_traffic: (_a, _resources, preview) => {
+    const d = preview?.component === "abtest_traffic" && isObj(preview.data) ? (preview.data as Partial<AbTrafficPlan>) : null;
+    const s = trafficCardSummary(d ? { name: d.name ?? "" } : null);
+    return { title: s.title, facts: [], code: [], confirm: s.confirm };
+  },
+  abtest_stop: (_a, _resources, preview) => {
+    const d = preview?.component === "abtest_stop" && isObj(preview.data) ? (preview.data as Partial<AbStopPlan>) : null;
+    const s = stopCardSummary(d ? { name: d.name ?? "" } : null);
+    return { title: s.title, facts: [], code: [], confirm: s.confirm, tone: "danger" as const };
+  },
+  // A/B 测试收尾（server/abtests/tools.ts，Task 24）：正文是 PromoteCard / KeepCard / DeleteCard（与测试面板上的对话框同一份）
+  abtest_promote: (_a, _resources, preview) => {
+    const d = preview?.component === "abtest_promote" && isObj(preview.data) ? (preview.data as Partial<AbPromotePlan>) : null;
+    const s = promoteCardSummary(d ? { name: d.name ?? "", resumeFrom: d.resumeFrom ?? null } : null);
+    return { title: s.title, facts: [], code: [], confirm: s.confirm };
+  },
+  abtest_keep_original: (_a, _resources, preview) => {
+    const d = preview?.component === "abtest_keep_original" && isObj(preview.data) ? (preview.data as Partial<AbKeepPlan>) : null;
+    const s = keepCardSummary(d ? { name: d.name ?? "", resumeFrom: d.resumeFrom ?? null } : null);
+    return { title: s.title, facts: [], code: [], confirm: s.confirm };
+  },
+  abtest_delete: (_a, _resources, preview) => {
+    const d = preview?.component === "abtest_delete" && isObj(preview.data) ? (preview.data as Partial<AbDeletePlan>) : null;
+    const s = deleteCardSummary(d ? { name: d.name ?? "" } : null);
+    return { title: s.title, facts: [], code: [], confirm: s.confirm, tone: "danger" as const };
+  },
+  // 站内触达（server/onsite/tools.ts，Task 29）：正文是 PublishCard / UpdateCard / StopCard（与编辑页的对话框同一份）
+  onsite_publish: (_a, _resources, preview) => {
+    const d = preview?.component === "onsite_publish" && isObj(preview.data) ? (preview.data as Partial<OnsitePlan>) : null;
+    const s = onsitePublishSummary(d ? { items: d.items ?? [], resumeFrom: d.resumeFrom ?? null } : null);
+    return { title: s.title, facts: [], code: [], confirm: s.confirm };
+  },
+  onsite_update: (_a, _resources, preview) => {
+    const d = preview?.component === "onsite_update" && isObj(preview.data) ? (preview.data as Partial<OnsitePlan>) : null;
+    const s = onsiteUpdateSummary(d ? { items: d.items ?? [], resync: !!d.resync } : null);
+    return { title: s.title, facts: [], code: [], confirm: s.confirm };
+  },
+  onsite_stop: (_a, _resources, preview) => {
+    const d = preview?.component === "onsite_stop" && isObj(preview.data) ? (preview.data as Partial<OnsitePlan>) : null;
+    const s = onsiteStopSummary(d ? { items: d.items ?? [] } : null);
+    // 「记一条结论」在卡上直接勾（inlineEdit），改了主按钮仍是「停止投放」
+    return { title: s.title, facts: [], code: [], confirm: s.confirm, confirmEdited: s.confirm, inlineEdit: true, tone: "danger" as const };
+  },
+  onsite_ab_end: (_a, _resources, preview) => {
+    const d = preview?.component === "onsite_ab_end" && isObj(preview.data) ? (preview.data as Partial<OnsitePlan>) : null;
+    const s = onsiteUpdateSummary(d ? { items: d.items ?? [], resync: false, action: "end_ab", ab: d.ab } : null);
+    return { title: s.title, facts: [], code: [], confirm: s.confirm };
+  },
+  onsite_job: (a, _resources, preview) => {
+    const d = preview?.component === "onsite_job" && isObj(preview.data) ? (preview.data as Partial<OnsitePlan>) : null;
+    const s = onsiteActionSummary({ action: d?.action ?? (a.op === "discard" ? "discard" : "retry"), items: d?.items ?? [] });
+    return { title: s.title, facts: [], code: [], confirm: s.confirm, ...(s.danger ? { tone: "danger" as const } : {}) };
+  },
+  onsite_delete: (_a, _resources, preview) => {
+    const d = preview?.component === "onsite_delete" && isObj(preview.data) ? (preview.data as Partial<OnsitePlan>) : null;
+    const s = onsiteActionSummary({ action: "delete", items: d?.items ?? [] });
+    return { title: s.title, facts: [], code: [], confirm: s.confirm, tone: "danger" as const };
   },
   // 改已发布落地页的代码标签（module_edit { code }，server/modules/tools.ts）：同一种确认卡（ModulePublishPreview，action code）；别的 module_edit 不用确认
   module_edit: (_a, _resources, preview) => {

@@ -120,7 +120,13 @@ type Props = {
    * 发出去的消息前面带上「学一下：」（调用方拼，learnPrefix）——标签只是给不知道能这么说的人看的，意思仍由 Kumi 理解
    */
   learn?: { value: boolean; onChange: (on: boolean) => void };
+  /**
+   * 宿主声明的上下文标签（落地页编辑器的 AI 面板看 A/B 测试的版本 B 时「版本 B」）：和引用标签同一种样子，不能删——
+   * 它说明的是编辑器的状态（换到原版就没了），随消息结构化地带上，不进正文
+   */
+  context?: ComposerContextChip | null;
 };
+export type ComposerContextChip = { label: string; title: string; icon?: LucideIcon };
 /**
  * 菜单就地换一层（「+ → 创建」「这条消息的设置 → 思考等级」）：换完把焦点放到新一层的第一项（方向键接着能用）。
  * 不用侧弹的子菜单——窄屏（390）上侧弹会出到屏幕外。
@@ -397,7 +403,8 @@ export function Composer(p: Props) {
   const plusLabel = buildOptions.length ? t("添加附件、引用资产、使用技能，或让 Kumi 搭") : t("添加附件、引用资产、使用技能或模板");
   const plusMenu = !!p.onAttach || !!p.onAddReference || commands.length > 0 || canAskOther || buildOptions.length > 0 || !!p.learn;
   const learnOn = !!p.learn?.value;
-  const chips = !!chosen || references.length > 0 || attachments.length > 0 || !!buildChosen || learnOn;
+  const chips = !!chosen || references.length > 0 || attachments.length > 0 || !!buildChosen || learnOn || !!p.context;
+  const ContextIcon = p.context?.icon;
   const BuildChipIcon = buildChosen ? buildIcon(buildChosen.id) : Hammer;
   const buildChipLabel = buildChosen ? (p.build?.chip?.label ?? buildChosen.label) : "";
   /** 取消「让 Kumi 搭」：标签的 × 卸载了，焦点回到输入框（不落到 <body>） */
@@ -518,6 +525,13 @@ export function Composer(p: Props) {
       )}
       {chips && (
         <div className="mb-2 flex flex-wrap items-center gap-1.5" data-composer-chips>
+          {p.context && (
+            <span data-composer-chip="context" title={p.context.title} className={cn(CHIP, "border-accent-ink/30 bg-accent-soft text-accent-ink")}>
+              {ContextIcon && <ContextIcon className="size-3.5 shrink-0" aria-hidden />}
+              <span className="min-w-0 truncate">{p.context.label}</span>
+              <span className="sr-only">{p.context.title}</span>
+            </span>
+          )}
           {buildChosen && (
             <span
               data-composer-chip="build"

@@ -69,7 +69,7 @@ export function DeleteWorkspaceDialog({ open, onClose, workspace, refresh }: { o
     setBusy(true);
     setError(null);
     try {
-      const r = await api<{ deleted: { id: string; name: string }; next: { id: string; name: string } }>(`/workspaces/${encodeURIComponent(workspace.id)}`, {
+      const r = await api<{ deleted: { id: string; name: string }; next: { id: string; name: string }; ptengineRecordsLeft?: number }>(`/workspaces/${encodeURIComponent(workspace.id)}`, {
         method: "DELETE",
         body: JSON.stringify({ confirmName: typed }),
       });
@@ -80,6 +80,8 @@ export function DeleteWorkspaceDialog({ open, onClose, workspace, refresh }: { o
       onClose();
       setTyped("");
       toast.success(t("已删除工作空间「{name}」", { name: r.deleted.name }));
+      // A/B 测试在 Ptengine 里的记录没能全删（Ptengine 暂时不可用、档案要重新连接……）：告诉用户可以在 Ptengine 里删
+      if (r.ptengineRecordsLeft) toast.info(t("还有 {n} 条 A/B 测试或站内触达的记录留在 Ptengine 里（都已停止或还是草稿，不影响访客），可以在 Ptengine 里删除", { n: r.ptengineRecordsLeft }), { duration: 12_000 });
     } catch (e) {
       // 服务端拒绝（名称不一致、有运行在跑、订阅还在续费…）：原因写在弹窗里，弹窗不关
       setError(t("删除失败：{error}", { error: (e as Error).message }));
@@ -104,7 +106,7 @@ export function DeleteWorkspaceDialog({ open, onClose, workspace, refresh }: { o
             <DeleteWorkspaceBody name={workspace.name} typed={typed} onType={(v) => (setTyped(v), setError(null))} error={error} busy={busy} />
           </DialogBody>
           <DialogFooter>
-            <Button type="button" variant="secondary" disabled={busy} onClick={close}>
+            <Button variant="secondary" disabled={busy} onClick={close}>
               {t("取消")}
             </Button>
             <Button type="submit" variant="danger" disabled={busy || !ok}>

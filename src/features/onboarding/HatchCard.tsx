@@ -4,7 +4,7 @@
  * （约 1.3 秒，减少动态效果时直接出现），每格写清现在就有还是接上后亮起；主按钮「就用这个，接上 X」把定下界面和点亮第一格合成一步，
  * 次要出口：改一改（说一句话改）、换个平台、先用示例数据看看、以后再接。确认过以后只留结果（名字是文字，不再播动画）。
  */
-import { useState, type CSSProperties } from "react";
+import { useId, useState, type CSSProperties } from "react";
 import { Plus } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -73,6 +73,7 @@ function Preview({ hatch, animate }: { hatch: Hatch; animate: boolean }) {
 
 export function HatchCard({ hatch, ob, active }: { hatch: Hatch; ob: OnboardingApi | null; active: boolean }) {
   const [name, setName] = useState(hatch.name);
+  const formId = useId();
   const src = planSource(hatch);
   const busy = ob?.busy ?? null;
   const ready = !!name.trim() && !busy && !!ob?.canSend;
@@ -84,6 +85,7 @@ export function HatchCard({ hatch, ob, active }: { hatch: Hatch; ob: OnboardingA
     <section data-hatch-card aria-label={t("hatch::你的 Kumi · {role}", { role: roleName })} className="flex min-w-0 flex-col gap-3 rounded-xl border border-border-soft bg-surface px-4 py-3">
       {active && ob ? (
         <form
+          id={formId}
           className="flex min-w-0 flex-col gap-1"
           onSubmit={(e) => {
             e.preventDefault();
@@ -107,7 +109,7 @@ export function HatchCard({ hatch, ob, active }: { hatch: Hatch; ob: OnboardingA
       {active && ob && (
         <div className="flex flex-col gap-2">
           <ChipRow label={t("hatch::就用这个吗")}>
-            <Chip primary label={primary} busy={busy === "platform"} disabled={!ready} onClick={() => go("platform")} />
+            <Chip primary label={primary} busy={busy === "platform"} disabled={!ready} form={formId} />
             {/* 在对话里接的来源：也能先上传一份导出的表格，和主按钮放在一起 */}
             {src.chat && <Chip label={t("上传表格")} busy={busy === "upload"} disabled={!ready} onClick={() => go("upload")} />}
             <Chip label={t("改一改")} busy={busy === "edit"} disabled={!ready} onClick={() => go("edit")} />

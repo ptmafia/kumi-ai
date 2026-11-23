@@ -12,6 +12,8 @@ export type ModulePublishPreviewData = {
   url?: string;
   summary: string[];
   blocking: string[];
+  /** 发到客户域名时：域名与它预览时绑的档案（服务端执行前比对，界面不显示） */
+  domain?: { id: string; profileAssetId: string | null };
 };
 
 /**
@@ -67,5 +69,18 @@ export function modulePublishSummary(d: Partial<ModulePublishPreviewData> | null
   if (d?.action === "pause") return { title: name ? t("暂停「{name}」", { name }) : t("module::暂停"), confirm: t("module::暂停") };
   if (d?.action === "resume") return { title: name ? t("恢复「{name}」", { name }) : t("module::恢复"), confirm: t("module::恢复") };
   if (d?.action === "code") return { title: name ? t("更新「{name}」的线上代码", { name }) : t("更新线上代码"), confirm: t("更新代码") };
+  // 发布：标题带目标地址（主机 + 路径，不写协议），一眼看出发到哪
+  const target = addressOf(d?.url);
+  if (target) return { title: name ? t("发布「{name}」到 {target}", { name, target }) : t("发布到 {target}", { target }), confirm: t("module::发布") };
   return { title: name ? t("发布「{name}」", { name }) : t("module::发布"), confirm: t("module::发布") };
+}
+
+/** 地址的主机 + 路径（去掉协议与结尾的 /）；不是网址时空 */
+function addressOf(url: string | undefined): string {
+  try {
+    const u = new URL(String(url ?? ""));
+    return `${u.host}${u.pathname.replace(/\/+$/, "")}`;
+  } catch {
+    return "";
+  }
 }

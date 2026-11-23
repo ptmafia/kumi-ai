@@ -710,10 +710,11 @@
   overflow: hidden !important;
 }
 [data-lp-canvas-mount] > [data-pt-panel] {
-  left: 100% !important;
-  top: 0 !important;
+  /* 区块数据层打开时：停在数据条那一栏外侧（--lp-lane-w），并往上补齐画布上方那一条的高度（--lp-strip-h），仍占满整列 */
+  left: calc(100% + var(--lp-lane-w, 0px)) !important;
+  top: calc(-1 * var(--lp-strip-h, 0px)) !important;
   width: var(--lp-inspector-w, 300px) !important;
-  height: 100% !important;
+  height: calc(100% + var(--lp-strip-h, 0px)) !important;
   max-height: none !important;
   border: 0 !important;
   border-left: 1px solid var(--color-divider) !important;
@@ -721,9 +722,35 @@
   box-shadow: none !important;
   background: var(--color-surface) !important;
 }
+/*
+ * 区块数据层的专注布局（editor/block-data）：只看焦点那一帧。另一端的帧、编辑器另外加的任意预览帧（任意数量 / 宽度）连同它们的帧栏一律隐藏——
+ * 相机只能把相邻一帧推出视野，预览帧排在手机帧右边时推不出去，所以按帧统一隐藏，不靠位置。关掉数据层即恢复。
+ */
+[data-lp-canvas-mount][data-lp-focus-only="pc"] [data-pt-frame]:not([data-pt-frame="pc"]),
+[data-lp-canvas-mount][data-lp-focus-only="pc"] [data-pt-frame-bar]:not([data-pt-frame-bar="pc"]),
+[data-lp-canvas-mount][data-lp-focus-only="mobile"] [data-pt-frame]:not([data-pt-frame="mobile"]),
+[data-lp-canvas-mount][data-lp-focus-only="mobile"] [data-pt-frame-bar]:not([data-pt-frame-bar="mobile"]),
+[data-lp-canvas-mount][data-lp-focus-only] [data-pt-preview-frame],
+[data-lp-canvas-mount][data-lp-focus-only] [data-pt-preview-bar] {
+  visibility: hidden !important;
+}
 [data-lp-canvas-mount] > [data-pt-panel] > [data-pt-panel-handle] {
   display: none !important;
 }
 [data-lp-canvas-mount] > [data-pt-panel] [data-pt-panel-handle] {
   cursor: default !important;
+}
+/*
+ * 站内触达的弹窗画布（editor/onsite，计划 2026-11-22-ptengine-native Task 27）：帧透明，底下是目标页面的底图（OnsiteBackdrop），
+ * 弹窗 / 悬浮条（帧里的信封外壳）按真实尺寸叠在页面上。
+ */
+[data-lp-onsite-canvas] [data-pt-frame] {
+  background: transparent !important;
+}
+/* 「看改动」的预览层（block-data/previewCanvas.ts）：与用户画布同一套专注布局——只露焦点那一帧 */
+[data-lp-preview-canvas][data-lp-focus-only="pc"] [data-pt-frame]:not([data-pt-frame="pc"]),
+[data-lp-preview-canvas][data-lp-focus-only="pc"] [data-pt-frame-bar]:not([data-pt-frame-bar="pc"]),
+[data-lp-preview-canvas][data-lp-focus-only="mobile"] [data-pt-frame]:not([data-pt-frame="mobile"]),
+[data-lp-preview-canvas][data-lp-focus-only="mobile"] [data-pt-frame-bar]:not([data-pt-frame-bar="mobile"]) {
+  visibility: hidden !important;
 }

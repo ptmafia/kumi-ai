@@ -225,5 +225,6 @@ const dict: Record<string, string> = {
   "结果不完整：{platform} 有 {days} 天的数据这次没取到（平台报错），比率只按取到的部分算，可能和全量有出入（不一定偏小）": "Incomplete result: {days} days of {platform} data could not be fetched this time (platform error); the ratio is calculated only from what was fetched and may differ from the full value (not necessarily lower)",
   "结果不完整：{platform} 有一部分数据这次没取到（平台超时），比率只按取到的部分算，可能和全量有出入（不一定偏小）": "Incomplete result: part of the {platform} data could not be fetched this time (platform timeout); the ratio is calculated only from what was fetched and may differ from the full value (not necessarily lower)",
   "结果不完整：{platform} 有一部分数据这次没取到（平台报错），比率只按取到的部分算，可能和全量有出入（不一定偏小）": "Incomplete result: part of the {platform} data could not be fetched this time (platform error); the ratio is calculated only from what was fetched and may differ from the full value (not necessarily lower)",
+  "这条规则看的是现在的累计数，没有按天的历史，没法按过去 30 天回测；{now}": "This rule looks at current cumulative numbers with no day-by-day history, so it can't be backtested over the past 30 days; {now}",
 };
 export default dict;

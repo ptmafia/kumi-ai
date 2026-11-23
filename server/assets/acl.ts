@@ -5,13 +5,15 @@
 //   2. 工作空间所有者角色（非 API Key）：配置类资产与非私有内容 manage——别人的私有内容同样看不到（隐私优先）；
 //   3. visibility（对全体成员）：view / edit；
 //   4. 本资产及所有上级目录上给这个用户的授权；上级目录的所有者、上级目录的可见性同样向下生效。
+// 例外：A/B 测试（ab_test）的权限就是它的来源落地页的权限（设计 2026-11-22-ptengine-native §4.5「可见范围跟随页面」）——看不到页面就看不到测试，
+// 能改页面才能改测试；页面在回收站里时测试谁也看不到（系统维护除外）。测试自己的所有者、可见性、授权都不起作用（分享被拦，server/assets/repo.ts）。
 // 封顶：查看者（viewer）最多 view；API Key 按其角色（editor 最多 edit），限定了 Agent 的 Key 只能看到范围内的 Agent 及其会话。
 //
 // 上级目录来自闭包表 asset_paths（server/assets/paths.ts）：一批资产的权限固定 2 次查询（祖先 + 授权），与资产数、目录深度无关。
 // 列表的数据库侧过滤（server/assets/query.ts）与这里是同一套规则的 SQL 版本，tests/assets-scale.test.ts 逐条对照。
-import { In } from "typeorm";
+import { In, IsNull } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { AssetGrants, AssetPaths, type AssetRow } from "../db/entities.ts";
+import { AbTests, AssetGrants, AssetPaths, Assets, type AssetRow } from "../db/entities.ts";
 import type { Context } from "../store";
 
 export const LEVELS = ["none", "view", "edit", "manage"] as const;
@@ -87,10 +89,35 @@ async function grantsOn(ctx: Context, ids: string[]): Promise<Map<string, Level>
   return out;
 }
 
+/** 一批 A/B 测试各自来源落地页上的权限（页面不在、在回收站里 → none） */
+async function abTestLevels(ctx: Context, tests: AclAsset[]): Promise<Map<string, Level>> {
+  const out = new Map<string, Level>();
+  const pageOf = new Map<string, string>();
+  for (let i = 0; i < tests.length; i += 500)
+    for (const t of await repo(AbTests).find({ where: { id: In(tests.slice(i, i + 500).map((x) => x.id)) }, select: { id: true, pageId: true } })) pageOf.set(t.id, t.pageId);
+  const pageIds = [...new Set(pageOf.values())];
+  const pages: AclAsset[] = [];
+  for (let i = 0; i < pageIds.length; i += 500)
+    pages.push(...(await repo(Assets).find({ where: { id: In(pageIds.slice(i, i + 500)), kind: "landing_page", deletedAt: IsNull() }, select: { id: true, kind: true, ownerId: true, visibility: true, summary: true } })));
+  const levels = await permissionsOf(ctx, pages);
+  for (const t of tests) {
+    const page = pageOf.get(t.id);
+    out.set(t.id, page ? (levels.get(page) ?? "none") : "none");
+  }
+  return out;
+}
+
 /** 批量计算：列表、bootstrap、分页的当前页 */
 export async function permissionsOf(ctx: Context, rows: AclAsset[]): Promise<Map<string, Level>> {
   const out = new Map<string, Level>();
   if (!rows.length) return out;
+  // A/B 测试：权限跟随来源落地页（见文件头），其余资产按下面的规则
+  const tests = rows.filter((r) => r.kind === "ab_test");
+  if (tests.length) {
+    for (const [id, l] of await abTestLevels(ctx, tests)) out.set(id, l);
+    rows = rows.filter((r) => r.kind !== "ab_test");
+    if (!rows.length) return out;
+  }
   const ancestors = await ancestorsOf(rows.map((r) => r.id));
   const grants = await grantsOn(ctx, [...new Set([...rows.map((r) => r.id), ...[...ancestors.values()].flat().map((a) => a.ancestorId)])]);
   for (const a of rows) {

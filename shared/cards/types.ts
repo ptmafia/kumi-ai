@@ -429,8 +429,15 @@ export type PreviewView = {
    *  ui_config：修改界面（update_ui_config，data 是 shared/ui-config.ts 的 UiConfigCardData：侧栏与首页「今天」的迷你前后对比）；
    *  ontology_sync：把数据同步到 Kumi（sync_data，data 是 shared/ontology/sync-card.ts 的 SyncCardData：同步什么、回填多久、条数与容量、之后怎么更新）；
  *  learn：学一下（save_learnings，data 是 shared/learn.ts 的 LearnCardData：学到的 N 条，勾选框改参数 skip）；
- *  module_publish：发布 / 暂停 / 恢复表单或落地页（module_publish，data 是 server/modules/tools.ts 的 { assetId, module, name, action, note?, url?, summary, blocking }） */
-  component: PreviewComponent | "review" | "app_publish" | "ontology_changes" | "ontology_enable_action" | "ontology_rule" | "integration_save" | "benchmark_save" | "ontology_publish" | "automation" | "agent_save" | "external_signals" | "ui_config" | "ontology_sync" | "learn" | "module_publish";
+ *  module_publish：发布 / 暂停 / 恢复表单或落地页（module_publish，data 是 server/modules/tools.ts 的 { assetId, module, name, action, note?, url?, summary, blocking }）；
+ *  domain_add：添加客户自定义域名（domain_add，data 是 shared/domains/agent-card.ts 的 DomainAddPreviewData：主机名、档案、两条 DNS 记录、Ptengine 登记情况）；
+ *  abtest_publish：发布 A/B 测试（abtest_publish，data 是 shared/abtests/publish.ts 的 AbPublishPlan：改了哪几块、并集重新发布、档案、比例、目标、提醒；与界面的发布对话框同一份）；
+ *  abtest_promote / abtest_keep_original / abtest_delete：推全版本 B / 保留原版并结束 / 删除测试（data 是 shared/abtests/promote.ts 的 AbPromotePlan / AbKeepPlan / AbDeletePlan；与界面的对话框同一份）；
+ *  onsite_publish / onsite_update / onsite_stop：发布 / 更新投放 / 停止站内触达（data 是 shared/onsite/publish.ts 的 OnsitePlan：形式 + 一句文案、人群、页面、时机、频次、排期、档案、配额；
+ *  批量列 N 条；更新只列改动、人群 / 页面高亮；与编辑页的对话框同一份）；
+ *  onsite_job / onsite_delete：停在某一步失败后接着做 / 放弃、删除草稿或已停止的站内触达（同一个 OnsitePlan，action retry / discard / delete，正文是 facts）；
+ *  onsite_ab_end：结束站内触达的可选 A/B、留下一版继续投放（Task 32；同一个 OnsitePlan，action end_ab，正文同更新投放卡：改了什么 + 判胜结论与结论记不记） */
+  component: PreviewComponent | "review" | "app_publish" | "ontology_changes" | "ontology_enable_action" | "ontology_rule" | "integration_save" | "benchmark_save" | "ontology_publish" | "automation" | "agent_save" | "external_signals" | "ui_config" | "ontology_sync" | "learn" | "module_publish" | "domain_add" | "abtest_publish" | "abtest_traffic" | "abtest_stop" | "abtest_promote" | "abtest_keep_original" | "abtest_delete" | "onsite_publish" | "onsite_update" | "onsite_stop" | "onsite_job" | "onsite_delete" | "onsite_ab_end";
   data: Record<string, unknown>;
   impact: { label: string; value: unknown; format?: PreviewImpactFormat; failed?: boolean }[];
   editable: string[];

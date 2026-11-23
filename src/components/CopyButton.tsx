@@ -20,7 +20,6 @@ export function CopyButton({ text, label = t("复制"), className, labelClassNam
   const [done, setDone] = useState(false);
   return (
     <Button
-      type="button"
       variant="ghost"
       size="sm"
       className={className}

@@ -8,6 +8,7 @@
  * 交给 reducer 判断是否过期；订阅的依赖数组包含 epoch，所以"重新连接"（重新 load() 触发 reset）
  * 即使 activeRun 没变也会重新以 after=0 订阅一次，回放期间的审批与流式文本才能被重建。
  */
+import type { EditorContext } from "../../../shared/editor-context.ts";
 import { uiConfigApplied } from "@/features/ui-config/live";
 import { emitModuleEdited, markHandoffArrival, takeFollow } from "@/features/modules/moduleEvents";
 import { go } from "@/app/useRoute";
@@ -57,7 +58,10 @@ export const LOST_MESSAGE: Record<Exclude<RunEventsLostReason, "ended">, string>
   notFound: t("找不到这次运行，可以重新连接查看最新状态。"),
 };
 
-export function useRunStream(opts: { sessionId: string; onFinished: () => void; onArtifactCreated: () => void; onReviewUpdated?: () => void; onBuild?: (build: Session["build"]) => void }) {
+/**
+ * editorContext：宿主（落地页编辑器的 AI 面板）声明的编辑器上下文，随每条消息（普通、斜杠命令、编辑重发）带上（shared/editor-context.ts）
+ */
+export function useRunStream(opts: { sessionId: string; onFinished: () => void; onArtifactCreated: () => void; onReviewUpdated?: () => void; onBuild?: (build: Session["build"]) => void; editorContext?: EditorContext | null }) {
   const { sessionId } = opts;
   const [live, dispatch] = useReducer(liveReducer, initialLive([], null));
   const cbs = useRef(opts);
@@ -218,9 +222,10 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
   const send = useCallback(
     async (input: string, attachments?: AttachmentRef[], references?: ReferenceRef[], reasoningLevel?: string | null, mention?: MentionRef | null): Promise<SendResult> => {
       // 附件（已预先上传好的）、引用、点名随这条消息乐观显示，请求里只带 upload id、资产 id 与 Agent id
-      dispatch({ type: "sending", input, ...(attachments?.length ? { attachments } : {}), ...(references?.length ? { references } : {}), mention: mention ?? null });
+      const editorContext = cbs.current.editorContext ?? null;
+      dispatch({ type: "sending", input, ...(attachments?.length ? { attachments } : {}), ...(references?.length ? { references } : {}), mention: mention ?? null, editorB: editorContext?.view === "b" });
       try {
-        const r = await post<Started>(`/sessions/${sessionId}/runs`, runBody(input, { attachments, references, reasoningLevel, agentId: mention?.id }));
+        const r = await post<Started>(`/sessions/${sessionId}/runs`, runBody(input, { attachments, references, reasoningLevel, agentId: mention?.id, editorContext }));
         dispatch({ type: "sent", runId: r.runId, input, ...queuedOf(r) });
         return { ok: true };
       } catch (e) {
@@ -237,9 +242,10 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
       display: string,
       o: { attachments?: AttachmentRef[]; references?: ReferenceRef[]; reasoningLevel?: string | null; mention?: MentionRef | null } = {},
     ): Promise<SendResult> => {
-      dispatch({ type: "sending", input: display, ...(o.attachments?.length ? { attachments: o.attachments } : {}), ...(o.references?.length ? { references: o.references } : {}), mention: o.mention ?? null });
+      const editorContext = cbs.current.editorContext ?? null;
+      dispatch({ type: "sending", input: display, ...(o.attachments?.length ? { attachments: o.attachments } : {}), ...(o.references?.length ? { references: o.references } : {}), mention: o.mention ?? null, editorB: editorContext?.view === "b" });
       try {
-        const r = await post<Started>(`/sessions/${sessionId}/runs`, runBody(body, { ...o, agentId: o.mention?.id }));
+        const r = await post<Started>(`/sessions/${sessionId}/runs`, runBody(body, { ...o, agentId: o.mention?.id, editorContext }));
         dispatch({ type: "sent", runId: r.runId, input: display, ...queuedOf(r) });
         return { ok: true };
       } catch (e) {
@@ -317,9 +323,10 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
    */
   const resend = useCallback(
     async (entryId: string, input: string | undefined, display: string, o: { agentId?: string | null; mention?: MentionRef | null } = {}): Promise<SendResult> => {
-      dispatch({ type: "sending", input: display, mention: o.mention ?? null });
+      const editorContext = cbs.current.editorContext ?? null;
+      dispatch({ type: "sending", input: display, mention: o.mention ?? null, editorB: editorContext?.view === "b" });
       try {
-        const r = await post<{ runId: string }>(`/sessions/${sessionId}/resend`, { entryId, ...(input === undefined ? {} : { input }), ...(o.agentId !== undefined ? { agentId: o.agentId } : {}) });
+        const r = await post<{ runId: string }>(`/sessions/${sessionId}/resend`, { entryId, ...(input === undefined ? {} : { input }), ...(o.agentId !== undefined ? { agentId: o.agentId } : {}), ...(editorContext ? { editorContext } : {}) });
         dispatch({ type: "sent", runId: r.runId, input: display });
         return { ok: true };
       } catch (e) {

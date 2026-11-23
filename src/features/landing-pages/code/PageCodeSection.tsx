@@ -18,6 +18,8 @@ import { applyLine, displayName, identityOf, moveItem, newSnippet, snippetIssue,
 import { SnippetForm } from "./SnippetForm";
 import { SnippetList } from "./SnippetList";
 import { useCodeList } from "./useCodeList";
+import { PtengineTagRow } from "./PtengineTagRow";
+import { useDomainList } from "@/features/domains/DomainList";
 
 /**
  * 编辑器左栏「代码」里的代码标签（设计 §7）：上面只读列出从文件夹继承来的（来自哪个文件夹）+ 逐条「本页启用」开关（关掉 = 本页停用，
@@ -25,7 +27,7 @@ import { useCodeList } from "./useCodeList";
  * 改了即时生效：已发布的页面当场更新（不用重新发布）；还没发布的页面发布时带上。每个动作立即保存、写串行、失败只撤回那一个。
  * 保存让修订号 +1（与 SEO 设置同一种「草稿以外的设置改动」）：发给打开着的编辑器接上修订号，草稿保存不会因此冲突。
  */
-export function PageCodeSection({ pageId, locked }: { pageId: string; locked: boolean }) {
+export function PageCodeSection({ pageId, locked, domainId }: { pageId: string; locked: boolean; /** 页面记着的客户域名（Ptengine 追踪代码那一行） */ domainId?: string | null }) {
   const [view, setView] = useState<PageCodeView | null>(null);
   const [state, setState] = useState<"loading" | "error" | "ready">("loading");
   const [loadError, setLoadError] = useState("");
@@ -181,6 +183,12 @@ export function PageCodeSection({ pageId, locked }: { pageId: string; locked: bo
     <div className="flex flex-col gap-4 px-3 py-3" data-lp-page-code>
       <p className="m-0 text-micro text-ink-3">{published ? t("跟踪代码、像素、聊天插件等放在这里。页面已发布：改了立即对线上生效，不用重新发布。") : t("跟踪代码、像素、聊天插件等放在这里，页面发布后带上。编辑器和预览里不执行。")}</p>
 
+      {/* 页面在 Kumi 托管地址（/s/）上：页面跑在沙箱（不透明源）里，代码标签读写不了 Cookie；发到客户域名后不显示 */}
+      {view.address.kumi && <KumiHostCookieNote url={view.address.url} />}
+
+      {/* 页面发在绑了档案的客户域名上：发布时自动带上档案的追踪代码（只读一行，不用在这里加） */}
+      <PtengineTagRow domainId={domainId} codes={[...entries, ...view.inherited].map((x) => (x as { code?: string }).code ?? "")} />
+
       <section className="flex flex-col gap-1.5" aria-labelledby="lp-code-inherited">
         <h3 id="lp-code-inherited" className="m-0 text-caption font-medium text-ink-2">
           {t("继承自文件夹")}
@@ -307,5 +315,15 @@ export function PageCodeSection({ pageId, locked }: { pageId: string; locked: bo
         }}
       />
     </div>
+  );
+}
+
+/** Kumi 托管地址上的一行说明：代码标签读写不了 Cookie（沙箱）；这个 Kumi 能发到客户域名时告诉人发过去就行 */
+function KumiHostCookieNote({ url }: { url: string }) {
+  const domains = useDomainList(false);
+  return (
+    <p className="m-0 rounded-md border border-warn-border bg-warn-surface px-2.5 py-2 text-micro text-warn-fg" title={url} data-lp-code-cookie-note>
+      {domains.enabled ? t("这个地址上代码标签读写不了 Cookie，依赖 Cookie 的代码（访客识别、再营销等）不生效；发布到你的域名后可以。") : t("这个地址上代码标签读写不了 Cookie，依赖 Cookie 的代码（访客识别、再营销等）不生效。")}
+    </p>
   );
 }

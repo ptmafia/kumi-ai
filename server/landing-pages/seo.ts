@@ -11,6 +11,7 @@
  * - AI：按页面内容写标题 / 描述 / 关键词（一笔可撤回的设置改动）；AI 体检 SEO 与 GEO（completeOnce，按草稿哈希判过时、只重跑过时的）；
  *   一键优化（替代文字、JSON-LD、viewport、lang 的修补 + 可选插入常见问题区块，各是一笔可撤回的改动）。
  */
+import { GOAL_ID_RE } from "../../shared/landing-pages/block-metrics.ts";
 import { In } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { AssetFiles, Assets, LandingPages, ModuleRevisions, type LandingPageRow } from "../db/entities.ts";
@@ -47,6 +48,7 @@ export function normalizeSettings(raw: unknown): LandingPageSettings {
   const frames = Array.isArray(r.previewFrames) ? r.previewFrames.filter((n): n is number => typeof n === "number" && Number.isInteger(n) && n >= 240 && n <= 3840).slice(0, 6) : [];
   return {
     goal: typeof r.goal === "string" ? r.goal.trim().slice(0, 200) : "",
+    analysisGoal: typeof r.analysisGoal === "string" && GOAL_ID_RE.test(r.analysisGoal) ? r.analysisGoal : null,
     previewFrames: frames,
     seo: r.seo ? normalizeSeo(r.seo) : emptySeo(),
     seoFixes: normalizeFixes(r.seoFixes),
@@ -112,7 +114,17 @@ function normalizePlanLink(raw: unknown): LandingPageSettings["plan"] {
     ...(typeof p.prevDigest === "string" && sha(p.prevSourceSha) ? { prevDigest: p.prevDigest.slice(0, 128), prevSourceSha: sha(p.prevSourceSha), prevCopySha: sha(p.prevCopySha) } : {}),
     ...(int(p.updateRev) ? { updateRev: int(p.updateRev) } : {}),
     ...(typeof p.pendingDigest === "string" && p.pendingDigest ? { pendingDigest: p.pendingDigest.slice(0, 128), pendingCopySha: sha(p.pendingCopySha) } : {}),
+    ...(planSections(p.sections).length ? { sections: planSections(p.sections) } : {}),
   };
+}
+
+/** 企划段落 ↔ 顶层区块：块 id 合法（与编辑器 id 同一格式）、段落名非空，最多 50 块 */
+function planSections(raw: unknown): { block: string; name: string }[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((x): x is { block: string; name: string } => !!x && typeof x === "object" && typeof (x as { block?: unknown }).block === "string" && /^[a-z][a-z0-9_-]{1,31}$/.test((x as { block: string }).block) && typeof (x as { name?: unknown }).name === "string" && !!(x as { name: string }).name.trim())
+    .slice(0, 50)
+    .map((x) => ({ block: x.block, name: x.name.trim().slice(0, 120) }));
 }
 
 export function settingsOf(row: Pick<LandingPageRow, "settings">): LandingPageSettings {
@@ -385,7 +397,8 @@ export async function undoRevisions(ctx: Context, id: string, revs: number[]): P
       const C = await import("./code.ts");
       const cur = C.parseCodeSnapshot(snap) ? { snapshot: C.codeSnapshot(settingsOf(curRow!).code) } : parseSettingsSnapshot(snap) ? { snapshot: settingsSnapshot(settingsOf(curRow!)) } : await landingPageAdapter.snapshot(ctx, row.id);
       const out = await landingPageAdapter.restore(ctx, row.id, snap, rev);
-      await recordRevision(ctx, { assetId: row.id, rev: out.rev, label: UNDO_LABEL_PREFIX + r.label, source: "ai", snapshot: cur.snapshot });
+      // 撤回那一笔记同一个来源（区块数据建议：卡片据此显示「已撤回 · 可以再采用」）
+      await recordRevision(ctx, { assetId: row.id, rev: out.rev, label: UNDO_LABEL_PREFIX + r.label, source: "ai", snapshot: cur.snapshot, origin: r.origin ?? null });
       rev = out.rev;
       undone++;
     } catch (e) {

@@ -14,7 +14,7 @@ import type { MetricProvenance } from "./ontology/labels.ts";
 import { displayName } from "./ontology/term-dictionary.ts";
 
 /** 排序打平时按这个顺序（越靠前越先）；也是设置里的顺序 */
-export const TODAY_KINDS = ["connection", "stock", "site", "rule", "pending", "goal", "anomaly"] as const;
+export const TODAY_KINDS = ["connection", "stock", "site", "rule", "pending", "goal", "anomaly", "onsite"] as const;
 export type TodayKind = (typeof TODAY_KINDS)[number];
 export const isTodayKind = (x: unknown): x is TodayKind => typeof x === "string" && (TODAY_KINDS as readonly string[]).includes(x);
 
@@ -34,6 +34,7 @@ export const TODAY_KIND_LABEL: Record<TodayKind, string> = {
   pending: msg("today::等你处理的事"),
   goal: msg("today::目标进度"),
   anomaly: msg("today::指标异常"),
+  onsite: msg("today::站内触达方案"),
 };
 export const TODAY_KIND_HELP: Record<TodayKind, string> = {
   connection: msg("today::平台授权过期、数据取不到时提醒你重新连接。"),
@@ -43,6 +44,7 @@ export const TODAY_KIND_HELP: Record<TodayKind, string> = {
   pending: msg("today::有评审、准备好的动作在等你，或你的自动化停了。"),
   goal: msg("today::目标与 KPI 落后、超出或已达成。"),
   anomaly: msg("today::昨天的关键指标和前 7 天均值比，差得明显时提醒。"),
+  onsite: msg("today::本体里有值得对访客说的事（主推商品库存不多、当季主题开始）、相关的落地页正在投放时，给一张站内触达方案卡；你点「生成草稿」才会建，发布还要你确认。按方案卡投放的弹窗，商品卖完时提醒你停掉。"),
 };
 
 export type TodayFormat = "number" | "currency" | "percent" | "ratio";
@@ -126,7 +128,36 @@ export type TodayData =
   /** 等你处理：评审、准备好等你确认的动作、你的自动化 / 自动规则停了 */
   | { kind: "pending"; reviews: { id: string; name: string }[]; prepared: { sessionId: string; title: string; count: number }[]; paused: { kind: "automation" | "rule"; id: string; title: string; ontologyId?: string }[]; at: number }
   /** 连接需要重新授权（系统集成的授权被平台拒绝 / MCP 连接出错） */
-  | { kind: "connection"; items: { id: string; name: string; mcp: boolean }[]; at: number };
+  | { kind: "connection"; items: { id: string; name: string; mcp: boolean }[]; at: number }
+  /**
+   * 站内触达方案（计划 2026-11-22-ptengine-native Task 31；设计 §9.14、Q10）：本体信号（stock 主推商品库存不多 / season 当季主题刚开始）+ 一个正在投放、在档案域名上的 Kumi 落地页
+   * → 人群 + 页面 + 一句文案 + 依据。只出卡：人点「生成草稿」才建草稿（server/onsite/proposals.ts 按这张卡建，不收客户端内容），发布还要确认；「不需要」= 今天先不看。
+   * 文案不写具体件数（库存一直在变，弹窗投出去后数字就不对了）。同一商品的库存卡（主按钮「准备暂停」广告）在显示时不出 stock 方案卡（pickToday）：不一边劝停广告一边在页面上推它。
+   * sold_out：按 stock 方案卡建的站内触达还在投，商品卖完了 → 提醒停掉（onsite 写这条；「停掉它」让 Kumi 出停止确认卡）。
+   */
+  | {
+      kind: "onsite";
+      signal: "stock" | "season" | "sold_out";
+      ontologyId: string;
+      page: { id: string; name: string };
+      /** 人群：页面所在企划里已关联人群的画像（有就用它的人群）；没有时全部访客 */
+      persona: { planId: string; name: string } | null;
+      segment: { ontologyId: string; oid: string; name: string } | null;
+      form: "popup" | "sticky_bar";
+      /** stock / sold_out：商品名、商品 handle（对上同一商品的库存卡）、实时可售件数（只做依据，不写进文案）、按哪类记录 */
+      product?: string;
+      handle?: string;
+      available?: number | null;
+      /** sold_out：还在投的那条站内触达 */
+      onsite?: { id: string; name: string };
+      /** season：主题、季节、主推品类、开始日 */
+      theme?: string;
+      season?: string | null;
+      categories?: string | null;
+      from?: string | null;
+      record: string;
+      at: number;
+    };
 
 /**
  * 广告落地页（site，P 流）：一个广告活动昨天的广告数据（花费、点击）和网站上按活动参数对上的访问（访问、跳出率），与前 7 天比。
@@ -153,6 +184,8 @@ export function todayScore(d: TodayData): number {
   switch (d.kind) {
     case "connection":
       return 95;
+    case "onsite":
+      return d.signal === "sold_out" ? 86 : 62;
     case "stock":
       return d.level === "out" ? 90 : 70;
     case "site":
@@ -182,6 +215,8 @@ export function todayTone(d: TodayData): TodayTone {
   switch (d.kind) {
     case "connection":
       return "bad";
+    case "onsite":
+      return d.signal === "sold_out" ? "warn" : "info";
     case "stock":
       return d.level === "out" ? "bad" : "warn";
     case "site":
@@ -202,6 +237,8 @@ export function todayKey(d: TodayData): string {
   switch (d.kind) {
     case "connection":
       return "connection:" + d.items.map((x) => x.id).sort().join(",");
+    case "onsite":
+      return d.signal === "sold_out" ? `onsite:sold_out:${d.onsite?.id ?? ""}:${d.handle ?? ""}`.slice(0, 280) : `onsite:${d.signal}:${d.page.id}:${d.signal === "stock" ? (d.product ?? "") : (d.theme ?? "")}`.slice(0, 280);
     case "stock":
       return `stock:${d.ontologyId}:${d.handle}:${d.level}`;
     case "site":
@@ -297,7 +334,10 @@ export const TODAY_PREFER_BOOST = 10;
 export function pickToday(items: TodayItem[], p: TodayPrefs, day: string, max = TODAY_MAX, prefer: readonly TodayKind[] = []): TodayItem[] {
   const boosted = prefer.length ? items.map((x) => (prefer.includes(x.kind) ? { ...x, score: x.score + TODAY_PREFER_BOOST } : x)) : items;
   const original = new Map(items.map((x) => [x.key, x]));
-  const ok = rankToday(boosted).filter((x) => todayAllowed(p, x.kind, day) && p.dismissed[x.key] !== day);
+  const allowed = rankToday(boosted).filter((x) => todayAllowed(p, x.kind, day) && p.dismissed[x.key] !== day);
+  // 同一商品的库存卡（主按钮「准备暂停」广告）在显示：不再出在页面上推它的站内触达方案卡（两张卡方向相反）
+  const pausing = new Set(allowed.flatMap((x) => (x.data.kind === "stock" ? [x.data.handle] : [])));
+  const ok = allowed.filter((x) => !(x.data.kind === "onsite" && x.data.signal === "stock" && x.data.handle && pausing.has(x.data.handle)));
   const out: TodayItem[] = [];
   const per = new Map<TodayKind, number>();
   const rest: TodayItem[] = [];
@@ -333,7 +373,7 @@ export function todayNumber(v: number, format: TodayFormat, locale: Locale, curr
 /** 百分比（句子里的变化幅度，0.183 → 18.3%） */
 const pct = (v: number, locale: Locale) => new Intl.NumberFormat(LOCALE_TAG[locale], { style: "percent", maximumFractionDigits: 1 }).format(Math.abs(v));
 
-export type TodayActionId = "look" | "why" | "prepare_pause" | "confirm" | "review" | "reconnect" | "open" | "adjust";
+export type TodayActionId = "look" | "why" | "prepare_pause" | "confirm" | "review" | "reconnect" | "open" | "adjust" | "draft" | "dismiss";
 /**
  * 点了以后在对话里接着做的那一条（首页「今天」的检测结果）：发消息时带上，服务端按它找回这一条（对象编号、数字），
  * Kumi 不用重新找、不用问编号——look 直接给答案（server/today/brief.ts），prepare_pause 直接出一张批量确认卡
@@ -341,7 +381,8 @@ export type TodayActionId = "look" | "why" | "prepare_pause" | "confirm" | "revi
 export type TodayAsk = { key: string; intent: "look" | "prepare_pause" };
 export const TODAY_ASK_INTENTS = ["look", "prepare_pause"] as const;
 /** prompt：发给 Kumi 的那句话（用户气泡里显示的就是它，短句，不带名单）；today：带上的这一条 */
-export type TodayActionView = { id: TodayActionId; label: string; primary: boolean } & ({ prompt: string; today?: TodayAsk } | { route: TodayRoute });
+/** draft：「生成草稿」（站内触达方案卡：按这一条的键在服务端建草稿并生成，然后打开编辑页）；dismiss：「不需要」（= 今天先不看） */
+export type TodayActionView = { id: TodayActionId; label: string; primary: boolean } & ({ prompt: string; today?: TodayAsk } | { route: TodayRoute } | { draft: string } | { dismiss: true });
 /** list：展开看的名单（规则命中的对象名，标题里不再列名字）；why：为什么提醒这一条（「为什么提醒」展开的一句，h 流 2.2） */
 export type TodayView = { title: string; detail: string; actions: TodayActionView[]; list?: string[]; why: string };
 
@@ -478,6 +519,8 @@ export function todayView(item: TodayItem, o: { tr: Tr; locale: Locale; now: num
       const why = d.reviews.length || preparedN ? tr("today::这些事要你拍板才会继续，Kumi 不会替你做决定。") : tr("today::停了的自动化不会再替你做事，看看原因再决定要不要恢复。");
       return { title, detail, actions, why };
     }
+    case "onsite":
+      return onsiteView(item.key, d, o);
     case "connection": {
       const title = d.items.length === 1 ? tr("today::「{name}」的连接需要重新授权", { name: d.items[0].name }) : tr("today::{n} 个连接需要重新授权", { n: d.items.length });
       return {
@@ -488,6 +531,52 @@ export function todayView(item: TodayItem, o: { tr: Tr; locale: Locale; now: num
       };
     }
   }
+}
+
+/** 站内触达方案卡：一句文案是标题（按检测到的事实写，不编），人群与页面、依据在出处行；「生成草稿」/「不需要」 */
+function onsiteView(key: string, d: Extract<TodayData, { kind: "onsite" }>, o: { tr: Tr; locale: Locale; now: number; timeZone?: string }): TodayView {
+  const { tr } = o;
+  if (d.signal === "sold_out") {
+    const name = d.onsite?.name ?? "";
+    return {
+      title: tr("today::「{product}」卖完了，站内触达「{name}」还在推它", { product: d.product ?? "", name }),
+      detail: [tr("today::按「{record}」记录 · 实时库存", { record: d.record }), tr("today::投放在「{page}」", { page: d.page.name })].join(" · "),
+      why: tr("today::这条站内触达是按「{product}」库存不多的方案卡做的；商品已经卖完，访客点进来也买不到，先停掉，补货后可以重新开始。", { product: d.product ?? "" }),
+      actions: [
+        { id: "prepare_pause", label: tr("today::停掉它"), primary: true, prompt: tr("today::「{product}」卖完了，把还在投放的站内触达「{name}」停掉，先给我确认", { product: d.product ?? "", name }) },
+        { id: "dismiss", label: tr("today::不需要"), primary: false, dismiss: true },
+      ],
+    };
+  }
+  const copy =
+    d.signal === "stock"
+      ? tr("today::{product}库存不多了", { product: d.product ?? "" })
+      : d.categories
+        ? tr("today::{theme}：{categories}", { theme: d.theme ?? "", categories: d.categories })
+        : (d.theme ?? "");
+  const who = d.segment ? tr("today::「{name}」人群", { name: d.segment.name }) : d.persona ? tr("today::「{name}」画像", { name: d.persona.name }) : tr("today::全部访客");
+  const form = d.form === "sticky_bar" ? tr("today::悬浮条") : tr("today::弹窗");
+  const title = tr("today::在「{page}」对{who}弹一句「{copy}」", { page: d.page.name, who, copy });
+  const basis =
+    d.signal === "stock"
+      ? tr("today::依据：「{record}」的主推商品「{product}」库存不多", { record: d.record, product: d.product ?? "" })
+      : d.from
+        ? tr("today::依据：季节主题「{theme}」{day} 开始", { theme: d.theme ?? "", day: mdText(d.from, o.locale) })
+        : tr("today::依据：季节主题「{theme}」开始了", { theme: d.theme ?? "" });
+  const detail = [tr("today::站内触达方案 · {form}", { form }), basis].join(" · ");
+  const why =
+    d.signal === "stock"
+      ? tr("today::「{product}」记在「{record}」里正在主推，库存已经不多；「{page}」正在投放，告诉还在犹豫的访客「库存不多了」，常常能推一把（不写具体件数：库存一直在变）。卖完时 Kumi 会提醒你停掉。Kumi 只给方案：点「生成草稿」才会建，发布还要你确认。", { product: d.product ?? "", record: d.record, page: d.page.name })
+      : tr("today::当季主题「{theme}」刚开始，「{page}」正在投放：在页面上提一句当季主题，让访客知道现在该看什么。Kumi 只给方案：点「生成草稿」才会建，发布还要你确认。", { theme: d.theme ?? "", page: d.page.name });
+  return {
+    title,
+    detail,
+    why,
+    actions: [
+      { id: "draft", label: tr("today::生成草稿"), primary: true, draft: key },
+      { id: "dismiss", label: tr("today::不需要"), primary: false, dismiss: true },
+    ],
+  };
 }
 
 /**
@@ -692,6 +781,7 @@ const GAP_WHAT: Record<TodayKind, string> = {
   rule: msg("today::提醒"),
   pending: msg("today::待处理事项"),
   connection: msg("today::连接状态"),
+  onsite: msg("today::站内触达方案"),
 };
 /** 为什么没取到（只在展开的列表里写；一行里不写原因） */
 const GAP_REASON: Record<TodayGapReason, string> = {

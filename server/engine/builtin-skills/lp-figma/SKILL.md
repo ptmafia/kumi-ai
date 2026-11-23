@@ -1,6 +1,6 @@
 ---
 name: lp-figma
-description: 照 Figma 设计稿还原 Kumi 落地页。当用户贴出 Figma 链接（figma.com/design/… 或 /file/…）、说「照这个设计稿做落地页」「把 Figma 还原成页面」时使用。用 figma_read 读节点与导出图片，按 v4 三层结构一个顶层区域一笔 module_edit 生成；有手机稿就对应 max-md / 基础槽，没有按规则折叠。没连 Figma 时引导用户在同一个对话里连上再继续。
+description: 照 Figma 设计稿还原落地页：用户贴出 Figma 链接、说「照这个设计稿做」时用。figma_read 读节点与图片，一个顶层区域一笔 module_edit；没连 Figma 时在对话里引导连上。
 metadata:
   builtin: "true"
   version: "1.0"

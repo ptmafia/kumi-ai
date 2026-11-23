@@ -49,7 +49,7 @@ export function SettingPicker({
   if (!state.options?.length)
     return (
       <div className="flex flex-col items-start gap-1.5" data-ontology-setting-picker={settingKey}>
-        <Button type="button" size="sm" variant="secondary" disabled={disabled || state.loading} onClick={() => void load()} data-ontology-setting-pick={settingKey}>
+        <Button size="sm" variant="secondary" disabled={disabled || state.loading} onClick={() => void load()} data-ontology-setting-pick={settingKey}>
           {state.error ? <RotateCw /> : <ListChecks />}
           {state.loading ? t("正在读取账户…") : state.error ? t("重新读取") : t("从账号里选")}
         </Button>
@@ -94,7 +94,6 @@ export function SettingPicker({
           {/* 选了别的站点：提示后面直接给「换成 …」，不用再去下拉里找（设计复核 I13） */}
           {sug && value && value !== sug.value && (
             <Button
-              type="button"
               variant="link"
               size="sm"
               className="h-auto p-0 text-caption"

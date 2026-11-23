@@ -197,7 +197,7 @@ function RuleNoticeActions({ item, onOpen, onDone }: { item: NotificationItem; o
   const [busy, setBusy] = useState(false);
   const ruleId = String(item.data.ruleId ?? "");
   const act = async (a: RuleNoticeAction) => {
-    if (a === "open") return onOpen();
+    if (a === "open" || a === "promote" || a === "keep" || a === "asset") return onOpen();
     setBusy(true);
     try {
       if (a === "snooze") await patch(`/ontology/rules/${encodeURIComponent(ruleId)}`, { snooze: { days: 7 } });
@@ -214,14 +214,14 @@ function RuleNoticeActions({ item, onOpen, onDone }: { item: NotificationItem; o
   return (
     <div data-rule-notice-actions className="flex flex-wrap gap-1.5 pr-2.5 pb-2 pl-7">
       {ruleNoticeActions(item).map((a) => (
-        <Button key={a} variant={a === "open" ? "secondary" : "ghost"} size="sm" disabled={busy} data-rule-notice-action={a} onClick={() => void act(a)}>
+        <Button key={a} variant={a === "open" || a === "promote" || a === "keep" || a === "asset" ? "secondary" : "ghost"} size="sm" disabled={busy} data-rule-notice-action={a} onClick={() => void act(a)}>
           {RULE_ACTION_LABEL[a]()}
         </Button>
       ))}
     </div>
   );
 }
-const RULE_ACTION_LABEL: Record<RuleNoticeAction, () => string> = { open: () => t("看看"), snooze: () => t("静默 7 天"), mute: () => t("不再提醒我"), renew: () => t("续期") };
+const RULE_ACTION_LABEL: Record<RuleNoticeAction, () => string> = { open: () => t("看看"), snooze: () => t("静默 7 天"), mute: () => t("不再提醒我"), renew: () => t("续期"), promote: () => t("推全版本 B"), keep: () => t("保留原版并结束"), asset: () => t("看测试") };
 
 /** 一条通知（纯展示，可静态渲染测试） */
 export function NotificationRow({ item, onOpen }: { item: NotificationItem; onOpen: () => void }) {

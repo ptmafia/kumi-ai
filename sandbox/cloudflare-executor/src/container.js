@@ -25,10 +25,16 @@ export class ContainerControl {
    * @param {() => any} getContainer 返回 this.ctx.container（可能为 undefined：没配 containers 绑定）
    * @param {{ inactivityMs?: number; log?: { error(...a: unknown[]): void } }} [o]
    */
+  #internet;
+  /**
+   * @param {() => any} getContainer
+   * @param {{ inactivityMs?: number; log?: { error(...a: unknown[]): void }; internet?: boolean }} [o] internet：容器能不能出网（缺省能；离线沙箱 MeasureSandbox 传 false）
+   */
   constructor(getContainer, o = {}) {
     this.#get = getContainer;
     this.#ms = o.inactivityMs ?? INACTIVITY_MS;
     this.#log = o.log ?? console;
+    this.#internet = o.internet ?? true;
   }
 
   /** 这个 DO 实例是否已经成功设过空闲回收时长 */
@@ -54,7 +60,7 @@ export class ContainerControl {
     const c = this.#get();
     if (!c) throw new Error("容器绑定没有配置（wrangler.jsonc 的 containers）");
     if (!c.running) {
-      c.start({ enableInternet: true });
+      c.start({ enableInternet: this.#internet });
       // 新容器：之前的设置属于旧容器，重新设
       this.#applied = false;
     }

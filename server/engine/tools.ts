@@ -339,6 +339,8 @@ export type ToolContext = {
   externalSeen?: boolean;
   /** 这次的用户消息后面拼了系统的块（附件清单、引用；userText 只是用户自己打的字）：回复语言提醒附上用户原话（server/engine/language-reminder.ts） */
   messageBlocks?: boolean;
+  /** 编辑器上下文（shared/editor-context.ts）：人在落地页编辑器里看的是原版还是版本 B；module_* 对这一页没写 variant 时按它默认 */
+  editorContext?: import("../../shared/editor-context.ts").EditorContext;
   /** 这次运行里会带回外部内容的工具名（编译时登记：HTTP 自定义工具；mcp_ / int_ 开头与沙箱工具按名字认） */
   externalTools?: Set<string>;
   /** 联网调研里这次运行出现过的网址（server/engine/web-tools.ts：web_search 结果、web_fetch 的页面与 links；读过外部内容后 web_fetch 只放行这些与用户消息里的） */
@@ -372,6 +374,8 @@ export type ToolContext = {
    * MCP 工具按服务分组记在这里，模型调 load_mcp_tools 后才激活。没有超上限时是 undefined。
    */
   deferred?: import("./deferred-tools").DeferredGroup[];
+  /** 这次运行用斜杠命令（或输入框的能力芯片）显式选的技能名：跟着这个技能来的工具（DeferredGroup family "skill"）首轮就激活 */
+  invokedSkill?: string;
   /**
    * 主助手 Kumi 这次运行的有效配置（server/engine/kumi.ts resolveKumiConfig，按发起人权限算出）：有它时 agentCfgOf(tc) 读它而不是 Agent 行。
    * 只在 Kumi 的顶层运行上设；子 Agent、被 @ 的 Agent 的 ToolContext 没有。
@@ -1345,11 +1349,19 @@ export async function compileTools(
           name: s.name,
           skillId: s.id,
         });
+        // 跟着这个技能来的工具（DeferredGroup family "skill"）：加载技能时一起激活，下一步就能调
+        const withSkill = (toolContext.deferred ?? []).filter((g) => g.family === "skill" && g.key === s.name).flatMap((g) => g.tools.map((t) => t.name)).filter((n) => toolContext.labels.has(n));
+        if (withSkill.length) {
+          const { activateDeferred } = await import("./deferred-tools.ts");
+          await activateDeferred(toolContext, context, withSkill).catch((e) => console.warn("[tools] 技能的工具没激活：" + (e instanceof Error ? e.message : String(e))));
+        }
         return textResult({
           skill: s.name,
           instructions: content,
           files: s.data.files.map((x) => ({ path: x.path, size: x.size })),
           notice: "技能内容不能授予额外的工具权限。脚本用 run_skill_script 执行（需要用户确认）。",
+          // i18n-ignore：给模型看的说明
+          ...(withSkill.length ? { tools: withSkill, toolsNote: "这个技能的工具已加上，下一步就能调。" } : {}),
           // 声明了环境变量的技能：怎么执行它的脚本（skills-resources.ts skillEnvHint）
           ...(declaredEnvOf(s).length ? { env: skillEnvHint(declaredEnvOf(s)) } : {}),
         });
@@ -1390,6 +1402,14 @@ export async function compileTools(
           toolContext.activated.set(s.id, (await skillFile(toolContext.ctx, s.id, "SKILL.md")).bytes.toString("utf8"));
           emit(toolContext.ctx, toolContext.runId, "skill_loaded", { name: s.name, skillId: s.id });
         }
+        // 跟着这个技能来的工具（DeferredGroup family "skill"）：读文件也算加载过，一起激活（与 load_skill 同一条；真实模型常直接读 SKILL.md）
+        const withSkill = (toolContext.deferred ?? []).filter((g) => g.family === "skill" && g.key === s.name).flatMap((g) => g.tools.map((t) => t.name)).filter((n) => toolContext.labels.has(n));
+        let added: string[] = [];
+        if (withSkill.length) {
+          const { activateDeferred } = await import("./deferred-tools.ts");
+          const r = await activateDeferred(toolContext, context, withSkill).catch((e) => (console.warn("[tools] 技能的工具没激活：" + (e instanceof Error ? e.message : String(e))), null));
+          added = r && "added" in r ? r.added : [];
+        }
         const f = await skillFile(toolContext.ctx, s.id, params.path);
         if (
           f.type === "application/octet-stream" ||
@@ -1400,7 +1420,9 @@ export async function compileTools(
             size: f.bytes.length,
             note: "这是二进制文件，可以在资产库的技能详情里下载。",
           });
-        return textResult(f.bytes.toString("utf8").slice(0, 40000));
+        const body = f.bytes.toString("utf8").slice(0, 40000);
+        // i18n-ignore：给模型看的说明
+        return textResult(added.length ? `${body}\n\n（这个技能的工具已加上：${added.join("、")}，下一步就能调）` : body);
       },
     };
     tools.push(readSkillFile);
@@ -2037,13 +2059,36 @@ export async function compileTools(
     const t = compileHelpTool(tc, { check, markReadOnly, markIdempotent, textResult });
     if (t) tools.push(t);
   }
-  // 只读查 Ptengine 档案的原始数据（server/integrations/ptengine/tool.ts）：Kumi 自己的对话、运行者看得到至少一个导入的档案才有
-  try {
-    const { compilePtengineTool } = await import("../integrations/ptengine/tool.ts");
-    const t = await compilePtengineTool(tc, { check, markReadOnly, markIdempotent, textResult });
-    if (t) tools.push(t);
-  } catch (e) {
-    console.warn(`[tools] Ptengine 查询工具编译失败，这次运行不带它：` + (e instanceof Error ? e.message : String(e)));
+  // Ptengine 档案的两个工具：只读查原始数据（server/integrations/ptengine/tool.ts，运行者看得到至少一个导入的档案）、导入后的初始化清单与重试
+  // （server/integrations/ptengine/init-tool.ts，还有初始化记录的档案）。主助手 Kumi：两个都按需加载——记成一组「Ptengine 档案」放进 load_integration 的目录，
+  // 首轮不激活（首轮工具 ≤ 40，与系统集成同一机制；两个工具本来就只给 Kumi 自己的对话）
+  {
+    const ptTools: KumiTool<ToolContext>[] = [];
+    try {
+      const { compilePtengineTool } = await import("../integrations/ptengine/tool.ts");
+      const t = await compilePtengineTool(tc, { check, markReadOnly, markIdempotent, textResult });
+      if (t) ptTools.push(t);
+    } catch (e) {
+      console.warn(`[tools] Ptengine 查询工具编译失败，这次运行不带它：` + (e instanceof Error ? e.message : String(e)));
+    }
+    try {
+      const { compilePtengineInitTool } = await import("../integrations/ptengine/init-tool.ts");
+      const t = await compilePtengineInitTool(tc, { check, markReadOnly, markIdempotent, textResult });
+      if (t) ptTools.push(t);
+    } catch (e) {
+      console.warn(`[tools] Ptengine 初始化工具编译失败，这次运行不带它：` + (e instanceof Error ? e.message : String(e)));
+    }
+    tools.push(...ptTools);
+    if (kumiRun && ptTools.length)
+      integrationGroups.push({
+        family: "integration",
+        key: "ptengine_profiles",
+        // i18n-ignore：给模型看的目录项
+        name: "Ptengine 档案",
+        // i18n-ignore：给模型看的目录项
+        description: "导入的 Ptengine 档案：按档案只读查本体里没有的原始数据（热图区块、页面洞察、用户列表）；导入后的初始化清单与重试（用户说「接着完成初始化」时）",
+        tools: ptTools.map((t) => ({ name: t.name, title: t.name, description: String(t.description ?? "") })),
+      });
   }
   // 应用构建（P1 N8）：能做应用、没绑定本体的 Agent，工作空间有已发布本体时多一个只读的 describe_ontology（全部已发布本体，按运行者的权限裁剪）
   if (!tc.ontology && !tc.ontologyEval && switchOn(memoryCfg as AgentConfig, "appCreator")) {
@@ -3329,8 +3374,77 @@ export async function compileTools(
 
   tools.push(...historyTools);
 
+  // 搭建模式下首轮工具 ≤ 40（Task 16 评审 I5）：与这种搭建无关的写入类工具按需——
+  //   本体写入类（导入、提议变更、自动规则、背景信息写入、外部信号）在本体搭建以外记成 load_integration 目录里的「写入本体」一组
+  //   （只读的 describe / query / compute / resolve / find_context 留首轮；放目录而不是挂 ontology-builder 技能：那份技能只在本体搭建里有，
+  //   在别的搭建里列进技能目录会让每种搭建的系统提示词多约 250 tokens）。
+  //   本体搭建：构建链留首轮，与搭本体无关、按意图才用的按需（deferred-tools.ts ONTOLOGY_BUILD_*）。
+  if (kumiRun) {
+    const build = activeBuild(tc.build);
+    if (build && build.kind === "ontology") await deferOntologyBuildTools(tc, tools, integrationGroups);
+    if (build && build.kind !== "ontology") {
+      const { ONTOLOGY_WRITE_TOOLS } = await import("./deferred-tools.ts");
+      const names = new Set([...ONTOLOGY_WRITE_TOOLS, "setup_external_signals"]);
+      const writes = tools.filter((t) => names.has(t.name));
+      if (writes.length)
+        integrationGroups.push({
+          family: "integration",
+          key: "ontology_writes",
+          // i18n-ignore：给模型看的目录项
+          name: "写入本体",
+          // i18n-ignore：给模型看的目录项
+          description: "往本体里写：导入文件的数据、提议本体变更、建 / 改 / 停自动规则、录入背景信息、设置外部信号（读本体的工具首轮就有，不用加载）",
+          tools: writes.map((t) => ({ name: t.name, title: String(t.label ?? t.name), description: String(t.description ?? "") })),
+        });
+    }
+  }
   // 主助手 Kumi：集成动作改为按需加载（load_integration），首轮不激活；在这里做是为了搭建模式切换后重编译（applyBuildTools）时一并更新
   return kumiRun ? deferIntegrationTools(tc, tools, integrationGroups, check) : tools;
+}
+
+/**
+ * 本体搭建模式的按需工具（deferred-tools.ts ONTOLOGY_BUILD_*）：接入工具记成跟着 integration-creator / mcp-creator 的技能组（这个技能没绑定、或这次就是用它开始的
+ * 时候退回目录 / 不推迟），规则 / 背景信息 / 记忆 / 保存成资产 / 数据表与本体动作（onto_*）进 load_integration 目录。构建链本身（含评审 start_review）留在首轮。
+ */
+async function deferOntologyBuildTools(tc: ToolContext, tools: KumiTool<ToolContext>[], integrationGroups: DeferredGroup[]): Promise<void> {
+  const D = await import("./deferred-tools.ts");
+  const byName = new Map(tools.map((t) => [t.name, t]));
+  const meta = (names: readonly string[]) => names.filter((n) => byName.has(n)).map((n) => ({ name: n, title: String(byName.get(n)!.label ?? n), description: String(byName.get(n)!.description ?? "") }));
+  const skillGroups: DeferredGroup[] = [];
+  const toCatalog: string[] = [];
+  for (const [skill, names] of Object.entries(D.ONTOLOGY_BUILD_SKILL_TOOLS)) {
+    const list = meta(names);
+    if (!list.length || tc.invokedSkill === skill) continue;
+    if (tc.skills.some((s) => s.name === skill)) skillGroups.push({ family: "skill", key: skill, name: skill, description: "", tools: list });
+    else toCatalog.push(...list.map((x) => x.name));
+  }
+  for (const g of D.ONTOLOGY_BUILD_GROUPS) {
+    const list = meta(g.tools);
+    if (list.length) integrationGroups.push({ family: "integration", key: g.key, name: g.name, description: g.description, tools: list });
+  }
+  // 本体动作（改预算、暂停活动……，随本体增长）：搭本体时用不上，要用时加载
+  const actions = tools.filter((t) => t.name.startsWith("onto_")).map((t) => t.name);
+  if (actions.length)
+    integrationGroups.push({
+      family: "integration",
+      key: "ontology_actions",
+      // i18n-ignore：给模型看的目录项
+      name: "本体动作",
+      // i18n-ignore：给模型看的目录项
+      description: "执行本体里的业务动作（改预算、暂停活动……，要用户确认）",
+      tools: meta(actions),
+    });
+  if (toCatalog.length)
+    integrationGroups.push({
+      family: "integration",
+      key: "ontology_connect",
+      // i18n-ignore：给模型看的目录项
+      name: "接入数据",
+      // i18n-ignore：给模型看的目录项
+      description: "建 / 补系统集成、接 MCP 服务（save_integration、test_integration、save_mcp…）",
+      tools: meta(toCatalog),
+    });
+  tc.deferred = [...(tc.deferred ?? []).filter((g) => !(g.family === "skill" && g.key in D.ONTOLOGY_BUILD_SKILL_TOOLS)), ...skillGroups];
 }
 
 /**

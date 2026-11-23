@@ -50,6 +50,7 @@ import {
 import { emit, eventsFlushed, redactSecrets } from "../runtime";
 import { agentContextWindow, answeredAgentIds, assertMentionable, compactionForRun, contextFloor, sessionParticipants, type MentionPrompt } from "./mention";
 import { scrubMentions, stripMentionBlock, withMention } from "../../shared/mention";
+import { editorContextBlock, scrubEditorContext, type EditorContext } from "../../shared/editor-context.ts";
 import { stripSyncDoneBlock } from "../../shared/sync-done";
 import {
   compileAllTools,
@@ -244,6 +245,11 @@ export type RunRequest = (
   locale?: Locale;
   /** 发送人的时区（IANA 名）：系统提示词里「今天」按它算 */
   timeZone?: string;
+  /**
+   * 编辑器上下文（shared/editor-context.ts）：落地页编辑器的 AI 面板说明人现在看的是原版还是 A/B 测试的版本 B。
+   * runWithHarness 校验后拼一个只给模型看的块，并记在 ToolContext 上（module_* 对这一页没写 variant 时按它默认）
+   */
+  editorContext?: EditorContext;
 };
 
 /**
@@ -513,7 +519,7 @@ async function startRun(
     }
     resolved = { ...resolved, data: withBuildFlags(resolved.data, activeBuild(build)?.kind, ctx.role) };
     // 企划搭建：按目标企划挂类型技能与品味技能（server/plans/skills.ts）
-    resolved = { ...resolved, data: await (await import("../plans/skills.ts")).withPlanSkills(ctx, resolved.data, activeBuild(build)) };
+    resolved = { ...resolved, data: await (await import("./target-skills.ts")).withTargetSkills(ctx, resolved.data, activeBuild(build)) };
   }
   // 自动规则建的会话（本体 P1 N6，无人值守）：轮数取 min(Agent, 20)、超时取 min(Agent, 10 分钟)
   const agent = (session as { kind?: string }).kind === "automation" ? automationCapped(resolved) : resolved;
@@ -547,15 +553,18 @@ async function startRun(
     if (!tpl) fail(404, "没有这个模板「{name}」", { name: tplName });
     // 模板带了附件、@ 引用或点名：在这里展开成普通消息（与 harness 的 $1 / $ARGUMENTS 替换同一份实现），
     // 附件、引用、点名块按普通消息的流程处理；不带时仍走 harness 的模板操作
-    if (request.uploadIds?.length || request.referenceIds?.length || mentioned) {
+    if (request.uploadIds?.length || request.referenceIds?.length || mentioned || request.editorContext) {
       const { name: _n, args, kind: _k, ...rest } = request;
       request = { ...rest, kind: "prompt", text: formatPromptTemplateInvocation(tpl!, args ?? []) };
     }
   }
-  // 点名块（shared/mention.ts）：被点名时写在这一条的开头，模型据此知道「这一条由谁回答」；用户自己打的同名标签一律先清掉
-  if (request.kind === "prompt") request = { ...request, text: mentioned ? withMention(request.text, agent) : scrubMentions(request.text) };
+  // 点名块（shared/mention.ts）：被点名时写在这一条的开头，模型据此知道「这一条由谁回答」；用户自己打的同名标签一律先清掉。
+  // 编辑器上下文块（shared/editor-context.ts）同样只由服务端写：用户自己打的先清掉
+  if (request.kind === "prompt") request = { ...request, text: mentioned ? withMention(scrubEditorContext(request.text), agent) : scrubMentions(scrubEditorContext(request.text)) };
   else if (request.kind === "skill" && (mentioned || request.additionalInstructions))
-    request = { ...request, additionalInstructions: mentioned ? withMention(request.additionalInstructions ?? "", agent).trimEnd() : scrubMentions(request.additionalInstructions!) };
+    request = { ...request, additionalInstructions: mentioned ? withMention(scrubEditorContext(request.additionalInstructions ?? ""), agent).trimEnd() : scrubMentions(scrubEditorContext(request.additionalInstructions!)) };
+  // 编辑器上下文：用发送人的权限校验（看得到这一页；版本 B 时测试属于这一页且没结束），不对就不建运行
+  if (request.editorContext) await checkEditorContext(senderCtx, request.editorContext);
   // 会话里 @ 的资产：用发送人的权限逐个校验（看不到的拒绝，不建运行）
   const referenced = request.kind !== "template" && request.referenceIds?.length ? await resolveReferences(ctx, request.referenceIds) : [];
   /** 附件里能作为图片内容发给模型的个数（连接支持图片时；保存 / 认领后据此标出是哪几个） */
@@ -750,7 +759,7 @@ async function refreshKumiAgent(ctx: Context, session: { id: string; agentId: st
   if (ctx.apiKeyId && !ctx.agentScope?.includes(fresh.id)) throw new Error("这个 API Key 没有勾选 Kumi");
   const build = await readSessionBuild(ctx.workspaceId, session.id);
   const cfg = withBuildFlags(await resolveKumiConfig(ctx, fresh, { ensureDefaultOntology: true }), activeBuild(build)?.kind, ctx.role);
-  const out = { ...fresh, data: await (await import("../plans/skills.ts")).withPlanSkills(ctx, cfg, activeBuild(build)) };
+  const out = { ...fresh, data: await (await import("./target-skills.ts")).withTargetSkills(ctx, cfg, activeBuild(build)) };
   return session.kind === "automation" ? automationCapped(out) : out;
 }
 
@@ -1117,6 +1126,10 @@ async function driveKumiRun(
     ...(isKumi(agent) && !mentioned && !resume ? { pickOntology: true } : {}),
     // 重启续跑：之前读没读到过外部内容已经不知道了，按读到过算（写记忆先确认，server/engine/external-content.ts）
     ...(resume ? { externalSeen: true } : {}),
+    // 显式选的技能（斜杠命令 / 输入框芯片）：跟着它来的按需工具首轮就激活（server/engine/deferred-tools.ts family "skill"）
+    ...(request.kind === "skill" ? { invokedSkill: request.name } : {}),
+    // 编辑器上下文：module_read / module_edit / module_undo 对这一页没写 variant 时按它默认（server/modules/tools.ts）
+    ...(request.editorContext ? { editorContext: request.editorContext } : {}),
   };
   // 搭建模式标记（Kumi 自己回答时；被 @ 的 Agent 没有）：ask_user 的搭建规则、页头步数、start_build / end_build 读它
   // 上一次运行被停止 / 失败时暂停的搭建：这次运行开始就接着搭（清掉暂停，页头回到「正在搭建」）
@@ -1336,6 +1349,8 @@ async function driveKumiRun(
             ? { ...r, additionalInstructions: r.additionalInstructions ? `${r.additionalInstructions}\n\n${block}` : block }
             : r;
       };
+      // 编辑器上下文块：拼在引用块、附件块之前（前端先剥附件、再剥引用、再剥它）
+      if (request.kind !== "template" && request.editorContext) request = appendBlock(request, editorContextBlock(request.editorContext));
       if (request.kind !== "template" && request.references?.length) {
         await addToScope(ctx, sessionId, request.references);
         const block = await referencesBlock(ctx, request.references, {
@@ -1738,4 +1753,22 @@ async function relayNextRun(workspaceId: string, agentId: string, sessionId: str
     if (!newRunId) newRunId = (await runWithHarness(who, agentId, sessionId, text)).runId;
     else await steerKumiRun(who, newRunId, text, "nextRun");
   }
+}
+
+/** 编辑器上下文的校验：发送人看得到这一页；版本 B 时测试属于这一页、还没结束（不对 400） */
+async function checkEditorContext(ctx: Context, c: EditorContext): Promise<void> {
+  // 站内触达的弹窗画布（Task 32）：这条看得到就行（版本 B 在它自己的创意文档里）
+  if (c.kind === "onsite_message") {
+    const { loadOnsite } = await import("../onsite/service.ts");
+    await loadOnsite(ctx, c.assetId, "view");
+    if (c.abTestId) fail(400, "站内触达的编辑器上下文不带测试 id");
+    return;
+  }
+  const { loadPage } = await import("../landing-pages/service.ts");
+  await loadPage(ctx, c.assetId, "view");
+  if (!c.abTestId) return;
+  const { abTestView } = await import("../abtests/service.ts");
+  const { AB_TEST_ACTIVE } = await import("../../shared/abtests/schema.ts");
+  const t = await abTestView(ctx, c.abTestId).catch(() => null);
+  if (!t || t.pageId !== c.assetId || !AB_TEST_ACTIVE.includes(t.status)) fail(400, "编辑器里看的 A/B 测试不在了，刷新编辑器后再发");
 }

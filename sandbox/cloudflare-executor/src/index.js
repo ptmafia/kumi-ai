@@ -15,16 +15,19 @@
  */
 import { DurableObject } from "cloudflare:workers";
 import { Files } from "@cloudflare/sandbox";
-import { handleEnvRequest, previewTargetOf, withPreviewPolicy } from "./bridge.js";
+import { handleEnvRequest, isOfflineId, previewTargetOf, withPreviewPolicy } from "./bridge.js";
 import { ContainerControl } from "./container.js";
 
 export class Sandbox extends DurableObject {
   /** 容器生命周期与空闲回收时长（INACTIVITY_MS = 10 分钟，见 container.js 的说明：每个 DO 实例都要自己设） */
   #ctl;
 
+  /** 容器能不能出网：普通沙箱能（npm install 等）；离线沙箱 MeasureSandbox 不能 */
+  static internet = true;
+
   constructor(ctx, env) {
     super(ctx, env);
-    this.#ctl = new ContainerControl(() => this.ctx.container);
+    this.#ctl = new ContainerControl(() => this.ctx.container, { internet: new.target.internet });
     // DO 重启（重新部署、被驱逐后再唤醒）时容器可能还在跑：新实例不带之前的回收时长，先补设再处理请求
     if (ctx.container?.running) ctx.blockConcurrencyWhile(() => this.#ctl.applyTimeout());
   }
@@ -90,22 +93,33 @@ export class Sandbox extends DurableObject {
   }
 }
 
+/**
+ * 离线沙箱（/env/open 带 offline: true，id 以 off-- 开头）：单独的容器类与镜像（Dockerfile.measure：Node + chromium-headless-shell + Kumi 的测量脚本）、
+ * 单独的实例规格（限定内存），启动时 enableInternet: false——网络层没有出口；启动时不传任何环境变量（与普通沙箱一样不带 Kumi 凭据）；不开预览。
+ * 给 Kumi 落地页区块坐标测量跑不可信的页面脚本（docs/SANDBOX.md「离线沙箱」）。
+ */
+export class MeasureSandbox extends Sandbox {
+  static internet = false;
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    const stub = (id) => env.Sandbox.getByName(id);
+    const stub = (id) => (isOfflineId(id) ? env.MeasureSandbox.getByName(id) : env.Sandbox.getByName(id));
 
     // 预览：子域名形式 <port>-<id>.<PREVIEW_HOSTNAME>
     const host = (env.PREVIEW_HOSTNAME || "").toLowerCase();
     if (host && url.hostname.toLowerCase().endsWith("." + host)) {
       const label = url.hostname.slice(0, -(host.length + 1));
       const m = /^(\d{4,5})-([a-z0-9-]{1,63})$/.exec(label);
-      if (!m) return new Response("not found", { status: 404 });
+      if (!m || isOfflineId(m[2])) return new Response("not found", { status: 404 });
       return withPreviewPolicy(await stub(m[2]).proxy(Number(m[1]), new Request(new URL(url.pathname + url.search, "http://container").toString(), request)));
     }
     // 预览：路径形式 /previews/<id>/<port>/...（以 / 开头的绝对路径按同源 Referer 回到所属沙箱）
     const pv = previewTargetOf(url, request.headers.get("referer"));
     if (pv) {
+      // 离线沙箱没有预览
+      if (isOfflineId(pv.id)) return new Response("not found", { status: 404 });
       if (pv.path === null) return Response.redirect(`${url.origin}/previews/${pv.id}/${pv.port}/`, 302);
       return withPreviewPolicy(await stub(pv.id).proxy(pv.port, new Request(new URL(pv.path + url.search, "http://container").toString(), request)));
     }

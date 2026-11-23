@@ -94,16 +94,16 @@ export function StartReviewDialog({
               </label>
             )}
           </DialogBody>
+          <DialogFooter>
+            {reason && <span className="text-caption text-ink-3">{reason}</span>}
+            <Button variant="secondary" onClick={onClose}>
+              {t("取消")}
+            </Button>
+            <Button type="submit" disabled={!!reason || busy}>
+              {busy ? t("发送中…") : t("发起评审")}
+            </Button>
+          </DialogFooter>
         </form>
-        <DialogFooter>
-          {reason && <span className="text-caption text-ink-3">{reason}</span>}
-          <Button variant="secondary" onClick={onClose}>
-            {t("取消")}
-          </Button>
-          <Button disabled={!!reason || busy} onClick={() => void submit()}>
-            {busy ? t("发送中…") : t("发起评审")}
-          </Button>
-        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

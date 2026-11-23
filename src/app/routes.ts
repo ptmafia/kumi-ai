@@ -41,7 +41,34 @@ export type AppSettingsSection = (typeof APP_SETTINGS_SECTIONS)[number];
 export const FORM_TABS = ["edit", "logic", "theme", "languages", "preview", "publish", "analytics"] as const;
 export type FormTab = (typeof FORM_TABS)[number];
 export const LANDING_PAGE_TABS = ["edit", "preview", "publish", "data"] as const;
+/** 站内触达编辑页的页签（不给 = 创意）：投放、数据（投放后才有）、创意的预览 */
+/** b：创意页签看 A/B「两版创意」的版本 B（Task 32；#/onsite-messages/<id>/b） */
+export const ONSITE_TABS = ["rules", "data", "preview", "b"] as const;
+export type OnsiteTab = (typeof ONSITE_TABS)[number];
+/** 编辑器打开时开着区块数据层（#/landing-pages/<id>/edit/data；发布页「在编辑器里看区块数据」→ 编辑器数据层 Task 15 读 route.section） */
+export const LP_EDITOR_DATA_LAYER = "data";
+/** 编辑器打开时看的是 A/B 测试的版本 B（#/landing-pages/<id>/edit/b；预览同样 #/landing-pages/<id>/preview/b）：发布页「在编辑器里改版本 B」、新建测试后直接进 */
+export const LP_EDITOR_VARIANT_B = "b";
 export type LandingPageTab = (typeof LANDING_PAGE_TABS)[number];
+/**
+ * 打开区块数据层时定位到哪一块、按什么取数（#/landing-pages/<id>/edit/data?block=…&device=phone&from=…&to=…；企划构成里点数字过来，Task 17）：
+ * block 是 data-pt-block；device 缺省 PC；from / to 都给时按这段日期（自定义），缺省「这一版上线以来」。
+ */
+export type LpDataAt = { block?: string; device?: "pc" | "phone"; from?: string; to?: string };
+const LP_DAY = /^\d{4}-\d{2}-\d{2}$/;
+function lpDataAt(query: string): LpDataAt | null {
+  const q = new URLSearchParams(query);
+  const block = q.get("block");
+  const device = q.get("device");
+  const from = q.get("from");
+  const to = q.get("to");
+  const at: LpDataAt = {
+    ...(block && /^[A-Za-z0-9_-]{1,80}$/.test(block) ? { block } : {}),
+    ...(device === "pc" || device === "phone" ? { device } : {}),
+    ...(from && to && LP_DAY.test(from) && LP_DAY.test(to) && from <= to ? { from, to } : {}),
+  };
+  return Object.keys(at).length ? at : null;
+}
 /** 企划的三幕（docs/superpowers/specs/2026-11-19-plan-and-assets-design.md §5.3）：诉求设计、构成、线框；缺省是诉求设计 */
 export const PLAN_STEPS = ["requirements", "outline", "wireframe"] as const;
 export type PlanStep = (typeof PLAN_STEPS)[number];
@@ -59,8 +86,15 @@ export type Route =
   /** id：打开页签里的某一项（系统集成详情）；q：搜索词（⌘K「查看全部」带过来） */
   /** back：从哪里来（站内地址，例如会话 #/c/xxx、模板对话框 #/ontology/core?start=1），集成抽屉里给「回到对话」 */
   | { name: "connections"; tab: ConnectionTab; id?: string; q?: string; back?: string }
-  | { name: "assets"; folderId?: string; /** 打开时带上的搜索词（⌘K 的「查看全部资产」） */ q?: string }
-  | { name: "asset"; assetId: string }
+  | {
+      name: "assets";
+      folderId?: string;
+      /** 打开时带上的搜索词（⌘K 的「查看全部资产」） */ q?: string;
+      /** 打开时选中的类型：「域名」（资产库的域名列表，发布页、档案详情、通知链过来）/「站内触达」（专用列，档案详情「在资产库查看」） */ kind?: "domain" | "onsite_message";
+      /** 站内触达列表打开时选中的档案（档案详情一行计数链过来） */ profile?: string;
+    }
+  /** intent：打开后要做的事（A/B 测试判出胜者的提醒带 promote / keep：滚到结论处；Task 23） */
+  | { name: "asset"; assetId: string; intent?: "promote" | "keep" }
   /** 资产库的「图片」视图（设计 2026-11-19 §3）：trash = 图片回收站；id = 打开这张图的详情 */
   | { name: "images"; trash?: true; id?: string }
   /** add：模型连接页打开时直接打开「添加模型连接」表单（首页「添加模型连接」） */
@@ -85,6 +119,8 @@ export type Route =
   | { name: "quality" }
   /** 平台管理 · 试点（每个工作空间的三个成功指标、卡点与试点用户的反馈，只读） */
   | { name: "pilot" }
+  /** 平台管理 · 域名健康（客户自定义域名每天对账的报告：分发 Worker 绑定、孤儿主机名、修过的路径表；可以立即对账） */
+  | { name: "domainHealth" }
   /** 平台管理 · 订阅（计费 B9，只有平台管理员能进；页面带着设置的左侧导航） */
   | { name: "subscriptions"; /** 打开这个工作空间的抽屉（平台管理员收到的计费通知点开） */ ws?: string }
   /** 评估任务、评估集的详情页（列表在「Kumi 助手 → 质量」；旧地址 #/evals… 解析成那里） */
@@ -92,7 +128,7 @@ export type Route =
   | { name: "evalSet"; setId: string }
   /** 本体：总览、公共本体、场景（id 是本体资产 id）；tab 缺省是概览 */
   | { name: "ontology" }
-  | { name: "ontologyCore"; tab?: OntologyTab; /** 对象页签：选中的类型与打开的对象；segment：只看这个分群（P1 N1） */ type?: string; oid?: string; segment?: string; /** 打开本体设置（值是要定位的设置项，空 = 只打开） */ settings?: string; /** 概览：打开「自动规则」抽屉并定位到这条规则（通知点开；P1 N5，抽屉由 N7 处理） */ rules?: string; /** 打开「用营销起步模板开始」（从集成抽屉回来时） */ start?: true; /** 打开就做的事（搭本体收尾给的链接）：发布 / 看待处理 */ open?: OntologyOpen }
+  | { name: "ontologyCore"; tab?: OntologyTab; /** 对象页签：选中的类型与打开的对象；segment：只看这个分群（P1 N1）；eq：打开时先加一个「属性 等于 值」的筛选（[属性, 值]，例如发布页「在本体里看」这页的区块） */ type?: string; oid?: string; segment?: string; eq?: [string, string]; /** 打开本体设置（值是要定位的设置项，空 = 只打开） */ settings?: string; /** 概览：打开「自动规则」抽屉并定位到这条规则（通知点开；P1 N5，抽屉由 N7 处理） */ rules?: string; /** 打开「用营销起步模板开始」（从集成抽屉回来时） */ start?: true; /** 打开就做的事（搭本体收尾给的链接）：发布 / 看待处理 */ open?: OntologyOpen }
   | { name: "ontologyScene"; id: string; tab?: OntologyTab; type?: string; oid?: string; segment?: string; rules?: string; open?: OntologyOpen }
   /** 评审单（交互卡片 §6.3） */
   | { name: "review"; reviewId: string }
@@ -109,7 +145,13 @@ export type Route =
   | { name: "landingPages" }
   /** spec：从设计规范页「在落地页里用」进来时预选的那套 */
   | { name: "landingPageNew"; spec?: string; /** 「导入网页」：way=import 选中导入；import=<导入 id> 看这次导入的进度 / 审阅 */ way?: "import"; import?: string }
-  | { name: "landingPageEdit"; id: string; tab?: LandingPageTab; section?: string }
+  /** section：发布页的分区（tab = publish）；编辑器（不给 tab）里是打开时要开着的层——"data" = 区块数据层（LP_EDITOR_DATA_LAYER） */
+  | { name: "landingPageEdit"; id: string; tab?: LandingPageTab; section?: string; at?: LpDataAt }
+  /**
+   * 站内触达的编辑页（计划 2026-11-22-ptengine-native Task 27 / 30 / 32）：#/onsite-messages/<id>[/rules|/data|/preview|/b]（b = 创意页签看 A/B「两版创意」的版本 B）——
+   * 顶栏「创意 | 投放」（投放后多「数据」）；不给 tab 是创意（落地页编辑器的弹窗画布），preview 是创意的预览
+   */
+  | { name: "onsiteEdit"; id: string; tab?: OnsiteTab }
   /** 企划（第三个官方模块）：列表 #/plans、新建 #/plans/new、编辑 #/plans/<id>[/<step>] */
   | { name: "plans" }
   | { name: "planNew" }
@@ -195,9 +237,9 @@ export function toHash(r: Route): string {
     case "connections":
       return `#/connections/${r.tab}${r.id ? `?id=${e(r.id)}` : r.q ? `?q=${e(r.q)}` : ""}${r.back ? `${r.id || r.q ? "&" : "?"}back=${e(r.back)}` : ""}`;
     case "assets":
-      return r.folderId || r.q ? `#/assets?${new URLSearchParams({ ...(r.folderId ? { folder: r.folderId } : {}), ...(r.q ? { q: r.q } : {}) })}` : "#/assets";
+      return r.folderId || r.q || r.kind ? `#/assets?${new URLSearchParams({ ...(r.folderId ? { folder: r.folderId } : {}), ...(r.kind ? { kind: r.kind } : {}), ...(r.kind === "onsite_message" && r.profile ? { profile: r.profile } : {}), ...(r.q ? { q: r.q } : {}) })}` : "#/assets";
     case "asset":
-      return `#/assets/${e(r.assetId)}`;
+      return `#/assets/${e(r.assetId)}${r.intent ? `?intent=${r.intent}` : ""}`;
     case "images": {
       const p = new URLSearchParams({ ...(r.trash ? { trash: "1" } : {}), ...(r.id ? { id: r.id } : {}) }).toString();
       return `#/assets/images${p ? `?${p}` : ""}`;
@@ -215,6 +257,8 @@ export function toHash(r: Route): string {
       return "#/quality";
     case "pilot":
       return "#/pilot";
+    case "domainHealth":
+      return "#/domain-health";
     case "subscriptions":
       return r.ws ? `#/subscriptions?ws=${e(r.ws)}` : "#/subscriptions";
     case "evalRun":
@@ -240,7 +284,12 @@ export function toHash(r: Route): string {
       return q ? `#/landing-pages/new?${q}` : "#/landing-pages/new";
     }
     case "landingPageEdit":
-      return `#/landing-pages/${e(r.id)}${r.tab && r.tab !== "edit" ? `/${r.tab}${r.section ? `/${e(r.section)}` : ""}` : ""}`;
+    {
+      const at = !r.tab && r.section === LP_EDITOR_DATA_LAYER && r.at ? new URLSearchParams({ ...(r.at.block ? { block: r.at.block } : {}), ...(r.at.device ? { device: r.at.device } : {}), ...(r.at.from && r.at.to ? { from: r.at.from, to: r.at.to } : {}) }).toString() : "";
+      return `#/landing-pages/${e(r.id)}${r.tab && r.tab !== "edit" ? `/${r.tab}${r.section ? `/${e(r.section)}` : ""}` : r.section ? `/edit/${e(r.section)}` : ""}${at ? `?${at}` : ""}`;
+    }
+    case "onsiteEdit":
+      return `#/onsite-messages/${e(r.id)}${r.tab ? `/${r.tab}` : ""}`;
     case "plans":
       return "#/plans";
     case "planNew":
@@ -374,12 +423,18 @@ function parse(raw: string): Route {
         const id = qs.get("id");
         return { name: "images", ...(qs.get("trash") === "1" ? { trash: true as const } : {}), ...(id ? { id } : {}) };
       }
-      if (seg[1]) return { name: "asset", assetId: seg[1] };
+      if (seg[1]) {
+        const intent = new URLSearchParams(query).get("intent");
+        return { name: "asset", assetId: seg[1], ...(intent === "promote" || intent === "keep" ? { intent } : {}) };
+      }
       {
         const qs = new URLSearchParams(query);
         const folderId = qs.get("folder");
         const q = qs.get("q")?.trim().slice(0, 200);
-        return { name: "assets", ...(folderId ? { folderId } : {}), ...(q ? { q } : {}) };
+        const k = qs.get("kind");
+        const kind = k === "domain" || k === "onsite_message" ? k : undefined;
+        const profile = kind === "onsite_message" ? qs.get("profile") : null;
+        return { name: "assets", ...(folderId ? { folderId } : {}), ...(kind ? { kind } : {}), ...(profile && /^[A-Za-z0-9_-]{1,64}$/.test(profile) ? { profile } : {}), ...(q ? { q } : {}) };
       }
     case "settings": {
       const tab = inList(SETTINGS_TABS, seg[1]) ? seg[1] : "models";
@@ -401,6 +456,8 @@ function parse(raw: string): Route {
       return { name: "quality" };
     case "pilot":
       return { name: "pilot" };
+    case "domain-health":
+      return { name: "domainHealth" };
     case "subscriptions": {
       const ws = new URLSearchParams(query).get("ws");
       return ws ? { name: "subscriptions", ws } : { name: "subscriptions" };
@@ -418,8 +475,11 @@ function parse(raw: string): Route {
       const type = qs.get("type");
       const oid = qs.get("oid");
       const segment = qs.get("segment");
+      const eqRaw = qs.get("eq");
+      const eqCut = eqRaw ? eqRaw.indexOf(":") : -1;
+      const eq: [string, string] | null = eqRaw && eqCut > 0 && /^[a-z][a-z0-9_]{0,39}$/.test(eqRaw.slice(0, eqCut)) ? [eqRaw.slice(0, eqCut), eqRaw.slice(eqCut + 1).slice(0, 200)] : null;
       // 类型与对象只在对象页签（选中的类型、打开的对象）和关系页签（数据视图从哪个对象出发）里有意义；分群只在对象页签
-      const t = inList(ONTOLOGY_TABS, tab) && tab !== "overview" ? { tab, ...((tab === "objects" || tab === "links") && type ? { type, ...(oid ? { oid } : {}), ...(tab === "objects" && segment ? { segment } : {}) } : {}) } : {};
+      const t = inList(ONTOLOGY_TABS, tab) && tab !== "overview" ? { tab, ...((tab === "objects" || tab === "links") && type ? { type, ...(oid ? { oid } : {}), ...(tab === "objects" && segment ? { segment } : {}), ...(tab === "objects" && eq ? { eq } : {}) } : {}) } : {};
       // 本体设置只在公共本体上（场景用公共本体的设置）
       const settings = qs.get("settings");
       // 自动规则抽屉只在概览上（通知点开带 ?rules=<规则 id>）
@@ -456,9 +516,14 @@ function parse(raw: string): Route {
         };
       }
       const tab = inList(LANDING_PAGE_TABS, seg[2]) && seg[2] !== "edit" ? seg[2] : undefined;
-      // 发布页的分区（#/landing-pages/<id>/publish/seo）
-      const section = tab === "publish" && seg[3] && /^[a-z0-9_-]{1,40}$/.test(seg[3]) ? seg[3] : undefined;
-      return { name: "landingPageEdit", id: seg[1], ...(tab ? { tab } : {}), ...(section ? { section } : {}) };
+      // 发布页的分区（#/landing-pages/<id>/publish/seo）；编辑器打开时要开着的层（#/landing-pages/<id>/edit/data = 区块数据层，发布页「在编辑器里看区块数据」）
+      const section = (tab === "publish" || (tab === "preview" && seg[3] === LP_EDITOR_VARIANT_B) || (seg[2] === "edit" && !tab)) && seg[3] && /^[a-z0-9_-]{1,40}$/.test(seg[3]) ? seg[3] : undefined;
+      const at = !tab && section === LP_EDITOR_DATA_LAYER ? lpDataAt(query) : null;
+      return { name: "landingPageEdit", id: seg[1], ...(tab ? { tab } : {}), ...(section ? { section } : {}), ...(at ? { at } : {}) };
+    }
+    case "onsite-messages": {
+      if (!seg[1]) return { name: "assets" };
+      return { name: "onsiteEdit", id: seg[1], ...(inList(ONSITE_TABS, seg[2]) ? { tab: seg[2] } : {}) };
     }
     case "plans": {
       if (!seg[1]) return { name: "plans" };
@@ -500,7 +565,7 @@ export function backLabelKey(back: string): "chat" | "ontology" | "page" {
   return "page";
 }
 
-function ontologyQuery(r: { tab?: OntologyTab; type?: string; oid?: string; segment?: string; settings?: string; rules?: string; start?: true; open?: OntologyOpen }): string {
+function ontologyQuery(r: { tab?: OntologyTab; type?: string; oid?: string; segment?: string; eq?: [string, string]; settings?: string; rules?: string; start?: true; open?: OntologyOpen }): string {
   const p = new URLSearchParams();
   if ((!r.tab || r.tab === "overview") && r.rules) p.set("rules", r.rules);
   if (r.tab && r.tab !== "overview") {
@@ -509,6 +574,7 @@ function ontologyQuery(r: { tab?: OntologyTab; type?: string; oid?: string; segm
       p.set("type", r.type);
       if (r.oid) p.set("oid", r.oid);
       if (r.tab === "objects" && r.segment) p.set("segment", r.segment);
+      if (r.tab === "objects" && r.eq) p.set("eq", `${r.eq[0]}:${r.eq[1]}`);
     }
   }
   if (r.settings !== undefined) p.set("settings", r.settings);

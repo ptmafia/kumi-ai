@@ -30,6 +30,10 @@ CF_SANDBOX_TOKEN=<同一个 EXECUTOR_TOKEN>
 
 刚部署或换了镜像后，容器会滚动替换几分钟，期间命令可能被中断（实测返回 137 / 连接丢失）；等 Containers 控制台里实例都 healthy 再用。
 
+## 离线沙箱（MeasureSandbox）
+
+`wrangler.jsonc` 里的第二个容器类：`/env/open {key, offline: true}` 开出来的沙箱（envId 以 `off--` 开头）由它承载——单独的镜像 `Dockerfile.measure`（Node 22 + playwright-core 对应的 chromium-headless-shell + `measure/runner.mjs`）、实例规格 `basic`、启动时 `enableInternet: false`、不开预览。给 Kumi 的落地页区块坐标测量跑不可信页面（[`docs/DEPLOY.md`](../../docs/DEPLOY.md)「区块坐标测量」）。加了这个类之后要重新 `npx wrangler deploy`（`v2` 迁移会建它的 Durable Object）；没部署前 Kumi 拿不到 `offline: true` 的确认，测量记 `measure_unavailable`，不会退回能上网的普通沙箱。
+
 ## 预览
 
 沙箱里的服务必须监听 `0.0.0.0`。两种预览地址：

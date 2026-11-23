@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { Check, CircleAlert, History, Lock, MessageSquareOff, Plus, Sparkles } from "lucide-react";
+import { Check, CircleAlert, History, Lock, MessageSquareOff, Plus, Sparkles, type LucideIcon } from "lucide-react";
 import type { Bootstrap } from "../../../shared/types";
 import type { ModuleId } from "../../../shared/modules/registry.ts";
 import { EmptyState } from "@/components/EmptyState";
@@ -21,6 +21,8 @@ import { useStickToBottom } from "@/features/conversation/useStickToBottom";
 import { formatListTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { onModuleEdited, type ModuleEditedEvent } from "./moduleEvents";
+import type { EditorContext } from "../../../shared/editor-context.ts";
+import type { ComposerContextChip } from "@/features/conversation/Composer";
 import { useModuleSession, type ModuleSessionItem } from "./useModuleSession";
 
 export type { ModuleEditedEvent };
@@ -48,11 +50,58 @@ type Props = {
   extra?: ReactNode;
   /** 这段对话要人看一眼：AI 在等回答 / 确认（waiting）、这一轮出错（error）；没事时 null。窄屏把面板收在抽屉里的编辑器据此打开抽屉 */
   onAttention?: (reason: "waiting" | "error" | null) => void;
+  /** 输入框上方的能力芯片（落地页数据层打开时的「根据区块数据给建议」）：点了把这句话发出（编辑器经 request 发）；AI 在跑时不可点 */
+  chips?: PanelChip[];
+  /** 输入框上方一行状态说明（落地页「看改动」期间：发消息前会先退出对照） */
+  notice?: string | null;
+  /** AI 改好的一笔按哪份资产认领（缺省 assetId）：落地页在看 A/B 测试的版本 B 时是测试资产（版本 B 的改动按它发） */
+  editedAssetId?: string;
+  /**
+   * 编辑器上下文（shared/editor-context.ts）：随每条消息结构化地带上（普通、斜杠命令、编辑重发），正文不加字；
+   * contextChip 是输入框里不可删的上下文标签（落地页看版本 B 时「版本 B」），copy 换掉还没有会话时的说明与输入框占位
+   */
+  editorContext?: EditorContext | null;
+  contextChip?: ComposerContextChip | null;
+  copy?: PanelCopy | null;
+  /** 新建会话的名字（不给按模块：「改落地页「…」」）；站内触达的弹窗画布给「改站内触达「…」」 */
+  sessionTitle?: string;
 };
 
-export type PanelRequest = { id: number; text: string; send: boolean };
+/** 输入框上方的一个能力芯片：label 是芯片上的字，onPick 由编辑器决定发什么（通常是带上下文的一句话） */
+export type PanelChip = { id: string; label: string; icon?: LucideIcon; title?: string; onPick: () => void };
+
+/** 输入框上方一行能力芯片（能力放进输入框，不做开关）：窄时换行，不截断 */
+function ChipRow({ chips, disabled, notice }: { chips?: PanelChip[]; disabled: boolean; notice?: string | null }) {
+  const n = notice ? (
+    <p role="status" className="m-0 pb-2 text-caption text-ink-3" data-ai-notice>
+      {notice}
+    </p>
+  ) : null;
+  if (!chips?.length) return n;
+  return (
+    <>
+    {n}
+    <div className="flex flex-wrap gap-1.5 pb-2" data-ai-chips role="group" aria-label={t("可以这样用")}>
+      {chips.map((c) => {
+        const Icon = c.icon ?? Sparkles;
+        return (
+          <Button key={c.id} variant="secondary" size="sm" className="h-auto max-w-full rounded-full py-1 text-left whitespace-normal" disabled={disabled} title={c.title} onClick={c.onPick} data-ai-chip={c.id}>
+            <Icon aria-hidden className="shrink-0 text-accent-ink" />
+            <span className="min-w-0 break-words">{c.label}</span>
+          </Button>
+        );
+      })}
+    </div>
+    </>
+  );
+}
+
+/** skill：这句话用这个技能发（斜杠命令同一条路：技能说明随消息带上、跟着技能的工具首轮就有），例如数据层芯片用 landing-page-analysis */
+export type PanelRequest = { id: number; text: string; send: boolean; skill?: string };
 
 /** 面板上随模块变的几句话（栏头、还没有会话时的说明、输入框占位） */
+/** 还没有会话时的说明与输入框占位（宿主可以换：落地页看版本 B 时说版本 B） */
+export type PanelCopy = { title: string; description: string; placeholder: string; /** 栏头的一句（不给按模块） */ subtitle?: string };
 function panelCopy(module: ModuleId): { subtitle: string; title: string; description: string; placeholder: string } {
   if (module === "form")
     return { subtitle: t("这份表单的会话"), title: t("让 AI 改这份表单"), description: t("加题、改措辞、按答案跳转、补译文……说一句就改，改动当场出现在中间的预览里，⌘Z 能撤回。"), placeholder: t("改什么，或者问它…") };
@@ -70,10 +119,16 @@ function panelCopy(module: ModuleId): { subtitle: string; title: string; descrip
 /** 已经接过的请求（按对象认）：面板从「还没有会话」换成会话视图时不重复放 / 重复发 */
 const HANDLED = new WeakSet<PanelRequest>();
 
-function usePanelRequest(request: PanelRequest | null | undefined, value: string, setValue: (v: string) => void, send: () => void) {
+function usePanelRequest(request: PanelRequest | null | undefined, value: string, setValue: (v: string) => void, send: () => void, sendSkill?: (text: string, skill: string) => void) {
   const pendingSend = useRef<string | null>(null);
   useEffect(() => {
     if (!request || HANDLED.has(request)) return;
+    // 用技能直接发的：不经输入框（输入框里用户写了一半的话保留）
+    if (request.skill && request.send && sendSkill) {
+      HANDLED.add(request);
+      sendSkill(request.text, request.skill);
+      return;
+    }
     HANDLED.add(request);
     // 只放进输入框的：接在用户已经写的话后面，不盖掉
     setValue(!request.send && value.trim() ? `${value.trimEnd()}\n${request.text}` : request.text);
@@ -92,13 +147,14 @@ function usePanelRequest(request: PanelRequest | null | undefined, value: string
  * 绑定这份资产的**同一个 Kumi 会话**的紧凑视图——消息流、卡片、输入框、停止都是会话页的同一套部件（useConversation + Transcript + Composer，
  * 与 Agent 编辑器的调试窄栏同一种排法），不是另一套聊天。顶部「历史」切换这个人在这份资产上的其他对话、或新开一段。
  */
-export function AiPanel({ assetId, assetName, module, data, refresh, onBeforeSend, onEdited, onRunStateChange, onSendFailed, onDetached, request, extra, onAttention }: Props) {
+export function AiPanel({ assetId, assetName, module, data, refresh, onBeforeSend, onEdited, onRunStateChange, onSendFailed, onDetached, request, extra, onAttention, chips, notice, editedAssetId, editorContext, contextChip, copy, sessionTitle }: Props) {
   const { state, switchTo, startNew, ensure, reload } = useModuleSession(module, assetId);
   // AI 改好的一笔交给编辑器：只认这份资产（moduleEvents 按 id 过滤）
   const edited = useRef(onEdited);
   edited.current = onEdited;
-  useEffect(() => onModuleEdited(assetId, (e) => edited.current?.(e)), [assetId]);
-  const subtitle = panelCopy(module).subtitle;
+  const claim = editedAssetId ?? assetId;
+  useEffect(() => onModuleEdited(claim, (e) => edited.current?.(e)), [claim]);
+  const subtitle = copy?.subtitle ?? panelCopy(module).subtitle;
   return (
     <aside aria-label={t("AI 面板")} data-ai-panel={module} className="flex min-h-0 w-full flex-1 flex-col bg-surface">
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-divider pr-2 pl-4">
@@ -129,9 +185,9 @@ export function AiPanel({ assetId, assetName, module, data, refresh, onBeforeSen
           />
         </div>
       ) : state.sessionId ? (
-        <PanelConversation key={state.sessionId} sessionId={state.sessionId} data={data} refresh={refresh} onBeforeSend={onBeforeSend} onRunStateChange={onRunStateChange} onDetached={onDetached} module={module} request={request} onAttention={onAttention} />
+        <PanelConversation key={state.sessionId} sessionId={state.sessionId} data={data} refresh={refresh} onBeforeSend={onBeforeSend} onRunStateChange={onRunStateChange} onDetached={onDetached} module={module} request={request} onAttention={onAttention} chips={chips} notice={notice} editorContext={editorContext} contextChip={contextChip} copy={copy} />
       ) : (
-        <PanelStart module={module} onBeforeSend={onBeforeSend} onSendFailed={onSendFailed} request={request} start={() => ensure(module === "landing_page" ? t("改落地页「{name}」", { name: assetName }) : t("改「{name}」", { name: assetName }))} />
+        <PanelStart module={module} onBeforeSend={onBeforeSend} onSendFailed={onSendFailed} request={request} chips={chips} notice={notice} contextChip={contextChip} copy={copy} start={() => ensure(sessionTitle ?? (module === "landing_page" ? t("改落地页「{name}」", { name: assetName }) : t("改「{name}」", { name: assetName })))} />
       )}
     </aside>
   );
@@ -182,11 +238,12 @@ function HistoryMenu({ sessions, current, onPick, onNew }: { sessions: ModuleSes
  * 还没有会话（第一次用、或点了「新开对话」）：只有输入框。发第一条时先存掉编辑器里没存的改动，再建会话（POST /sessions 带 build），
  * 这条交给会话的 outbox，挂上 PanelConversation 后由它发出——和首页发第一条同一条路。建失败时输入留在框里。
  */
-function PanelStart({ module, onBeforeSend, onSendFailed, start, request }: { module: ModuleId; onBeforeSend?: () => Promise<void>; onSendFailed?: () => void; start: () => Promise<string>; request?: PanelRequest | null }) {
+function PanelStart({ module, onBeforeSend, onSendFailed, start, request, chips, notice, contextChip, copy }: { module: ModuleId; onBeforeSend?: () => Promise<void>; onSendFailed?: () => void; start: () => Promise<string>; request?: PanelRequest | null; chips?: PanelChip[]; notice?: string | null; contextChip?: ComposerContextChip | null; copy?: PanelCopy | null }) {
+  const pc = { ...panelCopy(module), ...(copy ?? {}) };
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
-  const send = async () => {
-    const text = value.trim();
+  const send = async (override?: { text: string; skill: string }) => {
+    const text = (override?.text ?? value).trim();
     if (!text || busy) return;
     setBusy(true);
     try {
@@ -198,30 +255,33 @@ function PanelStart({ module, onBeforeSend, onSendFailed, start, request }: { mo
     }
     try {
       const id = await start();
-      setOutbox(id, text, [], { reasoningLevel: null });
+      // 编辑器上下文不进正文：这条交给会话视图发出时（useConversation 的 editorContext）一起带上
+      setOutbox(id, text, [], { reasoningLevel: null, ...(override ? { command: { skill: override.skill, input: text } } : {}) });
     } catch (e) {
       setBusy(false);
       onSendFailed?.();
       toast.error(t("没能开始对话：{error}", { error: (e as Error).message }));
     }
   };
-  usePanelRequest(request, value, setValue, () => void send());
+  usePanelRequest(request, value, setValue, () => void send(), (text, skill) => void send({ text, skill }));
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex min-h-0 flex-1 items-center justify-center px-5">
         <EmptyState
           compact
           icon={Sparkles}
-          title={panelCopy(module).title}
-          description={panelCopy(module).description}
+          title={pc.title}
+          description={pc.description}
         />
       </div>
       <div className="shrink-0 px-3 pb-3">
+        <ChipRow chips={chips} disabled={busy} notice={notice} />
         <Composer
           value={value}
           onChange={setValue}
           mode={busy ? "sending" : "idle"}
-          placeholder={panelCopy(module).placeholder}
+          placeholder={pc.placeholder}
+          context={contextChip}
           onSend={() => void send()}
           onSteer={() => {}}
           onStop={() => {}}
@@ -253,8 +313,18 @@ function PanelConversation({
   onDetached,
   request,
   onAttention,
+  chips,
+  notice,
+  editorContext,
+  contextChip,
+  copy,
 }: {
   onAttention?: (reason: "waiting" | "error" | null) => void;
+  chips?: PanelChip[];
+  notice?: string | null;
+  editorContext?: EditorContext | null;
+  contextChip?: ComposerContextChip | null;
+  copy?: PanelCopy | null;
   sessionId: string;
   data: Bootstrap;
   refresh: () => Promise<void>;
@@ -264,7 +334,7 @@ function PanelConversation({
   onDetached?: () => void;
   request?: PanelRequest | null;
 }) {
-  const c = useConversation({ sessionId, data, refresh });
+  const c = useConversation({ sessionId, data, refresh, editorContext });
   const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
   const [stripShown, setStripShown] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -313,8 +383,27 @@ function PanelConversation({
     }
     c.composer.onSend();
   }, [onBeforeSend, c.composer]);
+  // 用技能发一句话（数据层芯片、「让 AI 改这块」）：同样先存掉编辑器里没存的改动
+  const sendSkill = useCallback(
+    async (text: string, skill: string) => {
+      if (onBeforeSend) {
+        setSaving(true);
+        try {
+          await onBeforeSend();
+        } catch (e) {
+          const conflict = (e as { status?: number }).status === 409;
+          toast.error(conflict ? t("内容在别处改过了，重新载入后再发") : t("你的修改还没存好，这条没有发出：{error}", { error: (e as Error).message }));
+          return;
+        } finally {
+          setSaving(false);
+        }
+      }
+      void c.send(text, undefined, undefined, { command: { skill, input: text }, reasoningLevel: null });
+    },
+    [onBeforeSend, c],
+  );
 
-  usePanelRequest(request, c.composer.value, c.composer.onChange, () => void send());
+  usePanelRequest(request, c.composer.value, c.composer.onChange, () => void send(), (text, skill) => void sendSkill(text, skill));
 
   if (c.status === "notFound" || c.status === "forbidden")
     return (
@@ -354,6 +443,7 @@ function PanelConversation({
         <RunAnnouncer activity={c.transcript.liveRun?.activity ?? null} agentName={c.agent?.name ?? ""} finished={c.finishedAnnouncement} />
         <LiveHint activity={c.transcript.liveRun?.activity ?? null} />
         <LiveStripSlot turns={c.transcript.turns} scrollRoot={scrollEl} since={c.transcript.liveRun?.activity?.since ?? null} onShown={setStripShown} />
+        {canEdit && <ChipRow chips={chips} disabled={running || saving || waiting > 0} notice={notice} />}
         <Composer
           {...c.composer}
           // 面板里就是改这一份：不切到别的搭建、不「学一下」
@@ -362,7 +452,8 @@ function PanelConversation({
           status={canEdit && (live.running || waiting > 0) ? <RunStatusBar running={live.running} counts={runStatusCounts(lastTurnSteps(c.transcript.turns), waiting, live.questions.length)} startedAt={live.runStartedAt} waitedMs={live.waitedMs} waitingSince={live.waitingSince} scrollRoot={scrollEl} task={liveWorkStatus(c.transcript.turns)} /> : null}
           trailing={<JumpToLatest show={!atBottom} onClick={scrollToBottom} />}
           mode={saving && c.composer.mode === "idle" ? "sending" : c.composer.mode}
-          placeholder={live.running ? c.composer.placeholder : panelCopy(module).placeholder}
+          placeholder={live.running ? c.composer.placeholder : (copy?.placeholder ?? panelCopy(module).placeholder)}
+          context={contextChip}
           onSend={() => void send()}
         />
       </div>

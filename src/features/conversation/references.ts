@@ -93,7 +93,14 @@ export function rememberRefs(ws: string, refs: ReferenceRef[], io: StorageIO & {
 // ---------------------------------------------------------------- 发送载荷
 
 /** 随消息一起发的东西：附件（upload id）、引用（资产 id）、这一条的推理深度 */
-export type RunExtras = { attachments?: { id: string }[]; references?: { id: string }[]; reasoningLevel?: string | null; /** 会话里 @ 点名：由哪个 Agent 回答 */ agentId?: string };
+export type RunExtras = {
+  attachments?: { id: string }[];
+  references?: { id: string }[];
+  reasoningLevel?: string | null;
+  /** 会话里 @ 点名：由哪个 Agent 回答 */ agentId?: string;
+  /** 编辑器上下文（shared/editor-context.ts）：落地页编辑器的 AI 面板说明人在看原版还是版本 B */
+  editorContext?: import("../../../shared/editor-context.ts").EditorContext | null;
+};
 
 /**
  * POST /sessions/:id/runs 的请求体：附件只带 upload id、引用只带资产 id；command 是斜杠命令（模板或技能，commandRequest 给出），
@@ -107,6 +114,7 @@ export function runBody(input: string | { template: string; args: string[] } | {
     ...(o.reasoningLevel ? { reasoningLevel: o.reasoningLevel } : {}),
     // 会话里 @ 点名：这一条由哪个 Agent 回答（docs/superpowers/specs/2026-10-08-at-agent-design.md）
     ...(o.agentId ? { agentId: o.agentId } : {}),
+    ...(o.editorContext ? { editorContext: o.editorContext } : {}),
   };
 }
 

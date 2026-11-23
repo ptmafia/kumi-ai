@@ -278,8 +278,9 @@ await (await import("./forms/shopify.ts")).registerShopifyJob();
 // 试用与风控（B10）：登记 billingTick 的 trial / velocity / reconcile 步骤、试用中付费、拒付与绑卡的处理（server/billing/trial.ts、risk.ts）
 await import("./billing/trial");
 await import("./billing/risk");
-// 落地页每日数据写进本体（server/landing-pages/ontology.ts）：可恢复的定时任务种类 lp_daily
+// 落地页写进本体（server/landing-pages/ontology.ts）：可恢复的定时任务种类 lp_daily（每日数据）、lp_onto_rewrite（域名换档案 / 档案改名后重写落地页对象）
 await (await import("./landing-pages/ontology.ts")).registerDailySyncJob();
+await (await import("./landing-pages/ontology.ts")).registerRewriteJob();
 // 落地页 SEO 的 AI 后台任务（server/landing-pages/seo-ai.ts）：AI 写、AI 体检、一键优化，种类 lp_seo_ai
 await (await import("./landing-pages/seo-ai.ts")).registerSeoAiJob();
 // 设计规范的解析（server/design-spec/service.ts）：官网 / 品牌手册解析的后台任务，种类 design_spec_parse
@@ -290,12 +291,42 @@ await (await import("./plans/oneshot.ts")).registerPlanAiJob();
 await (await import("./images/generate.ts")).registerImageGenJob();
 // 代码标签改了以后边缘站点的重新部署（server/landing-pages/code.ts）：每次最多 200 页、结果留在任务行里，种类 lp_code_redeploy
 await (await import("./landing-pages/code.ts")).registerCodeRedeployJob();
+// 删除域名「全部下线」后落地页边缘脚本的墓碑（server/landing-pages/publish.ts），种类 lp_script_down，键 = 页面 id
+await (await import("./landing-pages/publish.ts")).registerScriptDownJob();
+// 落地页应用发布地址的映射随工作空间应用发布开关增删（lp_alias_sweep，server/landing-pages/edge.ts）
+await (await import("./landing-pages/edge.ts")).registerAliasSweepJob();
+// 落地页的 Ptengine 区块配置（server/landing-pages/blocks.ts）：发布后按「页面 + 版本」幂等地算 / 写，种类 lp_block_config
+await (await import("./landing-pages/blocks.ts")).registerBlockConfigJob();
 // 导入网页（server/landing-pages/import.ts）：解包、取样式与图片、转成 v4 初稿的后台任务，种类 lp_import（任务行的 payload 就是导入的状态，24 小时后删）
 await (await import("./landing-pages/import.ts")).registerImportJob();
 // Ptengine 档案连接凭证的续期（ptengine_renew，设计 2026-11-19 §15.2：服务端定时做，剩余有效期过半就续，多节点只一个节点写）
 await (await import("./integrations/ptengine/profiles.ts")).registerRenewJob();
+await (await import("./integrations/ptengine/init.ts")).registerInitJob();
+// 发布 A/B 测试（server/abtests/publish.ts）：并集重新部署 → 改动清单 → 建草稿 → 回读 → 绑目标 → 发布，逐步可恢复，种类 lp_abtest_publish，键 = 测试 id
+await (await import("./abtests/publish.ts")).registerAbTestPublishJob();
+// A/B 测试收尾（server/abtests/promote.ts）：推全（写回 → 单版重新发布 → 过渡 → 等生效 → 停记录 → 结论）、保留原版并结束、撤回推全，逐步可恢复，种类 lp_abtest_promote，键 = 测试 id
+await (await import("./abtests/promote.ts")).registerAbTestPromoteJob();
+// 彻底删除 A/B 测试后删掉 Ptengine 里 Kumi 建的记录（server/abtests/remote-delete.ts）：可恢复、失败退避，种类 abtest_remote_delete，键 = 记录 id
+await (await import("./abtests/remote-delete.ts")).registerRemoteDeleteJob();
+// 站内触达（server/onsite/publish.ts、sync.ts、remote-delete.ts，计划 2026-11-22-ptengine-native Task 29）：发布 / 更新投放 / 停止的编排（onsite_publish，键 = 资产 id，逐步可恢复）、
+// 投放中的同步（onsite_sync：排期到期 Ptengine 停止时 Kumi 跟上、「在 Ptengine 里被改过」）、彻底删除后删 Ptengine 里的记录（onsite_remote_delete，失败退避）
+await (await import("./onsite/publish.ts")).registerOnsitePublishJob();
+await (await import("./onsite/sync.ts")).registerOnsiteSyncJob();
+// 站内触达的日成绩进本体与两条提醒（Task 31）、结论进背景信息检索（find_context 的一个来源）
+await (await import("./onsite/ontology.ts")).registerOnsiteDailyJob();
+await (await import("./onsite/learning.ts")).registerOnsiteLearningProvider();
+await (await import("./onsite/remote-delete.ts")).registerOnsiteRemoteDeleteJob();
+// A/B 测试结论回流（server/abtests/learning.ts）：结束的测试的结论作为背景信息的一个来源，find_context 按页面 / 商品 / 企划 / 区块检索
+await (await import("./abtests/learning.ts")).registerAbLearningProvider();
+// A/B 测试的日成绩与本体（server/abtests/ontology.ts）：按 Ptengine 的 A/B 报告写「A/B 测试」「测试版本」「测试日成绩」，可恢复，种类 abtest_daily，键 = 测试 id；
+// 同时登记「A/B 测试判出胜者」提醒通知上的「打开测试」
+await (await import("./abtests/ontology.ts")).registerAbTestDailyJob();
 // 重计算任务（server/cluster/heavy.ts）：没有 worker 角色的节点把落地页编译、图片转换排成定时任务种类 heavy，由 worker 节点认领
 await (await import("./cluster/heavy.ts")).registerHeavyJob();
+// 客户自定义域名的后台任务（domain_check 检测、domain_sync 路径表重试、domain_reconcile 对账；server/domains/jobs.ts）
+(await import("./domains/jobs.ts")).registerDomainJobs();
+// 路径表对账（domain_reconcile，平台级每天一次；平台没配自定义域名时不建）
+void (await import("./domains/routes.ts")).ensureReconcileJob().catch((e) => log.error("登记域名对账任务失败", { err: e }));
 const { startScheduler, schedulerSettled } = await import("./engine/scheduler");
 const stopScheduler = worker ? startScheduler() : () => {};
 lifecycle.markReady();

@@ -228,7 +228,6 @@ function EnvRow({
               </span>
               {canEditWorkspace && (
                 <Button
-                  type="button"
                   size="sm"
                   variant="ghost"
                   className="ml-auto"
@@ -250,7 +249,6 @@ function EnvRow({
                 {v.workspace && <> · {t("执行时优先用它")}</>}
               </span>
               <Button
-                type="button"
                 size="sm"
                 variant="ghost"
                 className="ml-auto"
@@ -323,7 +321,6 @@ function EnvRow({
             )}
             <div className="ml-auto flex gap-2">
               <Button
-                type="button"
                 size="sm"
                 variant="ghost"
                 disabled={!!busy}
@@ -350,7 +347,6 @@ function EnvRow({
       ) : (
         <div>
           <Button
-            type="button"
             size="sm"
             variant={set ? "secondary" : "primary"}
             disabled={!!busy}

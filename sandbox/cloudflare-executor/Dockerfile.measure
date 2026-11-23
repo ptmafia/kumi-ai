@@ -1,0 +1,28 @@
+# Kumi 离线沙箱镜像（MeasureSandbox：落地页区块坐标测量，跑不可信页面；wrangler.jsonc 里 enableInternet: false 启动）：
+# Node 22 + playwright-core 与它对应的 chromium-headless-shell + Kumi 的测量脚本（measure/runner.mjs），加上 @cloudflare/sandbox 的 Files 需要的 sandbox-shim。
+# 不放任何 Kumi 凭据；容器启动时不注入环境变量；没有数据卷。
+# 系统库不用 playwright 的 --with-deps（它连 X 桌面字体与工具一起装）：只装 ldd 核对出来缺的 20 个共享库对应的 17 个包，外加 fontconfig 与字体——
+#   fonts-liberation（与 Arial / Times 等宽的西文字体）、fonts-noto-cjk（中日韩字形，与安卓 / Chrome 默认的思源同一套）、fonts-noto-color-emoji；没有字体时文字高度会量错。
+# 构建时先断言浏览器二进制在、再用 ldd 核一遍，缺库就构建失败。升级 playwright-core（与 Kumi 根 package.json 的开发依赖同版本）时照 docs/DEPLOY.md「区块坐标测量」重核清单。
+FROM docker.io/cloudflare/sandbox:1.0.0 AS tools
+FROM docker.io/library/node:22-bookworm-slim
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/kumi-measure/browsers
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      libx11-6 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxrandr2 libxcb1 libxkbcommon0 \
+      libasound2 libatk1.0-0 libatspi2.0-0 libdbus-1-3 libexpat1 libgbm1 libglib2.0-0 libnspr4 libnss3 \
+      fontconfig fonts-liberation fonts-noto-cjk fonts-noto-color-emoji coreutils \
+ && rm -rf /var/lib/apt/lists/*
+WORKDIR /opt/kumi-measure
+COPY measure/package.json measure/package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts \
+ && node node_modules/playwright-core/cli.js install --only-shell chromium \
+ && rm -rf "$PLAYWRIGHT_BROWSERS_PATH"/ffmpeg-* \
+ && test -n "$(find "$PLAYWRIGHT_BROWSERS_PATH" -type f \( -name headless_shell -o -name chrome-headless-shell \) -perm -u+x)" \
+ && ! find "$PLAYWRIGHT_BROWSERS_PATH" -type f \( -name headless_shell -o -name chrome-headless-shell \) -exec ldd {} \; | grep "not found" \
+ && chmod -R a+rX /opt/kumi-measure
+COPY measure/runner.mjs ./runner.mjs
+COPY --from=tools /usr/local/bin/sandbox-shim /usr/local/bin/sandbox-shim
+RUN mkdir -p /workspace
+WORKDIR /workspace
+CMD ["sleep", "infinity"]

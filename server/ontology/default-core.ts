@@ -523,12 +523,119 @@ const reviewCount = (ops: { kind: string }[]) => {
 export type PlatformPackResult = { status: "ready" } | { status: "review"; changes: number } | { status: "skipped" } | { status: "failed" };
 
 /**
+ * 只读：公共本体里这个平台的数据包现在怎样（导入后初始化清单按它推导，server/integrations/ptengine/init.ts）。
+ * ready 已发布；review 在草稿里（changes 与本体页、ensurePlatformPack 同一个数法）；empty 公共本体还空着（之后按默认口径生成时带上）；
+ * missing 本体有内容却没有这个平台的类型；none 没有公共本体或看不到。
+ */
+export async function platformPackState(ctx: Context, platform: StandardPlatform): Promise<{ state: "ready" } | { state: "review"; changes: number } | { state: "empty" } | { state: "missing" } | { state: "none" }> {
+  const c = await snapshot(ctx);
+  if (!c) return { state: "none" };
+  const { sourcePlatform } = await import("../../shared/ontology/standard-actions.ts");
+  const { diffDefs } = await import("../../shared/ontology/diff.ts");
+  const has = (d: OntologyDef | null | undefined) => (d?.types ?? []).some((t) => !t.retired && (t.sources ?? []).some((x) => sourcePlatform(x) === platform));
+  const d0 = ontologyData(await getOntology(ctx, "core", { need: "view" }));
+  if (has(d0.published)) return { state: "ready" };
+  if (has(d0.draft)) return { state: "review", changes: reviewCount(diffDefs(d0.published, d0.draft ?? emptyDef())) };
+  if (c.v === 0 && !(d0.draft?.types?.length ?? 0)) return { state: "empty" };
+  return { state: "missing" };
+}
+
+export type PackUpgradeResult = { status: "none" } | { status: "published"; from: string; to: string } | { status: "draft"; from: string; to: string; changes: number } | { status: "failed" };
+
+/**
+ * 数据包升级路径。版本只认公共本体设置里的记录 settings.packs[platform].version（不从来源上的 pack 标记推：来源会被人改、自建来源也可能带标记）。
+ * 记录不是现在的版本、本体里又有这个平台的来源时，按现在的片段合并（shared/ontology/merge.ts mergeIntoExisting：数据包管的来源换成新的；
+ * 新类型、新属性、新度量 / 指标、说明补上；已有的指标、度量、关系、分群一律不覆盖——口径由人定），再补跨平台关系（withSiteLinks）。
+ * - 合并后与已发布的一样：不发布，只记版本 → none；
+ * - 还是没人确认过的默认本体（defaultBasis.state = default）、调用者能发布：直接发布（auto_apply）→ published；
+ * - 其余（人确认过 / 人搭过、调用者不能发布、发布被检查拦下）：合并进草稿等人评审 → draft，记 upgrade { from, to, changes }（本体页「待处理」、「等你处理」据此说明）；
+ * 升级过、尝试过都记版本（进草稿也记）：草稿被拒掉后不会反复加回。并发时（conflict）重读，别人已经升级好就返回 none。
+ * 没有这个平台、看不到或不能改公共本体：什么都不做。导入档案（ensurePlatformPack）、发布落地页（landing-pages/ontology.ts onPagePublished）时调用。
+ */
+export async function upgradePlatformPack(ctx: Context, platform: StandardPlatform, locale: Locale): Promise<PackUpgradeResult> {
+  const pack = packOf(platform);
+  const { sourcePlatform } = await import("../../shared/ontology/standard-actions.ts");
+  const hasPlatform = (d: OntologyDef | null | undefined) => (d?.types ?? []).some((t) => !t.retired && (t.sources ?? []).some((x) => sourcePlatform(x) === platform));
+  const recorded = (d: ReturnType<typeof ontologyData>) => d.settings?.packs?.[platform]?.version ?? null;
+  let a: Awaited<ReturnType<typeof getOntology>>;
+  try {
+    a = await getOntology(ctx, "core", { need: "view" });
+  } catch {
+    return { status: "none" };
+  }
+  {
+    const d0 = ontologyData(a);
+    if (!hasPlatform(d0.published) || recorded(d0) === pack.version) return { status: "none" };
+  }
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      try {
+        a = await getOntology(ctx, "core", { need: "edit" });
+      } catch (e) {
+        if (e instanceof ApiError && (e.status === 403 || e.status === 404)) return { status: "none" };
+        throw e;
+      }
+      const data = ontologyData(a);
+      if (!data.published || !data.v || recorded(data) === pack.version) return { status: "none" };
+      const from = recorded(data) ?? "";
+      const r = await applyPackFor(ctx, platform, { settings: { ...(data.settings?.values ?? {}) }, locale, timezone: data.settings?.timezone || "UTC", currency: data.settings?.currency || "USD" });
+      const { mergeIntoExisting } = await import("../../shared/ontology/merge.ts");
+      const { sameJson } = await import("../../shared/ontology/hash.ts");
+      const upgrade = (cur: OntologyDef) => withSiteLinks(mergeIntoExisting(cur, r.fragment), locale);
+      const next = upgrade(data.published);
+      const t = Date.now();
+      /** 记版本（与写草稿 / 发布不在同一次写里：先做事再记，中途失败下次再试，合并本身是幂等的） */
+      const record = async (upgradeNote?: { from: string; to: string; changes: number }) => {
+        const { defaultSettings } = await import("./defs.ts");
+        await transaction(async () => {
+          await lockOntology(ctx, a.id);
+          const cur = await getOntology(ctx, "core", { need: "edit" });
+          const s0 = ontologyData(cur).settings ?? defaultSettings();
+          await writeOntology(ctx, cur, { settings: { ...s0, packs: { ...(s0.packs ?? {}), [platform]: { version: pack.version, at: t, ...(upgradeNote ? { upgrade: { ...upgradeNote, at: t } } : {}) } } } }, "edit");
+        });
+      };
+      if (sameJson(next, data.published)) {
+        await record();
+        return { status: "none" };
+      }
+      const { updateDraft } = await import("./auto-apply.ts");
+      const { diffDefs } = await import("../../shared/ontology/diff.ts");
+      const toDraft = async (): Promise<PackUpgradeResult> => {
+        const d = await updateDraft(ctx, a.id, (cur) => upgrade(cur));
+        const changes = reviewCount(diffDefs(data.published, d));
+        await record({ from, to: pack.version, changes });
+        return { status: "draft", from, to: pack.version, changes };
+      };
+      // 人确认过 / 人搭过的本体：升级一律进草稿评审（与 ensurePlatformPack 同一口径）；只有还没人确认过的默认本体直接生效
+      const fresh = data.settings?.defaultBasis?.state === "default";
+      if (!fresh || ctx.apiKeyId || !canPublishOf("core", a.permission)) return await toDraft();
+      const { publishDefinition } = await import("./publish.ts");
+      try {
+        await publishDefinition(ctx, a.id, { definition: { ...next, build: data.draft?.build }, keepDraft: (cur) => upgrade(cur), kind: "auto_apply", expectV: data.v });
+      } catch (e) {
+        if (e instanceof ApiError && e.code === "conflict") continue;
+        if (e instanceof ApiError && e.code === "publish_blocked") return await toDraft();
+        throw e;
+      }
+      await record();
+      log.info("数据包已升级", { platform, from, to: pack.version });
+      return { status: "published", from, to: pack.version };
+    } catch (e) {
+      if (e instanceof ApiError && e.code === "conflict" && attempt === 0) continue;
+      log.warn("数据包升级失败", { platform, err: e instanceof ApiError ? (e.code ?? e.message) : e instanceof Error ? e.message : String(e) });
+      return { status: "failed" };
+    }
+  }
+  return { status: "none" };
+}
+
+/**
  * 接好一个有数据包的平台之后（导入 Ptengine 档案）：公共本体里还没有这个平台的类型时补上数据包，用户不用再回对话里说一次。
  * - 还没人搭过（只有官方模块自动加的落地页 / 表单类型）或仍是没确认的默认本体，调用者能发布：按默认口径生成并发布（同首页「接上就答」，
  *   之后首页照常显示「接好了」、口径照常等人确认）→ ready；
  * - 人搭过 / 确认过、调用者不能发布、或生成没通过检查：把数据包片段合并进公共本体草稿（只增不删、不发布），
  *   由能发布的人在本体里评审后发布 → review（changes = 草稿里待发布的改动数，与本体页的说法一致）；
- * - 本体里已经有这个平台的类型：已发布 ready，只在草稿里 review；
+ * - 本体里已经有这个平台的类型：已发布 ready（数据包有新版本时顺带升级，upgradePlatformPack；升级只能进草稿时 review），只在草稿里 review；
  * - 公共本体完全是空的：不在这里生成（首页打开、对话开始前照旧按默认口径生成）→ skipped。
  */
 export async function ensurePlatformPack(ctx: Context, platform: StandardPlatform, locale: Locale): Promise<PlatformPackResult> {
@@ -539,7 +646,11 @@ export async function ensurePlatformPack(ctx: Context, platform: StandardPlatfor
     const { diffDefs } = await import("../../shared/ontology/diff.ts");
     const has = (d: OntologyDef | null | undefined) => (d?.types ?? []).some((t) => !t.retired && (t.sources ?? []).some((x) => sourcePlatform(x) === platform));
     const d0 = ontologyData(await getOntology(ctx, "core", { need: "view" }));
-    if (has(d0.published)) return { status: "ready" };
+    if (has(d0.published)) {
+      // 已经有这个平台：数据包有新版本时顺带升级（只增不删，已有的指标不动）；升级只能进草稿时如实说「待确认」
+      const up = await upgradePlatformPack(ctx, platform, locale);
+      return up.status === "draft" ? { status: "review", changes: up.changes } : { status: "ready" };
+    }
     if (has(d0.draft)) return { status: "review", changes: reviewCount(diffDefs(d0.published, d0.draft ?? emptyDef())) };
     if (c.v === 0 && !(d0.draft?.types?.length ?? 0)) return { status: "skipped" };
     if (answerFirstEnabled() && c.canPublish && eligible(c)) {

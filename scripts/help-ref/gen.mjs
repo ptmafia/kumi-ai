@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { ROOT, scanErrorCodes } from "./scan-errors.mjs";
+import { ALL_SLUGS } from "../../help/src/nav.mjs";
 
 const check = process.argv.includes("--check");
 const OUT = join(ROOT, "help/src/generated");
@@ -230,7 +231,8 @@ try {
 function errorsJson(catalog, ignore, problems) {
   const scanned = scanErrorCodes();
   const seen = new Map();
-  const TS = new Set(["troubleshoot/answers", "troubleshoot/connections", "troubleshoot/confirm-runs", "troubleshoot/automations", "troubleshoot/apps-skills", "troubleshoot/plans-limits", "troubleshoot/access", null]);
+  // 排查页 = 侧栏「故障排查」组里除总入口外的页面（help/src/nav.mjs 是目录的唯一出处）
+  const TS = new Set([...ALL_SLUGS.filter((s) => s.startsWith("troubleshoot/")), null]);
   for (const [list, where] of [
     [catalog, "errors-catalog.yaml"],
     [ignore, "errors-ignore.yaml"],

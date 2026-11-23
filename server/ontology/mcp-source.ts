@@ -23,6 +23,7 @@ import { msg } from "../../shared/i18n/index.ts";
 import { errorStatusOf } from "../../shared/tool-error.ts";
 import { isMcpPlatform, mcpPlatformOf, STANDARD_ACTIONS, STANDARD_PLATFORMS, type StandardPlatform } from "../../shared/ontology/standard-actions.ts";
 import { mcpDeclaredReadOnly } from "../../shared/mcp-tools.ts";
+import { isKumiReadAction, KUMI_READ_ACTIONS } from "./packs/ptengine.ts";
 import type { IntegrationConfig, Resource } from "../../shared/types.ts";
 
 export type McpTool = { name: string; description?: string; inputSchema?: Record<string, unknown>; annotations?: { readOnlyHint?: unknown; destructiveHint?: unknown } };
@@ -56,7 +57,11 @@ export function mcpAsIntegration(r: Resource<McpData>, connected: boolean): (Res
     auth: { type: r.data?.auth === "oauth" ? "oauth2" : r.data?.auth === "bearer" ? "bearer" : "none" },
     credentialScope: "workspace",
     headers: {},
-    actions: tools.map((t) => ({ name: t.name, title: t.name, description: t.description ?? "", method: "MCP" as never, path: "", input: (t.inputSchema ?? { type: "object", properties: {} }) as Record<string, any>, effect: mcpToolEffect(platform, t) })),
+    actions: [
+      ...tools.map((t) => ({ name: t.name, title: t.name, description: t.description ?? "", method: "MCP" as never, path: "", input: (t.inputSchema ?? { type: "object", properties: {} }) as Record<string, any>, effect: mcpToolEffect(platform, t) })),
+      // Kumi 自己答的读动作（落地页区块）：不在 MCP 服务的工具清单里，调用时由 sourceCaller 交给 Kumi
+      ...(platform === "ptengine" ? KUMI_READ_ACTIONS.filter((a) => !tools.some((t) => t.name === a.name)) : []),
+    ],
     // MCP 连接没有草稿：连接测试报错时按草稿算（发布检查、模板起步都会拦住，引导去连接页重新连接测试）
     status: r.data?.status === "error" ? "draft" : "ready",
     transport: "mcp",
@@ -180,6 +185,20 @@ const notConnected = (integ: Resource<IntegrationConfig>, reauth = false): never
  * 只调这个连接工具清单里有的工具（与集成「没有这个动作」同一个错误）。
  */
 export function sourceCaller(ctx: Context, integ: Resource<IntegrationConfig>): SourceCaller {
+  const inner = platformCaller(ctx, integ);
+  if (integ.data.slug !== STANDARD_PLATFORMS.ptengine.slug) return inner;
+  // Kumi 自己答的 Ptengine 读动作（落地页区块）：不经档案 / MCP，按调用者权限在 Kumi 里答
+  return {
+    async call(action, input, o) {
+      if (!isKumiReadAction(action)) return inner.call(action, input, o);
+      const { callKumiAction } = await import("../integrations/ptengine/source.ts");
+      return callKumiAction(ctx, action, input, o);
+    },
+    close: () => inner.close(),
+  };
+}
+
+function platformCaller(ctx: Context, integ: Resource<IntegrationConfig>): SourceCaller {
   if (!isMcpSource(integ)) return { call: (action, input, o) => callIntegration(ctx, integ, action, input, o), close: async () => {} };
   if (isProfileSourceId(integ.id)) {
     // 导入的 Ptengine 档案：走代理；站点没导入时回退到工作空间里的 Ptengine MCP 连接（有的话）

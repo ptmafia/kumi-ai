@@ -78,7 +78,7 @@ test("一句话 → 对比卡 → 确认 → 当场生效 → 撤回 → 回退�
   assert.equal(d.scope, "me");
   assert.deepEqual(d.before.sidebar.promoted, []);
   assert.deepEqual(d.after.sidebar.promoted, [{ kind: "nav", key: "automations" }]);
-  assert.deepEqual(d.after.today.sections, ["pending", "connection", "stock", "site", "rule", "goal"]);
+  assert.deepEqual(d.after.today.sections, ["pending", "connection", "stock", "site", "rule", "goal", "onsite"]);
   assert.equal(d.nextVersion, 1);
   // 确认前不生效
   assert.deepEqual(sidebarIds(await ui()), []);
@@ -89,7 +89,7 @@ test("一句话 → 对比卡 → 确认 → 当场生效 → 撤回 → 回退�
   // 生效：bootstrap 里就是新的界面
   const boot = (await app.request("/bootstrap")).body;
   assert.deepEqual(sidebarIds(boot.ui), ["nav:automations"]);
-  assert.deepEqual(boot.ui.effective.today.sections, ["pending", "connection", "stock", "site", "rule", "goal"]);
+  assert.deepEqual(boot.ui.effective.today.sections, ["pending", "connection", "stock", "site", "rule", "goal", "onsite"]);
   assert.equal(boot.ui.personal.version, 1);
   assert.equal(boot.ui.personal.customized, true);
   // 前端据此当场换界面、高亮新项、给「撤回」
@@ -283,5 +283,5 @@ test("新板块补进旧的团队默认：旧配置（没记 known）读出来�
   assert.ok(team, "找到团队默认");
   const data = { scope: "team", config: team!.config, note: null };
   await updateAsset({ ...owner, system: true, trusted: true } as never, team!.assetId, { data });
-  assert.deepEqual((await effectiveUiConfig(owner)).today.sections, ["pending", "connection", "site", "anomaly"]);
+  assert.deepEqual((await effectiveUiConfig(owner)).today.sections, ["pending", "connection", "site", "anomaly", "onsite"]);
 });

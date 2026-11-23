@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useState } from "react";
-import { ArrowLeft, LayoutPanelTop, PencilLine } from "lucide-react";
+import { ArrowLeft, Eye, LayoutPanelTop, PencilLine } from "lucide-react";
 import type { LandingPageRecord } from "../../../shared/landing-pages/api.ts";
 import type { Bootstrap } from "../../../shared/types";
 import { canEdit as canEditRole } from "@/app/permissions";
@@ -22,7 +22,7 @@ const Loading = () => (
 );
 
 /**
- * 落地页的发布 / 数据页（#/landing-pages/:id/publish、/data；静态稿 07）：顶栏 ← 落地页、名称、「发布 | 数据」、回到编辑；
+ * 落地页的发布 / 数据页（#/landing-pages/:id/publish、/data；静态稿 07）：顶栏 ← 落地页、名称、「发布 | 数据」、回到编辑（只能查看的人是「查看页面」，进只读编辑器）；
  * 记录从服务端重新取（编辑器在跳过来之前已经把没存的改动存掉了），发布、下线、改地址后换成新记录。
  */
 export function LandingPageOutside({ id, tab, section, data }: { id: string; tab: "publish" | "data"; section?: string; data: Bootstrap }) {
@@ -76,9 +76,10 @@ export function LandingPageOutside({ id, tab, section, data }: { id: string; tab
           />
         </div>
         <div className="min-w-0 flex-1" />
-        <Button variant="secondary" size="sm" onClick={() => go({ name: "landingPageEdit", id })} data-lp-back-edit>
-          <PencilLine />
-          {t("回到编辑")}
+        {/* 入口按权限：能改的人「回到编辑」；只能查看的人「查看页面」（进只读编辑器，能看图层与样式、不能改），不出现编辑暗示 */}
+        <Button variant="secondary" size="sm" onClick={() => go({ name: "landingPageEdit", id })} title={canEdit ? undefined : t("只读打开：能看画布、图层和样式，不能改")} data-lp-back-edit={canEdit ? "edit" : "view"}>
+          {canEdit ? <PencilLine /> : <Eye />}
+          {canEdit ? t("回到编辑") : t("查看页面")}
         </Button>
       </header>
       {tab === "publish" ? (

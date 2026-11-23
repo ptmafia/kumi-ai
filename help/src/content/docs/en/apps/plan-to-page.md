@@ -75,7 +75,7 @@ After you change the plan (say, a new first-view headline in the outline), the l
 - **Only the person who made the page gets the automatic first pass**: the kickoff is sent once, for that person, in the tab they arrived in; opening the page later only prefills it.
 - **Fewer than 3 outline sections**: "The outline has fewer than 3 sections: write and adopt the outline first, then make a page", and the button is disabled.
 - **The page's AI reads the plan**: every time, the page's AI conversation carries the plan's brief as background; it never overrides your instructions. Once the plan is deleted, it no longer does.
-- **No "two versions" or "make a form" yet**: one plan makes one page at a time; for an A/B pair, make another page and change its core copy.
+- **To compare two messages, use an A/B test**: one plan makes one page at a time, with no "two versions" or "make a form". When you're not sure which angle works better, publish the page to your domain and click **New A/B test** on it; version B changes only the blocks you want to compare, and Ptengine finds the winner with real visitors. The conclusion is linked back to this plan and its product, so Kumi finds it the next time you plan. See [Run an A/B test on a landing page](/en/apps/ab-tests/).
 
 ## FAQ
 

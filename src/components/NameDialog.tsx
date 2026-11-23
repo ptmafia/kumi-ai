@@ -54,13 +54,14 @@ export function NameDialog({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription className="sr-only">{t("输入名称")}</DialogDescription>
         </DialogHeader>
-        <form className="contents"
+        <form
+          className="contents"
           onSubmit={(e) => {
             e.preventDefault();
             void submit();
           }}
         >
-        <DialogBody>
+          <DialogBody>
             <Input
               autoFocus
               aria-label={t("名称")}
@@ -71,16 +72,16 @@ export function NameDialog({
               // 输入法变换中按 Enter 是确定候选，不能提交表单
               onKeyDown={(e) => e.key === "Enter" && isImeComposing(e) && e.preventDefault()}
             />
-        </DialogBody>
+          </DialogBody>
+          <DialogFooter>
+            <Button variant="secondary" onClick={guard.requestClose} disabled={busy}>
+              {t("取消")}
+            </Button>
+            <Button type="submit" disabled={!name.trim() || busy || unchanged}>
+              {busy ? t("保存中…") : confirm}
+            </Button>
+          </DialogFooter>
         </form>
-        <DialogFooter>
-          <Button variant="secondary" onClick={guard.requestClose} disabled={busy}>
-            {t("取消")}
-          </Button>
-          <Button disabled={!name.trim() || busy || unchanged} onClick={() => void submit()}>
-            {busy ? t("保存中…") : confirm}
-          </Button>
-        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

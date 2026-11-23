@@ -67,6 +67,8 @@ export function routeTitleName(route: Route, data: Pick<Bootstrap, "recentSessio
       return PLATFORM_LABEL.quality;
     case "pilot":
       return PLATFORM_LABEL.pilot;
+    case "domainHealth":
+      return PLATFORM_LABEL["domain-health"];
     case "evalRun":
       return t("评估任务");
     case "evalSet":
@@ -91,6 +93,8 @@ export function routeTitleName(route: Route, data: Pick<Bootstrap, "recentSessio
     case "landingPageNew":
     case "landingPageEdit":
       return t("kind::落地页");
+    case "onsiteEdit":
+      return t("kind::站内触达");
     case "plans":
     case "planNew":
     case "planEdit":

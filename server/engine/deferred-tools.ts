@@ -19,7 +19,7 @@ import type { ToolContext } from "./tools";
 /** 一个按需加载的工具 */
 export type DeferredTool = { name: string; title: string; description: string };
 /** 一组按需加载的工具（一个 MCP 服务 / 一个集成）：key 是资源 id，name 是给模型和人看的名称 */
-export type DeferredGroup = { family: "mcp" | "integration" | /** 主助手 Kumi 目录模式下的本体动作（server/ontology/kumi-scope.ts） */ "ontology" | /** 按需同步（server/ontology/sync-tools.ts）：算不了要同步时才激活 */ "sync"; key: string; name: string; description: string; tools: DeferredTool[] };
+export type DeferredGroup = { family: "mcp" | "integration" | /** 主助手 Kumi 目录模式下的本体动作（server/ontology/kumi-scope.ts） */ "ontology" | /** 按需同步（server/ontology/sync-tools.ts）：算不了要同步时才激活 */ "sync" | /** 跟着技能来的工具（例如 landing-page-analysis 的区块数据工具，server/landing-pages/block-tools.ts）：用斜杠命令 / 输入框芯片选了这个技能、或模型 load_skill 加载它时才激活；key 是技能名 */ "skill"; key: string; name: string; description: string; tools: DeferredTool[] };
 
 /** 编译 MCP 工具时登记的归属：这个工具属于哪个服务 */
 export type McpToolMeta = { serverId: string; serverName: string; serverDescription: string; tool: DeferredTool };
@@ -196,3 +196,32 @@ function loadIntegrationTool(groups: DeferredGroup[], guard: (tc: ToolContext, c
 function text(value: unknown) {
   return { content: [{ type: "text" as const, text: JSON.stringify(value, null, 2) }], details: {} };
 }
+
+/**
+ * 本体的写入类工具（导入三件、提议变更、自动规则四件、背景信息写入四件）：搭建模式下（本体搭建除外）跟着技能 ontology-builder 按需激活，
+ * 只读的 describe / query / compute / resolve / find_context 留在首轮（Task 16 评审 I5：每种搭建首轮 ≤ 40）。
+ */
+export const ONTOLOGY_WRITE_TOOLS: readonly string[] = ["list_import_files", "preview_import", "import_objects", "propose_ontology_changes", "create_rule", "update_rule", "pause_rule", "list_rules", "define_context_type", "record_context", "edit_context", "sync_context"];
+
+
+/**
+ * 本体搭建模式的首轮工具（单一主助手设计 §10：首轮 ≤ 40）：搭本体的整条构建链（盘点、取样、套数据包 / 从数据长类型、写草稿、关系覆盖率、试算、
+ * 周报对口径、基准问题、检查、对账、发布、发布后导入）与读本体的工具留在首轮——这些在各阶段都会被用到（发布后接着导入、口径题回头试算、
+ * 检查没过回到前面的步骤），按阶段撤下会让跨阶段的那一步找不到工具。与搭本体无关、按用户意图才用的按需激活，两种已有机制，都不加系统提示词：
+ *   - 跟着技能来（family "skill"）：接入数据的工具跟 integration-creator / mcp-creator 走——搭建提示词与交接做法本来就是先 load_skill 再建；
+ *   - load_integration 目录（family "integration"）：自动规则、自动化与界面，背景信息与外部信号，记忆，保存成资产，数据表，本体动作（onto_*，随本体增长）。
+ */
+export type OntologyBuildGroup = { key: string; name: string; description: string; tools: readonly string[] };
+export const ONTOLOGY_BUILD_GROUPS: readonly OntologyBuildGroup[] = [
+  // i18n-ignore：给模型看的目录项（以下同）
+  { key: "ontology_rules", name: "自动规则、自动化与界面", description: "用户明确要提醒 / 定时做事时才用：建 / 改 / 停自动规则（create_rule、update_rule、pause_rule、list_rules），建 / 改自动化；改侧栏与首页「今天」（update_ui_config）", tools: ["create_rule", "update_rule", "pause_rule", "list_rules", "create_automation", "update_automation", "update_ui_config"] },
+  { key: "ontology_context", name: "背景信息", description: "定义背景信息类型、记录 / 修改 / 同步背景信息（代言人、主推、毛利率、策略原则…）、设置外部信号（天气、节假日、热点）", tools: ["define_context_type", "record_context", "edit_context", "sync_context", "setup_external_signals"] },
+  { key: "ontology_memory", name: "记忆", description: "记住 / 查 / 改 / 忘掉用户的个人偏好（remember、search_memory、update_memory、forget_memory）", tools: ["remember", "search_memory", "update_memory", "forget_memory"] },
+  { key: "ontology_artifact", name: "保存成资产", description: "把整理好的内容存成资产库里的一份产出物（create_artifact）", tools: ["create_artifact"] },
+  { key: "ontology_tables", name: "数据表", description: "查团队的数据表（query_table）", tools: ["query_table"] },
+];
+/** 跟着技能来的接入工具：load_skill 这个技能时一起激活 */
+export const ONTOLOGY_BUILD_SKILL_TOOLS: Readonly<Record<string, readonly string[]>> = {
+  "integration-creator": ["save_integration", "get_integration", "test_integration"],
+  "mcp-creator": ["save_mcp", "list_mcp_tools", "enable_mcp_tools"],
+};

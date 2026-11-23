@@ -94,7 +94,7 @@ export async function handlePlansApi(req: IncomingMessage, res: ServerResponse, 
   }
   // 前提信息卡存回本体
   if (parts.length === 3 && sub === "save-context" && method === "POST") {
-    const b = parse(z.union([z.object({ kind: z.literal("persona"), name: z.string().min(1).max(120) }).strict(), z.object({ kind: z.literal("card"), facet: z.enum(["competitor", "channel", "goal", "data"]) }).strict()]), await json(req, 4096));
+    const b = parse(z.union([z.object({ kind: z.literal("persona"), name: z.string().min(1).max(120) }).strict(), z.object({ kind: z.literal("card"), facet: z.enum(["competitor", "channel", "goal", "data"]) }).strict(), z.object({ kind: z.literal("section_metrics") }).strict()]), await json(req, 4096));
     const { saveCardToOntology } = await import("./context.ts");
     return send(res, await saveCardToOntology(ctx, id, b, ui)), true;
   }
@@ -104,6 +104,11 @@ export async function handlePlansApi(req: IncomingMessage, res: ServerResponse, 
     const { handoffPlan } = await import("./handoff.ts");
     const r = await handoffPlan(ctx, id, b, ui);
     return send(res, { ...r, plan: await S.getPlan(ctx, id) }), true;
+  }
+  // 构成的上线数据（Task 17）：做成的页面上线、区块数据接上后每个企划段落的曝光率与平均停留；没有时 metrics = null
+  if (parts.length === 3 && sub === "section-metrics" && method === "GET") {
+    const { planSectionMetrics } = await import("./handoff.ts");
+    return send(res, { metrics: await planSectionMetrics(ctx, id) }), true;
   }
   // 前提信息摘要（交接后的回流：落地页详情的「企划案信息」卡、落地页 AI 与数据分析）
   if (parts.length === 3 && sub === "basics" && method === "GET") return send(res, { basics: await S.planBasics(ctx, id) }), true;

@@ -80,7 +80,7 @@ export function CopyField({ value, label, mono = true }: { value: string; label:
  * 真实可扫的二维码：qrcode-generator 画成白底黑块的图片（暗色外观下也不反色，扫码器在深色底上认不准）。
  * 下载是 SVG（可无损放大印刷）。
  */
-export function QrCode({ text, size = 128, name }: { text: string; size?: number; name: string }) {
+export function QrCode({ text, size = 128, name, alt }: { text: string; size?: number; name: string; alt?: string }) {
   const { img, svg } = useMemo(() => {
     const qr = qrcode(0, "M");
     qr.addData(text);
@@ -98,7 +98,7 @@ export function QrCode({ text, size = 128, name }: { text: string; size?: number
   };
   return (
     <div className="flex shrink-0 flex-col items-center gap-1.5">
-      <img src={img} alt={t("填写页的二维码")} width={size} height={size} className="rounded-md border border-border-soft bg-paper" style={{ imageRendering: "pixelated" }} />
+      <img src={img} alt={alt ?? t("填写页的二维码")} width={size} height={size} className="rounded-md border border-border-soft bg-paper" style={{ imageRendering: "pixelated" }} />
       <Button variant="ghost" size="sm" onClick={download}>
         <Download />
         {t("下载二维码")}

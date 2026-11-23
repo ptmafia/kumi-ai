@@ -1,5 +1,6 @@
 // 表单的管理接口（契约见 shared/forms/api.ts 文件头；服务在 server/forms/service.ts）。登录或 API Key + 工作空间；写 = 编辑者以上。
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { domainToASCII } from "node:url";
 import { z } from "zod";
 import { fail, parse, type Context } from "../store";
 import { publicBaseUrl } from "../oauth.ts";
@@ -90,6 +91,12 @@ export async function handleFormsApi(req: IncomingMessage, res: ServerResponse, 
     const b = parse(settingsBody, await json(req, 128 * 1024));
     await updateSettings(ctx, id, b.settings as never, ui);
     return send(res, await getForm(ctx, id, base)), true;
+  }
+  if (parts.length === 3 && sub === "allowed-origins" && method === "POST") {
+    // 追加一个允许的来源（原子：别人同时改了设置也不覆盖）
+    const b = parse(z.object({ origin: z.string().min(1).max(300) }).strict(), await json(req, 2048));
+    const { addAllowedOrigin } = await import("./service.ts");
+    return send(res, { allowedOrigins: await addAllowedOrigin(ctx, id, b.origin) }), true;
   }
   if (parts.length === 3 && sub === "publish" && method === "POST") {
     const b = parse(z.object({ note: z.string().max(500).optional() }).strict(), (await json(req, 8 * 1024)) ?? {});
@@ -224,4 +231,50 @@ async function handleAnalytics(req: IncomingMessage, res: ServerResponse, ctx: C
     return true;
   }
   return false;
+}
+
+/**
+ * GET /api/landing-pages/:id/form-origins?domainId=（设计 2026-11-22-domains.md §3.7「表单内嵌」）：页面（草稿 + 线上那一版）里内嵌的 Kumi 表单，
+ * 设了「允许的来源」却不含客户域名的会挡住页面上的提交（embed.js 的 api 模式从页面的源直接提交）。domainId 不给 = 页面现在绑的域名；都没有时 origin 为 null。
+ * 只列设了允许来源的表单（没设 = 谁都能提交）；看不到的表单不列。一键加入走表单设置的写接口（PUT /api/forms/:id/settings 的 collect.allowedOrigins）。
+ */
+export async function formOriginsCheck(ctx: Context, pageId: string, domainId: string | null): Promise<{ origin: string | null; forms: { id: string; name: string; allowedOrigins: string[]; allowed: boolean; canEdit: boolean }[] }> {
+  const { loadPage, versionSource } = await import("../landing-pages/service.ts");
+  const { row } = await loadPage(ctx, pageId, "view");
+  const id = domainId || row.domainId;
+  if (!id) return { origin: null, forms: [] };
+  const { loadDomain } = await import("../domains/service.ts");
+  const { row: d } = await loadDomain(ctx, id, "view");
+  const { domainOrigin } = await import("../../shared/domains/path.ts");
+  const origin = domainOrigin(d.host, (await import("../engine/cloudflare-platform.ts")).domainEdge());
+  const { referencesIn } = await import("../landing-pages/components.ts");
+  const ids = new Set(referencesIn(row.draft).forms);
+  if (row.publishedVersion) {
+    const { repo } = await import("../db/data-source.ts");
+    const { LandingPageVersions } = await import("../db/entities.ts");
+    const v = await repo(LandingPageVersions).findOne({ where: { pageId: row.id, version: row.publishedVersion } });
+    if (v) for (const f of referencesIn(await versionSource(v)).forms) ids.add(f);
+  }
+  const { loadForm, settingsOf } = await import("./service.ts");
+  const { originAllowed } = await import("./public.ts");
+  const { atLeast } = await import("../assets/acl.ts");
+  const forms: { id: string; name: string; allowedOrigins: string[]; allowed: boolean; canEdit: boolean }[] = [];
+  for (const fid of [...ids].slice(0, 50)) {
+    const f = await loadForm(ctx, fid, "view").catch(() => null);
+    if (!f) continue;
+    const list = settingsOf(f.row).collect.allowedOrigins.filter((x) => x.trim());
+    if (!list.length) continue;
+    // 两边都按 ASCII 主机比（允许来源里可能写的是中文 / 日文域名，客户域名在库里是 punycode）
+    forms.push({ id: fid, name: f.asset.name, allowedOrigins: list, allowed: originAllowed(origin, list.map(asciiOrigin)), canEdit: atLeast(f.asset.permission, "edit") && ctx.role !== "viewer" && ctx.role !== "member" });
+  }
+  return { origin, forms };
+}
+
+/** 允许来源的一项 → 主机转成 ASCII（punycode）；通配的 *. 前缀与端口保留，认不出的原样返回 */
+function asciiOrigin(raw: string): string {
+  // i18n-ignore：结构 · 来源的 scheme://[*.]host[:port] 形状（与语言无关）
+  const m = /^(https?:\/\/)(\*\.)?([^/:]+)(:\d+)?\/*$/i.exec(raw.trim());
+  if (!m) return raw;
+  const ascii = domainToASCII(m[3]!.toLowerCase());
+  return ascii ? `${m[1]}${m[2] ?? ""}${ascii}${m[4] ?? ""}` : raw;
 }

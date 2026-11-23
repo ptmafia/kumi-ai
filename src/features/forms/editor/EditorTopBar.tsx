@@ -97,10 +97,11 @@ export function EditorTopBar(p: {
         </div>
       )}
       <div className="min-w-0 flex-1" />
+      {/* 入口按权限：能改的人「回到编辑」；只能查看的人「查看表单」（进只读编辑器），不出现编辑暗示 */}
       {outside && (
-        <Button variant="secondary" size="sm" onClick={() => p.onTab("edit")} data-editor-back-edit>
-          <PencilLine />
-          {t("回到编辑")}
+        <Button variant="secondary" size="sm" onClick={() => p.onTab("edit")} title={p.canPublish ? undefined : t("只读打开：能看题目、逻辑和外观，不能改")} data-editor-back-edit={p.canPublish ? "edit" : "view"}>
+          {p.canPublish ? <PencilLine /> : <Eye />}
+          {p.canPublish ? t("回到编辑") : t("查看表单")}
         </Button>
       )}
       {!preview && !outside && (
@@ -120,9 +121,9 @@ export function EditorTopBar(p: {
       )}
       {!outside && (
         <>
-      <Button variant={preview ? "primary" : "secondary"} size={p.compact ? "icon-sm" : "sm"} aria-label={preview ? t("回到编辑") : t("预览")} onClick={() => p.onTab(preview ? "edit" : "preview")} data-editor-preview>
+      <Button variant={preview ? "primary" : "secondary"} size={p.compact ? "icon-sm" : "sm"} aria-label={preview ? (p.canPublish ? t("回到编辑") : t("退出预览")) : t("预览")} onClick={() => p.onTab(preview ? "edit" : "preview")} data-editor-preview>
         <Eye />
-        {!p.compact && (preview ? t("回到编辑") : t("预览"))}
+        {!p.compact && (preview ? (p.canPublish ? t("回到编辑") : t("退出预览")) : t("预览"))}
       </Button>
       <Button variant="secondary" size={p.compact ? "icon-sm" : "sm"} aria-label={t("版本")} onClick={p.onVersions}>
         <History />

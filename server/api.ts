@@ -6,8 +6,10 @@ import { timingSafeEqual } from "node:crypto";
 import { claimHomeUploads, deleteHomeUpload, deletePendingUpload, listHomeUploads, peekHomeUploads, readHomeUpload, readUpload, saveHomeUpload, saveUpload, prefetchUploadPii, FILE_MAX_BYTES } from "./engine/uploads";
 import { removeFromScope, scopeView } from "./engine/references";
 import { REFERENCE_MAX_COUNT } from "../shared/references";
+import { editorContextSchema } from "../shared/editor-context.ts";
 import { hiddenAgentIdsOf, assistantSettingsOf, isKumiConfig, kumiApprovalFlags, kumiPermissionsOf, parseSessionBuild, SESSION_BUILD_KINDS, userAutoApproveOf } from "../shared/assistant.ts";
 import { destroySessionSandbox, platformSandbox } from "./engine/sandbox";
+import { helpBase } from "./engine/read-help";
 import { readAssetFile } from "./engine/assets";
 import { assetPreviewStatus, startAssetPreview } from "./engine/preview";
 import { publishAsset, unpublishApp } from "./engine/cloudflare-publish";
@@ -438,6 +440,8 @@ export async function workspaceData(ctx: Context) {
     // 平台托管的能力只告诉前端能不能用与可信主机，凭据只在服务端 env
     publish: { available: !!platformPublish, enabled: storedPublish?.enabled === true, urlTemplate: platformPublish?.urlTemplate ?? "" },
     platformHosts: platformTrustedHosts(),
+    // 帮助站地址（KUMI_HELP_URL）：界面上的「怎么修 / 怎么解除」等按原因跳到帮助站的锚点；没配时这些链接退回产品内的说明
+    helpUrl: helpBase(),
     // 外部 MCP 界面（交互卡片 §5.7）：平台配了沙箱代理域名才能开
     mcpApps: { available: !!process.env.MCP_APPS_SANDBOX_DOMAIN?.trim() },
     allowPrivateIntegrations: process.env.ALLOW_PRIVATE_INTEGRATIONS === "true",
@@ -899,11 +903,18 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     if (parts[0] === "forms" && (await (await import("./forms/api.ts")).handleFormsApi(req, res, ctx, parts, method!, { send, json }))) return;
     // 落地页：草稿 / 版本 / 页面检查 / 发布与托管 / 改地址 / 图片 / ZIP / 复制到资产库 / 数据（server/landing-pages/api.ts，契约 shared/landing-pages/api.ts）
     if (parts[0] === "landing-pages" && (await (await import("./landing-pages/api.ts")).handleLandingPagesApi(req, res, ctx, parts, method!, { send, json }))) return;
+    // A/B 测试（资产 ab_test，计划 2026-11-22-ptengine-native Task 19）：详情、草稿设置、版本 B 的读写与撤回、「B 改了」（server/abtests/api.ts，契约 shared/abtests/api.ts）；
+    // 前提检查与新建挂在落地页下（/landing-pages/:id/ab-test-prereq、/landing-pages/:id/ab-tests）
+    if (parts[0] === "ab-tests" && (await (await import("./abtests/api.ts")).handleAbTestsApi(req, res, ctx, parts, method!, { send, json }))) return;
+    // 站内触达（资产 onsite_message，计划 2026-11-22-ptengine-native Task 26）：建草稿、档案归属预判、详情、前提检查（server/onsite/api.ts，契约 shared/onsite/api.ts）
+    if (parts[0] === "onsite-messages" && (await (await import("./onsite/api.ts")).handleOnsiteApi(req, res, ctx, parts, method!, url, { send, json }))) return;
     // 企划（资产 plan，设计 2026-11-19 §5、§5.4）：草稿 / 候选与采用 / 修订 / 一次性 AI 能力 / 存回本体 / 前提信息摘要（server/plans/api.ts）
     if (parts[0] === "plans" && (await (await import("./plans/api.ts")).handlePlansApi(req, res, ctx, parts, method!, { send, json }))) return;
     // 设计规范（资产 design_spec，设计 2026-11-19 §4）：列表、新建（官网 / 手册解析、手填）、保存、重新解析、回到某一版（server/design-spec/api.ts，契约 shared/design-spec/api.ts）
     if (parts[0] === "design-specs" && (await (await import("./design-spec/api.ts")).handleDesignSpecsApi(req, res, ctx, parts, method!, { send, json }))) return;
     // Ptengine（设计 2026-11-19 §14、§15）：登录 Ptengine 导入档案、档案详情与重新连接、经档案连接凭证的代理（server/integrations/ptengine/api.ts）
+    // 客户自定义域名（设计 2026-11-22-domains §3）：添加、检测、重新签发、重新开始、改档案、删除（server/domains/api.ts）
+    if (parts[0] === "domains" && (await (await import("./domains/api.ts")).handleDomainsApi(req, res, ctx, parts, method!, url, { send, json }))) return;
     if (parts[0] === "ptengine" && (await (await import("./integrations/ptengine/api.ts")).handlePtengineApi(req, res, ctx, parts, method!, url, { send, json }))) return;
     // 图片资产：正文 GET /api/files/:assetId/:file（能看图片或任一引用它的资产）、上传 POST /api/images（server/images/api.ts）
     if ((parts[0] === "files" || parts[0] === "images") && (await (await import("./images/api.ts")).handleImagesApi(req, res, ctx, parts, method!, { send, json }))) return;
@@ -919,6 +930,32 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       await requirePlatformAdminFor(ctx);
       const { qualityDaily } = await import("./engine/quality/telemetry.ts");
       return send(res, await qualityDaily(Number(url.searchParams.get("days")) || 14));
+    }
+    // 平台管理 · 域名健康：最近一次客户域名对账报告（孤儿主机名、分发 Worker 绑定、修过的路径表）与「立即对账」（server/domains/routes.ts）
+    if (parts[0] === "admin" && parts[1] === "domains" && ((parts.length === 2 && method === "GET") || (parts.length === 3 && parts[2] === "reconcile" && method === "POST"))) {
+      const { requirePlatformAdminFor } = await import("./platform-admin.ts");
+      await requirePlatformAdminFor(ctx);
+      const D = await import("./domains/routes.ts");
+      if (method === "POST") {
+        if (!(await D.domainHealth()).configured) fail(409, "平台没有配置客户自定义域名", undefined, { code: "domains_unconfigured" });
+        await D.reconcileNow();
+      }
+      return send(res, await D.domainHealth());
+    }
+    // 平台管理 · 域名健康页里的「离线沙箱出口自检」：最近一次结果与「立即自检」（区块坐标测量用的离线沙箱网络层没有出口，server/landing-pages/measure-probe.ts）
+    if (parts[0] === "admin" && parts[1] === "measure-probe" && ((parts.length === 2 && method === "GET") || (parts.length === 3 && parts[2] === "run" && method === "POST"))) {
+      const { requirePlatformAdminFor } = await import("./platform-admin.ts");
+      await requirePlatformAdminFor(ctx);
+      const P = await import("./landing-pages/measure-probe.ts");
+      const { platformSandbox } = await import("./engine/sandbox.ts");
+      const { blockConfigWriteEnabled } = await import("./integrations/ptengine/proxy.ts");
+      const configured = !!platformSandbox();
+      if (method === "POST") {
+        if (!configured) fail(409, "平台还没有开通执行服务", undefined, { code: "sandbox_unconfigured" });
+        await P.runMeasureProbe();
+      }
+      const probe = await P.latestMeasureProbe();
+      return send(res, { configured, writeEnabled: blockConfigWriteEnabled(), maxAgeMs: P.probeMaxAgeMs(), probe, problem: probe && probe.ok && Date.now() - probe.at < P.probeMaxAgeMs() ? null : P.probeProblem(probe) });
     }
     // 计费：套餐与账单、用量、平台管理「订阅」（server/billing/routes.ts，计费计划 §A.8）
     if (isBillingPath(parts) && (await handleBillingApi(req, res, ctx, parts, method!, url, { send, json }))) return;
@@ -1184,6 +1221,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       settings.publish = { enabled: body.enabled };
       await repo(Workspaces).update({ id: ctx.workspaceId }, { settings: JSON.stringify(settings) });
       await audit(ctx, "settings.publish", ctx.workspaceId, { enabled: body.enabled });
+      // 发在客户域名上的落地页：应用发布地址的映射跟着开关有 / 没有（关掉后这些地址 404，客户域名照常；后台任务）
+      await (await import("./landing-pages/edge.ts")).sweepAliases(ctx.workspaceId);
       return send(res, await workspaceData(ctx));
     }
     if (parts[0] === "assets" && parts[1] && parts[2] === "publish" && method === "POST") {
@@ -2019,10 +2058,11 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       if (method === "POST" && parts[2] === "resend") {
         const b = parse(
           // agentId（会话里 @ 点名，at-agent 设计 §4.6）：不传 = 沿用原消息的回答者，null = 改回主 Agent，字符串 = 改由它回答
-          z.object({ entryId: z.string().min(1), input: z.string().trim().min(1).max(30000).optional(), agentId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).nullable().optional() }),
+          // editorContext：编辑重发时编辑器现在的上下文（shared/editor-context.ts；不传 = 不带）
+          z.object({ entryId: z.string().min(1), input: z.string().trim().min(1).max(30000).optional(), agentId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).nullable().optional(), editorContext: editorContextSchema.optional() }),
           await json(req, 100000),
         );
-        return send(res, await resendFrom(ctx, s.id, b.entryId, b.input, b.agentId), 201);
+        return send(res, await resendFrom(ctx, s.id, b.entryId, b.input, b.agentId, b.editorContext), 201);
       }
       if (method === "PATCH" && parts[2] === "entries" && parts[3]) {
         const b = parse(z.object({ label: z.string().max(60).nullable() }), await json(req, 5000));
@@ -2106,6 +2146,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
               // 这一条由哪个 Agent 回答（会话里 @ 点名，docs/superpowers/specs/2026-10-08-at-agent-design.md）：
               // 不传或等于主 Agent 时由主 Agent 回答；校验见 server/engine/mention.ts
               agentId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
+              // 编辑器上下文（shared/editor-context.ts）：落地页编辑器的 AI 面板说明人现在看的是原版还是 A/B 测试的版本 B
+              editorContext: editorContextSchema.optional(),
             })
             .refine((v) => [v.input, v.skill, v.template, v.cardAction].filter((x) => x !== undefined).length >= 1, {
               message: msg("需要 input、skill 或 template 之一"),
@@ -2133,6 +2175,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           ...(b.attachments?.length ? { uploadIds: b.attachments } : {}),
           ...(b.references?.length ? { referenceIds: b.references } : {}),
           ...(b.reasoningLevel ? { reasoningLevel: b.reasoningLevel } : {}),
+          ...(b.editorContext && !b.cardAction && !b.source ? { editorContext: b.editorContext } : {}),
           // 发送人的界面语言：判断不出这条消息的语言时，回复语言提醒按它写（server/engine/language-reminder.ts）
           locale: requestLocale(req),
           // 发送人的时区：系统提示词里「今天」按它算（server/engine/language-reminder.ts）

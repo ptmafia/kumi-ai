@@ -455,7 +455,7 @@ test("kickoff taken once and permissions", async () => {
 const { JSDOM } = await import("jsdom");
 const fflate = await import("fflate");
 const { importCore } = await import("../server/landing-pages/import-core.ts");
-const C = importCore(JSDOM, fflate);
+const C = importCore(JSDOM, fflate, (await import("../server/landing-pages/wrapper.ts")).isPlainWrapperStyle);
 const LABELS = { header: "页头", footer: "页脚", nav: "导航", section: "区块 {n}", hero: "首屏", imageFrom: "原图：{name}" };
 const conv = (html: string, o: Partial<Parameters<typeof C.convert>[0]> = {}) => C.convert({ html, baseUrl: "https://upload.kumi-import.invalid/x.html", css: [], assets: {}, keepRemote: false, labels: LABELS, ...o });
 

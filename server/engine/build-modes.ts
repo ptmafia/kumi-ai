@@ -22,6 +22,8 @@ import { SKILL_RESULT_LIMITS, type KumiTool } from "./agent-types.ts";
 import type { ToolContext } from "./tools";
 import { isDefaultCoreName } from "../../shared/ontology/core-titles.ts";
 import { MODULE_EDITOR_FLAGS, OFFICIAL_MODULES, moduleById, moduleOf, type ModuleId } from "../../shared/modules/registry.ts";
+import { ONSITE_MESSAGING_NAME } from "../../shared/builtin-skills.ts";
+import { isOnsiteBuild } from "./target-skills.ts";
 
 /** 空闲多久自动退出搭建模式 */
 export const BUILD_IDLE_MS = 24 * 60 * 60 * 1000;
@@ -109,6 +111,13 @@ const LANDING_PAGE_PROMPT =
   "- 新建：先用 ask_user 确认版块和卖点，再 module_create，然后分几步 module_edit 填内容；做完告诉用户在哪打开。\n" +
   "- 发布、暂停、恢复只用 module_publish，用户在确认卡上确认后才生效；用户没说要发布时不要发布。\n" +
   "- 打开、点击、提交这些数字只转述 module_stats 的结果，不要自己估算。";
+// i18n-ignore：同上
+/** 搭建目标是站内触达的创意（落地页模块的另一种文档，计划 2026-11-22-ptengine-native Task 27）：换成这一段，技能换成 onsite-messaging */
+const ONSITE_PROMPT =
+  "帮团队改一条站内触达（弹窗 / 悬浮条）的创意。这个对话绑定的站内触达就是目标（上面写了 id）。\n" +
+  "- 按内置技能 onsite-messaging 做：先 module_read（带依据：人群、画像、本体背景），再 module_edit 改（baseRev 填刚读到的 rev），一笔一句 label，用户能撤回。\n" +
+  "- module_edit 报 stale_rev：重新 module_read，在新内容上重做。关闭按钮必须保留。\n" +
+  "- 用户要发布、更新投放、停止、接着做 / 放弃停下的那一步或删除时用技能里的 onsite_* 工具（出确认卡，确认后才生效）；没说就不做。";
 // i18n-ignore：同上
 const PLAN_PROMPT =
   "帮团队用 Kumi 自带的企划模块做落地页开工前要逐项确认的企划（诉求设计 → 构成 → 线框），之后也负责改。这个对话绑定的企划就是搭建目标（上面写了 id）。\n" +
@@ -198,7 +207,9 @@ async function requireBuildable(ctx: Context, kind: SessionBuildKind, target?: B
     if (!(await getModuleSettings(ctx.workspaceId))[mod]) fail(403, "这个模块已在工作空间设置里关闭，请所有者打开后再用", undefined, { code: "module_disabled", details: { module: kind } });
     if (target?.id) {
       const { getAsset } = await import("../assets/repo.ts");
-      await getAsset({ ...ctx, trusted: false }, target.id, { need: "edit", kinds: [mod], withData: false });
+      // 模块自己的资产，或模块的另一种文档（落地页模块的站内触达创意）
+      const { assetKindsOf } = await import("../../shared/modules/registry.ts");
+      await getAsset({ ...ctx, trusted: false }, target.id, { need: "edit", kinds: assetKindsOf(mod), withData: false });
     }
   }
   if (kind === "app" && !target?.id) {
@@ -449,7 +460,7 @@ export async function syncRunBuild(runId: string, b: SessionBuild | null): Promi
   const rec = runOf(runId);
   if (!rec || rec.parentRunId || !rec.tc.effectiveCfg) return;
   rec.tc.build = b;
-  rec.tc.effectiveCfg = await (await import("../plans/skills.ts")).withPlanSkills(rec.ctx, withBuildFlags(rec.tc.effectiveCfg, activeBuild(b)?.kind, rec.ctx.role), activeBuild(b));
+  rec.tc.effectiveCfg = await (await import("./target-skills.ts")).withTargetSkills(rec.ctx, withBuildFlags(rec.tc.effectiveCfg, activeBuild(b)?.kind, rec.ctx.role), activeBuild(b));
   const { applyBuildTools } = await import("./tools.ts");
   await applyBuildTools(rec.tc).catch((e) => console.warn("[build-modes] 换搭建工具失败：" + (e instanceof Error ? e.message : String(e))));
 }
@@ -485,6 +496,7 @@ const targetText = (b: SessionBuild): string => {
   if (b.kind === "skill") return `技能${name}`;
   if (b.kind === "agent") return `Agent${name}`;
   const mod = moduleOf(b.kind);
+  if (mod && isOnsiteBuild(b)) return `站内触达${name}的创意（id: ${b.target!.id}）`;
   if (mod) return `${moduleById(mod).toolLabel}${name}${b.target?.id ? `（id: ${b.target.id}）` : "（还没建，用 module_create 建）"}`;
   return name ? `${name}的数据` : "数据";
 };
@@ -730,7 +742,8 @@ export function buildModeSectionText(b: SessionBuild | null | undefined, o: { ku
     if (!o.kumi) return undefined;
     return buildIntentSection(o.modules) + roleBuildRule(o.role) + resumeRule(b, o.runStartedAt);
   }
-  const m = BUILD_MODES[active.kind];
+  const onsite = isOnsiteBuild(active);
+  const m = onsite ? { ...BUILD_MODES.landing_page, skill: ONSITE_MESSAGING_NAME, prompt: ONSITE_PROMPT } : BUILD_MODES[active.kind];
   // i18n-ignore：给模型看的固定说明
   const pending = pendingScenario(active);
   return `## 搭建模式：${m.title}\n这个对话现在在搭建${targetText(active)}。${pending ? "\n" + pendingScenarioNote(pending.name) : ""}\n${m.prompt}\n- 还没加载内置技能 ${m.skill} 时先用 load_skill 加载（这个对话里加载过就不用再加载）。\n- 用户说先到这、不搭了，或者发布后的收尾说完了，调用 end_build 结束搭建模式。`;
@@ -812,7 +825,7 @@ export async function enterBuildInRun(t: ToolContext, kind: SessionBuildKind, ta
     b = (await readSessionBuild(t.ctx.workspaceId, t.sessionId)) ?? b;
   }
   const base = t.effectiveCfg;
-  if (base) t.effectiveCfg = await (await import("../plans/skills.ts")).withPlanSkills(t.ctx, withBuildFlags(base, kind, t.ctx.role), b);
+  if (base) t.effectiveCfg = await (await import("./target-skills.ts")).withTargetSkills(t.ctx, withBuildFlags(base, kind, t.ctx.role), b);
   t.build = b;
   const applied = await apply(t).catch((e) => {
     console.warn("[build-modes] 换搭建工具失败：" + (e instanceof Error ? e.message : String(e)));
@@ -885,7 +898,8 @@ export function compileBuildModeTools(tc: ToolContext, kit: BuildToolKit): KumiT
       const entered = await enterBuildInRun(t, kind, { id: params.id, name: params.name, layer: params.layer }, kit.apply);
       let b = entered.build;
       const applied = entered.applied;
-      const m = BUILD_MODES[kind];
+      // 改站内触达的创意（落地页模块的另一种文档）：技能换成 onsite-messaging
+      const m = isOnsiteBuild(b) ? { ...BUILD_MODES.landing_page, skill: ONSITE_MESSAGING_NAME } : BUILD_MODES[kind];
       const skill = await kit.skillBody(t, m.skill).catch(() => null);
       if (skill && !reentry && !b.skillGiven) {
         b = { ...b, skillGiven: true };

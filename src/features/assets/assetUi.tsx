@@ -34,9 +34,14 @@ export const UNDO_MS = 8000;
 /**
  * 移到回收站之后的提示（日文评审 #14）：第二行是名字，带「撤销」（8 秒），点了就从回收站恢复。
  */
-export function toastTrashed(item: { id: string; name: string }, onRestored?: () => void | Promise<void>) {
+export function toastTrashed(item: { id: string; name: string }, onRestored?: () => void | Promise<void>, note?: string) {
   toast.success(t("已移到回收站"), {
-    description: <span className="line-clamp-1 break-all">{item.name}</span>,
+    description: (
+      <>
+        <span className="line-clamp-1 break-all">{item.name}</span>
+        {note && <span className="block">{note}</span>}
+      </>
+    ),
     duration: UNDO_MS,
     action: {
       label: t("undo::撤销"),

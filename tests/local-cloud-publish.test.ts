@@ -32,6 +32,7 @@ edge = await startLocalEdge({
   scripts: cf.scripts,
   scriptsDir: dir,
   secret: SECRET,
+  readKv: (key) => cf.kvGet(key),
 });
 Object.assign(process.env, {
   CF_DISPATCH_SECRET: SECRET,
@@ -122,6 +123,21 @@ const app = await publishFilesAsApp(
   },
   { manifest, spa: true } as any,
 );
+// 客户自定义域名：两个落地页脚本 + 边缘 KV（根 / 与 /spring），由 workerd 里的分发 Worker 按最长前缀分发
+const { publishStaticSite } = await import("../server/engine/cloudflare-publish");
+const { putRoutes } = await import("../server/domains/kv.ts");
+const page = (title: string) => ({ "/index.html": Buffer.from(`<link rel="stylesheet" href="css/a.css"><h1>${title}</h1><img src="img/a.svg">`), "/css/a.css": Buffer.from(`h1{content:"${title}"}`), "/img/a.svg": Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg"><title>${title}</title></svg>`) });
+await publishStaticSite(cfg!, "lpp-00000000000000000000000000000001", page("根页面"), {});
+await publishStaticSite(cfg!, "lpp-00000000000000000000000000000002", page("春季页面"), {});
+const kvCfg = { zoneId: "local-saas", kvNamespaceId: cf.kvNamespace, dispatchWorker: "kumi-dispatch", publish: { accountId: CF.accountId, apiToken: CF.token } };
+// 春季页同时用作这个域名的 404 页；go.brand.localhost 整个跳到 lp.brand.localhost
+await putRoutes("lp.brand.localhost", { routes: { "/": { script: "lpp-00000000000000000000000000000001", lastmod: "2026-11-20T08:00:00Z" }, "/spring": { script: "lpp-00000000000000000000000000000002" }, "/hidden": { script: "lpp-00000000000000000000000000000001", noindex: true } }, notFound: "lpp-00000000000000000000000000000002" }, { v: 1, h: "t" }, kvCfg);
+await putRoutes("go.brand.localhost", { routes: {}, redirect: "lp.brand.localhost" }, { v: 1, h: "t" }, kvCfg);
+// 落地页的应用发布地址 lp-<slug> 经 alias:<slug> 找到按页面 id 稳定的脚本（第 1 期整改 A1）；春季页发在客户域名上：script: 键让应用发布地址 301 过去
+const { putKey } = await import("../server/domains/kv.ts");
+await putKey("alias:rootpage01", { script: "lpp-00000000000000000000000000000001" }, { h: "t" }, kvCfg);
+await putKey("alias:springpage1", { script: "lpp-00000000000000000000000000000002" }, { h: "t" }, kvCfg);
+await putKey("script:lpp-00000000000000000000000000000002", { to: "http://lp.brand.localhost/spring/" }, { h: "t" }, kvCfg);
 const ref = apps.refOf(app.id);
 await apps.autoInstallForCreator(ctx, ref, {});
 await apps.updateInstall(ctx, ref, { toolAgents: [agentId] });
@@ -219,6 +235,53 @@ test("出网白名单在 workerd 里真实生效：工具访问白名单外的�
   assert.equal(r.isError, false);
   assert.equal(r.value.status, 403);
   assert.match(r.value.body, /blocked\.example\.org/);
+});
+
+test("客户自定义域名（workerd）：*.localhost 按路径表最长前缀分给 lpp-* 脚本，子资源去掉前缀；无尾斜杠 301；robots / sitemap 生成；没有的路径回域名自己的 404 页；整域跳转；/__kumi/ 与未知主机中性 404", async () => {
+  const base = `http://lp.brand.localhost:${edge!.port}`;
+  const root = await fetch(`${base}/`);
+  assert.equal(root.status, 200);
+  assert.match(await root.text(), /根页面/);
+  assert.match(await (await fetch(`${base}/css/a.css`)).text(), /根页面/);
+  const spring = await fetch(`${base}/spring/`);
+  assert.equal(spring.status, 200);
+  assert.match(await spring.text(), /春季页面/);
+  assert.match(await (await fetch(`${base}/spring/img/a.svg`)).text(), /春季页面/);
+  assert.match(await (await fetch(`${base}/spring/css/a.css`)).text(), /春季页面/);
+  const redirect = await fetch(`${base}/spring?x=1`, { redirect: "manual" });
+  assert.equal(redirect.status, 301);
+  assert.equal(redirect.headers.get("location"), `${base}/spring/?x=1`);
+  // robots.txt / sitemap.xml：页面没有自带，按路径表生成（跳过 noindex 与 404 页）
+  const robots = await fetch(`${base}/robots.txt`);
+  assert.equal(robots.status, 200);
+  assert.equal(await robots.text(), `User-agent: *\nAllow: /\n\nSitemap: ${base}/sitemap.xml\n`);
+  const map = await (await fetch(`${base}/sitemap.xml`)).text();
+  assert.match(map, new RegExp(`<url><loc>${base}/</loc><lastmod>2026-11-20T08:00:00Z</lastmod></url>`));
+  assert.doesNotMatch(map, /spring|hidden/);
+  // 没有的路径：以 404 返回春季页，插 <base href="/spring/">，它的图片按 /spring/ 加载
+  const lost = await fetch(`${base}/no/such/page`);
+  assert.equal(lost.status, 404);
+  const lostHtml = await lost.text();
+  assert.match(lostHtml, /^<base href="\/spring\/"><link rel="stylesheet" href="css\/a.css"><h1>春季页面<\/h1>/);
+  assert.match(await (await fetch(new URL("img/a.svg", new URL("/spring/", base)))).text(), /春季页面/);
+  // 整个域名跳到 lp.brand.localhost（保留端口、路径与查询串）
+  const go = await fetch(`http://go.brand.localhost:${edge!.port}/spring/x?y=1`, { redirect: "manual" });
+  assert.equal(go.status, 301);
+  assert.equal(go.headers.get("location"), `${base}/spring/x?y=1`);
+  for (const url of [`${base}/__kumi/tools/save`, `http://other.brand.localhost:${edge!.port}/robots.txt`, `http://other.brand.localhost:${edge!.port}/`]) {
+    const r = await fetch(url, { method: url.includes("__kumi") ? "POST" : "GET", ...(url.includes("__kumi") ? { body: "{}" } : {}) });
+    assert.equal(r.status, 404, url);
+    assert.equal(r.headers.get("x-robots-tag"), "noindex");
+    assert.doesNotMatch(await r.text(), /kumi/i);
+  }
+  // 应用发布地址：lp-<slug> 经 alias 出页（每个脚本单独的 Miniflare 实例，各出各的内容）；发在客户域名上的 301 过去，保留子路径与查询串；脚本名不能直接访问
+  assert.match(await (await fetch(`http://lp-rootpage01.apps.localhost:${edge!.port}/`)).text(), /根页面/);
+  const moved = await fetch(`http://lp-springpage1.apps.localhost:${edge!.port}/img/a.svg?v=1`, { redirect: "manual" });
+  assert.equal(moved.status, 301);
+  assert.equal(moved.headers.get("location"), "http://lp.brand.localhost/spring/img/a.svg?v=1");
+  assert.equal((await fetch(`http://lpp-00000000000000000000000000000001.apps.localhost:${edge!.port}/`)).status, 404);
+  assert.equal((await fetch(`http://lp-nosuchpage1.apps.localhost:${edge!.port}/`)).status, 404);
+  assert.equal((await fetch(`http://a-00000000-nope.apps.localhost:${edge!.port}/`)).status, 404);
 });
 
 test("下线：脚本换成墓碑后所有路径 410", async () => {

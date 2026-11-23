@@ -1087,6 +1087,17 @@
       ]
     },
     {
+      "id": "D16",
+      "name": "导入 Ptengine 档案后的初始化清单：档案与凭证、本体数据包、追踪代码、推荐域名、同一主域已有域名自动归属与撤回、Kumi 地址上的页面、新版分析检查、重试、在对话里接着完成、档案详情「初始化」卡",
+      "audience": "both",
+      "concept": [
+        "data/ptengine-profiles"
+      ],
+      "how_to": [
+        "data/ptengine-setup"
+      ]
+    },
+    {
       "id": "P01",
       "name": "应用是什么、全部应用页（探索 / 我的 / 已安装）",
       "audience": "both",
@@ -1276,6 +1287,53 @@
       ],
       "how_to": [
         "apps/import-page"
+      ]
+    },
+    {
+      "id": "P17",
+      "name": "自己的域名：添加（资产库 → 域名）、接入指引（TXT / CNAME）、状态与「怎么修 / 怎么解除」、证书、档案归属与 Ptengine 采集、档案下还有域名时先处理再进回收站、发布到域名",
+      "audience": "both",
+      "concept": [
+        "apps/landing-pages"
+      ],
+      "how_to": [
+        "apps/custom-domains"
+      ],
+      "troubleshooting": [
+        "troubleshoot/domains"
+      ]
+    },
+    {
+      "id": "P18",
+      "name": "落地页 A/B 测试：前提检查、三个入口（发布页 / 编辑器 / 区块数据建议）、版本 B 编辑与共用设置、测试设置（流量、目标、判胜条件、防闪烁、全部访客）、发布确认卡与六步、失败重试 / 放弃、进行中报告与判胜、提醒、改流量、停止、在网站上看版本 B、测试中锁定与发布原版新版本、推全 / 保留原版 / 撤回 / 删除、结论回流、5.0 与 4.0",
+      "audience": "both",
+      "concept": [
+        "apps/landing-pages"
+      ],
+      "how_to": [
+        "apps/ab-tests"
+      ]
+    },
+    {
+      "id": "P19",
+      "name": "站内触达：资产库专用列与空状态、新建对话框（三个起点、投到哪与追踪代码检测、生成中可取消 / 失败重试）、编辑页「创意 | 投放」、弹窗画布与 AI、人群（本体人群 / 企划画像 + AI 推荐与关联 / 条件人群 / 全部访客）、页面、出现时机、频次与收起、位置·设备·排期、目标、冲突提示、发布 / 更新投放 / 停止、各处入口（本体人群、企划画像卡、落地页发布页、档案详情）",
+      "audience": "both",
+      "concept": [
+        "apps/landing-pages"
+      ],
+      "how_to": [
+        "apps/onsite-messaging"
+      ]
+    },
+    {
+      "id": "P20",
+      "name": "落地页区块数据：编辑器区块数据层（打开方式、每块曝光率 / 平均停留 / 流失率 / 转化率、标红、设备、时间范围与看上一版、转化目标、刷新、状态提示与未就绪说明）、AI 按区块数据给建议（证据、看改动、采用与撤回、做成 A/B 测试、先按页面内容给建议）、区块数据进本体与提醒",
+      "audience": "human",
+      "concept": [
+        "apps/landing-pages"
+      ],
+      "how_to": [
+        "apps/block-data"
       ]
     },
     {
@@ -1663,7 +1721,7 @@
     },
     {
       "id": "T18",
-      "name": "平台管理（订阅、回答质量、试点、商店）",
+      "name": "平台管理（订阅、回答质量、试点、商店、域名健康）",
       "excluded": true
     },
     {
@@ -1911,6 +1969,7 @@
       "store": "T18",
       "quality": "T18",
       "pilot": "T18",
+      "domainHealth": "T18",
       "subscriptions": "T18",
       "evalRun": "A03",
       "evalSet": "A03",
@@ -1935,6 +1994,7 @@
       "landingPages": "P11",
       "landingPageNew": "P11",
       "landingPageEdit": "P11",
+      "onsiteEdit": "P19",
       "images": "L10",
       "plans": "P12",
       "planNew": "P12",

@@ -245,6 +245,13 @@ resources:
     tags: stage:block-content, stage:page, kind:markdown, format
     kind: markdown
 
+  - id: references-domains
+    path: references/domains.md
+    title: 自社ドメインへの公開（Kumi）
+    summary: domain_status / domain_add / module_publish の domainId・path / ドメイン追加から公開までの手順 / Ptengine 登録の案内
+    tags: stage:page, kind:markdown
+    kind: markdown
+
   - id: references-v4-format
     path: references/v4-format.md
     title: v4 ランディングページ形式（Kumi）

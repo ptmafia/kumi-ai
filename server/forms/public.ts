@@ -476,6 +476,8 @@ async function storeSubmission(req: Pick<IncomingMessage, "headers">, loaded: Lo
   const source: Channel = CHANNELS.includes(body.source as Channel) ? (body.source as Channel) : browser ? "link" : "api";
   const step = complete ? def.steps.length : Math.max(0, Math.min(def.steps.length, Math.floor(Number(body.stepIndex) || 0)));
   const meta = cleanMeta(body.meta);
+  // 从站内触达的弹窗里填的（表单页地址带 onsite=<那条的 id>）：那条在同一个工作空间、创意里嵌的就是这份表单才记，否则去掉（来源不可信不计数）
+  if (meta.onsite && !(await (await import("../onsite/creative.ts")).onsiteEmbedsForm(row.workspaceId, meta.onsite, row.code).catch(() => false))) delete meta.onsite;
   const duration = typeof body.durationMs === "number" && Number.isFinite(body.durationMs) ? Math.max(0, Math.min(86_400_000, Math.round(body.durationMs))) : 0;
   const values = {
     version: loaded.version,
@@ -520,7 +522,7 @@ async function storeSubmission(req: Pick<IncomingMessage, "headers">, loaded: Lo
         await repo(FormResponses).insert({ id, formId: row.id, workspaceId: row.workspaceId, ...values, objectId: null, createdAt: started, updatedAt: t });
         return true;
       });
-      if (done) return { id, complete, answers, locale: values.locale, meta: cleanMeta(body.meta) };
+      if (done) return { id, complete, answers, locale: values.locale, meta };
       // 没改到：刚被另一个请求完成了
       fail(409, "这份答卷已经提交过了", undefined, { code: "already_submitted" });
     } catch (e) {

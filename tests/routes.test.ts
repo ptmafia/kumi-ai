@@ -21,6 +21,7 @@ const cases: [string, Route][] = [
   ["#/connections/bogus", { name: "connections", tab: "integrations" }],
   ["#/assets", { name: "assets" }],
   ["#/assets?folder=folder_1", { name: "assets", folderId: "folder_1" }],
+  ["#/assets?kind=domain", { name: "assets", kind: "domain" }],
   ["#/assets/artifact_1", { name: "asset", assetId: "artifact_1" }],
   ["#/settings", { name: "settings", tab: "models" }],
   ["#/settings/api-keys", { name: "settings", tab: "api-keys" }],

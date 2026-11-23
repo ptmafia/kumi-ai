@@ -4,20 +4,20 @@ description: Sign in to Ptengine once in Kumi and import the profiles (tracked s
 type: how-to
 audience: human
 assets: [connection, ontology]
-capabilities: [D15]
+capabilities: [D15, D16]
 philosophy: [answer-first, your-permissions, everything-is-an-asset]
 roles: [owner, editor]
 verified: 2026-11-22@c198fe24
 ---
 
-By the end of this article your workspace has one or more Ptengine profile assets, and Kumi answers questions about site visits, sources, landing pages and leads straight from them. Say one marketer runs both the UK and Japan sites: sign in to Ptengine once in Kumi, tick "CICA Lab UK" and "CICA Lab JP", and import them. The shared ontology connects to the first profile's data on the spot, and when you ask "which landing page on the Japan site had the highest bounce rate last week?", Kumi pulls the numbers from Ptengine. From then on, whether teammates can use these profiles' data depends on how they're shared in Kumi — nobody needs to sign in to Ptengine themselves.
+By the end of this article your workspace has one or more Ptengine profile assets, and Kumi answers questions about site visits, sources, landing pages and leads straight from them. Say one marketer runs both the UK and Japan sites: sign in to Ptengine once in Kumi, tick "CICA Lab UK" and "CICA Lab JP", and import them. The shared ontology connects to the first profile's data (the UK site) on the spot; when you ask about the other profile — "which landing page on the Japan site had the highest bounce rate last week?" — Kumi queries Ptengine directly for the Japan profile (the ontology connects to one profile at a time; to switch it to the Japan site, change it in the ontology settings, see below). From then on, whether teammates can use these profiles' data depends on how they're shared in Kumi — nobody needs to sign in to Ptengine themselves.
 
 Compared with [Connect Ptengine](/en/data/ptengine/) (via MCP, authorized per account), importing profiles is the more direct route: Ptengine is a sister product, so Kumi calls Ptengine's read endpoints directly — no tools to install or pick. Once a profile is an asset (see [Everything is an asset](/en/philosophy/everything-is-an-asset/)), it can go into folders, be shared, and show its connection status in the Library. The Ptengine sign-in is used only at import time; after that, who can see and use it follows Kumi permissions entirely (see [One Kumi, acting with your permissions](/en/philosophy/your-permissions/)). After import the ontology can answer right away, with nothing else to build first (see [Answer first, build later](/en/philosophy/answer-first/)).
 
 :::note[Before you start]
 - **Who can do this**: workspace **Owners** and **Editors** can import (the Library's **New** menu only shows for them). Reconnecting needs manage access to the profile (whoever imported it, or someone it's shared with as "Can manage"). Using a profile's data only needs being able to see it.
 - **You need**: the email and password of a current Ptengine account. If you sign in to Ptengine with Google, set a password in Ptengine first; legacy Ptengine Insight accounts can't be used.
-- **Read only**: through Kumi, Ptengine data is only read; your sites, pop-ups, experiments and tracking settings aren't changed.
+- **Reads data, writes only what Kumi made**: Kumi reads Ptengine data. The only things it writes to Ptengine are things made in Kumi — a page's block configuration when the page is published to the profile's domain, A/B tests you confirm on a confirmation card (see [Run an A/B test on a landing page](/en/apps/ab-tests/)), and on-site messages you confirm for delivery (popups and sticky bars made in Kumi; see [Say different things to different people with on-site messaging](/en/apps/onsite-messaging/)). Other pages on your site, popups you built yourself in Ptengine and the profile's tracking settings aren't changed.
 - You sign in on the Kumi web page; API keys can't import.
 :::
 
@@ -34,6 +34,8 @@ Compared with [Connect Ptengine](/en/data/ptengine/) (via MCP, authorized per ac
 
    If the shared ontology has no Ptengine data yet (for example you made landing pages or forms first, so it only has the types they added), the import also applies the Ptengine data pack: if nobody has built the ontology yet, it's connected with default definitions right away, and the home page shows "Ptengine connected — ask away", just like a new workspace; if the ontology was built by someone, the pack goes into the ontology draft with "The site is selected and the Ptengine data pack has been added to the ontology draft: review and publish N changes in the ontology, then data can come from Ptengine" — click **Review in ontology** and publish.
    When you imported just one, there's **Open profile**.
+
+   This step is also a setup checklist: Kumi gets the ontology, tracking code, domains and new analytics ready in the background and marks the items that need you; see [Finish setup after importing a profile](/en/data/ptengine-setup/).
 
 ## What Kumi does, what you do
 
@@ -53,8 +55,9 @@ Open a profile in the Library:
 
 - **Connection status**: **Connected** ("Connected with the Ptengine account {email}; the credential renews automatically"), or **Needs reconnecting** with the reason (the credential expired, or Ptengine no longer accepts it — the account may have changed its password, been deactivated, or lost access to the profile).
 - **Profile ID** (copyable), **Region** (Global (EN) / Japan (JP)), **Time zone**, **Connected account**, **Last connected**.
-- **Tracked domains**: from Ptengine — only visits on these domains are tracked. To add or remove one, change it in the profile settings in Ptengine; this list updates when you reconnect.
-- **Tracking tag**: add it to the `<head>` of every page on the site so Ptengine can track visits, clicks, and heatmaps; click **Copy code**.
+- **Tracked domains**: from Ptengine — only visits on these domains are tracked. To add or remove one, change it in the profile settings in Ptengine. The list updates when you reconnect, import this profile again, or click **Added in Ptengine, check again** on a domain, and the Ptengine registration of the domains assigned to this profile is recalculated with it.
+- **Setup**: how far the things Kumi does in the background after import have got — connecting the ontology to Ptengine data, the tracking code, a suggested domain for landing pages, assigning existing domains with the same root domain to this profile, and checking whether the new analytics is enabled. Handle the items marked "Needs you", retry unfinished ones item by item, or click **Continue in chat**. What each item means and what to do: [Finish setup after importing a profile](/en/data/ptengine-setup/).
+- **Tracking code**: add it to the `<head>` of every page on the site so Ptengine can track visits, clicks, and heatmaps; click **Copy code**.
 - **Used in**: which ontology uses it as its Ptengine data source; if none, "Choose this profile as the "Ptengine site" in the ontology settings to use it".
 - **Open in Ptengine**.
 
@@ -95,8 +98,8 @@ When Ptengine refuses a renewal (for example, the importer changed their passwor
 - **A profile used by the ontology can't be deleted**: "The Ptengine profile "X" is still the data source for Y. Change the Ptengine site in the ontology settings first, then move it to Trash".
 - **Profiles in Trash can't be used**: after restoring, no reconnect is needed (unless the credentials expired meanwhile).
 - **Site not imported**: if the site chosen in ontology settings isn't an imported profile and there's no MCP connection, you're told to "Import it from the asset library (New → Import Ptengine profiles), or switch to an imported site in the ontology settings".
-- **The tracking tag is yours to place**: Kumi landing pages don't add the profile's tracking tag automatically yet; you can add it as a landing page code tag — see [Add code tags to landing pages](/en/apps/landing-page-code/).
-- **Read only**: heatmaps, experiments and domain registration can't be changed through Kumi yet.
+- **Tracking code**: when a Kumi landing page is published to a domain that belongs to the profile, the profile's tracking tag is added automatically — you don't need to place it. Pages on your site that Kumi didn't make still need it installed as Ptengine describes.
+- **Only what Kumi made can be changed through Kumi**: landing page block configuration (written when you publish), A/B tests and on-site messages (starting, updating and stopping delivery all need your confirmation). Domain registration, profile settings, other pages of your site themselves, and popups you built yourself in Ptengine can't be changed through Kumi yet.
 
 ## FAQ
 
@@ -122,6 +125,7 @@ Yes. Run **Import Ptengine profiles…** again and sign in with the other accoun
 
 ## Related articles
 - [Connect Ptengine](/en/data/ptengine/)
+- [Finish setup after importing a profile](/en/data/ptengine-setup/)
 - [Connections: integrations, MCP, data packs, read and write](/en/data/connections-overview/)
 - [What is an ontology: helping Kumi understand your business](/en/ontology/what-is-ontology/)
 - [Add code tags to landing pages](/en/apps/landing-page-code/)

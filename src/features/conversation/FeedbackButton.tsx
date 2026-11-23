@@ -90,7 +90,7 @@ export function FeedbackButton({ runId, answer }: { runId: string; answer: strin
           />
           <p className="m-0 text-caption text-ink-3">{t("会附上这条回答的开头和这段对话的链接，交给 Kumi 团队。")}</p>
           <div className="flex justify-end gap-2">
-            <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setOpen(false)}>
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => setOpen(false)}>
               {t("取消")}
             </Button>
             <Button type="submit" size="sm" disabled={busy}>

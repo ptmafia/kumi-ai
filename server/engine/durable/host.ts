@@ -46,7 +46,7 @@ import { DurableDbStorage, SessionFencedError, type DurableStoreAddress } from "
 import { createDurableEventMapper, sourcesUsedEvent, type DurableEventMapper, type KumiRunEvent } from "./events-map.ts";
 import { KumiSourcesDoc, submitKumiTurn, type TurnInput, type TurnPrelude } from "./extensions.ts";
 import { PROGRESS_MS, SessionSettings, type KumiSettingsState } from "./settings.ts";
-import { pacedModels } from "./stream-pace.ts";
+import { idleWatchedModels, pacedModels, streamIdleMs } from "./stream-pace.ts";
 import { KumiBranchDoc } from "./branch-doc.ts";
 
 const cc = BACKGROUND_CONTEXT;
@@ -703,8 +703,9 @@ export class DurableHost {
       harness = await Harness.open(
         this.watchFencing(storage, () => session),
         {
-          // 流式文字第一段立即提交、之后按间隔合批（stream-pace.ts；partialIntervalMs 是 0，节拍在这里）
-          models: pacedModels(setup.models, PROGRESS_MS),
+          // 流式文字第一段立即提交、之后按间隔合批（stream-pace.ts；partialIntervalMs 是 0，节拍在这里）；
+          // 模型流挂住（一段时间一个事件都没有）时中止并按可重试错误收尾（idleWatchedModels），不让会话一直锁着
+          models: pacedModels(idleWatchedModels(setup.models, streamIdleMs()), PROGRESS_MS),
           registry,
           settings: settings.settings,
           onReport: (e: unknown, info?: ReportInfo) => {

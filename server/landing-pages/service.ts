@@ -23,7 +23,7 @@ import { staleRev } from "../modules/adapter.ts";
 import { recordRevision } from "../modules/revisions.ts";
 import { getBlobText, putBlob } from "../blobs/store.ts";
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
-import { blankV4Html, edgeScriptName, kumiHostedUrl } from "../../shared/landing-pages/source.ts";
+import { appsAddressName, blankV4Html, kumiHostedUrl } from "../../shared/landing-pages/source.ts";
 import type { LandingPageCheck, LandingPageHost, LandingPageIssue, LandingPageRecord, LandingPageSettings, LandingPageSummary, LandingPageVersionInfo } from "../../shared/landing-pages/api.ts";
 import type { LandingPageSeo, SeoPatch } from "../../shared/landing-pages/seo.ts";
 import { core } from "./core.ts";
@@ -66,11 +66,26 @@ export { normalizeSettings, settingsOf };
 
 export const hostOf = (row: Pick<LandingPageRow, "host" | "publishedVersion">): LandingPageHost | null => (row.publishedVersion && (row.host === "edge" || row.host === "kumi") ? row.host : null);
 
-/** 现在发布会用哪种托管、发到哪：平台配齐且工作空间开了应用发布 → 边缘，否则 Kumi 托管 */
+/** 现在发布会用哪种托管、发到哪：平台配齐应用发布与边缘 KV、且工作空间开了应用发布 → 边缘（应用发布地址 lp-<slug>），否则 Kumi 托管 */
 export async function plannedHost(ctx: Context, slug: string, base: string): Promise<{ host: LandingPageHost; url: string }> {
-  const { publishSettingsFor, publishedUrl } = await import("../engine/cloudflare-publish.ts");
-  const cfg = await publishSettingsFor(ctx);
-  return cfg ? { host: "edge", url: publishedUrl(cfg, edgeScriptName(slug)) } : { host: "kumi", url: kumiHostedUrl(base, slug) };
+  const { publishedUrl } = await import("../engine/cloudflare-publish.ts");
+  const cfg = await (await import("./publish.ts")).landingEdgeFor(ctx);
+  return cfg ? { host: "edge", url: publishedUrl(cfg, appsAddressName(slug)) } : { host: "kumi", url: kumiHostedUrl(base, slug) };
+}
+
+/** 页面记着的客户域名地址（域名明细还在时）；没有 null */
+export async function domainPlacementOf(row: Pick<LandingPageRow, "workspaceId" | "domainId" | "path">): Promise<{ id: string; host: string; path: string; profileAssetId: string | null } | null> {
+  if (!row.domainId) return null;
+  const { Domains } = await import("../db/entities.ts");
+  const d = await repo(Domains).findOne({ where: { id: row.domainId, workspaceId: row.workspaceId }, select: { id: true, host: true, profileAssetId: true } });
+  return d ? { id: d.id, host: d.host, path: row.path ?? "/", profileAssetId: d.profileAssetId } : null;
+}
+
+/** 现在发布会发到哪：页面记着客户域名地址时就是它（边缘），否则同 plannedHost */
+export async function plannedFor(ctx: Context, row: Pick<LandingPageRow, "workspaceId" | "slug" | "domainId" | "path">, base: string): Promise<{ host: LandingPageHost; url: string }> {
+  const d = await domainPlacementOf(row);
+  if (d) return { host: "edge", url: (await import("../../shared/domains/path.ts")).fullUrl(d.host, d.path, (await import("../engine/cloudflare-platform.ts")).domainEdge()) };
+  return plannedHost(ctx, row.slug, base);
 }
 
 async function livePublished(row: LandingPageRow): Promise<{ source: string; snapshot: SeoSnapshot | null } | null> {
@@ -96,7 +111,9 @@ export async function pageRecord(ctx: Context, p: LoadedPage, base: string): Pro
     publishedVersion: row.publishedVersion,
     url: row.publishedVersion ? row.publishedUrl : null,
     host: hostOf(row),
-    planned: await plannedHost(ctx, row.slug, base),
+    planned: await plannedFor(ctx, row, base),
+    kumi: await plannedHost(ctx, row.slug, base),
+    domain: await domainPlacementOf(row).then((d) => (d ? { id: d.id, host: d.host, path: d.path } : null)),
     settings,
     hasUnpublishedChanges: live !== null && (live.source !== row.draft || seoChanged),
     draftHash: row.draftSha,
@@ -111,6 +128,9 @@ export async function pageRecord(ctx: Context, p: LoadedPage, base: string): Pro
     const { adMatchFor } = await import("./ontology.ts");
     const m = await adMatchFor(ctx.workspaceId, out.url).catch(() => null);
     if (m) out.adMatch = m;
+    // 投在这一页上的站内触达：下线 / 换地址对话框写明会怎样（server/onsite/publish.ts pageAddressChanged）
+    const onsite = await (await import("../onsite/publish.ts")).onsiteOnPageFor(ctx, row.id).catch(() => []);
+    if (onsite.length) out.onsite = onsite;
   }
   return out;
 }
@@ -248,6 +268,12 @@ async function resolveFontsInSource(ctx: Context, source: string): Promise<strin
 
 /** 条件写草稿：修订号还是 baseRev 才写（一条 UPDATE），修订号 +1；0 行 → staleRev(现在的修订号)。返回新修订号 */
 export async function writeDraft(ctx: Context, id: string, baseRev: number, source: string): Promise<number> {
+  // 页面挂着进入发布的 A/B 测试：测试中的块两版都锁定（这一笔动了它们 → 409 abtest_block_locked；没有测试时只多一次按页面的查询）
+  const { liveTestOfPage, assertLockedUntouched } = await import("../abtests/live.ts");
+  if (await liveTestOfPage(ctx.workspaceId, id)) {
+    const cur = await repo(LandingPages).findOne({ where: { id, workspaceId: ctx.workspaceId }, select: { id: true, draftSha: true } });
+    if (cur?.draftSha) await assertLockedUntouched(ctx, id, await getBlobText(ctx.workspaceId, cur.draftSha), source, await (await import("../forms/service.ts")).userLocale(ctx.userId).catch(() => "zh" as const));
+  }
   // 先把内容存进对象存储，再条件更新 sha（修订号语义不变；没写成的内容由保留期回收）
   const ref = await putBlob(ctx.workspaceId, source);
   const r = await repo(LandingPages)
@@ -309,7 +335,7 @@ async function settingsOnlySince(ctx: Context, id: string, from: number, to: num
 export async function updateSettings(ctx: Context, id: string, patch: Partial<Omit<LandingPageSettings, "seo">> & { seo?: SeoPatch }, ui: Locale = "zh"): Promise<void> {
   const { row } = await loadPage(ctx, id, "edit");
   const { seo, ...rest } = patch;
-  const plain = Object.fromEntries(Object.entries(rest).filter(([k]) => k === "goal" || k === "previewFrames"));
+  const plain = Object.fromEntries(Object.entries(rest).filter(([k]) => k === "goal" || k === "previewFrames" || k === "analysisGoal"));
   if (Object.keys(plain).length) {
     const { casSettings } = await import("./seo.ts");
     await casSettings(ctx, row.id, (cur) => ({ ...cur, ...plain }));
@@ -368,6 +394,9 @@ export async function createVersion(ctx: Context, row: Pick<LandingPageRow, "id"
   const src = await putBlob(ctx.workspaceId, source);
   const snapRef = await putBlob(ctx.workspaceId, JSON.stringify(snap));
   const out = c.document ? await putBlob(ctx.workspaceId, c.document) : null;
+  // 区块清单（区块名、选择器、对应企划段落）进对象存储（blocks.ts）
+  const { blockListOf, storeBlockList } = await import("./blocks.ts");
+  const blocksSha = await storeBlockList(ctx.workspaceId, blockListOf(c.blocks, settingsOf(row).plan?.sections ?? []));
   for (let attempt = 0; ; attempt++) {
     const last = await repo(LandingPageVersions).findOne({ where: { pageId: row.id }, select: { pageId: true, version: true }, order: { version: "DESC" } });
     const v: LandingPageVersionRow = {
@@ -385,6 +414,8 @@ export async function createVersion(ctx: Context, row: Pick<LandingPageRow, "id"
       settingsSize: snapRef.size,
       icon32Sha: icons?.s32 ?? null,
       icon180Sha: icons?.s180 ?? null,
+      noIndex: snap.seo.noIndex ? 1 : 0,
+      blocksSha,
       note: note?.trim().slice(0, 500) || null,
       createdBy: ctx.userId,
       createdAt: now(),
@@ -457,6 +488,12 @@ export async function versionRow(ctx: Context, row: LandingPageRow, version: num
   const v = Number.isInteger(version) && version > 0 ? await repo(LandingPageVersions).findOneBy({ workspaceId: ctx.workspaceId, pageId: row.id, version }) : null;
   if (!v) fail(404, "找不到第 {version} 版", { version: String(version).slice(0, 20) });
   return v!;
+}
+
+/** 某一版的源（编辑器数据层按区块比对「画布上改过哪几块」用；与成品同一读权限） */
+export async function versionSourceOf(ctx: Context, id: string, version: number): Promise<{ source: string }> {
+  const { row } = await loadPage(ctx, id);
+  return { source: await versionSource(await versionRow(ctx, row, version)) };
 }
 
 /**

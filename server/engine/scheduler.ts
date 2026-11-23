@@ -67,7 +67,8 @@ const MAX_ATTEMPTS = 3;
 export const SCHEDULER_GIVE_UP_DELAY_MS = 3_600_000;
 /** 失败后多久再试（还没到 3 次时） */
 const RETRY_DELAY_MS = 60_000;
-const IDLE_POLL_MS = 30_000;
+/** 空闲时多久轮询一次（缺省 30 秒；多节点测试里调短，到点的任务马上被某个节点认领，不用等真实的 30 秒） */
+const IDLE_POLL_MS = Math.max(200, Number(process.env.SCHEDULER_IDLE_POLL_MS) || 30_000);
 const BUSY_POLL_MS = 1000;
 
 const quote = (c: string) => getDataSource().driver.escape(c);

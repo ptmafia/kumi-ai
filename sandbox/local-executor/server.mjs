@@ -12,10 +12,10 @@
  * 生产环境用 sandbox/cloudflare-executor；NODE_ENV=production 时本文件拒绝启动，Kumi 也拒绝指向本机的执行服务（server/config.ts）。
  */
 import { createServer } from "node:http";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { constants as fsConstants, createWriteStream, mkdirSync, realpathSync } from "node:fs";
-import { access, lstat, mkdir, mkdtemp, open, readdir, realpath, stat, writeFile } from "node:fs/promises";
+import { access, lstat, mkdir, mkdtemp, open, readdir, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
@@ -58,11 +58,30 @@ async function realWithin(root, p) {
   }
 }
 
+/** 离线会话用的镜像（与 Cloudflare MeasureSandbox 同一个 Dockerfile.measure：npm run build:measure-image） */
+export const offlineImage = () => process.env.LOCAL_MEASURE_IMAGE || "kumi-measure:local";
+
+/**
+ * 离线会话一条命令的 docker run 参数：网络层没有出口（--network none）、会话目录只读挂到 /workspace、只有 /tmp 可写（内存盘）、
+ * 内存 1 GiB（不给交换）、最多 512 个进程、1 个 CPU、去掉全部能力、禁止提权、非 root；容器用完即删。与 Cloudflare MeasureSandbox（enableInternet: false）对应。
+ * 只透传调用方给的环境变量里的白名单项（不把执行器自己的环境带进去）。
+ */
+export function offlineDockerArgs(o) {
+  const pass = ["LANG", "TZ"];
+  const envs = Object.entries(o.env && typeof o.env === "object" ? o.env : {}).filter(([k]) => pass.includes(k));
+  return [
+    "run", "--rm", "--pull", "never", "--name", o.name, "--network", "none", "--memory", "1g", "--memory-swap", "1g", "--pids-limit", "512", "--cpus", "1",
+    "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only", "--tmpfs", "/tmp:rw,size=256m", "--user", "1000:1000",
+    "-e", "HOME=/tmp", ...envs.flatMap(([k, v]) => ["-e", `${k}=${v}`]),
+    "-v", `${o.root}:/workspace:ro`, "-w", "/workspace", offlineImage(), ...o.argv,
+  ];
+}
+
 /**
  * 把一个 env 的所有 fs 操作限制在它的根目录下。o.isolated：命令是否经 sandbox-runtime 包裹（o.rootDir 是执行器根目录，
- * 用来屏蔽别的会话）。
+ * 用来屏蔽别的会话）。o.offline：离线会话（/env/open 带 offline: true，给落地页区块坐标测量这类跑不可信页面的任务）——命令在 --network none 的容器里跑（offlineDockerArgs）。
  */
-function makeEnv(root, o = { isolated: false, rootDir: root }) {
+function makeEnv(root, o = { isolated: false, rootDir: root, offline: false }) {
   const inner = new NodeExecutionEnv({ cwd: root, shellEnv: { PATH: process.env.PATH || "/usr/bin:/bin", HOME: root, LANG: "C.UTF-8" } });
   const ctx = BACKGROUND_CONTEXT;
   const deny = (p) => ({ ok: false, error: new FileError("permission_denied", `路径越出沙箱根目录：${p}`, p) });
@@ -252,7 +271,15 @@ function makeEnv(root, o = { isolated: false, rootDir: root }) {
         body.spill && typeof body.spill === "object" ? { bytes: Number(body.spill.afterBytes) || Infinity, lines: Number(body.spill.afterLines) || Infinity } : undefined;
       const env = { PATH: process.env.PATH || "/usr/bin:/bin", HOME: root, LANG: "C.UTF-8", ...(body.env && typeof body.env === "object" ? body.env : {}) };
       let wrapped;
-      if (o.isolated) {
+      /** 离线会话的命令在容器里跑：--network none（网络层没有出口）、只读挂载会话目录、内存 / 进程数 / CPU 上限、去掉全部能力（offlineDockerArgs） */
+      let container;
+      if (o.offline) {
+        if (!argv) return { ok: false, error: new ExecutionError("spawn_error", "离线会话只收 argv") };
+        // 镜像不在（没构建过）：直接报起不来，带构建办法（不让 docker 去仓库拉）
+        if (spawnSync("docker", ["image", "inspect", offlineImage()], { stdio: "ignore" }).status !== 0)
+          return { ok: false, error: new ExecutionError("spawn_error", `离线会话的镜像 ${offlineImage()} 不在（或没有 Docker）：先运行 npm run build:measure-image`) };
+        container = `kumi-offline-${randomUUID().slice(0, 12)}`;
+      } else if (o.isolated) {
         // argv 直接启动程序：经沙箱的 shell 启动后找不到程序只会是退出码 127，这里先查，保持与不包裹时一样报 spawn_error
         if (argv && !(await findProgram(argv[0], cwd, env.PATH))) return { ok: false, error: new ExecutionError("spawn_error", `spawn ${argv[0]} ENOENT`) };
         try {
@@ -271,7 +298,9 @@ function makeEnv(root, o = { isolated: false, rootDir: root }) {
         };
         let child;
         try {
-          child = wrapped
+          child = container
+            ? spawn("docker", offlineDockerArgs({ name: container, root, argv, env: body.env }), { cwd: root, env: { PATH: process.env.PATH || "/usr/bin:/bin", HOME: process.env.HOME || root }, stdio: ["ignore", "pipe", "pipe"], detached: true })
+            : wrapped
             ? spawn(wrapped, { cwd, env, stdio: ["ignore", "pipe", "pipe"], detached: true, shell: "/bin/sh" })
             : argv
               ? spawn(argv[0], argv.slice(1), { cwd, env, stdio: ["ignore", "pipe", "pipe"], detached: true })
@@ -286,6 +315,8 @@ function makeEnv(root, o = { isolated: false, rootDir: root }) {
           } catch {
             child.kill("SIGKILL");
           }
+          // 杀掉 docker 命令行不会停容器：按名字强制删掉
+          if (container) spawn("docker", ["rm", "-f", container], { stdio: "ignore" }).on("error", () => undefined);
         };
         // 每个流只保留尾部 2×maxOut，避免长命令把内存吃光；最终再按 maxOut 截一次。丢掉的部分计入 dropped
         const streams = {
@@ -440,25 +471,30 @@ export function createLocalExecutor(o) {
     try {
       switch (url) {
         case "/env/open": {
-          const key = safeKey(body.key);
-          if (!key) throw badRequest("key 非法");
+          const offline = body.offline === true;
+          const k0 = safeKey(body.key);
+          if (!k0) throw badRequest("key 非法");
+          // 离线会话单独一套目录与句柄（与同名的普通会话互不相通）；命令在 --network none 的容器里跑（offlineDockerArgs），与执行器的隔离模式无关
+          const key = offline ? `offline/${k0}` : k0;
           let id = byKey.get(key);
           if (!id || !envs.has(id)) {
             const root = join(rootDir, ...key.split("/"));
             await mkdir(root, { recursive: true });
             id = randomUUID();
-            envs.set(id, { key, env: makeEnv(await realpath(root), { isolated: isolation === "sandbox-runtime", rootDir: realRootDir }), lastUsed: Date.now() });
+            envs.set(id, { key, env: makeEnv(await realpath(root), { isolated: isolation === "sandbox-runtime", rootDir: realRootDir, offline }), lastUsed: Date.now(), offline });
             byKey.set(key, id);
           }
           const e = envs.get(id);
           e.lastUsed = Date.now();
-          return send(res, 200, { envId: id, cwd: e.env.cwd });
+          return send(res, 200, { envId: id, cwd: e.env.cwd, ...(e.offline ? { offline: true } : {}) });
         }
         case "/env/close": {
           const e = typeof body?.envId === "string" ? envs.get(body.envId) : undefined;
           if (e) {
             envs.delete(body.envId);
             if (byKey.get(e.key) === body.envId) byKey.delete(e.key);
+            // 离线会话一次性：销毁时连目录（资源包）一起删
+            if (e.offline && body.destroy === true) await rm(join(rootDir, ...e.key.split("/")), { recursive: true, force: true }).catch(() => undefined);
           }
           return send(res, 200, { ok: true });
         }
@@ -469,8 +505,9 @@ export function createLocalExecutor(o) {
           return send(res, 200, body.op === "readBinary" ? binaryJson(r) : resultJson(r));
         }
         case "/env/expose": {
-          // 端口预览地址：本地开发实现就是本机端口（沙箱里的服务直接跑在宿主机上）
+          // 端口预览地址：本地开发实现就是本机端口（沙箱里的服务直接跑在宿主机上）；离线会话没有预览
           envOf(body);
+          if (envs.get(body.envId)?.offline) throw badRequest("离线会话不能开预览", 400);
           const port = Number(body.port);
           if (!Number.isInteger(port) || port < 1024 || port > 65535) throw badRequest("port 需为 1024–65535 的整数");
           return send(res, 200, { url: `http://127.0.0.1:${port}/` });

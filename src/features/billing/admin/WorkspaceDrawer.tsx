@@ -207,7 +207,7 @@ function ChangeForm({ d, onCancel, done }: { d: AdminWorkspaceDetail; onCancel: 
         <div className="flex flex-col gap-2">
           <div className="flex items-center gap-2">
             <p className="m-0 flex-1 text-ui font-medium text-ink">{t("权益覆盖")}</p>
-            <Button type="button" size="sm" variant="ghost" onClick={() => (setOverrides({}), setShowOverrides(false))}>
+            <Button size="sm" variant="ghost" onClick={() => (setOverrides({}), setShowOverrides(false))}>
               {t("清空覆盖")}
             </Button>
           </div>
@@ -215,7 +215,7 @@ function ChangeForm({ d, onCancel, done }: { d: AdminWorkspaceDetail; onCancel: 
           <EntitlementsEditor idPrefix="override" base={d.planEntitlements} value={overrides} onChange={setOverrides} />
         </div>
       ) : (
-        <Button type="button" size="sm" variant="link" className="self-start" onClick={() => setShowOverrides(true)}>
+        <Button size="sm" variant="link" className="self-start" onClick={() => setShowOverrides(true)}>
           {t("设置权益覆盖（企业合同用）")}
         </Button>
       )}

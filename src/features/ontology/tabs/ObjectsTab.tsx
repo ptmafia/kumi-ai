@@ -51,6 +51,7 @@ export function ObjectsTab({
   type,
   oid,
   segment,
+  eq,
   onRoute,
   onGoTypes,
   onImportData,
@@ -63,6 +64,8 @@ export function ObjectsTab({
   oid?: string;
   /** 只看这个分群（分群名，P1 N1） */
   segment?: string;
+  /** 打开时先加的筛选：[属性, 值]（等于） */
+  eq?: [string, string];
   onRoute: (o: { type?: string; oid?: string; segment?: string }) => void;
   onGoTypes: () => void;
   /** 上传文件导入（全名）；不传就不显示 */
@@ -154,7 +157,7 @@ export function ObjectsTab({
           </SelectContent>
         </Select>
       </div>
-      <TypeObjects key={selected.name} detail={detail} core={core} people={people} bt={selected} oid={oid} segment={segment} onRoute={onRoute} onImportData={onImportData} me={me} />
+      <TypeObjects key={selected.name} detail={detail} core={core} people={people} bt={selected} oid={oid} segment={segment} eq={eq} onRoute={onRoute} onImportData={onImportData} me={me} />
     </div>
   );
 }
@@ -167,6 +170,7 @@ function TypeObjects({
   bt,
   oid,
   segment: segmentRaw,
+  eq,
   onRoute: onRouteRaw,
   onImportData,
   me,
@@ -177,6 +181,7 @@ function TypeObjects({
   bt: BrowseType;
   oid?: string;
   segment?: string;
+  eq?: [string, string];
   onRoute: (o: { type?: string; oid?: string; segment?: string }) => void;
   onImportData?: (type: string) => void;
   me?: string;
@@ -194,7 +199,7 @@ function TypeObjects({
   const scenario = bt.core && bt.extension.length ? detail.id : null;
   // 场景页里引用的公共类型：在公共本体里维护
   const canWrite = isNative && detail.canEdit && !bt.core;
-  const [conds, setConds] = useState<Condition[]>([]);
+  const [conds, setConds] = useState<Condition[]>(() => (eq && columns.some((c) => c.name === eq[0]) ? [{ column: eq[0], op: "eq", value: eq[1] }] : []));
   const [sort, setSort] = useState<SortState>(null);
   // 负责人（P1 N2）：类型有负责人时筛选栏多一个「只看我负责的」；表格里没有负责人这一列时补一列（只读）
   const hasOwner = !!ty.owner && !!me;

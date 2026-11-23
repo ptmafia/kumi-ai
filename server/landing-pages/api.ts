@@ -5,6 +5,7 @@ import { fail, parse, type Context } from "../store";
 import { publicBaseUrl } from "../oauth.ts";
 import { requestLocale } from "../locale.ts";
 import { log } from "../log";
+import { GOAL_ID_RE } from "../../shared/landing-pages/block-metrics.ts";
 import { createPage, getPage, listPages, listVersions, loadPage, restoreVersion, saveDraft, saveVersion, updateSettings, versionHtml } from "./service.ts";
 
 type Helpers = { send: (res: ServerResponse, data: unknown, status?: number) => void; json: (req: IncomingMessage, max?: number) => Promise<any> };
@@ -65,6 +66,8 @@ export async function handleLandingPagesApi(req: IncomingMessage, res: ServerRes
   }
   const id = decodeURIComponent(parts[1]);
   const sub = parts[2];
+  // A/B 测试的前提检查与新建、这一页的测试列表（server/abtests/api.ts）
+  if ((sub === "ab-tests" || sub === "ab-test-prereq") && (await (await import("../abtests/api.ts")).handlePageAbTests(req, res, ctx, id, parts.slice(2), method, h))) return true;
   if (parts.length === 2 && method === "GET") {
     const page = await getPage(ctx, id, base);
     // 类型在页面发布之后才进本体时：打开这页就在后台补写「落地页」对象与每日数据（失败只记日志，不挡读取）
@@ -88,7 +91,7 @@ export async function handleLandingPagesApi(req: IncomingMessage, res: ServerRes
     return send(res, await applySpecToPage(ctx, id, b.specId, b.baseRev, ui)), true;
   }
   if (parts.length === 3 && sub === "settings" && method === "PUT") {
-    const b = parse(z.object({ settings: z.object({ goal: z.string().max(200), previewFrames: z.array(z.number().int()).max(6), seo: seoPatch }).partial().strict() }).strict(), await json(req, 16 * 1024));
+    const b = parse(z.object({ settings: z.object({ goal: z.string().max(200), previewFrames: z.array(z.number().int()).max(6), seo: seoPatch, analysisGoal: z.string().regex(GOAL_ID_RE).nullable() }).partial().strict() }).strict(), await json(req, 16 * 1024));
     await updateSettings(ctx, id, b.settings, ui);
     return send(res, await getPage(ctx, id, base)), true;
   }
@@ -139,21 +142,81 @@ export async function handleLandingPagesApi(req: IncomingMessage, res: ServerRes
   }
   if (parts.length === 3 && sub === "versions" && method === "GET") return send(res, { versions: await listVersions(ctx, id) }), true;
   if (parts.length === 5 && sub === "versions" && parts[4] === "html" && method === "GET") return send(res, await versionHtml(ctx, id, Number(parts[3]))), true;
+  if (parts.length === 5 && sub === "versions" && parts[4] === "source" && method === "GET") return send(res, await (await import("./service.ts")).versionSourceOf(ctx, id, Number(parts[3]))), true;
   if (parts.length === 5 && sub === "versions" && parts[4] === "restore" && method === "POST") return send(res, await restoreVersion(ctx, id, Number(parts[3]), ui)), true;
   if (parts.length === 3 && sub === "check" && method === "GET") return send(res, await (await import("./service.ts")).checkPage(ctx, id, ui)), true;
   if (parts.length === 3 && sub === "publish" && method === "POST") {
-    const b = parse(z.object({ version: z.number().int().positive().optional(), note: z.string().max(500).optional() }).strict(), (await json(req, 8 * 1024)) ?? {});
+    // domainId / path：发到客户域名（null = 回到 Kumi 默认地址；不给 = 照现在的绑定）
+    const b = parse(z.object({ version: z.number().int().positive().optional(), note: z.string().max(500).optional(), domainId: z.string().max(80).nullable().optional(), path: z.string().max(1000).optional() }).strict(), (await json(req, 8 * 1024)) ?? {});
     return send(res, await (await import("./publish.ts")).publishPage(ctx, id, b, ui)), true;
+  }
+  // Ptengine 区块配置冲突时「接管」（这个地址已有不是 Kumi 写的区块；明确操作 + 审计，blocks.ts takeoverBlockConfig）
+  if (parts.length === 4 && sub === "block-config" && parts[3] === "takeover" && method === "POST") {
+    parse(z.object({ confirm: z.literal(true) }).strict(), await json(req, 1024));
+    return send(res, await (await import("./blocks.ts")).takeoverBlockConfig(ctx, id)), true;
+  }
+  // 冲突时「保留」Ptengine 里原有的区块配置 / 撤回保留（权限同接管；记在服务端、全团队一致，保留期间不写入；blocks.ts keepBlockConfig）
+  if (parts.length === 4 && sub === "block-config" && parts[3] === "keep" && method === "POST") {
+    const b = parse(z.object({ keep: z.boolean() }).strict(), await json(req, 1024));
+    return send(res, await (await import("./blocks.ts")).keepBlockConfig(ctx, id, b.keep)), true;
+  }
+  // 页面级热图深链（开关 PTENGINE_HEATMAP_LINK；对页面 edit、对档案 view，要登录；heatmap.ts）
+  if (parts.length === 3 && sub === "heatmap-link" && method === "POST") {
+    const b = parse(z.object({ device: z.enum(["pc", "phone"]) }).strict(), await json(req, 1024));
+    return send(res, await (await import("./heatmap.ts")).heatmapLink(ctx, id, b.device, ui)), true;
+  }
+  // Ptengine 分析状态与区块数据（block-metrics.ts；对页面 view，取数还要对档案 view）。区块配置写不进去时以调用者身份重写一次（denied / failed / 需要触发）
+  if (parts.length === 3 && sub === "analysis" && method === "GET") return send(res, await (await import("./block-metrics.ts")).analysisState(ctx, id)), true;
+  // 只读重新检查档案的新版分析开通情况（对页面与档案有 view；同一档案每分钟一次，跨节点）
+  if (parts.length === 4 && sub === "analysis" && parts[3] === "recheck" && method === "POST") {
+    parse(z.object({}).strict(), (await json(req, 1024)) ?? {});
+    return send(res, await (await import("./block-metrics.ts")).recheckV5(ctx, id)), true;
+  }
+  if (parts.length === 3 && sub === "block-metrics" && method === "GET") {
+    // 只收这些参数：站点（sid）从页面所在域名的档案推出来，调用方不能指定
+    const q = parse(
+      z
+        .object({
+          device: z.enum(["pc", "phone"]),
+          range: z.enum(["since_version", "7d", "30d", "custom"]).optional(),
+          from: z.string().max(10).optional(),
+          to: z.string().max(10).optional(),
+          version: z.coerce.number().int().positive().optional(),
+          goal: z.string().max(64).optional(),
+          fresh: z.enum(["1", "true"]).optional(),
+        })
+        .strict(),
+      Object.fromEntries(query),
+    );
+    return send(res, await (await import("./block-metrics.ts")).blockMetrics(ctx, id, { ...q, fresh: !!q.fresh })), true;
+  }
+  if (parts.length === 4 && sub === "block-config" && parts[3] === "retry" && method === "POST") {
+    parse(z.object({}).strict(), (await json(req, 1024)) ?? {});
+    return send(res, await (await import("./block-metrics.ts")).retryBlockConfig(ctx, id)), true;
+  }
+  // AI 读区块数据给的改动建议（block-tools.ts）：卡上每条的状态；采用 = 一笔可撤回修订（撤回走 revisions/:rev/undo）
+  if (parts.length === 3 && sub === "block-suggestions" && method === "GET") {
+    const q = parse(z.object({ session: z.string().min(1).max(80), step: z.string().min(1).max(120) }).strict(), Object.fromEntries(query));
+    return send(res, await (await import("./block-tools.ts")).blockSuggestionStates(ctx, id, q.session, q.step, ui)), true;
+  }
+  if (parts.length === 4 && sub === "block-suggestions" && parts[3] === "adopt" && method === "POST") {
+    if (ctx.apiKeyId) fail(403, "采用建议需要登录使用，不接受 API Key");
+    const b = parse(z.object({ sessionId: z.string().min(1).max(80), stepId: z.string().min(1).max(120), key: z.string().regex(/^s[1-9]$/) }).strict(), await json(req, 2048));
+    return send(res, await (await import("./block-tools.ts")).adoptBlockSuggestion(ctx, id, b, ui)), true;
   }
   if (parts.length === 3 && sub === "unpublish" && method === "POST") {
     await (await import("./publish.ts")).unpublishPage(ctx, id, ui);
     return send(res, await getPage(ctx, id, base)), true;
   }
   if (parts.length === 3 && sub === "address" && method === "POST") {
-    const b = parse(z.object({ slug: z.string().max(60) }).strict(), await json(req, 1024));
-    await (await import("./publish.ts")).changeAddress(ctx, id, b.slug, ui);
-    return send(res, await getPage(ctx, id, base)), true;
+    // { slug } 改 Kumi 地址标识；{ domainId, path } 换到客户域名（domainId: null 回到 Kumi 默认地址）。返回页面记录，发到了新地址时多一项 publish（PublishResult）
+    const b = parse(z.object({ slug: z.string().max(60).optional(), domainId: z.string().max(80).nullable().optional(), path: z.string().max(1000).optional() }).strict(), await json(req, 4096));
+    if ((b.slug === undefined) === (b.domainId === undefined)) fail(400, "要给新地址：slug，或 domainId（可为 null）与 path", undefined, { code: "invalid_address" });
+    const r = await (await import("./publish.ts")).changeAddress(ctx, id, b, ui);
+    return send(res, { ...(await getPage(ctx, id, base)), ...(r ? { publish: r } : {}) }), true;
   }
+  // 页面里内嵌表单的「允许来源」是否已含客户域名（发布到域名前后检查；一键加入用表单设置的写接口 PUT /api/forms/:id/settings）
+  if (parts.length === 3 && sub === "form-origins" && method === "GET") return send(res, await (await import("../forms/api.ts")).formOriginsCheck(ctx, id, query.get("domainId"))), true;
   if (parts.length === 3 && sub === "media" && method === "POST") {
     const { row } = await loadPage(ctx, id, "edit");
     const M = await import("./media.ts");

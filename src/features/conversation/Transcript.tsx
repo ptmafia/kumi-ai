@@ -683,6 +683,7 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
             references={t.user.references}
             referenceAvailable={v.referenceAvailable}
             onOpenReference={v.canOpenReference ? cb.openReference : undefined}
+            editorB={t.user.editorB}
             mention={v.mentionName ? { name: v.mentionName, ...(v.mentionColor ? { color: v.mentionColor } : {}), ...(v.mentionAvatar ? { avatar: v.mentionAvatar } : {}), ...(v.mentionGone ? { gone: true } : {}) } : undefined}
           />
         </MessageBoundary>

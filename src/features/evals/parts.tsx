@@ -381,7 +381,7 @@ export function AddToSetDialog({ source, answer, passed, expected: existing, onC
                   {t("期望输出")}
                 </label>
                 {defaults.offerAnswer && expected !== answer && (
-                  <Button type="button" variant="link" size="sm" className="h-auto p-0 text-caption" onClick={() => setExpected(answer)}>
+                  <Button variant="link" size="sm" className="h-auto p-0 text-caption" onClick={() => setExpected(answer)}>
                     {t("用这次的回答")}
                   </Button>
                 )}

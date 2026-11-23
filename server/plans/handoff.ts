@@ -13,7 +13,8 @@
  *       页面草稿仍是上次写进去的那份（没人改过）且有线框：往同一页写一笔可撤回的修订（source ai）；
  *       页面已经被改过（首轮正式设计、手改、AI）或只有构成：不覆盖，把「企划改了这些块：旧 → 新」整理成一段指令预填进 AI 输入框（kind kickoff）。
  *     撤回那笔更新（页面里撤回 / module_undo / 回到某版）后页面回到更新前：按更新前的摘要算，又会提示「企划之后改过」、能再更新。
- * 回流：pagePlanView（落地页详情 / 编辑器的「来自企划」与「企划案信息」卡）、pagePlanBackground（落地页搭建会话的系统提示里带上来源企划的前提信息）。
+ * 回流：pagePlanView（落地页详情 / 编辑器的「来自企划」与「企划案信息」卡）、pagePlanBackground（落地页搭建会话的系统提示里带上来源企划的前提信息）、
+ *   planSectionMetrics（页面上线、区块数据接上后，构成每一段旁的曝光率与平均停留）。
  */
 import { createHash } from "node:crypto";
 import { repo } from "../db/data-source.ts";
@@ -24,7 +25,7 @@ import { getBlobText, putBlob } from "../blobs/store.ts";
 import { recordRevision } from "../modules/revisions.ts";
 import { log } from "../log";
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
-import { leaveState, MIN_OUTLINE_SECTIONS, resolveCoreCopyId, type PlanAct, type PlanDraft, type PlanHandoff, type SectionCopy } from "../../shared/plans/schema.ts";
+import { leaveState, MIN_OUTLINE_SECTIONS, resolveCoreCopyId, type PlanAct, type PlanDraft, type PlanHandoff, type PlanSectionMetrics, type SectionCopy } from "../../shared/plans/schema.ts";
 import type { LandingPagePlanLink, LandingPagePlanView } from "../../shared/landing-pages/api.ts";
 import { asUser, candidateRow, candidateStale, loadCandidate, loadPlan, planContext, type LoadedPlan } from "./service.ts";
 import { handoffSource } from "./wireframe.ts";
@@ -217,7 +218,7 @@ export async function handoffPlan(ctx: Context, planId: string, input: HandoffIn
   const { createPage, loadPage, writeDraft: writePage, checkedSource } = await import("../landing-pages/service.ts");
   const { casSettings, settingsOf } = await import("../landing-pages/seo.ts");
   const copyRef = await putBlob(ctx.workspaceId, JSON.stringify(copySnapshot(d)));
-  const base = { planAssetId: p.row.id, planRev: p.row.draftRev, act, at: now(), digest, copySha: copyRef.sha };
+  const base = { planAssetId: p.row.id, planRev: p.row.draftRev, act, at: now(), digest, copySha: copyRef.sha, ...(wf?.sections.length ? { sections: wf.sections } : {}) };
 
   if (input.mode === "update") {
     const target = input.pageId || d.handoffs[0]?.pageId;
@@ -382,6 +383,72 @@ export async function pagePlanBackground(ctx: Context, pageId: string): Promise<
   const S = await import("./service.ts");
   const b = await S.planBasics(ctx, link.planAssetId);
   return b ? S.planBasicsBlock(b) : null;
+}
+
+// ── 构成的上线数据（Task 17）──────────────────────────────────────────
+
+/** 构成旁的数字最多看多少天（这一版上线更久时取最近这么多天，含今天） */
+export const SECTION_METRICS_DAYS = 14;
+/** 最多看这份企划最近做的几页 */
+const SECTION_METRICS_PAGES = 5;
+const dayAdd = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+/**
+ * 构成的上线数据：这份企划做成的页面（plans.handoffs，最近做的在前）里，第一个在线、区块清单记着企划段落、区块数据已接上（分析状态到了区块级）的那页，
+ * 每个企划段落对应区块的曝光率与平均停留。取数就是编辑器数据层那一份（landing-pages/block-metrics.ts blockMetrics：权限按调用者、5 分钟缓存跨节点失效）：
+ * 先按这一版的上线日期（档案时区）定范围——上线不到 SECTION_METRICS_DAYS 天用「这一版上线以来」，否则近 SECTION_METRICS_DAYS 天——每种设备只取一次；设备取看到首屏的人多的那种。
+ * 最多看最近做的 SECTION_METRICS_PAGES 页。
+ * 都没有（没做成页面、没上线、没接上区块数据、看不到、Ptengine 暂时没回答）→ null：构成照原样显示，不放假数据。
+ */
+export async function planSectionMetrics(ctx: Context, planId: string): Promise<PlanSectionMetrics | null> {
+  const p = await loadPlan(ctx, planId, "view");
+  const { settingsOf } = await import("../landing-pages/seo.ts");
+  const BM = await import("../landing-pages/block-metrics.ts");
+  const { PtengineProfiles } = await import("../db/entities.ts");
+  // 只看最近做的几页（一份企划通常一两页；每页最多两次取数）
+  for (const h of p.draft.handoffs.slice(0, SECTION_METRICS_PAGES)) {
+    const row = await repo(LandingPages).findOne({ where: { id: h.pageId, workspaceId: ctx.workspaceId }, select: { id: true, settings: true, publishedVersion: true } });
+    if (!row?.publishedVersion || settingsOf(row).plan?.planAssetId !== p.row.id || !settingsOf(row).plan?.sections?.length) continue;
+    let name = "";
+    try {
+      name = (await getAsset(asUser(ctx), row.id, { need: "view", kinds: ["landing_page"], withData: false })).name;
+    } catch {
+      continue;
+    }
+    const st = await BM.analysisState(ctx, row.id).catch(() => null);
+    if (!st || st.level !== "blocks" || !st.profile || !st.publishedAt) continue;
+    // 先按这一版的上线日期（档案时区）定范围，每种设备只取一次：上线不到 N 天用「这一版上线以来」，否则近 N 天
+    const prof = await repo(PtengineProfiles).findOne({ where: { id: st.profile.id, workspaceId: ctx.workspaceId }, select: { id: true, timeZone: true } });
+    const tz = prof?.timeZone || "UTC";
+    const today = BM.dayIn(Date.now(), tz);
+    const from = dayAdd(today, -(SECTION_METRICS_DAYS - 1));
+    const custom = BM.dayIn(st.publishedAt, tz) < from;
+    type R = Awaited<ReturnType<typeof BM.blockMetrics>>;
+    const pick: { r: R; top: number }[] = [];
+    for (const device of ["pc", "phone"] as const) {
+      try {
+        const r = await BM.blockMetrics(ctx, row.id, custom ? { device, range: "custom", from, to: today } : { device });
+        if (r.level !== "blocks" || !r.range || !r.blocks.some((b) => b.section)) continue;
+        pick.push({ r, top: Math.max(0, ...r.blocks.map((b) => b.metrics?.impressions ?? 0)) });
+      } catch (e) {
+        log.warn("[plans] 构成的上线数据没取到", { planId, pageId: row.id, device, err: e instanceof Error ? e.message : String(e) });
+      }
+    }
+    if (!pick.length) continue;
+    const best = pick.reduce((a, b) => (b.top > a.top ? b : a)).r;
+    const pos = new Map(best.blocks.map((b, i) => [b.id, i + 1]));
+    return {
+      pageId: row.id,
+      pageName: name,
+      version: best.version!,
+      device: best.device,
+      range: { kind: best.range!.kind === "custom" ? "custom" : "since_version", from: best.range!.from, to: best.range!.to },
+      sections: best.blocks
+        .filter((b) => b.section)
+        .map((b) => ({ section: b.section!, blockId: b.id, position: pos.get(b.id)!, status: b.status, impressionRate: b.metrics?.impressionRate ?? null, avgStaySec: b.metrics?.avgStaySec ?? null, impressions: b.metrics?.impressions ?? null })),
+    };
+  }
+  return null;
 }
 
 /** 企划详情里的「做过的页面」：页面名、还在不在、企划之后变了没有（给「更新已做的那页」用） */

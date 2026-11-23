@@ -15,6 +15,7 @@ import type { IntegrationAction, IntegrationConfig, Resource } from "../../../sh
 import type { IntegrationCallResult } from "../engine.ts";
 import { callProfileJson } from "./proxy.ts";
 import { domainsOf, isProfileId, visibleProfiles, type LoadedProfile } from "./profiles.ts";
+import { BLOCK_ACTION, KUMI_READ_ACTIONS } from "../../ontology/packs/ptengine.ts";
 
 export type SourceIntegration = Resource<IntegrationConfig> & { connected: boolean };
 
@@ -22,7 +23,25 @@ const ACTIONS: IntegrationAction[] = [
   { name: "Run-Query", title: "Run-Query", description: "", method: "MCP" as never, path: "", input: { type: "object", properties: { queryType: { type: "string" }, params: { type: "object" }, profileId: { type: "string" } }, required: ["queryType", "params"] }, effect: "read" },
   { name: "List-Profiles", title: "List-Profiles", description: "", method: "MCP" as never, path: "", input: { type: "object", properties: {} }, effect: "read" },
   { name: "List-Catalog", title: "List-Catalog", description: "", method: "MCP" as never, path: "", input: { type: "object", properties: { kind: { type: "string" }, profileId: { type: "string" }, params: { type: "object" } }, required: ["kind"] }, effect: "read" },
+  ...KUMI_READ_ACTIONS,
 ] as IntegrationAction[];
+
+/**
+ * 调 Kumi 自己答的读动作（packs/ptengine.ts KUMI_READ_ACTIONS；权限按调用者）。只看了一部分页面、有页面这次没取到时结果带 notice：
+ * 取数层把结果标成不完整并把这句话交给模型（「只看了最近更新的 N 个页面」「有 N 个页面这次没取到」）
+ */
+export async function callKumiAction(ctx: Context, action: string, input: Record<string, unknown>, o: { signal?: AbortSignal; maxBytes?: number }): Promise<IntegrationCallResult> {
+  if (action !== BLOCK_ACTION) throw new ApiError(404, msg("集成「{name}」没有动作「{action}」"), { params: { name: "Ptengine", action }, code: "action_missing" });
+  const { blockRecords, blockPagesMax } = await import("../../landing-pages/ontology.ts");
+  const ids = Array.isArray(input.pageIds) ? input.pageIds.filter((x): x is string => typeof x === "string" && !!x) : [];
+  const r = await blockRecords(ctx, { ...(ids.length ? { pageIds: ids } : {}), ...(o.signal ? { signal: o.signal } : {}) });
+  const out = toCallResult(200, { records: r.records }, o.maxBytes ?? Number.MAX_SAFE_INTEGER);
+  const notes = [
+    ...(r.truncated ? [{ message: msg("区块数据只看了最近更新的 {n} 个落地页；要看别的页，按落地页问"), params: { n: blockPagesMax() } }] : []),
+    ...(r.failed ? [{ message: msg("有 {n} 个落地页的区块数据这次没从 Ptengine 取到（稍后再问）"), params: { n: r.failed } }] : []),
+  ];
+  return notes.length ? { ...out, notices: notes } : out;
+}
 
 function asIntegration(p: LoadedProfile): SourceIntegration {
   const a = p.asset;
@@ -70,6 +89,47 @@ function envelopeStatus(json: any, http: number): number {
   if (code === "INVALID_PARAMS" || code === "TOOL_INPUT_INVALID" || code === "UNKNOWN_QUERY_TYPE" || code === "INVALID_KIND") return 400;
   if (http >= 400) return http;
   return 400;
+}
+
+/** 一次场景取数的第一份结果：列名（metadata.column_meta 的 name，没有时用列标题）、行、元数据（去掉 SQL） */
+export type ProfileQueryResult = { columns: string[]; rows: unknown[][]; metadata: Record<string, unknown> };
+
+/** 上游错误能不能重试：yes 可以 / once 只值得再试一次 / no 不用试 */
+export type UpstreamRetry = "yes" | "once" | "no";
+/** data-query 错误信封里可重试的错误码（backend ai-platform data-query 的错误分类）；INTERNAL_ERROR 只再试一次 */
+const RETRYABLE_CODES = new Set(["UPSTREAM_ERROR", "TIMEOUT", "LLM_ERROR"]);
+/** 信封给了 retryable 就以它为准；否则按错误码；HTTP 429 / 5xx 可重试 */
+export function upstreamRetry(json: any, http: number): UpstreamRetry {
+  const flag = typeof json?.error?.retryable === "boolean" ? json.error.retryable : typeof json?.retryable === "boolean" ? json.retryable : undefined;
+  if (flag !== undefined) return flag ? "yes" : "no";
+  const code = String(json?.error?.code ?? json?.code ?? "");
+  if (RETRYABLE_CODES.has(code) || http === 429 || http >= 500) return "yes";
+  if (code === "INTERNAL_ERROR") return "once";
+  return "no";
+}
+
+/**
+ * Kumi 服务端用档案的连接凭证按场景取一次数（POST /api/v1/data-query；落地页区块数据 server/landing-pages/block-metrics.ts 用）。
+ * 走 callProfileJson：同一套白名单、正文 profile_id 必须是这个档案的 sid、共享限流与在途名额、凭证失效时标「需要重新连接」并抛 409 ptengine_reconnect。
+ * 错误：档案没开通新版分析（PROFILE_NOT_AUTHORIZED）→ 403 ptengine_v5_off；其余 → ptengine_query_failed（Ptengine 限流 429，别的 502），
+ * details = { upstream: Ptengine 的错误码, status: Ptengine 的 HTTP 状态, retry: UpstreamRetry }。
+ */
+export async function profileQuery(ctx: Context, p: LoadedProfile, scenario: string, params: Record<string, unknown>, o: { signal?: AbortSignal } = {}): Promise<ProfileQueryResult> {
+  const r = await callProfileJson(ctx, p, { kind: "rest", method: "POST", path: "/api/v1/data-query", body: { profile_id: p.row.sid, scenario, params } }, o);
+  const j = r.json as any;
+  if (r.status >= 300 || j?.status !== "success") {
+    const code = String(j?.error?.code ?? j?.code ?? "");
+    if (code === "PROFILE_NOT_AUTHORIZED") throw new ApiError(403, msg("Ptengine 档案「{name}」还没有开通新版分析"), { params: { name: p.asset.name }, code: "ptengine_v5_off" });
+    const details = { upstream: code, status: r.status, retry: upstreamRetry(j, r.status) };
+    if (r.status === 429 || r.status >= 500) throw new ApiError(r.status === 429 ? 429 : 502, msg("Ptengine 这次没有回答，稍后再试"), { code: "ptengine_query_failed", details });
+    throw new ApiError(502, msg("Ptengine 没有回答这次取数：{reason}"), { params: { reason: String(j?.error?.message ?? code ?? "").slice(0, 300) }, code: "ptengine_query_failed", details });
+  }
+  const first = (Array.isArray(j?.results) ? j.results[0] : null) ?? {};
+  const meta = first.metadata && typeof first.metadata === "object" ? (first.metadata as Record<string, unknown>) : {};
+  const named = Array.isArray(meta.column_meta) ? (meta.column_meta as { name?: unknown }[]).map((c) => String(c?.name ?? "")) : [];
+  const columns = named.length ? named : Array.isArray(first.columns) ? (first.columns as unknown[]).map(String) : [];
+  const { sql: _sql, ...metadata } = meta;
+  return { columns, rows: Array.isArray(first.rows) ? (first.rows as unknown[][]) : [], metadata };
 }
 
 /** 档案的一次调用（Run-Query / List-Catalog / List-Profiles） */

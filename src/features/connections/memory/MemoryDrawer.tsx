@@ -21,11 +21,14 @@ import { t } from "@/lib/i18n";
  * 这段本身不含 Portal，可以单独用 renderToStaticMarkup 测。
  */
 export function MemoryDrawerFooter({
+  form,
   saving,
   canSubmit,
   saveDisabledReason,
   onCancel,
 }: {
+  /** 「保存」提交的表单 id（scripts/lint-form-buttons.mjs 的 SUBMIT_COMPONENTS 按它认关联） */
+  form: string;
   saving: boolean;
   canSubmit: boolean;
   saveDisabledReason: string | null;
@@ -37,7 +40,7 @@ export function MemoryDrawerFooter({
       <Button variant="secondary" disabled={saving} onClick={onCancel}>
         {t("取消")}
       </Button>
-      <Button type="submit" form="memory-form" disabled={!canSubmit} title={saveDisabledReason ?? undefined}>
+      <Button type="submit" form={form} disabled={!canSubmit} title={saveDisabledReason ?? undefined}>
         {saving && <Spinner aria-hidden className="size-3.5" />}
         {saving ? t("保存中…") : t("保存")}
       </Button>
@@ -146,7 +149,7 @@ export function MemoryDrawer({
         busy={saving}
         eyebrow={t("记忆")}
         title={title}
-        footer={<MemoryDrawerFooter saving={saving} canSubmit={canSubmit} saveDisabledReason={saveDisabledReason} onCancel={guard.requestClose} />}
+        footer={<MemoryDrawerFooter form="memory-form" saving={saving} canSubmit={canSubmit} saveDisabledReason={saveDisabledReason} onCancel={guard.requestClose} />}
       >
         {remote.banner}
         <form

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { Copy, Image, MoreHorizontal, MousePointerClick, Paintbrush, PencilLine, Settings2, Sparkles, Trash2, Wand2 } from "lucide-react";
 import type { LpEditorHandle, ToolbarSlotContext } from "@ptengine/lp-editor";
 import { Button } from "@/components/ui/button";
@@ -26,7 +26,7 @@ const GAP = 8;
  * 样式 / 动画 / 点击动作 / 设置）、「⋯」里是结构动作（上移下移区块、选上一层、层级、组合解组、保存到组件库、副本、删除）。
  * 包把槽节点挂在选区左上角；这里按选区外框摆到上方并钳在画布内。
  */
-export function Toolbar({ handle, ctx, host, locked }: { handle: LpEditorHandle; ctx: ToolbarSlotContext; host: HostActions; locked: boolean }) {
+export function Toolbar({ handle, ctx, host, locked, extra }: { handle: LpEditorHandle; ctx: ToolbarSlotContext; host: HostActions; locked: boolean; /** 宿主加在「⋯」前面的按钮（A/B 测试版本 B 里选中改过的块时：对照线上版本 / 还原） */ extra?: ReactNode }) {
   const bar = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = bar.current;
@@ -90,6 +90,7 @@ export function Toolbar({ handle, ctx, host, locked }: { handle: LpEditorHandle;
           </Button>
         );
       })}
+      {extra}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button variant="ghost" size="icon-sm" className="size-7" aria-label={t("更多操作")} title={t("更多操作")} disabled={locked} data-lp-tool="more">

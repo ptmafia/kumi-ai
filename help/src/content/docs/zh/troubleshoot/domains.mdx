@@ -1,0 +1,219 @@
+---
+title: 域名连不上、证书没签好、档案删不掉
+description: 自己的域名停在「等待 CNAME」「需要处理」「已过期」，被另一个工作空间占用，证书签发失败或过期，以及 Ptengine 档案因为下面还有域名进不了回收站时，按界面上的原文找到原因和下一步。
+type: troubleshooting
+audience: both
+assets: [app, connection]
+capabilities: [P17]
+philosophy: [answer-first, your-permissions]
+roles: [owner, editor]
+verified: 2026-11-22
+---
+
+import Anchor from "@components/Anchor.astro";
+
+把落地页发到自己的域名（例如 `lp.brand.com`）要三步：在 **资产库 → 域名** 里 **添加域名**，照接入指引在 DNS 里加一条 TXT、一条 CNAME，等 Kumi 检测通过、签好证书。这个域名正在用的话（已经指向别的网站），Kumi 自动改成不停机的做法：先只加 TXT，证书提前签好后再切 CNAME。Kumi 每隔一段时间自动检测，好了会通知你；卡住时，资产库的域名列表和接入指引会写明卡在哪：**怎么修** 或 **怎么解除** 打开接入指引，旁边的 **看详细步骤** 打开这一页对应的小标题。每个小标题都是界面上的原文。为什么要用自己的域名、完整的添加与发布步骤见 [把落地页发到自己的域名](/zh/apps/custom-domains/)。
+
+DNS 只能在你的域名服务商那里改，这一步 Kumi 替不了你；其余的检测、签证书、恢复都由 Kumi 自动做。先检查这 3 件事：
+
+1. **改的是不是这个主机名的记录**：接入指引里「主机记录」只填前缀（例如 `lp`），有的服务商要填完整名，悬停记录可以看到完整名。
+2. **CNAME 有没有开「代理 / 加速」**：DNS 后台有这类开关（例如橙色云朵）的，把这条 CNAME 设成「仅 DNS」。
+3. **有没有再套别的 CDN 或代理**：套了证书签不下来。
+
+## 等待 TXT 验证 · 证书已就绪，待切换 CNAME
+
+<Anchor id="prevalidation" />
+
+**为什么会这样**：添加时这个域名已经解析到别处（正在用的网站），切 CNAME 会让访客在证书签好之前看到证书错误。所以 Kumi 先用 TXT 记录验证、提前签好证书，再请你切 CNAME，访客不会遇到中断。记录分几步出现：
+
+1. 一开始只有 Kumi 的 TXT（证明所有权）和一条标着 **证书签好后再切** 的 CNAME；另外两条 TXT 写着 **验证所有权后给出**。
+2. 所有权验证通过后，状态变成 **等待 TXT 验证**，出现 **验证主机名** 的 TXT；**验证证书** 的 TXT 先写 **生成中**，通常 1 分钟内出现。两条都加上。
+3. 两条 TXT 都检测到、证书签好后，状态变成 **证书已就绪，待切换 CNAME**，Kumi 也会通知你。这时把这个主机名现在的记录换成指引里的 CNAME（同一个主机名上的 A 记录一并删掉），点 **已切换，立即检测**。
+
+**怎么办**：第 1、2 步只加 TXT，CNAME 先别动；网站照常访问。第 3 步切换不会中断访问，几分钟内变成 **已连接**。
+
+**还是不行**：证书就绪后 7 天内没切 CNAME 会过期，重新开始即可。
+
+给 Agent：`validation` 是 `txt`；结果码依次是 `OWNERSHIP_NOT_FOUND` → `CF_OWNERSHIP_PENDING` → `SSL_TXT_PENDING`（`nextAction` 是 `set_dns`）→ 状态 `cert_ready`、结果码 `CNAME_SWITCH_PENDING`（`nextAction` 是 `switch_cname`）。还没出现的记录列在 `pendingRecords`，预验证的 CNAME 带 `afterCert: true`。
+
+## 这个域名不能提前签发证书
+
+<Anchor id="prevalidation-unsupported" />
+
+**为什么会这样**：这个域名的 DNS 服务不支持提前签发证书（例如域名就托管在 Kumi 所用证书服务的同一家网络上），没法在切 CNAME 之前签好证书。Kumi 已自动改成直接切换的方式。
+
+**怎么办**：
+1. 挑访问少的时候，把这个主机名的记录换成接入指引里的 CNAME。
+2. 点 **立即检测**。几分钟内证书签好；这期间用 https 打开可能报证书错误。
+
+给 Agent：结果码 `PREVALIDATION_UNSUPPORTED`，状态 `issuing`，`nextAction` 是 `set_dns`，`validation` 变成 `http`。
+
+## 等待 CNAME · CNAME 指向了别处
+
+<Anchor id="cname-wrong-target" />
+
+**为什么会这样**：TXT 已经证明这个域名是你的，但 CNAME 还指向原来的服务（旧的建站平台、别的 CDN），证书要等 CNAME 指向 Kumi 才能签发。已连接的域名显示 **需要处理 · CNAME 不再指向 Kumi** 时，是有人后来改掉了这条 CNAME，域名上的页面暂时打不开。
+
+**怎么办**：
+1. 打开接入指引（列表里点状态旁的链接，或行菜单 **查看接入指引**），复制 CNAME 的「记录值」。
+2. 到域名服务商把这个主机名的 CNAME 改成这个值；同一个主机名上不要同时留 A 记录。
+3. 回到 Kumi 点 **立即检测**。改好后 Kumi 会自动恢复，不用重新签发。
+
+**还是不行**：DNS 改动生效有时要几十分钟。指引里每条记录旁写着「检测」结果和实际查到的值，对照看改到了哪一级。
+
+给 Agent：结果码 `CNAME_WRONG_TARGET` / `CNAME_NOT_FOUND`；已连接后出现时 `nextAction` 是 `fix_dns`，这时重新签发会被 `domain_fix_dns_first` 拒绝。
+
+## 已被另一个 Kumi 工作空间使用
+
+<Anchor id="hostname-taken" />
+
+**为什么会这样**：谁先在 DNS 里证明所有权，主机名就归谁。另一个 Kumi 工作空间已经验证并在用这个主机名（可能是你同事建的另一个工作空间，也可能是之前的代理公司）。
+
+**怎么办**：
+1. 如果那个工作空间也是你们的，让那边在 **资产库 → 域名** 里删除它，再回来点 **立即检测**。
+2. 不确定是谁，或者对方删不了：改用别的子域名（例如 `go.brand.com`），在这里删掉这个、重新添加。
+
+**还是不行**：对方删除后，主机名释放可能要几分钟。
+
+给 Agent：结果码 `HOSTNAME_TAKEN_KUMI`，`nextAction` 是 `resolve_conflict`；添加时就被占用会直接返回 `domain_taken_kumi`。
+
+## 正在别的平台上使用
+
+<Anchor id="hostname-taken-external" />
+
+**为什么会这样**：CNAME 已经指向 Kumi，但这个域名还接在别的平台上（例如 Ptengine 落地页或别的建站工具）。同一个域名同时只能在一个平台生效，原平台不删，Kumi 这边的证书就签不下来。Kumi 在 CNAME 指向 Kumi 15 分钟后仍签不下来时这样判断。
+
+**怎么办**：
+1. 到原来的平台（例如 Ptengine 的落地页域名设置）删除这个域名。
+2. 回到 Kumi 点 **立即检测**；原平台释放后，Kumi 会自动接着签发证书，不用重新添加。
+3. 原平台上的页面要继续访问的话，先在 Kumi 里把页面做好、发到这个域名，再去原平台删除——中间会有几分钟访问不到；想完全不中断，见上面的「等待 TXT 验证」（先在 Kumi 签好证书再切 CNAME）。
+
+**还是不行**：刚改的 CNAME 有时要多等几分钟；原平台删除后仍超过 1 小时没变化，联系 Kumi 支持。
+
+给 Agent：结果码 `HOSTNAME_TAKEN_EXTERNAL`（状态仍是 `issuing`），`nextAction` 是 `resolve_conflict`。
+
+## 这个域名不能接入
+
+<Anchor id="hostname-rejected" />
+
+**为什么会这样**：添加时 Kumi 已经按规则检查过名字，但签发证书的一侧仍不接受这个主机名（格式或配额不被接受）。
+
+**怎么办**：
+1. 换一个子域名（例如 `go.brand.com`），删掉这个、重新添加。
+2. 仍然不行，联系 Kumi 支持，附上域名。
+
+给 Agent：结果码 `HOSTNAME_REJECTED`，`nextAction` 是 `resolve_conflict`。
+
+## 证书签发失败
+
+<Anchor id="cert-failed" />
+
+**为什么会这样**：签证书时验证请求没能到达这个域名，最常见的是 CNAME 开着 DNS 后台的「代理 / 加速」，或者前面又套了别的 CDN。
+
+**怎么办**：
+1. 把这条 CNAME 改成「仅 DNS」，去掉别的 CDN 或代理。
+2. 在接入指引里点 **重新签发**。
+
+给 Agent：结果码 `SSL_FAILED`，`nextAction` 是 `reissue`。
+
+## DNS 里的 CAA 记录不允许签发证书
+
+<Anchor id="caa-blocked" />
+
+**为什么会这样**：域名（或它的上级域名）设了 CAA 记录，只允许指定的证书机构签发，Kumi 用的机构不在里面。
+
+**怎么办**：
+1. 接入指引里列出了要加的 CAA 值（每条可复制）。CAA 记录在哪一级就加在哪一级，保留原有的。
+2. 加好后点 **重新签发**。
+
+给 Agent：结果码 `CAA_BLOCKED`，`nextAction` 是 `reissue`。
+
+## 证书已过期
+
+<Anchor id="cert-expired" />
+
+**为什么会这样**：证书到期没能自动续上，通常是 CNAME 被改走过一段时间。域名上的页面暂时打不开。
+
+**怎么办**：
+1. 确认 CNAME 仍指向 Kumi（接入指引里有记录值）。
+2. 点 **重新签发**。
+
+给 Agent：结果码 `SSL_EXPIRED`，`nextAction` 是 `reissue`。
+
+## 所有权验证没通过
+
+<Anchor id="ownership" />
+
+**为什么会这样**：曾经连上的域名要定期重新验证所有权，TXT 记录被删了或者值变了。
+
+**怎么办**：照接入指引把 TXT 记录加回去（主机记录和记录值都可以复制），再点 **立即检测**。
+
+给 Agent：结果码 `OWNERSHIP_NOT_FOUND` / `OWNERSHIP_MISMATCH`，`nextAction` 是 `set_dns`。
+
+## 已被停用
+
+<Anchor id="hostname-blocked" />
+
+**为什么会这样**：这个域名按平台策略被停用，重新签发也没用。
+
+**怎么办**：联系 Kumi 支持，附上域名。
+
+给 Agent：结果码 `HOSTNAME_BLOCKED`，`nextAction` 是 `contact_support`。
+
+## 已过期 · 7 天内没完成验证
+
+<Anchor id="expired" />
+
+**为什么会这样**：添加后 7 天内 DNS 没改好，Kumi 停止检测并释放了这个域名。
+
+**怎么办**：在接入指引里点 **重新开始**，照记录改好 DNS，计时重新算。
+
+给 Agent：`status` 是 `expired`，`nextAction` 是 `restart`。
+
+## 跳转设不上 · 域名上发不了页面
+
+<Anchor id="redirect" />
+
+**为什么会这样**：域名详情的 **访问设置** 里可以把整个域名 **跳转到另一个域名**（常用于 www 与根域名二选一，301、保留路径）。设了跳转的域名上不能发页面，所以：
+
+- 这个域名上还有在线页面时设不了跳转——先把它们下线或换到别的地址。
+- 只能跳到同一工作空间里另一个 **已连接**、自己不再跳转的域名；已经有别的域名跳到这里时，这个域名不能再跳（下拉锁住并写明是哪些域名）——Kumi 不做连跳，访客最多跳一次。
+- 发布页的地址下拉里，设了跳转的域名灰着，写着 **跳转到 …**。
+
+**怎么办**：在域名详情里点 **取消跳转**（刚设的也可以在提示里撤销），或者把页面发到跳转的目标域名。目标域名被删掉时，跳转自动取消。
+
+给 Agent：`PUT /api/domains/:id/routing` 的错误码 `domain_redirect_self`、`domain_redirect_target`、`domain_redirect_chain`（目标自己在跳转，`details.next`）、`domain_redirected_here`（已有域名跳到这里，`details.from`）、`domain_has_pages`（`details.pages`）；往设了跳转的域名发布报 `lp_domain_redirects`。
+
+## 404 页
+
+<Anchor id="not-found-page" />
+
+**为什么会这样**：每个域名可以选一个发布在它上面的页面作 **404 页**：访客打开不存在的路径时看到它，状态码仍是 404；这一页在自己的地址上照常能打开，不进站点地图。没选时显示中性的 404 页（不带品牌）。
+
+**怎么办**：
+1. 404 页只能从发布在这个域名上的页面里选；下拉是灰的，先发布一个页面到这个域名。
+2. 选作 404 页的页面下线、换到别的地址或进回收站后，自动改回 **默认 404 页**，需要的话重新选一个。
+3. 设了跳转的域名没有自己的页面，也就没有 404 页。
+
+给 Agent：错误码 `domain_not_found_page_invalid`、`domain_redirects`；详情的 `notFoundPage` 为 `null` 表示用默认 404 页。
+
+## 先处理档案下的域名
+
+<Anchor id="profile-has-domains" />
+
+**为什么会这样**：域名归属于档案——域名上的页面带着档案的追踪代码、计入它的数据，所以档案下还有域名时不能直接进回收站。把档案移到回收站时，Kumi 会弹出这个对话框，列出档案下的域名。
+
+**怎么办**：
+1. 在对话框里逐个处理：**更改档案…** 把它换到别的档案（或「不计入任何档案」），或者 **删除…**。域名上有已发布页面时，换档案会在后台重新部署这些页面，删除要先全部下线。
+2. 列表清空后点 **移到回收站**，档案就进回收站了（30 天内可以恢复）。
+
+**还是不行**：对话框里写着「你看不到」的域名，要请它的所有者处理或分享给你。
+
+给 Agent：错误码 `profile_has_domains`，`details.domains` 列出域名的 `id` 和 `name`。
+
+## 相关文章
+
+- [把落地页发到自己的域名](/zh/apps/custom-domains/)：添加域名、加 DNS、发布、换地址与域名详情
+- [用落地页承接投放](/zh/apps/landing-pages/)：发布页里选域名、换地址时旧地址怎么处理
+- [导入 Ptengine 档案](/zh/data/ptengine-profiles/)：档案、采集域名与追踪代码
+- [错误码](/zh/dev/ref/errors/)

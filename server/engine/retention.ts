@@ -10,7 +10,7 @@
 // 多个对象同时跑也安全（删除幂等）；默认每 6 小时一次（带抖动），由 server/index.ts 在就绪后启动。
 import { In, IsNull, LessThan, Like, MoreThan, Not } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { Actions, AssetDesignSpecs, AssetOntologies, Messages, OntoVersions, SessionCommits, AppTokens, AssetApps, AssetFiles, AssetMcps, AssetPages, AssetSkills, AssetTemplates, Assets, AssetVersions, EvalResults, AuthSessions, EmailVerifications, Events, Forms, FormVersions, Idempotency, Invites, LandingPages, LandingPageVersions, LpComponents, ModuleMedia, ModuleRevisions, OAuthStates, PlanCandidates, Plans, OntoSyncRuns, RunCommands, Runs, SessionUploads, Spans, SystemMeta } from "../db/entities.ts";
+import { AbTests, Actions, AssetDesignSpecs, AssetOntologies, Messages, OntoVersions, SessionCommits, AppTokens, AssetApps, AssetFiles, AssetMcps, AssetPages, AssetSkills, AssetTemplates, Assets, AssetVersions, EvalResults, AuthSessions, EmailVerifications, Events, Forms, FormVersions, Idempotency, Invites, LandingPages, LandingPageBlockConfigs, LandingPageVersions, LpComponents, ModuleMedia, ModuleRevisions, OAuthStates, OnsiteMessages, PlanCandidates, Plans, OntoSyncRuns, RunCommands, Runs, SessionUploads, Spans, SystemMeta } from "../db/entities.ts";
 import { now, type Context } from "../store";
 import { blobMtime, deleteBlob, deleteBlobKey, listBlobs } from "../blobs/store.ts";
 import { PAYLOAD_PREFIX, payloadSha } from "../blobs/payload.ts";
@@ -245,7 +245,9 @@ async function referencedShas(workspaceId: string, payloads?: Map<string, Set<st
  */
 const moduleContentShas = (): [unknown, string[], string[]][] => [
   [LandingPages, ["draftSha"], ["id"]],
-  [LandingPageVersions, ["sourceSha", "compiledSha", "settingsSha", "icon32Sha", "icon180Sha"], ["pageId", "version"]],
+  [LandingPageVersions, ["sourceSha", "compiledSha", "settingsSha", "icon32Sha", "icon180Sha", "blocksSha", "blockMetricsSha"], ["pageId", "version"]],
+  // 落地页的 Ptengine 区块配置快照（迁移 1758000082500，server/landing-pages/blocks.ts）
+  [LandingPageBlockConfigs, ["configSha", "writtenConfigSha"], ["pageId"]],
   [ModuleRevisions, ["snapshotSha"], ["assetId", "rev"]],
   [Forms, ["draftSha"], ["id"]],
   [FormVersions, ["defSha"], ["formId", "version"]],
@@ -258,6 +260,12 @@ const moduleContentShas = (): [unknown, string[], string[]][] => [
   // 企划草稿与待采用候选（迁移 1758000081500，server/plans/service.ts）
   [Plans, ["draftSha"], ["id"]],
   [PlanCandidates, ["contentSha"], ["planId", "act"]],
+  // A/B 测试的版本 B 草稿（迁移 1758000083500，server/abtests/variant.ts）；它的修订快照在 module_revisions；
+  // 版本 B 在 Ptengine 里的区块配置快照（迁移 1758000083900，server/landing-pages/blocks.ts）
+  [AbTests, ["variantDraftSha", "variantBlocksSha"], ["id"]],
+  // 站内触达的创意（弹窗画布文档，计划 2026-11-22-ptengine-native Task 27，server/onsite/creative.ts）；它的修订快照在 module_revisions；
+  // 上一次写进 Ptengine 并生效的完整内容（迁移 1758000085500，Task 29：放弃更新时原样恢复，server/onsite/publish.ts）
+  [OnsiteMessages, ["creativeSha", "publishedInputSha"], ["id"]],
 ];
 
 /** 单条超过阈值、正文转存进对象存储的载荷列（server/blobs/payload.ts）：库里那一格是 {"$blob":"<sha>",…} */

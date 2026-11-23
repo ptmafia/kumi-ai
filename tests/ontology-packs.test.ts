@@ -13,6 +13,7 @@ import { lintDef } from "../shared/ontology/lint.ts";
 import { lintExpr } from "../shared/ontology/expr.ts";
 import { isStepNext } from "../shared/ontology/step-next.ts";
 import { flattenTabular } from "../server/ontology/mcp-source.ts";
+import { KUMI_READ_ACTIONS } from "../server/ontology/packs/ptengine.ts";
 import { STANDARD_ACTIONS, STANDARD_PLATFORMS, standardActionNames, type StandardPlatform } from "../shared/ontology/standard-actions.ts";
 import { emptyDef, isMetricReuse, type MetricDef, type OntologyDef } from "../shared/ontology/types.ts";
 import type { IntegrationConfig } from "../shared/types.ts";
@@ -89,10 +90,12 @@ test("只引用标准读动作：每个来源的动作都是这个平台的标�
     const used = new Set<string>();
     for (const t of d.types)
       for (const s of t.sources ?? []) {
-        assert.ok(std.has(s.action), `${pack.platform} ${s.id} 用了非标准动作 ${s.action}`);
+        // Kumi 自己答的读动作（Ptengine 数据包的落地页区块）不是平台的动作，也不要求集成里有
+        const kumi = KUMI_READ_ACTIONS.some((a) => a.name === s.action);
+        assert.ok(std.has(s.action) || (pack.platform === "ptengine" && kumi), `${pack.platform} ${s.id} 用了非标准动作 ${s.action}`);
         assert.deepEqual(s.pack, { platform: pack.platform, version: pack.version });
         assert.equal(s.integration, STANDARD_PLATFORMS[pack.platform].slug);
-        used.add(s.action);
+        if (!kumi) used.add(s.action);
       }
     for (const st of pack.settings) if (st.from) used.add(st.from.action);
     for (const r of pack.reconcile ?? []) used.add(r.action);
@@ -341,7 +344,7 @@ test("合并两个广告包：campaign 只有一个类型、两个来源；平�
   for (const p of ["shopify", "ga4", "ptengine"] as StandardPlatform[]) d = mergeDefs(d, frag(p));
   assert.deepEqual(validate(d), []);
   assert.deepEqual(lintDef(d).filter((i) => i.severity === "error" || i.code === "lint_no_description"), []);
-  assert.deepEqual(d.types.map((t) => t.name).sort(), ["ad_account", "ad_spend_daily", "campaign", "campaign_landing", "campaign_param", "campaign_visit_daily", "channel_visit_daily", "customer", "goal_conversion_daily", "landing_page_daily", "landing_page_visit_daily", "order", "product", "product_variant", "session_daily", "shop", "site_visit_daily"]);
+  assert.deepEqual(d.types.map((t) => t.name).sort(), ["ab_test", "ab_test_daily", "ab_test_variant", "ad_account", "ad_spend_daily", "audience_segment", "campaign", "campaign_landing", "campaign_param", "campaign_visit_daily", "channel_visit_daily", "customer", "goal_conversion_daily", "landing_page_block", "landing_page_daily", "landing_page_visit_daily", "onsite_daily", "onsite_message", "order", "product", "product_variant", "session_daily", "shop", "site_visit_daily"]);
 });
 
 test("合并进已有公共本体：不改用户写的标题和说明、已有指标不覆盖；只补缺的属性、来源、选项；产出变更（ChangeOp）", () => {
@@ -436,7 +439,7 @@ test("Ptengine：表格（columns + rows）摊成按列名取值的记录；按�
   assert.equal(src("ptengine_site_daily").rangeChunkDays, undefined, "按日期分组的整段取（标准动作 31 天一块）");
 });
 
-test("Ptengine：业务名指标（访问次数、跳出率按访问加权、留资数 / 留资率）；活动参数（UTM）是实体，按天的活动访问与留资都连到它；没有预设写动作", () => {
+test("Ptengine：业务名指标（访问次数、跳出率按访问加权、留资数 / 留资率）；活动参数（UTM）是实体，按天的活动访问与留资都连到它；没有预设写动作", async () => {
   const d = frag("ptengine");
   const m = (n: string) => metricsOf(d).find((x) => x.name === n)!;
   assert.deepEqual([m("site_bounce_rate").numerator, m("site_bounce_rate").denominator], ["site_bounced", "site_visits"]);
@@ -448,7 +451,22 @@ test("Ptengine：业务名指标（访问次数、跳出率按访问加权、留
   assert.deepEqual(d.links.map((l) => [l.from, l.to, l.foreignKey]), [
     ["campaign_visit_daily", "campaign_param", { from: ["utm_campaign"], to: ["utm_campaign"] }],
     ["goal_conversion_daily", "campaign_param", { from: ["utm_campaign"], to: ["utm_campaign"] }],
+    // A/B 测试（v4，Task 23）：测试版本 → A/B 测试、测试日成绩 → 测试版本
+    ["ab_test_variant", "ab_test", { from: ["test_id"], to: ["test_id"] }],
+    ["ab_test_daily", "ab_test_variant", { from: ["test_id", "variant"], to: ["test_id", "variant"] }],
+    // 站内触达（v6，Task 31）：触达日成绩 → 站内触达、站内触达 → 人群（按站点 + 分群编号）
+    ["onsite_daily", "onsite_message", { from: ["onsite_id"], to: ["onsite_id"] }],
+    ["onsite_message", "audience_segment", { from: ["site", "segment_id"], to: ["site", "segment_id"] }],
   ]);
+  // A/B 测试三个类型是 Kumi 原生类型（Kumi 自己写对象，server/abtests/ontology.ts），不绑来源、不要求集成里有动作
+  for (const n of ["ab_test", "ab_test_variant", "ab_test_daily", "onsite_message", "onsite_daily"]) {
+    const t = d.types.find((x) => x.name === n)!;
+    assert.deepEqual([t.origin, t.storage, t.sources ?? []], ["native", "stored", []], n);
+  }
+  assert.equal(d.types.find((x) => x.name === "ab_test")!.owner?.property, "owner", "判出胜者的提醒发给负责人（建测试的人）");
+  // 数据包升级的「待处理」说明靠这张表认出只带原生类型的升级（shared/ontology/pack-upgrade.ts）
+  const { PACK_NATIVE_TYPES } = await import("../shared/ontology/pack-upgrade.ts");
+  assert.deepEqual([...(PACK_NATIVE_TYPES.ptengine ?? [])].sort(), d.types.filter((x) => x.origin === "native").map((x) => x.name).sort());
   assert.deepEqual(d.actions, [], "Ptengine MCP 只开放读取：不预设动作");
   // 站点从 List-Profiles 里选；目标从 List-Catalog(goals) 里选，参数要先有站点
   const site = packOf("ptengine").settings.find((x) => x.key === "ptengine_profile_id")!;

@@ -24,9 +24,12 @@ export type Kind =
   | "lp_component"
   | "plan"
   | "design_spec"
-  | "ptengine_profile";
+  | "ptengine_profile"
+  | "domain"
+  | "ab_test"
+  | "onsite_message";
 /** 资产类型（docs/superpowers/specs/2026-10-07-asset-model-design.md）：artifact 类型族细分为 page / file / app */
-export type AssetKind = "folder" | "file" | "page" | "app" | "skill" | "agent" | "tool" | "mcp" | "provider" | "memory" | "conversation" | "message" | "table" | "template" | "evalset" | "integration" | "review" | "ontology" | "automation" | "ui_config" | "form" | "landing_page" | "lp_component" | "plan" | "design_spec" | "ptengine_profile";
+export type AssetKind = "folder" | "file" | "page" | "app" | "skill" | "agent" | "tool" | "mcp" | "provider" | "memory" | "conversation" | "message" | "table" | "template" | "evalset" | "integration" | "review" | "ontology" | "automation" | "ui_config" | "form" | "landing_page" | "lp_component" | "plan" | "design_spec" | "ptengine_profile" | "domain" | "ab_test" | "onsite_message";
 export type AssetPermission = "none" | "view" | "edit" | "manage";
 export type AssetVisibility = "private" | "view" | "edit";
 export type Resource<T = any> = {
@@ -517,6 +520,8 @@ export type Bootstrap = {
     publish: { available: boolean; enabled: boolean; urlTemplate: string };
     /** 预览窗口可以嵌入的平台主机（执行服务的预览域名、发布地址的主机）。凭据只在服务端 */
     platformHosts: string[];
+    /** 帮助站地址（服务端 KUMI_HELP_URL，去掉末尾的 /）；没配时 null。界面里按原因跳帮助站锚点用（src/lib/help.ts） */
+    helpUrl: string | null;
     allowPrivateIntegrations: boolean;
     /** 哪些平台能用 Kumi 的平台应用授权（托管，server/integrations/hosted.ts）：「连接 X」点了直接开授权页。只有平台名，没有凭据 */
     hostedOAuth?: string[];

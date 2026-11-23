@@ -9,20 +9,16 @@ import { formatFullTime, formatTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { ptengineProfile, type PtengineProfileDetail } from "./api";
 import { PtengineLoginDialog } from "./PtengineLoginDialog";
-
-/** 连接失效的原因说人话 */
-function reasonText(reason: string | null): string {
-  if (reason === "expired") return t("连接凭证过期了（一段时间没能续上）。");
-  if (reason === "renew_failed") return t("续期时 Ptengine 不再接受这份凭证：登录的账号可能改了密码、被停用，或不再能访问这个档案。");
-  if (reason === "rejected") return t("Ptengine 不再接受这份凭证：登录的账号可能改了密码、被停用，或不再能访问这个档案。");
-  return "";
-}
+import { reconnectReason } from "./reasons";
+import { InitCard } from "./InitChecklist";
+import { ProfileDomains } from "@/features/domains/ProfileDomains";
+import { OnsiteProfileLine } from "@/features/onsite/Touchpoints";
 
 /**
  * Ptengine 档案详情（资产详情页的正文，src/features/assets/OtherAssetPage.tsx；设计 2026-11-19 §15）：
- * 连接状态与「重新连接」、档案编号与区域、Ptengine 那边登记的采集域名（只读）、追踪代码、被哪些本体用着、在 Ptengine 里打开。
+ * 连接状态与「重新连接」、初始化清单（与导入完成页同一份）、档案编号与区域、Ptengine 那边登记的采集域名（只读）、追踪代码、被哪些本体用着、在 Ptengine 里打开。
  */
-export function ProfileView({ assetId, onChanged }: { assetId: string; onChanged?: () => void }) {
+export function ProfileView({ assetId, onChanged, canWrite = false }: { assetId: string; onChanged?: () => void; /** 工作空间编辑者以上（新建站内触达） */ canWrite?: boolean }) {
   const [d, setD] = useState<PtengineProfileDetail | null>(null);
   const [error, setError] = useState("");
   const [reconnecting, setReconnecting] = useState(false);
@@ -50,7 +46,7 @@ export function ProfileView({ assetId, onChanged }: { assetId: string; onChanged
           <TriangleAlert />
           <AlertTitle>{t("连接已失效，本体和 Agent 暂时取不到这个档案的数据")}</AlertTitle>
           <AlertDescription className="flex flex-col items-start gap-2">
-            <span>{[reasonText(d.statusReason), d.canReconnect ? t("重新登录一次 Ptengine 就能恢复。") : t("请档案的管理者重新连接。")].filter(Boolean).join("")}</span>
+            <span>{[reconnectReason(d.statusReason), d.canReconnect ? t("重新登录一次 Ptengine 就能恢复。") : t("请档案的管理者重新连接。")].filter(Boolean).join("")}</span>
             {d.canReconnect && (
               <Button size="sm" onClick={() => setReconnecting(true)} data-pt-reconnect>
                 <RefreshCw />
@@ -71,6 +67,9 @@ export function ProfileView({ assetId, onChanged }: { assetId: string; onChanged
           )}
         </section>
       )}
+
+      {/* 导入后一键初始化：与导入完成页同一份清单（Task 10） */}
+      <InitCard profileId={d.id} />
 
       <section className="flex flex-col gap-2">
         <h2 className="m-0 text-caption font-semibold text-ink-2">{t("档案")}</h2>
@@ -125,6 +124,12 @@ export function ProfileView({ assetId, onChanged }: { assetId: string; onChanged
         )}
         <p className="m-0 text-caption text-ink-3">{t("来自 Ptengine：只有这些域名上的访问会被采集。要增减，在 Ptengine 的档案设置里改，重新连接后这里会更新。")}</p>
       </section>
+
+      {/* 这个档案的站内触达：一行计数，链到资产库筛选（计划 2026-11-22-ptengine-native Task 30） */}
+      <OnsiteProfileLine profileId={d.id} canCreate={canWrite} />
+
+      {/* 归在这个档案下的客户域名（发到这些域名上的落地页自动带上本档案的追踪代码；Task 8） */}
+      <ProfileDomains profileId={d.id} canAdd={d.permission === "edit" || d.permission === "manage"} />
 
       <section className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2">

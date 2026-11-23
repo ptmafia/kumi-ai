@@ -23,7 +23,14 @@ import { go, replaceRoute } from "@/app/useRoute";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { markHandoffArrival } from "@/features/modules/moduleEvents";
-import { IMPORT_LIMITS, isZipHead, looksLikeHtml, type ImportScript, type ImportView } from "../../../../shared/landing-pages/import.ts";
+import { IMPORT_LIMITS, isZipHead, looksLikeHtml, type ImportDomainSuggestion, type ImportScript, type ImportView } from "../../../../shared/landing-pages/import.ts";
+import { normalizePath, validatePath } from "../../../../shared/domains/path.ts";
+import { useDomainList } from "@/features/domains/DomainList";
+import { displayHost, STATUS_LABEL } from "@/features/domains/model";
+import { changeLandingAddress } from "../api";
+import { DomainPathField } from "../publish/DomainPathField";
+import { addressPicker, PATH_ERROR, pathPreview } from "../publish/addressModel";
+import { checkDomainPath } from "@/features/domains/api";
 import { commitImport, deleteImport, getImport, importPreview, listImports, retryImport, startUrlImport, uploadImport } from "./api";
 import { phaseText, riskText, scriptKindText, sourceLabel } from "./importText";
 
@@ -379,8 +386,18 @@ function ImportReview({ view, onCancel }: { view: ImportView; onCancel: () => vo
   const [keepPage, setKeepPage] = useState(false);
   const [copyright, setCopyright] = useState(false);
   const [committing, setCommitting] = useState(false);
+  // 源网址落在工作空间的客户域名上：预选那个域名与原路径（域名已连接才预设；还在接入的只提示）
+  const sugg = view.domainSuggestion ?? null;
+  // 原路径不合 Kumi 路径规则（path 为 null）时不预选：不悄悄落到根路径，让人自己选域名、写路径
+  const [addr, setAddr] = useState<{ domainId: string | null; path: string }>(() => ({ domainId: sugg && sugg.status === "active" && sugg.path !== null ? sugg.domainId : null, path: (sugg?.path ?? "").replace(/^\//, "") }));
+  // 只要规范化后的路径与校验结果（完整地址在 ImportAddress 里按域名列表的 edge 拼）
+  const addrPath = normalizePath(addr.path);
+  const addrPv = addr.domainId ? { path: addrPath, error: validatePath(addrPath) } : null;
+  const addrOk = !addr.domainId || !addrPv?.error;
+  // 路径被这个域名上别的在线页面占着：不挡转换，只是不预设地址（在发布页再选）
+  const [addrTaken, setAddrTaken] = useState(false);
   const nameOk = name.trim().length > 0;
-  const canSubmit = nameOk && copyright && !committing;
+  const canSubmit = nameOk && copyright && !committing && addrOk;
   const reason = !nameOk ? t("先填页面名称") : !copyright ? t("勾选版权确认后才能转换") : "";
 
   const submit = async () => {
@@ -388,6 +405,9 @@ function ImportReview({ view, onCancel }: { view: ImportView; onCancel: () => vo
     setCommitting(true);
     try {
       const out = await commitImport(view.id, { name: name.trim(), decisions, keepPageScripts: keepPage, copyright: true });
+      // 预设地址（选了客户域名时）：记在新页面上，发布时照它发；没成就在发布页再选
+      if (addr.domainId && addrPv && !addrTaken)
+        await changeLandingAddress(out.pageId, { domainId: addr.domainId, path: addrPv.path }).catch((e) => toast.warning(t("地址没能预设：{error}。在发布页的「地址」里再选一次。", { error: (e as Error).message })));
       // 进编辑器：和其它建页入口一样，开场指令直接发给 AI（编辑器认「刚建好过来」）
       markHandoffArrival(out.pageId, { kind: "created" });
       go({ name: "landingPageEdit", id: out.pageId });
@@ -471,6 +491,7 @@ function ImportReview({ view, onCancel }: { view: ImportView; onCancel: () => vo
 
       <div className="flex min-w-0 flex-col gap-4">
         <PreviewPane id={view.id} />
+        {sugg && <ImportAddress view={view} sugg={sugg} value={addr} onChange={setAddr} onTaken={setAddrTaken} />}
         <div className="flex flex-col gap-1">
           <Label htmlFor="lp-import-name" className="text-ui text-ink">
             {t("页面名称")}
@@ -496,6 +517,71 @@ function ImportReview({ view, onCancel }: { view: ImportView; onCancel: () => vo
         </div>
       </div>
     </div>
+  );
+}
+
+/**
+ * 导入审阅「发布到哪里」（设计 2026-11-22-domains.md §7 F-4；静态稿 p1-06）：源网址的主机就在工作空间的域名上（或同主域）时出现，预选那个域名与原路径，
+ * 写明「发布后会替换这个地址上的原页面，DNS 已指向 Kumi 才会生效」。也可以换成 Kumi 地址先预览。转成页面后记在页面上。
+ */
+function ImportAddress({ view, sugg, value, onChange, onTaken }: { view: ImportView; sugg: ImportDomainSuggestion; value: { domainId: string | null; path: string }; onChange: (v: { domainId: string | null; path: string }) => void; onTaken: (taken: boolean) => void }) {
+  const domains = useDomainList(false);
+  // 路径占用：问服务端（只读检查，看不到的页面占着也准）
+  const [check, setCheck] = useState<{ key: string; taken: boolean } | null>(null);
+  const items = domains.data?.items ?? [];
+  const options = useMemo(() => addressPicker(items, null), [items]);
+  const selected = value.domainId ? items.find((d) => d.id === value.domainId) : null;
+  const pv = selected && domains.data ? pathPreview(selected.host, value.path, domains.data.edge) : null;
+  const key = value.domainId && pv && !pv.error ? `${value.domainId}:${pv.path}` : "";
+  useEffect(() => {
+    if (!key) return;
+    let live = true;
+    const timer = setTimeout(() => void checkDomainPath(value.domainId!, pv!.path).then((r) => live && setCheck({ key, taken: r.status === "taken" }), () => undefined), 300);
+    return () => ((live = false), clearTimeout(timer));
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const taken = !!key && check?.key === key && check.taken;
+  useEffect(() => onTaken(taken), [taken]); // eslint-disable-line react-hooks/exhaustive-deps
+  const host = displayHost(sugg.host, sugg.unicode).primary;
+  const src = view.source.url ?? "";
+  let note: string;
+  if (!sugg.exact) note = t("原网页在 {src}，和 {host} 在同一个主域下，先预选了它；也可以换成 Kumi 地址先预览。", { src: (() => { try { return new URL(src).host; } catch { return src; } })(), host });
+  else if (sugg.status !== "active") note = t("{host} 还没连上 Kumi（{status}）：先转成页面，连上后在发布页的「地址」里选它；发布后会替换原网页 {url}。", { host, status: STATUS_LABEL[sugg.status], url: src });
+  else note = t("原网页就在 {url}。发布后会替换这个地址上的原页面——{host} 的 DNS 已指向 Kumi 才会生效。", { url: pv?.url ?? src, host });
+  return (
+    <section aria-labelledby="lp-import-address" className="flex flex-col gap-2 rounded-lg border border-border-soft bg-surface p-4" data-lp-import-address={sugg.exact ? "exact" : "same-site"}>
+      <h2 id="lp-import-address" className="m-0 text-ui font-medium text-ink">
+        {t("发布到哪里")}
+      </h2>
+      <DomainPathField
+        options={options}
+        value={value.domainId}
+        onValue={(id) => onChange({ domainId: id, path: value.path || (sugg.path ?? "").replace(/^\//, "") })}
+        profileName={() => null}
+        input={value.path}
+        onInput={(v) => onChange({ ...value, path: v })}
+        onKeyDown={() => undefined}
+        invalid={!!pv?.error}
+        describedBy="lp-import-address-note"
+        kumiPlaceholder={t("转成页面后自动生成")}
+      />
+      <div id="lp-import-address-note" className="flex flex-col gap-1">
+        {pv?.error ? (
+          <p role="alert" className="m-0 text-caption text-err-fg">
+            {PATH_ERROR[pv.error]()}
+          </p>
+        ) : taken ? (
+          <p role="alert" className="m-0 text-caption text-warn-fg [overflow-wrap:anywhere]" data-lp-import-address-taken>
+            {t("{url} 已经有别的页面在用了：换个路径；不换的话转成页面后先不设地址，在发布页再选。", { url: pv!.url })}
+          </p>
+        ) : pv ? (
+          <p className="m-0 text-caption text-ink-2">
+            {t("发布后：")} <code className="rounded-xs bg-surface-2 px-1.5 py-0.5 font-mono [overflow-wrap:anywhere] text-ink">{pv.url}</code>
+          </p>
+        ) : null}
+        <p className="m-0 rounded-md bg-info-bg px-3 py-2 text-caption [overflow-wrap:anywhere] text-info-fg">{note}</p>
+        {sugg.path === null && <p className="m-0 text-caption text-ink-3">{t("原网页的路径里有 Kumi 路径不支持的字符，所以没有预选：选上域名后写一个英文路径。")}</p>}
+      </div>
+    </section>
   );
 }
 

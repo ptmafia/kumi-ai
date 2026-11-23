@@ -150,16 +150,21 @@ const abortedError = (path?: string) => new FileError("aborted", "操作已中�
 const isCount = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
 const baseName = (p: string) => p.replace(/\/+$/, "").split("/").pop() ?? "";
 
-/** 打开（或复用）一个沙箱环境。服务层失败（鉴权、地址被拦、5xx）在这里抛出，带 status。 */
-export async function openSandboxEnv(o: { baseUrl: string; token?: string; key: string; signal?: AbortSignal }): Promise<SandboxExecutionEnv> {
+/**
+ * 打开（或复用）一个沙箱环境。服务层失败（鉴权、地址被拦、5xx）在这里抛出，带 status。
+ * offline：离线沙箱（Cloudflare 上是单独的 MeasureSandbox 容器，enableInternet: false；本地执行器是网络全拒的会话），给跑不可信页面的任务（落地页区块坐标测量）。
+ * 执行服务必须在回应里确认 offline: true——旧版桥接不认这个参数，会给一个能上网的普通沙箱，这时拒绝使用。
+ */
+export async function openSandboxEnv(o: { baseUrl: string; token?: string; key: string; signal?: AbortSignal; offline?: boolean }): Promise<SandboxExecutionEnv> {
   const r = await safeFetch(new URL("/env/open", o.baseUrl), {
     method: "POST",
     headers: { "Content-Type": "application/json", ...(o.token ? { Authorization: `Bearer ${o.token}` } : {}) },
-    body: JSON.stringify({ key: o.key }),
+    body: JSON.stringify({ key: o.key, ...(o.offline ? { offline: true } : {}) }),
     signal: o.signal,
   });
-  const body = (await readJsonLimited(r).catch(() => ({}))) as { envId?: string; cwd?: string; error?: string };
+  const body = (await readJsonLimited(r).catch(() => ({}))) as { envId?: string; cwd?: string; error?: string; offline?: boolean };
   if (!r.ok || !body.envId) throw Object.assign(new Error(`执行服务打开沙箱失败（HTTP ${r.status}）：${body.error ?? ""}`), { status: r.status === 401 ? 401 : 502 });
+  if (o.offline && body.offline !== true) throw Object.assign(new Error("执行服务不支持离线沙箱（桥接 Worker 要重新部署成带 MeasureSandbox 的版本）"), { status: 501, code: "sandbox_offline_unsupported" });
   return new SandboxExecutionEnv({ baseUrl: o.baseUrl, token: o.token, envId: body.envId, cwd: body.cwd || "/" });
 }
 
@@ -588,13 +593,13 @@ export class SandboxExecutionEnv implements ExecutionEnv {
     await Promise.all([...this.watchers].map((w) => w.close(BACKGROUND_CONTEXT).catch(() => undefined)));
   }
 
-  /** POST /env/close；失败静默（沙箱会按空闲时间被服务端回收）。 */
-  async close(): Promise<void> {
+  /** POST /env/close；失败静默（沙箱会按空闲时间被服务端回收）。destroy：立即销毁容器（一次性的离线沙箱用完就销毁） */
+  async close(o: { destroy?: boolean } = {}): Promise<void> {
     try {
       await safeFetch(new URL("/env/close", this.baseUrl), {
         method: "POST",
         headers: { "Content-Type": "application/json", ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}) },
-        body: JSON.stringify({ envId: this.envId }),
+        body: JSON.stringify({ envId: this.envId, ...(o.destroy ? { destroy: true } : {}) }),
       });
     } catch {
       /* 服务端有空闲回收兜底 */

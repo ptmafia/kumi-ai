@@ -270,7 +270,7 @@ export function DecisionRow({
               {busy === asking.id && <Spinner className="size-3.5" />}
               {tx(asking.input?.submit ?? asking.label)}
             </Button>
-            <Button size="sm" variant="ghost" type="button" onClick={() => setAsking(null)}>
+            <Button size="sm" variant="ghost" onClick={() => setAsking(null)}>
               {t("取消")}
             </Button>
           </div>

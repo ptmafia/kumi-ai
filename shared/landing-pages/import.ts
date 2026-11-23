@@ -155,6 +155,19 @@ export interface ImportResultView {
   files?: number;
 }
 
+/**
+ * 导入网页审阅时建议发到的客户域名（GET 导入时带上，计划 2026-11-22-ptengine-native Task 8）：源网址的主机就是工作空间的某个域名（exact），
+ * 或与它同一个主域；path 是原网页的路径（规范化后；不合 Kumi 路径规则时 null，让人自己填）。status 是域名现在的状态（不是 active 时只提示、不能预设）。
+ */
+export interface ImportDomainSuggestion {
+  domainId: string;
+  host: string;
+  unicode: string;
+  status: import("../domains/api.ts").DomainStatus;
+  exact: boolean;
+  path: string | null;
+}
+
 export interface ImportView {
   id: string;
   status: ImportStatus;
@@ -169,6 +182,8 @@ export interface ImportView {
   pageId?: string;
   /** 过期时间（到点删掉） */
   expiresAt: number;
+  /** 源网址落在工作空间的客户域名上时：建议发到那里（只在网址导入、处理完时有） */
+  domainSuggestion?: ImportDomainSuggestion;
 }
 
 /** 页面 settings 里记的导入来源（commit 时写；用户改不了，风险可「知道了」清掉） */

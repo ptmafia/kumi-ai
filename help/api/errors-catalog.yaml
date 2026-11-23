@@ -2108,6 +2108,19 @@
     zh: 把规则挂到 details.types 里的类型上，或换一个能按这个类型拆的指标。
     en: Attach the rule to one of details.types, or use a metric that can split by this type.
     ja: ルールを details.types のタイプに付け直すか、このタイプで分けられる指標に替えてください。
+- code: rule_unknown_property
+  kind: api
+  status: 400
+  source: server/ontology/rules.ts
+  troubleshoot: troubleshoot/automations
+  meaning:
+    zh: 规则条件里直接写的名字不是规则挂的类型的属性（例如把关系那头的类型名当属性比），这样的条件永远不会成立。details.properties 列出能用的属性。
+    en: A name used directly in the rule's condition isn't a property of the type the rule is attached to (for example, a related type's name compared like a property), so the condition could never be true. details.properties lists the properties you can use.
+    ja: ルール条件に直接書いた名前が、ルールを付けたタイプのプロパティではありません（関連先のタイプ名をプロパティのように比べた場合など）。この条件は成り立ちません。details.properties に使えるプロパティがあります。
+  action:
+    zh: 换成 details.properties 里的属性（例如按落地页名筛时用 page_name），再建规则。
+    en: Use a property from details.properties (for example, page_name to filter by landing page name), then create the rule again.
+    ja: details.properties のプロパティ（例：ランディングページ名で絞るなら page_name）に替えて、もう一度ルールを作ってください。
 - code: run_as_required
   kind: api
   status: 409
@@ -2917,16 +2930,68 @@
 - code: invalid_version
   kind: api
   status: 400
-  source: server/landing-pages/api.ts
+  source: [server/landing-pages/api.ts, server/landing-pages/block-metrics.ts]
   troubleshoot: null
   meaning:
-    zh: "版本号不是正整数。"
-    en: "The version number isn't a positive integer."
-    ja: "バージョン番号が正の整数ではありません。"
+    zh: "版本号不是正整数；看区块数据时，这一版也可能从没上线过。"
+    en: "The version number isn't a positive integer. For block data, the version may also never have been live."
+    ja: "バージョン番号が正の整数ではありません。ブロックデータの場合は、そのバージョンが一度も公開されていない可能性もあります。"
   action:
-    zh: "用版本列表里的版本号。"
-    en: "Use a version number from the version list."
-    ja: "バージョン一覧の番号を使ってください。"
+    zh: "用版本列表里的版本号；看区块数据时选上线过的版本。"
+    en: "Use a version number from the version list. For block data, pick a version that was live."
+    ja: "バージョン一覧の番号を使ってください。ブロックデータでは公開されたことのあるバージョンを選んでください。"
+- code: invalid_range
+  kind: api
+  status: 400
+  source: server/landing-pages/block-metrics.ts
+  troubleshoot: null
+  meaning:
+    zh: "落地页区块数据的时间范围不对：自定义范围缺开始或结束日期、日期不存在、开始晚于结束、超过 366 天，或看以前的版本时没用「这一版上线以来」。"
+    en: "The date range for landing page block data isn't valid: a custom range is missing a start or end date, a date doesn't exist, the start is after the end, it's longer than 366 days, or an earlier version was requested with a range other than since_version."
+    ja: "ランディングページのブロックデータの期間が正しくありません（カスタム期間の開始日・終了日がない、存在しない日付、開始が終了より後、366 日超、または以前のバージョンで since_version 以外を指定）。"
+  action:
+    zh: "range=custom 时 from、to 都写成 YYYY-MM-DD；看以前的版本时不传 range。"
+    en: "With range=custom, give both from and to as YYYY-MM-DD. For an earlier version, leave out range."
+    ja: "range=custom では from と to を YYYY-MM-DD で指定してください。以前のバージョンでは range を省略してください。"
+- code: lp_v5_recheck_throttled
+  kind: api
+  status: 429
+  source: server/landing-pages/block-metrics.ts
+  troubleshoot: null
+  meaning:
+    zh: "这个 Ptengine 档案刚检查过新版分析的开通情况（同一档案每分钟最多一次）；details.retryAfter 是还要等几秒。"
+    en: "This Ptengine profile's new-analytics status was just checked (at most once a minute per profile). details.retryAfter is the number of seconds to wait."
+    ja: "この Ptengine プロファイルの新しい分析の有効状況はさきほど確認したばかりです（プロファイルごとに 1 分に 1 回まで）。details.retryAfter は待つ秒数です。"
+  action:
+    zh: "等 details.retryAfter 秒后再检查。"
+    en: "Check again after details.retryAfter seconds."
+    ja: "details.retryAfter 秒待ってから再確認してください。"
+- code: invalid_goal
+  kind: api
+  status: 400
+  source: server/landing-pages/block-metrics.ts
+  troubleshoot: null
+  meaning:
+    zh: "落地页区块数据的转化目标编号格式不对：要是 Ptengine 的目标编号（uuid）或转化编号（数字）。"
+    en: "The conversion goal for landing page block data isn't in a valid format: use a Ptengine goal ID (UUID) or conversion ID (digits)."
+    ja: "ランディングページのブロックデータのコンバージョン目標の形式が正しくありません。Ptengine の目標 ID（UUID）またはコンバージョン ID（数字）を指定してください。"
+  action:
+    zh: "从 Ptengine 的转化目标列表里取编号。"
+    en: "Take the ID from the Ptengine conversion goal list."
+    ja: "Ptengine のコンバージョン目標一覧から ID を取ってください。"
+- code: ptengine_query_failed
+  kind: api
+  status: 502
+  source: server/integrations/ptengine/source.ts
+  troubleshoot: null
+  meaning:
+    zh: "Kumi 用档案的连接去 Ptengine 取数（例如落地页的区块数据），Ptengine 这次没有回答或回了错误；details.upstream 是 Ptengine 的错误码。Ptengine 限流时状态是 429。"
+    en: "Kumi queried Ptengine with the profile's connection (for example landing page block data) and Ptengine didn't answer or returned an error. details.upstream is Ptengine's error code. The status is 429 when Ptengine is rate limiting."
+    ja: "Kumi がプロファイルの接続で Ptengine からデータを取得しようとしましたが（ランディングページのブロックデータなど）、Ptengine が応答しないかエラーを返しました。details.upstream は Ptengine のエラーコードです。Ptengine がレート制限中のときは 429 です。"
+  action:
+    zh: "稍后重试；一直失败时把 details.upstream 一起反馈给 Kumi。"
+    en: "Try again later. If it keeps failing, report details.upstream to Kumi."
+    ja: "しばらくしてから再試行してください。失敗が続く場合は details.upstream を添えて Kumi に連絡してください。"
 - code: invalid_period
   kind: api
   status: 400
@@ -3330,3 +3395,3035 @@
     zh: "换一个能公开打开的 https 图片地址，或把图片下载下来再上传。"
     en: "Use a publicly reachable https image address, or download the image and upload it."
     ja: "公開で開ける https の画像アドレスに替えるか、画像をダウンロードしてアップロードしてください。"
+
+# Task 3–10：客户自定义域名、发布到域名、Ptengine 登记与初始化、表单允许来源（Task 8 评审补齐）
+- code: domains_unavailable
+  kind: api
+  status: 409
+  source: [server/domains/service.ts, server/landing-pages/publish.ts]
+  troubleshoot: null
+  meaning:
+    zh: "这个 Kumi 还没有开通客户自定义域名（平台没配好证书与域名服务）。"
+    en: "Custom domains aren't enabled on this Kumi (the platform's certificate and domain service isn't set up)."
+    ja: "この Kumi ではカスタムドメインがまだ有効になっていません（プラットフォームの証明書・ドメインサービスが未設定です）。"
+  action:
+    zh: "请 Kumi 的运维开通；在那之前页面发布到 Kumi 地址。"
+    en: "Ask your Kumi administrator to enable it; until then, publish pages to a Kumi address."
+    ja: "Kumi の運用担当に有効化を依頼してください。それまでは Kumi のアドレスに公開してください。"
+- code: domain_limit
+  kind: api
+  status: 409
+  source: server/domains/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "工作空间里的域名已经到上限（20 个）。"
+    en: "The workspace has reached its domain limit (20)."
+    ja: "ワークスペースのドメイン数が上限（20 件）に達しています。"
+  action:
+    zh: "先删掉不用的域名再添加。"
+    en: "Delete a domain you no longer use, then add the new one."
+    ja: "使わないドメインを削除してから追加してください。"
+- code: domain_host_invalid
+  kind: api
+  status: 400
+  source: server/domains/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "主机名不能用：格式不对、是 IP、localhost、通配符、带端口，或是 Kumi 自己的域名。details.reason 写了是哪一种。"
+    en: "The hostname can't be used: bad format, an IP address, localhost, a wildcard, a port, or one of Kumi's own domains. details.reason says which."
+    ja: "このホスト名は使えません（形式が不正、IP アドレス、localhost、ワイルドカード、ポート付き、Kumi 自身のドメインのいずれか）。details.reason に種類があります。"
+  action:
+    zh: "换成你自己的域名或子域名，例如 lp.brand.com。"
+    en: "Use your own domain or subdomain, such as lp.brand.com."
+    ja: "lp.brand.com のような自社のドメインかサブドメインにしてください。"
+- code: domain_taken_kumi
+  kind: api
+  status: 409
+  source: server/domains/service.ts
+  troubleshoot: troubleshoot/domains
+  meaning:
+    zh: "这个主机名已经被另一个 Kumi 工作空间通过 DNS 验证并使用。"
+    en: "Another Kumi workspace has already verified this hostname through DNS and is using it."
+    ja: "このホスト名は別の Kumi ワークスペースが DNS で確認済みで使用中です。"
+  action:
+    zh: "如果是你的域名，请对方先删除；或者改用别的子域名。"
+    en: "If the domain is yours, ask them to delete it first, or use a different subdomain."
+    ja: "自社のドメインなら先方に削除を依頼するか、別のサブドメインを使ってください。"
+- code: domain_in_trash
+  kind: api
+  status: 409
+  source: server/domains/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "这个主机名的域名在回收站里。details.id 是它的 id。"
+    en: "A domain with this hostname is in the trash. details.id is its id."
+    ja: "このホスト名のドメインはゴミ箱にあります。details.id がその id です。"
+  action:
+    zh: "从回收站恢复它（会重新检测）。"
+    en: "Restore it from the trash (it will be checked again)."
+    ja: "ゴミ箱から復元してください（再チェックされます）。"
+- code: domain_exists
+  kind: api
+  status: 409
+  source: server/domains/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "工作空间里已经添加过这个主机名。details.id 是它的 id。"
+    en: "This hostname has already been added to the workspace. details.id is its id."
+    ja: "このホスト名はワークスペースに追加済みです。details.id がその id です。"
+  action:
+    zh: "打开已有的域名继续接入，不用重复添加。"
+    en: "Open the existing domain and continue setup instead of adding it again."
+    ja: "既存のドメインを開いて設定を続けてください。"
+- code: domain_busy
+  kind: api
+  status: 409
+  source: server/domains/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "Kumi 正在检测这个域名。"
+    en: "Kumi is already checking this domain."
+    ja: "Kumi がこのドメインをチェック中です。"
+  action:
+    zh: "几秒后结果会自动更新，不用重复点。"
+    en: "The result updates in a few seconds; no need to click again."
+    ja: "数秒で結果が更新されます。重ねて操作する必要はありません。"
+- code: domain_check_throttled
+  kind: api
+  status: 429
+  source: server/domains/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "同一个域名 10 秒内只能手动检测一次。details.retryAfter 是要等的秒数。"
+    en: "Each domain can be checked manually once every 10 seconds. details.retryAfter is the wait in seconds."
+    ja: "同じドメインの手動チェックは 10 秒に 1 回までです。details.retryAfter が待ち秒数です。"
+  action:
+    zh: "等 retryAfter 秒后再检测；Kumi 也会自动检测。"
+    en: "Wait retryAfter seconds and check again; Kumi also checks automatically."
+    ja: "retryAfter 秒待ってから再チェックしてください。Kumi も自動でチェックします。"
+- code: domain_service_error
+  kind: api
+  status: 502
+  source: server/domains/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "调用证书与域名服务失败。"
+    en: "The certificate and domain service call failed."
+    ja: "証明書・ドメインサービスの呼び出しに失敗しました。"
+  action:
+    zh: "稍后再试；Kumi 的自动检测会继续重试。"
+    en: "Try again later; Kumi's automatic checks keep retrying."
+    ja: "しばらくしてから再試行してください。Kumi の自動チェックも再試行を続けます。"
+- code: domain_service_busy
+  kind: api
+  status: 503
+  source: server/domains/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "证书与域名服务暂时不可用。details.retryAfter 是建议等待的秒数。"
+    en: "The certificate and domain service is temporarily unavailable. details.retryAfter is the suggested wait in seconds."
+    ja: "証明書・ドメインサービスが一時的に使えません。details.retryAfter が待ち秒数の目安です。"
+  action:
+    zh: "过一会儿再试。"
+    en: "Try again after a while."
+    ja: "しばらくしてから再試行してください。"
+- code: domain_blocked
+  kind: api
+  status: 409
+  source: server/domains/service.ts
+  troubleshoot: troubleshoot/domains
+  meaning:
+    zh: "这个域名被证书与域名服务停用了，重新签发不会有用。"
+    en: "The certificate and domain service has blocked this domain, so reissuing won't help."
+    ja: "このドメインは証明書・ドメインサービスで停止されており、再発行しても解決しません。"
+  action:
+    zh: "联系 Kumi 支持。"
+    en: "Contact Kumi support."
+    ja: "Kumi サポートに連絡してください。"
+- code: domain_fix_dns_first
+  kind: api
+  status: 409
+  source: server/domains/service.ts
+  troubleshoot: troubleshoot/domains
+  meaning:
+    zh: "问题出在 DNS（CNAME 没指向 Kumi），不是证书。"
+    en: "The problem is DNS (the CNAME doesn't point to Kumi), not the certificate."
+    ja: "原因は証明書ではなく DNS（CNAME が Kumi を向いていない）です。"
+  action:
+    zh: "按接入指引改好 CNAME，Kumi 会自动恢复，不用重新签发。"
+    en: "Fix the CNAME as the setup guide shows; Kumi recovers automatically without reissuing."
+    ja: "接続ガイドどおりに CNAME を直すと自動で復旧します。再発行は不要です。"
+- code: domain_reissue_not_needed
+  kind: api
+  status: 409
+  source: server/domains/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "这个域名现在不需要重新签发证书。"
+    en: "This domain doesn't need its certificate reissued right now."
+    ja: "このドメインは今、証明書の再発行が不要です。"
+  action:
+    zh: "不用处理；按状态里写的下一步做。"
+    en: "Nothing to do; follow the next step shown in its status."
+    ja: "対応は不要です。ステータスに表示された次の手順に従ってください。"
+- code: domain_not_expired
+  kind: api
+  status: 409
+  source: server/domains/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "只有已过期的域名才能「重新开始」。"
+    en: "Only an expired domain can be started over."
+    ja: "「やり直す」ができるのは期限切れのドメインだけです。"
+  action:
+    zh: "按接入指引继续即可。"
+    en: "Just continue with the setup guide."
+    ja: "接続ガイドに沿って続けてください。"
+- code: domain_state_changed
+  kind: api
+  status: 409
+  source: server/domains/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "操作时域名的状态刚被改变（例如别处同时重新开始了）。"
+    en: "The domain's state changed while you were acting on it (for example, someone else just started it over)."
+    ja: "操作中にドメインの状態が変わりました（別の場所で同時にやり直した など）。"
+  action:
+    zh: "刷新后按最新状态再操作。"
+    en: "Refresh and act on the latest state."
+    ja: "更新して最新の状態で操作し直してください。"
+- code: domain_profile_confirm
+  kind: api
+  status: 409
+  source: server/domains/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "这个域名上有已发布的页面，换档案会让它们的追踪代码跟着换并重新部署。details.pages / hidden 列出页面。"
+    en: "Pages are published on this domain; changing the profile switches their tracking code and redeploys them. details.pages / hidden list them."
+    ja: "このドメインには公開中のページがあります。プロファイルを変えるとトラッキングコードが切り替わり再デプロイされます。details.pages / hidden に一覧があります。"
+  action:
+    zh: "确认后带 confirm: true 再提交。"
+    en: "Confirm, then submit again with confirm: true."
+    ja: "確認のうえ confirm: true を付けて再送信してください。"
+- code: domain_pages_forbidden
+  kind: api
+  status: 403
+  source: server/domains/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "域名上还有你看不到的已发布页面，不能替你下线。"
+    en: "The domain has published pages you can't see, so they can't be taken offline for you."
+    ja: "このドメインには閲覧できない公開ページがあり、代わりに公開停止できません。"
+  action:
+    zh: "请页面的所有者先下线这些页面。"
+    en: "Ask the page owners to take those pages offline first."
+    ja: "ページのオーナーに先に公開停止してもらってください。"
+- code: domain_has_pages
+  kind: api
+  status: 409
+  source: server/domains/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "域名上还有已发布的页面，不能直接删除。details.pages / hidden 列出页面。"
+    en: "Published pages are still on the domain, so it can't be deleted directly. details.pages / hidden list them."
+    ja: "公開中のページがあるため、ドメインをそのまま削除できません。details.pages / hidden に一覧があります。"
+  action:
+    zh: "先下线这些页面，或用 takeDownAll=1「全部下线后删除」。"
+    en: "Take those pages offline first, or delete with takeDownAll=1 to take them all offline."
+    ja: "先に公開停止するか、takeDownAll=1（すべて公開停止して削除）を使ってください。"
+- code: domain_release_failed
+  kind: api
+  status: 409
+  source: server/domains/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "彻底删除前没能释放这个主机名。"
+    en: "The hostname couldn't be released before permanent deletion."
+    ja: "完全削除の前にホスト名を解放できませんでした。"
+  action:
+    zh: "稍后再删除。"
+    en: "Try deleting again later."
+    ja: "しばらくしてから削除し直してください。"
+- code: profile_has_domains
+  kind: api
+  status: 409
+  source: server/domains/service.ts
+  troubleshoot: troubleshoot/domains
+  meaning:
+    zh: "这个 Ptengine 档案下还有域名，不能进回收站。details 列出域名。"
+    en: "Domains are still assigned to this Ptengine profile, so it can't be moved to the trash. details lists them."
+    ja: "この Ptengine プロファイルにはまだドメインがあるため、ゴミ箱に移せません。details に一覧があります。"
+  action:
+    zh: "先把这些域名改到别的档案或删除。"
+    en: "Move those domains to another profile or delete them first."
+    ja: "それらのドメインを別のプロファイルに変えるか削除してください。"
+- code: workspace_domain_release_failed
+  kind: api
+  status: 409
+  source: server/domains/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "删除工作空间前没能释放它的某个域名。"
+    en: "One of the workspace's domains couldn't be released before deleting the workspace."
+    ja: "ワークスペース削除の前にドメインを解放できませんでした。"
+  action:
+    zh: "稍后再删除工作空间。"
+    en: "Try deleting the workspace again later."
+    ja: "しばらくしてからワークスペースを削除し直してください。"
+- code: domain_no_profile
+  kind: api
+  status: 409
+  source: server/domains/ptengine-reg.ts
+  troubleshoot: null
+  meaning:
+    zh: "这个域名没有归属 Ptengine 档案，没有可检查的采集范围。"
+    en: "This domain isn't assigned to a Ptengine profile, so there's no tracking scope to check."
+    ja: "このドメインは Ptengine プロファイルに割り当てられていないため、確認する計測対象がありません。"
+  action:
+    zh: "先在域名详情里绑定档案。"
+    en: "Assign a profile in the domain details first."
+    ja: "先にドメインの詳細でプロファイルを割り当ててください。"
+- code: domain_ptreg_throttled
+  kind: api
+  status: 429
+  source: server/domains/ptengine-reg.ts
+  troubleshoot: null
+  meaning:
+    zh: "同一个域名 10 秒内只能重新检查一次 Ptengine 登记。details.retryAfter 是要等的秒数。"
+    en: "Ptengine registration can be rechecked once every 10 seconds per domain. details.retryAfter is the wait in seconds."
+    ja: "Ptengine 登録の再チェックはドメインごとに 10 秒に 1 回までです。details.retryAfter が待ち秒数です。"
+  action:
+    zh: "等一会儿再点「已在 Ptengine 添加，重新检查」。"
+    en: "Wait, then click the recheck button again."
+    ja: "少し待ってから再チェックしてください。"
+- code: ptengine_reg_unavailable
+  kind: api
+  status: 409
+  source: [server/domains/ptengine-reg.ts, server/integrations/ptengine/proxy.ts]
+  troubleshoot: null
+  meaning:
+    zh: "Ptengine 还没有开放登记采集域名的接口。"
+    en: "Ptengine hasn't opened the API for registering tracked domains yet."
+    ja: "Ptengine は計測ドメインを登録する API をまだ公開していません。"
+  action:
+    zh: "在 Ptengine 档案设置里手动添加主域，再回 Kumi 点「已在 Ptengine 添加，重新检查」。"
+    en: "Add the root domain manually in the Ptengine profile settings, then recheck in Kumi."
+    ja: "Ptengine のプロファイル設定でルートドメインを手動で追加し、Kumi で再チェックしてください。"
+- code: domain_ptreg_busy
+  kind: api
+  status: 409
+  source: server/domains/ptengine-reg.ts
+  troubleshoot: null
+  meaning:
+    zh: "正在登记这个域名。"
+    en: "This domain is already being registered."
+    ja: "このドメインは登録処理中です。"
+  action:
+    zh: "稍后看结果，不用重复提交。"
+    en: "Check back shortly; no need to submit again."
+    ja: "しばらくして結果を確認してください。再送信は不要です。"
+- code: ptengine_reg_confirm_required
+  kind: api
+  status: 400
+  source: server/domains/ptengine-reg.ts
+  troubleshoot: null
+  meaning:
+    zh: "登记采集域名前要明确勾选同意。"
+    en: "Registering a tracked domain requires an explicit confirmation."
+    ja: "計測ドメインの登録には明示的な同意が必要です。"
+  action:
+    zh: "带 confirm: true 再提交。"
+    en: "Submit again with confirm: true."
+    ja: "confirm: true を付けて再送信してください。"
+- code: ptengine_reg_not_needed
+  kind: api
+  status: 409
+  source: server/domains/ptengine-reg.ts
+  troubleshoot: null
+  meaning:
+    zh: "这个域名现在不需要登记（已在档案的采集范围内或没绑档案）。"
+    en: "This domain doesn't need registering now (it's already tracked or has no profile)."
+    ja: "このドメインは今、登録不要です（計測対象に含まれている、またはプロファイル未割り当て）。"
+  action:
+    zh: "不用处理。"
+    en: "Nothing to do."
+    ja: "対応は不要です。"
+- code: ptengine_remove_not_allowed
+  kind: api
+  status: 409
+  source: server/domains/ptengine-reg.ts
+  troubleshoot: null
+  meaning:
+    zh: "只有 Kumi 登记进档案、且工作空间里没有同主域的别的域名时，才能删除时一并从档案移除。"
+    en: "You can only remove it from the profile when deleting if Kumi registered it and no other domain in the workspace shares the root domain."
+    ja: "削除と同時にプロファイルから外せるのは、Kumi が登録し、同じルートドメインの別ドメインがワークスペースにない場合だけです。"
+  action:
+    zh: "不勾选「同时从档案移除」再删除；需要的话到 Ptengine 档案设置里手动删。"
+    en: "Delete without that option; remove it manually in the Ptengine profile settings if needed."
+    ja: "「プロファイルからも外す」を外して削除し、必要なら Ptengine の設定で手動で削除してください。"
+- code: invalid_address
+  kind: api
+  status: 400
+  source: [server/landing-pages/api.ts, server/landing-pages/publish.ts]
+  troubleshoot: null
+  meaning:
+    zh: "改地址时要给且只给一种新地址：slug，或 domainId（可为 null）与 path。"
+    en: "Changing the address takes exactly one kind of new address: slug, or domainId (may be null) with path."
+    ja: "アドレス変更では slug か、domainId（null 可）と path のどちらか一方だけを指定します。"
+  action:
+    zh: "按其中一种写法重新提交。"
+    en: "Resubmit using one of the two forms."
+    ja: "どちらか一方の形式で再送信してください。"
+- code: lp_domain_not_ready
+  kind: api
+  status: 409
+  source: server/landing-pages/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "要发到的客户域名还没连上（或需要处理、已过期）。details.status / code 是域名的状态。"
+    en: "The target custom domain isn't connected yet (or needs attention or has expired). details.status / code give its state."
+    ja: "公開先のカスタムドメインがまだ接続されていません（対応が必要、または期限切れ）。details.status / code に状態があります。"
+  action:
+    zh: "按域名的接入指引处理好，连上后再发布。"
+    en: "Finish the domain's setup guide and publish once it's connected."
+    ja: "ドメインの接続ガイドに沿って対応し、接続できてから公開してください。"
+- code: lp_path_invalid
+  kind: api
+  status: 400
+  source: server/landing-pages/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "路径不能用：有不允许的字符、以保留首段（__kumi、.well-known）开头，或太长。details.reason 写了是哪一种。"
+    en: "The path can't be used: disallowed characters, a reserved first segment (__kumi, .well-known), or too long. details.reason says which."
+    ja: "パスが使えません（使えない文字、予約済みの先頭（__kumi、.well-known）、長すぎる のいずれか）。details.reason に種類があります。"
+  action:
+    zh: "只用英文字母、数字、- _ /，换一个路径。"
+    en: "Use only English letters, digits, - _ / and choose another path."
+    ja: "英字・数字・- _ / だけで別のパスにしてください。"
+- code: lp_path_taken
+  kind: api
+  status: 409
+  source: server/landing-pages/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "这个域名上的这个路径已经有别的在线页面在用。"
+    en: "Another live page is already using this path on the domain."
+    ja: "このドメインのこのパスは別の公開中ページが使っています。"
+  action:
+    zh: "换一个路径，或先把那页下线。发布前可以用 GET /domains/:id/path-check 查。"
+    en: "Choose another path or take that page offline first. Check beforehand with GET /domains/:id/path-check."
+    ja: "別のパスにするか、先にそのページを公開停止してください。事前に GET /domains/:id/path-check で確認できます。"
+- code: lp_domain_full
+  kind: api
+  status: 409
+  source: server/landing-pages/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "这个域名下的在线页面已经到上限（500 个）。"
+    en: "The domain has reached its limit of live pages (500)."
+    ja: "このドメインの公開中ページが上限（500 件）に達しています。"
+  action:
+    zh: "先下线不用的页面。"
+    en: "Take pages you no longer need offline first."
+    ja: "使わないページを先に公開停止してください。"
+- code: lp_domain_missing
+  kind: api
+  status: 409
+  source: server/landing-pages/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "页面记着的客户域名已经不在了，没法按原地址重新部署。"
+    en: "The custom domain the page was on no longer exists, so it can't be redeployed at that address."
+    ja: "ページが記録しているカスタムドメインがもう存在しないため、元のアドレスで再デプロイできません。"
+  action:
+    zh: "在发布页把页面换到别的地址。"
+    en: "Move the page to another address on its Publish tab."
+    ja: "公開画面でページを別のアドレスに変えてください。"
+- code: invalid_origin
+  kind: api
+  status: 400
+  source: server/forms/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "允许的来源要是完整的 http(s) 网址。"
+    en: "An allowed origin must be a full http(s) URL."
+    ja: "許可する送信元は完全な http(s) の URL で指定します。"
+  action:
+    zh: "写成 https://lp.brand.com 这样的形式。"
+    en: "Write it like https://lp.brand.com."
+    ja: "https://lp.brand.com のように指定してください。"
+- code: form_settings_busy
+  kind: api
+  status: 409
+  source: server/forms/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "追加允许来源时表单设置被别人连续改动，这次没写进去。"
+    en: "The form's settings kept changing while adding the origin, so it wasn't saved this time."
+    ja: "送信元の追加中にフォーム設定が続けて変更されたため、今回は保存されませんでした。"
+  action:
+    zh: "再试一次。"
+    en: "Try again."
+    ja: "もう一度お試しください。"
+- code: ptengine_init_actor
+  kind: api
+  status: 409
+  source: server/integrations/ptengine/init.ts
+  troubleshoot: null
+  meaning:
+    zh: "导入这个档案的人已经不在工作空间里，初始化的这一步没法以他的身份重试。"
+    en: "The person who imported this profile is no longer in the workspace, so this initialization step can't be retried as them."
+    ja: "このプロファイルをインポートした人がワークスペースにいないため、初期化のこの手順をその人として再試行できません。"
+  action:
+    zh: "请有编辑权限的人在档案详情里重试。"
+    en: "Ask someone with edit access to retry from the profile details."
+    ja: "編集権限のある人がプロファイルの詳細から再試行してください。"
+- code: ptengine_init_ontology
+  kind: api
+  status: 409
+  source: server/integrations/ptengine/init.ts
+  troubleshoot: null
+  meaning:
+    zh: "没能把档案设成本体的 Ptengine 数据源。"
+    en: "The profile couldn't be set as the ontology's Ptengine data source."
+    ja: "プロファイルをオントロジーの Ptengine データソースに設定できませんでした。"
+  action:
+    zh: "在初始化清单里重试，或到本体设置里手动选这个档案。"
+    en: "Retry from the initialization checklist, or choose the profile in the ontology settings."
+    ja: "初期化チェックリストで再試行するか、オントロジー設定でこのプロファイルを選んでください。"
+- code: ptengine_v5_unknown
+  kind: api
+  status: 502
+  source: server/integrations/ptengine/init.ts
+  troubleshoot: null
+  meaning:
+    zh: "Ptengine 暂时没有回答新版分析是否开通。"
+    en: "Ptengine didn't say whether the new analytics is enabled."
+    ja: "Ptengine から新しい分析の利用可否の応答がありませんでした。"
+  action:
+    zh: "稍后在初始化清单里重试。"
+    en: "Retry later from the initialization checklist."
+    ja: "しばらくしてから初期化チェックリストで再試行してください。"
+- code: ptengine_init_not_assigned
+  kind: api
+  status: 404
+  source: server/integrations/ptengine/init.ts
+  troubleshoot: null
+  meaning:
+    zh: "这个域名不是初始化时自动归到档案的，不能在初始化清单里撤回。"
+    en: "This domain wasn't assigned automatically during initialization, so it can't be undone from the checklist."
+    ja: "このドメインは初期化で自動的に割り当てたものではないため、チェックリストから取り消せません。"
+  action:
+    zh: "到域名详情里改所属档案。"
+    en: "Change its profile in the domain details."
+    ja: "ドメインの詳細でプロファイルを変更してください。"
+- code: ptengine_init_changed
+  kind: api
+  status: 409
+  source: server/integrations/ptengine/init.ts
+  troubleshoot: null
+  meaning:
+    zh: "这个域名的所属档案在初始化之后已经被人改过。"
+    en: "Someone has changed this domain's profile since initialization."
+    ja: "初期化のあと、このドメインのプロファイルが変更されています。"
+  action:
+    zh: "到域名详情里查看并调整。"
+    en: "Review and adjust it in the domain details."
+    ja: "ドメインの詳細で確認・調整してください。"
+- code: lp_domain_redirects
+  kind: api
+  status: 409
+  source: server/landing-pages/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "这个域名设置了跳转到另一个域名（details.redirectHost），整个域名 301 过去，不能再发布页面。"
+    en: "The domain redirects to another domain (details.redirectHost) as a whole, so pages can't be published on it."
+    ja: "このドメインは別のドメイン（details.redirectHost）へ丸ごとリダイレクトしているため、ページを公開できません。"
+  action:
+    zh: "发布到跳转目标那个域名，或先用 PUT /domains/:id/routing 取消跳转。"
+    en: "Publish to the redirect target instead, or remove the redirect with PUT /domains/:id/routing first."
+    ja: "リダイレクト先のドメインに公開するか、先に PUT /domains/:id/routing でリダイレクトを解除してください。"
+- code: domain_redirect_self
+  kind: api
+  status: 409
+  source: server/domains/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "跳转目标是这个域名自己。"
+    en: "The redirect target is the domain itself."
+    ja: "リダイレクト先がこのドメイン自身です。"
+  action:
+    zh: "选同一工作空间里的另一个域名。"
+    en: "Pick another domain in the same workspace."
+    ja: "同じワークスペースの別のドメインを選んでください。"
+- code: domain_redirect_target
+  kind: api
+  status: 409
+  source: server/domains/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "跳转目标不是这个工作空间里已连接的域名（不存在、在回收站或还没连上）。"
+    en: "The redirect target isn't a connected domain in this workspace (missing, in the trash, or not connected yet)."
+    ja: "リダイレクト先がこのワークスペースで接続済みのドメインではありません（存在しない、ゴミ箱にある、まだ接続されていない）。"
+  action:
+    zh: "先把目标主机名作为域名接入同一工作空间并连上（www 与根域都接入），再设跳转。"
+    en: "Add the target host as a domain in the same workspace and get it connected first (add both www and the root domain), then set the redirect."
+    ja: "先にリダイレクト先のホスト名を同じワークスペースにドメインとして追加して接続し（www とルートの両方）、それからリダイレクトを設定してください。"
+- code: domain_redirect_chain
+  kind: api
+  status: 409
+  source: server/domains/service.ts
+  troubleshoot: troubleshoot/domains
+  meaning:
+    zh: "跳转目标自己也在跳转（details.next 是它跳到的域名）：访客会连跳两次，Kumi 不允许连跳。"
+    en: "The redirect target redirects too (details.next is where it goes). Visitors would be redirected twice, and Kumi doesn't allow chains."
+    ja: "リダイレクト先自体もリダイレクトしています（details.next がその先）。訪問者が 2 回リダイレクトされるため、Kumi では連続リダイレクトを許可していません。"
+  action:
+    zh: "直接选最终的域名（details.next）作为跳转目标。"
+    en: "Choose the final domain (details.next) as the target directly."
+    ja: "最終的なドメイン（details.next）を直接リダイレクト先に選んでください。"
+- code: domain_redirected_here
+  kind: api
+  status: 409
+  source: server/domains/service.ts
+  troubleshoot: troubleshoot/domains
+  meaning:
+    zh: "已经有别的域名跳转到这个域名（details.from）：这个域名再跳转就成了连跳。"
+    en: "Other domains already redirect to this one (details.from). Redirecting this domain too would create a chain."
+    ja: "別のドメインがすでにこのドメインにリダイレクトしています（details.from）。このドメインもリダイレクトすると連続リダイレクトになります。"
+  action:
+    zh: "先把 details.from 里的域名改成直接跳到新的目标，或取消它们的跳转。"
+    en: "First point the domains in details.from straight to the new target, or remove their redirects."
+    ja: "先に details.from のドメインのリダイレクト先を新しい行き先に直接変えるか、リダイレクトを解除してください。"
+- code: domain_redirects
+  kind: api
+  status: 409
+  source: server/domains/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "设了跳转的域名没有自己的页面，不能设 404 页。"
+    en: "A domain that redirects has no pages of its own, so it can't have a 404 page."
+    ja: "リダイレクトを設定したドメインには自分のページがないため、404 ページを設定できません。"
+  action:
+    zh: "先取消跳转（redirectHost: null），再设 404 页。"
+    en: "Remove the redirect (redirectHost: null) first, then set the 404 page."
+    ja: "先にリダイレクトを解除（redirectHost: null）してから 404 ページを設定してください。"
+- code: domain_not_found_page_invalid
+  kind: api
+  status: 409
+  source: server/domains/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "选作 404 的页面没有发布在这个域名上。"
+    en: "The page chosen as the 404 page isn't published on this domain."
+    ja: "404 ページに選んだページがこのドメインで公開されていません。"
+  action:
+    zh: "先把这一页发布到这个域名的某个路径，再设成 404 页。"
+    en: "Publish the page to a path on this domain first, then set it as the 404 page."
+    ja: "先にそのページをこのドメインのいずれかのパスに公開してから、404 ページに設定してください。"
+- code: slug_cooling
+  kind: api
+  status: 409
+  source: server/landing-pages/edge.ts
+  troubleshoot: null
+  meaning:
+    zh: "这个地址刚被别的页面释放，各地缓存的旧映射最多 1 分钟才过期，这段时间不能拿来用。"
+    en: "This address was just released by another page. Cached old mappings take up to 1 minute to expire, so it can't be reused yet."
+    ja: "このアドレスは別のページから解放されたばかりです。各地にキャッシュされた古い対応付けが最大 1 分で期限切れになるまで使えません。"
+  action:
+    zh: "details.retryAfter 秒（冷却还剩的秒数，最多 60）后再试，或换一个地址。发布页会就地倒计时。"
+    en: "Try again after details.retryAfter seconds (the time left in the cooldown, at most 60), or pick another address. The publish page counts down in place."
+    ja: "details.retryAfter 秒（クールダウンの残り秒数、最大 60）後に再試行するか、別のアドレスにしてください。公開ページではその場でカウントダウンします。"
+- code: workspace_lp_unpublish_failed
+  kind: api
+  status: 409
+  source: server/workspace-delete.ts
+  troubleshoot: null
+  meaning:
+    zh: "删除工作空间前没能把发布在边缘的落地页下线（写墓碑失败），工作空间没有删除。"
+    en: "A landing page published at the edge couldn't be taken offline before deleting the workspace, so the workspace wasn't deleted."
+    ja: "ワークスペースを削除する前に、エッジで公開中のランディングページを公開停止できなかったため、削除しませんでした。"
+  action:
+    zh: "稍后重试删除。"
+    en: "Try deleting again later."
+    ja: "しばらくしてから削除をやり直してください。"
+- code: sandbox_unconfigured
+  kind: api
+  status: 409
+  source: server/api.ts
+  troubleshoot: null
+  meaning:
+    zh: "平台还没有开通执行服务，离线沙箱的出口自检没法跑（只有平台管理员会看到）。"
+    en: "The platform hasn't set up the execution service, so the offline sandbox egress check can't run (only platform admins see this)."
+    ja: "プラットフォームで実行サービスがまだ有効になっていないため、オフラインサンドボックスの外向き通信チェックを実行できません（プラットフォーム管理者にのみ表示されます）。"
+  action:
+    zh: "按部署文档配置执行服务（CF_SANDBOX_URL / CF_SANDBOX_TOKEN，桥接 Worker 要带 MeasureSandbox），重启后再点「立即自检」。"
+    en: "Configure the execution service per the deployment guide (CF_SANDBOX_URL / CF_SANDBOX_TOKEN, with a bridge Worker that includes MeasureSandbox), restart, then run the check again."
+    ja: "デプロイ手順に沿って実行サービス（CF_SANDBOX_URL / CF_SANDBOX_TOKEN、MeasureSandbox を含むブリッジ Worker）を設定し、再起動してからもう一度チェックしてください。"
+- code: ptengine_heatmap_link_off
+  kind: api
+  status: 409
+  source: server/landing-pages/heatmap.ts
+  troubleshoot: null
+  meaning:
+    zh: "这个 Kumi 还没打开页面级热图链接（开关 PTENGINE_HEATMAP_LINK 关着），没有调用 Ptengine。"
+    en: "Page-level heatmap links aren't turned on for this Kumi (PTENGINE_HEATMAP_LINK is off); Ptengine wasn't called."
+    ja: "この Kumi ではページ単位のヒートマップリンクがまだ有効になっていません（PTENGINE_HEATMAP_LINK がオフ）。Ptengine は呼び出していません。"
+  action:
+    zh: "在发布页用「在 Ptengine 打开」进档案看热图；要直接打开页面热图，请平台管理员按上线清单打开开关。"
+    en: "Use Open in Ptengine on the publish page to view heatmaps in the profile; to open page heatmaps directly, ask a platform admin to turn the switch on per the launch checklist."
+    ja: "公開ページの「Ptengine で開く」からプロファイルでヒートマップを確認してください。ページのヒートマップを直接開くには、リリースチェックリストに沿ってプラットフォーム管理者にスイッチを有効にしてもらってください。"
+- code: ptengine_heatmap_not_ready
+  kind: api
+  status: 409
+  source: server/landing-pages/heatmap.ts
+  troubleshoot: null
+  meaning:
+    zh: "这一页现在没有可看的 Ptengine 数据：还没发到绑了档案的域名、档案要重新连接或未开通、或者你看不到那个档案（details.state 是分析状态）。"
+    en: "This page has no Ptengine data to view right now: it isn't on a domain with a profile, the profile needs reconnecting or enabling, or you can't see that profile (details.state is the analysis state)."
+    ja: "このページには現在表示できる Ptengine のデータがありません。プロファイルのあるドメインに公開されていない、プロファイルの再接続や有効化が必要、またはそのプロファイルを閲覧できない、のいずれかです（details.state は分析状態）。"
+  action:
+    zh: "按发布页「Ptengine 分析」里的下一步处理（GET /landing-pages/:id/analysis 的 actions）。"
+    en: "Follow the next step shown in Ptengine analytics on the publish page (the actions of GET /landing-pages/:id/analysis)."
+    ja: "公開ページの「Ptengine 分析」に表示される次の操作に従ってください（GET /landing-pages/:id/analysis の actions）。"
+- code: lp_heatmap_throttled
+  kind: api
+  status: 429
+  source: server/landing-pages/heatmap.ts
+  troubleshoot: null
+  meaning:
+    zh: "同一个人同一页一分钟内打开热图超过 6 次；details.retryAfter 是还要等几秒。"
+    en: "The same person opened this page's heatmap more than 6 times in a minute. details.retryAfter is the number of seconds to wait."
+    ja: "同じ人がこのページのヒートマップを 1 分間に 6 回より多く開きました。details.retryAfter は待つ秒数です。"
+  action:
+    zh: "等 details.retryAfter 秒后再打开。"
+    en: "Open it again after details.retryAfter seconds."
+    ja: "details.retryAfter 秒待ってからもう一度開いてください。"
+- code: ptengine_heatmap_failed
+  kind: api
+  status: 502
+  source: server/landing-pages/heatmap.ts
+  troubleshoot: null
+  meaning:
+    zh: "Ptengine 这次没能生成热图链接（setHeatMapWithToken 回错或没回地址）；details.upstream 是 Ptengine 的错误码。"
+    en: "Ptengine couldn't create the heatmap link this time (setHeatMapWithToken returned an error or no address). details.upstream is Ptengine's error code."
+    ja: "Ptengine でヒートマップリンクを作成できませんでした（setHeatMapWithToken がエラーを返したか、アドレスを返しませんでした）。details.upstream は Ptengine のエラーコードです。"
+  action:
+    zh: "稍后再试；一直失败就在 Ptengine 里打开这个档案看热图，并把 details.upstream 告诉管理员。"
+    en: "Try again later; if it keeps failing, open the profile in Ptengine to view the heatmap and share details.upstream with an admin."
+    ja: "しばらくしてからもう一度お試しください。失敗が続く場合は Ptengine でプロファイルを開いてヒートマップを確認し、details.upstream を管理者に伝えてください。"
+- code: suggestion_not_found
+  kind: api
+  status: 404
+  source: server/landing-pages/block-tools.ts
+  troubleshoot: null
+  meaning:
+    zh: "找不到这组区块数据建议或其中这一条：会话里没有这次 lp_block_suggest 的结果、结果不属于这个页面，或建议编号不对。"
+    en: "These section data suggestions (or this one) can't be found: the conversation has no such lp_block_suggest result, it belongs to another page, or the suggestion key is wrong."
+    ja: "このセクションデータの改善案（またはそのうちの 1 件）が見つかりません。会話にその lp_block_suggest の結果がない、別のページの結果である、または改善案の番号が違います。"
+  action:
+    zh: "刷新页面后再从建议卡上操作。"
+    en: "Refresh the page and use the suggestion card again."
+    ja: "ページを再読み込みしてから、改善案カードで操作してください。"
+- code: suggestion_adopted
+  kind: api
+  status: 409
+  source: server/landing-pages/block-tools.ts
+  troubleshoot: null
+  meaning:
+    zh: "这条建议已经采用了（之后没有撤回）；details.rev 是采用那一笔的修订号。"
+    en: "This suggestion has already been applied (and not undone). details.rev is the revision of that change."
+    ja: "この改善案はすでに適用されています（取り消されていません）。details.rev はその変更の版番号です。"
+  action:
+    zh: "不用再采用；要撤回用 POST /landing-pages/:id/revisions/:rev/undo。"
+    en: "No need to apply it again; to undo it, call POST /landing-pages/:id/revisions/:rev/undo."
+    ja: "もう一度適用する必要はありません。取り消すには POST /landing-pages/:id/revisions/:rev/undo を呼び出してください。"
+- code: suggestion_stale
+  kind: api
+  status: 409
+  source: server/landing-pages/block-tools.ts
+  troubleshoot: null
+  meaning:
+    zh: "这条建议碰到的区块在建议之后被改过了（details.blocks 是块名），建议是按旧内容写的，没有采用，人的改动没被覆盖。"
+    en: "Sections this suggestion touches were changed after it was made (details.blocks lists them). It was written for the old content, so it wasn't applied and the manual edits were kept."
+    ja: "この改善案が触れるセクションは提案後に変更されました（details.blocks にセクション名）。変更前の内容に基づく案のため適用せず、手動の変更はそのまま残しています。"
+  action:
+    zh: "按现在的内容重新让 AI 给建议。"
+    en: "Ask the AI for new suggestions based on the current content."
+    ja: "今の内容で AI に改善案を出し直してもらってください。"
+- code: abtest_prereq
+  kind: api
+  status: 409
+  source: server/abtests/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "这个落地页现在还不能做 A/B 测试：页面没发布在绑了 Ptengine 档案的域名上、档案要重新连接、档案套餐不含 A/B 测试，或这个档案还不能发布 A/B 测试。details.prereq 是前提检查的结果（code 是第一个不满足的原因，actions 是下一步）。"
+    en: "This landing page can't run an A/B test yet: it isn't published on a domain bound to a Ptengine profile, the profile needs reconnecting, the profile's plan doesn't include A/B tests, or the profile can't publish A/B tests yet. details.prereq is the prerequisite check (code is the first unmet item, actions are the next steps)."
+    ja: "このランディングページではまだ A/B テストを始められません（Ptengine プロファイルに紐づいたドメインで公開されていない、プロファイルの再接続が必要、プランに A/B テストが含まれていない、またはこのプロファイルではまだ A/B テストを公開できない）。details.prereq は前提チェックの結果です（code が最初に満たしていない項目、actions が次の手順）。"
+  action:
+    zh: "按 details.prereq.actions 的第一个动作处理，再新建；GET /landing-pages/:id/ab-test-prereq 可以先查。"
+    en: "Do the first action in details.prereq.actions, then create the test again. You can check first with GET /landing-pages/:id/ab-test-prereq."
+    ja: "details.prereq.actions の最初の操作を済ませてから作成し直してください。先に GET /landing-pages/:id/ab-test-prereq で確認できます。"
+- code: abtest_page_busy
+  kind: api
+  status: 409
+  source: server/abtests/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "这个落地页已经有一个没结束的 A/B 测试（同一页同时只能有一个）；details.id 是它的编号。"
+    en: "This landing page already has an A/B test that hasn't ended (a page can have only one at a time). details.id is that test."
+    ja: "このランディングページには終了していない A/B テストがあります（1 ページにつき同時に 1 つまで）。details.id がそのテストです。"
+  action:
+    zh: "接着用那个测试；或者先把它结束、移到回收站，再新建 / 恢复。"
+    en: "Keep using that test, or end it or move it to the trash before creating or restoring another."
+    ja: "そのテストを引き続き使うか、終了またはゴミ箱に移してから新規作成・復元してください。"
+- code: abtest_not_found
+  kind: api
+  status: 404
+  source: server/abtests/variant.ts
+  troubleshoot: null
+  meaning:
+    zh: "要读写版本 B，但这个落地页现在没有没结束的 A/B 测试。"
+    en: "Version B was requested, but this landing page has no A/B test that hasn't ended."
+    ja: "バージョン B を読み書きしようとしましたが、このランディングページには終了していない A/B テストがありません。"
+  action:
+    zh: "先新建 A/B 测试（POST /landing-pages/:id/ab-tests）。"
+    en: "Create an A/B test first (POST /landing-pages/:id/ab-tests)."
+    ja: "先に A/B テストを作成してください（POST /landing-pages/:id/ab-tests）。"
+- code: abtest_variant_locked
+  kind: api
+  status: 409
+  source: server/abtests/variant.ts
+  troubleshoot: null
+  meaning:
+    zh: "A/B 测试已经发布（不是草稿了），版本 B 不能再改；details.status 是现在的状态。"
+    en: "The A/B test has been published (it's no longer a draft), so version B can't be edited. details.status is its current status."
+    ja: "A/B テストは公開済み（下書きではない）のため、バージョン B は編集できません。details.status が現在の状態です。"
+  action:
+    zh: "停止或推全之后再改页面。"
+    en: "Edit the page after the test is stopped or a version is rolled out."
+    ja: "テストを停止するか全体反映してからページを編集してください。"
+- code: abtest_variant_shared
+  kind: api
+  status: 400
+  source: server/abtests/variant.ts
+  troubleshoot: null
+  meaning:
+    zh: "在版本 B 上改了两版共用的部分：SEO 与分享、代码标签、页面设置、字体、主题或页面 <head>。details.what 是哪一项（seo / code / settings / fonts / theme / head）。这笔改动整笔没有写。"
+    en: "This change to version B touches something both versions share: SEO and sharing, code tags, page settings, fonts, the theme or the page <head>. details.what says which (seo / code / settings / fonts / theme / head). Nothing was saved."
+    ja: "バージョン B で両バージョン共通の部分（SEO と共有、コードタグ、ページ設定、フォント、テーマ、ページの <head>）を変更しようとしました。details.what がどれか（seo / code / settings / fonts / theme / head）を示します。変更は保存されていません。"
+  action:
+    zh: "在原版里改（两版一起生效）；版本 B 只改块的内容、增删块、移动块。"
+    en: "Change it in the original (both versions update). In version B, only edit, add, remove or move blocks."
+    ja: "オリジナルで変更してください（両方に反映されます）。バージョン B ではブロックの内容の編集・追加・削除・移動だけを行ってください。"
+- code: abtest_not_draft
+  kind: api
+  status: 409
+  source: server/abtests/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "A/B 测试已经发布，草稿设置不能再改；details.status 是现在的状态。"
+    en: "The A/B test has been published, so its draft settings can't be changed. details.status is its current status."
+    ja: "A/B テストは公開済みのため、下書きの設定は変更できません。details.status が現在の状態です。"
+  action:
+    zh: "测试中的流量、停止、推全在测试面板里操作（要确认）。"
+    en: "Change running traffic, stop the test or roll out a version from the test panel (each needs confirmation)."
+    ja: "実行中の配信割合の変更・停止・全体反映はテストパネルで行ってください（確認が必要です）。"
+- code: abtest_traffic_sum
+  kind: api
+  status: 400
+  source: server/abtests/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "两个版本的流量加起来不是 100%。"
+    en: "Traffic for the two versions doesn't add up to 100%."
+    ja: "2 つのバージョンの配信割合の合計が 100% になっていません。"
+  action:
+    zh: "把 traffic.control 与 traffic.b 调成合计 100（每个 1–99）。"
+    en: "Set traffic.control and traffic.b so they add up to 100 (each 1–99)."
+    ja: "traffic.control と traffic.b の合計を 100 にしてください（それぞれ 1〜99）。"
+- code: abtest_running
+  kind: api
+  status: 409
+  source: server/abtests/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "A/B 测试还在进行中（发布中、测试中或推全中），不能移到回收站或彻底删除；details.status 是现在的状态。"
+    en: "The A/B test is still in progress (publishing, running or rolling out), so it can't be moved to the trash or deleted. details.status is its current status."
+    ja: "A/B テストはまだ進行中（公開処理中・テスト中・全体反映中）のため、ゴミ箱への移動や完全削除はできません。details.status が現在の状態です。"
+  action:
+    zh: "先停止或推全，再删除。"
+    en: "Stop it or roll out a version first, then delete it."
+    ja: "先に停止するか全体反映してから削除してください。"
+- code: abtest_page_running
+  kind: api
+  status: 409
+  source: server/abtests/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "这个落地页上的 A/B 测试还在进行中（真实访客正被分到两个版本），页面不能移到回收站或彻底删除；details.id 是那个测试。"
+    en: "An A/B test on this landing page is still in progress (real visitors are being split between the versions), so the page can't be moved to the trash or deleted. details.id is that test."
+    ja: "このランディングページの A/B テストがまだ進行中（実際の訪問者が 2 つのバージョンに振り分けられている）のため、ページをゴミ箱に移したり完全削除したりできません。details.id がそのテストです。"
+  action:
+    zh: "先停止或推全那个测试，再删除页面。"
+    en: "Stop that test or roll out a version first, then delete the page."
+    ja: "先にそのテストを停止するか全体反映してから、ページを削除してください。"
+- code: abtest_visibility_follows_page
+  kind: api
+  status: 400
+  source: [server/assets/repo.ts, server/assets/ownership.ts]
+  troubleshoot: null
+  meaning:
+    zh: "A/B 测试的可见范围跟随它的落地页，不能单独分享或转移所有权。"
+    en: "Who can see an A/B test follows its landing page; the test can't be shared or transferred on its own."
+    ja: "A/B テストの公開範囲はランディングページに従うため、テストだけを共有したり所有権を移したりすることはできません。"
+  action:
+    zh: "分享或转移落地页：能看页面的人就能看测试，能改页面的人就能改测试。"
+    en: "Share the landing page instead: people who can view the page can view the test, and people who can edit the page can edit the test."
+    ja: "代わりにランディングページを共有してください。ページを閲覧できる人はテストも閲覧でき、編集できる人はテストも編集できます。"
+- code: abtest_plan_recheck_throttled
+  kind: api
+  status: 429
+  source: server/abtests/prereq.ts
+  troubleshoot: null
+  meaning:
+    zh: "这个 Ptengine 档案的套餐刚重新检查过（同一档案每分钟最多一次）；details.retryAfter 是还要等几秒。"
+    en: "This Ptengine profile's plan was just rechecked (at most once a minute per profile). details.retryAfter is the number of seconds to wait."
+    ja: "この Ptengine プロファイルのプランはさきほど再確認したばかりです（プロファイルごとに 1 分に 1 回まで）。details.retryAfter は待つ秒数です。"
+  action:
+    zh: "等 details.retryAfter 秒后再检查。"
+    en: "Check again after details.retryAfter seconds."
+    ja: "details.retryAfter 秒待ってから再確認してください。"
+- code: abtest_shell_changed
+  kind: api
+  status: 409
+  source: server/abtests/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "保存版本 B 时交来的外壳（<head>、主题、字体、SEO 与分享、代码标签、页面根元素）和原版现在的不一样：多半是原版的共用部分刚被改过、编辑器里还是旧的。版本 B 只保存区块，这次什么都没写；details.what 是哪一项（fonts / theme / head）。"
+    en: "The shell sent with version B (<head>, theme, fonts, SEO and sharing, code tags, page root) doesn't match the original's current one — most likely the original's shared parts were just changed and the editor still has the old ones. Version B saves only blocks, so nothing was saved. details.what says which part (fonts / theme / head)."
+    ja: "バージョン B の保存で送られた外枠（<head>、テーマ、フォント、SEO と共有、コードタグ、ページのルート要素）がオリジナルの現在のものと一致しません。オリジナルの共通部分が変更されたばかりで、エディタが古いままの可能性が高いです。バージョン B はブロックだけを保存するため、何も保存していません。details.what がどの部分か（fonts / theme / head）を示します。"
+  action:
+    zh: "重新载入版本 B（GET /ab-tests/:id/variant）再改；要改共用部分在原版里改。"
+    en: "Reload version B (GET /ab-tests/:id/variant) and edit again. Change shared parts in the original."
+    ja: "バージョン B を読み込み直して（GET /ab-tests/:id/variant）から編集してください。共通部分はオリジナルで変更してください。"
+- code: ptengine_abtest_write_off
+  kind: api
+  status: 409
+  source: server/integrations/ptengine/proxy.ts
+  troubleshoot: null
+  meaning:
+    zh: "这个 Kumi 还没打开「发布 A/B 测试到 Ptengine」（开关 PTENGINE_ABTEST_WRITE 关着），没有调用 Ptengine 的任何写接口。"
+    en: "Publishing A/B tests to Ptengine isn't turned on for this Kumi (PTENGINE_ABTEST_WRITE is off); no Ptengine write endpoint was called."
+    ja: "この Kumi では「A/B テストを Ptengine に公開」がまだ有効になっていません（PTENGINE_ABTEST_WRITE がオフ）。Ptengine の書き込み API は一切呼び出していません。"
+  action:
+    zh: "请平台管理员按上线清单在测试环境验证后打开开关；在此之前可以编辑版本 B 与设置。"
+    en: "Ask a platform admin to turn the switch on after verifying in the test environment per the launch checklist. Until then you can still edit version B and the settings."
+    ja: "リリースチェックリストに沿ってテスト環境で検証したうえで、プラットフォーム管理者にスイッチを有効にしてもらってください。それまでもバージョン B と設定は編集できます。"
+- code: abtest_engage_plan
+  kind: api
+  status: 409
+  source: server/integrations/ptengine/engage/common.ts
+  troubleshoot: null
+  meaning:
+    zh: "Ptengine 回了 PTX_PACKAGE_LIMIT_ERROR：档案的套餐不含 A/B 测试（或超了套餐的体验数）。"
+    en: "Ptengine returned PTX_PACKAGE_LIMIT_ERROR: the profile's plan doesn't include A/B tests (or the plan's experience limit is reached)."
+    ja: "Ptengine が PTX_PACKAGE_LIMIT_ERROR を返しました。プロファイルのプランに A/B テストが含まれていない（またはプランの上限に達している）状態です。"
+  action:
+    zh: "在 Ptengine 升级档案套餐后重试；前提检查里的「重新检查」会刷新套餐结论。"
+    en: "Upgrade the profile's plan in Ptengine and retry; Recheck in the prerequisites refreshes the plan result."
+    ja: "Ptengine でプロファイルのプランをアップグレードしてから再試行してください。前提チェックの「再確認」でプランの判定を更新できます。"
+- code: abtest_engage_forbidden
+  kind: api
+  status: 403
+  source: server/integrations/ptengine/engage/common.ts
+  troubleshoot: null
+  meaning:
+    zh: "Ptengine 回了 PTX_FORBIDDEN：连接这个档案的 Ptengine 账号的角色不能做这一步（发布、停止、推全要 Owner / Admin / Publisher；建草稿还允许 Analyzer）。"
+    en: "Ptengine returned PTX_FORBIDDEN: the role of the Ptengine account connected to this profile can't do this (publishing, stopping and rolling out need Owner / Admin / Publisher; creating a draft also allows Analyzer)."
+    ja: "Ptengine が PTX_FORBIDDEN を返しました。このプロファイルに接続している Ptengine アカウントのロールではこの操作はできません（公開・停止・全適用は Owner / Admin / Publisher、下書き作成は Analyzer も可）。"
+  action:
+    zh: "请 Ptengine 档案管理者调整账号角色，或由有权限的账号在档案详情里重新连接。"
+    en: "Ask the Ptengine profile admin to change the account's role, or reconnect the profile with an account that has the permission."
+    ja: "Ptengine のプロファイル管理者にロールを変更してもらうか、権限のあるアカウントでプロファイルを再接続してください。"
+- code: abtest_engage_not_found
+  kind: api
+  status: 404
+  source: server/integrations/ptengine/engage/common.ts
+  troubleshoot: null
+  meaning:
+    zh: "Ptengine 里找不到这个 A/B 测试的体验记录（被删了，或不在这个档案名下）。"
+    en: "Ptengine can't find this A/B test's experience record (it was deleted, or it isn't under this profile)."
+    ja: "Ptengine にこの A/B テストの体験レコードが見つかりません（削除されたか、このプロファイルの配下にありません）。"
+  action:
+    zh: "在 Ptengine 确认记录是否还在；记录已删时停止这个测试，重新建一个。"
+    en: "Check in Ptengine whether the record still exists; if it was deleted, stop this test and create a new one."
+    ja: "Ptengine でレコードが残っているか確認してください。削除されている場合はこのテストを停止し、作り直してください。"
+- code: abtest_engage_busy
+  kind: api
+  status: 409
+  source: server/integrations/ptengine/engage/common.ts
+  troubleshoot: null
+  meaning:
+    zh: "Ptengine 正在用同一个幂等键建这个测试的记录（ASSEMBLE_IN_PROGRESS）。"
+    en: "Ptengine is already creating this test's record with the same idempotency key (ASSEMBLE_IN_PROGRESS)."
+    ja: "Ptengine が同じ冪等キーでこのテストのレコードを作成中です（ASSEMBLE_IN_PROGRESS）。"
+  action:
+    zh: "等 details.retryAfter 秒后重试；重试不会多建。"
+    en: "Retry after details.retryAfter seconds; retrying won't create a duplicate."
+    ja: "details.retryAfter 秒後に再試行してください。再試行しても重複作成されません。"
+- code: abtest_engage_unavailable
+  kind: api
+  status: 502
+  source: server/integrations/ptengine/engage/common.ts
+  troubleshoot: null
+  meaning:
+    zh: "Ptengine 这次没完成（5xx、限流或回答不完整）；details.ptengineCode 是 Ptengine 的错误码。"
+    en: "Ptengine didn't complete this step (5xx, rate limit or an incomplete answer); details.ptengineCode is Ptengine's error code."
+    ja: "Ptengine でこの操作が完了しませんでした（5xx、レート制限、または不完全な応答）。details.ptengineCode が Ptengine のエラーコードです。"
+  action:
+    zh: "稍后重试；发布编排会从失败的那一步接着做。"
+    en: "Retry later; the publish flow resumes from the step that failed."
+    ja: "しばらくしてから再試行してください。公開処理は失敗したステップから再開します。"
+- code: abtest_engage_rejected
+  kind: api
+  status: 409
+  source: server/integrations/ptengine/engage/common.ts
+  troubleshoot: null
+  meaning:
+    zh: "Ptengine 拒绝了这一步（例如发布校验 BAD_REQUEST）；details.ptengineCode 与 details.message 是 Ptengine 的原因。"
+    en: "Ptengine rejected this step (for example BAD_REQUEST from the publish check); details.ptengineCode and details.message give Ptengine's reason."
+    ja: "Ptengine がこの操作を拒否しました（公開チェックの BAD_REQUEST など）。details.ptengineCode と details.message が Ptengine 側の理由です。"
+  action:
+    zh: "按原因处理后重试；原因不明时把 details 发给 Ptengine 支持。"
+    en: "Fix the cause and retry; if the cause is unclear, send details to Ptengine support."
+    ja: "原因を解消してから再試行してください。原因が分からない場合は details を Ptengine サポートに送ってください。"
+- code: abtest_engage_mismatch
+  kind: api
+  status: 409
+  source: server/integrations/ptengine/engage/common.ts
+  troubleshoot: null
+  meaning:
+    zh: "双重校验没过：请求里的记录 / 站点编号与 Kumi 资产记录不一致，或 Ptengine 里这条记录不在这个档案名下、回来的内容不对、在 Ptengine 里被改过（edited_in_ptengine：多了版本、某一端关了、两端改动不一样）、状态认不出。Kumi 已停止，没有写入；details.what 是哪一项。"
+    en: "The double check failed: the record or site ID in the request doesn't match Kumi's asset record, or the record in Ptengine isn't under this profile, came back wrong, was edited in Ptengine (edited_in_ptengine: extra versions, a device turned off, the two devices differ) or has an unknown status. Kumi stopped without writing; details.what says which check."
+    ja: "二重チェックに失敗しました。リクエストのレコード／サイト ID が Kumi のアセット記録と一致しないか、Ptengine のレコードがこのプロファイルの配下にない、応答が不正、Ptengine 上で編集された（edited_in_ptengine：バージョン追加、片方の端末がオフ、両端末の変更が異なる）、状態が不明のいずれかです。Kumi は何も書き込まずに停止しました。details.what がどのチェックかを示します。"
+  action:
+    zh: "刷新测试后重试；仍然不一致时联系工作空间管理者检查档案连接。"
+    en: "Refresh the test and retry; if it still doesn't match, ask a workspace admin to check the profile connection."
+    ja: "テストを再読み込みして再試行してください。それでも一致しない場合はワークスペース管理者にプロファイル接続を確認してもらってください。"
+- code: abtest_v5_not_listed
+  kind: api
+  status: 409
+  source: server/integrations/ptengine/engage/index.ts
+  troubleshoot: null
+  meaning:
+    zh: "这个测试走 Ptengine 5.0，但档案已不在发布名单 PTENGINE_V5_PUBLISH_SIDS 里：Kumi 不替名单外的档案建、发布、改流量或推全（停止不受限制）。"
+    en: "This test uses Ptengine 5.0, but the profile is no longer on the PTENGINE_V5_PUBLISH_SIDS publish list: Kumi won't create, publish, change traffic or roll out for profiles off the list (stopping is still allowed)."
+    ja: "このテストは Ptengine 5.0 を使いますが、プロファイルが公開リスト PTENGINE_V5_PUBLISH_SIDS から外れています。リスト外のプロファイルについて Kumi は作成・公開・配分変更・全適用を行いません（停止は可能）。"
+  action:
+    zh: "请平台管理员与 Ptengine 确认名单并同步配置。"
+    en: "Ask a platform admin to confirm the list with Ptengine and sync the setting."
+    ja: "プラットフォーム管理者に Ptengine とリストを確認し、設定を同期してもらってください。"
+- code: abtest_engage_missing
+  kind: api
+  status: 409
+  source: server/integrations/ptengine/engage/index.ts
+  troubleshoot: null
+  meaning:
+    zh: "这个 A/B 测试还没有在 Ptengine 里建体验记录，不能发布、停止、改流量或看报告。"
+    en: "This A/B test doesn't have an experience record in Ptengine yet, so it can't be published, stopped, re-split or reported on."
+    ja: "この A/B テストにはまだ Ptengine の体験レコードがないため、公開・停止・配分変更・レポート表示はできません。"
+  action:
+    zh: "先发布这个测试（发布会先建记录）。"
+    en: "Publish the test first (publishing creates the record)."
+    ja: "先にテストを公開してください（公開時にレコードを作成します）。"
+- code: abtest_engage_exists
+  kind: api
+  status: 409
+  source: server/integrations/ptengine/engage/index.ts
+  troubleshoot: null
+  meaning:
+    zh: "这个 A/B 测试已经在 Ptengine 里建过体验记录，不再重复建。"
+    en: "This A/B test already has an experience record in Ptengine, so it isn't created again."
+    ja: "この A/B テストはすでに Ptengine に体験レコードがあるため、重複して作成しません。"
+  action:
+    zh: "刷新测试，接着发布即可。"
+    en: "Refresh the test and continue publishing."
+    ja: "テストを再読み込みして、そのまま公開を続けてください。"
+- code: abtest_changes_too_large
+  kind: api
+  status: 409
+  source: server/integrations/ptengine/engage/index.ts
+  troubleshoot: null
+  meaning:
+    zh: "版本 B 的改动清单超过上限（单块 64KB、整份 512KB），或不是 Kumi 产出的形状；没有写进 Ptengine。details.problem 是哪一项。"
+    en: "Version B's change list is over the limit (64KB per block, 512KB in total) or isn't in the shape Kumi produces; nothing was sent to Ptengine. details.problem says which."
+    ja: "バージョン B の変更リストが上限（ブロックごと 64KB、全体 512KB）を超えているか、Kumi が生成する形式ではありません。Ptengine には送っていません。details.problem が該当項目です。"
+  action:
+    zh: "减少一次改动的区块（大图、长文案拆开测）后重试。"
+    en: "Change fewer blocks at once (test big images or long copy separately) and retry."
+    ja: "一度に変更するブロックを減らして（大きな画像や長い文章は分けてテストして）再試行してください。"
+- code: abtest_variant_blocked
+  kind: api
+  status: 409
+  source: server/landing-pages/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "页面挂着进入发布的 A/B 测试（发布中 / 测试中 / 推全中），版本 B 有阻止发布的问题（找不到的图片、没能生成成品等），页面没法按两个版本部署；原版这次没有部署。details.blocking 列出每一项。草稿阶段版本 B 的问题不影响原版发布。"
+    en: "The page has an A/B test that has entered publishing (publishing / running / rolling out) and version B has blocking problems (missing images, couldn't be compiled, etc.), so the page can't be deployed with both versions; nothing was deployed. details.blocking lists each one. While the test is a draft, version B's problems don't affect publishing the original."
+    ja: "ページに公開段階（公開中／テスト中／全適用中）の A/B テストがあり、バージョン B に公開を止める問題（見つからない画像、生成できないなど）があるため、2 つのバージョンでデプロイできません。今回は何もデプロイしていません。details.blocking に各項目があります。下書き段階ではバージョン B の問題はオリジナルの公開に影響しません。"
+  action:
+    zh: "在版本 B 里处理这些问题后重试。"
+    en: "Fix these problems in version B and retry."
+    ja: "バージョン B でこれらの問題を解消してから再試行してください。"
+- code: abtest_page_live
+  kind: api
+  status: 409
+  source: server/landing-pages/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "这页的 A/B 测试已经进入发布（发布中 / 测试中 / 推全中）：对照组就是线上这一版、Ptengine 只投这个地址，期间不能发布新版本、换地址或下线。同一版同一地址的重新部署照常。details.id 是测试。"
+    en: "This page's A/B test has entered publishing (publishing / running / rolling out): the control is the live version and Ptengine targets this address, so you can't publish a new version, change the address or unpublish meanwhile. Redeploying the same version at the same address still works. details.id is the test."
+    ja: "このページの A/B テストは公開段階（公開中／テスト中／全適用中）です。対照群は公開中のこのバージョンで、Ptengine はこのアドレスだけに配信しているため、その間は新しいバージョンの公開・アドレス変更・公開停止はできません。同じバージョン・同じアドレスの再デプロイは可能です。details.id がテストです。"
+  action:
+    zh: "等测试结束（保留原版或推全）后再发布新版本；要马上改，先停止测试。"
+    en: "Publish the new version after the test ends (keep the original or roll out); to change it right away, stop the test first."
+    ja: "テストの終了（オリジナルを残すか全適用）後に新しいバージョンを公開してください。すぐに変更したい場合は先にテストを停止してください。"
+- code: abtest_base_outdated
+  kind: api
+  status: 409
+  source: server/abtests/diff.ts
+  troubleshoot: null
+  meaning:
+    zh: "草稿阶段原版发布了新版本：这个 A/B 测试的对照组（baseVersion）已经不是线上那一版，改动清单与 Ptengine 记录都不能按它建。details.baseVersion / details.publishedVersion 是新旧版本号。"
+    en: "The original published a new version while the test was a draft: the test's control (baseVersion) is no longer the live version, so the change list and the Ptengine record can't be built from it. details.baseVersion / details.publishedVersion give both versions."
+    ja: "下書き段階でオリジナルの新しいバージョンが公開されました。この A/B テストの対照群（baseVersion）はもう公開中のバージョンではないため、変更リストも Ptengine のレコードも作れません。details.baseVersion / details.publishedVersion が新旧のバージョン番号です。"
+  action:
+    zh: "「对齐到新的线上版本」（POST /ab-tests/:id/align）：版本 B 的改动按块重放到新版本上，冲突块会列出让你决定；对齐是一笔可撤回的修订。"
+    en: "Align to the new live version (POST /ab-tests/:id/align): version B's changes are replayed block by block onto the new version and conflicting blocks are listed for you to decide; aligning is a revision you can undo."
+    ja: "「新しい公開バージョンに揃える」（POST /ab-tests/:id/align）を実行してください。バージョン B の変更がブロック単位で新しいバージョンに再適用され、競合するブロックは一覧で判断できます。揃える操作は取り消せる変更です。"
+- code: abtest_engage_not_draft
+  kind: api
+  status: 409
+  source: server/integrations/ptengine/engage/index.ts
+  troubleshoot: null
+  meaning:
+    zh: "Ptengine 里这个 A/B 测试的记录已经不是草稿，版本 B 的改动不能再换（发布后两版锁定）。details.status 是 Ptengine 的状态。"
+    en: "The A/B test's record in Ptengine is no longer a draft, so version B's changes can't be replaced (both versions are locked after publishing). details.status is the Ptengine status."
+    ja: "Ptengine 上のこの A/B テストのレコードはすでに下書きではないため、バージョン B の変更は差し替えられません（公開後は両バージョンがロックされます）。details.status が Ptengine 側の状態です。"
+  action:
+    zh: "停止或推全这个测试后，再建新的测试。"
+    en: "Stop or roll out this test, then create a new one."
+    ja: "このテストを停止または全適用してから、新しいテストを作成してください。"
+- code: abtest_publishing
+  kind: api
+  status: 409
+  source: server/abtests/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "这个 A/B 测试正在后台发布（还没停在哪一步）：不能再开始一次、也不能半路放弃。"
+    en: "This A/B test is being published in the background and hasn't stopped at a step: you can't start another publish or discard it midway."
+    ja: "この A/B テストはバックグラウンドで公開中で、どのステップでも止まっていません。もう一度公開を始めることも、途中で取りやめることもできません。"
+  action:
+    zh: "等这一次做完（GET /ab-tests/:id 的 publish 看进度）；停在某一步时再重试或放弃发布。"
+    en: "Wait for this run to finish (see publish in GET /ab-tests/:id); if it stops at a step, retry or discard then."
+    ja: "今回の処理が終わるまでお待ちください（GET /ab-tests/:id の publish で進捗を確認できます）。ステップで止まったら再試行するか公開を取りやめてください。"
+- code: abtest_publish_blocked
+  kind: api
+  status: 409
+  source: server/abtests/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "发布确认卡上有阻止项（details.blocking：前提、档案权限、改动清单、转化目标、写开关……），这次没有发布。"
+    en: "The publish confirmation card has blockers (details.blocking: prerequisites, profile access, change list, conversion goal, write switch…), so nothing was published."
+    ja: "公開確認カードにブロック項目があります（details.blocking：前提条件、プロファイル権限、変更リスト、コンバージョン目標、書き込みスイッチなど）。公開していません。"
+  action:
+    zh: "按 details.blocking 逐条处理（每条有原因与改法），再打开确认卡发布。"
+    en: "Fix each item in details.blocking (each has a reason and a fix), then open the confirmation card again and publish."
+    ja: "details.blocking の各項目（理由と対処が書かれています）を解消してから、確認カードを開き直して公開してください。"
+- code: abtest_plan_changed
+  kind: api
+  status: 409
+  source: server/abtests/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "确认之后、开始之前，确认卡上的内容变了（版本 B、设置、档案、改动清单或目标），不按旧卡发布。details.plan 是新的确认卡。"
+    en: "Between confirming and starting, the card's content changed (version B, settings, profile, change list or goal), so Kumi didn't publish from the old card. details.plan is the new card."
+    ja: "確認してから開始するまでに、カードの内容（バージョン B、設定、プロファイル、変更リスト、目標）が変わったため、古いカードでは公開しませんでした。details.plan が新しい確認カードです。"
+  action:
+    zh: "看一遍新的确认卡，再用它的 fingerprint 确认发布。"
+    en: "Review the new card, then confirm the publish with its fingerprint."
+    ja: "新しい確認カードを確認し、その fingerprint で公開を確定してください。"
+- code: abtest_login_required
+  kind: api
+  status: 403
+  source: server/abtests/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "发布、重试、放弃发布 A/B 测试要登录使用：Ptengine 新版接口的写操作不接受 API Key。"
+    en: "Publishing, retrying or discarding an A/B test requires a signed-in user: writes to Ptengine's new APIs don't accept API keys."
+    ja: "A/B テストの公開・再試行・取りやめにはログインが必要です。Ptengine 新版 API への書き込みは API キーを受け付けません。"
+  action:
+    zh: "在 Kumi 界面里登录后操作，或在对话里让 Kumi 发布（会出确认卡）。"
+    en: "Sign in to Kumi and do it there, or ask Kumi in a conversation (a confirmation card will appear)."
+    ja: "Kumi にログインして操作するか、会話で Kumi に依頼してください（確認カードが表示されます）。"
+- code: abtest_not_failed
+  kind: api
+  status: 409
+  source: server/abtests/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "这个 A/B 测试现在没有停在某一步的发布，用不着重试。"
+    en: "This A/B test has no publish stopped at a step, so there's nothing to retry."
+    ja: "この A/B テストにはステップで止まった公開がないため、再試行は不要です。"
+  action:
+    zh: "刷新看测试现在的状态。"
+    en: "Refresh to see the test's current status."
+    ja: "更新してテストの現在の状態を確認してください。"
+- code: abtest_cannot_discard
+  kind: api
+  status: 409
+  source: server/abtests/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "只有发布失败、停在某一步时才能放弃发布（还在跑的不能半路放弃，已经在测试中的要停止）。"
+    en: "You can only discard a publish that failed and stopped at a step (a running publish can't be abandoned midway; a test already running must be stopped instead)."
+    ja: "公開を取りやめられるのは、失敗してステップで止まっているときだけです（実行中の公開は途中で取りやめられず、テスト中のものは停止してください）。"
+  action:
+    zh: "等发布停下再放弃；测试中的用「停止」。"
+    en: "Wait until the publish stops, then discard; for a running test use Stop."
+    ja: "公開が止まってから取りやめてください。テスト中のものは「停止」を使います。"
+- code: abtest_page_not_live
+  kind: api
+  status: 409
+  source: server/abtests/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "编排做到一半时发现页面不在线上、或线上不是测试的原版（不在客户域名上了），停在这一步，没有对访客生效。"
+    en: "Midway through, the page turned out not to be live, or the live page isn't the test's original (it's no longer on the customer domain); publishing stopped at this step without affecting visitors."
+    ja: "処理の途中でページが公開されていない、または公開中のページがテストのオリジナルでない（顧客ドメインにない）ことが分かり、このステップで止まりました。訪問者には影響していません。"
+  action:
+    zh: "把页面重新发布到绑了档案的域名后重试，或放弃发布。"
+    en: "Publish the page to the profile-linked domain again and retry, or discard the publish."
+    ja: "ページをプロファイルに紐付いたドメインに公開し直して再試行するか、公開を取りやめてください。"
+- code: abtest_publish_actor
+  kind: api
+  status: 409
+  source: server/abtests/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "发起这次发布的人已经不在工作空间里，后台编排不能替他继续写 Ptengine。"
+    en: "The person who started this publish is no longer in the workspace, so the background run can't keep writing to Ptengine on their behalf."
+    ja: "この公開を始めた人がワークスペースにいないため、バックグラウンド処理がその人の代わりに Ptengine へ書き込みを続けられません。"
+  action:
+    zh: "请有编辑权限的人点「重试」（以他的身份接着做）或放弃发布。"
+    en: "Ask someone with edit access to click Retry (continuing as them) or discard the publish."
+    ja: "編集権限のある人が「再試行」（その人として続行）するか、公開を取りやめてください。"
+- code: abtest_idem_missing
+  kind: api
+  status: 409
+  source: server/abtests/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "发布中的测试没有幂等键（异常数据），不能安全地在 Ptengine 建草稿。"
+    en: "The publishing test has no idempotency key (unexpected data), so a draft can't be created in Ptengine safely."
+    ja: "公開中のテストに冪等キーがありません（想定外のデータ）。Ptengine に下書きを安全に作成できません。"
+  action:
+    zh: "放弃发布，再重新发布一次。"
+    en: "Discard the publish and publish again."
+    ja: "公開を取りやめてから、もう一度公開してください。"
+- code: abtest_changes_problem
+  kind: api
+  status: 409
+  source: server/abtests/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "生成改动这一步发现版本 B 写不成 Ptengine 的改动（太大、定位不到、块里有脚本……），停在这一步。"
+    en: "At the change-list step, version B couldn't be turned into Ptengine changes (too large, can't be located, a section contains a script…); publishing stopped here."
+    ja: "変更リストのステップで、バージョン B を Ptengine の変更にできませんでした（大きすぎる、特定できない、ブロックにスクリプトがあるなど）。ここで止まりました。"
+  action:
+    zh: "放弃发布，按原因改好版本 B 再发布。"
+    en: "Discard the publish, fix version B as described, then publish again."
+    ja: "公開を取りやめ、理由に沿ってバージョン B を直してから公開し直してください。"
+- code: abtest_readback_mismatch
+  kind: api
+  status: 409
+  source: server/abtests/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "回读 Ptengine 里版本 B 的改动条数和 Kumi 写的不一致（已经重写过一次），没有发布。details 里是两边的条数。"
+    en: "The number of version B changes read back from Ptengine doesn't match what Kumi wrote (it was rewritten once already), so nothing was published. details has both counts."
+    ja: "Ptengine から読み戻したバージョン B の変更数が Kumi の書き込みと一致しません（一度書き直し済み）。公開していません。details に双方の件数があります。"
+  action:
+    zh: "稍后重试；一直对不上就放弃发布并联系平台管理员。"
+    en: "Retry later; if it keeps mismatching, discard the publish and contact a platform admin."
+    ja: "しばらくしてから再試行してください。一致しないままなら公開を取りやめ、プラットフォーム管理者に連絡してください。"
+- code: abtest_goal_unbound
+  kind: api
+  status: 409
+  source: server/abtests/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "回读发现 Ptengine 里的测试没有绑上转化目标（补写过一次），没有发布。"
+    en: "Reading back showed the test in Ptengine isn't linked to the conversion goal (it was rewritten once), so nothing was published."
+    ja: "読み戻した結果、Ptengine 上のテストにコンバージョン目標が紐付いていません（一度書き直し済み）。公開していません。"
+  action:
+    zh: "稍后重试；目标在 Ptengine 里被删了的话换一个目标（放弃发布后改设置）。"
+    en: "Retry later; if the goal was deleted in Ptengine, pick another goal (discard, then change the settings)."
+    ja: "しばらくしてから再試行してください。目標が Ptengine で削除された場合は別の目標を選んでください（取りやめてから設定を変更）。"
+- code: abtest_goals_unavailable
+  kind: api
+  status: 502
+  source: server/abtests/goals.ts
+  troubleshoot: null
+  meaning:
+    zh: "这次没能读到档案的转化目标列表（Ptengine 没回答或回了错误；details.upstream）。"
+    en: "Couldn't read the profile's conversion goal list this time (Ptengine didn't answer or returned an error; details.upstream)."
+    ja: "今回はプロファイルのコンバージョン目標の一覧を読み込めませんでした（Ptengine が応答しないかエラーを返しました。details.upstream）。"
+  action:
+    zh: "稍后重新打开确认卡或重试。"
+    en: "Reopen the confirmation card or retry later."
+    ja: "しばらくしてから確認カードを開き直すか再試行してください。"
+- code: abtest_goal_missing
+  kind: api
+  status: 409
+  source: server/abtests/goals.ts
+  troubleshoot: null
+  meaning:
+    zh: "测试还没有转化目标。"
+    en: "The test has no conversion goal yet."
+    ja: "テストにコンバージョン目標がまだありません。"
+  action:
+    zh: "在测试设置里选一个目标（details.goals 是档案里能选的）。"
+    en: "Pick a goal in the test settings (details.goals lists the profile's options)."
+    ja: "テスト設定で目標を選んでください（details.goals がプロファイルで選べる目標です）。"
+- code: abtest_goal_gone
+  kind: api
+  status: 409
+  source: server/abtests/goals.ts
+  troubleshoot: null
+  meaning:
+    zh: "选的 Ptengine 转化目标在档案里已经不在了。"
+    en: "The selected Ptengine conversion goal no longer exists in the profile."
+    ja: "選んだ Ptengine のコンバージョン目標はプロファイルにもうありません。"
+  action:
+    zh: "重新选一个（details.goals）。"
+    en: "Pick another one (details.goals)."
+    ja: "選び直してください（details.goals）。"
+- code: abtest_goal_unsupported
+  kind: api
+  status: 409
+  source: server/abtests/goals.ts
+  troubleshoot: null
+  meaning:
+    zh: "选的是 Ptengine 新版分析的转化（PTI），这个档案的 A/B 测试走 4.0，只能绑转化目标（goal 表）。"
+    en: "The selection is a conversion from Ptengine's new analytics (PTI); this profile's A/B tests use 4.0 and can only link conversion goals (the goal table)."
+    ja: "選んだのは Ptengine 新版分析のコンバージョン（PTI）です。このプロファイルの A/B テストは 4.0 を使うため、コンバージョン目標（goal テーブル）しか紐付けられません。"
+  action:
+    zh: "换一个转化目标（details.goals）。"
+    en: "Choose a conversion goal instead (details.goals)."
+    ja: "コンバージョン目標を選び直してください（details.goals）。"
+- code: abtest_goal_none
+  kind: api
+  status: 409
+  source: server/abtests/goals.ts
+  troubleshoot: null
+  meaning:
+    zh: "档案里一个能绑定的转化目标都没有（CP-8 兜底：Kumi 不替人在 Ptengine 建目标）。details.event 是页面目标对应的事件。"
+    en: "The profile has no conversion goal that can be linked (CP-8 fallback: Kumi doesn't create goals in Ptengine on your behalf). details.event is the event the page goal maps to."
+    ja: "プロファイルに紐付けられるコンバージョン目標が 1 つもありません（CP-8 の代替策：Kumi は Ptengine に目標を代わりに作成しません）。details.event がページ目標に対応するイベントです。"
+  action:
+    zh: "在 Ptengine 建一个以 details.event 这个事件触发的转化目标，再回来发布。"
+    en: "Create a conversion goal in Ptengine triggered by the event in details.event, then come back and publish."
+    ja: "Ptengine で details.event のイベントをトリガーにしたコンバージョン目標を作成してから、戻って公開してください。"
+- code: abtest_goal_unmapped
+  kind: api
+  status: 409
+  source: server/abtests/goals.ts
+  troubleshoot: null
+  meaning:
+    zh: "页面目标对应的 ptengine.track 事件（details.event）在档案里还没有对应的转化目标；档案里有别的目标可以选（details.goals）。"
+    en: "The ptengine.track event for the page goal (details.event) has no matching conversion goal in the profile yet; other goals in the profile can be chosen (details.goals)."
+    ja: "ページ目標に対応する ptengine.track イベント（details.event）に一致するコンバージョン目標がプロファイルにまだありません。プロファイルの他の目標を選べます（details.goals）。"
+  action:
+    zh: "在 Ptengine 建一个由这个事件触发的目标，或改用档案里已有的一个目标。"
+    en: "Create a goal triggered by this event in Ptengine, or switch to one of the profile's existing goals."
+    ja: "Ptengine でこのイベントをトリガーにした目標を作成するか、プロファイルの既存の目標に切り替えてください。"
+- code: abtest_goal_no_track
+  kind: api
+  status: 409
+  source: server/abtests/goals.ts
+  troubleshoot: null
+  meaning:
+    zh: "目标是点击某个按钮，但这个按钮没有埋点名，访客点它不会发给 Ptengine。"
+    en: "The goal is a button click, but the button has no tracking name, so clicks aren't sent to Ptengine."
+    ja: "目標はボタンのクリックですが、そのボタンに計測名がないため、クリックが Ptengine に送られません。"
+  action:
+    zh: "给按钮加上埋点（两个版本同名），或从档案已有的转化目标里选一个。"
+    en: "Add tracking to the button (same name in both versions), or pick one of the profile's existing conversion goals."
+    ja: "ボタンに計測を追加する（両バージョンで同じ名前）か、プロファイルの既存のコンバージョン目標を選んでください。"
+- code: abtest_goal_track_differs
+  kind: api
+  status: 409
+  source: server/abtests/goals.ts
+  troubleshoot: null
+  meaning:
+    zh: "目标按钮在两个版本里的埋点名不一样，比不出达成率。"
+    en: "The goal button has different tracking names in the two versions, so conversion rates can't be compared."
+    ja: "目標のボタンの計測名が 2 つのバージョンで異なるため、コンバージョン率を比較できません。"
+  action:
+    zh: "把两个版本里这个按钮的埋点名改成一样。"
+    en: "Give the button the same tracking name in both versions."
+    ja: "両バージョンでボタンの計測名を同じにしてください。"
+- code: abtest_goal_missing_button
+  kind: api
+  status: 409
+  source: server/abtests/goals.ts
+  troubleshoot: null
+  meaning:
+    zh: "目标里的按钮在其中一个版本里不在了。"
+    en: "The goal's button is missing from one of the versions."
+    ja: "目標のボタンが一方のバージョンにありません。"
+  action:
+    zh: "换一个两个版本都有的按钮当目标。"
+    en: "Use a button both versions have as the goal."
+    ja: "両方のバージョンにあるボタンを目標にしてください。"
+- code: abtest_block_locked
+  kind: api
+  status: 409
+  source: server/abtests/live.ts
+  troubleshoot: null
+  meaning:
+    zh: "这页的 A/B 测试正在进行，这一笔改动（或要发布的这一版）动了测试中的块（版本 B 改了、删了或挪了的块）。测试中的块两个版本都锁定。details.blocks 是这些块的 data-pt-id。"
+    en: "This page's A/B test is running and the change (or the version being published) touches blocks in the test (blocks version B changed, removed or moved). Those blocks are locked in both versions. details.blocks lists their data-pt-id."
+    ja: "このページの A/B テストが実行中で、この変更（または公開しようとしているバージョン）がテスト中のブロック（バージョン B で変更・削除・移動したブロック）に触れています。テスト中のブロックは両方のバージョンでロックされます。details.blocks はそのブロックの data-pt-id です。"
+  action:
+    zh: "把这些块改回线上版本（对照组）的样子再保存或发布；要改它们，先停止或推全测试。没在测试中的块照常改，发布后两个版本一起变。"
+    en: "Restore those blocks to the live (control) version before saving or publishing. To change them, stop or roll out the test first. Blocks outside the test can be edited as usual, and both versions update when you publish."
+    ja: "それらのブロックを公開中のバージョン（対照群）の内容に戻してから保存・公開してください。変更するには、先にテストを停止するか全体反映してください。テスト対象外のブロックは通常どおり編集でき、公開すると両方のバージョンに反映されます。"
+- code: abtest_report_throttled
+  kind: api
+  status: 429
+  source: server/abtests/report.ts
+  troubleshoot: null
+  meaning:
+    zh: "这个 A/B 测试的报告刚刷新过：每个测试每分钟只能强制刷新一次（跨节点计数）。不带 refresh 的读取照常走 10 分钟的缓存。"
+    en: "This A/B test's report was just refreshed: each test can be force-refreshed once a minute (counted across nodes). Reads without refresh still use the 10-minute cache."
+    ja: "この A/B テストのレポートはさきほど更新されました。強制更新はテストごとに 1 分に 1 回までです（ノード間で共有して数えます）。refresh なしの取得はこれまでどおり 10 分間のキャッシュを使います。"
+  action:
+    zh: "等 retryAfter 秒后再刷新，或直接读（不带 refresh=1）。"
+    en: "Refresh again after retryAfter seconds, or read without refresh=1."
+    ja: "retryAfter 秒後にもう一度更新するか、refresh=1 を付けずに取得してください。"
+- code: abtest_running_busy
+  kind: api
+  status: 409
+  source: server/abtests/running.ts
+  troubleshoot: null
+  meaning:
+    zh: "这个 A/B 测试正在改流量或停止（后台还在做），不能同时开始另一个操作。"
+    en: "This A/B test is changing traffic or stopping (still running in the background), so another operation can't start at the same time."
+    ja: "この A/B テストは配信割合の変更か停止の途中（バックグラウンドで実行中）のため、別の操作を同時に開始できません。"
+  action:
+    zh: "等这一次做完（看测试视图的 running），再开始下一步；它停在某一步失败时可以重试。"
+    en: "Wait for it to finish (see running in the test view), then start the next step. If it stopped at a step, retry it."
+    ja: "完了するまで待ってから（テストビューの running を確認）次の操作を始めてください。途中で止まった場合は再試行できます。"
+- code: abtest_preview_unavailable
+  kind: api
+  status: 409
+  source: server/abtests/report.ts
+  troubleshoot: null
+  meaning:
+    zh: "这个 A/B 测试现在不在测试中（还没发布、正在发布或已经结束），没有可以在网站上预览的版本 B。"
+    en: "This A/B test isn't running right now (not published yet, still publishing, or already ended), so there's no version B to preview on your site."
+    ja: "この A/B テストは現在実行中ではありません（未公開・公開中・終了済み）。サイトでプレビューできるバージョン B がありません。"
+  action:
+    zh: "测试发布、进入测试中之后再打开「在网站上看版本 B」。测试结束后版本 B 不再投放；要看结果到测试的报告里看。"
+    en: "Open “View version B on your site” after the test is published and running. Once the test ends version B is no longer served — check the test report for results."
+    ja: "テストを公開して実行中になってから「サイトでバージョン B を見る」を開いてください。テスト終了後はバージョン B は配信されません。結果はテストのレポートで確認できます。"
+- code: abtest_v5_win_rule_fixed
+  kind: api
+  status: 400
+  source: server/abtests/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "新版（5.0）A/B 测试的胜率门槛与天数由 Ptengine 固定（95% / 7 天），不能改。details.fixed 是固定值。"
+    en: "For new-version (5.0) A/B tests, the win-probability threshold and number of days are fixed by Ptengine (95% / 7 days) and can't be changed. details.fixed has the fixed values."
+    ja: "新バージョン（5.0）の A/B テストでは、勝率のしきい値と日数は Ptengine で固定（95% / 7 日）されており変更できません。details.fixed が固定値です。"
+  action:
+    zh: "只改「每版至少达成」；胜率门槛与天数保持 95% / 7 天。"
+    en: "Change only the minimum conversions per version; keep the threshold and days at 95% / 7 days."
+    ja: "「各バージョンの最低達成数」だけを変更し、勝率のしきい値と日数は 95% / 7 日のままにしてください。"
+- code: abtest_stop_has_winner
+  kind: api
+  status: 409
+  source: server/abtests/running.ts
+  troubleshoot: null
+  meaning:
+    zh: "这个 A/B 测试已经判出胜者，停止时不能记结论「未判出胜者」。details.winner 是胜出的版本。"
+    en: "This A/B test already has a winner, so stopping can't record the conclusion \"no winner\". details.winner is the winning version."
+    ja: "この A/B テストはすでに勝者が判定されているため、停止時に結論「勝者なし」は記録できません。details.winner が勝ったバージョンです。"
+  action:
+    zh: "停止时不记结论（conclusion: false），或用推全版本 B / 保留原版并结束来收尾。"
+    en: "Stop without a conclusion (conclusion: false), or finish by rolling out version B / keeping the original and ending."
+    ja: "結論を記録せずに停止する（conclusion: false）か、バージョン B の全体反映 / オリジナルを維持して終了で締めくくってください。"
+- code: abtest_running_blocked
+  kind: api
+  status: 409
+  source: server/abtests/running.ts
+  troubleshoot: null
+  meaning:
+    zh: "改流量或停止现在做不了：确认卡上有阻止项（测试不在测试中、写开关关着、要登录使用、对档案没有编辑权限、档案要重新连接……）。details.blocking 列出每一项。"
+    en: "Changing traffic or stopping can't be done now: the confirmation card has blocking items (the test isn't running, writes are switched off, sign-in is required, no edit access to the profile, the profile needs reconnecting…). details.blocking lists each one."
+    ja: "配信割合の変更や停止は今は実行できません。確認カードに阻止項目があります（テストが実行中でない、書き込みスイッチがオフ、ログインが必要、プロファイルの編集権限がない、プロファイルの再接続が必要など）。details.blocking に各項目があります。"
+  action:
+    zh: "按 details.blocking 逐项处理，再重新取确认卡。"
+    en: "Resolve each item in details.blocking, then get the confirmation card again."
+    ja: "details.blocking の各項目を解消してから、確認カードを取得し直してください。"
+- code: abtest_cannot_cancel
+  kind: api
+  status: 409
+  source: server/abtests/running.ts
+  troubleshoot: null
+  meaning:
+    zh: "只有改流量停在「在 Ptengine 保存新比例」这一步失败时才能撤销（那时新比例还没保存）；保存之后只能重试让它生效。"
+    en: "A traffic change can only be cancelled while it's stopped at \"Save the new split in Ptengine\" (the new split isn't saved yet). After it's saved, retry to apply it."
+    ja: "配信割合の変更を取り消せるのは「Ptengine に新しい割合を保存」で失敗して止まっているときだけです（新しい割合はまだ保存されていません）。保存後は再試行して反映してください。"
+  action:
+    zh: "用 POST /api/ab-tests/:id/running/retry 接着做；要回到原来的比例，做完后再改一次流量。"
+    en: "Continue with POST /api/ab-tests/:id/running/retry; to go back to the old split, change traffic again after it finishes."
+    ja: "POST /api/ab-tests/:id/running/retry で続けてください。元の割合に戻すには、完了後にもう一度配信割合を変更してください。"
+- code: abtest_pause_unconfirmed
+  kind: api
+  status: 502
+  source: server/abtests/running.ts
+  troubleshoot: null
+  meaning:
+    zh: "停止 A/B 测试时让 Ptengine 停止投放了，但回读这条记录还不是停止状态。测试在 Kumi 里还算进行中，页面没有改动。"
+    en: "Stopping the A/B test asked Ptengine to stop delivery, but reading the record back didn't show it stopped. In Kumi the test still counts as running and the page wasn't changed."
+    ja: "A/B テストの停止で Ptengine に配信停止を依頼しましたが、読み直したレコードはまだ停止状態ではありませんでした。Kumi ではテストはまだ実行中として扱い、ページは変更していません。"
+  action:
+    zh: "稍后在测试面板里点「重试」（从停投放这一步接着做）。"
+    en: "Retry from the test panel later (it continues from stopping delivery)."
+    ja: "しばらくしてからテストパネルで「再試行」してください（配信停止の手順から続けます）。"
+# Task 24：A/B 测试收尾（推全、保留原版并结束、撤回推全、删除测试）
+- code: abtest_promote_not_live
+  kind: api
+  status: 502
+  source: server/abtests/promote.ts
+  troubleshoot: null
+  meaning:
+    zh: "推全时版本 B 已经写成页面并重新发布，但约 10 分钟内回读线上页面都没看到推全的这一版（边缘还没生效或页面地址暂时打不开）。Ptengine 里的测试还没停，访客照常能访问页面。"
+    en: "During the rollout, version B was saved to the page and republished, but reading the live page back for about 10 minutes never showed the rolled-out version (the edge hasn't updated yet or the address was unreachable). The test in Ptengine hasn't been stopped, and visitors can still reach the page."
+    ja: "全体反映でバージョン B をページに反映して公開し直しましたが、約 10 分間公開中のページを読み直しても全体反映した版が確認できませんでした（エッジへの反映がまだか、アドレスに一時的にアクセスできません）。Ptengine のテストはまだ停止しておらず、訪問者は通常どおりページを表示できます。"
+  action:
+    zh: "确认页面地址能正常打开后，在测试面板里点「重试」（从「等新页面在各地生效」接着做）。"
+    en: "Check that the page address opens normally, then retry from the test panel (it continues from waiting for the new page to go live)."
+    ja: "ページのアドレスが正常に開けることを確認してから、テストパネルで「再試行」してください（新しいページの反映待ちから続けます）。"
+- code: abtest_not_promoted
+  kind: api
+  status: 409
+  source: server/abtests/promote.ts
+  troubleshoot: null
+  meaning:
+    zh: "撤回推全的确认卡阻止项：这个 A/B 测试没有推全，或推全已经撤回过了。"
+    en: "Blocking reason on the undo-rollout card: this A/B test wasn't rolled out, or the rollout was already undone."
+    ja: "全体反映の取り消しカードのブロック理由：この A/B テストは全体反映されていないか、全体反映はすでに取り消されています。"
+  action:
+    zh: "不用撤回；要换页面版本请在发布页选版本重新发布。"
+    en: "Nothing to undo; to change the page version, republish a version from the Publish page."
+    ja: "取り消しは不要です。ページの版を変えるには公開ページで版を選んで公開し直してください。"
+- code: abtest_undo_page_changed
+  kind: api
+  status: 409
+  source: server/abtests/promote.ts
+  troubleshoot: null
+  meaning:
+    zh: "撤回推全的确认卡阻止项：推全之后页面又发布过新版本，撤回推全会把之后的改动一起撤掉，所以不提供。"
+    en: "Blocking reason on the undo-rollout card: the page was published again after the rollout, and undoing would also revert those later changes, so it isn't offered."
+    ja: "全体反映の取り消しカードのブロック理由：全体反映のあとにページが公開し直されており、取り消すとその後の変更も戻ってしまうため提供していません。"
+  action:
+    zh: "要回到原版，在发布页选测试前的那一版（卡上写着第几版）重新发布。"
+    en: "To return to the original, republish the pre-test version (shown on the card) from the Publish page."
+    ja: "オリジナルに戻すには、公開ページでテスト前の版（カードに記載）を選んで公開し直してください。"
+- code: abtest_delete_forbidden
+  kind: api
+  status: 409
+  source: server/abtests/promote.ts
+  troubleshoot: null
+  meaning:
+    zh: "删除测试的确认卡阻止项：只有落地页的所有者或工作空间所有者能删除 A/B 测试（删除不可撤回，还会删掉 Ptengine 里的记录与结论）。"
+    en: "Blocking reason on the delete card: only the landing page's owner or the workspace owner can delete an A/B test (deletion can't be undone and also removes the Ptengine record and the conclusion)."
+    ja: "削除カードのブロック理由：A/B テストを削除できるのはランディングページの所有者かワークスペースの所有者だけです（削除は取り消せず、Ptengine の記録と結論も削除されます）。"
+  action:
+    zh: "请页面的所有者或工作空间所有者删除。"
+    en: "Ask the page owner or the workspace owner to delete it."
+    ja: "ページの所有者かワークスペースの所有者に削除を依頼してください。"
+- code: onsite_target_required
+  kind: api
+  status: 400
+  source: server/onsite/api.ts
+  troubleshoot: null
+  meaning:
+    zh: "预判档案归属（GET /onsite-messages/profile-for）要带 pageId 或 url 其中一个（不能都不带，也不能都带）。"
+    en: "Checking which profile a target belongs to (GET /onsite-messages/profile-for) needs exactly one of pageId or url."
+    ja: "所属プロファイルの事前判定（GET /onsite-messages/profile-for）には pageId か url のどちらか一方が必要です。"
+  action:
+    zh: "Kumi 落地页传 pageId，客户站传 url（以 https:// 开头的页面地址）。"
+    en: "Pass pageId for a Kumi landing page, or url (a page address starting with https://) for your own site."
+    ja: "Kumi のランディングページなら pageId、自社サイトなら url（https:// で始まるページのアドレス）を渡してください。"
+- code: onsite_invalid_url
+  kind: api
+  status: 400
+  source: server/onsite/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "客户站网址不对：只收 http(s) 的公开地址，不收 IP、localhost、带端口或账号信息的地址。"
+    en: "The site URL isn't valid: only public http(s) addresses are accepted — no IPs, localhost, ports or credentials."
+    ja: "サイトの URL が正しくありません。公開されている http(s) のアドレスのみ受け付け、IP・localhost・ポートや認証情報付きのものは受け付けません。"
+  action:
+    zh: "填要投放的页面地址，例如 https://www.example.com/sale。"
+    en: "Enter the address of the page to run on, for example https://www.example.com/sale."
+    ja: "配信するページのアドレスを入力してください（例：https://www.example.com/sale）。"
+- code: onsite_brief_required
+  kind: api
+  status: 400
+  source: server/onsite/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "从「一句话」新建站内触达时没有写那一句（brief）。"
+    en: "Creating an on-site message from a sentence, but the sentence (brief) is missing."
+    ja: "「ひとこと」から Web 接客を作成するのに、その一文（brief）がありません。"
+  action:
+    zh: "写一句「想对谁、在什么时候、说什么」，或改从本体人群 / 企划画像出发。"
+    en: "Write one line on who to talk to, when and what to say — or start from an ontology segment or plan persona instead."
+    ja: "「誰に・いつ・何を伝えるか」を一文で書くか、オントロジーのセグメント / 企画のペルソナから始めてください。"
+- code: onsite_ref_mismatch
+  kind: api
+  status: 400
+  source: server/onsite/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "起点与引用对不上：从本体人群出发要带 { ontologyId, oid }，从企划画像出发要带 { planId, name }，一句话起点不带引用。"
+    en: "The starting point and reference don't match: a segment start needs { ontologyId, oid }, a persona start needs { planId, name }, and a sentence start takes no reference."
+    ja: "開始点と参照が一致しません。セグメントからは { ontologyId, oid }、ペルソナからは { planId, name } が必要で、ひとことからは参照を指定しません。"
+  action:
+    zh: "按 start 的取值带上对应的 ref。"
+    en: "Send the ref that matches the start value."
+    ja: "start の値に合った ref を指定してください。"
+- code: onsite_segment_not_found
+  kind: api
+  status: 404
+  source: server/onsite/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "选的本体人群对象不在了（被删除，或不属于这个本体）。"
+    en: "The chosen ontology segment no longer exists (deleted, or not in that ontology)."
+    ja: "選んだオントロジーのセグメントがありません（削除されたか、そのオントロジーに属していません）。"
+  action:
+    zh: "刷新后重新选一个人群。"
+    en: "Refresh and choose a segment again."
+    ja: "再読み込みしてセグメントを選び直してください。"
+- code: onsite_persona_not_found
+  kind: api
+  status: 404
+  source: server/onsite/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "企划里没有这个名字的画像（可能被改名或删除）。"
+    en: "The plan has no persona with that name (it may have been renamed or deleted)."
+    ja: "企画にその名前のペルソナがありません（名前の変更か削除の可能性があります）。"
+  action:
+    zh: "刷新企划后重新选画像。"
+    en: "Refresh the plan and choose the persona again."
+    ja: "企画を再読み込みしてペルソナを選び直してください。"
+- code: onsite_profile_hidden
+  kind: api
+  status: 409
+  source: server/onsite/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "站内触达要投的目标属于一个你看不到的 Ptengine 档案，所以建不了（details.target）：page = 页面所在的域名绑定了这个档案；url = 网址的主机名是绑定了这个档案的域名，或在这个档案的采集范围里。"
+    en: "The target belongs to a Ptengine profile you can't see, so the on-site message can't be created (details.target): page = the page's domain is bound to that profile; url = the URL's host is a domain bound to that profile, or is in that profile's tracking scope."
+    ja: "配信先が閲覧できない Ptengine プロファイルに属しているため作成できません（details.target）。page = ページのドメインがそのプロファイルに紐づいている、url = URL のホストがそのプロファイルに紐づくドメインか、その計測範囲に含まれています。"
+  action:
+    zh: "请档案的所有者把档案分享给你（至少可查看），再新建。"
+    en: "Ask the profile's owner to share it with you (at least view access), then create it again."
+    ja: "プロファイルのオーナーに共有（少なくとも閲覧）を依頼してから作成し直してください。"
+- code: onsite_profile_mismatch
+  kind: api
+  status: 400
+  source: server/onsite/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "选的档案与推出来的不一致（页面所在域名属于别的档案；details.profile），或不在可选的候选里（details.candidates）。一条站内触达属于且只属于一个档案。"
+    en: "The chosen profile doesn't match the derived one (the page's domain belongs to another profile; details.profile), or isn't one of the candidates (details.candidates). An on-site message belongs to exactly one profile."
+    ja: "選んだプロファイルが判定結果と一致しない（ページのドメインは別のプロファイルに属する。details.profile）か、候補にありません（details.candidates）。Web 接客は 1 つのプロファイルにのみ属します。"
+  action:
+    zh: "不传 profileId（推得出时会自动用它），或从 details.candidates 里选。"
+    en: "Leave out profileId (it's used automatically when derivable), or pick one from details.candidates."
+    ja: "profileId を省略する（判定できる場合は自動で使われます）か、details.candidates から選んでください。"
+- code: onsite_no_profile_available
+  kind: api
+  status: 409
+  source: server/onsite/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "工作空间里没有你能用的 Ptengine 档案，站内触达没有档案可以投。"
+    en: "There's no Ptengine profile you can use in this workspace, so there's nowhere to run the on-site message."
+    ja: "このワークスペースに使える Ptengine プロファイルがなく、Web 接客を配信する先がありません。"
+  action:
+    zh: "先导入一个 Ptengine 档案（或请档案的所有者分享给你），再新建。"
+    en: "Import a Ptengine profile first (or ask its owner to share one with you), then create it."
+    ja: "先に Ptengine プロファイルを取り込む（またはオーナーに共有を依頼する）してから作成してください。"
+- code: onsite_profile_required
+  kind: api
+  status: 409
+  source: server/onsite/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "从页面 / 网址推不出档案（页面没发布到绑了档案的域名、网址是第三方站点或没有档案的采集域名覆盖它、有多个档案覆盖），要人确认选一个；details.candidates 是可选的档案。"
+    en: "The profile can't be derived from the page or URL (no bound domain, no covering tracking domain, or several profiles cover it), so one must be chosen; details.candidates lists the options."
+    ja: "ページ / URL からプロファイルを判定できません（紐づくドメインがない、計測ドメインがカバーしていない、または複数がカバーしている）。details.candidates から選んでください。"
+  action:
+    zh: "带上 profileId（取自 details.candidates）重新提交。"
+    en: "Submit again with profileId taken from details.candidates."
+    ja: "details.candidates の profileId を付けて送り直してください。"
+- code: onsite_live
+  kind: api
+  status: 409
+  source: server/onsite/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "这条站内触达正在发布、已排期、投放中或更新投放中，不能移到回收站或彻底删除（details.status）。"
+    en: "This on-site message is publishing, scheduled, live or being updated, so it can't be moved to the trash or deleted (details.status)."
+    ja: "この Web 接客は公開中・予約中・配信中・更新中のため、ゴミ箱への移動や完全削除はできません（details.status）。"
+  action:
+    zh: "先停止投放，再删除。"
+    en: "Stop it first, then delete it."
+    ja: "先に配信を停止してから削除してください。"
+- code: profile_has_live_onsite
+  kind: api
+  status: 409
+  source: server/onsite/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "Ptengine 档案下还有发布中 / 已排期 / 投放中 / 更新投放中的站内触达（details.ids）；档案进了回收站就停不掉它们，所以拦下。"
+    en: "The Ptengine profile still has on-site messages that are publishing, scheduled, live or updating (details.ids); once the profile is in the trash they can't be stopped, so this is blocked."
+    ja: "Ptengine プロファイルに公開中・予約中・配信中・更新中の Web 接客が残っています（details.ids）。プロファイルをゴミ箱に移すと停止できなくなるためブロックしています。"
+  action:
+    zh: "先停止这些站内触达，再把档案移到回收站。"
+    en: "Stop those on-site messages first, then move the profile to the trash."
+    ja: "先にそれらの Web 接客を停止してから、プロファイルをゴミ箱に移してください。"
+- code: onsite_recheck_throttled
+  kind: api
+  status: 429
+  source: server/onsite/prereq.ts
+  troubleshoot: null
+  meaning:
+    zh: "同一个档案的站内触达前提刚重新检查过（每分钟一次）；details.retryAfter 是还要等几秒。"
+    en: "The on-site messaging prerequisites for this profile were just rechecked (once a minute); details.retryAfter is the seconds to wait."
+    ja: "このプロファイルの Web 接客の前提条件は再確認したばかりです（1 分に 1 回）。details.retryAfter は待つ秒数です。"
+  action:
+    zh: "等 details.retryAfter 秒后再点「重新检查」。"
+    en: "Wait details.retryAfter seconds, then recheck."
+    ja: "details.retryAfter 秒待ってから再確認してください。"
+- code: abtest_no_exit
+  kind: api
+  status: 409
+  source: server/abtests/promote.ts
+  troubleshoot: null
+  meaning:
+    zh: "推全 / 撤回推全的这个出口（跳过等待、放弃推全、不撤回了）只在停在对应的那一步时可用，现在不在那一步。"
+    en: "This exit for a rollout or undo (skip the wait, abandon the rollout, keep the rollout) is only available when stopped at the matching step, and it isn't now."
+    ja: "全体反映・取り消しのこの操作（待機のスキップ、全体反映の中止、取り消しをやめる）は該当するステップで止まっている場合だけ使えますが、今はそのステップではありません。"
+  action:
+    zh: "刷新测试面板，按现在的进度操作（通常是「重试」）。"
+    en: "Refresh the test panel and act on the current progress (usually Retry)."
+    ja: "テストパネルを更新し、現在の進行状況に合わせて操作してください（通常は「再試行」）。"
+- code: workspace_abtest_running
+  kind: api
+  status: 409
+  source: server/workspace-delete.ts
+  troubleshoot: null
+  meaning:
+    zh: "工作空间里还有进行中的 A/B 测试（发布中、测试中或推全中），真实访客还在被分到两个版本；删了工作空间就没人能停了。details.tests 是这些测试。"
+    en: "The workspace still has A/B tests in progress (publishing, running or rolling out), so real visitors are still being split; deleting the workspace would leave nobody able to stop them. details.tests lists them."
+    ja: "ワークスペースに進行中の A/B テスト（公開中・テスト中・全体反映中）があり、実際の訪問者がまだ振り分けられています。ワークスペースを削除すると誰も停止できなくなります。details.tests が該当テストです。"
+  action:
+    zh: "在各测试面板里停止或推全，再删除工作空间。"
+    en: "Stop or roll out each test from its test panel, then delete the workspace."
+    ja: "各テストパネルで停止するか全体反映してから、ワークスペースを削除してください。"
+- code: private_address
+  kind: api
+  status: 400
+  source: server/network.ts
+  troubleshoot: null
+  meaning:
+    zh: "连接外部服务（集成、MCP、模型、网页读取）时，地址解析到了本地或内网（127.x、10.x、192.168.x 等）：Kumi 不会访问这类地址。"
+    en: "The address resolves to a local or private network address (127.x, 10.x, 192.168.x and so on); Kumi won't connect to it."
+    ja: "アドレスがローカルまたは社内ネットワーク（127.x、10.x、192.168.x など）に解決されました。Kumi はこうしたアドレスに接続しません。"
+  action:
+    zh: "换成公开可访问的地址；确实要连内网服务时请平台管理员放行（ALLOW_PRIVATE_INTEGRATIONS）。"
+    en: "Use a publicly reachable address; to connect to an internal service, ask the platform admin to allow it (ALLOW_PRIVATE_INTEGRATIONS)."
+    ja: "公開されているアドレスを使ってください。社内サービスに接続する場合はプラットフォーム管理者に許可を依頼してください（ALLOW_PRIVATE_INTEGRATIONS）。"
+- code: ptengine_segments_failed
+  kind: api
+  status: 502
+  source: server/integrations/ptengine/profiles.ts
+  troubleshoot: null
+  meaning:
+    zh: "读 Ptengine 档案的分群列表时 Ptengine 回了错误（params.code 是错误码）；站内触达的人群列表这次没更新。"
+    en: "Ptengine returned an error when reading the profile's segments (params.code); the on-site messaging segment list wasn't refreshed this time."
+    ja: "Ptengine プロファイルのセグメント一覧の取得でエラーが返りました（params.code）。今回はセグメント一覧が更新されていません。"
+  action:
+    zh: "稍后重试；一直失败时到 Ptengine 确认档案状态。"
+    en: "Try again later; if it keeps failing, check the profile in Ptengine."
+    ja: "しばらくしてから再試行してください。続く場合は Ptengine でプロファイルの状態を確認してください。"
+- code: onsite_profile_required_param
+  kind: api
+  status: 400
+  source: server/onsite/api.ts
+  troubleshoot: null
+  meaning:
+    zh: "查档案的人群（GET /onsite-messages/audiences）没带 profileId。"
+    en: "GET /onsite-messages/audiences was called without profileId."
+    ja: "GET /onsite-messages/audiences に profileId がありません。"
+  action:
+    zh: "带上 profileId（Ptengine 档案资产 id）。"
+    en: "Pass profileId (the Ptengine profile asset ID)."
+    ja: "profileId（Ptengine プロファイルの資産 ID）を付けてください。"
+- code: onsite_segment_not_audience
+  kind: api
+  status: 400
+  source: server/onsite/audience.ts
+  troubleshoot: null
+  meaning:
+    zh: "选的本体对象不是「人群」（Ptengine 分群）：站内触达只能投给人群对象。"
+    en: "The chosen ontology object isn't an Audience segment (a Ptengine segment); on-site messages can only target audience segments."
+    ja: "選んだオントロジーのオブジェクトは「セグメント」（Ptengine セグメント）ではありません。Web 接客の配信先はセグメントだけです。"
+  action:
+    zh: "从 GET /onsite-messages/audiences 列出的人群里选。"
+    en: "Pick one from GET /onsite-messages/audiences."
+    ja: "GET /onsite-messages/audiences の一覧から選んでください。"
+- code: onsite_segment_other_profile
+  kind: api
+  status: 400
+  source: server/onsite/audience.ts
+  troubleshoot: null
+  meaning:
+    zh: "人群属于别的 Ptengine 档案：访客身份按档案算，一条站内触达只能用它所属档案的人群。"
+    en: "The segment belongs to another Ptengine profile; visitors are identified per profile, so a message can only use segments of its own profile."
+    ja: "セグメントが別の Ptengine プロファイルのものです。訪問者はプロファイルごとに識別されるため、Web 接客は自分のプロファイルのセグメントだけ使えます。"
+  action:
+    zh: "用这条所属档案的人群（GET /onsite-messages/audiences?profileId=<这条的档案>）。"
+    en: "Use a segment of this message's profile (GET /onsite-messages/audiences?profileId=<its profile>)."
+    ja: "この Web 接客のプロファイルのセグメントを使ってください（GET /onsite-messages/audiences?profileId=<プロファイル>）。"
+- code: onsite_suggest_unavailable
+  kind: api
+  status: 409
+  source: server/onsite/audience.ts
+  troubleshoot: null
+  meaning:
+    zh: "工作空间没有可用的模型，没法按画像推荐人群。"
+    en: "No model is available in the workspace, so segments can't be suggested for the persona."
+    ja: "ワークスペースに利用できるモデルがないため、ペルソナに合うセグメントを提案できません。"
+  action:
+    zh: "直接从人群列表里选，或先配置模型。"
+    en: "Pick from the segment list, or set up a model first."
+    ja: "セグメント一覧から選ぶか、先にモデルを設定してください。"
+- code: onsite_suggest_failed
+  kind: api
+  status: 502
+  source: server/onsite/audience.ts
+  troubleshoot: null
+  meaning:
+    zh: "按画像推荐人群时模型没有给出可用的结果（出错或回答格式不对）。"
+    en: "The model didn't return a usable suggestion (error or malformed answer)."
+    ja: "ペルソナに合うセグメントの提案で、モデルが使える結果を返しませんでした（エラーまたは形式不正）。"
+  action:
+    zh: "稍后重试，或直接从人群列表里选。"
+    en: "Try again later, or pick from the segment list."
+    ja: "しばらくしてから再試行するか、一覧から選んでください。"
+- code: onsite_site_not_url
+  kind: api
+  status: 400
+  source: server/onsite/sitecheck.ts
+  troubleshoot: null
+  meaning:
+    zh: "这条站内触达投在 Kumi 落地页上：没有客户站网址，不用检测追踪代码，也不能填客户站网址。"
+    en: "This on-site message runs on Kumi landing pages: it has no website URL to check and doesn't take one."
+    ja: "この Web 接客は Kumi のランディングページに配信します。自社サイトの URL は不要で、確認もしません。"
+  action:
+    zh: "Kumi 页的追踪代码由 Kumi 注入，看前提检查即可。"
+    en: "Kumi injects the tracking code on Kumi pages; check the prerequisites instead."
+    ja: "Kumi ページのトラッキングコードは Kumi が挿入します。前提チェックを確認してください。"
+- code: onsite_site_url_required
+  kind: api
+  status: 400
+  source: server/onsite/rules.ts
+  troubleshoot: null
+  meaning:
+    zh: "把投放页面换成客户站地址时，这条还没有用来检测追踪代码的网址。"
+    en: "Switching to website pages needs a page URL to check for the tracking code."
+    ja: "自社サイトのアドレスに切り替えるには、トラッキングコードを確認するページ URL が必要です。"
+  action:
+    zh: "同时带上 siteUrl。"
+    en: "Send siteUrl in the same request."
+    ja: "同じリクエストで siteUrl を送ってください。"
+- code: onsite_site_check_throttled
+  kind: api
+  status: 429
+  source: server/onsite/sitecheck.ts
+  troubleshoot: null
+  meaning:
+    zh: "同一条站内触达检测追踪代码太频繁（每分钟 6 次）；details.retryAfter 是还要等几秒。"
+    en: "Tracking-code checks for this message are too frequent (6 per minute); details.retryAfter is the wait in seconds."
+    ja: "この Web 接客のトラッキングコード確認が多すぎます（1 分に 6 回まで）。details.retryAfter が待ち秒数です。"
+  action:
+    zh: "等 retryAfter 秒后再检测。"
+    en: "Wait retryAfter seconds, then check again."
+    ja: "retryAfter 秒待ってから確認してください。"
+- code: onsite_site_private
+  kind: api
+  status: 400
+  source: server/onsite/sitecheck.ts
+  troubleshoot: null
+  meaning:
+    zh: "客户站网址解析到本地或内网地址：Kumi 不会去访问它（与读网页同一条安全规则），一个请求都不发。"
+    en: "The website URL resolves to a local or private address; Kumi won't visit it (same safety rule as web reading) and sends no request."
+    ja: "自社サイトの URL がローカルまたは社内ネットワークに解決されます。Kumi はアクセスしません（Web 読み込みと同じ安全ルール）。"
+  action:
+    zh: "填写公开可访问的页面网址。"
+    en: "Enter a publicly reachable page URL."
+    ja: "公開されているページの URL を入力してください。"
+- code: onsite_site_changed
+  kind: api
+  status: 409
+  source: server/onsite/sitecheck.ts
+  troubleshoot: null
+  meaning:
+    zh: "检测或标记期间这条的客户站网址被改了，这次结果作废。"
+    en: "The website URL changed during the check, so this result was discarded."
+    ja: "確認中に自社サイトの URL が変更されたため、今回の結果は破棄されました。"
+  action:
+    zh: "刷新后按新的网址重新检测。"
+    en: "Refresh and check the new URL."
+    ja: "再読み込みして新しい URL で確認してください。"
+- code: onsite_rules_mixed_pages
+  kind: api
+  status: 400
+  source: server/onsite/rules.ts
+  troubleshoot: null
+  meaning:
+    zh: "一条站内触达的页面规则混了 Kumi 落地页与客户站地址：一条只投一种。"
+    en: "The page rules mix Kumi landing pages and website addresses; one message targets one kind."
+    ja: "ページ条件に Kumi のランディングページと自社サイトのアドレスが混在しています。1 つの Web 接客は 1 種類だけです。"
+  action:
+    zh: "拆成两条，或只留一种页面。"
+    en: "Split it into two messages, or keep one kind of page."
+    ja: "2 つに分けるか、1 種類のページだけにしてください。"
+- code: onsite_rules_exclude_kumi
+  kind: api
+  status: 400
+  source: server/onsite/rules.ts
+  troubleshoot: null
+  meaning:
+    zh: "排除地址只用于客户站；投到 Kumi 落地页时按页面精确投放，不收排除。"
+    en: "Exclusions only apply to website targets; Kumi landing pages are targeted exactly."
+    ja: "除外アドレスは自社サイトだけに使えます。Kumi のランディングページはページ単位で正確に配信します。"
+  action:
+    zh: "去掉 exclude。"
+    en: "Remove exclude."
+    ja: "exclude を外してください。"
+- code: onsite_rules_page_event_site
+  kind: api
+  status: 400
+  source: server/onsite/rules.ts
+  troubleshoot: null
+  meaning:
+    zh: "出现时机「页面里发生某件事」只用于 Kumi 落地页（Kumi 往页面里注入触发代码）；客户站不能用。"
+    en: "The “when something happens on the page” trigger only works on Kumi landing pages (Kumi injects the trigger code)."
+    ja: "「ページで何かが起きたとき」は Kumi のランディングページでのみ使えます（Kumi がトリガーコードを挿入します）。"
+  action:
+    zh: "换成秒数 / 滚动 / 想离开 / 无操作，或投到 Kumi 落地页。"
+    en: "Use seconds / scroll / exit intent / inactivity, or target a Kumi landing page."
+    ja: "秒数 / スクロール / 離脱 / 無操作に変えるか、Kumi のランディングページに配信してください。"
+- code: onsite_rules_duplicate_page
+  kind: api
+  status: 400
+  source: server/onsite/rules.ts
+  troubleshoot: null
+  meaning:
+    zh: "页面规则里同一条写了两次。"
+    en: "The same page rule appears twice."
+    ja: "同じページ条件が 2 回あります。"
+  action:
+    zh: "去掉重复的那条。"
+    en: "Remove the duplicate."
+    ja: "重複を削除してください。"
+- code: onsite_rules_bad_url
+  kind: api
+  status: 400
+  source: server/onsite/rules.ts
+  troubleshoot: null
+  meaning:
+    zh: "「等于」「开头是」的地址不完整（要以 http(s):// 开头）；params.value 是那条地址。"
+    en: "An “equals” or “starts with” address isn't a full URL (must start with http(s)://); params.value is the address."
+    ja: "「一致」「前方一致」のアドレスが完全ではありません（http(s):// で始まる必要があります）。params.value が該当アドレスです。"
+  action:
+    zh: "写完整地址；只想按片段匹配时用「包含」。"
+    en: "Write the full URL, or use “contains” for a fragment."
+    ja: "完全なアドレスにするか、部分一致には「含む」を使ってください。"
+- code: onsite_rules_placement
+  kind: api
+  status: 400
+  source: server/onsite/rules.ts
+  troubleshoot: null
+  meaning:
+    zh: "位置与形式对不上：弹窗只能在中间或右下角，悬浮条只能在顶部或底部。"
+    en: "The placement doesn't fit the format: popups go center or bottom right, sticky bars top or bottom."
+    ja: "位置が形式に合いません。ポップアップは中央か右下、固定バーは上部か下部です。"
+  action:
+    zh: "按形式选位置。"
+    en: "Pick a placement that fits the format."
+    ja: "形式に合った位置を選んでください。"
+- code: onsite_rules_bad_time
+  kind: api
+  status: 400
+  source: server/onsite/rules.ts
+  troubleshoot: null
+  meaning:
+    zh: "排期的时间不是合法的当地时间（YYYY-MM-DDTHH:mm）；params.value 是那个值。"
+    en: "A schedule time isn't a valid local time (YYYY-MM-DDTHH:mm); params.value is the value."
+    ja: "スケジュールの日時が正しい現地時刻（YYYY-MM-DDTHH:mm）ではありません。params.value が該当値です。"
+  action:
+    zh: "按档案时区写 YYYY-MM-DDTHH:mm。"
+    en: "Use YYYY-MM-DDTHH:mm in the profile's time zone."
+    ja: "プロファイルのタイムゾーンで YYYY-MM-DDTHH:mm と書いてください。"
+- code: onsite_rules_end_before_start
+  kind: api
+  status: 400
+  source: server/onsite/rules.ts
+  troubleshoot: null
+  meaning:
+    zh: "排期的结束时间不晚于开始时间。"
+    en: "The schedule's end isn't later than its start."
+    ja: "スケジュールの終了が開始より後になっていません。"
+  action:
+    zh: "把结束时间改到开始之后，或不设结束。"
+    en: "Move the end after the start, or leave it open."
+    ja: "終了を開始より後にするか、終了を設定しないでください。"
+- code: onsite_live_edit
+  kind: api
+  status: 409
+  source: server/onsite/rules.ts
+  troubleshoot: null
+  meaning:
+    zh: "这条站内触达正在投放（或发布中 / 更新中）：人群、页面、规则不能直接改，改动影响真实访客，要走「更新投放」确认卡。"
+    en: "This message is running (or publishing / updating); audience, pages and rules can't be edited directly because changes affect real visitors — use the Update delivery confirmation card."
+    ja: "この Web 接客は配信中（または公開中 / 更新中）です。実際の訪問者に影響するため、セグメント・ページ・ルールは「配信を更新」の確認カードから変更してください。"
+  action:
+    zh: "用「更新投放」；或先停止再改。"
+    en: "Use Update delivery, or stop it first."
+    ja: "「配信を更新」を使うか、先に停止してください。"
+- code: onsite_stale
+  kind: api
+  status: 409
+  source: server/onsite/rules.ts
+  troubleshoot: null
+  meaning:
+    zh: "读到之后这条站内触达被别人改过（或已开始发布），这次改动没写。"
+    en: "The message changed (or started publishing) since you read it, so this change wasn't saved."
+    ja: "読み込んだ後にこの Web 接客が変更された（または公開が始まった）ため、今回の変更は保存されていません。"
+  action:
+    zh: "刷新后再改（带新的 baseUpdatedAt）。"
+    en: "Refresh and edit again with the new baseUpdatedAt."
+    ja: "再読み込みして新しい baseUpdatedAt で変更してください。"
+- code: onsite_persona_duplicate
+  kind: api
+  status: 400
+  source: server/onsite/rules.ts
+  troubleshoot: null
+  meaning:
+    zh: "批量建站内触达时同一个画像选了两次（一个画像一条）。"
+    en: "The same persona was chosen twice in a batch (one message per persona)."
+    ja: "一括作成で同じペルソナが 2 回選ばれています（ペルソナごとに 1 件）。"
+  action:
+    zh: "每个画像只选一次。"
+    en: "Choose each persona once."
+    ja: "各ペルソナを 1 回だけ選んでください。"
+- code: onsite_close_required
+  kind: api
+  status: 400
+  source: server/onsite/creative.ts
+  troubleshoot: null
+  meaning:
+    zh: "站内触达的创意里没有右上角的关闭按钮（data-pt-id 为 pt-close、动作是关闭弹窗）。访客要能随时关掉弹窗，这个按钮不能删、不能改成别的动作。"
+    en: "The on-site message's creative has no close button (data-pt-id pt-close with the close-popup action). Visitors must be able to close the popup, so it can't be deleted or given another action."
+    ja: "Web 接客のクリエイティブに右上の閉じるボタン（data-pt-id が pt-close で、動作がポップアップを閉じる）がありません。訪問者がいつでも閉じられるよう、削除や別の動作への変更はできません。"
+  action:
+    zh: "保留关闭按钮（可改样式与位置），再保存。"
+    en: "Keep the close button (its style and position can change) and save again."
+    ja: "閉じるボタンを残して（スタイルと位置は変更可）保存し直してください。"
+- code: onsite_component_not_allowed
+  kind: api
+  status: 400
+  source: server/onsite/creative.ts
+  troubleshoot: null
+  meaning:
+    zh: "创意里用了弹窗组件集以外的东西（视频、图形、选项卡、轮播、倒计时、页内表单、组件库里的组件、iframe 或多个区块）；details.what 是哪一种，details.ptId 是哪个元素。"
+    en: "The creative uses something outside the popup component set (video, shapes, tabs, carousel, countdown, page form, a library component, an iframe or several sections); details.what says which and details.ptId where."
+    ja: "クリエイティブにポップアップで使えない要素（動画、図形、タブ、カルーセル、カウントダウン、ページ内フォーム、コンポーネントライブラリの部品、iframe、複数セクション）があります。details.what が種類、details.ptId が要素です。"
+  action:
+    zh: "只用标题、正文、图片、按钮、优惠码、Kumi 表单和容器。"
+    en: "Use only headings, body text, images, buttons, coupons, a Kumi form and containers."
+    ja: "見出し、本文、画像、ボタン、クーポン、Kumi フォーム、コンテナだけを使ってください。"
+- code: onsite_invalid_creative
+  kind: api
+  status: 400
+  source: server/onsite/creative.ts
+  troubleshoot: null
+  meaning:
+    zh: "创意不是弹窗画布的文档格式，或没通过 v4 校验（脚本、内联样式、视口单位、结构等）；details.rule 是哪一条。"
+    en: "The creative isn't in the popup canvas format, or fails v4 validation (scripts, inline styles, viewport units, structure…); details.rule says which."
+    ja: "クリエイティブがポップアップキャンバスの形式ではないか、v4 の検証（スクリプト、インラインスタイル、ビューポート単位、構造など）を通過していません。details.rule が該当ルールです。"
+  action:
+    zh: "在编辑器里改，或按 details.rule 改正后再交。"
+    en: "Edit it in the editor, or fix what details.rule points to and submit again."
+    ja: "エディターで編集するか、details.rule に沿って直してから送り直してください。"
+- code: onsite_creative_unreadable
+  kind: api
+  status: 500
+  source: server/onsite/creative.ts
+  troubleshoot: null
+  meaning:
+    zh: "这条站内触达存下的创意（或要撤回到的那一版）读不出来。"
+    en: "The stored creative of this on-site message (or the version to undo to) can't be read."
+    ja: "この Web 接客の保存済みクリエイティブ（または戻したいバージョン）を読み込めません。"
+  action:
+    zh: "联系平台管理员。"
+    en: "Contact your platform admin."
+    ja: "プラットフォーム管理者に連絡してください。"
+- code: onsite_create_elsewhere
+  kind: api
+  status: 400
+  source: server/onsite/creative.ts
+  troubleshoot: null
+  meaning:
+    zh: "站内触达不用 module_create 建。"
+    en: "On-site messages aren't created with module_create."
+    ja: "Web 接客は module_create では作成しません。"
+  action:
+    zh: "在资产库「新建 › 站内触达」或从本体人群、企划画像出发新建。"
+    en: "Create one from “New › On-site messaging” in the asset library, or from an ontology segment or plan persona."
+    ja: "アセットライブラリの「新規作成 › Web 接客」か、オントロジーのセグメントや企画のペルソナから作成してください。"
+- code: onsite_publish_elsewhere
+  kind: api
+  status: 400
+  source: server/onsite/creative.ts
+  troubleshoot: null
+  meaning:
+    zh: "站内触达的发布不经 module_publish：发布、更新投放、停止都有自己的确认卡。"
+    en: "On-site messages aren't published via module_publish; publishing, updating delivery and stopping each have their own confirmation card."
+    ja: "Web 接客は module_publish では公開しません。公開・配信の更新・停止にはそれぞれ確認カードがあります。"
+  action:
+    zh: "在站内触达的编辑页右上角「发布…」。"
+    en: "Use “Publish…” at the top right of the on-site message's editor page."
+    ja: "Web 接客の編集ページ右上の「公開…」を使ってください。"
+- code: onsite_ai_no_model
+  kind: api
+  status: 409
+  source: server/onsite/generate.ts
+  troubleshoot: null
+  meaning:
+    zh: "生成站内触达草稿时，工作空间还没有能用的模型连接。"
+    en: "The workspace has no usable model connection for generating the on-site message draft."
+    ja: "Web 接客の下書きを生成するためのモデル接続がワークスペースにありません。"
+  action:
+    zh: "在设置里连一个模型后重试。"
+    en: "Connect a model in Settings and retry."
+    ja: "設定でモデルを接続してから再試行してください。"
+- code: onsite_ai_failed
+  kind: api
+  status: 502
+  source: server/onsite/generate.ts
+  troubleshoot: null
+  meaning:
+    zh: "生成站内触达草稿时模型没回答（超时、出错）。什么都没写。"
+    en: "The model didn't answer while generating the on-site message draft (timeout or error). Nothing was written."
+    ja: "Web 接客の下書き生成中にモデルが応答しませんでした（タイムアウトやエラー）。何も書き込んでいません。"
+  action:
+    zh: "重试。"
+    en: "Retry."
+    ja: "再試行してください。"
+- code: onsite_ai_invalid
+  kind: api
+  status: 502
+  source: server/onsite/generate.ts
+  troubleshoot: null
+  meaning:
+    zh: "AI 交的草稿两次都不合格（依据引用了不存在的对象、文案超长、位置或规则建议不对……）；details.problems 是哪几处。什么都没写。"
+    en: "The AI draft failed validation twice (evidence cited objects that don't exist, copy too long, wrong position or rule suggestion…); details.problems lists them. Nothing was written."
+    ja: "AI の下書きが 2 回とも基準を満たしませんでした（存在しないオブジェクトを根拠にした、文案が長すぎる、位置やルール提案が不正など）。details.problems が該当箇所です。何も書き込んでいません。"
+  action:
+    zh: "重试；一直不行时补充一句话说明再生成。"
+    en: "Retry; if it keeps failing, add a sentence of guidance and generate again."
+    ja: "再試行してください。続く場合はひと言補足を入れて生成し直してください。"
+- code: onsite_position_in_rules
+  kind: api
+  status: 400
+  source: server/onsite/creative.ts
+  troubleshoot: null
+  meaning:
+    zh: "弹窗 / 悬浮条的位置是投放规则的一项（rules.placement，冲突检查按它判）：不在 frame 里改，或给的位置与这一条的形式对不上（弹窗 center / bottom_right，悬浮条 top / bottom）。"
+    en: "The popup / sticky bar position is part of the delivery rules (rules.placement, used by the conflict check): it isn't changed in frame, or the given position doesn't fit this format (popup center / bottom_right, sticky bar top / bottom)."
+    ja: "ポップアップ／固定バーの位置は配信ルールの一部（rules.placement、競合チェックに使用）です。frame では変更しないか、指定した位置がこの形式に合っていません（ポップアップ center / bottom_right、固定バー top / bottom）。"
+  action:
+    zh: "用 module_edit 的 { placement } 改（写进投放规则，只在草稿 / 已停止），或改这条的投放规则（PUT /onsite-messages/:id/targeting）。"
+    en: "Use { placement } in module_edit (written to the delivery rules; draft / stopped only), or change the message's delivery rules (PUT /onsite-messages/:id/targeting)."
+    ja: "module_edit の { placement } で変更する（配信ルールに書き込み、下書き／停止中のみ）か、配信ルール（PUT /onsite-messages/:id/targeting）を変更してください。"
+- code: onsite_rules_host_not_covered
+  kind: api
+  status: 400
+  source: server/onsite/rules.ts
+  troubleshoot: null
+  meaning:
+    zh: "规则里「等于 / 开头是」地址的主机名不在这条所属档案的采集范围里（不是检测用网址的主机、不被档案采集域名覆盖、也不是绑了这个档案的域名）；details.host 是那个主机名。"
+    en: "An “equals” / “starts with” address in the rules is outside this message's profile tracking scope (not the check URL's host, not covered by the profile's tracking domains, not a domain bound to it); details.host is the host."
+    ja: "ルールの「一致 / 前方一致」アドレスのホストがこのプロファイルの計測範囲外です（確認用 URL のホストでも、計測ドメインの範囲でも、このプロファイルに紐づくドメインでもありません）。details.host がそのホストです。"
+  action:
+    zh: "在 Ptengine 档案设置里加上这个域名后再改，或换成采集范围里的地址。"
+    en: "Add the domain in the Ptengine profile settings first, or use an address within its tracking scope."
+    ja: "Ptengine のプロファイル設定でドメインを追加してから変更するか、計測範囲内のアドレスにしてください。"
+- code: onsite_suggest_throttled
+  kind: api
+  status: 429
+  source: server/onsite/audience.ts
+  troubleshoot: null
+  meaning:
+    zh: "同一个人对同一份企划请求画像推荐人群太频繁（10 分钟 20 次，跨节点）；details.retryAfter 是还要等几秒。"
+    en: "Segment suggestions for this plan were requested too often by the same person (20 per 10 minutes); details.retryAfter is the wait in seconds."
+    ja: "同じ人が同じ企画で提案を求めすぎています（10 分で 20 回まで）。details.retryAfter が待ち秒数です。"
+  action:
+    zh: "等 retryAfter 秒后再试，或直接从人群列表里选。"
+    en: "Wait retryAfter seconds, or pick from the segment list."
+    ja: "retryAfter 秒待つか、一覧から選んでください。"
+- code: onsite_sticky_slot_taken
+  kind: api
+  status: 409
+  source: server/onsite/rules.ts
+  troubleshoot: null
+  meaning:
+    zh: "同一页的同一位置已经有一条悬浮条在投放（details.with 是那一条）：同一位置只能有一条。前提检查里同名原因码给「换位置」；发布编排在转进发布中后复查，两条同时发布时都会被拦下。"
+    en: "A sticky bar is already running in the same position on the same page (details.with); only one fits a position. Prerequisites report the same code with a change-position action; publishing re-checks after entering publishing, so two simultaneous publishes are both stopped."
+    ja: "同じページの同じ位置で固定バーが配信中です（details.with）。1 つの位置に 1 つだけです。前提チェックでも同じコードで「位置を変更」を示し、公開処理でも公開中に移った後に再確認します。"
+  action:
+    zh: "换个位置（顶部 / 底部），或先停掉占位的那一条。"
+    en: "Pick the other position (top / bottom), or stop the one occupying it."
+    ja: "別の位置（上部 / 下部）にするか、先に配信中のものを停止してください。"
+- code: onsite_plan_campaign_limit
+  kind: api
+  status: 409
+  source: server/integrations/ptengine/engage/onsite.ts
+  troubleshoot: null
+  meaning:
+    zh: "档案的 Ptengine 套餐里施策数已经用满（或不含站内触达）：Ptengine 建 / 改投放记录时回了 PTX_PACKAGE_LIMIT_ERROR。前提检查里同名原因码在还没建记录时提前给出。"
+    en: "The profile's Ptengine plan has used up its campaigns (or doesn't include on-site messaging): Ptengine answered PTX_PACKAGE_LIMIT_ERROR when creating / changing the delivery record. Prerequisites report the same code earlier when no record exists yet."
+    ja: "プロファイルの Ptengine プランで施策数の上限に達しています（または Web 接客が含まれていません）。配信記録の作成・変更時に Ptengine が PTX_PACKAGE_LIMIT_ERROR を返しました。記録がまだない場合は前提チェックでも同じコードを先に示します。"
+  action:
+    zh: "在 Ptengine 升级套餐或停掉不用的施策，再重新检查、重试。"
+    en: "Upgrade the plan or stop unused campaigns in Ptengine, then recheck and retry."
+    ja: "Ptengine でプランをアップグレードするか、使っていない施策を停止してから再チェック・再試行してください。"
+- code: onsite_engage_forbidden
+  kind: api
+  status: 403
+  source: server/integrations/ptengine/engage/onsite.ts
+  troubleshoot: null
+  meaning:
+    zh: "你在 Ptengine 档案里的角色不能发布 / 停止站内触达（要 Owner、Admin 或 Publisher）。"
+    en: "Your role in the Ptengine profile can't publish / stop on-site messages (needs Owner, Admin or Publisher)."
+    ja: "Ptengine プロファイルでのロールでは Web 接客を公開・停止できません（Owner、Admin、Publisher が必要）。"
+  action:
+    zh: "请档案的管理者在 Ptengine 里给你相应角色，或请有权限的人操作。"
+    en: "Ask the profile's admin to grant you a suitable role in Ptengine, or have someone with access do it."
+    ja: "プロファイルの管理者に Ptengine で適切なロールを付与してもらうか、権限のある人に操作を依頼してください。"
+- code: onsite_engage_not_found
+  kind: api
+  status: 404
+  source: server/integrations/ptengine/engage/onsite.ts
+  troubleshoot: null
+  meaning:
+    zh: "Ptengine 档案里找不到这条站内触达的投放记录（可能在 Ptengine 里被删了）。同步时遇到会把这条转成已停止并写明原因。"
+    en: "The on-site message's delivery record wasn't found in the Ptengine profile (it may have been deleted in Ptengine). Sync turns the message stopped with that reason."
+    ja: "Ptengine プロファイルにこの Web 接客の配信記録が見つかりません（Ptengine で削除された可能性があります）。同期時は停止中にして理由を記録します。"
+  action:
+    zh: "确认 Ptengine 里的情况；要再投放就重新发布（会建新的记录）。"
+    en: "Check the state in Ptengine; to deliver again, publish again (a new record is created)."
+    ja: "Ptengine の状況を確認してください。再度配信する場合はもう一度公開します（新しい記録を作成します）。"
+- code: onsite_engage_unavailable
+  kind: api
+  status: 502
+  source: server/integrations/ptengine/engage/onsite.ts
+  troubleshoot: null
+  meaning:
+    zh: "Ptengine 这次没有完成这一步（5xx、超时、限流或回答不完整）。编排停在这一步，访客看到的不受影响。"
+    en: "Ptengine didn't complete this step this time (5xx, timeout, rate limit or incomplete reply). The orchestration stopped at this step; what visitors see is unaffected."
+    ja: "今回は Ptengine がこのステップを完了しませんでした（5xx、タイムアウト、レート制限、応答不完全）。処理はこのステップで止まり、訪問者への表示には影響しません。"
+  action:
+    zh: "稍后点「重试」，从这一步接着做（不会重复建）。"
+    en: "Click Retry later; it resumes from this step without creating duplicates."
+    ja: "しばらくしてから「再試行」を押してください。このステップから続行し、重複は作成しません。"
+- code: onsite_engage_rejected
+  kind: api
+  status: 409
+  source: server/integrations/ptengine/engage/onsite.ts
+  troubleshoot: null
+  meaning:
+    zh: "Ptengine 没有接受这一步（details.ptengineCode / message 是 Ptengine 的原因）。"
+    en: "Ptengine rejected this step (details.ptengineCode / message carry Ptengine's reason)."
+    ja: "Ptengine がこのステップを受け付けませんでした（details.ptengineCode / message が Ptengine 側の理由です）。"
+  action:
+    zh: "按原因处理后重试；处理不了的联系平台管理员。"
+    en: "Fix per the reason and retry; contact a platform admin if you can't."
+    ja: "理由に沿って対応してから再試行してください。対応できない場合はプラットフォーム管理者に連絡してください。"
+- code: onsite_engage_mismatch
+  kind: api
+  status: 409
+  source: server/integrations/ptengine/engage/onsite.ts
+  troubleshoot: null
+  meaning:
+    zh: "Ptengine 里的投放记录和 Kumi 记着的对不上（档案、记录 id、回包），为避免写错没有写入。"
+    en: "The Ptengine delivery record doesn't match what Kumi has (profile, record id, reply), so nothing was written to avoid a wrong write."
+    ja: "Ptengine の配信記録が Kumi の記録と一致しない（プロファイル、記録 ID、応答）ため、誤った書き込みを避けて何も書き込みませんでした。"
+  action:
+    zh: "刷新后重试；反复出现请联系平台管理员。"
+    en: "Refresh and retry; contact a platform admin if it keeps happening."
+    ja: "再読み込みしてから再試行してください。繰り返す場合はプラットフォーム管理者に連絡してください。"
+- code: onsite_engage_missing
+  kind: api
+  status: 409
+  source: server/integrations/ptengine/engage/onsite.ts
+  troubleshoot: null
+  meaning:
+    zh: "这条站内触达还没有在 Ptengine 里建投放记录，不能做依赖记录的这一步。"
+    en: "This on-site message has no delivery record in Ptengine yet, so this record-dependent step can't run."
+    ja: "この Web 接客はまだ Ptengine に配信記録がないため、記録が必要なこのステップは実行できません。"
+  action:
+    zh: "先发布。"
+    en: "Publish first."
+    ja: "先に公開してください。"
+- code: onsite_schedule_rejected
+  kind: api
+  status: 409
+  source: server/integrations/ptengine/engage/onsite.ts
+  troubleshoot: null
+  meaning:
+    zh: "Ptengine 没有接受排期发布（saveAndScheduleEngageV4 回 false：开始 / 结束时间不对，或弹窗内容缺了）。"
+    en: "Ptengine didn't accept the scheduled publish (saveAndScheduleEngageV4 returned false: wrong start / end time, or missing popup content)."
+    ja: "Ptengine が予約公開を受け付けませんでした（saveAndScheduleEngageV4 が false：開始・終了時刻が正しくないか、ポップアップの内容が不足）。"
+  action:
+    zh: "在「投放」里检查排期后重试。"
+    en: "Check the schedule under Delivery, then retry."
+    ja: "「配信」でスケジュールを確認してから再試行してください。"
+- code: onsite_engage_live
+  kind: api
+  status: 409
+  source: server/integrations/ptengine/engage/onsite.ts
+  troubleshoot: null
+  meaning:
+    zh: "要删的 Ptengine 记录还在投放（只删草稿 / 已停止的）。"
+    en: "The Ptengine record to delete is still delivering (only drafts / stopped records are deleted)."
+    ja: "削除しようとした Ptengine の記録はまだ配信中です（下書き・停止中の記録のみ削除します）。"
+  action:
+    zh: "先停止，再删除。"
+    en: "Stop it first, then delete."
+    ja: "先に停止してから削除してください。"
+- code: ptengine_onsite_write_off
+  kind: api
+  status: 409
+  source: server/integrations/ptengine/proxy.ts
+  troubleshoot: null
+  meaning:
+    zh: "这个 Kumi 还没打开「发布站内触达到 Ptengine」（开关 PTENGINE_ONSITE_WRITE 关着），没有调用 Ptengine 的任何写接口。"
+    en: "Publishing on-site messages to Ptengine isn't turned on for this Kumi (PTENGINE_ONSITE_WRITE is off); no Ptengine write endpoint was called."
+    ja: "この Kumi では「Web 接客を Ptengine に公開」がまだ有効になっていません（PTENGINE_ONSITE_WRITE がオフ）。Ptengine の書き込み API は一切呼び出していません。"
+  action:
+    zh: "请平台管理员按上线清单在测试环境验证后打开开关；在此之前可以编辑草稿。"
+    en: "Ask a platform admin to turn the switch on after verifying in the test environment per the launch checklist. Until then you can still edit drafts."
+    ja: "リリースチェックリストに沿ってテスト環境で検証したうえで、プラットフォーム管理者にスイッチを有効にしてもらってください。それまでも下書きは編集できます。"
+- code: onsite_busy
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "这条站内触达正在发布 / 更新投放 / 停止（或刚被别处改了），这一步现在不能做；发布与更新进行中也不能改创意。"
+    en: "This on-site message is being published / updated / stopped (or was just changed elsewhere), so this can't run now; the creative can't be edited during a publish or update."
+    ja: "この Web 接客は公開・配信の更新・停止の途中（または別の場所で変更された直後）のため、今はこの操作ができません。公開・更新の間はクリエイティブも編集できません。"
+  action:
+    zh: "等这一次做完（看进度）再操作。"
+    en: "Wait for it to finish (see progress), then try again."
+    ja: "完了を待って（進捗を確認して）から操作してください。"
+- code: onsite_goal_gone
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "投放规则里选的 Ptengine 转化目标在档案里已经不在了。"
+    en: "The Ptengine conversion goal chosen in the rules no longer exists in the profile."
+    ja: "ルールで選んだ Ptengine のコンバージョン目標がプロファイルにもうありません。"
+  action:
+    zh: "在「投放」里重新选目标。"
+    en: "Choose the goal again under Delivery."
+    ja: "「配信」で目標を選び直してください。"
+- code: onsite_goal_unmapped
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "目标是 Kumi 表单提交，但档案里没有以事件 kumi_form_submit 触发的转化目标（4.0 记录只能绑档案的目标）。details.goals 是可改选的已有目标。"
+    en: "The goal is Kumi form submission, but the profile has no conversion goal triggered by event kumi_form_submit (4.0 records only bind profile goals). details.goals lists existing goals to pick from."
+    ja: "目標が Kumi フォーム送信ですが、プロファイルにイベント kumi_form_submit で計測する目標がありません（4.0 の記録はプロファイルの目標のみ紐づけ可能）。details.goals は選び直せる既存の目標です。"
+  action:
+    zh: "在 Ptengine 建一个这样的目标，或在「投放」里换成已有目标。"
+    en: "Create such a goal in Ptengine, or switch to an existing goal under Delivery."
+    ja: "Ptengine で該当する目標を作成するか、「配信」で既存の目標に切り替えてください。"
+- code: onsite_revert_unavailable
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "找不到上一次生效的完整内容，放弃更新时没法把 Ptengine 恢复过去。"
+    en: "The last live content can't be found, so discarding the update can't restore Ptengine."
+    ja: "前回反映された内容が見つからないため、更新の取り消しで Ptengine を元に戻せません。"
+  action:
+    zh: "重试这次更新，或停止这条站内触达。"
+    en: "Retry this update, or stop the on-site message."
+    ja: "今回の更新を再試行するか、この Web 接客を停止してください。"
+- code: onsite_plan_changed
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "确认之后、开始之前，确认卡上的内容变了（创意修订号、人群、规则或名称），不按旧卡执行。details.plan 是新的确认卡。"
+    en: "Between confirming and starting, the card changed (creative revision, audience, rules or name), so Kumi didn't run from the old card. details.plan is the new card."
+    ja: "確定してから開始するまでに、カードの内容（クリエイティブの版、オーディエンス、ルール、名前）が変わったため、古いカードでは実行しませんでした。details.plan が新しい確認カードです。"
+  action:
+    zh: "看一遍新的确认卡，再用它的 fingerprint 确认。"
+    en: "Review the new card and confirm with its fingerprint."
+    ja: "新しい確認カードを確認し、その fingerprint で確定してください。"
+- code: onsite_creative_empty
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "还没有写创意（弹窗还是空白骨架），不发布。"
+    en: "No creative yet (the popup is still the blank skeleton), so it isn't published."
+    ja: "クリエイティブがまだありません（ポップアップが空のひな形のまま）のため、公開しません。"
+  action:
+    zh: "在编辑器里写好弹窗内容，或让 AI 生成草稿。"
+    en: "Write the popup content in the editor, or let AI draft it."
+    ja: "エディタでポップアップの内容を作成するか、AI に下書きを作らせてください。"
+- code: onsite_creative_blocked
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "弹窗没通过发布前检查（details.items 是阻止项：大小上限、外链图片、脚本、关闭按钮、组件集、手机全屏遮罩……）。"
+    en: "The popup failed the pre-publish check (details.items lists blockers: size limit, external images, scripts, close button, component set, full-screen mobile mask…)."
+    ja: "ポップアップが公開前チェックを通過していません（details.items が阻止項目：サイズ上限、外部画像、スクリプト、閉じるボタン、コンポーネント、スマホの全画面マスク…）。"
+  action:
+    zh: "在编辑器的「检查」里逐项处理。"
+    en: "Fix each item under Check in the editor."
+    ja: "エディタの「チェック」で各項目に対応してください。"
+- code: onsite_login_required
+  kind: api
+  status: 403
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "发布、更新投放、停止站内触达要登录 Kumi 使用，不接受 API Key（会写 Ptengine）。"
+    en: "Publishing, updating and stopping on-site messages require signing in to Kumi; API keys aren't accepted (these write to Ptengine)."
+    ja: "Web 接客の公開・配信の更新・停止には Kumi へのログインが必要で、API キーは使えません（Ptengine に書き込むため）。"
+  action:
+    zh: "登录后在界面或对话里操作。"
+    en: "Sign in and do it from the UI or a conversation."
+    ja: "ログインして画面または会話から操作してください。"
+- code: onsite_batch_invalid
+  kind: api
+  status: 400
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "一次发布要列 1–10 条不同的站内触达。"
+    en: "A batch publish must list 1–10 distinct on-site messages."
+    ja: "一度の公開では異なる Web 接客を 1〜10 件指定してください。"
+  action:
+    zh: "改 ids 后重试。"
+    en: "Fix ids and retry."
+    ja: "ids を修正して再試行してください。"
+- code: onsite_not_draft
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "这条已经在投放（或已排期），不能再「发布」。"
+    en: "This one is already live (or scheduled), so it can't be published again."
+    ja: "この配信はすでに配信中（または予約中）のため、再度公開できません。"
+  action:
+    zh: "改动走「更新投放」；要停就「停止」。"
+    en: "Deliver changes with Update delivery; use Stop to stop it."
+    ja: "変更は「配信を更新」で、止めるには「停止」を使ってください。"
+- code: onsite_job_pending
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "上一次的发布 / 更新 / 停止停在了某一步，先处理它再做别的。"
+    en: "The last publish / update / stop stopped at a step; handle it before doing anything else."
+    ja: "前回の公開・更新・停止が途中で止まっています。先にそれに対応してください。"
+  action:
+    zh: "在进度里重试或放弃。"
+    en: "Retry or discard from the progress view."
+    ja: "進捗から再試行するか取り消してください。"
+- code: onsite_not_live
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "这条现在没有在投放（草稿 / 已停止），不能更新投放或停止。"
+    en: "This one isn't live right now (draft / stopped), so it can't be updated or stopped."
+    ja: "この配信は現在配信されていない（下書き・停止中）ため、更新・停止できません。"
+  action:
+    zh: "草稿与已停止的直接改，然后发布。"
+    en: "Edit drafts and stopped ones directly, then publish."
+    ja: "下書き・停止中のものは直接編集してから公開してください。"
+- code: onsite_no_changes
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "提议的和正在投放的一样，没有要更新的。"
+    en: "What's proposed is the same as what's live; there's nothing to update."
+    ja: "提案内容が配信中の内容と同じため、更新するものがありません。"
+  action:
+    zh: "先改创意或投放设置，再更新投放。"
+    en: "Change the creative or delivery settings first, then update."
+    ja: "先にクリエイティブや配信設定を変更してから更新してください。"
+- code: onsite_profile_no_edit
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "你对这条所属的 Ptengine 档案没有编辑权限，写 Ptengine 需要它（确认卡上的阻止项）。"
+    en: "You don't have edit access to this message's Ptengine profile, which writing to Ptengine requires (a blocker on the card)."
+    ja: "この配信の Ptengine プロファイルの編集権限がありません。Ptengine への書き込みに必要です（確認カードの阻止項目）。"
+  action:
+    zh: "请档案的所有者共享编辑权限，或请有权限的人操作。"
+    en: "Ask the profile owner to share edit access, or have someone with access do it."
+    ja: "プロファイルの所有者に編集権限を共有してもらうか、権限のある人に依頼してください。"
+- code: onsite_blocked
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "确认卡上有阻止项，没有开始。details.blocking 逐条写了原因。"
+    en: "The card has blockers, so nothing started. details.blocking lists each reason."
+    ja: "確認カードに阻止項目があるため開始しませんでした。details.blocking に理由が一つずつあります。"
+  action:
+    zh: "逐条处理后重新出卡再确认。"
+    en: "Fix each item, open the card again and confirm."
+    ja: "各項目に対応してからカードを開き直して確定してください。"
+- code: onsite_not_failed
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "现在没有停在某一步的发布 / 更新 / 停止，不用重试。"
+    en: "No publish / update / stop is stopped at a step, so there's nothing to retry."
+    ja: "途中で止まっている公開・更新・停止はないため、再試行は不要です。"
+  action:
+    zh: "刷新看最新状态。"
+    en: "Refresh to see the latest state."
+    ja: "再読み込みして最新の状態を確認してください。"
+- code: onsite_cannot_discard
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "现在不能放弃：Ptengine 里其实已经按这一份在投放，或这一步（停止、恢复、重新部署页面）只能重试。"
+    en: "Can't discard now: Ptengine is already delivering this version, or this step (stop, restore, page redeploy) can only be retried."
+    ja: "今は取り消せません：Ptengine ですでにこの内容で配信されているか、このステップ（停止・復元・ページの再デプロイ）は再試行のみ可能です。"
+  action:
+    zh: "点「重试」。"
+    en: "Click Retry."
+    ja: "「再試行」を押してください。"
+- code: onsite_discard_unknown
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "现在读不到 Ptengine 里这条的状态，不能确定访客看不到，所以不能放弃这次发布。"
+    en: "Can't read this message's status in Ptengine right now, so it can't be confirmed that visitors don't see it; the publish can't be discarded."
+    ja: "Ptengine での状態を今は読み取れず、訪問者に表示されていないか確認できないため、今回の公開は取りやめられません。"
+  action:
+    zh: "稍后再点「放弃」或「重试」；要立刻撤下就停止这条站内触达。"
+    en: "Try \"Discard\" or \"Retry\" again later; to take it down right away, stop the on-site message."
+    ja: "しばらくしてから「取りやめ」か「再試行」をもう一度押してください。すぐに取り下げる場合は Web 接客を停止してください。"
+- code: onsite_readback_mismatch
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "回读的 Ptengine 记录与 Kumi 写的不一致（details.fields：类型 / 人群 / 页面规则 / 出现时机 / 排期 / 两端信封……），补写一次仍不一致，没有开始投放。"
+    en: "The Ptengine record read back doesn't match what Kumi wrote (details.fields: type / audience / page rules / timing / schedule / both envelopes…), still after one rewrite, so delivery didn't start."
+    ja: "読み戻した Ptengine の記録が Kumi の書き込み内容と一致しません（details.fields：種類・オーディエンス・ページルール・表示タイミング・スケジュール・両端の内容…）。一度書き直しても一致しないため配信を開始していません。"
+  action:
+    zh: "稍后重试；反复出现请联系平台管理员。"
+    en: "Retry later; contact a platform admin if it keeps happening."
+    ja: "しばらくしてから再試行してください。繰り返す場合はプラットフォーム管理者に連絡してください。"
+- code: onsite_publish_not_live
+  kind: api
+  status: 502
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "发布 / 排期之后 Ptengine 里的状态不是投放中 / 已排期（details.status）。"
+    en: "After publishing / scheduling, the Ptengine status isn't live / scheduled (details.status)."
+    ja: "公開・予約の後、Ptengine の状態が配信中・予約中になっていません（details.status）。"
+  action:
+    zh: "稍后重试。"
+    en: "Retry later."
+    ja: "しばらくしてから再試行してください。"
+- code: onsite_pause_not_done
+  kind: api
+  status: 502
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "停止之后回读 Ptengine 仍在投放。"
+    en: "After stopping, Ptengine still reads as delivering."
+    ja: "停止後も Ptengine の状態が配信中のままです。"
+  action:
+    zh: "稍后重试。"
+    en: "Retry later."
+    ja: "しばらくしてから再試行してください。"
+- code: onsite_actor_gone
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "发起这一步的人已经不在工作空间里，后台不能以他的身份继续。"
+    en: "The person who started this is no longer in the workspace, so the background job can't continue as them."
+    ja: "この操作を開始した人がワークスペースにいないため、バックグラウンド処理を続行できません。"
+  action:
+    zh: "请有编辑权限的人点「重试」（以他的身份接着做）。"
+    en: "Have someone with edit access click Retry (it continues as them)."
+    ja: "編集権限を持つ人が「再試行」を押してください（その人として続行します）。"
+- code: onsite_sync_throttled
+  kind: api
+  status: 429
+  source: server/onsite/sync.ts
+  troubleshoot: null
+  meaning:
+    zh: "刚同步过，同一条每分钟只能手动同步一次（details.retryAfter）。"
+    en: "Just synced; each message can be synced manually once a minute (details.retryAfter)."
+    ja: "同期したばかりです。手動同期は 1 件につき 1 分に 1 回です（details.retryAfter）。"
+  action:
+    zh: "等 retryAfter 秒后再同步。"
+    en: "Sync again after retryAfter seconds."
+    ja: "retryAfter 秒後に再度同期してください。"
+- code: onsite_no_drift
+  kind: api
+  status: 409
+  source: server/onsite/sync.ts
+  troubleshoot: null
+  meaning:
+    zh: "Ptengine 里没有和 Kumi 不一样的地方，不用以 Ptengine 为准更新。"
+    en: "Nothing in Ptengine differs from Kumi, so there's nothing to adopt."
+    ja: "Ptengine と Kumi に違いがないため、Ptengine に合わせる必要はありません。"
+  action:
+    zh: "不用处理。"
+    en: "Nothing to do."
+    ja: "対応は不要です。"
+- code: onsite_drift_unadoptable
+  kind: api
+  status: 409
+  source: server/onsite/sync.ts
+  troubleshoot: null
+  meaning:
+    zh: "在 Ptengine 里的这些改动 Kumi 读不回来（details.fields：弹窗内容、目标、投放结构或认不出的条目），整笔没做。"
+    en: "Kumi can't read back these changes made in Ptengine (details.fields: popup content, goal, delivery structure or unrecognized entries), so nothing was changed."
+    ja: "Ptengine で行われた次の変更は Kumi に読み込めません（details.fields：ポップアップの内容・目標・配信の構成・認識できない項目）。何も変更していません。"
+  action:
+    zh: "用 Kumi 的设置重新发布（更新投放卡），或在 Ptengine 里改回去。"
+    en: "Republish with Kumi's settings (the update card), or change them back in Ptengine."
+    ja: "Kumi の設定で再公開する（更新カード）か、Ptengine で元に戻してください。"
+- code: workspace_onsite_live
+  kind: api
+  status: 409
+  source: server/workspace-delete.ts
+  troubleshoot: null
+  meaning:
+    zh: "工作空间里还有投放中的站内触达（details.items），删了工作空间就没人能停了。"
+    en: "The workspace still has live on-site messages (details.items); once the workspace is deleted, no one could stop them."
+    ja: "ワークスペースに配信中の Web 接客があります（details.items）。ワークスペースを削除すると誰も停止できなくなります。"
+  action:
+    zh: "先停止它们，再删除工作空间。"
+    en: "Stop them first, then delete the workspace."
+    ja: "先に停止してからワークスペースを削除してください。"
+- code: onsite_report_throttled
+  kind: api
+  status: 429
+  source: server/onsite/report.ts
+  troubleshoot: null
+  meaning:
+    zh: "刚刚刷新过这条站内触达的数据：每条每分钟只从 Ptengine 重新取一次（各节点合计）。"
+    en: "This message's data was just refreshed; each message re-fetches from Ptengine at most once a minute (across all servers)."
+    ja: "この Web 接客のデータはさきほど更新されました。Ptengine からの再取得は 1 件につき 1 分に 1 回までです（全サーバー合計）。"
+  action:
+    zh: "等 retryAfter 秒再刷新；平时 10 分钟内的数直接用缓存。"
+    en: "Wait retryAfter seconds; otherwise cached data from the last 10 minutes is used."
+    ja: "retryAfter 秒待ってから更新してください。通常は直近 10 分のキャッシュを使います。"
+- code: onsite_insights_throttled
+  kind: api
+  status: 429
+  source: server/onsite/insights.ts
+  troubleshoot: null
+  meaning:
+    zh: "刚刚让 AI 解读过这条站内触达：每条每分钟只解读一次（各节点合计）。"
+    en: "AI just analyzed this on-site message; each message can be analyzed at most once a minute (across all servers)."
+    ja: "この Web 接客はさきほど AI が分析しました。分析は 1 件につき 1 分に 1 回までです（全サーバー合計）。"
+  action:
+    zh: "等 retryAfter 秒再试；上一次的建议还在数据页签上。"
+    en: "Wait retryAfter seconds and try again; the previous suggestions are still on the Data tab."
+    ja: "retryAfter 秒待ってからもう一度お試しください。前回の提案はデータタブに残っています。"
+- code: onsite_period_invalid
+  kind: api
+  status: 400
+  source: server/onsite/api.ts
+  troubleshoot: null
+  meaning:
+    zh: "报告的 period 参数不对：只认 all、30d、7d。"
+    en: "The report's period parameter is invalid; only all, 30d and 7d are accepted."
+    ja: "レポートの period パラメーターが正しくありません。all・30d・7d のみ指定できます。"
+  action:
+    zh: "改成 all / 30d / 7d 之一，或不传（默认 all）。"
+    en: "Use all, 30d or 7d, or omit it (defaults to all)."
+    ja: "all / 30d / 7d のいずれかにするか、省略してください（既定は all）。"
+- code: onsite_learning_not_published
+  kind: api
+  status: 409
+  source: server/onsite/learning.ts
+  troubleshoot: null
+  meaning:
+    zh: "这条站内触达还没投放过，没有数据可以写成结论。"
+    en: "This on-site message hasn't been delivered yet, so there's no data to record as a learning."
+    ja: "この Web 接客はまだ配信されていないため、知見として記録できるデータがありません。"
+  action:
+    zh: "投放一段时间、有了曝光再记。"
+    en: "Record one after it has been delivered and has views."
+    ja: "配信して表示が出てから記録してください。"
+- code: onsite_learning_no_data
+  kind: api
+  status: 409
+  source: server/onsite/learning.ts
+  troubleshoot: null
+  meaning:
+    zh: "这条站内触达还没有曝光：没有数的结论没有用，不记。"
+    en: "This on-site message has no views yet; a learning without numbers isn't useful, so it isn't recorded."
+    ja: "この Web 接客にはまだ表示がありません。数値のない知見は役に立たないため記録しません。"
+  action:
+    zh: "等有了曝光再记；24 小时还没有曝光时先检查客户站的追踪代码。"
+    en: "Record it once there are views; if there are none after 24 hours, check the site's tracking code first."
+    ja: "表示が出てから記録してください。24 時間経っても表示がない場合は、まずサイトのトラッキングコードを確認してください。"
+- code: onsite_learning_small_sample
+  kind: api
+  status: 409
+  source: server/onsite/learning.ts
+  troubleshoot: null
+  meaning:
+    zh: "这条站内触达的曝光不到 100 人：数据太少，结论会被企划和以后的方案当依据，样本太少容易带偏，先不记。"
+    en: "Fewer than 100 people have seen this on-site message. Plans and future proposals rely on learnings, and a sample this small can mislead them, so it isn't recorded yet."
+    ja: "この Web 接客の表示が 100 人未満です。結論は企画や今後の提案の根拠になり、サンプルが少ないと誤った方向に導きかねないため、まだ記録しません。"
+  action:
+    zh: "曝光满 100 人后再记（数据页签上的「记一条结论…」会亮起来）。"
+    en: "Record it once 100 or more people have seen it (Record a learning… on the Data tab becomes available)."
+    ja: "表示が 100 人以上になってから記録してください（データタブの「結論を記録…」が使えるようになります）。"
+- code: onsite_learning_unavailable
+  kind: api
+  status: 502
+  source: server/onsite/learning.ts
+  troubleshoot: null
+  meaning:
+    zh: "这次没能从 Ptengine 取到数据，结论没记上（结论要冻结那一刻的数）。"
+    en: "Data couldn't be fetched from Ptengine this time, so the learning wasn't recorded (a learning freezes the numbers at that moment)."
+    ja: "今回は Ptengine からデータを取得できなかったため、知見は記録されませんでした（知見はその時点の数値を固定します）。"
+  action:
+    zh: "稍后在数据页签里重试「记一条结论」。"
+    en: "Retry “Record a learning” on the Data tab later."
+    ja: "あとで「データ」タブの「知見を記録」を再試行してください。"
+- code: onsite_learning_not_found
+  kind: api
+  status: 404
+  source: server/onsite/learning.ts
+  troubleshoot: null
+  meaning:
+    zh: "要删的这条结论不在了（可能已被别人删掉）。"
+    en: "The learning you're deleting no longer exists (someone may have deleted it)."
+    ja: "削除しようとした知見はもうありません（ほかの人が削除した可能性があります）。"
+  action:
+    zh: "刷新数据页签。"
+    en: "Refresh the Data tab."
+    ja: "「データ」タブを再読み込みしてください。"
+- code: onsite_insight_not_ready
+  kind: api
+  status: 409
+  source: server/onsite/insights.ts
+  troubleshoot: null
+  meaning:
+    zh: "这条站内触达还没有数据：AI 解读要等投放后有了曝光。"
+    en: "This on-site message has no data yet; AI review needs views after delivery starts."
+    ja: "この Web 接客にはまだデータがありません。AI の解説は配信後に表示が出てからです。"
+  action:
+    zh: "投放一段时间再让 AI 解读。"
+    en: "Ask for an AI review after it has been running for a while."
+    ja: "しばらく配信してから AI に解説を依頼してください。"
+- code: onsite_insight_unavailable
+  kind: api
+  status: 409
+  source: server/onsite/insights.ts
+  troubleshoot: null
+  meaning:
+    zh: "这次没能取到这条的数据（Ptengine 没回答、档案要重新连接或看不到档案），AI 解读没做。"
+    en: "This message's data couldn't be fetched (Ptengine didn't answer, the profile needs reconnecting, or you can't see the profile), so no AI review was done."
+    ja: "このメッセージのデータを取得できなかったため（Ptengine が応答しない、プロファイルの再接続が必要、またはプロファイルを閲覧できない）、AI の解説は行いませんでした。"
+  action:
+    zh: "按数据页签上的原因处理后再试。"
+    en: "Fix the cause shown on the Data tab, then try again."
+    ja: "「データ」タブに表示された原因に対応してから再試行してください。"
+- code: onsite_insight_not_found
+  kind: api
+  status: 404
+  source: server/onsite/insights.ts
+  troubleshoot: null
+  meaning:
+    zh: "要采用 / 撤回的这条建议不在了（已经换成新的解读，或还没采用就撤回）。"
+    en: "The suggestion you're applying or undoing no longer exists (replaced by a newer review, or undoing one that wasn't applied)."
+    ja: "反映 / 元に戻そうとした提案はもうありません（新しい解説に置き換わったか、反映していない提案を元に戻そうとしました）。"
+  action:
+    zh: "刷新数据页签再看。"
+    en: "Refresh the Data tab."
+    ja: "「データ」タブを再読み込みしてください。"
+- code: onsite_insight_adopted
+  kind: api
+  status: 409
+  source: server/onsite/insights.ts
+  troubleshoot: null
+  meaning:
+    zh: "这条建议已经采用过了。"
+    en: "This suggestion has already been applied."
+    ja: "この提案はすでに反映済みです。"
+  action:
+    zh: "不用处理；要还原就点「撤回」。"
+    en: "Nothing to do; click Undo to revert it."
+    ja: "対応は不要です。戻す場合は「元に戻す」をクリックしてください。"
+- code: onsite_insight_stale
+  kind: api
+  status: 409
+  source: server/onsite/insights.ts
+  troubleshoot: null
+  meaning:
+    zh: "建议要改的文字在建议之后又被改过：直接采用会盖掉后来的改动，所以拒绝。"
+    en: "The text the suggestion changes was edited after the suggestion; applying it would overwrite that edit, so it's refused."
+    ja: "提案が変更する文言は提案のあとに編集されています。そのまま反映すると後の編集を上書きしてしまうため拒否しました。"
+  action:
+    zh: "点「重新解读」按现在的内容再要建议。"
+    en: "Click “Review again” to get suggestions for the current content."
+    ja: "「もう一度解説」で今の内容に対する提案を受け取ってください。"
+- code: onsite_insight_live
+  kind: api
+  status: 409
+  source: server/onsite/insights.ts
+  troubleshoot: null
+  meaning:
+    zh: "这条正在投放：出现时机、人群的建议不能直接改，要走「更新投放」确认卡（details.input 是要改成的设置）。"
+    en: "This message is live; timing or audience suggestions can't be applied directly and must go through the Update delivery confirmation card (details.input holds the proposed settings)."
+    ja: "このメッセージは配信中です。表示タイミングやセグメントの提案はそのまま反映できず、「配信を更新」の確認カードが必要です（details.input が変更後の設定です）。"
+  action:
+    zh: "用 details.input 打开「更新投放」确认卡并确认。"
+    en: "Open the Update delivery card with details.input and confirm it."
+    ja: "details.input で「配信を更新」の確認カードを開いて確認してください。"
+- code: onsite_proposal_gone
+  kind: api
+  status: 404
+  source: server/onsite/proposals.ts
+  troubleshoot: null
+  meaning:
+    zh: "这张站内触达方案卡已经不在你的「今天」里了（重新检测后没了，或已经生成过草稿）；生成草稿只认服务端存的卡。"
+    en: "This on-site message idea card is no longer in your Today (it disappeared after re-detection or a draft was already generated); drafts are only generated from cards stored on the server."
+    ja: "この Web 接客の提案カードはもう「今日」にありません（再検出でなくなったか、すでに下書きを生成済み）。下書きはサーバーに保存されたカードからのみ生成します。"
+  action:
+    zh: "刷新首页；要做可以从资产库新建站内触达。"
+    en: "Refresh the home page, or create an on-site message from the library."
+    ja: "ホームを再読み込みするか、ライブラリから Web 接客を新規作成してください。"
+- code: onsite_rules_ab_traffic
+  kind: api
+  status: 400
+  source: server/onsite/rules.ts
+  troubleshoot: null
+  meaning:
+    zh: "站内触达的 A/B 测试两边的流量（对照组 / 版本 B 的百分比）加起来不是 100%。"
+    en: "The two traffic shares of the on-site message's A/B test (control / version B, in percent) don't add up to 100%."
+    ja: "Web 接客の A/B テストの 2 つの配信割合（対照グループ／バージョン B、パーセント）の合計が 100% になっていません。"
+  action:
+    zh: "把两边改成合计 100%（例如 50 / 50），或用投放页签里的流量滑杆。"
+    en: "Make the two shares add up to 100% (for example 50 / 50), or use the traffic slider on the Targeting tab."
+    ja: "合計 100% になるように変更する（例：50 / 50）か、配信タブの配信割合スライダーを使ってください。"
+- code: onsite_variant_off
+  kind: api
+  status: 409
+  source: server/onsite/creative.ts
+  troubleshoot: null
+  meaning:
+    zh: "这条站内触达没有做「两版创意」的 A/B 测试，所以没有版本 B 可以改。"
+    en: "This on-site message isn't set up as a two-creative A/B test, so there's no version B to edit."
+    ja: "この Web 接客は「2 つのクリエイティブ」の A/B テストになっていないため、編集できるバージョン B はありません。"
+  action:
+    zh: "在投放页签打开「做成 A/B 测试」选「两版创意」，再改版本 B；否则直接改原版（module_edit 不带 variant）。"
+    en: "Turn on Make an A/B test on the Targeting tab and choose Two creatives, then edit version B. Otherwise edit the original (module_edit without variant)."
+    ja: "配信タブで「A/B テストにする」をオンにして「2 つのクリエイティブ」を選んでからバージョン B を編集してください。そうでなければオリジナルを編集します（variant なしの module_edit）。"
+- code: onsite_variant_shared
+  kind: api
+  status: 400
+  source: server/onsite/creative.ts
+  troubleshoot: null
+  meaning:
+    zh: "A/B「两版创意」里，弹窗设置（遮罩、宽度、背景、圆角、内边距）与位置是原版和版本 B 共用的，不能只在版本 B 上改。"
+    en: "In a two-creative A/B test, popup settings (overlay, width, background, corners, padding) and position are shared by the original and version B, so they can't be changed on version B alone."
+    ja: "A/B テストの「2 つのクリエイティブ」では、ポップアップ設定（マスク・幅・背景・角丸・余白）と位置はオリジナルとバージョン B で共通のため、バージョン B だけでは変更できません。"
+  action:
+    zh: "在原版上改（module_edit 不带 variant，或编辑器切回「原版」），两版一起生效；版本 B 只改文案、图片和按钮。"
+    en: "Change it on the original (module_edit without variant, or switch the editor back to Original); both versions update. On version B, change only copy, images, and buttons."
+    ja: "オリジナルで変更してください（variant なしの module_edit、またはエディターを「オリジナル」に戻す）。両方に反映されます。バージョン B では文言・画像・ボタンだけを変更します。"
+- code: onsite_ab_variant_missing
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "这条站内触达做的是「两版创意」A/B 测试，但还没有版本 B：发布 / 更新投放卡上是阻止项。"
+    en: "This on-site message runs a two-creative A/B test but has no version B yet; it blocks the publish / update card."
+    ja: "この Web 接客は「2 つのクリエイティブ」の A/B テストですが、まだバージョン B がありません。公開／配信更新カードでブロックされます。"
+  action:
+    zh: "在创意页签切到「版本 B」（或 module_edit 带 variant: \"b\"）改出另一版，再发布。"
+    en: "Switch to Version B on the Creative tab (or use module_edit with variant: \"b\") and make the other version, then publish."
+    ja: "クリエイティブタブで「バージョン B」に切り替える（または variant: \"b\" 付きの module_edit）で別バージョンを作ってから公開してください。"
+- code: onsite_ab_variant_same
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "「两版创意」的版本 B 和原版一模一样，比不出差别：发布 / 更新投放卡上是阻止项。"
+    en: "Version B of the two-creative test is identical to the original, so there's nothing to compare; it blocks the publish / update card."
+    ja: "「2 つのクリエイティブ」のバージョン B がオリジナルとまったく同じで比較になりません。公開／配信更新カードでブロックされます。"
+  action:
+    zh: "在版本 B 里改出不一样的文案或图片，再发布。"
+    en: "Change the copy or images in version B, then publish."
+    ja: "バージョン B の文言や画像を変えてから公開してください。"
+- code: onsite_ab_variant_blocked
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "「两版创意」的版本 B 没通过发布前检查（大小、图片地址、关闭按钮、可执行内容……），details.items 列出是哪几项。"
+    en: "Version B of the two-creative test failed the pre-publish check (size, image URLs, close button, executable content…); details.items lists which."
+    ja: "「2 つのクリエイティブ」のバージョン B が公開前チェック（サイズ・画像 URL・閉じるボタン・実行可能な内容など）を通りませんでした。details.items に項目があります。"
+  action:
+    zh: "编辑器切到「版本 B」，在「检查」里逐项处理后再发布。"
+    en: "Switch the editor to Version B and fix each item under Check, then publish."
+    ja: "エディターで「バージョン B」に切り替え、「チェック」の項目を処理してから公開してください。"
+- code: onsite_ab_goal_required
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "站内触达的 A/B 测试按 Ptengine 里的转化目标判胜，这条的目标不是 Ptengine 的转化目标：没设目标，或目标是弹窗里嵌的 Kumi 表单（它的提交进不了 Ptengine，对照组也没有弹窗可点）。"
+    en: "On-site A/B tests pick a winner by a Ptengine conversion goal, and this message's goal isn't one: no goal is set, or the goal is the Kumi form inside the popup (its submissions don't reach Ptengine, and the control group has no popup to click)."
+    ja: "Web 接客の A/B テストは Ptengine のコンバージョン目標で勝者を判定しますが、この Web 接客の目標がそうなっていません。目標が未設定か、ポップアップ内の Kumi フォーム（送信が Ptengine に届かず、対照グループにはポップアップもない）になっています。"
+  action:
+    zh: "在投放页签「目标」里选档案已有的转化目标（或页面上的 Kumi 表单），或关掉 A/B 测试。"
+    en: "Under Target on the Targeting tab, choose one of the profile's conversion goals (or a Kumi form on the page), or turn off the A/B test."
+    ja: "配信タブの「目標」でプロファイルのコンバージョン目標（またはページ上の Kumi フォーム）を選ぶか、A/B テストをオフにしてください。"
+- code: onsite_ab_off
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "这条站内触达现在没有在跑 A/B 测试（没开、还没投放出去，或已经结束），没有可以结束的测试。"
+    en: "This on-site message isn't running an A/B test right now (not on, not delivered yet, or already ended), so there's no test to end."
+    ja: "この Web 接客では現在 A/B テストが実行されていません（未設定・未配信・終了済み）。終了するテストはありません。"
+  action:
+    zh: "刷新数据页签；要做 A/B 测试在投放页签打开「做成 A/B 测试」并更新投放。"
+    en: "Refresh the Data tab. To run an A/B test, turn on Make an A/B test on the Targeting tab and update delivery."
+    ja: "データタブを再読み込みしてください。A/B テストを行うには配信タブで「A/B テストにする」をオンにして配信を更新します。"
+- code: onsite_ab_keep_control
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "「显示 vs 不显示」的对照组（不显示）不能留下继续投放（Ptengine 结束 A/B 时对照组不可选）：「不显示」胜出说明这条站内触达没有帮上忙。"
+    en: "The control group (Hide) of a show-vs-hide test can't be kept running (Ptengine doesn't allow keeping the control when ending an A/B test). If Hide won, this on-site message isn't helping."
+    ja: "「表示 vs 非表示」の対照グループ（非表示）を残して配信を続けることはできません（Ptengine は A/B 終了時に対照グループを選べません）。「非表示」が勝った場合、この Web 接客は効果がないということです。"
+  action:
+    zh: "停止这条站内触达（停止卡上勾「记一条结论」把结果记下来），或留下「显示」继续投放。"
+    en: "Stop this on-site message (tick Record a learning on the stop card to save the result), or keep Show running."
+    ja: "この Web 接客を停止する（停止カードで「結論を記録」にチェックして結果を残す）か、「表示」を残して配信を続けてください。"
+- code: onsite_ab_end_pending
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "这条站内触达有还没投出去的创意改动（原版或版本 B），或在 Ptengine 里被改过：现在结束，写进去的就不是访客正在看、正在比的那两版。"
+    en: "This on-site message has creative edits that aren't delivered yet (original or version B), or it was changed in Ptengine. Ending now would write versions that differ from the ones visitors are seeing and being compared on."
+    ja: "この Web 接客には未配信のクリエイティブ変更（元のバージョンまたはバージョン B）があるか、Ptengine 側で変更されています。今終了すると、訪問者が見て比較しているものとは違うバージョンが書き込まれます。"
+  action:
+    zh: "先更新投放或放弃没投出去的改动，再结束 A/B 测试。"
+    en: "Update delivery or discard the undelivered edits first, then end the A/B test."
+    ja: "先に配信を更新するか未配信の変更を破棄してから、A/B テストを終了してください。"
+- code: onsite_ab_report_throttled
+  kind: api
+  status: 429
+  source: server/onsite/abtest.ts
+  troubleshoot: null
+  meaning:
+    zh: "刚刚刷新过这条站内触达的 A/B 测试数据：每条每分钟只从 Ptengine 重新取一次（各节点合计）。"
+    en: "This message's A/B test data was just refreshed; each message re-fetches from Ptengine at most once a minute (across all servers)."
+    ja: "この Web 接客の A/B テストのデータはさきほど更新されました。Ptengine からの再取得は 1 件につき 1 分に 1 回までです（全サーバー合計）。"
+  action:
+    zh: "等 retryAfter 秒再刷新；平时 10 分钟内的数直接用缓存。"
+    en: "Wait retryAfter seconds; otherwise cached data from the last 10 minutes is used."
+    ja: "retryAfter 秒待ってから更新してください。通常は直近 10 分のキャッシュを使います。"

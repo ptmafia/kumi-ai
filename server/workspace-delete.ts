@@ -20,7 +20,7 @@
 // 删完后自己或别的成员没有任何工作空间了：按注册时的逻辑给他建一个（server/api.ts 登录 / 注册分支）。
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
-import { In, MoreThan, Not } from "typeorm";
+import { In, IsNull, MoreThan, Not } from "typeorm";
 import { z } from "zod";
 import { getDataSource, repo, tx } from "./db/data-source.ts";
 import {
@@ -42,7 +42,7 @@ import {
   Workspaces,
 } from "./db/entities.ts";
 import { DETAIL_TABLE, SECRET_KINDS } from "./assets/codecs.ts";
-import { authorize, dataDir, fail, id, now, parse, requireOwner, workspaces } from "./store";
+import { authorize, dataDir, fail, id, now, parse, requireOwner, workspaces, type Context } from "./store";
 import { translate, type Locale } from "../shared/i18n/index.ts";
 import { log } from "./log";
 
@@ -132,6 +132,73 @@ async function assertIdle(workspaceId: string): Promise<void> {
   if (jobs || evals) fail(409, "工作空间里有后台任务正在执行（自动化、自动规则检查或评估），请过几分钟再删除", undefined, { code: "workspace_busy", details: { sessions: [] } });
 }
 
+/** 有进行中的 A/B 测试（发布中 / 测试中 / 推全中）：真实访客还在被分到两个版本，先停止或推全（删了工作空间就没人能停了） */
+async function assertNoLiveAbTests(workspaceId: string): Promise<void> {
+  const { AbTests } = await import("./db/entities.ts");
+  const { AB_TEST_LIVE } = await import("../shared/abtests/schema.ts");
+  const live = await repo(AbTests).find({ where: { workspaceId, status: In([...AB_TEST_LIVE]) }, select: { id: true } });
+  if (!live.length) return;
+  const names = (await repo(Assets).find({ where: { id: In(live.slice(0, CHUNK).map((t) => t.id)), workspaceId }, select: { id: true, name: true } })).map((a) => a.name);
+  fail(409, "有 {n} 个 A/B 测试还在进行（{names}），请先在测试面板里停止或推全，再删除工作空间", { n: live.length, names: names.slice(0, 3).join(" · ") + (names.length > 3 ? " …" : "") }, { code: "workspace_abtest_running", details: { tests: live.map((t) => t.id) } });
+}
+
+/** 有投放中的站内触达（发布中 / 已排期 / 投放中 / 更新投放中）：真实访客还看得到，先停止（删了工作空间就没人能停了） */
+async function assertNoLiveOnsite(workspaceId: string): Promise<void> {
+  const { OnsiteMessages } = await import("./db/entities.ts");
+  const { ONSITE_LIVE } = await import("../shared/onsite/schema.ts");
+  const live = await repo(OnsiteMessages).find({ where: { workspaceId, status: In([...ONSITE_LIVE]) }, select: { id: true, status: true, stage: true, error: true, engageId: true } });
+  if (!live.length) return;
+  const names = (await repo(Assets).find({ where: { id: In(live.slice(0, CHUNK).map((t) => t.id)), workspaceId }, select: { id: true, name: true } })).map((a) => a.name);
+  const params = { n: live.length, names: names.slice(0, 3).join(" · ") + (names.length > 3 ? " …" : "") };
+  // 停在发布中途、Ptengine 里还没开始投放的（还没建记录，或停在建 / 核对记录那几步）：没有可停的，要的是「放弃」
+  const early = new Set(["publish:compile", "publish:record", "publish:verify"]);
+  const stuck = live.filter((r) => r.status === "publishing" && r.error && (!r.engageId || early.has(r.stage ?? "")));
+  if (stuck.length) fail(409, "有 {n} 条站内触达还在投放或停在发布中途（{names}）：投放中的先停止，停在发布中途的在编辑页点「放弃」，再删除工作空间", params, { code: "workspace_onsite_live", details: { items: live.map((t) => t.id), discard: stuck.map((t) => t.id) } });
+  fail(409, "有 {n} 条站内触达还在投放（{names}），请先停止，再删除工作空间", params, { code: "workspace_onsite_live", details: { items: live.map((t) => t.id) } });
+}
+
+/** 每条 Ptengine 记录删除最多等多久：到点取消在途的请求（不留下删库之后还在跑的写） */
+const REMOTE_DELETE_TIMEOUT_MS = 5_000;
+
+/** 草稿 / 已停止的站内触达在 Ptengine 里还有 Kumi 建的记录：与 A/B 测试同一做法，删库之前同步尽力删（每条最多 5 秒，到点取消请求），删不掉不拦，返回还剩几条 */
+async function removeOnsiteRecords(workspaceId: string, userId: string): Promise<number> {
+  const { OnsiteMessages } = await import("./db/entities.ts");
+  const rows = await repo(OnsiteMessages).find({ where: { workspaceId, engageId: Not(IsNull()) }, select: { id: true, sid: true, engageId: true, profileAssetId: true } });
+  if (!rows.length) return 0;
+  const { onsiteEngage } = await import("./integrations/ptengine/engage/onsite.ts");
+  const sys: Context = { workspaceId, userId, role: "owner", system: true };
+  let left = 0;
+  for (const r of rows) {
+    const ok = await onsiteEngage.removeRecord(sys, { onsiteId: r.id, sid: r.sid, engageId: r.engageId!, profileAssetId: r.profileAssetId }, { signal: AbortSignal.timeout(REMOTE_DELETE_TIMEOUT_MS) }).then(
+      () => true,
+      () => false,
+    );
+    if (!ok) left++;
+  }
+  return left;
+}
+
+/**
+ * 已停止 / 草稿的 A/B 测试在 Ptengine 里还有 Kumi 建的记录：删库之前同步尽力删（每条最多 5 秒、到点取消请求，经内部写门禁、只删草稿 / 已停止的）。
+ * 删不掉不拦（工作空间照删）；返回还剩几条，写进返回值与平台审计，提示用户可以在 Ptengine 里删。
+ */
+async function removeAbTestRecords(workspaceId: string, userId: string): Promise<number> {
+  const { AbTests } = await import("./db/entities.ts");
+  const rows = await repo(AbTests).find({ where: { workspaceId, engageId: Not(IsNull()) }, select: { id: true, sid: true, engageId: true, profileAssetId: true, engageVersion: true } });
+  if (!rows.length) return 0;
+  const { engage } = await import("./integrations/ptengine/engage/index.ts");
+  const sys: Context = { workspaceId, userId, role: "owner", system: true };
+  let left = 0;
+  for (const r of rows) {
+    const ok = await engage.removeRecord(sys, { testId: r.id, sid: r.sid, engageId: r.engageId!, profileAssetId: r.profileAssetId, engageVersion: r.engageVersion }, { signal: AbortSignal.timeout(REMOTE_DELETE_TIMEOUT_MS) }).then(
+      () => true,
+      () => false,
+    );
+    if (!ok) left++;
+  }
+  return left;
+}
+
 /** 线上付款的订阅还在续费：先取消，否则删了工作空间还会继续扣款 */
 async function assertNoLiveSubscription(workspaceId: string): Promise<void> {
   const sub = await repo(BillingSubscriptions).findOne({ where: { workspaceId } });
@@ -167,6 +234,23 @@ async function unpublishApps(workspaceId: string): Promise<void> {
         const name = apps.find((a) => a.locatorId === row.id)?.name ?? row.scriptName;
         fail(409, "应用「{name}」没能停用：{error}，请稍后重试", { name, error: e instanceof Error ? e.message : String(e) }, { code: "workspace_app_unpublish_failed" });
       }
+    }
+  }
+}
+
+/** 落地页的边缘脚本写墓碑（删工作空间前）：平台没配应用发布时只记日志 */
+async function unpublishLandingScripts(pages: { id: string; slug: string }[]): Promise<void> {
+  if (!pages.length) return;
+  const { platformPublishConfig } = await import("./engine/cloudflare-platform");
+  const cfg = platformPublishConfig();
+  if (!cfg) return void log.warn("删除工作空间：平台未开通应用发布，跳过下线落地页", { count: pages.length });
+  const { unpublishScript } = await import("./engine/cloudflare-publish");
+  const { pageScriptName } = await import("../shared/landing-pages/source.ts");
+  for (const p of pages) {
+    try {
+      await unpublishScript(cfg, pageScriptName(p.id));
+    } catch (e) {
+      fail(409, "落地页「{name}」没能下线：{error}，请稍后重试", { name: p.slug, error: e instanceof Error ? e.message : String(e) }, { code: "workspace_lp_unpublish_failed" });
     }
   }
 }
@@ -300,7 +384,7 @@ export async function deleteWorkspace(
   workspaceId: string,
   body: unknown,
   o: { lang: Locale; timezone?: string },
-): Promise<{ deleted: WorkspaceRef; next: WorkspaceRef }> {
+): Promise<{ deleted: WorkspaceRef; next: WorkspaceRef; ptengineRecordsLeft: number }> {
   const ctx = await authorize(userId, workspaceId);
   requireOwner(ctx);
   const b = parse(z.object({ confirmName: z.string().max(200) }), body ?? {});
@@ -309,6 +393,8 @@ export async function deleteWorkspace(
   if (b.confirmName !== ws!.name) fail(400, "输入的名称和工作空间名称不一致", undefined, { code: "workspace_name_mismatch" });
   await assertNoLiveSubscription(workspaceId);
   await assertIdle(workspaceId);
+  await assertNoLiveAbTests(workspaceId);
+  await assertNoLiveOnsite(workspaceId);
   const members = (await repo(Memberships).find({ where: { workspaceId }, select: { userId: true } })).map((x) => x.userId);
   const sessionIds = (await repo(Sessions).find({ where: { workspaceId }, select: { id: true } })).map((s) => s.id);
   const counts = {
@@ -317,8 +403,28 @@ export async function deleteWorkspace(
     assets: await repo(Assets).count({ where: { workspaceId, kind: Not(In(["conversation"])) } }),
   };
   await unpublishApps(workspaceId);
+  // 客户自定义域名：释放自定义主机名（同应用下线：失败就不删）；删完库（认领随之删掉）再同步这些主机，路径表的键随之删掉
+  // 落地页的应用发布地址（KV alias:<slug> / script:<脚本>）：删完库再同步，键随之删掉（每天的对账兜底）
+  const { LandingPages } = await import("./db/entities.ts");
+  const edgePages = await repo(LandingPages).find({ where: { workspaceId, publishedVersion: Not(IsNull()) }, select: { id: true, slug: true, host: true } });
+  // 先给发在边缘的落地页脚本（lpp-<hex>）写墓碑，再释放域名（同应用下线：失败就不删，免得留下没人管的线上页面；评审 M-7）——
+  // 反过来的话墓碑失败时主机名已经释放了，工作空间却还在
+  await unpublishLandingScripts(edgePages.filter((p) => p.host === "edge"));
+  const hosts = await (await import("./domains/service.ts")).releaseWorkspaceDomains(workspaceId);
   await closeLiveSessions(workspaceId, sessionIds);
-  await deleteRows(ws!, userId, counts);
+  // A/B 测试与站内触达在 Ptengine 里的记录：尽力删，剩几条写进平台审计与返回值（删不掉不拦）；站内触达同样（草稿 / 已停止的记录；投放中的上面已经拦下）
+  const ptengineRecordsLeft = (await removeAbTestRecords(workspaceId, userId)) + (await removeOnsiteRecords(workspaceId, userId));
+  await deleteRows(ws!, userId, { ...counts, ptengineRecordsLeft });
+  if (edgePages.length) {
+    const { syncPageEdge, coolSlug } = await import("./landing-pages/edge.ts");
+    // 应用发布地址上用过的 slug 释放后同样冷却 60 秒（各地缓存的旧映射先过期，评审 M-6）
+    for (const p of edgePages) if (p.host === "edge") await coolSlug(p.slug).catch(() => undefined);
+    for (const p of edgePages) await syncPageEdge(p).catch((e) => log.warn("删除工作空间：同步落地页地址失败（每天的对账会删掉残留的键）", { workspaceId, pageId: p.id, err: e }));
+  }
+  if (hosts.length) {
+    const { syncHostRoutes } = await import("./domains/routes.ts");
+    for (const h of hosts) await syncHostRoutes(h).catch((e) => log.warn("删除工作空间：同步路径表失败（每天的对账会删掉残留的键）", { workspaceId, host: h, err: e }));
+  }
   await afterDelete(workspaceId, sessionIds);
   log.info("工作空间已删除", { workspaceId, name: ws!.name, by: userId, ...counts });
   // 别的成员如果因此一个工作空间都没有了，同样补建（用他自己的界面语言）
@@ -329,5 +435,5 @@ export async function deleteWorkspace(
     await ensureSomeWorkspace(m, lang).catch((e) => log.warn("删除工作空间：给成员补建工作空间失败", { userId: m, err: e }));
   }
   const next = await ensureSomeWorkspace(userId, o.lang, o.timezone);
-  return { deleted: { id: ws!.id, name: ws!.name }, next: next! };
+  return { deleted: { id: ws!.id, name: ws!.name }, next: next!, ptengineRecordsLeft };
 }

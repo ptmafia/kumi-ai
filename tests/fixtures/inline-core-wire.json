@@ -1,0 +1,225 @@
+{
+  "source": "@ptengine/inline-core@0.3.2 change-format toWireFormat",
+  "cases": [
+    {
+      "plain": {
+        "type": "elementContent",
+        "identifier": "[data-pt-id=\"hero\"]",
+        "selector": "[data-pt-id=\"hero\"]",
+        "continueUndo": false,
+        "html": "<section data-pt-id=\"hero\"><h2>新</h2></section>",
+        "mode": "replace"
+      },
+      "wire": {
+        "type": 54,
+        "elementContent": {
+          "identifier": {
+            "type": 1,
+            "string": "[data-pt-id=\"hero\"]"
+          },
+          "selector": {
+            "type": 1,
+            "string": "[data-pt-id=\"hero\"]"
+          },
+          "continueUndo": {
+            "type": 8,
+            "boolean": false
+          },
+          "html": {
+            "type": 1,
+            "string": "<section data-pt-id=\"hero\"><h2>新</h2></section>"
+          },
+          "mode": 0
+        }
+      }
+    },
+    {
+      "plain": {
+        "type": "elementContent",
+        "identifier": "[data-pt-id=\"pain\"]",
+        "selector": "[data-pt-id=\"pain\"]",
+        "continueUndo": false,
+        "html": "<section data-pt-id=\"new1\">x</section>",
+        "mode": "after"
+      },
+      "wire": {
+        "type": 54,
+        "elementContent": {
+          "identifier": {
+            "type": 1,
+            "string": "[data-pt-id=\"pain\"]"
+          },
+          "selector": {
+            "type": 1,
+            "string": "[data-pt-id=\"pain\"]"
+          },
+          "continueUndo": {
+            "type": 8,
+            "boolean": false
+          },
+          "html": {
+            "type": 1,
+            "string": "<section data-pt-id=\"new1\">x</section>"
+          },
+          "mode": 4
+        }
+      }
+    },
+    {
+      "plain": {
+        "type": "elementContent",
+        "identifier": "[data-pt-id=\"cta\"]",
+        "selector": "[data-pt-id=\"cta\"]",
+        "continueUndo": false,
+        "html": "<section data-pt-id=\"new0\">y</section>",
+        "mode": "before"
+      },
+      "wire": {
+        "type": 54,
+        "elementContent": {
+          "identifier": {
+            "type": 1,
+            "string": "[data-pt-id=\"cta\"]"
+          },
+          "selector": {
+            "type": 1,
+            "string": "[data-pt-id=\"cta\"]"
+          },
+          "continueUndo": {
+            "type": 8,
+            "boolean": false
+          },
+          "html": {
+            "type": 1,
+            "string": "<section data-pt-id=\"new0\">y</section>"
+          },
+          "mode": 3
+        }
+      }
+    },
+    {
+      "plain": {
+        "type": "elementMove",
+        "identifier": "[data-pt-id=\"cta\"]",
+        "selector": "[data-pt-id=\"cta\"]",
+        "continueUndo": false,
+        "path": "",
+        "targetIdentifier": "[data-pt-id=\"hero\"]",
+        "targetSelector": "[data-pt-id=\"hero\"]",
+        "mode": "after"
+      },
+      "wire": {
+        "type": 56,
+        "elementMove": {
+          "identifier": {
+            "type": 1,
+            "string": "[data-pt-id=\"cta\"]"
+          },
+          "selector": {
+            "type": 1,
+            "string": "[data-pt-id=\"cta\"]"
+          },
+          "continueUndo": {
+            "type": 8,
+            "boolean": false
+          },
+          "path": {
+            "type": 1,
+            "string": ""
+          },
+          "targetIdentifier": {
+            "type": 1,
+            "string": "[data-pt-id=\"hero\"]"
+          },
+          "targetSelector": {
+            "type": 1,
+            "string": "[data-pt-id=\"hero\"]"
+          },
+          "mode": 3
+        }
+      }
+    },
+    {
+      "plain": {
+        "type": "elementMove",
+        "identifier": "[data-pt-id=\"faq\"]",
+        "selector": "[data-pt-id=\"faq\"]",
+        "continueUndo": false,
+        "path": "",
+        "targetIdentifier": "[data-pt-id=\"hero\"]",
+        "targetSelector": "[data-pt-id=\"hero\"]",
+        "mode": "before"
+      },
+      "wire": {
+        "type": 56,
+        "elementMove": {
+          "identifier": {
+            "type": 1,
+            "string": "[data-pt-id=\"faq\"]"
+          },
+          "selector": {
+            "type": 1,
+            "string": "[data-pt-id=\"faq\"]"
+          },
+          "continueUndo": {
+            "type": 8,
+            "boolean": false
+          },
+          "path": {
+            "type": 1,
+            "string": ""
+          },
+          "targetIdentifier": {
+            "type": 1,
+            "string": "[data-pt-id=\"hero\"]"
+          },
+          "targetSelector": {
+            "type": 1,
+            "string": "[data-pt-id=\"hero\"]"
+          },
+          "mode": 2
+        }
+      }
+    },
+    {
+      "plain": {
+        "type": "elementStyle",
+        "identifier": "[data-pt-id=\"pain\"]",
+        "selector": "[data-pt-id=\"pain\"]",
+        "continueUndo": false,
+        "property": "display",
+        "value": "none",
+        "important": true
+      },
+      "wire": {
+        "type": 53,
+        "elementStyle": {
+          "identifier": {
+            "type": 1,
+            "string": "[data-pt-id=\"pain\"]"
+          },
+          "selector": {
+            "type": 1,
+            "string": "[data-pt-id=\"pain\"]"
+          },
+          "continueUndo": {
+            "type": 8,
+            "boolean": false
+          },
+          "property": {
+            "type": 1,
+            "string": "display"
+          },
+          "value": {
+            "type": 1,
+            "string": "none"
+          },
+          "important": {
+            "type": 8,
+            "boolean": true
+          }
+        }
+      }
+    }
+  ]
+}

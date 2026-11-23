@@ -7,7 +7,7 @@
 import { In, IsNull } from "typeorm";
 import { repo } from "../../db/data-source.ts";
 import { AssetOntologies, Assets, Memberships, Notifications, PtengineProfiles, type PtengineProfileRow } from "../../db/entities.ts";
-import { ApiError, audit, decrypt, encrypt, fail, now, type Context } from "../../store";
+import { ApiError, audit, decrypt, encrypt, fail, now, transaction, type Context } from "../../store";
 import { getAsset, type LoadedAsset } from "../../assets/repo.ts";
 import { notify } from "../../assets/notifications.ts";
 import { log } from "../../log";
@@ -79,9 +79,50 @@ export function profileToken(p: LoadedProfile | PtengineProfileRow, name?: strin
   }
 }
 
-/** 资产列表上的冗余（状态变了要重写） */
-export const profileSummary = (row: Pick<PtengineProfileRow, "sid" | "area" | "status" | "domains">) =>
-  JSON.stringify({ sid: row.sid, area: row.area, status: row.status === "reconnect" ? "reconnect" : "connected", domain: domainsOf(row as PtengineProfileRow)[0] ?? "" });
+/**
+ * 采集域名读取时间（setProfileDomains 的 readAt）的唯一来源：开始读 Ptengine 之前调。pg 取数据库时间（clock_timestamp() 的毫秒）——
+ * 多个节点的本地时钟可能差几百毫秒，比先后要用同一个钟；sqlite 只有一个进程，用本地时钟。
+ */
+export async function domainsReadClock(): Promise<number> {
+  const { getDataSource } = await import("../../db/data-source.ts");
+  const ds = getDataSource();
+  if (ds.options.type !== "postgres") return Date.now();
+  const rows = (await ds.query(`SELECT FLOOR(EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint AS t`)) as { t: string | number }[];
+  return Number(rows[0].t);
+}
+
+/** 从 Ptengine 读到的一份采集域名：crossAnyDomain = 档案开了「不限域名」（只有 profileTrackingDomains 读得到） */
+export type ProfileDomainsRead = { domains: string[]; crossAnyDomain?: boolean };
+
+/**
+ * 档案采集域名的唯一写口：域名的「重新检查」/ 登记 / 删除时移除（server/domains/ptengine-reg.ts）、导入与重新连接（auth.ts）读到 Ptengine 的列表后都经它。
+ * readAt = 开始读 Ptengine 之前的时刻：只有比库里那份（domainsReadAt）读得晚的才写——两次并发读，后返回的旧列表写不进。
+ * 写上后在同一个事务里重写资产摘要、按这份列表重算档案下各域名的 Ptengine 登记状态（ptengine-reg.ts resettleProfile）。事务第一句就是这条条件更新：
+ * pg 下档案行锁持有到提交、sqlite 整个事务串行，同一档案的写口调用不会交错，重算总是按最新那份。返回是否写上。
+ */
+export async function setProfileDomains(workspaceId: string, profileId: string, read: ProfileDomainsRead, readAt: number): Promise<boolean> {
+  const list = read.domains.map((d) => String(d).trim()).filter(Boolean).slice(0, 200);
+  const { resettleProfile } = await import("../../domains/ptengine-reg.ts");
+  return transaction(async () => {
+    const r = await repo(PtengineProfiles)
+      .createQueryBuilder()
+      .update()
+      .set({ domains: JSON.stringify(list), domainsReadAt: readAt, updatedAt: now() })
+      .where(`id = :id AND "workspaceId" = :ws AND ("domainsReadAt" IS NULL OR "domainsReadAt" < :readAt)`, { id: profileId, ws: workspaceId, readAt })
+      .execute();
+    if (!r.affected) return false;
+    const cur = await repo(PtengineProfiles).findOne({ where: { id: profileId, workspaceId } });
+    if (cur) await repo(Assets).update({ id: profileId, workspaceId }, { summary: profileSummary(cur) });
+    await resettleProfile(workspaceId, profileId, { domains: list, crossAnyDomain: !!read.crossAnyDomain }, readAt);
+    return true;
+  });
+}
+
+/** 资产列表上的冗余（状态变了要重写）；domains 前 20 个给选择器显示与「按域名推荐」档案（添加域名对话框），不必逐个取详情 */
+export const profileSummary = (row: Pick<PtengineProfileRow, "sid" | "area" | "status" | "domains">) => {
+  const domains = domainsOf(row as PtengineProfileRow);
+  return JSON.stringify({ sid: row.sid, area: row.area, status: row.status === "reconnect" ? "reconnect" : "connected", domains: domains.slice(0, 20) });
+};
 
 /** 管理者：档案所有者 + 工作空间所有者 */
 async function managersOf(workspaceId: string, ownerId: string): Promise<string[]> {
@@ -111,6 +152,14 @@ export async function markReconnect(workspaceId: string, id: string, reason: Rec
     await notify({ workspaceId, userId, actorId: "system", kind: "ptengine_reconnect", assetId: id, data: { name: asset.name, reason, assetKind: PROFILE_KIND } });
   }
   return true;
+}
+
+/**
+ * 取数时顺带看到的新版分析开通情况（CP-5）：data-query 回 PROFILE_NOT_AUTHORIZED = 没开通、正常回答 = 已开通。和库里不一样才写（与 init.ts probeV5 写同两列）。
+ */
+export async function noteV5Status(workspaceId: string, row: Pick<PtengineProfileRow, "id" | "v5Status">, status: "enabled" | "not_enabled"): Promise<void> {
+  if (row.v5Status === status) return;
+  await repo(PtengineProfiles).update({ id: row.id, workspaceId }, { v5Status: status, v5CheckedAt: now() });
 }
 
 /** 代理 / 取数时 Ptengine 说凭证不认了：按当时用的那一版标（期间别的节点刚续上的不受影响） */
@@ -238,6 +287,7 @@ export async function purgeProfileRows(workspaceId: string, assetId: string): Pr
   await repo(PtengineProfiles).delete({ id: assetId, workspaceId });
   const { removeJob } = await import("../../engine/scheduler.ts");
   await removeJob(workspaceId, RENEW_JOB, assetId);
+  await (await import("./init.ts")).removeInit(workspaceId, assetId);
 }
 
 // ---------------------------------------------------------------- 详情
@@ -286,4 +336,38 @@ export function ptengineAppUrl(sid: string, env: NodeJS.ProcessEnv = process.env
   // i18n-ignore：结构 · 按后端主机名推 Ptengine 界面地址（不是自然语言）；没命中用 .com
   if (/\.ptengine\.jp$/i.test(host)) return `https://x.ptengine.jp/${sid}`;
   return `https://x.ptengine.com/${sid}`;
+}
+
+// ── 档案的分群列表（只读；计划 2026-11-22-ptengine-native Task 28，站内触达的人群）──────────────
+
+/**
+ * 4.0 体验记录按人群投放引用的分群（usergroup 表）：getUserGroupListByProfileId 不带参数，按请求头的 sid 取这个档案状态有效（status '1'）的分群
+ * （backend src/components/usergroup/usergroup.graphql:45-57、:68，usergroup.resolver.ts:54-59，usergroup.service.ts:506-508；
+ * 老前端的人群选择 apps/base/src/models/experience/useUserGroups.ts:48-69 用同一份）。source === "default" 是 Ptengine 自带的「全部访客」，不算人群。
+ * 只经服务端内部读（proxy.ts callInternalGraphql，只认这份固定文档），浏览器与 Agent 调不到。
+ */
+export const USER_GROUP_LIST_QUERY = "query getUserGroupListByProfileId { getUserGroupListByProfileId { id name source content description status } }";
+
+export type ProfileSegment = { id: string; name: string; rule: string | null };
+
+/** 读档案的分群（不含「全部访客」）；凭证被拒原样抛 ptengine_reconnect，Ptengine 回错抛 502 ptengine_segments_failed */
+export async function readProfileSegments(ctx: Context, p: LoadedProfile): Promise<ProfileSegment[]> {
+  const { callInternalGraphql } = await import("./proxy.ts");
+  const { errorCodeOf } = await import("./client.ts");
+  const r = await callInternalGraphql(ctx, p, { query: USER_GROUP_LIST_QUERY, variables: {} });
+  const body = r.json as { data?: { getUserGroupListByProfileId?: unknown } | null } | null;
+  const code = errorCodeOf(body);
+  const list = body?.data?.getUserGroupListByProfileId;
+  if (r.status >= 400 || code || !Array.isArray(list)) throw new ApiError(502, msg("没能读到 Ptengine 档案的分群列表（{code}），稍后重试"), { params: { code: code || `HTTP_${r.status}` }, code: "ptengine_segments_failed" });
+  const out: ProfileSegment[] = [];
+  for (const g of list as Record<string, unknown>[]) {
+    if (!g || typeof g !== "object") continue;
+    const id = typeof g.id === "string" || typeof g.id === "number" ? String(g.id) : "";
+    const name = typeof g.name === "string" ? g.name.trim() : "";
+    if (!id || !name || g.source === "default" || (g.status !== undefined && g.status !== null && String(g.status) !== "1")) continue;
+    // 说明：description 是人写的说明；没有时不拿 content（条件的内部 JSON，业务人员看不懂）
+    const rule = typeof g.description === "string" && g.description.trim() ? g.description.trim().slice(0, 500) : null;
+    out.push({ id: id.slice(0, 128), name: name.slice(0, 200), rule });
+  }
+  return out;
 }

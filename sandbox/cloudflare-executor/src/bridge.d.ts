@@ -17,3 +17,6 @@ export declare function previewTargetOf(url: URL, referer: string | null): { id:
 export declare const PREVIEW_CSP: string;
 /** 给预览的 HTML 响应追加 CSP connect-src 'self'；101 与非 HTML 原样返回 */
 export declare function withPreviewPolicy(res: Response): Response;
+export const OFFLINE_PREFIX: string;
+export function offlineIdOf(base: string): string;
+export function isOfflineId(id: unknown): boolean;

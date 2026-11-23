@@ -149,7 +149,10 @@ export function cluster(shared: Record<string, string>) {
       exited,
       stop: async () => {
         if (proc.exitCode === null && proc.signalCode === null) proc.kill("SIGTERM");
-        await Promise.race([exited, sleep(30_000)]);
+        // 最多等 30 秒优雅退出；退出了就清掉这个兜底计时器（不清的话测试进程收尾后还要白等 30 秒才退出）
+        let grace: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([exited, new Promise((r) => (grace = setTimeout(r, 30_000)))]);
+        clearTimeout(grace);
         if (proc.exitCode === null && proc.signalCode === null) proc.kill("SIGKILL");
         await exited;
       },

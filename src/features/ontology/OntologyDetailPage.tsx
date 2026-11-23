@@ -64,6 +64,7 @@ export function OntologyDetailPage({
   type,
   oid,
   segment,
+  eq,
   settings,
   rules,
   start,
@@ -76,6 +77,8 @@ export function OntologyDetailPage({
   oid?: string;
   /** 对象页签：只看这个分群（分群名，P1 N1） */
   segment?: string;
+  /** 对象页签打开时先加的筛选（[属性, 值]） */
+  eq?: [string, string];
   /** 打开本体设置（公共本体；值是要定位的设置项） */
   settings?: string;
   /** 通知点开：打开「自动规则」抽屉并展开这一条（P1 N7） */
@@ -447,6 +450,7 @@ export function OntologyDetailPage({
                 type={type}
                 oid={oid}
                 segment={segment}
+                eq={eq}
                 me={data.user.id}
                 onRoute={(o) => objectsRoute(o, !!o.oid || (!!oid && o.type === type) || (o.type === type && o.segment !== segment))}
                 onGoTypes={() => setTab("types")}

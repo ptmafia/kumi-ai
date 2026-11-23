@@ -26,7 +26,8 @@ import { hostedOfView, hostedSecret, hostedView } from "./hosted.ts";
 import { parseXml } from "./xml.ts";
 import { invalidateLiveCache, isBackgroundOrigin } from "../ontology/live-cache.ts";
 
-export type IntegrationCallResult = { status: number; ok: boolean; data: unknown; truncated: boolean };
+/** notices：来源自己说明这次结果不完整（Kumi 自己答的读动作用：只看了一部分、有的没取到）；取数层把结果标成不完整并交给模型 */
+export type IntegrationCallResult = { status: number; ok: boolean; data: unknown; truncated: boolean; notices?: { message: string; params?: Record<string, string | number> }[] };
 
 /** 响应体最多读这么多字节（默认；结果会交给模型看） */
 export const MAX_RESPONSE_BYTES = 256 * 1024;

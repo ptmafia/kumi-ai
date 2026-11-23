@@ -285,6 +285,10 @@ export const settingsSchema = z.object({
       confirmedVia: z.enum(["confirm", "publish"]).optional(),
     })
     .optional(),
+  packs: z
+    .record(z.string(), z.object({ version: str, at: z.number(), upgrade: z.object({ from: str, to: str, changes: z.number(), at: z.number() }).optional() }))
+    .optional(),
+  ruleTemplatesOff: strList.optional(),
 });
 
 export const changeOpSchema = z.object({

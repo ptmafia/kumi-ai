@@ -95,9 +95,6 @@ const dict: Record<string, string> = {
   "index.html 和图片打成一个包，放到自己的服务器上；打开、点击、提交照样记进这里的「数据」。": "index.html and images in one package for your own server; views, clicks and submissions still show up in Data here.",
   "复制成品到资产库": "Copy the built page to assets",
   "成为一份页面资产，可以在对话里 @ 引用、分享。": "Becomes a page asset you can @ in conversations and share.",
-  "自定义域名": "Custom domain",
-  "用自己的域名打开这个落地页，上线时提供。": "Open this landing page on your own domain. Available at launch.",
-  "晚点": "Later",
   "这页在本体里": "This page in the ontology",
   "发布后这页和它每天的数据进本体，「今天」、指标和自动规则能直接用。": "Once published, the page and its daily data go into the ontology for Today, metrics and automation rules.",
   "在本体里看": "View in ontology",
@@ -107,8 +104,6 @@ const dict: Record<string, string> = {
   "转化目标已保存": "Conversion goal saved",
   "访客做了什么算转化，写一句话，例如「领取试用装 = 提交表单」": "What counts as a conversion, in one sentence, e.g. \"Claim a free sample = submit the form\"",
   "例：领取试用装": "e.g. Claim a free sample",
-  "网站数据（晚点）": "Website data (later)",
-  "接上 Ptengine 之后：选站点，发布的页面自动带上采集代码；热图、滚动深度、事件、A/B 测试在这页的「数据」里看，也回到本体里的这个对象上。现在「数据」里是 Kumi 自己记的打开、CTA 点击和表单提交。": "Once Ptengine is connected: pick a site and published pages carry its tracking code automatically; heatmaps, scroll depth, events and A/B tests show up in this page's Data and on its ontology object. For now, Data shows Kumi's own counts of views, CTA clicks and form submissions.",
   "lp-status::已下线": "Offline",
   "地址现在打不开": "The address doesn't open right now",
   "版本和数据都还在：重新发布，或在「版本」里发布某一版。": "Versions and data are kept: publish again, or publish a specific version under Versions.",
@@ -325,5 +320,9 @@ const dict: Record<string, string> = {
   "发起的人已经没有这个工作空间的权限": "The person who started this no longer has access to this workspace",
   "只撤回了 {done} 笔，剩下 {left} 笔没撤成（页面在别处改过了）。请看一下现在的内容再改": "Undid {done} change(s); {left} couldn't be undone because the page was changed elsewhere. Check the current content before editing.",
   "页面体检做得太频繁了，{s} 秒后再试": "Page audits are running too often. Try again in {s} seconds",
+  "区块指标": "Section metrics",
+  "落地页「{name}」任何区块的流失率比上一版高出达到或超过 10 个百分点（且这一版曝光达到或超过 100 次）时提醒我": "Remind me when any section of landing page \"{name}\" has an exit rate at least 10 points higher than the previous version (with at least 100 views in this version)",
+  "已接上 {n} 个区块：每块的曝光率、平均停留、流失率和与上一版的对比都在本体里，「今天」和自动规则能直接用（例如：哪一块流失率比上一版高 10 个百分点以上就提醒）。": "{n} sections connected: each section's impression rate, average time, exit rate and comparison with the previous version are in the ontology, ready for Today and automated rules (for example: remind me when a section's exit rate is 10+ points higher than the previous version).",
+  "建一条提醒": "Create a reminder",
 };
 export default dict;

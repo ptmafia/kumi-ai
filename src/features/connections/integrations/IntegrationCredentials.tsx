@@ -177,6 +177,7 @@ function SecretHeadersSection({
         </h4>
         <p className="m-0 text-caption text-ink-3">{t("每次调用都会带上。必填的没填齐时，这个集成算「未连接」、用不了。已保存的值不会显示，重新填写会替换。")}</p>
       </div>
+      {/* form-submit: only-if anyEditable — 没有能改的请求头时没有保存，回车也不该提交 */}
       <form
         noValidate
         className="flex flex-col gap-3"
@@ -224,7 +225,7 @@ function SecretHeadersSection({
               </FormRow>
               {row.configured && (
                 <div>
-                  <Button type="button" size="sm" variant="ghost" disabled={!!busy} onClick={() => void clear(row.name, row.scope)}>
+                  <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => void clear(row.name, row.scope)}>
                     {busy === `clear-${row.name}` && <Spinner aria-hidden className="size-3.5" />}
                     {busy === `clear-${row.name}` ? t("处理中…") : t("清除")}
                   </Button>

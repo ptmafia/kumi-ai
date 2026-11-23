@@ -13,14 +13,26 @@
 // 凭证失效：正文错误码 PTX_UNAUTHORIZED / UNAUTHENTICATED 直接算；只回 401（或 PTX_FORBIDDEN）没有明确错误码时先用这份凭证探一下 profilesByPermission，
 // 探也失败才算（安全评审 I1）→ 档案标「需要重新连接」并通知管理者，回 409 ptengine_reconnect。PTX_PROFILE_2FA_* 原样交回并加提示头。
 // 多节点：没有进程内的正确性状态（凭证在库）；限流与在途请求数都是共享计数（server/cluster/ratelimit.ts，按工作空间与档案）。
+// 「服务端内部写」（域名调研 §5，计划 Task 6 / Task 12）：INTERNAL_GRAPHQL_FIELDS 里的采集域名接口与区块配置接口只能经 callInternalGraphql 由 Kumi 服务端调用——
+// 写字段不在 READ_GRAPHQL_FIELDS 里，HTTP 代理与 Agent 工具一律 403；写要各自的开关打开（PTENGINE_TRACKING_DOMAINS_API / PTENGINE_BLOCK_CONFIG_WRITE）、
+// 编辑者以上、档案 edit（这里再核一次）、正文只收这个功能的字段；明确勾选 / 发布触发与审计由调用方（server/domains/ptengine-reg.ts、server/landing-pages/blocks.ts）负责。
+// 例外：热图深链 setHeatMapWithToken（开关 PTENGINE_HEATMAP_LINK，server/landing-pages/heatmap.ts）只加一条热图缓存、按读授权（档案 view），见 heatmap.ts。
+// A/B 测试的体验记录（计划 Task 21，server/integrations/ptengine/engage/）：4.0 / 两代共用的 GraphQL 写（createEngageV4、updateEngageV4、publishEngageV4、pauseEngageV4、
+// stopOtherVersionTraffic、previewKey）同样只经 callInternalGraphql；5.0 的 REST（/api/v1/experience/…）只经 callInternalRest。写一律要开关 PTENGINE_ABTEST_WRITE（默认关）、
+// 编辑者以上 + 档案 edit、正文只收 Kumi 会写的字段（engage/wire.ts）；记录归属的双重校验与审计在适配器（engage/index.ts）。每个请求带服务端生成的 ts（毫秒）与 traceId（uuid）。
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Readable } from "node:stream";
-import { ApiError, fail, type Context } from "../../store";
+import { ApiError, fail, requireEdit, type Context } from "../../store";
 import { safeFetch } from "../../network.ts";
 import { giveBack, rateLimit, tryAcquire } from "../../cluster/ratelimit.ts";
 import { msg } from "../../../shared/i18n/index.ts";
-import { errorCodeOf, isAuthFailure, PTENGINE_TIMEOUT_MS, ptengineBackendUrl, PtengineError, ptengineProfiles } from "./client.ts";
-import { loadProfile, onCredentialRejected, profileToken, type LoadedProfile } from "./profiles.ts";
+import { ADD_TRACKING_DOMAIN_MUTATION, blockConfigInputProblem, blockConfigQueryProblem, errorCodeOf, NP_PACKAGE_PTX_QUERY, PTX_LEGACY_PACKAGE_QUERY, isAuthFailure, PTENGINE_TIMEOUT_MS, ptengineBackendUrl, PtengineError, ptengineProfiles, REMOVE_TRACKING_DOMAIN_MUTATION, trackingDomainInputProblem } from "./client.ts";
+import { platformDomainsConfig } from "../../engine/cloudflare-platform.ts";
+import { loadProfile, onCredentialRejected, profileToken, USER_GROUP_LIST_QUERY, type LoadedProfile } from "./profiles.ts";
+import { heatmapLinkInputProblem } from "./heatmap.ts";
+import { randomUUID } from "node:crypto";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { ENGAGE_DETAIL_DOCS, ENGAGE_ID_RE, ENGAGE_READ_DOCS, engageMutationProblem, onsiteMutationProblem, V5_IDEM_RE, V5_PATHS, v5BodyProblem } from "./engage/wire.ts";
 
 /** 请求正文上限：本期只读，查询正文用不到更大（安全评审 N-M2） */
 export const PROXY_MAX_BODY = 2 * 1024 * 1024;
@@ -49,9 +61,12 @@ const SID_KEYS = new Set(["sid", "sids", "profileid", "profile_id", "profileids"
 /**
  * GraphQL 读字段白名单（根字段）。每一项都在 backend 源码里核对过：在 type Query 下、只读、按入参里的 sid / profileId 取这个档案的数（入参的站点编号由 classifyRequest 核对）。
  * 出处：heat-map/heat-map.graphql（热图数据、曲线、页面列表、页面 / 区块 / 元素报表、选区指标、细分目录、转化配置读）、home/home.graphql（设备分布）、
- * lp-optimize / page-analysis（区块配置读、AI 额度）、pte/pte.graphql（历史热图配置读）、np-package（热图权限）、usergroup（事件与属性目录）。
+ * page-analysis（AI 额度）、pte/pte.graphql（历史热图配置读）、np-package（热图权限）、usergroup（事件与属性目录）。
  * profilesByPermission 不收：它列的是导入账号下的全部档案（含没导入的名称与域名），只给服务端导入 / 凭证探测内部用（安全评审）。
  * 不收：会消耗 AI 额度或写缓存的 AI 总结 / 分析、user-summary 系列（读写混合、只查 sid 非空）、账号 / 密钥 / 降级 / 超级登录这类账号级接口、一切 mutation。
+ * 区块配置读 getLpoConfigs / getSlpoConfigs 不收（Task 12 评审 I1）：带 blockScreenshot 时 Ptengine 调截图服务并回写库（lp-optimize.service.ts:80-94、
+ * page-analysis.service.ts:332-360）。Kumi 自己要读区块配置时走 callInternalGraphql（只认不带 blockScreenshot 的固定文档）。
+ * 其余字段逐个核对过（2026-11-22）：没有写库、排任务、扣额度；多数在 Redis 里按入参哈希做带 TTL 的读穿缓存。
  */
 export const READ_GRAPHQL_FIELDS = new Set([
   "getHeatMapData",
@@ -69,8 +84,6 @@ export const READ_GRAPHQL_FIELDS = new Set([
   "getDetailByAttentionTime",
   "listFilter",
   "getFilterDictDetail",
-  "getLpoConfigs",
-  "getSlpoConfigs",
   "getHeatMapPageConversionConfig",
   "getHistoryHeatMapConfigs",
   "getHeatmapPrivilege",
@@ -262,6 +275,114 @@ export type ForwardRequest = {
   body: Buffer | null;
 };
 
+/**
+ * 服务端内部调用的 GraphQL 字段：采集域名的读与写（Ptengine 新接口草案，域名调研 §5，server/domains/ptengine-reg.ts）、
+ * 区块配置的读与写（LPO 配置，计划 Task 12，server/integrations/ptengine/blocks.ts）。写字段都不在 READ_GRAPHQL_FIELDS 里（HTTP 代理与 Agent 工具一律 403），
+ * 各自有开关（INTERNAL_WRITE_GATES），关着时绝不发出。
+ */
+export const INTERNAL_GRAPHQL_FIELDS = {
+  // getProfileNpPackageInfo：A/B 测试 / 站内触达的前提检查读档案套餐（server/integrations/ptengine/package.ts ptxPackageOf 只认 NP_PACKAGE_PTX_QUERY，两边共用）
+  // getProfilePackage：旧套餐体系的档案读旧套餐（package.ts，只认 PTX_LEGACY_PACKAGE_QUERY）
+  // getEngageV4 / queryEngageV4ListWithIds / queryHarnessExperienceList / getMultiVersionDetailReport：A/B 测试的体验记录读（engage/wire.ts 的固定文档）
+  // getEngageV4MetricsReport / getEngageV4CurveData / getEngageV4InsightReport：站内触达的施策报告（合计、按天、按设备；engage/wire.ts 的固定文档，Task 31）
+  // getGoalsConfig：A/B 测试的目标映射读档案的转化目标（4.0 记录只能绑 goal 表里的；engage/wire.ts GOALS_CONFIG_QUERY）
+  // getUserGroupListByProfileId：站内触达的人群读档案的分群列表（profiles.ts readProfileSegments，只认 USER_GROUP_LIST_QUERY）
+  query: new Set(["profileTrackingDomains", "getSlpoConfigs", "getProfileNpPackageInfo", "getProfilePackage", "getUserGroupListByProfileId", "getEngageV4", "queryEngageV4ListWithIds", "queryHarnessExperienceList", "getMultiVersionDetailReport", "getGoalsConfig", "getEngageV4MetricsReport", "getEngageV4CurveData", "getEngageV4InsightReport"]),
+  mutation: new Set([
+    "addProfileTrackingDomain",
+    "removeProfileTrackingDomain",
+    "createSlpoConfig",
+    "updateSlpoConfig",
+    "deletePageAnalysisBE",
+    "setHeatMapWithToken",
+    "createEngageV4",
+    "updateEngageV4",
+    "publishEngageV4",
+    "pauseEngageV4",
+    "deleteEngageV4",
+    "stopOtherVersionTraffic",
+    "previewKey",
+    // 站内触达的排期发布（指定了将来的开始时间；只给用途 onsite，A/B 测试不用）
+    "saveAndScheduleEngageV4",
+    // 站内触达结束可选 A/B：删掉没胜出的版本并整份重写（只给用途 onsite，Task 32）
+    "deleteAndUpdateEngageVersions",
+  ]),
+} as const;
+/** 内部读里要逐字核对正文的字段（带某些参数就有写副作用的） */
+const INTERNAL_READ_CHECKS: Record<string, (query: string, variables: Record<string, unknown>) => string | null> = {
+  getSlpoConfigs: blockConfigQueryProblem,
+  // 套餐：整份结果含价格与账单，只收这两份固定文档（只取 A/B 一项 / 只取站内触达用得到的几项权限与用量）
+  getProfileNpPackageInfo: (query) => (query === NP_PACKAGE_PTX_QUERY ? null : "query"),
+  getProfilePackage: (query) => (query === PTX_LEGACY_PACKAGE_QUERY ? null : "query"),
+  // 分群列表：只收固定文档（不带参数，按请求头的 sid）
+  getUserGroupListByProfileId: (query) => (query === USER_GROUP_LIST_QUERY ? null : "query"),
+  // 体验记录读：只认固定文档
+  ...Object.fromEntries(Object.entries(ENGAGE_READ_DOCS).map(([f, doc]) => [f, (query: string) => (query === doc ? null : "query")])),
+  // 详情：A/B 测试与站内触达各一份固定文档（站内触达多取人群、页面规则、触发、排期与弹窗，engage/wire.ts ONSITE_DETAIL_QUERY）
+  getEngageV4: (query) => (ENGAGE_DETAIL_DOCS.includes(query) ? null : "query"),
+};
+
+/** Ptengine 登记采集域名的接口开关（检查点 CP-1：Ptengine 上线接口、测试环境验证后才打开；默认关） */
+export const trackingDomainsApiEnabled = (env: NodeJS.ProcessEnv = process.env): boolean => /^(on|true|1|yes)$/i.test(String(env.PTENGINE_TRACKING_DOMAINS_API ?? "").trim());
+/** 写区块配置的开关（检查点 CP-4：Ptengine 答复格式、经授权在测试环境验证后才打开；默认关——关着时发布只计算、存快照） */
+export const blockConfigWriteEnabled = (env: NodeJS.ProcessEnv = process.env): boolean => /^(on|true|1|yes)$/i.test(String(env.PTENGINE_BLOCK_CONFIG_WRITE ?? "").trim());
+
+/** 页面级热图深链的开关（Task 14：服务端以档案连接凭证调 setHeatMapWithToken 换热图令牌（长期有效的分享链接，Ptengine 没有过期 / 作废）；经授权在测试环境真实生成一次后才打开，CP-14；默认关——关着时发布页给「在 Ptengine 打开」档案首页） */
+export const heatmapLinkEnabled = (env: NodeJS.ProcessEnv = process.env): boolean => /^(on|true|1|yes)$/i.test(String(env.PTENGINE_HEATMAP_LINK ?? "").trim());
+/** A/B 测试写 Ptengine 体验记录的开关（检查点 CP-14：经授权在测试环境把 4.0 / 5.0 各走通一遍后才打开；默认关——关着时任何路径都不调体验记录的写接口） */
+export const abtestWriteEnabled = (env: NodeJS.ProcessEnv = process.env): boolean => /^(on|true|1|yes)$/i.test(String(env.PTENGINE_ABTEST_WRITE ?? "").trim());
+export const abtestWriteGate = (): void => {
+  if (!abtestWriteEnabled()) fail(409, "Kumi 发布 A/B 测试到 Ptengine 还没有打开", undefined, { code: "ptengine_abtest_write_off" });
+};
+/**
+ * 站内触达写 Ptengine 投放记录的开关（计划 Task 29、检查点 CP-14：经授权在测试环境把弹窗与悬浮条各走通一遍——建 → 回读 → 发布 → 更新 → 停止——后才打开；默认关）。
+ * 关着时任何路径都不调站内触达的写接口（createEngageV4 / updateEngageV4 / deleteAndUpdateEngageVersions / publishEngageV4 / saveAndScheduleEngageV4 / pauseEngageV4 / deleteEngageV4），与 A/B 测试的开关各管各的。
+ */
+export const onsiteWriteEnabled = (env: NodeJS.ProcessEnv = process.env): boolean => /^(on|true|1|yes)$/i.test(String(env.PTENGINE_ONSITE_WRITE ?? "").trim());
+export const onsiteWriteGate = (): void => {
+  if (!onsiteWriteEnabled()) fail(409, "Kumi 发布站内触达到 Ptengine 还没有打开", undefined, { code: "ptengine_onsite_write_off" });
+};
+const heatmapGate = (): void => {
+  if (!heatmapLinkEnabled()) fail(409, "Ptengine 热图链接还没有打开", undefined, { code: "ptengine_heatmap_link_off" });
+};
+
+/**
+ * 内部写字段 → 开关（关着 409、不发出）与正文检查（只收这个功能那几个字段，不合格 403 ptengine_denied）。
+ * need：调用者要对档案有什么权限——默认 edit（编辑者以上）；setHeatMapWithToken 只往 Ptengine 的热图缓存表加一行、不改档案设置，
+ * 档案 view 即可（仍要登录、不收 API Key）；得到的令牌是长期有效的分享链接，「分享」的权限（页面 edit）由调用方 server/landing-pages/heatmap.ts 管，依据见 heatmap.ts 文件头。
+ */
+const trackingGate = (): void => {
+  if (!trackingDomainsApiEnabled()) fail(409, "Ptengine 还没有开放登记采集域名的接口：请在 Ptengine 档案设置里手动添加", undefined, { code: "ptengine_reg_unavailable" });
+};
+/** 采集域名的主机名规则：与 Kumi 收客户域名同一份（本地云放行 *.localhost，server/engine/cloudflare-platform.ts） */
+const trackingHostRules = (): { allowLocalhost: boolean } => ({ allowLocalhost: platformDomainsConfig()?.allowLocalhost ?? false });
+const blockGate = (): void => {
+  if (!blockConfigWriteEnabled()) fail(409, "写 Ptengine 区块配置还没有打开", undefined, { code: "ptengine_block_config_off" });
+};
+const INTERNAL_WRITE_GATES: Record<string, { gate: () => void; body?: (query: string, variables: Record<string, unknown>) => string | null; need?: "view" | "edit" }> = {
+  setHeatMapWithToken: { gate: heatmapGate, body: heatmapLinkInputProblem, need: "view" },
+  addProfileTrackingDomain: { gate: trackingGate, body: (q, v) => trackingDomainInputProblem(q, v, ADD_TRACKING_DOMAIN_MUTATION, trackingHostRules()) },
+  removeProfileTrackingDomain: { gate: trackingGate, body: (q, v) => trackingDomainInputProblem(q, v, REMOVE_TRACKING_DOMAIN_MUTATION, trackingHostRules()) },
+  createSlpoConfig: { gate: blockGate, body: blockConfigInputProblem },
+  updateSlpoConfig: { gate: blockGate, body: blockConfigInputProblem },
+  deletePageAnalysisBE: { gate: blockGate, body: blockConfigInputProblem },
+  createEngageV4: { gate: abtestWriteGate, body: engageMutationProblem },
+  updateEngageV4: { gate: abtestWriteGate, body: engageMutationProblem },
+  publishEngageV4: { gate: abtestWriteGate, body: engageMutationProblem },
+  pauseEngageV4: { gate: abtestWriteGate, body: engageMutationProblem },
+  deleteEngageV4: { gate: abtestWriteGate, body: engageMutationProblem },
+  stopOtherVersionTraffic: { gate: abtestWriteGate, body: engageMutationProblem },
+  previewKey: { gate: abtestWriteGate, body: engageMutationProblem },
+};
+/**
+ * 用途 onsite（站内触达，server/integrations/ptengine/engage/onsite.ts 声明）的体验记录写：同一组字段换成站内触达的开关与正文检查（类型 POPUP / STICKY_BAR、版本结构……）；
+ * deleteAndUpdateEngageVersions 只给站内触达（结束可选 A/B 只留胜出的版本，Task 32）。
+ * 用途由服务端调用方写死在代码里（不来自请求）；A/B 测试的写照旧走上面那张表，两个开关互不放行。
+ */
+const ONSITE_WRITE_GATES: Record<string, { gate: () => void; body?: (query: string, variables: Record<string, unknown>) => string | null; need?: "view" | "edit" }> = Object.fromEntries(
+  ["createEngageV4", "updateEngageV4", "deleteAndUpdateEngageVersions", "publishEngageV4", "saveAndScheduleEngageV4", "pauseEngageV4", "deleteEngageV4"].map((f) => [f, { gate: onsiteWriteGate, body: onsiteMutationProblem }]),
+);
+
 /** 校验：不在白名单里的拒绝、站点编号不对的拒绝；返回日志 / 审计用的标签 */
 export function classifyRequest(p: LoadedProfile, r: ForwardRequest): { label: string } {
   const sid = p.row.sid;
@@ -326,12 +447,17 @@ function outgoingHeaders(p: LoadedProfile, token: string, r: ForwardRequest): Re
   out.uid = p.row.accountId;
   out.sid = p.row.sid;
   out.ts = String(Date.now());
+  // 请求追踪号（Ptengine requestTracking 中间件记日志用；5.0 前端每个请求都带，检查点 CP-13）：调用方带了就用它，否则服务端生成
+  if (!out.traceid) out.traceid = randomUUID();
   // 档案级二次验证（Ptengine Profile2FAGuard 按这个头认档案）：照实告诉 Ptengine 在哪个档案里，档案开了二次验证时照样生效
   out["ptengine-page-path"] = `/${p.row.sid}/kumi`;
   return out;
 }
 
-/** 限流（共享计数）：按工作空间合计与按档案 */
+/** 限流（共享计数）：按工作空间合计与按档案（服务端直接调 Ptengine 的地方——例如域名的重新检查——也走这一份） */
+export async function limitPtengine(ctx: Context, id: string): Promise<void> {
+  return limit(ctx, id);
+}
 async function limit(ctx: Context, id: string): Promise<void> {
   for (const [key, n] of [
     [`ptengine-proxy:w:${ctx.workspaceId}`, WORKSPACE_PER_MIN()],
@@ -406,11 +532,23 @@ async function readHead(res: Response, max: number): Promise<{ whole: Buffer } |
   };
 }
 
+/** 一段调用范围内的取消信号（withPtengineSignal）：范围里经 forward 发出的每个 Ptengine 请求都带上它，取消时在途的请求当场中止、后面的不再发出 */
+const ambientSignal = new AsyncLocalStorage<AbortSignal>();
+/** 在 signal 的范围里跑 fn：fn 里（含它调到的适配器、内部读写）发往 Ptengine 的请求一律跟着 signal 取消。没给 signal 就原样跑 */
+export function withPtengineSignal<T>(signal: AbortSignal | undefined, fn: () => Promise<T>): Promise<T> {
+  return signal ? ambientSignal.run(signal, fn) : fn();
+}
+
 /**
  * 转发一次（HTTP 代理与服务端取数共用）：校验在调用方做完（classifyRequest）。
  * JSON 响应缓冲前 jsonMax 字节判断错误码（更大的交回流）；SSE 与其他类型原样交回流。
  */
 export async function forward(p: LoadedProfile, r: ForwardRequest, o: { signal?: AbortSignal; jsonMax?: number } = {}): Promise<Forwarded> {
+  const ambient = ambientSignal.getStore();
+  const signal = o.signal && ambient ? AbortSignal.any([o.signal, ambient]) : (o.signal ?? ambient);
+  // 已经取消了就不发出（一串调用里后面的几次）
+  if (signal?.aborted) throw signal.reason ?? new DOMException("Aborted", "AbortError");
+  o = { ...o, signal };
   const token = profileToken(p);
   const target = r.kind === "graphql" ? "/graphql" : r.path.startsWith("/") ? r.path : `/${r.path}`;
   let res: Response;
@@ -547,6 +685,100 @@ export async function callProfileJson(ctx: Context, p: LoadedProfile, r: { kind:
       await out.body.cancel().catch(() => {});
       if ((out.headers.get("content-type") ?? "").includes("json")) throw new ApiError(502, msg("Ptengine 返回的内容太大"), { code: "ptengine_too_large" });
       return { status: out.status, json: null };
+    }
+    return { status: out.status, json: out.json ?? null };
+  } finally {
+    await release();
+  }
+}
+
+/**
+ * 「服务端内部写 / 读」（计划 Task 6、域名调研 §5）：只收 INTERNAL_GRAPHQL_FIELDS 里的字段，一个操作；请求里所有站点编号都要是这个档案的 sid（双重校验：
+ * 调用方本来就只用档案自己的 sid）。写（mutation）：一次一个字段，开关关着 409（ptengine_reg_unavailable / ptengine_block_config_off）、绝不发出；
+ * 正文不合格 403 ptengine_denied；非系统身份要登录（不收 API Key）、编辑者以上并对档案有 edit。
+ * 共用代理的限流、在途名额与凭证失效处理。返回解析好的 JSON。
+ */
+export async function callInternalGraphql(ctx: Context, p: LoadedProfile, r: { query: string; variables: Record<string, unknown> }, o: { signal?: AbortSignal; purpose?: "onsite" } = {}): Promise<{ status: number; json: unknown }> {
+  const shape = analyzeGraphql(r.query);
+  const op = shape.operations[0];
+  if (op !== "query" && op !== "mutation") denied(op);
+  const allowed = INTERNAL_GRAPHQL_FIELDS[op as "query" | "mutation"];
+  const bad = shape.fields.find((f) => !allowed.has(f));
+  if (bad || !shape.fields.length) denied(bad ?? "graphql");
+  const vars = r.variables && typeof r.variables === "object" && !Array.isArray(r.variables) ? r.variables : {};
+  if (op === "query") for (const f of shape.fields) if (INTERNAL_READ_CHECKS[f]?.(r.query, vars)) denied(f);
+  if (op === "mutation") {
+    // 一次只写一个字段：开关、正文、编辑者以上 + 档案 edit（API Key 不收）
+    if (shape.fields.length !== 1) denied(shape.fields.join(","));
+    const w = o.purpose === "onsite" ? ONSITE_WRITE_GATES[shape.fields[0]!] : INTERNAL_WRITE_GATES[shape.fields[0]!];
+    if (!w) denied(shape.fields[0]!);
+    w!.gate();
+    if (w!.body?.(r.query, vars)) denied(shape.fields[0]!);
+    // 删版本并整份重写（站内触达结束 A/B）：profileId 必须就是这个档案的 sid（Ptengine resolver 也核对请求头 sid；下面的通用站点编号核对之外再明确挡一次）
+    if (shape.fields[0] === "deleteAndUpdateEngageVersions" && vars.profileId !== p.row.sid) rejectSid(p);
+    if (!ctx.system) {
+      if (ctx.apiKeyId) fail(403, "写 Ptengine 档案需要登录使用，不接受 API Key");
+      if (w!.need === "view") await loadProfile(ctx, p.asset.id, "view");
+      else {
+        requireEdit(ctx);
+        await loadProfile(ctx, p.asset.id, "edit");
+      }
+    }
+  }
+  const fromVars: string[] = [];
+  for (const name of shape.sidVars) {
+    const v = vars[name];
+    if (typeof v !== "string" && typeof v !== "number") rejectSid(p);
+    fromVars.push(String(v));
+  }
+  if (sidMismatch([...shape.literalSids, ...fromVars, ...sidValues(vars)], p.row.sid) !== undefined) rejectSid(p);
+  await limit(ctx, p.asset.id);
+  const release = await acquireSlot(ctx);
+  try {
+    const fr: ForwardRequest = { kind: "graphql", method: "POST", path: "/graphql", headers: { "content-type": "application/json", accept: "application/json" }, body: Buffer.from(JSON.stringify({ query: r.query, variables: vars })) };
+    const out = await forward(p, fr, { signal: o.signal, jsonMax: INTERNAL_MAX });
+    if (out.body) {
+      await out.body.cancel().catch(() => {});
+      throw new ApiError(502, msg("Ptengine 返回的内容太大"), { code: "ptengine_too_large" });
+    }
+    return { status: out.status, json: out.json ?? null };
+  } finally {
+    await release();
+  }
+}
+
+/**
+ * 5.0 体验记录的 REST（计划 Task 21，engage/v5.ts）：只认 engage/wire.ts V5_PATHS 里的几个路径。写（POST）要开关 PTENGINE_ABTEST_WRITE、
+ * 正文只收 Kumi 会写的字段（v5BodyProblem）、非系统身份要登录（不收 API Key）+ 编辑者以上 + 档案 edit；读（GET 详情、建没建成）按档案 view。
+ * 请求里所有站点编号都要是这个档案的 sid；共用限流、在途名额、凭证失效处理；头里带服务端的 sid / uid / ts / traceId。返回解析好的 JSON。
+ */
+export async function callInternalRest(ctx: Context, p: LoadedProfile, r: { method: "GET" | "POST"; path: string; query?: Record<string, string>; body?: unknown }, o: { signal?: AbortSignal } = {}): Promise<{ status: number; json: unknown }> {
+  const write = r.method === "POST";
+  const paths: string[] = [V5_PATHS.assemble, V5_PATHS.update, V5_PATHS.rates, V5_PATHS.creatives, V5_PATHS.preview];
+  if (write) {
+    if (!paths.includes(r.path) || r.query) denied(`POST ${r.path}`);
+    abtestWriteGate();
+    if (v5BodyProblem(r.path, r.body)) denied(r.path);
+    if (!ctx.system) {
+      if (ctx.apiKeyId) fail(403, "写 Ptengine 档案需要登录使用，不接受 API Key");
+      requireEdit(ctx);
+      await loadProfile(ctx, p.asset.id, "edit");
+    }
+  } else {
+    const status = r.path === V5_PATHS.assembleStatus && !!r.query && Object.keys(r.query).length === 1 && V5_IDEM_RE.test(r.query.idempotencyKey ?? "");
+    const detail = r.path.startsWith(V5_PATHS.detail) && ENGAGE_ID_RE.test(r.path.slice(V5_PATHS.detail.length)) && !r.query;
+    if (!status && !detail) denied(`GET ${r.path}`);
+  }
+  if (sidMismatch(sidValues(r.body ?? {}), p.row.sid) !== undefined) rejectSid(p);
+  await limit(ctx, p.asset.id);
+  const release = await acquireSlot(ctx);
+  try {
+    const search = r.query ? `?${new URLSearchParams(r.query).toString()}` : "";
+    const fr: ForwardRequest = { kind: "rest", method: r.method, path: r.path + search, headers: { "content-type": "application/json", accept: "application/json" }, body: write ? Buffer.from(JSON.stringify(r.body ?? {})) : null };
+    const out = await forward(p, fr, { ...o, jsonMax: INTERNAL_MAX });
+    if (out.body) {
+      await out.body.cancel().catch(() => {});
+      throw new ApiError(502, msg("Ptengine 返回的内容太大"), { code: "ptengine_too_large" });
     }
     return { status: out.status, json: out.json ?? null };
   } finally {

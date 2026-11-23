@@ -190,7 +190,7 @@ export function OtherAssetPage({ assetId, data: boot, refresh }: { assetId: stri
           />
         ) : asset.kind === "ptengine_profile" ? (
           // Ptengine 档案：连接状态与重新连接、采集域名、追踪代码、用在哪（src/features/ptengine/ProfileView.tsx）
-          <ProfileView assetId={asset.id} onChanged={load} />
+          <ProfileView assetId={asset.id} onChanged={load} canWrite={canEditRole(boot.workspace.role)} />
         ) : asset.kind === "domain" ? (
           // 域名：状态与接入指引、Ptengine 采集、这个域名下的页面、归属与历史、删除（src/features/domains/DomainView.tsx）
           <DomainView assetId={asset.id} onChanged={load} onDeleted={back} />

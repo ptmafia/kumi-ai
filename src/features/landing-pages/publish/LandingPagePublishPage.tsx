@@ -30,6 +30,7 @@ import { PlanSection } from "./PlanSection";
 import { PageAudit } from "./PageAudit";
 import { SeoSection } from "./SeoSection";
 import { AbTestSection } from "@/features/abtests/AbTestSection";
+import { OnsitePageSection } from "@/features/onsite/Touchpoints";
 import { useAbTests } from "@/features/abtests/useAbTests";
 import { AbPageLiveContext } from "@/features/abtests/host";
 import { abPageLive } from "@/features/abtests/model";
@@ -130,6 +131,7 @@ export function LandingPagePublishPage({ record, canEdit, section: rawSection, o
               <CheckSection record={record} canEdit={canEdit} check={check} error={checkError} onRetry={() => void loadCheck()} onRecord={onRecord} />
               <VersionsSection record={record} list={versions} error={versionsError} canEdit={canEdit} blocked={(check?.blocking.length ?? 0) > 0} onChanged={changed} onResult={setResult} />
               <AbTestSection ab={ab} record={record} canEdit={canEdit} onPublish={requestPublish} onPickDomain={() => setPickRequest((n) => n + 1)} />
+              <OnsitePageSection record={record} canEdit={canEdit} />
             </div>
             <div className="flex min-w-0 flex-col gap-4">
               <PlanSection record={record} />

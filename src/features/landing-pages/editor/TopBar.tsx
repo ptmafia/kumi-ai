@@ -221,10 +221,14 @@ export function OnsiteTopBar(p: {
   aiToggle?: { open: boolean; onToggle: () => void };
   /** 状态与发布区（站内触达的发布 / 更新投放 / 停止，Task 29） */
   publish?: ReactNode;
+  /** 编辑页的页签「创意 | 投放 | 数据」（Task 30）；不在「创意」时只留返回、形式、名字、页签与发布区 */
+  tabs?: ReactNode;
+  creative?: boolean;
 }) {
   const s = saveText(p.status, p.saveError);
   const focus: Device | null = p.handle?.focusFrame() ?? null;
   const icon = p.compact ? "icon-sm" : "sm";
+  const tools = p.creative !== false && !p.preview;
   return (
     <header data-slot="page-bar" aria-label={t("站内触达编辑器")} className="flex h-12 shrink-0 items-center gap-2 border-b border-divider bg-surface px-3" data-lp-topbar data-lp-onsite-topbar>
       <Button variant="ghost" size={icon} aria-label={t("返回资产库")} onClick={p.onBack}>
@@ -237,13 +241,13 @@ export function OnsiteTopBar(p: {
       <h1 className="m-0 max-w-[220px] min-w-0 shrink truncate text-ui font-medium text-ink" title={p.name}>
         {p.name}
       </h1>
-      {p.showSave && (
+      {p.showSave && p.creative !== false && (
         <span role="status" data-save-status={p.status} className={cn("flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-micro", s.tone === "warn" ? "bg-warn-bg text-warn-fg" : "bg-surface-2 text-ink-3")}>
           {s.tone === "busy" && <Spinner className="size-3" />}
           {p.compact && s.tone === "ok" ? t("已保存") : s.text}
         </span>
       )}
-      {!p.preview && (
+      {tools && (
         <>
           <div className="ml-1 flex shrink-0 items-center">
             <Button variant="ghost" size="icon-sm" aria-label={t("撤销（⌘Z）")} title={t("撤销（⌘Z）")} disabled={!p.canUndo} onClick={() => p.handle?.undo()} data-lp-undo>
@@ -256,8 +260,9 @@ export function OnsiteTopBar(p: {
           <InsertMenu handle={p.handle} disabled={!p.editable} compact={p.compact} onMedia={() => undefined} onsite={p.onInsert} />
         </>
       )}
+      {p.tabs && !p.preview && <div className={cn("shrink-0", p.creative === false && "ml-2")}>{p.tabs}</div>}
       <div className="min-w-0 flex-1" />
-      {!p.preview && p.handle && (
+      {tools && p.handle && (
         <div role="radiogroup" aria-label={t("在哪一端改")} className="inline-flex shrink-0 rounded-md bg-surface-2 p-0.5">
           {(["pc", "mobile"] as const).map((d) => (
             <button
@@ -276,7 +281,7 @@ export function OnsiteTopBar(p: {
           ))}
         </div>
       )}
-      {!p.preview && p.handle && (
+      {tools && p.handle && (
         <div role="radiogroup" aria-label={t("画布看法")} className="inline-flex shrink-0 rounded-md bg-surface-2 p-0.5" data-onsite-view={p.view.mode}>
           {(["popup", "page"] as const).map((m) => (
             <button
@@ -295,23 +300,23 @@ export function OnsiteTopBar(p: {
           ))}
         </div>
       )}
-      {!p.preview && (
+      {tools && (
         <Button variant={p.settings.open ? "primary" : "secondary"} size={icon} aria-pressed={p.settings.open} aria-label={t("弹窗设置")} title={t("位置、遮罩、尺寸、外观")} onClick={p.settings.onToggle} data-onsite-settings-toggle>
           <Settings2 />
           {!p.compact && t("弹窗设置")}
         </Button>
       )}
-      {!p.preview && (
+      {tools && (
         <Button variant={p.check.open ? "primary" : "secondary"} size={icon} aria-pressed={p.check.open} aria-label={p.blocking ? t("检查：{n} 项阻止发布", { n: p.blocking }) : t("检查")} title={t("发布前检查")} onClick={p.check.onToggle} data-onsite-check-toggle={p.blocking}>
           {p.blocking ? <TriangleAlert className="text-warn-fg" /> : <ClipboardCheck />}
           {!p.compact && (p.blocking ? t("{n} 项阻止发布", { n: p.blocking }) : t("检查"))}
         </Button>
       )}
-      <Button variant={p.preview ? "primary" : "secondary"} size={icon} aria-label={p.preview ? (p.canEdit ? t("回到编辑") : t("退出预览")) : t("预览")} onClick={p.onPreview} data-lp-preview>
+      {p.creative !== false && <Button variant={p.preview ? "primary" : "secondary"} size={icon} aria-label={p.preview ? (p.canEdit ? t("回到编辑") : t("退出预览")) : t("预览")} onClick={p.onPreview} data-lp-preview>
         {p.preview ? p.canEdit ? <PencilLine /> : <X /> : <Eye />}
         {!p.compact && (p.preview ? (p.canEdit ? t("回到编辑") : t("退出预览")) : t("预览"))}
-      </Button>
-      {p.aiToggle && !p.preview && (
+      </Button>}
+      {p.aiToggle && tools && (
         <Button variant={p.aiToggle.open ? "primary" : "secondary"} size="sm" aria-pressed={p.aiToggle.open} onClick={p.aiToggle.onToggle} data-lp-ai-toggle>
           <PanelRight />
           {t("AI")}

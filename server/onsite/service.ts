@@ -89,6 +89,7 @@ export async function onsiteView(ctx: Context, id: string, ui: Locale = "zh"): P
     pageRefs: jsonOfRow<string[]>(row.pageRefs, []),
     siteUrl: row.siteUrl,
     siteCheck: (row.siteCheck as OnsiteSiteCheck | null) ?? null,
+    siteCheckedAt: row.siteCheckedAt == null ? null : Number(row.siteCheckedAt),
     rules: jsonOfRow<unknown>(row.rules, {}),
     profile: { id: row.profileAssetId, sid: row.sid, name: prof?.name ?? null },
     engageId: row.engageId,

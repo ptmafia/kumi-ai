@@ -33,7 +33,6 @@ import { PlanStrip, usePlanArrival } from "./PlanStrip";
 import { kindLabel, type HostActions } from "./slots/actions";
 import { TopBar } from "./TopBar";
 import { useLpEditor } from "./useLpEditor";
-import { OnsiteEditor } from "./onsite/OnsiteEditor";
 import { useFontAutoResolve } from "./fonts/useFontAutoResolve";
 import { VersionsDrawer } from "./VersionsDrawer";
 import { QuickImageGen, type QuickImageTarget } from "./quick-image/QuickImageGen";
@@ -87,8 +86,6 @@ function measureElement(handle: { focusFrame(): string }, ptId: string): { width
 
 type EditorProps = {
   id: string;
-  /** onsite = 站内触达的弹窗画布（onsite/OnsiteEditor.tsx，计划 2026-11-22-ptengine-native Task 27）；不给 = 落地页，与原来完全一样 */
-  mode?: "page" | "onsite";
   tab?: LandingPageTab;
   /** 开着「区块数据」层（地址 #/landing-pages/<id>/edit/data；开关同步回地址，刷新、分享链接都保持） */
   dataLayer?: boolean;
@@ -108,11 +105,6 @@ type EditorProps = {
  * 地址带 /b 打开时先取到测试再挂编辑器（不先载入原版再换）。
  */
 export function LandingPageEditorPage(props: EditorProps) {
-  if (props.mode === "onsite") return <OnsiteEditor id={props.id} preview={props.tab === "preview"} data={props.data} refresh={props.refresh} />;
-  return <PageEditor {...props} />;
-}
-
-function PageEditor(props: EditorProps) {
   const ab = useAbTests(props.id);
   if (props.variantB && !ab.loaded)
     return (

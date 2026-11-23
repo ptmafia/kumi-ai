@@ -108,3 +108,38 @@ export async function markOnsiteInstalled(ctx: Context, id: string, installed: b
   await audit(ctx, "onsite_message.site_manual", row.id, { installed }).catch(() => undefined);
   return { siteCheck: check, checkedAt: at, outcome: installed ? "manual" : null, reason: null, tagManager: false };
 }
+
+/**
+ * 新建对话框里先检测客户站（POST /onsite-messages/site-check { url, profileId? }；Task 30）：这个网址落到哪个档案（同建草稿的推导 profileFor），
+ * 再抓一次页面找那个档案（或人选的 profileId，须是候选之一）的追踪代码。不写库：建好草稿后界面再按这条记一次结论（POST /:id/site-check）。
+ * 编辑者以上；与按条检测共用工作空间的限流（每分钟 20 次，跨节点）。
+ */
+export async function precheckSite(ctx: Context, input: { url: string; profileId?: string }): Promise<import("../../shared/onsite/api.ts").OnsiteSitePrecheck> {
+  const { requireEdit, authorize } = await import("../store");
+  requireEdit(ctx.apiKeyId ? ctx : await authorize(ctx.userId, ctx.workspaceId));
+  const { profileFor, normalizeSiteUrl } = await import("./service.ts");
+  const s = normalizeSiteUrl(input.url);
+  const r = await profileFor(ctx, { url: s.url });
+  const base = { url: s.url, host: s.host, profile: r.profile, via: (r.via === "site_domain" || r.via === "covered" ? r.via : null) as "site_domain" | "covered" | null, candidates: r.candidates, hidden: r.hidden, outcome: null, reason: null, tagManager: false };
+  if (r.hidden) return base;
+  const pick = r.profile ?? (input.profileId ? (r.candidates.find((c) => c.id === input.profileId) ?? null) : null);
+  if (input.profileId && !pick) fail(400, "选的档案不在可选范围里：请从列出的档案里选", undefined, { code: "onsite_profile_mismatch", details: { candidates: r.candidates } });
+  if (!pick) return base;
+  const wl = await rateLimit(`onsite-site-check-ws:${ctx.workspaceId}`, SITE_CHECK_WS_PER_MIN, 60_000);
+  if (!wl.ok) fail(429, "检测得太频繁了，{n} 秒后再试", { n: wl.retryAfter }, { code: "onsite_site_check_throttled", details: { retryAfter: wl.retryAfter, scope: "workspace" } });
+  const { validateUrl } = await import("../network.ts");
+  const bad = await validateUrl(s.url).then(
+    () => null,
+    (e: unknown) => {
+      if (e instanceof ApiError && e.code === "private_address") fail(400, "这个网址指向本地或内网地址，Kumi 不会去访问它：请填写公开的页面地址", undefined, { code: "onsite_site_private" });
+      return e instanceof ApiError ? (e.code ?? `HTTP_${e.status}`) : "unreachable";
+    },
+  );
+  const out = { ...base, profile: pick };
+  if (bad) return { ...out, outcome: "unreachable", reason: bad };
+  const { fetchResource, decodeHtml } = await import("../engine/web-tools.ts");
+  const got = await fetchResource(s.url, { accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1", max: SITE_FETCH_MAX, timeoutMs: SITE_FETCH_TIMEOUT_MS, accepts: (t) => !t || t === "text/html" || t === "application/xhtml+xml" });
+  if (!got.ok) return { ...out, outcome: "unreachable", reason: got.code === "http_error" ? `HTTP_${got.status ?? 0}` : got.code };
+  const t = await trackingInHtml(decodeHtml(got.bytes, got.contentType), pick.sid);
+  return { ...out, outcome: t.found ? "found" : "missing", tagManager: t.tagManager };
+}

@@ -126,3 +126,30 @@ export const ONSITE_CARD_NOTE = {
   stop: msg("访客不会再看到这条站内触达，已有的数据保留；之后可以重新开始（再确认一次）。"),
   quota: msg("曝光计入档案「{name}」的月投放人数配额"),
 } as const;
+
+/** 前提检查不满足的原因（与前提检查的原因码一一对应；确认卡与投放页签上一句话，{profile} = 档案名） */
+export const ONSITE_PREREQ_TEXT: Record<string, string> = {
+  onsite_audience_invalid: msg("这条的人群读不出来：重新选人群"),
+  onsite_rules_invalid: msg("这条的投放规则不完整或互相矛盾：在「投放」里改好"),
+  onsite_no_profile: msg("这条所属的 Ptengine 档案不在了、在回收站或没有共享给你"),
+  onsite_profile_reconnect: msg("档案「{profile}」需要重新连接，暂时不能发布"),
+  onsite_plan_unchecked: msg("这次没能读到档案「{profile}」的套餐，稍后重新检查"),
+  onsite_plan_excludes_onsite: msg("档案「{profile}」的 Ptengine 套餐不含站内触达：到 Ptengine 升级套餐"),
+  onsite_plan_campaign_limit: msg("档案「{profile}」的施策数已经用满：在 Ptengine 升级套餐或停掉不用的施策"),
+  onsite_plan_excludes_audience: msg("档案「{profile}」的 Ptengine 套餐不含按人群投放：改成全部访客，或到 Ptengine 升级"),
+  onsite_persona_unlinked: msg("从画像出发还没选人群：选一个推荐的人群，或改成条件人群"),
+  onsite_persona_missing: msg("画像已经不在企划里了（改名、删除或企划进了回收站）：重新选人群"),
+  onsite_segment_missing: msg("选的人群已经不在了：重新选一个"),
+  onsite_segment_not_audience: msg("选的不是人群：重新选一个"),
+  onsite_segment_other_profile: msg("选的人群属于别的档案：选这条所属档案的人群"),
+  onsite_plan_excludes_js_trigger: msg("档案「{profile}」的 Ptengine 套餐不含 JS 触发：「页面里发生某件事」用不了，换一个出现时机"),
+  onsite_plan_excludes_ab: msg("档案「{profile}」的 Ptengine 套餐不含 A/B 测试：先关掉 A/B 测试"),
+  onsite_page_missing: msg("投放的 Kumi 页不在了，或你看不到"),
+  onsite_page_not_on_domain: msg("投放的 Kumi 页还没发布到绑了档案的域名上：先把页面发布到你的域名"),
+  onsite_page_no_profile: msg("投放的 Kumi 页所在域名还没归到 Ptengine 档案"),
+  onsite_page_other_profile: msg("投放的 Kumi 页所在域名属于别的档案"),
+  onsite_awaiting_registration: msg("档案「{profile}」还没开始采集这个页面所在的域名：等 Ptengine 登记好"),
+  onsite_site_unchecked: msg("客户站还没检测追踪代码：先检测一次"),
+  onsite_site_no_tracking: msg("客户站页面里没找到档案「{profile}」的追踪代码：装好后再检测"),
+  onsite_sticky_slot_taken: msg("同一页的同一位置已经有一条悬浮条在投放：换个位置，或先停掉那一条"),
+};

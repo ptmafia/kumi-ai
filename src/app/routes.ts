@@ -41,6 +41,9 @@ export type AppSettingsSection = (typeof APP_SETTINGS_SECTIONS)[number];
 export const FORM_TABS = ["edit", "logic", "theme", "languages", "preview", "publish", "analytics"] as const;
 export type FormTab = (typeof FORM_TABS)[number];
 export const LANDING_PAGE_TABS = ["edit", "preview", "publish", "data"] as const;
+/** 站内触达编辑页的页签（不给 = 创意）：投放、数据（投放后才有）、创意的预览 */
+export const ONSITE_TABS = ["rules", "data", "preview"] as const;
+export type OnsiteTab = (typeof ONSITE_TABS)[number];
 /** 编辑器打开时开着区块数据层（#/landing-pages/<id>/edit/data；发布页「在编辑器里看区块数据」→ 编辑器数据层 Task 15 读 route.section） */
 export const LP_EDITOR_DATA_LAYER = "data";
 /** 编辑器打开时看的是 A/B 测试的版本 B（#/landing-pages/<id>/edit/b；预览同样 #/landing-pages/<id>/preview/b）：发布页「在编辑器里改版本 B」、新建测试后直接进 */
@@ -82,7 +85,13 @@ export type Route =
   /** id：打开页签里的某一项（系统集成详情）；q：搜索词（⌘K「查看全部」带过来） */
   /** back：从哪里来（站内地址，例如会话 #/c/xxx、模板对话框 #/ontology/core?start=1），集成抽屉里给「回到对话」 */
   | { name: "connections"; tab: ConnectionTab; id?: string; q?: string; back?: string }
-  | { name: "assets"; folderId?: string; /** 打开时带上的搜索词（⌘K 的「查看全部资产」） */ q?: string; /** 打开时选中的类型（目前只有「域名」：资产库的域名列表，发布页、档案详情、通知链过来） */ kind?: "domain" }
+  | {
+      name: "assets";
+      folderId?: string;
+      /** 打开时带上的搜索词（⌘K 的「查看全部资产」） */ q?: string;
+      /** 打开时选中的类型：「域名」（资产库的域名列表，发布页、档案详情、通知链过来）/「站内触达」（专用列，档案详情「在资产库查看」） */ kind?: "domain" | "onsite_message";
+      /** 站内触达列表打开时选中的档案（档案详情一行计数链过来） */ profile?: string;
+    }
   /** intent：打开后要做的事（A/B 测试判出胜者的提醒带 promote / keep：滚到结论处；Task 23） */
   | { name: "asset"; assetId: string; intent?: "promote" | "keep" }
   /** 资产库的「图片」视图（设计 2026-11-19 §3）：trash = 图片回收站；id = 打开这张图的详情 */
@@ -137,8 +146,11 @@ export type Route =
   | { name: "landingPageNew"; spec?: string; /** 「导入网页」：way=import 选中导入；import=<导入 id> 看这次导入的进度 / 审阅 */ way?: "import"; import?: string }
   /** section：发布页的分区（tab = publish）；编辑器（不给 tab）里是打开时要开着的层——"data" = 区块数据层（LP_EDITOR_DATA_LAYER） */
   | { name: "landingPageEdit"; id: string; tab?: LandingPageTab; section?: string; at?: LpDataAt }
-  /** 站内触达的创意（落地页编辑器的弹窗画布，计划 2026-11-22-ptengine-native Task 27）：#/onsite-messages/<id>[/preview] */
-  | { name: "onsiteEdit"; id: string; tab?: "preview" }
+  /**
+   * 站内触达的编辑页（计划 2026-11-22-ptengine-native Task 27 / 30）：#/onsite-messages/<id>[/rules|/data|/preview]——
+   * 顶栏「创意 | 投放」（投放后多「数据」）；不给 tab 是创意（落地页编辑器的弹窗画布），preview 是创意的预览
+   */
+  | { name: "onsiteEdit"; id: string; tab?: OnsiteTab }
   /** 企划（第三个官方模块）：列表 #/plans、新建 #/plans/new、编辑 #/plans/<id>[/<step>] */
   | { name: "plans" }
   | { name: "planNew" }
@@ -224,7 +236,7 @@ export function toHash(r: Route): string {
     case "connections":
       return `#/connections/${r.tab}${r.id ? `?id=${e(r.id)}` : r.q ? `?q=${e(r.q)}` : ""}${r.back ? `${r.id || r.q ? "&" : "?"}back=${e(r.back)}` : ""}`;
     case "assets":
-      return r.folderId || r.q || r.kind ? `#/assets?${new URLSearchParams({ ...(r.folderId ? { folder: r.folderId } : {}), ...(r.kind ? { kind: r.kind } : {}), ...(r.q ? { q: r.q } : {}) })}` : "#/assets";
+      return r.folderId || r.q || r.kind ? `#/assets?${new URLSearchParams({ ...(r.folderId ? { folder: r.folderId } : {}), ...(r.kind ? { kind: r.kind } : {}), ...(r.kind === "onsite_message" && r.profile ? { profile: r.profile } : {}), ...(r.q ? { q: r.q } : {}) })}` : "#/assets";
     case "asset":
       return `#/assets/${e(r.assetId)}${r.intent ? `?intent=${r.intent}` : ""}`;
     case "images": {
@@ -276,7 +288,7 @@ export function toHash(r: Route): string {
       return `#/landing-pages/${e(r.id)}${r.tab && r.tab !== "edit" ? `/${r.tab}${r.section ? `/${e(r.section)}` : ""}` : r.section ? `/edit/${e(r.section)}` : ""}${at ? `?${at}` : ""}`;
     }
     case "onsiteEdit":
-      return `#/onsite-messages/${e(r.id)}${r.tab === "preview" ? "/preview" : ""}`;
+      return `#/onsite-messages/${e(r.id)}${r.tab ? `/${r.tab}` : ""}`;
     case "plans":
       return "#/plans";
     case "planNew":
@@ -418,8 +430,10 @@ function parse(raw: string): Route {
         const qs = new URLSearchParams(query);
         const folderId = qs.get("folder");
         const q = qs.get("q")?.trim().slice(0, 200);
-        const kind = qs.get("kind") === "domain" ? ("domain" as const) : undefined;
-        return { name: "assets", ...(folderId ? { folderId } : {}), ...(kind ? { kind } : {}), ...(q ? { q } : {}) };
+        const k = qs.get("kind");
+        const kind = k === "domain" || k === "onsite_message" ? k : undefined;
+        const profile = kind === "onsite_message" ? qs.get("profile") : null;
+        return { name: "assets", ...(folderId ? { folderId } : {}), ...(kind ? { kind } : {}), ...(profile && /^[A-Za-z0-9_-]{1,64}$/.test(profile) ? { profile } : {}), ...(q ? { q } : {}) };
       }
     case "settings": {
       const tab = inList(SETTINGS_TABS, seg[1]) ? seg[1] : "models";
@@ -508,7 +522,7 @@ function parse(raw: string): Route {
     }
     case "onsite-messages": {
       if (!seg[1]) return { name: "assets" };
-      return { name: "onsiteEdit", id: seg[1], ...(seg[2] === "preview" ? { tab: "preview" as const } : {}) };
+      return { name: "onsiteEdit", id: seg[1], ...(inList(ONSITE_TABS, seg[2]) ? { tab: seg[2] } : {}) };
     }
     case "plans": {
       if (!seg[1]) return { name: "plans" };

@@ -196,6 +196,11 @@ export async function generateOnsiteDraft(ctx: Context, id: string, input: { bas
   // 位置是投放规则的一项：模型建议的 placement 记在依据的规则建议里（投放页签「采用建议」时一起采用），信封的位置跟着这一条现在的规则
   const envelope = blank.envelope;
   const w = await writeCreative(ctx, id, input.baseRev, { source: core.serialize(doc), envelope, basis, backdrop: cur.doc.backdrop }, { label: translate(ui, msg("AI 生成草稿")), source: "ai" });
+  // 第一次出草稿（新建对话框「生成草稿」）：名字换成标题——列表、编辑页顶栏、确认卡上认得出是哪一条（之后可以改名，再生成不会盖掉）
+  if (input.baseRev === 0 && d.headline.trim()) {
+    const { patchAsset } = await import("../assets/repo.ts");
+    await patchAsset(asUser(ctx), id, { name: d.headline.trim().slice(0, 200) }).catch(() => undefined);
+  }
   const { audit } = await import("../store");
   await audit(ctx, "onsite_message.generate", id, { rev: w.rev, evidence: basis.evidence.length }).catch(() => undefined);
   return { rev: w.rev, basis };

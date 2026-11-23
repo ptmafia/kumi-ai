@@ -26,6 +26,10 @@ import { COUNT_OBJ, VERSION_OP_LABEL, columnsOf, manualLinksFor, objectTitle, ve
 import { TechDetails, UserText } from "./parts";
 import { msg } from "../../../shared/i18n/index.ts";
 import { ProblemNote } from "./ProblemNote";
+import { OnsiteSegmentSection } from "@/features/onsite/Touchpoints";
+
+/** Ptengine 数据包里的「人群」类型（server/ontology/packs/ptengine.ts AUDIENCE_TYPE） */
+const AUDIENCE_SEGMENT_TYPE = "audience_segment";
 import type { ObjectRow, ObjectViolation, OntologyDetail, Person, RelatedGroup } from "./types";
 
 /**
@@ -232,6 +236,9 @@ export function ObjectDrawer({
                 </dl>
                 {ty.properties.some((p) => p.pii === "contact" || p.pii === "personal") && <p className="m-0 text-caption text-ink-3">{t("联系方式和个人信息已打码。")}</p>}
               </section>
+
+              {/* 人群对象（Ptengine 分群）：对这个人群做站内触达 + 投给它的站内触达（计划 2026-11-22-ptengine-native Task 30） */}
+              {(bt.name.split(".").pop() === AUDIENCE_SEGMENT_TYPE) && <OnsiteSegmentSection oid={oid} name={title} sid={typeof row.site === "string" ? row.site : null} />}
 
               {/* 出处 */}
               <section className="flex flex-col gap-2">

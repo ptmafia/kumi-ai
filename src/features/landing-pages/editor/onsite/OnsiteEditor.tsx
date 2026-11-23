@@ -8,7 +8,8 @@
  *   - 检视面板顶上：按钮「点了做什么」、Kumi 表单「改成按钮」、关闭按钮的说明。
  * 发布、投放规则、数据在站内触达的编辑页（Task 29 / 30 的外壳「创意 | 投放」）里接上；这里不放没接上的按钮。
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { OnsiteUpdateInput, OnsiteView } from "../../../../../shared/onsite/api.ts";
 import { toast } from "sonner";
 import { Megaphone, MessageSquareQuote, Sparkles } from "lucide-react";
 import type { Bootstrap } from "../../../../../shared/types";
@@ -102,7 +103,13 @@ function placeCamera(handle: LpEditorHandle, el: HTMLElement, device: "pc" | "mo
   pan(el, (cw - box.width) / 2 - box.left, top - box.top);
 }
 
-export function OnsiteEditor({ id, preview, data, refresh }: { id: string; preview: boolean; data: Bootstrap; refresh: () => Promise<void> }) {
+/**
+ * 站内触达编辑页的外壳（src/features/onsite/OnsiteEditorPage.tsx，Task 30）给的：顶栏页签「创意 | 投放 | 数据」、不在「创意」时盖在画布上的那一页（投放 / 数据），
+ * 发布区要带上的「投放」页签里还没投出去的改动。画布一直挂着（换页签不重开编辑器、撤销历史还在），被盖住时不可聚焦（inert）。
+ */
+export type OnsiteShell = { tabs: ReactNode; pane: ReactNode | null; updateInput?: OnsiteUpdateInput | null; refreshKey?: number; onView?: (v: OnsiteView) => void };
+
+export function OnsiteEditor({ id, preview, data, refresh, shell }: { id: string; preview: boolean; data: Bootstrap; refresh: () => Promise<void>; shell?: OnsiteShell }) {
   const ed = useLpEditor(id, data.workspace.role, null, true);
   const { handle, session, draft } = ed;
   const view = ed.onsiteView;
@@ -121,6 +128,16 @@ export function OnsiteEditor({ id, preview, data, refresh }: { id: string; previ
   const [side, setSide] = useState<Side>(null);
   const [media, setMedia] = useState<"insert" | "replace" | null>(null);
   const backdrop = useBackdrop(id, view?.backdrop?.image ?? null);
+  // 「投放 / 数据」页签盖在画布上：画布、图层、右栏都还在（换回「创意」不重开），只是不可聚焦；选中的元素与检视面板先收起
+  const paneOpen = !!shell?.pane && !preview;
+  const paneRef = useRef(paneOpen);
+  paneRef.current = paneOpen;
+  useEffect(() => {
+    if (!paneOpen || !handle) return;
+    handle.clearSelection();
+    handle.closeInspector();
+    setSide(null);
+  }, [paneOpen, handle]);
   // 底图换了（客户站上传截图）：存下后取一次
   const [shotPick, setShotPick] = useState(false);
 
@@ -143,6 +160,7 @@ export function OnsiteEditor({ id, preview, data, refresh }: { id: string; previ
     if (!handle || preview) return;
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
+      if (paneRef.current) return;
       if (e.key !== "Escape" || e.defaultPrevented || el?.closest?.("input, textarea, select, [contenteditable='true'], [role='dialog'], [role='menu'], [data-composer-root], [data-pt-panel], [data-onsite-settings], [data-onsite-check], [data-lp-ai-drawer]")) return;
       if (!handle.selectedIds().length) return;
       e.preventDefault();
@@ -184,6 +202,7 @@ export function OnsiteEditor({ id, preview, data, refresh }: { id: string; previ
   useEffect(() => {
     if (!handle || preview) return;
     const onKey = (e: KeyboardEvent) => {
+      if (paneRef.current) return;
       if (e.defaultPrevented || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "z" || e.altKey) return;
       const el = e.target as HTMLElement | null;
       if (el?.closest("input, textarea, [contenteditable='true'], [data-composer-root], [role='dialog'], [data-pt-panel], [data-lp-canvas-mount]")) return;
@@ -199,6 +218,7 @@ export function OnsiteEditor({ id, preview, data, refresh }: { id: string; previ
   useEffect(() => {
     if (!handle || preview || ed.locked) return;
     const onPaste = (e: ClipboardEvent) => {
+      if (paneRef.current) return;
       const el = e.target as HTMLElement | null;
       if (el?.closest("input, textarea, [data-composer-root], [role='dialog']")) return;
       const file = Array.from(e.clipboardData?.files ?? []).find((f) => f.type.startsWith("image/"));
@@ -405,7 +425,7 @@ export function OnsiteEditor({ id, preview, data, refresh }: { id: string; previ
         canRedo={!!history?.canRedo}
         editable={!!handle && !ed.locked}
         preview={preview}
-        compact={compact}
+        compact={compact && !paneOpen}
         blocking={blocking}
         onBack={() => go({ name: "assets" })}
         onInsert={onInsert}
@@ -415,10 +435,13 @@ export function OnsiteEditor({ id, preview, data, refresh }: { id: string; previ
         onPreview={() => (preview ? replaceRoute({ name: "onsiteEdit", id }) : (void draft.flush().catch(() => {}), go({ name: "onsiteEdit", id, tab: "preview" })))}
         canEdit={ed.canEdit}
         aiToggle={showAi && !wide ? { open: side === "ai", onToggle: sideToggle("ai") } : undefined}
-        publish={!preview ? <PublishControl id={id} canEdit={ed.canEdit} compact={compact} /> : undefined}
+        publish={!preview ? <PublishControl id={id} canEdit={ed.canEdit} compact={compact && !paneOpen} updateInput={shell?.updateInput ?? null} refreshKey={shell?.refreshKey} onView={shell?.onView} /> : undefined}
+        tabs={shell?.tabs}
+        creative={!paneOpen}
       />
       <EditorBanner ed={ed} hasTest={false} onOriginal={() => undefined} abLock={null} />
-      <div className="relative flex min-h-0 flex-1">
+      {paneOpen && <div className="absolute inset-x-0 top-12 bottom-0 z-50 flex min-h-0 flex-col bg-canvas" data-onsite-pane>{shell!.pane}</div>}
+      <div className="relative flex min-h-0 flex-1" inert={paneOpen || undefined}>
         {session && !preview && <LeftPanel pageId={id} session={session} tab="layers" onTab={() => undefined} only={["layers"]} locked={ed.locked} busy={ed.aiRunning} componentsKey={0} onSaveSelection={() => undefined} onApplySource={() => null} className={compact ? "w-[232px]" : "w-[256px]"} />}
         <div className={cn("relative min-h-0 min-w-0 flex-1 bg-canvas", preview && "hidden")} data-lp-canvas>
           <div className="absolute inset-y-0 left-0" style={{ right: reserve ? INSPECTOR_W : 0 }}>

@@ -1,6 +1,6 @@
 import { useVirtualRows } from "@/lib/useVirtualRows";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, Earth, FileCode, Folder, FolderPlus, Images, MoreHorizontal, Palette, Plus, Radar, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Earth, FileCode, Folder, FolderPlus, Images, Megaphone, MoreHorizontal, Palette, Plus, Radar, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { FolderCodeDialog } from "@/features/landing-pages/code/FolderCodeDialog";
 import type { Bootstrap, AssetVisibility } from "../../../shared/types";
@@ -31,6 +31,9 @@ import { useDialogGuard } from "@/components/useDialogGuard";
 import { NewDesignSpecDialog } from "@/features/design-spec/NewDesignSpecDialog";
 import { PtengineLoginDialog } from "@/features/ptengine/PtengineLoginDialog";
 import { DomainList, useDomainList } from "@/features/domains/DomainList";
+import { OnsiteList } from "@/features/onsite/OnsiteList";
+import { NewOnsiteDialog } from "@/features/onsite/NewOnsiteDialog";
+import type { OnsiteTouchpoint } from "@/features/onsite/model";
 import { AddDomainDialog } from "@/features/domains/AddDomainDialog";
 import { DeleteDomainDialog } from "@/features/domains/DomainActions";
 import {
@@ -100,7 +103,21 @@ type Person = { id: string; name: string; email: string; role: string };
  * 目录（可嵌套）、页面、文件、应用、存下来的消息、应用数据表、会话、Agent、技能。
  * 按「全部 / 我的 / 共享给我 / 回收站」和类型筛选、搜索；改名、移动、分享、删除、恢复都在每行的 ⋯ 菜单里。
  */
-export function AssetsPage({ data, folderId, initialQuery, initialKind, refresh }: { data: Bootstrap; folderId?: string; /** ⌘K「查看全部资产」带过来的搜索词 */ initialQuery?: string; /** #/assets?kind=domain：打开就是域名列表 */ initialKind?: "domain"; refresh: () => Promise<void> }) {
+export function AssetsPage({
+  data,
+  folderId,
+  initialQuery,
+  initialKind,
+  initialProfile,
+  refresh,
+}: {
+  data: Bootstrap;
+  folderId?: string;
+  /** ⌘K「查看全部资产」带过来的搜索词 */ initialQuery?: string;
+  /** #/assets?kind=domain：打开就是域名列表；kind=onsite_message：站内触达列表 */ initialKind?: "domain" | "onsite_message";
+  /** 站内触达列表打开时选中的档案（档案详情「在资产库查看」） */ initialProfile?: string;
+  refresh: () => Promise<void>;
+}) {
   const [scope, setScope] = useState<LibraryScope>("all");
   const [kind, setKind] = useState<LibraryKindFilter>(initialKind ?? "all");
   const [sort, setSort] = useState<LibrarySort>("updated");
@@ -118,6 +135,10 @@ export function AssetsPage({ data, folderId, initialQuery, initialKind, refresh 
   // 平台没配齐自定义域名时整个类型不出现。回收站、我的、共享给我、目录里仍用通用列表
   const domainView = kind === "domain" && scope === "all" && !folderId;
   const domains = useDomainList(domainView);
+  // 「站内触达」类型（计划 2026-11-22-ptengine-native Task 30，设计 §9.4）：选中时换成专用列（形式与文案、人群、投放在、近 7 天、状态）；
+  // 回收站、我的、共享给我、目录里仍用通用列表
+  const onsiteView = kind === "onsite_message" && scope === "all" && !folderId;
+  const [newOnsite, setNewOnsite] = useState<OnsiteTouchpoint | null>(null);
   useEffect(() => {
     if (kind === "domain" && domains.data && !domains.enabled) setKind("all");
   }, [kind, domains.data, domains.enabled]);
@@ -170,11 +191,11 @@ export function AssetsPage({ data, folderId, initialQuery, initialKind, refresh 
     await refresh().catch(() => {});
   }, [load, refresh]);
   useEffect(() => {
-    // 域名列表自己取数（GET /api/domains），不再请求通用列表
-    if (domainView) return;
+    // 域名列表、站内触达列表自己取数，不再请求通用列表
+    if (domainView || onsiteView) return;
     setListing({ status: "loading" });
     void load();
-  }, [load, domainView]);
+  }, [load, domainView, onsiteView]);
 
   const inFolder = browsing({ scope, q });
   const trash = scope === "trash";
@@ -236,7 +257,7 @@ export function AssetsPage({ data, folderId, initialQuery, initialKind, refresh 
         description={scope === "all" ? t("团队的资产都在这里，可以用目录整理、分享给成员。页面外链、Figma、AI 生成自动存下的图片在「图片」里看。") : undefined}
         actions={
           <>
-            <SearchInput value={query} onChange={setQuery} placeholder={domainView ? t("搜索域名或档案") : t("搜索资产")} className={domainView ? "w-64" : "w-56"} />
+            <SearchInput value={query} onChange={setQuery} placeholder={domainView ? t("搜索域名或档案") : onsiteView ? t("搜索文案、人群或页面") : t("搜索资产")} className={domainView || onsiteView ? "w-64" : "w-56"} />
             {/* 资产库的「图片」视图（设计 2026-11-19 §3）：网格、来源筛选、按引用分组、整体替换 */}
             <Button variant="secondary" asChild>
               <a href={toHash({ name: "images" })} data-assets-images>
@@ -266,6 +287,12 @@ export function AssetsPage({ data, folderId, initialQuery, initialKind, refresh 
               >
                 <Plus />
                 {t("添加域名")}
+              </Button>
+            )}
+            {onsiteView && canWrite && (
+              <Button onClick={() => setNewOnsite({ from: "library" })} data-onsite-new-button>
+                <Plus />
+                {t("新建站内触达")}
               </Button>
             )}
             {canWrite && inFolder && listing.status !== "missing" && (
@@ -298,6 +325,13 @@ export function AssetsPage({ data, folderId, initialQuery, initialKind, refresh 
                       {t("域名…")}
                     </DropdownMenuItem>
                   )}
+                  {/* 站内触达建在根目录（与域名一样不按目录建）：浏览目录时不出这一项 */}
+                  {!folderId && (
+                    <DropdownMenuItem onSelect={() => setNewOnsite({ from: "library" })} data-assets-new-onsite>
+                      <Megaphone />
+                      {t("站内触达…")}
+                    </DropdownMenuItem>
+                  )}
                 </DropdownMenuContent>
               </DropdownMenu>
             )}
@@ -320,7 +354,7 @@ export function AssetsPage({ data, folderId, initialQuery, initialKind, refresh 
             </SelectContent>
           </Select>
           {/* 域名列表按档案分组、组内按主机名排，不用通用的排序 */}
-          {!domainView && <Select value={sort} onValueChange={(v) => setSort(v as LibrarySort)}>
+          {!domainView && !onsiteView && <Select value={sort} onValueChange={(v) => setSort(v as LibrarySort)}>
             <SelectTrigger size="sm" className="w-auto max-w-80" aria-label={t("排序")}>
               <SelectValue />
             </SelectTrigger>
@@ -352,6 +386,8 @@ export function AssetsPage({ data, folderId, initialQuery, initialKind, refresh 
 
       {domainView ? (
         <DomainList domains={domains} query={q} onClearQuery={() => setQuery("")} canWrite={canWrite} onAdd={() => setAddDomain(true)} />
+      ) : onsiteView ? (
+        <OnsiteList query={q} onClearQuery={() => setQuery("")} canWrite={canWrite} me={data.user.id} initialProfile={initialProfile} onNew={setNewOnsite} />
       ) : listing.status === "loading" ? (
         <p className="mx-4 md:mx-8 my-4 text-ui text-ink-3">{t("正在加载…")}</p>
       ) : listing.status === "error" ? (
@@ -505,6 +541,7 @@ export function AssetsPage({ data, folderId, initialQuery, initialKind, refresh 
         </div>
       )}
 
+      <NewOnsiteDialog open={!!newOnsite} from={newOnsite ?? { from: "library" }} onClose={() => setNewOnsite(null)} onImportProfile={() => setImportPt(true)} />
       <AddDomainDialog
         open={addDomain}
         onClose={() => setAddDomain(false)}

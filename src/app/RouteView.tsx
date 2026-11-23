@@ -47,6 +47,7 @@ const FormsListPage = page(() => import("@/features/forms/FormsListPage"), "Form
 const FormNewPage = page(() => import("@/features/forms/FormNewPage"), "FormNewPage");
 const FormEditorPage = page(() => import("@/features/forms/editor/FormEditorPage"), "FormEditorPage");
 const LandingPageEditorPage = page(() => import("@/features/landing-pages/editor/LandingPageEditorPage"), "LandingPageEditorPage");
+const OnsiteEditorPage = page(() => import("@/features/onsite/OnsiteEditorPage"), "OnsiteEditorPage");
 const LandingPagesListPage = page(() => import("@/features/landing-pages/LandingPagesListPage"), "LandingPagesListPage");
 const LandingPageNewPage = page(() => import("@/features/landing-pages/LandingPageNewPage"), "LandingPageNewPage");
 const LandingPageOutside = page(() => import("@/features/landing-pages/LandingPageOutside"), "LandingPageOutside");
@@ -106,7 +107,7 @@ function RouteSwitch({
     case "connections":
       return <ConnectionsPage key={`${ws}/${route.q ?? ""}`} tab={route.tab} id={route.id} q={route.q} back={route.back} data={data} refresh={refresh} />;
     case "assets":
-      return <AssetsPage key={`${route.folderId ?? "root"}:${route.q ?? ""}:${route.kind ?? ""}`} data={data} folderId={route.folderId} initialQuery={route.q} initialKind={route.kind} refresh={refresh} />;
+      return <AssetsPage key={`${route.folderId ?? "root"}:${route.q ?? ""}:${route.kind ?? ""}:${route.profile ?? ""}`} data={data} folderId={route.folderId} initialQuery={route.q} initialKind={route.kind} initialProfile={route.profile} refresh={refresh} />;
     case "images":
       return <ImageLibraryPage key={`${ws}:${route.trash ? "trash" : "all"}`} data={data} trash={!!route.trash} openId={route.id} />;
     case "asset":
@@ -159,8 +160,8 @@ function RouteSwitch({
       if (route.tab === "publish" || route.tab === "data") return <LandingPageOutside key={`${ws}/${route.id}`} id={route.id} tab={route.tab} section={route.section} data={data} />;
       return <LandingPageEditorPage key={`${ws}/${route.id}`} id={route.id} tab={route.tab} dataLayer={!route.tab && route.section === LP_EDITOR_DATA_LAYER} variantB={route.section === LP_EDITOR_VARIANT_B} dataAt={route.at} data={data} refresh={refresh} />;
     case "onsiteEdit":
-      // 站内触达的创意：落地页编辑器的弹窗画布模式（计划 2026-11-22-ptengine-native Task 27；「创意 | 投放」外壳在 Task 30）
-      return <LandingPageEditorPage key={`${ws}/${route.id}`} mode="onsite" id={route.id} tab={route.tab} data={data} refresh={refresh} />;
+      // 站内触达的编辑页：顶栏「创意 | 投放 | 数据」，创意 = 落地页编辑器的弹窗画布模式（计划 2026-11-22-ptengine-native Task 27 / 30）
+      return <OnsiteEditorPage key={`${ws}/${route.id}`} id={route.id} tab={route.tab} data={data} refresh={refresh} />;
     case "landingPages":
       return <LandingPagesListPage key={ws} data={data} />;
     case "landingPageNew":

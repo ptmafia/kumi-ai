@@ -3,7 +3,23 @@
  * 错误照 api() 的约定抛出 { status, code, message, details }：409 stale_rev 由编辑器的草稿同步处理。
  */
 import { api, post, put } from "@/api";
-import type { OnsiteTargetingInput, OnsiteUpdateInput, OnsiteView } from "../../../shared/onsite/api.ts";
+import type {
+  OnsiteAudienceList,
+  OnsiteListResult,
+  OnsitePersonaBatchInput,
+  OnsitePersonaOptions,
+  OnsitePersonaSuggestions,
+  OnsitePrereq,
+  OnsiteProfileFor,
+  OnsiteProfilesResult,
+  OnsiteSiteCheckResult,
+  OnsiteSitePrecheck,
+  OnsiteTargetingInput,
+  OnsiteTargetingResult,
+  OnsiteUpdateInput,
+  OnsiteView,
+} from "../../../shared/onsite/api.ts";
+import type { CreateOnsiteInput, OnsiteSegmentRef } from "../../../shared/onsite/schema.ts";
 import type { OnsitePlan } from "../../../shared/onsite/publish.ts";
 import type { OnsiteBackdrop, OnsiteBackdropView, OnsiteBasis, OnsiteCheck, OnsiteCreativeView } from "../../../shared/onsite/creative.ts";
 
@@ -40,3 +56,32 @@ export const discardOnsiteJob = (id: string) => post<OnsiteView>(`/onsite-messag
 /** 立即同步状态与「在 Ptengine 里被改过」；以 Ptengine 为准更新 Kumi */
 export const syncOnsite = (id: string) => post<OnsiteView>(`/onsite-messages/${enc(id)}/sync`, {});
 export const adoptOnsiteDrift = (id: string) => post<OnsiteView>(`/onsite-messages/${enc(id)}/drift/adopt`, {});
+
+// ── 资产库列表、新建对话框、各处入口、投放页签（Task 30；契约 shared/onsite/api.ts「资产库列表…」一节）──────────────────
+
+export type OnsiteListQuery = { profileId?: string; status?: string; pageId?: string; segment?: string };
+const qs = (o: Record<string, string | undefined>) => {
+  const p = new URLSearchParams(Object.entries(o).filter((e): e is [string, string] => !!e[1]));
+  return p.size ? `?${p}` : "";
+};
+export const listOnsite = (q: OnsiteListQuery = {}) => api<OnsiteListResult>(`/onsite-messages${qs(q)}`);
+export const onsiteProfiles = () => api<OnsiteProfilesResult>(`/onsite-messages/profiles`);
+/** 资产库「近 7 天」三项（契约 shared/onsite/report.ts OnsiteStats，Task 31 server/onsite/report.ts onsiteStats）：本体里还没有日成绩时曝光 / 点击率为 null */
+export type OnsiteStat = { id: string; views: number | null; clickRate: number | null; submits: number };
+export const onsiteStats = (ids: string[]) => api<{ items: OnsiteStat[] }>(`/onsite-messages/stats?ids=${enc(ids.join(","))}`);
+export const onsitePersonaOptions = (q = "") => api<OnsitePersonaOptions>(`/onsite-messages/personas${qs({ q: q.trim() || undefined })}`);
+export const precheckOnsiteSite = (body: { url: string; profileId?: string }) => post<OnsiteSitePrecheck>(`/onsite-messages/site-check`, body);
+export const duplicateOnsite = (id: string) => post<OnsiteView>(`/onsite-messages/${enc(id)}/duplicate`, {});
+export const createOnsite = (body: CreateOnsiteInput) => post<OnsiteView>(`/onsite-messages`, body);
+export const createOnsiteForPersonas = (body: OnsitePersonaBatchInput) => post<{ items: OnsiteView[] }>(`/onsite-messages/personas`, body);
+export const onsiteProfileFor = (target: { pageId: string } | { url: string }) => api<OnsiteProfileFor>(`/onsite-messages/profile-for${qs("pageId" in target ? { pageId: target.pageId } : { url: target.url })}`);
+/** 生成草稿（可取消：signal 断开后服务端可能仍写完，界面按创意修订号判断） */
+export const generateOnsiteDraftAbortable = (id: string, body: { baseRev: number; brief?: string }, signal: AbortSignal) => post<{ rev: number; basis: OnsiteBasis }>(`/onsite-messages/${enc(id)}/generate`, body, { signal, timeoutMs: 120_000 });
+export const onsitePrereq = (id: string) => api<OnsitePrereq>(`/onsite-messages/${enc(id)}/prereq`);
+export const recheckOnsitePrereq = (id: string) => post<OnsitePrereq>(`/onsite-messages/${enc(id)}/prereq/recheck`, {});
+export const onsiteAudiences = (profileId: string) => api<OnsiteAudienceList>(`/onsite-messages/audiences?profileId=${enc(profileId)}`);
+export const onsitePersonaSuggestions = (body: { planId: string; persona: string; profileId: string }) => post<OnsitePersonaSuggestions>(`/onsite-messages/persona-suggestions`, body, { timeoutMs: 90_000 });
+export const linkOnsitePersona = (body: { planId: string; persona: string; segment: OnsiteSegmentRef | null; onsiteId?: string }) => post<{ planRev: number; changed: boolean; view?: OnsiteView }>(`/onsite-messages/persona-link`, body);
+export const setOnsiteTargetingResult = (id: string, body: OnsiteTargetingInput) => put<OnsiteTargetingResult>(`/onsite-messages/${enc(id)}/targeting`, body);
+export const checkOnsiteSite = (id: string) => post<OnsiteSiteCheckResult>(`/onsite-messages/${enc(id)}/site-check`, {});
+export const markOnsiteInstalled = (id: string, installed: boolean) => post<OnsiteSiteCheckResult>(`/onsite-messages/${enc(id)}/site-check/manual`, { installed });

@@ -179,7 +179,24 @@ export async function creativeView(ctx: Context, id: string, ui: Locale): Promis
     basis: c.doc.basis,
     backdrop: c.doc.backdrop,
     target: pageId ? { kind: "page" as const, pageId } : { kind: "url" as const, url: c.row.siteUrl ?? "" },
+    forms: await embeddedForms(ctx, c.doc.source),
   };
+}
+
+/** 创意里嵌的 Kumi 表单（投放页签「目标」默认选它；看不到的不列） */
+async function embeddedForms(ctx: Context, source: string): Promise<{ id: string; name: string }[]> {
+  const { formCodesIn } = await import("../../shared/onsite/creative.ts");
+  const codes = [...new Set(formCodesIn(source))];
+  if (!codes.length) return [];
+  const { In } = await import("typeorm");
+  const { Forms } = await import("../db/entities.ts");
+  const rows = await repo(Forms).find({ where: { workspaceId: ctx.workspaceId, code: In(codes) }, select: { id: true, code: true } });
+  const out: { id: string; name: string }[] = [];
+  for (const r of rows) {
+    const a = await getAsset({ ...ctx, trusted: false }, r.id, { need: "view", kinds: ["form"], withData: false }).catch(() => null);
+    if (a) out.push({ id: a.id, name: a.name });
+  }
+  return out;
 }
 
 /** 发布前检查 + 两端信封（GET …/creative/check、…/creative/envelope；Task 29 的发布编排同样调 buildEnvelope） */

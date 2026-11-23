@@ -9,6 +9,7 @@ import { assetDisplayName } from "../../../shared/ontology/core-titles.ts";
 import { readStorage, removeStorage, writeStorage } from "@/lib/storage";
 import { STATUS_LABEL } from "@/features/domains/model";
 import { AB_STATUS_LABEL } from "@/features/abtests/model";
+import { ONSITE_STATUS_LABEL } from "../../../shared/onsite/publish.ts";
 
 /** 列表里公共本体的默认名按界面语言显示（走查 12 N13）；别的资产原样 */
 export const withLocalNames = <T extends { kind: string; name: string }>(items: T[]): T[] =>
@@ -95,7 +96,7 @@ export const SCOPE_OPTIONS: { value: LibraryScope; label: string }[] = [
 
 export const KIND_OPTIONS: { value: LibraryKindFilter; label: string }[] = [
   { value: "all", label: t("所有类型") },
-  ...(["page", "file", "app", "template", "evalset", "review", "message", "table", "conversation", "agent", "skill", "mcp", "integration", "memory", "ontology", "automation", "ui_config", "plan", "landing_page", "lp_component", "form", "design_spec", "ptengine_profile", "domain", "ab_test"] as const).map((k) => ({ value: k, label: KIND_LABEL[k] })),
+  ...(["page", "file", "app", "template", "evalset", "review", "message", "table", "conversation", "agent", "skill", "mcp", "integration", "memory", "ontology", "automation", "ui_config", "plan", "landing_page", "lp_component", "form", "design_spec", "ptengine_profile", "domain", "ab_test", "onsite_message"] as const).map((k) => ({ value: k, label: KIND_LABEL[k] })),
 ];
 
 /**
@@ -306,7 +307,10 @@ export function itemMeta(item: LibraryItem): string {
                 : // A/B 测试：状态（草稿 / 测试中 / 已推全…）
                   item.kind === "ab_test" && s.status in AB_STATUS_LABEL
                   ? AB_STATUS_LABEL[s.status as keyof typeof AB_STATUS_LABEL]
-                  : "";
+                  : // 站内触达：形式 · 状态（弹窗 / 悬浮条；草稿 / 投放中…）
+                    item.kind === "onsite_message" && s.status in ONSITE_STATUS_LABEL
+                    ? [s.form === "sticky_bar" ? t("悬浮条") : t("弹窗"), t(ONSITE_STATUS_LABEL[s.status as keyof typeof ONSITE_STATUS_LABEL])].join(" · ")
+                    : "";
   return [KIND_LABEL[item.kind] ?? item.kind, extra].filter(Boolean).join(" · ");
 }
 

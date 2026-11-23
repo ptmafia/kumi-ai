@@ -5,7 +5,7 @@ import { z } from "zod";
 import { fail, parse, type Context } from "../store";
 import { requestLocale } from "../locale.ts";
 import { createOnsiteSchema } from "../../shared/onsite/schema.ts";
-import { onsitePersonaBatchSchema, onsitePersonaLinkSchema, onsitePersonaSuggestSchema, onsiteTargetingSchema, onsiteUpdateSchema } from "../../shared/onsite/api.ts";
+import { onsitePersonaBatchSchema, onsitePersonaLinkSchema, onsitePersonaSuggestSchema, onsiteSitePrecheckSchema, onsiteTargetingSchema, onsiteUpdateSchema } from "../../shared/onsite/api.ts";
 
 type Helpers = { send: (res: ServerResponse, data: unknown, status?: number) => void; json: (req: IncomingMessage, max?: number) => Promise<any> };
 
@@ -16,6 +16,18 @@ export async function handleOnsiteApi(req: IncomingMessage, res: ServerResponse,
   if (parts.length === 1 && method === "POST") {
     const b = parse(createOnsiteSchema, await json(req, 16 * 1024));
     return send(res, await S.createOnsiteDraft(ctx, b, requestLocale(req))), true;
+  }
+  // 资产库列表、新建对话框、各处入口（Task 30，server/onsite/list.ts）
+  const L = () => import("./list.ts");
+  if (parts.length === 1 && method === "GET") {
+    const q = (k: string) => url.searchParams.get(k) || undefined;
+    return send(res, await (await L()).listOnsite(ctx, { profileId: q("profileId"), status: q("status"), pageId: q("pageId"), segment: q("segment") }, requestLocale(req))), true;
+  }
+  if (parts.length === 2 && parts[1] === "profiles" && method === "GET") return send(res, await (await L()).onsiteProfiles(ctx)), true;
+  if (parts.length === 2 && parts[1] === "personas" && method === "GET") return send(res, await (await L()).personaOptions(ctx, (url.searchParams.get("q") ?? "").slice(0, 80))), true;
+  if (parts.length === 2 && parts[1] === "site-check" && method === "POST") {
+    const b = parse(onsiteSitePrecheckSchema, await json(req, 4 * 1024));
+    return send(res, await (await import("./sitecheck.ts")).precheckSite(ctx, b)), true;
   }
   if (parts.length === 2 && parts[1] === "profile-for" && method === "GET") {
     const pageId = url.searchParams.get("pageId");
@@ -62,6 +74,10 @@ export async function handleOnsiteApi(req: IncomingMessage, res: ServerResponse,
   if (parts.length === 3 && parts[2] === "targeting" && method === "PUT") {
     const b = parse(onsiteTargetingSchema, await json(req, 64 * 1024));
     return send(res, await (await import("./rules.ts")).setOnsiteTargeting(ctx, id, b, requestLocale(req))), true;
+  }
+  if (parts.length === 3 && parts[2] === "duplicate" && method === "POST") {
+    parse(z.object({}).strict(), (await json(req, 1024)) ?? {});
+    return send(res, await (await L()).duplicateOnsite(ctx, id, requestLocale(req))), true;
   }
   if (parts.length === 3 && parts[2] === "site-check" && method === "POST") {
     parse(z.object({}).strict(), (await json(req, 1024)) ?? {});

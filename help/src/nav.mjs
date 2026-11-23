@@ -133,6 +133,7 @@ export const USE_GROUPS = [
       "apps/plan-to-page",
       "apps/landing-pages",
       "apps/ab-tests",
+      "apps/onsite-messaging",
       "apps/landing-page-seo",
       "apps/landing-page-fonts",
       "apps/landing-page-code",

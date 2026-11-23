@@ -236,6 +236,8 @@ export type OnsiteCreativeView = {
   basis: OnsiteBasis | null;
   backdrop: OnsiteBackdrop | null;
   target: { kind: "page"; pageId: string } | { kind: "url"; url: string };
+  /** 创意里嵌的 Kumi 表单（调用者看得到的；投放页签「目标」用） */
+  forms?: { id: string; name: string }[];
 };
 export type OnsiteBackdropView = { kind: "page"; pageId: string; name: string | null; html: string | null } | { kind: "site"; url: string; image: string | null };
 
@@ -380,7 +382,7 @@ export function blankPopupFragment(c: BlankCopy): string {
     `<div data-pt-id="root" class="relative text-ink">` +
     closeButton(c.close, false) +
     `<div data-pt-type="container" data-pt-id="pt-content" class="flex flex-col gap-3 pt-2 text-center">` +
-    `<h2 data-pt-type="text" data-pt-id="pt-headline" class="text-2xl font-bold leading-snug">${esc(c.headline)}</h2>` +
+    `<h2 data-pt-type="text" data-pt-id="pt-headline" class="px-8 text-2xl font-bold leading-snug">${esc(c.headline)}</h2>` +
     `<p data-pt-type="text" data-pt-id="pt-body" class="text-base leading-relaxed text-muted">${esc(c.body)}</p>` +
     `<a data-pt-type="button" data-pt-id="pt-cta" href="#" class="mt-2 flex items-center justify-center rounded-lg bg-accent px-5 py-3 text-base font-semibold text-surface">${esc(c.cta)}</a>` +
     `<a data-pt-type="button" data-pt-id="pt-dismiss" data-pt-href="${CLOSE_HREF}" class="flex items-center justify-center py-1 text-sm text-muted">${esc(c.dismiss)}</a>` +

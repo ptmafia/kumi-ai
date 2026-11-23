@@ -1301,6 +1301,17 @@
       ]
     },
     {
+      "id": "P19",
+      "name": "站内触达：资产库专用列与空状态、新建对话框（三个起点、投到哪与追踪代码检测、生成中可取消 / 失败重试）、编辑页「创意 | 投放」、弹窗画布与 AI、人群（本体人群 / 企划画像 + AI 推荐与关联 / 条件人群 / 全部访客）、页面、出现时机、频次与收起、位置·设备·排期、目标、冲突提示、发布 / 更新投放 / 停止、各处入口（本体人群、企划画像卡、落地页发布页、档案详情）",
+      "audience": "both",
+      "concept": [
+        "apps/landing-pages"
+      ],
+      "how_to": [
+        "apps/onsite-messaging"
+      ]
+    },
+    {
       "id": "S01",
       "name": "技能是什么、什么时候用",
       "audience": "both",
@@ -1958,6 +1969,7 @@
       "landingPages": "P11",
       "landingPageNew": "P11",
       "landingPageEdit": "P11",
+      "onsiteEdit": "P19",
       "images": "L10",
       "plans": "P12",
       "planNew": "P12",

@@ -177,6 +177,8 @@ export type OnsiteView = OnsiteSummary & {
   pageRefs: string[];
   siteUrl: string | null;
   siteCheck: OnsiteSiteCheck | null;
+  /** 最近一次检测（或标记）的时间 */
+  siteCheckedAt: number | null;
   /** 投放规则（形状由 Task 28 shared/onsite/rules.ts 定义；新建时只有 pages） */
   rules: unknown;
   profile: { id: string; sid: string; name: string | null };
@@ -270,3 +272,75 @@ export const onsitePersonaLinkSchema = z
   .strict();
 
 export type { OnsiteRules };
+
+// ── 资产库列表、新建对话框、各处入口（Task 30）──────────────────────────
+/*
+ *   GET  /api/onsite-messages?profileId=&status=&pageId=&segment=<本体对象 id>  → OnsiteListResult（看得到的全部，按更新时间倒序；
+ *        status = draft | scheduled | live | stopped | busy（发布中 / 更新投放中）；pageId = 投在这一页上的；segment = 人群是这个本体人群（含画像关联到它的））
+ *   GET  /api/onsite-messages/profiles                         → OnsiteProfilesResult（看得到的档案：连接状态、套餐能不能建站内触达；新建对话框与列表横幅用）
+ *   （资产库「近 7 天」三项走 GET /api/onsite-messages/stats?ids=…，Task 31 server/onsite/report.ts onsiteStats，单独加载）
+ *   GET  /api/onsite-messages/personas?q=                      → OnsitePersonaOptions（新建对话框「从企划画像」：最近更新的企划里的画像，带 JTBD 一句与是否已关联人群）
+ *   POST /api/onsite-messages/site-check { url, profileId? }   → OnsiteSitePrecheck（新建对话框里先检测客户站：这个网址落到哪个档案、页面里有没有它的追踪代码；不写库）
+ *   POST /api/onsite-messages/:id/duplicate {}                 → OnsiteView（复制为新草稿：同一个人群、规则、投放页面与创意，名字加「副本」；编辑者以上）
+ */
+/** 列表上的一条（界面按语言把人群、出现时机、页面写成人话：src/features/onsite/model.ts listColumns） */
+export type OnsiteListItem = {
+  id: string;
+  name: string;
+  form: OnsiteForm;
+  status: OnsiteStatus;
+  permission: "view" | "edit" | "manage";
+  /** 严格读的规则（读坏了 null：界面写「规则读不出来」） */
+  rules: OnsiteRules | null;
+  audience: OnsiteAudience;
+  /** 本体人群（或画像关联的人群）的名字；看不到 / 没了时 null */
+  segmentName: string | null;
+  /** 规则里的 Kumi 页：名字与现在的地址（看不到的页 name = null） */
+  pages: { id: string; name: string | null; url: string | null }[];
+  siteUrl: string | null;
+  profile: { id: string; name: string | null };
+  createdBy: { id: string; name: string | null };
+  updatedAt: number;
+  publishedAt: number | null;
+  stoppedAt: number | null;
+  /** 后台在做哪一步（发布 / 更新投放 / 停止），停在了某一步时 failed */
+  progress: { action: string; running: boolean; failed: boolean } | null;
+  drift: boolean;
+  error: { code: string; message: string } | null;
+};
+export type OnsiteListResult = { items: OnsiteListItem[] };
+
+export type OnsiteProfileState = {
+  id: string;
+  name: string;
+  sid: string;
+  /** ok 已连接 / reconnect 需要重新连接 */
+  status: "ok" | "reconnect";
+  /** 调用者能不能重新连接（档案 manage）；不能时 contact 是档案的所有者 */
+  canReconnect: boolean;
+  contact: string | null;
+  /** 套餐：ok 能建站内触达 / excluded 套餐不含或已到可投放数量上限 / unknown 没读到（不拦） */
+  plan: "ok" | "excluded" | "unknown";
+  /** 到 Ptengine 升级 / 打开档案设置 */
+  ptengineUrl: string;
+};
+export type OnsiteProfilesResult = { items: OnsiteProfileState[]; /** 调用者能不能新建站内触达（编辑者以上；各处入口据此出不出「新建」） */ canCreate: boolean };
+
+export type OnsitePersonaOption = { planId: string; planName: string; persona: string; job: string | null; linked: { name: string; segment: OnsiteSegmentRef } | null };
+export type OnsitePersonaOptions = { items: OnsitePersonaOption[]; /** 企划比列出来的多（按更新时间取最近的，可以搜） */ more: boolean };
+
+export const onsiteSitePrecheckSchema = z.object({ url: z.string().min(1).max(2048), profileId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional() }).strict();
+/** 新建对话框的客户站检测：profile = 这个网址落到的档案（推不出时 null，candidates 让人选）；outcome 对 profile（或给定的 profileId）的追踪代码 */
+export type OnsiteSitePrecheck = {
+  url: string;
+  host: string;
+  profile: { id: string; name: string; sid: string } | null;
+  /** 推出来的方式：site_domain / covered；null = 不在任何档案的采集范围里（选了档案也要先在 Ptengine 里登记） */
+  via: "site_domain" | "covered" | null;
+  candidates: { id: string; name: string; sid: string }[];
+  /** 网址的主机名属于一个调用者看不到的档案 */
+  hidden: boolean;
+  outcome: "found" | "missing" | "unreachable" | null;
+  reason: string | null;
+  tagManager: boolean;
+};

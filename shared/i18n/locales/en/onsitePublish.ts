@@ -30,7 +30,6 @@ const dict: Record<string, string> = {
   "重新开始…": "Restart…",
   "停止…": "Stop…",
   "更新投放…": "Update delivery…",
-  "把创意的改动投出去；改人群、页面、出现时机在「投放」里": "Deliver your creative changes. Change audience, pages and timing under Delivery",
   "以 Ptengine 为准更新 Kumi？": "Update Kumi to match Ptengine?",
   "Kumi 里这条的名称、页面、人群、出现时机、频次、设备、排期改成 Ptengine 现在的设置；访客看到的不变。弹窗内容、目标在 Ptengine 里被改过的读不回来，会告诉你是哪些。": "Kumi's name, pages, audience, timing, frequency, devices and schedule for this message are changed to Ptengine's current settings; what visitors see doesn't change. Popup content and goal changes made in Ptengine can't be read back—you'll be told which ones.",
   "以 Ptengine 为准": "Match Ptengine",

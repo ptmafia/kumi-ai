@@ -12,12 +12,13 @@ import { PtengineLoginDialog } from "./PtengineLoginDialog";
 import { reconnectReason } from "./reasons";
 import { InitCard } from "./InitChecklist";
 import { ProfileDomains } from "@/features/domains/ProfileDomains";
+import { OnsiteProfileLine } from "@/features/onsite/Touchpoints";
 
 /**
  * Ptengine 档案详情（资产详情页的正文，src/features/assets/OtherAssetPage.tsx；设计 2026-11-19 §15）：
  * 连接状态与「重新连接」、初始化清单（与导入完成页同一份）、档案编号与区域、Ptengine 那边登记的采集域名（只读）、追踪代码、被哪些本体用着、在 Ptengine 里打开。
  */
-export function ProfileView({ assetId, onChanged }: { assetId: string; onChanged?: () => void }) {
+export function ProfileView({ assetId, onChanged, canWrite = false }: { assetId: string; onChanged?: () => void; /** 工作空间编辑者以上（新建站内触达） */ canWrite?: boolean }) {
   const [d, setD] = useState<PtengineProfileDetail | null>(null);
   const [error, setError] = useState("");
   const [reconnecting, setReconnecting] = useState(false);
@@ -123,6 +124,9 @@ export function ProfileView({ assetId, onChanged }: { assetId: string; onChanged
         )}
         <p className="m-0 text-caption text-ink-3">{t("来自 Ptengine：只有这些域名上的访问会被采集。要增减，在 Ptengine 的档案设置里改，重新连接后这里会更新。")}</p>
       </section>
+
+      {/* 这个档案的站内触达：一行计数，链到资产库筛选（计划 2026-11-22-ptengine-native Task 30） */}
+      <OnsiteProfileLine profileId={d.id} canCreate={canWrite} />
 
       {/* 归在这个档案下的客户域名（发到这些域名上的落地页自动带上本档案的追踪代码；Task 8） */}
       <ProfileDomains profileId={d.id} canAdd={d.permission === "edit" || d.permission === "manage"} />

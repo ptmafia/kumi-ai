@@ -1,0 +1,138 @@
+---
+title: Say different things to different people with on-site messaging
+description: Start from an ontology segment or a plan persona. AI writes the popup or sticky bar, it runs on your landing pages and site, Ptengine decides who sees it and when, and the results flow back into the ontology.
+type: how-to
+audience: human
+assets: [app, ontology]
+capabilities: [P19]
+philosophy: [one-gate, assets-as-context, everything-is-an-asset]
+roles: [owner, editor]
+verified: 2026-11-23@76abfa79
+---
+
+After this page you can show the right line, at the right moment, to a specific group of visitors on your landing pages or site. For example: the ontology says only 300 CICA trial kits are left, and the "Seasonal sensitive · returning, not claimed" segment came back 1,240 times this week but rarely claimed. On the CICA trial page, when they're about to leave, a popup says "This batch of trial kits is saved for you" with a short email form. You say one sentence, AI drafts it, you take a look and publish. Ptengine decides in the visitor's browser who belongs to the segment and when to show it, so only they see it.
+
+Why it works this way: an on-site message is an asset in the Library, next to your landing pages and forms (see [Everything is an asset](/en/philosophy/everything-is-an-asset/)). The audience isn't a hand-written list of conditions; it's a segment already in your ontology or a persona from a plan, and the copy cites real stock numbers and the persona's job to be done, so every line AI writes has a source (see [Assets are context](/en/philosophy/assets-as-context/)). Every step real visitors will see—publishing, updating delivery, stopping—only happens after you click the confirmation card, even when Kumi starts it (see [Everything with consequences goes through one gate](/en/philosophy/one-gate/)).
+
+:::note[Before you start]
+- **Who can do this**: workspace **Editors** and above with edit access to the on-site message; publishing, updating and stopping also need edit access to its Ptengine profile. On-site messages are visible to workspace members by default (the team should know what visitors are being told), and you can change that.
+- **You need a Ptengine profile**: popups and sticky bars are shown by the profile's tracking code in the visitor's browser, so [import a Ptengine profile](/en/data/ptengine-profiles/) first. With no profile, none of the entry points appear.
+- **Where it runs**: Kumi landing pages must be [published to your domain](/en/apps/landing-pages/) and the domain must belong to the profile. Pages on your own site need the profile's tracking code. You can always draft first; Kumi checks before publishing.
+- **The profile's Ptengine plan includes on-site messaging**. Segment targeting and page-event triggers need the matching plan features; if they're missing, Kumi explains and offers an alternative.
+:::
+
+## The quickest way: say it in a conversation
+
+In a landing page's AI panel, a plan session or any conversation:
+
+> Remind returning visitors who haven't claimed the trial that stock is low when they're about to leave the CICA trial page, and let them leave an email to claim it.
+
+> Make the popup headline gentler, no pressure.
+
+> Publish this popup.
+
+Kumi creates drafts and changes copy, audience and rules directly (nothing reaches visitors, and it can be undone). Publishing, updating delivery and stopping show a confirmation card in the conversation that says who sees it, on which pages and when; nothing happens until you click—even if you turned on auto-approve in **Kumi assistant** settings.
+
+## What Kumi does and what you do
+
+| Kumi does | You do |
+|---|---|
+| Writes the popup or sticky bar copy from the segment or persona, page and sentence you chose; suggests timing and frequency; writes a line on why, citing evidence from the ontology | Review and change what you want |
+| Checks whether your site's page has the tracking code; keeps rules following a page when its address changes | Install the code or publish the page to your domain when asked |
+| Checks for conflicts on the same page, audience or position | Decide whether to stagger or merge |
+| Publishes, updates and stops step by step in the background, verifying the settings in Ptengine; visitors never see a half-finished version | Click **Start delivering** / **Update delivery** / **Stop** on the card |
+
+## Step by step
+
+### 1. Create: three starting points, one step to a draft
+
+The new-message dialog opens from places you already use:
+
+- **Library**: **New → On-site message…**, or set **Type** to **On-site messaging** and click **New on-site message**. When there are none yet, the list offers the three starting points.
+- **Ontology › a segment**: open a segment and click **Create an on-site message for this segment**. Messages already aimed at this group are listed below.
+- **Plan › a persona card in messaging**: **⋯ → Create an on-site message for this persona**, or **Create on-site messages for all personas** (one per persona).
+- **Landing page publish page**: the **On-site messaging** section under **A/B test** in **Address & versions**; **New** preselects this page.
+- **Ptengine profile details**: the **On-site messages on this profile** row.
+
+In the dialog:
+
+1. **Write a sentence**: who to talk to, when, and what to say (optional if you pick a segment or persona).
+2. **Pick a starting point**: **From an ontology segment** (a Ptengine segment of the profile), **From a plan persona** (its JTBD, appeal axes and core copy come along) or **One sentence** (just your sentence; it goes to all visitors at first). Opened from an entry point, the starting point is already chosen.
+3. **Format**: **Popup** (center or bottom right) or **Sticky bar** (top or bottom, floating over the page without pushing it down).
+4. **Where it shows**: **Kumi landing page** (pick one; below it says whether it's on the profile's domain) or **Your site URL** (Kumi fetches the page once and looks for the tracking code: found, not found, or the domain isn't tracked by the profile yet). If it's not found, see **How to install**, or tick **I installed it via a tag manager**. If Kumi can't tell which profile the URL belongs to, choose one.
+5. Click **Generate draft**. AI takes about 20 seconds; you can **Cancel**. If it fails, **Retry** or **Start from a blank draft**. When it's done, the editor opens.
+
+For all personas, the dialog lists them with checkboxes; **Generate N drafts** writes them one by one, then you can open each or **Publish together…** (one card lists all N).
+
+Drafts don't reach visitors and can be deleted.
+
+### 2. Creative: edit the popup itself
+
+The editor is the same as the landing page editor: tabs **Creative | Targeting** at the top (plus **Data** once it has run) and **Publish…** on the right.
+
+On **Creative**, the canvas shows the target page with the popup at its real size; switch PC / phone and **Focus popup** / **Whole page**. Components are the set that fits a popup: heading, text, image, button, coupon code, Kumi form and container; the close button in the top-right corner must stay. The AI panel shows the evidence on top (segment, persona JTBD, stock), and you can ask for three versions or a different tone; applying is one change you can undo. **Popup settings** cover mask, size, look and position; **Checks** lists what to fix before publishing (for example, no full-screen mask on phones), most with a one-click fix.
+
+### 3. Targeting: who, where and when
+
+The **Targeting** tab has cards on the left and, on the right, a one-sentence summary of how it will run plus warnings:
+
+| Setting | Options | Default |
+|---|---|---|
+| **Audience** | Ontology segment / plan persona / rule-based segment / all visitors; click **Change** | Whatever you started from |
+| **Pages** | Kumi landing pages (rules follow the page if its address changes); your site by URL **equals / starts with / contains**, several allowed, plus **exclusions** | The page chosen when creating |
+| **Timing** | N seconds after entering / scrolled to N% / on exit intent / N seconds of no activity / when something happens on the page (Kumi landing pages only: viewed a section without clicking, started a form without submitting, clicked a button) | Popup after 5 seconds, sticky bar immediately |
+| **Frequency and dismissal** | At most once per visit / once per visitor / every page view; optionally stop showing it to visitors who closed it, clicked a button or submitted a form | Once per visit |
+| **Position, devices and schedule** | Popup center / bottom right, sticky bar top / bottom; all devices / desktop only / phones only; start now or at a set time, run indefinitely or until a set time (profile time zone) | Center or top, all devices, start now |
+| **Goal** (optional) | Submitting the Kumi form in the popup / a conversion goal already in the profile | None |
+
+A few notes:
+
+- **On exit intent** only works on desktop; on phones it shows after a dwell time instead, and the screen says so.
+- If a **plan persona** isn't linked to a Ptengine segment yet, click **Let AI suggest segments**: AI compares the persona's JTBD with the profile's segments, picks one to three and explains why. **Use it and link it to the persona** records the link in the plan (you can undo it) so next time the persona uses it directly. **Rule-based segments** only use conditions Kumi can translate exactly (new or returning, source and UTM, landing page, device, country or region); for anything finer, create a segment in Ptengine and pick it here.
+- **When something happens on the page**: on publishing, Kumi republishes the page with a small trigger snippet and removes it again after stopping.
+- When the **goal** is the Kumi form in the popup, it's counted from responses Kumi receives (attributed to this message), not in the Ptengine campaign report.
+- If AI suggested timing and frequency when drafting, **Why AI suggests this** on the right has **Apply suggestion**.
+
+Drafts and stopped messages save as you change them (undo step by step with ⌘Z or **Undo**). For a live message, changes stay local: a bar at the bottom lists what hasn't gone live, and **Update delivery…** makes it reach visitors after you confirm; or **Discard changes**.
+
+Conflicts show up on the right: if the same page already has a live popup for the same group (or all visitors), you're told both may show in one visit; if the same page already has a sticky bar in the same position, you can't publish and get **Move to bottom** / **Open that one**. Anything still missing before publishing (the plan lacks segment targeting, your site lacks the code, the page isn't on your domain) is listed on the right with a button.
+
+### 4. Publish, update delivery, stop
+
+Click **Publish…** at the top right. The card shows format and copy, audience, each page, timing, frequency, devices, schedule and profile, plus "impressions count toward the profile's monthly reach quota". After **Start delivering** it runs step by step in the background, ticking each step; you can leave the page. If a step fails it stops there with the reason, visitors never see a half-finished version, and you can **Retry** or discard.
+
+To change copy, audience or rules while it's live, use **Update delivery…**: the card lists only what changed and highlights audience and page changes. After **Stop…** visitors no longer see it and the data is kept; you can **Restart…** later (confirming again).
+
+If someone changed the message's settings directly in Ptengine, the top bar says **Changed in Ptengine** and offers two fixes: republish with Kumi's settings, or update Kumi to match Ptengine.
+
+### 5. Manage them in the Library
+
+Set **Type** to **On-site messaging** in the Library to get dedicated columns: **On-site messaging** (format, copy, timing and frequency), **Audience**, **Runs on**, **Last 7 days** (impressions · click rate · form submits, loaded separately) and **Status**. With several profiles you can filter by **Profile** and each row shows the profile name; with one profile it's hidden. The row menu has **Targeting**, **Duplicate as draft**, **Stop…** and **Move to trash** (stop a live one first). If a profile needs to be reconnected or its plan doesn't include on-site messaging, the list says so above with **Reconnect** / **Upgrade in Ptengine**.
+
+## FAQ
+
+<details><summary>Why can't a popup have a full-screen mask on phones?</summary>
+
+Search engines rank down pages with intrusive interstitials on mobile, and visitors dislike them. Phones get a small bottom popup by default; the pre-publish checks block a full-screen mask on phones, and **Checks** turns it into a bottom popup in one click.
+</details>
+
+<details><summary>My site has the code, but Kumi says it isn't there?</summary>
+
+If the code is installed through a tag manager (such as GTM), it isn't visible in the page Kumi fetches. Once you're sure it's installed, tick **I installed it via a tag manager**. If there are no impressions 24 hours after publishing, Kumi will tell you it may not be installed.
+</details>
+
+<details><summary>The audience says the segment type is still a draft?</summary>
+
+Someone who can publish the shared ontology needs to publish the "Audience segment" type once; after that, the profile's Ptengine segments appear here. Until then, use **One sentence** or a **rule-based segment**.
+</details>
+
+<details><summary>I want different messages for several personas on the same page.</summary>
+
+One on-site message talks to one group, so make one per persona. On a plan persona card, use **Create on-site messages for all personas**: they share pages and format, each gets its own copy, and you confirm them together on one card.
+</details>
+
+## Related articles
+- [Turn ad clicks into results with landing pages](/en/apps/landing-pages/)
+- [Run an A/B test on a landing page](/en/apps/ab-tests/)
+- [Import Ptengine profiles](/en/data/ptengine-profiles/)
+- [Confirmation cards](/en/ask/confirm-cards/)

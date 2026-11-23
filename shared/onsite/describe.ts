@@ -155,6 +155,11 @@ function conditionText(ui: Locale, c: OnsiteCondition): string {
   }
 }
 
+/** 条件人群的几条条件（列表、选人群时显示，不带「条件人群：」前缀） */
+export function conditionsText(ui: Locale, conditions: OnsiteCondition[]): string {
+  return conditions.map((c) => conditionText(ui, c)).join(tr(ui, L.sep));
+}
+
 /** 人群：segmentName = 本体人群对象的名字（画像关联的人群同样）；规模本体里还没有对应指标，不写数字 */
 export function audienceText(ui: Locale, a: { source: string; persona?: { name: string }; conditions?: OnsiteCondition[] }, segmentName: string | null): string {
   if (a.source === "segment") return segmentName ?? "—";

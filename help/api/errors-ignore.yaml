@@ -367,3 +367,5 @@
   why: 站内触达发布编排的内部兜底（转进发布中时一定写了幂等键），正常不会走到；只记在行上的错误里
 - code: onsite_schedule_ended
   why: 站内触达同步时记在行上的停止原因（排期结束，Ptengine 已停止投放），视图按 message 显示，不是 HTTP 错误码
+- code: onsite_bad_filter
+  why: 站内触达列表（GET /api/onsite-messages）的 status 筛选值不在固定的几种里；界面只发固定值，只有手写请求会碰到，400 的说明已写明

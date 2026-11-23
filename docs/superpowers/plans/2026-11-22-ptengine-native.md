@@ -98,7 +98,7 @@
 | CP-18（PQ-22） | 5.0 不能建纯投放；4.0 记录的报告读法 | 26、29、31 | 站内触达 v1 走 4.0 `createEngageV4`（POPUP / STICKY_BAR、`isABTest: false`），报告读 4.0 施策报告；5.0 实现写好、开关 `PTENGINE_ONSITE_V5` 默认关；不用「对照组 0%」冒充纯投放 | 答复 + 测试环境验证 → 打开开关 |
 | CP-19（PQ-23） | 5.0 弹窗发布名单、`features.POPUP` | 29 | 同 CP-18，走 4.0 | 开放后随 CP-18 一起切 |
 | CP-20（PQ-24） | 版本级人群不下发 | 28 | 一个画像一条；企划里批量建 | 下发后再评估「一条多画像」 |
-| CP-21（PQ-25） | 信封 / lp-editor 版本 / 大小上限 / 4.0 预览 | 27、29 | Kumi 生成与 4.0 可视化编辑器同形的信封（不带编辑器源文档），夹具对照 Ptengine `creative-popup.adapter.ts`；大小上限常量 128KB；发布前只给画布预览 | 答复或测试环境验证后改常量、加网站预览 |
+| CP-21（PQ-25） | 信封 / lp-editor 版本 / 大小上限 / 4.0 预览 | 27、29 | Kumi 生成与 4.0 可视化编辑器同形的信封（不带编辑器源文档），夹具对照 Ptengine `creative-popup.adapter.ts`；弹窗与悬浮条都按编辑器产物落（popup + stickyMode float）；大小上限常量 128KB；发布前只给画布预览。5.0 附的 `widgetLayout` 里图片已是 Kumi 公开地址，Kumi 表单是 Kumi 的库组件 `kumi-form`——Ptengine 弹窗编辑器打开时画缺失占位（投放用的 html 里是表单页 iframe，不受影响），答复时一并确认 | 答复或测试环境验证后改常量、加网站预览 |
 | CP-22（PQ-25 之 iframe） | SDK 弹窗能否承载 iframe（Kumi 表单） | 27、31 | 编辑器同时提供「按钮 → 表单页 / 落地页表单区」；iframe 方案在测试环境验证通过前，发布前检查提示 | 授权后测试环境验证 |
 | CP-23（PQ-26） | 读 Ptengine 原生弹窗表单与自动推送 | 31 | v1 只用 Kumi 表单，线索直接进 Kumi，不读 Ptengine 表单 | 以后要支持「在 Ptengine 里做的弹窗」时再接 |
 

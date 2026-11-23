@@ -211,7 +211,7 @@ const bar = await ok("/onsite-messages", "POST", { start: "sentence", brief: "�
   set("pt-headline", "试用装只剩 300 份");
   set("pt-body", "换季泛红的时候，先用 7 天再决定。留个邮箱，我们把试用装寄给你，运费我们出。");
   set("pt-cta", "领取试用装");
-  const basis = { line: "人群「换季敏感 · 回访未领取」1,240 人 / 周 · 画像 JTBD「换季时想要不刺激、马上能用的修护」· 库存：试用装剩 300 份", evidence: [{ kind: "object", id: "seg_x", label: "换季敏感 · 回访未领取" }, { kind: "object", id: "ctx_stock", label: "试用装库存 300 份" }], rules: { start: { kind: "exit_intent", mobileSeconds: 20 }, frequency: "per_visit", device: "all" }, at: Date.now() };
+  const basis = { line: "人群「换季敏感 · 回访未领取」1,240 人 / 周 · 画像 JTBD「换季时想要不刺激、马上能用的修护」· 库存：试用装剩 300 份", evidence: [{ kind: "object", id: "seg_x", label: "换季敏感 · 回访未领取" }, { kind: "object", id: "ctx_stock", label: "试用装库存 300 份" }], rules: { start: { kind: "exit_intent", mobileSeconds: 20 }, frequency: "per_visit", device: "all", placement: "center" }, at: Date.now() };
   await C.writeCreative(ctx, popup.id, 0, { ...blank, source: core.serialize(d), basis }, { label: "AI 生成草稿", source: "ai" });
   const bb = await C.blankCreative(ctx, "sticky_bar", "zh");
   const db = core.parse(bb.source);
@@ -474,6 +474,40 @@ async function notCovered(page, label, device = "pc") {
   return { box, tb };
 }
 
+/** 两种看法：聚焦弹窗（默认，100% 或放得下的最大比例、居中）/ 看整页（整帧放得下、水平居中、帧顶可见） */
+async function viewChecks(page, label) {
+  if ((await page.$eval("[data-lp-onsite-canvas]", (e) => e.getAttribute("data-lp-focus-only"))) !== "pc") {
+    await page.click('[data-lp-focus="pc"]');
+    await sleep(900);
+  }
+  if ((await page.$eval("[data-onsite-view]", (e) => e.getAttribute("data-onsite-view"))) !== "popup") {
+    await page.click('[data-onsite-view-option="popup"]');
+    await sleep(900);
+  }
+  // 窄屏时右栏是盖在画布上的抽屉：看得见的画布是抽屉左边那一块
+  const canvas = await page.evaluate(() => {
+    const c = document.querySelector("[data-lp-canvas]").getBoundingClientRect().toJSON();
+    const d = document.querySelector("[data-lp-ai-drawer]");
+    const dr = d && getComputedStyle(d).display !== "none" ? d.getBoundingClientRect() : null;
+    if (dr && dr.width > 0 && dr.left < c.right) c.right = dr.left;
+    c.width = c.right - c.left;
+    return c;
+  });
+  const box = await frameRect(page, "[data-pt-popup]");
+  const pcF = await rectOf(page, '[data-lp-onsite-canvas] iframe[data-pt-frame="pc"]');
+  const z = pcF.width / 1440;
+  const want = Math.min(1, (canvas.width - 96) / 440);
+  check(`${label} 聚焦弹窗（默认）：按 ${Math.round(want * 100)}% 居中，露出周围页面`, Math.abs(z - want) < 0.02 && Math.abs((box.left + box.right) / 2 - (canvas.left + canvas.right) / 2) < 6 && Math.abs((box.top + box.bottom) / 2 - (canvas.top + canvas.bottom) / 2) < 30, JSON.stringify({ z, want, box, canvas }));
+  await shot(page, `${label}-01-focus-popup`);
+  await page.click('[data-onsite-view-option="page"]');
+  await sleep(900);
+  const f2 = await rectOf(page, '[data-lp-onsite-canvas] iframe[data-pt-frame="pc"]');
+  check(`${label} 看整页：整帧在视野里、水平居中、帧顶可见`, f2.top >= canvas.top + 40 && f2.bottom <= canvas.bottom + 1 && f2.left >= canvas.left - 1 && f2.right <= canvas.right + 1 && Math.abs((f2.left + f2.right) / 2 - (canvas.left + canvas.right) / 2) < 6, JSON.stringify({ f2, canvas }));
+  await shot(page, `${label}-02-whole-page`);
+  await page.click('[data-onsite-view-option="popup"]');
+  await sleep(900);
+}
+
 async function ui() {
   const { c, page } = await openCtx(1440, 900);
   // ── 原主线：落地页编辑器非 onsite 模式不变
@@ -522,6 +556,7 @@ async function ui() {
   const pcFrame = await rectOf(page, '[data-lp-onsite-canvas] iframe[data-pt-frame="pc"]');
   const scale = pcFrame.width / 1440;
   check("弹窗按真实尺寸：PC 宽 440px（× 画布缩放）、在帧里居中", Math.abs((pcBox.right - pcBox.left) / scale - 440) < 2 && Math.abs((pcBox.left + pcBox.right) / 2 - (pcFrame.left + pcFrame.right) / 2) < 3, JSON.stringify({ pcBox, pcFrame, scale }));
+  await viewChecks(page, "1440");
   await page.click('[data-lp-focus="mobile"]');
   await sleep(900);
   await shot(page, "1440-01c-mobile");
@@ -583,33 +618,38 @@ async function ui() {
   await page.click("[data-onsite-settings-toggle]");
   await page.waitForSelector("[data-onsite-settings]");
   await shot(page, "1440-04-settings");
-  // 位置是投放规则的一项：在这里选 = 改规则（不进撤销栈），画布按新规则重新载入
-  await page.click('[data-onsite-settings] [role=radio]:has-text("右下角")');
-  await page.waitForFunction(() => [...document.querySelectorAll("[data-sonner-toast]")].some((t) => /位置改好了/.test(t.textContent)), null, { timeout: 20_000 });
-  await page.waitForFunction(() => !!document.querySelector('[data-lp-onsite-canvas] iframe[data-pt-frame="pc"]')?.contentDocument?.querySelector("[data-pt-popup]"), null, { timeout: 30_000 });
-  await sleep(1500);
-  const br = await frameRect(page, "[data-pt-popup]");
-  const pcF = await rectOf(page, '[data-lp-onsite-canvas] iframe[data-pt-frame="pc"]');
-  const rules = await pgQuery(`SELECT rules FROM onsite_messages WHERE id = $1`, [popup.id]);
-  check("改成右下角：写进投放规则（rules.placement），弹窗贴到帧右下（离边 16px）", JSON.parse(rules[0].rules).placement === "bottom_right" && pcF.right - br.right < 20 * scale + 2 && pcF.bottom - br.bottom < 20 * scale + 2, JSON.stringify({ br, pcF, rules }));
-  await notCovered(page, "1440 弹窗右下角", "pc");
-  await shot(page, "1440-05-bottom-right");
-  if (!(await page.$("[data-onsite-settings]"))) await page.click("[data-onsite-settings-toggle]");
+  // 先改一笔创意（关遮罩，进撤销栈），再改位置（投放规则，不进撤销栈、不重开编辑器）：撤销栈还在
   await page.click("[data-onsite-mask]");
   await sleep(500);
-  const maskBg = await page.evaluate(() => document.querySelector('[data-lp-onsite-canvas] iframe[data-pt-frame="pc"]').contentDocument.querySelector("[data-pt-popup-mask]").style.background);
-  check("关掉遮罩：帧里遮罩透明", /transparent/.test(maskBg), maskBg);
+  const maskOf = () => page.evaluate(() => document.querySelector('[data-lp-onsite-canvas] iframe[data-pt-frame="pc"]').contentDocument.querySelector("[data-pt-popup-mask]").style.background);
+  check("关掉遮罩：帧里遮罩透明", /transparent/.test(await maskOf()), await maskOf());
+  await page.evaluate(() => document.querySelector('[data-lp-onsite-canvas] iframe[data-pt-frame="pc"]').setAttribute("data-walk-marker", "1"));
+  await page.click('[data-onsite-settings] [role=radio]:has-text("右下角")');
+  await page.waitForFunction(() => [...document.querySelectorAll("[data-sonner-toast]")].some((t) => /位置改好了/.test(t.textContent)), null, { timeout: 20_000 });
+  await sleep(800);
+  const toastP = await page.evaluate(() => [...document.querySelectorAll("[data-sonner-toast]")].map((t) => t.textContent).join(" | "));
+  const br = await frameRect(page, "[data-pt-popup]");
+  const pcF = await rectOf(page, '[data-lp-onsite-canvas] iframe[data-pt-frame="pc"]');
+  const sc = pcF.width / 1440;
+  const rules = await pgQuery(`SELECT rules FROM onsite_messages WHERE id = $1`, [popup.id]);
+  const sameFrame = await page.evaluate(() => document.querySelector('[data-lp-onsite-canvas] iframe[data-pt-frame="pc"]').getAttribute("data-walk-marker") === "1");
+  check("改成右下角：写进投放规则（rules.placement），就地重画（编辑器没重开），弹窗贴到帧右下；toast 写明「位置随投放规则保存，不在 ⌘Z 里」并给撤回", JSON.parse(rules[0].rules).placement === "bottom_right" && sameFrame && pcF.right - br.right < 20 * sc + 2 && pcF.bottom - br.bottom < 20 * sc + 2 && /不在 ⌘Z 里/.test(toastP) && /撤回/.test(toastP), JSON.stringify({ br, pcF, rules, sameFrame, toastP }));
+  const toastBox = await rectOf(page, "[data-sonner-toast]");
+  const panelBox = await rectOf(page, "[data-onsite-settings]");
+  check("提示放在画布下方正中，不压右栏的弹窗设置", toastBox && panelBox && !intersects(toastBox, panelBox), JSON.stringify({ toastBox, panelBox }));
+  await notCovered(page, "1440 弹窗右下角（改位置后相机跟过去）", "pc");
+  await shot(page, "1440-05-bottom-right");
   await page.click("[data-lp-undo]");
   await sleep(600);
-  const maskBack = await page.evaluate(() => document.querySelector('[data-lp-onsite-canvas] iframe[data-pt-frame="pc"]').contentDocument.querySelector("[data-pt-popup-mask]").style.background);
-  check("撤销：遮罩回来", /rgba/.test(maskBack), maskBack);
-  await page.click('[data-onsite-settings] [role=radio]:has-text("居中")');
-  await page.waitForFunction(() => [...document.querySelectorAll("[data-sonner-toast]")].filter((t) => /位置改好了/.test(t.textContent)).length >= 1, null, { timeout: 20_000 });
-  await page.waitForFunction(() => !!document.querySelector('[data-lp-onsite-canvas] iframe[data-pt-frame="pc"]')?.contentDocument?.querySelector("[data-pt-popup]"), null, { timeout: 30_000 });
+  const br2 = await frameRect(page, "[data-pt-popup]");
+  check("⌘Z 撤销栈还在：撤回的是遮罩那一笔，位置仍在右下角", /rgba/.test(await maskOf()) && Math.abs(br2.right - br.right) < 2, JSON.stringify({ br, br2 }));
+  // toast 的「撤回」= 把规则改回居中
+  await page.click('[data-sonner-toast] button:has-text("撤回")');
   await sleep(1500);
+  const rules2 = await pgQuery(`SELECT rules FROM onsite_messages WHERE id = $1`, [popup.id]);
   const back = await frameRect(page, "[data-pt-popup]");
   const pcF2 = await rectOf(page, '[data-lp-onsite-canvas] iframe[data-pt-frame="pc"]');
-  check("改回居中", Math.abs((back.left + back.right) / 2 - (pcF2.left + pcF2.right) / 2) < 3, JSON.stringify({ back, pcF2 }));
+  check("toast「撤回」：规则改回居中、弹窗回到居中", JSON.parse(rules2[0].rules).placement === "center" && Math.abs((back.left + back.right) / 2 - (pcF2.left + pcF2.right) / 2) < 3, JSON.stringify({ back, pcF2, rules2 }));
   await waitSaved(page);
   if (!(await page.$("[data-onsite-settings]"))) await page.click("[data-onsite-settings-toggle]");
 
@@ -644,6 +684,7 @@ async function ui() {
   // ── 1280 宽
   await page.setViewportSize({ width: 1280, height: 860 });
   await sleep(1200);
+  await viewChecks(page, "1280");
   await notCovered(page, "1280 弹窗", "pc");
   await notCovered(page, "1280 弹窗", "mobile");
   await topbarFits(page, "1280 弹窗画布");

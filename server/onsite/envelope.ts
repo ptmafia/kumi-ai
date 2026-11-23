@@ -8,8 +8,11 @@
  * - widgetNodes.css：同一条编译链（server/landing-pages/compile.ts compilePopupSource，Tailwind 按用到的 class 现编的子集）；
  *   SDK 的 scopedCSS 会给每条选择器加 `#engage_<popupId>` 前缀，`:root` / `:host` 改写成弹窗根，`@layer` 声明行与 `@property` 删掉、`@layer properties` 拆壳。
  * - widgetNodes.commonStyle 恒为空串（SDK 见它非空就改走 shadow-host 渲染，Ptengine creativesApi.ts 头注）。
- * - widgetSettings：position / showMask / stickyMode / height / hideShadow / clickMaskClosePopup（只在有遮罩时为真）。悬浮条也是 stickyMode float
- *   （悬浮在页面上、不推开页面内容；Ptengine 的「嵌入页面」inject v1 不做，设计 §9.3）。
+ * - widgetSettings：position / showMask / stickyMode / height / hideShadow / clickMaskClosePopup（只在有遮罩时为真）。
+ * - 悬浮条与弹窗同一种落法：popupType popup、popupId popup_…、stickyMode float、position pos-sticky-top / bottom——依据是 adapter 的编辑器产物分支
+ *   （`fromEditor`：「编辑器产物的吸顶 / 吸底仍是 popup：盒子的 fixed 定位与遮罩都画在 html 里，SDK 按 popup 渲染（stickyMode 'float'）」，
+ *   spec「keeps pos-sticky-* as a float popup instead of a stickybar」）。Kumi 的 html 就是自画 fixed 盒子的编辑器产物，4.0 / 5.0 两代都这样落；
+ *   只有不带编辑器源文档的历史 AI 创意才走 stickybar + inject（推开页面，v1 不做，设计 §9.3）。
  * - widgetLayout：PTENGINE_ONSITE_V5 打开时附编辑器源文档（shared/onsite/creative.ts widgetLayoutOf，Ptengine 5.0 弹窗编辑器能打开）；4.0 恒为空串。
  * - 两端各一份（4.0 的 PC / 手机两个 terminal）：手机端用手机的位置与遮罩（shared/onsite/creative.ts frameFor），其余同一份成品。
  *
@@ -73,9 +76,9 @@ export type PopupLayout = {
 };
 
 export type OnsiteEnvelope = {
-  /** Ptengine 4.0 的 engageType 与 terminal 里的列表名 */
-  engageType: "POPUP" | "STICKY_BAR";
-  popupType: "popup" | "stickybar";
+  /** Ptengine 的 engageType 与 terminal 里的列表名：两种形式都是 POPUP / popup（编辑器产物，见文件头） */
+  engageType: "POPUP";
+  popupType: "popup";
   /** PC / 手机两个 terminal 各一份；拼不出成品时为 null（检查里有 COMPILE_FAILED 等阻止项） */
   layouts: { pc: PopupLayout; mobile: PopupLayout } | null;
   /** 两份里较大那一份的 JSON 字节数（与上限比） */
@@ -206,8 +209,9 @@ export async function buildEnvelope(
   deps.catalog = { ...deps.catalog, [FORM_COMPONENT_ID]: FORM_POPUP_ENTRY };
   const c = await compilePopupSource(doc.source, deps);
   for (const i of c.issues) if (i.blocking) block(i.rule, { ...(i.ptId ? { ptId: i.ptId } : {}), ...(i.params ? { params: i.params as Record<string, string | number> } : {}) });
-  const engageType = sticky ? ("STICKY_BAR" as const) : ("POPUP" as const);
-  const popupType = sticky ? ("stickybar" as const) : ("popup" as const);
+  // 两种形式都按编辑器产物落：popup + stickyMode float（盒子的 fixed 定位与遮罩都画在 html 里），同 Ptengine creative-popup.adapter.ts 的 fromEditor 分支
+  const engageType = "POPUP" as const;
+  const popupType = "popup" as const;
   const done = (layouts: OnsiteEnvelope["layouts"], bytes: number): OnsiteEnvelope => ({ engageType, popupType, layouts, bytes, check: { rev: o.rev, items: dedupe(items), bytes, max: ONSITE_ENVELOPE_MAX_BYTES } });
   if (!c.html) return done(null, 0);
 
@@ -215,7 +219,9 @@ export async function buildEnvelope(
   const body = dom.window.document.body;
   rewriteCloseButtons(body);
   // 脚本：成品里不该有（弹窗组件集里没有带脚本的组件；Kumi 表单的弹窗目录项不带脚本）
-  if (c.js.trim() || body.querySelector("script") || Array.from(body.querySelectorAll("*")).some((el) => Array.from(el.attributes).some((a) => /^on/i.test(a.name)))) block("ONSITE_SCRIPT");
+  // 兜底：编出来的成品里再查一遍可执行地址（javascript: / vbscript: / data:text/html，与保存时同一条 execUrlInTree）
+  const { execUrlInTree } = await import("../landing-pages/ops.ts");
+  if (c.js.trim() || body.querySelector("script") || execUrlInTree(body) || Array.from(body.querySelectorAll("*")).some((el) => Array.from(el.attributes).some((a) => /^on/i.test(a.name)))) block("ONSITE_SCRIPT");
   // Kumi 表单 → 表单页 iframe（带这条站内触达的 id）
   const { Forms } = await import("../db/entities.ts");
   const { repo } = await import("../db/data-source.ts");
@@ -256,16 +262,20 @@ export async function buildEnvelope(
   css = css.replace(REF, (_m, sha: string, ext: string) => publicImg(sha, ext));
   const kumiImg = `${base}/o/`;
   const check = new JSDOM(`<body>${html}</body>`).window.document;
-  for (const img of Array.from(check.querySelectorAll("img"))) {
-    const src = img.getAttribute("src") ?? "";
-    if (!src.startsWith(kumiImg) && !src.startsWith("data:image/")) block("ONSITE_IMAGE_NOT_PUBLIC", { ...(img.getAttribute("data-pt-id") ? { ptId: img.getAttribute("data-pt-id")! } : {}), params: { file: src.slice(0, 200) } });
+  // 访客那边能加载的图只有 Kumi 的公开地址（与 data:image）：http(s)、协议相对（//…）、相对路径都算外链；src 与 srcset 的每个候选都看
+  const publicOk = (u: string) => u.startsWith(kumiImg) || u.startsWith("data:image/");
+  for (const el of Array.from(check.querySelectorAll("img, source"))) {
+    const urls = [el.getAttribute("src") ?? "", ...(el.getAttribute("srcset") ?? "").split(",").map((c) => c.trim().split(/\s+/)[0] ?? "")].map((u) => u.trim()).filter(Boolean);
+    const bad = urls.find((u) => !publicOk(u));
+    if (bad) block("ONSITE_IMAGE_NOT_PUBLIC", { ...(el.closest("[data-pt-id]")?.getAttribute("data-pt-id") ? { ptId: el.closest("[data-pt-id]")!.getAttribute("data-pt-id")! } : {}), params: { file: bad.slice(0, 200) } });
   }
-  // i18n-ignore：结构 · CSS url()（与语言无关）
-  for (const m of css.matchAll(/url\(\s*['"]?([^'")]+)['"]?\s*\)/g)) if (/^https?:/i.test(m[1]!) && !m[1]!.startsWith(kumiImg)) block("ONSITE_IMAGE_NOT_PUBLIC", { params: { file: m[1]!.slice(0, 200) } });
+  // i18n-ignore：结构 · CSS url()（与语言无关；没命中就是没有背景图）
+  for (const m of css.matchAll(/url\(\s*['"]?([^'")]+)['"]?\s*\)/g)) if (/^(?:https?:)?\/\//i.test(m[1]!) && !m[1]!.startsWith(kumiImg)) block("ONSITE_IMAGE_NOT_PUBLIC", { params: { file: m[1]!.slice(0, 200) } });
 
   const css2 = rewritePopupCss(css);
   const seed = seedOf(id);
-  const widgetLayout = o.v5 ? widgetLayoutOf(doc) : "";
+  // 5.0 的编辑器源文档：图片同样换成公开地址（Ptengine 的编辑器与访客都读得到）；Kumi 表单是 Kumi 的库组件，Ptengine 弹窗编辑器打开时画缺失占位（CP-21 已注明）
+  const widgetLayout = o.v5 ? widgetLayoutOf({ source: doc.source.replace(REF, (_m, sha: string, ext: string) => publicImg(sha, ext)), envelope: doc.envelope }) : "";
   const layoutFor = (device: "pc" | "mobile"): PopupLayout => {
     const s = frameFor(frame, device);
     const showMask = maskShown(s);

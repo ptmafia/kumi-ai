@@ -12,6 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Megaphone, MessageSquareQuote, Sparkles } from "lucide-react";
 import type { Bootstrap } from "../../../../../shared/types";
+import type { LpEditorHandle } from "@ptengine/lp-editor";
 import { go, replaceRoute } from "@/app/useRoute";
 import { usePageTitle } from "@/app/pageTitle";
 import { EmptyState } from "@/components/EmptyState";
@@ -21,7 +22,7 @@ import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { AiPanel, type PanelChip } from "@/features/modules/AiPanel";
 import { ONSITE_MESSAGING_NAME } from "../../../../../shared/builtin-skills.ts";
-import { ONSITE_FRAME_HEIGHT, ONSITE_FRAME_SPECS, POSITION_BOTTOM_CENTER, isStickyPosition, resolveFrame } from "../../../../../shared/onsite/creative.ts";
+import { ONSITE_FRAME_SPECS, PLACEMENT_OF_POSITION, POSITION_BOTTOM_CENTER, POSITION_OF_PLACEMENT, POSITION_STICKY_TOP, isStickyPosition, resolveFrame } from "../../../../../shared/onsite/creative.ts";
 import { EditorBanner } from "../EditorBanner";
 import { insertMedia, replaceMedia } from "../editorHost";
 import { installKumiFormPreview } from "../kumiFormComponent";
@@ -45,6 +46,60 @@ const AI_W = 360;
 const FOUR_COLUMNS = 1500;
 
 type Side = "ai" | "settings" | "check" | null;
+
+/** 弹窗画布的提示放在底部正中（画布上方），不压右栏的设置、检查与 AI 面板 */
+export const ONSITE_TOAST = { position: "bottom-center" as const };
+
+/** 画布的两种看法：聚焦弹窗（默认）/ 看整页 */
+export type CanvasView = "popup" | "page";
+
+/** 帧（或帧里某个元素）相对画布容器的位置；帧当前的缩放 */
+function measure(handle: LpEditorHandle, el: HTMLElement, device: "pc" | "mobile", sel?: string) {
+  const f = handle.frame(device);
+  if (!f) return null;
+  const fr = f.element.getBoundingClientRect();
+  const cr = el.getBoundingClientRect();
+  const scale = fr.width / f.width;
+  if (!sel) return { left: fr.left - cr.left, top: fr.top - cr.top, width: fr.width, height: fr.height, scale };
+  const r = f.document.querySelector(sel)?.getBoundingClientRect();
+  if (!r) return null;
+  return { left: fr.left - cr.left + r.left * scale, top: fr.top - cr.top + r.top * scale, width: r.width * scale, height: r.height * scale, scale, localW: r.width, localH: r.height };
+}
+/** 平移相机：交给编辑器自己的滚轮输入（不按 ⌘ / Ctrl 的滚轮就是平移，编辑器按像素移动相机） */
+function pan(el: HTMLElement, dx: number, dy: number) {
+  if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
+  // 编辑器只认落在它视口里的滚轮（onCanvas）：发在视口元素上，冒泡到容器
+  const target = el.querySelector("[data-pt-viewport]") ?? el;
+  target.dispatchEvent(new WheelEvent("wheel", { deltaX: -dx, deltaY: -dy, deltaMode: 0, bubbles: true, cancelable: true }));
+}
+const FRAME_BAR = 60;
+function placeCamera(handle: LpEditorHandle, el: HTMLElement, device: "pc" | "mobile", mode: CanvasView, position: number | null, inset = 0) {
+  const cw = el.clientWidth - inset;
+  const ch = el.clientHeight;
+  const fw = device === "pc" ? ONSITE_FRAME_SPECS[0]!.width : ONSITE_FRAME_SPECS[1]!.width;
+  if (mode === "page") {
+    const fr0 = measure(handle, el, device);
+    if (!fr0) return;
+    const fh = fr0.height / fr0.scale;
+    const z = Math.min(1, (cw - 96) / fw, (ch - FRAME_BAR - 48) / fh);
+    if (z > 0.1) handle.setZoom(Math.floor(z * 100) / 100);
+    const fr = measure(handle, el, device);
+    if (!fr) return;
+    // 放得下：水平、垂直都居中（帧顶至少留出帧栏）；放不下（缩到下限）：帧顶贴着帧栏下面
+    const top = fr.height <= ch - FRAME_BAR - 24 ? Math.max(FRAME_BAR, (ch - fr.height) / 2) : FRAME_BAR;
+    return pan(el, (cw - fr.width) / 2 - fr.left, top - fr.top);
+  }
+  const box0 = measure(handle, el, device, "[data-pt-popup]");
+  if (!box0) return;
+  const sticky = position !== null && isStickyPosition(position) && true;
+  const z = Math.min(1, (cw - 96) / box0.localW!, (ch - FRAME_BAR - 48) / box0.localH!);
+  if (z > 0.1) handle.setZoom(Math.floor(z * 100) / 100);
+  const box = measure(handle, el, device, "[data-pt-popup]");
+  if (!box) return;
+  // 悬浮条：贴着画布上沿（顶部条）/ 下沿（底部条），露出它下面 / 上面的页面；弹窗：画布正中
+  const top = sticky ? (position === POSITION_STICKY_TOP ? FRAME_BAR : ch - 24 - box.height) : (ch - box.height) / 2;
+  pan(el, (cw - box.width) / 2 - box.left, top - box.top);
+}
 
 export function OnsiteEditor({ id, preview, data, refresh }: { id: string; preview: boolean; data: Bootstrap; refresh: () => Promise<void> }) {
   const ed = useLpEditor(id, data.workspace.role, null, true);
@@ -96,9 +151,15 @@ export function OnsiteEditor({ id, preview, data, refresh }: { id: string; previ
     return () => document.removeEventListener("keydown", onKey);
   }, [handle, preview]);
 
-  // PC / 手机：只看焦点那一端（另一端隐藏，同数据层的专注布局），缩放到这一端整屏放得下，再把弹窗带进视野——
-  // 弹窗是按真实尺寸叠在整屏页面上的，两端并排时一屏只剩四分之一大小，看不清
+  /** 现在的位置（投放规则 rules.placement；改了就地重画，不进 ⌘Z） */
+  const [position, setPositionState] = useState<number | null>(null);
+  const positionNow = position ?? view?.envelope.position ?? null;
+  // PC / 手机：只看焦点那一端（另一端隐藏，同数据层的专注布局）。两种看法（顶栏切换）：
+  //   聚焦弹窗（默认）——弹窗按 100%（放不下时取放得下的最大比例）摆在画布中间，露出周围的页面局部；悬浮条贴着画布上沿 / 下沿；
+  //   看整页——整个视口（帧）缩放到放得下，帧水平居中、帧顶可见。
+  // 相机只按这几个时机摆一次（换端、换看法、画布变宽窄、重开编辑器），改内容时不动；平移用编辑器自己的滚轮输入（宿主驱动相机）
   const focus = handle?.focusFrame() ?? "pc";
+  const [viewMode, setViewMode] = useState<CanvasView>("popup");
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const setContainer = ed.setContainer;
   const mountRef = useCallback(
@@ -112,16 +173,11 @@ export function OnsiteEditor({ id, preview, data, refresh }: { id: string; previ
     if (!handle || preview) return;
     const el = canvasRef.current;
     if (!el) return;
-    const raf = requestAnimationFrame(() => {
-      const fw = focus === "pc" ? ONSITE_FRAME_SPECS[0]!.width : ONSITE_FRAME_SPECS[1]!.width;
-      const fh = ONSITE_FRAME_HEIGHT[focus];
-      // 整个视口（帧）放得下：留出帧栏与缩放控件的高度
-      const z = Math.min(1, (el.clientWidth - 96) / fw, (el.clientHeight - 150) / fh);
-      if (z > 0.1) handle.setZoom(Math.floor(z * 100) / 100);
-      handle.reveal("pt-content");
-    });
+    // 窄屏时右栏是盖在画布上的抽屉：摆相机按露出来的那一块算
+    const inset = !(wide && (ed.canEdit || side === "settings" || side === "check")) && side !== null ? Math.min(360, el.clientWidth) : 0;
+    const raf = requestAnimationFrame(() => placeCamera(handle, el, focus, viewMode, positionNow, inset));
     return () => cancelAnimationFrame(raf);
-  }, [handle, focus, preview, width, side]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [handle, focus, preview, width, side, viewMode, positionNow]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ⌘Z / ⇧⌘Z 在画布外也撤销编辑器自己的历史（同落地页）
   useEffect(() => {
@@ -192,9 +248,9 @@ export function OnsiteEditor({ id, preview, data, refresh }: { id: string; previ
     async (ptId: string) => {
       if (!handle) return;
       const html = await formButtonHtml(handle, ptId, id);
-      if (!html) return void toast.error(t("这份表单还没选或还没发布：先在右侧「设置」里选一份已发布的表单"));
+      if (!html) return void toast.error(t("这份表单还没选或还没发布：先在右侧「设置」里选一份已发布的表单"), ONSITE_TOAST);
       handle.applyOps([{ op: "replace", id: ptId, html }]);
-      toast.success(t("已改成按钮：点了在新窗口打开表单页"), { action: { label: t("undo::撤回"), onClick: () => handle.undo() } });
+      toast.success(t("已改成按钮：点了在新窗口打开表单页"), { ...ONSITE_TOAST, action: { label: t("undo::撤回"), onClick: () => handle.undo() } });
     },
     [handle, id],
   );
@@ -206,22 +262,37 @@ export function OnsiteEditor({ id, preview, data, refresh }: { id: string; previ
   // 位置是投放规则的一项（rules.placement，Task 28）：选了就改规则（草稿 / 已停止时），再重新载入创意（信封里的位置跟着规则）
   const [placing, setPlacing] = useState(false);
   const placementLock = view && view.status !== "draft" && view.status !== "stopped" ? t("投放中的位置在「更新投放」里改") : null;
+  const writePlacement = useCallback(
+    async (placement: "center" | "bottom_right" | "top" | "bottom") => {
+      const cur = await getOnsite(id);
+      await setOnsiteTargeting(id, { baseUpdatedAt: cur.updatedAt, rules: { ...(cur.rules as Record<string, unknown>), placement } as never });
+      const pos = POSITION_OF_PLACEMENT[placement]!;
+      ed.setPosition(pos);
+      setPositionState(pos);
+    },
+    [id, ed],
+  );
   const pickPlacement = useCallback(
     async (p: Pos) => {
+      const before = positionNow === null ? null : PLACEMENT_OF_POSITION[positionNow];
       setPlacing(true);
       try {
-        await draft.flush();
-        const cur = await getOnsite(id);
-        await setOnsiteTargeting(id, { baseUpdatedAt: cur.updatedAt, rules: { ...(cur.rules as Record<string, unknown>), placement: PLACEMENT_OF[p] } as never });
-        await ed.reload();
-        toast.success(t("位置改好了"), { id: "onsite-placement" });
+        await writePlacement(PLACEMENT_OF[p]);
+        toast.success(t("位置改好了"), {
+          ...ONSITE_TOAST,
+          id: "onsite-placement",
+          description: t("位置随投放规则保存，不在 ⌘Z 里"),
+          ...(before
+            ? { action: { label: t("undo::撤回"), onClick: () => void writePlacement(before).catch((e: Error) => toast.error(t("位置没改成：{error}", { error: e.message }))) } }
+            : {}),
+        });
       } catch (e) {
-        toast.error(t("位置没改成：{error}", { error: (e as Error).message }));
+        toast.error(t("位置没改成：{error}", { error: (e as Error).message }), ONSITE_TOAST);
       } finally {
         setPlacing(false);
       }
     },
-    [draft, id, ed],
+    [writePlacement, positionNow],
   );
 
   // 「跳到页面某块」能选的块：目标 Kumi 页成品里带 id 的区块（锚点）
@@ -299,7 +370,7 @@ export function OnsiteEditor({ id, preview, data, refresh }: { id: string; previ
   ) : null;
   const rightPanel =
     side === "settings" && handle && !preview ? (
-      <OnsiteSettingsPanel handle={handle} editable={ed.canEdit && !ed.locked} onClose={() => setSide(null)} placement={{ onPick: (p) => void pickPlacement(p), busy: placing, locked: placementLock }} />
+      <OnsiteSettingsPanel handle={handle} editable={ed.canEdit && !ed.locked} onClose={() => setSide(null)} placement={{ onPick: (p) => void pickPlacement(p), busy: placing, locked: placementLock, position: positionNow }} />
     ) : side === "check" && handle && !preview ? (
       <OnsiteCheckPanel check={ed.onsiteCheck} handle={handle} editable={ed.canEdit && !ed.locked} onClose={() => setSide(null)} onFixMobileMask={fixMobileMask} onFormToButton={(p) => void formToButton(p)} />
     ) : null;
@@ -324,6 +395,7 @@ export function OnsiteEditor({ id, preview, data, refresh }: { id: string; previ
         onInsert={onInsert}
         settings={{ open: side === "settings", onToggle: sideToggle("settings") }}
         check={{ open: side === "check", onToggle: sideToggle("check") }}
+        view={{ mode: viewMode, onChange: setViewMode }}
         onPreview={() => (preview ? replaceRoute({ name: "onsiteEdit", id }) : (void draft.flush().catch(() => {}), go({ name: "onsiteEdit", id, tab: "preview" })))}
         canEdit={ed.canEdit}
         aiToggle={showAi && !wide ? { open: side === "ai", onToggle: sideToggle("ai") } : undefined}

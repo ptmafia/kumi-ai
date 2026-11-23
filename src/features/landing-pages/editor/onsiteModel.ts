@@ -40,6 +40,17 @@ export function buttonActionOf(attrs: { href?: string | null; ptHref?: string | 
   return { kind: "link", href };
 }
 
+/**
+ * 按钮链接能写的地址：http(s)、#锚点、mailto:、tel:（去掉首尾空白；地址里夹的空白与控制字符照浏览器规则先去掉再看协议，
+ * 所以「java\tscript:」这类变体也拦得住）。服务端保存同样拦可执行地址（server/landing-pages/ops.ts execUrlInTree）。
+ */
+export function isSafeHref(raw: string): boolean {
+  // i18n-ignore：结构 · 地址里的空白与控制字符（与语言无关）
+  const v = raw.trim().replace(/[\u0000-\u0020\u007f]+/g, "");
+  // i18n-ignore：结构 · 允许的地址写法（与语言无关；没命中就不写进去）
+  return /^(?:https?:\/\/|#[A-Za-z][\w-]*$|mailto:|tel:)/i.test(v);
+}
+
 /** 动作 → 要写的属性（null = 删掉这个属性） */
 export function buttonAttrsFor(a: ButtonAction): { href: string | null; "data-pt-href": string | null; target: string | null } {
   if (a.kind === "close") return { href: null, "data-pt-href": CLOSE_HREF, target: null };

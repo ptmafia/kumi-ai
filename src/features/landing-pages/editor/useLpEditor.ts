@@ -29,8 +29,8 @@ import { createStore, mediaRewriteOps, openEditor, type EditorSession } from "./
 import { FORM_COMPONENT_ID, kumiFormCanvasEntry } from "./kumiFormComponent";
 import { createLibraryRequests } from "./libraryRequests";
 import { getOnsiteCreative, checkOnsiteCreative, saveOnsiteCreative } from "@/features/onsite/api";
-import { hasCloseButton, onsiteStructureProblem, type OnsiteCheck, type OnsiteCreativeView } from "../../../../shared/onsite/creative.ts";
-import { onsiteEnvelopeHost } from "./onsite/onsiteHost";
+import { hasCloseButton, onsiteStructureProblem, resolveFrame, type OnsiteCheck, type OnsiteCreativeView, type OnsiteFrame } from "../../../../shared/onsite/creative.ts";
+import { onsiteEnvelopeHost, type OnsiteHost } from "./onsite/onsiteHost";
 import { decodeOnsiteDraft, encodeOnsiteDraft, sameEnvelope } from "./onsite/onsiteDraft";
 
 /** 编辑器错误码 → 给人看的提示（只提示用户动作被拒的几类；其余记日志） */
@@ -242,6 +242,16 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0],
   }, []);
   /** 弹窗画布：草稿值里除了源与信封的那一份（底图） */
   const backdropRef = useRef<OnsiteCreativeView["backdrop"]>(null);
+  /** 弹窗画布的宿主（就地重画位置）与现在的位置（投放规则 rules.placement；不在编辑器的信封历史里） */
+  const hostRef = useRef<OnsiteHost | null>(null);
+  const positionRef = useRef<number | null>(null);
+  /** AI 改了弹窗设置（{ frame }）：这一轮结束、编辑器解锁后再 commitEnvelope（进撤销栈），期间草稿值按它算 */
+  const pendingEnvelope = useRef<OnsiteFrame | null>(null);
+  /** 现在的信封：AI 待应用的那份优先；位置按投放规则 */
+  const envNow = useCallback((h: { envelope(): unknown }): OnsiteFrame => {
+    const env = resolveFrame(pendingEnvelope.current ?? h.envelope());
+    return positionRef.current === null ? env : resolveFrame({ ...env, position: positionRef.current });
+  }, []);
 
   /** 文档变了：读源交给草稿（AI 应用 / 地址改写期间不算手动改动） */
   const onDocChange = useCallback(() => {
@@ -263,15 +273,15 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0],
       const doc = new DOMParser().parseFromString(html, "text/html");
       if (!hasCloseButton(doc.body)) {
         revertStep();
-        toast(t("关闭按钮必须保留"), { id: "onsite-close-required", description: t("访客要能随时关掉弹窗：可以改它的样式和位置，不能删。"), duration: 6000 });
+        toast(t("关闭按钮必须保留"), { position: "bottom-center", id: "onsite-close-required", description: t("访客要能随时关掉弹窗：可以改它的样式和位置，不能删。"), duration: 6000 });
         return;
       }
       if (onsiteStructureProblem(doc)) {
         revertStep();
-        toast(t("这个放不进弹窗"), { id: "onsite-component", description: t("弹窗里只能放标题、正文、图片、按钮、优惠码、Kumi 表单和关闭按钮。"), duration: 6000 });
+        toast(t("这个放不进弹窗"), { position: "bottom-center", id: "onsite-component", description: t("弹窗里只能放标题、正文、图片、按钮、优惠码、Kumi 表单和关闭按钮。"), duration: 6000 });
         return;
       }
-      const value = encodeOnsiteDraft({ source: html, envelope: s.handle.envelope(), backdrop: backdropRef.current });
+      const value = encodeOnsiteDraft({ source: html, envelope: envNow(s.handle), backdrop: backdropRef.current });
       if (value === editorHtml.current) return;
       editorHtml.current = value;
       draft.setValue(value);
@@ -327,7 +337,13 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0],
     let alive = true;
     let made: EditorSession | null = null;
     const od = onsite ? decodeOnsiteDraft(value) : null;
-    if (od) backdropRef.current = od.backdrop;
+    if (od) {
+      backdropRef.current = od.backdrop;
+      positionRef.current = od.envelope.position;
+      pendingEnvelope.current = null;
+    }
+    const host = od ? onsiteEnvelopeHost(od.envelope, () => blankClick.current()) : null;
+    hostRef.current = host;
     void openEditor(container, od ? od.source : value, {
       onDocChange: () => docChange.current(),
       onLibraryNeeded: (ids) => void provideLibrary(ids),
@@ -336,14 +352,14 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0],
         if (msg) toast.error(msg);
         else console.warn(`[lp-editor] ${e.code}: ${e.message}`);
       },
-    }, od ? onsiteEnvelopeHost(od.envelope, () => blankClick.current()) : null).then((r) => {
+    }, host).then((r) => {
       if (!alive) {
         if ("session" in r) r.session.destroy();
         return;
       }
       if ("rejection" in r) return setRejection(r.rejection);
       made = r.session;
-      editorHtml.current = od ? encodeOnsiteDraft({ source: r.session.handle.getHtml(), envelope: r.session.handle.envelope(), backdrop: od.backdrop }) : r.session.handle.getHtml();
+      editorHtml.current = od ? encodeOnsiteDraft({ source: r.session.handle.getHtml(), envelope: envNow(r.session.handle), backdrop: od.backdrop }) : r.session.handle.getHtml();
       baseShell.current = shellOf(editorHtml.current);
       sessionRef.current = r.session;
       setSession(r.session);
@@ -372,10 +388,13 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0],
     if (onsite) {
       const d = decodeOnsiteDraft(value);
       backdropRef.current = d.backdrop;
+      // 位置跟着投放规则：宿主就地重画，不进历史
+      positionRef.current = d.envelope.position;
+      hostRef.current?.setPosition(d.envelope.position);
       // 只换了底图：编辑器不动
-      if (d.source === s.handle.getHtml() && sameEnvelope(d.envelope, s.handle.envelope())) return void (editorHtml.current = value);
-      // 信封变了：整个重开（撤销栈清空，同落地页整份载入）
-      if (!sameEnvelope(d.envelope, s.handle.envelope())) {
+      if (d.source === s.handle.getHtml() && sameEnvelope(d.envelope, envNow(s.handle))) return void (editorHtml.current = value);
+      // 信封变了（不是位置、也不是 AI 改的那一笔——那一笔在 onEdited 里接）：整个重开（撤销栈清空，同落地页整份载入）
+      if (!sameEnvelope(d.envelope, envNow(s.handle))) {
         editorHtml.current = null;
         opened.current = false;
         s.destroy();
@@ -431,7 +450,7 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0],
     rewritten.current = null;
     const ops = mediaRewriteOps(s.handle.getHtml(), src);
     if (ops === null) {
-      editorHtml.current = onsite ? encodeOnsiteDraft({ source: src, envelope: s.handle.envelope(), backdrop: backdropRef.current }) : src;
+      editorHtml.current = onsite ? encodeOnsiteDraft({ source: src, envelope: envNow(s.handle), backdrop: backdropRef.current }) : src;
       s.handle.load(src);
       return;
     }
@@ -450,6 +469,23 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0],
     if (editorLock && !h.aiLocked()) h.aiStartTurn();
     if (!editorLock && h.aiLocked()) h.aiEndTurn();
   }, [session, editorLock]);
+
+  /** AI 改的弹窗设置：解锁后进编辑器的信封历史（一步，⌘Z 能撤回）；草稿值早已按它算好，这一步不再触发保存 */
+  function applyPendingEnvelope() {
+    const h = sessionRef.current?.handle;
+    const env = pendingEnvelope.current;
+    if (!h || !env || h.aiLocked()) return;
+    applying.current = true;
+    try {
+      h.commitEnvelope(env);
+    } finally {
+      applying.current = false;
+      pendingEnvelope.current = null;
+    }
+  }
+  useEffect(() => {
+    if (!editorLock && pendingEnvelope.current) applyPendingEnvelope();
+  }); // eslint-disable-line react-hooks/exhaustive-deps
 
   const lockEvent = useCallback((e: AiLockEvent) => setLock((s) => aiLockNext(s, e)), []);
   // 兜底：发出去之后运行一直没起来（网络断了、会话没取到 outbox）——2 分钟后解开，不打断真在跑的运行
@@ -499,6 +535,18 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0],
       // 正在看改动：先退出对照，再应用这一笔（不叠在旧的预览上）
       previewGuard.current?.();
       const s = sessionRef.current;
+      // 弹窗画布：AI 改了弹窗设置（{ frame }，事件带新信封）——接得上就先接修订号与草稿值，信封等这一轮结束、解锁后 commitEnvelope（进撤销栈），不重开编辑器
+      const frameEnv = onsite ? (e as { envelope?: unknown }).envelope : undefined;
+      if (frameEnv && s) {
+        if (e.rev <= draft.rev) return;
+        if (e.baseRev !== draft.rev || draft.status !== "saved") return void reload().catch(() => {});
+        pendingEnvelope.current = resolveFrame(frameEnv);
+        const v = encodeOnsiteDraft({ source: s.handle.getHtml(), envelope: envNow(s.handle), backdrop: backdropRef.current });
+        editorHtml.current = v;
+        draft.adopt(e.rev, v);
+        if (!s.handle.aiLocked()) applyPendingEnvelope();
+        return;
+      }
       const action = editedAction({ localRev: draft.rev, status: draft.status, event: e });
       if (action === "ignore") return;
       if (action === "conflict") return draft.adopt(e.rev, draft.value ?? "");
@@ -514,11 +562,11 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0],
         applying.current = false;
       }
       if (!applied) return void reload().catch(() => {});
-      const html = onsite ? encodeOnsiteDraft({ source: h.getHtml(), envelope: h.envelope(), backdrop: backdropRef.current }) : h.getHtml();
+      const html = onsite ? encodeOnsiteDraft({ source: h.getHtml(), envelope: envNow(h), backdrop: backdropRef.current }) : h.getHtml();
       editorHtml.current = html;
       draft.adopt(e.rev, html);
     },
-    [draft, reload],
+    [draft, reload], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   /**
@@ -535,7 +583,7 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0],
       } finally {
         applying.current = false;
       }
-      const html = onsite ? encodeOnsiteDraft({ source: h.getHtml(), envelope: h.envelope(), backdrop: backdropRef.current }) : h.getHtml();
+      const html = onsite ? encodeOnsiteDraft({ source: h.getHtml(), envelope: envNow(h), backdrop: backdropRef.current }) : h.getHtml();
       editorHtml.current = html;
       draft.adopt(rev, html);
     },
@@ -595,13 +643,21 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0],
     setAiRequest({ id: reqSeq.current, text, send, ...(skill ? { skill } : {}) });
   }, []);
 
+  /** 弹窗画布：位置改了（投放规则 rules.placement 写好之后）——就地重画外壳，不进撤销栈、不重开 */
+  const setPosition = useCallback((position: number) => {
+    positionRef.current = position;
+    hostRef.current?.setPosition(position);
+    const s = sessionRef.current;
+    if (s) editorHtml.current = encodeOnsiteDraft({ source: s.handle.getHtml(), envelope: envNow(s.handle), backdrop: backdropRef.current });
+  }, [envNow]);
+
   /** 弹窗画布：换底图（客户站的截图；null 去掉）——进草稿、随下一次自动保存存下，不进编辑器的撤销栈 */
   const setBackdrop = useCallback(
     (image: string | null) => {
       const s = sessionRef.current;
       if (!onsite || !s) return;
       backdropRef.current = { image };
-      const value = encodeOnsiteDraft({ source: s.handle.getHtml(), envelope: s.handle.envelope(), backdrop: backdropRef.current });
+      const value = encodeOnsiteDraft({ source: s.handle.getHtml(), envelope: envNow(s.handle), backdrop: backdropRef.current });
       editorHtml.current = value;
       draft.setValue(value);
     },
@@ -658,8 +714,9 @@ export function useLpEditor(id: string, role: Parameters<typeof canEditRole>[0],
       onsiteCheck,
       setBlankClick,
       setBackdrop,
+      setPosition,
     }),
-    [onsite, onsiteView, onsiteCheck, setBlankClick, setBackdrop, id, record, loadError, draft, session, tick, rejection, canEdit, readOnly, aiRunning, locked, viewer, beforeSend, setAiRunning, sendFailed, panelDetached, onEdited, reload, check, refreshCheck, missingComponents, provideLibrary, aiRequest, askAi, applySource, previewing, setPreviewing, setPreviewGuard, revertApplied, variant, switching, switchFailed, retrySwitch, endPreview, loadedTestId, sharedRejected, setLockedBlocks],
+    [onsite, onsiteView, onsiteCheck, setBlankClick, setBackdrop, setPosition, id, record, loadError, draft, session, tick, rejection, canEdit, readOnly, aiRunning, locked, viewer, beforeSend, setAiRunning, sendFailed, panelDetached, onEdited, reload, check, refreshCheck, missingComponents, provideLibrary, aiRequest, askAi, applySource, previewing, setPreviewing, setPreviewGuard, revertApplied, variant, switching, switchFailed, retrySwitch, endPreview, loadedTestId, sharedRejected, setLockedBlocks],
   );
 }
 

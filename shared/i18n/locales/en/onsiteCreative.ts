@@ -108,8 +108,6 @@ const dict: Record<string, string> = {
   "AI 生成草稿": "AI-generated draft",
   "改文案、出三版、按画像换语气、调外观……说一句就改，改动当场出现在画布上，⌘Z 能撤回。": "Rewrite copy, get three versions, match a persona's tone, adjust the look… Say it and it's done. Changes appear on the canvas right away, and ⌘Z undoes them.",
   "出现位置": "Position",
-  "悬浮条悬浮在页面上，不推开页面内容。位置是投放规则的一项。": "The sticky bar floats over the page and doesn't push the content. Position is part of the delivery rules.",
-  "弹窗按真实尺寸叠在页面上。位置是投放规则的一项。": "The popup sits on the page at its real size. Position is part of the delivery rules.",
   "顶部": "Top",
   "底部": "Bottom",
   "居中": "Center",
@@ -119,5 +117,14 @@ const dict: Record<string, string> = {
   "位置没改成：{error}": "The position wasn't changed: {error}",
   "弹窗 / 悬浮条的位置是投放规则的一项：在编辑页的「投放」里改（或用户在「弹窗设置」里选），不在创意里改": "The popup / sticky bar position is part of the delivery rules: change it under “Delivery” on the editor page (or pick it in “Popup settings”), not in the creative",
   "这条站内触达的会话": "This on-site message's chat",
+  "画布看法": "Canvas view",
+  "聚焦弹窗：按真实大小看弹窗，露出周围的页面": "Focus popup: see the popup at real size with the page around it",
+  "看整页：整个屏幕缩放到放得下": "Whole page: fit the whole screen",
+  "聚焦弹窗": "Focus popup",
+  "看整页": "Whole page",
+  "位置随投放规则保存，不在 ⌘Z 里": "Position is saved with the delivery rules, not in ⌘Z",
+  "悬浮条悬浮在页面上，不推开页面内容。位置随投放规则保存，不在 ⌘Z 里。": "The sticky bar floats over the page and doesn't push the content. Position is saved with the delivery rules, not in ⌘Z.",
+  "弹窗按真实尺寸叠在页面上。位置随投放规则保存，不在 ⌘Z 里。": "The popup sits on the page at its real size. Position is saved with the delivery rules, not in ⌘Z.",
+  "链接只能是 https:// 开头的网址、#锚点、mailto: 或 tel:": "Links can only be a URL starting with https://, a #anchor, mailto: or tel:",
 };
 export default dict;

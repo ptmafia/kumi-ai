@@ -59,10 +59,25 @@ function isBlankHit(target: EventTarget | null): boolean {
   return !hit || hit.getAttribute("data-pt-id") === "root" || hit.hasAttribute("data-pt-wrap");
 }
 
-export function onsiteEnvelopeHost(envelope: unknown, onBlankClick: () => void): EnvelopeHost {
+/**
+ * 位置不在信封里（投放规则 rules.placement）：宿主自己记着现在的位置，画外壳时用它；规则改了就地重画外壳（setPosition），
+ * 不经 commitEnvelope——不进撤销栈、不重开编辑器，⌘Z 只撤创意本身的改动。
+ */
+export type OnsiteHost = EnvelopeHost & { setPosition: (position: number) => void };
+
+export function onsiteEnvelopeHost(envelope: unknown, onBlankClick: () => void): OnsiteHost {
+  let position = resolveFrame(envelope).position;
+  /** 每一帧画出来的外壳（重画用）：帧换了内容、撤销重做时编辑器会重新调 renderEnvelope，这里跟着换 */
+  const painted = new Map<string, { mask: HTMLElement; box: HTMLElement; spec: FrameSpec; value: unknown }>();
+  const repaint = (p: { mask: HTMLElement; box: HTMLElement; spec: FrameSpec; value: unknown }) => paint(p.mask, p.box, resolveFrame({ ...(p.value as object), position }), p.spec);
   return {
     frames: ONSITE_FRAME_SPECS,
     envelope,
+    setPosition(next) {
+      if (next === position) return;
+      position = next;
+      for (const p of painted.values()) repaint(p);
+    },
     renderEnvelope(documentNode, spec, value) {
       const owner = documentNode.ownerDocument;
       if (!owner) return documentNode;
@@ -79,7 +94,9 @@ export function onsiteEnvelopeHost(envelope: unknown, onBlankClick: () => void):
       const unboxWrap = owner.createElement("style");
       unboxWrap.textContent = `[${POPUP_BOX_ATTR}] [data-pt-wrap] { display: contents; }`;
       mask.appendChild(unboxWrap);
-      paint(mask, box, resolveFrame(value), spec);
+      const entry = { mask, box, spec, value };
+      painted.set(spec.device, entry);
+      repaint(entry);
       mask.addEventListener("click", (e) => {
         if (isBlankHit(e.target)) onBlankClick();
       });

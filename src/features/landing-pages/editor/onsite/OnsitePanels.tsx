@@ -35,7 +35,7 @@ import {
   type OnsiteCheckItem,
   type OnsiteFrame,
 } from "../../../../../shared/onsite/creative.ts";
-import { buttonActionOf, buttonAttrsFor, checkText, kb, type ButtonAction } from "../onsiteModel";
+import { buttonActionOf, buttonAttrsFor, checkText, isSafeHref, kb, type ButtonAction } from "../onsiteModel";
 import { FORM_COMPONENT_ID } from "../kumiFormComponent";
 
 /** 右栏的壳：标题、关闭；打开时焦点进来，Esc（焦点在里面时）关，关掉焦点还给打开它的按钮 */
@@ -124,8 +124,10 @@ export const PLACEMENT_OF: Record<Pos, "center" | "bottom_right" | "top" | "bott
  * 弹窗设置：遮罩、尺寸、外观每次改动一笔 commitEnvelope（⌘Z 能撤回），自动保存。
  * 位置是投放规则的一项（rules.placement，与冲突检查同一份）：在这里选 = 改这条的投放规则（草稿 / 已停止时），不进创意的撤销栈。
  */
-export function OnsiteSettingsPanel({ handle, editable, onClose, placement }: { handle: LpEditorHandle; editable: boolean; onClose: () => void; placement: { onPick: (p: Pos) => void; busy: boolean; locked: string | null } }) {
-  const f = resolveFrame(handle.envelope());
+export function OnsiteSettingsPanel({ handle, editable, onClose, placement }: { handle: LpEditorHandle; editable: boolean; onClose: () => void; placement: { onPick: (p: Pos) => void; busy: boolean; locked: string | null; position: number | null } }) {
+  const f0 = resolveFrame(handle.envelope());
+  // 位置在投放规则里（不在编辑器的信封历史里）：按宿主给的现在的位置显示
+  const f = placement.position === null ? f0 : resolveFrame({ ...f0, position: placement.position });
   const sticky = isStickyPosition(f.position);
   const set = (patch: Partial<OnsiteFrame>) => {
     if (!editable) return;
@@ -136,7 +138,7 @@ export function OnsiteSettingsPanel({ handle, editable, onClose, placement }: { 
   return (
     <SidePanel title={t("弹窗设置")} attr="data-onsite-settings" onClose={onClose}>
       <fieldset disabled={!editable} className="m-0 min-w-0 border-0 p-0">
-        <Section title={t("出现位置")} hint={placement.locked ?? (sticky ? t("悬浮条悬浮在页面上，不推开页面内容。位置是投放规则的一项。") : t("弹窗按真实尺寸叠在页面上。位置是投放规则的一项。"))}>
+        <Section title={t("出现位置")} hint={placement.locked ?? (sticky ? t("悬浮条悬浮在页面上，不推开页面内容。位置随投放规则保存，不在 ⌘Z 里。") : t("弹窗按真实尺寸叠在页面上。位置随投放规则保存，不在 ⌘Z 里。"))}>
           <Segmented<Pos>
             aria-label={t("出现位置")}
             value={POS_OF[f.position] ?? "center"}
@@ -327,8 +329,12 @@ export function OnsiteElementCard({ handle, editable, anchors, formPrefix, onFor
 function ButtonActionCard({ handle, id, el, editable, anchors, formPrefix }: { handle: LpEditorHandle; id: string; el: Element; editable: boolean; anchors: { id: string; label: string }[]; formPrefix: string }) {
   const action = buttonActionOf({ href: el.getAttribute("href"), ptHref: el.getAttribute("data-pt-href") }, formPrefix);
   const [href, setHref] = useState(action.kind === "link" || action.kind === "form" ? action.href : "");
+  const [bad, setBad] = useState(false);
   const write = (a: ButtonAction) => {
     if (!editable) return;
+    // 链接只收 http(s)、#锚点、mailto:、tel:（空着 = 不跳）；别的写法（javascript: 之类）不写进去，就地说明
+    if (a.kind === "link" && a.href && !isSafeHref(a.href)) return void setBad(true);
+    setBad(false);
     const attrs = buttonAttrsFor(a);
     handle.applyOps([{ op: "set", id, attrs: attrs as Record<string, string> }]);
   };
@@ -353,10 +359,16 @@ function ButtonActionCard({ handle, id, el, editable, anchors, formPrefix }: { h
           className="h-7"
           value={href}
           disabled={!editable}
-          onChange={(e) => setHref(e.target.value)}
+          aria-invalid={bad || undefined}
+          onChange={(e) => (setHref(e.target.value), setBad(false))}
           onBlur={() => href.trim() !== (action.kind === "link" || action.kind === "form" ? action.href : "") && write({ kind: "link", href: href.trim() })}
           onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), write({ kind: "link", href: href.trim() }))}
         />
+      )}
+      {bad && (
+        <p role="alert" className="m-0 text-micro text-err-fg" data-onsite-href-invalid>
+          {t("链接只能是 https:// 开头的网址、#锚点、mailto: 或 tel:")}
+        </p>
       )}
       {action.kind === "anchor" && (
         <select

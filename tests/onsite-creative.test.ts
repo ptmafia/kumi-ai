@@ -147,8 +147,10 @@ test("envelope shape matches ptengine adapter fixture", async () => {
   assert.equal(bc.envelope.position, 9);
   assert.equal((await save(bar, { baseRev: 0, source: bc.source, envelope: bc.envelope })).status, 200);
   const be = await envelope(bar);
-  assert.equal(be.engageType, "STICKY_BAR");
-  assert.match(be.layouts.pc.popupId, /^stickybar_/);
+  // 编辑器产物：悬浮条同样是 popup + stickyMode float（adapter spec「keeps pos-sticky-* as a float popup instead of a stickybar」）
+  assert.equal(be.engageType, "POPUP");
+  assert.equal(be.popupType, "popup");
+  assert.match(be.layouts.pc.popupId, /^popup_/);
   assert.deepEqual(be.layouts.pc.widgets[0].widgetSettings, FIXTURE.stickyTop);
   assert.deepEqual(be.layouts.mobile.widgets[0].widgetSettings, FIXTURE.stickyTop);
   assert.match(be.layouts.pc.widgets[0].widgetNodes.html, /width: 100%; top: 0/);
@@ -314,9 +316,9 @@ test("ai draft cites ontology evidence", async () => {
   const id = await newOnsite("popup", "试用装只剩 300 份，提醒回访的人来领");
   await repo(OnsiteMessages).update({ id }, { audience: JSON.stringify({ source: "segment", segment: { ontologyId: coreOnto.id, oid } }) });
   const seen: string[] = [];
-  const reply = (evidence: string[]) =>
-    JSON.stringify({ headline: "试用装还有 300 份", body: "换季泛红时先用 7 天再决定，运费我们出。", cta: "领取试用装", dismiss: "先不用，谢谢", position: 4, rules: { start: { kind: "exit_intent", mobileSeconds: 20 }, frequency: "per_visit", device: "all" }, basis: "1,240 位回访未领取的换季敏感访客，离开前提醒真实库存。", evidence });
-  const replies = [reply(["made_up_id"]), reply([oid])];
+  const reply = (evidence: string[], placement = "center") =>
+    JSON.stringify({ headline: "试用装还有 300 份", body: "换季泛红时先用 7 天再决定，运费我们出。", cta: "领取试用装", dismiss: "先不用，谢谢", position: 4, rules: { start: { kind: "exit_intent", mobileSeconds: 20 }, frequency: "per_visit", device: "all", placement }, basis: "1,240 位回访未领取的换季敏感访客，离开前提醒真实库存。", evidence });
+  const replies = [reply(["made_up_id"], "top"), reply([oid])];
   _setCompleteOnceForTests(async (_c, p) => (seen.push(typeof p.user === "string" ? p.user : ""), replies.shift()!));
   try {
     const r = await app.request(`/onsite-messages/${id}/generate`, "POST", { baseRev: 0 });
@@ -324,8 +326,9 @@ test("ai draft cites ontology evidence", async () => {
     assert.equal(seen.length, 2, "第一次引用了不存在的对象：告诉模型后重来");
     assert.match(seen[0]!, new RegExp(`id: ${oid}`), "素材带真实对象 id");
     assert.match(seen[1]!, /made_up_id/);
+    assert.match(seen[1]!, /rules\.placement must be one of "center", "bottom_right"/, "位置与形式对不上同样告诉模型（不静默丢）");
     assert.deepEqual(r.body.basis.evidence, [{ kind: "object", id: oid, label: "换季敏感 · 回访未领取" }]);
-    assert.deepEqual(r.body.basis.rules, { start: { kind: "exit_intent", mobileSeconds: 20 }, frequency: "per_visit", device: "all" });
+    assert.deepEqual(r.body.basis.rules, { start: { kind: "exit_intent", mobileSeconds: 20 }, frequency: "per_visit", device: "all", placement: "center" });
     const c = await creative(id);
     assert.equal(c.rev, 1);
     assert.match(c.source, /试用装还有 300 份/);
@@ -347,6 +350,55 @@ test("ai draft cites ontology evidence", async () => {
   } finally {
     _setCompleteOnceForTests(null);
   }
+});
+
+test("executable links rejected：javascript: / 夹空白控制字符 / data-pt-href / data:text/html 在保存、AI 改动、成品兜底三处都拦；编辑器的链接输入只收 http(s)、#、mailto、tel", async () => {
+  const id = await newOnsite();
+  const c = await creative(id);
+  for (const attr of ['href="javascript:alert(1)"', 'href="java&#9;script:alert(1)"', 'href=" JAVASCRIPT:alert(1)"', 'data-pt-href="javascript:alert(1)"', 'href="data:text/html,<script>alert(1)</script>"', 'href="vbscript:x"']) {
+    const r = await save(id, { baseRev: 0, source: wrapped(`<a data-pt-type="button" data-pt-id="bx" ${attr}>领取</a>`), envelope: c.envelope });
+    assert.equal(r.status, 400, `${attr}: ${r.text}`);
+    assert.equal(r.body.code, "onsite_invalid_creative", attr);
+    assert.equal(r.body.details?.rule, "SCRIPT_FORBIDDEN", attr);
+  }
+  const { onsiteCreativeAdapter } = await import("../server/onsite/creative.ts");
+  await assert.rejects(() => onsiteCreativeAdapter.applyChange(ctx, id, 0, [{ op: "set", id: "pt-cta", attrs: { href: "java\tscript:alert(1)" } }], "改链接"), (e: any) => e.code === "invalid_ops" && e.details?.rule === "SCRIPT_FORBIDDEN");
+  assert.equal((await repo(OnsiteMessages).findOneBy({ id }))!.creativeRev, 0, "什么都没写");
+  // 成品兜底：绕过保存直接写进对象存储的坏源，编出来的信封照样阻止
+  const { buildEnvelope } = await import("../server/onsite/envelope.ts");
+  const bad = await buildEnvelope(ctx, id, { ...c, source: wrapped('<a data-pt-type="button" data-pt-id="bx" href="javascript:alert(1)">x</a>') }, { rev: 0, name: "x", form: "popup" });
+  assert.ok(bad.check.items.some((i) => i.rule === "ONSITE_SCRIPT" || i.rule === "SCRIPT_FORBIDDEN"), JSON.stringify(bad.check.items));
+  const { isSafeHref } = await import("../src/features/landing-pages/editor/onsiteModel.ts");
+  for (const ok of ["https://shop.example.com/a", "http://x.example", "#faq", "mailto:a@b.c", "tel:+81"]) assert.equal(isSafeHref(ok), true, ok);
+  for (const no of ["javascript:alert(1)", "java\tscript:alert(1)", " JavaScript:x", "data:text/html,x", "//evil.example", "vbscript:x", "ftp://x"]) assert.equal(isSafeHref(no), false, no);
+});
+
+test("图片：协议相对（//）与 srcset 里的外链也拦；访客读图只出现行创意源里引用的（画布底图不对外）", async () => {
+  const id = await newOnsite();
+  const c = await creative(id);
+  await save(id, { baseRev: 0, source: wrapped('<img data-pt-type="media" data-pt-id="im" alt="" src="//cdn.example.com/a.png" class="w-full">'), envelope: c.envelope });
+  assert.ok((await check(id)).items.some((i) => i.rule === "ONSITE_IMAGE_NOT_PUBLIC" && /cdn\.example\.com/.test(String(i.params?.file))), "协议相对地址算外链");
+  // 两张图：一张在源里，一张只当底图
+  const { storeMedia } = await import("../server/landing-pages/media.ts");
+  const tiny = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+  const red = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFklEQVR42mP8z8DwnwEJMDIwMDAwAAAhCAMB2iFg2QAAAABJRU5ErkJggg==", "base64");
+  const a = await storeMedia(ctx, id, new Uint8Array(tiny));
+  const b = await storeMedia(ctx, id, new Uint8Array(red));
+  const cur = await creative(id);
+  const r = await save(id, { baseRev: cur.rev, source: wrapped(`<img data-pt-type="media" data-pt-id="im" alt="" src="${a.url}" srcset="${a.url} 1x, https://cdn.example.com/b.png 2x" class="w-full">`), envelope: c.envelope, backdrop: { image: b.url } });
+  assert.equal(r.status, 200, r.text);
+  const items = (await check(id)).items;
+  assert.ok(items.some((i) => i.rule === "ONSITE_IMAGE_NOT_PUBLIC" && /cdn\.example\.com\/b\.png/.test(String(i.params?.file))), "srcset 里的外链");
+  const { handleOnsiteImage } = await import("../server/onsite/creative.ts");
+  const hit = async (url: string) => {
+    const file = url.split("/").pop()!;
+    let status = 0;
+    const res = { removeHeader() {}, writeHead(s: number) { status = s; }, end() {} } as never;
+    await handleOnsiteImage({ method: "GET" } as never, res, id, file);
+    return status;
+  };
+  assert.equal(await hit(a.url), 200, "源里的图对外");
+  assert.equal(await hit(b.url), 404, "底图不对外");
 });
 
 /** 落地页搭建会话（目标是这条站内触达）里发一句话 */

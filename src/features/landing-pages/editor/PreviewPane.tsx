@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Monitor, Smartphone, Tablet } from "lucide-react";
 import type { LpEditorHandle } from "@ptengine/lp-editor";
 import { apiFetch } from "@/api";
@@ -182,6 +182,17 @@ export function OnsitePreview({ id, backdrop }: { id: string; backdrop: { html: 
     return () => void (alive = false);
   }, [env, device, backdrop.html, backdrop.shot]);
   const blocked = env?.check.items.filter((i) => i.severity === "block").length ?? 0;
+  const vw = device === "pc" ? 1440 : 375;
+  const [avail, setAvail] = useState(1440);
+  const area = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = area.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => setAvail(el.clientWidth - 32));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const fit = Math.min(1, Math.max(0.2, avail / vw));
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-canvas" data-lp-preview-pane data-onsite-preview>
       <div className="flex h-11 shrink-0 items-center justify-center border-b border-divider bg-surface">
@@ -200,7 +211,7 @@ export function OnsitePreview({ id, backdrop }: { id: string; backdrop: { html: 
           {t("还有 {n} 项阻止发布：在「检查」里看", { n: blocked })}
         </p>
       )}
-      <div className="flex min-h-0 flex-1 justify-center overflow-auto p-4">
+      <div ref={area} className="flex min-h-0 flex-1 justify-center overflow-auto p-4">
         {error ? (
           <p role="alert" className="m-auto text-ui text-err-fg">
             {t("预览没生成：{error}", { error })}
@@ -214,8 +225,11 @@ export function OnsitePreview({ id, backdrop }: { id: string; backdrop: { html: 
             <Spinner label={t("正在生成预览…")} />
           </div>
         ) : (
-          <div className="h-full max-w-full shrink-0 overflow-hidden rounded-md border border-border-soft bg-paper shadow-pop" style={{ width: device === "pc" ? 1280 : 375 }}>
-            <AssetFrame title={t("站内触达预览")} content={doc} />
+          // 真实视口宽：PC 1440（与画布同宽）、手机 375；放不下时整体等比缩小（不改视口宽，弹窗的位置与断点和线上一样）
+          <div className="h-full shrink-0 overflow-hidden rounded-md border border-border-soft bg-paper shadow-pop" style={{ width: vw * fit, height: "100%" }}>
+            <div style={{ width: vw, height: `${100 / fit}%`, transform: `scale(${fit})`, transformOrigin: "0 0" }}>
+              <AssetFrame title={t("站内触达预览")} content={doc} />
+            </div>
           </div>
         )}
       </div>

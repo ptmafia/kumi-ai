@@ -1,5 +1,5 @@
 import type { ReactNode, Ref } from "react";
-import { ArrowLeft, Rows3, BarChart3, ClipboardCheck, Ellipsis, Eye, History, Monitor, PanelRight, PencilLine, Redo2, Send, Settings2, Smartphone, TriangleAlert, Undo2, X } from "lucide-react";
+import { Focus, Maximize, ArrowLeft, Rows3, BarChart3, ClipboardCheck, Ellipsis, Eye, History, Monitor, PanelRight, PencilLine, Redo2, Send, Settings2, Smartphone, TriangleAlert, Undo2, X } from "lucide-react";
 import type { Device, LpEditorHandle } from "@ptengine/lp-editor";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -214,6 +214,8 @@ export function OnsiteTopBar(p: {
   onInsert: (item: OnsiteInsertItem) => void;
   settings: { open: boolean; onToggle: () => void };
   check: { open: boolean; onToggle: () => void };
+  /** 画布看法：聚焦弹窗（默认）/ 看整页 */
+  view: { mode: "popup" | "page"; onChange: (m: "popup" | "page") => void };
   onPreview: () => void;
   canEdit: boolean;
   aiToggle?: { open: boolean; onToggle: () => void };
@@ -268,6 +270,25 @@ export function OnsiteTopBar(p: {
             >
               {d === "pc" ? <Monitor aria-hidden className="size-3.5" /> : <Smartphone aria-hidden className="size-3.5" />}
               {!p.compact && (d === "pc" ? "PC 1440" : t("手机 375"))}
+            </button>
+          ))}
+        </div>
+      )}
+      {!p.preview && p.handle && (
+        <div role="radiogroup" aria-label={t("画布看法")} className="inline-flex shrink-0 rounded-md bg-surface-2 p-0.5" data-onsite-view={p.view.mode}>
+          {(["popup", "page"] as const).map((m) => (
+            <button
+              key={m}
+              type="button"
+              role="radio"
+              aria-checked={p.view.mode === m}
+              title={m === "popup" ? t("聚焦弹窗：按真实大小看弹窗，露出周围的页面") : t("看整页：整个屏幕缩放到放得下")}
+              onClick={() => p.view.onChange(m)}
+              data-onsite-view-option={m}
+              className={cn("relative hit-area flex items-center gap-1 rounded-xs px-2 py-0.5 text-caption text-ink-3 outline-none transition-colors duration-fast hover:text-ink focus-visible:shadow-focus", p.view.mode === m && "bg-surface font-medium text-ink")}
+            >
+              {m === "popup" ? <Focus aria-hidden className="size-3.5" /> : <Maximize aria-hidden className="size-3.5" />}
+              {!p.compact && (m === "popup" ? t("聚焦弹窗") : t("看整页"))}
             </button>
           ))}
         </div>

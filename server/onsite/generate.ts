@@ -19,11 +19,10 @@ import {
   blankStickyFragment,
   resolveFrame,
   ruleSuggestionOf,
-  POPUP_POSITIONS,
-  STICKY_POSITIONS,
   type OnsiteBasis,
   type OnsiteEvidence,
 } from "../../shared/onsite/creative.ts";
+import { ONSITE_PLACEMENTS } from "../../shared/onsite/rules.ts";
 import { audienceForDisplay, jsonOfRow, type OnsiteForm, type OnsitePersonaRef } from "../../shared/onsite/schema.ts";
 
 const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
@@ -104,16 +103,16 @@ export async function materialsFor(ctx: Context, row: { brief: string | null; au
 // i18n-ignore：给模型看的系统提示（输出 JSON，语言随调用方指定）
 const SYSTEM = [
   "You write on-site messages (a popup or a sticky bar shown on a web page) for a DTC marketing team.",
-  "Return ONLY one JSON object, no prose: {\"headline\":string,\"body\":string,\"cta\":string,\"dismiss\":string,\"position\":number,\"rules\":{\"start\":{...},\"frequency\":{...},\"device\":\"all\"|\"pc\"|\"mobile\"},\"basis\":string,\"evidence\":[string]}.",
+  "Return ONLY one JSON object, no prose: {\"headline\":string,\"body\":string,\"cta\":string,\"dismiss\":string,\"rules\":{\"start\":{...},\"frequency\":string,\"device\":\"all\"|\"pc\"|\"mobile\",\"placement\":string},\"basis\":string,\"evidence\":[string]}.",
   "headline <= 16 CJK chars or 8 English words; body <= 40 CJK chars; cta = action + benefit (never 'Submit'); dismiss = a polite 'not now'. For a sticky bar, body may be empty.",
   "Speak to the persona's job-to-be-done. State real scarcity as fact (from materials only); never invent numbers, never manufacture anxiety.",
-  "position: popup 4 (center) or 8 (bottom-right); sticky bar 9 (top) or 10 (bottom).",
+  "rules.placement: popup \"center\" | \"bottom_right\"; sticky bar \"top\" | \"bottom\".",
   "rules.start: {\"kind\":\"delay\",\"seconds\":n} (0 = at once) | {\"kind\":\"scroll\",\"percent\":10..100 step 10} | {\"kind\":\"exit_intent\",\"mobileSeconds\":n} (phones can't detect leaving: show after n seconds there) | {\"kind\":\"idle\",\"seconds\":n}; rules.frequency: \"per_visit\" | \"per_visitor\" | \"every_view\".",
   "basis: ONE sentence explaining why this message, to whom, at this moment — cite the materials (audience size, persona JTBD, stock/season/topic).",
   "evidence: the exact ids (copy them verbatim from the materials list) of the materials the basis cites. Use only ids that appear in the materials.",
 ].join("\n");
 
-type Draft = { headline: string; body: string; cta: string; dismiss: string; position: number; rules: unknown; basis: string; evidence: string[] };
+type Draft = { headline: string; body: string; cta: string; dismiss: string; rules: unknown; basis: string; evidence: string[] };
 
 function parseDraft(text: string): Draft | null {
   const m = /\{[\s\S]*\}/.exec(text);
@@ -121,7 +120,7 @@ function parseDraft(text: string): Draft | null {
   try {
     const v = JSON.parse(m[0]) as Record<string, unknown>;
     const s = (k: string) => (typeof v[k] === "string" ? (v[k] as string).trim() : "");
-    return { headline: s("headline"), body: s("body"), cta: s("cta"), dismiss: s("dismiss"), position: Number(v.position), rules: v.rules, basis: s("basis"), evidence: Array.isArray(v.evidence) ? v.evidence.filter((x): x is string => typeof x === "string") : [] };
+    return { headline: s("headline"), body: s("body"), cta: s("cta"), dismiss: s("dismiss"), rules: v.rules, basis: s("basis"), evidence: Array.isArray(v.evidence) ? v.evidence.filter((x): x is string => typeof x === "string") : [] };
   } catch {
     return null;
   }
@@ -140,9 +139,9 @@ export function draftProblems(d: Draft | null, form: OnsiteForm, materials: Mate
   const bad = d.evidence.filter((id) => !ids.has(id));
   if (bad.length) out.push(`evidence contains ids that are not in the materials: ${bad.join(", ")}.`);
   if (ids.size && !d.evidence.some((id) => ids.has(id))) out.push("evidence must cite at least one material id.");
-  const allowed: readonly number[] = form === "sticky_bar" ? STICKY_POSITIONS : POPUP_POSITIONS;
-  if (!allowed.includes(d.position)) out.push(`position must be one of ${allowed.join(", ")}.`);
-  if (!ruleSuggestionOf(d.rules)) out.push("rules is not in the required shape.");
+  const r = ruleSuggestionOf(d.rules);
+  if (!r) out.push("rules is not in the required shape (start, frequency, device, placement).");
+  else if (!ONSITE_PLACEMENTS[form].includes(r.placement)) out.push(`rules.placement must be one of ${ONSITE_PLACEMENTS[form].map((x) => `"${x}"`).join(", ")} for this ${form === "sticky_bar" ? "sticky bar" : "popup"}.`);
   return out;
 }
 
@@ -194,7 +193,8 @@ export async function generateOnsiteDraft(ctx: Context, id: string, input: { bas
   }
   const ids = new Set(d.evidence);
   const basis: OnsiteBasis = { line: d.basis.slice(0, LIMITS.basis * 2), evidence: materials.filter((m) => m.evidence && ids.has(m.id)).map((m) => m.evidence!), rules: ruleSuggestionOf(d.rules), at: Date.now() };
-  const envelope = resolveFrame({ ...blank.envelope, position: d.position }, form);
+  // 位置是投放规则的一项：模型建议的 placement 记在依据的规则建议里（投放页签「采用建议」时一起采用），信封的位置跟着这一条现在的规则
+  const envelope = blank.envelope;
   const w = await writeCreative(ctx, id, input.baseRev, { source: core.serialize(doc), envelope, basis, backdrop: cur.doc.backdrop }, { label: translate(ui, msg("AI 生成草稿")), source: "ai" });
   const { audit } = await import("../store");
   await audit(ctx, "onsite_message.generate", id, { rev: w.rev, evidence: basis.evidence.length }).catch(() => undefined);

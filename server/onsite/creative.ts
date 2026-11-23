@@ -9,7 +9,8 @@
  * - 校验（任一条不过整笔不写）：必有关闭动作（删掉关闭按钮被拒，400 onsite_close_required）、只用弹窗组件集（400 onsite_component_not_allowed）、
  *   v4 片段型文档的致命规则（脚本、内联样式、结构……400 onsite_invalid_creative）。外链图片先存进图片库并改写地址（与落地页同一套 localizeSource）。
  * - 形式跟着信封的位置走：位置改成悬浮条（顶部 / 底部）就是悬浮条，onsite_messages.form 与资产摘要同步改写。
- * - 图片：源里引用的图片登记在这条名下（module_media，同落地页），访客经 GET /o/<id>/img/<sha>.<ext> 读（handleOnsiteImage：只出登记在这条名下、扩展名对得上的）。
+ * - 图片：源里引用的图片与画布底图登记在这条名下（module_media，同落地页：防回收、协作者能读）；访客经 GET /o/<id>/img/<sha>.<ext> 读
+ *   （handleOnsiteImage：只出现行创意源里引用到、登记在这条名下、扩展名对得上的——底图不对外）。
  * - AI 编辑层（server/modules/tools.ts）：站内触达是落地页模块的一种文档（shared/modules/registry.ts documentKinds），module_read / module_edit / module_undo
  *   认它的资产 id。change = op 数组（与落地页同一套 ops，作用在创意源上）或 { frame: {…信封字段} }（位置、遮罩、宽度、背景、圆角、内边距）；
  *   发布不经 module_publish（站内触达的发布与确认卡在 Task 29）。
@@ -22,7 +23,7 @@ import { getAsset } from "../assets/repo.ts";
 import { getBlobText, putBlob } from "../blobs/store.ts";
 import { readStoredBytes } from "../engine/assets.ts";
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
-import { IMAGE_EXT, IMAGE_FILE_RE } from "../../shared/images.ts";
+import { IMAGE_EXT, IMAGE_FILE_RE, imageRefsIn } from "../../shared/images.ts";
 import { ONSITE_KIND, type OnsiteForm } from "../../shared/onsite/schema.ts";
 import {
   CLOSE_SELECTOR,
@@ -89,8 +90,11 @@ export async function loadCreative(ctx: Context, id: string, need: "view" | "edi
 /** 校验一份创意（写之前）：解得出、是片段型文档、有关闭动作、只用弹窗组件集、没有致命问题 */
 export async function checkedCreative(doc: OnsiteCreativeDoc): Promise<OnsiteCreativeDoc> {
   const { core } = await import("../landing-pages/core.ts");
-  const { fatalIssues } = await import("../landing-pages/ops.ts");
+  const { fatalIssues, execUrlInTree } = await import("../landing-pages/ops.ts");
   const d = core.parse(doc.source);
+  // 可执行内容（脚本、事件属性）与可执行地址（javascript: / vbscript: / data:text/html，夹空白控制字符也算；href、data-pt-href、src…）：与落地页保存同一句
+  const exec = core.guards.rejectExecutableContent(d) ?? (execUrlInTree(d) ? { code: "SCRIPT_FORBIDDEN", ptId: undefined } : null);
+  if (exec) fail(400, "这份创意没通过校验（{rule}），没有保存", { rule: "SCRIPT_FORBIDDEN" }, { code: "onsite_invalid_creative", details: { rule: "SCRIPT_FORBIDDEN", ...(exec.ptId ? { ptId: exec.ptId } : {}) } });
   const wrapped = !!d.body?.querySelector(':scope > section[data-pt-wrap] > [data-pt-wrap]');
   if (!wrapped || core.validate(d).issues.some((i) => i.rule === "FORMAT_MISSING")) fail(400, "创意不是弹窗画布的文档格式", undefined, { code: "onsite_invalid_creative", details: { rule: "FRAGMENT" } });
   if (!hasCloseButton(d.body)) fail(400, "关闭按钮必须保留：访客要能随时关掉弹窗", undefined, { code: "onsite_close_required" });
@@ -210,8 +214,10 @@ export async function creativeBackdrop(ctx: Context, id: string): Promise<Onsite
  */
 export async function handleOnsiteImage(req: IncomingMessage, res: ServerResponse, id: string, file: string): Promise<void> {
   const m = IMAGE_FILE_RE.exec(file);
-  const row = m ? await repo(OnsiteMessages).findOne({ where: { id }, select: { id: true, workspaceId: true } }) : null;
-  const media = row ? await repo(ModuleMedia).findOne({ where: { workspaceId: row.workspaceId, ownerAssetId: row.id, sha256: m![1]! } }) : null;
+  const row = m ? await repo(OnsiteMessages).findOne({ where: { id }, select: { id: true, workspaceId: true, creativeSha: true } }) : null;
+  // 只出现行创意的源里引用到的图：画布底图（客户站截图）同样登记在这条名下（防回收、协作者能看），但它不是访客该看到的东西
+  const inSource = row?.creativeSha ? await getBlobText(row.workspaceId, row.creativeSha).then((t) => imageRefsIn(decodeCreative(t)?.source ?? "").some((r) => r.sha === m![1] && r.ext === m![2]), () => false) : false;
+  const media = inSource ? await repo(ModuleMedia).findOne({ where: { workspaceId: row!.workspaceId, ownerAssetId: row!.id, sha256: m![1]! } }) : null;
   const ok = media && IMAGE_EXT[media.mime] === m![2] ? media : null;
   const bytes = ok ? await readStoredBytes({ workspaceId: row!.workspaceId } as Context, ok.sha256).catch(() => null) : null;
   if (!bytes) {
@@ -314,7 +320,7 @@ export const onsiteCreativeAdapter: ModuleAdapter<unknown> = {
       const envelope = resolveFrame({ ...cur.doc.envelope, ...fc });
       const w = await writeCreative(ctx, id, baseRev, { ...cur.doc, envelope }, { label, source: "ai", sessionId: meta?.sessionId ?? null, record: false });
       const changed = Object.keys(fc).filter((k) => JSON.stringify((cur.doc.envelope as Record<string, unknown>)[k]) !== JSON.stringify((envelope as Record<string, unknown>)[k]));
-      return { rev: w.rev, summary: changed.length ? [translate(ui, msg("改了弹窗设置：{list}"), { list: changed.join("、") })] : [translate(ui, "没有变化")], event: { frame: true } };
+      return { rev: w.rev, summary: changed.length ? [translate(ui, msg("改了弹窗设置：{list}"), { list: changed.join("、") })] : [translate(ui, "没有变化")], event: { frame: true, envelope: w.doc.envelope } };
     }
     const { requireGolden } = await import("../landing-pages/core.ts");
     await requireGolden();

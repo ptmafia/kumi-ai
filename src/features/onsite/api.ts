@@ -11,7 +11,7 @@ const enc = encodeURIComponent;
 export const getOnsiteCreative = (id: string) => api<OnsiteCreativeView>(`/onsite-messages/${enc(id)}/creative`);
 export const saveOnsiteCreative = (id: string, body: { baseRev: number; source: string; envelope: unknown; backdrop?: OnsiteBackdrop | null }) => put<{ rev: number; source?: string }>(`/onsite-messages/${enc(id)}/creative`, body);
 export const checkOnsiteCreative = (id: string) => api<OnsiteCheck>(`/onsite-messages/${enc(id)}/creative/check`);
-export type OnsiteEnvelopeView = { engageType: "POPUP" | "STICKY_BAR"; popupType: "popup" | "stickybar"; layouts: { pc: OnsiteLayout; mobile: OnsiteLayout } | null; bytes: number; check: OnsiteCheck };
+export type OnsiteEnvelopeView = { engageType: "POPUP"; popupType: "popup"; layouts: { pc: OnsiteLayout; mobile: OnsiteLayout } | null; bytes: number; check: OnsiteCheck };
 export type OnsiteLayout = { popupId: string; widgets: { widgetNodes: { html: string; css: string; commonStyle: string } }[] };
 export const onsiteEnvelope = (id: string) => api<OnsiteEnvelopeView>(`/onsite-messages/${enc(id)}/creative/envelope`);
 export const onsiteBackdrop = (id: string) => api<OnsiteBackdropView>(`/onsite-messages/${enc(id)}/backdrop`);

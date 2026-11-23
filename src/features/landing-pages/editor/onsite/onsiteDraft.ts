@@ -13,4 +13,5 @@ export function decodeOnsiteDraft(v: string): OnsiteDraft {
   return { source: p.source, envelope: resolveFrame(p.envelope), backdrop: p.backdrop ?? null };
 }
 
-export const sameEnvelope = (a: unknown, b: unknown) => JSON.stringify(resolveFrame(a)) === JSON.stringify(resolveFrame(b));
+/** 信封除了位置一样（位置在投放规则里，宿主就地重画，不算信封变了） */
+export const sameEnvelope = (a: unknown, b: unknown) => JSON.stringify({ ...resolveFrame(a), position: 0 }) === JSON.stringify({ ...resolveFrame(b), position: 0 });

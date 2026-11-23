@@ -18,7 +18,7 @@ import { AiPanel, type PanelChip } from "@/features/modules/AiPanel";
 import { updateLandingSettings } from "../api";
 import { EditorBanner } from "./EditorBanner";
 import { insertMedia, replaceMedia } from "./editorHost";
-import { installKumiFormPreview } from "./kumiFormComponent";
+import { useKumiFormPreview } from "./kumiFormComponent";
 import { LeftPanel, type LeftTab } from "./left/LeftPanel";
 import { MediaDialog, uploadImage } from "./MediaDialog";
 import type { MediaKind } from "./InsertMenu";
@@ -444,9 +444,7 @@ function EditorBody({
   }, [handle, preview, dataOn, closeData, setDataOn, frameDocs[0], frameDocs[1]]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Kumi 表单组件的画布预览：只回答画布里 kumi-form 壳的子帧
-  const handleRef = useRef(handle);
-  handleRef.current = handle;
-  useEffect(() => installKumiFormPreview(() => handleRef.current), []);
+  useKumiFormPreview(handle);
 
   // 预览帧：打开时按设置摆出来；增删后存回设置
   const savedFrames = useRef<number[] | null>(null);

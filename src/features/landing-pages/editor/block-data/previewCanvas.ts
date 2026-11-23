@@ -6,7 +6,7 @@
 import type { LpEditorHandle } from "@ptengine/lp-editor";
 import { landingComponentsCatalog } from "../../api";
 import { openEditor } from "../editorHost";
-import { FORM_COMPONENT_ID, kumiFormCanvasEntry } from "../kumiFormComponent";
+import { FORM_COMPONENT_ID, createKumiFormPreviewHost, kumiFormCanvasEntry } from "../kumiFormComponent";
 
 export type PreviewCanvas = {
   handle: LpEditorHandle;
@@ -39,6 +39,9 @@ export const openPreviewCanvas: PreviewOpener = async ({ host, main, pageId, ops
   box.appendChild(inner);
   host.appendChild(box);
   let handle: LpEditorHandle | null = null;
+  // 这一层画布里的 Kumi 表单预览：监听在建帧之前装好，句柄到手后 sync（与编辑器页同一套握手）
+  const forms = createKumiFormPreviewHost(() => handle);
+  const offForms = forms.install();
   const r = await openEditor(inner, main.getHtml(), {
     onLibraryNeeded: (ids) =>
       void landingComponentsCatalog(pageId, ids).then(
@@ -51,15 +54,18 @@ export const openPreviewCanvas: PreviewOpener = async ({ host, main, pageId, ops
       ),
   });
   if ("rejection" in r) {
+    offForms();
     box.remove();
     return null;
   }
   handle = r.session.handle;
+  forms.sync();
   const h = handle;
   // 只读：锁住，应用这组 op（这一层的历史无所谓，退出就销毁）
   h.aiStartTurn();
   const applied = h.aiApplyBlock({ baseVersion: h.aiRequestContext()?.baseVersion ?? h.history().version, ops: ops as never }).applied;
   if (!applied) {
+    offForms();
     r.session.destroy();
     box.remove();
     return null;
@@ -115,6 +121,7 @@ export const openPreviewCanvas: PreviewOpener = async ({ host, main, pageId, ops
       });
     },
     destroy() {
+      offForms();
       r.session.destroy();
       box.remove();
     },

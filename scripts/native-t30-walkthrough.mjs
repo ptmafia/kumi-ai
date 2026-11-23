@@ -590,6 +590,12 @@ async function ui() {
     [1280, 800],
   ]) {
     const { c, page } = await openCtx(w, h);
+    // 记下表单子帧发来的握手消息（只在主文档装：子帧里读不到也不需要）
+    await page.addInitScript(() => {
+      if (window !== window.top) return;
+      window.__kfReady = 0;
+      window.addEventListener("message", (e) => e.data && e.data.__kumiLpForm === 1 && (window.__kfReady += 1));
+    });
     await go(page, `#/onsite-messages/${A}`);
     await page.waitForSelector("[data-onsite-publish-control]", { timeout: 60_000 });
     await sleep(1200);
@@ -607,7 +613,10 @@ async function ui() {
       for (const f of page.frames()) formPreview ||= await f.evaluate(() => document.querySelector(".kumi-form-embed")?.innerText ?? "").catch(() => "");
       if (!formPreview) await sleep(500);
     }
-    check(`${w}：弹窗里的 Kumi 表单在画布上有预览（不是空白）`, /提交/.test(formPreview), formPreview.slice(0, 200));
+    const readyAt = await page.evaluate(() => window.__kfReady);
+    await sleep(2500);
+    const readyLater = await page.evaluate(() => window.__kfReady);
+    check(`${w}：弹窗里的 Kumi 表单在画布上有预览（不是空白）；子帧只握手一次，没有重试循环`, /提交/.test(formPreview) && readyAt >= 1 && readyLater === readyAt, JSON.stringify({ preview: formPreview.slice(0, 120), readyAt, readyLater }));
     await shot(page, `${w}-04-creative`);
     await page.click("[data-lp-onsite-topbar] [role='radio']:has-text('投放')");
     await page.waitForSelector("[data-onsite-rules]", { timeout: 20_000 });

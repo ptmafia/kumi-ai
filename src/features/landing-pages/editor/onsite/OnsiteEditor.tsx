@@ -26,7 +26,7 @@ import { ONSITE_MESSAGING_NAME } from "../../../../../shared/builtin-skills.ts";
 import { ONSITE_FRAME_SPECS, PLACEMENT_OF_POSITION, POSITION_BOTTOM_CENTER, POSITION_OF_PLACEMENT, POSITION_STICKY_TOP, isStickyPosition, resolveFrame } from "../../../../../shared/onsite/creative.ts";
 import { EditorBanner } from "../EditorBanner";
 import { insertMedia, replaceMedia } from "../editorHost";
-import { installKumiFormPreview } from "../kumiFormComponent";
+import { useKumiFormPreview } from "../kumiFormComponent";
 import { LeftPanel } from "../left/LeftPanel";
 import { MediaDialog, uploadImage } from "../MediaDialog";
 import { CanvasSlots } from "../slots/CanvasSlots";
@@ -146,9 +146,7 @@ export function OnsiteEditor({ id, preview, data, refresh, shell }: { id: string
   // 点弹窗空白处：打开「弹窗设置」
   useEffect(() => ed.setBlankClick(() => !preview && setSide("settings")), [ed, preview]);
   // Kumi 表单组件的画布预览（与落地页同一套）
-  const handleRef = useRef(handle);
-  handleRef.current = handle;
-  useEffect(() => installKumiFormPreview(() => handleRef.current), []);
+  useKumiFormPreview(handle);
   // 检查：草稿存好后重新算（服务端编译信封）
   const refreshCheck = ed.refreshCheck;
   useEffect(() => {

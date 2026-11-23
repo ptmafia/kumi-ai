@@ -114,7 +114,7 @@ The **A/B test** section on the Publish page and the test's asset details show t
 - **Open report in Ptengine**: see the same test in Ptengine. 4.0 tests always have this button; tests on the new version only show it when the profile has Ptengine's new analytics turned on, because otherwise Ptengine can't open them.
 - **Updated** time and refresh: the panel reads results straight from Ptengine and is at most 10 minutes old when you open it; refresh fetches the latest (once a minute). The daily results in your ontology sync every hour.
 
-When a winner is found, the person who created the test gets a notification, "A/B test found a winner", with **Roll out version B** right on it (or **Keep the original and end** when the original wins). The alert is an ordinary automated rule; **Manage alert** on the panel takes you to it.
+Once a winner is found, the person who created the test gets a notification, "A/B test found a winner", with **Roll out version B** right on it (or **Keep the original and end** when the original wins). The alert is an ordinary automated rule in your ontology and, like other rules, is checked once a day (9:00 by default, in the ontology's time zone), so the notification arrives by the next morning at the latest. **Manage alert** on the panel lets you change the check time or turn it off. Each test is only alerted once.
 
 While the test runs, you can still edit and publish the original as usual:
 

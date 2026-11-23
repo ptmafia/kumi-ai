@@ -222,7 +222,7 @@ rev 跳号或应用被拒就整份重载。修订记在 `module_revisions`（每
 |---|---|
 | 资产 / 数据表 | 资产类型 `onsite_message`（创意是落地页模块的另一种文档，`mode: "onsite"`）；表 `onsite_messages`（档案、形式 popup / sticky_bar、人群、投放规则、状态 draft / scheduled / live / stopped、Ptengine 记录 id 与代际、步骤 `stage`、幂等键 `uq_onsite_messages_idem`） |
 | 后台任务 | `onsite_publish`（键 = 资产 id：发布 / 更新投放 / 跟着页面地址更新 / 放弃 / 停止 / 结束 A/B，同一条串行）、`onsite_sync`（投放中 / 已排期的状态与「在 Ptengine 里被改过」，`ONSITE_SYNC_INTERVAL_MS`）、`onsite_daily`（日成绩写本体与「24 小时没有曝光」，`ONSITE_DAILY_INTERVAL_MS`）、`onsite_remote_delete`（彻底删除后删 Ptengine 里的记录）、`onsite_page_follow`（键 = 落地页 id：页面换了地址 / 下线后当场没对齐上的，稍后再对齐一次）——`server/onsite/{jobs,publish,sync,ontology,remote-delete}.ts` |
-| 开关 | `PTENGINE_ONSITE_WRITE`（默认 off：不调投放记录的写接口，草稿 / 创意 / 规则照常可改；与 `PTENGINE_ABTEST_WRITE` 各管各的）、`PTENGINE_ONSITE_V5`（默认 off：一律走 4.0；打开后名单内、开通了新版分析的档案走 5.0） |
+| 开关 | `PTENGINE_ONSITE_WRITE`（默认 off：不调投放记录的写接口，草稿 / 创意 / 规则照常可改；与 `PTENGINE_ABTEST_WRITE` 各管各的）；站内触达一律走 4.0，没有切 5.0 的开关（开放条件见 LAUNCH-CHECKLIST §7「站内触达开放 5.0 的条件」） |
 | Agent 工具 | 技能 onsite-messaging 绑定在这次运行里时才有（`server/onsite/tools.ts`）：`onsite_draft`（建 / 改草稿）、`onsite_report`（读数据），直接执行；`onsite_publish`、`onsite_update`、`onsite_stop`、`onsite_job`（接着做 / 放弃）、`onsite_delete`、`onsite_ab_end`（都在 `tc.forced`）；改创意用 `module_edit` |
 | 本体 | 「站内触达」`onsite_message`、「触达日成绩」`onsite_daily`；停止 / 结束 A/B 时可记结论 |
 | 确认卡 | `onsite_publish`、`onsite_update`、`onsite_stop`、`onsite_job`、`onsite_delete`、`onsite_ab_end`（都是 `OnsitePlan`，与编辑页对话框同一份） |

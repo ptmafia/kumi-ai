@@ -947,6 +947,28 @@
       ]
     },
     {
+      "code": "abtest_preview_unavailable",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/abtests/report.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "这个 A/B 测试现在不在测试中（还没发布、正在发布或已经结束），没有可以在网站上预览的版本 B。",
+        "en": "This A/B test isn't running right now (not published yet, still publishing, or already ended), so there's no version B to preview on your site.",
+        "ja": "この A/B テストは現在実行中ではありません（未公開・公開中・終了済み）。サイトでプレビューできるバージョン B がありません。"
+      },
+      "action": {
+        "zh": "测试发布、进入测试中之后再打开「在网站上看版本 B」。测试结束后版本 B 不再投放；要看结果到测试的报告里看。",
+        "en": "Open “View version B on your site” after the test is published and running. Once the test ends version B is no longer served — check the test report for results.",
+        "ja": "テストを公開して実行中になってから「サイトでバージョン B を見る」を開いてください。テスト終了後はバージョン B は配信されません。結果はテストのレポートで確認できます。"
+      },
+      "foundIn": [
+        "server/abtests/report.ts"
+      ]
+    },
+    {
       "code": "abtest_promote_not_live",
       "kind": "api",
       "status": 502,

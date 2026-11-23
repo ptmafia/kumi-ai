@@ -49,7 +49,7 @@ For the second one, Kumi searches the Library, with steps such as "Search assets
    | Filter | Options | Notes |
    |---|---|---|
    | Scope | All, Mine, Shared with me, Trash | "Mine" is what you own; "Shared with me" is what others own and you can see (shared with you individually, open to workspace members, or in a folder shared with you) |
-   | Type | All types, Page, File, App, App template, Eval set, Review, Message, Data table, Conversation, Agent, Skill, MCP, Integration, Memory, Ontology, Automation, Layout, Plans, Landing pages, Components, Forms, Design guidelines, Profile | At the top level, in "Mine" and when searching, "All types" excludes conversations (it reads "All types (excluding conversations)"); to see conversations, choose "Conversation" |
+   | Type | All types, Page, File, App, App template, Eval set, Review, Message, Data table, Conversation, Agent, Skill, MCP, Integration, Memory, Ontology, Automation, Layout, Plans, Landing pages, Components, Forms, Design guidelines, Profile, Domain, A/B test | At the top level, in "Mine" and when searching, "All types" excludes conversations (it reads "All types (excluding conversations)"); to see conversations, choose "Conversation" |
    | Sort | Recently updated, Name, Size | Folders always come first |
 
 3. Type keywords in "Search assets." Search matches names, descriptions, file names, and the body text of pages and saved messages; spaces in names can be left out (searching "Singles'Day" also finds "Singles' Day ads").
@@ -122,6 +122,7 @@ When you @ a data table in a conversation, Kumi can query it by condition and su
 | Pages, files, messages, conversations | Moved straight to Trash; the notice offers **Undo** |
 | Folders | After confirmation, moved to Trash along with their contents |
 | Ontologies | After confirmation, moved to Trash, with its objects and relationships deleted too; agents bound to it can no longer use it |
+| A/B tests | Tests that aren't running move to Trash and can be restored (unless the page has another test by then); running ones (publishing, running, rolling out) must be stopped or rolled out first. **Delete test…** in the test's details deletes it for good, together with its record in Ptengine and the conclusion in your ontology — see [Run an A/B test on a landing page](/en/apps/ab-tests/) |
 | Other types (apps, agents, skills and so on) | After confirmation, deleted for good and can't be restored; published apps are disabled first |
 
 Choose **Trash** as the scope in the Library: each row shows a countdown, "Deleted in 5 days," and hovering shows "Moved to Trash: time." Click **Restore** to put it back where it was; click **Delete permanently** to delete it immediately (can't be restored). **Empty Trash** only deletes what you yourself moved to Trash: "The 12 items you moved to Trash will be permanently deleted. This can't be undone. Items other people moved to Trash aren't affected." Content in Trash is deleted for good automatically 30 days after it was moved there.

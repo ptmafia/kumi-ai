@@ -9,6 +9,11 @@ verified: 2026-11-22@c198fe24
 
 This page records new things Kumi can do, newest first. Each entry starts by marking which kind of [asset](/en/philosophy/everything-is-an-asset/) it involves (conversations and answers, pages and data tables, ontology, automations, connections, apps, skills, or agents / memory / layout) so you can read only what matters to you. Then it says what you can do now and where to find the details. The "Recently updated" section on the Help Center home page shows the three newest entries.
 
+
+## 2026-11-23 · A/B tests on landing pages: test first, roll out the winner in one step
+
+**Assets: apps, ontology.** You can now click **New A/B test** on a landing page's Publish page (or **⋯ → New A/B test** in the editor, or **Make an A/B test** on a block data suggestion) to make a version B of the same page that changes only the blocks you want to compare. Once you confirm publishing, Ptengine splits real visitors between the two versions and calculates the win probability against your conversion goal; the panel shows how much more data is needed and roughly how many more days, and you're alerted when there's a winner. If version B wins, click **Roll out version B…** and the page becomes version B while the test in Ptengine stops; if the original wins, keep it. The conclusion goes into your ontology, linked to the page, plan and product, so Kumi finds it the next time you plan, redesign a page or propose a new test. See [Run an A/B test on a landing page](/en/apps/ab-tests/).
+
 ## 2026-11-22 · Import Ptengine profiles so the ontology reads site data directly
 
 **Assets: connections, ontology.** You can now go to **New → Import Ptengine profiles…** in the Library, sign in to Ptengine once, and import the profiles (tracked sites) you need as Kumi assets. The ontology connects to the profile's data right away, so questions about visits, sources, landing pages and leads go straight to Ptengine. Who can use the data follows the profile's sharing in Kumi; the connection credentials renew automatically, and if they stop working, the profile's manager reconnects once. See [Import Ptengine profiles](/en/data/ptengine-profiles/).

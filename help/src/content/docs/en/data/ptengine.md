@@ -100,7 +100,7 @@ Once connected, you can ask:
 - **The ontology's data fetching doesn't depend on whether an agent has these tools ticked**: live fetching for the ontology uses this connection's authorization.
 - **Bounce rate and average session duration are converted using session counts before being added up**, so combining several days or pages isn't a simple average.
 - **When the authorization expires or the server can't be reached**, the answer says "The authorization for Ptengine has expired, so it wasn't used this time." and offers **Reauthorize Ptengine**. Questions unrelated to Ptengine aren't affected.
-- **Read-only**: on-site pop-ups, A/B tests and personalization can't be changed through Kumi yet.
+- **Read-only**: over MCP Kumi can only read; on-site pop-ups and personalization can't be changed through Kumi yet. A/B tests on Kumi landing pages go through imported profiles — see [Run an A/B test on a landing page](/en/apps/ab-tests/).
 
 ## Common questions
 
@@ -119,7 +119,7 @@ Ptengine enables query access site by site. Most likely this site hasn't been en
 <details>
 <summary>Can Kumi change pop-ups or A/B tests in Ptengine?</summary>
 
-Not yet; it can only read. When Ptengine opens up write tools in the future, they'll appear after you click **Test connection** on the MCP connection page to refresh the tool list. Those tools default to confirming every time, and once bound as ontology actions they also go through confirmation cards.
+The MCP connection can only read. For A/B tests there are two cases: landing pages made in Kumi can be A/B tested directly — first [import the Ptengine profile](/en/data/ptengine-profiles/), then click **New A/B test** on the landing page's Publish page. The test is created in the profile, Ptengine splits the traffic and calculates the win probability, and every step needs your confirmation; see [Run an A/B test on a landing page](/en/apps/ab-tests/). Pages on your site that Kumi didn't make, and on-site pop-ups, can't be changed through Kumi yet. When Ptengine opens up write tools in the future, they'll appear after you click **Test connection** on the MCP connection page to refresh the tool list. Those tools default to confirming every time, and once bound as ontology actions they also go through confirmation cards.
 </details>
 
 <details>

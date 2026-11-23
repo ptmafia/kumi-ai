@@ -5,7 +5,7 @@ import { z } from "zod";
 import { fail, parse, type Context } from "../store";
 import { requestLocale } from "../locale.ts";
 import { createOnsiteSchema } from "../../shared/onsite/schema.ts";
-import { onsitePersonaBatchSchema, onsitePersonaLinkSchema, onsitePersonaSuggestSchema, onsiteTargetingSchema } from "../../shared/onsite/api.ts";
+import { onsitePersonaBatchSchema, onsitePersonaLinkSchema, onsitePersonaSuggestSchema, onsiteTargetingSchema, onsiteUpdateSchema } from "../../shared/onsite/api.ts";
 
 type Helpers = { send: (res: ServerResponse, data: unknown, status?: number) => void; json: (req: IncomingMessage, max?: number) => Promise<any> };
 
@@ -41,6 +41,18 @@ export async function handleOnsiteApi(req: IncomingMessage, res: ServerResponse,
     const b = parse(onsitePersonaLinkSchema, await json(req, 4 * 1024));
     return send(res, await (await import("./rules.ts")).linkPersonaSegment(ctx, b, requestLocale(req))), true;
   }
+  // 发布、更新投放、停止（Task 29，server/onsite/publish.ts）：确认卡 + 带指纹确认；批量发布一张卡列 N 条
+  const P = () => import("./publish.ts");
+  const idsSchema = z.array(z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)).min(1).max(10);
+  if (parts.length === 2 && parts[1] === "publish-plan" && method === "POST") {
+    const b = parse(z.object({ ids: idsSchema }).strict(), await json(req, 4 * 1024));
+    return send(res, await (await P()).publishPlan(ctx, b.ids, requestLocale(req))), true;
+  }
+  if (parts.length === 2 && parts[1] === "publish" && method === "POST") {
+    const b = parse(z.object({ ids: idsSchema, fingerprint: z.string().min(1).max(64) }).strict(), await json(req, 4 * 1024));
+    await (await P()).startPublish(ctx, b.ids, b.fingerprint, requestLocale(req));
+    return send(res, { items: await Promise.all(b.ids.map((id) => S.onsiteView(ctx, id, requestLocale(req)))) }), true;
+  }
   if (!parts[1]) return false;
   // 创意、画布底图、AI 生成草稿（Task 27，server/onsite/creative-api.ts）
   if (await (await import("./creative-api.ts")).handleOnsiteCreativeApi(req, res, ctx, parts, method, h)) return true;
@@ -58,6 +70,36 @@ export async function handleOnsiteApi(req: IncomingMessage, res: ServerResponse,
   if (parts.length === 4 && parts[2] === "site-check" && parts[3] === "manual" && method === "POST") {
     const b = parse(z.object({ installed: z.boolean() }).strict(), await json(req, 1024));
     return send(res, await (await import("./sitecheck.ts")).markOnsiteInstalled(ctx, id, b.installed)), true;
+  }
+  if (parts.length === 3 && parts[2] === "update-plan" && method === "POST") {
+    const b = parse(onsiteUpdateSchema, await json(req, 64 * 1024));
+    const { patch: _p, row: _r, name: _n, ...plan } = await (await P()).updatePlan(ctx, id, b, requestLocale(req));
+    return send(res, plan), true;
+  }
+  if (parts.length === 3 && parts[2] === "update" && method === "POST") {
+    const b = parse(onsiteUpdateSchema.extend({ fingerprint: z.string().min(1).max(64) }), await json(req, 64 * 1024));
+    const { fingerprint, ...input } = b;
+    await (await P()).startUpdate(ctx, id, input, fingerprint, requestLocale(req));
+    return send(res, await S.onsiteView(ctx, id, requestLocale(req))), true;
+  }
+  if (parts.length === 3 && parts[2] === "stop-plan" && method === "GET") return send(res, await (await P()).stopPlan(ctx, id, requestLocale(req))), true;
+  if (parts.length === 3 && parts[2] === "stop" && method === "POST") {
+    const b = parse(z.object({ fingerprint: z.string().min(1).max(64) }).strict(), await json(req, 1024));
+    await (await P()).startStop(ctx, id, b.fingerprint, requestLocale(req));
+    return send(res, await S.onsiteView(ctx, id, requestLocale(req))), true;
+  }
+  if (parts.length === 4 && parts[2] === "job" && (parts[3] === "retry" || parts[3] === "discard") && method === "POST") {
+    parse(z.object({}).strict(), (await json(req, 1024)) ?? {});
+    await (await P())[parts[3] === "retry" ? "retryJob" : "discardJob"](ctx, id, requestLocale(req));
+    return send(res, await S.onsiteView(ctx, id, requestLocale(req))), true;
+  }
+  if (parts.length === 3 && parts[2] === "sync" && method === "POST") {
+    parse(z.object({}).strict(), (await json(req, 1024)) ?? {});
+    return send(res, await (await import("./sync.ts")).syncOnsiteNow(ctx, id, requestLocale(req))), true;
+  }
+  if (parts.length === 4 && parts[2] === "drift" && parts[3] === "adopt" && method === "POST") {
+    parse(z.object({}).strict(), (await json(req, 1024)) ?? {});
+    return send(res, await (await import("./sync.ts")).adoptPtengine(ctx, id, requestLocale(req))), true;
   }
   if (parts.length === 4 && parts[2] === "prereq" && parts[3] === "recheck" && method === "POST") {
     parse(z.object({}).strict(), (await json(req, 1024)) ?? {});

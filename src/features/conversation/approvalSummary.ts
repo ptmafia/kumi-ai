@@ -10,6 +10,10 @@ import type { AbPublishPlan } from "../../../shared/abtests/publish.ts";
 import type { AbStopPlan, AbTrafficPlan } from "../../../shared/abtests/report.ts";
 import { stopCardSummary, trafficCardSummary } from "@/features/abtests/RunningCards";
 import { deleteCardSummary, keepCardSummary, promoteCardSummary } from "@/features/abtests/PromoteCard";
+import { publishCardSummary as onsitePublishSummary } from "@/features/onsite/PublishCard";
+import { updateCardSummary as onsiteUpdateSummary } from "@/features/onsite/UpdateCard";
+import { stopCardSummary as onsiteStopSummary } from "@/features/onsite/StopCard";
+import type { OnsitePlan } from "../../../shared/onsite/publish.ts";
 import type { AbDeletePlan, AbKeepPlan, AbPromotePlan } from "../../../shared/abtests/promote.ts";
 import { modulePublishSummary, type ModulePublishPreviewData } from "@/features/modules/ModulePublishPreview";
 import { type IntegrationAction, type IntegrationConfig, type Resource } from "../../../shared/types";
@@ -367,6 +371,22 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
   abtest_delete: (_a, _resources, preview) => {
     const d = preview?.component === "abtest_delete" && isObj(preview.data) ? (preview.data as Partial<AbDeletePlan>) : null;
     const s = deleteCardSummary(d ? { name: d.name ?? "" } : null);
+    return { title: s.title, facts: [], code: [], confirm: s.confirm, tone: "danger" as const };
+  },
+  // 站内触达（server/onsite/tools.ts，Task 29）：正文是 PublishCard / UpdateCard / StopCard（与编辑页的对话框同一份）
+  onsite_publish: (_a, _resources, preview) => {
+    const d = preview?.component === "onsite_publish" && isObj(preview.data) ? (preview.data as Partial<OnsitePlan>) : null;
+    const s = onsitePublishSummary(d ? { items: d.items ?? [], resumeFrom: d.resumeFrom ?? null } : null);
+    return { title: s.title, facts: [], code: [], confirm: s.confirm };
+  },
+  onsite_update: (_a, _resources, preview) => {
+    const d = preview?.component === "onsite_update" && isObj(preview.data) ? (preview.data as Partial<OnsitePlan>) : null;
+    const s = onsiteUpdateSummary(d ? { items: d.items ?? [], resync: !!d.resync } : null);
+    return { title: s.title, facts: [], code: [], confirm: s.confirm };
+  },
+  onsite_stop: (_a, _resources, preview) => {
+    const d = preview?.component === "onsite_stop" && isObj(preview.data) ? (preview.data as Partial<OnsitePlan>) : null;
+    const s = onsiteStopSummary(d ? { items: d.items ?? [] } : null);
     return { title: s.title, facts: [], code: [], confirm: s.confirm, tone: "danger" as const };
   },
   // 改已发布落地页的代码标签（module_edit { code }，server/modules/tools.ts）：同一种确认卡（ModulePublishPreview，action code）；别的 module_edit 不用确认

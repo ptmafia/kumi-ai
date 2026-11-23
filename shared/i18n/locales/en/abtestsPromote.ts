@@ -107,7 +107,7 @@ const dict: Record<string, string> = {
   "没能完成：": "Couldn't finish: ",
   "Ptengine 里这条测试记录随后删除": "Then delete this test's record in Ptengine",
   "Kumi 这边马上删；Ptengine 里的记录在后台删（暂时删不掉会自动再试），之后在 Ptengine 里也看不到这个测试和它的报告了。": "Kumi deletes it right away; the Ptengine record is deleted in the background (retried automatically if it can't be deleted yet), after which the test and its report no longer appear in Ptengine either.",
-  "还有 {n} 条 A/B 测试记录留在 Ptengine 里（都已停止，不影响访客），可以在 Ptengine 里删除": "{n} A/B test records are still in Ptengine (all stopped, no effect on visitors). You can delete them in Ptengine",
+  "还有 {n} 条 A/B 测试或站内触达的记录留在 Ptengine 里（都已停止或还是草稿，不影响访客），可以在 Ptengine 里删除": "{n} A/B test or on-site messaging records are still in Ptengine (all stopped or drafts, no effect on visitors). You can delete them in Ptengine",
   "abtest-learning::已推全版本 B": "Rolled out version B",
   "abtest-learning::保留了原版": "Kept the original",
   "abtest-learning::停止（没有推全）": "Stopped (not rolled out)",

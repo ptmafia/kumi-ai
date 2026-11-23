@@ -325,11 +325,21 @@ export function injectHeadStart(html: string, text: string): string {
 }
 
 /**
+ * 在 </body> 前插一段（发到客户域名、有投放中的「页面事件」站内触达时的触发脚本，server/onsite/trigger.ts）；没有 </body> 时放在文档最后。
+ * 只在发布产物里，不进源；托管页与预览不调。
+ */
+export function injectBodyEnd(html: string, text: string): string {
+  const at = html.toLowerCase().lastIndexOf("</body>");
+  return at < 0 ? `${html}\n${text}` : `${html.slice(0, at)}${text}\n${html.slice(at)}`;
+}
+
+/**
  * headStart：插在 <head> 最前面的代码（客户域名上的 Ptengine 追踪代码）；不给就和原来完全一样。
+ * bodyEnd：插在 </body> 前的代码（站内触达的页面事件触发脚本，Task 29）；不给就和原来完全一样。
  * union：页面挂着进入发布的 A/B 测试时的并集编译（server/abtests/union.ts）——成品换成样式段并了版本 B 的那份、图片文件带上版本 B 用到的、
  * 动效按两版任一注入（版本 B 的阻止项由调用方先拦，publish.ts edgePage）；不给就和原来完全一样。
  */
-export async function compilePage(source: string, pageId: string, o: { base?: string; document: string; issues: LandingPageIssue[]; seo?: PageSeoInput; fonts?: PublishedFont[]; code?: CodeParts | null; headStart?: string | null; union?: UnionParts | null }): Promise<CompiledPage> {
+export async function compilePage(source: string, pageId: string, o: { base?: string; document: string; issues: LandingPageIssue[]; seo?: PageSeoInput; fonts?: PublishedFont[]; code?: CodeParts | null; headStart?: string | null; bodyEnd?: string | null; union?: UnionParts | null }): Promise<CompiledPage> {
   const page = await repo(LandingPages).findOne({ where: { id: pageId }, select: { id: true, workspaceId: true } });
   const workspaceId = page?.workspaceId ?? "";
   const c = { document: o.union ? o.union.document : o.document, issues: o.issues };
@@ -345,7 +355,8 @@ export async function compilePage(source: string, pageId: string, o: { base?: st
   const seo: FinalizeSeo | null = o.seo ? { snapshot: o.seo.snapshot, pageUrl: o.seo.pageUrl, icons: Object.keys(icons).length ? { s32: o.seo.icon32Sha!, s180: o.seo.icon180Sha! } : null } : null;
   const fonts = o.fonts ?? [];
   const finalized = finalizeHtml(c.document, pageId, o.base ?? publicBaseUrl(), await altsOf(workspaceId, pageId), seo, fonts, o.code ?? null, o.union ? { variantDocument: o.union.variantDocument } : null);
-  const html = o.headStart ? injectHeadStart(finalized, o.headStart) : finalized;
+  const withHead = o.headStart ? injectHeadStart(finalized, o.headStart) : finalized;
+  const html = o.bodyEnd ? injectBodyEnd(withHead, o.bodyEnd) : withHead;
   const extra = [...(o.seo?.snapshot ? [o.seo.snapshot.favicon, o.seo.snapshot.seo.og.imageUrl] : []), o.union?.variantDocument].filter(Boolean).join("\n");
   const { fontFiles } = await import("../fonts/publish.ts");
   return { html, files: { "/index.html": new TextEncoder().encode(html), ...(await mediaFiles(workspaceId, pageId, c.document, extra)), ...icons, ...(await fontFiles(workspaceId, fonts)) }, issues, blocking, document: c.document };

@@ -101,6 +101,10 @@ export async function onsiteView(ctx: Context, id: string, ui: Locale = "zh"): P
     publishedAt: row.publishedAt == null ? null : Number(row.publishedAt),
     stoppedAt: row.stoppedAt == null ? null : Number(row.stoppedAt),
     permission: asset.permission === "none" ? "view" : (asset.permission as OnsiteView["permission"]),
+    // 发布 / 更新投放 / 停止的进度与「在 Ptengine 里被改过」（Task 29）
+    progress: (await import("./publish.ts")).progressOf(row, ui),
+    drift: jsonOfRow<OnsiteView["drift"]>(row.drift, null),
+    syncedAt: row.syncedAt == null ? null : Number(row.syncedAt),
   };
 }
 
@@ -307,7 +311,11 @@ export async function prepareOnsiteDraft(ctx: Context, raw: CreateOnsiteInput, u
       updatedAt: t,
       publishedAt: null,
       stoppedAt: null,
-    } as Omit<OnsiteMessageRow, "id" | "workspaceId">,
+      publishedSpec: null,
+      publishedInputSha: null,
+      drift: null,
+      syncedAt: null,
+    } satisfies Omit<OnsiteMessageRow, "id" | "workspaceId">,
   };
 }
 
@@ -338,12 +346,19 @@ export async function createOnsiteDraft(ctx: Context, raw: CreateOnsiteInput, ui
  * 状态转移（Task 29 的发布、更新投放、停止、同步都经这里）：只按转移表放行，条件写 WHERE status = from；被别人抢先返回 false，什么都不写。
  * 从草稿 / 已停止出发（开始对外写）时在目录结构锁里核对这条与它的档案都不在回收站（与进回收站、恢复、彻底删除同一把锁，server/assets/paths.ts lockTree）。
  */
+/**
+ * 确认卡绑定的状态转换（Task 29）：卡上看到的创意修订号、人群、规则、名称都还是这一份才转——与写创意、改规则、改名同一条条件写，
+ * 卡变了（期间被改过）返回 false，调用方给新卡。
+ */
+export type OnsiteExpect = { creativeRev: number; rules: string; audience: string; name: string };
+
 export async function transitionOnsite(
   workspaceId: string,
   id: string,
   from: OnsiteStatus,
   to: OnsiteStatus,
-  patch: Partial<Pick<OnsiteMessageRow, "stage" | "error" | "engageId" | "engageVersion" | "idemKey" | "publishedRev" | "publishedAt" | "stoppedAt">> = {},
+  patch: Partial<Pick<OnsiteMessageRow, "stage" | "error" | "engageId" | "engageVersion" | "idemKey" | "publishedRev" | "publishedAt" | "stoppedAt" | "publishedSpec" | "publishedInputSha" | "drift" | "rules" | "audience" | "personaRef" | "pageRefs">> = {},
+  expect: OnsiteExpect | null = null,
 ): Promise<boolean> {
   if (!canOnsiteTransition(from, to)) throw new Error(`站内触达不能从 ${from} 转到 ${to}`);
   const starting = from === "draft" || from === "stopped";
@@ -357,6 +372,12 @@ export async function transitionOnsite(
         starting
           ? `NOT EXISTS (SELECT 1 FROM "assets" oa WHERE oa.id = "onsite_messages".id AND oa."deletedAt" IS NOT NULL) AND EXISTS (SELECT 1 FROM "assets" pa WHERE pa.id = "onsite_messages"."profileAssetId" AND pa."deletedAt" IS NULL)`
           : "1 = 1",
+      )
+      .andWhere(
+        expect
+          ? `"creativeRev" = :xrev AND rules = :xrules AND audience = :xaud AND EXISTS (SELECT 1 FROM "assets" na WHERE na.id = "onsite_messages".id AND na.name = :xname)`
+          : "1 = 1",
+        expect ? { xrev: expect.creativeRev, xrules: expect.rules, xaud: expect.audience, xname: expect.name } : {},
       )
       .execute();
   const r = starting ? await transaction(async () => (await lockTree(workspaceId), await write())) : await write();
@@ -386,17 +407,24 @@ export async function beforeTrashOnsite(ctx: Context, id: string): Promise<void>
 
 /**
  * 彻底删除：明细行与创意的修订（对象存储里的创意与快照由保留期回收）。投放中的拦下。
- * Ptengine 里 Kumi 建的记录（停止后的）由 Task 29 在这里经内部写门禁一起删（engage 适配器），删不掉时整个删除不做。
+ * Ptengine 里 Kumi 建的记录（草稿 / 已停止的）：Kumi 这边照常删，Ptengine 那条交给可恢复的后台清理（server/onsite/remote-delete.ts，与 A/B 的 abtest_remote_delete 同一做法：
+ * 失败退避、档案不在 / 开关关着时放弃并审计），不因为 Ptengine 暂时不可用就删不掉。清理任务与删行同一个事务里排（删成了任务一定在）。
  */
 export async function purgeOnsiteRows(ctx: Context, id: string): Promise<void> {
   // 状态读与删除在目录结构锁的同一个事务里：与「从已停止重新开始」（transitionOnsite 也在这把锁里核对）串行，不会删掉刚转进发布的那条
   await transaction(async () => {
     await lockTree(ctx.workspaceId);
-    const row = await repo(OnsiteMessages).findOne({ where: { id, workspaceId: ctx.workspaceId }, select: { id: true, status: true } });
+    const row = await repo(OnsiteMessages).findOne({ where: { id, workspaceId: ctx.workspaceId }, select: { id: true, status: true, engageId: true, sid: true, profileAssetId: true } });
     if (row && ONSITE_LIVE.includes(row.status as OnsiteStatus)) live(row.status);
+    if (row?.engageId) await (await import("./remote-delete.ts")).queueOnsiteRemoteDelete(ctx.workspaceId, { onsiteId: row.id, sid: row.sid, engageId: row.engageId, profileAssetId: row.profileAssetId, by: ctx.userId || "system" });
     await repo(ModuleRevisions).delete({ workspaceId: ctx.workspaceId, assetId: id });
     await repo(OnsiteMessages).delete({ id, workspaceId: ctx.workspaceId });
   });
+  // 这条的发布 / 同步任务（键 = 这条的 id）一起删
+  const { removeJob } = await import("../engine/scheduler.ts");
+  const { ONSITE_JOB, ONSITE_SYNC_JOB } = await import("./jobs.ts");
+  await removeJob(ctx.workspaceId, ONSITE_JOB, id);
+  await removeJob(ctx.workspaceId, ONSITE_SYNC_JOB, id);
 }
 
 /** 档案进回收站前：它下面还有投放中的站内触达就拦（进了回收站就停不掉了），草稿与已停止的不拦 */

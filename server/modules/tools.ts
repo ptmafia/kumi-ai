@@ -654,6 +654,10 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
     const { compileWebTools } = await import("../engine/web-tools.ts");
     base.push(...(compileWebTools(tc, kit) as never[]));
   }
+  // 站内触达（server/onsite/tools.ts）：建 / 改草稿直接执行，发布 / 更新投放 / 停止走 forced 确认卡；技能 onsite-messaging 绑定在这次运行里时才有，跟着它按需激活
+  const { ONSITE_MESSAGING_NAME } = await import("../../shared/builtin-skills.ts");
+  const onsiteTools = on.landing_page && tc.skills.some((x) => x.name === ONSITE_MESSAGING_NAME) ? await (await import("../onsite/tools.ts")).compileOnsiteTools(tc, kit) : [];
+  base.push(...(onsiteTools as never[]));
   if (!lpTools) return base as unknown as KumiTool<ToolContext>[];
 
   /** 图片存到哪份落地页：参数给的，或这个对话的搭建目标 */

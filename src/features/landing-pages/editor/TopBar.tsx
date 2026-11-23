@@ -195,7 +195,7 @@ export function TopBar(p: {
 /**
  * 弹窗画布的顶栏（mode: "onsite"，计划 2026-11-22-ptengine-native Task 27；静态稿 p5-03）：← 站内触达、名称、形式、保存状态、撤销 / 重做、
  * 弹窗组件集的插入组、PC 1440 / 手机 375（焦点帧）、「弹窗设置」（位置、遮罩、尺寸、外观）、「检查」（发布前检查，带阻止数）、预览、AI（窄时）。
- * 发布、投放、数据在站内触达的编辑页上（Task 29 / 30），这里不放没接上的按钮。
+ * 右侧 publish：站内触达的状态与「发布… / 更新投放… / 停止…」（src/features/onsite/PublishControl.tsx，Task 29）；投放页签、数据页签在 Task 30 / 31。
  */
 export function OnsiteTopBar(p: {
   name: string;
@@ -219,6 +219,8 @@ export function OnsiteTopBar(p: {
   onPreview: () => void;
   canEdit: boolean;
   aiToggle?: { open: boolean; onToggle: () => void };
+  /** 状态与发布区（站内触达的发布 / 更新投放 / 停止，Task 29） */
+  publish?: ReactNode;
 }) {
   const s = saveText(p.status, p.saveError);
   const focus: Device | null = p.handle?.focusFrame() ?? null;
@@ -315,6 +317,7 @@ export function OnsiteTopBar(p: {
           {t("AI")}
         </Button>
       )}
+      {p.publish}
     </header>
   );
 }

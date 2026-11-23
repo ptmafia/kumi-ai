@@ -30,7 +30,7 @@ import { blockConfigInputProblem, blockConfigQueryProblem, errorCodeOf, NP_PACKA
 import { loadProfile, onCredentialRejected, profileToken, USER_GROUP_LIST_QUERY, type LoadedProfile } from "./profiles.ts";
 import { heatmapLinkInputProblem } from "./heatmap.ts";
 import { randomUUID } from "node:crypto";
-import { ENGAGE_ID_RE, ENGAGE_READ_DOCS, engageMutationProblem, V5_IDEM_RE, V5_PATHS, v5BodyProblem } from "./engage/wire.ts";
+import { ENGAGE_DETAIL_DOCS, ENGAGE_ID_RE, ENGAGE_READ_DOCS, engageMutationProblem, onsiteMutationProblem, V5_IDEM_RE, V5_PATHS, v5BodyProblem } from "./engage/wire.ts";
 
 /** 请求正文上限：本期只读，查询正文用不到更大（安全评审 N-M2） */
 export const PROXY_MAX_BODY = 2 * 1024 * 1024;
@@ -299,6 +299,8 @@ export const INTERNAL_GRAPHQL_FIELDS = {
     "deleteEngageV4",
     "stopOtherVersionTraffic",
     "previewKey",
+    // 站内触达的排期发布（指定了将来的开始时间；只给用途 onsite，A/B 测试不用）
+    "saveAndScheduleEngageV4",
   ]),
 } as const;
 /** 内部读里要逐字核对正文的字段（带某些参数就有写副作用的） */
@@ -311,6 +313,8 @@ const INTERNAL_READ_CHECKS: Record<string, (query: string, variables: Record<str
   getUserGroupListByProfileId: (query) => (query === USER_GROUP_LIST_QUERY ? null : "query"),
   // 体验记录读：只认固定文档
   ...Object.fromEntries(Object.entries(ENGAGE_READ_DOCS).map(([f, doc]) => [f, (query: string) => (query === doc ? null : "query")])),
+  // 详情：A/B 测试与站内触达各一份固定文档（站内触达多取人群、页面规则、触发、排期与弹窗，engage/wire.ts ONSITE_DETAIL_QUERY）
+  getEngageV4: (query) => (ENGAGE_DETAIL_DOCS.includes(query) ? null : "query"),
 };
 
 /** Ptengine 登记采集域名的接口开关（检查点 CP-1：Ptengine 上线接口、测试环境验证后才打开；默认关） */
@@ -324,6 +328,14 @@ export const heatmapLinkEnabled = (env: NodeJS.ProcessEnv = process.env): boolea
 export const abtestWriteEnabled = (env: NodeJS.ProcessEnv = process.env): boolean => /^(on|true|1|yes)$/i.test(String(env.PTENGINE_ABTEST_WRITE ?? "").trim());
 export const abtestWriteGate = (): void => {
   if (!abtestWriteEnabled()) fail(409, "Kumi 发布 A/B 测试到 Ptengine 还没有打开", undefined, { code: "ptengine_abtest_write_off" });
+};
+/**
+ * 站内触达写 Ptengine 投放记录的开关（计划 Task 29、检查点 CP-14：经授权在测试环境把弹窗与悬浮条各走通一遍——建 → 回读 → 发布 → 更新 → 停止——后才打开；默认关）。
+ * 关着时任何路径都不调站内触达的写接口（createEngageV4 / updateEngageV4 / publishEngageV4 / saveAndScheduleEngageV4 / pauseEngageV4 / deleteEngageV4），与 A/B 测试的开关各管各的。
+ */
+export const onsiteWriteEnabled = (env: NodeJS.ProcessEnv = process.env): boolean => /^(on|true|1|yes)$/i.test(String(env.PTENGINE_ONSITE_WRITE ?? "").trim());
+export const onsiteWriteGate = (): void => {
+  if (!onsiteWriteEnabled()) fail(409, "Kumi 发布站内触达到 Ptengine 还没有打开", undefined, { code: "ptengine_onsite_write_off" });
 };
 const heatmapGate = (): void => {
   if (!heatmapLinkEnabled()) fail(409, "Ptengine 热图链接还没有打开", undefined, { code: "ptengine_heatmap_link_off" });
@@ -355,6 +367,13 @@ const INTERNAL_WRITE_GATES: Record<string, { gate: () => void; body?: (query: st
   stopOtherVersionTraffic: { gate: abtestWriteGate, body: engageMutationProblem },
   previewKey: { gate: abtestWriteGate, body: engageMutationProblem },
 };
+/**
+ * 用途 onsite（站内触达，server/integrations/ptengine/engage/onsite.ts 声明）的体验记录写：同一组字段换成站内触达的开关与正文检查（类型 POPUP / STICKY_BAR、不开 A/B……）。
+ * 用途由服务端调用方写死在代码里（不来自请求）；A/B 测试的写照旧走上面那张表，两个开关互不放行。
+ */
+const ONSITE_WRITE_GATES: Record<string, { gate: () => void; body?: (query: string, variables: Record<string, unknown>) => string | null; need?: "view" | "edit" }> = Object.fromEntries(
+  ["createEngageV4", "updateEngageV4", "publishEngageV4", "saveAndScheduleEngageV4", "pauseEngageV4", "deleteEngageV4"].map((f) => [f, { gate: onsiteWriteGate, body: onsiteMutationProblem }]),
+);
 
 /** 校验：不在白名单里的拒绝、站点编号不对的拒绝；返回日志 / 审计用的标签 */
 export function classifyRequest(p: LoadedProfile, r: ForwardRequest): { label: string } {
@@ -659,7 +678,7 @@ export async function callProfileJson(ctx: Context, p: LoadedProfile, r: { kind:
  * 正文不合格 403 ptengine_denied；非系统身份要登录（不收 API Key）、编辑者以上并对档案有 edit。
  * 共用代理的限流、在途名额与凭证失效处理。返回解析好的 JSON。
  */
-export async function callInternalGraphql(ctx: Context, p: LoadedProfile, r: { query: string; variables: Record<string, unknown> }, o: { signal?: AbortSignal } = {}): Promise<{ status: number; json: unknown }> {
+export async function callInternalGraphql(ctx: Context, p: LoadedProfile, r: { query: string; variables: Record<string, unknown> }, o: { signal?: AbortSignal; purpose?: "onsite" } = {}): Promise<{ status: number; json: unknown }> {
   const shape = analyzeGraphql(r.query);
   const op = shape.operations[0];
   if (op !== "query" && op !== "mutation") denied(op);
@@ -671,7 +690,7 @@ export async function callInternalGraphql(ctx: Context, p: LoadedProfile, r: { q
   if (op === "mutation") {
     // 一次只写一个字段：开关、正文、编辑者以上 + 档案 edit（API Key 不收）
     if (shape.fields.length !== 1) denied(shape.fields.join(","));
-    const w = INTERNAL_WRITE_GATES[shape.fields[0]!];
+    const w = o.purpose === "onsite" ? ONSITE_WRITE_GATES[shape.fields[0]!] : INTERNAL_WRITE_GATES[shape.fields[0]!];
     if (!w) denied(shape.fields[0]!);
     w!.gate();
     if (w!.body?.(r.query, vars)) denied(shape.fields[0]!);
@@ -695,7 +714,7 @@ export async function callInternalGraphql(ctx: Context, p: LoadedProfile, r: { q
   const release = await acquireSlot(ctx);
   try {
     const fr: ForwardRequest = { kind: "graphql", method: "POST", path: "/graphql", headers: { "content-type": "application/json", accept: "application/json" }, body: Buffer.from(JSON.stringify({ query: r.query, variables: vars })) };
-    const out = await forward(p, fr, { ...o, jsonMax: INTERNAL_MAX });
+    const out = await forward(p, fr, { signal: o.signal, jsonMax: INTERNAL_MAX });
     if (out.body) {
       await out.body.cancel().catch(() => {});
       throw new ApiError(502, msg("Ptengine 返回的内容太大"), { code: "ptengine_too_large" });

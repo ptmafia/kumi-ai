@@ -263,8 +263,9 @@ const moduleContentShas = (): [unknown, string[], string[]][] => [
   // A/B 测试的版本 B 草稿（迁移 1758000083500，server/abtests/variant.ts）；它的修订快照在 module_revisions；
   // 版本 B 在 Ptengine 里的区块配置快照（迁移 1758000083900，server/landing-pages/blocks.ts）
   [AbTests, ["variantDraftSha", "variantBlocksSha"], ["id"]],
-  // 站内触达的创意（弹窗画布文档，计划 2026-11-22-ptengine-native Task 27，server/onsite/creative.ts）；它的修订快照在 module_revisions
-  [OnsiteMessages, ["creativeSha"], ["id"]],
+  // 站内触达的创意（弹窗画布文档，计划 2026-11-22-ptengine-native Task 27，server/onsite/creative.ts）；它的修订快照在 module_revisions；
+  // 上一次写进 Ptengine 并生效的完整内容（迁移 1758000085500，Task 29：放弃更新时原样恢复，server/onsite/publish.ts）
+  [OnsiteMessages, ["creativeSha", "publishedInputSha"], ["id"]],
 ];
 
 /** 单条超过阈值、正文转存进对象存储的载荷列（server/blobs/payload.ts）：库里那一格是 {"$blob":"<sha>",…} */

@@ -363,3 +363,7 @@
   why: 5.0 人群节点的问题码（shared/onsite/rules.ts v5AudienceNode）：本体人群同步的是 4.0 分群编号，5.0 不能按分群投，由发布编排记在行上（PTENGINE_ONSITE_V5 默认关），不是 HTTP 错误码
 - code: onsite_v5_condition_unsupported
   why: 5.0 人群节点的问题码：条件人群里有 5.0 没有对应比较符的条件（着陆页开头是），由发布编排记在行上，不是 HTTP 错误码
+- code: onsite_idem_missing
+  why: 站内触达发布编排的内部兜底（转进发布中时一定写了幂等键），正常不会走到；只记在行上的错误里
+- code: onsite_schedule_ended
+  why: 站内触达同步时记在行上的停止原因（排期结束，Ptengine 已停止投放），视图按 message 显示，不是 HTTP 错误码

@@ -617,6 +617,13 @@ export type OnsiteMessageRow = {
   updatedAt: number;
   publishedAt: number | null;
   stoppedAt: number | null;
+  /** 最近一次写进 Ptengine 并生效的投放内容（JSON，server/onsite/publish.ts PublishedSpec；迁移 1758000085500） */
+  publishedSpec: string | null;
+  /** 那一次写进 Ptengine 的完整内容在对象存储里的哈希（放弃更新时原样恢复；保留期登记） */
+  publishedInputSha: string | null;
+  /** 同步时发现 Ptengine 里被改过的字段（JSON { fields, at }） */
+  drift: string | null;
+  syncedAt: number | null;
 };
 /**
  * 落地页组件（迁移 1758000080300-LpComponents，设计 §16）：资产类型 lp_component 的明细表 lp_components（id = 资产 id = locatorId），
@@ -3262,6 +3269,10 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       updatedAt: ms({ nullable: false }),
       publishedAt: ms({ nullable: true }),
       stoppedAt: ms({ nullable: true }),
+      publishedSpec: text({ nullable: true }),
+      publishedInputSha: key({ length: 64, nullable: true }),
+      drift: text({ nullable: true }),
+      syncedAt: ms({ nullable: true }),
     },
     indices: [
       { name: "uq_onsite_messages_idem", columns: ["idemKey"], unique: true },

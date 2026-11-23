@@ -131,7 +131,7 @@
   - **5.0 的人群编号**：`PTENGINE_ONSITE_V5` 打开前，本体「人群」要改为同步 5.0 的分群（`userSegments`，user_segment 表，与 4.0 usergroup 表不是同一套编号），`v5AudienceNode` 才能直接用 `userSegmentId`。
   - **人群规模**：本体里还没有「人群近 7 天访客」指标，选择器与确认卡不显示数字（设计：没有就不显示）。Ptengine 若提供按分群的访客数读法（`getUserGroupConfigs` 的 users / actives 口径待确认），再接成指标。
 
-### CP-14 待授权的测试环境写操作（第 1–3 期汇总）
+### CP-14 待授权的测试环境写操作（第 1–3、5 期汇总）
 
 对 Ptengine 测试环境的写操作都要用户先授权，只做最小改动，做完把写了什么列进报告。没授权前全部只在假后端验证（走查脚本 `scripts/native-p1-walkthrough.mjs` / `scripts/native-p2-walkthrough.mjs` / `scripts/native-p3-walkthrough.mjs`；第 3 期另有本地边缘 + 访客 SDK 替身）。
 
@@ -145,7 +145,11 @@
 | 6 | 第 3 期 | **测试环境推全一次（4.0 / 5.0 各一）**：在第 4 项发布出去、判出（或手动收尾）的测试上走 Kumi 的推全——确认卡 → 后台编排（版本 B 写成新版本并单版重新发布 → `stopOtherVersionTraffic` 过渡 → 回读线上 HTML + 等生效 → `pauseEngageV4` 停记录 → 结论写进本体）；再在另一条测试上走一次「保留原版并结束」与「删除测试」（`deleteEngageV4` 删已停止的记录） | 过渡（5.0 上能不能用，CP-9）、停记录后 SDK 不再下发（验收 §4.8-6：浏览器里没有改动、没有防闪烁遮罩，过渡窗口内新块不重复）、生效延迟（CP-11）都只在假后端 / 本地边缘上验证过 | 同上测试档案里这两条体验记录的流量、状态与删除；测试页面多一个版本 | 本节「A/B 测试收尾」 |
 | 7 | 第 3 期 | **真实分流与目标计入（验收 §4.8 第 3、4 条）**：第 4 项发布出去的测试保持测试中，用两个干净的浏览器（各清一次 Cookie 后）各访问 20 次、再换 3–5 个干净浏览器各访问一次，看 Ptengine 报告里两个版本的曝光人数比例接近设定流量、同一浏览器版本不变、首屏不闪（录屏看第一帧）；在两个版本各提交一次 Kumi 表单、各点一次目标按钮，第二天看 Ptengine A/B 报告里对应版本的目标达成 +1、Kumi 面板同数 | 分流与目标计入是 Ptengine SDK 与采集管线的行为，本地只能用 SDK 替身验证 Kumi 这一侧（追踪代码在 `<head>` 最前、并集成品里版本 B 的样式与图片齐全、防闪烁第一帧不露原版） | 同上测试档案、测试页面的几十次访问与几次表单提交（会进这个测试档案的数据，计入 PV 配额）；表单提交是测试数据，验完在 Kumi 表单里删掉 | 第 3 期验收 docs/superpowers/specs/2026-11-22-native-p3-acceptance.md 第 3、4 条 |
 | 8 | 第 3 期 | **客户域名要能从外网与 Kumi 节点访问**：第 4–7 项都要一个真实可达的客户测试域名（经 Kumi 的 SaaS 区接入、证书有效），页面发到它上面；推全的回读（`?kumi_check=` 绕过缓存）从 Kumi 节点读这个地址 | 测试环境没有真实 SaaS 区与可达的客户域名，本地边缘（`*.localhost` + 临时 CA）只能模拟；回读穿过真实 CDN 缓存的行为没验过 | 一个测试域名的 DNS（CNAME 指向 Kumi）与证书签发；不动别的域名 | §2「客户自定义域名」、本节「A/B 测试收尾」 |
+| 9 | 第 5 期 | **测试环境真实发布 / 更新 / 停止一条弹窗与一条悬浮条（4.0）**：用一个测试档案、一个不会有真实流量的测试页面（Kumi 页发到可达的测试域名，或装了测试档案追踪代码的测试站页面），走 Kumi 的完整流程——发布确认卡 → 后台编排（编译信封 → `createEngageV4`（POPUP / STICKY_BAR、`isABTest: false`）+ `updateEngageV4` 整份写 → `getEngageV4` 回读核对 → `publishEngageV4`，指定将来开始时间的走 `saveAndScheduleEngageV4`）；改一次频次走「更新投放」卡（`updateEngageV4` 后再 `publishEngageV4` 生效）；停止一次（`pauseEngageV4`，回读 PAUSE）；停止后彻底删除（后台 `deleteEngageV4`）。弹窗用「开始填表 N 秒没提交」的页面事件再走一遍：投放后页面带触发脚本、停止后去掉 | 回读的规范化（人群 `usergroups` 经 `userGroupInputParser` 存取后的形状、`trigger` / `schedule` 是否原样回读，`server/onsite/publish.ts keyOfDetail`）、`hasSync` 在投放中更新后的取值、`saveAndScheduleEngageV4` 的状态、SDK 收到 JS 触发的时机（`ptengine.showPopup(<记录 id>)` 早于 SDK 注册监听会丢，触发脚本每 200ms 等 SDK 最多 10 秒）、弹窗里 Kumi 表单 iframe 能否渲染（CP-22）都只在假后端按源码建模过；打开 `PTENGINE_ONSITE_WRITE` 的前提 | 这个测试档案里两条投放记录（建、改、停、删）与它们在测试页面上的展示；施策数用量 +2（删后恢复），曝光计入月投放人数配额 | 本节「测试环境验证后打开站内触达写开关」 |
+
 第 3 期（A/B 测试写体验记录）的其余待授权项见本节「测试环境验证后打开 A/B 测试写 Ptengine 体验记录的开关」。
+
+- **测试环境验证后打开站内触达写开关**〔需用户授权：CP-14 待授权写操作第 9 项〕（检查点 CP-14 / CP-18 / CP-19 / CP-21，计划 Task 29）：现在 `PTENGINE_ONSITE_WRITE=off`，发布 / 更新投放 / 停止的确认卡写明「还没有打开」、任何路径都不调站内触达的写接口（`server/integrations/ptengine/engage/onsite.ts` 先挡、`proxy.ts` 用途 onsite 的内部写每个字段再挡一次，正文只收 Kumi 的写法）；草稿、创意、规则照常可改。第 9 项做完、回读规范化与 hasSync 核对过（不一致时改 `keyOfDetail` 的规范化，不放宽核对）再打开。5.0（`PTENGINE_ONSITE_V5`）等 PQ-22 / PQ-23 答复后另开（现在 v5 一律 `onsite_v5_unavailable`，不用「对照组 0%」冒充纯投放）。
 
 - **A/B 测试：检查点答复状态与要调的常量**〔Ptengine 答复后〕（第 3 期验收 Task 25 汇总，2026-11-23；结论见 docs/superpowers/specs/2026-11-22-native-p3-acceptance.md）。下面的检查点**都还没有答复**，全部按计划的兜底实现上线；答复后只改常量或删兜底分支，不改界面：
   | 检查点 | 现在怎么做（兜底） | 答复后改哪里 |

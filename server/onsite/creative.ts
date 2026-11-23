@@ -124,6 +124,8 @@ export type WriteOptions = { label: string; source: "user" | "ai"; sessionId?: s
  */
 export async function writeCreative(ctx: Context, id: string, baseRev: number, next: OnsiteCreativeDoc, o: WriteOptions): Promise<{ rev: number; doc: OnsiteCreativeDoc; before: LoadedCreative }> {
   const before = await loadCreative(ctx, id, "edit");
+  // 发布 / 更新投放进行中：写进 Ptengine 的就是确认卡上那一版，这时不能改（做完或放弃后再改，改了走「更新投放」；server/onsite/publish.ts）
+  if (before.row.status === "publishing" || before.row.status === "updating") fail(409, "这条站内触达正在发布或更新投放：等这一次做完再改创意", undefined, { code: "onsite_busy", details: { status: before.row.status } });
   if (before.rev !== baseRev) staleRev(before.rev);
   const { localizeSource } = await import("../landing-pages/media.ts");
   const localized = await localizeSource(asUser(ctx), id, next.source, before.doc.source);

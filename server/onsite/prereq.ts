@@ -76,6 +76,12 @@ export async function onsitePrereq(ctx: Context, id: string): Promise<OnsitePrer
   return prereqOf(ctx, asset, row, {});
 }
 
+/** 按另一份人群 / 规则做前提检查（Task 29 更新投放卡：提议的人群可能要套餐另外开的能力、页面可能换了）；不写库 */
+export async function onsitePrereqFor(ctx: Context, id: string, override: Partial<OnsiteMessageRow> | null): Promise<OnsitePrereq> {
+  const { asset, row } = await loadOnsite(ctx, id, "view");
+  return prereqOf(ctx, asset, { ...row, ...(override ?? {}) }, {});
+}
+
 /**
  * 重新检查（成员以上；同一档案每分钟一次，跨节点）：让所有节点丢掉这个档案的套餐缓存再读；客户站网址的主机名还不在采集范围时，顺带重新读档案的采集域名（写回档案）。
  */

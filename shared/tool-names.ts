@@ -49,6 +49,11 @@ export const BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
   "abtest_promote",
   "abtest_keep_original",
   "abtest_delete",
+  // 站内触达（计划 2026-11-22-ptengine-native Task 29；发布 / 更新投放 / 停止是强制确认，登记在这里只是让名单认得它们）
+  "onsite_draft",
+  "onsite_publish",
+  "onsite_update",
+  "onsite_stop",
   "web_search",
   "web_fetch",
   "ptengine_query",

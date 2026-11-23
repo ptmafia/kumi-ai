@@ -107,7 +107,7 @@ const dict: Record<string, string> = {
   "没能完成：": "完了できませんでした：",
   "Ptengine 里这条测试记录随后删除": "Ptengine のこのテストの記録もあとで削除",
   "Kumi 这边马上删；Ptengine 里的记录在后台删（暂时删不掉会自动再试），之后在 Ptengine 里也看不到这个测试和它的报告了。": "Kumi 側はすぐに削除します。Ptengine の記録はバックグラウンドで削除し（一時的に削除できない場合は自動で再試行します）、その後は Ptengine でもこのテストとレポートは表示されなくなります。",
-  "还有 {n} 条 A/B 测试记录留在 Ptengine 里（都已停止，不影响访客），可以在 Ptengine 里删除": "Ptengine に A/B テストの記録が {n} 件残っています（すべて停止済みで、訪問者には影響しません）。Ptengine で削除できます",
+  "还有 {n} 条 A/B 测试或站内触达的记录留在 Ptengine 里（都已停止或还是草稿，不影响访客），可以在 Ptengine 里删除": "Ptengine に A/B テストまたは Web 接客の記録が {n} 件残っています（すべて停止済みか下書きで、訪問者には影響しません）。Ptengine で削除できます",
   "abtest-learning::已推全版本 B": "バージョン B を全体反映",
   "abtest-learning::保留了原版": "オリジナルを維持",
   "abtest-learning::停止（没有推全）": "停止（全体反映なし）",

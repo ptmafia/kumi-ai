@@ -308,6 +308,11 @@ await (await import("./abtests/publish.ts")).registerAbTestPublishJob();
 await (await import("./abtests/promote.ts")).registerAbTestPromoteJob();
 // 彻底删除 A/B 测试后删掉 Ptengine 里 Kumi 建的记录（server/abtests/remote-delete.ts）：可恢复、失败退避，种类 abtest_remote_delete，键 = 记录 id
 await (await import("./abtests/remote-delete.ts")).registerRemoteDeleteJob();
+// 站内触达（server/onsite/publish.ts、sync.ts、remote-delete.ts，计划 2026-11-22-ptengine-native Task 29）：发布 / 更新投放 / 停止的编排（onsite_publish，键 = 资产 id，逐步可恢复）、
+// 投放中的同步（onsite_sync：排期到期 Ptengine 停止时 Kumi 跟上、「在 Ptengine 里被改过」）、彻底删除后删 Ptengine 里的记录（onsite_remote_delete，失败退避）
+await (await import("./onsite/publish.ts")).registerOnsitePublishJob();
+await (await import("./onsite/sync.ts")).registerOnsiteSyncJob();
+await (await import("./onsite/remote-delete.ts")).registerOnsiteRemoteDeleteJob();
 // A/B 测试结论回流（server/abtests/learning.ts）：结束的测试的结论作为背景信息的一个来源，find_context 按页面 / 商品 / 企划 / 区块检索
 await (await import("./abtests/learning.ts")).registerAbLearningProvider();
 // A/B 测试的日成绩与本体（server/abtests/ontology.ts）：按 Ptengine 的 A/B 报告写「A/B 测试」「测试版本」「测试日成绩」，可恢复，种类 abtest_daily，键 = 测试 id；

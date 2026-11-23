@@ -38,6 +38,9 @@
  *                   column_meta 带 goalId）；engageFail 可脚本化下一次（或几次）某个字段 / 路径回错；engageDelay 让某个字段 / 路径先卡一会儿；
  *                   engageFailAfter 让某个 GraphQL 字段照常做完但回 502（回包丢了）；getGoalsConfig 也认 engageDelay；
  *                   engageMangle 在写完之后改记录（模拟 Ptengine 吞掉改动、目标没写上）；
+ *                 站内触达（计划 Task 29，POPUP / STICKY_BAR、isABTest: false）：同一组字段——终端多存 popup / stickybar 列表、记录顶层 trigger，updateEngageV4 给了才改
+ *                   name / engageType / conditions / usergroups / schedule / trigger；saveAndScheduleEngageV4（publishCheck 不过回 false，开始时间没到 SCHEDULED、已过 RUNNING）；
+ *                   publishEngageV4 排期的停止时间已过 400（publishCheck）；排期到期 / 在 Ptengine 里停掉由测试直接改 engages 里的 status（同 updateEngageV4StatusBySchedule）；
  *   POST /renewAuthToken：有效令牌 → 新令牌（计数、可加延迟）；无效 → 401 PTX_UNAUTHORIZED；
  *   POST /api/v1/data-query：traffic_insight（与假 MCP 同一份数据，tests/helpers/fake-ptengine-mcp.ts trafficInsight）；
  *                 page_block_metrics / page_insight（按 2026-11-22 测试环境实测的返回形状：results[0] = { title, source, columns（列标题）, rows,
@@ -65,12 +68,15 @@ export type FakeSlpoBlock = { id: number; name: string; yStart: number; yEnd: nu
 export type FakeSlpoConfig = { id: number; profileId: string; url: string; deviceType: string; name: string; blocks: FakeSlpoBlock[]; engageVersion?: string };
 /** Ptengine 的地址规范化（lp-optimize.service.ts handleUrl） */
 export const handleUrl = (url: string) => (url || "").replace(/\s+/g, "").replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/[?#][\s\S]*/, "").replace(/\/$/, "");
-export type FakeEngageTerminal = { id: string; type: number; status: number; inline: any[] };
+/** popup / stickybar：站内触达（POPUP / STICKY_BAR）终端里的弹窗信封列表（计划 Task 29） */
+export type FakeEngageTerminal = { id: string; type: number; status: number; inline: any[]; popup?: any[]; stickybar?: any[] };
 export type FakeEngageVersion = { id: string; name: string; rate: number; controlGroup: boolean; terminals: FakeEngageTerminal[] };
 export type FakeEngage = {
   id: string; sid: string; name: string; status: "DRAFT" | "RUNNING" | "PAUSE" | "SCHEDULED" | "DELETED"; engageVersion: "4.0" | "5.0"; engageType: string; enableABTest: boolean;
   trafficMode: string; antiFlicker: boolean; calculateConfidence?: number; calculateDays?: number; hasSync: boolean; baseURL: string; conditions: any; usergroups: any[]; schedule: any; goals: { id: string; mode: string; source?: string }[];
   versions: FakeEngageVersion[]; firstRunTime: number | null; context?: any;
+  /** 记录顶层的触发（POPUP / STICKY_BAR 的 SDK 读这里） */
+  trigger?: any;
   /** deleteEngageV4 的软删除时间（typeorm softDelete：之后按 id / 列表都查不到） */
   deletedAt?: number;
 };
@@ -572,7 +578,7 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
         return json(res, 200, { data: { getGoalsConfig: state.goals.filter((g) => (g.source ?? "ptx") === "ptx").map((g) => ({ id: g.goal_id, sid, name: g.name, content: content(g), status: 1 })) } });
       }
       // 体验记录（GraphQL）
-      const em = /\b(createEngageV4|updateEngageV4|getEngageV4|queryEngageV4ListWithIds|queryHarnessExperienceList|publishEngageV4|pauseEngageV4|deleteEngageV4|stopOtherVersionTraffic|previewKey|getMultiVersionDetailReport)\s*\(/.exec(q);
+      const em = /\b(createEngageV4|updateEngageV4|getEngageV4|queryEngageV4ListWithIds|queryHarnessExperienceList|publishEngageV4|saveAndScheduleEngageV4|pauseEngageV4|deleteEngageV4|stopOtherVersionTraffic|previewKey|getMultiVersionDetailReport)\s*\(/.exec(q);
       if (em) {
         const field = em[1]!;
         const v = body?.variables ?? {};
@@ -589,7 +595,7 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
         // RolesGuard：要 uid + sid 头、账号在这个档案里有角色
         if (!memberOf(auth.aid, sid)) return err(res, 403, "PTX_FORBIDDEN", "This resource forbidden your access");
         const role = roleOf(auth.aid);
-        if (["publishEngageV4", "pauseEngageV4", "stopOtherVersionTraffic"].includes(field) && !["OWNER", "ADMIN", "PUBLISHER"].includes(role)) return err(res, 403, "PTX_FORBIDDEN", "This resource forbidden your access");
+        if (["publishEngageV4", "saveAndScheduleEngageV4", "pauseEngageV4", "stopOtherVersionTraffic"].includes(field) && !["OWNER", "ADMIN", "PUBLISHER"].includes(role)) return err(res, 403, "PTX_FORBIDDEN", "This resource forbidden your access");
         if (["createEngageV4", "updateEngageV4"].includes(field) && !["OWNER", "ADMIN", "ANALYZER", "PUBLISHER"].includes(role)) return err(res, 403, "PTX_FORBIDDEN", "This resource forbidden your access");
         if ((field === "createEngageV4" || field === "publishEngageV4") && state.engagePlanLimit.has(sid)) return err(res, 200, "PTX_PACKAGE_LIMIT_ERROR", "Package exceeds the limit");
         if (field === "createEngageV4") {
@@ -599,8 +605,9 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
           const e: FakeEngage = {
             id, sid, name: String(i.name), status: "DRAFT", engageVersion: i.engageVersion === "5.0" ? "5.0" : "4.0", engageType: String(i.engageType ?? "DEFAULT"), enableABTest: !!i.isABTest,
             trafficMode: "AVERAGE", antiFlicker: i.antiFlicker === true, hasSync: false, baseURL: String(i.baseURL ?? ""), conditions: i.conditions ?? null, usergroups: i.usergroups ?? [], schedule: i.schedule ?? null, goals: [],
-            versions: (i.versions ?? []).map((x: any) => ({ id: String(x.id), name: String(x.name ?? ""), rate: Number(x.rate ?? 0), controlGroup: !!x.controlGroup, terminals: (x.terminals ?? []).map((t: any) => ({ id: String(t.id), type: Number(t.type), status: t.status ?? 1, inline: t.inline ?? [] })) })),
+            versions: (i.versions ?? []).map((x: any) => ({ id: String(x.id), name: String(x.name ?? ""), rate: Number(x.rate ?? 0), controlGroup: !!x.controlGroup, terminals: (x.terminals ?? []).map((t: any) => ({ id: String(t.id), type: Number(t.type), status: t.status ?? 1, inline: t.inline ?? [], ...(t.popup !== undefined ? { popup: t.popup } : {}), ...(t.stickybar !== undefined ? { stickybar: t.stickybar } : {}) })) })),
             firstRunTime: null,
+            ...(i.trigger !== undefined ? { trigger: i.trigger } : {}),
           };
           state.engages.set(id, e);
           mangle(field, id);
@@ -622,7 +629,14 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
           if (i.calculateConfidence) e.calculateConfidence = Number(i.calculateConfidence);
           if (i.calculateDays) e.calculateDays = Number(i.calculateDays);
           if (Array.isArray(i.goals)) e.goals = i.goals.map((g: any) => ({ id: String(g.id), mode: String(g.mode ?? "impression") }));
-          if (Array.isArray(i.versions)) e.versions = i.versions.map((x: any) => ({ id: String(x.id), name: String(x.name ?? ""), rate: Number(x.rate ?? 0), controlGroup: !!x.controlGroup, terminals: (x.terminals ?? []).map((t: any) => ({ id: String(t.id), type: Number(t.type), status: t.status ?? 1, inline: t.inline ?? [] })) }));
+          // 站内触达整份重写（engagev4.service.ts updateEngageV4：给了才改）
+          if (typeof i.name === "string") e.name = i.name;
+          if (typeof i.engageType === "string") e.engageType = i.engageType;
+          if (i.conditions !== undefined) e.conditions = i.conditions;
+          if (i.usergroups !== undefined) e.usergroups = i.usergroups;
+          if (i.schedule !== undefined) e.schedule = i.schedule;
+          if (i.trigger !== undefined) e.trigger = i.trigger;
+          if (Array.isArray(i.versions)) e.versions = i.versions.map((x: any) => ({ id: String(x.id), name: String(x.name ?? ""), rate: Number(x.rate ?? 0), controlGroup: !!x.controlGroup, terminals: (x.terminals ?? []).map((t: any) => ({ id: String(t.id), type: Number(t.type), status: t.status ?? 1, inline: t.inline ?? [], ...(t.popup !== undefined ? { popup: t.popup } : {}), ...(t.stickybar !== undefined ? { stickybar: t.stickybar } : {}) })) }));
           if (e.status === "RUNNING") e.hasSync = false;
           mangle(field, e.id);
           return ok(true);
@@ -645,12 +659,29 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
           const e = state.engages.get(String(v.id));
           if (!e) return err(res, 400, "BAD_REQUEST", "publish engage v4 error");
           if (!Array.isArray(e.schedule) || !e.schedule[0]?.versionData) return err(res, 500, "PTX_SERVICE_ERROR", "Cannot read properties of null (reading '0')");
+          // publishCheck：排期的停止时间已经过了 → 400（:1364-1376）
+          const dater = (e.schedule[0].versionData as any[]).find((d) => d?.type === "Dater");
+          const dv = Array.isArray(dater?.value) ? dater.value.map(Number) : [];
+          if (dv.length === 2 && Math.max(...dv) < Math.floor(Date.now() / 1000)) return err(res, 400, "BAD_REQUEST", "publish engage v4 error");
           const empty = e.engageVersion === "5.0" && e.engageType === "INLINE" ? e.versions.filter((x) => !x.controlGroup && !x.terminals.some((t) => t.status === 1 && t.inline.length)) : [];
           if (empty.length) return err(res, 400, "BAD_REQUEST", `Inline variants without changes: ${empty.map((x) => x.name).join(", ")}`);
           e.status = "RUNNING";
           e.hasSync = true;
           e.firstRunTime ??= Date.now();
           return ok({ id: e.id, status: e.status });
+        }
+        if (field === "saveAndScheduleEngageV4") {
+          // engagev4.service.ts saveAndScheduleEngageV4（:2243-2295）：publishCheck 不过回 false；开始时间还没到 → SCHEDULED，已过 → RUNNING
+          const e = state.engages.get(String(v.id));
+          if (!e || !Array.isArray(e.schedule) || !e.schedule[0]?.versionData) return ok(false);
+          const dater = (e.schedule[0].versionData as any[]).find((d) => d.type === "Dater");
+          const vals = Array.isArray(dater?.value) ? dater.value.map(Number) : [];
+          if (vals.length === 2 && Math.max(...vals) < Math.floor(Date.now() / 1000)) return ok(false);
+          const later = e.schedule[0].versionMeta?.start !== "1" && vals.length >= 1 && vals[0] * 1000 > Date.now();
+          e.status = later ? "SCHEDULED" : "RUNNING";
+          e.hasSync = true;
+          if (!later) e.firstRunTime ??= Date.now();
+          return ok(true);
         }
         if (field === "pauseEngageV4") {
           const e = state.engages.get(String(v.id));

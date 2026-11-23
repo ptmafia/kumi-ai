@@ -32,6 +32,7 @@ import { CanvasSlots } from "../slots/CanvasSlots";
 import type { HostActions } from "../slots/actions";
 import { kindLabel } from "../slots/actions";
 import { OnsiteTopBar } from "../TopBar";
+import { PublishControl } from "@/features/onsite/PublishControl";
 import { useLpEditor } from "../useLpEditor";
 import type { OnsiteInsertItem } from "../onsiteModel";
 import { OnsiteBackdrop, useBackdrop } from "./OnsiteBackdrop";
@@ -413,6 +414,7 @@ export function OnsiteEditor({ id, preview, data, refresh }: { id: string; previ
         onPreview={() => (preview ? replaceRoute({ name: "onsiteEdit", id }) : (void draft.flush().catch(() => {}), go({ name: "onsiteEdit", id, tab: "preview" })))}
         canEdit={ed.canEdit}
         aiToggle={showAi && !wide ? { open: side === "ai", onToggle: sideToggle("ai") } : undefined}
+        publish={!preview ? <PublishControl id={id} canEdit={ed.canEdit} compact={compact} /> : undefined}
       />
       <EditorBanner ed={ed} hasTest={false} onOriginal={() => undefined} abLock={null} />
       <div className="relative flex min-h-0 flex-1">

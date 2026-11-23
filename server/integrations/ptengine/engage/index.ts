@@ -1,6 +1,8 @@
 /**
  * Ptengine 体验记录适配器（计划 docs/superpowers/plans/2026-11-22-ptengine-native.md Task 21；检查点 CP-13、CP-15）：A/B 测试在 Ptengine 里是一条 INLINE 体验记录
- * （对照组 + 版本 B）。同一组方法按 ab_tests 行上的 engageVersion 分派到 v5.ts / v4.ts（第 5 期站内触达复用，届时再加 deliveryReport）：
+ * （对照组 + 版本 B）。同一组方法按 ab_tests 行上的 engageVersion 分派到 v5.ts / v4.ts。
+ * 站内触达（第 5 期 Task 29）的 POPUP / STICKY_BAR 投放记录在 onsite.ts（onsiteEngage：建 / 整份重写 / 发布 / 排期 / 停止 / 删除，4.0；开关 PTENGINE_ONSITE_WRITE），
+ * 与 A/B 测试共用 wire.ts 的固定文档与 proxy.ts 的内部写，正文检查与开关分开：
  *   create / status / updateRates / updateChanges / bindGoals / publish / pause / stopOthers / remove / detail / list / abReport / preview
  *
  * 每次调用都先做这几道（任何一道不过都不发请求）：
@@ -313,3 +315,4 @@ export function previewUrl(baseUrl: string, key: string, o: { antiFlicker: boole
 }
 
 export const engage = { create, status, detail, list, updateRates, updateChanges, bindGoals, publish, pause, stopOthers, remove, removeRecord, abReport, preview };
+export { onsiteEngage } from "./onsite.ts";

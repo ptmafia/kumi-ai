@@ -40,6 +40,10 @@ import { StopCard, TrafficCard } from "@/features/abtests/RunningCards";
 import type { AbStopPlan, AbTrafficPlan } from "../../../shared/abtests/report.ts";
 import { DeleteCard, KeepCard, PromoteCard } from "@/features/abtests/PromoteCard";
 import type { AbDeletePlan, AbKeepPlan, AbPromotePlan } from "../../../shared/abtests/promote.ts";
+import { PublishCard as OnsitePublishCard } from "@/features/onsite/PublishCard";
+import { UpdateCard as OnsiteUpdateCard } from "@/features/onsite/UpdateCard";
+import { StopCard as OnsiteStopCard } from "@/features/onsite/StopCard";
+import type { OnsitePlan } from "../../../shared/onsite/publish.ts";
 import type { LearnCardData } from "../../../shared/learn.ts";
 
 /** 影响面的一项：数量、金额、比例、时间按界面语言格式化；查数失败写「没能取到」 */
@@ -103,6 +107,10 @@ export function PreviewPanel(p: { preview: PreviewView; args: Record<string, unk
   if (p.preview.component === "abtest_promote") return <PromoteCard plan={p.preview.data as unknown as AbPromotePlan} />;
   if (p.preview.component === "abtest_keep_original") return <KeepCard plan={p.preview.data as unknown as AbKeepPlan} />;
   if (p.preview.component === "abtest_delete") return <DeleteCard plan={p.preview.data as unknown as AbDeletePlan} />;
+  // 站内触达的发布 / 更新投放 / 停止（onsite_publish / onsite_update / onsite_stop，Task 29）：与编辑页的对话框同一份正文
+  if (p.preview.component === "onsite_publish") return <OnsitePublishCard plan={p.preview.data as unknown as OnsitePlan} />;
+  if (p.preview.component === "onsite_update") return <OnsiteUpdateCard plan={p.preview.data as unknown as OnsitePlan} />;
+  if (p.preview.component === "onsite_stop") return <OnsiteStopCard plan={p.preview.data as unknown as OnsitePlan} />;
   return <ChannelPreview {...p} preview={p.preview as PreviewView & { component: PreviewComponent }} />;
 }
 

@@ -21,12 +21,23 @@
  *   POST   /api/onsite-messages/persona-suggestions { planId, persona, profileId } → OnsitePersonaSuggestions（AI 推荐 1–3 个人群 + 依据，或一组条件人群；只读）
  *   POST   /api/onsite-messages/persona-link { planId, persona, segment | null, onsiteId? } → { planRev, changed, view? }
  *                                                               （采用推荐：画像记下关联 = 一笔可撤回的企划修订；给了 onsiteId 时这条的人群一并改成画像 + 这个人群）
- * 回收站、彻底删除走资产接口（/api/assets/:id …）：发布中 / 已排期 / 投放中 / 更新投放中的 409 onsite_live（先停止）。
+ * 发布、更新投放、停止（Task 29，server/onsite/publish.ts；确认卡 OnsitePlan 见 shared/onsite/publish.ts；编辑者以上 + 这条 edit + 档案 edit，登录使用）：
+ *   POST   /api/onsite-messages/publish-plan { ids }               → OnsitePlan（一条或批量 N 条；失败停在某一步时 resumeFrom）
+ *   POST   /api/onsite-messages/publish { ids, fingerprint }       → { items: OnsiteView[] }（卡变了 409 onsite_plan_changed，details.plan 是新卡；阻止项 409 onsite_blocked）
+ *   POST   /api/onsite-messages/:id/update-plan OnsiteUpdateInput   → OnsitePlan（投放中：只列改动，人群 / 页面高亮；没改动阻止 onsite_no_changes）
+ *   POST   /api/onsite-messages/:id/update { …OnsiteUpdateInput, fingerprint } → OnsiteView
+ *   GET    /api/onsite-messages/:id/stop-plan                       → OnsitePlan；POST …/:id/stop { fingerprint } → OnsiteView
+ *   POST   /api/onsite-messages/:id/job/retry | /job/discard  {}    → OnsiteView（停在某一步：从这一步接着做 / 放弃：发布回到草稿或已停止，更新恢复成上一次生效的内容）
+ *   POST   /api/onsite-messages/:id/sync  {}                        → OnsiteView（立即同步状态与「在 Ptengine 里被改过」；成员以上，每条每分钟一次 429 onsite_sync_throttled）
+ *   POST   /api/onsite-messages/:id/drift/adopt  {}                 → OnsiteView（以 Ptengine 为准更新 Kumi；读不回来的 409 onsite_drift_unadoptable）
+ * 回收站、彻底删除走资产接口（/api/assets/:id …）：发布中 / 已排期 / 投放中 / 更新投放中的 409 onsite_live（先停止）；
+ * 彻底删除时 Ptengine 里 Kumi 建的记录交给可恢复的后台清理（server/onsite/remote-delete.ts）。
  */
 import { z } from "zod";
 import type { AnalysisAction, AnalysisStateKind } from "../landing-pages/block-metrics.ts";
 import { ONSITE_FORMS, onsiteAudienceSchema, onsiteTargetSchema, personaRefSchema, segmentRefSchema, type OnsiteAudience, type OnsiteEngageVersion, type OnsiteForm, type OnsiteNeeds, type OnsitePersonaRef, type OnsiteSegmentRef, type OnsiteSiteCheck, type OnsiteStart, type OnsiteStatus } from "./schema.ts";
 import { rulesSchema, startSchema, type OnsiteCondition, type OnsiteConflict, type OnsiteRules } from "./rules.ts";
+import type { OnsiteDrift, OnsiteProgress } from "./publish.ts";
 
 /**
  * 前提检查不满足的原因（按检查顺序，取第一个）：
@@ -180,6 +191,12 @@ export type OnsiteView = OnsiteSummary & {
   publishedAt: number | null;
   stoppedAt: number | null;
   permission: "view" | "edit" | "manage";
+  /** 发布 / 更新投放 / 停止在后台做到哪一步、停在哪一步（Task 29，shared/onsite/publish.ts）；没在做时 null */
+  progress: OnsiteProgress | null;
+  /** 同步时发现 Ptengine 里被改过（Task 29）：给「用 Kumi 的设置重新发布」/「以 Ptengine 为准更新 Kumi」 */
+  drift: OnsiteDrift | null;
+  /** 最近一次与 Ptengine 同步状态的时间 */
+  syncedAt: number | null;
 };
 
 // ── 人群与规则（Task 28）──────────────────────────────────────────────
@@ -229,6 +246,10 @@ export const onsiteTargetingSchema = z
   .strict();
 export type OnsiteTargetingInput = z.infer<typeof onsiteTargetingSchema>;
 export type OnsiteTargetingResult = { view: OnsiteView; conflicts: OnsiteConflict[] };
+
+/** 更新投放的提议（Task 29）：投放中改人群 / 规则（不给 = 不改）；resync = 在 Ptengine 里被改过、用 Kumi 的设置盖回 */
+export const onsiteUpdateSchema = z.object({ audience: onsiteAudienceSchema.optional(), rules: rulesSchema.optional(), resync: z.boolean().optional() }).strict();
+export type OnsiteUpdateInput = z.infer<typeof onsiteUpdateSchema>;
 
 /** 企划里批量建（一个画像一条；共用投到哪、形式、出现时机） */
 export const onsitePersonaBatchSchema = z

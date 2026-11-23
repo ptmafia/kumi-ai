@@ -142,6 +142,37 @@ async function assertNoLiveAbTests(workspaceId: string): Promise<void> {
   fail(409, "有 {n} 个 A/B 测试还在进行（{names}），请先在测试面板里停止或推全，再删除工作空间", { n: live.length, names: names.slice(0, 3).join(" · ") + (names.length > 3 ? " …" : "") }, { code: "workspace_abtest_running", details: { tests: live.map((t) => t.id) } });
 }
 
+/** 有投放中的站内触达（发布中 / 已排期 / 投放中 / 更新投放中）：真实访客还看得到，先停止（删了工作空间就没人能停了） */
+async function assertNoLiveOnsite(workspaceId: string): Promise<void> {
+  const { OnsiteMessages } = await import("./db/entities.ts");
+  const { ONSITE_LIVE } = await import("../shared/onsite/schema.ts");
+  const live = await repo(OnsiteMessages).find({ where: { workspaceId, status: In([...ONSITE_LIVE]) }, select: { id: true } });
+  if (!live.length) return;
+  const names = (await repo(Assets).find({ where: { id: In(live.slice(0, CHUNK).map((t) => t.id)), workspaceId }, select: { id: true, name: true } })).map((a) => a.name);
+  fail(409, "有 {n} 条站内触达还在投放（{names}），请先停止，再删除工作空间", { n: live.length, names: names.slice(0, 3).join(" · ") + (names.length > 3 ? " …" : "") }, { code: "workspace_onsite_live", details: { items: live.map((t) => t.id) } });
+}
+
+/** 草稿 / 已停止的站内触达在 Ptengine 里还有 Kumi 建的记录：与 A/B 测试同一做法，删库之前同步尽力删（每条最多等 5 秒），删不掉不拦，返回还剩几条 */
+async function removeOnsiteRecords(workspaceId: string, userId: string): Promise<number> {
+  const { OnsiteMessages } = await import("./db/entities.ts");
+  const rows = await repo(OnsiteMessages).find({ where: { workspaceId, engageId: Not(IsNull()) }, select: { id: true, sid: true, engageId: true, profileAssetId: true } });
+  if (!rows.length) return 0;
+  const { onsiteEngage } = await import("./integrations/ptengine/engage/onsite.ts");
+  const sys: Context = { workspaceId, userId, role: "owner", system: true };
+  let left = 0;
+  for (const r of rows) {
+    const ok = await Promise.race([
+      onsiteEngage.removeRecord(sys, { onsiteId: r.id, sid: r.sid, engageId: r.engageId!, profileAssetId: r.profileAssetId }).then(
+        () => true,
+        () => false,
+      ),
+      new Promise<boolean>((res) => setTimeout(() => res(false), 5_000).unref?.()),
+    ]);
+    if (!ok) left++;
+  }
+  return left;
+}
+
 /**
  * 已停止 / 草稿的 A/B 测试在 Ptengine 里还有 Kumi 建的记录：删库之前同步尽力删（每条最多等 5 秒，经内部写门禁、只删草稿 / 已停止的）。
  * 删不掉不拦（工作空间照删）；返回还剩几条，写进返回值与平台审计，提示用户可以在 Ptengine 里删。
@@ -361,6 +392,7 @@ export async function deleteWorkspace(
   await assertNoLiveSubscription(workspaceId);
   await assertIdle(workspaceId);
   await assertNoLiveAbTests(workspaceId);
+  await assertNoLiveOnsite(workspaceId);
   const members = (await repo(Memberships).find({ where: { workspaceId }, select: { userId: true } })).map((x) => x.userId);
   const sessionIds = (await repo(Sessions).find({ where: { workspaceId }, select: { id: true } })).map((s) => s.id);
   const counts = {
@@ -378,8 +410,8 @@ export async function deleteWorkspace(
   await unpublishLandingScripts(edgePages.filter((p) => p.host === "edge"));
   const hosts = await (await import("./domains/service.ts")).releaseWorkspaceDomains(workspaceId);
   await closeLiveSessions(workspaceId, sessionIds);
-  // A/B 测试在 Ptengine 里的记录：尽力删，剩几条写进平台审计与返回值（删不掉不拦）
-  const ptengineRecordsLeft = await removeAbTestRecords(workspaceId, userId);
+  // A/B 测试与站内触达在 Ptengine 里的记录：尽力删，剩几条写进平台审计与返回值（删不掉不拦）；站内触达同样（草稿 / 已停止的记录；投放中的上面已经拦下）
+  const ptengineRecordsLeft = (await removeAbTestRecords(workspaceId, userId)) + (await removeOnsiteRecords(workspaceId, userId));
   await deleteRows(ws!, userId, { ...counts, ptengineRecordsLeft });
   if (edgePages.length) {
     const { syncPageEdge, coolSlug } = await import("./landing-pages/edge.ts");

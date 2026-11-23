@@ -15,12 +15,16 @@
  *   deleteEngageV4(id)                   两代共用：软删除（按 header sid + id 找，engagev4.service.ts:1506-1560；运行中的会同步下线）——
  *                                        Kumi 只在「放弃发布」时删自己建的、还没对访客生效的草稿（Task 22）
  *   previewKey(data)                     4.0 预览 key（isNotInEditor: true 从库里取已保存的版本）
+ * 站内触达（计划 Task 29；POPUP / STICKY_BAR、isABTest: false，engage_version '4.0'）另用：
+ *   getEngageV4(id) 的 ONSITE_DETAIL_QUERY（多取人群、页面规则、触发、排期、两端的弹窗）、saveAndScheduleEngageV4(id)（指定了将来的开始时间时，engagev4.service.ts:2243-2295）；
+ *   建 / 改 / 发布 / 暂停 / 删除用上面同一组文档，正文按 onsiteMutationProblem 另查（开关 PTENGINE_ONSITE_WRITE，proxy.ts 按调用方声明的用途分开）。
  * REST（5.0，backend src/components/engagev5/engagev5.controller.ts；前缀 /api/v1/experience/）：
  *   POST assemble_experience、GET assemble_experience/status、POST update_experience、POST update_experience_rates、POST update_experience_creatives、
  *   POST preview_inline_version、GET experience/:id
  */
 import { safeGunzip } from "../../../engine/safe-zip.ts";
 import { wireChangesProblem } from "../../../../shared/abtests/diff.ts";
+import { ONSITE_ENVELOPE_MAX_BYTES } from "../../../../shared/onsite/creative.ts";
 
 export const ENGAGE_DETAIL_QUERY =
   "query getEngageV4($id: ID!) { getEngageV4(id: $id) { id sid name status engageVersion engageType enableABTest trafficMode antiFlicker hasSync baseURL goals { id } versions { id name rate controlGroup terminals { id type status inline } } } }";
@@ -38,6 +42,11 @@ export const PAUSE_MUTATION = "mutation pauseEngageV4($id: ID!) { pauseEngageV4(
 export const DELETE_MUTATION = "mutation deleteEngageV4($id: ID!) { deleteEngageV4(id: $id) { count } }";
 export const STOP_OTHERS_MUTATION = "mutation stopOtherVersionTraffic($input: EngageV4StopOtherVersionTrafficInput!) { stopOtherVersionTraffic(input: $input) }";
 export const PREVIEW_KEY_MUTATION = "mutation previewKey($data: PreviewEngagement!) { previewKey(data: $data) }";
+/** 站内触达的详情：回读核对与「在 Ptengine 里被改过」比对要的字段（engagev4.graphql:40-102） */
+export const ONSITE_DETAIL_QUERY =
+  "query getEngageV4($id: ID!) { getEngageV4(id: $id) { id sid name status engageVersion engageType enableABTest hasSync firstRunTime schedule conditions trigger usergroups { type value } goals { id } versions { id name rate controlGroup terminals { id type status popup stickybar } } } }";
+/** 排期发布（engagev4.graphql saveAndScheduleEngageV4：回 Boolean；开始时间已过时 Ptengine 直接按 RUNNING 发布，engagev4.service.ts:2271-2274） */
+export const SCHEDULE_MUTATION = "mutation saveAndScheduleEngageV4($id: ID!) { saveAndScheduleEngageV4(id: $id) }";
 
 export const V5_PREFIX = "/api/v1/experience";
 export const V5_PATHS = {
@@ -78,6 +87,9 @@ export const v5Page = (baseUrl: string) => {
   const url = pageRuleUrl(baseUrl);
   return { node: "page", scope: "specific", when: [{ type: "CombinedPage", condition: "==", value: url }], pages: [{ matchType: "exact", url }], reason: "", summary: url, matchedCount: 1, matchedSamples: [url] };
 };
+
+/** 站内触达走的是同一个 getEngageV4，多一份固定文档（proxy.ts 两份都认） */
+export const ENGAGE_DETAIL_DOCS = [ENGAGE_DETAIL_QUERY, ONSITE_DETAIL_QUERY];
 
 /** GraphQL 查询的文档核对（内部读） */
 export const ENGAGE_READ_DOCS: Record<string, string> = {
@@ -212,4 +224,94 @@ export function v5BodyProblem(path: string, body: unknown): string | null {
     return isObj(v) && onlyKeys(v, ["changes", "summary", "device"]) && v.device === "both" && !wireChangesProblem(v.changes) ? null : "variant";
   }
   return "path";
+}
+
+// ── 站内触达（计划 Task 29）：POPUP / STICKY_BAR、isABTest: false 的投放记录 ─────────────────────────
+
+/** 出现时机 / 收起 / 频次里 Kumi 会写的条目（shared/onsite/rules.ts startOf / stopOf；SDK validator.ts 认得的那几种） */
+const START_TYPES = ["UserStay", "ScrollMatch", "UserStop", "UserBlur", "ShownByJs"];
+const STOP_TYPES = ["SeenTimes", "CloseTimes", "ClickButton", "FormSubmitted"];
+/** 条件人群的条目类型（shared/onsite/rules.ts v4Condition） */
+const CONDITION_TYPES = ["visitType", "sourceType", "utmSource", "utmMedium", "utmCampaign", "entryPage", "terminalType", "country"];
+const WHEN_CONDITIONS = ["==", "[()]", "[(", "![()]"];
+const LAYOUT_KEYS = ["code", "popupHasError", "popupHasForm", "popupId", "popupName", "trigger", "widgetLayout", "widgets"];
+
+const strOk = (v: unknown, max: number) => typeof v === "string" && v.length <= max;
+function whenProblem(w: unknown): boolean {
+  if (!isObj(w) || !onlyKeys(w, ["type", "condition", "value"]) || (w.type !== "URL" && w.type !== "CombinedPage") || !WHEN_CONDITIONS.includes(String(w.condition))) return true;
+  return !(strOk(w.value, 2048) || (Array.isArray(w.value) && w.value.length >= 1 && w.value.length <= 20 && w.value.every((x) => strOk(x, 2048))));
+}
+function triggerItemsProblem(items: unknown, types: string[]): boolean {
+  return !Array.isArray(items) || items.length > 4 || !items.every((x) => isObj(x) && onlyKeys(x, ["type", "value", "condition"]) && types.includes(String(x.type)) && typeof x.condition === "string" && (typeof x.value === "string" || typeof x.value === "number" || typeof x.value === "boolean"));
+}
+/** 一份弹窗信封（shared/onsite/creative.ts、server/onsite/envelope.ts 的 PopupLayout）：键锁步、没有脚本 / 事件属性、不超过大小上限 */
+function layoutProblem(l: unknown): boolean {
+  if (!isObj(l) || !onlyKeys(l, LAYOUT_KEYS) || !strOk(l.popupId, 80) || !strOk(l.popupName, 200) || !Array.isArray(l.widgets) || l.widgets.length !== 1) return true;
+  const w = l.widgets[0];
+  if (!isObj(w) || !isObj(w.widgetNodes) || !onlyKeys(w.widgetNodes, ["html", "css", "commonStyle"]) || w.widgetNodes.commonStyle !== "" || typeof w.widgetNodes.html !== "string" || typeof w.widgetNodes.css !== "string") return true;
+  // i18n-ignore：结构 · 脚本标签与事件属性（与语言无关；命中的信封不往外写）
+  if (/<script\b/i.test(w.widgetNodes.html) || /\son[a-z]+\s*=/i.test(w.widgetNodes.html)) return true;
+  if (Array.isArray(l.code) && l.code.some((c) => isObj(c) && typeof c.code === "string" && c.code.trim() !== "")) return true;
+  return Buffer.byteLength(JSON.stringify(l)) > ONSITE_ENVELOPE_MAX_BYTES;
+}
+/** 投放字段：页面规则、人群、触发、排期（Kumi 写法：shared/onsite/rules.ts engageTargeting） */
+function onsiteTargetingProblem(i: Record<string, unknown>): string | null {
+  if (!Array.isArray(i.conditions) || !i.conditions.length || i.conditions.length > 20 || !i.conditions.every((c) => isObj(c) && onlyKeys(c, ["when"]) && Array.isArray(c.when) && c.when.length >= 1 && c.when.length <= 2 && !c.when.some(whenProblem))) return "conditions";
+  if (!Array.isArray(i.usergroups) || i.usergroups.length > 8) return "audience";
+  for (const g of i.usergroups) {
+    if (!isObj(g) || !onlyKeys(g, ["type", "value"])) return "audience";
+    if (g.type === "USER_GROUP" && Array.isArray(g.value) && g.value.length === 1 && strOk(g.value[0], 64)) continue;
+    if (g.type === "CONDITION" && isObj(g.value) && CONDITION_TYPES.includes(String(g.value.type)) && typeof g.value.uuid === "string" && g.value.uuid.startsWith("kumi-cond-")) continue;
+    return "audience";
+  }
+  const t = i.trigger;
+  if (!isObj(t) || !onlyKeys(t, ["start", "stop", "frequency"]) || triggerItemsProblem(t.start, START_TYPES) || triggerItemsProblem(t.stop, STOP_TYPES)) return "trigger";
+  const f = t.frequency;
+  if (!isObj(f) || !((f.type === "default" && onlyKeys(f, ["type"])) || (f.type === "session" && f.times === 1 && onlyKeys(f, ["type", "times"])))) return "frequency";
+  const sch = i.schedule;
+  if (!Array.isArray(sch) || sch.length !== 1 || !isObj(sch[0]) || !Array.isArray(sch[0].versionData) || sch[0].versionData.length !== 1 || !isObj(sch[0].versionData[0]) || sch[0].versionData[0].type !== "Dater") return "schedule";
+  return null;
+}
+/** 版本：恰好一个、不是对照组、流量 1；两个终端（PC 2 / 手机 1），各放一份弹窗信封（关着的一端也带上，开关在 status） */
+function onsiteVersionsProblem(versions: unknown): string | null {
+  if (!Array.isArray(versions) || versions.length !== 1) return "versions";
+  const v = versions[0];
+  if (!isObj(v) || !onlyKeys(v, ["id", "name", "rate", "controlGroup", "terminals"]) || !isId(v.id) || !strOk(v.name, 120) || v.rate !== 1 || v.controlGroup !== false || !Array.isArray(v.terminals) || v.terminals.length !== 2) return "version";
+  const types = new Set<unknown>();
+  for (const t of v.terminals) {
+    if (!isObj(t) || !onlyKeys(t, ["id", "type", "status", "popup", "engageVersionID"]) || !isId(t.id) || (t.type !== 1 && t.type !== 2) || (t.status !== 0 && t.status !== 1) || t.engageVersionID !== v.id) return "terminal";
+    if (!Array.isArray(t.popup) || t.popup.length !== 1 || layoutProblem(t.popup[0])) return "popup";
+    types.add(t.type);
+  }
+  return types.size === 2 ? null : "terminal_types";
+}
+const ONSITE_TYPES = ["POPUP", "STICKY_BAR"];
+const ONSITE_CREATE_KEYS = ["id", "name", "engageType", "isABTest", "engageVersion", "schedule", "conditions", "usergroups", "trigger", "versions", "templateSource", "antiFlicker"];
+const ONSITE_UPDATE_KEYS = ["id", "name", "engageType", "schedule", "conditions", "usergroups", "trigger", "versions", "goals"];
+
+/**
+ * 站内触达写的正文检查（proxy.ts 用途 onsite 的内部写）：文档逐字、变量只有这些；建 / 改只收 Kumi 会写的字段——
+ * 类型 POPUP / STICKY_BAR、不开 A/B、4.0、一个版本两个终端各一份信封（没有脚本、不超 128KB）、页面规则 / 人群 / 触发 / 排期是 Kumi 的写法。有问题返回说明。
+ */
+export function onsiteMutationProblem(query: string, variables: Record<string, unknown>): string | null {
+  const keys = Object.keys(variables);
+  const one = (k: string) => keys.length === 1 && keys[0] === k;
+  if (query === PUBLISH_MUTATION || query === PAUSE_MUTATION || query === DELETE_MUTATION || query === SCHEDULE_MUTATION) return one("id") && isId(variables.id) ? null : "id";
+  if (query === V4_CREATE_MUTATION) {
+    const i = variables.input;
+    if (!one("input") || !isObj(i)) return "input";
+    if (!onlyKeys(i, ONSITE_CREATE_KEYS)) return "field";
+    if (!isId(i.id) || typeof i.name !== "string" || !i.name.trim() || i.name.length > 250 || !ONSITE_TYPES.includes(String(i.engageType)) || i.isABTest !== false || i.engageVersion !== "4.0" || i.antiFlicker !== false) return "basic";
+    if (!isObj(i.templateSource) || Object.keys(i.templateSource).length) return "template";
+    return onsiteTargetingProblem(i) ?? onsiteVersionsProblem(i.versions);
+  }
+  if (query === V4_UPDATE_MUTATION) {
+    if (!one("gzipBase64Input")) return "variables";
+    const i = decodeGzipBase64(variables.gzipBase64Input);
+    if (!isObj(i) || !onlyKeys(i, ONSITE_UPDATE_KEYS) || !isId(i.id)) return "input";
+    if (!ONSITE_TYPES.includes(String(i.engageType)) || typeof i.name !== "string" || !i.name.trim() || i.name.length > 250) return "basic";
+    if (i.goals !== undefined && !goalsOk(i.goals, ["id", "mode"])) return "goals";
+    return onsiteTargetingProblem(i) ?? onsiteVersionsProblem(i.versions);
+  }
+  return "document";
 }

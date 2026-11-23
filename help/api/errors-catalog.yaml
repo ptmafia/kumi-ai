@@ -5621,3 +5621,471 @@
     zh: "换个位置（顶部 / 底部），或先停掉占位的那一条。"
     en: "Pick the other position (top / bottom), or stop the one occupying it."
     ja: "別の位置（上部 / 下部）にするか、先に配信中のものを停止してください。"
+- code: onsite_plan_campaign_limit
+  kind: api
+  status: 409
+  source: server/integrations/ptengine/engage/onsite.ts
+  troubleshoot: null
+  meaning:
+    zh: "档案的 Ptengine 套餐里施策数已经用满（或不含站内触达）：Ptengine 建 / 改投放记录时回了 PTX_PACKAGE_LIMIT_ERROR。前提检查里同名原因码在还没建记录时提前给出。"
+    en: "The profile's Ptengine plan has used up its campaigns (or doesn't include on-site messaging): Ptengine answered PTX_PACKAGE_LIMIT_ERROR when creating / changing the delivery record. Prerequisites report the same code earlier when no record exists yet."
+    ja: "プロファイルの Ptengine プランで施策数の上限に達しています（または Web 接客が含まれていません）。配信記録の作成・変更時に Ptengine が PTX_PACKAGE_LIMIT_ERROR を返しました。記録がまだない場合は前提チェックでも同じコードを先に示します。"
+  action:
+    zh: "在 Ptengine 升级套餐或停掉不用的施策，再重新检查、重试。"
+    en: "Upgrade the plan or stop unused campaigns in Ptengine, then recheck and retry."
+    ja: "Ptengine でプランをアップグレードするか、使っていない施策を停止してから再チェック・再試行してください。"
+- code: onsite_engage_forbidden
+  kind: api
+  status: 403
+  source: server/integrations/ptengine/engage/onsite.ts
+  troubleshoot: null
+  meaning:
+    zh: "你在 Ptengine 档案里的角色不能发布 / 停止站内触达（要 Owner、Admin 或 Publisher）。"
+    en: "Your role in the Ptengine profile can't publish / stop on-site messages (needs Owner, Admin or Publisher)."
+    ja: "Ptengine プロファイルでのロールでは Web 接客を公開・停止できません（Owner、Admin、Publisher が必要）。"
+  action:
+    zh: "请档案的管理者在 Ptengine 里给你相应角色，或请有权限的人操作。"
+    en: "Ask the profile's admin to grant you a suitable role in Ptengine, or have someone with access do it."
+    ja: "プロファイルの管理者に Ptengine で適切なロールを付与してもらうか、権限のある人に操作を依頼してください。"
+- code: onsite_engage_not_found
+  kind: api
+  status: 404
+  source: server/integrations/ptengine/engage/onsite.ts
+  troubleshoot: null
+  meaning:
+    zh: "Ptengine 档案里找不到这条站内触达的投放记录（可能在 Ptengine 里被删了）。同步时遇到会把这条转成已停止并写明原因。"
+    en: "The on-site message's delivery record wasn't found in the Ptengine profile (it may have been deleted in Ptengine). Sync turns the message stopped with that reason."
+    ja: "Ptengine プロファイルにこの Web 接客の配信記録が見つかりません（Ptengine で削除された可能性があります）。同期時は停止中にして理由を記録します。"
+  action:
+    zh: "确认 Ptengine 里的情况；要再投放就重新发布（会建新的记录）。"
+    en: "Check the state in Ptengine; to deliver again, publish again (a new record is created)."
+    ja: "Ptengine の状況を確認してください。再度配信する場合はもう一度公開します（新しい記録を作成します）。"
+- code: onsite_engage_unavailable
+  kind: api
+  status: 502
+  source: server/integrations/ptengine/engage/onsite.ts
+  troubleshoot: null
+  meaning:
+    zh: "Ptengine 这次没有完成这一步（5xx、超时、限流或回答不完整）。编排停在这一步，访客看到的不受影响。"
+    en: "Ptengine didn't complete this step this time (5xx, timeout, rate limit or incomplete reply). The orchestration stopped at this step; what visitors see is unaffected."
+    ja: "今回は Ptengine がこのステップを完了しませんでした（5xx、タイムアウト、レート制限、応答不完全）。処理はこのステップで止まり、訪問者への表示には影響しません。"
+  action:
+    zh: "稍后点「重试」，从这一步接着做（不会重复建）。"
+    en: "Click Retry later; it resumes from this step without creating duplicates."
+    ja: "しばらくしてから「再試行」を押してください。このステップから続行し、重複は作成しません。"
+- code: onsite_engage_rejected
+  kind: api
+  status: 409
+  source: server/integrations/ptengine/engage/onsite.ts
+  troubleshoot: null
+  meaning:
+    zh: "Ptengine 没有接受这一步（details.ptengineCode / message 是 Ptengine 的原因）。"
+    en: "Ptengine rejected this step (details.ptengineCode / message carry Ptengine's reason)."
+    ja: "Ptengine がこのステップを受け付けませんでした（details.ptengineCode / message が Ptengine 側の理由です）。"
+  action:
+    zh: "按原因处理后重试；处理不了的联系平台管理员。"
+    en: "Fix per the reason and retry; contact a platform admin if you can't."
+    ja: "理由に沿って対応してから再試行してください。対応できない場合はプラットフォーム管理者に連絡してください。"
+- code: onsite_engage_mismatch
+  kind: api
+  status: 409
+  source: server/integrations/ptengine/engage/onsite.ts
+  troubleshoot: null
+  meaning:
+    zh: "Ptengine 里的投放记录和 Kumi 记着的对不上（档案、记录 id、回包），为避免写错没有写入。"
+    en: "The Ptengine delivery record doesn't match what Kumi has (profile, record id, reply), so nothing was written to avoid a wrong write."
+    ja: "Ptengine の配信記録が Kumi の記録と一致しない（プロファイル、記録 ID、応答）ため、誤った書き込みを避けて何も書き込みませんでした。"
+  action:
+    zh: "刷新后重试；反复出现请联系平台管理员。"
+    en: "Refresh and retry; contact a platform admin if it keeps happening."
+    ja: "再読み込みしてから再試行してください。繰り返す場合はプラットフォーム管理者に連絡してください。"
+- code: onsite_v5_unavailable
+  kind: api
+  status: 409
+  source: server/integrations/ptengine/engage/onsite.ts
+  troubleshoot: null
+  meaning:
+    zh: "Ptengine 5.0 还不能建不带对照组的站内触达（PQ-22 / PQ-23），Kumi 不用「对照组 0%」冒充纯投放。"
+    en: "Ptengine 5.0 can't yet create on-site messages without a control group (PQ-22 / PQ-23), and Kumi won't fake pure delivery with a 0% control group."
+    ja: "Ptengine 5.0 ではまだコントロールグループのない Web 接客を作成できません（PQ-22 / PQ-23）。Kumi は「コントロール 0%」で純粋な配信を装いません。"
+  action:
+    zh: "关掉 PTENGINE_ONSITE_V5（默认关），按 4.0 发布。"
+    en: "Turn PTENGINE_ONSITE_V5 off (default) to publish via 4.0."
+    ja: "PTENGINE_ONSITE_V5 をオフ（既定）にして 4.0 で公開してください。"
+- code: onsite_engage_missing
+  kind: api
+  status: 409
+  source: server/integrations/ptengine/engage/onsite.ts
+  troubleshoot: null
+  meaning:
+    zh: "这条站内触达还没有在 Ptengine 里建投放记录，不能做依赖记录的这一步。"
+    en: "This on-site message has no delivery record in Ptengine yet, so this record-dependent step can't run."
+    ja: "この Web 接客はまだ Ptengine に配信記録がないため、記録が必要なこのステップは実行できません。"
+  action:
+    zh: "先发布。"
+    en: "Publish first."
+    ja: "先に公開してください。"
+- code: onsite_schedule_rejected
+  kind: api
+  status: 409
+  source: server/integrations/ptengine/engage/onsite.ts
+  troubleshoot: null
+  meaning:
+    zh: "Ptengine 没有接受排期发布（saveAndScheduleEngageV4 回 false：开始 / 结束时间不对，或弹窗内容缺了）。"
+    en: "Ptengine didn't accept the scheduled publish (saveAndScheduleEngageV4 returned false: wrong start / end time, or missing popup content)."
+    ja: "Ptengine が予約公開を受け付けませんでした（saveAndScheduleEngageV4 が false：開始・終了時刻が正しくないか、ポップアップの内容が不足）。"
+  action:
+    zh: "在「投放」里检查排期后重试。"
+    en: "Check the schedule under Delivery, then retry."
+    ja: "「配信」でスケジュールを確認してから再試行してください。"
+- code: onsite_engage_live
+  kind: api
+  status: 409
+  source: server/integrations/ptengine/engage/onsite.ts
+  troubleshoot: null
+  meaning:
+    zh: "要删的 Ptengine 记录还在投放（只删草稿 / 已停止的）。"
+    en: "The Ptengine record to delete is still delivering (only drafts / stopped records are deleted)."
+    ja: "削除しようとした Ptengine の記録はまだ配信中です（下書き・停止中の記録のみ削除します）。"
+  action:
+    zh: "先停止，再删除。"
+    en: "Stop it first, then delete."
+    ja: "先に停止してから削除してください。"
+- code: ptengine_onsite_write_off
+  kind: api
+  status: 409
+  source: server/integrations/ptengine/proxy.ts
+  troubleshoot: null
+  meaning:
+    zh: "这个 Kumi 还没打开「发布站内触达到 Ptengine」（开关 PTENGINE_ONSITE_WRITE 关着），没有调用 Ptengine 的任何写接口。"
+    en: "Publishing on-site messages to Ptengine isn't turned on for this Kumi (PTENGINE_ONSITE_WRITE is off); no Ptengine write endpoint was called."
+    ja: "この Kumi では「Web 接客を Ptengine に公開」がまだ有効になっていません（PTENGINE_ONSITE_WRITE がオフ）。Ptengine の書き込み API は一切呼び出していません。"
+  action:
+    zh: "请平台管理员按上线清单在测试环境验证后打开开关；在此之前可以编辑草稿。"
+    en: "Ask a platform admin to turn the switch on after verifying in the test environment per the launch checklist. Until then you can still edit drafts."
+    ja: "リリースチェックリストに沿ってテスト環境で検証したうえで、プラットフォーム管理者にスイッチを有効にしてもらってください。それまでも下書きは編集できます。"
+- code: onsite_busy
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "这条站内触达正在发布 / 更新投放 / 停止（或刚被别处改了），这一步现在不能做；发布与更新进行中也不能改创意。"
+    en: "This on-site message is being published / updated / stopped (or was just changed elsewhere), so this can't run now; the creative can't be edited during a publish or update."
+    ja: "この Web 接客は公開・配信の更新・停止の途中（または別の場所で変更された直後）のため、今はこの操作ができません。公開・更新の間はクリエイティブも編集できません。"
+  action:
+    zh: "等这一次做完（看进度）再操作。"
+    en: "Wait for it to finish (see progress), then try again."
+    ja: "完了を待って（進捗を確認して）から操作してください。"
+- code: onsite_goal_gone
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "投放规则里选的 Ptengine 转化目标在档案里已经不在了。"
+    en: "The Ptengine conversion goal chosen in the rules no longer exists in the profile."
+    ja: "ルールで選んだ Ptengine のコンバージョン目標がプロファイルにもうありません。"
+  action:
+    zh: "在「投放」里重新选目标。"
+    en: "Choose the goal again under Delivery."
+    ja: "「配信」で目標を選び直してください。"
+- code: onsite_goal_unmapped
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "目标是 Kumi 表单提交，但档案里没有以事件 kumi_form_submit 触发的转化目标（4.0 记录只能绑档案的目标）。details.goals 是可改选的已有目标。"
+    en: "The goal is Kumi form submission, but the profile has no conversion goal triggered by event kumi_form_submit (4.0 records only bind profile goals). details.goals lists existing goals to pick from."
+    ja: "目標が Kumi フォーム送信ですが、プロファイルにイベント kumi_form_submit で計測する目標がありません（4.0 の記録はプロファイルの目標のみ紐づけ可能）。details.goals は選び直せる既存の目標です。"
+  action:
+    zh: "在 Ptengine 建一个这样的目标，或在「投放」里换成已有目标。"
+    en: "Create such a goal in Ptengine, or switch to an existing goal under Delivery."
+    ja: "Ptengine で該当する目標を作成するか、「配信」で既存の目標に切り替えてください。"
+- code: onsite_revert_unavailable
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "找不到上一次生效的完整内容，放弃更新时没法把 Ptengine 恢复过去。"
+    en: "The last live content can't be found, so discarding the update can't restore Ptengine."
+    ja: "前回反映された内容が見つからないため、更新の取り消しで Ptengine を元に戻せません。"
+  action:
+    zh: "重试这次更新，或停止这条站内触达。"
+    en: "Retry this update, or stop the on-site message."
+    ja: "今回の更新を再試行するか、この Web 接客を停止してください。"
+- code: onsite_plan_changed
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "确认之后、开始之前，确认卡上的内容变了（创意修订号、人群、规则或名称），不按旧卡执行。details.plan 是新的确认卡。"
+    en: "Between confirming and starting, the card changed (creative revision, audience, rules or name), so Kumi didn't run from the old card. details.plan is the new card."
+    ja: "確定してから開始するまでに、カードの内容（クリエイティブの版、オーディエンス、ルール、名前）が変わったため、古いカードでは実行しませんでした。details.plan が新しい確認カードです。"
+  action:
+    zh: "看一遍新的确认卡，再用它的 fingerprint 确认。"
+    en: "Review the new card and confirm with its fingerprint."
+    ja: "新しい確認カードを確認し、その fingerprint で確定してください。"
+- code: onsite_creative_empty
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "还没有写创意（弹窗还是空白骨架），不发布。"
+    en: "No creative yet (the popup is still the blank skeleton), so it isn't published."
+    ja: "クリエイティブがまだありません（ポップアップが空のひな形のまま）のため、公開しません。"
+  action:
+    zh: "在编辑器里写好弹窗内容，或让 AI 生成草稿。"
+    en: "Write the popup content in the editor, or let AI draft it."
+    ja: "エディタでポップアップの内容を作成するか、AI に下書きを作らせてください。"
+- code: onsite_creative_blocked
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "弹窗没通过发布前检查（details.items 是阻止项：大小上限、外链图片、脚本、关闭按钮、组件集、手机全屏遮罩……）。"
+    en: "The popup failed the pre-publish check (details.items lists blockers: size limit, external images, scripts, close button, component set, full-screen mobile mask…)."
+    ja: "ポップアップが公開前チェックを通過していません（details.items が阻止項目：サイズ上限、外部画像、スクリプト、閉じるボタン、コンポーネント、スマホの全画面マスク…）。"
+  action:
+    zh: "在编辑器的「检查」里逐项处理。"
+    en: "Fix each item under Check in the editor."
+    ja: "エディタの「チェック」で各項目に対応してください。"
+- code: onsite_login_required
+  kind: api
+  status: 403
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "发布、更新投放、停止站内触达要登录 Kumi 使用，不接受 API Key（会写 Ptengine）。"
+    en: "Publishing, updating and stopping on-site messages require signing in to Kumi; API keys aren't accepted (these write to Ptengine)."
+    ja: "Web 接客の公開・配信の更新・停止には Kumi へのログインが必要で、API キーは使えません（Ptengine に書き込むため）。"
+  action:
+    zh: "登录后在界面或对话里操作。"
+    en: "Sign in and do it from the UI or a conversation."
+    ja: "ログインして画面または会話から操作してください。"
+- code: onsite_batch_invalid
+  kind: api
+  status: 400
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "一次发布要列 1–10 条不同的站内触达。"
+    en: "A batch publish must list 1–10 distinct on-site messages."
+    ja: "一度の公開では異なる Web 接客を 1〜10 件指定してください。"
+  action:
+    zh: "改 ids 后重试。"
+    en: "Fix ids and retry."
+    ja: "ids を修正して再試行してください。"
+- code: onsite_not_draft
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "这条已经在投放（或已排期），不能再「发布」。"
+    en: "This one is already live (or scheduled), so it can't be published again."
+    ja: "この配信はすでに配信中（または予約中）のため、再度公開できません。"
+  action:
+    zh: "改动走「更新投放」；要停就「停止」。"
+    en: "Deliver changes with Update delivery; use Stop to stop it."
+    ja: "変更は「配信を更新」で、止めるには「停止」を使ってください。"
+- code: onsite_job_pending
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "上一次的发布 / 更新 / 停止停在了某一步，先处理它再做别的。"
+    en: "The last publish / update / stop stopped at a step; handle it before doing anything else."
+    ja: "前回の公開・更新・停止が途中で止まっています。先にそれに対応してください。"
+  action:
+    zh: "在进度里重试或放弃。"
+    en: "Retry or discard from the progress view."
+    ja: "進捗から再試行するか取り消してください。"
+- code: onsite_not_live
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "这条现在没有在投放（草稿 / 已停止），不能更新投放或停止。"
+    en: "This one isn't live right now (draft / stopped), so it can't be updated or stopped."
+    ja: "この配信は現在配信されていない（下書き・停止中）ため、更新・停止できません。"
+  action:
+    zh: "草稿与已停止的直接改，然后发布。"
+    en: "Edit drafts and stopped ones directly, then publish."
+    ja: "下書き・停止中のものは直接編集してから公開してください。"
+- code: onsite_no_changes
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "提议的和正在投放的一样，没有要更新的。"
+    en: "What's proposed is the same as what's live; there's nothing to update."
+    ja: "提案内容が配信中の内容と同じため、更新するものがありません。"
+  action:
+    zh: "先改创意或投放设置，再更新投放。"
+    en: "Change the creative or delivery settings first, then update."
+    ja: "先にクリエイティブや配信設定を変更してから更新してください。"
+- code: onsite_profile_no_edit
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "你对这条所属的 Ptengine 档案没有编辑权限，写 Ptengine 需要它（确认卡上的阻止项）。"
+    en: "You don't have edit access to this message's Ptengine profile, which writing to Ptengine requires (a blocker on the card)."
+    ja: "この配信の Ptengine プロファイルの編集権限がありません。Ptengine への書き込みに必要です（確認カードの阻止項目）。"
+  action:
+    zh: "请档案的所有者共享编辑权限，或请有权限的人操作。"
+    en: "Ask the profile owner to share edit access, or have someone with access do it."
+    ja: "プロファイルの所有者に編集権限を共有してもらうか、権限のある人に依頼してください。"
+- code: onsite_blocked
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "确认卡上有阻止项，没有开始。details.blocking 逐条写了原因。"
+    en: "The card has blockers, so nothing started. details.blocking lists each reason."
+    ja: "確認カードに阻止項目があるため開始しませんでした。details.blocking に理由が一つずつあります。"
+  action:
+    zh: "逐条处理后重新出卡再确认。"
+    en: "Fix each item, open the card again and confirm."
+    ja: "各項目に対応してからカードを開き直して確定してください。"
+- code: onsite_not_failed
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "现在没有停在某一步的发布 / 更新 / 停止，不用重试。"
+    en: "No publish / update / stop is stopped at a step, so there's nothing to retry."
+    ja: "途中で止まっている公開・更新・停止はないため、再試行は不要です。"
+  action:
+    zh: "刷新看最新状态。"
+    en: "Refresh to see the latest state."
+    ja: "再読み込みして最新の状態を確認してください。"
+- code: onsite_cannot_discard
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "现在不能放弃：Ptengine 里其实已经按这一份在投放，或这一步（停止、恢复、重新部署页面）只能重试。"
+    en: "Can't discard now: Ptengine is already delivering this version, or this step (stop, restore, page redeploy) can only be retried."
+    ja: "今は取り消せません：Ptengine ですでにこの内容で配信されているか、このステップ（停止・復元・ページの再デプロイ）は再試行のみ可能です。"
+  action:
+    zh: "点「重试」。"
+    en: "Click Retry."
+    ja: "「再試行」を押してください。"
+- code: onsite_readback_mismatch
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "回读的 Ptengine 记录与 Kumi 写的不一致（details.fields：类型 / 人群 / 页面规则 / 出现时机 / 排期 / 两端信封……），补写一次仍不一致，没有开始投放。"
+    en: "The Ptengine record read back doesn't match what Kumi wrote (details.fields: type / audience / page rules / timing / schedule / both envelopes…), still after one rewrite, so delivery didn't start."
+    ja: "読み戻した Ptengine の記録が Kumi の書き込み内容と一致しません（details.fields：種類・オーディエンス・ページルール・表示タイミング・スケジュール・両端の内容…）。一度書き直しても一致しないため配信を開始していません。"
+  action:
+    zh: "稍后重试；反复出现请联系平台管理员。"
+    en: "Retry later; contact a platform admin if it keeps happening."
+    ja: "しばらくしてから再試行してください。繰り返す場合はプラットフォーム管理者に連絡してください。"
+- code: onsite_publish_not_live
+  kind: api
+  status: 502
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "发布 / 排期之后 Ptengine 里的状态不是投放中 / 已排期（details.status）。"
+    en: "After publishing / scheduling, the Ptengine status isn't live / scheduled (details.status)."
+    ja: "公開・予約の後、Ptengine の状態が配信中・予約中になっていません（details.status）。"
+  action:
+    zh: "稍后重试。"
+    en: "Retry later."
+    ja: "しばらくしてから再試行してください。"
+- code: onsite_pause_not_done
+  kind: api
+  status: 502
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "停止之后回读 Ptengine 仍在投放。"
+    en: "After stopping, Ptengine still reads as delivering."
+    ja: "停止後も Ptengine の状態が配信中のままです。"
+  action:
+    zh: "稍后重试。"
+    en: "Retry later."
+    ja: "しばらくしてから再試行してください。"
+- code: onsite_actor_gone
+  kind: api
+  status: 409
+  source: server/onsite/publish.ts
+  troubleshoot: null
+  meaning:
+    zh: "发起这一步的人已经不在工作空间里，后台不能以他的身份继续。"
+    en: "The person who started this is no longer in the workspace, so the background job can't continue as them."
+    ja: "この操作を開始した人がワークスペースにいないため、バックグラウンド処理を続行できません。"
+  action:
+    zh: "请有编辑权限的人点「重试」（以他的身份接着做）。"
+    en: "Have someone with edit access click Retry (it continues as them)."
+    ja: "編集権限を持つ人が「再試行」を押してください（その人として続行します）。"
+- code: onsite_sync_throttled
+  kind: api
+  status: 429
+  source: server/onsite/sync.ts
+  troubleshoot: null
+  meaning:
+    zh: "刚同步过，同一条每分钟只能手动同步一次（details.retryAfter）。"
+    en: "Just synced; each message can be synced manually once a minute (details.retryAfter)."
+    ja: "同期したばかりです。手動同期は 1 件につき 1 分に 1 回です（details.retryAfter）。"
+  action:
+    zh: "等 retryAfter 秒后再同步。"
+    en: "Sync again after retryAfter seconds."
+    ja: "retryAfter 秒後に再度同期してください。"
+- code: onsite_no_drift
+  kind: api
+  status: 409
+  source: server/onsite/sync.ts
+  troubleshoot: null
+  meaning:
+    zh: "Ptengine 里没有和 Kumi 不一样的地方，不用以 Ptengine 为准更新。"
+    en: "Nothing in Ptengine differs from Kumi, so there's nothing to adopt."
+    ja: "Ptengine と Kumi に違いがないため、Ptengine に合わせる必要はありません。"
+  action:
+    zh: "不用处理。"
+    en: "Nothing to do."
+    ja: "対応は不要です。"
+- code: onsite_drift_unadoptable
+  kind: api
+  status: 409
+  source: server/onsite/sync.ts
+  troubleshoot: null
+  meaning:
+    zh: "在 Ptengine 里的这些改动 Kumi 读不回来（details.fields：弹窗内容、目标、投放结构或认不出的条目），整笔没做。"
+    en: "Kumi can't read back these changes made in Ptengine (details.fields: popup content, goal, delivery structure or unrecognized entries), so nothing was changed."
+    ja: "Ptengine で行われた次の変更は Kumi に読み込めません（details.fields：ポップアップの内容・目標・配信の構成・認識できない項目）。何も変更していません。"
+  action:
+    zh: "用 Kumi 的设置重新发布（更新投放卡），或在 Ptengine 里改回去。"
+    en: "Republish with Kumi's settings (the update card), or change them back in Ptengine."
+    ja: "Kumi の設定で再公開する（更新カード）か、Ptengine で元に戻してください。"
+- code: workspace_onsite_live
+  kind: api
+  status: 409
+  source: server/workspace-delete.ts
+  troubleshoot: null
+  meaning:
+    zh: "工作空间里还有投放中的站内触达（details.items），删了工作空间就没人能停了。"
+    en: "The workspace still has live on-site messages (details.items); once the workspace is deleted, no one could stop them."
+    ja: "ワークスペースに配信中の Web 接客があります（details.items）。ワークスペースを削除すると誰も停止できなくなります。"
+  action:
+    zh: "先停止它们，再删除工作空间。"
+    en: "Stop them first, then delete the workspace."
+    ja: "先に停止してからワークスペースを削除してください。"

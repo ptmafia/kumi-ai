@@ -1,0 +1,348 @@
+/**
+ * 站内触达的 Ptengine 投放记录（计划 docs/superpowers/plans/2026-11-22-ptengine-native.md Task 29；设计 §9.10、§9.17；检查点 CP-18 / CP-19 / CP-21）。
+ * 一条站内触达 = Ptengine 的一条 4.0 体验记录：engageType POPUP（弹窗）/ STICKY_BAR（悬浮条）、isABTest: false、engage_version '4.0'，
+ * 一个版本（不是对照组、流量 1）、两个终端（PC 2 / 手机 1，开关按设备），每个终端的 popup 列表放一份 Kumi 编出的信封（server/onsite/envelope.ts）。
+ * 只读源码依据（Ptengine origin/develop）：
+ * - 建：createEngageV4（engagev4.graphql CreateEngageV4Input；service :160-247：input.id 当主键、isABTest → enableABTest、版本 / 终端 id 已存在时要属于这条，:169）。
+ *   老前端建弹窗 / 悬浮条（ptengine-frontend apps/base/src/pages/experience/store/experience.create.store.ts:179-259、views/editor/useEditor.ts:87-127）：
+ *   不开 A/B 时 versions = [一个版本，rate 1，两个终端都带 popup / stickybar 列表，status 按设备]。
+ * - 悬浮条也落在 terminal.popup（编辑器产物 stickyMode float，见 server/onsite/envelope.ts 头注）；engageType 写 STICKY_BAR，让 Ptengine 的列表认得出是悬浮条——
+ *   SDK 对 POPUP / STICKY_BAR 一样处理：读记录顶层的 trigger（ptengine-sdk src/modules/experience/popup/popup.ts:95-96 hasFrequencyTrigger），
+ *   终端里的 popup / stickybar 两个列表都渲染（experienceRender.ts:74-91），JS 触发按记录 id 监听（validator/validator.ts:157-170 ShownByJs）。
+ * - 改：updateEngageV4（gzip + base64；带 versions 整表替换）。投放中改了不会自己推到投放端（只有 SCHEDULED 会重新同步，service :1882-1903），要再发布一次——
+ *   编排按回读的 hasSync 判断（server/onsite/publish.ts）。
+ * - 发布：publishEngageV4（:1155-1230；publishCheck 要求排期没过期、终端带 popup，:1364-1395）；指定了将来的开始时间走 saveAndScheduleEngageV4（:2243-2295，回 Boolean；
+ *   开始时间已过时直接按 RUNNING 发布）。排期到了由 Ptengine 的定时任务转 RUNNING、结束时间到了 pause（updateEngageV4StatusBySchedule，:2771-2840）。
+ * - 停止：pauseEngageV4（:1434-1500；只停 RUNNING / SCHEDULED；从没跑过的回到 DRAFT，跑过的 PAUSE；恒回 true，回读状态）。
+ * - 删除：deleteEngageV4（软删除；只删 DRAFT / PAUSE 的——投放中的先停止）。
+ * 5.0 建不出不带对照组的纯投放（engagev5/contracts.ts:311 hasControl: true 字面量，PQ-22）、弹窗发布名单为空（PQ-23）：v5 一律拒绝（onsite_v5_unavailable），
+ * 不用「对照组 0%」冒充纯投放。
+ *
+ * 每次调用的前置（不过就零请求）：写先看开关 PTENGINE_ONSITE_WRITE（默认关；proxy.ts 用途 onsite 的每个写字段再挡一次、正文按 onsiteMutationProblem 查）；
+ * 按资产 id 重读 onsite_messages 行，调用方给的 engageId / sid / 档案 / 代际必须一致；档案按调用者的 Kumi 权限读（写 edit、读 view），sid 必须是行上的；
+ * 对已有记录先按档案查列表核对 id 在这个 sid 名下（queryEngageV4ListWithIds）。写都记审计 onsite_message.engage（ok / failed / refused）。
+ */
+import { createHash } from "node:crypto";
+import { gzipSync } from "node:zlib";
+import { ApiError, audit, fail, type Context } from "../../../store";
+import { msg } from "../../../../shared/i18n/index.ts";
+import { repo } from "../../../db/data-source.ts";
+import { OnsiteMessages, type OnsiteMessageRow } from "../../../db/entities.ts";
+import { errorCodeOf } from "../client.ts";
+import { callInternalGraphql, onsiteWriteGate } from "../proxy.ts";
+import { loadProfile, type LoadedProfile } from "../profiles.ts";
+import { DELETE_MUTATION, ENGAGE_ID_RE, ENGAGE_LIST_IDS_QUERY, ONSITE_DETAIL_QUERY, PAUSE_MUTATION, PUBLISH_MUTATION, SCHEDULE_MUTATION, V4_CREATE_MUTATION, V4_UPDATE_MUTATION } from "./wire.ts";
+import type { EngageStatus } from "./common.ts";
+
+/** 调用方手里的这条（onsite_messages 行的这几列）；每次都和库里的比 */
+export type OnsiteEngageTarget = Pick<OnsiteMessageRow, "id" | "engageId" | "sid" | "profileAssetId" | "engageVersion">;
+
+/** 写进 Ptengine 的投放内容（server/onsite/publish.ts specOf 组好：规则翻译 + 两端信封） */
+export type OnsiteRecordInput = {
+  name: string;
+  engageType: "POPUP" | "STICKY_BAR";
+  conditions: unknown[];
+  usergroups: unknown[];
+  trigger: unknown;
+  schedule: unknown[];
+  /** PC 2 / 手机 1：开关与那一端的弹窗信封 */
+  terminals: { type: 1 | 2; status: 0 | 1; layout: unknown }[];
+  goals: { id: string; mode: "impression" }[];
+};
+
+export type OnsiteEngageDetail = {
+  id: string;
+  status: EngageStatus;
+  hasSync: boolean;
+  /** 跑过（firstRunTime 有值）：停止时 Ptengine 记成 PAUSE，没跑过的回到 DRAFT */
+  ran: boolean;
+  engageType: string;
+  engageVersion: string;
+  name: string;
+  conditions: unknown;
+  usergroups: unknown;
+  trigger: unknown;
+  schedule: unknown;
+  goals: string[];
+  /** 版本数、对照组数（Kumi 写的是 1 / 0；多了就是在 Ptengine 里改过） */
+  versions: number;
+  controls: number;
+  terminals: { type: number; status: number; popup: unknown; stickybar: unknown }[];
+};
+
+/** 固定的记录 id（档案 + Kumi 幂等键 → sha256 前 16 字节，按 RFC 4122 标成 v5 形状）；与 A/B 测试的前缀分开 */
+export function onsiteRecordId(sid: string, idemKey: string): string {
+  const b = createHash("sha256").update(`kumi-onsite:${sid}:${idemKey}`).digest().subarray(0, 16);
+  b[6] = (b[6]! & 0x0f) | 0x50;
+  b[8] = (b[8]! & 0x3f) | 0x80;
+  const h = b.toString("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+/** 版本与终端的 id（由记录 id 派生：重写时 id 不变，Ptengine 的报告按版本 id 统计） */
+export const onsiteVersionId = (engageId: string) => onsiteRecordId(engageId, "version");
+const terminalId = (engageId: string, type: number) => onsiteRecordId(engageId, `terminal-${type}`);
+
+const gzipBase64 = (v: unknown): string => gzipSync(Buffer.from(JSON.stringify(v), "utf8")).toString("base64");
+
+// ── 错误 ─────────────────────────────────────────────────────────
+
+/** Ptengine 的回答 → Kumi 的错误（站内触达的说法；形状与 A/B 同一套：平铺 Ptx 异常、errors[].extensions.code、HTTP 状态） */
+export function onsiteEngageError(status: number, json: unknown, p: LoadedProfile): ApiError {
+  const body = json as { message?: unknown; error?: { message?: unknown } } | null;
+  const code = errorCodeOf(json);
+  const message = String(body?.message ?? body?.error?.message ?? "").slice(0, 200);
+  const details = { ptengineCode: code || null, httpStatus: status };
+  // 施策数到上限（CREATE_CAMPAIGN / EDIT_CAMPAIGN，privilege.check.guard.ts:30-40；HTTP 200）：与前提检查同一个原因码
+  if (code === "PTX_PACKAGE_LIMIT_ERROR") return new ApiError(409, msg("Ptengine 档案「{name}」的套餐里施策数已经用满（或不含站内触达）：在 Ptengine 升级套餐或停掉不用的施策后再试"), { params: { name: p.asset.name }, code: "onsite_plan_campaign_limit", details });
+  if (code === "PTX_FORBIDDEN" || code === "FORBIDDEN" || (status === 403 && !code))
+    return new ApiError(403, msg("你在 Ptengine 档案「{name}」里的角色不能做这一步：发布、停止站内触达要 Owner、Admin 或 Publisher"), { params: { name: p.asset.name }, code: "onsite_engage_forbidden", details });
+  if (code === "PTX_PROFILE_ACCESS_DENIED" || code === "PTX_RESOURCE_NOT_FOUND" || status === 404) return new ApiError(404, msg("在 Ptengine 档案「{name}」里找不到这条站内触达的投放记录"), { params: { name: p.asset.name }, code: "onsite_engage_not_found", details });
+  if (status >= 500 || status === 429 || status === 0) return new ApiError(502, msg("Ptengine 这次没有完成这一步，稍后重试"), { code: "onsite_engage_unavailable", details });
+  return new ApiError(409, msg("Ptengine 没有接受这一步（{code}）：{message}"), { params: { code: code || `HTTP ${status}`, message: message || "—" }, code: "onsite_engage_rejected", details: { ...details, message } });
+}
+export const onsiteMismatch = (what: string): ApiError => new ApiError(409, msg("Ptengine 里这条站内触达的投放记录和 Kumi 记着的不一致，已停止，没有写入"), { code: "onsite_engage_mismatch", details: { what } });
+
+async function ogql<T>(ctx: Context, p: LoadedProfile, query: string, variables: Record<string, unknown>, field: string): Promise<T> {
+  const r = await callInternalGraphql(ctx, p, { query, variables }, { purpose: "onsite" });
+  const body = r.json as { data?: Record<string, unknown> | null; errors?: unknown[]; status?: unknown } | null;
+  if (r.status >= 300 || (!!body && (body.status === "error" || !!body.errors?.length))) throw onsiteEngageError(r.status, body, p);
+  if (!body?.data || !(field in body.data)) throw onsiteEngageError(502, body, p);
+  return body.data[field] as T;
+}
+
+const STATUSES: EngageStatus[] = ["DRAFT", "RUNNING", "PAUSE", "SCHEDULED", "DELETED"];
+const asStatus = (v: unknown): EngageStatus => {
+  if (STATUSES.includes(v as EngageStatus)) return v as EngageStatus;
+  throw onsiteMismatch("status");
+};
+
+// ── 前置与审计 ─────────────────────────────────────────────────────
+
+type Op = "write" | "publish" | "schedule" | "pause" | "remove" | "detail" | "status";
+const WRITES = new Set<Op>(["write", "publish", "schedule", "pause", "remove"]);
+
+/** 5.0 建不出纯投放（PQ-22 / PQ-23）：不调任何 5.0 接口 */
+function v5Unavailable(): never {
+  fail(409, "Ptengine 新版（5.0）还不能建不带对照组的站内触达：这条按 4.0 发布，等 Ptengine 开放后再切换", undefined, { code: "onsite_v5_unavailable" });
+}
+
+async function prepare(ctx: Context, t: OnsiteEngageTarget, op: Op): Promise<{ row: OnsiteMessageRow; p: LoadedProfile }> {
+  if (WRITES.has(op)) onsiteWriteGate();
+  const row = await repo(OnsiteMessages).findOneBy({ id: t.id, workspaceId: ctx.workspaceId });
+  if (!row) fail(404, "找不到资产，或资产不属于当前工作空间");
+  if (row!.sid !== t.sid || row!.profileAssetId !== t.profileAssetId || (row!.engageVersion ?? null) !== (t.engageVersion ?? null) || (row!.engageId ?? null) !== (t.engageId ?? null)) throw onsiteMismatch("asset_record");
+  if (row!.engageVersion === "v5") v5Unavailable();
+  const p = await loadProfile(ctx, row!.profileAssetId, WRITES.has(op) ? "edit" : "view");
+  if (p.row.sid !== row!.sid) throw onsiteMismatch("sid");
+  return { row: row!, p };
+}
+
+async function owns(ctx: Context, p: LoadedProfile, id: string): Promise<boolean> {
+  const list = await ogql<{ engageConfig?: { id?: unknown } }[] | null>(ctx, p, ENGAGE_LIST_IDS_QUERY, { profileId: p.row.sid, engageIdList: [id] }, "queryEngageV4ListWithIds");
+  return (Array.isArray(list) ? list : []).some((x) => x?.engageConfig?.id === id);
+}
+
+async function owned(ctx: Context, row: OnsiteMessageRow, p: LoadedProfile): Promise<string> {
+  const id = row.engageId;
+  if (!id) fail(409, "这条站内触达还没有在 Ptengine 里建投放记录", undefined, { code: "onsite_engage_missing" });
+  if (!ENGAGE_ID_RE.test(id!)) throw onsiteMismatch("engage_id");
+  if (!(await owns(ctx, p, id!))) throw new ApiError(404, msg("在 Ptengine 档案「{name}」里找不到这条站内触达的投放记录"), { params: { name: p.asset.name }, code: "onsite_engage_not_found", details: { what: "not_in_profile" } });
+  return id!;
+}
+
+const AUDITED = new WeakSet<object>();
+const errCode = (e: unknown) => (e instanceof ApiError ? e.code : "error");
+
+async function audited<T>(ctx: Context, t: OnsiteEngageTarget, op: Op, run: () => Promise<T>, extra: (r: T) => Record<string, unknown> = () => ({})): Promise<T> {
+  const base = { op, sid: t.sid, profileAssetId: t.profileAssetId, engageId: t.engageId };
+  try {
+    const r = await run();
+    await audit(ctx, "onsite_message.engage", t.id, { ...base, result: "ok", ...extra(r) });
+    return r;
+  } catch (e) {
+    await audit(ctx, "onsite_message.engage", t.id, { ...base, result: "failed", code: errCode(e), ptengineCode: e instanceof ApiError ? ((e.details as { ptengineCode?: unknown } | undefined)?.ptengineCode ?? null) : null });
+    if (e && typeof e === "object") AUDITED.add(e);
+    throw e;
+  }
+}
+/** 写的入口：前置没过（开关、记录对不上、5.0、归属……）也记审计 refused，照样抛 */
+async function writeOp<T>(ctx: Context, t: OnsiteEngageTarget, op: Op, run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (e) {
+    if (!(e && typeof e === "object" && AUDITED.has(e))) await audit(ctx, "onsite_message.engage", String(t.id ?? ""), { op, sid: t.sid, profileAssetId: t.profileAssetId, engageId: t.engageId ?? null, result: "refused", code: errCode(e) });
+    throw e;
+  }
+}
+
+// ── 读 ─────────────────────────────────────────────────────────
+
+type RawEngage = {
+  id?: unknown; sid?: unknown; name?: unknown; status?: unknown; engageVersion?: unknown; engageType?: unknown; enableABTest?: unknown; hasSync?: unknown; firstRunTime?: unknown;
+  schedule?: unknown; conditions?: unknown; trigger?: unknown; usergroups?: unknown; goals?: { id?: unknown }[];
+  versions?: { controlGroup?: unknown; terminals?: { type?: unknown; status?: unknown; popup?: unknown; stickybar?: unknown }[] }[];
+};
+
+async function rawDetail(ctx: Context, p: LoadedProfile, id: string): Promise<OnsiteEngageDetail> {
+  const e = await ogql<RawEngage | null>(ctx, p, ONSITE_DETAIL_QUERY, { id }, "getEngageV4");
+  if (!e || e.id !== id || e.sid !== p.row.sid || e.engageVersion !== "4.0" || !Array.isArray(e.versions)) throw onsiteMismatch("detail");
+  const versions = e.versions.filter(Boolean);
+  const main = versions.find((v) => v.controlGroup !== true);
+  return {
+    id,
+    status: asStatus(e.status),
+    hasSync: e.hasSync !== false,
+    ran: e.firstRunTime !== null && e.firstRunTime !== undefined && e.firstRunTime !== "" && e.firstRunTime !== 0,
+    engageType: String(e.engageType ?? ""),
+    engageVersion: String(e.engageVersion),
+    name: String(e.name ?? ""),
+    conditions: e.conditions ?? null,
+    usergroups: e.usergroups ?? [],
+    trigger: e.trigger ?? null,
+    schedule: e.schedule ?? null,
+    goals: (e.goals ?? []).map((g) => String(g?.id ?? "")).filter(Boolean),
+    versions: versions.length,
+    controls: versions.filter((v) => v.controlGroup === true).length,
+    terminals: (main?.terminals ?? []).map((t) => ({ type: Number(t?.type), status: Number(t?.status), popup: t?.popup ?? null, stickybar: t?.stickybar ?? null })),
+  };
+}
+
+/** 详情（回读核对、同步状态、「在 Ptengine 里被改过」比对）；在 Ptengine 里被删了 → 404 onsite_engage_not_found */
+export async function detail(ctx: Context, t: OnsiteEngageTarget): Promise<OnsiteEngageDetail> {
+  const { row, p } = await prepare(ctx, t, "detail");
+  return rawDetail(ctx, p, await owned(ctx, row, p));
+}
+
+/** 按幂等键问「建没建成」（建记录那一步超时 / 进程中断后找回） */
+export async function status(ctx: Context, t: OnsiteEngageTarget, idemKey: string): Promise<{ state: "done"; engageId: string } | { state: "none" }> {
+  const { p } = await prepare(ctx, t, "status");
+  const id = onsiteRecordId(p.row.sid, idemKey);
+  return (await owns(ctx, p, id)) ? { state: "done", engageId: id } : { state: "none" };
+}
+
+// ── 写 ─────────────────────────────────────────────────────────
+
+function versionsOf(engageId: string, input: OnsiteRecordInput): unknown[] {
+  const vid = onsiteVersionId(engageId);
+  return [{ id: vid, name: "Kumi", rate: 1, controlGroup: false, terminals: input.terminals.map((x) => ({ id: terminalId(engageId, x.type), type: x.type, status: x.status, popup: [x.layout], engageVersionID: vid })) }];
+}
+
+/**
+ * 建或整份重写这条的投放记录（草稿状态写进 Ptengine；不发布）：还没有记录 → 按幂等键算出固定 id，先按 id 查在不在（重试不多建），不在才 createEngageV4；
+ * 然后 updateEngageV4 把全部投放内容（含目标）写一遍——重放、补写、更新投放都走这一条（结果一样）。返回记录 id 与这次是不是新建的。
+ * 已在 Ptengine 里被改过的也照样盖回（人已经在确认卡上确认了用 Kumi 的设置）。
+ */
+export async function write(ctx: Context, t: OnsiteEngageTarget, idemKey: string | null, input: OnsiteRecordInput): Promise<{ engageId: string; created: boolean }> {
+  return writeOp(ctx, t, "write", async () => {
+    const { row, p } = await prepare(ctx, t, "write");
+    let id: string;
+    let created = false;
+    if (row.engageId) id = await owned(ctx, row, p);
+    else {
+      if (!idemKey) fail(409, "这次发布没有幂等键", undefined, { code: "onsite_idem_missing" });
+      id = onsiteRecordId(p.row.sid, idemKey!);
+      if (!(await owns(ctx, p, id))) {
+        await audited(ctx, t, "write", async () => {
+          const made = await ogql<{ id?: unknown; sid?: unknown; engageVersion?: unknown } | null>(
+            ctx,
+            p,
+            V4_CREATE_MUTATION,
+            {
+              input: {
+                id,
+                name: input.name,
+                engageType: input.engageType,
+                isABTest: false,
+                engageVersion: "4.0",
+                schedule: input.schedule,
+                conditions: input.conditions,
+                usergroups: input.usergroups,
+                trigger: input.trigger,
+                versions: versionsOf(id, input),
+                templateSource: {},
+                antiFlicker: false,
+              },
+            },
+            "createEngageV4",
+          );
+          if (!made || made.id !== id || made.sid !== p.row.sid || made.engageVersion !== "4.0") throw onsiteMismatch("created");
+        }, () => ({ engageId: id, created: true }));
+        created = true;
+      }
+    }
+    // create 不收目标；整份再写一遍（重放 / 补写 / 更新投放同一条）
+    await audited(ctx, { ...t, engageId: id }, "write", async () => {
+      const ok = await ogql<boolean>(
+        ctx,
+        p,
+        V4_UPDATE_MUTATION,
+        { gzipBase64Input: gzipBase64({ id, name: input.name, engageType: input.engageType, schedule: input.schedule, conditions: input.conditions, usergroups: input.usergroups, trigger: input.trigger, versions: versionsOf(id, input), goals: input.goals }) },
+        "updateEngageV4",
+      );
+      if (ok !== true) throw onsiteMismatch("update");
+    }, () => ({ engageId: id }));
+    return { engageId: id, created };
+  });
+}
+
+/** 开始投放（publishEngageV4，回读状态） */
+export async function publish(ctx: Context, t: OnsiteEngageTarget): Promise<{ status: EngageStatus }> {
+  return writeOp(ctx, t, "publish", async () => {
+    const { row, p } = await prepare(ctx, t, "publish");
+    const id = await owned(ctx, row, p);
+    return audited(ctx, t, "publish", async () => {
+      const r = await ogql<{ id?: unknown; status?: unknown } | null>(ctx, p, PUBLISH_MUTATION, { id }, "publishEngageV4");
+      if (!r || r.id !== id) throw onsiteMismatch("published");
+      return { status: asStatus(r.status) };
+    }, (r) => ({ status: r.status }));
+  });
+}
+
+/** 排期发布（指定了将来的开始时间；saveAndScheduleEngageV4 回 false = 没接受：排期或内容不对），回读状态 */
+export async function schedule(ctx: Context, t: OnsiteEngageTarget): Promise<{ status: EngageStatus }> {
+  return writeOp(ctx, t, "schedule", async () => {
+    const { row, p } = await prepare(ctx, t, "schedule");
+    const id = await owned(ctx, row, p);
+    return audited(ctx, t, "schedule", async () => {
+      const ok = await ogql<boolean>(ctx, p, SCHEDULE_MUTATION, { id }, "saveAndScheduleEngageV4");
+      if (ok !== true) fail(409, "Ptengine 没有接受这条站内触达的排期（开始或结束时间不对，或者弹窗内容缺了）", undefined, { code: "onsite_schedule_rejected" });
+      return { status: (await rawDetail(ctx, p, id)).status };
+    }, (r) => ({ status: r.status }));
+  });
+}
+
+/** 停止投放（pauseEngageV4 恒回 true：回读状态——跑过的 PAUSE，从没跑过的回到 DRAFT）。在 Ptengine 里被改过也照样停（停下总是安全的） */
+export async function pause(ctx: Context, t: OnsiteEngageTarget): Promise<{ status: EngageStatus }> {
+  return writeOp(ctx, t, "pause", async () => {
+    const { row, p } = await prepare(ctx, t, "pause");
+    const id = await owned(ctx, row, p);
+    return audited(ctx, t, "pause", async () => {
+      await ogql<boolean>(ctx, p, PAUSE_MUTATION, { id }, "pauseEngageV4");
+      return { status: (await rawDetail(ctx, p, id)).status };
+    }, (r) => ({ status: r.status }));
+  });
+}
+
+/**
+ * 删掉一条已经和 Kumi 行脱钩的记录（站内触达彻底删除 / 工作空间删除后：调用方带着当时的 sid、记录 id、档案）。经内部写门禁；档案按调用者权限读、sid 对得上；
+ * 只删草稿 / 已停止的（投放中 409 onsite_engage_live）；已经不在这个档案名下当作删过。回读列表确认删掉了。审计记在站内触达 id 上。
+ */
+export async function removeRecord(ctx: Context, rec: { onsiteId: string; sid: string; engageId: string; profileAssetId: string }): Promise<void> {
+  const t: OnsiteEngageTarget = { id: rec.onsiteId, engageId: rec.engageId, sid: rec.sid, profileAssetId: rec.profileAssetId, engageVersion: "v4" };
+  return writeOp(ctx, t, "remove", async () => {
+    onsiteWriteGate();
+    const p = await loadProfile(ctx, rec.profileAssetId, "edit");
+    if (p.row.sid !== rec.sid) throw onsiteMismatch("sid");
+    if (!ENGAGE_ID_RE.test(rec.engageId)) throw onsiteMismatch("engage_id");
+    if (!(await owns(ctx, p, rec.engageId))) return;
+    const d = await rawDetail(ctx, p, rec.engageId);
+    if (d.status === "DELETED") return;
+    if (d.status !== "DRAFT" && d.status !== "PAUSE") fail(409, "Ptengine 里这条站内触达还在投放，不能删：先停止", undefined, { code: "onsite_engage_live", details: { status: d.status } });
+    await audited(ctx, t, "remove", async () => {
+      await ogql<unknown>(ctx, p, DELETE_MUTATION, { id: rec.engageId }, "deleteEngageV4");
+      if (await owns(ctx, p, rec.engageId)) throw onsiteMismatch("deleted");
+    });
+  });
+}
+
+export const onsiteEngage = { write, status, detail, publish, schedule, pause, removeRecord };

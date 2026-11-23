@@ -1,0 +1,304 @@
+/**
+ * Agent 的站内触达工具（计划 docs/superpowers/plans/2026-11-22-ptengine-native.md Task 29；设计 §9.10 确认卡分级、§9.14）：
+ *   onsite_draft    建草稿 / 改草稿（人群、投放规则、名称）——不影响访客，直接执行、可撤回；只给 id 时返回这条现在的样子
+ *   onsite_publish  发布（一条或企划里的 N 条）：forced 确认卡（tc.forced：Solo、免确认名单都不放行），卡与界面的发布对话框同一份（server/onsite/publish.ts publishPlan）
+ *   onsite_update   更新投放（投放中改人群 / 页面 / 出现时机 / 频次 / 排期，或把在 Ptengine 里被改过的盖回）：forced 确认卡，只列改动、人群 / 页面变了高亮
+ *   onsite_stop     停止投放：forced 确认卡
+ * 有阻止项时不出卡、原因交给模型；确认后执行前核对卡上的指纹（期间内容变了 → 不做，让模型重新出卡）；之后最多等 10 秒给结果。
+ * 什么时候有：站内触达的技能 onsite-messaging 绑定在这次运行里（站内触达的搭建会话）时编译，跟着这个技能按需激活（DeferredGroup family "skill"）：
+ * 首轮不进、系统提示词不变；用户用芯片 / 斜杠选了这个技能、或模型 load_skill / read_skill_file 它时激活。用法写在技能 SKILL.md。
+ * Agent 在「今天」只出方案卡，人点「生成草稿」才建（设计 Q10，Task 33）；这里的 onsite_draft 是会话里人让它建 / 改时用的。
+ * 一律以运行用户本人的权限操作（去掉运行内部的 trusted）：编辑者以上、对这条 edit；发布 / 更新 / 停止还要对档案 edit、登录使用。
+ */
+import { Type } from "typebox";
+import type { KumiTool, ChordContext, AgentToolResult } from "../engine/agent-types.ts";
+import type { ToolContext } from "../engine/tools.ts";
+import type { PreviewView } from "../../shared/cards/types.ts";
+import { CallRefused } from "../engine/approval.ts";
+import { ApiError, type Context } from "../store";
+import { translate, type Locale } from "../../shared/i18n/index.ts";
+import { ONSITE_MESSAGING_NAME } from "../../shared/builtin-skills.ts";
+import { onsiteAudienceSchema } from "../../shared/onsite/schema.ts";
+import { rulesSchema } from "../../shared/onsite/rules.ts";
+import type { OnsitePlan } from "../../shared/onsite/publish.ts";
+
+/** 服务端步骤名（审批、事件用；会话里的步骤名由前端 conversation/labels.ts 生成） */
+export const ONSITE_TOOL_LABELS = {
+  onsite_draft: "建 / 改站内触达草稿",
+  onsite_publish: "发布站内触达",
+  onsite_update: "更新投放",
+  onsite_stop: "停止站内触达",
+} as const;
+/** 影响真实访客：一律人确认（Solo、免确认名单都不放行） */
+const FORCED = new Set<string>(["onsite_publish", "onsite_update", "onsite_stop"]);
+type Name = keyof typeof ONSITE_TOOL_LABELS;
+
+type Kit = {
+  check(tc: ToolContext, context: ChordContext): Promise<void>;
+  markIdempotent(tc: ToolContext, name: string, value: boolean): void;
+  textResult(value: unknown): AgentToolResult<Record<string, never>>;
+};
+
+class Refusal extends Error {
+  constructor(
+    message: string,
+    public extra: Record<string, unknown> = {},
+  ) {
+    super(message);
+  }
+}
+
+const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
+const zh = (e: ApiError) => translate("zh", e.source, e.params as never);
+const userUi = async (ctx: Context): Promise<Locale> => (await import("../forms/service.ts")).userLocale(ctx.userId);
+
+/** 给模型看的这条（短）：状态、人群、规则、进度、「在 Ptengine 里被改过」 */
+async function onsiteForModel(ctx: Context, id: string) {
+  const { onsiteView } = await import("./service.ts");
+  const v = await onsiteView(asUser(ctx), id, "zh");
+  return {
+    id: v.id,
+    name: v.name,
+    form: v.form,
+    status: v.status,
+    profile: v.profile.name,
+    audience: v.audience,
+    rules: v.rules,
+    ...(v.siteUrl ? { siteUrl: v.siteUrl } : {}),
+    creativeRev: v.creativeRev,
+    publishedRev: v.publishedRev,
+    ...(v.progress ? { progress: { action: v.progress.action, stage: v.progress.stage, running: v.progress.running, ...(v.progress.failed ? { failed: v.progress.failed.message, canDiscard: v.progress.canDiscard } : {}) } } : {}),
+    ...(v.drift ? { editedInPtengine: v.drift.fields } : {}),
+    ...(v.error && !v.progress ? { lastNote: v.error.message } : {}),
+  };
+}
+
+const planForModel = (p: OnsitePlan) => ({
+  canConfirm: !p.blocking.length,
+  blocking: p.blocking.map((b) => ({ ...(b.id ? { id: b.id } : {}), code: b.code, text: b.text })),
+  warnings: p.warnings,
+  ...(p.changes.length ? { changes: p.changes.map((c) => ({ field: c.field, before: c.before, after: c.after })) } : {}),
+});
+
+// i18n-ignore：给模型看的参数说明
+const idParam = Type.String({ maxLength: 80, description: "站内触达的资产 id" });
+
+export async function compileOnsiteTools(tc: ToolContext, kit: Kit): Promise<KumiTool<ToolContext>[]> {
+  for (const name of Object.keys(ONSITE_TOOL_LABELS) as Name[]) {
+    tc.labels.set(name, ONSITE_TOOL_LABELS[name]);
+    tc.approvalPolicy.set(name, () => FORCED.has(name));
+    kit.markIdempotent(tc, name, false);
+  }
+  // i18n-ignore：给模型看的说明（确认卡上的原因）
+  (tc.forced ??= new Map()).set("onsite_publish", async () => "发布站内触达会让真实访客看到弹窗 / 悬浮条，要用户先确认");
+  // i18n-ignore：给模型看的说明（确认卡上的原因）
+  tc.forced.set("onsite_update", async () => "更新投放会改变真实访客看到的内容、人群或时机，要用户先确认");
+  // i18n-ignore：给模型看的说明（确认卡上的原因）
+  tc.forced.set("onsite_stop", async () => "停止会让访客不再看到这条站内触达，要用户先确认");
+
+  /** 确认卡（与界面的对话框同一份）；有阻止项不出卡、原因交给模型 */
+  const preview = (component: "onsite_publish" | "onsite_update" | "onsite_stop", plan: (raw: Record<string, unknown>, ui: Locale) => Promise<OnsitePlan>) => async (raw: unknown): Promise<PreviewView> => {
+    const p = (raw ?? {}) as Record<string, unknown>;
+    let card: OnsitePlan;
+    try {
+      card = await plan(p, await userUi(tc.ctx));
+    } catch (e) {
+      if (e instanceof ApiError) throw new CallRefused(JSON.stringify({ ok: false, ...(e.code ? { error: e.code } : {}), message: zh(e) }));
+      throw e;
+    }
+    if (card.blocking.length) {
+      const zhCard = await plan(p, "zh");
+      // i18n-ignore：给模型看的拒绝原因
+      throw new CallRefused(JSON.stringify({ ok: false, error: "onsite_blocked", ...planForModel(zhCard), message: "现在做不了（没有出确认卡）：按 blocking 逐条处理——能用 onsite_draft / module_edit 改的直接改，要用户在 Ptengine 或界面里做的（套餐、追踪代码、档案权限、把页面发布到域名）照原因告诉用户，处理完再调。" }));
+    }
+    return { component, data: card as unknown as Record<string, unknown>, impact: [], editable: [], schema: {}, fields: {}, warnings: [] };
+  };
+  const P = () => import("./publish.ts");
+  const ids = (p: Record<string, unknown>) => (Array.isArray(p.ids) ? p.ids.map(String) : []);
+  const updateInput = (p: Record<string, unknown>) => ({ ...(p.audience ? { audience: onsiteAudienceSchema.parse(p.audience) } : {}), ...(p.rules ? { rules: rulesSchema.parse(p.rules) } : {}), ...(p.resync === true ? { resync: true } : {}) });
+  (tc.previews ??= new Map()).set("onsite_publish", preview("onsite_publish", async (p, ui) => (await P()).publishPlan(asUser(tc.ctx), ids(p), ui)));
+  tc.previews.set("onsite_update", preview("onsite_update", async (p, ui) => {
+    const { patch: _p, row: _r, name: _n, ...card } = await (await P()).updatePlan(asUser(tc.ctx), String(p.id ?? ""), updateInput(p), ui);
+    return card;
+  }));
+  tc.previews.set("onsite_stop", preview("onsite_stop", async (p, ui) => (await P()).stopPlan(asUser(tc.ctx), String(p.id ?? ""), ui)));
+
+  const ok = (v: unknown) => kit.textResult({ ok: true, ...(v as object) });
+  const refused = (message: string, extra: Record<string, unknown> = {}) => ({ ...kit.textResult({ ok: false, ...extra, message }), isError: true }) as AgentToolResult<Record<string, never>>;
+  const guarded =
+    <Q,>(fn: (p: Q, t: ToolContext, callId: string) => Promise<AgentToolResult<Record<string, never>>>) =>
+    async (callId: string, p: Q, _u: unknown, t: ToolContext, _inv: unknown, context: ChordContext) => {
+      await kit.check(t, context);
+      try {
+        return await fn(p, t, callId);
+      } catch (e) {
+        if (e instanceof Refusal) return refused(e.message, e.extra);
+        if (e instanceof ApiError) return refused(zh(e), { ...(e.code ? { error: e.code } : {}), ...(e.details && !("plan" in e.details) ? e.details : {}) });
+        throw e;
+      }
+    };
+  /** 确认卡上的指纹（这次调用的确认记录）：没经过确认卡就不做 */
+  const confirmedFingerprint = async (t: ToolContext, callId: string): Promise<string> => {
+    const { repo } = await import("../db/data-source.ts");
+    const { Actions } = await import("../db/entities.ts");
+    const act = await repo(Actions).findOne({ where: { workspaceId: t.ctx.workspaceId, runId: t.runId, toolCallId: callId }, select: { id: true, preview: true } });
+    try {
+      return String((JSON.parse(act?.preview ?? "null") as { data?: { fingerprint?: unknown } } | null)?.data?.fingerprint ?? "");
+    } catch {
+      return "";
+    }
+  };
+  const changed = (e: unknown): never => {
+    // i18n-ignore：给模型看的拒绝原因
+    if (e instanceof ApiError && e.code === "onsite_plan_changed") throw new Refusal("用户确认之后这条站内触达变了（创意、人群、规则或名称刚被改过），确认卡上写的已经不对，这次没有做。告诉用户这个变化，再调一次出新的确认卡。", { error: "onsite_plan_changed" });
+    throw e;
+  };
+  /** 等后台走到头（投放中 / 已停止 / 停在某一步）或超时 */
+  const settle = async (ctx: Context, id: string, ms = 10_000) => {
+    const { repo } = await import("../db/data-source.ts");
+    const { OnsiteMessages } = await import("../db/entities.ts");
+    const until = Date.now() + ms;
+    for (;;) {
+      const r = await repo(OnsiteMessages).findOne({ where: { id, workspaceId: ctx.workspaceId }, select: { id: true, status: true, error: true, stage: true } });
+      if (!r || r.error || !r.stage) return;
+      if (Date.now() >= until) return;
+      await new Promise((res) => setTimeout(res, 400));
+    }
+  };
+  // i18n-ignore：给模型看的说明
+  const nextOf = (m: Awaited<ReturnType<typeof onsiteForModel>>): string =>
+    m.progress?.failed
+      ? `停在「${m.progress.stage}」这一步：${m.progress.failed}。访客看到的没有变化。告诉用户原因；用户要重试就再调一次同一个工具（从这一步接着做）。`
+      : m.progress
+        ? "还在后台做（访客看到的还没变）。告诉用户正在进行、通常一分钟内完成，可以在编辑页看进度。"
+        : m.status === "live"
+          ? "已经在投放：符合条件的访客通常几分钟内就会看到。告诉用户结果。"
+          : m.status === "scheduled"
+            ? "已排期：到开始时间 Ptengine 自动开始投放。告诉用户结果。"
+            : m.status === "stopped"
+              ? "已停止：访客不会再看到它，数据保留；要再投放就用 onsite_publish（会再出确认卡）。"
+              : "告诉用户结果。";
+
+  // ── 草稿（直接执行）─────────────────────────────
+
+  // i18n-ignore：给模型看的参数说明
+  const draftParams = Type.Object({
+    id: Type.Optional(Type.String({ maxLength: 80, description: "改已有的这条（草稿或已停止）；不写是新建" })),
+    start: Type.Optional(Type.Union([Type.Literal("segment"), Type.Literal("persona"), Type.Literal("sentence")], { description: "新建的起点：本体人群 / 企划画像 / 一句话" })),
+    ref: Type.Optional(Type.Unknown({ description: "segment：{ ontologyId, oid }；persona：{ planId, name }" })),
+    brief: Type.Optional(Type.String({ maxLength: 1000, description: "想对谁、在什么时候、说什么（一句话起点必填）" })),
+    target: Type.Optional(Type.Unknown({ description: "投到哪：{ pageId }（Kumi 落地页）或 { url }（客户站页面）" })),
+    profileId: Type.Optional(Type.String({ maxLength: 80, description: "推不出档案时选的 Ptengine 档案" })),
+    form: Type.Optional(Type.Union([Type.Literal("popup"), Type.Literal("sticky_bar")], { description: "弹窗 / 悬浮条（新建时）" })),
+    name: Type.Optional(Type.String({ maxLength: 200 })),
+    audience: Type.Optional(Type.Unknown({ description: "人群（改已有的）：{ source: all } | { source: segment, segment } | { source: condition, conditions }" })),
+    rules: Type.Optional(Type.Unknown({ description: "投放规则整份（改已有的；先看现在的再改）" })),
+  });
+  const draft = {
+    name: "onsite_draft",
+    label: ONSITE_TOOL_LABELS.onsite_draft,
+    // i18n-ignore：给模型看的工具说明
+    description: "建或改站内触达的草稿（不影响访客，直接执行）：不写 id 是新建；写 id 改人群 / 投放规则 / 名称（只在草稿或已停止时；投放中的用 onsite_update）；只写 id 返回现在的样子。创意用 module_edit 改。",
+    parameters: draftParams,
+    executionMode: "sequential",
+    execute: guarded<Record<string, unknown>>(async (p, t) => {
+      const ui = await userUi(t.ctx);
+      if (!p.id) {
+        const { createOnsiteDraft } = await import("./service.ts");
+        const { createOnsiteSchema } = await import("../../shared/onsite/schema.ts");
+        const input = createOnsiteSchema.parse({ start: p.start ?? "sentence", ...(p.ref ? { ref: p.ref } : {}), ...(p.brief ? { brief: p.brief } : {}), target: p.target, ...(p.profileId ? { profileId: p.profileId } : {}), ...(p.form ? { form: p.form } : {}), ...(p.name ? { name: p.name } : {}) });
+        const v = await createOnsiteDraft(asUser(t.ctx), input, ui);
+        // i18n-ignore：给模型看的说明
+        return ok({ onsite: await onsiteForModel(t.ctx, v.id), next: "草稿建好了（访客看不到）。可以用 module_edit 写创意（或在编辑页让 AI 生成草稿），准备好后 onsite_publish（会出确认卡）。" });
+      }
+      const id = String(p.id);
+      if (p.audience || p.rules) {
+        const { setOnsiteTargeting } = await import("./rules.ts");
+        await setOnsiteTargeting(asUser(t.ctx), id, { ...(p.audience ? { audience: onsiteAudienceSchema.parse(p.audience) } : {}), ...(p.rules ? { rules: rulesSchema.parse(p.rules) } : {}) }, ui);
+      }
+      if (typeof p.name === "string" && p.name.trim()) {
+        const { patchAsset } = await import("../assets/repo.ts");
+        const { loadOnsite } = await import("./service.ts");
+        await loadOnsite(asUser(t.ctx), id, "edit");
+        await patchAsset(asUser(t.ctx), id, { name: p.name.trim() });
+      }
+      return ok({ onsite: await onsiteForModel(t.ctx, id) });
+    }),
+  };
+
+  // ── 发布 / 更新投放 / 停止（forced 确认卡）───────────────────
+
+  // i18n-ignore：给模型看的参数说明
+  const publishParams = Type.Object({ ids: Type.Array(idParam, { minItems: 1, maxItems: 10, description: "要发布的站内触达（企划里给几个画像各建了一条时一起列上，一张确认卡）" }) });
+  const publish = {
+    name: "onsite_publish",
+    label: ONSITE_TOOL_LABELS.onsite_publish,
+    // i18n-ignore：给模型看的工具说明
+    description: "发布站内触达（开始投放或按排期）：出确认卡，用户确认后后台发布。停在某一步失败时再调一次 = 从那一步接着做。",
+    parameters: publishParams,
+    executionMode: "sequential",
+    execute: guarded<{ ids: string[] }>(async (p, t, callId) => {
+      const fingerprint = await confirmedFingerprint(t, callId);
+      // i18n-ignore：给模型看的拒绝原因
+      if (!fingerprint) throw new Refusal("这次发布没有经过确认卡，没有发布。再调一次 onsite_publish，等用户在确认卡上确认。", { error: "not_confirmed" });
+      await (await P()).startPublish(asUser(t.ctx), p.ids, fingerprint, await userUi(t.ctx)).catch(changed);
+      const items = [];
+      for (const id of p.ids) {
+        await settle(t.ctx, id);
+        const m = await onsiteForModel(t.ctx, id);
+        items.push({ ...m, next: nextOf(m) });
+      }
+      return ok({ items });
+    }),
+  };
+  // i18n-ignore：给模型看的参数说明
+  const updateParams = Type.Object({
+    id: idParam,
+    audience: Type.Optional(Type.Unknown({ description: "新的人群（不改就不写）" })),
+    rules: Type.Optional(Type.Unknown({ description: "新的投放规则整份（不改就不写；先看现在的再改）" })),
+    resync: Type.Optional(Type.Boolean({ description: "在 Ptengine 里被改过时，用 Kumi 的设置盖回去" })),
+  });
+  const update = {
+    name: "onsite_update",
+    label: ONSITE_TOOL_LABELS.onsite_update,
+    // i18n-ignore：给模型看的工具说明
+    description: "更新投放中的站内触达：改人群、页面、出现时机、频次、排期，或把创意的改动投出去；在 Ptengine 里被改过时 resync 用 Kumi 的设置盖回。出确认卡（只列改动）。",
+    parameters: updateParams,
+    executionMode: "sequential",
+    execute: guarded<Record<string, unknown>>(async (p, t, callId) => {
+      const fingerprint = await confirmedFingerprint(t, callId);
+      // i18n-ignore：给模型看的拒绝原因
+      if (!fingerprint) throw new Refusal("这次更新没有经过确认卡，没有做。再调一次 onsite_update，等用户在确认卡上确认。", { error: "not_confirmed" });
+      const id = String(p.id ?? "");
+      await (await P()).startUpdate(asUser(t.ctx), id, updateInput(p), fingerprint, await userUi(t.ctx)).catch(changed);
+      await settle(t.ctx, id);
+      const m = await onsiteForModel(t.ctx, id);
+      return ok({ onsite: m, next: nextOf(m) });
+    }),
+  };
+  const stop = {
+    name: "onsite_stop",
+    label: ONSITE_TOOL_LABELS.onsite_stop,
+    // i18n-ignore：给模型看的工具说明
+    description: "停止投放这条站内触达（数据保留，之后可以再发布）。出确认卡。",
+    parameters: Type.Object({ id: idParam }),
+    executionMode: "sequential",
+    execute: guarded<{ id: string }>(async (p, t, callId) => {
+      const fingerprint = await confirmedFingerprint(t, callId);
+      // i18n-ignore：给模型看的拒绝原因
+      if (!fingerprint) throw new Refusal("这次停止没有经过确认卡，没有做。再调一次 onsite_stop，等用户在确认卡上确认。", { error: "not_confirmed" });
+      await (await P()).startStop(asUser(t.ctx), p.id, fingerprint, await userUi(t.ctx)).catch(changed);
+      await settle(t.ctx, p.id);
+      const m = await onsiteForModel(t.ctx, p.id);
+      return ok({ onsite: m, next: nextOf(m) });
+    }),
+  };
+
+  const tools = [draft, publish, update, stop];
+  // 按需：跟着技能 onsite-messaging 来（用芯片 / 斜杠选了这个技能时首轮就有）
+  if (tc.invokedSkill !== ONSITE_MESSAGING_NAME) {
+    const meta = tools.map((x) => ({ name: x.name, title: x.label, description: x.description }));
+    tc.deferred = [...(tc.deferred ?? []).filter((g) => !(g.family === "skill" && g.key === ONSITE_MESSAGING_NAME)), { family: "skill", key: ONSITE_MESSAGING_NAME, name: ONSITE_MESSAGING_NAME, description: "", tools: meta }];
+  }
+  return tools as unknown as KumiTool<ToolContext>[];
+}

@@ -156,6 +156,11 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   abtest_promote: () => ({ kind: "tool", kindLabel: t("kind::A/B 测试"), name: t("推全版本 B") }),
   abtest_keep_original: () => ({ kind: "tool", kindLabel: t("kind::A/B 测试"), name: t("保留原版并结束") }),
   abtest_delete: () => ({ kind: "tool", kindLabel: t("kind::A/B 测试"), name: t("删除 A/B 测试") }),
+  // 站内触达（server/onsite/tools.ts，Task 29）
+  onsite_draft: (a) => ({ kind: "tool", kindLabel: t("kind::站内触达"), name: str(a.id) ? t("改站内触达草稿") : t("建站内触达草稿") }),
+  onsite_publish: (a) => ({ kind: "tool", kindLabel: t("kind::站内触达"), name: Array.isArray(a.ids) && a.ids.length > 1 ? t("发布 {n} 条站内触达", { n: a.ids.length }) : t("发布站内触达") }),
+  onsite_update: () => ({ kind: "tool", kindLabel: t("kind::站内触达"), name: t("更新投放") }),
+  onsite_stop: () => ({ kind: "tool", kindLabel: t("kind::站内触达"), name: t("停止站内触达") }),
   // 企划搭建：联网调研（server/engine/web-tools.ts）；不写搜索服务的名字
   web_search: (a) => ({ kind: "tool", kindLabel: "", name: str(a.query) ? t("联网搜索：{query}", { query: str(a.query) }) : t("联网搜索") }),
   web_fetch: (a) => ({ kind: "tool", kindLabel: "", name: hostOf(a.url) ? t("读取网页：{host}", { host: hostOf(a.url) }) : t("读取网页") }),

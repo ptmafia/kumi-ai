@@ -279,7 +279,9 @@ async function edgePage(ctx: Context, row: LandingPageRow, v: LandingPageVersion
   // 推全那一版（测试还在推全中）：一次性的去重样式（同一 data-pt-id 的第二个块隐藏，server/abtests/promote.ts）；推全结束后的任何部署都不再带
   const dedup = union ? null : await (await import("../abtests/promote.ts")).promoteDedupStyle(workspaceId, row.id, v.version, source);
   const headStart = [t.snippet, dedup].filter(Boolean).join("\n") || null;
-  const page = await compilePage(source, row.id, { document, issues: issuesOf(v), seo, fonts, code, headStart, union });
+  // 投放中的「页面事件」站内触达（server/onsite/trigger.ts）：</body> 前一小段脚本，事件发生时 ptengine.showPopup(<记录 id>)；没有时产物逐字节不变
+  const bodyEnd = await (await import("../onsite/trigger.ts")).pageTriggerScript(workspaceId, row.id);
+  const page = await compilePage(source, row.id, { document, issues: issuesOf(v), seo, fonts, code, headStart, bodyEnd, union });
   return { ...page, tracking: t.state };
 }
 
@@ -427,6 +429,12 @@ async function markPublished(ctx: Context, row: LandingPageRow, patch: Partial<L
     const cur = await repo(LandingPages).findOne({ where: { id: row.id, workspaceId: ctx.workspaceId }, select: { id: true, draftRev: true } });
     log.warn("[landing-pages] 已经部署出去，但记录线上版本时被别的发布抢先了（线上以最后一次部署为准）", { pageId: row.id, patch: { publishedVersion: patch.publishedVersion, host: patch.host } });
     staleRev(cur?.draftRev ?? row.draftRev);
+  }
+  // 地址变了（换域名 / 路径、下线）：投放到这一页的站内触达跟着新地址更新 Ptengine 的页面规则（server/onsite/publish.ts followPageAddress；后台、可恢复，不影响这次发布）
+  const unpublished = "publishedVersion" in patch && patch.publishedVersion == null && row.publishedVersion != null;
+  if (placeChanged || unpublished) {
+    const { userLocale } = await import("../forms/service.ts");
+    await (await import("../onsite/publish.ts")).followPageAddress(ctx, row.id, await userLocale(ctx.userId).catch(() => "zh" as Locale)).catch((e) => log.warn("[landing-pages] 页面换了地址，站内触达没排上跟着更新", { pageId: row.id, err: e instanceof Error ? e.message : String(e) }));
   }
 }
 

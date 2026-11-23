@@ -6603,6 +6603,28 @@
       ]
     },
     {
+      "code": "onsite_insights_throttled",
+      "kind": "api",
+      "status": 429,
+      "source": [
+        "server/onsite/insights.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "刚刚让 AI 解读过这条站内触达：每条每分钟只解读一次（各节点合计）。",
+        "en": "AI just analyzed this on-site message; each message can be analyzed at most once a minute (across all servers).",
+        "ja": "この Web 接客はさきほど AI が分析しました。分析は 1 件につき 1 分に 1 回までです（全サーバー合計）。"
+      },
+      "action": {
+        "zh": "等 retryAfter 秒再试；上一次的建议还在数据页签上。",
+        "en": "Wait retryAfter seconds and try again; the previous suggestions are still on the Data tab.",
+        "ja": "retryAfter 秒待ってからもう一度お試しください。前回の提案はデータタブに残っています。"
+      },
+      "foundIn": [
+        "server/onsite/insights.ts"
+      ]
+    },
+    {
       "code": "onsite_invalid_creative",
       "kind": "api",
       "status": 400,
@@ -6729,6 +6751,28 @@
         "zh": "投放一段时间、有了曝光再记。",
         "en": "Record one after it has been delivered and has views.",
         "ja": "配信して表示が出てから記録してください。"
+      },
+      "foundIn": [
+        "server/onsite/learning.ts"
+      ]
+    },
+    {
+      "code": "onsite_learning_small_sample",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/onsite/learning.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "这条站内触达的曝光不到 100 人：数据太少，结论会被企划和以后的方案当依据，样本太少容易带偏，先不记。",
+        "en": "Fewer than 100 people have seen this on-site message. Plans and future proposals rely on learnings, and a sample this small can mislead them, so it isn't recorded yet.",
+        "ja": "この Web 接客の表示が 100 人未満です。結論は企画や今後の提案の根拠になり、サンプルが少ないと誤った方向に導きかねないため、まだ記録しません。"
+      },
+      "action": {
+        "zh": "曝光满 100 人后再记（数据页签上的「记一条结论…」会亮起来）。",
+        "en": "Record it once 100 or more people have seen it (Record a learning… on the Data tab becomes available).",
+        "ja": "表示が 100 人以上になってから記録してください（データタブの「結論を記録…」が使えるようになります）。"
       },
       "foundIn": [
         "server/onsite/learning.ts"

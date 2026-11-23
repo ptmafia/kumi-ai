@@ -389,6 +389,47 @@ test("图片：协议相对（//）与 srcset 里的外链也拦；访客读图�
   assert.equal(await hit(b.url), 404, "底图不对外");
 });
 
+test("图片读取：允许的图随行缓存（键带现行创意的哈希，改了创意当场换集合、删了行当场 404）；按 IP 限流（每分钟 300 次，别的 IP 不受影响）", async () => {
+  const id = await newOnsite();
+  const c = await creative(id);
+  const { storeMedia } = await import("../server/landing-pages/media.ts");
+  const tiny = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+  const a = await storeMedia(ctx, id, new Uint8Array(tiny));
+  assert.equal((await save(id, { baseRev: c.rev, source: wrapped(`<img data-pt-type="media" data-pt-id="im" alt="" src="${a.url}" class="w-full">`), envelope: c.envelope })).status, 200);
+  const { handleOnsiteImage } = await import("../server/onsite/creative.ts");
+  const { _resetRateLimitsForTests } = await import("../server/cluster/ratelimit.ts");
+  const { ModuleMedia } = await import("../server/db/entities.ts");
+  const file = a.url.split("/").pop()!;
+  const hit = async (ip = "198.51.100.7") => {
+    let status = 0;
+    const res = { removeHeader() {}, writeHead(s: number) { status = s; }, end() {} } as never;
+    await handleOnsiteImage({ method: "GET", headers: {}, socket: { remoteAddress: ip } } as never, res, id, file);
+    return status;
+  };
+  await _resetRateLimitsForTests("onsite-img:");
+  assert.equal(await hit(), 200);
+  // 缓存：登记表里这一行的类型被改了也照旧出（集合已算好；没有每次重读创意与登记表）
+  const sha = file.split(".")[0]!;
+  await repo(ModuleMedia).update({ ownerAssetId: id, sha256: sha }, { mime: "image/gif" });
+  assert.equal(await hit(), 200, "命中缓存");
+  await repo(ModuleMedia).update({ ownerAssetId: id, sha256: sha }, { mime: "image/png" });
+  // 改了创意（不再引用这张图）：键跟着变，当场 404；改回来又能读
+  const cur = await creative(id);
+  assert.equal((await save(id, { baseRev: cur.rev, source: wrapped('<p data-pt-type="text" data-pt-id="noimg">没有图了</p>'), envelope: c.envelope })).status, 200);
+  assert.equal(await hit(), 404, "现行创意不引用就不出");
+  // 限流：同一个 IP 一分钟第 301 次 429，别的 IP 照常
+  const cur2 = await creative(id);
+  assert.equal((await save(id, { baseRev: cur2.rev, source: wrapped(`<img data-pt-type="media" data-pt-id="im" alt="" src="${a.url}" class="w-full">`), envelope: c.envelope })).status, 200);
+  await _resetRateLimitsForTests("onsite-img:");
+  for (let i = 0; i < 300; i++) assert.equal(await hit("203.0.113.9"), 200, `第 ${i + 1} 次`);
+  assert.equal(await hit("203.0.113.9"), 429);
+  assert.equal(await hit("203.0.113.10"), 200, "别的 IP 不受影响");
+  await _resetRateLimitsForTests("onsite-img:");
+  // 这条没了：当场 404（不靠缓存过期）
+  await repo(OnsiteMessages).delete({ id });
+  assert.equal(await hit(), 404);
+});
+
 test("图片：内联 style 与 <style> 里的 url()、image-set、@import（含 CSS 转义）在成品兜底里都拦；Kumi 公开地址、data:image、页内引用放行", async () => {
   const id = await newOnsite();
   const c = await creative(id);

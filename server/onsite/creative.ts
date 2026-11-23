@@ -25,6 +25,10 @@ import { audit, fail, now, type Context } from "../store";
 import { getAsset } from "../assets/repo.ts";
 import { getBlobText, putBlob } from "../blobs/store.ts";
 import { readStoredBytes } from "../engine/assets.ts";
+import { rateLimit } from "../cluster/ratelimit.ts";
+import { clientIp } from "../auth.ts";
+import { ExpiringMap } from "../rate-window.ts";
+import { In } from "typeorm";
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import { IMAGE_EXT, IMAGE_FILE_RE, imageRefsIn } from "../../shared/images.ts";
 import { ONSITE_KIND, type OnsiteForm } from "../../shared/onsite/schema.ts";
@@ -292,26 +296,59 @@ export async function creativeBackdrop(ctx: Context, id: string): Promise<Onsite
 
 // ── 访客读图 ─────────────────────────────────────────────────────────
 
+/** 每个 IP 每分钟最多读多少次弹窗图片（跨节点共享计数；一个弹窗只有几张图、地址带内容哈希长缓存，正常访客远到不了） */
+const IMAGE_PER_IP_PER_MIN = 300;
 /**
- * GET /o/:id/img/<sha>.<ext>：弹窗里的图片（访客在客户站上看到的弹窗从这里读图，匿名）。只出登记在这条站内触达名下（module_media）、扩展名与存下的类型一致的图；
- * 这条彻底删了就 404。长缓存（地址带内容哈希），跨源可读。
+ * 访客能读到的图（文件名 <sha>.<ext> → 类型）随行缓存：键带现行创意的内容哈希与「版本 B 在不在投」，行一改键就变——
+ * 不会读到旧集合，跨节点也不用另发失效通知；这条删了由每次按 id 读行兜住（404）。10 分钟过期只为回收内存。
+ */
+const imageAllow = new ExpiringMap<{ files: Map<string, string>; until: number }>((v) => v.until, { max: 2000 });
+const IMAGE_ALLOW_TTL_MS = 10 * 60_000;
+
+async function allowedImages(row: Pick<OnsiteMessageRow, "id" | "workspaceId" | "creativeSha" | "publishedSpec">): Promise<Map<string, string>> {
+  if (!row.creativeSha) return new Map();
+  const live = variantLive(row);
+  const key = `${row.id}:${row.creativeSha}:${live ? 1 : 0}`;
+  const hit = imageAllow.get(key);
+  if (hit) return hit.files;
+  // 只出现行创意的源里引用到的图：画布底图（客户站截图）同样登记在这条名下（防回收、协作者能看），但它不是访客该看到的东西
+  const text = await getBlobText(row.workspaceId, row.creativeSha).catch(() => null);
+  const refs = text === null ? [] : imageRefsIn(visitorSources(decodeCreative(text), live).join("\n"));
+  const files = new Map<string, string>();
+  if (refs.length) {
+    const media = await repo(ModuleMedia).find({ where: { workspaceId: row.workspaceId, ownerAssetId: row.id, sha256: In([...new Set(refs.map((r) => r.sha))]) }, select: { sha256: true, mime: true } });
+    const mime = new Map(media.map((m) => [m.sha256, m.mime]));
+    for (const r of refs) if (mime.has(r.sha) && IMAGE_EXT[mime.get(r.sha)!] === r.ext) files.set(`${r.sha}.${r.ext}`, mime.get(r.sha)!);
+  }
+  // 创意读不到（对象存储暂时出错）不缓存：下一次再读
+  if (text !== null) imageAllow.set(key, { files, until: Date.now() + IMAGE_ALLOW_TTL_MS });
+  return files;
+}
+
+/**
+ * GET /o/:id/img/<sha>.<ext>：弹窗里的图片（访客在客户站上看到的弹窗从这里读图，匿名）。只出现行创意的源里引用到、登记在这条站内触达名下（module_media）、
+ * 扩展名与存下的类型一致的图；这条彻底删了就 404。按 IP 限流（跨节点共享）。长缓存（地址带内容哈希），跨源可读。
  */
 export async function handleOnsiteImage(req: IncomingMessage, res: ServerResponse, id: string, file: string): Promise<void> {
-  const m = IMAGE_FILE_RE.exec(file);
-  const row = m ? await repo(OnsiteMessages).findOne({ where: { id }, select: { id: true, workspaceId: true, creativeSha: true, publishedSpec: true } }) : null;
-  // 只出现行创意的源里引用到的图：画布底图（客户站截图）同样登记在这条名下（防回收、协作者能看），但它不是访客该看到的东西
-  const inSource = row?.creativeSha ? await getBlobText(row.workspaceId, row.creativeSha).then((t) => imageRefsIn(visitorSources(decodeCreative(t), variantLive(row!)).join("\n")).some((r) => r.sha === m![1] && r.ext === m![2]), () => false) : false;
-  const media = inSource ? await repo(ModuleMedia).findOne({ where: { workspaceId: row!.workspaceId, ownerAssetId: row!.id, sha256: m![1]! } }) : null;
-  const ok = media && IMAGE_EXT[media.mime] === m![2] ? media : null;
-  const bytes = ok ? await readStoredBytes({ workspaceId: row!.workspaceId } as Context, ok.sha256).catch(() => null) : null;
-  if (!bytes) {
+  const notFound = () => {
     res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
     res.end("Not found");
+  };
+  const m = IMAGE_FILE_RE.exec(file);
+  if (!m) return notFound();
+  const rl = await rateLimit(`onsite-img:ip:${clientIp(req)}`, IMAGE_PER_IP_PER_MIN, 60_000);
+  if (!rl.ok) {
+    res.writeHead(429, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", "Retry-After": String(rl.retryAfter), "X-Content-Type-Options": "nosniff" });
+    res.end("Too many requests");
     return;
   }
+  const row = await repo(OnsiteMessages).findOne({ where: { id }, select: { id: true, workspaceId: true, creativeSha: true, publishedSpec: true } });
+  const mime = row ? (await allowedImages(row)).get(`${m[1]}.${m[2]}`) : undefined;
+  const bytes = mime ? await readStoredBytes({ workspaceId: row!.workspaceId } as Context, m[1]!).catch(() => null) : null;
+  if (!bytes) return notFound();
   res.removeHeader("X-Frame-Options");
   res.writeHead(200, {
-    "Content-Type": ok!.mime,
+    "Content-Type": mime!,
     "Content-Length": String(bytes.byteLength),
     "Cache-Control": "public, max-age=31536000, immutable",
     "X-Content-Type-Options": "nosniff",

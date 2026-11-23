@@ -301,6 +301,10 @@ Kumi 自己的工具在确认卡上用专门的预览组件（`PreviewView.compo
 | `abtest_promote` | `abtest_promote` | 推全版本 B（下文） |
 | `abtest_keep_original` | `abtest_keep_original` | 保留原版并结束（下文） |
 | `abtest_delete` | `abtest_delete` | 删除 A/B 测试（下文，不可逆） |
+| `onsite_publish` / `onsite_update` / `onsite_stop` | 同名工具 | 发布 / 更新投放 / 停止站内触达（下文） |
+| `onsite_job` / `onsite_delete` | 同名工具 | 停在某一步后接着做 / 放弃、删除站内触达（下文） |
+| `onsite_ab_end` | `onsite_ab_end` | 结束站内触达的 A/B、留下一版继续投放（下文） |
+| （通用卡） | `abtest_discard` | 放弃一次失败的 A/B 发布：没有专门组件，标题与事实行在 `approvalSummary.ts`（下文「发布 A/B 测试」） |
 
 #### 本体变更清单（ontology_changes）
 
@@ -407,7 +411,7 @@ Kumi 自己的工具在确认卡上用专门的预览组件（`PreviewView.compo
 
 #### 站内触达的确认卡（onsite_publish、onsite_update、onsite_stop、onsite_job、onsite_delete、onsite_ab_end）
 
-发布（开始投放 / 排期）、更新投放（投放中改人群、页面、出现时机、频次、排期、文案，或把在 Ptengine 里被改过的盖回）、停止都对真实访客生效（计划 2026-11-22-ptengine-native Task 29，设计 §9.10，`server/onsite/{tools,publish}.ts`）；停在某一步失败后的接着做 / 放弃（`onsite_job { id, op: retry | discard }`）与删除（`onsite_delete`，只草稿 / 已停止，移到回收站）同样改变投放或删除资产。五个都登记在 `tc.forced`：Solo 与免确认名单都不放行。建 / 改草稿（`onsite_draft`：人群、规则、名称）与改创意（`module_edit`）不影响访客，直接执行。六个工具跟着技能 onsite-messaging 按需激活（站内触达的搭建会话；首轮不进、系统提示词不变）。删除：投放中的不能删（先停止）；界面里草稿 / 已停止的走资产的回收站与彻底删除（ConfirmDialog），Ptengine 里的记录在彻底删除时交给后台清理。
+发布（开始投放 / 排期）、更新投放（投放中改人群、页面、出现时机、频次、排期、文案，或把在 Ptengine 里被改过的盖回）、停止都对真实访客生效（计划 2026-11-22-ptengine-native Task 29，设计 §9.10，`server/onsite/{tools,publish}.ts`）；停在某一步失败后的接着做 / 放弃（`onsite_job { id, op: retry | discard }`）与删除（`onsite_delete`，只草稿 / 已停止，移到回收站）同样改变投放或删除资产。这五个与下文的 `onsite_ab_end` 都登记在 `tc.forced`：Solo 与免确认名单都不放行。建 / 改草稿（`onsite_draft`：人群、规则、名称）与改创意（`module_edit`）不影响访客，直接执行。连同免确认的 `onsite_draft`、`onsite_report`，八个工具跟着技能 onsite-messaging 按需激活（站内触达的搭建会话；首轮不进、系统提示词不变）。删除：投放中的不能删（先停止）；界面里草稿 / 已停止的走资产的回收站与彻底删除（ConfirmDialog），Ptengine 里的记录在彻底删除时交给后台清理。
 
 - **数据**：`shared/onsite/publish.ts` 的 `OnsitePlan`（`publishPlan` / `updatePlan` / `stopPlan`），文字按看卡的人的界面语言由服务端写好——**与编辑页顶栏「发布… / 更新投放… / 停止…」的对话框是同一份**（正文组件 `src/features/onsite/{PublishCard,UpdateCard,StopCard}.tsx`；MCP Apps 的确认卡也打包它们）。有阻止项（写开关关着、要登录使用、对档案没有编辑权限、前提检查不满足、创意没写或没过发布前检查、规则翻译不了、目标对不上、没有改动……）时不出卡、原因交给模型。
 - **发布卡内容**：每条——形式（弹窗 · 居中 / 悬浮条 · 顶部…）+ 一句文案、人群（名 + 规模；本体里还没有规模指标时只有名字）、页面（逐条）、何时出现（翻译时做的替换如「手机上换成停留 N 秒」如实写出）、频次与之后不再出现、设备、排期（档案时区）、档案 +「曝光计入档案的月投放人数配额」（读到时写本月已用）；企划里批量时列 N 条（各条名字、文案、人群，共用的页面与时机写一次）；出现时机是页面事件时写「开始投放后 Kumi 会重新发布这个页面，加上一小段触发代码」；提醒（同页另有投放中的弹窗、表单 iframe 待确认、文字对比度、套餐没确认到）；底部「影响真实访客」。接着上次失败的发布时写「从那一步接着做」。

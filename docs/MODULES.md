@@ -176,6 +176,53 @@ rev 跳号或应用被拒就整份重载。修订记在 `module_revisions`（每
 - **`KUMI_PUBLIC_URL`**：表单公开链接、提交接口、预览链接、Kumi 托管的落地页地址都用它拼；生产必须设成正式地址（没设时按请求的 Host 拼，只适合本机）。
 - **应用发布的四个变量**（见上表与 [APPS.md](APPS.md)「运维要点」）：配齐后落地页才发到边缘。
 - **限流与缓存**：表单匿名提交、落地页信标的限流是跨节点共享计数（表 `rate_windows`，`server/cluster/ratelimit.ts`）；托管页成品、信标的埋点白名单与时区缓存经跨节点失效通道清（[DEPLOY.md](DEPLOY.md)「多节点与按角色部署」）。仍按节点各记一份的：外链图片取不到的失败缓存（只影响重试频率）；`maxResponses` 并发提交下可能多收 1–2 份，见 [LAUNCH-CHECKLIST.md](LAUNCH-CHECKLIST.md)「配额、规模与多节点」。
-- **后台任务**：`form_shopify`（推送到 Shopify，失败按 1 / 4 / 16 / 64 分钟退避、最多 5 次）。
+- **后台任务**：`form_shopify`（推送到 Shopify，失败按 1 / 4 / 16 / 64 分钟退避、最多 5 次）；域名、区块数据、A/B 测试、站内触达的后台任务见第 9 节。
 - 本模块的环境变量：对象存储（`BLOB_STORE` / `BLOB_S3_*`，模块草稿、版本、修订快照与图片字节都在这里）、平台托管出图（`KUMI_IMAGE_MODEL` / `KUMI_IMAGE_PRICE_MICROS`）、Ptengine 档案（`PTENGINE_*`）、本地 https（`KUMI_DEV_HTTPS_PORT` / `KUMI_DEV_TLS_*`，只给开发），说明都在 [DEPLOY.md](DEPLOY.md)。
 - 走查：`npm run build && node --import tsx scripts/modules-walkthrough.mjs`（不接模型，两个模块的首次使用旅程逐屏截图）。一句话新建、编辑器里 AI 改、对话里「发布吧」走确认卡由真实模型复测覆盖。
+
+## 9. Ptengine 原生四块速查（域名、区块数据、A/B 测试、站内触达）
+
+上面各节按界面与流程写；这一节按「存在哪、谁在后台跑、什么开关、Agent 用什么工具、哪些要确认」列，事实以代码为准（计划 `docs/superpowers/plans/2026-11-22-ptengine-native.md`）。开关的默认值与什么时候打开见 [DEPLOY.md](DEPLOY.md)，确认卡的内容见 [CARDS.md](CARDS.md)，接口见 [API.md](API.md)。后台任务都登记在通用定时任务上（`registerJobKind`，表 `scheduled_jobs`，worker 节点认领、崩溃后别的节点接着跑）。
+
+### 9.1 客户自定义域名
+
+| | |
+|---|---|
+| 资产 / 数据表 | 资产类型 `domain`；表 `domains`（主机名、状态、绑定的 Ptengine 档案 `profileAssetId`、Ptengine 登记状态，工作空间内 `uq_domains_host`）、`domain_claims`（全平台的主机名认领，所有权验证通过才写）；`landing_pages.domainId` / `path`（`uq_landing_pages_domain_path`） |
+| 后台任务 | `domain_check`（键 = 域名 id：验证所有权 → 建自定义主机名 → 等证书 → 已连接后每天巡检；进回收站时释放）、`domain_sync`（平台级，键按 KV 键：边缘 KV 没写成后的重试）、`domain_reconcile`（平台级、每天：比对库 / KV / 自定义主机名、修 KV、查分发 Worker 绑定，报告给平台管理「域名健康」）、`lp_alias_sweep`（工作空间开 / 关「应用发布」后补 / 撤客户域名页面的 `alias:`）、`lp_onto_rewrite`（域名换档案、档案改名后重写本体里的落地页对象）——`server/domains/{jobs,service,routes}.ts`、`server/landing-pages/{edge,ontology}.ts` |
+| 开关 | `CF_SAAS_ZONE_ID` + `CF_SAAS_CNAME_TARGET`（要么都配、要么都不配；不配时域名功能整体不显示，Agent 也没有域名工具）、`CF_EDGE_KV_NAMESPACE_ID`（跟应用发布一起配）、`CF_DISPATCH_WORKER`；`PTENGINE_TRACKING_DOMAINS_API`（默认 off：不调 Ptengine 登记采集域名的接口，只引导手动添加 + 重新检查） |
+| Agent 工具 | 落地页搭建里、平台配齐了自定义域名才有（`server/domains/tools.ts`）：`domain_add`（要确认，**不在** `tc.forced`：添加本身不对外生效）、`domain_status`（读，免确认）；发到域名走 `module_publish { domainId, path }`（`tc.forced`） |
+| 确认卡 | `domain_add`、`module_publish`（标题带目标地址） |
+
+### 9.2 区块数据
+
+| | |
+|---|---|
+| 数据表 / 存储 | 表 `landing_page_block_configs`（每页一行，记当前目标档案 + 地址：写进 Ptengine 的区块配置状态 `computed` / `written` / `conflict` / `denied` / `reconnect` / `failed`，快照在对象存储）；`landing_page_versions.blocksSha`（这一版的区块清单）、`blockMetricsSha`（改版前冻结的上一版区块数据）、`liveUrl`；测量出口自检存 `system_meta` 的 `measure_probe` |
+| 后台任务 | `lp_block_config`（键 = 页面 id：发到绑了档案的客户域名后按线上那一版算区块清单；开关打开时在执行服务的离线沙箱里量 PC 1440 / 手机 375 坐标并写 Ptengine 区块配置，页面挂着测试中的 A/B 时连版本 B 的配置桶一起写）、`lp_block_cleanup`（换了档案或地址后，以当时发布人的身份清掉旧目标上 Kumi 写的区块；A/B 版本 B 的配置桶也走它）——`server/landing-pages/blocks.ts` |
+| 开关 | `PTENGINE_BLOCK_CONFIG_WRITE`（默认 off：只算清单、不测坐标、不调 Ptengine 写）、`PTENGINE_HEATMAP_LINK`（默认 off：「打开热图」退成「在 Ptengine 打开」档案首页；打开后生成长期有效的热图分享链接，要页面编辑权限）、`MEASURE_*` 测量预算、`KUMI_BLOCK_PAGES_MAX`（本体「落地页区块」一次最多看几页，默认 50） |
+| Agent 工具 | 跟着技能 landing-page-analysis 按需激活（`server/landing-pages/block-tools.ts`，都免确认）：`ptengine_page_blocks`（读区块数据）、`lp_block_suggest`（交有证据的改动建议，结果挂建议卡，采用 = 一笔可撤回修订，不自动发布） |
+| 本体 | Ptengine 数据包的实时类型「落地页区块」(`landing_page_block`) |
+| 确认卡 | 无（建议卡是结果卡，不是确认卡；见 CARDS.md「区块数据建议卡」） |
+
+### 9.3 A/B 测试
+
+| | |
+|---|---|
+| 资产 / 数据表 | 资产类型 `ab_test`；表 `ab_tests`（每页同时最多一个进行中的测试 `uq_ab_tests_active`；版本 B、设置、Ptengine 记录 id 与代际、发布 / 收尾的步骤 `stage` 与错误、幂等键 `uq_ab_tests_idem`） |
+| 后台任务 | `lp_abtest_publish`（键 = 测试 id：发布编排，同一任务另做改流量 traffic、停止 stop、放弃发布 discard）、`lp_abtest_promote`（推全 / 保留原版并结束）、`abtest_daily`（测试中按 Ptengine 的 A/B 报告写本体，`ABTEST_DAILY_INTERVAL_MS`）、`abtest_remote_delete`（彻底删除后删 Ptengine 里 Kumi 建的记录，退避重试）——`server/abtests/{publish,promote,ontology,remote-delete}.ts` |
+| 开关 | `PTENGINE_ABTEST_WRITE`（默认 off：不调体验记录的任何写接口）、`PTENGINE_V5_PUBLISH_SIDS`（5.0 发布名单，默认空）、`PTENGINE_ABTEST_V4`（名单外走 4.0，默认 on）、`ABTEST_PROMOTE_SETTLE_MS` / `ABTEST_PROMOTE_READBACK_MS`（推全时等新页面生效） |
+| Agent 工具 | 落地页搭建里跟着技能 landing-page-analysis 按需激活（`server/abtests/tools.ts`）：`abtest_status`、`abtest_create`、`abtest_update`（直接执行，不影响访客）；`abtest_publish`、`abtest_discard`、`abtest_traffic`、`abtest_stop`、`abtest_promote`、`abtest_keep_original`、`abtest_delete`（都在 `tc.forced`：Solo 与免确认名单都不放行） |
+| 本体 | 「A/B 测试」`ab_test`、「测试版本」`ab_test_variant`、「测试日成绩」`ab_test_daily`；收尾的结论写进本体 |
+| 确认卡 | `abtest_publish`、`abtest_traffic`、`abtest_stop`、`abtest_promote`、`abtest_keep_original`、`abtest_delete`（与界面对话框同一份数据）；`abtest_discard` 没有专门组件，用通用卡（标题与事实行在 `approvalSummary.ts`） |
+
+### 9.4 站内触达
+
+| | |
+|---|---|
+| 资产 / 数据表 | 资产类型 `onsite_message`（创意是落地页模块的另一种文档，`mode: "onsite"`）；表 `onsite_messages`（档案、形式 popup / sticky_bar、人群、投放规则、状态 draft / scheduled / live / stopped、Ptengine 记录 id 与代际、步骤 `stage`、幂等键 `uq_onsite_messages_idem`） |
+| 后台任务 | `onsite_publish`（键 = 资产 id：发布 / 更新投放 / 跟着页面地址更新 / 放弃 / 停止 / 结束 A/B，同一条串行）、`onsite_sync`（投放中 / 已排期的状态与「在 Ptengine 里被改过」，`ONSITE_SYNC_INTERVAL_MS`）、`onsite_daily`（日成绩写本体与「24 小时没有曝光」，`ONSITE_DAILY_INTERVAL_MS`）、`onsite_remote_delete`（彻底删除后删 Ptengine 里的记录）——`server/onsite/{jobs,publish,sync,ontology,remote-delete}.ts` |
+| 开关 | `PTENGINE_ONSITE_WRITE`（默认 off：不调投放记录的写接口，草稿 / 创意 / 规则照常可改；与 `PTENGINE_ABTEST_WRITE` 各管各的）、`PTENGINE_ONSITE_V5`（默认 off：一律走 4.0；打开后名单内、开通了新版分析的档案走 5.0） |
+| Agent 工具 | 技能 onsite-messaging 绑定在这次运行里时才有（`server/onsite/tools.ts`）：`onsite_draft`（建 / 改草稿）、`onsite_report`（读数据），直接执行；`onsite_publish`、`onsite_update`、`onsite_stop`、`onsite_job`（接着做 / 放弃）、`onsite_delete`、`onsite_ab_end`（都在 `tc.forced`）；改创意用 `module_edit` |
+| 本体 | 「站内触达」`onsite_message`、「触达日成绩」`onsite_daily`；停止 / 结束 A/B 时可记结论 |
+| 确认卡 | `onsite_publish`、`onsite_update`、`onsite_stop`、`onsite_job`、`onsite_delete`、`onsite_ab_end`（都是 `OnsitePlan`，与编辑页对话框同一份） |

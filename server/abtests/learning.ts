@@ -79,7 +79,11 @@ export async function learningOf(row: AbTestRow, numbers: AbResultNumbers, actio
     }
   }
   // 不是企划做成的页面：按投到这一页的广告活动找主推商品（活动落地页 → 「活动主推商品」对照表 / 商品页链接名；与库存提醒同一套，限时、取不到就空着）
-  if (!products.length) products = await adProducts(ws, row).catch(() => []);
+  if (!products.length) {
+    const { LandingPages } = await import("../db/entities.ts");
+    const pg = await repo(LandingPages).findOne({ where: { id: row.pageId, workspaceId: ws }, select: { id: true, publishedUrl: true } });
+    products = await adProducts(ws, row.createdBy, pg?.publishedUrl);
+  }
   // 改了哪几块（块名）与改了什么（「「首屏」旧 → 新」）
   const { baseSourceOf } = await import("./service.ts");
   const { changedBlocks, composeVariant, variantStored } = await import("./variant.ts");
@@ -103,11 +107,16 @@ export async function learningOf(row: AbTestRow, numbers: AbResultNumbers, actio
   return { ...l, sentence: sentenceOf({ ...l, name }, ui) };
 }
 
-/** 投到这一页的广告活动（Meta 的活动落地页去掉查询串后就是这一页的地址）各自的主推商品名；最多等 6 秒 */
-async function adProducts(workspaceId: string, row: AbTestRow): Promise<string[]> {
-  const { LandingPages } = await import("../db/entities.ts");
-  const page = await repo(LandingPages).findOne({ where: { id: row.pageId, workspaceId }, select: { id: true, publishedUrl: true } });
-  if (!page?.publishedUrl) return [];
+/** 按广告活动找主推商品最多等多久（取不到就空着，不挡结论） */
+export const AD_PRODUCTS_TIMEOUT_MS = 6_000;
+
+/**
+ * 投到这一页的广告活动（活动落地页 campaign_landing 的地址去掉查询串、片段与结尾斜杠后就是这一页的地址）各自的主推商品名：
+ * 与库存提醒同一套（server/ontology/context/stock.ts campaignStock：商品页按链接名、不是商品页按「活动主推商品」对照表）。
+ * 多个活动 / 多件商品：按活动顺序、去重，最多 6 件。本体里没有活动落地页、没有活动投到这页、取数出错或超时（默认 6 秒）都返回空。
+ */
+export async function adProducts(workspaceId: string, userId: string, pageUrl: string | null | undefined, o: { timeoutMs?: number } = {}): Promise<string[]> {
+  if (!pageUrl) return [];
   const bare = (u: string) => {
     try {
       const x = new URL(u);
@@ -116,8 +125,9 @@ async function adProducts(workspaceId: string, row: AbTestRow): Promise<string[]
       return "";
     }
   };
-  const target = bare(page.publishedUrl);
-  const sys = { workspaceId, userId: row.createdBy, role: "owner", system: true } as Context;
+  const target = bare(pageUrl);
+  if (!target) return [];
+  const sys = { workspaceId, userId, role: "owner", system: true } as Context;
   const work = (async () => {
     const { getOntology } = await import("../ontology/defs.ts");
     const { loadRuntime } = await import("../ontology/runtime.ts");
@@ -131,7 +141,16 @@ async function adProducts(workspaceId: string, row: AbTestRow): Promise<string[]
     const st = await campaignStock(sys, rt, campaigns.slice(0, 20));
     return [...new Set(st.items.flatMap((i) => i.products.map((p) => p.title)).filter(Boolean))].slice(0, 6);
   })();
-  return Promise.race([work.catch(() => [] as string[]), new Promise<string[]>((res) => setTimeout(() => res([]), 6_000).unref?.())]);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<string[]>((res) => {
+    timer = setTimeout(() => res([]), o.timeoutMs ?? AD_PRODUCTS_TIMEOUT_MS);
+    timer.unref?.();
+  });
+  try {
+    return await Promise.race([work.catch((e) => (log.warn("[abtests] 按广告活动找主推商品没成", { workspaceId, err: e instanceof Error ? e.message : String(e) }), [] as string[])), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // ── 检索（find_context 的一个来源）─────────────────────────────

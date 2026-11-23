@@ -19,7 +19,7 @@ import { log } from "../log";
 import { createAsset, getAsset, patchAsset } from "../assets/repo.ts";
 import { lockTree } from "../assets/paths.ts";
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
-import { AB_TEST_ACTIVE, AB_TEST_LIVE, abTestSettingsPatchSchema, canTransition, defaultAbSettings, settingsOfRow, trafficProblem, type AbEngageVersion, type AbGoal, type AbTestSettings, type AbTestSettingsPatch, type AbTestStatus } from "../../shared/abtests/schema.ts";
+import { AB_TEST_ACTIVE, AB_TEST_LIVE, AB_V5_FIXED_WIN, v5WinRuleChanged, abTestSettingsPatchSchema, canTransition, defaultAbSettings, settingsOfRow, trafficProblem, type AbEngageVersion, type AbGoal, type AbTestSettings, type AbTestSettingsPatch, type AbTestStatus } from "../../shared/abtests/schema.ts";
 import type { AbChangedBlock, AbTestSummary, AbTestView, AbVariantSource } from "../../shared/abtests/api.ts";
 import type { BlockSuggestion } from "../../shared/landing-pages/block-suggestions.ts";
 import type { AbDiffProblem } from "../../shared/abtests/diff.ts";
@@ -71,7 +71,7 @@ export async function abTestView(ctx: Context, id: string, ui: Locale = "zh"): P
     stage: row.stage,
     error: errorView(row.error, ui),
     publish: progressOf(row, ui),
-    settings: settingsOfRow(row.settings),
+    settings: settingsOfRow(row.settings, row.engageVersion),
     profile: { id: row.profileAssetId, sid: row.sid, name: prof && !prof.deletedAt ? prof.name : null },
     engageId: row.engageId,
     variantRev: row.variantDraftRev,
@@ -232,10 +232,13 @@ export async function updateAbTest(ctx: Context, id: string, patch: { name?: str
   if (patch.settings) {
     const p = abTestSettingsPatchSchema.parse(patch.settings);
     if (p.traffic && trafficProblem(p.traffic)) fail(400, "两个版本的流量合计必须是 100%", undefined, { code: "abtest_traffic_sum" });
+    // 新版（5.0）测试的胜率门槛与天数由 Ptengine 固定（shared/abtests/schema.ts AB_V5_FIXED_WIN）：改成别的值拒绝
+    if (p.winRule && v5WinRuleChanged(p.winRule, row.engageVersion))
+      fail(400, "新版测试的判胜门槛由 Ptengine 固定：胜率 {rate}%、至少 {days} 天，不能改（每版至少达成可以改）", { rate: AB_V5_FIXED_WIN.minWinRate, days: AB_V5_FIXED_WIN.minDays }, { code: "abtest_v5_win_rule_fixed", details: { fixed: AB_V5_FIXED_WIN } });
     for (let attempt = 0; ; attempt++) {
       const cur = attempt ? (await repo(AbTests).findOneBy({ id: row.id, workspaceId: ctx.workspaceId }))! : row;
       if (cur.status !== "draft") fail(409, "A/B 测试已经发布：测试中的流量、停止、推全请在测试面板里操作", undefined, { code: "abtest_not_draft", details: { status: cur.status } });
-      const next: AbTestSettings = { ...settingsOfRow(cur.settings), ...p };
+      const next: AbTestSettings = { ...settingsOfRow(cur.settings, cur.engageVersion), ...p };
       const r = await repo(AbTests)
         .createQueryBuilder()
         .update()

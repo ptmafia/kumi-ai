@@ -79,7 +79,6 @@ const dict: Record<string, string> = {
   "删除测试": "Delete test",
   "先处理发布前检查里的阻止项": "Fix the blocking items in the pre-publish checks first",
   "发布测试…": "Publish test…",
-  "每版达成 30–1000000 次、运行 1–365 天、胜率 50–99.9%。": "Use 30–1000000 conversions per version, 1–365 days and a 50–99.9% win probability.",
   "判胜条件": "Winner criteria",
   "每个版本至少达成": "Conversions per version, at least",
   "次": "times",
@@ -265,5 +264,9 @@ const dict: Record<string, string> = {
   "A/B 测试发布没成功，停在某一步等你重试：这期间版本 B 不能改。在测试设置里重试或放弃发布。": "A/B test publishing didn't finish and is waiting at a step for you to retry. Version B can't be edited meanwhile. Retry or discard publishing in test settings.",
   "A/B 测试正在发布，版本 B 现在不能改。": "The A/B test is being published, so version B can't be edited right now.",
   "A/B 测试正在发布或已经发布，版本 B 现在不能改，改动没有保留": "The A/B test is being published or is already published, so version B can't be edited. The change wasn't kept",
+  "每版达成 30–1000000 次、运行 1–365 天、胜率 50–99%（整数）。": "Use 30–1000000 conversions per version, 1–365 days and a 50–99% win probability (whole number).",
+  "新版测试的判胜门槛由 Ptengine 固定": "New-version tests use winner thresholds fixed by Ptengine",
+  "新版测试的判胜门槛由 Ptengine 固定：胜率 {rate}%、至少 {days} 天（与 Ptengine 里的报告同一口径）；每版至少达成可以改。": "New-version tests use winner thresholds fixed by Ptengine: {rate}% win probability and at least {days} days (the same rule as the report in Ptengine). You can still change the minimum conversions per version.",
+  "新版测试的判胜门槛由 Ptengine 固定：胜率 {rate}%、至少 {days} 天，不能改（每版至少达成可以改）": "New-version tests use winner thresholds fixed by Ptengine: {rate}% win probability and at least {days} days. These can't be changed (you can change the minimum conversions per version)",
 };
 export default dict;

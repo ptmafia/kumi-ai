@@ -4827,6 +4827,19 @@
     zh: "等这一次做完（看测试视图的 running），再开始下一步；它停在某一步失败时可以重试。"
     en: "Wait for it to finish (see running in the test view), then start the next step. If it stopped at a step, retry it."
     ja: "完了するまで待ってから（テストビューの running を確認）次の操作を始めてください。途中で止まった場合は再試行できます。"
+- code: abtest_v5_win_rule_fixed
+  kind: api
+  status: 400
+  source: server/abtests/service.ts
+  troubleshoot: null
+  meaning:
+    zh: "新版（5.0）A/B 测试的胜率门槛与天数由 Ptengine 固定（95% / 7 天），不能改。details.fixed 是固定值。"
+    en: "For new-version (5.0) A/B tests, the win-probability threshold and number of days are fixed by Ptengine (95% / 7 days) and can't be changed. details.fixed has the fixed values."
+    ja: "新バージョン（5.0）の A/B テストでは、勝率のしきい値と日数は Ptengine で固定（95% / 7 日）されており変更できません。details.fixed が固定値です。"
+  action:
+    zh: "只改「每版至少达成」；胜率门槛与天数保持 95% / 7 天。"
+    en: "Change only the minimum conversions per version; keep the threshold and days at 95% / 7 days."
+    ja: "「各バージョンの最低達成数」だけを変更し、勝率のしきい値と日数は 95% / 7 日のままにしてください。"
 - code: abtest_stop_has_winner
   kind: api
   status: 409

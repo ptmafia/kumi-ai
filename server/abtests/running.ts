@@ -107,7 +107,7 @@ async function loadRunning(ctx: Context, id: string): Promise<{ row: AbTestRow; 
 export async function trafficPlan(ctx: Context, id: string, b: number, ui: Locale): Promise<AbTrafficPlan> {
   const { row, name } = await loadRunning(ctx, id);
   if (!Number.isInteger(b) || b < 1 || b > 99) fail(400, T.traffic, undefined, { code: "abtest_traffic_sum" });
-  const settings = settingsOfRow(row.settings);
+  const settings = settingsOfRow(row.settings, row.engageVersion);
   const c = await commonBlocks(ctx, row, ui);
   if (row.status !== "running") c.blocking.unshift({ code: "abtest_not_running", text: translate(ui, T.notRunning) });
   else if (row.stage && !(isTrafficStage(row.stage) && row.error)) c.blocking.unshift({ code: "abtest_running_busy", text: translate(ui, T.busy) });
@@ -208,7 +208,7 @@ export async function retryRunning(ctx: Context, id: string, ui: Locale): Promis
   if (!r.affected) fail(409, T.busy, undefined, { code: "abtest_running_busy" });
   // 这次操作的参数（改流量的新比例、停止时要不要记结论）在失败时记在错误的 args 上（任务已经删了）
   const targetB = targetOf(row.error);
-  await queueRunning(ctx.workspaceId, row.id, { by: ctx.userId, ui, action: p!.action, ...(p!.action === "traffic" ? { b: targetB ?? settingsOfRow(row.settings).traffic.b } : { conclusion: conclusionWanted(row.error) }) });
+  await queueRunning(ctx.workspaceId, row.id, { by: ctx.userId, ui, action: p!.action, ...(p!.action === "traffic" ? { b: targetB ?? settingsOfRow(row.settings, row.engageVersion).traffic.b } : { conclusion: conclusionWanted(row.error) }) });
   await audit(ctx, "ab_test.running_retry", row.id, { action: p!.action, stage: p!.stage }).catch(() => undefined);
 }
 
@@ -280,7 +280,7 @@ export async function runTraffic(sys: Context, key: string, p: RunningPayload, s
     }
   }
   // 生效了：设置里的流量跟上（条件写：还在测试中、还是这一次操作）
-  const next = { ...settingsOfRow(row.settings), traffic: { control: 100 - b, b } };
+  const next = { ...settingsOfRow(row.settings, row.engageVersion), traffic: { control: 100 - b, b } };
   await repo(AbTests).update({ id: row.id, workspaceId: row.workspaceId, status: "running", stage: "traffic_publish" }, { stage: null, error: null, settings: JSON.stringify(next), updatedAt: now() });
   await afterChange(sys.workspaceId, row.id);
   await audit(actor, "ab_test.traffic_applied", row.id, { b }).catch(() => undefined);

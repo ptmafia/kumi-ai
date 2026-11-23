@@ -838,3 +838,39 @@ test("本体还没有 A/B 测试类型：测试面板与本体页写明原因与
   assert.ok((await objectsOf(AB_DAILY_TYPE, t.testId)).length >= 2, "日成绩从第一天补上");
   assert.equal((await report(t.testId)).body.ontology, null);
 });
+
+test("新版（5.0）测试的胜率门槛与天数由 Ptengine 固定（95% / 7 天）：设置只读、接口与工具拒改（abtest_v5_win_rule_fixed）、面板与本体按同一口径判", async () => {
+  const S = await import("../shared/abtests/schema.ts");
+  assert.deepEqual(S.AB_V5_FIXED_WIN, { minWinRate: 95, minDays: 7 }, "Ptengine engagev4.service.ts DEFAULT_CALCULATE_CONFIDENCE / DAYS");
+  const r = await readyTest("v5-fixed", "v5", { site: "v5fixed" });
+  const bad = await app.request(`/ab-tests/${r.testId}`, "PATCH", { settings: { winRule: { minConversions: 100, minDays: 14, minWinRate: 97 } } });
+  assert.equal(bad.status, 400, bad.text);
+  assert.equal(bad.body.code, "abtest_v5_win_rule_fixed");
+  assert.deepEqual(bad.body.details.fixed, { minWinRate: 95, minDays: 7 });
+  const good = await app.request(`/ab-tests/${r.testId}`, "PATCH", { settings: { winRule: { minConversions: 200, minDays: 7, minWinRate: 95 } } });
+  assert.equal(good.status, 200, good.text);
+  assert.deepEqual(good.body.settings.winRule, { minConversions: 200, minDays: 7, minWinRate: 95 }, "每版至少达成照常可改");
+  // Agent 的 abtest_update 同样拒
+  const res: string[] = [];
+  script = calls([{ name: "abtest_update", args: { id: r.pageId, winRule: { minConversions: 100, minDays: 3, minWinRate: 90 } } }], res);
+  await app.waitRun(await startRun(r.pageId, "把判胜门槛调低一点"), (x) => x.status !== "running");
+  assert.ok(res.some((x) => x.includes("abtest_v5_win_rule_fixed")), res.join("\n"));
+  // 库里存着别的值（旧数据）也按固定值判：报告的 rule、判胜、本体都是 95 / 7
+  await publish(r.testId);
+  const done = await pump(r.testId);
+  assert.equal(done.status, "running");
+  const e = backend.engages.get(done.engageId)!;
+  await repo(AbTests).update({ id: r.testId }, { settings: JSON.stringify({ ...done.settings, winRule: { minConversions: 100, minDays: 30, minWinRate: 99 } }) });
+  await startedDaysAgo(r.testId, 8);
+  backend.abData.set(e.versions.find((x: any) => x.controlGroup)!.id, { views: 2000, conversions: 200 });
+  backend.abData.set(variantOf(e).id, { views: 2000, conversions: 260 });
+  backend.abProb = 0.97;
+  await freshCache();
+  const rep = (await report(r.testId)).body;
+  assert.deepEqual([rep.rule.minWinRate, rep.rule.minDays], [95, 7]);
+  assert.equal(rep.judgement.status, "winner", "97% ≥ 95%、9 天 ≥ 7 天");
+  assert.deepEqual([(await app.request(`/ab-tests/${r.testId}`)).body.settings.winRule.minWinRate, (await app.request(`/ab-tests/${r.testId}`)).body.settings.winRule.minDays], [95, 7]);
+  await O.runAbDaily(ws, r.testId, (await sched.getJob(ws, O.ABTEST_DAILY_JOB, r.testId))?.payload);
+  assert.equal((await objectsOf(AB_TEST_TYPE, r.testId))[0]?.judgement, "winner");
+  assert.deepEqual(S.settingsOfRow(JSON.stringify({ winRule: { minConversions: 100, minDays: 30, minWinRate: 99 } }), "v4").winRule, { minConversions: 100, minDays: 30, minWinRate: 99 }, "4.0 照用人设的");
+});

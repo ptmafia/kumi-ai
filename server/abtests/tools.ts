@@ -280,7 +280,7 @@ export async function compileAbTestTools(tc: ToolContext, kit: Kit): Promise<Kum
     // i18n-ignore：给模型看的参数说明
     goal: Type.Optional(Type.Unknown({ description: '转化目标：{ "kind": "form_submit" } / { "kind": "cta_click", "ptId": "按钮的 data-pt-id" } / { "kind": "ptengine_goal", "goalId": "档案里的目标 id" }' })),
     // i18n-ignore：给模型看的参数说明
-    winRule: Type.Optional(Type.Unknown({ description: '判胜条件 { "minConversions": 每版至少达成次数, "minDays": 至少天数, "minWinRate": 胜率门槛（%） }' })),
+    winRule: Type.Optional(Type.Unknown({ description: '判胜条件 { "minConversions": 每版至少达成次数, "minDays": 至少天数, "minWinRate": 胜率门槛（%） }；新版（engageVersion v5）测试的 minDays / minWinRate 由 Ptengine 固定为 7 / 95，只能改 minConversions' })),
     // i18n-ignore：给模型看的参数说明
     antiFlicker: Type.Optional(Type.Boolean({ description: "防闪烁（默认开）" })),
   });

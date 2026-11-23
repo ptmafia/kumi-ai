@@ -131,7 +131,7 @@ export const conclusionOf = (raw: string | null | undefined): AbConclusion | nul
 export async function abTestReport(ctx: Context, id: string, ui: Locale, o: { refresh?: boolean } = {}): Promise<AbTestReport> {
   const { loadAbTest } = await import("./service.ts");
   const { row } = await loadAbTest(ctx, id, "view");
-  const settings = settingsOfRow(row.settings);
+  const settings = settingsOfRow(row.settings, row.engageVersion);
   const base: AbTestReport = {
     testId: row.id,
     state: "not_started",

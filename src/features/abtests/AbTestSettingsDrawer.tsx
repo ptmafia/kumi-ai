@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { CircleAlert, CircleCheck, CircleX, Send, Sparkles, Trash2, X } from "lucide-react";
 import type { AbChangedBlock, AbTestPrereq, AbTestView } from "../../../shared/abtests/api.ts";
-import { AB_DEFAULT_TRAFFIC, abWinRuleSchema, type AbGoal, type AbWinRule } from "../../../shared/abtests/schema.ts";
+import { AB_DEFAULT_TRAFFIC, AB_V5_FIXED_WIN, abWinRuleSchema, type AbGoal, type AbWinRule } from "../../../shared/abtests/schema.ts";
 import type { LandingPageRecord } from "../../../shared/landing-pages/api.ts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -336,7 +336,7 @@ export function AbTestSettingsDrawer({
           </Select>
           <p className="m-0 text-micro text-ink-3">{pageGoal.goals === "error" ? t("档案的转化目标没取到，先从页面上的表单或按钮里选。") : goalHint(formGoal ? { kind: "form_submit" } : s.goal)}</p>
         </Field>
-        <WinRuleFields rule={s.winRule} disabled={!editable} onSave={(winRule) => void onPatch({ settings: { winRule } })} />
+        <WinRuleFields rule={s.winRule} disabled={!editable} fixed={test.engageVersion === "v5"} onSave={(winRule) => void onPatch({ settings: { winRule } })} />
         <div className="flex items-start gap-3">
           <Switch id={ids.flicker} checked={s.antiFlicker} disabled={!editable} onCheckedChange={(v) => void onPatch({ settings: { antiFlicker: v } })} className="mt-0.5" data-abtest-antiflicker />
           <div className="min-w-0 flex-1">
@@ -453,7 +453,7 @@ function ReadRow({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /** 判胜条件三项：每项失焦 / 回车时校验，合法才存；不合法就地说范围并回到原值 */
-function WinRuleFields({ rule, disabled, onSave }: { rule: AbWinRule; disabled: boolean; onSave: (r: AbWinRule) => void }) {
+function WinRuleFields({ rule, disabled, fixed, onSave }: { rule: AbWinRule; disabled: boolean; /** 新版（5.0）测试：胜率门槛与天数由 Ptengine 固定，只读 */ fixed: boolean; onSave: (r: AbWinRule) => void }) {
   const [v, setV] = useState({ minConversions: String(rule.minConversions), minDays: String(rule.minDays), minWinRate: String(rule.minWinRate) });
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => setV({ minConversions: String(rule.minConversions), minDays: String(rule.minDays), minWinRate: String(rule.minWinRate) }), [rule.minConversions, rule.minDays, rule.minWinRate]);
@@ -461,7 +461,7 @@ function WinRuleFields({ rule, disabled, onSave }: { rule: AbWinRule; disabled: 
     const next = { minConversions: Number(v.minConversions), minDays: Number(v.minDays), minWinRate: Number(v.minWinRate) };
     const r = abWinRuleSchema.safeParse(next);
     if (!r.success) {
-      setErr(t("每版达成 30–1000000 次、运行 1–365 天、胜率 50–99.9%。"));
+      setErr(t("每版达成 30–1000000 次、运行 1–365 天、胜率 50–99%（整数）。"));
       setV({ minConversions: String(rule.minConversions), minDays: String(rule.minDays), minWinRate: String(rule.minWinRate) });
       return;
     }
@@ -477,7 +477,8 @@ function WinRuleFields({ rule, disabled, onSave }: { rule: AbWinRule; disabled: 
           inputMode="decimal"
           step={step}
           value={v[k]}
-          disabled={disabled}
+          disabled={disabled || (fixed && k !== "minConversions")}
+          title={fixed && k !== "minConversions" ? t("新版测试的判胜门槛由 Ptengine 固定") : undefined}
           onChange={(e) => setV((x) => ({ ...x, [k]: e.target.value }))}
           onBlur={commit}
           onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
@@ -494,6 +495,11 @@ function WinRuleFields({ rule, disabled, onSave }: { rule: AbWinRule; disabled: 
       {row("minConversions", t("每个版本至少达成"), t("次"), "1")}
       {row("minDays", t("至少运行"), t("天"), "1")}
       {row("minWinRate", t("胜率达到"), "%", "1")}
+      {fixed && (
+        <p className="m-0 text-micro text-ink-3" data-abtest-winrule-fixed>
+          {t("新版测试的判胜门槛由 Ptengine 固定：胜率 {rate}%、至少 {days} 天（与 Ptengine 里的报告同一口径）；每版至少达成可以改。", { rate: AB_V5_FIXED_WIN.minWinRate, days: AB_V5_FIXED_WIN.minDays })}
+        </p>
+      )}
       <p className="m-0 text-micro text-ink-3">{t("胜率：按现在的数据，一个版本比另一个更好的把握有多大。门槛越高越不容易判错，要的样本也越多。")}</p>
       <p className={cn("m-0 text-micro", err ? "text-err-fg" : "text-ink-3")} role={err ? "alert" : undefined}>
         {err ?? t("这些条件都满足才判出胜者。")}

@@ -93,6 +93,24 @@ export function defaultAbSettings(goal: AbGoal | null): AbTestSettings {
   return { hypothesis: "", traffic: { ...AB_DEFAULT_TRAFFIC }, goal, winRule: { ...AB_DEFAULT_WIN_RULE }, antiFlicker: true };
 }
 
+/**
+ * 5.0（新版）测试的胜率门槛与天数由 Ptengine 固定：5.0 记录也走 createEngageV4 建，库里写死默认值
+ * （backend engagev4.service.ts DEFAULT_CALCULATE_CONFIDENCE = 95 / DEFAULT_CALCULATE_DAYS = 7；experience winnerRule.ts DEFAULT_WIN_CONFIDENCE / DEFAULT_WIN_MIN_DAYS），
+ * update_experience 没有改它们的入口。Kumi 对 v5 测试按同一口径判（面板、本体、提醒），设置里这两项只读；「每版至少达成」照常可设（Kumi 判胜取它与 30 的严者）。
+ * Ptengine 开放写入后再放开（docs/LAUNCH-CHECKLIST.md CP-12）。
+ */
+export const AB_V5_FIXED_WIN = { minWinRate: 95, minDays: 7 } as const;
+
+/** 这个测试实际用的判胜条件：v5 的胜率门槛与天数换成 Ptengine 固定的 */
+export function effectiveWinRule(rule: AbWinRule, engageVersion: string | null | undefined): AbWinRule {
+  return engageVersion === "v5" ? { ...rule, ...AB_V5_FIXED_WIN } : rule;
+}
+
+/** v5 测试要改胜率门槛或天数（与固定值不同）时返回 true（服务端拒：abtest_v5_win_rule_fixed） */
+export function v5WinRuleChanged(rule: AbWinRule, engageVersion: string | null | undefined): boolean {
+  return engageVersion === "v5" && (rule.minWinRate !== AB_V5_FIXED_WIN.minWinRate || rule.minDays !== AB_V5_FIXED_WIN.minDays);
+}
+
 /** 判胜条件逐项读：哪一项不合法只把那一项退回默认，人设的其余几项（天数、胜率门槛）留着 */
 function winRuleOf(raw: unknown, d: AbWinRule): AbWinRule {
   const r = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
@@ -105,7 +123,12 @@ function winRuleOf(raw: unknown, d: AbWinRule): AbWinRule {
 }
 
 /** 库里的设置读出来：坏数据按默认补齐（不让一行坏数据拖垮列表）；多余的键丢掉 */
-export function settingsOfRow(raw: string | null | undefined): AbTestSettings {
+export function settingsOfRow(raw: string | null | undefined, engageVersion?: string | null): AbTestSettings {
+  const s = settingsOfRaw(raw);
+  return engageVersion === "v5" ? { ...s, winRule: effectiveWinRule(s.winRule, "v5") } : s;
+}
+
+function settingsOfRaw(raw: string | null | undefined): AbTestSettings {
   let v: unknown = null;
   try {
     v = JSON.parse(raw || "null");

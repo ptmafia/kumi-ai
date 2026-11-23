@@ -166,7 +166,7 @@ async function planOf(ctx: Context, id: string, ui: Locale): Promise<PlanInterna
   if (row.status !== "draft" && !failed) fail(409, T.notDraft, undefined, { code: "abtest_not_draft", details: { status: row.status } });
   const { loadPage } = await import("../landing-pages/service.ts");
   const { asset: pageAsset, row: page } = await loadPage(ctx, row.pageId, "edit");
-  const settings = settingsOfRow(row.settings);
+  const settings = settingsOfRow(row.settings, row.engageVersion);
   const blocking: AbPublishBlock[] = [];
   const warnings: string[] = [];
   const block = (code: string, source: string, params?: Params, details?: Record<string, unknown>) => blocking.push({ code, text: translate(ui, source, params), ...(details ? { details } : {}) });
@@ -357,7 +357,7 @@ async function setEngageId(row: AbTestRow, engageId: string): Promise<AbTestRow>
 /** 发布的一步（row 是最新的行；返回最新的行） */
 async function runStage(actor: Context, row: AbTestRow, stage: AbPublishStage, ui: Locale): Promise<AbTestRow> {
   const { engage } = await import("../integrations/ptengine/engage/index.ts");
-  const settings = settingsOfRow(row.settings);
+  const settings = settingsOfRow(row.settings, row.engageVersion);
   const page = await repo(LandingPages).findOne({ where: { id: row.pageId, workspaceId: row.workspaceId }, select: { id: true, publishedVersion: true, publishedUrl: true, host: true } });
   if (!page || page.publishedVersion !== row.baseVersion || page.host !== "edge" || !page.publishedUrl) fail(409, T.notLive, undefined, { code: "abtest_page_not_live" });
   const changeList = async () => {

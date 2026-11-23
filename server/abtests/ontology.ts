@@ -149,7 +149,7 @@ export async function ensureWinRule(ctx: Context, ui: Locale): Promise<string | 
 
 /** 这个测试的转化目标叫什么（本体里给人看）：Ptengine 目标名 > Kumi 的说法 */
 function goalLabelOf(row: AbTestRow, ptengineName: string | null, ui: Locale): string | null {
-  const g = settingsOfRow(row.settings).goal;
+  const g = settingsOfRow(row.settings, row.engageVersion).goal;
   if (ptengineName) return ptengineName;
   if (!g) return null;
   if (g.kind === "form_submit") return translate(ui, L.formGoal);
@@ -164,7 +164,7 @@ const iso = (ms: number | null | undefined) => (ms == null ? null : new Date(Num
 export async function testObjects(row: AbTestRow, j: AbJudgement | null, o: { goalName: string | null; ui: Locale; tz?: string }): Promise<{ type: string; value: Record<string, unknown> }[]> {
   const ws = row.workspaceId;
   const names = new Map((await repo(Assets).find({ where: [{ id: row.id }, { id: row.pageId }, { id: row.profileAssetId }], select: { id: true, name: true, workspaceId: true } })).filter((a) => a.workspaceId === ws).map((a) => [a.id, a.name]));
-  const settings = settingsOfRow(row.settings);
+  const settings = settingsOfRow(row.settings, row.engageVersion);
   const name = names.get(row.id) ?? row.id;
   const site = { site: row.sid, site_name: names.get(row.profileAssetId) ?? null, test_id: row.id };
   const { conclusionOf } = await import("./report.ts");
@@ -276,7 +276,7 @@ export async function runAbDaily(workspaceId: string, id: string, payload: strin
   const { upsertNativeObjects } = await import("../landing-pages/ontology.ts");
   // ① 整段报告 → 判胜 → 「A/B 测试」与「测试版本」
   const raw = await R.rawReport(actor, row, range);
-  const j = judgeAbTest({ rows: R.rowsOf(raw.report, raw.detail, raw.goalId), rule: settingsOfRow(row.settings).winRule, days: testDays(range.start, range.end) });
+  const j = judgeAbTest({ rows: R.rowsOf(raw.report, raw.detail, raw.goalId), rule: settingsOfRow(row.settings, row.engageVersion).winRule, days: testDays(range.start, range.end) });
   // 第一次判出胜者：记下时间（之后数据波动也不清掉；提醒按它只发一次）。只在测试中记（条件写：多节点 / 重跑只记第一次）
   if (j.status === "winner" && row.status === "running" && row.wonAt == null) {
     const { now } = await import("../store");

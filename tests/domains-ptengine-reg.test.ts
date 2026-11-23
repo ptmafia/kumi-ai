@@ -348,14 +348,23 @@ test("forged sid rejected：代理收不到写接口与内部读接口；内部�
     assert.equal(readProxy.status, 403);
     // 服务端内部写：变量 / 字面量里的 sid 与档案不符 → 403，不发出
     const prof = await loadProfile(ctx, p.id, "edit");
-    await assert.rejects(
-      callInternalGraphql(ctx, prof, { query: "mutation m($sid: String!, $domain: String!) { addProfileTrackingDomain(sid: $sid, domain: $domain) { covered } }", variables: { sid: other.sid, domain: "evil.com" } }),
-      (e: any) => e.code === "ptengine_sid_mismatch",
-    );
+    const { ADD_TRACKING_DOMAIN_MUTATION, REMOVE_TRACKING_DOMAIN_MUTATION } = await import("../server/integrations/ptengine/client.ts");
+    for (const query of [ADD_TRACKING_DOMAIN_MUTATION, REMOVE_TRACKING_DOMAIN_MUTATION])
+      await assert.rejects(callInternalGraphql(ctx, prof, { query, variables: { sid: other.sid, domain: "evil.com" } }), (e: any) => e.code === "ptengine_sid_mismatch");
+    // 正文只收固定文档与 { sid, domain }：别的写法（字面量 sid、改了取回字段）、多带变量一律拒绝
     await assert.rejects(
       callInternalGraphql(ctx, prof, { query: `mutation { addProfileTrackingDomain(sid: "${other.sid}", domain: "evil.com") { covered } }`, variables: {} }),
-      (e: any) => e.code === "ptengine_sid_mismatch",
+      (e: any) => e.code === "ptengine_denied",
     );
+    await assert.rejects(
+      callInternalGraphql(ctx, prof, { query: "mutation m($sid: String!, $domain: String!) { addProfileTrackingDomain(sid: $sid, domain: $domain) { covered } }", variables: { sid: p.sid, domain: "evil.com" } }),
+      (e: any) => e.code === "ptengine_denied",
+    );
+    await assert.rejects(callInternalGraphql(ctx, prof, { query: ADD_TRACKING_DOMAIN_MUTATION, variables: { sid: p.sid, domain: "evil.com", extra: 1 } }), (e: any) => e.code === "ptengine_denied");
+    // domain 按主机名规则：协议、路径、端口、通配符、IP、大写 / 结尾的点（没规范化）、空串、非字符串都拒绝
+    for (const query of [ADD_TRACKING_DOMAIN_MUTATION, REMOVE_TRACKING_DOMAIN_MUTATION])
+      for (const domain of ["https://evil.com", "evil.com/x", "evil.com:8080", "*.evil.com", "1.2.3.4", "EVIL.com", "evil.com.", "", "localhost", "a b.com", 42, null])
+        await assert.rejects(callInternalGraphql(ctx, prof, { query, variables: { sid: p.sid, domain } }), (e: any) => e.code === "ptengine_denied", `${String(domain)} 应被拒`);
     // 内部写只收两个登记字段
     await assert.rejects(
       callInternalGraphql(ctx, prof, { query: "mutation m($sid: String!) { updateProfile(where: { sid: $sid }) { sid } }", variables: { sid: p.sid } }),

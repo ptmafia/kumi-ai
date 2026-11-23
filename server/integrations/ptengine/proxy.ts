@@ -26,7 +26,8 @@ import { ApiError, fail, requireEdit, type Context } from "../../store";
 import { safeFetch } from "../../network.ts";
 import { giveBack, rateLimit, tryAcquire } from "../../cluster/ratelimit.ts";
 import { msg } from "../../../shared/i18n/index.ts";
-import { blockConfigInputProblem, blockConfigQueryProblem, errorCodeOf, NP_PACKAGE_PTX_QUERY, PTX_LEGACY_PACKAGE_QUERY, isAuthFailure, PTENGINE_TIMEOUT_MS, ptengineBackendUrl, PtengineError, ptengineProfiles } from "./client.ts";
+import { ADD_TRACKING_DOMAIN_MUTATION, blockConfigInputProblem, blockConfigQueryProblem, errorCodeOf, NP_PACKAGE_PTX_QUERY, PTX_LEGACY_PACKAGE_QUERY, isAuthFailure, PTENGINE_TIMEOUT_MS, ptengineBackendUrl, PtengineError, ptengineProfiles, REMOVE_TRACKING_DOMAIN_MUTATION, trackingDomainInputProblem } from "./client.ts";
+import { platformDomainsConfig } from "../../engine/cloudflare-platform.ts";
 import { loadProfile, onCredentialRejected, profileToken, USER_GROUP_LIST_QUERY, type LoadedProfile } from "./profiles.ts";
 import { heatmapLinkInputProblem } from "./heatmap.ts";
 import { randomUUID } from "node:crypto";
@@ -352,13 +353,15 @@ const heatmapGate = (): void => {
 const trackingGate = (): void => {
   if (!trackingDomainsApiEnabled()) fail(409, "Ptengine 还没有开放登记采集域名的接口：请在 Ptengine 档案设置里手动添加", undefined, { code: "ptengine_reg_unavailable" });
 };
+/** 采集域名的主机名规则：与 Kumi 收客户域名同一份（本地云放行 *.localhost，server/engine/cloudflare-platform.ts） */
+const trackingHostRules = (): { allowLocalhost: boolean } => ({ allowLocalhost: platformDomainsConfig()?.allowLocalhost ?? false });
 const blockGate = (): void => {
   if (!blockConfigWriteEnabled()) fail(409, "写 Ptengine 区块配置还没有打开", undefined, { code: "ptengine_block_config_off" });
 };
 const INTERNAL_WRITE_GATES: Record<string, { gate: () => void; body?: (query: string, variables: Record<string, unknown>) => string | null; need?: "view" | "edit" }> = {
   setHeatMapWithToken: { gate: heatmapGate, body: heatmapLinkInputProblem, need: "view" },
-  addProfileTrackingDomain: { gate: trackingGate },
-  removeProfileTrackingDomain: { gate: trackingGate },
+  addProfileTrackingDomain: { gate: trackingGate, body: (q, v) => trackingDomainInputProblem(q, v, ADD_TRACKING_DOMAIN_MUTATION, trackingHostRules()) },
+  removeProfileTrackingDomain: { gate: trackingGate, body: (q, v) => trackingDomainInputProblem(q, v, REMOVE_TRACKING_DOMAIN_MUTATION, trackingHostRules()) },
   createSlpoConfig: { gate: blockGate, body: blockConfigInputProblem },
   updateSlpoConfig: { gate: blockGate, body: blockConfigInputProblem },
   deletePageAnalysisBE: { gate: blockGate, body: blockConfigInputProblem },

@@ -15,6 +15,7 @@ import { createHash } from "node:crypto";
 import { ApiError } from "../../store";
 import { readLimited, safeFetch } from "../../network.ts";
 import { msg } from "../../../shared/i18n/index.ts";
+import { isHostError, normalizeHost } from "../../../shared/domains/host.ts";
 
 /** 默认地址：Ptengine 测试环境（用户 11-19：在有正式的服务间调用方式之前先用测试环境）；上线前换正式地址（docs/LAUNCH-CHECKLIST.md） */
 export const DEFAULT_PTENGINE_BACKEND_URL = "https://devxbackend.ptengine.cn";
@@ -156,6 +157,22 @@ export const ADD_TRACKING_DOMAIN_MUTATION =
   "mutation addProfileTrackingDomain($sid: String!, $domain: String!) { addProfileTrackingDomain(sid: $sid, domain: $domain) { covered added domains { domain primaryDomain protocolType } } }";
 export const REMOVE_TRACKING_DOMAIN_MUTATION =
   "mutation removeProfileTrackingDomain($sid: String!, $domain: String!) { removeProfileTrackingDomain(sid: $sid, domain: $domain) { sid crossAnyDomain domains { domain primaryDomain protocolType } } }";
+
+/**
+ * 登记 / 删除采集域名的正文检查：文档只能是上面对应的那一份、变量只有 { sid, domain }，domain 是规范化好的主机名（小写 ASCII、不带协议 / 端口 / 路径 / 通配符、不是 IP，
+ * 与 Kumi 收客户域名同一套规则 shared/domains/host.ts normalizeHost；本地云放行 *.localhost）。sid 与档案的核对在 proxy.ts 通用的站点编号核对里。有问题返回说明，没问题 null。
+ */
+export function trackingDomainInputProblem(query: string, variables: Record<string, unknown>, doc: string, rules: { allowLocalhost: boolean }): string | null {
+  if (query !== doc) return "document";
+  const keys = Object.keys(variables).sort();
+  if (keys.length !== 2 || keys[0] !== "domain" || keys[1] !== "sid") return "variables";
+  if (typeof variables.sid !== "string" || !variables.sid) return "sid";
+  const d = variables.domain;
+  if (typeof d !== "string") return "domain";
+  const n = normalizeHost(d, { allowLocalhost: rules.allowLocalhost });
+  if (isHostError(n) || n.ascii !== d) return "domain";
+  return null;
+}
 
 /**
  * 站内触达的前提检查读档案套餐（server/integrations/ptengine/package.ts，计划 Task 26）：只取站内触达用得到的几项权限与用量——

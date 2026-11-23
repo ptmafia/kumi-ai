@@ -5934,7 +5934,8 @@
       },
       "foundIn": [
         "server/onsite/generate.ts",
-        "server/onsite/insights.ts"
+        "server/onsite/insights.ts",
+        "server/onsite/interpret.ts"
       ]
     },
     {
@@ -5957,7 +5958,8 @@
       },
       "foundIn": [
         "server/onsite/generate.ts",
-        "server/onsite/insights.ts"
+        "server/onsite/insights.ts",
+        "server/onsite/interpret.ts"
       ]
     },
     {
@@ -5980,7 +5982,8 @@
       },
       "foundIn": [
         "server/onsite/generate.ts",
-        "server/onsite/insights.ts"
+        "server/onsite/insights.ts",
+        "server/onsite/interpret.ts"
       ]
     },
     {

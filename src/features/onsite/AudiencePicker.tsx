@@ -100,9 +100,17 @@ export function AudiencePicker({
   const [suggPick, setSuggPick] = useState<string | null>(null);
   useEffect(() => {
     if (!open || tab !== "persona") return;
-    const timer = setTimeout(() => onsitePersonaOptions(personaQ).then((r) => setPersonas(r.items), () => setPersonas([])), personaQ ? 250 : 0);
+    const timer = setTimeout(
+      () =>
+        onsitePersonaOptions(personaQ).then((r) => {
+          setPersonas(r.items);
+          // 这一条本来就是从某个画像来的（例如批量里还没关联人群的那条）：直接停在这个画像上，下一步就是「让 AI 推荐人群」
+          if (current.source === "persona") setPersona((p) => p ?? r.items.find((x) => x.planId === current.persona.planId && x.persona === current.persona.name) ?? null);
+        }, () => setPersonas([])),
+      personaQ ? 250 : 0,
+    );
     return () => clearTimeout(timer);
-  }, [open, tab, personaQ]);
+  }, [open, tab, personaQ]); // eslint-disable-line react-hooks/exhaustive-deps
   // 条件
   const [conds, setConds] = useState<OnsiteCondition[]>(current.source === "condition" ? current.conditions : [blankCondition("visitor")]);
   const condOk = conditionsSchema.safeParse(conds).success;
@@ -223,7 +231,7 @@ export function AudiencePicker({
                     {shown.map((it) => (
                       <label key={it.ref.oid} className={cn("flex cursor-pointer items-start gap-2.5 border-b border-divider px-3 py-2 last:border-b-0 hover:bg-hover", seg === it.ref.oid && "bg-accent-soft/60")} data-onsite-segment-option={it.name}>
                         <input type="radio" name="onsite-segment" className="mt-1 accent-current" checked={seg === it.ref.oid} onChange={() => setSeg(it.ref.oid)} />
-                        <span className="flex min-w-0 flex-col">
+                        <span className="flex min-w-0 flex-1 flex-col">
                           <span className="text-ui font-medium text-ink" data-user-content>
                             {it.name}
                           </span>
@@ -232,6 +240,10 @@ export function AudiencePicker({
                               {it.rule}
                             </span>
                           )}
+                        </span>
+                        <span className="flex shrink-0 flex-col items-end text-caption text-ink-3">
+                          <span data-user-content>{profile.name}</span>
+                          <span title={t("Ptengine 没有给分群的人数，规模暂时看不到")}>{t("规模暂无")}</span>
                         </span>
                       </label>
                     ))}
@@ -327,10 +339,12 @@ export function AudiencePicker({
                       ) : (
                         <p className="m-0 text-caption text-ink-2">{t("档案里没有和这个画像对得上的人群。")}</p>
                       )}
-                      {sugg.conditions && (
+                      {sugg.conditions ? (
                         <p className="m-0 text-caption text-ink-3" data-user-content>
                           {t("或者按画像建条件人群：{reason}", { reason: sugg.conditions.reason })}
                         </p>
+                      ) : (
+                        <p className="m-0 text-caption text-ink-3">{t("也可以按画像自己搭条件人群（「按画像建条件人群」）。")}</p>
                       )}
                       <p className="m-0 text-caption text-ink-3">{t("采用后画像记下这个人群（回写企划，可撤回），下次从这个画像出发直接用。")}</p>
                     </div>
@@ -364,8 +378,17 @@ export function AudiencePicker({
               {t("用这个画像")}
             </Button>
           )}
-          {tab === "persona" && persona && !persona.linked && sugg?.conditions && (
-            <Button variant="secondary" disabled={busy} onClick={() => void apply({ source: "condition", conditions: sugg.conditions!.conditions }, t("条件人群"))} data-onsite-audience-apply="persona-conditions">
+          {tab === "persona" && persona && !persona.linked && sugg && (
+            <Button
+              variant="secondary"
+              disabled={busy}
+              onClick={() => {
+                // AI 给了条件就直接用；没给就到「条件」页自己搭（预填新访客 / 回访不猜）
+                if (sugg.conditions) return void apply({ source: "condition", conditions: sugg.conditions.conditions }, t("条件人群"));
+                setTab("condition");
+              }}
+              data-onsite-audience-apply="persona-conditions"
+            >
               {t("按画像建条件人群")}
             </Button>
           )}

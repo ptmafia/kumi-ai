@@ -12,6 +12,7 @@
  * 手机端：弹窗默认底部小弹窗（7）、不带遮罩——全屏遮罩在手机上被发布前检查拦下（搜索引擎对移动端侵入式插页降权）。
  */
 import type { OnsiteForm } from "./schema.ts";
+import { startSchema } from "./rules.ts";
 
 export const ONSITE_DOC_KIND = "popup-editor";
 const ONSITE_DOC_VERSION = 1;
@@ -196,7 +197,14 @@ export function popupWidthOf(s: OnsiteFrame, device: "pc" | "mobile", frameWidth
 
 /** AI 生成草稿时的依据：一句话 + 引用的真实对象（本体对象 id / 企划画像）+ 投放规则建议（Task 28 / 30 采用进 rules） */
 export type OnsiteEvidence = { kind: "object"; id: string; label: string } | { kind: "persona"; planId: string; name: string; label: string };
-export type OnsiteBasis = { line: string; evidence: OnsiteEvidence[]; rules: OnsiteRuleSuggestion | null; at: number };
+export type OnsiteBasis = {
+  line: string;
+  evidence: OnsiteEvidence[];
+  rules: OnsiteRuleSuggestion | null;
+  at: number;
+  /** 第一次出草稿时建议默认已用上：之前的出现时机 / 频次 / 设备（投放页签「恢复我的设置」用它） */
+  prev?: { start: import("./rules.ts").OnsiteStartRule; frequency: OnsiteRuleSuggestion["frequency"]; device: OnsiteRuleSuggestion["device"] };
+};
 /**
  * 投放规则建议：与 Task 28 的规则写法（shared/onsite/rules.ts OnsiteRules 的 start / frequency / device / placement）同形的子集，
  * 投放页签「采用建议」时原样合进规则（Task 30）；这里只是建议，不影响投放。
@@ -273,7 +281,18 @@ function basisOf(v: unknown): OnsiteBasis | null {
         return [];
       })
     : [];
-  return { line: b.line.slice(0, 400), evidence: evidence.slice(0, 8), rules: ruleSuggestionOf(b.rules), at: Number(b.at) || 0 };
+  const prev = prevOf(b.prev);
+  return { line: b.line.slice(0, 400), evidence: evidence.slice(0, 8), rules: ruleSuggestionOf(b.rules), at: Number(b.at) || 0, ...(prev ? { prev } : {}) };
+}
+
+/** 采用 AI 建议之前的设置（投放页签「恢复我的设置」用）：出现时机按规则 schema 核对，频次 / 设备只收认得的值 */
+function prevOf(v: unknown): OnsiteBasis["prev"] | null {
+  if (!v || typeof v !== "object") return null;
+  const p = v as Record<string, unknown>;
+  const start = startSchema.safeParse(p.start);
+  const frequency = p.frequency === "per_visit" || p.frequency === "per_visitor" || p.frequency === "every_view" ? p.frequency : null;
+  const device = p.device === "pc" || p.device === "mobile" || p.device === "all" ? p.device : null;
+  return start.success && frequency && device ? { start: start.data, frequency, device } : null;
 }
 
 export function ruleSuggestionOf(v: unknown): OnsiteRuleSuggestion | null {
@@ -364,7 +383,15 @@ export const onsiteFormPageHref = (base: string, code: string, onsiteId: string)
 // ── 空白创意 ─────────────────────────────────────────────────────────
 
 /** 空白创意的文案（源文案，调用方按界面语言翻译后传进来） */
-export type BlankCopy = { headline: string; body: string; cta: string; dismiss: string; close: string };
+export type BlankCopy = {
+  headline: string;
+  body: string;
+  cta: string;
+  dismiss: string;
+  close: string;
+  /** 图层里的名字（业务叫法：弹窗内容 / 标题 / 正文 / 主按钮 / 「先不用」 / 关闭按钮（必有）） */
+  names: { content: string; headline: string; body: string; cta: string; dismiss: string; close: string };
+};
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -372,20 +399,20 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 export const BLANK_THEME = "@theme { --color-ink: #111827; --color-muted: #4b5563; --color-surface: #ffffff; --color-primary: #111827; --color-accent: #2563eb; }";
 
 /** 关闭按钮（右上角 ×，真实元素，动作是 popup:close；删不掉——编辑器当场撤回、服务端拒收） */
-const closeButton = (label: string, sticky: boolean) =>
-  `<a data-pt-type="button" data-pt-id="${CLOSE_BUTTON_ID}" data-pt-name="${esc(label)}" data-pt-href="${CLOSE_HREF}" aria-label="${esc(label)}" class="absolute ${sticky ? "top-1/2 right-3 -translate-y-1/2" : "top-0 right-0"} flex h-8 w-8 items-center justify-center rounded-full text-xl leading-none text-muted">×</a>`;
+const closeButton = (label: string, name: string, sticky: boolean) =>
+  `<a data-pt-type="button" data-pt-id="${CLOSE_BUTTON_ID}" data-pt-name="${esc(name)}" data-pt-href="${CLOSE_HREF}" aria-label="${esc(label)}" class="absolute ${sticky ? "top-1/2 right-3 -translate-y-1/2" : "top-0 right-0"} flex h-8 w-8 items-center justify-center rounded-full text-xl leading-none text-muted">×</a>`;
 
 /** 弹窗：标题 + 正文 + 主按钮 + 「先不用」 */
 export function blankPopupFragment(c: BlankCopy): string {
   return (
     `<style type="text/tailwindcss" data-pt-id="theme">${BLANK_THEME}</style>` +
     `<div data-pt-id="root" class="relative text-ink">` +
-    closeButton(c.close, false) +
-    `<div data-pt-type="container" data-pt-id="pt-content" class="flex flex-col gap-3 pt-2 text-center">` +
-    `<h2 data-pt-type="text" data-pt-id="pt-headline" class="px-8 text-2xl font-bold leading-snug">${esc(c.headline)}</h2>` +
-    `<p data-pt-type="text" data-pt-id="pt-body" class="text-base leading-relaxed text-muted">${esc(c.body)}</p>` +
-    `<a data-pt-type="button" data-pt-id="pt-cta" href="#" class="mt-2 flex items-center justify-center rounded-lg bg-accent px-5 py-3 text-base font-semibold text-surface">${esc(c.cta)}</a>` +
-    `<a data-pt-type="button" data-pt-id="pt-dismiss" data-pt-href="${CLOSE_HREF}" class="flex items-center justify-center py-1 text-sm text-muted">${esc(c.dismiss)}</a>` +
+    closeButton(c.close, c.names.close, false) +
+    `<div data-pt-type="container" data-pt-id="pt-content" data-pt-name="${esc(c.names.content)}" class="flex flex-col gap-3 pt-2 text-center">` +
+    `<h2 data-pt-type="text" data-pt-id="pt-headline" data-pt-name="${esc(c.names.headline)}" class="px-8 text-2xl font-bold leading-snug">${esc(c.headline)}</h2>` +
+    `<p data-pt-type="text" data-pt-id="pt-body" data-pt-name="${esc(c.names.body)}" class="text-base leading-relaxed text-muted">${esc(c.body)}</p>` +
+    `<a data-pt-type="button" data-pt-id="pt-cta" data-pt-name="${esc(c.names.cta)}" href="#" class="mt-2 flex items-center justify-center rounded-lg bg-accent px-5 py-3 text-base font-semibold text-surface">${esc(c.cta)}</a>` +
+    `<a data-pt-type="button" data-pt-id="pt-dismiss" data-pt-name="${esc(c.names.dismiss)}" data-pt-href="${CLOSE_HREF}" class="flex items-center justify-center py-1 text-sm text-muted">${esc(c.dismiss)}</a>` +
     `</div></div>`
   );
 }
@@ -395,10 +422,10 @@ export function blankStickyFragment(c: BlankCopy): string {
   return (
     `<style type="text/tailwindcss" data-pt-id="theme">${BLANK_THEME}</style>` +
     `<div data-pt-id="root" class="relative text-ink">` +
-    closeButton(c.close, true) +
-    `<div data-pt-type="container" data-pt-id="pt-content" class="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 px-10">` +
-    `<p data-pt-type="text" data-pt-id="pt-headline" class="text-base font-semibold">${esc(c.headline)}</p>` +
-    `<a data-pt-type="button" data-pt-id="pt-cta" href="#" class="flex items-center justify-center rounded-md bg-accent px-4 py-1.5 text-sm font-semibold text-surface">${esc(c.cta)}</a>` +
+    closeButton(c.close, c.names.close, true) +
+    `<div data-pt-type="container" data-pt-id="pt-content" data-pt-name="${esc(c.names.content)}" class="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 px-10">` +
+    `<p data-pt-type="text" data-pt-id="pt-headline" data-pt-name="${esc(c.names.headline)}" class="text-base font-semibold">${esc(c.headline)}</p>` +
+    `<a data-pt-type="button" data-pt-id="pt-cta" data-pt-name="${esc(c.names.cta)}" href="#" class="flex items-center justify-center rounded-md bg-accent px-4 py-1.5 text-sm font-semibold text-surface">${esc(c.cta)}</a>` +
     `</div></div>`
   );
 }

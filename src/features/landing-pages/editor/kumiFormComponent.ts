@@ -6,6 +6,7 @@
  * 读根元素上的 form 属性（renderLib 把设置写成属性），postMessage 问宿主要这份表单的预览；宿主（installKumiFormPreview）
  * 只回答来自画布里 kumi-form 壳的子帧、只回答壳上写着的那份表单，回 { title, questions, submit }，脚本画成静态预览。
  * 没选表单、表单没发布时画占位并说明（发布被页面检查拦下：FORM_NOT_PUBLISHED）。
+ * 子帧可能比宿主的编辑器句柄先就位（弹窗画布常见：第一次问时宿主还认不出这个子帧，不回答），所以没收到预览时每 0.4 秒再问一次，最多约 8 秒。
  */
 import type { components } from "@ptengine/lp-editor-core";
 import type { LpEditorHandle } from "@ptengine/lp-editor";
@@ -27,11 +28,11 @@ export type FormPreview =
 export function kumiFormCanvasEntry(): components.CatalogEntry {
   const js = `(function(){var root=document.querySelector(".kumi-form-embed");if(!root)return;var id=root.getAttribute("form")||"";
 function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
-function draw(p){if(!p)return;if(p.state!=="ok"){root.innerHTML='<div class="kf-empty">'+esc(p.text)+'</div>';return}
+var got=0;function draw(p){if(!p)return;got=1;if(p.state!=="ok"){root.innerHTML='<div class="kf-empty">'+esc(p.text)+'</div>';return}
 var h='<div class="kf-card"><div class="kf-title">'+esc(p.title)+'</div>';for(var i=0;i<p.questions.length;i++){h+='<div class="kf-q"><div class="kf-label">'+esc(p.questions[i])+'</div><div class="kf-input"></div></div>'}
 h+='<div class="kf-btn">'+esc(p.submit)+'</div>';if(p.note)h+='<div class="kf-note">'+esc(p.note)+'</div>';root.innerHTML=h+'</div>'}
 window.addEventListener("message",function(e){var d=e.data;if(d&&d.${MSG}===1&&d.type==="preview"&&d.form===id)draw(d.preview)});
-try{window.top.postMessage({${MSG}:1,type:"need",form:id},"*")}catch(_){}})();`;
+var n=0;function ask(){if(got||n++>20)return;try{window.top.postMessage({${MSG}:1,type:"need",form:id},"*")}catch(_){}setTimeout(ask,400)}ask()})();`;
   const css = KUMI_FORM_CANVAS_CSS;
   return {
     id: FORM_COMPONENT_ID,

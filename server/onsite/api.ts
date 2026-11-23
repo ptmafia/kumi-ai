@@ -5,7 +5,7 @@ import { z } from "zod";
 import { fail, parse, type Context } from "../store";
 import { requestLocale } from "../locale.ts";
 import { createOnsiteSchema } from "../../shared/onsite/schema.ts";
-import { onsitePersonaBatchSchema, onsitePersonaLinkSchema, onsitePersonaSuggestSchema, onsiteSitePrecheckSchema, onsiteTargetingSchema, onsiteUpdateSchema } from "../../shared/onsite/api.ts";
+import { onsitePersonaBatchSchema, onsitePersonaLinkSchema, onsiteInterpretSchema, onsitePersonaSuggestSchema, onsiteSitePrecheckSchema, onsiteTargetingSchema, onsiteUpdateSchema } from "../../shared/onsite/api.ts";
 
 type Helpers = { send: (res: ServerResponse, data: unknown, status?: number) => void; json: (req: IncomingMessage, max?: number) => Promise<any> };
 
@@ -25,6 +25,10 @@ export async function handleOnsiteApi(req: IncomingMessage, res: ServerResponse,
   }
   if (parts.length === 2 && parts[1] === "profiles" && method === "GET") return send(res, await (await L()).onsiteProfiles(ctx)), true;
   if (parts.length === 2 && parts[1] === "personas" && method === "GET") return send(res, await (await L()).personaOptions(ctx, (url.searchParams.get("q") ?? "").slice(0, 80))), true;
+  if (parts.length === 2 && parts[1] === "interpret" && method === "POST") {
+    const b = parse(onsiteInterpretSchema, await json(req, 4 * 1024));
+    return send(res, await (await import("./interpret.ts")).interpretBrief(ctx, b, requestLocale(req))), true;
+  }
   if (parts.length === 2 && parts[1] === "site-check" && method === "POST") {
     const b = parse(onsiteSitePrecheckSchema, await json(req, 4 * 1024));
     return send(res, await (await import("./sitecheck.ts")).precheckSite(ctx, b)), true;

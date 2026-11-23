@@ -6,6 +6,7 @@ import { api, post, put } from "@/api";
 import type { OnsiteStats } from "../../../shared/onsite/report.ts";
 import type {
   OnsiteAudienceList,
+  OnsiteInterpretation,
   OnsiteListResult,
   OnsitePersonaBatchInput,
   OnsitePersonaOptions,
@@ -70,6 +71,7 @@ export const onsiteProfiles = () => api<OnsiteProfilesResult>(`/onsite-messages/
 /** 资产库「近 7 天」三项（契约 shared/onsite/report.ts OnsiteStats，与数据页签「近 7 天」同一口径）：还没同步过时曝光 / 点击率为 null */
 export const onsiteStats = (ids: string[]) => api<{ items: OnsiteStats[] }>(`/onsite-messages/stats?ids=${enc(ids.join(","))}`);
 export const onsitePersonaOptions = (q = "") => api<OnsitePersonaOptions>(`/onsite-messages/personas${qs({ q: q.trim() || undefined })}`);
+export const interpretOnsiteBrief = (body: { brief: string; profileId?: string }) => post<OnsiteInterpretation>(`/onsite-messages/interpret`, body, { timeoutMs: 60_000 });
 export const precheckOnsiteSite = (body: { url: string; profileId?: string }) => post<OnsiteSitePrecheck>(`/onsite-messages/site-check`, body);
 export const duplicateOnsite = (id: string) => post<OnsiteView>(`/onsite-messages/${enc(id)}/duplicate`, {});
 export const createOnsite = (body: CreateOnsiteInput) => post<OnsiteView>(`/onsite-messages`, body);

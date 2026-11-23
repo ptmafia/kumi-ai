@@ -18,7 +18,10 @@ import { checkOnsiteSite, markOnsiteInstalled } from "./api";
 export function unreachableText(reason: string | null): string {
   if (!reason) return t("页面打不开");
   if (reason === "timeout") return t("页面 15 秒没打开");
-  if (reason.startsWith("HTTP_")) return t("页面返回了 {code}", { code: reason.slice(5) });
+  if (reason === "HTTP_404" || reason === "HTTP_410") return t("这个页面不存在（{code}）", { code: reason.slice(5) });
+  if (/^HTTP_4\d\d$/.test(reason)) return t("网站拒绝了 Kumi 的访问（{code}）", { code: reason.slice(5) });
+  if (/^HTTP_5\d\d$/.test(reason)) return t("网站暂时出错（{code}）", { code: reason.slice(5) });
+  if (reason.startsWith("HTTP_")) return t("页面打不开（{reason}）", { reason: reason.slice(5) });
   if (reason === "too_many_redirects") return t("页面跳转太多次");
   return t("页面打不开（{reason}）", { reason });
 }
@@ -133,8 +136,14 @@ export function SiteCheck({
     );
   const unreachable = last?.outcome === "unreachable" ? unreachableText(last.reason) : null;
   return (
-    <div className="flex flex-col gap-1 text-caption" data-onsite-sitecheck={check ?? "unchecked"}>
-      {check === "found" ? (
+    <div className="flex flex-col gap-1 text-caption" data-onsite-sitecheck={unreachable ? "unreachable" : (check ?? "unchecked")}>
+      {/* 一个结论：这次打不开就只说打不开（之前的结论不变、不重复写） */}
+      {unreachable ? (
+        <p className="m-0 flex items-start gap-1.5 text-warn-fg">
+          <TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+          {t("{reason}，这次没能确认 {host} 有没有装追踪代码。", { reason: unreachable, host })}
+        </p>
+      ) : check === "found" ? (
         <p className="m-0 flex items-center gap-1.5 text-ok-fg">
           <CircleCheck aria-hidden className="size-3.5 shrink-0" />
           {checkedAt ? t("追踪代码已在 {host}（{time} 检测）", { host, time: formatTime(checkedAt) }) : t("追踪代码已在 {host}", { host })}
@@ -155,7 +164,6 @@ export function SiteCheck({
           {t("还没检测 {host} 有没有装追踪代码", { host })}
         </p>
       )}
-      {unreachable && <p className="m-0 text-ink-3">{t("{reason}，结论没变。", { reason: unreachable })}</p>}
       {last?.tagManager && check === "missing" && <p className="m-0 text-ink-3">{t("这个页面用了标签管理器：追踪代码可能装在里面，抓下来的页面里看不到。装在里面的话，勾「我已通过标签管理器安装」。")}</p>}
       {editable && (
         <span className="flex flex-wrap items-center gap-x-3 gap-y-1">

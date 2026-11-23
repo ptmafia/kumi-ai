@@ -221,7 +221,8 @@ export async function suggestPersonaAudiences(ctx: Context, input: { planId: str
   }
   const parsed = parsePersonaSuggestion(text, list.items);
   if (!parsed) throw new ApiError(502, msg("推荐人群没成功，稍后重试，或直接从列表里选一个"), { code: "onsite_suggest_failed" });
-  const { segments } = parsed;
+  // 最多两个候选（多了反而难选）；条件人群总给一组，界面上「按画像建条件人群」
+  const segments = parsed.segments.slice(0, 2);
   return {
     profile: list.profile,
     linked,
@@ -239,10 +240,10 @@ export function personaSuggestPrompt(persona: { name: string; analysis: { bullet
   // i18n-ignore：给模型的指令（英文结构；回答语言跟用户界面）
   const system = [
     "You match a marketing persona to the website visitor segments of one site. A segment is a group of visitors the analytics tool picks from their visit behaviour; the rule text says how.",
-    "Pick at most 3 segments whose visitors are most likely this persona: compare the persona's job-to-be-done and situation with each segment's name and rule. Only pick a segment when its name or rule clearly relates to the persona; pick none if nothing fits — an empty list is a good answer.",
-    'When no segment fits, propose visit conditions instead (otherwise set "conditions" to null). Use only these fields, all ANDed: {"field":"visitor","is":"new"|"returning"}, {"field":"source","op":"is"|"is_not","values":["ad"|"referral"|"search"|"social"|"ai_search"|"direct"]}, {"field":"utm_source"|"utm_medium"|"utm_campaign","op":"is"|"is_not"|"contains"|"not_contains","values":[...]}, {"field":"landing_page","op":"is"|"contains"|"starts_with"|"not_contains","values":["full https URL or path fragment"]}, {"field":"device","values":["pc"|"mobile"|"tablet"]}, {"field":"country","op":"is"|"is_not","values":["English country name as the analytics tool stores it, e.g. Japan, United Kingdom"]}. Only use conditions the persona text supports; do not invent UTM values or URLs that are not in the persona.',
+    "Pick at most 2 segments whose visitors are most likely this persona: compare the persona's job-to-be-done and situation with each segment's name and rule. Only pick a segment when its name or rule clearly relates to the persona; pick none if nothing fits — an empty list is a good answer. Each reason must explain exactly why THAT segment's name or rule matches THIS persona — never reuse one reason for two segments, never describe a segment you did not pick.",
+    'Always also propose visit conditions that describe the persona (the user may prefer them over a segment). Use only these fields, all ANDed: {"field":"visitor","is":"new"|"returning"}, {"field":"source","op":"is"|"is_not","values":["ad"|"referral"|"search"|"social"|"ai_search"|"direct"]}, {"field":"utm_source"|"utm_medium"|"utm_campaign","op":"is"|"is_not"|"contains"|"not_contains","values":[...]}, {"field":"landing_page","op":"is"|"contains"|"starts_with"|"not_contains","values":["full https URL or path fragment"]}, {"field":"device","values":["pc"|"mobile"|"tablet"]}, {"field":"country","op":"is"|"is_not","values":["English country name as the analytics tool stores it, e.g. Japan, United Kingdom"]}. Only use conditions the persona text supports; do not invent UTM values or URLs that are not in the persona.',
     `Write each reason as one short sentence in ${ui === "ja" ? "Japanese" : ui === "en" ? "English" : "Simplified Chinese"} that cites the persona's job and the segment's name or rule (or, for conditions, why they describe the persona). Never invent segment ids; copy them exactly.`,
-    'Reply with JSON only: {"segments":[{"id":"<segment id>","reason":"..."}],"conditions":{"conditions":[...],"reason":"..."}|null}',
+    'Reply with JSON only: {"segments":[{"id":"<segment id>","reason":"..."}],"conditions":{"conditions":[...],"reason":"..."}}',
   ].join("\n");
   return { system, user: `Persona: ${persona.name}\n${analysis}\n\nSegments:\n${lines}` };
 }

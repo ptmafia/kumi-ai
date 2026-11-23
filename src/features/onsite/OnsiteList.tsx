@@ -238,9 +238,9 @@ export function OnsiteList({ query, onClearQuery, canWrite, me, initialProfile, 
         <div className="rounded-lg border border-border-soft bg-surface">
           <div aria-hidden data-onsite-list-head className={`${GRID} sticky top-(--page-header-h) z-10 rounded-t-lg border-b border-divider bg-surface px-4 py-2 text-caption font-medium text-ink-3`}>
             <span>{t("kind::站内触达")}</span>
-            <span>{t("人群")}</span>
+            <span>{t("onsite-col::人群")}</span>
             <span>{t("投放在")}</span>
-            <span className="max-[1199px]:hidden">{t("近 7 天")}</span>
+            <span className="max-[1199px]:hidden">{t("onsite-col::近 7 天")}</span>
             <span>{t("状态")}</span>
             <span />
           </div>
@@ -278,7 +278,7 @@ function Row({ item, cols, metric: m, canWrite, onAct, onStop }: { item: OnsiteL
           {cols.audience.label}
         </span>
         {cols.audience.sub && (
-          <span className="max-w-full truncate text-micro text-ink-3" {...(cols.audience.kind === "persona" ? { "data-user-content": true } : {})}>
+          <span className="max-w-full truncate text-micro text-ink-3" title={cols.audience.sub} {...(cols.audience.kind === "persona" ? { "data-user-content": true } : {})}>
             {cols.audience.sub}
           </span>
         )}
@@ -293,7 +293,7 @@ function Row({ item, cols, metric: m, canWrite, onAct, onStop }: { item: OnsiteL
           </span>
         )}
       </span>
-      <span className="text-ui text-ink-2 tabular-nums max-[1199px]:hidden" title={m.title ?? undefined} data-onsite-metric={m.loading ? "loading" : m.text === "—" ? "none" : "ok"}>
+      <span className="text-ui text-ink-2 tabular-nums max-[1199px]:hidden" title={m.title ?? undefined} data-onsite-metric={m.loading ? "loading" : /\d/.test(m.text) ? "ok" : "none"}>
         {m.loading ? <Skeleton className="h-4 w-24" /> : m.text}
       </span>
       <span className="flex min-w-0 items-center gap-1.5 text-caption text-ink-2" title={cols.status.title ?? (item.publishedAt ? t("开始投放：{time}", { time: formatFullTime(item.publishedAt) }) : undefined)} data-onsite-status={item.status}>

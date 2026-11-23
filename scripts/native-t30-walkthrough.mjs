@@ -85,30 +85,54 @@ process.env.PTENGINE_BACKEND_URL = ptb.url;
 const { startScriptedModel, startApp } = await import("../tests/helpers/scripted-model.ts");
 const model = await startScriptedModel();
 const knob = { slow: 0, failNext: 0 };
+const chat = { ids: [] };
 model.setScript("t30", (i) => {
+  // 对话里的 Agent（确认卡截图）：先加载技能，再对批量那几条调 onsite_publish
+  if (/你是 Kumi/.test(i.system)) {
+    const steps = [{ name: "load_skill", args: { name: "onsite-messaging" } }, { name: "onsite_publish", args: { ids: chat.ids } }];
+    const st = steps[i.toolResults.length];
+    return st ? { calls: [{ id: `c${i.toolResults.length}_${randomBytes(3).toString("hex")}`, name: st.name, args: st.args }] } : { text: "卡在上面，你确认后才会投放。" };
+  }
+  const en = /Write (the reason )?in English/.test(i.lastUser);
   if (/You write on-site messages/.test(i.system)) {
     if (knob.failNext > 0) {
       knob.failNext--;
       return { httpError: 503, text: "" };
     }
-    const ids = [...i.lastUser.matchAll(/- id: (\S+)\n([\s\S]*?)(?=\n- id: |$)/g)].filter((m) => !/not citable/.test(m[2])).map((m) => m[1]);
+    // 假模型也按这一条的素材写：人群 / 画像名进标题与依据，有表单时嵌表单（与真实模型的形状一致，截图不误导）
+    const blocks = [...i.lastUser.matchAll(/- id: (\S+)\n\s+kind: (\w+)\n\s+title: ([^\n]*)([\s\S]*?)(?=\n- id: |$)/g)].map((m) => ({ id: m[1], kind: m[2], title: m[3].trim(), citable: !/not citable/.test(m[4]) }));
+    const persona = blocks.find((b) => b.kind === "persona");
+    const seg = blocks.find((b) => b.kind === "segment" && b.citable);
+    const form = blocks.find((b) => b.kind === "form");
+    const page = blocks.find((b) => b.kind === "page");
     const sticky = /Form: sticky bar/.test(i.lastUser);
+    const who = persona?.title ?? seg?.title ?? (en ? "first-time visitors" : "第一次来的访客");
+    const asks = !sticky && !!form;
+    const headline = sticky ? (en ? "Free shipping on your first trial kit" : "首次领取试用装免运费") : persona ? (en ? `${persona.title}: try it for 7 days first` : `${persona.title}？先试用 7 天`) : en ? "Your trial kit is waiting" : "这一批试用装，留给还在犹豫的你";
     return {
       delayMs: knob.slow,
       text: JSON.stringify({
-        headline: sticky ? "首次领取试用装免运费" : "这一批试用装，留给还在犹豫的你",
-        body: sticky ? "" : "换季泛红的时候，先用 7 天再决定。留个邮箱，我们把试用装寄给你。",
-        cta: sticky ? "去领取" : "领取试用装",
-        dismiss: "先不用，谢谢",
+        headline,
+        body: sticky ? "" : asks ? (en ? "Leave your email and we'll send the trial kit." : "留个邮箱，我们把 7 天试用装寄给你。") : en ? "See if it suits your skin before you decide." : "先用 7 天，看适不适合你的皮肤再决定。",
+        cta: sticky ? (en ? "Claim" : "去领取") : en ? "Get the trial kit" : "领取试用装",
+        dismiss: en ? "Not now" : "先不用，谢谢",
+        asks_contact: asks,
+        form: asks ? form.id : null,
         rules: { start: { kind: "exit_intent", mobileSeconds: 15 }, frequency: "per_visit", device: "all", placement: sticky ? "top" : "center" },
-        basis: "这群人回访多、领取少，离开前是最后的机会；库存是真实数字，不夸大。",
-        evidence: ids.slice(0, 2),
+        basis: en ? `${who} on ${page?.title ?? "this page"} come back without claiming; a nudge when they are about to leave fits.` : `「${who}」在「${page?.title ?? "这一页"}」回访多、领取少，离开前提醒一次最合适。`,
+        evidence: blocks.filter((b) => b.citable && b.kind !== "form").map((b) => b.id).slice(0, 2),
       }),
     };
   }
+  if (/You read one sentence a DTC marketer wrote/.test(i.system)) {
+    const meta = /id=(\S+) \| Meta 广告新访客/.exec(i.lastUser)?.[1];
+    const bar = /顶部条|top bar|bar/i.test(i.lastUser);
+    return { text: JSON.stringify(meta && /Meta/.test(i.lastUser.split("Segments of this site")[0]) ? { segment: meta, conditions: null, form: bar ? "sticky_bar" : "popup", placement: bar ? "top" : "center", reason: en ? "First-time visitors from Meta ads." : "首次通过 Meta 广告来的访客。" } : { segment: null, conditions: [{ field: "visitor", is: "new" }, { field: "source", op: "is", values: ["ad"] }], form: bar ? "sticky_bar" : "popup", placement: bar ? "top" : "center", reason: en ? "First-time visitors from ads." : "第一次从广告进来的访客。" }) };
+  }
   if (/You match a marketing persona/.test(i.system)) {
-    const id = /1\. id=(\S+)/.exec(i.lastUser)?.[1];
-    return { text: JSON.stringify({ segments: id ? [{ id, reason: "画像「春季干燥」想要马上能用的保湿，和这个人群的回访未领取最接近" }] : [], conditions: null }) };
+    const persona = /Persona: ([^\n]*)/.exec(i.lastUser)?.[1] ?? "";
+    const m = /\d+\. id=(\S+) \| ([^|\n]*)/.exec(i.lastUser);
+    return { text: JSON.stringify({ segments: m ? [{ id: m[1], reason: `画像「${persona}」的要完成的任务和「${m[2].trim()}」这群人的来访行为最接近` }] : [], conditions: { conditions: [{ field: "visitor", is: "returning" }], reason: `画像「${persona}」多是回访后再决定` } }) };
   }
   return { text: "好的。" };
 });
@@ -151,16 +175,16 @@ async function activeDomain(host) {
   await S.runCheck(ws, r.id);
   return r.id;
 }
-async function profile(name, domains) {
+async function profile(name, domains, area = "JP") {
   const sid = `t30${randomBytes(3).toString("hex")}`;
-  ptb.profiles.push({ sid, name, area: "JP", domain: domains.join(","), primaryDomain: domains[0] ?? "", timeZone: "Europe/London" });
+  ptb.profiles.push({ sid, name, area, domain: domains.join(","), primaryDomain: domains[0] ?? "", timeZone: area === "EN" ? "Europe/London" : "Asia/Tokyo" });
   ptb.accounts.find((a) => a.aid === "aid-ops").profiles.push(sid);
   const nowSec = Math.floor(Date.now() / 1000);
   const token = ptb.sign("aid-ops", nowSec, nowSec + 30 * 86400);
-  const prof = await createAsset(ctx, "ptengine_profile", name, { sid, area: "JP", status: "connected", domains });
+  const prof = await createAsset(ctx, "ptengine_profile", name, { sid, area, status: "connected", domains });
   const t = Date.now();
   await repo(PtengineProfiles).insert({
-    id: prof.id, workspaceId: ws, sid, area: "JP", accountId: "aid-ops", accountUid: "uid-ops", accountEmail: "ops@kumi.example", timeZone: "Europe/London",
+    id: prof.id, workspaceId: ws, sid, area, accountId: "aid-ops", accountUid: "uid-ops", accountEmail: "ops@kumi.example", timeZone: area === "EN" ? "Europe/London" : "Asia/Tokyo",
     domains: JSON.stringify(domains), status: "connected", statusReason: null, secret: encrypt(token), tokenVer: 1, tokenIssuedAt: t, tokenExpiresAt: t + 30 * 86_400_000,
     renewingUntil: null, importedBy: ownerId, importedAt: t, connectedBy: ownerId, connectedAt: t, updatedAt: t, v5Status: "not_enabled", v5CheckedAt: t,
   });
@@ -178,6 +202,8 @@ const pageR = await ok("/landing-pages", "POST", { name: "CICA 修护精华 · �
 await ok(`/landing-pages/${pageR.id}/draft`, "PUT", { baseRev: pageR.draftRev, source: PAGE("CICA 修护精华 · 7 天试用装") });
 await ok(`/landing-pages/${pageR.id}/publish`, "POST", { domainId: domId, path: "/trial" });
 const page2 = await ok("/landing-pages", "POST", { name: "春季保湿乳" });
+const formR = await ok("/forms", "POST", { name: "试用装领取", template: "lead_capture" });
+await ok(`/forms/${formR.id}/publish`, "POST", {});
 const planR = await ok("/plans", "POST", { name: "CICA 秋季投放" });
 const point = (key, bullet, details) => ({ key, bullet, point: details, details });
 await ok(`/plans/${planR.id}/draft`, "PUT", {
@@ -199,7 +225,7 @@ await repo(Users).update({ id: editorId }, { name: "Ken" });
 /** 导入档案（原主线对比之后，在服务跑着时由本进程写库） */
 let uk, jp, segs;
 async function importProfiles() {
-  uk = await profile("英国站", ["shop.cica-uk.com", "lp.cica-onsite.com"]);
+  uk = await profile("英国站", ["shop.cica-uk.com", "lp.cica-onsite.com"], "EN");
   jp = await profile("日本站", ["shop.cica-jp.com"]);
   await repo(Domains).update({ id: domId }, { profileAssetId: uk.id, ptengineReg: "covered" });
   ptb.userGroups.set(uk.sid, [
@@ -330,6 +356,7 @@ async function openCtx(width, height, locale = "zh-CN") {
   return { c, page };
 }
 async function shot(page, name) {
+  await sleep(350); // 等对话框、菜单的进场动画结束（不截半透明的残影）
   const file = join(OUT, `${name}.png`);
   await page.screenshot({ path: file });
   shots.push(file);
@@ -488,6 +515,8 @@ async function ui() {
     A = editorId_(page);
     const v = (await api(page, `/onsite-messages/${A}`)).body;
     check("做好直接打开编辑页「创意」；名字换成 AI 写的标题；人群是本体人群、投在这一页", v.name === "这一批试用装，留给还在犹豫的你" && v.audience.source === "segment" && v.pageRefs[0] === pageR.id && v.creativeRev === 1, JSON.stringify({ name: v.name, a: v.audience, rev: v.creativeRev }));
+    const cr = (await api(page, `/onsite-messages/${A}/creative`)).body;
+    check("文案要访客留邮箱时，弹窗里嵌了 Kumi 表单（主按钮换成表单提交）；AI 的出现时机默认已用上，记着之前的设置", /kumi-form/.test(cr.source) && !/data-pt-id="pt-cta"/.test(cr.source) && v.rules.start.kind === "exit_intent" && !!cr.basis?.prev, JSON.stringify({ start: v.rules.start, prev: cr.basis?.prev }));
     await c.close();
   }
 
@@ -499,7 +528,7 @@ async function ui() {
     await page.click("[data-onsite-new-button]");
     await page.click("[data-onsite-start='sentence']");
     await page.fill("[data-onsite-new-brief]", "给第一次来的 Meta 广告访客一个免运费的顶部条");
-    await page.click("[data-onsite-new] [role='radio']:has-text('悬浮条')");
+    check("一句话起点不再单独选形式（由 AI 复述、人确认）", !(await page.$("[data-onsite-new] [aria-label='形式']")));
     await page.click("[data-onsite-new] [role='radio']:has-text('客户站网址')");
     await page.fill("[data-onsite-new-url]", "https://shop.cica-uk.com/");
     await page.keyboard.press("Enter");
@@ -507,16 +536,28 @@ async function ui() {
     const t3 = await txt(page, "[data-onsite-new-target]");
     check("客户站：按采集范围推出档案后抓一次页面；打不开时如实写原因、草稿可以先做", /草稿可以先做|没找到|找到了/.test(t3), t3);
     await shot(page, "1440-03-new-site");
-    knob.failNext = 1;
     await page.click("[data-onsite-new-generate]");
+    await page.waitForSelector("[data-onsite-new-restatement]", { timeout: 30_000 });
+    await sleep(300);
+    const rs = await txt(page, "[data-onsite-new-restatement]");
+    check("一句话起点先复述理解：人群（本体人群 Meta 广告新访客）、形式·位置（悬浮条 · 顶部）、页面，每项可点改", /Meta 广告新访客/.test(rs) && /悬浮条 · 顶部/.test(rs) && /shop\.cica-uk\.com/.test(rs) && !!(await page.$("[data-onsite-interp-audience='segment']")), rs);
+    await shot(page, "1440-03a-restatement");
+    // 改一项：形式改成悬浮条 · 底部
+    await page.click("[data-onsite-interp-placement]");
+    await page.click("[role='menuitem']:has-text('悬浮条 · 底部')");
+    await sleep(200);
+    check("点「形式」可以改（悬浮条 · 底部）", (await page.getAttribute("[data-onsite-interp-placement]", "data-onsite-interp-placement")) === "sticky_bar:bottom");
+    knob.failNext = 1;
+    await page.click("[data-onsite-new-confirm]");
     await page.waitForSelector("[data-onsite-new-failed]", { timeout: 30_000 });
-    check("生成失败：写原因、说明写的那句话还在，给「重试」「先建空白草稿」", !!(await page.$("[data-onsite-new-retry]")) && !!(await page.$("[data-onsite-new-blank]")) && /还在/.test(await txt(page, "[data-onsite-new-failed]")));
+    const ft = await txt(page, "[data-onsite-new-failed]");
+    check("生成失败：先给人话（模型暂时没有响应，可以重试），技术细节折叠；写的那句话还在，给「重试」「先建空白草稿」", /模型暂时没有响应/.test(ft) && !!(await page.$("[data-onsite-new-failed] details:not([open])")) && !!(await page.$("[data-onsite-new-retry]")) && !!(await page.$("[data-onsite-new-blank]")) && /还在/.test(ft), ft);
     await shot(page, "1440-03b-new-failed");
     await page.click("[data-onsite-new-retry]");
     await page.waitForURL(/#\/onsite-messages\//, { timeout: 30_000 });
     B = editorId_(page);
     const v = (await api(page, `/onsite-messages/${B}`)).body;
-    check("重试成功：同一条草稿（没多建），悬浮条、客户站网址", v.form === "sticky_bar" && v.siteUrl === "https://shop.cica-uk.com/" && (await api(page, "/onsite-messages")).body.items.length === 2, JSON.stringify({ form: v.form, url: v.siteUrl }));
+    check("重试成功：同一条草稿（没多建），悬浮条 · 底部、客户站网址；人群按确认的理解写进去（本体人群，不是全部访客）", v.form === "sticky_bar" && v.rules.placement === "bottom" && v.audience.source === "segment" && v.siteUrl === "https://shop.cica-uk.com/" && (await api(page, "/onsite-messages")).body.items.length === 2, JSON.stringify({ form: v.form, place: v.rules.placement, a: v.audience, url: v.siteUrl }));
     // 取消：建好的空白草稿在关掉对话框时移到回收站
     await go(page, "#/assets?kind=onsite_message");
     await page.click("[data-onsite-new-button]");
@@ -525,7 +566,12 @@ async function ui() {
     await pickPage(page);
     knob.slow = 8000;
     await page.click("[data-onsite-new-generate]");
+    await page.waitForSelector("[data-onsite-new-confirm]", { timeout: 30_000 });
+    await page.click("[data-onsite-new-confirm]");
     await page.waitForSelector("[data-onsite-new-working='generate']", { timeout: 10_000 });
+    const steps = await page.evaluate(() => [...document.querySelectorAll("[data-onsite-new-working] [data-step-state]")].map((e) => e.getAttribute("data-step-state")));
+    check("生成中按真实步骤打勾（建草稿 ✓、设人群与位置 ✓、AI 在写）", steps.join(",") === "done,done,doing", steps.join(","));
+    await shot(page, "1440-03d-steps");
     await page.click("[data-onsite-new-cancel]");
     await page.waitForSelector("[data-onsite-new-note]", { timeout: 10_000 });
     check("取消：回到对话框，写明草稿还没写好，给「先建空白草稿」与重新生成", /已停下/.test(await txt(page, "[data-onsite-new-note]")) && !!(await page.$("[data-onsite-new-blank]")));
@@ -555,6 +601,13 @@ async function ui() {
       return b.scrollWidth <= b.clientWidth + 1;
     });
     check(`${w}：页签不压顶栏里的别的按钮，顶栏不溢出`, ov.ok && bar, JSON.stringify(ov));
+    // 弹窗里嵌的 Kumi 表单在画布上画出预览（标题、题目、提交按钮），不是一块空白
+    let formPreview = "";
+    for (let k = 0; k < 20 && !formPreview; k++) {
+      for (const f of page.frames()) formPreview ||= await f.evaluate(() => document.querySelector(".kumi-form-embed")?.innerText ?? "").catch(() => "");
+      if (!formPreview) await sleep(500);
+    }
+    check(`${w}：弹窗里的 Kumi 表单在画布上有预览（不是空白）`, /提交/.test(formPreview), formPreview.slice(0, 200));
     await shot(page, `${w}-04-creative`);
     await page.click("[data-lp-onsite-topbar] [role='radio']:has-text('投放')");
     await page.waitForSelector("[data-onsite-rules]", { timeout: 20_000 });
@@ -582,14 +635,20 @@ async function ui() {
     await sleep(1500);
     const undone = (await api(page, `/onsite-messages/${A}`)).body.rules;
     check("⌘Z 撤回上一步：出现时机回到原来的", JSON.stringify(undone.start) === JSON.stringify(before.start), JSON.stringify(undone.start));
-    const basis = await page.$("[data-onsite-adopt-suggestion]");
-    if (basis) {
-      await basis.click();
+    // AI 的建议第一次生成时已经用上：写明并给「恢复我的设置」，恢复后可撤回
+    const applied = await txt(page, "[data-onsite-basis]");
+    check("AI 为什么这样建议：按这一条的人群与页面写；出现时机等已按建议设好，给「恢复我的设置」", applied.includes("换季敏感") && applied.includes("CICA") && !!(await page.$("[data-onsite-restore-mine]")), applied);
+    await shot(page, "1440-06-ai-applied");
+    await page.click("[data-onsite-restore-mine]");
+    await sleep(1500);
+    const restored = (await api(page, `/onsite-messages/${A}`)).body.rules;
+    check("恢复我的设置：出现时机回到建之前的（进入页面 5 秒）", restored.start.kind === "delay" && restored.start.seconds === 5, JSON.stringify(restored.start));
+    const adopt = await page.$("[data-onsite-adopt-suggestion]");
+    if (adopt) {
+      await adopt.click();
       await sleep(1500);
-      const ad = (await api(page, `/onsite-messages/${A}`)).body.rules;
-      check("采用 AI 的建议：出现时机、频次、设备、位置合进规则（想离开时）", ad.start.kind === "exit_intent", JSON.stringify(ad.start));
-      await shot(page, "1440-06-adopted");
-    } else check("AI 的建议与现在不同时给「采用建议」", /AI 为什么这样建议/.test(await txt(page, "[data-onsite-basis]")), await txt(page, "[data-onsite-rules]"));
+    }
+    check("再「采用建议」：回到想离开时", (await api(page, `/onsite-messages/${A}`)).body.rules.start.kind === "exit_intent");
     // 换人群：画像 → AI 推荐 → 用这个人群并关联到画像
     await page.click("[data-onsite-audience-change]");
     await page.waitForSelector("[data-onsite-audience-picker]", { timeout: 10_000 });
@@ -639,9 +698,9 @@ async function ui() {
     J = (await api(page, "/onsite-messages", "POST", { start: "segment", ref: jSeg, target: { url: "https://shop.cica-jp.com/spring" }, form: "popup", name: "春季干燥，先用一周再决定" })).body.id;
     await repo(OnsiteMessages).update({ id: J }, { createdBy: editorId });
     await go(page, `#/onsite-messages/${J}/rules`);
-    await page.waitForSelector("[data-onsite-plan-audience]", { timeout: 30_000 });
-    const t = await txt(page, "[data-onsite-plan-audience]");
-    check("套餐不含按人群投放：人群卡里写明只能投给全部访客，给两个出路", /只能投给全部访客/.test(t) && /投给全部访客/.test(t) && /升级/.test(t), t);
+    await page.waitForSelector("[data-onsite-prereq='onsite_plan_excludes_audience']", { timeout: 30_000 });
+    const t = await txt(page, "[data-onsite-prereq='onsite_plan_excludes_audience']");
+    check("套餐不含按人群投放：只在右侧「发布前还差一步」写一处，给「投给全部访客」「到 Ptengine 升级」", t.includes("按人群投放") && t.includes("投给全部访客") && t.includes("升级") && !(await page.$("[data-onsite-plan-audience]")), t);
     await shot(page, "1440-09-plan-audience");
     await c.close();
   }
@@ -671,7 +730,7 @@ async function ui() {
     await page.waitForSelector("[data-onsite-pending]", { timeout: 10_000 });
     const pend = await txt(page, "[data-onsite-pending]");
     const still = (await api(page, `/onsite-messages/${A}`)).body.rules.frequency;
-    check("投放中：改动先留在本地（库里没变），底部写还没投出去的改动 · 放弃改动 · 更新投放…", /频次与收起/.test(pend) && still === "per_visit" && !!(await page.$("[data-onsite-pending-discard]")), pend);
+    check("投放中：改动先留在本地（库里没变），只在底部一组「放弃改动 · 更新投放…」（顶栏不重复）", /频次与收起/.test(pend) && still === "per_visit" && !!(await page.$("[data-onsite-pending-discard]")) && !(await page.$("[data-onsite-update]")), pend);
     const fp = await fits(page, "[data-onsite-pending]");
     check("底部改动条完整、不压内容（贴底）", fp.ok, JSON.stringify(fp));
     await shot(page, "1440-11-live-pending");
@@ -768,14 +827,64 @@ async function ui() {
     await page.click("[data-onsite-new-generate]");
     await page.waitForSelector("[data-onsite-new-batch-progress='done']", { timeout: 60_000 });
     const done = await txt(page, "[data-onsite-new-batch-progress]");
-    check("批量：一条条写完，写明建好 3 / 3 条，给「一起发布…」", /3 \/ 3/.test(done) && !!(await page.$("[data-onsite-new-publish-all]")), done);
+    const titles = (await page.evaluate(() => [...document.querySelectorAll("[data-onsite-new-batch-item] [data-user-content]")].map((e) => e.textContent))).join("|");
+    check("批量：一条条写完，写明建好 3 / 3 条，给「一起发布…」；文案各写各的（按画像）", /3 \/ 3/.test(done) && !!(await page.$("[data-onsite-new-publish-all]")) && titles.includes("换季敏感？先试用") && titles.includes("成分党？先试用"), done + " | " + titles);
+    const missing = await page.$$("[data-needs-audience='1']");
+    check("批量：画像还没关联人群的两条就地标出「还没选人群」+「选人群」，上方写明发布前要选", missing.length === 2 && done.includes("2 条的画像还没关联人群"), String(missing.length));
     await shot(page, "1440-14c-batch-done");
+    await page.click("[data-needs-audience='1'] [data-onsite-new-batch-pick]");
+    // 停在这一条的画像上（下一步就是让 AI 推荐人群）；也可以换到「本体人群」直接选
+    await page.waitForSelector("[data-onsite-persona-picked]", { timeout: 20_000 });
+    const pickedPersona = await page.getAttribute("[data-onsite-persona-picked]", "data-onsite-persona-picked");
+    check("批量里点「选人群」：选人群弹层直接停在这一条的画像上，给「让 AI 推荐人群」", !!pickedPersona && !!(await page.$("[data-onsite-persona-suggest]")), String(pickedPersona));
+    await shot(page, "1440-14e-batch-pick");
+    await page.click("[data-onsite-audience-tab='segment']");
+    await page.waitForSelector("[data-onsite-segment-option]", { timeout: 20_000 });
+    await page.click("[data-onsite-segment-option='会员']");
+    await page.click("[data-onsite-audience-apply='segment']");
+    await page.waitForSelector("[data-onsite-audience-picker]", { state: "detached", timeout: 10_000 });
+    await sleep(800);
+    check("就地选好一条的人群：那一行写人群名，只剩 1 条要选", (await page.$$("[data-needs-audience='1']")).length === 1 && (await txt(page, "[data-onsite-new-batch-progress]")).includes("会员"));
+    chat.ids = await page.evaluate(() => [...document.querySelectorAll("[data-onsite-batch-id]")].map((e) => e.getAttribute("data-onsite-batch-id")));
     await page.click("[data-onsite-new-publish-all]");
-    await page.waitForSelector("[data-onsite-dialog='publish']", { timeout: 30_000 });
-    await sleep(1500);
-    check("一起发布：一张确认卡列出 3 条", /3 条/.test(await txt(page, "[data-onsite-dialog]")), (await txt(page, "[data-onsite-dialog]")).slice(0, 300));
+    await page.waitForSelector("[data-onsite-dialog='publish'] [data-onsite-publish-card]", { timeout: 30_000 });
+    await sleep(800);
+    const card = await txt(page, "[data-onsite-dialog]");
+    const order = await page.evaluate(() => {
+      const b = document.querySelector("[data-onsite-plan-blocking]");
+      const rows = document.querySelector("[data-onsite-card-rows]");
+      return !!b && !!rows && !!(b.compareDocumentPosition(rows) & Node.DOCUMENT_POSITION_FOLLOWING);
+    });
+    check("一起发布：阻止项在最前、写明是哪一条；下面一行一条（文案、人群），形式只写一次", order && /先试用 7 天」：/.test(card) && (await page.$$("[data-onsite-card-rows] > li")).length === 3, card.slice(0, 500));
     await shot(page, "1440-14d-batch-publish-card");
     await page.keyboard.press("Escape");
+    await c.close();
+  }
+  // 对话里 Agent 的确认卡（批量 3 条，Solo 也停在卡上）
+  {
+    const { c, page } = await openCtx(1440, 900);
+    await go(page, "#/");
+    await api(page, "/settings/assistant", "PUT", { permissions: { approval: "solo" } });
+    // 剩下那条也选好人群（还有没选的会被拦下、不出卡——上面对话框的确认卡已经拍了这种情况）
+    for (const id of chat.ids) {
+      const v = (await api(page, `/onsite-messages/${id}`)).body;
+      if (v.audience.source === "persona" && !v.audience.segment) await api(page, `/onsite-messages/${id}/targeting`, "PUT", { baseUpdatedAt: v.updatedAt, audience: { source: "segment", segment: segs["换季敏感 · 回访未领取"] } });
+    }
+    // 站内触达创意的 AI 会话（onsite-messaging 技能绑在这里，与 Task 29 走查同一入口）
+    const ses = (await api(page, "/sessions", "POST", { build: { kind: "landing_page", target: { id: chat.ids[0] } } })).body;
+    await page.goto(`${BASE}/#/c/${ses.id}`);
+    await page.waitForSelector("[data-composer-root] textarea", { timeout: 30_000 });
+    await page.click("[data-composer-root] textarea");
+    await page.keyboard.type("把企划里这三条一起发出去");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector("[data-onsite-publish-card]", { timeout: 60_000 }).catch(async (e) => {
+      await shot(page, "debug-17");
+      console.log("会话：", JSON.stringify((await api(page, `/sessions/${ses.id}`)).body.messages.filter((m) => m.role === "toolResult").slice(1).map((m) => m.content)).slice(0, 3000));
+      throw e;
+    });
+    await sleep(800);
+    check("对话里的批量确认卡：同一份紧凑结构（一行一条），Solo 也停在卡上", (await page.$$("[data-onsite-publish-card] [data-onsite-card-rows] > li")).length === 3);
+    await shot(page, "1440-17-chat-batch-card");
     await c.close();
   }
   for (const [w, h] of [
@@ -843,6 +952,39 @@ async function ui() {
     });
     check("英文：投放页签没有残留中文", !zh2.length, zh2.join(" "));
     await shot(page, "en-02-rules");
+    await c.close();
+  }
+  // ── 11. 日文界面：列表、新建对话框、投放页签（截图 + 没有残留中文）
+  {
+    const { c, page } = await openCtx(1440, 900, "ja-JP");
+    const noZh = (sel) =>
+      page.evaluate((s) => {
+        const el = document.querySelector(s);
+        if (!el) return ["(没有 " + s + ")"];
+        const clone = el.cloneNode(true);
+        clone.querySelectorAll("[data-user-content], input, textarea").forEach((x) => x.remove());
+        // 日文里的汉字也是 CJK：只看只有中文才用的字（简体字）
+        return (clone.textContent.match(/[这们说触达档页签设开没还为发选]+/g) ?? []).slice(0, 10);
+      }, sel);
+    await go(page, "#/assets?kind=onsite_message");
+    await page.waitForSelector("[data-onsite-list]", { timeout: 30_000 });
+    await sleep(800);
+    const z1 = await noZh("[data-onsite-list]");
+    check("日文：资产库专用列没有残留中文", !z1.length, z1.join(" "));
+    await shot(page, "ja-01-list");
+    await page.click("[data-onsite-new-button]");
+    await page.waitForSelector("[data-onsite-new]", { timeout: 10_000 });
+    await sleep(800);
+    const z2 = await noZh("[data-onsite-new]");
+    check("日文：新建对话框没有残留中文", !z2.length, z2.join(" "));
+    await shot(page, "ja-02-new");
+    await page.keyboard.press("Escape");
+    await go(page, `#/onsite-messages/${A}/rules`);
+    await page.waitForSelector("[data-onsite-rules]", { timeout: 30_000 });
+    await sleep(1200);
+    const z3 = await noZh("[data-onsite-rules]");
+    check("日文：投放页签没有残留中文", !z3.length, z3.join(" "));
+    await shot(page, "ja-03-rules");
     await c.close();
   }
 }

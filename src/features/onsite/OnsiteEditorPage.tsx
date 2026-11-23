@@ -69,5 +69,5 @@ export function OnsiteEditorPage({ id, tab, data, refresh }: { id: string; tab?:
       </Suspense>
     ) : null;
 
-  return <OnsiteEditor key={creativeKey} id={id} preview={tab === "preview"} data={data} refresh={refresh} shell={{ tabs, pane, updateInput: pendingUpdate, refreshKey: view?.updatedAt, onView: setView }} />;
+  return <OnsiteEditor key={creativeKey} id={id} preview={tab === "preview"} data={data} refresh={refresh} shell={{ tabs, pane, updateInput: pendingUpdate, refreshKey: view?.updatedAt, onView: setView, hideUpdate: current === "rules" && !!pendingUpdate }} />;
 }

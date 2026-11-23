@@ -6,7 +6,7 @@
 // 「做成 A/B 测试」由 Task 32 接上，之前不显示。
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { ExternalLink, Plus, RefreshCw, RotateCcw, Sparkles, Trash2, TriangleAlert, Undo2, Users } from "lucide-react";
+import { CircleCheck, ExternalLink, Plus, RefreshCw, RotateCcw, Sparkles, Trash2, TriangleAlert, Undo2, Users } from "lucide-react";
 import { go } from "@/app/useRoute";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -20,7 +20,7 @@ import { locale, t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { conditionsText, noteText } from "../../../shared/onsite/describe.ts";
 import { ONSITE_PLACEMENTS, defaultRules, rulesSchema, type OnsitePageRule, type OnsiteRules, type OnsiteStartRule } from "../../../shared/onsite/rules.ts";
-import { ONSITE_PREREQ_TEXT } from "../../../shared/onsite/publish.ts";
+import { ONSITE_CARD_NOTE, ONSITE_PREREQ_TEXT } from "../../../shared/onsite/publish.ts";
 import type { OnsiteAudience, OnsiteForm } from "../../../shared/onsite/schema.ts";
 import type { OnsiteAudienceList, OnsitePrereq, OnsiteProfileState, OnsiteUpdateInput, OnsiteView } from "../../../shared/onsite/api.ts";
 import type { OnsiteConflict } from "../../../shared/onsite/rules.ts";
@@ -37,6 +37,8 @@ import { adoptSuggestion, deliverySentence, pendingChanges, rulesProblems, sugge
 
 type Targeting = { audience: OnsiteAudience; rules: OnsiteRules };
 const SAVE_DELAY_MS = 500;
+/** 前提检查里说的是「投放的页面」的那几个原因（页面卡里就地写，不再在右侧重复） */
+const PAGE_CODES = ["onsite_page_not_on_domain", "onsite_page_no_profile", "onsite_page_other_profile", "onsite_page_missing", "onsite_awaiting_registration"];
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /** 现在档案时区的当地时间 YYYY-MM-DDTHH:mm（判断结束时间已过） */
@@ -288,12 +290,14 @@ export function RulesPanel({ view, onView, canEdit, onPending }: { view: OnsiteV
   const a = local.audience;
   const audienceLabel = a.source === "all" ? t("全部访客") : a.source === "segment" ? (segItem(a.segment.oid)?.name ?? t("人群已不在")) : a.source === "persona" ? (a.segment ? (segItem(a.segment.oid)?.name ?? t("人群已不在")) : t("画像「{name}」（还没选人群）", { name: a.persona.name })) : conditionsText(locale(), a.conditions);
   const audienceSource =
-    a.source === "all" ? t("不挑人：进到页面的访客都可能看到") : a.source === "segment" ? t("来自本体 · Ptengine 分群，在 Ptengine 侧判定") : a.source === "persona" ? t("来自企划画像「{name}」", { name: a.persona.name }) : t("条件人群 · 全部满足才算");
+    a.source === "all" ? t("不挑人：进到页面的访客都可能看到") : a.source === "segment" ? t("来自本体 · Ptengine 分群（谁属于这群人由 Ptengine 判断）") : a.source === "persona" ? t("来自企划画像「{name}」", { name: a.persona.name }) : t("条件人群 · 全部满足才算");
   const audienceRule = a.source === "segment" || a.source === "persona" ? (segItem(a.source === "segment" ? a.segment.oid : a.segment?.oid)?.rule ?? null) : null;
   const plan = prereq?.plan ?? null;
   const planAudience = plan ? plan.audience : null;
   const conflictList = conflicts ?? prereq?.conflicts ?? [];
   const diff = suggestionDiff(r, basis?.rules ?? null);
+  // 第一次出草稿时 AI 的建议已经用上（服务端记了之前的）：说明并给「恢复我的设置」
+  const appliedAi = !!basis?.prev && !!basis.rules && !diff.some((d) => d !== "placement");
   const placements = ONSITE_PLACEMENTS[form] as readonly ("center" | "bottom_right" | "top" | "bottom")[];
   const PLACE_LABEL: Record<string, string> = { center: t("居中"), bottom_right: t("右下角"), top: t("顶部"), bottom: t("底部") };
   const setStart = (s: OnsiteStartRule) => change((c) => ({ ...c, rules: { ...c.rules, start: s } }));
@@ -333,7 +337,7 @@ export function RulesPanel({ view, onView, canEdit, onPending }: { view: OnsiteV
 
           <Card
             id="onsite-rules-audience"
-            title={t("人群")}
+            title={t("onsite-col::人群")}
             hint={t("一条站内触达对一群人说话")}
             action={
               editable && (
@@ -358,24 +362,6 @@ export function RulesPanel({ view, onView, canEdit, onPending }: { view: OnsiteV
               )}
               {a.source === "persona" && !a.segment && <span className="text-caption text-warn-fg">{t("发布前要给画像选一个人群：点「换一个」，AI 会按画像推荐最接近的。")}</span>}
             </div>
-            {planAudience === false && a.source !== "all" && (
-              <div role="note" className="flex flex-wrap items-center gap-2 rounded-md bg-warn-surface px-3 py-2 text-caption text-warn-fg" data-onsite-plan-audience>
-                <span className="min-w-0 flex-1">{t("档案「{name}」的 Ptengine 套餐不含按人群投放，这条只能投给全部访客。", { name: view.profile.name ?? "—" })}</span>
-                {editable && (
-                  <Button size="sm" variant="secondary" onClick={() => change((c) => ({ ...c, audience: { source: "all" } }))}>
-                    {t("投给全部访客")}
-                  </Button>
-                )}
-                {profile && (
-                  <Button size="sm" variant="ghost" asChild>
-                    <a href={profile.ptengineUrl} target="_blank" rel="noreferrer noopener">
-                      <ExternalLink />
-                      {t("到 Ptengine 升级")}
-                    </a>
-                  </Button>
-                )}
-              </div>
-            )}
           </Card>
 
           <PagesCard r={r} kumi={kumi} editable={editable} pages={pages} pageName={pageName} pageUrl={pageUrl} issues={issues} onChange={(p) => change((c) => ({ ...c, rules: { ...c.rules, ...p } }))}>
@@ -398,7 +384,13 @@ export function RulesPanel({ view, onView, canEdit, onPending }: { view: OnsiteV
                 onChanged={(res) => (onView({ ...view, siteCheck: res.siteCheck, siteCheckedAt: res.checkedAt }), void loadPrereq())}
               />
             )}
-            {kumi && prereq && prereq.code && ["onsite_page_not_on_domain", "onsite_page_no_profile", "onsite_page_other_profile", "onsite_page_missing", "onsite_awaiting_registration"].includes(prereq.code) && (
+            {kumi && prereq && !(prereq.code && PAGE_CODES.includes(prereq.code)) && prereq.profile && (
+              <p className="m-0 flex items-center gap-1.5 text-caption text-ok-fg" data-onsite-page-ok>
+                <CircleCheck aria-hidden className="size-3.5 shrink-0" />
+                {t("在档案「{name}」的域名上，追踪代码已在", { name: prereq.profile.name })}
+              </p>
+            )}
+            {kumi && prereq && prereq.code && PAGE_CODES.includes(prereq.code) && (
               <p className="m-0 flex items-start gap-1.5 text-caption text-warn-fg" data-onsite-page-problem={prereq.code}>
                 <TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />
                 {prereqLine}
@@ -431,9 +423,17 @@ export function RulesPanel({ view, onView, canEdit, onPending }: { view: OnsiteV
                 onPick={() => setStart({ kind: "exit_intent", mobileSeconds: 15 })}
                 label={t("想离开时")}
                 value="exit_intent"
-                note={r.device === "pc" ? t("只在电脑上能判断（鼠标移出页面）") : r.device === "mobile" ? t("手机判断不了想离开：在手机上换成停留一段时间后出现") : t("只在电脑上能判断；手机上换成停留一段时间后出现")}
+                note={
+                  r.start.kind !== "exit_intent"
+                    ? t("电脑上鼠标移出页面时出现；手机判断不了，改成停留几秒后出现")
+                    : r.device === "pc"
+                      ? t("电脑上鼠标移出页面时出现。")
+                      : r.device === "mobile"
+                        ? t("手机判断不了想离开：停留 {n} 秒后出现。", { n: r.start.mobileSeconds })
+                        : t("电脑上：鼠标移出页面或停留 {n} 秒，先到的算；手机上：停留 {n} 秒后出现。", { n: r.start.mobileSeconds })
+                }
               >
-                {r.start.kind === "exit_intent" && r.device !== "pc" ? <NumberField value={r.start.mobileSeconds} min={1} max={3600} label={t("手机上停留几秒")} suffix={t("秒（手机上）")} disabled={!editable} onChange={(n) => setStart({ kind: "exit_intent", mobileSeconds: n })} /> : null}
+                {r.start.kind === "exit_intent" && r.device !== "pc" ? <NumberField value={r.start.mobileSeconds} min={1} max={3600} label={t("停留几秒")} suffix={t("秒（停留）")} disabled={!editable} onChange={(n) => setStart({ kind: "exit_intent", mobileSeconds: n })} /> : null}
               </StartOption>
               <StartOption on={startKind === "idle"} disabled={!editable} onPick={() => setStart({ kind: "idle", seconds: 20 })} label={t("没有操作")} value="idle">
                 {r.start.kind === "idle" ? <NumberField value={r.start.seconds} min={1} max={3600} label={t("没有操作几秒")} suffix={t("秒")} disabled={!editable} onChange={(n) => setStart({ kind: "idle", seconds: n })} /> : null}
@@ -526,7 +526,7 @@ export function RulesPanel({ view, onView, canEdit, onPending }: { view: OnsiteV
             </p>
             {r.start.kind === "exit_intent" && r.device === "all" && <p className="m-0 text-caption text-ink-3">{noteText(locale(), "exit_intent_pc_dwell", r)}</p>}
             <p className="m-0 text-caption text-ink-3" data-user-content>
-              {t("曝光计入档案「{name}」的月投放人数配额。", { name: view.profile.name ?? "—" })}
+              {t(ONSITE_CARD_NOTE.quota, { name: view.profile.name ?? "—" })}
             </p>
           </section>
 
@@ -538,6 +538,11 @@ export function RulesPanel({ view, onView, canEdit, onPending }: { view: OnsiteV
                   : t("同一页已有一条投放中的弹窗「{name}」，两条可能在同一次访问里都出现。可以错开出现时机，或合并成一条。", { name: c.with.name })}
               </p>
               <span className="flex flex-wrap gap-2">
+                {c.kind !== "sticky_same_slot" && editable && (
+                  <Button size="sm" variant="secondary" onClick={() => change((cur) => ({ ...cur, rules: { ...cur.rules, start: cur.rules.start.kind === "exit_intent" ? { kind: "scroll", percent: 50 } : { kind: "exit_intent", mobileSeconds: 15 } } }))} data-onsite-conflict-stagger>
+                    {r.start.kind === "exit_intent" ? t("错开：这条改成滚动到一半时出现") : t("错开：这条改成想离开时出现")}
+                  </Button>
+                )}
                 {c.kind === "sticky_same_slot" && editable && (
                   <Button size="sm" variant="secondary" onClick={() => change((cur) => ({ ...cur, rules: { ...cur.rules, placement: cur.rules.placement === "top" ? "bottom" : "top" } }))}>
                     {r.placement === "top" ? t("放到底部") : t("放到顶部")}
@@ -561,7 +566,24 @@ export function RulesPanel({ view, onView, canEdit, onPending }: { view: OnsiteV
                   {basis.line}
                 </p>
               )}
-              {basis.rules && diff.length > 0 && editable && (
+              {appliedAi && editable && (
+                <div className="flex flex-wrap items-center gap-2" data-onsite-ai-applied>
+                  <span className="text-ink-3">{t("出现时机、频次与设备已按这个建议设好。")}</span>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      const prev = basis.prev!;
+                      change((c) => ({ ...c, rules: { ...c.rules, start: prev.start, frequency: prev.frequency, device: prev.device } }));
+                      toast.success(t("已恢复你的设置"), { duration: 8000, action: { label: t("undo::撤回"), onClick: undo } });
+                    }}
+                    data-onsite-restore-mine
+                  >
+                    {t("恢复我的设置")}
+                  </Button>
+                </div>
+              )}
+              {!appliedAi && basis.rules && diff.length > 0 && editable && (
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-ink-3">{t("建议的出现时机、频次、设备与位置和现在不一样。")}</span>
                   <Button
@@ -569,7 +591,7 @@ export function RulesPanel({ view, onView, canEdit, onPending }: { view: OnsiteV
                     variant="secondary"
                     onClick={() => {
                       change((c) => ({ ...c, rules: adoptSuggestion(c.rules, basis.rules!, form) }));
-                      toast.success(t("已采用 AI 的建议"), { action: { label: t("undo::撤回"), onClick: undo } });
+                      toast.success(t("已采用 AI 的建议"), { duration: 8000, action: { label: t("undo::撤回"), onClick: undo } });
                     }}
                     data-onsite-adopt-suggestion
                   >
@@ -577,11 +599,11 @@ export function RulesPanel({ view, onView, canEdit, onPending }: { view: OnsiteV
                   </Button>
                 </div>
               )}
-              {basis.rules && diff.length === 0 && <span className="text-ink-3">{t("现在的设置就是 AI 建议的。")}</span>}
+              {!appliedAi && basis.rules && diff.length === 0 && <span className="text-ink-3">{t("现在的设置就是 AI 建议的。")}</span>}
             </section>
           )}
 
-          {prereq && !prereq.ok && prereqLine && !(prereq.code && ["onsite_awaiting_registration", "onsite_site_unchecked", "onsite_site_no_tracking"].includes(prereq.code) && !kumi) && (
+          {prereq && !prereq.ok && prereqLine && !(prereq.code && (PAGE_CODES.includes(prereq.code) || (["onsite_site_unchecked", "onsite_site_no_tracking"].includes(prereq.code) && !kumi))) && (
             <section role="note" className="flex flex-col gap-2 rounded-lg border border-border-soft bg-surface p-3 text-caption" data-onsite-prereq={prereq.code}>
               <h2 className="m-0 text-caption font-semibold text-ink">{t("发布前还差一步")}</h2>
               <p className="m-0 text-ink-2">{prereqLine}</p>
@@ -811,7 +833,7 @@ function PagesCard({
             <li key={i} className="flex min-w-0 flex-col gap-1" data-onsite-url-rule={i}>
               <span className="flex min-w-0 flex-wrap items-center gap-2">
                 <Select value={p.match} disabled={!editable} onValueChange={(m) => onChange({ pages: r.pages.map((x, k) => (k === i ? { ...p, match: m as typeof p.match } : x)) })}>
-                  <SelectTrigger size="sm" className="w-28" aria-label={t("第 {n} 条地址怎么匹配", { n: i + 1 })}>
+                  <SelectTrigger size="sm" className="w-auto min-w-28" aria-label={t("第 {n} 条地址怎么匹配", { n: i + 1 })}>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>

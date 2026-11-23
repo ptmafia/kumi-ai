@@ -88,9 +88,12 @@ function ShellLayout({
     setDrawer(false);
   }, [viewport]);
   useEffect(() => setDrawer(false), [hash]);
-  const collapsed = viewport === "wide" ? pref : !peek;
+  // 站内触达的编辑页（画布 + 右栏）要地方：宽屏也默认收成图标栏，展开只是临时的（离开编辑页恢复原来的偏好）
+  const immersive = route.name === "onsiteEdit";
+  useEffect(() => setPeek(false), [immersive]);
+  const collapsed = viewport === "wide" && !immersive ? pref : !peek;
   const set = (v: boolean) => {
-    if (viewport !== "wide") return setPeek(!v);
+    if (viewport !== "wide" || immersive) return setPeek(!v);
     setPref(v);
     writeStorage(KEY, v ? "1" : "0");
   };

@@ -186,3 +186,28 @@ test("first generation renames to the headline：新建后第一次生成，名�
   assert.equal(g2.status, 200, g2.text);
   assert.equal((await repo(Assets).findOneBy({ id: d.id }))!.name, "首单免运费", "再生成不改名");
 });
+
+test("sentence start restates audience before generating：一句话起点先复述（人群 / 形式 / 位置）；本体人群按编号、条件过 schema、没说对谁写明全部访客；不合格让模型重来一次", async () => {
+  const { parseInterpretation } = await import("../server/onsite/interpret.ts");
+  const items = [{ ref: { ontologyId: "o1", oid: "seg-meta" }, name: "Meta 广告新访客", rule: null, segmentId: "ug-meta" }];
+  const seg = parseInterpretation('{"segment":"seg-meta","conditions":null,"form":"sticky_bar","placement":"top","reason":"首次来的 Meta 广告访客"}', items);
+  assert.ok(seg.ok && seg.value.audience.source === "segment" && seg.value.segmentName === "Meta 广告新访客" && seg.value.form === "sticky_bar");
+  const cond = parseInterpretation('{"segment":null,"conditions":[{"field":"visitor","is":"new"},{"field":"source","op":"is","values":["ad"]}],"form":"popup","placement":"center","reason":"新访客"}', items);
+  assert.ok(cond.ok && cond.value.audience.source === "condition");
+  const all = parseInterpretation('{"segment":null,"conditions":null,"form":"popup","placement":"bottom_right","reason":"没说对谁"}', items);
+  assert.ok(all.ok && all.value.audience.source === "all");
+  assert.equal(parseInterpretation('{"segment":"nope","form":"popup","placement":"center","reason":"x"}', items).ok, false);
+  assert.equal(parseInterpretation('{"segment":null,"form":"popup","placement":"top","reason":"x"}', items).ok, false, "位置与形式对不上");
+  assert.equal(parseInterpretation('{"conditions":[{"field":"utm_source","op":"is","values":[]}],"form":"popup","placement":"center","reason":"x"}', items).ok, false);
+  // 接口：第一次不合格、第二次合格；只读不写库
+  let n = 0;
+  _setCompleteOnceForTests(async () => (n++ === 0 ? '{"segment":"bogus","form":"popup","placement":"center","reason":"x"}' : '{"segment":null,"conditions":[{"field":"visitor","is":"new"}],"form":"sticky_bar","placement":"top","reason":"第一次来的人"}'));
+  const rows = await repo(OnsiteMessages).count({ where: { workspaceId: ws } });
+  const r = await app.request("/onsite-messages/interpret", "POST", { brief: "给第一次来的人一个免运费的顶部条", profileId: uk.id });
+  assert.equal(r.status, 200, r.text);
+  assert.deepEqual([r.body.audience.source, r.body.form, r.body.placement, n], ["condition", "sticky_bar", "top", 2]);
+  assert.equal(await repo(OnsiteMessages).count({ where: { workspaceId: ws } }), rows);
+  _setCompleteOnceForTests(null);
+  const viewer = await app.addMember("viewer");
+  assert.equal((await app.request("/onsite-messages/interpret", "POST", { brief: "x" }, viewer)).status, 403);
+});

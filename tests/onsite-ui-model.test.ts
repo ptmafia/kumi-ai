@@ -78,12 +78,12 @@ test("list columns from rows", () => {
   assert.equal(listColumns(row({ pages: [page("p1", null)] }), { multiProfile: false }).target.label, "你看不到的页面");
   assert.match(listColumns(row({ rules: null }), { multiProfile: false }).when, /读不出来/);
   // 近 7 天：还没投放、骨架、等同步、只有提交、有数、取不到
-  assert.deepEqual(metricCell({ publishedAt: null, status: "draft" }, undefined), { text: "—", title: "还没投放过", loading: false });
+  assert.deepEqual(metricCell({ publishedAt: null, status: "draft" }, undefined), { text: "还没投放", title: "还没投放过，投放后才有曝光与点击", loading: false });
   assert.equal(metricCell({ publishedAt: 1, status: "live" }, undefined).loading, true);
-  assert.match(metricCell({ publishedAt: 1, status: "live" }, { id: "om1", views: null, clickRate: null, submits: 0 }).title!, /每天同步/);
+  assert.equal(metricCell({ publishedAt: 1, status: "live" }, { id: "om1", views: null, clickRate: null, submits: 0 }).text, "等首次同步");
   assert.equal(metricCell({ publishedAt: 1, status: "live" }, { id: "om1", views: null, clickRate: null, submits: 3 }).text, "— · — · 3");
   assert.match(metricCell({ publishedAt: 1, status: "live" }, { id: "om1", views: 2410, clickRate: 0.081, submits: 64 }).text, /2,410 · 8.1% · 64/);
-  assert.match(metricCell({ publishedAt: 1, status: "live" }, undefined, "超时").title!, /超时/);
+  assert.deepEqual([metricCell({ publishedAt: 1, status: "live" }, undefined, "超时").text, metricCell({ publishedAt: 1, status: "live" }, undefined, "超时").title], ["暂时取不到", "这次没取到：超时"]);
   // 筛选与计数
   const items = [row(), row({ id: "om2", status: "draft", profile: { id: "pf2", name: "日本站" } }), row({ id: "om3", status: "publishing" }), row({ id: "om4", status: "stopped" })];
   assert.deepEqual(filterItems(items, { profile: "pf2", status: "all", q: "" }).map((i) => i.id), ["om2"]);
@@ -103,6 +103,7 @@ test("start chips prefill from touchpoints", () => {
   assert.deepEqual(seg.segment, { oid: "s1", name: "会员" });
   assert.equal(seg.profileId, "pf1");
   assert.equal(seg.focus, "brief");
+  assert.deepEqual(startPrefill({ from: "segment", segment: { oid: "s1", name: "会员" }, pageId: "lp9" }).target, { kind: "page", pageId: "lp9" });
   // 企划画像卡：一个 / 全部（去重）
   const one = startPrefill({ from: "persona", planId: "pl1", persona: "换季敏感" });
   assert.deepEqual([one.start, one.persona, one.personas], ["persona", { planId: "pl1", name: "换季敏感" }, null]);
@@ -176,4 +177,14 @@ test("rules panel validation", () => {
   const saved = { audience: { source: "all" } as const, rules: kumi };
   assert.deepEqual(pendingChanges(saved, saved), []);
   assert.deepEqual(pendingChanges(saved, { audience: { source: "condition", conditions: [{ field: "visitor", is: "new" }] }, rules: { ...kumi, device: "pc", schedule: { start: null, end: "2026-12-01T00:00" } } }), ["人群", "排期", "设备"]);
+});
+
+test("basis keeps the settings from before the AI suggestion was applied", async () => {
+  const { encodeCreative, decodeCreative } = await import("../shared/onsite/creative.ts");
+  const rules = { start: { kind: "exit_intent", mobileSeconds: 15 }, frequency: "per_visitor", device: "all", placement: "center" } as const;
+  const prev = { start: { kind: "delay", seconds: 5 }, frequency: "per_visit", device: "all" } as const;
+  const doc = { source: "<div></div>", envelope: {} as never, basis: { line: "x", evidence: [], rules, at: 1, prev }, backdrop: null };
+  assert.deepEqual(decodeCreative(encodeCreative(doc as never), "popup")?.basis?.prev, prev);
+  const bad = { ...doc, basis: { ...doc.basis, prev: { start: { kind: "nope" }, frequency: "per_visit", device: "all" } } };
+  assert.equal(decodeCreative(encodeCreative(bad as never), "popup")?.basis?.prev, undefined);
 });

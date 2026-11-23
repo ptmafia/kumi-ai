@@ -344,3 +344,15 @@ export type OnsiteSitePrecheck = {
   reason: string | null;
   tagManager: boolean;
 };
+
+/** 「一句话」起点的复述（POST /api/onsite-messages/interpret；Task 30 复核修正）：人群、形式与位置；理由按界面语言 */
+export const onsiteInterpretSchema = z.object({ brief: z.string().trim().min(1).max(1000), profileId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional() }).strict();
+export type OnsiteInterpretation = {
+  audience: OnsiteAudience;
+  /** 人群是本体人群时它的名字 */
+  segmentName: string | null;
+  form: OnsiteForm;
+  placement: "center" | "bottom_right" | "top" | "bottom";
+  reason: string;
+  profileId: string | null;
+};

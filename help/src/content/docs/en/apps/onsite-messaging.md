@@ -50,19 +50,21 @@ The new-message dialog opens from places you already use:
 
 - **Library**: **New → On-site message…**, or set **Type** to **On-site messaging** and click **New on-site message**. When there are none yet, the list offers the three starting points.
 - **Ontology › a segment**: open a segment and click **Create an on-site message for this segment**. Messages already aimed at this group are listed below.
-- **Plan › a persona card in messaging**: **⋯ → Create an on-site message for this persona**, or **Create on-site messages for all personas** (one per persona).
+- **Plan › a persona card in messaging**: the **On-site messaging ▾** button at the card's top right → **Create an on-site message for this persona**, or **Create on-site messages for all personas** (one per persona).
 - **Landing page publish page**: the **On-site messaging** section under **A/B test** in **Address & versions**; **New** preselects this page.
 - **Ptengine profile details**: the **On-site messages on this profile** row.
 
 In the dialog:
 
 1. **Write a sentence**: who to talk to, when, and what to say (optional if you pick a segment or persona).
-2. **Pick a starting point**: **From an ontology segment** (a Ptengine segment of the profile), **From a plan persona** (its JTBD, appeal axes and core copy come along) or **One sentence** (just your sentence; it goes to all visitors at first). Opened from an entry point, the starting point is already chosen.
-3. **Format**: **Popup** (center or bottom right) or **Sticky bar** (top or bottom, floating over the page without pushing it down).
+2. **Pick a starting point**: **From an ontology segment** (a Ptengine segment of the profile), **From a plan persona** (its JTBD, appeal axes and core copy come along) or **One sentence** (just your sentence; AI works out who it's for and the format, and asks you to confirm first). Opened from an entry point, the starting point is already chosen.
+3. **Format**: **Popup** (center or bottom right) or **Sticky bar** (top or bottom, floating over the page without pushing it down). With **One sentence** you skip this; it follows your sentence.
 4. **Where it shows**: **Kumi landing page** (pick one; below it says whether it's on the profile's domain) or **Your site URL** (Kumi fetches the page once and looks for the tracking code: found, not found, or the domain isn't tracked by the profile yet). If it's not found, see **How to install**, or tick **I installed it via a tag manager**. If Kumi can't tell which profile the URL belongs to, choose one.
-5. Click **Generate draft**. AI takes about 20 seconds; you can **Cancel**. If it fails, **Retry** or **Start from a blank draft**. When it's done, the editor opens.
+5. Click **Generate draft** (if something is missing, the button says **One more step: …**). AI takes about 20 seconds and ticks off each step in the dialog (create the draft, check the page, set timing, write the copy); you can **Cancel**. If it fails, you get a plain reason such as "The model isn't responding right now. You can retry." (the raw error is under **Technical details**), then **Retry** or **Start from a blank draft**. When it's done, the editor opens.
 
-For all personas, the dialog lists them with checkboxes; **Generate N drafts** writes them one by one, then you can open each or **Publish together…** (one card lists all N).
+With **One sentence** the button is **See how AI reads it**: AI first restates three things: **who** (one of the profile's segments, a few conditions, or plainly "all visitors" when your sentence doesn't say who), **format and position**, and **which page**. Click any of them to change it. Nothing is created until you click **Generate with this**, and the audience is saved exactly as confirmed; if the reading is off, **Edit the sentence**.
+
+For all personas, the dialog lists them with checkboxes; **Generate N drafts** writes them one by one, each with copy written for that persona's JTBD. The list then shows each one's copy and audience; personas not linked to a segment yet are marked **No segment yet**, and **Choose a segment** fixes it in place. Then open each or **Publish together…**: the card has one row per persona (name, copy, audience), and anything that can't be published yet sits at the top, naming the message and what's missing.
 
 Drafts don't reach visitors and can be deleted.
 
@@ -70,7 +72,7 @@ Drafts don't reach visitors and can be deleted.
 
 The editor is the same as the landing page editor: tabs **Creative | Targeting** at the top (plus **Data** once it has run) and **Publish…** on the right.
 
-On **Creative**, the canvas shows the target page with the popup at its real size; switch PC / phone and **Focus popup** / **Whole page**. Components are the set that fits a popup: heading, text, image, button, coupon code, Kumi form and container; the close button in the top-right corner must stay. The AI panel shows the evidence on top (segment, persona JTBD, stock), and you can ask for three versions or a different tone; applying is one change you can undo. **Popup settings** cover mask, size, look and position; **Checks** lists what to fix before publishing (for example, no full-screen mask on phones), most with a one-click fix.
+On **Creative**, the canvas shows the target page with the popup at its real size; switch PC / phone and **Focus popup** / **Whole page**. Components are the set that fits a popup: heading, text, image, button, coupon code, Kumi form and container; the close button in the top-right corner must stay. The AI panel shows the evidence on top (segment, persona JTBD, real numbers from the ontology), and you can ask for three versions or a different tone; applying is one change you can undo. **Popup settings** cover mask, size, look and position; **Checks** lists what to fix before publishing (for example, no full-screen mask on phones), most with a one-click fix.
 
 ### 3. Targeting: who, where and when
 
@@ -88,26 +90,27 @@ The **Targeting** tab has cards on the left and, on the right, a one-sentence su
 A few notes:
 
 - **On exit intent** only works on desktop; on phones it shows after a dwell time instead, and the screen says so.
-- If a **plan persona** isn't linked to a Ptengine segment yet, click **Let AI suggest segments**: AI compares the persona's JTBD with the profile's segments, picks one to three and explains why. **Use it and link it to the persona** records the link in the plan (you can undo it) so next time the persona uses it directly. **Rule-based segments** only use conditions Kumi can translate exactly (new or returning, source and UTM, landing page, device, country or region); for anything finer, create a segment in Ptengine and pick it here.
+- If a **plan persona** isn't linked to a Ptengine segment yet, click **Let AI suggest segments**: AI compares the persona's JTBD with the profile's segments, picks at most two and says why each fits; if none does, use **Build from the persona**. **Use it and link it to the persona** records the link in the plan (you can undo it) so next time the persona uses it directly. **Rule-based segments** only use conditions Kumi can translate exactly (new or returning, source and UTM, landing page, device, country or region); for anything finer, create a segment in Ptengine and pick it here.
 - **When something happens on the page**: on publishing, Kumi republishes the page with a small trigger snippet and removes it again after stopping.
 - When the **goal** is the Kumi form in the popup, it's counted from responses Kumi receives (attributed to this message), not in the Ptengine campaign report.
-- If AI suggested timing and frequency when drafting, **Why AI suggests this** on the right has **Apply suggestion**.
+- When drafting, AI suggests timing, frequency and devices from this message's audience, page, format and real data, and applies them for you. **Why AI suggests this** on the right shows the reasoning; **Restore my settings** goes back to what you had, and you can **Apply suggestion** again later.
+- If the copy asks visitors to leave an email or sign up, AI puts one of your published Kumi forms in the popup; without a suitable form, the copy doesn't make that promise.
 
 Drafts and stopped messages save as you change them (undo step by step with ⌘Z or **Undo**). For a live message, changes stay local: a bar at the bottom lists what hasn't gone live, and **Update delivery…** makes it reach visitors after you confirm; or **Discard changes**.
 
-Conflicts show up on the right: if the same page already has a live popup for the same group (or all visitors), you're told both may show in one visit; if the same page already has a sticky bar in the same position, you can't publish and get **Move to bottom** / **Open that one**. Anything still missing before publishing (the plan lacks segment targeting, your site lacks the code, the page isn't on your domain) is listed on the right with a button.
+Conflicts show up on the right: if the same page already has a live popup for the same group (or all visitors), you're told both may show in one visit; **Stagger: show this one at half scroll** (or on exit intent) separates them in one click. If the same page already has a sticky bar in the same position, you can't publish and get **Move to bottom** / **Open that one**. Anything still missing before publishing (the plan lacks segment targeting, your site lacks the code, the page isn't on your domain) is listed on the right with a button.
 
 ### 4. Publish, update delivery, stop
 
-Click **Publish…** at the top right. The card shows format and copy, audience, each page, timing, frequency, devices, schedule and profile, plus "impressions count toward the profile's monthly reach quota". After **Start delivering** it runs step by step in the background, ticking each step; you can leave the page. If a step fails it stops there with the reason, visitors never see a half-finished version, and you can **Retry** or discard.
+Click **Publish…** at the top right. The card shows format and copy, audience, each page, timing, frequency, devices, schedule and profile, plus "each visitor who sees it counts toward the monthly reach of the profile's Ptengine plan". After **Start delivering** it runs step by step in the background, ticking each step; you can leave the page. If a step fails it stops there with the reason, visitors never see a half-finished version, and you can **Retry** or discard.
 
-To change copy, audience or rules while it's live, use **Update delivery…**: the card lists only what changed and highlights audience and page changes. After **Stop…** visitors no longer see it and the data is kept; you can **Restart…** later (confirming again).
+To change copy, audience or rules while it's live, use **Update delivery…** in the bar at the bottom: the card lists only what changed and highlights audience and page changes. After **Stop delivering…** in the top bar, visitors no longer see it and the data is kept; you can **Restart…** later (confirming again).
 
 If someone changed the message's settings directly in Ptengine, the top bar says **Changed in Ptengine** and offers two fixes: republish with Kumi's settings, or update Kumi to match Ptengine.
 
 ### 5. Manage them in the Library
 
-Set **Type** to **On-site messaging** in the Library to get dedicated columns: **On-site messaging** (format, copy, timing and frequency), **Audience**, **Runs on**, **Last 7 days** (impressions · click rate · form submits, loaded separately) and **Status**. With several profiles you can filter by **Profile** and each row shows the profile name; with one profile it's hidden. The row menu has **Targeting**, **Duplicate as draft**, **Stop…** and **Move to trash** (stop a live one first). If a profile needs to be reconnected or its plan doesn't include on-site messaging, the list says so above with **Reconnect** / **Upgrade in Ptengine**.
+Set **Type** to **On-site messaging** in the Library to get dedicated columns: **On-site messaging** (format, copy, timing and frequency), **Audience**, **Runs on**, **Last 7 days** (impressions · click rate · form submits, loaded separately) and **Status**. With several profiles you can filter by **Profile** and each row shows the profile name; with one profile it's hidden. When the numbers aren't there yet, the cell says why (not delivered yet, temporarily unavailable, waiting for the first sync). The row menu has **Targeting**, **Duplicate as draft**, **Stop delivering…** and **Move to trash** (stop a live one first). If a profile needs to be reconnected or its plan doesn't include on-site messaging, the list says so above with **Reconnect** / **Upgrade in Ptengine**.
 
 ## FAQ
 

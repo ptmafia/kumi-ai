@@ -81,12 +81,12 @@ export function listColumns(item: OnsiteListItem, o: { multiProfile: boolean; me
  * 还没投放过写「—」；投放了但本体里还没有日成绩（每天同步一次）时曝光与点击率写「—」，提交照常（来自 Kumi 答卷）。
  */
 export function metricCell(item: Pick<OnsiteListItem, "publishedAt" | "status">, stat: OnsiteStats | undefined, error?: string | null): { text: string; title: string | null; loading: boolean } {
-  if (item.publishedAt == null && (item.status === "draft" || item.status === "publishing")) return { text: "—", title: t("还没投放过"), loading: false };
-  if (error) return { text: "—", title: t("这次没取到：{reason}", { reason: error }), loading: false };
+  if (item.publishedAt == null && (item.status === "draft" || item.status === "publishing")) return { text: t("还没投放"), title: t("还没投放过，投放后才有曝光与点击"), loading: false };
+  if (error) return { text: t("暂时取不到"), title: t("这次没取到：{reason}", { reason: error }), loading: false };
   if (!stat) return { text: "", title: null, loading: true };
   const pct = stat.clickRate === null ? "—" : `${(stat.clickRate * 100).toFixed(stat.clickRate < 0.1 ? 1 : 0)}%`;
   const views = stat.views === null ? "—" : stat.views.toLocaleString();
-  if (stat.views === null && !stat.submits) return { text: "—", title: t("投放后每天同步一次数字，还没有同步到"), loading: false };
+  if (stat.views === null && !stat.submits) return { text: t("等首次同步"), title: t("还没有曝光数据：数字定时从 Ptengine 同步，投放后稍等就有"), loading: false };
   return { text: `${views} · ${pct} · ${stat.submits.toLocaleString()}`, title: stat.views === null ? t("曝光与点击每天同步一次，还没有同步到；表单提交按 Kumi 收到的答卷") : t("曝光人数 · 点击率 · 表单提交"), loading: false };
 }
 
@@ -126,7 +126,7 @@ export function countByState(items: Pick<OnsiteListItem, "status">[]): { live: n
 /** 从哪里打开（就地入口）：资产库 / 本体人群对象 / 企划画像卡（一个或全部）/ 落地页发布页 / 档案详情 /「今天」方案卡 */
 export type OnsiteTouchpoint =
   | { from: "library"; /** 空状态的三个起点：直接选好起点 */ start?: OnsiteStart }
-  | { from: "segment"; segment: { oid: string; name: string; profileId?: string | null } }
+  | { from: "segment"; segment: { oid: string; name: string; profileId?: string | null }; /** 这群人最近一条站内触达投的页面（预选；没有就不选） */ pageId?: string | null }
   | { from: "persona"; planId: string; persona: string }
   | { from: "personas"; planId: string; personas: string[] }
   | { from: "page"; pageId: string }
@@ -155,7 +155,7 @@ export function startPrefill(tp: OnsiteTouchpoint): NewOnsiteInit {
     case "library":
       return tp.start ? { ...base, start: tp.start, focus: tp.start === "sentence" ? "brief" : "start" } : base;
     case "segment":
-      return { ...base, start: "segment", segment: { oid: tp.segment.oid, name: tp.segment.name }, profileId: tp.segment.profileId ?? null, focus: "brief" };
+      return { ...base, start: "segment", segment: { oid: tp.segment.oid, name: tp.segment.name }, profileId: tp.segment.profileId ?? null, target: { kind: "page", pageId: tp.pageId ?? null }, focus: "brief" };
     case "persona":
       return { ...base, start: "persona", persona: { planId: tp.planId, name: tp.persona }, focus: "brief" };
     case "personas":
@@ -286,7 +286,7 @@ export function adoptSuggestion(r: OnsiteRules, s: OnsiteRuleSuggestion, form: O
 export function pendingChanges(saved: { audience: OnsiteAudience; rules: OnsiteRules }, local: { audience: OnsiteAudience; rules: OnsiteRules }): string[] {
   const out: string[] = [];
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-  if (!same(saved.audience, local.audience)) out.push(t("人群"));
+  if (!same(saved.audience, local.audience)) out.push(t("onsite-col::人群"));
   if (!same([saved.rules.pages, saved.rules.exclude], [local.rules.pages, local.rules.exclude])) out.push(t("页面"));
   if (!same(saved.rules.start, local.rules.start)) out.push(t("出现时机"));
   if (!same([saved.rules.frequency, saved.rules.stop], [local.rules.frequency, local.rules.stop])) out.push(t("频次与收起"));

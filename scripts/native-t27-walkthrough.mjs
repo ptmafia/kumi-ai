@@ -496,7 +496,7 @@ async function notCovered(page, label, device = "pc") {
   return { box, tb };
 }
 
-/** 两种看法：聚焦弹窗（默认，100% 或放得下的最大比例、居中）/ 看整页（整帧放得下、水平居中、帧顶可见） */
+/** 两种看法：聚焦弹窗（默认：底图按宽度放得下、整页宽度不裁，帧水平居中、弹窗在画布正中；Task 30 复核 7）/ 看整页（整帧放得下、水平居中、帧顶可见） */
 async function viewChecks(page, label) {
   if ((await page.$eval("[data-lp-onsite-canvas]", (e) => e.getAttribute("data-lp-focus-only"))) !== "pc") {
     await page.click('[data-lp-focus="pc"]');
@@ -518,8 +518,8 @@ async function viewChecks(page, label) {
   const box = await frameRect(page, "[data-pt-popup]");
   const pcF = await rectOf(page, '[data-lp-onsite-canvas] iframe[data-pt-frame="pc"]');
   const z = pcF.width / 1440;
-  const want = Math.min(1, (canvas.width - 96) / 440);
-  check(`${label} 聚焦弹窗（默认）：按 ${Math.round(want * 100)}% 居中，露出周围页面`, Math.abs(z - want) < 0.02 && Math.abs((box.left + box.right) / 2 - (canvas.left + canvas.right) / 2) < 6 && Math.abs((box.top + box.bottom) / 2 - (canvas.top + canvas.bottom) / 2) < 30, JSON.stringify({ z, want, box, canvas }));
+  const want = Math.min(1, (canvas.width - 96) / 1440);
+  check(`${label} 聚焦弹窗（默认）：底图按宽度放得下（${Math.round(want * 100)}%），弹窗居中、整页宽度不裁`, Math.abs(z - want) < 0.02 && Math.abs((box.left + box.right) / 2 - (canvas.left + canvas.right) / 2) < 6 && Math.abs((box.top + box.bottom) / 2 - (canvas.top + canvas.bottom) / 2) < 30, JSON.stringify({ z, want, box, canvas }));
   await shot(page, `${label}-01-focus-popup`);
   await page.click('[data-onsite-view-option="page"]');
   await sleep(900);

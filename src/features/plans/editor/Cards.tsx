@@ -168,24 +168,20 @@ export function PersonaCardView({ persona, index, review, evidence }: { persona:
       testId={`persona:${persona.name}`}
       title={persona.name}
       badge={
-        linked ? (
-          <>
-            {evidence}
+        <>
+          {evidence}
+          {linked && (
             <span className="rounded-full bg-ok-bg px-2 py-0.5 text-micro text-ok-fg" title={t("关联的 Ptengine 人群：{name}", { name: linked.name })} data-persona-audience>
               {t("已关联人群")}
             </span>
-          </>
-        ) : (
-          evidence
-        )
+          )}
+          {index !== null && <OnsitePersonaMenu planId={ed.record.id} persona={persona.name} all={ed.record.draft.messaging.personas.map((p) => p.name)} />}
+        </>
       }
       review={review}
       actions={
         index !== null && (
-          <>
-            <CardActions refine={() => ed.openRefine({ kind: "persona", name: persona.name }, t("AI 修改画像「{name}」", { name: persona.name }))} save={() => ed.saveToOntology({ kind: "persona", name: persona.name })} />
-            <OnsitePersonaMenu planId={ed.record.id} persona={persona.name} all={ed.record.draft.messaging.personas.map((p) => p.name)} />
-          </>
+          <CardActions refine={() => ed.openRefine({ kind: "persona", name: persona.name }, t("AI 修改画像「{name}」", { name: persona.name }))} save={() => ed.saveToOntology({ kind: "persona", name: persona.name })} />
         )
       }
     >

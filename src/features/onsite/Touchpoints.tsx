@@ -5,7 +5,7 @@
 //   档案详情：「这个档案的站内触达」一行计数，链到资产库筛选（OnsiteProfileLine）。
 // 工作空间里一个能用的 Ptengine 档案都没有时，这些入口都不出现（原主线与现在一致）。
 import { useEffect, useState } from "react";
-import { MoreHorizontal, Megaphone, Plus } from "lucide-react";
+import { ChevronDown, Megaphone, Plus } from "lucide-react";
 import { go } from "@/app/useRoute";
 import { toHash } from "@/app/routes";
 import { Button } from "@/components/ui/button";
@@ -15,8 +15,8 @@ import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { Section } from "@/features/forms/publish/ui";
 import type { LandingPageRecord } from "../../../shared/landing-pages/api.ts";
-import type { OnsiteListItem, OnsiteProfilesResult } from "../../../shared/onsite/api.ts";
-import { listOnsite, onsiteProfiles } from "./api";
+import type { OnsiteListItem, OnsitePersonaOption, OnsiteProfilesResult } from "../../../shared/onsite/api.ts";
+import { listOnsite, onsitePersonaOptions, onsiteProfiles } from "./api";
 import { NewOnsiteDialog } from "./NewOnsiteDialog";
 import { countByState, formName, listColumns, type OnsiteTouchpoint } from "./model";
 
@@ -68,9 +68,11 @@ export function OnsiteSegmentSection({ oid, name, sid }: { oid: string; name: st
   const profiles = useOnsiteProfiles();
   const [items, setItems] = useState<OnsiteListItem[] | null>(null);
   const [open, setOpen] = useState(false);
+  const [personas, setPersonas] = useState<OnsitePersonaOption[]>([]);
   useEffect(() => {
     let live = true;
     listOnsite({ segment: oid }).then((r) => live && setItems(r.items), () => live && setItems([]));
+    onsitePersonaOptions("").then((r) => live && setPersonas(r.items.filter((p) => p.linked?.segment.oid === oid)), () => undefined);
     return () => void (live = false);
   }, [oid]);
   if (!profiles?.items.length) return null;
@@ -87,6 +89,12 @@ export function OnsiteSegmentSection({ oid, name, sid }: { oid: string; name: st
           </Button>
         )}
       </div>
+      {personas.length > 0 && (
+        <p className="m-0 text-caption text-ink-2" data-onsite-segment-personas>
+          <span className="text-ink-3">{t("关联画像：")}</span>
+          <span data-user-content>{personas.map((p) => t("{persona}（企划 {plan}）", { persona: p.persona, plan: p.planName })).join(t("onsite-list::、"))}</span>
+        </p>
+      )}
       {items === null ? (
         <Skeleton className="h-8" />
       ) : items.length ? (
@@ -98,7 +106,7 @@ export function OnsiteSegmentSection({ oid, name, sid }: { oid: string; name: st
       ) : (
         <p className="m-0 text-caption text-ink-3">{t("还没有对这群人说过话。用弹窗或悬浮条，在他们来的页面上提醒一句。")}</p>
       )}
-      <NewOnsiteDialog open={open} onClose={() => setOpen(false)} from={{ from: "segment", segment: { oid, name, profileId } }} />
+      <NewOnsiteDialog open={open} onClose={() => setOpen(false)} from={{ from: "segment", segment: { oid, name, profileId }, pageId: items?.find((i) => i.pages.length)?.pages[0]?.id ?? null }} />
     </section>
   );
 }
@@ -112,8 +120,10 @@ export function OnsitePersonaMenu({ planId, persona, all }: { planId: string; pe
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon-sm" aria-label={t("画像「{name}」的更多操作", { name: persona })} data-onsite-persona-menu>
-            <MoreHorizontal />
+          <Button variant="ghost" size="sm" className="ml-auto h-6 px-2 text-caption text-ink-3" aria-label={t("给画像「{name}」做站内触达", { name: persona })} data-onsite-persona-menu>
+            <Megaphone />
+            {t("kind::站内触达")}
+            <ChevronDown className="size-3" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="min-w-56">

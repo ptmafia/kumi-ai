@@ -231,9 +231,9 @@ export function OnsiteTopBar(p: {
   const tools = p.creative !== false && !p.preview;
   return (
     <header data-slot="page-bar" aria-label={t("站内触达编辑器")} className="flex h-12 shrink-0 items-center gap-2 border-b border-divider bg-surface px-3" data-lp-topbar data-lp-onsite-topbar>
-      <Button variant="ghost" size={icon} aria-label={t("返回资产库")} onClick={p.onBack}>
+      <Button variant="ghost" size="sm" aria-label={t("返回资产库")} title={t("返回资产库")} onClick={p.onBack}>
         <ArrowLeft />
-        {!p.compact && t("站内触达")}
+        {t("kind::站内触达")}
       </Button>
       <span className="shrink-0 rounded-full bg-surface-2 px-2 py-0.5 text-micro text-ink-3" data-onsite-form-label>
         {p.formLabel}

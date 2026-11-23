@@ -10,6 +10,7 @@
  *   （AI 面板顶上固定显示依据那一行）。条件写：baseRev 不是现在的修订号 409 stale_rev（生成途中有人改过，不覆盖）。
  * - 不调 Ptengine、不影响访客、不改人群与规则（规则建议由投放页签「采用」，Task 28 / 30）。
  */
+import { parseRules } from "../../shared/onsite/rules.ts";
 import { fail, type Context } from "../store";
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import { repo } from "../db/data-source.ts";
@@ -28,7 +29,7 @@ import { audienceForDisplay, jsonOfRow, type OnsiteForm, type OnsitePersonaRef }
 const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
 
 /** 一条素材：id 是真实对象的 id（本体对象 oid；画像是 persona:<企划 id>:<画像名>） */
-export type Material = { id: string; kind: "segment" | "persona" | "context" | "page"; title: string; detail: string; evidence: OnsiteEvidence | null };
+export type Material = { id: string; kind: "segment" | "persona" | "context" | "page" | "form"; title: string; detail: string; evidence: OnsiteEvidence | null };
 
 const LIMITS = { headline: 60, body: 160, cta: 24, dismiss: 24, basis: 160 };
 
@@ -51,6 +52,12 @@ export async function materialsFor(ctx: Context, row: { brief: string | null; au
       out.push({ id: o.id, kind: "segment", title, detail, evidence: { kind: "object", id: o.id, label: title } });
     }
   }
+  // 条件人群：给模型看这条对的是谁（不是可引用的对象）
+  if (audience.source === "condition") {
+    const { conditionsText } = await import("../../shared/onsite/describe.ts");
+    out.push({ id: "audience:conditions", kind: "segment", title: "Audience (visit conditions)", detail: conditionsText("en", audience.conditions), evidence: null });
+  }
+  if (audience.source === "all") out.push({ id: "audience:all", kind: "segment", title: "Audience: all visitors of the page", detail: "", evidence: null });
   const persona = (() => {
     try {
       return row.personaRef ? (JSON.parse(row.personaRef) as OnsitePersonaRef) : null;
@@ -76,6 +83,17 @@ export async function materialsFor(ctx: Context, row: { brief: string | null; au
   if (pageId) {
     const a = await repo(Assets).findOne({ where: { id: pageId, workspaceId: ctx.workspaceId }, select: { id: true, name: true } });
     if (a) out.push({ id: `page:${a.id}`, kind: "page", title: a.name, detail: "", evidence: null });
+  }
+  // 能嵌进弹窗的 Kumi 表单（已发布、看得到的，最近更新的 5 份）：文案要留联系方式时必须嵌一份
+  try {
+    const { listAssets } = await import("../assets/repo.ts");
+    const { Forms } = await import("../db/entities.ts");
+    const { In } = await import("typeorm");
+    const forms = (await listAssets(asUser(ctx), { kinds: ["form"] })).sort((x, y) => Number(y.updatedAt) - Number(x.updatedAt)).slice(0, 20);
+    const live = forms.length ? new Set((await repo(Forms).find({ where: { workspaceId: ctx.workspaceId, id: In(forms.map((f) => f.id)) }, select: { id: true, publishedVersion: true } })).filter((f) => f.publishedVersion).map((f) => f.id)) : new Set<string>();
+    for (const f of forms.filter((x) => live.has(x.id)).slice(0, 5)) out.push({ id: `form:${f.id}`, kind: "form", title: f.name.slice(0, 80), detail: "", evidence: null });
+  } catch {
+    /* 读不到表单：不嵌 */
   }
   // 公共本体里的定性背景（库存、季节、热点、代言人、策略……）：按一句话与人群 / 画像排序，最多 8 条
   try {
@@ -103,16 +121,17 @@ export async function materialsFor(ctx: Context, row: { brief: string | null; au
 // i18n-ignore：给模型看的系统提示（输出 JSON，语言随调用方指定）
 const SYSTEM = [
   "You write on-site messages (a popup or a sticky bar shown on a web page) for a DTC marketing team.",
-  "Return ONLY one JSON object, no prose: {\"headline\":string,\"body\":string,\"cta\":string,\"dismiss\":string,\"rules\":{\"start\":{...},\"frequency\":string,\"device\":\"all\"|\"pc\"|\"mobile\",\"placement\":string},\"basis\":string,\"evidence\":[string]}.",
+  "Return ONLY one JSON object, no prose: {\"headline\":string,\"body\":string,\"cta\":string,\"dismiss\":string,\"asks_contact\":boolean,\"form\":string|null,\"rules\":{\"start\":{...},\"frequency\":string,\"device\":\"all\"|\"pc\"|\"mobile\",\"placement\":string},\"basis\":string,\"evidence\":[string]}.",
+  "The copy must match what the message can actually do. asks_contact = true when the copy asks the visitor to leave an email, phone or other details (sign up, claim by email, register). A popup can only collect details through an embedded Kumi form: when asks_contact is true, set \"form\" to one id of kind form from the materials (copy it exactly) and the form's own submit button replaces the cta; if there is no form in the materials, do NOT ask for details — point the cta to the offer instead and set asks_contact false, form null. A sticky bar never embeds a form.",
   "headline <= 16 CJK chars or 8 English words; body <= 40 CJK chars; cta = action + benefit (never 'Submit'); dismiss = a polite 'not now'. For a sticky bar, body may be empty.",
   "Speak to the persona's job-to-be-done. State real scarcity as fact (from materials only); never invent numbers, never manufacture anxiety.",
   "rules.placement: popup \"center\" | \"bottom_right\"; sticky bar \"top\" | \"bottom\".",
   "rules.start: {\"kind\":\"delay\",\"seconds\":n} (0 = at once) | {\"kind\":\"scroll\",\"percent\":10..100 step 10} | {\"kind\":\"exit_intent\",\"mobileSeconds\":n} (phones can't detect leaving: show after n seconds there) | {\"kind\":\"idle\",\"seconds\":n}; rules.frequency: \"per_visit\" | \"per_visitor\" | \"every_view\".",
-  "basis: ONE sentence explaining why this message, to whom, at this moment — cite the materials (audience size, persona JTBD, stock/season/topic).",
+  "basis: ONE sentence explaining why THIS message, to THIS audience, on THIS page, at this moment — name the audience and the page, and cite the concrete facts in the materials (numbers as given, persona JTBD, stock/season/topic). Never write a generic sentence that would fit any message.",
   "evidence: the exact ids (copy them verbatim from the materials list) of the materials the basis cites. Use only ids that appear in the materials.",
 ].join("\n");
 
-type Draft = { headline: string; body: string; cta: string; dismiss: string; rules: unknown; basis: string; evidence: string[] };
+type Draft = { headline: string; body: string; cta: string; dismiss: string; rules: unknown; basis: string; evidence: string[]; asksContact: boolean; form: string | null };
 
 function parseDraft(text: string): Draft | null {
   const m = /\{[\s\S]*\}/.exec(text);
@@ -120,7 +139,7 @@ function parseDraft(text: string): Draft | null {
   try {
     const v = JSON.parse(m[0]) as Record<string, unknown>;
     const s = (k: string) => (typeof v[k] === "string" ? (v[k] as string).trim() : "");
-    return { headline: s("headline"), body: s("body"), cta: s("cta"), dismiss: s("dismiss"), rules: v.rules, basis: s("basis"), evidence: Array.isArray(v.evidence) ? v.evidence.filter((x): x is string => typeof x === "string") : [] };
+    return { headline: s("headline"), body: s("body"), cta: s("cta"), dismiss: s("dismiss"), rules: v.rules, basis: s("basis"), evidence: Array.isArray(v.evidence) ? v.evidence.filter((x): x is string => typeof x === "string") : [], asksContact: v.asks_contact === true, form: typeof v.form === "string" && v.form ? v.form : null };
   } catch {
     return null;
   }
@@ -135,6 +154,11 @@ export function draftProblems(d: Draft | null, form: OnsiteForm, materials: Mate
   if (form === "popup" && !d.body) out.push("body is empty.");
   for (const [k, max] of Object.entries(LIMITS)) if ((d as unknown as Record<string, string>)[k]?.length > max) out.push(`${k} is longer than ${max} characters.`);
   if (!d.basis) out.push("basis is empty.");
+  // 文案承诺与组件一致（模型自己声明要不要留联系方式；程序只核对有没有嵌表单、表单是不是素材里的）
+  const forms = new Set(materials.filter((m) => m.kind === "form").map((m) => m.id));
+  if (d.form && !forms.has(d.form)) out.push(`form "${d.form}" is not a form id from the materials.`);
+  if (d.form && form === "sticky_bar") out.push("a sticky bar cannot embed a form: set form null and do not ask for details.");
+  if (d.asksContact && !d.form) out.push(forms.size ? "the copy asks for contact details but no form is embedded: pick a form id of kind form from the materials." : "the copy asks for contact details but there is no form to collect them: rewrite the copy without asking for details (asks_contact false).");
   const ids = new Set(materials.filter((m) => m.evidence).map((m) => m.id));
   const bad = d.evidence.filter((id) => !ids.has(id));
   if (bad.length) out.push(`evidence contains ids that are not in the materials: ${bad.join(", ")}.`);
@@ -157,7 +181,8 @@ export async function generateOnsiteDraft(ctx: Context, id: string, input: { bas
   const brief = input.brief || cur.row.brief || "";
   const list = materials.map((m) => `- id: ${m.id}\n  kind: ${m.kind}\n  title: ${m.title}${m.detail ? `\n  detail: ${m.detail}` : ""}${m.evidence ? "" : "\n  (context only, not citable)"}`).join("\n");
   // i18n-ignore：给模型看的用户提示（结构化素材）
-  const user = `Write in ${LANG[ui]}.\nForm: ${form === "sticky_bar" ? "sticky bar" : "popup"}.\nBrief from the user: ${brief || "(none)"}\nMaterials:\n${list || "(none)"}`;
+  const placementNow = parseRules(cur.row.rules)?.placement ?? null;
+  const user = `Write in ${LANG[ui]}.\nForm: ${form === "sticky_bar" ? "sticky bar" : "popup"}${placementNow ? ` (position chosen by the user: ${placementNow})` : ""}.\nBrief from the user: ${brief || "(none)"}\nMaterials:\n${list || "(none)"}`;
   const { completeOnce } = await import("../engine/complete.ts");
   let draft: Draft | null = null;
   let problems: string[] = [];
@@ -191,11 +216,33 @@ export async function generateOnsiteDraft(ctx: Context, id: string, input: { bas
     setText("pt-body", d.body);
     setText("pt-dismiss", d.dismiss || translate(ui, msg("先不用，谢谢")));
   }
+  // 文案要留联系方式：嵌进模型选的那份 Kumi 表单（表单自己的提交按钮代替主按钮）
+  if (d.form && form === "popup") {
+    const cta = doc.querySelector('[data-pt-id="pt-cta"]');
+    const tpl = doc.createElement("template");
+    tpl.innerHTML = `<div data-pt-id="pt-form" data-pt-component="lib" data-pt-component-id="kumi-form" data-pt-name="${translate(ui, msg("Kumi 表单"))}" data-pt-component-settings='${JSON.stringify({ form: d.form.slice(5) })}'></div>`;
+    const node = tpl.content.firstElementChild;
+    if (cta && node) cta.replaceWith(node);
+  }
   const ids = new Set(d.evidence);
-  const basis: OnsiteBasis = { line: d.basis.slice(0, LIMITS.basis * 2), evidence: materials.filter((m) => m.evidence && ids.has(m.id)).map((m) => m.evidence!), rules: ruleSuggestionOf(d.rules), at: Date.now() };
+  const suggestion = ruleSuggestionOf(d.rules);
+  // 第一次出草稿时 AI 的出现时机 / 频次 / 设备默认就用上（投放页签可「恢复我的设置」）：记下之前的，位置不动（建的时候人选过）
+  const rulesNow = parseRules(cur.row.rules);
+  const adopt = input.baseRev === 0 && !!suggestion && !!rulesNow && cur.row.status === "draft";
+  const basis: OnsiteBasis = {
+    line: d.basis.slice(0, LIMITS.basis * 2),
+    evidence: materials.filter((m) => m.evidence && ids.has(m.id)).map((m) => m.evidence!),
+    rules: suggestion,
+    at: Date.now(),
+    ...(adopt ? { prev: { start: rulesNow!.start, frequency: rulesNow!.frequency, device: rulesNow!.device } } : {}),
+  };
   // 位置是投放规则的一项：模型建议的 placement 记在依据的规则建议里（投放页签「采用建议」时一起采用），信封的位置跟着这一条现在的规则
   const envelope = blank.envelope;
   const w = await writeCreative(ctx, id, input.baseRev, { source: core.serialize(doc), envelope, basis, backdrop: cur.doc.backdrop }, { label: translate(ui, msg("AI 生成草稿")), source: "ai" });
+  if (adopt) {
+    const { writeTargeting } = await import("./rules.ts");
+    await writeTargeting(ctx.workspaceId, id, ["draft"], { rules: JSON.stringify({ ...rulesNow!, start: suggestion!.start, frequency: suggestion!.frequency, device: suggestion!.device }) }).catch(() => false);
+  }
   // 第一次出草稿（新建对话框「生成草稿」）：名字换成标题——列表、编辑页顶栏、确认卡上认得出是哪一条（之后可以改名，再生成不会盖掉）
   if (input.baseRev === 0 && d.headline.trim()) {
     const { patchAsset } = await import("../assets/repo.ts");

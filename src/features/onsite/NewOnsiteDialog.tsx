@@ -18,19 +18,50 @@ import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { Combobox } from "@/components/Combobox";
 import { SearchInput } from "@/components/SearchInput";
-import { t } from "@/lib/i18n";
+import { locale, t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { OnsiteForm, OnsiteStart } from "../../../shared/onsite/schema.ts";
-import type { OnsiteAudienceList, OnsitePersonaOption, OnsiteProfileFor, OnsiteProfileState, OnsiteSitePrecheck, OnsiteView } from "../../../shared/onsite/api.ts";
+import type { OnsiteAudienceList, OnsiteListItem, OnsiteInterpretation, OnsitePersonaOption, OnsiteProfileFor, OnsiteProfileState, OnsiteSitePrecheck, OnsiteView } from "../../../shared/onsite/api.ts";
+import { conditionsText } from "../../../shared/onsite/describe.ts";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { AudiencePicker } from "./AudiencePicker";
 import type { LandingPageSummary } from "../../../shared/landing-pages/api.ts";
 import { listLandingPages } from "@/features/landing-pages/api";
-import { checkOnsiteSite, createOnsite, createOnsiteForPersonas, generateOnsiteDraftAbortable, getOnsite, markOnsiteInstalled, onsiteAudiences, onsitePersonaOptions, onsiteProfileFor, onsiteProfiles, precheckOnsiteSite } from "./api";
+import { listOnsite, interpretOnsiteBrief, setOnsiteTargeting, setOnsiteTargetingResult, checkOnsiteSite, createOnsite, createOnsiteForPersonas, generateOnsiteDraftAbortable, getOnsite, markOnsiteInstalled, onsiteAudiences, onsitePersonaOptions, onsiteProfileFor, onsiteProfiles, precheckOnsiteSite } from "./api";
 import { InstallHelp, unreachableText } from "./SiteCheck";
 import { PublishDialog } from "./PublishDialog";
-import { generateBlocker, startPrefill, type DialogTarget, type OnsiteTouchpoint } from "./model";
+import { generateBlocker, listColumns, startPrefill, type DialogTarget, type OnsiteTouchpoint } from "./model";
 
-type Phase = { kind: "form"; note?: string } | { kind: "working"; step: "create" | "generate" } | { kind: "failed"; message: string } | { kind: "batch"; items: BatchItem[]; running: boolean };
-type BatchItem = { id: string; name: string; state: "waiting" | "writing" | "done" | "failed" | "cancelled"; message?: string };
+type Step = "interpret" | "create" | "site" | "targeting" | "generate";
+type Phase =
+  | { kind: "form"; note?: string }
+  | { kind: "interpreting" }
+  | { kind: "confirm"; interp: OnsiteInterpretation }
+  | { kind: "working"; step: Step }
+  | { kind: "failed"; message: string; detail: string | null }
+  | { kind: "batch"; items: BatchItem[]; running: boolean };
+type BatchItem = { id: string; name: string; state: "waiting" | "writing" | "done" | "failed" | "cancelled"; message?: string; /** 画像还没关联人群：发布前要选（列表里就地选） */ needsAudience?: boolean; view?: OnsiteView; /** 一行里写的人群 */ label?: string };
+
+/** AI 没写成的说法：给人话，技术细节折叠（复核 6） */
+export function aiFailure(e: { code?: string; message?: string }): { message: string; detail: string | null } {
+  const raw = e.message ?? "";
+  const human =
+    e.code === "onsite_ai_failed"
+      ? t("模型暂时没有响应，可以重试。")
+      : e.code === "onsite_ai_invalid"
+        ? t("AI 这次写的不合格，没有写进去，可以重试。")
+        : e.code === "onsite_ai_no_model"
+          ? t("工作空间还没有能用的模型连接：先在设置里连一个模型。")
+          : raw || t("草稿没写完");
+  return { message: human, detail: raw && raw !== human ? raw : null };
+}
+
+const PLACEMENTS: { form: OnsiteForm; placement: OnsiteInterpretation["placement"]; label: () => string }[] = [
+  { form: "popup", placement: "center", label: () => t("弹窗 · 居中") },
+  { form: "popup", placement: "bottom_right", label: () => t("弹窗 · 右下角") },
+  { form: "sticky_bar", placement: "top", label: () => t("悬浮条 · 顶部") },
+  { form: "sticky_bar", placement: "bottom", label: () => t("悬浮条 · 底部") },
+];
 
 const START_OPTIONS: { value: OnsiteStart; title: () => string; desc: () => string }[] = [
   { value: "segment", title: () => t("从本体人群"), desc: () => t("选一个人群") },
@@ -160,9 +191,24 @@ function DialogInner({ from, onClose, onImportProfile }: { from: OnsiteTouchpoin
     else if (site?.outcome === "found") await checkOnsiteSite(id).catch(() => undefined);
   };
 
+  /** 一句话起点：先让 AI 复述理解（人群 / 形式·位置），人确认（可改）后再生成——人群按理解写进草稿，不静默换成全部访客 */
+  const [interp, setInterp] = useState<OnsiteInterpretation | null>(null);
+  const [pickAudience, setPickAudience] = useState(false);
+  const interpret = async () => {
+    setPhase({ kind: "interpreting" });
+    try {
+      const r = await interpretOnsiteBrief({ brief: brief.trim(), ...(profileId ? { profileId } : {}) });
+      setInterp(r);
+      setPhase({ kind: "confirm", interp: r });
+    } catch (e) {
+      setPhase({ kind: "failed", ...aiFailure(e as { code?: string; message?: string }) });
+    }
+  };
   const generate = async () => {
     if (blocker) return;
     if (batch) return void generateBatch();
+    if (start === "sentence" && !created.current && phase.kind !== "confirm") return void interpret();
+    const useInterp = start === "sentence" ? interp : null;
     const ctrl = new AbortController();
     abort.current = ctrl;
     try {
@@ -174,10 +220,19 @@ function DialogInner({ from, onClose, onImportProfile }: { from: OnsiteTouchpoin
       } else {
         setPhase({ kind: "working", step: "create" });
         const ref = start === "segment" && segment?.ontologyId ? { ontologyId: segment.ontologyId, oid: segment.oid } : start === "persona" && persona ? { planId: persona.planId, name: persona.name } : undefined;
-        const v: OnsiteView = await createOnsite({ start, ...(ref ? { ref } : {}), ...(brief.trim() ? { brief: brief.trim() } : {}), target: targetBody(), ...(profileId ? { profileId } : {}), form });
+        const v: OnsiteView = await createOnsite({ start, ...(ref ? { ref } : {}), ...(brief.trim() ? { brief: brief.trim() } : {}), target: targetBody(), ...(profileId ? { profileId } : {}), form: useInterp?.form ?? form });
         id = v.id;
         created.current = id;
-        await recordSite(id);
+        if (target.kind === "url") {
+          setPhase({ kind: "working", step: "site" });
+          await recordSite(id);
+        }
+        if (useInterp) {
+          // 按确认过的理解写人群与位置
+          setPhase({ kind: "working", step: "targeting" });
+          const cur = await getOnsite(id);
+          await setOnsiteTargeting(id, { baseUpdatedAt: cur.updatedAt, audience: useInterp.audience, rules: { ...(cur.rules as Record<string, unknown>), placement: useInterp.placement } as never });
+        }
       }
       if (ctrl.signal.aborted) return;
       setPhase({ kind: "working", step: "generate" });
@@ -187,7 +242,7 @@ function DialogInner({ from, onClose, onImportProfile }: { from: OnsiteTouchpoin
       if (ctrl.signal.aborted) return setPhase({ kind: "form", note: t("已停下：草稿还没写好。可以重新生成，或先建空白草稿自己写。") });
       const err = e as { code?: string; message?: string; details?: { candidates?: { id: string }[] } };
       if (err.code === "onsite_profile_required") return setPhase({ kind: "form", note: t("看不出这条要投在哪个档案上：在下面选一个档案。") });
-      setPhase({ kind: "failed", message: err.message ?? t("草稿没写完") });
+      setPhase({ kind: "failed", ...aiFailure(err) });
     }
   };
 
@@ -202,7 +257,7 @@ function DialogInner({ from, onClose, onImportProfile }: { from: OnsiteTouchpoin
       items = r.items.map((v) => ({ id: v.id, name: v.personaRef?.name ?? v.name, state: "waiting" }));
       for (const v of r.items) await recordSite(v.id);
     } catch (e) {
-      return setPhase({ kind: "failed", message: (e as Error).message });
+      return setPhase({ kind: "failed", ...aiFailure(e as { code?: string; message?: string }) });
     }
     opened.current = true; // 批量建好的草稿都留着（列在完成页上，可以逐条打开）
     setPhase({ kind: "batch", items, running: true });
@@ -221,8 +276,16 @@ function DialogInner({ from, onClose, onImportProfile }: { from: OnsiteTouchpoin
       }
       setPhase({ kind: "batch", items, running: true });
     }
+    // 写完：画像还没关联人群的标出来（发布会被拦），在列表里就地选
+    const rows = new Map((await listOnsite().catch(() => ({ items: [] as OnsiteListItem[] }))).items.map((r) => [r.id, r]));
+    items = await Promise.all(items.map(async (x) => {
+      const v = await getOnsite(x.id).catch(() => null);
+      const row = rows.get(x.id);
+      return v ? { ...x, view: v, needsAudience: v.audience.source === "persona" && !v.audience.segment, label: row ? listColumns(row, { multiProfile: false }).audience.sub ?? undefined : undefined } : x;
+    }));
     setPhase({ kind: "batch", items, running: false });
   };
+  const [batchPick, setBatchPick] = useState<BatchItem | null>(null);
 
   const [publishIds, setPublishIds] = useState<string[] | null>(null);
   const working = phase.kind === "working" || (phase.kind === "batch" && phase.running);
@@ -251,19 +314,26 @@ function DialogInner({ from, onClose, onImportProfile }: { from: OnsiteTouchpoin
                 </Button>
               )}
             </div>
-          ) : phase.kind === "working" ? (
-            <div role="status" aria-live="polite" className="flex flex-col gap-3 rounded-md border border-border-soft p-4" data-onsite-new-working={phase.step}>
-              <span className="flex items-center gap-2 text-ui font-medium text-ink">
-                <Spinner className="size-4" />
-                {phase.step === "create" ? t("正在建草稿…") : t("AI 正在写草稿")}
-                {phase.step === "generate" && <span className="text-caption font-normal text-ink-3">{t("约 20 秒")}</span>}
-              </span>
-              {phase.step === "generate" && (
-                <span className="text-caption text-ink-2">
-                  {t("按这些写文案、挑出现时机与频次，并写一句为什么这样投：{list}", { list: materials.join(t("onsite-list::、")) })}
-                </span>
-              )}
+          ) : phase.kind === "interpreting" ? (
+            <div role="status" aria-live="polite" className="flex items-center gap-2 rounded-md border border-border-soft p-4 text-ui text-ink" data-onsite-new-interpreting>
+              <Spinner className="size-4" />
+              {t("AI 在理解这句话：对谁、什么形式、放在哪…")}
             </div>
+          ) : phase.kind === "confirm" ? (
+            <Restatement
+              brief={brief}
+              interp={phase.interp}
+              pageLabel={target.kind === "page" ? (pages?.find((p) => p.id === target.pageId)?.name ?? "—") : urlText.trim().replace(/^https?:\/\//, "")}
+              onAudience={() => setPickAudience(true)}
+              onPlacement={(x) => {
+                const next = { ...phase.interp, form: x.form, placement: x.placement };
+                setInterp(next);
+                setPhase({ kind: "confirm", interp: next });
+              }}
+              onPage={() => setPhase({ kind: "form" })}
+            />
+          ) : phase.kind === "working" ? (
+            <WorkingSteps step={phase.step} url={target.kind === "url"} sentence={start === "sentence"} materials={materials} />
           ) : phase.kind === "failed" ? (
             <div role="alert" className="flex flex-col gap-2 rounded-md bg-err-bg px-3 py-3 text-ui text-err-fg" data-onsite-new-failed>
               <span>
@@ -271,9 +341,15 @@ function DialogInner({ from, onClose, onImportProfile }: { from: OnsiteTouchpoin
                 {phase.message}
               </span>
               <span className="text-caption">{t("你写的那句话和选的都还在。")}</span>
+              {phase.detail && (
+                <details className="text-caption text-ink-3">
+                  <summary className="cursor-pointer">{t("技术细节")}</summary>
+                  <span className="mt-1 block break-words">{phase.detail}</span>
+                </details>
+              )}
             </div>
           ) : phase.kind === "batch" ? (
-            <BatchProgress items={phase.items} running={phase.running} onOpen={openEditor} />
+            <BatchProgress items={phase.items} running={phase.running} onOpen={openEditor} onPickAudience={setBatchPick} />
           ) : (
             <>
               {phase.note && (
@@ -299,10 +375,12 @@ function DialogInner({ from, onClose, onImportProfile }: { from: OnsiteTouchpoin
               {!batch && (
                 <div role="radiogroup" aria-label={t("从哪里出发")} className="grid grid-cols-3 gap-2" data-onsite-new-starts>
                   {START_OPTIONS.map((o, i) => (
-                    <label key={o.value} className={cn("relative flex cursor-pointer flex-col gap-0.5 rounded-lg border px-3 py-2.5 transition-colors duration-fast focus-within:shadow-focus", start === o.value ? "border-accent-ink bg-accent-soft/50" : "border-border-soft hover:bg-hover")} data-onsite-start={o.value}>
-                      <input id={i === 0 ? `${briefId}-start` : undefined} type="radio" name="onsite-new-start" className="sr-only" checked={start === o.value} onChange={() => setStart(o.value)} />
-                      <span className="text-ui font-medium text-ink">{o.title()}</span>
-                      <span className="text-caption text-ink-3">{o.desc()}</span>
+                    <label key={o.value} className={cn("relative flex cursor-pointer gap-2 rounded-lg border px-3 py-2.5 transition-colors duration-fast focus-within:shadow-focus", start === o.value ? "border-accent-ink bg-accent-soft/50" : "border-border-soft hover:border-border-strong hover:bg-hover")} data-onsite-start={o.value}>
+                      <input id={i === 0 ? `${briefId}-start` : undefined} type="radio" name="onsite-new-start" className="mt-0.5 size-4 shrink-0 accent-ink" checked={start === o.value} onChange={() => setStart(o.value)} />
+                      <span className="flex min-w-0 flex-col gap-0.5">
+                        <span className={cn("text-ui text-ink", start === o.value && "font-medium")}>{o.title()}</span>
+                        <span className="text-caption text-ink-3">{o.desc()}</span>
+                      </span>
                     </label>
                   ))}
                 </div>
@@ -331,7 +409,17 @@ function DialogInner({ from, onClose, onImportProfile }: { from: OnsiteTouchpoin
                       {t("人群没取到，稍后再试；也可以用「一句话」起点。")}
                     </p>
                   ) : segList.ontology === "pending" ? (
-                    <p className="m-0 rounded-md bg-surface-2 px-3 py-2 text-caption text-ink-2">{t("本体里的「人群」类型还在草稿里：能发布公共本体的人发布后，这里就能选。")}</p>
+                    <div className="flex flex-col items-start gap-2 rounded-md bg-surface-2 px-3 py-2 text-caption text-ink-2" data-onsite-new-pending>
+                      <span>{t("本体里的「人群」类型还在草稿里：能发布公共本体的人发布后，这里就能选。")}</span>
+                      <span className="flex flex-wrap gap-2">
+                        <Button size="sm" variant="secondary" onClick={() => (onClose(), go({ name: "ontologyCore" }))}>
+                          {t("去本体发布")}
+                        </Button>
+                        <Button size="sm" variant="ghost" onClick={() => setStart("sentence")}>
+                          {t("先用一句话（条件人群 / 全部访客）")}
+                        </Button>
+                      </span>
+                    </div>
                   ) : !segList.items.length ? (
                     <p className="m-0 rounded-md bg-surface-2 px-3 py-2 text-caption text-ink-2">{t("档案「{name}」在 Ptengine 里还没有分群。可以从「一句话」出发，生成后再定人群。", { name: segList.profile.name })}</p>
                   ) : (
@@ -348,10 +436,14 @@ function DialogInner({ from, onClose, onImportProfile }: { from: OnsiteTouchpoin
                                   {it.name}
                                 </span>
                                 {it.rule && (
-                                  <span className="truncate text-caption text-ink-3" data-user-content>
+                                  <span className="truncate text-caption text-ink-3" title={it.rule} data-user-content>
                                     {it.rule}
                                   </span>
                                 )}
+                              </span>
+                              <span className="flex shrink-0 flex-col items-end text-caption text-ink-3">
+                                <span data-user-content>{segList.profile.name}</span>
+                                <span title={t("Ptengine 没有给分群的人数，规模暂时看不到")}>{t("规模暂无")}</span>
                               </span>
                             </label>
                           ))}
@@ -379,7 +471,7 @@ function DialogInner({ from, onClose, onImportProfile }: { from: OnsiteTouchpoin
                 </div>
               ) : (
                 <p className="m-0 text-caption text-ink-3" data-onsite-new-sentence>
-                  {t("AI 按这句话写文案、挑出现时机。人群先按全部访客，生成后在「投放」里改。")}
+                  {t("AI 先复述它的理解（对谁、什么形式、放在哪），你确认或改过之后再写文案。")}
                 </p>
               )}
 
@@ -389,7 +481,7 @@ function DialogInner({ from, onClose, onImportProfile }: { from: OnsiteTouchpoin
                   <span className="text-caption font-medium text-ink-2" id={`${titleId}-where`}>
                     {t("投到哪")}
                   </span>
-                  <span className="flex items-center gap-2">
+                  {start !== "sentence" && <span className="flex items-center gap-2">
                     <span className="text-caption text-ink-3" aria-hidden>
                       {t("形式")}
                     </span>
@@ -402,7 +494,7 @@ function DialogInner({ from, onClose, onImportProfile }: { from: OnsiteTouchpoin
                         { value: "sticky_bar", label: t("悬浮条") },
                       ]}
                     />
-                  </span>
+                  </span>}
                 </div>
                 <div className="flex flex-wrap items-center gap-2" role="group" aria-labelledby={`${titleId}-where`}>
                   <Segmented
@@ -469,8 +561,34 @@ function DialogInner({ from, onClose, onImportProfile }: { from: OnsiteTouchpoin
             </>
           )}
         </DialogBody>
-        <DialogFooter start={phase.kind === "form" && !noProfiles ? <span className="text-caption text-ink-3">{t("草稿不影响访客，可以删除")}</span> : undefined}>
-          {phase.kind === "working" ? (
+        <DialogFooter
+          start={
+            phase.kind === "form" && !noProfiles ? (
+              blocker ? (
+                <span id={`${titleId}-blocker`} className="text-caption text-warn-fg" data-onsite-new-blocker>
+                  {t("还差一步：{what}", { what: blocker })}
+                </span>
+              ) : (
+                <span className="text-caption text-ink-3">{t("草稿不影响访客，可以删除")}</span>
+              )
+            ) : undefined
+          }
+        >
+          {phase.kind === "interpreting" ? (
+            <Button variant="secondary" onClick={() => setPhase({ kind: "form" })}>
+              {t("取消")}
+            </Button>
+          ) : phase.kind === "confirm" ? (
+            <>
+              <Button variant="ghost" onClick={() => (setInterp(null), setPhase({ kind: "form" }))} data-onsite-new-back>
+                {t("改一下那句话")}
+              </Button>
+              <Button onClick={() => void generate()} data-onsite-new-confirm>
+                <Sparkles />
+                {t("按这个理解生成")}
+              </Button>
+            </>
+          ) : phase.kind === "working" ? (
             <Button variant="secondary" onClick={() => abort.current?.abort()} data-onsite-new-cancel>
               {t("取消")}
             </Button>
@@ -522,19 +640,44 @@ function DialogInner({ from, onClose, onImportProfile }: { from: OnsiteTouchpoin
                   {t("先建空白草稿")}
                 </Button>
               )}
-              <Button onClick={() => void generate()} disabled={!!blocker || working} title={blocker ?? undefined} aria-describedby={blocker ? `${titleId}-blocker` : undefined} data-onsite-new-generate>
+              <Button onClick={() => void generate()} disabled={!!blocker || working} aria-describedby={blocker ? `${titleId}-blocker` : undefined} data-onsite-new-generate>
                 <Sparkles />
-                {batch ? t("生成 {n} 条草稿", { n: batch.picked.length }) : t("生成草稿")}
+                {batch ? t("生成 {n} 条草稿", { n: batch.picked.length }) : start === "sentence" ? t("看 AI 的理解") : t("生成草稿")}
               </Button>
-              {blocker && (
-                <span id={`${titleId}-blocker`} className="sr-only">
-                  {blocker}
-                </span>
-              )}
             </>
           )}
         </DialogFooter>
       </DialogContent>
+      {phase.kind === "confirm" && profileId && (
+        <AudiencePicker
+          open={pickAudience}
+          onClose={() => setPickAudience(false)}
+          current={phase.interp.audience}
+          profile={{ id: profileId, name: chosenProfile?.name ?? null }}
+          planAudience={null}
+          ptengineUrl={chosenProfile?.ptengineUrl ?? null}
+          onPick={(p) => {
+            const next = { ...phase.interp, audience: p.audience, segmentName: p.audience.source === "segment" ? p.label : null };
+            setInterp(next);
+            setPhase({ kind: "confirm", interp: next });
+          }}
+        />
+      )}
+      {batchPick?.view && (
+        <AudiencePicker
+          open
+          onClose={() => setBatchPick(null)}
+          current={batchPick.view.audience}
+          profile={{ id: batchPick.view.profile.id, name: batchPick.view.profile.name }}
+          planAudience={null}
+          ptengineUrl={chosenProfile?.ptengineUrl ?? null}
+          onPick={async (p) => {
+            const v = batchPick.view!;
+            const r = await setOnsiteTargetingResult(v.id, { baseUpdatedAt: v.updatedAt, audience: p.audience });
+            if (phase.kind === "batch") setPhase({ ...phase, items: phase.items.map((x) => (x.id === v.id ? { ...x, view: r.view, needsAudience: r.view.audience.source === "persona" && !r.view.audience.segment, label: p.label } : x)) });
+          }}
+        />
+      )}
       {publishIds && <PublishDialog mode={{ kind: "publish", ids: publishIds }} canEdit onClose={() => (setPublishIds(null), onClose())} onChange={() => undefined} />}
     </Dialog>
   );
@@ -691,23 +834,45 @@ function TargetStatus({
   );
 }
 
-function BatchProgress({ items, running, onOpen }: { items: BatchItem[]; running: boolean; onOpen: (id: string) => void }) {
+/** 批量：一行一个画像（名字、写好的标题、人群）；画像还没关联人群的就地标出、就地选（不选发布会被拦） */
+function BatchProgress({ items, running, onOpen, onPickAudience }: { items: BatchItem[]; running: boolean; onOpen: (id: string) => void; onPickAudience: (i: BatchItem) => void }) {
   const done = items.filter((i) => i.state === "done").length;
+  const missing = items.filter((i) => i.needsAudience).length;
   return (
     <div className="flex flex-col gap-2" data-onsite-new-batch-progress={running ? "running" : "done"}>
       <p role="status" aria-live="polite" className="m-0 text-ui text-ink">
         {running ? t("AI 正在一条条写（{done} / {n}），可以随时停下。", { done, n: items.length }) : t("建好了 {done} / {n} 条草稿。逐条打开看看，或者一起发布。", { done, n: items.length })}
       </p>
+      {!running && missing > 0 && (
+        <p role="note" className="m-0 rounded-md bg-warn-surface px-3 py-2 text-caption text-warn-fg" data-onsite-new-batch-missing>
+          {t("{n} 条的画像还没关联人群，发布前要选：在下面那几行点「选人群」。", { n: missing })}
+        </p>
+      )}
       <ul className="m-0 flex list-none flex-col overflow-hidden rounded-lg border border-border-soft p-0">
         {items.map((i) => (
-          <li key={i.id} className="flex items-center gap-2 border-b border-divider px-3 py-2 last:border-b-0" data-onsite-new-batch-item={i.state}>
+          <li key={i.id} className={cn("flex items-center gap-2 border-b border-divider px-3 py-2 last:border-b-0", i.needsAudience && "bg-warn-surface/50")} data-onsite-new-batch-item={i.state} data-onsite-batch-id={i.id} data-needs-audience={i.needsAudience ? "1" : undefined}>
             {i.state === "writing" ? <Spinner className="size-3.5" /> : i.state === "done" ? <Check aria-hidden className="size-3.5 text-ok-fg" /> : i.state === "failed" ? <X aria-hidden className="size-3.5 text-err-fg" /> : <Megaphone aria-hidden className="size-3.5 text-ink-4" />}
-            <span className="min-w-0 flex-1 truncate text-ui text-ink" data-user-content>
-              {i.name}
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="truncate text-ui font-medium text-ink" data-user-content>
+                {i.name}
+              </span>
+              {i.view && (
+                <span className="truncate text-caption text-ink-3" data-user-content>
+                  {`「${i.view.name}」 · `}
+                  {i.needsAudience ? <span className="text-warn-fg">{t("还没选人群")}</span> : (i.label ?? audienceShort(i.view))}
+                </span>
+              )}
             </span>
-            <span className="shrink-0 text-caption text-ink-3" title={i.message}>
-              {i.state === "waiting" ? t("等着") : i.state === "writing" ? t("在写") : i.state === "done" ? t("写好了") : i.state === "failed" ? t("没写成，打开后可以让 AI 再写") : t("停下了：是空白草稿")}
-            </span>
+            {!i.view && (
+              <span className="shrink-0 text-caption text-ink-3" title={i.message}>
+                {i.state === "waiting" ? t("等着") : i.state === "writing" ? t("在写") : i.state === "done" ? t("写好了") : i.state === "failed" ? t("没写成，打开后可以让 AI 再写") : t("停下了：是空白草稿")}
+              </span>
+            )}
+            {!running && i.needsAudience && (
+              <Button size="sm" variant="secondary" onClick={() => onPickAudience(i)} data-onsite-new-batch-pick>
+                {t("选人群")}
+              </Button>
+            )}
             {!running && (
               <Button size="sm" variant="ghost" onClick={() => onOpen(i.id)}>
                 {t("打开")}
@@ -720,3 +885,102 @@ function BatchProgress({ items, running, onOpen }: { items: BatchItem[]; running
   );
 }
 
+/** 一行里的人群（短）：本体人群名 / 条件人群 / 全部访客 */
+function audienceShort(v: OnsiteView): string {
+  const a = v.audience;
+  if (a.source === "all") return t("全部访客");
+  if (a.source === "condition") return conditionsText(locale(), a.conditions);
+  return t("人群已选好");
+}
+
+/** 一句话起点：AI 复述的理解（每项可点改；确认后才生成） */
+function Restatement({
+  brief,
+  interp,
+  pageLabel,
+  onAudience,
+  onPlacement,
+  onPage,
+}: {
+  brief: string;
+  interp: OnsiteInterpretation;
+  pageLabel: string;
+  onAudience: () => void;
+  onPlacement: (x: (typeof PLACEMENTS)[number]) => void;
+  onPage: () => void;
+}) {
+  const a = interp.audience;
+  const audience = a.source === "segment" ? t("{name}（本体人群）", { name: interp.segmentName ?? "—" }) : a.source === "condition" ? t("{list}（条件人群）", { list: conditionsText(locale(), a.conditions) }) : t("全部访客");
+  const place = PLACEMENTS.find((x) => x.form === interp.form && x.placement === interp.placement) ?? PLACEMENTS[0]!;
+  const chip = "relative hit-area inline-flex max-w-full items-center gap-1 rounded-full border border-border-soft bg-surface px-2.5 py-1 text-caption text-ink outline-none hover:bg-hover focus-visible:shadow-focus";
+  return (
+    <div className="flex flex-col gap-3" data-onsite-new-restatement>
+      <p className="m-0 rounded-md bg-surface-2 px-3 py-2 text-ui text-ink-2" data-user-content>
+        「{brief}」
+      </p>
+      <div className="flex flex-col gap-1.5">
+        <span className="text-caption text-ink-3">{t("AI 是这样理解的（点任一项可以改）：")}</span>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" className={chip} onClick={onAudience} data-onsite-interp-audience={a.source}>
+            <span className="text-ink-3">{t("onsite-col::人群")}</span>
+            <span className="truncate" data-user-content>
+              {audience}
+            </span>
+          </button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button type="button" className={chip} data-onsite-interp-placement={`${interp.form}:${interp.placement}`}>
+                <span className="text-ink-3">{t("形式")}</span>
+                {place.label()}
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              {PLACEMENTS.map((x) => (
+                <DropdownMenuItem key={x.placement} onSelect={() => onPlacement(x)}>
+                  {x.label()}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <button type="button" className={chip} onClick={onPage}>
+            <span className="text-ink-3">{t("页面")}</span>
+            <span className="truncate" data-user-content>
+              {pageLabel}
+            </span>
+          </button>
+        </div>
+      </div>
+      {interp.reason && (
+        <p className="m-0 text-caption text-ink-3" data-user-content>
+          {interp.reason}
+        </p>
+      )}
+      {a.source === "all" && <p className="m-0 text-caption text-warn-fg">{t("这句话没说对谁，按全部访客投放。想只对一部分人说，点「人群」选一个。")}</p>}
+      <p className="m-0 text-caption text-ink-3">{t("条件人群只用 Kumi 能准确翻译的条件（新访客 / 回访、来源与 UTM、着陆页、设备、国家 / 地区）。")}</p>
+    </div>
+  );
+}
+
+/** 生成中：真实的几步（做完一步打一个勾；没有的步骤不列） */
+function WorkingSteps({ step, url, sentence, materials }: { step: Step; url: boolean; sentence: boolean; materials: string[] }) {
+  const steps: { key: Step; label: string }[] = [
+    { key: "create", label: t("建草稿") },
+    ...(url ? [{ key: "site" as const, label: t("记下追踪代码的检测结果") }] : []),
+    ...(sentence ? [{ key: "targeting" as const, label: t("按确认的理解设好人群与位置") }] : []),
+    { key: "generate", label: t("AI 写文案、挑出现时机与频次（约 20 秒）") },
+  ];
+  const at = steps.findIndex((x) => x.key === step);
+  return (
+    <div role="status" aria-live="polite" className="flex flex-col gap-2 rounded-md border border-border-soft p-4" data-onsite-new-working={step}>
+      <ol className="m-0 flex list-none flex-col gap-1.5 p-0">
+        {steps.map((x, i) => (
+          <li key={x.key} className={cn("flex items-center gap-2 text-ui", i < at ? "text-ink-2" : i === at ? "font-medium text-ink" : "text-ink-4")} data-step-state={i < at ? "done" : i === at ? "doing" : "todo"}>
+            {i < at ? <Check aria-hidden className="size-4 text-ok-fg" /> : i === at ? <Spinner className="size-4" /> : <span aria-hidden className="inline-block size-4 rounded-full border border-border-soft" />}
+            {x.label}
+          </li>
+        ))}
+      </ol>
+      {step === "generate" && materials.length > 0 && <span className="text-caption text-ink-3">{t("按这些写：{list}", { list: materials.join(t("onsite-list::、")) })}</span>}
+    </div>
+  );
+}

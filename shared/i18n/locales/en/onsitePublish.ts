@@ -17,7 +17,6 @@ const dict: Record<string, string> = {
   "（本月已用 {used} / {limit} 人）": " ({used} / {limit} visitors used this month)",
   "先处理这些才能继续：": "Resolve these before you continue:",
   "上次停在了某一步：从那一步接着做，前面做完的不会重做，Ptengine 里不会多建。": "Last time it stopped at a step. It resumes from there; finished steps aren't redone and nothing extra is created in Ptengine.",
-  "共用页面与出现时机：": "Shared pages and timing:",
   "出现时机是页面里发生的事：开始投放后 Kumi 会重新发布这个页面，加上一小段触发代码。": "It shows when something happens on the page: once delivery starts, Kumi republishes the page with a small trigger script.",
   "正在停止…": "Stopping…",
   "更新投放中…": "Updating delivery…",
@@ -28,7 +27,6 @@ const dict: Record<string, string> = {
   "用 Kumi 的设置重新发布…": "Republish with Kumi's settings…",
   "以 Ptengine 为准更新 Kumi…": "Update Kumi to match Ptengine…",
   "重新开始…": "Restart…",
-  "停止…": "Stop…",
   "更新投放…": "Update delivery…",
   "以 Ptengine 为准更新 Kumi？": "Update Kumi to match Ptengine?",
   "Kumi 里这条的名称、页面、人群、出现时机、频次、设备、排期改成 Ptengine 现在的设置；访客看到的不变。弹窗内容、目标在 Ptengine 里被改过的读不回来，会告诉你是哪些。": "Kumi's name, pages, audience, timing, frequency, devices and schedule for this message are changed to Ptengine's current settings; what visitors see doesn't change. Popup content and goal changes made in Ptengine can't be read back—you'll be told which ones.",
@@ -242,7 +240,6 @@ const dict: Record<string, string> = {
   "影响真实访客：发布后，符合条件的访客会看到它，通常几分钟内生效。": "Affects real visitors: after publishing, matching visitors will see it, usually within a few minutes.",
   "影响真实访客：改动对新的访问生效，通常几分钟内。": "Affects real visitors: changes apply to new visits, usually within a few minutes.",
   "访客不会再看到这条站内触达，已有的数据保留；之后可以重新开始（再确认一次）。": "Visitors won't see this on-site message anymore; existing data is kept. You can restart it later (after confirming again).",
-  "曝光计入档案「{name}」的月投放人数配额": "Impressions count toward profile \"{name}\"'s monthly delivery quota",
   "放弃站内触达的发布 / 更新": "Discard on-site message publish / update",
   "接着做站内触达的发布 / 更新": "Resume on-site message publish / update",
   "删除站内触达": "Delete on-site message",
@@ -274,5 +271,6 @@ const dict: Record<string, string> = {
   "onsite-back::已停止": "stopped",
   "有 {n} 条站内触达还在投放或停在发布中途（{names}）：投放中的先停止，停在发布中途的在编辑页点「放弃」，再删除工作空间": "{n} on-site messages are still delivering or stopped mid-publish ({names}). Stop the delivering ones and click \"Discard\" in the editor for the ones stopped mid-publish, then delete the workspace",
   "onsite-list::、": ", ",
+  "访客看到一次，就计入档案「{name}」在 Ptengine 套餐里每月能触达的人数": "Each visitor who sees it counts toward the monthly reach of the Ptengine plan (profile “{name}”)",
 };
 export default dict;

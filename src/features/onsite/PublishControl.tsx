@@ -3,7 +3,7 @@
 // 所有影响访客的动作都先出确认卡（PublishDialog）；以 Ptengine 为准更新 Kumi 只改 Kumi 自己的设置（ConfirmDialog 写明后果）。投放页签与数据页签在 Task 30 / 31。
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { CircleAlert, Pause, RefreshCw, Send, TriangleAlert } from "lucide-react";
+import { CircleAlert, RefreshCw, Send, Square, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -19,7 +19,7 @@ const POLL_MS = 3000;
 /**
  * updateInput：「投放」页签里还没投出去的人群 / 规则改动（Task 30），「更新投放…」带上它出卡；onView：拿到新的视图（外壳的投放页签跟着刷新）。
  */
-export function PublishControl({ id, canEdit, compact, refreshKey, updateInput, onView }: { id: string; canEdit: boolean; compact: boolean; refreshKey?: number; updateInput?: OnsiteUpdateInput | null; onView?: (v: OnsiteView) => void }) {
+export function PublishControl({ id, canEdit, compact, refreshKey, updateInput, onView, hideUpdate }: { id: string; canEdit: boolean; compact: boolean; refreshKey?: number; updateInput?: OnsiteUpdateInput | null; onView?: (v: OnsiteView) => void; /** 「投放」页签底部已有「放弃改动 / 更新投放…」：顶栏不再重复 */ hideUpdate?: boolean }) {
   const [view, setView] = useState<OnsiteView | null>(null);
   const [dialog, setDialog] = useState<OnsiteDialogMode | null>(null);
   const [adopting, setAdopting] = useState(false);
@@ -94,21 +94,21 @@ export function PublishControl({ id, canEdit, compact, refreshKey, updateInput, 
         </Button>
       )}
       {canEdit && p?.failed && p.canStop && (
-        <Button size={icon} variant="secondary" onClick={() => setDialog({ kind: "stop", id })} aria-label={t("停止…")} title={compact ? t("停止…") : t("不接着做了，直接停止投放")} data-onsite-stop>
-          <Pause />
-          {!compact && t("停止…")}
+        <Button size={icon} variant="secondary" onClick={() => setDialog({ kind: "stop", id })} aria-label={t("停止投放…")} title={compact ? t("停止投放…") : t("不接着做了，直接停止投放")} data-onsite-stop>
+          <Square />
+          {!compact && t("停止投放…")}
         </Button>
       )}
       {canEdit && !p && live && (
         <>
-          <Button size={icon} variant="secondary" onClick={() => setDialog({ kind: "stop", id })} aria-label={t("停止…")} title={compact ? t("停止…") : undefined} data-onsite-stop>
-            <Pause />
-            {!compact && t("停止…")}
+          <Button size={icon} variant="secondary" onClick={() => setDialog({ kind: "stop", id })} aria-label={t("停止投放…")} title={compact ? t("停止投放…") : undefined} data-onsite-stop>
+            <Square />
+            {!compact && t("停止投放…")}
           </Button>
-          <Button size={icon} onClick={() => setDialog({ kind: "update", id, input: updateInput ?? {} })} aria-label={t("更新投放…")} title={t("把创意与「投放」里的改动投出去")} data-onsite-update>
+          {!hideUpdate && <Button size={icon} onClick={() => setDialog({ kind: "update", id, input: updateInput ?? {} })} aria-label={t("更新投放…")} title={t("把创意与「投放」里的改动投出去")} data-onsite-update>
             <RefreshCw />
             {!compact && t("更新投放…")}
-          </Button>
+          </Button>}
         </>
       )}
       {dialog && <PublishDialog mode={dialog} canEdit={canEdit} onClose={() => (setDialog(null), void load())} onChange={take} />}

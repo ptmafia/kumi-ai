@@ -94,20 +94,22 @@ function placeCamera(handle: LpEditorHandle, el: HTMLElement, device: "pc" | "mo
   const box0 = measure(handle, el, device, "[data-pt-popup]");
   if (!box0) return;
   const sticky = position !== null && isStickyPosition(position) && true;
-  const z = Math.min(1, (cw - 96) / box0.localW!, (ch - FRAME_BAR - 48) / box0.localH!);
+  // 底图（目标页面）按宽度放得下：整页宽度都看得到、不裁，弹窗跟着按同一比例（复核 7）；弹窗本身太高时再缩到放得下
+  const z = Math.min(1, (cw - 96) / fw, (ch - FRAME_BAR - 48) / box0.localH!);
   if (z > 0.1) handle.setZoom(Math.floor(z * 100) / 100);
+  const fr = measure(handle, el, device);
   const box = measure(handle, el, device, "[data-pt-popup]");
-  if (!box) return;
-  // 悬浮条：贴着画布上沿（顶部条）/ 下沿（底部条），露出它下面 / 上面的页面；弹窗：画布正中
+  if (!box || !fr) return;
+  // 帧水平居中；悬浮条贴着画布上沿 / 下沿，弹窗在画布正中
   const top = sticky ? (position === POSITION_STICKY_TOP ? FRAME_BAR : ch - 24 - box.height) : (ch - box.height) / 2;
-  pan(el, (cw - box.width) / 2 - box.left, top - box.top);
+  pan(el, (cw - fr.width) / 2 - fr.left, top - box.top);
 }
 
 /**
  * 站内触达编辑页的外壳（src/features/onsite/OnsiteEditorPage.tsx，Task 30）给的：顶栏页签「创意 | 投放 | 数据」、不在「创意」时盖在画布上的那一页（投放 / 数据），
  * 发布区要带上的「投放」页签里还没投出去的改动。画布一直挂着（换页签不重开编辑器、撤销历史还在），被盖住时不可聚焦（inert）。
  */
-export type OnsiteShell = { tabs: ReactNode; pane: ReactNode | null; updateInput?: OnsiteUpdateInput | null; refreshKey?: number; onView?: (v: OnsiteView) => void };
+export type OnsiteShell = { tabs: ReactNode; pane: ReactNode | null; updateInput?: OnsiteUpdateInput | null; refreshKey?: number; onView?: (v: OnsiteView) => void; hideUpdate?: boolean };
 
 export function OnsiteEditor({ id, preview, data, refresh, shell }: { id: string; preview: boolean; data: Bootstrap; refresh: () => Promise<void>; shell?: OnsiteShell }) {
   const ed = useLpEditor(id, data.workspace.role, null, true);
@@ -435,7 +437,7 @@ export function OnsiteEditor({ id, preview, data, refresh, shell }: { id: string
         onPreview={() => (preview ? replaceRoute({ name: "onsiteEdit", id }) : (void draft.flush().catch(() => {}), go({ name: "onsiteEdit", id, tab: "preview" })))}
         canEdit={ed.canEdit}
         aiToggle={showAi && !wide ? { open: side === "ai", onToggle: sideToggle("ai") } : undefined}
-        publish={!preview ? <PublishControl id={id} canEdit={ed.canEdit} compact={compact && !paneOpen} updateInput={shell?.updateInput ?? null} refreshKey={shell?.refreshKey} onView={shell?.onView} /> : undefined}
+        publish={!preview ? <PublishControl id={id} canEdit={ed.canEdit} compact={false} updateInput={shell?.updateInput ?? null} refreshKey={shell?.refreshKey} onView={shell?.onView} hideUpdate={shell?.hideUpdate} /> : undefined}
         tabs={shell?.tabs}
         creative={!paneOpen}
       />

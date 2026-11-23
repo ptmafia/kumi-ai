@@ -64,6 +64,14 @@ export async function blankCreative(ctx: Context, form: OnsiteForm, ui: Locale):
     cta: translate(ui, msg("立即领取")),
     dismiss: translate(ui, msg("先不用，谢谢")),
     close: translate(ui, msg("关闭")),
+    names: {
+      content: translate(ui, form === "sticky_bar" ? msg("悬浮条内容") : msg("弹窗内容")),
+      headline: translate(ui, msg("onsite-layer::标题")),
+      body: translate(ui, msg("onsite-layer::正文")),
+      cta: translate(ui, msg("主按钮")),
+      dismiss: translate(ui, msg("「先不用」按钮")),
+      close: translate(ui, msg("关闭按钮（必有）")),
+    },
   };
   const doc = core.wrap(form === "sticky_bar" ? blankStickyFragment(copy) : blankPopupFragment(copy));
   const spec = await (await import("../design-spec/landing.ts")).specForNewPage(asUser(ctx), undefined).catch(() => ({ spec: null }));

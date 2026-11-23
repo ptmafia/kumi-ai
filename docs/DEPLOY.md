@@ -275,12 +275,25 @@ Kumi 只用 Stripe Checkout（收卡）与 Customer Portal（换卡、看 Stripe
 | `PTENGINE_PROXY_WORKSPACE_PER_MIN` / `PTENGINE_PROXY_PROFILE_PER_MIN` | 600 / 300 | 经 Kumi 调 Ptengine（代理、本体取数、Agent 的 `ptengine_query`）每分钟上限：每个工作空间合计 / 每个档案（跨节点共享） |
 | `PTENGINE_PROXY_WORKSPACE_INFLIGHT` | 20 | 每个工作空间同时在途的 Ptengine 请求数（跨节点共享，超了 429 `ptengine_busy`） |
 | `PTENGINE_TRACKING_DOMAINS_API` | off | Ptengine 登记采集域名的接口开关（域名调研 §5，Ptengine 还没上线）。关着时客户域名不在档案采集范围就只引导手动添加 + 「重新检查」，任何代码路径都不调写接口；Ptengine 上线接口、测试环境验证后改成 `on`（LAUNCH-CHECKLIST §7）。打开后添加域名时的勾选、「登记 / 重试登记」、删除时「同时从档案移除」才会经档案凭证调用 |
+| `PTENGINE_BLOCK_CONFIG_WRITE` | off | 写 Ptengine 区块配置（检查点 CP-4 / CP-14）。关着时页面发到绑了档案的客户域名后，`lp_block_config` 只按顶层区块算出区块清单（状态 `computed`），不测坐标、不起浏览器、不调 Ptengine；打开后在执行服务的离线沙箱里量 PC 1440 / 手机 375 坐标，以发布人的身份（编辑者以上 + 档案 edit）写 page-analysis 区块配置（地址上已有别人配的区块时不写、等人接管），挂着测试中 A/B 的页面连版本 B 的配置桶一起写。**打开条件**：CP-14 第 2 项经授权在测试环境做完、离线沙箱出口自检通过（见下方「区块坐标测量」）、Ptengine 对 PQ-6 没有相反答复（LAUNCH-CHECKLIST §7） |
+| `PTENGINE_HEATMAP_LINK` | off | 页面级热图深链（CP-14 第 3 项）。关着时发布页「Ptengine 分析」给「在 Ptengine 打开」档案首页；打开后「打开热图」由服务端以档案凭证调 `setHeatMapWithToken` 生成**长期有效、目前无法作废**的分享链接（PQ-27），所以要页面编辑权限。测试环境真实生成一次并核对后打开 |
+| `PTENGINE_HEATMAP_AREA` | 按界面主机推 | 热图令牌的区域前缀（一位小写字母或数字）；不填按 `PTENGINE_APP_URL` 推出的界面主机查表（devx 测试 `1`、.jp 生产 `4`、.com 生产 `5`，查不到用 `5`）。Ptengine 换区域编码时才填 |
+| `PTENGINE_V5_PUBLISH_SIDS` | 空 | 与 Ptengine 5.0 发布名单（Ptengine 前端门控）同步的档案编号，逗号分隔，只能是字母数字（写错拒绝启动）。名单内且开通了新版分析的档案，A/B 测试走 5.0（站内触达另看 `PTENGINE_ONSITE_V5`）；名单外 Kumi 绝不调 5.0 发布（Ptengine 后端不校验名单）。Ptengine 每次改名单后当天同步（CP-15，负责人见 LAUNCH-CHECKLIST §7） |
+| `PTENGINE_ABTEST_V4` | on | 名单外的档案 A/B 测试走 4.0（`createEngageV4` INLINE、`isABTest: true`）。只能写 on / off（写错拒绝启动）；Ptengine 答复「4.0 不可以」时改 off，名单外档案的前提检查给「这个档案还不能发布 A/B 测试」 |
+| `PTENGINE_ABTEST_WRITE` | off | A/B 测试写 Ptengine 体验记录（4.0 `createEngageV4` / `updateEngageV4`、两代共用的发布 / 停止 / 过渡 / 预览、5.0 `/api/v1/experience/` 写接口）。关着时零调用（适配器先挡、代理每个写字段再挡），确认卡写明发布不了；并集编译、改动清单、读回照常。CP-14 第 4–7 项经授权在测试环境 4.0 / 5.0 各走通后打开 |
+| `PTENGINE_ONSITE_V5` | off | 站内触达走 5.0（CP-18 / CP-19）。关着一律 4.0（`createEngageV4` POPUP / STICKY_BAR、`isABTest: false`）；打开后名单内、开通了新版分析的档案走 5.0。只能写 on / off（写错拒绝启动）；五条打开条件见 LAUNCH-CHECKLIST §7「`PTENGINE_ONSITE_V5` 打开条件」 |
+| `PTENGINE_ONSITE_WRITE` | off | 站内触达写 Ptengine 投放记录（`createEngageV4` / `updateEngageV4` / `publishEngageV4` / `saveAndScheduleEngageV4` / `pauseEngageV4` / `deleteEngageV4`）。关着时零调用，确认卡写明还没打开，草稿 / 创意 / 规则照常可改；与 `PTENGINE_ABTEST_WRITE` 各管各的。CP-14 第 9 项做完、第 11、12 项至少 Chrome 电脑 / 手机各走一次后打开 |
+| `ABTEST_DAILY_INTERVAL_MS` | 3600000 | 测试中多久按 Ptengine A/B 报告写一次本体「A/B 测试」「测试版本」「测试日成绩」（可恢复任务 `abtest_daily`，最近两天不定稿；小于 1000 用默认） |
+| `ABTEST_PROMOTE_SETTLE_MS` / `ABTEST_PROMOTE_READBACK_MS` | 300000 / 15000 | 推全时回读线上 HTML 看到推全这一版后再等多久才停 Ptengine 里的测试（CP-11，答复后改）/ 回读间隔（40 次看不到就停在这一步，给「跳过等待」）。本地联调客户域名是 `*.localhost` 时回读要 `ALLOW_PRIVATE_INTEGRATIONS=true` 并在 `PRIVATE_INTEGRATION_HOSTS` 写上客户域名 |
+| `ONSITE_SYNC_INTERVAL_MS` | 600000 | 投放中 / 已排期的站内触达多久与 Ptengine 同步一次状态与「在 Ptengine 里被改过」（任务 `onsite_sync`，最少 60000） |
+| `ONSITE_DAILY_INTERVAL_MS` | 3600000 | 站内触达日成绩多久写一次本体（任务 `onsite_daily`，含「24 小时没有曝光」判断；小于 1000 用默认） |
+| `KUMI_BLOCK_PAGES_MAX` | 50 | 本体「落地页区块」一次最多看几个区块数据已接上的落地页（按最近更新；超出时结果写明「只看了最近 N 页」；取数另受上面的共享限流） |
 
 档案连接凭证（Ptengine JWT）用主密钥加密存在 `ptengine_profiles.secret`，多节点时各节点的 `KUMI_ENCRYPTION_KEY` 必须一致（登录票据也用它加解密）。续期是定时任务 `ptengine_renew`（worker 认领，剩余有效期过半就续），不依赖成员是否在用。
 
 ### 定时任务（多实例）
 
-自动规则的检查、本体的每日任务（检查变化、整理改进建议、补基准题、自动规则到期提醒）、变更前后对比、自动规则的每日汇总邮件、按时间的自动化、首页「今天」、后台记忆整理、计费的每小时检查、落地页每日数据写进本体（`lp_daily`）、域名换档案 / 档案改名后重写本体里的落地页对象（`lp_onto_rewrite`）、重计算任务（`heavy`）跑在通用定时任务上（`server/engine/scheduler.ts`，表 `scheduled_jobs`，各模块用 `registerJobKind` 登记）。**每个有 worker 角色的实例（缺省 `all` 就是每个实例）都启动定时任务，不用指定「主实例」**：
+自动规则的检查、本体的每日任务（检查变化、整理改进建议、补基准题、自动规则到期提醒）、变更前后对比、自动规则的每日汇总邮件、按时间的自动化、首页「今天」、后台记忆整理、计费的每小时检查、落地页每日数据写进本体（`lp_daily`）、域名换档案 / 档案改名后重写本体里的落地页对象（`lp_onto_rewrite`）、客户域名 / 区块数据 / A/B 测试 / 站内触达的后台任务（`domain_check`、`domain_sync`、`domain_reconcile`、`lp_alias_sweep`、`lp_script_down`、`lp_block_config`、`lp_block_cleanup`、`lp_abtest_publish`、`lp_abtest_promote`、`abtest_daily`、`abtest_remote_delete`、`onsite_publish`、`onsite_sync`、`onsite_daily`、`onsite_remote_delete`、`onsite_page_follow`、`ptengine_init`，见 [MODULES.md](MODULES.md)「Ptengine 原生四块速查」）、重计算任务（`heavy`）跑在通用定时任务上（`server/engine/scheduler.ts`，表 `scheduled_jobs`，各模块用 `registerJobKind` 登记）。**每个有 worker 角色的实例（缺省 `all` 就是每个实例）都启动定时任务，不用指定「主实例」**：
 
 - 认领是条件更新（`status = 'idle' AND nextRunAt <= now` 才改成 `running` 并写上实例 id），同一个任务同一时刻只会有一个实例在跑；
 - 跑的时候写心跳；实例崩溃 / 被杀后心跳过期（`SCHEDULER_STALE_MS`），别的实例把它放回再跑；连续中断或出错 3 次推迟 1 小时并记 `lastError`；
@@ -387,6 +400,7 @@ server {
 | `EVAL_CONCURRENCY` / `EVAL_STALE_MS` / `EVAL_RETRY_BACKOFF_MS` | 3 / 180000 / 30000 | 评估：每个实例同时执行的条目数 / 卡住多久重新排队（本实例重启后自己遗留的条目启动时立即重新排队）/ 运行并发满或排空时延后多久 |
 | `EVAL_JUDGE_TIMEOUT_MS` / `EVAL_JUDGE_RETRY_BACKOFF_MS` | 180000 / 2000 | 评判模型单次调用的总时限（到时该指标记「评判超时（N 秒）」）/ 连接中断、5xx、429 时重试 2 次的退避基数 |
 | `DB_LOCK_WARN_MS` | 5000 | sqlite 等进程内数据库锁超过多久打印告警 |
+| `KUMI_STREAM_IDLE_MS` | 180000 | 模型流式回应连续这么久没有任何事件就中止这次请求、按可重试错误处理（重试一次仍不回应则运行失败、释放会话）；`0` = 关掉 |
 
 ### 开发与排障（生产不要设）
 
@@ -402,6 +416,12 @@ server {
 | `KUMI_MEMORY_CONSOLIDATION=off` | 不做后台记忆整理（只给发布门槛的数据副本用，`scripts/gate/real-env.mjs`）；个人记忆的注入与「记住…」不受影响 |
 | `KUMI_PUBLIC_TUNNEL=cloudflared` / `KUMI_TUNNEL_BIN` / `APP_TOOL_URL_TEMPLATE` | 用真实 Cloudflare 账号调试本机 Kumi，见 [APPS.md](APPS.md)「本地开发」 |
 | `LOCAL_SANDBOX_ALLOWED_DOMAINS` / `LOCAL_SANDBOX_DENY_READ` / `LOCAL_EXECUTOR_UNSAFE` / `LOCAL_CLOUD_*_PORT` | 本地执行器与本地云，见 [SANDBOX.md](SANDBOX.md)「本机开发」 |
+| `npm run dev:local-cloud`（`scripts/dev-local-cloud.mjs`）自动注入的 `KUMI_LOCAL_CLOUD`、`CF_API_BASE`、`CF_SANDBOX_*`、`CF_ACCOUNT_ID` / `CF_API_TOKEN` / `CF_PUBLISH_*` / `CF_DISPATCH_SECRET`、`CF_SAAS_ZONE_ID` / `CF_SAAS_CNAME_TARGET` / `CF_EDGE_KV_NAMESPACE_ID`、`KUMI_FAKE_DNS_FILE` | 本地云：sandbox-runtime 隔离的执行服务 + 模拟的 Cloudflare API（应用发布、自定义主机名、边缘 KV、分发 Worker 设置）+ workerd 本地边缘，客户域名用 `*.localhost`；`-- --no-dev` 只打印这几行。不要手写进生产 `.env`（生产设置 `KUMI_LOCAL_CLOUD` / `CF_API_BASE` / `KUMI_FAKE_DNS_FILE` 或指向本机都拒绝启动），见 [APPS.md](APPS.md)「本地开发」 |
+| `KUMI_FAKE_DNS_FILE` | 域名检测读这个 JSON 当 DNS（主机 → `{ txt, cname, a, aaaa, servfail }`，改完立即生效）；本地云注入 `DATA_DIR/local-cloud/dns.json`，测试也用它。生产设置拒绝启动 |
+| `LOCAL_CLOUD_HOSTNAME_MODE` | 本地云模拟的自定义主机名结果：缺省 `auto`（建后 5 秒生效，主机名第一段前缀 `fail-` / `taken-` / `caa-` 走失败分支），或固定 `pending` / `failed` / `taken` / `caa` / `active` |
+| `PTENGINE_INIT_TOOL_WAIT_MS` | Agent 工具 `ptengine_init` 重试后最多等多久看结果，缺省 8000；只给测试调短（`tests/ptengine-init-tool.test.ts` 设 0） |
+| `SCHEDULER_IDLE_POLL_MS` | 见上文「定时任务」；多节点测试调短（`tests/onsite-report-cluster.test.ts` 设 300），线上用缺省 |
+| `KUMI_CHROMIUM_PATH` | 不是 Kumi 读的：离线测量脚本 `sandbox/cloudflare-executor/measure/runner.mjs` 在镜像外手动调试时指定 Chromium 路径；镜像里不设 |
 | `KUMI_TELEMETRY_STDOUT=1` / `KUMI_RUN_TIMING=1` / `KUMI_DEBUG_TITLE` / `DB_LOGGING=true` | 运行追踪打到标准输出 / 运行启动耗时打一行日志 / 会话标题调试日志 / 打印 SQL（带参数） |
 | `STRIPE_TEST_SECRET_KEY` | 只给 `tests/billing-stripe-live.test.ts` 用；不设时这个测试跳过 |
 | `GOOGLE_FONTS_API_KEY` | 只给 `npm run gen:google-fonts`（`scripts/gen-google-fonts-catalog.mjs`）用：重新生成编辑器「添加字体 → Google 字体」的目录快照 `shared/fonts/googleFontsCatalog.json`（构建期生成、提交进仓库，运行时不读这个变量、不访问 Google 字体接口） |

@@ -110,6 +110,7 @@ npm run dev:local-cloud                            # 同上，并在本机带上
 
 - **落地页**：「+ → 创建 → 新建落地页」或说「推 CICA 修护精华的双 11 活动，首单立减 50，目标领券下单」，Kumi 先给出页面结构让你确认，再在编辑器里一块一块生成；也可以照 Figma 设计稿还原，或从空白页开始。编辑器右边的 AI 接着这段对话改文案、换版块；左边能手改。发布到一个地址（开通了应用发布时发到独立站点，否则由 Kumi 托管），打开、CTA 点击、表单提交按天记下并进本体。页面里的一块可以「保存到组件库」，成为团队共用的组件资产。也能「导入已有网页」（HTML / ZIP / 网址，图片进图片资产、第三方代码逐条保留或丢弃，进编辑器后 AI 对照原页补齐）。发布页有「SEO 与分享」（标题必填但有默认值、AI 按页面内容写、网站图标、分享卡、AI 体检与一键优化）和「页面体检」（外部请求、脚本、体积）。编辑器左栏「字体」能上传品牌字体或选 Google 字体，发布时按页面用字子集化；资产库文件夹上的「代码标签设置…」（GTM、自定义代码）让里面的落地页自动继承、改了即时生效。
 - **表单**：「+ → 创建 → 新建表单」或说「给买过 CICA 套装的客户做一份购后满意度调研」，Kumi 先出题目给你确认，再生成分步、结束页与外观；也可以从 8 个模板或导入 JSON 开始。发布后有公开链接、二维码、网页内嵌、弹窗与提交接口；答卷写成本体里的「表单答卷」，留了邮箱或电话的写成「线索」（含联系方式，要所有者同意保存），「今天」、指标与自动规则直接能用。分析页有漏斗、逐题统计、筛选、导出与 AI 报告。
+- **自己的域名、区块数据、A/B 测试、站内触达（配合 Ptengine）**：资产库「域名」或发布页地址下拉里「添加域名…」接上客户自己的域名（按接入指引加 TXT 与 CNAME，逐条检测；正在用的域名先签证书再切，不停机），落地页发到「域名 / 路径」；同一域名上多页按路径分、改地址时旧地址按情况 301 或下线，可整域跳转、指定 404 页。域名绑了 Ptengine 档案时，发布自动带上档案的追踪代码、按顶层区块写好 Ptengine 的区块配置，发布页「Ptengine 分析」与编辑器「区块数据」显示每块的曝光率、平均停留、流失率，AI 按区块数据给可撤回的改进建议，本体里有「落地页区块」。发布页「新建 A/B 测试」在同一页做版本 B，确认后由 Ptengine 分流、按转化目标算胜率，赢了一键推全或保留原版，结论写进本体。资产库「新建 → 站内触达…」从人群、画像或一句话让 AI 写弹窗 / 悬浮条，投到落地页或装了追踪代码的页面上，可做成 A/B，效果进本体。开始投放、改流量、停止、推全、删除都要确认卡；写 Ptengine 的几项各有开关、默认关（`PTENGINE_BLOCK_CONFIG_WRITE`、`PTENGINE_ABTEST_WRITE`、`PTENGINE_ONSITE_WRITE` 等，见 [docs/DEPLOY.md](docs/DEPLOY.md)「Ptengine」），关着时只算不写；客户域名要平台配 `CF_SAAS_ZONE_ID` / `CF_SAAS_CNAME_TARGET`，不配时整块不显示。各块的数据表、后台任务、工具与确认卡见 [docs/MODULES.md](docs/MODULES.md)「Ptengine 原生四块速查」。
 - **图片与设计规范**：落地页、表单、设计规范、企划用到的图都是资产库「图片」里的图片资产（上传时浏览器端压缩成 WebP、按内容去重、写替代文字、看用在哪、整体替换）；选中图片点「AI 生图」或在选图器「生成」页签出图（参考图、商品原图、设计规范配色），要一条开了「图像生成」的模型连接，或平台托管出图（`KUMI_IMAGE_MODEL`，按积分）。资产库「新建 → 设计规范…」贴官网或传品牌手册，Kumi 解析出 Logo、色彩占比、字体、图片风格与语气，新建落地页默认套用、表单外观一步换上，AI 写文案时守语气与禁用。
 - 在对话里说「发布吧」会出确认卡，确认后才发布。工作空间设置「Kumi 助手」里可以按模块关掉。详见 [docs/MODULES.md](docs/MODULES.md)。
 
@@ -118,7 +119,7 @@ npm run dev:local-cloud                            # 同上，并在本机带上
 「工作空间 → 连接与能力」四个页签：系统集成、技能、MCP、Agent。建好后 Kumi 按发起人的权限就能用（所有者可在「Kumi 助手」里逐个关掉）。
 
 - **系统集成**：把业务系统的 HTTP API 接进来（API Key、Bearer、Basic、OAuth 2.0、客户端凭据、AWS SigV4），工作空间共用一份凭据或每人连自己的账号；「接入数据」让 Kumi 读文档起草、试调用、发布。部署配了 Kumi 自己的 Google / Shopify 应用时（`KUMI_GOOGLE_CLIENT_*`、`KUMI_SHOPIFY_CLIENT_*`），说「接上 Google Ads」后卡片上点「授权 Google Ads」、在 Google 点「允许」就接好（GA4、Shopify 同理），不用建 OAuth 客户端；企业仍可改用自己的应用。
-- **MCP**：远程 Streamable HTTP（无认证 / Bearer / OAuth 2.1），选允许的工具，只读工具免确认，MCP 自带的界面（MCP Apps）可以显示在会话里。说「接上 Ptengine」即可，官方地址与授权 Kumi 都知道；走 MCP 的平台同时是本体的数据来源。一个 Ptengine 账号能看几个站点时，和你广告落地页同一个域名的那个直接选好（不对随时在本体设置里换）。更直接的接法是在资产库「新建 → 导入 Ptengine 档案…」登录一次 Ptengine，把档案导入成资产：本体当场改走档案取数（排在 MCP 前），谁能用由档案的分享范围决定，凭证自动续期，失效时档案管理者重新连接一次（测试环境地址 `PTENGINE_BACKEND_URL`，见 docs/DEPLOY.md「Ptengine」）。授权过期时只在真的要用它的回答里提醒，带「重新授权」。
+- **MCP**：远程 Streamable HTTP（无认证 / Bearer / OAuth 2.1），选允许的工具，只读工具免确认，MCP 自带的界面（MCP Apps）可以显示在会话里。说「接上 Ptengine」即可，官方地址与授权 Kumi 都知道；走 MCP 的平台同时是本体的数据来源。一个 Ptengine 账号能看几个站点时，和你广告落地页同一个域名的那个直接选好（不对随时在本体设置里换）。更直接的接法是在资产库「新建 → 导入 Ptengine 档案…」登录一次 Ptengine，把档案导入成资产：本体当场改走档案取数（排在 MCP 前），谁能用由档案的分享范围决定，凭证自动续期，失效时档案管理者重新连接一次；导入完成后一键初始化在后台做完：放进 Ptengine 数据包、把同一主域的已有域名归到这个档案（30 天内可撤回）、只读探测新版分析是否开通，并推荐一个 `lp.<主域>` 域名，哪步失败就那步「重试」，也能在对话里说「接着完成初始化」（工具 `ptengine_init`）（测试环境地址 `PTENGINE_BACKEND_URL`，见 docs/DEPLOY.md「Ptengine」）。授权过期时只在真的要用它的回答里提醒，带「重新授权」。
 - **技能**：上传 `SKILL.md` 或 ZIP，或让 Kumi「新建技能」。可执行脚本放在技能包的 `scripts/` 下（按 Agent Skills 规范，只执行这里的脚本），在执行环境里跑；技能文本不能自行授予工具权限。脚本要用自己的 Key 时，在 `SKILL.md` 的 `metadata.env` 声明变量名，值在技能详情「环境变量」里填（工作空间共用由所有者填，每个人也可以填自己的），只在执行这个技能的脚本时交给脚本；缺了的话回答下面直接给「填写」。见 [docs/SANDBOX.md](docs/SANDBOX.md)「沙箱里没有哪些凭据」。
 - **Agent**：要一个固定范围、固定指令的助手（给自动规则、应用或团队流程用）时，对 Kumi 说「帮我建一个 Agent，专门分析……」：Kumi 起草名字、指令、模型、能力（只从你有权限的里挑）和确认方式，你在确认卡上「保存并发布」。
 - **模型连接**：平台托管的 Kumi 模型（按积分计费，分经济 / 标准 / 高级 / 旗舰）或自带 API Key（OpenAI / Anthropic 协议兼容、OpenRouter、内置模型目录）。系统集成和模型连接可以「复制到其他工作空间」（只能复制到你管理的工作空间）。
@@ -203,7 +204,9 @@ codex mcp login kumi
 | `CF_ACCOUNT_ID` / `CF_API_TOKEN` / `CF_PUBLISH_*` / `CF_DISPATCH_SECRET` | — | 应用发布，见 [docs/APPS.md](docs/APPS.md) |
 | `KUMI_MODEL_KEY_*` | — | 平台托管 Kumi 模型的上游 Key；都不配时用演示模型 |
 | `KUMI_IMAGE_MODEL` / `KUMI_IMAGE_PRICE_MICROS` | — | 平台托管出图（工作空间没有自带出图连接时用，按积分）；连同 `KUMI_MODEL_KEY_OPENROUTER` 三个都配了才开放 |
+| `CF_SAAS_ZONE_ID` / `CF_SAAS_CNAME_TARGET` / `CF_EDGE_KV_NAMESPACE_ID` | — | 客户自定义域名（前两项要么都配、要么都不配）与边缘 KV（跟应用发布一起配），见 docs/DEPLOY.md「执行服务、应用与 MCP」 |
 | `PTENGINE_BACKEND_URL` | Ptengine 测试环境 | 导入 Ptengine 档案、代理与本体 Ptengine 数据源用的后端地址；上线前换正式地址，见 docs/DEPLOY.md「Ptengine」 |
+| `PTENGINE_BLOCK_CONFIG_WRITE` / `PTENGINE_HEATMAP_LINK` / `PTENGINE_ABTEST_WRITE` / `PTENGINE_ONSITE_WRITE` / `PTENGINE_TRACKING_DOMAINS_API` | `off` | 写 Ptengine 的区块配置 / 生成热图分享链接 / 写 A/B 体验记录 / 写站内触达投放记录 / 登记采集域名；经授权在测试环境验证后逐项打开（docs/LAUNCH-CHECKLIST.md CP-14） |
 | `KUMI_GOOGLE_CLIENT_ID` / `_SECRET`、`KUMI_SHOPIFY_CLIENT_ID` / `_SECRET` | — | Kumi 托管的平台授权应用（Google Ads、GA4、Shopify 一点授权）；不配时客户自带凭据，见 docs/DEPLOY.md「平台授权应用」 |
 | `KUMI_BILLING_DEFAULT_PLAN` | 生产 `trial` | 新工作空间默认套餐 |
 | `PLATFORM_ADMIN_USER_IDS` / `PLATFORM_ADMIN_EMAILS` | — | 平台管理员 |

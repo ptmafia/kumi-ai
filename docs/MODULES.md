@@ -189,7 +189,7 @@ rev 跳号或应用被拒就整份重载。修订记在 `module_revisions`（每
 | | |
 |---|---|
 | 资产 / 数据表 | 资产类型 `domain`；表 `domains`（主机名、状态、绑定的 Ptengine 档案 `profileAssetId`、Ptengine 登记状态，工作空间内 `uq_domains_host`）、`domain_claims`（全平台的主机名认领，所有权验证通过才写）；`landing_pages.domainId` / `path`（`uq_landing_pages_domain_path`） |
-| 后台任务 | `domain_check`（键 = 域名 id：验证所有权 → 建自定义主机名 → 等证书 → 已连接后每天巡检；进回收站时释放）、`domain_sync`（平台级，键按 KV 键：边缘 KV 没写成后的重试）、`domain_reconcile`（平台级、每天：比对库 / KV / 自定义主机名、修 KV、查分发 Worker 绑定，报告给平台管理「域名健康」）、`lp_alias_sweep`（工作空间开 / 关「应用发布」后补 / 撤客户域名页面的 `alias:`）、`lp_onto_rewrite`（域名换档案、档案改名后重写本体里的落地页对象）——`server/domains/{jobs,service,routes}.ts`、`server/landing-pages/{edge,ontology}.ts` |
+| 后台任务 | `domain_check`（键 = 域名 id：验证所有权 → 建自定义主机名 → 等证书 → 已连接后每天巡检；进回收站时释放）、`domain_sync`（平台级，键按 KV 键：边缘 KV 没写成后的重试）、`domain_reconcile`（平台级、每天：比对库 / KV / 自定义主机名、修 KV、查分发 Worker 绑定，报告给平台管理「域名健康」）、`lp_alias_sweep`（工作空间开 / 关「应用发布」后补 / 撤客户域名页面的 `alias:`）、`lp_onto_rewrite`（域名换档案、档案改名后重写本体里的落地页对象）、`lp_script_down`（键 = 页面 id：删除域名选「全部下线」后给页面的边缘脚本写墓碑）——`server/domains/{jobs,service,routes}.ts`、`server/landing-pages/{edge,ontology,publish}.ts` |
 | 开关 | `CF_SAAS_ZONE_ID` + `CF_SAAS_CNAME_TARGET`（要么都配、要么都不配；不配时域名功能整体不显示，Agent 也没有域名工具）、`CF_EDGE_KV_NAMESPACE_ID`（跟应用发布一起配）、`CF_DISPATCH_WORKER`；`PTENGINE_TRACKING_DOMAINS_API`（默认 off：不调 Ptengine 登记采集域名的接口，只引导手动添加 + 重新检查） |
 | Agent 工具 | 落地页搭建里、平台配齐了自定义域名才有（`server/domains/tools.ts`）：`domain_add`（要确认，**不在** `tc.forced`：添加本身不对外生效）、`domain_status`（读，免确认）；发到域名走 `module_publish { domainId, path }`（`tc.forced`） |
 | 确认卡 | `domain_add`、`module_publish`（标题带目标地址） |
@@ -221,7 +221,7 @@ rev 跳号或应用被拒就整份重载。修订记在 `module_revisions`（每
 | | |
 |---|---|
 | 资产 / 数据表 | 资产类型 `onsite_message`（创意是落地页模块的另一种文档，`mode: "onsite"`）；表 `onsite_messages`（档案、形式 popup / sticky_bar、人群、投放规则、状态 draft / scheduled / live / stopped、Ptengine 记录 id 与代际、步骤 `stage`、幂等键 `uq_onsite_messages_idem`） |
-| 后台任务 | `onsite_publish`（键 = 资产 id：发布 / 更新投放 / 跟着页面地址更新 / 放弃 / 停止 / 结束 A/B，同一条串行）、`onsite_sync`（投放中 / 已排期的状态与「在 Ptengine 里被改过」，`ONSITE_SYNC_INTERVAL_MS`）、`onsite_daily`（日成绩写本体与「24 小时没有曝光」，`ONSITE_DAILY_INTERVAL_MS`）、`onsite_remote_delete`（彻底删除后删 Ptengine 里的记录）——`server/onsite/{jobs,publish,sync,ontology,remote-delete}.ts` |
+| 后台任务 | `onsite_publish`（键 = 资产 id：发布 / 更新投放 / 跟着页面地址更新 / 放弃 / 停止 / 结束 A/B，同一条串行）、`onsite_sync`（投放中 / 已排期的状态与「在 Ptengine 里被改过」，`ONSITE_SYNC_INTERVAL_MS`）、`onsite_daily`（日成绩写本体与「24 小时没有曝光」，`ONSITE_DAILY_INTERVAL_MS`）、`onsite_remote_delete`（彻底删除后删 Ptengine 里的记录）、`onsite_page_follow`（键 = 落地页 id：页面换了地址 / 下线后当场没对齐上的，稍后再对齐一次）——`server/onsite/{jobs,publish,sync,ontology,remote-delete}.ts` |
 | 开关 | `PTENGINE_ONSITE_WRITE`（默认 off：不调投放记录的写接口，草稿 / 创意 / 规则照常可改；与 `PTENGINE_ABTEST_WRITE` 各管各的）、`PTENGINE_ONSITE_V5`（默认 off：一律走 4.0；打开后名单内、开通了新版分析的档案走 5.0） |
 | Agent 工具 | 技能 onsite-messaging 绑定在这次运行里时才有（`server/onsite/tools.ts`）：`onsite_draft`（建 / 改草稿）、`onsite_report`（读数据），直接执行；`onsite_publish`、`onsite_update`、`onsite_stop`、`onsite_job`（接着做 / 放弃）、`onsite_delete`、`onsite_ab_end`（都在 `tc.forced`）；改创意用 `module_edit` |
 | 本体 | 「站内触达」`onsite_message`、「触达日成绩」`onsite_daily`；停止 / 结束 A/B 时可记结论 |

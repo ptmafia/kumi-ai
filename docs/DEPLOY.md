@@ -291,6 +291,7 @@ Kumi 只用 Stripe Checkout（收卡）与 Customer Portal（换卡、看 Stripe
 |---|---|---|
 | `SCHEDULER_CONCURRENCY` | 4 | 每个实例同时跑几个定时任务 |
 | `SCHEDULER_STALE_MS` | 180000 | 多久没心跳视为实例失联 |
+| `SCHEDULER_IDLE_POLL_MS` | 30000 | 空闲时多久轮询一次到点的任务（最小 200；线上用缺省，多节点测试调短） |
 | `LP_DAILY_SYNC_DELAY_MS` | 30000 | 落地页信标之后多久把这一天的数据写进本体（同一页面同一天在这段时间里只写一次；记在 `scheduled_jobs`，节点重启不丢） |
 
 ### 多节点与按角色部署

@@ -680,7 +680,7 @@ Kumi 的本体搭建模式（见「搭建模式」），内置技能 `ontology-b
 `server/engine/scheduler.ts`：通用定时任务，表 `scheduled_jobs` 一行一个任务（工作空间 + 种类 + 键唯一）。已登记的种类：`automation`、`ontology_rules`、`ontology_daily`、`ontology_compare`、`ontology_mail_digest`、`onto_sync`（按需同步，见「按需同步」）、`memory`、`billing_tick`、`home_today`。
 
 - **登记与建任务**：`registerJobKind(kind, { handler(ctx, job, { now, signal }) → { nextRunAt | null, payload? }, timeoutMs })`（模块加载时登记，`server/index.ts` 在 `startScheduler()` 之前导入）；`ensureJob(ws, kind, key, nextRunAt, payload?)` 幂等（`INSERT … ON CONFLICT DO NOTHING`，能在事务里调；已有时空闲任务取较早的时间）；`removeJob`。处理函数的 `ctx` 是工作空间的系统身份，要用某个人的身份时自己 `authorize`；返回 `nextRunAt: null` 删掉任务。
-- **认领**：条件更新（`status = 'idle' AND nextRunAt <= now` → `running`、写实例 id 与心跳、`attempts + 1`），影响 0 行就是别的实例抢到了；只认领本实例登记过的种类。心跳过期（`SCHEDULER_STALE_MS`）的放回 idle；出错不到 3 次 1 分钟后再试，到 3 次记 `lastError`、推迟 1 小时；超时先判失败再中止。空闲 30 秒一轮、有活 1 秒一轮，每实例并发 `SCHEDULER_CONCURRENCY`（4）。
+- **认领**：条件更新（`status = 'idle' AND nextRunAt <= now` → `running`、写实例 id 与心跳、`attempts + 1`），影响 0 行就是别的实例抢到了；只认领本实例登记过的种类。心跳过期（`SCHEDULER_STALE_MS`）的放回 idle；出错不到 3 次 1 分钟后再试，到 3 次记 `lastError`、推迟 1 小时；超时先判失败再中止。空闲 30 秒一轮（`SCHEDULER_IDLE_POLL_MS`）、有活 1 秒一轮，每实例并发 `SCHEDULER_CONCURRENCY`（4）。
 - **停机**：排空时不认领；关库前 `schedulerSettled(5000)` 等在途任务，超时就中止并把本实例的认领放回。
 - **按天的额度**：`consumeDailyQuota(ws, name, limit)` / `releaseDailyQuota` / `dailyQuotaUsed`：同一张表里 `kind = 'quota'`、`status = 'counter'` 的行（`attempts` 当计数，条件更新，多实例安全），按 UTC 日，两天后清掉。
 - **测试钩子**：`_setSchedulerClock(fn)`、`_tickSchedulerOnce(now?, { instanceId? })`。

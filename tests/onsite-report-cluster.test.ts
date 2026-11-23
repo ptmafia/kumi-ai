@@ -49,6 +49,8 @@ before(async () => {
     PTENGINE_LOGIN_PER_10MIN: "1000",
     SCHEDULER_STALE_MS: "30000",
     ONSITE_DAILY_INTERVAL_MS: "2000",
+    // 空闲时 300 毫秒轮询一次：每 2 秒到点的同步马上被某个节点认领（缺省 30 秒，测试会白等）
+    SCHEDULER_IDLE_POLL_MS: "300",
   };
   Object.assign(process.env, { KUMI_ENCRYPTION_KEY: key, ...s3.env });
   const D = await import("../server/db/data-source.ts");
@@ -134,7 +136,7 @@ test("daily sync writes ontology once across nodes", T, async () => {
   await until(async () => ((await dailyOf(a.id)).length === days.length ? true : undefined), 120_000, "日成绩写满 5 天");
   await until(async () => ((await repo(E.OnsiteMessages).findOneBy({ id: q.id }))?.quietAt ? true : undefined), 60_000, "没曝光的那条记下了 quietAt");
   const quietAt = (await repo(E.OnsiteMessages).findOneBy({ id: q.id }))!.quietAt;
-  // 再跑几轮，两个节点都在认领。按事件等、不按时间睡：任务每 2 秒到点，但调度器空闲时 30 秒才轮询一次（IDLE_POLL_MS），到点的任务要等某个节点下一次轮询才认领；
+  // 再跑几轮，两个节点都在认领。按事件等、不按时间睡：任务每 2 秒到点，节点空闲时 300 毫秒轮询一次（SCHEDULER_IDLE_POLL_MS；缺省 30 秒）才认领；
   // 报告又在每个节点上按「这条 + 这段日期」缓存 10 分钟（线上日成绩每小时一次，每次都是新读）——观察期间不停让这两条的缓存失效（跨节点），
   // 等到每条都又真读了 Ptengine 几次，下面的「不重复」「不重叠」才有东西可看
   const readsOf = (id: string) => metricsCalls(before).filter((c) => c.body?.variables?.where?.engageID === id).length;
@@ -159,7 +161,8 @@ test("daily sync writes ontology once across nodes", T, async () => {
   assert.equal(overlapped(a.engageId, before), false, "同一条的同步同一时刻只有一个节点在跑");
   assert.equal(overlapped(q.engageId, before), false);
   // 跑到一半认领它的节点被杀：另一个节点回收过期认领接着写，对象不重复
-  backend.engageDelay = { op: "getEngageV4MetricsReport", ms: 20_000, times: 1 };
+  // 这一次读慢 3 秒：够抓到「正在跑」并杀掉认领它的节点（太长的话，被杀节点那条没回的请求会拖住收尾时关假后端）
+  backend.engageDelay = { op: "getEngageV4MetricsReport", ms: 3_000, times: 1 };
   await invalidateLiveScope(ws, `onsite:${a.id}`);
   const job = await until(async () => {
     const j = await repo(E.ScheduledJobs).findOneBy({ workspaceId: ws, kind: "onsite_daily", key: a.id });
@@ -173,7 +176,8 @@ test("daily sync writes ontology once across nodes", T, async () => {
   const mark = backend.calls.length;
   await invalidateLiveScope(ws, `onsite:${a.id}`);
   await until(async () => (metricsCalls(mark).some((c) => c.body?.variables?.where?.engageID === a.engageId) ? true : undefined), 120_000, `${survivor.name} 接着同步`);
-  await sleep(3_000);
+  // 等接手的这一次跑完（上面已看到它读了 Ptengine：之后任务回到 idle 就是这一次做完了），再看对象
+  await until(async () => ((await repo(E.ScheduledJobs).findOneBy({ workspaceId: ws, kind: "onsite_daily", key: a.id }))?.status === "idle" ? true : undefined), 60_000, `${survivor.name} 这一次跑完`);
   assert.equal((await dailyOf(a.id)).length, days.length, "换节点后也不重复");
   assert.equal(await repo(E.ScheduledJobs).countBy({ workspaceId: ws, kind: "onsite_daily", key: a.id }), 1, "只有一条同步任务");
 });

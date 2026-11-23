@@ -22,7 +22,7 @@ import { repo } from "../../../db/data-source.ts";
 import { AbTests, type AbTestRow } from "../../../db/entities.ts";
 import { ptengineV5PublishSids } from "../../../config.ts";
 import { wireChangesProblem } from "../../../../shared/abtests/diff.ts";
-import { abtestWriteGate } from "../proxy.ts";
+import { abtestWriteGate, withPtengineSignal } from "../proxy.ts";
 import { loadProfile, type LoadedProfile } from "../profiles.ts";
 import { DELETE_MUTATION, ENGAGE_ID_RE, PAUSE_MUTATION, PUBLISH_MUTATION, STOP_OTHERS_MUTATION } from "./wire.ts";
 import { asStatus, engageMismatch, gql, type EngageCreated, type EngageCreateInput, type EngageCreateState, type EngageDetail, type EngageImpl, type EngageListItem, type EngageReport, type EngageReportQuery, type EngageStatus } from "./common.ts";
@@ -244,10 +244,11 @@ export async function remove(ctx: Context, t: EngageTarget, o: { ended?: boolean
 /**
  * 删掉一条已经和 Kumi 测试行脱钩的记录（测试已彻底删除 / 工作空间删除时：调用方带着当时的 sid、记录 id、档案、代际）。经内部写门禁；
  * 档案按调用者权限读、sid 必须对得上；只删草稿 / 已停止的（在投放的 409 abtest_engage_not_draft）；已经不在这个档案名下 / 已删当作删过。审计记在测试 id 上。
+ * o.signal：取消时在途的 Ptengine 请求当场中止、后面的不再发出（工作空间删除限时尽力删，server/workspace-delete.ts）。
  */
-export async function removeRecord(ctx: Context, rec: { testId: string; sid: string; engageId: string; profileAssetId: string; engageVersion: string }): Promise<void> {
+export async function removeRecord(ctx: Context, rec: { testId: string; sid: string; engageId: string; profileAssetId: string; engageVersion: string }, o: { signal?: AbortSignal } = {}): Promise<void> {
   const t = { id: rec.testId, engageId: rec.engageId, sid: rec.sid, profileAssetId: rec.profileAssetId, engageVersion: rec.engageVersion } as EngageTarget;
-  return writeOp(ctx, t, "remove", async () => {
+  return withPtengineSignal(o.signal, () => writeOp(ctx, t, "remove", async () => {
     abtestWriteGate();
     const p = await loadProfile(ctx, rec.profileAssetId, "edit");
     if (p.row.sid !== rec.sid) throw engageMismatch("sid");
@@ -261,7 +262,7 @@ export async function removeRecord(ctx: Context, rec: { testId: string; sid: str
       await gql<unknown>(ctx, p, DELETE_MUTATION, { id: rec.engageId }, "deleteEngageV4");
       if (await g.owns(ctx, p, rec.engageId)) throw engageMismatch("deleted");
     });
-  });
+  }));
 }
 
 /** 推全过渡：只留一个版本、100% 流量（stopOtherVersionTraffic；找不到时 Ptengine 回 false） */

@@ -43,7 +43,7 @@ import { msg } from "../../../../shared/i18n/index.ts";
 import { repo } from "../../../db/data-source.ts";
 import { OnsiteMessages, type OnsiteMessageRow } from "../../../db/entities.ts";
 import { errorCodeOf } from "../client.ts";
-import { callInternalGraphql, onsiteWriteGate } from "../proxy.ts";
+import { callInternalGraphql, onsiteWriteGate, withPtengineSignal } from "../proxy.ts";
 import { loadProfile, type LoadedProfile } from "../profiles.ts";
 import { DELETE_MUTATION, DELETE_UPDATE_MUTATION, ENGAGE_ID_RE, ENGAGE_LIST_IDS_QUERY, ONSITE_DETAIL_QUERY, PAUSE_MUTATION, PUBLISH_MUTATION, SCHEDULE_MUTATION, V4_CREATE_MUTATION, V4_UPDATE_MUTATION } from "./wire.ts";
 import { callProfileJson } from "../proxy.ts";
@@ -408,10 +408,11 @@ export async function pause(ctx: Context, t: OnsiteEngageTarget): Promise<{ stat
 /**
  * 删掉一条已经和 Kumi 行脱钩的记录（站内触达彻底删除 / 工作空间删除后：调用方带着当时的 sid、记录 id、档案）。经内部写门禁；档案按调用者权限读、sid 对得上；
  * 只删草稿 / 已停止的（投放中 409 onsite_engage_live）；已经不在这个档案名下当作删过。回读列表确认删掉了。审计记在站内触达 id 上。
+ * o.signal：取消时在途的 Ptengine 请求当场中止、后面的不再发出（工作空间删除限时尽力删，server/workspace-delete.ts）。
  */
-export async function removeRecord(ctx: Context, rec: { onsiteId: string; sid: string; engageId: string; profileAssetId: string }): Promise<void> {
+export async function removeRecord(ctx: Context, rec: { onsiteId: string; sid: string; engageId: string; profileAssetId: string }, o: { signal?: AbortSignal } = {}): Promise<void> {
   const t: OnsiteEngageTarget = { id: rec.onsiteId, engageId: rec.engageId, sid: rec.sid, profileAssetId: rec.profileAssetId, engageVersion: "v4" };
-  return writeOp(ctx, t, "remove", async () => {
+  return withPtengineSignal(o.signal, () => writeOp(ctx, t, "remove", async () => {
     onsiteWriteGate();
     const p = await loadProfile(ctx, rec.profileAssetId, "edit");
     if (p.row.sid !== rec.sid) throw onsiteMismatch("sid");
@@ -424,7 +425,7 @@ export async function removeRecord(ctx: Context, rec: { onsiteId: string; sid: s
       await ogql<unknown>(ctx, p, DELETE_MUTATION, { id: rec.engageId }, "deleteEngageV4");
       if (await owns(ctx, p, rec.engageId)) throw onsiteMismatch("deleted");
     });
-  });
+  }));
 }
 
 /**

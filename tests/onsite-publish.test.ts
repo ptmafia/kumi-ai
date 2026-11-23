@@ -1120,3 +1120,35 @@ test("popup form goal counts Kumi responses：目标是弹窗里嵌的 Kumi 表�
   const ok2 = await send(other);
   assert.equal(JSON.parse((await repo(FormResponses).findOneBy({ id: ok2.body.responseId }))!.meta).onsite, undefined, "那条没嵌这份表单：不记");
 });
+
+test("workspace delete cancels slow Ptengine delete：删工作空间时删 Ptengine 记录每条最多 5 秒，到点真正取消在途的请求（Ptengine 那边看到连接断开），删不掉的计入剩几条，不拦（这条放最后：删掉的是整个测试工作空间）", async () => {
+  const { In } = await import("typeorm");
+  const { Runs, Workspaces } = await import("../server/db/entities.ts");
+  const id = await siteOnsite("删空间慢删", "popup", "慢删", "/ws-slow");
+  await publish([id]);
+  assert.equal((await pump(id)).status, "live");
+  // 都停下（Ptengine 里也是停止），收掉在跑的运行与后台任务
+  for (const r of await repo(OnsiteMessages).find({ where: { workspaceId: ws, status: In(["publishing", "scheduled", "live", "updating"]) } })) {
+    await repo(OnsiteMessages).update({ id: r.id }, { status: "stopped", stage: null, error: null });
+    if (r.engageId && backend.engages.get(r.engageId)) backend.engages.get(r.engageId)!.status = "PAUSE";
+  }
+  await stopInflightRuns();
+  await repo(Runs).update({ workspaceId: ws } as any, { status: "failed" } as any);
+  await repo(ScheduledJobs).delete({ workspaceId: ws } as any);
+  const before = (await repo(OnsiteMessages).find({ where: { workspaceId: ws } })).filter((r) => r.engageId && backend.engages.get(r.engageId) && !backend.engages.get(r.engageId)!.deletedAt);
+  assert.ok(before.length >= 1);
+  // 第一条删除卡 30 秒（远超 5 秒）
+  backend.engageDelay = { op: "deleteEngageV4", ms: 30_000, times: 1 };
+  const n = backend.calls.length;
+  const name = (await repo(Workspaces).findOneBy({ id: ws }))!.name;
+  const t0 = Date.now();
+  const r = await app.request(`/workspaces/${ws}`, "DELETE", { confirmName: name });
+  const took = Date.now() - t0;
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.body.ptengineRecordsLeft, 1, "卡住的那一条没删掉");
+  assert.ok(took < 5_000 + before.length * 2_000 + 5_000, `没有等卡住的请求（用了 ${took}ms）`);
+  const dels = backend.calls.slice(n).filter((c) => /deleteEngageV4/.test(String(c.body?.query ?? "")));
+  for (let i = 0; i < 100 && dels[0]?.aborted !== true; i++) await new Promise((res) => setTimeout(res, 20));
+  assert.equal(dels[0]!.aborted, true, "到点取消了在途的请求");
+  backend.engageDelay = null;
+});

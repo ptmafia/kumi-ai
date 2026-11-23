@@ -157,7 +157,10 @@ async function assertNoLiveOnsite(workspaceId: string): Promise<void> {
   fail(409, "有 {n} 条站内触达还在投放（{names}），请先停止，再删除工作空间", params, { code: "workspace_onsite_live", details: { items: live.map((t) => t.id) } });
 }
 
-/** 草稿 / 已停止的站内触达在 Ptengine 里还有 Kumi 建的记录：与 A/B 测试同一做法，删库之前同步尽力删（每条最多等 5 秒），删不掉不拦，返回还剩几条 */
+/** 每条 Ptengine 记录删除最多等多久：到点取消在途的请求（不留下删库之后还在跑的写） */
+const REMOTE_DELETE_TIMEOUT_MS = 5_000;
+
+/** 草稿 / 已停止的站内触达在 Ptengine 里还有 Kumi 建的记录：与 A/B 测试同一做法，删库之前同步尽力删（每条最多 5 秒，到点取消请求），删不掉不拦，返回还剩几条 */
 async function removeOnsiteRecords(workspaceId: string, userId: string): Promise<number> {
   const { OnsiteMessages } = await import("./db/entities.ts");
   const rows = await repo(OnsiteMessages).find({ where: { workspaceId, engageId: Not(IsNull()) }, select: { id: true, sid: true, engageId: true, profileAssetId: true } });
@@ -166,20 +169,17 @@ async function removeOnsiteRecords(workspaceId: string, userId: string): Promise
   const sys: Context = { workspaceId, userId, role: "owner", system: true };
   let left = 0;
   for (const r of rows) {
-    const ok = await Promise.race([
-      onsiteEngage.removeRecord(sys, { onsiteId: r.id, sid: r.sid, engageId: r.engageId!, profileAssetId: r.profileAssetId }).then(
-        () => true,
-        () => false,
-      ),
-      new Promise<boolean>((res) => setTimeout(() => res(false), 5_000).unref?.()),
-    ]);
+    const ok = await onsiteEngage.removeRecord(sys, { onsiteId: r.id, sid: r.sid, engageId: r.engageId!, profileAssetId: r.profileAssetId }, { signal: AbortSignal.timeout(REMOTE_DELETE_TIMEOUT_MS) }).then(
+      () => true,
+      () => false,
+    );
     if (!ok) left++;
   }
   return left;
 }
 
 /**
- * 已停止 / 草稿的 A/B 测试在 Ptengine 里还有 Kumi 建的记录：删库之前同步尽力删（每条最多等 5 秒，经内部写门禁、只删草稿 / 已停止的）。
+ * 已停止 / 草稿的 A/B 测试在 Ptengine 里还有 Kumi 建的记录：删库之前同步尽力删（每条最多 5 秒、到点取消请求，经内部写门禁、只删草稿 / 已停止的）。
  * 删不掉不拦（工作空间照删）；返回还剩几条，写进返回值与平台审计，提示用户可以在 Ptengine 里删。
  */
 async function removeAbTestRecords(workspaceId: string, userId: string): Promise<number> {
@@ -190,13 +190,10 @@ async function removeAbTestRecords(workspaceId: string, userId: string): Promise
   const sys: Context = { workspaceId, userId, role: "owner", system: true };
   let left = 0;
   for (const r of rows) {
-    const ok = await Promise.race([
-      engage.removeRecord(sys, { testId: r.id, sid: r.sid, engageId: r.engageId!, profileAssetId: r.profileAssetId, engageVersion: r.engageVersion }).then(
-        () => true,
-        () => false,
-      ),
-      new Promise<boolean>((res) => setTimeout(() => res(false), 5_000).unref?.()),
-    ]);
+    const ok = await engage.removeRecord(sys, { testId: r.id, sid: r.sid, engageId: r.engageId!, profileAssetId: r.profileAssetId, engageVersion: r.engageVersion }, { signal: AbortSignal.timeout(REMOTE_DELETE_TIMEOUT_MS) }).then(
+      () => true,
+      () => false,
+    );
     if (!ok) left++;
   }
   return left;

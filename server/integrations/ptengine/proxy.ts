@@ -31,6 +31,7 @@ import { platformDomainsConfig } from "../../engine/cloudflare-platform.ts";
 import { loadProfile, onCredentialRejected, profileToken, USER_GROUP_LIST_QUERY, type LoadedProfile } from "./profiles.ts";
 import { heatmapLinkInputProblem } from "./heatmap.ts";
 import { randomUUID } from "node:crypto";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { ENGAGE_DETAIL_DOCS, ENGAGE_ID_RE, ENGAGE_READ_DOCS, engageMutationProblem, onsiteMutationProblem, V5_IDEM_RE, V5_PATHS, v5BodyProblem } from "./engage/wire.ts";
 
 /** 请求正文上限：本期只读，查询正文用不到更大（安全评审 N-M2） */
@@ -531,11 +532,23 @@ async function readHead(res: Response, max: number): Promise<{ whole: Buffer } |
   };
 }
 
+/** 一段调用范围内的取消信号（withPtengineSignal）：范围里经 forward 发出的每个 Ptengine 请求都带上它，取消时在途的请求当场中止、后面的不再发出 */
+const ambientSignal = new AsyncLocalStorage<AbortSignal>();
+/** 在 signal 的范围里跑 fn：fn 里（含它调到的适配器、内部读写）发往 Ptengine 的请求一律跟着 signal 取消。没给 signal 就原样跑 */
+export function withPtengineSignal<T>(signal: AbortSignal | undefined, fn: () => Promise<T>): Promise<T> {
+  return signal ? ambientSignal.run(signal, fn) : fn();
+}
+
 /**
  * 转发一次（HTTP 代理与服务端取数共用）：校验在调用方做完（classifyRequest）。
  * JSON 响应缓冲前 jsonMax 字节判断错误码（更大的交回流）；SSE 与其他类型原样交回流。
  */
 export async function forward(p: LoadedProfile, r: ForwardRequest, o: { signal?: AbortSignal; jsonMax?: number } = {}): Promise<Forwarded> {
+  const ambient = ambientSignal.getStore();
+  const signal = o.signal && ambient ? AbortSignal.any([o.signal, ambient]) : (o.signal ?? ambient);
+  // 已经取消了就不发出（一串调用里后面的几次）
+  if (signal?.aborted) throw signal.reason ?? new DOMException("Aborted", "AbortError");
+  o = { ...o, signal };
   const token = profileToken(p);
   const target = r.kind === "graphql" ? "/graphql" : r.path.startsWith("/") ? r.path : `/${r.path}`;
   let res: Response;

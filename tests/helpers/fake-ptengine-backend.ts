@@ -92,7 +92,7 @@ export type FakePackage = {
   monthlyCampaignViewUsers?: number;
   monthlyCampaignViewUsersUsed?: number;
 };
-export type BackendCall = { method: string; path: string; headers: Record<string, string | string[] | undefined>; body: any; raw: string; /** 收到请求的时刻（毫秒） */ at?: number };
+export type BackendCall = { method: string; path: string; headers: Record<string, string | string[] | undefined>; body: any; raw: string; /** 收到请求的时刻（毫秒） */ at?: number; /** 回答之前调用方就断开了（取消了请求） */ aborted?: boolean };
 
 export type FakeBackend = {
   url: string;
@@ -419,7 +419,11 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
       body = raw;
     }
     const url = new URL(req.url ?? "/", "http://x");
-    state.calls.push({ method: req.method ?? "GET", path: url.pathname + url.search, headers: req.headers, body, raw, at: Date.now() });
+    const call: BackendCall = { method: req.method ?? "GET", path: url.pathname + url.search, headers: req.headers, body, raw, at: Date.now() };
+    state.calls.push(call);
+    res.on("close", () => {
+      if (!res.writableFinished) call.aborted = true;
+    });
     const auth = tokenOf(req.headers.authorization);
 
     if (url.pathname === "/graphql" && req.method === "POST") {

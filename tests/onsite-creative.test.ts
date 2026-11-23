@@ -389,6 +389,34 @@ test("图片：协议相对（//）与 srcset 里的外链也拦；访客读图�
   assert.equal(await hit(b.url), 404, "底图不对外");
 });
 
+test("图片：内联 style 与 <style> 里的 url()、image-set、@import（含 CSS 转义）在成品兜底里都拦；Kumi 公开地址、data:image、页内引用放行", async () => {
+  const id = await newOnsite();
+  const c = await creative(id);
+  const { buildEnvelope } = await import("../server/onsite/envelope.ts");
+  const rulesOf = async (inner: string) => {
+    const env = await buildEnvelope(ctx, id, { ...c, source: wrapped(inner) }, { rev: 0, name: "x", form: "popup" });
+    return env.check.items.filter((i) => i.rule === "ONSITE_IMAGE_NOT_PUBLIC");
+  };
+  const box = (style: string) => `<div data-pt-type="container" data-pt-id="bg" style="${style}"><h2 data-pt-type="text" data-pt-id="t">x</h2></div>`;
+  for (const [style, file] of [
+    ["background-image: url(https://cdn.example.com/a.png)", "https://cdn.example.com/a.png"],
+    ["background: url('//cdn.example.com/b.png')", "//cdn.example.com/b.png"],
+    ["background: url(img/c.png)", "img/c.png"],
+    ["background: \\75 rl(https://cdn.example.com/d.png)", "https://cdn.example.com/d.png"],
+    ["background-image: image-set('https://cdn.example.com/e.png' 1x)", "https://cdn.example.com/e.png"],
+  ] as const) {
+    const bad = await rulesOf(box(style));
+    assert.ok(bad.some((i) => i.params?.file === file && i.ptId === "bg"), `${style}: ${JSON.stringify(bad)}`);
+  }
+  for (const css of ["@import url(https://cdn.example.com/x.css);", '@import "https://cdn.example.com/y.css";', "@\\69mport 'https://cdn.example.com/z.css';"]) {
+    const bad = await rulesOf(`<style>${css}</style>${box("color: red")}`);
+    assert.ok(bad.some((i) => i.params?.file === "@import"), `${css}: ${JSON.stringify(bad)}`);
+  }
+  assert.ok((await rulesOf(`<style>.q { background: url("https://cdn.example.com/s.png") }</style>${box("color: red")}`)).some((i) => i.params?.file === "https://cdn.example.com/s.png"), "<style> 里的 url()");
+  // 放行：data:image、页内引用（SVG 渐变 / 滤镜）
+  assert.deepEqual(await rulesOf(box("background: url(data:image/png;base64,AAAA); filter: url(#blur)")), []);
+});
+
 /** 落地页搭建会话（目标是这条站内触达）里发一句话 */
 async function start(targetId: string, input: string) {
   const sid = (await app.request("/sessions", "POST", {})).body.id as string;

@@ -268,8 +268,27 @@ export async function buildEnvelope(
     const bad = urls.find((u) => !publicOk(u));
     if (bad) block("ONSITE_IMAGE_NOT_PUBLIC", { ...(el.closest("[data-pt-id]")?.getAttribute("data-pt-id") ? { ptId: el.closest("[data-pt-id]")!.getAttribute("data-pt-id")! } : {}), params: { file: bad.slice(0, 200) } });
   }
-  // i18n-ignore：结构 · CSS url()（与语言无关；没命中就是没有背景图）
-  for (const m of css.matchAll(/url\(\s*['"]?([^'")]+)['"]?\s*\)/g)) if (/^(?:https?:)?\/\//i.test(m[1]!) && !m[1]!.startsWith(kumiImg)) block("ONSITE_IMAGE_NOT_PUBLIC", { params: { file: m[1]!.slice(0, 200) } });
+  // CSS 里的图：样式表、页面里的 <style>、每个元素的内联 style 都看——url() 只收 Kumi 公开地址、data:image 与页内引用（#…），@import 一律拦（会从别处拉整份样式）
+  const cssSources: { text: string; ptId?: string }[] = [
+    { text: css },
+    ...Array.from(check.querySelectorAll("style")).map((el) => ({ text: el.textContent ?? "" })),
+    ...Array.from(check.querySelectorAll("[style]")).map((el) => ({ text: el.getAttribute("style") ?? "", ptId: el.closest("[data-pt-id]")?.getAttribute("data-pt-id") ?? undefined })),
+  ];
+  for (const src of cssSources) {
+    const where = src.ptId ? { ptId: src.ptId } : {};
+    const text = cssUnescape(src.text);
+    // i18n-ignore：结构 · CSS @import（与语言无关）
+    if (/@import\b/i.test(text)) block("ONSITE_IMAGE_NOT_PUBLIC", { ...where, params: { file: "@import" } });
+    // i18n-ignore：结构 · CSS url()（与语言无关；没命中就是没有背景图）
+    for (const m of text.matchAll(/url\(\s*(['"]?)(.*?)\1\s*\)/gi)) {
+      const u = m[2]!.trim();
+      if (u && !publicOk(u) && !u.startsWith("#")) block("ONSITE_IMAGE_NOT_PUBLIC", { ...where, params: { file: u.slice(0, 200) } });
+    }
+    // i18n-ignore：结构 · CSS image-set() 里直接写字符串的地址（不经 url()）
+    for (const m of text.matchAll(/image-set\(([^)]*)\)/gi))
+      // i18n-ignore：结构 · CSS 带引号的字符串
+      for (const q of m[1]!.matchAll(/(['"])(.*?)\1/g)) if (q[2]!.trim() && !publicOk(q[2]!.trim())) block("ONSITE_IMAGE_NOT_PUBLIC", { ...where, params: { file: q[2]!.trim().slice(0, 200) } });
+  }
 
   const css2 = rewritePopupCss(css);
   const seed = seedOf(id);
@@ -312,5 +331,17 @@ function dedupe(items: OnsiteCheckItem[]): OnsiteCheckItem[] {
     if (seen.has(k)) return false;
     seen.add(k);
     return true;
+  });
+}
+
+/** CSS 转义还原（\75 rl( → url(、\@import 之类），检查按还原后的文本看，转义绕不过去 */
+function cssUnescape(text: string): string {
+  // i18n-ignore：结构 · CSS 转义（十六进制 1–6 位可带一个空白 / 单个字符），与语言无关
+  return text.replace(/\\([0-9a-f]{1,6})\s?|\\(.)/gi, (_m, hex: string | undefined, ch: string | undefined) => {
+    if (hex) {
+      const cp = parseInt(hex, 16);
+      return cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "\ufffd";
+    }
+    return ch ?? "";
   });
 }

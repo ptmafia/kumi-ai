@@ -8208,28 +8208,6 @@
       ]
     },
     {
-      "code": "onsite_v5_unavailable",
-      "kind": "api",
-      "status": 409,
-      "source": [
-        "server/integrations/ptengine/engage/onsite.ts"
-      ],
-      "troubleshoot": null,
-      "meaning": {
-        "zh": "Ptengine 5.0 还不能建不带对照组的站内触达（PQ-22 / PQ-23），Kumi 不用「对照组 0%」冒充纯投放。",
-        "en": "Ptengine 5.0 can't yet create on-site messages without a control group (PQ-22 / PQ-23), and Kumi won't fake pure delivery with a 0% control group.",
-        "ja": "Ptengine 5.0 ではまだコントロールグループのない Web 接客を作成できません（PQ-22 / PQ-23）。Kumi は「コントロール 0%」で純粋な配信を装いません。"
-      },
-      "action": {
-        "zh": "关掉 PTENGINE_ONSITE_V5（默认关），按 4.0 发布。",
-        "en": "Turn PTENGINE_ONSITE_V5 off (default) to publish via 4.0.",
-        "ja": "PTENGINE_ONSITE_V5 をオフ（既定）にして 4.0 で公開してください。"
-      },
-      "foundIn": [
-        "server/integrations/ptengine/engage/onsite.ts"
-      ]
-    },
-    {
       "code": "onsite_variant_off",
       "kind": "api",
       "status": 409,

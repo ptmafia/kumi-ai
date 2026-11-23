@@ -1,7 +1,7 @@
 /**
  * 站内触达的数据页签（计划 docs/superpowers/plans/2026-11-22-ptengine-native.md Task 31；设计 §9.11；检查点 CP-18、CP-22、CP-23）。契约见 shared/onsite/report.ts。
  *
- * - 曝光、点击、关闭、按天、按设备：适配器 onsiteEngage.deliveryReport（4.0 施策报告 / 5.0 experience_report，同一形状）。日期 = 第一次发布那天到今天
+ * - 曝光、点击、关闭、按天、按设备：适配器 onsiteEngage.deliveryReport（4.0 施策报告）。日期 = 第一次发布那天到今天
  *   （已停止到停止那天），档案时区、含两端；period 7d / 30d 取最后几天。
  * - 表单提交：Kumi 收到的答卷（form_responses.meta.onsite = 这条；提交时 server/forms/public.ts 核对过：同一个工作空间、这条的创意里嵌的就是这份表单）。
  *   弹窗里的 Kumi 表单在 iframe 里，Ptengine 记不到它的提交（CP-22 / CP-23：v1 不读 Ptengine 原生弹窗表单）。按设备按答卷的设备大类分（电脑 / 手机 / 其他）。
@@ -89,7 +89,7 @@ export async function rawDelivery(ctx: Context, row: OnsiteMessageRow, range: { 
       if (goalIds[0]) {
         const { loadProfile } = await import("../integrations/ptengine/profiles.ts");
         const { catalogGoals } = await import("../abtests/goals.ts");
-        goalName = await catalogGoals(ctx, await loadProfile(ctx, row.profileAssetId, "view"), (row.engageVersion as "v4" | "v5" | null) ?? "v4")
+        goalName = await catalogGoals(ctx, await loadProfile(ctx, row.profileAssetId, "view"), "v4")
           .then((list) => list.find((g) => g.id === goalIds[0])?.name ?? null)
           .catch(() => null);
       }
@@ -169,11 +169,10 @@ async function changesOf(row: OnsiteMessageRow, tz: string): Promise<OnsiteRepor
 }
 
 /**
- * 在 Ptengine 打开施策报告：4.0 老界面 /app/<sid>/experience/<id>/report；5.0 不给——新界面的 Experience 区按登录邮箱白名单放行
- * （frontend-base apps/x ExperienceGate + VITE_EXPERIENCE_EMAILS，生产与 staging 都是 @ptmind.com），客户打开是 404（Task 33 核对，同 A/B 的 ptengineReportUrl）
+ * 在 Ptengine 打开施策报告：4.0 老界面 /app/<sid>/experience/<id>/report（站内触达只走 4.0）
  */
 async function ptengineUrl(row: OnsiteMessageRow): Promise<string | null> {
-  if (!row.engageId || row.engageVersion === "v5") return null;
+  if (!row.engageId) return null;
   const { ptengineAppUrl } = await import("../integrations/ptengine/profiles.ts");
   const origin = ptengineAppUrl(row.sid).replace(/\/[^/]+$/, "");
   return `${origin}/app/${row.sid}/experience/${encodeURIComponent(row.engageId)}/report`;

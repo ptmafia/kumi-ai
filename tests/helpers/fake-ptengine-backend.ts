@@ -182,7 +182,7 @@ export type FakeBackend = {
   abBlockData: Map<string, { impressions: number; exits: number; staySec: number }>;
   /**
    * 站内触达的施策数据（按记录 id → 日期 YYYY-MM-DD → 设备）：曝光 / 点击 / 关闭 / 提交 UU 与各目标的达成 UU（Task 31）。
-   * 4.0 getEngageV4MetricsReport / CurveData / InsightReport 与 5.0 data-query experience_report 都按它答（同一份数，两种形状）
+   * 4.0 getEngageV4MetricsReport / CurveData / InsightReport 按它答
    */
   onsiteData: Map<string, Record<string, Partial<Record<"pc" | "mobile" | "tablet", { views: number; clicks: number; closes: number; submits?: number; goals?: Record<string, number> }>>>>;
   /** 签一个令牌（测试用：直接造过期 / 快过半的） */
@@ -996,36 +996,6 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
           return [x.id, x.name, x.rate, d.views, ...goals.flatMap(() => [d.conversions, r, x.controlGroup ? null : c ? (r - c) / c : null, probOk ? (state.abProbBy.get(x.id) ?? (x.controlGroup ? 1 - state.abProb : state.abProb)) : null])];
         });
         return json(res, 201, { status: "success", trace_id: "tq_ab", results: [{ title: "A/B", source: "composite", columns: meta.map((m) => m.label), rows, row_count: rows.length, metadata: { experience_id: e.id, enable_ab_test: e.enableABTest, column_meta: meta } }] });
-      }
-      // 站内触达的整体报告（5.0 experience_report：columns / rows / metadata.column_meta 是「列名 → 说明」的对象；dimension date / terminalType）
-      if (body?.scenario === "experience_report") {
-        const e = state.engages.get(String(body?.params?.experienceId ?? ""));
-        if (!e || e.sid !== String(body.profile_id)) return json(res, 200, { status: "error", error: { code: "INVALID_PARAMS", message: "experience not found" }, results: [] });
-        const tr = body?.params?.timeRange;
-        const range = tr?.key === "custom" ? { start: String(tr.startTime), end: String(tr.endTime) } : { start: "", end: "9999" };
-        const dim = body?.params?.dimension as string | undefined;
-        const goals = e.goals.map((g) => ({ id: g.id, name: state.goals.find((x) => x.goal_id === g.id)?.name ?? g.id }));
-        const groups = new Map<string, { v: number; c: number; x: number; s: number; g: Record<string, number> }>();
-        for (const [d, byDev] of Object.entries(state.onsiteData.get(e.id) ?? {})) {
-          if (d < range.start || d > range.end) continue;
-          for (const [dev, x] of Object.entries(byDev)) {
-            if (!x) continue;
-            const key = dim === "date" ? d : dim === "terminalType" ? ({ pc: "PC", mobile: "Smartphone", tablet: "Tablet" } as Record<string, string>)[dev]! : "";
-            const gr = groups.get(key) ?? { v: 0, c: 0, x: 0, s: 0, g: {} };
-            gr.v += x.views;
-            gr.c += x.clicks;
-            gr.x += x.closes;
-            gr.s += x.submits ?? 0;
-            for (const g of goals) gr.g[g.id] = (gr.g[g.id] ?? 0) + (x.goals?.[g.id] ?? 0);
-            groups.set(key, gr);
-          }
-        }
-        if (!dim && !groups.size) groups.set("", { v: 0, c: 0, x: 0, s: 0, g: {} });
-        const names = [...(dim ? ["dimensionValue"] : []), "viewUU", "viewCount", "clickUU", "clickRate", "closeUU", "closeRate", "submitUU", "submitRate", ...goals.flatMap((g) => [`${g.name}-goalUU`, `${g.name}-goalRate`])];
-        const meta: Record<string, unknown> = Object.fromEntries(names.map((n) => [n, { label: n, ...(goals.find((g) => n.startsWith(`${g.name}-`)) ? { goalId: goals.find((g) => n.startsWith(`${g.name}-`))!.id } : {}) }]));
-        const rate = (a: number, b: number) => (b ? Math.round((a / b) * 10000) / 10000 : 0);
-        const rows = [...groups.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, g]) => [...(dim ? [k] : []), g.v, g.v, g.c, rate(g.c, g.v), g.x, rate(g.x, g.v), g.s, rate(g.s, g.v), ...goals.flatMap((x) => [g.g[x.id] ?? 0, rate(g.g[x.id] ?? 0, g.v)])]);
-        return json(res, 201, { status: "success", results: [{ title: "report", source: "experience", columns: names, rows, row_count: rows.length, metadata: { scenario: "experience_report", column_meta: meta } }] });
       }
       if (body?.scenario === "page_block_metrics" || body?.scenario === "page_insight") {
         const r = landingPageQuery(String(body.profile_id), body.scenario, body?.params ?? {});

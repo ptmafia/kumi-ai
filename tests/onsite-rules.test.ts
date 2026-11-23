@@ -382,13 +382,6 @@ test("condition audience limited field set：条件人群只收新访客 / 回�
     ["CONDITION", "country", "==", ["United Kingdom"], null, "STRING-C"],
   ]);
   assert.ok((t.ok ? t.value.usergroups : []).every((u: any) => u.value.matchRange === "current_session"));
-  // 5.0 节点同一组条件
-  const v5 = RULES.v5AudienceNode({ kind: "conditions", conditions: conditions as any }) as any;
-  assert.deepEqual(v5.node.segmentDefinition.conditions[0], { fieldCategory: "visitProperty", field: "pt:visitUserType", operator: "equal", value: ["1"], timeRange: { key: "current_session" } });
-  assert.deepEqual(RULES.v5AudienceNode({ kind: "conditions", conditions: [{ field: "landing_page", op: "starts_with", values: ["https://a.com/"] }] }), { ok: false, problem: { code: "onsite_v5_condition_unsupported", params: { field: "landing_page" } } });
-  // 5.0 的分群编号与 4.0 不是同一套：按分群投一律翻不了（不静默误投）；全部访客照常
-  assert.deepEqual(RULES.v5AudienceNode({ kind: "group", groupId: "ug-returning" }), { ok: false, problem: { code: "onsite_v5_segment_unsupported" } });
-  assert.equal((RULES.v5AudienceNode({ kind: "all" }) as any).node.userSegmentId, "");
   // 套餐不含按人群投放时：前提检查给原因（可改成全部访客）
   await repo(OnsiteMessages).update({ id: d.id }, { siteCheck: "found", siteCheckedAt: Date.now() });
   backend.packages.set(uk.sid, { useCampaignUserGroupAndSession: false });

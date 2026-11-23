@@ -15,8 +15,8 @@
  *   开始时间已过时直接按 RUNNING 发布）。排期到了由 Ptengine 的定时任务转 RUNNING、结束时间到了 pause（updateEngageV4StatusBySchedule，:2771-2840）。
  * - 停止：pauseEngageV4（:1434-1500；只停 RUNNING / SCHEDULED；从没跑过的回到 DRAFT，跑过的 PAUSE；恒回 true，回读状态）。
  * - 删除：deleteEngageV4（软删除；只删 DRAFT / PAUSE 的——投放中的先停止）。
- * 5.0 建不出不带对照组的纯投放（engagev5/contracts.ts:311 hasControl: true 字面量，PQ-22）、弹窗发布名单为空（PQ-23）：v5 一律拒绝（onsite_v5_unavailable），
- * 不用「对照组 0%」冒充纯投放。
+ * 只走 4.0：5.0 建不出不带对照组的纯投放（engagev5/contracts.ts:311 hasControl: true 字面量，PQ-22）、弹窗发布名单为空（PQ-23），不用「对照组 0%」冒充纯投放；
+ * 5.0 的报告读法与人群翻译等答复后按 git 历史 04f7bb0c 恢复（docs/LAUNCH-CHECKLIST.md「站内触达开放 5.0 的条件」）。
  *
  * 可选 A/B（计划 Task 32，设计 §9.12；照老前端 4.0 的写法，ptengine-frontend apps/base/src/pages/experience/views/setting/ExperienceCreative.vue
  * handleRunTest / handleAddControlGroup / handleCloseAbtest、views/editor/useEditor.ts getNewVersion / getControlGroup、components/dialog/ExperienceCancelABTestDialog.vue）：
@@ -46,11 +46,8 @@ import { errorCodeOf } from "../client.ts";
 import { callInternalGraphql, onsiteWriteGate, withPtengineSignal } from "../proxy.ts";
 import { loadProfile, type LoadedProfile } from "../profiles.ts";
 import { DELETE_MUTATION, DELETE_UPDATE_MUTATION, ENGAGE_ID_RE, ENGAGE_LIST_IDS_QUERY, ONSITE_DETAIL_QUERY, PAUSE_MUTATION, PUBLISH_MUTATION, SCHEDULE_MUTATION, V4_CREATE_MUTATION, V4_UPDATE_MUTATION } from "./wire.ts";
-import { callProfileJson } from "../proxy.ts";
 import type { DeliveryQuery, DeliveryReport, EngageReport, EngageReportQuery, EngageStatus } from "./common.ts";
 import { v4AbReport, v4DeliveryReport } from "./v4.ts";
-import { v5DeliveryReport } from "./v5.ts";
-import { HARNESS_LIST_QUERY } from "./wire.ts";
 
 /** 调用方手里的这条（onsite_messages 行的这几列）；每次都和库里的比 */
 export type OnsiteEngageTarget = Pick<OnsiteMessageRow, "id" | "engageId" | "sid" | "profileAssetId" | "engageVersion">;
@@ -156,18 +153,11 @@ const asStatus = (v: unknown): EngageStatus => {
 type Op = "write" | "publish" | "schedule" | "pause" | "remove" | "detail" | "status" | "report";
 const WRITES = new Set<Op>(["write", "publish", "schedule", "pause", "remove"]);
 
-/** 5.0 建不出纯投放（PQ-22 / PQ-23）：不调任何 5.0 接口 */
-function v5Unavailable(): never {
-  fail(409, "Ptengine 新版（5.0）还不能建不带对照组的站内触达：这条按 4.0 发布，等 Ptengine 开放后再切换", undefined, { code: "onsite_v5_unavailable" });
-}
-
 async function prepare(ctx: Context, t: OnsiteEngageTarget, op: Op): Promise<{ row: OnsiteMessageRow; p: LoadedProfile }> {
   if (WRITES.has(op)) onsiteWriteGate();
   const row = await repo(OnsiteMessages).findOneBy({ id: t.id, workspaceId: ctx.workspaceId });
   if (!row) fail(404, "找不到资产，或资产不属于当前工作空间");
   if (row!.sid !== t.sid || row!.profileAssetId !== t.profileAssetId || (row!.engageVersion ?? null) !== (t.engageVersion ?? null) || (row!.engageId ?? null) !== (t.engageId ?? null)) throw onsiteMismatch("asset_record");
-  // 5.0 建不出纯投放：写与回读核对一律不做；报告只读（开关将来打开后建出的 5.0 记录照样读 experience_report）
-  if (row!.engageVersion === "v5" && op !== "report") v5Unavailable();
   const p = await loadProfile(ctx, row!.profileAssetId, WRITES.has(op) ? "edit" : "view");
   if (p.row.sid !== row!.sid) throw onsiteMismatch("sid");
   return { row: row!, p };
@@ -429,31 +419,21 @@ export async function removeRecord(ctx: Context, rec: { onsiteId: string; sid: s
 }
 
 /**
- * 这条的报告（只读；计划 Task 31，CP-18）：4.0 记录读施策报告（getEngageV4MetricsReport / CurveData / InsightReport），5.0 记录读 data-query experience_report——
- * 两代同一形状（common.ts DeliveryReport）。前置照读：按资产 id 重读行核对、档案 view、sid、记录在这个档案名下（4.0 列表 / 5.0 新版列表）。错误按站内触达的说法。
+ * 这条的报告（只读；计划 Task 31，CP-18）：读 4.0 施策报告（getEngageV4MetricsReport / CurveData / InsightReport），形状见 common.ts DeliveryReport。
+ * 前置照读：按资产 id 重读行核对、档案 view、sid、记录在这个档案名下。错误按站内触达的说法。
  */
 export async function deliveryReport(ctx: Context, t: OnsiteEngageTarget, q: DeliveryQuery): Promise<DeliveryReport> {
   const { row, p } = await prepare(ctx, t, "report");
-  if (row.engageVersion === "v5") {
-    const id = row.engageId;
-    if (!id) fail(409, "这条站内触达还没有在 Ptengine 里建投放记录", undefined, { code: "onsite_engage_missing" });
-    if (!ENGAGE_ID_RE.test(id!)) throw onsiteMismatch("engage_id");
-    const list = await ogql<{ id?: unknown; sid?: unknown }[] | null>(ctx, p, HARNESS_LIST_QUERY, { profileId: p.row.sid }, "queryHarnessExperienceList");
-    if (!(Array.isArray(list) ? list : []).some((x) => x?.id === id && x?.sid === p.row.sid))
-      throw new ApiError(404, msg("在 Ptengine 档案「{name}」里找不到这条站内触达的投放记录"), { params: { name: p.asset.name }, code: "onsite_engage_not_found", details: { what: "not_in_profile" } });
-    return v5DeliveryReport((body) => callProfileJson(ctx, p, { kind: "rest", method: "POST", path: "/api/v1/data-query", body }), (status, body) => onsiteEngageError(status, body, p), p, id!, q);
-  }
   const id = await owned(ctx, row, p);
   return v4DeliveryReport((query, variables, field) => ogql(ctx, p, query, variables, field), p, id, q);
 }
 
 /**
  * 这条的 A/B 报告（只读；Task 32）：4.0 A/B 分析 getMultiVersionDetailReport，与落地页 A/B 同一个读法（v4.ts v4AbReport）——每个版本的曝光 UU、目标达成 UU、胜率。
- * 前置照读（按资产 id 重读行核对、档案 view、sid、记录在这个档案名下）；5.0 记录不读（站内触达的写只走 4.0）。
+ * 前置照读（按资产 id 重读行核对、档案 view、sid、记录在这个档案名下）。
  */
 export async function abReport(ctx: Context, t: OnsiteEngageTarget, q: EngageReportQuery): Promise<EngageReport> {
   const { row, p } = await prepare(ctx, t, "report");
-  if (row.engageVersion === "v5") v5Unavailable();
   const id = await owned(ctx, row, p);
   return v4AbReport((query, variables, field) => ogql(ctx, p, query, variables, field), p, id, q);
 }

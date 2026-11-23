@@ -40,7 +40,7 @@ export const ONSITE_FORMS = ["popup", "sticky_bar"] as const;
 export type OnsiteForm = (typeof ONSITE_FORMS)[number];
 
 /** 接口代际：第一次发布时按前提检查定下（一律 4.0；5.0 等 PQ-22 / 23 答复后再开放，CP-18） */
-export const ONSITE_ENGAGE_VERSIONS = ["v4", "v5"] as const;
+export const ONSITE_ENGAGE_VERSIONS = ["v4"] as const;
 export type OnsiteEngageVersion = (typeof ONSITE_ENGAGE_VERSIONS)[number];
 
 /** 新建的三个起点（设计 §9.5）：从本体人群 / 从企划画像 / 一句话 */

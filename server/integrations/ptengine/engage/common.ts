@@ -130,7 +130,7 @@ export function variantChanges(terminals: unknown): unknown[] {
   return pc ? (pc.inline as unknown[]) : [];
 }
 
-// ── 站内触达的施策报告（计划 Task 31；4.0 施策报告 / 5.0 experience_report → 同一形状）──────────────
+// ── 站内触达的施策报告（计划 Task 31；4.0 施策报告）──────────────
 
 /** 一段时间里的数（都是去重的人数 UU；目标按目标编号） */
 export type DeliveryNumbers = { views: number; clicks: number; closes: number; submits: number; goals: { goalId: string; conversions: number }[] };

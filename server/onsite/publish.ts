@@ -35,7 +35,7 @@ import { Assets, Forms, Memberships, OnsiteMessages, PtengineProfiles, Scheduled
 import { ApiError, audit, authorize, fail, now, requireEdit, type Context } from "../store";
 import { log } from "../log";
 import { msg, translate, type Locale, type Params } from "../../shared/i18n/index.ts";
-import { jsonOfRow, parseAudience, type OnsiteAudience, type OnsiteForm, type OnsiteStatus } from "../../shared/onsite/schema.ts";
+import { jsonOfRow, parseAudience, type OnsiteAudience, type OnsiteEngageVersion, type OnsiteForm, type OnsiteStatus } from "../../shared/onsite/schema.ts";
 import { abOf, kumiPagesOf, parseRules, type OnsiteAbOn, type OnsiteRules } from "../../shared/onsite/rules.ts";
 import { abText, ONSITE_AB_VARIANT_LABEL, type OnsiteAbKeep } from "../../shared/onsite/ab.ts";
 import type { OnsiteLearning } from "../../shared/onsite/report.ts";
@@ -94,7 +94,6 @@ const T = {
   notLive: msg("这条站内触达现在没有在投放"),
   jobPending: msg("这条站内触达上一次的发布 / 更新停在了某一步：先重试或放弃，再做别的"),
   profileNoEdit: msg("你对 Ptengine 档案「{name}」没有编辑权限：请档案的所有者共享编辑权限，或请有权限的人发布"),
-  v5: msg("Ptengine 新版（5.0）还不能建不带对照组的站内触达：这条按 4.0 发布，等 Ptengine 开放后再切换"),
   empty: msg("还没有写创意：先在编辑器里写好弹窗内容（或让 AI 生成草稿）再发布"),
   creativeBlocked: msg("弹窗没通过发布前检查（{n} 项）：在编辑器的「检查」里处理后再发布"),
   creativeChanged: msg("确认之后创意又改过了，确认卡上的已经不是这一版：请重新看一遍再发布"),
@@ -520,8 +519,7 @@ async function prepareItem(ctx: Context, row: OnsiteMessageRow, name: string, ui
   if (!pre.ok && pre.code === "onsite_plan_unchecked") warnings.push(translate(ui, T.warnPlan));
   else if (!pre.ok) block(pre.code!, PREREQ[pre.code!] ?? PREREQ.onsite_rules_invalid!, { profile: profile.name }, { prereq: { code: pre.code, reason: pre.reason, actions: pre.actions } });
   for (const c of pre.conflicts) if (c.level === "warn") warnings.push(translate(ui, T.warnOverlap, { name: c.with.name }));
-  const engageVersion = row.engageVersion ? (row.engageVersion as "v4" | "v5") : pre.engageVersion;
-  if (engageVersion === "v5") block("onsite_v5_unavailable", T.v5);
+  const engageVersion = (row.engageVersion as OnsiteEngageVersion | null) ?? pre.engageVersion;
   // 写 Ptengine 要对档案有编辑权限（适配器每次写还会再核）
   const { loadProfile } = await import("../integrations/ptengine/profiles.ts");
   const canProfile = await loadProfile(ctx, row.profileAssetId, "edit").then(
@@ -732,7 +730,7 @@ async function stopPlanOf(ctx: Context, id: string, ui: Locale, c: { record?: bo
   item.pageEvent = stopPages(row).length > 0;
   const record = c.record === true;
   const conclusion = { record, note: record && c.note?.trim() ? c.note.trim().slice(0, 500) : null };
-  const plan: Omit<OnsitePlan, "fingerprint"> = { action: "stop", items: [item], profiles: [profile], quota: null, engageVersion: (row.engageVersion as "v4" | "v5" | null) ?? null, changes: [], resync: false, warnings: [], blocking, resumeFrom: null, conclusion };
+  const plan: Omit<OnsitePlan, "fingerprint"> = { action: "stop", items: [item], profiles: [profile], quota: null, engageVersion: (row.engageVersion as OnsiteEngageVersion | null) ?? null, changes: [], resync: false, warnings: [], blocking, resumeFrom: null, conclusion };
   return { plan: { ...plan, fingerprint: stopFingerprint(fingerprintOf(["stop", row.id, row.status, row.stage, row.error, row.engageId, row.publishedSpec, await urlsOf(row.workspaceId, ps ? JSON.stringify(ps.rules) : row.rules)]), record) }, row };
 }
 
@@ -817,7 +815,7 @@ async function endAbPlanOf(ctx: Context, id: string, keep: OnsiteAbKeep, ui: Loc
     facts.push(translate(ui, END.promote));
   }
   const item = await itemOf(row, name, ps.copy, { rules: ps.rules, audience: ps.audience, timeZone: tz }, [], ui);
-  const plan: Omit<OnsitePlan, "fingerprint"> = { action: "end_ab", items: [item], profiles: [profile], quota: null, engageVersion: (row.engageVersion as "v4" | "v5" | null) ?? null, changes, resync: false, warnings, blocking, resumeFrom: null, facts: [verdict, ...facts], ab: { kind: ab.kind, keep, keepLabel, verdict, learning } };
+  const plan: Omit<OnsitePlan, "fingerprint"> = { action: "end_ab", items: [item], profiles: [profile], quota: null, engageVersion: (row.engageVersion as OnsiteEngageVersion | null) ?? null, changes, resync: false, warnings, blocking, resumeFrom: null, facts: [verdict, ...facts], ab: { kind: ab.kind, keep, keepLabel, verdict, learning } };
   return { plan: { ...plan, fingerprint: fingerprintOf(["end_ab", row.id, row.status, row.creativeRev, row.rules, row.audience, name, row.engageId, row.publishedSpec, keep, await urlsOf(row.workspaceId, row.rules)]) }, row, name };
 }
 
@@ -1076,7 +1074,7 @@ export async function jobPlan(ctx: Context, id: string, op: "retry" | "discard",
   const tz = (await repo(PtengineProfiles).findOne({ where: { id: row.profileAssetId, workspaceId: row.workspaceId }, select: { id: true, timeZone: true } }))?.timeZone || "Asia/Tokyo";
   const rules = parseRules(row.rules) ?? (await import("../../shared/onsite/rules.ts")).defaultRules(row.form as OnsiteForm, []);
   const item = await itemOf(row, name, parsePublished(row.publishedSpec)?.copy ?? null, { rules, audience: parseAudience(row.audience) ?? { source: "all" }, timeZone: tz }, [], ui);
-  const plan: Omit<OnsitePlan, "fingerprint"> = { action: op, items: [item], profiles: [], quota: null, engageVersion: (row.engageVersion as "v4" | "v5" | null) ?? null, changes: [], resync: false, warnings: [], blocking, resumeFrom: p!.stage, facts };
+  const plan: Omit<OnsitePlan, "fingerprint"> = { action: op, items: [item], profiles: [], quota: null, engageVersion: (row.engageVersion as OnsiteEngageVersion | null) ?? null, changes: [], resync: false, warnings: [], blocking, resumeFrom: p!.stage, facts };
   return { ...plan, fingerprint: fingerprintOf([op, row.id, row.status, row.stage, row.error]) };
 }
 

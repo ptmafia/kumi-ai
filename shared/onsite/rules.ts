@@ -407,7 +407,7 @@ function scheduleOf(r: OnsiteRules, env: EngageEnv): { schedule: unknown[]; star
 }
 
 /**
- * 规则 + 人群 → Ptengine 体验记录的投放字段（纯函数；4.0 createEngageV4 / updateEngageV4 直接用，5.0 assemble 的页面、触发、排期同形，人群见 v5AudienceNode）。
+ * 规则 + 人群 → Ptengine 体验记录的投放字段（纯函数；4.0 createEngageV4 / updateEngageV4 直接用）。
  * 翻不了（Kumi 页还没发布在域名上、结束时间已过、规则互相矛盾）返回原因码。
  */
 export function engageTargeting(r: OnsiteRules, form: OnsiteForm, audience: ResolvedAudience, env: EngageEnv): TranslateResult {
@@ -436,37 +436,6 @@ export function engageTargeting(r: OnsiteRules, form: OnsiteForm, audience: Reso
       notes: st.notes,
     },
   };
-}
-
-/**
- * 5.0 assemble 的人群节点（backend engagev5/assemble-tool.service.ts:128-167 buildUsergroups：userSegmentId / segmentDefinition 二选一）。
- * 5.0 的分群编号指 user_segment 表，与 4.0 的 usergroup 表不是同一套：本体「人群」现在同步的是 4.0 的分群，拿它当 userSegmentId 会投给别的人群或投不出去——
- * 所以按分群投放一律翻不了（onsite_v5_segment_unsupported，发布编排记到行上、绝不静默误投）；开放 5.0 之前要先同步 5.0 的分群（userSegments，上线清单）。
- * 「着陆页开头是」5.0 没有对应的比较符：onsite_v5_condition_unsupported。
- */
-export function v5AudienceNode(a: ResolvedAudience): { ok: true; node: Record<string, unknown> } | { ok: false; problem: RulesProblem } {
-  const node = (extra: Record<string, unknown>) => ({ node: "audience", segmentDefinition: { logic: "and", conditions: [] }, reach: 0, summary: "", userSegmentDescription: "", userSegmentId: "", ...extra });
-  if (a.kind === "all") return { ok: true, node: node({}) };
-  if (a.kind === "group") return { ok: false, problem: { code: "onsite_v5_segment_unsupported" } };
-  const OP: Record<string, string> = { is: "equal", is_not: "notEqual", contains: "contain", not_contains: "notContain" };
-  const FIELD: Record<ConditionField, string> = {
-    visitor: "pt:visitUserType",
-    source: "pt:visitSourceType",
-    utm_source: "pt:visitUtmSource",
-    utm_medium: "pt:visitUtmMedium",
-    utm_campaign: "pt:visitUtmCampaign",
-    landing_page: "pt:visitLandingPageUrl",
-    device: "pt:visitDeviceType",
-    country: "pt:visitCountry",
-  };
-  const conditions: Record<string, unknown>[] = [];
-  for (const c of a.conditions) {
-    const op = c.field === "visitor" || c.field === "device" ? "equal" : OP[c.op];
-    if (!op) return { ok: false, problem: { code: "onsite_v5_condition_unsupported", params: { field: c.field } } };
-    const value = c.field === "visitor" ? [c.is === "new" ? "1" : "0"] : c.field === "device" ? c.values.map((v) => (v === "mobile" ? "phone" : v)) : c.field === "source" ? c.values.map((v) => SOURCE_TO_PT[v]) : [...c.values];
-    conditions.push({ fieldCategory: "visitProperty", field: FIELD[c.field], operator: op, value, timeRange: { key: "current_session" } });
-  }
-  return { ok: true, node: node({ segmentDefinition: { logic: "and", conditions } }) };
 }
 
 // ── 冲突检查 ─────────────────────────────────────────────────────────

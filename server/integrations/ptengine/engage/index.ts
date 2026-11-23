@@ -2,7 +2,7 @@
  * Ptengine 体验记录适配器（计划 docs/superpowers/plans/2026-11-22-ptengine-native.md Task 21；检查点 CP-13、CP-15）：A/B 测试在 Ptengine 里是一条 INLINE 体验记录
  * （对照组 + 版本 B）。同一组方法按 ab_tests 行上的 engageVersion 分派到 v5.ts / v4.ts。
  * 站内触达（第 5 期 Task 29）的 POPUP / STICKY_BAR 投放记录在 onsite.ts（onsiteEngage：建 / 整份重写 / 发布 / 排期 / 停止 / 删除，4.0；开关 PTENGINE_ONSITE_WRITE；
- * 报告 deliveryReport（Task 31）：4.0 施策报告 v4.ts v4DeliveryReport / 5.0 experience_report v5.ts v5DeliveryReport，同一形状 DeliveryReport），
+ * 报告 deliveryReport（Task 31，站内触达）：4.0 施策报告 v4.ts v4DeliveryReport，形状 DeliveryReport），
  * 与 A/B 测试共用 wire.ts 的固定文档与 proxy.ts 的内部写，正文检查与开关分开：
  *   create / status / updateRates / updateChanges / bindGoals / publish / pause / stopOthers / remove / detail / list / abReport / preview
  *

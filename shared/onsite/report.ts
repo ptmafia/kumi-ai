@@ -12,7 +12,7 @@
  * 停止卡（POST …/:id/stop）多收 { conclusion?: boolean, note?: string }：停止时记一条结论（不带 = 不记；记不记进指纹 stopFingerprint；曝光不到 100 人不记，回 learning: small_sample）。
  * GET …/:id/stop-plan?conclusion=1 出「记结论」的那张卡（指纹按它算）。
  *
- * 数从哪来（CP-18 / CP-22 / CP-23）：曝光、点击、关闭、按天、按设备读 Ptengine（4.0 施策报告 / 5.0 experience_report，同一形状）；
+ * 数从哪来（CP-18 / CP-22 / CP-23）：曝光、点击、关闭、按天、按设备读 Ptengine（4.0 施策报告）；
  * 表单提交按 Kumi 收到的答卷数（form_responses.meta.onsite = 这条，提交时核对过来源）——弹窗里的 Kumi 表单在 iframe 里，Ptengine 记不到；
  * 目标是弹窗里那份 Kumi 表单时达成 = Kumi 答卷；是 Ptengine 转化目标时读 Ptengine。率都在去重人数上由 Kumi 算。
  */

@@ -1,7 +1,7 @@
 /**
  * 站内触达的数据页签、日成绩进本体、结论与线索回流、「今天」方案卡（计划 docs/superpowers/plans/2026-11-22-ptengine-native.md Task 31；
  * server/onsite/{report,ontology,learning,insights,proposals}.ts、server/integrations/ptengine/engage/{v4,v5,onsite}.ts deliveryReport、server/forms/{responses,ontology}.ts）：
- * 4.0 施策报告 / 5.0 experience_report 读成同一形状、样本少不下结论、AI 解读 = 可撤回草稿改动、日成绩可恢复写本体、24 小时没有曝光提醒一次、
+ * 4.0 施策报告读成报告形状、样本少不下结论、AI 解读 = 可撤回草稿改动、日成绩可恢复写本体、24 小时没有曝光提醒一次、
  * 结论按人群 / 画像 / 页面检索、表单回复带站内触达来源、方案卡不自动建、越权。双实例「日成绩只执行一次」在 tests/onsite-report-cluster.test.ts（pg）。
  * 假 Cloudflare + 假 DNS 文件 + 假 Ptengine 后端（施策报告按 backend engagev4-report.service.ts / experience-report.service.ts 语义建模）+ 脚本化模型。
  * 不调用任何真实 Ptengine 接口。sqlite 与 pg 都跑。
@@ -290,7 +290,7 @@ const targetOf = (r: any) => ({ id: r.id, engageId: r.engageId, sid: r.sid, prof
 
 // ── 报告 ─────────────────────────────────────────
 
-test("delivery report v4 and v5 mapped to same shape：4.0 施策报告（合计 / 按天曲线 / 按设备，日期 yyyy/MM/dd）与 5.0 experience_report（columns / rows / column_meta，dimension date / terminalType）读成同一形状；率在 UU 上算；页签上合计、按天（没有数的日子补 0）、PC / 手机、目标（Ptengine 目标名）", async () => {
+test("delivery report v4：4.0 施策报告（合计 / 按天曲线 / 按设备，日期 yyyy/MM/dd）读成报告形状；率在 UU 上算；页签上合计、按天（没有数的日子补 0）、PC / 手机、目标（Ptengine 目标名）", async () => {
   const a = await liveOnsite("报告 4.0", { goal: true });
   await startedAgo(a.id, 3 * 86_400_000);
   const days = [3, 2, 1, 0].map((n) => addDays(today(), -n));
@@ -313,18 +313,6 @@ test("delivery report v4 and v5 mapped to same shape：4.0 施策报告（合计
   assert.deepEqual(r4.totals, { views: 305, clicks: 29, closes: 60, submits: 0, goals: [{ goalId: G, conversions: 12 }] });
   assert.deepEqual(r4.days.map((d) => [d.day, d.views, d.clicks]), [[days[0], 160, 15], [days[1], 0, 0], [days[2], 125, 12], [days[3], 20, 2]]);
   assert.deepEqual([r4.devices.pc.views, r4.devices.mobile.views, r4.devices.other?.views], [200, 100, 5]);
-  // 5.0：同一份数放在一条 5.0 记录上，读出来逐项相同
-  const b = await liveOnsite("报告 5.0", { goal: true });
-  const v5 = randomUUID();
-  backend.engages.set(v5, { ...structuredClone(backend.engages.get(b.engageId)!), id: v5, engageVersion: "5.0" });
-  backend.onsiteData.set(v5, backend.onsiteData.get(a.engageId)!);
-  await repo(OM).update({ id: b.id }, { engageVersion: "v5", engageId: v5 });
-  const m = backend.calls.length;
-  const r5 = await onsiteEngage.deliveryReport(ctx, targetOf(await rowOf(b.id)), q);
-  assert.deepEqual(r5, r4, "两代同一形状、同一份数");
-  const dq = backend.calls.slice(m).filter((c) => c.body?.scenario === "experience_report");
-  assert.deepEqual(dq.map((c) => c.body.params.dimension ?? null).sort(), [null, "date", "terminalType"].sort());
-  assert.ok(dq.every((c) => c.body.params.timeRange.key === "custom" && c.body.params.timeRange.startTime === days[0]));
   // 页签（HTTP）：合计、率、目标、按天、设备
   await freshCache();
   const r = (await report(a.id)).body;

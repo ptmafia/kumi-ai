@@ -539,3 +539,18 @@ test("提示词预算：站内触达的搭建会话系统提示词 ≤ 8,100 tok
   const desc = /\ndescription: (.*)\n/.exec(BUILTIN_SKILL_FILES["onsite-messaging"]!["SKILL.md"]!)![1]!;
   assert.ok(estimateTokens(desc) <= 80, "技能目录里一行短");
 });
+
+test("底图只是展示：Kumi 页底图的成品去掉脚本（组件运行时等），布局与内容不动", async () => {
+  const { backdropDocument } = await import("../server/onsite/creative.ts");
+  const out = await backdropDocument('<!doctype html><html><head><script>localStorage.getItem("x")</script><script type="application/ld+json">{}</script></head><body><div class="kumi-form-embed" data-form="abcdefghij"></div><p>首屏</p><script src="https://kumi.example/f/embed.js"></script></body></html>');
+  assert.doesNotMatch(out, /<script/i);
+  assert.match(out, /<div class="kumi-form-embed" data-form="abcdefghij"><\/div><p>首屏<\/p>/);
+  // 接口：目标是 Kumi 页时底图成品里没有脚本
+  const page = await app.request("/landing-pages", "POST", { name: "底图页" });
+  const r = await app.request("/onsite-messages", "POST", { start: "sentence", brief: "离开时提醒库存", target: { pageId: page.body.id }, profileId: prof.id, form: "popup" });
+  assert.equal(r.status, 200, r.text);
+  const b = await app.request(`/onsite-messages/${r.body.id}/backdrop`);
+  assert.equal(b.status, 200, b.text);
+  assert.equal(b.body.kind, "page");
+  if (b.body.html) assert.doesNotMatch(b.body.html, /<script/i);
+});

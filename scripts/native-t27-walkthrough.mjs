@@ -317,12 +317,21 @@ for (let i = 0; i < 120; i++) {
 
 let browser;
 let failed = false;
+/** 所有页面（含各个帧）的控制台错误与未捕获异常；资源 404 另算（假后端），不在这里 */
+const consoleErrors = [];
 let lastPage = null;
 try {
   browser = await chromium.launch({ executablePath: CHROME, headless: true });
   await ui();
   await liveLockUi();
   await outerStillUi();
+  {
+    const { c, page } = await openCtx(1440, 900);
+    await page.goto(`${BASE}/api/readyz`);
+    const bd = await page.evaluate(async ({ id, ws }) => (await fetch(`/api/onsite-messages/${id}/backdrop`, { headers: { "x-workspace-id": ws } })).json(), { id: popup.id, ws }).catch((e) => ({ error: String(e) }));
+    await c.close();
+    check("控制台零错误（编辑器、弹窗画布与 Kumi 页底图帧、各面板、1440 / 1280）；底图成品里没有脚本（只当展示，不跑也不报 Blocked script execution）", !consoleErrors.length && bd.kind === "page" && !!bd.html && !/<script/i.test(bd.html), JSON.stringify({ consoleErrors: consoleErrors.slice(0, 5), kind: bd.kind, scripts: (bd.html?.match(/<script/gi) ?? []).length }));
+  }
   if (MODEL) await modelUi();
 } catch (e) {
   failed = true;
@@ -357,9 +366,19 @@ async function openCtx(width, height, locale = "zh-CN", email = ownerEmail) {
   await c.request.patch(BASE + "/api/auth/locale", { data: { locale: locale.slice(0, 2) }, headers: { origin: BASE } });
   const page = await c.newPage();
   lastPage = page;
-  page.on("console", (m) => m.type() === "error" && !/Failed to load resource/.test(m.text()) && console.log("控制台错误：", m.text().slice(0, 300)));
-  await page.addInitScript((l) => localStorage.setItem("kumi-locale", l), locale.slice(0, 2));
-  page.on("pageerror", (e) => console.log("页面错误：", e.message.slice(0, 200)));
+  page.on("console", (m) => {
+    if (m.type() !== "error" || /Failed to load resource/.test(m.text())) return;
+    consoleErrors.push(`${m.text().slice(0, 300)} @ ${m.location()?.url?.slice(0, 80) ?? ""}`);
+    console.log("控制台错误：", m.text().slice(0, 300));
+  });
+  // 只在主文档里设：init script 会注入每个帧（含底图那种不给 allow-same-origin 的沙箱帧），在那里读 localStorage 会抛——那是走查自己的错
+  await page.addInitScript((l) => {
+    if (window.top === window) localStorage.setItem("kumi-locale", l);
+  }, locale.slice(0, 2));
+  page.on("pageerror", (e) => {
+    consoleErrors.push(`pageerror: ${e.message.slice(0, 200)}`);
+    console.log("页面错误：", e.message.slice(0, 200));
+  });
   return { c, page };
 }
 async function shot(page, name) {

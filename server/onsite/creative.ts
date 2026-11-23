@@ -210,6 +210,17 @@ export async function creativeEnvelope(ctx: Context, id: string, o: { v5?: boole
  * 画布底图（GET …/backdrop）：投到 Kumi 落地页时 = 这一页草稿现编的成品（与预览同一套编译；看不到页面时 null），
  * 投到客户站时 = 网址 + 人上传的截图（在创意的 backdrop 里）。
  */
+/**
+ * 底图只是展示：去掉成品里的脚本（组件运行时、JSON-LD 等）。画布里的底图帧本来就不给 allow-scripts，
+ * 留着脚本只会让浏览器每条报一句「Blocked script execution」；页面布局不靠脚本（表单 iframe 在底图里本来就不加载）。
+ */
+export async function backdropDocument(html: string): Promise<string> {
+  const { JSDOM } = await import("jsdom");
+  const dom = new JSDOM(html);
+  for (const s of dom.window.document.querySelectorAll("script")) s.remove();
+  return dom.serialize();
+}
+
 export async function creativeBackdrop(ctx: Context, id: string): Promise<OnsiteBackdropView> {
   const c = await loadCreative(ctx, id, "view");
   const pageId = (JSON.parse(c.row.pageRefs || "[]") as string[])[0] ?? null;
@@ -220,7 +231,7 @@ export async function creativeBackdrop(ctx: Context, id: string): Promise<Onsite
     const { compileFor } = await import("../landing-pages/compile.ts");
     const out = await compileFor(asUser(ctx), row.draft);
     const name = (await repo(Assets).findOne({ where: { id: pageId }, select: { id: true, name: true } }))?.name ?? null;
-    return { kind: "page", pageId, name, html: out.document || null };
+    return { kind: "page", pageId, name, html: out.document ? await backdropDocument(out.document) : null };
   } catch {
     return { kind: "page", pageId, name: null, html: null };
   }

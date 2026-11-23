@@ -21,7 +21,8 @@ export function isPrivateAddress(address: string) {
     );
   }
   const a = address.toLowerCase();
-  return !/^[23][0-9a-f]{3}:/.test(a) || a.startsWith("2001:db8:");
+  // 只放行全球单播（2000::/3）；其中文档段 2001:db8::/32、6to4（2002::/16，可经中继内嵌任意 IPv4）、Teredo（2001:0::/32，同样内嵌 IPv4）一律拒绝
+  return !/^[23][0-9a-f]{3}:/.test(a) || a.startsWith("2001:db8:") || a.startsWith("2002:") || /^2001:(0{1,4})?:/.test(a);
 }
 // DNS 解析没有自带超时：解析器卡住时整条调用会一直挂着，这里给一个上限（默认 10s）
 let dnsLookup: (hostname: string) => Promise<{ address: string; family: number }[]> = (hostname) =>

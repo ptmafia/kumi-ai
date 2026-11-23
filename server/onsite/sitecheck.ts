@@ -3,14 +3,14 @@
  * Ptengine 的 SDK 才会在访客浏览器里判定人群、触发并显示弹窗。
  *
  * - 检测（checkOnsiteSite）：抓一次这条的网址（server/engine/web-tools.ts fetchResource：每一跳都过 safeFetch——不连本地 / 内网地址、带账号密码的地址拒绝、
- *   最多 5 跳、整次 15 秒、最多读 3MB），在 HTML 里找这个档案的追踪代码（server/landing-pages/code.ts hasPtengineTag：`<script src=".../ptengine.../<sid>.js">`，
+ *   最多 5 跳、整次 15 秒、只读前 256KB），在 HTML 里找这个档案的追踪代码（server/landing-pages/code.ts hasPtengineTag：`<script src=".../ptengine.../<sid>.js">`，
  *   js.ptengine.jp / .com / 测试环境，以及旧写法 setAccount,<sid>；注释里的不算）。结果三态记在行上（siteCheck + siteCheckedAt）：
  *   found 找到了 / missing 没找到 / manual 人说「我已通过标签管理器安装」。打不开（超时、HTTP 错、不是网页）不改行上的结论，如实返回原因。
  *   页面里有 Google 跟踪代码管理器时一并告诉界面（tagManager），找不到时提示「可能装在标签管理器里」。
  * - 「我已通过标签管理器安装」（markOnsiteInstalled）：勾了按已安装处理（manual）；取消勾选回到「未检测」（null），要重新检测。
  *   发布 24 小时后还没有曝光时提醒「可能没装上」由日同步（Task 31）判断。
  * - 写一律条件写：网址还是检测时那个才写（网址在检测期间被改了，这次结果作废）。
- * 都要对这条有编辑权限（编辑者以上 + edit）；检测按这条限流（每分钟 6 次，跨节点）。
+ * 都要对这条有编辑权限（编辑者以上 + edit）；检测按这条（每分钟 6 次）与工作空间（每分钟 20 次）限流，跨节点。
  */
 import { repo } from "../db/data-source.ts";
 import { OnsiteMessages, type OnsiteMessageRow } from "../db/entities.ts";
@@ -20,10 +20,12 @@ import type { OnsiteSiteCheck } from "../../shared/onsite/schema.ts";
 import type { OnsiteSiteCheckResult } from "../../shared/onsite/api.ts";
 import { loadOnsite } from "./service.ts";
 
-/** 抓页面：整次时限、最多读多少（追踪代码按 Ptengine 的安装说明在 <head> 里，3MB 足够） */
+/** 抓页面：整次时限、最多读多少（追踪代码按 Ptengine 的安装说明在 <head> 里；只扫前 256KB，扫描本身线性） */
 const SITE_FETCH_TIMEOUT_MS = 15_000;
-const SITE_FETCH_MAX = 3 * 1024 * 1024;
+const SITE_FETCH_MAX = 256 * 1024;
 const SITE_CHECK_PER_MIN = 6;
+/** 整个工作空间每分钟最多检测几次（跨节点）：防止拿它当抓取器 */
+const SITE_CHECK_WS_PER_MIN = 20;
 
 /** Google 跟踪代码管理器（gtm.js 或 GTM- 容器号）：追踪代码可能装在里面，抓下来的 HTML 里看不到 */
 // i18n-ignore：结构 · 标签管理器的脚本地址与容器号写法（与语言无关；没命中只是不提示「可能装在标签管理器里」）
@@ -32,7 +34,8 @@ const TAG_MANAGER_RE = /googletagmanager\.com\/gtm\.js|\bGTM-[A-Z0-9]{4,}\b/;
 /** 在页面 HTML 里找这个档案的追踪代码（纯函数，测试与检测共用） */
 export async function trackingInHtml(html: string, sid: string): Promise<{ found: boolean; tagManager: boolean }> {
   const { hasPtengineTag } = await import("../landing-pages/code.ts");
-  return { found: hasPtengineTag(html, sid), tagManager: TAG_MANAGER_RE.test(html) };
+  const head = html.slice(0, SITE_FETCH_MAX);
+  return { found: hasPtengineTag(head, sid), tagManager: head.includes("googletagmanager.com/gtm.js") || TAG_MANAGER_RE.test(head) };
 }
 
 /** 打不开：行上的结论不动 */
@@ -64,6 +67,8 @@ export async function checkOnsiteSite(ctx: Context, id: string): Promise<OnsiteS
   const row = await loadUrlTarget(ctx, id);
   const rl = await rateLimit(`onsite-site-check:${row.id}`, SITE_CHECK_PER_MIN, 60_000);
   if (!rl.ok) fail(429, "检测得太频繁了，{n} 秒后再试", { n: rl.retryAfter }, { code: "onsite_site_check_throttled", details: { retryAfter: rl.retryAfter } });
+  const wl = await rateLimit(`onsite-site-check-ws:${ctx.workspaceId}`, SITE_CHECK_WS_PER_MIN, 60_000);
+  if (!wl.ok) fail(429, "检测得太频繁了，{n} 秒后再试", { n: wl.retryAfter }, { code: "onsite_site_check_throttled", details: { retryAfter: wl.retryAfter, scope: "workspace" } });
   const url = row.siteUrl!;
   // 先过一遍地址校验（同 safeFetch 的规则）：指向本地 / 内网的明确拒绝；域名解析不了等按「打不开」如实返回
   const { validateUrl } = await import("../network.ts");

@@ -57,5 +57,8 @@ const dict: Record<string, string> = {
   "要给 profileId": "profileId is required",
   "画像「{persona}」关联人群「{name}」": "Linked persona “{persona}” to segment “{name}”",
   "画像「{persona}」取消关联人群": "Unlinked persona “{persona}” from its segment",
+  "「{host}」不在这条所属 Ptengine 档案的采集范围里：Ptengine 只在装了这个档案追踪代码的站点上投放。先在 Ptengine 档案设置里加上这个域名，或换成采集范围里的地址": "“{host}” isn't in the tracking scope of this message's Ptengine profile. Ptengine only delivers on sites that have this profile's tracking code. Add the domain in the Ptengine profile settings, or use an address within its tracking scope",
+  "推荐得太频繁了，{n} 秒后再试": "Too many suggestions. Try again in {n} seconds",
+  "同一页的同一位置已经有一条悬浮条在投放（「{name}」）：换个位置，或先停掉那一条": "A sticky bar (“{name}”) is already running in the same position on this page. Choose another position, or stop that one first",
 };
 export default dict;

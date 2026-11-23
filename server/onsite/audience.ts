@@ -28,6 +28,8 @@ import type { LoadedProfile } from "../integrations/ptengine/profiles.ts";
 const sysCtx = (workspaceId: string): Context => ({ workspaceId, userId: "", role: "owner", system: true });
 const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
 const SYNC_WINDOW_MS = 60_000;
+/** 画像推荐人群：每人每份企划 10 分钟最多 20 次 */
+const SUGGEST_LIMIT = { n: 20, windowMs: 10 * 60_000 };
 
 type AudienceValue = { name?: string; rule?: string | null; site?: string; site_name?: string | null; segment_id?: string };
 const valueOf = (raw: string | null | undefined): AudienceValue => {
@@ -92,10 +94,10 @@ const itemOf = (ontologyId: string, x: { oid: string; v: AudienceValue }): Onsit
 
 /**
  * 这个档案的人群（GET /onsite-messages/audiences?profileId=…；新建对话框、换人群、Agent 共用）：档案 view 即可。
- * 先确保本体里有「人群」类型；一分钟内读过就直接用本体里的（fresh 也受同一个限流），否则以调用者身份读 Ptengine 的分群列表并同步。
+ * 先确保本体里有「人群」类型；同一档案一分钟内读过就直接用本体里的（没有绕过的办法），否则以调用者身份读 Ptengine 的分群列表并同步。
  * 读 Ptengine 没成功时照样列出本体里已有的，并带上原因（stale）。
  */
-export async function listProfileAudiences(ctx: Context, profileId: string, ui: Locale, o: { fresh?: boolean } = {}): Promise<OnsiteAudienceList> {
+export async function listProfileAudiences(ctx: Context, profileId: string, ui: Locale): Promise<OnsiteAudienceList> {
   const { loadProfile } = await import("../integrations/ptengine/profiles.ts");
   const p = await loadProfile(ctx, profileId, "view");
   const profile = { id: p.asset.id, name: p.asset.name, sid: p.row.sid };
@@ -103,8 +105,7 @@ export async function listProfileAudiences(ctx: Context, profileId: string, ui: 
   const t = (await publishedAudienceType(ctx.workspaceId))!;
   let stale: string | null = null;
   const rl = await rateLimit(`onsite-audiences:${p.asset.id}`, 1, SYNC_WINDOW_MS);
-  const have = await audienceObjects(ctx.workspaceId, t.ontologyId, p.row.sid);
-  if (rl.ok || (!have.length && o.fresh)) {
+  if (rl.ok) {
     if (p.row.status !== "connected" || !p.row.secret) stale = "ptengine_reconnect";
     else
       try {
@@ -158,10 +159,24 @@ export async function checkSegmentRef(ctx: Context, ref: OnsiteSegmentRef, sid: 
 export async function resolveAudience(workspaceId: string, a: OnsiteAudience, sid: string): Promise<{ ok: true; audience: ResolvedAudience } | { ok: false; code: string }> {
   if (a.source === "all") return { ok: true, audience: { kind: "all" } };
   if (a.source === "condition") return { ok: true, audience: { kind: "conditions", conditions: a.conditions } };
+  // 画像来源：画像要还在企划里（企划在回收站 / 不在了、画像被改名或删除 → 原因码，不按旧画像投）
+  if (a.source === "persona" && !(await personaExists(workspaceId, a.persona.planId, a.persona.name))) return { ok: false, code: "onsite_persona_missing" };
   const ref = a.segment;
   if (!ref) return { ok: false, code: "onsite_persona_unlinked" };
   const r = await resolveSegment(workspaceId, ref, sid);
   return r.ok ? { ok: true, audience: { kind: "group", groupId: r.groupId } } : { ok: false, code: r.code };
+}
+
+/** 企划（不在回收站）里还有没有这个画像（按库读，不按调用者权限——前提检查与发布都要判断这条本身还成不成立） */
+async function personaExists(workspaceId: string, planId: string, name: string): Promise<boolean> {
+  const { Assets, Plans } = await import("../db/entities.ts");
+  const a = await repo(Assets).findOne({ where: { id: planId, workspaceId }, select: { id: true, deletedAt: true } });
+  if (!a || a.deletedAt) return false;
+  const row = await repo(Plans).findOne({ where: { id: planId, workspaceId }, select: { id: true, draftSha: true } });
+  if (!row?.draftSha) return false;
+  const { getBlobText } = await import("../blobs/store.ts");
+  const { parseDraft } = await import("../../shared/plans/schema.ts");
+  return parseDraft(await getBlobText(workspaceId, row.draftSha)).messaging.personas.some((p) => p.name === name);
 }
 
 /** 冲突检查用的人群比较键（同一人群 = 同一个分群，或同一组条件，或都是全部访客） */
@@ -187,23 +202,16 @@ const suggestionSchema = z.object({
 export async function suggestPersonaAudiences(ctx: Context, input: { planId: string; persona: string; profileId: string }, ui: Locale): Promise<OnsitePersonaSuggestions> {
   const { loadPlan } = await import("../plans/service.ts");
   const plan = await loadPlan(ctx, input.planId, "view");
+  // 每次都调一次模型：按人 + 企划限流（10 分钟 20 次，跨节点）
+  const rl = await rateLimit(`onsite-suggest:${ctx.userId || ctx.apiKeyId || "anon"}:${plan.asset.id}`, SUGGEST_LIMIT.n, SUGGEST_LIMIT.windowMs);
+  if (!rl.ok) fail(429, "推荐得太频繁了，{n} 秒后再试", { n: rl.retryAfter }, { code: "onsite_suggest_throttled", details: { retryAfter: rl.retryAfter } });
   const persona = plan.draft.messaging.personas.find((p) => p.name === input.persona);
   if (!persona) fail(404, "企划里没有画像「{name}」：可能已被改名或删除，刷新后再选", { name: input.persona }, { code: "onsite_persona_not_found" });
   const list = await listProfileAudiences(ctx, input.profileId, ui);
   const linked = (plan.draft.personaAudiences ?? []).find((x) => x.persona === input.persona) ?? null;
-  if (!list.items.length) return { profile: list.profile, linked, segments: [], conditions: null, ontology: list.ontology, stale: list.stale };
+  // 档案里一个人群都没有时照样问：模型可以按画像给一组条件人群
   const { completeOnce } = await import("../engine/complete.ts");
-  const lines = list.items.map((s, i) => `${i + 1}. id=${s.ref.oid} | ${s.name}${s.rule ? ` | ${s.rule}` : ""}`).join("\n");
-  const analysis = persona!.analysis.map((a) => `- ${a.bullet}${a.point ? `: ${a.point}` : ""}${a.details ? ` — ${a.details.slice(0, 300)}` : ""}`).join("\n");
-  // i18n-ignore：给模型的指令（英文结构；回答语言跟用户界面）
-  const system = [
-    "You match a marketing persona to the website visitor segments of one site. Segments are judged by the analytics tool from visit behaviour.",
-    "Pick at most 3 segments whose visitors are most likely this persona (by the persona's job-to-be-done and situation vs. each segment's name and rule). Pick none if nothing fits.",
-    'If no segment fits well, you may propose visit conditions instead, using only these fields: {"field":"visitor","is":"new"|"returning"}, {"field":"source","op":"is"|"is_not","values":["ad"|"referral"|"search"|"social"|"ai_search"|"direct"]}, {"field":"utm_source"|"utm_medium"|"utm_campaign","op":"is"|"is_not"|"contains"|"not_contains","values":[...]}, {"field":"landing_page","op":"is"|"contains"|"starts_with"|"not_contains","values":[...]}, {"field":"device","values":["pc"|"mobile"|"tablet"]}.',
-    `Write each reason as one short sentence in ${ui === "ja" ? "Japanese" : ui === "en" ? "English" : "Simplified Chinese"} that cites the persona's job and the segment's rule. Never invent segment ids.`,
-    'Reply with JSON only: {"segments":[{"id":"<segment id>","reason":"..."}],"conditions":{"conditions":[...],"reason":"..."}|null}',
-  ].join("\n");
-  const user = `Persona: ${persona!.name}\n${analysis}\n\nSegments:\n${lines}`;
+  const { system, user } = personaSuggestPrompt(persona!, list.items, ui);
   let text = "";
   try {
     text = await completeOnce(ctx, { system, user }, { source: "plan_ai", sourceRef: `plan:${plan.asset.id}`, maxTokens: 800 });
@@ -211,16 +219,48 @@ export async function suggestPersonaAudiences(ctx: Context, input: { planId: str
     if ((e as { skip?: boolean })?.skip) fail(409, "工作空间还没有可用的模型，没法推荐人群：直接从列表里选一个", undefined, { code: "onsite_suggest_unavailable" });
     throw new ApiError(502, msg("推荐人群没成功，稍后重试，或直接从列表里选一个"), { code: "onsite_suggest_failed" });
   }
-  let parsed: z.infer<typeof suggestionSchema> | null = null;
-  try {
-    const m = text.match(/\{[\s\S]*\}/);
-    const r = suggestionSchema.safeParse(JSON.parse(m ? m[0] : text));
-    parsed = r.success ? r.data : null;
-  } catch {
-    parsed = null;
-  }
+  const parsed = parsePersonaSuggestion(text, list.items);
   if (!parsed) throw new ApiError(502, msg("推荐人群没成功，稍后重试，或直接从列表里选一个"), { code: "onsite_suggest_failed" });
-  const byOid = new Map(list.items.map((s) => [s.ref.oid, s]));
+  const { segments } = parsed;
+  return {
+    profile: list.profile,
+    linked,
+    segments,
+    conditions: parsed.conditions,
+    ontology: list.ontology,
+    stale: list.stale,
+  };
+}
+
+/** 画像推荐人群的提示词（真实模型小对照与线上同一份） */
+export function personaSuggestPrompt(persona: { name: string; analysis: { bullet: string; point?: string; details: string }[] }, items: OnsiteAudienceItem[], ui: Locale): { system: string; user: string } {
+  const lines = items.map((s, i) => `${i + 1}. id=${s.ref.oid} | ${s.name}${s.rule ? ` | ${s.rule}` : ""}`).join("\n");
+  const analysis = persona.analysis.map((a) => `- ${a.bullet}${a.point ? `: ${a.point}` : ""}${a.details ? ` — ${a.details.slice(0, 300)}` : ""}`).join("\n");
+  // i18n-ignore：给模型的指令（英文结构；回答语言跟用户界面）
+  const system = [
+    "You match a marketing persona to the website visitor segments of one site. A segment is a group of visitors the analytics tool picks from their visit behaviour; the rule text says how.",
+    "Pick at most 3 segments whose visitors are most likely this persona: compare the persona's job-to-be-done and situation with each segment's name and rule. Only pick a segment when its name or rule clearly relates to the persona; pick none if nothing fits — an empty list is a good answer.",
+    'When no segment fits, propose visit conditions instead (otherwise set "conditions" to null). Use only these fields, all ANDed: {"field":"visitor","is":"new"|"returning"}, {"field":"source","op":"is"|"is_not","values":["ad"|"referral"|"search"|"social"|"ai_search"|"direct"]}, {"field":"utm_source"|"utm_medium"|"utm_campaign","op":"is"|"is_not"|"contains"|"not_contains","values":[...]}, {"field":"landing_page","op":"is"|"contains"|"starts_with"|"not_contains","values":["full https URL or path fragment"]}, {"field":"device","values":["pc"|"mobile"|"tablet"]}, {"field":"country","op":"is"|"is_not","values":["English country name as the analytics tool stores it, e.g. Japan, United Kingdom"]}. Only use conditions the persona text supports; do not invent UTM values or URLs that are not in the persona.',
+    `Write each reason as one short sentence in ${ui === "ja" ? "Japanese" : ui === "en" ? "English" : "Simplified Chinese"} that cites the persona's job and the segment's name or rule (or, for conditions, why they describe the persona). Never invent segment ids; copy them exactly.`,
+    'Reply with JSON only: {"segments":[{"id":"<segment id>","reason":"..."}],"conditions":{"conditions":[...],"reason":"..."}|null}',
+  ].join("\n");
+  return { system, user: `Persona: ${persona.name}\n${analysis}\n\nSegments:\n${lines}` };
+}
+
+/** 读模型的回答：只收列表里的编号（去重、最多 3 个）、过 schema 的条件；读不出 null */
+export function parsePersonaSuggestion(text: string, items: OnsiteAudienceItem[]): { segments: (OnsiteAudienceItem & { reason: string })[]; conditions: { conditions: OnsiteCondition[]; reason: string } | null } | null {
+  const a = text.indexOf("{");
+  const b = text.lastIndexOf("}");
+  if (a < 0 || b <= a) return null;
+  let parsed: z.infer<typeof suggestionSchema>;
+  try {
+    const r = suggestionSchema.safeParse(JSON.parse(text.slice(a, b + 1)));
+    if (!r.success) return null;
+    parsed = r.data;
+  } catch {
+    return null;
+  }
+  const byOid = new Map(items.map((s) => [s.ref.oid, s]));
   const seen = new Set<string>();
   const segments = parsed.segments.flatMap((x) => {
     const s = byOid.get(x.id);
@@ -229,12 +269,43 @@ export async function suggestPersonaAudiences(ctx: Context, input: { planId: str
     return [{ ...s, reason: x.reason }];
   });
   const cond = parsed.conditions ? conditionsSchema.safeParse(parsed.conditions.conditions) : null;
-  return {
-    profile: list.profile,
-    linked,
-    segments,
-    conditions: cond?.success ? { conditions: cond.data as OnsiteCondition[], reason: parsed.conditions!.reason } : null,
-    ontology: list.ontology,
-    stale: list.stale,
-  };
+  return { segments, conditions: cond?.success ? { conditions: cond.data as OnsiteCondition[], reason: parsed.conditions!.reason } : null };
+}
+
+// ── 画像关联变了：跟着走的站内触达草稿一起改 ─────────────────────────────
+
+type Ref = { ontologyId: string; oid: string };
+const sameRef = (a: Ref | null | undefined, b: Ref | null | undefined) => (a ?? null) === (b ?? null) || (!!a && !!b && a.oid === b.oid && a.ontologyId === b.ontologyId);
+
+/**
+ * 画像 persona 的关联从 from 变成 to：这份企划、这个画像出发、还在草稿 / 已停止、而且人群正是「跟着画像关联」的（现在的人群 = from，或还没选）那几条，
+ * 人群改成 to（to 不属于这条的档案时回到还没选）。自己另选过人群的不动；投放中的不动（改投放中的人群要走更新投放卡）。返回改了的几条。
+ */
+export async function syncPersonaRows(workspaceId: string, planId: string, persona: string, from: Ref | null, to: Ref | null, o: { except?: string } = {}): Promise<string[]> {
+  const { OnsiteMessages } = await import("../db/entities.ts");
+  const { In } = await import("typeorm");
+  const { parseAudience } = await import("../../shared/onsite/schema.ts");
+  const rows = await repo(OnsiteMessages).find({ where: { workspaceId, status: In(["draft", "stopped"]) }, select: { id: true, sid: true, audience: true, updatedAt: true } });
+  const out: string[] = [];
+  for (const r of rows) {
+    if (r.id === o.except) continue;
+    const a = parseAudience(r.audience);
+    if (!a || a.source !== "persona" || a.persona.planId !== planId || a.persona.name !== persona) continue;
+    if (a.segment && !sameRef(a.segment, from)) continue;
+    const next = to && (await resolveSegment(workspaceId, to, r.sid)).ok ? to : null;
+    if (sameRef(a.segment, next)) continue;
+    const w = await repo(OnsiteMessages).update({ id: r.id, workspaceId, updatedAt: r.updatedAt, status: In(["draft", "stopped"]) } as never, { audience: JSON.stringify({ ...a, segment: next }), updatedAt: Date.now() });
+    if (w.affected) out.push(r.id);
+  }
+  return out;
+}
+
+/** 企划的画像关联整体从 before 变成 after（撤回企划修订时）：逐个变了的画像同步 */
+export async function syncPersonaLinks(workspaceId: string, planId: string, before: { persona: string; segment: Ref }[], after: { persona: string; segment: Ref }[]): Promise<void> {
+  const names = new Set([...before, ...after].map((x) => x.persona));
+  for (const name of names) {
+    const a = before.find((x) => x.persona === name)?.segment ?? null;
+    const b = after.find((x) => x.persona === name)?.segment ?? null;
+    if (!sameRef(a, b)) await syncPersonaRows(workspaceId, planId, name, a, b);
+  }
 }

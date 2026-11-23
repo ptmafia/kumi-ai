@@ -36,7 +36,7 @@ import {
   type OnsiteStatus,
   type OnsiteTarget,
 } from "../../shared/onsite/schema.ts";
-import { defaultRules } from "../../shared/onsite/rules.ts";
+import { defaultRules, rulesProblem, type OnsiteRules } from "../../shared/onsite/rules.ts";
 import type { OnsiteError, OnsiteProfileFor, OnsiteSummary, OnsiteView } from "../../shared/onsite/api.ts";
 
 const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
@@ -196,7 +196,7 @@ export async function onsiteProfileFor(ctx: Context, target: OnsiteTarget): Prom
 // ── 建草稿 ───────────────────────────────────────────────
 
 /** 起点的引用核对：本体人群对象存在、所在本体看得到；企划画像在企划里、企划看得到 */
-async function checkedStart(ctx: Context, input: CreateOnsiteInput): Promise<{ audience: OnsiteAudience; personaRef: OnsitePersonaRef | null; label: string | null }> {
+async function checkedStart(ctx: Context, input: CreateOnsiteInput, cache: DraftCache = {}): Promise<{ audience: OnsiteAudience; personaRef: OnsitePersonaRef | null; label: string | null }> {
   if (input.start === "sentence") {
     if (!input.brief) fail(400, "一句话起点要写一句「想对谁、在什么时候、说什么」", undefined, { code: "onsite_brief_required" });
     if (input.ref) fail(400, "一句话起点不带人群或画像", undefined, { code: "onsite_ref_mismatch" });
@@ -214,7 +214,8 @@ async function checkedStart(ctx: Context, input: CreateOnsiteInput): Promise<{ a
   const r = personaRefSchema.safeParse(input.ref);
   if (!r.success) fail(400, "从企划画像出发要选一个画像", undefined, { code: "onsite_ref_mismatch" });
   const { loadPlan } = await import("../plans/service.ts");
-  const plan = await loadPlan(ctx, r.data!.planId, "view");
+  // 批量建时企划只读一次（cache.plan，事务外读好）
+  const plan = cache.plan && cache.plan.asset.id === r.data!.planId ? cache.plan : await loadPlan(ctx, r.data!.planId, "view");
   if (!plan.draft.messaging.personas.some((p) => p.name === r.data!.name)) fail(404, "企划里没有画像「{name}」：可能已被改名或删除，刷新后再选", { name: r.data!.name }, { code: "onsite_persona_not_found" });
   const persona = { planId: plan.asset.id, name: r.data!.name };
   // 画像已经关联了人群：先带上（属于不属于这条的档案，推出档案后核对；不属于就当作还没关联）
@@ -233,15 +234,19 @@ async function audienceForProfile(workspaceId: string, a: OnsiteAudience, sid: s
   return a;
 }
 
+/** 批量建时事务外先读好的：企划（只读一次）、档案归属（同一个目标只推一次） */
+export type DraftCache = { plan?: import("../plans/service.ts").LoadedPlan; resolved?: Resolved };
+/** 核对完、算好的一条草稿（只差写库） */
+export type PreparedDraft = { name: string; summary: ReturnType<typeof summaryData>; row: Omit<OnsiteMessageRow, "id" | "workspaceId">; audit: Record<string, unknown> };
+
 /**
- * 建站内触达草稿（编辑者以上；对页面 / 档案 view；不调 Ptengine）：起点与引用核对 → 推档案（推不出要人选）→ 同一事务里建资产与明细。
- * 新建时人群 = 起点给的（一句话起点先按全部访客，AI 生成草稿时再改，Task 27）；规则只有页面；还没有创意（creativeRev 0）。
+ * 建草稿的全部核对与取值（读库 / 读对象存储都在这里，不写）：起点与引用核对 → 推档案（推不出要人选）→ 人群核对档案 → 默认规则（给了 start 时换成它）。
  */
-export async function createOnsiteDraft(ctx: Context, raw: CreateOnsiteInput, ui: Locale): Promise<OnsiteView> {
+export async function prepareOnsiteDraft(ctx: Context, raw: CreateOnsiteInput, ui: Locale, cache: DraftCache = {}, o: { start?: OnsiteRules["start"] } = {}): Promise<PreparedDraft> {
   await requireEditor(ctx);
   const input = createOnsiteSchema.parse(raw);
-  const start = await checkedStart(ctx, input);
-  const r = await profileFor(ctx, input.target);
+  const start = await checkedStart(ctx, input, cache);
+  const r = cache.resolved ?? (await profileFor(ctx, input.target));
   if (r.hidden) {
     if (r.pageId) fail(409, "这个页面所在的域名属于一个你看不到的 Ptengine 档案：请向档案的所有者要查看权限", undefined, { code: "onsite_profile_hidden", details: { target: "page" } });
     fail(409, "这个网址属于一个你看不到的 Ptengine 档案（它的域名或采集范围包含这个网址）：请向档案的所有者要查看权限", undefined, { code: "onsite_profile_hidden", details: { target: "url" } });
@@ -262,16 +267,20 @@ export async function createOnsiteDraft(ctx: Context, raw: CreateOnsiteInput, ui
   }
   const audience = await audienceForProfile(ctx.workspaceId, start.audience, profile!.sid);
   const form: OnsiteForm = input.form ?? "popup";
-  const rules = defaultRules(form, r.pageId ? [{ kind: "kumi_page", pageId: r.pageId }] : [{ kind: "url", match: "equals", value: r.siteUrl! }]);
+  const base = defaultRules(form, r.pageId ? [{ kind: "kumi_page", pageId: r.pageId }] : [{ kind: "url", match: "equals", value: r.siteUrl! }]);
+  const rules = o.start ? { ...base, start: o.start } : base;
+  if (o.start) {
+    const { rulesFail } = await import("./rules.ts");
+    const bad = rulesProblem(rules, form);
+    if (bad) rulesFail(bad.code, bad.params);
+  }
   const name = (input.name ?? (start.label ? translate(ui, msg("「{name}」的站内触达"), { name: start.label }) : input.start === "sentence" ? input.brief! : translate(ui, msg("站内触达草稿")))).slice(0, 200);
   const t = now();
-  let id = "";
-  await transaction(async () => {
-    const a = await createAsset(asUser(ctx), ONSITE_KIND, name, summaryData({ form, status: "draft", profileAssetId: profile!.id }));
-    id = a.id;
-    await repo(OnsiteMessages).insert({
-      id: a.id,
-      workspaceId: ctx.workspaceId,
+  return {
+    name,
+    summary: summaryData({ form, status: "draft", profileAssetId: profile!.id }),
+    audit: { start: input.start, profileAssetId: profile!.id, ...(r.pageId ? { pageId: r.pageId } : { siteUrl: r.siteUrl }) },
+    row: {
       profileAssetId: profile!.id,
       sid: profile!.sid,
       engageId: null,
@@ -298,9 +307,28 @@ export async function createOnsiteDraft(ctx: Context, raw: CreateOnsiteInput, ui
       updatedAt: t,
       publishedAt: null,
       stoppedAt: null,
-    });
+    } as Omit<OnsiteMessageRow, "id" | "workspaceId">,
+  };
+}
+
+/** 写一条核对好的草稿（只写库：资产 + 明细；调用方放进事务） */
+export async function insertOnsiteDraft(ctx: Context, d: PreparedDraft): Promise<string> {
+  const a = await createAsset(asUser(ctx), ONSITE_KIND, d.name, d.summary);
+  await repo(OnsiteMessages).insert({ id: a.id, workspaceId: ctx.workspaceId, ...d.row });
+  return a.id;
+}
+
+/**
+ * 建站内触达草稿（编辑者以上；对页面 / 档案 view；不调 Ptengine）：核对与取值（prepareOnsiteDraft）→ 同一事务里建资产与明细 → 审计。
+ * 新建时人群 = 起点给的（一句话起点先按全部访客，AI 生成草稿时再改，Task 27）；规则按形式给默认值；还没有创意（creativeRev 0）。
+ */
+export async function createOnsiteDraft(ctx: Context, raw: CreateOnsiteInput, ui: Locale): Promise<OnsiteView> {
+  const d = await prepareOnsiteDraft(ctx, raw, ui);
+  let id = "";
+  await transaction(async () => {
+    id = await insertOnsiteDraft(ctx, d);
   });
-  await audit(ctx, "onsite_message.create", id, { start: input.start, profileAssetId: profile!.id, ...(r.pageId ? { pageId: r.pageId } : { siteUrl: r.siteUrl }) }).catch(() => undefined);
+  await audit(ctx, "onsite_message.create", id, d.audit).catch(() => undefined);
   return onsiteView(ctx, id, ui);
 }
 

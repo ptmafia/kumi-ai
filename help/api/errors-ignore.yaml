@@ -355,3 +355,11 @@
   why: 投放规则翻译成 Ptengine 字段时的问题码（shared/onsite/rules.ts engageTargeting）：排期结束时间已过，由发布编排（Task 29）按步骤记在行上并给「改排期」，不是 HTTP 错误码
 - code: onsite_rules_page_unpublished
   why: 投放规则翻译成 Ptengine 字段时的问题码：规则里的 Kumi 页还没发布在客户域名上（前提检查先给 onsite_page_not_on_domain），由发布编排记在行上，不是 HTTP 错误码
+- code: onsite_persona_missing
+  why: 站内触达前提检查的原因码（OnsitePrereq.code）与人群解析结果：从画像出发的那个画像不在企划里了（改名 / 删除 / 企划进了回收站），界面给「换人群」，不是 HTTP 错误码
+- code: onsite_rules_bad_timezone
+  why: 投放规则翻译成 Ptengine 字段时的问题码（shared/onsite/rules.ts engageTargeting）：档案时区不是认得的 IANA 时区，由发布编排记在行上，不是 HTTP 错误码
+- code: onsite_v5_segment_unsupported
+  why: 5.0 人群节点的问题码（shared/onsite/rules.ts v5AudienceNode）：本体人群同步的是 4.0 分群编号，5.0 不能按分群投，由发布编排记在行上（PTENGINE_ONSITE_V5 默认关），不是 HTTP 错误码
+- code: onsite_v5_condition_unsupported
+  why: 5.0 人群节点的问题码：条件人群里有 5.0 没有对应比较符的条件（着陆页开头是），由发布编排记在行上，不是 HTTP 错误码

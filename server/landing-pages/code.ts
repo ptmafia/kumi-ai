@@ -443,19 +443,96 @@ async function forgetMany(ids: string[]): Promise<void> {
 
 // ── 客户域名上的 Ptengine 追踪代码（设计 2026-11-22-domains.md §3.3、§3.5）──────────
 
+/** 追踪代码地址的最大长度、<script 标签头的最大长度（找命中点附近时只往回看这么远：真实写法远小于它，也让每个命中点的工作量有上限） */
+const TAG_URL_MAX = 512;
+const TAG_HEAD_MAX = 1024;
+
+/** HTML 注释的区间 [开始, 结束)（indexOf 循环，线性）；没闭合的注释到结尾（浏览器同样把后面都当注释） */
+function commentRanges(code: string): [number, number][] {
+  const out: [number, number][] = [];
+  let i = code.indexOf("<!--");
+  while (i >= 0) {
+    const end = code.indexOf("-->", i + 4);
+    if (end < 0) {
+      out.push([i, code.length]);
+      break;
+    }
+    out.push([i, end + 3]);
+    i = code.indexOf("<!--", end + 3);
+  }
+  return out;
+}
+
+/** 位置在不在某个注释里（区间有序，二分） */
+function inRanges(ranges: [number, number][], pos: number): boolean {
+  let lo = 0;
+  let hi = ranges.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const [a, b] = ranges[mid]!;
+    if (pos < a) hi = mid - 1;
+    else if (pos >= b) lo = mid + 1;
+    else return true;
+  }
+  return false;
+}
+
+const isWord = (c: string | undefined) => !!c && /[A-Za-z0-9_]/.test(c);
+const isSpace = (c: string | undefined) => c === " " || c === "\t" || c === "\n" || c === "\r" || c === "\f";
+const isUrlStop = (c: string) => c === '"' || c === "'" || c === ">" || isSpace(c);
+
 /**
- * 这段代码里有没有同一个档案（sid）的 Ptengine 追踪代码（同 Ptengine track-events 的去重口径）：
- * 先去掉 HTML 注释（注释里提到不算），再认 <script … src=".../ptengine.../<sid>.js">（js.ptengine.jp / .com / 测试环境），
- * 以及旧版写法 _pt_sp_2.push('setAccount,<sid>')。
+ * 命中点 at（lower 里「/<sid>.js」的位置）是不是某个 <script … src="…ptengine…/<sid>.js"> 的地址：
+ * 往回找地址开头（遇到引号、空白、> 停，最多 TAG_URL_MAX），地址里要有 ptengine；地址前面是 src\s*=\s*["']?，src 前不是字母数字；
+ * 再往回 TAG_HEAD_MAX 内找最近的 <script，<script 后面不是字母数字，它与 src 之间没有 >。每一步都有上限，整体线性。
+ */
+function scriptSrcAt(lower: string, at: number): boolean {
+  let start = at;
+  const floor = Math.max(0, at - TAG_URL_MAX);
+  while (start > floor && !isUrlStop(lower[start - 1]!)) start--;
+  if (start > 0 && start === floor && !isUrlStop(lower[start - 1]!)) return false;
+  if (lower.slice(start, at).indexOf("ptengine") < 0) return false;
+  let k = start - 1;
+  if (lower[k] === '"' || lower[k] === "'") k--;
+  let n = 0;
+  while (k >= 0 && isSpace(lower[k]) && n++ < 64) k--;
+  if (lower[k] !== "=") return false;
+  k--;
+  n = 0;
+  while (k >= 0 && isSpace(lower[k]) && n++ < 64) k--;
+  if (k < 2 || lower.slice(k - 2, k + 1) !== "src" || isWord(lower[k - 3])) return false;
+  const headFrom = Math.max(0, k - 2 - TAG_HEAD_MAX);
+  const head = lower.slice(headFrom, k - 2);
+  const s = head.lastIndexOf("<script");
+  if (s < 0 || isWord(head[s + 7])) return false;
+  return head.indexOf(">", s) < 0;
+}
+
+/**
+ * 这段代码里有没有同一个档案（sid）的 Ptengine 追踪代码（同 Ptengine track-events 的去重口径）。代码标签与客户站检测（server/onsite/sitecheck.ts）共用：
+ * 两边都是用户给的内容，一律线性扫描、不用回溯正则（Task 28 评审 C1：原来的正则在病态输入上会灾难性回溯）。
+ *   ① <script … src=".../ptengine.../<sid>.js">（js.ptengine.jp / .com / 测试环境；大小写不敏感，.js 后面不能接字母数字）；
+ *   ② 旧版写法 _pt_sp_2.push('setAccount,<sid>')（setAccount\s*,\s*<sid>，sid 后面不能接字母数字）。
+ * 注释里的不算（注释区间用 indexOf 循环找，没闭合的注释到结尾）。
  */
 export function hasPtengineTag(code: string, sid: string): boolean {
-  const esc = sid.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  // i18n-ignore：结构 · HTML 注释（与语言无关）
-  const bare = code.replace(/<!--[\s\S]*?-->/g, "");
-  // i18n-ignore：结构 · 追踪代码的 <script src>（Ptengine 的 JS 主机 + /<sid>.js），与语言无关
-  if (new RegExp(`<script\\b[^>]*\\bsrc\\s*=\\s*["']?[^"'\\s>]*ptengine[^"'\\s>]*/${esc}\\.js\\b`, "i").test(bare)) return true;
-  // i18n-ignore：结构 · 旧版追踪代码的 setAccount,<sid>（与语言无关）
-  return new RegExp(`setAccount\\s*,\\s*${esc}(?![A-Za-z0-9_])`).test(bare);
+  if (!sid || !code) return false;
+  const comments = commentRanges(code);
+  const lower = code.toLowerCase();
+  const needle = `/${sid.toLowerCase()}.js`;
+  for (let i = lower.indexOf(needle); i >= 0; i = lower.indexOf(needle, i + 1)) {
+    if (isWord(lower[i + needle.length]) || inRanges(comments, i)) continue;
+    if (scriptSrcAt(lower, i)) return true;
+  }
+  for (let i = code.indexOf("setAccount"); i >= 0; i = code.indexOf("setAccount", i + 10)) {
+    let k = i + 10;
+    while (isSpace(code[k])) k++;
+    if (code[k] !== ",") continue;
+    k++;
+    while (isSpace(code[k])) k++;
+    if (code.startsWith(sid, k) && !isWord(code[k + sid.length]) && !inRanges(comments, i)) return true;
+  }
+  return false;
 }
 
 export type TrackingState = "injected" | "code_tag" | "none";

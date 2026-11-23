@@ -299,6 +299,12 @@ test("persona without link suggests and writes back undoable：画像没关联�
   assert.deepEqual(sg.body.segments.map((x: any) => [x.segmentId, x.reason]), [["ug-dry", "画像怕干、这群人反复看保湿乳没下单"]]);
   assert.deepEqual(sg.body.conditions, { conditions: [{ field: "visitor", is: "returning" }], reason: "回访的人" });
 
+  // 别的档案的人群不能关联到这条（先核对，这条与企划都不写）
+  const jpRef = (await audiences(jp.id)).items[0].ref;
+  const bad = await app.request("/onsite-messages/persona-link", "POST", { planId: pl.body.id, persona: "春季干燥", segment: jpRef, onsiteId: d.id });
+  assert.equal(bad.body.code, "onsite_segment_other_profile");
+  assert.equal("personaAudiences" in (await textOf()), false);
+  assert.equal(JSON.parse((await rowOf(d.id)).audience).segment, null);
   const revsBefore = (await app.request(`/plans/${pl.body.id}/revisions`)).body.revisions.length;
   const link = await app.request("/onsite-messages/persona-link", "POST", { planId: pl.body.id, persona: "春季干燥", segment: dry.ref, onsiteId: d.id });
   assert.equal(link.status, 200, link.text);
@@ -317,15 +323,36 @@ test("persona without link suggests and writes back undoable：画像没关联�
   assert.deepEqual(d2.audience.segment, dry.ref);
   // 再推荐：直接给已关联的
   assert.deepEqual((await app.request("/onsite-messages/persona-suggestions", "POST", { planId: pl.body.id, persona: "春季干燥", profileId: uk.id })).body.linked.segment, dry.ref);
-  // 撤回：回到关联之前
+  // 自己另选了人群的草稿不跟着画像关联走
+  const member = list.items.find((x: any) => x.segmentId === "ug-member").ref;
+  const d3 = await create({ start: "persona", ref: { planId: pl.body.id, name: "春季干燥" }, target: { url: "https://shop.brand-uk.com/" } });
+  assert.equal((await targeting(d3.id, { audience: { source: "persona", persona: { planId: pl.body.id, name: "春季干燥" }, segment: member } })).status, 200);
+  // 撤回：回到关联之前——企划关联没了，跟着关联走的两条草稿人群一起回到「还没选」，自己选过的不动
   const cur = (await app.request(`/plans/${pl.body.id}`)).body;
   const undo = await app.request(`/plans/${pl.body.id}/revisions/${revs[0].rev}/restore`, "POST", { baseRev: cur.draftRev });
   assert.equal(undo.status, 200, undo.text);
   assert.equal("personaAudiences" in (await textOf()), false);
-  // 别的档案的人群不能关联到这条
-  const jpRef = (await audiences(jp.id)).items[0].ref;
-  const bad = await app.request("/onsite-messages/persona-link", "POST", { planId: pl.body.id, persona: "春季干燥", segment: jpRef, onsiteId: d.id });
-  assert.equal(bad.body.code, "onsite_segment_other_profile");
+  assert.equal(JSON.parse((await rowOf(d.id)).audience).segment, null);
+  assert.equal(JSON.parse((await rowOf(d2.id)).audience).segment, null);
+  assert.deepEqual(JSON.parse((await rowOf(d3.id)).audience).segment, member);
+  fresh();
+  assert.equal((await prereq(d.id)).code, "onsite_persona_unlinked");
+  // 再关联（只关联画像、不带这条）：跟着走的草稿一起带上
+  const relink = await app.request("/onsite-messages/persona-link", "POST", { planId: pl.body.id, persona: "春季干燥", segment: dry.ref });
+  assert.equal(relink.body.changed, true);
+  assert.deepEqual(JSON.parse((await rowOf(d.id)).audience).segment, dry.ref);
+  assert.deepEqual(JSON.parse((await rowOf(d3.id)).audience).segment, member);
+  // 画像改名：前提检查给 onsite_persona_missing（不按旧画像投）
+  const cur2 = (await app.request(`/plans/${pl.body.id}`)).body;
+  await app.request(`/plans/${pl.body.id}/draft`, "PUT", { baseRev: cur2.draftRev, messaging: { ...cur2.draft.messaging, personas: cur2.draft.messaging.personas.map((x: any) => (x.name === "春季干燥" ? { ...x, name: "秋冬干燥" } : x)) } });
+  fresh();
+  assert.equal((await prereq(d.id)).code, "onsite_persona_missing");
+  // 推荐按人 + 企划限流
+  _resetRateLimitsForTests();
+  for (let k = 0; k < 20; k++) assert.equal((await app.request("/onsite-messages/persona-suggestions", "POST", { planId: pl.body.id, persona: "成分党", profileId: uk.id })).status, 200);
+  const tooMany = await app.request("/onsite-messages/persona-suggestions", "POST", { planId: pl.body.id, persona: "成分党", profileId: uk.id });
+  assert.equal(tooMany.status, 429);
+  assert.equal(tooMany.body.code, "onsite_suggest_throttled");
 });
 
 test("condition audience limited field set：条件人群只收新访客 / 回访、来源、UTM、着陆页、设备、国家 / 地区；翻译成 Ptengine 的 CONDITION 条目（多个条件之间「且」）", async () => {
@@ -359,8 +386,11 @@ test("condition audience limited field set：条件人群只收新访客 / 回�
   assert.ok((t.ok ? t.value.usergroups : []).every((u: any) => u.value.matchRange === "current_session"));
   // 5.0 节点同一组条件
   const v5 = RULES.v5AudienceNode({ kind: "conditions", conditions: conditions as any }) as any;
-  assert.deepEqual(v5.segmentDefinition.conditions[0], { fieldCategory: "visitProperty", field: "pt:visitUserType", operator: "equal", value: ["1"], timeRange: { key: "current_session" } });
-  assert.equal(RULES.v5AudienceNode({ kind: "conditions", conditions: [{ field: "landing_page", op: "starts_with", values: ["https://a.com/"] }] }), null);
+  assert.deepEqual(v5.node.segmentDefinition.conditions[0], { fieldCategory: "visitProperty", field: "pt:visitUserType", operator: "equal", value: ["1"], timeRange: { key: "current_session" } });
+  assert.deepEqual(RULES.v5AudienceNode({ kind: "conditions", conditions: [{ field: "landing_page", op: "starts_with", values: ["https://a.com/"] }] }), { ok: false, problem: { code: "onsite_v5_condition_unsupported", params: { field: "landing_page" } } });
+  // 5.0 的分群编号与 4.0 不是同一套：按分群投一律翻不了（不静默误投）；全部访客照常
+  assert.deepEqual(RULES.v5AudienceNode({ kind: "group", groupId: "ug-returning" }), { ok: false, problem: { code: "onsite_v5_segment_unsupported" } });
+  assert.equal((RULES.v5AudienceNode({ kind: "all" }) as any).node.userSegmentId, "");
   // 套餐不含按人群投放时：前提检查给原因（可改成全部访客）
   await repo(OnsiteMessages).update({ id: d.id }, { siteCheck: "found", siteCheckedAt: Date.now() });
   backend.packages.set(uk.sid, { useCampaignUserGroupAndSession: false });
@@ -432,6 +462,8 @@ test("rules translate to ptengine fields：页面（等于 / 包含 / 开头是 
   assert.equal(no(R0({ pages: [{ kind: "kumi_page", pageId: "landing_page_x" }, { kind: "url", match: "contains", value: "/a" }] })).problem.code, "onsite_rules_mixed_pages");
   assert.equal(no(R0({ start: { kind: "page_event", event: { type: "click", elementId: "cta" } } })).problem.code, "onsite_rules_page_event_site");
   assert.equal(no(R0({ placement: "top" })).problem.code, "onsite_rules_placement");
+  // 档案时区读坏了：给原因码，不抛错
+  assert.deepEqual(no(R0({ schedule: { start: "2026-12-01T09:00", end: null } }), { ...env(), timeZone: "Not/AZone" }).problem, { code: "onsite_rules_bad_timezone", params: { value: "Not/AZone" } });
   // 设备
   assert.deepEqual(T(R0()).terminals, [{ type: 2, status: 1 }, { type: 1, status: 1 }]);
   assert.deepEqual(T(R0({ device: "pc" })).terminals, [{ type: 2, status: 1 }, { type: 1, status: 0 }]);
@@ -511,9 +543,13 @@ test("conflict warn popup and block sticky same slot：同页同人群已有投�
   const pp = await prereq(p2.id);
   assert.equal(pp.ok, true, "弹窗冲突只提醒");
   assert.equal(pp.conflicts.length, 1);
-  // 人群不同就不提醒
+  // 人群不同，但那条是全部访客（包含这群人）：同样提醒
   const r2 = await targeting(p2.id, { audience: { source: "condition", conditions: [{ field: "visitor", is: "returning" }] } });
-  assert.deepEqual(r2.body.conflicts, []);
+  assert.deepEqual(r2.body.conflicts, [{ kind: "popup_overlapping_audience", level: "warn", with: { id: p1.id, name: "常见问题弹窗" } }]);
+  // 两边都是不同的具体人群：不提醒
+  await repo(OnsiteMessages).update({ id: p1.id }, { audience: JSON.stringify({ source: "condition", conditions: [{ field: "visitor", is: "new" }] }) });
+  assert.deepEqual((await targeting(p2.id, { rules: (await app.request(`/onsite-messages/${p2.id}`)).body.rules })).body.conflicts, []);
+  await repo(OnsiteMessages).update({ id: p1.id }, { audience: JSON.stringify({ source: "all" }) });
   // 别的页面不算
   const elsewhere = await create({ start: "sentence", brief: "x", target: { url: "https://shop.brand-uk.com/other" }, form: "sticky_bar" });
   assert.deepEqual((await targeting(elsewhere.id, { rules: elsewhere.rules })).body.conflicts, []);
@@ -526,11 +562,19 @@ test("conflict warn popup and block sticky same slot：同页同人群已有投�
   const ps = await prereq(s2.id);
   assert.equal(ps.code, "onsite_sticky_slot_taken");
   assert.deepEqual(kinds(ps), ["change_placement"]);
+  // 发布编排在转进发布中后复查占位（两条同时发布时都会被拦）
+  await assert.rejects(SR.assertNoBlockingConflict(ws, s2.id), (e: any) => e.code === "onsite_sticky_slot_taken");
+  // 规则里客户站地址的主机名要在档案采集范围里
+  const off = await targeting(s2.id, { rules: { ...s2.rules, pages: [{ kind: "url", match: "starts_with", value: "https://elsewhere.example.org/" }] } });
+  assert.equal(off.status, 400, off.text);
+  assert.equal(off.body.code, "onsite_rules_host_not_covered");
+  assert.equal(off.body.details.host, "elsewhere.example.org");
   // 放到底部
   const moved = await targeting(s2.id, { rules: { ...s2.rules, placement: "bottom" } });
   assert.deepEqual(moved.body.conflicts, []);
   fresh();
   assert.equal((await prereq(s2.id)).ok, true);
+  await SR.assertNoBlockingConflict(ws, s2.id);
   // 投放中的不能直接改（走更新投放卡）
   const liveEdit = await targeting(p1.id, { rules: p1.rules });
   assert.equal(liveEdit.status, 409);
@@ -620,4 +664,58 @@ test("persona batch creates one per persona：企划里给所有画像各建一�
   const pe = await app.request("/onsite-messages/personas", "POST", { planId: pl.body.id, personas: ["换季敏感"], target: { url: "https://shop.brand-uk.com/" }, start: { kind: "page_event", event: { type: "form_idle", seconds: 20 } } });
   assert.equal(pe.body.code, "onsite_rules_page_event_site");
   assert.equal(await count(), n0 + 3);
+});
+
+test("tracking tag scan is linear：代码标签与客户站共用的追踪代码识别不用回溯正则；识别口径不变（注释里的不算、别的档案不算、旧写法）；各类病态输入都在 100ms 内", async () => {
+  const { hasPtengineTag } = await import("../server/landing-pages/code.ts");
+  const sid = "sab1";
+  const yes = [
+    `<script src="https://js.ptengine.jp/sab1.js"></script>`,
+    `<SCRIPT async SRC='https://devjs.ptengine.com/SAB1.js'></SCRIPT>`,
+    `<script type="text/javascript" src = https://js.ptengine.com/sab1.js></script>`,
+    `<!-- a --><script src="https://js.ptengine.jp/sab1.js"></script>`,
+    `<script>window._pt_sp_2=[];_pt_sp_2.push('setAccount,sab1');</script>`,
+    `<script>_pt_sp_2.push('setAccount , sab1')</script>`,
+  ];
+  const no = [
+    `<!-- <script src="https://js.ptengine.jp/sab1.js"></script> -->`,
+    `<!-- 没闭合的注释 <script src="https://js.ptengine.jp/sab1.js"></script>`,
+    `<p>https://js.ptengine.jp/sab1.js</p>`,
+    `<script src="https://js.ptengine.jp/sab12.js"></script>`,
+    `<script src="https://cdn.example.com/sab1.js"></script>`,
+    `<scripts src="https://js.ptengine.jp/sab1.js"></scripts>`,
+    `<script><p data-src="x"> https://js.ptengine.jp/sab1.js</script>`,
+    `<script>_pt_sp_2.push('setAccount,sab12');</script>`,
+    `<!-- setAccount,sab1 -->`,
+  ];
+  for (const c of yes) assert.equal(hasPtengineTag(c, sid), true, c);
+  for (const c of no) assert.equal(hasPtengineTag(c, sid), false, c);
+  const N = 256 * 1024;
+  const cases: Record<string, string> = {
+    "<script 不闭合": "<script " + "a".repeat(N),
+    "src= 重复": "<script " + "src=".repeat(N / 4),
+    "ptengine 重复": "<script src=" + "ptengine".repeat(N / 8),
+    "命中点密集": "<script src=https://js.ptengine.jp" + "/sab1.js".repeat(N / 8),
+    "命中点 + 长地址": ("x".repeat(600) + "/sab1.js ").repeat(N / 610),
+    "注释开头重复": "<!--".repeat(N / 4) + `<script src="https://js.ptengine.jp/sab1.js">`,
+    "注释成对重复": "<!---->".repeat(N / 7) + "/sab1.js",
+    "setAccount 重复": "setAccount".repeat(N / 10),
+    "setAccount + 空白": ("setAccount" + " ".repeat(200) + ",").repeat(N / 211),
+    "引号与空白交错": "<script src='\" ".repeat(N / 15),
+  };
+  for (const [name, input] of Object.entries(cases)) {
+    const t0 = performance.now();
+    hasPtengineTag(input, sid);
+    const ms = performance.now() - t0;
+    assert.ok(ms <= 100, `${name}: ${ms.toFixed(1)}ms`);
+  }
+  // 客户站只扫前 256KB
+  const { trackingInHtml } = await import("../server/onsite/sitecheck.ts");
+  const late = "x".repeat(300 * 1024) + `<script src="https://js.ptengine.jp/sab1.js"></script>`;
+  assert.equal((await trackingInHtml(late, sid)).found, false);
+});
+
+test("private addresses include 6to4 and Teredo：IPv6 只放行全球单播，文档段、6to4（2002::/16）、Teredo（2001:0::/32）都按内网拒绝", () => {
+  for (const a of ["2002:0a00:0001::1", "2002::1", "2001:0:4136:e378::1", "2001:0000:4136::1", "2001::1", "2001:db8::1", "::1", "fe80::1", "fc00::1", "127.0.0.1", "10.0.0.1"]) assert.equal(NET.isPrivateAddress(a), true, a);
+  for (const a of ["2001:4860:4860::8888", "2606:4700::1111", "8.8.8.8"]) assert.equal(NET.isPrivateAddress(a), false, a);
 });

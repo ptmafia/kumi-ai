@@ -132,7 +132,8 @@ export async function saveCardToOntology(ctx: Context, planId: string, card: Sav
 /**
  * 给画像关联 / 取消关联本体里的「人群」（站内触达采用推荐时、人在画像卡上改时）：一笔企划修订（可撤回：/plans/:id/revisions/:rev/restore 或编辑器 ⌘Z）。
  * 条件写（企划修订号）；画像要在企划里。segment 为 null = 取消关联。人群对象的核对（是人群、属于哪个档案）由调用方做（server/onsite/audience.ts）。
- * 返回新的修订号；已经是这个关联时不写（返回原修订号，changed false）。
+ * 返回新的修订号与原来的关联；已经是这个关联时不写（返回原修订号，changed false）。
+ * 跟着画像关联走的站内触达草稿（server/onsite/audience.ts syncPersonaRows）由调用方同步；撤回企划修订时 restoreRevision 同样同步。
  */
 export async function linkPersonaAudience(
   ctx: Context,
@@ -140,15 +141,16 @@ export async function linkPersonaAudience(
   input: { persona: string; segment: { ontologyId: string; oid: string } | null; name: string },
   ui: Locale,
   source: "user" | "ai" = "user",
-): Promise<{ rev: number; changed: boolean }> {
+): Promise<{ rev: number; changed: boolean; before: { ontologyId: string; oid: string } | null }> {
   const { writeDraft } = await import("./service.ts");
   const { recordRevision } = await import("../modules/revisions.ts");
   const p = await loadPlan(ctx, planId, "edit");
   if (!p.draft.messaging.personas.some((x) => x.name === input.persona)) fail(404, "企划里没有画像「{name}」：可能已被改名或删除，刷新后再选", { name: input.persona }, { code: "onsite_persona_not_found" });
   const cur = p.draft.personaAudiences ?? [];
   const had = cur.find((x) => x.persona === input.persona) ?? null;
-  if (had?.segment.oid === input.segment?.oid && had?.segment.ontologyId === input.segment?.ontologyId) return { rev: p.row.draftRev, changed: false };
-  if (!had && !input.segment) return { rev: p.row.draftRev, changed: false };
+  const before = had?.segment ?? null;
+  if (had?.segment.oid === input.segment?.oid && had?.segment.ontologyId === input.segment?.ontologyId) return { rev: p.row.draftRev, changed: false, before };
+  if (!had && !input.segment) return { rev: p.row.draftRev, changed: false, before };
   const rest = cur.filter((x) => x.persona !== input.persona);
   const next = input.segment ? [...rest, { persona: input.persona, segment: input.segment, name: input.name.slice(0, 200) }] : rest;
   const draft = { ...p.draft, personaAudiences: next.length ? next : undefined };
@@ -158,5 +160,5 @@ export async function linkPersonaAudience(
     ? translate(ui, msg("画像「{persona}」关联人群「{name}」"), { persona: input.persona, name: input.name })
     : translate(ui, msg("画像「{persona}」取消关联人群"), { persona: input.persona });
   await recordRevision(ctx, { assetId: p.row.id, rev, label, source, snapshot: p.text });
-  return { rev, changed: true };
+  return { rev, changed: true, before };
 }

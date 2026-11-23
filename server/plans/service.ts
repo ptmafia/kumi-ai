@@ -253,6 +253,9 @@ export async function restoreRevision(ctx: Context, id: string, rev: number, bas
   if (!r) fail(404, "这一笔修订找不到了（只保留最近 50 笔）", undefined, { code: "revision_missing" });
   const draft = { ...parseDraft(await revisionSnapshot(r!)), handoffs: p.draft.handoffs };
   const newRev = await writeDraft(ctx, p.row.id, baseRev, draft);
+  // 画像 ↔ 人群的关联变了：跟着关联走的站内触达草稿一起回去（server/onsite/audience.ts）
+  const { syncPersonaLinks } = await import("../onsite/audience.ts");
+  await syncPersonaLinks(ctx.workspaceId, p.row.id, p.draft.personaAudiences ?? [], draft.personaAudiences ?? []);
   await recordRevision(ctx, { assetId: p.row.id, rev: newRev, label: translate(ui, msg("回到「{label}」之前"), { label: r!.label }), source: "user", snapshot: p.text, ...(chain ? { restoredFrom: rev } : {}) });
   return { rev: newRev, draft };
 }

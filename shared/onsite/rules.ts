@@ -344,8 +344,19 @@ function stopOf(r: OnsiteRules): TriggerItem[] {
 
 const WEEK = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 
+/** 是不是 Intl 认得的 IANA 时区（档案时区读坏了时翻译给原因码，而不是抛错） */
+export function validTimeZone(tz: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: tz });
+    return !!tz;
+  } catch {
+    return false;
+  }
+}
+
 function scheduleOf(r: OnsiteRules, env: EngageEnv): { schedule: unknown[]; startsLater: boolean } | { problem: RulesProblem } {
   const tz = env.timeZone;
+  if (!validTimeZone(tz)) return { problem: { code: "onsite_rules_bad_timezone", params: { value: String(tz).slice(0, 64) } } };
   const startAt = r.schedule.start ? localToInstant(r.schedule.start, tz) : null;
   const endAt = r.schedule.end ? localToInstant(r.schedule.end, tz) : null;
   if (endAt !== null && endAt <= env.now) return { problem: { code: "onsite_rules_end_passed" } };
@@ -409,13 +420,14 @@ export function engageTargeting(r: OnsiteRules, form: OnsiteForm, audience: Reso
 
 /**
  * 5.0 assemble 的人群节点（backend engagev5/assemble-tool.service.ts:128-167 buildUsergroups：userSegmentId / segmentDefinition 二选一）。
- * 注意：5.0 的分群编号指 user_segment 表，与 4.0 的 usergroup 表不是同一套——PTENGINE_ONSITE_V5 打开前，本体人群要同步 5.0 的分群（userSegments）。
- * 「着陆页开头是」5.0 没有对应的比较符：翻不了返回 null（发布编排给原因码）。
+ * 5.0 的分群编号指 user_segment 表，与 4.0 的 usergroup 表不是同一套：本体「人群」现在同步的是 4.0 的分群，拿它当 userSegmentId 会投给别的人群或投不出去——
+ * 所以按分群投放一律翻不了（onsite_v5_segment_unsupported，发布编排记到行上、绝不静默误投）；PTENGINE_ONSITE_V5 打开前要先同步 5.0 的分群（userSegments，上线清单）。
+ * 「着陆页开头是」5.0 没有对应的比较符：onsite_v5_condition_unsupported。
  */
-export function v5AudienceNode(a: ResolvedAudience): Record<string, unknown> | null {
+export function v5AudienceNode(a: ResolvedAudience): { ok: true; node: Record<string, unknown> } | { ok: false; problem: RulesProblem } {
   const node = (extra: Record<string, unknown>) => ({ node: "audience", segmentDefinition: { logic: "and", conditions: [] }, reach: 0, summary: "", userSegmentDescription: "", userSegmentId: "", ...extra });
-  if (a.kind === "all") return node({});
-  if (a.kind === "group") return node({ userSegmentId: a.groupId });
+  if (a.kind === "all") return { ok: true, node: node({}) };
+  if (a.kind === "group") return { ok: false, problem: { code: "onsite_v5_segment_unsupported" } };
   const OP: Record<string, string> = { is: "equal", is_not: "notEqual", contains: "contain", not_contains: "notContain" };
   const FIELD: Record<ConditionField, string> = {
     visitor: "pt:visitUserType",
@@ -430,18 +442,24 @@ export function v5AudienceNode(a: ResolvedAudience): Record<string, unknown> | n
   const conditions: Record<string, unknown>[] = [];
   for (const c of a.conditions) {
     const op = c.field === "visitor" || c.field === "device" ? "equal" : OP[c.op];
-    if (!op) return null;
+    if (!op) return { ok: false, problem: { code: "onsite_v5_condition_unsupported", params: { field: c.field } } };
     const value = c.field === "visitor" ? [c.is === "new" ? "1" : "0"] : c.field === "device" ? c.values.map((v) => (v === "mobile" ? "phone" : v)) : c.field === "source" ? c.values.map((v) => SOURCE_TO_PT[v]) : [...c.values];
     conditions.push({ fieldCategory: "visitProperty", field: FIELD[c.field], operator: op, value, timeRange: { key: "current_session" } });
   }
-  return node({ segmentDefinition: { logic: "and", conditions } });
+  return { ok: true, node: node({ segmentDefinition: { logic: "and", conditions } }) };
 }
 
 // ── 冲突检查 ─────────────────────────────────────────────────────────
 
 /** 参与冲突比较的一条（服务端从库里读出来：已经解析出 Kumi 页的地址、人群的比较键） */
 export type ConflictItem = { id: string; name: string; form: OnsiteForm; placement: OnsitePlacement; pages: OnsitePageRule[]; exclude: string[]; pageUrls: Record<string, string | null>; audienceKey: string };
-export type OnsiteConflict = { kind: "popup_same_audience"; level: "warn"; with: { id: string; name: string } } | { kind: "sticky_same_slot"; level: "block"; with: { id: string; name: string } };
+/**
+ * popup_same_audience 同页同人群的弹窗（提醒）；popup_overlapping_audience 同页、一边是全部访客（另一边的人群全被它包含，同一次访问里可能都出现；提醒）；
+ * sticky_same_slot 同页同位置的悬浮条（阻止）。
+ */
+export type OnsiteConflict =
+  | { kind: "popup_same_audience" | "popup_overlapping_audience"; level: "warn"; with: { id: string; name: string } }
+  | { kind: "sticky_same_slot"; level: "block"; with: { id: string; name: string } };
 
 const norm = (u: string) => exactPageUrl(u.trim()).replace(/^(https?:\/\/)www\./i, "$1").replace(/\/+$/, "").toLowerCase();
 
@@ -465,7 +483,7 @@ function pagesOverlap(a: ConflictItem, b: ConflictItem): boolean {
 
 /**
  * 这条与已经在投放（投放中 / 已排期 / 发布中 / 更新中）的几条冲不冲突：
- *   同一页、同一人群已有弹窗 → 提醒（可能在同一次访问里都出现）；同一页、同一位置已有悬浮条 → 阻止（同一位置只能有一条）。
+ *   同一页、同一人群已有弹窗，或一边是全部访客 → 提醒（可能在同一次访问里都出现）；同一页、同一位置已有悬浮条 → 阻止（同一位置只能有一条）。
  */
 export function onsiteConflicts(me: ConflictItem, others: ConflictItem[]): OnsiteConflict[] {
   const out: OnsiteConflict[] = [];
@@ -473,6 +491,7 @@ export function onsiteConflicts(me: ConflictItem, others: ConflictItem[]): Onsit
     if (o.id === me.id || !pagesOverlap(me, o)) continue;
     if (me.form === "sticky_bar" && o.form === "sticky_bar" && me.placement === o.placement) out.push({ kind: "sticky_same_slot", level: "block", with: { id: o.id, name: o.name } });
     else if (me.form === "popup" && o.form === "popup" && me.audienceKey === o.audienceKey) out.push({ kind: "popup_same_audience", level: "warn", with: { id: o.id, name: o.name } });
+    else if (me.form === "popup" && o.form === "popup" && (me.audienceKey === "all" || o.audienceKey === "all")) out.push({ kind: "popup_overlapping_audience", level: "warn", with: { id: o.id, name: o.name } });
   }
   return out;
 }

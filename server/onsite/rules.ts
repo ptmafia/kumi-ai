@@ -11,7 +11,7 @@
  */
 import { In } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { Assets, LandingPages, OnsiteMessages, PtengineProfiles, type OnsiteMessageRow } from "../db/entities.ts";
+import { Assets, Domains, LandingPages, OnsiteMessages, PtengineProfiles, type OnsiteMessageRow } from "../db/entities.ts";
 import { audit, fail, now, transaction, type Context } from "../store";
 import type { Locale } from "../../shared/i18n/index.ts";
 import { ONSITE_LIVE, jsonOfRow, parseAudience, type OnsiteAudience, type OnsiteForm, type OnsiteStatus } from "../../shared/onsite/schema.ts";
@@ -28,13 +28,13 @@ import {
   type TranslateResult,
 } from "../../shared/onsite/rules.ts";
 import type { OnsitePersonaBatchInput, OnsiteTargetingInput, OnsiteTargetingResult, OnsiteView } from "../../shared/onsite/api.ts";
-import { createOnsiteDraft, loadOnsite, normalizeSiteUrl, onsiteView } from "./service.ts";
+import { insertOnsiteDraft, loadOnsite, normalizeSiteUrl, onsiteView, prepareOnsiteDraft, profileFor, type PreparedDraft } from "./service.ts";
 import { audienceKey, checkSegmentRef, resolveAudience } from "./audience.ts";
 
 /** 能直接改人群 / 规则的状态（不影响访客） */
 const EDITABLE: OnsiteStatus[] = ["draft", "stopped"];
 
-function rulesFail(code: string, params?: Record<string, string | number>): never {
+export function rulesFail(code: string, params?: Record<string, string | number>): never {
   switch (code) {
     case "onsite_rules_mixed_pages":
       fail(400, "一条站内触达只投一种页面：全是 Kumi 落地页，或全是客户站地址", undefined, { code: "onsite_rules_mixed_pages" });
@@ -73,11 +73,15 @@ export async function checkTargeting(ctx: Context, row: OnsiteMessageRow, input:
     if (pages.length) Object.assign(patch, { siteUrl: null, siteCheck: null, siteCheckedAt: null });
   }
   const kumi = input.rules ? kumiPagesOf(input.rules).length > 0 : jsonOfRow<string[]>(row.pageRefs, []).length > 0;
+  let siteHost: string | null = row.siteUrl ? normalizeSiteUrl(row.siteUrl).host : null;
   if (input.siteUrl !== undefined) {
     if (kumi) fail(400, "投在 Kumi 落地页上的站内触达不用填客户站网址", undefined, { code: "onsite_site_not_url" });
     const s = normalizeSiteUrl(input.siteUrl);
+    siteHost = s.host;
     if (s.url !== row.siteUrl) Object.assign(patch, { siteUrl: s.url, siteCheck: null, siteCheckedAt: null });
   } else if (!kumi && !row.siteUrl) fail(400, "投到客户站要填一个用来检测追踪代码的页面网址", undefined, { code: "onsite_site_url_required" });
+  // 客户站地址规则的主机名要在这条档案的采集范围里（Ptengine 只在装了这个档案追踪代码的站点上投）；检测用网址的主机名由前提检查管（等待登记 / 重新检查）
+  if (input.rules && !kumi) await checkRuleHosts(row, input.rules, siteHost);
   if (input.audience) {
     const a: OnsiteAudience = input.audience;
     if (a.source === "segment") await checkSegmentRef(ctx, a.segment, row.sid);
@@ -91,6 +95,29 @@ export async function checkTargeting(ctx: Context, row: OnsiteMessageRow, input:
     patch.audience = JSON.stringify(a);
   }
   return patch;
+}
+
+/** 规则里「等于 / 开头是」地址的主机名：与检测用网址同一主机，或被档案采集域名覆盖，或是工作空间里绑了这个档案的域名 */
+async function checkRuleHosts(row: OnsiteMessageRow, rules: OnsiteRules, siteHost: string | null): Promise<void> {
+  const { coveredBy, normalizeHost, isHostError } = await import("../../shared/domains/host.ts");
+  const { domainsOf } = await import("../integrations/ptengine/profiles.ts");
+  const prof = await repo(PtengineProfiles).findOne({ where: { id: row.profileAssetId, workspaceId: row.workspaceId }, select: { id: true, domains: true } });
+  const domains = prof ? domainsOf(prof) : [];
+  for (const p of rules.pages) {
+    if (p.kind !== "url" || p.match === "contains") continue;
+    let host = "";
+    try {
+      const h = normalizeHost(new URL(p.value).hostname);
+      host = isHostError(h) ? "" : h.ascii;
+    } catch {
+      host = "";
+    }
+    if (!host) rulesFail("onsite_rules_bad_url", { value: p.value.slice(0, 200) });
+    if (host === siteHost || coveredBy(host, domains)) continue;
+    const bound = await repo(Domains).findOne({ where: { host, workspaceId: row.workspaceId }, select: { id: true, profileAssetId: true } });
+    if (bound?.profileAssetId === row.profileAssetId) continue;
+    fail(400, "「{host}」不在这条所属 Ptengine 档案的采集范围里：Ptengine 只在装了这个档案追踪代码的站点上投放。先在 Ptengine 档案设置里加上这个域名，或换成采集范围里的地址", { host }, { code: "onsite_rules_host_not_covered", details: { host } });
+  }
 }
 
 /** 条件写：状态还在 from 里、（给了时）updatedAt 还是读到的那个 */
@@ -185,32 +212,34 @@ export async function onsiteConflictsFor(workspaceId: string, row: OnsiteMessage
 
 /**
  * POST /onsite-messages/personas：给企划里选中的画像各建一条草稿（一个画像一条；Ptengine 的版本级人群还不下发，CP-20）。
- * 共用投到哪、形式、出现时机（给了 start 时每条都换成它）；人群各自是画像（画像已关联、且属于这个档案的人群一起带上）。整批在一个事务里：有一个建不了就都不建。
+ * 共用投到哪、形式、出现时机（给了 start 时每条都换成它）；人群各自是画像（画像已关联、且属于这个档案的人群一起带上）。
+ * 事务外做完全部核对与取值（企划只读一次、档案归属只推一次）；事务里只写库，有一条写不进就都不写；审计在事务之后。
  */
 export async function createForPersonas(ctx: Context, input: OnsitePersonaBatchInput, ui: Locale): Promise<{ items: OnsiteView[] }> {
   const names = [...new Set(input.personas)];
   if (names.length !== input.personas.length) fail(400, "同一个画像选了两次", undefined, { code: "onsite_persona_duplicate" });
+  const { loadPlan } = await import("../plans/service.ts");
+  const plan = await loadPlan(ctx, input.planId, "view");
+  const resolved = await profileFor(ctx, input.target);
+  const prepared: PreparedDraft[] = [];
+  for (const name of names) {
+    prepared.push(
+      await prepareOnsiteDraft(ctx, { start: "persona", ref: { planId: input.planId, name }, target: input.target, ...(input.profileId ? { profileId: input.profileId } : {}), ...(input.form ? { form: input.form } : {}) }, ui, { plan, resolved }, input.start ? { start: input.start } : {}),
+    );
+  }
   const ids: string[] = [];
   await transaction(async () => {
-    for (const name of names) {
-      const v = await createOnsiteDraft(ctx, { start: "persona", ref: { planId: input.planId, name }, target: input.target, ...(input.profileId ? { profileId: input.profileId } : {}), ...(input.form ? { form: input.form } : {}) }, ui);
-      if (input.start) {
-        const row = (await repo(OnsiteMessages).findOneBy({ id: v.id, workspaceId: ctx.workspaceId }))!;
-        const rules = { ...parseRules(row.rules)!, start: input.start };
-        const bad = rulesProblem(rules, row.form as OnsiteForm);
-        if (bad) rulesFail(bad.code, bad.params);
-        await repo(OnsiteMessages).update({ id: v.id, workspaceId: ctx.workspaceId }, { rules: JSON.stringify(rules) });
-      }
-      ids.push(v.id);
-    }
+    for (const d of prepared) ids.push(await insertOnsiteDraft(ctx, d));
   });
+  for (let k = 0; k < ids.length; k++) await audit(ctx, "onsite_message.create", ids[k]!, prepared[k]!.audit).catch(() => undefined);
   await audit(ctx, "onsite_message.create_for_personas", input.planId, { n: ids.length }).catch(() => undefined);
   return { items: await Promise.all(ids.map((id) => onsiteView(ctx, id, ui))) };
 }
 
 /**
- * POST /onsite-messages/persona-link：采用推荐的人群——画像记下关联（一笔可撤回的企划修订）；给了 onsiteId 时这条的人群一起改成「画像 + 这个人群」
- * （这条要在草稿 / 已停止）。segment null = 取消画像的关联（这条不动）。
+ * POST /onsite-messages/persona-link：采用推荐的人群。顺序：先全部核对（这条可改、人群是这条档案的人群）→ 先写这一条（人群改成「画像 + 这个人群」）
+ * → 再写企划（画像记下关联 = 一笔可撤回的企划修订；企划写失败时把这一条改回去）→ 其余跟着画像关联走的草稿一起同步（syncPersonaRows）。
+ * 撤回企划修订时（server/plans/service.ts restoreRevision）这一条与其余跟着走的草稿一起回去。segment null = 取消画像的关联。
  */
 export async function linkPersonaSegment(
   ctx: Context,
@@ -218,6 +247,7 @@ export async function linkPersonaSegment(
   ui: Locale,
 ): Promise<{ planRev: number; changed: boolean; view: OnsiteView | null }> {
   const { linkPersonaAudience } = await import("../plans/context.ts");
+  const { syncPersonaRows } = await import("./audience.ts");
   let row: OnsiteMessageRow | null = null;
   if (input.onsiteId) {
     row = (await loadOnsite(ctx, input.onsiteId, "edit")).row;
@@ -229,11 +259,23 @@ export async function linkPersonaSegment(
     const sid = row?.sid ?? (await segmentSite(ctx.workspaceId, input.segment.oid));
     name = (await checkSegmentRef(ctx, input.segment, sid)).name;
   }
-  const r = await linkPersonaAudience(ctx, input.planId, { persona: input.persona, segment: input.segment, name }, ui);
+  // 先写这一条
+  let wrote = false;
   if (row && input.segment) {
     const patch = await checkTargeting(ctx, row, { audience: { source: "persona", persona: { planId: input.planId, name: input.persona }, segment: input.segment } });
-    if (!(await writeTargeting(ctx.workspaceId, row.id, EDITABLE, patch))) fail(409, "这条站内触达刚被改过（或已开始发布）：刷新后再改", undefined, { code: "onsite_stale" });
+    if (!(await writeTargeting(ctx.workspaceId, row.id, EDITABLE, patch, Number(row.updatedAt)))) fail(409, "这条站内触达刚被改过（或已开始发布）：刷新后再改", undefined, { code: "onsite_stale" });
+    wrote = true;
   }
+  let r: Awaited<ReturnType<typeof linkPersonaAudience>>;
+  try {
+    r = await linkPersonaAudience(ctx, input.planId, { persona: input.persona, segment: input.segment, name }, ui);
+  } catch (e) {
+    // 企划没写成：这一条改回原来的人群与画像引用
+    if (wrote) await writeTargeting(ctx.workspaceId, row!.id, EDITABLE, { audience: row!.audience, personaRef: row!.personaRef });
+    throw e;
+  }
+  if (r.changed) await syncPersonaRows(ctx.workspaceId, input.planId, input.persona, r.before, input.segment, row ? { except: row.id } : {});
+  await audit(ctx, "onsite_message.persona_link", input.planId, { persona: input.persona, segment: input.segment?.oid ?? null, onsiteId: row?.id ?? null }).catch(() => undefined);
   return { planRev: r.rev, changed: r.changed, view: row ? await onsiteView(ctx, row.id, ui) : null };
 }
 
@@ -246,4 +288,15 @@ async function segmentSite(workspaceId: string, oid: string): Promise<string> {
   } catch {
     return "";
   }
+}
+
+/**
+ * 发布时复查占位（Task 29 的发布编排在把这条转进 publishing 之后、对 Ptengine 写之前调）：同页同位置已有悬浮条在投放就 409 onsite_sticky_slot_taken。
+ * 放在转进 publishing 之后再查，两条同时发布时彼此都看得到对方（都在 ONSITE_LIVE 里），两条都被拦下而不是都投出去；被拦的按发布失败退回。
+ */
+export async function assertNoBlockingConflict(workspaceId: string, id: string): Promise<void> {
+  const row = await repo(OnsiteMessages).findOneBy({ id, workspaceId });
+  if (!row) return;
+  const block = (await onsiteConflictsFor(workspaceId, row)).find((c) => c.level === "block");
+  if (block) fail(409, "同一页的同一位置已经有一条悬浮条在投放（「{name}」）：换个位置，或先停掉那一条", { name: block.with.name }, { code: "onsite_sticky_slot_taken", details: { with: block.with } });
 }

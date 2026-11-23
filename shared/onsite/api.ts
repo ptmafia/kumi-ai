@@ -12,7 +12,7 @@
  *   POST   /api/onsite-messages/:id/prereq/recheck  {}          → OnsitePrereq（成员以上；重新读档案套餐、客户站网址时重新读档案的采集域名；
  *                                                               同一档案每分钟一次，跨节点，429 onsite_recheck_throttled）
  * 人群与规则（Task 28）：
- *   GET    /api/onsite-messages/audiences?profileId=…[&fresh=1]  → OnsiteAudienceList（档案的人群 = 本体「人群」对象；档案 view；一分钟内最多读一次 Ptengine）
+ *   GET    /api/onsite-messages/audiences?profileId=…  → OnsiteAudienceList（档案的人群 = 本体「人群」对象；档案 view；同一档案一分钟内最多读一次 Ptengine）
  *   PUT    /api/onsite-messages/:id/targeting  OnsiteTargetingInput → OnsiteTargetingResult（草稿 / 已停止时改人群、规则、客户站网址；编辑者以上 + edit；
  *                                                               投放中的走「更新投放」确认卡，Task 29）
  *   POST   /api/onsite-messages/:id/site-check  {}              → OnsiteSiteCheckResult（抓一次客户站页面找追踪代码；本地 / 内网地址 400 onsite_site_private）
@@ -48,7 +48,7 @@ import { rulesSchema, startSchema, type OnsiteCondition, type OnsiteConflict, ty
  *   onsite_site_unchecked 客户站还没检测追踪代码；onsite_site_no_tracking 客户站页面里没找到这个档案的追踪代码。
  * Task 28 加的（人群与规则）：
  *   onsite_rules_invalid 这条的规则读不出来或互相矛盾（reason = 规则的原因码 onsite_rules_*）；
- *   onsite_persona_unlinked 从画像出发、还没选人群（画像没关联人群：选一个推荐的人群或改成条件人群）；
+ *   onsite_persona_unlinked 从画像出发、还没选人群（画像没关联人群：选一个推荐的人群或改成条件人群）；onsite_persona_missing 画像不在企划里了（改名 / 删除 / 企划进了回收站）；
  *   onsite_segment_missing 人群对象没了（Ptengine 里删了分群 / 本体里删了）；onsite_segment_not_audience 选的对象不是「人群」；
  *   onsite_segment_other_profile 人群属于别的档案（访客身份按档案算）；
  *   onsite_sticky_slot_taken 同一页同一位置已经有一条悬浮条在投放（同一位置只能有一条；同页同人群的弹窗只提醒，见 conflicts）。
@@ -63,6 +63,7 @@ export const ONSITE_PREREQ_CODES = [
   "onsite_plan_campaign_limit",
   "onsite_plan_excludes_audience",
   "onsite_persona_unlinked",
+  "onsite_persona_missing",
   "onsite_segment_missing",
   "onsite_segment_not_audience",
   "onsite_segment_other_profile",

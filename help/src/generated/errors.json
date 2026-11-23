@@ -6296,6 +6296,28 @@
       ]
     },
     {
+      "code": "onsite_rules_host_not_covered",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/onsite/rules.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "规则里「等于 / 开头是」地址的主机名不在这条所属档案的采集范围里（不是检测用网址的主机、不被档案采集域名覆盖、也不是绑了这个档案的域名）；details.host 是那个主机名。",
+        "en": "An “equals” / “starts with” address in the rules is outside this message's profile tracking scope (not the check URL's host, not covered by the profile's tracking domains, not a domain bound to it); details.host is the host.",
+        "ja": "ルールの「一致 / 前方一致」アドレスのホストがこのプロファイルの計測範囲外です（確認用 URL のホストでも、計測ドメインの範囲でも、このプロファイルに紐づくドメインでもありません）。details.host がそのホストです。"
+      },
+      "action": {
+        "zh": "在 Ptengine 档案设置里加上这个域名后再改，或换成采集范围里的地址。",
+        "en": "Add the domain in the Ptengine profile settings first, or use an address within its tracking scope.",
+        "ja": "Ptengine のプロファイル設定でドメインを追加してから変更するか、計測範囲内のアドレスにしてください。"
+      },
+      "foundIn": [
+        "server/onsite/rules.ts"
+      ]
+    },
+    {
       "code": "onsite_rules_mixed_pages",
       "kind": "api",
       "status": 400,
@@ -6565,6 +6587,28 @@
       ]
     },
     {
+      "code": "onsite_sticky_slot_taken",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/onsite/rules.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "同一页的同一位置已经有一条悬浮条在投放（details.with 是那一条）：同一位置只能有一条。前提检查里同名原因码给「换位置」；发布编排在转进发布中后复查，两条同时发布时都会被拦下。",
+        "en": "A sticky bar is already running in the same position on the same page (details.with); only one fits a position. Prerequisites report the same code with a change-position action; publishing re-checks after entering publishing, so two simultaneous publishes are both stopped.",
+        "ja": "同じページの同じ位置で固定バーが配信中です（details.with）。1 つの位置に 1 つだけです。前提チェックでも同じコードで「位置を変更」を示し、公開処理でも公開中に移った後に再確認します。"
+      },
+      "action": {
+        "zh": "换个位置（顶部 / 底部），或先停掉占位的那一条。",
+        "en": "Pick the other position (top / bottom), or stop the one occupying it.",
+        "ja": "別の位置（上部 / 下部）にするか、先に配信中のものを停止してください。"
+      },
+      "foundIn": [
+        "server/onsite/rules.ts"
+      ]
+    },
+    {
       "code": "onsite_suggest_failed",
       "kind": "api",
       "status": 502,
@@ -6581,6 +6625,28 @@
         "zh": "稍后重试，或直接从人群列表里选。",
         "en": "Try again later, or pick from the segment list.",
         "ja": "しばらくしてから再試行するか、一覧から選んでください。"
+      },
+      "foundIn": [
+        "server/onsite/audience.ts"
+      ]
+    },
+    {
+      "code": "onsite_suggest_throttled",
+      "kind": "api",
+      "status": 429,
+      "source": [
+        "server/onsite/audience.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "同一个人对同一份企划请求画像推荐人群太频繁（10 分钟 20 次，跨节点）；details.retryAfter 是还要等几秒。",
+        "en": "Segment suggestions for this plan were requested too often by the same person (20 per 10 minutes); details.retryAfter is the wait in seconds.",
+        "ja": "同じ人が同じ企画で提案を求めすぎています（10 分で 20 回まで）。details.retryAfter が待ち秒数です。"
+      },
+      "action": {
+        "zh": "等 retryAfter 秒后再试，或直接从人群列表里选。",
+        "en": "Wait retryAfter seconds, or pick from the segment list.",
+        "ja": "retryAfter 秒待つか、一覧から選んでください。"
       },
       "foundIn": [
         "server/onsite/audience.ts"

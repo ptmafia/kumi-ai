@@ -27,7 +27,7 @@ export async function handleOnsiteApi(req: IncomingMessage, res: ServerResponse,
   if (parts.length === 2 && parts[1] === "audiences" && method === "GET") {
     const profileId = url.searchParams.get("profileId");
     if (!profileId) fail(400, "要给 profileId", undefined, { code: "onsite_profile_required_param" });
-    return send(res, await (await import("./audience.ts")).listProfileAudiences(ctx, profileId!, requestLocale(req), { fresh: url.searchParams.get("fresh") === "1" })), true;
+    return send(res, await (await import("./audience.ts")).listProfileAudiences(ctx, profileId!, requestLocale(req))), true;
   }
   if (parts.length === 2 && parts[1] === "personas" && method === "POST") {
     const b = parse(onsitePersonaBatchSchema, await json(req, 16 * 1024));

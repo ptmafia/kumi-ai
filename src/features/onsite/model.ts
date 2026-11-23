@@ -11,7 +11,7 @@ import { conditionsText, deviceText, frequencyText, pageLines, scheduleText, sta
 import { ONSITE_PLACEMENTS, rulesProblem, type OnsitePageRule, type OnsiteRules } from "../../../shared/onsite/rules.ts";
 import type { OnsiteAudience, OnsiteForm, OnsiteStart, OnsiteStatus } from "../../../shared/onsite/schema.ts";
 import type { OnsiteAudienceList, OnsiteListItem, OnsitePrereq } from "../../../shared/onsite/api.ts";
-import type { OnsiteStat } from "./api";
+import type { OnsiteStats } from "../../../shared/onsite/report.ts";
 import type { OnsiteRuleSuggestion } from "../../../shared/onsite/creative.ts";
 
 export type Tone = "ok" | "info" | "warn" | "err" | "neutral";
@@ -80,7 +80,7 @@ export function listColumns(item: OnsiteListItem, o: { multiProfile: boolean; me
  * 近 7 天那一格（曝光 · 点击率 · 表单提交）：stat = GET /onsite-messages/stats 的一项（undefined 还在取）；error = 这次没取到。
  * 还没投放过写「—」；投放了但本体里还没有日成绩（每天同步一次）时曝光与点击率写「—」，提交照常（来自 Kumi 答卷）。
  */
-export function metricCell(item: Pick<OnsiteListItem, "publishedAt" | "status">, stat: OnsiteStat | undefined, error?: string | null): { text: string; title: string | null; loading: boolean } {
+export function metricCell(item: Pick<OnsiteListItem, "publishedAt" | "status">, stat: OnsiteStats | undefined, error?: string | null): { text: string; title: string | null; loading: boolean } {
   if (item.publishedAt == null && (item.status === "draft" || item.status === "publishing")) return { text: "—", title: t("还没投放过"), loading: false };
   if (error) return { text: "—", title: t("这次没取到：{reason}", { reason: error }), loading: false };
   if (!stat) return { text: "", title: null, loading: true };

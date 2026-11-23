@@ -282,9 +282,10 @@ export const INTERNAL_GRAPHQL_FIELDS = {
   // getProfileNpPackageInfo：A/B 测试 / 站内触达的前提检查读档案套餐（server/integrations/ptengine/package.ts ptxPackageOf 只认 NP_PACKAGE_PTX_QUERY，两边共用）
   // getProfilePackage：旧套餐体系的档案读旧套餐（package.ts，只认 PTX_LEGACY_PACKAGE_QUERY）
   // getEngageV4 / queryEngageV4ListWithIds / queryHarnessExperienceList / getMultiVersionDetailReport：A/B 测试的体验记录读（engage/wire.ts 的固定文档）
+  // getEngageV4MetricsReport / getEngageV4CurveData / getEngageV4InsightReport：站内触达的施策报告（合计、按天、按设备；engage/wire.ts 的固定文档，Task 31）
   // getGoalsConfig：A/B 测试的目标映射读档案的转化目标（4.0 记录只能绑 goal 表里的；engage/wire.ts GOALS_CONFIG_QUERY）
   // getUserGroupListByProfileId：站内触达的人群读档案的分群列表（profiles.ts readProfileSegments，只认 USER_GROUP_LIST_QUERY）
-  query: new Set(["profileTrackingDomains", "getSlpoConfigs", "getProfileNpPackageInfo", "getProfilePackage", "getUserGroupListByProfileId", "getEngageV4", "queryEngageV4ListWithIds", "queryHarnessExperienceList", "getMultiVersionDetailReport", "getGoalsConfig"]),
+  query: new Set(["profileTrackingDomains", "getSlpoConfigs", "getProfileNpPackageInfo", "getProfilePackage", "getUserGroupListByProfileId", "getEngageV4", "queryEngageV4ListWithIds", "queryHarnessExperienceList", "getMultiVersionDetailReport", "getGoalsConfig", "getEngageV4MetricsReport", "getEngageV4CurveData", "getEngageV4InsightReport"]),
   mutation: new Set([
     "addProfileTrackingDomain",
     "removeProfileTrackingDomain",

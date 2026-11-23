@@ -312,6 +312,9 @@ await (await import("./abtests/remote-delete.ts")).registerRemoteDeleteJob();
 // 投放中的同步（onsite_sync：排期到期 Ptengine 停止时 Kumi 跟上、「在 Ptengine 里被改过」）、彻底删除后删 Ptengine 里的记录（onsite_remote_delete，失败退避）
 await (await import("./onsite/publish.ts")).registerOnsitePublishJob();
 await (await import("./onsite/sync.ts")).registerOnsiteSyncJob();
+// 站内触达的日成绩进本体与两条提醒（Task 31）、结论进背景信息检索（find_context 的一个来源）
+await (await import("./onsite/ontology.ts")).registerOnsiteDailyJob();
+await (await import("./onsite/learning.ts")).registerOnsiteLearningProvider();
 await (await import("./onsite/remote-delete.ts")).registerOnsiteRemoteDeleteJob();
 // A/B 测试结论回流（server/abtests/learning.ts）：结束的测试的结论作为背景信息的一个来源，find_context 按页面 / 商品 / 企划 / 区块检索
 await (await import("./abtests/learning.ts")).registerAbLearningProvider();

@@ -83,6 +83,8 @@ async function endedInPtengine(actor: Context, row: OnsiteMessageRow, code: "ons
   );
   if (!ok) return;
   await audit(actor, "onsite_message.ended", row.id, { code, engageId: row.engageId }).catch(() => undefined);
+  // 本体里的状态跟上、日成绩定稿到停止那天（Task 31）
+  await (await import("./ontology.ts")).scheduleOnsiteDaily(row.workspaceId, row.id, { soon: true }).catch(() => undefined);
   if (ps?.eventPages.length) {
     const { queuePageRedeploy } = await import("../landing-pages/code.ts");
     const { userLocale } = await import("../forms/service.ts");

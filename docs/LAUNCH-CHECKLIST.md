@@ -151,6 +151,8 @@
 
 - **测试环境验证后打开站内触达写开关**〔需用户授权：CP-14 待授权写操作第 9 项〕（检查点 CP-14 / CP-18 / CP-19 / CP-21，计划 Task 29）：现在 `PTENGINE_ONSITE_WRITE=off`，发布 / 更新投放 / 停止的确认卡写明「还没有打开」、任何路径都不调站内触达的写接口（`server/integrations/ptengine/engage/onsite.ts` 先挡、`proxy.ts` 用途 onsite 的内部写每个字段再挡一次，正文只收 Kumi 的写法）；草稿、创意、规则照常可改。第 9 项做完、回读规范化与 hasSync 核对过（不一致时改 `keyOfDetail` 的规范化，不放宽核对）再打开。5.0（`PTENGINE_ONSITE_V5`）等 PQ-22 / PQ-23 答复后另开（现在 v5 一律 `onsite_v5_unavailable`，不用「对照组 0%」冒充纯投放）。
 
+- **站内触达的数据：测试环境核对施策报告的字段与口径**〔第 9 项做完后，只读；第 5 期验收 Task 33〕（检查点 CP-18 / CP-22 / CP-23，计划 Task 31）：数据页签与日成绩读 4.0 施策报告（`getEngageV4MetricsReport` 合计、`getEngageV4CurveData` 按天（funName engageView / engageClick / engageClose / engageGoal，groupBy day，日期 `yyyy/MM/dd`）、`getEngageV4InsightReport` funName terminalType 按设备（name 1 手机 / 2 PC / 4 平板）），5.0 读 data-query `experience_report`（整体 / date / terminalType，`column_meta` 按 goalId 认目标列）——都按 backend 源码（`engagev4-report.service.ts`、`experience-report.service.ts`）在假后端建模，没在真实账号上读过 POPUP / STICKY_BAR 记录的报告。要核对：① 第 9 项发布的那条弹窗，Kumi 数据页签的曝光 / 点击 / 关闭人数与 Ptengine 施策报告页一致（同一日期范围、档案时区）；② 曲线在没有数的日子回不回点（Kumi 已按天补 0）；③ terminalType 的 name 是不是数字字符串（`"2"` / `"1"`）；④ 弹窗里 Kumi 表单（iframe）提交时，Ptengine 的 engageSubmit 是否为 0（Kumi 的「表单提交」按 Kumi 答卷数，CP-22 / CP-23；若 SDK 也记了提交，数据页签仍以 Kumi 为准并写明来源）。不一致时只改 `engage/v4.ts v4DeliveryReport` / `v5.ts v5DeliveryReport` 的读法，形状不变。日成绩同步频率 `ONSITE_DAILY_INTERVAL_MS`（默认 1 小时）按 Ptengine 的数据延迟复核。
+
 - **A/B 测试：检查点答复状态与要调的常量**〔Ptengine 答复后〕（第 3 期验收 Task 25 汇总，2026-11-23；结论见 docs/superpowers/specs/2026-11-22-native-p3-acceptance.md）。下面的检查点**都还没有答复**，全部按计划的兜底实现上线；答复后只改常量或删兜底分支，不改界面：
   | 检查点 | 现在怎么做（兜底） | 答复后改哪里 |
   |---|---|---|

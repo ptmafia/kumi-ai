@@ -6,6 +6,7 @@
  *   onsite_stop     停止投放（投放中 / 已排期，或发布 / 更新停在某一步失败时接替它）：forced 确认卡
  *   onsite_job      发布 / 更新 / 停止停在某一步失败后：retry 从那一步接着做 / discard 放弃（发布回到草稿，更新恢复成上一次生效的）——forced 确认卡
  *   onsite_delete   删除（只草稿 / 已停止；移到回收站）：forced 确认卡
+ *   onsite_report   只读：这条的数据（曝光、点击率、关闭率、Kumi 表单提交、目标达成率、按天、PC / 手机）与记过的结论（Task 31；与数据页签同一份）
  * 有阻止项时不出卡、原因交给模型；确认后执行前核对卡上的指纹（期间内容变了 → 不做，让模型重新出卡）；之后最多等 10 秒给结果。
  * 什么时候有：站内触达的技能 onsite-messaging 绑定在这次运行里（站内触达的搭建会话）时编译，跟着这个技能按需激活（DeferredGroup family "skill"）：
  * 首轮不进、系统提示词不变；用户用芯片 / 斜杠选了这个技能、或模型 load_skill / read_skill_file 它时激活。用法写在技能 SKILL.md。
@@ -32,6 +33,7 @@ export const ONSITE_TOOL_LABELS = {
   onsite_stop: "停止站内触达",
   onsite_job: "接着做 / 放弃站内触达的发布",
   onsite_delete: "删除站内触达",
+  onsite_report: "看站内触达的数据",
 } as const;
 /** 影响真实访客 / 删除：一律人确认（Solo、免确认名单都不放行） */
 const FORCED = new Set<string>(["onsite_publish", "onsite_update", "onsite_stop", "onsite_job", "onsite_delete"]);
@@ -77,6 +79,32 @@ async function onsiteForModel(ctx: Context, id: string) {
   };
 }
 
+const pct1 = (v: number | null) => (v === null ? null : Math.round(v * 1000) / 10);
+/** 给模型看的数据（短）：合计、目标、设备、最近 14 天、提醒、结论；数据少时 next 写「先不下结论」 */
+function reportForModel(r: import("../../shared/onsite/report.ts").OnsiteReport) {
+  // i18n-ignore：给模型看的说明
+  if (r.state !== "ready") return { state: r.state, ...(r.problem ? { problem: r.problem.message } : {}), learnings: r.learnings.map((l) => l.sentence), next: r.state === "not_started" ? "还没投放过，没有数据。" : "这次没取到数据：照 problem 告诉用户，可以稍后再看。" };
+  const t = r.totals!;
+  return {
+    state: r.state,
+    range: r.range,
+    totals: { views: t.views, clicks: t.clicks, clickRatePct: pct1(t.clickRate), closeRatePct: pct1(t.closeRate), kumiFormSubmits: t.submits, submitRatePct: t.views ? pct1(t.submits / t.views) : null },
+    ...(r.goal ? { goal: { label: r.goal.label, source: r.goal.source, conversions: r.goal.conversions, ratePct: pct1(r.goal.rate) } } : {}),
+    ...(r.devices ? { devices: { pc: { views: r.devices.pc.views, clickRatePct: pct1(r.devices.pc.clickRate), submits: r.devices.pc.submits }, mobile: { views: r.devices.mobile.views, clickRatePct: pct1(r.devices.mobile.clickRate), submits: r.devices.mobile.submits } } } : {}),
+    last14: r.days.slice(-14).map((d) => ({ day: d.day, views: d.views, clickRatePct: pct1(d.clickRate), submits: d.submits })),
+    ...(r.changes.length ? { changedOn: r.changes } : {}),
+    ctrDownDays: r.ctrDownDays,
+    ...(r.quiet ? { quiet: true } : {}),
+    learnings: r.learnings.map((l) => l.sentence),
+    // i18n-ignore：给模型看的说明
+    next: r.quiet
+      ? "投放 24 小时以上还没有曝光：多半是页面上没装上 Ptengine 追踪代码，或人群 / 页面规则对不上。先说这个，不评价文案。"
+      : r.smallSample
+        ? "曝光不到 100 人，数据还少：只报数，不下结论、不比较、不建议改。"
+        : "报数时带上人群、页面和出现时机；给建议最多 1–2 条、说依据的数。改文案用 module_edit（草稿改动，投放中的要 onsite_update 才上线），改时机 / 人群：草稿用 onsite_draft、投放中用 onsite_update。",
+  };
+}
+
 const planForModel = (p: OnsitePlan) => ({
   canConfirm: !p.blocking.length,
   blocking: p.blocking.map((b) => ({ ...(b.id ? { id: b.id } : {}), code: b.code, text: b.text })),
@@ -91,7 +119,7 @@ export async function compileOnsiteTools(tc: ToolContext, kit: Kit): Promise<Kum
   for (const name of Object.keys(ONSITE_TOOL_LABELS) as Name[]) {
     tc.labels.set(name, ONSITE_TOOL_LABELS[name]);
     tc.approvalPolicy.set(name, () => FORCED.has(name));
-    kit.markIdempotent(tc, name, false);
+    kit.markIdempotent(tc, name, name === "onsite_report");
   }
   // i18n-ignore：给模型看的说明（确认卡上的原因）
   (tc.forced ??= new Map()).set("onsite_publish", async () => "发布站内触达会让真实访客看到弹窗 / 悬浮条，要用户先确认");
@@ -129,7 +157,8 @@ export async function compileOnsiteTools(tc: ToolContext, kit: Kit): Promise<Kum
     const { patch: _p, row: _r, name: _n, ...card } = await (await P()).updatePlan(asUser(tc.ctx), String(p.id ?? ""), updateInput(p), ui);
     return card;
   }));
-  tc.previews.set("onsite_stop", preview("onsite_stop", async (p, ui) => (await P()).stopPlan(asUser(tc.ctx), String(p.id ?? ""), ui)));
+  // 停止卡上写明停止时记不记结论（默认记；不进指纹）
+  tc.previews.set("onsite_stop", preview("onsite_stop", async (p, ui) => ({ ...(await (await P()).stopPlan(asUser(tc.ctx), String(p.id ?? ""), ui)), conclusion: { record: p.conclusion !== false, note: typeof p.note === "string" && p.note.trim() ? p.note.trim().slice(0, 500) : null } })));
   const opOf = (p: Record<string, unknown>): "retry" | "discard" => (p.op === "discard" ? "discard" : "retry");
   tc.previews.set("onsite_job", preview("onsite_job", async (p, ui) => (await P()).jobPlan(asUser(tc.ctx), String(p.id ?? ""), opOf(p), ui)));
   tc.previews.set("onsite_delete", preview("onsite_delete", async (p, ui) => (await P()).deletePlan(asUser(tc.ctx), String(p.id ?? ""), ui)));
@@ -297,17 +326,20 @@ export async function compileOnsiteTools(tc: ToolContext, kit: Kit): Promise<Kum
     name: "onsite_stop",
     label: ONSITE_TOOL_LABELS.onsite_stop,
     // i18n-ignore：给模型看的工具说明
-    description: "停止投放这条站内触达（数据保留，之后可以再发布）。出确认卡。",
-    parameters: Type.Object({ id: idParam }),
+    description: "停止投放这条站内触达（数据保留，之后可以再发布）。停止时默认把效果记成一条结论（conclusion: false 不记，note 是一句备注）。出确认卡。",
+    // i18n-ignore：给模型看的参数说明
+    parameters: Type.Object({ id: idParam, conclusion: Type.Optional(Type.Boolean({ description: "停止时记一条结论（默认 true）" })), note: Type.Optional(Type.String({ maxLength: 500, description: "结论的备注（用户说了原因时写）" })) }),
     executionMode: "sequential",
-    execute: guarded<{ id: string }>(async (p, t, callId) => {
+    execute: guarded<{ id: string; conclusion?: boolean; note?: string }>(async (p, t, callId) => {
       const fingerprint = await confirmedFingerprint(t, callId);
       // i18n-ignore：给模型看的拒绝原因
       if (!fingerprint) throw new Refusal("这次停止没有经过确认卡，没有做。再调一次 onsite_stop，等用户在确认卡上确认。", { error: "not_confirmed" });
-      await (await P()).startStop(asUser(t.ctx), p.id, fingerprint, await userUi(t.ctx)).catch(changed);
+      const r = await (await P()).startStop(asUser(t.ctx), p.id, fingerprint, await userUi(t.ctx), { conclusion: p.conclusion !== false, note: p.note ?? null }).catch(changed);
       await settle(t.ctx, p.id);
       const m = await onsiteForModel(t.ctx, p.id);
-      return ok({ onsite: m, next: nextOf(m) });
+      // i18n-ignore：给模型看的说明
+      const learned = r.learning === "recorded" ? "效果已记成一条结论（以后企划、提方案时 find_context 查得到）。" : r.learning === "no_data" ? "还没有曝光，没有记结论。" : r.learning === "unavailable" ? "数据这次没取到，结论没记上：用户可以之后在数据页签「记一条结论」。" : "";
+      return ok({ onsite: m, learning: r.learning, next: `${nextOf(m)}${learned}` });
     }),
   };
 
@@ -347,7 +379,22 @@ export async function compileOnsiteTools(tc: ToolContext, kit: Kit): Promise<Kum
     }),
   };
 
-  const tools = [draft, publish, update, stop, job, del];
+  // ── 数据（只读，Task 31）─────────────────────────────
+  const report = {
+    name: "onsite_report",
+    label: ONSITE_TOOL_LABELS.onsite_report,
+    // i18n-ignore：给模型看的工具说明
+    description: "看这条站内触达投放以来的数据（曝光人数、点击率、关闭率、Kumi 表单提交、目标达成率、按天、PC / 手机）与以前记的结论。数据少时不下结论。",
+    // i18n-ignore：给模型看的参数说明
+    parameters: Type.Object({ id: idParam, period: Type.Optional(Type.Union([Type.Literal("all"), Type.Literal("30d"), Type.Literal("7d")], { description: "all（默认，投放以来）/ 最近 30 天 / 最近 7 天" })) }),
+    executionMode: "parallel",
+    execute: guarded<{ id: string; period?: "all" | "30d" | "7d" }>(async (p, t) => {
+      const r = await (await import("./report.ts")).onsiteReport(asUser(t.ctx), p.id, "zh", { period: p.period ?? "all" });
+      return ok(reportForModel(r));
+    }),
+  };
+
+  const tools = [draft, publish, update, stop, job, del, report];
   // 按需：跟着技能 onsite-messaging 来（用芯片 / 斜杠选了这个技能时首轮就有）
   if (tc.invokedSkill !== ONSITE_MESSAGING_NAME) {
     const meta = tools.map((x) => ({ name: x.name, title: x.label, description: x.description }));

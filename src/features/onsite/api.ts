@@ -3,6 +3,7 @@
  * 错误照 api() 的约定抛出 { status, code, message, details }：409 stale_rev 由编辑器的草稿同步处理。
  */
 import { api, post, put } from "@/api";
+import type { OnsiteStats } from "../../../shared/onsite/report.ts";
 import type {
   OnsiteAudienceList,
   OnsiteListResult,
@@ -66,9 +67,8 @@ const qs = (o: Record<string, string | undefined>) => {
 };
 export const listOnsite = (q: OnsiteListQuery = {}) => api<OnsiteListResult>(`/onsite-messages${qs(q)}`);
 export const onsiteProfiles = () => api<OnsiteProfilesResult>(`/onsite-messages/profiles`);
-/** 资产库「近 7 天」三项（契约 shared/onsite/report.ts OnsiteStats，Task 31 server/onsite/report.ts onsiteStats）：本体里还没有日成绩时曝光 / 点击率为 null */
-export type OnsiteStat = { id: string; views: number | null; clickRate: number | null; submits: number };
-export const onsiteStats = (ids: string[]) => api<{ items: OnsiteStat[] }>(`/onsite-messages/stats?ids=${enc(ids.join(","))}`);
+/** 资产库「近 7 天」三项（契约 shared/onsite/report.ts OnsiteStats，与数据页签「近 7 天」同一口径）：还没同步过时曝光 / 点击率为 null */
+export const onsiteStats = (ids: string[]) => api<{ items: OnsiteStats[] }>(`/onsite-messages/stats?ids=${enc(ids.join(","))}`);
 export const onsitePersonaOptions = (q = "") => api<OnsitePersonaOptions>(`/onsite-messages/personas${qs({ q: q.trim() || undefined })}`);
 export const precheckOnsiteSite = (body: { url: string; profileId?: string }) => post<OnsiteSitePrecheck>(`/onsite-messages/site-check`, body);
 export const duplicateOnsite = (id: string) => post<OnsiteView>(`/onsite-messages/${enc(id)}/duplicate`, {});

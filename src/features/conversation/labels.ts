@@ -163,6 +163,7 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   onsite_stop: () => ({ kind: "tool", kindLabel: t("kind::站内触达"), name: t("停止站内触达") }),
   onsite_job: (a) => ({ kind: "tool", kindLabel: t("kind::站内触达"), name: a.op === "discard" ? t("放弃站内触达的发布 / 更新") : t("接着做站内触达的发布 / 更新") }),
   onsite_delete: () => ({ kind: "tool", kindLabel: t("kind::站内触达"), name: t("删除站内触达") }),
+  onsite_report: () => ({ kind: "tool", kindLabel: t("kind::站内触达"), name: t("看站内触达的数据") }),
   // 企划搭建：联网调研（server/engine/web-tools.ts）；不写搜索服务的名字
   web_search: (a) => ({ kind: "tool", kindLabel: "", name: str(a.query) ? t("联网搜索：{query}", { query: str(a.query) }) : t("联网搜索") }),
   web_fetch: (a) => ({ kind: "tool", kindLabel: "", name: hostOf(a.url) ? t("读取网页：{host}", { host: hostOf(a.url) }) : t("读取网页") }),

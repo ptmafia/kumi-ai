@@ -143,5 +143,5 @@ test("出处核对认得出编出来的数：句子里的数不在检测结果�
 });
 
 test("类的顺序与设置里一致", () => {
-  assert.deepEqual([...TODAY_KINDS], ["connection", "stock", "site", "rule", "pending", "goal", "anomaly"]);
+  assert.deepEqual([...TODAY_KINDS], ["connection", "stock", "site", "rule", "pending", "goal", "anomaly", "onsite"]);
 });

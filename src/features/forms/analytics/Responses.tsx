@@ -14,6 +14,9 @@ import { t } from "@/lib/i18n";
 import { deleteResponse, formResponses, responseDetail } from "../api";
 import { deviceLabel, sourceLabel } from "./FilterBar";
 
+/** 从站内触达的弹窗里提交的：写是哪条（看不到那条时只写「站内触达」） */
+const onsiteSource = (o: { name: string | null }) => (o.name ? t("站内触达「{name}」", { name: o.name }) : t("站内触达"));
+
 const localeName = (l: string) => (isLocale(l) ? LOCALE_NAMES[l] : l || "—");
 
 /** 单份答卷：按当前筛选列出（游标分页，每次 50 份），点开看每道题的答案；有编辑权限的可以删除 */
@@ -95,7 +98,9 @@ export function Responses({ formId, query, canEdit, onChanged }: { formId: strin
                 <TableCell>
                   {r.status === "complete" ? <StatusPill tone="ok">{t("已完成")}</StatusPill> : <StatusPill tone="neutral">{t("停在第 {n} 步", { n: r.lastStep })}</StatusPill>}
                 </TableCell>
-                <TableCell className="whitespace-nowrap">{sourceLabel(r.source)}</TableCell>
+                <TableCell className="max-w-56 truncate whitespace-nowrap" title={r.onsite ? onsiteSource(r.onsite) : undefined}>
+                  {r.onsite ? onsiteSource(r.onsite) : sourceLabel(r.source)}
+                </TableCell>
                 <TableCell className="whitespace-nowrap">{deviceLabel(r.device)}</TableCell>
                 <TableCell className="whitespace-nowrap">{localeName(r.locale)}</TableCell>
                 <TableCell className="text-right whitespace-nowrap tabular-nums">{r.durationMs === null ? "—" : formatDuration(r.durationMs)}</TableCell>
@@ -150,7 +155,7 @@ function ResponseDrawer({ formId, id, canEdit, onClose, onDeleted }: { formId: s
       onClose={onClose}
       eyebrow={t("答卷")}
       title={d ? formatFullTime(d.updatedAt) : t("答卷")}
-      description={d ? [d.status === "complete" ? t("已完成") : t("停在第 {n} 步", { n: d.lastStep }), sourceLabel(d.source), deviceLabel(d.device), localeName(d.locale), t("第 {v} 版", { v: d.version })].join(" · ") : undefined}
+      description={d ? [d.status === "complete" ? t("已完成") : t("停在第 {n} 步", { n: d.lastStep }), d.onsite ? onsiteSource(d.onsite) : sourceLabel(d.source), deviceLabel(d.device), localeName(d.locale), t("第 {v} 版", { v: d.version })].join(" · ") : undefined}
       width={520}
       footerStart={
         canEdit && d ? (

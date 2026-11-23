@@ -22,7 +22,7 @@ import type { Context } from "../../../store";
 import { callProfileJson } from "../proxy.ts";
 import type { LoadedProfile } from "../profiles.ts";
 import { HARNESS_LIST_QUERY, V5_PATHS, v5Audience, v5Page } from "./wire.ts";
-import { asStatus, editedInPtengine, engageError, engageMismatch, gql, num, numOrNull, rest, variantChanges, type EngageDetail, type EngageImpl, type EngageListItem, type EngageReport } from "./common.ts";
+import { asStatus, dayOf, daysBetween, editedInPtengine, emptyNumbers, engageError, engageMismatch, gql, num, numOrNull, rest, variantChanges, type DeliveryNumbers, type DeliveryQuery, type DeliveryReport, type EngageDetail, type EngageImpl, type EngageListItem, type EngageReport } from "./common.ts";
 
 /** Kumi 幂等键 → 5.0 幂等键（8–128 位 [A-Za-z0-9_-]；按档案区分） */
 export const v5IdemKey = (sid: string, idemKey: string): string => `kumi_${createHash("sha256").update(`${sid}:${idemKey}`).digest("hex").slice(0, 40)}`;
@@ -161,3 +161,51 @@ export const v5: EngageImpl = {
     return { previewKey: r.previewKey, inlineFlag: r.inlineFlag === true };
   },
 };
+
+// ── 站内触达的报告（计划 Task 31；开关 PTENGINE_ONSITE_V5 打开、5.0 记录时用）──────────────
+/**
+ * 只读源码依据（backend src/components/ai-platform/data-query/scenario-registry/scenarios/experience-report.scenario.ts、services/experience-report.service.ts）：
+ * POST /api/v1/data-query scenario experience_report（整条体验合计，不分版本）。结果 columns / rows / metadata.column_meta：viewUU、[clickUU / closeUU]（弹窗类）、[submitUU]（有表单）、
+ * 每个目标 `<目标名>-goalUU`（column_meta 带 goalId，按 goalId 认列，不按目标名）；dimension 给 date 时第一列 dimensionValue 是日子（趋势），给 terminalType 时是
+ * session_device_type 的值（PC / Smartphone / Tablet，elasticsearch-param.ts DeviceTypeStringMap）。timeRange 用 { key: "custom", startTime, endTime }（含两端，与 A/B 报告同一写法）。
+ * 业务错误是 HTTP 200 + status: "error"；要档案开通新版分析（ptengineV5）。
+ */
+export type DataQueryCall = (body: Record<string, unknown>) => Promise<{ status: number; json: unknown }>;
+type DqResult = { rows?: unknown[][]; metadata?: { column_meta?: Record<string, { goalId?: string } | undefined> | { name?: string; goalId?: string }[] } };
+
+export async function v5DeliveryReport(call: DataQueryCall, errorOf: (status: number, body: unknown) => Error, p: LoadedProfile, engageId: string, q: DeliveryQuery): Promise<DeliveryReport> {
+  const one = async (dimension: string | null) => {
+    const r = await call({ profile_id: p.row.sid, scenario: "experience_report", source: "kumi-onsite", include_debug: false, params: { experienceId: engageId, timeRange: { key: "custom", startTime: q.start, endTime: q.end }, ...(dimension ? { dimension } : {}) } });
+    const body = r.json as { status?: unknown; results?: DqResult[] } | null;
+    if (r.status >= 300 || !body || body.status !== "success") throw errorOf(r.status >= 300 ? r.status : 200, body);
+    const res = body.results?.[0];
+    // column_meta：服务端是「列名 → 说明」的对象（experience-report.service.ts:204-213）；也认数组写法
+    const metaRaw = res?.metadata?.column_meta ?? {};
+    const meta: { name: string; goalId?: string }[] = Array.isArray(metaRaw) ? metaRaw.map((m) => ({ name: String(m?.name ?? ""), goalId: m?.goalId })) : Object.entries(metaRaw).map(([name, m]) => ({ name, goalId: m?.goalId }));
+    const col = (name: string) => meta.findIndex((m) => m.name === name);
+    const goalCol = (goalId: string) => meta.findIndex((m) => m.goalId === goalId && m.name.endsWith("-goalUU"));
+    const numbers = (row: unknown[]): DeliveryNumbers => ({
+      views: num(row[col("viewUU")]),
+      clicks: num(row[col("clickUU")]),
+      closes: num(row[col("closeUU")]),
+      submits: num(row[col("submitUU")]),
+      goals: q.goalIds.map((goalId) => ({ goalId, conversions: goalCol(goalId) >= 0 ? num(row[goalCol(goalId)]) : 0 })),
+    });
+    const key = col("dimensionValue");
+    return (Array.isArray(res?.rows) ? res!.rows! : []).map((row) => ({ key: key >= 0 ? String(row[key] ?? "") : "", n: numbers(row) }));
+  };
+  const [total, byDay, byDevice] = await Promise.all([one(null), one("date"), one("terminalType")]);
+  const days = new Map(byDay.map((r) => [dayOf(r.key), r.n] as const));
+  const devices = { pc: emptyNumbers(q.goalIds), mobile: emptyNumbers(q.goalIds), other: null as DeliveryNumbers | null };
+  for (const r of byDevice) {
+    const k = r.key.toLowerCase();
+    if (k === "pc" || k === "2") devices.pc = r.n;
+    else if (k === "smartphone" || k === "mobile" || k === "1") devices.mobile = r.n;
+    else if (r.n.views > 0) devices.other = r.n;
+  }
+  return {
+    totals: total[0]?.n ?? emptyNumbers(q.goalIds),
+    days: daysBetween(q.start, q.end).map((day) => ({ day, ...(days.get(day) ?? emptyNumbers(q.goalIds)), submits: 0 })),
+    devices,
+  };
+}

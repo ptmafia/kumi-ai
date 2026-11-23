@@ -719,14 +719,18 @@ export async function startUpdate(ctx: Context, id: string, input: Omit<OnsiteTa
  * 确认停止 → 记下「停止」这一步并排任务。条件写绑定卡上看到的那一份：状态、步骤与错误（停在半路的那一步）、记录 id、上一次生效的内容。
  * 停在半路的发布 / 更新：停止接替它（那一步不再做）。
  */
-export async function startStop(ctx: Context, id: string, fingerprint: string, ui: Locale): Promise<void> {
+export async function startStop(ctx: Context, id: string, fingerprint: string, ui: Locale, o: { conclusion?: boolean; note?: string | null } = {}): Promise<{ learning: "recorded" | "no_data" | "unavailable" | "off" }> {
   if (ctx.apiKeyId) fail(403, T.apiKey, undefined, { code: "onsite_login_required" });
   const { plan, row } = await stopPlanOf(ctx, id, ui);
   blockedFail(plan);
   if (fingerprint !== plan.fingerprint) fail(409, T.planChanged, undefined, { code: "onsite_plan_changed", details: { plan } });
   if (!(await markStop(row))) fail(409, T.planChanged, undefined, { code: "onsite_plan_changed", details: { plan: await stopPlan(ctx, id, ui).catch(() => null) } });
   await queue(ctx.workspaceId, row.id, { by: ctx.userId, ui, action: "stop", rev: row.creativeRev, eventPages: stopPages(row) });
-  await audit(ctx, "onsite_message.stop", row.id, { fingerprint, from: row.stage }).catch(() => undefined);
+  await audit(ctx, "onsite_message.stop", row.id, { fingerprint, from: row.stage, conclusion: o.conclusion !== false }).catch(() => undefined);
+  // 停止时记一条结论（默认记；Task 31）：那一刻的数冻结，尽力而为——没有曝光、数取不到都不挡停止（之后可以在数据页签手动记）
+  if (o.conclusion === false || !row.engageId || row.publishedAt == null) return { learning: "off" };
+  const r = await (await import("./learning.ts")).recordStopLearning(ctx, row, o.note ?? null, ui);
+  return { learning: r.learning ? "recorded" : (r.skipped ?? "unavailable") };
 }
 
 /** 记下「停止」这一步（条件写：状态、步骤、错误、记录 id、生效内容都还是读到的那一份） */
@@ -1077,6 +1081,8 @@ async function finish(actor: Context, row: OnsiteMessageRow, p: Payload, spec: S
   await audit(actor, p.action === "publish" ? "onsite_message.published" : p.action === "revert" ? "onsite_message.reverted" : "onsite_message.updated", row.id, { engageId: row.engageId, status: to, rev: spec.rev }).catch(() => undefined);
   const { scheduleOnsiteSync } = await import("./sync.ts");
   await scheduleOnsiteSync(row.workspaceId, row.id, p.by).catch((e) => log.warn("[onsite] 同步任务没排上", { id: row.id, err: e instanceof Error ? e.message : String(e) }));
+  // 日成绩进本体与两条提醒（Task 31）：本体类型 / 规则、马上同步一次
+  await (await import("./ontology.ts")).onOnsiteLive(actor, row.id, p.ui).catch((e) => log.warn("[onsite] 日成绩同步没排上", { id: row.id, err: e instanceof Error ? e.message : String(e) }));
   return reread(row);
 }
 
@@ -1153,6 +1159,8 @@ async function runStopStage(actor: Context, row: OnsiteMessageRow, p: Payload, s
   await audit(actor, "onsite_message.stopped", row.id, { engageId: row.engageId, gone }).catch(() => undefined);
   const { removeJob } = await import("../engine/scheduler.ts");
   await removeJob(row.workspaceId, ONSITE_SYNC_JOB, row.id);
+  // 本体里的状态跟上、日成绩定稿到停止那天（Task 31）
+  await (await import("./ontology.ts")).scheduleOnsiteDaily(row.workspaceId, row.id, { soon: true, ui: p.ui }).catch(() => undefined);
   return reread(row);
 }
 

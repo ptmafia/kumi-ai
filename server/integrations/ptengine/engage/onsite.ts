@@ -32,7 +32,11 @@ import { errorCodeOf } from "../client.ts";
 import { callInternalGraphql, onsiteWriteGate } from "../proxy.ts";
 import { loadProfile, type LoadedProfile } from "../profiles.ts";
 import { DELETE_MUTATION, ENGAGE_ID_RE, ENGAGE_LIST_IDS_QUERY, ONSITE_DETAIL_QUERY, PAUSE_MUTATION, PUBLISH_MUTATION, SCHEDULE_MUTATION, V4_CREATE_MUTATION, V4_UPDATE_MUTATION } from "./wire.ts";
-import type { EngageStatus } from "./common.ts";
+import { callProfileJson } from "../proxy.ts";
+import type { DeliveryQuery, DeliveryReport, EngageStatus } from "./common.ts";
+import { v4DeliveryReport } from "./v4.ts";
+import { v5DeliveryReport } from "./v5.ts";
+import { HARNESS_LIST_QUERY } from "./wire.ts";
 
 /** 调用方手里的这条（onsite_messages 行的这几列）；每次都和库里的比 */
 export type OnsiteEngageTarget = Pick<OnsiteMessageRow, "id" | "engageId" | "sid" | "profileAssetId" | "engageVersion">;
@@ -118,7 +122,7 @@ const asStatus = (v: unknown): EngageStatus => {
 
 // ── 前置与审计 ─────────────────────────────────────────────────────
 
-type Op = "write" | "publish" | "schedule" | "pause" | "remove" | "detail" | "status";
+type Op = "write" | "publish" | "schedule" | "pause" | "remove" | "detail" | "status" | "report";
 const WRITES = new Set<Op>(["write", "publish", "schedule", "pause", "remove"]);
 
 /** 5.0 建不出纯投放（PQ-22 / PQ-23）：不调任何 5.0 接口 */
@@ -131,7 +135,8 @@ async function prepare(ctx: Context, t: OnsiteEngageTarget, op: Op): Promise<{ r
   const row = await repo(OnsiteMessages).findOneBy({ id: t.id, workspaceId: ctx.workspaceId });
   if (!row) fail(404, "找不到资产，或资产不属于当前工作空间");
   if (row!.sid !== t.sid || row!.profileAssetId !== t.profileAssetId || (row!.engageVersion ?? null) !== (t.engageVersion ?? null) || (row!.engageId ?? null) !== (t.engageId ?? null)) throw onsiteMismatch("asset_record");
-  if (row!.engageVersion === "v5") v5Unavailable();
+  // 5.0 建不出纯投放：写与回读核对一律不做；报告只读（开关将来打开后建出的 5.0 记录照样读 experience_report）
+  if (row!.engageVersion === "v5" && op !== "report") v5Unavailable();
   const p = await loadProfile(ctx, row!.profileAssetId, WRITES.has(op) ? "edit" : "view");
   if (p.row.sid !== row!.sid) throw onsiteMismatch("sid");
   return { row: row!, p };
@@ -345,4 +350,23 @@ export async function removeRecord(ctx: Context, rec: { onsiteId: string; sid: s
   });
 }
 
-export const onsiteEngage = { write, status, detail, publish, schedule, pause, removeRecord };
+/**
+ * 这条的报告（只读；计划 Task 31，CP-18）：4.0 记录读施策报告（getEngageV4MetricsReport / CurveData / InsightReport），5.0 记录读 data-query experience_report——
+ * 两代同一形状（common.ts DeliveryReport）。前置照读：按资产 id 重读行核对、档案 view、sid、记录在这个档案名下（4.0 列表 / 5.0 新版列表）。错误按站内触达的说法。
+ */
+export async function deliveryReport(ctx: Context, t: OnsiteEngageTarget, q: DeliveryQuery): Promise<DeliveryReport> {
+  const { row, p } = await prepare(ctx, t, "report");
+  if (row.engageVersion === "v5") {
+    const id = row.engageId;
+    if (!id) fail(409, "这条站内触达还没有在 Ptengine 里建投放记录", undefined, { code: "onsite_engage_missing" });
+    if (!ENGAGE_ID_RE.test(id!)) throw onsiteMismatch("engage_id");
+    const list = await ogql<{ id?: unknown; sid?: unknown }[] | null>(ctx, p, HARNESS_LIST_QUERY, { profileId: p.row.sid }, "queryHarnessExperienceList");
+    if (!(Array.isArray(list) ? list : []).some((x) => x?.id === id && x?.sid === p.row.sid))
+      throw new ApiError(404, msg("在 Ptengine 档案「{name}」里找不到这条站内触达的投放记录"), { params: { name: p.asset.name }, code: "onsite_engage_not_found", details: { what: "not_in_profile" } });
+    return v5DeliveryReport((body) => callProfileJson(ctx, p, { kind: "rest", method: "POST", path: "/api/v1/data-query", body }), (status, body) => onsiteEngageError(status, body, p), p, id!, q);
+  }
+  const id = await owned(ctx, row, p);
+  return v4DeliveryReport((query, variables, field) => ogql(ctx, p, query, variables, field), p, id, q);
+}
+
+export const onsiteEngage = { write, status, detail, publish, schedule, pause, removeRecord, deliveryReport };

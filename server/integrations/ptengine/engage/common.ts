@@ -129,3 +129,30 @@ export function variantChanges(terminals: unknown): unknown[] {
   const pc = on.find((t) => t.type === 2) ?? on[0];
   return pc ? (pc.inline as unknown[]) : [];
 }
+
+// ── 站内触达的施策报告（计划 Task 31；4.0 施策报告 / 5.0 experience_report → 同一形状）──────────────
+
+/** 一段时间里的数（都是去重的人数 UU；目标按目标编号） */
+export type DeliveryNumbers = { views: number; clicks: number; closes: number; submits: number; goals: { goalId: string; conversions: number }[] };
+/**
+ * 站内触达的报告（两代同一形状）：整段合计、按天（档案时区的日子，含两端，没有数的日子补 0）、按设备（PC / 手机；平板与认不出的并进 other）。
+ * submits 是 Ptengine 记到的「弹窗里的表单提交」（Ptengine 原生弹窗表单才有；Kumi 表单在 iframe 里，Ptengine 记不到，以 Kumi 的答卷为准）。
+ */
+export type DeliveryReport = { totals: DeliveryNumbers; days: ({ day: string } & DeliveryNumbers)[]; devices: { pc: DeliveryNumbers; mobile: DeliveryNumbers; other: DeliveryNumbers | null } };
+/** 日期 YYYY-MM-DD（档案时区，含两端）；goalIds = 这条绑的 Ptengine 目标 */
+export type DeliveryQuery = { start: string; end: string; goalIds: string[] };
+
+export const emptyNumbers = (goalIds: string[] = []): DeliveryNumbers => ({ views: 0, clicks: 0, closes: 0, submits: 0, goals: goalIds.map((goalId) => ({ goalId, conversions: 0 })) });
+/** 一段日子（含两端） */
+export function daysBetween(start: string, end: string): string[] {
+  const out: string[] = [];
+  for (let t = Date.parse(`${start}T00:00:00Z`), e = Date.parse(`${end}T00:00:00Z`); Number.isFinite(t) && t <= e && out.length < 400; t += 86_400_000) out.push(new Date(t).toISOString().slice(0, 10));
+  return out;
+}
+/** Ptengine 回的日期（2026/11/20、2026-11-20、20261120、带时间的）→ YYYY-MM-DD；认不出 null */
+export function dayOf(v: unknown): string | null {
+  const s = String(v ?? "").trim();
+  // i18n-ignore：结构 · 日期写法（与语言无关）
+  const m = /^(\d{4})[-/]?(\d{2})[-/]?(\d{2})/.exec(s);
+  return m ? `${m[1]}-${m[2]}-${m[3]}` : null;
+}

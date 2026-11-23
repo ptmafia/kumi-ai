@@ -96,6 +96,8 @@ export type OnsitePlan = {
   resumeFrom: OnsiteStage | null;
   /** 删除 / 接着做 / 放弃卡上的几件事（服务端按语言写好） */
   facts?: string[];
+  /** 停止卡：停止时记不记一条结论（Agent 的 onsite_stop 带 conclusion，默认记；界面在对话框里勾选）。不进指纹（Task 31） */
+  conclusion?: { record: boolean; note: string | null };
   fingerprint: string;
 };
 

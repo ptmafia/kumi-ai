@@ -31,6 +31,7 @@ function iconOf(item: TodayItem) {
   if (d.kind === "rule") return Zap;
   if (d.kind === "pending") return Inbox;
   if (d.kind === "connection") return PlugZap;
+  if (d.kind === "onsite") return MessageSquareText;
   return AlertCircle;
 }
 
@@ -132,10 +133,29 @@ export function TodaySection({ onAsk, busy, start, onStartShown, top }: { onAsk:
 
   const feedback = (action: "open" | "dismiss" | "mute" | "unmute", item: Pick<TodayItem, "kind" | "key">) => post("/home/today/feedback", { action, kind: item.kind, ...(action === "dismiss" ? { key: item.key } : {}) });
 
+  /** 「生成草稿」进行中的那一条（站内触达方案卡）：按钮转圈、不重复点 */
+  const [drafting, setDrafting] = useState<string | null>(null);
   const act = (item: TodayItem, a: TodayActionView) => {
+    if ("dismiss" in a) return dismiss(item);
     void feedback("open", item).catch(() => {});
     if ("prompt" in a) onAsk(a.prompt);
+    else if ("draft" in a) void draftFrom(item, a.draft);
     else go(todayRoute(a.route));
+  };
+  // 站内触达方案卡「生成草稿」（Task 31；设计 Q10：人点了才建）：服务端按这张卡建草稿并让 AI 生成，好了打开编辑页；失败就地说原因、可以再点
+  const draftFrom = async (item: TodayItem, key: string) => {
+    if (drafting) return;
+    setDrafting(item.key);
+    const tid = toast.loading(t("today::正在生成站内触达草稿…"));
+    try {
+      const r = await post<{ id: string; generated: boolean }>("/onsite-messages/proposals/draft", { key });
+      toast.success(r.generated ? t("today::草稿生成好了，访客还看不到它") : t("today::草稿建好了，AI 这次没写成文案：在编辑页里点「生成草稿」再试"), { id: tid });
+      go({ name: "onsiteEdit", id: r.id });
+    } catch (e) {
+      toast.error(t("today::没能生成草稿：{error}", { error: (e as Error).message }), { id: tid });
+    } finally {
+      setDrafting(null);
+    }
   };
   const dismiss = (item: TodayItem) => {
     setGone((s) => new Set(s).add(item.key));
@@ -235,7 +255,7 @@ export function TodaySection({ onAsk, busy, start, onStartShown, top }: { onAsk:
       {state === "items" && (
         <ul role="list" className="m-0 flex list-none flex-col gap-2 p-0">
           {items.map((item) => (
-            <TodayRow key={item.key} item={item} busy={busy} covered={coveredByDecision(item, decisionRefs)} onAct={(a) => act(item, a)} onDismiss={() => dismiss(item)} onMute={() => mute(item)} />
+            <TodayRow key={item.key} item={item} busy={busy} drafting={drafting === item.key} covered={coveredByDecision(item, decisionRefs)} onAct={(a) => act(item, a)} onDismiss={() => dismiss(item)} onMute={() => mute(item)} />
           ))}
         </ul>
       )}
@@ -356,7 +376,7 @@ export function coveredByDecision(item: TodayItem, refs: ReadonlySet<string>): b
   return oids.length > 0 && oids.every((o) => refs.has(o));
 }
 
-export function TodayRow({ item, busy, onAct, onDismiss, onMute, covered = false }: { item: TodayItem; busy: boolean; onAct: (a: TodayActionView) => void; onDismiss: () => void; onMute: () => void; covered?: boolean }) {
+export function TodayRow({ item, busy, onAct, onDismiss, onMute, covered = false, drafting = false }: { item: TodayItem; busy: boolean; onAct: (a: TodayActionView) => void; onDismiss: () => void; onMute: () => void; covered?: boolean; /** 「生成草稿」进行中（站内触达方案卡） */ drafting?: boolean }) {
   const v = todayViewOf(item);
   const [why, setWhy] = useState(false);
   const Icon = iconOf(item);
@@ -412,7 +432,8 @@ export function TodayRow({ item, busy, onAct, onDismiss, onMute, covered = false
               </Button>
             ) : (
               v.actions.map((a) => (
-                <Button key={a.id} size="sm" variant={a.primary ? "primary" : "secondary"} disabled={busy && "prompt" in a} aria-describedby={`${id}-title`} data-today-action={a.id} onClick={() => onAct(a)}>
+                <Button key={a.id} size="sm" variant={a.primary ? "primary" : "secondary"} disabled={(busy && "prompt" in a) || (drafting && "draft" in a)} aria-busy={drafting && "draft" in a ? true : undefined} aria-describedby={`${id}-title`} data-today-action={a.id} onClick={() => onAct(a)}>
+                  {drafting && "draft" in a && <Spinner className="size-3.5" />}
                   {a.label}
                 </Button>
               ))

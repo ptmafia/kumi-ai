@@ -6102,3 +6102,172 @@
     zh: "先停止它们，再删除工作空间。"
     en: "Stop them first, then delete the workspace."
     ja: "先に停止してからワークスペースを削除してください。"
+- code: onsite_report_throttled
+  kind: api
+  status: 429
+  source: server/onsite/report.ts
+  troubleshoot: null
+  meaning:
+    zh: "刚刚刷新过这条站内触达的数据：每条每分钟只从 Ptengine 重新取一次（各节点合计）。"
+    en: "This message's data was just refreshed; each message re-fetches from Ptengine at most once a minute (across all servers)."
+    ja: "この Web 接客のデータはさきほど更新されました。Ptengine からの再取得は 1 件につき 1 分に 1 回までです（全サーバー合計）。"
+  action:
+    zh: "等 retryAfter 秒再刷新；平时 10 分钟内的数直接用缓存。"
+    en: "Wait retryAfter seconds; otherwise cached data from the last 10 minutes is used."
+    ja: "retryAfter 秒待ってから更新してください。通常は直近 10 分のキャッシュを使います。"
+- code: onsite_period_invalid
+  kind: api
+  status: 400
+  source: server/onsite/api.ts
+  troubleshoot: null
+  meaning:
+    zh: "报告的 period 参数不对：只认 all、30d、7d。"
+    en: "The report's period parameter is invalid; only all, 30d and 7d are accepted."
+    ja: "レポートの period パラメーターが正しくありません。all・30d・7d のみ指定できます。"
+  action:
+    zh: "改成 all / 30d / 7d 之一，或不传（默认 all）。"
+    en: "Use all, 30d or 7d, or omit it (defaults to all)."
+    ja: "all / 30d / 7d のいずれかにするか、省略してください（既定は all）。"
+- code: onsite_learning_not_published
+  kind: api
+  status: 409
+  source: server/onsite/learning.ts
+  troubleshoot: null
+  meaning:
+    zh: "这条站内触达还没投放过，没有数据可以写成结论。"
+    en: "This on-site message hasn't been delivered yet, so there's no data to record as a learning."
+    ja: "この Web 接客はまだ配信されていないため、知見として記録できるデータがありません。"
+  action:
+    zh: "投放一段时间、有了曝光再记。"
+    en: "Record one after it has been delivered and has views."
+    ja: "配信して表示が出てから記録してください。"
+- code: onsite_learning_no_data
+  kind: api
+  status: 409
+  source: server/onsite/learning.ts
+  troubleshoot: null
+  meaning:
+    zh: "这条站内触达还没有曝光：没有数的结论没有用，不记。"
+    en: "This on-site message has no views yet; a learning without numbers isn't useful, so it isn't recorded."
+    ja: "この Web 接客にはまだ表示がありません。数値のない知見は役に立たないため記録しません。"
+  action:
+    zh: "等有了曝光再记；24 小时还没有曝光时先检查客户站的追踪代码。"
+    en: "Record it once there are views; if there are none after 24 hours, check the site's tracking code first."
+    ja: "表示が出てから記録してください。24 時間経っても表示がない場合は、まずサイトのトラッキングコードを確認してください。"
+- code: onsite_learning_unavailable
+  kind: api
+  status: 502
+  source: server/onsite/learning.ts
+  troubleshoot: null
+  meaning:
+    zh: "这次没能从 Ptengine 取到数据，结论没记上（结论要冻结那一刻的数）。"
+    en: "Data couldn't be fetched from Ptengine this time, so the learning wasn't recorded (a learning freezes the numbers at that moment)."
+    ja: "今回は Ptengine からデータを取得できなかったため、知見は記録されませんでした（知見はその時点の数値を固定します）。"
+  action:
+    zh: "稍后在数据页签里重试「记一条结论」。"
+    en: "Retry “Record a learning” on the Data tab later."
+    ja: "あとで「データ」タブの「知見を記録」を再試行してください。"
+- code: onsite_learning_not_found
+  kind: api
+  status: 404
+  source: server/onsite/learning.ts
+  troubleshoot: null
+  meaning:
+    zh: "要删的这条结论不在了（可能已被别人删掉）。"
+    en: "The learning you're deleting no longer exists (someone may have deleted it)."
+    ja: "削除しようとした知見はもうありません（ほかの人が削除した可能性があります）。"
+  action:
+    zh: "刷新数据页签。"
+    en: "Refresh the Data tab."
+    ja: "「データ」タブを再読み込みしてください。"
+- code: onsite_insight_not_ready
+  kind: api
+  status: 409
+  source: server/onsite/insights.ts
+  troubleshoot: null
+  meaning:
+    zh: "这条站内触达还没有数据：AI 解读要等投放后有了曝光。"
+    en: "This on-site message has no data yet; AI review needs views after delivery starts."
+    ja: "この Web 接客にはまだデータがありません。AI の解説は配信後に表示が出てからです。"
+  action:
+    zh: "投放一段时间再让 AI 解读。"
+    en: "Ask for an AI review after it has been running for a while."
+    ja: "しばらく配信してから AI に解説を依頼してください。"
+- code: onsite_insight_unavailable
+  kind: api
+  status: 409
+  source: server/onsite/insights.ts
+  troubleshoot: null
+  meaning:
+    zh: "这次没能取到这条的数据（Ptengine 没回答、档案要重新连接或看不到档案），AI 解读没做。"
+    en: "This message's data couldn't be fetched (Ptengine didn't answer, the profile needs reconnecting, or you can't see the profile), so no AI review was done."
+    ja: "このメッセージのデータを取得できなかったため（Ptengine が応答しない、プロファイルの再接続が必要、またはプロファイルを閲覧できない）、AI の解説は行いませんでした。"
+  action:
+    zh: "按数据页签上的原因处理后再试。"
+    en: "Fix the cause shown on the Data tab, then try again."
+    ja: "「データ」タブに表示された原因に対応してから再試行してください。"
+- code: onsite_insight_not_found
+  kind: api
+  status: 404
+  source: server/onsite/insights.ts
+  troubleshoot: null
+  meaning:
+    zh: "要采用 / 撤回的这条建议不在了（已经换成新的解读，或还没采用就撤回）。"
+    en: "The suggestion you're applying or undoing no longer exists (replaced by a newer review, or undoing one that wasn't applied)."
+    ja: "反映 / 元に戻そうとした提案はもうありません（新しい解説に置き換わったか、反映していない提案を元に戻そうとしました）。"
+  action:
+    zh: "刷新数据页签再看。"
+    en: "Refresh the Data tab."
+    ja: "「データ」タブを再読み込みしてください。"
+- code: onsite_insight_adopted
+  kind: api
+  status: 409
+  source: server/onsite/insights.ts
+  troubleshoot: null
+  meaning:
+    zh: "这条建议已经采用过了。"
+    en: "This suggestion has already been applied."
+    ja: "この提案はすでに反映済みです。"
+  action:
+    zh: "不用处理；要还原就点「撤回」。"
+    en: "Nothing to do; click Undo to revert it."
+    ja: "対応は不要です。戻す場合は「元に戻す」をクリックしてください。"
+- code: onsite_insight_stale
+  kind: api
+  status: 409
+  source: server/onsite/insights.ts
+  troubleshoot: null
+  meaning:
+    zh: "建议要改的文字在建议之后又被改过：直接采用会盖掉后来的改动，所以拒绝。"
+    en: "The text the suggestion changes was edited after the suggestion; applying it would overwrite that edit, so it's refused."
+    ja: "提案が変更する文言は提案のあとに編集されています。そのまま反映すると後の編集を上書きしてしまうため拒否しました。"
+  action:
+    zh: "点「重新解读」按现在的内容再要建议。"
+    en: "Click “Review again” to get suggestions for the current content."
+    ja: "「もう一度解説」で今の内容に対する提案を受け取ってください。"
+- code: onsite_insight_live
+  kind: api
+  status: 409
+  source: server/onsite/insights.ts
+  troubleshoot: null
+  meaning:
+    zh: "这条正在投放：出现时机、人群的建议不能直接改，要走「更新投放」确认卡（details.input 是要改成的设置）。"
+    en: "This message is live; timing or audience suggestions can't be applied directly and must go through the Update delivery confirmation card (details.input holds the proposed settings)."
+    ja: "このメッセージは配信中です。表示タイミングやセグメントの提案はそのまま反映できず、「配信を更新」の確認カードが必要です（details.input が変更後の設定です）。"
+  action:
+    zh: "用 details.input 打开「更新投放」确认卡并确认。"
+    en: "Open the Update delivery card with details.input and confirm it."
+    ja: "details.input で「配信を更新」の確認カードを開いて確認してください。"
+- code: onsite_proposal_gone
+  kind: api
+  status: 404
+  source: server/onsite/proposals.ts
+  troubleshoot: null
+  meaning:
+    zh: "这张站内触达方案卡已经不在你的「今天」里了（重新检测后没了，或已经生成过草稿）；生成草稿只认服务端存的卡。"
+    en: "This on-site message idea card is no longer in your Today (it disappeared after re-detection or a draft was already generated); drafts are only generated from cards stored on the server."
+    ja: "この Web 接客の提案カードはもう「今日」にありません（再検出でなくなったか、すでに下書きを生成済み）。下書きはサーバーに保存されたカードからのみ生成します。"
+  action:
+    zh: "刷新首页；要做可以从资产库新建站内触达。"
+    en: "Refresh the home page, or create an on-site message from the library."
+    ja: "ホームを再読み込みするか、ライブラリから Web 接客を新規作成してください。"

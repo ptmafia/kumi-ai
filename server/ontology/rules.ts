@@ -1305,10 +1305,15 @@ const roundValues = (v: Record<string, number | null>): Record<string, number | 
  * （抽屉里能看、能改、能暂停 / 删；通知上能静默、「不再提醒我」）。认它是不是已经建了：公共本体里有没有条件逐字相同的规则。
  *   ab_test_winner：A/B 测试判出胜者（server/abtests/ontology.ts；计划 2026-11-22-ptengine-native Task 23）——「A/B 测试」对象刚变成「测试中且判出胜者」时提醒它的负责人（建测试的人），
  *   同一个测试只提醒一次（crossing）；通知上给「推全版本 B」/「保留原版并结束」直接打开这个测试的结论处。
+ *   onsite_ctr_falling / onsite_no_views：站内触达点击率连续下降、24 小时没有曝光（server/onsite/ontology.ts；Task 31）——「站内触达」对象刚变成符合时提醒负责人（建这条的人），
+ *   通知上「看看」打开这条的数据页签。
  */
 export const RULE_TEMPLATES = {
   // 按「判出胜者时间」（第一次判出时记下、之后不清掉）而不是「判胜进度」：数据波动让进度在判出 / 没判出之间来回时也只提醒一次
   ab_test_winner: { when: { where: "status == 'running' && winner_found_at != null", type: "ab_test", crossing: true } as RuleWhen, then: [{ notify: ["owner"] }] as RuleThen[] },
+  // 站内触达（server/onsite/ontology.ts；Task 31）：点击率连续 3 天下降（按天、曝光够的日子）；发布 24 小时后还没有曝光（客户站可能没装上追踪代码，每一轮投放只提醒一次）
+  onsite_ctr_falling: { when: { where: "status == 'live' && ctr_down_days >= 3", type: "onsite_message", crossing: true } as RuleWhen, then: [{ notify: ["owner"] }] as RuleThen[] },
+  onsite_no_views: { when: { where: "status == 'live' && no_views_alert_at != null", type: "onsite_message", crossing: true } as RuleWhen, then: [{ notify: ["owner"] }] as RuleThen[] },
 } as const;
 export type RuleTemplateKey = keyof typeof RULE_TEMPLATES;
 

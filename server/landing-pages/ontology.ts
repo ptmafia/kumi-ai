@@ -23,7 +23,7 @@ import type { LinkDef, ObjectTypeDef, OntologyDef, PropertyDef } from "../../sha
 import { keyOf, objectId } from "../../shared/ontology/ids.ts";
 import type { LandingPageAdMatch } from "../../shared/landing-pages/api.ts";
 import { settingsOf } from "./service.ts";
-import { AB_PAGE_LINK, AB_TEST_TYPE, abTestPageLink, BLOCK_PAGE_LINK, BLOCK_TYPE, blockPageLink } from "../ontology/packs/ptengine.ts";
+import { AB_PAGE_LINK, AB_TEST_TYPE, abTestPageLink, BLOCK_PAGE_LINK, BLOCK_TYPE, blockPageLink, ONSITE_PAGE_LINK, ONSITE_TYPE, onsitePageLink } from "../ontology/packs/ptengine.ts";
 
 export const PAGE_TYPE = "landing_page";
 export const DAILY_TYPE = "landing_page_daily_stats";
@@ -96,6 +96,8 @@ const withType = (def: OntologyDef, type: ObjectTypeDef, link?: LinkDef, locale:
   if (types.some((t) => t.name === PAGE_TYPE) && types.some((t) => t.name === BLOCK_TYPE) && !links.some((l) => l.name === BLOCK_PAGE_LINK)) links = [...links, blockPageLink((s) => translate(locale, s))];
   // Ptengine 数据包 v4 的「A/B 测试」：同样连上「落地页」
   if (types.some((t) => t.name === PAGE_TYPE) && types.some((t) => t.name === AB_TEST_TYPE) && !links.some((l) => l.name === AB_PAGE_LINK)) links = [...links, abTestPageLink((s) => translate(locale, s))];
+  // Ptengine 数据包 v6 的「站内触达」：同样连上「落地页」
+  if (types.some((t) => t.name === PAGE_TYPE) && types.some((t) => t.name === ONSITE_TYPE) && !links.some((l) => l.name === ONSITE_PAGE_LINK)) links = [...links, onsitePageLink((s) => translate(locale, s))];
   return { ...def, types, links };
 };
 

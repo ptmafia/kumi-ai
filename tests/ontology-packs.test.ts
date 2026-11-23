@@ -344,7 +344,7 @@ test("合并两个广告包：campaign 只有一个类型、两个来源；平�
   for (const p of ["shopify", "ga4", "ptengine"] as StandardPlatform[]) d = mergeDefs(d, frag(p));
   assert.deepEqual(validate(d), []);
   assert.deepEqual(lintDef(d).filter((i) => i.severity === "error" || i.code === "lint_no_description"), []);
-  assert.deepEqual(d.types.map((t) => t.name).sort(), ["ab_test", "ab_test_daily", "ab_test_variant", "ad_account", "ad_spend_daily", "audience_segment", "campaign", "campaign_landing", "campaign_param", "campaign_visit_daily", "channel_visit_daily", "customer", "goal_conversion_daily", "landing_page_block", "landing_page_daily", "landing_page_visit_daily", "order", "product", "product_variant", "session_daily", "shop", "site_visit_daily"]);
+  assert.deepEqual(d.types.map((t) => t.name).sort(), ["ab_test", "ab_test_daily", "ab_test_variant", "ad_account", "ad_spend_daily", "audience_segment", "campaign", "campaign_landing", "campaign_param", "campaign_visit_daily", "channel_visit_daily", "customer", "goal_conversion_daily", "landing_page_block", "landing_page_daily", "landing_page_visit_daily", "onsite_daily", "onsite_message", "order", "product", "product_variant", "session_daily", "shop", "site_visit_daily"]);
 });
 
 test("合并进已有公共本体：不改用户写的标题和说明、已有指标不覆盖；只补缺的属性、来源、选项；产出变更（ChangeOp）", () => {
@@ -454,9 +454,12 @@ test("Ptengine：业务名指标（访问次数、跳出率按访问加权、留
     // A/B 测试（v4，Task 23）：测试版本 → A/B 测试、测试日成绩 → 测试版本
     ["ab_test_variant", "ab_test", { from: ["test_id"], to: ["test_id"] }],
     ["ab_test_daily", "ab_test_variant", { from: ["test_id", "variant"], to: ["test_id", "variant"] }],
+    // 站内触达（v6，Task 31）：触达日成绩 → 站内触达、站内触达 → 人群（按站点 + 分群编号）
+    ["onsite_daily", "onsite_message", { from: ["onsite_id"], to: ["onsite_id"] }],
+    ["onsite_message", "audience_segment", { from: ["site", "segment_id"], to: ["site", "segment_id"] }],
   ]);
   // A/B 测试三个类型是 Kumi 原生类型（Kumi 自己写对象，server/abtests/ontology.ts），不绑来源、不要求集成里有动作
-  for (const n of ["ab_test", "ab_test_variant", "ab_test_daily"]) {
+  for (const n of ["ab_test", "ab_test_variant", "ab_test_daily", "onsite_message", "onsite_daily"]) {
     const t = d.types.find((x) => x.name === n)!;
     assert.deepEqual([t.origin, t.storage, t.sources ?? []], ["native", "stored", []], n);
   }

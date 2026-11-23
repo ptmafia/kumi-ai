@@ -624,6 +624,14 @@ export type OnsiteMessageRow = {
   /** 同步时发现 Ptengine 里被改过的字段（JSON { fields, at }） */
   drift: string | null;
   syncedAt: number | null;
+  /** 记下的结论（JSON 数组，server/onsite/learning.ts；迁移 1758000085900） */
+  learnings: string | null;
+  /** 「24 小时没有曝光」第一次判出的时间（条件写只记一次；早于这一轮的 publishedAt 不算） */
+  quietAt: number | null;
+  /** 「近 7 天」三项（JSON，与数据页签近 7 天同一口径；日成绩同步时写，资产库专用列读） */
+  recentStats: string | null;
+  /** AI 解读的最近一次结果（JSON，server/onsite/insights.ts） */
+  insights: string | null;
 };
 /**
  * 落地页组件（迁移 1758000080300-LpComponents，设计 §16）：资产类型 lp_component 的明细表 lp_components（id = 资产 id = locatorId），
@@ -3273,6 +3281,10 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       publishedInputSha: key({ length: 64, nullable: true }),
       drift: text({ nullable: true }),
       syncedAt: ms({ nullable: true }),
+      learnings: text({ nullable: true }),
+      quietAt: ms({ nullable: true }),
+      recentStats: text({ nullable: true }),
+      insights: text({ nullable: true }),
     },
     indices: [
       { name: "uq_onsite_messages_idem", columns: ["idemKey"], unique: true },

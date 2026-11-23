@@ -7,9 +7,9 @@ export type PackUpgradeNotice = { platform: Platform; from: string; to: string; 
 
 /**
  * 数据包里的 Kumi 原生类型（origin native，没有来源、也就没有来源上的 pack 标记）：升级只带来这些类型时也要认出来。
- * 与 server/ontology/packs/ptengine.ts 的 AB_TEST_TYPE / AB_VARIANT_TYPE / AB_DAILY_TYPE / AUDIENCE_TYPE 一致（tests/ontology-packs.test.ts 核对）
+ * 与 server/ontology/packs/ptengine.ts 的 AB_TEST_TYPE / AB_VARIANT_TYPE / AB_DAILY_TYPE / AUDIENCE_TYPE / ONSITE_TYPE / ONSITE_DAILY_TYPE 一致（tests/ontology-packs.test.ts 核对）
  */
-export const PACK_NATIVE_TYPES: Partial<Record<Platform, readonly string[]>> = { ptengine: ["ab_test", "ab_test_variant", "ab_test_daily", "audience_segment"] };
+export const PACK_NATIVE_TYPES: Partial<Record<Platform, readonly string[]>> = { ptengine: ["ab_test", "ab_test_variant", "ab_test_daily", "audience_segment", "onsite_message", "onsite_daily"] };
 
 /** 草稿里还有这次升级带来的东西（某个来源是新版本、已发布里不是）时给说明；发布了、被拒掉了就没有 */
 export function packUpgradeNotices(d: { settings?: OntologySettings | null; draft?: OntologyDef | null; published?: OntologyDef | null }): PackUpgradeNotice[] {

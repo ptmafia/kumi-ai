@@ -37,6 +37,22 @@ function parseCursor(cursor: string | undefined): { t: number; id: string } | nu
   return m ? { t: Number(m[1]), id: m[2]! } : null;
 }
 
+/** 答卷来自哪条站内触达（meta.onsite）：名字只给看得到那条的人（Task 31） */
+async function withOnsite(ctx: Context, rows: Loaded[], out: ResponseRow[]): Promise<ResponseRow[]> {
+  const ids = [...new Set(rows.map((r) => r.meta.onsite).filter((x): x is string => !!x && /^[A-Za-z0-9_-]{1,64}$/.test(x)))];
+  if (!ids.length) return out;
+  const { In, IsNull } = await import("typeorm");
+  const { Assets } = await import("../db/entities.ts");
+  const assets = await repo(Assets).find({ where: { id: In(ids), workspaceId: ctx.workspaceId, kind: "onsite_message", deletedAt: IsNull() }, select: { id: true, kind: true, ownerId: true, visibility: true, summary: true, name: true } });
+  const { permissionsOf, atLeast } = await import("../assets/acl.ts");
+  const perms = await permissionsOf({ ...ctx, trusted: false }, assets as never);
+  const names = new Map(assets.filter((a) => atLeast(perms.get(a.id) ?? "none", "view")).map((a) => [a.id, a.name]));
+  return out.map((o, i) => {
+    const id = rows[i]!.meta.onsite;
+    return id && ids.includes(id) ? { ...o, onsite: { id, name: names.get(id) ?? null } } : o;
+  });
+}
+
 export async function listResponses(ctx: Context, id: string, filter: ResponseFilter & { cursor?: string; limit?: number }): Promise<{ total: number; items: ResponseRow[]; nextCursor: string | null; truncated: boolean }> {
   const f = await loadForm(ctx, id);
   const defs = await loadDefs(f);
@@ -52,14 +68,14 @@ export async function listResponses(ctx: Context, id: string, filter: ResponseFi
     if (cur) qb.andWhere(`(r."updatedAt" < :ct OR (r."updatedAt" = :ct AND r.id < :cid))`, { ct: cur.t, cid: cur.id });
     const list = (await qb.orderBy(`r."updatedAt"`, "DESC").addOrderBy("r.id", "DESC").take(limit + 1).getMany()).map(toLoaded);
     const page = list.slice(0, limit);
-    return { total, items: page.map((r) => toRow(r, npsKey, steps)), nextCursor: list.length > limit ? cursorOf(page[page.length - 1]!) : null, truncated: false };
+    return { total, items: await withOnsite(ctx, page, page.map((r) => toRow(r, npsKey, steps))), nextCursor: list.length > limit ? cursorOf(page[page.length - 1]!) : null, truncated: false };
   }
   const { rows, truncated } = await selectRows(f, defs, filter, status, range);
   // 行的顺序来自数据库：按游标那一份的位置往后翻（不在 JS 里比较 id，避免与数据库排序规则不一致）
   const at = cur ? rows.findIndex((r) => r.updatedAt === cur.t && r.id === cur.id) : -1;
   const rest = cur ? (at >= 0 ? rows.slice(at + 1) : rows.filter((r) => r.updatedAt < cur.t)) : rows;
   const page = rest.slice(0, limit);
-  return { total: rows.length, items: page.map((r) => toRow(r, npsKey, steps)), nextCursor: rest.length > limit ? cursorOf(page[page.length - 1]!) : null, truncated };
+  return { total: rows.length, items: await withOnsite(ctx, page, page.map((r) => toRow(r, npsKey, steps))), nextCursor: rest.length > limit ? cursorOf(page[page.length - 1]!) : null, truncated };
 }
 
 async function responseRow(f: LoadedForm, rid: string): Promise<FormResponseRow> {
@@ -79,7 +95,7 @@ export async function responseDetail(ctx: Context, id: string, rid: string, ui: 
   const defAt = (v: number) => defs.byVersion.get(v) ?? def;
   const filledQ = (q: Question) => resolvedQuestion(defAt(r.version), asFilled(r.version, q), r.answers, locale);
   return {
-    ...toRow(r, firstNpsKey(defs), def.steps.length),
+    ...(await withOnsite(ctx, [r], [toRow(r, firstNpsKey(defs), def.steps.length)]))[0]!,
     answers: r.answers,
     meta: r.meta,
     objectId: r.objectId,

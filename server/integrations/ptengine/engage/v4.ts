@@ -20,8 +20,8 @@ import { createHash, randomBytes } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import type { Context } from "../../../store";
 import type { LoadedProfile } from "../profiles.ts";
-import { ENGAGE_DETAIL_QUERY, ENGAGE_LIST_IDS_QUERY, pageRuleUrl, PREVIEW_KEY_MUTATION, V4_CREATE_MUTATION, V4_REPORT_QUERY, V4_UPDATE_MUTATION } from "./wire.ts";
-import { asStatus, editedInPtengine, engageMismatch, gql, num, numOrNull, variantChanges, type EngageDetail, type EngageImpl, type EngageReport } from "./common.ts";
+import { ENGAGE_DETAIL_QUERY, ENGAGE_LIST_IDS_QUERY, pageRuleUrl, PREVIEW_KEY_MUTATION, V4_CREATE_MUTATION, V4_DELIVERY_CURVE_QUERY, V4_DELIVERY_INSIGHT_QUERY, V4_DELIVERY_METRICS_QUERY, V4_REPORT_QUERY, V4_UPDATE_MUTATION } from "./wire.ts";
+import { asStatus, dayOf, daysBetween, editedInPtengine, emptyNumbers, engageMismatch, gql, num, numOrNull, variantChanges, type DeliveryNumbers, type DeliveryQuery, type DeliveryReport, type EngageDetail, type EngageImpl, type EngageReport } from "./common.ts";
 
 /** 固定的 uuid（档案 + Kumi 幂等键 → sha256 前 16 字节，按 RFC 4122 标成 v5 形状） */
 export function v4EngageId(sid: string, idemKey: string): string {
@@ -222,3 +222,71 @@ export const v4: EngageImpl = {
     return { previewKey: r.previewKey, inlineFlag: r.inlineFlag === true };
   },
 };
+
+// ── 站内触达的施策报告（计划 Task 31；CP-18：v1 站内触达走 4.0，报告读 4.0 施策报告）──────────────
+/**
+ * 只读源码依据（backend src/components/engagev4/report/engagev4-report.service.ts；老前端 apps/base/src/pages/experience/views/report/ExperienceOverview.vue、
+ * models/experience/useExperienceReport{Metrics,Curve,Table}.ts、hooks/report.hooks.ts:1012 DAY_FORMAT_TEMPLATE 'YYYY/MM/DD'）：
+ * - 合计 getEngageV4MetricsReport({ profileId, engageID, startTime, endTime, multiVersion: false })（:111-150）：engageView = 曝光 UU，engageClick / engageClose / engageSubmit = 点击 / 关闭 / 提交 UU
+ *   （engagev4-es.service.ts:288-325 parseMetrics），goal[].number = 每个绑定目标的达成 UU；
+ * - 按天 getEngageV4CurveData({ …, funName, goalID, groupBy: 'day', multiVersion: false })（:1856-1871、:2783-2850）：一次一个指标，每天一项 { date 'yyyy/MM/dd', userCount }——
+ *   funName engageView / engageClick / engageClose 时 userCount 是那个事件的 UU，engageGoal（带 goalID）时是目标达成 UU；
+ * - 按设备 getEngageV4InsightReport({ …, versionId: '', funName: 'terminalType', filter: null })（:2084-2101、:2540-2575）：每个 dev_type 一行（name 1 手机 / 2 PC / 4 平板，
+ *   elasticsearch-param.ts EngageV4ConditionMapping.TERMINAL_TYPE → conditionDict DEV_TYPE），指标同合计。
+ * 率（点击率 = 点击 UU ÷ 曝光 UU，与 parseMetrics 同口径）由 Kumi 在 UU 上算，不取 Ptengine 的率。
+ */
+export type GqlRun = <T>(query: string, variables: Record<string, unknown>, field: string) => Promise<T>;
+type V4Metrics = { name?: unknown; engageView?: unknown; engageClick?: unknown; engageClose?: unknown; engageSubmit?: unknown; goal?: { goalId?: unknown; number?: unknown }[] | null };
+
+function v4Numbers(m: V4Metrics | null | undefined, goalIds: string[]): DeliveryNumbers {
+  return {
+    views: num(m?.engageView),
+    clicks: num(m?.engageClick),
+    closes: num(m?.engageClose),
+    submits: num(m?.engageSubmit),
+    goals: goalIds.map((goalId) => ({ goalId, conversions: num((m?.goal ?? []).find((g) => String(g?.goalId ?? "") === goalId)?.number) })),
+  };
+}
+const addInto = (a: DeliveryNumbers, b: DeliveryNumbers): DeliveryNumbers => ({ views: a.views + b.views, clicks: a.clicks + b.clicks, closes: a.closes + b.closes, submits: a.submits + b.submits, goals: a.goals.map((g) => ({ goalId: g.goalId, conversions: g.conversions + (b.goals.find((x) => x.goalId === g.goalId)?.conversions ?? 0) })) });
+
+export async function v4DeliveryReport(run: GqlRun, p: LoadedProfile, engageId: string, q: DeliveryQuery): Promise<DeliveryReport> {
+  const fmt = (d: string) => d.replace(/-/g, "/");
+  const base = { profileId: p.row.sid, engageID: engageId, startTime: fmt(q.start), endTime: fmt(q.end) };
+  const curve = async (funName: string, goalID = "") => {
+    const r = await run<{ id?: unknown; data?: { date?: unknown; userCount?: unknown }[] }[] | null>(V4_DELIVERY_CURVE_QUERY, { where: { ...base, funName, goalID, multiVersion: false, groupBy: "day" } }, "getEngageV4CurveData");
+    const out = new Map<string, number>();
+    for (const pt of (Array.isArray(r) ? r[0]?.data : null) ?? []) {
+      const d = dayOf(pt?.date);
+      if (d) out.set(d, num(pt?.userCount));
+    }
+    return out;
+  };
+  const [metrics, insight, views, clicks, closes, ...goalCurves] = await Promise.all([
+    run<V4Metrics[] | null>(V4_DELIVERY_METRICS_QUERY, { where: { ...base, multiVersion: false } }, "getEngageV4MetricsReport"),
+    run<V4Metrics[] | null>(V4_DELIVERY_INSIGHT_QUERY, { where: { ...base, versionId: "", funName: "terminalType", filter: null } }, "getEngageV4InsightReport"),
+    curve("engageView"),
+    curve("engageClick"),
+    curve("engageClose"),
+    ...q.goalIds.map((g) => curve("engageGoal", g)),
+  ]);
+  const devices = { pc: emptyNumbers(q.goalIds), mobile: emptyNumbers(q.goalIds), other: null as DeliveryNumbers | null };
+  for (const row of Array.isArray(insight) ? insight : []) {
+    const n = v4Numbers(row, q.goalIds);
+    const key = String(row?.name ?? "");
+    if (key === "2") devices.pc = addInto(devices.pc, n);
+    else if (key === "1") devices.mobile = addInto(devices.mobile, n);
+    else devices.other = addInto(devices.other ?? emptyNumbers(q.goalIds), n);
+  }
+  return {
+    totals: v4Numbers(Array.isArray(metrics) ? metrics[0] : null, q.goalIds),
+    days: daysBetween(q.start, q.end).map((day) => ({
+      day,
+      views: views.get(day) ?? 0,
+      clicks: clicks.get(day) ?? 0,
+      closes: closes.get(day) ?? 0,
+      submits: 0,
+      goals: q.goalIds.map((goalId, i) => ({ goalId, conversions: goalCurves[i]?.get(day) ?? 0 })),
+    })),
+    devices,
+  };
+}

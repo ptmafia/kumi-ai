@@ -16,6 +16,9 @@
  *                                        Kumi 只在「放弃发布」时删自己建的、还没对访客生效的草稿（Task 22）
  *   previewKey(data)                     4.0 预览 key（isNotInEditor: true 从库里取已保存的版本）
  * 站内触达（计划 Task 29；POPUP / STICKY_BAR、isABTest: false，engage_version '4.0'）另用：
+ *   施策报告（计划 Task 31，report/engagev4-report.graphql；老前端 apps/base/src/pages/experience/views/report/ExperienceOverview.vue 同一组）：
+ *   getEngageV4MetricsReport(where) 整段合计（曝光 UU、点击 / 关闭 / 提交 UU、每个目标的达成 UU）、getEngageV4CurveData(where) 按天一个指标的曲线（userCount）、
+ *   getEngageV4InsightReport(where) 按维度拆（funName terminalType：PC 2 / 手机 1 / 平板 4）；
  *   getEngageV4(id) 的 ONSITE_DETAIL_QUERY（多取人群、页面规则、触发、排期、两端的弹窗）、saveAndScheduleEngageV4(id)（指定了将来的开始时间时，engagev4.service.ts:2243-2295）；
  *   建 / 改 / 发布 / 暂停 / 删除用上面同一组文档，正文按 onsiteMutationProblem 另查（开关 PTENGINE_ONSITE_WRITE，proxy.ts 按调用方声明的用途分开）。
  * REST（5.0，backend src/components/engagev5/engagev5.controller.ts；前缀 /api/v1/experience/）：
@@ -45,6 +48,10 @@ export const PREVIEW_KEY_MUTATION = "mutation previewKey($data: PreviewEngagemen
 /** 站内触达的详情：回读核对与「在 Ptengine 里被改过」比对要的字段（engagev4.graphql:40-102） */
 export const ONSITE_DETAIL_QUERY =
   "query getEngageV4($id: ID!) { getEngageV4(id: $id) { id sid name status engageVersion engageType enableABTest hasSync firstRunTime schedule conditions trigger usergroups { type value } goals { id } versions { id name rate controlGroup terminals { id type status popup stickybar } } } }";
+/** 站内触达的施策报告（4.0，只读；Task 31）：合计、按天曲线、按设备 */
+export const V4_DELIVERY_METRICS_QUERY = "query getEngageV4MetricsReport($where: EngageV4QueryInput!) { getEngageV4MetricsReport(where: $where) { engageView engageClick engageClose engageSubmit goal { goalId number } } }";
+export const V4_DELIVERY_CURVE_QUERY = "query getEngageV4CurveData($where: EngageV4QueryInput!) { getEngageV4CurveData(where: $where) { id data { date userCount } } }";
+export const V4_DELIVERY_INSIGHT_QUERY = "query getEngageV4InsightReport($where: EngageV4QueryInput) { getEngageV4InsightReport(where: $where) { name engageView engageClick engageClose engageSubmit goal { goalId number } } }";
 /** 排期发布（engagev4.graphql saveAndScheduleEngageV4：回 Boolean；开始时间已过时 Ptengine 直接按 RUNNING 发布，engagev4.service.ts:2271-2274） */
 export const SCHEDULE_MUTATION = "mutation saveAndScheduleEngageV4($id: ID!) { saveAndScheduleEngageV4(id: $id) }";
 
@@ -98,6 +105,9 @@ export const ENGAGE_READ_DOCS: Record<string, string> = {
   queryHarnessExperienceList: HARNESS_LIST_QUERY,
   getMultiVersionDetailReport: V4_REPORT_QUERY,
   getGoalsConfig: GOALS_CONFIG_QUERY,
+  getEngageV4MetricsReport: V4_DELIVERY_METRICS_QUERY,
+  getEngageV4CurveData: V4_DELIVERY_CURVE_QUERY,
+  getEngageV4InsightReport: V4_DELIVERY_INSIGHT_QUERY,
 };
 
 /** 4.0 一个版本：对照组没有终端（id 是 uuid 或老前端的 `${记录 id}_control_group`）；版本 B 两个终端（PC 2 / 手机 1）、开着、inline 是 Kumi 的改动清单 */

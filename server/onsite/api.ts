@@ -60,6 +60,16 @@ export async function handleOnsiteApi(req: IncomingMessage, res: ServerResponse,
     const b = parse(z.object({ ids: idsSchema }).strict(), await json(req, 4 * 1024));
     return send(res, await (await P()).publishPlan(ctx, b.ids, requestLocale(req))), true;
   }
+  // 资产库「站内触达」专用列：近 7 天三项（Task 31；读本体日成绩与 Kumi 答卷，不调 Ptengine）
+  if (parts.length === 2 && parts[1] === "stats" && method === "GET") {
+    const ids = (url.searchParams.get("ids") ?? "").split(",").filter((x) => /^[A-Za-z0-9_-]{1,64}$/.test(x)).slice(0, 100);
+    return send(res, { items: await (await import("./report.ts")).onsiteStats(ctx, ids) }), true;
+  }
+  // 「今天」方案卡「生成草稿」（Task 31）：按服务端存的那张卡建草稿并生成，不收客户端给的内容
+  if (parts.length === 3 && parts[1] === "proposals" && parts[2] === "draft" && method === "POST") {
+    const b = parse(z.object({ key: z.string().min(1).max(300) }).strict(), await json(req, 2048));
+    return send(res, await (await import("./proposals.ts")).draftFromProposal(ctx, b.key, requestLocale(req))), true;
+  }
   if (parts.length === 2 && parts[1] === "publish" && method === "POST") {
     const b = parse(z.object({ ids: idsSchema, fingerprint: z.string().min(1).max(64) }).strict(), await json(req, 4 * 1024));
     await (await P()).startPublish(ctx, b.ids, b.fingerprint, requestLocale(req));
@@ -100,9 +110,36 @@ export async function handleOnsiteApi(req: IncomingMessage, res: ServerResponse,
   }
   if (parts.length === 3 && parts[2] === "stop-plan" && method === "GET") return send(res, await (await P()).stopPlan(ctx, id, requestLocale(req))), true;
   if (parts.length === 3 && parts[2] === "stop" && method === "POST") {
-    const b = parse(z.object({ fingerprint: z.string().min(1).max(64) }).strict(), await json(req, 1024));
-    await (await P()).startStop(ctx, id, b.fingerprint, requestLocale(req));
-    return send(res, await S.onsiteView(ctx, id, requestLocale(req))), true;
+    // conclusion / note（Task 31）：停止时记一条结论（默认记）与一句备注
+    const b = parse(z.object({ fingerprint: z.string().min(1).max(64), conclusion: z.boolean().optional(), note: z.string().max(500).nullable().optional() }).strict(), await json(req, 4096));
+    const r = await (await P()).startStop(ctx, id, b.fingerprint, requestLocale(req), { conclusion: b.conclusion, note: b.note ?? null });
+    return send(res, { ...(await S.onsiteView(ctx, id, requestLocale(req))), learning: r.learning }), true;
+  }
+  // 数据页签、结论、AI 解读（Task 31，server/onsite/{report,learning,insights}.ts；契约 shared/onsite/report.ts）
+  if (parts.length === 3 && parts[2] === "report" && method === "GET") {
+    const period = url.searchParams.get("period");
+    const { ONSITE_PERIODS } = await import("../../shared/onsite/report.ts");
+    if (period && !(ONSITE_PERIODS as readonly string[]).includes(period)) fail(400, "period 只能是 all / 30d / 7d", undefined, { code: "onsite_period_invalid" });
+    return send(res, await (await import("./report.ts")).onsiteReport(ctx, id, requestLocale(req), { period: (period ?? "all") as "all", refresh: url.searchParams.get("refresh") === "1" })), true;
+  }
+  if (parts.length === 3 && parts[2] === "learnings" && method === "POST") {
+    const b = parse(z.object({ note: z.string().max(500).nullable().optional() }).strict(), (await json(req, 4096)) ?? {});
+    return send(res, await (await import("./learning.ts")).recordLearning(ctx, id, { note: b.note ?? null }, requestLocale(req))), true;
+  }
+  if (parts.length === 4 && parts[2] === "learnings" && method === "DELETE") {
+    await (await import("./learning.ts")).deleteLearning(ctx, id, decodeURIComponent(parts[3]!));
+    return send(res, { ok: true }), true;
+  }
+  if (parts.length === 3 && parts[2] === "insights" && method === "POST") {
+    parse(z.object({}).strict(), (await json(req, 1024)) ?? {});
+    return send(res, await (await import("./insights.ts")).generateInsights(ctx, id, requestLocale(req))), true;
+  }
+  if (parts.length === 3 && parts[2] === "insights" && method === "GET") return send(res, await (await import("./insights.ts")).insightsView(ctx, id)), true;
+  if (parts.length === 5 && parts[2] === "insights" && (parts[4] === "adopt" || parts[4] === "undo") && method === "POST") {
+    const b = parse(z.object({ baseRev: z.number().int().min(0).optional(), rev: z.number().int().positive().optional() }).strict(), (await json(req, 1024)) ?? {});
+    const I = await import("./insights.ts");
+    const key = decodeURIComponent(parts[3]!);
+    return send(res, parts[4] === "adopt" ? await I.adoptInsight(ctx, id, key, b.baseRev ?? -1, requestLocale(req)) : await I.undoInsight(ctx, id, key, requestLocale(req))), true;
   }
   if (parts.length === 4 && parts[2] === "job" && (parts[3] === "retry" || parts[3] === "discard") && method === "POST") {
     parse(z.object({}).strict(), (await json(req, 1024)) ?? {});

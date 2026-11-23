@@ -229,6 +229,8 @@ export interface ResponseRow {
     nps: number | null;
     createdAt: number;
     updatedAt: number;
+    /** 从站内触达的弹窗里提交的（答卷 meta.onsite，提交时核对过来源）：那条站内触达；名字只给看得到它的人，看不到时 null（Kumi：计划 2026-11-22-ptengine-native Task 31） */
+    onsite?: { id: string; name: string | null } | null;
 }
 
 export interface ResponseDetail extends ResponseRow {

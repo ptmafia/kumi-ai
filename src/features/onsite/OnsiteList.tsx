@@ -19,7 +19,8 @@ import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { toastTrashed } from "@/features/assets/assetUi";
 import type { OnsiteListItem, OnsiteProfileState } from "../../../shared/onsite/api.ts";
-import { duplicateOnsite, listOnsite, onsiteProfiles, onsiteStats, type OnsiteStat } from "./api";
+import { duplicateOnsite, listOnsite, onsiteProfiles, onsiteStats } from "./api";
+import type { OnsiteStats } from "../../../shared/onsite/report.ts";
 import { ONSITE_STATUS_FILTERS, filterItems, listColumns, metricCell, type Tone } from "./model";
 import { PublishDialog } from "./PublishDialog";
 import type { OnsiteTouchpoint } from "./model";
@@ -54,7 +55,7 @@ export function OnsiteList({ query, onClearQuery, canWrite, me, initialProfile, 
   const [profile, setProfile] = useState(initialProfile ?? "all");
   const [status, setStatus] = useState("all");
   // 近 7 天：列表先出来，数字单独取
-  const [stats, setStats] = useState<Map<string, OnsiteStat>>(new Map());
+  const [stats, setStats] = useState<Map<string, OnsiteStats>>(new Map());
   const [statsError, setStatsError] = useState<string | null>(null);
   // 投放过的才取（一次最多 100 条，多的分批）
   const ids = useMemo(() => (items ?? []).filter((i) => i.publishedAt != null || (i.status !== "draft" && i.status !== "publishing")).map((i) => i.id).join(","), [items]);

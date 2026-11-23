@@ -316,6 +316,10 @@ export async function prepareOnsiteDraft(ctx: Context, raw: CreateOnsiteInput, u
       publishedInputSha: null,
       drift: null,
       syncedAt: null,
+      learnings: null,
+      quietAt: null,
+      recentStats: null,
+      insights: null,
     } satisfies Omit<OnsiteMessageRow, "id" | "workspaceId">,
   };
 }

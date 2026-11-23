@@ -10,10 +10,11 @@ import { t } from "@/lib/i18n";
 import { msg } from "../../../shared/i18n/index.ts";
 import type { OnsiteUpdateInput, OnsiteView } from "../../../shared/onsite/api.ts";
 import type { OnsitePlan } from "../../../shared/onsite/publish.ts";
-import { getOnsite, onsitePublishPlan, onsiteStopPlan, onsiteUpdatePlan, startOnsitePublish, startOnsiteStop, startOnsiteUpdate } from "./api";
+import { getOnsite, onsitePublishPlan, onsiteStopPlan, onsiteUpdatePlan, startOnsitePublish, startOnsiteUpdate } from "./api";
 import { PublishCard, publishCardSummary } from "./PublishCard";
 import { UpdateCard, updateCardSummary } from "./UpdateCard";
 import { StopCard, stopCardSummary } from "./StopCard";
+import { stopOnsiteWithConclusion } from "./dataApi";
 import { PublishProgress } from "./PublishProgress";
 
 export type OnsiteDialogMode = { kind: "publish"; ids: string[] } | { kind: "update"; id: string; input: OnsiteUpdateInput } | { kind: "stop"; id: string } | { kind: "progress"; id: string };
@@ -34,6 +35,8 @@ export function PublishDialog({ mode, canEdit, onClose, onChange }: { mode: Onsi
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<OnsiteView | null>(null);
+  /** 停止时记一条结论（Task 31；默认记） */
+  const [conclusion, setConclusion] = useState({ record: true, note: "" });
   const titleId = useId();
   const id = mode.kind === "publish" ? mode.ids[0]! : mode.id;
   const load = useCallback(async () => {
@@ -54,7 +57,13 @@ export function PublishDialog({ mode, canEdit, onClose, onChange }: { mode: Onsi
       let v: OnsiteView;
       if (mode.kind === "publish") v = (await startOnsitePublish(mode.ids, plan.fingerprint)).items[0]!;
       else if (mode.kind === "update") v = await startOnsiteUpdate(mode.id, { ...mode.input, fingerprint: plan.fingerprint });
-      else v = await startOnsiteStop(id, plan.fingerprint);
+      else {
+        const r = await stopOnsiteWithConclusion(id, plan.fingerprint, conclusion.record, conclusion.note.trim() || null);
+        v = r;
+        if (r.learning === "recorded") toast.success(t("onsite-data::效果已记成一条结论，在「数据」页签里能看到"));
+        else if (r.learning === "no_data") toast.info(t("onsite-data::还没有曝光，这次没记结论"));
+        else if (r.learning === "unavailable") toast.warning(t("onsite-data::数据这次没取到，结论没记上：之后可以在「数据」页签里「记一条结论」"));
+      }
       onChange(v);
       // 批量发布：对话框跟第一条的进度（每条各自在编辑页上看）
       setProgress(v);
@@ -98,7 +107,7 @@ export function PublishDialog({ mode, canEdit, onClose, onChange }: { mode: Onsi
               </p>
             )
           ) : plan ? (
-            mode.kind === "update" ? <UpdateCard plan={plan} /> : mode.kind === "stop" ? <StopCard plan={plan} /> : <PublishCard plan={plan} />
+            mode.kind === "update" ? <UpdateCard plan={plan} /> : mode.kind === "stop" ? <StopCard plan={plan} conclusion={{ ...conclusion, onChange: setConclusion }} /> : <PublishCard plan={plan} />
           ) : error ? (
             <div role="alert" className="flex flex-col items-start gap-2 text-caption text-err-fg">
               <span>{error}</span>

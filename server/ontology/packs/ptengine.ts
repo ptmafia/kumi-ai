@@ -16,6 +16,9 @@
 // 人群（v5，计划 2026-11-22-ptengine-native Task 28；设计 §9.7）：「人群」= 档案里的 Ptengine 分群（Ptengine 在访客浏览器之外按访问行为判定谁属于它），
 // Kumi 原生类型、每行带「站点」（档案 sid）与分群编号，主键 [site, segment_id]（两个站点不会撞键，C1 的 site.site_id 可直接外键连）；
 // 由 server/onsite/audience.ts 从档案的分群列表同步（只读 Ptengine），站内触达按它投放（USER_GROUP），企划画像可以关联它。
+// 站内触达（v6，计划 2026-11-22-ptengine-native Task 31；设计 §9.11）：「站内触达」「触达日成绩」两个 Kumi 原生类型（server/onsite/ontology.ts 的可恢复定时任务 onsite_daily
+// 按 Ptengine 施策报告 + Kumi 答卷写，写法与 A/B 测试日成绩相同）；关系 触达日成绩 → 站内触达、站内触达 → 人群（[site, segment_id]）、站内触达 → 落地页（两边都在时）。
+// 每行带「站点」（档案 sid）。画像、转化目标、客户站网址是属性（画像是企划里的，不是本体对象；C1 的站点实体按 site 外键连）。
 // 写类能力（站内弹窗、A/B、个性化）Ptengine MCP 现在还没开放：数据包不预设动作；平台在 MCP 里加了写类工具后，
 // 连接测试刷新出工具清单，就能用 ptengine.<工具名> 绑成本体动作（走确认卡，见 shared/ontology/standard-actions.ts mcpWriteRef）。
 import { msg } from "../../../shared/i18n/index.ts";
@@ -24,7 +27,7 @@ import type { IntegrationAction } from "../../../shared/types.ts";
 import { metric, prop, txOf, type Tx } from "./build.ts";
 import type { PackFragmentInput, PlatformPack } from "./types.ts";
 
-export const PTENGINE_PACK_VERSION = "5";
+export const PTENGINE_PACK_VERSION = "6";
 const pack = { platform: "ptengine" as const, version: PTENGINE_PACK_VERSION };
 const NONE = { style: "none" as const, param: "" };
 
@@ -216,6 +219,136 @@ export function audienceType(tx: Tx): ObjectTypeDef {
       prop(tx, "segment_id", "identifier", msg("分群编号"), msg("这个人群在 Ptengine 里的分群编号（技术细节，投放时按它引用）。"), { required: true }),
     ],
   };
+}
+
+// ── 站内触达（v6）──────────────────────────────────────────────────────
+
+export const ONSITE_TYPE = "onsite_message";
+export const ONSITE_DAILY_TYPE = "onsite_daily";
+/** 站内触达 → 落地页（两边都在本体里才加） */
+export const ONSITE_PAGE_LINK = "onsite_message_page";
+export function onsitePageLink(tx: Tx): LinkDef {
+  return {
+    name: ONSITE_PAGE_LINK,
+    from: ONSITE_TYPE,
+    to: "landing_page",
+    title: tx(msg("link-verb::投在")),
+    inverseTitle: tx(msg("link-verb::有")),
+    cardinality: "many_to_one",
+    basis: "foreign_key",
+    foreignKey: { from: ["page_id"], to: ["page_id"] },
+    description: tx(msg("站内触达按落地页编号对应到它投放的 Kumi 落地页（投在多个页面时对应第一个）；从落地页就能看到上面投过哪些弹窗、悬浮条、效果如何。")),
+  };
+}
+
+function onsiteTypes(tx: Tx): { types: ObjectTypeDef[]; links: LinkDef[] } {
+  const n = (name: string, title: string, description: string, extra: Partial<PropertyDef> = {}) => prop(tx, name, "number", title, description, extra);
+  const site = [
+    prop(tx, "site_name", "text", msg("所属站点"), msg("这条站内触达投放在哪个站点（Ptengine 档案）。")),
+    prop(tx, "site", "identifier", msg("站点编号"), msg("所属站点在 Ptengine 里的档案编号（技术细节，按站点筛选、关联时用）。"), { index: true }),
+  ];
+  const onsiteId = prop(tx, "onsite_id", "identifier", msg("站内触达编号"), msg("站内触达在 Kumi 资产库里的编号，onsite_message_ 开头（技术细节）。"), { required: true, index: true });
+  const main: ObjectTypeDef = {
+    name: ONSITE_TYPE,
+    title: tx(msg("站内触达")),
+    synonyms: ["弹窗", "悬浮条", "on-site message", "popup", "Web接客"],
+    description: tx(
+      msg("网页上对一群人说的一句话（弹窗或悬浮条）：说给谁、在哪个页面、何时出现、说了什么、效果如何。看「哪条弹窗效果好」「对这个人群说过什么」「这页上投着什么」就用它。"),
+    ),
+    kind: "entity",
+    origin: "native",
+    storage: "stored",
+    primaryKey: ["onsite_id"],
+    titleProperty: "name",
+    owner: { property: "owner" },
+    properties: [
+      prop(tx, "name", "text", msg("名称"), msg("这条站内触达的名字。"), { required: true, index: true }),
+      prop(tx, "form", "single_select", msg("onsite-type::形式"), msg("弹窗（页面中间或右下角弹出）或悬浮条（贴在页面顶部 / 底部的一条）。"), {
+        options: [
+          { value: "popup", label: tx(msg("弹窗")) },
+          { value: "sticky_bar", label: tx(msg("悬浮条")) },
+        ],
+      }),
+      prop(tx, "status", "single_select", msg("状态"), msg("草稿（访客看不到）→ 投放中 / 已排期 → 已停止；发布中、更新投放中是正在写进 Ptengine。"), {
+        options: [
+          { value: "draft", label: tx(msg("onsite-status::草稿")) },
+          { value: "publishing", label: tx(msg("onsite-status::发布中")) },
+          { value: "scheduled", label: tx(msg("onsite-status::已排期")) },
+          { value: "live", label: tx(msg("onsite-status::投放中")) },
+          { value: "updating", label: tx(msg("onsite-status::更新投放中")) },
+          { value: "stopped", label: tx(msg("onsite-status::已停止")) },
+        ],
+      }),
+      prop(tx, "copy", "text", msg("文案"), msg("访客看到的那句话（弹窗 / 悬浮条的标题）。")),
+      prop(tx, "audience", "text", msg("人群"), msg("说给谁：全部访客、某个人群（Ptengine 分群）、企划画像对应的人群，或一组条件（新访客、来自广告……）。")),
+      prop(tx, "segment_name", "text", msg("人群名"), msg("投给的人群（本体里的「人群」）；全部访客或条件人群时为空。"), { index: true }),
+      prop(tx, "persona", "text", msg("企划画像"), msg("从哪个企划画像出发做的（画像名）；不是从画像出发的为空。")),
+      prop(tx, "plan_name", "text", msg("企划"), msg("画像所在的企划。")),
+      prop(tx, "pages", "text", msg("页面"), msg("投放在哪些页面（Kumi 落地页名或客户站网址）。"), { index: true }),
+      prop(tx, "start_rule", "text", msg("何时出现"), msg("访客在页面上做了什么时出现（进入几秒后、滚动到哪、想离开时、填表停下时……）。")),
+      prop(tx, "goal", "text", msg("转化目标"), msg("希望访客做什么（Kumi 表单提交或档案里的转化目标）；没设为空。")),
+      n("views", msg("曝光人数"), msg("从投放到今天（停止了到停止那天）看到它的人数（去重）。"), { min: 0 }),
+      n("clicks", msg("点击人数"), msg("看到后点了里面按钮 / 链接的人数（去重）。"), { min: 0 }),
+      n("closes", msg("关闭人数"), msg("看到后主动关掉它的人数（去重）。"), { min: 0 }),
+      n("submits", msg("表单提交"), msg("从它里面的 Kumi 表单提交的答卷数（Kumi 收到的，按来源核对过）。"), { min: 0 }),
+      n("click_rate", msg("点击率（%）"), msg("点击人数 ÷ 曝光人数。")),
+      n("close_rate", msg("关闭率（%）"), msg("关闭人数 ÷ 曝光人数（越低越好）。")),
+      n("submit_rate", msg("提交率（%）"), msg("表单提交 ÷ 曝光人数。")),
+      n("goal_rate", msg("目标达成率（%）"), msg("完成转化目标的人数 ÷ 曝光人数；没设目标为空。")),
+      n("ctr_down_days", msg("点击率连续下降天数"), msg("按天看点击率，连续几天比前一天低（只算一天曝光满 30 人的日子）；没在下降为 0。"), { min: 0 }),
+      prop(tx, "no_views_alert_at", "datetime", msg("没有曝光提醒时间"), msg("发布 24 小时后还没有一个人看到它时记下的时间（客户站可能没装上追踪代码）；有曝光或没到 24 小时为空。")),
+      prop(tx, "started_at", "datetime", msg("开始投放时间"), msg("第一次发布给真实访客的时间。")),
+      prop(tx, "stopped_at", "datetime", msg("停止时间"), msg("停止投放的时间；还在投放为空。")),
+      prop(tx, "owner", "user", msg("负责人"), msg("建这条站内触达的人；点击率下降、没有曝光的提醒发给他。")),
+      ...site,
+      onsiteId,
+      prop(tx, "segment_id", "identifier", msg("分群编号"), msg("投给的人群在 Ptengine 里的分群编号（技术细节，按它连到「人群」）。")),
+      prop(tx, "page_id", "identifier", msg("落地页编号"), msg("投放的第一个 Kumi 落地页在资产库里的编号，landing_page_ 开头（技术细节；按落地页筛选用「页面」更直观）。")),
+    ],
+  };
+  const daily: ObjectTypeDef = {
+    name: ONSITE_DAILY_TYPE,
+    title: tx(msg("触达日成绩")),
+    synonyms: ["弹窗每天", "daily on-site results"],
+    description: tx(msg("站内触达每天的曝光、点击、关闭、表单提交与目标达成。看「这条弹窗这几天是不是越来越没人点」「昨天带来了几条线索」就用它。")),
+    kind: "event",
+    origin: "native",
+    storage: "stored",
+    primaryKey: ["onsite_id", "day"],
+    titleProperty: "label",
+    timeProperty: "day",
+    properties: [
+      prop(tx, "label", "text", msg("日成绩"), msg("哪条站内触达、哪一天。")),
+      prop(tx, "onsite_name", "text", msg("站内触达"), msg("属于哪条站内触达。"), { index: true }),
+      prop(tx, "day", "date", msg("日期"), msg("哪一天（档案时区）。"), { required: true }),
+      n("views", msg("曝光人数"), msg("这一天看到它的人数（当天去重；跨天来过的同一个人每天各算一次）。"), { min: 0 }),
+      n("clicks", msg("点击人数"), msg("这一天看到后点了的人数（当天去重）。"), { min: 0 }),
+      n("closes", msg("关闭人数"), msg("这一天看到后关掉的人数（当天去重）。"), { min: 0 }),
+      n("submits", msg("表单提交"), msg("这一天从它里面的 Kumi 表单提交的答卷数。"), { min: 0 }),
+      n("goal_conversions", msg("目标达成人数"), msg("这一天完成转化目标的人数；没设目标为空。"), { min: 0 }),
+      n("click_rate", msg("点击率（%）"), msg("这一天的点击人数 ÷ 曝光人数。")),
+      ...site,
+      onsiteId,
+    ],
+  };
+  return {
+    types: [main, daily],
+    links: [
+      { name: "onsite_daily_message", from: ONSITE_DAILY_TYPE, to: ONSITE_TYPE, title: tx(msg("link-verb::属于")), inverseTitle: tx(msg("link-verb::有")), cardinality: "many_to_one", basis: "foreign_key", foreignKey: { from: ["onsite_id"], to: ["onsite_id"] }, description: tx(msg("每天的成绩按站内触达编号对应到它的站内触达。")) },
+      { name: "onsite_message_segment", from: ONSITE_TYPE, to: AUDIENCE_TYPE, title: tx(msg("link-verb::投给")), inverseTitle: tx(msg("link-verb::收到")), cardinality: "many_to_one", basis: "foreign_key", foreignKey: { from: ["site", "segment_id"], to: ["site", "segment_id"] }, description: tx(msg("站内触达按站点与分群编号对应到它投给的人群；从人群就能看到对它说过什么、效果如何。")) },
+    ],
+  };
+}
+
+/** 站内触达的指标：每天的曝光、点击率、提交率（按天去重的人数相加） */
+function onsiteMetrics(tx: Tx, o: PackFragmentInput): MetricDef[] {
+  const dims = ["onsite_name", "site", "date"];
+  return [
+    metric(tx, o, { name: "onsite_daily_views", title: msg("每日触达曝光人数"), synonyms: ["弹窗曝光", "触达曝光", "on-site views"], description: msg("站内触达每天看到的人数（当天去重，几天相加时同一个人会算几次）。"), type: "simple", measure: "onsite_daily_views", dimensions: dims, perspective: "platform", format: "number" }),
+    metric(tx, o, { name: "onsite_click_rate", title: msg("触达点击率"), synonyms: ["弹窗点击率", "点击率", "CTR", "on-site click rate"], description: msg("站内触达的点击率：点击人数 ÷ 曝光人数（按天去重的人数相加后再除）。"), type: "ratio", numerator: "onsite_daily_clicks", denominator: "onsite_daily_views", dimensions: dims, perspective: "platform", format: "percent" }),
+    metric(tx, o, { name: "onsite_submits", title: msg("触达表单提交"), synonyms: ["弹窗线索", "弹窗表单提交", "on-site leads"], description: msg("从站内触达里的 Kumi 表单提交的答卷数。"), type: "simple", measure: "onsite_daily_submits", dimensions: dims, perspective: "platform", format: "number" }),
+    metric(tx, o, { name: "onsite_submit_rate", title: msg("触达提交率"), synonyms: ["弹窗提交率", "on-site submit rate"], description: msg("站内触达的表单提交率：表单提交 ÷ 曝光人数。"), type: "ratio", numerator: "onsite_daily_submits", denominator: "onsite_daily_views", dimensions: dims, perspective: "platform", format: "percent" }),
+  ];
 }
 
 // ── A/B 测试（v4）──────────────────────────────────────────────────────
@@ -434,6 +567,7 @@ export const ptenginePack: PlatformPack = {
     const utm = () => prop(tx, "utm_campaign", "text", msg("活动参数（UTM）"), msg("访问带的 utm_campaign（广告给落地页加的活动参数）；没带参数的访问记为 (not set)。"), { synonyms: ["UTM", "utm_campaign", "活动参数", "キャンペーンパラメータ"] });
     const daily = (x: Omit<ObjectTypeDef, "kind" | "origin" | "storage" | "timeProperty">): ObjectTypeDef => ({ ...x, kind: "event", origin: "source", storage: "live", timeProperty: "visit_date" });
     const ab = abTestTypes(tx);
+    const onsite = onsiteTypes(tx);
     const types: ObjectTypeDef[] = [
       daily({
         name: "site_visit_daily",
@@ -543,6 +677,7 @@ export const ptenginePack: PlatformPack = {
       blockType(tx, o.integration),
       ...ab.types,
       audienceType(tx),
+      ...onsite.types,
     ];
     const daily_dims = (...xs: string[]) => [...xs, "date"];
     const ratio = (name: string, title: string, synonyms: string[], description: string, numerator: string, denominator: string, dimensions: string[], format: "percent" | "number" = "percent") =>
@@ -579,6 +714,7 @@ export const ptenginePack: PlatformPack = {
           description: tx(msg("每天的留资 / 转化按活动参数自动对应到活动参数（UTM）。")),
         },
         ...ab.links,
+        ...onsite.links,
       ],
       constraints: [],
       guidance: [
@@ -614,6 +750,16 @@ export const ptenginePack: PlatformPack = {
           ),
           triggers: ["A/B", "测试", "版本 B", "胜出", "胜率", "达成率", "A/Bテスト"],
         },
+        {
+          name: "ptengine_onsite_note",
+          on: ONSITE_TYPE,
+          text: tx(
+            msg(
+              "站内触达的「曝光 / 点击 / 关闭人数」是从投放到今天去重的；「触达日成绩」是每天各自去重的，几天相加会比去重的人数多，算整段的点击率用「站内触达」。表单提交是 Kumi 收到的答卷数（弹窗里的 Kumi 表单），不是 Ptengine 记的。曝光不到 100 人时数据还少，不下结论、不比较。说效果时带上人群、页面和出现时机（「对回访的换季敏感人群、CICA 页离开时弹出……」），结论要能被下一次企划直接用。",
+            ),
+          ),
+          triggers: ["弹窗", "悬浮条", "站内触达", "点击率", "线索", "popup", "ポップアップ", "Web接客"],
+        },
       ],
       measures: [
         { name: "site_visits", on: "site_visit_daily", agg: "sum", property: "sessions", title: tx(msg("访问次数")) },
@@ -644,6 +790,9 @@ export const ptenginePack: PlatformPack = {
         { name: "ab_conversions", on: AB_VARIANT_TYPE, agg: "sum", property: "conversions", title: tx(msg("测试达成人数")) },
         { name: "ab_daily_visitors", on: AB_DAILY_TYPE, agg: "sum", property: "visitors", title: tx(msg("每日测试曝光人数")) },
         { name: "ab_daily_conversions", on: AB_DAILY_TYPE, agg: "sum", property: "conversions", title: tx(msg("每日测试达成人数")) },
+        { name: "onsite_daily_views", on: ONSITE_DAILY_TYPE, agg: "sum", property: "views", title: tx(msg("每日触达曝光人数")) },
+        { name: "onsite_daily_clicks", on: ONSITE_DAILY_TYPE, agg: "sum", property: "clicks", title: tx(msg("每日触达点击人数")) },
+        { name: "onsite_daily_submits", on: ONSITE_DAILY_TYPE, agg: "sum", property: "submits", title: tx(msg("每日触达表单提交")) },
       ],
       metrics: [
         simple("site_visits", msg("网站访问次数"), ["访问量", "访问次数", "会话数", "流量", "sessions", "visits", "セッション数", "訪問数"], msg("整个网站的访问次数（会话数），回答「网站来了多少访问」。"), "site_visits", site),
@@ -661,6 +810,7 @@ export const ptenginePack: PlatformPack = {
         ratio("goal_conversion_rate", msg("留资率"), ["转化率", "留资转化率", "lead rate", "conversion rate", "CVR", "CV 率"], msg("来过网站的人里有多少完成了留资 / 转化目标：留资数 ÷ 活跃访客。"), "goal_converters", "goal_active_visitors", campaign),
         ...blockMetrics(tx, o),
         ...abMetrics(tx, o),
+        ...onsiteMetrics(tx, o),
       ],
       actions: [],
     };

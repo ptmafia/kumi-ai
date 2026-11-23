@@ -2,7 +2,7 @@
 // 顶栏页签「创意 | 投放」，投放后多「数据」（内容是 Task 31 的 OnsiteDataTab），右上发布区（PublishControl）。
 // 「创意」= 弹窗画布（OnsiteEditor）；「投放」「数据」盖在画布上，画布一直挂着——换页签不重开编辑器、撤销历史还在。
 // 路由 #/onsite-messages/<id>[/rules|/data|/preview]（换页签用 replaceRoute，返回键回到上一个页面而不是上一个页签）。
-import { Suspense, lazy, useCallback, useEffect, useMemo, useState, type ComponentType } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
 import { replaceRoute } from "@/app/useRoute";
 import type { OnsiteTab } from "@/app/routes";
 import { Segmented } from "@/components/ui/segmented";
@@ -15,14 +15,8 @@ import { OnsiteEditor } from "@/features/landing-pages/editor/onsite/OnsiteEdito
 import { getOnsite } from "./api";
 import { RulesPanel } from "./RulesPanel";
 
-/**
- * 「数据」页签的内容由 Task 31 提供（src/features/onsite/OnsiteDataTab.tsx，导出 OnsiteDataTab({ id, view, onChange, onCreativeChanged })）。
- * 文件还没有时页签不出现（不留点不开的页签）；有了就按需加载。
- */
-type DataTabProps = { id: string; view?: OnsiteView | null; onChange?: (v: OnsiteView) => void; onCreativeChanged?: () => void };
-const dataTabModules = import.meta.glob<{ OnsiteDataTab: ComponentType<DataTabProps> }>("./OnsiteDataTab.tsx");
-const loadDataTab = dataTabModules["./OnsiteDataTab.tsx"];
-const OnsiteDataTab = loadDataTab ? lazy(() => loadDataTab().then((m) => ({ default: m.OnsiteDataTab }))) : null;
+/** 「数据」页签（Task 31 OnsiteDataTab：曝光、点击率、按天、电脑 / 手机、AI 解读、结论）：按需加载 */
+const OnsiteDataTab = lazy(() => import("./OnsiteDataTab").then((m) => ({ default: m.OnsiteDataTab })));
 
 /** 投放过（发布过一次、在投放、已停止）才有数据页签 */
 const hasData = (v: OnsiteView | null) => !!v && (v.publishedAt !== null || v.status === "live" || v.status === "scheduled" || v.status === "stopped");
@@ -34,7 +28,7 @@ export function OnsiteEditorPage({ id, tab, data, refresh }: { id: string; tab?:
   const [creativeKey, setCreativeKey] = useState(0);
   const reload = useCallback(() => getOnsite(id).then(setView, () => undefined), [id]);
   useEffect(() => void reload(), [reload]);
-  const showData = !!OnsiteDataTab && hasData(view);
+  const showData = hasData(view);
   const current: "creative" | "rules" | "data" = tab === "rules" ? "rules" : tab === "data" && showData ? "data" : "creative";
   const canEdit = canEditRole(data.workspace.role) && (view?.permission === "edit" || view?.permission === "manage");
 
@@ -63,7 +57,7 @@ export function OnsiteEditorPage({ id, tab, data, refresh }: { id: string; tab?:
           <Spinner label={t("正在加载…")} />
         </div>
       )
-    ) : current === "data" && OnsiteDataTab && view ? (
+    ) : current === "data" && view ? (
       <Suspense
         fallback={
           <div className="flex min-h-0 flex-1 items-center justify-center">

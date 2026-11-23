@@ -92,7 +92,7 @@ export type FakePackage = {
   monthlyCampaignViewUsers?: number;
   monthlyCampaignViewUsersUsed?: number;
 };
-export type BackendCall = { method: string; path: string; headers: Record<string, string | string[] | undefined>; body: any; raw: string };
+export type BackendCall = { method: string; path: string; headers: Record<string, string | string[] | undefined>; body: any; raw: string; /** 收到请求的时刻（毫秒） */ at?: number };
 
 export type FakeBackend = {
   url: string;
@@ -178,6 +178,11 @@ export type FakeBackend = {
   abProbBy: Map<string, number>;
   /** A/B 区块数据（按版本 id × 设备 × 块名，page_block_metrics 带 experienceId 时用） */
   abBlockData: Map<string, { impressions: number; exits: number; staySec: number }>;
+  /**
+   * 站内触达的施策数据（按记录 id → 日期 YYYY-MM-DD → 设备）：曝光 / 点击 / 关闭 / 提交 UU 与各目标的达成 UU（Task 31）。
+   * 4.0 getEngageV4MetricsReport / CurveData / InsightReport 与 5.0 data-query experience_report 都按它答（同一份数，两种形状）
+   */
+  onsiteData: Map<string, Record<string, Partial<Record<"pc" | "mobile" | "tablet", { views: number; clicks: number; closes: number; submits?: number; goals?: Record<string, number> }>>>>;
   /** 签一个令牌（测试用：直接造过期 / 快过半的） */
   sign: (aid: string, iatSec: number, expSec: number) => string;
   close: () => Promise<void>;
@@ -238,6 +243,7 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
     abProb: 0.8,
     abProbBy: new Map(),
     abBlockData: new Map(),
+    onsiteData: new Map(),
     goals: [
       { goal_id: "goal-lead-1", name: "表单提交" },
       { goal_id: "goal-buy-1", name: "checkout_completed" },
@@ -410,7 +416,7 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
       body = raw;
     }
     const url = new URL(req.url ?? "/", "http://x");
-    state.calls.push({ method: req.method ?? "GET", path: url.pathname + url.search, headers: req.headers, body, raw });
+    state.calls.push({ method: req.method ?? "GET", path: url.pathname + url.search, headers: req.headers, body, raw, at: Date.now() });
     const auth = tokenOf(req.headers.authorization);
 
     if (url.pathname === "/graphql" && req.method === "POST") {
@@ -576,6 +582,50 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
         const sid = String(body?.variables?.profileId ?? "");
         const content = (g: (typeof state.goals)[number]) => JSON.stringify(g.event ? { type: g.contentType ?? "event", condition: "==", value: [g.event], ...(g.where ? { where: g.where } : {}) } : { type: "url", condition: "[()]", value: ["/thanks"] });
         return json(res, 200, { data: { getGoalsConfig: state.goals.filter((g) => (g.source ?? "ptx") === "ptx").map((g) => ({ id: g.goal_id, sid, name: g.name, content: content(g), status: 1 })) } });
+      }
+      // 站内触达的施策报告（4.0，backend engagev4-report.service.ts 语义：日期 yyyy/MM/dd、曲线 userCount、按 dev_type 拆 name 1 / 2 / 4）
+      const rm = /\b(getEngageV4MetricsReport|getEngageV4CurveData|getEngageV4InsightReport)\s*\(/.exec(q);
+      if (rm) {
+        const field = rm[1]!;
+        await engageDelayed(field);
+        if (engageFailed(res, field)) return;
+        const sid = String(req.headers.sid ?? "");
+        if (!memberOf(auth.aid, sid)) return err(res, 403, "PTX_FORBIDDEN", "This resource forbidden your access");
+        const w = body?.variables?.where ?? {};
+        const e = state.engages.get(String(w.engageID ?? ""));
+        if (!e || e.sid !== String(w.profileId ?? "")) return err(res, 404, "PTX_RESOURCE_NOT_FOUND", "engage not found");
+        const range = { start: String(w.startTime ?? "").replace(/\//g, "-"), end: String(w.endTime ?? "").replace(/\//g, "-") };
+        const goals = e.goals.map((g) => g.id);
+        const metrics = (devs: ("pc" | "mobile" | "tablet")[], day?: string) => {
+          const m = { engageView: 0, engageClick: 0, engageClose: 0, engageSubmit: 0, goal: goals.map((goalId) => ({ goalId, number: 0 })) };
+          for (const [d, byDev] of Object.entries(state.onsiteData.get(e.id) ?? {})) {
+            if (day ? d !== day : d < range.start || d > range.end) continue;
+            for (const dev of devs) {
+              const x = byDev[dev];
+              if (!x) continue;
+              m.engageView += x.views;
+              m.engageClick += x.clicks;
+              m.engageClose += x.closes;
+              m.engageSubmit += x.submits ?? 0;
+              for (const g of m.goal) g.number += x.goals?.[g.goalId] ?? 0;
+            }
+          }
+          return m;
+        };
+        const all = ["pc", "mobile", "tablet"] as ("pc" | "mobile" | "tablet")[];
+        if (field === "getEngageV4MetricsReport") return json(res, 200, { data: { getEngageV4MetricsReport: [metrics(all)] } });
+        if (field === "getEngageV4InsightReport") {
+          const rows = ([["2", "pc"], ["1", "mobile"], ["4", "tablet"]] as const).map(([name, dev]) => ({ name, ...metrics([dev]) })).filter((r) => r.engageView > 0 || r.name !== "4");
+          return json(res, 200, { data: { getEngageV4InsightReport: rows } });
+        }
+        const fun = String(w.funName ?? "");
+        const days = Object.keys(state.onsiteData.get(e.id) ?? {}).filter((d) => d >= range.start && d <= range.end).sort();
+        const data = days.map((d) => {
+          const m = metrics(all, d);
+          const userCount = fun === "engageView" ? m.engageView : fun === "engageClick" ? m.engageClick : fun === "engageClose" ? m.engageClose : fun === "engageSubmit" ? m.engageSubmit : fun === "engageGoal" ? (m.goal.find((g) => g.goalId === String(w.goalID ?? ""))?.number ?? 0) : 0;
+          return { date: d.replace(/-/g, "/"), count: userCount, userCount, rate: 0, value: null };
+        });
+        return json(res, 200, { data: { getEngageV4CurveData: [{ name: "Kumi", id: e.id, data }] } });
       }
       // 体验记录（GraphQL）
       const em = /\b(createEngageV4|updateEngageV4|getEngageV4|queryEngageV4ListWithIds|queryHarnessExperienceList|publishEngageV4|saveAndScheduleEngageV4|pauseEngageV4|deleteEngageV4|stopOtherVersionTraffic|previewKey|getMultiVersionDetailReport)\s*\(/.exec(q);
@@ -928,6 +978,36 @@ export async function startFakeBackend(o: { today?: string } = {}): Promise<Fake
           return [x.id, x.name, x.rate, d.views, ...goals.flatMap(() => [d.conversions, r, x.controlGroup ? null : c ? (r - c) / c : null, probOk ? (state.abProbBy.get(x.id) ?? (x.controlGroup ? 1 - state.abProb : state.abProb)) : null])];
         });
         return json(res, 201, { status: "success", trace_id: "tq_ab", results: [{ title: "A/B", source: "composite", columns: meta.map((m) => m.label), rows, row_count: rows.length, metadata: { experience_id: e.id, enable_ab_test: e.enableABTest, column_meta: meta } }] });
+      }
+      // 站内触达的整体报告（5.0 experience_report：columns / rows / metadata.column_meta 是「列名 → 说明」的对象；dimension date / terminalType）
+      if (body?.scenario === "experience_report") {
+        const e = state.engages.get(String(body?.params?.experienceId ?? ""));
+        if (!e || e.sid !== String(body.profile_id)) return json(res, 200, { status: "error", error: { code: "INVALID_PARAMS", message: "experience not found" }, results: [] });
+        const tr = body?.params?.timeRange;
+        const range = tr?.key === "custom" ? { start: String(tr.startTime), end: String(tr.endTime) } : { start: "", end: "9999" };
+        const dim = body?.params?.dimension as string | undefined;
+        const goals = e.goals.map((g) => ({ id: g.id, name: state.goals.find((x) => x.goal_id === g.id)?.name ?? g.id }));
+        const groups = new Map<string, { v: number; c: number; x: number; s: number; g: Record<string, number> }>();
+        for (const [d, byDev] of Object.entries(state.onsiteData.get(e.id) ?? {})) {
+          if (d < range.start || d > range.end) continue;
+          for (const [dev, x] of Object.entries(byDev)) {
+            if (!x) continue;
+            const key = dim === "date" ? d : dim === "terminalType" ? ({ pc: "PC", mobile: "Smartphone", tablet: "Tablet" } as Record<string, string>)[dev]! : "";
+            const gr = groups.get(key) ?? { v: 0, c: 0, x: 0, s: 0, g: {} };
+            gr.v += x.views;
+            gr.c += x.clicks;
+            gr.x += x.closes;
+            gr.s += x.submits ?? 0;
+            for (const g of goals) gr.g[g.id] = (gr.g[g.id] ?? 0) + (x.goals?.[g.id] ?? 0);
+            groups.set(key, gr);
+          }
+        }
+        if (!dim && !groups.size) groups.set("", { v: 0, c: 0, x: 0, s: 0, g: {} });
+        const names = [...(dim ? ["dimensionValue"] : []), "viewUU", "viewCount", "clickUU", "clickRate", "closeUU", "closeRate", "submitUU", "submitRate", ...goals.flatMap((g) => [`${g.name}-goalUU`, `${g.name}-goalRate`])];
+        const meta: Record<string, unknown> = Object.fromEntries(names.map((n) => [n, { label: n, ...(goals.find((g) => n.startsWith(`${g.name}-`)) ? { goalId: goals.find((g) => n.startsWith(`${g.name}-`))!.id } : {}) }]));
+        const rate = (a: number, b: number) => (b ? Math.round((a / b) * 10000) / 10000 : 0);
+        const rows = [...groups.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, g]) => [...(dim ? [k] : []), g.v, g.v, g.c, rate(g.c, g.v), g.x, rate(g.x, g.v), g.s, rate(g.s, g.v), ...goals.flatMap((x) => [g.g[x.id] ?? 0, rate(g.g[x.id] ?? 0, g.v)])]);
+        return json(res, 201, { status: "success", results: [{ title: "report", source: "experience", columns: names, rows, row_count: rows.length, metadata: { scenario: "experience_report", column_meta: meta } }] });
       }
       if (body?.scenario === "page_block_metrics" || body?.scenario === "page_insight") {
         const r = landingPageQuery(String(body.profile_id), body.scenario, body?.params ?? {});

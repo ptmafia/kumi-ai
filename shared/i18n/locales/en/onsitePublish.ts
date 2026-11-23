@@ -79,7 +79,6 @@ const dict: Record<string, string> = {
   "你在 Ptengine 档案「{name}」里的角色不能做这一步：发布、停止站内触达要 Owner、Admin 或 Publisher": "Your role in Ptengine profile \"{name}\" can't do this: publishing or stopping on-site messages needs Owner, Admin or Publisher",
   "在 Ptengine 档案「{name}」里找不到这条站内触达的投放记录": "Couldn't find this on-site message's delivery record in Ptengine profile \"{name}\"",
   "Ptengine 里这条站内触达的投放记录和 Kumi 记着的不一致，已停止，没有写入": "This on-site message's delivery record in Ptengine doesn't match Kumi's. Stopped without writing anything",
-  "Ptengine 新版（5.0）还不能建不带对照组的站内触达：这条按 4.0 发布，等 Ptengine 开放后再切换": "Ptengine's new version (5.0) can't create on-site messages without a control group yet: this one publishes via 4.0 and will switch once Ptengine opens it up",
   "这条站内触达还没有在 Ptengine 里建投放记录": "This on-site message doesn't have a delivery record in Ptengine yet",
   "这次发布没有幂等键": "This publish has no idempotency key",
   "Ptengine 没有接受这条站内触达的排期（开始或结束时间不对，或者弹窗内容缺了）": "Ptengine didn't accept this on-site message's schedule (the start or end time is wrong, or the popup content is missing)",

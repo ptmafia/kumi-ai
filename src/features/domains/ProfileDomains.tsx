@@ -69,7 +69,8 @@ export function ProfileDomains({ profileId, canAdd }: { profileId: string; canAd
           })}
         </ul>
       )}
-      <p className="m-0 text-caption text-ink-3">{t("发到这些域名上的落地页自动带上本档案的追踪代码，数据计入本档案。")}</p>
+      {/* 空状态那句已经说了同一件事，有域名时才写这一行 */}
+      {mine.length > 0 && <p className="m-0 text-caption text-ink-3">{t("发到这些域名上的落地页自动带上本档案的追踪代码，数据计入本档案。")}</p>}
       {adding && <AddDomainDialog open initialProfileId={profileId} onClose={() => setAdding(false)} onAdded={() => void domains.reload()} onChanged={() => void domains.reload()} />}
     </section>
   );

@@ -31,7 +31,7 @@ import { RunningPanel } from "./RunningPanel";
 
 const POLL_MS = 1500;
 
-export function AbTestView({ test, canEdit, onChange, intent, resultActions }: { test: AbTestViewData; canEdit: boolean; onChange: (v: AbTestViewData) => void; /** 打开时要做的事（提醒通知带来的 promote / keep）：滚到结论处并高亮 */ intent?: string | null; resultActions?: (r: AbTestReport) => ReactNode }) {
+export function AbTestView({ test, canEdit, onChange, intent, resultActions, onReport }: { test: AbTestViewData; canEdit: boolean; onChange: (v: AbTestViewData) => void; /** 打开时要做的事（提醒通知带来的 promote / keep）：滚到结论处并高亮 */ intent?: string | null; resultActions?: (r: AbTestReport) => ReactNode; /** 每次取完报告交出去（没取到为 null；资产详情顶部的目标名用同一份） */ onReport?: (r: AbTestReport | null) => void }) {
   const [report, setReport] = useState<AbTestReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -48,6 +48,9 @@ export function AbTestView({ test, canEdit, onChange, intent, resultActions }: {
     },
     [test.id],
   );
+  useEffect(() => {
+    if (!loading) onReport?.(report);
+  }, [report, loading]); // eslint-disable-line react-hooks/exhaustive-deps
   // 状态变了（停止了、改了流量）重新取报告
   useEffect(() => void load(), [load, test.status, test.settings.traffic.b]);
 

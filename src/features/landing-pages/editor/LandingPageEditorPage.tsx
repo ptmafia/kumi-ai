@@ -713,7 +713,8 @@ function EditorBody({
   return (
     <SuggestionHostContext.Provider value={suggestionHost}>
     <AbTestHostContext.Provider value={abHost}>
-    <div ref={root} data-lp-editor={id} className="relative flex min-h-0 flex-1 flex-col">
+    {/* overflow-clip：编辑器外层永不滚动——里面越界的东西就地裁掉、撑不出外层（#kumi-main）的滚动范围；clip 不是滚动容器，scrollIntoView / focus 也滚不动它（hidden 会被程序滚动） */}
+    <div ref={root} data-lp-editor={id} className="relative flex min-h-0 flex-1 flex-col overflow-clip">
       <TopBar
         name={record.name}
         handle={handle}

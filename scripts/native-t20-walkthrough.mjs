@@ -417,6 +417,53 @@ async function topbarFits(page, label) {
   if (sw) console.log(`  ${label} 切换：格宽 ${sw.box} 切换宽 ${sw.sw}「${sw.label}」`);
   check(`${label}：顶栏不溢出、按钮不重叠`, !issues.length, issues.join("；"));
 }
+/**
+ * 编辑器外层永不滚动：对深处元素程序化 scrollIntoView（居中）与 focus 之后，document.scrollingElement 与编辑器根的 scrollTop 都是 0、
+ * 编辑器根以外（含根）没有被带着滚的祖先，顶栏顶边在视口里。sel 取最后一个匹配的元素（最靠下、最深）。
+ */
+async function outerStill(page, sel, label) {
+  const g = await page.evaluate((sel) => {
+    const all = document.querySelectorAll(sel);
+    const el = all[all.length - 1];
+    if (!el) return { missing: true };
+    el.scrollIntoView({ block: "center" });
+    if (el.matches("button, input, textarea, select, a[href], [tabindex]")) el.focus();
+    else el.querySelector("button, input, textarea, select, a[href], [tabindex]")?.focus();
+    const root = document.querySelector("[data-lp-editor]");
+    const moved = [];
+    for (let a = root; a; a = a.parentElement) if (a.scrollTop || a.scrollLeft) moved.push(`${a.tagName.toLowerCase()}${a.id ? "#" + a.id : ""}.${String(a.className).split(" ").slice(0, 4).join(".")}:${a.scrollTop}/${a.scrollLeft}`);
+    const bar = document.querySelector("[data-lp-topbar]").getBoundingClientRect();
+    // 诊断：根以内哪些元素越过了根的底边、又没有被裁切的祖先挡住（它们撑出了外层的滚动范围）
+    const over = [];
+    if (moved.length) {
+      const m = document.querySelector("#kumi-main");
+      const st = m.scrollTop;
+      m.scrollTop = 0;
+      const rb = root.getBoundingClientRect().bottom;
+      const clipped = (e) => { for (let a = e.parentElement; a && a !== root; a = a.parentElement) { const cs = getComputedStyle(a); if (cs.overflowY !== "visible" || cs.overflowX !== "visible") return true; } return false; };
+      for (const e of root.querySelectorAll("*")) {
+        const r = e.getBoundingClientRect();
+        if (r.bottom > rb + 1 && !clipped(e)) over.push(`${e.tagName.toLowerCase()}.${String(e.className).slice(0, 80)} [${[...e.attributes].filter((x) => x.name.startsWith("data-")).map((x) => x.name).join(",")}] pos=${getComputedStyle(e).position} b=${Math.round(r.bottom - rb)}`);
+      }
+      m.scrollTop = st;
+      over.unshift(`main sh=${m.scrollHeight} ch=${m.clientHeight} rootH=${Math.round(root.getBoundingClientRect().height)} kids=${[...m.children].map((k) => k.tagName + ":" + Math.round(k.getBoundingClientRect().height)).join(",")}`);
+      const chain = (e) => { const out = []; for (let a = e; a && a !== root; a = a.parentElement) out.push(`${a.tagName.toLowerCase()}[${[...a.attributes].filter((x) => x.name.startsWith("data-")).map((x) => x.name).join(",")}] h=${Math.round(a.getBoundingClientRect().height)} sh=${a.scrollHeight} ov=${getComputedStyle(a).overflowY}`); return out; };
+      over.push(...chain(el));
+    }
+    return { doc: document.scrollingElement.scrollTop, root: root?.scrollTop ?? null, moved, barTop: bar.top, barBottom: bar.bottom, over: over.slice(0, 12) };
+  }, sel);
+  await sleep(300);
+  check(`${label}：对深处元素 scrollIntoView / focus 后编辑器外层不滚（文档与编辑器根 scrollTop 0，顶栏在视口里）`, !g.missing && g.doc === 0 && g.root === 0 && !g.moved.length && g.barTop >= 0, JSON.stringify(g));
+}
+/** 数据层打开时同样：深处元素 scrollIntoView / focus 后外层不滚（关掉数据层收尾） */
+async function dataLayerStill(page, label) {
+  await page.click("[data-lp-data-toggle]");
+  await page.waitForSelector("[data-lp-data]", { timeout: 20_000 });
+  await sleep(1200);
+  await outerStill(page, "[data-lp-data] button, [data-lp-data-strip], [data-lp-data-legend]", `${label} 数据层`);
+  await page.click("[data-lp-data-toggle]");
+  await sleep(500);
+}
 /** 直接查走查库（服务进程之外；只用来核对与造「测试进入发布」的状态） */
 async function pgQuery(sql, params = []) {
   const c = new pg.Client({ connectionString: DB_URL });
@@ -446,6 +493,7 @@ async function ui() {
   const noTest = await page.evaluate(() => ({ sw: !!document.querySelector("[data-abtest-switch]"), bar: !!document.querySelector("[data-abtest-bar]"), more: !!document.querySelector("[data-lp-more]"), publish: !!document.querySelector("[data-lp-publish]"), check: !!document.querySelector("[data-lp-check]"), versions: !!document.querySelector("[data-lp-versions]"), data: !!document.querySelector("[data-lp-data-toggle]"), marks: !!document.querySelector("[data-lp-layer-ab]") }));
   check("原主线：没有测试时没有版本切换、没有版本 B 横幅、图层没有标记；发布… / 页面检查 / 版本 / 区块数据都在；只多「⋯」", !noTest.sw && !noTest.bar && !noTest.marks && noTest.publish && noTest.check && noTest.versions && noTest.data && noTest.more, JSON.stringify(noTest));
   await topbarFits(page, "1440 没有测试");
+  await dataLayerStill(page, "1440");
   await shot(page, "1440-00-no-test");
   await page.goto(`${BASE}/#/landing-pages/${pages.main}/publish`);
   await page.waitForSelector("[data-lp-abtest]", { timeout: 20_000 });
@@ -480,6 +528,7 @@ async function ui() {
   check("新建：一个草稿测试、地址带 /edit/b、版本 B 选中、toast「已新建 A/B 测试」带撤回；顶栏换成「测试设置」，页面检查 / 版本收起", tests.length === 1 && tests[0].status === "draft" && /\/edit\/b$/.test(entered.hash) && entered.tab === "true" && /已新建 A\/B 测试/.test(entered.toast) && /撤回/.test(entered.toast) && entered.settings && !entered.publish && !entered.check && !entered.versions, JSON.stringify({ tests, entered }));
   await topbarFits(page, "1440 版本 B");
   await shot(page, "1440-02-b-new");
+  await outerStill(page, "[data-lp-layer]", "1440 版本 B（图层最后一项）");
 
   // ── 在版本 B 里改首屏标题（双击进富文本、全选、输入）
   const fl = page.frameLocator('[data-lp-canvas-mount] iframe[data-pt-frame="pc"]');
@@ -638,7 +687,7 @@ async function ui() {
   await page.keyboard.press("Enter");
   await sleep(600);
   const wr = await page.evaluate(() => ({ v: document.querySelector('[data-abtest-winrule="minWinRate"]').value, alert: document.querySelector("[data-abtest-settings] [role=alert]")?.textContent }));
-  check("判胜条件写了 40% 不存，回到 95 并说明范围", wr.v === "95" && /50–99\.9%/.test(wr.alert ?? ""), JSON.stringify(wr));
+  check("判胜条件写了 40% 不存，回到 95 并说明范围", wr.v === "95" && /50–99%/.test(wr.alert ?? ""), JSON.stringify(wr));
   await page.fill('[data-abtest-winrule="minWinRate"]', "90");
   await page.keyboard.press("Enter");
   await sleep(1000);
@@ -654,6 +703,8 @@ async function ui() {
   await sleep(300);
   await shot(page, "1440-07-settings");
   // 几何：选中一个元素让浮动工具条出现，抽屉不盖工具条、不盖画布、在顶栏下面
+  await page.$eval("[data-abtest-settings] .overflow-y-auto", (e) => (e.scrollTop = 0));
+  await outerStill(page, "[data-abtest-settings] .overflow-y-auto > :last-child", "1440 测试设置抽屉");
   await page.$eval("[data-abtest-settings] .overflow-y-auto", (e) => (e.scrollTop = 0));
   await settingsGeometry(page, "1440");
   await shot(page, "1440-08-settings-top");
@@ -683,12 +734,16 @@ async function ui() {
   await sleep(600);
   await settingsGeometry(n.page, "1280");
   await shot(n.page, "1280-07-settings");
+  await outerStill(n.page, "[data-abtest-settings] .overflow-y-auto > :last-child", "1280 测试设置抽屉");
+  await n.page.$eval("[data-abtest-settings] .overflow-y-auto", (e) => (e.scrollTop = 0));
+  await outerStill(n.page, "[data-lp-layer]", "1280 版本 B（图层最后一项）");
   await n.page.focus('[data-abtest-tab="b"]');
   await n.page.keyboard.press("ArrowLeft");
   await n.page.waitForSelector('[data-abtest-switch="original"]', { timeout: 10_000 });
   await sleep(1200);
   await topbarFits(n.page, "1280 原版（有测试）");
   await shot(n.page, "1280-05-original-view");
+  await dataLayerStill(n.page, "1280");
   await n.c.close();
 
   // ── 发布页有测试时（1440 / 1024）

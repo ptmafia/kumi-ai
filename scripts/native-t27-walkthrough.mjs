@@ -322,6 +322,7 @@ try {
   browser = await chromium.launch({ executablePath: CHROME, headless: true });
   await ui();
   await liveLockUi();
+  await outerStillUi();
   if (MODEL) await modelUi();
 } catch (e) {
   failed = true;
@@ -753,6 +754,41 @@ async function liveLockUi() {
   } finally {
     await pgQuery(`UPDATE onsite_messages SET status = 'draft' WHERE id = $1`, [popup.id]);
     await c.close();
+  }
+}
+
+/** 编辑器外层永不滚动：深处元素程序化 scrollIntoView（居中）与 focus 后，文档与编辑器根 scrollTop 都是 0、根以外没有被带着滚的祖先、顶栏在视口里（取最后一个匹配） */
+async function outerStill(page, sel, label) {
+  const g = await page.evaluate((sel) => {
+    const all = document.querySelectorAll(sel);
+    const el = all[all.length - 1];
+    if (!el) return { missing: true };
+    el.scrollIntoView({ block: "center" });
+    if (el.matches("button, input, textarea, select, a[href], [tabindex]")) el.focus();
+    else el.querySelector("button, input, textarea, select, a[href], [tabindex]")?.focus();
+    const root = document.querySelector("[data-lp-editor]");
+    const moved = [];
+    for (let a = root; a; a = a.parentElement) if (a.scrollTop || a.scrollLeft) moved.push(`${a.tagName.toLowerCase()}${a.id ? "#" + a.id : ""}:${a.scrollTop}/${a.scrollLeft}`);
+    return { doc: document.scrollingElement.scrollTop, root: root?.scrollTop ?? null, moved, barTop: document.querySelector("[data-lp-topbar]").getBoundingClientRect().top };
+  }, sel);
+  check(`${label}：深处元素 scrollIntoView / focus 后编辑器外层不滚（文档与编辑器根 scrollTop 0，顶栏在视口里）`, !g.missing && g.doc === 0 && g.root === 0 && !g.moved.length && g.barTop >= 0, JSON.stringify(g));
+}
+async function outerStillUi() {
+  for (const [w, h] of [[1440, 900], [1280, 800]]) {
+    const { c, page } = await openCtx(w, h);
+    try {
+      await openOnsite(page, popup.id);
+      await outerStill(page, "[data-lp-layer]", `${w} 弹窗画布（图层最后一项）`);
+      await page.click("[data-onsite-settings-toggle]");
+      await page.waitForSelector("[data-onsite-settings]");
+      await outerStill(page, "[data-onsite-settings] button, [data-onsite-settings] input", `${w} 弹窗设置`);
+      await page.click("[data-onsite-check-toggle]");
+      await page.waitForSelector("[data-onsite-check]");
+      await sleep(800);
+      await outerStill(page, "[data-onsite-check] li, [data-onsite-check] button", `${w} 发布前检查`);
+    } finally {
+      await c.close();
+    }
   }
 }
 

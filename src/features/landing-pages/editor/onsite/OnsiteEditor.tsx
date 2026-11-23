@@ -392,7 +392,8 @@ export function OnsiteEditor({ id, preview, data, refresh }: { id: string; previ
   const drawerOpen = side !== null;
 
   return (
-    <div ref={root} data-lp-editor={id} data-lp-onsite-editor className="relative flex min-h-0 flex-1 flex-col">
+    // overflow-clip：与落地页编辑器同一条——外层永不滚动
+    <div ref={root} data-lp-editor={id} data-lp-onsite-editor className="relative flex min-h-0 flex-1 flex-col overflow-clip">
       <OnsiteTopBar
         name={view.name}
         formLabel={formLabel}

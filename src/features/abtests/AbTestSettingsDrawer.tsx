@@ -207,7 +207,8 @@ export function AbTestSettingsDrawer({
           <X />
         </Button>
       </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-3">
+      {/* relative：检查项里读屏用的 sr-only 是绝对定位，包含块要落在这个滚动容器上——否则按静态位置越出抽屉、撑出外层滚动范围，scrollIntoView 时整个编辑器被带着滚 */}
+      <div className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-3">
         {view.publish && <PublishProgress test={view} canEdit={canEdit} onChange={setLive} />}
         {!draft && !view.publish && (
           <section aria-label={t("测试结果")} className="flex min-w-0 flex-col gap-2 border-b border-divider pb-4" data-abtest-drawer-running>

@@ -179,6 +179,8 @@ try {
   console.log(`\n${results.length - bad.length}/${results.length} 通过${bad.length ? "；没过：" + bad.map((b) => `[${b.item}] ${b.name}`).join(" | ") : ""}`);
   if (bad.length || failed) process.exitCode = 1;
 }
+// 进程内的应用、连接池与定时器不保证自己退出（真实账号段跑完会挂着）：结果写完就退
+process.exit(process.exitCode ?? 0);
 
 // ================================================================ 一、假后端
 async function fakePhase() {

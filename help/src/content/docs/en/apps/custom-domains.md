@@ -155,7 +155,7 @@ No limit; they're told apart by path: `lp.cicalab.com/spring`, `lp.cicalab.com/t
 
 <details><summary>The page is on my domain, so why is there no data in Ptengine?</summary>
 
-Check **Ptengine analytics** on the Publish page. Most likely it says **Awaiting registration**: the tracking code is in place, but the domain isn't in the profile's tracked domains yet. Add it in the Ptengine profile settings, come back and click **Added in Ptengine, check again** — no need to republish. If the domain has no profile, click **Choose a profile**.
+Check **Ptengine analytics** on the landing page's **Data** tab (or **Connect Ptengine first** at the top of the **Optimize** tab). Most likely it says **Awaiting registration**: the tracking code is in place, but the domain isn't in the profile's tracked domains yet. Add it in the Ptengine profile settings, come back and click **Added in Ptengine, check again** — no need to republish. If the domain has no profile, click **Choose a profile**.
 </details>
 
 <details><summary>What if the certificate expired or someone changed the CNAME?</summary>

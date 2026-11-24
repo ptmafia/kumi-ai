@@ -119,7 +119,7 @@ Ptengine 的查询权限按站点逐个开通。多半是这个站点还没开�
 <details>
 <summary>能让 Kumi 改 Ptengine 里的弹窗或 A/B 测试吗？</summary>
 
-MCP 连接只能读。A/B 测试分两种情况：Kumi 做的落地页可以直接做 A/B 测试——先 [导入 Ptengine 档案](/zh/data/ptengine-profiles/)，再在落地页的发布页点 **新建 A/B 测试**，测试建在档案里、由 Ptengine 分流和算胜率，每一步都要你确认，见 [给落地页做 A/B 测试](/zh/apps/ab-tests/)。弹窗也一样：导入档案后，Kumi 做的弹窗和悬浮条（站内触达）写进档案、由 Ptengine 投给访客，可以投在 Kumi 落地页上，也可以投在装了追踪代码的你自己网站的页面上，开始投放、更新、停止都要你确认，见 [用站内触达对不同的人说不同的话](/zh/apps/onsite-messaging/)。你在 Ptengine 里自己建的弹窗和测试、你网站上不是 Kumi 做的页面本身，现在还不能经 Kumi 改。Ptengine 以后开放写类工具时，在 MCP 连接页点 **连接测试** 刷新工具清单就会出现；这类工具默认每次确认，绑成本体动作后同样走确认卡。
+MCP 连接只能读。A/B 测试分两种情况：Kumi 做的落地页可以直接做 A/B 测试——先 [导入 Ptengine 档案](/zh/data/ptengine-profiles/)，再在落地页的 **优化** 页签点 **新建 A/B 测试**，测试建在档案里、由 Ptengine 分流和算胜率，每一步都要你确认，见 [给落地页做 A/B 测试](/zh/apps/ab-tests/)。弹窗也一样：导入档案后，Kumi 做的弹窗和悬浮条（站内触达）写进档案、由 Ptengine 投给访客，可以投在 Kumi 落地页上，也可以投在装了追踪代码的你自己网站的页面上，开始投放、更新、停止都要你确认，见 [用站内触达对不同的人说不同的话](/zh/apps/onsite-messaging/)。你在 Ptengine 里自己建的弹窗和测试、你网站上不是 Kumi 做的页面本身，现在还不能经 Kumi 改。Ptengine 以后开放写类工具时，在 MCP 连接页点 **连接测试** 刷新工具清单就会出现；这类工具默认每次确认，绑成本体动作后同样走确认卡。
 </details>
 
 <details>

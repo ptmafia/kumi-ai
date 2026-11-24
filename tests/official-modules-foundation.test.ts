@@ -105,6 +105,8 @@ test("module routes round-trip through hash", async () => {
     ["#/landing-pages", { name: "landingPages" }],
     ["#/landing-pages/new", { name: "landingPageNew" }],
     ["#/landing-pages/lp_1/data", { name: "landingPageEdit", id: "lp_1", tab: "data" }],
+    // 「优化」页签（A/B 测试与站内触达）
+    ["#/landing-pages/lp_1/optimize", { name: "landingPageEdit", id: "lp_1", tab: "optimize" }],
     // 发布页的分区（SEO 与分享、页面体检）
     ["#/landing-pages/lp_1/publish/seo", { name: "landingPageEdit", id: "lp_1", tab: "publish", section: "seo" }],
     // 编辑器打开时开着区块数据层（发布页「在编辑器里看区块数据」）

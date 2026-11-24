@@ -6,7 +6,7 @@
 //   访客浏览器里的 Ptengine SDK 由路由拦截换成替身：按假后端里在投放的体验记录、按记录上的流量给这个浏览器分一个版本（记在 localStorage，同一浏览器不变），
 //   分到版本 B 就照改动清单（53 隐藏 / 54 替换、插前、插后 / 56 挪）改页面，下发期间先隐藏页面（防闪烁）；带 preview_ptx_token 的地址一律看版本 B；记录停了什么都不下发。
 //   两个生产构建的 Kumi（dist/server.js --production，KUMI_MULTI_NODE，同一个临时 pg 库与对象存储，都跑后台任务）A / B 同时在线，界面走 A。
-//   旅程：新建（三个入口：发布页「新建 A/B 测试」、编辑器「⋯ → 新建 A/B 测试」、对话里区块建议卡「做成 A/B 测试」）→ 版本 B（改首屏 + 新增一块带新 class 与新图片 + 删除一块）
+//   旅程：新建（三个入口：落地页「优化」页签「新建 A/B 测试」、编辑器「⋯ → 新建 A/B 测试」、对话里区块建议卡「做成 A/B 测试」）→ 版本 B（改首屏 + 新增一块带新 class 与新图片 + 删除一块）
 //     → 测试设置抽屉（对象：全部访客，没有受众选择）→ 发布（确认卡、六步、注入失败 → 重试；另一页失败 → 放弃发布不留半成品；对话里 Solo 也停在卡上）
 //     → 访客（两个浏览器各 20 次：同一浏览器版本不变、防闪烁下首屏不闪、版本 B 的新 class 样式与新图片都在）→「在网站上看版本 B」
 //     → 进行中（样本不足「—」与还差多少、判出胜者、日成绩、提醒、改流量、测试中发布原版新版本、锁定块）
@@ -443,9 +443,10 @@ async function fakePhase() {
     await page.waitForSelector("[data-abtest-settings]");
     await sleep(400);
   }
-  async function publishPage(page, pageId) {
-    await fresh(page, `${BASE}/#/landing-pages/${pageId}/publish`);
-    await page.waitForSelector("[data-lp-abtest]", { timeout: 60_000 });
+  /** 落地页「优化」页签（A/B 测试与站内触达并排；没接上 Ptengine 时顶部是前提卡） */
+  async function optimizePage(page, pageId) {
+    await fresh(page, `${BASE}/#/landing-pages/${pageId}/optimize`);
+    await page.waitForSelector("[data-lp-optimize-page] [data-lp-abtest]:not([data-lp-abtest='loading'])", { timeout: 60_000 });
     await page.$eval("#lp-abtest", (e) => e.scrollIntoView({ block: "start" })).catch(() => {});
     await sleep(800);
   }
@@ -524,28 +525,32 @@ async function fakePhase() {
   // ================================================================ 第 8 条：入口与设置面板
   item = "8";
   const { c, page } = await openCtx(1440, 900);
-  await publishPage(page, P.K.pageId);
+  await optimizePage(page, P.K.pageId);
   {
-    const why = await page.$eval("[data-lp-abtest-why]", (e) => e.textContent).catch(() => null);
+    // 接上 Ptengine 的前提挪到页签顶部的前提卡（第 1 步「发布到你的域名」），A/B 小节不再重复写这一句
+    await page.waitForSelector("[data-lp-connect]", { timeout: 30_000 });
+    const why = await page.$eval("[data-lp-connect]", (e) => `${e.getAttribute("data-lp-connect")}|${e.getAttribute("data-lp-connect-step")}|${e.textContent}`).catch(() => null);
+    const abWhy = await page.$("[data-lp-abtest-why]");
+    const connectActions = await page.$$eval("[data-lp-connect] [data-lp-analysis-action]", (xs) => xs.map((x) => x.getAttribute("data-lp-analysis-action")));
     await page.click("[data-lp-abtest-new]");
     await page.waitForSelector("[data-abtest-prereq]", { timeout: 15_000 });
     await sleep(400);
     const dlg = await page.evaluate(() => ({ code: document.querySelector("[data-abtest-prereq]").getAttribute("data-abtest-prereq"), text: document.querySelector("[data-abtest-prereq]").textContent, actions: [...document.querySelectorAll("[data-abtest-prereq-action]")].map((b) => b.textContent) }));
-    check("Kumi 地址上的页面：入口照常在、旁边写原因；点开明确提示「先把页面发布到你的域名」，给「发布到我的域名」；不会建出测试", /先把页面发布到你的域名/.test(why ?? "") && dlg.code === "abtest_not_on_domain" && dlg.actions.some((t) => /发布到我的域名/.test(t)) && (await testsOf(page, P.K.pageId)).length === 0, JSON.stringify({ why, dlg }));
+    check("Kumi 地址上的页面：「优化」页签顶部前提卡停在第 1 步「先把页面发布到你的域名」、按钮「发布到我的域名」，A/B 小节不重复写原因；入口照常在，点开明确提示「先把页面发布到你的域名」，给「发布到我的域名」；不会建出测试", /^kumi_address\|1\|/.test(why ?? "") && /先把页面发布到你的域名/.test(why ?? "") && connectActions.includes("publish_to_domain") && !abWhy && dlg.code === "abtest_not_on_domain" && dlg.actions.some((t) => /发布到我的域名/.test(t)) && (await testsOf(page, P.K.pageId)).length === 0, JSON.stringify({ why: why?.slice(0, 300), connectActions, abWhy: !!abWhy, dlg }));
     await shot(page, "1440-08a-kumi-address-prereq");
     await page.keyboard.press("Escape");
   }
 
   // ================================================================ 第 1 条：新建（三个入口）→ 版本 B
   item = "1";
-  // 入口一：发布页「A/B 测试」小节「新建 A/B 测试」
-  await publishPage(page, P.J.pageId);
+  // 入口一：「优化」页签「A/B 测试」标题右侧「新建 A/B 测试」
+  await optimizePage(page, P.J.pageId);
   await shot(page, "1440-01a-publish-entry");
   await page.click("[data-lp-abtest-new]");
   await page.waitForSelector('[data-abtest-switch="b"]', { timeout: 30_000 });
   await sleep(1200);
   const tJ = (await testsOf(page, P.J.pageId))[0];
-  check("入口一（发布页「新建 A/B 测试」）：建出草稿测试、直接进编辑器版本 B（地址 /edit/b）、toast 能撤回", tJ?.status === "draft" && /\/edit\/b$/.test(await page.evaluate(() => location.hash)) && /已新建 A\/B 测试/.test(await toasts(page)), JSON.stringify({ tJ, toast: await toasts(page) }));
+  check("入口一（「优化」页签「新建 A/B 测试」）：建出草稿测试、直接进编辑器版本 B（地址 /edit/b）、toast 能撤回", tJ?.status === "draft" && /\/edit\/b$/.test(await page.evaluate(() => location.hash)) && /已新建 A\/B 测试/.test(await toasts(page)), JSON.stringify({ tJ, toast: await toasts(page) }));
   // 版本 B：在画布里改首屏（双击 → 全选 → 输入），删「限时价格」、加「用户口碑」（带新 class 与新图片）走版本 B 的保存接口
   {
     const fl = page.frameLocator('[data-lp-canvas-mount] iframe[data-pt-frame="pc"]');
@@ -756,8 +761,14 @@ async function fakePhase() {
       check("分到版本 B 的普通访客看到的与预览一致", firstB.info.hero === info.hero && firstB.info.voiceBg === info.voiceBg && firstB.info.imgOk === true, JSON.stringify(firstB.info));
       await firstB.vp.close();
     } else note("这次两个浏览器都没分到版本 B（替身随机），版本 B 的访客视角以预览地址为准");
+    // 发布页顶部状态条：测试中时有「A/B 测试中」小标签，点了去「优化」页签
+    await fresh(page, `${BASE}/#/landing-pages/${P.J.pageId}/publish`);
+    const badge = await page.waitForSelector('[data-lp-publish-status] [data-lp-optimize-badge="abtest"]', { timeout: 30_000 }).then((x) => x.textContent()).catch(() => null);
+    if (badge) await page.click('[data-lp-optimize-badge="abtest"]');
+    const toOpt = badge ? await page.waitForFunction(() => location.hash.endsWith("/optimize"), null, { timeout: 10_000 }).then(() => true, () => false) : false;
+    check("发布页状态条：测试中时有小标签「A/B 测试中」，点了到「优化」页签", /A\/B 测试中/.test(badge ?? "") && toOpt, JSON.stringify({ badge, hash: await page.evaluate(() => location.hash) }));
     // 界面上的按钮
-    await publishPage(page, P.J.pageId);
+    await optimizePage(page, P.J.pageId);
     await page.waitForSelector("[data-abtest-preview-b]", { timeout: 30_000 });
     const [popup] = await Promise.all([page.context().waitForEvent("page", { timeout: 20_000 }), page.click("[data-abtest-preview-b]")]);
     await popup.waitForLoadState("domcontentloaded").catch(() => {});
@@ -777,7 +788,7 @@ async function fakePhase() {
     ptb.abData.set(control, { views: 61, conversions: 6 });
     ptb.abData.set(b, { views: 58, conversions: 9 });
     ptb.abProb = 0.81;
-    await publishPage(page, P.J.pageId);
+    await optimizePage(page, P.J.pageId);
     await page.waitForSelector("[data-abtest-result]", { timeout: 60_000 });
     await sleep(600);
     const t1 = await page.evaluate(() => ({ result: document.querySelector("[data-abtest-result]")?.getAttribute("data-abtest-result"), text: document.querySelector("[data-abtest-panel]")?.innerText ?? "", short: [...document.querySelectorAll("[data-abtest-short]")].map((e) => e.textContent) }));
@@ -1064,7 +1075,7 @@ async function fakePhase() {
   }
   item = "10";
   {
-    await publishPage(page, P.N.pageId);
+    await optimizePage(page, P.N.pageId);
     await page.click("[data-lp-abtest-new]");
     await page.waitForSelector("[data-abtest-prereq]", { timeout: 15_000 });
     await sleep(400);

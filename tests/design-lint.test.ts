@@ -480,6 +480,7 @@ const ACCENT_FILL_ALLOWED: Record<string, string> = {
   "src/app/SessionBadges.tsx": "会话行「有新结果」的未读点",
   "src/app/SidebarRail.tsx": "收起的图标栏上「新结果」按钮的未读点",
   "src/features/connections/integrations/IntegrationOAuthSetup.tsx": "当前步骤的序号圆点",
+  "src/features/landing-pages/analytics/PtengineSection.tsx": "「先接上 Ptengine」三步里当前步骤的序号圆点",
   "src/features/conversation/Composer.tsx": "上传进度条",
   "src/features/billing/UsagePage.tsx": "「用量」本周期积分进度条",
   "src/features/hatch/HatchProgress.tsx": "侧栏顶部孵化的四段进度条",

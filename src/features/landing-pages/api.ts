@@ -46,7 +46,7 @@ export const landingZipPath = (id: string, version?: number) => `/landing-pages/
 /** 最近 N 天（含今天，按工作空间时区，由服务端定首尾） */
 export const landingStats = (id: string, days: number) => api<LandingPageStats>(`/landing-pages/${enc(id)}/stats?days=${days}`);
 
-// ── Ptengine 分析（server/landing-pages/block-metrics.ts、blocks.ts；发布页 publish/PtengineSection、编辑器数据层共用） ──
+// ── Ptengine 分析（server/landing-pages/block-metrics.ts、blocks.ts；「数据」页签 analytics/PtengineSection、「优化」页签前提卡、编辑器数据层共用） ──
 /** 分析状态与下一步动作（只读库，便宜；每个动作带 allowed / contact） */
 export const landingAnalysis = (id: string) => api<AnalysisState>(`/landing-pages/${enc(id)}/analysis`);
 /** 只读重新检查档案的新版分析开通情况（同一档案每分钟一次，超了 429 lp_v5_recheck_throttled） */

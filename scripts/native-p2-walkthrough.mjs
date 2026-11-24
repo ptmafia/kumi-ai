@@ -7,7 +7,7 @@
 //       A、B：PTENGINE_BLOCK_CONFIG_WRITE=on、PTENGINE_HEATMAP_LINK=on，坐标在本地离线容器里用真实 Chromium 量；C：两个开关都关（「等待 Ptengine 配置」状态）。
 //     按七条逐条验：
 //       2 改版再发布整份覆盖 / 新块「还没有数据」/ 换路径清旧 / 开关关着零写入 / 冲突（保留、接管）/ 暂时错误不落最终状态 / 写入被拒 / 出口自检门控；
-//       3 十五种分析状态都真实触发，发布页给对的按钮（三语 × 1440 / 1024）；
+//       3 十五种分析状态都真实触发，「数据」页签给对的按钮（没接上的七种是「先接上 Ptengine」前提卡，从没发布过的在「优化」页签看；三语 × 1440 / 1024）；
 //       4 伪造 sid 被拒、只有对档案有 view 的人能看数据、只读成员不能触发写、热图深链要页面 edit；
 //       6 企划构成数字与编辑器同一份；7 两个实例：区块配置写到一半节点被 kill -9 由另一节点接着写完、缓存跨节点失效（*-cluster 测试另在 test:pg 里跑）；
 //     另验现状能力：热图深链、转化目标（usePageGoal）、本体「落地页区块」、编辑器数据层键盘（D / Tab / Esc）。
@@ -874,7 +874,15 @@ async function fakePhase() {
   }
 }
 
-// ---------------------------------------------------------------- 界面：十五种状态（发布页「Ptengine 分析」区）
+// ---------------------------------------------------------------- 界面：十五种状态（「数据」页签最上面的「Ptengine 分析」卡；没接上时是「先接上 Ptengine」前提卡）
+// 没接上 Ptengine 的七种状态在前提卡上（[data-lp-connect=<状态>][data-lp-connect-step=1|2|3]），其余在分析卡上（[data-lp-analysis=<状态>]）；
+// 从没发布过的页面「数据」页签不出这块（下面的空状态说先发布），前提卡在「优化」页签顶部看。
+const CONNECT_STEP = { not_published: 1, kumi_address: 1, domain_issue: 1, no_profile: 2, no_access: 2, awaiting_registration: 3, reconnect: 3 };
+const stateView = (want) => {
+  const connect = want in CONNECT_STEP;
+  const attr = connect ? "data-lp-connect" : "data-lp-analysis";
+  return { tab: want === "not_published" ? "optimize" : "data", attr, sel: `[${attr}]:not([${attr}="loading"]):not([${attr}="error"])`, label: connect ? "「先接上 Ptengine」前提卡" : "「Ptengine 分析」卡" };
+};
 async function uiStates(A, C, P, states, editor, plain) {
   const list = [
     ["draft", "not_published"],
@@ -906,51 +914,57 @@ async function uiStates(A, C, P, states, editor, plain) {
       const k = `${base}|${email}`;
       ctxs[k] ??= await openCtx(base, email, w, h);
       const { page } = ctxs[k];
-      await page.goto(`${base}/#/landing-pages/${P[key]}/publish`);
-      const got = await page.waitForSelector(`[data-lp-analysis]:not([data-lp-analysis="loading"])`, { timeout: 30_000 }).then((x) => x.getAttribute("data-lp-analysis"));
-      await page.locator("[data-lp-analysis]").scrollIntoViewIfNeeded();
+      const view = stateView(want);
+      await page.goto(`${base}/#/landing-pages/${P[key]}/${view.tab}`);
+      const got = await page.waitForSelector(view.sel, { timeout: 30_000 }).then((x) => x.getAttribute(view.attr));
+      await page.locator(`[${view.attr}]`).first().scrollIntoViewIfNeeded();
       await sleep(400);
-      const ui = await page.evaluate(() => {
-        const s = document.querySelector("[data-lp-analysis]");
-        return { text: s?.innerText ?? "", actions: [...s.querySelectorAll("[data-lp-analysis-action]")].map((b) => b.getAttribute("data-lp-analysis-action")), rect: s?.getBoundingClientRect().toJSON(), clipped: [...s.querySelectorAll("button, a, p, h2, h3")].filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflow === "hidden").length };
-      });
+      const ui = await page.evaluate((attr) => {
+        const s = document.querySelector(`[${attr}]`);
+        return { text: s?.innerText ?? "", step: s?.getAttribute("data-lp-connect-step") ?? null, actions: [...s.querySelectorAll("[data-lp-analysis-action]")].map((b) => b.getAttribute("data-lp-analysis-action")), rect: s?.getBoundingClientRect().toJSON(), clipped: [...s.querySelectorAll("button, a, p, h2, h3")].filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflow === "hidden").length };
+      }, view.attr);
+      await shot(page, "3", `state-${want}`);
+      // 前提卡：三步走到对的那一步；从没发布过的页面「数据」页签不出这块
+      const stepOk = !(want in CONNECT_STEP) || ui.step === String(CONNECT_STEP[want]);
+      const noDataCard = want !== "not_published" || (await page.goto(`${base}/#/landing-pages/${P[key]}/data`).then(() => page.waitForSelector("[data-lp-data-page]", { timeout: 30_000 })).then(() => sleep(1500)).then(() => page.evaluate(() => !document.querySelector("[data-lp-data-page] [data-lp-analysis], [data-lp-data-page] [data-lp-connect]"))));
       // API 里能做的动作都有按钮（不能做的写「请 X …」）
       const api = (await (await login(base, email))(base, "GET", `/landing-pages/${P[key]}/analysis`)).body;
       const allowed = api.actions.filter((x) => x.allowed && x.kind !== "keep_blocks").map((x) => x.kind);
       const missing = allowed.filter((kd) => !ui.actions.includes(kd) && !(kd === "open_heatmap" && ui.actions.includes("open_heatmap")));
       const contactOk = api.actions.filter((x) => !x.allowed && x.contact?.name).every((x) => ui.text.includes(x.contact.name));
-      check("3", `@${w} 发布页「Ptengine 分析」区：${want}（${key}${node ? " · 开关关着的实例" : ""}）——状态一致、能做的动作都有按钮${api.actions.some((x) => !x.allowed) ? "、不能做的写明找谁" : ""}、不截断`, got === want && api.state === want && missing.length === 0 && contactOk && ui.clipped === 0, JSON.stringify({ got, api: api.state, missing, ui: ui.actions, contactOk, clipped: ui.clipped }));
+      check("3", `@${w} 「${view.tab === "data" ? "数据" : "优化"}」页签${view.label}：${want}（${key}${node ? " · 开关关着的实例" : ""}）——状态一致${want in CONNECT_STEP ? `、停在第 ${CONNECT_STEP[want]} 步` : ""}、能做的动作都有按钮${api.actions.some((x) => !x.allowed) ? "、不能做的写明找谁" : ""}、不截断${want === "not_published" ? "；「数据」页签不出这块" : ""}`, got === want && api.state === want && stepOk && noDataCard && missing.length === 0 && contactOk && ui.clipped === 0, JSON.stringify({ got, api: api.state, step: ui.step, noDataCard, missing, ui: ui.actions, contactOk, clipped: ui.clipped }));
       if (!seen.has(want)) seen.add(want);
-      await shot(page, "3", `state-${want}`);
     }
     for (const c of Object.values(ctxs)) await c.c.close();
   }
-  check("3", "十五种状态都真实出现在发布页", seen.size === 15, [...seen].join(","));
+  check("3", "十五种状态都真实出现在「数据」/「优化」页签", seen.size === 15, [...seen].join(","));
   // 三语：就绪、未开通、冲突、等待登记 × 两宽
   for (const lang of ["en", "ja"]) {
     for (const [w, h] of widths) {
       const { c, page } = await openCtx(A.base, ownerEmail, w, h, lang);
       for (const [key, want] of [["main", "ready"], ["v5", "v5_not_enabled"], ["conflict", "blocks_conflict"], ["reg", "awaiting_registration"]]) {
-        await page.goto(`${A.base}/#/landing-pages/${P[key]}/publish`);
-        await page.waitForSelector(`[data-lp-analysis="${want}"]`, { timeout: 30_000 });
-        await page.locator("[data-lp-analysis]").scrollIntoViewIfNeeded();
+        const view = stateView(want);
+        await page.goto(`${A.base}/#/landing-pages/${P[key]}/${view.tab}`);
+        await page.waitForSelector(`[${view.attr}="${want}"]`, { timeout: 30_000 });
+        await page.locator(`[${view.attr}]`).first().scrollIntoViewIfNeeded();
         await sleep(400);
         await shot(page, "3", `state-${want}`, lang);
       }
       await c.close();
     }
   }
-  // 就绪：三项数字、转化目标（与编辑器共用 settings.analysisGoal）、本体区「区块指标：已接上 N 个区块」、热图菜单（PC / 手机）
+  // 就绪（「数据」页签）：三项数字、转化目标（与编辑器共用 settings.analysisGoal）、热图菜单（PC / 手机）；发布页本体区「区块指标：已接上 N 个区块」
   {
     const { c, page } = await openCtx(A.base, ownerEmail, 1440, 900);
     await page.goto(`${A.base}/#/landing-pages/${P.main}/publish`);
-    await page.waitForSelector('[data-lp-analysis="ready"] [data-lp-analysis-metric]', { timeout: 30_000 });
+    const onto = await page.waitForSelector("[data-lp-onto-blocks]", { timeout: 30_000 }).then((x) => x.evaluate((e) => e.closest("[data-lp-ontology]")?.innerText ?? ""));
+    check("现状", "发布页「这页在本体里」写「区块指标：已接上 6 个区块」", /区块指标/.test(onto) && /已接上 6 个区块/.test(onto), onto.slice(0, 200));
+    await page.goto(`${A.base}/#/landing-pages/${P.main}/data`);
+    await page.waitForSelector('[data-lp-data-page] [data-lp-analysis="ready"] [data-lp-analysis-metric]', { timeout: 30_000 });
     const nums = await page.$$eval("[data-lp-analysis-metric]", (xs) => xs.map((x) => [x.getAttribute("data-lp-analysis-metric"), x.innerText.replace(/\s+/g, " ")]));
     check("现状", `就绪：本版上线以来三项数字（${nums.map((x) => x[1]).join(" | ")}）`, nums.length === 3 && nums.some(([, t]) => /2,?910/.test(t)), JSON.stringify(nums));
     const goal = await page.$eval("[data-lp-analysis-goal]", (e) => e.getAttribute("data-lp-analysis-goal"));
     check("现状", "转化目标默认是 Kumi 表单提交（档案里名为 kumi_form_submit 的目标 1001）", goal === "1001", goal);
-    const onto = await page.waitForSelector("[data-lp-onto-blocks]", { timeout: 30_000 }).then((x) => x.evaluate((e) => e.closest("[data-lp-ontology]")?.innerText ?? ""));
-    check("现状", "发布页「这页在本体里」写「区块指标：已接上 6 个区块」", /区块指标/.test(onto) && /已接上 6 个区块/.test(onto), onto.slice(0, 200));
     await page.click('[data-lp-analysis-action="open_heatmap"]');
     const items = await page.waitForSelector("[data-lp-heatmap-device]", { timeout: 10_000 }).then(() => page.$$eval("[data-lp-heatmap-device]", (xs) => xs.map((x) => x.getAttribute("data-lp-heatmap-device"))));
     check("现状", "「打开热图」是 PC / 手机两项的菜单（开关开着时代替「在 Ptengine 打开」）", items.join() === "pc,phone", items.join());
@@ -965,7 +979,7 @@ async function uiConflictKeyboard(A, P) {
   // 中文最后：中文这一轮会真的接管掉冲突
   for (const lang of ["en", "ja", "zh"]) {
     const { c, page } = await openCtx(A.base, ownerEmail, 1440, 900, lang);
-    await page.goto(`${A.base}/#/landing-pages/${P.conflict}/publish`);
+    await page.goto(`${A.base}/#/landing-pages/${P.conflict}/data`);
     await page.waitForSelector('[data-lp-analysis="blocks_conflict"]', { timeout: 30_000 });
     if (lang !== "zh") {
       await shot(page, "3", "conflict", lang);

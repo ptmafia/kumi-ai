@@ -452,7 +452,7 @@ export type BlockRecordsResult = { records: Record<string, unknown>[]; truncated
  * 区块对象：调用者看得到、区块数据已经接上（Ptengine 里放着线上这一版的区块配置）的在线 Kumi 落地页 × 设备（PC / 手机）× 线上这一版的顶层区块一行
  * （类型定义 server/ontology/packs/ptengine.ts blockType）。区块属性（区块名、第几块、选择器、对应企划段落）来自版本的区块清单（blocks.ts versionBlocks）；
  * 区块数据按页面所在域名的档案经服务端内部调用取（block-metrics.ts blockMetrics，「这一版上线以来」、与编辑器数据层同一份数），权限按调用者（看不到页面 / 档案的不出）。
- * 区块数据还没接上的页面不出行（「落地页区块」是看区块数据用的；页面接到哪一步在发布页「Ptengine 分析」）；这次取数出错的页面也不出行，记进 failed。
+ * 区块数据还没接上的页面不出行（「落地页区块」是看区块数据用的；页面接到哪一步在落地页「数据」页签「Ptengine 分析」）；这次取数出错的页面也不出行，记进 failed。
  * pageIds：只看这几页（本体按落地页筛选时下推）。每行带站点（档案 sid）：一个本体接多个档案时按站点分。
  */
 export async function blockRecords(ctx: Context, o: { pageIds?: string[]; signal?: AbortSignal } = {}): Promise<BlockRecordsResult> {

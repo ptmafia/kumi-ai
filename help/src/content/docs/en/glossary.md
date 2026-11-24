@@ -138,6 +138,7 @@ Terms are grouped by [asset](/en/philosophy/everything-is-an-asset/) type: first
 | Design guidelines | Your brand's logo, color shares, fonts, imagery style and tone, applied to new pages, form appearance and plans | 设计规范 | デザインガイドライン |
 | Image (Library) / Replace everywhere | The Library view of every image asset / swap one image in every draft at once | 图片（资产库）/ 整体替换 | 画像（ライブラリ）/ まとめて置き換え |
 | AI image / Image generation | Generate images with AI in the editor or image picker / the model connection setting that enables it | AI 生图 / 图像生成 | AI 画像生成 / 画像生成 |
+| Publish / Data / Optimize | The three tabs in a landing page's top bar: address, versions and going live / Ptengine analytics and what Kumi records / A/B tests and on-site messaging (with the missing Ptengine step at the top until the page is connected) | 发布 / 数据 / 优化 | 公開 / データ / 改善 |
 | SEO & sharing / AI check / Page audit | Landing page publish tabs: search results and share card / issues from both search engines and AI search / where the page sends requests and how heavy it is | SEO 与分享 / AI 体检 / 页面体检 | SEO とシェア / AI チェック / ページ診断 |
 | Code tags / Off on this page | GTM or custom code on a folder or page, inherited down the folder tree / turn off one inherited tag for a single page | 代码标签 / 本页停用 | コードタグ / このページでオフ |
 | Font library | Fonts uploaded to the workspace, usable in pages and design guidelines | 字体库 | フォントライブラリ |

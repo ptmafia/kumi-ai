@@ -168,10 +168,10 @@ const NONE_NEXT: Record<string, string> = {
   not_published: "页面还没发布：没有访问数据。告诉用户点编辑器区块数据层空状态框里的按钮（「发布」），发布到自己的域名后就有数。",
   kumi_address: "页面发在 Kumi 地址上：Ptengine 只采集客户自己域名上的页面。告诉用户点区块数据层空状态框里已有的「发布到我的域名」按钮（不用去别的页面）。",
   domain_issue: "页面所在的域名现在不可用：请用户到资产库的域名里处理。",
-  no_profile: "页面所在的域名没绑 Ptengine 档案：请用户在发布页「Ptengine 分析」里选择档案。",
+  no_profile: "页面所在的域名没绑 Ptengine 档案：请用户在落地页「数据」或「优化」页签顶部的「先接上 Ptengine」卡里点「选择档案」。",
   reconnect: "Ptengine 档案需要重新连接：请档案的管理者在档案详情里重新连接。",
-  awaiting_registration: "还在等 Ptengine 登记这个域名：请用户在 Ptengine 档案设置里加上主域，再到发布页重新检查。",
-  v5_not_enabled: "档案还没开通新版分析：请用户到 Ptengine 开通后，在发布页或数据层点「重新检查」。",
+  awaiting_registration: "还在等 Ptengine 登记这个域名：请用户在 Ptengine 档案设置里加上主域，再到落地页「数据」或「优化」页签的「先接上 Ptengine」卡里点重新检查。",
+  v5_not_enabled: "档案还没开通新版分析：请用户到 Ptengine 开通后，在落地页「数据」页签的「Ptengine 分析」或编辑器数据层点「重新检查」。",
 };
 
 /** ptengine_page_blocks 的结果（给模型）：比率是百分数（24.1 = 24.1%），vsPage / vsPrevious 是差值（百分点 / 秒），n 是第几块 */
@@ -185,7 +185,7 @@ function blocksForModel(pageId: string, name: string, r: BlockMetricsResult) {
       level: "none",
       actions: s.actions.map((a) => a.kind),
       // i18n-ignore：给模型看的说明
-      next: `${NONE_NEXT[s.state] ?? "现在取不到区块数据（状态 " + s.state + "）：照编辑器数据层 / 发布页「Ptengine 分析」里的下一步告诉用户。"}没有数据时不要编数字；用户愿意的话可以先按页面内容给建议（lp_block_suggest 的 evidence 留空）。`,
+      next: `${NONE_NEXT[s.state] ?? "现在取不到区块数据（状态 " + s.state + "）：照编辑器数据层 / 落地页「数据」页签「Ptengine 分析」里的下一步告诉用户。"}没有数据时不要编数字；用户愿意的话可以先按页面内容给建议（lp_block_suggest 的 evidence 留空）。`,
     };
   }
   const blocks = r.blocks.map((b, i) =>

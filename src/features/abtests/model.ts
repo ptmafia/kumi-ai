@@ -150,6 +150,12 @@ export function prereqView(p: AbTestPrereq, o: { host: string | null; url: strin
   return { title, body, primary: buttons[0] ?? null, secondary: buttons.slice(1), blocked: lines.length ? lines.join(" ") : null };
 }
 
+/**
+ * A/B 测试自己的前提（档案套餐、新版分析）——不是「接上 Ptengine」那三步（发布到你的域名、域名归到档案、档案开始采集 / 重新连接）。
+ * 那三步在「优化」页签顶部的共享卡里说，A/B 测试小节只补说它自己的。
+ */
+export const abOnlyPrereq = (code: AbTestPrereq["code"]): boolean => code === "abtest_plan_excludes_ab" || code === "abtest_plan_unchecked" || code === "abtest_profile_cannot_publish";
+
 // ── 发布前检查 ──
 
 export type AbCheckKey = "checking" | "no_changes" | "no_goal" | "traffic" | "prereq" | "base_outdated" | "variant" | "unpublished" | "no_hypothesis" | "anti_flicker_off" | "low_win_rate" | "plan_unchecked";

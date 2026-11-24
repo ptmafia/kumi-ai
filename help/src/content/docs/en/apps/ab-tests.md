@@ -48,7 +48,7 @@ Kumi creates the test, edits version B and writes the hypothesis right away (non
 
 ### 1. Create: three entry points, one test
 
-- **Publish page**: the landing page's **Publish** page has an **A/B test** section that says "Test a change before you commit…" along with which profile and address the test will use. Click **New A/B test**.
+- **Optimize tab**: the **Optimize** tab in the landing page's top bar (next to **Publish** and **Data**) has **A/B test**, which says "Test a change before you commit…" along with which profile and address the test will use. Click **New A/B test** at the top right. If the page isn't connected to Ptengine yet, the **Connect Ptengine first** card at the top of the tab says which step is missing and gives you its button.
 - **Editor**: in the top bar, **⋯ → New A/B test**.
 - **Block data suggestions**: every suggestion on the card the AI writes from your [section data](/en/apps/block-data/) has **Make an A/B test**. When you're not sure whether to adopt a suggestion outright, use it to create a test: version B already contains the suggested change, and the test name and hypothesis come from the suggestion.
 
@@ -103,7 +103,7 @@ If a step fails, Kumi stops there, explains why and notes that the page still sh
 
 ### 5. While the test runs: results and traffic
 
-The **A/B test** section on the Publish page and the test's asset details show the same panel:
+**A/B test** on the **Optimize** tab and the test's asset details show the same panel (while the test runs, the status bar at the top of the **Publish** tab also shows an **A/B test running** tag that brings you here):
 
 - **Results for both versions**: visitors who saw it, conversions, conversion rate, uplift and win probability. Until there's enough data, uplift and win probability show "—", with how many more visitors and conversions each version needs.
 - **Winner criteria**: a progress bar for days, visitors per version, conversions per version and win probability. All must be met to call a winner; until then, an estimate of how many more days it will take.

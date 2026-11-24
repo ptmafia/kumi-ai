@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ANALYSIS_STATES, type AnalysisAction, type AnalysisActionKind, type AnalysisState, type AnalysisStateKind } from "../shared/landing-pages/block-metrics.ts";
-import { analysisCopy, blockReason, defaultGoal, goalLabel, metricText, refreshDelay, sinceLine } from "../src/features/landing-pages/publish/ptengineModel.ts";
+import { analysisCopy, blockReason, connectStep, connectStepLabels, connectTitle, defaultGoal, goalLabel, metricText, refreshDelay, sinceLine } from "../src/features/landing-pages/publish/ptengineModel.ts";
 
 const NOW = Date.parse("2026-11-22T10:00:00Z");
 const act = (kind: AnalysisActionKind, allowed = true, extra: Partial<AnalysisAction> = {}): AnalysisAction => ({ kind, allowed, contact: allowed ? null : { name: "Mika" }, ...extra });
@@ -237,4 +237,37 @@ test("metric text, since line, default goal, refresh delay", () => {
   assert.equal(refreshDelay(stateOf("v5_not_enabled"), NOW), 60_000);
   assert.equal(refreshDelay(stateOf("ready"), NOW), null);
   assert.equal(refreshDelay(stateOf("blocks_conflict"), NOW), null);
+});
+
+// 「先接上 Ptengine」前提卡（「优化」页签顶部、「数据」页签没接上时）：哪些状态算还差一步、差的是哪一步、标题
+test("connectStep：发布到你的域名 → 域名归到档案 → 档案开始采集；接上之后（新版分析、区块配置、采集中、就绪）为 null", () => {
+  const expected: Record<AnalysisStateKind, 1 | 2 | 3 | null> = {
+    not_published: 1,
+    kumi_address: 1,
+    domain_issue: 1,
+    no_profile: 2,
+    no_access: 2,
+    awaiting_registration: 3,
+    reconnect: 3,
+    v5_not_enabled: null,
+    blocks_pending: null,
+    blocks_waiting_ptengine: null,
+    blocks_conflict: null,
+    blocks_denied: null,
+    blocks_failed: null,
+    collecting: null,
+    ready: null,
+  };
+  for (const s of ANALYSIS_STATES) assert.equal(connectStep(s), expected[s], s);
+  assert.equal(connectStepLabels().length, 3);
+});
+
+test("connectTitle：每个前提状态一句标题，与 A/B 测试前提说明同一套说法", () => {
+  assert.equal(connectTitle("not_published"), "先把页面发布到你的域名");
+  assert.equal(connectTitle("kumi_address"), "先把页面发布到你的域名");
+  assert.equal(connectTitle("domain_issue"), "页面所在的域名现在不可用");
+  assert.equal(connectTitle("no_profile"), "域名还没归到 Ptengine 档案");
+  assert.equal(connectTitle("no_access"), "域名所属的 Ptengine 档案没有共享给你");
+  assert.equal(connectTitle("awaiting_registration"), "等 Ptengine 登记这个域名");
+  assert.equal(connectTitle("reconnect"), "档案需要重新连接");
 });

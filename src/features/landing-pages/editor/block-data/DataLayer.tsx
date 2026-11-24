@@ -202,19 +202,23 @@ export function useDataLayer(o: {
     setRangeState(r);
   }, []);
 
-  // 未就绪时的动作：与发布页「Ptengine 分析」同一组按钮（publish/ptengineModel.ts analysisCopy）。能就地做的就地做（重新检查、重新写区块配置、接管先确认）；
-  // 要选档案、重新登录 Ptengine、选地址的，到发布页那一区去做（那里有完整的对话框）
+  // 未就绪时的动作：与「数据」页签「Ptengine 分析」同一组按钮（publish/ptengineModel.ts analysisCopy）。能就地做的就地做（重新检查、重新写区块配置、接管先确认）；
+  // 发布、选地址到发布页签；选档案、重新登录 Ptengine 到「数据」页签那张卡去做（那里有完整的对话框）
   const [takeover, setTakeover] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
-  const toPublish = useCallback(async () => {
-    await o.flush().catch(() => {});
-    go({ name: "landingPageEdit", id: pageId, tab: "publish" });
-  }, [o, pageId]);
+  const toOutside = useCallback(
+    async (tab: "publish" | "data") => {
+      await o.flush().catch(() => {});
+      go({ name: "landingPageEdit", id: pageId, tab });
+    },
+    [o, pageId],
+  );
   const runAction = useCallback(
     async (b: AnalysisButton, state: BlockMetricsResult["state"]) => {
       const a = b.action;
       if (b.external) return;
-      if (a.kind === "publish" || a.kind === "publish_to_domain" || a.kind === "choose_profile" || a.kind === "reconnect") return void toPublish();
+      if (a.kind === "publish" || a.kind === "publish_to_domain") return void toOutside("publish");
+      if (a.kind === "choose_profile" || a.kind === "reconnect") return void toOutside("data");
       if (a.kind === "open_domain") return state.domain?.id ? go({ name: "asset", assetId: state.domain.id }) : undefined;
       if (a.kind === "takeover_blocks") return setTakeover(true);
       setBusy(a.kind);
@@ -237,7 +241,7 @@ export function useDataLayer(o: {
         setBusy(null);
       }
     },
-    [pageId, data, toPublish],
+    [pageId, data, toOutside],
   );
   const confirmTakeover = useCallback(async () => {
     await takeoverLandingBlocks(pageId);
@@ -683,7 +687,7 @@ function Notice({ n, dl, r }: { n: LayerNotice; dl: DataLayerModel; r: BlockMetr
   );
 }
 
-/** 还取不到数：与发布页「Ptengine 分析」同一句话、同一组按钮（第一个是主按钮），自己做不了时写该找谁 */
+/** 还取不到数：与「数据」页签「Ptengine 分析」同一句话、同一组按钮（第一个是主按钮），自己做不了时写该找谁 */
 function NotReady({ dl, state }: { dl: DataLayerModel; state: BlockMetricsResult["state"] }) {
   // 这个 Kumi 能不能发到客户域名：只有「在 Kumi 地址上」时要知道（不能时不给「发布到我的域名」，说清楚）
   const [domains, setDomains] = useState(true);

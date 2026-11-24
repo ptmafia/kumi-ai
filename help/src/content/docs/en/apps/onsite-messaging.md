@@ -53,7 +53,7 @@ The new-message dialog opens from places you already use:
 - **Library**: **New → On-site message…**, or set **Type** to **On-site messaging** and click **New on-site message**. When there are none yet, the list offers the three starting points.
 - **Ontology › a segment**: open a segment and click **Create an on-site message for this segment**. Messages already aimed at this group are listed below.
 - **Plan › a persona card in messaging**: the **On-site messaging ▾** button at the card's top right → **Create an on-site message for this persona**, or **Create on-site messages for all personas** (one per persona).
-- **Landing page publish page**: the **On-site messaging** section under **A/B test** in **Address & versions**; **New** preselects this page.
+- **Landing page Optimize tab**: **On-site messaging** next to **A/B test** on the landing page's **Optimize** tab lists what's delivered on this page (live, draft, stopped); **New on-site message** preselects this page. When messages are live, the status bar at the top of the **Publish** tab shows an **N on-site messages live** tag that brings you here.
 - **Ptengine profile details**: the **On-site messages on this profile** row.
 
 In the dialog:

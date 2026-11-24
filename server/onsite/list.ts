@@ -1,7 +1,7 @@
 /**
  * 站内触达的列表与各处入口要的数（计划 2026-11-22-ptengine-native Task 30；设计 §9.4、§9.15；静态稿 p5-01 / p5-02 / p5-07）。契约见 shared/onsite/api.ts「资产库列表…」一节。
  *
- * - listOnsite：资产库「站内触达」专用列、落地页发布页小节（pageId）、本体人群抽屉（segment）、档案详情一行计数（profileId）共用。
+ * - listOnsite：资产库「站内触达」专用列、落地页「优化」页签与发布页状态条小标签（pageId）、本体人群抽屉（segment）、档案详情一行计数（profileId）共用。
  *   看得到的全部（listAssets 按每条自己的可见范围），按更新时间倒序。站内触达受 Ptengine 档案的可投放数量限制，一个工作空间是几十到几百条，不分页。
  * - onsiteProfiles：看得到的档案 + 连接状态 + 套餐能不能建站内触达（读套餐走 10 分钟的缓存，读不到算 unknown，不拦）——列表横幅、新建对话框选档案用。
  * - 「近 7 天」三项不在列表里：界面单独取（列表先出来），来自本体「触达日成绩」与 Kumi 答卷（Task 31 report.ts onsiteStats）。

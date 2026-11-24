@@ -1,6 +1,6 @@
 /**
  * A/B 测试进行中的报告、判胜与动作（计划 2026-11-22-ptengine-native Task 23；设计 §4.3）的接口契约。服务端 server/abtests/report.ts、running.ts，
- * 界面 src/features/abtests/AbTestView.tsx（发布页「A/B 测试」小节、A/B 测试资产详情、编辑器测试设置里是同一份视图）。
+ * 界面 src/features/abtests/AbTestView.tsx（落地页「优化」页签的「A/B 测试」、A/B 测试资产详情、编辑器测试设置里是同一份视图）。
  *
  *   GET  /api/ab-tests/:id/report[?refresh=1]   → AbTestReport（对页面 view；报告只读 A/B 层：5.0 experience_abtest_report、4.0 A/B 分析，不读 experience_report；
  *                                                  缓存 10 分钟、跨节点失效；refresh 每个测试每分钟一次）

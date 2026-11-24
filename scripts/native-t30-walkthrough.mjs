@@ -1,10 +1,10 @@
 // 站内触达的界面走查（计划 docs/superpowers/plans/2026-11-22-ptengine-native.md Task 30；设计 §9.4、§9.5、§9.7–§9.9、§9.15；静态稿 p5-01 / p5-02 / p5-04 / p5-07）。
 // 假 Ptengine 后端（档案、分群、套餐、投放记录）+ 假 Cloudflare（本地边缘）+ 临时 pg 库与对象存储 + 脚本化的假模型（生成草稿、画像推荐人群）；
 // 生产构建起在独立端口（默认 3218），只按自己的 PID 停；不调用任何真实 Ptengine 接口。
-// 走：原主线（还没有档案时资产库、发布页、企划画像卡与原来一样；「新建」菜单多一项）→ 资产库空状态三个起点 → 新建对话框（从本体人群：档案、人群、投到哪、生成中、做好打开编辑页；
+// 走：原主线（还没有档案时资产库、企划画像卡与原来一样，落地页「优化」页签照常有「站内触达」；「新建」菜单多一项）→ 资产库空状态三个起点 → 新建对话框（从本体人群：档案、人群、投到哪、生成中、做好打开编辑页；
 //     一句话 + 客户站：检测打不开、生成失败重试；取消后关掉移到回收站）→ 编辑页「创意 | 投放」两宽 → 投放页签（改了就存、撤销、采用建议、换人群：画像 AI 推荐并关联、
 //     客户站检测、套餐不含按人群投放、冲突提示、投放中改动先留在本地 → 更新投放卡）→ 资产库专用列两宽、行菜单、档案筛选、需要重新连接横幅 →
-//     各处入口（本体人群抽屉、企划画像卡菜单与批量、落地页发布页小节、档案详情一行）→ 英文界面。
+//     各处入口（本体人群抽屉、企划画像卡菜单与批量、落地页「优化」页签与 A/B 测试并排的「站内触达」、档案详情一行）→ 英文界面。
 // 用法：在只含本任务改动的干净树里生产构建到 .superpowers/t30-dist（vite build --outDir ../t30-dist/client；esbuild server/index.ts → ../t30-dist/server.js），
 //   再 node --import tsx scripts/native-t30-walkthrough.mjs。环境变量：T30_OUT（默认 ~/Downloads/kumi-mockups/ptengine-native/impl-t30）、T30_PORT（默认 3218）、T30_DIST、CHROME_PATH、T30_PG。
 import { spawn } from "node:child_process";
@@ -427,7 +427,7 @@ function editorId_(page) {
 }
 
 async function ui() {
-  // ── 0. 原主线：还没有档案时，资产库、发布页、企划画像卡与原来一样；「新建」菜单多一项「站内触达…」
+  // ── 0. 原主线：还没有档案时，资产库、企划画像卡与原来一样，落地页「优化」页签照常有「站内触达」；「新建」菜单多一项「站内触达…」
   {
     const { c, page } = await openCtx(1440, 900);
     await go(page, "#/assets");
@@ -438,10 +438,16 @@ async function ui() {
     await shot(page, "1440-00-mainline-new-menu");
     await page.keyboard.press("Escape");
     await go(page, `#/landing-pages/${pageR.id}/publish`);
-    await page.waitForSelector("[data-lp-abtest]", { timeout: 30_000 });
+    await page.waitForSelector("[data-lp-publish-status]", { timeout: 30_000 });
     await sleep(800);
-    check("原主线：还没有档案时，发布页没有「站内触达」小节（A/B 测试小节照常）", !(await page.$("[data-lp-onsite]")) && !!(await page.$("[data-lp-abtest]")));
+    check("原主线：发布页不再有「站内触达」「A/B 测试」小节（挪到「优化」页签）", !(await page.$("[data-lp-onsite], #lp-onsite")) && !(await page.$("[data-lp-abtest], #lp-abtest")));
     await shot(page, "1440-00-mainline-publish");
+    await go(page, `#/landing-pages/${pageR.id}/optimize`);
+    await page.waitForSelector("[data-lp-optimize-page] [data-lp-onsite]:not([data-lp-onsite='loading'])", { timeout: 30_000 });
+    await sleep(800);
+    const st0 = await page.getAttribute("[data-lp-onsite]", "data-lp-onsite");
+    check("还没有档案时：「优化」页签照常有「站内触达」（与 A/B 测试并排），这页上还没有时写「这页上还没有站内触达。」", st0 === "none" && !!(await page.$("[data-lp-onsite-empty]")) && !!(await page.$("[data-lp-abtest]")), st0);
+    await shot(page, "1440-00-mainline-optimize");
     await go(page, `#/plans/${planR.id}`);
     await page.waitForSelector("[data-plan-card='persona:换季敏感']", { timeout: 30_000 });
     await page.hover("[data-plan-card='persona:换季敏感']");
@@ -794,7 +800,7 @@ async function ui() {
     await c.close();
   }
 
-  // ── 9. 各处入口：本体人群抽屉、企划画像卡（一个 / 全部）、落地页发布页小节、档案详情一行（两宽各看一处）
+  // ── 9. 各处入口：本体人群抽屉、企划画像卡（一个 / 全部）、落地页「优化」页签「站内触达」、档案详情一行（两宽各看一处）
   for (const [w, h] of [
     [1440, 900],
     [1024, 768],
@@ -900,25 +906,52 @@ async function ui() {
     [1024, 768],
   ]) {
     const { c, page } = await openCtx(w, h);
+    // 发布页状态条：有在投的站内触达时小标签「站内触达 1 条在投」，点了去「优化」页签
     await go(page, `#/landing-pages/${pageR.id}/publish`);
-    await page.waitForSelector("[data-lp-onsite='some']", { timeout: 30_000 });
+    const badge = await page.waitForSelector('[data-lp-publish-status] [data-lp-optimize-badge="onsite"]', { timeout: 30_000 }).then((x) => x.textContent()).catch(() => null);
+    if (badge) await page.click('[data-lp-optimize-badge="onsite"]');
+    const toOpt = badge ? await page.waitForFunction(() => location.hash.endsWith("/optimize"), null, { timeout: 10_000 }).then(() => true, () => false) : false;
+    check(`${w}：发布页状态条有小标签「站内触达 1 条在投」，点了到「优化」页签`, /站内触达 1 条在投/.test(badge ?? "") && toOpt, JSON.stringify({ badge, toOpt }));
+    if (!toOpt) await go(page, `#/landing-pages/${pageR.id}/optimize`);
+    await page.waitForSelector("[data-lp-optimize-page] [data-lp-onsite='some']", { timeout: 30_000 });
     await sleep(600);
     const s = await txt(page, "#lp-onsite");
-    check(`${w}：落地页发布页「站内触达」小节紧跟 A/B 测试，列出这页上投放中的；草稿与已停止的收起成一行`, /这页上投放中的 1 条/.test(s) && /这一批试用装/.test(s) && /另有 \d+ 条草稿或已停止的/.test(s) && (await page.$$("#lp-onsite [data-onsite-line]")).length === 1, s);
-    const order = await page.evaluate(() => {
-      const a = document.querySelector("#lp-abtest");
-      const b = document.querySelector("#lp-onsite");
-      return !!a && !!b && !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const groups = await page.evaluate(() => ({
+      live: [...document.querySelectorAll("#lp-onsite [data-lp-onsite-group='live'] [data-onsite-line]")].map((e) => e.textContent),
+      draft: document.querySelectorAll("#lp-onsite [data-lp-onsite-group='draft'] [data-onsite-line]").length,
+      stopped: document.querySelectorAll("#lp-onsite [data-lp-onsite-group='stopped']").length,
+      more: document.querySelector("#lp-onsite [data-lp-onsite-more]")?.textContent ?? null,
+      lines: document.querySelectorAll("#lp-onsite [data-onsite-line]").length,
+    }));
+    check(
+      `${w}：「优化」页签「站内触达」：场景一句、「新建站内触达」；按状态分组——「投放中 · 1」列出这一批试用装、草稿直接列出、已停止的收起（「另有 N 条已停止的」）`,
+      /对不同的人说不同的话/.test(s) && /新建站内触达/.test(s) && /投放中 · 1/.test(s) && groups.live.length === 1 && /这一批试用装/.test(groups.live[0] ?? "") && (groups.draft > 0 || !!groups.more) && (groups.draft === 0 || /草稿 · \d+/.test(s)) && groups.stopped === 0 && (!groups.more || /另有 \d+ 条已停止的/.test(groups.more)) && groups.lines === groups.live.length + groups.draft,
+      JSON.stringify({ groups, s: s.slice(0, 400) }),
+    );
+    // lg（≥1024，1440 与 1024 都是）两栏：A/B 测试在左、站内触达在右，同一行、互不重叠
+    const side = await page.evaluate(() => {
+      const a = document.querySelector("#lp-abtest")?.getBoundingClientRect();
+      const b = document.querySelector("#lp-onsite")?.getBoundingClientRect();
+      if (!a || !b) return { ok: false, why: "缺小节" };
+      const overlap = !(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top);
+      return { ok: Math.abs(a.top - b.top) <= 1 && b.left >= a.right - 0.5 && !overlap, a: a.toJSON(), b: b.toJSON() };
     });
     const f = await fits(page, "#lp-onsite");
-    check(`${w}：小节在 A/B 测试之后、完整不溢出`, order && f.ok, JSON.stringify(f));
+    check(`${w}：「站内触达」与「A/B 测试」左右并排（同一行、互不重叠），完整不溢出`, side.ok && f.ok, JSON.stringify({ side, f }));
+    if (groups.more) {
+      await page.click("#lp-onsite [data-lp-onsite-more]");
+      await sleep(300);
+      const opened = await page.evaluate(() => ({ stopped: document.querySelectorAll("#lp-onsite [data-lp-onsite-group='stopped'] [data-onsite-line]").length, label: document.querySelector("#lp-onsite [data-lp-onsite-more]")?.textContent ?? "", expanded: document.querySelector("#lp-onsite [data-lp-onsite-more]")?.getAttribute("aria-expanded") }));
+      check(`${w}：点「另有 N 条已停止的」展开已停止分组，按钮变「收起已停止的」`, opened.stopped > 0 && /收起已停止的/.test(opened.label) && opened.expanded === "true", JSON.stringify(opened));
+      await page.click("#lp-onsite [data-lp-onsite-more]");
+    }
     await page.evaluate(() => document.querySelector("#lp-onsite")?.scrollIntoView({ block: "center" }));
     await sleep(300);
-    await shot(page, `${w}-15-touch-publish`);
+    await shot(page, `${w}-15-touch-optimize`);
     if (w === 1440) {
       await page.click("[data-lp-onsite-new]");
       await page.waitForSelector("[data-onsite-new-target='ok']", { timeout: 20_000 });
-      check("从发布页打开：投到哪已选好这一页", /英国站/.test(await txt(page, "[data-onsite-new-target]")));
+      check("从「优化」页签打开：投到哪已选好这一页", /英国站/.test(await txt(page, "[data-onsite-new-target]")));
       await page.keyboard.press("Escape");
       await go(page, `#/assets/${uk.id}`);
       await page.waitForSelector("[data-pt-onsite]", { timeout: 30_000 });

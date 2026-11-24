@@ -1,4 +1,4 @@
-// 发布页「Ptengine 分析」区的纯函数（计划 2026-11-22-ptengine-native Task 14；设计 2026-11-22-ptengine-native-design.md §3.1；静态稿 p2-01）：
+// 落地页「Ptengine 分析」（「数据」页签）与「先接上 Ptengine」前提卡（「数据」「优化」页签）的纯函数（计划 2026-11-22-ptengine-native Task 14；设计 2026-11-22-ptengine-native-design.md §3.1；静态稿 p2-01）：
 // 服务端推导的分析状态（server/landing-pages/block-metrics.ts analysisState）→ 标题、状态标签、正文、按钮（第一个是主按钮）、不能做时该找谁；
 // 就绪时三项小数字的格式。状态与动作以 shared/landing-pages/block-metrics.ts 为准（比设计表里的七种多：没发布、域名不可用、看不到档案、五种区块配置状态）。
 import type { AnalysisAction, AnalysisActionKind, AnalysisState, PageMetricValues } from "../../../../shared/landing-pages/block-metrics.ts";
@@ -250,4 +250,51 @@ export function refreshDelay(s: AnalysisState, now = Date.now()): number | null 
   if (s.state === "collecting" && s.readyAt) return Math.max(1_000, Math.min(s.readyAt - now + 1_000, 30 * 60_000));
   if (s.state === "awaiting_registration" || s.state === "v5_not_enabled" || s.state === "domain_issue") return 60_000;
   return null;
+}
+
+// ── 接上 Ptengine 的前提（「优化」页签顶部、「数据」页签的共享卡） ──
+
+/** 接上 Ptengine 的三步：1 发布到你的域名 → 2 域名归到档案 → 3 档案开始采集 */
+export type ConnectStep = 1 | 2 | 3;
+
+/**
+ * 页面还差哪一步才算接上 Ptengine（A/B 测试、站内触达、Ptengine 数据共同的前提）；已接上（之后是新版分析、区块配置这些数据侧的事）为 null。
+ * 连接失效算第 3 步：档案在，但 Kumi 现在拿不到它的数据、也不能在它上面投放。
+ */
+export function connectStep(s: AnalysisState["state"]): ConnectStep | null {
+  switch (s) {
+    case "not_published":
+    case "kumi_address":
+    case "domain_issue":
+      return 1;
+    case "no_profile":
+    case "no_access":
+      return 2;
+    case "awaiting_registration":
+    case "reconnect":
+      return 3;
+    default:
+      return null;
+  }
+}
+
+/** 三步的名字（卡上的步骤条） */
+export const connectStepLabels = (): [string, string, string] => [t("发布到你的域名"), t("域名归到档案"), t("档案开始采集")];
+
+/** 卡上这一步的标题（与 A/B 测试前提说明同一套说法） */
+export function connectTitle(s: AnalysisState["state"]): string {
+  switch (s) {
+    case "domain_issue":
+      return t("页面所在的域名现在不可用");
+    case "no_profile":
+      return t("域名还没归到 Ptengine 档案");
+    case "no_access":
+      return t("域名所属的 Ptengine 档案没有共享给你");
+    case "awaiting_registration":
+      return t("等 Ptengine 登记这个域名");
+    case "reconnect":
+      return t("档案需要重新连接");
+    default:
+      return t("先把页面发布到你的域名");
+  }
 }

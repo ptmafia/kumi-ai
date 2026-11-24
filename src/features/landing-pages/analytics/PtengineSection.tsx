@@ -268,13 +268,15 @@ function ActionButton({ b, primary, actions }: { b: AnalysisButton; primary: boo
  * 三步（发布到你的域名 → 域名归到档案 → 档案开始采集）走到哪一步、这一步的说明与按钮（与 A/B 测试前提说明同一个动作、同一个叫法），不能做时写找谁。
  * lead 一句说接上之后这个页签能做什么。
  */
-function ConnectCard({ state, copy, lead, actions }: { state: AnalysisState; copy: AnalysisCopy; lead: string; actions: Actions }) {
+function ConnectCard({ state, copy, lead, actions, error }: { state: AnalysisState; copy: AnalysisCopy; lead: string; actions: Actions; /** 后台刷新没成功（卡上还是上一次的情况） */ error: string }) {
   const step = connectStep(state.state) ?? 1;
   const labels = connectStepLabels();
   return (
-    <section aria-labelledby="lp-connect-title" className="flex min-w-0 flex-col gap-3 rounded-lg border border-border-soft bg-surface p-4" data-lp-connect={state.state} data-lp-connect-step={step}>
+    <section aria-labelledby="lp-connect-heading" aria-describedby="lp-connect-title" className="flex min-w-0 flex-col gap-3 rounded-lg border border-border-soft bg-surface p-4" data-lp-connect={state.state} data-lp-connect-step={step}>
       <div className="flex min-w-0 flex-col gap-0.5">
-        <h3 className="m-0 text-ui font-medium text-ink">{t("先接上 Ptengine")}</h3>
+        <h3 id="lp-connect-heading" className="m-0 text-ui font-medium text-ink">
+          {t("先接上 Ptengine")}
+        </h3>
         <p className="m-0 text-caption text-ink-3">{lead}</p>
       </div>
       <ol className="m-0 flex min-w-0 list-none flex-wrap items-center gap-x-2 gap-y-1.5 p-0" aria-label={t("接上 Ptengine 的步骤")}>
@@ -327,6 +329,11 @@ function ConnectCard({ state, copy, lead, actions }: { state: AnalysisState; cop
           </p>
         )}
       </div>
+      {error && (
+        <p role="alert" className="m-0 text-micro text-err-fg">
+          {t("刷新状态没成功：{error}", { error })}
+        </p>
+      )}
     </section>
   );
 }
@@ -351,7 +358,7 @@ export function PtengineConnect({ record, analysis, domainsEnabled, onPublish, o
   if (!state || domainsEnabled === null || connectStep(state.state) === null) return null;
   return (
     <>
-      <ConnectCard state={state} copy={analysisCopy(state, { domains: domainsEnabled })} lead={t("A/B 测试和站内触达都由 Ptengine 在你的域名上运行，页面要先接上。")} actions={actions} />
+      <ConnectCard state={state} copy={analysisCopy(state, { domains: domainsEnabled })} lead={t("A/B 测试和站内触达都由 Ptengine 在你的域名上运行，页面要先接上。")} actions={actions} error={error} />
       {actions.dialogs}
     </>
   );
@@ -389,7 +396,7 @@ export function PtengineSection({ record, canEdit, onRecord, domainsEnabled, onP
   if (connectStep(state.state) !== null)
     return (
       <>
-        <ConnectCard state={state} copy={copy} lead={t("接上后，这里有这一版上线以来的访客、平均停留、转化率和热图。")} actions={actions} />
+        <ConnectCard state={state} copy={copy} lead={t("接上后，这里有这一版上线以来的访客、平均停留、转化率和热图。")} actions={actions} error={error} />
         {actions.dialogs}
       </>
     );

@@ -1,8 +1,8 @@
 // 编辑器里的版本 B 与测试设置界面的走查（计划 docs/superpowers/plans/2026-11-22-ptengine-native.md Task 20；设计 2026-11-22-ptengine-native-design.md §4.1–4.2；静态稿 p3-01 / p3-02）。
 // 假 Ptengine 后端 + 假 Cloudflare + 临时 pg 库与对象存储；生产构建起在独立端口（默认 3138），只按自己的 PID 停。
-// 走：没有测试时顶栏与发布页（原主线对比）→ 顶栏「⋯ → 新建 A/B 测试」直接进版本 B（toast 能撤回）→ 在版本 B 里改字、删块 →「B 改了」在图层与画布上、版本 B 的源里没有标记样式、原版草稿不动 →
+// 走：没有测试时顶栏与落地页「优化」页签（原主线对比）→ 顶栏「⋯ → 新建 A/B 测试」直接进版本 B（toast 能撤回）→ 在版本 B 里改字、删块 →「B 改了」在图层与画布上、版本 B 的源里没有标记样式、原版草稿不动 →
 //     键盘切版本（← → / ⌥B）→ 原版里「B 有另一版」→ 字体 / 代码页签的就地说明 → 测试设置抽屉（目标就地修复、流量滑杆键盘、名称、判胜、发布前检查阻止 vs 提醒）→
-//     两宽（1440 / 1280）切换与抽屉不遮挡工具条、顶栏不溢出 → 前提不满足的入口（Kumi 地址、套餐不含）→ 发布页「A/B 测试」小节（1440 / 1024）→ 撤回新建、删除与恢复。
+//     两宽（1440 / 1280）切换与抽屉不遮挡工具条、顶栏不溢出 → 前提不满足的入口（Kumi 地址、套餐不含）→「优化」页签「A/B 测试」（1440 / 1024，与「站内触达」并排）→ 撤回新建、删除与恢复。
 // T20_MODEL=1（先 `set -a; . ~/.kumi-test-model.env; set +a`）再走一段真实模型：区块数据建议卡上的「做成 A/B 测试」（版本 B 预填建议的改动）、在版本 B 里让 AI 改（只改版本 B）。
 // 用法：在 HEAD + 本任务改动的干净树里生产构建到 .superpowers/t20-dist（vite build --outDir .superpowers/t20-dist/client；esbuild server/index.ts → .superpowers/t20-dist/server.js），
 //   再 node --import tsx scripts/native-t20-walkthrough.mjs。环境变量：T20_OUT（默认 ~/Downloads/kumi-mockups/ptengine-native/impl-t20）、T20_PORT（默认 3138）、T20_DIST、CHROME_PATH、T20_PG。有 ✗ 退出码 1。
@@ -488,7 +488,7 @@ async function marksIn(page) {
 
 async function ui() {
   const { c, page } = await openCtx(1440, 900);
-  // ── 原主线：没有测试时顶栏不变（只多一个「⋯」入口）、发布页多「A/B 测试」小节
+  // ── 原主线：没有测试时顶栏不变（只多一个「⋯」入口）；「A/B 测试」在落地页「优化」页签
   await openEditor(page, pages.main);
   const noTest = await page.evaluate(() => ({ sw: !!document.querySelector("[data-abtest-switch]"), bar: !!document.querySelector("[data-abtest-bar]"), more: !!document.querySelector("[data-lp-more]"), publish: !!document.querySelector("[data-lp-publish]"), check: !!document.querySelector("[data-lp-check]"), versions: !!document.querySelector("[data-lp-versions]"), data: !!document.querySelector("[data-lp-data-toggle]"), marks: !!document.querySelector("[data-lp-layer-ab]") }));
   check("原主线：没有测试时没有版本切换、没有版本 B 横幅、图层没有标记；发布… / 页面检查 / 版本 / 区块数据都在；只多「⋯」", !noTest.sw && !noTest.bar && !noTest.marks && noTest.publish && noTest.check && noTest.versions && noTest.data && noTest.more, JSON.stringify(noTest));
@@ -496,12 +496,17 @@ async function ui() {
   await dataLayerStill(page, "1440");
   await shot(page, "1440-00-no-test");
   await page.goto(`${BASE}/#/landing-pages/${pages.main}/publish`);
-  await page.waitForSelector("[data-lp-abtest]", { timeout: 20_000 });
+  await page.waitForSelector("[data-lp-publish-status]", { timeout: 20_000 });
+  await sleep(1000);
+  const pubNo = await page.evaluate(() => ({ section: !!document.querySelector("[data-lp-abtest], #lp-abtest"), badge: !!document.querySelector("[data-lp-optimize-badge]") }));
+  check("发布页：不再有「A/B 测试」小节，没有测试时状态条上也没有小标签", !pubNo.section && !pubNo.badge, JSON.stringify(pubNo));
+  await page.goto(`${BASE}/#/landing-pages/${pages.main}/optimize`);
+  await page.waitForSelector("[data-lp-optimize-page] [data-lp-abtest]", { timeout: 20_000 });
   await page.waitForSelector("[data-lp-abtest-profile]", { timeout: 20_000 });
-  const sec = await page.evaluate(() => ({ state: document.querySelector("[data-lp-abtest]").getAttribute("data-lp-abtest"), btn: document.querySelector("[data-lp-abtest-new]")?.textContent, profile: document.querySelector("[data-lp-abtest-profile]")?.textContent, after: document.querySelector("#lp-abtest")?.previousElementSibling?.textContent?.slice(0, 10) }));
-  check("发布页：「A/B 测试」小节（还没有测试）有一句说明、「新建 A/B 测试」、档案与地址一行", sec.state === "none" && /新建 A\/B 测试/.test(sec.btn ?? "") && /英国站/.test(sec.profile ?? "") && /lp\.cica-walk\.com/.test(sec.profile ?? ""), JSON.stringify(sec));
+  const sec = await page.evaluate(() => ({ state: document.querySelector("[data-lp-abtest]").getAttribute("data-lp-abtest"), btn: document.querySelector("#lp-abtest [data-lp-abtest-new]")?.textContent, empty: document.querySelector("[data-lp-abtest-empty]")?.textContent, profile: document.querySelector("[data-lp-abtest-profile]")?.textContent, connect: !!document.querySelector("[data-lp-connect]") }));
+  check("「优化」页签：「A/B 测试」（还没有测试）有一句说明、标题右侧「新建 A/B 测试」、「这页还没有做过 A/B 测试。」、档案与地址一行；页面已接上 Ptengine，顶部没有前提卡", sec.state === "none" && /新建 A\/B 测试/.test(sec.btn ?? "") && /这页还没有做过 A\/B 测试/.test(sec.empty ?? "") && /英国站/.test(sec.profile ?? "") && /lp\.cica-walk\.com/.test(sec.profile ?? "") && !sec.connect, JSON.stringify(sec));
   await page.$eval("#lp-abtest", (e) => e.scrollIntoView({ block: "center" }));
-  await shot(page, "1440-10-publish-no-test");
+  await shot(page, "1440-10-optimize-no-test");
 
   // ── 编辑器顶栏「⋯ → 新建 A/B 测试」：不弹对话框，直接进版本 B，toast 能撤回
   await openEditor(page, pages.main);
@@ -746,44 +751,52 @@ async function ui() {
   await dataLayerStill(n.page, "1280");
   await n.c.close();
 
-  // ── 发布页有测试时（1440 / 1024）
-  await page.goto(`${BASE}/#/landing-pages/${pages.main}/publish`);
+  // ── 「优化」页签有测试时（1440 / 1024）
+  await page.goto(`${BASE}/#/landing-pages/${pages.main}/optimize`);
   await page.waitForSelector('[data-lp-abtest="draft"]', { timeout: 20_000 });
   await page.waitForFunction(() => /改了 \d+ 处/.test(document.querySelector("#lp-abtest")?.textContent ?? ""), null, { timeout: 15_000 }).catch(() => {});
   const sec2 = await page.$eval("#lp-abtest", (e) => e.textContent);
-  check("发布页「A/B 测试」小节：测试名、草稿、版本 B 改了 2 处、「在编辑器里改版本 B」", /首屏：价格诉求 → 信赖诉求/.test(sec2) && /草稿/.test(sec2) && /改了 2 处/.test(sec2) && /在编辑器里改版本 B/.test(sec2), sec2);
+  check("「优化」页签「A/B 测试」：测试名、草稿、版本 B 改了 2 处、「在编辑器里改版本 B」，有没结束的测试时不给「新建」", /首屏：价格诉求 → 信赖诉求/.test(sec2) && /草稿/.test(sec2) && /改了 2 处/.test(sec2) && /在编辑器里改版本 B/.test(sec2) && !(await page.$("[data-lp-abtest-new]")), sec2);
   await page.$eval("#lp-abtest", (e) => e.scrollIntoView({ block: "center" }));
-  await shot(page, "1440-11-publish-draft");
+  await shot(page, "1440-11-optimize-draft");
   const m = await openCtx(1024, 800);
-  await m.page.goto(`${BASE}/#/landing-pages/${pages.main}/publish`);
+  await m.page.goto(`${BASE}/#/landing-pages/${pages.main}/optimize`);
   await m.page.waitForSelector('[data-lp-abtest="draft"]', { timeout: 20_000 });
   await m.page.$eval("#lp-abtest", (e) => e.scrollIntoView({ block: "center" }));
   const g1024 = await m.page.evaluate(() => {
     const s = document.querySelector("#lp-abtest").getBoundingClientRect();
     const b = document.querySelector("[data-lp-abtest-open]").getBoundingClientRect();
-    return { s: s.toJSON(), b: b.toJSON(), vw: innerWidth, sw: document.querySelector("#lp-abtest").scrollWidth, cw: document.querySelector("#lp-abtest").clientWidth };
+    const o = document.querySelector("#lp-onsite")?.getBoundingClientRect();
+    return { s: s.toJSON(), b: b.toJSON(), o: o?.toJSON() ?? null, vw: innerWidth, sw: document.querySelector("#lp-abtest").scrollWidth, cw: document.querySelector("#lp-abtest").clientWidth };
   });
-  check("1024：小节与按钮完整可见、不溢出", g1024.s.right <= g1024.vw && g1024.b.right <= g1024.s.right && g1024.sw <= g1024.cw + 1, JSON.stringify(g1024));
-  await shot(m.page, "1024-11-publish-draft");
+  check("1024：「A/B 测试」与按钮完整可见、不溢出", g1024.s.right <= g1024.vw && g1024.b.right <= g1024.s.right && g1024.sw <= g1024.cw + 1, JSON.stringify(g1024));
+  // lg（≥1024）两栏：A/B 测试在左、站内触达在右，同一行、互不重叠
+  check("1024：「A/B 测试」与「站内触达」左右并排、顶端对齐、互不重叠", !!g1024.o && Math.abs(g1024.o.top - g1024.s.top) <= 1 && g1024.o.left >= g1024.s.right - 0.5 && g1024.o.right <= g1024.vw, JSON.stringify({ ab: g1024.s, onsite: g1024.o }));
+  await shot(m.page, "1024-11-optimize-draft");
   await m.page.click("[data-lp-abtest-open]");
   await m.page.waitForSelector('[data-abtest-switch="b"]', { timeout: 30_000 });
-  check("发布页「在编辑器里改版本 B」直接打开版本 B", /\/edit\/b$/.test(await m.page.evaluate(() => location.hash)), "");
+  check("「优化」页签「在编辑器里改版本 B」直接打开版本 B", /\/edit\/b$/.test(await m.page.evaluate(() => location.hash)), "");
   await m.c.close();
 
-  // ── 前提不满足：Kumi 地址上的页面（发布页与编辑器「⋯」同一个对话框、同一个按钮）
-  await page.goto(`${BASE}/#/landing-pages/${pages.kumi}/publish`);
+  // ── 前提不满足：Kumi 地址上的页面（「优化」页签与编辑器「⋯」同一个对话框、同一个按钮）；接上 Ptengine 的原因在页签顶部前提卡，A/B 小节不重复
+  await page.goto(`${BASE}/#/landing-pages/${pages.kumi}/optimize`);
   await page.waitForSelector("[data-lp-abtest-new]", { timeout: 20_000 });
-  const why = await page.$eval("[data-lp-abtest-why]", (e) => e.textContent).catch(() => null);
+  await page.waitForSelector("[data-lp-connect]", { timeout: 20_000 });
+  const why = await page.$eval("[data-lp-connect]", (e) => `${e.getAttribute("data-lp-connect")}|${e.getAttribute("data-lp-connect-step")}|${e.textContent}`).catch(() => null);
+  const abWhy = await page.$("[data-lp-abtest-why]");
   await page.click("[data-lp-abtest-new]");
   await page.waitForSelector("[data-abtest-prereq]", { timeout: 10_000 });
   const dlg = await page.evaluate(() => ({ code: document.querySelector("[data-abtest-prereq]").getAttribute("data-abtest-prereq"), text: document.querySelector("[data-abtest-prereq]").textContent, primary: [...document.querySelectorAll("[data-abtest-prereq-action]")].map((b) => b.textContent) }));
-  check("Kumi 地址：入口照常在（旁边写原因），点开说明「先把页面发布到你的域名」并给「发布到我的域名」", /先把页面发布到你的域名/.test(why ?? "") && dlg.code === "abtest_not_on_domain" && /先把页面发布到你的域名/.test(dlg.text) && dlg.primary.some((t) => /发布到我的域名/.test(t)), JSON.stringify({ why, dlg }));
+  check("Kumi 地址：入口照常在，原因写在页签顶部前提卡（第 1 步「先把页面发布到你的域名」、A/B 小节不重复）；点开说明「先把页面发布到你的域名」并给「发布到我的域名」", /^kumi_address\|1\|/.test(why ?? "") && /先把页面发布到你的域名/.test(why ?? "") && !abWhy && dlg.code === "abtest_not_on_domain" && /先把页面发布到你的域名/.test(dlg.text) && dlg.primary.some((t) => /发布到我的域名/.test(t)), JSON.stringify({ why: why?.slice(0, 300), abWhy: !!abWhy, dlg }));
   await sleep(500);
   await shot(page, "1440-20-prereq-kumi");
   await page.click('[data-abtest-prereq-action="publish_to_domain"]');
   await sleep(800);
-  const picked = await page.evaluate(() => ({ dialog: !!document.querySelector("[data-abtest-prereq]"), open: !!document.querySelector('[role="listbox"], [role="dialog"], [data-lp-domain-picker]') }));
-  check("点「发布到我的域名」：对话框关掉，交给地址行（与 Ptengine 分析区同一个动作）", !picked.dialog, JSON.stringify(picked));
+  await page.waitForFunction(() => location.hash.endsWith("/publish"), null, { timeout: 10_000 }).catch(() => {});
+  await sleep(600);
+  const picked = await page.evaluate(() => ({ dialog: !!document.querySelector("[data-abtest-prereq]"), hash: location.hash, picker: !!document.querySelector("[data-lp-domain-picker]"), open: !!document.querySelector('[role="listbox"]') || document.querySelector("[data-lp-domain-picker]")?.getAttribute("aria-expanded") === "true" }));
+  check("点「发布到我的域名」：对话框关掉，切到发布页签、地址行展开域名下拉（与前提卡同一个动作）", !picked.dialog && picked.hash.endsWith("/publish") && picked.picker && picked.open, JSON.stringify(picked));
+  await page.keyboard.press("Escape");
   const tk = (await api(page, `/landing-pages/${pages.kumi}/ab-tests`)).body.tests;
   check("前提不满足时不会建出测试", tk.length === 0, JSON.stringify(tk));
   await openEditor(page, pages.kumi);
@@ -793,7 +806,7 @@ async function ui() {
   check("编辑器「⋯ → 新建 A/B 测试」同一个对话框", (await page.$eval("[data-abtest-prereq]", (e) => e.getAttribute("data-abtest-prereq"))) === "abtest_not_on_domain", "");
   await page.keyboard.press("Escape");
   // 套餐不含
-  await page.goto(`${BASE}/#/landing-pages/${pages.plan}/publish`);
+  await page.goto(`${BASE}/#/landing-pages/${pages.plan}/optimize`);
   await page.waitForSelector("[data-lp-abtest-new]", { timeout: 20_000 });
   await page.click("[data-lp-abtest-new]");
   await page.waitForSelector("[data-abtest-prereq]", { timeout: 15_000 });
@@ -803,8 +816,8 @@ async function ui() {
   await shot(page, "1440-21-prereq-plan");
   await page.keyboard.press("Escape");
 
-  // ── 撤回新建：发布页新建 → 直接进编辑器版本 B → toast「撤回」→ 回原版、测试进回收站
-  await page.goto(`${BASE}/#/landing-pages/${pages.undo}/publish`);
+  // ── 撤回新建：「优化」页签新建 → 直接进编辑器版本 B → toast「撤回」→ 回原版、测试进回收站
+  await page.goto(`${BASE}/#/landing-pages/${pages.undo}/optimize`);
   await page.waitForSelector("[data-lp-abtest-new]", { timeout: 20_000 });
   await page.click("[data-lp-abtest-new]");
   await page.waitForSelector('[data-abtest-switch="b"]', { timeout: 30_000 });
@@ -814,7 +827,7 @@ async function ui() {
   await sleep(600);
   const ut = (await api(page, `/landing-pages/${pages.undo}/ab-tests`)).body.tests;
   const trashed = await pgQuery("SELECT count(*)::int AS n FROM assets WHERE kind = 'ab_test' AND \"deletedAt\" IS NOT NULL");
-  check("发布页新建直接进版本 B；toast「撤回」= 彻底删掉（不留回收站条目）、回到原版、切换消失", ut.length === 0 && trashed[0].n === 0 && !/\/edit\/b/.test(await page.evaluate(() => location.hash)), JSON.stringify({ ut, trashed }));
+  check("「优化」页签新建直接进版本 B；toast「撤回」= 彻底删掉（不留回收站条目）、回到原版、切换消失", ut.length === 0 && trashed[0].n === 0 && !/\/edit\/b/.test(await page.evaluate(() => location.hash)), JSON.stringify({ ut, trashed }));
 
   // ── 原版发布了新版本（草稿阶段）：测试还对着旧的 → 版本 B 视图顶上提示，「对齐到新线上版本」；两边都改了首屏 → 逐块选；对齐可撤回（Task 21 的 align）
   {
@@ -869,6 +882,8 @@ async function ui() {
   await page.goto(`${BASE}/#/landing-pages/${pages.main}/publish`);
   await page.waitForSelector("[data-lp-publish-live]", { timeout: 20_000 });
   const liveNote = await page.$eval("[data-lp-publish-live]", (e) => e.textContent);
+  const abBadge = await page.waitForSelector('[data-lp-publish-status] [data-lp-optimize-badge="abtest"]', { timeout: 15_000 }).then((x) => x.textContent()).catch(() => null);
+  check("测试中：发布页状态条上有小标签「A/B 测试中」（点了去「优化」页签）", /A\/B 测试中/.test(abBadge ?? ""), abBadge);
   await page.click("[data-lp-unpublish]");
   await page.waitForSelector('[role="alertdialog"]', { timeout: 10_000 });
   await sleep(300);

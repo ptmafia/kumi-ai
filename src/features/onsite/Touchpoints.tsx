@@ -14,6 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { Section } from "@/features/forms/publish/ui";
+import { PtengineLoginDialog } from "@/features/ptengine/PtengineLoginDialog";
 import type { LandingPageRecord } from "../../../shared/landing-pages/api.ts";
 import type { OnsiteListItem, OnsitePersonaOption, OnsiteProfilesResult } from "../../../shared/onsite/api.ts";
 import { listOnsite, onsitePersonaOptions, onsiteProfiles } from "./api";
@@ -149,12 +150,15 @@ export function OnsitePersonaMenu({ planId, persona, all }: { planId: string; pe
  * 落地页「优化」页签里的「站内触达」：一句场景说明 + 右上「新建站内触达」（打开同一个新建对话框、预选这一页；档案、套餐不够时对话框里说）；
  * 下面按状态分组：投放中（含发布中、定时、更新中）、草稿、已停止（收起，点开看）。页面还没发到你的域名时草稿照样能做，投放要等接上 Ptengine。
  */
-export function OnsitePageSection({ record, canEdit, secondaryNew }: { record: LandingPageRecord; canEdit: boolean; /** 页签顶部前提卡在时「新建」是次按钮 */ secondaryNew?: boolean }) {
+export function OnsitePageSection({ record, canEdit, yieldPrimary }: { record: LandingPageRecord; canEdit: boolean; /** 页签顶部前提卡在时主按钮留给它：「新建」是次按钮 */ yieldPrimary?: boolean }) {
   const profiles = useOnsiteProfiles();
   const [items, setItems] = useState<OnsiteListItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [more, setMore] = useState(false);
+  // 工作空间还没有档案：新建对话框里「导入 Ptengine 档案…」就地导入；导入后对话框换一份（重新取档案）
+  const [importPt, setImportPt] = useState(false);
+  const [dialogKey, setDialogKey] = useState(0);
   const load = useCallback(() => {
     let live = true;
     setError(null);
@@ -189,7 +193,7 @@ export function OnsitePageSection({ record, canEdit, secondaryNew }: { record: L
       description={t("对不同的人说不同的话：比如回访没领取的人，离开时提醒一下。")}
       actions={
         can && (
-          <Button size="sm" variant={secondaryNew ? "secondary" : "primary"} onClick={() => setOpen(true)} data-lp-onsite-new>
+          <Button size="sm" variant={yieldPrimary ? "secondary" : "primary"} onClick={() => setOpen(true)} data-lp-onsite-new>
             <Plus />
             {t("新建站内触达")}
           </Button>
@@ -228,7 +232,17 @@ export function OnsitePageSection({ record, canEdit, secondaryNew }: { record: L
           </>
         )}
       </div>
-      <NewOnsiteDialog open={open} onClose={() => setOpen(false)} from={{ from: "page", pageId: record.id }} />
+      <NewOnsiteDialog key={dialogKey} open={open} onClose={() => setOpen(false)} from={{ from: "page", pageId: record.id }} onImportProfile={() => setImportPt(true)} />
+      <PtengineLoginDialog
+        open={importPt}
+        mode={{ kind: "import", parentId: null }}
+        onClose={() => setImportPt(false)}
+        onDone={(r) => {
+          if (!r?.imported.length) return;
+          cache = null;
+          setDialogKey((k) => k + 1);
+        }}
+      />
     </Section>
   );
 }

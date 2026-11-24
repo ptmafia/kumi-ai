@@ -6,7 +6,7 @@
 //   → 确认 → 进度逐步打勾、等生效时「大约还要 N 分钟」→ 这时的访客页面：成品已是版本 B、SDK 还在插入，新块不重复（第二个被去重样式隐藏）
 //   → 已推全（toast、结论那一句、撤回入口）→ 访客页面：SDK 不再下发、没有防闪烁、就是版本 B → 撤回推全（ConfirmDialog）→ 页面回到原版、测试仍是已推全
 //   → 原版胜出的测试「保留原版并结束…」→ 已保留原版、页面单版 → 删除测试（不可逆确认卡）→ 资产库「A/B 测试」筛选 → 本体「A/B 测试」对象的结论
-//   → 对话里 Solo 也停在 abtest_promote 确认卡 → 英文对话框 → 原主线：没有测试的页面发布页不变。
+//   → 对话里 Solo 也停在 abtest_promote 确认卡 → 英文对话框 → 原主线：没有测试的页面「优化」页签「A/B 测试」只有新建入口。
 // 用法：在 HEAD + 本任务改动的树里生产构建到 .superpowers/t24-dist（vite build --outDir .superpowers/t24-dist/client；esbuild server/index.ts → .superpowers/t24-dist/server.js），
 //   再 node --import tsx scripts/native-t24-walkthrough.mjs。环境变量：T24_OUT（默认 ~/Downloads/kumi-mockups/ptengine-native/impl-t24）、T24_PORT（默认 3178）、T24_DIST、CHROME_PATH、T24_PG。
 //   有 ✗ 退出码 1。不调用任何真实 Ptengine 接口。
@@ -651,15 +651,15 @@ async function ui() {
     await c4.close();
   }
 
-  // ── 13. 原主线：没有测试的页面，发布页「A/B 测试」小节只有新建入口
+  // ── 13. 原主线：没有测试的页面，「优化」页签「A/B 测试」只有新建入口
   {
     const { c: c5, page: p5 } = await openCtx(1440, 900);
     await home(p5);
-    await p5.goto(`${BASE}/#/landing-pages/${P.plain.pageId}/publish`);
-    await p5.waitForSelector("[data-lp-abtest]", { timeout: 60_000 });
+    await p5.goto(`${BASE}/#/landing-pages/${P.plain.pageId}/optimize`);
+    await p5.waitForSelector("[data-lp-optimize-page] [data-lp-abtest]:not([data-lp-abtest='loading'])", { timeout: 60_000 });
     await sleep(500);
-    const t = await p5.evaluate(() => document.querySelector("[data-lp-abtest]")?.innerText ?? "");
-    check("原主线：没有测试的页面发布页没有收尾按钮、没有进度，只有「新建 A/B 测试」", /新建 A\/B 测试/.test(t) && !(await p5.$("[data-abtest-promote]")) && !(await p5.$("[data-abtest-end]")), t.slice(0, 300));
+    const t = await p5.evaluate(() => document.querySelector("#lp-abtest")?.innerText ?? "");
+    check("原主线：没有测试的页面「优化」页签没有收尾按钮、没有进度、没有已结束列表，只有「新建 A/B 测试」与「这页还没有做过 A/B 测试。」", /新建 A\/B 测试/.test(t) && /这页还没有做过 A\/B 测试/.test(t) && !(await p5.$("[data-abtest-promote]")) && !(await p5.$("[data-abtest-end]")) && !(await p5.$("[data-lp-abtest-ended]")), t.slice(0, 300));
     await shot(p5, "1440-17-mainline");
     await c5.close();
   }

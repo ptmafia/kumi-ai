@@ -394,7 +394,7 @@ try {
     const now = Date.now();
     await pgq(`UPDATE landing_page_block_configs SET status = 'written', reason = NULL, url = $2, sid = $8, version = $4, blocks = $7, "writtenAt" = $3, "writtenVersion" = $4, "writtenConfigSha" = $5, "configSha" = $5, "updatedAt" = $6 WHERE "pageId" = $1`, [PAGE, found.url, now - 31 * 86_400_000, pv, ref.sha, now, n, found.sid]);
     const an = await ok(`/landing-pages/${PAGE}/analysis`).catch((e) => ({ error: e.message }));
-    note(`发布页「Ptengine 分析」：${an.state ?? an.analysis?.state ?? JSON.stringify(an).slice(0, 200)}，级别 ${an.level ?? an.analysis?.level}`);
+    note(`「数据」页签「Ptengine 分析」：${an.state ?? an.analysis?.state ?? JSON.stringify(an).slice(0, 200)}，级别 ${an.level ?? an.analysis?.level}`);
     await pgq(`UPDATE landing_page_versions SET "publishedAt" = $3, "liveUrl" = $4 WHERE "pageId" = $1 AND version = $2`, [PAGE, pv, now - 31 * 86_400_000, found.url]);
   }
   done();

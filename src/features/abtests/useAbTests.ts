@@ -28,6 +28,8 @@ export type AbTests = {
   test: AbTestView | null;
   /** 这一页已经结束的测试（已推全 / 保留原版 / 已停止），新的在前（「优化」页签的「已结束」列表）；没取到为空 */
   ended: AbTestSummary[];
+  /** 列表这次没取到（「优化」页签写原因、给重试，不说成「还没有做过」）；取到了为 null */
+  error: string | null;
   changes: AbChangedBlock[] | null;
   /** 版本 B 现在发布不了的原因与对照组是否过时（GET /ab-tests/:id/changes 的其余字段）；没取到为 null */
   health: Omit<AbChanges, "blocks"> | null;
@@ -49,6 +51,7 @@ export function useAbTests(pageId: string): AbTests {
   const [loaded, setLoaded] = useState(false);
   const [test, setTest] = useState<AbTestView | null>(null);
   const [ended, setEnded] = useState<AbTestSummary[]>([]);
+  const [error, setError] = useState<string | null>(null);
   const [changes, setChanges] = useState<AbChangedBlock[] | null>(null);
   const [health, setHealth] = useState<Omit<AbChanges, "blocks"> | null>(null);
   const [prereq, setPrereq] = useState<AbTestPrereq | null>(null);
@@ -81,9 +84,11 @@ export function useAbTests(pageId: string): AbTests {
       confirmed.current = v;
       setTest(v);
       setChanges(null);
+      setError(null);
       if (v) void loadChanges(v.id);
       return v;
-    } catch {
+    } catch (e) {
+      setError((e as Error).message);
       return testRef.current;
     } finally {
       setLoaded(true);
@@ -191,5 +196,5 @@ export function useAbTests(pageId: string): AbTests {
     return base.current.src;
   }, [pageId]);
 
-  return { loaded, test, ended, changes, health, prereq, reload, adopt, refreshChanges, refreshPrereq, setPrereq, patch, baseline };
+  return { loaded, test, ended, error, changes, health, prereq, reload, adopt, refreshChanges, refreshPrereq, setPrereq, patch, baseline };
 }

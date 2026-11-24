@@ -27,10 +27,28 @@ import { AbTestView } from "./AbTestView";
  *   已结束——这一页结束过的测试（已推全 / 保留原版 / 已停止），点开看结果。
  * 同一页同时只有一个没结束的测试：有进行中的时不给「新建」。
  */
-export function AbTestSection({ ab, record, canEdit, secondaryNew, onPublish, onPickDomain }: { ab: AbTests; record: LandingPageRecord; canEdit: boolean; /** 页签顶部前提卡在时「新建」是次按钮 */ secondaryNew?: boolean; onPublish: () => void; onPickDomain: () => void }) {
+export function AbTestSection({
+  ab,
+  record,
+  canEdit,
+  yieldPrimary,
+  connectKey,
+  onPublish,
+  onPickDomain,
+}: {
+  ab: AbTests;
+  record: LandingPageRecord;
+  canEdit: boolean;
+  /** 页签顶部前提卡在时主按钮留给它：这里的按钮（新建、对齐、改版本 B）都是次按钮 */
+  yieldPrimary?: boolean;
+  /** 页面接 Ptengine 的情况（前提卡里选好档案、重新连接、重新检查之后会变）：变了就重新查前提 */
+  connectKey?: string;
+  onPublish: () => void;
+  onPickDomain: () => void;
+}) {
   const align = useAlign({ testId: ab.test?.id ?? null, onDone: () => void ab.reload() });
   const [prereq, setPrereq] = useState<AbTestPrereq | null>(null);
-  // 前提（还没有测试时显示档案一行 / 原因一行）：发布、换地址之后重新查
+  // 前提（还没有测试时显示档案一行 / 原因一行）：发布、换地址、接 Ptengine 的情况变了之后重新查
   useEffect(() => {
     let live = true;
     void abTestPrereq(record.id).then(
@@ -38,7 +56,7 @@ export function AbTestSection({ ab, record, canEdit, secondaryNew, onPublish, on
       () => live && setPrereq(null),
     );
     return () => void (live = false);
-  }, [record.id, record.publishedVersion, record.url, record.domain?.id]);
+  }, [record.id, record.publishedVersion, record.url, record.domain?.id, connectKey]);
   const openB = () => go({ name: "landingPageEdit", id: record.id, section: LP_EDITOR_VARIANT_B });
   const entry = useNewAbTest({
     page: { id: record.id, url: record.url, domain: record.domain ? { id: record.domain.id, host: record.domain.host } : null, unpublished: !!record.publishedVersion && record.hasUnpublishedChanges, liveVersion: record.publishedVersion },
@@ -62,16 +80,23 @@ export function AbTestSection({ ab, record, canEdit, secondaryNew, onPublish, on
         canEdit &&
         ab.loaded &&
         !test && (
-          <Button size="sm" variant={secondaryNew ? "secondary" : "primary"} disabled={entry.busy} onClick={() => void entry.start()} data-lp-abtest-new>
+          <Button size="sm" variant={yieldPrimary ? "secondary" : "primary"} disabled={entry.busy} onClick={() => void entry.start()} data-lp-abtest-new>
             {entry.busy ? <Spinner className="size-3.5" /> : <Plus />}
             {t("新建 A/B 测试")}
           </Button>
         )
       }
     >
-      <div data-lp-abtest={test ? test.status : ab.loaded ? "none" : "loading"} className="flex min-w-0 flex-col gap-2.5">
+      <div data-lp-abtest={test ? test.status : !ab.loaded ? "loading" : ab.error ? "error" : "none"} className="flex min-w-0 flex-col gap-2.5">
         {!ab.loaded ? (
           <Skeleton className="h-12" />
+        ) : !test && ab.error ? (
+          <div role="alert" className="flex flex-wrap items-center gap-2 text-caption text-err-fg">
+            <span className="min-w-0 flex-1">{t("这页的 A/B 测试没取到：{error}", { error: ab.error })}</span>
+            <Button size="sm" variant="secondary" onClick={() => void ab.reload()}>
+              {t("重试")}
+            </Button>
+          </div>
         ) : test && (test.status === "running" || test.status === "promoting") ? (
           <>
             <div className="flex min-w-0 items-center gap-2">
@@ -110,12 +135,12 @@ export function AbTestSection({ ab, record, canEdit, secondaryNew, onPublish, on
             )}
             <div className="flex flex-wrap items-center gap-2">
               {ab.health?.baseOutdated && canEdit && test.status === "draft" && (
-                <Button size="sm" disabled={align.busy} onClick={align.run} data-lp-abtest-align>
+                <Button size="sm" variant={yieldPrimary ? "secondary" : "primary"} disabled={align.busy} onClick={align.run} data-lp-abtest-align>
                   {align.busy ? <Spinner className="size-3.5" /> : <RefreshCw />}
                   {t("对齐到新线上版本")}
                 </Button>
               )}
-              <Button size="sm" variant={test.status === "draft" && !ab.health?.baseOutdated ? "primary" : "secondary"} onClick={openB} data-lp-abtest-open>
+              <Button size="sm" variant={test.status === "draft" && !ab.health?.baseOutdated && !yieldPrimary ? "primary" : "secondary"} onClick={openB} data-lp-abtest-open>
                 <ArrowUpRight />
                 {canEdit && test.status === "draft" ? t("在编辑器里改版本 B") : t("在编辑器里看版本 B")}
               </Button>
@@ -140,7 +165,7 @@ export function AbTestSection({ ab, record, canEdit, secondaryNew, onPublish, on
             {!canEdit && <p className="m-0 text-caption text-ink-3">{t("新建 A/B 测试要这个页面的编辑权限。")}</p>}
           </>
         )}
-        {ab.loaded && ab.ended.length > 0 && (
+        {ab.loaded && !(ab.error && !test) && ab.ended.length > 0 && (
           <div className="flex min-w-0 flex-col gap-1.5" data-lp-abtest-ended={ab.ended.length}>
             <h4 className="m-0 text-caption font-medium text-ink-3">{t("{label} · {n}", { label: t("abtest-group::已结束"), n: ab.ended.length })}</h4>
             <ul className="m-0 flex list-none flex-col gap-1.5 p-0">

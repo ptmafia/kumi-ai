@@ -877,13 +877,21 @@ async function fakePhase() {
   {
     check("没有站内触达时：投放页面成品里没有触发脚本（data-kumi-onsite-trigger）", !/data-kumi-onsite-trigger/.test(before.J) && !/data-kumi-onsite-trigger/.test(before.P) && before.J.length > 0);
     const { c, page } = await openCtx(1440, 900);
+    // 发布页不再有站内触达小节；没有在投的也不出状态条上的「站内触达 N 条在投」小标签
     await go(page, `#/landing-pages/${PP.id}/publish`);
-    await page.waitForSelector("[data-lp-onsite]", { timeout: 30_000 });
+    await page.waitForSelector("[data-lp-publish-status]", { timeout: 30_000 });
+    await sleep(1500);
+    const pubPage = await page.evaluate(() => ({ section: !!document.querySelector("[data-lp-onsite], #lp-onsite"), badge: !!document.querySelector('[data-lp-optimize-badge="onsite"]') }));
+    check("落地页发布页：没有站内触达小节，状态条上也没有「在投」小标签", !pubPage.section && !pubPage.badge, JSON.stringify(pubPage));
+    // 「优化」页签：「站内触达」与 A/B 测试并排，没有时一句空状态 + 标题右侧「新建站内触达」，不列表
+    await go(page, `#/landing-pages/${PP.id}/optimize`);
+    await page.waitForSelector("[data-lp-optimize-page] [data-lp-onsite]:not([data-lp-onsite='loading'])", { timeout: 30_000 });
     await sleep(500);
     const st = await page.getAttribute("[data-lp-onsite]", "data-lp-onsite");
-    const txt = await page.evaluate(() => document.querySelector("[data-lp-onsite]")?.closest("section, [data-lp-onsite-section]")?.innerText ?? document.querySelector("[data-lp-onsite]")?.innerText ?? "");
-    check("落地页发布页：没有站内触达时「站内触达」只占一行入口（状态 none、给「新建」），不列表", st === "none" && !!(await page.$("[data-lp-onsite-new]")) && txt.split("\n").filter(Boolean).length <= 4, txt);
-    await shot(page, "1440-11-publish-page-none");
+    const txt = await page.evaluate(() => document.querySelector("#lp-onsite")?.innerText ?? document.querySelector("[data-lp-onsite]")?.innerText ?? "");
+    const newLabel = (await page.$eval("[data-lp-onsite-new]", (e) => e.textContent).catch(() => "")) ?? "";
+    check("落地页「优化」页签：没有站内触达时「站内触达」是场景一句 +「这页上还没有站内触达。」+「新建站内触达」（状态 none），不列表、不分组", st === "none" && /新建站内触达/.test(newLabel) && !!(await page.$("[data-lp-onsite-empty]")) && !(await page.$("[data-lp-onsite-group]")) && /对不同的人说不同的话/.test(txt) && txt.split("\n").filter(Boolean).length <= 5, txt);
+    await shot(page, "1440-11-optimize-page-none");
     await go(page, "#/");
     await sleep(800);
     check("「今天」：没有信号时不出站内触达方案卡", !(await page.$("[data-today-kind='onsite'], [data-today-card*='onsite']")));

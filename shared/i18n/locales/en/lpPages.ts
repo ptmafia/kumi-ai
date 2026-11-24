@@ -324,6 +324,7 @@ const dict: Record<string, string> = {
   "已接上 {n} 个区块：每块的曝光率、平均停留、流失率和与上一版的对比都在本体里，「今天」和自动规则能直接用（例如：哪一块流失率比上一版高 10 个百分点以上就提醒）。": "{n} sections connected: each section's impression rate, average time, exit rate and comparison with the previous version are in the ontology, ready for Today and automated rules (for example: remind me when a section's exit rate is 10+ points higher than the previous version).",
   "建一条提醒": "Create a reminder",
   // 「优化」页签、发布页状态条小标签、「先接上 Ptengine」前提卡（src/features/landing-pages/optimize、analytics/PtengineSection；abtests/AbTestSection、onsite/Touchpoints 的页签内容）
+  "这页的 A/B 测试没取到：{error}": "Couldn't load this page's A/B tests: {error}",
   "这页还没有做过 A/B 测试。": "No A/B tests on this page yet.",
   "另有 {n} 个已结束的": "{n} more ended",
   "看「{name}」的结果": "See the results of \"{name}\"",

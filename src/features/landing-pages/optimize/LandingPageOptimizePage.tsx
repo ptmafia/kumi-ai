@@ -15,15 +15,15 @@ export function LandingPageOptimizePage({ record, canEdit, onPublish, onPickDoma
   const ab = useAbTests(record.id);
   const domains = useDomainList(false);
   const analysis = useLandingAnalysis(record);
-  // 前提卡在时它的按钮是主按钮，两块的「新建」退成次按钮
+  // 前提卡在时它的按钮是这一页的主按钮，两块里的按钮（新建、改版本 B……）都退成次按钮
   const pending = connectPending(analysis);
   return (
     <div className="min-h-0 flex-1 overflow-y-auto" data-lp-optimize-page>
       <div className="mx-auto flex w-full max-w-[1120px] min-w-0 flex-col gap-4 px-4 pt-5 pb-16 md:px-6">
         <PtengineConnect record={record} analysis={analysis} domainsEnabled={domains.data ? domains.enabled : domains.error ? false : null} onPublish={onPublish} onPickDomain={onPickDomain} />
         <div className="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-2">
-          <AbTestSection ab={ab} record={record} canEdit={canEdit} secondaryNew={pending} onPublish={onPublish} onPickDomain={onPickDomain} />
-          <OnsitePageSection record={record} canEdit={canEdit} secondaryNew={pending} />
+          <AbTestSection ab={ab} record={record} canEdit={canEdit} yieldPrimary={pending} connectKey={analysis.state ? `${analysis.state.state}:${analysis.state.profile?.id ?? ""}` : undefined} onPublish={onPublish} onPickDomain={onPickDomain} />
+          <OnsitePageSection record={record} canEdit={canEdit} yieldPrimary={pending} />
         </div>
       </div>
     </div>

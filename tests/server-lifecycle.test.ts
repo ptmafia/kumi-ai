@@ -44,6 +44,8 @@ test("SIGTERM 排空：readyz 立即 503，排空期间普通请求照常；随�
     cwd: process.cwd(),
     env: {
       PATH: process.env.PATH,
+      // 不读开发机的 .env（否则会连上本地开发库、带上真实服务配置）
+      KUMI_SKIP_DOTENV: "1",
       DATA_DIR: join(dir, "data"),
       PORT: String(port),
       HOST: "127.0.0.1",
@@ -105,7 +107,7 @@ test("启动中（数据库还连不上、正在重试）收到 SIGTERM：立即
   const port = await freePort();
   const child = spawn(process.execPath, ["--import", "tsx", "server/index.ts", "--production"], {
     cwd: process.cwd(),
-    env: { PATH: process.env.PATH, DATA_DIR: join(dir, "data"), PORT: String(port), HOST: "127.0.0.1", DATABASE_URL: "postgres://u:p@127.0.0.1:1/none", KUMI_CLIENT_DIR: dir, LOG_FORMAT: "json", PRESTOP_DELAY_MS: "600000", DRAIN_TIMEOUT_MS: "600000" },
+    env: { PATH: process.env.PATH, KUMI_SKIP_DOTENV: "1", DATA_DIR: join(dir, "data"), PORT: String(port), HOST: "127.0.0.1", DATABASE_URL: "postgres://u:p@127.0.0.1:1/none", KUMI_CLIENT_DIR: dir, LOG_FORMAT: "json", PRESTOP_DELAY_MS: "600000", DRAIN_TIMEOUT_MS: "600000" },
     stdio: ["ignore", "pipe", "pipe"],
   });
   let out = "";

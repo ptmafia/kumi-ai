@@ -156,8 +156,8 @@ function RouteSwitch({
     case "formEdit":
       return <FormEditorPage key={`${ws}/${route.id}`} id={route.id} tab={route.tab} section={route.section} data={data} refresh={refresh} />;
     case "landingPageEdit":
-      // 编辑器与预览；发布与数据是另一组页面（顶栏「发布 | 数据」）
-      if (route.tab === "publish" || route.tab === "data") return <LandingPageOutside key={`${ws}/${route.id}`} id={route.id} tab={route.tab} section={route.section} data={data} />;
+      // 编辑器与预览；发布、数据、优化是另一组页面（顶栏「发布 | 数据 | 优化」）
+      if (route.tab === "publish" || route.tab === "data" || route.tab === "optimize") return <LandingPageOutside key={`${ws}/${route.id}`} id={route.id} tab={route.tab} section={route.section} data={data} />;
       return <LandingPageEditorPage key={`${ws}/${route.id}`} id={route.id} tab={route.tab} dataLayer={!route.tab && route.section === LP_EDITOR_DATA_LAYER} variantB={route.section === LP_EDITOR_VARIANT_B} dataAt={route.at} data={data} refresh={refresh} />;
     case "onsiteEdit":
       // 站内触达的编辑页：顶栏「创意 | 投放 | 数据」，创意 = 落地页编辑器的弹窗画布模式（计划 2026-11-22-ptengine-native Task 27 / 30）

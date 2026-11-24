@@ -10,17 +10,21 @@ import { t } from "@/lib/i18n";
 import { Chart } from "@/features/cards/charts/Chart";
 import { formatNumber } from "@/features/cards/format";
 import { Panel } from "@/features/forms/analytics/Overview";
+import { useDomainList } from "@/features/domains/DomainList";
 import { landingStats } from "../api";
 import { statsSeries, submitRate } from "../model";
+import { PtengineSection } from "./PtengineSection";
 
 const RANGES = [7, 30, 90] as const;
 type Range = (typeof RANGES)[number];
 
 /**
- * 落地页的数据（设计 §8「数据」页签、§14-1）：Kumi 自己的数据信标按天记的打开、CTA 点击（按埋点名）、Kumi 表单提交（按表单），提交率 = 提交 ÷ 打开。
- * 区间里没有数据的日子补 0（statsSeries）。站内行为（热图、滚动、A/B）等接上网站数据后在这里出现（发布页的虚线说明）。
+ * 落地页的数据（设计 §8「数据」页签、§14-1）：
+ *   上面「Ptengine 分析」——这一版上线以来的访客、平均停留、转化率与热图（没接上 Ptengine 时是与「优化」页签同一张前提卡）；还没发布过时不出（下面的空状态已经说了先发布）；
+ *   下面 Kumi 自己的数据信标按天记的打开、CTA 点击（按埋点名）、Kumi 表单提交（按表单），提交率 = 提交 ÷ 打开。区间里没有数据的日子补 0（statsSeries）。
  */
-export function LandingPageDataPage({ record }: { record: LandingPageRecord }) {
+export function LandingPageDataPage({ record, canEdit, onRecord, onPublish, onPickDomain }: { record: LandingPageRecord; canEdit: boolean; onRecord: (r: LandingPageRecord) => void; onPublish: () => void; onPickDomain: () => void }) {
+  const domains = useDomainList(false);
   const [days, setDays] = useState<Range>(7);
   const [stats, setStats] = useState<LandingPageStats | null>(null);
   const [error, setError] = useState("");
@@ -41,6 +45,7 @@ export function LandingPageDataPage({ record }: { record: LandingPageRecord }) {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto" data-lp-data-page>
       <div className="mx-auto flex w-full max-w-[1120px] min-w-0 flex-col gap-4 px-4 pt-5 pb-16 md:px-6">
+        {record.publishedVersion !== null && <PtengineSection record={record} canEdit={canEdit} onRecord={onRecord} domainsEnabled={domains.data ? domains.enabled : domains.error ? false : null} onPublish={onPublish} onPickDomain={onPickDomain} />}
         <div className="flex min-w-0 flex-wrap items-center gap-3">
           <p className="m-0 min-w-0 flex-1 text-caption text-ink-3">{t("页面里的数据信标记的数：每次打开、带埋点名的按钮被点、Kumi 表单被提交。按工作空间时区分天。")}</p>
           <Segmented aria-label={t("时间范围")} value={String(days) as `${Range}`} onChange={(v) => setDays(Number(v) as Range)} options={RANGES.map((n) => ({ value: String(n) as `${Range}`, label: t("近 {n} 天", { n }) }))} />

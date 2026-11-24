@@ -1,10 +1,10 @@
 // 站内触达的就地入口（计划 2026-11-22-ptengine-native Task 30；设计 §9.4、§9.15；静态稿 p5-07）——都在已有位置，打开同一个新建对话框并预选：
 //   本体 › 人群对象抽屉：「对这个人群做站内触达」+ 投给它的站内触达（OnsiteSegmentSection）；
 //   企划 › 诉求设计的画像卡：「⋯」里「给这个画像做站内触达」「给所有画像做站内触达（N 条）」（OnsitePersonaMenu）；
-//   落地页发布页「地址与版本」：紧跟「A/B 测试」的「站内触达」小节（OnsitePageSection；没有时只占一行）；
+//   落地页「优化」页签：与「A/B 测试」并排的「站内触达」（OnsitePageSection）；
 //   档案详情：「这个档案的站内触达」一行计数，链到资产库筛选（OnsiteProfileLine）。
-// 工作空间里一个能用的 Ptengine 档案都没有时，这些入口都不出现（原主线与现在一致）。
-import { useEffect, useState } from "react";
+// 工作空间里一个能用的 Ptengine 档案都没有时，这些就地入口不出现；落地页「优化」页签的站内触达照常在（新建对话框里说怎么接档案）。
+import { useCallback, useEffect, useState } from "react";
 import { ChevronDown, Megaphone, Plus } from "lucide-react";
 import { go } from "@/app/useRoute";
 import { toHash } from "@/app/routes";
@@ -44,7 +44,7 @@ function StatusDot({ item }: { item: OnsiteListItem }) {
   );
 }
 
-/** 一条站内触达（抽屉、发布页小节里的一行）：形式、名字（链到编辑页）、人群、状态 */
+/** 一条站内触达（抽屉、「优化」页签里的一行）：形式、名字（链到编辑页）、人群、状态 */
 function OnsiteLine({ item, audience }: { item: OnsiteListItem; audience?: boolean }) {
   const c = listColumns(item, { multiProfile: false, creator: false });
   return (
@@ -145,65 +145,86 @@ export function OnsitePersonaMenu({ planId, persona, all }: { planId: string; pe
   );
 }
 
-/** 落地页发布页「地址与版本」里的「站内触达」小节（紧跟「A/B 测试」） */
-export function OnsitePageSection({ record, canEdit }: { record: LandingPageRecord; canEdit: boolean }) {
+/**
+ * 落地页「优化」页签里的「站内触达」：一句场景说明 + 右上「新建站内触达」（打开同一个新建对话框、预选这一页；档案、套餐不够时对话框里说）；
+ * 下面按状态分组：投放中（含发布中、定时、更新中）、草稿、已停止（收起，点开看）。页面还没发到你的域名时草稿照样能做，投放要等接上 Ptengine。
+ */
+export function OnsitePageSection({ record, canEdit, secondaryNew }: { record: LandingPageRecord; canEdit: boolean; /** 页签顶部前提卡在时「新建」是次按钮 */ secondaryNew?: boolean }) {
   const profiles = useOnsiteProfiles();
   const [items, setItems] = useState<OnsiteListItem[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [more, setMore] = useState(false);
-  useEffect(() => {
+  const load = useCallback(() => {
     let live = true;
-    listOnsite({ pageId: record.id }).then((r) => live && setItems(r.items), () => live && setItems([]));
+    setError(null);
+    listOnsite({ pageId: record.id }).then(
+      (r) => live && setItems(r.items),
+      (e: Error) => live && setError(e.message),
+    );
     return () => void (live = false);
-  }, [record.id, record.publishedVersion]);
-  if (!profiles?.items.length) return null;
-  const can = canEdit && profiles.canCreate;
+  }, [record.id]);
+  useEffect(() => load(), [load, record.publishedVersion]);
+  const can = canEdit && !!profiles?.canCreate;
   const onDomain = !!record.domain && !!record.publishedVersion;
-  const live = (items ?? []).filter((i) => i.status !== "draft" && i.status !== "stopped");
-  const rest = (items ?? []).filter((i) => i.status === "draft" || i.status === "stopped");
+  const list = items ?? [];
+  const live = list.filter((i) => i.status !== "draft" && i.status !== "stopped");
+  const drafts = list.filter((i) => i.status === "draft");
+  const stopped = list.filter((i) => i.status === "stopped");
+  const group = (label: string, rows: OnsiteListItem[], key: string) =>
+    rows.length > 0 && (
+      <div className="flex min-w-0 flex-col gap-1.5" data-lp-onsite-group={key}>
+        <h4 className="m-0 text-caption font-medium text-ink-3">{t("{label} · {n}", { label, n: rows.length })}</h4>
+        <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+          {rows.map((i) => (
+            <OnsiteLine key={i.id} item={i} audience />
+          ))}
+        </ul>
+      </div>
+    );
   return (
     <Section
       id="lp-onsite"
       title={t("kind::站内触达")}
-      description={items && live.length ? t("这页上投放中的 {n} 条", { n: live.length }) : undefined}
+      description={t("对不同的人说不同的话：比如回访没领取的人，离开时提醒一下。")}
       actions={
         can && (
-          <Button size="sm" variant="secondary" onClick={() => setOpen(true)} data-lp-onsite-new>
+          <Button size="sm" variant={secondaryNew ? "secondary" : "primary"} onClick={() => setOpen(true)} data-lp-onsite-new>
             <Plus />
-            {t("新建")}
+            {t("新建站内触达")}
           </Button>
         )
       }
     >
-      <div className="flex min-w-0 flex-col gap-1.5" data-lp-onsite={items === null ? "loading" : items.length ? "some" : "none"}>
-        {items === null ? (
-          <Skeleton className="h-8" />
-        ) : !items.length ? (
-          <p className="m-0 text-caption text-ink-2">{onDomain ? t("对不同的人说不同的话：比如回访没领取的人，离开时提醒一下。") : t("发布到你的域名后才能投放站内触达（草稿可以先做）。")}</p>
+      <div className="flex min-w-0 flex-col gap-2.5" data-lp-onsite={error && !items ? "error" : items === null ? "loading" : items.length ? "some" : "none"}>
+        {error && !items ? (
+          <div role="alert" className="flex flex-wrap items-center gap-2 text-caption text-err-fg">
+            <span className="min-w-0 flex-1">{t("站内触达没取到：{error}", { error })}</span>
+            <Button size="sm" variant="secondary" onClick={() => void load()}>
+              {t("重试")}
+            </Button>
+          </div>
+        ) : items === null || profiles === null ? (
+          <Skeleton className="h-12" />
         ) : (
           <>
-            {live.length > 0 && (
-              <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-                {live.map((i) => (
-                  <OnsiteLine key={i.id} item={i} audience />
-                ))}
-              </ul>
+            {!items.length && (
+              <p className="m-0 text-caption text-ink-2" data-lp-onsite-empty>
+                {t("这页上还没有站内触达。")}
+              </p>
             )}
-            {rest.length > 0 && (
+            {group(t("onsite-status::投放中"), live, "live")}
+            {group(t("onsite-status::草稿"), drafts, "draft")}
+            {stopped.length > 0 && (
               <>
                 <Button variant="link" size="sm" className="h-auto self-start p-0" aria-expanded={more} onClick={() => setMore((v) => !v)} data-lp-onsite-more>
-                  {more ? t("收起草稿与已停止的") : t("另有 {n} 条草稿或已停止的", { n: rest.length })}
+                  {more ? t("收起已停止的") : t("另有 {n} 条已停止的", { n: stopped.length })}
                 </Button>
-                {more && (
-                  <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-                    {rest.map((i) => (
-                      <OnsiteLine key={i.id} item={i} audience />
-                    ))}
-                  </ul>
-                )}
+                {more && group(t("onsite-status::已停止"), stopped, "stopped")}
               </>
             )}
-            {!live.length && !onDomain && <p className="m-0 text-caption text-ink-3">{t("发布到你的域名后才能投放站内触达（草稿可以先做）。")}</p>}
+            {!onDomain && !live.length && <p className="m-0 text-caption text-ink-3">{t("草稿可以先做，接上 Ptengine 后才能投放。")}</p>}
+            {!canEdit && <p className="m-0 text-caption text-ink-3">{t("新建站内触达要这个页面的编辑权限。")}</p>}
           </>
         )}
       </div>

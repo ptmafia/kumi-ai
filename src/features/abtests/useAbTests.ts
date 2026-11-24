@@ -1,5 +1,5 @@
 /**
- * 编辑器与发布页里这一页的 A/B 测试状态（计划 2026-11-22-ptengine-native Task 20）：没结束的那个测试（同一页同时只有一个，CP-11）、
+ * 编辑器、发布页与「优化」页签里这一页的 A/B 测试状态（计划 2026-11-22-ptengine-native Task 20）：没结束的那个测试（同一页同时只有一个，CP-11）、
  * 它的完整视图（设置、状态、版本 B 修订号）、「B 改了」的区块清单（对照组 = 建测试时的线上版本）、前提检查（设置抽屉的档案一行与发布前检查用）。
  * 设置改动乐观更新、失败回滚（PATCH 只在草稿时）。
  */
@@ -14,7 +14,7 @@ import { isActiveTest } from "./model";
 
 const CHANGED = "kumi-abtests-changed";
 /**
- * 这一页的测试在别处变了（toast 里的「撤回」把刚建的测试放进回收站——toast 跟着人跳到了编辑器，建它的发布页小节已经不在）：
+ * 这一页的测试在别处变了（toast 里的「撤回」把刚建的测试放进回收站——toast 跟着人跳到了编辑器，建它的「优化」页签已经不在）：
  * 告诉打开着的编辑器 / 发布页重新取。
  */
 export function notifyAbTestsChanged(pageId: string): void {
@@ -26,8 +26,8 @@ export type AbTests = {
   loaded: boolean;
   /** 没结束的测试（完整视图）；没有为 null */
   test: AbTestView | null;
-  /** 没有没结束的测试时，最近一个已经结束的（发布页「上次的 A/B 测试 · 看结果」）；有没结束的或从没测过为 null */
-  last: AbTestSummary | null;
+  /** 这一页已经结束的测试（已推全 / 保留原版 / 已停止），新的在前（「优化」页签的「已结束」列表）；没取到为空 */
+  ended: AbTestSummary[];
   changes: AbChangedBlock[] | null;
   /** 版本 B 现在发布不了的原因与对照组是否过时（GET /ab-tests/:id/changes 的其余字段）；没取到为 null */
   health: Omit<AbChanges, "blocks"> | null;
@@ -48,7 +48,7 @@ export type AbTests = {
 export function useAbTests(pageId: string): AbTests {
   const [loaded, setLoaded] = useState(false);
   const [test, setTest] = useState<AbTestView | null>(null);
-  const [last, setLast] = useState<AbTestSummary | null>(null);
+  const [ended, setEnded] = useState<AbTestSummary[]>([]);
   const [changes, setChanges] = useState<AbChangedBlock[] | null>(null);
   const [health, setHealth] = useState<Omit<AbChanges, "blocks"> | null>(null);
   const [prereq, setPrereq] = useState<AbTestPrereq | null>(null);
@@ -75,7 +75,7 @@ export function useAbTests(pageId: string): AbTests {
     try {
       const { tests } = await listPageAbTests(pageId);
       const active = tests.find(isActiveTest) ?? null;
-      setLast(active ? null : (tests.find((x) => !isActiveTest(x)) ?? null));
+      setEnded(tests.filter((x) => !isActiveTest(x)).sort((a, b) => b.updatedAt - a.updatedAt));
       const v = active ? await getAbTest(active.id) : null;
       testRef.current = v;
       confirmed.current = v;
@@ -191,5 +191,5 @@ export function useAbTests(pageId: string): AbTests {
     return base.current.src;
   }, [pageId]);
 
-  return { loaded, test, last, changes, health, prereq, reload, adopt, refreshChanges, refreshPrereq, setPrereq, patch, baseline };
+  return { loaded, test, ended, changes, health, prereq, reload, adopt, refreshChanges, refreshPrereq, setPrereq, patch, baseline };
 }

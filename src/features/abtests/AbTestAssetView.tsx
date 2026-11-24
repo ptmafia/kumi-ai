@@ -1,5 +1,5 @@
 // A/B 测试资产详情 #/assets/:id（计划 2026-11-22-ptengine-native Task 23；设计 §4.3、§4.5）：测的是哪个落地页、假设、目标、判胜条件，
-// 下面是与发布页「A/B 测试」小节同一份的进行中 / 结束后视图（AbTestView）。草稿与发布中只写状态并指到编辑器（设置与发布在那里）。
+// 下面是与落地页「优化」页签的「A/B 测试」同一份的进行中 / 结束后视图（AbTestView）。草稿与发布中只写状态并指到编辑器（设置与发布在那里）。
 // 判出胜者的提醒通知带 intent（promote / keep）打开到这里：AbTestView 滚到结论处。
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ArrowUpRight } from "lucide-react";
@@ -77,7 +77,7 @@ export function AbTestAssetView({ assetId }: { assetId: string }) {
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="text-caption text-ink-3">{t("测的是落地页")}</span>
           {page ? (
-            <button type="button" className="relative hit-area min-w-0 rounded-xs text-caption font-medium text-accent-ink outline-none hover:underline focus-visible:shadow-focus" onClick={() => go({ name: "landingPageEdit", id: test.pageId, tab: "publish" })}>
+            <button type="button" className="relative hit-area min-w-0 rounded-xs text-caption font-medium text-accent-ink outline-none hover:underline focus-visible:shadow-focus" onClick={() => go({ name: "landingPageEdit", id: test.pageId, tab: "optimize" })}>
               <span className="block truncate" data-user-content>
                 {page.name}
               </span>

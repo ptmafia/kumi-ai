@@ -15,7 +15,6 @@ const dict: Record<string, string> = {
   "测试结果": "Test results",
   "还没发布：访客只看到原版。在编辑器的测试设置里改设置、发布。": "Not published yet: visitors only see the original. Change settings and publish from Test settings in the editor.",
   "正在发布。": "Publishing.",
-  "上次的 A/B 测试「{name}」{status}": "Last A/B test \"{name}\": {status}",
   "测试已经发布，下面的设置只能查看；流量在上面改。": "The test is published, so the settings below are read-only. Change traffic above.",
   "先在版本 B 里改要测的块，AI 照改动写": "Change the blocks you want to test in version B first; AI writes from those changes",
   "让 AI 按版本 B 的改动写测试名和假设": "Let AI write the test name and hypothesis from version B's changes",

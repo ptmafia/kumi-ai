@@ -21,7 +21,7 @@ export type PageGoal = {
 };
 
 /**
- * 这一页算转化率用哪个 Ptengine 转化目标（发布页「Ptengine 分析」与编辑器数据层共用）：存在页面设置 settings.analysisGoal（服务端，有页面 edit 才能改，
+ * 这一页算转化率用哪个 Ptengine 转化目标（「数据」页签「Ptengine 分析」与编辑器数据层共用）：存在页面设置 settings.analysisGoal（服务端，有页面 edit 才能改，
  * 其他人看到同一个）；没设时默认档案里名为 kumi_form_submit 的目标。目标列表经只读代理取档案的 List-Catalog（kind=goals）。
  * record：页面记录（取 id 与 settings.analysisGoal）；profile：分析状态里的档案（没有时不取）；onRecord：存好后交回新的页面记录。
  */

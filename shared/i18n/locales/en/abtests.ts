@@ -32,7 +32,6 @@ const dict: Record<string, string> = {
   "⌘Z 能撤回": "Press ⌘Z to undo",
   "看版本 B": "Show version B",
   "A/B 测试": "A/B test",
-  "由 Ptengine 分流、算胜率": "Ptengine splits traffic and calculates the win probability",
   "{changes}。改版本 B 不影响访客；发布测试前访客只看到原版。": "{changes}. Editing version B doesn't affect visitors. Until the test is published, visitors only see the original.",
   "在编辑器里改版本 B": "Edit version B in the editor",
   "在编辑器里看版本 B": "View version B in the editor",

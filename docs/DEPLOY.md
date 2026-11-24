@@ -276,7 +276,7 @@ Kumi 只用 Stripe Checkout（收卡）与 Customer Portal（换卡、看 Stripe
 | `PTENGINE_PROXY_WORKSPACE_INFLIGHT` | 20 | 每个工作空间同时在途的 Ptengine 请求数（跨节点共享，超了 429 `ptengine_busy`） |
 | `PTENGINE_TRACKING_DOMAINS_API` | off | Ptengine 登记采集域名的接口开关（域名调研 §5，Ptengine 还没上线）。关着时客户域名不在档案采集范围就只引导手动添加 + 「重新检查」，任何代码路径都不调写接口；Ptengine 上线接口、测试环境验证后改成 `on`（LAUNCH-CHECKLIST §7）。打开后添加域名时的勾选、「登记 / 重试登记」、删除时「同时从档案移除」才会经档案凭证调用 |
 | `PTENGINE_BLOCK_CONFIG_WRITE` | off | 写 Ptengine 区块配置（检查点 CP-4 / CP-14）。关着时页面发到绑了档案的客户域名后，`lp_block_config` 只按顶层区块算出区块清单（状态 `computed`），不测坐标、不起浏览器、不调 Ptengine；打开后在执行服务的离线沙箱里量 PC 1440 / 手机 375 坐标，以发布人的身份（编辑者以上 + 档案 edit）写 page-analysis 区块配置（地址上已有别人配的区块时不写、等人接管），挂着测试中 A/B 的页面连版本 B 的配置桶一起写。**打开条件**：CP-14 第 2 项经授权在测试环境做完、离线沙箱出口自检通过（见下方「区块坐标测量」）、Ptengine 对 PQ-6 没有相反答复（LAUNCH-CHECKLIST §7） |
-| `PTENGINE_HEATMAP_LINK` | off | 页面级热图深链（CP-14 第 3 项）。关着时发布页「Ptengine 分析」给「在 Ptengine 打开」档案首页；打开后「打开热图」由服务端以档案凭证调 `setHeatMapWithToken` 生成**长期有效、目前无法作废**的分享链接（PQ-27），所以要页面编辑权限。测试环境真实生成一次并核对后打开 |
+| `PTENGINE_HEATMAP_LINK` | off | 页面级热图深链（CP-14 第 3 项）。关着时落地页「数据」页签「Ptengine 分析」给「在 Ptengine 打开」档案首页；打开后「打开热图」由服务端以档案凭证调 `setHeatMapWithToken` 生成**长期有效、目前无法作废**的分享链接（PQ-27），所以要页面编辑权限。测试环境真实生成一次并核对后打开 |
 | `PTENGINE_HEATMAP_AREA` | 按界面主机推 | 热图令牌的区域前缀（一位小写字母或数字）；不填按 `PTENGINE_APP_URL` 推出的界面主机查表（devx 测试 `1`、.jp 生产 `4`、.com 生产 `5`，查不到用 `5`）。Ptengine 换区域编码时才填 |
 | `PTENGINE_V5_PUBLISH_SIDS` | 空 | 与 Ptengine 5.0 发布名单（Ptengine 前端门控）同步的档案编号，逗号分隔，只能是字母数字（写错拒绝启动）。名单内且开通了新版分析的档案，A/B 测试走 5.0（站内触达不看名单，一律 4.0）；名单外 Kumi 绝不调 5.0 发布（Ptengine 后端不校验名单）。Ptengine 每次改名单后当天同步（CP-15，负责人见 LAUNCH-CHECKLIST §7） |
 | `PTENGINE_ABTEST_V4` | on | 名单外的档案 A/B 测试走 4.0（`createEngageV4` INLINE、`isABTest: true`）。只能写 on / off（写错拒绝启动）；Ptengine 答复「4.0 不可以」时改 off，名单外档案的前提检查给「这个档案还不能发布 A/B 测试」 |

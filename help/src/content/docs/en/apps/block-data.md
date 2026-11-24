@@ -52,7 +52,7 @@ The AI first reads the data for every section of the page, then puts its suggest
 Two ways:
 
 - Click **Section data** in the editor's top bar (on the same row as the PC / mobile switch), or press **D**. Press D again or Esc to close it.
-- On the Publish page, under **Ptengine analytics**, click **See section data in the editor**. The editor opens with section data on.
+- On the landing page's **Data** tab, under **Ptengine analytics**, click **See section data in the editor**. The editor opens with section data on.
 
 While section data is on, it's part of the page address, so refreshing or sending the link to a colleague opens it the same way. You can keep editing the canvas.
 
@@ -77,7 +77,7 @@ Each section on the canvas is shaded by impression rate, so you can see at a gla
 
 **Time range** defaults to **This version**; you can also choose **Last 7 days**, **Last 30 days** or **Custom…** (up to 366 days, in the profile's time zone, both days included). **Previous version** in the menu shows numbers from the days the previous version was live — the canvas is still your current draft, and sections the previous version didn't have show no numbers. Click **Restore this version** to come back.
 
-**Conversion goal**: in the **Conv: …** menu, choose a conversion goal from the Ptengine profile. The default is Kumi form submissions (kumi_form_submit); choose **No conversion** to hide that column. The conversion goal is a page setting that anyone who can edit the page can change; once changed, everyone's numbers — including the conversion rate under **Ptengine analytics** on the Publish page — use it.
+**Conversion goal**: in the **Conv: …** menu, choose a conversion goal from the Ptengine profile. The default is Kumi form submissions (kumi_form_submit); choose **No conversion** to hide that column. The conversion goal is a page setting that anyone who can edit the page can change; once changed, everyone's numbers — including the conversion rate under **Ptengine analytics** on the **Data** tab — use it.
 
 **Refresh**: data is fetched live from Ptengine and isn't refetched for the same view within 5 minutes. Hover over **Refresh section data** to see when it was fetched.
 
@@ -95,7 +95,7 @@ Each section on the canvas is shaded by impression rate, so you can see at a gla
 | "Sections weren't written to Ptengine's block configuration while version N was live, so there's only whole-page data." | That version had no section setup | Look at whole-page data, or at later versions |
 | "Couldn't load section data: …. You can keep editing the canvas." | Ptengine didn't respond for a moment, or a network error | Click **Retry** |
 
-When there's no section data yet, the area above the canvas shows the same explanation as **Ptengine analytics** on the Publish page, saying which step it's stuck on and what to click next: **Publish to my domain** if the page is still on a Kumi address; **Choose a profile** if the domain has no profile; **Enable in Ptengine** if the profile doesn't have the new analytics, then **Enabled it, check again** once it does; **Take over** or **Keep** if this address in Ptengine already has sections someone else set up; **Preparing** while the section setup is being written, refreshing automatically after a few minutes; and right after it's written, a note that section data usually arrives in about 30 minutes, appearing automatically when it does. If it says **Page-level data**, Ptengine hasn't opened up section setup writes yet, so for now there are only whole-page numbers; once it does, publishing sets it up automatically — nothing for you to do.
+When there's no section data yet, the area above the canvas shows the same explanation as **Ptengine analytics** on the **Data** tab, saying which step it's stuck on and what to click next: **Publish to my domain** if the page is still on a Kumi address; **Choose a profile** if the domain has no profile; **Enable in Ptengine** if the profile doesn't have the new analytics, then **Enabled it, check again** once it does; **Take over** or **Keep** if this address in Ptengine already has sections someone else set up; **Preparing** while the section setup is being written, refreshing automatically after a few minutes; and right after it's written, a note that section data usually arrives in about 30 minutes, appearing automatically when it does. If it says **Page-level data**, Ptengine hasn't opened up section setup writes yet, so for now there are only whole-page numbers; once it does, publishing sets it up automatically — nothing for you to do.
 
 ## Ask AI for suggestions from the data
 

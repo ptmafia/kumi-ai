@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { ArrowUpRight, ChevronDown, ExternalLink, RefreshCw } from "lucide-react";
+import { ArrowUpRight, Check, ChevronDown, ExternalLink, RefreshCw } from "lucide-react";
 import type { AnalysisAction, AnalysisState, BlockDevice, BlockMetricsResult } from "../../../../shared/landing-pages/block-metrics.ts";
 import type { LandingPageRecord } from "../../../../shared/landing-pages/api.ts";
 import { go } from "@/app/useRoute";
@@ -30,7 +30,7 @@ import { ptengineProfile } from "@/features/ptengine/api";
 import { PtengineLoginDialog } from "@/features/ptengine/PtengineLoginDialog";
 import { keepLandingBlocks, landingAnalysis, landingBlockMetrics, landingHeatmapLink, recheckLandingAnalysis, retryLandingBlocks, takeoverLandingBlocks } from "../api";
 import { usePageGoal } from "../usePageGoal";
-import { analysisCopy, goalLabel, metricText, refreshDelay, sentenceGap, sinceLine, type AnalysisButton } from "./ptengineModel";
+import { analysisCopy, connectStep, connectStepLabels, connectTitle, goalLabel, metricText, refreshDelay, sentenceGap, sinceLine, type AnalysisButton, type AnalysisCopy } from "../publish/ptengineModel";
 
 type Reconnect = {
   profileId: string;
@@ -48,37 +48,21 @@ type ChooseProfile = {
   profiles: ProfileOption[];
 };
 
+/** 还差接上 Ptengine 的某一步（前提卡在显示） */
+export const connectPending = (a: LandingAnalysis) => !!a.state && connectStep(a.state.state) !== null;
+
+/** 「发布」「发布到我的域名」交给宿主（数据 / 优化页签：切到发布页签，打开发布框 / 滚到地址行并展开域名下拉） */
+type Host = { onPublish: () => void; onPickDomain: () => void };
+
 /**
- * 发布页右栏「Ptengine 分析」（设计 2026-11-22-ptengine-native-design.md §3.1；静态稿 p2-01；计划 Task 14）：
- * 状态 + 下一步。状态由服务端统一推导（GET /landing-pages/:id/analysis，编辑器、Agent 同一份），这里按状态写文案、按 allowed 给按钮，
- * 不能做时写该找谁；能取到数时显示这一版上线以来的访客、平均停留、转化率（页面整体，Ptengine page_insight）。
+ * 这一页接 Ptengine 的情况（GET /landing-pages/:id/analysis，服务端统一推导，编辑器、Agent 同一份）：发布、换地址、下线之后重新推导；
  * 后台在变的状态自己刷新（正在写区块配置每 5 秒、采集中到预计时间、等登记 / 未开通每分钟、切回标签页时）。
- * 「发布」「发布到我的域名」交给页面（打开发布框 / 滚到地址行并展开域名下拉）。
  */
-export function PtengineSection({
-  record,
-  canEdit,
-  onRecord,
-  domainsEnabled,
-  onPublish,
-  onPickDomain,
-}: {
-  record: LandingPageRecord;
-  canEdit: boolean;
-  onRecord: (r: LandingPageRecord) => void;
-  domainsEnabled: boolean;
-  onPublish: () => void;
-  onPickDomain: () => void;
-}) {
+export function useLandingAnalysis(record: LandingPageRecord) {
   const pageId = record.id;
   const [state, setState] = useState<AnalysisState | null>(null);
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState<AnalysisAction["kind"] | null>(null);
-  const [takeover, setTakeover] = useState(false);
-  const [reconnect, setReconnect] = useState<Reconnect | null>(null);
-  const [choose, setChoose] = useState<ChooseProfile | null>(null);
   const seq = useRef(0);
-
   const load = useCallback(async () => {
     const mine = ++seq.current;
     try {
@@ -88,9 +72,7 @@ export function PtengineSection({
       if (mine === seq.current) setError((e as Error).message);
     }
   }, [pageId]);
-  // 发布、换地址、下线之后重新推导
   useEffect(() => void load(), [load, record.publishedVersion, record.url, record.domain?.id, record.updatedAt]);
-  // 后台在变的状态：到点再取；切回这个标签页时马上取一次（人刚在 Ptengine 那边开通 / 登记完回来）
   useEffect(() => {
     const delay = state ? refreshDelay(state) : null;
     const timer = delay === null ? null : setTimeout(() => document.visibilityState !== "hidden" && void load(), delay);
@@ -101,6 +83,21 @@ export function PtengineSection({
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [state, load]);
+  return { state, error, load, setState };
+}
+export type LandingAnalysis = ReturnType<typeof useLandingAnalysis>;
+type Analysis = LandingAnalysis;
+
+/**
+ * 卡上按钮的动作（前提卡与数据卡同一套）：发布交给宿主；选择档案、重新连接打开同一个对话框；重新检查、重写区块配置就地做；接管先确认。
+ * dialogs 要放进宿主的树里。
+ */
+function useAnalysisActions(pageId: string, a: Analysis, host: Host) {
+  const { state, load, setState } = a;
+  const [busy, setBusy] = useState<AnalysisAction["kind"] | null>(null);
+  const [takeover, setTakeover] = useState(false);
+  const [reconnect, setReconnect] = useState<Reconnect | null>(null);
+  const [choose, setChoose] = useState<ChooseProfile | null>(null);
 
   /** 保留 / 撤回保留（记在服务端，全团队一致；保留期间不写入） */
   const keep = async (on: boolean) => {
@@ -120,9 +117,7 @@ export function PtengineSection({
     }
   };
   /** 打开热图：先同步开一个空白标签页（不被拦截），拿到带令牌的分享链接后再跳过去；失败就关掉它并说原因 */
-  const [heatMenu, setHeatMenu] = useState(false);
   const openHeatmap = async (device: BlockDevice) => {
-    setHeatMenu(false);
     if (busy !== null) return;
     const w = window.open("about:blank", "_blank");
     setBusy("open_heatmap");
@@ -144,9 +139,9 @@ export function PtengineSection({
     const a = b.action;
     switch (a.kind) {
       case "publish":
-        return onPublish();
+        return host.onPublish();
       case "publish_to_domain":
-        return onPickDomain();
+        return host.onPickDomain();
       case "open_domain":
         return state?.domain?.id && go({ name: "asset", assetId: state.domain.id });
       case "view_data":
@@ -211,18 +206,179 @@ export function PtengineSection({
     }
   };
 
+  const dialogs = (
+    <>
+      <ConfirmDialog
+        open={takeover}
+        onClose={() => setTakeover(false)}
+        title={t("接管这个地址的区块配置？")}
+        description={t("Ptengine 里 {url} 现有的区块配置会被这一版的区块整份覆盖，原来的配置不再保留。之后每次发布都由 Kumi 自动更新。", { url: state?.url ?? "" })}
+        confirmLabel={t("接管并覆盖")}
+        tone="danger"
+        errorPrefix={t("没能接管：")}
+        onConfirm={async () => {
+          await takeoverLandingBlocks(pageId);
+          toast.success(t("已接管，正在写入这一版的区块配置"));
+          await load();
+        }}
+      />
+      {reconnect && (
+        <PtengineLoginDialog
+          open
+          mode={{
+            kind: "reconnect",
+            profileId: reconnect.profileId,
+            name: reconnect.name,
+            sid: reconnect.sid,
+            email: reconnect.email,
+          }}
+          onClose={() => setReconnect(null)}
+          onDone={() => void load()}
+        />
+      )}
+      {choose && <ChangeProfileDialog domain={choose.domain} profiles={choose.profiles} onClose={() => setChoose(null)} onDone={() => void load()} />}
+    </>
+  );
+  return { busy, act, keep, openHeatmap, dialogs };
+}
+type Actions = ReturnType<typeof useAnalysisActions>;
+
+/** 一个动作按钮（外部链接带 ↗；重新检查类带刷新图标；忙时转圈） */
+function ActionButton({ b, primary, actions }: { b: AnalysisButton; primary: boolean; actions: Actions }) {
+  const variant = primary ? "primary" : "secondary";
+  if (b.external)
+    return (
+      <Button size="sm" variant={variant} asChild>
+        <a href={b.action.href} target="_blank" rel="noreferrer noopener" data-lp-analysis-action={b.kind}>
+          {b.label}
+          <ExternalLink aria-hidden />
+        </a>
+      </Button>
+    );
+  return (
+    <Button size="sm" variant={variant} disabled={actions.busy !== null} onClick={() => void actions.act(b)} data-lp-analysis-action={b.kind}>
+      {actions.busy === b.kind ? <Spinner className="size-3.5" /> : b.kind === "view_data" ? <ArrowUpRight /> : b.kind.startsWith("recheck") || b.kind === "retry_blocks" ? <RefreshCw /> : null}
+      {b.label}
+    </Button>
+  );
+}
+
+/**
+ * 接上 Ptengine 的前提卡（「优化」页签顶部、「数据」页签里没接上时；同一张卡、同一组动作）：
+ * 三步（发布到你的域名 → 域名归到档案 → 档案开始采集）走到哪一步、这一步的说明与按钮（与 A/B 测试前提说明同一个动作、同一个叫法），不能做时写找谁。
+ * lead 一句说接上之后这个页签能做什么。
+ */
+function ConnectCard({ state, copy, lead, actions }: { state: AnalysisState; copy: AnalysisCopy; lead: string; actions: Actions }) {
+  const step = connectStep(state.state) ?? 1;
+  const labels = connectStepLabels();
+  return (
+    <section aria-labelledby="lp-connect-title" className="flex min-w-0 flex-col gap-3 rounded-lg border border-border-soft bg-surface p-4" data-lp-connect={state.state} data-lp-connect-step={step}>
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <h3 className="m-0 text-ui font-medium text-ink">{t("先接上 Ptengine")}</h3>
+        <p className="m-0 text-caption text-ink-3">{lead}</p>
+      </div>
+      <ol className="m-0 flex min-w-0 list-none flex-wrap items-center gap-x-2 gap-y-1.5 p-0" aria-label={t("接上 Ptengine 的步骤")}>
+        {labels.map((label, i) => {
+          const n = (i + 1) as 1 | 2 | 3;
+          const done = n < step;
+          const now = n === step;
+          return (
+            <li key={label} className="flex min-w-0 items-center gap-2" aria-current={now ? "step" : undefined} data-lp-connect-item={done ? "done" : now ? "now" : "todo"}>
+              {i > 0 && <span aria-hidden className="h-px w-4 shrink-0 bg-divider" />}
+              <span
+                aria-hidden
+                className={cn(
+                  "flex size-5 shrink-0 items-center justify-center rounded-full text-micro font-medium tabular-nums",
+                  done ? "bg-accent-soft text-accent-ink" : now ? "bg-accent-ink text-ink-inverse" : "bg-surface text-ink-3 ring-1 ring-border-soft",
+                )}
+              >
+                {done ? <Check className="size-3" /> : n}
+              </span>
+              <span className={cn("text-caption", now ? "font-medium text-ink" : done ? "text-ink-2" : "text-ink-3")}>
+                {label}
+                {done && <span className="sr-only">{t("（已完成）")}</span>}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+      <div className="flex min-w-0 flex-col gap-1 rounded-md bg-surface-2 px-3 py-2.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          <p className="m-0 text-ui font-medium text-ink" id="lp-connect-title">
+            {connectTitle(state.state)}
+          </p>
+          {copy.pill && <StatusPill tone={copy.pill.tone}>{copy.pill.label}</StatusPill>}
+        </div>
+        {copy.body && (
+          <p className="m-0 text-caption text-ink-2" data-lp-analysis-body>
+            {copy.body}
+          </p>
+        )}
+        {copy.buttons.length > 0 && (
+          <div className="mt-1.5 flex flex-wrap items-center gap-2" data-lp-analysis-actions>
+            {copy.buttons.map((b, i) => (
+              <ActionButton key={b.kind} b={b} primary={i === 0} actions={actions} />
+            ))}
+          </div>
+        )}
+        {copy.blocked && (
+          <p className="m-0 text-caption text-ink-3" data-lp-analysis-blocked>
+            {copy.blocked}
+          </p>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/**
+ * 「优化」页签顶部的前提卡：页面还没接上 Ptengine（A/B 测试、站内触达都要它）时说清还差哪一步、给那一步的按钮；接上了不显示。
+ * 情况还在取时不占位（取到才知道要不要这张卡）；取不到时一行说明 + 重试。
+ * 卡在的时候它的按钮是这一页的主按钮，A/B 测试、站内触达的「新建」退成次按钮（connectPending）。
+ */
+export function PtengineConnect({ record, analysis, domainsEnabled, onPublish, onPickDomain }: { record: LandingPageRecord; /** 页签自己取（新建按钮要知道前提满没满足） */ analysis: LandingAnalysis; /** 这个部署能不能发到客户域名；还没取到为 null（取到前不出卡，免得按钮先少后多） */ domainsEnabled: boolean | null } & Host) {
+  const actions = useAnalysisActions(record.id, analysis, { onPublish, onPickDomain });
+  const { state, error } = analysis;
+  if (error && !state)
+    return (
+      <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-border-soft bg-surface px-4 py-3 text-caption text-err-fg" data-lp-connect="error">
+        <span className="min-w-0 flex-1">{t("没取到这个页面接 Ptengine 的情况：{error}", { error })}</span>
+        <Button size="sm" variant="secondary" onClick={() => void analysis.load()}>
+          {t("重试")}
+        </Button>
+      </div>
+    );
+  if (!state || domainsEnabled === null || connectStep(state.state) === null) return null;
+  return (
+    <>
+      <ConnectCard state={state} copy={analysisCopy(state, { domains: domainsEnabled })} lead={t("A/B 测试和站内触达都由 Ptengine 在你的域名上运行，页面要先接上。")} actions={actions} />
+      {actions.dialogs}
+    </>
+  );
+}
+
+/**
+ * 「数据」页签的「Ptengine 分析」（设计 2026-11-22-ptengine-native-design.md §3.1；静态稿 p2-01；计划 Task 14）：
+ * 还没接上时是同一张前提卡（说明接上后这里有什么）；接上之后是状态 + 下一步（新版分析、区块配置）与这一版上线以来的访客、平均停留、转化率、热图。
+ */
+export function PtengineSection({ record, canEdit, onRecord, domainsEnabled, onPublish, onPickDomain }: { record: LandingPageRecord; canEdit: boolean; onRecord: (r: LandingPageRecord) => void; /** 还没取到为 null（按加载中） */ domainsEnabled: boolean | null } & Host) {
+  const analysis = useLandingAnalysis(record);
+  const actions = useAnalysisActions(record.id, analysis, { onPublish, onPickDomain });
+  const { state, error } = analysis;
+  const [heatMenu, setHeatMenu] = useState(false);
+
   if (error && !state)
     return (
       <Shell title={t("Ptengine 分析")}>
         <div role="alert" className="flex flex-wrap items-center gap-2 text-caption text-err-fg" data-lp-analysis-error>
           <span className="min-w-0 flex-1">{t("Ptengine 分析的情况没取到：{error}", { error })}</span>
-          <Button size="sm" variant="secondary" onClick={() => void load()}>
+          <Button size="sm" variant="secondary" onClick={() => void analysis.load()}>
             {t("重试")}
           </Button>
         </div>
       </Shell>
     );
-  if (!state)
+  if (!state || domainsEnabled === null)
     return (
       <Shell title={t("Ptengine 分析")}>
         <Skeleton className="h-12" />
@@ -230,8 +386,20 @@ export function PtengineSection({
     );
 
   const copy = analysisCopy(state, { domains: domainsEnabled });
+  if (connectStep(state.state) !== null)
+    return (
+      <>
+        <ConnectCard state={state} copy={copy} lead={t("接上后，这里有这一版上线以来的访客、平均停留、转化率和热图。")} actions={actions} />
+        {actions.dialogs}
+      </>
+    );
   const buttons = copy.buttons;
   const body = copy.body;
+  const busy = actions.busy;
+  const openHeatmap = (device: BlockDevice) => {
+    setHeatMenu(false);
+    void actions.openHeatmap(device);
+  };
   // 就绪时数字在最上面；其余状态先说现在怎样、要做什么（正文 + 按钮），页面整体的数放在后面
   const ready = state.state === "ready";
   const numbers = copy.numbers && state.profile ? <Numbers record={record} canEdit={canEdit} onRecord={onRecord} state={state} /> : null;
@@ -243,25 +411,16 @@ export function PtengineSection({
           {body}
         </p>
       )}
-      {state.state === "blocks_conflict" && <ConflictLook state={state} canOpenHeatmap={buttons.some((b) => b.kind === "open_heatmap")} onOpenHeatmap={() => void openHeatmap("pc")} />}
+      {state.state === "blocks_conflict" && <ConflictLook state={state} canOpenHeatmap={buttons.some((b) => b.kind === "open_heatmap")} onOpenHeatmap={() => openHeatmap("pc")} />}
       {buttons.length > 0 && (
         <div className="flex flex-wrap items-center gap-2" data-lp-analysis-actions>
           {buttons.map((b, i) => {
-            const variant = i === 0 && !(state.kept && b.kind === "takeover_blocks") ? "primary" : "secondary";
-            if (b.external)
-              return (
-                <Button key={b.kind} size="sm" variant={variant} asChild>
-                  <a href={b.action.href} target="_blank" rel="noreferrer noopener" data-lp-analysis-action={b.kind}>
-                    {b.label}
-                    <ExternalLink aria-hidden />
-                  </a>
-                </Button>
-              );
+            const primary = i === 0 && !(state.kept && b.kind === "takeover_blocks");
             if (b.kind === "open_heatmap")
               return (
                 <DropdownMenu key={b.kind} open={heatMenu} onOpenChange={(o) => setHeatMenu(o && busy === null)}>
                   <DropdownMenuTrigger asChild>
-                    <Button size="sm" variant={variant} aria-busy={busy === b.kind || undefined} data-lp-analysis-action={b.kind}>
+                    <Button size="sm" variant={primary ? "primary" : "secondary"} aria-busy={busy === b.kind || undefined} data-lp-analysis-action={b.kind}>
                       {busy === b.kind ? <Spinner className="size-3.5" /> : null}
                       {b.label}
                       <ChevronDown aria-hidden />
@@ -269,10 +428,10 @@ export function PtengineSection({
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="start" className="max-w-[min(20rem,calc(100vw-2rem))]">
                     <DropdownMenuLabel>{t("在页面上叠加区块与点击热图（新标签页）")}</DropdownMenuLabel>
-                    <DropdownMenuItem onSelect={() => void openHeatmap("pc")} data-lp-heatmap-device="pc">
+                    <DropdownMenuItem onSelect={() => openHeatmap("pc")} data-lp-heatmap-device="pc">
                       {t("PC 热图")}
                     </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => void openHeatmap("phone")} data-lp-heatmap-device="phone">
+                    <DropdownMenuItem onSelect={() => openHeatmap("phone")} data-lp-heatmap-device="phone">
                       {t("手机热图")}
                     </DropdownMenuItem>
                     <p className="m-0 px-2 pt-1 pb-1.5 text-micro text-ink-3" data-lp-heatmap-share-note>
@@ -292,18 +451,7 @@ export function PtengineSection({
                   </DropdownMenuContent>
                 </DropdownMenu>
               );
-            return (
-              <Button key={b.kind} size="sm" variant={variant} disabled={busy !== null} onClick={() => void act(b)} data-lp-analysis-action={b.kind}>
-                {busy === b.kind ? (
-                  <Spinner className="size-3.5" />
-                ) : b.kind === "view_data" ? (
-                  <ArrowUpRight />
-                ) : b.kind.startsWith("recheck") || b.kind === "retry_blocks" ? (
-                  <RefreshCw />
-                ) : null}
-                {b.label}
-              </Button>
-            );
+            return <ActionButton key={b.kind} b={b} primary={primary} actions={actions} />;
           })}
         </div>
       )}
@@ -332,35 +480,7 @@ export function PtengineSection({
           {t("刷新状态没成功：{error}", { error })}
         </p>
       )}
-      <ConfirmDialog
-        open={takeover}
-        onClose={() => setTakeover(false)}
-        title={t("接管这个地址的区块配置？")}
-        description={t("Ptengine 里 {url} 现有的区块配置会被这一版的区块整份覆盖，原来的配置不再保留。之后每次发布都由 Kumi 自动更新。", { url: state.url ?? "" })}
-        confirmLabel={t("接管并覆盖")}
-        tone="danger"
-        errorPrefix={t("没能接管：")}
-        onConfirm={async () => {
-          await takeoverLandingBlocks(pageId);
-          toast.success(t("已接管，正在写入这一版的区块配置"));
-          await load();
-        }}
-      />
-      {reconnect && (
-        <PtengineLoginDialog
-          open
-          mode={{
-            kind: "reconnect",
-            profileId: reconnect.profileId,
-            name: reconnect.name,
-            sid: reconnect.sid,
-            email: reconnect.email,
-          }}
-          onClose={() => setReconnect(null)}
-          onDone={() => void load()}
-        />
-      )}
-      {choose && <ChangeProfileDialog domain={choose.domain} profiles={choose.profiles} onClose={() => setChoose(null)} onDone={() => void load()} />}
+      {actions.dialogs}
     </Shell>
   );
 }
@@ -402,7 +522,7 @@ function Shell({
     label: string;
   } | null;
   state?: string;
-  children: React.ReactNode;
+  children: ReactNode;
 }) {
   return (
     <section aria-labelledby="lp-analysis" className="flex min-w-0 flex-col gap-2.5 rounded-lg border border-border-soft bg-surface p-4" data-lp-analysis={state ?? "loading"}>

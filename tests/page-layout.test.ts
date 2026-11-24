@@ -86,7 +86,7 @@ const ROUTES: Record<string, { layout: Layout; files?: Files; why?: string }> = 
   landingPageEdit: {
     layout: "full",
     files: { "src/features/landing-pages/editor/TopBar.tsx": "full", "src/features/landing-pages/LandingPageOutside.tsx": "full" },
-    why: "落地页编辑器是工作区（左图层 / 组件 / 字体 / 代码、中间双帧画布、右 AI 会话），顶栏管整个工作区；发布 / 数据页用同一条顶栏，正文自带居中列",
+    why: "落地页编辑器是工作区（左图层 / 组件 / 字体 / 代码、中间双帧画布、右 AI 会话），顶栏管整个工作区；发布 / 数据 / 优化页用同一条顶栏，正文自带居中列",
   },
   onsiteEdit: {
     layout: "full",

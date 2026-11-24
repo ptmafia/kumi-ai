@@ -408,7 +408,6 @@ const dict: Record<string, string> = {
   "访客": "Visitors",
   "平均停留": "Avg. time on page",
   "转化率": "Conversion rate",
-  "发布前检查还没做完，稍等一下": "The pre-publish check is still running. One moment.",
   "档案「{name}」还没开通新版分析。在 Ptengine 开通后再检查一次。": "The profile \"{name}\" hasn't enabled the new analytics yet. Enable it in Ptengine, then check again.",
   "已开始写区块配置，通常几分钟内完成": "Writing the section setup. This usually takes a few minutes.",
   "Ptengine 分析": "Ptengine analytics",

@@ -138,6 +138,7 @@ verified: 2026-11-22@c198fe24
 | 设计规范 | 品牌的 Logo、色彩占比、字体、图片风格与语气，新建页面、表单外观、企划都能套用 | Design guidelines | デザインガイドライン |
 | 图片（资产库）/ 整体替换 | 资产库里所有图片资产的视图 / 一次换掉所有草稿里的同一张图 | Image (Library) / Replace everywhere | 画像（ライブラリ）/ まとめて置き換え |
 | AI 生图 / 图像生成 | 在编辑器、选图器里用 AI 出图 / 模型连接上让它能出图的设置 | AI image / Image generation | AI 画像生成 / 画像生成 |
+| 发布 / 数据 / 优化 | 落地页顶栏的三个页签：地址、版本与上线 / Ptengine 分析与 Kumi 记的数 / A/B 测试与站内触达（页面还没接上 Ptengine 时顶部写着还差哪一步） | Publish / Data / Optimize | 公開 / データ / 改善 |
 | SEO 与分享 / AI 体检 / 页面体检 | 落地页发布页的页签：搜索结果与分享卡 / 从搜索引擎与 AI 搜索两头看问题 / 页面向哪些地址发请求、多重 | SEO & sharing / AI check / Page audit | SEO とシェア / AI チェック / ページ診断 |
 | 代码标签 / 本页停用 | 文件夹或页面上的 GTM、自定义代码，按目录继承 / 单页关掉某条继承来的标签 | Code tags / Off on this page | コードタグ / このページでオフ |
 | 字体库 | 工作空间上传的字体，页面和设计规范都能用 | Font library | フォントライブラリ |

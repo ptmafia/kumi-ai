@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, Eye, LayoutPanelTop, PencilLine } from "lucide-react";
 import type { LandingPageRecord } from "../../../shared/landing-pages/api.ts";
 import type { Bootstrap } from "../../../shared/types";
@@ -10,10 +10,12 @@ import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/segmented";
 import { Spinner } from "@/components/ui/spinner";
 import { t } from "@/lib/i18n";
+import { broadcastModuleEdited } from "@/features/modules/moduleEvents";
 import { getLandingPage } from "./api";
-import { LandingPagePublishPage } from "./publish/LandingPagePublishPage";
+import { LandingPagePublishPage, type PublishIntent } from "./publish/LandingPagePublishPage";
 
 const LandingPageDataPage = lazy(() => import("./analytics/LandingPageDataPage").then((m) => ({ default: m.LandingPageDataPage })));
+const LandingPageOptimizePage = lazy(() => import("./optimize/LandingPageOptimizePage").then((m) => ({ default: m.LandingPageOptimizePage })));
 
 const Loading = () => (
   <div className="flex min-h-0 flex-1 items-center justify-center">
@@ -22,11 +24,27 @@ const Loading = () => (
 );
 
 /**
- * 落地页的发布 / 数据页（#/landing-pages/:id/publish、/data；静态稿 07）：顶栏 ← 落地页、名称、「发布 | 数据」、回到编辑（只能查看的人是「查看页面」，进只读编辑器）；
+ * 落地页的发布 / 数据 / 优化页（#/landing-pages/:id/publish、/data、/optimize；静态稿 07）：顶栏 ← 落地页、名称、「发布 | 数据 | 优化」、回到编辑（只能查看的人是「查看页面」，进只读编辑器）；
  * 记录从服务端重新取（编辑器在跳过来之前已经把没存的改动存掉了），发布、下线、改地址后换成新记录。
+ * 数据、优化页签里的「发布」「发布到我的域名」：切到发布页签并带上这个意图（发布页打开发布框 / 滚到地址行展开域名下拉），处理完清掉。
  */
-export function LandingPageOutside({ id, tab, section, data }: { id: string; tab: "publish" | "data"; section?: string; data: Bootstrap }) {
+export function LandingPageOutside({ id, tab, section, data }: { id: string; tab: "publish" | "data" | "optimize"; section?: string; data: Bootstrap }) {
   const [record, setRecord] = useState<LandingPageRecord | null>(null);
+  const [intent, setIntent] = useState<PublishIntent | null>(null);
+  const toPublish = useCallback((kind: PublishIntent) => {
+    setIntent(kind);
+    go({ name: "landingPageEdit", id, tab: "publish" });
+  }, [id]);
+  const clearIntent = useCallback(() => setIntent(null), []);
+  // 这里改了修订号（SEO 设置、AI 写、一键优化、撤回、换转化目标）：告诉同一浏览器里打开着这份页面编辑器的标签页，它接上修订号（只改设置时不重载画布）
+  const latest = useRef(record);
+  latest.current = record;
+  const onRecord = useCallback((r: LandingPageRecord) => {
+    const prev = latest.current;
+    if (prev && r.id === prev.id && r.draftRev !== prev.draftRev) broadcastModuleEdited({ assetId: r.id, module: "landing_page", rev: r.draftRev, baseRev: prev.draftRev, label: "", ...(r.draft === prev.draft ? { settingsOnly: true } : {}) });
+    latest.current = r;
+    setRecord(r);
+  }, []);
   const [error, setError] = useState<{ status?: number; message: string } | null>(null);
   usePageTitle(record?.name);
   const reload = useCallback(async () => {
@@ -66,12 +84,13 @@ export function LandingPageOutside({ id, tab, section, data }: { id: string; tab
         </h1>
         <div className="ml-2 shrink-0">
           <Segmented
-            aria-label={t("发布与数据")}
+            aria-label={t("发布、数据与优化")}
             value={tab}
             onChange={(v) => replaceRoute({ name: "landingPageEdit", id, tab: v })}
             options={[
               { value: "publish", label: t("lp-tab::发布") },
               { value: "data", label: t("lp-tab::数据") },
+              { value: "optimize", label: t("lp-tab::优化") },
             ]}
           />
         </div>
@@ -83,10 +102,14 @@ export function LandingPageOutside({ id, tab, section, data }: { id: string; tab
         </Button>
       </header>
       {tab === "publish" ? (
-        <LandingPagePublishPage record={record} canEdit={canEdit} section={section} onRecord={setRecord} reload={reload} />
+        <LandingPagePublishPage record={record} canEdit={canEdit} section={section} onRecord={onRecord} reload={reload} intent={intent} onIntentHandled={clearIntent} />
       ) : (
         <Suspense fallback={<Loading />}>
-          <LandingPageDataPage record={record} />
+          {tab === "data" ? (
+            <LandingPageDataPage record={record} canEdit={canEdit} onRecord={onRecord} onPublish={() => toPublish("publish")} onPickDomain={() => toPublish("pick_domain")} />
+          ) : (
+            <LandingPageOptimizePage record={record} canEdit={canEdit} onPublish={() => toPublish("publish")} onPickDomain={() => toPublish("pick_domain")} />
+          )}
         </Suspense>
       )}
     </div>

@@ -195,7 +195,7 @@ export function OtherAssetPage({ assetId, data: boot, refresh }: { assetId: stri
           // 域名：状态与接入指引、Ptengine 采集、这个域名下的页面、归属与历史、删除（src/features/domains/DomainView.tsx）
           <DomainView assetId={asset.id} onChanged={load} onDeleted={back} />
         ) : asset.kind === "ab_test" ? (
-          // A/B 测试：测的是哪页、假设与目标、进行中 / 结束后的报告与动作（与发布页「A/B 测试」小节同一份，src/features/abtests/AbTestAssetView.tsx）
+          // A/B 测试：测的是哪页、假设与目标、进行中 / 结束后的报告与动作（与落地页「优化」页签的「A/B 测试」同一份，src/features/abtests/AbTestAssetView.tsx）
           <AbTestAssetView assetId={asset.id} />
         ) : asset.kind === "template" ? (
           <TemplateBody data={data} canUse={canEditRole(boot.workspace.role)} onUse={() => setUsingTemplate(true)} />

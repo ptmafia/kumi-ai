@@ -40,14 +40,14 @@ export type AppSettingsSection = (typeof APP_SETTINGS_SECTIONS)[number];
 /** Kumi 官方模块编辑器的页签（静态稿 03 / 04、06 / 07）：缺省是「编辑」；逻辑 / 外观 / 语言是编辑器左栏的另外三页 */
 export const FORM_TABS = ["edit", "logic", "theme", "languages", "preview", "publish", "analytics"] as const;
 export type FormTab = (typeof FORM_TABS)[number];
-export const LANDING_PAGE_TABS = ["edit", "preview", "publish", "data"] as const;
+export const LANDING_PAGE_TABS = ["edit", "preview", "publish", "data", "optimize"] as const;
 /** 站内触达编辑页的页签（不给 = 创意）：投放、数据（投放后才有）、创意的预览 */
 /** b：创意页签看 A/B「两版创意」的版本 B（Task 32；#/onsite-messages/<id>/b） */
 export const ONSITE_TABS = ["rules", "data", "preview", "b"] as const;
 export type OnsiteTab = (typeof ONSITE_TABS)[number];
 /** 编辑器打开时开着区块数据层（#/landing-pages/<id>/edit/data；发布页「在编辑器里看区块数据」→ 编辑器数据层 Task 15 读 route.section） */
 export const LP_EDITOR_DATA_LAYER = "data";
-/** 编辑器打开时看的是 A/B 测试的版本 B（#/landing-pages/<id>/edit/b；预览同样 #/landing-pages/<id>/preview/b）：发布页「在编辑器里改版本 B」、新建测试后直接进 */
+/** 编辑器打开时看的是 A/B 测试的版本 B（#/landing-pages/<id>/edit/b；预览同样 #/landing-pages/<id>/preview/b）：「优化」页签「在编辑器里改版本 B」、新建测试后直接进 */
 export const LP_EDITOR_VARIANT_B = "b";
 export type LandingPageTab = (typeof LANDING_PAGE_TABS)[number];
 /**

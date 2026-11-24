@@ -150,7 +150,16 @@ export function OnsitePersonaMenu({ planId, persona, all }: { planId: string; pe
  * 落地页「优化」页签里的「站内触达」：一句场景说明 + 右上「新建站内触达」（打开同一个新建对话框、预选这一页；档案、套餐不够时对话框里说）；
  * 下面按状态分组：投放中（含发布中、定时、更新中）、草稿、已停止（收起，点开看）。页面还没发到你的域名时草稿照样能做，投放要等接上 Ptengine。
  */
-export function OnsitePageSection({ record, canEdit, yieldPrimary }: { record: LandingPageRecord; canEdit: boolean; /** 页签顶部前提卡在时主按钮留给它：「新建」是次按钮 */ yieldPrimary?: boolean }) {
+export function OnsitePageSection({
+  record,
+  canEdit,
+  yieldPrimary,
+}: {
+  record: LandingPageRecord;
+  canEdit: boolean;
+  /** 页签顶部前提卡在时主按钮留给它：「新建」是次按钮。null = 页面接 Ptengine 的情况还没取到：按加载中（不先摆出主按钮再改成次按钮） */
+  yieldPrimary: boolean | null;
+}) {
   const profiles = useOnsiteProfiles();
   const [items, setItems] = useState<OnsiteListItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -169,7 +178,8 @@ export function OnsitePageSection({ record, canEdit, yieldPrimary }: { record: L
     return () => void (live = false);
   }, [record.id]);
   useEffect(() => load(), [load, record.publishedVersion]);
-  const can = canEdit && !!profiles?.canCreate;
+  const waiting = yieldPrimary === null;
+  const can = canEdit && !!profiles?.canCreate && !waiting;
   const onDomain = !!record.domain && !!record.publishedVersion;
   const list = items ?? [];
   const live = list.filter((i) => i.status !== "draft" && i.status !== "stopped");
@@ -200,7 +210,7 @@ export function OnsitePageSection({ record, canEdit, yieldPrimary }: { record: L
         )
       }
     >
-      <div className="flex min-w-0 flex-col gap-2.5" data-lp-onsite={error && !items ? "error" : items === null ? "loading" : items.length ? "some" : "none"}>
+      <div className="flex min-w-0 flex-col gap-2.5" data-lp-onsite={error && !items ? "error" : items === null || profiles === null || waiting ? "loading" : items.length ? "some" : "none"}>
         {error && !items ? (
           <div role="alert" className="flex flex-wrap items-center gap-2 text-caption text-err-fg">
             <span className="min-w-0 flex-1">{t("站内触达没取到：{error}", { error })}</span>
@@ -208,7 +218,7 @@ export function OnsitePageSection({ record, canEdit, yieldPrimary }: { record: L
               {t("重试")}
             </Button>
           </div>
-        ) : items === null || profiles === null ? (
+        ) : items === null || profiles === null || waiting ? (
           <Skeleton className="h-12" />
         ) : (
           <>

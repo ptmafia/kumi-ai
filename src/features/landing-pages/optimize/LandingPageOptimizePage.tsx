@@ -15,8 +15,9 @@ export function LandingPageOptimizePage({ record, canEdit, onPublish, onPickDoma
   const ab = useAbTests(record.id);
   const domains = useDomainList(false);
   const analysis = useLandingAnalysis(record);
-  // 前提卡在时它的按钮是这一页的主按钮，两块里的按钮（新建、改版本 B……）都退成次按钮
-  const pending = connectPending(analysis);
+  // 前提卡在时它的按钮是这一页的主按钮，两块里的按钮（新建、改版本 B……）都退成次按钮；
+  // 接 Ptengine 的情况还没取到（null）时两块按加载中，取不到时（前提卡写原因给重试）按没有前提卡
+  const pending = analysis.state ? connectPending(analysis) : analysis.error ? false : null;
   return (
     <div className="min-h-0 flex-1 overflow-y-auto" data-lp-optimize-page>
       <div className="mx-auto flex w-full max-w-[1120px] min-w-0 flex-col gap-4 px-4 pt-5 pb-16 md:px-6">

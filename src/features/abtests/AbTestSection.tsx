@@ -39,8 +39,11 @@ export function AbTestSection({
   ab: AbTests;
   record: LandingPageRecord;
   canEdit: boolean;
-  /** 页签顶部前提卡在时主按钮留给它：这里的按钮（新建、对齐、改版本 B）都是次按钮 */
-  yieldPrimary?: boolean;
+  /**
+   * 页签顶部前提卡在时主按钮留给它：这里的按钮（新建、对齐、改版本 B）都是次按钮。
+   * null = 页面接 Ptengine 的情况还没取到：按加载中（不先摆出主按钮再改成次按钮）
+   */
+  yieldPrimary: boolean | null;
   /** 页面接 Ptengine 的情况（前提卡里选好档案、重新连接、重新检查之后会变）：变了就重新查前提 */
   connectKey?: string;
   onPublish: () => void;
@@ -69,6 +72,8 @@ export function AbTestSection({
   const host = record.domain ? displayHost(record.domain.host).primary : null;
   const why = prereq && !prereq.ok && abOnlyPrereq(prereq.code) ? prereqView(prereq, { host, url: record.url }) : null;
   const test = ab.test;
+  // 列表与接 Ptengine 的情况都取到了才摆内容和按钮（按钮的主次取决于后者）
+  const loaded = ab.loaded && yieldPrimary !== null;
   const [more, setMore] = useState(false);
   const ended = more ? ab.ended : ab.ended.slice(0, ENDED_SHOWN);
   return (
@@ -78,7 +83,7 @@ export function AbTestSection({
       id="lp-abtest"
       actions={
         canEdit &&
-        ab.loaded &&
+        loaded &&
         !test && (
           <Button size="sm" variant={yieldPrimary ? "secondary" : "primary"} disabled={entry.busy} onClick={() => void entry.start()} data-lp-abtest-new>
             {entry.busy ? <Spinner className="size-3.5" /> : <Plus />}
@@ -87,8 +92,8 @@ export function AbTestSection({
         )
       }
     >
-      <div data-lp-abtest={test ? test.status : !ab.loaded ? "loading" : ab.error ? "error" : "none"} className="flex min-w-0 flex-col gap-2.5">
-        {!ab.loaded ? (
+      <div data-lp-abtest={!loaded ? "loading" : test ? test.status : ab.error ? "error" : "none"} className="flex min-w-0 flex-col gap-2.5">
+        {!loaded ? (
           <Skeleton className="h-12" />
         ) : !test && ab.error ? (
           <div role="alert" className="flex flex-wrap items-center gap-2 text-caption text-err-fg">
@@ -165,7 +170,7 @@ export function AbTestSection({
             {!canEdit && <p className="m-0 text-caption text-ink-3">{t("新建 A/B 测试要这个页面的编辑权限。")}</p>}
           </>
         )}
-        {ab.loaded && !(ab.error && !test) && ab.ended.length > 0 && (
+        {loaded && !(ab.error && !test) && ab.ended.length > 0 && (
           <div className="flex min-w-0 flex-col gap-1.5" data-lp-abtest-ended={ab.ended.length}>
             <h4 className="m-0 text-caption font-medium text-ink-3">{t("{label} · {n}", { label: t("abtest-group::已结束"), n: ab.ended.length })}</h4>
             <ul className="m-0 flex list-none flex-col gap-1.5 p-0">

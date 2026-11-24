@@ -488,8 +488,16 @@ async function ui() {
     await page.goto(`${BASE}/#/assets/${P.win.testId}?intent=promote`);
     await page.waitForSelector("[data-abtest-asset] [data-abtest-result='winner']", { timeout: 60_000 });
     await sleep(500);
-    const focused = await page.evaluate(() => document.activeElement?.hasAttribute("data-abtest-result") && (() => { const r = document.activeElement.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })());
-    check(`${w}：资产详情——测的是哪页、假设、目标、判胜条件 + 同一份视图；intent=promote 停在结论处（焦点、在视口里）`, focused && /测的是落地页/.test(await page.innerText("[data-abtest-asset]")), "");
+    // Task 24 起：有编辑权限、测试中时 intent=promote 直接打开「推全版本 B」确认框（结论处先滚到视口里并拿到焦点，关掉确认框焦点回到结论处）
+    await page.waitForSelector("[data-abtest-promote-dialog]", { timeout: 15_000 }).catch(() => {});
+    const resultInView = await page.evaluate(() => { const r = document.querySelector("[data-abtest-asset] [data-abtest-result]")?.getBoundingClientRect(); return !!r && r.top >= 0 && r.bottom <= innerHeight; });
+    const promoteOpen = !!(await page.$("[data-abtest-promote-dialog]"));
+    await shot(page, `${w}-03-asset-detail-promote-dialog`);
+    await page.keyboard.press("Escape");
+    await sleep(400);
+    const focusInfo = await page.evaluate(() => { const e = document.activeElement; const r = e?.getBoundingClientRect(); return { result: !!e?.hasAttribute("data-abtest-result"), top: r ? Math.round(r.top) : null, bottom: r ? Math.round(r.bottom) : null, vh: innerHeight, dialog: !!document.querySelector("[role=dialog]") }; });
+    const focused = focusInfo.result && !focusInfo.dialog && focusInfo.top >= 0 && focusInfo.bottom <= focusInfo.vh;
+    check(`${w}：资产详情——测的是哪页、假设、目标、判胜条件 + 同一份视图；intent=promote 停在结论处（在视口里）并打开「推全版本 B」确认框，Esc 关掉后焦点回到结论处`, promoteOpen && resultInView && focused && /测的是落地页/.test(await page.innerText("[data-abtest-asset]")), JSON.stringify({ promoteOpen, resultInView, ...focusInfo }));
     await shot(page, `${w}-03-asset-detail`);
     await c.close();
   }
